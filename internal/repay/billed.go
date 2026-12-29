@@ -52,6 +52,16 @@ func (h Household) worth(account domain.Account, row *domain.Transaction, m move
 	if paid, sent := h.sent(row, code); sent {
 		return worth{paid.Amount, true, true}, nil
 	}
+	// Simulated future payments (~planned, created by payingWithPlan) are sized from the bill using
+	// today's current exchange rate, so they must not pick up an earlier superseded rate from the
+	// same day via ConvertOn.
+	if row != nil && row.TransferAccountID == "~planned" {
+		converted, err := h.Rates.Convert(money.New(m.pay, account.Currency), code)
+		if currency.NoRate(err) {
+			return worth{}, nil
+		}
+		return worth{converted.Amount, err == nil, err == nil}, err
+	}
 	converted, known, always, err := h.Rates.ConvertOn(money.New(m.pay, account.Currency), code, m.day)
 	return worth{converted.Amount, known, always}, err
 }

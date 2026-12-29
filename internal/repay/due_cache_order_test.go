@@ -786,3 +786,85 @@ func TestSameDebtTermsCoversEveryAccountField(t *testing.T) {
 		}
 	}
 }
+
+// TestPlannedPaymentUsesCurrentRateAfterSameDayRateDrop verifies that simulated future payments
+// (~planned, created by Begin/payingWithPlan at today's current FX rate) are valued at today's
+// current rate rather than an earlier superseded rate from the same day (randomtest debts seed 72).
+func TestPlannedPaymentUsesCurrentRateAfterSameDayRateDrop(t *testing.T) {
+	today := day(2027, 1, 1)
+	// KWD rate dropped on 2027-01-01 from 3.25 to 2.90 USD/KWD.
+	rates := currency.Rates{
+		Base:  "USD",
+		Rates: map[string]money.Rate{"KWD": currency.Quote(2.9)},
+		Past: []currency.Past{
+			{Until: today, Base: "USD", Rates: map[string]money.Rate{"KWD": currency.Quote(3.25)}},
+		},
+	}
+	loan := dueLoan("kwd-loan", 13_293_770, 332_308, 6.0, 27)
+	loan.Currency = "KWD"
+	loan.OpeningBalance = money.New(-13_293_770, "KWD")
+	loan.MinPayment = money.New(332_308, "KWD")
+	chk := domain.Account{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"}
+	items := []domain.Recurring{
+		{ID: "a", Label: "First", Amount: money.New(-360_00, "USD"), Cadence: domain.CadenceMonthly, NextDue: day(2026, 11, 20), AccountID: "chk", PaysAccountID: "kwd-loan"},
+		{ID: "b", Label: "Second", Amount: money.New(-360_00, "USD"), Cadence: domain.CadenceMonthly, NextDue: day(2026, 11, 7), AccountID: "chk", PaysAccountID: "kwd-loan"},
+		{ID: "c", Label: "Third", Amount: money.New(-360_00, "USD"), Cadence: domain.CadenceMonthly, NextDue: day(2026, 11, 2), AccountID: "chk", PaysAccountID: "kwd-loan"},
+	}
+	// Nov fully paid + Dec bills c & b paid, leaving only Dec bill a (2026-12-20, $360) late on 2027-01-01.
+	loanRows := []domain.Transaction{
+		{ID: "t1-in", AccountID: "kwd-loan", TransferAccountID: "chk", TransferGroupID: "g1", Date: day(2026, 11, 1), Amount: money.New(221_538, "KWD")},
+		{ID: "t2-in", AccountID: "kwd-loan", TransferAccountID: "chk", TransferGroupID: "g2", Date: day(2026, 11, 4), Amount: money.New(122_154, "KWD")},
+		{ID: "t3-in", AccountID: "kwd-loan", TransferAccountID: "chk", TransferGroupID: "g3", Date: day(2026, 11, 10), Amount: money.New(36_923, "KWD")},
+		{ID: "t4-in", AccountID: "kwd-loan", TransferAccountID: "chk", TransferGroupID: "g4", Date: day(2026, 11, 14), Amount: money.New(110_769, "KWD")},
+		{ID: "t5-in", AccountID: "kwd-loan", TransferAccountID: "chk", TransferGroupID: "g5", Date: day(2026, 12, 20), Amount: money.New(73_846, "KWD")},
+		{ID: InterestPrefix + "kwd-loan-2026-11", AccountID: "kwd-loan", Date: day(2026, 11, 1), Amount: money.New(-66_469, "KWD")},
+		{ID: InterestPrefix + "kwd-loan-2026-12", AccountID: "kwd-loan", Date: day(2026, 12, 20), Amount: money.New(-64_344, "KWD")},
+	}
+	chkRows := []domain.Transaction{
+		{ID: "t1-out", AccountID: "chk", TransferAccountID: "kwd-loan", TransferGroupID: "g1", Date: day(2026, 11, 1), Amount: money.New(-720_00, "USD")},
+		{ID: "t2-out", AccountID: "chk", TransferAccountID: "kwd-loan", TransferGroupID: "g2", Date: day(2026, 11, 4), Amount: money.New(-397_00, "USD")},
+		{ID: "t3-out", AccountID: "chk", TransferAccountID: "kwd-loan", TransferGroupID: "g3", Date: day(2026, 11, 10), Amount: money.New(-120_00, "USD")},
+		{ID: "t4-out", AccountID: "chk", TransferAccountID: "kwd-loan", TransferGroupID: "g4", Date: day(2026, 11, 14), Amount: money.New(-360_00, "USD")},
+		{ID: "t5-out", AccountID: "chk", TransferAccountID: "kwd-loan", TransferGroupID: "g5", Date: day(2026, 12, 20), Amount: money.New(-240_00, "USD")},
+	}
+	accts, lent := WithBills([]domain.Account{loan, chk}, items, rates)
+	h := Household{
+		Accounts: accts, Items: items, Lent: lent, Rates: rates,
+		Rows: func(id string) []domain.Transaction {
+			if id == "kwd-loan" {
+				return slices.Clone(loanRows)
+			}
+			return slices.Clone(chkRows)
+		},
+		Stated: func(a domain.Account) (int64, bool) {
+			if a.ID == "chk" {
+				return 1_000_000_00, true
+			}
+			b, err := ledger.BalanceThrough(a, loanRows, today)
+			return reconcile.Stated(b.Amount, reconcile.ConventionFor(a)), err == nil
+		},
+		Today: today, Now: today,
+		Dealt: func(billID string, due time.Time) (bool, error) {
+			return billID == "recurring:b" && due.Equal(day(2026, 12, 7)), nil
+		},
+		DealtOn: func(billID string, due time.Time) (time.Time, error) {
+			if billID == "recurring:b" && due.Equal(day(2026, 12, 7)) {
+				return day(2026, 12, 20), nil
+			}
+			return time.Time{}, nil
+		},
+	}.Remembering()
+
+	open, ok, err := h.Begin(loan, money.New(372_414, "KWD"))
+	if err != nil || !ok {
+		t.Fatalf("Begin: ok=%v err=%v", ok, err)
+	}
+	// Line 0 pays late Dec 20 bill ($360 = 124,138 KWD) on 2027-01-01; Dec interest is already booked,
+	// so Line 0 must carry 0 interest and Line 1 (2027-01-02) carries Jan interest on (12,859,353 - 124,138) * 0.5% = 63,676 KWD.
+	if len(open.Lines) < 2 {
+		t.Fatalf("expected at least 2 open lines, got %+v", open.Lines)
+	}
+	if open.Lines[0].Interest != 0 || open.Lines[1].Interest != 63_676 {
+		t.Fatalf("open lines interest = [%d, %d], want [0, 63676] (total %v)", open.Lines[0].Interest, open.Lines[1].Interest, open.Interest)
+	}
+}
