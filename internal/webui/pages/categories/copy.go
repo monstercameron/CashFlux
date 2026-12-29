@@ -168,7 +168,9 @@ var formCopy = i18n.Catalog{Messages: map[string]string{
 	"web.categories.merge.into":     "Move everything to",
 	"web.categories.merge.intoHelp": "Type a new name to add a category.",
 	"web.categories.merge.save":     "Merge",
+	"web.categories.merge.nothing":  "Nothing uses {name}, so it is only deleted.",
 	"web.categories.merge.double":   "These budgets then count the same spending: {budgets}. Keep only one of them.",
+	"web.categories.merge.place":    "{into} takes the place of {name}.",
 	"web.categories.merge.tax":      "This also changes your tax-deductible spending this year. By how much is not known without an exchange rate for {currencies}.",
 	"web.categories.merge.taxLess":  "Your tax-deductible spending this year goes down by {amount}.",
 	"web.categories.merge.taxMore":  "Your tax-deductible spending this year goes up by {amount}.",
@@ -176,7 +178,14 @@ var formCopy = i18n.Catalog{Messages: map[string]string{
 	"web.categories.unused.list":    "Categories",
 	"web.categories.unused.save":    "Delete",
 }, Plurals: map[string]i18n.PluralForms{
-	"web.categories.merge.moves": {One: "{count} transaction moves.", Other: "{count} transactions move."},
+	"web.categories.form.withIncome":   {One: "{names} becomes income too.", Other: "{names} become income too."},
+	"web.categories.form.withSpending": {One: "{names} becomes spending too.", Other: "{names} become spending too."},
+	"web.categories.merge.moves":       {One: "{count} transaction moves.", Other: "{count} transactions move."},
+	"web.categories.merge.budgets":     {One: "The budget {names} counts {into} instead.", Other: "The budgets {names} count {into} instead."},
+	"web.categories.merge.rules":       {One: "{count} rule files into {into} instead.", Other: "{count} rules file into {into} instead."},
+	"web.categories.merge.children":    {One: "{names} moves into {into}.", Other: "{names} move into {into}."},
+	"web.categories.merge.others":      {One: "This changes too: {names}.", Other: "These change too: {names}."},
+	"web.categories.merge.twins":       {One: "Both have a category called {names}. You can merge those afterwards.", Other: "Both have the categories {names}. You can merge those afterwards."},
 }}
 
 // taxCopy names the lines of Schedule C close to the wording of the form.

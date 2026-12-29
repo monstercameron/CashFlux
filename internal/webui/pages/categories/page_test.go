@@ -32,12 +32,13 @@ type fake struct {
 	page   func(*categories.Page)
 	record func(*categories.Details)
 
-	mu      sync.Mutex
-	drafts  []categories.Draft
-	merges  []categories.Merge
-	removed []string
-	refuse  error
-	effects *categories.Effects // what TryMerge says, instead of the examples
+	mu          sync.Mutex
+	drafts      []categories.Draft
+	merges      []categories.Merge
+	removed     []string
+	refuse      error
+	effects     *categories.Effects     // what TryMerge says, instead of the examples
+	editEffects *categories.EditEffects // what TryEdit says, instead of the examples
 	// taken is a category somebody else adds with the name of the first new one.
 	taken *categories.Choice
 }
@@ -93,6 +94,13 @@ func (f *fake) TryMerge(ctx context.Context, m categories.Merge) (categories.Eff
 		return *f.effects, nil
 	}
 	return f.API.TryMerge(ctx, m)
+}
+
+func (f *fake) TryEdit(ctx context.Context, d categories.Draft) (categories.EditEffects, error) {
+	if f.editEffects != nil {
+		return *f.editEffects, nil
+	}
+	return f.API.TryEdit(ctx, d)
 }
 
 func (f *fake) Remove(ctx context.Context, id string, stamp kernel.Stamp) (categories.Removed, error) {
@@ -458,6 +466,24 @@ func TestMergeSaysWhatElseChanges(t *testing.T) {
 			[]string{"Your tax-deductible spending this year goes up by $123.45."}, "move."},
 		"without a rate": {&categories.Effects{Tax: categories.TaxShift{Missing: []string{"CHF", "SEK"}}},
 			[]string{"This also changes your tax-deductible spending this year. By how much is not known without an exchange rate for CHF and SEK."}, "goes up"},
+		"all effects": {&categories.Effects{
+			From: "Housing", Into: "HOA dues",
+			Transactions: 20, Budgets: []string{"Housing"}, Rules: 2,
+			Children:   []string{"Property tax", "Mortgage"},
+			Others:     []categories.Use{{Kind: categories.UsedByWorkflow, Name: "Categorize coffee runs"}},
+			Twins:      []string{"Repairs"},
+			TakesPlace: true,
+		}, []string{
+			"20 transactions move.",
+			"The budget Housing counts HOA dues instead.",
+			"2 rules file into HOA dues instead.",
+			"Property tax and Mortgage move into HOA dues.",
+			"This changes too: Workflow (Categorize coffee runs).",
+			"Both have a category called Repairs. You can merge those afterwards.",
+			"HOA dues takes the place of Housing.",
+		}, "only deleted"},
+		"nothing uses it": {&categories.Effects{From: "Pets", Into: "Other", Nothing: true},
+			[]string{"Nothing uses Pets, so it is only deleted."}, "move."},
 		"the examples": {nil, []string{"7 transactions move."}, "These budgets"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -471,6 +497,19 @@ func TestMergeSaysWhatElseChanges(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestEditPreviewShowsSubcategoriesChangingKind(t *testing.T) {
+	drops := &money.Money{Amount: 25000, Currency: "USD"}
+	f := examples()
+	f.editEffects = &categories.EditEffects{Along: []string{"Desk", "Lamp"}, Tax: categories.TaxShift{Drops: drops}}
+	s := open(t, f, "/categories?edit=food")
+	s.WaitFor("the form", has(s, "Edit Food"))
+	s.Press("radio", "Income")
+	s.WaitFor("what else changes", has(s,
+		"Desk and Lamp become income too.",
+		"Your tax-deductible spending this year goes down by $250.",
+	))
 }
 
 func TestMergeOffersTheOneThereIs(t *testing.T) {

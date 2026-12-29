@@ -93,21 +93,55 @@ func (p *page) merging(ctx context.Context, open record) h.Node {
 	}})
 }
 
-// saysMerge is what a merge changes besides the two categories: how much moves, the budgets that count the
-// same spending from then on, and what it does to the deductible spending of this year.
+// saysMerge is what a merge changes besides the two categories, in the order listed in the design.
 func (p *page) saysMerge(ctx context.Context, m merge) ([]design.Sentence, error) {
 	found, err := p.area.TryMerge(ctx, m)
 	if err != nil {
 		return nil, err
 	}
+	if found.Nothing {
+		return []design.Sentence{design.Say("web.categories.merge.nothing", design.Word("name", found.From))}, nil
+	}
+	into := design.Word("into", found.Into)
 	var out []design.Sentence
 	if found.Transactions > 0 {
 		out = append(out, design.SayCount("web.categories.merge.moves", found.Transactions))
 	}
+	if len(found.Budgets) > 0 {
+		out = append(out, design.SayCount("web.categories.merge.budgets", len(found.Budgets), design.Word("names", design.Listed(ctx, found.Budgets)), into))
+	}
+	if found.Rules > 0 {
+		out = append(out, design.SayCount("web.categories.merge.rules", found.Rules, into))
+	}
+	if len(found.Children) > 0 {
+		out = append(out, design.SayCount("web.categories.merge.children", len(found.Children), design.Word("names", design.Listed(ctx, found.Children)), into))
+	}
+	if len(found.Others) > 0 {
+		names := make([]string, len(found.Others))
+		for i, use := range found.Others {
+			names[i] = useLabel(ctx, use)
+		}
+		out = append(out, design.SayCount("web.categories.merge.others", len(found.Others), design.Word("names", design.Listed(ctx, names))))
+	}
 	if len(found.Double) > 0 {
 		out = append(out, design.Say("web.categories.merge.double", design.Word("budgets", strings.Join(found.Double, i18n.T(ctx, "web.categories.sep")))))
 	}
-	return append(out, saysTax(ctx, found.Tax)...), nil
+	out = append(out, saysTax(ctx, found.Tax)...)
+	if len(found.Twins) > 0 {
+		out = append(out, design.SayCount("web.categories.merge.twins", len(found.Twins), design.Word("names", design.Listed(ctx, found.Twins))))
+	}
+	if found.TakesPlace {
+		out = append(out, design.Say("web.categories.merge.place", into, design.Word("name", found.From)))
+	}
+	return out, nil
+}
+
+func useLabel(ctx context.Context, use categories.Use) string {
+	place := i18n.T(ctx, "web.categories.use."+string(use.Kind))
+	if use.Name == "" {
+		return place
+	}
+	return i18n.T(ctx, "web.categories.missing.named", design.Named("place", place), design.Named("name", use.Name))
 }
 
 func saysTax(ctx context.Context, shift categories.TaxShift) []design.Sentence {

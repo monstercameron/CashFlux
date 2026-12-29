@@ -33,10 +33,27 @@ func (p *page) adding(ctx context.Context, form categories.Form) h.Node {
 func (p *page) editing(ctx context.Context, form categories.Form) h.Node {
 	id := form.Draft.ID
 	return design.Editor(ctx, design.EditorOpts[draft]{
-		Initial: form.Draft, Fields: p.fields(form), Save: p.area.Edit, Stored: true,
+		Initial: form.Draft, Fields: p.fields(form), Says: p.saysEdit, Save: p.area.Edit, Stored: true,
 		SaveLabel: kit.Msg("web.categories.form.save"), Saved: kit.Msg("web.categories.did.save"),
 		Close: design.LeaveForm(ctx, func() { p.open(panel{verb: openVerb, id: id}) }),
 	})
+}
+
+// saysEdit reports what saving the draft changes besides the category itself.
+func (p *page) saysEdit(ctx context.Context, d draft) ([]design.Sentence, error) {
+	found, err := p.area.TryEdit(ctx, d)
+	if err != nil {
+		return nil, err
+	}
+	var out []design.Sentence
+	if len(found.Along) > 0 {
+		key := "web.categories.form.withSpending"
+		if d.Kind == categories.Income {
+			key = "web.categories.form.withIncome"
+		}
+		out = append(out, design.SayCount(key, len(found.Along), design.Word("names", design.Listed(ctx, found.Along))))
+	}
+	return append(out, saysTax(ctx, found.Tax)...), nil
 }
 
 func (p *page) fields(form categories.Form) func(*validate.TypedForm[draft]) []widgets.FormField[draft] {

@@ -2278,6 +2278,8 @@
 		"web.categories.merge.instead": "Unir a {name}",
 		"web.categories.merge.into": "Mover todo a",
 		"web.categories.merge.intoHelp": "Escribe un nombre nuevo para añadir una categoría.",
+		"web.categories.merge.nothing": "Nada usa {name}, así que solo se elimina.",
+		"web.categories.merge.place": "{into} ocupa el lugar de {name}.",
 		"web.categories.merge.save": "Unir",
 		"web.categories.merge.taken": "Ya tienes {name}.",
 		"web.categories.merge.tax": "Esto también cambia tus gastos deducibles de este año. Sin un tipo de cambio para {currencies} no se sabe en cuánto.",
@@ -10177,9 +10179,37 @@
 			"one": "{count} regla",
 			"other": "{count} reglas"
 		},
+		"web.categories.form.withIncome": {
+			"one": "{names} también pasa a ingresos.",
+			"other": "{names} también pasan a ingresos."
+		},
+		"web.categories.form.withSpending": {
+			"one": "{names} también pasa a gastos.",
+			"other": "{names} también pasan a gastos."
+		},
+		"web.categories.merge.budgets": {
+			"one": "El presupuesto {names} cuenta {into} en su lugar.",
+			"other": "Los presupuestos {names} cuentan {into} en su lugar."
+		},
+		"web.categories.merge.children": {
+			"one": "{names} pasa a {into}.",
+			"other": "{names} pasan a {into}."
+		},
 		"web.categories.merge.moves": {
 			"one": "Se mueve {count} movimiento.",
 			"other": "Se mueven {count} movimientos."
+		},
+		"web.categories.merge.others": {
+			"one": "Esto también cambia: {names}.",
+			"other": "Estos también cambian: {names}."
+		},
+		"web.categories.merge.rules": {
+			"one": "{count} regla clasifica en {into} en su lugar.",
+			"other": "{count} reglas clasifican en {into} en su lugar."
+		},
+		"web.categories.merge.twins": {
+			"one": "Ambas tienen una categoría llamada {names}. Puedes unirlas después.",
+			"other": "Ambas tienen las categorías {names}. Puedes unirlas después."
 		},
 		"web.categories.use.transactions": {
 			"one": "{count} movimiento",

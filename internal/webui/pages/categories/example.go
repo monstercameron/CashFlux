@@ -281,6 +281,10 @@ func (e *example) Edit(_ context.Context, d categories.Draft) (kernel.Receipt, e
 	return kernel.Receipt{}, e.put(e.items[at], d)
 }
 
+func (*example) TryEdit(context.Context, categories.Draft) (categories.EditEffects, error) {
+	return categories.EditEffects{}, nil
+}
+
 // put saves a draft over a record.
 func (e *example) put(i item, d categories.Draft) error {
 	if strings.TrimSpace(d.Name) == "" {
