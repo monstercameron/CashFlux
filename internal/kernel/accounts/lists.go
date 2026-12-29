@@ -210,10 +210,7 @@ func (b *books) oneSide(groups []Group, searching bool) ([]Side, error) {
 // side adds up its groups and says which are folded.
 func (b *books) side(kind SideKind, groups []Group, searching bool) (Side, error) {
 	out := Side{Kind: kind, Groups: groups}
-	whole, err := kernel.NewSummer(b.r)
-	if err != nil {
-		return Side{}, err
-	}
+	whole := kernel.NewSummerIn(b.rates)
 	for i := range groups {
 		if err := b.addUp(&groups[i], whole); err != nil {
 			return Side{}, err
@@ -235,10 +232,7 @@ func (b *books) side(kind SideKind, groups []Group, searching bool) (Side, error
 
 // addUp works out what a group holds, and adds it to the whole list.
 func (b *books) addUp(group *Group, whole *kernel.Summer) error {
-	sum, err := kernel.NewSummer(b.r)
-	if err != nil {
-		return err
-	}
+	sum := kernel.NewSummerIn(b.rates)
 	parts := map[string]money.Money{}
 	counted := false
 	for _, row := range group.Rows {
@@ -249,7 +243,8 @@ func (b *books) addUp(group *Group, whole *kernel.Summer) error {
 		if !ok {
 			part = money.Zero(row.Amount.Currency)
 		}
-		if part, err = part.Add(*row.Amount); err != nil {
+		part, err := part.Add(*row.Amount)
+		if err != nil {
 			return err
 		}
 		parts[part.Currency] = part
@@ -443,10 +438,7 @@ func sharedInFigure(c Case, cash, cards, owned, owes bool) bool {
 type tally []money.Money
 
 func (b *books) total(amounts tally) (kernel.Total, error) {
-	sum, err := kernel.NewSummer(b.r)
-	if err != nil {
-		return kernel.Total{}, err
-	}
+	sum := kernel.NewSummerIn(b.rates)
 	for _, amount := range amounts {
 		if err := sum.Add(amount); err != nil {
 			return kernel.Total{}, err
