@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/catname"
@@ -154,6 +155,8 @@ func (in saved) record(tx *kernel.Tx, d Draft, before domain.Budget) (domain.Bud
 	}
 	if b.Name == "" && !badCategory && (b.CategoryID != "" || len(b.TrackedTags) > 0) {
 		problems.Add("name", ProblemName)
+	} else if utf8.RuneCountInString(b.Name) > maxNameLen {
+		problems.Add("name", problemNameTooLong, maxNameLen)
 	} else if b.Name != "" && !dupConflict {
 		if other, taken := kernel.Twin(kernel.Budgets, before, b, in.budgets, sameFormulaName); taken && !in.lenient {
 			problems.Add("formulaName", ProblemFormulaName, other.Name)
@@ -205,6 +208,11 @@ func setOwner(tx *kernel.Tx, problems *kernel.Problems, b *domain.Budget, owner 
 	return err
 }
 
+const (
+	maxNameLen         = 120
+	problemNameTooLong = "categories.problem.nameTooLong"
+)
+
 // setCounted sets the categories and tags. What the budget counted before is kept even when the
 // category is gone, so an unrelated edit does not fail.
 func (in saved) setCounted(tx *kernel.Tx, problems *kernel.Problems, b *domain.Budget, d Draft, before domain.Budget) (*domain.Category, bool) {
@@ -214,6 +222,10 @@ func (in saved) setCounted(tx *kernel.Tx, problems *kernel.Problems, b *domain.B
 	if name := strings.TrimSpace(d.NewCategory); name != "" {
 		found, ok := existingCategory(in.categories, name)
 		if !ok {
+			if utf8.RuneCountInString(name) > maxNameLen {
+				problems.Add("categories", problemNameTooLong, maxNameLen)
+				return nil, true
+			}
 			// Never recreate a merged category ID as a new category named after its ID.
 			if succ, err := kernel.Successor(tx, kernel.Categories.Table(), name); err == nil && succ != "" {
 				problems.Add("categories", ProblemCategory)

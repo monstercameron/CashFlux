@@ -5,6 +5,7 @@ package budgets_test
 import (
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -132,5 +133,53 @@ func TestAddRefusesMergedCategoryIDAsNewCategory(t *testing.T) {
 	}
 	if after := f.Store.Dump(); !reflect.DeepEqual(after, before) {
 		t.Errorf("store changed after refusing merged category ID")
+	}
+}
+
+func TestBudgetAndNewCategoryNameLengthLimit(t *testing.T) {
+	_, api := household(t)
+	longName := strings.Repeat("ñ", 121)
+	okName := strings.Repeat("ñ", 120)
+
+	if _, err := api.Add(t.Context(), budgets.Draft{
+		ID:          "long-cat",
+		OwnerID:     budgets.Shared,
+		NewCategory: longName,
+		Period:      budgets.Monthly,
+		Amount:      usd(50_00),
+	}); err == nil {
+		t.Fatalf("Add with 121-rune NewCategory succeeded, want error")
+	} else {
+		var invalid *kernel.InvalidError
+		if !errors.As(err, &invalid) || len(invalid.Problems) != 1 || invalid.Problems[0].Field != "categories" || invalid.Problems[0].Code != "categories.problem.nameTooLong" || !reflect.DeepEqual(invalid.Problems[0].Args, []any{120}) {
+			t.Fatalf("Add long NewCategory = %v, want categories/categories.problem.nameTooLong [120]", err)
+		}
+	}
+
+	if _, err := api.Add(t.Context(), budgets.Draft{
+		ID:          "long-name",
+		Name:        longName,
+		OwnerID:     budgets.Shared,
+		CategoryIDs: []string{"groceries"},
+		Period:      budgets.Monthly,
+		Amount:      usd(50_00),
+	}); err == nil {
+		t.Fatalf("Add with 121-rune Name succeeded, want error")
+	} else {
+		var invalid *kernel.InvalidError
+		if !errors.As(err, &invalid) || len(invalid.Problems) != 1 || invalid.Problems[0].Field != "name" || invalid.Problems[0].Code != "categories.problem.nameTooLong" || !reflect.DeepEqual(invalid.Problems[0].Args, []any{120}) {
+			t.Fatalf("Add long Name = %v, want name/categories.problem.nameTooLong [120]", err)
+		}
+	}
+
+	if _, err := api.Add(t.Context(), budgets.Draft{
+		ID:          "ok-cat",
+		Name:        okName,
+		OwnerID:     budgets.Shared,
+		NewCategory: okName,
+		Period:      budgets.Monthly,
+		Amount:      usd(50_00),
+	}); err != nil {
+		t.Fatalf("Add with 120-rune Name and NewCategory failed: %v", err)
 	}
 }
