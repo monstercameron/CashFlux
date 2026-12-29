@@ -208,9 +208,61 @@ def dueRecalc : List String :=
     let c3 : Option Nat := if s4 % 11 = 0 then some (500 + (s3 / 2 ^ 24) % 20000) else none
     dueRecalcRow dueDay opening r1 from2 r2 from3 r3 m1 shift1 paid1 c1 m2 shift2 paid2 c2 m3 shift3 paid3 c3
 
+/-- Formats one confirmed-balance partial-payment promotion case (`recalcByDueConfirmed`, 7a9d33b9d):
+a partial payment `pay1` before `confDay` for due month `m1`, followed by `pay2` on or after `confDay`
+completing `m1` (carrying `m1`'s interest on `confOwed`), followed by `pay3` for `m2 > m1` (possibly
+skipping missed months between `m1` and `m2`). `confOwed` is the confirmed balance on `confDay` (after
+`pay1`). -/
+def dueConfirmedRow (dueDay confOwed r1 from2 r2 m1 m2 pay1 pay2 pay3 : Nat) : String :=
+  let rateOn := fun m => if m < from2 then r1 else r2
+  let confDay := m1 * 30 + 10
+  let p1Day := m1 * 30 + 6
+  let p2Day := m1 * 30 + 14
+  let p3Day := m2 * 30 + 14
+  let res := recalcByDueConfirmed 120000 rateOn (confOwed + pay1) confDay m1
+    [⟨m1, p1Day, pay1⟩, ⟨m1, p2Day, pay2⟩, ⟨m2, p3Day, pay3⟩]
+  let i1 := (res.1[0]?.map BookedMonth.interest).getD 0
+  let i2 := (res.1[1]?.map BookedMonth.interest).getD 0
+  let bal := res.2
+  s!"{dueDay}\t{confOwed}\t{m1}\t{m2}\t{r1}\t{from2}\t{r2}\t{pay1}\t{pay2}\t{pay3}\t{i1}\t{i2}\t{bal}"
+
+def fixedDueConfirmed : List String :=
+  [
+    -- $10,000 confirmed balance @ 6%, due day 15: half paid before confirm, second half on due day, next month full.
+    dueConfirmedRow 15 1000000 600 4 600 3 4 25000 25000 50000,
+    -- Missed month 4 after confirmed partial in month 3, with rate rise 6% -> 9% from month 4.
+    dueConfirmedRow 10 2000000 600 4 900 3 5 30000 30000 60000,
+    -- Due day 31 across short month (Feb/Mar) and rate drop 12% -> 0%.
+    dueConfirmedRow 31 1500000 1200 4 0 3 4 20000 40000 60000,
+    -- Due day 1 (early partial before confirm falls in prior calendar month).
+    dueConfirmedRow 1 1200000 740 5 850 3 5 15000 35000 50000
+  ]
+
+def dueConfirmed : List String :=
+  fixedDueConfirmed ++
+  (randoms 97 200).map fun seed =>
+    let s1 := next seed
+    let s2 := next s1
+    let s3 := next s2
+    let s4 := next s3
+    let dueDay := dueDaysPool[(s1 / 2 ^ 20) % dueDaysPool.size]!
+    let confOwed := 500000 + (s1 / 2 ^ 24) % 40000000
+    let m1 := 2 + (s2 / 2 ^ 20) % 3
+    let gap := 1 + (s2 / 2 ^ 24) % 3
+    let m2 := m1 + gap
+    let r1 := rateOf s1
+    let r2 := if s3 % 3 = 0 then r1 else rateOf s2
+    let from2 := m1 + 1 + (s4 / 2 ^ 24) % gap
+    let minPay := 20000 + (s3 / 2 ^ 20) % (confOwed / 10 + 1)
+    let pay1 := 1000 + (s4 / 2 ^ 20) % (minPay - 2000 + 1)
+    let pay2 := minPay - pay1
+    let pay3 := minPay
+    dueConfirmedRow dueDay confOwed r1 from2 r2 m1 m2 pay1 pay2 pay3
+
 def main (args : List String) : IO Unit := do
   write args "loan-weeks.tsv" weeks
   write args "loan-interest.tsv" booking
   write args "loan-rated-recalc.tsv" ratedRecalc
   write args "loan-rate-history.tsv" rateHistory
   write args "loan-due-recalc.tsv" dueRecalc
+  write args "loan-due-confirm.tsv" dueConfirmed

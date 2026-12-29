@@ -277,3 +277,80 @@ func minTime(a, b time.Time) time.Time {
 	}
 	return b
 }
+
+// TestDueDateConfirmedPartialMatchesProvedModel compares Go's pre-confirmation partial-payment
+// promotion (7a9d33b9d) against generated vectors from CashFlux.Loans.recalcByDueConfirmed
+// (formal/lean/vectors/loan-due-confirm.tsv).
+func TestDueDateConfirmedPartialMatchesProvedModel(t *testing.T) {
+	lines := leanvectors.Lines(t, "loan-due-confirm.tsv")
+	if len(lines) < 200 {
+		t.Fatalf("too few vectors in loan-due-confirm.tsv: %d", len(lines))
+	}
+	monthStart := func(m int) time.Time { return time.Date(2026, time.Month(m), 1, 0, 0, 0, 0, time.UTC) }
+	dueOn := func(dueDay, m int) time.Time { return bills.NextDue(dueDay, monthStart(m)) }
+
+	for idx, line := range lines {
+		parts := strings.Split(line, "\t")
+		if len(parts) != 13 {
+			t.Fatalf("line %d: expected 13 fields, got %d", idx+1, len(parts))
+		}
+		v := make([]int64, 13)
+		for i, s := range parts {
+			n, err := strconv.ParseInt(s, 10, 64)
+			if err != nil {
+				t.Fatalf("line %d field %d (%q): %v", idx+1, i, s, err)
+			}
+			v[i] = n
+		}
+		dueDay := int(v[0])
+		confOwed := v[1]
+		m1, m2 := int(v[2]), int(v[3])
+		r1, from2, r2 := v[4], int(v[5]), v[6]
+		pay1, pay2, pay3 := v[7], v[8], v[9]
+		wantI1, wantI2, wantBal := v[10], v[11], v[12]
+
+		d1, d2 := dueOn(dueDay, m1), dueOn(dueDay, m2)
+		// Place p1 strictly before confDay and both strictly inside d1's payment window (after
+		// previous due + GraceDays), while confDay stays strictly before d1 so firstDueAfter(confDay) = d1.
+		p1Day := d1.AddDate(0, 0, -4)
+		confDay := d1.AddDate(0, 0, -2)
+		p2Day := d1
+		p3Day := d2
+
+		minPay := pay1 + pay2
+		// OpeningBalance is the balance before p1; after p1 (< confDay) the confirmed balance at confDay is confOwed.
+		loan := dueLoan("cvec", confOwed+pay1, minPay, float64(r1)/100, dueDay)
+		loan.BalanceAsOf = confDay
+		if from2 > 0 && r2 != r1 {
+			loan = loan.WithRateChange(float64(r2)/100, monthStart(from2))
+		}
+
+		now := day(2028, 12, 31)
+		rows, err := PreviewAdded(loan, nil, []domain.Transaction{
+			payRow("p1", "cvec", p1Day, pay1),
+			payRow("p2", "cvec", p2Day, pay2),
+			payRow("p3", "cvec", p3Day, pay3),
+		}, now, nil)
+		if err != nil {
+			t.Fatalf("line %d: %v", idx+1, err)
+		}
+		gotMap := map[string]int64{}
+		prefix := InterestPrefix + "cvec-"
+		for _, r := range rows {
+			if k, ok := strings.CutPrefix(r.ID, prefix); ok {
+				gotMap[k] = -r.Amount.Amount
+			}
+		}
+		gotI1, gotI2 := gotMap[MonthOf(d1)], gotMap[MonthOf(d2)]
+		bal, err := ledger.BalanceThrough(loan, rows, now)
+		if err != nil {
+			t.Fatalf("line %d balance: %v", idx+1, err)
+		}
+		gotBal := max(int64(0), -bal.Amount)
+		if gotI1 != wantI1 || gotI2 != wantI2 || gotBal != wantBal {
+			t.Fatalf("line %d (due=%d confOwed=%d m=[%d,%d] r=[%d,%d] from2=%d pay=[%d,%d,%d]): got=(%d,%d bal=%d), want=(%d,%d bal=%d) map=%v",
+				idx+1, dueDay, confOwed, m1, m2, r1, r2, from2, pay1, pay2, pay3,
+				gotI1, gotI2, gotBal, wantI1, wantI2, wantBal, gotMap)
+		}
+	}
+}
