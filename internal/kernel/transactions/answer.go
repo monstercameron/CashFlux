@@ -221,7 +221,7 @@ func (f *filter) oneAccount(out *Answer, hits []hit, failed *error) bool {
 	out.Case = OneAccount
 	in, gone := money.Zero(account.Currency), money.Zero(account.Currency)
 	for _, h := range hits {
-		if h.AccountID != account.ID || h.OnlyCorrects() || f.b.later(h.Transaction) {
+		if h.AccountID != account.ID || h.OnlyCorrects() || f.b.later(h.Transaction) || !ledger.Countable(account, h.Amount) {
 			continue
 		}
 		size, err := h.Amount.AbsChecked()
@@ -370,6 +370,9 @@ func (b *books) balances(account domain.Account) (map[string]money.Money, error)
 	slices.SortStableFunc(rows, func(x, y domain.Transaction) int { return newestFirst(y, x) })
 	out := make(map[string]money.Money, len(rows))
 	for _, t := range rows {
+		if !ledger.Countable(account, t.Amount) {
+			continue
+		}
 		if held, err = held.Add(t.Amount); err != nil {
 			return nil, err
 		}

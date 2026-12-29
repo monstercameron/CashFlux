@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
@@ -73,6 +74,28 @@ func TestNoRateConcernSkipsOneAccountAndUncountedEntries(t *testing.T) {
 	for _, c := range month.Concerns {
 		if c.Kind == transactions.ConcernNoRate && c.Count != 1 {
 			t.Errorf("month ConcernNoRate Count = %d, want 1 (ignoring left-out and later)", c.Count)
+		}
+	}
+}
+
+func TestOddCurrencyEntryDoesNotCloseAccount(t *testing.T) {
+	f, api := household(t)
+	odd := spent("odd", "Shop", "fun", day(3), 5_00)
+	odd.AccountID = "euro"
+	kerneltest.Seed(t, f, kernel.Transactions, odd)
+	f.Broken("dollars in an account in euros", integrity.CheckCurrencyMismatch)
+	p, err := api.Page(t.Context(), transactions.View{AccountIDs: []string{"euro"}})
+	if err != nil {
+		t.Fatalf("page of the account failed: %v", err)
+	}
+	if p.Count == 0 {
+		t.Fatal("expected odd entry to stay listed")
+	}
+	for _, g := range p.Groups {
+		for _, r := range g.Rows {
+			if r.ID == "odd" && r.Balance != nil {
+				t.Errorf("odd entry should have no running balance, got %v", *r.Balance)
+			}
 		}
 	}
 }
