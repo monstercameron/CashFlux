@@ -3,13 +3,13 @@
 package repay
 
 import (
-	"cmp"
 	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
 // Past is what Given has to know besides to say what was paid for a bill before it stopped.
@@ -35,7 +35,7 @@ func (h Household) runsOf(debt domain.Account) []run {
 	now := run{home: h, debt: debt, paying: h.payingBills(debt)}
 	var stopped []domain.Recurring
 	for _, item := range slices.Concat(h.Items, h.Past.Removed) {
-		if !bills.StoppedOn(item).IsZero() && item.Amount.IsNegative() && item.PaysAccountID == cmp.Or(item.PaysAccountID, debt.ID) && !item.PaysNoDebt {
+		if !bills.StoppedOn(item).IsZero() && item.Amount.IsNegative() && h.mayHavePaid(item, debt) {
 			stopped = append(stopped, item)
 		}
 	}
@@ -48,6 +48,16 @@ func (h Household) runsOf(debt domain.Account) []run {
 		stopped = slices.DeleteFunc(stopped, func(item domain.Recurring) bool { return !bills.StoppedOn(item).After(day) })
 	}
 	return append(out, now)
+}
+
+// mayHavePaid reports whether a bill that has stopped can have been one of a debt: it is linked to it or has its name, or it
+// was as large as the payment of the debt itself (see stands).
+func (h Household) mayHavePaid(item domain.Recurring, debt domain.Account) bool {
+	if to, ok := txnclassify.DebtPaidBy(item, h.Accounts); ok {
+		return to.ID == debt.ID
+	}
+	return item.PaysAccountID == "" && !item.PaysNoDebt && hasBill(debt) && item.Cadence == domain.CadenceMonthly &&
+		sizeOf(item.Amount) == leastOn(debt, bills.StoppedOn(item))
 }
 
 // before returns the time of a debt that ended on a day, when one of its bills stopped then.
@@ -69,8 +79,9 @@ func (h Household) before(day time.Time, debt domain.Account, stopped []domain.R
 	}
 	added := func(item domain.Recurring) time.Time { return dateutil.CalendarDayUTC(item.CreatedAt) }
 	then := run{last: day, home: h, debt: debt}
+	goOn := h.payingBills(debt)
 	for _, item := range items { // another one was added in its place
-		if !item.CreatedAt.IsZero() && added(item).Equal(day) && !ended[item.ID] && slices.ContainsFunc(h.payingBills(debt), func(other domain.Recurring) bool { return other.ID == item.ID }) {
+		if !item.CreatedAt.IsZero() && added(item).Equal(day) && !ended[item.ID] && slices.ContainsFunc(goOn, func(other domain.Recurring) bool { return other.ID == item.ID }) {
 			then.last = day.AddDate(0, 0, -1)
 		}
 	}
