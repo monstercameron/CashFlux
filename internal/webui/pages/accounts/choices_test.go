@@ -222,3 +222,27 @@ func TestTheStatementsBefore(t *testing.T) {
 		t.Errorf("%d can be taken back, %d are off: %s", n, off, s.Text())
 	}
 }
+
+// Past statements on a debt say whether you owed or had money in your favor, never a raw minus sign.
+func TestPastStatementsOnADebtShowWordsNotMinus(t *testing.T) {
+	account := card("sapphire", "Sapphire Card", 500_00)
+	account.Reconciliations = []domain.Reconciliation{
+		{At: noon(5), StatementDate: day(4), StatementBalance: usd(-500_00)},
+		{At: noon(12), StatementDate: day(11), StatementBalance: usd(0)},
+		{At: noon(16), StatementDate: day(15), StatementBalance: usd(100_00)},
+	}
+	app, api := household(t, account)
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "pay-1", AccountID: "sapphire", Date: day(10), Payee: "Payment", Amount: usd(500_00), Cleared: true},
+		domain.Transaction{ID: "refund-1", AccountID: "sapphire", Date: day(14), Payee: "Refund", Amount: usd(100_00), Cleared: true},
+	)
+	s := open(t, app, api, "/accounts?match=sapphire")
+	s.WaitFor("the statements", has(s, "Past statements", "Mar 15, 2026", "Mar 11, 2026", "Mar 4, 2026"))
+	past := s.QueryAll(`[id="past"]`)[0].Text()
+	if !strings.Contains(past, "You owe") || !strings.Contains(past, "$500.00") || strings.Contains(past, "−") {
+		t.Errorf("owed past statement was wrong: %q", past)
+	}
+	if !strings.Contains(past, "In your favor") || !strings.Contains(past, "$100.00") {
+		t.Errorf("in-favor past statement was wrong: %q", past)
+	}
+}

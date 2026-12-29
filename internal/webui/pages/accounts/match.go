@@ -161,10 +161,21 @@ func (m *match) past(ctx context.Context) h.Node {
 				now := m.now(t)
 				var out []design.Row
 				for i, past := range now.History {
-					row := design.Row{ID: strconv.Itoa(i), Title: design.DateText(past.Day, design.DayFull), Total: &kernel.Total{Amount: past.Balance}}
-					if past.Forced {
-						row.Facts = []design.Fact{{Text: i18n.T(ctx, "web.accounts.match.off", i18n.Str("amount", design.AmountText(absMoney(past.Difference)))), Tone: design.Watch}}
+					amount := past.Balance
+					var facts []design.Fact
+					if m.debt {
+						amount = absMoney(amount)
+						switch accounts.DebtSideOf(past.Balance) {
+						case accounts.StillOwed:
+							facts = append(facts, design.Fact{Text: i18n.T(ctx, "web.accounts.check.owe"), Tone: design.Plain})
+						case accounts.PaidTooMuch:
+							facts = append(facts, design.Fact{Text: i18n.T(ctx, "web.accounts.fact.favor"), Tone: design.Good})
+						}
 					}
+					if past.Forced {
+						facts = append(facts, design.Fact{Text: i18n.T(ctx, "web.accounts.match.off", i18n.Str("amount", design.AmountText(absMoney(past.Difference)))), Tone: design.Watch})
+					}
+					row := design.Row{ID: strconv.Itoa(i), Title: design.DateText(past.Day, design.DayFull), Total: &kernel.Total{Amount: amount}, Facts: facts}
 					if i == 0 && now.CanEdit {
 						row.Actions = []widgets.Action{{ID: "reopen", Label: kit.Msg("web.accounts.match.reopen"), Variant: kit.Outline, OnClick: func() { m.reopen(past.Day) }}}
 					}
