@@ -5,14 +5,12 @@ package categories
 import (
 	"context"
 	"encoding/json"
-	"maps"
 	"slices"
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/catname"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
-	"github.com/monstercameron/CashFlux/internal/kernelread"
 )
 
 // merging is one category going into another. TryMerge describes it and Merge carries it out, so
@@ -214,43 +212,28 @@ func (m *merging) effects() (Effects, error) {
 	if out.Double, err = m.double(); err != nil {
 		return Effects{}, err
 	}
+	if out.Earlier, err = m.earlier(); err != nil {
+		return Effects{}, err
+	}
 	out.Tax, err = m.shift(map[string]bool{m.from.ID: deducts(m.from)}, map[string]bool{m.from.ID: deducts(m.into)})
 	return out, err
 }
 
+func (m *merging) movedBudget(budget domain.Budget) (domain.Budget, error) {
+	next, changed, err := moved(m.books, budget, m.from.ID, m.into.ID)
+	if err != nil || !changed {
+		return budget, err
+	}
+	return next, nil
+}
+
 // double returns the budgets that count the same spending after the merge and did not before.
 func (m *merging) double() ([]string, error) {
-	budgets, err := kernelread.LiveBudgets(m.r)
-	if err != nil {
-		return nil, err
-	}
-	all := m.after()
-	before, after := make([]map[string]bool, len(budgets)), make([]map[string]bool, len(budgets))
-	for i, budget := range budgets {
-		before[i] = covers(m.all, budget)
-		next, changed, err := moved(m.books, budget, m.from.ID, m.into.ID)
-		if err != nil {
-			return nil, err
-		}
-		if !changed {
-			next = budget
-		}
-		after[i] = covers(all, next)
-	}
-	twice := map[string]domain.Budget{}
-	for i, one := range budgets {
-		for j, other := range budgets[:i] {
-			if apart(one, other) || meet(before[i], before[j]) || !meet(after[i], after[j]) {
-				continue
-			}
-			twice[one.ID], twice[other.ID] = one, other
-		}
-	}
-	var out []string
-	for _, budget := range slices.SortedFunc(maps.Values(twice), func(x, y domain.Budget) int { return inOrder(x.Name, y.Name, x.ID, y.ID) }) {
-		out = append(out, budget.Name)
-	}
-	return out, nil
+	return doubleBudgets(m.books, m.after(), m.movedBudget)
+}
+
+func (m *merging) earlier() ([]EarlierBudget, error) {
+	return earlierBudgets(m.books, m.after(), m.afterMergeTxns(), m.movedBudget)
 }
 
 // after returns the categories as they are after the merge.

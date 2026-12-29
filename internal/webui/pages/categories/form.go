@@ -83,6 +83,8 @@ func (p *page) saysEdit(ctx context.Context, d draft) ([]design.Sentence, error)
 		}
 		out = append(out, design.SayCount(key, len(found.Along), design.Word("names", design.Listed(ctx, found.Along))))
 	}
+	out = append(out, saysDouble(ctx, found.Double)...)
+	out = append(out, saysEarlier(ctx, found.Earlier)...)
 	return append(out, saysTax(ctx, found.Tax)...), nil
 }
 

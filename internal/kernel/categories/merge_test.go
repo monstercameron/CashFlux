@@ -123,6 +123,10 @@ func TestMergeLeavesNoTrace(t *testing.T) {
 			return u.Kind == categories.UsedByBudget || u.Kind == categories.UsedByRules
 		}),
 		Double: []string{"At home", "Restaurants"},
+		Earlier: []categories.EarlierBudget{
+			{Name: "At home", Month: day(2025, 12, 1), Before: money.New(0, "USD"), After: money.New(700, "USD")},
+			{Name: "Restaurants", Month: day(2025, 4, 1), Before: money.New(0, "USD"), After: money.New(2000, "USD")},
+		},
 	}
 	if got := try(t, api, ask); !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)

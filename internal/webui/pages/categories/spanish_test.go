@@ -16,9 +16,11 @@ func TestSpanishCategoriesCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]string{
-		"web.categories.answer.sort": "Clasificarlos",
-		"web.categories.none.title":  "Ninguna categoría coincide",
-		"web.categories.one.own":     "{amount} en la propia {name}.",
+		"web.categories.answer.sort":           "Clasificarlos",
+		"web.categories.none.title":            "Ninguna categoría coincide",
+		"web.categories.one.own":               "{amount} en la propia {name}.",
+		"web.categories.earlier.change":        "{budget} también cambia entonces meses anteriores: {month} {before} → {after}.",
+		"web.categories.earlier.changeUnknown": "{budget} también cambia entonces meses anteriores: {month} (sin tipo de cambio para {currencies}).",
 	}
 	for key, expected := range want {
 		if got := es.Messages[key]; got != expected {

@@ -2275,6 +2275,8 @@
 		"web.categories.line.30": "{line}: Uso comercial de tu vivienda",
 		"web.categories.line.8": "{line}: Publicidad",
 		"web.categories.line.9": "{line}: Gastos de automóvil y camión",
+		"web.categories.earlier.change": "{budget} también cambia entonces meses anteriores: {month} {before} → {after}.",
+		"web.categories.earlier.changeUnknown": "{budget} también cambia entonces meses anteriores: {month} (sin tipo de cambio para {currencies}).",
 		"web.categories.merge.double": "Estos presupuestos cuentan entonces los mismos gastos: {budgets}. Quédate solo con uno.",
 		"web.categories.merge.from": "Unir",
 		"web.categories.merge.instead": "Unir a {name}",

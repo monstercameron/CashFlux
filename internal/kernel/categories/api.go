@@ -450,7 +450,21 @@ type Choice struct {
 type EditEffects struct {
 	// Along are the names of the categories in it that get the new kind too.
 	Along []string
-	Tax   TaxShift
+	// Double are the budgets that count the same spending after the move and did not before.
+	Double []string
+	// Earlier are the running budgets whose finished months change after the move.
+	Earlier []EarlierBudget
+	Tax     TaxShift
+}
+
+// EarlierBudget is a running budget whose spending in a finished month changes after a move or merge.
+type EarlierBudget struct {
+	Name   string
+	Month  time.Time // first day of the earliest finished month that changes
+	Before money.Money
+	After  money.Money
+	// Missing lists currencies without an exchange rate when the amounts cannot be compared.
+	Missing []string
 }
 
 // TaxShift is by how much the deductible spending from January 1 to today changes. At most one of
@@ -512,6 +526,8 @@ type Effects struct {
 	Others []Use
 	// Double are the budgets that count the same spending afterwards and did not before.
 	Double []string
+	// Earlier are the running budgets whose finished months change after the merge.
+	Earlier []EarlierBudget
 	// Twins are the names that then stand twice in the category that takes over.
 	Twins []string
 	// TakesPlace reports that Into was inside the category that goes and moves to where it was.

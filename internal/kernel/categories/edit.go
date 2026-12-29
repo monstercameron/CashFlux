@@ -63,8 +63,18 @@ func (s service) TryEdit(ctx context.Context, draft Draft) (EditEffects, error) 
 			out.Along = append(out.Along, c.Name)
 		}
 		var err error
-		out.Tax, err = b.shift(before, after)
-		return out, err
+		if out.Tax, err = b.shift(before, after); err != nil {
+			return EditEffects{}, err
+		}
+		afterCats := b.afterEdit(old, draft)
+		sameBudget := func(bud domain.Budget) (domain.Budget, error) { return bud, nil }
+		if out.Double, err = doubleBudgets(b, afterCats, sameBudget); err != nil {
+			return EditEffects{}, err
+		}
+		if out.Earlier, err = earlierBudgets(b, afterCats, nil, sameBudget); err != nil {
+			return EditEffects{}, err
+		}
+		return out, nil
 	})
 }
 

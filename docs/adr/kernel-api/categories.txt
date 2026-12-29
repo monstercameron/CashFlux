@@ -254,9 +254,21 @@ Iconstring
 // bills and fixed/non-monthly classes decide. Saved as NeedAuto for income.
 NeedNeed
 }
+type EarlierBudget struct {
+Namestring
+Monthtime.Time// first day of the earliest finished month that changes
+Beforemoney.Money
+Aftermoney.Money
+// Missing lists currencies without an exchange rate when the amounts cannot be compared.
+Missing[]string
+}
 type EditEffects struct {
 // Along are the names of the categories in it that get the new kind too.
 Along[]string
+// Double are the budgets that count the same spending after the move and did not before.
+Double[]string
+// Earlier are the running budgets whose finished months change after the move.
+Earlier[]EarlierBudget
 TaxTaxShift
 }
 type Effects struct {
@@ -274,6 +286,8 @@ Children[]string
 Others[]Use
 // Double are the budgets that count the same spending afterwards and did not before.
 Double[]string
+// Earlier are the running budgets whose finished months change after the merge.
+Earlier[]EarlierBudget
 // Twins are the names that then stand twice in the category that takes over.
 Twins[]string
 // TakesPlace reports that Into was inside the category that goes and moves to where it was.

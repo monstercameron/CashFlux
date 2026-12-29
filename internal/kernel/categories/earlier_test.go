@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: MIT
+
+package categories_test
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/categories"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+func TestTryEditWarnsEarlierAndDouble(t *testing.T) {
+	f, api := empty(t)
+	nov := time.Date(today.Year(), today.Month()-1, 3, 0, 0, 0, 0, time.UTC)
+	sep := time.Date(today.Year(), today.Month()-3, 1, 0, 0, 0, 0, time.UTC)
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "chk", Name: "Checking", Currency: "USD"})
+	kerneltest.Seed(t, f, kernel.Categories, spending("food", "Food", ""), spending("shop", "Groceries", "food"), spending("home", "Home", ""))
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{
+		ID: "a", AccountID: "chk", Date: nov, CategoryID: "shop", Amount: money.New(-300_00, "USD"),
+	})
+	kerneltest.Seed(t, f, kernel.Budgets,
+		domain.Budget{ID: "b1", Name: "Food", CategoryID: "food", Period: domain.PeriodMonthly, Limit: money.New(250_00, "USD"), EffectiveFrom: sep},
+		domain.Budget{ID: "b2", Name: "Groceries", CategoryID: "shop", Period: domain.PeriodMonthly, Limit: money.New(400_00, "USD"), EffectiveFrom: sep},
+		domain.Budget{ID: "b3", Name: "Home", CategoryID: "home", Period: domain.PeriodMonthly, Limit: money.New(500_00, "USD"), EffectiveFrom: sep},
+	)
+	form := must[categories.Form](t)(api.Form(t.Context(), "shop", ""))
+	form.Draft.PartOfID = ""
+	eff := must[categories.EditEffects](t)(api.TryEdit(t.Context(), form.Draft))
+	wantMonth := time.Date(nov.Year(), nov.Month(), 1, 0, 0, 0, 0, time.UTC)
+	if len(eff.Earlier) != 1 || eff.Earlier[0].Name != "Food" || !eff.Earlier[0].Month.Equal(wantMonth) ||
+		eff.Earlier[0].Before != money.New(300_00, "USD") || eff.Earlier[0].After != money.New(0, "USD") {
+		t.Fatalf("move out earlier = %+v, want Food %v 300 -> 0", eff.Earlier, wantMonth)
+	}
+	if len(eff.Double) != 0 {
+		t.Fatalf("move out double = %v, want empty", eff.Double)
+	}
+
+	// Moving shop under Home makes both Home and Groceries count shop and changes Home's November month.
+	form.Draft.PartOfID = "home"
+	eff = must[categories.EditEffects](t)(api.TryEdit(t.Context(), form.Draft))
+	if !slices.Equal(eff.Double, []string{"Groceries", "Home"}) {
+		t.Fatalf("move into Home double = %v, want [Groceries Home]", eff.Double)
+	}
+	if len(eff.Earlier) != 2 || eff.Earlier[0].Name != "Food" || eff.Earlier[1].Name != "Home" ||
+		eff.Earlier[1].Before != money.New(0, "USD") || eff.Earlier[1].After != money.New(300_00, "USD") {
+		t.Fatalf("move into Home earlier = %+v", eff.Earlier)
+	}
+}
+
+func TestTryMergeWarnsEarlier(t *testing.T) {
+	f, api := empty(t)
+	nov := time.Date(today.Year(), today.Month()-1, 3, 0, 0, 0, 0, time.UTC)
+	sep := time.Date(today.Year(), today.Month()-3, 1, 0, 0, 0, 0, time.UTC)
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "chk", Name: "Checking", Currency: "USD"})
+	kerneltest.Seed(t, f, kernel.Categories, spending("food", "Food", ""), spending("shop", "Groceries", "food"), spending("other", "Other", ""))
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{
+		ID: "a", AccountID: "chk", Date: nov, CategoryID: "shop", Amount: money.New(-300_00, "USD"),
+	})
+	kerneltest.Seed(t, f, kernel.Budgets,
+		domain.Budget{ID: "b1", Name: "Food", CategoryID: "food", Period: domain.PeriodMonthly, Limit: money.New(250_00, "USD"), EffectiveFrom: sep},
+	)
+	ask := merge(t, api, "shop", categories.MergeTarget{ID: "other"})
+	eff := try(t, api, ask)
+	wantMonth := time.Date(nov.Year(), nov.Month(), 1, 0, 0, 0, 0, time.UTC)
+	if len(eff.Earlier) != 1 || eff.Earlier[0].Name != "Food" || !eff.Earlier[0].Month.Equal(wantMonth) ||
+		eff.Earlier[0].Before != money.New(300_00, "USD") || eff.Earlier[0].After != money.New(0, "USD") {
+		t.Fatalf("merge earlier = %+v, want Food %v 300 -> 0", eff.Earlier, wantMonth)
+	}
+}

@@ -143,9 +143,8 @@ func (p *page) saysMerge(ctx context.Context, m merge) ([]design.Sentence, error
 		}
 		out = append(out, design.SayCount("web.categories.merge.others", len(found.Others), design.Word("names", design.Listed(ctx, names))))
 	}
-	if len(found.Double) > 0 {
-		out = append(out, design.Say("web.categories.merge.double", design.Word("budgets", strings.Join(found.Double, i18n.T(ctx, "web.categories.sep")))))
-	}
+	out = append(out, saysDouble(ctx, found.Double)...)
+	out = append(out, saysEarlier(ctx, found.Earlier)...)
 	out = append(out, saysTax(ctx, found.Tax)...)
 	if len(found.Twins) > 0 {
 		out = append(out, design.SayCount("web.categories.merge.twins", len(found.Twins), design.Word("names", design.Listed(ctx, found.Twins))))
@@ -162,6 +161,29 @@ func useLabel(ctx context.Context, use categories.Use) string {
 		return place
 	}
 	return i18n.T(ctx, "web.categories.missing.named", design.Named("place", place), design.Named("name", use.Name))
+}
+
+func saysDouble(ctx context.Context, budgets []string) []design.Sentence {
+	if len(budgets) == 0 {
+		return nil
+	}
+	return []design.Sentence{design.Say("web.categories.merge.double", design.Word("budgets", strings.Join(budgets, i18n.T(ctx, "web.categories.sep"))))}
+}
+
+func saysEarlier(ctx context.Context, list []categories.EarlierBudget) []design.Sentence {
+	var out []design.Sentence
+	for _, e := range list {
+		month := design.Word("month", design.Month(e.Month))
+		name := design.Word("budget", e.Name)
+		if len(e.Missing) > 0 {
+			out = append(out, design.Say("web.categories.earlier.changeUnknown", name, month, design.Word("currencies", design.Listed(ctx, e.Missing))))
+			continue
+		}
+		out = append(out, design.Say("web.categories.earlier.change", name, month,
+			design.Word("before", design.AmountText(e.Before)),
+			design.Word("after", design.AmountText(e.After))))
+	}
+	return out
 }
 
 func saysTax(ctx context.Context, shift categories.TaxShift) []design.Sentence {
