@@ -38,6 +38,7 @@ var settings = texts{
 
 	// Files.
 	"settings.problem.passphrase":      "Use at least %d characters. A short sentence is easy to remember.",
+	"settings.problem.passphraseEasy":  "This is easy to guess. Use a few words that don't belong together, and at least %d characters.",
 	"settings.problem.needsPassphrase": "This backup is encrypted. Enter its passphrase.",
 	"settings.problem.wrongPassphrase": "The passphrase does not fit, or the file is damaged.",
 	"settings.problem.unknown":         "CashFlux cannot use this file. Choose a backup, a household, a workspace or a look.",

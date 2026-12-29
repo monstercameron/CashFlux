@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/monstercameron/CashFlux/internal/artifacts"
 	"github.com/monstercameron/CashFlux/internal/backup"
@@ -133,8 +132,8 @@ func (d *Device) openSize() contents {
 // Backup is that of settings.Files.
 func (d *Device) Backup(ctx context.Context, passphrase string) (settings.File, error) {
 	passphrase = strings.TrimSpace(passphrase)
-	if passphrase != "" && utf8.RuneCountInString(passphrase) < settings.LeastPassphrase {
-		return settings.File{}, invalid("passphrase", settings.ProblemPassphrase, settings.LeastPassphrase)
+	if problem := settings.PassphraseProblem(passphrase); passphrase != "" && problem != "" {
+		return settings.File{}, invalid("passphrase", problem, settings.LeastPassphrase)
 	}
 	return ask(d, func() (settings.File, error) {
 		books, err := d.books()

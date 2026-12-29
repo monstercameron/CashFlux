@@ -661,6 +661,7 @@
 		"settings.problem.page": "Esta página siempre se queda en el menú.",
 		"settings.problem.passcode": "El código no es correcto.",
 		"settings.problem.passphrase": "Usa al menos %d caracteres. Una frase corta es fácil de recordar.",
+		"settings.problem.passphraseEasy": "Es fácil de adivinar. Usa varias palabras que no tengan relación entre sí, con al menos %d caracteres.",
 		"settings.problem.password": "Usa al menos 12 caracteres.",
 		"settings.problem.passwordLong": "Esta contraseña es demasiado larga. Hay sitio para 72 caracteres, y las letras con acento, las de otros alfabetos y los emojis ocupan el sitio de dos o más.",
 		"settings.problem.quiet": "Las horas de silencio tienen que empezar y terminar a horas distintas.",

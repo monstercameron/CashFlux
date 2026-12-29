@@ -282,8 +282,8 @@ func (p *page) backup(ctx context.Context, now settings.Safety, close func()) h.
 				if trimmed == "" {
 					return errors.New(i18n.T(saving, "web.settings.backup.passphrase.empty"))
 				}
-				if len([]rune(trimmed)) < settings.LeastPassphrase {
-					return errors.New(i18n.T(saving, "web.settings.backup.passphrase.short"))
+				if key := passphraseHint(trimmed); key != "" {
+					return errors.New(i18n.T(saving, key))
 				}
 			}
 			if !draft.Protect {
@@ -323,8 +323,8 @@ func backupFields(model *validate.TypedForm[backupDraft]) []widgets.FormField[ba
 			if trimmed == "" {
 				return kit.Msg("web.settings.backup.passphrase.empty")
 			}
-			if len([]rune(trimmed)) < settings.LeastPassphrase {
-				return kit.Msg("web.settings.backup.passphrase.short")
+			if key := passphraseHint(trimmed); key != "" {
+				return kit.Msg(key)
 			}
 			return kit.Text{}
 		},
@@ -332,8 +332,8 @@ func backupFields(model *validate.TypedForm[backupDraft]) []widgets.FormField[ba
 	again := widgets.Field{
 		Name: "again", Kind: widgets.FieldPassword, Label: kit.Msg("web.settings.again"), Autocomplete: "off", Hidden: open,
 		Validate: func(value string, values func(string) string) kit.Text {
-			if values("protect") == "true" && value == "" && len([]rune(strings.TrimSpace(values("passphrase")))) > 0 && len([]rune(strings.TrimSpace(values("passphrase")))) < settings.LeastPassphrase {
-				return kit.Text{}
+			if first := strings.TrimSpace(values("passphrase")); values("protect") == "true" && value == "" && first != "" && passphraseHint(first) != "" {
+				return kit.Text{} // one message at a time
 			}
 			return sameAs("passphrase")(value, values)
 		},
@@ -344,6 +344,17 @@ func backupFields(model *validate.TypedForm[backupDraft]) []widgets.FormField[ba
 		design.TextInput(model, first, func(d backupDraft) string { return d.Passphrase }, func(d *backupDraft, v string) { d.Passphrase = v }),
 		design.TextInput(model, again, func(d backupDraft) string { return d.Again }, func(d *backupDraft, v string) { d.Again = v }),
 	}
+}
+
+// passphraseHint is the message for a passphrase that would be refused, or nothing.
+func passphraseHint(text string) string {
+	switch settings.PassphraseProblem(text) {
+	case settings.ProblemPassphrase:
+		return "web.settings.backup.passphrase.short"
+	case settings.ProblemPassphraseEasy:
+		return "web.settings.backup.passphrase.easy"
+	}
+	return ""
 }
 
 // sameAs refuses a secret that was typed differently the second time.

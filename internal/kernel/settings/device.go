@@ -29,14 +29,11 @@ type Device interface {
 	SetOutside(ctx context.Context, on bool) (Permission, error)
 }
 
-// LeastPassphrase is how many characters the passphrase of a backup has at least, without spaces around it.
-const LeastPassphrase = 12
-
 // Files takes the data out, in and away.
 type Files interface {
 	Safety(ctx context.Context) (Safety, error)
 	// Backup returns one file with every workspace, its files, the look and the settings. With a
-	// passphrase it is encrypted; one shorter than LeastPassphrase is refused with ProblemPassphrase at
+	// passphrase it is encrypted; one with a PassphraseProblem is refused with it at
 	// "passphrase", and an empty one gives an open file. No file of CashFlux ever holds a key, a
 	// password, a passcode or the sign-in to a server.
 	Backup(ctx context.Context, passphrase string) (File, error)

@@ -431,6 +431,7 @@ type SignInOfDraft struct{ AccountID, User, Password, Address, Note string }
 // The problems of the device.
 const (
 	ProblemPassphrase       = "settings.problem.passphrase"
+	ProblemPassphraseEasy   = "settings.problem.passphraseEasy"
 	ProblemNeedsPassphrase  = "settings.problem.needsPassphrase"
 	ProblemWrongPassphrase  = "settings.problem.wrongPassphrase"
 	ProblemUnknown          = "settings.problem.unknown"

@@ -217,6 +217,7 @@ func TestLastBackup(t *testing.T) {
 	f := home(t)
 	ctx := t.Context()
 	refused(t, failed(f.Backup(ctx, "short")), "passphrase: "+settings.ProblemPassphrase)
+	refused(t, failed(f.Backup(ctx, "123456789012")), "passphrase: "+settings.ProblemPassphraseEasy)
 	ok(t, f.app.SetSettingKV("cashflux:lastBackupAt", "2020-01-02T03:04:05Z"))
 	if s := must(t, f.Safety); s.Backup.At.Year() != 2020 || s.Synced {
 		t.Errorf("backup %+v", s.Backup)
