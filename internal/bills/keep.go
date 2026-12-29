@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -25,6 +26,9 @@ func Keep(raw, plan, planning, base string) (money.Money, error) {
 		var keep money.Money
 		if err := json.Unmarshal([]byte(raw), &keep); err != nil {
 			return money.Money{}, fmt.Errorf("bills: read the amount to keep: %w", err)
+		}
+		if keep.IsNegative() || keep.ExceedsMax() || (keep.Amount != 0 && !currency.Valid(keep.Currency)) {
+			return money.Money{}, fmt.Errorf("bills: read the amount to keep: invalid amount %s", keep)
 		}
 		return keep, nil
 	}

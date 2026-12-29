@@ -129,9 +129,23 @@ func ReadFromDebts(r kernel.Reader, now time.Time, debts *kernelread.Debts) (Boo
 	for _, bill := range behind {
 		b.behind[bill.AccountID] = bill
 	}
+	bad := 0
 	for i, item := range b.Items {
+		if _, err := item.Amount.AbsChecked(); err != nil || item.Amount.ExceedsMax() {
+			bad++
+			continue
+		}
 		b.Items[i] = kernelread.ByDay(item)
 		b.items[item.ID] = b.Items[i]
+	}
+	if bad > 0 {
+		keep := make([]domain.Recurring, 0, len(b.Items)-bad)
+		for _, item := range b.Items {
+			if _, err := item.Amount.AbsChecked(); err == nil && !item.Amount.ExceedsMax() {
+				keep = append(keep, item)
+			}
+		}
+		b.Items = keep
 	}
 	b.payments = make(map[string]int, len(b.Transactions))
 	for i := range b.Transactions {

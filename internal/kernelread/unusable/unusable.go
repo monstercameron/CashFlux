@@ -112,7 +112,10 @@ func preferences(raw string) error {
 var values = []value{
 	{kernel.SettingValues, kernelread.PreferencesKey, Preferences, preferences},
 	{kernel.Values, bills.PaidKey, PaidBills, by(bills.Paid)},
-	{kernel.Values, bills.KeepKey, Keep, as[money.Money]},
+	{kernel.Values, bills.KeepKey, Keep, func(raw string) error {
+		_, err := bills.Keep(raw, "", "", "")
+		return err
+	}},
 	{kernel.Values, bills.PlanKey, Keep, by(bills.ParsePlan)},
 	{kernel.Values, bills.PlanningKey, Keep, as[struct {
 		Runway int64 `json:"runwayBufferMinor"`
