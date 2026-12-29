@@ -122,6 +122,7 @@ func (f *filter) list(out *Page, hits []hit) error {
 		out.Skipped = skipped(f.view.Skip, limit, len(hits))
 	}
 	at := 0
+	var open map[string]int // how many each group shows when it is opened, once one has more than fit
 	out.IDs = make([]string, 0, len(hits))
 	// Prefetch stamps for visible rows in one batched query instead of one SQLite read per row.
 	if err := f.b.prefetchRefs(visibleRowIDs(groups, paged, out.Skipped, limit)); err != nil {
@@ -162,9 +163,12 @@ func (f *filter) list(out *Page, hits []hit) error {
 		}
 		if len(group.Rows) > 0 {
 			if group.Left > 0 && !paged {
-				if group.OpenCount, err = f.groupOpenCount(g); err != nil {
-					return err
+				if open == nil {
+					if open, err = f.openCounts(hits, groups); err != nil {
+						return err
+					}
 				}
+				group.OpenCount = open[g.id]
 			}
 			out.Groups = append(out.Groups, group)
 		}
