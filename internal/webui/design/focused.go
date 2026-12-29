@@ -55,4 +55,6 @@ func writesLines(*h.ElRef) bool { return false }
 
 func underPress(*h.ElRef, float64, float64) (pressed, time.Duration) { return nil, 0 }
 
+func underKeys(*h.ElRef) (pressed, time.Duration) { return nil, 0 }
+
 func chosenIn(group *h.ElRef) *h.ElRef { return group.Find(`input[type="radio"][checked]`) }

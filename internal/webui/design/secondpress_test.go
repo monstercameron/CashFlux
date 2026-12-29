@@ -10,6 +10,8 @@ import (
 type thing string
 
 func (c thing) same(other pressed) bool { return c == other }
+func (c thing) gone() bool              { return c == "Archive" }
+func (c thing) writes() bool            { return c == "Name" }
 
 func TestASecondPressHitsNothingElse(t *testing.T) {
 	const start = time.Minute
@@ -33,5 +35,36 @@ func TestASecondPressHitsNothingElse(t *testing.T) {
 		if down, up := p.second(start+c.after, c.x, c.y, c.on, false), p.second(start+c.after, c.x, c.y, c.on, true); down != c.stops || up != c.stops {
 			t.Errorf("%s: stopped %t and %t", name, down, up)
 		}
+	}
+}
+
+func TestASecondEnterHitsNothingElse(t *testing.T) {
+	const start = time.Minute
+	for name, c := range map[string]struct {
+		first, then thing
+		key         string
+		after       time.Duration
+		stops       bool
+	}{
+		"twice, and the next account has the focus": {"Archive", "Joint Checking", "Enter", 130 * time.Millisecond, true},
+		"with the space bar":                        {"Archive", "Joint Checking", " ", 130 * time.Millisecond, true},
+		"after a look at what has come up":          {"Archive", "Joint Checking", "Enter", 700 * time.Millisecond, false},
+		"the same button drawn anew":                {"Archive", "Archive", "Enter", 130 * time.Millisecond, false},
+		"a menu whose button is still there":        {"More", "Edit", "Enter", 130 * time.Millisecond, false},
+		"a space in a text":                         {"Archive", "Name", " ", 130 * time.Millisecond, false},
+	} {
+		var p keyPresses
+		if p.second("Enter", start, c.first) {
+			t.Fatalf("%s: the first press does nothing", name)
+		}
+		if got := p.second(c.key, start+c.after, c.then); got != c.stops {
+			t.Errorf("%s: stopped %t", name, got)
+		}
+	}
+	var p keyPresses
+	p.second("Enter", start, thing("Archive"))
+	p.second("ArrowDown", start+50*time.Millisecond, thing("Joint Checking"))
+	if p.second("Enter", start+130*time.Millisecond, thing("Joint Savings")) {
+		t.Error("a line that somebody went to does not open")
 	}
 }

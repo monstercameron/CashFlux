@@ -143,7 +143,7 @@ func Page(ctx context.Context, o PageOpts) h.Node {
 		pageStyle.Sheet(), h.Data("page", ""),
 		h.Div(keyHoldStyle.Sheet(), h.Ref(pageHold), h.TabIndex(-1), h.Data("key-hold", ""), h.Aria("hidden", "true")),
 		h.OnDocument("keydown", func(e h.Event) {
-			if !stopHeldEnter(e, pageHold) {
+			if !stopHeldEnter(e, pageHold) && !rt.keyPresses.stops(e, pageHold) {
 				rt.keys.onKeyDown(ctx, e)
 			}
 		}, h.Capture()),
