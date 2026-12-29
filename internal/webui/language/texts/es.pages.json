@@ -8234,6 +8234,7 @@
 		"web.studio.flow.field.notes": "Notas",
 		"web.studio.flow.field.step": "Redondear hasta",
 		"web.studio.flow.field.tag": "Etiqueta",
+		"web.studio.flow.field.tag.help": "Pon una coma entre dos etiquetas.",
 		"web.studio.flow.field.text": "Qué decir",
 		"web.studio.flow.field.title": "Pendiente",
 		"web.studio.flow.field.to": "A",

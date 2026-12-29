@@ -193,6 +193,10 @@ func (d OldDraft) workflow(before workflow.Workflow) workflow.Workflow {
 	}
 	for _, a := range d.Actions {
 		action := a.record()
+		if action.Kind == workflow.ActionAddTag {
+			w.Actions = append(w.Actions, splitTagActions(action.Tag)...)
+			continue
+		}
 		if action.Kind == workflow.ActionTransfer && d.Trigger == workflow.TriggerScheduled {
 			action.DedupeKey = transferMark(before, d.ID)
 		}

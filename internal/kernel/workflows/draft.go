@@ -5,6 +5,7 @@ package workflows
 import (
 	"cmp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -118,6 +119,7 @@ func (d desk) record(draft Draft, before workflow.Workflow) (workflow.Workflow, 
 	if draft.Only != nil {
 		w.Condition = d.words.condition(*draft.Only, &problems)
 	}
+	var from []int
 	for i, a := range draft.Actions {
 		action := a.record()
 		switch a.Kind {
@@ -126,8 +128,8 @@ func (d desk) record(draft Draft, before workflow.Workflow) (workflow.Workflow, 
 		case ActionSpareMoney:
 			problems.Add(actionField(i, "kind"), ProblemElsewhere)
 		case workflow.ActionTransfer:
-			from, known := d.home.accounts[a.FromAccountID]
-			if known && a.Amount != nil && a.Amount.Amount > 0 && !a.Amount.ExceedsMax() && a.Amount.Currency != from.Currency {
+			fromAccount, known := d.home.accounts[a.FromAccountID]
+			if known && a.Amount != nil && a.Amount.Amount > 0 && !a.Amount.ExceedsMax() && a.Amount.Currency != fromAccount.Currency {
 				problems.Add(actionField(i, "amount"), ProblemTransferAmount)
 			}
 			if w.Trigger.Kind == workflow.TriggerScheduled {
@@ -135,16 +137,59 @@ func (d desk) record(draft Draft, before workflow.Workflow) (workflow.Workflow, 
 			}
 		case workflow.ActionCreateTask:
 			d.doneWhen(actionField(i, "doneWhen"), action.ResolveCondition, &problems)
+		case workflow.ActionAddTag:
+			for _, part := range splitTagActions(action.Tag) {
+				w.Actions = append(w.Actions, part)
+				from = append(from, i)
+			}
+			continue
 		}
 		w.Actions = append(w.Actions, action)
+		from = append(from, i)
 	}
-	for _, problem := range listed(inDraft(d.home.problems(w, d.known), draft.Only != nil)) {
+	for _, problem := range listed(remapActions(inDraft(d.home.problems(w, d.known), draft.Only != nil), from)) {
 		if problem.Code == ProblemUnknownAction && slices.ContainsFunc(draft.Actions, isMonthlyAction) {
 			continue // It says why above.
 		}
 		problems.Add(problem.Field, problem.Code, problem.Args...)
 	}
 	return w, problems
+}
+
+// splitTagActions cuts a comma-separated tag input into one ActionAddTag per distinct non-empty tag.
+// An input with no non-empty tag keeps a single empty action so validation still reports it.
+func splitTagActions(raw string) []workflow.Action {
+	var out []workflow.Action
+	var seen []string
+	for part := range strings.SplitSeq(raw, ",") {
+		if tag := strings.TrimSpace(part); tag != "" && !slices.Contains(seen, tag) {
+			seen = append(seen, tag)
+			out = append(out, workflow.Action{Kind: workflow.ActionAddTag, Tag: tag})
+		}
+	}
+	if len(out) == 0 {
+		return []workflow.Action{{Kind: workflow.ActionAddTag}}
+	}
+	return out
+}
+
+// remapActions maps problem field indices from expanded stored actions back to draft action indices.
+func remapActions(found kernel.Problems, from []int) kernel.Problems {
+	var out kernel.Problems
+	for _, problem := range listed(found) {
+		if rest, ok := strings.CutPrefix(problem.Field, "actions."); ok {
+			if idxText, field, ok := strings.Cut(rest, "."); ok {
+				for j, src := range from {
+					if idxText == strconv.Itoa(j) {
+						problem.Field = actionField(src, field)
+						break
+					}
+				}
+			}
+		}
+		out.Add(problem.Field, problem.Code, problem.Args...)
+	}
+	return out
 }
 
 // inDraft names the field of Draft for problems with the condition: the comparison or the formula.
