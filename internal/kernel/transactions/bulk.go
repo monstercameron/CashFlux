@@ -40,8 +40,12 @@ func (b *books) apply(c Change, rows []domain.Transaction, now time.Time) []chan
 			t.SetOwners(c.MemberIDs)
 		}
 		if len(c.AddTags) > 0 {
-			added, _ := cleanPersonTags(c.AddTags)
-			t.Tags = domain.KeepSystemTags(t.Tags, cleanTags(append(slices.Clone(domain.PersonTags(t.Tags)), added...)))
+			if added, _ := cleanPersonTags(c.AddTags); len(added) > 0 {
+				person := domain.PersonTags(t.Tags)
+				if merged := cleanTags(append(slices.Clone(person), added...)); !slices.Equal(merged, person) {
+					t.Tags = domain.KeepSystemTags(t.Tags, merged)
+				}
+			}
 		}
 		if c.Cleared != nil {
 			t = cleared(t, *c.Cleared, now)
