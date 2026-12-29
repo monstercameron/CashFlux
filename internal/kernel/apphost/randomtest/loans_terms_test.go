@@ -526,7 +526,17 @@ func (h *termsHome) dealtWith(today time.Time) {
 			h.fail("%s self-healing Mark as paid altered non-share transactions", due.Format(time.DateOnly))
 		}
 		doneAfter, byLaterAfter, paidAfter := queryDue(due)
-		if !doneAfter || byLaterAfter || paidAfter > paidBefore {
+		// When MarkAt dated the mark on due (because a payment also arrived on today) and another
+		// payment already fell on due itself while the loan and bill share the month, pour() moves
+		// the bill onto due's payment and leaves the loan short by the same amount, which the later
+		// payment still fills. PaidToward(due) then equals paidBefore (never exceeds it).
+		paidOn := func(d time.Time) bool {
+			return slices.ContainsFunc(h.rows(), func(r domain.Transaction) bool {
+				return r.AccountID == "loan" && r.IsTransfer() && r.Amount.IsPositive() && r.Date.Equal(d)
+			})
+		}
+		sameDayMark := paidAfter == paidBefore && h.bill && paidOn(today) && paidOn(due)
+		if !doneAfter || byLaterAfter || paidAfter > paidBefore || paidAfter == paidBefore && !sameDayMark {
 			h.fail("%s after self-healing MarkPaid: done=%v byLater=%v paid=%d (was %d)", due.Format(time.DateOnly), doneAfter, byLaterAfter, paidAfter, paidBefore)
 		}
 		if err := checkIntegrity(ctx, h.h.Kernel, today); err != nil {
