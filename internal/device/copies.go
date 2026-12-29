@@ -383,6 +383,7 @@ func (d *Device) GoBack(ctx context.Context, copyID string) (settings.Copy, erro
 			return err
 		}
 		known, _ := books.Get(bookID)
+		ds = d.restored(ds, from.At)
 		if err := keep.add(known, before, open); err != nil {
 			return err
 		}

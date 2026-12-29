@@ -249,6 +249,7 @@ func (k FindingKind) Calm() bool
 func (s SyncState) Waits() bool
 func AgeChoices() []int
 func Invariants() []kernel.Hook
+func IsRestored(name string) bool
 func LockMinutes() []int
 func LocksLater(from, to int) bool
 func LookForFile(value func(name string) string) (json.RawMessage, error)
@@ -257,8 +258,10 @@ func New(*kernel.Kernel) API
 func NewWithHost(k *kernel.Kernel, host Host) API
 func NewWithHostAndDesk(k *kernel.Kernel, host Host, desk *aidesk.Desk) API
 func NotHere(err error) bool
+func NoteRestored(values map[string]string, r Restored)
 func PassphraseProblem(text string) string
 func Reactions() []kernel.Hook
+func RestoredSince(here, there map[string]string) Restored
 type AI interface {
 AIDevice
 // SetAILimit sets what AI may cost in a calendar month, for the household. Nil is no limit. It is
@@ -595,6 +598,9 @@ CombineDrops[]DroppedChange
 // CombineBlocked is true when both sides lack enough history values to take a colliding
 // command back safely, so only the two whole-copy choices are offered.
 CombineBlockedbool
+// Restored is the backup that was put in place of the household on one side only. Its days are
+// those of this device, and its At is zero when there was none.
+RestoredRestored
 }
 type Contrast struct {
 Darkbool
@@ -1048,6 +1054,15 @@ Codestring
 }
 type ResetDraft struct{ Name, Code, New string }
 type Resolution string
+type Restored struct {
+// At is when that happened, and Made when the backup was made. Made is zero when the file does not say.
+Attime.Time`json:"at"`
+Madetime.Time`json:"made,omitzero"`
+// Device is the name of the device where it happened, or empty when nobody knows it.
+Devicestring`json:"device,omitempty"`
+// Here says that it happened on this device.
+Herebool`json:"-"`
+}
 type Rhythm string
 type Safety struct {
 Todaytime.Time

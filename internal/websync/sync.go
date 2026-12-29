@@ -1939,6 +1939,18 @@ func (s *Sync) loadBookState(bookID string) (persistedState, bool, error) {
 	return st, true, nil
 }
 
+// ThisDevice is the name of this device on the server, or empty when nobody has asked the server for it yet.
+func (s *Sync) ThisDevice() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, d := range s.devices {
+		if d.This {
+			return d.Name
+		}
+	}
+	return ""
+}
+
 // maybeRefreshDevices starts at most one background refresh of signed-in devices every 30s (S4).
 // Both successes and failures count toward the cooldown so offline callers never block or spam.
 func (s *Sync) maybeRefreshDevices(now time.Time, tabState connection.State) {

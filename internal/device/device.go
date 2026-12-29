@@ -60,6 +60,8 @@ type Options struct {
 	Observers []kernel.Observer
 	Sync      settings.Sync
 	Lock      settings.Lock
+	// Called is the name of this device on the server, or empty when it is not known. Nil means the same.
+	Called func() string
 	// Files keeps the contents of files outside the records. Backups and exports take them from here. Nil
 	// means that nothing is kept outside.
 	Files kernel.Files

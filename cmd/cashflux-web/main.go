@@ -233,7 +233,7 @@ func run() error {
 		web.Visit, web.Helper = own.Visit, own.Helper
 		observers, devices.Drawer = append(observers, keeper, own, syncer), place
 		devices.Sync = syncer
-		devices.KeepUnsent = syncer.KeepUnsent
+		devices.KeepUnsent, devices.Called = syncer.KeepUnsent, syncer.ThisDevice
 		web.Saving = &saving.Options{
 			Saving: keeper, Status: status.Get, Reload: browserdisk.Reload,
 			NewCode:  newCode.Get,

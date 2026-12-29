@@ -341,8 +341,8 @@ func (p *page) conflict(ctx context.Context, close func()) h.Node {
 			return h.Key(func(t *rx.Track) bool { return now(t).CombineBlocked }, func(ctx context.Context, blocked bool) h.Node {
 				if blocked {
 					return design.Record(ctx, design.RecordOpts{
-						Answer: func(*rx.Track) []design.Sentence {
-							return []design.Sentence{design.Say("web.settings.sync.combine.blocked")}
+						Answer: func(t *rx.Track) []design.Sentence {
+							return append(restoredSentence(now(t).Restored), design.Say("web.settings.sync.combine.blocked"))
 						},
 						Actions:  []widgets.Action{end(settings.ResolveServer, kit.Ghost), end(settings.ResolveHere, kit.Ghost)},
 						Sections: []design.Section{diffSection},
@@ -350,7 +350,7 @@ func (p *page) conflict(ctx context.Context, close func()) h.Node {
 				}
 				return design.Record(ctx, design.RecordOpts{
 					Answer: func(t *rx.Track) []design.Sentence {
-						out := []design.Sentence{design.Say("web.settings.sync.conflict.text")}
+						out := append(restoredSentence(now(t).Restored), design.Say("web.settings.sync.conflict.text"))
 						if len(now(t).CombineDrops) == 0 {
 							out = append(out, design.Say("web.settings.sync.combine.keepsAll"))
 						} else {
@@ -512,6 +512,24 @@ func settledSentence(ctx context.Context, s settings.SyncSettled) design.Sentenc
 	return design.SayCount("web.settings.sync.settled.dropped", s.Kept,
 		design.Word("dropped", droppedListText(ctx, s.Dropped)),
 	)
+}
+
+// restoredSentence says on which device a backup was put back, when, and when it was made. It is empty when none was.
+func restoredSentence(r settings.Restored) []design.Sentence {
+	if r.At.IsZero() {
+		return nil
+	}
+	key, words := "web.settings.sync.restored.other", []design.Part{design.Word("at", design.DaySaid(r.At, design.DayFull))}
+	switch {
+	case r.Here:
+		key = "web.settings.sync.restored.here"
+	case r.Device != "":
+		key, words = "web.settings.sync.restored.named", append(words, design.Word("device", r.Device))
+	}
+	if !r.Made.IsZero() {
+		key, words = key+".made", append(words, design.Word("made", design.DaySaid(r.Made, design.DayFull)))
+	}
+	return []design.Sentence{design.Say(key, words...)}
 }
 
 func replacedSentence(ctx context.Context, count int, names []settings.DroppedChange) design.Sentence {

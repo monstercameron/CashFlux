@@ -79,6 +79,21 @@ func compare(name string, now, after contents) settings.Comparison {
 func portable(ds store.Dataset) store.Dataset {
 	ds = apart(ds)
 	appstate.LeaveOut(&ds)
+	settings.NoteRestored(ds.SettingsKV, settings.Restored{}) // a file does not say what was put in place before
+	return ds
+}
+
+// restored returns ds with the note that it takes the place of a household, as it was when the backup was made.
+func (d *Device) restored(ds store.Dataset, made time.Time) store.Dataset {
+	ds = apart(ds)
+	if ds.SettingsKV == nil {
+		ds.SettingsKV = make(map[string]string)
+	}
+	note := settings.Restored{At: d.app.ClockNow(), Made: made}
+	if d.options.Called != nil {
+		note.Device = d.options.Called()
+	}
+	settings.NoteRestored(ds.SettingsKV, note)
 	return ds
 }
 

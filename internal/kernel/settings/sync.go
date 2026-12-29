@@ -282,6 +282,9 @@ type Conflict struct {
 	// CombineBlocked is true when both sides lack enough history values to take a colliding
 	// command back safely, so only the two whole-copy choices are offered.
 	CombineBlocked bool
+	// Restored is the backup that was put in place of the household on one side only. Its days are
+	// those of this device, and its At is zero when there was none.
+	Restored Restored
 }
 
 // DroppedChange describes one command or household change that was dropped (or would be dropped)

@@ -520,6 +520,7 @@ func newRealDeviceRig(t *testing.T, srv *realSyncServer, devID string, withCopie
 		Lock:       lck,
 		Sync:       syncer,
 		KeepUnsent: syncer.KeepUnsent,
+		Called:     syncer.ThisDevice,
 		Observers:  []kernel.Observer{keeper, syncer},
 	})
 	rig.dev = dev

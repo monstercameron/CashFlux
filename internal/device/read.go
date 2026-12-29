@@ -416,6 +416,7 @@ func (d *Device) take(in *incoming) (*settings.Copy, error) {
 			}
 			continue
 		}
+		book.ds = d.restored(book.ds, in.Made)
 		if err := d.replace(&keep, books, book, values); err != nil {
 			return nil, err
 		}
@@ -439,7 +440,7 @@ func (d *Device) take(in *incoming) (*settings.Copy, error) {
 		if leaving {
 			replaced = "" // it is new, or replace has noted it
 		}
-		err = d.enter(replaced, adopt(next.ds, here), values)
+		err = d.enter(replaced, d.restored(adopt(next.ds, here), in.Made), values)
 	} else if err = d.save(values); err == nil {
 		clear(d.sizes)
 	}

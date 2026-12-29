@@ -530,3 +530,27 @@ func TestADroppedChangeToSeveralPaymentsNamesThem(t *testing.T) {
 		s.WaitFor(want, has(s, want))
 	}
 }
+
+// Both sides can look different because somebody put a backup back. The question says so first.
+func TestTheQuestionSaysThatABackupWasPutBack(t *testing.T) {
+	day := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
+	made := day.AddDate(0, 0, -20)
+	for want, r := range map[string]settings.Restored{
+		"On Dec 21, 2026, a backup from Dec 1, 2026 was put back on this device.":    {At: day, Made: made, Here: true, Device: "Laptop"},
+		"On Dec 21, 2026, a backup from Dec 1, 2026 was put back on Kitchen tablet.": {At: day, Made: made, Device: "Kitchen tablet"},
+		"On Dec 21, 2026, a backup was put back on another device.":                  {At: day},
+	} {
+		for _, blocked := range []bool{false, true} {
+			s, _ := open(t, "/settings?view=cloud", func(f *fake) {
+				f.setStatus(&settings.SyncStatus{Today: day, State: settings.SyncConflict})
+				f.conflict = &settings.Conflict{ID: "c", Restored: r, CombineBlocked: blocked}
+			})
+			s.Find("button", "Choose").Click()
+			s.WaitFor(want, has(s, want))
+		}
+	}
+	got := i18n.T(inSpanish(t), "web.settings.sync.restored.named.made", i18n.Str("at", "el 21 dic 2026"), i18n.Str("made", "el 1 dic 2026"), i18n.Str("device", "Tableta"))
+	if got != "En Tableta se recuperó el 21 dic 2026 una copia de seguridad hecha el 1 dic 2026." {
+		t.Errorf("in Spanish: %q", got)
+	}
+}

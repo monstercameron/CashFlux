@@ -19,6 +19,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/conflictcheckpoint"
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/device"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -868,6 +869,14 @@ func buildConflict(stored syncengine.StoredConflict, now time.Time) (settings.Co
 		return settings.Conflict{}, fmt.Errorf("websync: read server conflict copy: %w", err)
 	}
 
+	out.Restored = settings.RestoredSince(localDS.SettingsKV, serverDS.SettingsKV)
+	if !out.Restored.At.IsZero() {
+		out.Restored.At = dateutil.DayStart(out.Restored.At.In(now.Location()))
+	}
+	if !out.Restored.Made.IsZero() {
+		out.Restored.Made = dateutil.DayStart(out.Restored.Made.In(now.Location()))
+	}
+
 	var diffs []keyedDiff
 	baseCur := cmp.Or(localDS.Settings.BaseCurrency, serverDS.Settings.BaseCurrency, "USD")
 
@@ -1353,7 +1362,7 @@ func diffSavedValueKinds(localDS, serverDS store.Dataset, skipViews, skipTemplat
 			keys[k] = struct{}{}
 		}
 		for k := range keys {
-			if appstate.OfDevice(k) || k == "cashflux:category-merges" {
+			if appstate.OfDevice(k) || settings.IsRestored(k) || k == "cashflux:category-merges" {
 				continue
 			}
 			if isSettings && skipViews && k == "cashflux:saved-txn-views" {
