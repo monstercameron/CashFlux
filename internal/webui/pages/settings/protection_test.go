@@ -105,3 +105,16 @@ func TestAHouseholdWithAnotherPasscode(t *testing.T) {
 		t.Errorf("joined %q", got)
 	}
 }
+
+// TestWhatTheServerSees: a person reads it before the first sync as well as with it.
+func TestWhatTheServerSees(t *testing.T) {
+	done := baseStartStatus()
+	done.On, done.State, done.Step, done.Last = true, settings.SyncDone, "", done.Today
+	for name, st := range map[string]settings.SyncStatus{"without sync": {Today: done.Today, State: settings.SyncOff}, "with it": done} {
+		s, _ := open(t, "/settings?view=cloud", func(f *fake) { f.status = &st })
+		s.WaitFor(name+": what it sees", has(s, "Whoever runs the server can see your user name, the names of your devices"))
+		if !has(s, "They cannot see what is in your household")() {
+			t.Errorf("%s: what it does not see is missing", name)
+		}
+	}
+}

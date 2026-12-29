@@ -7717,6 +7717,8 @@
 		"web.settings.sync.forgot.devices": "La sesión se cierra en el acto en todos tus otros dispositivos, y tendrás que iniciarla de nuevo con la contraseña nueva. Recibes un código de recuperación nuevo, y el anterior deja de servir.",
 		"web.settings.sync.forgot.do": "Elegir esta contraseña",
 		"web.settings.sync.forgot.text": "Con tu código de recuperación puedes elegir una contraseña nueva para tu cuenta.",
+		"web.settings.sync.sees": "Quien lleva el servidor puede ver tu nombre de usuario, los nombres de tus dispositivos y las direcciones de red desde las que se conectan, cuándo sincroniza cada uno, y cuántos cambios envía y qué tamaño tienen.",
+		"web.settings.sync.unseen": "No puede ver lo que hay en tu hogar: su nombre, las cuentas, los importes, los pagos y las notas. Todo eso se cierra con tu código antes de salir de este dispositivo, y el servidor nunca recibe el código.",
 		"web.settings.sync.how": "Cómo funciona",
 		"web.settings.sync.how.text": "La sincronización guarda una copia de tus registros en un servidor y en tus otros dispositivos.",
 		"web.settings.sync.last": "Última vez: {at}.",

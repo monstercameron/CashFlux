@@ -52,6 +52,8 @@ var syncCopy = i18n.Catalog{
 
 		"web.settings.sync.how":      "How it works",
 		"web.settings.sync.how.text": "Sync keeps a copy of your records on a server and on your other devices.",
+		"web.settings.sync.sees":     "Whoever runs the server can see your user name, the names of your devices and the network addresses that they connect from, when each device syncs, and how many changes it sends and how large they are.",
+		"web.settings.sync.unseen":   "They cannot see what is in your household: its name, accounts, amounts, payments and notes. All of that is sealed with your passcode before it leaves this device, and the server never gets the passcode.",
 		"web.settings.sync.files":    "Files you add are not synced. Each one stays on the device where you added it. The rows of a table file do go along, because tiles show them.",
 		"web.settings.sync.cloud":    "CashFlux Cloud is not available yet. You can use a server of your own.",
 

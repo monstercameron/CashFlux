@@ -229,11 +229,12 @@ func (p *page) syncParts(_ context.Context, now rx.Getter[settings.SyncStatus]) 
 	})
 }
 
-// howItWorks says what sync covers, and that the contents of files are not in it. more are messages for
+// howItWorks says what sync covers, what whoever runs the server can see of it and what not, and that the contents of
+// files are not in it. docs/SYNC_PRIVACY_REVIEW.md has the reasons. more are messages for
 // somebody who has no sync yet.
 func howItWorks(ctx context.Context, more ...string) h.Node {
 	var parts []func(context.Context) h.Node
-	for _, key := range append([]string{"web.settings.sync.how.text", "web.settings.sync.files"}, more...) {
+	for _, key := range append([]string{"web.settings.sync.how.text", "web.settings.sync.sees", "web.settings.sync.unseen", "web.settings.sync.files"}, more...) {
 		parts = append(parts, func(ctx context.Context) h.Node { return h.P(ds.Prose, kit.Msg(key).Node(ctx)) })
 	}
 	return panel(ctx, kit.Msg("web.settings.sync.how"), parts...)

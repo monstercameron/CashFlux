@@ -25,7 +25,17 @@ What follows for people:
 - **Files are only as safe as the device they are on.** Sync is no backup of them. When that device is lost, so are its files, unless there is a backup. The app says so where sync is turned on.
 - The server's copy of a household is sealed, and has no contents of files that this app added, except the rows of tables.
 
-What the server can read about a household in this sync is the account, the IDs of households, devices and changes, and the sizes and times of what is sent. The name of a household is sealed. The name of a file is in its record, so it is sealed as well.
+What whoever runs the server can read in this sync:
+
+- the user name of the account, the names of its devices, and the network addresses in the list of sign-ins and other security events,
+- the IDs of households, devices and changes, how many there are, and when each came,
+- the size of each change and of the whole household.
+
+What nobody can read there is the household itself. Records, amounts and notes are sealed with a passcode that the server does not get, and so are the name of a household and the names of files. The sealed name takes the same room whether it is short or long.
+
+The passcode has at least 12 characters and is not one that everybody tries (`PassphraseProblem` in `internal/kernel/settings/passphrase.go`). When it changes, the server's changes, its copies and the name are sealed with the new one in one step (`internal/syncengine/reseal.go`, `formal/sync/Reseal.tla`). Copies that the operator of the server has made before stay as they were until the operator deletes them.
+
+Settings, Sync says this in short, for people who have sync and for those who do not yet.
 
 ## Evidence
 
