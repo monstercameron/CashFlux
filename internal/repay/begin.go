@@ -142,19 +142,23 @@ func (h Household) booked(account domain.Account, open *Open) error {
 		return err
 	}
 	outside := book.paidOutside(rows)
+	due := open.Lines[0].Day
+	if open.Lines[0].way.itself {
+		due = dateutil.CalendarDayUTC(open.Lines[0].way.bill.Named())
+	}
 	if !outside {
 		var err error
-		if open.Rates, err = book.ratesForPlan(open.At, open.Lines[0].Day, basePlan); err != nil {
+		if open.Rates, err = book.ratesForPlan(open.At, due, basePlan); err != nil {
 			return err
 		}
 		open.MoreMonths = len(open.Rates) - 1
 	}
-	restate := book.byDue() && slices.ContainsFunc(rows, func(r domain.Transaction) bool {
+	restate := book.byDue() && (!open.Lines[0].way.bill.Scheduled.IsZero() || slices.ContainsFunc(rows, func(r domain.Transaction) bool {
 		if month, ok := ShareMonthOf(InterestPrefix, account.ID, r.ID); ok {
-			return !dateutil.CalendarDayUTC(r.Date).Before(open.At) || month >= MonthOf(open.Lines[0].Day)
+			return !dateutil.CalendarDayUTC(r.Date).Before(open.At) || month >= MonthOf(due)
 		}
 		return book.IsPayment(&r) && !dateutil.CalendarDayUTC(r.Date).Before(open.At)
-	})
+	}))
 	if !restate && !hasIncluded(account) && len(open.Lines) < 2 && !slices.ContainsFunc(open.Lines, func(l Line) bool { return l.way.day.Before(today) }) {
 		return nil
 	}

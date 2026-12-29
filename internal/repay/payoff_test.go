@@ -258,3 +258,69 @@ func TestOnTheirDaysKeepsDebtOwnNextBillOpenWhenOverduePaidAfterExtraBillDay(t *
 		t.Fatalf("OnTheirDays = [%d, %d], want [60000, 5162]", left[0].Amount, left[1].Amount)
 	}
 }
+
+// Regression test (debt seed 526): when the next open bill is an autopost bill moved into the next
+// calendar month (e.g. Aug 19 -> Sep 3), Begin must resolve rates and booked interest using its
+// named due date (Aug 19, already charged), not the moved display date (Sep 3).
+func TestBeginUsesNamedDueDateForMovedAutopostBill(t *testing.T) {
+	on := func(m time.Month, d int) time.Time { return time.Date(2026, m, d, 0, 0, 0, 0, time.UTC) }
+	apr := 3.0
+	debt := domain.Account{
+		ID: "debt", Name: "Debt", Class: domain.ClassLiability, Type: domain.TypeLoan,
+		Currency: "USD", OpeningBalance: money.New(-222290, "USD"),
+		InterestRateAPR: &apr, MinPayment: money.New(72000, "USD"), DueDayOfMonth: 9,
+		LiabilitySign: domain.LiabilityNegativeOwed,
+	}
+	chk := domain.Account{ID: "checking", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"}
+	extra := domain.Recurring{
+		ID: "x", Label: "On top", Amount: money.New(-6000, "USD"), Cadence: domain.CadenceMonthly,
+		NextDue: on(6, 19), Moves: []domain.DueMove{{From: on(8, 19), To: on(9, 3)}},
+		AccountID: "checking", PaysAccountID: "debt", CreatedAt: on(6, 1), Autopost: true,
+	}
+	rows := []domain.Transaction{
+		{ID: "p1", AccountID: "debt", TransferAccountID: "checking", Date: on(5, 9), Amount: money.New(72000, "USD")},
+		{ID: InterestPrefix + "debt-2026-05", AccountID: "debt", Date: on(5, 9), Amount: money.New(-556, "USD")},
+		{ID: transfer.RowID(bills.BookingID("x", on(7, 19)), "in"), AccountID: "debt", TransferAccountID: "checking", Date: on(7, 2), Amount: money.New(1406, "USD")},
+		{ID: InterestPrefix + "debt-2026-07", AccountID: "debt", Date: on(7, 2), Amount: money.New(-754, "USD")},
+		{ID: "p3", AccountID: "debt", TransferAccountID: "checking", Date: on(7, 18), Amount: money.New(6000, "USD")},
+		{ID: "p4", AccountID: "debt", TransferAccountID: "checking", Date: on(8, 11), Amount: money.New(144000, "USD")},
+		{ID: InterestPrefix + "debt-2026-08", AccountID: "debt", Date: on(8, 11), Amount: money.New(-360, "USD")},
+		{ID: "p5", AccountID: "debt", TransferAccountID: "checking", Date: on(8, 29), Amount: money.New(184, "USD")},
+	}
+	dealt := map[string]time.Time{
+		"recurring:x|2026-07-19": on(7, 2),
+		"recurring:x|2026-06-19": on(7, 18),
+	}
+	h := Household{
+		Accounts: []domain.Account{chk, debt},
+		Items:    []domain.Recurring{extra},
+		Rows: func(id string) []domain.Transaction {
+			if id == "debt" {
+				return rows
+			}
+			return nil
+		},
+		Stated: func(domain.Account) (int64, bool) { return -370, true },
+		Today:  on(9, 3), Now: on(9, 3),
+		Dealt: func(billID string, due time.Time) (bool, error) {
+			_, ok := dealt[billID+"|"+due.Format(time.DateOnly)]
+			return ok, nil
+		},
+		DealtOn: func(billID string, due time.Time) (time.Time, error) {
+			return dealt[billID+"|"+due.Format(time.DateOnly)], nil
+		},
+	}.Remembering()
+	open, ok, err := h.Begin(debt, money.New(78000, "USD"))
+	if err != nil || !ok {
+		t.Fatalf("Begin: ok=%v err=%v", ok, err)
+	}
+	if len(open.Lines) != 1 || open.Lines[0].Amount != 370 {
+		t.Fatalf("Begin lines = %+v, want 1 line of 370", open.Lines)
+	}
+	if open.Interest == nil || *open.Interest != 0 {
+		t.Fatalf("Begin interest = %v, want 0 (moved Aug 19 bill already has 2026-08 interest booked)", open.Interest)
+	}
+	if len(open.Rates) != 0 {
+		t.Fatalf("Begin rates = %v, want empty (2026-08 already charged)", open.Rates)
+	}
+}
