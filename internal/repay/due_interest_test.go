@@ -1355,3 +1355,47 @@ func TestSameDayPartialAndPayoffBooksOneIncludedIndependentOfID(t *testing.T) {
 		t.Fatalf("Begin Lines = %+v, want 1 line of Amount=95270 Includes=10000", open.Lines)
 	}
 }
+
+// TestUndoDoesNotTriggerLostIncludedForLocalUnenteredDue pins that when an earlier due date was
+// completed locally without a taxes entry (e.g., paid before PaymentIncludes was raised, or its
+// entry was deleted by hand) and a later payment in the same calendar month booked taxes for the
+// next due date, undoing that later payment does not trigger LostIncluded for the local earlier
+// payment, while a synced-in payment (knownBefore == false) still triggers LostIncluded.
+func TestUndoDoesNotTriggerLostIncludedForLocalUnenteredDue(t *testing.T) {
+	apr := 0.0
+	inc := money.New(20_000, "USD")
+	loan := domain.Account{
+		ID: "loan", Name: "loan", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD",
+		OpeningBalance: money.New(-2_000_000, "USD"), InterestRateAPR: &apr,
+		MinPayment: money.New(150_000, "USD"), PaymentIncludes: &inc,
+		PastPayments:  []domain.PastPayment{{Until: day(2026, 6, 11), Amount: money.New(150_000, "USD")}},
+		DueDayOfMonth: 20,
+	}
+	pJun := payRow("p-jun", "loan", day(2026, 6, 3), 150_000)
+	pJul := payRow("p-jul", "loan", day(2026, 6, 28), 150_000)
+	taxJul := domain.Transaction{ID: IncludedPrefix + "loan-2026-06", AccountID: "loan", Date: day(2026, 6, 28), Amount: money.New(-20_000, "USD")}
+
+	beforeUndo := []domain.Transaction{pJun, pJul, taxJul}
+	afterUndo := []domain.Transaction{pJun}
+	wasBook := NewBook(loan, beforeUndo, day(2026, 6, 28))
+	nowBook := NewBook(loan, afterUndo, day(2026, 6, 28))
+	changes := []Change{{Before: &pJul}, {Before: &taxJul}}
+
+	// 1. p-jun was entered locally before p-jul: LostIncluded must be false (exact Undo stays exact).
+	lost, err := nowBook.LostIncluded(changes, Scope{Was: wasBook}, func(id string) bool { return id == "p-jun" })
+	if err != nil {
+		t.Fatalf("LostIncluded(local): %v", err)
+	}
+	if lost {
+		t.Fatalf("LostIncluded(local) = true, want false")
+	}
+
+	// 2. p-jun arrived from another device via sync (not in local history): LostIncluded must be true.
+	lostSync, err := nowBook.LostIncluded(changes, Scope{Was: wasBook}, func(string) bool { return false })
+	if err != nil {
+		t.Fatalf("LostIncluded(sync): %v", err)
+	}
+	if !lostSync {
+		t.Fatalf("LostIncluded(sync) = false, want true")
+	}
+}

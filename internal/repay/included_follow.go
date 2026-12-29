@@ -380,15 +380,21 @@ func (b *Book) RepairIncluded(months map[string]bool, sides ...[]domain.Transact
 // LostIncluded reports whether changes take away the taxes and insurance of a due date that is paid all the same.
 // Whoever booked them did not know of the payment that is left, or its own entry would be there. A due date that the app
 // books by itself, and leaves to the household because this very Undo takes its booking back, counts as before: a payment
-// by hand was not for it, so nothing is missing.
-func (b *Book) LostIncluded(changes []Change, scope Scope) (bool, error) {
+// by hand was not for it, so nothing is missing. knownBefore, when non-nil, reports whether a payment ID was already
+// entered locally before the undone command (not synced in after it): a due date that already had no entry before Undo
+// and whose payments were all known locally did not lose its entry.
+func (b *Book) LostIncluded(changes []Change, scope Scope, knownBefore func(string) bool) (bool, error) {
 	were, err := b.before(changes, scope).paidDues()
 	if err != nil {
 		return false, err
 	}
-	gone, goneMonth := map[dueKey]bool{}, map[string]bool{}
+	gone, goneMonth, without := map[dueKey]bool{}, map[string]bool{}, map[dueKey]string{}
 	for _, paid := range were {
-		if paid.entry != "" && b.Find(paid.entry) < 0 {
+		if paid.entry == "" {
+			without[paid.dueKey] = paid.by.ID
+			continue
+		}
+		if b.Find(paid.entry) < 0 {
 			gone[paid.dueKey] = true
 			if b.Find(paid.by.ID) < 0 {
 				goneMonth[MonthOf(paid.by.Date)] = true
@@ -408,8 +414,22 @@ func (b *Book) LostIncluded(changes []Change, scope Scope) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	allKnown := func(rows []domain.Transaction) bool {
+		if knownBefore == nil {
+			return false
+		}
+		for _, row := range rows {
+			if !knownBefore(row.ID) {
+				return false
+			}
+		}
+		return true
+	}
 	for _, paid := range are {
-		if paid.entry != "" || !gone[paid.dueKey] && !goneMonth[MonthOf(paid.by.Date)] {
+		if paid.entry != "" {
+			continue
+		}
+		if !gone[paid.dueKey] && (!goneMonth[MonthOf(paid.by.Date)] || without[paid.dueKey] == paid.by.ID && allKnown(paid.from)) {
 			continue
 		}
 		if booked, err := try.bookIncluded(paid, b.includedOn(paid.due), nil); err != nil || len(booked) > 0 {

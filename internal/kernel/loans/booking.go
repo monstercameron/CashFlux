@@ -251,14 +251,25 @@ func (b book) joined(tx *kernel.Tx, changes []repay.Change, scope repay.Scope) (
 			return true, err
 		}
 	}
-	if paid {
-		if lost, err := b.LostIncluded(changes, scope); err != nil || lost {
-			return true, err
-		}
-	}
 	entries, err := kernel.List(tx, kernel.History)
 	if err != nil {
 		return false, err
+	}
+	if paid {
+		localAdded := map[string]bool{}
+		for _, e := range entries {
+			if e.IsUndo() {
+				continue
+			}
+			for _, c := range e.Changes {
+				if c.Table == kernel.Transactions.Table() && c.Added() {
+					localAdded[c.ID] = true
+				}
+			}
+		}
+		if lost, err := b.LostIncluded(changes, scope, func(id string) bool { return localAdded[id] }); err != nil || lost {
+			return true, err
+		}
 	}
 	for _, month := range try.PartMonths(repay.InterestPart, "", true) {
 		i := try.FindShare(repay.InterestPrefix, month)
