@@ -143,6 +143,9 @@ func (p Payment) of(item domain.Recurring) (domain.Recurring, error) {
 	if !amount.IsPositive() {
 		return item, problem("amount", ProblemAmount)
 	}
+	if amount.ExceedsMax() {
+		return item, problem("amount", ProblemTooLarge)
+	}
 	var err error
 	if item.Amount.IsNegative() {
 		amount, err = amount.NegChecked()

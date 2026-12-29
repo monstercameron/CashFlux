@@ -21,6 +21,8 @@ func TestAnAmountBeyondTheLargestIsRefused(t *testing.T) {
 	for _, over := range []int64{money.MaxMinor + 1, math.MaxInt64} {
 		_, err := api.AcceptPrice(t.Context(), PriceChange{ID: "gym", Price: usd(over)})
 		wantCode(t, err, ProblemTooLarge)
+		_, err = api.Pay(t.Context(), Payment{ID: "gym", Due: day(3, 15), Amount: usd(over)})
+		wantCode(t, err, ProblemTooLarge)
 	}
 	_, err := api.SetKeep(t.Context(), usd(money.MaxMinor+1))
 	wantCode(t, err, ProblemTooLarge)
