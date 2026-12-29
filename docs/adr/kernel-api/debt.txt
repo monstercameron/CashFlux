@@ -369,7 +369,7 @@ Stampkernel.Stamp
 }
 type Planned struct {
 AccountID, Namestring
-// Card is true for a credit card or a line of credit.
+// Card is true for a credit card.
 Cardbool
 }
 type Reason string

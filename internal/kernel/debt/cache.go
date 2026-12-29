@@ -68,6 +68,54 @@ func cachedSnapshot(r kernel.Reader, now time.Time) (debtSnapshot, error) {
 	})
 }
 
+func snapshotFlags(r kernel.Reader, debts *kernelread.Debts) (stated map[string]statedValue, hasRows, hasBill map[string]bool, err error) {
+	stated = make(map[string]statedValue, len(debts.InUse))
+	hasBill = map[string]bool{}
+	for _, a := range debts.InUse {
+		amt, ok := debts.Stated(a)
+		stated[a.ID] = statedValue{amount: amt, ok: ok}
+		if repay.StartsLater(a, debts.Today) && len(debts.Rows(a.ID)) > 0 {
+			if hasRows == nil {
+				hasRows = map[string]bool{}
+			}
+			hasRows[a.ID] = true
+		}
+		if debts.HasBill(a) {
+			hasBill[a.ID] = true
+		}
+	}
+	items, err := kernelread.Recurring(r)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	for _, item := range items {
+		if item.PaysAccountID != "" {
+			hasBill[item.PaysAccountID] = true
+		}
+	}
+	return stated, hasRows, hasBill, nil
+}
+
+func snapshotUnbooked(r kernel.Reader, debts *kernelread.Debts, all []kernelread.PlannedDebt) (map[string]int64, map[string]error, error) {
+	unbooked := make(map[string]int64, len(all))
+	var unbookedErr map[string]error
+	for _, d := range all {
+		missing, uErr := debts.Unbooked(d.Account)
+		if uErr != nil {
+			if unbookedErr == nil {
+				unbookedErr = map[string]error{}
+			}
+			unbookedErr[d.Account.ID] = uErr
+		} else if missing != 0 {
+			unbooked[d.Account.ID] = missing
+		}
+		if err := kernel.Turn(r); err != nil {
+			return nil, nil, err
+		}
+	}
+	return unbooked, unbookedErr, nil
+}
+
 func buildSnapshot(r kernel.Reader, now time.Time) (debtSnapshot, error) {
 	debts, err := kernelread.ReadDebts(r, now)
 	if err != nil {
@@ -95,46 +143,13 @@ func buildSnapshot(r kernel.Reader, now time.Time) (debtSnapshot, error) {
 	if err != nil {
 		return debtSnapshot{}, err
 	}
-	stated := make(map[string]statedValue, len(debts.InUse))
-	var hasRows map[string]bool
-	hasBill := map[string]bool{}
-	for _, a := range debts.InUse {
-		amt, ok := debts.Stated(a)
-		stated[a.ID] = statedValue{amount: amt, ok: ok}
-		if repay.StartsLater(a, debts.Today) && len(debts.Rows(a.ID)) > 0 {
-			if hasRows == nil {
-				hasRows = map[string]bool{}
-			}
-			hasRows[a.ID] = true
-		}
-		if debts.HasBill(a) {
-			hasBill[a.ID] = true
-		}
-	}
-	items, err := kernelread.Recurring(r)
+	stated, hasRows, hasBill, err := snapshotFlags(r, debts)
 	if err != nil {
 		return debtSnapshot{}, err
 	}
-	for _, item := range items {
-		if item.PaysAccountID != "" {
-			hasBill[item.PaysAccountID] = true
-		}
-	}
-	unbooked := make(map[string]int64, len(all))
-	var unbookedErr map[string]error
-	for _, d := range all {
-		missing, uErr := debts.Unbooked(d.Account)
-		if uErr != nil {
-			if unbookedErr == nil {
-				unbookedErr = map[string]error{}
-			}
-			unbookedErr[d.Account.ID] = uErr
-		} else if missing != 0 {
-			unbooked[d.Account.ID] = missing
-		}
-		if err := kernel.Turn(r); err != nil {
-			return debtSnapshot{}, err
-		}
+	unbooked, unbookedErr, err := snapshotUnbooked(r, debts, all)
+	if err != nil {
+		return debtSnapshot{}, err
 	}
 	var past []kernelread.DayOwed
 	var pastErr error
