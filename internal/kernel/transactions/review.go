@@ -106,7 +106,17 @@ func (b *books) pileOf(tier TierKind, t domain.Transaction) (pile, error) {
 			p.payee, p.account = "", b.account[t.TransferAccountID].Name
 		}
 	default:
-		key = append(key, string(flowOf(t)))
+		cat := b.categoryInUse(t.CategoryID)
+		key = append(key, string(flowOf(t)), cat)
+		if cat != "" && !t.HasSplits() {
+			times, err := b.times(t)
+			if err != nil {
+				return pile{}, err
+			}
+			if times >= 2 {
+				key = append(key, t.ID)
+			}
+		}
 	}
 	if p.payee == "" || tier == TierBroken {
 		key = append(key, t.ID)
@@ -226,6 +236,7 @@ func reviewSortText(r ReviewRow, by Sort) string {
 		if r.Suggested != nil {
 			return r.Suggested.Category
 		}
+		return r.Category
 	case SortAccount:
 		return strings.Join(r.Accounts, ", ")
 	case SortMember:
@@ -257,14 +268,31 @@ func (b *books) merchant(kind TierKind, p *pile) (Merchant, error) {
 		return Merchant{}, err
 	}
 	loose, excess, err := unevenBy(rows[0])
+	if err != nil {
+		return Merchant{}, err
+	}
+	var category string
+	var byItself bool
+	var times int
+	if kind == TierOpen && !rows[0].HasSplits() && !rows[0].IsTransfer() {
+		if catID := b.categoryInUse(rows[0].CategoryID); catID != "" {
+			category = b.category[catID].Name
+			byItself = slices.ContainsFunc(rows, b.byItself)
+			if times, err = b.times(rows[0]); err != nil {
+				return Merchant{}, err
+			}
+		}
+	}
+	canAccept := kind == TierTransfer || (kind == TierOpen && !slices.ContainsFunc(rows, b.lacksCategory))
 	accounts, members, forOthers := b.merchantPeople(rows)
 	return Merchant{
 		ID: p.id, Payee: p.payee, Transactions: refs, Suggested: p.suggested, Account: p.account, Total: total,
+		Category: category, ByItself: byItself, Times: times, CanAccept: canAccept,
 		From: dateutil.CalendarDayUTC(rows[len(rows)-1].Date), To: dateutil.CalendarDayUTC(rows[0].Date),
 		Unpaired: kind == TierBroken && rows[0].IsTransfer(), Unbalanced: kind == TierBroken && rows[0].HasSplits() && !rows[0].SplitsReconcile(),
 		Unfiled: kind == TierBroken && rows[0].HasSplits() && b.lacksCategory(rows[0]),
 		Loose:   loose, Excess: excess, Accounts: accounts, Members: members, ForOthers: forOthers,
-	}, err
+	}, nil
 }
 
 // merchantPeople returns the sorted unique account names and member names for a shop's waiting rows.

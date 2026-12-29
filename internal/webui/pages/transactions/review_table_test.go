@@ -21,6 +21,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/reviewqueue"
 	"github.com/monstercameron/CashFlux/internal/rules"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/transactions"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
@@ -257,4 +258,40 @@ func TestReviewKeyboardCGuardsNonCategorizable(t *testing.T) {
 
 	s.User.Press(transferLink, "c")
 	s.WaitFor("transfer drawer", has(s, "Where did it go?"))
+}
+
+func TestReviewShowsCategorizedWaitingRows(t *testing.T) {
+	app := webuitest.New(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts,
+		domain.Account{ID: "checking", Name: "Everyday Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(1_000_00)})
+	kerneltest.Seed(t, app.Fixture, kernel.Categories,
+		domain.Category{ID: "dining", Name: "Dining", Kind: domain.KindExpense})
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "c1", AccountID: "checking", CategoryID: "dining", Date: march(1), Payee: "Blue Bottle", Desc: "Blue Bottle", Amount: usd(-6_00), Reviewed: true},
+		domain.Transaction{ID: "c2", AccountID: "checking", CategoryID: "dining", Date: march(2), Payee: "Blue Bottle", Desc: "Blue Bottle", Amount: usd(-6_00), Reviewed: true},
+		domain.Transaction{ID: "c3", AccountID: "checking", CategoryID: "dining", Date: march(3), Payee: "Blue Bottle", Desc: "Blue Bottle", Amount: usd(-6_00), Reviewed: true},
+		domain.Transaction{ID: "high", AccountID: "checking", CategoryID: "dining", Date: march(10), Payee: "Blue Bottle", Desc: "Blue Bottle", Amount: usd(-54_00), Tags: []string{reviewqueue.ReviewTag}},
+		domain.Transaction{ID: "flagged", AccountID: "checking", CategoryID: "dining", Date: march(11), Payee: "City Parking", Desc: "City Parking", Amount: usd(-14_00), Tags: []string{reviewqueue.ReviewTag}},
+		domain.Transaction{ID: "self", AccountID: "checking", CategoryID: "dining", Date: march(12), Payee: "Corner Cafe", Desc: "Corner Cafe", Amount: usd(-8_00), Filing: domain.FiledByApp, Tags: []string{reviewqueue.ReviewTag}})
+
+	s := wideReal(t, app, "/transactions?review=waiting")
+	s.WaitFor("categorized waiting rows", has(s, "Blue Bottle", "City Parking", "Corner Cafe"))
+	text := s.Text()
+	if strings.Contains(text, "Choose category") {
+		t.Fatalf("categorized waiting rows should not ask Choose category: %s", text)
+	}
+	for _, want := range []string{
+		"Dining, 9 times what you usually pay here",
+		"Dining, needs a look",
+		"Dining, chosen by CashFlux, not checked yet",
+		"Looks right",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in review table: %s", want, text)
+		}
+	}
+	s.Press("button", "More for City Parking")
+	s.WaitFor("Change category menu item", has(s, "Change category"))
+	s.Press("menuitem", "Change category")
+	s.WaitFor("filing drawer explains waiting", has(s, "It is filed under Dining, and was marked for a look."))
 }

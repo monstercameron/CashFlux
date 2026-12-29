@@ -118,6 +118,17 @@ func (p *ledger) filingSays(ctx context.Context, open transactions.Filing) []des
 		out = append(out, design.Say("web.transactions.file.bank", design.Word("text", open.BankText)))
 	}
 	if open.Place > 0 {
+		if open.Category != "" && open.Flow != transactions.Moved {
+			cat := design.Word("category", open.Category)
+			switch {
+			case open.Times >= 2:
+				out = append(out, design.Say("web.transactions.file.filed.high", cat, design.Word("count", design.CountText(open.Times))))
+			case open.ByItself:
+				out = append(out, design.Say("web.transactions.file.filed.itself", cat))
+			default:
+				out = append(out, design.Say("web.transactions.file.filed.flagged", cat))
+			}
+		}
 		out = append(out, design.Say("web.transactions.file.place", design.Word("number", design.CountText(open.Place)), design.Word("count", design.CountText(open.Of))))
 	}
 	if open.Parts > 0 {

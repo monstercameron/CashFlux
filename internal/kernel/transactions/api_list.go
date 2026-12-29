@@ -451,6 +451,13 @@ type Merchant struct {
 	// Total is what they come to, negative for money out.
 	Total     kernel.Total
 	Suggested *Suggestion
+	// Category is the current category when waiting rows are already filed, ByItself reports that
+	// CashFlux chose it without anyone checking yet, Times is 2 or more when the payment is
+	// unusually high for its payee, and CanAccept reports that Accept accepts these waiting rows.
+	Category  string
+	ByItself  bool
+	Times     int
+	CanAccept bool
 	// Account is where the money of TierTransfer may have gone. The next three say what is
 	// wrong in TierBroken: the other side, the sum of the parts, or the category of a part is missing.
 	Account    string

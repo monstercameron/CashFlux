@@ -74,6 +74,32 @@ func TestReview(t *testing.T) {
 	same(t, "money back", len(filing(t, api, "shoes-back", transactions.View{}).Categories), 4)
 }
 
+func TestReviewCategorizedWaitingRowMetadata(t *testing.T) {
+	f, api := household(t)
+	c1 := spent("bb-1", "Blue Bottle", "food", day(1), 6_00)
+	c2 := spent("bb-2", "Blue Bottle", "food", day(2), 6_00)
+	c3 := spent("bb-3", "Blue Bottle", "food", day(3), 6_00)
+	high := spent("bb-high", "Blue Bottle", "food", day(10), 54_00)
+	high.Tags = []string{reviewqueue.ReviewTag}
+	flagged := spent("park", "City Parking", "food", day(11), 14_00)
+	flagged.Tags = []string{reviewqueue.ReviewTag}
+	self := spent("self", "Corner Cafe", "food", day(12), 8_00)
+	self.Filing = domain.FiledByApp
+	self.Reviewed = false
+	self.Tags = []string{reviewqueue.ReviewTag}
+	kerneltest.Seed(t, f, kernel.Transactions, c1, c2, c3, high, flagged, self)
+
+	r := review(t, api, everything)
+	byID := map[string]transactions.Merchant{}
+	for _, row := range r.Rows {
+		byID[row.Transactions[0].ID] = row.Merchant
+	}
+	same(t, "high", []any{byID["bb-high"].Category, byID["bb-high"].Times, byID["bb-high"].ByItself, byID["bb-high"].CanAccept}, []any{"Eating", 9, false, true})
+	same(t, "flagged", []any{byID["park"].Category, byID["park"].Times, byID["park"].ByItself, byID["park"].CanAccept}, []any{"Eating", 0, false, true})
+	same(t, "self", []any{byID["self"].Category, byID["self"].Times, byID["self"].ByItself, byID["self"].CanAccept}, []any{"Eating", 0, true, true})
+	same(t, "uncategorized cannot accept", byID["mystery"].CanAccept, false)
+}
+
 func TestFilingSingleItemHasNoNext(t *testing.T) {
 	f, api := household(t)
 	all := review(t, api, everything)

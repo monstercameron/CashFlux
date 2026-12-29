@@ -131,6 +131,16 @@ func why(ctx context.Context, m transactions.Merchant) string {
 	switch {
 	case m.Suggested != nil:
 		return because(ctx, "web.transactions.review.", *m.Suggested)
+	case m.Category != "":
+		cat := design.Named("category", m.Category)
+		switch {
+		case m.Times >= 2:
+			return i18n.T(ctx, "web.transactions.review.filed.high", cat, design.Count("count", m.Times))
+		case m.ByItself:
+			return i18n.T(ctx, "web.transactions.review.filed.itself", cat)
+		default:
+			return i18n.T(ctx, "web.transactions.review.filed.flagged", cat)
+		}
 	case m.Account != "":
 		return i18n.T(ctx, "web.transactions.review.to", design.Named("account", m.Account))
 	case m.Unpaired:
@@ -162,6 +172,9 @@ func (p *ledger) settle(ctx context.Context, tier transactions.TierKind, m trans
 	case tier == transactions.TierTransfer:
 		return []widgets.Action{action("transfer", "do.transfer", kit.Outline, pair)},
 			[]widgets.MenuEntry{entry("payment", "review.pay", func() { p.accept(ctx, m.Transactions...) })}
+	case m.CanAccept && m.Category != "":
+		return []widgets.Action{action("right", "do.right", kit.Outline, func() { p.accept(ctx, m.Transactions...) })},
+			[]widgets.MenuEntry{entry("category", "do.category", choose)}
 	case m.Unpaired:
 		return []widgets.Action{action("find", "is.unpaired.do", kit.Outline, pair)}, nil
 	case m.Unbalanced:
