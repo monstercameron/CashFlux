@@ -82,6 +82,7 @@ func TestCheckRefusesWhatABrowserWouldRun(t *testing.T) {
 		{"a program named .png without mime", "prog.png", "", []byte("MZ\x90\x00")},
 		{"a program named .jpeg without mime", "prog.jpeg", "", []byte("MZ\x90\x00")},
 		{"a program named .webp without mime", "prog.webp", "", []byte("MZ\x90\x00")},
+		{"a pdf header past the first 1024 bytes", "late.pdf", "application/pdf", append(bytes.Repeat([]byte{' '}, 1024), []byte("%PDF-1.7\n")...)},
 	}
 	for _, tt := range refused {
 		t.Run(tt.name, func(t *testing.T) {
@@ -93,20 +94,29 @@ func TestCheckRefusesWhatABrowserWouldRun(t *testing.T) {
 }
 
 func TestCheckAcceptsRasterImagesAndPlainDocuments(t *testing.T) {
+	pjlScannerPDF := append([]byte("\x1b%-12345X@PJL JOB NAME=\"SCAN\"\r\n@PJL ENTER LANGUAGE=PDF\r\n"), []byte("%PDF-1.4\n%\xe2\xe3\xcf\xd3")...)
+	exifJPEG := []byte("\xff\xd8\xff\xe1\x00\x16Exif\x00\x00MM\x00*")
 	accepted := []struct {
 		name, file, mime, want, wantKind string
 		data                             []byte
 	}{
 		{"a type with capitals", "scan.png", "IMAGE/PNG", "image/png", "image", pngTestBytes},
 		{"a type with parameters", "scan.jpg", "image/jpeg; q=1", "image/jpeg", "image", jpegTestBytes},
+		{"phone exif jpeg", "IMG_1024.JPG", "image/jpeg", "image/jpeg", "image", exifJPEG},
 		{"tiff", "a.tif", "image/tiff", "image/tiff", "image", []byte("II*\x00\x08")},
 		{"png", "a.png", "image/png", "image/png", "image", pngTestBytes},
 		{"jpeg", "a.jpg", "image/jpeg", "image/jpeg", "image", jpegTestBytes},
 		{"gif", "a.gif", "image/gif", "image/gif", "image", []byte("GIF89a\x01\x00")},
 		{"webp", "a.webp", "image/webp", "image/webp", "image", []byte("RIFF\x10\x00\x00\x00WEBPVP8 ")},
+		{"webp extended", "photo.webp", "image/webp", "image/webp", "image", []byte("RIFF\x20\x00\x00\x00WEBPVP8X\x0a\x00\x00\x00")},
 		{"bmp", "a.bmp", "image/bmp", "image/bmp", "image", []byte("BM\x36\x00\x00\x00")},
 		{"heic", "a.heic", "image/heic", "image/heic", "image", []byte("\x00\x00\x00\x18ftypheic")},
+		{"phone heif mif1", "IMG_2048.HEIC", "image/heif", "image/heif", "image", []byte("\x00\x00\x00\x1cftypmif1\x00\x00\x00\x00mif1heic")},
 		{"pdf", "a.pdf", "application/pdf", "application/pdf", "document", []byte("%PDF-1.7\n%\xe2\xe3\xcf\xd3")},
+		{"pdf with utf-8 bom", "bank.pdf", "application/pdf", "application/pdf", "document", []byte("\xef\xbb\xbf%PDF-1.7\n")},
+		{"pdf with leading blanks", "scan.pdf", "application/pdf", "application/pdf", "document", []byte("\r\n  %PDF-1.5\n")},
+		{"scanner pdf with pjl preamble", "scanner.pdf", "application/pdf", "application/pdf", "document", pjlScannerPDF},
+		{"scanner pdf without declared mime", "scanner.pdf", "", "", "document", pjlScannerPDF},
 		{"plain text", "notes.txt", "text/plain", "text/plain", "document", []byte("Account number ends 4412. Call 555-0100.")},
 		{"a zip based office file", "a.docx", "", "", "document", []byte("PK\x03\x04\x14\x00\x00\x00")},
 	}
@@ -168,6 +178,8 @@ func TestSafeMIME(t *testing.T) {
 		{"unknown-exe", "application/x-msdownload", []byte("MZ"), "application/octet-stream", false},
 		{"empty-type", "", []byte("plain"), "application/octet-stream", false},
 		{"normal-pdf", "application/pdf", []byte("%PDF-1.7\n"), "application/pdf", true},
+		{"scanner-pdf-with-preamble", "application/pdf", []byte("\xef\xbb\xbf%PDF-1.7\n"), "application/pdf", true},
+		{"pdf-header-past-1024", "application/pdf", append(bytes.Repeat([]byte{' '}, 1024), []byte("%PDF-1.7\n")...), "application/octet-stream", false},
 		{"normal-png", "image/png", png, "image/png", true},
 		{"normal-jpeg", "image/jpeg", jpeg, "image/jpeg", true},
 		{"normal-csv", "text/csv", []byte("date,amount\n2026-01-01,10\n"), "text/csv", false},
@@ -219,12 +231,12 @@ func FuzzCheck(f *testing.F) {
 		if err != nil {
 			return
 		}
-		// Any accepted file whose MIME or extension is PDF, PNG, JPEG or WebP must start with its header.
-		if got.MIME == "application/pdf" && !bytes.HasPrefix(data, []byte("%PDF-")) {
+		// Any accepted file whose MIME is PDF, PNG, JPEG or WebP must carry its header (within 1024 bytes for PDF).
+		if got.MIME == "application/pdf" && !bytes.Contains(data[:min(len(data), 1024)], []byte("%PDF-")) {
 			t.Fatalf("accepted non-PDF as application/pdf: %q %x", name, data[:min(len(data), 16)])
 		}
-		if got.MIME == "image/png" && !bytes.HasPrefix(data, []byte("\x89PNG\r\n\x1a\n")) {
-			t.Fatalf("accepted non-PNG as image/png: %q %x", name, data[:min(len(data), 16)])
+		if (got.MIME == "image/png" || got.MIME == "image/x-png") && !bytes.HasPrefix(data, []byte("\x89PNG\r\n\x1a\n")) {
+			t.Fatalf("accepted non-PNG as %s: %q %x", got.MIME, name, data[:min(len(data), 16)])
 		}
 		if (got.MIME == "image/jpeg" || got.MIME == "image/jpg") && !bytes.HasPrefix(data, []byte{0xFF, 0xD8, 0xFF}) {
 			t.Fatalf("accepted non-JPEG as %s: %q %x", got.MIME, name, data[:min(len(data), 16)])

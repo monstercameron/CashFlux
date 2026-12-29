@@ -213,13 +213,18 @@ var signatureExtensions = map[string]string{
 	".webp": "image/webp",
 }
 
-// matchesSignature reports whether data begins with the magic bytes of mediaType for the formats
-// with a required signature (PDF, PNG, JPEG, WebP). Other media types return true.
+// pdfHeaderWindow is how far into a PDF file the %PDF- header may appear (ISO 32000-1 / PDF 1.7
+// Appendix H §3.4.1): scanners, printers and bank portals often prepend a BOM, whitespace or PJL
+// header before %PDF-.
+const pdfHeaderWindow = 1024
+
+// matchesSignature reports whether data has the magic bytes of mediaType for the formats with a
+// required signature (PDF, PNG, JPEG, WebP). Other media types return true.
 func matchesSignature(mediaType string, data []byte) bool {
 	switch mediaType {
 	case "application/pdf":
-		return bytes.HasPrefix(data, []byte("%PDF-"))
-	case "image/png":
+		return bytes.Contains(data[:min(len(data), pdfHeaderWindow)], []byte("%PDF-"))
+	case "image/png", "image/x-png":
 		return bytes.HasPrefix(data, []byte("\x89PNG\r\n\x1a\n"))
 	case "image/jpeg", "image/jpg":
 		return bytes.HasPrefix(data, []byte{0xFF, 0xD8, 0xFF})
