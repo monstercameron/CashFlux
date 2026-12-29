@@ -87,11 +87,13 @@ func (b *Book) followIncluded(changes []Change, scope Scope) ([]Booked, error) {
 	for i := 0; i < len(are); i++ {
 		paid := are[i]
 		var booked []Booked
-		if was, whole := past[paid.dueKey]; paid.entry == "" && whole && deleted[was.entry] {
+		was, whole := past[paid.dueKey]
+		shifted := !whole || was.entry != paid.entry || !sameDay(was.by, paid.by)
+		if paid.entry == "" && whole && deleted[was.entry] {
 			continue // it never had one, or somebody deleted it
 		} else if paid.entry == "" {
 			booked, err = b.bookIncluded(paid, b.includedOn(paid.due), nil)
-		} else if !edited[paid.entry] && (asked[paid.entry] || earliest != "" && max(MonthOf(paid.by.Date), MonthOf(paid.due)) >= earliest) {
+		} else if !edited[paid.entry] && (asked[paid.entry] || shifted || earliest != "" && max(MonthOf(paid.by.Date), MonthOf(paid.due)) >= earliest) {
 			booked, err = b.restateIncluded(paid, past, asked[paid.entry])
 		}
 		if err != nil {

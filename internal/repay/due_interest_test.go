@@ -1447,3 +1447,63 @@ func TestPastZeroMinPaymentKeepsAutopostBillOpenInAt(t *testing.T) {
 		t.Fatalf("Rest(recurring:bill, 2026-03-20) = %v, want 150000 USD", rest)
 	}
 }
+
+// TestMarkPaidMovesTaxesEntryWhenCompletingPaymentShifts pins that when marking an earlier
+// late-settled due date as paid frees a late payment to complete the next due date together with
+// a later payment, Follow(IncludedPart) with nil transaction changes moves the taxes entry to the
+// new completing payment's month and date.
+func TestMarkPaidMovesTaxesEntryWhenCompletingPaymentShifts(t *testing.T) {
+	apr := 6.0
+	inc := money.New(20_000, "USD")
+	loan := domain.Account{
+		ID: "loan", Name: "loan", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD",
+		OpeningBalance: money.New(-2_000_000, "USD"), InterestRateAPR: &apr,
+		MinPayment: money.New(150_000, "USD"), PaymentIncludes: &inc, DueDayOfMonth: 20,
+	}
+	bill := domain.Recurring{
+		ID: "bill", Label: "Loan payment", Amount: money.New(-150_000, "USD"),
+		Cadence: domain.CadenceMonthly, NextDue: day(2026, 3, 20), AccountID: "dollars", PaysAccountID: "loan",
+		CreatedAt: day(2026, 3, 1),
+	}
+	rows := []domain.Transaction{
+		payRow("p1", "loan", day(2026, 3, 15), 38_936),
+		payRow("p2", "loan", day(2026, 3, 20), 75_000),
+		payRow("p3", "loan", day(2026, 3, 31), 75_000),
+		payRow("p4", "loan", day(2026, 4, 19), 75_000),
+		{ID: IncludedPrefix + "loan-2026-03", AccountID: "loan", Date: day(2026, 3, 31), Amount: money.New(-20_000, "USD")},
+	}
+	makeHome := func(marked bool) *Household {
+		h := Household{
+			Accounts: []domain.Account{loan},
+			Items:    []domain.Recurring{bill},
+			Rows:     func(string) []domain.Transaction { return rows },
+			Stated:   func(domain.Account) (int64, bool) { return -1_756_064, true },
+			Today:    day(2026, 4, 19), Now: day(2026, 4, 19),
+			Dealt: func(billID string, due time.Time) (bool, error) {
+				return marked && billID == "recurring:bill" && due.Equal(day(2026, 3, 20)), nil
+			},
+			DealtOn: func(billID string, due time.Time) (time.Time, error) {
+				if marked && billID == "recurring:bill" && due.Equal(day(2026, 3, 20)) {
+					return day(2026, 3, 20), nil
+				}
+				return time.Time{}, nil
+			},
+		}
+		return &h
+	}
+	was := NewBook(loan, rows, day(2026, 4, 19)).AskedBy(makeHome(false))
+	now := NewBook(loan, slices.Clone(rows), day(2026, 4, 19)).AskedBy(makeHome(true))
+	if _, err := now.Follow(IncludedPart, nil, Scope{Was: was}); err != nil {
+		t.Fatalf("Follow(IncludedPart): %v", err)
+	}
+	var got []string
+	for _, r := range now.Rows {
+		if strings.HasPrefix(r.ID, IncludedPrefix) {
+			got = append(got, fmt.Sprintf("%s@%s=%d", r.ID, r.Date.Format("01-02"), -r.Amount.Amount))
+		}
+	}
+	want := []string{IncludedPrefix + "loan-2026-04@04-19=20000"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("taxes after MarkPaid = %v, want %v", got, want)
+	}
+}
