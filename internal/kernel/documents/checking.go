@@ -297,3 +297,40 @@ func (c compared) sums() Sums {
 	out.Before, out.After = &before, &after
 	return out
 }
+
+// DebtMove describes how a debt's balance changes across Before and After.
+type DebtMove string
+
+const (
+	// NotDebt means the account is not a debt or its balances are unknown.
+	NotDebt DebtMove = ""
+	// MoveOwed stays owed (or zero to owed, owed to zero).
+	MoveOwed DebtMove = "owe"
+	// MoveFavor stays in favor (or zero to favor, favor to zero).
+	MoveFavor DebtMove = "favor"
+	// MoveToFavor crosses from owed to in favor.
+	MoveToFavor DebtMove = "toFavor"
+	// MoveToOwed crosses from in favor to owed.
+	MoveToOwed DebtMove = "toOwed"
+)
+
+// DebtMove says how a debt moves between Before and After.
+func (s Sums) DebtMove() DebtMove {
+	if s.Before == nil || s.After == nil {
+		return NotDebt
+	}
+	if s.Owed {
+		return MoveOwed
+	}
+	if !s.Debt {
+		return NotDebt
+	}
+	switch {
+	case s.Before.IsNegative() && s.After.IsPositive():
+		return MoveToFavor
+	case s.Before.IsPositive() && s.After.IsNegative():
+		return MoveToOwed
+	default:
+		return MoveFavor
+	}
+}
