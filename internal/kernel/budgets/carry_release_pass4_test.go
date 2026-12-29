@@ -161,3 +161,55 @@ func TestCarryReleasePass4_WeeklyCoverWeek1ThenDeleteWeek2(t *testing.T) {
 		})
 	}
 }
+
+func TestCarryReleasePass4_WeeklyStopResumeStopSameMonth(t *testing.T) {
+	dec10 := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	dec17 := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	dec24 := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+
+	f, api, _ := seedCarryHouse(t, dec10, budgets.ZeroBased, true, true, 100_00, "USD", budgets.Weekly)
+	decV := carryMonthView(2026, 12, "")
+
+	// Dec 10 (week Dec 6-12): stop carry -> releases $1,400.
+	fm, err := api.Form(t.Context(), "fun", dec10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fm.Draft.CarryOver = false
+	if _, err := api.Edit(t.Context(), budgets.Edit{Draft: fm.Draft, Stamp: fm.Stamp}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Dec 17 (week Dec 13-19): resume carry (fresh run starting Dec 13).
+	f.Clock.Set(dec17)
+	fm, err = api.Form(t.Context(), "fun", dec17)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fm.Draft.CarryOver = true
+	if _, err := api.Edit(t.Context(), budgets.Edit{Draft: fm.Draft, Stamp: fm.Stamp}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Dec 24 (week Dec 20-26): week Dec 13-19 carries $300 into week Dec 20-26.
+	// Released pool from week-2 stop must remain $1,400 (not $1,100).
+	f.Clock.Set(dec24)
+	pBefore := page(t, api, decV)
+	if pBefore.CarriedIn.Amount != usd(1400_00) {
+		t.Errorf("Dec 24 while carrying again: CarriedIn = %v, want $1,400.00", pBefore.CarriedIn.Amount)
+	}
+
+	// Turn carry off a second time in the same month: pool must become $1,700 ($1,400 + $300).
+	fm, err = api.Form(t.Context(), "fun", dec24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fm.Draft.CarryOver = false
+	if _, err := api.Edit(t.Context(), budgets.Edit{Draft: fm.Draft, Stamp: fm.Stamp}); err != nil {
+		t.Fatal(err)
+	}
+	pAfter := page(t, api, decV)
+	if pAfter.CarriedIn.Amount != usd(1700_00) {
+		t.Errorf("Dec 24 after 2nd stop: CarriedIn = %v, want $1,700.00", pAfter.CarriedIn.Amount)
+	}
+}

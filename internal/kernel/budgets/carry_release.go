@@ -211,8 +211,8 @@ func (p picture) openDebtBills(phase Phase) []budgeting.OpenDebtBill {
 }
 
 // savedRelease converts a saved ReleasedCarry entry to base currency. When an active weekly
-// budget stopped in a later week of month and a past-month view anchors on the month's first week
-// (which still carries), it subtracts that week's carry so the released money is not double-counted.
+// budget stopped in a later week of month and a past-month view anchors on an earlier week
+// belonging to that same carry run, it subtracts that week's carry so the released money is not double-counted.
 func (p picture) savedRelease(b domain.Budget, month time.Time, amt int64) (money.Money, []string, error) {
 	rel := money.New(amt, b.Limit.Currency)
 	if b.EndedOn.IsZero() {
@@ -220,7 +220,7 @@ func (p picture) savedRelease(b domain.Budget, month time.Time, amt int64) (mone
 		own.ShowPrior, own.PeriodIndex = false, nil
 		own.Period, _ = p.figures.Period.For(b, p.to)
 		curStart, _ := budgeting.RangeOn(b, own.Period.Anchor, p.weekStart, p.payday)
-		if p.figures.CarriesOn(b, curStart) {
+		if p.figures.CarriesOn(b, curStart) && carryingBeforeStopIn(b, month, curStart) {
 			own.Period.Anchor = curStart
 			v := p.measured(budgeting.WithDirectionOf(b, month), own)
 			if !v.Valid {
@@ -242,6 +242,38 @@ func (p picture) savedRelease(b domain.Budget, month time.Time, amt int64) (mone
 		return money.Money{}, []string{b.Limit.Currency}, nil
 	}
 	return conv, nil, err
+}
+
+func carryingBeforeStopIn(b domain.Budget, month, curStart time.Time) bool {
+	for key, was := range b.CarriedUntil {
+		if was.EffectiveMonth.IsZero() || !dateutil.MonthStart(dateutil.DayStart(was.EffectiveMonth)).Equal(month) {
+			continue
+		}
+		stopDay, err := time.Parse(time.DateOnly, key)
+		if err != nil {
+			continue
+		}
+		if stopDay.After(curStart) && b.RolloverStart.Before(stopDay) {
+			return true
+		}
+	}
+	return false
+}
+
+func stoppedBeforeStartIn(b domain.Budget, month, rollStart time.Time) bool {
+	for key, was := range b.CarriedUntil {
+		if was.EffectiveMonth.IsZero() || !dateutil.MonthStart(dateutil.DayStart(was.EffectiveMonth)).Equal(month) {
+			continue
+		}
+		stopDay, err := time.Parse(time.DateOnly, key)
+		if err != nil {
+			continue
+		}
+		if !rollStart.Before(stopDay) {
+			return true
+		}
+	}
+	return false
 }
 
 func withReleasedCarry(b domain.Budget, monthKey string, amount int64) domain.Budget {
@@ -351,7 +383,8 @@ func (s service) recordStoppedCarry(tx *kernel.Tx, beforeCal calendar, b, before
 		return b, nil
 	}
 	monthKey := month.Format(time.DateOnly)
-	if _, already := b.ReleasedCarry[monthKey]; already {
+	prevAmt, already := b.ReleasedCarry[monthKey]
+	if already && !stoppedBeforeStartIn(before, month, dateutil.DayStart(before.RolloverStart)) {
 		return b, nil
 	}
 	p, err := s.picture(tx, View{From: month, To: lastDay(next)})
@@ -368,6 +401,13 @@ func (s service) recordStoppedCarry(tx *kernel.Tx, beforeCal calendar, b, before
 	amt, ok, err := p.carryReleaseValue(eval, curStart, month, false)
 	if err != nil || !ok {
 		return b, err
+	}
+	if already {
+		sum, err := money.Add(prevAmt, amt)
+		if err != nil {
+			return b, err
+		}
+		amt = sum
 	}
 	return withReleasedCarry(b, monthKey, amt), nil
 }
