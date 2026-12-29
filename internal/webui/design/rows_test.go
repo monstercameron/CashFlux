@@ -251,3 +251,30 @@ func TestARowReadsItsPicture(t *testing.T) {
 		t.Error("nothing stands in for what is not a picture")
 	}
 }
+
+// On paper, a short row keeps its facts and notes while hiding its action buttons.
+func TestRowShortLineKeepsFactsInPrint(t *testing.T) {
+	s, _, _ := drawRows(t, "/t", design.Row{
+		ID: "loan", Title: "Car Loan",
+		Facts:   []design.Fact{{Text: "7.4% a year"}},
+		Actions: []widgets.Action{action("pay", "Pay", nil)},
+	})
+	wrappers := s.QueryAll("[data-row] [data-abreast]")
+	if len(wrappers) != 1 {
+		t.Fatalf("expected 1 short-line wrapper, got %d", len(wrappers))
+	}
+	wrapper := wrappers[0]
+	if _, hidden := wrapper.Attr("data-screen"); hidden {
+		t.Errorf("short-line wrapper around facts must not have data-screen")
+	}
+	if !strings.Contains(wrapper.Text(), "7.4% a year") {
+		t.Errorf("short-line wrapper should still contain facts, got %q", wrapper.Text())
+	}
+	groups := s.QueryAll("[data-row] [data-abreast] > [role=group]")
+	if len(groups) != 1 {
+		t.Fatalf("expected 1 short-row action group, got %d", len(groups))
+	}
+	if _, hidden := groups[0].Attr("data-screen"); !hidden {
+		t.Errorf("action group must have data-screen so print hides buttons")
+	}
+}
