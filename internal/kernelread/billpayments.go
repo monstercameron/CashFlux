@@ -241,11 +241,7 @@ func (bp *billPaymentBuilder) addDebtPayments(item domain.Recurring) error {
 	}
 	others := othersPay(debt, item.ID, bp.items, bp.accounts)
 	if usesDueDates(debt, others) {
-		payable, err := bp.payable()
-		if err != nil {
-			return err
-		}
-		given, err := payable.Given()
+		given, err := bp.given()
 		if err != nil {
 			return err
 		}
@@ -286,15 +282,29 @@ func (bp *billPaymentBuilder) expensePaysDebt(t domain.Transaction, debtID strin
 	return t.BillAccountID == debtID && !t.IsTransfer() && t.Amount.IsNegative() && !dateutil.CalendarDayUTC(t.Date).After(bp.today)
 }
 
-func (bp *billPaymentBuilder) payable() (repay.Household, error) {
+func (bp *billPaymentBuilder) given() (map[string]repay.Given, error) {
 	if bp.books.Payable != nil {
-		return bp.books.Payable()
+		household, err := bp.books.Payable()
+		if err != nil {
+			return nil, err
+		}
+		return household.Given()
 	}
-	debts, err := ReadDebts(bp.r, bp.books.Now)
-	if err != nil {
-		return repay.Household{}, err
-	}
-	return debts.Payable(), nil
+	return keptGiven(bp.r, bp.books.Now)
+}
+
+var givenDeps = []string{kernel.SettingsTable, kernel.Values.Table(), kernel.Accounts.Table(), kernel.Transactions.Table(), kernel.Categories.Table(),
+	kernel.TxnLinks.Table(), kernel.Recurring.Table(), kernel.History.Table(), kernel.BalanceSnapshots.Table(), kernel.Cancellations.Table()}
+
+// keptGiven is Debts.Given, kept until something it depends on changes. Nobody may change the answer.
+func keptGiven(r kernel.Reader, now time.Time) (map[string]repay.Given, error) {
+	return kernel.Cached(r, "kernelread.given", dateutil.DayZoneKey(now), givenDeps, nil, func() (map[string]repay.Given, error) {
+		debts, err := ReadDebts(r, now)
+		if err != nil {
+			return nil, err
+		}
+		return debts.Given()
+	})
 }
 
 func usesDueDates(debt domain.Account, others bool) bool {
