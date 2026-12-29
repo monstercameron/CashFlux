@@ -124,6 +124,28 @@ func TestTheAppBooksABillBeforeItsWorkflows(t *testing.T) {
 	}
 }
 
+// TestAWorkflowThatWaitsForABillStopsWithTheDebt is worked out by hand. A card owes $250, and the app books $100 for it every two
+// weeks from 20 May on. A workflow adds $75 from savings each time. On 20 May $175 are paid and on 3 June the bill
+// of the last $75. The workflow follows it once more, and nothing is due on 17 June. So savings go from $5,000 to $4,850.
+// A third transfer was expected, for a bill that never comes.
+func TestAWorkflowThatWaitsForABillStopsWithTheDebt(t *testing.T) {
+	h := booksOfMay(t)
+	h.account("visa", "visa", domain.TypeCreditCard, "USD", -250_00)
+	h.billFor("visa", 100_00, domain.CadenceBiweekly, onDay(2026, 5, 20), true)
+	_, err := h.h.Workflows.Add(h.ctx, workflows.Draft{ID: "w", Name: "w", On: true, Start: workflows.Start{Kind: workflows.StartBillDue},
+		Actions: []workflows.Action{{Kind: workflows.ActionTransfer, FromAccountID: "sav", ToAccountID: "visa", Amount: new(dollars(75_00))}}})
+	h.ok(err)
+	h.expects("sav", onDay(2026, 7, 31), 4_850_00)
+	h.expects("chk", onDay(2026, 7, 31), 825_00)
+	for range 80 {
+		h.now = h.now.AddDate(0, 0, 1)
+		h.runDue()
+	}
+	if sav, chk := h.balance("sav").Amount, h.balance("chk").Amount; sav != 4_850_00 || chk != 825_00 {
+		t.Errorf("savings hold %d and Checking %d after these days, want 485000 and 82500", sav, chk)
+	}
+}
+
 // TestABillInYenAsksForTheYenThatAreLeft is worked out by hand. A bill of 20,518 yen for a card is due on 25 May. On 20 May
 // a workflow sends 3,295 yen to the card. So 17,223 yen are left of the bill, whatever that is in dollars.
 func TestABillInYenAsksForTheYenThatAreLeft(t *testing.T) {

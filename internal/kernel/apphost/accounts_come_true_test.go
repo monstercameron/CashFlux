@@ -3,6 +3,7 @@
 package apphost
 
 import (
+	"cmp"
 	"fmt"
 	"math/rand/v2"
 	"slices"
@@ -61,14 +62,14 @@ func (h *lived) pays() {
 		}
 		list := h.asked(h.today())
 		at := slices.IndexFunc(list, func(d dues.Due) bool {
-			return !d.Amount.IsZero() && (d.ItemID != "" && d.AccountID != "" || d.BillID == "visa")
+			return !d.Amount.IsZero() && (d.ItemID != "" && d.AccountID != "" || d.BillID == "visa" || d.BillID == "loan")
 		})
 		if at < 0 {
 			return
 		}
 		d := list[at]
-		if d.BillID == "visa" { // the payment that the card itself asks for names no account, so it is in no course
-			h.transfer("other", d.Amount.Abs().Amount, h.today())
+		if d.ItemID == "" { // the payment that a debt itself asks for names no account, so it is in no course
+			h.transfer("other", d.BillID, d.Amount.Abs().Amount, h.today())
 			continue
 		}
 		account, err := h.h.Accounts.Form(h.ctx, d.AccountID)
@@ -114,11 +115,22 @@ func (h *lived) item(name, account, to string, amount int64, code string) {
 	h.tell("item %s %v %s from %s (%s to %s) itself %v", name, draft.Amount, cadence, first.Format(time.DateOnly), account, to, itself)
 }
 
+// kind is the currency of an account: one with cents, one without and one with three decimals beside dollars.
 func (h *lived) kind(id string) string {
-	if id == "eur" {
-		return "EUR"
+	return cmp.Or(map[string]string{"eur": "EUR", "yen": "JPY", "dinar": "KWD"}[id], "USD")
+}
+
+// payer picks the account that pays a debt, and size an amount in its currency that is worth so many cents or a little more.
+func (h *lived) payer() string { return []string{"chk", "chk", "eur", "yen", "dinar"}[h.rnd.IntN(5)] }
+
+func (h *lived) size(account string, cents int64) int64 {
+	switch account {
+	case "yen":
+		return cents * 3 / 2
+	case "dinar":
+		return cents*3 + 1
 	}
-	return "USD"
+	return cents
 }
 
 func (h *lived) flow(name, from, to string, amount int64) {
@@ -134,20 +146,37 @@ func (h *lived) flow(name, from, to string, amount int64) {
 
 func (h *lived) settle() {
 	h.rate("EUR", "1.0837")
-	h.now = h.now.AddDate(0, 0, h.rnd.IntN(330))
+	h.rate("JPY", "0.0067")
+	h.rate("KWD", "3.2511")
+	h.now = h.now.AddDate(h.rnd.IntN(3), 0, h.rnd.IntN(330)) // February 2028 has a leap day
 	h.account("chk", "chk", domain.TypeChecking, "USD", 9_000_000)
 	h.account("sav", "sav", domain.TypeSavings, "USD", 500_000)
 	h.account("eur", "eur", domain.TypeChecking, "EUR", 5_000_000)
+	h.account("yen", "yen", domain.TypeChecking, "JPY", 9_000_000)
+	h.account("dinar", "dinar", domain.TypeChecking, "KWD", 90_000_000)
 	h.account("other", "other", domain.TypeChecking, "USD", 9_000_000)
-	h.account("visa", "visa", domain.TypeCreditCard, "USD", -9_000_000)
-	if h.rnd.IntN(2) == 0 {
-		form, err := h.h.Accounts.Form(h.ctx, "visa")
-		h.ok(err)
-		form.Edit.MinPayment, form.Edit.DueDay = dollars(10_00+h.rnd.Int64N(300_00)), 1+h.rnd.IntN(31)
-		_, err = h.h.Accounts.Edit(h.ctx, form.Edit)
-		h.ok(err)
-		h.tell("visa asks for %v on %d", form.Edit.MinPayment, form.Edit.DueDay)
+	owed := int64(9_000_000)
+	if h.rnd.IntN(3) == 0 {
+		owed = 100_00 + h.rnd.Int64N(1_500_00) // it is paid off before the ninety days are over
 	}
+	h.account("visa", "visa", domain.TypeCreditCard, "USD", -owed)
+	h.account("loan", "loan", domain.TypeLoan, "USD", -500_00-h.rnd.Int64N(9_000_00))
+	h.tell("visa owes %d, the loan %v", owed, h.balance("loan"))
+	h.asksFor("visa", h.rnd.IntN(2) == 0, nil)
+	h.asksFor("loan", h.rnd.IntN(4) > 0, new([]float64{0, 5.5, 22}[h.rnd.IntN(3)]))
+}
+
+// asksFor saves the payment that a debt asks for itself.
+func (h *lived) asksFor(id string, itself bool, apr *float64) {
+	form, err := h.h.Accounts.Form(h.ctx, id)
+	h.ok(err)
+	form.Edit.APR = apr
+	if itself {
+		form.Edit.MinPayment, form.Edit.DueDay = dollars(10_00+h.rnd.Int64N(300_00)), 1+h.rnd.IntN(31)
+		h.tell("%s asks for %v on %d", id, form.Edit.MinPayment, form.Edit.DueDay)
+	}
+	_, err = h.h.Accounts.Edit(h.ctx, form.Edit)
+	h.ok(err)
 }
 
 // plans gives the household bills, income, workflows and entries for later days.
@@ -165,14 +194,19 @@ func (h *lived) plans() {
 		h.item("abroad", "chk", "", -some(30_000), "EUR")
 	}
 	for i := range h.rnd.IntN(3) {
-		from := []string{"chk", "chk", "eur"}[h.rnd.IntN(3)]
-		h.item(fmt.Sprint("card", i), from, "visa", -10_00-some(300_00), h.kind(from))
+		from := h.payer()
+		h.item(fmt.Sprint("card", i), from, "visa", -h.size(from, 10_00+some(300_00)), h.kind(from))
+	}
+	for i := range h.rnd.IntN(3) {
+		from := h.payer()
+		h.item(fmt.Sprint("loan", i), from, "loan", -h.size(from, 10_00+some(300_00)), h.kind(from))
 	}
 	if half() {
 		h.flow("save", "chk", "sav", some(20_000))
 	}
 	for i := range h.rnd.IntN(3) {
-		h.flow(fmt.Sprint("tocard", i), []string{"chk", "chk", "eur"}[h.rnd.IntN(3)], "visa", some(400_00))
+		from := h.payer()
+		h.flow(fmt.Sprint("todebt", i), from, []string{"visa", "visa", "loan"}[h.rnd.IntN(3)], h.size(from, some(400_00)))
 	}
 }
 
@@ -192,17 +226,38 @@ func (h *lived) before() {
 	h.pays()
 }
 
-// moves transfers something to the card by hand on a day.
-func (h *lived) moves(day time.Time) { h.transfer("chk", 1+h.rnd.Int64N(400_00), day) }
+// moves transfers something to a debt by hand on a day.
+func (h *lived) moves(day time.Time) {
+	h.transfer("chk", []string{"visa", "loan"}[h.rnd.IntN(2)], 1+h.rnd.Int64N(400_00), day)
+}
 
-func (h *lived) transfer(from string, amount int64, day time.Time) {
+func (h *lived) transfer(from, to string, amount int64, day time.Time) {
 	h.seen["by hand"]++
-	_, err := h.h.Accounts.Transfer(h.ctx, accounts.Transfer{ID: fmt.Sprint("hand", h.seen["by hand"]), FromAccountID: from, ToAccountID: "visa", Amount: dollars(amount), Day: day})
+	_, err := h.h.Accounts.Transfer(h.ctx, accounts.Transfer{ID: fmt.Sprint("hand", h.seen["by hand"]), FromAccountID: from, ToAccountID: to, Amount: dollars(amount), Day: day})
 	h.ok(err)
-	h.tell("by hand %d of %s to the card on %s", amount, from, day.Format(time.DateOnly))
+	h.tell("by hand %d of %s to %s on %s", amount, from, to, day.Format(time.DateOnly))
+}
+
+// shifts moves the payment of some bills to another day.
+func (h *lived) shifts() {
+	for _, d := range h.asked(h.today().AddDate(0, 0, 80)) {
+		if d.ItemID == "" || d.State != dues.Open || !d.Day.After(h.today()) || h.rnd.IntN(12) > 0 {
+			continue
+		}
+		to := h.today().AddDate(0, 0, 1+h.rnd.IntN(80))
+		if d.PostsItself && to.Before(d.Day) {
+			continue // a workflow that starts with a bill takes this one for paid by somebody before its day
+		}
+		if _, err := h.h.Recurring.Move(h.ctx, d.ItemID, d.Named(), to); err != nil {
+			continue // it is too far, or behind the next one
+		}
+		h.seen["moved bills"]++
+		h.tell("%s of %s moved to %s", d.Name, d.Named().Format(time.DateOnly), to.Format(time.DateOnly))
+	}
 }
 
 func (h *lived) entered() {
+	h.shifts()
 	if h.rnd.IntN(3) == 0 {
 		h.moves(h.today().AddDate(0, 0, 1+h.rnd.IntN(60)))
 	}
@@ -212,10 +267,17 @@ func (h *lived) entered() {
 	}
 }
 
+// TestTheDaysAheadComeTrue also has the households in which something else came once.
 func TestTheDaysAheadComeTrue(t *testing.T) {
 	seen := map[string]int{}
-	from, seeds := notebookSeeds()
-	for seed := from; seed < from+seeds; seed++ {
+	from, count := notebookSeeds()
+	seeds := []uint64{7, 54, 144, 418, 432, 441, 461}
+	for seed := from; seed < from+count; seed++ {
+		if !slices.Contains(seeds, seed) {
+			seeds = append(seeds, seed)
+		}
+	}
+	for _, seed := range seeds {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			h := &lived{books: newBooks(t), rnd: rand.New(rand.NewPCG(seed, 0x7E1)), seen: seen}
 			h.settle()
@@ -230,7 +292,7 @@ func TestTheDaysAheadComeTrue(t *testing.T) {
 
 func (h *lived) comesTrue() {
 	h.t.Helper()
-	expected, now, names := map[string]map[string]int64{}, map[string]int64{}, []string{"chk", "sav", "eur"}
+	expected, now, names := map[string]map[string]int64{}, map[string]int64{}, []string{"chk", "sav", "eur", "yen", "dinar"}
 	for _, id := range names {
 		got, err := h.h.Accounts.Details(h.ctx, id, 6)
 		h.ok(err)
@@ -255,7 +317,8 @@ func (h *lived) comesTrue() {
 				want = now[id]
 			}
 			is := h.balance(id).Amount
-			if is != want {
+			// Each payment in another currency is worked out in cents and back, which can take a yen or a thousandth of a dinar.
+			if off := is - want; off != 0 && (id != "yen" && id != "dinar" || max(off, -off) > 3) {
 				h.t.Fatalf("%s holds %d on %s, and %d were expected (%+d)\n%s", id, is, day, want, is-want, h.whole())
 			}
 			if is != last[id] {
@@ -271,8 +334,8 @@ func (h *lived) whole() string {
 	rows := h.app.Transactions()
 	slices.SortStableFunc(rows, func(a, b domain.Transaction) int { return a.Date.Compare(b.Date) })
 	for _, row := range rows {
-		if row.AccountID == "visa" {
-			out = append(out, fmt.Sprintf("  visa %s %v %s %s", row.Date.Format(time.DateOnly), row.Amount, row.Desc, row.Source))
+		if row.AccountID == "visa" || row.AccountID == "loan" {
+			out = append(out, fmt.Sprintf("  %s %s %v %s %s", row.AccountID, row.Date.Format(time.DateOnly), row.Amount, row.Desc, row.Source))
 		}
 	}
 	return strings.Join(h.story, "\n") + "\n" + strings.Join(out, "\n")

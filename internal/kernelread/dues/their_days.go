@@ -27,6 +27,15 @@ func (b Book) onTheirDays(list []Due, moves []move) ([]Due, error) {
 			added[m.to] = append(added[m.to], m.rows...)
 		}
 	}
+	for _, item := range b.Items {
+		if item.Active() && item.Autopost {
+			if debt, ok := b.payable.Owing(bills.RecurringBill(item.ID)); ok {
+				if _, known := added[debt.ID]; !known {
+					added[debt.ID] = nil // what somebody sent does not count for a due date that the app books
+				}
+			}
+		}
+	}
 	if len(added) == 0 {
 		return list, nil
 	}

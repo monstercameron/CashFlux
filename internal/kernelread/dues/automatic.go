@@ -29,6 +29,7 @@ type move struct {
 	from, to string
 	out, in  money.Money // both above zero
 	rows     []domain.Transaction
+	turn     turn
 }
 
 // automatic remembers the moves up to a day.
@@ -91,6 +92,9 @@ func (b Book) automatically(to time.Time) ([]move, error) {
 		}
 		moves = append(moves, change...)
 		slices.SortStableFunc(moves, func(x, y move) int { return x.day.Compare(y.day) })
+		if moves, err = b.started(moves, until); err != nil {
+			return nil, err
+		}
 		*b.auto = automatic{until: until, moves: moves}
 	}
 	n := slices.IndexFunc(b.auto.moves, func(m move) bool { return m.day.After(to) })
@@ -98,6 +102,29 @@ func (b Book) automatically(to time.Time) ([]move, error) {
 		n = len(b.auto.moves)
 	}
 	return b.auto.moves[:n:n], nil
+}
+
+// started returns moves without those that wait for a bill which does not come any more, because the moves before it have
+// paid the debt off. Each that is left out can bring a later bill back, so they are looked at one day after another.
+func (b Book) started(moves []move, until time.Time) ([]move, error) {
+	for slices.ContainsFunc(moves, func(m move) bool { return m.turn.billID != "" }) {
+		all, err := b.Ahead(until)
+		if err != nil {
+			return nil, err
+		}
+		if all, err = b.onTheirDays(all, moves); err != nil {
+			return nil, err
+		}
+		gone := slices.IndexFunc(moves, func(m move) bool {
+			return m.turn.billID != "" && m.day.After(b.Today) && !slices.ContainsFunc(all, func(d Due) bool { return d.BillID == m.turn.billID && d.Named().Equal(m.turn.due) })
+		})
+		if gone < 0 {
+			break
+		}
+		none := moves[gone].turn
+		moves = slices.DeleteFunc(moves, func(m move) bool { return m.turn.billID == none.billID && m.turn.due.Equal(none.due) })
+	}
+	return moves, nil
 }
 
 // flowMoves returns what workflows move.
@@ -169,8 +196,13 @@ func (b Book) moving(fromID, toID string, amount int64) (move, bool) {
 	return move{from: fromID, to: toID, out: money.New(amount, from.Currency), in: in.Abs()}, err == nil
 }
 
-// turn is one run of a workflow: the day on which it comes, and the one it was planned for.
-type turn struct{ day, planned time.Time }
+// turn is one run of a workflow: the day on which it comes, and the one it was planned for. One that starts with a bill
+// that the app books by itself, to pay a debt, has the id of that bill and its due date.
+type turn struct {
+	day, planned time.Time
+	billID       string
+	due          time.Time
+}
 
 // turns returns the runs of a workflow from today on.
 func (b Book) turns(w workflow.Workflow, until time.Time) ([]turn, error) {
@@ -190,11 +222,11 @@ func (b Book) turns(w workflow.Workflow, until time.Time) ([]turn, error) {
 	}
 	var out []turn
 	if next.DueOn(b.Today) {
-		out = append(out, turn{b.Today, dateutil.CalendarDayUTC(next.NextRun)})
+		out = append(out, turn{day: b.Today, planned: dateutil.CalendarDayUTC(next.NextRun)})
 		next = next.Planned(b.Today)
 	}
 	for day := dateutil.CalendarDayUTC(next.NextRun); !day.After(until); day = dateutil.CalendarDayUTC(next.NextRun) {
-		out = append(out, turn{day, day})
+		out = append(out, turn{day: day, planned: day})
 		next = next.Planned(day)
 	}
 	return out, nil
@@ -221,7 +253,15 @@ func (b Book) billTurns(w workflow.Workflow, until time.Time) ([]turn, error) {
 				return nil, err
 			}
 			if comes {
-				out = append(out, turn{p.Day, p.Day})
+				at, billID := turn{day: p.Day, planned: p.Day}, bills.RecurringBill(item.ID)
+				settled, err := b.DueDates.Settled(billID, p.Scheduled)
+				if err != nil {
+					return nil, err
+				}
+				if _, pays := b.payable.Owing(billID); pays && item.Autopost && !settled {
+					at.billID, at.due = billID, p.Scheduled
+				}
+				out = append(out, at)
 			}
 		}
 	}
@@ -272,7 +312,7 @@ func (b Book) turn(out []move, w workflow.Workflow, at turn, done map[string]boo
 		if !ok {
 			continue
 		}
-		m.name, m.day = strings.TrimSpace(w.Name), at.day
+		m.name, m.day, m.turn = strings.TrimSpace(w.Name), at.day, at
 		if err := b.entries(&m, id); err != nil {
 			return nil, err
 		}
