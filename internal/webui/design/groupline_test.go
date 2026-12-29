@@ -42,3 +42,21 @@ func TestTheSumOfAGroupStandsOnTheLineOfItsTitle(t *testing.T) {
 		t.Errorf("the words of the title have only these rules: %q", got)
 	}
 }
+
+// The name of a group in one long word made the page twice as wide as a phone of 320 px: the button and the words
+// in it did not get narrower than the longest word, so that nothing divided it.
+func TestALongWordInTheTitleOfAGroupDoesNotWidenThePage(t *testing.T) {
+	rules := rulesOf(t, func(ctx context.Context) h.Node {
+		return design.Rows(ctx, design.RowsOpts{Label: kit.Lit("Accounts"), OnFold: func(string, bool) {},
+			Groups: rx.Const([]design.Group{{ID: "power", Title: "Donaudampfschifffahrtselektrizitätenhauptbetriebswerk", Rows: []design.Row{{ID: "a", Title: "Checking"}}}})})
+	})
+	for part, want := range map[string]string{
+		`<button[^>]*aria-expanded[^>]*>`:                         "max-inline-size:100%",
+		`<span[^>]*><span[^>]*aria-hidden[^>]*><svg`:              "min-width:0",
+		regexp.QuoteMeta("</svg></span>") + `<span[^>]*id=[^>]*>`: "min-width:0",
+	} {
+		if got := rules(part, ""); !strings.Contains(got, want) {
+			t.Errorf("%q is missing from the rules of %s: %q", want, part, got)
+		}
+	}
+}
