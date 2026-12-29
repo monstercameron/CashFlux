@@ -103,7 +103,18 @@ func TestAnswers(t *testing.T) {
 func TestABalanceThatIsTooLow(t *testing.T) {
 	b := household(t)
 	b.change = func(p *debt.Page) {
-		p.Concerns = []debt.Concern{{Kind: debt.WrongBalance, AccountID: "car", Debt: "Car loan", Amount: money.New(165_51, "USD")}}
+		amount := money.New(165_51, "USD")
+		for i := range p.Planned.Rows {
+			if p.Planned.Rows[i].AccountID == "car" {
+				p.Planned.Rows[i].WrongBalance = &amount
+			}
+		}
+		// Simulate the 3-concern cap dropping this row's WrongBalance from p.Concerns.
+		p.Concerns = []debt.Concern{
+			{Kind: debt.Grows, AccountID: "other1", Debt: "Other 1"},
+			{Kind: debt.Grows, AccountID: "other2", Debt: "Other 2"},
+			{Kind: debt.Grows, AccountID: "other3", Debt: "Other 3"},
+		}
 	}
 	s := b.open(t, "/debt")
 	says(t, s, "You owe about $166 more than this")
