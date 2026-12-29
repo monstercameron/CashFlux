@@ -200,7 +200,7 @@ func (f *facts) comingAfter(spend saving.ToSpend) (*ComingAfter, error) {
 		AllAccounts: f.household,
 		Recurring:   f.recurring,
 		Settled:     payable.Settled,
-		Rest:        payable.Rest,
+		Rest:        book.RestOnItsDay,
 		Entered:     book.EnteredBills(),
 		Rates:       f.rates,
 		Today:       f.today,

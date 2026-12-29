@@ -6,7 +6,9 @@ import (
 	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // onTheirDays is a list with the bills of debts lowered to what is left of them when their day comes, without those that ask
@@ -46,6 +48,33 @@ func (b Book) onTheirDays(list []Due, moves []move) ([]Due, error) {
 		}
 	}
 	return slices.DeleteFunc(list, func(d Due) bool { return d.Amount.IsZero() && b.DebtOf(d) != "" }), nil
+}
+
+// RestOnItsDay is Rest of a bill that is open, as Ahead lists it: what is left of it when its day comes. What the app books
+// for a debt before that day can leave money that is for this bill.
+func (b Book) RestOnItsDay(bill bills.Bill) (money.Money, error) {
+	rest, err := b.Rest(bill)
+	if err != nil || !rest.IsPositive() || bill.DueDate.Before(b.Today) {
+		return rest, err
+	}
+	if _, pays := b.payable.Owing(bill.AccountID); !pays {
+		return rest, nil
+	}
+	to := dateutil.AddMonths(dateutil.MonthStart(b.Today), 2) // the same list for every bill that a page asks about
+	if bill.DueDate.After(to) {
+		to = bill.DueDate
+	}
+	ahead, err := b.Ahead(to)
+	if err != nil {
+		return rest, err
+	}
+	for _, d := range ahead {
+		if d.BillID == bill.AccountID && d.Named().Equal(bill.Named()) && d.Amount.Currency == rest.Currency {
+			rest.Amount = min(rest.Amount, -d.Amount.Amount)
+			return rest, nil
+		}
+	}
+	return money.Zero(rest.Currency), nil
 }
 
 // DebtOf returns the id of the debt that a due date of a bill pays, and nothing when it pays none. DebtID of a due date is
