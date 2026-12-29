@@ -146,7 +146,7 @@ func TestCreditNamesADueDateThatWasMovedToTheNextMonth(t *testing.T) {
 	c := newDebtHome(t, onDay(2026, 3, 1), store.Dataset{Accounts: []domain.Account{checkingOf(), card}, Recurring: []domain.Recurring{monthlyBill("a", 50_00, onDay(2026, 3, 28))}})
 	_, err := c.h.Recurring.Move(t.Context(), "a", onDay(2026, 3, 28), onDay(2026, 4, 15))
 	c.must(err)
-	for day, due := range map[int]int{1: 15, 15: 15, 16: 28} {
+	for day, due := range map[int]int{1: 15, 15: 15, 16: 15} {
 		c.on(onDay(2026, 4, day))
 		page, err := c.h.Credit.Page(t.Context(), credit.View{})
 		c.must(err)

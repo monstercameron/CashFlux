@@ -73,7 +73,8 @@ Paymoney.Money
 Closestime.Time
 // Late are its payments that are late.
 Late[]Late
-// Due is the next payment day, today included, or a day of this month that has passed while its payment is open. It is zero when nobody said on which day the card is
+// Due is the next payment day, today included, or a day that has passed while its payment is open
+// (matching Debt Plan and Bills). It is zero when nobody said on which day the card is
 // paid, and when nothing is owed, unless the app books a payment for that day by itself all the
 // same. It is the day of the bill that stands for the payment, when there is one.
 //
