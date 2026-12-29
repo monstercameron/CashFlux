@@ -79,6 +79,7 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- **Proof of what an event costs:** it covers days, entries left out, corrections and linked refunds, and is compared with the code in 496 households (`2eac20c1a`).
 - **Transactions and others:** which bank an account belongs to and what counts in an event are one function each, asked by every page (`41bbe9bf4`, `7e857d4b5`); a save copies a third less memory with 50,000 entries (`37824ba27`).
 - **Transactions, speed:** grouping a long list by shop, category or account is as fast as before (`3937587a2`), and so are the payments of a debt's bill (`75932aa3e`).
 - **Transactions:** entries without a day stand last, under "No date" (`cc67e7d6b`).

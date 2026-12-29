@@ -4,6 +4,10 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: The proof of Events had an older rule than the code
+
+`Events.lean` proved a cost without days, without entries that are left out and without linked refunds; the code had all of these. It has them now, and four broken rules more than asked for fail as they should. Writing it down showed one thing that nobody had written: a refund still to come keeps its part of the purchase. That stays, and it stands in DECISIONS.md. The random test of loans is an example of the other kind: an exception that let three seeds pass was hiding a fault ("Mark as paid" on the day of a later payment). An exception in a money test now needs a case worked out by hand first.
+
 ## 2026-12-29: Transactions, pass 2: 40 faults, most of them through repairs
 
 Pass 2 found 40 faults after 48 in pass 1, and more than half came in through the repairs of pass 1. Pass 3 therefore does not search the page again; it reads and tries every repair of pass 2. The most serious one is not of this page alone: the entry for a loan's interest was found by the month in its name, and one of an earlier version has the month of the payment there, so the next payment took it away. Random sequences with other seeds found it, not the seeds that run in CI.
