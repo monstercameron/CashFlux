@@ -24,7 +24,8 @@ menu), for whoever sets up CashFlux adds several one after the other. Still diff
 **One main button in a drawer**, the one that it ends in or that does the next step. A line of a list never has one when there are several lines.
 Guarded: `design.Rows` takes it away (`quietlines.go`).
 
-**"More" in a drawer** stands on the line of the last action, never alone on a line (`design.Record` sees to it).
+**"More" in a drawer** stands on the line of the last action, never alone on a line, at any width (`design.Record` sees to it).
+An entry of the menu and the drawer that it opens have the same name: "Saved sign-in".
 
 **The menu "More"** (three dots) has what people do less than once a week. First what adds, then what arranges, then the views, then downloads.
 
@@ -58,6 +59,7 @@ The ordinary way ("Kind" on Accounts) is there whenever another one is, also whe
 For Accounts the kernel says which ways there are (`accounts.Page.Ways`).
 
 **A list to tick** is left out when nothing is in it, and one sentence says so. A screen reader finds no empty list.
+Each line has a box, also before anything is ticked (`design.Ticks`), and a sentence says what to tick: "Tick what is on the statement."
 
 **A row** opens its record with its title. What is done most often is one button on the row, and the rest is in the row's own menu.
 
@@ -67,7 +69,8 @@ Still differs: Transactions and Budgets have arrows, Net worth a choice, Reports
 ## Records and forms
 
 **A record** opens in a drawer at the right, on a phone from below, with an address of its own (`?open=`). It starts with a sentence in the answer face,
-then warnings, buttons, facts, and what belongs to it.
+then warnings, buttons, facts, and what belongs to it. What the page asks or warns about a record stands in its drawer too, or an amount looks certain
+there that is not.
 
 **"Edit"** is a button beside the main one, or the main one where nothing is done more often. The drawer is called "Edit <thing>".
 Guarded for "Edit details". Still differs: Bills calls the drawer only "Edit".
@@ -75,6 +78,7 @@ Guarded for "Edit details". Still differs: Bills calls the drawer only "Edit".
 **A form that adds** ends in the words that opened it: "Add goal", and says "Goal added". **A form that changes** ends in "Save changes" and says
 "Changes saved". `design.Editor` says the second by itself when `SaveLabel` is left out. A single value may name itself: "Save limit", "Limit saved".
 Guarded. Still differs: Studio "Save tile"; Bills says "Added" for a new bill.
+**A form that leads on** ends in "Next" with a pointer, not with the tick of a finished form (`EditorOpts.GoesOn`).
 
 **After saving one is where one was.** A form that was opened from a record leads back to that record; one that was opened from the list leads back to
 the list. "Cancel" does the same. Categories, Rules, Budgets, Goals and Investments lead back to the record, also when the form came from the list.
@@ -95,6 +99,7 @@ Tested in `internal/webui/saving`.
 | A rule or a method | "How this is worked out" | "How is this calculated?" | yes |
 | A payment past its day | "late", "was due Dec 3", "3 days late" | "overdue", "past due" | yes |
 | An account below zero now | "overdrawn by $86" | "is $86 overdrawn" | yes |
+| What one member owns and owes | "Owned" and "Debts" | "Owed" | no |
 | An account that will be below zero | "gets down to $86 below zero" | | no |
 | A budget past its limit | "$321.89 over"; without an amount "overspent" | "exceeded" | no |
 | Too little for a goal | "$760 short a month" | "missing" | no |
@@ -114,7 +119,7 @@ Bills has "Already paid" beside "Mark as paid" in its menu.
 **Accounts are said to "hold" money** only when they are money: cash, savings, cards. A house is worth something. With property or vehicles in it a sum
 is "What you own comes to $300,000."
 
-**A way that leads to a condition says the condition.** Whoever presses "Sign-in details" and has to set a passcode first reads why.
+**A way that leads to a condition says the condition.** Whoever presses "Saved sign-in" and has to set a passcode first reads why.
 
 ## Amounts, dates and names
 
@@ -122,6 +127,11 @@ is "What you own comes to $300,000."
 ends of a way.
 
 **Days** are "Thursday" within the week, "Dec 19" within the year and "Jun 5, 2025" beyond it, by `design.Day`.
+A day that begins a line has a capital: "Yesterday" (`design.DayStarts`). Still differs: the lists of most pages other than Accounts, Transactions and
+Net worth write "yesterday" there. Within a sentence `design.DayAlone` stays.
+
+**The percent sign** is said once, with the value: "Interest per year 24.99%". Only a field without another place for it has "(%)" in its name.
+In Spanish an account below zero is "en descubierto".
 
 **Names that people gave** go into a sentence with `design.Named` or `design.Word`, never with `i18n.Str`: a Hebrew or Arabic name would turn the
 amount beside it around. Guarded for all pages. The exception is a text that is saved as a name again ("Copy of …").
