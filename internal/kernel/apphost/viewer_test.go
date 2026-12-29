@@ -5,16 +5,21 @@ package apphost
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 
+	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/device"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/artifacts"
 	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
 	"github.com/monstercameron/CashFlux/internal/kernel/goals"
+	"github.com/monstercameron/CashFlux/internal/kernel/household"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/studio"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/store"
 )
 
 // Every command of every area is refused for somebody who only looks, except those in own. Undo depends
@@ -93,9 +98,77 @@ func TestAViewerChangesNothing(t *testing.T) {
 	}
 }
 
+// Somebody who only looks chooses the account that their own new transactions start with, and that is all that changes:
+// not the choice of another member, which they cannot take back in Activity or set in the form of a person either.
+func TestAViewerChoosesOnlyTheirOwnDefaultAccount(t *testing.T) {
+	device := new(household.Memory)
+	app, h := newHost(t, Options{Device: device})
+	ctx := t.Context()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, m := range []domain.Member{{ID: "ana", Name: "Ana", Role: domain.RoleOwner}, {ID: "ben", Name: "Ben", Role: domain.RoleViewer}} {
+		must(app.PutMember(m))
+	}
+	for id, start := range map[string]int64{"first": 100_00, "second": 200_00} {
+		must(app.PutAccount(domain.Account{ID: id, Name: id, OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Class: domain.ClassAsset,
+			Type: domain.TypeChecking, Currency: "USD", OpeningBalance: money.New(start, "USD")}))
+	}
+	books := func() store.Dataset {
+		t.Helper()
+		ds, err := app.Store().Snapshot()
+		must(err)
+		return ds
+	}
+	must(device.Choose("ana"))
+	_, err := h.Accounts.SetMemberDefault(ctx, "first")
+	must(err)
+	anas := books().AuditEntries
+	entry := anas[slices.IndexFunc(anas, func(e auditlog.Entry) bool { return e.Command == "accounts.set-member-default" })].ID
+
+	must(device.Choose("ben"))
+	before := books()
+	_, err = h.Accounts.SetMemberDefault(ctx, "second")
+	must(err)
+	after := books()
+	at := slices.IndexFunc(after.Members, func(m domain.Member) bool { return m.ID == "ben" })
+	if got := after.Members[at].Prefs.DefaultAccountID; got != "second" {
+		t.Errorf("Ben starts with %q", got)
+	}
+	if len(after.AuditEntries) != len(before.AuditEntries)+1 {
+		t.Errorf("the history has %d entries more", len(after.AuditEntries)-len(before.AuditEntries))
+	}
+	after.Members[at].Prefs.DefaultAccountID = ""
+	after.AuditEntries = before.AuditEntries
+	if !reflect.DeepEqual(before, after) {
+		t.Error("something else changed too")
+	}
+
+	before = books()
+	plan, err := h.Activity.Plan(ctx, entry)
+	must(err)
+	for what, do := range map[string]func() (kernel.Receipt, error){
+		"takes Ana's choice back": func() (kernel.Receipt, error) { return h.Activity.Undo(ctx, entry, plan.Stamp) },
+		"uses the form of a person": func() (kernel.Receipt, error) {
+			return h.Household.EditPerson(ctx, household.PersonEdit{PersonDraft: household.PersonDraft{ID: "ana", Name: "Ana", Role: domain.RoleOwner, AccountID: "second"}})
+		},
+		"chooses for everybody": func() (kernel.Receipt, error) { return h.Accounts.SetHouseholdDefault(ctx, "second") },
+	} {
+		if _, err := do(); !errors.Is(err, kernel.ErrForbidden) {
+			t.Errorf("Ben %s: %v", what, err)
+		}
+	}
+	if !reflect.DeepEqual(before, books()) {
+		t.Error("a refused command changed something")
+	}
+}
+
 // own are the commands for what belongs to each person.
 var own = map[string]bool{
-	"Accounts.SetFolded": true, "Accounts.SetGrouping": true,
+	"Accounts.SetFolded": true, "Accounts.SetGrouping": true, "Accounts.SetMemberDefault": true,
 	"Assistant.Remove": true, "Assistant.Rename": true, "Assistant.SetDigest": true,
 	"Dashboard.CaughtUp": true, "Dashboard.Configure": true, "Dashboard.DismissSetup": true, "Dashboard.DismissUnconfirmed": true, "Dashboard.Focus": true, "Dashboard.Move": true, "Dashboard.RemoveTile": true, "Dashboard.Resize": true, "Dashboard.SetHidden": true, "Dashboard.Visit": true,
 	"OldDashboard.CaughtUp": true, "OldDashboard.Configure": true, "OldDashboard.DismissSetup": true, "OldDashboard.DismissUnconfirmed": true, "OldDashboard.Focus": true, "OldDashboard.Move": true, "OldDashboard.RemoveTile": true, "OldDashboard.Reset": true, "OldDashboard.Resize": true, "OldDashboard.SetHidden": true, "OldDashboard.SetImportance": true, "OldDashboard.SetOrder": true, "OldDashboard.Visit": true,
