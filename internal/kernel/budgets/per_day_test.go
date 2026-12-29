@@ -48,7 +48,7 @@ func TestWhatABudgetHasEachDayLeavesItsBillsAlone(t *testing.T) {
 		kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{ID: "home", Name: "Home", CategoryID: "home", OwnerID: budgets.Shared,
 			Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Limit: usd(20000), EffectiveFrom: date(time.June, 1)})
 		kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{ID: "ins", Label: "Insurance", Amount: usd(-60000), Cadence: domain.CadenceYearly,
-			NextDue: date(time.December, 15), AccountID: "chk", CategoryID: "home", SmoothIntoBudgets: true, CreatedAt: date(time.June, 1)})
+			NextDue: date(time.December, 15), AccountID: "chk", CategoryID: "home", SmoothIntoBudgets: true, CreatedAt: date(time.January, 1)})
 		page, err := budgets.New(f.Kernel).Page(t.Context(), budgets.View{From: date(time.June, 1), To: date(time.June, 30)})
 		if err != nil {
 			t.Fatal(err)

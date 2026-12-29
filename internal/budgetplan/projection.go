@@ -85,7 +85,8 @@ func spreadBill(r domain.Recurring, year, fromMonth int, base string, rates curr
 		if convErr != nil || minor == 0 {
 			continue
 		}
-		part, setErr := smoothing.SetAside(money.New(minor, base), r.Cadence, start, end)
+		began, firstDue := r.SpreadFirstCycle()
+		part, setErr := smoothing.FirstCycle(money.New(minor, base), r.Cadence, began, firstDue, start, end)
 		if setErr != nil {
 			return out, false, setErr
 		}

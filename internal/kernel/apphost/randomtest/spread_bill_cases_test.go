@@ -74,10 +74,12 @@ func wantMonth(t *testing.T, api budgets.API, title string, month time.Month, sp
 }
 
 func TestSpreadBillPaidForAnotherAmount(t *testing.T) {
+	// Under first-year catch-up (Part D), $600 added Jan 2 due Feb 28 puts aside $300 in Jan and
+	// $300 in Feb (total $600), then $50/month from March on.
 	for _, c := range []struct {
 		name              string
 		paid, spent, left int64
-	}{{"dearer", 64000, 4000, 21000}, {"a little dearer", 60300, 300, 24700}, {"cheaper", 50000, 0, 25000}} {
+	}{{"dearer", 64000, 4000, -4000}, {"a little dearer", 60300, 300, -300}, {"cheaper", 50000, 0, 0}} {
 		t.Run(c.name, func(t *testing.T) {
 			f, api, bills := spreadHouse(t, in2026(time.January, 2))
 			addSpread(t, bills, 60000, in2026(time.February, 28))
@@ -86,8 +88,8 @@ func TestSpreadBillPaidForAnotherAmount(t *testing.T) {
 				t.Fatal(err)
 			}
 			f.Clock.Set(in2026(time.March, 10).Add(12 * time.Hour))
-			wantMonth(t, api, c.name, time.January, 0, 5000, 25000)
-			wantMonth(t, api, c.name, time.February, c.spent, 5000, c.left)
+			wantMonth(t, api, c.name, time.January, 0, 30000, 0)
+			wantMonth(t, api, c.name, time.February, c.spent, 30000, c.left)
 		})
 	}
 }
@@ -96,7 +98,13 @@ func TestSpreadBillPaidInAnotherMonth(t *testing.T) {
 	for _, c := range []struct {
 		name      string
 		due, paid time.Time
-	}{{"late", in2026(time.February, 28), in2026(time.March, 2)}, {"early", in2026(time.April, 2), in2026(time.March, 30)}} {
+		asides    [3]int64 // Feb, Mar, Apr
+	}{
+		// Jan 2 -> Feb 28: Jan $300, Feb $300, Mar $50, Apr $50.
+		{"late", in2026(time.February, 28), in2026(time.March, 2), [3]int64{30000, 5000, 5000}},
+		// Jan 2 -> Apr 2 (4 months Jan..Apr): Feb $150, Mar $150, Apr $150.
+		{"early", in2026(time.April, 2), in2026(time.March, 30), [3]int64{15000, 15000, 15000}},
+	} {
 		t.Run(c.name, func(t *testing.T) {
 			f, api, bills := spreadHouse(t, in2026(time.January, 2))
 			addSpread(t, bills, 60000, c.due)
@@ -105,8 +113,8 @@ func TestSpreadBillPaidInAnotherMonth(t *testing.T) {
 				t.Fatal(err)
 			}
 			f.Clock.Set(in2026(time.May, 10).Add(12 * time.Hour))
-			for _, month := range []time.Month{time.February, time.March, time.April} {
-				wantMonth(t, api, c.name, month, 0, 5000, 25000)
+			for i, month := range []time.Month{time.February, time.March, time.April} {
+				wantMonth(t, api, c.name, month, 0, c.asides[i], 30000-c.asides[i])
 			}
 		})
 	}
@@ -160,9 +168,10 @@ func TestSpreadBillChangesNoMonthThatIsOver(t *testing.T) {
 			if err := c.change(t, bills); err != nil {
 				t.Fatal(err)
 			}
-			for _, month := range []time.Month{time.January, time.February, time.March} {
-				wantMonth(t, api, c.name, month, 0, 5000, 25000)
-			}
+			// First-year catch-up: Jan $300, Feb $300, Mar $50.
+			wantMonth(t, api, c.name, time.January, 0, 30000, 0)
+			wantMonth(t, api, c.name, time.February, 0, 30000, 0)
+			wantMonth(t, api, c.name, time.March, 0, 5000, 25000)
 			page, err := api.Page(t.Context(), budgets.View{From: in2026(time.April, 1), To: in2026(time.April, 30)})
 			if err != nil {
 				t.Fatal(err)
@@ -176,9 +185,9 @@ func TestSpreadBillChangesNoMonthThatIsOver(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				for m := 0; m < 3; m++ {
-					if got := yr.Months[m].Spent; got != usd(5000) {
-						t.Errorf("year month %d: spent %v, want $50.00", m+1, got)
+				for m, want := range []int64{30000, 30000, 5000} {
+					if got := yr.Months[m].Spent; got != usd(want) {
+						t.Errorf("year month %d: spent %v, want %d", m+1, got, want)
 					}
 				}
 				for m := yr.Ahead; m < 12; m++ {
@@ -202,19 +211,19 @@ func TestSpreadBillEdgeCases(t *testing.T) {
 			t.Fatal(err)
 		}
 		f.Clock.Set(in2026(time.April, 10).Add(12 * time.Hour))
-		wantMonth(t, api, "use amount", time.January, 0, 5000, 25000)
-		wantMonth(t, api, "use amount", time.February, 4000, 5000, 21000)
+		wantMonth(t, api, "use amount", time.January, 0, 30000, 0)
+		wantMonth(t, api, "use amount", time.February, 4000, 30000, -4000)
 		// March uses the new $640.00/12 = $53.33.
 		wantMonth(t, api, "use amount", time.March, 0, 5333, 24667)
 		mar, err := api.Page(t.Context(), budgets.View{From: in2026(time.March, 1), To: in2026(time.March, 31)})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if mar.CarriedIn.Amount != usd(21000) {
-			t.Errorf("March carried in %v, want $210.00", mar.CarriedIn.Amount)
+		if mar.CarriedIn.Amount != usd(0) {
+			t.Errorf("March carried in %v, want $0.00 (Feb ended -$40 over)", mar.CarriedIn.Amount)
 		}
-		if prev := mar.Budgets[0].Previous; prev == nil || prev.Spent != usd(9000) {
-			t.Errorf("March previous spent %+v, want $90.00", prev)
+		if prev := mar.Budgets[0].Previous; prev == nil || prev.Spent != usd(34000) {
+			t.Errorf("March previous spent %+v, want $340.00", prev)
 		}
 		undone, err := f.Undo(t.Context(), paid.Receipt)
 		if err != nil {
@@ -226,7 +235,7 @@ func TestSpreadBillEdgeCases(t *testing.T) {
 		if _, err := f.Undo(t.Context(), undone); err != nil {
 			t.Fatal(err)
 		}
-		wantMonth(t, api, "after redo", time.February, 4000, 5000, 21000)
+		wantMonth(t, api, "after redo", time.February, 4000, 30000, -4000)
 	})
 
 	t.Run("late and dearer offsets in payment month only", func(t *testing.T) {
@@ -237,15 +246,15 @@ func TestSpreadBillEdgeCases(t *testing.T) {
 			t.Fatal(err)
 		}
 		f.Clock.Set(in2026(time.May, 10).Add(12 * time.Hour))
-		wantMonth(t, api, "late and dearer", time.February, 0, 5000, 25000)
+		wantMonth(t, api, "late and dearer", time.February, 0, 30000, 0)
 		wantMonth(t, api, "late and dearer", time.March, 4000, 5000, 21000)
 		wantMonth(t, api, "late and dearer", time.April, 0, 5000, 25000)
 		yr, err := api.Year(t.Context(), 2026, "")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if yr.Months[1].Spent != usd(5000) || yr.Months[2].Spent != usd(9000) || yr.Months[3].Spent != usd(5000) {
-			t.Errorf("year Feb/Mar/Apr spent = %v/%v/%v, want 50/90/50", yr.Months[1].Spent, yr.Months[2].Spent, yr.Months[3].Spent)
+		if yr.Months[1].Spent != usd(30000) || yr.Months[2].Spent != usd(9000) || yr.Months[3].Spent != usd(5000) {
+			t.Errorf("year Feb/Mar/Apr spent = %v/%v/%v, want 300/90/50", yr.Months[1].Spent, yr.Months[2].Spent, yr.Months[3].Spent)
 		}
 	})
 
@@ -260,7 +269,7 @@ func TestSpreadBillEdgeCases(t *testing.T) {
 			ID: "dup", AccountID: "chk", CategoryID: "home", Date: in2026(time.February, 28), Payee: "Insurance", Amount: usd(-60000),
 		})
 		f.Clock.Set(in2026(time.March, 10).Add(12 * time.Hour))
-		wantMonth(t, api, "second payment", time.February, 60000, 5000, -35000)
+		wantMonth(t, api, "second payment", time.February, 60000, 30000, -60000)
 	})
 
 	t.Run("unmatched payment keeps tolerance fallback", func(t *testing.T) {
@@ -290,7 +299,7 @@ func TestSpreadBillEdgeCases(t *testing.T) {
 		})
 		kerneltest.Seed(t, f, kernel.TxnLinks, domain.BillLink("ins", in2026(time.February, 28), "split", in2026(time.February, 28)))
 		f.Clock.Set(in2026(time.March, 10).Add(12 * time.Hour))
-		wantMonth(t, api, "split home", time.February, 0, 5000, 25000)
+		wantMonth(t, api, "split home", time.February, 0, 30000, 0)
 		feb, err := api.Page(t.Context(), budgets.View{From: in2026(time.February, 1), To: in2026(time.February, 28)})
 		if err != nil {
 			t.Fatal(err)
@@ -303,8 +312,12 @@ func TestSpreadBillEdgeCases(t *testing.T) {
 			}
 		}
 		// Total opening left for March agrees with home ($250) + food (-$100) = $150 (note first $1 in food on Jan 1 is in Jan).
-		if feb.Opening.Amount.Amount != usd(sumLeft) {
-			t.Errorf("February opening %v != sum of budgets left %v", feb.Opening.Amount.Amount, usd(sumLeft))
+		signedOpening := feb.Opening.Amount.Amount.Amount
+		if feb.Opening.Case == budgets.PastOver {
+			signedOpening = -signedOpening
+		}
+		if signedOpening != sumLeft {
+			t.Errorf("February opening %d (%s) != sum of budgets left %d", signedOpening, feb.Opening.Case, sumLeft)
 		}
 	})
 
@@ -324,8 +337,8 @@ func TestSpreadBillEdgeCases(t *testing.T) {
 			t.Fatal(err)
 		}
 		l := feb.Budgets[0]
-		if l.Spent != usd(0) || l.PaidByTransfer != usd(4000) || l.SetAside != usd(5000) || l.LeftAfterTransfer() != usd(21000) {
-			t.Errorf("transfer: spent %v, paidByTransfer %v, aside %v, left %v; want 0, 40, 50, 210",
+		if l.Spent != usd(0) || l.PaidByTransfer != usd(4000) || l.SetAside != usd(30000) || l.LeftAfterTransfer() != usd(-4000) {
+			t.Errorf("transfer: spent %v, paidByTransfer %v, aside %v, left %v; want 0, 40, 300, -40",
 				l.Spent, l.PaidByTransfer, l.SetAside, l.LeftAfterTransfer())
 		}
 	})

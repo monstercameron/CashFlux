@@ -209,7 +209,8 @@ func setAsideForPeriodAt(r domain.Recurring, start, end, now time.Time, code str
 		if err != nil {
 			return money.Money{}, err
 		}
-		return smoothing.SetAside(whole, r.Cadence, start, end)
+		began, firstDue := r.SpreadFirstCycle()
+		return smoothing.FirstCycle(whole, r.Cadence, began, firstDue, start, end)
 	}
 	total := money.Zero(code)
 	for segStart := start; segStart.Before(end); {

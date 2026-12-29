@@ -102,23 +102,24 @@ func TestSpreadBillsAgreeAcrossPages(t *testing.T) {
 			t.Fatal(err)
 		}
 		fl := budgetLine(t, feb, "home")
-		if fl.Spent != usd(4000) || fl.SetAside != usd(5000) || fl.LeftAfterTransfer() != usd(21000) {
-			t.Fatalf("Feb Budgets: spent %v, aside %v, left %v; want $40, $50, $210", fl.Spent, fl.SetAside, fl.LeftAfterTransfer())
+		// First-year catch-up (Part D): $600 added Jan 2 due Feb 28 puts aside $300 in Jan and $300 in Feb.
+		if fl.Spent != usd(4000) || fl.SetAside != usd(30000) || fl.LeftAfterTransfer() != usd(-4000) {
+			t.Fatalf("Feb Budgets: spent %v, aside %v, left %v; want $40, $300, -$40", fl.Spent, fl.SetAside, fl.LeftAfterTransfer())
 		}
 		mar, err := bAPI.Page(t.Context(), budgets.View{From: in2026(time.March, 1), To: in2026(time.March, 31)})
 		if err != nil {
 			t.Fatal(err)
 		}
 		ml := budgetLine(t, mar, "home")
-		if mar.CarriedIn.Amount != usd(21000) || ml.Previous == nil || ml.Previous.Spent != usd(9000) {
-			t.Fatalf("Mar Budgets: carried %v, prev %+v; want $210, prev spent $90", mar.CarriedIn.Amount, ml.Previous)
+		if mar.CarriedIn.Amount != usd(0) || ml.Previous == nil || ml.Previous.Spent != usd(34000) {
+			t.Fatalf("Mar Budgets: carried %v, prev %+v; want $0, prev spent $340", mar.CarriedIn.Amount, ml.Previous)
 		}
 		yr, err := bAPI.Year(t.Context(), 2026, "")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if yr.Months[0].Spent != usd(5000) || yr.Months[1].Spent != usd(9000) || yr.Months[0].Spent.Amount+yr.Months[1].Spent.Amount != 14000 {
-			t.Fatalf("Year Jan/Feb spent = %v/%v; want $50/$90 ($140 total)", yr.Months[0].Spent, yr.Months[1].Spent)
+		if yr.Months[0].Spent != usd(30000) || yr.Months[1].Spent != usd(34000) || yr.Months[0].Spent.Amount+yr.Months[1].Spent.Amount != 64000 {
+			t.Fatalf("Year Jan/Feb spent = %v/%v; want $300/$340 ($640 total)", yr.Months[0].Spent, yr.Months[1].Spent)
 		}
 		txPage, err := tAPI.Page(t.Context(), transactions.View{
 			BudgetID: "home",
@@ -152,8 +153,8 @@ func TestSpreadBillsAgreeAcrossPages(t *testing.T) {
 				t.Fatal(err)
 			}
 			l := budgetLine(t, p, "home")
-			if l.Spent != usd(4000) || l.SetAside != usd(5000) || l.LeftAfterTransfer() != usd(21000) {
-				t.Fatalf("method %s Feb: spent %v, aside %v, left %v; want $40, $50, $210", m, l.Spent, l.SetAside, l.LeftAfterTransfer())
+			if l.Spent != usd(4000) || l.SetAside != usd(30000) || l.LeftAfterTransfer() != usd(-4000) {
+				t.Fatalf("method %s Feb: spent %v, aside %v, left %v; want $40, $300, -$40", m, l.Spent, l.SetAside, l.LeftAfterTransfer())
 			}
 		}
 	})
@@ -185,9 +186,9 @@ func TestSpreadBillsAgreeAcrossPages(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for m := 0; m < 4; m++ {
-			if yr.Months[m].Spent != usd(5000) {
-				t.Fatalf("Year month %d spent %v, want $50", m+1, yr.Months[m].Spent)
+		for m, want := range []int64{30000, 30000, 5000, 5000} {
+			if yr.Months[m].Spent != usd(want) {
+				t.Fatalf("Year month %d spent %v, want %d", m+1, yr.Months[m].Spent, want)
 			}
 		}
 	})
@@ -208,10 +209,21 @@ func roundHalfAway(num, den int64) int64 {
 	return q
 }
 
-// pencilSetAside computes the monthly set-aside for month m (1..12) of 2026 from first principles.
-func pencilSetAside(amount int64, cadenceMonths int, createdMonth, m int) int64 {
+// pencilSetAside computes the monthly set-aside for month m (1..12) of 2026 from first principles,
+// including first-cycle catch-up sharing through firstDueMonth inclusive.
+func pencilSetAside(amount int64, cadenceMonths int, createdMonth, firstDueMonth, m int) int64 {
 	if m < createdMonth {
 		return 0
+	}
+	if firstDueMonth >= createdMonth {
+		catchMonths := firstDueMonth - createdMonth + 1
+		if catchMonths > 0 && catchMonths < cadenceMonths && m <= firstDueMonth {
+			q, rem := amount/int64(catchMonths), amount%int64(catchMonths)
+			if int64(m-createdMonth) < rem {
+				return q + 1
+			}
+			return q
+		}
 	}
 	remBefore := int64((m - 1) % cadenceMonths)
 	remAfter := int64(m % cadenceMonths)
@@ -370,7 +382,7 @@ func runSpreadSeed(t *testing.T, seed int, seen map[string]int) {
 		t.Fatal(err)
 	}
 	for m := 1; m <= 10; m++ {
-		wantAside := pencilSetAside(priceByMonth[m], cadenceMonths, createdMonth, m)
+		wantAside := pencilSetAside(priceByMonth[m], cadenceMonths, createdMonth, dueMonth, m)
 		wantSpent := rawSpent[m] - asideOffset[m]
 		wantLeft := 30000 - wantSpent - wantAside
 

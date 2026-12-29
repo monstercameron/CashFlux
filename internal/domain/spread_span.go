@@ -91,3 +91,20 @@ func (r Recurring) SyncSpread(before Recurring, today time.Time) Recurring {
 	r.SpreadSpans = spans
 	return r
 }
+
+// SpreadFirstCycle returns when spreading first began and the first due date on or after that day.
+// Both are zero for older records without SpreadSpans and without CreatedAt.
+func (r Recurring) SpreadFirstCycle() (began, firstDue time.Time) {
+	if len(r.SpreadSpans) > 0 {
+		began = dateutil.CalendarDayUTC(r.SpreadSpans[0].From)
+	} else if !r.CreatedAt.IsZero() {
+		began = dateutil.CalendarDayUTC(r.CreatedAt)
+	}
+	if began.IsZero() || r.NextDue.IsZero() || r.Cadence.Months() < 2 {
+		return time.Time{}, time.Time{}
+	}
+	if days := r.Payments(began, began.AddDate(0, r.Cadence.Months()+1, 1)); len(days) > 0 {
+		firstDue = days[0].Scheduled
+	}
+	return began, firstDue
+}

@@ -396,7 +396,8 @@ func (p picture) addUnratedBills(line *Line, v budgeting.ViewBudget) {
 				continue
 			}
 			amount = bill.AmountOn(lastDay(v.End)).Abs()
-			part, err := smoothing.SetAside(amount, bill.Cadence, v.Start, v.End)
+			began, firstDue := bill.SpreadFirstCycle()
+			part, err := smoothing.FirstCycle(amount, bill.Cadence, began, firstDue, v.Start, v.End)
 			if err == nil {
 				amount = part
 			} // else more than an amount can hold: the whole bill is named, and the total stays incomplete
