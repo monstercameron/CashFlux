@@ -796,3 +796,26 @@ func TestShareMonthOfAndFollowRowsSuffixedMonthCount(t *testing.T) {
 		t.Fatalf("FollowRows(months, delta) = (%d, %d), want (1, -5000)", months, delta)
 	}
 }
+
+func TestChargesAheadSkipsLenderChargedMissedMonth(t *testing.T) {
+	// Loan due on the 5th at 12% APR: April 5 was missed and already charged by the lender ($100
+	// on Apr 6); May 5 was missed without a lender charge. On May 25, a $1,500 payment covers
+	// Apr 5, May 5, and Jun 5: the app books May + Jun (2 months on $10,100 = $202.00), of which
+	// May ($101.00) belongs to Charge.Interest and Jun ($101.00) belongs to Charge.Ahead.
+	loan := dueLoan("car", 10_500_00, 500_00, 12.0, 5)
+	loan.BalanceAsOf = day(2026, 3, 20)
+	prior := payRow("p-mar", loan.ID, day(2026, 3, 5), 500_00)
+	lenderApr := domain.Transaction{
+		ID: "lender-apr", AccountID: loan.ID, Date: day(2026, 4, 6),
+		Payee: "Interest charge", Amount: money.New(-100_00, "USD"),
+	}
+	today := day(2026, 5, 25)
+	h := household(today, -10_100_00, nil, []domain.Transaction{prior, lenderApr}, nil, loan)
+	got, err := h.Charges(loan, money.New(1_500_00, "USD"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Interest.Amount != 101_00 || got.Ahead.Amount != 101_00 {
+		t.Fatalf("Charges = {Interest:%d Ahead:%d}, want {Interest:10100 Ahead:10100}", got.Interest.Amount, got.Ahead.Amount)
+	}
+}

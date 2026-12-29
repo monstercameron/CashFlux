@@ -533,22 +533,35 @@ func (p *duePlan) chargeAt(idx int, skipID string) (charge, error) {
 	if err != nil {
 		return charge{}, err
 	}
-	var rates []float64 // float: as the account stores them
-	for _, due := range missed {
-		apr := p.book.Account.RateAPROnOrZero(due)
-		month, err := Interest(owed, apr, 1)
-		if err != nil {
-			return charge{}, err
-		}
-		if !p.chargedInMonth(yearMonth(due), -month) {
-			rates = append(rates, apr)
-		}
+	rates, err := p.missedRates(missed, owed, time.Time{})
+	if err != nil {
+		return charge{}, err
 	}
 	target := p.anchors[idx].due
 	day := dateutil.CalendarDayUTC(p.anchors[idx].payment.Date)
 	return priceCharge(owed, rates, p.book.Account.RateAPROnOrZero(target), func(month, all int64) (bool, bool) {
 		return p.lenderForDue(target, day, month, all)
 	})
+}
+
+// missedRates returns the APRs of missed due dates (up to throughMonth when non-zero) that the
+// lender has not already charged.
+func (p *duePlan) missedRates(missed []time.Time, owed int64, throughMonth time.Time) ([]float64, error) {
+	var rates []float64 // float: as the account stores them
+	for _, due := range missed {
+		if !throughMonth.IsZero() && dateutil.MonthStart(due).After(throughMonth) {
+			continue
+		}
+		apr := p.book.Account.RateAPROnOrZero(due)
+		month, err := Interest(owed, apr, 1)
+		if err != nil {
+			return nil, err
+		}
+		if !p.chargedInMonth(yearMonth(due), -month) {
+			rates = append(rates, apr)
+		}
+	}
+	return rates, nil
 }
 
 func (p *duePlan) chargedInMonth(ym int, stated int64) bool {

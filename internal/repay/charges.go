@@ -158,11 +158,9 @@ func (p *duePlan) interestUpToMonth(idx int, month time.Time) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	var rates []float64 // float: as the account stores them
-	for _, due := range missed {
-		if !dateutil.MonthStart(due).After(month) {
-			rates = append(rates, p.book.Account.RateAPROnOrZero(due))
-		}
+	rates, err := p.missedRates(missed, owed, month)
+	if err != nil {
+		return 0, err
 	}
 	return InterestAt(owed, rates)
 }
