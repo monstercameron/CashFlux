@@ -84,6 +84,15 @@ func commandCasesPart1() map[string]cmdCase {
 				return env.host.Accounts.ConfirmBalances(t.Context(), "a-chk")
 			},
 		},
+		"Accounts.SeparateCurrencies": {
+			prepare: func(t *testing.T, env *cmdEnv) { // as two devices left it that used the account in two currencies
+				ok(t, env.app.Store().PutTransaction(domain.Transaction{ID: "t-euro", AccountID: "a-chk", Date: today, Desc: "Bread", Amount: money.New(-5_00, "EUR")}))
+				ok(t, env.app.AfterReversal())
+			},
+			run: func(t *testing.T, env *cmdEnv) (kernel.Receipt, error) {
+				return env.host.Accounts.SeparateCurrencies(t.Context(), "a-chk")
+			},
+		},
 		"Accounts.SetHouseholdDefault": {
 			run: func(t *testing.T, env *cmdEnv) (kernel.Receipt, error) {
 				return env.host.Accounts.SetHouseholdDefault(t.Context(), "a-chk")
