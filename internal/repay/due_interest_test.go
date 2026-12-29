@@ -1193,3 +1193,39 @@ func TestSettingMinPaymentFromZeroDoesNotRewritePastMonthAsks(t *testing.T) {
 		t.Fatalf("setting MinPayment from 0 rewrote past interest: %+v", diffs)
 	}
 }
+
+// Regression test (loans_terms seed 218): when two payments arrive on the same day and the larger
+// payment spans two due months, anchorsFromAlloc must pick the larger payment first (matching
+// assign.go) regardless of whether its ID sorts before or after the smaller payment's ID.
+func TestSameDayAnchorOrderUsesLargestFirstIndependentOfID(t *testing.T) {
+	loan := dueLoan("same-day-id", 3_000_000, 150_000, 6.0, 1)
+	chk := domain.Account{ID: "checking", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"}
+	extra := domain.Recurring{
+		ID: "b", Label: "Extra", Amount: money.New(-5_000, "USD"), Cadence: domain.CadenceMonthly,
+		NextDue: day(2026, 3, 1), AccountID: "checking", PaysAccountID: "same-day-id",
+	}
+	makeHome := func(rows []domain.Transaction) *Household {
+		h := Household{
+			Accounts: []domain.Account{chk, loan},
+			Items:    []domain.Recurring{extra},
+			Rows: func(id string) []domain.Transaction {
+				if id == loan.ID {
+					return rows
+				}
+				return nil
+			},
+			Stated: func(domain.Account) (int64, bool) { return -3_000_000, true },
+			Today:  day(2026, 4, 2), Now: day(2026, 4, 2),
+			Dealt: func(string, time.Time) (bool, error) { return false, nil },
+		}
+		return &h
+	}
+	small := payRow("transfer-a-in", "same-day-id", day(2026, 4, 2), 20_000)
+	_, gotEarlyID, owedEarly := runPayments(t, loan, makeHome(nil), nil, small, payRow("a-big", "same-day-id", day(2026, 4, 2), 135_000))
+	_, gotLateID, owedLate := runPayments(t, loan, makeHome(nil), nil, small, payRow("~planned-0", "same-day-id", day(2026, 4, 2), 135_000))
+	expectInterestMap(t, gotEarlyID, map[string]int64{"2026-04": 30_000})
+	expectInterestMap(t, gotLateID, map[string]int64{"2026-04": 30_000})
+	if owedEarly != owedLate || owedLate != 2_875_000 {
+		t.Fatalf("owed mismatch across same-day IDs: early=%d late=%d want=2875000", owedEarly, owedLate)
+	}
+}

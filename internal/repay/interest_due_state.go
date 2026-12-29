@@ -558,7 +558,7 @@ func (b *Book) earliestPieceForTarget(ext *assigning, target time.Time, fallback
 	var best piece
 	found := false
 	consider := func(x piece) {
-		if !found || x.day.Before(best.day) || (x.day.Equal(best.day) && x.id < best.id) {
+		if !found || x.day.Before(best.day) || (x.day.Equal(best.day) && (x.pay > best.pay || x.pay == best.pay && x.id < best.id)) {
 			best, found = x, true
 		}
 	}

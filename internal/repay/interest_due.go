@@ -141,6 +141,15 @@ func (b *Book) anchorsFromAlloc(alloc map[time.Time]monthShare, passed map[strin
 			byDue[target] = append(byDue[target], x)
 		}
 	}
+	// Match assign.go's within-day order (largest payment first) so the anchor for a due date
+	// never depends on random UUID ordering or "~planned-" vs real transfer IDs.
+	compareDuePayments := func(x, y domain.Transaction) int {
+		return cmp.Or(
+			dateutil.CalendarDayUTC(x.Date).Compare(dateutil.CalendarDayUTC(y.Date)),
+			cmp.Compare(b.Stated(y), b.Stated(x)),
+			strings.Compare(x.ID, y.ID),
+		)
+	}
 	var out []interestAnchor
 	byPay := map[string]int{}
 	for _, due := range slices.SortedFunc(maps.Keys(byDue), time.Time.Compare) {
@@ -148,7 +157,7 @@ func (b *Book) anchorsFromAlloc(alloc map[time.Time]monthShare, passed map[strin
 		if len(from) == 0 {
 			continue
 		}
-		slices.SortFunc(from, ComparePayments)
+		slices.SortFunc(from, compareDuePayments)
 		first := from[0]
 		if idx, ok := byPay[first.ID]; ok {
 			out[idx].due, out[idx].key = due, MonthOf(due)

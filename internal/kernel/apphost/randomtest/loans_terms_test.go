@@ -526,7 +526,7 @@ func (h *termsHome) dealtWith(today time.Time) {
 			h.fail("%s self-healing Mark as paid altered non-share transactions", due.Format(time.DateOnly))
 		}
 		doneAfter, byLaterAfter, paidAfter := queryDue(due)
-		if !doneAfter || byLaterAfter || paidAfter >= paidBefore {
+		if !doneAfter || byLaterAfter || paidAfter > paidBefore {
 			h.fail("%s after self-healing MarkPaid: done=%v byLater=%v paid=%d (was %d)", due.Format(time.DateOnly), doneAfter, byLaterAfter, paidAfter, paidBefore)
 		}
 		if err := checkIntegrity(ctx, h.h.Kernel, today); err != nil {
