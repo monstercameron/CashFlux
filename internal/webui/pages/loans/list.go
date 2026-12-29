@@ -87,6 +87,8 @@ func row(ctx context.Context, loan loans.Row, page loans.Page) design.Row {
 		fact(design.Plain, "favor", i18n.Str("amount", design.AmountText(loan.Favor)))
 	case loans.NeedsRate, loans.NeedsPayment, loans.Unknown:
 		fact(design.Watch, string(loan.State))
+	case loans.NotStarted:
+		fact(design.Plain, string(loan.State))
 	}
 	about := func(kind loans.ConcernKind) *loans.Concern {
 		for _, c := range concerned(page, kind) {

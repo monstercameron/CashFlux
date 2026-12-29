@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/web/observers"
@@ -25,6 +26,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/loans"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
+	"github.com/monstercameron/CashFlux/internal/webui/language"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/loans"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
@@ -625,4 +627,51 @@ func TestLoanDetailsFollowsLiveLanguageSwitch(t *testing.T) {
 	design.SetLanguage("en")
 	s.Flush()
 	says(t, s, "Last confirmed", "Interest per year")
+}
+
+func TestFutureStartingLoanNotPaidOff(t *testing.T) {
+	zero := money.New(0, "USD")
+	start := time.Date(2027, time.March, 1, 0, 0, 0, 0, time.UTC)
+	row := loans.Row{AccountID: "future", Name: "Future car loan", State: loans.NotStarted, Owed: &zero}
+	list := changing(func(p *loans.Page) error {
+		*p = loans.Page{
+			Today: time.Date(2026, time.December, 29, 0, 0, 0, 0, time.UTC),
+			Loans: []loans.Row{row},
+		}
+		return nil
+	})
+	sl := open(t, list, "")
+	says(t, sl, "Future car loan", "Not started yet")
+	if strings.Contains(strings.ToLower(sl.Text()), "paid off") {
+		t.Errorf("future-starting loan list must not say 'paid off': %s", sl.Text())
+	}
+
+	one := changing(func(p *loans.Page) error {
+		*p = loans.Page{
+			Today:  time.Date(2026, time.December, 29, 0, 0, 0, 0, time.UTC),
+			Loans:  []loans.Row{row},
+			Answer: loans.Answer{Case: loans.NotStarted, Loan: "Future car loan", Last: start},
+			Loan:   &loans.Loan{Row: row},
+		}
+		return nil
+	})
+	so := open(t, one, "&account=future")
+	says(t, so, "Future car loan starts in March 2027.")
+	if strings.Contains(strings.ToLower(so.Text()), "paid off") {
+		t.Errorf("future-starting loan answer must not say 'paid off': %s", so.Text())
+	}
+
+	es, err := language.Read("es")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle := i18n.NewBundle("es")
+	bundle.AddCatalog("es", i18n.Catalog{Messages: es.Messages})
+	esCtx := i18n.WithLocale(i18n.WithBundle(t.Context(), bundle), "es")
+	if got := i18n.T(esCtx, "web.loans.answer.notStarted", i18n.Str("loan", "Préstamo"), i18n.Str("month", "marzo de 2027")); got != "Préstamo empieza en marzo de 2027." {
+		t.Errorf("es web.loans.answer.notStarted = %q", got)
+	}
+	if got := i18n.T(esCtx, "web.loans.row.notStarted"); got != "Todavía no ha empezado" {
+		t.Errorf("es web.loans.row.notStarted = %q", got)
+	}
 }

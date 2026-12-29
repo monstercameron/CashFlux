@@ -272,3 +272,33 @@ func TestOneAccountHidesPayAndMoveMoney(t *testing.T) {
 		}
 	}
 }
+
+func TestFutureStartingLoanNotPaidOff(t *testing.T) {
+	b := household(t)
+	api := detailOverride{books: b, edit: func(d *debt.Detail) {
+		*d = debt.Detail{
+			Row:     debt.Row{AccountID: "future", Name: "Future car loan"},
+			Today:   time.Date(2026, time.December, 29, 0, 0, 0, 0, time.UTC),
+			State:   debt.NotStarted,
+			CanEdit: true,
+			IsLoan:  true,
+		}
+	}}
+	s := b.app.Open(t, "/debt", "/debt?open=future", page.Page(api), page.Copy)
+	says(t, s, "Future car loan has not started yet.")
+	dialog := s.QueryAll(`[role="dialog"]`)[0].Text()
+	if strings.Contains(strings.ToLower(dialog), "paid off") {
+		t.Errorf("future-starting debt drawer must not say 'paid off': %s", dialog)
+	}
+
+	es, err := language.Read("es")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle := i18n.NewBundle("es")
+	bundle.AddCatalog("es", i18n.Catalog{Messages: es.Messages})
+	esCtx := i18n.WithLocale(i18n.WithBundle(t.Context(), bundle), "es")
+	if got := i18n.T(esCtx, "web.debt.one.notStarted", i18n.Str("debt", "Préstamo")); got != "Préstamo todavía no ha empezado." {
+		t.Errorf("es web.debt.one.notStarted = %q", got)
+	}
+}

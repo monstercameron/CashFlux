@@ -192,6 +192,8 @@ func about(ctx context.Context, now debt.Detail) []design.Sentence {
 		return []design.Sentence{design.Say("web.debt.one.out", name)}
 	case debt.PaidOff:
 		return []design.Sentence{design.Say("web.debt.one.done", name, gone)}
+	case debt.NotStarted:
+		return []design.Sentence{design.Say("web.debt.one.notStarted", name)}
 	case debt.InFavor:
 		return []design.Sentence{design.Say("web.debt.one.favor", name, gone, design.Word("amount", design.AmountText(now.Favor)))}
 	}

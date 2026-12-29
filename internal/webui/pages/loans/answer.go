@@ -101,6 +101,11 @@ func answer(ctx context.Context, a loans.Answer) []design.Sentence {
 		return say("web.loans.answer.needsPayment", loan)
 	case loans.PaidOff:
 		return say("web.loans.answer.done", loan, done)
+	case loans.NotStarted:
+		if !a.Last.IsZero() {
+			return say("web.loans.answer.notStarted", loan, last)
+		}
+		return say("web.loans.answer.notStarted.soon", loan)
 	case loans.InFavor:
 		return say("web.loans.answer.favor", loan, done, design.Word("amount", design.AmountText(a.Favor)))
 	case loans.Unknown:
