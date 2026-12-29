@@ -102,6 +102,7 @@ type Screen struct {
 	*testkit.TestDOM
 	User *testkit.UserEvent
 	tb   testing.TB
+	rt   *rx.Runtime
 }
 
 // plainText removes invisible line-break joiners (U+2060) and turns non-breaking spaces (U+00A0)
@@ -150,9 +151,11 @@ func (a *App) open(tb testing.TB, address string, copy i18n.Catalog, mount func(
 		}), h.Div(h.ID("modal-root")))
 	})
 	translate := kerneltext.Say
+	var rt *rx.Runtime
 	ui := app.New(mux,
 		app.WithI18n(i18n.Config{DefaultLocale: "en", Supported: []string{"en"}, Bundle: design.Bundle(copy)}),
 		app.WithSetup(func(ctx context.Context) context.Context {
+			rt, _ = rx.RuntimeFromContext(ctx)
 			return design.Provide(ctx, &design.Runtime{
 				Kernel: a.Kernel, Commits: a.commits.Version(), Alerts: a.commits.Alerts(), Days: a.commits.Days(),
 				Problem: func(err error) string { return kernelcopy.Problem(err, translate) },
@@ -168,7 +171,7 @@ func (a *App) open(tb testing.TB, address string, copy i18n.Catalog, mount func(
 	dom := env.HydrateSSR(address)
 	started.Set(true)
 	env.Flush()
-	return &Screen{TestDOM: dom, User: testkit.NewUser(env), tb: tb}
+	return &Screen{TestDOM: dom, User: testkit.NewUser(env), tb: tb, rt: rt}
 }
 
 // Rest lets a page that is drawn in steps draw all the rest, as it does when somebody prints it.
@@ -187,32 +190,70 @@ func (s *Screen) Find(role, name string) *testkit.TestEl {
 // saved a form takes no press, and that lasts a moment longer than the message about it.
 func (s *Screen) Press(role, name string) {
 	s.tb.Helper()
-	var control *testkit.TestEl
-	s.WaitFor("the "+role+" "+name+" to take a press", func() bool {
-		control = s.Find(role, name)
-		busy, _ := control.Attr("aria-busy")
-		_, disabled := control.Attr("disabled")
+	ready := func(el *testkit.TestEl) bool {
+		if el == nil || !el.Exists() {
+			return false
+		}
+		busy, _ := el.Attr("aria-busy")
+		_, disabled := el.Attr("disabled")
 		return busy != "true" && !disabled
-	})
-	s.User.Click(control)
+	}
+	for {
+		s.WaitFor("the "+role+" "+name+" to take a press", func() bool {
+			return ready(s.ByRole(role, name))
+		})
+		// Batch defers foreign rx.Resource flushes while Click runs so a background reload cannot
+		// unmount the button or its owning form between lookup and submit (GoWebFrameWerks#299).
+		clicked := false
+		s.rt.Batch(func() {
+			s.Flush()
+			if control := s.ByRole(role, name); ready(control) {
+				s.User.Click(control)
+				clicked = true
+			}
+		})
+		if clicked {
+			return
+		}
+	}
 }
 
 // PressInDrawer presses the button of the drawer with this name. The page behind it often has one with the same
 // name: "Add event" opens the form, and "Add event" is what the form ends in.
 func (s *Screen) PressInDrawer(name string) {
 	s.tb.Helper()
-	var control *testkit.TestEl
-	s.WaitFor("the button "+name+" of the drawer to take a press", func() bool {
+	find := func() *testkit.TestEl {
 		for _, button := range s.QueryAll(`[role="dialog"] button`) {
 			busy, _ := button.Attr("aria-busy")
-			if _, disabled := button.Attr("disabled"); strings.TrimSpace(button.Text()) == name && busy != "true" && !disabled {
-				control = button
-				return true
+			_, disabled := button.Attr("disabled")
+			label := strings.TrimSpace(strings.TrimSuffix(button.Text(), "▾"))
+			if label == name && busy != "true" && !disabled {
+				if id, ok := button.Attr("id"); ok && id != "" {
+					if byID := s.QueryAll(`[id="` + id + `"]`); len(byID) == 1 {
+						return byID[0]
+					}
+				}
+				return button
 			}
 		}
-		return false
-	})
-	s.User.Click(control)
+		return nil
+	}
+	for {
+		s.WaitFor("the button "+name+" of the drawer to take a press", func() bool {
+			return find() != nil
+		})
+		clicked := false
+		s.rt.Batch(func() {
+			s.Flush()
+			if control := find(); control != nil {
+				s.User.Click(control)
+				clicked = true
+			}
+		})
+		if clicked {
+			return
+		}
+	}
 }
 
 // Field waits for the field with this label.
@@ -220,17 +261,7 @@ func (s *Screen) Field(label string) *testkit.TestEl {
 	s.tb.Helper()
 	var field *testkit.TestEl
 	find := func() bool {
-		field = nil
-		for _, l := range s.QueryAll("label") {
-			// A required field says so after its name.
-			if name, _, _ := strings.Cut(l.Text(), " *"); strings.TrimSpace(name) != label {
-				continue
-			}
-			id, _ := l.Attr("for")
-			if found := s.QueryAll(`[id="` + id + `"]`); id != "" && len(found) > 0 {
-				field = found[0] // a drawer comes after the page behind it
-			}
-		}
+		field = s.fieldNow(label)
 		return field != nil
 	}
 	s.WaitFor("the field "+label, find)
@@ -244,13 +275,41 @@ func (s *Screen) Field(label string) *testkit.TestEl {
 // loses them too.
 func (s *Screen) Fill(label, text string) {
 	s.tb.Helper()
-	field := s.Field(label)
-	s.User.Clear(field)
-	s.User.Type(field, text)
+	s.Field(label)
+	s.rt.Batch(func() {
+		s.Flush()
+		if f := s.fieldNow(label); f != nil {
+			s.User.Clear(f)
+		}
+	})
+	s.Field(label)
+	s.rt.Batch(func() {
+		s.Flush()
+		if f := s.fieldNow(label); f != nil {
+			s.User.Type(f, text)
+		}
+	})
 	s.Flush()
 	if now := s.Field(label).Value(); lost(text, now) {
 		s.tb.Fatalf("letters were lost: %q became %q in the field %s", text, now, label)
 	}
+}
+
+func (s *Screen) fieldNow(label string) *testkit.TestEl {
+	var field *testkit.TestEl
+	for _, l := range s.QueryAll("label") {
+		if name, _, _ := strings.Cut(l.Text(), " *"); strings.TrimSpace(name) != label {
+			continue
+		}
+		id, _ := l.Attr("for")
+		if id == "" {
+			continue
+		}
+		if found := s.QueryAll(`[id="` + id + `"]`); len(found) > 0 {
+			field = found[0]
+		}
+	}
+	return field
 }
 
 // lost reports whether a field has only some of the letters that were typed, in the same order. A

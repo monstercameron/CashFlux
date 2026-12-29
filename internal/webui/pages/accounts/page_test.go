@@ -92,16 +92,7 @@ func closed(s *webuitest.Screen) func() bool {
 
 // inDrawer presses a button of the open drawer. The page behind it can have one of the same name.
 func inDrawer(s *webuitest.Screen, name string) {
-	find := func() *testkit.TestEl {
-		for _, button := range s.QueryAll(`[role="dialog"] button`) {
-			if strings.TrimSpace(strings.TrimSuffix(button.Text(), "▾")) == name {
-				return button
-			}
-		}
-		return nil
-	}
-	s.WaitFor("the button "+name, func() bool { return find() != nil })
-	s.User.Click(find())
+	s.PressInDrawer(name)
 }
 
 // enter puts an amount into a field at once. What the kernel says about it arrives while a person

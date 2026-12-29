@@ -24,6 +24,7 @@ func TestARightThatGoesWhileAFormIsOpen(t *testing.T) {
 				for _, typed := range form.fill {
 					enter(s, typed[0], typed[1])
 				}
+				s.WaitFor("the button "+form.press, has(s, form.press))
 				s.Rest()
 				app.Identity.Become(domain.RoleViewer)
 				if heard {
