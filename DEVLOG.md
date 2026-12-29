@@ -4,6 +4,11 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Accounts, the sixth look at code and speed
+The interest rule of the night worked out the assignment of all payments again for every month it looked ahead. GitHub showed it on the same processor: Home 1,226 to 1,627 ms, Goals 458 to 846. Now the plan of the due dates is kept and only extended. Ten years of a loan take 2.2 ms instead of 28, a test sees that the work does not grow with the square of the payments, and 1,000 random loans have the same cents as before. Afterwards Home 1,175, Goals 388, Net worth 334 on the same processor, and Accounts 787 on another one. A test of mortgages found a second fault of the night: one cent that completed a part paid before the confirmation carried no interest.
+
+The bounded opening and transaction of IndexedDB was written three times and is one package now, internal/idbwait; all tests of the three stores ran in the browser build. Two tests that failed now and then on GitHub were faults of the tests: both went on before the app had seen the step before.
+
 ## 2026-12-29: Accounts, the sixth look at language and look
 Four points were decided before and only had to be done. The other faults came from leaving Chromium: Firefox drops a repeating gradient on a bar that is scaled wide, so an unconfirmed amount had no bar at all, and any page printed from a wide window had its fixed title across the content. The preview with many accounts could not change to Spanish because its build left out the language files; the released app has them. The match with a statement was read from start to end in twenty states and two languages. A completed step is read out as two words, so nothing had to be reported to GoWebFrameWidgets. Safari and a real screen reader were not tried.
 
