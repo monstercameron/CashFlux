@@ -29,7 +29,15 @@ type directory struct {
 func (p *page) directory(ctx context.Context, d directory) h.Node {
 	copied := "web.accounts." + d.word
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
-		func(context.Context) h.Node { return quiet(kit.Msg(copied + ".text").Getter(ctx)) },
+		func(context.Context) h.Node {
+			asks, none := kit.Msg(copied+".text").Getter(ctx), kit.Msg(copied+".empty").Getter(ctx)
+			return quiet(func(t *rx.Track) string {
+				if len(d.rows(t)) == 0 && !d.canEdit(t) {
+					return none(t) // who can only look is not asked to add one
+				}
+				return asks(t)
+			})
+		},
 		func(context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return len(d.rows(t)) > 0 }, func(ctx context.Context) h.Node {
 				return design.Rows(ctx, design.RowsOpts{Label: drawerLabel(d.listID), Plain: true, Rows: d.rows})

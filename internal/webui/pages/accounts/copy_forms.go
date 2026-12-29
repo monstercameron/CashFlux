@@ -46,6 +46,7 @@ var formCopy = i18n.Catalog{
 var smallCopy = i18n.Catalog{
 	Messages: map[string]string{
 		"web.accounts.group.text":      "Put accounts together the way you think about them. An account can be in one group.",
+		"web.accounts.group.empty":     "There are no groups yet.",
 		"web.accounts.group.add":       "Add group",
 		"web.accounts.group.edit":      "Edit group",
 		"web.accounts.group.name":      "Name",
@@ -56,6 +57,7 @@ var smallCopy = i18n.Catalog{
 		"web.accounts.group.removed":   "Group deleted. Its accounts are still here.",
 
 		"web.accounts.bank.text":    "Keep the website and the support number of your banks here.",
+		"web.accounts.bank.empty":   "There are no banks here yet.",
 		"web.accounts.bank.add":     "Add bank",
 		"web.accounts.bank.edit":    "Edit bank",
 		"web.accounts.bank.name":    "Name",
