@@ -19,22 +19,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// isNext reports whether a due date is the next open one of its item. Only that one can be moved or
-// left out from a list.
-func (s sheet) isNext(due recurring.Due) bool {
-	if due.ItemID == "" {
-		return false
-	}
-	for _, stretch := range s.Ahead {
-		for _, other := range stretch.Dues {
-			if other.ItemID == due.ItemID {
-				return other.Day.Equal(due.Day)
-			}
-		}
-	}
-	return false
-}
-
 // moveEntries are what can be done with the day of the next payment. A bill that takes cash shows on
 // the picture what another day does; for the others there is a form.
 func (p *page) moveEntries(ctx context.Context, due recurring.Due) []widgets.MenuEntry {
@@ -45,15 +29,14 @@ func (p *page) moveEntries(ctx context.Context, due recurring.Due) []widgets.Men
 		return []widgets.MenuEntry{entry("absent", func() { p.skip(ctx, due) })}
 	}
 	s := p.data.Peek()
-	next := s.isNext(due)
 	var out []widgets.MenuEntry
 	switch {
 	case s.canTry(due):
 		out = append(out, entry("move", func() { p.try(due) }))
-	case next:
+	case due.Movable:
 		out = append(out, entry("move", func() { p.open(panel{moveVerb, due.ItemID}) }))
 	}
-	if !next {
+	if !due.Movable {
 		return out
 	}
 	if !due.MovedFrom.IsZero() {
