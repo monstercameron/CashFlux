@@ -49,8 +49,10 @@ type ledger struct {
 	pinned *design.Data[pinnedState]
 	do     *design.Command
 	phone  rx.Getter[bool]
-	// wide says that the list has room for a table.
-	wide rx.Getter[bool]
+	// wide says that the list has room for a table; reviewWide says that the frame itself has room
+	// for Review's extra columns without scrolling or breaking names.
+	wide       rx.Getter[bool]
+	reviewWide rx.Getter[bool]
 	// first is the household's day until the kernel has answered.
 	first rx.Getter[time.Time]
 	// currency is the household's, once the kernel has said it. The first read runs beside the building
@@ -112,8 +114,15 @@ func WithImporter(area transactions.API, files Receipts, home Home, importer Imp
 			made.commits = design.Use(ctx).Commits
 		}
 		wide := observers.MatchMedia(ctx, ds.AtLG)
+		frameW := rx.New(0.0)
+		reviewWide := func(t *rx.Track) bool {
+			if w := frameW.Get(t); w > 0 {
+				return w >= design.ReviewTableMinWidth
+			}
+			return wide(t)
+		}
 		opener, _ := area.(transactions.Opener)
-		p := &ledger{area: area, opener: opener, files: files, home: home, importer: importer, rc: rc, wide: wide, look: rx.NewMemo(ctx, lookAt(rc, wide)).Get, do: design.NewCommand(ctx), first: design.Use(ctx).Today, unfolded: rx.NewEqual(nil, sameIDs), pointed: rx.New(""), memberGone: rx.New(false)}
+		p := &ledger{area: area, opener: opener, files: files, home: home, importer: importer, rc: rc, wide: wide, reviewWide: reviewWide, look: rx.NewMemo(ctx, lookAt(rc, wide, reviewWide)).Get, do: design.NewCommand(ctx), first: design.Use(ctx).Today, unfolded: rx.NewEqual(nil, sameIDs), pointed: rx.New(""), memberGone: rx.New(false)}
 		p.data = design.ReadBy(ctx, p.look, p.read)
 		rx.WatchSync(ctx, func(t *rx.Track) {
 			if _, ok := p.data.Get(t); ok {
@@ -176,7 +185,17 @@ func WithImporter(area transactions.API, files Receipts, home Home, importer Imp
 					return out
 				},
 				Body: func(ctx context.Context) h.Node {
-					return design.Load(ctx, design.LoadOpts[sheet]{Data: p.data, Lines: 8, View: p.evidence})
+					return h.Div(
+						h.OnMount(func(ctx context.Context, el *h.ElRef) {
+							size := observers.ElementSize(ctx, el)
+							rx.WatchSync(ctx, func(t *rx.Track) {
+								if now := size(t); now.Width > 0 {
+									frameW.Set(now.Width)
+								}
+							})
+						}),
+						design.Load(ctx, design.LoadOpts[sheet]{Data: p.data, Lines: 8, View: p.evidence}),
+					)
 				},
 			}),
 			p.drawer(ctx),
@@ -209,6 +228,9 @@ func (p *ledger) read(ctx context.Context, asked look) (sheet, error) {
 			return out, err
 		}
 		asked = lookOf(out.saved, asked.wide)
+		if asked.layout == reviewing && p.reviewWide != nil {
+			asked.reviewWide = p.reviewWide(rx.Untracked())
+		}
 		out.look = asked
 	case words.Get(minKey)+words.Get(maxKey) != "":
 		// How much "100" is depends on the household's currency, which a link asks for before the page

@@ -83,3 +83,27 @@ func TestLinkerForMatchesQueryEncode(t *testing.T) {
 		}
 	}
 }
+
+func TestReviewTableDependsOnFrameRoomNotOnlyWindow(t *testing.T) {
+	reviewWords, _ := url.ParseQuery("review=all")
+	listWords, _ := url.ParseQuery("months=all")
+
+	r := newLook(reviewWords, true)
+	r.reviewWide = false
+	if r.reviewTable() {
+		t.Errorf("review with wide window but narrow frame must render as list, not table")
+	}
+	if r.view().Table {
+		t.Errorf("review list view must not request paged table mode")
+	}
+	r.reviewWide = true
+	if !r.reviewTable() || !r.view().Table {
+		t.Errorf("review with wide frame must render as table")
+	}
+
+	m := newLook(listWords, true)
+	m.reviewWide = false
+	if !m.table() || !m.view().Table {
+		t.Errorf("main table must stay on window width (wide), unaffected by reviewWide")
+	}
+}

@@ -73,6 +73,12 @@ type RecordTableOpts struct {
 	OnSort func(column string, down bool)
 }
 
+// ReviewTableMinWidth is the frame width (54rem) at which a Review table fits all of its columns
+// and whole payee names without horizontal scrolling. Measured in Chromium across English and
+// Spanish: 836px breaks payee names while 856px fits cleanly; at 1024px with the menu closed the
+// frame is 888px.
+const ReviewTableMinWidth = 54 * 16
+
 // RecordTable shows the same records as Rows in a table with headings, for a wide list that people
 // look things up in and sort. Below ds.AtLG use Rows. The arrow keys walk from title to title, and Space
 // chooses, as in Rows.

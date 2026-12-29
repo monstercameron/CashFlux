@@ -102,8 +102,10 @@ const (
 type look struct {
 	layout layout
 	words  string
-	// wide says that the window has room for a table.
-	wide bool
+	// wide says that the window has room for a table; reviewWide says that the frame itself has
+	// room for Review's extra columns without scrolling or breaking names.
+	wide       bool
+	reviewWide bool
 	// by, sort and down are read from the words once, because every row asks for them.
 	by   transactions.By
 	sort transactions.Sort
@@ -112,7 +114,7 @@ type look struct {
 
 // newLook reads what the words of an address ask for.
 func newLook(words url.Values, wide bool) look {
-	out := look{words: words.Encode(), wide: wide, by: known(orders, words.Get(byKey))}
+	out := look{words: words.Encode(), wide: wide, reviewWide: wide, by: known(orders, words.Get(byKey))}
 	out.sort, out.down = sortIn(words)
 	switch {
 	case words.Get(reviewKey) != "":
@@ -133,14 +135,14 @@ func (l look) paged() bool {
 func (l look) table() bool { return l.wide && l.paged() }
 
 // reviewTable reports that the review is a table with headings.
-func (l look) reviewTable() bool { return l.wide && l.layout == reviewing }
+func (l look) reviewTable() bool { return l.reviewWide && l.layout == reviewing }
 
 // flat reports that it has no days either: a table, or on a narrow screen a list that somebody sorted.
 func (l look) flat() bool {
 	return l.paged() && (l.wide || l.sort != "")
 }
 
-func lookAt(rc *router.Context, wide rx.Getter[bool]) rx.Getter[look] {
+func lookAt(rc *router.Context, wide, reviewWide rx.Getter[bool]) rx.Getter[look] {
 	return func(t *rx.Track) look {
 		// Location is not followed from here (monstercameron/GoWebFrameWerks#224), and the words change
 		// one after the other: between "from" and "to" they ask for days nobody chose. So the page
@@ -153,7 +155,11 @@ func lookAt(rc *router.Context, wide rx.Getter[bool]) rx.Getter[look] {
 				words[key] = values
 			}
 		}
-		return newLook(words, wide(t))
+		out := newLook(words, wide(t))
+		if out.layout == reviewing {
+			out.reviewWide = reviewWide(t)
+		}
+		return out
 	}
 }
 
