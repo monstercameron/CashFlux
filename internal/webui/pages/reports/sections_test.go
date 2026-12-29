@@ -6,6 +6,7 @@ package reports_test
 
 import (
 	"context"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -106,6 +107,59 @@ func (tableOnceAPI) Table(context.Context, reports.View) (reports.Table, error) 
 		Kept:    reports.TableRow{Cells: []money.Money{usd(100000), usd(206000)}},
 		Rows:    []reports.TableRow{{Line: reports.Line{ID: "food", Name: "Groceries"}, Cells: []money.Money{usd(100000), usd(180000)}}},
 	}, nil
+}
+
+type tableSortAPI struct{ fixed }
+
+func (tableSortAPI) Table(context.Context, reports.View) (reports.Table, error) {
+	return reports.Table{
+		Columns: []reports.Step{{ID: "2026-01", From: time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)}},
+		In:      reports.TableRow{Cells: []money.Money{usd(1204200)}},
+		Out:     reports.TableRow{Cells: []money.Money{usd(121000)}},
+		Kept:    reports.TableRow{Cells: []money.Money{usd(1083200)}},
+		Rows: []reports.TableRow{
+			{Line: reports.Line{ID: "part", Name: "Part-time"}, Cells: []money.Money{usd(120000)}},
+			{Line: reports.Line{ID: "interest", Name: "Interest"}, Cells: []money.Money{usd(1000)}},
+			{Line: reports.Line{ID: "zero", Name: "Travel"}, Cells: []money.Money{usd(0)}},
+		},
+	}, nil
+}
+
+// TestTableSortsByAmountAndPinsTotals ensures Reports' MatrixTable sorts amounts numerically
+// ($10 before $1,200) and keeps In, Out, and Kept pinned as total rows instead of mixing them
+// into the category rows.
+func TestTableSortsByAmountAndPinsTotals(t *testing.T) {
+	p := december()
+	p.StepKind = reports.Monthly
+	p.Finished = 2
+	p.KeptIn = 1
+	p.Steps = []reports.Step{
+		{ID: "2026-01", From: time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC), In: usd(1204200), Out: usd(121000)},
+	}
+	s := open(t, tableSortAPI{fixed: fixed{page: p}}, "/reports?month=2026-12")
+	sees(t, s, "Table")
+	s.User.Click(s.Find("button", "Table"))
+	sees(t, s, "Part-time", "Interest", "Travel", "Kept")
+
+	jan := s.QueryAll(`[role="columnheader"][data-period-key="2026-01"] button`)
+	if len(jan) != 1 {
+		t.Fatalf("expected 1 Jan column header button, got %d", len(jan))
+	}
+	jan[0].Click()
+	s.Flush()
+
+	var order []string
+	for _, row := range s.QueryAll(`[role="rowgroup"] [role="row"]`) {
+		key, _ := row.Attr("data-row-key")
+		order = append(order, key)
+	}
+	want := []string{"row-in", "row-out", "row-kept", "zero", "interest", "part"}
+	if !slices.Equal(order, want) {
+		t.Errorf("row order after sorting by Jan = %v, want %v", order, want)
+	}
+	if pinned := len(s.QueryAll(`[role="rowgroup"] [data-rowhead="true"][data-total="true"]`)); pinned != 3 {
+		t.Errorf("total-pinned row heads = %d, want 3 (In, Out, Kept)", pinned)
+	}
 }
 
 type reloadSectionsAPI struct {

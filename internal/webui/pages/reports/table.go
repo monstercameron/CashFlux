@@ -53,7 +53,8 @@ func (r *report) matrix(ctx context.Context, table rx.Getter[reports.Table]) h.N
 			newest.Set(periods[len(periods)-1].ID)
 		}
 		return widgets.MatrixTable(ctx, widgets.MatrixTableOpts{
-			Common: kit.Common{ID: "categories"}, Label: kit.Msg("web.reports.table"), Rows: rows, Periods: periods, ActivePeriod: newest,
+			Common: kit.Common{ID: "categories"}, Label: kit.Msg("web.reports.table"), Rows: rows, Periods: periods,
+			SortByValue: true, ActivePeriod: newest,
 			OnActivate: func(rowID, periodID string) {
 				if slices.Contains([]string{inRow, outRow, keptRow}, rowID) {
 					rowID = periodID
@@ -83,22 +84,24 @@ func (r *report) columnName(step reports.Step, first bool) string {
 }
 
 func matrixRows(ctx context.Context, table reports.Table) []widgets.MatrixRow {
-	row := func(id, name string, cells []money.Money) widgets.MatrixRow {
-		texts := make([]string, len(cells))
+	row := func(id, name string, cells []money.Money, total bool) widgets.MatrixRow {
+		out := make([]widgets.MatrixCell, len(cells))
 		for i, amount := range cells {
-			texts[i] = design.Whole(amount)
+			out[i] = widgets.MatrixCell{Text: design.Whole(amount), Sort: amount.Amount}
 		}
-		return widgets.MatrixRow{ID: id, Label: kit.Lit(name), Values: texts}
+		return widgets.MatrixRow{ID: id, Label: kit.Lit(name), Cells: out, Total: total}
 	}
 	out := []widgets.MatrixRow{
-		row(inRow, i18n.T(ctx, "web.reports.in"), table.In.Cells), row(outRow, i18n.T(ctx, "web.reports.out"), table.Out.Cells), row(keptRow, i18n.T(ctx, "web.reports.kept"), table.Kept.Cells),
+		row(inRow, i18n.T(ctx, "web.reports.in"), table.In.Cells, true),
+		row(outRow, i18n.T(ctx, "web.reports.out"), table.Out.Cells, true),
+		row(keptRow, i18n.T(ctx, "web.reports.kept"), table.Kept.Cells, true),
 	}
 	for _, line := range table.Rows {
 		id, name := lineKey(line.Line), lineName(ctx, line.Line, reports.ByCategory)
 		if line.Income && line.Line.Kind == reports.NoRate { // what went out in the same currency has a row of its own
 			id, name = "in:"+id, i18n.T(ctx, "web.reports.line.noRateIn", i18n.Str("currency", line.Line.Amount.Currency))
 		}
-		out = append(out, row(id, name, line.Cells))
+		out = append(out, row(id, name, line.Cells, false))
 	}
 	return out
 }
