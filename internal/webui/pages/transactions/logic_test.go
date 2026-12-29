@@ -97,21 +97,6 @@ func TestChangeSaysPlural(t *testing.T) {
 	}
 }
 
-func TestOwnValueFormatting(t *testing.T) {
-	bundle := i18n.NewBundle("en")
-	bundle.AddCatalog("en", Copy)
-	ctx := i18n.WithBundle(context.Background(), bundle)
-	if got := ownValue(ctx, money.New(12_50, "USD")); got != "$12.50" {
-		t.Errorf("money: got %q", got)
-	}
-	if got := ownValue(ctx, time.Date(2026, time.December, 22, 0, 0, 0, 0, time.UTC)); got != "Dec\u00a022,\u00a02026" {
-		t.Errorf("date: got %q", got)
-	}
-	if got := ownValue(ctx, []string{"a", "b"}); got != "a, b" {
-		t.Errorf("slice: got %q", got)
-	}
-}
-
 func TestStripTargetDay(t *testing.T) {
 	dec := func(d int) time.Time { return time.Date(2026, time.December, d, 0, 0, 0, 0, time.UTC) }
 	days := []design.StripDay{

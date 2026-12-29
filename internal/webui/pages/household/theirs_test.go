@@ -8,6 +8,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/kernel/household"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/household"
 )
@@ -58,4 +59,12 @@ func TestPersonDrawerLinksIncludeSharedCounts(t *testing.T) {
 		"7 shared accounts",
 		"8 shared budgets",
 	))
+}
+
+func TestADateInAnOwnFieldIsWrittenOut(t *testing.T) {
+	s := open(t, fixedOpen{API: page.Example(), change: func(p *household.PersonDetails) {
+		p.Fields = []customfields.Def{{ID: "f", EntityType: "member", Key: "pass", Label: "Passport until", Type: customfields.TypeDate}}
+		p.Custom = map[string]any{"pass": "2029-01-05"}
+	}}, "/household?open=marcus")
+	s.WaitFor("the date", has(s, "Passport until", "Jan 5, 2029"))
 }

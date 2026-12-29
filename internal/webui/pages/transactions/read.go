@@ -325,8 +325,8 @@ func details(ctx context.Context, d transactions.Details) []design.FactItem {
 		add("d.statement", i18n.T(ctx, "web.transactions.d.matched", i18n.Str("day", design.Day(ctx, d.MatchedOn, d.Today))))
 	}
 	for _, field := range d.Fields {
-		if value, ok := d.Custom[field.Key]; ok {
-			out = append(out, design.FactItem{Term: kit.Lit(field.Label), Value: ownValue(ctx, value)})
+		if value := design.OwnValue(ctx, string(field.Type), d.Custom[field.Key], d.Today); value != "" {
+			out = append(out, design.FactItem{Term: kit.Lit(field.Label), Value: value})
 		}
 	}
 	return out

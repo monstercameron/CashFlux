@@ -117,32 +117,13 @@ func (p *page) known(ctx context.Context, d accounts.Details) []particular {
 		add("details.worth", i18n.T(ctx, "web.accounts.details.left"))
 	}
 	for _, field := range form.Fields {
-		if value := p.ownValue(ctx, form.Custom[field.Key], string(field.Type)); value != "" {
+		if value := design.OwnValue(ctx, string(field.Type), form.Custom[field.Key], p.today()); value != "" {
 			out = append(out, particular{term: field.Label, value: value})
 		}
 	}
 	add("form.heir", form.BeneficiaryNote)
 	add("form.notes", form.Notes)
 	return out
-}
-
-// ownValue writes the value of one of the household's own fields.
-func (p *page) ownValue(ctx context.Context, value any, kind string) string {
-	switch v := value.(type) {
-	case bool:
-		if v {
-			return i18n.T(ctx, "web.form.yes")
-		}
-		return i18n.T(ctx, "web.form.no")
-	case float64: // float: a number the household typed, not an amount
-		return strconv.FormatFloat(v, 'f', -1, 64)
-	case string:
-		if day, err := time.Parse(time.DateOnly, v); err == nil && kind == "date" {
-			return design.DayAlone(ctx, day, p.today())
-		}
-		return v
-	}
-	return ""
 }
 
 // percent writes a yearly rate. float: rates are stored as percentages, and this only shows one.

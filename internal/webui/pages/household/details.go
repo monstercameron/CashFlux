@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -138,7 +137,7 @@ func (p *page) readPayment(ctx context.Context, now rx.Getter[household.Entry]) 
 func (p *page) readPerson(ctx context.Context, now rx.Getter[household.PersonDetails]) h.Node {
 	first, page := now(rx.Untracked()), p.data.Peek()
 	money := func(t *rx.Track) []widgets.Description { return moneyRows(ctx, now(t), page.Today) }
-	fields := func(t *rx.Track) []widgets.Description { return ownFields(ctx, now(t)) }
+	fields := func(t *rx.Track) []widgets.Description { return ownFields(ctx, now(t), page.Today) }
 	o := design.RecordOpts{
 		Answer:  func(t *rx.Track) []design.Sentence { return personSays(ctx, now(t)) },
 		Actions: []widgets.Action{{ID: "record-transactions", Label: kit.Msg("web.household.transactions"), Href: "/transactions?member=" + url.QueryEscape(first.ID)}},
@@ -297,19 +296,10 @@ func theirs(ctx context.Context, d household.PersonDetails) []design.Row {
 }
 
 // ownFields are the household's own fields that this person has a value for.
-func ownFields(ctx context.Context, d household.PersonDetails) []widgets.Description {
+func ownFields(ctx context.Context, d household.PersonDetails, today time.Time) []widgets.Description {
 	var out []widgets.Description
 	for _, field := range d.Fields {
-		text := ""
-		switch value := d.Custom[field.Key].(type) {
-		case string:
-			text = value
-		case bool:
-			text = i18n.T(ctx, map[bool]string{true: "web.form.yes", false: "web.form.no"}[value])
-		case float64:
-			text = strconv.FormatFloat(value, 'f', -1, 64)
-		}
-		if text != "" {
+		if text := design.OwnValue(ctx, string(field.Type), d.Custom[field.Key], today); text != "" {
 			out = append(out, widgets.Description{Term: kit.Lit(field.Label), Value: kit.Lit(text)})
 		}
 	}

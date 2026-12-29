@@ -34,11 +34,6 @@ func listOf(ctx context.Context, values []string) string {
 	return strings.Join(values, i18n.T(ctx, "web.transactions.sep"))
 }
 
-// ownValue formats a value of one of the household's own fields.
-func ownValue(ctx context.Context, value any) string {
-	return design.ValueText(ctx, value)
-}
-
 func plainRows(ctx context.Context, title string, rows []design.Row) h.Node {
 	return design.Rows(ctx, design.RowsOpts{Plain: true, Label: kit.Msg("web.transactions." + title), Rows: rx.Const(rows)})
 }

@@ -3,9 +3,11 @@
 package design
 
 import (
+	"context"
 	"maps"
 	"reflect"
 	"strconv"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
@@ -100,6 +102,19 @@ func parseCustom(kind, text string) (any, error) {
 		return strconv.ParseFloat(text, 64)
 	}
 	return text, nil
+}
+
+// OwnValue writes what one of the household's own fields holds, for reading: a day as every other
+// day, yes or no, and a number as it was typed. It is empty when the field holds nothing.
+func OwnValue(ctx context.Context, kind string, value any, today time.Time) string {
+	if v, ok := value.(bool); ok {
+		return ValueText(ctx, v)
+	}
+	text := writeCustom(value)
+	if day, err := time.Parse(time.DateOnly, text); err == nil && kind == "date" {
+		return DayAlone(ctx, day, today)
+	}
+	return text
 }
 
 func writeCustom(value any) string {
