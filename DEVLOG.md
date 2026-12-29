@@ -4,6 +4,11 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Accounts, the fifth look at use
+Four faults, all in what is new or rare: the last step of matching with a statement gave a wrong reason, a link opened a time that ends before it begins, and two rules for spare money on one account contradicted each other in two places. Five ways were walked through in a browser with paper beside it: matching in all its variants, a household that already lives with 40 accounts and four currencies, two people with different rights, a shortage before, on and after its day, and leaving half-way everywhere.
+
+A tool for the tests held everything back while it pressed a button. The lock screen then kept the first message after a second refusal, and its test failed on GitHub. In the app the two answers never come together, so nobody saw that. The tool now presses as a person does, and the form's part is reported to GoWebFrameWidgets.
+
 ## 2026-12-29: Interest of a loan follows its due dates
 The app counted interest by the calendar month in which somebody paid. Who paid the bill of January 10 on December 29 paid December's interest, and in February two months at once: on a mortgage of $200,000 that was $1,995 instead of $997.50, and two more months until the end. Now every due date costs one month of interest, and the first payment for it carries it. What is booked already stays as it is, and loans without a due day keep the old way. Fifteen loans on paper, two hundred random ones, the TLA+ model with three broken versions and the Lean proofs were run. A new look at the numbers starts from paper again, also for households that began under the old rule.
 
