@@ -50,7 +50,7 @@ func TestSumTextUsesAnswerCase(t *testing.T) {
 		{"account out and in", transactions.Answer{Case: transactions.OneAccount, Out: usd(30_00), In: usd(80_00)}, "$30.00 spent, $80.00 came in"},
 		{"missing rate", transactions.Answer{Case: transactions.OnlySpent, Spent: usd(10_00), Missing: []string{"CHF"}}, "$10.00 spent, without CHF"},
 		{"spent with uncounted", transactions.Answer{Case: transactions.OnlySpent, Spent: usd(12_00), Uncounted: 2}, "$12.00 spent, 2 not counted"},
-		{"uncounted chosen", transactions.Answer{Case: transactions.Uncounted, Uncounted: 2}, "2 chosen, none counts as spending"},
+		{"uncounted chosen", transactions.Answer{Case: transactions.Uncounted, Count: 2, Uncounted: 2}, "2 chosen, none counts as spending"},
 		{"uncounted", transactions.Answer{Case: transactions.Uncounted, Spent: usd(99_00)}, ""},
 	}
 	for _, tc := range cases {

@@ -80,8 +80,8 @@ func sumText(ctx context.Context, sum transactions.Answer) string {
 			add("in", sum.In)
 		}
 	}
-	if sum.Case == transactions.Uncounted && sum.Uncounted > 0 {
-		out = append(out, design.Plural(ctx, "web.transactions.sum.none", sum.Uncounted))
+	if sum.Case == transactions.Uncounted && sum.Count > 0 && len(sum.Missing) == 0 {
+		out = append(out, design.Plural(ctx, "web.transactions.sum.none", sum.Count))
 	} else if sum.Uncounted > 0 {
 		out = append(out, design.Plural(ctx, "web.transactions.sum.uncounted", sum.Uncounted))
 	}
