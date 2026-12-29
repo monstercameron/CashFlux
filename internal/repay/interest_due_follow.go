@@ -195,6 +195,13 @@ func (b *Book) reconcileShiftedAnchors(beforePlan, nowPlan *duePlan, wasByFrom m
 	}
 }
 
+// reaches reports whether the interest of a payment for a due date can be another one after the changes: the due date or
+// the payment is from the first changed month on, or the payment came after one whose interest changes. That one can be
+// for a later due date.
+func (d *interestDelta) reaches(due string, payment time.Time) bool {
+	return d.earliest != "" && (due >= d.earliest || MonthOf(payment) >= d.earliest || !d.from.IsZero() && !d.leaves(payment))
+}
+
 // wasSecond reports whether the first payment for a due date was a second one for another due date, which cost nothing.
 // Where that one has no interest although it costs some, nothing was booked with its payments, and it stays so.
 func (p *duePlan) wasSecond(idx int, now interestAnchor) bool {
@@ -306,7 +313,7 @@ func (p *duePlan) parkStale(d interestDelta, scope Scope) {
 		if a.entry == "" || d.edited[a.entry] {
 			continue
 		}
-		if !(scope.All || d.asked[a.entry] || d.earliest != "" && (a.key >= d.earliest || MonthOf(a.payment.Date) >= d.earliest)) {
+		if !(scope.All || d.asked[a.entry] || d.reaches(a.key, a.payment.Date)) {
 			continue
 		}
 		idx := p.findRow(a.entry)
@@ -338,7 +345,7 @@ func (p *duePlan) syncAnchor(beforePlan *duePlan, i int, d interestDelta, scope 
 		if d.edited[a.entry] || !d.asked[a.entry] && d.leaves(a.payment.Date) && d.leaves(b.Rows[p.findRow(a.entry)].Date) {
 			return nil, nil
 		}
-		if scope.All || d.asked[a.entry] || d.earliest != "" && (a.key >= d.earliest || MonthOf(a.payment.Date) >= d.earliest) {
+		if scope.All || d.asked[a.entry] || d.reaches(a.key, a.payment.Date) {
 			was, is, err := p.restateAt(i)
 			if err != nil || was == nil {
 				return nil, err
@@ -356,7 +363,7 @@ func (p *duePlan) syncAnchor(beforePlan *duePlan, i int, d interestDelta, scope 
 	}
 	hasFresh := slices.ContainsFunc(a.from, func(row domain.Transaction) bool { return d.freshPay[row.ID] })
 	shouldBook := hasFresh || left
-	if !shouldBook && (scope.All && hadAny || !scope.All && d.earliest != "" && (a.key >= d.earliest || MonthOf(a.payment.Date) >= d.earliest)) {
+	if !shouldBook && (scope.All && hadAny || !scope.All && d.reaches(a.key, a.payment.Date)) {
 		free, err := beforePlan.wasFreeAnchor(d, *a)
 		if err != nil {
 			return nil, err
