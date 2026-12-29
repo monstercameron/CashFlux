@@ -68,6 +68,7 @@
 		"accounts.renewalTitle": "Renovar %s",
 		"accounts.renewalUnnamed": "Renovar un documento",
 		"accounts.restore": "Restaurar",
+		"activity.problem.blocked": "Esto no se puede deshacer ahora. Cierra este cambio y ábrelo de nuevo para ver qué lo impide.",
 		"activity.rule.balance": "El saldo de «%s» ya no se podría calcular.",
 		"activity.rule.budget-limit": "El presupuesto «%s» no tendría importe.",
 		"activity.rule.category-direction": "El pago «%s» estaría en «%s», que es una categoría para ingresos.",

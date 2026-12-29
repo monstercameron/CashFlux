@@ -5,6 +5,8 @@ package kerneltext
 // activity is what internal/kernel/activity says, and what would not add up after an Undo, by the check of
 // internal/integrity that found it.
 var activity = texts{
+	"activity.problem.blocked": "This cannot be undone now. Close this change and open it again to see what is in the way.",
+
 	// %s = account name.
 	"activity.rule.balance": "The balance of “%s” could not be worked out any more.",
 	// %s = budget name.

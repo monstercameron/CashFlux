@@ -200,7 +200,7 @@ func (s service) Undo(ctx context.Context, changeID string, stamp kernel.Stamp) 
 		return kernel.Receipt{}, &kernel.InvalidError{Problems: []kernel.Problem{plan.Broken}}
 	case plan.Blocked != NotBlocked:
 		var problems kernel.Problems
-		problems.Add("", ProblemBlocked, plan.BlockedBy)
+		problems.Add("", ProblemBlocked)
 		return kernel.Receipt{}, problems.Err()
 	}
 	receipt, err := s.k.Reverse(ctx, changeID, func(tx *kernel.Tx, reversal kernel.Reversal) error {

@@ -547,7 +547,7 @@ func TestEarlierVersions(t *testing.T) {
 	if plan := f.plan("old"); plan.Blocked != activity.Unavailable {
 		t.Errorf("got %+v", plan)
 	}
-	if _, err := f.area.Undo(t.Context(), "old", f.plan("old").Stamp); code(err) != activity.ProblemBlocked {
+	if _, err := f.area.Undo(t.Context(), "old", f.plan("old").Stamp); code(err) != activity.ProblemBlocked || len(kerneltest.Sentences(t, err)) != 1 {
 		t.Errorf("got %v", err)
 	}
 }
@@ -744,7 +744,7 @@ func TestWhatStandsInTheWay(t *testing.T) {
 	if plan := f.plan(edited); plan.Blocked != activity.ChangedSince || plan.BlockedBy != "Pubs" && plan.BlockedBy != "Bars" {
 		t.Errorf("got %q by %q", plan.Blocked, plan.BlockedBy)
 	}
-	if _, err := f.area.Undo(t.Context(), edited, f.plan(edited).Stamp); code(err) != activity.ProblemBlocked {
+	if _, err := f.area.Undo(t.Context(), edited, f.plan(edited).Stamp); code(err) != activity.ProblemBlocked || len(kerneltest.Sentences(t, err)) != 1 {
 		t.Errorf("got %v", err)
 	}
 	// A later change that is final stands in the way of the one before it.

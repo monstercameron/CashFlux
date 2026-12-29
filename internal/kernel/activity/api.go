@@ -37,7 +37,7 @@ type API interface {
 	Undo(ctx context.Context, changeID string, stamp kernel.Stamp) (kernel.Receipt, error)
 }
 
-// ProblemBlocked says that a change cannot be undone or put back. Its argument is Plan.BlockedBy.
+// ProblemBlocked says that a change cannot be undone or put back. Plan says why.
 const ProblemBlocked = "activity.problem.blocked"
 
 // View chooses changes. All parts of it have to match. The zero value chooses all of them.
