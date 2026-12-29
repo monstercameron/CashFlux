@@ -4,6 +4,11 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: The rule for bills, tested by itself
+A random test of the rule itself (over its life a bill counts exactly what was paid for it) found two faults that all worked examples had missed. The code asked for the category on the due day instead of the day of the payment, and did not look at a booking while putting aside was off. Five hundred random lives pass now, and forty stay in the repository.
+A failing copy test on Budgets was first blamed on this work. Measuring older commits showed that the second copy of all payments came from another one.
+The same afternoon showed a gap in how repairs were tested: money that budgets had carried over was checked only on the day of the change and was wrong a week later. Tests of such rules now have to ask again on later days.
+
 ## 2026-12-29: The Categories page, first pass
 The first pass over Categories found 16 faults on the page and 7 in its numbers; all are repaired and a second pass runs over the repairs. The worst were in the numbers and have their own entry. On the page the common thread was that a form did not say what else it changes: a merge moves budgets, rules and subcategories, so the form now lists them before saving.
 Page titles in the top bar give way to a normal title when the text is large. That works with the app's own text size setting and with rem-based media queries for the browser's setting. It does not work when a script writes a font size on the root element, which no part of the app does. Six of the repairs were tested only by component tests and still need a look in a browser.

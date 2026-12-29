@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Budgets: when a bill stops, its budget says how much of the money put aside is free again, or how much of what was paid ahead counts as spent.
 - Before a category is moved or merged, the form says which earlier months of a budget change and whether two budgets then count the same spending.
 - Purchases that are entered after the rest of a month went to a goal are named on that month, with both amounts.
 - A budget without a start day for its carry-over says why only this month counts and lets you choose a day.
@@ -228,6 +229,8 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Formulas, Studio, the news about kept budgets and monthly covers count bills as Budgets does.
+- Budgets: a bill that is paid far ahead stays paid when its category changes later, and a loan payment booked for a bill counts when putting money aside is switched off.
 - Lists keep their columns in line when only some rows have a menu, long names wrap on phones, page titles stay readable with large text, and printed lists no longer show the fold arrows.
 - Categories: adding a subcategory unfolds its main category, the focus lands on the right row after adding, merging and deleting, and a search no longer flashes subcategories while it loads.
 - Categories: Back closes the details instead of opening the Edit form again, and Cancel leads back to where the form was opened. When somebody else changed the category at the same time, the form offers "Use mine" and "Use theirs".
