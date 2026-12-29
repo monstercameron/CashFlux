@@ -69,11 +69,13 @@ func (f *facts) budgetStatuses(start, end time.Time) (statuses []budgeting.Statu
 			unavailable = append(unavailable, budgeting.EverydayID)
 		}
 	}
+	ratedBills, _ := budgeting.RatedRecurring(input.Recurring, input.Rates)
 	for _, budget := range budgeting.OneByOne(f.budgets, f.method) {
 		own, begun := input, false
 		if own.Period, begun = input.Period.For(budget, monthAfter(end)); !begun {
 			continue
 		}
+		own.Recurring = ratedBills
 		view := budgeting.EvaluateViewBudget(budgeting.WithDirectionOf(budget, own.Period.Anchor), own)
 		if view.Status.Budget.Name == "" {
 			view.Status.Budget.Name = f.categoryName(budget.CategoryID)

@@ -11,7 +11,22 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
+
+// RatedRecurring splits bills into those whose currency converts with rates and those that do not.
+// Budgets and Home both evaluate individual budgets against rated bills only so an unrated bill
+// never hides a budget's standing or pace.
+func RatedRecurring(all []domain.Recurring, rates currency.Rates) (rated, unrated []domain.Recurring) {
+	for _, bill := range all {
+		if _, err := rates.Convert(money.New(1, bill.Amount.Currency), rates.Base); !currency.NoRate(err) {
+			rated = append(rated, bill)
+		} else {
+			unrated = append(unrated, bill)
+		}
+	}
+	return rated, unrated
+}
 
 // Unrated names the currencies without an exchange rate, sorted, that keep a budget from having figures: its own,
 // and those of what it counts in the period that v is about, by its own rule for categories, tags, parts and people.

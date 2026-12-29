@@ -3,7 +3,6 @@
 package apphost
 
 import (
-	"cmp"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -187,6 +186,20 @@ func (a *anyone) worth(home dashboard.Page) {
 	a.same("cash", home.Spendable.Cash.Amount, page.Reserve.Cash)
 }
 
+// homeWord is what Home calls the standing of a line: a budget for spending "near" there as soon as
+// Budgets lists it under "needs a look" without being over.
+func homeWord(line budgets.Line) string {
+	switch {
+	case !line.Saving && line.Standing == budgets.OverLimit:
+		return "over"
+	case line.Group() == budgets.NeedsLook:
+		return "near"
+	case line.State == budgets.OnTrack || !line.Saving && line.State == budgets.Near:
+		return "ok"
+	}
+	return string(line.State)
+}
+
 func (a *anyone) budgets(home dashboard.Page, member string) {
 	page, err := budgets.New(a.Kernel).Page(a.t.Context(), budgets.View{MemberID: member})
 	read(a, page, err)
@@ -194,12 +207,11 @@ func (a *anyone) budgets(home dashboard.Page, member string) {
 	for _, line := range page.Budgets {
 		lines[line.ID] = line
 	}
-	words := map[budgets.State]string{budgets.OnTrack: "ok"} // The others are the same words.
 	a.same("how many budgets", home.Tiles.Budgets.Total, len(lines))
 	for _, row := range home.Tiles.Budgets.Rows {
 		line := lines[row.ID]
 		a.same("what is spent of a budget", [2]money.Money{row.Spent, row.Limit}, [2]money.Money{line.Spent, line.Limit})
-		a.same("how a budget stands", fmt.Sprint(row.State, row.Percent), fmt.Sprint(cmp.Or(words[line.State], string(line.State)), line.Percent))
+		a.same("how a budget stands", fmt.Sprint(row.State, row.Percent), fmt.Sprint(homeWord(line), line.Percent))
 	}
 }
 

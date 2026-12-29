@@ -158,7 +158,7 @@ func (s service) records(r kernel.Reader, view View) (picture, error) {
 		return picture{}, err
 	}
 	p.figures.ShowPrior = true
-	p.figures.Recurring, p.unratedBills = split(p.figures.Recurring, func(bill domain.Recurring) bool { return p.rated(bill.Amount.Currency) })
+	p.figures.Recurring, p.unratedBills = budgeting.RatedRecurring(p.figures.Recurring, p.rates)
 	p.partitionLedger()
 	if p.all, err = kernelread.BudgetsWithRemoved(r); err != nil {
 		return picture{}, err
