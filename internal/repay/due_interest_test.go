@@ -1044,3 +1044,74 @@ func TestRemovingEarlyPaymentDoesNotIncludeStaleLaterAnchorInterest(t *testing.T
 		"2026-04": 867_35,
 	})
 }
+
+// Regression test (debt seed 317): moving an extra bill's due date can reassign an earlier payment
+// to the previous month so a later payment becomes the new anchor of the same due month; interest
+// for that month must be restated on the new anchor's lower balance and later date.
+func TestMovingBillRestatesInterestWhenAnchorPaymentChanges(t *testing.T) {
+	loan := dueLoan("move-anchor", 14_401_330, 120_000, 6.0, 27)
+	loan.RateHistory = []domain.RateChange{{APR: 7.25}, {From: day(2026, 11, 3), APR: 6.0}}
+	chk := domain.Account{ID: "checking", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"}
+	extraBefore := domain.Recurring{
+		ID: "x", Label: "On top", Amount: money.New(-10_000, "USD"), Cadence: domain.CadenceMonthly,
+		NextDue: day(2026, 10, 22), Moves: []domain.DueMove{{From: day(2026, 11, 22), To: day(2026, 11, 18)}},
+		AccountID: "checking", PaysAccountID: "move-anchor", Autopost: true,
+	}
+	dealt := map[string]time.Time{"recurring:x|2026-10-22": day(2026, 10, 16)}
+	makeHome := func(item domain.Recurring, rows []domain.Transaction) *Household {
+		h := Household{
+			Accounts: []domain.Account{chk, loan},
+			Items:    []domain.Recurring{item},
+			Rows: func(id string) []domain.Transaction {
+				if id == "move-anchor" {
+					return rows
+				}
+				return nil
+			},
+			Stated: func(domain.Account) (int64, bool) { return -14_483_573, true },
+			Today:  day(2026, 12, 19), Now: day(2026, 12, 19),
+			Dealt: func(billID string, due time.Time) (bool, error) {
+				_, ok := dealt[billID+"|"+due.Format(time.DateOnly)]
+				return ok, nil
+			},
+			DealtOn: func(billID string, due time.Time) (time.Time, error) {
+				return dealt[billID+"|"+due.Format(time.DateOnly)], nil
+			},
+		}
+		return &h
+	}
+	pOct := payRow(transfer.RowID(bills.BookingID("x", day(2026, 10, 22)), "in"), "move-anchor", day(2026, 10, 16), 10_000)
+	rows, got, _ := runPayments(t, loan, makeHome(extraBefore, nil), nil,
+		payRow("p0", "move-anchor", day(2026, 9, 27), 120_000),
+		pOct,
+		payRow("p1", "move-anchor", day(2026, 11, 24), 20_000),
+		payRow("p2", "move-anchor", day(2026, 12, 4), 13_700),
+	)
+	expectInterestMap(t, got, map[string]int64{
+		"2026-09": 87_008,
+		"2026-10": 86_809,
+		"2026-11": 72_226,
+	})
+
+	// Move x 2026-11-22 from 2026-11-18 to 2026-12-19: p1 (Nov 24) now falls before Nov 27 and
+	// pays late October, while p2 (Dec 4) becomes the anchor of 2026-11 with $721.26 interest.
+	extraAfter := extraBefore
+	extraAfter.Moves = []domain.DueMove{{From: day(2026, 11, 22), To: day(2026, 12, 19)}}
+	was := NewBook(loan, rows, day(2026, 12, 19)).AskedBy(makeHome(extraBefore, rows))
+	now := NewBook(loan, slices.Clone(rows), day(2026, 12, 19)).AskedBy(makeHome(extraAfter, rows))
+	if _, err := now.Follow(InterestPart, nil, Scope{Was: was}); err != nil {
+		t.Fatalf("Follow after moving x: %v", err)
+	}
+	ints := map[string]int64{}
+	prefix := InterestPrefix + "move-anchor-"
+	for _, r := range now.Rows {
+		if k, ok := strings.CutPrefix(r.ID, prefix); ok {
+			ints[k] = -r.Amount.Amount
+		}
+	}
+	expectInterestMap(t, ints, map[string]int64{
+		"2026-09": 87_008,
+		"2026-10": 86_809,
+		"2026-11": 72_126,
+	})
+}

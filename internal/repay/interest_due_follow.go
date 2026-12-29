@@ -116,7 +116,7 @@ func (b *Book) reconcileShiftedAnchors(beforePlan, nowPlan *duePlan, wasByFrom m
 		var oldA interestAnchor
 		if hadPay {
 			oldA = beforePlan.anchors[oldIdx]
-			if oldA.key != a.key || !oldA.firstDue.Equal(a.firstDue) {
+			if oldA.key != a.key || !oldA.firstDue.Equal(a.firstDue) || oldA.payment.ID != a.payment.ID {
 				touch(oldA.key)
 				touch(a.key)
 			}
