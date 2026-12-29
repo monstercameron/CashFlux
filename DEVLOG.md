@@ -4,6 +4,13 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: The small bill beside a card's own payment
+The reported fault was in `repay.Household.Given`: a card's own payment was money "beyond the bills". Extra bills in the random year found the
+single-payoff fault. Interest in it found two more: the matcher took interest for the payment of a bill of about the same size, and a budget
+let the interest use up an extra bill. `currencies_test.go` had pinned the wrong figure. New theorems: `extra_once`, `itself_is_no_bill`,
+`interest_once_beside`, `extra_counts_in_full`. Decided: the look one month back in a usual month is for purchases, not for interest.
+Decided for budgets: a month has the same rounded amount everywhere, a year its exact total, and the page names what the rounding leaves out.
+
 ## 2026-12-28: Tests that failed only on slow computers
 One was a fault of the test (households in one program share the language and the style of days), one of the page (a timer that moved the
 caret). Random delays rarely find such faults; holding back one answer or event finds them each time. A drawer now remembers which control

@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- The bill form says when a small bill comes on top of what the card or loan asks for each month.
 - Activity says how much was set aside for a goal.
 - A loss that is larger than the limit goes over to the next tax year, short-term and long-term apart.
 - "I forgot my password": choose another one with the recovery code. The form says first what changes and what does not.
@@ -169,6 +170,10 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Interest, fees and purchases on a card are no longer taken for the payment of a card bill.
+- What is left for goals, and what a month costs on Planning, Health and Net worth, include a card's own payment also when several are paid at once.
+- A card bill that CashFlux records by itself is no longer counted as paid by money sent before.
+- A small bill beside a card's own payment counts once in Budgets, and only when it is paid itself, also when the card has interest.
 - Studio: the steps of a tile count what the tile shows, not a late answer to an older question.
 - Transactions: an amount to filter by is read in the present main currency, also right after that changed.
 - Reports: an open month counts a currency as soon as it has an exchange rate.
