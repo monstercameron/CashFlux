@@ -132,7 +132,7 @@ func (h Household) asked(account domain.Account, until time.Time) (asked, error)
 		h.cache.mu.Lock()
 		known := h.cache.asked[account.ID]
 		h.cache.mu.Unlock()
-		if known != nil && sameDebtTerms(&known.account, &account) && (known.asked.over || !known.asked.ends.IsZero() || !known.asked.until.Before(until)) {
+		if known != nil && sameDebtTerms(known.account, &account) && (known.asked.over || !known.asked.ends.IsZero() || !known.asked.until.Before(until)) {
 			return known.asked, nil
 		}
 	}
@@ -177,8 +177,9 @@ func (h Household) asked(account domain.Account, until time.Time) (asked, error)
 		}
 	}
 	if h.cache != nil {
+		interned := h.cache.monthsCache.internAccount(account)
 		h.cache.mu.Lock()
-		h.cache.asked[account.ID] = &cachedAsked{account: account, asked: out}
+		h.cache.asked[account.ID] = &cachedAsked{account: interned, asked: out}
 		h.cache.mu.Unlock()
 	}
 	return out, nil

@@ -498,13 +498,14 @@ func (h Household) placeOf(account domain.Account) int {
 	h.cache.mu.Lock()
 	got := h.cache.standIns[account.ID]
 	h.cache.mu.Unlock()
-	if got != nil && sameDebtTerms(&got.account, &account) {
+	if got != nil && sameDebtTerms(got.account, &account) {
 		return got.place
 	}
 	place := h.findItem(account)
+	interned := h.cache.monthsCache.internAccount(account)
 	h.cache.mu.Lock()
 	defer h.cache.mu.Unlock()
-	h.cache.standIns[account.ID] = &cachedStandIn{account: account, place: place}
+	h.cache.standIns[account.ID] = &cachedStandIn{account: interned, place: place}
 	return place
 }
 

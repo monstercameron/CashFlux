@@ -38,15 +38,30 @@ func (h Household) OnTheirDays(account domain.Account, open []bills.Bill, added 
 	slices.SortStableFunc(order, func(x, y int) int {
 		return cmp.Or(ways[x].day.Compare(ways[y].day), first(ways[x].itself, ways[y].itself))
 	})
-	plan, err := h.baseDuePlan(account, rows, false)
-	if err != nil {
-		return nil, err
-	}
-	for _, i := range order {
-		bill, way := open[i], ways[i]
+	var plan *duePlan
+	var planReady bool
+	ensurePlan := func() error {
+		if planReady {
+			return nil
+		}
 		var err error
-		if rows, added, plan, err = h.arrived(account, rows, added, way, plan); err != nil {
-			return nil, err
+		plan, err = h.baseDuePlan(account, rows, false)
+		planReady = err == nil
+		return err
+	}
+	for pos, i := range order {
+		bill, way := open[i], ways[i]
+		if len(added) > 0 {
+			day := dateutil.CalendarDayUTC(added[0].Date)
+			if !day.After(way.day) && !(way.itself && day.Equal(way.day)) {
+				if err := ensurePlan(); err != nil {
+					return nil, err
+				}
+				var err error
+				if rows, added, plan, err = h.arrived(account, rows, added, way, plan); err != nil {
+					return nil, err
+				}
+			}
 		}
 		then := h.on(way.day, account, rows)
 		if done, err := then.Settled(bill.AccountID, bill.Named()); err != nil {
@@ -54,8 +69,12 @@ func (h Household) OnTheirDays(account domain.Account, open []bills.Bill, added 
 		} else if done {
 			continue
 		}
+		var err error
 		if out[i], err = then.Rest(bill); err != nil {
 			return nil, err
+		}
+		if pos == len(order)-1 {
+			break // no later bill needs this payment simulated
 		}
 		pays, known, err := then.in(out[i], account.Currency)
 		if err != nil {
@@ -63,6 +82,9 @@ func (h Household) OnTheirDays(account domain.Account, open []bills.Bill, added 
 		}
 		if !known || !pays.IsPositive() {
 			continue // nobody knows how much of the debt it pays
+		}
+		if err := ensurePlan(); err != nil {
+			return nil, err
 		}
 		_, way.itself = bills.RecurringIDFromAccount(bill.AccountID) // the payment of a bill names its due date, whoever books it
 		if rows, plan, _, err = then.payingWithPlan(account, rows, way, pays.Amount, i, plan); err != nil {

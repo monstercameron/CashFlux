@@ -39,7 +39,7 @@ func (h Household) Charges(debt domain.Account, amount money.Money) (Charge, err
 		h.cache.mu.Lock()
 		cached := h.cache.charges[cKey]
 		h.cache.mu.Unlock()
-		if cached != nil && sameDebtTerms(&cached.account, &debt) {
+		if cached != nil && sameDebtTerms(cached.account, &debt) {
 			return cached.charge, nil
 		}
 	}
@@ -99,8 +99,9 @@ func (h Household) Charges(debt domain.Account, amount money.Money) (Charge, err
 	out.Interest.Amount = max(out.Interest.Amount-intAhead, 0)
 	out.Taxes.Amount = max(out.Taxes.Amount-taxAhead, 0)
 	if h.cache != nil {
+		interned := h.cache.monthsCache.internAccount(debt)
 		h.cache.mu.Lock()
-		h.cache.charges[cKey] = &cachedCharge{account: debt, charge: out}
+		h.cache.charges[cKey] = &cachedCharge{account: interned, charge: out}
 		h.cache.mu.Unlock()
 	}
 	return out, nil

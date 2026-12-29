@@ -952,3 +952,69 @@ func TestBeginMatchesBookedWhenPaymentAlreadyExistsToday(t *testing.T) {
 		t.Fatalf("Begin showed interest %d, booked delta %d", *open.Interest, bookedDelta)
 	}
 }
+
+func TestOnTheirDaysSkipsDuePlanForSingleBillWithoutTransfers(t *testing.T) {
+	today := day(2026, 6, 1)
+	loan := dueLoan("car", 1_000_000, 50_000, 6.0, 15)
+	rows := []domain.Transaction{
+		{ID: "p-may", AccountID: loan.ID, TransferAccountID: "chk", Date: day(2026, 5, 15), Amount: money.New(50_000, "USD")},
+	}
+	h := Household{
+		Accounts: []domain.Account{loan},
+		Rows: func(id string) []domain.Transaction {
+			if id == loan.ID {
+				return rows
+			}
+			return nil
+		},
+		Stated: func(a domain.Account) (int64, bool) {
+			b, err := ledger.BalanceThrough(a, rows, today)
+			return reconcile.Stated(b.Amount, reconcile.ConventionFor(a)), err == nil
+		},
+		Today: today, Now: today,
+		Dealt: func(string, time.Time) (bool, error) { return false, nil },
+	}.Remembering()
+
+	open := []bills.Bill{{AccountID: loan.ID, Amount: money.New(50_000, "USD"), DueDate: day(2026, 6, 15)}}
+	got, err := h.OnTheirDays(loan, open, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Amount != 50_000 {
+		t.Fatalf("OnTheirDays = %+v, want [50000]", got)
+	}
+	if len(h.cache.duePlans) != 0 {
+		t.Fatalf("OnTheirDays built %d duePlans for a single bill without transfers, want 0", len(h.cache.duePlans))
+	}
+}
+
+func TestMonthCacheDoesNotLeakJudgeMutation(t *testing.T) {
+	today := day(2026, 6, 20)
+	loan := dueLoan("car", 1_000_000, 50_000, 6.0, 15)
+	loan.BalanceAsOf = day(2026, 6, 20)
+	h := Household{
+		Accounts: []domain.Account{loan},
+		Rows:     func(string) []domain.Transaction { return nil },
+		Stated:   func(domain.Account) (int64, bool) { return -1_000_000, true },
+		Today:    today, Now: today,
+		Dealt: func(string, time.Time) (bool, error) { return false, nil },
+	}.Remembering()
+	p, err := h.Payments(loan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	judged, err := p.month(day(2026, 5, 15))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !judged.asks[0].over {
+		t.Fatalf("expected May due date before confirmation to be judged over")
+	}
+	cached, err := h.cache.monthsCache.monthOf(h, loan, day(2026, 5, 15), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cached.asks[0].over {
+		t.Fatalf("monthCache entry was mutated by Payments.judge")
+	}
+}

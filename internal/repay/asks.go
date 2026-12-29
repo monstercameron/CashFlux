@@ -141,7 +141,7 @@ func (p *Payments) month(due time.Time) (month, error) {
 	if err != nil {
 		return month{}, err
 	}
-	p.judge(m)
+	p.judge(&m)
 	if p.months == nil {
 		p.months = map[time.Time]month{}
 	}
@@ -159,16 +159,27 @@ func (p *Payments) month(due time.Time) (month, error) {
 //
 // A due date of a bill is open as long as the bill lists it, on whatever day that is, and also when what is owed was
 // confirmed since: the household still has to deal with it. A card asks for what its statement says.
-func (p *Payments) judge(m month) {
+func (p *Payments) judge(m *month) {
 	if len(p.confirmed) == 0 || !p.account.IsInstallment() {
 		return
 	}
 	paid := slices.ContainsFunc(p.moves, func(m move) bool { return m.pay > 0 })
+	cloned := false
 	for i := range m.asks {
-		if a := &m.asks[i]; a.bill == p.account.ID && !a.marked {
-			a.over = a.day.Before(p.confirmed[len(p.confirmed)-1])
-			a.known = a.known || paid && !a.day.Before(p.confirmed[0])
+		a := m.asks[i]
+		if a.bill != p.account.ID || a.marked {
+			continue
 		}
+		over := a.day.Before(p.confirmed[len(p.confirmed)-1])
+		known := a.known || paid && !a.day.Before(p.confirmed[0])
+		if over == a.over && known == a.known {
+			continue
+		}
+		if !cloned {
+			m.asks = slices.Clone(m.asks)
+			cloned = true
+		}
+		m.asks[i].over, m.asks[i].known = over, known
 	}
 }
 

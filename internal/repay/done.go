@@ -102,6 +102,12 @@ func (p *Payments) PaidOn(due time.Time) (time.Time, error) {
 
 // settledLater reports whether a due date of a month was settled with a payment when the next one was due by then.
 func (p *Payments) settledLater(due time.Time) (bool, error) {
+	if !slices.ContainsFunc(p.moves, func(m move) bool {
+		_, isNamed := p.names[m.id]
+		return m.pay > 0 && !isNamed
+	}) {
+		return false, nil
+	}
 	m, err := p.month(due)
 	if err != nil {
 		return false, err

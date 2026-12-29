@@ -20,17 +20,17 @@ type chargesKey struct {
 }
 
 type cachedCharge struct {
-	account domain.Account
+	account *domain.Account
 	charge  Charge
 }
 
 type cachedAsked struct {
-	account domain.Account
+	account *domain.Account
 	asked   asked
 }
 
 type cachedStandIn struct {
-	account domain.Account
+	account *domain.Account
 	place   int
 }
 
@@ -40,12 +40,12 @@ type duePlanKey struct {
 }
 
 type cachedPaying struct {
-	account domain.Account
+	account *domain.Account
 	items   []domain.Recurring
 }
 
 type cachedMonth struct {
-	account domain.Account
+	account *domain.Account
 	month   month
 }
 
@@ -108,16 +108,36 @@ type monthCacheKey struct {
 // It is safe to share across Household.on copies that only advance Today/Rows/Stated without
 // changing Items, Lent, debt terms, Dealt, DealtOn, or TakenBack.
 type monthCache struct {
-	mu     sync.Mutex
-	paying map[string]*cachedPaying
-	months map[monthCacheKey]*cachedMonth
+	mu       sync.Mutex
+	accounts map[string]*domain.Account
+	paying   map[string]*cachedPaying
+	months   map[monthCacheKey]*cachedMonth
 }
 
 func newMonthCache() *monthCache {
 	return &monthCache{
-		paying: make(map[string]*cachedPaying),
-		months: make(map[monthCacheKey]*cachedMonth),
+		accounts: make(map[string]*domain.Account),
+		paying:   make(map[string]*cachedPaying),
+		months:   make(map[monthCacheKey]*cachedMonth),
 	}
+}
+
+// internAccount returns a shared immutable *domain.Account with the same debt terms as account.
+func (mc *monthCache) internAccount(account domain.Account) *domain.Account {
+	mc.mu.Lock()
+	defer mc.mu.Unlock()
+	return mc.intern(account)
+}
+
+// intern returns a shared immutable *domain.Account with the same debt terms as account.
+// Caller must hold mc.mu.
+func (mc *monthCache) intern(account domain.Account) *domain.Account {
+	if existing := mc.accounts[account.ID]; existing != nil && sameDebtTerms(existing, &account) {
+		return existing
+	}
+	cp := account
+	mc.accounts[account.ID] = &cp
+	return &cp
 }
 
 // copyBefore returns a fresh monthCache retaining only cached monthOf entries strictly before
@@ -130,6 +150,9 @@ func (mc *monthCache) copyBefore(cutoff time.Time, keepPaying bool) *monthCache 
 	}
 	limit := dateutil.MonthStart(dateutil.CalendarDayUTC(cutoff))
 	mc.mu.Lock()
+	for k, v := range mc.accounts {
+		out.accounts[k] = v
+	}
 	if keepPaying {
 		for k, v := range mc.paying {
 			out.paying[k] = v
@@ -148,15 +171,15 @@ func (mc *monthCache) payingOf(h Household, account domain.Account) []domain.Rec
 	mc.mu.Lock()
 	got := mc.paying[account.ID]
 	mc.mu.Unlock()
-	if got != nil && sameDebtTerms(&got.account, &account) {
+	if got != nil && sameDebtTerms(got.account, &account) {
 		return got.items
 	}
 	built := h.payingBills(account)
 	mc.mu.Lock()
-	if existing := mc.paying[account.ID]; existing != nil && sameDebtTerms(&existing.account, &account) {
+	if existing := mc.paying[account.ID]; existing != nil && sameDebtTerms(existing.account, &account) {
 		built = existing.items
 	} else {
-		mc.paying[account.ID] = &cachedPaying{account: account, items: built}
+		mc.paying[account.ID] = &cachedPaying{account: mc.intern(account), items: built}
 	}
 	mc.mu.Unlock()
 	return built
@@ -171,23 +194,18 @@ func (mc *monthCache) monthOf(h Household, account domain.Account, due time.Time
 	mc.mu.Lock()
 	cached := mc.months[key]
 	mc.mu.Unlock()
-	if cached != nil && sameDebtTerms(&cached.account, &account) {
-		out := cached.month
-		out.asks = slices.Clone(out.asks)
-		return out, nil
+	if cached != nil && sameDebtTerms(cached.account, &account) {
+		return cached.month, nil
 	}
 	built, err := h.monthOf(account, due, paying)
 	if err != nil {
 		return month{}, err
 	}
-	stored := built
-	stored.asks = slices.Clone(built.asks)
 	mc.mu.Lock()
-	if existing := mc.months[key]; existing != nil && sameDebtTerms(&existing.account, &account) {
+	if existing := mc.months[key]; existing != nil && sameDebtTerms(existing.account, &account) {
 		built = existing.month
-		built.asks = slices.Clone(built.asks)
 	} else {
-		mc.months[key] = &cachedMonth{account: account, month: stored}
+		mc.months[key] = &cachedMonth{account: mc.intern(account), month: built}
 	}
 	mc.mu.Unlock()
 	return built, nil
