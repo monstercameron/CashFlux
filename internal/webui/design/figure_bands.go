@@ -382,6 +382,14 @@ func (p print) tall() print {
 	return p
 }
 
+// slim is the same drawing in the drawer of the narrowest phone.
+func (p print) slim() print {
+	if p.width == smallPrint.width {
+		p.width = 268
+	}
+	return p
+}
+
 // box is the room some words take, in pixels from the upper left corner.
 type box struct{ left, right, top, bottom float64 }
 
