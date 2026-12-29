@@ -16,10 +16,15 @@ import (
 // and "parsing time "20266-03-04" as "2006-01-02"" stood there, and three spaces were no empty field.
 func TestWhatAFieldCannotReadIsSaidInWords(t *testing.T) {
 	const noDay = "This is no day in the calendar. Write the year with four digits."
+	const noDayOfMonth = "Enter a day from 1 to 31, or leave this empty if there is none."
 	for _, c := range []struct{ address, field, typed, press, says string }{
 		{"?edit=sapphire", "Interest per year (%)", "9999999999999999999", "Save changes", "Use a number from 0 to 1000."},
 		{"?edit=sapphire", "Interest per year (%)", "-9999999999999999999", "Save changes", "Use a number from 0 to 1000."},
 		{"?edit=sapphire", "Interest per year (%)", "1e-500", "Save changes", "Enter a number."},
+		{"?edit=sapphire", "Payment day", "0", "Save changes", noDayOfMonth},
+		{"?edit=sapphire", "Payment day", "32", "Save changes", noDayOfMonth},
+		{"?edit=sapphire", "Statement day", "00", "Save changes", noDayOfMonth},
+		{"?edit=sapphire", "Payment day", "soon", "Save changes", "Type a number, such as 1234"},
 		{"?open=transfer&account=checking&to=savings", "Day", "20266-03-04", "Move money", noDay},
 		{"?match=checking", "Last day", "20266-03-04", "Next", noDay},
 		{"?confirm=savings", "On", "0001-01-01", "Still right", noDay},

@@ -240,6 +240,7 @@ const (
 	ProblemUnusable    = "accounts.problem.unusable"
 	ProblemTooLarge    = "accounts.problem.tooLarge"
 	ProblemRange       = "accounts.problem.range"
+	ProblemDayOfMonth  = "accounts.problem.dayOfMonth" // a payment or statement day; an empty one is none
 	ProblemNegative    = "accounts.problem.negative"
 	ProblemShares      = "accounts.problem.shares"
 	ProblemHandleTaken = "accounts.problem.handleTaken"

@@ -17,6 +17,7 @@ var accounts = texts{
 	"accounts.problem.unusable":         "Check this value. It cannot be used as it is.",
 	"accounts.problem.tooLarge":         "That amount is too large. Enter a smaller amount.",
 	"accounts.problem.range":            "Use a number from %d to %d.",
+	"accounts.problem.dayOfMonth":       "Enter a day from 1 to 31, or leave this empty if there is none.",
 	"accounts.problem.negative":         "This cannot be less than zero.",
 	"accounts.problem.shares":           "The shares add up to %d%%. They have to add up to 100%%.",
 	"accounts.problem.handleTaken":      "The account %s already uses this formula name. Pick another one.",

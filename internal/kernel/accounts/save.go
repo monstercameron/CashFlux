@@ -290,6 +290,10 @@ func reject(problems *kernel.Problems, issue accountedit.Issue) {
 	case accountedit.Total:
 		problems.Add(field, ProblemShares, issue.Sum)
 	case accountedit.Range:
+		if issue.Field == accountedit.FieldDueDay || issue.Field == accountedit.FieldStatementDay {
+			problems.Add(field, ProblemDayOfMonth)
+			return
+		}
 		if lo, hi, known := accountedit.RangeOf(issue.Field); known {
 			problems.Add(field, ProblemRange, lo, hi)
 			return

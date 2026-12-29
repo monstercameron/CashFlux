@@ -156,7 +156,8 @@ func TestAccountFormRefusesWhatCannotBeRight(t *testing.T) {
 		"other currency": {func(d *accounts.Draft) { d.Opening = money.New(1, "EUR") },
 			[]string{"opening=accounts.problem.unusable"}},
 		"score":        {func(d *accounts.Draft) { d.Liquidity = 101 }, []string{"liquidity=accounts.problem.range"}},
-		"due day":      {func(d *accounts.Draft) { d.Type, d.DueDay = domain.TypeLoan, 32 }, []string{"due-day=accounts.problem.range"}},
+		"due day":      {func(d *accounts.Draft) { d.Type, d.DueDay = domain.TypeLoan, 32 }, []string{"due-day=accounts.problem.dayOfMonth"}},
+		"statement":    {func(d *accounts.Draft) { d.Type, d.StatementDay = domain.TypeCreditCard, -1 }, []string{"statement-day=accounts.problem.dayOfMonth"}},
 		"credit limit": {func(d *accounts.Draft) { d.Type, d.CreditLimit = domain.TypeLoan, usd(-1) }, []string{"credit-limit=accounts.problem.negative"}},
 		"custom field": {func(d *accounts.Draft) { d.Custom = nil }, []string{"custom.branch=accounts.problem.custom"}},
 	} {

@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -85,6 +86,18 @@ func count(m *validate.TypedForm[draft], field widgets.Field, at func(*draft) *i
 			*at(d) = *v
 		}
 	})
+}
+
+// dayOfMonth is a day of every month. The kernel keeps none as zero, so a zero that somebody typed is refused here:
+// it would be taken for no day at all.
+func dayOfMonth(ctx context.Context, m *validate.TypedForm[draft], field widgets.Field, at func(*draft) *int) widgets.FormField[draft] {
+	field.Validate = func(text string, _ func(string) string) kit.Text {
+		if strings.TrimSpace(text) != "" && !strings.ContainsAny(text, "123456789") {
+			return kit.Lit(design.Use(ctx).Problem(&kernel.InvalidError{Problems: []kernel.Problem{{Field: field.Name, Code: accounts.ProblemDayOfMonth}}}))
+		}
+		return kit.Text{}
+	}
+	return count(m, field, at)
 }
 
 // readRate reads a percentage with up to six decimals. One beyond every sum is handed on as a very large one, for
@@ -198,7 +211,7 @@ func (f accountForm) debtFields(ctx context.Context, m *validate.TypedForm[draft
 	}
 	return append(out,
 		limit(m, least, func(d *draft) *money.Money { return &d.MinPayment }),
-		count(m, field("due-day", "due", draft.Debt), func(d *draft) *int { return &d.DueDay }),
+		dayOfMonth(ctx, m, field("due-day", "due", draft.Debt), func(d *draft) *int { return &d.DueDay }),
 	)
 }
 
@@ -217,7 +230,7 @@ func (f accountForm) rare(ctx context.Context, m *validate.TypedForm[draft]) []w
 	locked := func(d draft) bool { return owned(d) && (!f.valued(d) || !f.LockUntil.IsZero()) }
 	out := []widgets.FormField[draft]{
 		f.currency(m),
-		count(m, field("statement-day", "closes", draft.Debt), func(d *draft) *int { return &d.StatementDay }),
+		dayOfMonth(ctx, m, field("statement-day", "closes", draft.Debt), func(d *draft) *int { return &d.StatementDay }),
 		design.TextInput(m, field("lender", "lender", draft.Debt), func(d draft) string { return d.Lender }, func(d *draft, v string) { d.Lender = v }),
 		growth(m, field("apy", "yield", earning), func(d *draft) *float64 { return &d.APY }),
 		growth(m, field("expected-return", "growth", growing), func(d *draft) *float64 { return &d.ExpectedReturn }),
