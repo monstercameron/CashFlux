@@ -4,6 +4,7 @@ package accounts
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -34,9 +35,10 @@ func renewal(ctx context.Context) accounts.RenewalTask {
 
 // remind adds the to-dos for documents that began to run out since the page was open last. Nobody asked
 // for it, so nobody is told when it fails: the page says by itself when the household cannot be read.
+// That somebody who can only look adds none is as it should be.
 func (p *page) remind(ctx context.Context) {
 	app.Go(ctx, func(ctx context.Context) {
-		if _, err := p.area.RemindOfRenewals(ctx, renewal(ctx)); err != nil && ctx.Err() == nil {
+		if _, err := p.area.RemindOfRenewals(ctx, renewal(ctx)); err != nil && ctx.Err() == nil && !errors.Is(err, kernel.ErrForbidden) {
 			slog.WarnContext(ctx, "no reminders of documents that run out", "err", err)
 		}
 	})
