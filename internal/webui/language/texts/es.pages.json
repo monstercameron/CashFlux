@@ -10375,9 +10375,17 @@
 			"one": "{number} de ellos tiene una fecha posterior y todavía no cuenta.",
 			"other": "{number} de ellos tienen una fecha posterior y todavía no cuentan."
 		},
+		"web.dashboard.view.later.all": {
+			"one": "Tiene fecha posterior y aún no cuenta.",
+			"other": "Tienen fecha posterior y aún no cuentan."
+		},
 		"web.dashboard.view.left": {
 			"one": "{number} de ellos está fuera de tus informes y no cuenta.",
 			"other": "{number} de ellos están fuera de tus informes y no cuentan."
+		},
+		"web.dashboard.view.left.all": {
+			"one": "Está en la lista pero fuera de tus informes.",
+			"other": "Están en la lista pero fuera de tus informes."
 		},
 		"web.dashboard.view.moved": {
 			"one": "Moviste {moved} entre tus cuentas, en {number} movimiento.",

@@ -34,6 +34,8 @@ func comesTo(a transactions.Answer) *design.Sentence {
 	key := sayings[a.Case]
 	if a.Case == transactions.OneBudget || a.Case == transactions.OneEvent {
 		switch {
+		case a.Count > 0 && a.Count <= a.Uncounted:
+			key = "" // nothing listed counts yet, same as Transactions
 		case !a.Back.Amount.IsZero() && len(a.Spent.Missing) > 0:
 			key = "back-only"
 		case !a.Back.Amount.IsZero():
@@ -104,7 +106,11 @@ func besides(ctx context.Context, a transactions.Answer) *design.Sentence {
 		says := design.Say("web.dashboard.view.parts")
 		return &says
 	case transactions.AlsoLeftOut, transactions.AlsoLater:
-		says := design.SayCount("web.dashboard.view."+string(a.Also), a.AlsoCount, design.Word("number", design.CountText(a.AlsoCount)))
+		key := "web.dashboard.view." + string(a.Also)
+		if a.Count > 0 && a.AlsoCount == a.Count {
+			key += ".all"
+		}
+		says := design.SayCount(key, a.AlsoCount, design.Word("number", design.CountText(a.AlsoCount)))
 		return &says
 	}
 	return nil
