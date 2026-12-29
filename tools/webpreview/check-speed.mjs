@@ -209,6 +209,10 @@ const inPage = () => {
       title: document.querySelector("h1")?.textContent ?? "",
     };
   };
+  // asked are the questions to the kernel that tools/webpreview/speed/questions.go times, each with how long it took
+  // and when it began.
+  w.asked = () => (window.speedCalls ?? []).filter((c) => c.start >= w.start)
+    .map((c) => `${c.name} ${Math.round(c.time)} at ${Math.round(c.start - w.start)}`).join(", ");
   w.choose = () => {
     const stays = (e) => !e.href || new URL(e.href).pathname === location.pathname;
     const seen = (e) => {
@@ -435,6 +439,7 @@ try {
             row.open = opened.time;
             row.pause = opened.pause;
             row.download = addedBytes / 1024;
+            row.asked = await page.evaluate(() => window.speedCheck.asked());
             if (opened.title === "This page does not exist") {
               throw new Error("page rendered not-found");
             }
@@ -449,6 +454,7 @@ try {
               }
               await page.keyboard.press("Escape").catch(() => {});
             }
+            if (row.asked) console.log(`[timing run ${run + 1}/${opts.runs}] ${address} asks the kernel: ${row.asked} (ms)`);
             console.log(`[timing run ${run + 1}/${opts.runs}] ${address}: open=${row.open.toFixed(0)}ms pause=${row.pause.toFixed(0)}ms tap=${row.tap?.toFixed(0) ?? "-"}ms cpu=${shortCPU(cpuModel)} rate=${cal.rate}x ref=${cal.rawMs}/${cal.throttledMs}ms`);
           } catch (e) {
             row.wrong = String(e).split("\n")[0].slice(0, 160);
