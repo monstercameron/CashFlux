@@ -241,7 +241,7 @@ func (p *ledger) filingFields(ctx context.Context, m *validate.TypedForm[entry],
 		fields = append(fields, design.PickInput(m, widgets.Field{Name: "category", Label: kit.Msg("web.transactions.form.category"), Required: true, Help: categoryHelp(ctx, m, open, existing)},
 			func(e entry) string { return e.CategoryID }, func(e *entry, v string) { open.SetCategory(&e.Draft, v) },
 			func(ctx context.Context, e entry) ([]kit.Option, error) {
-				if !e.ComesIn || e.MoneyBack {
+				if !e.ComesIn || (e.MoneyBack && e.switched) {
 					return optionsOf(open.Spending), nil
 				}
 				return incomingCategoryOptions(ctx, open), nil
