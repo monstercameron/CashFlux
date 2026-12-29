@@ -55,13 +55,12 @@ func buttonRow(buttons ...h.Item) h.Node {
 	return h.Div(buttonRoomStyle.Sheet(), h.Div(append([]h.Item{filterRowStyle.Sheet(), h.Data("button-row", "")}, buttons...)...))
 }
 
-// withMoreStyle is no box of its own where there is room, so that all buttons of the row are alike.
+// withMoreStyle holds two buttons as they stand in the row.
 var withMoreStyle = ds.Lazy{Build: func() css.Sheet {
-	return css.Style(css.Decls("display: contents"),
-		css.Container(slimRow, css.Decls("display: flex; flex-wrap: wrap; align-items: center; gap: var(--fw-space-xs) var(--fw-space-sm)")))
+	return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: center; gap: var(--fw-space-xs) var(--fw-space-sm); min-width: 0"))
 }}
 
-// withMore keeps More on the line of the last action, so that it never has a line for itself on a phone.
+// withMore keeps More on the line of the last action, so that it never has a line for itself.
 func withMore(last h.Item, more h.Node) h.Node {
 	return h.Span(withMoreStyle.Sheet(), h.Data("with-more", ""), last, more)
 }
