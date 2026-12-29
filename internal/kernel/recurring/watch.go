@@ -32,12 +32,27 @@ func (s service) Track(ctx context.Context, charge Charge) (kernel.Receipt, erro
 				return problem("amount", ProblemRate, account.Currency)
 			}
 		}
-		draft := Draft{ID: charge.ID, Name: charge.Name, Amount: amount, Cadence: charge.Cadence, NextDue: charge.LastSeen, AccountID: charge.AccountID}
-		if charge.Cadence == domain.CadenceSemimonthly {
-			draft.MonthDays[0], draft.MonthDays[1] = charge.MonthDays.Days()
-			draft.NextDue = draft.MonthDays.Nearest(dateutil.CalendarDayUTC(charge.LastSeen))
+		if charge.Day < 0 || charge.Day > 31 {
+			return problem("day", ProblemMonthDays)
 		}
-		item, err := record(tx, draft, domain.Recurring{ID: charge.ID})
+		lastSeen := charge.LastSeen
+		if lastSeen.IsZero() {
+			lastSeen = tx.Today()
+		}
+		draft := Draft{ID: charge.ID, Name: charge.Name, Amount: amount, Cadence: charge.Cadence, NextDue: lastSeen, AccountID: charge.AccountID}
+		if charge.Cadence == domain.CadenceSemimonthly {
+			if charge.MonthDays != (domain.MonthDays{}) {
+				days, ok := domain.MonthDaysOf(charge.MonthDays[0], charge.MonthDays[1])
+				if !ok {
+					return problem("monthDays", ProblemMonthDays)
+				}
+				draft.MonthDays = days
+			} else {
+				draft.MonthDays[0], draft.MonthDays[1] = charge.MonthDays.Days()
+			}
+			draft.NextDue = draft.MonthDays.Nearest(dateutil.CalendarDayUTC(lastSeen))
+		}
+		item, err := record(tx, draft, domain.Recurring{ID: charge.ID, CreatedAt: tx.Today()})
 		if err != nil {
 			return err
 		}
@@ -46,7 +61,7 @@ func (s service) Track(ctx context.Context, charge Charge) (kernel.Receipt, erro
 		}
 		// The rhythm starts with the last charge, which is paid. It can have come a day or two early.
 		item = item.Advance()
-		for i, today := 0, tx.Today(); i < maxDates && !item.NextDue.After(today); i++ {
+		for i, today := 0, tx.Today(); i < maxDates && item.NextDue.Before(today); i++ {
 			item = item.Advance()
 		}
 		if err := create(tx, item); err != nil {
@@ -68,7 +83,7 @@ func claim(tx *kernel.Tx, item domain.Recurring, transactionIDs []string) error 
 		if err != nil {
 			return err
 		}
-		if !exists || known.Taken[id] {
+		if !exists || known.Taken[id] || (!canPay(t) && !canPayFromTransfer(t)) {
 			continue
 		}
 		due := nearestDue(item, dateutil.CalendarDayUTC(t.Date))
