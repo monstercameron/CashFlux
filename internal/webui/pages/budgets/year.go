@@ -137,7 +137,7 @@ func (p *plan) matrix(ctx context.Context, year rx.Getter[budgets.Year]) h.Node 
 				return design.FullMatrix(ctx, func(ctx context.Context) h.Node {
 					return widgets.MatrixTable(ctx, widgets.MatrixTableOpts{
 						Common: kit.Common{ID: "year"}, Label: kit.Msg("web.budgets.year.title", i18n.Str("year", yearName(now))), Rows: rows, Periods: months,
-						ActivePeriod: rx.New(shown.Format(monthLayout)), OnActivate: p.fromYear,
+						SortByValue: true, ActivePeriod: rx.New(shown.Format(monthLayout)), OnActivate: p.fromYear,
 					})
 				})
 			},
@@ -174,11 +174,13 @@ func yearRows(ctx context.Context, year budgets.Year) []widgets.MatrixRow {
 		}
 		out = append(out, row(line.ID, kit.Lit(line.Name), line.Months))
 	}
-	out = append(out, row(totalRow, kit.Msg("web.budgets.year.total"), year.Months))
-	expected, any := widgets.MatrixRow{ID: expectedRow, Label: kit.Msg("web.budgets.year.expected"), Cells: make([]widgets.MatrixCell, len(year.Months))}, false
+	total := row(totalRow, kit.Msg("web.budgets.year.total"), year.Months)
+	total.Total = true
+	out = append(out, total)
+	expected, any := widgets.MatrixRow{ID: expectedRow, Label: kit.Msg("web.budgets.year.expected"), Total: true, Cells: make([]widgets.MatrixCell, len(year.Months))}, false
 	for i, month := range year.Months {
 		if i >= year.Ahead && !month.Expected.IsZero() {
-			expected.Cells[i], any = widgets.MatrixCell{Text: design.Whole(month.Expected)}, true
+			expected.Cells[i], any = widgets.MatrixCell{Text: design.Whole(month.Expected), Sort: month.Expected.Amount}, true
 		}
 	}
 	if any {
@@ -190,9 +192,9 @@ func yearRows(ctx context.Context, year budgets.Year) []widgets.MatrixRow {
 // yearCell is what was spent in a month, and by how much it was over. A month ahead shows its plan.
 func yearCell(ctx context.Context, month budgets.Month, ahead bool) widgets.MatrixCell {
 	if ahead {
-		return widgets.MatrixCell{Text: design.Whole(month.Planned)}
+		return widgets.MatrixCell{Text: design.Whole(month.Planned), Sort: month.Planned.Amount}
 	}
-	cell := widgets.MatrixCell{Text: design.Whole(month.Spent)}
+	cell := widgets.MatrixCell{Text: design.Whole(month.Spent), Sort: month.Spent.Amount}
 	if month.Over {
 		cell.Tone, cell.Detail = widgets.ToneDanger, i18n.T(ctx, "web.budgets.row.over", i18n.Str("amount", design.Whole(month.By)))
 	}

@@ -16,11 +16,13 @@ import (
 // Works around monstercameron/GoWebFrameWidgets#327.
 func FullMatrix(ctx context.Context, draw func(context.Context) h.Node) h.Node {
 	return h.Div(h.Data("matrix", "full"), h.OnMount(func(ctx context.Context, el *h.ElRef) {
-		rx.AfterCommit(ctx, func() {
+		scrollToCurrent := func() {
 			if head := el.Find(`[role="columnheader"][data-current="true"]`); head.IsConnected() {
 				head.ScrollIntoView(h.ScrollOpts{Behavior: "instant", Inline: "end", Block: "nearest"})
 			}
-		})
+		}
+		rx.AfterCommit(ctx, scrollToCurrent)
+		afterDrawerFirstPaint(ctx, scrollToCurrent)
 	}), draw(ctx))
 }
 
@@ -31,7 +33,7 @@ func matrixRules() []css.GlobalRule {
 		danger = root + ` [role="gridcell"][data-tone="danger"]`
 	)
 	return []css.GlobalRule{
-		css.Global(css.LayerWhen, grid, css.Decls("--fw-size-col-cell: 6.5rem; max-height: none; overflow-x: auto; overflow-y: visible")),
+		css.Global(css.LayerWhen, grid, css.Decls("--fw-size-col-cell: 6.5rem; max-height: none; overflow-x: auto; overflow-y: visible"), css.RawDecl("scroll-padding-inline-start", "var(--fw-size-col-name-min)")),
 		// Slightly tighter cell side padding keeps "$2,850 over" on one line inside 6.5rem columns.
 		css.Global(css.LayerWhen, root+` :is([role="columnheader"], [role="gridcell"]):not([data-rowhead="true"])`, css.Decls("padding-inline: var(--fw-space-xs)")),
 		// Danger cells in a budget year matrix say "over" in red; hide the circled cross that reads like delete.
