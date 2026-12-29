@@ -96,6 +96,8 @@ func TestAddABudget(t *testing.T) {
 func TestTheKeyToAddABudget(t *testing.T) {
 	app, api := household(t)
 	s := open(t, app, api, "/budgets")
+	// The key adds nothing until the page knows whether this person may add a budget.
+	s.WaitFor("the budgets", has(s, "Food", "Add budget"))
 	s.DispatchDocumentEventData("keydown", testkit.EventData{Key: "n"})
 	s.WaitFor("the form", has(s, "What is it for?"))
 }
