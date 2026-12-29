@@ -85,7 +85,7 @@ type purchasesCache struct {
 	asked       map[string]asked        // by the id of the debt
 	standIns    map[standInKey]int      // placeOf
 	monthsCache *monthCache
-	charges     map[chargesKey]Charge
+	charges     map[chargesKey]cachedCharge
 	duePlans    map[string]*duePlan // base duePlan for rows through Today, keyed by account.ID
 }
 
@@ -108,7 +108,7 @@ func (h Household) Remembering() Household {
 		months:      make(map[time.Time]Household),
 		asked:       make(map[string]asked),
 		monthsCache: newMonthCache(),
-		charges:     make(map[chargesKey]Charge),
+		charges:     make(map[chargesKey]cachedCharge),
 		duePlans:    make(map[string]*duePlan),
 	}
 	return h

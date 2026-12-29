@@ -236,3 +236,120 @@ func TestExtendDuePlanMatchesFreshOnMarkedLaterPayment(t *testing.T) {
 		t.Fatalf("extendDuePlan with late-marked due date diverged from fresh:\ngot  %+v\nwant %+v", gotRows, wantRows)
 	}
 }
+
+// TestHouseholdRememberingTwoLoansAndOrderParity verifies that Household.Remembering() matches an
+// uncached Household when Charges is queried with modified debt terms, when two loans interact in
+// OnTheirDays (one paid from the other's account), and when named payments are dated after unnamed ones.
+func TestHouseholdRememberingTwoLoansAndOrderParity(t *testing.T) {
+	today := day(2026, 4, 15)
+	rates := currency.Rates{
+		Base:  "USD",
+		Rates: map[string]money.Rate{"EUR": currency.Quote(1.1)},
+	}
+	l1 := dueLoan("loan1", 10_000_00, 400_00, 6.0, 10)
+	l2 := dueLoan("loan2", 8_000_00, 300_00, 9.0, 20)
+	l2.Currency = "EUR"
+	l2.OpeningBalance = money.New(-8_000_00, "EUR")
+	l2.MinPayment = money.New(300_00, "EUR")
+
+	billL1 := domain.Recurring{
+		ID: "bill-l1", Label: "Loan 1 Bill", Amount: money.New(-350_00, "EUR"),
+		Cadence: domain.CadenceMonthly, NextDue: day(2026, 5, 10),
+		AccountID: "loan2", PaysAccountID: "loan1", Autopost: true,
+	}
+	billL2 := domain.Recurring{
+		ID: "bill-l2", Label: "Loan 2 Bill", Amount: money.New(-300_00, "EUR"),
+		Cadence: domain.CadenceMonthly, NextDue: day(2026, 4, 20),
+		AccountID: "chk-eur", PaysAccountID: "loan2",
+	}
+	chkEUR := domain.Account{ID: "chk-eur", Name: "EUR Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "EUR"}
+
+	rowsByAcct := map[string][]domain.Transaction{
+		"loan1": {
+			{ID: "t1-in", AccountID: "loan1", TransferAccountID: "loan2", TransferGroupID: "g1", Date: day(2026, 3, 10), Amount: money.New(400_00, "USD")},
+			{ID: "loan-interest-loan1-2026-03", AccountID: "loan1", Date: day(2026, 3, 10), Amount: money.New(-50_00, "USD")},
+			{ID: "t2-in", AccountID: "loan1", TransferAccountID: "loan2", TransferGroupID: "g2", Date: day(2026, 4, 10), Amount: money.New(400_00, "USD")},
+			{ID: "loan-interest-loan1-2026-04", AccountID: "loan1", Date: day(2026, 4, 10), Amount: money.New(-48_25, "USD")},
+		},
+		"loan2": {
+			{ID: "t1-out", AccountID: "loan2", TransferAccountID: "loan1", TransferGroupID: "g1", Date: day(2026, 3, 10), Amount: money.New(-360_00, "EUR")},
+			{ID: "t2-out", AccountID: "loan2", TransferAccountID: "loan1", TransferGroupID: "g2", Date: day(2026, 4, 10), Amount: money.New(-360_00, "EUR")},
+			{ID: "p2-1", AccountID: "loan2", TransferAccountID: "chk-eur", TransferGroupID: "g3", Date: day(2026, 3, 20), Amount: money.New(300_00, "EUR")},
+			{ID: "loan-interest-loan2-2026-03", AccountID: "loan2", Date: day(2026, 3, 20), Amount: money.New(-60_00, "EUR")},
+		},
+		"chk-eur": {
+			{ID: "p2-1-out", AccountID: "chk-eur", TransferAccountID: "loan2", TransferGroupID: "g3", Date: day(2026, 3, 20), Amount: money.New(-300_00, "EUR")},
+		},
+	}
+
+	makeHousehold := func() Household {
+		accts := []domain.Account{l1, l2, chkEUR}
+		items := []domain.Recurring{billL1, billL2}
+		accts, lent := WithBills(accts, items, rates)
+		return Household{
+			Accounts: accts, Items: items, Lent: lent,
+			Rows: func(id string) []domain.Transaction { return slices.Clone(rowsByAcct[id]) },
+			Stated: func(a domain.Account) (int64, bool) {
+				b, err := ledger.BalanceThrough(a, rowsByAcct[a.ID], today)
+				return reconcile.Stated(b.Amount, reconcile.ConventionFor(a)), err == nil
+			},
+			Today: today, Now: today,
+			Dealt: func(string, time.Time) (bool, error) { return false, nil },
+			Rates: rates,
+		}
+	}
+
+	cached := makeHousehold().Remembering()
+	plain := makeHousehold()
+
+	l1HigherAPR := l1
+	apr18 := 18.0
+	l1HigherAPR.InterestRateAPR = &apr18
+	l1WithEscrow := l1
+	esc := money.New(100_00, "USD")
+	l1WithEscrow.PaymentIncludes = &esc
+
+	for _, tc := range []struct {
+		name string
+		acct domain.Account
+		amt  money.Money
+	}{
+		{"l1 base", l1, money.New(400_00, "USD")},
+		{"l1 higher APR", l1HigherAPR, money.New(400_00, "USD")},
+		{"l1 with escrow", l1WithEscrow, money.New(400_00, "USD")},
+		{"l1 base again", l1, money.New(400_00, "USD")},
+		{"l2 base", l2, money.New(300_00, "EUR")},
+	} {
+		got, err := cached.Charges(tc.acct, tc.amt)
+		if err != nil {
+			t.Fatalf("cached.Charges(%s): %v", tc.name, err)
+		}
+		want, err := plain.Charges(tc.acct, tc.amt)
+		if err != nil {
+			t.Fatalf("plain.Charges(%s): %v", tc.name, err)
+		}
+		if got != want {
+			t.Fatalf("Charges(%s) mismatch:\ngot  %+v\nwant %+v", tc.name, got, want)
+		}
+	}
+
+	openL1 := []bills.Bill{
+		{AccountID: bills.RecurringBill("bill-l1"), Amount: money.New(350_00, "EUR"), DueDate: day(2026, 5, 10), Scheduled: day(2026, 5, 10)},
+		{AccountID: bills.RecurringBill("bill-l1"), Amount: money.New(350_00, "EUR"), DueDate: day(2026, 6, 10), Scheduled: day(2026, 6, 10)},
+	}
+	futureXfer := []domain.Transaction{
+		{ID: "fut-in", AccountID: "loan1", TransferAccountID: "loan2", TransferGroupID: "gf", Date: day(2026, 5, 5), Amount: money.New(200_00, "USD")},
+		{ID: "fut-out", AccountID: "loan2", TransferAccountID: "loan1", TransferGroupID: "gf", Date: day(2026, 5, 5), Amount: money.New(-180_00, "EUR")},
+	}
+	gotDays, err := cached.OnTheirDays(l1, openL1, futureXfer)
+	if err != nil {
+		t.Fatalf("cached.OnTheirDays: %v", err)
+	}
+	wantDays, err := plain.OnTheirDays(l1, openL1, futureXfer)
+	if err != nil {
+		t.Fatalf("plain.OnTheirDays: %v", err)
+	}
+	if !reflect.DeepEqual(gotDays, wantDays) {
+		t.Fatalf("OnTheirDays mismatch:\ngot  %+v\nwant %+v", gotDays, wantDays)
+	}
+}

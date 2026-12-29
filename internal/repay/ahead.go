@@ -86,12 +86,20 @@ func (h Household) sending(account domain.Account, added []domain.Transaction) (
 		}
 	}
 	slices.SortStableFunc(arriving, func(x, y domain.Transaction) int { return x.Date.Compare(y.Date) })
+	if len(leaving) == 0 {
+		return h, arriving
+	}
 	known := h.Rows
+	prevCache := h.cache
 	h.Rows = func(id string) []domain.Transaction {
 		if len(leaving[id]) == 0 {
 			return known(id)
 		}
 		return slices.Concat(known(id), leaving[id])
+	}
+	if prevCache != nil {
+		h = h.Remembering()
+		h.cache.monthsCache = prevCache.monthsCache
 	}
 	return h, arriving
 }

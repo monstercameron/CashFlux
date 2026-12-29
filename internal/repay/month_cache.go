@@ -9,6 +9,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 type chargesKey struct {
@@ -16,6 +17,44 @@ type chargesKey struct {
 	dueDay    int
 	amount    int64
 	currency  string
+}
+
+type cachedCharge struct {
+	account domain.Account
+	charge  Charge
+}
+
+func sameFloatPtr(a, b *float64) bool {
+	return a == b || a != nil && b != nil && *a == *b
+}
+
+func sameMoneyPtr(a, b *money.Money) bool {
+	return a == b || a != nil && b != nil && *a == *b
+}
+
+func samePastPayment(a, b domain.PastPayment) bool {
+	return a.Until.Equal(b.Until) && a.Amount == b.Amount && sameMoneyPtr(a.Includes, b.Includes)
+}
+
+func sameDebtTerms(a, b domain.Account) bool {
+	return a.ID == b.ID &&
+		a.Archived == b.Archived &&
+		a.Class == b.Class &&
+		a.Type == b.Type &&
+		a.Currency == b.Currency &&
+		a.LiabilitySign == b.LiabilitySign &&
+		a.OpeningBalance == b.OpeningBalance &&
+		a.DueDayOfMonth == b.DueDayOfMonth &&
+		a.StatementDay == b.StatementDay &&
+		a.MinPayment == b.MinPayment &&
+		a.OriginationDate.Equal(b.OriginationDate) &&
+		a.BalanceAsOf.Equal(b.BalanceAsOf) &&
+		sameFloatPtr(a.InterestRateAPR, b.InterestRateAPR) &&
+		sameMoneyPtr(a.PaymentIncludes, b.PaymentIncludes) &&
+		slices.EqualFunc(a.PastPayments, b.PastPayments, samePastPayment) &&
+		slices.Equal(a.RateHistory, b.RateHistory) &&
+		slices.EqualFunc(a.PastConfirmed, b.PastConfirmed, time.Time.Equal) &&
+		slices.Equal(a.Reconciliations, b.Reconciliations)
 }
 
 type monthCacheKey struct {

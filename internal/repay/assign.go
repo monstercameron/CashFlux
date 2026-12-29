@@ -280,7 +280,13 @@ func (a *assigning) toNamed(x piece) error {
 		}
 	}
 	inDays := !x.day.Before(a.p.opens(due)) && !x.day.After(due.AddDate(0, 0, GraceDays))
-	return a.count(m, got, x, inDays)
+	if err := a.count(m, got, x, inDays); err != nil {
+		return err
+	}
+	if x.day.After(a.lastDay) {
+		a.lastDay = x.day
+	}
+	return nil
 }
 
 // older gives a payment to the months before the one in whose days it came, which is the last of these, and returns what is

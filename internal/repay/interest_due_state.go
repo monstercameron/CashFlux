@@ -337,8 +337,7 @@ func (h Household) baseDuePlan(account domain.Account, rows []domain.Transaction
 	cached := h.cache.duePlans[account.ID]
 	h.cache.mu.Unlock()
 	if cached != nil && len(cached.book.Rows) == len(book.Rows) &&
-		cached.book.Account.DueDayOfMonth == account.DueDayOfMonth &&
-		cached.book.Account.MinPayment == account.MinPayment &&
+		sameDebtTerms(cached.book.Account, account) &&
 		slices.EqualFunc(cached.book.confirmations, book.confirmations, time.Time.Equal) {
 		return cached.cloneForRead(book), nil
 	}
