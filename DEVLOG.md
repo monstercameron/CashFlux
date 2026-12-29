@@ -4,6 +4,10 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Transactions, pass 2: the numbers are repaired
+
+The seven faults that Numbers found are repaired, one of them before. Six of the seven were there because a repair of pass 1 was incomplete, so pass 3 tries every repair again. The random test of loans is strict again ("Mark as paid" frees the later payment), with one written exception that still has to be confirmed by hand. With other seeds it found a loan interest entry that is different after Undo (seed 84); that is looked into now, before anything else.
+
 ## 2026-12-29: Transactions, pass 1 is repaired, pass 2 looks at the repairs
 
 All 48 faults of pass 1 are repaired, by four agents in about ninety minutes, each with a test that failed first. The tags that the program sets for itself have one list now, `internal/domain/tags.go`; an exported file keeps them, because it has to come back complete. Pass 2 asks first whether the repairs hold.
