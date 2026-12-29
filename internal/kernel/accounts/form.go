@@ -129,8 +129,10 @@ func (f Form) RateDiffers(apr *float64) bool { // float: Draft keeps rates as th
 	return *apr != *f.APR
 }
 
-// Owner is somebody an account can belong to. The household as a whole has domain.GroupOwnerID and
-// no name.
+// Household is the owner of what belongs to everyone.
+const Household = domain.GroupOwnerID
+
+// Owner is somebody an account can belong to. The household as a whole is Household and has no name.
 type Owner struct {
 	ID   string
 	Name string

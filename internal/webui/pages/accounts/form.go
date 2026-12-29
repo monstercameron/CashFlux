@@ -23,9 +23,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// household is the owner of what belongs to everyone.
-const household = "group"
-
 // draft is an account in its form.
 type draft struct {
 	accounts.Draft

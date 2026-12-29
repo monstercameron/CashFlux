@@ -138,7 +138,7 @@ func (p *page) transferring(ctx context.Context, open record) h.Node {
 		Initial: start, Close: p.back, SaveLabel: kit.Msg("web.accounts.transfer"), Saved: kit.Fn(func(t *rx.Track) string { return done.Get(t).Getter(ctx)(t) }),
 		Save: func(ctx context.Context, m move) (kernel.Receipt, error) {
 			t := m.moving().transfer()
-			t.ID, t.Source, t.Description, t.Shown = id, "manual", m.Note, f.shown(rx.Untracked())
+			t.ID, t.Source, t.Description, t.Shown = id, accounts.ByHand, m.Note, f.shown(rx.Untracked())
 			t.FromAccountID, t.ToAccountID, t.Day = m.From, m.To, m.Day
 			if t.Description == "" {
 				t.Description = i18n.T(ctx, "web.accounts.move.entry")

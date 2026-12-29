@@ -79,6 +79,9 @@ type SweepDraft struct {
 	Cadence domain.SweepCadence
 }
 
+// EveryMonth is the cadence that a new rule starts with.
+const EveryMonth = domain.SweepMonthly
+
 // SweepForm is what the form for a new rule offers: accounts that AddSweepRule accepts with at least one of
 // the other side. Both lists are empty while no two accounts fit together.
 type SweepForm struct {

@@ -154,7 +154,7 @@ func (p *page) ruleForm(ctx context.Context, form accounts.SweepForm) h.Node {
 		})
 	}
 	return design.Editor(ctx, design.EditorOpts[accounts.SweepDraft]{
-		Initial: accounts.SweepDraft{ID: kernel.NewID(), Cadence: "monthly"}, Close: p.back,
+		Initial: accounts.SweepDraft{ID: kernel.NewID(), Cadence: accounts.EveryMonth}, Close: p.back,
 		SaveLabel: kit.Msg("web.accounts.rule.add"), Saved: kit.Msg("web.accounts.rule.added"),
 		Save: p.area.AddSweepRule,
 		Fields: func(m *validate.TypedForm[accounts.SweepDraft]) []widgets.FormField[accounts.SweepDraft] {

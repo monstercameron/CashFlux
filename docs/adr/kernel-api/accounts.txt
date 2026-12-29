@@ -4,6 +4,7 @@ const AllDebts
 const BelowZero
 const ByBank
 const ByGroup
+const ByHand
 const ByKind
 const CashAndCards
 const CashOnly
@@ -15,8 +16,10 @@ const DebtLeft
 const DebtReady
 const DebtUndecided
 const DebtWaits
+const EveryMonth
 const Everything
 const Holds
+const Household
 const InFavor
 const MaxDocumentBytes
 const NoAccounts
@@ -111,6 +114,7 @@ func (b TransferBill) PaidBy(day time.Time) bool
 func (d DebtRepairs) Waiting() []DebtRepairRow
 func (d Details) CanBeEveryones() bool
 func (d Details) CanBeMine() bool
+func (d Details) Invested() bool
 func (d Draft) Debt() bool
 func (f Form) RateDiffers(apr *float64) bool
 func (f Form) TypeOf(t domain.AccountType) TypeChoice
@@ -655,6 +659,8 @@ Stampkernel.Stamp
 type GroupForm struct {
 // GroupEdit names only accounts of Choices. Archived ones stay in the group, see EditGroup.
 GroupEdit
+// Archived counts the accounts of the group that are not among the choices, because they are archived.
+Archivedint
 // Choices are the active accounts, by name.
 Choices[]GroupChoice
 CanEditbool
@@ -954,6 +960,7 @@ Fee*money.Money
 // Day is zero for today.
 Daytime.Time
 Descriptionstring
+// Source is ByHand for what a person moved.
 Sourcedomain.TxnSource
 // Bill is a bill this transfer pays. It is marked as paid in the same step, unless less arrives than
 // is still to be paid of it: then it stays open with the rest.

@@ -116,6 +116,9 @@ func (s service) SetMemberDefault(ctx context.Context, accountID string) (kernel
 	})
 }
 
+// Invested reports whether the account holds investments, which have a page of their own.
+func (d Details) Invested() bool { return d.Kind == accountkind.Invested }
+
 // CanBeMine reports whether the person can make the account the one that their own new transactions start with, or
 // end that. Somebody who can only look can too: it is a choice about themselves.
 func (d Details) CanBeMine() bool { return d.IsMember && d.canStart(d.Mine) }

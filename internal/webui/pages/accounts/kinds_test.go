@@ -21,9 +21,6 @@ func TestTypesAndKindsHaveNames(t *testing.T) {
 			t.Errorf("the kind %s has no name", kind)
 		}
 	}
-	if household != domain.GroupOwnerID {
-		t.Error("a word of the kernel changed")
-	}
 }
 
 // Nothing but a website may become a link.

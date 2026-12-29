@@ -235,10 +235,10 @@ func (f accountForm) shares(ctx context.Context, m *validate.TypedForm[draft]) [
 	if len(f.Owners) <= 2 {
 		return nil
 	}
-	split := func(d draft) bool { return d.OwnerID == household || len(d.Shares) > 0 }
+	split := func(d draft) bool { return d.OwnerID == accounts.Household || len(d.Shares) > 0 }
 	var out []widgets.FormField[draft]
 	for _, owner := range f.Owners {
-		if owner.ID == household {
+		if owner.ID == accounts.Household {
 			continue
 		}
 		name := "owner-shares"

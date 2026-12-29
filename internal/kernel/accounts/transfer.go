@@ -39,7 +39,8 @@ type Transfer struct {
 	// Day is zero for today.
 	Day         time.Time
 	Description string
-	Source      domain.TxnSource
+	// Source is ByHand for what a person moved.
+	Source domain.TxnSource
 	// Bill is a bill this transfer pays. It is marked as paid in the same step, unless less arrives than
 	// is still to be paid of it: then it stays open with the rest.
 	Bill *BillDue
@@ -47,6 +48,9 @@ type Transfer struct {
 	// else now. Nil skips the check.
 	Shown *TransferPreview
 }
+
+// ByHand is the source of a transfer that somebody entered.
+const ByHand = domain.TxnSourceManual
 
 // BillDue is one due date of a bill.
 type BillDue struct {
