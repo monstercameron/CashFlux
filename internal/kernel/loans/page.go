@@ -44,6 +44,10 @@ func (b *books) readLoan(account domain.Account, keepRows bool) (loan, error) {
 	amount := func(minor int64) money.Money { return money.New(minor, account.Currency) }
 	each, bill := b.PaidEachMonth(account)
 	out.Interest, out.Favor, out.Payment, out.bill = amount(0), amount(0), amount(max(0, each.Amount)), bill
+	if _, known := b.Stated(account); !known {
+		out.State = Unknown
+		return out, nil
+	}
 	var err error
 	if keepRows {
 		out.terms, out.plan, err = b.TermsPlan(account)
@@ -52,10 +56,6 @@ func (b *books) readLoan(account domain.Account, keepRows bool) (loan, error) {
 	}
 	if err != nil {
 		return loan{}, err
-	}
-	if _, known := b.Stated(account); !known {
-		out.State = Unknown
-		return out, nil
 	}
 	owed := amount(out.terms.Owed)
 	out.Owed, out.Favor = &owed, amount(out.terms.Favor)

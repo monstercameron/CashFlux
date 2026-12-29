@@ -4,10 +4,12 @@ package loans_test
 
 import (
 	"errors"
+	"math"
 	"testing"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/loans"
@@ -90,5 +92,24 @@ func TestLoansUnknownMemberReturnsNotFoundAndSharedOnly(t *testing.T) {
 	}
 	if !shared.SharedOnly || shared.Member != "" || len(shared.Loans) != 0 {
 		t.Fatalf("MemberID=none: SharedOnly=%v Member=%q len(Loans)=%d, want true, \"\", 0", shared.SharedOnly, shared.Member, len(shared.Loans))
+	}
+}
+
+func TestLoansPageMarksMinInt64BalanceUnknown(t *testing.T) {
+	bad := with(carLoan(), func(a *domain.Account) {
+		a.ID = "bad"
+		a.OpeningBalance = usd(math.MinInt64)
+	})
+	f, api := service(t, bad)
+	f.Broken("overflowing balance", integrity.CheckNetWorth)
+
+	for _, view := range []loans.View{{}, {AccountID: "bad"}} {
+		got, err := api.Page(t.Context(), view)
+		if err != nil {
+			t.Fatalf("Page(%+v) err = %v, want nil with State=unknown", view, err)
+		}
+		if len(got.Loans) != 1 || got.Loans[0].State != loans.Unknown {
+			t.Errorf("Page(%+v) Loans = %+v, want 1 loan with State=unknown", view, got.Loans)
+		}
 	}
 }
