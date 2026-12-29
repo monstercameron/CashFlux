@@ -70,7 +70,7 @@ func TestMatchOnStartNowOffersTicksKeepsBalanceAndWarnsOnUntick(t *testing.T) {
 	// Step 3 states the resulting balance under Add correction only, not under Finish anyway.
 	s.Press("button", "It does not add up")
 	s.WaitFor("step 3 correction warning", has(s,
-		"Book $1,000 so that it matches. After this the account holds $1,500, because 1 transaction is not on this statement.",
+		"Adds a correction of $1,000, so that it matches. After this the account holds $1,500, because 1 transaction is not on this statement.",
 		"Keep a note that $1,000 is unexplained.",
 	))
 	if has(s, "Keep a note that $1,000 is unexplained. After this")() {
@@ -160,7 +160,7 @@ func TestMatchStepThreeGivesTrueReasonForBalanceChange(t *testing.T) {
 		s.Press("button", "Next")
 		s.WaitFor("step 2", has(s, "The statement has $10 more than CashFlux."))
 		s.Press("button", "It does not add up")
-		s.WaitFor("step 3", has(s, "Book $10 so that it matches."))
+		s.WaitFor("step 3", has(s, "Adds a correction of $10, so that it matches."))
 		if has(s, "replaces an earlier balance correction")() {
 			t.Errorf("falsely claimed an earlier balance correction is replaced: %s", s.Text())
 		}
@@ -251,7 +251,7 @@ func TestMatchAddCorrectionWarnsWhenLoanInterestChanges(t *testing.T) {
 	s.WaitFor("step 2", has(s, "On the statement you owe $200 less than in CashFlux."))
 	s.Press("button", "It does not add up")
 	s.WaitFor("step 3 interest warning", has(s,
-		"Book $200 less owed so that it matches. The interest of 1 later month changes too, so today you owe $9,147.50.",
+		"Adds a correction: you owe $200 less. The interest of 1 later month changes too, so today you owe $9,147.50.",
 	))
 }
 
@@ -422,7 +422,7 @@ func TestStatementSumsSayDebtBalancesInWords(t *testing.T) {
 }
 
 // Step 3 "Add correction" on a debt explains which way the correction moves the debt in words
-// rather than saying "Book −$200 so that it matches.".
+// rather than saying "Adds a correction of −$200, so that it matches.".
 func TestMatchStepThreeDebtCorrectionSaysWordsNotMinus(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
@@ -431,12 +431,12 @@ func TestMatchStepThreeDebtCorrectionSaysWordsNotMinus(t *testing.T) {
 		way       string
 		want      string
 	}{
-		{"owe more", 500_00, "700", "You owe", "Book $200 more owed so that it matches."},
-		{"owe less", 500_00, "300", "You owe", "Book $200 less owed so that it matches."},
-		{"more in favor", -100_00, "250", "In your favor", "Book $150 more in your favor so that it matches."},
-		{"less in favor", -250_00, "100", "In your favor", "Book $150 less in your favor so that it matches."},
-		{"owed to credit", 100_00, "50", "In your favor", "Book $150 more in your favor so that it matches."},
-		{"credit to owed", -50_00, "100", "You owe", "Book $150 more owed so that it matches."},
+		{"owe more", 500_00, "700", "You owe", "Adds a correction: you owe $200 more."},
+		{"owe less", 500_00, "300", "You owe", "Adds a correction: you owe $200 less."},
+		{"more in favor", -100_00, "250", "In your favor", "Adds a correction: $150 more in your favor."},
+		{"less in favor", -250_00, "100", "In your favor", "Adds a correction: $150 less in your favor."},
+		{"owed to credit", 100_00, "50", "In your favor", "Adds a correction: $150 more in your favor."},
+		{"credit to owed", -50_00, "100", "You owe", "Adds a correction: you owe $150 more."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			app, api := household(t, card("visa", "Visa", tc.owed))

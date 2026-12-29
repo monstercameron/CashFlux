@@ -118,7 +118,7 @@ func TestMoveMoneyToLoanExplainsBookedInterest(t *testing.T) {
 
 	s := open(t, app, api, "/accounts?open=transfer&account=checking&to=mortgage&amount=500.00")
 	s.WaitFor("mortgage preview", has(s, "Home Mortgage: you owe $200,500 instead of $200,000"))
-	if !has(s, "This also books $1,000 in interest.")() {
+	if !has(s, "This also adds $1,000 in interest.")() {
 		t.Errorf("preview did not explain why owing rose: %s", s.Text())
 	}
 
@@ -128,7 +128,7 @@ func TestMoveMoneyToLoanExplainsBookedInterest(t *testing.T) {
 	app2, api2 := household(t, checking(), loan)
 	s2 := open(t, app2, api2, "/accounts?open=transfer&account=checking&to=mortgage&amount=1400.00")
 	s2.WaitFor("mortgage preview with escrow", has(s2, "Home Mortgage: you owe $199,800 instead of $200,000"))
-	if !has(s2, "This also books $1,000 in interest and $200 for taxes and insurance.")() {
+	if !has(s2, "This also adds $1,000 in interest and $200 for taxes and insurance.")() {
 		t.Errorf("preview did not explain interest and escrow: %s", s2.Text())
 	}
 }
