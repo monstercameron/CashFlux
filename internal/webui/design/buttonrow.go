@@ -83,6 +83,10 @@ func buttonRowRules() []css.GlobalRule {
 		// Two more words fit on a line with less room beside them.
 		css.Global(css.LayerWhen, "[data-button-row] :is(button, a)", css.Container(slimRow, css.Decls("padding-inline: var(--fw-space-xs)"))),
 		css.Global(css.LayerWhen, "[data-button-row] > * > button", css.Container(slimRow, css.Decls("inline-size: 100%"))),
+		// Keep the More button on one line at all widths; the sibling action wraps instead.
+		css.Global(css.LayerWhen, `[data-with-more] > :not(:has([aria-haspopup="menu"]))`, css.Decls("min-width: 0")),
+		css.Global(css.LayerWhen, `[data-with-more] :has(> [aria-haspopup="menu"])`, css.Decls("flex: none")),
+		css.Global(css.LayerWhen, `[data-with-more] [aria-haspopup="menu"]`, css.Decls("white-space: nowrap; flex: none")),
 		// Keep a More menu compact and aligned left when it wraps below the primary buttons on phones.
 		css.Global(css.LayerWhen, "[data-button-row] :has(> [aria-haspopup=\"menu\"])", css.Container(slimRow, css.Decls("flex: 0 0 auto; margin-inline-start: calc(-1 * var(--fw-space-sm))")), css.Media(forced, css.Decls("margin-inline-start: 0"))),
 		css.Global(css.LayerWhen, "[data-button-row] :has(> [aria-haspopup=\"menu\"]) > button", css.Container(slimRow, css.Decls("inline-size: auto"))),

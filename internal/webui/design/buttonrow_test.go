@@ -153,6 +153,9 @@ func TestWithMoreStaysOnOneLine(t *testing.T) {
 		"[data-button-row]>[data-with-more]",
 		"flex:10auto",
 		"max-inline-size:100%",
+		`[data-with-more][aria-haspopup="menu"]`,
+		"white-space:nowrap",
+		"flex:none",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("withMore CSS missing %q", want)
