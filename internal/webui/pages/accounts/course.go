@@ -106,6 +106,16 @@ func flowSays(ctx context.Context, d accounts.Details) []string {
 	case !d.Took.IsZero():
 		out = append(out, i18n.T(ctx, "web.accounts.flow.took", took))
 	}
+	if !d.Corrected.IsZero() {
+		key := "web.accounts.flow.corrected.more"
+		if d.Corrected.IsNegative() != d.Debt {
+			key = "web.accounts.flow.corrected.less"
+		}
+		if d.Debt {
+			key += ".debt"
+		}
+		out = append(out, i18n.T(ctx, key, i18n.Str("amount", design.AmountText(d.Corrected.Abs()))))
+	}
 	if d.LeftOut > 0 {
 		out = append(out, i18n.Plural(ctx, "web.accounts.flow.left", float64(d.LeftOut), design.Count("count", d.LeftOut)))
 	}

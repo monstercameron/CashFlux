@@ -33,6 +33,7 @@ func TestTheFlowMatchesTheProvedModel(t *testing.T) {
 			t.Fatalf("line %d has %d fields", i+1, len(fields))
 		}
 		rows := []domain.Transaction{{ID: "elsewhere", AccountID: "b", Date: on(fields[0]), Amount: money.New(5, "USD")}}
+		hidden := int64(0) // what is left out of reports and corrects nothing, for which the flow has only a number
 		for k, text := range strings.Fields(fields[2]) {
 			e := strings.Split(text, ":")
 			row := domain.Transaction{ID: fmt.Sprint("t", k), AccountID: "a", Date: on(e[0]), Amount: money.New(number(e[1]), "USD"), ExcludeFromReports: e[3] == "1"}
@@ -44,6 +45,9 @@ func TestTheFlowMatchesTheProvedModel(t *testing.T) {
 					row.BalanceCheckpointAt, row.ID = time.Time{}, domain.AdjustmentPrefix+row.ID
 				}
 			}
+			if e[2] == "0" && e[3] == "1" && e[4] == "0" && !row.Date.Before(on(fields[0])) && row.Date.Before(on(fields[1])) {
+				hidden += row.Amount.Amount
+			}
 			rows = append(rows, row)
 		}
 		got, err := PeriodFlowChecked(account, rows, on(fields[0]), on(fields[1]))
@@ -53,6 +57,9 @@ func TestTheFlowMatchesTheProvedModel(t *testing.T) {
 		says := fmt.Sprint(got.In.Amount, got.Out.Amount, got.Brought.Amount, got.Took.Amount, got.LeftOut)
 		if want := fmt.Sprint(number(fields[3]), number(fields[4]), number(fields[5]), number(fields[6]), number(fields[7])); says != want {
 			t.Errorf("line %d: %s, proved %s", i+1, says, want)
+		}
+		if rest := number(fields[8]); got.Corrected.Amount+hidden != rest {
+			t.Errorf("line %d: corrections of %d and %d left out of reports, proved %d in all", i+1, got.Corrected.Amount, hidden, rest)
 		}
 		if got.Net.Amount != got.In.Amount-got.Out.Amount || got.Transfer.Amount != got.Brought.Amount-got.Took.Amount {
 			t.Errorf("line %d: %+v does not add up", i+1, got)

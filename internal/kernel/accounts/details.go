@@ -68,6 +68,9 @@ type Details struct {
 	// of reports. None of it is in In and Out.
 	Brought, Took money.Money
 	LeftOut       int
+	// Corrected is what corrections made of the balance this month: below zero they left less in the account, or more
+	// to pay on a debt.
+	Corrected money.Money
 	// LimitUsed is how much of the credit limit is used, in percent, or nil without a limit.
 	LimitUsed *int
 	// Matched is the day through which the account was matched with statements, or zero.
@@ -373,9 +376,12 @@ func (b *books) month(account domain.Account, own []domain.Transaction, out *Det
 	if err != nil {
 		return err
 	}
-	out.In, out.Out, out.Brought, out.Took, out.LeftOut = flow.In, flow.Out, flow.Brought, flow.Took, flow.LeftOut
+	out.In, out.Out, out.Brought, out.Took, out.LeftOut, out.Corrected = flow.In, flow.Out, flow.Brought, flow.Took, flow.LeftOut, flow.Corrected
 	if account.InflowSign() < 0 {
 		out.In, out.Out, out.Brought, out.Took = flow.Out, flow.In, flow.Took, flow.Brought
+		if out.Corrected, err = flow.Corrected.NegChecked(); err != nil {
+			return err
+		}
 	}
 	if !account.Type.IsValuation() && out.Kind != accountkind.Invested {
 		return nil

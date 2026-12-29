@@ -40,6 +40,9 @@ type Flow struct {
 	// LeftOut counts the entries that are left out of reports and so are in no figure either. A correction of the
 	// balance is no payment and is not counted.
 	LeftOut int
+	// Corrected is what the corrections of the balance come to, with its sign. Nobody knows what they were, so they are
+	// in none of the figures above, and whoever says that nothing came in or went out has to name them.
+	Corrected money.Money
 }
 
 // PeriodFlow is PeriodFlowChecked without the error, and nothing when there is one.
@@ -56,7 +59,7 @@ func PeriodFlow(account domain.Account, all []domain.Transaction, start, end tim
 // income or spending. All amounts are in the account's currency. A sum that is too
 // large to be kept exactly is an error, not a zero.
 func PeriodFlowChecked(account domain.Account, all []domain.Transaction, start, end time.Time) (Flow, error) {
-	var in, spent, brought, took, transfers int64 // spent and took are negative
+	var in, spent, brought, took, transfers, corrected int64 // spent and took are negative
 	left := 0
 	for _, t := range all {
 		if t.AccountID != account.ID || !ledger.Countable(account, t.Amount) || !dateutil.InRange(t.Date, start, end) {
@@ -78,7 +81,9 @@ func PeriodFlowChecked(account domain.Account, all []domain.Transaction, start, 
 			// C693: an excluded row still moves the BALANCE (that is TXC-1's rule, and
 			// a provisional balance checkpoint depends on it) but it is not money in or
 			// money out. Counting it makes the card claim a deposit arrived.
-			if !t.OnlyCorrects() {
+			if t.OnlyCorrects() {
+				corrected, err = money.Add(corrected, amount)
+			} else {
 				left++
 			}
 		case amount > 0:
@@ -97,7 +102,7 @@ func PeriodFlowChecked(account domain.Account, all []domain.Transaction, start, 
 		return Flow{}, fmt.Errorf("account flow: %w", err)
 	}
 	of := func(minor int64) money.Money { return money.New(minor, account.Currency) }
-	return Flow{In: of(in), Out: of(out), Net: of(net), Transfer: of(transfers), Brought: of(brought), Took: of(gone), LeftOut: left}, nil
+	return Flow{In: of(in), Out: of(out), Net: of(net), Transfer: of(transfers), Brought: of(brought), Took: of(gone), LeftOut: left, Corrected: of(corrected)}, nil
 }
 
 // BalanceSeries returns the account's end-of-day balance for each of the last
