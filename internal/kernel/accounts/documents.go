@@ -105,6 +105,9 @@ func (s service) AttachDocument(ctx context.Context, draft DocumentDraft, remind
 	if !s.k.Allows(cmd.Needs) {
 		return kernel.Receipt{}, fmt.Errorf("%w (%s)", kernel.ErrForbidden, cmd.Name)
 	}
+	if err := kernel.CheckDay("expires", draft.Renews); err != nil {
+		return kernel.Receipt{}, err
+	}
 	checked, err := docfile.Check(draft.Name, draft.MIME, draft.Data)
 	if err != nil {
 		return kernel.Receipt{}, refusedFile(err)

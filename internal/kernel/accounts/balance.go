@@ -238,7 +238,7 @@ func (u BalanceUpdate) check(account domain.Account, today time.Time) error {
 	} else if u.Target.ExceedsMax() {
 		problems.Add("balance", ProblemTooLarge)
 	}
-	if !u.Day.IsZero() && dateutil.CalendarDayUTC(u.Day).After(today) {
+	if problems.CheckDay("day", u.Day); !u.Day.IsZero() && !dateutil.Mistyped(u.Day) && dateutil.CalendarDayUTC(u.Day).After(today) {
 		problems.Add("day", ProblemFutureBalance)
 	}
 	return problems.Err()

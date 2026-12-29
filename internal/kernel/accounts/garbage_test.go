@@ -297,6 +297,15 @@ func TestAMistypedYearIsSaidAtItsField(t *testing.T) {
 	ask.Day = mistyped
 	refuses(t, f, "the day of a transfer", []string{"day=" + kernel.ProblemDay}, func() error { _, err := api.Transfer(t.Context(), ask); return err })
 
+	for _, year := range []time.Time{mistyped, day(1).AddDate(-800, 0, 0), time.Date(1, 1, 1, 5, 0, 0, 0, time.UTC)} {
+		refuses(t, f, "the day of a balance", []string{"day=" + kernel.ProblemDay}, func() error {
+			return dropRec(api.SetBalance(t.Context(), "savings", accounts.BalanceUpdate{EntryID: "e", Target: usd(1), Day: year}))
+		})
+		refuses(t, f, "until when a document is valid", []string{"expires=" + kernel.ProblemDay}, func() error {
+			return dropRec(api.AttachDocument(t.Context(), pdf("savings", "policy", year), renewal))
+		})
+	}
+
 	old := record(t, f, kernel.Accounts, "savings")
 	old.LockUntil = mistyped
 	f.Store.Write(t, "accounts", "savings", old)
