@@ -13,13 +13,17 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
 type markedDue struct {
 	item     domain.Recurring
 	due      time.Time
+	day      time.Time
 	expected money.Money
+	debtID   string
 }
 
 // matchMarkedSpread links a marked-as-paid due date of a spread bill to an unmatched manual
@@ -51,9 +55,30 @@ func matchMarkedSpread(tx *kernel.Tx, items []domain.Recurring) error {
 	if err != nil || len(txns) == 0 {
 		return err
 	}
+	accounts, err := kernel.List(tx, kernel.Accounts)
+	if err != nil {
+		return err
+	}
+	byID := make(map[string]domain.Account, len(accounts))
+	for _, a := range accounts {
+		byID[a.ID] = a
+	}
+	categories, err := kernel.List(tx, kernel.Categories)
+	if err != nil {
+		return err
+	}
+	nameOf := make(map[string]string, len(categories))
+	for _, c := range categories {
+		nameOf[c.ID] = c.Name
+	}
+	for i := range dues {
+		if debt, ok := txnclassify.DebtPaidBy(dues[i].item, accounts); ok {
+			dues[i].debtID = debt.ID
+		}
+	}
 	taken := make(map[string]bool)
 	for _, md := range dues {
-		best, ok := pickMarkedCandidate(md, txns, taken, refused)
+		best, ok := pickMarkedCandidate(md, txns, byID, nameOf, taken, refused)
 		if !ok {
 			continue
 		}
@@ -98,8 +123,9 @@ func unmatchedMarkedSpread(known dates, spread map[string]domain.Recurring) (out
 		if aErr != nil || expected.IsZero() {
 			continue
 		}
-		out = append(out, markedDue{item: item, due: due, expected: expected})
-		early, late := due.AddDate(0, 0, -matchBefore), due.AddDate(0, 0, matchBefore)
+		target := item.DayOf(due)
+		out = append(out, markedDue{item: item, due: due, day: target, expected: expected})
+		early, late := target.AddDate(0, 0, -matchBefore), target.AddDate(0, 0, matchBefore)
 		if from.IsZero() || early.Before(from) {
 			from = early
 		}
@@ -129,7 +155,7 @@ func candidatesInRange(tx *kernel.Tx, alreadyTaken map[string]bool, from, to tim
 	return out, err
 }
 
-func pickMarkedCandidate(md markedDue, txns []domain.Transaction, taken map[string]bool, refused []string) (domain.Transaction, bool) {
+func pickMarkedCandidate(md markedDue, txns []domain.Transaction, byID map[string]domain.Account, nameOf map[string]string, taken map[string]bool, refused []string) (domain.Transaction, bool) {
 	var best domain.Transaction
 	bestDist := int64(matchBefore) + 1
 	found := false
@@ -140,12 +166,16 @@ func pickMarkedCandidate(md markedDue, txns []domain.Transaction, taken map[stri
 		if isRefusedFor(refused, md.item.ID, t.ID) {
 			continue
 		}
+		if md.debtID != "" && (t.AccountID == md.debtID || lookback.PaidWithDebt(byID[t.AccountID], t, nameOf[t.CategoryID])) {
+			continue
+		}
 		day := dateutil.CalendarDayUTC(t.Date)
-		dist := dayDist(day, md.due)
+		dist := dayDist(day, md.day)
 		if dist > matchBefore {
 			continue
 		}
-		if t.CategoryID != md.item.ForHistoryOn(day).CategoryID {
+		wantCat := md.item.ForHistoryOn(day).CategoryID
+		if wantCat == "" || t.CategoryID != wantCat {
 			continue
 		}
 		paid, err := t.Amount.AbsChecked()
