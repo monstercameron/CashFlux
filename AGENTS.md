@@ -103,7 +103,7 @@ is left. Only then the next page begins. The order and the state of every page a
 
 The dimensions of the table below all stay. Five agents carry them for the page of the round, so that all of them can work at once:
 
-| Role | Dimensions | Repairs in |
+| Role | Dimensions | Faults mostly lie in |
 |---|---|---|
 | Numbers | The page's squad, 15 and 16: every amount against an own calculation, against every page that shows the same, Undo, currencies, proofs | the kernel and logic packages |
 | Garbage and rights | 18, and of 10 two devices, viewers and members, damaged data | commands, reading and saving |
@@ -118,8 +118,10 @@ agent, because it has to remember. What it settles is in [`docs/port/CONSISTENCY
 first. It decides small matters of taste itself, within the design language, and repairs them in the shared parts and not page by page. What would
 change how the app looks or works as a whole goes to the owner. No page closes without its yes.
 
-1. **Look and repair in one go.** Whoever finds a fault repairs it at once, with a test that fails without it. No list goes from one agent to
-   another, unless the cause lies in the part of another role.
+1. **Look first, then repair** (the owner's rule since 29 December 2026, to lower the cost). The five look and change nothing: each fault goes
+   into their report with the steps, the right result worked out by hand, the cause with file and line, the smallest repair and the test that
+   would catch it. When all five are done, the coordinator divides the faults by areas of files, and other agents repair them, each with a test
+   that fails without the repair. The next pass tries every repair again.
 2. **Again, with new eyes.** When all five are done, five agents who have not worked on this page look at all of it anew. That repeats
    until a whole pass finds nothing. "Nothing" means no fault of any size; matters of taste go to the agent for taste, and wishes to a list for the owner.
 3. **Close the page.** Nobody pushes while the full tests, `kernelgate`, proofs, page speed and page races run once on the last commit. All
@@ -206,7 +208,8 @@ codes. Both directions are faults of the first rank, and a mixture found in pass
 - **One branch.** Everybody works in an own worktree and pushes each finished, tested fix at once to the one shared feature branch
   (since 27 December 2026 `speed-pages`, pull request #924). No other branches. This wins over older rules in this file about branches
   and `scripts/port-commit.sh`. `main` only with the owner's yes, because a green `main` releases.
-- **Models.** Gemini 4 Neon at high thinking; Claude Opus 5.6 at high effort when Gemini answers 429.
+- **Models.** Who looks: Claude Opus 5.6 at high effort for numbers, garbage and code, Gemini 4 Neon at high thinking for use and look, so that
+  neither is used up. Who repairs: Gemini Helium at high thinking. When one of them answers 429, another one takes the task.
 - **Sharing the computer.** Five agents at a time: one headless browser with one page each, `go` with `-p 1` on named packages, never
   `./...`. Close what you started and never kill by name.
 - **Finish.** Run tests in the foreground. A turn ends only when the whole list is done, the worktree is clean and nothing is unpushed.
