@@ -3,6 +3,7 @@
 package browserstore
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -297,86 +298,107 @@ func reconcileRecoveryOnce(key, plaintext, reason string, describe RecoveryDescr
 	if err != nil {
 		return "", stats, err
 	}
-	err = recordTransaction(true, func(tx js.Value, retain func(js.Func), fail func(error)) {
+	err = recordTransactionActive(context.Background(), true, func(tx js.Value, retain func(js.Func), fail func(error), active func() bool) {
 		os := tx.Call("objectStore", idbStoreName)
-		abort := func() { fail(atrest.ErrRecordChanged); tx.Call("abort") }
+		abort := func() { fail(atrest.ErrRecordChanged); abortTx(tx) }
+		guarded := func(fn func()) {
+			defer func() {
+				if r := recover(); r != nil {
+					fail(jsPanicError("commit recovery retention", r))
+					abortTx(tx)
+				}
+			}()
+			if !active() {
+				abortTx(tx)
+				return
+			}
+			fn()
+		}
 		req := os.Call("get", recoveryIndexKey)
 		fn := js.FuncOf(func(js.Value, []js.Value) any {
-			v := req.Get("result")
-			have := !v.IsUndefined() && !v.IsNull()
-			if have != indexPresent || (have && (v.Type() != js.TypeString || v.String() != indexRaw)) {
-				abort()
-				return nil
-			}
-			// Include legacy writers which do not know about the retention index.
-			kr := os.Call("getAllKeys")
-			kf := js.FuncOf(func(js.Value, []js.Value) any {
-				found := map[string]bool{}
-				ks := kr.Get("result")
-				for i := 0; i < ks.Length(); i++ {
-					k := ks.Index(i).String()
-					if retainedRecoveryKey(k) {
-						found[k] = true
-					}
-				}
-				if len(found) != len(present) {
+			guarded(func() {
+				v := req.Get("result")
+				have := !v.IsUndefined() && !v.IsNull()
+				if have != indexPresent || (have && (v.Type() != js.TypeString || v.String() != indexRaw)) {
 					abort()
+					return
+				}
+				// Include legacy writers which do not know about the retention index.
+				kr := os.Call("getAllKeys")
+				kf := js.FuncOf(func(js.Value, []js.Value) any {
+					guarded(func() {
+						found := map[string]bool{}
+						ks := kr.Get("result")
+						for i := 0; i < ks.Length(); i++ {
+							k := ks.Index(i).String()
+							if retainedRecoveryKey(k) {
+								found[k] = true
+							}
+						}
+						if len(found) != len(present) {
+							abort()
+							return
+						}
+						for k := range present {
+							if !found[k] {
+								abort()
+								return
+							}
+						}
+						for _, condition := range live.Conditions {
+							k := condition
+							get := os.Call("get", k)
+							check := js.FuncOf(func(js.Value, []js.Value) any {
+								guarded(func() {
+									v := get.Get("result")
+									expected, have := live.Snapshot.EncodedRecord(k)
+									present := !v.IsUndefined() && !v.IsNull()
+									if present != have || (have && (v.Type() != js.TypeString || v.String() != expected)) {
+										abort()
+									}
+								})
+								return nil
+							})
+							retain(check)
+							get.Set("onsuccess", check)
+						}
+						// Verify deletion targets and every retained containment source,
+						// not just the index. Old-tab replacements invalidate the plan.
+						for _, e := range entries {
+							if !verified[e.Key] {
+								continue
+							}
+							if _, adding := newValues[e.Key]; adding {
+								continue
+							}
+							entry := e
+							get := os.Call("get", entry.Key)
+							check := js.FuncOf(func(js.Value, []js.Value) any {
+								guarded(func() {
+									v := get.Get("result")
+									if v.Type() != js.TypeString || recoveryHash(v.String()) != entry.EncodedHash {
+										abort()
+									}
+								})
+								return nil
+							})
+							retain(check)
+							get.Set("onsuccess", check)
+						}
+						for _, e := range remove {
+							os.Call("delete", e.Key)
+							os.Call("delete", e.Key+":reason")
+						}
+						for k, v := range newValues {
+							os.Call("put", v, k)
+						}
+						os.Call("put", encodedIndex, recoveryIndexKey)
+					})
 					return nil
-				}
-				for k := range present {
-					if !found[k] {
-						abort()
-						return nil
-					}
-				}
-				for _, condition := range live.Conditions {
-					k := condition
-					get := os.Call("get", k)
-					check := js.FuncOf(func(js.Value, []js.Value) any {
-						v := get.Get("result")
-						expected, have := live.Snapshot.EncodedRecord(k)
-						present := !v.IsUndefined() && !v.IsNull()
-						if present != have || (have && (v.Type() != js.TypeString || v.String() != expected)) {
-							abort()
-						}
-						return nil
-					})
-					retain(check)
-					get.Set("onsuccess", check)
-				}
-				// Verify deletion targets and every retained containment source,
-				// not just the index. Old-tab replacements invalidate the plan.
-				for _, e := range entries {
-					if !verified[e.Key] {
-						continue
-					}
-					if _, adding := newValues[e.Key]; adding {
-						continue
-					}
-					entry := e
-					get := os.Call("get", entry.Key)
-					check := js.FuncOf(func(js.Value, []js.Value) any {
-						v := get.Get("result")
-						if v.Type() != js.TypeString || recoveryHash(v.String()) != entry.EncodedHash {
-							abort()
-						}
-						return nil
-					})
-					retain(check)
-					get.Set("onsuccess", check)
-				}
-				for _, e := range remove {
-					os.Call("delete", e.Key)
-					os.Call("delete", e.Key+":reason")
-				}
-				for k, v := range newValues {
-					os.Call("put", v, k)
-				}
-				os.Call("put", encodedIndex, recoveryIndexKey)
-				return nil
+				})
+				retain(kf)
+				kr.Set("onsuccess", kf)
 			})
-			retain(kf)
-			kr.Set("onsuccess", kf)
 			return nil
 		})
 		retain(fn)

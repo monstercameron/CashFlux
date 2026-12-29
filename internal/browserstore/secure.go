@@ -360,14 +360,14 @@ func writeSecureBatchComparedContext(ctx context.Context, values, expected map[s
 		}
 		readRecordRequests(tx, keys, retain, fail, func(key string, value js.Value) bool {
 			if !active() {
-				tx.Call("abort")
+				abortTx(tx)
 				return false
 			}
 			u := byKey[key]
 			present := !value.IsUndefined() && !value.IsNull()
 			if (u.expected == nil && present) || (u.expected != nil && (!present || value.Type() != js.TypeString || value.String() != *u.expected)) {
 				fail(recordChangedAt(u.key, "encrypted prior-record comparison"))
-				tx.Call("abort")
+				abortTx(tx)
 				return false
 			}
 			if u.write {

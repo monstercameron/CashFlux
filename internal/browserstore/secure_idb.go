@@ -79,7 +79,7 @@ func (idbRecords) ReadAll() (records map[string]string, err error) {
 			defer func() {
 				if r := recover(); r != nil {
 					fail(jsPanicError("list protected records", r))
-					tx.Call("abort")
+					abortTx(tx)
 				}
 			}()
 			names := req.Get("result")
@@ -126,18 +126,18 @@ func mutateRecord(key string, value, expected *string) error {
 			defer func() {
 				if r := recover(); r != nil {
 					fail(jsPanicError("conditional record write", r))
-					tx.Call("abort")
+					abortTx(tx)
 				}
 			}()
 			if !active() {
-				tx.Call("abort")
+				abortTx(tx)
 				return nil
 			}
 			v := req.Get("result")
 			present := !v.IsUndefined() && !v.IsNull()
 			if (expected == nil && present) || (expected != nil && (!present || v.Type() != js.TypeString || v.String() != *expected)) {
 				fail(atrest.ErrRecordChanged)
-				tx.Call("abort")
+				abortTx(tx)
 				return nil
 			}
 			if value == nil {
@@ -150,6 +150,15 @@ func mutateRecord(key string, value, expected *string) error {
 		retain(fn)
 		req.Set("onsuccess", fn)
 	})
+}
+
+// abortTx aborts tx without panicking when the browser already finished or aborted it.
+func abortTx(tx js.Value) {
+	if !tx.Truthy() {
+		return
+	}
+	defer func() { _ = recover() }()
+	tx.Call("abort")
 }
 
 // transactionWaitLimit bounds missing browser completion events, including a

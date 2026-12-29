@@ -29,7 +29,7 @@ func readSecureBatchContext(ctx context.Context, keys []string) (map[string]stri
 				values[key] = value.String()
 			} else if !value.IsUndefined() && !value.IsNull() {
 				fail(fmt.Errorf("protected record %q has an invalid stored type", key))
-				tx.Call("abort")
+				abortTx(tx)
 				return false
 			}
 			return true

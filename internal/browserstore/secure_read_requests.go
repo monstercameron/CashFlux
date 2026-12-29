@@ -21,7 +21,7 @@ func readRecordRequests(tx js.Value, keys []string, retain func(js.Func), fail f
 		defer func() {
 			if r := recover(); r != nil {
 				fail(jsPanicError("read protected batch", r))
-				tx.Call("abort")
+				abortTx(tx)
 			}
 		}()
 		fn()
@@ -70,7 +70,7 @@ func readRecordRequests(tx js.Value, keys []string, retain func(js.Func), fail f
 			n, v := names.Get("result"), values.Get("result")
 			if n.Length() != v.Length() {
 				fail(fmt.Errorf("journal range %q returned mismatched keys and values", prefix))
-				tx.Call("abort")
+				abortTx(tx)
 				return
 			}
 			found := make(map[string]js.Value, n.Length())

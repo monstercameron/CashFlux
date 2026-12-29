@@ -426,3 +426,51 @@ func TestBOOTMigrationLateCompletionAfterDeadlineDoesNotPublishCache(t *testing.
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+func TestBOOTLateAbortThrowingInvalidStateDoesNotCrash(t *testing.T) {
+	initFixture(t)
+	put(t, "cashflux:boot-abort-throw", "original")
+	expected, present, err := (idbRecords{}).Read("cashflux:boot-abort-throw")
+	if err != nil || !present {
+		t.Fatalf("Read initial = (%q, %t, %v)", expected, present, err)
+	}
+	original := db
+	db = js.Global().Get("Function").New("db", `return new Proxy(db, {
+		get(target, key) {
+			if (key !== "transaction") return Reflect.get(target, key);
+			return (...args) => {
+				const tx = target.transaction(...args);
+				const origStep = tx._step.bind(tx);
+				let delayed = false;
+				tx._step = () => {
+					if (!delayed) {
+						delayed = true;
+						setTimeout(() => origStep(), 80);
+						return;
+					}
+					origStep();
+				};
+				tx.abort = () => {
+					throw new DOMException("Transaction is already finished", "InvalidStateError");
+				};
+				return tx;
+			};
+		}
+	});`).Invoke(original)
+	oldLimit := transactionWaitLimit
+	transactionWaitLimit = 30 * time.Millisecond
+	err = (idbRecords{}).Replace("cashflux:boot-abort-throw", "late-overwrite", &expected)
+	transactionWaitLimit = oldLimit
+	db = original
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Replace with throwing abort = %v, want DeadlineExceeded", err)
+	}
+	// Let the delayed onsuccess run after timeout: calling abortTx on the finished transaction
+	// must not panic the Wasm runtime.
+	time.Sleep(120 * time.Millisecond)
+	secureInitErr = nil
+	after, present, err := (idbRecords{}).Read("cashflux:boot-abort-throw")
+	if err != nil || !present || after != expected {
+		t.Fatalf("after throwing abort: got=%q want=%q err=%v", after, expected, err)
+	}
+}

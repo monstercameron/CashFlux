@@ -175,7 +175,7 @@ func readSecureSnapshot(ctx context.Context, keys, prefixes []string) (SecureSna
 					stored[key] = value.String()
 				} else {
 					fail(fmt.Errorf("protected record %q has an invalid stored type", key))
-					tx.Call("abort")
+					abortTx(tx)
 					return false
 				}
 				return true
