@@ -210,7 +210,7 @@ func accountOptions(ctx context.Context, choices []accounts.TransferChoice) []ki
 		name := accountName(ctx, choice.Name)
 		label := name
 		if choice.Balance != nil {
-			label = i18n.T(ctx, "web.accounts.move.option", design.Named("account", name), i18n.Str("amount", design.AmountText(*choice.Balance)))
+			label = i18n.T(ctx, "web.accounts.move.option", design.Named("account", name), i18n.Str("amount", debtBalance(ctx, choice.Debt, *choice.Balance, false, false)))
 		}
 		out[i] = kit.Option{Value: choice.AccountID, Label: kit.Lit(label), Group: kit.Msg("web.accounts.kind." + string(choice.Kind))}
 	}

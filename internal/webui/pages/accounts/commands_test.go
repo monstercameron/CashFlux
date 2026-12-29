@@ -351,3 +351,36 @@ func TestAnAddressChoosesTheKindOfANewAccount(t *testing.T) {
 		t.Fatalf("Kind select value for unknown kind = %q, want %q", got, "checking")
 	}
 }
+
+// Move money From/To choices describe debts in words ("you owe ...", "... in your favor") instead
+// of a raw minus sign, including Other-kind liabilities.
+func TestMoveMoneyChoicesSayDebtsInWords(t *testing.T) {
+	owed := card("owed", "Rewards Credit Card", 1_840_00)
+	credit := card("credit", "Travel Card", -200_00)
+	zero := card("zero", "Zero Card", 0)
+	otherDebt := card("other", "Family IOU", 350_00)
+	otherDebt.Type, otherDebt.CreditLimit = domain.TypeOther, usd(0)
+
+	app, api := household(t, checking(), owed, credit, zero, otherDebt)
+	s := open(t, app, api, "/accounts?open=transfer")
+	s.WaitFor("transfer form", has(s, "From", "To"))
+	var labels []string
+	for _, opt := range s.QueryAll(`[role="dialog"] option`) {
+		labels = append(labels, strings.TrimSpace(opt.Text()))
+	}
+	joined := strings.Join(labels, " | ")
+	for _, want := range []string{
+		"Everyday Checking ($2,431.18)",
+		"Rewards Credit Card (you owe $1,840)",
+		"Travel Card ($200 in your favor)",
+		"Zero Card ($0)",
+		"Family IOU (you owe $350)",
+	} {
+		if !slices.ContainsFunc(labels, func(got string) bool { return strings.Contains(got, want) }) {
+			t.Errorf("missing option %q in %q", want, joined)
+		}
+	}
+	if strings.Contains(joined, "−") {
+		t.Errorf("option showed a minus sign on a debt: %q", joined)
+	}
+}

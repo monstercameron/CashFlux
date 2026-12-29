@@ -54,10 +54,7 @@ func (l *line) draw(context.Context) h.Node {
 				return quiet(func(t *rx.Track) string {
 					check := l.check(t)
 					name := design.Named("account", accountName(ctx, check.Name))
-					if check.Side() == accounts.StillOwed {
-						return i18n.T(ctx, "web.accounts.check.now.owing", name, i18n.Str("amount", design.AmountText(check.Amount)))
-					}
-					return i18n.T(ctx, "web.accounts.check.now", name, i18n.Str("amount", stands(ctx, check)))
+					return i18n.T(ctx, "web.accounts.check.now", name, i18n.Str("amount", debtBalance(ctx, check.Debt, check.Shown, false, false)))
 				})
 			},
 			func(ctx context.Context) h.Node {
@@ -186,13 +183,7 @@ func (p *page) confirm(ctx context.Context, do *design.Command, ids []string, th
 
 // stands writes a balance without a minus where words can say it.
 func stands(ctx context.Context, check accounts.Check) string {
-	switch check.Side() {
-	case accounts.StillOwed:
-		return i18n.T(ctx, "web.accounts.check.owing", i18n.Str("amount", design.AmountText(check.Amount)))
-	case accounts.PaidTooMuch:
-		return i18n.T(ctx, "web.accounts.check.favoring", i18n.Str("amount", design.AmountText(check.Amount)))
-	}
-	return design.AmountText(check.Shown)
+	return debtBalance(ctx, check.Debt, check.Shown, true, false)
 }
 
 // had is the balance on record, and when somebody last said it is right.

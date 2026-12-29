@@ -1089,6 +1089,7 @@ type TransferChoice struct {
 AccountIDstring
 Namestring
 Kindaccountkind.Kind
+Debtbool
 Currencystring
 // Balance is nil when it cannot be worked out. Money owed is negative.
 Balance*money.Money

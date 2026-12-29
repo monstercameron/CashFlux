@@ -40,6 +40,31 @@ func unsignedDebt(debt bool, field string, amount *money.Money) error {
 	return nil
 }
 
+// debtBalance writes a ledger-signed balance (where debt owed is negative) in words instead of a
+// minus sign when debt is true: "You owe $1,840" (starts=true) or "you owe $1,840" (starts=false),
+// "$200 in your favor", or "$0". full keeps trailing cents for aligned lists and tables.
+func debtBalance(ctx context.Context, debt bool, balance money.Money, starts, full bool) string {
+	format := design.AmountText
+	if full {
+		format = design.FullAmount
+	}
+	if !debt {
+		return format(balance)
+	}
+	switch accounts.DebtSideOf(balance) {
+	case accounts.StillOwed:
+		key := "web.accounts.debt.owe"
+		if starts {
+			key = "web.accounts.check.owing"
+		}
+		return i18n.T(ctx, key, i18n.Str("amount", format(absMoney(balance))))
+	case accounts.PaidTooMuch:
+		return i18n.T(ctx, "web.accounts.check.favoring", i18n.Str("amount", format(balance)))
+	default:
+		return format(balance)
+	}
+}
+
 // debtInterest explains how many later loan months change interest and the resulting balance today.
 func debtInterest(ctx context.Context, months int, inFavor bool, amount money.Money) string {
 	key := "web.accounts.check.interest.owes"
