@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -273,10 +274,15 @@ func (s service) RemoveWithHistory(ctx context.Context, id string, stamp kernel.
 	})
 }
 
-// reverseCovers undoes the running-month (and later) legs of non-permanent Cover moves that involved id,
-// keeping past months untouched and keeping the running month balanced.
+// reverseCovers undoes every non-permanent Cover leg on remaining budgets whose period touches
+// the running month or later, keeping past-only periods untouched and the running month balanced.
 func reverseCovers(tx *kernel.Tx, id string, today time.Time) error {
 	month := dateutil.MonthStart(dateutil.DayStart(today))
+	prefs, err := kernelread.Preferences(tx)
+	if err != nil {
+		return err
+	}
+	weekStart, payday := prefs.WeekStartWeekday(), prefs.PayAnchor()
 	all, err := kernel.List(tx, kernel.Budgets)
 	if err != nil {
 		return err
@@ -288,7 +294,11 @@ func reverseCovers(tx *kernel.Tx, id string, today time.Time) error {
 		changed := false
 		for _, key := range slices.Sorted(maps.Keys(other.PeriodCovers)) {
 			start, err := time.Parse(time.DateOnly, key)
-			if err != nil || start.Before(month) {
+			if err != nil {
+				continue
+			}
+			_, end := budgeting.RangeOn(other, start, weekStart, payday)
+			if !end.After(month) {
 				continue
 			}
 			delta := other.PeriodCovers[key][id]
