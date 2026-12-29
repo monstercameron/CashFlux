@@ -117,6 +117,7 @@ type TransferChoice struct {
 	Name      string
 	Bank      string
 	Kind      accountkind.Kind
+	Currency  string
 	// Balance is nil when it cannot be worked out. Money owed is negative.
 	Balance *money.Money
 }
@@ -179,8 +180,8 @@ func (b *books) choices(fits func(domain.Account) bool) []TransferChoice {
 	})
 	var out []TransferChoice
 	for _, row := range rows {
-		if fits(b.accounts[row.AccountID]) {
-			out = append(out, TransferChoice{AccountID: row.AccountID, Name: row.Name, Bank: row.Bank, Kind: row.Kind, Balance: row.Amount})
+		if account := b.accounts[row.AccountID]; fits(account) {
+			out = append(out, TransferChoice{AccountID: account.ID, Name: account.Name, Bank: row.Bank, Kind: row.Kind, Currency: account.Currency, Balance: row.Amount})
 		}
 	}
 	return out

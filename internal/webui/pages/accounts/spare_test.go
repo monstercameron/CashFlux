@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 )
@@ -31,6 +32,22 @@ func TestARuleNeedsTwoAccountsThatFit(t *testing.T) {
 	app, api := household(t, checking(), asset("house", "Lake House", domain.TypeProperty, 300_000_00))
 	s := open(t, app, api, "/accounts?open=spare&rule=new")
 	s.WaitFor("the reason", has(s, "Add another account first", "A rule needs an account for cash"))
+}
+
+// The currency of a field came with the balance, so nothing could be typed for an account without one.
+func TestARuleForAnAccountWhoseBalanceIsNotKnown(t *testing.T) {
+	app, api := household(t, asset("huge", "Huge Account", domain.TypeChecking, 1<<63-1), savings())
+	app.Broken("a balance beyond counting", integrity.CheckBalance)
+	spend(t, app, "More", "huge", 1, 3)
+	s := open(t, app, api, "/accounts?open=spare&rule=new")
+	s.Field("Account").Change("huge")
+	enter(s, "Keep in it", "1,000")
+	s.Field("Move the rest to").Change("savings")
+	s.Press("button", "Add rule")
+	s.WaitFor("the message", has(s, "Rule added"))
+	if rules := kerneltest.All(t, app.Fixture, kernel.SweepRules); len(rules) != 1 || rules[0].KeepMinor != 1_000_00 {
+		t.Errorf("rules %+v", rules)
+	}
 }
 
 func TestAnOverdrawnAccountComesBeforeSpareMoney(t *testing.T) {

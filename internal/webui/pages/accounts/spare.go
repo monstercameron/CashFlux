@@ -4,7 +4,6 @@ package accounts
 
 import (
 	"context"
-	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -187,11 +186,12 @@ func ruleFields(ctx context.Context, m *validate.TypedForm[accounts.SweepDraft],
 
 // currencyIn is the currency of an account among the choices, or "" while none is chosen.
 func currencyIn(choices []accounts.TransferChoice, accountID string) string {
-	i := slices.IndexFunc(choices, func(c accounts.TransferChoice) bool { return c.AccountID == accountID })
-	if i < 0 || choices[i].Balance == nil {
-		return ""
+	for _, choice := range choices {
+		if choice.AccountID == accountID {
+			return choice.Currency
+		}
 	}
-	return choices[i].Balance.Currency
+	return ""
 }
 
 // accountOptions are the accounts by kind, each with what it holds.
