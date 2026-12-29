@@ -123,18 +123,15 @@ func TestALineKeepsItsPlaceWhenItIsConfirmed(t *testing.T) {
 	s := open(t, app, api, "/accounts?open=confirm")
 	inOrder := func() bool {
 		text := s.Text()
-		text = text[strings.LastIndex(text, "Confirmed lately"):]
-		return strings.Index(text, "Rainy Day Savings") < strings.Index(text, "Everyday Checking")
+		text = text[max(0, strings.LastIndex(text, "Confirmed lately")):]
+		first, second := strings.Index(text, "Rainy Day Savings"), strings.Index(text, "Everyday Checking")
+		return 0 <= first && first < second
 	}
-	if !inOrder() {
-		t.Fatal("the balance that waits longest is not the first")
-	}
+	s.WaitFor("the balance that waits longest to be the first", inOrder)
 	s.Press("button", "Rainy Day Savings is still right")
 	s.WaitFor("the line to close", has(s, "Rainy Day Savings: now $9,310"))
 	s.WaitFor("the message", has(s, "1 balance confirmed"))
-	if !inOrder() {
-		t.Error("the line that was confirmed moved away")
-	}
+	s.WaitFor("the line that was confirmed to be where it was", inOrder)
 }
 
 // The list named the bank of each account, or said that there is none, only when some account has a bank.
@@ -261,9 +258,14 @@ func TestWhatStaysUnexplainedIsSaid(t *testing.T) {
 
 func leadsTo(t *testing.T, s *webuitest.Screen, control, want string) {
 	t.Helper()
-	if got, _ := s.QueryAll(control)[0].Attr("href"); got != want {
-		t.Errorf("%s leads to %q, want %q", control, got, want)
-	}
+	s.WaitFor(control+" to lead to "+want, func() bool {
+		found := s.QueryAll(control)
+		if len(found) == 0 {
+			return false
+		}
+		got, _ := found[0].Attr("href")
+		return got == want
+	})
 }
 
 // Both ways out are about the days of the statement. They led to the transactions of this month and to a new one of

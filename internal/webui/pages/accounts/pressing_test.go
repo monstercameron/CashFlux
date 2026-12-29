@@ -41,13 +41,17 @@ func TestPressingSaveAgainSavesOnce(t *testing.T) {
 			for _, typed := range form.fill {
 				enter(s, typed[0], typed[1])
 			}
-			buttons := s.QueryAll(`[role="dialog"] button`)
-			save := slices.IndexFunc(buttons, func(b *testkit.TestEl) bool { return strings.TrimSpace(b.Text()) == form.press })
-			if save < 0 {
-				t.Fatalf("there is no %q", form.press)
-			}
+			var save *testkit.TestEl
+			s.WaitFor("the button "+form.press, func() bool {
+				buttons := s.QueryAll(`[role="dialog"] button`)
+				i := slices.IndexFunc(buttons, func(b *testkit.TestEl) bool { return strings.TrimSpace(b.Text()) == form.press })
+				if i >= 0 {
+					save = buttons[i]
+				}
+				return i >= 0
+			})
 			for range 3 {
-				buttons[save].Click()
+				save.Click()
 			}
 			done := func() []auditlog.Entry { return kerneltest.All(t, app.Fixture, kernel.History) }
 			s.WaitFor("it to be saved", func() bool { return len(done()) > 0 })

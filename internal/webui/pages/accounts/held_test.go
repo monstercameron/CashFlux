@@ -78,6 +78,7 @@ func TestAMissingRateIsExplainedOnce(t *testing.T) {
 				s.WaitFor(want, has(s, want))
 			}
 			for _, want := range c.once {
+				s.WaitFor(want, has(s, want))
 				if n := strings.Count(s.Text(), want); n != 1 {
 					t.Errorf("%q is there %d times: %s", want, n, s.Text())
 				}
