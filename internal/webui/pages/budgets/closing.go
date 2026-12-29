@@ -229,6 +229,7 @@ func (p *plan) leftGoal(ctx context.Context, open rx.Getter[record]) h.Node {
 			}
 			return ""
 		},
+		Done: kit.Msg("web.budgets.rules.saved"),
 		Save: func(ctx context.Context, id string) (kernel.Receipt, error) {
 			return p.area.SetLeftoverRule(ctx, ruleFor(now(rx.Untracked()), id))
 		},

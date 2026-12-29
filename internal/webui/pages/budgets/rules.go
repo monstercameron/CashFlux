@@ -214,6 +214,7 @@ func (p *plan) classes(ctx context.Context) h.Node {
 						category := item.Peek() // its key has everything but the class
 						saved := design.NewSaved(ctx, design.SavedOpts[string]{
 							Value: func(t *rx.Track) string { return string(item.Get(t).Class) },
+							Done:  kit.Msg("web.budgets.rules.saved"),
 							Save: func(ctx context.Context, class string) (kernel.Receipt, error) {
 								return p.area.Classify(ctx, map[string]budgets.Class{category.ID: budgets.Class(class)})
 							},
