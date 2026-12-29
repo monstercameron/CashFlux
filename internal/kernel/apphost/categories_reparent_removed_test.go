@@ -65,7 +65,7 @@ func TestEditReparentWarnsEndedBudget(t *testing.T) {
 	}
 }
 
-func TestMergeCategoryWithRemovedSpreadBillLeavesTargetPastMonths(t *testing.T) {
+func TestMergeCategoryWithRemovedSpreadBillWarnsTargetPastMonths(t *testing.T) {
 	ctx := t.Context()
 	w := newCatMergeWorld(t, catTestDay(2026, 12, 20))
 	sep := catTestDay(2026, 9, 1)
@@ -104,11 +104,12 @@ func TestMergeCategoryWithRemovedSpreadBillLeavesTargetPastMonths(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !eff.Nothing {
-		t.Fatalf("TryMerge.Nothing = false, want true (removed bill is ignored)")
+	if eff.Nothing {
+		t.Fatalf("TryMerge.Nothing = true, want false when removed spread bill changes Car past months")
 	}
-	if len(eff.Earlier) != 0 {
-		t.Fatalf("TryMerge.Earlier = %+v, want empty", eff.Earlier)
+	if len(eff.Earlier) != 1 || eff.Earlier[0].Name != "Car" || !eff.Earlier[0].Month.Equal(novStart) ||
+		eff.Earlier[0].Before != money.New(80_00, "USD") || eff.Earlier[0].After.Amount <= eff.Earlier[0].Before.Amount {
+		t.Fatalf("TryMerge.Earlier = %+v, want Car %v warning above $80", eff.Earlier, novStart)
 	}
 
 	merged, err := w.h.Categories.Merge(ctx, ask)
@@ -117,14 +118,17 @@ func TestMergeCategoryWithRemovedSpreadBillLeavesTargetPastMonths(t *testing.T) 
 	}
 
 	line := w.budgetLine("b", novStart)
-	if line == nil || line.Gone().Amount != 80_00 {
-		t.Fatalf("car Nov spent after merging ins with removed spread bill = %+v, want 8000", line)
+	if line == nil || line.Gone() != eff.Earlier[0].After {
+		t.Fatalf("car Nov spent after merge = %+v, want %v (matching TryMerge.Earlier)", line, eff.Earlier[0].After)
 	}
 
-	// Verify Undo and Redo succeed cleanly even though removed bill y still names ins.
+	// Verify Undo and Redo succeed cleanly and restore the pre-merge budget figure.
 	undo, err := w.h.Kernel.Undo(ctx, merged.Receipt)
 	if err != nil {
 		t.Fatalf("Undo: %v", err)
+	}
+	if line := w.budgetLine("b", novStart); line == nil || line.Gone().Amount != 80_00 {
+		t.Fatalf("car Nov spent after Undo = %+v, want 8000", line)
 	}
 	if _, err := w.h.Kernel.Undo(ctx, undo); err != nil {
 		t.Fatalf("Redo: %v", err)

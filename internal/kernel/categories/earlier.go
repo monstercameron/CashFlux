@@ -102,14 +102,11 @@ func (m *merging) afterMergeTxns() []domain.Transaction {
 	return out
 }
 
-// afterMergeRecurring returns a copy of recurring bills with the merged category replaced on live
-// bills (including history). Removed bills stay on their original category.
+// afterMergeRecurring returns a copy of recurring bills with the merged category replaced,
+// including history and removed bills so past-month budget impact matches Merge.
 func (m *merging) afterMergeRecurring(all []domain.Recurring) []domain.Recurring {
 	out := slices.Clone(all)
 	for i, r := range out {
-		if !r.RemovedOn.IsZero() {
-			continue
-		}
 		if next, changed := moveRemovedBillCategory(r, m.from.ID, m.into.ID); changed {
 			out[i] = next
 		}

@@ -246,8 +246,9 @@ func movesOf[T any](b *books, all []T, from, to string, put func(*kernel.Tx, T) 
 	return out, nil
 }
 
-// billRecords hides soft-removed bills from category usage and leaves them on their category when
-// merging or deleting without a replacement so past-month budget figures stay intact.
+// billRecords hides soft-removed bills from category usage and leaves them alone when a category is
+// deleted without a replacement so past-month budget figures stay intact. On a merge they move with
+// the category so the merged budget keeps its past months.
 type billRecords struct{ records[domain.Recurring] }
 
 func (p billRecords) uses(b *books, add func([]string, Use)) error {
@@ -275,8 +276,7 @@ func (p billRecords) moves(b *books, from, to string) ([]write, error) {
 		return nil, err
 	}
 	if to != "" {
-		live := slices.DeleteFunc(slices.Clone(all), func(v domain.Recurring) bool { return !v.RemovedOn.IsZero() })
-		return movesOf(b, live, from, to, func(tx *kernel.Tx, next domain.Recurring) error { return kernel.Put(tx, p.from, next) })
+		return movesOf(b, all, from, to, func(tx *kernel.Tx, next domain.Recurring) error { return kernel.Put(tx, p.from, next) })
 	}
 	parent, err := survivingParent(b, from)
 	if err != nil {

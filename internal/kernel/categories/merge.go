@@ -226,6 +226,9 @@ func (m *merging) effects() (Effects, error) {
 	if out.Earlier, err = m.earlier(); err != nil {
 		return Effects{}, err
 	}
+	if len(out.Earlier) > 0 {
+		out.Nothing = false
+	}
 	out.Tax, err = m.shift(map[string]bool{m.from.ID: deducts(m.from)}, map[string]bool{m.from.ID: deducts(m.into)})
 	return out, err
 }
