@@ -31,5 +31,6 @@ var heldCopy = i18n.Catalog{Messages: map[string]string{
 	"web.accounts.held.doubt":             "Striped, because the balance needs confirming: {accounts}.",
 	"web.accounts.held.doubts":            "Striped parts are balances that need confirming.",
 	"web.accounts.held.noRate":            "Not in the picture, because there is no exchange rate: {accounts}.",
+	"web.accounts.held.noRate.short":      "Not in the picture: {accounts}.",
 	"web.accounts.held.leftOut":           "Not in the picture, because you keep it out of the totals: {accounts}.",
 }}

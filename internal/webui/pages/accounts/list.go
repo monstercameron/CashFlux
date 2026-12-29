@@ -220,7 +220,8 @@ func (p *page) nothing(ctx context.Context, now shape) h.Node {
 func (p *page) side(ctx context.Context, s rx.Getter[sheet], side rx.Getter[accounts.Side]) h.Node {
 	o := design.RowsOpts{
 		Label: kit.Msg("web.accounts.title"), OnFold: p.fold, Pointed: p.pointed,
-		Groups: func(t *rx.Track) []design.Group { return p.groups(ctx, s(t), side(t)) },
+		Groups:      func(t *rx.Track) []design.Group { return p.groups(ctx, s(t), side(t)) },
+		MissingSaid: func(t *rx.Track) bool { return s(t).saysRates(ctx) },
 	}
 	if kind := side(rx.Untracked()).Kind; kind != accounts.Everything {
 		o.Title = kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, "web.accounts."+string(kind)+whose(s(t))) })

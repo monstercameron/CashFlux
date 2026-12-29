@@ -11,10 +11,11 @@ var copyLists = i18n.Catalog{
 		"web.smart.import":    "Reads your bank statement with Smart+",
 		"web.budget.everyday": "Everyday spending",
 
-		"web.row.more":   "More for {name}",
-		"web.row.share":  "{name}, {percent}%",
-		"web.rows.fewer": "Show fewer",
-		"web.table.more": "More",
+		"web.row.more":     "More for {name}",
+		"web.row.share":    "{name}, {percent}%",
+		"web.rows.fewer":   "Show fewer",
+		"web.rows.without": "Without {currencies}",
+		"web.table.more":   "More",
 
 		"web.pager.shown": "{first} to {last} of {count}",
 		"web.pager.size":  "{count} per page",

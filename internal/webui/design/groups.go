@@ -110,7 +110,7 @@ func groupHead(ctx context.Context, o RowsOpts, group rx.Read[Group], id string)
 	return h.Div(groupHeadStyle.Sheet(), h.BindAttr("data-alone", alone), box,
 		h.Div(groupTopStyle.Sheet(), beside, groupLevel(o)(heading...),
 			optionalAction(func(t *rx.Track) *widgets.Action { return group.Get(t).Action }, func(t *rx.Track) kit.Text { return group.Get(t).ActionLabel }, h.Group(groupActionStyle.Sheet(), beside))),
-		headTotal(func(t *rx.Track) *kernel.Total { return group.Get(t).Total }, func(t *rx.Track) string { return group.Get(t).Note }))
+		headTotal(o, func(t *rx.Track) *kernel.Total { return group.Get(t).Total }, func(t *rx.Track) string { return group.Get(t).Note }))
 }
 
 // groupLevel keeps the headings of a page without gaps.

@@ -11,6 +11,7 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/a11y"
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -108,7 +109,10 @@ type RowsOpts struct {
 	Title kit.Text
 	// Total is the sum of the list, beside its title.
 	Total rx.Getter[*kernel.Total]
-	Rows  rx.Getter[[]Row]
+	// MissingSaid says that the page tells elsewhere why a sum leaves out a currency, so that the sums of the
+	// headings only name it: "Without CHF".
+	MissingSaid rx.Getter[bool]
+	Rows        rx.Getter[[]Row]
 	// Groups are used instead of Rows when the list has parts. OnFold lets people fold them; the
 	// page keeps which ones are. It gets the id of a row when that has rows of its own. Nil:
 	// nothing folds.
@@ -267,12 +271,12 @@ func listHead(ctx context.Context, o RowsOpts, id string, plain h.Item) h.Node {
 	if o.Total == nil {
 		return title
 	}
-	return h.Fragment(title, headTotal(o.Total, rx.Const("")))
+	return h.Fragment(title, headTotal(o, o.Total, rx.Const("")))
 }
 
 // headTotal is the amount of a heading, and under the heading its note and which currencies the
 // amount leaves out.
-func headTotal(total rx.Getter[*kernel.Total], note rx.Getter[string]) h.Node {
+func headTotal(o RowsOpts, total rx.Getter[*kernel.Total], note rx.Getter[string]) h.Node {
 	return h.Key(func(t *rx.Track) string { return totalKey(total(t)) }, func(ctx context.Context, _ string) h.Node {
 		lines := []h.Item{headLines.Sheet(), h.Data("lines", ""), h.If(func(t *rx.Track) bool { return note(t) != "" }, func(context.Context) h.Node {
 			return h.Span(factStyle.Sheet(), h.Text(note))
@@ -282,7 +286,14 @@ func headTotal(total rx.Getter[*kernel.Total], note rx.Getter[string]) h.Node {
 			return h.Div(lines...)
 		}
 		if len(now.Missing) > 0 {
-			lines = append(lines, h.Span(factStyle.Sheet(), LiveText(ctx, func() string { return missingText(ctx, now) }).Node(ctx)))
+			language := Tongue(ctx)
+			lines = append(lines, h.Span(factStyle.Sheet(), h.Text(func(t *rx.Track) string {
+				language(t)
+				if o.MissingSaid != nil && o.MissingSaid(t) {
+					return i18n.T(ctx, "web.rows.without", i18n.Str("currencies", Listed(ctx, now.Missing)))
+				}
+				return missingText(ctx, now)
+			})))
 		}
 		return h.Fragment(h.Div(rowEndStyle.Sheet(), Amount(ctx, AmountOpts{Value: now.Amount})), h.Div(lines...))
 	})

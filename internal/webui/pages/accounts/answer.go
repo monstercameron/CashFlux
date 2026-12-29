@@ -4,6 +4,7 @@ package accounts
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -24,7 +25,7 @@ func opening(ctx context.Context, s sheet) *design.Opening {
 	}
 	answer, missing := standing(ctx, s)
 	if len(missing) > 0 {
-		answer = append(answer, design.Say("web.accounts.answer.partial", design.Word("currencies", design.Listed(ctx, missing))))
+		answer = append(answer, design.Say("web.accounts.answer.partial"+s.asksForRates(), design.Word("currencies", design.Listed(ctx, missing))))
 	}
 	if len(s.Opening.Unknown) > 0 {
 		answer = append(answer, design.Say("web.accounts.answer.unknown", design.Word("accounts", design.Listed(ctx, s.Opening.Unknown))))
@@ -57,7 +58,7 @@ func standing(ctx context.Context, s sheet) (answer []design.Sentence, missing [
 	}
 	switch o.Case {
 	case accounts.NoRates:
-		return []design.Sentence{design.Say("web.accounts.answer.noRate", design.Word("currencies", design.Listed(ctx, rateless(o))))}, nil
+		return []design.Sentence{design.Say("web.accounts.answer.noRate"+s.asksForRates(), design.Word("currencies", design.Listed(ctx, rateless(o))))}, nil
 	case accounts.OneOverdrawn:
 		answer = append(answer, design.Say("web.accounts.standing.overdrawn",
 			design.Word("account", o.Account), design.Figure("amount", design.AmountText(o.Short), design.Bad)))
@@ -95,8 +96,23 @@ func (s sheet) member() string {
 	return ""
 }
 
-// rateless are the currencies that have no exchange rate, when no amount has one.
+// rateless are the currencies that have no exchange rate.
 func rateless(o accounts.Opening) []string { return design.Together(o.Owned.Missing, o.Owed.Missing) }
+
+// asksForRates is the end of the key of a sentence that only names what is left out, because a warning on the page says
+// why and leads to the exchange rates. Without that warning, as for somebody who can only look, the sentence says it.
+func (s sheet) asksForRates() string {
+	if slices.ContainsFunc(s.Concerns, func(c accounts.Concern) bool { return c.Kind == accounts.NoRate }) {
+		return ".short"
+	}
+	return ""
+}
+
+// saysRates reports that the page says above its lists why amounts are left out.
+func (s sheet) saysRates(ctx context.Context) bool {
+	_, said := standing(ctx, s)
+	return s.asksForRates() != "" || s.Opening.Case == accounts.NoRates || len(said) == len(rateless(s.Opening))
+}
 
 // freshness is the second sentence. An overdrawn account comes before it: its own sentences say what
 // matters today.
