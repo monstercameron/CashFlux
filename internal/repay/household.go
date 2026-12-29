@@ -52,8 +52,10 @@ type Household struct {
 	Rates currency.Rates
 	// Categories are the names of the categories by id. With the words of an entry they say what is interest on a card.
 	Categories map[string]string
-	cache      *purchasesCache
-	tried      []planned // what the app books, in a household that only tries it out
+	// Past has what was before a bill stopped. Only Given asks for it.
+	Past  Past
+	cache *purchasesCache
+	tried []planned // what the app books, in a household that only tries it out
 }
 
 type purchasesKey struct {

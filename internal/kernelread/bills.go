@@ -42,6 +42,15 @@ func RecurringWithRemoved(r kernel.Reader) ([]domain.Recurring, error) {
 	return cancelwatch.Mark(items, cancelled), nil
 }
 
+// removedBills returns those that somebody removed.
+func removedBills(r kernel.Reader) ([]domain.Recurring, error) {
+	items, err := RecurringWithRemoved(r)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(items, func(item domain.Recurring) bool { return item.RemovedOn.IsZero() }), nil
+}
+
 // DueDates knows which due dates of bills are dealt with.
 type DueDates struct {
 	// booked reports whether there is a value under a key that remembers a booking, and payment returns an entry.

@@ -122,6 +122,10 @@ func readDebts(r kernel.Reader, now time.Time, accounts []domain.Account, all []
 	}
 	d.bills.Accounts, d.bills.Lent = repay.WithBills(d.InUse, items, d.Rates)
 	d.bills.Items = items
+	d.bills.Past.Accounts = d.InUse
+	if d.bills.Past.Removed, err = removedBills(r); err != nil {
+		return nil, err
+	}
 	d.items = items
 	d.bills.TakenBack = takenBack(r)
 	if d.dueDates, err = readDueDatesWithLinks(r, links); err != nil {

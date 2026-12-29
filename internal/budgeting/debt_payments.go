@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountkind"
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -129,7 +130,7 @@ func (d debtBill) paidTo(budget domain.Budget, bill domain.Recurring, owed int64
 		if err != nil {
 			return 0, 0, err
 		}
-		if d.payers[to].ID != bill.ID || !ownsTransactionScope(budget, t) {
+		if to < 0 || d.payers[to].ID != bill.ID || !ownsTransactionScope(budget, t) {
 			continue
 		}
 		converted, err := rates.Convert(full, code)
@@ -185,10 +186,18 @@ func givenTo(budget domain.Budget, bill domain.Recurring, posted []domain.Transa
 	return total, beyond, nil
 }
 
-// payerOf returns the index of the bill that a transfer pays and takes it off what is missing for that one.
+// payerOf returns the index of the bill that a transfer pays and takes it off what is missing for that one. It is one of those
+// that ran on that day, and -1 when all of them had stopped.
 func (d debtBill) payerOf(full money.Money, day time.Time, missing []int64, rates currency.Rates) (int, error) {
-	fits, open := -1, -1
+	fits, open, first := -1, -1, -1
+	ran := bills.RanOn(d.payers, day)
 	for i, payer := range d.payers {
+		if !slices.ContainsFunc(ran, func(bill domain.Recurring) bool { return bill.ID == payer.ID }) {
+			continue
+		}
+		if first < 0 {
+			first = i
+		}
 		if missing[i] <= 0 {
 			continue
 		}
@@ -200,9 +209,14 @@ func (d debtBill) payerOf(full money.Money, day time.Time, missing []int64, rate
 			fits = i
 		}
 	}
-	to := max(open, 0)
+	to := first
 	if fits >= 0 {
 		to = fits
+	} else if open >= 0 {
+		to = open
+	}
+	if to < 0 {
+		return to, nil
 	}
 	paid, known, _, err := rates.ConvertOn(full, d.payers[to].Amount.Currency, day)
 	if err == nil && known {

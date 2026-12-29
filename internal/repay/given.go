@@ -95,15 +95,18 @@ type billPart struct {
 // for what was bought with the card, and on a loan for its largest bill. When a card with a bill of its own pays the bill of another debt, the bill has moved to
 // that card, where it is the oldest open one: what is paid there beyond the card's own bills pays it. See
 // CashFlux.BillParts in formal/lean.
+//
+// A payment is for the bills that there were on its day, also when they have stopped since.
 func (h Household) Given() (map[string]Given, error) {
 	var all []inflow
-	paying := map[string][]domain.Recurring{}
+	owes := map[string]lender{}
 	for _, debt := range h.Accounts {
 		if !debt.IsLiability() {
 			continue
 		}
-		paying[debt.ID] = h.payingBills(debt)
-		list, err := h.inflows(debt, paying[debt.ID])
+		runs := h.runsOf(debt)
+		owes[debt.ID] = lenderOf(runs)
+		list, err := runInflows(runs)
 		if err != nil {
 			return nil, err
 		}
@@ -114,17 +117,8 @@ func (h Household) Given() (map[string]Given, error) {
 		all[i].left, all[i].known = leaving(all[i])
 	}
 	inOrder(all)
-	owes := map[string]lender{}
-	for _, debt := range h.Accounts {
-		if debt.IsLiability() {
-			owes[debt.ID] = lender{billed: slices.ContainsFunc(paying[debt.ID], func(item domain.Recurring) bool { return item.CategoryID != "" })}
-		}
-	}
 	return givenBy(all, owes)
 }
-
-// lender is a debt that can pay another one. billed says that it has a bill itself that is in a budget.
-type lender struct{ billed bool }
 
 // givenBy goes through payments in their order and says what each did in the end, once a card also gets back what it lent. What it paid of
 // the bills of its own debt is known already. See CashFlux.BillParts.lentDays.
@@ -140,7 +134,7 @@ func givenBy(all []inflow, owes map[string]lender) (map[string]Given, error) {
 		}
 		left := x.left
 		from, isDebt := owes[left.AccountID]
-		later := from.billed
+		later := from.billedOn(x.day)
 		if isDebt {
 			size, err := money.MulDiv(sizeOf(left.Amount), x.asked(later), x.came, money.RoundHalfAwayFromZero)
 			if err != nil {
