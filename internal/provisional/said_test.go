@@ -182,3 +182,48 @@ func TestHoldTakesADamagedList(t *testing.T) {
 		}
 	}
 }
+
+// Hold goes through the entries once for all days. Each day has what adding up everything anew for it gives: what was
+// said, and what was typed for the day since then on top.
+func TestHoldAddsUpEachDayOnce(t *testing.T) {
+	random := rand.New(rand.NewPCG(11, 13))
+	sources := []domain.TxnSource{domain.TxnSourceManual, domain.TxnSourceImported}
+	for range 300 {
+		account := bank(int64(random.IntN(5000)))
+		var rows []domain.Transaction
+		for i := range random.IntN(30) {
+			row := entry(string(rune('A'+i)), 1+random.IntN(9), int64(random.IntN(2000))-1000, sources[random.IntN(2)])
+			row.Date = row.Date.Add(time.Duration(random.IntN(24)) * time.Hour)
+			if random.IntN(10) == 0 {
+				row.Amount.Currency = "EUR" // it is in no balance
+			}
+			rows = append(rows, row)
+		}
+		var list []domain.SaidBalance
+		for range random.IntN(6) {
+			s := said(1+random.IntN(9), int64(random.IntN(2000))-1000)
+			if random.IntN(2) == 0 {
+				s.Entered = new(int64(random.IntN(300)))
+			}
+			list = With(list, s)
+		}
+		given := slices.Clone(rows)
+		after := held(t, account, list, rows)
+		if !slices.EqualFunc(given, rows, func(a, b domain.Transaction) bool { return a.ID == b.ID }) {
+			t.Fatal("the entries that were given are in another order now")
+		}
+		for _, s := range list {
+			want := s.Minor
+			if s.Entered != nil {
+				typed, err := enteredOn(account, rows, s.Day)
+				if err != nil {
+					t.Fatal(err)
+				}
+				want += typed - *s.Entered
+			}
+			if through, err := ledger.BalanceThrough(account, after, s.Day); err != nil || through.Amount != want {
+				t.Fatalf("%v holds %v, want %d, %v", s.Day, through, want, err)
+			}
+		}
+	}
+}

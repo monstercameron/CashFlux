@@ -121,16 +121,30 @@ func Hold(account domain.Account, said []domain.SaidBalance, rows []domain.Trans
 			plain = append(plain, row)
 		}
 	}
+	slices.SortStableFunc(plain, func(a, b domain.Transaction) int {
+		return dateutil.CalendarDayUTC(a.Date).Compare(dateutil.CalendarDayUTC(b.Date))
+	})
 	corrections := map[time.Time][]domain.Transaction{}
 	for _, row := range Of(account.ID, rows) {
 		day := dateutil.CalendarDayUTC(row.Date)
 		corrections[day] = append(corrections[day], row)
 	}
 	convention, booked := reconcile.ConventionFor(account), int64(0)
+	through := account // as its opening balance it has what the entries up to the day before give
 	var out []Correction
 	for _, s := range inOrder(said) {
 		day := dateutil.CalendarDayUTC(s.Day)
-		amount, err := missing(account, plain, s, convention, booked)
+		since := plain
+		if next := slices.IndexFunc(plain, func(row domain.Transaction) bool { return dateutil.CalendarDayUTC(row.Date).After(day) }); next >= 0 {
+			since = plain[:next]
+		}
+		plain = plain[len(since):]
+		recorded, err := ledger.Balance(through, since)
+		if err != nil {
+			return nil, fmt.Errorf("provisional: the balance of %s on %s: %w", account.ID, day.Format(time.DateOnly), err)
+		}
+		through.OpeningBalance = recorded
+		amount, err := missing(account, recorded.Amount, since, s, convention, booked)
 		if err == nil {
 			booked, err = money.Add(booked, amount)
 		}
@@ -165,20 +179,17 @@ func sumsTo(rows []domain.Transaction, want money.Money) bool {
 	return sum == want
 }
 
-// missing is what the correction of a day has to be. booked is what the earlier ones come to.
-func missing(account domain.Account, plain []domain.Transaction, s domain.SaidBalance, convention reconcile.Convention, booked int64) (int64, error) {
-	recorded, err := ledger.BalanceThrough(account, plain, s.Day)
-	if err != nil {
-		return 0, err
-	}
-	amount, err := reconcile.Correction(recorded.Amount, s.Minor, convention)
+// missing is what the correction of a day has to be. recorded is what the entries up to the day give, since those that
+// came after the last day before it, and booked what the earlier corrections come to.
+func missing(account domain.Account, recorded int64, since []domain.Transaction, s domain.SaidBalance, convention reconcile.Convention, booked int64) (int64, error) {
+	amount, err := reconcile.Correction(recorded, s.Minor, convention)
 	if err == nil {
 		amount, err = money.Sub(amount, booked)
 	}
 	if err != nil || s.Entered == nil {
 		return amount, err
 	}
-	entered, err := enteredOn(account, plain, s.Day)
+	entered, err := enteredOn(account, since, s.Day)
 	if err == nil {
 		entered, err = money.Sub(entered, *s.Entered)
 	}
