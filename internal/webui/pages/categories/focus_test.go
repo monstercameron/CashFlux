@@ -61,3 +61,21 @@ func TestDeleteFocusesNextRowTitle(t *testing.T) {
 	s.WaitFor("Pets deleted", func() bool { return len(told(f, &f.removed)) == 1 })
 	s.WaitFor("focus on next row title", func() bool { return focusedText(s) == "Skiing in Switzerland" })
 }
+
+func TestSearchChangeDropsPendingRowFocus(t *testing.T) {
+	f := examples()
+	s := open(t, f, "/categories?q=zzz")
+	s.WaitFor("no match", has(s, "No category is called “zzz”"))
+	s.Press("button", "Add category")
+	s.WaitFor("add form", has(s, "Add category"))
+	s.Fill("Name", "Groceries")
+	press(s, "Add category")
+	s.WaitFor("drawer closed", func() bool { return len(s.QueryAll("form")) == 0 })
+
+	s.Router().Navigate("/categories?q=gro")
+	s.WaitFor("search shows Groceries", has(s, "Groceries"))
+	s.Flush()
+	if got := focusedText(s); got == "Groceries" {
+		t.Fatalf("pending focus from earlier add stole focus after search changed: focused %q", got)
+	}
+}

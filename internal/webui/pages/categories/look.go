@@ -195,6 +195,7 @@ func (p *page) leaveAndUnfold(ids []string) {
 
 func (p *page) focusRow(id string) {
 	if id != "" {
+		p.focusSearch.Set(strings.TrimSpace(viewAt(p.rc)(rx.Untracked()).Search))
 		p.focusID.Set(id)
 	}
 }
@@ -203,6 +204,10 @@ func (p *page) watchFocus(ctx context.Context) {
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		target := p.focusID.Get(t)
 		if target == "" || panelAt(p.rc)(t).open() {
+			return
+		}
+		if strings.TrimSpace(viewAt(p.rc)(t).Search) != p.focusSearch.Peek() {
+			p.focusID.Set("")
 			return
 		}
 		if _, ok := p.data.Get(t); !ok {

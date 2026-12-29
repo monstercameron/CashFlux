@@ -39,12 +39,13 @@ type page struct {
 	loadedSearch *rx.Signal[string]
 	listRef      *h.ElRef
 	focusID      *rx.Signal[string]
+	focusSearch  *rx.Signal[string]
 }
 
 // Page returns the page on the categories area.
 func Page(area categories.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		p := &page{area: area, rc: rc, do: design.NewCommand(ctx), phone: observers.MatchMedia(ctx, ds.BelowMD), loadedSearch: rx.New(""), listRef: &h.ElRef{}, focusID: rx.New("")}
+		p := &page{area: area, rc: rc, do: design.NewCommand(ctx), phone: observers.MatchMedia(ctx, ds.BelowMD), loadedSearch: rx.New(""), listRef: &h.ElRef{}, focusID: rx.New(""), focusSearch: rx.New("")}
 		p.unfoldAt = rx.New(unfoldedParam(rc.Location(rx.Untracked()).RawQuery))
 		rx.WatchSync(ctx, func(t *rx.Track) {
 			p.unfoldAt.Set(unfoldedParam(rc.Location(t).RawQuery))
