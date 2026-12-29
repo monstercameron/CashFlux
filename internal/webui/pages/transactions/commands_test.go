@@ -12,9 +12,12 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/testkit"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/rules"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/transactions"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
@@ -293,5 +296,66 @@ func TestAccountSelectWithManyAccountsHasNoChooseOne(t *testing.T) {
 		if strings.TrimSpace(opt.Text()) == "Choose one" {
 			t.Errorf("unexpected redundant 'Choose one' option on preselected Account select")
 		}
+	}
+}
+
+type heldCategorize struct {
+	transactions.API
+	entered chan struct{}
+	release chan struct{}
+	calls   chan transactions.Categorized
+}
+
+func (h *heldCategorize) Categorize(ctx context.Context, c transactions.Categorized) (kernel.Receipt, error) {
+	select {
+	case h.entered <- struct{}{}:
+	default:
+	}
+	<-h.release
+	h.calls <- c
+	return h.API.Categorize(ctx, c)
+}
+
+func TestUseSuggestionTwice(t *testing.T) {
+	app := webuitest.New(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts,
+		domain.Account{ID: "checking", Name: "Everyday Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(1_000_00)})
+	kerneltest.Seed(t, app.Fixture, kernel.Categories,
+		domain.Category{ID: "food", Name: "Groceries", Kind: domain.KindExpense})
+	kerneltest.Seed(t, app.Fixture, kernel.Rules,
+		rules.Rule{ID: "r1", Match: "Corner Market", SetCategoryID: "food"})
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "corner", AccountID: "checking", Date: march(10), Payee: "Corner Market", Desc: "Corner Market", Amount: usd(-31_75)})
+
+	api := &heldCategorize{
+		API:     transactions.New(app.Kernel),
+		entered: make(chan struct{}, 1),
+		release: make(chan struct{}),
+		calls:   make(chan transactions.Categorized, 4),
+	}
+	s := app.Open(t, "/transactions", "/transactions?review=waiting", page.Page(api), page.Copy)
+	s.WaitFor("the suggestion", has(s, "Use Groceries"))
+	btn := s.Find("button", "Use Groceries: Corner Market")
+	s.User.Click(btn)
+	<-api.entered
+	s.User.Click(btn)
+	close(api.release)
+
+	s.WaitFor("the message", has(s, "Filed under Groceries"))
+	s.Rest()
+	if got := len(api.calls); got != 1 {
+		t.Fatalf("Categorize called %d times on double click, want 1", got)
+	}
+	if strings.Contains(s.Text(), "Someone changed this") {
+		t.Fatalf("unexpected conflict message after double click: %s", s.Text())
+	}
+
+	// After Undo brings back the exact same stamp, clicking the button again works.
+	s.Press("button", "Undo")
+	s.WaitFor("suggestion restored", has(s, "Use Groceries"))
+	s.Press("button", "Use Groceries: Corner Market")
+	s.WaitFor("re-filed", has(s, "Filed under Groceries"))
+	if got := len(api.calls); got != 2 {
+		t.Fatalf("Categorize called %d times after Undo + second press, want 2", got)
 	}
 }

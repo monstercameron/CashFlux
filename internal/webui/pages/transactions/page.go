@@ -9,6 +9,7 @@ package transactions
 import (
 	"context"
 	"net/url"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -66,6 +67,10 @@ type ledger struct {
 	reviewChosen *design.Selection
 	// memberGone says that a saved-view link named a member who has left the household.
 	memberGone *rx.Signal[bool]
+	// inFlight tracks refs currently queued or committed while waiting for p.data to reload, so a
+	// double click does not submit the same stale stamps twice.
+	inFlightMu sync.Mutex
+	inFlight   map[transactions.Ref]uint8
 }
 
 // sheet is what the kernel returned, with what it was asked for. While another view loads, the page
@@ -106,6 +111,11 @@ func WithImporter(area transactions.API, files Receipts, home Home, importer Imp
 		opener, _ := area.(transactions.Opener)
 		p := &ledger{area: area, opener: opener, files: files, home: home, importer: importer, rc: rc, wide: wide, look: rx.NewMemo(ctx, lookAt(rc, wide)).Get, do: design.NewCommand(ctx), first: design.Use(ctx).Today, unfolded: rx.NewEqual(nil, sameIDs), pointed: rx.New(""), memberGone: rx.New(false)}
 		p.data = design.ReadBy(ctx, p.look, p.read)
+		rx.WatchSync(ctx, func(t *rx.Track) {
+			if _, ok := p.data.Get(t); ok {
+				p.clearDoneRefs()
+			}
+		})
 		p.stripData = design.ReadBy(ctx, p.stripAsked, p.readStrip)
 		p.choices = p.filterChoices(ctx)
 		p.opened = design.ReadBy(ctx, p.asked, p.record)

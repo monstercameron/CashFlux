@@ -90,8 +90,12 @@ func (p *ledger) useAll(ctx context.Context, review transactions.Review, id, lab
 		return nil
 	}
 	choices, count := review.Sure, review.SureCount
+	var allRefs []transactions.Ref
+	for _, c := range choices {
+		allRefs = append(allRefs, c.Transactions...)
+	}
 	return &widgets.Action{ID: id, Label: kit.Lit(design.Plural(ctx, labelKey, count)), Variant: kit.Outline, OnClick: func() {
-		p.queue(design.Plural(ctx, "web.transactions.did.filedAll", count), func(ctx context.Context) (kernel.Receipt, error) { return p.area.CategorizeAll(ctx, choices) })
+		p.queueRefs(design.Plural(ctx, "web.transactions.did.filedAll", count), allRefs, func(ctx context.Context) (kernel.Receipt, error) { return p.area.CategorizeAll(ctx, choices) })
 	}}
 }
 
