@@ -166,7 +166,7 @@ func compare(r kernel.Reader, accountID string, statement *Statement, today time
 	}
 	for _, t := range rows {
 		switch {
-		case slices.Contains(kept.BookedIDs, t.ID):
+		case slices.Contains(kept.BookedIDs, t.ID) && t.ID == reconcile.AdjustmentID(t.ID): // never an entry of a person
 			out.BookedIDs = append(out.BookedIDs, t.ID)
 		case t.Cleared && slices.Contains(kept.TickedIDs, t.ID):
 			out.Ticked = append(out.Ticked, shown(t))
