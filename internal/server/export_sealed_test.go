@@ -47,7 +47,7 @@ func TestAccountExportNamesSealedHouseholds(t *testing.T) {
 	if home.WorkspaceID != "home" || home.Changes != 2 || home.Bytes != int64(len("sealed-1sealed-22sealed-copy")) || home.Deleted || !home.LastReceived.Equal(at.Add(time.Hour)) {
 		t.Errorf("home: %+v", home)
 	}
-	if old.WorkspaceID != "old" || !old.Deleted || old.Bytes != 1 {
+	if old.WorkspaceID != "old" || !old.Deleted || old.Bytes != 0 || !strings.Contains(old.Note, "deleted") {
 		t.Errorf("a deleted household: %+v", old)
 	}
 	for name, answer := range map[string]any{"HTTP": export, "Wire": exportToRPCResponse(export)} {

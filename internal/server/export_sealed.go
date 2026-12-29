@@ -15,6 +15,9 @@ import (
 const sealedNote = "These records are sealed with your household's passcode, which the server does not have. " +
 	"To take them with you, make a backup on one of your devices: Settings, Backup and files."
 
+// deletedNote says it of a household that was deleted.
+const deletedNote = "This household was deleted from the server. Its records are gone, and only its id is kept, so that no device sends it again."
+
 // SealedWorkspace says what the server keeps of a household that devices sync sealed. The server can
 // tell how much it is and when it came, and nothing about what it says.
 type SealedWorkspace = backendrpc.ExportSealedWorkspace
@@ -41,6 +44,9 @@ ORDER BY h.workspace_id`, userID)
 		one := SealedWorkspace{Note: sealedNote}
 		if err := rows.Scan(&one.WorkspaceID, &one.Changes, &one.Deleted, &one.Bytes, &last); err != nil {
 			return nil, fmt.Errorf("server store: scan sealed household: %w", err)
+		}
+		if one.Deleted {
+			one.Note = deletedNote
 		}
 		if last != "" {
 			if one.LastReceived, err = parseTime(last); err != nil {

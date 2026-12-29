@@ -16,7 +16,7 @@ import (
 	_ "github.com/ncruces/go-sqlite3/driver" // registers the pure-Go sqlite3 driver
 )
 
-const CurrentServerSchemaVersion = 25
+const CurrentServerSchemaVersion = 26
 const sqliteBusyTimeoutMillis = 5000
 
 // Store owns the backend SQLite database.
@@ -329,6 +329,12 @@ func (s *Store) migrate() error {
 			return err
 		}
 		version = 25
+	}
+	if version < 26 {
+		if err := s.migrateTo26(); err != nil {
+			return err
+		}
+		version = 26
 	}
 	if _, err := s.db.Exec(`INSERT INTO schema_meta(id, version) VALUES(1, ?) ON CONFLICT(id) DO UPDATE SET version = excluded.version`, version); err != nil {
 		return fmt.Errorf("server store: write schema version: %w", err)
