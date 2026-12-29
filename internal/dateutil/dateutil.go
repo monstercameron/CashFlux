@@ -67,11 +67,15 @@ func DayBegins(now time.Time, days int) time.Time {
 }
 
 // RecordedDay returns the calendar day of a record that holds either a day or a moment, as the calendar
-// at now's place has it. Midnight UTC is a day, because that is how days are stored; anything else is a
-// moment, which can lie on another day here than in UTC. The zero time stays zero.
+// at now's place has it. Midnight UTC (with a zero zone offset) is a date-only day, because that is
+// how days are stored; anything else—including a local timestamp that happens to fall on 00:00:00 UTC—
+// is a moment, which can lie on another day here than in UTC. The zero time stays zero.
 func RecordedDay(at, now time.Time) time.Time {
-	if at.IsZero() || at.Equal(midnight(at.UTC())) {
-		return at.UTC()
+	if at.IsZero() {
+		return time.Time{}
+	}
+	if _, offset := at.Zone(); offset == 0 && at.Equal(midnight(at)) {
+		return midnight(at)
 	}
 	return midnight(at.In(now.Location()))
 }

@@ -188,3 +188,31 @@ func TestDSTSpringForwardAndFallBack(t *testing.T) {
 		})
 	}
 }
+
+// Confirming a balance in a timezone west of UTC at the exact second of UTC midnight (e.g. 20:00:00 EDT
+// = 00:00:00 UTC next day) must record today's local calendar day, not tomorrow.
+func TestConfirmAtExactUTCMidnightWestOfUTCRecordsLocalDay(t *testing.T) {
+	ny := mustZone(t, "America/New_York")
+	now := time.Date(2026, 3, 18, 20, 0, 0, 0, ny) // 2026-03-19T00:00:00Z
+	wantDay := time.Date(2026, 3, 18, 0, 0, 0, 0, time.UTC)
+
+	f := kerneltest.New(t)
+	f.Clock.Set(now)
+	api := accounts.New(f.Kernel)
+	ctx := t.Context()
+
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{
+		ID: "ny-chk", Name: "NY Checking", Type: domain.TypeChecking, Class: domain.ClassAsset,
+		Currency: "USD", OpeningBalance: money.New(100_00, "USD"), BalanceAsOf: now.AddDate(0, 0, -5),
+	})
+	if _, err := api.ConfirmBalances(ctx, "ny-chk"); err != nil {
+		t.Fatalf("ConfirmBalances: %v", err)
+	}
+	details, err := api.Details(ctx, "ny-chk", 3)
+	if err != nil {
+		t.Fatalf("Details: %v", err)
+	}
+	if !details.Checked.Equal(wantDay) {
+		t.Fatalf("Checked = %s, want %s (now=%s)", details.Checked.Format(time.DateOnly), wantDay.Format(time.DateOnly), now)
+	}
+}
