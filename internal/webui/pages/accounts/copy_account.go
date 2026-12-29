@@ -41,6 +41,7 @@ var accountCopy = i18n.Catalog{Messages: map[string]string{
 	"web.accounts.chart.low":    "Lowest point ahead: {amount} {when}, after {cause}",
 	"web.accounts.chart.lowest": "Lowest point ahead: {amount} {when}",
 	"web.accounts.chart.past":   "Balance since {day}",
+	"web.accounts.chart.dotted": "The dotted part is what is expected until {day}, from what is planned and what repeats.",
 	"web.accounts.days":         "Time shown",
 	"web.accounts.days.90":      "90 days",
 	"web.accounts.days.365":     "12 months",

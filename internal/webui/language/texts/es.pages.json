@@ -100,6 +100,7 @@
 		"web.accounts.chart.low": "Punto más bajo a la vista: {amount} {when}, después de {cause}",
 		"web.accounts.chart.lowest": "Punto más bajo a la vista: {amount} {when}",
 		"web.accounts.chart.past": "Saldo desde {day}",
+		"web.accounts.chart.dotted": "La parte punteada es lo que se espera hasta {day}, según lo previsto y lo que se repite.",
 		"web.accounts.check.allRight": "Todos siguen bien",
 		"web.accounts.check.change": "Cambiar",
 		"web.accounts.check.changeOf": "Cambiar {account}",

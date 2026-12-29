@@ -43,7 +43,14 @@ func (p *page) course(ctx context.Context, now rx.Getter[accounts.Details]) h.No
 			})
 		},
 		func(ctx context.Context) h.Node {
-			return quiet(func(t *rx.Track) string { return flow(ctx, now(t)) })
+			return quiet(func(t *rx.Track) string {
+				d := now(t)
+				says := flow(ctx, d)
+				if next := ahead(d); len(next) > 0 {
+					says += " " + i18n.T(ctx, "web.accounts.chart.dotted", i18n.Str("day", design.Day(ctx, next[len(next)-1].Day, p.today())))
+				}
+				return says
+			})
 		},
 	}})
 }

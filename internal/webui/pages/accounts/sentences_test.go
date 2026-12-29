@@ -8,6 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/webui/language"
 	"github.com/monstercameron/CashFlux/internal/webui/pages/accounts"
 )
@@ -82,4 +85,18 @@ func TestTheSumsOfAStatementDoNotSpeakOfAMonth(t *testing.T) {
 	enter(s, "Balance on that day", "1,400")
 	s.Press("button", "Next")
 	s.WaitFor("the sums", has(s, "How the balance adds up"))
+}
+
+// Part of the line is dotted, and nothing said what that means.
+func TestTheDottedPartIsExplained(t *testing.T) {
+	app, api := household(t, checking(), savings())
+	kerneltest.Seed(t, app.Fixture, kernel.Recurring,
+		domain.Recurring{ID: "rent", Label: "Rent", Amount: usd(-900_00), Cadence: domain.CadenceMonthly, NextDue: day(27), AccountID: "checking"})
+	s := open(t, app, api, "/accounts?open=checking")
+	s.WaitFor("the explanation", has(s, "The dotted part is what is expected until "))
+	s = open(t, app, api, "/accounts?open=savings")
+	s.WaitFor("the account", has(s, "Rainy Day Savings holds"))
+	if has(s, "dotted part")() {
+		t.Error("nothing is expected there, and the drawer explains a dotted part")
+	}
 }
