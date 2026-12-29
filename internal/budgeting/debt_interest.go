@@ -63,13 +63,16 @@ func (in ViewInput) Known() Known {
 }
 
 func (in ViewInput) known() Known {
+	in = in.follows()
 	earlier := in.Earlier
 	if earlier == nil {
 		earlier = func(start, end time.Time, keep func(*domain.Transaction) bool) []domain.Transaction {
 			return keptInPeriod(in.Transactions, start, CountedUntil(start, end, in.Period.Now), keep)
 		}
 	}
-	return knownOf(in.Accounts, in.Categories, earlier, Grid{WeekStart: in.Period.WeekStart, Payday: in.Period.PayCycleAnchor}, in.Given)
+	known := knownOf(in.Accounts, in.Categories, earlier, Grid{WeekStart: in.Period.WeekStart, Payday: in.Period.PayCycleAnchor}, in.Given)
+	known.trails = &in.Followed.trails
+	return known
 }
 func (in FlexInput) known() Known {
 	return knownOf(in.Accounts, in.Categories, in.Earlier, Grid{}, in.Given) // it counts by the month

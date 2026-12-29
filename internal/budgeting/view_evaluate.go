@@ -26,6 +26,7 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 	ledger = WithAccountOwners(ledger, in.Accounts)
 	in.Ledger, in.Transactions = &ledger, ledger
 	in.Period.Now = dateutil.WallClockUTC(in.Period.Now)
+	in = in.follows()
 	p := in.Period
 	b = b.WithBaseCurrency(in.Base)
 	start, end := RangeOn(b, p.Anchor, p.WeekStart, p.PayCycleAnchor)

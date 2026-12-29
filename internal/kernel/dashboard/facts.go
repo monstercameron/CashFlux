@@ -82,6 +82,8 @@ type facts struct {
 	everyday budgeting.FlexPlan
 	// given says what every transfer to a debt paid.
 	given budgeting.Given
+	// followed keeps what evaluating a budget found out for the next one, see budgeting.Followed.
+	followed budgeting.Followed
 }
 
 // began returns the day of the oldest transaction that book is about, also when that lies before the

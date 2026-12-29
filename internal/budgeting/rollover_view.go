@@ -56,7 +56,7 @@ func BudgetBaseAt(b domain.Budget, start time.Time) (money.Money, error) {
 // periods themselves. For a legacy budget without a recorded first period, the chain
 // starts with the period immediately before the viewed one.
 func EvaluateRolloverView(b domain.Budget, in ViewInput, covers map[string]bool) (RolloverView, error) {
-	b = b.WithBaseCurrency(in.Base)
+	b, in = b.WithBaseCurrency(in.Base), in.follows()
 	p := in.Period
 	current, _ := RangeOn(b, p.Anchor, p.WeekStart, p.PayCycleAnchor)
 	first, assumed := CarriedSince(b, current, p)
@@ -101,6 +101,7 @@ func EvaluateRolloverView(b domain.Budget, in ViewInput, covers map[string]bool)
 		}
 	}
 	var inputs []RolloverPeriod
+	known := in.known()
 	for start := first; !start.After(current); {
 		if len(inputs) >= MaxRolloverPeriods {
 			return RolloverView{}, ErrRolloverHistoryTooLong
@@ -141,7 +142,9 @@ func EvaluateRolloverView(b domain.Budget, in ViewInput, covers map[string]bool)
 		if !b.IsSaving() {
 			commitBudget := b
 			commitBudget.CategoryIDs = ScopeOf(b, covers).CategoryIDs
-			paidByTransfer, err = PaidByTransferWithAccounts(commitBudget, in.Recurring, txnsByPeriod[start], in.known(), win.ActiveStart, end, b.Limit.Currency, in.Rates)
+			paidByTransfer, err = in.Followed.paidByTransfer(commitBudget, start, func() (money.Money, error) {
+				return PaidByTransferWithAccounts(commitBudget, in.Recurring, txnsByPeriod[start], known, win.ActiveStart, end, b.Limit.Currency, in.Rates)
+			})
 			if err != nil {
 				return RolloverView{}, fmt.Errorf("rollover transfer-paid bills: %w", err)
 			}

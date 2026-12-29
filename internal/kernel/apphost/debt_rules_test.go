@@ -48,7 +48,7 @@ func (noDeviceSettings) Guard(settings.Guard) {}
 
 // debtHome is a household with a clock that the test moves.
 type debtHome struct {
-	t   *testing.T
+	t   testing.TB
 	h   *Host
 	app *appstate.App
 	now time.Time
@@ -58,7 +58,7 @@ type debtHome struct {
 func onDay(y int, m time.Month, d int) time.Time { return time.Date(y, m, d, 0, 0, 0, 0, time.UTC) }
 func aprOf(v float64) *float64                   { return &v }
 
-func newDebtHome(t *testing.T, now time.Time, ds store.Dataset) *debtHome {
+func newDebtHome(t testing.TB, now time.Time, ds store.Dataset) *debtHome {
 	t.Helper()
 	c := &debtHome{t: t, now: now.Add(12 * time.Hour)}
 	app, err := appstate.New(io.Discard, false)
@@ -165,7 +165,7 @@ func debtBill(id, label string, amount int64, cadence domain.RecurringCadence, n
 	return domain.Recurring{ID: id, Label: label, Amount: dollars(-amount), Cadence: cadence, NextDue: next, AccountID: "chk", PaysAccountID: pays}
 }
 
-func rateOfText(t *testing.T, s string) money.Rate {
+func rateOfText(t testing.TB, s string) money.Rate {
 	r, err := money.ParseRate(s)
 	if err != nil {
 		t.Fatal(err)

@@ -105,6 +105,8 @@ type ViewInput struct {
 	HouseholdMethod Methodology
 	// Everyday is what the flex method allows month by month. See EverydayBudget.
 	Everyday FlexPlan
+	// Followed keeps what is found out about periods for the next question about the same figures. Nil keeps it for one budget.
+	Followed *Followed
 }
 
 // periodTxns returns what counts from start to before end, as CountedUntil says.
