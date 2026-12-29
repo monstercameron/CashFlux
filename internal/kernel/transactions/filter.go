@@ -200,7 +200,7 @@ func (f *filter) line(t domain.Transaction, kind counted.Kind, l counted.Line) b
 			return false
 		}
 	}
-	if f.view.Elsewhere != "" && !f.elsewhere(kind, l.CategoryID) {
+	if f.view.Elsewhere != "" && !f.elsewhere(kind, l) {
 		return false
 	}
 	if f.members != nil && !f.forMember(t, l.Split) {
@@ -209,8 +209,11 @@ func (f *filter) line(t domain.Transaction, kind counted.Kind, l counted.Line) b
 	return f.budget == nil || f.budget.line(t, l)
 }
 
-func (f *filter) elsewhere(kind counted.Kind, categoryID string) bool {
-	c, ok := f.b.category[categoryID]
+func (f *filter) elsewhere(kind counted.Kind, l counted.Line) bool {
+	if l.Own.IsZero() && l.Value.IsZero() {
+		return false
+	}
+	c, ok := f.b.category[l.CategoryID]
 	if !ok {
 		return false
 	}
