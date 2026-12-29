@@ -104,6 +104,22 @@ func StopCarry(b, was domain.Budget, day time.Time, weekStart time.Weekday, payA
 	return carriedLike(b, start, capBefore(was, start), dateutil.MonthStart(dateutil.DayStart(day)))
 }
 
+// RestartCarry starts a fresh carry chain from the period containing day while keeping the prior
+// chain in CarriedUntil so earlier periods retain their own carry. Used when a carrying saving
+// budget switches to spending so saving targets do not leak into spendable carry.
+func RestartCarry(b, was domain.Budget, day time.Time, weekStart time.Weekday, payAnchor time.Time) (domain.Budget, error) {
+	start, end := RangeOn(b, day, weekStart, payAnchor)
+	base, err := BaseInPeriod(b, start, end)
+	if err != nil {
+		return domain.Budget{}, err
+	}
+	b = carriedLike(b, start, capBefore(was, start), time.Time{})
+	b.RolloverStart = start
+	b.LimitHistory = copyAmounts(b.LimitHistory)
+	b.LimitHistory[start.Format(time.DateOnly)] = base.Amount
+	return b, nil
+}
+
 // CapCarry lets a budget that goes on to carry money over do so for another number of periods, from the one that contains day.
 // The periods before keep theirs. was is the budget before the change.
 func CapCarry(b, was domain.Budget, day time.Time, weekStart time.Weekday, payAnchor time.Time) domain.Budget {

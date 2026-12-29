@@ -170,3 +170,87 @@ func TestCarryReleasePass5_F5_EnvelopeQuarterlyFirstPeriodDeleteThenLeaveEnvelop
 		}
 	}
 }
+
+// F6: Switching a carrying weekly saving budget to spending in Dec week 1 must NOT leak
+// Nov's $1,200 saving carry as spendable carry, and stopping carry or deleting in Dec week 2
+// must release Dec week 1's $300 spending carry (ALL stays $4,300.00).
+func TestCarryReleasePass5_F6_WeeklySaveToSpendThenStopOrDelete(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		remove bool
+	}{
+		{"save->spend wk1 then stop carry wk2", false},
+		{"save->spend wk1 then delete wk2", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dec2 := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+			dec10 := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+			dec20 := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+
+			f, api := seedPass5House(t, dec2, budgets.ZeroBased)
+			if _, err := api.Add(t.Context(), budgets.Draft{
+				ID: "em", Name: "Emergency", CategoryIDs: []string{"save"}, OwnerID: budgets.Shared,
+				Period: budgets.Weekly, Amount: usd(300_00), Day: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+				CarryOver: true, Saving: true,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			// Dec 2 (week 1): switch Saving -> Spending while keeping CarryOver = true.
+			fm, err := api.Form(t.Context(), "em", dec2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fm.Draft.Saving = false
+			if _, err := api.Edit(t.Context(), budgets.Edit{Draft: fm.Draft, Stamp: fm.Stamp}); err != nil {
+				t.Fatal(err)
+			}
+
+			// Dec 10 (week 2): only Dec week 1's $300 spending carry enters week 2 (NOT Nov's $1,200 saving carry).
+			f.Clock.Set(dec10)
+			st, err := kernel.Query(t.Context(), f.Kernel, kernel.Settings)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rates := st.RatesIn("USD")
+			decV := carryMonthView(2026, 12, "")
+			before := page(t, api, decV)
+			beforeAll := allJobsBase(t, before, rates)
+			var emCarry = before.Budgets[0].CarriedIn
+			if emCarry != usd(300_00) {
+				t.Errorf("before wk2 action: em.CarriedIn=%v, want $300.00 (no Nov saving carry leak)", emCarry)
+			}
+			if beforeAll != usd(4300_00) {
+				t.Errorf("before wk2 action: ALL=%v, want $4,300.00", beforeAll)
+			}
+
+			fm, err = api.Form(t.Context(), "em", dec10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.remove {
+				if _, err := api.Remove(t.Context(), "em", fm.Stamp); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				fm.Draft.CarryOver = false
+				if _, err := api.Edit(t.Context(), budgets.Edit{Draft: fm.Draft, Stamp: fm.Stamp}); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			for _, when := range []time.Time{dec10, dec20} {
+				f.Clock.Set(when)
+				after := page(t, api, decV)
+				afterAll := allJobsBase(t, after, rates)
+				if afterAll != beforeAll {
+					t.Errorf("on %s after wk2 action: ALL=%v, want %v (CarriedIn=%v)",
+						when.Format(time.DateOnly), afterAll, beforeAll, after.CarriedIn.Amount)
+				}
+				if when.Equal(dec10) && after.CarriedIn.Amount != usd(300_00) {
+					t.Errorf("on %s after wk2 action: CarriedIn=%v, want $300.00",
+						when.Format(time.DateOnly), after.CarriedIn.Amount)
+				}
+			}
+		})
+	}
+}

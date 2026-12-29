@@ -79,15 +79,22 @@ func (c calendar) carries(b domain.Budget) bool {
 // when it begins later. One that did stops there, or goes on for another number of periods. What was before that keeps what it
 // had. was is the budget before the change, and carried whether it did then.
 func (c calendar) changeCarry(b, was domain.Budget, carried bool) (domain.Budget, error) {
-	if carried == c.carries(b) && (!carried || b.RolloverCapPeriods == was.RolloverCapPeriods) {
-		return b, nil
-	}
 	day := c.of(b).day
 	if day.Before(b.EffectiveFrom) {
 		day = dateutil.DayStart(b.EffectiveFrom)
 	}
+	nowCarries := c.carries(b)
+	saveToSpend := carried && nowCarries &&
+		budgeting.DirectionOn(was, day).IsSaving() &&
+		!budgeting.DirectionOn(b, day).IsSaving()
+	if saveToSpend {
+		return budgeting.RestartCarry(b, was, day, c.weekStart, c.payday)
+	}
+	if carried == nowCarries && (!carried || b.RolloverCapPeriods == was.RolloverCapPeriods) {
+		return b, nil
+	}
 	switch {
-	case carried && c.carries(b):
+	case carried && nowCarries:
 		return budgeting.CapCarry(b, was, day, c.weekStart, c.payday), nil
 	case carried:
 		return budgeting.StopCarry(b, was, day, c.weekStart, c.payday), nil

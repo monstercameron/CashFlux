@@ -46,6 +46,8 @@ func (p picture) releasedCarry(month time.Time) (kernel.Total, error) {
 		var err error
 		if stops := p.monthStops(b, month, next, curStart); len(stops) > 0 {
 			conv, miss, err = p.releasedFromStops(b, month, curStart, endedNow, stops, own)
+		} else if budgeting.DirectionOn(b, month.AddDate(0, 0, -1)).IsSaving() {
+			continue
 		} else if amt, ok := b.ReleasedCarry[month.Format(time.DateOnly)]; ok {
 			conv, miss, err = p.savedRelease(b, month, amt)
 		} else if endedNow && p.figures.CarriesOn(b, curStart) {
@@ -133,6 +135,9 @@ func (p picture) releasedFromStops(b domain.Budget, month, curStart time.Time, e
 	total := money.Zero(p.base)
 	carriesCur := !endedNow && p.figures.CarriesOn(b, curStart)
 	for i, st := range stops {
+		if budgeting.DirectionOn(b, st.day.AddDate(0, 0, -1)).IsSaving() {
+			continue
+		}
 		prev := priorCarryBudget(b, st.day, st.was)
 		prev.EndedOn = time.Time{}
 		stopOwn := own
@@ -334,10 +339,7 @@ func releaseEligible(b domain.Budget, month, next time.Time) bool {
 	if b.TrackingOnly || budgeting.Unusable(b) != nil {
 		return false
 	}
-	if !b.EffectiveFrom.IsZero() && !dateutil.DayStart(b.EffectiveFrom).Before(next) {
-		return false
-	}
-	return !budgeting.DirectionOn(b, month.AddDate(0, 0, -1)).IsSaving()
+	return b.EffectiveFrom.IsZero() || dateutil.DayStart(b.EffectiveFrom).Before(next)
 }
 
 func withDirectionOn(list []domain.Budget, day time.Time) []domain.Budget {
