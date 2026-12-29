@@ -278,3 +278,15 @@ func TestRowShortLineKeepsFactsInPrint(t *testing.T) {
 		t.Errorf("action group must have data-screen so print hides buttons")
 	}
 }
+
+func TestGhostRowActionMarksDataGhost(t *testing.T) {
+	ghost := widgets.Action{ID: "bal", Label: kit.Lit("Update balance"), Variant: kit.Ghost}
+	outline := widgets.Action{ID: "pay", Label: kit.Lit("Pay"), Variant: kit.Outline}
+	s, _, _ := drawRows(t, "/t", design.Row{ID: "a", Title: "Car", Actions: []widgets.Action{ghost, outline}})
+	if _, ok := s.Find("button", "Update balance").Attr("data-ghost"); !ok {
+		t.Errorf("ghost row action must carry data-ghost for High Contrast border")
+	}
+	if _, ok := s.Find("button", "Pay").Attr("data-ghost"); ok {
+		t.Errorf("outline row action must not carry data-ghost")
+	}
+}

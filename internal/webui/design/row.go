@@ -263,6 +263,9 @@ func actionButton(ctx context.Context, first widgets.Action, now rx.Getter[widge
 func actionOpts(ctx context.Context, first widgets.Action, now rx.Getter[widgets.Action]) kit.ButtonOpts {
 	action := opens(ctx, first)
 	attrs := append(slices.Clone(first.Attrs), h.Data(controlKey, "action-"+first.ID))
+	if first.Variant == kit.Ghost {
+		attrs = append(attrs, h.Data("ghost", ""))
+	}
 	o := kit.ButtonOpts{
 		Common: kit.Common{Size: kit.SizeSm, Attrs: attrs}, Icon: first.Icon, Leading: first.Leading, Variant: first.Variant, Href: action.Href,
 		Label: kit.Fn(func(t *rx.Track) string { return now(t).Label.Getter(ctx)(t) }),

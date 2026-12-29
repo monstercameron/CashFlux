@@ -27,6 +27,7 @@ func TestPaperShowsPicturesAndDrawers(t *testing.T) {
 		"print hides menu buttons": {`button[aria-haspopup]`, `th:has(input[type="checkbox"])`, `[data-has-menu="true"]theadth:last-child`},
 		"print hides form widgets": {`select,input[type="range"],[role="radiogroup"]{display:none!important}`},
 		"print hides slider block": {`[data-showpiece]div:has(>div>input[type="range"]){display:none!important}`},
+		"contrast ghost border":    {`[data-theme="contrast"][data-ghost]{border-color:var(--fw-border-strong)}`},
 		"print-only text":          {`[data-print-only]{display:none}`, `[data-print-only]{display:inline!important}`},
 	} {
 		for _, word := range words {

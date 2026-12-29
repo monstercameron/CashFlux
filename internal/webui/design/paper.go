@@ -47,6 +47,9 @@ func paperCSS(theme ds.Config) []css.GlobalRule {
 		css.GlobalMedia(css.LayerBase, "print", `select, input[type="range"], [role="radiogroup"]`, css.Decls("display: none !important")),
 		// Hide the slider label, value readout, and tick marks alongside the range input itself.
 		css.GlobalMedia(css.LayerBase, "print", `[data-showpiece] div:has(> div > input[type="range"])`, css.Decls("display: none !important")),
+		// In High Contrast, every ghost button keeps a visible edge without reaching outside its drawer.
+		css.Global(css.LayerWhen, `[data-theme="contrast"] [data-ghost]`, css.Decls("border-color: var(--fw-border-strong)")),
+		css.Global(css.LayerWhen, `[data-theme="contrast"] [data-bare="true"]`, css.Decls("margin-inline-end: 0")),
 		css.GlobalMedia(css.LayerBase, "print", `section:not(:has(> :not(h3):not([data-screen])))`, css.Decls("display: none !important")),
 		css.GlobalMedia(css.LayerBase, "print", `button[aria-haspopup], thead th button :is(svg, [aria-hidden="true"]), [role="columnheader"] button :is(svg, [aria-hidden="true"]), th:has(input[type="checkbox"]), td:has(input[type="checkbox"]), [data-has-menu="true"] thead th:last-child, [data-has-menu="true"] tbody td:last-child`, css.Decls("display: none !important")),
 		css.GlobalMedia(css.LayerBase, "print", `thead th button:not([aria-expanded]), [role="columnheader"] button:not([aria-expanded])`, css.Decls("display: inline-flex !important; color: inherit !important; padding: 0 !important; margin: 0 !important")),
