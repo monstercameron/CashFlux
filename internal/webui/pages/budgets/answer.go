@@ -31,13 +31,13 @@ func (p *plan) answer(ctx context.Context, page budgets.Page) *design.Opening {
 		if len(note) == 0 {
 			return nil
 		}
-		out := &design.Opening{Answer: slices.Concat(note, partial(ctx, page))}
+		out := &design.Opening{Subject: answerSubject(page), Answer: slices.Concat(note, partial(ctx, page))}
 		if page.CanEdit {
 			out.Links = append(out.Links, p.nextSteps(page)...)
 		}
 		return out
 	}
-	out := &design.Opening{Answer: slices.Concat(standing(ctx, page), partial(ctx, page), unplanned(page))}
+	out := &design.Opening{Subject: answerSubject(page), Answer: slices.Concat(standing(ctx, page), partial(ctx, page), unplanned(page))}
 	if page.Method == budgets.ZeroBased {
 		out.Answer = slices.Concat(unplanned(page), standing(ctx, page), partial(ctx, page))
 	}
@@ -53,6 +53,12 @@ func (p *plan) answer(ctx context.Context, page budgets.Page) *design.Opening {
 		}
 	}
 	return out
+}
+
+// answerSubject names what the month answer is about without the month number, so turning months
+// keeps the held height while switching method, member, or view drops it.
+func answerSubject(page budgets.Page) string {
+	return "month:" + string(page.Method) + ":" + page.MemberID
 }
 
 // seeShort leads to what the accounts are needed for: to Bills, or to Home, which adds up all of it.

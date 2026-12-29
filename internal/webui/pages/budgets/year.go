@@ -85,7 +85,7 @@ func yearAnswer(ctx context.Context, year budgets.Year) *design.Opening {
 	if len(year.Budgets) == 0 {
 		return nil
 	}
-	out := &design.Opening{Answer: []design.Sentence{design.Say("web.budgets.year.answer", design.Word("year", yearName(year)),
+	out := &design.Opening{Subject: "year", Answer: []design.Sentence{design.Say("web.budgets.year.answer", design.Word("year", yearName(year)),
 		design.Word("planned", design.AmountText(year.Planned)), design.Figure("spent", design.AmountText(year.Spent), design.Plain))}}
 	if key := "web.budgets.year.rest.less"; !year.Rest.IsZero() {
 		if year.Rest.IsNegative() {
