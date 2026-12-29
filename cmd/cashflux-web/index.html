@@ -116,13 +116,20 @@
     <script>
       addEventListener("DOMContentLoaded", async () => {
         if (typeof Go !== "function") return notStarted(!missing);
-        const go = new Go(), answer = await fetch("/app.wasm").catch(() => null);
-        if (!answer?.ok) return notStarted(false);
+        const go = new Go(), limit = new AbortController(), wait = setTimeout(() => limit.abort(), 60_000);
+        const answer = await fetch("/app.wasm", { signal: limit.signal }).catch(() => null);
+        if (!answer?.ok) {
+          clearTimeout(wait);
+          return notStarted(false);
+        }
         try {
           const made = await WebAssembly.instantiateStreaming(answer, go.importObject);
+          clearTimeout(wait);
           await go.run(made.instance);
         } catch (e) {
+          clearTimeout(wait);
           console.error(e);
+          if (limit.signal.aborted) return notStarted(false);
         }
         // The app runs until the window closes, so a program that ends has failed as well.
         notStarted(true);

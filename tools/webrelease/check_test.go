@@ -161,3 +161,23 @@ func TestIndexHTMLSetsLightAndDarkThemeColors(t *testing.T) {
 		}
 	}
 }
+
+// Fetching and streaming app.wasm must have a time limit so a stalled download does not leave the
+// opening screen up forever, and timing out must not mark a good release as broken.
+func TestIndexHTMLBoundsWasmFetch(t *testing.T) {
+	raw, err := os.ReadFile("../../cmd/cashflux-web/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	html := string(raw)
+	for _, want := range []string{
+		`new AbortController()`,
+		`fetch("/app.wasm", { signal: `,
+		`limit.signal.aborted`,
+		`clearTimeout(`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("cmd/cashflux-web/index.html missing %q", want)
+		}
+	}
+}
