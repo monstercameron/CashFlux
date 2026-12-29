@@ -102,14 +102,16 @@ func (b Book) arrivals() (map[string]string, error) {
 	}
 	b.came.of, b.came.known = nil, true
 	if len(open) > 0 {
-		b.came.of = billmatch.Arrived(open, b.cameIn(from, names))
+		// Include entered deposits up to DateWindowDays past the last checked payday so
+		// future-dated paychecks settle their scheduled occurrence instead of double-counting.
+		b.came.of = billmatch.Arrived(open, b.cameIn(from, until.AddDate(0, 0, billmatch.DateWindowDays), names))
 	}
 	return b.came.of, nil
 }
 
-// cameIn lists the money that came in from a day on and can be pay. What the app booked is the pay of its own due
-// date.
-func (b Book) cameIn(from time.Time, names *payeealias.Resolver) []billmatch.Txn {
+// cameIn lists the money that came in (or is already entered) between from and until and can be pay.
+// What the app booked is the pay of its own due date.
+func (b Book) cameIn(from, until time.Time, names *payeealias.Resolver) []billmatch.Txn {
 	from = from.AddDate(0, 0, -billmatch.DateWindowDays)
 	var out []billmatch.Txn
 	for i := range b.Transactions {
@@ -117,7 +119,7 @@ func (b Book) cameIn(from time.Time, names *payeealias.Resolver) []billmatch.Txn
 		if !t.Amount.IsPositive() || t.IsTransfer() || t.IsMoneyBack() || t.OnlyCorrects() || t.Source == domain.TxnSourceRecurring {
 			continue
 		}
-		if day := dateutil.CalendarDayUTC(t.Date); day.Before(from) || day.After(b.Today) {
+		if day := dateutil.CalendarDayUTC(t.Date); day.Before(from) || day.After(until) {
 			continue
 		}
 		out = append(out, billmatch.Txn{ID: t.ID, Date: t.Date, Payee: names.Resolve(cmp.Or(t.Payee, t.Desc)), CategoryID: t.CategoryID,

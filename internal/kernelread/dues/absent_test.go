@@ -145,3 +145,62 @@ func TestPaycheckOnPaydayAndEarlyNotDoubleCounted(t *testing.T) {
 		})
 	}
 }
+
+// A paycheck already entered for an upcoming payday within the matching window settles its
+// scheduled occurrence so it is not double-counted in Forecasts or Calendar.
+func TestFutureDatedPaycheckNotDoubleCounted(t *testing.T) {
+	for name, c := range map[string]struct {
+		today, due, paid time.Time
+		wantIn           int64
+		wantEnd          int64
+		wantEvents       int
+		wantCalState     dues.State
+	}{
+		"tomorrow's paycheck entered for tomorrow": {
+			today: day(time.March, 14), due: day(time.March, 15), paid: day(time.March, 15),
+			wantIn: 3000_00, wantEnd: 5500_00, wantEvents: 1, wantCalState: dues.Settled,
+		},
+		"paycheck entered 2 days early for day after tomorrow": {
+			today: day(time.March, 14), due: day(time.March, 16), paid: day(time.March, 15),
+			wantIn: 3000_00, wantEnd: 5500_00, wantEvents: 1, wantCalState: dues.Settled,
+		},
+		"paycheck due tomorrow entered 2 days after due": {
+			today: day(time.March, 14), due: day(time.March, 15), paid: day(time.March, 17),
+			wantIn: 3000_00, wantEnd: 5500_00, wantEvents: 1, wantCalState: dues.Settled,
+		},
+		"paycheck due today entered for tomorrow": {
+			today: day(time.March, 15), due: day(time.March, 15), paid: day(time.March, 16),
+			wantIn: 3000_00, wantEnd: 5500_00, wantEvents: 1, wantCalState: dues.Settled,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := home(t)
+			f.Clock.Set(c.today)
+			kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "pay", Name: "Salary", Kind: domain.KindIncome})
+			inc := item("pay", usd(3000_00), domain.CadenceMonthly, c.due, "chk")
+			inc.Label, inc.CategoryID = "Paycheck", "pay"
+			dep := spend("future-dep", "chk", c.paid, usd(3000_00))
+			dep.Payee, dep.CategoryID = "Paycheck", "pay"
+			kerneltest.Seed(t, f, kernel.Recurring, inc)
+			kerneltest.Seed(t, f, kernel.Transactions, dep)
+
+			// home() has chk $2,000 + sav $500 = $2,500; future-dep is not in Start.
+			fc := forecast(t, f, day(time.March, 31))
+			if fc.Start.Amount != usd(2500_00) {
+				t.Fatalf("Start = %s, want $2,500.00", fc.Start.Amount)
+			}
+			if fc.In.Amount != usd(c.wantIn) || fc.End != usd(c.wantEnd) || len(fc.Events) != c.wantEvents {
+				t.Errorf("Forecast: In=%s (want %s) End=%s (want %s) Events=%d (want %d): %+v",
+					fc.In.Amount, usd(c.wantIn), fc.End, usd(c.wantEnd), len(fc.Events), c.wantEvents, fc.Events)
+			}
+			if len(fc.Events) == 1 && (fc.Events[0].State != dues.Entered || fc.Events[0].TransactionID != "future-dep") {
+				t.Errorf("event = %+v, want Entered future-dep", fc.Events[0])
+			}
+
+			cal := with(t, f, func(b dues.Book) ([]dues.Due, error) { return b.Between(day(time.March, 1), day(time.March, 31)) })
+			if len(cal) != 1 || cal[0].State != c.wantCalState || cal[0].TransactionID != "future-dep" {
+				t.Errorf("March calendar = %+v, want 1 %s row with future-dep", cal, c.wantCalState)
+			}
+		})
+	}
+}
