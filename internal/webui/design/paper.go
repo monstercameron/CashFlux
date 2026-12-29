@@ -15,7 +15,7 @@ import (
 func onScreen() h.Item { return h.Data("screen", "") }
 
 // onPaper marks plain text that replaces an interactive control when printed.
-func onPaper() h.Item { return h.Group(h.Data("paper", ""), h.Aria("hidden", "true")) }
+func onPaper() h.Item { return h.Group(h.Data("print-only", ""), h.Aria("hidden", "true")) }
 
 // paperCSS are the styles for printing: the page without the ways to other pages and without its
 // buttons, in the light colours whatever the screen shows, because a browser leaves out dark
@@ -30,8 +30,8 @@ func paperCSS(theme ds.Config) []css.GlobalRule {
 	}
 	const drawer = `[role="dialog"][data-side]`
 	return []css.GlobalRule{
-		css.Global(css.LayerBase, "[data-paper]", css.Decls("display: none")),
-		css.GlobalMedia(css.LayerBase, "print", "[data-paper]", css.Decls("display: inline !important")),
+		css.Global(css.LayerBase, "[data-print-only]", css.Decls("display: none")),
+		css.GlobalMedia(css.LayerBase, "print", "[data-print-only]", css.Decls("display: inline !important")),
 		css.GlobalMedia(css.LayerBase, "print", `[data-showpiece], [role="meter"], [role="progressbar"]`, css.RawDecl("-webkit-print-color-adjust", "exact"), css.RawDecl("print-color-adjust", "exact")),
 		// What is chosen is light on a dark ground, which paper does not get.
 		css.GlobalMedia(css.LayerBase, "print", `[aria-pressed="true"], [aria-pressed="true"] *`, css.Decls("color: inherit !important; text-decoration: underline")),

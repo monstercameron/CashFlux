@@ -25,12 +25,17 @@ func TestPaperShowsPicturesAndDrawers(t *testing.T) {
 		"print table headers":      {`theadthbutton:not([aria-expanded]){display:inline-flex!important`},
 		"print hides sort arrows":  {`theadthbutton:is(svg,[aria-hidden="true"])`},
 		"print hides menu buttons": {`button[aria-haspopup]`, `th:has(input[type="checkbox"])`, `[data-has-menu="true"]theadth:last-child`},
-		"print-only text":          {`[data-paper]{display:none}`, `[data-paper]{display:inline!important}`},
+		"print-only text":          {`[data-print-only]{display:none}`, `[data-print-only]{display:inline!important}`},
 	} {
 		for _, word := range words {
 			if !strings.Contains(strings.ReplaceAll(all, " ", ""), strings.ReplaceAll(word, " ", "")) {
 				t.Errorf("%s: no %q in the rules for paper", name, word)
 			}
+		}
+	}
+	for _, word := range []string{`[data-paper]{display:none}`, `[data-paper]{display:inline`} {
+		if strings.Contains(strings.ReplaceAll(all, " ", ""), word) {
+			t.Errorf("data-paper belongs to the ledger theme on <html>; found %q in paper CSS", word)
 		}
 	}
 }

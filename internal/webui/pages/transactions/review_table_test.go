@@ -372,7 +372,7 @@ func TestReviewAndMainTableIncludePaperCategoryText(t *testing.T) {
 	s := wideReal(t, app, "/transactions?review=waiting")
 	s.WaitFor("review rows", has(s, "Corner Market", "City Parking"))
 	var reviewPaper []string
-	for _, el := range s.QueryAll("tbody td [data-paper]") {
+	for _, el := range s.QueryAll("tbody td [data-print-only]") {
 		reviewPaper = append(reviewPaper, strings.TrimSpace(el.Text()))
 	}
 	wantReview := []string{"Groceries, suggested", "Dining"}
@@ -384,14 +384,14 @@ func TestReviewAndMainTableIncludePaperCategoryText(t *testing.T) {
 			}
 		}
 		if !found {
-			t.Errorf("review table missing [data-paper]=%q, got %q", want, reviewPaper)
+			t.Errorf("review table missing [data-print-only]=%q, got %q", want, reviewPaper)
 		}
 	}
 
 	sMain := wideReal(t, app, "/transactions")
 	sMain.WaitFor("main rows", has(sMain, "Corner Market"))
 	var mainPaper []string
-	for _, el := range sMain.QueryAll("tbody td [data-paper]") {
+	for _, el := range sMain.QueryAll("tbody td [data-print-only]") {
 		mainPaper = append(mainPaper, strings.TrimSpace(el.Text()))
 	}
 	found := false
@@ -401,7 +401,7 @@ func TestReviewAndMainTableIncludePaperCategoryText(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Errorf("main table missing [data-paper]=%q, got %q", "Groceries, suggested", mainPaper)
+		t.Errorf("main table missing [data-print-only]=%q, got %q", "Groceries, suggested", mainPaper)
 	}
 }
 
