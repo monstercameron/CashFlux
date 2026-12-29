@@ -286,18 +286,30 @@ func (p *planner) add(row planRow, needs needInfo, covers map[string]bool, probl
 	to := dateutil.AddMonths(from, 1)
 	spent, err := budgeting.SpentRollup(row.budget, *p.figures.Ledger, from, to, p.rates, covers)
 	if err == nil && p.recorded(from) {
+		complete := true
 		if !row.budget.IsSaving() && !row.budget.TrackingOnly {
 			cb := row.budget
 			cb.CategoryIDs = budgeting.ScopeOf(row.budget, covers).CategoryIDs
-			also, alsoErr := budgeting.AlsoGone(cb, p.figures.Recurring, *p.figures.Ledger, p.figures.Known(), from, to, p.now, spent.Currency, p.rates)
-			if alsoErr == nil {
-				if sum, addErr := spent.Add(also); addErr == nil {
-					spent = sum
+			allBills := slices.Concat(p.figures.Recurring, p.unratedBills)
+			also, alsoErr := budgeting.AlsoGone(cb, allBills, *p.figures.Ledger, p.figures.Known(), from, to, p.now, spent.Currency, p.rates)
+			switch {
+			case currency.NoRate(alsoErr):
+				complete = false
+				row.Missing = p.missing(append(row.Missing, noRateIn(alsoErr)...))
+			case alsoErr != nil:
+				return alsoErr
+			default:
+				if spent, err = spent.Add(also); err != nil {
+					return err
 				}
 			}
 		}
-		row.Spent = &spent
-	} else if err != nil && !currency.NoRate(err) {
+		if complete {
+			row.Spent = &spent
+		}
+	} else if currency.NoRate(err) {
+		row.Missing = p.missing(append(row.Missing, noRateIn(err)...))
+	} else if err != nil {
 		return err
 	}
 	row.Amount = row.Current
