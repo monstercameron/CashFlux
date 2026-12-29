@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/accountedit"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
@@ -79,6 +80,32 @@ func TestTwoDevicesKeepABalanceThatWasSaid(t *testing.T) {
 				r.saidHolds("without tea", "spare", 494_00, said.AddDate(0, 0, -1))
 			})
 		}
+	}
+}
+
+// One person adds an account with what the bank shows. Both devices then get older payments of it, each its own, before
+// they meet again. The account still holds what was typed, on both, and nobody is asked.
+func TestTwoDevicesKeepWhatANewAccountHeld(t *testing.T) {
+	for _, order := range homeOrders {
+		homeStory(t, fmt.Sprint(order), max(2, len(order)), func(r *homeRun) {
+			added := r.first
+			r.must(0, "adds the account", func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) {
+				return h.Accounts.Add(ctx, accounts.Draft{
+					ID: "giro", Details: accountedit.Details{Name: "Giro", Type: domain.TypeChecking, OwnerID: domain.GroupOwnerID, Currency: "USD"},
+					Start: &accounts.Start{Amount: money.New(784_00, "USD"), Now: true, Text: "Balance correction"},
+				})
+			})
+			r.meet(order...)
+			r.meet(order...)
+			r.day = 2
+			r.must(0, "tea", homeBuy("tea", "giro", "USD", "c3", 4_00, added.AddDate(0, 0, -2)))
+			r.must(1, "cake", homeBuy("cake", "giro", "USD", "c3", 6_00, added.AddDate(0, 0, -1)))
+			if r.meet(order...) {
+				r.t.Error("somebody was asked")
+			}
+			r.meet(order...)
+			r.saidHolds("both", "giro", 784_00, added)
+		})
 	}
 }
 
