@@ -18,12 +18,13 @@
 (* must leave it, except an entry that is dated in that month.             *)
 (*                                                                         *)
 (* KeepList, CountPaid, GiveBack, FreeRest, CountAhead, LetGo, OwnMonth,   *)
-(* UndoAll and PaidBefore switch the guards off one at a time.             *)
+(* UndoAll, PaidBefore and OffsetInFiled switch the guards off one at a    *)
+(* time.                                                                   *)
 (***************************************************************************)
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANTS Months, MaxOps, Asks, Pays, Starts,
-          KeepList, CountPaid, GiveBack, FreeRest, CountAhead, LetGo, OwnMonth, UndoAll, PaidBefore
+          KeepList, CountPaid, GiveBack, FreeRest, CountAhead, LetGo, OwnMonth, UndoAll, PaidBefore, OffsetInFiled
 
 Every == 2
 End == 2 * Months
@@ -31,12 +32,13 @@ Ticks == 1..End
 Month(t) == (t + 1) \div 2
 None == 0
 Horizon == End + 2 * Every
+Categories == {1, 2}
 
 VARIABLES
     now,
     past,     \* what the bill was before each change, the oldest first
-    bill,     \* what it is: [first, ask, spread, due, gone]
-    paid,     \* the payments: due -> [on, amount], or None on a due day without one
+    bill,     \* what it is: [first, ask, spread, due, gone, cat]
+    paid,     \* the payments: due -> [on, amount, cat], or None on a due day without one
     skipped,  \* the due days that somebody skipped
     before,   \* for Undo: what it was before each command
     undone,   \* for Redo
@@ -45,7 +47,7 @@ VARIABLES
 
 vars == <<now, past, bill, paid, skipped, before, undone, ops, seen>>
 Dues == 1..Horizon
-NoPay == [on |-> None, amount |-> 0]
+NoPay == [on |-> None, amount |-> 0, cat |-> None]
 
 Min(S) == CHOOSE x \in S : \A y \in S : x <= y
 Max(S) == CHOOSE x \in S : \A y \in S : x >= y
@@ -62,7 +64,7 @@ From(list, j) == IF j = 1 THEN 1 ELSE list[j - 1].until + 1
 
 (* The version that is in force at the end of month m. *)
 Last(list, m) == Max({j \in 1..(Len(list) + 1) : From(list, j) <= 2 * m})
-At(list, b, j) == IF j <= Len(list) THEN list[j] ELSE [until |-> End, first |-> b.first, ask |-> b.ask, spread |-> b.spread, through |-> None, letGo |-> {}, full |-> {}]
+At(list, b, j) == IF j <= Len(list) THEN list[j] ELSE [until |-> End, first |-> b.first, ask |-> b.ask, spread |-> b.spread, through |-> None, letGo |-> {}, full |-> {}, cat |-> b.cat]
 
 (* The due days whose payment counts in full, because it was made while no money was put aside for them. *)
 Full(list, k) == UNION {list[j].full : j \in 1..k}
@@ -144,19 +146,19 @@ Record(to, skips) ==
         older == {d \in Dues : Owner(past, Len(past), d) # 0 /\ paid[d].on = None /\ ~waits(d)}
         letGo == older \cup {d \in mine : d \notin counts /\ (d \in came \/ d < through)}
         entry == [until |-> now - 1, first |-> bill.first, ask |-> bill.ask, spread |-> bill.spread, through |-> through, letGo |-> letGo,
-                  full |-> {}]
+                  full |-> {}, cat |-> bill.cat]
         firsts == {d \in Dues : Month(d) >= Month(now) /\ d >= to.due /\ (d - to.due) % (2 * Every) = 0 /\ Open(d, skips)
                      /\ Owner(Append(past, entry), this, d) = 0}
         next == [to EXCEPT !.first = IF to.spread /\ firsts # {} THEN Min(firsts) ELSE Horizon + 1]
         began == From(past, this)
         full == IF PaidBefore THEN {d \in Rhythm(next) : paid[d].on # None /\ Owner(Append(past, entry), this, d) = 0 /\ d \notin Full(past, Len(past))} ELSE {}
         lost == {d \in mine : paid[d].on = None /\ ~waits(d)}
-        same == to.spread = bill.spread /\ (~to.spread \/ (to.ask = bill.ask /\ lost = {} /\ next.first \in mine))
+        same == to.spread = bill.spread /\ to.cat = bill.cat /\ (~to.spread \/ (to.ask = bill.ask /\ lost = {} /\ next.first \in mine))
         write == older # {} \/ (~same /\ (counts # {} \/ letGo # {} \/ full # {} \/ began # now))
     IN /\ past' = IF KeepList /\ write THEN Append(past, [entry EXCEPT !.full = full]) ELSE past
        /\ bill' = IF same /\ ~write THEN [to EXCEPT !.first = bill.first] ELSE next
 
-Same(b) == [first |-> b.first, ask |-> b.ask, spread |-> b.spread, due |-> b.due, gone |-> b.gone]
+Same(b) == [first |-> b.first, ask |-> b.ask, spread |-> b.spread, due |-> b.due, gone |-> b.gone, cat |-> b.cat]
 Snapshot == [past |-> past, bill |-> bill, paid |-> paid, skipped |-> skipped, at |-> now]
 
 Do ==
@@ -177,6 +179,7 @@ NextOpen == LET S == {d \in Dues : d >= bill.due /\ (d - bill.due) % (2 * Every)
 
 Price == \E a \in Asks : Change([Same(bill) EXCEPT !.ask = a])
 MoveDue == \E d \in now..End : Change([Same(bill) EXCEPT !.due = d])
+MoveCat == \E c \in Categories : c # bill.cat /\ Change([Same(bill) EXCEPT !.cat = c])
 Switch == Change([Same(bill) EXCEPT !.spread = ~bill.spread])
 Remove == Change([Same(bill) EXCEPT !.spread = FALSE, !.gone = TRUE])
 
@@ -193,7 +196,7 @@ Pay ==
     \E d \in Dues, on \in 1..now, amount \in Pays :
         /\ ~bill.gone /\ d <= now + 3 * Every /\ d >= bill.due /\ (d - bill.due) % (2 * Every) = 0 /\ Open(d, skipped)
         /\ Do
-        /\ paid' = [paid EXCEPT ![d] = [on |-> on, amount |-> amount]]
+        /\ paid' = [paid EXCEPT ![d] = [on |-> on, amount |-> amount, cat |-> bill.cat]]
         /\ seen' = IF Month(on) < Month(now) THEN [seen EXCEPT ![Month(on)] = @ + amount - Asked(past, bill, d)] ELSE seen
         /\ UNCHANGED <<past, bill, skipped>>
 
@@ -226,11 +229,11 @@ Tick ==
 
 Init ==
     /\ now = 1 /\ past = <<>> /\ skipped = {} /\ before = <<>> /\ undone = <<>> /\ ops = 0
-    /\ \E d \in Starts, a \in Asks : bill = [first |-> d, ask |-> a, spread |-> TRUE, due |-> d, gone |-> FALSE]
+    /\ \E d \in Starts, a \in Asks : bill = [first |-> d, ask |-> a, spread |-> TRUE, due |-> d, gone |-> FALSE, cat |-> 1]
     /\ paid = [d \in Dues |-> NoPay]
     /\ seen = [m \in 1..Months |-> 0]
 
-Next == Tick \/ Price \/ MoveDue \/ Switch \/ Remove \/ Skip \/ Pay \/ Undo \/ Redo
+Next == Tick \/ Price \/ MoveDue \/ MoveCat \/ Switch \/ Remove \/ Skip \/ Pay \/ Undo \/ Redo
 
 Spec == Init /\ [][Next]_vars
 
@@ -260,4 +263,18 @@ OnlyOnce ==
             settled == {x \in Closed(past, Month(now)) : Month(x[2]) > Month(now) /\ Settled(past, bill, x[1], Month(now))}
             off == LET S == {d \in Dues : paid[d].on # None} IN SumOver(S, [d \in S |-> paid[d].amount - Asked(past, bill, d)])
         IN UpTo(Month(now)) = Taken + AskOf(past, settled) + bill.ask * Cardinality(own) + Fund(past, bill, paid, Month(now)) + off
+
+(* The category of the version that owns due day d. *)
+OwnerCat(list, b, d) ==
+    LET owner == Owner(list, Len(list), d)
+    IN IF owner # 0 THEN list[owner].cat ELSE b.cat
+
+(* Where a payment's set-aside offset is applied: in the payment's filed category when
+   OffsetInFiled holds, or in the due day's owner category when it is broken (F1/F2). *)
+OffsetCat(list, b, p, d) ==
+    IF OffsetInFiled THEN p.cat ELSE OwnerCat(list, b, d)
+
+(* **The payment is taken off in the budget in which it is filed.** *)
+OffsetMatchesFiled ==
+    \A d \in Dues : paid[d].on # None /\ Asked(past, bill, d) > 0 => OffsetCat(past, bill, paid[d], d) = paid[d].cat
 ====
