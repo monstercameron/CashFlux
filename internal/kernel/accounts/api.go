@@ -55,8 +55,9 @@ type API interface {
 	ConfirmBalances(ctx context.Context, accountIDs ...string) (kernel.Receipt, error)
 	// SetHouseholdDefault chooses the account new transactions start on. An empty id clears it.
 	SetHouseholdDefault(ctx context.Context, accountID string) (kernel.Receipt, error)
-	// SetMemberDefault does the same for one member, ahead of the household's choice.
-	SetMemberDefault(ctx context.Context, memberID, accountID string) (kernel.Receipt, error)
+	// SetMemberDefault does the same for the member who uses the app, ahead of the household's choice. Everybody
+	// chooses for themselves only, also somebody who can only look.
+	SetMemberDefault(ctx context.Context, accountID string) (kernel.Receipt, error)
 
 	// Reconciliation compares an account with a statement. Without one it takes up the unfinished
 	// reconciliation, if there is one.

@@ -43,6 +43,8 @@ type Details struct {
 	// CanMatch and CanTransfer say what the person can do besides editing, for which there is Form.CanEdit.
 	CanMatch    bool
 	CanTransfer bool
+	// IsMember is set for somebody of the household. Only they can have an account of their own to start with.
+	IsMember bool
 	// Mine and Everyones say whether new transactions of the person and of the household start on
 	// this account.
 	Mine      bool
@@ -153,7 +155,7 @@ func (s service) Details(ctx context.Context, accountID string, days int) (Detai
 		out.CanTransfer = free && transfer.CanReceive(account) && b.canTransfer()
 		for _, m := range b.members {
 			if m.ID == s.k.Actor().MemberID {
-				out.Mine = m.Prefs.DefaultAccountID == accountID
+				out.IsMember, out.Mine = true, m.Prefs.DefaultAccountID == accountID
 			}
 		}
 		return out, nil

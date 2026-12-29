@@ -152,8 +152,8 @@ func upkeep(t *testing.T, api accounts.API) map[string]command {
 		"household default": {run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) {
 			return a.SetHouseholdDefault(ctx, "savings")
 		}},
-		"member default": {run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) {
-			return a.SetMemberDefault(ctx, "ana", "savings")
+		"member default": {own: true, run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) {
+			return a.SetMemberDefault(ctx, "savings")
 		}},
 		"transfer": {run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) {
 			moved := payCard()
@@ -200,6 +200,14 @@ func upkeep(t *testing.T, api accounts.API) map[string]command {
 	}
 }
 
+// seedActors adds the people that Identity.Become turns the person into.
+func seedActors(t *testing.T, f *kerneltest.Fixture) {
+	t.Helper()
+	for _, role := range []domain.MemberRole{domain.RoleOwner, domain.RoleAdmin, domain.RoleViewer} {
+		kerneltest.Seed(t, f, kernel.Members, domain.Member{ID: "member-" + string(role), Name: string(role), Role: role})
+	}
+}
+
 func organised(t *testing.T) (*kerneltest.Fixture, accounts.API) {
 	f, api := household(t)
 	kerneltest.Seed(t, f, kernel.AccountGroups,
@@ -223,6 +231,7 @@ func TestCommandPromises(t *testing.T) {
 	for name := range upkeep(t, sample) {
 		t.Run(name, func(t *testing.T) {
 			f, api := organised(t)
+			seedActors(t, f)
 			cmd := upkeep(t, api)[name]
 			before := f.Store.Dump()
 
@@ -274,14 +283,10 @@ func TestMissingRecordsAreReported(t *testing.T) {
 	f, api := organised(t)
 	before := f.Store.Dump()
 	for name, run := range map[string]func() error{
-		"archive": func() error { _, err := api.SetArchived(t.Context(), "nope", true); return err },
-		"confirm": func() error { _, err := api.ConfirmBalances(t.Context(), "spare", "nope"); return err },
-		"default": func() error { _, err := api.SetHouseholdDefault(t.Context(), "nope"); return err },
-		"member":  func() error { _, err := api.SetMemberDefault(t.Context(), "nope", "spare"); return err },
-		"member's account": func() error {
-			_, err := api.SetMemberDefault(t.Context(), "ana", "nope")
-			return err
-		},
+		"archive":    func() error { _, err := api.SetArchived(t.Context(), "nope", true); return err },
+		"confirm":    func() error { _, err := api.ConfirmBalances(t.Context(), "spare", "nope"); return err },
+		"default":    func() error { _, err := api.SetHouseholdDefault(t.Context(), "nope"); return err },
+		"member":     func() error { _, err := api.SetMemberDefault(t.Context(), "spare"); return err },
 		"remove":     func() error { _, err := api.Remove(t.Context(), "nope"); return err },
 		"group form": func() error { _, err := api.GroupForm(t.Context(), "nope"); return err },
 		"group's account": func() error {
@@ -313,16 +318,20 @@ func TestConfirmBalances(t *testing.T) {
 
 func TestDefaults(t *testing.T) {
 	f, api := household(t)
+	seedActors(t, f)
 	if _, err := api.SetHouseholdDefault(t.Context(), "spare"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := api.SetMemberDefault(t.Context(), "ana", "savings"); err != nil || record(t, f, kernel.Members, "ana").Prefs.DefaultAccountID != "savings" {
+	if _, err := api.SetMemberDefault(t.Context(), "savings"); err != nil || record(t, f, kernel.Members, "member-owner").Prefs.DefaultAccountID != "savings" {
 		t.Fatalf("the member default was not kept: %v", err)
 	}
 	_, err := api.SetHouseholdDefault(t.Context(), "old")
 	wantProblems(t, err, accounts.ProblemDefaultArchived)
-	_, err = api.SetMemberDefault(t.Context(), "ana", "old")
+	_, err = api.SetMemberDefault(t.Context(), "old")
 	wantProblems(t, err, accounts.ProblemDefaultArchived)
+	if _, err = api.SetMemberDefault(t.Context(), "nope"); !errors.Is(err, kernel.ErrNotFound) {
+		t.Errorf("an account that does not exist: %v", err)
+	}
 
 	kerneltest.Seed(t, f, kernel.Accounts, asset("house", "House", domain.TypeProperty))
 	_, err = api.SetHouseholdDefault(t.Context(), "house") // nothing is ever paid from a house
@@ -338,7 +347,7 @@ func TestDefaults(t *testing.T) {
 	if _, err := api.SetHouseholdDefault(t.Context(), ""); err != nil || householdDefault(t, f) != "" {
 		t.Errorf("the household default was not cleared: %v", err)
 	}
-	if _, err := api.SetMemberDefault(t.Context(), "ana", ""); err != nil || record(t, f, kernel.Members, "ana").Prefs.DefaultAccountID != "" {
+	if _, err := api.SetMemberDefault(t.Context(), ""); err != nil || record(t, f, kernel.Members, "member-owner").Prefs.DefaultAccountID != "" {
 		t.Errorf("the member default was not cleared: %v", err)
 	}
 }

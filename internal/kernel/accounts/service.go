@@ -102,9 +102,9 @@ func (s service) SetHouseholdDefault(ctx context.Context, accountID string) (ker
 	})
 }
 
-func (s service) SetMemberDefault(ctx context.Context, memberID, accountID string) (kernel.Receipt, error) {
-	return s.do(ctx, "accounts.set-member-default", func(tx *kernel.Tx) error {
-		member, err := kernel.Require(tx, kernel.Members, memberID)
+func (s service) SetMemberDefault(ctx context.Context, accountID string) (kernel.Receipt, error) {
+	return s.own(ctx, "accounts.set-member-default", func(tx *kernel.Tx) error {
+		member, err := kernel.Require(tx, kernel.Members, s.k.Actor().MemberID)
 		if err != nil {
 			return err
 		}
@@ -116,10 +116,17 @@ func (s service) SetMemberDefault(ctx context.Context, memberID, accountID strin
 	})
 }
 
-// CanChooseDefault reports whether the person can make the account the one that new transactions start with, or end
-// that: an account that takes no transactions can still be the choice of an earlier day.
-func (d Details) CanChooseDefault() bool {
-	return d.Form.CanEdit && !d.Archived && (d.Kind != accountkind.Property || d.Mine || d.Everyones)
+// CanBeMine reports whether the person can make the account the one that their own new transactions start with, or
+// end that. Somebody who can only look can too: it is a choice about themselves.
+func (d Details) CanBeMine() bool { return d.IsMember && d.canStart(d.Mine) }
+
+// CanBeEveryones reports the same about the new transactions of the household.
+func (d Details) CanBeEveryones() bool { return d.Form.CanEdit && d.canStart(d.Everyones) }
+
+// canStart reports whether new transactions can start with the account, or have done so until now: an account that
+// takes no transactions can still be the choice of an earlier day.
+func (d Details) canStart(chosen bool) bool {
+	return !d.Archived && (chosen || d.Kind != accountkind.Property)
 }
 
 // requireDefault checks that new transactions can start on an account. No account is fine.

@@ -19,7 +19,7 @@ const (
 	isFolded = "1"
 )
 
-// own runs a command that changes only how the person looks at the page.
+// own runs a command that changes only what the person sees and starts with, so that everybody may run it.
 func (s service) own(ctx context.Context, name string, plan func(*kernel.Tx) error) (kernel.Receipt, error) {
 	return s.k.Do(ctx, kernel.Command{Name: name, Needs: kernel.EditOwn, Plan: plan})
 }

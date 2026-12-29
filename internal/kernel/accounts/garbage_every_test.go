@@ -31,6 +31,7 @@ type call struct {
 func busy(t *testing.T) (*kerneltest.Fixture, accounts.API) {
 	t.Helper()
 	f, api := organised(t)
+	seedActors(t, f)
 	said := statement(700_00, 4)
 	now := against(t, api, "held", said)
 	if _, err := api.FinishReconciliation(t.Context(), "held", accounts.Finish{Statement: said, Accepted: &now.Difference}); err != nil {
@@ -80,7 +81,7 @@ func calls(t *testing.T, api accounts.API) []call {
 		{"Add", []any{account}}, {"Add", []any{card}}, {"Edit", []any{corrected}}, {"Edit", []any{form("card")}},
 		{"SetBalance", []any{"checking", accounts.BalanceUpdate{EntryID: "entry", Target: amount, Day: day(5)}}},
 		{"SetArchived", []any{"spare", true}}, {"Remove", []any{"spare"}}, {"ConfirmBalances", []any{[]string{"spare", "savings"}}},
-		{"SetHouseholdDefault", []any{"savings"}}, {"SetMemberDefault", []any{"ana", "savings"}}, {"SetFolded", []any{"daily", true}},
+		{"SetHouseholdDefault", []any{"savings"}}, {"SetMemberDefault", []any{"savings"}}, {"SetFolded", []any{"daily", true}},
 		{"SetGrouping", []any{accounts.ByBank}}, {"SetCleared", []any{"checking", true, []string{"coffee"}}}, {"KeepStatement", []any{"checking", said}},
 		{"AdjustToStatement", []any{"checking", accounts.Adjustment{EntryID: "entry", Statement: said, Difference: matched.Difference}}},
 		{"FinishReconciliation", []any{"checking", accounts.Finish{Statement: said, Accepted: &matched.Difference}}},
@@ -276,7 +277,7 @@ func TestEveryCommandAsksForTheRight(t *testing.T) {
 	f.Identity.Become(domain.RoleViewer)
 	for _, c := range all {
 		delete(missing, c.command)
-		if c.command == "SetFolded" || c.command == "SetGrouping" {
+		if slices.Contains([]string{"SetFolded", "SetGrouping", "SetMemberDefault"}, c.command) {
 			continue
 		}
 		_, err := c.send(t, api, c.values())

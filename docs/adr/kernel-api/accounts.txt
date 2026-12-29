@@ -98,7 +98,8 @@ const Worth
 const YouOwe
 const YouOwn
 func (b TransferBill) LeftAfter(sent, arrives money.Money) money.Money
-func (d Details) CanChooseDefault() bool
+func (d Details) CanBeEveryones() bool
+func (d Details) CanBeMine() bool
 func (d Draft) Debt() bool
 func (f Form) TypeOf(t domain.AccountType) TypeChoice
 func (f TransferForm) DefaultFromID(toID string, amount money.Money) string
@@ -157,8 +158,9 @@ Remove(ctx context.Context, accountID string) (kernel.Receipt, error)
 ConfirmBalances(ctx context.Context, accountIDs ...string) (kernel.Receipt, error)
 // SetHouseholdDefault chooses the account new transactions start on. An empty id clears it.
 SetHouseholdDefault(ctx context.Context, accountID string) (kernel.Receipt, error)
-// SetMemberDefault does the same for one member, ahead of the household's choice.
-SetMemberDefault(ctx context.Context, memberID, accountID string) (kernel.Receipt, error)
+// SetMemberDefault does the same for the member who uses the app, ahead of the household's choice. Everybody
+// chooses for themselves only, also somebody who can only look.
+SetMemberDefault(ctx context.Context, accountID string) (kernel.Receipt, error)
 
 // Reconciliation compares an account with a statement. Without one it takes up the unfinished
 // reconciliation, if there is one.
@@ -451,6 +453,8 @@ Archivedbool
 // CanMatch and CanTransfer say what the person can do besides editing, for which there is Form.CanEdit.
 CanMatchbool
 CanTransferbool
+// IsMember is set for somebody of the household. Only they can have an account of their own to start with.
+IsMemberbool
 // Mine and Everyones say whether new transactions of the person and of the household start on
 // this account.
 Minebool

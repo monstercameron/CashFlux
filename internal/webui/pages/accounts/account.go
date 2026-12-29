@@ -24,7 +24,8 @@ import (
 // buttons decides which actions an account has. While it stays the same the drawer is only updated.
 type buttons struct {
 	id                                         string
-	edit, archived, match, transfer, own       bool
+	edit, archived, match, transfer            bool
+	mine, everyones                            bool
 	checks, debt, invested                     bool
 	alertPay, alertTransfer, alertTransactions bool
 }
@@ -33,7 +34,7 @@ func (p *page) buttons(t *rx.Track, d accounts.Details) buttons {
 	_, checks := p.check(t, d.AccountID)
 	out := buttons{
 		id: d.AccountID, edit: d.Form.CanEdit, archived: d.Archived, match: d.CanMatch, transfer: d.CanTransfer,
-		own: d.CanChooseDefault(), checks: checks && !d.Archived, debt: d.Debt, invested: string(d.Kind) == "invested",
+		mine: d.CanBeMine(), everyones: d.CanBeEveryones(), checks: checks && !d.Archived, debt: d.Debt, invested: string(d.Kind) == "invested",
 	}
 	for _, c := range d.Concerns {
 		switch {
@@ -103,7 +104,7 @@ func (p *page) accountBar(ctx context.Context, can buttons, now rx.Getter[accoun
 	for _, action := range p.accountActions(can) {
 		add(action, kit.Outline)
 	}
-	if can.edit {
+	if can.edit || can.mine {
 		items = append(items, func(ctx context.Context) h.Node {
 			return design.Menu(ctx, widgets.MenuOpts{Label: kit.Msg("web.more"), Items: p.accountMenu(ctx, can, now), Variant: kit.Ghost, Placement: a11y.BottomEnd})
 		})
@@ -192,30 +193,34 @@ func (p *page) accountMenu(ctx context.Context, can buttons, now rx.Getter[accou
 			out = append(out, widgets.MenuEntry{ID: id, Label: kit.Msg("web.accounts." + id), OnSelect: do})
 		}
 	}
-	tick := func(id string, on func(accounts.Details) bool, set func(accountID string)) {
+	tick := func(when bool, id string, on func(accounts.Details) bool, set func(ctx context.Context, accountID string) (kernel.Receipt, error)) {
+		if !when {
+			return
+		}
 		out = append(out, widgets.MenuEntry{ID: id, Label: kit.Msg("web.accounts." + id), Checked: func(t *rx.Track) bool { return on(now(t)) }, OnSelect: func() {
 			if on(now(rx.Untracked())) {
-				set("")
+				p.setDefault("", set)
 				return
 			}
-			set(can.id)
+			p.setDefault(can.id, set)
 		}})
+	}
+	mine := func() {
+		tick(can.mine, "default.mine", func(d accounts.Details) bool { return d.Mine }, p.area.SetMemberDefault)
+	}
+	if !can.edit {
+		mine()
+		return out
 	}
 	add(can.match, "match", func() { p.open(panel{verb: matchVerb, id: can.id}) })
 	add(true, "edit", func() { p.open(panel{verb: editVerb, id: can.id}) })
 	add(true, "attach", func() { p.open(panel{verb: attachVerb, id: can.id}) })
 	add(true, "signIn", func() { p.rc.Navigate("/settings?view=vault&account=" + escape(can.id)) })
-	if can.own {
+	if can.mine || can.everyones {
 		out = append(out, widgets.MenuEntry{Separator: true})
-		tick("default.mine", func(d accounts.Details) bool { return d.Mine }, func(accountID string) {
-			p.setDefault(accountID, func(ctx context.Context) (kernel.Receipt, error) {
-				return p.area.SetMemberDefault(ctx, design.Use(ctx).Kernel.Actor().MemberID, accountID)
-			})
-		})
-		tick("default.all", func(d accounts.Details) bool { return d.Everyones }, func(accountID string) {
-			p.setDefault(accountID, func(ctx context.Context) (kernel.Receipt, error) { return p.area.SetHouseholdDefault(ctx, accountID) })
-		})
 	}
+	mine()
+	tick(can.everyones, "default.all", func(d accounts.Details) bool { return d.Everyones }, p.area.SetHouseholdDefault)
 	out = append(out, widgets.MenuEntry{Separator: true})
 	add(!can.archived, "archive", func() { p.setArchived(can.id, true) })
 	// When it cannot be deleted, the refusal says why and what to do. Without the entry nobody would find out.
@@ -228,12 +233,13 @@ func (p *page) accountMenu(ctx context.Context, can buttons, now rx.Getter[accou
 	return out
 }
 
-func (p *page) setDefault(accountID string, do func(context.Context) (kernel.Receipt, error)) {
+// setDefault lets new transactions start with an account, or with none without an id. set says whose.
+func (p *page) setDefault(accountID string, set func(ctx context.Context, accountID string) (kernel.Receipt, error)) {
 	done := "web.accounts.default.set"
 	if accountID == "" {
 		done = "web.accounts.default.off"
 	}
-	p.do.Run(design.RunOpts{Do: do, Done: kit.Msg(done)})
+	p.do.Run(design.RunOpts{Do: func(ctx context.Context) (kernel.Receipt, error) { return set(ctx, accountID) }, Done: kit.Msg(done)})
 }
 
 func (p *page) setArchived(accountID string, archived bool) {

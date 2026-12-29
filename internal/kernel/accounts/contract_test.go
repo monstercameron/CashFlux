@@ -77,7 +77,7 @@ func TestEmptyHouseholdMissingCommands(t *testing.T) {
 		"setBalance":        dropRec(api.SetBalance(ctx, "missing", accounts.BalanceUpdate{EntryID: "b1", Target: usd(0)})),
 		"setArchived":       dropRec(api.SetArchived(ctx, "missing", true)),
 		"remove":            dropRec(api.Remove(ctx, "missing")),
-		"setMemberDefault":  dropRec(api.SetMemberDefault(ctx, "missing", "")),
+		"setMemberDefault":  dropRec(api.SetMemberDefault(ctx, "missing")),
 		"setCleared":        dropRec(api.SetCleared(ctx, "missing", true, "tx1")),
 		"adjustToStatement": dropRec(api.AdjustToStatement(ctx, "missing", accounts.Adjustment{EntryID: "a1", Statement: s})),
 		"finishReconciliation": func() error {

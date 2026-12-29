@@ -227,6 +227,7 @@ func TestViewersAreNotGivenWork(t *testing.T) {
 // A house was offered as the account for new transactions.
 func TestAHouseIsNotForNewTransactions(t *testing.T) {
 	app, api := household(t, checking(), asset("house", "Lake House", domain.TypeProperty, 300_000_00))
+	kerneltest.Seed(t, app.Fixture, kernel.Members, domain.Member{ID: "member-owner", Name: "Sam"})
 	for id, offered := range map[string]bool{"checking": true, "house": false} {
 		s := open(t, app, api, "/accounts?open="+id)
 		inDrawer(s, "More")

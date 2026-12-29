@@ -91,7 +91,7 @@ func commandCasesPart1() map[string]cmdCase {
 		},
 		"Accounts.SetMemberDefault": {
 			run: func(t *testing.T, env *cmdEnv) (kernel.Receipt, error) {
-				return env.host.Accounts.SetMemberDefault(t.Context(), "m1", "a-chk")
+				return env.host.Accounts.SetMemberDefault(t.Context(), "a-chk")
 			},
 		},
 		"Accounts.SetCleared": {
