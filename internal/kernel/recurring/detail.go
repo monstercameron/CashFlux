@@ -44,31 +44,9 @@ func (s service) Item(ctx context.Context, id string) (Detail, error) {
 		if err := b.around(&out); err != nil || item.Minimum {
 			return out, err
 		}
-		paid, err := kernelread.BillPayments(r, id, kernelread.BillPaymentBooks{
-			Today:    b.Today,
-			Now:      b.now,
-			Accounts: b.Accounts,
-			Items:    b.Items,
-			Matched:  b.Matched,
-			Marked:   b.Marked,
-			Payable:  func() (repay.Household, error) { return b.Payable(), nil },
-			EachTxn: func(fn func(*domain.Transaction) error) error {
-				for i := range b.Transactions {
-					if err := fn(&b.Transactions[i]); err != nil {
-						return err
-					}
-				}
-				return nil
-			},
-			HasTxn: func(txnID string) bool {
-				_, ok := b.Payment(txnID)
-				return ok
-			},
-		})
-		if err != nil {
+		if out.Payments, err = b.paymentCount(r, id); err != nil {
 			return Detail{}, err
 		}
-		out.Payments = paid.Count
 		if out.Movable, err = b.movable(id); err != nil {
 			return out, err
 		}
@@ -106,6 +84,31 @@ func (s service) Item(ctx context.Context, id string) (Detail, error) {
 		out.PaidMore = out.paidMore()
 		return out, nil
 	})
+}
+
+func (b register) paymentCount(r kernel.Reader, id string) (int, error) {
+	paid, err := kernelread.BillPayments(r, id, kernelread.BillPaymentBooks{
+		Today:    b.Today,
+		Now:      b.now,
+		Accounts: b.Accounts,
+		Items:    b.Items,
+		Matched:  b.Matched,
+		Marked:   b.Marked,
+		Payable:  func() (repay.Household, error) { return b.Payable(), nil },
+		EachTxn: func(fn func(*domain.Transaction) error) error {
+			for i := range b.Transactions {
+				if err := fn(&b.Transactions[i]); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+		HasTxn: func(txnID string) bool {
+			_, ok := b.Payment(txnID)
+			return ok
+		},
+	})
+	return paid.Count, err
 }
 
 // paidMore is the last payment of an item in use when it was more than expected and nothing else says so.
