@@ -226,7 +226,7 @@ func (s service) MarkPaid(ctx context.Context, billID string, due time.Time) (ke
 // there refuses a bill whose item, or whose debt, is gone. Nobody would see what is said about it.
 func there(tx *kernel.Tx, billID string) error {
 	if itemID, repeats := bills.RecurringIDFromAccount(billID); repeats {
-		_, err := kernel.Require(tx, kernel.Recurring, itemID)
+		_, err := requireLive(tx, itemID)
 		return err
 	}
 	_, err := kernel.Require(tx, kernel.Accounts, billID)

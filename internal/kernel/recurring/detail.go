@@ -37,8 +37,10 @@ func (s service) Item(ctx context.Context, id string) (Detail, error) {
 		}
 		item, ok := b.items[id]
 		if !ok {
-			_, err := kernel.Require(r, kernel.Recurring, id)
-			return Detail{}, err
+			if _, err := requireLive(r, id); err != nil {
+				return Detail{}, err
+			}
+			return Detail{}, kernel.ErrNotFound
 		}
 		out := Detail{Item: item}
 		if err := b.around(&out); err != nil || item.Minimum {

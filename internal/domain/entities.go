@@ -817,15 +817,20 @@ type Recurring struct {
 	// CreatedAt records when the recurring item was created so newly added bills do not invent
 	// unconfirmed occurrences strictly before they existed. Zero on legacy records.
 	CreatedAt time.Time `json:"createdAt,omitzero"`
+	// RemovedOn records the day a bill was removed when past or current months still count it
+	// (a payment or money set aside for it). Hidden from every list, form, choice, forecast and
+	// match; returned only by kernelread.RecurringWithRemoved for past-month calculations. Zero
+	// means not removed (and matches older files).
+	RemovedOn time.Time `json:"removedOn,omitzero"`
 	// CancelledOn is when somebody said that they cancelled it. It is not saved with the item: a
 	// SubscriptionCancellation knows it, and cancelwatch.Mark fills it in for those who read items.
 	CancelledOn time.Time `json:"-"`
 }
 
 // Active reports whether this recurring participates in scheduling and forecasting: true unless it
-// is paused or was cancelled. It is the single predicate callers use so "skip those" reads the same
-// everywhere. A due date from before it was cancelled may still be open; DueDates has it.
-func (r Recurring) Active() bool { return !r.Paused && r.CancelledOn.IsZero() }
+// is paused, was cancelled, or was removed. It is the single predicate callers use so "skip those"
+// reads the same everywhere. A due date from before it was cancelled may still be open; DueDates has it.
+func (r Recurring) Active() bool { return !r.Paused && r.CancelledOn.IsZero() && r.RemovedOn.IsZero() }
 
 // Smooths reports whether this recurring participates in sinking-fund smoothing:
 // the opt-in flag is set AND the cadence is one that benefits from smoothing

@@ -3,6 +3,7 @@
 package kernelread
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -16,10 +17,20 @@ import (
 	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
-// Recurring returns the bills, subscriptions and income that repeat, with those marked that somebody
-// cancelled. Whoever asks an item whether it is in use or when it is due reads it here, because the
-// stored item does not know that it was cancelled.
+// Recurring returns the bills, subscriptions and income that repeat, without removed ones and with
+// those marked that somebody cancelled. Whoever asks an item whether it is in use or when it is due
+// reads it here, because the stored item does not know that it was cancelled or should be hidden.
 func Recurring(r kernel.Reader) ([]domain.Recurring, error) {
+	items, err := RecurringWithRemoved(r)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(items, func(item domain.Recurring) bool { return !item.RemovedOn.IsZero() }), nil
+}
+
+// RecurringWithRemoved returns all recurring items including soft-removed ones (still marked when
+// cancelled). It is only for calculations that must keep past months unchanged after a bill is removed.
+func RecurringWithRemoved(r kernel.Reader) ([]domain.Recurring, error) {
 	items, err := kernel.List(r, kernel.Recurring)
 	if err != nil {
 		return nil, err

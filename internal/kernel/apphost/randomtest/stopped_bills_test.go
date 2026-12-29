@@ -66,6 +66,10 @@ var stopWays = []struct {
 		_, err := api.Pause(t.Context(), id, true)
 		return err
 	}},
+	{"removed", func(t *testing.T, api recurring.API, id, _ string) error {
+		_, err := api.Remove(t.Context(), id)
+		return err
+	}},
 }
 
 // F0b: A bill of $1,000 paid on Mar 3 plus $100 spent on two other days is on track inside $1,500.
@@ -237,5 +241,76 @@ func TestFlexKeepsCancelledFixedBillPaidThisMonth(t *testing.T) {
 	row := p.Pool.Fixed[0]
 	if row.Expected != usd(140000) || row.Paid != usd(140000) || !row.Done {
 		t.Errorf("Flex fixed after cancel: expected %v, paid %v, done %v; want $1400, $1400, true", row.Expected, row.Paid, row.Done)
+	}
+}
+
+func TestSoftRemovedBillIsHiddenAndUndoable(t *testing.T) {
+	f, api, bills := stoppedBillHouse(t, in2026(time.March, 18), in2026(time.February, 10), 130000, 140000, false)
+	// Add an unused bill: Remove hard-deletes it.
+	if _, err := bills.Add(t.Context(), recurring.Draft{
+		ID: "unused", Name: "Unused", Amount: usd(-2000), Cadence: domain.CadenceMonthly,
+		NextDue: in2026(time.April, 1), AccountID: "chk", CategoryID: "food",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bills.Remove(t.Context(), "unused"); err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range kerneltest.All(t, f, kernel.Recurring) {
+		if it.ID == "unused" {
+			t.Error("unused bill should be hard-deleted")
+		}
+	}
+
+	// Soft-remove the used car bill: Undo restores exact record, Redo hides it again.
+	rec, err := bills.Remove(t.Context(), "rec-car")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bills.Form(t.Context(), "rec-car"); err == nil {
+		t.Error("Form should refuse soft-removed bill")
+	}
+	page, err := bills.Page(t.Context(), recurring.View{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range page.Items {
+		if it.ID == "rec-car" {
+			t.Error("soft-removed bill still listed on Bills page")
+		}
+	}
+	// Adding a bill with the same name later creates a new bill.
+	if _, err := bills.Add(t.Context(), recurring.Draft{
+		ID: "rec-car-2", Name: "Car payment", Amount: usd(-50000), Cadence: domain.CadenceMonthly,
+		NextDue: in2026(time.April, 10), AccountID: "chk", CategoryID: "transport",
+	}); err != nil {
+		t.Fatalf("add same name after remove: %v", err)
+	}
+	// Past February stays intact.
+	feb, err := api.Page(t.Context(), budgets.View{From: in2026(time.February, 1), To: in2026(time.February, 28)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := budgetLine(t, feb, "transport").Gone(); got != usd(140000) {
+		t.Errorf("Feb gone %v, want $1,400.00", got)
+	}
+	// Remove new unused bill and undo soft-remove.
+	if _, err := bills.Remove(t.Context(), "rec-car-2"); err != nil {
+		t.Fatal(err)
+	}
+	undone, err := f.Undo(t.Context(), rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterUndo := kerneltest.All(t, f, kernel.Recurring)
+	if len(afterUndo) != 1 || !afterUndo[0].RemovedOn.IsZero() {
+		t.Errorf("after Undo of Remove: %+v", afterUndo)
+	}
+	if _, err := f.Undo(t.Context(), undone); err != nil {
+		t.Fatal(err)
+	}
+	afterRedo := kerneltest.All(t, f, kernel.Recurring)
+	if len(afterRedo) != 1 || afterRedo[0].RemovedOn.IsZero() {
+		t.Errorf("after Redo of Remove: %+v", afterRedo)
 	}
 }

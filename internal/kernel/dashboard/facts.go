@@ -58,11 +58,12 @@ type facts struct {
 	// asked is what book was asked for.
 	asked lookback.Asked
 
-	categories []domain.Category
-	budgets    []domain.Budget
-	recurring  []domain.Recurring
-	goals      []domain.Goal
-	tasks      []domain.Task
+	categories      []domain.Category
+	budgets         []domain.Budget
+	recurring       []domain.Recurring
+	budgetRecurring []domain.Recurring
+	goals           []domain.Goal
+	tasks           []domain.Task
 
 	setup Setup
 	// saved is what savings read and spend what toSpend returned, once somebody asked.
@@ -287,11 +288,14 @@ func (f *facts) records() (err error) {
 	if f.recurring, err = kernelread.Recurring(f.r); err != nil {
 		return err
 	}
+	if f.budgetRecurring, err = kernelread.RecurringWithRemoved(f.r); err != nil {
+		return err
+	}
 	if f.goals, err = goalbook.All(f.r, f.today); err != nil {
 		return err
 	}
-	f.given = kernelread.ReadBillsDue(f.r, f.now, f.household, f.all, f.recurring).Given
-	if f.matched, err = kernelread.SpreadMatches(f.r, f.links, f.recurring); err != nil {
+	f.given = kernelread.ReadBillsDue(f.r, f.now, f.household, f.all, f.budgetRecurring).Given
+	if f.matched, err = kernelread.SpreadMatches(f.r, f.links, f.budgetRecurring); err != nil {
 		return err
 	}
 	f.tasks, err = kernel.List(f.r, kernel.Tasks)

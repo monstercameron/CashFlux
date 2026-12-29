@@ -43,7 +43,7 @@ func (s service) AcceptPrice(ctx context.Context, change PriceChange) (kernel.Re
 
 // priced returns the item a price is about after checking the price.
 func priced(tx *kernel.Tx, id string, price money.Money) (domain.Recurring, error) {
-	item, err := kernel.Require(tx, kernel.Recurring, id)
+	item, err := requireLive(tx, id)
 	switch {
 	case err != nil:
 		return item, err

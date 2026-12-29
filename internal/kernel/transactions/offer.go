@@ -111,7 +111,7 @@ func (o offer) bills() ([]LinkChoice, error) {
 	payment := []billmatch.Txn{{ID: o.t.ID, AccountID: o.t.AccountID, Charge: lookback.PaidWithDebt(on, o.t, o.b.category[o.t.CategoryID].Name), Date: paid, Payee: o.b.payee(o.t), CategoryID: o.t.CategoryID, AmountMinor: o.t.Amount.Amount, Currency: o.t.Amount.Currency}}
 	var out []LinkChoice
 	for _, item := range items {
-		if !item.Amount.IsNegative() {
+		if !item.Amount.IsNegative() || !item.RemovedOn.IsZero() {
 			continue
 		}
 		debt, _ := txnclassify.DebtPaidBy(item, accounts)

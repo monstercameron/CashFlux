@@ -13,12 +13,13 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/transfer"
 	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
 func (s service) Form(ctx context.Context, id string) (Form, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Form, error) {
-		item, err := kernel.Require(r, kernel.Recurring, id)
+		item, err := requireLive(r, id)
 		if err != nil {
 			return Form{}, err
 		}
@@ -78,6 +79,9 @@ func (s service) Edit(ctx context.Context, form Form) (kernel.Receipt, error) {
 		before, err := kernel.RequireStamp(tx, kernel.Recurring, form.ID, form.Stamp)
 		if err != nil {
 			return err
+		}
+		if !before.RemovedOn.IsZero() {
+			return kernel.ErrNotFound
 		}
 		item, err := record(tx, form.Draft, before)
 		if err != nil {
@@ -219,7 +223,7 @@ func sameDay(a, b time.Time) bool {
 
 func (s service) Pause(ctx context.Context, id string, paused bool) (kernel.Receipt, error) {
 	return s.do(ctx, "pause", func(tx *kernel.Tx) error {
-		item, err := kernel.Require(tx, kernel.Recurring, id)
+		item, err := requireLive(tx, id)
 		if err != nil {
 			return err
 		}
@@ -230,10 +234,84 @@ func (s service) Pause(ctx context.Context, id string, paused bool) (kernel.Rece
 
 func (s service) Remove(ctx context.Context, id string) (kernel.Receipt, error) {
 	return s.do(ctx, "remove", func(tx *kernel.Tx) error {
-		if _, err := kernel.Require(tx, kernel.Recurring, id); err != nil {
+		item, err := requireLive(tx, id)
+		if err != nil {
 			return err
 		}
-		_, err := kernel.Delete(tx, kernel.Recurring, id)
+		used, err := billUsedInHistory(tx, item)
+		if err != nil {
+			return err
+		}
+		if used {
+			item.RemovedOn = tx.Today()
+			return kernel.Put(tx, kernel.Recurring, item)
+		}
+		_, err = kernel.Delete(tx, kernel.Recurring, id)
 		return err
 	})
+}
+
+// billUsedInHistory reports whether a bill is still counted in a past month or the running month:
+// it has a matched or booked payment, a transfer to its debt, or money put aside as a spread bill.
+func billUsedInHistory(tx *kernel.Tx, item domain.Recurring) (bool, error) {
+	today := tx.Today()
+	if item.Smooths() && (item.CreatedAt.IsZero() || dateutil.CalendarDayUTC(item.CreatedAt).Before(today)) {
+		return true, nil
+	}
+	links, err := kernel.List(tx, kernel.TxnLinks)
+	if err != nil {
+		return false, err
+	}
+	for _, link := range links {
+		if link.Kind != domain.TxnLinkBillMatch || link.RecurringID != item.ID {
+			continue
+		}
+		if t, exists, err := kernel.Get(tx, kernel.Transactions, link.Primary()); err != nil {
+			return false, err
+		} else if exists && !dateutil.CalendarDayUTC(t.Date).After(today) {
+			return true, nil
+		}
+	}
+	raw, err := kernelread.MarkedPaid(tx)
+	if err != nil {
+		return false, err
+	}
+	marked, err := bills.Paid(raw)
+	if err != nil {
+		return false, err
+	}
+	prefix := bills.RecurringBill(item.ID) + "|"
+	for key, at := range marked {
+		if bills.Skipped(at) || !strings.HasPrefix(key, prefix) {
+			continue
+		}
+		due, parseErr := time.Parse(dateutil.Layout, strings.TrimPrefix(key, prefix))
+		if parseErr != nil {
+			continue
+		}
+		bookingID := bills.BookingID(item.ID, due)
+		for _, side := range []string{"transaction", "out"} {
+			if t, exists, err := kernel.Get(tx, kernel.Transactions, transfer.RowID(bookingID, side)); err != nil {
+				return false, err
+			} else if exists && !dateutil.CalendarDayUTC(t.Date).After(today) {
+				return true, nil
+			}
+		}
+	}
+	accounts, err := kernel.List(tx, kernel.Accounts)
+	if err != nil {
+		return false, err
+	}
+	debt, paysDebt := txnclassify.DebtPaidBy(item, accounts)
+	if !paysDebt {
+		return false, nil
+	}
+	found := false
+	err = kernel.EachRef(tx, kernel.Transactions, func(t *domain.Transaction) error {
+		if t.IsTransfer() && t.TransferAccountID == debt.ID && t.Amount.IsNegative() && !dateutil.CalendarDayUTC(t.Date).After(today) {
+			found = true
+		}
+		return nil
+	})
+	return found, err
 }

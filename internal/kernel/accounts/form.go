@@ -279,6 +279,7 @@ func holders(r kernel.Reader, today time.Time) (accountedit.Holders, error) {
 	if err != nil {
 		return h, err
 	}
+	h.Recurring = slices.DeleteFunc(h.Recurring, func(item domain.Recurring) bool { return !item.RemovedOn.IsZero() })
 	raw, _, err := kernel.Value(r, kernel.Values, txntemplate.Key)
 	if err != nil {
 		return h, err

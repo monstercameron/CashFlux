@@ -144,7 +144,7 @@ func (c calendar) figuresWithBills(r kernel.Reader) (budgeting.ViewInput, *kerne
 	if err != nil {
 		return budgeting.ViewInput{}, nil, err
 	}
-	recurring, err := kernelread.Recurring(r)
+	recurring, err := kernelread.RecurringWithRemoved(r)
 	if err != nil {
 		return budgeting.ViewInput{}, nil, err
 	}

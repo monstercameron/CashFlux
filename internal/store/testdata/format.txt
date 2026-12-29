@@ -720,6 +720,7 @@
 2 recurring[].paused bool
 3 recurring[].paysAccountId string
 3 recurring[].paysNoDebt bool
+3 recurring[].removedOn time.Time
 2 recurring[].provider string
 2 recurring[].service bool
 2 recurring[].smoothIntoBudgets bool

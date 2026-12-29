@@ -93,7 +93,7 @@ func (f *facts) budgetInput(start, end time.Time) budgeting.ViewInput {
 	return budgeting.ViewInput{
 		Ledger:       &f.everything,
 		Period:       budgeting.ResolveViewPeriod(start, end, f.now, f.prefs.WeekStartWeekday(), f.prefs.PayAnchor()),
-		Transactions: f.everything, Accounts: f.household, Categories: f.categories, Recurring: f.recurring,
+		Transactions: f.everything, Accounts: f.household, Categories: f.categories, Recurring: f.budgetRecurring,
 		Rates: f.rates, Base: f.rates.Base, PoolRollover: f.prefs.BudgetRolloverLeftover, HouseholdMethod: f.method, Everyday: f.everyday, Given: f.given, Matched: f.matched, Followed: &f.followed,
 	}
 }

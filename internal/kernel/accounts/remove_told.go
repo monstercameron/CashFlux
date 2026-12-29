@@ -42,7 +42,7 @@ const (
 func tellWhatGoes(tx *kernel.Tx, accountID string) error {
 	repeats := 0
 	if err := kernel.Each(tx, kernel.Recurring, func(r domain.Recurring) error {
-		if r.AccountID == accountID {
+		if r.AccountID == accountID && r.RemovedOn.IsZero() {
 			repeats++
 		}
 		return nil

@@ -128,7 +128,17 @@ func removeOwnRecords(tx *kernel.Tx, accountID string) error {
 			return removeWhere(tx, kernel.RealizedSales, func(s domain.RealizedSale) bool { return s.AccountID == accountID })
 		},
 		func() error {
-			return removeWhere(tx, kernel.Recurring, func(r domain.Recurring) bool { return r.AccountID == accountID })
+			return rewrite(tx, kernel.Recurring, func(r *domain.Recurring) outcome {
+				if r.AccountID != accountID {
+					return keep
+				}
+				if !r.RemovedOn.IsZero() {
+					// Keep soft-removed bills so past-month budget figures stay intact.
+					r.AccountID = ""
+					return change
+				}
+				return remove
+			})
 		},
 		func() error {
 			return removeWhere(tx, kernel.BalanceSnapshots, func(s domain.BalanceSnapshot) bool { return s.AccountID == accountID })

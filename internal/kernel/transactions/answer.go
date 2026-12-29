@@ -305,7 +305,7 @@ func (b *books) budgetSpent(scope *budgetScope, within days) (kernel.Total, *mon
 	}
 	var aside *money.Money
 	if len(posted) > 0 && !within.from.IsZero() && !within.to.IsZero() {
-		recurrings, err := kernelread.Recurring(b.r)
+		recurrings, err := kernelread.RecurringWithRemoved(b.r)
 		if err != nil {
 			return kernel.Total{}, nil, err
 		}

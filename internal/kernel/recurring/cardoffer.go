@@ -151,7 +151,7 @@ func normalizedName(resolve func(string) string, raw string) string {
 
 func (s service) UseCard(ctx context.Context, itemID, cardID string) (kernel.Receipt, error) {
 	return s.do(ctx, "useCard", func(tx *kernel.Tx) error {
-		item, err := kernel.Require(tx, kernel.Recurring, itemID)
+		item, err := requireLive(tx, itemID)
 		if err != nil {
 			return err
 		}
@@ -178,7 +178,7 @@ func (s service) UseCard(ctx context.Context, itemID, cardID string) (kernel.Rec
 
 func (s service) DismissCardOffer(ctx context.Context, itemID string) (kernel.Receipt, error) {
 	return s.do(ctx, "dismissCardOffer", func(tx *kernel.Tx) error {
-		if _, err := kernel.Require(tx, kernel.Recurring, itemID); err != nil {
+		if _, err := requireLive(tx, itemID); err != nil {
 			return err
 		}
 		dismissed, err := dismissedCardOffers(tx)

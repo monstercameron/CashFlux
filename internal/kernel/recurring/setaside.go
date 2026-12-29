@@ -20,12 +20,38 @@ func forget(tx *kernel.Tx) error {
 		return err
 	}
 	gone := map[string]string{}
+	removed := map[string]string{}
 	for _, d := range deltas {
 		if d.After == nil && d.Before != nil {
 			gone[d.ID] = d.Before.Label
+			removed[d.ID] = d.Before.Label
+		} else if d.After != nil && !d.After.RemovedOn.IsZero() && (d.Before == nil || d.Before.RemovedOn.IsZero()) {
+			// Keep TxnLinkBillMatch links for soft-removed bills so past months stay exact.
+			removed[d.ID] = d.After.Label
 		}
 	}
-	return Forget(tx, gone)
+	if err := Forget(tx, gone); err != nil {
+		return err
+	}
+	if len(removed) == 0 {
+		return nil
+	}
+	tasks, err := kernel.List(tx, kernel.Tasks)
+	if err != nil {
+		return err
+	}
+	for _, task := range tasks {
+		label, ok := removed[pricecreep.Watches(task)]
+		if !ok || task.Status != domain.StatusOpen {
+			continue
+		}
+		task.Status = domain.StatusDone
+		if err := kernel.Put(tx, kernel.Tasks, task); err != nil {
+			return err
+		}
+		tx.Notify(NoticeQuestionDone, label)
+	}
+	return nil
 }
 
 // Forget takes items that are gone, by id with their names, out of the matches and the open tasks that
@@ -46,21 +72,6 @@ func Forget(tx *kernel.Tx, gone map[string]string) error {
 			return err
 		}
 	}
-	tasks, err := kernel.List(tx, kernel.Tasks)
-	if err != nil {
-		return err
-	}
-	for _, task := range tasks {
-		label, ok := gone[pricecreep.Watches(task)]
-		if !ok || task.Status != domain.StatusOpen {
-			continue
-		}
-		task.Status = domain.StatusDone
-		if err := kernel.Put(tx, kernel.Tasks, task); err != nil {
-			return err
-		}
-		tx.Notify(NoticeQuestionDone, label)
-	}
 	return nil
 }
 
@@ -78,7 +89,7 @@ func setAside(tx *kernel.Tx) error {
 	}
 	for _, d := range deltas {
 		goal, exists := smoothing.SmoothingGoalFor(goals, d.ID)
-		if d.After == nil || !d.After.Smooths() {
+		if d.After == nil || !d.After.RemovedOn.IsZero() || !d.After.Smooths() {
 			if exists {
 				if _, err := goalbook.Delete(tx, goal.ID); err != nil {
 					return err

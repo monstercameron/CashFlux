@@ -85,6 +85,9 @@ func (b *books) choicesUncached() (Choices, error) {
 		return Choices{}, err
 	}
 	for _, item := range byName(recurring, func(v domain.Recurring) (string, string) { return v.Label, v.ID }) {
+		if !item.RemovedOn.IsZero() {
+			continue
+		}
 		out.Bills = append(out.Bills, Choice{item.ID, item.Label})
 	}
 	out.Events, err = own.events()

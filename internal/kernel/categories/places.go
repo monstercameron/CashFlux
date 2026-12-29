@@ -61,7 +61,7 @@ type place interface {
 var places = []place{
 	records[domain.Budget]{UsedByBudget, kernel.Budgets, func(v domain.Budget) (string, string) { return v.ID, v.Name }},
 	goalRecords{records[domain.Goal]{UsedByGoal, kernel.Goals, func(v domain.Goal) (string, string) { return v.ID, v.Name }}},
-	records[domain.Recurring]{UsedByBill, kernel.Recurring, func(v domain.Recurring) (string, string) { return v.ID, v.Label }},
+	billRecords{records[domain.Recurring]{UsedByBill, kernel.Recurring, func(v domain.Recurring) (string, string) { return v.ID, v.Label }}},
 	records[rules.Rule]{UsedByRules, kernel.Rules, func(rules.Rule) (string, string) { return "", "" }},
 	value{UsedByFavorite, kernel.Values, txntemplate.Key, favorites},
 	records[workflow.Workflow]{UsedByWorkflow, kernel.Workflows, func(v workflow.Workflow) (string, string) { return v.ID, v.Name }},
@@ -244,6 +244,40 @@ func movesOf[T any](b *books, all []T, from, to string, put func(*kernel.Tx, T) 
 		}
 	}
 	return out, nil
+}
+
+// billRecords hides soft-removed bills from category usage and leaves them alone when a category is
+// deleted without a replacement so past-month budget figures stay intact.
+type billRecords struct{ records[domain.Recurring] }
+
+func (p billRecords) uses(b *books, add func([]string, Use)) error {
+	all, err := kernel.List(b.r, p.from)
+	if err != nil {
+		return err
+	}
+	for _, v := range all {
+		if !v.RemovedOn.IsZero() {
+			continue
+		}
+		ids, err := idsOf(b, v)
+		if err != nil {
+			return err
+		}
+		id, name := p.name(v)
+		add(ids, Use{Kind: p.kind, ID: id, Name: name, Count: 1})
+	}
+	return nil
+}
+
+func (p billRecords) moves(b *books, from, to string) ([]write, error) {
+	all, err := kernel.List(b.r, p.from)
+	if err != nil {
+		return nil, err
+	}
+	if to == "" {
+		all = slices.DeleteFunc(all, func(v domain.Recurring) bool { return !v.RemovedOn.IsZero() })
+	}
+	return movesOf(b, all, from, to, func(tx *kernel.Tx, next domain.Recurring) error { return kernel.Put(tx, p.from, next) })
 }
 
 // goalRecords are goals, which are changed through goalbook.

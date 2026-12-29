@@ -146,7 +146,7 @@ func Budgets(r kernel.Reader, now time.Time) (budgeting.ViewInput, error) {
 	if in.Categories, err = kernel.List(r, kernel.Categories); err != nil {
 		return in, err
 	}
-	if in.Recurring, err = Recurring(r); err != nil {
+	if in.Recurring, err = RecurringWithRemoved(r); err != nil {
 		return in, err
 	}
 	if err := kernel.Turn(r); err != nil {
