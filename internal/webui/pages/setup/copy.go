@@ -62,6 +62,7 @@ var Copy = i18n.Catalog{
 		"web.setup.accounts.held":         "How much is in it now?",
 		"web.setup.accounts.worth":        "What is it worth now?",
 		"web.setup.accounts.owed":         "How much do you owe now?",
+		"web.setup.accounts.correction":   "Balance correction",
 		"web.setup.accounts.overdraft":    "It is overdrawn",
 		"web.setup.accounts.inFavor":      "It is in my favor",
 		"web.setup.accounts.save":         "Add account",

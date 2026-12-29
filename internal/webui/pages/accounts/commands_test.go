@@ -61,7 +61,7 @@ func TestTheAmountOfANewAccountIsTheOneOfToday(t *testing.T) {
 		if at < 0 {
 			t.Fatalf("no new %s", c.kind)
 		}
-		if got := all[at].SaidBalances; len(got) != 1 || got[0].Minor != c.want {
+		if got := all[at].SaidBalances; len(got) != 1 || got[0].Minor != c.want || got[0].Text != "Balance correction" {
 			t.Errorf("of a new %s it was said: %+v, want %d", c.kind, got, c.want)
 		}
 	}

@@ -7875,6 +7875,7 @@
 		"web.settings.workspaces.title": "Espacios",
 		"web.setup.accounts": "Cuentas",
 		"web.setup.accounts.ask": "¿Cuánto hay en la cuenta con la que pagas? Basta para una primera respuesta.",
+		"web.setup.accounts.correction": "Corrección de saldo",
 		"web.setup.accounts.file": "Importar un archivo de tu banco",
 		"web.setup.accounts.held": "¿Cuánto hay ahora?",
 		"web.setup.accounts.inFavor": "Está a mi favor",

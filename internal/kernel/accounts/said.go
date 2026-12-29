@@ -27,7 +27,7 @@ func holdsSaid(name string) kernel.Hook {
 // begun notes what somebody says is in an account when they add it. They read it from their bank, so older payments that
 // come later, such as those of a file, were in it. Nothing or zero says nothing, because the form cannot tell them
 // apart: such an account holds what its payments add up to.
-func begun(account domain.Account, today time.Time) (domain.Account, error) {
+func begun(account domain.Account, today time.Time, text string) (domain.Account, error) {
 	if account.OpeningBalance.IsZero() {
 		return account, nil
 	}
@@ -35,6 +35,7 @@ func begun(account domain.Account, today time.Time) (domain.Account, error) {
 	if err != nil {
 		return account, err
 	}
+	said.Text = text
 	account.SaidBalances = provisional.With(account.SaidBalances, said)
 	return account, nil
 }

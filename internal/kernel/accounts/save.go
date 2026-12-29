@@ -43,7 +43,7 @@ func (s service) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
 		}
 		account.BalanceAsOf = tx.Now()
 		if draft.Start != nil && draft.Start.Now {
-			if account, err = begun(account, tx.Today()); err != nil {
+			if account, err = begun(account, tx.Today(), draft.Start.Text); err != nil {
 				return err
 			}
 		}

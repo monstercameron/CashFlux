@@ -41,8 +41,9 @@ type Start struct {
 	// Owed says that the amount is owed.
 	Owed bool
 	// Now says that it is what a new account holds today, as its bank shows it, and not what it held before its first
-	// transaction. Older payments that come later were in it.
-	Now bool
+	// transaction. Older payments that come later were in it, and Text is what the correction that says so is called.
+	Now  bool
+	Text string
 }
 
 // Signed is the balance with a minus for what is owed, for a form that does not ask which way it is meant.

@@ -67,6 +67,9 @@ func (g *guide) askAccount(ctx context.Context, id string, start accountStart) h
 				d.Name = i18n.T(ctx, "web.kind."+d.Kind)
 			}
 			draft := d.account(blank, id, page.Kinds)
+			if draft.Start != nil {
+				draft.Start.Text = i18n.T(ctx, "web.setup.accounts.correction")
+			}
 			if !page.CurrencyFixed {
 				receipt, err := g.area.AddFirstAccount(ctx, page.WeekStart, draft)
 				if currencyFixed(err) {

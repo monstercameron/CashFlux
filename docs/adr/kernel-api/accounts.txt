@@ -920,8 +920,9 @@ Amountmoney.Money
 // Owed says that the amount is owed.
 Owedbool
 // Now says that it is what a new account holds today, as its bank shows it, and not what it held before its first
-// transaction. Older payments that come later were in it.
+// transaction. Older payments that come later were in it, and Text is what the correction that says so is called.
 Nowbool
+Textstring
 }
 type Statement struct {
 // Balance is nil until it is typed in.

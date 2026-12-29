@@ -57,7 +57,9 @@ func (p *page) adding(ctx context.Context, form accounts.Form) h.Node {
 	return design.Editor(ctx, design.EditorOpts[draft]{
 		Initial: f.draft(), Fields: f.fields(ctx), Close: p.back,
 		Save: func(ctx context.Context, d draft) (kernel.Receipt, error) {
-			return p.area.Add(ctx, f.filledIn(d))
+			added := f.filledIn(d)
+			added.Start.Text = i18n.T(ctx, "web.accounts.check.entry")
+			return p.area.Add(ctx, added)
 		},
 		SaveLabel: kit.Msg("web.accounts.add"), Saved: kit.Msg("web.accounts.added"),
 	})
