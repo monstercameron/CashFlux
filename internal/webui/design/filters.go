@@ -37,6 +37,11 @@ type Filter struct {
 	Several bool
 	// Range asks for two amounts instead of an option.
 	Range *AmountRange
+	// Clears names other words of the address removed when this filter's value changes in the drawer.
+	Clears []string
+	// HideChip reports whether this filter's chip should be hidden right now (for example, while
+	// another word in the address overrides it).
+	HideChip func(*rx.Track) bool
 }
 
 // FiltersOpts parameterises Filters.

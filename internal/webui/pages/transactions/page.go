@@ -137,6 +137,7 @@ func WithImporter(area transactions.API, files Receipts, home Home, importer Imp
 			})
 		}
 		p.spellOut(ctx)
+		p.dropStrayThisMonth(ctx)
 		p.fromTheFirstPage(ctx)
 		return h.Fragment(
 			design.Page(ctx, design.PageOpts{

@@ -244,15 +244,30 @@ func defaultsToAll(words url.Values) bool {
 	return words.Get(eventKey)+words.Get(billKey)+words.Get(documentKey)+words.Get(reviewKey) != ""
 }
 
+// hasExplicitDate reports whether the address holds a readable day range, month or year.
+func hasExplicitDate(words url.Values) bool {
+	if _, err := time.Parse(time.DateOnly, words.Get(fromKey)); err == nil {
+		return true
+	}
+	if _, err := time.Parse(time.DateOnly, words.Get(toKey)); err == nil {
+		return true
+	}
+	if _, err := time.Parse(monthLayout, words.Get(monthKey)); err == nil {
+		return true
+	}
+	_, err := time.Parse("2006", words.Get(yearKey))
+	return err == nil
+}
+
 // timeIn reads the days. What is about one event, one bill, one import or the review is asked for
-// whole when nothing says which days.
+// whole when nothing says which days. A readable day range, month or year wins over months=this so
+// stepping the period arrows changes the list as well as the heading while keeping months=this for
+// stepping back to the current month.
 func timeIn(words url.Values) transactions.Time {
 	switch months := words.Get(monthsKey); {
 	case months == allMonths:
 		return transactions.Time{Kind: transactions.AllDays}
-	case months == thisMonth:
-		return transactions.Time{}
-	default:
+	case months != thisMonth:
 		if n, err := strconv.Atoi(months); err == nil && n > 0 {
 			return transactions.Time{Kind: transactions.Months, Months: n}
 		}
@@ -267,6 +282,9 @@ func timeIn(words url.Values) transactions.Time {
 	}
 	if year, err := time.Parse("2006", words.Get(yearKey)); err == nil {
 		return transactions.Time{Kind: transactions.Year, From: year}
+	}
+	if words.Get(monthsKey) == thisMonth {
+		return transactions.Time{}
 	}
 	if defaultsToAll(words) {
 		return transactions.Time{Kind: transactions.AllDays}

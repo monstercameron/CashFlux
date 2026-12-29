@@ -148,26 +148,31 @@ func (p *ledger) filters() []design.Filter {
 }
 
 func (p *ledger) timeFilter() design.Filter {
-	return design.Filter{ID: monthsKey, Label: kit.Msg("web.transactions.time"), Options: func(t *rx.Track) []kit.Option {
-		if defaultsToAll(p.look(t).values()) {
+	return design.Filter{
+		ID:     monthsKey,
+		Label:  kit.Msg("web.transactions.time"),
+		Clears: []string{monthKey, yearKey, fromKey, toKey},
+		HideChip: func(t *rx.Track) bool {
+			words := p.look(t).values()
+			return words.Get(monthsKey) == thisMonth && hasExplicitDate(words)
+		},
+		Options: func(t *rx.Track) []kit.Option {
+			if defaultsToAll(p.look(t).values()) {
+				return []kit.Option{
+					{Value: allMonths, Label: kit.Msg("web.transactions.time.all")},
+					{Value: thisMonth, Label: kit.Msg("web.transactions.time.month")},
+					{Value: "3", Label: kit.Msg("web.transactions.time.several", design.Count("count", 3))},
+					{Value: "12", Label: kit.Msg("web.transactions.time.several", design.Count("count", 12))},
+				}
+			}
 			return []kit.Option{
-				{Value: allMonths, Label: kit.Msg("web.transactions.time.all")},
-				{Value: thisMonth, Label: kit.Msg("web.transactions.time.month")},
+				{Label: kit.Msg("web.transactions.time.month")},
 				{Value: "3", Label: kit.Msg("web.transactions.time.several", design.Count("count", 3))},
 				{Value: "12", Label: kit.Msg("web.transactions.time.several", design.Count("count", 12))},
+				{Value: allMonths, Label: kit.Msg("web.transactions.time.all")},
 			}
-		}
-		first := kit.Option{Label: kit.Msg("web.transactions.time.month")}
-		if p.rc.Query(t, monthsKey) == thisMonth {
-			first.Value = thisMonth
-		}
-		return []kit.Option{
-			first,
-			{Value: "3", Label: kit.Msg("web.transactions.time.several", design.Count("count", 3))},
-			{Value: "12", Label: kit.Msg("web.transactions.time.several", design.Count("count", 12))},
-			{Value: allMonths, Label: kit.Msg("web.transactions.time.all")},
-		}
-	}}
+		},
+	}
 }
 
 func (p *ledger) billFilter() design.Filter {

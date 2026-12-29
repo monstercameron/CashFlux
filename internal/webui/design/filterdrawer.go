@@ -4,6 +4,7 @@ package design
 
 import (
 	"context"
+	"net/url"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -84,7 +85,20 @@ func (f *filters) choice(ctx context.Context, filter Filter) h.Node {
 			if value == usual(rx.Untracked()) {
 				value = ""
 			}
-			SetWord(f.rc, filter.ID, value)
+			if len(filter.Clears) == 0 {
+				SetWord(f.rc, filter.ID, value)
+				return
+			}
+			rewrite(f.rc, func(words url.Values) {
+				if value == "" {
+					words.Del(filter.ID)
+				} else {
+					words.Set(filter.ID, value)
+				}
+				for _, key := range filter.Clears {
+					words.Del(key)
+				}
+			})
 		},
 	})
 }

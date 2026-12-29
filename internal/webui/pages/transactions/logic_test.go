@@ -6,6 +6,7 @@ package transactions
 
 import (
 	"context"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -114,5 +115,52 @@ func TestStripTargetDay(t *testing.T) {
 	}
 	if got := stripTargetDay(design.PartOfDay(dec(12)), days); !got.Equal(dec(12)) {
 		t.Errorf("pointed day = %v, want %v", got, dec(12))
+	}
+}
+
+func TestTimeInCombinations(t *testing.T) {
+	feb := time.Date(2026, time.February, 1, 0, 0, 0, 0, time.UTC)
+	jan1 := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+	jan31 := time.Date(2026, time.January, 31, 0, 0, 0, 0, time.UTC)
+	y2025 := time.Date(2025, time.January, 1, 0, 0, 0, 0, time.UTC)
+	cases := []struct {
+		query string
+		want  transactions.Time
+	}{
+		{"", transactions.Time{Kind: transactions.ThisMonth}},
+		{"bill=b", transactions.Time{Kind: transactions.AllDays}},
+		{"event=e", transactions.Time{Kind: transactions.AllDays}},
+		{"document=d", transactions.Time{Kind: transactions.AllDays}},
+		{"review=all", transactions.Time{Kind: transactions.AllDays}},
+		{"bill=b&months=this", transactions.Time{Kind: transactions.ThisMonth}},
+		{"event=e&months=this", transactions.Time{Kind: transactions.ThisMonth}},
+		{"document=d&months=this", transactions.Time{Kind: transactions.ThisMonth}},
+		{"review=all&months=this", transactions.Time{Kind: transactions.ThisMonth}},
+		{"bill=b&months=this&month=2026-02", transactions.Time{Kind: transactions.Month, From: feb}},
+		{"bill=b&months=this&year=2025", transactions.Time{Kind: transactions.Year, From: y2025}},
+		{"bill=b&months=this&from=2026-01-01&to=2026-01-31", transactions.Time{Kind: transactions.Days, From: jan1, To: jan31}},
+		{"event=e&months=this&month=2026-02", transactions.Time{Kind: transactions.Month, From: feb}},
+		{"document=d&months=this&month=2026-02", transactions.Time{Kind: transactions.Month, From: feb}},
+		{"review=all&months=this&month=2026-02", transactions.Time{Kind: transactions.Month, From: feb}},
+		{"months=this&month=2026-02", transactions.Time{Kind: transactions.Month, From: feb}},
+		{"months=this&year=2025", transactions.Time{Kind: transactions.Year, From: y2025}},
+		{"months=this&month=bad", transactions.Time{Kind: transactions.ThisMonth}},
+		{"months=all&month=2026-02", transactions.Time{Kind: transactions.AllDays}},
+		{"months=3&month=2026-02", transactions.Time{Kind: transactions.Months, Months: 3}},
+		{"months=bad&month=2026-02", transactions.Time{Kind: transactions.Month, From: feb}},
+		{"month=2026-02", transactions.Time{Kind: transactions.Month, From: feb}},
+		{"year=2025", transactions.Time{Kind: transactions.Year, From: y2025}},
+		{"bill=b&months=this&month=2026-02&year=2025", transactions.Time{Kind: transactions.Month, From: feb}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.query, func(t *testing.T) {
+			values, err := url.ParseQuery(tc.query)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := timeIn(values); got != tc.want {
+				t.Errorf("timeIn(%q) = %+v, want %+v", tc.query, got, tc.want)
+			}
+		})
 	}
 }

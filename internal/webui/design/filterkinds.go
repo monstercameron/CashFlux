@@ -118,6 +118,9 @@ func (f Filter) words() []string {
 
 // says is the text of the chip, and whether the filter is on.
 func (f Filter) says(ctx context.Context, t *rx.Track, rc *router.Context) (string, bool) {
+	if f.HideChip != nil && f.HideChip(t) {
+		return "", false
+	}
 	value := ""
 	if f.Range != nil {
 		least, most := f.Range.Of(rc)(t)

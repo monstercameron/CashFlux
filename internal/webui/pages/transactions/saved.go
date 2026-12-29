@@ -74,3 +74,20 @@ func (p *ledger) spellOut(ctx context.Context) {
 		})
 	})
 }
+
+// dropStrayThisMonth removes months=this when neither bill, event, import nor Review is set, because
+// the page already defaults to this month there.
+func (p *ledger) dropStrayThisMonth(ctx context.Context) {
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		words := p.look(t).values()
+		if words.Get(monthsKey) != thisMonth || words.Get(savedKey) != "" || defaultsToAll(words) {
+			return
+		}
+		rx.AfterCommit(ctx, func() {
+			now := p.look(rx.Untracked()).values()
+			if now.Get(monthsKey) == thisMonth && now.Get(savedKey) == "" && !defaultsToAll(now) {
+				p.show(without(monthsKey))
+			}
+		})
+	})
+}
