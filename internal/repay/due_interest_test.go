@@ -1399,3 +1399,51 @@ func TestUndoDoesNotTriggerLostIncludedForLocalUnenteredDue(t *testing.T) {
 		t.Fatalf("LostIncluded(sync) = false, want true")
 	}
 }
+
+// TestPastZeroMinPaymentKeepsAutopostBillOpenInAt pins that when a loan's MinPayment was raised
+// from zero (recording PastPayments with Amount: 0 for earlier months), Household.at treats those
+// earlier months the same as when !hasBill(account) so an autopost recurring bill in those months
+// is not falsely settled or zeroed in Rest by unrelated earlier transfers.
+func TestPastZeroMinPaymentKeepsAutopostBillOpenInAt(t *testing.T) {
+	apr := 6.0
+	loan := domain.Account{
+		ID: "loan", Name: "loan", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD",
+		OpeningBalance: money.New(-2_000_000, "USD"), InterestRateAPR: &apr,
+		MinPayment:    money.New(140_000, "USD"),
+		PastPayments:  []domain.PastPayment{{Until: day(2026, 7, 1), Amount: money.Zero("USD")}},
+		DueDayOfMonth: 20,
+	}
+	bill := domain.Recurring{
+		ID: "bill", Label: "Loan payment", Amount: money.New(-150_000, "USD"),
+		Cadence: domain.CadenceMonthly, NextDue: day(2026, 3, 20), AccountID: "dollars", PaysAccountID: "loan",
+		Autopost: true, CreatedAt: day(2026, 3, 1),
+	}
+	rows := []domain.Transaction{
+		payRow("p1", "loan", day(2026, 3, 30), 133_143),
+	}
+	home := Household{
+		Accounts: []domain.Account{
+			{ID: "dollars", Name: "dollars", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"},
+			loan,
+		},
+		Items:  []domain.Recurring{bill},
+		Rows:   func(string) []domain.Transaction { return rows },
+		Stated: func(domain.Account) (int64, bool) { return -1_866_857, true },
+		Dealt:  func(string, time.Time) (bool, error) { return false, nil },
+		Today:  day(2026, 8, 1), Now: day(2026, 8, 1),
+	}
+	settled, err := home.Settled("recurring:bill", day(2026, 3, 20))
+	if err != nil {
+		t.Fatalf("Settled: %v", err)
+	}
+	if settled {
+		t.Fatalf("Settled(recurring:bill, 2026-03-20) = true, want false")
+	}
+	rest, err := home.Rest(bills.Bill{AccountID: "recurring:bill", Amount: money.New(150_000, "USD"), DueDate: day(2026, 3, 20)})
+	if err != nil {
+		t.Fatalf("Rest: %v", err)
+	}
+	if rest.Amount != 150_000 {
+		t.Fatalf("Rest(recurring:bill, 2026-03-20) = %v, want 150000 USD", rest)
+	}
+}

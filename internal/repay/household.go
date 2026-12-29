@@ -360,12 +360,16 @@ func (h Household) at(billID string, named time.Time) (place, bool, error) {
 	if !ok || !hasBill(account) {
 		return place{}, false, nil
 	}
+	named = dateutil.CalendarDayUTC(named)
+	due := ofDebt(account, named)
+	if leastOn(account, due) <= 0 {
+		return place{}, false, nil
+	}
 	payments, err := h.Payments(account)
 	if err != nil {
 		return place{}, false, err
 	}
-	named = dateutil.CalendarDayUTC(named)
-	out := place{payments: payments, due: ofDebt(account, named)}
+	out := place{payments: payments, due: due}
 	m, err := payments.month(out.due)
 	if err != nil {
 		return place{}, false, err

@@ -383,8 +383,11 @@ func catchUp(tx *kernel.Tx, known dates, open unbooked, payable repay.Household,
 			if nothing, err = payable.NothingLeft(bills.RecurringBill(item.ID), item.NextDue); err != nil {
 				return 0, err
 			}
-			if pays.Amount, err = remainingDue(payable, pays, item.NextDue); err != nil {
-				return 0, err
+			if !nothing {
+				if pays.Amount, err = remainingDue(payable, pays, item.NextDue); err != nil {
+					return 0, err
+				}
+				nothing = pays.Amount.IsZero()
 			}
 		}
 		if open.takenBack(item.ID, item.NextDue) {
