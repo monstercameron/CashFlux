@@ -209,6 +209,7 @@ func earliestEarlierMonth(txns []domain.Transaction, recurring []domain.Recurrin
 		consider(txns[i].Date)
 	}
 	for i := range recurring {
+		consider(recurring[i].CreatedAt)
 		consider(recurring[i].NextDue)
 		for j := range recurring[i].History {
 			consider(recurring[i].History[j].Until)
@@ -275,10 +276,20 @@ func finishedMonths(bud domain.Budget, earliest, thisMonth time.Time) []time.Tim
 }
 
 func evalMonths(in budgeting.ViewInput, bud domain.Budget, months []time.Time, today time.Time, weekStart time.Weekday, payday time.Time) map[time.Time]monthSpend {
+	byMonth := make(map[time.Time][]budgeting.PeriodSpan, len(months))
 	spans := make([]budgeting.PeriodSpan, 0, len(months))
 	for _, m := range months {
-		start, end := budgeting.RangeOn(bud, m, weekStart, payday)
-		spans = append(spans, budgeting.PeriodSpan{Start: start, End: end})
+		end := m.AddDate(0, 1, 0)
+		_, firstEnd := budgeting.RangeOn(bud, m, weekStart, payday)
+		if firstEnd.Before(end) {
+			ended := budgeting.EndedIn(bud, m, end, weekStart, payday)
+			byMonth[m] = ended
+			spans = append(spans, ended...)
+			continue
+		}
+		sp := budgeting.PeriodSpan{Start: m, End: end}
+		byMonth[m] = []budgeting.PeriodSpan{sp}
+		spans = append(spans, sp)
 	}
 	in.PeriodIndex = budgeting.BuildPeriodIndex(*in.Ledger, spans)
 	out := make(map[time.Time]monthSpend, len(months))
@@ -287,19 +298,30 @@ func evalMonths(in budgeting.ViewInput, bud domain.Budget, months []time.Time, t
 		if !bud.EffectiveFrom.IsZero() && !dateutil.DayStart(bud.EffectiveFrom).Before(end) {
 			continue
 		}
-		in.Period = budgeting.ResolveViewPeriod(m, end, today, weekStart, payday)
-		v := budgeting.EvaluateViewBudget(bud, in)
-		if !v.Valid {
-			if unrated := in.Unrated(v); len(unrated) > 0 {
-				missing := make(map[string]bool, len(unrated))
-				for _, code := range unrated {
-					missing[code] = true
+		var total int64
+		var missing map[string]bool
+		seen := false
+		for _, sp := range byMonth[m] {
+			in.Period = budgeting.ResolveViewPeriod(sp.Start, sp.End, today, weekStart, payday)
+			v := budgeting.EvaluateViewBudget(bud, in)
+			if !v.Valid {
+				if unrated := in.Unrated(v); len(unrated) > 0 {
+					if missing == nil {
+						missing = make(map[string]bool, len(unrated))
+					}
+					for _, code := range unrated {
+						missing[code] = true
+					}
+					seen = true
 				}
-				out[m] = monthSpend{missing: missing}
+				continue
 			}
-			continue
+			total += v.Status.Stands().Spent.Amount
+			seen = true
 		}
-		out[m] = monthSpend{amount: v.Status.Stands().Spent.Amount}
+		if seen {
+			out[m] = monthSpend{amount: total, missing: missing}
+		}
 	}
 	return out
 }

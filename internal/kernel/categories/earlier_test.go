@@ -146,3 +146,50 @@ func TestTryEditWarnsSpreadBillAndPurchase(t *testing.T) {
 		})
 	}
 }
+
+func TestTryEditWarnsWeeklyBudgetMidMonth(t *testing.T) {
+	f, api := empty(t)
+	sep := time.Date(today.Year(), today.Month()-3, 1, 0, 0, 0, 0, time.UTC)
+	midNov := time.Date(today.Year(), today.Month()-1, 18, 0, 0, 0, 0, time.UTC)
+	wantMonth := time.Date(midNov.Year(), midNov.Month(), 1, 0, 0, 0, 0, time.UTC)
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "chk", Name: "Checking", Currency: "USD"})
+	kerneltest.Seed(t, f, kernel.Categories, spending("food", "Food", ""), spending("shop", "Shop", "food"))
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{
+		ID: "mid", AccountID: "chk", Date: midNov, CategoryID: "shop", Amount: money.New(-75_00, "USD"),
+	})
+	kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{
+		ID: "b", Name: "Weekly Food", CategoryID: "food", Period: domain.PeriodWeekly,
+		Limit: money.New(100_00, "USD"), EffectiveFrom: sep,
+	})
+	form := must[categories.Form](t)(api.Form(t.Context(), "shop", ""))
+	form.Draft.PartOfID = ""
+	eff := must[categories.EditEffects](t)(api.TryEdit(t.Context(), form.Draft))
+	if len(eff.Earlier) != 1 || eff.Earlier[0].Name != "Weekly Food" || !eff.Earlier[0].Month.Equal(wantMonth) ||
+		eff.Earlier[0].Before != money.New(75_00, "USD") || eff.Earlier[0].After != money.New(0, "USD") {
+		t.Fatalf("weekly mid-month earlier = %+v, want Weekly Food %v 75 -> 0", eff.Earlier, wantMonth)
+	}
+}
+
+func TestTryEditWarnsSpreadBillZeroEffectiveFrom(t *testing.T) {
+	f, api := empty(t)
+	sep := time.Date(today.Year(), today.Month()-3, 1, 0, 0, 0, 0, time.UTC)
+	wantMonth := time.Date(today.Year(), today.Month()-1, 1, 0, 0, 0, 0, time.UTC)
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "chk", Name: "Checking", Currency: "USD"})
+	kerneltest.Seed(t, f, kernel.Categories, spending("food", "Food", ""), spending("shop", "Shop", "food"))
+	kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{
+		ID: "b", Name: "Food", CategoryID: "food", Period: domain.PeriodMonthly,
+		Limit: money.New(200_00, "USD"),
+	})
+	kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{
+		ID: "y", Label: "Annual", Amount: money.New(-1200_00, "USD"), Cadence: domain.CadenceYearly,
+		NextDue: sep.AddDate(1, 0, 0), CreatedAt: sep, AccountID: "chk", CategoryID: "shop", SmoothIntoBudgets: true,
+	})
+	form := must[categories.Form](t)(api.Form(t.Context(), "shop", ""))
+	form.Draft.PartOfID = ""
+	eff := must[categories.EditEffects](t)(api.TryEdit(t.Context(), form.Draft))
+	// Seeded without BillVersion history, DECISIONS.md rule (7) spreads $1,200 as steady twelfths ($100/mo).
+	if len(eff.Earlier) != 1 || eff.Earlier[0].Name != "Food" || !eff.Earlier[0].Month.Equal(wantMonth) ||
+		eff.Earlier[0].Before != money.New(100_00, "USD") || eff.Earlier[0].After != money.New(0, "USD") {
+		t.Fatalf("zero EffectiveFrom spread bill earlier = %+v, want Food %v 100 -> 0", eff.Earlier, wantMonth)
+	}
+}
