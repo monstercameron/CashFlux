@@ -14,8 +14,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// A budget begins to carry money over and stops to, again and again, in weeks, months and quarters. After each change every period
-// that was over before says what it said, also once the budget went through a file, and what runs then follows the change.
+// A budget begins to carry money over and stops to, or does so for another number of periods, again and again, in weeks, months
+// and quarters. After each change every period that was over before says what it said, also once the budget went through a file,
+// and what runs then follows the change.
 func TestThePastKeepsWhetherABudgetCarriedOver(t *testing.T) {
 	const zone = time.Sunday
 	rates := currency.Rates{Base: "USD"}
@@ -54,6 +55,8 @@ func TestThePastKeepsWhetherABudgetCarriedOver(t *testing.T) {
 			}
 			was, carried := b, ViewInput{HouseholdMethod: household}.Carries(b)
 			if rnd.Intn(3) == 0 {
+				b.RolloverCapPeriods = rnd.Intn(4)
+			} else if rnd.Intn(3) == 0 {
 				if household = MethodEnvelope; carried && !b.Rollover {
 					household = MethodSimple
 				}
@@ -64,6 +67,8 @@ func TestThePastKeepsWhetherABudgetCarriedOver(t *testing.T) {
 			switch {
 			case carried && !now:
 				b = StopCarry(b, was, today, zone, time.Time{})
+			case now && carried && b.RolloverCapPeriods != was.RolloverCapPeriods:
+				b = CapCarry(b, was, today, zone, time.Time{})
 			case now && !carried:
 				var err error
 				if b, err = StartCarry(b, today, zone, time.Time{}); err != nil {
@@ -89,8 +94,29 @@ func TestThePastKeepsWhetherABudgetCarriedOver(t *testing.T) {
 			if did != now || !now && limit != 100_00 {
 				t.Fatalf("seed %d, changed on %s: what runs has %d and carries over: %t, want %t", seed, today.Format(time.DateOnly), limit, did, now)
 			}
+			if start, _ := RangeOn(b, b.RolloverStart, zone, time.Time{}); now && start.Before(running) {
+				last, _ := RangeBefore(b, running, zone, time.Time{})
+				left, _ := look(last, today)
+				for _, x := range ledger {
+					if !x.Date.Before(last) && x.Date.Before(running) {
+						left += x.Amount.Amount
+					}
+				}
+				if most := int64(b.RolloverCapPeriods) * 100_00; most > 0 {
+					left = min(left, most)
+				}
+				if limit != 100_00+left {
+					t.Fatalf("seed %d, changed on %s: what runs has %d, want %d and what was left, %d", seed, today.Format(time.DateOnly), limit, 100_00, left)
+				}
+			}
 			// Turned back in the same period, nothing happened.
 			again, stopped := b, b
+			if now && carried {
+				again.RolloverCapPeriods = was.RolloverCapPeriods
+				if again = CapCarry(again, b, today, zone, time.Time{}); !reflect.DeepEqual(again.CarriedUntil, was.CarriedUntil) {
+					t.Fatalf("seed %d: %+v went back to %+v, want %+v", seed, stopped.CarriedUntil, again.CarriedUntil, was.CarriedUntil)
+				}
+			}
 			if now {
 				continue
 			}

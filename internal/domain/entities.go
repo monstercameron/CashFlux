@@ -1095,8 +1095,8 @@ type Budget struct {
 	// Earlier imported ledger history does not create retroactive carry.
 	RolloverStart time.Time `json:"rolloverStart,omitempty"`
 	// CarriedUntil says until which ISO calendar date the budget carried money over, and how, for each time that ended: when
-	// Rollover was turned off, or the envelope method was left. Without such a day to come, today's setting holds, also
-	// for a budget from an older version. Who looks at a period asks budgeting.ViewInput.CarriesOn.
+	// Rollover was turned off, the envelope method was left, or RolloverCapPeriods became another number. Without such a day
+	// to come, today's setting holds, also for a budget from an older version. Who looks at a period asks budgeting.ViewInput.CarriesOn.
 	CarriedUntil map[string]CarriedOver `json:"carriedUntil,omitempty"`
 	// LimitHistory records base limits in force from each ISO calendar date.
 	// Missing history uses Limit; one-off adjustments remain in PeriodBoosts.

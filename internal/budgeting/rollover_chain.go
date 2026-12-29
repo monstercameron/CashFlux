@@ -15,12 +15,14 @@ import (
 // one-period adjustment (raise, cover, release, or bulk this-period change).
 // Whole is what a whole period has, for one that counts only some of its days and
 // has the Base for those. Without it Base is for a whole period.
+// AtMost is how many times the plan of a whole period may be carried into this one. Zero is all of it.
 type RolloverPeriod struct {
 	Start          time.Time
 	Base, Whole    money.Money
 	Boost          money.Money
 	Spend          money.Money
 	PaidByTransfer money.Money
+	AtMost         int
 }
 
 // RolloverPeriodState exposes every amount needed to explain one link in a
@@ -37,12 +39,12 @@ type RolloverPeriodState struct {
 
 // BuildRolloverChain computes carry as prior effective cap minus prior spend.
 // Inputs must be in chronological order and use the same currency. A positive
-// capPeriods limits surplus carry-in to that many ordinary limits of a whole period
+// AtMost limits surplus carry-in to that many ordinary limits of a whole period
 // (one-off Boosts adjust only their own period and never move the carry-in cap, and a
 // period that another rhythm cut short lets in as much as a whole one); debt is
 // retained. CarryOut always reports effective cap minus spend before next-period
 // clamping, so the chain remains auditable.
-func BuildRolloverChain(periods []RolloverPeriod, capPeriods int) ([]RolloverPeriodState, error) {
+func BuildRolloverChain(periods []RolloverPeriod) ([]RolloverPeriodState, error) {
 	out := make([]RolloverPeriodState, 0, len(periods))
 	var carry money.Money
 	for i, period := range periods {
@@ -66,9 +68,9 @@ func BuildRolloverChain(periods []RolloverPeriod, capPeriods int) ([]RolloverPer
 		} else if carry.Currency != period.Base.Currency {
 			return nil, fmt.Errorf("rollover period %s currency changed from %s to %s", period.Start.Format("2006-01-02"), carry.Currency, period.Base.Currency)
 		}
-		if i > 0 && capPeriods > 0 && carry.Amount > 0 {
+		if i > 0 && period.AtMost > 0 && carry.Amount > 0 {
 			whole := cmp.Or(period.Whole, period.Base)
-			ceiling, err := whole.Mul(int64(capPeriods))
+			ceiling, err := whole.Mul(int64(period.AtMost))
 			if err == nil && whole.Currency != carry.Currency {
 				err = money.ErrCurrencyMismatch
 			}

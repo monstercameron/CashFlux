@@ -395,6 +395,23 @@ theorem rollBoosted_append (n start : Int) (a b : List (Int × Int × Int × Int
     rollBoosted n start (a ++ b) = rollBoosted n (rollBoosted n start a) b := by
   simp [rollBoosted, List.foldl_append]
 
+/-- Rolling with a limit of its own in each period `(n, base, spent)`: the household can change it. -/
+def rollEach (start : Int) (periods : List (Int × Int × Int)) : Int :=
+  periods.foldl (fun carry p => left p.2.1 p.2.2 (carriedIn p.1 p.2.1 carry)) start
+
+/-- **With the same limit in each period it is the rolling with that limit.** -/
+theorem rollEach_same (n start : Int) (periods : List (Int × Int)) :
+    rollEach start (periods.map fun p => (n, p.1, p.2)) = roll n start periods := by
+  simp [rollEach, roll, List.foldl_map]
+
+/-- **Another limit from a period on leaves the periods before as they were**: what comes after begins with what they left
+under the old one, `m`. -/
+theorem rollEach_change (m n start : Int) (before after : List (Int × Int)) :
+    rollEach start ((before.map fun p => (m, p.1, p.2)) ++ after.map fun p => (n, p.1, p.2)) =
+      roll n (roll m start before) after := by
+  rw [← rollEach_same, ← rollEach_same]
+  simp [rollEach, List.foldl_append]
+
 /-- **Period by period is the same as the whole range at once**: all plans less all spending. -/
 theorem roll_total (start : Int) (periods : List (Int × Int)) :
     roll 0 start periods = start + (periods.map Prod.fst).sum - (periods.map Prod.snd).sum := by

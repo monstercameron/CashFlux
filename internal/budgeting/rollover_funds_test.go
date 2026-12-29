@@ -26,7 +26,7 @@ func TestRolloverChainCarriesRemainingFunds(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			base := money.New(tc.limit, "USD")
 			spent := money.New(tc.limit-tc.prevRemaining, "USD")
-			states, err := BuildRolloverChain([]RolloverPeriod{
+			states, err := chainWith([]RolloverPeriod{
 				{Start: mustDate("2026-08-01"), Base: base, Spend: spent},
 				{Start: mustDate("2026-09-01"), Base: base, Spend: money.Zero("USD")},
 			}, 0)
@@ -41,7 +41,7 @@ func TestRolloverChainCarriesRemainingFunds(t *testing.T) {
 }
 
 func TestRolloverChainRejectsCurrencyMismatch(t *testing.T) {
-	_, err := BuildRolloverChain([]RolloverPeriod{{
+	_, err := chainWith([]RolloverPeriod{{
 		Start: mustDate("2026-08-01"), Base: money.New(100, "USD"), Spend: money.New(100, "EUR"),
 	}}, 0)
 	if err == nil {

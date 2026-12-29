@@ -362,7 +362,7 @@ func PrepareBudgetWrite(b domain.Budget, previous *domain.Budget, day time.Time,
 			return domain.Budget{}, err
 		}
 	}
-	next.RolloverStart = b.RolloverStart
+	next.RolloverStart, next.RolloverCapPeriods = b.RolloverStart, b.RolloverCapPeriods
 	if b.Rollover && !previous.Rollover {
 		var err error
 		if next, err = StartCarry(next, day, weekStart, payAnchor); err != nil {
@@ -370,6 +370,8 @@ func PrepareBudgetWrite(b domain.Budget, previous *domain.Budget, day time.Time,
 		}
 	} else if previous.Rollover && !b.Rollover {
 		next = StopCarry(next, *previous, day, weekStart, payAnchor)
+	} else if b.Rollover && previous.RolloverCapPeriods != b.RolloverCapPeriods {
+		next = CapCarry(next, *previous, day, weekStart, payAnchor)
 	}
 	return withHistoryOf(b, next, false), nil
 }

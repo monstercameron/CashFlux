@@ -95,7 +95,7 @@ func TestRolloverChainMatchesTheProvedModel(t *testing.T) {
 				Whole: money.New(v[1][i], "USD"), Base: money.New(v[2][i], "USD"), Boost: money.New(v[3][i], "USD"), Spend: money.New(v[4][i], "USD"),
 			}
 		}
-		chain, err := BuildRolloverChain(periods, int(v[0][0]))
+		chain, err := chainWith(periods, int(v[0][0]))
 		if err != nil {
 			t.Fatal(err)
 		}

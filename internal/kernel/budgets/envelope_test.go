@@ -223,3 +223,46 @@ func TestWhatAMonthHandsOnLacksIsTheSameInTheNext(t *testing.T) {
 		})
 	}
 }
+
+// What is left stays in a budget for one month at most from March on, and not for good. The months before keep what they had,
+// March takes over no more than one month has, and it is as before when that is undone or changed back.
+func TestTheMonthsBeforeKeepForHowLongTheyCarried(t *testing.T) {
+	food := limit("food", 10000)
+	food.Rollover, food.RolloverStart, food.EffectiveFrom = true, date(time.January, 1).AddDate(-1, 0, 0), date(time.January, 1).AddDate(-1, 0, 0)
+	f, api := small(t, food)
+	kerneltest.Seed(t, f, kernel.Transactions, spend("jan", "food", date(time.January, 5), 4000), spend("mar", "food", date(time.March, 5), 1000))
+	change := func(periods int) kernel.Receipt {
+		t.Helper()
+		form := form(t, api, "food", date(time.March, 18))
+		form.Draft.CarryPeriods = periods
+		receipt, err := api.Edit(t.Context(), budgets.Edit{Draft: form.Draft, Stamp: form.Stamp})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return receipt
+	}
+	want := func(when string, months ...int64) {
+		t.Helper()
+		for i, left := range months {
+			if got := lefts(t, api, time.January+time.Month(i))["food"]; got != left {
+				t.Errorf("%s: %s has %d left, want %d", when, time.January+time.Month(i), got, left)
+			}
+		}
+	}
+	forGood := []int64{126000, 136000, 145000, 155000}
+	want("before", forGood...)
+	was := stored(t, f, "food")
+	receipt := change(1)
+	want("for one month", 126000, 136000, 19000, 20000)
+	if _, err := f.Undo(t.Context(), receipt); err != nil || !reflect.DeepEqual(stored(t, f, "food"), was) {
+		t.Errorf("after Undo it is %+v (%v), want %+v", stored(t, f, "food"), err, was)
+	}
+	change(1)
+	change(2)
+	want("for two months", 126000, 136000, 29000, 30000)
+	change(0)
+	want("for good again", forGood...)
+	if now := stored(t, f, "food"); now.CarriedUntil != nil {
+		t.Errorf("it is written down that it changed: %v", now.CarriedUntil)
+	}
+}

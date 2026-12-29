@@ -65,22 +65,51 @@ func carryPeriods(b domain.Budget, start time.Time) int {
 // that the periods before keep what they had and left. was is the budget before the change.
 func StopCarry(b, was domain.Budget, day time.Time, weekStart time.Weekday, payAnchor time.Time) domain.Budget {
 	start, _ := RangeOn(b, day, weekStart, payAnchor)
+	return carriedLike(b, start, capBefore(was, start))
+}
+
+// CapCarry lets a budget that goes on to carry money over do so for another number of periods, from the one that contains day.
+// The periods before keep theirs. was is the budget before the change.
+func CapCarry(b, was domain.Budget, day time.Time, weekStart time.Weekday, payAnchor time.Time) domain.Budget {
+	start, _ := RangeOn(b, day, weekStart, payAnchor)
+	if periods := capBefore(was, start); periods != b.RolloverCapPeriods {
+		return carriedLike(b, start, periods)
+	}
+	b.CarriedUntil = carriedBefore(b, start) // as it was before a change in this period
+	return withoutEmptyCarry(b)
+}
+
+// capBefore is for how many periods a budget carried money over before the one that begins on start, also when that changed in
+// this one already.
+func capBefore(was domain.Budget, start time.Time) int {
+	if then, changed := was.CarriedUntil[start.Format(time.DateOnly)]; changed {
+		return then.CapPeriods
+	}
+	return was.RolloverCapPeriods
+}
+
+// carriedLike writes down that a budget carried money over for some periods until start, if it did before that.
+func carriedLike(b domain.Budget, start time.Time, periods int) domain.Budget {
 	b.CarriedUntil = carriedBefore(b, start)
 	if dateutil.DayStart(b.RolloverStart).Before(start) {
-		b.CarriedUntil[start.Format(time.DateOnly)] = domain.CarriedOver{Since: b.RolloverStart, CapPeriods: was.RolloverCapPeriods}
+		b.CarriedUntil[start.Format(time.DateOnly)] = domain.CarriedOver{Since: b.RolloverStart, CapPeriods: periods}
 	}
 	return withoutEmptyCarry(b)
 }
 
 // resumeCarry returns the day from which a budget carries over that begins to on the first day of a period. When it stopped only in
-// this period, it goes on as if it had not.
+// this period, it goes on as if it had not, and only another number of periods is written down.
 func resumeCarry(b domain.Budget, start time.Time) (domain.Budget, time.Time) {
-	since := start
-	if was, stopped := b.CarriedUntil[start.Format(time.DateOnly)]; stopped {
-		since = was.Since
+	was, stopped := b.CarriedUntil[start.Format(time.DateOnly)]
+	if !stopped {
+		b.CarriedUntil = carriedBefore(b, start)
+		return withoutEmptyCarry(b), start
+	}
+	if b.RolloverStart = was.Since; was.CapPeriods != b.RolloverCapPeriods {
+		return carriedLike(b, start, was.CapPeriods), was.Since
 	}
 	b.CarriedUntil = carriedBefore(b, start)
-	return withoutEmptyCarry(b), since
+	return withoutEmptyCarry(b), was.Since
 }
 
 // carriedBefore returns a copy of what is written down of the time before a day.
