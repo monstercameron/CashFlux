@@ -54,7 +54,7 @@ func TestUpdateRefusesADayToCome(t *testing.T) {
 	app, api := household(t, checking())
 	s := open(t, app, api, "/accounts?confirm=checking")
 	enter(s, "Balance of Everyday Checking", "1")
-	s.Field("On").Change("2026-03-20")
+	s.Field("Day").Change("2026-03-20")
 	s.Press("button", "Save")
 	s.WaitFor("the refusal", has(s, "Pick today or an earlier day."))
 	if got := today(t, api, "checking"); got != usd(2_431_18) {
@@ -67,14 +67,14 @@ func TestUpdateRefusesADayToCome(t *testing.T) {
 func TestAnotherDayNeedsItsBalance(t *testing.T) {
 	app, api := household(t, old(checking()))
 	s := open(t, app, api, "/accounts?confirm=checking")
-	s.Field("On").Change("2026-03-10")
+	s.Field("Day").Change("2026-03-10")
 	s.WaitFor("the button", lacks(s, "Still right"))
 	s.PressInDrawer("Save")
 	s.WaitFor("what is missing", has(s, "Fill this in."))
 	if got := stored(t, app, "checking").BalanceAsOf; !got.Equal(old(checking()).BalanceAsOf) {
 		t.Errorf("the balance of today was confirmed at %v", got)
 	}
-	s.Field("On").Change("2026-03-18")
+	s.Field("Day").Change("2026-03-18")
 	s.WaitFor("the button", has(s, "Still right"))
 }
 
@@ -88,7 +88,7 @@ func TestTheButtonOfABalanceSaysWhatItDoes(t *testing.T) {
 	s.WaitFor("the button", has(s, "Still right"))
 
 	enter(s, "Balance of Everyday Checking", "2,500")
-	s.Field("On").Change("")
+	s.Field("Day").Change("")
 	s.WaitFor("no word about today", lacks(s, "than CashFlux had"))
 	s.PressInDrawer("Save")
 	s.WaitFor("the refusal", has(s, "Choose the day this balance is for."))
@@ -298,11 +298,11 @@ func TestAnEarlierBalanceSaysWhatCashFluxHad(t *testing.T) {
 	if has(s, "Every balance since then")() {
 		t.Error("a balance of today changes no other")
 	}
-	s.Field("On").Change("2026-03-10")
+	s.Field("Day").Change("2026-03-10")
 	s.WaitFor("that day and what follows", has(s, "CashFlux had $2,431.18 on Mar 10. That is $68.82 more than CashFlux had. It adds a correction. Every balance since then changes by as much."))
 	s = open(t, app, api, "/accounts?confirm=sapphire")
 	enter(s, "Balance of Sapphire Card", "600")
-	s.Field("On").Change("2026-03-10")
+	s.Field("Day").Change("2026-03-10")
 	s.WaitFor("what was owed", has(s, "In CashFlux you owed $612.40 on Mar 10. You owe $12.40 less than CashFlux had."))
 }
 
