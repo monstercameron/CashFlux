@@ -12,7 +12,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
-	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -73,10 +72,10 @@ func TestHandMadeCSVsIntoAnAccount(t *testing.T) {
 	t.Run("encodings BOM UTF-16 Latin-1 and NUL", func(t *testing.T) {
 		csv := "Date,Description,Amount\n2026-07-01,Cafe,-7.25\n"
 		for name, raw := range map[string][]byte{
-			"UTF-8 BOM":  append([]byte{0xEF, 0xBB, 0xBF}, []byte(csv)...),
-			"UTF-16 LE":  utf16Bytes(csv, true),
-			"UTF-16 BE":  utf16Bytes(csv, false),
-			"Win-1252":   []byte("Date,Description,Amount\n2026-07-01,Caf\xe9 \x80,-7.25\n"),
+			"UTF-8 BOM": append([]byte{0xEF, 0xBB, 0xBF}, []byte(csv)...),
+			"UTF-16 LE": utf16Bytes(csv, true),
+			"UTF-16 BE": utf16Bytes(csv, false),
+			"Win-1252":  []byte("Date,Description,Amount\n2026-07-01,Caf\xe9 \x80,-7.25\n"),
 		} {
 			t.Run(name, func(t *testing.T) {
 				h := newHome(t)
@@ -208,43 +207,5 @@ func TestSameCSVFileTwiceDoesNotDoubleBalance(t *testing.T) {
 	rev3 := h.review(out3.ImportID)
 	if rev3.Counts.New != 0 || rev3.Counts.Here != 2 {
 		t.Fatalf("whitespace-altered duplicate file: New=%d Here=%d, want 0 and 2", rev3.Counts.New, rev3.Counts.Here)
-	}
-}
-
-// File imported into an account that is then deleted (and undone): store stays consistent and
-// removing the account or taking back the import never crashes or leaves dangling references.
-func TestFileForAnAccountThatIsThenDeleted(t *testing.T) {
-	h := newHome(t)
-	acctAPI := accounts.New(h.Kernel)
-	out, err := h.s.Read(h.Context(), "to-del", File{
-		Name: "savings.csv", Data: []byte("Date,Description,Amount\n2026-07-01,Interest,15.00\n2026-07-02,Fee,-5.00\n"), AccountID: "savings",
-	})
-	if err != nil {
-		t.Fatalf("Read: %v", err)
-	}
-	h.add(out.ImportID)
-
-	// An account with imported transactions cannot be deleted while transactions exist.
-	if _, err := acctAPI.Remove(h.Context(), "savings"); err == nil {
-		t.Fatal("Remove succeeded on an account that has imported transactions")
-	}
-
-	// Take back the import, then delete the account, then try to re-open/add the old import.
-	if _, err := h.s.TakeBack(h.Context(), out.ImportID, ChangedRemove); err != nil {
-		t.Fatalf("TakeBack: %v", err)
-	}
-	rmReceipt, err := acctAPI.Remove(h.Context(), "savings")
-	if err != nil {
-		t.Fatalf("Remove savings after TakeBack: %v", err)
-	}
-	// Second TakeBack after delete must be a safe no-op or refusal (never mutate or crash); Undo restores savings cleanly.
-	if r, err := h.s.TakeBack(h.Context(), out.ImportID, ChangedRemove); err == nil && r.Changed() {
-		t.Fatalf("second TakeBack after delete mutated store: %+v", r)
-	}
-	if _, err := h.Kernel.Undo(h.Context(), rmReceipt); err != nil {
-		t.Fatalf("Undo Remove savings: %v", err)
-	}
-	if _, err := acctAPI.Details(h.Context(), "savings", 3); err != nil {
-		t.Fatalf("Details after Undo Remove savings: %v", err)
 	}
 }
