@@ -42,6 +42,8 @@ Read `internal/kernel/doc.go` first. In short:
 
 **Undo** comes with every command: pass the `Receipt` to `Kernel.Undo`. It takes a change back while its receipt has the last word, and otherwise whenever Activity would take back that change and no other. In every other case it refuses and changes nothing (`formal/activity/HistoryFollows.tla`).
 
+**Sync** does not go through the commands. A rule that a command keeps on one device therefore needs a repair after a sync, in the same function, that comes to the same on every device.
+
 ## Rules for an area
 
 `internal/kernel/events` is the reference. Copy its shape.
