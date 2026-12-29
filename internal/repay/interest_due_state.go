@@ -159,7 +159,7 @@ func (d *dueLedger) record(idx int) {
 	missed, start, own := d.evaluate(idx, conf, firstAfter)
 	if !own {
 		if a.entry != "" {
-			d.bookedPayMonth[MonthOf(entry.Date)] = true
+			d.markBookedPayMonth(entry)
 			d.chargeAhead(entry, a, d.monthsMore(entry))
 		}
 		return
@@ -175,13 +175,23 @@ func (d *dueLedger) record(idx int) {
 	}
 	if a.entry != "" {
 		d.chargedHard[a.due], d.by[a.due] = true, a.entry
-		d.bookedPayMonth[MonthOf(entry.Date)] = true
+		d.markBookedPayMonth(entry)
 	} else {
 		d.chargedSoft[a.due] = day
 	}
 	d.extendFrontier(start, a.due, day)
 	if a.entry != "" {
 		d.chargeAhead(entry, a, d.monthsMore(entry, append(missed, a.due)...))
+	}
+}
+
+// markBookedPayMonth records entry's payment month only when entry carries the canonical name an
+// older calendar-month version gave it. A due-date entry for an earlier month paid late in this
+// calendar month, or a suffixed entry, never implies a later anchor in that month was skipped by
+// an older version.
+func (d *dueLedger) markBookedPayMonth(entry domain.Transaction) {
+	if entry.ID != "" && entry.ID == ShareID(InterestPrefix, d.book.Account.ID, entry.Date) {
+		d.bookedPayMonth[MonthOf(entry.Date)] = true
 	}
 }
 

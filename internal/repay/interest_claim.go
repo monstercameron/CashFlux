@@ -237,7 +237,7 @@ func (d *dueLedger) recordExtra(idx int) {
 		if idx < len(d.anchors) && !dateutil.CalendarDayUTC(entry.Date).Before(dateutil.CalendarDayUTC(d.anchors[idx].payment.Date)) {
 			return
 		}
-		d.bookedPayMonth[MonthOf(entry.Date)] = true
+		d.markBookedPayMonth(entry)
 		d.chargeAhead(entry, interestAnchor{}, 1+d.monthsMore(entry, entry.Date))
 	}
 }

@@ -1507,3 +1507,36 @@ func TestMarkPaidMovesTaxesEntryWhenCompletingPaymentShifts(t *testing.T) {
 		t.Fatalf("taxes after MarkPaid = %v, want %v", got, want)
 	}
 }
+
+// TestDeletedUserInterestInSameCalendarMonthIsNotRebooked pins F1: when two due dates are paid in
+// the same calendar month (p2 on Mar 2 for Feb 15, p3 on Mar 20 for Mar 15) and the user deletes
+// p3's interest entry (loan-interest-l1-2026-03), the next payment on Apr 15 must charge only one
+// month of interest (-$95.99), not re-book the deleted March interest (-$191.98).
+func TestDeletedUserInterestInSameCalendarMonthIsNotRebooked(t *testing.T) {
+	loan := dueLoan("l1", 10_000_00, 200_00, 12.0, 15)
+	loan.BalanceAsOf = day(2026, 1, 15)
+	rows, got, _ := runPayments(t, loan, nil, nil,
+		payRow("p1", "l1", day(2026, 1, 15), 200_00),
+		payRow("p2", "l1", day(2026, 3, 2), 200_00),
+		payRow("p3", "l1", day(2026, 3, 20), 200_00),
+	)
+	expectInterestMap(t, got, map[string]int64{"2026-01": 100_00, "2026-02": 99_00, "2026-03": 97_99})
+
+	marID := InterestPrefix + "l1-2026-03"
+	idx := slices.IndexFunc(rows, func(r domain.Transaction) bool { return r.ID == marID })
+	if idx < 0 {
+		t.Fatalf("missing %s", marID)
+	}
+	removed := rows[idx]
+	rows = slices.Delete(rows, idx, idx+1)
+	b := NewBook(loan, rows, day(2026, 4, 20))
+	if _, err := b.Follow(InterestPart, []Change{{Before: &removed}}, Scope{}); err != nil {
+		t.Fatalf("Follow after delete: %v", err)
+	}
+
+	_, got, owed := runPayments(t, loan, nil, b.Rows, payRow("p4", "l1", day(2026, 4, 15), 200_00))
+	expectInterestMap(t, got, map[string]int64{"2026-01": 100_00, "2026-02": 99_00, "2026-04": 95_99})
+	if owed != 9_494_99 {
+		t.Fatalf("owed = %d, want 949499", owed)
+	}
+}
