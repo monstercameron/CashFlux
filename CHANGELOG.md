@@ -194,6 +194,11 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- A transfer to a card entered for a later day is no longer taken off beside the whole bill in Bills, Planning and Home.
+- Accounts: the days ahead show what will really happen. A transfer to a card or loan pays the bill it will be counted for, with interest, in the order in which the app books, and workflows stop when the debt is paid off.
+- The monthly bill of a card stays in the list when a yearly one is due in the same month.
+- The bills of a card with little left on it add up to what is owed, and a yearly one asks for no more than is left.
+- The last payment of a card before a new bill for it begins is counted for its own month, not for the new bill.
 - Accounts: deleting an account says that its documents and investments are deleted too, and that rules or workflows used it.
 - Accounts: a balance typed under "Confirmed lately" is not lost without a question.
 - Accounts: a payment made before the statement closes no longer marks the next bill of a card as paid.

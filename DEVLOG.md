@@ -4,6 +4,13 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Accounts, pass 3: numbers
+The forecast no longer has a rule of its own: it lets the days pass and asks the rule for real payments. A new check reads the 90 days ahead,
+lets them come and compares every account on every day. Before, 73 of 400 random households differed; now 1 of 600, whose total is right. It
+found twelve faults, one of them made by a repair of the same evening. The lesson: measure the speed of a repair as well; asking the real
+rule for every day had doubled the time of two pages (`5d722f87a` takes most of it back). Rules broken on purpose, laws and the browser were
+left for pass 4.
+
 ## 2026-12-29: Accounts, pass 3: use
 Four faults, the worst on the most ordinary way into the app, and two passes had missed it: the form of a new account asked for the balance
 of today, and the kernel stored it as the one before the first transaction, so importing the file of the bank made it wrong. Changing that
