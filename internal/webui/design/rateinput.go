@@ -45,21 +45,27 @@ func RateInput[T any](model *validate.TypedForm[T], field widgets.Field, get fun
 			set(record, &rate)
 		}
 	}
-	return numberInput(model, field, read, write, decimals(rateDecimals, kit.Lit("%")))
+	return numberInput(model, field, read, write, decimals(rateDecimals, kit.Lit("%"), true))
 }
 
 // DecimalInput returns a form field for a number with up to places decimals, such as a share of
 // 0.00012. The value counts the smallest steps, so it stays exact: with 2 places "19.6" is 1960. An
 // empty field is nil.
 func DecimalInput[T any](model *validate.TypedForm[T], field widgets.Field, get func(T) *int64, set func(*T, *int64), places int) widgets.FormField[T] {
-	return numberInput(model, field, get, set, decimals(places, kit.Text{}))
+	return numberInput(model, field, get, set, decimals(places, kit.Text{}, false))
 }
 
-func decimals(places int, suffix kit.Text) notation[int64] {
+// PercentDecimalInput is DecimalInput for a percentage with up to places decimals, such as 24.99%
+// or 4.125%. A trailing "%" is accepted without adding a suffix when the field label already names it.
+func PercentDecimalInput[T any](model *validate.TypedForm[T], field widgets.Field, get func(T) *int64, set func(*T, *int64), places int) widgets.FormField[T] {
+	return numberInput(model, field, get, set, decimals(places, kit.Text{}, true))
+}
+
+func decimals(places int, suffix kit.Text, percent bool) notation[int64] {
 	return notation[int64]{
 		read: func(text string) (*int64, kit.Text) {
 			text = strings.TrimSpace(text)
-			if !suffix.Zero() {
+			if percent {
 				text = strings.TrimSpace(strings.TrimSuffix(text, "%"))
 			}
 			value, wrong := readDecimal(text, places)

@@ -283,3 +283,60 @@ func TestLenderIsOnlyAskedWhenAlreadyFilledIn(t *testing.T) {
 		t.Errorf("saved Lender = %q, want Apex Servicing", got)
 	}
 }
+
+// Typing a trailing "%" (such as "24.99%" pasted from a bank's website) into an account's yearly
+// rate field is accepted, and an unreadable entry suggests "1234.50" rather than "1234.500000".
+func TestRateFieldsAcceptTrailingPercentAndGiveReadableExample(t *testing.T) {
+	app, api := household(t, checking())
+	s := open(t, app, api, "/accounts?open=new&kind=credit_card")
+	s.WaitFor("card form", has(s, "Interest per year (%)"))
+	enter(s, "Name", "Visa")
+	enter(s, "How much do you owe now?", "500")
+	enter(s, "Interest per year (%)", "abc")
+	inDrawer(s, "Add account")
+	s.WaitFor("number error", has(s, "Type a number, such as"))
+	if has(s, "1234.500000")() {
+		t.Errorf("error message printed six decimal zeros: %s", s.Text())
+	}
+	if !has(s, "1234.50")() {
+		t.Errorf("error message missing readable example 1234.50: %s", s.Text())
+	}
+	enter(s, "Interest per year (%)", "24.99%")
+	inDrawer(s, "Add account")
+	s.WaitFor("card added", has(s, "Account added"))
+	var found bool
+	for _, a := range kerneltest.All(t, app.Fixture, kernel.Accounts) {
+		if a.Name == "Visa" {
+			found = true
+			if apr, ok := a.RateAPR(); !ok || apr != 24.99 {
+				t.Errorf("Visa APR = (%v, %v), want (24.99, true)", apr, ok)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("Visa was not saved")
+	}
+
+	// Savings yield also accepts comma decimal with trailing "%" and multi-decimal point rates.
+	s = open(t, app, api, "/accounts?open=new&kind=savings")
+	s.WaitFor("savings form", has(s, "More choices"))
+	inDrawer(s, "More choices")
+	s.WaitFor("yield field", has(s, "Interest earned per year (%)"))
+	enter(s, "Name", "HYSA")
+	enter(s, "How much is in it now?", "1000")
+	enter(s, "Interest earned per year (%)", "4,25%")
+	inDrawer(s, "Add account")
+	s.WaitFor("savings added", has(s, "Account added"))
+	found = false
+	for _, a := range kerneltest.All(t, app.Fixture, kernel.Accounts) {
+		if a.Name == "HYSA" {
+			found = true
+			if a.APY != 4.25 {
+				t.Errorf("HYSA APY = %v, want 4.25", a.APY)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("HYSA was not saved")
+	}
+}

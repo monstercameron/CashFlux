@@ -108,7 +108,7 @@ const (
 // rate is a percentage a year with all its decimals: banks quote 4.125%, and design.PercentInput
 // keeps two.
 func rate(m *validate.TypedForm[draft], field widgets.Field, get func(draft) *float64, set func(*draft, *float64)) widgets.FormField[draft] {
-	return design.DecimalInput(m, field, func(d draft) *int64 {
+	return design.PercentDecimalInput(m, field, func(d draft) *int64 {
 		value := get(d)
 		if value == nil {
 			return nil

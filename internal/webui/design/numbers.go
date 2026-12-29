@@ -97,10 +97,14 @@ func refused(err error, decimals int) kit.Text {
 	return kit.Msg("web.form.decimals", i18n.Int("count", decimals))
 }
 
-// example is a number written the way readDecimal reads it, for its messages.
+// example is a number written the way readDecimal reads it, for its messages. High-precision fields
+// (rates and shares) cap trailing zeros at two so error messages read "1234.50", not "1234.500000".
 func example(decimals int) i18n.Arg {
 	text := "1234"
 	if decimals > 0 {
+		if decimals > 2 {
+			decimals = 2
+		}
 		text += "." + ("5" + strings.Repeat("0", decimals))[:decimals]
 	}
 	return i18n.Str("example", text)

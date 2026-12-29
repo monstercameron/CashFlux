@@ -160,3 +160,11 @@ func TestReadAmountInSpanish(t *testing.T) {
 		}
 	}
 }
+
+func TestExampleCapsTrailingZeros(t *testing.T) {
+	for decimals, want := range map[int]string{0: "1234", 1: "1234.5", 2: "1234.50", 3: "1234.50", 6: "1234.50", 8: "1234.50"} {
+		if got := example(decimals); !reflect.DeepEqual(got, i18n.Str("example", want)) {
+			t.Errorf("example(%d) = %+v, want %q", decimals, got, want)
+		}
+	}
+}
