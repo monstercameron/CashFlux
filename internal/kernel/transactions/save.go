@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/moneyback"
+	"github.com/monstercameron/CashFlux/internal/plainname"
 	"github.com/monstercameron/CashFlux/internal/transfer"
 	"github.com/monstercameron/CashFlux/internal/txnlinks"
 	"github.com/monstercameron/CashFlux/internal/txnprov"
@@ -68,6 +69,9 @@ func (b *books) add(tx *kernel.Tx, draft Draft) error {
 // stays. Where no rule says anything, a payee that always went to one category goes there again.
 func (b *books) filled(d Draft) (domain.Transaction, error) {
 	name := strings.TrimSpace(d.Payee)
+	if !kernel.Seen(name) {
+		name = ""
+	}
 	t := domain.Transaction{ID: d.ID, AccountID: d.AccountID, Date: dateutil.CalendarDayUTC(d.Day), Payee: name,
 		Desc: cmp.Or(name, b.category[d.CategoryID].Name), CategoryID: d.CategoryID, Amount: d.signed(), Note: strings.TrimSpace(d.Note),
 		Tags: cleanTags(d.Tags), Custom: maps.Clone(d.Custom), Reviewed: d.CategoryID != "",
@@ -105,8 +109,8 @@ func cleanTags(tags []string) []string {
 	var out []string
 	seen := map[string]bool{}
 	for _, tag := range tags {
-		tag = strings.TrimSpace(tag)
-		if key := strings.ToLower(tag); key != "" && !seen[key] {
+		tag = strings.TrimSpace(plainname.Clean(tag))
+		if key := strings.ToLower(tag); kernel.Seen(tag) && !seen[key] {
 			seen[key] = true
 			out = append(out, tag)
 		}
@@ -159,7 +163,7 @@ func (b *books) check(d Draft, before *domain.Transaction) error {
 
 func (b *books) checkRest(problems *kernel.Problems, d Draft, prior domain.Transaction) error {
 	if !prior.IsTransfer() && !prior.IsBalanceCheckpoint() {
-		if strings.TrimSpace(d.Payee) == "" && d.CategoryID == "" && !prior.HasSplits() {
+		if !kernel.Seen(d.Payee) && d.CategoryID == "" && !prior.HasSplits() {
 			problems.Add("payee", ProblemPayee)
 		}
 		if code := b.wrongCategory(d.CategoryID, d.ComesIn, d.ComesIn && d.MoneyBack, prior); code != "" {
@@ -175,7 +179,7 @@ func (b *books) checkRest(problems *kernel.Problems, d Draft, prior domain.Trans
 			problems.Add("category", ProblemCategory)
 		}
 	}
-	if d.NewEvent != nil && strings.TrimSpace(d.NewEvent.Name) == "" {
+	if d.NewEvent != nil && !kernel.Seen(d.NewEvent.Name) {
 		problems.Add("newEvent", ProblemEventName)
 	}
 	if d.NewEvent == nil && d.EventID != "" {
@@ -320,6 +324,9 @@ func cleared(t domain.Transaction, on bool, now time.Time) domain.Transaction {
 // the next import knows the payment again.
 func (b *books) renamed(t domain.Transaction, payee string) domain.Transaction {
 	payee = strings.TrimSpace(payee)
+	if !kernel.Seen(payee) && payee != b.payee(t) {
+		payee = ""
+	}
 	if payee == b.payee(t) {
 		return t
 	}

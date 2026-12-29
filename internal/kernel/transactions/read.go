@@ -73,6 +73,9 @@ func (b *books) understand(line string, asTyped bool, memberID string) (Draft, *
 	if asTyped {
 		draft.Payee = said.Words
 	}
+	if !kernel.Seen(draft.Payee) {
+		draft.Payee = ""
+	}
 	if !said.Day.IsZero() {
 		draft.Day = dateutil.CalendarDayUTC(said.Day)
 	}

@@ -75,3 +75,50 @@ func TestReceivedAmountTooLarge(t *testing.T) {
 		t.Errorf("MaxMinor edit stored %v, want %v", got, maxOK)
 	}
 }
+
+func TestInvisiblePayeeAndTags(t *testing.T) {
+	f, api := household(t)
+	for i, bad := range []string{"\u200b", "\u2800", "\x00"} {
+		refused(t, transactions.ProblemPayee)(api.Add(t.Context(), transactions.Draft{
+			ID: "inv-" + string(rune('a'+i)), Amount: size(5_00), Payee: bad, AccountID: "checking", Day: day(17),
+		}))
+	}
+	done(t)(api.Add(t.Context(), transactions.Draft{
+		ID: "inv-cat", Amount: size(5_00), Payee: "\u200b", CategoryID: "food", AccountID: "checking", Day: day(17),
+		Tags: []string{"\u200b", "\u2800", "\x00", "a\nb", "gifts"},
+	}))
+	got := record(t, f, kernel.Transactions, "inv-cat")
+	if got.Payee != "" || got.Desc != "Eating" {
+		t.Errorf("invisible payee with category stored Payee=%q Desc=%q, want empty and Eating", got.Payee, got.Desc)
+	}
+	if !slices.Equal(got.Tags, []string{"a b", "gifts"}) {
+		t.Errorf("tags = %q, want [\"a b\" \"gifts\"]", got.Tags)
+	}
+	read, err := api.Read(t.Context(), "5 \u200b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read.Payee != "" {
+		t.Errorf("quick line read payee %q, want empty", read.Payee)
+	}
+	refused(t, transactions.ProblemEventName)(api.Add(t.Context(), transactions.Draft{
+		ID: "inv-ev", Amount: size(5_00), Payee: "Shop", CategoryID: "food", AccountID: "checking", Day: day(17),
+		NewEvent: &transactions.Choice{ID: "ev-inv", Name: "\u200b"},
+	}))
+	// Existing entry with an invisible payee stays editable on unrelated fields.
+	old := spent("old-inv", "\u200b", "food", day(10), 5_00)
+	kerneltest.Seed(t, f, kernel.Transactions, old)
+	editOld := form(t, api, "old-inv")
+	editOld.Note = "still editable"
+	done(t)(api.Edit(t.Context(), editOld.Edit))
+	if gotOld := record(t, f, kernel.Transactions, "old-inv"); gotOld.Note != "still editable" {
+		t.Errorf("existing invisible-payee note = %q, want still editable", gotOld.Note)
+	}
+	// Editing a normal entry's payee to invisible clears it instead of storing a blank name.
+	editNorm := form(t, api, "whole-1")
+	editNorm.Payee = "\u200b"
+	done(t)(api.Edit(t.Context(), editNorm.Edit))
+	if gotNorm := record(t, f, kernel.Transactions, "whole-1"); gotNorm.Payee != "" {
+		t.Errorf("renamed to invisible stored Payee=%q, want empty", gotNorm.Payee)
+	}
+}
