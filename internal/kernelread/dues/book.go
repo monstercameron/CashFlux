@@ -54,6 +54,8 @@ type Book struct {
 	balances *balancesToday
 	// came remembers arrivals.
 	came *cameIn
+	// auto remembers automatically.
+	auto *automatic
 }
 
 type cameIn struct {
@@ -96,7 +98,7 @@ func Read(r kernel.Reader, now time.Time) (Book, error) {
 func ReadFromDebts(r kernel.Reader, now time.Time, debts *kernelread.Debts) (Book, error) {
 	bal, balErr := debts.Balances()
 	b := Book{Today: dateutil.CalendarDayUTC(now), Rates: debts.Rates, r: r, payable: debts.Payable(), items: map[string]domain.Recurring{},
-		accounts: map[string]domain.Account{}, balances: &balancesToday{known: true, of: bal, err: balErr}, cash: map[string]bool{}, ahead: map[time.Time][]Due{}, came: &cameIn{}}
+		accounts: map[string]domain.Account{}, balances: &balancesToday{known: true, of: bal, err: balErr}, cash: map[string]bool{}, ahead: map[time.Time][]Due{}, came: &cameIn{}, auto: &automatic{}}
 	var err error
 	b.DueDates, b.Accounts, b.Items, b.Transactions = debts.SharedLists()
 	if b.Keep, err = Keep(r, b.Rates); err != nil {

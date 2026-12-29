@@ -25,6 +25,8 @@ var findingsDeps = []string{
 	kernel.Budgets.Table(),
 	kernel.Goals.Table(),
 	kernel.Earmarks.Table(),
+	kernel.Workflows.Table(), // what they move by themselves
+	kernel.WorkflowRuns.Table(),
 	kernel.PayeeAliases.Table(),
 	kernel.History.Table(),
 	kernel.Documents.Table(),

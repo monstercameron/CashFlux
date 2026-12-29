@@ -402,9 +402,12 @@ func TestJoiningTellsTheBillsOfTwoHouseholdsApart(t *testing.T) {
 		e := newBooks(t)
 		e.now = a.now
 		e.open(raw)
-		// Of the 100.00 above what is to be kept, the bills of the next 90 days stay as well: three times 30.00 and
-		// three times 20.00.
-		for months, want := range [][4]int64{{910_00, 60_00, 2930_00, 50_00}, {830_00, 110_00, 2900_00, 60_00}} {
+		// Worked out by hand. The bill and the workflow each come on April 20, May 20 and June 20, within the 90 days
+		// from April 15, and what they take stays. The first household has 100.00 above what it keeps and needs three
+		// times 30.00 and 50.00, so nothing is spare: 1000.00 less 30.00 and 50.00 is 920.00, and a month later 840.00.
+		// The second needs three times 20.00 and 10.00, so 10.00 of its 100.00 is spare: 2990.00 less 20.00 and 10.00
+		// is 2960.00, and a month later 2930.00. Savings has what the workflow moved, and those 10.00.
+		for months, want := range [][4]int64{{920_00, 50_00, 2960_00, 20_00}, {840_00, 100_00, 2930_00, 30_00}} {
 			e.runDue()
 			got := map[string]int64{}
 			for _, account := range e.app.Accounts() {

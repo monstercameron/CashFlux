@@ -74,18 +74,20 @@ func (h holdings) readDues(r kernel.Reader, now time.Time) (dues.Book, error) {
 	return dues.ReadFromDebts(r, now, debts)
 }
 
-// of says what an account holds and what of it has to stay, or why nobody can tell.
-func (h holdings) of(account domain.Account) (dues.Held, *kernel.Problem) {
+// of says what an account holds and what of it has to stay, or why nobody can tell. Books that cannot be read are an
+// error, and no reason.
+func (h holdings) of(account domain.Account) (dues.Held, *kernel.Problem, error) {
 	held, err := h.dues.HeldIn(account, h.goals, h.earmarks)
 	var rate *dues.NoRateError
 	switch {
 	case err == nil:
-		return held, nil
+		return held, nil, nil
 	case errors.As(err, &rate):
-		return held, &kernel.Problem{Field: "from", Code: ProblemComingRate, Args: []any{account.Name, strings.Join(rate.Missing, ", ")}}
+		return held, &kernel.Problem{Field: "from", Code: ProblemComingRate, Args: []any{account.Name, strings.Join(rate.Missing, ", ")}}, nil
 	case errors.Is(err, dues.ErrReserved):
-		return held, &kernel.Problem{Field: "from", Code: ProblemReservedUnknown, Args: []any{account.Name}}
-	default:
-		return held, &kernel.Problem{Field: "from", Code: ProblemBalanceUnknown, Args: []any{account.Name}}
+		return held, &kernel.Problem{Field: "from", Code: ProblemReservedUnknown, Args: []any{account.Name}}, nil
+	case errors.Is(err, dues.ErrBalance), errors.Is(err, money.ErrOverflow):
+		return held, &kernel.Problem{Field: "from", Code: ProblemBalanceUnknown, Args: []any{account.Name}}, nil
 	}
+	return held, nil, err
 }

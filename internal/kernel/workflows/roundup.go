@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/made"
+	"github.com/monstercameron/CashFlux/internal/kernelread/rounding"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/savings"
 	"github.com/monstercameron/CashFlux/internal/sweep"
@@ -22,7 +23,7 @@ import (
 // newRoundUp is the round-up before anybody has set it up.
 func newRoundUp(today time.Time) Draft {
 	return Draft{ID: RoundUpID, On: true, Actions: []Action{{Kind: ActionRoundUp, Step: roundUpSizes[0]}},
-		Start: Start{Kind: workflow.TriggerScheduled, Every: domain.CadenceMonthly, FirstDay: nextMonthly(today, "", true)}}
+		Start: Start{Kind: workflow.TriggerScheduled, Every: domain.CadenceMonthly, FirstDay: rounding.NextRun(today, "", true)}}
 }
 
 func hasRoundUp(p prefs.Prefs) bool {
@@ -84,7 +85,7 @@ func lastPeriod(first, today time.Time, before prefs.Prefs) (string, bool) {
 	next := dateutil.MonthStart(today).AddDate(0, 1, 0)
 	switch {
 	case (before.RoundUpEnabled || before.RoundUpLastPeriod == "") &&
-		first.Equal(nextMonthly(today, before.RoundUpLastPeriod, before.RoundUpLastPeriod == "")):
+		first.Equal(rounding.NextRun(today, before.RoundUpLastPeriod, before.RoundUpLastPeriod == "")):
 		return before.RoundUpLastPeriod, true
 	case first.Equal(next):
 		return savings.PeriodKey(today, "monthly"), true

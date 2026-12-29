@@ -203,7 +203,9 @@ func readDetailsBooks(r kernel.Reader, now, today time.Time, account domain.Acco
 			return nil, nil, err
 		}
 		rules = slices.DeleteFunc(rules, func(rule domain.SweepRule) bool { return rule.SourceAccountID != account.ID })
-		b.sweeps = suggest(rules, b.holdings, b.today)
+		if b.sweeps, err = suggest(rules, b.holdings, b.today); err != nil {
+			return nil, nil, err
+		}
 	}
 	return b, own, nil
 }

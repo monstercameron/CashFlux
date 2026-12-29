@@ -223,12 +223,12 @@ func readSweeps(r kernel.Reader, now, today time.Time) (Sweeps, error) {
 	if h.dues, err = h.readDues(r, now); err != nil {
 		return Sweeps{}, err
 	}
-	return suggest(rules, h, today), nil
+	return suggest(rules, h, today)
 }
 
 // suggest works out what rules suggest for the balances in h. Rules that share an account draw on one
 // balance, so together they never move more than it holds.
-func suggest(rules []domain.SweepRule, h holdings, today time.Time) Sweeps {
+func suggest(rules []domain.SweepRule, h holdings, today time.Time) (Sweeps, error) {
 	known := map[string]dues.Held{} // less what a suggestion takes
 	rules = slices.Clone(rules)
 	slices.SortFunc(rules, func(a, b domain.SweepRule) int {
@@ -245,7 +245,10 @@ func suggest(rules []domain.SweepRule, h holdings, today time.Time) Sweeps {
 		if row.Problem = sweepProblem(from, to); row.Problem == nil {
 			held, ok := known[from.ID]
 			if !ok {
-				held, row.Problem = h.of(from)
+				var err error
+				if held, row.Problem, err = h.of(from); err != nil {
+					return Sweeps{}, err
+				}
 			}
 			if row.Problem == nil && sweep.Due(rule, today) {
 				if amount, err := held.Spare(rule.KeepMinor); err == nil && amount >= max(1, rule.MinSweepMinor) {
@@ -264,7 +267,7 @@ func suggest(rules []domain.SweepRule, h holdings, today time.Time) Sweeps {
 	if len(out.Suggestions) > 0 {
 		out.Overdrawn = h.overdrawn()
 	}
-	return out
+	return out, nil
 }
 
 // overdrawn are the accounts in use that are below zero. One whose balance is not known is left out.

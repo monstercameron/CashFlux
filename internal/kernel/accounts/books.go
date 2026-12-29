@@ -79,9 +79,10 @@ func readBooks(r kernel.Reader, now, today time.Time) (*books, error) {
 		return nil, err
 	}
 	rules, err := kernel.List(r, kernel.SweepRules)
-	if err == nil {
-		b.sweeps = suggest(rules, b.holdings, b.today)
+	if err != nil {
+		return nil, err
 	}
+	b.sweeps, err = suggest(rules, b.holdings, b.today)
 	return b, err
 }
 

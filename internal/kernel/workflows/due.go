@@ -26,10 +26,7 @@ import (
 // not done again by itself: the history leaves it out, see recorded.go of the kernel, and so does the
 // receipt, see runDue.
 const (
-	// handledKey and the id of a workflow hold its last turn: the day it was planned for, a space and
-	// the day it was carried out, because turns that were missed count as one. With the id of a bill
-	// behind it, it is the last due date of that bill.
-	handledKey = "workflow-handled:"
+	handledKey = workflow.HandledKey
 	// billsKey is the day from which due dates count for workflows that have none of their own, because an earlier
 	// version saved them. That version kept the day here until which it had looked at bills that book themselves.
 	billsKey = "workflow-bills"
@@ -125,19 +122,13 @@ func (e *engine) turn(w workflow.Workflow) error {
 
 // goOn moves a schedule on when its turn was carried out before and somebody took it back.
 func (e *engine) goOn(w *workflow.Workflow) error {
-	stored, known, err := kernel.Value(e.tx, kernel.Values, handledKey+w.ID)
-	if err != nil || !known || w.Trigger.NextRun.IsZero() {
+	handled, _, err := kernel.Value(e.tx, kernel.Values, handledKey+w.ID)
+	if err != nil {
 		return err
 	}
-	day, until, _ := strings.Cut(stored, " ")
-	if dateutil.FormatDate(w.Trigger.NextRun) > day {
-		return nil
-	}
-	last, err := dateutil.ParseDate(until)
-	if err != nil {
+	if w.Trigger, err = w.Trigger.GoneOn(handled); err != nil {
 		return fmt.Errorf("workflows: read the last turn of %q: %w", w.ID, err)
 	}
-	w.Trigger = w.Trigger.Planned(last)
 	return nil
 }
 

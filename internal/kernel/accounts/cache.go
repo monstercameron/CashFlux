@@ -34,6 +34,8 @@ var pageBaseDeps = []string{
 	kernel.Institutions.Table(),
 	kernel.Members.Table(),
 	kernel.SweepRules.Table(),
+	kernel.Workflows.Table(), // what they move by themselves
+	kernel.WorkflowRuns.Table(),
 	kernel.History.Table(),
 }
 

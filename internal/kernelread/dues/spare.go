@@ -22,7 +22,7 @@ const CourseDays = 90
 
 // Leaving is what still goes out of an account up to a day, in its currency and not below zero.
 type Leaving struct {
-	// Dues is what the household's one list of dues takes, with what is overdue. Decided is what the transfers
+	// Dues is what the household's one list of dues takes, with what is overdue and what the app moves by itself. Decided is what the transfers
 	// take that were decided on Allocate, less the bills in Dues that they pay. One that is entered for a day of
 	// this month is in Dues, and not in Decided too.
 	Dues, Decided money.Money
@@ -44,7 +44,7 @@ func (b Book) LeavingThisMonth(waits []domain.Earmark) (map[string]Leaving, erro
 // leaving is LeavingThisMonth, with what of it bills take to debts.
 func (b Book) leaving(waits []domain.Earmark) (map[string]Leaving, map[way]money.Money, error) {
 	end := dateutil.MonthStart(b.Today).AddDate(0, 1, -1)
-	all, err := b.Ahead(end)
+	all, err := b.coming(end)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -104,10 +104,22 @@ func (b Book) leaving(waits []domain.Earmark) (map[string]Leaving, map[way]money
 type way [2]string
 
 // decided adds up what the decisions on Allocate still take out of each account after a day. A transfer that is
-// entered for a day until then carries one out, as it will on its day, and is counted where it is entered. forDebt is
+// entered for a day until then, or that the app makes by itself, carries one out, as it will on its day, and is counted
+// where it is entered. forDebt is
 // what bills take to debts anyway, which a decision for the same debt pays too.
 func (b Book) decided(waits []domain.Earmark, until time.Time, forDebt map[way]money.Money) (map[string]money.Money, error) {
-	open, err := waiting.Open(waits, b.Accounts, b.Transactions, b.Rates, until)
+	booked := b.Transactions
+	if len(waits) > 0 {
+		moves, err := b.automatically(until)
+		if err != nil {
+			return nil, err
+		}
+		booked = slices.Clip(booked)
+		for _, m := range moves {
+			booked = append(booked, m.rows...)
+		}
+	}
+	open, err := waiting.Open(waits, b.Accounts, booked, b.Rates, until)
 	if err != nil {
 		return nil, err
 	}

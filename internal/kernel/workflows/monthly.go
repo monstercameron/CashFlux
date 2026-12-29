@@ -68,11 +68,11 @@ func monthly(p prefs.Prefs, unit int64, today time.Time) []workflow.Workflow {
 			step = unit
 		}
 		out = append(out, monthlyWorkflow(RoundUpID, p.RoundUpName, p.RoundUpEnabled,
-			nextMonthly(today, p.RoundUpLastPeriod, !p.RoundUpEnabled || p.RoundUpLastPeriod == ""),
+			rounding.NextRun(today, p.RoundUpLastPeriod, !p.RoundUpEnabled || p.RoundUpLastPeriod == ""),
 			workflow.Action{Kind: ActionRoundUp, TransferFromAccountID: p.RoundUpFromAccountID, TransferToAccountID: p.RoundUpToAccountID, Step: step}))
 	}
 	if p.SweepFromAccountID != "" || p.SweepToAccountID != "" {
-		out = append(out, monthlyWorkflow(SpareMoneyID, "", p.SweepEnabled, nextMonthly(today, p.SweepLastPeriod, !p.SweepEnabled),
+		out = append(out, monthlyWorkflow(SpareMoneyID, "", p.SweepEnabled, rounding.NextRun(today, p.SweepLastPeriod, !p.SweepEnabled),
 			workflow.Action{Kind: ActionSpareMoney, TransferFromAccountID: p.SweepFromAccountID, TransferToAccountID: p.SweepToAccountID,
 				TransferAmount: max(0, p.SweepBufferMinor)}))
 	}
@@ -82,16 +82,6 @@ func monthly(p prefs.Prefs, unit int64, today time.Time) []workflow.Workflow {
 func monthlyWorkflow(id, name string, on bool, next time.Time, action workflow.Action) workflow.Workflow {
 	return workflow.Workflow{ID: id, Name: name, Enabled: on, Actions: []workflow.Action{action},
 		Trigger: workflow.Trigger{Kind: workflow.TriggerScheduled, Cadence: domain.CadenceMonthly, NextRun: next}}
-}
-
-// nextMonthly returns the day one of the two is next carried out: today while this month is open, and
-// otherwise the first of the next. New round-ups wait for the first whole month, and so does one of the
-// two that is off, because turning it on leaves the open month out.
-func nextMonthly(today time.Time, lastPeriod string, waits bool) time.Time {
-	if waits || lastPeriod == savings.PeriodKey(today, "monthly") {
-		return dateutil.MonthStart(today).AddDate(0, 1, 0)
-	}
-	return dateutil.CalendarDayUTC(today)
 }
 
 // monthlyProblem says why one of the two cannot run as it is, and the field, or "".

@@ -35,6 +35,25 @@ func (t Trigger) Planned(today time.Time) Trigger {
 	return t
 }
 
+// HandledKey and the id of a workflow name the value that holds its last turn: the day it was planned for, a space and
+// the day it was carried out, because turns that were missed count as one. With the id of a bill behind it, it is the
+// last due date of that bill.
+const HandledKey = "workflow-handled:"
+
+// GoneOn moves a schedule on when its turn was carried out before and somebody took it back. handled is what HandledKey
+// names, or "".
+func (t Trigger) GoneOn(handled string) (Trigger, error) {
+	day, until, _ := strings.Cut(handled, " ")
+	if handled == "" || t.NextRun.IsZero() || dateutil.FormatDate(t.NextRun) > day {
+		return t, nil
+	}
+	last, err := dateutil.ParseDate(until)
+	if err != nil {
+		return t, err
+	}
+	return t.Planned(last), nil
+}
+
 // DueOn reports whether a schedule's day has come. One that was never planned is not due.
 func (t Trigger) DueOn(today time.Time) bool {
 	return t.Kind == TriggerScheduled && !t.NextRun.IsZero() &&

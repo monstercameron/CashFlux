@@ -44,6 +44,7 @@ var pageWithShownDeps = []string{
 	kernel.CustomPages.Table(),
 	kernel.Artifacts.Table(),
 	kernel.Workflows.Table(),
+	kernel.WorkflowRuns.Table(), // which of their transfers have happened
 	kernel.History.Table(),
 }
 

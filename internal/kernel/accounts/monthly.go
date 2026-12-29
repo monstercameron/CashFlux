@@ -66,7 +66,10 @@ func (s service) RunMonthlySweep(ctx context.Context, description string) (Autom
 				if h.dues, err = h.readDues(tx, tx.Now()); err != nil {
 					return 0, false, err
 				}
-				held, problem := h.of(from)
+				held, problem, err := h.of(from)
+				if err != nil {
+					return 0, false, err
+				}
 				if problem != nil {
 					return 0, false, automaticProblem(problem.Code, problem.Args...)
 				}

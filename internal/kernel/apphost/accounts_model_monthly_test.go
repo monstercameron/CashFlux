@@ -69,15 +69,24 @@ func (h *amHome) monthly(from, to domain.Account) {
 	aside, known := b.set(from)
 	floor, rated := b.in(keep, b.base, from.Currency)
 	_, arrives := b.in(1, from.Currency, to.Currency)
-	small := int64(0)
 	month := mcDay(b.today.Year(), b.today.Month(), 1)
-	for _, t := range b.entries[from.ID] {
-		if t.Amount.Amount < 0 && t.TransferAccountID == "" && !t.OnlyCorrects() && t.Date.Before(month) && !t.Date.Before(month.AddDate(0, -1, 0)) {
-			step := max(amUnits[from.Currency], 100)
-			small += (step - -t.Amount.Amount%step) % step
+	change := func(start time.Time) (small int64) {
+		for _, t := range b.entries[from.ID] {
+			if t.Amount.Amount < 0 && t.TransferAccountID == "" && !t.OnlyCorrects() && !t.Date.Before(start) && t.Date.Before(start.AddDate(0, 1, 0)) {
+				step := max(amUnits[from.Currency], 100)
+				small += (step - -t.Amount.Amount%step) % step
+			}
+		}
+		return small
+	}
+	small, waits := change(month.AddDate(0, -1, 0)), int64(0)
+	// The change of last month leaves today, and that of this month on the first of the next, so both stay.
+	for _, batch := range []int64{small, change(month)} {
+		if value, ok := b.in(batch, from.Currency, to.Currency); ok && value != 0 {
+			waits += batch
 		}
 	}
-	spare := max(0, b.now(from)-floor-aside)
+	spare := max(0, b.now(from)-floor-aside-waits)
 	for _, run := range []struct {
 		name string
 		do   func() (accounts.AutomaticMove, error)

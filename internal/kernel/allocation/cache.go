@@ -32,6 +32,8 @@ var baseCacheDeps = []string{
 	kernel.Cancellations.Table(),
 	kernel.Goals.Table(),
 	kernel.Earmarks.Table(),
+	kernel.Workflows.Table(), // what they move by themselves
+	kernel.WorkflowRuns.Table(),
 	kernel.AllocProfiles.Table(),
 	kernel.Members.Table(),
 	kernel.History.Table(),

@@ -100,8 +100,9 @@ func (b Book) Moving(f Forecast, at int, day time.Time) (Forecast, error) {
 }
 
 // AccountForecast plays what is known to move one account up to a day against its balance, in the currency of
-// the account and with money owed below zero. Dues that name no account are in no such forecast, and
-// neither is what arrives on a debt when an item pays it. It is false when nothing is known to move
+// the account and with money owed below zero. The transfers that the app makes by itself are in it, see coming.
+// Dues that name no account are in no such forecast, and neither is what arrives on a debt when an item pays it. It is
+// false when nothing is known to move
 // the account, or when its balance cannot be worked out.
 func (b Book) AccountForecast(id string, to time.Time) (Forecast, bool, error) {
 	account, ok := b.accounts[id]
@@ -124,7 +125,7 @@ func (b Book) AccountForecast(id string, to time.Time) (Forecast, bool, error) {
 		}
 		out.Start.Amount = money.Zero(account.Currency)
 	}
-	all, err := b.Ahead(to)
+	all, err := b.coming(to)
 	if err != nil {
 		return out, false, err
 	}

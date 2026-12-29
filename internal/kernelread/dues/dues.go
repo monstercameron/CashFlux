@@ -40,6 +40,9 @@ const (
 	Nothing State = "nothing"
 	// Entered is no due date but a transaction that is already entered for a later day.
 	Entered State = "entered"
+	// Planned is no due date either, but one side of a transfer that the app makes by itself on that day. Only the
+	// course of an account and what is free in it have those.
+	Planned State = "planned"
 )
 
 // Due is one due date of an item or of the minimum payment of a debt, or a transaction that is
