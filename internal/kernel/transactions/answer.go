@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
@@ -304,7 +305,7 @@ func (b *books) budgetSpent(scope *budgetScope, within days) (kernel.Total, *mon
 	}
 	var aside *money.Money
 	if len(posted) > 0 && !within.from.IsZero() && !within.to.IsZero() {
-		recurrings, err := kernel.List(b.r, kernel.Recurring)
+		recurrings, err := kernelread.Recurring(b.r)
 		if err != nil {
 			return kernel.Total{}, nil, err
 		}
