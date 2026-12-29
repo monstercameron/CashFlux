@@ -5,6 +5,7 @@ package transactions_test
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -56,5 +57,37 @@ func TestAmountFilterReportsUnratedEntries(t *testing.T) {
 	ps := page(t, api, transactions.View{AccountIDs: []string{"chf"}, Search: "Alps", Min: &one})
 	if !slices.ContainsFunc(ps.Concerns, func(c transactions.Concern) bool { return c.Kind == transactions.ConcernUncompared && c.Count == 1 }) {
 		t.Errorf("search Concerns = %+v, want ConcernUncompared Count=1", ps.Concerns)
+	}
+}
+
+// TestPageAndPageWithStripAgreeOnUncompared verifies that PageWithStrip counts uncompared entries
+// for the list window, not the calendar grid window.
+func TestPageAndPageWithStripAgreeOnUncompared(t *testing.T) {
+	f, api := household(t)
+	jan := spent("ski-jan", "Ski", "fun", on(time.January, 11), 0)
+	jan.AccountID, jan.Amount = "swiss", money.New(-5_00, "CHF")
+	kerneltest.Seed(t, f, kernel.Transactions, jan)
+	open := api.(transactions.Opener)
+	uncompared := func(p transactions.Page) int {
+		for _, c := range p.Concerns {
+			if c.Kind == transactions.ConcernUncompared {
+				return c.Count
+			}
+		}
+		return 0
+	}
+	for name, v := range map[string]transactions.View{
+		"march":     {Min: size(1_00)},
+		"all days":  {Min: size(1_00), Time: transactions.Time{Kind: transactions.AllDays}},
+		"one day 9": {Min: size(1_00), Time: transactions.Time{Kind: transactions.Days, From: day(9), To: day(9)}},
+	} {
+		plain := page(t, api, v)
+		strip, _, err := open.PageWithStrip(t.Context(), v, true, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := uncompared(strip), uncompared(plain); got != want {
+			t.Errorf("%s: PageWithStrip uncompared = %d, Page = %d", name, got, want)
+		}
 	}
 }

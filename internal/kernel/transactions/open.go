@@ -54,7 +54,7 @@ func (s service) PageWithStrip(ctx context.Context, view View, withStrip, skipCh
 		if f.text != "" && (!f.days.from.IsZero() || !f.days.to.IsZero()) {
 			elsewhereFn = func(t time.Time) bool { return !f.days.has(t) }
 		}
-		gridHits, hits, elsewhere, err := f.findBuckets(grid.has, f.days.has, elsewhereFn)
+		hits, gridHits, elsewhere, err := f.findBuckets(f.days.has, grid.has, elsewhereFn) // the list first: what has no rate is counted for it
 		if err != nil {
 			return combined{}, err
 		}
