@@ -69,6 +69,85 @@ func TestEdit(t *testing.T) {
 	}
 }
 
+func TestEditWayBack(t *testing.T) {
+	t.Run("save from drawer returns to record and Back returns to list", func(t *testing.T) {
+		f := examples()
+		s := open(t, f, "/transactions")
+		s.WaitFor("list", has(s, "Greenleaf Foods"))
+		s.Router().Navigate("/transactions?open=foods")
+		s.WaitFor("record drawer", has(s, "You spent $42.10 at Greenleaf Foods today."))
+		s.Press("button", "Edit")
+		s.WaitFor("edit form", has(s, "Edit transaction"))
+		s.Fill("Amount", "44")
+		press(t, s, "Save changes")
+		s.WaitFor("back at record drawer", has(s, "You spent $44 at Greenleaf Foods today."))
+		if got := s.Router().PeekQuery("open"); got != "foods" {
+			t.Fatalf("after Save, open=%q (edit=%q), want foods", got, s.Router().PeekQuery("edit"))
+		}
+		s.Router().Back()
+		s.Flush()
+		if got := s.Router().PeekQuery("open"); got != "" {
+			t.Errorf("after Back from record, open=%q, want empty", got)
+		}
+	})
+
+	t.Run("cancel from drawer returns to record", func(t *testing.T) {
+		f := examples()
+		s := open(t, f, "/transactions")
+		s.WaitFor("list", has(s, "Greenleaf Foods"))
+		s.Router().Navigate("/transactions?open=foods")
+		s.WaitFor("record drawer", has(s, "You spent $42.10 at Greenleaf Foods today."))
+		s.Press("button", "Edit")
+		s.WaitFor("edit form", has(s, "Edit transaction"))
+		s.Press("button", "Cancel")
+		s.WaitFor("back at record drawer", has(s, "You spent $42.10 at Greenleaf Foods today."))
+		if got := s.Router().PeekQuery("open"); got != "foods" {
+			t.Fatalf("after Cancel, open=%q (edit=%q), want foods", got, s.Router().PeekQuery("edit"))
+		}
+	})
+
+	t.Run("delete from edit opened from drawer goes to list", func(t *testing.T) {
+		f := examples()
+		s := open(t, f, "/transactions")
+		s.WaitFor("list", has(s, "Greenleaf Foods"))
+		s.Router().Navigate("/transactions?open=foods")
+		s.WaitFor("record drawer", has(s, "You spent $42.10 at Greenleaf Foods today."))
+		s.Press("button", "Edit")
+		s.WaitFor("edit form", has(s, "Edit transaction"))
+		s.Press("button", "Delete")
+		s.WaitFor("drawer closed after delete", func() bool { return len(s.QueryAll("[role=dialog]")) == 0 })
+		if got := s.Router().PeekQuery("open"); got != "" {
+			t.Errorf("after Delete, open=%q, want empty", got)
+		}
+	})
+
+	t.Run("from Review returns to Review record", func(t *testing.T) {
+		f := examples()
+		s := open(t, f, "/transactions?review=waiting")
+		s.WaitFor("review", has(s, "Corner Market"))
+		s.Router().Navigate("/transactions?open=corner&review=waiting")
+		s.WaitFor("record drawer", has(s, "You spent $31.75"))
+		s.Press("button", "Edit")
+		s.WaitFor("edit form", has(s, "Edit transaction"))
+		s.Press("button", "Cancel")
+		s.WaitFor("back at review record", has(s, "You spent $31.75"))
+		if got := s.Router().PeekQuery("open"); got != "corner" || s.Router().PeekQuery("review") != "waiting" {
+			t.Errorf("after Cancel from Review edit: open=%q review=%q", got, s.Router().PeekQuery("review"))
+		}
+	})
+
+	t.Run("direct edit address closes to list", func(t *testing.T) {
+		f := examples()
+		s := open(t, f, "/transactions?edit=foods")
+		s.WaitFor("edit form", has(s, "Edit transaction"))
+		s.Press("button", "Cancel")
+		s.WaitFor("closed to list", func() bool { return len(s.QueryAll("[role=dialog]")) == 0 })
+		if got := s.Router().PeekQuery("open"); got != "" {
+			t.Errorf("after Cancel from direct edit, open=%q, want empty", got)
+		}
+	})
+}
+
 func TestRefusedStaysOpen(t *testing.T) {
 	f := examples()
 	f.refuse = kernel.ErrBusy

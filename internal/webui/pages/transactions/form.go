@@ -100,9 +100,14 @@ func (p *ledger) form(ctx context.Context, open transactions.Form, existing bool
 	}
 	eventID := kernel.NewID()
 	savedRefund := rx.New(false)
+	removed := rx.New(false)
 	closeForm := func() {
 		if savedRefund.Peek() {
 			p.open(panel{linkVerb, open.ID})
+			return
+		}
+		if existing && !removed.Peek() {
+			p.back()
 			return
 		}
 		p.close()
@@ -138,7 +143,13 @@ func (p *ledger) form(ctx context.Context, open transactions.Form, existing bool
 			return entryOf(newest.Draft), save(newest.Stamp, newest.FormStamp), err
 		}
 		o.RemoveLabel, o.Removed = kit.Msg("web.transactions.do.delete"), kit.Lit(design.Plural(ctx, "web.transactions.did.delete", 1))
-		o.Remove = func(ctx context.Context) (kernel.Receipt, error) { return p.area.Remove(ctx, []transactions.Ref{ref}) }
+		o.Remove = func(ctx context.Context) (kernel.Receipt, error) {
+			rec, err := p.area.Remove(ctx, []transactions.Ref{ref})
+			if err == nil {
+				removed.Set(true)
+			}
+			return rec, err
+		}
 	} else {
 		if len(open.Accounts) > 1 {
 			o.Links = append(o.Links, widgets.Action{ID: "moved", Label: kit.Msg("web.transactions.form.moved"), OnClick: func() {

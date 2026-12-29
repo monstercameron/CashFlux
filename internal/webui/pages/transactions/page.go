@@ -34,12 +34,14 @@ type Importer func(ctx context.Context, smart bool, accountID string, onImported
 
 // ledger is the page while it is open.
 type ledger struct {
-	area      transactions.API
-	opener    transactions.Opener // or nil for an area that has no such way
-	files     Receipts
-	home      Home
-	importer  Importer
-	rc        *router.Context
+	area     transactions.API
+	opener   transactions.Opener // or nil for an area that has no such way
+	files    Receipts
+	home     Home
+	importer Importer
+	rc       *router.Context
+	// wayBack leads from an edit form back to the record drawer it was opened from.
+	wayBack   *design.WayBack
 	look      rx.Getter[look]
 	data      *design.Data[sheet]
 	stripData *design.Data[transactions.Calendar]
@@ -118,6 +120,7 @@ func WithImporter(area transactions.API, files Receipts, home Home, importer Imp
 		reviewWide := reviewRoom(frameW, wide)
 		opener, _ := area.(transactions.Opener)
 		p := &ledger{area: area, opener: opener, files: files, home: home, importer: importer, rc: rc, wide: wide, reviewWide: reviewWide, look: rx.NewMemo(ctx, lookAt(rc, wide, reviewWide)).Get, do: design.NewCommand(ctx), first: design.Use(ctx).Today, unfolded: rx.NewEqual(nil, sameIDs), pointed: rx.New(""), memberGone: rx.New(false)}
+		p.wayBack = design.NewWayBack(ctx, rc, drawerKind)
 		p.data = design.ReadBy(ctx, p.look, p.read)
 		rx.WatchSync(ctx, func(t *rx.Track) {
 			if _, ok := p.data.Get(t); ok {

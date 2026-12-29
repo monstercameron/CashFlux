@@ -83,6 +83,25 @@ func (p panel) readOnly() panel {
 	return panel{}
 }
 
+func panelIn(words url.Values) panel {
+	for _, verb := range verbs {
+		if id := words.Get(verb); id != "" && id != "filters" {
+			return panel{verb, id}
+		}
+	}
+	return panel{}
+}
+
+func drawerKind(words url.Values) design.DrawerKind {
+	switch at := panelIn(words); {
+	case at.id == "":
+		return design.NoDrawer
+	case at.reads():
+		return design.ReadingDrawer
+	}
+	return design.FormDrawer
+}
+
 func panelAt(t *rx.Track, rc *router.Context) panel {
 	for _, verb := range verbs {
 		if id := rc.Query(t, verb); id != "" && id != "filters" {
@@ -189,6 +208,12 @@ func (p *ledger) record(ctx context.Context, at panel) (record, error) {
 // open shows a drawer in place of the one that is open.
 func (p *ledger) open(at panel, more ...string) {
 	p.rc.Navigate(p.addressWith(at, more...), router.WithScroll(false))
+}
+
+func (p *ledger) back() {
+	if p.wayBack == nil || !p.wayBack.Go() {
+		p.close()
+	}
 }
 
 func (p *ledger) close() {
