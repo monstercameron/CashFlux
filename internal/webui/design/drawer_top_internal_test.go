@@ -42,15 +42,19 @@ func TestADrawerToReadOpensAtItsTop(t *testing.T) {
 	before := focusProbed.Load()
 	t.Cleanup(func() { focusProbed.Store(before) })
 	nobody := func(*h.ElRef) bool { return false } // as in a browser, before the dialog takes the focus
-	focusProbed.Store(&focusProbe{holds: nobody, has: nobody, lost: func(*h.ElRef) bool { return true }})
+	answered := false                              // whether the first answer ever had the focus, which the drawer looks for in vain afterwards
+	focusProbed.Store(&focusProbe{holds: nobody, has: nobody, lost: func(*h.ElRef) bool {
+		answered = answered || dom.FocusedID() == "answer"
+		return true
+	}})
 	started.Set(true)
 	dom.Flush()
 	openKey.Set("open=close")
 	for range 10 {
 		dom.Flush()
-		if dom.FocusedID() == "answer" {
-			t.Fatal("the first answer has the focus while the drawer opens")
-		}
 		time.Sleep(5 * time.Millisecond)
+	}
+	if answered {
+		t.Error("the first answer had the focus while the drawer opened")
 	}
 }
