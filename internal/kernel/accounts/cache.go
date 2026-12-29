@@ -40,7 +40,7 @@ var pageBaseDeps = []string{
 }
 
 // readPageBooks is readBooks for the pages that need no single transaction: everything that is worked
-// out from them is kept, for all the ways to look at the accounts, and they are not.
+// out from them is kept, for all the ways to look at the accounts and for each account that is opened, and they are not.
 func readPageBooks(r kernel.Reader, now, today time.Time) (*books, error) {
 	b, err := kernel.Cached(r, pageBaseCacheName, dateutil.DayZoneKey(now), pageBaseDeps, clonePageBase, func() (books, error) {
 		return buildPageBase(r, now, today)
@@ -63,6 +63,14 @@ func buildPageBase(r kernel.Reader, now, today time.Time) (books, error) {
 			rooms[account.ID] = room
 		}
 	}
+	// The concerns look at fewer days than the outlook, and get the first part of what is worked out for it.
+	outlooks, aside := map[string]outlook{}, map[string][]Aside{}
+	for _, account := range b.accountList {
+		aside[account.ID] = b.asideIn(account)
+		if !account.Archived {
+			outlooks[account.ID] = b.outlookOf(account)
+		}
+	}
 	short := map[string]Concern{}
 	for _, account := range b.inUse {
 		if balance, ok := b.stated(account); ok && transfer.CanSend(account) && !balance.IsNegative() {
@@ -78,6 +86,7 @@ func buildPageBase(r kernel.Reader, now, today time.Time) (books, error) {
 		return books{}, err
 	}
 	b.cachedPasts, b.cachedShort, b.cachedRooms, b.cachedBills = b.pasts(b.accountList), short, rooms, bills
+	b.cachedOutlooks, b.cachedAside = outlooks, aside
 	b.r, b.dues = nil, dues.Book{}
 	b.accountList, b.transactions, b.goals, b.earmarks = nil, nil, nil, nil
 	return *b, nil
@@ -103,6 +112,8 @@ func clonePageBase(in books) books {
 	out.strays = maps.Clone(in.strays)
 	out.cachedShort = maps.Clone(in.cachedShort)
 	out.cachedRooms = maps.Clone(in.cachedRooms)
+	out.cachedOutlooks = maps.Clone(in.cachedOutlooks) // outlook.tell and Details copy the lists in these two
+	out.cachedAside = maps.Clone(in.cachedAside)
 	out.sweeps.Suggestions = slices.Clone(in.sweeps.Suggestions)
 	out.sweeps.Overdrawn = slices.Clone(in.sweeps.Overdrawn)
 	out.sweeps.Rules = slices.Clone(in.sweeps.Rules)

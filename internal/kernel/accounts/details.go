@@ -16,7 +16,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
-	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
@@ -170,7 +169,11 @@ func (s service) Details(ctx context.Context, accountID string, months int) (Det
 		if account, err = kernelread.KnownSince(r, account); err != nil {
 			return Details{}, err
 		}
-		b, own, err := readDetailsBooks(r, s.k.Now(), s.k.Today(), account)
+		b, err := readPageBooks(r, s.k.Now(), s.k.Today())
+		if err != nil {
+			return Details{}, err
+		}
+		own, err := readOwnEntries(r, account.ID)
 		if err != nil {
 			return Details{}, err
 		}
@@ -192,52 +195,6 @@ func (s service) Details(ctx context.Context, accountID string, months int) (Det
 		}
 		return out, nil
 	})
-}
-
-// readDetailsBooks loads only what one account's drawer needs: skipping AccountGroups,
-// all-account balances, full institution listings, dues for non-cash accounts, and sweep
-// suggestions when no rule targets this account.
-func readDetailsBooks(r kernel.Reader, now, today time.Time, account domain.Account) (*books, []domain.Transaction, error) {
-	b := &books{r: r, now: now, today: today}
-	settings, err := kernel.Settings(r)
-	if err != nil {
-		return nil, nil, err
-	}
-	b.windows = kernelread.FreshnessWindows(settings)
-	if b.holdings, err = readHoldings(r, b.today); err != nil {
-		return nil, nil, err
-	}
-	b.stored = map[string]money.Money{}
-	own := ownEntries(account.ID, b.transactions)
-	if bal, err := ledger.BalanceThrough(account, own, b.today); err == nil && money.Keepable(bal.Amount) {
-		b.stored[account.ID] = bal
-	}
-	b.split(b.accountList)
-	if err := load(r, kernel.Members, &b.members); err != nil {
-		return nil, nil, err
-	}
-	b.strays = straying(map[string]domain.Account{account.ID: account}, own)
-	if account.InstitutionID != "" || account.Institution != "" {
-		if b.banks, err = readBankbook(r); err != nil {
-			return nil, nil, err
-		}
-	}
-	if !account.Archived && transfer.CanSend(account) {
-		if b.dues, err = b.readDues(r, now); err != nil {
-			return nil, nil, err
-		}
-	}
-	if !account.Archived {
-		rules, err := kernel.List(r, kernel.SweepRules)
-		if err != nil {
-			return nil, nil, err
-		}
-		rules = slices.DeleteFunc(rules, func(rule domain.SweepRule) bool { return rule.SourceAccountID != account.ID })
-		if b.sweeps, err = suggest(rules, b.holdings, b.today); err != nil {
-			return nil, nil, err
-		}
-	}
-	return b, own, nil
 }
 
 // detailsForm populates the subset of Form that Details displays and callers check
@@ -279,12 +236,6 @@ func (b *books) details(account domain.Account, own []domain.Transaction, months
 	out := Details{Archived: account.Archived, Debt: account.IsLiability()}
 	var err error
 	if !account.Archived {
-		// The concerns look at fewer days than the course, and get the first part of what is worked out for it.
-		if transfer.CanSend(account) {
-			if _, _, err = b.ahead(account, dues.CourseDays); err != nil {
-				return Details{}, err
-			}
-		}
 		if out.Concerns, err = b.concerns([]domain.Account{account}); err != nil {
 			return Details{}, err
 		}
@@ -323,7 +274,7 @@ func (b *books) details(account domain.Account, own []domain.Transaction, months
 	if err := b.month(account, own, &out); err != nil {
 		return Details{}, err
 	}
-	out.Aside = b.aside(account)
+	out.Aside = slices.Clone(b.asideIn(account))
 	out.Documents, err = documentRows(b.r, account, b.now)
 	return out, err
 }
@@ -369,38 +320,9 @@ func (b *books) course(account domain.Account, own []domain.Transaction, months 
 			out.Past = append(out.Past, DayBalance{Day: b.today.AddDate(0, 0, i+1-days), Amount: amount})
 		}
 	}
-	if !transfer.CanSend(account) {
-		return nil
-	}
-	expected, known, err := b.ahead(account, dues.CourseDays)
-	if err != nil || !known {
-		return err
-	}
-	coming := expected.Days
-	if len(out.Past) > 0 {
-		coming = coming[1:] // the past ends with today
-	}
-	for _, day := range coming {
-		out.Ahead = append(out.Ahead, DayBalance(day))
-	}
-	out.AheadMissing = slices.Compact(slices.Sorted(slices.Values(slices.Concat(expected.In.Missing, expected.Out.Missing))))
-	now, err := expected.Start.Amount.Sub(expected.Overdrawn.Amount) // the first of the days is without what is late
-	if err != nil {
-		return err
-	}
-	if below, err := expected.Low.Amount.Cmp(now); err != nil {
-		return err
-	} else if below < 0 {
-		out.Low = &LowPoint{DayBalance: DayBalance(expected.Low), Cause: expected.Largest(expected.Low.Day)}
-	}
-	for _, d := range expected.Events[:min(soonest, len(expected.Events))] {
-		coming := Coming{Name: d.Name, Day: d.Day, Amount: d.Amount, Late: d.Day.Before(b.today)}
-		if d.Value != nil {
-			coming.Amount = *d.Value
-		}
-		out.Soon = append(out.Soon, coming)
-	}
-	return nil
+	ahead := b.outlookOf(account)
+	ahead.tell(out)
+	return ahead.err
 }
 
 // month fills in what happened since the end of last month.
@@ -446,7 +368,10 @@ func (b *books) month(account domain.Account, own []domain.Transaction, out *Det
 // aside lists what is set aside in an account, also for finished goals that still hold money, as Goals does, and the
 // transfers to it that wait. Amounts in another currency are kept as they are
 // and marked NoRate when there is no exchange rate to convert them.
-func (b *books) aside(account domain.Account) []Aside {
+func (b *books) asideIn(account domain.Account) []Aside {
+	if b.cachedAside != nil {
+		return b.cachedAside[account.ID]
+	}
 	here := func(amount money.Money) (money.Money, bool) {
 		if amount.Currency == "" || amount.Currency == account.Currency {
 			return amount, false

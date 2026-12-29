@@ -4,14 +4,12 @@ package accounts
 
 import (
 	"cmp"
-	"errors"
 	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
-	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/transfer"
 )
@@ -207,16 +205,6 @@ func (b *books) withoutRate(list []domain.Account) Concern {
 	slices.Sort(out.Missing)
 	out.Missing = slices.Compact(out.Missing)
 	return out
-}
-
-// ahead plays what is known to move an account in the coming days. It is false when nothing is known,
-// or when the balance grows beyond counting.
-func (b *books) ahead(account domain.Account, days int) (dues.Forecast, bool, error) {
-	expected, known, err := b.dues.AccountForecast(account.ID, b.today.AddDate(0, 0, days))
-	if errors.Is(err, money.ErrOverflow) {
-		return dues.Forecast{}, false, nil
-	}
-	return expected, known, err
 }
 
 // runsShort says when an account is expected to go below zero for the first time.

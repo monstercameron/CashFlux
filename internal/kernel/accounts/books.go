@@ -41,6 +41,9 @@ type books struct {
 	cachedShort map[string]Concern
 	cachedRooms map[string]goalplan.Room
 	cachedBills map[string]debtBills
+	// cachedOutlooks and cachedAside are what an opened account shows of everything that was read for the page.
+	cachedOutlooks map[string]outlook
+	cachedAside    map[string][]Aside
 }
 
 // readBooks loads every record needed by queries that inspect live transactions or dues directly.
@@ -85,6 +88,18 @@ func readBooks(r kernel.Reader, now, today time.Time) (*books, error) {
 	}
 	b.sweeps, err = suggest(rules, b.holdings, b.today)
 	return b, err
+}
+
+// readOwnEntries reads the transactions of one account, and copies no others.
+func readOwnEntries(r kernel.Reader, accountID string) ([]domain.Transaction, error) {
+	var out []domain.Transaction
+	err := kernel.EachRef(r, kernel.Transactions, func(t *domain.Transaction) error {
+		if t.AccountID == accountID {
+			out = append(out, *t)
+		}
+		return nil
+	})
+	return out, err
 }
 
 // ownEntries copies the transactions of one account. It counts them first: a transaction is large, and a list with room
