@@ -32,6 +32,8 @@ const (
 	typedIntoSelector = "input, select, textarea"
 	// foldedSelector is the part of a disclosure that shows only while it is open.
 	foldedSelector = "details:not([open]) > :not(summary)"
+	// deletesSelector is the sign on every control that deletes something.
+	deletesSelector = `[data-glyph="trash"]`
 )
 
 func spotOf(el *h.ElRef) spot {
@@ -51,8 +53,8 @@ func (m *Toaster) pressed(h.Event) {
 }
 
 // heir is the control that takes the place: the same one drawn anew, or else one of the same name, or else the
-// nearest. The focus goes into a field only when it came from one. On another page the focus is at the top, as after
-// every link: the nearest button there could do something that nobody has read about yet.
+// nearest that may take it. On another page the focus is at the top, as after every link: the nearest button there could
+// do something that nobody has read about yet.
 func (s spot) heir() *h.ElRef {
 	id, name := identity(s.el)
 	if again := s.again(id); again != nil {
@@ -61,12 +63,11 @@ func (s spot) heir() *h.ElRef {
 	if s.title != nil && !s.title.IsConnected() {
 		return s.within
 	}
-	typed := s.el.Closest(typedIntoSelector) != nil
 	var best *h.ElRef
 	var bestNamed bool
 	var bestFar float64
 	for _, el := range stops(s.within) {
-		if !typed && el.Closest(typedIntoSelector).IsConnected() {
+		if !s.mayGoTo(el) {
 			continue
 		}
 		_, called := identity(el)
@@ -76,6 +77,16 @@ func (s spot) heir() *h.ElRef {
 		}
 	}
 	return best
+}
+
+// mayGoTo reports whether the focus may go to a control that is only the nearest. It goes into a field only when it came
+// from one, and to a control that deletes only when that was one: whoever presses Enter twice on "Move $500" does not
+// mean to delete the rule below it.
+func (s spot) mayGoTo(to *h.ElRef) bool {
+	if to.Closest(typedIntoSelector).IsConnected() && s.el.Closest(typedIntoSelector) == nil {
+		return false
+	}
+	return !to.Find(deletesSelector).IsConnected() || s.el.Find(deletesSelector) != nil
 }
 
 // again is the same control drawn anew, if it can have the focus.

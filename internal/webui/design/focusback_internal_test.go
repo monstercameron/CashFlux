@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/testkit"
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
 )
 
 // A change draws a part anew and takes the button that somebody just pressed along. The focus is then on the new
@@ -85,5 +86,30 @@ func TestTheFocusStaysWhenItsControlIsDrawnAnew(t *testing.T) {
 				t.Error("the focus would go to a control that is folded away")
 			}
 		})
+	}
+}
+
+// "Move $500" of a suggestion goes when it was pressed, and the nearest control was "Delete rule": a second Enter took the
+// rule away as well.
+func TestTheFocusDoesNotFallOnAButtonThatDeletes(t *testing.T) {
+	page := &h.ElRef{}
+	testkit.Mount(t, func(ctx context.Context) h.Node {
+		ctx = Provide(ctx, &Runtime{Commits: rx.New(uint64(0))})
+		button := func(id, label string) h.Node {
+			return Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: id}, Label: kit.Lit(label)})
+		}
+		return h.Div(h.Ref(page), button("move", "Move $500"), button("delete", "Delete rule"), button("next", "Delete account"),
+			button("add", "Add rule"), h.Input(h.ID("name"), h.Type("text")))
+	}).Flush()
+	for _, c := range []struct {
+		from, to string
+		want     bool
+	}{
+		{"move", "add", true}, {"move", "delete", false}, {"move", "name", false},
+		{"delete", "next", true}, {"delete", "add", true}, {"name", "add", true}, {"name", "delete", false},
+	} {
+		if got := (spot{el: page.Find("#" + c.from)}).mayGoTo(page.Find("#" + c.to)); got != c.want {
+			t.Errorf("from %q to %q: %v, want %v", c.from, c.to, got, c.want)
+		}
 	}
 }
