@@ -300,7 +300,7 @@ func (b *books) overLimits(views []SavedView) ([]Concern, error) {
 		if err := f.sum(&came, hits); err != nil {
 			return nil, err
 		}
-		if came.Spent.Amount.Amount >= v.Limit.Amount {
+		if came.Spent.Amount.Amount > v.Limit.Amount {
 			out = append(out, Concern{Kind: ConcernLimit, Count: 1, View: v, Spent: came.Spent, Missing: came.Spent.Missing})
 		}
 	}
