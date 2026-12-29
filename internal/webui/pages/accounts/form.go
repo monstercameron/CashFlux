@@ -109,6 +109,9 @@ func (f accountForm) draft() draft {
 	if f.adds {
 		return out
 	}
+	if f.KindFixed {
+		out.CountsAsDebt = f.Debt()
+	}
 	start := f.Opened
 	if out.Debt() && !start.Owed {
 		out.Way = favorWay

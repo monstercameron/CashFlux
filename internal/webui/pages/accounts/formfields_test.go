@@ -157,3 +157,38 @@ func TestTheMinimumPaymentSaysSinceWhenItCounts(t *testing.T) {
 		}
 	}
 }
+
+// Changing a card with transactions to Other keeps its debt fields visible in the form and drops its credit limit.
+func TestChangingACardWithTransactionsToOtherKeepsDebtFieldsAndDropsLimit(t *testing.T) {
+	c := card("card", "Family Card", 150_00)
+	c = c.WithRateAPR(20)
+	c.CreditLimit, c.MinPayment, c.DueDayOfMonth = usd(5_000_00), usd(50_00), 20
+	app, api := household(t, c)
+	spend(t, app, "groceries", "card", 50_00, 4)
+
+	s := open(t, app, api, "/accounts?edit=card")
+	s.Field("Credit limit")
+	s.Field("Kind").Change(string(domain.TypeOther))
+	s.WaitFor("credit limit hidden", func() bool { return !has(s, "Credit limit")() })
+	for _, label := range []string{"Interest per year (%)", "Minimum payment", "Payment day"} {
+		if !has(s, label)() {
+			t.Errorf("debt field %q disappeared after switching Kind to Other", label)
+		}
+	}
+	if has(s, "Interest earned per year (%)")() {
+		t.Error("asset field appeared for a debt switched to Other")
+	}
+
+	s.Press("button", "Save changes")
+	s.WaitFor("saved", has(s, "Changes saved"))
+	got := stored(t, app, "card")
+	if got.Type != domain.TypeOther || !got.IsLiability() {
+		t.Fatalf("saved account = %+v, want Other liability", got)
+	}
+	if !got.CreditLimit.IsZero() {
+		t.Errorf("CreditLimit = %v, want zero after switching to Other", got.CreditLimit)
+	}
+	if rate, ok := got.RateAPR(); !ok || rate != 20 || got.MinPayment != usd(50_00) || got.DueDayOfMonth != 20 {
+		t.Errorf("debt terms lost: apr=(%v,%v) min=%v due=%d", rate, ok, got.MinPayment, got.DueDayOfMonth)
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -272,7 +273,7 @@ func (d Details) writeDebt(a *domain.Account, base domain.Account, add func(Fiel
 		return money.Money{}
 	}
 	a.CreditLimit = positive(FieldCreditLimit, d.CreditLimit)
-	if a.IsInstallment() {
+	if accountkind.OfType(a.Type) != accountkind.Cards {
 		a.CreditLimit = money.Money{}
 	}
 	a.MinPayment = positive(FieldMinPayment, d.MinPayment)
