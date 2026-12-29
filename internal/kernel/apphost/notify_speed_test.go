@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"math/rand/v2"
 	"reflect"
 	"runtime"
@@ -140,11 +141,15 @@ func TestCheckAfterASaveCopiesTheLedgerOnce(t *testing.T) {
 	if err := check(); err != nil {
 		t.Fatal(err)
 	}
-	rows[0].Desc = "Changed"
-	if err := a.PutTransaction(rows[0]); err != nil {
-		t.Fatal(err)
+	// The least of five: with the race detector, memory that could be used again is thrown away at random.
+	checked := uint64(math.MaxUint64)
+	for i := range 5 {
+		rows[0].Desc = fmt.Sprint("Changed ", i)
+		if err := a.PutTransaction(rows[0]); err != nil {
+			t.Fatal(err)
+		}
+		checked = min(checked, taken(check))
 	}
-	checked := taken(check)
 	copied := taken(func() error {
 		_, err := kernel.Query(ctx, host.Kernel, func(r kernel.Reader) ([]domain.Transaction, error) { return kernel.List(r, kernel.Transactions) })
 		return err

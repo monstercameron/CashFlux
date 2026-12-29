@@ -155,6 +155,10 @@ func TestHistoryComparisonStaysLinearWithLargeHistory(t *testing.T) {
 		}
 		t.Run(label, func(t *testing.T) {
 			small, large := measure(1250), measure(5000)
+			// A machine that is busy for a moment slows one of the two; only what stays slow counts.
+			for tries := 0; tries < 4 && large > 10*small; tries++ {
+				small, large = min(small, measure(1250)), min(large, measure(5000))
+			}
 			t.Logf("1,250 old entries took %v and 5,000 took %v", small, large)
 			if large > 10*small {
 				t.Fatalf("four times the history took %.1f times as long: %v and %v", float64(large)/float64(small), small, large)
