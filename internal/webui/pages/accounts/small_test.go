@@ -31,8 +31,8 @@ func TestGroups(t *testing.T) {
 		t.Fatalf("stored %+v", groups)
 	}
 	inDrawer(s, "Edit")
-	s.Press("button", "Remove group")
-	s.WaitFor("the message", has(s, "Group removed."))
+	s.Press("button", "Delete group")
+	s.WaitFor("the message", has(s, "Group deleted."))
 	s.Press("button", "Undo")
 	s.WaitFor("the group to return", has(s, "Family1 account"))
 }
@@ -78,8 +78,8 @@ func TestSpareMoney(t *testing.T) {
 	s.Press("button", "Not this time: Everyday Checking to Rainy Day Savings")
 	s.WaitFor("the message", has(s, "Skipped until next time"))
 	s.WaitFor("the suggestion to go", lacks(s, "Move $1,431.18"))
-	s.Press("button", "Remove rule from Everyday Checking to Rainy Day Savings")
-	s.WaitFor("the message", has(s, "Rule removed"))
+	s.Press("button", "Delete rule from Everyday Checking to Rainy Day Savings")
+	s.WaitFor("the message", has(s, "Rule deleted"))
 }
 
 func TestAPaymentThatHasNotComeIsLate(t *testing.T) {

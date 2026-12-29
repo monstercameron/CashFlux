@@ -87,8 +87,8 @@ func TestEveryGroupIsListed(t *testing.T) {
 	s.Press("button", "Save group")
 	s.WaitFor("the empty group", has(s, "LaterNo accounts"))
 	inDrawer(s, "Edit") // the first one, which has only an archived account
-	s.Press("button", "Remove group")
-	s.WaitFor("the message", has(s, "Group removed."))
+	s.Press("button", "Delete group")
+	s.WaitFor("the message", has(s, "Group deleted."))
 	s.WaitFor("it to be gone", lacks(s, "Past1 account"))
 }
 

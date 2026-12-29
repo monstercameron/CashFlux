@@ -55,7 +55,7 @@ func TestSpareButtonsUseQuietVariant(t *testing.T) {
 	s.Field("Move the rest to").Change("savings")
 	s.Press("button", "Add rule")
 	s.WaitFor("suggestion shown", has(s, "Not this time"))
-	for _, label := range []string{"Not this time: Everyday Checking to Rainy Day Savings", "Remove rule from Everyday Checking to Rainy Day Savings"} {
+	for _, label := range []string{"Not this time: Everyday Checking to Rainy Day Savings", "Delete rule from Everyday Checking to Rainy Day Savings"} {
 		btn := s.Find("button", label)
 		if btn == nil {
 			t.Fatalf("button %q not found", label)
