@@ -151,6 +151,16 @@ func (r *round) line(check accounts.Check) *line {
 }
 
 func (r *round) draw(ctx context.Context) h.Node {
+	if len(r.old) == 0 && len(r.lately) == 0 && len(r.left) == 0 {
+		return h.Key(func(t *rx.Track) bool {
+			s, _ := r.page.data.Get(t)
+			return s.PutAway > 0
+		}, func(ctx context.Context, putAway bool) h.Node {
+			o := r.page.emptyAccounts(true, putAway, false)
+			o.Compact, o.HeadingLevel = true, 3
+			return design.EmptyState(ctx, o)
+		})
+	}
 	items := []func(context.Context) h.Node{func(ctx context.Context) h.Node {
 		key := "web.accounts.check.text"
 		if len(r.old) == 0 {

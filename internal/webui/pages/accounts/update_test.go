@@ -451,3 +451,39 @@ func TestDebtConflictMeanwhileSaysWordsNotMinus(t *testing.T) {
 		}
 	}
 }
+
+// Updating balances with no accounts offers to add one instead of claiming every balance was confirmed.
+func TestConfirmBalancesWithNoAccounts(t *testing.T) {
+	dialogText := func(s *webuitest.Screen) string {
+		dialogs := s.QueryAll(`[role="dialog"]`)
+		if len(dialogs) == 0 {
+			return ""
+		}
+		return dialogs[0].Text()
+	}
+	t.Run("empty", func(t *testing.T) {
+		app, api := household(t)
+		s := open(t, app, api, "/accounts?open=confirm")
+		s.WaitFor("empty state", func() bool {
+			text := dialogText(s)
+			return strings.Contains(text, "Start with the account you use most") &&
+				strings.Contains(text, "Give it a name and what is in it today. You can add the others later.") &&
+				strings.Contains(text, "Add account")
+		})
+		if strings.Contains(dialogText(s), "Every balance was confirmed lately") {
+			t.Errorf("claimed balances were confirmed with no accounts: %s", dialogText(s))
+		}
+	})
+	t.Run("all archived", func(t *testing.T) {
+		archived := checking()
+		archived.Archived = true
+		app, api := household(t, archived)
+		s := open(t, app, api, "/accounts?open=confirm")
+		s.WaitFor("all archived", func() bool {
+			return strings.Contains(dialogText(s), "All accounts are archived")
+		})
+		if strings.Contains(dialogText(s), "Every balance was confirmed lately") {
+			t.Errorf("claimed balances were confirmed when all accounts are archived: %s", dialogText(s))
+		}
+	})
+}

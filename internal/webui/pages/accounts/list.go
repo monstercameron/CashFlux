@@ -203,18 +203,28 @@ func (p *page) nothing(ctx context.Context, now shape) h.Node {
 		o.Title = kit.Msg("web.accounts.member.none", design.Named("member", now.member))
 		o.Actions = []widgets.Action{{ID: "everyone", Label: kit.Msg("web.accounts.member.all"), Variant: kit.Secondary, OnClick: func() { design.SetWord(p.rc, design.MemberKey, "") }}}
 	case allArchived:
-		o.Title = kit.Msg("web.accounts.archived.all")
-		if !now.archived {
-			o.Actions = []widgets.Action{{ID: "archived", Label: kit.Msg("web.accounts.archived.show"), Variant: kit.Secondary, OnClick: func() { design.SetWord(p.rc, archivedKey, "1") }}}
-		}
+		o = p.emptyAccounts(true, true, now.archived)
 	default:
-		o.Title = kit.Msg("web.accounts.empty.look")
-		if p.data.Peek().CanEdit {
-			o.Title, o.Text = kit.Msg("web.accounts.empty.title"), kit.Msg("web.accounts.empty.text")
-			o.Actions = []widgets.Action{{ID: "add", Label: kit.Msg("web.accounts.add"), OnClick: func() { p.open(panel{verb: openVerb, id: design.OpenNew}) }}}
-		}
+		o = p.emptyAccounts(p.data.Peek().CanEdit, false, false)
 	}
 	return design.EmptyState(ctx, o)
+}
+
+func (p *page) emptyAccounts(canEdit, putAway, showArchived bool) widgets.EmptyOpts {
+	o := widgets.EmptyOpts{HeadingLevel: 2}
+	if putAway {
+		o.Title = kit.Msg("web.accounts.archived.all")
+		if !showArchived {
+			o.Actions = []widgets.Action{{ID: "archived", Label: kit.Msg("web.accounts.archived.show"), Variant: kit.Secondary, OnClick: func() { design.SetWord(p.rc, archivedKey, "1") }}}
+		}
+		return o
+	}
+	o.Title = kit.Msg("web.accounts.empty.look")
+	if canEdit {
+		o.Title, o.Text = kit.Msg("web.accounts.empty.title"), kit.Msg("web.accounts.empty.text")
+		o.Actions = []widgets.Action{{ID: "add", Label: kit.Msg("web.accounts.add"), OnClick: func() { p.open(panel{verb: openVerb, id: design.OpenNew}) }}}
+	}
+	return o
 }
 
 func (p *page) side(ctx context.Context, s rx.Getter[sheet], side rx.Getter[accounts.Side]) h.Node {
