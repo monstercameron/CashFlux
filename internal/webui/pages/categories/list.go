@@ -58,7 +58,7 @@ func (p *page) side(ctx context.Context, now rx.Getter[categories.Page], kind ca
 				}
 			}
 			rest("none", pageOf("/transactions", "category", "none", "from", page.Since.Format(dayWord), "to", page.Today.Format(dayWord)), side.Without)
-			rest("elsewhere."+string(kind), "", side.Elsewhere)
+			rest("elsewhere."+string(kind), pageOf("/transactions", "elsewhere", string(kind), "from", page.Since.Format(dayWord), "to", page.Today.Format(dayWord)), side.Elsewhere)
 			return []design.Group{group}
 		},
 	})

@@ -115,6 +115,8 @@ var recordCopy = i18n.Catalog{Messages: map[string]string{
 	"web.categories.one.last":       "Nothing was filed in {name} in the last 12 months. The last time was in {month}.",
 	"web.categories.one.never":      "Nothing is filed in {name} yet.",
 	"web.categories.one.own":        "{amount} is in {name} itself.",
+	"web.categories.one.otherIn":    "{amount} came in.",
+	"web.categories.one.otherOut":   "{amount} went out.",
 	"web.categories.one.taxes":      "Taxes",
 	"web.categories.use.budget":     "Budget",
 	"web.categories.use.goal":       "Goal",

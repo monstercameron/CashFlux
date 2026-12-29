@@ -199,7 +199,7 @@ func (f *filter) only() AboutKind {
 func (f *filter) filtered() bool {
 	v := f.view
 	return v.Search != "" || v.Shop != "" || v.BankID != "" || v.Kind != "" || v.BudgetID != "" || v.EventID != "" || v.BillID != "" ||
-		v.ImportID != "" || v.Flow != "" || v.State != "" || v.Source != "" || v.Min != nil || v.Max != nil ||
+		v.ImportID != "" || v.Elsewhere != "" || v.Flow != "" || v.State != "" || v.Source != "" || v.Min != nil || v.Max != nil ||
 		len(v.AccountIDs)+len(v.CategoryIDs)+len(v.MemberIDs)+len(v.Tags) > 0
 }
 

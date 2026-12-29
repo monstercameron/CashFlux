@@ -28,6 +28,8 @@ const ConcernUncompared
 const ConcernWaiting
 const Correction
 const Days
+const ElsewhereIncome
+const ElsewhereSpending
 const FormBank
 const FormOther
 const FormPDF
@@ -563,6 +565,7 @@ Draft
 Stampkernel.Stamp
 FormStampkernel.Stamp
 }
+type Elsewhere string
 type File struct {
 Namestring
 MIMEstring
@@ -994,6 +997,8 @@ KindAccountKind
 // CategoryIDs include their subcategories. None matches what Row.Category is empty for, which
 // transfers and corrections never are asked about.
 CategoryIDs[]string
+// Elsewhere matches spending in income categories or income in spending categories, by line.
+ElsewhereElsewhere
 MemberIDs[]string
 Tags[]string
 // BudgetID matches what counts toward the budget: its categories and tags, for its owner.

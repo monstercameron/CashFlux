@@ -312,6 +312,10 @@ type Details struct {
 	CanEdit      bool
 	// PartOf is the category it is in, or nil.
 	PartOf *Choice
+	// Other is what went the other way in this category and its subcategories in the last 12 months
+	// (income in a spending category, or spending in an income category), matching Transactions. Nil
+	// when there is none.
+	Other *kernel.Total
 	// Uses is what names the category itself, apart from transactions, in the order of the kinds
 	// below, then by name.
 	Uses []Use

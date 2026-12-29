@@ -145,6 +145,12 @@ func (p *ledger) filters(ctx context.Context) []design.Filter {
 			out = append(out, design.Filter{ID: key, Label: kit.Msg("web.transactions." + key), Options: rx.Const([]kit.Option{{Label: kit.Msg("web.transactions.any")}, {Value: value, Label: label}})})
 		}
 	}
+	if value := known(elsewheres, p.rc.PeekQuery(elsewhereKey)); value != "" {
+		out = append(out, design.Filter{ID: elsewhereKey, Label: kit.Msg("web.transactions.elsewhere"), Options: rx.Const([]kit.Option{
+			{Label: kit.Msg("web.transactions.any")},
+			{Value: string(value), Label: kit.Msg("web.transactions.elsewhere." + string(value))},
+		})})
+	}
 	return slices.Clip(out)
 }
 

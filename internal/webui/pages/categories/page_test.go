@@ -185,6 +185,15 @@ func TestLists(t *testing.T) {
 	}
 }
 
+func TestElsewhereRowLinksToTransactions(t *testing.T) {
+	s := open(t, page.Example(), "/categories")
+	s.WaitFor("both lists", has(s, "Received in spending categories"))
+	href, _ := s.Find("link", "Received in spending categories").Attr("href")
+	if want := "/transactions?elsewhere=income&from=2026-01-01&to=2026-12-22"; href != want {
+		t.Errorf("received in spending categories is at %q, want %q", href, want)
+	}
+}
+
 // The bar has a part for each subcategory, and the row says the share in words.
 func TestShares(t *testing.T) {
 	f := examples()
@@ -342,8 +351,16 @@ func TestWhatWentToACategory(t *testing.T) {
 		"more given back": {"salary", "$48,000.00 more was given back from Salary than came in during the last 12 months.", func(d *categories.Details) {
 			d.Activity = categories.CameBack
 		}},
-		"long ago":                 {"gifts", "Nothing was filed in Gifts in the last 12 months. The last time was in March 2024.", nil},
-		"never":                    {"pets", "Nothing is filed in Pets yet.", nil},
+		"long ago": {"gifts", "Nothing was filed in Gifts in the last 12 months. The last time was in March 2024.", nil},
+		"never":    {"pets", "Nothing is filed in Pets yet.", nil},
+		"other came in": {"food", "$8,140.00 went to Food in the last 12 months, in 214 transactions. $120.00 is in Food itself. $65 came in.", func(d *categories.Details) {
+			other := kernel.Total{Amount: money.New(6500, "USD")}
+			d.Other = &other
+		}},
+		"other went out": {"salary", "$48,000.00 came from Salary in the last 12 months, in 12 transactions. $15 went out.", func(d *categories.Details) {
+			other := kernel.Total{Amount: money.New(1500, "USD")}
+			d.Other = &other
+		}},
 		"without an exchange rate": {"swiss", "Amounts in CHF are left out, because they have no exchange rate.", nil},
 	} {
 		t.Run(name, func(t *testing.T) {

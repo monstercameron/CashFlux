@@ -189,7 +189,7 @@ func (f *filter) hitOf(t domain.Transaction, show bool) (hit, bool, bool, error)
 	}
 	h := hit{Transaction: t, entry: entry}
 	if f.byLine() {
-		part, ok, err := entry.Of(func(l counted.Line) bool { return f.line(t, l) })
+		part, ok, err := entry.Of(func(l counted.Line) bool { return f.line(t, entry.Kind, l) })
 		if err != nil || !ok {
 			return hit{}, false, false, err
 		}

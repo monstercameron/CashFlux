@@ -107,6 +107,9 @@ var filterCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.kind":                "Kind of account",
 	"web.transactions.document":            "Import",
 	"web.transactions.document.one":        "One import",
+	"web.transactions.elsewhere":           "Category kind",
+	"web.transactions.elsewhere.spending":  "Spent from income categories",
+	"web.transactions.elsewhere.income":    "Received in spending categories",
 
 	"web.transactions.flow":             "Kind",
 	"web.transactions.flow.in":          "Money in",

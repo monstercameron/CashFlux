@@ -302,6 +302,16 @@ const (
 // None stands in CategoryIDs for no category and in MemberIDs for nobody in particular.
 const None = "none"
 
+// Elsewhere matches spending filed in income categories or income filed in spending categories,
+// counted line by line just as Categories totals them.
+type Elsewhere string
+
+// The kinds of Elsewhere. Zero is any.
+const (
+	ElsewhereSpending Elsewhere = "spending"
+	ElsewhereIncome   Elsewhere = "income"
+)
+
 // View is what a page looks at. All filters have to match; within one list any of them is enough.
 type View struct {
 	Time Time
@@ -319,8 +329,10 @@ type View struct {
 	// CategoryIDs include their subcategories. None matches what Row.Category is empty for, which
 	// transfers and corrections never are asked about.
 	CategoryIDs []string
-	MemberIDs   []string
-	Tags        []string
+	// Elsewhere matches spending in income categories or income in spending categories, by line.
+	Elsewhere Elsewhere
+	MemberIDs []string
+	Tags      []string
 	// BudgetID matches what counts toward the budget: its categories and tags, for its owner.
 	BudgetID string
 	EventID  string

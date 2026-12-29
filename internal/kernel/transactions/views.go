@@ -34,6 +34,7 @@ type storedView struct {
 	BankID      string             `json:"bank,omitempty"`
 	Kind        domain.AccountType `json:"kind,omitempty"`
 	CategoryIDs []string           `json:"categories,omitempty"`
+	Elsewhere   Elsewhere          `json:"elsewhere,omitempty"`
 	MemberIDs   []string           `json:"members,omitempty"`
 	Tags        []string           `json:"tags,omitempty"`
 	BudgetID    string             `json:"budget,omitempty"`

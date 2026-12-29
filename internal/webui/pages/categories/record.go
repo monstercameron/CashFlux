@@ -5,6 +5,7 @@ package categories
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -67,9 +68,9 @@ func went(ctx context.Context, d categories.Details) []design.Sentence {
 	var out []design.Sentence
 	switch {
 	case d.Activity == categories.Untouched:
-		return []design.Sentence{design.Say("web.categories.one.never", name)}
+		out = append(out, design.Say("web.categories.one.never", name))
 	case d.Activity == categories.Dormant:
-		return []design.Sentence{design.Say("web.categories.one.last", name, design.Word("month", design.Month(d.LastUsed)))}
+		out = append(out, design.Say("web.categories.one.last", name, design.Word("month", design.Month(d.LastUsed))))
 	case unknown(d.Total): // the last sentence says why there is no amount
 	case d.Activity == categories.CameBack && d.Kind == categories.Income:
 		out = append(out, design.Say("web.categories.one.gave", amount, name))
@@ -83,8 +84,19 @@ func went(ctx context.Context, d categories.Details) []design.Sentence {
 	if d.Own != nil && !unknown(*d.Own) {
 		out = append(out, design.Say("web.categories.one.own", design.Word("amount", design.FullAmount(d.Own.Amount)), name))
 	}
-	if !d.Total.Complete() {
-		out = append(out, design.Say("web.categories.answer.rate", design.Word("currencies", design.Listed(ctx, d.Total.Missing))))
+	if d.Other != nil && !unknown(*d.Other) && !d.Other.Amount.IsZero() {
+		key := "web.categories.one.otherIn"
+		if d.Kind == categories.Income {
+			key = "web.categories.one.otherOut"
+		}
+		out = append(out, design.Say(key, design.Word("amount", design.AmountText(d.Other.Amount))))
+	}
+	missing := d.Total.Missing
+	if d.Other != nil && !d.Other.Complete() {
+		missing = slices.Compact(slices.Sorted(slices.Values(slices.Concat(missing, d.Other.Missing))))
+	}
+	if len(missing) > 0 {
+		out = append(out, design.Say("web.categories.answer.rate", design.Word("currencies", design.Listed(ctx, missing))))
 	}
 	return out
 }

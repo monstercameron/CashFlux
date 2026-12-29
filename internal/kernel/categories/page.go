@@ -247,6 +247,12 @@ func (s service) Category(ctx context.Context, id string) (Details, error) {
 		if out.Category, err = v.category(id); err != nil {
 			return Details{}, err
 		}
+		if other, err := v.otherTotal(id); err != nil {
+			return Details{}, err
+		} else if other.count > 0 && (other.amount != 0 || len(other.missing) > 0) {
+			part := v.shown(other)
+			out.Other = &part
+		}
 		if above := b.parent[id]; above != "" {
 			part, err := b.choice(above)
 			if err != nil {

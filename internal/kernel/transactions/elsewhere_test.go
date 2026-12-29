@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: MIT
+
+package transactions_test
+
+import (
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/integrity"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+func TestElsewhereFilterCountsRefundsAndSplits(t *testing.T) {
+	ctx := t.Context()
+	now := time.Date(2026, time.April, 20, 12, 0, 0, 0, time.UTC)
+	fx := kerneltest.New(t)
+	fx.Broken("spending filed in an income category tests ElsewhereSpending", integrity.CheckCategoryDirection)
+	fx.Clock.Set(now)
+	txns := transactions.New(fx.Kernel)
+
+	kerneltest.Seed(t, fx, kernel.Accounts,
+		domain.Account{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"},
+	)
+	kerneltest.Seed(t, fx, kernel.Categories,
+		domain.Category{ID: "shop", Name: "Shopping", Kind: domain.KindExpense},
+		domain.Category{ID: "salary", Name: "Salary", Kind: domain.KindIncome},
+	)
+	day := func(d int) time.Time { return time.Date(2026, time.April, d, 0, 0, 0, 0, time.UTC) }
+	kerneltest.Seed(t, fx, kernel.Transactions,
+		domain.Transaction{ID: "buy", AccountID: "chk", CategoryID: "shop", Payee: "Store", Date: day(1), Amount: money.New(-100_00, "USD")},
+		domain.Transaction{ID: "ret", AccountID: "chk", CategoryID: "shop", Payee: "Store Return", Date: day(2), Amount: money.New(65_00, "USD")},
+		domain.Transaction{ID: "mb", AccountID: "chk", CategoryID: "shop", Payee: "Money Back", Date: day(3), Amount: money.New(20_00, "USD"), MoneyBack: true},
+		domain.Transaction{ID: "fee", AccountID: "chk", CategoryID: "salary", Payee: "Bank Fee", Date: day(4), Amount: money.New(-15_00, "USD")},
+		domain.Transaction{ID: "split-in", AccountID: "chk", Payee: "Mixed Deposit", Date: day(5), Amount: money.New(40_00, "USD"), Splits: []domain.CategorySplit{
+			{CategoryID: "salary", Amount: money.New(25_00, "USD")},
+			{CategoryID: "shop", Amount: money.New(15_00, "USD")},
+		}},
+		domain.Transaction{ID: "split-out", AccountID: "chk", Payee: "Mixed Charge", Date: day(6), Amount: money.New(-30_00, "USD"), Splits: []domain.CategorySplit{
+			{CategoryID: "shop", Amount: money.New(-22_00, "USD")},
+			{CategoryID: "salary", Amount: money.New(-8_00, "USD")},
+		}},
+	)
+
+	period := transactions.Time{Kind: transactions.Days, From: day(1), To: day(20)}
+
+	gotIn, err := txns.Page(ctx, transactions.View{Time: period, Elsewhere: transactions.ElsewhereIncome})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// $65.00 return + $15.00 split line in Shopping; $20.00 money-back lowers spending and is excluded.
+	if gotIn.Answer.In.Amount.Amount != 80_00 || gotIn.Count != 2 {
+		t.Fatalf("elsewhere income = %d (%s), want 2 ($80.00)", gotIn.Count, gotIn.Answer.In.Amount)
+	}
+
+	gotOut, err := txns.Page(ctx, transactions.View{Time: period, Elsewhere: transactions.ElsewhereSpending})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// $15.00 bank fee + $8.00 split line in Salary.
+	if gotOut.Answer.Spent.Amount.Amount != 23_00 || gotOut.Count != 2 {
+		t.Fatalf("elsewhere spending = %d (%s), want 2 ($23.00)", gotOut.Count, gotOut.Answer.Spent.Amount)
+	}
+}

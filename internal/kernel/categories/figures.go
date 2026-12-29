@@ -43,9 +43,9 @@ func (s *sum) add(amount int64, missing map[string]bool) error {
 type figures struct {
 	*books
 	base string
-	// own is what is filed in a category itself, and without and elsewhere what belongs to no
-	// category of a side.
-	own                map[string]*sum
+	// own is what is filed in a category itself, other what went the other way in it, and without
+	// and elsewhere what belongs to no category of a side.
+	own, other         map[string]*sum
 	sides              map[Kind]*sum
 	without, elsewhere map[Kind]*sum
 	// counts is the number of transactions of a category with those in it, and below that of those in
@@ -60,7 +60,7 @@ type figures struct {
 // during adds up what was spent and came in from one day to another.
 func (b *books) during(book *lookback.Book, base string, from, to time.Time) (*figures, error) {
 	f := &figures{
-		books: b, base: base, own: map[string]*sum{}, sides: map[Kind]*sum{Spending: {}, Income: {}},
+		books: b, base: base, own: map[string]*sum{}, other: map[string]*sum{}, sides: map[Kind]*sum{Spending: {}, Income: {}},
 		without: map[Kind]*sum{Spending: {}, Income: {}}, elsewhere: map[Kind]*sum{Spending: {}, Income: {}},
 		counts: map[string]int{}, below: map[string]int{},
 	}
@@ -92,6 +92,15 @@ func (f *figures) file(kind Kind, entry lookback.Entry) error {
 		switch {
 		case there && kindOf(c) != kind:
 			into = f.elsewhere[kind]
+			other := f.other[c.ID]
+			if other == nil {
+				other = &sum{}
+				f.other[c.ID] = other
+			}
+			if err := other.add(amount, missing); err != nil {
+				return err
+			}
+			other.count++
 		case there:
 			if into = f.own[c.ID]; into == nil {
 				into = &sum{}
@@ -169,6 +178,28 @@ func (f *figures) total(id string) (*sum, error) {
 		f.totals = map[string]sum{}
 	}
 	f.totals[id] = *out
+	return out, nil
+}
+
+// otherTotal returns what went the other way in a category and everything in it.
+func (f *figures) otherTotal(id string) (*sum, error) {
+	out := &sum{}
+	if own := f.other[id]; own != nil {
+		if err := out.add(own.amount, own.missing); err != nil {
+			return nil, err
+		}
+		out.count += own.count
+	}
+	for _, child := range f.in[id] {
+		in, err := f.otherTotal(child)
+		if err != nil {
+			return nil, err
+		}
+		if err := out.add(in.amount, in.missing); err != nil {
+			return nil, err
+		}
+		out.count += in.count
+	}
 	return out, nil
 }
 
