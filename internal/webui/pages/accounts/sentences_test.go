@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/language"
 	"github.com/monstercameron/CashFlux/internal/webui/pages/accounts"
 )
@@ -99,4 +100,14 @@ func TestTheDottedPartIsExplained(t *testing.T) {
 	if has(s, "dotted part")() {
 		t.Error("nothing is expected there, and the drawer explains a dotted part")
 	}
+}
+
+// A bill in a currency without an exchange rate is in no expected balance, and nothing said so.
+func TestTheExpectedPartNamesTheCurrencyThatItLeavesOut(t *testing.T) {
+	app, api := household(t, checking())
+	kerneltest.Seed(t, app.Fixture, kernel.Recurring,
+		domain.Recurring{ID: "rent", Label: "Rent", Amount: usd(-900_00), Cadence: domain.CadenceMonthly, NextDue: day(27), AccountID: "checking"},
+		domain.Recurring{ID: "flat", Label: "Flat in Oslo", Amount: money.New(-700_00, "NOK"), Cadence: domain.CadenceMonthly, NextDue: day(28), AccountID: "checking"})
+	s := open(t, app, api, "/accounts?open=checking")
+	s.WaitFor("the currency", has(s, "It leaves out payments in NOK, for which there is no exchange rate."))
 }

@@ -54,6 +54,8 @@ type Details struct {
 	Ahead []DayBalance
 	// Low is the lowest day ahead, or nil when the balance never goes below that of today.
 	Low *LowPoint
+	// AheadMissing are the currencies of payments that Ahead and Low leave out, because they have no exchange rate.
+	AheadMissing []string
 	// In and Out are the money that came in and went out this month, without transfers. For
 	// property and investments Change is what they gained since the end of last month, nil when their
 	// records began later.
@@ -312,6 +314,7 @@ func (b *books) course(account domain.Account, own []domain.Transaction, days in
 	for _, day := range expected.Days {
 		out.Ahead = append(out.Ahead, DayBalance(day))
 	}
+	out.AheadMissing = slices.Compact(slices.Sorted(slices.Values(slices.Concat(expected.In.Missing, expected.Out.Missing))))
 	if start, err := expected.Low.Amount.Cmp(expected.Days[0].Amount); err != nil {
 		return err
 	} else if start < 0 {
