@@ -26,6 +26,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/repay"
 )
 
 // API is everything a page can do with loans.
@@ -469,18 +470,22 @@ type Form struct {
 	Currency string
 	// Today is the household's day, used as the starting day when a rate changes.
 	Today time.Time
-	// HasBookedInterest is true when the loan already has booked interest entries, so changing the
-	// rate asks whether the old rate was wrong or the rate changed.
-	HasBookedInterest bool
-	// PaidAtZero is true when the loan got payments while its rate was zero. The form then offers to say since when
-	// another rate counts, because those payments get interest from that day on. Nobody has to say it.
-	PaidAtZero bool
+	// PastInterest says whether another rate asks since when it counts.
+	repay.PastInterest
 	// Next is a rate that is saved and begins after today, or nil. Rate is the one that holds until then.
 	Next *NextRate
 	// Mortgage says that taxes and insurance are often part of the payment.
 	Mortgage bool
 	// CanEdit is false for a member who may only look.
 	CanEdit bool
+}
+
+// RateDiffers reports whether a rate is another one than the loan has now. No rate is not a rate of zero.
+func (f Form) RateDiffers(rate *money.Rate) bool {
+	if rate == nil || f.Rate == nil {
+		return rate != f.Rate
+	}
+	return rate.Cmp(*f.Rate) != 0
 }
 
 // The problems that SetTerms reports, with the field each belongs to.

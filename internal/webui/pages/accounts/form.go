@@ -87,7 +87,7 @@ func (p *page) editing(ctx context.Context, form accounts.Form) h.Node {
 }
 
 func (p *page) previewEdit(f accountForm) func(context.Context, draft) ([]design.Sentence, error) {
-	if !f.HasBookedInterest && !f.PaidAtZero {
+	if !f.AsksAboutRate() {
 		return nil
 	}
 	return func(ctx context.Context, d draft) ([]design.Sentence, error) {
@@ -95,7 +95,7 @@ func (p *page) previewEdit(f accountForm) func(context.Context, draft) ([]design
 		if err != nil || prev.NeedsRateChoice {
 			return nil, err
 		}
-		if prev.Months == 0 && !aprDiffers(d.APR, f.APR) {
+		if prev.Months == 0 && !f.RateDiffers(d.APR) {
 			return nil, nil
 		}
 		return design.RateEffect(prev.Months, prev.OwedChange), nil

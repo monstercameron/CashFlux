@@ -335,3 +335,21 @@ func TestPreviewEditWithBalanceUpdateCoversConfirmationAndErrors(t *testing.T) {
 		t.Fatalf("PreviewEdit balance-only on frozen clock = (%+v, %v), want Months=1 OwedChange=-600", prevNew, err)
 	}
 }
+
+// No rate is not a rate of zero: who clears the field changes the rate, and who types the same one again does not.
+func TestARateDiffersFromTheOneOnRecord(t *testing.T) {
+	percent := func(value float64) *float64 { return &value }
+	for _, test := range []struct {
+		now, typed *float64
+		want       bool
+	}{
+		{nil, nil, false}, {percent(5), percent(5), false}, {percent(0), percent(0), false},
+		{nil, percent(0), true}, {percent(0), nil, true}, {percent(5), percent(5.5), true},
+	} {
+		var form accounts.Form
+		form.APR = test.now
+		if got := form.RateDiffers(test.typed); got != test.want {
+			t.Errorf("%v after %v differs: %v", test.typed, test.now, got)
+		}
+	}
+}

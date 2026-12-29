@@ -1182,3 +1182,27 @@ func TestInterestTurnedIntoIncomeSaysNothingAboutTheNext(t *testing.T) {
 		t.Error("no interest in June")
 	}
 }
+
+// No rate is not a rate of zero: who clears the field changes the rate, and who types the same one again does not.
+func TestARateDiffersFromTheOneOnRecord(t *testing.T) {
+	rate := func(value float64) *money.Rate {
+		r, err := money.Percent(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &r
+	}
+	for _, test := range []struct {
+		now, typed *money.Rate
+		want       bool
+	}{
+		{nil, nil, false}, {rate(5), rate(5.0), false}, {rate(0), rate(0), false},
+		{nil, rate(0), true}, {rate(0), nil, true}, {rate(5), rate(5.5), true},
+	} {
+		var form loans.Form
+		form.Rate = test.now
+		if got := form.RateDiffers(test.typed); got != test.want {
+			t.Errorf("%v after %v differs: %v", test.typed, test.now, got)
+		}
+	}
+}

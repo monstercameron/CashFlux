@@ -54,10 +54,9 @@ func (s service) Form(ctx context.Context, accountID string) (Form, error) {
 		today := s.k.Today()
 		out := Form{
 			Name: account.Name, Currency: account.Currency, Today: today,
-			HasBookedInterest: repay.HasBookedInterest(account.ID, all),
-			PaidAtZero:        repay.PaidAtZero(account, all),
-			Mortgage:          account.Type == domain.TypeMortgage,
-			CanEdit:           s.k.Allows(kernel.EditRecords),
+			PastInterest: repay.PastInterestOf(account, all),
+			Mortgage:     account.Type == domain.TypeMortgage,
+			CanEdit:      s.k.Allows(kernel.EditRecords),
 		}
 		out.AccountID = account.ID
 		if out.Rate, err = rateOf(account, today); err != nil {

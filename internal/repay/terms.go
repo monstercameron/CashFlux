@@ -31,6 +31,27 @@ const (
 	RateChanged RateKind = "changed"
 )
 
+// PastInterest says what the entries of a loan mean for another rate.
+type PastInterest struct {
+	// HasBookedInterest is true for a loan that has booked interest. Whoever changes its rate says whether the old one
+	// was wrong or the rate changed on a day.
+	HasBookedInterest bool
+	// PaidAtZero is true for a loan that got payments while its rate was zero. They get interest from the day on since
+	// when another rate counts. Nobody has to say that day.
+	PaidAtZero bool
+}
+
+// PastInterestOf returns what the entries of an account mean for another rate. all are those of the household.
+func PastInterestOf(account domain.Account, all []domain.Transaction) PastInterest {
+	return PastInterest{
+		HasBookedInterest: account.IsInstallment() && HasBookedInterest(account.ID, all),
+		PaidAtZero:        PaidAtZero(account, all),
+	}
+}
+
+// AsksAboutRate reports whether another rate can change what is owed already, so that a form asks since when it counts.
+func (p PastInterest) AsksAboutRate() bool { return p.HasBookedInterest || p.PaidAtZero }
+
 // HasBookedInterest reports whether accountID already has any booked interest entries.
 func HasBookedInterest(accountID string, all []domain.Transaction) bool {
 	prefix := InterestPrefix + accountID + "-"

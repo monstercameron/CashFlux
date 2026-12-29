@@ -97,12 +97,8 @@ type Form struct {
 	Edit
 	// Today is the household's day, used as the starting day when a rate changes.
 	Today time.Time
-	// HasBookedInterest is true when the account is a loan that already has booked interest
-	// entries, so changing the rate asks whether the old rate was wrong or the rate changed.
-	HasBookedInterest bool
-	// PaidAtZero is true when the account is a loan that got payments while its rate was zero. The form then offers
-	// to say since when another rate counts, because those payments get interest from that day on.
-	PaidAtZero bool
+	// PastInterest says whether another rate asks since when it counts.
+	repay.PastInterest
 	// NextRate is a rate for a year that is saved and begins after today, on RateBegins. It is nil when
 	// there is none; APR is the rate until then.
 	NextRate   *money.Rate
@@ -123,6 +119,14 @@ type Form struct {
 	// Fields are the household's own fields for accounts.
 	Fields  []customfields.Def
 	CanEdit bool
+}
+
+// RateDiffers reports whether a rate is another one than the account has now. No rate is not a rate of zero.
+func (f Form) RateDiffers(apr *float64) bool { // float: Draft keeps rates as they are stored
+	if apr == nil || f.APR == nil {
+		return apr != f.APR
+	}
+	return *apr != *f.APR
 }
 
 // Owner is somebody an account can belong to. The household as a whole has domain.GroupOwnerID and
@@ -172,8 +176,7 @@ func form(r kernel.Reader, accountID string, canEdit bool, today time.Time) (For
 			return Form{}, err
 		}
 		out.CurrencyFixed, out.KindFixed = recorded.Hold(accountID), recorded.Booked(accountID)
-		out.HasBookedInterest = account.IsInstallment() && repay.HasBookedInterest(accountID, recorded.Transactions)
-		out.PaidAtZero = repay.PaidAtZero(account, recorded.Transactions)
+		out.PastInterest = repay.PastInterestOf(account, recorded.Transactions)
 	}
 	out.Types = typeChoices(out.Draft, out.KindFixed)
 	out.Currencies = currencyChoices(base, settings.FXRates, out.Currency)

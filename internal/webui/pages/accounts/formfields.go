@@ -146,13 +146,6 @@ func growth(m *validate.TypedForm[draft], field widgets.Field, at func(*draft) *
 	})
 }
 
-func aprDiffers(a, b *float64) bool { // float: accounts.Draft stores rate percentages as float64
-	if a == nil || b == nil {
-		return a != b
-	}
-	return *a != *b
-}
-
 // debtFields are what a debt has to say to be planned with.
 func (f accountForm) debtFields(ctx context.Context, m *validate.TypedForm[draft]) []widgets.FormField[draft] {
 	field := func(name, key string, when func(draft) bool) widgets.Field {
@@ -166,10 +159,10 @@ func (f accountForm) debtFields(ctx context.Context, m *validate.TypedForm[draft
 		limit(m, field("credit-limit", "limit", func(d draft) bool { return f.TypeOf(d.Type).Limited }), func(d *draft) *money.Money { return &d.CreditLimit }),
 		rate(m, yearly, func(d draft) *float64 { return d.APR }, func(d *draft, v *float64) { d.APR = v }),
 	}
-	if !f.adds && (f.HasBookedInterest || f.PaidAtZero) {
+	if !f.adds && f.AsksAboutRate() {
 		out = append(out, design.RateChange[draft, accounts.RateKind]{
 			Wrong: accounts.RateWasWrong, Changed: accounts.RateChanged, Today: f.Today,
-			Asked: func(d draft) bool { return d.Debt() && aprDiffers(d.APR, f.APR) },
+			Asked: func(d draft) bool { return d.Debt() && f.RateDiffers(d.APR) },
 			Kind:  func(d *draft) *accounts.RateKind { return &d.RateKind },
 			From:  func(d *draft) *time.Time { return &d.RateFrom },
 		}.Fields(m)...)

@@ -61,14 +61,14 @@ func (s service) PreviewEdit(ctx context.Context, edit Edit) (EditPreview, error
 			return EditPreview{}, err
 		}
 		now, today := s.k.Now(), s.k.Today()
-		hasBooked := prior.IsInstallment() && repay.HasBookedInterest(prior.ID, all)
-		if !hasBooked && !repay.PaidAtZero(prior, all) {
+		past := repay.PastInterestOf(prior, all)
+		if !past.AsksAboutRate() {
 			return EditPreview{OwedChange: money.Zero(prior.Currency)}, nil
 		}
-		if hasBooked && edit.RateKind == RateUnchosen && repay.RateDiffers(prior, edit.APR, today) {
+		if past.HasBookedInterest && edit.RateKind == RateUnchosen && repay.RateDiffers(prior, edit.APR, today) {
 			return EditPreview{NeedsRateChoice: true, OwedChange: money.Zero(prior.Currency)}, nil
 		}
-		updated, err := edit.prepare(r, prior, today, hasBooked)
+		updated, err := edit.prepare(r, prior, today, past.HasBookedInterest)
 		if err != nil {
 			return EditPreview{OwedChange: money.Zero(prior.Currency)}, err
 		}
@@ -98,8 +98,7 @@ func (s service) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
 		if err != nil {
 			return err
 		}
-		hasBooked := prior.IsInstallment() && repay.HasBookedInterest(prior.ID, all)
-		account, err := edit.prepare(tx, prior, dateutil.CalendarDayUTC(tx.Now()), hasBooked)
+		account, err := edit.prepare(tx, prior, dateutil.CalendarDayUTC(tx.Now()), repay.PastInterestOf(prior, all).HasBookedInterest)
 		if err != nil {
 			return err
 		}

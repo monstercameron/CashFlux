@@ -100,7 +100,7 @@ func (v *view) form(ctx context.Context, form loans.Form, close func()) h.Node {
 }
 
 func (v *view) preview(form loans.Form) func(context.Context, loans.Terms) ([]design.Sentence, error) {
-	if !form.HasBookedInterest && !form.PaidAtZero {
+	if !form.AsksAboutRate() {
 		return nil
 	}
 	return func(ctx context.Context, terms loans.Terms) ([]design.Sentence, error) {
@@ -108,18 +108,11 @@ func (v *view) preview(form loans.Form) func(context.Context, loans.Terms) ([]de
 		if err != nil || prev.NeedsRateChoice {
 			return nil, err
 		}
-		if prev.Months == 0 && !rateDiffers(terms.Rate, form.Rate) {
+		if prev.Months == 0 && !form.RateDiffers(terms.Rate) {
 			return nil, nil
 		}
 		return design.RateEffect(prev.Months, prev.OwedChange), nil
 	}
-}
-
-func rateDiffers(a, b *money.Rate) bool {
-	if a == nil || b == nil {
-		return a != b
-	}
-	return a.Cmp(*b) != 0
 }
 
 // fields are in the order of a letter from the lender. Nothing has to be filled in: the view says
@@ -135,10 +128,10 @@ func fields(ctx context.Context, model *validate.TypedForm[loans.Terms], form lo
 		design.RateInput(model, widgets.Field{Name: "rate", Label: label("rate"), Help: help},
 			func(d loans.Terms) *money.Rate { return d.Rate }, func(d *loans.Terms, v *money.Rate) { d.Rate = v }),
 	}
-	if form.HasBookedInterest || form.PaidAtZero {
+	if form.AsksAboutRate() {
 		out = append(out, design.RateChange[loans.Terms, loans.RateKind]{
 			Wrong: loans.RateWasWrong, Changed: loans.RateChanged, Today: form.Today,
-			Asked: func(d loans.Terms) bool { return rateDiffers(d.Rate, form.Rate) },
+			Asked: func(d loans.Terms) bool { return form.RateDiffers(d.Rate) },
 			Kind:  func(d *loans.Terms) *loans.RateKind { return &d.RateKind },
 			From:  func(d *loans.Terms) *time.Time { return &d.RateFrom },
 		}.Fields(model)...)

@@ -111,6 +111,7 @@ func (d DebtRepairs) Waiting() []DebtRepairRow
 func (d Details) CanBeEveryones() bool
 func (d Details) CanBeMine() bool
 func (d Draft) Debt() bool
+func (f Form) RateDiffers(apr *float64) bool
 func (f Form) TypeOf(t domain.AccountType) TypeChoice
 func (f TransferForm) SourceFor(toID string, amount money.Money) TransferSource
 func (k ConcernKind) NeedsMoney() bool
@@ -499,6 +500,9 @@ Change*money.Money
 // of reports. None of it is in In and Out.
 Brought, Tookmoney.Money
 LeftOutint
+// Corrected is what corrections made of the balance this month: below zero they left less in the account, or more
+// to pay on a debt.
+Correctedmoney.Money
 // LimitUsed is how much of the credit limit is used, in percent, or nil without a limit.
 LimitUsed*int
 // Matched is the day through which the account was matched with statements, or zero.
@@ -589,12 +593,8 @@ type Form struct {
 Edit
 // Today is the household's day, used as the starting day when a rate changes.
 Todaytime.Time
-// HasBookedInterest is true when the account is a loan that already has booked interest
-// entries, so changing the rate asks whether the old rate was wrong or the rate changed.
-HasBookedInterestbool
-// PaidAtZero is true when the account is a loan that got payments while its rate was zero. The form then offers
-// to say since when another rate counts, because those payments get interest from that day on.
-PaidAtZerobool
+// PastInterest says whether another rate asks since when it counts.
+repay.PastInterest
 // NextRate is a rate for a year that is saved and begins after today, on RateBegins. It is nil when
 // there is none; APR is the rate until then.
 NextRate*money.Rate
