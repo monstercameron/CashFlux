@@ -492,3 +492,12 @@ func TestTheCopyIsTheWayBack(t *testing.T) {
 	s.WaitFor("the question again", has(s, needsAnswer))
 	s.WaitFor("the balance before", has(s, "owe $495 on cards"))
 }
+
+// With large letters the drawer opened scrolled down to the first entry, and what it asks was out of sight.
+func TestAnOldDebtOpensAtItsQuestion(t *testing.T) {
+	_, _, s := debts(t, "/accounts?settle=card", page.Device{}, nil, fee())
+	s.WaitFor("the entry in question", has(s, "Payee fee"))
+	if len(s.QueryAll(`[role="dialog"] [data-record]`)) != 1 {
+		t.Error("the drawer is not one to be read from its top")
+	}
+}

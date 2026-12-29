@@ -143,13 +143,14 @@ type choice struct {
 func (p *page) settling(ctx context.Context) h.Node {
 	open := p.follow(ctx)
 	s := &settling{page: p, now: func(t *rx.Track) debtQuestion { return open(t).question }, asking: rx.New(false), chosen: rx.New(choice{})}
-	return h.Fragment(widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: []func(context.Context) h.Node{
+	// It is there to be read first, so it opens at its top and not at its first link.
+	return h.Fragment(h.Div(h.Data("record", ""), widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node { return quiet(func(t *rx.Track) string { return s.now(t).why(ctx) }) },
 		s.entries,
 		s.purchases,
 		s.answers,
 		s.elsewhere,
-	}}), s.confirm(ctx))
+	}})), s.confirm(ctx))
 }
 
 // why says why there is a question. When no answer is possible yet, the kernel's own words say what

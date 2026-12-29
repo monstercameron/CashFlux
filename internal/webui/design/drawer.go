@@ -433,6 +433,11 @@ func startInForm(ctx context.Context) h.Item {
 				}
 				return
 			}
+			// While the drawer opens its own focus is still to come, and goes to Close. A button of the record that
+			// had it before would leave the drawer scrolled down to that button.
+			if !fallback && hold != nil && hold.waitHolder.Load() {
+				return
+			}
 			focusMu.Lock()
 			focusedOnce = true
 			focusMu.Unlock()
