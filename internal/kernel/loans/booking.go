@@ -382,8 +382,8 @@ func (b book) back(tx *kernel.Tx, changes []repay.Change) (takenBack, error) {
 	}
 	had := func(month string) bool {
 		return shared[month] || slices.ContainsFunc([]string{repay.InterestPrefix, repay.IncludedPrefix}, func(prefix string) bool {
-			id := prefix + b.Account.ID + "-" + month
-			return slices.Contains(ids, id) || since.Changed(kernel.RefOf(kernel.Transactions, id))
+			match := func(id string) bool { return repay.IsShareFor(prefix, b.Account.ID, month, id) }
+			return slices.ContainsFunc(ids, match) || since.ChangedFunc(kernel.Transactions.Table(), match)
 		})
 	}
 	free, err := b.freeThen(tx, changes)

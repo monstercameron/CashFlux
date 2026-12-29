@@ -150,8 +150,8 @@ func (h Household) booked(account domain.Account, open *Open) error {
 		open.MoreMonths = len(open.Rates) - 1
 	}
 	restate := book.byDue() && slices.ContainsFunc(rows, func(r domain.Transaction) bool {
-		if key, ok := strings.CutPrefix(r.ID, InterestPrefix+account.ID+"-"); ok {
-			return !dateutil.CalendarDayUTC(r.Date).Before(open.At) || monthOfKey(key) >= MonthOf(open.Lines[0].Day)
+		if month, ok := ShareMonthOf(InterestPrefix, account.ID, r.ID); ok {
+			return !dateutil.CalendarDayUTC(r.Date).Before(open.At) || month >= MonthOf(open.Lines[0].Day)
 		}
 		return book.IsPayment(&r) && !dateutil.CalendarDayUTC(r.Date).Before(open.At)
 	})

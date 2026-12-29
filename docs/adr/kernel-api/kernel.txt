@@ -48,6 +48,7 @@ func (k *Kernel) Undoable(ctx context.Context, receipt Receipt) error
 func (ks Keyspace) Table() string
 func (l Later) Changed(ref RecordRef) bool
 func (l Later) ChangedAny(table string) bool
+func (l Later) ChangedFunc(table string, match func(id string) bool) bool
 func (p *Problems) Add(field, code string, args ...any)
 func (p *Problems) CheckDay(field string, day time.Time)
 func (p *Problems) Err() error

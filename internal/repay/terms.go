@@ -188,7 +188,7 @@ func FollowRows(before, after domain.Account, beforeRows, afterRows []domain.Tra
 		if was[id] == is[id] {
 			continue
 		}
-		if month, ok := strings.CutPrefix(id, InterestPrefix+after.ID+"-"); ok {
+		if month, ok := ShareMonthOf(InterestPrefix, after.ID, id); ok {
 			changedMonths[month] = true
 		}
 		diff, err := money.Sub(was[id], is[id])

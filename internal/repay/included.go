@@ -46,6 +46,23 @@ func monthOfKey(key string) string {
 	return month
 }
 
+// shareRank orders keys of the same month: 0 for canonical, 1 for "-next", n for "-next-n".
+func shareRank(key string) int {
+	_, rest, suffixed := strings.Cut(key, secondSuffix)
+	if !suffixed {
+		return 0
+	}
+	if rest == "" {
+		return 1
+	}
+	if num, ok := strings.CutPrefix(rest, "-"); ok {
+		if n, err := strconv.Atoi(num); err == nil && n >= 2 {
+			return n
+		}
+	}
+	return 1 << 30
+}
+
 // dueKey says which due date it is. again is for a second whole payment in its days.
 type dueKey struct {
 	due   time.Time

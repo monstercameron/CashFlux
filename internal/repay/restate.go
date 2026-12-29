@@ -33,10 +33,8 @@ func (b *Book) PartMonths(part Part, earliest string, all bool) []string {
 	months := map[string]bool{}
 	if all || earliest != "" {
 		for _, row := range b.Rows {
-			if key, ok := strings.CutPrefix(row.ID, part.Prefix+b.Account.ID+"-"); ok {
-				if month := monthOfKey(key); all || month >= earliest {
-					months[month] = true
-				}
+			if month, ok := ShareMonthOf(part.Prefix, b.Account.ID, row.ID); ok && (all || month >= earliest) {
+				months[month] = true
 			}
 		}
 	}

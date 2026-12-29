@@ -390,6 +390,19 @@ func (l Later) ChangedAny(table string) bool {
 	return false
 }
 
+// ChangedFunc reports whether one of them wrote a record of table whose id satisfies match.
+func (l Later) ChangedFunc(table string, match func(id string) bool) bool {
+	if l.unknown {
+		return true
+	}
+	for key := range l.records {
+		if key.table == table && match(key.id) {
+			return true
+		}
+	}
+	return false
+}
+
 // Since reads the history for what an Undo leaves of what came later. A change that was undone in the
 // meantime counts as none. Without an Undo there is nothing.
 func (tx *Tx) Since() (Later, error) {

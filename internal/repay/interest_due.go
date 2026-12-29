@@ -249,18 +249,23 @@ func (b *Book) claimInterestIndexed(anchors []interestAnchor, interestIDs []stri
 		delete(byKey, key)
 		return true
 	}
+	// Claim shares matching each anchor's due month: prefer a Protected share first (so moving an
+	// unprotected duplicate back onto the loan lets dropUnclaimed drop the duplicate instead of
+	// double-charging), then lowest suffix rank (canonical before -next before -next-2).
 	for i := range anchors {
-		claim(&anchors[i], anchors[i].key, nil)
-	}
-	for i := range anchors {
-		if anchors[i].entry != "" {
-			continue
-		}
-		for _, id := range interestIDs {
-			key, ok := strings.CutPrefix(id, prefix)
-			if ok && monthOfKey(key) == anchors[i].key && claim(&anchors[i], key, nil) {
-				break
+		bestKey := ""
+		bestProt, bestRank := false, 1<<30
+		for key, idx := range byKey {
+			if monthOfKey(key) != anchors[i].key {
+				continue
 			}
+			prot, rank := Protected(b.Rows[idx]), shareRank(key)
+			if bestKey == "" || (prot && !bestProt) || (prot == bestProt && (rank < bestRank || rank == bestRank && key < bestKey)) {
+				bestKey, bestProt, bestRank = key, prot, rank
+			}
+		}
+		if bestKey != "" {
+			claim(&anchors[i], bestKey, nil)
 		}
 	}
 	for i := range anchors {
@@ -620,10 +625,9 @@ func (b *Book) ratesForPlan(day, due time.Time, cached *duePlan) ([]float64, err
 	}) {
 		return nil, nil
 	}
-	intPrefix, dueMonth := InterestPrefix+b.Account.ID+"-", MonthOf(due)
+	dueMonth := MonthOf(due)
 	if slices.ContainsFunc(plan.interestIDs, func(id string) bool {
-		key, ok := strings.CutPrefix(id, intPrefix)
-		return ok && monthOfKey(key) == dueMonth
+		return IsShareFor(InterestPrefix, b.Account.ID, dueMonth, id)
 	}) {
 		return nil, nil
 	}

@@ -115,7 +115,7 @@ func (b *Book) reconcileShiftedAnchors(beforePlan, nowPlan *duePlan, wasByFrom m
 		canonical := ShareID(InterestPrefix, b.Account.ID, a.due)
 		if a.entry != "" && a.entry != canonical {
 			keptLegacy := hadPay && oldA.entry == a.entry && oldA.key == a.key
-			keptSuffixed := b.otherIDs[canonical] && monthOfKey(strings.TrimPrefix(a.entry, InterestPrefix+b.Account.ID+"-")) == a.key
+			keptSuffixed := b.otherIDs[canonical] && IsShareFor(InterestPrefix, b.Account.ID, a.key, a.entry)
 			if !keptLegacy && !keptSuffixed {
 				if at := nowPlan.findRow(a.entry); at >= 0 && !Protected(b.Rows[at]) {
 					if idx := beforePlan.findRow(a.entry); idx >= 0 {
@@ -380,9 +380,9 @@ func (b *Book) anchorByDue(month string) (domain.Transaction, bool) {
 	if err != nil {
 		return domain.Transaction{}, false
 	}
-	id := InterestPrefix + b.Account.ID + "-" + month
+	target := monthOfKey(month)
 	for _, a := range plan.anchors {
-		if a.entry == id || a.key == month {
+		if a.key == target || IsShareFor(InterestPrefix, b.Account.ID, target, a.entry) {
 			return a.payment, true
 		}
 	}
@@ -395,9 +395,9 @@ func (b *Book) restateByDue(month string) (*domain.Transaction, *domain.Transact
 	if err != nil {
 		return nil, nil, err
 	}
-	id := InterestPrefix + b.Account.ID + "-" + month
+	target := monthOfKey(month)
 	for i, a := range plan.anchors {
-		if a.entry == id || a.key == month && a.entry != "" {
+		if a.entry != "" && (a.key == target || IsShareFor(InterestPrefix, b.Account.ID, target, a.entry)) {
 			return plan.restateAt(i)
 		}
 	}
@@ -432,16 +432,16 @@ func (b *Book) repairInterestDue(month string) ([]Booked, error) {
 	if err != nil {
 		return nil, err
 	}
-	id := InterestPrefix + b.Account.ID + "-" + month
+	target := monthOfKey(month)
 	var matched []int
 	for i, a := range plan.anchors {
-		if a.entry == id || a.key == month {
+		if a.key == target || IsShareFor(InterestPrefix, b.Account.ID, target, a.entry) {
 			matched = append(matched, i)
 		}
 	}
 	if len(matched) == 0 {
 		for i, a := range plan.anchors {
-			if a.entry == "" && MonthOf(a.payment.Date) == month {
+			if a.entry == "" && MonthOf(a.payment.Date) == target {
 				matched = append(matched, i)
 			}
 		}
@@ -469,8 +469,8 @@ func (b *Book) repairInterestDue(month string) ([]Booked, error) {
 // ShareMonth returns the month key of a loan's interest entry or payment: the due month for a loan
 // with a due day, and the calendar month otherwise.
 func (b *Book) ShareMonth(row domain.Transaction) string {
-	if key, ok := strings.CutPrefix(row.ID, InterestPrefix+b.Account.ID+"-"); ok {
-		return monthOfKey(key)
+	if month, ok := ShareMonthOf(InterestPrefix, b.Account.ID, row.ID); ok {
+		return month
 	}
 	if b.byDue() && b.IsPayment(&row) {
 		if plan, err := b.newDuePlan(); err == nil {
@@ -510,7 +510,7 @@ func (b *Book) missingByDue(today time.Time) (int64, error) {
 			return 0, err
 		}
 		entry := domain.Transaction{
-			ID: ShareID(InterestPrefix, b.Account.ID, a.due), AccountID: b.Account.ID,
+			ID: full.FreeShareID(InterestPrefix, a.key), AccountID: b.Account.ID,
 			Date: a.payment.Date, Amount: b.Stored(-c.amount),
 		}
 		full.Rows = append(full.Rows, entry)
@@ -529,7 +529,7 @@ func (b *Book) leavesOutByDue(months, back map[string]bool, side *Book, out map[
 		return err
 	}
 	for i, a := range plan.anchors {
-		if a.entry != "" || returnedShare(back, InterestPrefix+b.Account.ID+"-", a.key) || !months[a.key] && !months[MonthOf(a.payment.Date)] {
+		if a.entry != "" || returnedShare(back, InterestPrefix, b.Account.ID, a.key) || !months[a.key] && !months[MonthOf(a.payment.Date)] {
 			continue
 		}
 		c, err := plan.chargeAt(i, "")

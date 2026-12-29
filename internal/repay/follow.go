@@ -5,7 +5,6 @@ package repay
 import (
 	"maps"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -78,7 +77,6 @@ func (b *Book) Follow(part Part, changes []Change, scope Scope) ([]Booked, error
 		return b.followInterestDue(changes, scope)
 	}
 	var done []Booked
-	prefix := part.Prefix + b.Account.ID + "-"
 	var fresh []domain.Transaction
 	left, edited := map[string]bool{}, map[string]bool{}
 	moved := map[string]domain.Transaction{} // the entry of a payment that is in another month now
@@ -100,13 +98,15 @@ func (b *Book) Follow(part Part, changes []Change, scope Scope) ([]Booked, error
 		if c.After != nil && b.IsCharge(*c.After) {
 			left[MonthOf(c.After.Date)] = true
 		}
-		if c.After != nil && c.After.AccountID == b.Account.ID && strings.HasPrefix(c.After.ID, prefix) {
-			if keyMonth := monthOfKey(strings.TrimPrefix(c.After.ID, prefix)); earliest == "" || keyMonth < earliest {
-				earliest = keyMonth
-			}
-			if !askedForEstimate(c) {
-				if edited[c.After.ID] = true; !scope.again {
-					done = append(done, b.markPersonShare(c)...)
+		if c.After != nil && c.After.AccountID == b.Account.ID {
+			if keyMonth, ok := ShareMonthOf(part.Prefix, b.Account.ID, c.After.ID); ok {
+				if earliest == "" || keyMonth < earliest {
+					earliest = keyMonth
+				}
+				if !askedForEstimate(c) {
+					if edited[c.After.ID] = true; !scope.again {
+						done = append(done, b.markPersonShare(c)...)
+					}
 				}
 			}
 		}
@@ -302,24 +302,29 @@ func (b *Book) lower(payment string) {
 }
 
 // pickShare picks the share to keep for a month when more than one exists (for instance when a
-// moved canonical share returns to the loan beside a -next share): an edited share wins first,
-// then a protected share, then FindShare (which prefers canonical over suffixed).
+// moved canonical share returns to the loan beside a -next share): a protected share always wins
+// over an unprotected one (edited protected first) so dropExtraShares can remove the unprotected
+// duplicate; otherwise an edited share wins, then FindShare (which prefers canonical over suffixed).
 func (b *Book) pickShare(prefix, month string, edited map[string]bool) int {
-	fullPrefix := prefix + b.Account.ID + "-"
-	target := monthOfKey(month)
-	protected := -1
+	editedProt, prot, editedOpen := -1, -1, -1
 	for i, row := range b.Rows {
-		if key, ok := strings.CutPrefix(row.ID, fullPrefix); ok && monthOfKey(key) == target {
-			if edited[row.ID] {
-				return i
+		if !IsShareFor(prefix, b.Account.ID, month, row.ID) {
+			continue
+		}
+		if Protected(row) {
+			if edited[row.ID] && editedProt < 0 {
+				editedProt = i
+			} else if prot < 0 {
+				prot = i
 			}
-			if protected < 0 && Protected(row) {
-				protected = i
-			}
+		} else if edited[row.ID] && editedOpen < 0 {
+			editedOpen = i
 		}
 	}
-	if protected >= 0 {
-		return protected
+	for _, idx := range []int{editedProt, prot, editedOpen} {
+		if idx >= 0 {
+			return idx
+		}
 	}
 	return b.FindShare(prefix, month)
 }
@@ -376,10 +381,7 @@ func (b *Book) bookFor(part Part, payment domain.Transaction, fresh []domain.Tra
 	if err != nil || amount <= 0 {
 		return nil, err
 	}
-	id := ShareID(part.Prefix, b.Account.ID, payment.Date)
-	for n := 1; b.idUsed(id); n++ {
-		id = part.Prefix + b.Account.ID + "-" + includedKey(MonthOf(payment.Date), n)
-	}
+	id := b.FreeShareID(part.Prefix, MonthOf(payment.Date))
 	entry, err := txnlinks.WithAmount(domain.Transaction{ID: id, AccountID: b.Account.ID,
 		Date: payment.Date, Splits: split}, b.Stored(-amount))
 	if err != nil {

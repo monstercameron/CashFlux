@@ -154,3 +154,28 @@ func TestOtherReactionsStayOutOfAnUndo(t *testing.T) {
 		t.Errorf("%d records changed, want 1", len(undone.Changes))
 	}
 }
+
+func TestLaterChangedFuncMatchesTableAndID(t *testing.T) {
+	var matched, missed bool
+	f := kerneltest.New(t, func(c *kernel.Config) {
+		c.Reactions = []kernel.Hook{{Name: "test.match", Tables: []string{kernel.Categories.Table()}, Mends: true, Run: func(tx *kernel.Tx) error {
+			if !tx.Undoing() {
+				return nil
+			}
+			since, err := tx.Since()
+			if err != nil {
+				return err
+			}
+			matched = since.ChangedFunc(kernel.Categories.Table(), func(id string) bool { return id == "b" })
+			missed = since.ChangedFunc(kernel.Categories.Table(), func(id string) bool { return id == "c" })
+			return nil
+		}}}
+	})
+	kerneltest.Seed(t, f, kernel.Categories, category("a", "one"), category("b", "two"))
+	first := do(t, f, rename("a", to("alpha")))
+	do(t, f, rename("b", to("beta")))
+	reverse(t, f, first.EntryID)
+	if !matched || missed {
+		t.Fatalf("ChangedFunc: matched=%v missed=%v, want true/false", matched, missed)
+	}
+}

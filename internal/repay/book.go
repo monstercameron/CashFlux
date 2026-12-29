@@ -30,7 +30,25 @@ func ShareID(prefix, accountID string, day time.Time) string {
 
 // IsShare reports whether an id is that of booked interest, or of taxes and insurance, of a loan.
 func IsShare(accountID, id string) bool {
-	return strings.HasPrefix(id, InterestPrefix+accountID+"-") || strings.HasPrefix(id, IncludedPrefix+accountID+"-")
+	_, okInt := ShareMonthOf(InterestPrefix, accountID, id)
+	_, okInc := ShareMonthOf(IncludedPrefix, accountID, id)
+	return okInt || okInc
+}
+
+// ShareMonthOf returns the calendar month of a loan share id (stripping any collision suffix such
+// as "-next" or "-next-2"), and false when id is not a share of prefix for accountID.
+func ShareMonthOf(prefix, accountID, id string) (string, bool) {
+	key, ok := strings.CutPrefix(id, prefix+accountID+"-")
+	if !ok {
+		return "", false
+	}
+	return monthOfKey(key), true
+}
+
+// IsShareFor reports whether id is a share of prefix for accountID in month (canonical or suffixed).
+func IsShareFor(prefix, accountID, month, id string) bool {
+	m, ok := ShareMonthOf(prefix, accountID, id)
+	return ok && m == monthOfKey(month)
 }
 
 // MonthOf is the calendar month of a day, as in "2026-05".
@@ -181,33 +199,26 @@ func (b *Book) FreeShareID(prefix, month string) string {
 // FindShare returns the place of a share entry for a calendar month (exact key first, then a
 // suffixed key created when the canonical id lives on another account), or -1.
 func (b *Book) FindShare(prefix, month string) int {
-	fullPrefix := prefix + b.Account.ID + "-"
-	if i := b.Find(fullPrefix + month); i >= 0 {
+	if i := b.Find(prefix + b.Account.ID + "-" + month); i >= 0 {
 		return i
 	}
-	target := monthOfKey(month)
 	return slices.IndexFunc(b.Rows, func(row domain.Transaction) bool {
-		key, ok := strings.CutPrefix(row.ID, fullPrefix)
-		return ok && monthOfKey(key) == target
+		return IsShareFor(prefix, b.Account.ID, month, row.ID)
 	})
 }
 
 // dropExtraShares removes any unprotected share entries of part for month other than keepID.
 func (b *Book) dropExtraShares(part Part, month, keepID string) []Booked {
-	fullPrefix := part.Prefix + b.Account.ID + "-"
-	target := monthOfKey(month)
 	var done []Booked
 	var kept []domain.Transaction
 	for i, row := range b.Rows {
-		if row.ID != keepID && !Protected(row) {
-			if key, ok := strings.CutPrefix(row.ID, fullPrefix); ok && monthOfKey(key) == target {
-				if kept == nil {
-					kept = append(make([]domain.Transaction, 0, len(b.Rows)-1), b.Rows[:i]...)
-				}
-				entry := row
-				done = append(done, Booked{Change: Change{Before: &entry}})
-				continue
+		if row.ID != keepID && !Protected(row) && IsShareFor(part.Prefix, b.Account.ID, month, row.ID) {
+			if kept == nil {
+				kept = append(make([]domain.Transaction, 0, len(b.Rows)-1), b.Rows[:i]...)
 			}
+			entry := row
+			done = append(done, Booked{Change: Change{Before: &entry}})
+			continue
 		}
 		if kept != nil {
 			kept = append(kept, row)

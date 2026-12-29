@@ -713,3 +713,199 @@ func TestMovedLoanShareMoveBackMovePaymentMissingAndOldDeviceSync(t *testing.T) 
 		})
 	}
 }
+
+// Moving a loan share twice (-next-2), moving canonical back over a protected -next share,
+// moving a date-edited -next escrow share back over -next-2, and non-exact Undo of a payment
+// whose share was -next must never double-charge or drop interest/escrow.
+func TestMovedLoanShareTwiceProtectedAndUndoMend(t *testing.T) {
+	setup := func(t *testing.T, dueDay int) *debtHome {
+		t.Helper()
+		escrow := dollars(100_00)
+		return newDebtHome(t, onDay(2026, 1, 10), store.Dataset{
+			Categories: []domain.Category{{ID: "c-int", Name: "Interest", Kind: "expense"}},
+			Accounts: []domain.Account{
+				{ID: "chk", Name: "Checking", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
+					Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD",
+					OpeningBalance: dollars(10_000_00), BalanceAsOf: onDay(2025, 12, 1)},
+				{ID: "sav", Name: "Savings", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
+					Class: domain.ClassAsset, Type: domain.TypeSavings, Currency: "USD",
+					OpeningBalance: dollars(5_000_00), BalanceAsOf: onDay(2025, 12, 1)},
+				{ID: "car", Name: "Car loan", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
+					Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD",
+					LiabilitySign: domain.LiabilityNegativeOwed, OpeningBalance: dollars(-10_000_00),
+					BalanceAsOf: onDay(2025, 12, 20), InterestRateAPR: aprOf(12.0),
+					MinPayment: dollars(500_00), PaymentIncludes: &escrow, DueDayOfMonth: dueDay},
+			},
+			Transactions: []domain.Transaction{
+				{ID: repay.InterestPrefix + "car-2026-01", AccountID: "chk", CategoryID: "c-int",
+					Date: onDay(2026, 1, 5), Amount: dollars(-25_00), Payee: "Moved interest"},
+				{ID: repay.IncludedPrefix + "car-2026-01", AccountID: "chk", CategoryID: "c-int",
+					Date: onDay(2026, 1, 6), Amount: dollars(-30_00), Payee: "Moved escrow"},
+			},
+		})
+	}
+	countShares := func(t *testing.T, d *debtHome, prefix string) []domain.Transaction {
+		t.Helper()
+		all, err := d.app.Store().ListTransactions()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []domain.Transaction
+		for _, row := range all {
+			if row.AccountID == "car" && strings.HasPrefix(row.ID, prefix+"car-") {
+				out = append(out, row)
+			}
+		}
+		return out
+	}
+
+	for _, dueDay := range []int{10, 0} {
+		name := "due-day"
+		if dueDay == 0 {
+			name = "calendar-month"
+		}
+
+		t.Run(name+"/move_canonical_back_over_protected_next_never_double_charges", func(t *testing.T) {
+			d := setup(t, dueDay)
+			d.send("chk", "car", dollars(500_00), onDay(2026, 1, 10))
+			ints := countShares(t, d, repay.InterestPrefix)
+			if len(ints) != 1 || !strings.HasSuffix(ints[0].ID, "-next") {
+				t.Fatalf("want single -next share, got %+v", ints)
+			}
+			// Edit the -next share so it becomes Protected (ShareByPerson).
+			fNext, err := d.h.Transactions.Form(t.Context(), ints[0].ID, transactions.Seed{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			amt := dollars(85_00)
+			fNext.Edit.Amount = &amt
+			fNext.Edit.CategoryID = "c-int"
+			if _, err := d.h.Transactions.Edit(t.Context(), fNext.Edit); err != nil {
+				t.Fatal(err)
+			}
+			// Move the unprotected canonical share back from chk to car.
+			fCanon, err := d.h.Transactions.Form(t.Context(), repay.InterestPrefix+"car-2026-01", transactions.Seed{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			fCanon.Edit.AccountID = "car"
+			if _, err := d.h.Transactions.Edit(t.Context(), fCanon.Edit); err != nil {
+				t.Fatal(err)
+			}
+			gotInts := countShares(t, d, repay.InterestPrefix)
+			if len(gotInts) != 1 {
+				t.Fatalf("moving canonical back over protected -next left %d interest shares (double charged!): %+v", len(gotInts), gotInts)
+			}
+			if gotInts[0].Amount.Amount != -85_00 {
+				t.Fatalf("kept interest amount = %d, want protected -8500", gotInts[0].Amount.Amount)
+			}
+		})
+
+		t.Run(name+"/move_twice_creates_next_2_and_move_back_never_double_charges", func(t *testing.T) {
+			d := setup(t, dueDay)
+			d.send("chk", "car", dollars(500_00), onDay(2026, 1, 10))
+			// Move -next interest and -next escrow to Savings, then recreate via UseEstimate / new payment.
+			intNext := repay.InterestPrefix + "car-2026-01-next"
+			incNext := repay.IncludedPrefix + "car-2026-01-next"
+			fInt, err := d.h.Transactions.Form(t.Context(), intNext, transactions.Seed{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			fInt.Edit.AccountID = "sav"
+			fInt.Edit.CategoryID = "c-int"
+			fInt.Edit.Day = onDay(2026, 1, 3)
+			if _, err := d.h.Transactions.Edit(t.Context(), fInt.Edit); err != nil {
+				t.Fatal(err)
+			}
+			fInc, err := d.h.Transactions.Form(t.Context(), incNext, transactions.Seed{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			fInc.Edit.AccountID = "sav"
+			fInc.Edit.CategoryID = "c-int"
+			fInc.Edit.Day = onDay(2026, 1, 3)
+			if _, err := d.h.Transactions.Edit(t.Context(), fInc.Edit); err != nil {
+				t.Fatal(err)
+			}
+			// Re-book interest via UseEstimate and move Jan 10 payment to Jan 11 so escrow re-books under -next-2.
+			if _, err := d.h.Loans.UseEstimate(t.Context(), "car", onDay(2026, 1, 10)); err != nil {
+				t.Fatalf("UseEstimate for -next-2: %v", err)
+			}
+			ints := countShares(t, d, repay.InterestPrefix)
+			if len(ints) != 1 || ints[0].ID != repay.InterestPrefix+"car-2026-01-next-2" {
+				t.Fatalf("want -next-2 interest share, got %+v", ints)
+			}
+			// Book a new payment on Jan 11 after removing the Jan 10 one so escrow is freshly booked as -next-2.
+			allTx, err := d.app.Store().ListTransactions()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, tx := range allTx {
+				if tx.AccountID == "car" && tx.IsTransfer() {
+					if _, err := d.h.Transactions.Remove(t.Context(), []transactions.Ref{refTo(t, d.h, tx.ID)}); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			d.send("chk", "car", dollars(500_00), onDay(2026, 1, 11))
+			incsBefore := countShares(t, d, repay.IncludedPrefix)
+			if len(incsBefore) != 1 || incsBefore[0].ID != repay.IncludedPrefix+"car-2026-01-next-2" {
+				t.Fatalf("want single -next-2 escrow share, got %+v", incsBefore)
+			}
+			// Move -next interest (with edited date) back from sav to car: must not double-charge.
+			fIntBack, err := d.h.Transactions.Form(t.Context(), intNext, transactions.Seed{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			fIntBack.Edit.AccountID = "car"
+			if _, err := d.h.Transactions.Edit(t.Context(), fIntBack.Edit); err != nil {
+				t.Fatal(err)
+			}
+			if got := countShares(t, d, repay.InterestPrefix); len(got) != 1 {
+				t.Fatalf("after moving -next interest back over -next-2, got %d interest shares: %+v", len(got), got)
+			}
+			// Move -next escrow (with edited date Jan 3) back onto car over -next-2 escrow: must not double-charge.
+			fIncBack, err := d.h.Transactions.Form(t.Context(), incNext, transactions.Seed{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			fIncBack.Edit.AccountID = "car"
+			if _, err := d.h.Transactions.Edit(t.Context(), fIncBack.Edit); err != nil {
+				t.Fatal(err)
+			}
+			if got := countShares(t, d, repay.IncludedPrefix); len(got) != 1 {
+				t.Fatalf("after moving -next escrow back over -next-2, got %d escrow shares (double charged!): %+v", len(got), got)
+			}
+		})
+
+		t.Run(name+"/undo_payment_deletion_after_later_edit_restores_next_share", func(t *testing.T) {
+			d := setup(t, dueDay)
+			pay1 := d.send("chk", "car", dollars(500_00), onDay(2026, 1, 10))
+			pay2 := d.send("chk", "car", dollars(500_00), onDay(2026, 1, 12))
+			// Delete pay2 first (touches only pay2; pay1 keeps the -next shares untouched).
+			recDel2, err := d.h.Transactions.Remove(t.Context(), []transactions.Ref{refTo(t, d.h, pay2.InID)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Now delete pay1 (removes the -next shares, recording them in tx.Since()).
+			if _, err := d.h.Transactions.Remove(t.Context(), []transactions.Ref{refTo(t, d.h, pay1.InID)}); err != nil {
+				t.Fatal(err)
+			}
+			// Undo pay2's deletion: Jan has pay2 again, and had(month) must see -next in tx.Since()
+			// and re-book Jan -next interest!
+			if _, err := d.h.Kernel.Undo(t.Context(), recDel2); err != nil {
+				t.Fatalf("Undo pay2 deletion: %v", err)
+			}
+			ints := countShares(t, d, repay.InterestPrefix)
+			hasJan := false
+			for _, row := range ints {
+				if repay.MonthOf(row.Date) == "2026-01" {
+					hasJan = true
+				}
+			}
+			if !hasJan {
+				t.Fatalf("Undo of pay2 deletion did not restore Jan -next interest share; got %+v", ints)
+			}
+		})
+	}
+}

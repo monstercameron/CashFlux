@@ -5,7 +5,6 @@ package repay
 import (
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/txnlinks"
@@ -60,6 +59,7 @@ func (b *Book) followIncluded(changes []Change, scope Scope) ([]Booked, error) {
 	for _, p := range were {
 		known[p.entry] = true
 	}
+	maps.Copy(known, arrived)
 	// settle reads the due dates again and takes back what is of none of them any more. That lowers what was owed at a later
 	// payment, so it goes on until nothing is left over.
 	settle := func() (err error) {
@@ -135,8 +135,9 @@ func (b *Book) standing(changes []Change, scope Scope) (*standing, error) {
 	return out, nil
 }
 
-// preferArrivedIncluded lets a canonical escrow share moved back onto the loan take the place of an
-// unprotected -next share in the same month so the month is not charged twice.
+// preferArrivedIncluded lets a lower-ranked escrow share (canonical over -next, or -next over
+// -next-2) moved back onto the loan take the place of an unprotected higher-ranked share in the
+// same month so the month is not charged twice.
 func (b *Book) preferArrivedIncluded(paid []paidDue, taken, arrived map[string]bool) {
 	for _, id := range slices.Sorted(maps.Keys(arrived)) {
 		if taken[id] {
@@ -147,10 +148,11 @@ func (b *Book) preferArrivedIncluded(paid []paidDue, taken, arrived map[string]b
 			continue
 		}
 		key, ok := b.includedEntry(b.Rows[at])
-		if !ok || strings.Contains(key, secondSuffix) {
+		if !ok {
 			continue
 		}
-		month := monthOfKey(key)
+		month, rank := monthOfKey(key), shareRank(key)
+		best, bestRank := -1, rank
 		for i := range paid {
 			if MonthOf(paid[i].by.Date) != month || paid[i].entry == "" {
 				continue
@@ -159,11 +161,15 @@ func (b *Book) preferArrivedIncluded(paid []paidDue, taken, arrived map[string]b
 			if cur < 0 || Protected(b.Rows[cur]) {
 				continue
 			}
-			if curKey, ok := b.includedEntry(b.Rows[cur]); ok && strings.Contains(curKey, secondSuffix) && monthOfKey(curKey) == month {
-				delete(taken, paid[i].entry)
-				paid[i].entry, taken[id] = id, true
-				break
+			if curKey, ok := b.includedEntry(b.Rows[cur]); ok && monthOfKey(curKey) == month {
+				if r := shareRank(curKey); r > bestRank {
+					best, bestRank = i, r
+				}
 			}
+		}
+		if best >= 0 {
+			delete(taken, paid[best].entry)
+			paid[best].entry, taken[id] = id, true
 		}
 	}
 }
@@ -272,9 +278,7 @@ func (b *Book) bookIncluded(paid paidDue, amount int64, was *domain.Transaction)
 			return nil, err
 		}
 	}
-	for n := 0; entry.ID == "" || b.idUsed(entry.ID); n++ {
-		entry.ID = IncludedPrefix + b.Account.ID + "-" + includedKey(MonthOf(paid.by.Date), n)
-	}
+	entry.ID = b.FreeShareID(IncludedPrefix, MonthOf(paid.by.Date))
 	b.Rows = append(b.Rows, entry)
 	return []Booked{{Change: Change{After: &entry}, Payment: &paid.by}}, nil
 }

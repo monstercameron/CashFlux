@@ -756,3 +756,43 @@ func TestMistypedExtremeDatesDoNotBlowUpLoanInterest(t *testing.T) {
 		t.Fatalf("interest rows = %+v, want 1 row of -9955 (1%% of 9955.00)", ints)
 	}
 }
+
+func TestShareMonthOfAndFollowRowsSuffixedMonthCount(t *testing.T) {
+	for _, tc := range []struct {
+		id     string
+		month  string
+		ok     bool
+		expect bool
+	}{
+		{"loan-interest-car-2026-01", "2026-01", true, true},
+		{"loan-interest-car-2026-01-next", "2026-01", true, true},
+		{"loan-interest-car-2026-01-next-2", "2026-01", true, true},
+		{"loan-interest-other-2026-01", "", false, false},
+		{"loan-included-car-2026-01", "", false, false},
+	} {
+		got, ok := ShareMonthOf(InterestPrefix, "car", tc.id)
+		if got != tc.month || ok != tc.ok {
+			t.Errorf("ShareMonthOf(%q) = (%q, %v), want (%q, %v)", tc.id, got, ok, tc.month, tc.ok)
+		}
+		if gotFor := IsShareFor(InterestPrefix, "car", "2026-01", tc.id); gotFor != tc.expect {
+			t.Errorf("IsShareFor(2026-01, %q) = %v, want %v", tc.id, gotFor, tc.expect)
+		}
+	}
+	// FollowRows replacing a -next share with canonical on a rate change must count 1 changed month, not 2.
+	before := dueLoan("car", 10_000_00, 500_00, 12.0, 10)
+	before.BalanceAsOf = day(2025, 12, 20)
+	after := before
+	apr6 := 6.0
+	after.InterestRateAPR = &apr6
+	rows := []domain.Transaction{
+		payRow("p1", "car", day(2026, 1, 10), 500_00),
+		{ID: InterestPrefix + "car-2026-01-next", AccountID: "car", Date: day(2026, 1, 10), Amount: money.New(-100_00, "USD")},
+	}
+	_, months, delta, err := FollowRows(before, after, rows, rows, day(2026, 1, 10), nil)
+	if err != nil {
+		t.Fatalf("FollowRows: %v", err)
+	}
+	if months != 1 || delta != -50_00 {
+		t.Fatalf("FollowRows(months, delta) = (%d, %d), want (1, -5000)", months, delta)
+	}
+}

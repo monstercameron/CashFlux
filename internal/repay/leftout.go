@@ -3,8 +3,6 @@
 package repay
 
 import (
-	"strings"
-
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
@@ -23,8 +21,8 @@ func (b *Book) LeavesOut(months, back map[string]bool, sides ...*Book) error {
 	out := leftOut{interest: map[string]bool{}, included: map[dueKey]bool{}}
 	returned := map[string]bool{} // months for which taxes and insurance came back
 	for id := range back {
-		if key, ok := b.includedEntry(domain.Transaction{ID: id, AccountID: b.Account.ID}); ok {
-			returned[monthOfKey(key)] = true
+		if month, ok := ShareMonthOf(IncludedPrefix, b.Account.ID, id); ok {
+			returned[month] = true
 		}
 	}
 	for _, side := range sides {
@@ -35,7 +33,7 @@ func (b *Book) LeavesOut(months, back map[string]bool, sides ...*Book) error {
 		} else {
 			for month := range months {
 				payment, paid := side.Anchor(month)
-				if !paid || side.FindShare(InterestPrefix, month) >= 0 || returnedShare(back, InterestPrefix+b.Account.ID+"-", month) || !side.Account.IsInstallment() {
+				if !paid || side.FindShare(InterestPrefix, month) >= 0 || returnedShare(back, InterestPrefix, b.Account.ID, month) || !side.Account.IsInstallment() {
 					continue
 				}
 				amount, err := side.interestOn(payment.Date)
@@ -62,14 +60,13 @@ func (b *Book) LeavesOut(months, back map[string]bool, sides ...*Book) error {
 	return nil
 }
 
-// returnedShare reports whether back holds any share id of prefix for month (canonical or suffixed).
-func returnedShare(back map[string]bool, prefix, month string) bool {
-	if back[prefix+month] {
+// returnedShare reports whether back holds any share id of prefix for accountID and month (canonical or suffixed).
+func returnedShare(back map[string]bool, prefix, accountID, month string) bool {
+	if back[prefix+accountID+"-"+month] {
 		return true
 	}
-	target := monthOfKey(month)
 	for id := range back {
-		if key, ok := strings.CutPrefix(id, prefix); ok && monthOfKey(key) == target {
+		if IsShareFor(prefix, accountID, month, id) {
 			return true
 		}
 	}
