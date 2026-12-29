@@ -138,7 +138,7 @@ func (h *amHome) course(b *amBooks, a domain.Account, comes []amComes, got accou
 		lowPoint = fmt.Sprint(got.Low.Day.Format(time.DateOnly), got.Low.Amount.Amount)
 	}
 	want := ""
-	if !low.Equal(b.today) {
+	if lowest < b.now(a) { // also today: what is late or due today has not left yet
 		want = fmt.Sprint(low.Format(time.DateOnly), lowest)
 	}
 	h.is(a.Name+", lowest", lowPoint, want)
