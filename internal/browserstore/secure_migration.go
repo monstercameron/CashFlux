@@ -3,6 +3,7 @@
 package browserstore
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -128,7 +129,7 @@ func initializeSecureGuarded(gate *sync.Mutex, abandoned *bool) error {
 	if isAbandoned() {
 		return nil
 	}
-	return finishSecureMigrationWith(snapshot, legacy)
+	return finishSecureMigrationGuarded(snapshot, legacy, gate, abandoned)
 }
 
 func finishSecureMigration() error {
@@ -140,7 +141,7 @@ func finishSecureMigration() error {
 	if err != nil {
 		return err
 	}
-	return finishSecureMigrationWith(snapshot, legacy)
+	return finishSecureMigrationGuarded(snapshot, legacy, nil, nil)
 }
 
 // datasetRecoverableKeys and datasetRecoverablePrefixes name the exact
@@ -233,9 +234,20 @@ func inspectSealedActiveRecords(snapshot map[string]string) (map[string]string, 
 	return decoded, damaged, nil
 }
 
-func finishSecureMigrationWith(snapshot, legacy map[string]string) error {
+func finishSecureMigrationGuarded(snapshot, legacy map[string]string, gate *sync.Mutex, abandoned *bool) error {
+	isAbandoned := func() bool {
+		if gate == nil || abandoned == nil {
+			return false
+		}
+		gate.Lock()
+		defer gate.Unlock()
+		return *abandoned
+	}
+	if isAbandoned() {
+		return context.DeadlineExceeded
+	}
 	decoded, damaged, err := inspectSealedActiveRecords(snapshot)
-	if err != nil {
+	if err != nil || isAbandoned() {
 		return err
 	}
 	keys := make([]string, 0, len(snapshot))
@@ -244,34 +256,46 @@ func finishSecureMigrationWith(snapshot, legacy map[string]string) error {
 	}
 	slog.Info("protected storage boot stage", "stage", "migrate records", "records", len(keys))
 	active := storage()
-	boot := &bootRecords{snapshot: snapshot, skip: damaged}
+	boot := &bootRecords{snapshot: snapshot, skip: damaged, abandoned: isAbandoned}
 	active.Backend = boot
 	migratedKeys, err = active.Migrate()
-	if err != nil {
+	if err != nil || isAbandoned() {
 		return err
 	}
-	if err := migrateTransientKeys(boot, keys); err != nil {
+	if err := migrateTransientKeys(boot, keys); err != nil || isAbandoned() {
 		return err
 	}
-	if err := importLegacyValues(legacy); err != nil {
+	if err := importLegacyValues(legacy, isAbandoned); err != nil || isAbandoned() {
 		return err
 	}
 	slog.Info("protected storage boot stage", "stage", "load authenticated cache")
 	if !boot.dirty && len(legacy) == 0 {
-		return loadSecureCacheFrom(snapshot, decoded, damaged)
+		return loadSecureCacheGuarded(snapshot, decoded, damaged, gate, abandoned)
 	}
-	return loadSecureCache()
+	return loadSecureCacheWithGate(gate, abandoned)
 }
 
 func loadSecureCache() error {
+	return loadSecureCacheWithGate(nil, nil)
+}
+
+func loadSecureCacheWithGate(gate *sync.Mutex, abandoned *bool) error {
+	if gate != nil && abandoned != nil {
+		gate.Lock()
+		stop := *abandoned
+		gate.Unlock()
+		if stop {
+			return context.DeadlineExceeded
+		}
+	}
 	snapshot, err := (idbRecords{}).ReadAll()
 	if err != nil {
 		return err
 	}
-	return loadSecureCacheFrom(snapshot, nil, nil)
+	return loadSecureCacheGuarded(snapshot, nil, nil, gate, abandoned)
 }
 
-func loadSecureCacheFrom(snapshot, predecoded map[string]string, predamaged map[string]error) error {
+func loadSecureCacheGuarded(snapshot, predecoded map[string]string, predamaged map[string]error, gate *sync.Mutex, abandoned *bool) error {
 	values := map[string]string{}
 	deferred := map[string]bool{}
 	failed := map[string]error{}
@@ -306,6 +330,13 @@ func loadSecureCacheFrom(snapshot, predecoded map[string]string, predamaged map[
 		}
 		values[key] = value
 	}
+	if gate != nil && abandoned != nil {
+		gate.Lock()
+		defer gate.Unlock()
+		if *abandoned {
+			return context.DeadlineExceeded
+		}
+	}
 	mu.Lock()
 	for key, value := range cache {
 		if atrest.Classify(key) == atrest.ShouldNotPersist {
@@ -326,9 +357,10 @@ func loadSecureCacheFrom(snapshot, predecoded map[string]string, predamaged map[
 // IndexedDB transactions.
 type bootRecords struct {
 	idbRecords
-	snapshot map[string]string
-	skip     map[string]error
-	dirty    bool
+	snapshot  map[string]string
+	skip      map[string]error
+	dirty     bool
+	abandoned func() bool
 }
 
 func (b *bootRecords) Keys() ([]string, error) {
@@ -362,6 +394,9 @@ func (b *bootRecords) Read(key string) (string, bool, error) {
 }
 
 func (b *bootRecords) Replace(key, value string, expected *string) error {
+	if b.abandoned != nil && b.abandoned() {
+		return context.DeadlineExceeded
+	}
 	if err := b.idbRecords.Replace(key, value, expected); err != nil {
 		return err
 	}
@@ -373,6 +408,9 @@ func (b *bootRecords) Replace(key, value string, expected *string) error {
 }
 
 func (b *bootRecords) Delete(key string, expected *string) error {
+	if b.abandoned != nil && b.abandoned() {
+		return context.DeadlineExceeded
+	}
 	if err := b.idbRecords.Delete(key, expected); err != nil {
 		return err
 	}
@@ -406,8 +444,11 @@ func legacyValues() (values map[string]string, err error) {
 	return values, nil
 }
 
-func importLegacyValues(values map[string]string) error {
+func importLegacyValues(values map[string]string, isAbandoned func() bool) error {
 	for key, value := range values {
+		if isAbandoned != nil && isAbandoned() {
+			return context.DeadlineExceeded
+		}
 		if atrest.Classify(key) == atrest.ShouldNotPersist {
 			if err := retainTransient(key, value); err != nil {
 				return err

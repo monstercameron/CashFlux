@@ -316,3 +316,113 @@ func TestBOOTWriteLateGetAfterDeadlineDoesNotPut(t *testing.T) {
 		t.Fatalf("late get after Replace timeout wrote to IndexedDB: got=%q want=%q err=%v", after, expected, err)
 	}
 }
+
+func TestBOOTMigrationLateCompletionAfterDeadlineDoesNotPublishCache(t *testing.T) {
+	// Seed one plaintext record in the kv store, then run Init with a delayed migration write
+	// that finishes after secureInitWaitLimit expires.
+	fixture(t)
+	factory := js.Global().Get("indexedDB")
+	// Pre-populate a plaintext key in cashflux-kv before Init runs.
+	preReq := factory.Call("open", idbName, 1)
+	preDone := make(chan struct{})
+	var onUp, onOk js.Func
+	onUp = js.FuncOf(func(js.Value, []js.Value) any {
+		d := preReq.Get("result")
+		if !d.Get("objectStoreNames").Call("contains", idbStoreName).Bool() {
+			d.Call("createObjectStore", idbStoreName)
+		}
+		return nil
+	})
+	onOk = js.FuncOf(func(js.Value, []js.Value) any {
+		d := preReq.Get("result")
+		tx := d.Call("transaction", idbStoreName, "readwrite")
+		tx.Call("objectStore", idbStoreName).Call("put", `{"accounts":[]}`, "cashflux:dataset")
+		var onComp js.Func
+		onComp = js.FuncOf(func(js.Value, []js.Value) any {
+			d.Call("close")
+			onComp.Release()
+			close(preDone)
+			return nil
+		})
+		tx.Set("oncomplete", onComp)
+		return nil
+	})
+	preReq.Set("onupgradeneeded", onUp)
+	preReq.Set("onsuccess", onOk)
+	<-preDone
+	onUp.Release()
+	onOk.Release()
+
+	// Wrap cashflux-kv so the first readwrite transaction (during active.Migrate) stalls 110ms.
+	js.Global().Set("indexedDB", js.Global().Get("Function").New("factory", `
+		let delayedWrite = false;
+		return {
+			open(name, ...args) {
+				const req = factory.open(name, ...args);
+				if (name.startsWith("cashflux-atrest-keys-v1:")) return req;
+				const origSet = (target) => {
+					const origTx = target.transaction.bind(target);
+					target.transaction = (storeName, mode, ...rest) => {
+						const tx = origTx(storeName, mode, ...rest);
+						if (mode === "readwrite" && !delayedWrite) {
+							delayedWrite = true;
+							globalThis.__migrationWriteStarted = true;
+							const origStep = tx._step.bind(tx);
+							let first = true;
+							tx._step = () => {
+								if (first) {
+									first = false;
+									setTimeout(() => origStep(), 600);
+									return;
+								}
+								origStep();
+							};
+						}
+						return tx;
+					};
+				};
+				const wrapper = { result: null, error: null, onupgradeneeded: null, onsuccess: null, onerror: null };
+				req.onupgradeneeded = (ev) => {
+					wrapper.result = req.result;
+					if (wrapper.onupgradeneeded) wrapper.onupgradeneeded({ target: wrapper });
+				};
+				req.onsuccess = (ev) => {
+					origSet(req.result);
+					wrapper.result = req.result;
+					if (wrapper.onsuccess) wrapper.onsuccess({ target: wrapper });
+				};
+				req.onerror = (ev) => {
+					wrapper.error = req.error;
+					if (wrapper.onerror) wrapper.onerror({ target: wrapper });
+				};
+				return wrapper;
+			}
+		};
+	`).Invoke(factory))
+
+	oldLimit := secureInitWaitLimit
+	secureInitWaitLimit = 350 * time.Millisecond
+	defer func() {
+		secureInitWaitLimit = oldLimit
+		js.Global().Delete("__migrationWriteStarted")
+	}()
+
+	Init()
+	if InitError() == nil {
+		t.Fatalf("Init with stalled migration did not time out")
+	}
+	if !js.Global().Get("__migrationWriteStarted").Bool() {
+		t.Fatalf("test did not reach migration write before timeout")
+	}
+	// Wait past the 600ms delayed migration write and confirm late migration did not populate cache.
+	deadline := time.Now().Add(900 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		gotLen := len(cache)
+		mu.Unlock()
+		if gotLen != 0 {
+			t.Fatalf("abandoned migration published %d cache entries after Init timed out", gotLen)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
