@@ -311,8 +311,10 @@ func TestPostDueNeverRepeats(t *testing.T) {
 	if posted, err := api.PostDue(t.Context()); err != nil || posted.Count != 0 || len(booked(t, f)) != 0 {
 		t.Errorf("posted again: %+v, %v", posted, err)
 	}
-	if next := item(t, f, "rent").NextDue; !next.Equal(day(4, 1)) {
-		t.Errorf("next due %s", next)
+	// Deleting a booked payment reopens its due date so it can be paid or skipped manually,
+	// while WasSet still prevents PostDue from re-booking it automatically (F3).
+	if next := item(t, f, "rent").NextDue; !next.Equal(day(3, 1)) {
+		t.Errorf("next due %s, want %s", next, day(3, 1))
 	}
 
 	f, api = setup(t, rent)

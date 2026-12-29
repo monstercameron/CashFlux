@@ -302,9 +302,18 @@ func reopen(tx *kernel.Tx) error {
 		return err
 	}
 	gone := map[string]bool{}
+	hasRecurring := false
 	for _, d := range deltas {
 		if d.After == nil {
 			gone[d.ID] = true
+			if d.Before != nil && d.Before.Source == domain.TxnSourceRecurring {
+				hasRecurring = true
+			}
+		}
+	}
+	if hasRecurring {
+		if err := reopenBooked(tx, gone); err != nil {
+			return err
 		}
 	}
 	return ForgetPayments(tx, gone)

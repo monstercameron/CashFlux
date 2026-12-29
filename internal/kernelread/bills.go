@@ -104,7 +104,7 @@ func DueDatesOf(raw string, links []domain.TxnLink, booked func(key string) (boo
 	return out, nil
 }
 
-// Booked reports whether the app has booked a due date, also when the transactions are gone since.
+// Booked reports whether the app has booked a due date (cleared when the booked transaction is deleted).
 func (d DueDates) Booked(itemID string, due time.Time) (bool, error) {
 	return d.booked(bills.BookedKey(itemID, due))
 }
