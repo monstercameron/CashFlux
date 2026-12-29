@@ -4,6 +4,7 @@ package budgets
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"slices"
 	"time"
@@ -47,10 +48,16 @@ func (s service) Add(ctx context.Context, draft Draft) (Added, error) {
 // add stages a new budget and returns the name of the category made for it.
 func (in *saved) add(tx *kernel.Tx, draft Draft) (string, error) {
 	b, category, err := in.record(tx, draft, domain.Budget{})
-	if err != nil {
-		return "", err
-	}
 	var problems kernel.Problems
+	var invalid *kernel.InvalidError
+	if err != nil {
+		if !errors.As(err, &invalid) {
+			return "", err
+		}
+		for _, p := range invalid.Problems {
+			problems.Add(p.Field, p.Code, p.Args...)
+		}
+	}
 	if b.Limit = draft.Amount; b.Limit.Currency == "" {
 		problems.Add("amount", ProblemCurrency, in.base)
 	} else if !b.Limit.IsPositive() {
@@ -58,13 +65,15 @@ func (in *saved) add(tx *kernel.Tx, draft Draft) (string, error) {
 	} else if b.Limit.ExceedsMax() {
 		problems.Add("amount", ProblemTooLarge)
 	}
-	b.Period = domain.Period(draft.Period)
-	if b.CategoryID != "" {
-		if other, ok := kernel.Twin(kernel.Budgets, domain.Budget{}, b, in.budgets, budgeting.SameScope); ok {
-			if !other.EffectiveFrom.IsZero() && dateutil.DayStart(other.EffectiveFrom).After(in.day) {
-				problems.Add("categories", ProblemStartsLater, other.Name, dateutil.DayStart(other.EffectiveFrom))
-			} else {
-				problems.Add("categories", ProblemDuplicate)
+	if err == nil {
+		b.Period = domain.Period(draft.Period)
+		if b.CategoryID != "" {
+			if other, ok := kernel.Twin(kernel.Budgets, domain.Budget{}, b, in.budgets, budgeting.SameScope); ok {
+				if !other.EffectiveFrom.IsZero() && dateutil.DayStart(other.EffectiveFrom).After(in.day) {
+					problems.Add("categories", ProblemStartsLater, other.Name, dateutil.DayStart(other.EffectiveFrom))
+				} else {
+					problems.Add("categories", ProblemDuplicate)
+				}
 			}
 		}
 	}

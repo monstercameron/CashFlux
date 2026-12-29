@@ -83,3 +83,29 @@ func TestEditBudgetWithDeletedAlsoCategoryFlagsAlso(t *testing.T) {
 		t.Errorf("problems = %+v, want [{Field:also Code:ProblemCategory}]", invalid.Problems)
 	}
 }
+
+func TestAddBudgetWithoutCategoryAndZeroAmountFlagsBoth(t *testing.T) {
+	_, api := household(t)
+	_, err := api.Add(t.Context(), budgets.Draft{
+		ID:      "empty-both",
+		OwnerID: budgets.Shared,
+		Period:  budgets.Monthly,
+		Amount:  usd(0),
+	})
+	var invalid *kernel.InvalidError
+	if !errors.As(err, &invalid) {
+		t.Fatalf("Add without category and zero amount err = %v, want *kernel.InvalidError", err)
+	}
+	var hasCategories, hasAmount bool
+	for _, p := range invalid.Problems {
+		if p.Field == "categories" {
+			hasCategories = true
+		}
+		if p.Field == "amount" {
+			hasAmount = true
+		}
+	}
+	if !hasCategories || !hasAmount {
+		t.Errorf("problems = %+v, want both categories and amount flagged at once", invalid.Problems)
+	}
+}
