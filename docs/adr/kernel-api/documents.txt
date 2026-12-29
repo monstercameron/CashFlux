@@ -36,7 +36,12 @@ const DoubtTransfer
 const DoubtUnreadable
 const Empty
 const Leave
+const MoveFavor
+const MoveOwed
+const MoveToFavor
+const MoveToOwed
 const No
+const NotDebt
 const NoticeBroughtBack
 const NoticeLeftAbove
 const NoticeLeftPages
@@ -120,6 +125,7 @@ const Waiting
 const WentOut
 const Yes
 func (r Review) MoneyBack(e LineEdit) bool
+func (s Sums) DebtMove() DebtMove
 func EarlyReactions() []kernel.Hook
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
@@ -230,6 +236,7 @@ From, Totime.Time
 }
 type ConcernKind string
 type Counts struct{ Lines, New, Here, Left, Need int }
+type DebtMove string
 type Decision struct {
 KindDecisionKind
 TransactionID, AccountIDstring
@@ -532,9 +539,11 @@ type Sums struct {
 Flow
 Others[]Flow
 // Before and After are the balance of the account, After also without what is taken out. For a debt they are
-// what is owed, zero or above, and Owed is true. Nil when the account or its balance is not known.
+// what is owed, zero or above, and Owed is true. When Debt is true and Owed is false they are stated-signed
+// (positive is in your favor, negative is owed). Nil when the account or its balance is not known.
 Before, After*money.Money
 Owedbool
+Debtbool
 }
 type Through = aidesk.Through
 type TookBack struct {

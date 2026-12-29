@@ -52,3 +52,29 @@ func TestZeroAmountShowsSpecificMessage(t *testing.T) {
 	s := open(t, f, "/documents?open=june")
 	s.WaitFor("zero amount wording", func() bool { return containsText(s, "The amount is zero.") })
 }
+
+func TestDebtSumsInFavorAndCrossing(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		before, after int64
+		owed          bool
+		want          string
+	}{
+		{"owed to favor", -200_00, 300_00, false, "You have $300 in your favor instead of owing $200"},
+		{"favor to owed", 300_00, -200_00, false, "You owe $200 instead of having $300 in your favor"},
+		{"favor to favor", 100_00, 300_00, false, "You have $300 in your favor instead of $100"},
+		{"owed to owed", 200_00, 50_00, true, "You owe $50 instead of $200"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before, after := money.New(tc.before, "USD"), money.New(tc.after, "USD")
+			f := &fake{
+				review: func(r documents.Review) documents.Review {
+					r.Sums.Before, r.Sums.After, r.Sums.Owed, r.Sums.Debt = &before, &after, tc.owed, true
+					return r
+				},
+			}
+			s := open(t, f, "/documents?open=june")
+			s.WaitFor(tc.want, func() bool { return containsText(s, tc.want) })
+		})
+	}
+}

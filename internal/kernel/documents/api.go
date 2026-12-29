@@ -347,6 +347,22 @@ type Lines struct{ Need, New, Here, Left []Line }
 // Flow is what comes in and what goes out in one currency. Both are zero or above.
 type Flow struct{ In, Out money.Money }
 
+// DebtMove describes how a debt's balance changes across Before and After.
+type DebtMove string
+
+const (
+	// NotDebt means the account is not a debt or its balances are unknown.
+	NotDebt DebtMove = ""
+	// MoveOwed stays owed (or zero to owed, owed to zero).
+	MoveOwed DebtMove = "owe"
+	// MoveFavor stays in favor (or zero to favor, favor to zero).
+	MoveFavor DebtMove = "favor"
+	// MoveToFavor crosses from owed to in favor.
+	MoveToFavor DebtMove = "toFavor"
+	// MoveToOwed crosses from in favor to owed.
+	MoveToOwed DebtMove = "toOwed"
+)
+
 // Sums are what adding would do, from the new lines alone.
 type Sums struct {
 	// Flow is in the currency of the account, or of the file while the account is not known. Then new lines can be
@@ -354,9 +370,32 @@ type Sums struct {
 	Flow
 	Others []Flow
 	// Before and After are the balance of the account, After also without what is taken out. For a debt they are
-	// what is owed, zero or above, and Owed is true. Nil when the account or its balance is not known.
+	// what is owed, zero or above, and Owed is true. When Debt is true and Owed is false they are stated-signed
+	// (positive is in your favor, negative is owed). Nil when the account or its balance is not known.
 	Before, After *money.Money
 	Owed          bool
+	Debt          bool
+}
+
+// DebtMove says how a debt moves between Before and After.
+func (s Sums) DebtMove() DebtMove {
+	if s.Before == nil || s.After == nil {
+		return NotDebt
+	}
+	if s.Owed {
+		return MoveOwed
+	}
+	if !s.Debt {
+		return NotDebt
+	}
+	switch {
+	case s.Before.IsNegative() && s.After.IsPositive():
+		return MoveToFavor
+	case s.Before.IsPositive() && s.After.IsNegative():
+		return MoveToOwed
+	default:
+		return MoveFavor
+	}
 }
 
 // Check compares all lines that belong to the account with the balances a statement gives.

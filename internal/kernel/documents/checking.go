@@ -279,6 +279,7 @@ func (c compared) sums() Sums {
 		return out
 	}
 	if sign := c.account.InflowSign(); c.account.IsLiability() {
+		out.Debt = true
 		owedBefore, errBefore := before.Mul(-sign)
 		owedAfter, errAfter := after.Mul(-sign)
 		if out.Owed = errBefore == nil && errAfter == nil && !owedBefore.IsNegative() && !owedAfter.IsNegative(); out.Owed {

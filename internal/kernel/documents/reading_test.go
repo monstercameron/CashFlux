@@ -182,7 +182,7 @@ func TestACardWithDebtAboveZero(t *testing.T) {
 	visa.LiabilitySign = domain.LiabilityPositiveOwed
 	kerneltest.Seed(t, h.Fixture, kernel.Accounts, visa)
 	r := h.read("visa", "visa", "06/13/2026,SHOP,-45.99\n06/20/2026,PAYMENT THANK YOU,20.00\n")
-	if r.Lines.New[0].Amount.Amount != -45_99 || !r.Sums.Owed || r.Sums.After.Amount != 25_99 {
+	if r.Lines.New[0].Amount.Amount != -45_99 || !r.Sums.Owed || !r.Sums.Debt || r.Sums.After.Amount != 25_99 {
 		t.Errorf("got %+v", r.Sums)
 	}
 	h.add("visa")
@@ -197,6 +197,39 @@ func TestACardWithDebtAboveZero(t *testing.T) {
 	h.ok(h.s.Categorize(t.Context(), "till", "food", "1.1"))
 	h.decide("till", Decision{Kind: Same}, "1")
 	h.add("till")
+}
+
+func TestDebtSumsCrossingZero(t *testing.T) {
+	t.Run("negative owed crosses to favor", func(t *testing.T) {
+		h := newHome(t)
+		visa := account("visa", "Visa", domain.TypeCreditCard, -200_00)
+		visa.LiabilitySign = domain.LiabilityNegativeOwed
+		kerneltest.Seed(t, h.Fixture, kernel.Accounts, visa)
+		r := h.read("pay", "visa", "06/20/2026,PAYMENT THANK YOU,500.00\n")
+		if !r.Sums.Debt || r.Sums.Owed || r.Sums.DebtMove() != MoveToFavor || r.Sums.Before.Amount != -200_00 || r.Sums.After.Amount != 300_00 {
+			t.Errorf("got %+v move=%q", r.Sums, r.Sums.DebtMove())
+		}
+	})
+	t.Run("positive owed crosses to favor", func(t *testing.T) {
+		h := newHome(t)
+		visa := account("visa", "Visa", domain.TypeCreditCard, 200_00)
+		visa.LiabilitySign = domain.LiabilityPositiveOwed
+		kerneltest.Seed(t, h.Fixture, kernel.Accounts, visa)
+		r := h.read("pay", "visa", "06/20/2026,PAYMENT THANK YOU,500.00\n")
+		if !r.Sums.Debt || r.Sums.Owed || r.Sums.DebtMove() != MoveToFavor || r.Sums.Before.Amount != -200_00 || r.Sums.After.Amount != 300_00 {
+			t.Errorf("got %+v move=%q", r.Sums, r.Sums.DebtMove())
+		}
+	})
+	t.Run("favor crosses to owed", func(t *testing.T) {
+		h := newHome(t)
+		visa := account("visa", "Visa", domain.TypeCreditCard, 300_00)
+		visa.LiabilitySign = domain.LiabilityNegativeOwed
+		kerneltest.Seed(t, h.Fixture, kernel.Accounts, visa)
+		r := h.read("buy", "visa", "06/20/2026,SHOP,-500.00\n")
+		if !r.Sums.Debt || r.Sums.Owed || r.Sums.DebtMove() != MoveToOwed || r.Sums.Before.Amount != 300_00 || r.Sums.After.Amount != -200_00 {
+			t.Errorf("got %+v move=%q", r.Sums, r.Sums.DebtMove())
+		}
+	})
 }
 
 func TestColumnsThatAreNotRecognized(t *testing.T) {

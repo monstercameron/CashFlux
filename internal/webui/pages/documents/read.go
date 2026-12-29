@@ -323,11 +323,11 @@ func balance(ctx context.Context, sums documents.Sums) string {
 	if sums.Before == nil || sums.After == nil {
 		return i18n.T(ctx, "web.documents.sum.unknown")
 	}
-	key := "web.documents.sum.change"
-	if sums.Owed {
-		key = "web.documents.sum.owe"
+	key, before, after := "web.documents.sum.change", *sums.Before, *sums.After
+	if move := sums.DebtMove(); move != documents.NotDebt {
+		key, before, after = "web.documents.sum."+string(move), before.Abs(), after.Abs()
 	}
-	return i18n.T(ctx, key, i18n.Str("before", design.AmountText(*sums.Before)), i18n.Str("after", design.AmountText(*sums.After)))
+	return i18n.T(ctx, key, i18n.Str("before", design.AmountText(before)), i18n.Str("after", design.AmountText(after)))
 }
 
 // check says whether the lines fit the balances of the statement, or offers to enter those.
