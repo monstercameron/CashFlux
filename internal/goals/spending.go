@@ -40,6 +40,9 @@ type Funds struct {
 	// Categories says for goals that the same command changed for which category they paid before it, and
 	// "" for one that paid for none.
 	Categories map[string]string
+	// Merged maps categories that were merged away in this command to the category that took their place.
+	// A purchase whose only change follows Merged enters nothing and leaves every goal as it was.
+	Merged map[string]string
 	// Account says whether an account still exists. What was taken from one that is gone does not come
 	// back, because its money is gone too.
 	Account func(id string) bool
@@ -184,7 +187,7 @@ func (s *spender) unname(id string) {
 
 // spender returns what works on a copy of the goals.
 func (f Funds) spender() *spender {
-	s := &spender{goals: slices.Clone(f.Goals), changed: map[int]bool{}, account: f.Account, rates: f.Rates, categories: f.Categories}
+	s := &spender{goals: slices.Clone(f.Goals), changed: map[int]bool{}, account: f.Account, rates: f.Rates, categories: f.Categories, merged: f.Merged}
 	if !f.Today.IsZero() {
 		s.today = dateutil.CalendarDayUTC(f.Today)
 	}
@@ -261,6 +264,7 @@ type spender struct {
 	goals      []domain.Goal
 	changed    map[int]bool
 	categories map[string]string // of goals before the command, see Funds
+	merged     map[string]string // categories merged away in this command, see Funds
 	account    func(string) bool
 	rates      currency.Rates
 	today      time.Time
@@ -278,8 +282,91 @@ func (s *spender) remembering(id string) []int {
 	return out
 }
 
+// afterMerge returns t with merged categories replaced by their heirs.
+func (s *spender) afterMerge(t *domain.Transaction) *domain.Transaction {
+	if len(s.merged) == 0 {
+		return t
+	}
+	out := *t
+	if to, ok := s.merged[out.CategoryID]; ok {
+		out.CategoryID = to
+	}
+	if len(out.Splits) > 0 {
+		out.Splits = slices.Clone(out.Splits)
+		for i := range out.Splits {
+			if to, ok := s.merged[out.Splits[i].CategoryID]; ok {
+				out.Splits[i].CategoryID = to
+			}
+		}
+	}
+	return &out
+}
+
+// rebaseMerged updates Spent.Basis when a merge combines split lines into one category so that a
+// later Mend (such as Redo or sync) does not mistake the combined total for a new purchase.
+func (s *spender) rebaseMerged(before, after *domain.Transaction) error {
+	for _, i := range s.remembering(before.ID) {
+		g := &s.goals[i]
+		var spentCopy []domain.GoalSpending
+		for j, e := range g.Spent {
+			if e.TransactionID != before.ID || e.Pending || e.Basis == "" {
+				continue
+			}
+			afterCat := s.paidFor(*g, e, after)
+			next, err := basisOf(after, afterCat)
+			if err != nil {
+				return fmt.Errorf("transaction %q: %w", before.ID, err)
+			}
+			if e.Basis == next {
+				continue
+			}
+			matches, err := s.basisMatchesBefore(before, *g, e.Basis, afterCat)
+			if err != nil {
+				return fmt.Errorf("transaction %q: %w", before.ID, err)
+			}
+			if !matches {
+				continue
+			}
+			if spentCopy == nil {
+				spentCopy = slices.Clone(g.Spent)
+			}
+			spentCopy[j].Basis = next
+		}
+		if spentCopy != nil {
+			g.Spent = spentCopy
+			s.changed[i] = true
+		}
+	}
+	return nil
+}
+
+func (s *spender) basisMatchesBefore(before *domain.Transaction, g domain.Goal, basis, afterCat string) (bool, error) {
+	check := func(cat string) (bool, error) {
+		if cat == "" {
+			return false, nil
+		}
+		b, err := basisOf(before, cat)
+		return b == basis, err
+	}
+	if ok, err := check(afterCat); err != nil || ok {
+		return ok, err
+	}
+	if ok, err := check(s.categories[g.ID]); err != nil || ok {
+		return ok, err
+	}
+	for from, to := range s.merged {
+		if to != afterCat {
+			continue
+		}
+		if ok, err := check(from); err != nil || ok {
+			return ok, err
+		}
+	}
+	return false, nil
+}
+
 // sameSpending reports whether a change leaves what a transaction takes from funds as it was, such
-// as a new note, or a date change that does not cross today or move a pending purchase.
+// as a new note, a category merge, or a date change that does not cross today or move a pending purchase.
 func (s *spender) sameSpending(change TransactionChange) (bool, error) {
 	before, after := change.Before, change.After
 	if before == nil || after == nil || before.ID != after.ID {
@@ -291,14 +378,8 @@ func (s *spender) sameSpending(change TransactionChange) (bool, error) {
 	beforeFuture := s.ahead(dateutil.CalendarDayUTC(before.Date))
 	afterFuture := s.ahead(dateutil.CalendarDayUTC(after.Date))
 	dayChanged := beforeFuture != afterFuture || (afterFuture && !dateutil.CalendarDayUTC(before.Date).Equal(dateutil.CalendarDayUTC(after.Date)))
-	categories := map[string]bool{before.CategoryID: true, after.CategoryID: true}
-	for _, t := range []*domain.Transaction{before, after} {
-		for _, line := range t.Splits {
-			categories[line.CategoryID] = true
-		}
-	}
-	same := func(was, is string) (bool, error) {
-		x, errX := spent(before, was)
+	same := func(from *domain.Transaction, was, is string) (bool, error) {
+		x, errX := spent(from, was)
 		y, errY := spent(after, is)
 		if err := errors.Join(errX, errY); err != nil {
 			return false, fmt.Errorf("transaction %q: %w", before.ID, err)
@@ -308,16 +389,33 @@ func (s *spender) sameSpending(change TransactionChange) (bool, error) {
 		}
 		return x.Amount == y.Amount && x.Currency == y.Currency && !dayChanged, nil
 	}
-	all := true
-	for id := range categories {
-		equal, err := same(id, id)
-		if err != nil {
-			return false, err
+	sameAll := func(from *domain.Transaction) (bool, error) {
+		categories := map[string]bool{from.CategoryID: true, after.CategoryID: true}
+		for _, t := range []*domain.Transaction{from, after} {
+			for _, line := range t.Splits {
+				categories[line.CategoryID] = true
+			}
 		}
-		all = all && equal
+		for id := range categories {
+			equal, err := same(from, id, id)
+			if err != nil || !equal {
+				return false, err
+			}
+		}
+		return true, nil
 	}
-	if all || len(s.categories) == 0 {
-		return all, nil
+	if all, err := sameAll(before); err != nil || all {
+		return all, err
+	}
+	if len(s.merged) > 0 {
+		if all, err := sameAll(s.afterMerge(before)); err != nil {
+			return false, err
+		} else if all {
+			return true, s.rebaseMerged(before, after)
+		}
+	}
+	if len(s.categories) == 0 {
+		return false, nil
 	}
 	// Categories that became one take their goals along: nothing changes for a fund that paid for the
 	// purchase before and does so now.
@@ -331,7 +429,7 @@ func (s *spender) sameSpending(change TransactionChange) (bool, error) {
 		if remembers && (was == "" || is == "") {
 			return false, nil
 		}
-		if equal, err := same(was, is); err != nil || !equal {
+		if equal, err := same(before, was, is); err != nil || !equal {
 			return false, err
 		}
 	}

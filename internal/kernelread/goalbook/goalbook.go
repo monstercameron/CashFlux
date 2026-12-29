@@ -222,6 +222,9 @@ func Follow(tx *kernel.Tx) error {
 			return err
 		}
 		funds.Categories = categories
+		if funds.Merged, err = mergedCategories(tx, changes); err != nil {
+			return err
+		}
 		if funds.Goals, err = kernel.List(tx, kernel.Goals); err != nil {
 			return err
 		}
@@ -287,6 +290,42 @@ func Mend(tx *kernel.Tx) error {
 		return err
 	}
 	return save(tx, done)
+}
+
+// mergedCategories returns every category in the changed transactions' previous state that has been
+// merged into another category. A transaction moved by a merge enters nothing, so goals leave it alone.
+func mergedCategories(tx *kernel.Tx, changes []goals.TransactionChange) (map[string]string, error) {
+	var out map[string]string
+	seen := map[string]bool{}
+	check := func(id string) error {
+		if id == "" || seen[id] {
+			return nil
+		}
+		seen[id] = true
+		to, err := kernel.Successor(tx, kernel.Categories.Table(), id)
+		if err != nil || to == "" || to == id {
+			return err
+		}
+		if out == nil {
+			out = map[string]string{}
+		}
+		out[id] = to
+		return nil
+	}
+	for _, c := range changes {
+		if c.Before == nil || c.After == nil {
+			continue
+		}
+		if err := check(c.Before.CategoryID); err != nil {
+			return nil, err
+		}
+		for _, line := range c.Before.Splits {
+			if err := check(line.CategoryID); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return out, nil
 }
 
 // await makes goals wait for the purchases ahead of the category they pay for now.

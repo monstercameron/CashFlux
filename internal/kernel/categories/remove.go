@@ -107,5 +107,17 @@ func Forget(tx *kernel.Tx, id, to, parent string) error {
 	if err != nil {
 		return err
 	}
-	return save(tx, writes)
+	if err := save(tx, writes); err != nil {
+		return err
+	}
+	if to != "" && b.exists(to) {
+		succ, err := kernel.Successor(tx, kernel.Categories.Table(), id)
+		if err != nil {
+			return err
+		}
+		if succ != to {
+			return recordCategoryMerge(tx, id, to)
+		}
+	}
+	return nil
 }
