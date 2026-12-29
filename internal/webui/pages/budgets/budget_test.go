@@ -339,6 +339,7 @@ func TestViewersReadABudget(t *testing.T) {
 	}
 	s = open(t, app, api, "/budgets?edit=food")
 	s.WaitFor("the page", has(s, "Every budget is on track"))
+	s.WaitFor("viewer refusal notice", has(s, "records, but not change them"))
 	if !closed(s)() {
 		t.Error("a form opened")
 	}

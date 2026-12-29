@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
@@ -92,10 +93,17 @@ func (p *plan) follow(ctx context.Context) rx.Getter[record] {
 // second has loaded.
 func (p *plan) drawer(ctx context.Context) h.Node {
 	rt := design.Use(ctx)
-	keptForm := ""
+	keptForm, warned := "", ""
 	closeClean := func(now panel) {
 		rx.After(ctx, 0, func() {
 			if cur := p.asked(rx.Untracked()).panel; cur == now && !p.canEdit() && !rt.Unsaved() {
+				if warned != now.key() {
+					warned = now.key()
+					rt.Toasts.Show(widgets.Toast{ID: "view-only", Text: kit.Fn(func(t *rx.Track) string {
+						design.Tongue(ctx)(t)
+						return rt.Problem(kernel.ErrForbidden)
+					})})
+				}
 				p.close()
 			}
 		})
