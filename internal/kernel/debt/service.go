@@ -76,10 +76,15 @@ func (s service) SetPlan(ctx context.Context, edit PlanEdit) (kernel.Receipt, er
 		if err != nil {
 			return err
 		}
+		var problems kernel.Problems
 		if extra := edit.Extra; extra.Amount < 0 || extra.Amount > mostExtra || extra.Currency != household.BaseCurrency {
-			var problems kernel.Problems
 			problems.Add("extra", ProblemExtra)
-			return problems.Err()
+		}
+		if edit.By != "" && edit.By != ByRate && edit.By != ByBalance {
+			problems.Add("by", ProblemExtra)
+		}
+		if err := problems.Err(); err != nil {
+			return err
 		}
 		saved, err := kernelread.ReadDebtPlan(tx)
 		if err != nil {

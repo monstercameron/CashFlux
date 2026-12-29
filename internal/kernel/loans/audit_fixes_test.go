@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/loans"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 func TestFutureStartingLoanIsNotPaidOff(t *testing.T) {
@@ -111,5 +112,33 @@ func TestLoansPageMarksMinInt64BalanceUnknown(t *testing.T) {
 		if len(got.Loans) != 1 || got.Loans[0].State != loans.Unknown {
 			t.Errorf("Page(%+v) Loans = %+v, want 1 loan with State=unknown", view, got.Loans)
 		}
+	}
+}
+
+func TestSetTermsRejectsUnknownRateKindAndCrossCurrencyIncludes(t *testing.T) {
+	fresh := with(carLoan(), func(a *domain.Account) { a.ID = "fresh" })
+	_, api := service(t, fresh)
+	form, err := api.Form(t.Context(), "fresh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Unknown RateKind must be rejected even with no booked interest.
+	_, err = api.SetTerms(t.Context(), loans.Edit{
+		Terms: loans.Terms{AccountID: "fresh", Rate: percent(t, 7), RateKind: loans.RateKind("garbage")},
+		Stamp: form.Stamp,
+	})
+	var inv *kernel.InvalidError
+	if !errors.As(err, &inv) || len(inv.Problems) != 1 || inv.Problems[0].Field != "rateKind" || inv.Problems[0].Code != loans.ProblemRateKind {
+		t.Fatalf("SetTerms(garbage RateKind) err = %v, want InvalidError(rateKind, %s)", err, loans.ProblemRateKind)
+	}
+	// Wrong-currency Payment must not falsely flag valid USD Includes.
+	eurPay := money.New(10_00, "EUR")
+	usdInc := usd(50_00)
+	_, err = api.SetTerms(t.Context(), loans.Edit{
+		Terms: loans.Terms{AccountID: "fresh", Payment: &eurPay, Includes: &usdInc},
+		Stamp: form.Stamp,
+	})
+	if !errors.As(err, &inv) || len(inv.Problems) != 1 || inv.Problems[0].Field != "payment" || inv.Problems[0].Code != loans.ProblemCurrency {
+		t.Fatalf("SetTerms(EUR payment, USD includes) err = %v, want only payment currency error", err)
 	}
 }

@@ -5,6 +5,7 @@ package debt_test
 import (
 	"errors"
 	"math"
+	"reflect"
 	"testing"
 	"time"
 
@@ -183,5 +184,21 @@ func TestCombineAndEstimateRejectOversizedAmounts(t *testing.T) {
 		if !errors.As(err, &inv) || len(inv.Problems) == 0 || inv.Problems[0].Field != single.field || inv.Problems[0].Code != single.code {
 			t.Errorf("Estimate(%s): got %v, want InvalidError(%s, %s)", name, err, single.field, single.code)
 		}
+	}
+}
+
+func TestSetPlanRejectsUnknownOrder(t *testing.T) {
+	f, api := household(t, visa(), store())
+	before := f.Store.Dump()
+	edit := page(t, api, debt.View{}).Plan.Edit
+	edit.Extra = usd(50_00)
+	edit.By = debt.Order("garbage")
+	_, err := api.SetPlan(t.Context(), edit)
+	var inv *kernel.InvalidError
+	if !errors.As(err, &inv) || len(inv.Problems) != 1 || inv.Problems[0].Field != "by" {
+		t.Fatalf("SetPlan(garbage) err = %v, want InvalidError on field 'by'", err)
+	}
+	if !reflect.DeepEqual(before, f.Store.Dump()) {
+		t.Fatal("refused SetPlan modified store")
 	}
 }

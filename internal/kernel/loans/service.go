@@ -229,11 +229,16 @@ func (t Terms) apply(account *domain.Account, today time.Time, hasBooked bool) (
 	}
 	prior := *account
 	next := *account
+	if t.RateKind != RateUnchosen && t.RateKind != RateWasWrong && t.RateKind != RateChanged {
+		problems.Add("rateKind", ProblemRateKind)
+	}
 	rateChanged := false
 	if rateValid {
 		var needChoice, needRate bool
 		rateChanged, needChoice, needRate = repay.ApplyRate(prior, &next, rate, repay.RateKind(t.RateKind), t.RateFrom, today, hasBooked)
-		if needChoice {
+		if needChoice && t.RateKind != RateUnchosen {
+			// Already added above when invalid; avoid duplicate rateKind entries.
+		} else if needChoice {
 			problems.Add("rateKind", ProblemRateKind)
 		}
 		if needRate {
@@ -241,8 +246,10 @@ func (t Terms) apply(account *domain.Account, today time.Time, hasBooked bool) (
 		}
 	}
 	payment := money.Money{}
+	paymentOwn := false
 	if t.Payment != nil {
-		if payment = *t.Payment; own("payment", t.Payment) {
+		if own("payment", t.Payment) {
+			payment, paymentOwn = *t.Payment, true
 			if payment.Amount <= 0 {
 				problems.Add("payment", ProblemPayment)
 			} else if payment.ExceedsMax() {
@@ -256,7 +263,7 @@ func (t Terms) apply(account *domain.Account, today time.Time, hasBooked bool) (
 			problems.Add("includes", ProblemIncludes)
 		case t.Includes.ExceedsMax():
 			problems.Add("includes", ProblemTooLarge)
-		case t.Includes.Amount >= payment.Amount:
+		case (t.Payment == nil || paymentOwn) && t.Includes.Amount >= payment.Amount:
 			problems.Add("includes", ProblemIncludes)
 		}
 	}

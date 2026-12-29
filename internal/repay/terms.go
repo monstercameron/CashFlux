@@ -101,6 +101,9 @@ func ApplyRate(prior domain.Account, account *domain.Account, rate *float64, kin
 			_, _, rateChanged = domain.FirstRateDiffDay(prior, prior.WithCorrectedRate(rate))
 		}
 	}
+	if kind != RateUnchosen && kind != RateWasWrong && kind != RateChanged {
+		return false, true, false
+	}
 	if !rateChanged {
 		return false, false, false
 	}
