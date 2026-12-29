@@ -83,7 +83,9 @@ func claim(tx *kernel.Tx, item domain.Recurring, transactionIDs []string) error 
 		if err != nil {
 			return err
 		}
-		if !exists || known.Taken[id] || (!canPay(t) && !canPayFromTransfer(t)) {
+		isPay := (item.Amount.IsNegative() && (canPay(t) || canPayFromTransfer(t))) ||
+			(item.Amount.IsPositive() && t.Amount.IsPositive() && !t.IsTransfer() && !t.OnlyCorrects() && t.Source != domain.TxnSourceRecurring)
+		if !exists || known.Taken[id] || !isPay {
 			continue
 		}
 		due := nearestDue(item, dateutil.CalendarDayUTC(t.Date))
