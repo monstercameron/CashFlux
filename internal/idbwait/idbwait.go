@@ -70,6 +70,9 @@ func Open(ctx context.Context, name string, version int, store string) (db js.Va
 	if err != nil {
 		return js.Value{}, err
 	}
+	if !req.Truthy() {
+		return js.Value{}, ErrUnavailable
+	}
 	type result struct {
 		db  js.Value
 		err error
@@ -220,34 +223,60 @@ func Transaction(ctx context.Context, opts TxOpts, work func(tx *Tx)) (err error
 	}
 	var callbacks []js.Func
 	var handedOff bool
+	var releaseOnce sync.Once
 	releaseAll := func() {
-		for _, fn := range callbacks {
-			fn.Release()
-		}
-		finishDone()
+		releaseOnce.Do(func() {
+			for _, fn := range callbacks {
+				fn.Release()
+			}
+			finishDone()
+		})
 	}
+	var raw js.Value
+	var state atomic.Int32
+	done, txDone := make(chan error, 1), make(chan struct{})
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			err = mapErr(js.Undefined(), recovered, "panic")
+			state.Store(txTimedOut)
+			if raw.Truthy() {
+				func() { defer func() { _ = recover() }(); raw.Call("abort") }()
+			}
+			if len(callbacks) > 0 {
+				select {
+				case <-txDone:
+				default:
+					handedOff = true
+					go func() { <-txDone; releaseAll() }()
+				}
+			}
 		}
 		if !handedOff {
 			releaseAll()
 		}
 	}()
-	raw := openTx(opts)
-	done, txDone := make(chan error, 1), make(chan struct{})
+	raw = openTx(opts)
+	store := raw.Call("objectStore", opts.Store)
+	retain := func(fn js.Func) { callbacks = append(callbacks, fn) }
+	fail, settle := bindTxEvents(raw, opts, mapErr, retain, done, txDone)
+	tx := &Tx{Raw: raw, Store: store, mode: opts.Mode, waitCommit: opts.WaitCommit,
+		state: &state, Retain: retain, Fail: fail, settle: settle, mapErr: mapErr}
+	work(tx)
+	err, handedOff = waitTx(ctx, opts, tx, &state, done, txDone, releaseAll)
+	return err
+}
+
+func bindTxEvents(raw js.Value, opts TxOpts, mapErr func(js.Value, any, string) error, retain func(js.Func), done chan<- error, txDone chan struct{}) (fail, settle func(error)) {
 	var once, doneOnce sync.Once
-	settle := func(e error) { once.Do(func() { done <- e }) }
+	settle = func(e error) { once.Do(func() { done <- e }) }
 	finishTx := func() { doneOnce.Do(func() { close(txDone) }) }
-	var state atomic.Int32
 	var failure error
 	var reqErr js.Value
-	fail := func(e error) {
+	fail = func(e error) {
 		if failure == nil && e != nil {
 			failure = e
 		}
 	}
-	retain := func(fn js.Func) { callbacks = append(callbacks, fn) }
 	bind := func(event string, fn func(js.Value, []js.Value) any) {
 		f := js.FuncOf(fn)
 		retain(f)
@@ -272,11 +301,7 @@ func Transaction(ctx context.Context, opts TxOpts, work func(tx *Tx)) (err error
 		settle(mapErr(txCause(raw, reqErr), nil, "abort"))
 		return nil
 	})
-	tx := &Tx{Raw: raw, Store: raw.Call("objectStore", opts.Store), mode: opts.Mode, waitCommit: opts.WaitCommit,
-		state: &state, Retain: retain, Fail: fail, settle: settle, mapErr: mapErr}
-	work(tx)
-	err, handedOff = waitTx(ctx, opts, tx, &state, done, txDone, releaseAll)
-	return err
+	return fail, settle
 }
 
 func openTx(opts TxOpts) js.Value {
@@ -314,10 +339,10 @@ func waitTx(ctx context.Context, opts TxOpts, tx *Tx, state *atomic.Int32, done 
 		}
 		state.Store(txTimedOut)
 		err := fmt.Errorf("idbwait: transaction timed out: %w", ctx.Err())
+		tx.Abort()
 		if opts.OnTimeout != nil {
 			opts.OnTimeout(err)
 		}
-		tx.Abort()
 		go func() { <-txDone; releaseAll() }()
 		return err, true
 	}
