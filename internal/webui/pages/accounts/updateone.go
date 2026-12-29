@@ -5,6 +5,7 @@ package accounts
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -83,7 +84,8 @@ func (p *page) updateOne(ctx context.Context, check accounts.Check, seen *rx.Sig
 		return accounts.BalanceUpdate{Target: q.amount, Owed: debt && q.way == owedWay, Day: q.day, Description: i18n.T(ctx, "web.accounts.check.entry")}
 	}
 	entry := kernel.NewID()
-	current, rawBad := rx.New(question{}), rx.New(false)
+	// unread is set while a field holds something that is no amount or no day, or no day at all.
+	current, unread := rx.New(question{}), rx.New(false)
 	answered := design.ReadBy(ctx, current.Get, func(ctx context.Context, asked question) (reply, error) {
 		if asked == (question{}) {
 			return reply{}, nil
@@ -98,7 +100,7 @@ func (p *page) updateOne(ctx context.Context, check accounts.Check, seen *rx.Sig
 	// answer is nil while the kernel has not answered what the form says now, so that no figure on
 	// the screen belongs to something else.
 	answer := func(t *rx.Track) *accounts.Balance {
-		if rawBad.Get(t) {
+		if unread.Get(t) {
 			return nil
 		}
 		if now, ok := answered.Get(t); ok && now.asked == current.Get(t) {
@@ -109,11 +111,11 @@ func (p *page) updateOne(ctx context.Context, check accounts.Check, seen *rx.Sig
 	start := reading{Way: owedWord(check), Day: design.Today(ctx)}
 	// Without an amount the balance on the screen is confirmed. That is the one of today, so another day needs its own.
 	confirms := func(r reading) bool { return r.Amount == nil && r.Day.Equal(start.Day) }
-	right := rx.New(true)
+	unchanged := rx.New(true)
 	return design.Editor(ctx, design.EditorOpts[reading]{
 		Initial: start, Close: p.back,
 		SaveLabel: kit.Fn(func(t *rx.Track) string {
-			if right.Get(t) {
+			if unchanged.Get(t) && !unread.Get(t) {
 				return i18n.T(ctx, "web.accounts.check.right")
 			}
 			return i18n.T(ctx, "web.accounts.check.save")
@@ -146,12 +148,12 @@ func (p *page) updateOne(ctx context.Context, check accounts.Check, seen *rx.Sig
 			rx.WatchSync(ctx, func(t *rx.Track) {
 				now := m.Value(t)
 				current.Set(now.question())
-				right.Set(confirms(now))
+				unchanged.Set(confirms(now))
 			})
-			balance := fields[0]
 			rx.WatchSync(ctx, func(t *rx.Track) {
-				text := balance.Binding.Value.Get(t)
-				rawBad.Set(text != "" && !balance.Validate(text, nil).Zero())
+				unread.Set(slices.ContainsFunc(fields, func(f widgets.FormField[reading]) bool {
+					return f.Validate != nil && !f.Validate(f.Binding.Value.Get(t), nil).Zero()
+				}))
 			})
 		},
 	})
@@ -189,7 +191,7 @@ func (p *page) readingFields(ctx context.Context, m *validate.TypedForm[reading]
 			func(r reading) string { return r.Way }, func(r *reading, v string) { r.Way = v }, ways()))
 	}
 	return append(out,
-		design.DayInput(m, widgets.Field{Name: "day", Label: kit.Msg("web.accounts.check.day")},
+		design.DayInput(m, widgets.Field{Name: "day", Label: kit.Msg("web.accounts.check.day"), Validate: someDay},
 			func(r reading) time.Time { return r.Day }, func(r *reading, v time.Time) { r.Day = v }),
 		preview[reading]("correction", func(t *rx.Track) string {
 			if change := answer(t); change != nil {
@@ -197,6 +199,14 @@ func (p *page) readingFields(ctx context.Context, m *validate.TypedForm[reading]
 			}
 			return ""
 		}))
+}
+
+// someDay refuses a day that was emptied: the balance of no day would be taken for the one of today.
+func someDay(text string, _ func(string) string) kit.Text {
+	if text == "" {
+		return kit.Msg("web.accounts.check.noDay")
+	}
+	return kit.Text{}
 }
 
 // corrects says what a reading changes. The balance on the screen is the one of today, so for an earlier day it also

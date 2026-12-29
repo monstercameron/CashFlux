@@ -19,6 +19,7 @@ var updateCopy = i18n.Catalog{
 		"web.accounts.check.owe":           "You owe",
 		"web.accounts.check.favor":         "In your favor",
 		"web.accounts.check.day":           "On",
+		"web.accounts.check.noDay":         "Choose the day this balance is for.",
 		"web.accounts.check.save":          "Save",
 		"web.accounts.check.saveOf":        "Save {account}",
 		"web.accounts.check.right":         "Still right",

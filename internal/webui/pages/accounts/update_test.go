@@ -78,6 +78,25 @@ func TestAnotherDayNeedsItsBalance(t *testing.T) {
 	s.WaitFor("the button", has(s, "Still right"))
 }
 
+// The button said "Still right" while the field held text that is no amount, and a day that was emptied counted as today.
+func TestTheButtonOfABalanceSaysWhatItDoes(t *testing.T) {
+	app, api := household(t, old(checking()))
+	s := open(t, app, api, "/accounts?confirm=checking")
+	enter(s, "Balance of Everyday Checking", "abc")
+	s.WaitFor("the button", lacks(s, "Still right"))
+	enter(s, "Balance of Everyday Checking", "")
+	s.WaitFor("the button", has(s, "Still right"))
+
+	enter(s, "Balance of Everyday Checking", "2,500")
+	s.Field("On").Change("")
+	s.WaitFor("no word about today", lacks(s, "than CashFlux had"))
+	s.PressInDrawer("Save")
+	s.WaitFor("the refusal", has(s, "Choose the day this balance is for."))
+	if got := today(t, api, "checking"); got != usd(2_431_18) {
+		t.Errorf("the account holds %v", got)
+	}
+}
+
 func TestUpdateBalancesInARound(t *testing.T) {
 	app, api := household(t, old(checking()), savings(), old(sapphire()))
 	s := open(t, app, api, "/accounts?open=confirm")

@@ -130,6 +130,7 @@
 		"web.accounts.check.more.debt": "Debes {amount} más de lo que tenía CashFlux. Se añade una corrección.",
 		"web.accounts.check.never": "{amount}, sin confirmar",
 		"web.accounts.check.none": "Todos los saldos se confirmaron hace poco. Aun así puedes cambiar alguno.",
+		"web.accounts.check.noDay": "Elige el día de este saldo.",
 		"web.accounts.check.now": "{account}: ahora {amount}",
 		"web.accounts.check.now.owing": "{account}: ahora debes {amount}",
 		"web.accounts.check.owe": "Debes",
