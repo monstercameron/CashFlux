@@ -4,6 +4,7 @@ package accounts
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -51,8 +52,10 @@ func (p *page) account(ctx context.Context) h.Node {
 	now := func(t *rx.Track) accounts.Details { return open(t).details }
 	return h.Key(func(t *rx.Track) buttons { return p.buttons(t, now(t)) }, func(ctx context.Context, can buttons) h.Node {
 		o := design.RecordOpts{
-			Answer:    func(t *rx.Track) []design.Sentence { return p.standingOf(ctx, t, now(t)) },
-			Attention: func(t *rx.Track) []design.Attention { return p.accountAlerts(ctx, can, now(t)) },
+			Answer: func(t *rx.Track) []design.Sentence { return p.standingOf(ctx, t, now(t)) },
+			Attention: func(t *rx.Track) []design.Attention {
+				return append(p.debtDoubt(ctx, t, can.id), p.accountAlerts(ctx, can, now(t))...)
+			},
 			Sections: []design.Section{
 				section("soon", func(t *rx.Track) bool { return len(now(t).Soon) > 0 }, func(ctx context.Context) h.Node { return p.soon(ctx, now) }),
 				section("course", nil, func(ctx context.Context) h.Node { return p.course(ctx, now) }),
@@ -85,6 +88,19 @@ func (p *page) accountAlerts(ctx context.Context, can buttons, d accounts.Detail
 		out[i].ID, out[i].Action.ID = "drawer-"+out[i].ID, "drawer-"+out[i].Action.ID
 	}
 	return out
+}
+
+// debtDoubt asks in the drawer of an old debt what the page asks about it, so that the amount does not look certain.
+func (p *page) debtDoubt(ctx context.Context, t *rx.Track, accountID string) []design.Attention {
+	s, _ := p.data.Get(t)
+	i := slices.IndexFunc(s.debts, func(row accounts.DebtRepairRow) bool { return row.AccountID == accountID })
+	if i < 0 {
+		return nil
+	}
+	doubt := debtNeed(ctx, s.debts[i:i+1], s.CanEdit)
+	doubt.ID, doubt.Action.ID, doubt.Action.Href = "drawer-"+doubt.ID, "drawer-"+doubt.Action.ID, ""
+	doubt.Action.OnClick = func() { p.open(panel{verb: settleVerb, id: accountID}) }
+	return []design.Attention{*doubt}
 }
 
 // today is the household's day.
