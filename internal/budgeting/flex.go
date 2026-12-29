@@ -17,37 +17,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
-// DefaultCategoryClass derives the seed classification for a category from the
-// recurring cash flows that map to it (BG2's default heuristic). It is used to
-// pre-fill the one-time assignment sheet; the stored domain.Category.CategoryClass
-// (read via Category.ClassOf) is the source of truth once the user has chosen.
-//
-//   - A category with a SMOOTHED recurring (annual/quarterly, XC3) seeds as
-//     non-monthly — the cost is irregular and set aside over time.
-//   - A category with any other recurring seeds as fixed — an expected commitment.
-//   - A category with no recurring mapping seeds as flex (day-to-day discretionary).
-//
-// Income categories always seed as flex (they are not spending to manage).
-func DefaultCategoryClass(cat domain.Category, recurrings []domain.Recurring) domain.CategoryClass {
-	if cat.Kind == domain.KindIncome {
-		return domain.ClassFlex
-	}
-	fixed := false
-	for _, r := range recurrings {
-		if r.CategoryID != cat.ID {
-			continue
-		}
-		if r.Smooths() {
-			return domain.ClassNonMonthly
-		}
-		fixed = true
-	}
-	if fixed {
-		return domain.ClassFixed
-	}
-	return domain.ClassFlex
-}
-
 // FixedRow is one fixed-commitment category's expected-vs-actual checkoff for a
 // flex-budgeting period. It composes recurring occurrences (the expected charge)
 // with posted spending (the actual), so the row can render "paid / unpaid".
@@ -112,18 +81,6 @@ type FlexView struct {
 	Fixed []FixedRow
 	// NonMonthly lists each irregular-cost category's set-aside, name-sorted.
 	NonMonthly []NonMonthlyRow
-}
-
-// EvaluateFlex builds the FlexView for [start, end) from the classified categories,
-// the period's transactions, and the recurring schedule. Each expense category keeps
-// its effective stored class: flex spending pools into
-// one number, fixed categories become expected-vs-actual checkoffs composed with
-// recurring occurrences, and non-monthly categories show their smoothed accrual.
-// flexTarget is the single flex number (minor units) in the base currency.
-// It counts all the days it is given: the caller passes CountedUntil as the end. What has no exchange rate is
-// left out of an amount and its currency is named with it.
-func EvaluateFlex(cats []domain.Category, ledger NettedLedger, recurrings []domain.Recurring, flexTarget int64, rates currency.Rates, start, end time.Time) (FlexView, error) {
-	return FlexInput{Categories: cats, Ledger: ledger, Recurring: recurrings, Target: flexTarget, Rates: rates, Start: start, End: end}.Evaluate()
 }
 
 // FlexInput is what the flex method is worked out from, for the days from Start to before End.

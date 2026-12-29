@@ -3,47 +3,10 @@
 package budgeting
 
 import (
-	"reflect"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
-
-func TestScopeOfIncludesDescendants(t *testing.T) {
-	b := domain.Budget{ID: "b1", CategoryID: "transport"}
-	desc := map[string]bool{"transport": true, "gas": true, "autoloan": true}
-
-	got := ScopeOf(b, desc)
-	want := []string{"autoloan", "gas", "transport"}
-	if !reflect.DeepEqual(got.CategoryIDs, want) {
-		t.Errorf("CategoryIDs = %v, want %v", got.CategoryIDs, want)
-	}
-	if !got.HasDescendants(b) {
-		t.Error("HasDescendants = false, want true (gas and autoloan are past the tracked set)")
-	}
-}
-
-func TestScopeOfMultiCategoryAndTags(t *testing.T) {
-	b := domain.Budget{
-		ID: "b1", CategoryID: "travel",
-		CategoryIDs: []string{"travel", "dining"},
-		TrackedTags: []string{"vacation"},
-	}
-	got := ScopeOf(b, map[string]bool{"travel": true, "dining": true})
-
-	if want := []string{"dining", "travel"}; !reflect.DeepEqual(got.CategoryIDs, want) {
-		t.Errorf("CategoryIDs = %v, want %v", got.CategoryIDs, want)
-	}
-	if want := []string{"vacation"}; !reflect.DeepEqual(got.Tags, want) {
-		t.Errorf("Tags = %v, want %v", got.Tags, want)
-	}
-	if got.HasDescendants(b) {
-		t.Error("HasDescendants = true, want false — the scope is exactly the tracked categories")
-	}
-	if got.IsEmpty() {
-		t.Error("IsEmpty = true for a scope with categories and a tag")
-	}
-}
 
 func TestScopeOfEmptyBudget(t *testing.T) {
 	got := ScopeOf(domain.Budget{ID: "b1"}, nil)

@@ -265,15 +265,3 @@ func Transfer(from, to domain.Budget, amt money.Money, allowNegativeSource bool)
 		ToLimitAfter:    newTo,
 	}, nil
 }
-
-// CoverAmount returns how much must move into a budget to clear an overspend: the
-// shortfall by which spent exceeds the limit, or zero when the budget is within
-// its limit. It is the natural default amount for a "cover the full $X over"
-// one-tap action. It reads Status.Remaining (limit minus spent, in the budget's
-// normalized currency), so it is correct even when the raw limit currency is empty.
-func CoverAmount(status Status) money.Money {
-	if !status.Remaining.IsNegative() {
-		return money.Zero(status.Remaining.Currency)
-	}
-	return status.Remaining.Neg()
-}

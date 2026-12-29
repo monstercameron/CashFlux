@@ -27,8 +27,6 @@ var openHousehold = []string{"Decimals", "MinorFromMajor", "MinorFromMajorChecke
 // household and do nothing else with it.
 var onlyShown = []string{
 	"internal/budgetview.FormatMoney",
-	"internal/budgetview.PresentAnnualScenario",
-	"internal/budgetview.PresentTrackRow",
 	"internal/budgetview/recurring.formatMoney",
 }
 

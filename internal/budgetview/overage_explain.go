@@ -9,7 +9,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // OverageContributor is one ranked line explaining why the month's total
@@ -196,51 +195,4 @@ func WindowAttributedSpendByBudget(ledger budgeting.NettedLedger, categories []d
 		}
 	}
 	return spent
-}
-
-// BuildMonthlyOverageBreakdown explains the exact net monthly overage shown on
-// the Budgets headline (#167), using the same calendar-month spending population
-// (single-counted across overlapping budgets) and monthly-equivalent plans.
-func BuildMonthlyOverageBreakdown(in MonthlyOverageInput) OverageBreakdown {
-	base := in.Base
-	if base == "" {
-		base = in.Rates.Base
-	}
-	plans := WindowMonthlyPlanByBudget(in.Statuses, in.Start, in.End, in.Rates)
-	spentByBudget := WindowAttributedSpendByBudget(in.Ledger, in.Categories, in.Statuses, in.Start, in.End, in.Now, in.Rates, base)
-
-	budgets := make([]domain.Budget, 0, len(in.Statuses))
-	normalizedStatuses := make([]budgeting.Status, 0, len(in.Statuses))
-	nativeByID := make(map[string]budgeting.Status, len(in.Statuses))
-	for _, s := range in.Statuses {
-		if s.Error != nil || s.Budget.IsSaving() {
-			continue
-		}
-		nativeByID[s.Budget.ID] = s
-		budgets = append(budgets, s.Budget)
-		st := s
-		st.Limit = money.New(plans[s.Budget.ID], base)
-		st.Spent = money.New(spentByBudget[s.Budget.ID], base)
-		normalizedStatuses = append(normalizedStatuses, st)
-	}
-	var unbudgeted budgeting.Unbudgeted
-	if in.Now.IsZero() || !in.Now.Before(in.Start) {
-		unbEnd := budgeting.CountedUntil(in.Start, in.End, in.Now)
-		if u, err := budgeting.ComputeUnbudgeted(budgets, in.Categories, in.Ledger, in.Start, unbEnd, in.Rates); err == nil {
-			unbudgeted = u
-		}
-	}
-	out := BuildOverageBreakdown(normalizedStatuses, unbudgeted, in.CatNames, base)
-	attachNative := func(items []OverageContributor) {
-		for i := range items {
-			if orig, ok := nativeByID[items[i].BudgetID]; ok {
-				items[i].Period = orig.Budget.Period
-				items[i].NativeSpentMinor = orig.Spent.Amount
-				items[i].NativePlanMinor = orig.Limit.Amount
-			}
-		}
-	}
-	attachNative(out.OverItems)
-	attachNative(out.UnderItems)
-	return out
 }

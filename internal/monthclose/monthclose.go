@@ -146,37 +146,6 @@ func Build(statuses []budgeting.Status, nameOf func(domain.Budget) string, expec
 	return s
 }
 
-// PeriodUnit returns the plain-English singular noun for a budget's cadence.
-func PeriodUnit(p domain.Period) string {
-	switch p {
-	case domain.PeriodWeekly:
-		return "week"
-	case domain.PeriodBiweekly, domain.PeriodSemimonthly:
-		return "paycheck"
-	case domain.PeriodQuarterly:
-		return "quarter"
-	case domain.PeriodYearly:
-		return "year"
-	default:
-		return "month"
-	}
-}
-
-// UncoveredOverageKey returns the i18n key describing what happens to this
-// budget's next period if its overage is left uncovered (#129).
-func UncoveredOverageKey(item Item, periodEnded bool) string {
-	switch {
-	case item.Rollover && !periodEnded:
-		return "monthclose.overOutcomeRolloverLive"
-	case item.Rollover && periodEnded:
-		return "monthclose.overOutcomeRolloverEnded"
-	case !periodEnded:
-		return "monthclose.overOutcomeResetLive"
-	default:
-		return "monthclose.overOutcomeResetEnded"
-	}
-}
-
 // Over-assignment resolution kinds, in the order they should be offered.
 const (
 	// ResolveReduce trims another category's limit to make the plan fit.
@@ -206,26 +175,6 @@ func Resolutions(s Summary) []string {
 		out = append(out, ResolveRollover)
 	}
 	return append(out, ResolveDefer)
-}
-
-// CarryTargets resolves the (source, target) period starts CopyBoosts should use
-// when carrying one-time top-ups forward from the period being reviewed.
-//
-// The direction matters and used to be wrong. The caller derived (last, this) —
-// carry the PREVIOUS period's top-ups into the CURRENT one — which is coherent
-// only if the flow is opened at the start of a period. It is not: the offer
-// appears in a period's final days, or on one that has already closed. Reviewing
-// August on the 31st therefore wrote July's top-ups into August, a period with
-// nothing left to spend them in; reviewing a closed August from September did
-// the same, because the anchor falls back to the window's start either way. The
-// step could not land usefully in the window it is offered (Cam, 2026-08-31).
-//
-// Carrying forward is the only direction that makes sense at a period's end, so source is the last period that ended in
-// the month of ref, and target the one after it. It is not the period with the first day of the month: that is the first
-// of several weeks, or a quarter that goes on for months. Both are zero when no period ended in the month, and nothing is
-// carried then.
-func CarryTargets(p domain.Period, ref time.Time, weekStart time.Weekday) (source, target time.Time) {
-	return CarryTargetsAnchored(domain.Budget{Period: p}, ref, weekStart, time.Time{})
 }
 
 // CarryTargetsAnchored is CarryTargets for a budget on a grid that includes the configured biweekly pay-cycle anchor.

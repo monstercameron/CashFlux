@@ -1,9 +1,7 @@
 package budgetview
 
 import (
-	"github.com/monstercameron/CashFlux/internal/domain"
 	"testing"
-	"time"
 )
 
 func TestMarkerTransitions(t *testing.T) {
@@ -66,26 +64,5 @@ func TestMarkerTransitions(t *testing.T) {
 	}
 	if got := s.Next(MarkerEnter); !got.Open || got.Closing {
 		t.Fatal(got)
-	}
-}
-
-func TestPeriodKeyStart(t *testing.T) {
-	west := time.FixedZone("west", -8*3600)
-	for _, tc := range []struct {
-		period           domain.Period
-		ref, anchor, now time.Time
-		week             time.Weekday
-		want             time.Time
-	}{
-		{domain.PeriodMonthly, time.Date(2024, 2, 29, 23, 30, 0, 0, west), time.Time{}, time.Time{}, time.Monday, day(2024, 2, 1)},
-		{domain.PeriodWeekly, day(2026, 10, 19), time.Time{}, time.Time{}, time.Sunday, day(2026, 10, 18)},
-		{domain.PeriodWeekly, day(2026, 10, 19), time.Time{}, time.Time{}, time.Monday, day(2026, 10, 19)},
-		{domain.PeriodMonthly, time.Time{}, time.Time{}, day(2026, 10, 19), time.Monday, day(2026, 10, 1)},
-		{domain.PeriodBiweekly, day(2026, 10, 20), day(2026, 10, 5), time.Time{}, time.Monday, day(2026, 10, 19)},
-		{domain.PeriodYearly, day(10000, 2, 1), time.Time{}, time.Time{}, time.Monday, day(10000, 1, 1)},
-	} {
-		if got := PeriodKeyStart(tc.period, tc.ref, tc.anchor, tc.now, tc.week); !got.Equal(tc.want) || got.Location() != time.UTC {
-			t.Fatal(tc, got)
-		}
 	}
 }

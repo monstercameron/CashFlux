@@ -9,13 +9,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
-// PreviousPeriodRange returns the budget period immediately before the period
-// containing ref. It keeps rollover UI and tests on the same period math as
-// Evaluate/EnvelopeAvailable.
-func PreviousPeriodRange(period domain.Period, ref time.Time, weekStart time.Weekday) (start, end time.Time) {
-	return PreviousPeriodRangeAnchored(period, ref, weekStart, time.Time{})
-}
-
 // PreviousPeriodRangeAnchored returns the period immediately before the
 // anchored period containing ref. The anchor applies to biweekly periods.
 func PreviousPeriodRangeAnchored(period domain.Period, ref time.Time, weekStart time.Weekday, anchor time.Time) (start, end time.Time) {

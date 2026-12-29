@@ -32,27 +32,8 @@ type SourceFunds struct {
 	Free      money.Money
 }
 
-// HasCommitment reports whether any of the movable money is already spoken for,
-// so the UI shows the caveat only when there is one.
-func (f SourceFunds) HasCommitment() bool { return f.Committed.Amount > 0 }
-
 // CanGive reports whether this source has anything to offer at all.
 func (f SourceFunds) CanGive() bool { return f.Movable.Amount > 0 }
-
-// AfterGiving returns what would remain movable in this source after moving amt
-// out of it. It floors at zero rather than reporting a negative, because the
-// caller caps the move at Movable — a negative here would mean the cap failed,
-// and a preview is not the place to display that.
-func (f SourceFunds) AfterGiving(amtMinor int64) money.Money {
-	if amtMinor <= 0 {
-		return f.Movable
-	}
-	left := f.Movable.Amount - amtMinor
-	if left < 0 {
-		left = 0
-	}
-	return money.New(left, f.Movable.Currency)
-}
 
 // SourceFundsOf resolves the three figures from a budget's limit, its remaining
 // money for the period, and the part of that remaining which is committed.

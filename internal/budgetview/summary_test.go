@@ -122,17 +122,6 @@ func TestSummarySpendingUsesExactLocalWindowBoundaries(t *testing.T) {
 	}
 }
 
-func TestHeadlinePercentLargeAmountsNeverWrap(t *testing.T) {
-	for _, tc := range []struct {
-		spent, plan int64
-		want        int
-	}{{0, 1, 0}, {-1, 1, 0}, {1, 0, 0}, {1, 3, 33}, {math.MaxInt64 / 2, math.MaxInt64, 49}, {math.MaxInt64 - 1, math.MaxInt64, 99}, {math.MaxInt64, math.MaxInt64, 100}, {math.MaxInt64, 1, 100}} {
-		if got := HeadlinePercent(tc.spent, tc.plan); got != tc.want {
-			t.Fatalf("percent(%d,%d)=%d want%d", tc.spent, tc.plan, got, tc.want)
-		}
-	}
-}
-
 func TestHeadlineUsedPercentUncapped(t *testing.T) {
 	for _, tc := range []struct {
 		spent, plan int64

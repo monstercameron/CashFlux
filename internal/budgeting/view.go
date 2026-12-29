@@ -363,17 +363,6 @@ func NeedsViewAttention(status Status) bool {
 	return status.State == StateOver || status.State == StateNear
 }
 
-// ViewAttention selects the exact set counted by the attention chip, preserving order.
-func ViewAttention(statuses []Status) []Status {
-	selected := make([]Status, 0, len(statuses))
-	for _, status := range statuses {
-		if NeedsViewAttention(status) {
-			selected = append(selected, status)
-		}
-	}
-	return selected
-}
-
 // SortViewStatuses puts what is over its limit first, the largest amount before the others, as Accounts does it:
 // $3,000 too much is worse than $50, also when the $50 are a larger part of their limit. Then comes what is near
 // its limit, and the rest, each by the part that is used. A projected overspend shares the rank of near its limit
@@ -400,12 +389,6 @@ func SortViewStatuses(statuses []Status, paceOver map[string]bool, rates currenc
 		}
 		return statuses[i].Percent > statuses[j].Percent
 	})
-}
-
-// SummarizeViewStatuses converts complete statuses to base before the checked roll-up.
-// An unconvertible budget is omitted as a whole, with a diagnostic for the caller.
-func SummarizeViewStatuses(statuses []Status, base string, rates currency.Rates) (RollupSummary, []ViewIssue, error) {
-	return SummarizeViewStatusesForPeriod(statuses, domain.PeriodMonthly, base, rates)
 }
 
 // SummarizeViewStatusesForPeriod reduces budget amounts to one currency and

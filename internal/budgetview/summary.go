@@ -34,18 +34,6 @@ type SummarySpending struct {
 	Issues           []budgeting.ViewIssue
 }
 
-// TotalAmount returns tracked spending plus eligible unbudgeted spending (#93).
-func (s SummarySpending) TotalAmount() money.Money {
-	if s.UnbudgetedAmount.Amount <= 0 {
-		return s.Amount
-	}
-	total, err := s.Amount.Add(s.UnbudgetedAmount)
-	if err != nil {
-		return s.Amount
-	}
-	return total
-}
-
 // PrepareSummarySpending counts the union of evaluable spending-budget scopes
 // over [Start,End), converting each selected transaction contribution once.
 func PrepareSummarySpending(in SummarySpendingInput) SummarySpending {
@@ -116,20 +104,6 @@ func PrepareSummarySpending(in SummarySpendingInput) SummarySpending {
 	}
 	out.Issues = budgeting.DeduplicateViewIssues(out.Issues)
 	return out
-}
-
-// HeadlinePercent returns the bounded spending meter percentage (0..100) for
-// visual progress bars. Clamping before MulDiv keeps even MaxInt64-scale
-// spending/plan inputs representable.
-func HeadlinePercent(spent, plan int64) int {
-	if spent <= 0 || plan <= 0 {
-		return 0
-	}
-	if spent >= plan {
-		return 100
-	}
-	pct, _ := money.MulDiv(spent, 100, plan, money.RoundTowardZero) // 0 < result < 100
-	return int(pct)
 }
 
 // HeadlineUsedPercent returns the uncapped rounded percentage of plan spent

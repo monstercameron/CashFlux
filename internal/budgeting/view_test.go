@@ -4,8 +4,6 @@ package budgeting
 
 import (
 	"errors"
-	"math"
-	"reflect"
 	"testing"
 	"time"
 
@@ -188,68 +186,6 @@ func TestEvaluateViewBudgetRestPerDayIsPerBudget(t *testing.T) {
 	first, second := EvaluateViewBudget(a, in), EvaluateViewBudget(b, in)
 	if first.RestPerDay == 0 || second.RestPerDay == 0 || first.RestPerDay == second.RestPerDay {
 		t.Fatalf("rest-per-day values first=%d second=%d; expected independent budget values", first.RestPerDay, second.RestPerDay)
-	}
-}
-
-func TestViewSelectionAndAttention(t *testing.T) {
-	all := []domain.Budget{{ID: "shared", OwnerID: domain.GroupOwnerID}, {ID: "a", OwnerID: "a"}, {ID: "b", OwnerID: "b"}}
-	for _, tc := range []struct {
-		member string
-		ids    []string
-	}{{"", []string{"shared", "a", "b"}}, {"a", []string{"shared", "a"}}, {"missing", []string{"shared"}}} {
-		got := ViewBudgets(all, tc.member)
-		var ids []string
-		for _, b := range got {
-			ids = append(ids, b.ID)
-		}
-		if !reflect.DeepEqual(ids, tc.ids) {
-			t.Fatalf("member %q: %v", tc.member, ids)
-		}
-	}
-	statuses := []Status{{Budget: domain.Budget{ID: "ok"}, State: StateOK, Percent: 90}, {Budget: domain.Budget{ID: "risk"}, State: StateOK, Percent: 80}, {Budget: domain.Budget{ID: "near"}, State: StateNear, Percent: 80}, {Budget: domain.Budget{ID: "over"}, State: StateOver, Percent: 110}}
-	SortViewStatuses(statuses, map[string]bool{"risk": true}, currency.Rates{Base: "USD"})
-	var ids []string
-	for _, s := range statuses {
-		ids = append(ids, s.Budget.ID)
-	}
-	if !reflect.DeepEqual(ids, []string{"over", "risk", "near", "ok"}) {
-		t.Fatalf("order = %v", ids)
-	}
-	selected := ViewAttention(statuses)
-	if len(selected) != 2 || selected[0].Budget.ID != "over" || selected[1].Budget.ID != "near" {
-		t.Fatalf("attention = %+v", selected)
-	}
-}
-
-func TestSummarizeViewStatuses(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		rates  currency.Rates
-		amount int64
-		want   int64
-		issues int
-		fail   bool
-	}{
-		{"converted", currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.1})}, 10000, 11000, 0, false},
-		{"missing rate", currency.Rates{Base: "USD"}, 10000, 0, 1, false},
-		{"overflow", currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1})}, math.MaxInt64, 0, 0, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			statuses := []Status{{Budget: domain.Budget{ID: "eur"}, Spent: money.New(tc.amount, "EUR"), Limit: money.New(tc.amount, "EUR"), Remaining: money.Zero("EUR")}}
-			if tc.fail {
-				statuses[0].Spent.Currency = "USD"
-				statuses[0].Limit.Currency = "USD"
-				statuses[0].Remaining.Currency = "USD"
-				statuses = append(statuses, Status{Budget: domain.Budget{ID: "usd"}, Spent: usd(1), Limit: usd(1), Remaining: usd(0)})
-			}
-			got, issues, err := SummarizeViewStatuses(statuses, "USD", tc.rates)
-			if (err != nil) != tc.fail || len(issues) != tc.issues || got.SpentMinor != tc.want {
-				t.Fatalf("summary = %+v; issues = %+v; err = %v", got, issues, err)
-			}
-			if !tc.fail && statuses[0].Spent.Currency != "EUR" {
-				t.Fatal("input status modified")
-			}
-		})
 	}
 }
 

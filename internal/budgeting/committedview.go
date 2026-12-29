@@ -16,15 +16,6 @@ type PriorSpendComparison struct {
 	Delta   int64 // positive means under the limit; negative means over
 }
 
-// ComparePriorSpend computes the view values for the last-period overlay.
-func ComparePriorSpend(priorSpent, effectiveLimit int64) PriorSpendComparison {
-	result, err := ComparePriorSpendChecked(priorSpent, effectiveLimit)
-	if err != nil {
-		return PriorSpendComparison{}
-	}
-	return result
-}
-
 // ComparePriorSpendChecked computes the overlay values and reports overflow.
 func ComparePriorSpendChecked(priorSpent, effectiveLimit int64) (PriorSpendComparison, error) {
 	delta, err := money.Sub(effectiveLimit, priorSpent)
@@ -51,14 +42,6 @@ func ComparePriorSpendChecked(priorSpent, effectiveLimit int64) (PriorSpendCompa
 		result.Fill = 100
 	}
 	return result, nil
-}
-
-// CommittedPercentages returns the spent and committed portions of a budget
-// limit, each as a whole percentage. Committed is clipped to the unspent share
-// so the progress segments never exceed the limit.
-func CommittedPercentages(limit, spent, committed int64) (spentPercent, committedPercent int) {
-	spentPercent, committedPercent, _ = CommittedPercentagesChecked(limit, spent, committed)
-	return spentPercent, committedPercent
 }
 
 // CommittedPercentagesChecked computes progress segments and reports overflow.

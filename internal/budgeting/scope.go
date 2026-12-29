@@ -34,21 +34,6 @@ type Scope struct {
 // tracked category and no tracked tag, which has no drill-through to offer.
 func (s Scope) IsEmpty() bool { return len(s.CategoryIDs) == 0 && len(s.Tags) == 0 }
 
-// HasDescendants reports whether the scope reaches past the budget's own tracked
-// categories, so the UI can say "plus its sub-categories" only when true.
-func (s Scope) HasDescendants(b domain.Budget) bool {
-	tracked := map[string]bool{}
-	for _, id := range b.TrackedCategoryIDs() {
-		tracked[id] = true
-	}
-	for _, id := range s.CategoryIDs {
-		if !tracked[id] {
-			return true
-		}
-	}
-	return false
-}
-
 // ScopeOf resolves a budget's spend scope. descendants is the same set the bar
 // passes to EvaluateRollup — categorytree.DescendantsOfAll over the budget's
 // tracked categories — so the two are the same set by construction.

@@ -11,20 +11,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-func TestAutoBudgetImpactIncludesNewHouseholdOverIndividual143(t *testing.T) {
-	budgets := []domain.Budget{
-		{ID: "b-groc", CategoryID: "groc", Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, Period: domain.PeriodMonthly, Limit: money.New(50000, "USD")},
-		{ID: "b-shop-ind", CategoryID: "shopping", Scope: domain.ScopeIndividual, OwnerID: "alice", Period: domain.PeriodMonthly, Limit: money.New(20000, "USD")},
-	}
-	got, err := AutoBudgetImpactWithRates(budgets, 500000, map[string]int64{"shopping": 26998}, currency.Rates{Base: "USD"})
-	if err != nil {
-		t.Fatalf("AutoBudgetImpactWithRates: %v", err)
-	}
-	if got.BudgetedBefore != 50000 || got.BudgetedAfter != 76998 {
-		t.Fatalf("impact = before:%d after:%d, want 50000 -> 76998", got.BudgetedBefore, got.BudgetedAfter)
-	}
-}
-
 func TestEvaluateViewBudgetExcludesFutureDatedExpensesFromActivePace144(t *testing.T) {
 	start := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
 	end := time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)

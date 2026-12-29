@@ -8,7 +8,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 func TestBC4B1RollupUsesStandingPlanAndActualSpend(t *testing.T) {
@@ -59,16 +58,5 @@ func TestBC4B1AssumedRolloverStartUsesTypedIssueWithoutEnglishCopy(t *testing.T)
 	got := EvaluateViewBudget(b, in)
 	if !got.Valid || len(got.Issues) != 1 || got.Issues[0].Kind != ViewIssueRolloverStartAssumed || got.Issues[0].Message != "" {
 		t.Fatalf("assumed-start issue = %+v; want typed issue for screen translation", got.Issues)
-	}
-}
-
-func TestBC4B1TopProblemsKeepsMixedCurrencyOveragesSeparate(t *testing.T) {
-	statuses := []Status{
-		{Budget: domain.Budget{ID: "usd"}, Remaining: money.New(-100, "USD"), State: StateOver, Percent: 120},
-		{Budget: domain.Budget{ID: "eur"}, Remaining: money.New(-100000, "EUR"), State: StateOver, Percent: 130},
-	}
-	got := TopProblems(statuses, nil, 2)
-	if len(got) != 2 || got[0].Status.Budget.ID != "eur" || got[1].Status.Budget.ID != "usd" {
-		t.Fatalf("mixed currencies were ranked by raw minor units: %+v", got)
 	}
 }

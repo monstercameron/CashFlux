@@ -23,23 +23,6 @@ const (
 	OverSevere
 )
 
-// ClassifyOverage maps a spent-as-percent-of-cap figure to an OverTier. The
-// thresholds mirror the design brief: mild is < 10% over the cap, severe is >= 25%
-// over, and everything between is the moderate baseline. A percent below 100 is not
-// over at all (OverNone).
-func ClassifyOverage(percent int) OverTier {
-	switch {
-	case percent < 100:
-		return OverNone
-	case percent < 110:
-		return OverMild
-	case percent < 125:
-		return OverModerate
-	default:
-		return OverSevere
-	}
-}
-
 // Class returns the CSS modifier token the /budgets bar fill carries for this tier
 // (empty for OverNone, so a not-over bar gains no extra class). The style layer
 // (rules_budgetovercalm.go) grades the fill tone and overflow marker off these.

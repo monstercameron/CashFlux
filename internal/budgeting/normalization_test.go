@@ -31,23 +31,6 @@ func TestNormalizeBudgetsToViewedMonth(t *testing.T) {
 	}
 }
 
-func TestAdjustAllPreviewNormalizedKeepsEachBudgetCadence(t *testing.T) {
-	budgets := []domain.Budget{
-		{ID: "annual", Name: "Splurges", Period: domain.PeriodYearly, Limit: money.New(600000, "USD")},
-		{ID: "quarterly", Name: "Travel", Period: domain.PeriodQuarterly, Limit: money.New(60000, "USD")},
-	}
-	preview, err := AdjustAllPreviewNormalized(budgets, -10, AdjustEveryPeriod, AdjustOverlays{"annual": 0, "quarterly": 0}, domain.PeriodMonthly, currency.Rates{Base: "USD"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if preview.Lines[0].After != 540000 || preview.Lines[1].After != 54000 {
-		t.Errorf("own-period limits after adjustment = %d, %d; want 540000/year and 54000/quarter", preview.Lines[0].After, preview.Lines[1].After)
-	}
-	if preview.NormalizedBefore.Amount != 70000 || preview.NormalizedAfter.Amount != 63000 {
-		t.Errorf("normalized preview totals = %d → %d, want 70000 → 63000 cents/month", preview.NormalizedBefore.Amount, preview.NormalizedAfter.Amount)
-	}
-}
-
 func TestPeriodEquivalentRoundsOnceHalfAwayFromZero(t *testing.T) {
 	got, err := PeriodEquivalent(money.New(1, "USD"), domain.PeriodYearly, domain.PeriodMonthly)
 	if err != nil {

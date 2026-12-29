@@ -91,20 +91,6 @@ type Unbudgeted struct {
 	Categories []UnbudgetedCategory
 }
 
-// CoveredCategories returns the set of category ids covered by ANY budget's tracked tree —
-// each budget's tracked categories plus their descendants (categorytree.DescendantsOfAll).
-// It is the union used to decide what counts as "unbudgeted", and reusing the descendants
-// machinery keeps sub-category tracking from being double-counted as a gap.
-func CoveredCategories(budgets []domain.Budget, cats []domain.Category) map[string]bool {
-	covered := make(map[string]bool)
-	for _, b := range budgets {
-		for id := range categorytree.DescendantsOfAll(cats, b.TrackedCategoryIDs()) {
-			covered[id] = true
-		}
-	}
-	return covered
-}
-
 // ComputeUnbudgeted sums reportable period expense in every category and tag NO budget
 // covers, in base currency. It honours split lines, tracked tags, report exclusions, and
 // XC2 refund netting. Overlapping budget scopes can mean budget totals overlap, so this

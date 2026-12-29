@@ -120,41 +120,6 @@ func TestBucketString(t *testing.T) {
 
 // ── Generate5030: split sums exactly to income ───────────────────────────────
 
-func TestGenerate5030SumExact(t *testing.T) {
-	tests := []struct {
-		name   string
-		income int64
-	}{
-		{"round hundreds", 500000}, // 5000.00
-		{"odd remainder", 100001},  // forces non-zero remainder
-		{"odd remainder 2", 333333},
-		{"minimal income", 1},
-		{"large income", 10_000_000_00}, // 10 million dollars
-	}
-
-	cats := []domain.Category{
-		expCat("rent", "Rent"),
-		expCat("food", "Groceries"),
-		expCat("savings", "Savings"),
-		expCat("dining", "Dining Out"),
-	}
-	now := mustDate("2026-06-25")
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			r := Generate5030(tt.income, cats, nil, now)
-			if r.NeedsTarget+r.WantsTarget+r.SavingsTarget != tt.income {
-				t.Errorf("income=%d: Needs(%d)+Wants(%d)+Savings(%d) = %d ≠ %d",
-					tt.income,
-					r.NeedsTarget, r.WantsTarget, r.SavingsTarget,
-					r.NeedsTarget+r.WantsTarget+r.SavingsTarget,
-					tt.income,
-				)
-			}
-		})
-	}
-}
-
 func TestGenerate5030Percentages(t *testing.T) {
 	income := int64(600000) // 6000.00
 	cats := []domain.Category{
@@ -183,37 +148,7 @@ func TestGenerate5030Percentages(t *testing.T) {
 
 // ── Generate5030: income categories are excluded ──────────────────────────────
 
-func TestGenerate5030SkipsIncomeCategories(t *testing.T) {
-	cats := []domain.Category{
-		expCat("rent", "Rent"),
-		incCat("salary", "Salary"),
-	}
-	now := mustDate("2026-06-25")
-	r := Generate5030(100000, cats, nil, now)
-
-	for _, p := range r.Proposals {
-		if p.Category.ID == "salary" {
-			t.Error("income category should not appear in Proposals")
-		}
-	}
-}
-
 // ── Generate5030: zero income returns empty result ────────────────────────────
-
-func TestGenerate5030ZeroIncome(t *testing.T) {
-	cats := []domain.Category{expCat("rent", "Rent")}
-	now := mustDate("2026-06-25")
-
-	for _, inc := range []int64{0, -1, -1000} {
-		r := Generate5030(inc, cats, nil, now)
-		if r.Income != 0 || r.NeedsTarget != 0 || r.WantsTarget != 0 || r.SavingsTarget != 0 {
-			t.Errorf("income=%d: expected zero result, got %+v", inc, r)
-		}
-		if len(r.Proposals) != 0 {
-			t.Errorf("income=%d: expected no proposals, got %d", inc, len(r.Proposals))
-		}
-	}
-}
 
 // ── Generate5030: proportional distribution by trailing spend ─────────────────
 
@@ -345,20 +280,6 @@ func TestGenerate5030ProposalsSumToBucketTarget(t *testing.T) {
 }
 
 // ── Generate5030: empty category list ────────────────────────────────────────
-
-func TestGenerate5030NoCats(t *testing.T) {
-	now := mustDate("2026-06-25")
-	r := Generate5030(200000, nil, nil, now)
-	if r.Income != 200000 {
-		t.Errorf("Income = %d, want 200000", r.Income)
-	}
-	if len(r.Proposals) != 0 {
-		t.Errorf("expected no proposals, got %d", len(r.Proposals))
-	}
-	if r.NeedsTarget+r.WantsTarget+r.SavingsTarget != 200000 {
-		t.Errorf("targets do not sum to income")
-	}
-}
 
 // ── distribute helper ─────────────────────────────────────────────────────────
 

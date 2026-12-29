@@ -45,7 +45,7 @@ func TestINT3ConsumersKeepExplicitRefundScope(t *testing.T) {
 			if err != nil || amount != want {
 				t.Fatalf("cover spent=%d err=%v", amount, err)
 			}
-			flex, err := budgeting.EvaluateFlex(cats, ledger, nil, 5000, rates, start, end)
+			flex, err := budgeting.FlexInput{Categories: cats, Ledger: ledger, Target: 5000, Rates: rates, Start: start, End: end}.Evaluate()
 			if err != nil || flex.Spent.Amount != want {
 				t.Fatalf("flex=%+v err=%v", flex, err)
 			}

@@ -124,25 +124,3 @@ func TestTransferDoesNotMutateInputs(t *testing.T) {
 		t.Errorf("inputs mutated: from=%s to=%s", from.Limit, to.Limit)
 	}
 }
-
-func TestCoverAmount(t *testing.T) {
-	tests := []struct {
-		name      string
-		spent     money.Money
-		limit     money.Money
-		remaining money.Money
-		want      money.Money
-	}{
-		{name: "overspent returns the shortfall", remaining: usd(-30400), want: usd(30400)},
-		{name: "within budget returns zero", remaining: usd(5000), want: usd(0)},
-		{name: "exactly at limit returns zero", remaining: usd(0), want: usd(0)},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			got := CoverAmount(Status{Remaining: tc.remaining})
-			if !got.Equal(tc.want) {
-				t.Errorf("CoverAmount = %s, want %s", got, tc.want)
-			}
-		})
-	}
-}

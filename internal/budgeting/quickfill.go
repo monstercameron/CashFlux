@@ -97,56 +97,6 @@ type QuickFillWindow struct {
 // quickFillPeriods is how many whole past periods the spend suggestions read.
 const quickFillPeriods = 6
 
-// QuickFills computes the one-tap fill figures for a budget (BG4): the previous
-// whole period's spend, the trailing 3- and 6-period averages, the previous
-// period's effective budget, and — when in.HasUnderfunded — the amount still
-// needed to fund the budget's target (from BG1's Needed).
-//
-// C667: every figure is computed over the budget's OWN cadence and the SAME
-// category population its card reports against (in.Covers plus the budget's own
-// tracked categories and tags, via SpentRollup), so a suggestion can never come
-// from a different data set than the spent total the user is looking at.
-// Suggestions whose value cannot be computed (an FX gap in a period) are omitted,
-// and the returned window says what was actually read.
-// It looks at complete periods before now, so nothing that is dated after today is in it.
-func QuickFills(budget domain.Budget, all []domain.Transaction, in QuickFillInput) ([]QuickFill, QuickFillWindow) {
-	budget = WithRhythmOf(budget, in.Now)
-	cur := normalizedLimit(budget, in.Rates).Currency
-	var out []QuickFill
-	win := QuickFillWindow{Period: budget.Period}
-
-	// The period immediately before the one containing Now, and the run of whole
-	// periods behind it — the same anchored grid the cards evaluate on.
-	curStart, _ := RangeOn(budget, in.Now, in.WeekStart, in.PayAnchor)
-	prevStart, prevEnd := RangeOn(budget, curStart.AddDate(0, 0, -1), in.WeekStart, in.PayAnchor)
-
-	if spends, starts, ok := periodSpends(budget, all, in, quickFillPeriods); ok {
-		out = append(out,
-			QuickFill{Key: QuickFillLastPeriod, Kind: QuickFillSpend, Amount: spends[0], Periods: 1},
-			QuickFill{Key: QuickFillAvg3, Kind: QuickFillSpend, Amount: averagePeriods(spends[:3], cur), Periods: 3},
-			QuickFill{Key: QuickFillAvg6, Kind: QuickFillSpend, Amount: averagePeriods(spends[:6], cur), Periods: 6},
-		)
-		win.Periods = quickFillPeriods
-		win.From, win.To = starts[len(starts)-1], prevEnd
-	}
-
-	// The previous period's effective budget: the base limit plus any one-time
-	// boost that applied to it. A plan, not spending — Kind says so, and the UI
-	// labels it apart from the three figures above.
-	prior, err := BudgetBaseAt(budget.WithBaseCurrency(cur), prevStart)
-	if err == nil {
-		prior, err = prior.Add(money.New(budget.PeriodBoost(prevStart), cur))
-		if err == nil {
-			out = append(out, QuickFill{Key: QuickFillPriorLimit, Kind: QuickFillLimit, Amount: prior})
-		}
-	}
-
-	if in.HasUnderfunded {
-		out = append(out, QuickFill{Key: QuickFillUnderfunded, Kind: QuickFillTarget, Amount: money.New(in.Underfunded.Amount, cur)})
-	}
-	return out, win
-}
-
 // periodSpends returns the budget's spend over each of the last n WHOLE periods
 // of the budget's own cadence (index 0 = the period immediately before the one
 // containing in.Now), in the budget's limit currency, alongside each period's

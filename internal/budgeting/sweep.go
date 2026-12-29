@@ -89,16 +89,6 @@ func (c SweepConfig) eligibleForSweep(b domain.Budget, day time.Time, householdM
 	return c.Participates(b.ID) && !c.alreadySwept(b.ID) && !b.IsSaving() && !b.TrackingOnly && !carries && MonthlyIn(b, day)
 }
 
-// HasLeftover reports whether the plan has anything worth sweeping.
-func (p SweepPlan) HasLeftover() bool {
-	return p.Error == nil && p.Total.Amount > 0 && len(p.Lines) > 0
-}
-
-// BudgetCount is the number of budgets contributing to the sweep.
-func (p SweepPlan) BudgetCount() int {
-	return len(p.Lines)
-}
-
 // ComputeSweepWithRates computes checked leftovers from evaluated card statuses.
 // Month-close sweeps only monthly spending budgets; weekly, quarterly, yearly
 // and saving budgets are excluded. Every line and Total use rates.Base.
@@ -149,12 +139,6 @@ func ComputeSweepWithRates(statuses []Status, cfg SweepConfig, rates currency.Ra
 		plan.Blocked = true
 	}
 	return plan, nil
-}
-
-// EvaluateSweep evaluates the closed month through the same carry, boost,
-// descendant and smoothing model as cards, retaining the active member lens.
-func EvaluateSweep(budgets []domain.Budget, in ViewInput, cfg SweepConfig, memberID string, goalAllowed func(string) bool) (SweepPlan, error) {
-	return EvaluateSweepWithMethodology(budgets, in, cfg, memberID, MethodSimple, goalAllowed)
 }
 
 // EvaluateSweepWithMethodology evaluates the closed month while excluding
