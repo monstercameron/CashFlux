@@ -150,3 +150,38 @@ func TestInterestGoesWithItsNoteToThePaymentThatIsLeft(t *testing.T) {
 		t.Errorf("the interest of April is %+v, want that of before with its note", moved)
 	}
 }
+
+// The entry of April 28 was booked before April was handed back, with the interest of April and May. That of June 20 was
+// booked after it: April still lacks 800.00, so the payment of June 10 is for April, and that of June 20 is for the rest of
+// it and the first one for June. The 2,810.25 that are owed then cost 14.05. No one view of the bills explains both entries,
+// and still nothing is missing. So taking the last payment back and putting it back changes no entry.
+func TestARedoAfterADueDateIsHandedBackIsExact(t *testing.T) {
+	f, step := bookedLoan(t)
+	step(3, 20, false)
+	on := func(day time.Time, id string, amount int64) kernel.Receipt {
+		f.Clock.Set(day.Add(12 * time.Hour))
+		return payLoan(t, f, id, day, amount)
+	}
+	on(in2026(4, 28), "own", 700_00)
+	payAndTakeBack(t, f, in2026(4, 20))
+	on(in2026(6, 10), "part", 50_00)
+	before := f.Store.Dump()["transactions"]
+	last := on(in2026(6, 20), "last", 900_00)
+	want, after := map[string]int64{"2026-03-20": -25_00, "2026-04-28": -35_25, "2026-06-20": -14_05}, f.Store.Dump()["transactions"]
+	if got := interestOn(t, f); !reflect.DeepEqual(got, want) {
+		t.Fatalf("the interest is %v, want %v", got, want)
+	}
+	back, err := f.Undo(t.Context(), last)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(f.Store.Dump()["transactions"], before) {
+		t.Errorf("after the Undo the interest is %v, want the records of before", interestOn(t, f))
+	}
+	if _, err := f.Undo(t.Context(), back); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(f.Store.Dump()["transactions"], after) {
+		t.Errorf("after the Redo the interest is %v, want %v and the same records", interestOn(t, f), want)
+	}
+}

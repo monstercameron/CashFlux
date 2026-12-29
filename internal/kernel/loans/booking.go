@@ -246,32 +246,33 @@ func (b book) joined(tx *kernel.Tx, changes []repay.Change, scope repay.Scope) (
 		return false, err
 	}
 	// An earlier Undo of a booking left the interest and the taxes as they were, although the payments are for other due
-	// dates since. So what is right by the bills of before that Undo says nothing of another payment either.
-	for _, b := range []book{b, {b.WithNothingTakenBack()}} {
-		if other, err := b.uncounted(entries, changes, scope); err != nil || !other {
-			return false, err
-		}
+	// dates since. So an entry that is right by the bills of before that Undo says nothing of another payment either. Some
+	// can be from before it and some from after it, so each one is asked about by itself.
+	now, err := b.uncounted(entries, changes, scope)
+	if err != nil || !now.missing && len(now.odd) == 0 {
+		return false, err
 	}
-	return true, nil
+	then, err := book{b.WithNothingTakenBack()}.uncounted(entries, changes, scope)
+	if err != nil {
+		return false, err
+	}
+	return now.missing && then.missing || slices.ContainsFunc(now.odd, func(id string) bool { return slices.Contains(then.odd, id) }), nil
 }
 
-// uncounted is joined by the bills as the book has them.
-func (b book) uncounted(entries []auditlog.Entry, changes []repay.Change, scope repay.Scope) (bool, error) {
-	try := book{b.WithStillBooking(scope.Was)}
+// uncounted is what the entries of a loan say about a payment that they were booked without.
+type uncounted struct {
+	missing bool     // a payment is left without something that belongs to it
+	odd     []string // the interest entries that would have another amount or day now
+}
+
+// uncounted is what joined asks, by the bills as the book has them.
+func (b book) uncounted(entries []auditlog.Entry, changes []repay.Change, scope repay.Scope) (out uncounted, err error) {
 	if b.paid(changes) {
-		for _, c := range changes {
-			if c.After != nil || !strings.HasPrefix(c.Before.ID, interestShare.Prefix) {
-				continue
-			}
-			if booked, err := try.RepairInterest(b.ShareMonth(*c.Before)); err != nil || len(booked) > 0 {
-				return true, err
-			}
-		}
-		added := addedHere(entries)
-		if lost, err := b.LostIncluded(changes, scope, func(id string) bool { return added[id] }); err != nil || lost {
-			return true, err
+		if out.missing, err = b.leavesBehind(entries, changes, scope); err != nil {
+			return out, err
 		}
 	}
+	try := book{b.WithStillBooking(scope.Was)}
 	for _, month := range try.PartMonths(repay.InterestPart, "", true) {
 		i := try.FindShare(repay.InterestPrefix, month)
 		if i < 0 {
@@ -279,15 +280,33 @@ func (b book) uncounted(entries []auditlog.Entry, changes []repay.Change, scope 
 		}
 		row := try.Rows[i]
 		if known, err := workedOut(entries, row); err != nil {
-			return false, err
+			return out, err
 		} else if !known {
 			continue
 		}
-		if before, _, err := try.Restate(repay.InterestPart, month); err != nil || before != nil {
+		if before, _, err := try.Restate(repay.InterestPart, month); err != nil {
+			return out, err
+		} else if before != nil {
+			out.odd = append(out.odd, before.ID)
+			try = book{b.WithStillBooking(scope.Was)} // the others are asked about with this one as it is
+		}
+	}
+	return out, nil
+}
+
+// leavesBehind reports whether interest, taxes or insurance go with changes and leave a payment behind that they belong to.
+func (b book) leavesBehind(entries []auditlog.Entry, changes []repay.Change, scope repay.Scope) (bool, error) {
+	try := book{b.WithStillBooking(scope.Was)}
+	for _, c := range changes {
+		if c.After != nil || !strings.HasPrefix(c.Before.ID, interestShare.Prefix) {
+			continue
+		}
+		if booked, err := try.RepairInterest(b.ShareMonth(*c.Before)); err != nil || len(booked) > 0 {
 			return true, err
 		}
 	}
-	return false, nil
+	added := addedHere(entries)
+	return b.LostIncluded(changes, scope, func(id string) bool { return added[id] })
 }
 
 // addedHere are the ids of the entries that the commands of a history added.
