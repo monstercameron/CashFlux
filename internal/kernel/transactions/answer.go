@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/counted"
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -247,13 +248,15 @@ func (f *filter) oneAccount(out *Answer, hits []hit, failed *error) bool {
 		return true
 	}
 	balance := money.New(reconcile.Stated(stored.Amount, reconcile.ConventionFor(account)), account.Currency)
-	if account.IsLiability() {
-		switch {
-		case balance.IsNegative():
-			balance, out.Owed = balance.Abs(), true
-		case balance.IsPositive():
-			out.Favor = true
-		}
+	switch {
+	case account.IsLiability() && balance.IsPositive():
+		out.Favor = true
+	case account.IsLiability():
+		balance, out.Owed = balance.Abs(), true
+	case balance.IsNegative():
+		balance, out.Overdrawn = balance.Abs(), true
+	case accountkind.Of(account, f.b.today) == accountkind.Property:
+		out.Worth = true
 	}
 	out.Balance = &balance
 	return true

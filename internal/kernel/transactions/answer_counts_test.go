@@ -113,3 +113,33 @@ func TestSplitWithEmptyAndDeletedCategoryCountsOnceInNoCategory(t *testing.T) {
 		}
 	}
 }
+
+func TestOneAccountStandingForOverdrawnPropertyAndZeroDebt(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Accounts,
+		domain.Account{ID: "overdrawn", Name: "Overdrawn", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(-96_00)},
+		domain.Account{ID: "house", Name: "Main House", Type: domain.TypeProperty, Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(300_000_00)},
+		domain.Account{ID: "zero-card", Name: "Zero Card", Type: domain.TypeCreditCard, Class: domain.ClassLiability, LiabilitySign: domain.LiabilityNegativeOwed, Currency: "USD"},
+	)
+	odEntry := spent("od-1", "Shop", "fun", day(2), 10_00)
+	odEntry.AccountID = "overdrawn"
+	zcOut := spent("zc-1", "Shop", "fun", day(2), 10_00)
+	zcOut.AccountID = "zero-card"
+	zcIn := spent("zc-2", "Pay", "pay", day(3), -10_00)
+	zcIn.AccountID = "zero-card"
+	hEntry := spent("h-1", "Tax", "home", day(2), 30_00)
+	hEntry.AccountID = "house"
+	kerneltest.Seed(t, f, kernel.Transactions, odEntry, zcOut, zcIn, hEntry)
+	od := page(t, api, transactions.View{AccountIDs: []string{"overdrawn"}}).Answer
+	if !od.Overdrawn || od.Balance == nil || od.Balance.Amount != 106_00 {
+		t.Errorf("overdrawn checking = Overdrawn:%v Balance:%v, want true / 10600 USD", od.Overdrawn, od.Balance)
+	}
+	zc := page(t, api, transactions.View{AccountIDs: []string{"zero-card"}}).Answer
+	if !zc.Owed || zc.Balance == nil || zc.Balance.Amount != 0 {
+		t.Errorf("zero-balance credit card = Owed:%v Balance:%v, want true / 0 USD", zc.Owed, zc.Balance)
+	}
+	house := page(t, api, transactions.View{AccountIDs: []string{"house"}}).Answer
+	if !house.Worth || house.Balance == nil || house.Balance.Amount != 299_970_00 {
+		t.Errorf("house = Worth:%v Balance:%v, want true / 29997000 USD", house.Worth, house.Balance)
+	}
+}

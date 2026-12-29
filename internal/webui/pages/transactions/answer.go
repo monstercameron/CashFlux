@@ -113,6 +113,10 @@ func holding(a transactions.Answer, name, in, out design.Part) design.Sentence {
 		key = "web.transactions.answer.owes"
 	case a.Favor:
 		key = "web.transactions.answer.favor"
+	case a.Overdrawn:
+		key = "web.transactions.answer.overdrawn"
+	case a.Worth:
+		key = "web.transactions.answer.worth"
 	}
 	return design.Say(key, name, design.Figure("balance", design.AmountText(*a.Balance), design.Plain), in, out)
 }

@@ -130,10 +130,13 @@ type Answer struct {
 	// months; nil when none applies.
 	Aside *money.Money
 	// Balance is what the account holds today, for OneAccount, or nil when it cannot be worked out.
-	// It is above zero for a debt too; Owed says it is owed and Favor says more was paid than owed.
-	Balance *money.Money
-	Owed    bool
-	Favor   bool
+	// It is never negative: Owed says it is owed on a debt (including zero), Favor says more was paid
+	// than owed, Overdrawn says a non-debt account is below zero, and Worth says a property is valued.
+	Balance   *money.Money
+	Owed      bool
+	Favor     bool
+	Overdrawn bool
+	Worth     bool
 	// Also is the one more thing worth saying, the first that applies in the order of its kinds.
 	// AlsoCount goes with AlsoLeftOut and AlsoLater, Missing with AlsoNoRate.
 	Also      Also
