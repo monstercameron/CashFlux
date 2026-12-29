@@ -4,6 +4,9 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Accounts, the sixth look at language and look
+Four points were decided before and only had to be done. The other faults came from leaving Chromium: Firefox drops a repeating gradient on a bar that is scaled wide, so an unconfirmed amount had no bar at all, and any page printed from a wide window had its fixed title across the content. The preview with many accounts could not change to Spanish because its build left out the language files; the released app has them. The match with a statement was read from start to end in twenty states and two languages. A completed step is read out as two words, so nothing had to be reported to GoWebFrameWidgets. Safari and a real screen reader were not tried.
+
 ## 2026-12-29: Accounts, the sixth look at the numbers
 The interest rule of a few hours before was checked by somebody who did not trust it: eleven loans on paper before reading any code, then a second calculation written from the sentence in DECISIONS.md. It disagreed for 28 of 500 random loans, all with a balance confirmed on a due date: two places in the code meant "from that day" and one meant "after it". Households that began under the old rule had two more gaps. The start of a statement's period had been changed back and forth in the night, because the proof still said the older thing; the five cases at the edges were decided on paper, and code and proof say the same now. 300 random households with 13 kinds of accounts and three currencies agree with a second calculation on six pages.
 

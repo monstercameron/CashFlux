@@ -202,6 +202,12 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- The Spanish text in the menu's page search fits on a small laptop screen.
+- A printed page has its title above the content, not across it.
+- The striped bars of unconfirmed amounts are shown in Firefox on a wide screen. They were an empty gap.
+- Open entries that are not ticked in a match are called transactions, because income can be among them.
+- Matching with a statement says what the balance will be after a correction only where the correction is offered.
+- A card in credit says "in your favor" when its balance is updated or matched, not that you owe less.
 - Matching a statement again for the same last day shows its own days again, not an empty time.
 - Interest that was booked for two months at once before the change to due dates stays as it is, also when an older payment is entered later.
 - Confirming the balance of a loan on the day its payment is due keeps the interest of that day. It was taken away, or never charged for a loan added on such a day.
