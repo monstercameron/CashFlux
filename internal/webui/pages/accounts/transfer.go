@@ -146,7 +146,7 @@ func (p *page) transferring(ctx context.Context, open record) h.Node {
 			}
 			moved, err := p.area.Transfer(ctx, t)
 			if t.Shown != nil && t.Shown.Later { // nothing has moved yet
-				done.Set(kit.Msg("web.accounts.move.planned", onDay(t.Shown)))
+				done.Set(kit.Msg("web.accounts.move.planned", i18n.Str("when", design.OnDay(ctx, t.Shown.Day, f.page.today()))))
 			}
 			return moved.Receipt, err
 		},
@@ -262,11 +262,6 @@ func (f *transfer) fields(ctx context.Context, model *validate.TypedForm[move]) 
 			func(m move) string { return m.Note }, func(m *move, v string) { m.Note = v }))...)
 }
 
-// onDay writes the day of a move in full, because "tomorrow" does not stand after "on".
-func onDay(change *accounts.TransferPreview) i18n.Arg {
-	return i18n.Str("day", design.DateText(change.Day, design.DayFull))
-}
-
 // effects say what both accounts hold after the move.
 func (f *transfer) effects(ctx context.Context) []widgets.FormField[move] {
 	after := func(name string, side func(*accounts.TransferPreview) accounts.TransferSide) widgets.FormField[move] {
@@ -287,7 +282,7 @@ func (f *transfer) effects(ctx context.Context) []widgets.FormField[move] {
 		}),
 		preview[move]("later", func(t *rx.Track) string {
 			if change := f.shown(t); change != nil && change.Later {
-				return i18n.T(ctx, "web.accounts.move.later", onDay(change))
+				return i18n.T(ctx, "web.accounts.move.later", i18n.Str("day", design.Day(ctx, change.Day, f.page.today())))
 			}
 			return ""
 		}),

@@ -211,9 +211,11 @@ func TestMoveMoneyOnALaterDay(t *testing.T) {
 		t.Error("a move of today waits for no day")
 	}
 	s.Field("Day").Change("2026-04-05")
-	s.WaitFor("when it does it", has(s, "Nothing moves before Apr 5, 2026."))
+	s.WaitFor("when it does it", has(s, "Nothing moves before Apr 5."))
+	s.Field("Day").Change("2026-03-19") // the day after today
+	s.WaitFor("when it does it", has(s, "Nothing moves before tomorrow."))
 	s.PressInDrawer("Move money")
-	s.WaitFor("the message", has(s, "Money will move on Apr 5, 2026"))
+	s.WaitFor("the message", has(s, "Money will move tomorrow"))
 	if got := today(t, api, "checking"); got != usd(2_431_18) {
 		t.Errorf("the account holds %v today", got)
 	}

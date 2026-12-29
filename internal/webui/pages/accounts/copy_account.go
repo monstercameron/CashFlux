@@ -107,5 +107,5 @@ var transferCopy = i18n.Catalog{Messages: map[string]string{
 	"web.accounts.move.entry":      "Transfer",
 	"web.accounts.move.done":       "Money moved",
 	"web.accounts.move.later":      "Nothing moves before {day}.",
-	"web.accounts.move.planned":    "Money will move on {day}",
+	"web.accounts.move.planned":    "Money will move {when}",
 }}
