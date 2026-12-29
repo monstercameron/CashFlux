@@ -9,10 +9,12 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // lefts returns what the budgets of a month have left, by their name.
@@ -179,6 +181,45 @@ func TestTheMonthsBeforeKeepWhatWasCarried(t *testing.T) {
 				}
 			}
 			want("off and on again", 6000, 3000, 12000, 22000)
+		})
+	}
+}
+
+// A budget in yen, for which there is no exchange rate, began or stopped to carry over in March. What each month before hands on
+// lacks the yen or not as it was then, whichever month asks.
+func TestWhatAMonthHandsOnLacksIsTheSameInTheNext(t *testing.T) {
+	for name, tt := range map[string]struct {
+		carried bool
+		lacks   []int // of what January, February, March and April hand on
+	}{
+		"it begins to carry over": {false, []int{1, 1, 0, 0}},
+		"it stops":                {true, []int{0, 0, 1, 1}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			food := domain.Budget{ID: "food", Limit: money.New(10000, "JPY"), Rollover: tt.carried, RolloverStart: date(time.January, 1)}
+			_, api := small(t, food)
+			if _, err := api.SetPoolLeftover(t.Context(), true); err != nil {
+				t.Fatal(err)
+			}
+			f := form(t, api, "food", date(time.March, 18))
+			f.Draft.CarryOver = !tt.carried
+			if _, err := api.Edit(t.Context(), budgets.Edit{Draft: f.Draft, Stamp: f.Stamp}); err != nil {
+				t.Fatal(err)
+			}
+			for i, lacks := range tt.lacks {
+				month := date(time.January+time.Month(i), 1)
+				closing, err := api.Closing(t.Context(), month, "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				next, err := api.Page(t.Context(), budgets.View{From: month.AddDate(0, 1, 0), To: month.AddDate(0, 2, -1)})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(closing.Goes.Missing) != lacks || !slices.Equal(next.CarriedIn.Missing, closing.Goes.Missing) {
+					t.Errorf("%s hands on without %v, and the next month has it without %v, want %d", month.Month(), closing.Goes.Missing, next.CarriedIn.Missing, lacks)
+				}
+			}
 		})
 	}
 }

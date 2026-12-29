@@ -144,6 +144,8 @@ type endedPart struct {
 	// base and extra are what it allowed: the plan, and what was carried in or raised. topup is the part of extra
 	// that came from no other budget.
 	base, extra, topup money.Money
+	// noRate are the currencies that keep the amounts from being worked out. There are none then.
+	noRate []string
 }
 
 // monthEnd looks at the periods that ended after one day and by another, see budgeting.EndedIn.
@@ -154,15 +156,19 @@ func (p picture) monthEnd(r kernel.Reader, after, until time.Time) (monthEnd, er
 		if v.Budget.IsSaving() || v.Budget.TrackingOnly {
 			continue
 		}
-		ended, unknown, err := p.endedParts(v, after, until)
+		parts, err := p.endedParts(v, after, until)
 		if err != nil {
 			return out, err
 		}
-		out.ended = append(out.ended, ended...)
-		if p.figures.CarriesOn(v.Budget, v.Start) {
-			stay = append(stay, unknown...)
-		} else {
-			goesOn = append(goesOn, unknown...)
+		for _, o := range parts {
+			switch {
+			case len(o.noRate) == 0:
+				out.ended = append(out.ended, o)
+			case o.carries:
+				stay = append(stay, o.noRate...)
+			default:
+				goesOn = append(goesOn, o.noRate...)
+			}
 		}
 	}
 	var err error
@@ -213,10 +219,10 @@ func (p picture) leftTogether(r kernel.Reader, ended []endedPart) (kernel.Total,
 	return total, err
 }
 
-// endedParts returns the periods of v.Budget that ended after one day and by another, and the currencies that keep one
-// from being worked out. For a budget that carries over (rollover or envelope), each period's limit already includes
-// the prior period's ending balance, so only the last period counts instead of summing cumulative balances multiple times.
-func (p picture) endedParts(v budgeting.ViewBudget, after, until time.Time) (out []endedPart, unknown []string, err error) {
+// endedParts returns the periods of v.Budget that ended after one day and by another, until one that cannot be worked out.
+// For a budget that carries over (rollover or envelope), each period's limit already includes the prior period's ending
+// balance, so only the last period counts instead of summing cumulative balances multiple times.
+func (p picture) endedParts(v budgeting.ViewBudget, after, until time.Time) (out []endedPart, err error) {
 	for _, span := range budgeting.EndedIn(v.Budget, after, until, p.weekStart, p.payday) {
 		if _, active := budgeting.ActiveRange(v.Budget, span.Start, span.End); !active {
 			continue // The budget had not begun.
@@ -231,17 +237,17 @@ func (p picture) endedParts(v budgeting.ViewBudget, after, until time.Time) (out
 			out = slices.DeleteFunc(out, func(o endedPart) bool { return o.carries && !o.start.Before(since) })
 		}
 		if !cur.Valid {
-			return out, p.figures.Unrated(cur), nil
+			return append(out, endedPart{carries: carries, noRate: p.figures.Unrated(cur)}), nil
 		}
 		o := endedPart{part: part{budget: v.Budget, covers: cur.Covers, start: span.Start, end: span.End}, carries: carries, base: cur.Status.Base}
 		if o.left, err = budgeting.StatusLeft(cur.Status); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		if o.extra, err = cur.Status.Limit.Sub(o.base); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		o.topup = money.New(max(v.Budget.PeriodTopups[span.Start.Format(time.DateOnly)], 0), o.base.Currency)
 		out = append(out, o)
 	}
-	return out, nil, nil
+	return out, nil
 }
