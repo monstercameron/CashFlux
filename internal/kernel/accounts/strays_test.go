@@ -41,3 +41,18 @@ func TestAnotherCurrencyDoesNotSpoilAMatch(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Direct SetCleared on a stray foreign-currency entry must be refused because the statement leaves it out
+// and CancelReconciliation would never list it to untick.
+func TestSetClearedRefusesEntryInAnotherCurrency(t *testing.T) {
+	f, api := household(t)
+	f.Broken("an entry in euros on an account in dollars", integrity.CheckCurrencyMismatch)
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "euros", AccountID: "checking", Date: day(3), Amount: money.New(14_00, "EUR"), Desc: "Abroad"})
+	if _, err := api.SetCleared(t.Context(), "checking", true, "euros"); err == nil {
+		t.Fatal("SetCleared accepted a foreign-currency entry that the statement leaves out")
+	}
+	if got := record(t, f, kernel.Transactions, "euros"); got.Cleared {
+		t.Fatal("refused SetCleared left the foreign-currency entry cleared")
+	}
+}

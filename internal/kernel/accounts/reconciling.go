@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/provisional"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
@@ -77,7 +78,7 @@ func setCleared(tx *kernel.Tx, accountID string, cleared bool, transactionIDs []
 		if err != nil {
 			return err
 		}
-		if t.AccountID != accountID || t.IsBalanceCheckpoint() {
+		if t.AccountID != accountID || t.IsBalanceCheckpoint() || !ledger.Countable(account, t.Amount) {
 			return refuse("transaction", ProblemNotOnStatement, t.Desc)
 		}
 		if t.Cleared == cleared {
