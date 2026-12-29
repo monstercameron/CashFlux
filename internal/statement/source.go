@@ -19,6 +19,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/ofx"
 	"github.com/monstercameron/CashFlux/internal/pdftext"
 	"github.com/monstercameron/CashFlux/internal/textdecode"
+	"github.com/monstercameron/CashFlux/internal/txncsv"
 	"github.com/monstercameron/CashFlux/internal/xlsx"
 )
 
@@ -332,6 +333,9 @@ func table(records []SourceLine, header int) (Source, error) {
 	if len(s.Lines) == 0 {
 		return Source{}, ErrEmpty
 	}
+	for _, line := range s.Lines {
+		txncsv.Name(s.Header, line.Cells)
+	}
 	return s, nil
 }
 
@@ -451,5 +455,7 @@ func (s Source) Cut(raw string) []string {
 	case s.Separator == 0:
 		return listed(raw, s.Whole)
 	}
-	return splitCells(raw, s.Separator)
+	cells := splitCells(raw, s.Separator)
+	txncsv.Name(s.Header, cells)
+	return cells
 }
