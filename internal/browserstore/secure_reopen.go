@@ -41,3 +41,56 @@ func AsksPasscode() bool {
 	defer mu.Unlock()
 	return secureLocked && (secureInitErr == nil || errors.Is(secureInitErr, atrest.ErrLocked))
 }
+
+// ReopenEmptyDeviceKey re-initializes a fresh device key ONLY when the browser cleared both the
+// record store and the key store while no passcode (App Lock) was set. It refuses with
+// atrest.ErrKeyStateChanged if a passcode was enabled, if any key state exists on disk, or if any
+// records remain in IndexedDB, so it can never bypass App Lock or overwrite existing ciphertext.
+func ReopenEmptyDeviceKey() error {
+	done := make(chan error, 1)
+	enqueue(func() {
+		if secureInitErr != nil {
+			done <- secureInitErr
+			return
+		}
+		if secureKeys == nil || secureKeyStore == nil {
+			done <- atrest.ErrKeyStateChanged
+			return
+		}
+		prev := secureKeys.State()
+		if prev == nil || prev.AppLock {
+			done <- atrest.ErrKeyStateChanged
+			return
+		}
+		state, _, err := secureKeyStore.Load()
+		if err != nil {
+			done <- err
+			return
+		}
+		if state != nil {
+			done <- atrest.ErrKeyStateChanged
+			return
+		}
+		keys, err := (idbRecords{}).Keys()
+		if err != nil {
+			done <- err
+			return
+		}
+		if len(keys) > 0 {
+			done <- atrest.ErrKeyStateChanged
+			return
+		}
+		mu.Lock()
+		secureLocked = false
+		for key := range cache {
+			if atrest.Classify(key) != atrest.MayStayPlain {
+				delete(cache, key)
+			}
+		}
+		mu.Unlock()
+		err = initializeSecureBounded()
+		secureInitErr = err
+		done <- err
+	})
+	return <-done
+}

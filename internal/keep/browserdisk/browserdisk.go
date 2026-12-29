@@ -84,9 +84,21 @@ func (Disk) Write(_ context.Context, values, expected map[string]string) error {
 	if erasing() {
 		return keep.ErrErased
 	}
-	done := make(chan error, 1)
-	browserstore.SetSecureBatch(values, expected, func(err error) { done <- err })
-	err := named(<-done)
+	writeOnce := func() error {
+		done := make(chan error, 1)
+		browserstore.SetSecureBatch(values, expected, func(err error) { done <- err })
+		return <-done
+	}
+	rawErr := writeOnce()
+	// After the browser cleared all site data (both data and key stores) while no passcode was set,
+	// clicking "Save it here again" writes a fresh household onto empty storage. Re-initialize a
+	// fresh device key ONLY when the store and key store are both empty and App Lock was off.
+	if errors.Is(rawErr, atrest.ErrKeyStateChanged) && values[saved.DatasetKey] != "" && expected[saved.DatasetKey] == "" {
+		if reopenErr := browserstore.ReopenEmptyDeviceKey(); reopenErr == nil {
+			rawErr = writeOnce()
+		}
+	}
+	err := named(rawErr)
 	if err == nil && isEraseWrite(values) {
 		eraseSent.Store(true)
 		eraseNoted.Store(true)

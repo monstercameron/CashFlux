@@ -561,3 +561,211 @@ func TestBrowserDiskSaveAgainWithPasscodeWhenStorageRemoved(t *testing.T) {
 		}
 	})
 }
+
+// installForceCloseIDB wraps indexedDB.open so tests can simulate real browser site-data clearing
+// (Chromium Storage.clearDataForOrigin / "Clear browsing data"): the browser deletes the database's
+// contents AND force-closes every open IDBDatabase connection (firing onclose and making any
+// subsequent .transaction(...) throw InvalidStateError: The database connection is closing).
+func installForceCloseIDB(t *testing.T) (forceClear func(dbName, storeName string)) {
+	t.Helper()
+	ensureIDB(t)
+	global := js.Global()
+	origIDB := global.Get("indexedDB")
+	// Wrap indexedDB.open so every opened IDBDatabase handle is tracked and can be force-closed
+	// cleanly for both real and fake IDB implementations.
+	wrappedIDB := global.Get("Function").New("orig", `
+const handles = new Map();
+function track(name, db) {
+  if (!db || db.__cfTracked) return;
+  db.__cfTracked = true;
+  db.__cfClosed = false;
+  const origTx = db.transaction.bind(db);
+  db.transaction = function(...args) {
+    if (db.__cfClosed) {
+      throw new DOMException("The database connection is closing.", "InvalidStateError");
+    }
+    return origTx(...args);
+  };
+  const list = handles.get(name) || [];
+  list.push(db);
+  handles.set(name, list);
+}
+return {
+  open(name, version) {
+    const req = orig.open(name, version);
+    const origDesc = Object.getOwnPropertyDescriptor(req, "onsuccess") ||
+      (Object.getPrototypeOf(req) && Object.getOwnPropertyDescriptor(Object.getPrototypeOf(req), "onsuccess"));
+    let userFn = null;
+    const invoke = function(ev) {
+      track(name, req.result);
+      if (userFn) return userFn.call(this, ev);
+    };
+    if (origDesc && origDesc.set) {
+      Object.defineProperty(req, "onsuccess", {
+        configurable: true,
+        get() { return userFn; },
+        set(fn) { userFn = fn; origDesc.set.call(req, invoke); },
+      });
+    } else {
+      Object.defineProperty(req, "onsuccess", {
+        configurable: true,
+        get() { return invoke; },
+        set(fn) { userFn = fn; },
+      });
+    }
+    return req;
+  },
+  deleteDatabase(name) { return orig.deleteDatabase(name); },
+  forceClose(name) {
+    const list = handles.get(name) || [];
+    handles.set(name, []);
+    for (const db of list) {
+      db.__cfClosed = true;
+      if (typeof db.onclose === "function") {
+        try { db.onclose({ type: "close", target: db }); } catch {}
+      }
+    }
+    return list.length;
+  },
+};`).Invoke(origIDB)
+	global.Set("indexedDB", wrappedIDB)
+	t.Cleanup(func() { global.Set("indexedDB", origIDB) })
+
+	return func(dbName, storeName string) {
+		clearIDBStore(t, dbName, storeName)
+		wrappedIDB.Call("forceClose", dbName)
+	}
+}
+
+// When a person clears browser site data while CashFlux is open, the browser both clears the
+// IndexedDB stores AND force-closes every open IDBDatabase handle (InvalidStateError on any
+// subsequent transaction). CashFlux must reopen the database, report TroubleGone (not TroubleRefused),
+// and — when no passcode is set — let "Save it here again" save cleanly under a new device key so
+// reloading keeps the household. When a passcode IS set, SaveAgain must still refuse without writing.
+func TestBrowserDiskWhenBrowserClearsAndClosesDatabases(t *testing.T) {
+	keyDB := defaultKeyDBName(t)
+
+	t.Run("without passcode: TroubleGone then SaveAgain saves and survives reload", func(t *testing.T) {
+		_ = installEraseEnv(t)
+		forceClear := installForceCloseIDB(t)
+		initCleanBrowserStore(t)
+		if err := browserstore.ReopenSecure(); err != nil {
+			t.Fatalf("ReopenSecure: %v", err)
+		}
+		t.Cleanup(func() {
+			clearIDBStore(t, "cashflux-kv", "kv")
+			clearIDBStore(t, keyDB, "keys")
+			_ = browserstore.ReopenSecure()
+		})
+
+		app, keeper, _ := openBrowserWindow(t)
+		if err := app.Store().PutEvent(domain.Event{ID: "before-clear", Name: "Before Clear"}); err != nil {
+			t.Fatal(err)
+		}
+		keeper.Committed(t.Context(), kernel.Receipt{Command: "events.add"})
+		if err := keeper.Save(t.Context()); err != nil {
+			t.Fatalf("initial Save: %v", err)
+		}
+
+		// Simulate real browser "Clear site data": clear stores AND force-close live handles.
+		forceClear("cashflux-kv", "kv")
+		forceClear(keyDB, "keys")
+
+		if err := app.Store().PutEvent(domain.Event{ID: "after-clear", Name: "After Clear"}); err != nil {
+			t.Fatal(err)
+		}
+		keeper.Committed(t.Context(), kernel.Receipt{Command: "events.add"})
+		if err := keeper.Save(t.Context()); !errors.Is(err, keep.ErrGone) {
+			t.Fatalf("Save after browser cleared and closed DBs = %v, want ErrGone", err)
+		}
+		if got := keeper.Status(); got.State != settings.SavingStopped || got.Trouble != settings.TroubleGone {
+			t.Fatalf("Status = %+v, want SavingStopped/TroubleGone", got)
+		}
+
+		// Person clicks "Save it here again" -> re-initializes device key on empty store and saves.
+		if err := keeper.SaveAgain(t.Context()); err != nil {
+			t.Fatalf("SaveAgain without passcode = %v, want nil", err)
+		}
+		if got := keeper.Status(); got.State != settings.SavingQuiet {
+			t.Fatalf("Status after SaveAgain = %+v, want SavingQuiet", got)
+		}
+
+		// Fresh reload opens the new device key and recovers BOTH events.
+		if err := browserstore.ReopenSecure(); err != nil {
+			t.Fatalf("ReopenSecure after SaveAgain: %v", err)
+		}
+		freshApp, err := appstate.New(io.Discard, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = freshApp.Store().Close() })
+		freshPlace := keep.NewPlace(browserdisk.Disk{}, nil)
+		freshKeeper := keep.New(freshPlace, keep.Options{
+			After: func(time.Duration, func()) func() { return func() {} },
+		})
+		freshHome := device.New(freshApp, device.Options{Drawer: freshPlace, Observers: []kernel.Observer{freshKeeper}})
+		if opened, err := freshKeeper.Open(t.Context(), freshHome); err != nil || !opened {
+			t.Fatalf("fresh Open = (%v, %v), want (true, nil)", opened, err)
+		}
+		ds, err := freshApp.Store().Snapshot()
+		if err != nil {
+			t.Fatal(err)
+		}
+		gotIDs := map[string]bool{}
+		for _, ev := range ds.Events {
+			gotIDs[ev.ID] = true
+		}
+		if !gotIDs["before-clear"] || !gotIDs["after-clear"] {
+			t.Fatalf("reloaded household missing events: got %v", gotIDs)
+		}
+	})
+
+	t.Run("with passcode: TroubleGone and SaveAgain still refuses without writing", func(t *testing.T) {
+		const pin = "cashflux77"
+		_ = installEraseEnv(t)
+		forceClear := installForceCloseIDB(t)
+		initCleanBrowserStore(t)
+		if err := browserstore.ReopenSecure(); err != nil {
+			t.Fatalf("ReopenSecure: %v", err)
+		}
+		t.Cleanup(func() {
+			clearIDBStore(t, "cashflux-kv", "kv")
+			clearIDBStore(t, keyDB, "keys")
+			_ = browserstore.ReopenSecure()
+		})
+
+		lockDone := make(chan error, 1)
+		browserstore.EnableAppLockSecure(pin, func(err error) { lockDone <- err })
+		if err := <-lockDone; err != nil {
+			t.Fatalf("EnableAppLockSecure: %v", err)
+		}
+		app, keeper, _ := openBrowserWindow(t)
+		if err := app.Store().PutEvent(domain.Event{ID: "locked-before", Name: "Locked Before"}); err != nil {
+			t.Fatal(err)
+		}
+		keeper.Committed(t.Context(), kernel.Receipt{Command: "events.add"})
+		if err := keeper.Save(t.Context()); err != nil {
+			t.Fatalf("initial Save: %v", err)
+		}
+
+		forceClear("cashflux-kv", "kv")
+		forceClear(keyDB, "keys")
+
+		if err := app.Store().PutEvent(domain.Event{ID: "locked-after", Name: "Locked After"}); err != nil {
+			t.Fatal(err)
+		}
+		keeper.Committed(t.Context(), kernel.Receipt{Command: "events.add"})
+		if err := keeper.Save(t.Context()); !errors.Is(err, keep.ErrGone) {
+			t.Fatalf("Save after browser cleared and closed DBs (passcode) = %v, want ErrGone", err)
+		}
+		if got := keeper.Status(); got.State != settings.SavingStopped || got.Trouble != settings.TroubleGone {
+			t.Fatalf("Status = %+v, want SavingStopped/TroubleGone", got)
+		}
+		if err := keeper.SaveAgain(t.Context()); !errors.Is(err, atrest.ErrKeyStateChanged) {
+			t.Fatalf("SaveAgain with passcode and cleared keys = %v, want ErrKeyStateChanged", err)
+		}
+		if n := countIDBKeys(t, "cashflux-kv", "kv"); n != 0 {
+			t.Fatalf("SaveAgain wrote %d keys with passcode cleared, want 0", n)
+		}
+	})
+}

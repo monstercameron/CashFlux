@@ -38,13 +38,15 @@ const (
 )
 
 var (
-	idbName = "cashflux-kv"
-	mu      sync.Mutex
-	cache   = map[string]string{}
-	pending = map[string]int{}
-	db      js.Value
-	ready   bool
-	durable bool
+	idbName   = "cashflux-kv"
+	mu        sync.Mutex
+	cache     = map[string]string{}
+	pending   = map[string]int{}
+	db        js.Value
+	dbClosed  bool
+	dbOnClose js.Func
+	ready     bool
+	durable   bool
 )
 
 var openWaitLimit = 30 * time.Second
@@ -110,8 +112,77 @@ func Init() {
 		mirrorLocalStorage()
 		return
 	}
-	db = opened
+	mu.Lock()
+	attachDBLocked(opened)
 	durable = true
+	mu.Unlock()
+}
+
+// attachDBLocked installs opened as the active IndexedDB handle and tracks browser-initiated
+// unexpected closes (such as clearing site data while the tab stays open). Caller holds mu.
+func attachDBLocked(opened js.Value) {
+	if dbOnClose.Truthy() {
+		dbOnClose.Release()
+		dbOnClose = js.Func{}
+	}
+	db = opened
+	dbClosed = false
+	if !opened.Truthy() {
+		return
+	}
+	onClose := js.FuncOf(func(js.Value, []js.Value) any {
+		mu.Lock()
+		if db.Equal(opened) {
+			dbClosed = true
+		}
+		mu.Unlock()
+		return nil
+	})
+	dbOnClose = onClose
+	func() {
+		defer func() { _ = recover() }()
+		opened.Set("onclose", onClose)
+	}()
+}
+
+// reopenDB opens a fresh IndexedDB handle after the browser unexpectedly closed the previous one
+// (for example when the person cleared site data while CashFlux stayed open).
+func reopenDB(ctx context.Context) (js.Value, error) {
+	mu.Lock()
+	canReopen := durable && secureInitErr == nil
+	old := db
+	mu.Unlock()
+	if !canReopen {
+		if secureInitErr != nil {
+			return js.Value{}, secureInitErr
+		}
+		return js.Value{}, errors.New("IndexedDB is unavailable; write was not persisted")
+	}
+	openCtx, cancel := context.WithTimeout(ctx, openWaitLimit)
+	defer cancel()
+	opened, openErr := idbwait.Open(openCtx, idbName, 1, idbStoreName)
+	if openErr != nil {
+		return js.Value{}, openErr
+	}
+	hasStore := false
+	func() {
+		defer func() { _ = recover() }()
+		hasStore = opened.Truthy() && opened.Get("objectStoreNames").Call("contains", idbStoreName).Bool()
+	}()
+	if !hasStore {
+		func() { defer func() { _ = recover() }(); opened.Call("close") }()
+		return js.Value{}, errors.New("IndexedDB object store is unavailable after reopen")
+	}
+	mu.Lock()
+	// Avoid clobbering a concurrent reopen that already replaced old.
+	if db.Equal(old) || dbClosed || !db.Truthy() {
+		attachDBLocked(opened)
+	} else {
+		func() { defer func() { _ = recover() }(); opened.Call("close") }()
+	}
+	cur := db
+	mu.Unlock()
+	return cur, nil
 }
 
 // Durable reports whether IndexedDB is available as the persistence backend.

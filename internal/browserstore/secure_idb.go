@@ -181,15 +181,40 @@ func recordTransactionActive(ctx context.Context, write bool, issue func(js.Valu
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if !db.Truthy() {
+	mu.Lock()
+	conn, closed, dur := db, dbClosed, durable
+	mu.Unlock()
+	if closed || (!conn.Truthy() && dur) {
+		var err error
+		if conn, err = reopenDB(ctx); err != nil {
+			return err
+		}
+	}
+	if !conn.Truthy() {
 		return errors.New("IndexedDB is unavailable; write was not persisted")
 	}
+	err := runRecordTransaction(ctx, conn, write, issue)
+	if err != nil && isClosingDBError(err) {
+		fresh, reopenErr := reopenDB(ctx)
+		if reopenErr != nil {
+			return reopenErr
+		}
+		err = runRecordTransaction(ctx, fresh, write, issue)
+	}
+	return err
+}
+
+func isClosingDBError(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "InvalidStateError")
+}
+
+func runRecordTransaction(ctx context.Context, conn js.Value, write bool, issue func(js.Value, func(js.Func), func(error), func() bool)) error {
 	mode, durability := "readonly", ""
 	if write {
 		mode, durability = "readwrite", "strict"
 	}
 	return idbwait.Transaction(ctx, idbwait.TxOpts{
-		DB:               db,
+		DB:               conn,
 		Store:            idbStoreName,
 		Mode:             mode,
 		Durability:       durability,
