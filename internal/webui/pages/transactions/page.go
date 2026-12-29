@@ -67,6 +67,9 @@ type ledger struct {
 	reviewChosen *design.Selection
 	// memberGone says that a saved-view link named a member who has left the household.
 	memberGone *rx.Signal[bool]
+	// memberGoneQuery holds the rewritten query of the saved view whose member was gone,
+	// so spellOut's URL rewrite keeps the notice while navigating away clears it.
+	memberGoneQuery atomic.Value
 	// inFlight tracks refs currently queued or committed while waiting for p.data to reload, so a
 	// double click does not submit the same stale stamps twice.
 	inFlightMu sync.Mutex
@@ -160,6 +163,9 @@ func WithImporter(area transactions.API, files Receipts, home Home, importer Imp
 					s.Sorted = p.quiet.says(s.look, s.Sorted)
 					out := p.opening(ctx, s)
 					if p.memberGone.Get(t) {
+						if out == nil {
+							out = &design.Opening{}
+						}
 						out.Attention = append([]design.Attention{{ID: "member-gone", Tone: design.Watch, Text: design.Say("web.transactions.saved.memberGone")}}, out.Attention...)
 					}
 					return out
@@ -179,8 +185,18 @@ func (p *ledger) read(ctx context.Context, asked look) (sheet, error) {
 	var err error
 	var readIn string // the currency in which the amounts of the address were read
 	words := asked.values()
-	if words.Get(savedKey) == "" && words.Get(design.MemberKey) != "" {
+	switch {
+	case words.Get(savedKey) != "":
 		p.memberGone.Set(false)
+		p.memberGoneQuery.Store("")
+	case asked.layout == reviewing || words.Get(design.MemberKey) != "":
+		p.memberGone.Set(false)
+		p.memberGoneQuery.Store("")
+	case p.memberGone.Peek():
+		if kept, _ := p.memberGoneQuery.Load().(string); kept == "" || words.Encode() != kept {
+			p.memberGone.Set(false)
+			p.memberGoneQuery.Store("")
+		}
 	}
 	switch {
 	case words.Get(savedKey) != "":

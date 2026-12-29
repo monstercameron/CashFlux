@@ -25,9 +25,10 @@ func (p *ledger) savedView(ctx context.Context, id string, members []string) (tr
 	if len(members) == 1 && members[0] != transactions.None {
 		memberID = members[0]
 	}
+	memberGone := false
 	answers, err := p.area.SavedAnswers(ctx, []string{id}, memberID)
 	if memberID != "" && errors.Is(err, kernel.ErrNotFound) { // the member left the household; the view is still there
-		p.memberGone.Set(true)
+		memberGone = true
 		answers, err = p.area.SavedAnswers(ctx, []string{id}, "")
 	}
 	if err != nil {
@@ -40,6 +41,10 @@ func (p *ledger) savedView(ctx context.Context, id string, members []string) (tr
 	said := words(kept.View)
 	view := lookOf(said, false).view()
 	view.Min, view.Max = kept.View.Min, kept.View.Max
+	if memberGone {
+		p.memberGoneQuery.Store(lookOf(said, false).values().Encode())
+		p.memberGone.Set(true)
+	}
 	return view, said, nil
 }
 

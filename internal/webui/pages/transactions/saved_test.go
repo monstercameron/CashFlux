@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/transactions"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
 
 // Another page leads to a saved view by its id. The page is then as if it was chosen here: its search
@@ -33,6 +34,31 @@ func TestASavedViewWhoseMemberIsGone(t *testing.T) {
 	s := real(t, overLimit(t), "/transactions?saved=v&member=gone")
 	s.WaitFor("member gone notice", has(s, "That person is no longer in the household, so this shows everyone's."))
 	s.WaitFor("view still opens", has(s, "Corner Market"))
+}
+
+func TestSavedViewMemberGoneThenEmptyReviewDoesNotPanic(t *testing.T) {
+	app := webuitest.New(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts,
+		domain.Account{ID: "checking", Name: "Everyday Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(1_000_00)})
+	kerneltest.Seed(t, app.Fixture, kernel.Categories,
+		domain.Category{ID: "food", Name: "Groceries", Kind: domain.KindExpense})
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "shop", AccountID: "checking", Date: march(10), Payee: "Corner Market", Desc: "Corner Market", Amount: usd(-40_00), CategoryID: "food"})
+	view := `{\"id\":\"v\",\"name\":\"Eating in\",\"criteria\":{\"text\":\"corner\",\"periodPreset\":\"this-month\"}}`
+	app.Store.Write(t, "settingskv", "cashflux:saved-txn-views", `{"v":"`+view+`"}`)
+
+	s := real(t, app, "/transactions?saved=v&member=gone")
+	s.WaitFor("member gone notice", has(s, "That person is no longer in the household, so this shows everyone's."))
+	s.Router().Navigate("/transactions?review=all")
+	s.WaitFor("empty review", has(s, "Everything is filed"))
+	if !without(s, "That person is no longer in the household")() {
+		t.Error("member gone notice should be cleared when entering Review")
+	}
+
+	s2 := real(t, app, "/transactions?saved=v&member=gone")
+	s2.WaitFor("member gone notice again", has(s2, "That person is no longer in the household, so this shows everyone's."))
+	s2.Router().Navigate("/transactions")
+	s2.WaitFor("leaving saved view clears notice", without(s2, "That person is no longer in the household"))
 }
 
 // A tile on Home is about the member that is chosen there. The page has to come to the same amount.
