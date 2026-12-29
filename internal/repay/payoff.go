@@ -195,7 +195,7 @@ func (h Household) withMissed(open []bills.Bill, items []domain.Recurring) ([]bi
 		}
 		item.NextDue = dateutil.CalendarDayUTC(item.NextDue)
 		for _, p := range item.OpenPayments(time.Time{}, yesterday) {
-			bill := bills.Bill{AccountID: billID, Name: item.Label, Amount: item.AmountOn(p.Scheduled).Abs(), DueDate: p.Day, Scheduled: p.Scheduled}
+			bill := bills.Bill{AccountID: billID, Name: item.Label, Amount: absMoney(item.AmountOn(p.Scheduled)), DueDate: p.Day, Scheduled: p.Scheduled}
 			if slices.ContainsFunc(open, func(other bills.Bill) bool { return other.AccountID == billID && other.Named().Equal(bill.Named()) }) {
 				continue
 			}

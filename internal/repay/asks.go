@@ -356,7 +356,7 @@ func beforeBills(own ask, paying []domain.Recurring, stand []string) ask {
 		if days := inMonthOf(item, own.named); len(days) > 0 {
 			last = later(last, days[len(days)-1])
 			if len(stand) == 1 {
-				own.upTo = item.AmountOn(days[0]).Abs()
+				own.upTo = absMoney(item.AmountOn(days[0]))
 			}
 		}
 	}

@@ -415,7 +415,7 @@ func beforeListed(m month, paying []domain.Recurring) (standing, extra []cardBil
 			if slices.ContainsFunc(m.asks, func(a ask) bool { return a.bill == bills.RecurringBill(item.ID) && a.named.Equal(named) }) {
 				continue
 			}
-			bill := cardBill{item: item.ID, lacks: item.AmountOn(named).Abs()}
+			bill := cardBill{item: item.ID, lacks: absMoney(item.AmountOn(named))}
 			if slices.Contains(m.stand, item.ID) {
 				standing = append(standing, bill)
 			} else {

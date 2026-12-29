@@ -22,6 +22,7 @@ package counted
 import (
 	"fmt"
 	"maps"
+	"math"
 	"strings"
 	"time"
 
@@ -141,7 +142,10 @@ func (c Counter) Clone() Counter {
 // Back returns how much of a purchase came back, or how much of a refund belongs to a purchase.
 func (c Counter) Back(transactionID string) (money.Money, bool) {
 	amount, ok := c.back[transactionID]
-	return amount.Abs(), ok
+	if abs, err := amount.AbsChecked(); err == nil {
+		return abs, ok
+	}
+	return money.New(math.MaxInt64, amount.Currency), ok
 }
 
 // Count returns what a transaction counts for. The error is an amount too large to work with.

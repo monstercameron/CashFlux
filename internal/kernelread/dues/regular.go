@@ -124,7 +124,7 @@ func (b Book) Minimums() ([]Due, error) {
 		if err != nil {
 			return nil, err
 		}
-		if d.Amount, err = account.MinPayment.Abs().NegChecked(); err != nil {
+		if d.Amount, err = absMoney(account.MinPayment).NegChecked(); err != nil {
 			return nil, err
 		}
 		if d.Value, err = b.Value(d.Amount); err != nil {
@@ -165,5 +165,5 @@ func (b Book) minimum(account domain.Account) (bills.Bill, bool, error) {
 		}
 		due = bills.NextDue(account.DueDayOfMonth, due.AddDate(0, 0, 1))
 	}
-	return bills.Bill{AccountID: account.ID, Name: account.Name, Amount: account.PaymentOn(due).Abs(), DueDate: due}, true, nil
+	return bills.Bill{AccountID: account.ID, Name: account.Name, Amount: absMoney(account.PaymentOn(due)), DueDate: due}, true, nil
 }

@@ -12,6 +12,7 @@ package bills
 
 import (
 	"cmp"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -67,9 +68,18 @@ func (b Bill) Named() time.Time {
 	return b.Scheduled
 }
 
+// absMoney returns the magnitude of m, clamping math.MinInt64 so damaged records never panic.
+func absMoney(m money.Money) money.Money {
+	out, err := m.AbsChecked()
+	if err != nil {
+		return money.New(math.MaxInt64, m.Currency)
+	}
+	return out
+}
+
 // ofItem is one payment of a recurring item as a bill.
 func ofItem(r domain.Recurring, p domain.Payment, now time.Time) Bill {
-	b := Bill{AccountID: RecurringBill(r.ID), Name: r.Label, Amount: r.AmountOn(p.Scheduled).Abs(), DueDate: dateutil.CalendarDayUTC(p.Day),
+	b := Bill{AccountID: RecurringBill(r.ID), Name: r.Label, Amount: absMoney(r.AmountOn(p.Scheduled)), DueDate: dateutil.CalendarDayUTC(p.Day),
 		DaysUntil: dateutil.DaysBetween(now, p.Day), Autopay: r.Autopay}
 	if !p.Day.Equal(p.Scheduled) {
 		b.Scheduled = dateutil.CalendarDayUTC(p.Scheduled)
@@ -96,7 +106,7 @@ func RecurringBill(recurringID string) string { return recurringAccountPrefix + 
 
 // ofDebt is the payment that a debt asks for on a day as a bill.
 func ofDebt(debt domain.Account, due, now time.Time) Bill {
-	return Bill{AccountID: debt.ID, Name: debt.Name, Amount: debt.PaymentOn(due).Abs(), DueDate: due, DaysUntil: dateutil.DaysBetween(now, due)}
+	return Bill{AccountID: debt.ID, Name: debt.Name, Amount: absMoney(debt.PaymentOn(due)), DueDate: due, DaysUntil: dateutil.DaysBetween(now, due)}
 }
 
 // billed reports whether an account is a debt in use that has a payment of its own to list.

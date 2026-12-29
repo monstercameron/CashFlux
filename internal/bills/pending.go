@@ -63,7 +63,7 @@ func PendingMonth(accounts []domain.Account, recurring []domain.Recurring, txns 
 			continue
 		}
 		if t.BillAccountID != "" {
-			addPaid(t.BillAccountID, t.Amount.Currency, t.Amount.Abs().Amount)
+			addPaid(t.BillAccountID, t.Amount.Currency, absMoney(t.Amount).Amount)
 		}
 		if t.IsTransfer() {
 			if t.Amount.Amount > 0 {

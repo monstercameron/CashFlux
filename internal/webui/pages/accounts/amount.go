@@ -4,6 +4,7 @@ package accounts
 
 import (
 	"context"
+	"math"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -15,6 +16,15 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
+
+// absMoney returns the magnitude of m, clamping math.MinInt64 so damaged records never panic.
+func absMoney(m money.Money) money.Money {
+	out, err := m.AbsChecked()
+	if err != nil {
+		return money.New(math.MaxInt64, m.Currency)
+	}
+	return out
+}
 
 // typed is an amount somebody types.
 type typed struct{ amount *money.Money }

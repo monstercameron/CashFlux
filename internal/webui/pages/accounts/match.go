@@ -163,7 +163,7 @@ func (m *match) past(ctx context.Context) h.Node {
 				for i, past := range now.History {
 					row := design.Row{ID: strconv.Itoa(i), Title: design.DateText(past.Day, design.DayFull), Total: &kernel.Total{Amount: past.Balance}}
 					if past.Forced {
-						row.Facts = []design.Fact{{Text: i18n.T(ctx, "web.accounts.match.off", i18n.Str("amount", design.AmountText(past.Difference.Abs()))), Tone: design.Watch}}
+						row.Facts = []design.Fact{{Text: i18n.T(ctx, "web.accounts.match.off", i18n.Str("amount", design.AmountText(absMoney(past.Difference)))), Tone: design.Watch}}
 					}
 					if i == 0 && now.CanEdit {
 						row.Actions = []widgets.Action{{ID: "reopen", Label: kit.Msg("web.accounts.match.reopen"), Variant: kit.Outline, OnClick: func() { m.reopen(past.Day) }}}

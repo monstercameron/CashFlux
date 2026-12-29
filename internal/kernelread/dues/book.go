@@ -4,6 +4,7 @@ package dues
 
 import (
 	"cmp"
+	"math"
 	"slices"
 	"time"
 
@@ -21,6 +22,15 @@ import (
 	"github.com/monstercameron/CashFlux/internal/transfer"
 	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
+
+// absMoney returns the magnitude of m, clamping math.MinInt64 so damaged records never panic.
+func absMoney(m money.Money) money.Money {
+	out, err := m.AbsChecked()
+	if err != nil {
+		return money.New(math.MaxInt64, m.Currency)
+	}
+	return out
+}
 
 // Book is what the list is made from, as it stands at one moment.
 type Book struct {
@@ -253,7 +263,7 @@ func (b Book) bill(bill bills.Bill, state State) (Due, error) {
 	} else {
 		out.DebtID = bill.AccountID
 	}
-	if whole := b.accounts[bill.AccountID].PaymentOn(bill.DueDate).Abs(); isBehind && behind.Part {
+	if whole := absMoney(b.accounts[bill.AccountID].PaymentOn(bill.DueDate)); isBehind && behind.Part {
 		out.Whole = &whole
 	}
 	return b.complete(out)
@@ -383,7 +393,7 @@ func (b Book) Between(from, to time.Time) ([]Due, error) {
 				}
 			}
 			if item.Amount.IsNegative() {
-				all = append(all, bills.Bill{AccountID: bills.RecurringBill(item.ID), Name: item.Label, Amount: item.AmountOn(p.Scheduled).Abs(), DueDate: p.Day, Scheduled: movedFrom(p), Autopay: item.Autopay})
+				all = append(all, bills.Bill{AccountID: bills.RecurringBill(item.ID), Name: item.Label, Amount: absMoney(item.AmountOn(p.Scheduled)), DueDate: p.Day, Scheduled: movedFrom(p), Autopay: item.Autopay})
 				continue
 			}
 			d, err := b.incomeOn(item, p)

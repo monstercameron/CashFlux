@@ -4,6 +4,7 @@ package kernelread
 
 import (
 	"cmp"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -13,8 +14,18 @@ import (
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/transfer"
 )
+
+// absMoney returns the magnitude of m, clamping math.MinInt64 so damaged records never panic.
+func absMoney(m money.Money) money.Money {
+	out, err := m.AbsChecked()
+	if err != nil {
+		return money.New(math.MaxInt64, m.Currency)
+	}
+	return out
+}
 
 // later is the payment of a due date that is entered for a day after today.
 type later struct {
@@ -91,7 +102,7 @@ func (d *Debts) Entered() []bills.Bill {
 			continue
 		}
 		day := dateutil.CalendarDayUTC(l.t.Date)
-		out = append(out, bills.Bill{AccountID: bills.RecurringBill(l.itemID), Name: name, Amount: l.t.Amount.Abs(), DueDate: day,
+		out = append(out, bills.Bill{AccountID: bills.RecurringBill(l.itemID), Name: name, Amount: absMoney(l.t.Amount), DueDate: day,
 			Scheduled: l.due, DaysUntil: dateutil.DaysBetween(d.Today, day)})
 	}
 	return bills.Sorted(out)

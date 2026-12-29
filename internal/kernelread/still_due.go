@@ -69,7 +69,7 @@ func (b *BillsDue) read() error {
 	}
 	b.debts, b.entered = debts, map[string][]budgeting.OpenPayment{}
 	for _, l := range debts.enteredLater() {
-		b.entered[l.itemID] = append(b.entered[l.itemID], budgeting.OpenPayment{Day: dateutil.CalendarDayUTC(l.t.Date), Amount: l.t.Amount.Abs()})
+		b.entered[l.itemID] = append(b.entered[l.itemID], budgeting.OpenPayment{Day: dateutil.CalendarDayUTC(l.t.Date), Amount: absMoney(l.t.Amount)})
 	}
 	return nil
 }

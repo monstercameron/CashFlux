@@ -212,7 +212,7 @@ func (s *settling) entry(ctx context.Context, entry accounts.StatementRow) desig
 		written = "web.accounts.settle.out"
 	}
 	return design.Row{
-		ID: entry.ID, Title: nameOf(ctx, entry), Href: pageOf("/transactions", design.OpenKey, entry.ID), Total: &kernel.Total{Amount: entry.Amount.Abs()},
+		ID: entry.ID, Title: nameOf(ctx, entry), Href: pageOf("/transactions", design.OpenKey, entry.ID), Total: &kernel.Total{Amount: absMoney(entry.Amount)},
 		Facts: []design.Fact{{Text: design.DayStarts(ctx, entry.Day, s.page.today())}, {Text: i18n.T(ctx, written)}},
 	}
 }
@@ -299,7 +299,7 @@ func (q debtQuestion) effect(ctx context.Context, w way) string {
 
 // owed writes the balance of a debt without a minus: "$495 owed".
 func owed(ctx context.Context, balance money.Money) string {
-	return i18n.T(ctx, "web.accounts.settle."+string(accounts.DebtSideOf(balance)), i18n.Str("amount", design.AmountText(balance.Abs())))
+	return i18n.T(ctx, "web.accounts.settle."+string(accounts.DebtSideOf(balance)), i18n.Str("amount", design.AmountText(absMoney(balance))))
 }
 
 // elsewhere leads to what has to be put right first, when no answer is possible.

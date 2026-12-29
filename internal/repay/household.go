@@ -356,7 +356,7 @@ func (h Household) PaymentIn(account domain.Account, due time.Time) (day time.Ti
 			return day, rest, kept, err
 		}
 		if !known {
-			own = account.PaymentOn(due).Abs()
+			own = absMoney(account.PaymentOn(due))
 		}
 		if rest, err = rest.Add(own); err != nil {
 			return day, rest, kept, err

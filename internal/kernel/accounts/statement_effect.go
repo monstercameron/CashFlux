@@ -68,9 +68,9 @@ func ledgerStanding(balance money.Money, debt bool) Standing {
 	case debt && balance.IsPositive():
 		return Standing{Kind: InFavor, Amount: balance}
 	case debt:
-		return Standing{Kind: Owes, Amount: balance.Abs()}
+		return Standing{Kind: Owes, Amount: absMoney(balance)}
 	case balance.IsNegative():
-		return Standing{Kind: BelowZero, Amount: balance.Abs()}
+		return Standing{Kind: BelowZero, Amount: absMoney(balance)}
 	default:
 		return Standing{Kind: Holds, Amount: balance}
 	}

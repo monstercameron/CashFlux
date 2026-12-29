@@ -60,7 +60,9 @@ func (m *match) ending(ctx context.Context) h.Node {
 // note that it stays unexplained.
 func (m *match) waysOut(ctx context.Context) h.Node {
 	left := func(t *rx.Track) i18n.Arg { return i18n.Str("amount", design.AmountText(m.now(t).Difference)) }
-	size := func(t *rx.Track) i18n.Arg { return i18n.Str("amount", design.AmountText(m.now(t).Difference.Abs())) }
+	size := func(t *rx.Track) i18n.Arg {
+		return i18n.Str("amount", design.AmountText(absMoney(m.now(t).Difference)))
+	}
 	way := func(id string, text rx.Getter[string], action kit.ButtonOpts) func(context.Context) h.Node {
 		action.Common = kit.Common{ID: id, Disabled: m.do.IsBusy}
 		action.Label, action.Variant = kit.Msg("web.accounts.match."+id), kit.Outline
@@ -132,7 +134,7 @@ func (m *match) finish(ctx context.Context, accepted *money.Money) {
 	now := m.now(rx.Untracked())
 	done, said := "web.accounts.match.done", []i18n.Arg{design.Named("account", accountName(ctx, now.Account)), i18n.Str("day", statementDay(now.Statement.Day))}
 	if accepted != nil {
-		done, said = done+".off", append(said, i18n.Str("amount", design.AmountText(accepted.Abs())))
+		done, said = done+".off", append(said, i18n.Str("amount", design.AmountText(absMoney(*accepted))))
 	}
 	m.do.Run(design.RunOpts{
 		Do: func(ctx context.Context) (kernel.Receipt, error) {

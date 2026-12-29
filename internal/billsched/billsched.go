@@ -94,8 +94,12 @@ func Prepare(occurrences []bills.Bill, accounts []domain.Account, txns []domain.
 		if idOf != nil {
 			id = idOf(b)
 		}
+		absAmt, err := amt.AbsChecked()
+		if err != nil {
+			continue
+		}
 		items = append(items, Item{
-			ID: id, Name: b.Name, Amount: amt.Abs().Amount, Due: b.DueDate, Movable: !b.Autopay,
+			ID: id, Name: b.Name, Amount: absAmt.Amount, Due: b.DueDate, Movable: !b.Autopay,
 		})
 	}
 	for _, a := range accounts {

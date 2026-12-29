@@ -117,8 +117,8 @@ func meant(items []domain.Recurring, debt domain.Account, rates currency.Rates) 
 		}
 	}
 	did := func(payment money.Money, tables []currency.Rates) bool {
-		doubled, err := money.Mul(payment.Abs().Amount, 2)
-		return err == nil && debt.MinPayment.Abs().Amount <= doubled && slices.ContainsFunc(tables, func(rates currency.Rates) bool {
+		doubled, err := money.Mul(absMoney(payment).Amount, 2)
+		return err == nil && absMoney(debt.MinPayment).Amount <= doubled && slices.ContainsFunc(tables, func(rates currency.Rates) bool {
 			return !unrated(items, payment.Currency, rates) && reaches(items, payment, rates)
 		})
 	}
@@ -281,7 +281,7 @@ func (p Payers) Beside(debt domain.Account) (money.Money, bool) {
 	if !asks(debt) || p.Covered(debt.ID) {
 		return money.Money{}, false
 	}
-	return debt.MinPayment.Abs(), true
+	return absMoney(debt.MinPayment), true
 }
 
 // BesideIn is Beside for the month of a day, with the amounts that held then.

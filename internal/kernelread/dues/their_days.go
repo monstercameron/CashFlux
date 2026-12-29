@@ -91,9 +91,9 @@ func (b Book) lower(list []Due, debtID string, added []domain.Transaction) error
 
 // whole is the bill of an open due date, with all that it asks for whatever was paid.
 func (b Book) whole(d Due) bills.Bill {
-	bill := bills.Bill{AccountID: d.BillID, AnchorAccountID: d.DebtID, Name: d.Name, DueDate: d.Day, Scheduled: d.MovedFrom, Amount: b.accounts[d.DebtID].PaymentOn(d.Named()).Abs()}
+	bill := bills.Bill{AccountID: d.BillID, AnchorAccountID: d.DebtID, Name: d.Name, DueDate: d.Day, Scheduled: d.MovedFrom, Amount: absMoney(b.accounts[d.DebtID].PaymentOn(d.Named()))}
 	if item, ok := b.items[d.ItemID]; ok {
-		bill.Amount = item.AmountOn(d.Named()).Abs()
+		bill.Amount = absMoney(item.AmountOn(d.Named()))
 	}
 	return bill
 }

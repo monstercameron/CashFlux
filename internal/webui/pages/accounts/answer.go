@@ -237,7 +237,7 @@ func need(ctx context.Context, c accounts.Concern, today time.Time, lead leads) 
 // cover is the form that moves an amount into an account.
 func cover(accountID string, amount money.Money) panel {
 	at := panel{verb: openVerb, id: transferID, to: accountID}
-	if size := amount.Abs(); size.IsPositive() {
+	if size := absMoney(amount); size.IsPositive() {
 		at.amount = money.FormatMinor(size.Amount, currency.Decimals(size.Currency))
 	}
 	return at

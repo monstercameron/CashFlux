@@ -2,7 +2,20 @@
 
 package accounts
 
-import "github.com/monstercameron/CashFlux/internal/money"
+import (
+	"math"
+
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+// absMoney returns the magnitude of m, clamping math.MinInt64 so damaged records never panic.
+func absMoney(m money.Money) money.Money {
+	out, err := m.AbsChecked()
+	if err != nil {
+		return money.New(math.MaxInt64, m.Currency)
+	}
+	return out
+}
 
 // Shift is how far one balance is from another in the words of a person. Kind says which way, so Amount has no sign.
 type Shift struct {
@@ -26,7 +39,7 @@ const (
 
 // shiftOf reads a difference between two balances in which money owed is negative.
 func shiftOf(by money.Money, debt bool) Shift {
-	out := Shift{Kind: NoShift, Amount: by.Abs()}
+	out := Shift{Kind: NoShift, Amount: absMoney(by)}
 	switch {
 	case by.IsZero():
 	case debt && by.IsNegative():

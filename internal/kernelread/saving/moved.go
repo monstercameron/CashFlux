@@ -43,7 +43,11 @@ func (b Book) movedBills(given func() (map[string]repay.Given, error)) (map[stri
 		if !there || one.Later || one.Came <= 0 {
 			continue
 		}
-		left, err := b.Rates.Convert(t.Amount.Neg(), b.Rates.Base)
+		neg, err := t.Amount.NegChecked()
+		if err != nil {
+			continue
+		}
+		left, err := b.Rates.Convert(neg, b.Rates.Base)
 		if currency.NoRate(err) {
 			continue
 		}

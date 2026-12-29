@@ -212,7 +212,7 @@ func (b Book) moving(fromID, toID string, amount int64) (move, bool) {
 		return move{}, false
 	}
 	_, in, err := transfer.Amounts(from, to, amount, 0, b.Rates)
-	return move{from: fromID, to: toID, out: money.New(amount, from.Currency), in: in.Abs()}, err == nil
+	return move{from: fromID, to: toID, out: money.New(amount, from.Currency), in: absMoney(in)}, err == nil
 }
 
 // turn is one run of a workflow: the day on which it comes, and the one it was planned for. One that starts with a bill

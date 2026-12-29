@@ -234,6 +234,15 @@ func buildMoves(account domain.Account, rows []domain.Transaction, refunds map[s
 	return moves, first
 }
 
+// absMoney returns the magnitude of m, clamping math.MinInt64 so damaged records never panic.
+func absMoney(m money.Money) money.Money {
+	out, err := m.AbsChecked()
+	if err != nil {
+		return money.New(math.MaxInt64, m.Currency)
+	}
+	return out
+}
+
 // inCurrencyOf is the size of an expense that was linked to the bill of a debt, in the currency of the debt, at
 // the exchange rate of its day. Without one it is the payment that is saved, because somebody said that it paid the
 // bill.

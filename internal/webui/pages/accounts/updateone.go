@@ -273,7 +273,7 @@ func (p *page) corrects(ctx context.Context, change accounts.Balance) string {
 		key, had := "then", change.Now
 		switch change.Side() {
 		case accounts.StillOwed, accounts.NothingOwed:
-			key, had = "then.debt", had.Abs()
+			key, had = "then.debt", absMoney(had)
 		}
 		say(key, i18n.Str("when", design.OnDay(ctx, change.Day, p.today())), i18n.Str("amount", design.AmountText(had)))
 	}
@@ -284,7 +284,7 @@ func (p *page) corrects(ctx context.Context, change accounts.Balance) string {
 	case !change.Until.IsZero():
 		say("until", i18n.Str("day", design.Day(ctx, change.Until, p.today())))
 	case change.InterestMonths > 0 && !change.InterestChange.IsZero():
-		key, amount := "interest.owes", change.TodayAfter.Abs()
+		key, amount := "interest.owes", absMoney(change.TodayAfter)
 		if accounts.DebtSideOf(change.TodayAfter) == accounts.PaidTooMuch {
 			key, amount = "interest.favor", change.TodayAfter
 		}
