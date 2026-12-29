@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: MIT
+
+package categories
+
+import (
+	"slices"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+)
+
+// budgetRecords hides ended budgets from category usage and keeps their past months intact when a
+// category is deleted: a leaf keeps its id, and a parent writes its surviving subcategories in.
+type budgetRecords struct{ records[domain.Budget] }
+
+func (p budgetRecords) uses(b *books, add func([]string, Use)) error {
+	all, err := kernel.List(b.r, p.from)
+	if err != nil {
+		return err
+	}
+	for _, v := range all {
+		if !v.EndedOn.IsZero() {
+			continue
+		}
+		ids, err := idsOf(b, v)
+		if err != nil {
+			return err
+		}
+		id, name := p.name(v)
+		add(ids, Use{Kind: p.kind, ID: id, Name: name, Count: 1})
+	}
+	return nil
+}
+
+func (p budgetRecords) moves(b *books, from, to string) ([]write, error) {
+	all, err := kernel.List(b.r, p.from)
+	if err != nil {
+		return nil, err
+	}
+	if to != "" {
+		return movesOf(b, all, from, to, func(tx *kernel.Tx, next domain.Budget) error { return kernel.Put(tx, p.from, next) })
+	}
+	var live []domain.Budget
+	var out []write
+	for _, v := range all {
+		if v.EndedOn.IsZero() {
+			live = append(live, v)
+			continue
+		}
+		if !v.TracksCategory(from) {
+			continue
+		}
+		next, changed, err := keepEndedBudgetCategories(b, v, from)
+		if err != nil {
+			return nil, err
+		}
+		if changed {
+			out = append(out, func(tx *kernel.Tx) error { return kernel.Put(tx, p.from, next) })
+		}
+	}
+	liveWrites, err := movesOf(b, live, from, to, func(tx *kernel.Tx, next domain.Budget) error { return kernel.Put(tx, p.from, next) })
+	if err != nil {
+		return nil, err
+	}
+	return append(out, liveWrites...), nil
+}
+
+// keepEndedBudgetCategories replaces from with its surviving subcategories in an ended budget so that
+// deleting a parent category never changes any past month of that budget and Redo finds no dangling link.
+func keepEndedBudgetCategories(b *books, v domain.Budget, from string) (domain.Budget, bool, error) {
+	children, err := survivingChildren(b, from)
+	if err != nil || len(children) == 0 {
+		return v, false, err
+	}
+	var ids []string
+	add := func(id string) {
+		if id != "" && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	for _, id := range v.TrackedCategoryIDs() {
+		if id == from {
+			for _, child := range children {
+				add(child)
+			}
+		} else {
+			add(id)
+		}
+	}
+	if v.CategoryID == from {
+		v.CategoryID = children[0]
+	}
+	if len(v.CategoryIDs) == 0 && len(ids) == 1 && v.CategoryID == ids[0] {
+		return v, true, nil
+	}
+	v.CategoryIDs = ids
+	return v, true, nil
+}
+
+// survivingChildren returns the topmost categories shown below from that still exist in b.r.
+// Walking past already-deleted children keeps RemoveUnused order-independent.
+func survivingChildren(b *books, from string) ([]string, error) {
+	var out []string
+	var walk func(id string) error
+	walk = func(id string) error {
+		for _, child := range b.in[id] {
+			if _, ok, err := kernel.Get(b.r, kernel.Categories, child); err != nil {
+				return err
+			} else if ok {
+				out = append(out, child)
+			} else if err := walk(child); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return out, walk(from)
+}
