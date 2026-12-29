@@ -4,6 +4,16 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: Accounts, what the first pass of garbage and rights had left open
+
+The hard one was an account that two devices used in two currencies. Giving it back to one side works only when the other side recorded nothing. When
+both did, nobody can say who is right, so each currency gets an account now, and a person decides what is too much. The id of the new account follows
+from the old one and the currency, so all devices make the same one. `formal/sync/Turned.tla` holds it, with a broken configuration for each of its
+eight guards; the model first missed an entry that was dropped, because its rule only looked at one step.
+
+Limits: both opening balances stay, so the household shows too much until somebody deletes one account if both devices meant the same money; the text
+says so. Nobody has seen the new button in a browser yet.
+
 ## 2026-12-28: Accounts follows the rules of all pages
 
 The twelve points from the first look at all pages are built, and Accounts is no exception in `one_app_test.go` any more. The kernel now says which
