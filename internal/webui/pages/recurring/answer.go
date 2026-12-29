@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -121,15 +122,23 @@ func attention(ctx context.Context, s sheet, need recurring.Need) design.Attenti
 	case recurring.AccountOverdrawn:
 		out := design.Attention{ID: id, Tone: design.Bad, Text: design.Say("web.recurring.need.overdrawn", name, amount)}
 		if s.CanEdit {
-			out.Action = widgets.Action{ID: "do-" + id, Label: kit.Msg("web.recurring.act.move"), Href: design.MoveTo(need.ID, need.Amount.Amount)}
+			out.Action = accountShortAction(s.CanTransfer, id, need.ID, need.Amount.Amount)
 		}
 		return out
 	}
 	out := design.Attention{ID: id, Tone: design.Bad, Text: after("web.recurring.need.short", need.Cause, name, amount, design.Word("day", design.OnDay(ctx, need.Day, s.Today)))}
 	if s.CanEdit {
-		out.Action = widgets.Action{ID: "do-" + id, Label: kit.Msg("web.recurring.act.move"), Href: design.MoveTo(need.ID, need.Amount.Amount)}
+		out.Action = accountShortAction(s.CanTransfer, id, need.ID, need.Amount.Amount)
 	}
 	return out
+}
+
+func accountShortAction(canTransfer bool, id, accountID string, amount money.Money) widgets.Action {
+	if canTransfer {
+		return widgets.Action{ID: "do-" + id, Label: kit.Msg("web.recurring.act.move"), Href: design.MoveTo(accountID, amount)}
+	}
+	return widgets.Action{ID: "do-" + id, Label: kit.Msg("web.recurring.do.transactions"),
+		Href: "/transactions?" + url.Values{"account": {accountID}}.Encode()}
 }
 
 // answer is about the whole household, cash and savings together. What is late comes first.

@@ -129,7 +129,7 @@ func (p *page) help(ctx context.Context, later []recurring.LaterDay) h.Node {
 			link(label, "/recurring?view=all&kind=subscription")
 		}
 	}
-	if s.CanEdit {
+	if s.CanEdit && s.CanTransfer {
 		link(kit.Msg("web.recurring.act.move"), "/accounts?open=transfer")
 	}
 	link(kit.Msg("web.recurring.help.plan"), "/plan")
