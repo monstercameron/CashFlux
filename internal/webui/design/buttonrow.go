@@ -85,11 +85,14 @@ func buttonRowRules() []css.GlobalRule {
 		css.Global(css.LayerWhen, "[data-button-row] > * > button", css.Container(slimRow, css.Decls("inline-size: 100%"))),
 		// Keep the More button on one line at all widths; the sibling action wraps instead.
 		css.Global(css.LayerWhen, `[data-with-more] > :not(:has([aria-haspopup="menu"]))`, css.Decls("min-width: 0")),
-		css.Global(css.LayerWhen, `[data-with-more] :has(> [aria-haspopup="menu"])`, css.Decls("flex: none")),
-		css.Global(css.LayerWhen, `[data-with-more] [aria-haspopup="menu"]`, css.Decls("white-space: nowrap; flex: none")),
+		css.Global(css.LayerWhen, `[data-with-more] :has(> [aria-haspopup="menu"])`, css.Decls("flex: none; min-inline-size: max-content")),
+		css.Global(css.LayerWhen, `[data-with-more] [aria-haspopup="menu"]`, css.Decls("white-space: nowrap; flex: none; flex-wrap: nowrap; inline-size: max-content; min-inline-size: max-content; overflow-wrap: normal; word-break: normal")),
+		css.Global(css.LayerWhen, `[data-with-more] [aria-haspopup="menu"] > *`, css.Decls("white-space: nowrap; flex: none")),
+		css.Global(css.LayerWhen, `[data-actions] [aria-haspopup="menu"]`, css.Decls("white-space: nowrap; flex: none; flex-wrap: nowrap; min-inline-size: max-content; overflow-wrap: normal; word-break: normal")),
+		css.Global(css.LayerWhen, `[data-actions] [aria-haspopup="menu"] > *`, css.Decls("white-space: nowrap; flex: none")),
 		// Keep a More menu compact and aligned left when it wraps below the primary buttons on phones.
-		css.Global(css.LayerWhen, "[data-button-row] :has(> [aria-haspopup=\"menu\"])", css.Container(slimRow, css.Decls("flex: 0 0 auto; margin-inline-start: calc(-1 * var(--fw-space-sm))")), css.Media(forced, css.Decls("margin-inline-start: 0"))),
-		css.Global(css.LayerWhen, "[data-button-row] :has(> [aria-haspopup=\"menu\"]) > button", css.Container(slimRow, css.Decls("inline-size: auto"))),
+		css.Global(css.LayerWhen, "[data-button-row] :has(> [aria-haspopup=\"menu\"])", css.Container(slimRow, css.Decls("flex: 0 0 auto; min-inline-size: max-content; margin-inline-start: calc(-1 * var(--fw-space-sm))")), css.Media(forced, css.Decls("margin-inline-start: 0"))),
+		css.Global(css.LayerWhen, "[data-button-row] :has(> [aria-haspopup=\"menu\"]) > button", css.Container(slimRow, css.Decls("inline-size: max-content; min-inline-size: max-content; white-space: nowrap; flex-wrap: nowrap"))),
 		css.Global(css.LayerWhen, formRow+" > button", css.Container(slimRow, css.Decls("flex: 1 1 auto"))),
 		// What is not about saving stands at the other end.
 		css.Global(css.LayerWhen, formRow+" > button[data-aside]:has(+ :not([data-aside]))", css.Decls("margin-inline-end: auto")),
