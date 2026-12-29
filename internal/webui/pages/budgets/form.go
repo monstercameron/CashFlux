@@ -140,7 +140,7 @@ func (p *plan) editing(ctx context.Context, open record) h.Node {
 	}
 	form := open.why.Form
 	return design.Editor(ctx, design.EditorOpts[draft]{
-		Initial: draftOf(form.Draft), Save: save(form.Stamp),
+		Initial: draftOf(form.Draft), StartField: "amount", Save: save(form.Stamp),
 		Fields: func(m *validate.TypedForm[draft]) []widgets.FormField[draft] { return f.fields(m, false) },
 		Close:  design.LeaveForm(ctx, p.backTo(form.ID)),
 		Reload: func(ctx context.Context) (draft, func(context.Context, draft) (kernel.Receipt, error), error) {

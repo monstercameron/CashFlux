@@ -560,9 +560,17 @@ func focusDrawerFallback(drawer *h.ElRef, stillLost func() bool) *h.ElRef {
 	return nil
 }
 
-// firstField is where filling in begins. Of radio buttons that is the chosen one, as with Tab, or the
+// firstField is where filling in begins. A form may name one field via data-start-field; otherwise
+// it is the first enabled control. Of radio buttons that is the chosen one, as with Tab, or the
 // arrow keys would start from another choice than the one that is made.
 func firstField(body *h.ElRef) *h.ElRef {
+	if holder := body.Find(`[data-start-field]`); holder != nil {
+		if name := holder.Data("start-field"); name != "" {
+			if target := fieldByName(holder, name); target != nil && target.IsConnected() && !target.Closest("[disabled]").IsConnected() {
+				return target
+			}
+		}
+	}
 	const radio = `input[type="radio"]`
 	first := firstEnabled(body, "input, select, textarea")
 	if first == nil {

@@ -91,6 +91,8 @@ type EditorOpts[T any] struct {
 	// Actions are more buttons, under the form: "Not now".
 	Actions []widgets.Action
 
+	// StartField names the field that receives focus when the form opens in a drawer instead of the first one.
+	StartField string
 	// Close is called when the form is done or given up. A form that is the page itself may do
 	// without it.
 	Close func()
@@ -125,7 +127,7 @@ func Editor[T any](ctx context.Context, o EditorOpts[T]) h.Node {
 		question: versions.question, saveLabel: o.SaveLabel, saved: o.Saved, slow: o.Slow, headingLevel: o.HeadingLevel,
 		brought: o.Brought, goesOn: o.GoesOn, unsaid: o.Unsaid, remove: o.Remove, removeLabel: o.RemoveLabel, removed: o.Removed, final: o.Final,
 		links: o.Links, answer: o.Answer, initialSays: o.InitialSays, saysFirst: o.SaysFirst, history: o.History, actions: o.Actions,
-		closes: o.Close != nil, close: o.Close, giveUp: o.GiveUp, giveUpLabel: o.GiveUpLabel,
+		startField: o.StartField, closes: o.Close != nil, close: o.Close, giveUp: o.GiveUp, giveUpLabel: o.GiveUpLabel,
 	}
 	if o.Says != nil {
 		e.says = func(ctx context.Context) ([]Sentence, error) { return o.Says(ctx, model.Peek()) }
@@ -152,6 +154,7 @@ type editor struct {
 	saysFirst, history, final, closes   bool
 	brought, goesOn                     bool
 	headingLevel                        int
+	startField                          string
 	close, giveUp                       func()
 }
 
@@ -216,6 +219,9 @@ func (e editor) draw(ctx context.Context) h.Node {
 	}
 	holdOnSubmit := holdOnFormSubmit(ctx, area, submitting, &opts)
 	items := append([]h.Item{openingStyle.Sheet(), h.Ref(area)}, e.above(ctx)...)
+	if e.startField != "" {
+		items = append(items, h.Data("start-field", e.startField))
+	}
 	room := h.Group()
 	if e.goesOn {
 		room = h.Group(h.Data("goes-on", ""))
@@ -511,6 +517,12 @@ func saysField(sentences rx.Getter[[]Sentence]) plainField {
 	}}}
 }
 
+// fieldByName finds a form control rendered with Widgets' "-<name>" ID suffix.
+func fieldByName(area *h.ElRef, name string) *h.ElRef {
+	control := fmt.Sprintf(`[id$=%q]`, "-"+name)
+	return area.Find("input" + control + ", select" + control + ", textarea" + control + ", " + control + " input")
+}
+
 // leadToProblem puts the caret in the first refused field. Without one it brings the message into
 // view and leaves the caret on the button, for trying again. The form is locked while it saves,
 // which loses the caret, so this waits until the form is open again.
@@ -526,8 +538,7 @@ func (e editor) leadToProblem(ctx context.Context, area *h.ElRef, fields []plain
 			if refused[field.Name] == "" {
 				continue
 			}
-			control := fmt.Sprintf(`[id$=%q]`, "-"+field.Name)
-			if at := area.Find("input" + control + ", select" + control + ", textarea" + control + ", " + control + " input"); at.IsConnected() {
+			if at := fieldByName(area, field.Name); at.IsConnected() {
 				at.Focus()
 				at.ScrollIntoView(h.ScrollOpts{Block: "nearest"})
 				return
