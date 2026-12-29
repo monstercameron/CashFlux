@@ -204,6 +204,11 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- An account with a damaged currency can be repaired also when it has entries.
+- An account opens quickly although a damaged backup holds a day in the year 0 or 9999.
+- Files with a day in the year 0 or 9999, or with an amount too large to keep, are refused with a reason.
+- A CSV file that names an account of which there are two is refused with a reason. Its entries went to one of them without a word.
+- Interest or taxes of a loan that were moved to another account are never charged twice or left out when they are moved back, when the payment moves, or when an older device syncs.
 - News from the other devices keeps coming after a sign-in runs out while the network is away for a moment. The app had stopped listening for good.
 - Two pages that read the debts of a household at the same moment no longer can stop the app.
 - An error in the middle of saving in the browser takes the whole save back. One part of it could stay saved although the app said that nothing was.

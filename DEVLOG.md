@@ -4,6 +4,11 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Accounts, the seventh look at garbage and rights
+A repair of the hour before got its own faults: an interest entry that was moved away got a second one with another name, and five places still looked for the old name only. The test for it goes through moving back, moving the payment, an older device and both kinds of loans. Two accounts with the same name in a CSV file had been one account for the import. A new test lets 200 random households do 60 things each on this page, with undo, reload and a second device in between; after each of the 12,000 steps every figure adds up and a refused action has changed nothing. A full disk and two tabs over a live server were not tried this time.
+
+The check that "Erase this device" knows every store of the app no longer saw three of them after their code was put together. The page itself had always erased them; the check sees them again.
+
 ## 2026-12-29: Accounts, the seventh look at code and speed
 The shared package for the browser's storage was compared line by line with the three versions before it, because a mistake there loses somebody's data. One was found that all of them had: when the work of a transaction fails after its first write, the browser commits that write unless it is told not to. The lock that is taken when the time runs out cannot block itself. Reading the household's debts filled a list without a lock. The test of an expiring sign-in failed once on GitHub because the server has two right answers, by whichever clock is first; the app treats both alike and the test accepts both now. Saving, reloading, a second tab and the passcode were tried in Chromium; Firefox and WebKit were not.
 
