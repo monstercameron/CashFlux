@@ -114,8 +114,8 @@ func TestAReadThatFailsIsNeverAnEmptyHousehold(t *testing.T) {
 			if storage.failed == "" {
 				break // it reads no more than this
 			}
-			if err == nil && (storage.failed == kernel.Members.Table() || storage.failed == kernel.History.Table()) && !reflect.DeepEqual(before, f.Store.Dump()) {
-				restore(t, f, before) // only the history does without the name of who did it, or without its order
+			if err == nil && storage.failed == kernel.Members.Table() && !reflect.DeepEqual(before, f.Store.Dump()) {
+				restore(t, f, before) // only the history does without the name of who did it
 				continue
 			}
 			if err == nil {

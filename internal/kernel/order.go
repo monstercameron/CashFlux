@@ -15,9 +15,12 @@ import (
 // did would come after what was made of it here. Then an Undo could not say what a record goes back to.
 // formal/activity/HistoryClocks.tla has the reasons.
 func (tx *Tx) after(e auditlog.Entry, at time.Time) (time.Time, error) {
+	if _, err := tx.table(History.table); err != nil {
+		return at, err
+	}
 	entries, err := List(tx, History)
 	if err != nil {
-		return at, tx.view.outcome(nil) // a history that cannot be read keeps nobody from working
+		return at, tx.view.outcome(nil) // an entry that is damaged keeps nobody from working
 	}
 	var on map[recordKey]bool
 	for _, other := range entries {

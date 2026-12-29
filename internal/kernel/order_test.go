@@ -90,3 +90,14 @@ func TestAnEntryHasTheTimeOfItsDevice(t *testing.T) {
 		}
 	}
 }
+
+// An entry that is damaged says nothing about the order. It keeps nobody from working.
+func TestADamagedEntryKeepsNobodyFromWorking(t *testing.T) {
+	f := kerneltest.New(t)
+	do(t, f, put("test.add", category("a", "A")))
+	f.Store.Write(t, kernel.History.Table(), "damaged", "no entry")
+	do(t, f, rename("a", func(string) string { return "B" }))
+	if got := kerneltest.All(t, f, kernel.Categories); len(got) != 1 || got[0].Name != "B" {
+		t.Errorf("the household has %v", got)
+	}
+}
