@@ -1229,3 +1229,59 @@ func TestSameDayAnchorOrderUsesLargestFirstIndependentOfID(t *testing.T) {
 		t.Fatalf("owed mismatch across same-day IDs: early=%d late=%d want=2875000", owedEarly, owedLate)
 	}
 }
+
+// Regression test (loans_terms seed 254): when two due-date anchors share the same payment date
+// and marking an extra bill paid shrinks the earlier anchor's allocated share on that day,
+// reconcileShiftedAnchors must touch and restate the second same-day anchor's interest.
+func TestMarkPaidRestatesSecondSameDayAnchorWhenEarlierShareShrinks(t *testing.T) {
+	loan := dueLoan("same-day-mark", 1_000_000, 160_000, 6.0, 29)
+	chk := domain.Account{ID: "checking", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"}
+	extra := domain.Recurring{
+		ID: "b", Label: "Extra", Amount: money.New(-5_000, "USD"), Cadence: domain.CadenceMonthly,
+		NextDue: day(2026, 6, 29), AccountID: "checking", PaysAccountID: "same-day-mark",
+	}
+	makeHome := func(marked bool, rows []domain.Transaction) *Household {
+		h := Household{
+			Accounts: []domain.Account{chk, loan},
+			Items:    []domain.Recurring{extra},
+			Rows: func(id string) []domain.Transaction {
+				if id == loan.ID {
+					return rows
+				}
+				return nil
+			},
+			Stated: func(domain.Account) (int64, bool) { return -1_000_000, true },
+			Today:  day(2026, 7, 10), Now: day(2026, 7, 10),
+			Dealt: func(billID string, due time.Time) (bool, error) {
+				return marked && billID == "recurring:b" && due.Equal(day(2026, 6, 29)), nil
+			},
+			DealtOn: func(billID string, due time.Time) (time.Time, error) {
+				if marked && billID == "recurring:b" && due.Equal(day(2026, 6, 29)) {
+					return day(2026, 6, 29), nil
+				}
+				return time.Time{}, nil
+			},
+		}
+		return &h
+	}
+	p1 := payRow("p1", "same-day-mark", day(2026, 7, 5), 141_140)
+	p2 := payRow("p2", "same-day-mark", day(2026, 7, 5), 130_000)
+	rows, gotBefore, _ := runPayments(t, loan, makeHome(false, nil), nil, p1, p2)
+	// Before marking extra Jun 29 paid: Jun takes $1,650 from Jul 5 -> Jul interest on $10,000 + $50 - $1,650 = $8,400 -> $42.00 (4200).
+	expectInterestMap(t, gotBefore, map[string]int64{"2026-06": 5_000, "2026-07": 4_200})
+
+	// After marking extra Jun 29 paid on Jun 29: Jun takes only $1,600 from Jul 5 -> Jul interest on $8,450 -> $42.25 (4225).
+	was := NewBook(loan, rows, day(2026, 7, 10)).AskedBy(makeHome(false, rows))
+	now := NewBook(loan, slices.Clone(rows), day(2026, 7, 10)).AskedBy(makeHome(true, rows))
+	if _, err := now.Follow(InterestPart, nil, Scope{Was: was}); err != nil {
+		t.Fatalf("Follow after MarkPaid: %v", err)
+	}
+	gotAfter := map[string]int64{}
+	prefix := InterestPrefix + "same-day-mark-"
+	for _, r := range now.Rows {
+		if k, ok := strings.CutPrefix(r.ID, prefix); ok {
+			gotAfter[k] = -r.Amount.Amount
+		}
+	}
+	expectInterestMap(t, gotAfter, map[string]int64{"2026-06": 5_000, "2026-07": 4_225})
+}

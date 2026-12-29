@@ -119,6 +119,13 @@ func (b *Book) reconcileShiftedAnchors(beforePlan, nowPlan *duePlan, wasByFrom m
 			if oldA.key != a.key || !oldA.firstDue.Equal(a.firstDue) || oldA.payment.ID != a.payment.ID {
 				touch(oldA.key)
 				touch(a.key)
+			} else if i+1 < len(are) && dateutil.CalendarDayUTC(a.payment.Date).Equal(dateutil.CalendarDayUTC(are[i+1].payment.Date)) {
+				payDay := dateutil.CalendarDayUTC(a.payment.Date)
+				_, oldOnDay := beforePlan.anchorShare(oldIdx, payDay)
+				_, nowOnDay := nowPlan.anchorShare(i, payDay)
+				if oldOnDay != nowOnDay {
+					touch(are[i+1].key)
+				}
 			}
 		}
 		canonical := ShareID(InterestPrefix, b.Account.ID, a.due)
