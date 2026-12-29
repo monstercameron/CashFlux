@@ -4,6 +4,9 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Interest of a loan is found by its day, not by its name
+The repair `9aa1d3690` covered matched entries only. The cause was matching interest by name first: older names are the month of the payment, so with two late payments in a row each name fits the next due date. Entries are now matched by day, then by name (`ebcd42116`). The older version charged by calendar month, so one entry can stand for two due dates; its amount tells. A random test that begins with books of the older version fails on 43 of 100 seeds without the repair. Still open: interest that a person deleted can look the same as interest that was never booked.
+
 ## 2026-12-29: Transactions, the look for taste
 
 The agent for taste looked at the page beside its neighbours and decided the 26 small notes of the three passes: 16 are changed, 10 stay. It also found four things that three passes had missed, because each of them looks right alone: two month switches one above the other, a menu of 14 without order, a strip of nothing that Review leaves behind, and names of shops that lose their spelling. The Widgets calendar cannot hide its head yet (GoWebFrameWidgets#377); a rule in CSS does it until then.
