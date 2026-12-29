@@ -170,7 +170,7 @@ func (c *choosing) warn(context.Context) h.Node {
 		}
 		names := strings.Join(strings.Split(joined, "\n"), i18n.T(ctx, "web.events.sep"))
 		return design.Notice(ctx, widgets.AlertOpts{
-			Common: kit.Common{ID: "changed"}, Tone: widgets.ToneWarning, Live: true, Title: kit.Msg("web.events.choose.changed", i18n.Str("names", names)),
+			Common: kit.Common{ID: "changed"}, Tone: widgets.ToneWarning, Live: true, Title: kit.Msg("web.events.choose.changed", design.Named("names", names)),
 			Text: kit.Msg("web.events.choose.changedText"),
 		})
 	})
@@ -242,14 +242,14 @@ func (c *choosing) row(ctx context.Context, all events.Choosing, p events.Paymen
 	}
 	var says []string
 	if why := reasons[p.Why]; why != "" {
-		says = append(says, i18n.T(ctx, why, i18n.Str("event", all.Event.Name)))
+		says = append(says, i18n.T(ctx, why, design.Named("event", all.Event.Name)))
 	}
 	if len(p.Events) > 0 {
 		says = append(says, i18n.T(ctx, "web.events.choose.also", i18n.Str("events", strings.Join(p.Events, i18n.T(ctx, "web.events.sep")))))
 	}
 	row.Note = strings.Join(says, " ")
 	if all.CanEdit {
-		row.Tick = &design.Tick{Done: on, Label: i18n.T(ctx, "web.events.choose.tick", i18n.Str("name", row.Title), i18n.Str("event", all.Event.Name)),
+		row.Tick = &design.Tick{Done: on, Label: i18n.T(ctx, "web.events.choose.tick", design.Named("name", row.Title), design.Named("event", all.Event.Name)),
 			Set: func(on bool) { c.tick(on, p.ID) }}
 	}
 	return row
@@ -312,7 +312,7 @@ func (c *choosing) run() {
 			}
 			return tagged.Receipt, err
 		},
-		Done: kit.Msg("web.events.choose.saved", i18n.Str("event", all.Event.Name)),
+		Done: kit.Msg("web.events.choose.saved", design.Named("event", all.Event.Name)),
 		Then: func(kernel.Receipt) {
 			c.changed.Set(changed)
 			if len(changed) == 0 {

@@ -99,7 +99,7 @@ func (r *report) lineRecord(ctx context.Context, page rx.Getter[reports.Page], d
 	}
 	if n := len(now.PartOf); n > 0 {
 		of := now.PartOf[n-1]
-		actions = append(actions, widgets.Action{ID: "whole", Label: kit.Msg("web.reports.partOfLine", i18n.Str("name", lineName(ctx, of, wayOfID(of.ID)))), OnClick: func() { r.open(of.ID) }, Keep: true})
+		actions = append(actions, widgets.Action{ID: "whole", Label: kit.Msg("web.reports.partOfLine", design.Named("name", lineName(ctx, of, wayOfID(of.ID)))), OnClick: func() { r.open(of.ID) }, Keep: true})
 	}
 	return design.Record(ctx, design.RecordOpts{
 		Answer: func(t *rx.Track) []design.Sentence { return lineAnswer(ctx, page(t), detail(t)) }, Actions: actions,

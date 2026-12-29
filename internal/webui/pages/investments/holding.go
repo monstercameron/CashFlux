@@ -233,7 +233,7 @@ func paid(ctx context.Context, now rx.Getter[investments.Holding]) h.Node {
 func (p *page) remove(held investments.Holding) {
 	p.do.Run(design.RunOpts{
 		Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.Remove(ctx, held.ID) },
-		Done: kit.Msg("web.investments.one.removed", i18n.Str("name", held.Name)),
+		Done: kit.Msg("web.investments.one.removed", design.Named("name", held.Name)),
 		Then: func(kernel.Receipt) { p.leave(panel{}) },
 	})
 }

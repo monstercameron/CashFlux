@@ -85,7 +85,7 @@ func overall(ctx context.Context, p reports.Page) string {
 	if last.Running {
 		key += ".soFar"
 	}
-	text := i18n.T(ctx, key, i18n.Str("amount", whole(amount)), i18n.Str("name", monthName(last.From, p.Today)))
+	text := i18n.T(ctx, key, i18n.Str("amount", whole(amount)), design.Named("name", monthName(last.From, p.Today)))
 	if codes := design.Together(p.In.Missing, p.Out.Missing); len(codes) > 0 {
 		return text + " " + missing(ctx, kernel.Total{Missing: codes}) // it is a sentence with its full stop already
 	}

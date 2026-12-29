@@ -147,7 +147,7 @@ func says(ctx context.Context, days []events.CourseDay, on time.Time) string {
 
 // courseTitle is the message of the picture.
 func courseTitle(ctx context.Context, event events.Row) string {
-	name := i18n.Str("event", event.Name)
+	name := design.Named("event", event.Name)
 	if event.Left == nil {
 		return i18n.T(ctx, "web.events.course.title", name)
 	}

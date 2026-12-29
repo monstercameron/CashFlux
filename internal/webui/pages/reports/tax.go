@@ -176,7 +176,7 @@ func taxLine(ctx context.Context, line reports.TaxLine) string {
 	if line.Key == "" {
 		return i18n.T(ctx, "web.reports.tax.noLine")
 	}
-	return i18n.T(ctx, "web.reports.tax.onLine", i18n.Str("code", line.Code), i18n.Str("name", i18n.T(ctx, "web.reports.form."+line.Key)))
+	return i18n.T(ctx, "web.reports.tax.onLine", i18n.Str("code", line.Code), design.Named("name", i18n.T(ctx, "web.reports.form."+line.Key)))
 }
 
 func deductible(ctx context.Context, tax reports.Tax, noLine bool, category reports.Line) design.Row {
@@ -187,7 +187,7 @@ func deductible(ctx context.Context, tax reports.Tax, noLine bool, category repo
 	if noLine && tax.CanEdit {
 		name := lineName(ctx, category, reports.ByCategory)
 		row.Actions = []widgets.Action{{ID: "line", Label: kit.Msg("web.reports.tax.line"), Variant: kit.Ghost, Href: categoriesPage + openAddress(category.ID)}}
-		row.ActionLabels = []kit.Text{kit.Msg("web.reports.tax.lineOf", i18n.Str("name", name))}
+		row.ActionLabels = []kit.Text{kit.Msg("web.reports.tax.lineOf", design.Named("name", name))}
 	}
 	return row
 }

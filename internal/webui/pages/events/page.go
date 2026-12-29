@@ -173,7 +173,7 @@ func row(ctx context.Context, event events.Row, page events.Page, edit, choose f
 		}
 	}
 	plan(ctx, event, &out)
-	name := i18n.Str("event", event.Name)
+	name := design.Named("event", event.Name)
 	switch {
 	case page.CanEdit && event.Proposed > 0:
 		out.Actions = append(out.Actions, widgets.Action{ID: "choose", Label: kit.Msg("web.events.proposed"), Variant: kit.Ghost, OnClick: choose})

@@ -93,7 +93,7 @@ func leftOutRows(ctx context.Context, p networth.Page) []design.Row {
 		}
 		if a.LeftOut == networth.NoRate && p.CanEdit {
 			rows[i].Actions = []widgets.Action{{ID: "rate", Label: kit.Msg("web.networth.counts.rate"), Variant: kit.Ghost, Href: currencyRates}}
-			rows[i].ActionLabels = []kit.Text{kit.Msg("web.networth.counts.rateOf", i18n.Str("name", a.Name))}
+			rows[i].ActionLabels = []kit.Text{kit.Msg("web.networth.counts.rateOf", design.Named("name", a.Name))}
 		}
 	}
 	return rows

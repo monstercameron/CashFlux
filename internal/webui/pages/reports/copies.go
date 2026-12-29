@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -64,7 +63,7 @@ func (r *report) copy(ctx context.Context, now copyShape, c reports.Copy) h.Node
 		list(kit.Msg("web.reports.parts.shops"), c.Shops)
 		if now.canEdit {
 			parts = append(parts, h.Div(design.Button(ctx, kit.ButtonOpts{
-				Common: kit.Common{Size: kit.SizeSm, Disabled: r.change.IsBusy, AriaLabel: kit.Msg("web.reports.copies.deleteOf", i18n.Str("name", c.Name))},
+				Common: kit.Common{Size: kit.SizeSm, Disabled: r.change.IsBusy, AriaLabel: kit.Msg("web.reports.copies.deleteOf", design.Named("name", c.Name))},
 				Label:  kit.Msg("web.reports.copies.delete"), Variant: kit.Outline,
 				OnClick: func() {
 					r.change.Run(design.RunOpts{Done: kit.Msg("web.reports.copies.deleted"), Do: func(ctx context.Context) (kernel.Receipt, error) { return r.area.RemoveCopy(ctx, c.ID) }})

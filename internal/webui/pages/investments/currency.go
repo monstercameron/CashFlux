@@ -37,7 +37,7 @@ func unclear(ctx context.Context, p investments.Page) []design.Attention {
 				ID: "currency-" + u.AccountID, Label: kit.Msg("web.investments.unclear.answer"),
 				Href: "?" + panel{verb: currencyKey, id: u.AccountID}.key(),
 			},
-			ActionLabel: kit.Msg("web.investments.unclear.answerOf", i18n.Str("account", u.Account)),
+			ActionLabel: kit.Msg("web.investments.unclear.answerOf", design.Named("account", u.Account)),
 		}
 	}
 	return out
@@ -51,7 +51,7 @@ func wrong(p investments.Page) []design.Attention {
 		out[i] = design.Attention{ID: "wrong-" + held.ID, Tone: design.Bad, Text: design.Say("web.investments.wrong", design.Word("name", held.Name))}
 		if p.CanEdit {
 			out[i].Action = widgets.Action{ID: "look-" + held.ID, Label: kit.Msg("web.investments.wrong.look"), Href: openAddress(held.ID)}
-			out[i].ActionLabel = kit.Msg("web.investments.wrong.lookAt", i18n.Str("name", held.Name))
+			out[i].ActionLabel = kit.Msg("web.investments.wrong.lookAt", design.Named("name", held.Name))
 		}
 	}
 	if more := len(p.Wrong) - len(out); more > 0 {
@@ -61,7 +61,7 @@ func wrong(p investments.Page) []design.Attention {
 }
 
 func (p *page) currency(ctx context.Context, u investments.Unclear) h.Node {
-	account := i18n.Str("account", u.Account)
+	account := design.Named("account", u.Account)
 	ways := make([]design.CurrencyWay, len(u.Readings))
 	for i, r := range u.Readings {
 		ways[i] = design.CurrencyWay{Currency: r.Currency, Then: r.Then, Likely: r.Likely, Amounts: amountsOf(ctx, r)}

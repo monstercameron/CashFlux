@@ -112,7 +112,7 @@ func (w *worth) sides(ctx context.Context, page rx.Getter[networth.Page]) h.Node
 // nothingOf is for a member who has no account while others have.
 func (w *worth) nothingOf(ctx context.Context, member string) h.Node {
 	return design.EmptyState(ctx, widgets.EmptyOpts{
-		Title: kit.Msg("web.networth.empty.member", i18n.Str("member", member)), HeadingLevel: 2,
+		Title: kit.Msg("web.networth.empty.member", design.Named("member", member)), HeadingLevel: 2,
 		Actions: []widgets.Action{{ID: "everyone", Label: kit.Msg("web.networth.everyone"), Variant: kit.Secondary, OnClick: func() { design.SetWord(w.rc, design.MemberKey, "") }}},
 	})
 }

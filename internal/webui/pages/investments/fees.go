@@ -48,7 +48,7 @@ func (p *page) fees(ctx context.Context, data rx.Getter[sheet]) h.Node {
 						return h.Fragment()
 					}
 					return design.Button(ctx, kit.ButtonOpts{
-						Common: kit.Common{ID: "enter-fee", Size: kit.SizeSm}, Label: kit.Msg("web.investments.fees.enter", i18n.Str("name", first.Name)), Variant: kit.Secondary,
+						Common: kit.Common{ID: "enter-fee", Size: kit.SizeSm}, Label: kit.Msg("web.investments.fees.enter", design.Named("name", first.Name)), Variant: kit.Secondary,
 						OnClick: func() { p.open(panel{verb: editKey, id: first.HoldingID}) },
 					})
 				}),

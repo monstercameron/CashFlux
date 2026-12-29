@@ -86,7 +86,7 @@ func when(ctx context.Context, p reports.Page) string {
 		if span.Running {
 			key = "web.reports.when.soFar"
 		}
-		return i18n.T(ctx, key, i18n.Str("name", name))
+		return i18n.T(ctx, key, design.Named("name", name))
 	}
 	from := i18n.Str("from", design.Day(ctx, span.From, p.Today))
 	switch {
@@ -110,7 +110,7 @@ func than(ctx context.Context, p reports.Page) string {
 		if p.Before.Running {
 			key = "web.reports.than.byDay"
 		}
-		return i18n.T(ctx, key, i18n.Str("name", name))
+		return i18n.T(ctx, key, design.Named("name", name))
 	}
 	if p.Against == reports.YearBefore {
 		return i18n.T(ctx, "web.reports.than.year")
@@ -131,7 +131,7 @@ func stepName(ctx context.Context, step reports.Step, kind reports.StepKind, tod
 		name = monthName(step.From, today)
 	}
 	if step.Running {
-		return i18n.T(ctx, "web.reports.step.soFar", i18n.Str("name", name))
+		return i18n.T(ctx, "web.reports.step.soFar", design.Named("name", name))
 	}
 	return name
 }
@@ -144,7 +144,7 @@ func lineName(ctx context.Context, line reports.Line, by reports.By) string {
 	switch line.Kind {
 	case reports.Named:
 		if strings.HasSuffix(line.ID, itself) {
-			return i18n.T(ctx, "web.reports.line.itself", i18n.Str("name", line.Name))
+			return i18n.T(ctx, "web.reports.line.itself", design.Named("name", line.Name))
 		}
 		return line.Name
 	case reports.NoValue:

@@ -73,7 +73,7 @@ func drawer(ctx context.Context, rc *router.Context, area events.API, data *desi
 					if now.all.Event.Name == "" {
 						return i18n.T(ctx, "web.events.proposed")
 					}
-					return i18n.T(ctx, "web.events.choose.title", i18n.Str("event", now.all.Event.Name))
+					return i18n.T(ctx, "web.events.choose.title", design.Named("event", now.all.Event.Name))
 				})
 			case key == design.OpenNew:
 				return kit.Msg("web.events.form.add")

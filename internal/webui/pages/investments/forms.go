@@ -33,7 +33,7 @@ type dividend struct {
 
 // income records what a holding paid out. It is the only form here that changes a balance, and says so.
 func (p *page) income(ctx context.Context, held investments.Holding) h.Node {
-	name := i18n.Str("name", held.Name)
+	name := design.Named("name", held.Name)
 	code := held.Paid.Year.Currency // a dividend is paid into the account
 	about := design.Say("web.investments.income.says", design.Word("account", held.Account))
 	options := make([]kit.Option, len(held.Paid.Categories))

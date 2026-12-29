@@ -62,7 +62,7 @@ func (r *report) files(ctx context.Context, page rx.Getter[reports.Page]) h.Node
 					Actions: []widgets.Action{{ID: "download", Label: kit.Msg("web.reports.download"), OnClick: func() {
 						download(ctx, r.change, r.area, r.asked(rx.Untracked()).view(), reports.FileRequest{Kind: kind})
 					}}},
-					ActionLabels: []kit.Text{kit.Msg("web.reports.downloadOf", i18n.Str("name", title))},
+					ActionLabels: []kit.Text{kit.Msg("web.reports.downloadOf", design.Named("name", title))},
 				})
 			}
 			return rows

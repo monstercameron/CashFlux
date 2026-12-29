@@ -163,7 +163,7 @@ func everything(ctx context.Context, p reports.Page, phone bool) stream {
 // within is what one line is made of.
 func within(ctx context.Context, d reports.Detail) stream {
 	name := lineName(ctx, d.Line, wayOfID(d.Line.ID))
-	title := i18n.T(ctx, "web.reports.flow.into", i18n.Str("name", name), i18n.Str("amount", whole(d.Line.Amount)))
+	title := i18n.T(ctx, "web.reports.flow.into", design.Named("name", name), i18n.Str("amount", whole(d.Line.Amount)))
 	if codes := lineLeftOut(d); len(codes) > 0 {
 		title = i18n.T(ctx, "web.reports.inAll.missing", i18n.Str("total", title), i18n.Str("missing", missing(ctx, kernel.Total{Missing: codes})))
 	}

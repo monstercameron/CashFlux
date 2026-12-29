@@ -128,7 +128,7 @@ func attention(ctx context.Context, p investments.Page) []design.Attention {
 				ID: "update-" + b.AccountID, Label: kit.Msg("web.investments.behind.update"),
 				Href: pageOf(accountsPage, "confirm", b.AccountID),
 			},
-			ActionLabel: kit.Msg("web.investments.behind.updateOf", i18n.Str("account", b.Account)),
+			ActionLabel: kit.Msg("web.investments.behind.updateOf", design.Named("account", b.Account)),
 		}
 	}
 	return out

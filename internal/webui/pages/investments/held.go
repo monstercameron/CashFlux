@@ -103,7 +103,7 @@ func gainRows(ctx context.Context, p investments.Page, wide bool) []design.Row {
 		case several && !wide:
 			rows[i].Facts = append(rows[i].Facts, design.Fact{Text: row.Account})
 		case several && rows[i].Detail != "":
-			rows[i].Detail = i18n.T(ctx, "web.investments.expires.in", i18n.Str("account", row.Account), i18n.Str("day", design.Day(ctx, row.Expires, p.Today)))
+			rows[i].Detail = i18n.T(ctx, "web.investments.expires.in", design.Named("account", row.Account), i18n.Str("day", design.Day(ctx, row.Expires, p.Today)))
 		case several:
 			rows[i].Detail = row.Account
 		}

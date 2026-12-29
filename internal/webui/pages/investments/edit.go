@@ -319,4 +319,4 @@ func understood(ctx context.Context, read investments.IndexPreview, today time.T
 }
 
 // nameOf is what people call a holding: its name, or its ticker when it has none.
-func nameOf(name, ticker string) i18n.Arg { return i18n.Str("name", cmp.Or(name, ticker)) }
+func nameOf(name, ticker string) i18n.Arg { return design.Named("name", cmp.Or(name, ticker)) }

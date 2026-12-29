@@ -106,7 +106,7 @@ func (r *report) sheet(ctx context.Context, table rx.Getter[reports.Table]) h.No
 		})
 	} else if len(cols) == 1 {
 		label = design.LiveText(ctx, func() string {
-			return i18n.T(ctx, "web.reports.paper.tableOne", i18n.Str("name", r.columnName(cols[0], true)))
+			return i18n.T(ctx, "web.reports.paper.tableOne", design.Named("name", r.columnName(cols[0], true)))
 		})
 	}
 	return widgets.Table(ctx, widgets.TableOpts[widgets.MatrixRow]{
