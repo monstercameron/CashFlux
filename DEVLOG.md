@@ -4,6 +4,10 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Accounts, pass 8, numbers
+
+Fifteen faults, nearly all in the interest, taxes and insurance of loans when payments share a day, are moved, marked, deleted or undone. They were found by 600 random households with debts and 300 with loans, seeds nobody had run before. The rule is proved in `Loans.lean` and specified in `PaidAhead.tla` and `TaxesPerDue.tla`. An entry that an earlier version booked twice stays as it is, because an update never changes books by itself. A new random test mixes all kinds of accounts in one household (`TestRandomAccountsHouseholdMix`).
+
 ## 2026-12-29: An amount without its sign needs its word
 
 The kernel now gives the balance of an overdrawn account without a minus and says "overdrawn" beside it. Transactions knew that, Home did not. Two tests that compare all pages over whole households noticed it (`TestAccountsSayWhatEveryOtherPageSays`, `TestANotebookAgreesWithThePages`); they ask for the word as well now.
