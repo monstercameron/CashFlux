@@ -20,6 +20,7 @@ func TestPaperShowsPicturesAndDrawers(t *testing.T) {
 		"a drawer":                 {`[role="dialog"][data-side]{position:static`, "max-block-size:none"},
 		"no search or choices":     {`[data-screen],[data-scope],[role="search"],[role="group"]:has(>[aria-pressed]),details:not([open]),[data-text-link],button:not([aria-expanded]){display:none!important}`},
 		"no focus ring":            {`*:focus,*:focus-visible{outline:none!important;box-shadow:none!important}`},
+		"page title in flow":       {`[data-page]>header>h1{position:static!important`, "max-inline-size:none!important"},
 	} {
 		for _, word := range words {
 			if !strings.Contains(all, word) {

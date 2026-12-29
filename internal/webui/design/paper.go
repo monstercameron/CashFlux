@@ -36,6 +36,8 @@ func paperCSS(theme ds.Config) []css.GlobalRule {
 		css.GlobalMedia(css.LayerBase, "print", drawer+" > *", css.Decls("overflow: visible !important")),
 		css.GlobalMedia(css.LayerBase, "print", drawer+" > :first-child > button", css.Decls("display: none !important")),
 		css.GlobalMedia(css.LayerBase, "print", `nav, header[data-sticky], [data-screen], [data-scope], [role="search"], [role="group"]:has(> [aria-pressed]), details:not([open]), [data-text-link], button:not([aria-expanded])`, css.Decls("display: none !important")),
+		// On desktop the title is fixed inside the sticky bar, which print hides; put it back in flow above the content.
+		css.GlobalMedia(css.LayerWhen, "print", `[data-page] > header > h1`, css.Decls("position: static !important; block-size: auto !important; max-inline-size: none !important; white-space: normal !important; overflow: visible !important; padding-block: 0 !important; margin-block-end: var(--fw-space-sm) !important; flex: 1 0 100% !important")),
 		css.GlobalMedia(css.LayerBase, "print", "*:focus, *:focus-visible", css.Decls("outline: none !important; box-shadow: none !important")),
 		css.GlobalMedia(css.LayerBase, "print", "section, li, tr, figure", css.Decls("break-inside: avoid")),
 		css.GlobalMedia(css.LayerBase, "print", ":root, [data-theme]", css.Decls(strings.TrimSpace(light.String())+" --fw-bg: transparent !important")),
