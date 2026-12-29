@@ -466,6 +466,24 @@ func (b *Book) repairInterestDue(month string) ([]Booked, error) {
 	return done, nil
 }
 
+// FindInterestShare returns the index of the interest share entry covering month: on a due-day
+// loan this checks the entry claimed by month's anchor first (including legacy payment-month ids),
+// falling back to FindShare(InterestPrefix, month).
+func (b *Book) FindInterestShare(month string) int {
+	if b.byDue() {
+		if plan, err := b.newDuePlan(); err == nil {
+			for _, a := range plan.anchors {
+				if a.key == month && a.entry != "" {
+					if i := plan.findRow(a.entry); i >= 0 {
+						return i
+					}
+				}
+			}
+		}
+	}
+	return b.FindShare(InterestPrefix, month)
+}
+
 // ShareMonth returns the month key of a loan's interest entry or payment: the due month for a loan
 // with a due day, and the calendar month otherwise.
 func (b *Book) ShareMonth(row domain.Transaction) string {

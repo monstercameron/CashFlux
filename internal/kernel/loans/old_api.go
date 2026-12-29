@@ -5,7 +5,6 @@ package loans
 import (
 	"context"
 	"slices"
-	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/repay"
@@ -60,7 +59,7 @@ func (b book) settle(tx *kernel.Tx, payments []string) error {
 	}
 	for _, s := range []share{includedShare, interestShare} {
 		for _, row := range slices.Clone(b.Rows) {
-			if month, is := strings.CutPrefix(row.ID, s.Prefix+b.Account.ID+"-"); is {
+			if month, is := repay.ShareMonthOf(s.Prefix, b.Account.ID, row.ID); is {
 				if _, err := b.write(tx, s, b.Release(s.Part, month), map[string]bool{}); err != nil {
 					return err
 				}

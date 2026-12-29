@@ -1256,3 +1256,43 @@ func TestMarkingLoanBillPaidRebooksShiftedDueInterest(t *testing.T) {
 		t.Fatalf("after Undo got %v, want %v", undone, before)
 	}
 }
+
+func TestUseEstimateWithLegacyPaymentMonthShareDoesNotDoubleCharge(t *testing.T) {
+	car := carLoan()
+	apr := 12.0
+	car.InterestRateAPR = &apr
+	car.OpeningBalance = usd(-10_000_00)
+	car.DueDayOfMonth = 10
+	car.MinPayment = usd(500_00)
+	car.BalanceAsOf = time.Date(2025, 12, 15, 0, 0, 0, 0, time.UTC)
+	f := household(t, car)
+	api := loans.New(f.Kernel)
+	// Due-day loan (due on the 10th) confirmed Dec 15 and paid early on Dec 29, 2025 for the
+	// Jan 10, 2026 due date, with a legacy payment-month interest entry (loan-interest-car-2025-12).
+	dec29 := time.Date(2025, 12, 29, 0, 0, 0, 0, time.UTC)
+	jan10 := time.Date(2026, 1, 10, 0, 0, 0, 0, time.UTC)
+	legacyID := "loan-interest-car-2025-12"
+	legacyRow := domain.Transaction{ID: legacyID, AccountID: "car", Date: dec29, Desc: "Interest, estimated", Amount: usd(-100_00)}
+	kerneltest.Seed(t, f, kernel.Transactions, append(pays("p-early", "car", dec29, 500_00), legacyRow)...)
+	// Calling UseEstimate for Jan 2026 must see the legacy entry already claimed by Jan's anchor and
+	// must not create a second interest entry (loan-interest-car-2026-01).
+	rec, err := api.UseEstimate(t.Context(), "car", jan10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Changed() {
+		t.Fatalf("UseEstimate created duplicate interest for legacy payment-month share: %v", extras(t, f, "car"))
+	}
+	// If a person edited the legacy entry, UseEstimate restores it in place without duplicating it.
+	edited := legacyRow
+	edited.Amount = usd(-75_00)
+	edited.ShareSource = domain.ShareByPerson
+	change(t, f, []domain.Transaction{edited})
+	if _, err := api.UseEstimate(t.Context(), "car", jan10); err != nil {
+		t.Fatal(err)
+	}
+	got := extras(t, f, "car")
+	if len(got) != 1 || got[legacyID] != -100_00 {
+		t.Fatalf("after UseEstimate on edited legacy share: got %v, want single %s=-10000", got, legacyID)
+	}
+}

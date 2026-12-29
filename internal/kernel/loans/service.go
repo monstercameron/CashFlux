@@ -148,13 +148,13 @@ func (s service) UseEstimate(ctx context.Context, accountID string, month time.T
 			return err
 		}
 		b := book{repay.NewBook(account, all, tx.Now())}
-		if i := b.FindShare(repay.InterestPrefix, repay.MonthOf(month)); i >= 0 {
+		if err := b.askedBy(tx); err != nil {
+			return err
+		}
+		if i := b.FindInterestShare(repay.MonthOf(month)); i >= 0 {
 			entry := b.Rows[i]
 			if entry.Cleared || entry.IsTransfer() || entry.ShareSource != domain.ShareByPerson {
 				return nil
-			}
-			if err := b.askedBy(tx); err != nil {
-				return err
 			}
 			if _, ok := b.Anchor(repay.MonthOf(month)); !ok {
 				_, err := kernel.Delete(tx, kernel.Transactions, entry.ID)
@@ -162,9 +162,6 @@ func (s service) UseEstimate(ctx context.Context, accountID string, month time.T
 			}
 			entry.ShareSource = domain.ShareByApp
 			return kernel.Put(tx, kernel.Transactions, entry)
-		}
-		if err := b.askedBy(tx); err != nil {
-			return err
 		}
 		payment, ok := b.Anchor(repay.MonthOf(month))
 		if !ok || dateutil.CalendarDayUTC(payment.Date).Before(b.Confirmed) {
