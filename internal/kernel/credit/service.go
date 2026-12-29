@@ -198,6 +198,8 @@ type payment struct {
 func (c *card) next(debts *kernelread.Debts) (payment, error) {
 	month := dateutil.MonthStart(debts.Today)
 	due := bills.NextDue(c.account.DueDayOfMonth, dateutil.AddMonths(month, -movedOn))
+	var terms repay.Terms
+	readTerms := false
 	for {
 		day, left, kept, err := debts.PaymentIn(c.account, due)
 		if err != nil {
@@ -210,8 +212,16 @@ func (c *card) next(debts *kernelread.Debts) (payment, error) {
 		done = done && !left.IsPositive() // a debt that is gone with the first of two bills has nothing left for the second
 		toCome := !day.Before(debts.Today)
 		stands := toCome || kept && !done
-		if due.Before(month) {
-			stands = toCome && !done
+		if !stands && !done && c.account.MinPayment.IsPositive() && c.State != Unbalanced {
+			// Without a recurring bill, keep a past due date whenever Debt Plan and Bills still list it as open
+			// (either waiting in the grace window or late). Cards with no payment history stay on the next month.
+			if !readTerms {
+				if terms, err = debts.Terms(c.account); err != nil {
+					return payment{}, err
+				}
+				readTerms = true
+			}
+			stands = slices.ContainsFunc(terms.Lines, func(l repay.Line) bool { return l.Day.Equal(day) })
 		}
 		if stands {
 			return payment{due: due, day: day, left: left, done: done}, nil

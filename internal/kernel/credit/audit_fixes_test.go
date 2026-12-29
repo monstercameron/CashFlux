@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: MIT
+
+package credit_test
+
+import (
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+)
+
+func TestLateCardKeepsOverdueDueDate(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		today      time.Time
+		withBill   bool
+		wantLate   bool
+		wantJudged int
+	}{
+		{"4 days late no bill", on(2026, 12, 29), false, false, 2},
+		{"6 days late no bill", on(2026, 12, 31), false, true, 3},
+		{"next month no bill", on(2027, 1, 2), false, true, 3},
+		{"next month with bill", on(2027, 1, 2), true, true, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := with(card("my-card", 500_00, 2000_00), func(a *domain.Account) {
+				a.DueDayOfMonth = 25
+				a.MinPayment = usd(50_00)
+				apr := 20.0
+				a.InterestRateAPR = &apr
+			})
+			f, api := household(t, c)
+			f.Clock.Set(tc.today.Add(12 * time.Hour))
+			kerneltest.Seed(t, f, kernel.Transactions,
+				domain.Transaction{ID: "buy", AccountID: "my-card", Date: on(2026, 10, 1), Amount: usd(-600_00), Desc: "Purchase"},
+			)
+			pay(t, f, "oct", "my-card", on(2026, 10, 25), 50_00)
+			pay(t, f, "nov", "my-card", on(2026, 11, 25), 50_00)
+			if tc.withBill {
+				kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{
+					ID: "bill", Label: "My Card bill", AccountID: "checking",
+					PaysAccountID: "my-card", Amount: usd(-50_00),
+					Cadence: domain.CadenceMonthly, NextDue: on(2026, 12, 25),
+				})
+			}
+			got := page(t, api, "")
+			if len(got.Cards) != 1 {
+				t.Fatalf("got %d cards, want 1", len(got.Cards))
+			}
+			cd := got.Cards[0]
+			wantDue := on(2026, 12, 25)
+			if !cd.Due.Equal(wantDue) {
+				t.Errorf("Card.Due = %s, want %s (DuePaid=%v)", cd.Due.Format(time.DateOnly), wantDue.Format(time.DateOnly), cd.DuePaid)
+			}
+			if cd.DuePaid {
+				t.Errorf("Card.DuePaid = true, want false")
+			}
+			if cd.DueLeast == nil || *cd.DueLeast != usd(50_00) {
+				t.Errorf("Card.DueLeast = %v, want %v", cd.DueLeast, usd(50_00))
+			}
+			if (len(got.Late) > 0) != tc.wantLate {
+				t.Errorf("len(Late) = %d, wantLate=%v", len(got.Late), tc.wantLate)
+			}
+			if got.Payments.Judged != tc.wantJudged {
+				t.Errorf("Payments.Judged = %d, want %d", got.Payments.Judged, tc.wantJudged)
+			}
+		})
+	}
+}
