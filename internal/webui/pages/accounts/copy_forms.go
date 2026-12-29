@@ -67,7 +67,7 @@ var smallCopy = i18n.Catalog{
 		"web.accounts.bank.note":          "Note",
 		"web.accounts.bank.added":         "Bank added",
 		"web.accounts.bank.remove":        "Delete bank",
-		"web.accounts.bank.removed":       "Bank deleted. Its accounts keep the name.",
+		"web.accounts.bank.removed":       "The bank's details are deleted. Its accounts keep the name.",
 		"web.accounts.bank.removed.empty": "Bank deleted",
 
 		"web.accounts.spare.now": "To move now",

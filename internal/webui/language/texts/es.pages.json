@@ -101,7 +101,7 @@
 		"web.accounts.bank.note": "Nota",
 		"web.accounts.bank.phone": "Teléfono de atención",
 		"web.accounts.bank.remove": "Eliminar banco",
-		"web.accounts.bank.removed": "Banco eliminado. Sus cuentas conservan el nombre.",
+		"web.accounts.bank.removed": "Se han eliminado los datos del banco. Sus cuentas conservan el nombre.",
 		"web.accounts.bank.removed.empty": "Banco eliminado",
 		"web.accounts.bank.site": "Sitio web",
 		"web.accounts.bank.empty": "Todavía no hay bancos aquí.",

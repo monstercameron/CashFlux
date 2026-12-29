@@ -92,7 +92,7 @@ func TestWhatWasDeletedSpeaksOfItsAccountsWhenItHadAny(t *testing.T) {
 	for _, c := range []struct{ address, press, says, more string }{
 		{"?open=groups&group=full", "Delete group", "Group deleted", ". Its accounts are still here."},
 		{"?open=groups&group=empty", "Delete group", "Group deleted", ""},
-		{"?open=banks&bank=north", "Delete bank", "Bank deleted", ". Its accounts keep the name."},
+		{"?open=banks&bank=north", "Delete bank", "The bank's details are deleted", ". Its accounts keep the name."},
 		{"?open=banks&bank=south", "Delete bank", "Bank deleted", ""},
 	} {
 		app, api := household(t, banked, savings())
