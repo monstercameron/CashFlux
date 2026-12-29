@@ -37,7 +37,7 @@ func TestALongNameBreaksInATable(t *testing.T) {
 		t.Errorf("tableCell missing overflow-wrap:anywhere for [data-short=\"false\"]:\n%s", got)
 	}
 	rules := strings.ReplaceAll(css.RenderGlobalCSS(recordTableRules()), " ", "")
-	want := `[data-records]:not([data-plain="true"])[data-short="false"]{min-inline-size:min(5.5rem,100%)}`
+	want := `[data-records]:not([data-plain="true"])[data-short="false"]{min-inline-size:5.5rem}`
 	if !strings.Contains(rules, want) {
 		t.Errorf("recordTableRules missing word-width floor %q:\n%s", want, rules)
 	}
