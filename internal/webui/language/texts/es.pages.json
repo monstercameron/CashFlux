@@ -9062,6 +9062,8 @@
 		"web.transactions.line.bare.in": "{amount} de {payee}, {day}, a {account}. Elige una categoría en Más detalles.",
 		"web.transactions.line.example": "42 Mercado Central ayer",
 		"web.transactions.line.label": "¿Qué pagaste?",
+		"web.transactions.line.nobody": "{amount} {day}, desde {account}. Di a quién se pagó o elige una categoría en Más detalles.",
+		"web.transactions.line.nobody.in": "{amount} {day}, a {account}. Di quién pagó o elige una categoría en Más detalles.",
 		"web.transactions.line.reads": "Añade {amount} en {payee}, {day}, {category}, desde {account}.",
 		"web.transactions.line.reads.in": "Añade {amount} de {payee}, {day}, {category}, a {account}.",
 		"web.transactions.link.bill": "Paga una factura",

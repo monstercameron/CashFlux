@@ -198,3 +198,20 @@ func TestMovedLinkReplacesNewTransactionHistory(t *testing.T) {
 		t.Errorf("Back returned to /transactions?%s, want /transactions without open=new", got)
 	}
 }
+
+func TestQuickLineWithoutPayeeReadsWell(t *testing.T) {
+	app := household(t)
+	for _, tc := range []struct{ typed, wait string }{
+		{"42", "$42 today, from Everyday Checking"},
+		{"+42", "$42 today, to Everyday Checking"},
+	} {
+		s := real(t, app, "/transactions?open=line")
+		s.WaitFor("line field", func() bool { return s.Find("textbox", "What did you pay?") != nil })
+		s.User.Type(s.Find("textbox", "What did you pay?"), tc.typed)
+		s.WaitFor("preview", func() bool { return strings.Contains(dialogText(s), tc.wait) })
+		text := dialogText(s)
+		if strings.Contains(text, "at ,") || strings.Contains(text, "from ,") {
+			t.Errorf("%q preview has empty payee gap: %s", tc.typed, text)
+		}
+	}
+}

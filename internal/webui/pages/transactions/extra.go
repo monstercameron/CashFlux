@@ -76,7 +76,10 @@ func (p *ledger) reads(ctx context.Context, line string) (string, error) {
 		return design.Use(ctx).Problem(&kernel.InvalidError{Problems: []kernel.Problem{*read.Problem}}), nil
 	}
 	key := "web.transactions.line.reads"
-	if read.Category == "" {
+	switch {
+	case read.Category == "" && strings.TrimSpace(read.Payee) == "":
+		key = "web.transactions.line.nobody"
+	case read.Category == "":
 		key = "web.transactions.line.bare"
 	}
 	if read.ComesIn {
