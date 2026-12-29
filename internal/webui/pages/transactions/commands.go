@@ -34,32 +34,38 @@ const (
 	refDone    uint8 = 2
 )
 
-func (p *ledger) claimRefs(refs []transactions.Ref) bool {
+// press is one action (including the category id when filing) pressed on one stamped entry.
+type press struct {
+	action string
+	ref    transactions.Ref
+}
+
+func (p *ledger) claimRefs(action string, refs []transactions.Ref) bool {
 	if len(refs) == 0 {
 		return true
 	}
 	p.inFlightMu.Lock()
 	defer p.inFlightMu.Unlock()
 	if p.inFlight == nil {
-		p.inFlight = make(map[transactions.Ref]uint8, len(refs))
+		p.inFlight = make(map[press]uint8, len(refs))
 	}
-	if !slices.ContainsFunc(refs, func(r transactions.Ref) bool { return p.inFlight[r] == 0 }) {
+	if !slices.ContainsFunc(refs, func(r transactions.Ref) bool { return p.inFlight[press{action, r}] == 0 }) {
 		return false
 	}
 	for _, r := range refs {
-		p.inFlight[r] = refRunning
+		p.inFlight[press{action, r}] = refRunning
 	}
 	return true
 }
 
-func (p *ledger) finishRefs(refs []transactions.Ref, err error) {
+func (p *ledger) finishRefs(action string, refs []transactions.Ref, err error) {
 	p.inFlightMu.Lock()
 	defer p.inFlightMu.Unlock()
 	for _, r := range refs {
 		if err != nil {
-			delete(p.inFlight, r)
-		} else if p.inFlight[r] == refRunning {
-			p.inFlight[r] = refDone
+			delete(p.inFlight, press{action, r})
+		} else if p.inFlight[press{action, r}] == refRunning {
+			p.inFlight[press{action, r}] = refDone
 		}
 	}
 }
@@ -67,29 +73,29 @@ func (p *ledger) finishRefs(refs []transactions.Ref, err error) {
 func (p *ledger) clearDoneRefs() {
 	p.inFlightMu.Lock()
 	defer p.inFlightMu.Unlock()
-	for r, state := range p.inFlight {
+	for k, state := range p.inFlight {
 		if state == refDone {
-			delete(p.inFlight, r)
+			delete(p.inFlight, k)
 		}
 	}
 }
 
-// queueRefs runs a command after earlier ones, dropping a repeat press whose refs are all already
-// on their way so a double click does not send the same stale stamps twice.
-func (p *ledger) queueRefs(done string, refs []transactions.Ref, do command) {
-	if !p.claimRefs(refs) {
+// queueRefs runs a command after earlier ones, dropping a repeat press of the same action whose
+// refs are all already on their way so a double click does not send the same stale stamps twice.
+func (p *ledger) queueRefs(action, done string, refs []transactions.Ref, do command) {
+	if !p.claimRefs(action, refs) {
 		return
 	}
 	p.queue(done, func(ctx context.Context) (kernel.Receipt, error) {
 		rec, err := do(ctx)
-		p.finishRefs(refs, err)
+		p.finishRefs(action, refs, err)
 		return rec, err
 	})
 }
 
 // file uses a suggested category.
 func (p *ledger) file(ctx context.Context, use transactions.Suggestion, refs ...transactions.Ref) {
-	p.queueRefs(filed(ctx, use.Category, len(refs)), refs, func(ctx context.Context) (kernel.Receipt, error) {
+	p.queueRefs("file:"+use.CategoryID, filed(ctx, use.Category, len(refs)), refs, func(ctx context.Context) (kernel.Receipt, error) {
 		return p.area.Categorize(ctx, transactions.Categorized{Transactions: refs, CategoryID: use.CategoryID})
 	})
 }
@@ -99,11 +105,11 @@ func filed(ctx context.Context, category string, count int) string {
 }
 
 func (p *ledger) accept(ctx context.Context, refs ...transactions.Ref) {
-	p.queueRefs(i18n.T(ctx, "web.transactions.did.right"), refs, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Accept(ctx, refs) })
+	p.queueRefs("accept", i18n.T(ctx, "web.transactions.did.right"), refs, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Accept(ctx, refs) })
 }
 
 func (p *ledger) remove(ctx context.Context, refs ...transactions.Ref) {
-	p.queueRefs(design.Plural(ctx, "web.transactions.did.delete", len(refs)), refs, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Remove(ctx, refs) })
+	p.queueRefs("remove", design.Plural(ctx, "web.transactions.did.delete", len(refs)), refs, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Remove(ctx, refs) })
 }
 
 // removeOpen deletes the transaction in the drawer and closes that.

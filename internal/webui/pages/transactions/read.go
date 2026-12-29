@@ -152,7 +152,7 @@ func (p *ledger) rarely(ctx context.Context, d transactions.Details, includeSpli
 	}
 	if d.CanUnfile {
 		out = append(out, entry("unfile", func() {
-			p.queueRefs(i18n.T(ctx, "web.transactions.did.unfile"), []transactions.Ref{d.Ref}, func(ctx context.Context) (kernel.Receipt, error) {
+			p.queueRefs("unfile", i18n.T(ctx, "web.transactions.did.unfile"), []transactions.Ref{d.Ref}, func(ctx context.Context) (kernel.Receipt, error) {
 				return p.area.Unfile(ctx, []transactions.Ref{d.Ref})
 			})
 		}))

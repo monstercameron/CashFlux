@@ -369,3 +369,40 @@ func TestSplitHelpMatchesAmountOrPercent(t *testing.T) {
 		t.Errorf("percent mode still showed amount help: %s", s.Text())
 	}
 }
+
+func TestUseThenDeleteIsNotSwallowed(t *testing.T) {
+	app := webuitest.New(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts,
+		domain.Account{ID: "checking", Name: "Everyday Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(1_000_00)})
+	kerneltest.Seed(t, app.Fixture, kernel.Categories,
+		domain.Category{ID: "food", Name: "Groceries", Kind: domain.KindExpense})
+	kerneltest.Seed(t, app.Fixture, kernel.Rules,
+		rules.Rule{ID: "r1", Match: "Corner Market", SetCategoryID: "food"})
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "corner", AccountID: "checking", Date: march(10), Payee: "Corner Market", Desc: "Corner Market", Amount: usd(-31_75)})
+
+	api := &heldCategorize{
+		API:     transactions.New(app.Kernel),
+		entered: make(chan struct{}, 1),
+		release: make(chan struct{}),
+		calls:   make(chan transactions.Categorized, 4),
+	}
+	s := app.Open(t, "/transactions", "/transactions?months=all", page.Page(api), page.Copy)
+	s.WaitFor("the suggestion", has(s, "Use Groceries"))
+	s.User.Click(s.Find("button", "Use Groceries: Corner Market"))
+	<-api.entered
+	s.Press("button", "More for Corner Market")
+	s.WaitFor("menu", has(s, "Delete"))
+	s.User.Click(s.Find("menuitem", "Delete"))
+	close(api.release)
+
+	s.WaitFor("the message", has(s, "Filed under Groceries"))
+	s.Rest()
+	refs, err := api.Refs(context.Background(), []string{"corner"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(refs) == 1 && !strings.Contains(s.Text(), "changed this") {
+		t.Fatalf("Delete was swallowed: entry still exists with no conflict notice:\n%s", s.Text())
+	}
+}

@@ -70,10 +70,11 @@ type ledger struct {
 	// memberGoneQuery holds the rewritten query of the saved view whose member was gone,
 	// so spellOut's URL rewrite keeps the notice while navigating away clears it.
 	memberGoneQuery atomic.Value
-	// inFlight tracks refs currently queued or committed while waiting for p.data to reload, so a
-	// double click does not submit the same stale stamps twice.
+	// inFlight tracks presses (action + ref) currently queued or committed while waiting for p.data
+	// to reload, so a double click does not submit the same stale stamps twice while a different
+	// press on the same row still runs.
 	inFlightMu sync.Mutex
-	inFlight   map[transactions.Ref]uint8
+	inFlight   map[press]uint8
 }
 
 // sheet is what the kernel returned, with what it was asked for. While another view loads, the page

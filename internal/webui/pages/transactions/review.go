@@ -99,7 +99,7 @@ func (p *ledger) useAll(ctx context.Context, review transactions.Review, id, lab
 		allRefs = append(allRefs, c.Transactions...)
 	}
 	return &widgets.Action{ID: id, Label: kit.Lit(design.Plural(ctx, labelKey, count)), Variant: kit.Outline, OnClick: func() {
-		p.queueRefs(design.Plural(ctx, "web.transactions.did.filedAll", count), allRefs, func(ctx context.Context) (kernel.Receipt, error) { return p.area.CategorizeAll(ctx, choices) })
+		p.queueRefs("useAll", design.Plural(ctx, "web.transactions.did.filedAll", count), allRefs, func(ctx context.Context) (kernel.Receipt, error) { return p.area.CategorizeAll(ctx, choices) })
 	}}
 }
 
