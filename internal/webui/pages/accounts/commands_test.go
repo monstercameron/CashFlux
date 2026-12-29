@@ -8,11 +8,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/settings"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
 
@@ -173,6 +175,29 @@ func TestMoveMoneyDoesNotOverdrawAnotherAccount(t *testing.T) {
 		if says := "None of your cash accounts has $"; strings.Contains(s.Text(), says) != (want == "") {
 			t.Errorf("$%s from %q: %s", amount, want, s.Text())
 		}
+	}
+}
+
+// The way out of an overdraft in euros said that no account has that much, beside one with thousands of dollars, and the
+// amount was emptied when that one was chosen.
+func TestMoveMoneyExchangesWhatCoversAnAccount(t *testing.T) {
+	euro := asset("euro", "Girokonto", domain.TypeChecking, 0)
+	euro.Currency, euro.OpeningBalance = "EUR", money.New(-24_90, "EUR")
+	app, api := household(t, checking(), euro)
+	address, says := "/accounts?open=transfer&to=euro&amount=24.90", "None of your cash accounts has €"
+	s := open(t, app, api, address)
+	if from := s.Field("From").Value(); from != "" || has(s, says)() {
+		t.Errorf("without a rate nobody knows whether %q has as much: %s", from, s.Text())
+	}
+	if _, err := app.Fixture.Do(t.Context(), kernel.Command{Name: "test.rates", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 1.08})})
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	s = open(t, app, api, address)
+	s.WaitFor("what arrives", has(s, "$2,431.18 becomes $2,404.28", "Girokonto: −€24.90 becomes €0.01"))
+	if from, amount := s.Field("From").Value(), s.Field("Amount").Value(); from != "checking" || amount != "26.90" {
+		t.Errorf("%q sends %q, want 26.90 from checking", from, amount)
 	}
 }
 

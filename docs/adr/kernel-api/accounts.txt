@@ -112,7 +112,7 @@ func (d Details) CanBeEveryones() bool
 func (d Details) CanBeMine() bool
 func (d Draft) Debt() bool
 func (f Form) TypeOf(t domain.AccountType) TypeChoice
-func (f TransferForm) DefaultFromID(toID string, amount money.Money) string
+func (f TransferForm) SourceFor(toID string, amount money.Money) TransferSource
 func (k ConcernKind) NeedsMoney() bool
 func (s Start) Signed() (money.Money, error)
 func (s Statement) AsTyped() (Statement, error)
@@ -972,6 +972,9 @@ Kindaccountkind.Kind
 Currencystring
 // Balance is nil when it cannot be worked out. Money owed is negative.
 Balance*money.Money
+// Costs is what one minor unit of the currency of the receiving account costs in this one's, by the saved rate. It
+// is zero while no receiving account is chosen and when there is no rate.
+Costsmoney.Rate
 }
 type TransferForm struct {
 // Accounts are the ones to choose from on both sides, by kind and then by size.
@@ -1009,6 +1012,14 @@ Changemoney.Money
 Aftermoney.Money
 // Owing is set for a debt that nobody has paid too much on, before or after: both amounts are what is owed.
 Owingbool
+}
+type TransferSource struct {
+// AccountID is "" when no cash account has as much.
+AccountIDstring
+// Sends is what has to leave the account, in its currency, for the wanted amount to arrive.
+Sendsmoney.Money
+// Unsure is set when no account was found and one has another currency without a saved rate: it may have as much.
+Unsurebool
 }
 type Transferred struct {
 kernel.Receipt

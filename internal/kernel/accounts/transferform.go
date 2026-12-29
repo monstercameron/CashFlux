@@ -27,19 +27,44 @@ type TransferForm struct {
 	CanEdit bool
 }
 
-// DefaultFromID returns the first cash account other than toID that is in the currency of an amount and has that much, or
-// "" when none has: money that covers one account must not come from one that is overdrawn by it. With a zero amount it is
-// the first account in the currency.
-func (f TransferForm) DefaultFromID(toID string, amount money.Money) string {
+// TransferSource is where the money of a transfer can come from.
+type TransferSource struct {
+	// AccountID is "" when no cash account has as much.
+	AccountID string
+	// Sends is what has to leave the account, in its currency, for the wanted amount to arrive.
+	Sends money.Money
+	// Unsure is set when no account was found and one has another currency without a saved rate: it may have as much.
+	Unsure bool
+}
+
+// SourceFor returns the first cash account other than toID that has an amount in the currency of toID. Money that covers
+// one account must not come from one that is overdrawn by it. An account in the same currency comes before one whose money
+// has to be exchanged. With a zero amount it is the first account in the currency.
+func (f TransferForm) SourceFor(toID string, amount money.Money) TransferSource {
+	var abroad TransferSource
 	for _, c := range f.Accounts {
-		if c.AccountID == toID || c.Kind != accountkind.Cash {
+		if c.AccountID == toID || c.Kind != accountkind.Cash || c.Balance == nil {
 			continue
 		}
-		if c.Balance != nil && c.Balance.Currency == amount.Currency && (amount.IsZero() || c.Balance.Amount >= amount.Amount) {
-			return c.AccountID
+		if c.Balance.Currency == amount.Currency {
+			if amount.IsZero() || c.Balance.Amount >= amount.Amount {
+				return TransferSource{AccountID: c.AccountID, Sends: amount}
+			}
+			continue
+		}
+		if amount.IsZero() || abroad.AccountID != "" {
+			continue
+		}
+		if c.Costs.Sign() == 0 {
+			abroad.Unsure = true
+			continue
+		}
+		// Rounded up, because the wanted amount has to arrive. What is too large to work out is more than anybody has.
+		if sends, err := c.Costs.Of(amount.Amount, money.RoundCeiling); err == nil && c.Balance.Amount >= sends {
+			abroad = TransferSource{AccountID: c.AccountID, Sends: money.New(sends, c.Balance.Currency)}
 		}
 	}
-	return ""
+	return abroad
 }
 
 // TransferChoice is one account of a transfer.
@@ -50,6 +75,9 @@ type TransferChoice struct {
 	Currency  string
 	// Balance is nil when it cannot be worked out. Money owed is negative.
 	Balance *money.Money
+	// Costs is what one minor unit of the currency of the receiving account costs in this one's, by the saved rate. It
+	// is zero while no receiving account is chosen and when there is no rate.
+	Costs money.Rate
 }
 
 // TransferBill is a bill a transfer can pay. BillDue goes into Transfer.Bill.
@@ -96,6 +124,10 @@ func (s service) TransferForm(ctx context.Context, fromID, toID string) (Transfe
 			out.Rated = err == nil
 		}
 		if receives {
+			for i, choice := range out.Accounts {
+				// Without a rate it stays zero, and the form asks for both amounts.
+				out.Accounts[i].Costs, _ = b.rates.Worth(to.Currency, choice.Currency)
+			}
 			out.Bill, err = b.nextBill(to)
 		}
 		return out, err

@@ -97,7 +97,11 @@ func startOf(open record, today time.Time) move {
 		if out.Amount != nil {
 			needs = *out.Amount
 		}
-		out.From = open.transfer.DefaultFromID(out.To, needs)
+		source := open.transfer.SourceFor(out.To, needs)
+		out.From = source.AccountID
+		if out.From != "" && out.Amount != nil {
+			out.Amount = &source.Sends
+		}
 	}
 	return out
 }
@@ -292,11 +296,15 @@ func (f *transfer) effects(ctx context.Context) []widgets.FormField[move] {
 	}
 }
 
-// nowhere says why no account is chosen to take the money from: none of those for cash has as much.
+// nowhere says why no account is chosen to take the money from: none of those for cash has as much. It says nothing when
+// one of them has a currency without a rate, because that one may.
 func (f *transfer) nowhere(ctx context.Context) kit.Text {
 	return kit.Fn(func(t *rx.Track) string {
 		now := f.now.Get(t)
-		if now.From != "" || now.To == "" || now.Amount == nil || !now.Amount.IsPositive() || f.initialForm.DefaultFromID(now.To, *now.Amount) != "" {
+		if now.From != "" || now.To == "" || now.Amount == nil || !now.Amount.IsPositive() {
+			return ""
+		}
+		if source := f.initialForm.SourceFor(now.To, *now.Amount); source.AccountID != "" || source.Unsure {
 			return ""
 		}
 		return i18n.T(ctx, "web.accounts.move.nowhere", i18n.Str("amount", design.AmountText(*now.Amount)))
