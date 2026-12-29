@@ -184,6 +184,37 @@ func TestStatementAdjustmentWithHugeSaidBalanceDoesNotOverflow(t *testing.T) {
 	}
 }
 
+// A damaged SaidBalance near math.MaxInt64 on the same day as a statement adjustment must return an
+// overflow error rather than silently wrapping int64 in keepSameDayStatementAdjustments.
+func TestKeepSameDayStatementAdjustmentDoesNotWrapInt64(t *testing.T) {
+	f, api := giro(t, accounts.Start{})
+	ctx := t.Context()
+	// Seed a damaged SaidBalance (Entered == nil) near math.MaxInt64 on day(5).
+	acc := record(t, f, kernel.Accounts, "wallet")
+	acc.SaidBalances = []domain.SaidBalance{{Day: day(5), Minor: math.MaxInt64 - 50}}
+	kerneltest.Seed(t, f, kernel.Accounts, acc)
+	// Keep a statement strictly above cleared balance on day(5) so the adjustment is positive (+$1,000).
+	bal := usd(1_000_00)
+	stmt := accounts.Statement{Balance: &bal, Day: day(5)}
+	if _, err := api.KeepStatement(ctx, "wallet", stmt); err != nil {
+		t.Fatalf("KeepStatement: %v", err)
+	}
+	seen, err := api.Reconciliation(ctx, "wallet", nil)
+	if err != nil {
+		t.Fatalf("Reconciliation: %v", err)
+	}
+	before := f.Store.Dump()
+	_, err = api.AdjustToStatement(ctx, "wallet", accounts.Adjustment{
+		EntryID: "adj-wrap", Statement: stmt, Difference: seen.Difference, Description: "Adj",
+	})
+	if err == nil {
+		t.Fatal("AdjustToStatement succeeded despite int64 overflow in same-day SaidBalance")
+	}
+	if !reflect.DeepEqual(f.Store.Dump(), before) {
+		t.Fatal("failed overflow AdjustToStatement mutated the store")
+	}
+}
+
 // Editing or deleting a provisional correction while the statement form is open causes a stale
 // FinishReconciliation (with After) to fail cleanly without mutating the store, and Undo in every
 // order restores the exact prior store.

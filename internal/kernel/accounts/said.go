@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/debtsign"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/provisional"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 )
@@ -312,7 +313,11 @@ func keepSameDayStatementAdjustments(tx *kernel.Tx, b balanced, said []domain.Sa
 		}
 		for i := range out {
 			if out[i].Entered == nil && dateutil.CalendarDayUTC(out[i].Day).Equal(dateutil.CalendarDayUTC(t.Date)) {
-				out[i].Minor += reconcile.Stated(t.Amount.Amount, conv)
+				sum, err := money.SumMinor(out[i].Minor, reconcile.Stated(t.Amount.Amount, conv))
+				if err != nil {
+					return nil, unusableBalance()
+				}
+				out[i].Minor = sum
 			}
 		}
 	}
