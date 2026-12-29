@@ -257,6 +257,9 @@ func TestEmpty(t *testing.T) {
 	if href, _ := s.Find("link", "Add account").Attr("href"); href != "/accounts?open=new" {
 		t.Errorf("the button goes to %q", href)
 	}
+	if s.Find("button", "Work out another debt") == nil {
+		t.Error("empty Debt page should offer 'Work out another debt'")
+	}
 }
 
 func TestViewersOnlyLook(t *testing.T) {

@@ -79,3 +79,13 @@ func openHref(accountID string) string { return "?" + url.Values{openKey: {accou
 func accountHref(accountID string) string {
 	return "/accounts?" + url.Values{"open": {accountID}}.Encode()
 }
+
+// transactionsHref opens the ledger filtered to this debt account.
+func transactionsHref(accountID string) string {
+	return "/transactions?" + url.Values{"account": {accountID}}.Encode()
+}
+
+// billHref opens Bills filtered to this debt account.
+func billHref(accountID string) string {
+	return "/recurring?" + url.Values{"account": {accountID}}.Encode()
+}

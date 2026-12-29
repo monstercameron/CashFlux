@@ -289,6 +289,14 @@ func TestCreditAttentionStaysWithoutButtonForViewer(t *testing.T) {
 	}
 }
 
+func TestCreditOffersAskTheAssistant(t *testing.T) {
+	s := open(t, page.Example(), "")
+	s.WaitFor("Ask the assistant link", has(s, "Ask the assistant"))
+	if !leadsTo(s, "/assistant?about=credit") {
+		t.Error("Cards does not link 'Ask the assistant' to /assistant?about=credit")
+	}
+}
+
 func TestLoadingFails(t *testing.T) {
 	s := open(t, fake{err: errors.New("broken")}, "")
 	s.Find("button", "Try again")

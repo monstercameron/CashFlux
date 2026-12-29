@@ -123,8 +123,9 @@ func (d *debts) body(ctx context.Context) h.Node {
 	return h.Key(canEdit, func(ctx context.Context, canEdit bool) h.Node {
 		empty := &widgets.EmptyOpts{Title: kit.Msg("web.debt.empty.title"), Text: kit.Msg("web.debt.empty.text"), HeadingLevel: 2}
 		if canEdit {
-			empty.Actions = []widgets.Action{{ID: "add", Label: kit.Msg("web.debt.empty.add"), Href: addDebt}}
+			empty.Actions = append(empty.Actions, widgets.Action{ID: "add", Label: kit.Msg("web.debt.empty.add"), Href: addDebt})
 		}
+		empty.Actions = append(empty.Actions, widgets.Action{ID: openEstimate, Label: kit.Msg("web.debt.estimate"), Variant: kit.Ghost, OnClick: func() { d.rc.SetQuery(openKey, openEstimate) }})
 		return design.Load(ctx, design.LoadOpts[debt.Frame]{
 			Data: d.frame, Lines: 8, EmptyView: empty,
 			Empty: func(f debt.Frame) bool { return !f.HasDebts },

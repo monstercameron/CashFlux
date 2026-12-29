@@ -203,3 +203,43 @@ func TestDebtDrawerYearByYearWordingWhenInterestExceedsPaid(t *testing.T) {
 		t.Errorf("es web.debt.one.paid.grows = %q", got)
 	}
 }
+
+func TestDebtDrawerActionsIncludeTransactionsEditAndBillAndSkipSelfCardLink(t *testing.T) {
+	b := household(t)
+	api := detailOverride{books: b, edit: func(d *debt.Detail) {
+		d.HasBill = true
+		d.IsCard = true
+	}}
+	// Helper to collect hrefs across visible buttons/links inside the drawer (and its More menu if overflowed).
+	drawerLinks := func(s *webuitest.Screen) map[string]string {
+		out := map[string]string{}
+		for _, el := range s.QueryAll(`[role="dialog"] a`) {
+			if href, ok := el.Attr("href"); ok {
+				out[el.Text()] = href
+			}
+		}
+		return out
+	}
+	base := page.With(api, page.Views{Cards: func(context.Context, *router.Context, func(*design.Opening)) h.Node { return h.P(h.T("cards")) }})
+	s := b.app.Open(t, "/debt", "/debt?open=sapphire", base, page.Copy)
+	says(t, s, "Sapphire Card is paid off in December 2027.")
+	links := drawerLinks(s)
+	for label, want := range map[string]string{
+		"See account":      "/accounts?open=sapphire",
+		"See transactions": "/transactions?account=sapphire",
+		"Edit":             "/accounts?edit=sapphire",
+		"See bill":         "/recurring?account=sapphire",
+		"See cards":        "/debt?view=credit",
+	} {
+		if got, ok := links[label]; !ok || got != want {
+			t.Errorf("drawer link %q = %q (present=%t), want %q (all=%v)", label, got, ok, want, links)
+		}
+	}
+
+	// When opened from the Cards view, "See cards" must not be shown as a self-link.
+	sCards := b.app.Open(t, "/debt", "/debt?view=credit&open=sapphire", base, page.Copy)
+	says(t, sCards, "Sapphire Card is paid off in December 2027.")
+	if _, ok := drawerLinks(sCards)["See cards"]; ok {
+		t.Errorf("drawer opened from Cards view must not show self-link 'See cards'")
+	}
+}

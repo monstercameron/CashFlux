@@ -101,8 +101,8 @@ func (d *debts) drawer(ctx context.Context) h.Node {
 			return h.IfElse(gone, func(ctx context.Context) h.Node { return design.Gone(ctx, close) }, func(ctx context.Context) h.Node {
 				now := func(t *rx.Track) debt.Detail { state, _ := data.Get(t); return state.detail }
 				trying := func(t *rx.Track) bool { state, _ := data.Get(t); return state.trying }
-				return h.Key(func(t *rx.Track) shape { return shapeOf(now(t), trying(t)) }, func(ctx context.Context, s shape) h.Node {
-					return d.record(ctx, do, now, s.trying, close)
+				return h.Key(func(t *rx.Track) shape { return shapeOf(now(t), trying(t), d.view(t)) }, func(ctx context.Context, s shape) h.Node {
+					return d.record(ctx, do, now, s.trying, s.view, close)
 				})
 			})
 		},
@@ -115,14 +115,16 @@ type shape struct {
 	reason        debt.Reason
 	edit, canPlan bool
 	loan, card    bool
+	hasBill       bool
 	trying        bool
+	view          string
 }
 
-func shapeOf(now debt.Detail, trying bool) shape {
-	return shape{state: now.State, reason: now.Reason, edit: now.CanEdit, canPlan: now.CanPlan, loan: now.IsLoan, card: now.IsCard, trying: trying}
+func shapeOf(now debt.Detail, trying bool, view string) shape {
+	return shape{state: now.State, reason: now.Reason, edit: now.CanEdit, canPlan: now.CanPlan, loan: now.IsLoan, card: now.IsCard, hasBill: now.HasBill, trying: trying, view: view}
 }
 
-func (d *debts) record(ctx context.Context, do *design.Command, now rx.Getter[debt.Detail], trying bool, close func()) h.Node {
+func (d *debts) record(ctx context.Context, do *design.Command, now rx.Getter[debt.Detail], trying bool, view string, close func()) h.Node {
 	is := now(rx.Untracked())
 	o := design.RecordOpts{
 		Answer: func(t *rx.Track) []design.Sentence { return about(ctx, now(t)) },
@@ -154,11 +156,20 @@ func (d *debts) record(ctx context.Context, do *design.Command, now rx.Getter[de
 	if is.CanPlan && is.State == debt.OutOfPlan && (is.Reason == debt.Chosen || is.Reason == debt.Mortgage) {
 		o.Actions = append(o.Actions, widgets.Action{ID: "put", Label: kit.Msg("web.debt.put"), Variant: kit.Outline, OnClick: func() { d.setInPlan(do, now(rx.Untracked()).Row, true) }})
 	}
-	o.Actions = append(o.Actions, widgets.Action{ID: "account", Label: kit.Msg("web.debt.one.account"), Variant: kit.Ghost, Href: accountHref(is.AccountID)})
+	o.Actions = append(o.Actions,
+		widgets.Action{ID: "account", Label: kit.Msg("web.debt.one.account"), Variant: kit.Ghost, Href: accountHref(is.AccountID)},
+		widgets.Action{ID: "transactions", Label: kit.Msg("web.debt.one.transactions"), Variant: kit.Ghost, Href: transactionsHref(is.AccountID)},
+	)
+	if is.CanEdit {
+		o.Actions = append(o.Actions, widgets.Action{ID: "edit", Label: kit.Msg("web.debt.one.edit"), Variant: kit.Ghost, Href: editHref(is.AccountID)})
+	}
+	if is.HasBill {
+		o.Actions = append(o.Actions, widgets.Action{ID: "bill", Label: kit.Msg("web.debt.one.bill"), Variant: kit.Ghost, Href: billHref(is.AccountID)})
+	}
 	switch {
 	case is.IsLoan && d.views.Loans != nil:
 		o.Actions = append(o.Actions, widgets.Action{ID: "loan", Label: kit.Msg("web.debt.one.loan"), Variant: kit.Ghost, Href: "/debt?" + url.Values{viewKey: {loansView}, "account": {is.AccountID}}.Encode()})
-	case is.IsCard && d.views.Cards != nil:
+	case is.IsCard && d.views.Cards != nil && view != cardsView:
 		o.Actions = append(o.Actions, widgets.Action{ID: "card", Label: kit.Msg("web.debt.one.card"), Variant: kit.Ghost, Href: "/debt?view=credit"})
 	}
 	return design.Record(ctx, o)

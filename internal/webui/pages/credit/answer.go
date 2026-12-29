@@ -18,7 +18,11 @@ const maxConcerns = 3
 
 // opening is what the view says first. That this is no credit score stands there with every figure.
 func opening(ctx context.Context, p credit.Page) *design.Opening {
-	return &design.Opening{Answer: append(sentences(ctx, p), design.Say("web.credit.note")), Attention: attention(ctx, p)}
+	return &design.Opening{
+		Answer:    append(sentences(ctx, p), design.Say("web.credit.note")),
+		Links:     []widgets.Action{{ID: "ask", Label: kit.Msg("web.credit.ask"), Href: "/assistant?about=credit"}},
+		Attention: attention(ctx, p),
+	}
 }
 
 // sentences are the answer: how much is used, and what brings it down. What the figure leaves out
