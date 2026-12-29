@@ -54,6 +54,29 @@ func TestABankThatIsGoneIsRefused(t *testing.T) {
 	}
 }
 
+// A bank whose name holds only characters that nobody can see was a blank where its name belongs.
+func TestABankThatShowsNothingIsRefused(t *testing.T) {
+	const unseen = "\u202e\u200b"
+	want := []string{"institution=kernel.problem.unseen"}
+	f, api := household(t)
+	draft := wallet()
+	draft.Institution = unseen
+	refuses(t, f, "add", want, func() error { return dropRec(api.Add(t.Context(), draft)) })
+	change := edit(t, api, "savings")
+	change.Institution = unseen
+	refuses(t, f, "edit", want, func() error { return dropRec(api.Edit(t.Context(), change)) })
+	refuses(t, f, "set", want, func() error { _, err := api.SetInstitution(t.Context(), "savings", unseen); return err })
+
+	savings := record(t, f, kernel.Accounts, "savings")
+	savings.Institution = unseen // an earlier version kept it
+	kerneltest.Seed(t, f, kernel.Accounts, savings)
+	change = edit(t, api, "savings")
+	change.Notes = "The blue card"
+	if _, err := api.Edit(t.Context(), change); err != nil {
+		t.Errorf("an account from before cannot be edited: %v", err)
+	}
+}
+
 // A balance on a statement that is larger than any amount was kept, and then the form could not be opened again.
 func TestAStatementBeyondTheLargestAmountIsRefused(t *testing.T) {
 	f, api := household(t)

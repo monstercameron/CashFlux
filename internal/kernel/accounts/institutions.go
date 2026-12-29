@@ -148,6 +148,9 @@ func (s service) SetInstitution(ctx context.Context, accountID, name string) (In
 		}
 		account.InstitutionID, account.Institution = "", domain.NormalizeInstitution(name)
 		shown = account.Institution
+		if shown != "" && !kernel.Seen(shown) {
+			return &kernel.InvalidError{Problems: []kernel.Problem{{Field: "institution", Code: kernel.ProblemUnseen}}}
+		}
 		// Entries come in the order of their ids, so the same one is linked every time.
 		for _, entry := range entries {
 			if shown != "" && strings.EqualFold(entry.CleanName(), strings.TrimSpace(name)) {

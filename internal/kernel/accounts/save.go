@@ -335,9 +335,12 @@ func (d Draft) checkCustom(r kernel.Reader, problems *kernel.Problems) error {
 	return err
 }
 
-// checkBank refuses an institution that is not in the directory. One that an account names already does not
-// stop any other change of it.
+// checkBank refuses an institution that is not in the directory, and a name of one that shows nothing. What an
+// account names already does not stop any other change of it.
 func checkBank(r kernel.Reader, base, account domain.Account, problems *kernel.Problems) error {
+	if name := account.Institution; name != "" && name != base.Institution && !kernel.Seen(name) {
+		problems.Add("institution", kernel.ProblemUnseen)
+	}
 	if account.InstitutionID == "" || account.InstitutionID == base.InstitutionID {
 		return nil
 	}
