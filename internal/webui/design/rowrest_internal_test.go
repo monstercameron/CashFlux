@@ -153,4 +153,25 @@ func TestRowsLeaveTheBrowserToSomebodyWhoTaps(t *testing.T) {
 			}
 		})
 	})
+	t.Run("in-flight quiet timer after stop does not panic or resume", func(t *testing.T) {
+		resumed, sliced := false, false
+		r := restAfterTouch{resume: func() { resumed = true }, slice: func() { sliced = true }}
+		r.touch()
+		oldGen := r.gen
+		r.stop()
+		// Simulate quiet and latest timer callbacks already queued on r.mu when stop() ran.
+		r.end(oldGen)
+		r.between(oldGen)
+		if resumed || sliced {
+			t.Fatalf("stale callbacks ran after stop: resumed=%v sliced=%v", resumed, sliced)
+		}
+		// A stale callback from an earlier generation must not cancel a newer touch().
+		r.touch()
+		defer r.stop()
+		r.end(oldGen)
+		r.between(oldGen)
+		if !r.resting() || resumed || sliced {
+			t.Fatalf("stale callbacks disrupted new rest: resting=%v resumed=%v sliced=%v", r.resting(), resumed, sliced)
+		}
+	})
 }

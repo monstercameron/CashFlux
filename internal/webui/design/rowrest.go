@@ -22,6 +22,7 @@ type restAfterTouch struct {
 	resume, slice func()
 
 	mu            sync.Mutex
+	gen           uint64
 	quiet, latest *time.Timer // both run while something rests, and are nil otherwise
 }
 
@@ -33,8 +34,10 @@ func (r *restAfterTouch) touch() {
 		r.quiet.Reset(restTime)
 		return
 	}
-	r.quiet = time.AfterFunc(restTime, r.end)
-	r.latest = time.AfterFunc(longestRest, r.between)
+	r.gen++
+	gen := r.gen
+	r.quiet = time.AfterFunc(restTime, func() { r.end(gen) })
+	r.latest = time.AfterFunc(longestRest, func() { r.between(gen) })
 }
 
 // resting reports whether to wait.
@@ -48,6 +51,7 @@ func (r *restAfterTouch) resting() bool {
 func (r *restAfterTouch) stop() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.gen++
 	if r.quiet != nil {
 		r.quiet.Stop()
 		r.quiet = nil
@@ -58,18 +62,24 @@ func (r *restAfterTouch) stop() {
 	}
 }
 
-func (r *restAfterTouch) end() {
+func (r *restAfterTouch) end(gen uint64) {
 	r.mu.Lock()
-	r.latest.Stop()
+	if r.gen != gen || r.quiet == nil {
+		r.mu.Unlock()
+		return
+	}
+	if r.latest != nil {
+		r.latest.Stop()
+	}
 	r.quiet, r.latest = nil, nil
 	r.mu.Unlock()
 	r.resume()
 }
 
-func (r *restAfterTouch) between() {
+func (r *restAfterTouch) between(gen uint64) {
 	r.mu.Lock()
-	resting := r.quiet != nil
-	if resting {
+	resting := r.gen == gen && r.quiet != nil
+	if resting && r.latest != nil {
 		r.latest.Reset(longestRest)
 	}
 	r.mu.Unlock()
