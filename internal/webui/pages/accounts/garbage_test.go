@@ -223,4 +223,16 @@ func TestPastedNegativeOnDebtFormIsRefused(t *testing.T) {
 			t.Fatalf("negative debt starting balance was saved: %+v", entries)
 		}
 	})
+
+	t.Run("add debt negative balance is refused", func(t *testing.T) {
+		app, api := household(t, checking())
+		s := open(t, app, api, "/accounts?open=new&kind=credit_card")
+		s.Field("Name").Input("New Card")
+		enter(s, "How much do you owe now?", "-$500.00")
+		inDrawer(s, "Add account")
+		s.WaitFor("negative refused", has(s, want))
+		if entries := kerneltest.All(t, app.Fixture, kernel.History); len(entries) > 0 {
+			t.Fatalf("negative new debt was saved: %+v", entries)
+		}
+	})
 }
