@@ -7,7 +7,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/counted"
+	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
@@ -100,63 +102,152 @@ func (m *merging) afterMergeTxns() []domain.Transaction {
 	return out
 }
 
+// afterMergeRecurring returns a copy of recurring bills with the merged category replaced, including history.
+func (m *merging) afterMergeRecurring(all []domain.Recurring) []domain.Recurring {
+	out := slices.Clone(all)
+	for i, r := range out {
+		if next, changed := moveRemovedBillCategory(r, m.from.ID, m.into.ID); changed {
+			out[i] = next
+		}
+	}
+	return out
+}
+
 type monthSpend struct {
 	amount  int64
 	missing map[string]bool
 }
 
-// earlierBudgets returns budgets (including ended ones, for months before they ended) whose spending
-// in at least one finished month changes after applying the proposed category tree (and optional
-// rewritten transactions for a merge).
-func earlierBudgets(b *books, afterCats []domain.Category, afterTxns []domain.Transaction, afterOf func(domain.Budget) (domain.Budget, error)) ([]EarlierBudget, error) {
+type earlierContext struct {
+	rates     currency.Rates
+	base      string
+	weekStart time.Weekday
+	payday    time.Time
+	thisMonth time.Time
+	today     time.Time
+	earliest  time.Time
+	before    budgeting.ViewInput
+	after     budgeting.ViewInput
+}
+
+func loadEarlierContext(b *books, afterCats []domain.Category, afterTxns []domain.Transaction, afterRec func([]domain.Recurring) []domain.Recurring) (earlierContext, error) {
+	settings, err := kernel.Settings(b.r)
+	if err != nil {
+		return earlierContext{}, err
+	}
+	p, err := kernelread.Preferences(b.r)
+	if err != nil {
+		return earlierContext{}, err
+	}
+	links, err := kernel.List(b.r, kernel.TxnLinks)
+	if err != nil {
+		return earlierContext{}, err
+	}
+	accounts, err := kernel.List(b.r, kernel.Accounts)
+	if err != nil {
+		return earlierContext{}, err
+	}
+	recurring, err := kernelread.RecurringWithRemoved(b.r)
+	if err != nil {
+		return earlierContext{}, err
+	}
+	rates := settings.RatesIn(settings.BaseCurrency)
+	method := budgeting.ParseMethodology(settings.BudgetMethodology)
+	beforeIn, err := buildEarlierInput(b.r, b.today, accounts, links, b.all, b.transactions, recurring, rates, settings.BaseCurrency, p.BudgetRolloverLeftover, method)
+	if err != nil {
+		return earlierContext{}, err
+	}
+	txnsAfter, recAfter := b.transactions, recurring
+	if afterTxns != nil {
+		txnsAfter = afterTxns
+	}
+	if afterRec != nil {
+		recAfter = afterRec(recurring)
+	}
+	afterIn := beforeIn
+	afterIn.Categories = afterCats
+	if afterTxns != nil || afterRec != nil {
+		if afterIn, err = buildEarlierInput(b.r, b.today, accounts, links, afterCats, txnsAfter, recAfter, rates, settings.BaseCurrency, p.BudgetRolloverLeftover, method); err != nil {
+			return earlierContext{}, err
+		}
+	}
+	return earlierContext{
+		rates: rates, base: settings.BaseCurrency,
+		weekStart: p.WeekStartWeekday(), payday: p.PayAnchor(),
+		thisMonth: monthStart(b.today), today: b.today, earliest: earliestEarlierMonth(b.transactions, recurring, monthStart(b.today)),
+		before: beforeIn, after: afterIn,
+	}, nil
+}
+
+func buildEarlierInput(r kernel.Reader, today time.Time, accounts []domain.Account, links []domain.TxnLink, cats []domain.Category, txns []domain.Transaction, recurring []domain.Recurring, rates currency.Rates, base string, pooled bool, method budgeting.Methodology) (budgeting.ViewInput, error) {
+	ledger := budgeting.WithAccountOwners(budgeting.NewNettedLedgerAsOf(txns, today, links), accounts)
+	due := kernelread.ReadBillsDue(r, today, accounts, txns, recurring)
+	matched, err := kernelread.SpreadMatches(r, links, recurring)
+	if err != nil {
+		return budgeting.ViewInput{}, err
+	}
+	ratedRec, _ := budgeting.RatedRecurring(recurring, rates)
+	return budgeting.ViewInput{
+		Ledger: &ledger, Transactions: txns, Accounts: accounts, Categories: cats, Recurring: ratedRec,
+		Rates: rates, Base: base, PoolRollover: pooled, HouseholdMethod: method,
+		StillDue: due.StillDue, Asks: due.Asks, Given: due.Given, Matched: matched, Followed: new(budgeting.Followed),
+	}, nil
+}
+
+func earliestEarlierMonth(txns []domain.Transaction, recurring []domain.Recurring, thisMonth time.Time) time.Time {
+	earliest := thisMonth
+	consider := func(d time.Time) {
+		if d.IsZero() {
+			return
+		}
+		if m := monthStart(d); m.Before(earliest) {
+			earliest = m
+		}
+	}
+	for i := range txns {
+		consider(txns[i].Date)
+	}
+	for i := range recurring {
+		consider(recurring[i].NextDue)
+		for j := range recurring[i].History {
+			consider(recurring[i].History[j].Until)
+		}
+	}
+	return earliest
+}
+
+// earlierBudgets returns budgets (including ended ones, for months before they ended) whose gone
+// amount in at least one finished month changes after applying the proposed category tree, rewritten
+// transactions, and rewritten recurring bills, evaluated through budgeting.EvaluateViewBudget so
+// set-aside bills and loan payments match Budgets.
+func earlierBudgets(b *books, afterCats []domain.Category, afterTxns []domain.Transaction, afterRec func([]domain.Recurring) []domain.Recurring, afterOf func(domain.Budget) (domain.Budget, error)) ([]EarlierBudget, error) {
 	budgets, err := kernelread.BudgetsWithRemoved(b.r)
 	if err != nil || len(budgets) == 0 {
 		return nil, err
 	}
-	settings, err := kernel.Settings(b.r)
+	ctx, err := loadEarlierContext(b, afterCats, afterTxns, afterRec)
 	if err != nil {
 		return nil, err
-	}
-	links, err := kernel.List(b.r, kernel.TxnLinks)
-	if err != nil {
-		return nil, err
-	}
-	accounts, err := kernel.ByID(b.r, kernel.Accounts)
-	if err != nil {
-		return nil, err
-	}
-	rates := settings.RatesIn(settings.BaseCurrency)
-	thisMonth := monthStart(b.today)
-	beforeCounter := counted.NewAsOf(b.transactions, links, rates, b.today)
-	afterCounter := beforeCounter
-	txnsAfter := b.transactions
-	if afterTxns != nil {
-		afterCounter = counted.NewAsOf(afterTxns, links, rates, b.today)
-		txnsAfter = afterTxns
 	}
 	var out []EarlierBudget
 	for _, bud := range budgets {
-		if bud.Direction == domain.DirectionSave {
+		if bud.Direction == domain.DirectionSave || budgeting.Unusable(bud) != nil {
 			continue
 		}
 		next, err := afterOf(bud)
 		if err != nil {
 			return nil, err
 		}
-		beforeCov := covers(b.all, bud)
-		afterCov := covers(afterCats, next)
-		if afterTxns == nil && maps.Equal(beforeCov, afterCov) {
+		if afterTxns == nil && afterRec == nil && maps.Equal(covers(b.all, bud), covers(afterCats, next)) {
 			continue
 		}
-		beforeBy, err := spendByMonth(b.transactions, beforeCounter, bud, beforeCov, accounts, thisMonth)
-		if err != nil {
-			return nil, err
+		months := finishedMonths(bud, ctx.earliest, ctx.thisMonth)
+		if len(months) == 0 {
+			continue
 		}
-		afterBy, err := spendByMonth(txnsAfter, afterCounter, next, afterCov, accounts, thisMonth)
-		if err != nil {
-			return nil, err
-		}
-		if changed, ok := latestDiff(bud.Name, rates.Base, beforeBy, afterBy); ok {
+		beforeBy := evalMonths(ctx.before, bud, months, ctx.today, ctx.weekStart, ctx.payday)
+		afterBy := evalMonths(ctx.after, next, months, ctx.today, ctx.weekStart, ctx.payday)
+		if changed, ok := latestDiff(bud.Name, ctx.base, beforeBy, afterBy); ok {
 			out = append(out, changed)
 		}
 	}
@@ -164,13 +255,8 @@ func earlierBudgets(b *books, afterCats []domain.Category, afterTxns []domain.Tr
 	return out, nil
 }
 
-func monthStart(day time.Time) time.Time {
-	return time.Date(day.Year(), day.Month(), 1, 0, 0, 0, 0, time.UTC)
-}
-
-func spendByMonth(txns []domain.Transaction, counter counted.Counter, bud domain.Budget, cov map[string]bool, accounts map[string]domain.Account, thisMonth time.Time) (map[time.Time]monthSpend, error) {
-	out := map[time.Time]monthSpend{}
-	start := time.Time{}
+func finishedMonths(bud domain.Budget, earliest, thisMonth time.Time) []time.Time {
+	start := earliest
 	if !bud.EffectiveFrom.IsZero() {
 		start = monthStart(bud.EffectiveFrom)
 	}
@@ -180,44 +266,45 @@ func spendByMonth(txns []domain.Transaction, counter counted.Counter, bud domain
 			end = ended
 		}
 	}
-	for i := range txns {
-		t := &txns[i]
-		m := monthStart(t.Date)
-		if !m.Before(end) || (!start.IsZero() && m.Before(start)) {
-			continue
-		}
-		entry, err := counter.Count(*t)
-		if err != nil {
-			return nil, err
-		}
-		if entry.Kind != counted.Spent {
-			continue
-		}
-		acct := accounts[t.AccountID]
-		for _, line := range entry.Lines {
-			if !cov[line.CategoryID] {
-				continue
-			}
-			if bud.Scope == domain.ScopeIndividual && bud.OwnerID != "" && !t.LineBelongsTo(line.Split, acct, bud.OwnerID) {
-				continue
-			}
-			s := out[m]
-			if entry.NoRate {
-				if s.missing == nil {
-					s.missing = map[string]bool{}
-				}
-				s.missing[entry.Own.Currency] = true
-			} else {
-				delta, err := money.Sub(s.amount, line.Value.Amount)
-				if err != nil {
-					return nil, err
-				}
-				s.amount = delta
-			}
-			out[m] = s
-		}
+	var out []time.Time
+	for m := start; m.Before(end); m = m.AddDate(0, 1, 0) {
+		out = append(out, m)
 	}
-	return out, nil
+	return out
+}
+
+func evalMonths(in budgeting.ViewInput, bud domain.Budget, months []time.Time, today time.Time, weekStart time.Weekday, payday time.Time) map[time.Time]monthSpend {
+	spans := make([]budgeting.PeriodSpan, 0, len(months))
+	for _, m := range months {
+		start, end := budgeting.RangeOn(bud, m, weekStart, payday)
+		spans = append(spans, budgeting.PeriodSpan{Start: start, End: end})
+	}
+	in.PeriodIndex = budgeting.BuildPeriodIndex(*in.Ledger, spans)
+	out := make(map[time.Time]monthSpend, len(months))
+	for _, m := range months {
+		end := m.AddDate(0, 1, 0)
+		if !bud.EffectiveFrom.IsZero() && !dateutil.DayStart(bud.EffectiveFrom).Before(end) {
+			continue
+		}
+		in.Period = budgeting.ResolveViewPeriod(m, end, today, weekStart, payday)
+		v := budgeting.EvaluateViewBudget(bud, in)
+		if !v.Valid {
+			if unrated := in.Unrated(v); len(unrated) > 0 {
+				missing := make(map[string]bool, len(unrated))
+				for _, code := range unrated {
+					missing[code] = true
+				}
+				out[m] = monthSpend{missing: missing}
+			}
+			continue
+		}
+		out[m] = monthSpend{amount: v.Status.Stands().Spent.Amount}
+	}
+	return out
+}
+
+func monthStart(day time.Time) time.Time {
+	return time.Date(day.Year(), day.Month(), 1, 0, 0, 0, 0, time.UTC)
 }
 
 func latestDiff(name, base string, before, after map[time.Time]monthSpend) (EarlierBudget, bool) {

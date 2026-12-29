@@ -71,7 +71,7 @@ func (s service) TryEdit(ctx context.Context, draft Draft) (EditEffects, error) 
 		if out.Double, err = doubleBudgets(b, afterCats, sameBudget); err != nil {
 			return EditEffects{}, err
 		}
-		if out.Earlier, err = earlierBudgets(b, afterCats, nil, sameBudget); err != nil {
+		if out.Earlier, err = earlierBudgets(b, afterCats, nil, nil, sameBudget); err != nil {
 			return EditEffects{}, err
 		}
 		return out, nil

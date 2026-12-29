@@ -106,3 +106,43 @@ func TestTryMergeWarnsEndedBudget(t *testing.T) {
 		})
 	}
 }
+
+func TestTryEditWarnsSpreadBillAndPurchase(t *testing.T) {
+	nov := time.Date(today.Year(), today.Month()-1, 3, 0, 0, 0, 0, time.UTC)
+	sep := time.Date(today.Year(), today.Month()-3, 1, 0, 0, 0, 0, time.UTC)
+	wantMonth := time.Date(nov.Year(), nov.Month(), 1, 0, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name     string
+		purchase bool
+		want     int64
+	}{
+		{name: "spread bill only", purchase: false, want: 100_00},
+		{name: "spread bill and purchase", purchase: true, want: 180_00},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, api := empty(t)
+			kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "chk", Name: "Checking", Currency: "USD"})
+			kerneltest.Seed(t, f, kernel.Categories, spending("food", "Food", ""), spending("shop", "Groceries", "food"))
+			kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{
+				ID: "b", Name: "Food", CategoryID: "food", Period: domain.PeriodMonthly,
+				Limit: money.New(200_00, "USD"), EffectiveFrom: sep,
+			})
+			kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{
+				ID: "y", Label: "Annual", Amount: money.New(-1200_00, "USD"), Cadence: domain.CadenceYearly,
+				NextDue: today.AddDate(1, 0, 0), AccountID: "chk", CategoryID: "shop", SmoothIntoBudgets: true,
+			})
+			if tc.purchase {
+				kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{
+					ID: "a", AccountID: "chk", Date: nov, CategoryID: "shop", Amount: money.New(-80_00, "USD"),
+				})
+			}
+			form := must[categories.Form](t)(api.Form(t.Context(), "shop", ""))
+			form.Draft.PartOfID = ""
+			eff := must[categories.EditEffects](t)(api.TryEdit(t.Context(), form.Draft))
+			if len(eff.Earlier) != 1 || eff.Earlier[0].Name != "Food" || !eff.Earlier[0].Month.Equal(wantMonth) ||
+				eff.Earlier[0].Before != money.New(tc.want, "USD") || eff.Earlier[0].After != money.New(0, "USD") {
+				t.Fatalf("%s: earlier = %+v, want Food %v %d -> 0", tc.name, eff.Earlier, wantMonth, tc.want)
+			}
+		})
+	}
+}

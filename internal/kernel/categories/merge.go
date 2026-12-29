@@ -237,7 +237,7 @@ func (m *merging) double() ([]string, error) {
 }
 
 func (m *merging) earlier() ([]EarlierBudget, error) {
-	return earlierBudgets(m.books, m.after(), m.afterMergeTxns(), m.movedBudget)
+	return earlierBudgets(m.books, m.after(), m.afterMergeTxns(), m.afterMergeRecurring, m.movedBudget)
 }
 
 // after returns the categories as they are after the merge.
