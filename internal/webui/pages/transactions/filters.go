@@ -5,6 +5,7 @@ package transactions
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -73,7 +74,7 @@ func (p *ledger) choicesNow(t *rx.Track) transactions.Choices {
 
 // filters are the choices of the filter drawer. What only a link asks for, such as one shop, is
 // among them while it is on, so that a person sees why the list is short and can take it off.
-func (p *ledger) filters() []design.Filter {
+func (p *ledger) filters(ctx context.Context) []design.Filter {
 	choices := func(several bool, id, extra string, pick func(transactions.Choices) []transactions.Choice) design.Filter {
 		return design.Filter{ID: id, Several: several, Label: kit.Msg("web.transactions." + id), Options: func(t *rx.Track) []kit.Option {
 			var out []kit.Option
@@ -99,7 +100,7 @@ func (p *ledger) filters() []design.Filter {
 		}}
 	}
 	out := []design.Filter{
-		p.timeFilter(),
+		p.timeFilter(ctx),
 		choices(true, categoryKey, "web.transactions.category.none", func(c transactions.Choices) []transactions.Choice { return c.Categories }),
 		choices(true, accountKey, "", func(c transactions.Choices) []transactions.Choice { return c.Accounts }),
 		choices(true, design.MemberKey, "web.transactions.member.none", func(c transactions.Choices) []transactions.Choice { return c.Members }),
@@ -147,32 +148,59 @@ func (p *ledger) filters() []design.Filter {
 	return slices.Clip(out)
 }
 
-func (p *ledger) timeFilter() design.Filter {
+// explicitDate is the select value representing a month, year, day, or range given directly in the address.
+const explicitDate = "date"
+
+func (p *ledger) timeFilter(ctx context.Context) design.Filter {
+	overridden := func(t *rx.Track) bool {
+		words := p.look(t).values()
+		m := words.Get(monthsKey)
+		return (m == "" || m == thisMonth) && hasExplicitDate(words)
+	}
 	return design.Filter{
-		ID:     monthsKey,
-		Label:  kit.Msg("web.transactions.time"),
-		Clears: []string{monthKey, yearKey, fromKey, toKey},
-		HideChip: func(t *rx.Track) bool {
-			words := p.look(t).values()
-			return words.Get(monthsKey) == thisMonth && hasExplicitDate(words)
-		},
+		ID:       monthsKey,
+		Label:    kit.Msg("web.transactions.time"),
+		Clears:   []string{monthKey, yearKey, fromKey, toKey},
+		HideChip: overridden,
 		Options: func(t *rx.Track) []kit.Option {
+			var out []kit.Option
 			if defaultsToAll(p.look(t).values()) {
-				return []kit.Option{
+				out = []kit.Option{
 					{Value: allMonths, Label: kit.Msg("web.transactions.time.all")},
 					{Value: thisMonth, Label: kit.Msg("web.transactions.time.month")},
 					{Value: "3", Label: kit.Msg("web.transactions.time.several", design.Count("count", 3))},
 					{Value: "12", Label: kit.Msg("web.transactions.time.several", design.Count("count", 12))},
 				}
+			} else {
+				out = []kit.Option{
+					{Label: kit.Msg("web.transactions.time.month")},
+					{Value: "3", Label: kit.Msg("web.transactions.time.several", design.Count("count", 3))},
+					{Value: "12", Label: kit.Msg("web.transactions.time.several", design.Count("count", 12))},
+					{Value: allMonths, Label: kit.Msg("web.transactions.time.all")},
+				}
 			}
-			return []kit.Option{
-				{Label: kit.Msg("web.transactions.time.month")},
-				{Value: "3", Label: kit.Msg("web.transactions.time.several", design.Count("count", 3))},
-				{Value: "12", Label: kit.Msg("web.transactions.time.several", design.Count("count", 12))},
-				{Value: allMonths, Label: kit.Msg("web.transactions.time.all")},
+			if overridden(t) {
+				design.Tongue(ctx)(t)
+				if label := p.explicitTimeLabel(ctx, t); label != "" {
+					out = append(out, kit.Option{Value: explicitDate, Label: kit.Lit(label)})
+				}
 			}
+			return out
 		},
 	}
+}
+
+func (p *ledger) explicitTimeLabel(ctx context.Context, t *rx.Track) string {
+	asked := p.look(t).view().Time
+	switch asked.Kind {
+	case transactions.Month:
+		return capital(design.Month(asked.From))
+	case transactions.Year:
+		return strconv.Itoa(asked.From.Year())
+	case transactions.Days:
+		return p.days(ctx, t)
+	}
+	return ""
 }
 
 func (p *ledger) billFilter() design.Filter {

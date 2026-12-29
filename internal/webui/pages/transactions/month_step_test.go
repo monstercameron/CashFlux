@@ -9,11 +9,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+	page "github.com/monstercameron/CashFlux/internal/webui/pages/transactions"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
 
@@ -274,5 +278,137 @@ func TestStepArrowsIntoCurrentMonthKeepThisMonth(t *testing.T) {
 			return s.Router().PeekQuery("month") == "" && s.Router().PeekQuery("months") == "" && has(s, "March 2026")()
 		})
 		s.Find("button", "Previous month")
+	})
+}
+
+func TestFilterDrawerShowsExplicitDateTime(t *testing.T) {
+	app := seedMonthlyBill(t)
+	selectOptions := func(s *webuitest.Screen) []string {
+		var out []string
+		for _, el := range s.QueryAll("#filter-months option") {
+			out = append(out, el.Text())
+		}
+		return out
+	}
+	selectedLabel := func(s *webuitest.Screen) string {
+		sel := s.Field("Time")
+		val := sel.Value()
+		for _, el := range s.QueryAll("#filter-months option") {
+			if v, _ := el.Attr("value"); v == val {
+				return el.Text()
+			}
+		}
+		return ""
+	}
+	plain := func(s string) string { return strings.ReplaceAll(s, "\u00a0", " ") }
+
+	// Explicit month, year, single day, and range in English.
+	for _, tc := range []struct {
+		name string
+		path string
+		want string
+	}{
+		{"month", "/transactions?month=2026-11&open=filters", "November 2026"},
+		{"year", "/transactions?year=2025&open=filters", "2025"},
+		{"day", "/transactions?from=2026-02-05&to=2026-02-05&open=filters", "Feb 5"},
+		{"range", "/transactions?from=2026-01-01&to=2026-01-31&open=filters", "Jan 1 to Jan 31"},
+	} {
+		t.Run("en_"+tc.name, func(t *testing.T) {
+			s := real(t, app, tc.path)
+			s.WaitFor("explicit time option", func() bool {
+				return plain(selectedLabel(s)) == tc.want
+			})
+			if n := len(selectOptions(s)); n != 5 {
+				t.Errorf("Time options = %q (len %d), want 5", selectOptions(s), n)
+			}
+			// Choosing "This month" clears the explicit date and drops the extra entry.
+			s.Field("Time").Change("")
+			s.WaitFor("this month", func() bool {
+				return s.Router().PeekQuery("month") == "" && s.Router().PeekQuery("year") == "" &&
+					s.Router().PeekQuery("from") == "" && s.Router().PeekQuery("to") == "" &&
+					len(selectOptions(s)) == 4 && selectedLabel(s) == "This month"
+			})
+		})
+	}
+
+	// Choosing "All dates" clears an explicit month on a plain view.
+	t.Run("en_month_to_all", func(t *testing.T) {
+		s := real(t, app, "/transactions?month=2026-11&open=filters")
+		s.WaitFor("November 2026", func() bool { return plain(selectedLabel(s)) == "November 2026" })
+		s.Field("Time").Change("all")
+		s.WaitFor("all dates", func() bool {
+			return s.Router().PeekQuery("month") == "" && s.Router().PeekQuery("months") == "all" &&
+				len(selectOptions(s)) == 4 && selectedLabel(s) == "All dates"
+		})
+	})
+
+	// Explicit month on a bill shows February 2026, not "All dates", and clears cleanly both ways.
+	t.Run("en_bill_month", func(t *testing.T) {
+		s := real(t, app, "/transactions?bill=rec-car&month=2026-02&open=filters")
+		s.WaitFor("February 2026", func() bool { return plain(selectedLabel(s)) == "February 2026" })
+		s.Field("Time").Change("all")
+		s.WaitFor("bill all dates", func() bool {
+			return s.Router().PeekQuery("month") == "" && s.Router().PeekQuery("months") == "" &&
+				len(selectOptions(s)) == 4 && selectedLabel(s) == "All dates"
+		})
+		s.Router().SetQuery("month", "2026-02")
+		s.WaitFor("February 2026 again", func() bool { return plain(selectedLabel(s)) == "February 2026" })
+		s.Field("Time").Change("this")
+		s.WaitFor("bill this month", func() bool {
+			return s.Router().PeekQuery("month") == "" && s.Router().PeekQuery("months") == "this" &&
+				len(selectOptions(s)) == 4 && selectedLabel(s) == "This month"
+		})
+	})
+
+	// Without an explicit date there is no extra entry.
+	for _, path := range []string{
+		"/transactions?open=filters",
+		"/transactions?months=3&open=filters",
+		"/transactions?months=all&open=filters",
+		"/transactions?bill=rec-car&months=this&open=filters",
+	} {
+		t.Run("no_extra_"+path, func(t *testing.T) {
+			s := real(t, app, path)
+			s.WaitFor("time select", func() bool { return len(selectOptions(s)) > 0 })
+			if n := len(selectOptions(s)); n != 4 {
+				t.Errorf("%s: Time options = %q (len %d), want 4", path, selectOptions(s), n)
+			}
+		})
+	}
+
+	// Spanish uses the app's existing date words.
+	t.Run("es", func(t *testing.T) {
+		before := design.Language()
+		design.SetLanguage("es")
+		defer design.SetLanguage(before)
+		esCopy := design.JoinCopy(page.Copy, i18n.Catalog{Messages: map[string]string{
+			"web.transactions.time":       "Periodo",
+			"web.transactions.time.month": "Este mes",
+			"web.transactions.time.all":   "Todas las fechas",
+			"web.transactions.days":       "{from} a {to}",
+		}})
+		openEs := func(path string) *webuitest.Screen {
+			return app.Open(t, "/transactions", path, page.Page(transactions.New(app.Kernel)), esCopy)
+		}
+		for _, tc := range []struct {
+			path string
+			want string
+		}{
+			{"/transactions?month=2026-11&open=filters", "Noviembre de 2026"},
+			{"/transactions?year=2025&open=filters", "2025"},
+			{"/transactions?from=2026-02-05&to=2026-02-05&open=filters", "5 feb"},
+			{"/transactions?from=2026-01-01&to=2026-01-31&open=filters", "1 ene a 31 ene"},
+		} {
+			s := openEs(tc.path)
+			s.WaitFor(tc.want, func() bool {
+				val := s.Field("Periodo").Value()
+				for _, el := range s.QueryAll("#filter-months option") {
+					if v, _ := el.Attr("value"); v == val {
+						return plain(el.Text()) == tc.want
+					}
+				}
+				return false
+			})
+		}
 	})
 }

@@ -74,7 +74,12 @@ func (f *filters) choice(ctx context.Context, filter Filter) h.Node {
 	chosen := rx.New("")
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		value := f.rc.Query(t, filter.ID)
-		if value == "" {
+		if filter.HideChip != nil && filter.HideChip(t) {
+			// When another word in the address overrides this filter, the filter appends an entry for it.
+			if options := filter.Options(t); len(options) > 0 {
+				value = options[len(options)-1].Value
+			}
+		} else if value == "" {
 			value = usual(t)
 		}
 		chosen.Set(value)
@@ -82,6 +87,11 @@ func (f *filters) choice(ctx context.Context, filter Filter) h.Node {
 	return kit.Select(ctx, kit.SelectOpts{
 		Common: kit.Common{ID: "filter-" + filter.ID}, Label: filter.Label, Value: chosen, OptionsFn: filter.Options,
 		OnChange: func(value string) {
+			if filter.HideChip != nil && filter.HideChip(rx.Untracked()) {
+				if options := filter.Options(rx.Untracked()); len(options) > 0 && value == options[len(options)-1].Value {
+					return
+				}
+			}
 			if value == usual(rx.Untracked()) {
 				value = ""
 			}
