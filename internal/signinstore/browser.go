@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"syscall/js"
 	"time"
 
@@ -15,6 +16,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/connection"
 	"github.com/monstercameron/CashFlux/internal/keyring"
 )
+
+var dbWaitLimit = 10 * time.Second
 
 const (
 	databaseName = "cashflux-sign-in"
@@ -78,16 +81,22 @@ func (h *handlers) release() {
 	}
 }
 
-func openDatabase() (db js.Value, err error) {
+func openDatabase(ctx context.Context) (db js.Value, err error) {
 	defer caught(&err)
+	ctx, cancel := context.WithTimeout(ctx, dbWaitLimit)
+	defer cancel()
+	if err := ctx.Err(); err != nil {
+		return db, err
+	}
 	factory := js.Global().Get("indexedDB")
 	if !factory.Truthy() {
 		return db, errors.New("signinstore: this browser has no database")
 	}
 	request := factory.Call("open", databaseName, 1)
 	done := make(chan error, 1)
+	var once sync.Once
+	settle := func(e error) { once.Do(func() { done <- e }) }
 	var on handlers
-	defer on.release()
 	on.on(request, "onupgradeneeded", func() {
 		var err error
 		func() { defer caught(&err); request.Get("result").Call("createObjectStore", objectStore) }()
@@ -95,33 +104,47 @@ func openDatabase() (db js.Value, err error) {
 			request.Get("transaction").Call("abort")
 		}
 	})
-	on.on(request, "onsuccess", func() { done <- nil })
-	on.on(request, "onerror", func() { done <- failure("open", request.Get("error")) })
-	if err := <-done; err != nil {
-		return db, err
+	on.on(request, "onsuccess", func() { settle(nil) })
+	on.on(request, "onerror", func() { settle(failure("open", request.Get("error"))) })
+	select {
+	case err := <-done:
+		on.release()
+		if err != nil {
+			return db, err
+		}
+		return request.Get("result"), nil
+	case <-ctx.Done():
+		go func() {
+			if <-done == nil {
+				func() { defer func() { _ = recover() }(); request.Get("result").Call("close") }()
+			}
+			on.release()
+		}()
+		return db, fmt.Errorf("signinstore: open timed out: %w", ctx.Err())
 	}
-	return request.Get("result"), nil
 }
 
 // transaction runs use on what is stored now, and returns when all of it is on the disk or none.
-func transaction(mode string, use func(store, now js.Value) error) (err error) {
+func transaction(ctx context.Context, mode string, use func(store, now js.Value) error) (err error) {
 	defer caught(&err)
-	db, err := openDatabase()
+	ctx, cancel := context.WithTimeout(ctx, dbWaitLimit)
+	defer cancel()
+	db, err := openDatabase(ctx)
 	if err != nil {
 		return err
 	}
-	defer db.Call("close")
 	tx := db.Call("transaction", objectStore, mode, map[string]any{"durability": "strict"})
 	done := make(chan error, 1)
+	var once sync.Once
+	settle := func(e error) { once.Do(func() { done <- e }) }
 	var on handlers
-	defer on.release()
 	var refused error
-	on.on(tx, "oncomplete", func() { done <- nil })
+	on.on(tx, "oncomplete", func() { settle(nil) })
 	on.on(tx, "onabort", func() {
 		if refused == nil {
 			refused = failure("the browser did not save", tx.Get("error"))
 		}
-		done <- refused
+		settle(refused)
 	})
 	store := tx.Call("objectStore", objectStore)
 	request := store.Call("get", rowKey)
@@ -131,14 +154,27 @@ func transaction(mode string, use func(store, now js.Value) error) (err error) {
 			tx.Call("abort")
 		}
 	})
-	return <-done
+	select {
+	case err = <-done:
+		on.release()
+		db.Call("close")
+		return err
+	case <-ctx.Done():
+		func() { defer func() { _ = recover() }(); tx.Call("abort") }()
+		go func() {
+			<-done
+			on.release()
+			func() { defer func() { _ = recover() }(); db.Call("close") }()
+		}()
+		return fmt.Errorf("signinstore: transaction timed out: %w", ctx.Err())
+	}
 }
 
 func (database) Read(ctx context.Context) (raw string, exists bool, err error) {
 	if err := ctx.Err(); err != nil {
 		return "", false, err
 	}
-	err = transaction("readonly", func(_, now js.Value) error {
+	err = transaction(ctx, "readonly", func(_, now js.Value) error {
 		if exists = !now.IsUndefined(); exists && now.Type() == js.TypeString {
 			raw = now.String()
 		}
@@ -148,7 +184,7 @@ func (database) Read(ctx context.Context) (raw string, exists bool, err error) {
 }
 
 func (database) Swap(old *string, next string) error {
-	return transaction("readwrite", func(store, now js.Value) error {
+	return transaction(context.Background(), "readwrite", func(store, now js.Value) error {
 		empty := now.IsUndefined()
 		if empty != (old == nil) || !empty && now.Type() == js.TypeString && now.String() != *old || !empty && now.Type() != js.TypeString && *old != "" {
 			return connection.ErrMoved
