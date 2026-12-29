@@ -134,3 +134,66 @@ func TestLiquidFromBalancesMatchesLiquidBalance(t *testing.T) {
 		t.Error("LiquidFromBalances should error on the corrupt (absent) cash account")
 	}
 }
+
+// TestBalancesThroughIncludesCutoffDay guards the inclusive cutoff boundary: transactions dated
+// ON the cutoff day are counted, while transactions dated the next day are excluded.
+func TestBalancesThroughIncludesCutoffDay(t *testing.T) {
+	cutoff := time.Date(2026, 6, 15, 0, 0, 0, 0, time.UTC)
+	accounts := []domain.Account{
+		{ID: "chk", Currency: "USD", OpeningBalance: money.New(100_00, "USD")},
+	}
+	txns := []domain.Transaction{
+		{ID: "on-day", AccountID: "chk", Date: cutoff, Amount: money.New(-25_00, "USD"), Cleared: true},
+		{ID: "after", AccountID: "chk", Date: cutoff.AddDate(0, 0, 1), Amount: money.New(-10_00, "USD"), Cleared: true},
+	}
+	bals, err := BalancesThrough(accounts, txns, cutoff)
+	if err != nil {
+		t.Fatalf("BalancesThrough: %v", err)
+	}
+	if got := bals["chk"]; got != money.New(75_00, "USD") {
+		t.Errorf("BalancesThrough = %v, want 7500 USD", got)
+	}
+	cleared, err := ClearedBalancesThrough(accounts, txns, cutoff)
+	if err != nil {
+		t.Fatalf("ClearedBalancesThrough: %v", err)
+	}
+	if got := cleared["chk"]; got != money.New(75_00, "USD") {
+		t.Errorf("ClearedBalancesThrough = %v, want 7500 USD", got)
+	}
+}
+
+// TestBeginsNeverMovesIntoTheFuture guards that a future-dated entry alone does not move Begins
+// past today.
+func TestBeginsNeverMovesIntoTheFuture(t *testing.T) {
+	now := time.Date(2026, 6, 15, 14, 0, 0, 0, time.UTC)
+	today := time.Date(2026, 6, 15, 0, 0, 0, 0, time.UTC)
+	accounts := []domain.Account{{ID: "chk", Currency: "USD"}}
+	txns := []domain.Transaction{
+		{ID: "future", AccountID: "chk", Date: today.AddDate(0, 0, 5), Amount: money.New(-20_00, "USD")},
+	}
+	if got := Begins(accounts, txns, now); !got.Equal(today) {
+		t.Errorf("Begins = %v, want today %v", got, today)
+	}
+}
+
+// TestPeriodTotalsExcludesBalanceCheckpoints guards that balance checkpoints are never counted as
+// income or spending in PeriodTotals.
+func TestPeriodTotalsExcludesBalanceCheckpoints(t *testing.T) {
+	start := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
+	day := time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC)
+	txns := []domain.Transaction{
+		{ID: "wage", AccountID: "chk", Date: day, Amount: money.New(100_00, "USD")},
+		{ID: "food", AccountID: "chk", Date: day, Amount: money.New(-30_00, "USD")},
+		// Checkpoint without ExcludeFromReports set: IsBalanceCheckpoint alone must keep it out.
+		{ID: "cp-pos", AccountID: "chk", Date: day, Amount: money.New(50_00, "USD"), BalanceCheckpointAt: day},
+		{ID: "cp-neg", AccountID: "chk", Date: day, Amount: money.New(-40_00, "USD"), BalanceCheckpointAt: day},
+	}
+	in, out, err := PeriodTotals(txns, start, end, currency.Rates{Base: "USD"})
+	if err != nil {
+		t.Fatalf("PeriodTotals: %v", err)
+	}
+	if in != money.New(100_00, "USD") || out != money.New(30_00, "USD") {
+		t.Errorf("PeriodTotals = (%v, %v), want (10000 USD, 3000 USD)", in, out)
+	}
+}

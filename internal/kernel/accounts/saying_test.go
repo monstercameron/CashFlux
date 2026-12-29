@@ -325,3 +325,28 @@ func TestOnlyACorrectionThatFollowsIsWorkedOut(t *testing.T) {
 		})
 	}
 }
+
+// Undoing the deletion of a balance correction after an earlier payment arrived brings back the
+// remembered balance rather than re-reading the unadjusted sum as a new balance.
+func TestUndoDeletionOfCorrectionAfterEarlierPaymentKeepsSaidBalance(t *testing.T) {
+	f, api, row := said(t)
+	deleted := writes(t, f, kernel.Transactions, row, false)
+	if _, there := saidOn(t, f, 5); there {
+		t.Fatal("deleting the correction should clear what was said")
+	}
+	// An earlier payment arrives while the correction is gone.
+	writes(t, f, kernel.Transactions, spent, true)
+	balanceIs(t, api, 95_00)
+
+	// Undoing the deletion restores the remembered $80.00 balance and adjusts the correction to -$15.00.
+	if err := back(t, f, deleted.EntryID); err != nil {
+		t.Fatal(err)
+	}
+	if minor, there := saidOn(t, f, 5); !there || minor != 80_00 {
+		t.Errorf("after Undo the account remembers %d, %v, want 8000", minor, there)
+	}
+	balanceIs(t, api, 80_00)
+	if got := correction(t, f).Amount; got != usd(-15_00) {
+		t.Errorf("after Undo the correction is %v, want -1500 USD", got)
+	}
+}
