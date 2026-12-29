@@ -547,3 +547,70 @@ func TestCSVResilientScale(t *testing.T) {
 		}
 	}
 }
+
+func TestCSVRefusesAmbiguousAccountNamesMistypedYearsAndMinInt64Overflow(t *testing.T) {
+	accts := []CSVAccount{
+		{ID: "a1", Name: "Checking", Currency: "USD"},
+		{ID: "a2", Name: "checking ", Currency: "USD"},
+		{ID: "a3", Name: "Savings", Currency: "USD"},
+	}
+
+	t.Run("ambiguous_account_names_by_case_or_blanks", func(t *testing.T) {
+		csv := "date,payee,amount,account\n" +
+			"2026-06-01,Coffee,-5.00,Checking\n" +
+			"2026-06-02,Tea,-3.00,checking  \n" +
+			"2026-06-03,ExactByID,-7.00,a1\n" +
+			"2026-06-04,UniqueName,-9.00,SAVINGS \n"
+		txns, skipped, err := TransactionsFromCSVResilientForAccountList([]byte(csv), "USD", "", accts, nil)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(skipped) != 2 {
+			t.Fatalf("skipped = %d (want 2 ambiguous rows): %+v; txns=%+v", len(skipped), skipped, txns)
+		}
+		for _, s := range skipped {
+			if !strings.Contains(s.Reason, "multiple accounts") {
+				t.Errorf("line %d reason = %q, want mention of multiple accounts", s.Line, s.Reason)
+			}
+		}
+		if len(txns) != 2 || txns[0].AccountID != "a1" || txns[1].AccountID != "a3" {
+			t.Fatalf("txns = %+v, want a1 and a3", txns)
+		}
+	})
+
+	t.Run("mistyped_years_0_and_9999", func(t *testing.T) {
+		csv := "date,payee,amount,account\n" +
+			"0000-01-01,YearZero,-10.00,a3\n" +
+			"9999-12-31,Year9999,-10.00,a3\n" +
+			"2026-06-01,GoodDay,-10.00,a3\n"
+		txns, skipped, err := TransactionsFromCSVResilientForAccountList([]byte(csv), "USD", "", accts, nil)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(txns) != 1 || len(skipped) != 2 {
+			t.Fatalf("txns=%d skipped=%d, want 1/2 (skipped=%+v)", len(txns), len(skipped), skipped)
+		}
+	})
+
+	t.Run("min_int64_and_20_digit_amounts_overflow", func(t *testing.T) {
+		csv := "date,payee,debit,credit,account\n" +
+			"2026-06-01,MinIntDebit,-92233720368547758.08,,a3\n" +
+			"2026-06-02,MinIntCredit,,-92233720368547758.08,a3\n" +
+			"2026-06-03,TwentyDigits,12345678901234567890.00,,a3\n"
+		txns, skipped, err := TransactionsFromCSVResilientForAccountList([]byte(csv), "USD", "", accts, nil)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(txns) != 0 || len(skipped) != 3 {
+			t.Fatalf("txns=%+v skipped=%+v, want 0 imported / 3 skipped", txns, skipped)
+		}
+		csvType := "date,payee,amount,type,account\n2026-06-01,MinIntOut,-92233720368547758.08,Debit,a3\n"
+		txns2, skipped2, err := TransactionsFromCSVResilientForAccountList([]byte(csvType), "USD", "", accts, nil)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(txns2) != 0 || len(skipped2) != 1 {
+			t.Fatalf("typed min int64: txns=%+v skipped=%+v, want 0/1", txns2, skipped2)
+		}
+	})
+}

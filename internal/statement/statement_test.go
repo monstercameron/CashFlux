@@ -299,6 +299,30 @@ func TestParseRowErrorsAreSkippedNotFatal(t *testing.T) {
 	}
 }
 
+func TestWrittenDaysRefuseYearZeroAnd9999(t *testing.T) {
+	csv := "Date,Description,Amount\n" +
+		"1 Jan 0000,YearZero,-10.00\n" +
+		"Jan 1 9999,Year9999,-10.00\n" +
+		"15 Jun 2026,Valid,-10.00\n"
+	s, err := Open([]byte(csv))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	r, _ := s.Settle(2)
+	rows := s.Read(r, 2)
+	if len(rows) != 3 {
+		t.Fatalf("rows = %d, want 3", len(rows))
+	}
+	for _, i := range []int{0, 1} {
+		if rows[i].Flaw == "" || !rows[i].Day.IsZero() {
+			t.Errorf("row %d accepted mistyped year: %+v", i, rows[i])
+		}
+	}
+	if rows[2].Flaw != "" || rows[2].Day.Year() != 2026 {
+		t.Errorf("row 2 rejected valid written day: %+v", rows[2])
+	}
+}
+
 func TestParseRejectsUnmappableHeader(t *testing.T) {
 	if _, err := Parse("Foo,Bar\n1,2\n", 2); err == nil {
 		t.Error("a header with no date/amount columns should error")

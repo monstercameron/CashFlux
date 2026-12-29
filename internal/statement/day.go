@@ -67,7 +67,7 @@ func readDay(s string, order DateOrder, o dayOptions) (time.Time, error) {
 	s = strings.ReplaceAll(s, ".", "")
 	for _, layout := range writtenDays {
 		if day, err := time.Parse(layout, s); err == nil {
-			return day, nil
+			return valid(day.Year(), int(day.Month()), day.Day())
 		}
 	}
 	for _, layout := range []string{"Jan 2", "2 Jan", "January 2", "2 January"} {

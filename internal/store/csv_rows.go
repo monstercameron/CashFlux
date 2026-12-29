@@ -43,6 +43,7 @@ type csvTable struct {
 	// strict files name accounts of the list only.
 	strict       bool
 	byID, byName map[string]CSVAccount
+	ambiguous    map[string]bool
 	// signed amounts have a minus somewhere, so they have their own signs, and a column named "type" only
 	// names the kind of entry: a payment to a card of 500 is money in.
 	signed bool
@@ -63,7 +64,8 @@ func newCSVTable(records [][]string, accounts []CSVAccount, units currency.Units
 		columns[strings.ToLower(strings.TrimSpace(name))] = i
 	}
 	t := csvTable{rows: make([]csvRow, 0, len(records)-1), units: units, strict: accounts != nil,
-		byID: make(map[string]CSVAccount, len(accounts)), byName: make(map[string]CSVAccount, len(accounts)*2)}
+		byID: make(map[string]CSVAccount, len(accounts)), byName: make(map[string]CSVAccount, len(accounts)*2),
+		ambiguous: map[string]bool{}}
 	for _, cells := range records[1:] {
 		row := csvRow{cells: cells, columns: columns}
 		marker := row.trimmed("cashflux_export")
@@ -74,9 +76,17 @@ func newCSVTable(records [][]string, accounts []CSVAccount, units currency.Units
 	}
 	for _, account := range accounts {
 		t.byID[account.ID] = account
-		t.byName[strings.ToLower(strings.TrimSpace(account.ID))] = account
-		if account.Name != "" {
-			t.byName[strings.ToLower(strings.TrimSpace(account.Name))] = account
+		if key := strings.ToLower(strings.TrimSpace(account.ID)); key != "" {
+			if _, exists := t.byName[key]; !exists {
+				t.byName[key] = account
+			}
+		}
+		if key := strings.ToLower(strings.TrimSpace(account.Name)); key != "" {
+			if prev, exists := t.byName[key]; exists && prev.ID != account.ID {
+				t.ambiguous[key] = true
+			} else {
+				t.byName[key] = account
+			}
 		}
 	}
 	return t
@@ -159,6 +169,9 @@ func (t csvTable) transaction(row csvRow) (domain.Transaction, error) {
 		if date, err = dateutil.ParseDate(written); err != nil {
 			return none, err
 		}
+		if dateutil.Mistyped(date) {
+			return none, fmt.Errorf("date %q is out of range (%d–%d)", written, dateutil.FirstYear, dateutil.LastYear)
+		}
 	}
 	cleared := false
 	if written := row.trimmed("cleared"); written != "" {
@@ -200,7 +213,12 @@ func (t csvTable) place(row csvRow) (account, code string, err error) {
 	if account = row.ref("account"); account == "" {
 		account = t.account
 	}
-	if named := t.byName[strings.ToLower(strings.TrimSpace(account))]; named.ID != "" {
+	key := strings.ToLower(strings.TrimSpace(account))
+	if exact, ok := t.byID[account]; ok {
+		account = exact.ID
+	} else if t.ambiguous[key] {
+		return "", "", fmt.Errorf("multiple accounts are named %q; choose an account ID or rename one", account)
+	} else if named := t.byName[key]; named.ID != "" {
 		account = named.ID
 	} else if t.strict && account != "" {
 		return "", "", fmt.Errorf("unknown account %q; choose an existing account", account)
@@ -226,6 +244,9 @@ func (t csvTable) amount(row csvRow, decimals int) (int64, error) {
 		// A column with the direction gives an amount without a sign its sign (#194).
 		kind := row.trimmed(csvType...)
 		if kind == "" || row.native || t.signed {
+			if !money.Keepable(amount) {
+				return 0, money.ErrOverflow
+			}
 			return amount, nil
 		}
 		direction, ok := amountmath.DirectionOf(kind)
@@ -233,7 +254,12 @@ func (t csvTable) amount(row csvRow, decimals int) (int64, error) {
 			return 0, fmt.Errorf("unrecognized direction/type %q (expected Debit or Credit)", kind)
 		}
 		if direction == amountmath.Out {
-			amount = -amount
+			if amount, err = money.Neg(amount); err != nil {
+				return 0, err
+			}
+		}
+		if !money.Keepable(amount) {
+			return 0, money.ErrOverflow
 		}
 		return amount, nil
 	}
@@ -246,7 +272,17 @@ func (t csvTable) amount(row csvRow, decimals int) (int64, error) {
 		return 0, err
 	}
 	in, err := unsignedMinor(credit, decimals)
-	return in - out, err
+	if err != nil {
+		return 0, err
+	}
+	net, err := money.Sub(in, out)
+	if err != nil {
+		return 0, err
+	}
+	if !money.Keepable(net) {
+		return 0, money.ErrOverflow
+	}
+	return net, nil
 }
 
 // unsignedMinor reads an amount without its sign, and nothing as zero.
@@ -255,10 +291,13 @@ func unsignedMinor(written string, decimals int) (int64, error) {
 		return 0, nil
 	}
 	amount, err := money.ParseMinor(written, decimals)
-	if amount < 0 {
-		amount = -amount
+	if err != nil {
+		return 0, err
 	}
-	return amount, err
+	if amount < 0 {
+		return money.Neg(amount)
+	}
+	return amount, nil
 }
 
 // words returns the payee and the description. The documented "date,payee,amount,account" shape (C27) has
