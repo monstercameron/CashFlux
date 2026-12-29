@@ -4,6 +4,16 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: Accounts, pass 1: code and speed, stopped before its end
+
+Signs, days, totals and what still waits moved from the page into the kernel area. Matching a statement drew every open transaction; it now draws 100
+at a time. Following what an entry changes compared every entry with every other and uses a map now. In the browser the middle tap with 10,000
+payments went from 176 to 96 ms (others changed the page in the same hours). Opening stayed the same, 921 and 964 ms with a limit of 1000, so opening
+is where the next work belongs.
+
+About 7 % of the conditions were flipped to see whether a test notices. Nine rules had no test; each has one now. All scanning stopped here at the
+owner's word: `parting.go`, most tests of the area, the other conditions and forty accounts in a browser have not been looked at.
+
 ## 2026-12-28: Budgets, repairs after the independent check
 
 A second model with exact fractions was run against the app with random households. It had found nine faults that are now repaired, and three more
