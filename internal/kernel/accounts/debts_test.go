@@ -120,6 +120,24 @@ func TestAPersonChoosesHowToReadADebt(t *testing.T) {
 }
 
 // What cannot be converted is listed with the reason, and those with a question come first.
+// A name with a small first letter came after every other.
+func TestDebtsAreInTheOrderOfTheirNames(t *testing.T) {
+	f, api := oldDebts(t)
+	for _, name := range []string{"bank loan", "Zebra card"} {
+		seeded := debt(name, name, domain.TypeCreditCard, domain.LiabilityPositiveOwed)
+		seeded.OpeningBalance = usd(1_00)
+		kerneltest.Seed(t, f, kernel.Accounts, seeded)
+	}
+	got, err := api.DebtRepairs(t.Context(), accounts.DebtQuery{Scope: accounts.AllDebts})
+	var names []string
+	for _, row := range got.Rows {
+		names = append(names, row.Account)
+	}
+	if want := []string{"A loan", "bank loan", "Card", "Zebra card"}; err != nil || !slices.Equal(names, want) { // the first one asks
+		t.Errorf("%q, want %q, %v", names, want, err)
+	}
+}
+
 func TestDebtsWithQuestions(t *testing.T) {
 	f, api := oldDebts(t)
 	kerneltest.Seed(t, f, kernel.Transactions,

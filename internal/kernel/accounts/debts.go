@@ -193,7 +193,7 @@ func (s service) DebtRepairs(ctx context.Context, query DebtQuery) (DebtRepairs,
 				}
 				return 1
 			}
-			return cmp.Or(asks(a)-asks(b), strings.Compare(a.Account, b.Account), strings.Compare(a.AccountID, b.AccountID))
+			return cmp.Or(asks(a)-asks(b), compareNames(a.Account, b.Account), strings.Compare(a.AccountID, b.AccountID))
 		})
 		return out, nil
 	})
