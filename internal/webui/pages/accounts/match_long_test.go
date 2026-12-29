@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package accounts_test
+
+import (
+	"fmt"
+	"testing"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+// longMatch opens a match with n transactions, of which the first are ticked.
+func longMatch(t *testing.T, n, ticked int) (*webuitest.Screen, func() int) {
+	t.Helper()
+	app, api := household(t, checking())
+	rows, ids := make([]domain.Transaction, n), make([]string, n)
+	for i := range rows {
+		ids[i] = fmt.Sprintf("t%05d", i)
+		rows[i] = domain.Transaction{ID: ids[i], AccountID: "checking", Date: app.Today(), Payee: "Shop", Amount: money.New(-1_00, "USD")}
+	}
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions, rows...)
+	if _, err := api.KeepStatement(t.Context(), "checking", accounts.Statement{Balance: new(money.New(5_00, "USD")), Day: app.Today()}); err != nil {
+		t.Fatal(err)
+	}
+	if ticked > 0 {
+		if _, err := api.SetCleared(t.Context(), "checking", true, ids[:ticked]...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return open(t, app, api, "/accounts?match=checking"), func() int {
+		now, err := api.Reconciliation(t.Context(), "checking", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(now.Ticked)
+	}
+}
+
+func shows(s *webuitest.Screen, lines int) func() bool {
+	return func() bool { return len(s.QueryAll(`#ticks [role="option"]`)) == lines }
+}
+
+// The first match of an old account can have thousands of transactions, which cannot all be drawn before a tap is answered.
+func TestALongStatementComesInParts(t *testing.T) {
+	s, _ := longMatch(t, 230, 0)
+	s.WaitFor("the first part", shows(s, 100))
+	s.Press("button", "Show 100 more")
+	s.WaitFor("the second part", shows(s, 200))
+	s.Press("button", "Show 30 more")
+	s.WaitFor("all of it", shows(s, 230))
+	if len(s.QueryAll("#ticks-more")) > 0 {
+		t.Error("there is a button for more, and no more")
+	}
+}
+
+// A press changes what it is on, and nothing that is not on the screen.
+func TestTicksOutOfSightStay(t *testing.T) {
+	s, ticked := longMatch(t, 150, 120)
+	s.WaitFor("the first part", shows(s, 100))
+	s.User.Click(s.QueryAll(`#ticks [role="option"]`)[3])
+	s.WaitFor("one tick less", func() bool { return ticked() == 119 })
+}
