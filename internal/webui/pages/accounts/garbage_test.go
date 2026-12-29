@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 
+//go:build !js || !wasm
+
 package accounts_test
 
 import (
