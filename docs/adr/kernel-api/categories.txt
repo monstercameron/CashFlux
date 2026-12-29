@@ -75,6 +75,7 @@ const Waiting
 func (e *NameInUseError) Error() string
 func (e *NameInUseError) Unwrap() error
 func Forget(tx *kernel.Tx, id, to, parent string) error
+func ForgetNamed(tx *kernel.Tx, id, to, parent, name string) error
 func Invariants() []kernel.Hook
 func KeepKinds(tx *kernel.Tx, before []domain.Category) error
 func Misplaced(all []domain.Category) []domain.Category

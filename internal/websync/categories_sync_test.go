@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/categories"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
 func TestSyncCrossedCategoryMergesKeepOneSurvivor(t *testing.T) {
@@ -313,6 +314,54 @@ func TestSyncDeleteParentOfEndedBudgetKeepsConcurrentSubcategory(t *testing.T) {
 			}
 			if spent != 150_00 {
 				t.Errorf("dev %d: bfood prevMonth spent = %d, want 15000", i, spent)
+			}
+		}
+	})
+}
+
+func TestSyncMergeRewritesOfflineWorkflowCondition(t *testing.T) {
+	homeStory(t, "merge vs workflow", 2, func(r *homeRun) {
+		r.must(0, "seed", homeTalk("test.cats", func(tx *kernel.Tx) error {
+			if err := kernel.Put(tx, kernel.Categories, domain.Category{ID: "car", Name: "Car", Kind: domain.KindExpense}); err != nil {
+				return err
+			}
+			return kernel.Put(tx, kernel.Categories, domain.Category{ID: "tires", Name: "Tires", Kind: domain.KindExpense})
+		}))
+		r.meet()
+
+		r.must(0, "merge", func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) {
+			d, err := h.Categories.Category(ctx, "tires")
+			if err != nil {
+				return kernel.Receipt{}, err
+			}
+			m, err := h.Categories.Merge(ctx, categories.Merge{FromID: "tires", Stamp: d.Stamp, Into: categories.MergeTarget{ID: "car"}})
+			return m.Receipt, err
+		})
+		r.must(1, "add wf", homeTalk("test.wf", func(tx *kernel.Tx) error {
+			return kernel.Put(tx, kernel.Workflows, workflow.Workflow{
+				ID: "wf1", Name: "Tag Tires", Enabled: true,
+				Condition: `txn_category == "Tires"`,
+				Actions:   []workflow.Action{{Kind: workflow.ActionSetCategory, CategoryID: "tires"}},
+			})
+		}))
+		r.meet(0, 1)
+
+		for i, d := range r.devs {
+			found := false
+			for _, wf := range d.data().Workflows {
+				if wf.ID != "wf1" {
+					continue
+				}
+				found = true
+				if wf.Actions[0].CategoryID != "car" {
+					t.Errorf("dev %d: action category = %q, want %q", i, wf.Actions[0].CategoryID, "car")
+				}
+				if wf.Condition != `txn_category == "Car"` {
+					t.Errorf("dev %d: condition = %q, want %q", i, wf.Condition, `txn_category == "Car"`)
+				}
+			}
+			if !found {
+				t.Errorf("dev %d: workflow wf1 missing", i)
 			}
 		}
 	})

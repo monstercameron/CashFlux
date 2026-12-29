@@ -33,6 +33,9 @@ type books struct {
 	known map[string][]Use
 	// stamps are those of all categories, once readStamps has run.
 	stamps map[string]kernel.Stamp
+	// fromName carries the deleted category's name during ForgetNamed so workflow conditions can
+	// follow sync merges after the category record is already gone.
+	fromName string
 }
 
 func load(r kernel.Reader, today time.Time) (*books, error) {

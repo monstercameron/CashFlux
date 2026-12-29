@@ -88,7 +88,7 @@ var forgetting = []struct {
 			if g.record != nil && json.Unmarshal(g.record, &was) != nil {
 				was = domain.Category{}
 			}
-			if err := categories.Forget(tx, g.key.ID, into, was.ParentID); err != nil {
+			if err := categories.ForgetNamed(tx, g.key.ID, into, was.ParentID, cmp.Or(was.Name, g.name)); err != nil {
 				return err
 			}
 		}

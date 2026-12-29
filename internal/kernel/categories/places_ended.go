@@ -269,11 +269,18 @@ func (p workflowRecords) moves(b *books, from, to string) ([]write, error) {
 	var oldName, newName string
 	if to != "" {
 		fromCat, ok := b.byID[from]
-		if ok && uniqueCategoryName(b.all, fromCat.Name) {
+		name := ""
+		switch {
+		case ok && uniqueCategoryName(b.all, fromCat.Name):
+			name = fromCat.Name
+		case !ok && b.fromName != "" && !slices.ContainsFunc(b.all, func(c domain.Category) bool { return c.Name == b.fromName }):
+			name = b.fromName
+		}
+		if name != "" {
 			if toCat, exists, err := kernel.Get(b.r, kernel.Categories, to); err != nil {
 				return nil, err
 			} else if exists {
-				oldName, newName = fromCat.Name, toCat.Name
+				oldName, newName = name, toCat.Name
 			}
 		}
 	}

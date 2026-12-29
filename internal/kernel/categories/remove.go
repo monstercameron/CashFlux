@@ -82,10 +82,17 @@ func (b *books) remove(tx *kernel.Tx, ids []string) error {
 // Subcategories go along, or under parent. Sync uses it when the other device used a category that this
 // one removed or merged.
 func Forget(tx *kernel.Tx, id, to, parent string) error {
+	return ForgetNamed(tx, id, to, parent, "")
+}
+
+// ForgetNamed is Forget with the removed category's prior name so workflow conditions comparing
+// txn_category against that name can follow a synced merge when no live category shares it.
+func ForgetNamed(tx *kernel.Tx, id, to, parent, name string) error {
 	b, err := load(tx, tx.Today())
 	if err != nil {
 		return err
 	}
+	b.fromName = name
 	if to != "" {
 		parent = to
 	}
