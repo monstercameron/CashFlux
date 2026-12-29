@@ -42,9 +42,9 @@ var neverAsked = map[string][]string{
 		"web.transactions.is.back.correction", "web.transactions.is.back.moved",
 	},
 	"each case of the answer about Transactions has one of the two": {
-		"web.transactions.answer.account", "web.transactions.answer.back", "web.transactions.answer.both", "web.transactions.answer.found", "web.transactions.answer.found-*",
+		"web.transactions.answer.account", "web.transactions.answer.back", "web.transactions.answer.back-only", "web.transactions.answer.both", "web.transactions.answer.found", "web.transactions.answer.found-*",
 		"web.transactions.answer.in", "web.transactions.answer.in-only", "web.transactions.answer.moved", "web.transactions.answer.nothing", "web.transactions.answer.out", "web.transactions.answer.uncounted",
-		"web.transactions.back", "web.transactions.both", "web.transactions.in", "web.transactions.in-only", "web.transactions.nothing", "web.transactions.out", "web.transactions.uncounted",
+		"web.transactions.back", "web.transactions.back-only", "web.transactions.both", "web.transactions.in", "web.transactions.in-only", "web.transactions.nothing", "web.transactions.out", "web.transactions.uncounted",
 	},
 	"these links are made elsewhere, so none is offered": {
 		"web.transactions.link.event", "web.transactions.link.goal", "web.transactions.link.holding", "web.transactions.link.order", "web.transactions.link.shared",
