@@ -4,15 +4,11 @@ package accounts
 
 import (
 	"context"
-	"strings"
 	"time"
 
-	"github.com/monstercameron/GoWebFrameWerks/a11y"
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
-	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
@@ -54,94 +50,45 @@ func (p *page) account(ctx context.Context) h.Node {
 	open := p.follow(ctx)
 	now := func(t *rx.Track) accounts.Details { return open(t).details }
 	return h.Key(func(t *rx.Track) buttons { return p.buttons(t, now(t)) }, func(ctx context.Context, can buttons) h.Node {
-		return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: []func(context.Context) h.Node{
-			func(ctx context.Context) h.Node {
-				return h.P(ds.Prose, h.Text(func(t *rx.Track) string { return written(ctx, p.standingOf(ctx, now(t))) }))
+		o := design.RecordOpts{
+			Answer:    func(t *rx.Track) []design.Sentence { return p.standingOf(ctx, t, now(t)) },
+			Attention: func(t *rx.Track) []design.Attention { return p.accountAlerts(ctx, can, now(t)) },
+			Sections: []design.Section{
+				section("soon", func(t *rx.Track) bool { return len(now(t).Soon) > 0 }, func(ctx context.Context) h.Node { return p.soon(ctx, now) }),
+				section("course", nil, func(ctx context.Context) h.Node { return p.course(ctx, now) }),
+				section("aside", func(t *rx.Track) bool { return len(now(t).Aside) > 0 }, func(ctx context.Context) h.Node { return p.aside(ctx, now) }),
+				section("details", nil, func(ctx context.Context) h.Node { return p.particulars(ctx, now) }),
+				section("files", func(t *rx.Track) bool { return len(now(t).Documents) > 0 }, func(ctx context.Context) h.Node { return p.documents(ctx, can, now) }),
 			},
-			func(ctx context.Context) h.Node { return p.accountAlerts(ctx, can, now) },
-			func(ctx context.Context) h.Node { return p.accountBar(ctx, can, now) },
-			section("soon", func(t *rx.Track) bool { return len(now(t).Soon) > 0 }, func(ctx context.Context) h.Node { return p.soon(ctx, now) }),
-			section("course", func(*rx.Track) bool { return true }, func(ctx context.Context) h.Node { return p.course(ctx, now) }),
-			section("aside", func(t *rx.Track) bool { return len(now(t).Aside) > 0 }, func(ctx context.Context) h.Node { return p.aside(ctx, now) }),
-			section("details", func(*rx.Track) bool { return true }, func(ctx context.Context) h.Node { return p.particulars(ctx, now) }),
-			section("files", func(t *rx.Track) bool { return len(now(t).Documents) > 0 }, func(ctx context.Context) h.Node { return p.documents(ctx, can, now) }),
-		}})
+		}
+		o.Main, o.Actions = p.accountActions(can)
+		if can.edit || can.mine {
+			o.More = p.accountMenu(ctx, can, now)
+		}
+		return design.Record(ctx, o)
 	})
 }
 
-// accountAlerts is what needs attention in the account, above everything that can be done with it. The page behind the
-// drawer can say the same, so the ids differ.
-func (p *page) accountAlerts(ctx context.Context, can buttons, now rx.Getter[accounts.Details]) h.Node {
-	return design.OpeningPart(ctx, func(t *rx.Track) *design.Opening {
-		out := &design.Opening{}
-		for _, concern := range now(t).Concerns {
-			item := attention(ctx, concern, rights{p.today(), can.transfer}, p.inPlace)
-			item.ID, item.Action.ID = "drawer-"+item.ID, "drawer-"+item.Action.ID
-			out.Attention = append(out.Attention, item)
-		}
-		return out
-	})
+// section is a part of the drawer under a heading of its own.
+func section(name string, when rx.Getter[bool], body func(context.Context) h.Node) design.Section {
+	return design.Section{Title: kit.Msg("web.accounts." + name), When: when, Body: body}
 }
 
-// accountBar is the buttons of an account, the main one first and the rare ones in a menu.
-func (p *page) accountBar(ctx context.Context, can buttons, now rx.Getter[accounts.Details]) h.Node {
-	var items []func(context.Context) h.Node
-	add := func(action widgets.Action, variant kit.Variant) {
-		items = append(items, func(ctx context.Context) h.Node {
-			return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: action.ID + "-account"}, Label: action.Label, Href: action.Href, OnClick: action.OnClick, Variant: variant})
-		})
+// accountAlerts is what needs attention in the account. The page behind the drawer can say the same, so the ids differ.
+func (p *page) accountAlerts(ctx context.Context, can buttons, d accounts.Details) []design.Attention {
+	out := make([]design.Attention, len(d.Concerns))
+	for i, concern := range d.Concerns {
+		out[i] = attention(ctx, concern, rights{p.today(), can.transfer}, p.inPlace)
+		out[i].ID, out[i].Action.ID = "drawer-"+out[i].ID, "drawer-"+out[i].Action.ID
 	}
-	if can.edit && can.checks {
-		variant := kit.Primary
-		if can.alertTransfer || can.alertPay {
-			variant = kit.Outline
-		}
-		add(p.inPlace(panel{verb: confirmVerb, id: can.id}, widgets.Action{ID: "update", Label: kit.Msg("web.accounts.update")}), variant)
-	}
-	if can.edit && can.archived {
-		add(widgets.Action{ID: "restore", Label: kit.Msg("web.accounts.restore"), OnClick: func() { p.setArchived(can.id, false) }}, kit.Outline)
-	}
-	for _, action := range p.accountActions(can) {
-		add(action, kit.Outline)
-	}
-	if can.edit || can.mine {
-		items = append(items, func(ctx context.Context) h.Node {
-			return design.Menu(ctx, widgets.MenuOpts{Label: kit.Msg("web.more"), Items: p.accountMenu(ctx, can, now), Variant: kit.Ghost, Placement: a11y.BottomEnd})
-		})
-	}
-	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, Items: items})
-}
-
-// section is a part of the drawer under a heading of its own. Without anything to show there is no
-// heading either.
-func section(name string, when rx.Getter[bool], body func(context.Context) h.Node) func(context.Context) h.Node {
-	return func(context.Context) h.Node {
-		return h.If(when, func(ctx context.Context) h.Node {
-			return h.Section(widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
-				func(ctx context.Context) h.Node { return design.SectionTitle(ctx, kit.Msg("web.accounts."+name)) }, body,
-			}}))
-		})
-	}
-}
-
-// written joins sentences to one text.
-func written(ctx context.Context, sentences []design.Sentence) string {
-	out := make([]string, len(sentences))
-	for i, s := range sentences {
-		args := make([]i18n.Arg, len(s.Parts))
-		for j, part := range s.Parts {
-			args[j] = i18n.Str(part.Name, part.Text)
-		}
-		out[i] = i18n.T(ctx, s.Key, args...)
-	}
-	return strings.Join(out, " ")
+	return out
 }
 
 // today is the household's day.
 func (p *page) today() time.Time { return p.day(rx.Untracked()) }
 
 // standingOf says what is in an account and when somebody last looked.
-func (p *page) standingOf(ctx context.Context, d accounts.Details) []design.Sentence {
+func (p *page) standingOf(ctx context.Context, t *rx.Track, d accounts.Details) []design.Sentence {
 	if d.Standing == nil {
 		return []design.Sentence{design.Say("web.accounts.answer.unknown", design.Word("accounts", d.Name))}
 	}
@@ -154,35 +101,52 @@ func (p *page) standingOf(ctx context.Context, d accounts.Details) []design.Sent
 	if d.Archived {
 		return append(out, design.Say("web.accounts.archived.what"))
 	}
-	if _, checks := p.check(rx.Untracked(), d.AccountID); !checks {
+	if _, checks := p.check(t, d.AccountID); !checks {
 		return out
 	}
 	if d.Checked.IsZero() {
 		return append(out, design.Say("web.accounts.last.never"))
 	}
-	return append(out, design.Say("web.accounts.last", design.Word("day", design.Day(ctx, d.Checked, p.today()))))
+	return append(out, design.Say("web.accounts.last", design.Word("day", design.Day(ctx, d.Checked, p.day(t)))))
 }
 
-// accountActions are the buttons beside the main one. An action already offered by an alert in the
-// drawer is left out so the same button is not shown twice.
-func (p *page) accountActions(can buttons) []widgets.Action {
-	var out []widgets.Action
+// accountActions are the buttons of an account: the main one, which is what is done most often, and those beside it.
+// An action already offered by an alert in the drawer is left out so the same button is not shown twice.
+func (p *page) accountActions(can buttons) (main *widgets.Action, others []widgets.Action) {
+	if can.edit {
+		main = &widgets.Action{ID: "edit-account", Label: kit.Msg("web.accounts.entry.edit"), OnClick: func() { p.open(panel{verb: editVerb, id: can.id}) }}
+	}
+	if can.edit && (can.checks || can.archived) {
+		others, main = []widgets.Action{*main}, p.keepsUp(can)
+	}
+	if main != nil && (can.alertTransfer || can.alertPay || can.archived) {
+		main.Variant = kit.Outline
+	}
 	switch {
 	case can.invested:
-		out = append(out, widgets.Action{ID: "holdings", Label: kit.Msg("web.accounts.holdings"), Href: pageOf("/investments", accountKey, can.id)})
+		others = append(others, widgets.Action{ID: "holdings-account", Label: kit.Msg("web.accounts.holdings"), Href: pageOf("/investments", accountKey, can.id)})
 	case can.transfer && can.debt:
 		if !can.alertPay {
-			out = append(out, p.inPlace(panel{verb: openVerb, id: transferID, to: can.id}, widgets.Action{ID: "pay", Label: kit.Msg("web.accounts.pay")}))
+			others = append(others, p.inPlace(panel{verb: openVerb, id: transferID, to: can.id}, widgets.Action{ID: "pay-account", Label: kit.Msg("web.accounts.pay")}))
 		}
 	case can.transfer:
 		if !can.alertTransfer {
-			out = append(out, p.inPlace(panel{verb: openVerb, id: transferID, from: can.id}, widgets.Action{ID: "transfer", Label: kit.Msg("web.accounts.transfer")}))
+			others = append(others, p.inPlace(panel{verb: openVerb, id: transferID, from: can.id}, widgets.Action{ID: "transfer-account", Label: kit.Msg("web.accounts.transfer")}))
 		}
 	}
 	if !can.alertTransactions {
-		out = append(out, widgets.Action{ID: "transactions", Label: kit.Msg("web.accounts.transactions"), Href: pageOf("/transactions", accountKey, can.id)})
+		others = append(others, widgets.Action{ID: "transactions-account", Label: kit.Msg("web.accounts.transactions"), Href: pageOf("/transactions", accountKey, can.id)})
 	}
-	return out
+	return main, others
+}
+
+// keepsUp is what keeps the balance of an account right, or brings back an account that was put away.
+func (p *page) keepsUp(can buttons) *widgets.Action {
+	if can.archived {
+		return &widgets.Action{ID: "restore-account", Label: kit.Msg("web.accounts.restore"), OnClick: func() { p.setArchived(can.id, false) }}
+	}
+	update := p.inPlace(panel{verb: confirmVerb, id: can.id}, widgets.Action{ID: "update-account", Label: kit.Msg("web.accounts.update")})
+	return &update
 }
 
 // accountMenu is what people do with an account once in a while.
@@ -213,7 +177,6 @@ func (p *page) accountMenu(ctx context.Context, can buttons, now rx.Getter[accou
 		return out
 	}
 	add(can.match, "match", func() { p.open(panel{verb: matchVerb, id: can.id}) })
-	add(true, "edit", func() { p.open(panel{verb: editVerb, id: can.id}) })
 	add(true, "attach", func() { p.open(panel{verb: attachVerb, id: can.id}) })
 	add(true, "signIn", func() { p.rc.Navigate("/settings?view=vault&account=" + escape(can.id)) })
 	if can.mine || can.everyones {

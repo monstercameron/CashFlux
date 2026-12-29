@@ -231,7 +231,7 @@ func TestAHouseIsNotForNewTransactions(t *testing.T) {
 	for id, offered := range map[string]bool{"checking": true, "house": false} {
 		s := open(t, app, api, "/accounts?open="+id)
 		inDrawer(s, "More")
-		s.WaitFor("the menu", has(s, "Edit details"))
+		s.WaitFor("the menu", has(s, "Sign-in details"))
 		if has(s, "Use for my new transactions")() != offered {
 			t.Errorf("%s: offered for new transactions, want %v: %s", id, offered, s.Text())
 		}

@@ -23,7 +23,6 @@ func TestTrailingMenusUseBottomEnd(t *testing.T) {
 		{"record.go", "recordActions"},
 		{filepath.Join("..", "pages", "transactions", "tools.go"), "order"},
 		{filepath.Join("..", "pages", "categories", "tools.go"), "order"},
-		{filepath.Join("..", "pages", "accounts", "account.go"), "accountBar"},
 	}
 	fset := token.NewFileSet()
 	for _, tc := range cases {

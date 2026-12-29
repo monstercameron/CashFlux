@@ -194,7 +194,13 @@ func (p *page) drawerTitle(ctx context.Context, at panel) kit.Text {
 	case at.verb == confirmVerb:
 		return kit.Msg("web.accounts.update")
 	case at.verb == editVerb:
-		return kit.Msg("web.accounts.edit")
+		return kit.Fn(func(t *rx.Track) string {
+			loaded, _ := p.opened.Get(t)
+			if loaded.panel != at || loaded.form.Name == "" {
+				return kit.Msg("web.accounts.edit").Getter(ctx)(t)
+			}
+			return kit.Msg("web.accounts.entry.editOf", design.Named("name", loaded.form.Name)).Getter(ctx)(t)
+		})
 	case at.verb == matchVerb:
 		return kit.Msg("web.accounts.match")
 	case at.verb == attachVerb:
