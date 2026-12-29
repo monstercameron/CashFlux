@@ -6,6 +6,7 @@ package shell
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/monstercameron/GoWebFrameWerks/app"
@@ -15,6 +16,8 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/testkit"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -93,5 +96,52 @@ func TestBottomBarMarksHomeOnlyOnHome(t *testing.T) {
 	env.Flush()
 	if got := homeCurrent(); got != "page" {
 		t.Fatalf("back on /: Home aria-current=%q, want page", got)
+	}
+}
+
+func TestBottomBarHidesAddForViewer(t *testing.T) {
+	f := kerneltest.New(t)
+	commits := rx.New(uint64(0))
+	f.Identity.Become(domain.RoleViewer)
+
+	mux := router.New()
+	mux.Handle("/{rest...}", func(ctx context.Context, _ *router.Context) h.Node {
+		return bottomBar(ctx, design.Read(ctx, func(context.Context) (chosen, error) { return chosen{}, nil }), rx.New(false))
+	}, router.KeepAlive())
+
+	ui := app.New(mux,
+		app.WithI18n(i18n.Config{DefaultLocale: "en", Supported: []string{"en"}, Bundle: design.Bundle(Copy)}),
+		app.WithSetup(func(ctx context.Context) context.Context {
+			return design.Provide(ctx, &design.Runtime{Kernel: f.Kernel, Commits: commits})
+		}),
+	)
+	env := testkit.New(t, testkit.WithApp(ui), testkit.InitialURL("/"))
+	dom := env.MountApp()
+
+	hasAdd := func() bool {
+		for _, el := range dom.QueryAll("button, a") {
+			if strings.TrimSpace(el.Text()) == "Add" {
+				return true
+			}
+		}
+		return false
+	}
+
+	if hasAdd() {
+		t.Error("viewer sees Add button in phone bottom bar")
+	}
+
+	f.Identity.Become(domain.RoleOwner)
+	commits.Set(1)
+	env.Flush()
+	if !hasAdd() {
+		t.Error("owner does not see Add button in phone bottom bar")
+	}
+
+	f.Identity.Become(domain.RoleViewer)
+	commits.Set(2)
+	env.Flush()
+	if hasAdd() {
+		t.Error("Add button stayed visible after switching back to viewer")
 	}
 }

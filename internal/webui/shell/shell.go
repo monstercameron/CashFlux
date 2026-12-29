@@ -20,6 +20,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/household"
 	"github.com/monstercameron/CashFlux/internal/kernel/menu"
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
@@ -259,9 +260,10 @@ func bar(ctx context.Context, who *person, news *bell, find *finder, side *rx.Si
 	})
 }
 
-// bottomBar leaves out hidden pages too. The button that adds something stays: it is no page.
+// bottomBar leaves out hidden pages, and leaves out Add when the person cannot edit.
 func bottomBar(ctx context.Context, look *design.Data[chosen], side *rx.Signal[bool]) h.Node {
 	rc := router.From(ctx)
+	rt := design.Use(ctx)
 	places := []widgets.BottomBarItem{
 		{ID: "dashboard", Label: kit.Msg("web.nav.dashboard"), Leading: design.IconHome.Draw, Href: "/"},
 		{ID: "transactions", Label: kit.Msg("web.nav.transactions"), Leading: design.IconTransactions.Draw, Href: "/transactions"},
@@ -269,10 +271,16 @@ func bottomBar(ctx context.Context, look *design.Data[chosen], side *rx.Signal[b
 		{ID: "budgets", Label: kit.Msg("web.nav.budgets"), Leading: design.IconBudgets.Draw, Href: "/budgets"},
 		{ID: "more", Label: kit.Msg("web.more"), Leading: design.IconMore.Draw, Open: side.Get, OnClick: func() { side.Set(!side.Peek()) }},
 	}
-	type without struct{ transactions, budgets, home bool }
+	type without struct {
+		transactions, budgets, home, canEdit bool
+	}
 	hidden := func(t *rx.Track) without {
 		c, _ := look.Get(t)
-		return without{c.hides("transactions"), c.hides("budgets"), rc.Path(t) == "/"}
+		if rt.Commits != nil {
+			rt.Commits.Get(t)
+		}
+		canEdit := rt.Kernel == nil || rt.Kernel.Allows(kernel.EditRecords)
+		return without{c.hides("transactions"), c.hides("budgets"), rc.Path(t) == "/", canEdit}
 	}
 	return h.Key(hidden, func(ctx context.Context, state without) h.Node {
 		c, _ := look.Get(rx.Untracked())
@@ -281,7 +289,9 @@ func bottomBar(ctx context.Context, look *design.Data[chosen], side *rx.Signal[b
 		items[0].Command = !state.home
 		return widgets.BottomBar(ctx, widgets.BottomBarOpts{
 			Common: kit.Common{Attrs: []h.Item{h.Data("fits", ""), design.BottomBarHeight(ctx)}}, Label: kit.Msg("web.nav"),
-			Items: slices.DeleteFunc(items, func(item widgets.BottomBarItem) bool { return c.hides(item.ID) }),
+			Items: slices.DeleteFunc(items, func(item widgets.BottomBarItem) bool {
+				return c.hides(item.ID) || item.ID == "add" && !state.canEdit
+			}),
 		})
 	})
 }
