@@ -133,7 +133,7 @@ func (s service) leftover(r kernel.Reader, memberID string) (Leftover, earmarkin
 		return fail(err)
 	}
 	handled, err := handledMonth(r, memberID)
-	if err != nil || !rule.Enabled || in.pooled || handled == in.day.Format("2006-01") {
+	if err != nil || !rule.Enabled || in.pooled || handled == in.day.Format("2006-01") || setAside(allGoals, in.day, memberID) {
 		return out, earmarking{}, err
 	}
 	if known, err := recorded(r, in.day); err != nil || !known {
@@ -385,7 +385,11 @@ func (s service) MoveLeftover(ctx context.Context, move MoveLeftover) (kernel.Re
 		if err != nil {
 			return err
 		}
-		if added.IsPositive() {
+		if !added.IsPositive() {
+			if err := setHandledMonth(tx, move.MemberID, now.Month); err != nil {
+				return err
+			}
+		} else {
 			entry := domain.GoalContribution{
 				ID:        leftoverContributionID(now.Month, move.MemberID),
 				AccountID: to.account.ID,
@@ -405,7 +409,7 @@ func (s service) MoveLeftover(ctx context.Context, move MoveLeftover) (kernel.Re
 				return err
 			}
 		}
-		return setHandledMonth(tx, move.MemberID, now.Month)
+		return nil
 	})
 }
 
@@ -416,6 +420,15 @@ func earmarkCurrency(goal domain.Goal, account domain.Account) string {
 		}
 	}
 	return account.Currency
+}
+
+// setAside reports whether the leftover of a month went to a goal. The goal says so itself and not the mark of the
+// last month, which the history does not keep: when the move is taken back, also from Activity, the month is open again.
+func setAside(all []domain.Goal, month time.Time, memberID string) bool {
+	id := leftoverContributionID(month, memberID)
+	return slices.ContainsFunc(all, func(g domain.Goal) bool {
+		return slices.ContainsFunc(g.Contributions, func(c domain.GoalContribution) bool { return c.ID == id })
+	})
 }
 
 func leftoverContributionID(month time.Time, memberID string) string {

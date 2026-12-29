@@ -444,3 +444,29 @@ func TestLeftoverUnderFlexIsTheHouseholds(t *testing.T) {
 		}
 	}
 }
+
+// Taking a move back on Activity opens the month again. Until then it is dealt with, also for a budget that joins the
+// rule later.
+func TestAMoveThatIsTakenBackOpensTheMonth(t *testing.T) {
+	f, api := withLeftover(t, 100000)
+	rule := budgets.LeftoverRule{On: true, GoalID: "trip", BudgetIDs: []string{"fun-budget"}}
+	if _, err := api.SetLeftoverRule(t.Context(), rule); err != nil {
+		t.Fatal(err)
+	}
+	now := leftover(t, api, "")
+	moved, err := api.MoveLeftover(t.Context(), budgets.MoveLeftover{Month: now.Month, Amount: now.Amount})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule.BudgetIDs = append(rule.BudgetIDs, "groceries-budget")
+	if _, err := api.SetLeftoverRule(t.Context(), rule); err != nil {
+		t.Fatal(err)
+	}
+	if again := leftover(t, api, ""); again.Due {
+		t.Errorf("the month is offered a second time: %+v", again)
+	}
+	reverse(t, f, moved.EntryID)
+	if again := leftover(t, api, ""); !again.Due || again.Amount != usd(50000) || setAside(t, f) != 0 {
+		t.Errorf("after taking it back: %+v, set aside %d", again, setAside(t, f))
+	}
+}
