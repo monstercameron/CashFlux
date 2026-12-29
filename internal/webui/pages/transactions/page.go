@@ -115,12 +115,7 @@ func WithImporter(area transactions.API, files Receipts, home Home, importer Imp
 		}
 		wide := observers.MatchMedia(ctx, ds.AtLG)
 		frameW := rx.New(0.0)
-		reviewWide := func(t *rx.Track) bool {
-			if w := frameW.Get(t); w > 0 {
-				return w >= design.ReviewTableMinWidth
-			}
-			return wide(t)
-		}
+		reviewWide := reviewRoom(frameW, wide)
 		opener, _ := area.(transactions.Opener)
 		p := &ledger{area: area, opener: opener, files: files, home: home, importer: importer, rc: rc, wide: wide, reviewWide: reviewWide, look: rx.NewMemo(ctx, lookAt(rc, wide, reviewWide)).Get, do: design.NewCommand(ctx), first: design.Use(ctx).Today, unfolded: rx.NewEqual(nil, sameIDs), pointed: rx.New(""), memberGone: rx.New(false)}
 		p.data = design.ReadBy(ctx, p.look, p.read)
@@ -184,23 +179,36 @@ func WithImporter(area transactions.API, files Receipts, home Home, importer Imp
 					}
 					return out
 				},
-				Body: func(ctx context.Context) h.Node {
-					return h.Div(
-						h.OnMount(func(ctx context.Context, el *h.ElRef) {
-							size := observers.ElementSize(ctx, el)
-							rx.WatchSync(ctx, func(t *rx.Track) {
-								if now := size(t); now.Width > 0 {
-									frameW.Set(now.Width)
-								}
-							})
-						}),
-						design.Load(ctx, design.LoadOpts[sheet]{Data: p.data, Lines: 8, View: p.evidence}),
-					)
-				},
+				Body: func(ctx context.Context) h.Node { return p.body(ctx, frameW) },
 			}),
 			p.drawer(ctx),
 		)
 	}
+}
+
+// reviewRoom reports whether the page frame is wide enough for Review's table, falling back to
+// the window width before the frame has been measured.
+func reviewRoom(frameW *rx.Signal[float64], wide rx.Getter[bool]) rx.Getter[bool] {
+	return func(t *rx.Track) bool {
+		if w := frameW.Get(t); w > 0 {
+			return w >= design.ReviewTableMinWidth
+		}
+		return wide(t)
+	}
+}
+
+func (p *ledger) body(ctx context.Context, frameW *rx.Signal[float64]) h.Node {
+	return h.Div(
+		h.OnMount(func(ctx context.Context, el *h.ElRef) {
+			size := observers.ElementSize(ctx, el)
+			rx.WatchSync(ctx, func(t *rx.Track) {
+				if now := size(t); now.Width > 0 {
+					frameW.Set(now.Width)
+				}
+			})
+		}),
+		design.Load(ctx, design.LoadOpts[sheet]{Data: p.data, Lines: 8, View: p.evidence}),
+	)
 }
 
 // read asks the kernel for what the address shows.
