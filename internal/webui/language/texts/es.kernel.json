@@ -16,6 +16,7 @@
 		"accounts.notice.repeatGone": "También se eliminó una factura o un pago periódico de ella.",
 		"accounts.notice.repeatsGone": "También se eliminaron %d facturas y pagos periódicos de ella.",
 		"accounts.notice.reopened": "La conciliación de %s con tu extracto de %s vuelve a estar abierta, porque uno de sus movimientos cambió.",
+		"accounts.notice.reopenedAccount": "La conciliación de %s con tu extracto de %s vuelve a estar abierta, porque la cuenta cambió.",
 		"accounts.problem.accountGone": "Una de sus cuentas ya no existe. Quita esta regla.",
 		"accounts.problem.archived": "%s está archivada. Restáurala primero.",
 		"accounts.problem.automaticAccount": "La transferencia mensual no se hizo, porque una de sus cuentas no se puede usar. Elige otra en Automatizaciones.",

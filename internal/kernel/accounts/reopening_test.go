@@ -4,6 +4,7 @@ package accounts_test
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -134,7 +136,7 @@ func TestChangingAccountOpeningCurrencyOrKindReopensMatches(t *testing.T) {
 		if left := record(t, f, kernel.Accounts, "checking").Reconciliations; len(left) != 0 {
 			t.Fatalf("%d matches are left after changing opening balance, want 0", len(left))
 		}
-		if want := []kernel.Notice{{Code: accounts.NoticeReopened, Args: []any{"Checking", day(4)}}}; !reflect.DeepEqual(receipt.Notices, want) {
+		if want := []kernel.Notice{{Code: accounts.NoticeReopenedAccount, Args: []any{"Checking", day(4)}}}; !reflect.DeepEqual(receipt.Notices, want) {
 			t.Fatalf("notices = %+v, want %+v", receipt.Notices, want)
 		}
 		if _, err := f.Kernel.Undo(t.Context(), receipt); err != nil {
@@ -172,7 +174,7 @@ func TestChangingAccountOpeningCurrencyOrKindReopensMatches(t *testing.T) {
 		if left := record(t, f, kernel.Accounts, "checking").Reconciliations; len(left) != 0 {
 			t.Fatalf("%d matches are left after changing type, want 0", len(left))
 		}
-		if want := []kernel.Notice{{Code: accounts.NoticeReopened, Args: []any{"Checking", day(4)}}}; !reflect.DeepEqual(receipt.Notices, want) {
+		if want := []kernel.Notice{{Code: accounts.NoticeReopenedAccount, Args: []any{"Checking", day(4)}}}; !reflect.DeepEqual(receipt.Notices, want) {
 			t.Fatalf("notices = %+v, want %+v", receipt.Notices, want)
 		}
 	})
@@ -228,4 +230,21 @@ func TestChangingAccountOpeningCurrencyOrKindReopensMatches(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestReopeningByAccountEditSaysTheAccountChanged(t *testing.T) {
+	_, api := matched(t)
+	change := edit(t, api, "checking")
+	change.Type = domain.TypeSavings
+	receipt, err := api.Edit(t.Context(), change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(receipt.Notices) != 1 {
+		t.Fatalf("notices = %+v, want 1", receipt.Notices)
+	}
+	said := kerneltext.Say(receipt.Notices[0].Code, receipt.Notices[0].Args...)
+	if strings.Contains(said, "entries") || !strings.Contains(said, "account changed") {
+		t.Fatalf("notice text = %q, want it to say the account changed, not its entries", said)
+	}
 }

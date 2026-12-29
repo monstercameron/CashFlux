@@ -49,6 +49,7 @@ const NoticeFilesGone
 const NoticeHoldingGone
 const NoticeHoldingsGone
 const NoticeReopened
+const NoticeReopenedAccount
 const NoticeRepeatGone
 const NoticeRepeatsGone
 const OneOverdrawn

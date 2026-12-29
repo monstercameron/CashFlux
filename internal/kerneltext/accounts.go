@@ -86,6 +86,7 @@ var accounts = texts{
 	// %d = how many rules and workflows.
 	"accounts.notice.automationsGone": "%d rules and workflows used it. They work without it now, or not at all.",
 	"accounts.notice.reopened":        "The match of %s with your %s statement is open again, because one of its entries changed.",
+	"accounts.notice.reopenedAccount": "The match of %s with your %s statement is open again, because the account changed.",
 	"accounts.renewalTitle":           "Renew %s",
 	"accounts.renewalUnnamed":         "Renew a document",
 	"accounts.renewalNotes":           "This document runs out soon. The task completes itself when you file a newer one with the same name.",

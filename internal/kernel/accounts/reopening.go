@@ -11,9 +11,14 @@ import (
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 )
 
-// NoticeReopened says that a change opened the match with a statement again. Its arguments are the
-// name of the account and the day of the newest statement it is about.
+// NoticeReopened says that a change to its entries opened the match with a statement again. Its
+// arguments are the name of the account and the day of the newest statement it is about.
 const NoticeReopened = "accounts.notice.reopened"
+
+// NoticeReopenedAccount says that a change to the account itself (such as its kind, currency or
+// starting balance) opened the match with a statement again. Its arguments are the name of the
+// account and the day of the newest statement it is about.
+const NoticeReopenedAccount = "accounts.notice.reopenedAccount"
 
 // reopen takes back every match with a statement that a change of transactions or of the account
 // itself made untrue, whichever area made the change. The newest of them is what the person is
@@ -48,7 +53,8 @@ func reopen(tx *kernel.Tx) error {
 		if err != nil {
 			return err
 		}
-		if !found || (!accountTouched[id] && !concerned(account, deltas)) {
+		entryChanged := found && concerned(account, deltas)
+		if !found || (!accountTouched[id] && !entryChanged) {
 			continue
 		}
 		if exact, err := tx.Exact(kernel.RefOf(kernel.Accounts, id), kernel.Transactions.Table()); err != nil {
@@ -66,7 +72,11 @@ func reopen(tx *kernel.Tx) error {
 		if !changed {
 			was = account
 		}
-		if err := reopenAccount(tx, account, func(match domain.Reconciliation) bool {
+		notice := NoticeReopened
+		if accountTouched[id] && !entryChanged {
+			notice = NoticeReopenedAccount
+		}
+		if err := reopenAccount(tx, account, notice, func(match domain.Reconciliation) bool {
 			if tx.Undoing() && !slices.ContainsFunc(was.Reconciliations, match.Is) {
 				return !reconcile.Holds(account, after, match)
 			}
@@ -89,12 +99,12 @@ func ReopenBroken(tx *kernel.Tx, accountID string, before ...reconcile.Books) er
 	if err != nil {
 		return err
 	}
-	return reopenAccount(tx, account, func(match domain.Reconciliation) bool {
+	return reopenAccount(tx, account, NoticeReopened, func(match domain.Reconciliation) bool {
 		return reconcile.Broken(match, reconcile.Books{Account: account, Rows: rows}, before...)
 	})
 }
 
-func reopenAccount(tx *kernel.Tx, account domain.Account, untrue func(domain.Reconciliation) bool) error {
+func reopenAccount(tx *kernel.Tx, account domain.Account, notice string, untrue func(domain.Reconciliation) bool) error {
 	var kept, opened []domain.Reconciliation
 	for _, match := range account.Reconciliations {
 		if untrue(match) {
@@ -122,7 +132,7 @@ func reopenAccount(tx *kernel.Tx, account domain.Account, untrue func(domain.Rec
 			return err
 		}
 	}
-	tx.Notify(NoticeReopened, account.Name, last.Through())
+	tx.Notify(notice, account.Name, last.Through())
 	return kernel.Put(tx, kernel.Accounts, account)
 }
 
