@@ -23,6 +23,7 @@ const Cleared
 const ConcernLimit
 const ConcernNoRate
 const ConcernTwice
+const ConcernUncompared
 const ConcernWaiting
 const Correction
 const Days

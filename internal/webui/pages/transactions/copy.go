@@ -45,6 +45,7 @@ var pageCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.alert.waiting.do":    "Review",
 	"web.transactions.alert.twice.do":      "Compare",
 	"web.transactions.alert.rate.do":       "Add rate",
+	"web.transactions.alert.uncompared.do": "Add rate",
 }, Plurals: map[string]i18n.PluralForms{
 	"web.transactions.strip.count": {One: "{count} transaction", Other: "{count} transactions"},
 	"web.transactions.alert.waiting": {
@@ -67,6 +68,10 @@ var pageCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.alert.rate": {
 		One:   "There is no exchange rate for {currencies}, so {count} transaction is not counted.",
 		Other: "There is no exchange rate for {currencies}, so {count} transactions are not counted.",
+	},
+	"web.transactions.alert.uncompared": {
+		One:   "{count} transaction has no exchange rate and cannot be compared.",
+		Other: "{count} transactions have no exchange rate and cannot be compared.",
 	},
 }}
 

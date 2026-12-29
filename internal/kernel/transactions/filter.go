@@ -80,14 +80,16 @@ type filter struct {
 	amountSought soughtAmount
 	textASCII    bool
 
-	accounts   map[string]bool
-	debts      map[string]bool // transactions linked to one of the accounts as payments
-	categories map[string]bool
-	members    map[string]bool
-	tags       map[string]bool
-	event      map[string]bool
-	bill       map[string]bool
-	budget     *budgetScope
+	accounts          map[string]bool
+	debts             map[string]bool // transactions linked to one of the accounts as payments
+	categories        map[string]bool
+	members           map[string]bool
+	tags              map[string]bool
+	event             map[string]bool
+	bill              map[string]bool
+	budget            *budgetScope
+	uncompared        int
+	uncomparedMissing []string
 }
 
 // hit is a transaction that matches. entry holds what counts of it, and part is set when that is not
@@ -412,16 +414,20 @@ func (s soughtAmount) is(amount money.Money, units currency.Units) bool {
 		(s.sign == 0 || (s.sign == '-') == amount.IsNegative())
 }
 
-// amount compares what is listed of a transaction with Min and Max.
-func (f *filter) amount(h hit) (bool, error) {
+// amount compares what is listed of a transaction with Min and Max. unrated is true when the entry
+// lacks an exchange rate to the household's currency and therefore cannot be compared.
+func (f *filter) amount(h hit) (ok, unrated bool, err error) {
 	if f.view.Min == nil && f.view.Max == nil {
-		return true, nil
+		return true, false, nil
 	}
-	size, ok, err := f.b.size(h)
-	if err != nil || !ok {
-		return false, err
+	size, converted, err := f.b.size(h)
+	if err != nil {
+		return false, false, err
 	}
-	return (f.view.Min == nil || size >= f.view.Min.Amount) && (f.view.Max == nil || size <= f.view.Max.Amount), nil
+	if !converted {
+		return false, true, nil
+	}
+	return (f.view.Min == nil || size >= f.view.Min.Amount) && (f.view.Max == nil || size <= f.view.Max.Amount), false, nil
 }
 
 // size returns the listed amount in the household's currency without its sign.

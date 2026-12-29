@@ -90,6 +90,9 @@ func (b *books) buildPage(f *filter, hits []hit, elsewhere int, canEdit, skipCho
 		}
 		out.Sorted, err = f.countSorted()
 	}
+	if f.uncompared > 0 {
+		out.Concerns = append(out.Concerns, Concern{Kind: ConcernUncompared, Count: f.uncompared, Missing: f.uncomparedMissing})
+	}
 	return out, err
 }
 

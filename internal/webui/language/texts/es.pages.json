@@ -8788,6 +8788,7 @@
 		"web.transactions.alert.limit.missing": "«{view}» va por {spent}, por encima de los {limit} que le pusiste. No incluye los importes en {currencies}, que no tienen tipo de cambio.",
 		"web.transactions.alert.limit.remove": "Quitar el límite",
 		"web.transactions.alert.rate.do": "Añadir tipo de cambio",
+		"web.transactions.alert.uncompared.do": "Añadir tipo de cambio",
 		"web.transactions.alert.twice.do": "Comparar",
 		"web.transactions.alert.waiting.do": "Revisar",
 		"web.transactions.also.parts": "De los pagos divididos solo se cuentan las partes que coinciden.",
@@ -11987,6 +11988,10 @@
 		"web.transactions.alert.rate": {
 			"one": "No hay tipo de cambio para {currencies}, así que {count} movimiento no cuenta.",
 			"other": "No hay tipo de cambio para {currencies}, así que {count} movimientos no cuentan."
+		},
+		"web.transactions.alert.uncompared": {
+			"one": "{count} movimiento no tiene tipo de cambio y no se puede comparar.",
+			"other": "{count} movimientos no tienen tipo de cambio y no se pueden comparar."
 		},
 		"web.transactions.alert.twice": {
 			"one": "{count} movimiento probablemente se anotó más de una vez.",

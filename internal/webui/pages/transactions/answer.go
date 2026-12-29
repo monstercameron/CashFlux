@@ -189,7 +189,7 @@ func (p *ledger) attention(ctx context.Context, concern transactions.Concern, ca
 		out.Action.OnClick = p.review
 	case transactions.ConcernTwice:
 		out.Action.Href = "/duplicates"
-	case transactions.ConcernNoRate:
+	case transactions.ConcernNoRate, transactions.ConcernUncompared:
 		if !canEdit {
 			out.Action = widgets.Action{}
 			break

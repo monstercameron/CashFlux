@@ -4,6 +4,7 @@ package transactions
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -35,6 +36,8 @@ type bucket struct {
 	hits    []hit // found, once finishHits has put it in order
 	count   int
 	arrives map[string]bool // the sides of transfers in it, and whether the money came in there
+	unrated map[string]string
+	unArr   map[string]bool
 }
 
 // hitList collects matches in pieces, because a hit is large and one growing list would copy all of them
@@ -63,6 +66,19 @@ func (b *bucket) side(id string, arrives bool) {
 	b.arrives[id] = arrives
 }
 
+func (b *bucket) missRate(t domain.Transaction, arrives bool) {
+	if b.unrated == nil {
+		b.unrated = make(map[string]string)
+	}
+	b.unrated[t.ID] = t.Amount.Currency
+	if t.IsTransfer() {
+		if b.unArr == nil {
+			b.unArr = make(map[string]bool)
+		}
+		b.unArr[t.ID] = arrives
+	}
+}
+
 // findBuckets collects matches for up to two sorted windows plus an optional unsorted count-only
 // window (used for Page.Elsewhere) in a single pass over the transactions table.
 func (f *filter) findBuckets(first, second, countOnly func(time.Time) bool) ([]hit, []hit, int, error) {
@@ -78,9 +94,15 @@ func (f *filter) findBuckets(first, second, countOnly func(time.Time) bool) ([]h
 		if !in1 && !in2 && !in3 {
 			return nil
 		}
-		h, ok, err := f.hitOf(*t, in1 || in2)
-		if err != nil || !ok {
+		h, ok, unrated, err := f.hitOf(*t, in1 || in2)
+		if err != nil {
 			return err
+		}
+		if unrated && in1 {
+			one.missRate(*t, t.IsTransfer() && f.b.arrives(*t))
+		}
+		if !ok {
+			return nil
 		}
 		if in1 {
 			one.found.add(h)
@@ -116,6 +138,21 @@ func (f *filter) findBuckets(first, second, countOnly func(time.Time) bool) ([]h
 			rest.count--
 		}
 	}
+	if len(one.unrated) > 0 {
+		missing := map[string]bool{}
+		for id, code := range one.unrated {
+			if one.unArr[id] {
+				if twice, err := f.shownAsOther(id, one.unArr); err != nil {
+					return nil, nil, 0, err
+				} else if twice {
+					continue
+				}
+			}
+			f.uncompared++
+			missing[code] = true
+		}
+		f.uncomparedMissing = slices.Sorted(maps.Keys(missing))
+	}
 	for _, b := range []*bucket{&one, &two} {
 		if err := kernel.Turn(f.b.r); err != nil {
 			return nil, nil, 0, err
@@ -128,28 +165,28 @@ func (f *filter) findBuckets(first, second, countOnly func(time.Time) bool) ([]h
 }
 
 // hitOf reports whether a transaction matches, and as what. Without show the hit itself is only worked
-// out when matching needs it.
-func (f *filter) hitOf(t domain.Transaction, show bool) (hit, bool, error) {
+// out when matching needs it. unrated is true when Min or Max hid it for want of an exchange rate.
+func (f *filter) hitOf(t domain.Transaction, show bool) (hit, bool, bool, error) {
 	if fits, err := f.fits(t); err != nil || !fits {
-		return hit{}, false, err
+		return hit{}, false, false, err
 	}
 	if !show && !f.byLine() && f.view.Min == nil && f.view.Max == nil {
-		return hit{}, true, nil
+		return hit{}, true, false, nil
 	}
 	entry, err := f.b.count(t)
 	if err != nil {
-		return hit{}, false, err
+		return hit{}, false, false, err
 	}
 	h := hit{Transaction: t, entry: entry}
 	if f.byLine() {
 		part, ok, err := entry.Of(func(l counted.Line) bool { return f.line(t, l) })
 		if err != nil || !ok {
-			return hit{}, false, err
+			return hit{}, false, false, err
 		}
 		h.entry, h.part = part, len(part.Lines) < len(entry.Lines)
 	}
-	ok, err := f.amount(h)
-	return h, ok, err
+	ok, unrated, err := f.amount(h)
+	return h, ok, unrated, err
 }
 
 // shownAsOther reports whether a transfer is among the matches as the side the money left, too.

@@ -164,6 +164,9 @@ const (
 	ConcernTwice ConcernKind = "twice"
 	// ConcernNoRate counts the listed transactions that have no exchange rate.
 	ConcernNoRate ConcernKind = "rate"
+	// ConcernUncompared counts transactions hidden by a Min or Max amount filter because they have
+	// no exchange rate to compare against the household's currency.
+	ConcernUncompared ConcernKind = "uncompared"
 )
 
 // Concern is one such thing. There are none during a search.
