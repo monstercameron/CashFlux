@@ -984,3 +984,63 @@ func TestUnifiedDueDateInterestAndTaxes(t *testing.T) {
 		}
 	})
 }
+
+// Regression test (debt seed 243): removing an early payment that had booked a later due month's
+// interest leaves that stale-dated entry before the surviving earlier anchor's date; parkStale
+// must exclude it before recalculating the earlier anchor so it does not compound into it.
+func TestRemovingEarlyPaymentDoesNotIncludeStaleLaterAnchorInterest(t *testing.T) {
+	loan := dueLoan("park", 172_869_80, 1_440_00, 6.0, 8)
+	chk := domain.Account{ID: "checking", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"}
+	bill := domain.Recurring{
+		ID: "b1", Label: "Loan payment", Amount: money.New(-1_440_00, "USD"),
+		Cadence: domain.CadenceMonthly, NextDue: day(2026, 3, 8),
+		AccountID: "checking", PaysAccountID: "park",
+	}
+	home := Household{
+		Accounts: []domain.Account{loan, chk},
+		Items:    []domain.Recurring{bill},
+		Rows:     func(string) []domain.Transaction { return nil },
+		Stated:   func(domain.Account) (int64, bool) { return -172_869_80, true },
+		Today:    day(2026, 4, 1),
+		Now:      day(2026, 4, 1),
+		Dealt:    func(string, time.Time) (bool, error) { return false, nil },
+	}
+	p0 := payRow("p0", "park", day(2026, 3, 14), 2_615_70)
+	p1 := payRow("p1", "park", day(2026, 3, 22), 264_30)
+	p2 := payRow("p2", "park", day(2026, 3, 28), 1_440_00)
+	rows, got, _ := runPayments(t, loan, &home, nil, p0, p1, p2)
+	// Before removing p0: p0 (Mar 14) catches up Mar 8 ($1,440) and spills into Apr 8 ($1,175.70),
+	// booking 2 months of interest ($1,728.70) under loan-interest-park-2026-04 dated Mar 14.
+	expectInterestMap(t, got, map[string]int64{"2026-04": 1_728_70})
+
+	// Remove p0: p1 (Mar 22) now anchors 2026-03 on $172,869.80 ($864.35, NOT $872.99!),
+	// and p2 (Mar 28) restates 2026-04 on $172,869.80 + $864.35 - $264.30 = $173,469.85 ($867.35).
+	without := make([]domain.Transaction, 0, len(rows))
+	for _, r := range rows {
+		if r.ID != "p0" {
+			without = append(without, r)
+		}
+	}
+	home.Rows = func(id string) []domain.Transaction {
+		if id == "park" {
+			return without
+		}
+		return nil
+	}
+	book := NewBook(loan, without, day(2026, 4, 1))
+	book.home = &home
+	if _, err := book.Follow(InterestPart, []Change{{Before: &p0}}, Scope{}); err != nil {
+		t.Fatalf("Follow after removing p0: %v", err)
+	}
+	ints := map[string]int64{}
+	prefix := InterestPrefix + "park-"
+	for _, r := range book.Rows {
+		if k, ok := strings.CutPrefix(r.ID, prefix); ok {
+			ints[k] = -r.Amount.Amount
+		}
+	}
+	expectInterestMap(t, ints, map[string]int64{
+		"2026-03": 864_35,
+		"2026-04": 867_35,
+	})
+}

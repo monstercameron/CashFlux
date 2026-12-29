@@ -194,6 +194,7 @@ type dayBalance struct {
 	curDay  time.Time
 	running int64
 	removed map[string]bool
+	parked  map[string]bool
 	pending []balRow
 	live    map[string]balRow
 	failed  bool
@@ -223,6 +224,9 @@ func newDayBalance(b *Book) *dayBalance {
 }
 
 func (db *dayBalance) set(id string, day time.Time, amount money.Money, present bool) {
+	if db.parked != nil {
+		delete(db.parked, id)
+	}
 	if db.failed {
 		return
 	}
@@ -299,10 +303,15 @@ func (db *dayBalance) before(day time.Time, skipID string) (int64, error) {
 
 func (db *dayBalance) fallback(day time.Time, skipID string) (int64, error) {
 	rows := db.book.Rows
-	if skipID != "" {
-		if i := db.book.Find(skipID); i >= 0 {
-			rows = slices.Delete(slices.Clone(rows), i, i+1)
+	if skipID != "" || len(db.parked) > 0 {
+		filtered := make([]domain.Transaction, 0, len(rows))
+		for _, r := range rows {
+			if r.ID == skipID || db.parked[r.ID] {
+				continue
+			}
+			filtered = append(filtered, r)
 		}
+		rows = filtered
 	}
 	before, err := ledger.BalanceThrough(db.book.Account, rows, day.AddDate(0, 0, -1))
 	return before.Amount, err

@@ -174,6 +174,7 @@ func (b *Book) followInterestDue(changes []Change, scope Scope) ([]Booked, error
 	}
 	d := b.scanInterestChanges(beforePlan, nowPlan, changes, scope)
 	done := append(d.marked, nowPlan.dropUnclaimed()...)
+	nowPlan.parkStale(d, scope)
 	hadAny := len(nowPlan.interestIDs) > 0
 	for i := range nowPlan.anchors {
 		got, err := nowPlan.syncAnchor(beforePlan, i, d, scope, hadAny)
@@ -223,6 +224,42 @@ func (p *duePlan) dropUnclaimed() []Booked {
 	b.Rows = kept
 	p.rebuildRowIndex()
 	return done
+}
+
+// parkStale removes any mutable claimed interest entry whose stored date is earlier than its
+// anchor's current payment date from dayBalance until restateAt moves and recalculates it.
+// Otherwise an earlier anchor processed first in the loop would count the stale entry in its
+// starting balance (for example when removing an early payment splits a combined due-date entry
+// across two later payments while the old entry is still dated on the removed payment's day).
+func (p *duePlan) parkStale(d interestDelta, scope Scope) {
+	b := p.book
+	for _, a := range p.anchors {
+		if a.entry == "" || d.edited[a.entry] {
+			continue
+		}
+		if !(scope.All || d.asked[a.entry] || d.earliest != "" && (a.key >= d.earliest || MonthOf(a.payment.Date) >= d.earliest)) {
+			continue
+		}
+		idx := p.findRow(a.entry)
+		if idx < 0 {
+			continue
+		}
+		entry := b.Rows[idx]
+		if Protected(entry) || b.confirmedAfter(entry) || b.confirmedAfter(a.payment) {
+			continue
+		}
+		if !dateutil.CalendarDayUTC(entry.Date).Before(dateutil.CalendarDayUTC(a.payment.Date)) {
+			continue
+		}
+		if p.bal == nil {
+			p.bal = newDayBalance(b)
+		}
+		p.bal.set(entry.ID, time.Time{}, money.Money{}, false)
+		if p.bal.parked == nil {
+			p.bal.parked = map[string]bool{}
+		}
+		p.bal.parked[entry.ID] = true
+	}
 }
 
 func (p *duePlan) syncAnchor(beforePlan *duePlan, i int, d interestDelta, scope Scope, hadAny bool) ([]Booked, error) {
