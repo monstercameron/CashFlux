@@ -102,7 +102,7 @@ func (m month) paidByHand() bool {
 }
 
 // find returns the place of a due date in a month, and -1 when it has none. The debt itself and the bill that stands
-// for it are one, also when they are due on different days.
+// for it are one, also when they are due on different days, and when bills that are extra come in the same month.
 func (m month) find(accountID, billID string, named time.Time) int {
 	if i := slices.IndexFunc(m.asks, func(a ask) bool { return a.bill == billID && a.named.Equal(named) }); i >= 0 {
 		return i
@@ -110,7 +110,20 @@ func (m month) find(accountID, billID string, named time.Time) int {
 	if len(m.asks) == 1 && (billID == accountID || m.asks[0].bill == accountID || m.asks[0].bill == billID) {
 		return 0
 	}
-	return -1
+	if billID != accountID {
+		return -1
+	}
+	itself := -1
+	for i, a := range m.asks {
+		if a.extra {
+			continue
+		}
+		if itself >= 0 {
+			return -1 // several stand for it together
+		}
+		itself = i
+	}
+	return itself
 }
 
 // month returns the due dates of the month that a payment day of the debt names.
