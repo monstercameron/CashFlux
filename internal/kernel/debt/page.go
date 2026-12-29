@@ -399,37 +399,9 @@ func (b *books) plan(now shown) (*Plan, error) {
 	}
 	out := &Plan{Minimums: b.amount(least), Monthly: b.amount(monthly),
 		Edit: PlanEdit{Extra: b.amount(now.extra), By: orderOf(now.by), Stamp: b.stamp}}
-	interest := int64(0)
-	for _, d := range b.planned {
-		own := now.rows[d.Account.ID]
-		if len(own) == 0 {
-			continue
-		}
-		first := opened(d, own[0])[0]
-		paid := max(0, first.Paid)
-		if d.Account.Type.IsRevolving() && own[0].Paid <= own[0].Least {
-			paid = min(paid, d.Terms.Owed)
-		}
-		part := first.Interest
-		// Use one month's interest for paid-ahead debts, but keep the accrued overdue interest for
-		// late debts so Plan.Interest matches Detail.NextInterest (e.g. missed installment loans).
-		overdue := len(d.Terms.Lines) > 0 && d.Terms.Lines[0].Day.Before(b.Today)
-		if d.Terms.MoreMonths > 0 && !overdue {
-			one, err := repay.Interest(d.Terms.Owed, d.Terms.APR, 1)
-			if err != nil {
-				return nil, err
-			}
-			part = one
-		}
-		converted, err := b.Rates.Convert(money.New(max(0, min(part, paid)), d.Account.Currency), b.base)
-		if err != nil {
-			return nil, err
-		}
-		if interest, err = money.Add(interest, converted.Amount); err != nil {
-			return nil, err
-		}
+	if out.Interest, err = b.planInterest(now); err != nil {
+		return nil, err
 	}
-	out.Interest = b.amount(interest)
 	handed := now.ending
 	if now.extra != 0 {
 		if handed, err = b.runSummary(b.debts(), 0, now.by); err != nil {
@@ -469,6 +441,40 @@ func (b *books) plan(now shown) (*Plan, error) {
 			Interest: b.amount(result.Interest), Chosen: by == now.by})
 	}
 	return out, nil
+}
+
+// planInterest sums how much of each planned debt's first open payment is interest, matching
+// Detail.NextInterest (and using one month's interest for paid-ahead debts).
+func (b *books) planInterest(now shown) (money.Money, error) {
+	interest := int64(0)
+	for _, d := range b.planned {
+		own := now.rows[d.Account.ID]
+		if len(own) == 0 {
+			continue
+		}
+		first := opened(d, own[0])[0]
+		paid := max(0, first.Paid)
+		if d.Account.Type.IsRevolving() && own[0].Paid <= own[0].Least {
+			paid = min(paid, d.Terms.Owed)
+		}
+		part := first.Interest
+		overdue := len(d.Terms.Lines) > 0 && d.Terms.Lines[0].Day.Before(b.Today)
+		if d.Terms.MoreMonths > 0 && !overdue {
+			one, err := repay.Interest(d.Terms.Owed, d.Terms.APR, 1)
+			if err != nil {
+				return money.Money{}, err
+			}
+			part = one
+		}
+		converted, err := b.Rates.Convert(money.New(max(0, min(part, paid)), d.Account.Currency), b.base)
+		if err != nil {
+			return money.Money{}, err
+		}
+		if interest, err = money.Add(interest, converted.Amount); err != nil {
+			return money.Money{}, err
+		}
+	}
+	return b.amount(interest), nil
 }
 
 // stop is what an extra does. handed is the same plan without it.
