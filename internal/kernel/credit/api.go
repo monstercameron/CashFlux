@@ -180,6 +180,8 @@ type Card struct {
 	// DueLeast is what Bills asks for on Due: what is left of the bill, or else of the smallest payment
 	// that is saved for the card, and never more than Owed. It is nil without a Due or when nobody said.
 	DueLeast *money.Money
+	// MissingMinimum is true when the card owes money and has a payment day but no saved minimum payment.
+	MissingMinimum bool
 	// Missing are the currencies without an exchange rate, for NoRate.
 	Missing []string
 }

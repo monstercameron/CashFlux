@@ -267,6 +267,9 @@ func (c *card) due(debts *kernelread.Debts) error {
 		c.DueUnsure = credits(c.account, found.Unsure)
 	}
 	if err != nil || !c.account.MinPayment.IsPositive() {
+		if err == nil && c.Owed.IsPositive() {
+			c.MissingMinimum = true
+		}
 		return err
 	}
 	least := next.left

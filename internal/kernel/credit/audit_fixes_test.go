@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/credit"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 func TestLateCardKeepsOverdueDueDate(t *testing.T) {
@@ -96,5 +97,30 @@ func TestCreditSharedOnlyFlag(t *testing.T) {
 	got := page(t, api, "none")
 	if !got.SharedOnly || got.Member != "" || len(got.Cards) != 0 {
 		t.Fatalf("MemberID=none: SharedOnly=%v Member=%q len(Cards)=%d, want true, \"\", 0", got.SharedOnly, got.Member, len(got.Cards))
+	}
+}
+
+func TestCardWithDueDayAndNoMinimumFlagsMissingMinimum(t *testing.T) {
+	noMin := with(card("nomin", 400_00, 2000_00), func(a *domain.Account) {
+		a.DueDayOfMonth = 15
+		a.MinPayment = money.Money{}
+	})
+	paidOff := with(card("zero", 0, 2000_00), func(a *domain.Account) {
+		a.DueDayOfMonth = 15
+		a.MinPayment = money.Money{}
+	})
+	_, api := household(t, noMin, paidOff)
+	got := page(t, api, "")
+	for _, c := range got.Cards {
+		switch c.AccountID {
+		case "nomin":
+			if !c.MissingMinimum {
+				t.Errorf("nomin: MissingMinimum = false, want true")
+			}
+		case "zero":
+			if c.MissingMinimum {
+				t.Errorf("zero: MissingMinimum = true, want false when nothing is owed")
+			}
+		}
 	}
 }
