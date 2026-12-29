@@ -43,7 +43,7 @@ Still differs: Notifications has no such line.
 Guarded for "Find an account". Still differs: Activity "Search by name".
 
 **Nothing found** is "No <thing> matches" with the button "Clear filters" where a page has filters. A page that has only a search says what was looked
-for and clears that: "No account is called “x”" with "Clear search", since there is no filter that somebody could look for. Still differs: Rules and Categories say "Nothing matches".
+for and clears that: "No account is called “x”" with "Clear search", since there is no filter that somebody could look for. Still differs: Rules says "Nothing matches", Categories "No category matches".
 
 **What a picture's title says** is not said again beside it. When the title has the share of the part at rest, the line beside it has the name and the
 amount (`ShowpieceOpts.TitleTells`). The share comes with every other part, and a screen reader and "Show the numbers" always have it.
@@ -79,6 +79,8 @@ Guarded for "Edit details". Still differs: Bills calls the drawer only "Edit".
 **A form that adds** ends in the words that opened it: "Add goal", and says "Goal added". **A form that changes** ends in "Save changes" and says
 "Changes saved". `design.Editor` says the second by itself when `SaveLabel` is left out. A single value may name itself: "Save limit", "Limit saved".
 Guarded. Still differs: Studio "Save tile"; Bills says "Added" for a new bill.
+**A form that deletes** has the bin on its last button. Every other last button has the tick, also when the button that opened the form has a sign of its own.
+Still differs: "Delete unused categories".
 **A form that leads on** ends in "Next" with a pointer, not with the tick of a finished form (`EditorOpts.GoesOn`).
 
 **After saving one is where one was.** A form that was opened from a record leads back to that record; one that was opened from the list leads back to
@@ -86,6 +88,10 @@ the list. "Cancel" does the same. Categories, Rules, Budgets, Goals and Investme
 A page that leads back asks `design.WayBack`, so that Back shows the record once and as it was (Accounts does). Still differs: Household, To-do and Bills close to the page.
 
 **What is rarely needed** is folded under "More choices", below the fields that everybody fills in. Guarded.
+
+**What a choice changes elsewhere** stands right below the field of that choice, where it is read before saving. Still differs: "Part of" of a category.
+
+**A record that was deleted** and still counts in past months says so there and offers nothing that changes it. Still differs: Budgets.
 
 **After a change** a message says what happened, with "Undo", at the same place on every page. A change that cannot be taken back asks first and says so.
 
@@ -111,6 +117,7 @@ Tested in `internal/webui/saving`.
 | A bill paid with other values | "Record payment": opens the form | | no |
 | From one place to another | "Move money" | "Transfer funds" | no |
 | Several currencies | "MXN and THB", "EUR, MXN and THB" | "MXN, THB" | yes |
+| Money kept for a goal or a later bill | "set aside", in Spanish "apartado" | "put aside", "reservado" | no |
 | A payment that CashFlux has | "added", "recorded" | "booked" | no |
 | Everybody's | "Everyone's", straight apostrophe | "Everyone’s" | yes |
 
