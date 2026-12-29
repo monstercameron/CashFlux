@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-package budgets_test
+package randomtest
 
 import (
 	"reflect"
@@ -40,8 +40,8 @@ func spreadHouse(t *testing.T, today time.Time) (*kerneltest.Fixture, budgets.AP
 		t.Fatal(err)
 	}
 	kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{ID: "home", Name: "Home", CategoryID: "home", OwnerID: budgets.Shared, Scope: domain.ScopeShared,
-		Period: domain.PeriodMonthly, Limit: usd(30000), EffectiveFrom: date(time.January, 1), RolloverStart: date(time.January, 1)})
-	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "first", AccountID: "chk", CategoryID: "food", Date: date(time.January, 1), Payee: "Shop", Amount: usd(-100)})
+		Period: domain.PeriodMonthly, Limit: usd(30000), EffectiveFrom: in2026(time.January, 1), RolloverStart: in2026(time.January, 1)})
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "first", AccountID: "chk", CategoryID: "food", Date: in2026(time.January, 1), Payee: "Shop", Amount: usd(-100)})
 	return f, api, recurring.New(f.Kernel)
 }
 
@@ -56,7 +56,7 @@ func addSpread(t *testing.T, bills recurring.API, minor int64, due time.Time) {
 // wantMonth checks what the budget says of a month: spent, put aside, and truly left.
 func wantMonth(t *testing.T, api budgets.API, title string, month time.Month, spent, aside, left int64) {
 	t.Helper()
-	page, err := api.Page(t.Context(), budgets.View{From: date(month, 1), To: date(month+1, 0)})
+	page, err := api.Page(t.Context(), budgets.View{From: in2026(month, 1), To: in2026(month+1, 0)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,13 +79,13 @@ func TestSpreadBillPaidForAnotherAmount(t *testing.T) {
 		paid, spent, left int64
 	}{{"dearer", 64000, 4000, 21000}, {"a little dearer", 60300, 300, 24700}, {"cheaper", 50000, 0, 25000}} {
 		t.Run(c.name, func(t *testing.T) {
-			f, api, bills := spreadHouse(t, date(time.January, 2))
-			addSpread(t, bills, 60000, date(time.February, 28))
-			f.Clock.Set(date(time.February, 28).Add(12 * time.Hour))
-			if _, err := bills.Pay(t.Context(), recurring.Payment{ID: "ins", Due: date(time.February, 28), Amount: usd(c.paid)}); err != nil {
+			f, api, bills := spreadHouse(t, in2026(time.January, 2))
+			addSpread(t, bills, 60000, in2026(time.February, 28))
+			f.Clock.Set(in2026(time.February, 28).Add(12 * time.Hour))
+			if _, err := bills.Pay(t.Context(), recurring.Payment{ID: "ins", Due: in2026(time.February, 28), Amount: usd(c.paid)}); err != nil {
 				t.Fatal(err)
 			}
-			f.Clock.Set(date(time.March, 10).Add(12 * time.Hour))
+			f.Clock.Set(in2026(time.March, 10).Add(12 * time.Hour))
 			wantMonth(t, api, c.name, time.January, 0, 5000, 25000)
 			wantMonth(t, api, c.name, time.February, c.spent, 5000, c.left)
 		})
@@ -96,15 +96,15 @@ func TestSpreadBillPaidInAnotherMonth(t *testing.T) {
 	for _, c := range []struct {
 		name      string
 		due, paid time.Time
-	}{{"late", date(time.February, 28), date(time.March, 2)}, {"early", date(time.April, 2), date(time.March, 30)}} {
+	}{{"late", in2026(time.February, 28), in2026(time.March, 2)}, {"early", in2026(time.April, 2), in2026(time.March, 30)}} {
 		t.Run(c.name, func(t *testing.T) {
-			f, api, bills := spreadHouse(t, date(time.January, 2))
+			f, api, bills := spreadHouse(t, in2026(time.January, 2))
 			addSpread(t, bills, 60000, c.due)
 			f.Clock.Set(c.paid.Add(12 * time.Hour))
 			if _, err := bills.Pay(t.Context(), recurring.Payment{ID: "ins", Due: c.due, Amount: usd(60000)}); err != nil {
 				t.Fatal(err)
 			}
-			f.Clock.Set(date(time.May, 10).Add(12 * time.Hour))
+			f.Clock.Set(in2026(time.May, 10).Add(12 * time.Hour))
 			for _, month := range []time.Month{time.February, time.March, time.April} {
 				wantMonth(t, api, c.name, month, 0, 5000, 25000)
 			}
@@ -114,13 +114,13 @@ func TestSpreadBillPaidInAnotherMonth(t *testing.T) {
 
 func TestSpreadBillChangesNoMonthThatIsOver(t *testing.T) {
 	// Pausing and removing a spread bill are deferred (need a new field; decided separately).
-	f, api, bills := spreadHouse(t, date(time.January, 2))
-	addSpread(t, bills, 60000, date(time.February, 28))
-	f.Clock.Set(date(time.February, 28).Add(12 * time.Hour))
-	if _, err := bills.Pay(t.Context(), recurring.Payment{ID: "ins", Due: date(time.February, 28), Amount: usd(60000)}); err != nil {
+	f, api, bills := spreadHouse(t, in2026(time.January, 2))
+	addSpread(t, bills, 60000, in2026(time.February, 28))
+	f.Clock.Set(in2026(time.February, 28).Add(12 * time.Hour))
+	if _, err := bills.Pay(t.Context(), recurring.Payment{ID: "ins", Due: in2026(time.February, 28), Amount: usd(60000)}); err != nil {
 		t.Fatal(err)
 	}
-	f.Clock.Set(date(time.April, 10).Add(12 * time.Hour))
+	f.Clock.Set(in2026(time.April, 10).Add(12 * time.Hour))
 	form, err := bills.Form(t.Context(), "ins")
 	if err != nil {
 		t.Fatal(err)
@@ -133,7 +133,7 @@ func TestSpreadBillChangesNoMonthThatIsOver(t *testing.T) {
 		wantMonth(t, api, "another price", month, 0, 5000, 25000)
 	}
 	// April is still running: the new price ($1,200.00 / 12 = $100.00) is in BillsDue/Free, not SetAside yet.
-	page, err := api.Page(t.Context(), budgets.View{From: date(time.April, 1), To: date(time.April, 30)})
+	page, err := api.Page(t.Context(), budgets.View{From: in2026(time.April, 1), To: in2026(time.April, 30)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,20 +158,20 @@ func TestSpreadBillChangesNoMonthThatIsOver(t *testing.T) {
 
 func TestSpreadBillEdgeCases(t *testing.T) {
 	t.Run("dearer with use-amount keeps January at old price", func(t *testing.T) {
-		f, api, bills := spreadHouse(t, date(time.January, 2))
-		addSpread(t, bills, 60000, date(time.February, 28))
-		f.Clock.Set(date(time.February, 28).Add(12 * time.Hour))
+		f, api, bills := spreadHouse(t, in2026(time.January, 2))
+		addSpread(t, bills, 60000, in2026(time.February, 28))
+		f.Clock.Set(in2026(time.February, 28).Add(12 * time.Hour))
 		before := f.Store.Dump()
-		paid, err := bills.Pay(t.Context(), recurring.Payment{ID: "ins", Due: date(time.February, 28), Amount: usd(64000), UseAmount: true})
+		paid, err := bills.Pay(t.Context(), recurring.Payment{ID: "ins", Due: in2026(time.February, 28), Amount: usd(64000), UseAmount: true})
 		if err != nil {
 			t.Fatal(err)
 		}
-		f.Clock.Set(date(time.April, 10).Add(12 * time.Hour))
+		f.Clock.Set(in2026(time.April, 10).Add(12 * time.Hour))
 		wantMonth(t, api, "use amount", time.January, 0, 5000, 25000)
 		wantMonth(t, api, "use amount", time.February, 4000, 5000, 21000)
 		// March uses the new $640.00/12 = $53.33.
 		wantMonth(t, api, "use amount", time.March, 0, 5333, 24667)
-		mar, err := api.Page(t.Context(), budgets.View{From: date(time.March, 1), To: date(time.March, 31)})
+		mar, err := api.Page(t.Context(), budgets.View{From: in2026(time.March, 1), To: in2026(time.March, 31)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -195,13 +195,13 @@ func TestSpreadBillEdgeCases(t *testing.T) {
 	})
 
 	t.Run("late and dearer offsets in payment month only", func(t *testing.T) {
-		f, api, bills := spreadHouse(t, date(time.January, 2))
-		addSpread(t, bills, 60000, date(time.February, 28))
-		f.Clock.Set(date(time.March, 2).Add(12 * time.Hour))
-		if _, err := bills.Pay(t.Context(), recurring.Payment{ID: "ins", Due: date(time.February, 28), Amount: usd(64000)}); err != nil {
+		f, api, bills := spreadHouse(t, in2026(time.January, 2))
+		addSpread(t, bills, 60000, in2026(time.February, 28))
+		f.Clock.Set(in2026(time.March, 2).Add(12 * time.Hour))
+		if _, err := bills.Pay(t.Context(), recurring.Payment{ID: "ins", Due: in2026(time.February, 28), Amount: usd(64000)}); err != nil {
 			t.Fatal(err)
 		}
-		f.Clock.Set(date(time.May, 10).Add(12 * time.Hour))
+		f.Clock.Set(in2026(time.May, 10).Add(12 * time.Hour))
 		wantMonth(t, api, "late and dearer", time.February, 0, 5000, 25000)
 		wantMonth(t, api, "late and dearer", time.March, 4000, 5000, 21000)
 		wantMonth(t, api, "late and dearer", time.April, 0, 5000, 25000)
@@ -215,48 +215,48 @@ func TestSpreadBillEdgeCases(t *testing.T) {
 	})
 
 	t.Run("second payment for the same due day counts in full", func(t *testing.T) {
-		f, api, bills := spreadHouse(t, date(time.January, 2))
-		addSpread(t, bills, 60000, date(time.February, 28))
-		f.Clock.Set(date(time.February, 28).Add(12 * time.Hour))
-		if _, err := bills.Pay(t.Context(), recurring.Payment{ID: "ins", Due: date(time.February, 28), Amount: usd(60000)}); err != nil {
+		f, api, bills := spreadHouse(t, in2026(time.January, 2))
+		addSpread(t, bills, 60000, in2026(time.February, 28))
+		f.Clock.Set(in2026(time.February, 28).Add(12 * time.Hour))
+		if _, err := bills.Pay(t.Context(), recurring.Payment{ID: "ins", Due: in2026(time.February, 28), Amount: usd(60000)}); err != nil {
 			t.Fatal(err)
 		}
 		kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{
-			ID: "dup", AccountID: "chk", CategoryID: "home", Date: date(time.February, 28), Payee: "Insurance", Amount: usd(-60000),
+			ID: "dup", AccountID: "chk", CategoryID: "home", Date: in2026(time.February, 28), Payee: "Insurance", Amount: usd(-60000),
 		})
-		f.Clock.Set(date(time.March, 10).Add(12 * time.Hour))
+		f.Clock.Set(in2026(time.March, 10).Add(12 * time.Hour))
 		wantMonth(t, api, "second payment", time.February, 60000, 5000, -35000)
 	})
 
 	t.Run("unmatched payment keeps tolerance fallback", func(t *testing.T) {
-		f, api, _ := spreadHouse(t, date(time.March, 10))
+		f, api, _ := spreadHouse(t, in2026(time.March, 10))
 		kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{
 			ID: "ins", Label: "Insurance", Amount: usd(-60000), Cadence: domain.CadenceYearly,
-			NextDue: date(time.February, 28), AccountID: "chk", CategoryID: "home", SmoothIntoBudgets: true,
+			NextDue: in2026(time.February, 28), AccountID: "chk", CategoryID: "home", SmoothIntoBudgets: true,
 		})
 		kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{
-			ID: "raw", AccountID: "chk", CategoryID: "home", Date: date(time.February, 28), Payee: "Insurance", Amount: usd(-60300),
+			ID: "raw", AccountID: "chk", CategoryID: "home", Date: in2026(time.February, 28), Payee: "Insurance", Amount: usd(-60300),
 		})
 		// Within 1% tolerance, unmatched: stays as today ($0 spent).
 		wantMonth(t, api, "unmatched 603", time.February, 0, 5000, 25000)
 	})
 
 	t.Run("split payment offsets only its part in bill category", func(t *testing.T) {
-		f, api, bills := spreadHouse(t, date(time.January, 2))
+		f, api, bills := spreadHouse(t, in2026(time.January, 2))
 		kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{ID: "food", Name: "Food", CategoryID: "food", OwnerID: budgets.Shared, Scope: domain.ScopeShared,
-			Period: domain.PeriodMonthly, Limit: usd(20000), EffectiveFrom: date(time.January, 1), RolloverStart: date(time.January, 1)})
-		addSpread(t, bills, 60000, date(time.February, 28))
+			Period: domain.PeriodMonthly, Limit: usd(20000), EffectiveFrom: in2026(time.January, 1), RolloverStart: in2026(time.January, 1)})
+		addSpread(t, bills, 60000, in2026(time.February, 28))
 		kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{
-			ID: "split", AccountID: "chk", Date: date(time.February, 28), Payee: "Bundle", Amount: usd(-70000),
+			ID: "split", AccountID: "chk", Date: in2026(time.February, 28), Payee: "Bundle", Amount: usd(-70000),
 			Splits: []domain.CategorySplit{
 				{CategoryID: "home", Amount: usd(-40000)},
 				{CategoryID: "food", Amount: usd(-30000)},
 			},
 		})
-		kerneltest.Seed(t, f, kernel.TxnLinks, domain.BillLink("ins", date(time.February, 28), "split", date(time.February, 28)))
-		f.Clock.Set(date(time.March, 10).Add(12 * time.Hour))
+		kerneltest.Seed(t, f, kernel.TxnLinks, domain.BillLink("ins", in2026(time.February, 28), "split", in2026(time.February, 28)))
+		f.Clock.Set(in2026(time.March, 10).Add(12 * time.Hour))
 		wantMonth(t, api, "split home", time.February, 0, 5000, 25000)
-		feb, err := api.Page(t.Context(), budgets.View{From: date(time.February, 1), To: date(time.February, 28)})
+		feb, err := api.Page(t.Context(), budgets.View{From: in2026(time.February, 1), To: in2026(time.February, 28)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -274,17 +274,17 @@ func TestSpreadBillEdgeCases(t *testing.T) {
 	})
 
 	t.Run("transfer payment offsets up to bill amount and counts excess as paid by transfer", func(t *testing.T) {
-		f, api, bills := spreadHouse(t, date(time.January, 2))
+		f, api, bills := spreadHouse(t, in2026(time.January, 2))
 		kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "sav", Name: "Savings", Class: domain.ClassAsset, Type: domain.TypeSavings,
 			Currency: "USD", OwnerID: budgets.Shared, Scope: domain.ScopeShared, OpeningBalance: usd(0)})
-		addSpread(t, bills, 60000, date(time.February, 28))
+		addSpread(t, bills, 60000, in2026(time.February, 28))
 		kerneltest.Seed(t, f, kernel.Transactions,
-			domain.Transaction{ID: "tr-out", AccountID: "chk", TransferAccountID: "sav", TransferGroupID: "g1", Date: date(time.February, 28), Payee: "Insurance", Amount: usd(-64000)},
-			domain.Transaction{ID: "tr-in", AccountID: "sav", TransferAccountID: "chk", TransferGroupID: "g1", Date: date(time.February, 28), Payee: "Checking", Amount: usd(64000)},
+			domain.Transaction{ID: "tr-out", AccountID: "chk", TransferAccountID: "sav", TransferGroupID: "g1", Date: in2026(time.February, 28), Payee: "Insurance", Amount: usd(-64000)},
+			domain.Transaction{ID: "tr-in", AccountID: "sav", TransferAccountID: "chk", TransferGroupID: "g1", Date: in2026(time.February, 28), Payee: "Checking", Amount: usd(64000)},
 		)
-		kerneltest.Seed(t, f, kernel.TxnLinks, domain.BillLink("ins", date(time.February, 28), "tr-out", date(time.February, 28)))
-		f.Clock.Set(date(time.March, 10).Add(12 * time.Hour))
-		feb, err := api.Page(t.Context(), budgets.View{From: date(time.February, 1), To: date(time.February, 28)})
+		kerneltest.Seed(t, f, kernel.TxnLinks, domain.BillLink("ins", in2026(time.February, 28), "tr-out", in2026(time.February, 28)))
+		f.Clock.Set(in2026(time.March, 10).Add(12 * time.Hour))
+		feb, err := api.Page(t.Context(), budgets.View{From: in2026(time.February, 1), To: in2026(time.February, 28)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -296,19 +296,19 @@ func TestSpreadBillEdgeCases(t *testing.T) {
 	})
 
 	t.Run("someone else's payment in a personal budget does not offset", func(t *testing.T) {
-		f, api, _ := spreadHouse(t, date(time.March, 10))
+		f, api, _ := spreadHouse(t, in2026(time.March, 10))
 		kerneltest.Seed(t, f, kernel.Members, domain.Member{ID: "alice", Name: "Alice"}, domain.Member{ID: "bob", Name: "Bob"})
 		kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "alice-chk", Name: "Alice", Class: domain.ClassAsset, Type: domain.TypeChecking,
 			Currency: "USD", OwnerID: "alice", Scope: domain.ScopeIndividual, OpeningBalance: usd(500000)})
 		kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{ID: "alice-home", Name: "Alice Home", CategoryID: "home", OwnerID: "alice", Scope: domain.ScopeIndividual,
-			Period: domain.PeriodMonthly, Limit: usd(30000), EffectiveFrom: date(time.January, 1)})
+			Period: domain.PeriodMonthly, Limit: usd(30000), EffectiveFrom: in2026(time.January, 1)})
 		kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{ID: "alice-ins", Label: "Alice Insurance", Amount: usd(-60000), Cadence: domain.CadenceYearly,
-			NextDue: date(time.February, 28), AccountID: "alice-chk", CategoryID: "home", SmoothIntoBudgets: true})
+			NextDue: in2026(time.February, 28), AccountID: "alice-chk", CategoryID: "home", SmoothIntoBudgets: true})
 		kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{
-			ID: "bob-pay", AccountID: "chk", MemberIDs: []string{"bob"}, CategoryID: "home", Date: date(time.February, 28), Payee: "Alice Insurance", Amount: usd(-64000),
+			ID: "bob-pay", AccountID: "chk", MemberIDs: []string{"bob"}, CategoryID: "home", Date: in2026(time.February, 28), Payee: "Alice Insurance", Amount: usd(-64000),
 		})
-		kerneltest.Seed(t, f, kernel.TxnLinks, domain.BillLink("alice-ins", date(time.February, 28), "bob-pay", date(time.February, 28)))
-		feb, err := api.Page(t.Context(), budgets.View{From: date(time.February, 1), To: date(time.February, 28), MemberID: "alice"})
+		kerneltest.Seed(t, f, kernel.TxnLinks, domain.BillLink("alice-ins", in2026(time.February, 28), "bob-pay", in2026(time.February, 28)))
+		feb, err := api.Page(t.Context(), budgets.View{From: in2026(time.February, 1), To: in2026(time.February, 28), MemberID: "alice"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -322,14 +322,14 @@ func TestSpreadBillEdgeCases(t *testing.T) {
 
 func TestSpreadBillAddedLaterPutsNothingAsideBefore(t *testing.T) {
 	t.Run("zero-based", func(t *testing.T) {
-		_, api, bills := spreadHouse(t, date(time.October, 5))
+		_, api, bills := spreadHouse(t, in2026(time.October, 5))
 		wantMonth(t, api, "before", time.September, 0, 0, 30000)
-		addSpread(t, bills, 120000, date(time.November, 20))
+		addSpread(t, bills, 120000, in2026(time.November, 20))
 		wantMonth(t, api, "added in October", time.August, 0, 0, 30000)
 		wantMonth(t, api, "added in October", time.September, 0, 0, 30000)
 	})
 	t.Run("envelope keeps carry-in", func(t *testing.T) {
-		f, api, bills := spreadHouse(t, date(time.October, 5))
+		f, api, bills := spreadHouse(t, in2026(time.October, 5))
 		if _, err := api.SetMethod(t.Context(), budgets.Envelope); err != nil {
 			t.Fatal(err)
 		}
@@ -337,9 +337,9 @@ func TestSpreadBillAddedLaterPutsNothingAsideBefore(t *testing.T) {
 			t.Fatal(err)
 		}
 		kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{ID: "home", Name: "Home", CategoryID: "home", OwnerID: budgets.Shared, Scope: domain.ScopeShared,
-			Period: domain.PeriodMonthly, Limit: usd(30000), EffectiveFrom: date(time.January, 1), RolloverStart: date(time.January, 1)})
-		addSpread(t, bills, 120000, date(time.November, 20))
-		oct, err := api.Page(t.Context(), budgets.View{From: date(time.October, 1), To: date(time.October, 31)})
+			Period: domain.PeriodMonthly, Limit: usd(30000), EffectiveFrom: in2026(time.January, 1), RolloverStart: in2026(time.January, 1)})
+		addSpread(t, bills, 120000, in2026(time.November, 20))
+		oct, err := api.Page(t.Context(), budgets.View{From: in2026(time.October, 1), To: in2026(time.October, 31)})
 		if err != nil {
 			t.Fatal(err)
 		}
