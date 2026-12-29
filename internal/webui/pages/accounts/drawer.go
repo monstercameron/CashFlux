@@ -152,7 +152,7 @@ func (p *page) shown(ctx context.Context, open record) h.Node {
 	case at.verb == matchVerb:
 		return p.ifCanEdit(ctx, open.match.CanEdit, func() h.Node { return p.matching(ctx, open.match) })
 	case at.verb == attachVerb:
-		return p.ifCanEdit(ctx, open.papers.CanEdit, func() h.Node { return p.attaching(ctx, at.id, open.papers.CanEdit) })
+		return p.ifCanEdit(ctx, open.papers.CanEdit, func() h.Node { return p.attaching(ctx, at.id) })
 	case at.verb == settleVerb:
 		return p.settling(ctx)
 	case at.id == transferID:

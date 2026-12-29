@@ -68,26 +68,17 @@ func (p *page) account(ctx context.Context) h.Node {
 	})
 }
 
-// accountAlerts surfaces urgent account concerns (over-limit, overdrawn, running short, etc.) at
-// the top of the drawer, before the balance trend chart.
+// accountAlerts is what needs attention in the account, above everything that can be done with it. The page behind the
+// drawer can say the same, so the ids differ.
 func (p *page) accountAlerts(ctx context.Context, can buttons, now rx.Getter[accounts.Details]) h.Node {
-	return h.If(func(t *rx.Track) bool { return len(now(t).Concerns) > 0 }, func(ctx context.Context) h.Node {
-		return design.OpeningPart(ctx, func(t *rx.Track) *design.Opening {
-			out := &design.Opening{}
-			r := rights{p.today(), can.transfer}
-			for _, concern := range now(t).Concerns {
-				item := attention(ctx, concern, r, p.inPlace)
-				item.ID = "drawer-" + item.ID
-				if item.Action.ID != "" {
-					item.Action.ID = "drawer-" + item.Action.ID
-				}
-				out.Attention = append(out.Attention, item)
-			}
-			if len(out.Attention) == 0 {
-				return nil
-			}
-			return out
-		})
+	return design.OpeningPart(ctx, func(t *rx.Track) *design.Opening {
+		out := &design.Opening{}
+		for _, concern := range now(t).Concerns {
+			item := attention(ctx, concern, rights{p.today(), can.transfer}, p.inPlace)
+			item.ID, item.Action.ID = "drawer-"+item.ID, "drawer-"+item.Action.ID
+			out.Attention = append(out.Attention, item)
+		}
+		return out
 	})
 }
 

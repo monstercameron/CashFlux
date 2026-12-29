@@ -80,6 +80,9 @@ const (
 	kindKey    = "kind"
 )
 
+// drawerWords are all the words of a drawer, which leave the address with it.
+var drawerWords = append([]string{groupKey, bankKey, ruleKey, kindKey, accountKey, toKey, amountKey, dayKey, extraKey, daysKey}, verbs...)
+
 // panel says which drawer is open and for what.
 type panel struct {
 	verb, id string
@@ -219,14 +222,14 @@ func (p *page) asked(t *rx.Track) panel { return panelAt(p.rc)(t) }
 func (p *page) open(at panel) { p.leave(at.words()) }
 
 func (p *page) close() {
-	design.CloseDrawer(p.rc, append([]string{groupKey, bankKey, ruleKey, kindKey, accountKey, toKey, amountKey, dayKey, extraKey, daysKey}, verbs...)...)
+	design.CloseDrawer(p.rc, drawerWords...)
 }
 
 // leave takes the words of the present drawer out of the address and puts others in.
 func (p *page) leave(words url.Values) {
 	at := p.rc.Location(rx.Untracked())
 	query, _ := url.ParseQuery(at.RawQuery)
-	for _, key := range append([]string{groupKey, bankKey, ruleKey, kindKey, accountKey, toKey, amountKey, dayKey, extraKey, daysKey}, verbs...) {
+	for _, key := range drawerWords {
 		query.Del(key)
 	}
 	for key, values := range words {

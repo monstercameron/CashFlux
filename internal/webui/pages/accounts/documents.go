@@ -102,10 +102,7 @@ type paper struct {
 }
 
 // attaching is the form for a new document. It leads back to the account.
-func (p *page) attaching(ctx context.Context, accountID string, canEdit bool) h.Node {
-	if !canEdit {
-		return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: kit.Msg("web.viewOnly")})
-	}
+func (p *page) attaching(ctx context.Context, accountID string) h.Node {
 	var file device.File
 	var fileID string
 	choose := func(chosen device.File) { file, fileID = chosen, kernel.NewID() }
