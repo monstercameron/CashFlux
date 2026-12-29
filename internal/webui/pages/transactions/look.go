@@ -58,6 +58,9 @@ const (
 	monthLayout = "2006-01"
 	// allMonths is the value of monthsKey for every day there is.
 	allMonths = "all"
+	// thisMonth is the explicit value of monthsKey for this calendar month when bill, event,
+	// import or Review would otherwise default to all dates.
+	thisMonth = "this"
 	// calendarView is the value of viewKey for the calendar.
 	calendarView = "calendar"
 	// restBeforeSearch is how long typing pauses before a drawer searches.
@@ -236,13 +239,23 @@ func (p *ledger) view() transactions.View {
 	return out
 }
 
-// timeIn reads the days. What is about one event, one import or the review is asked for whole when
-// nothing says which days.
+// defaultsToAll reports whether an address without a time word shows all dates instead of this month.
+func defaultsToAll(words url.Values) bool {
+	return words.Get(eventKey)+words.Get(billKey)+words.Get(documentKey)+words.Get(reviewKey) != ""
+}
+
+// timeIn reads the days. What is about one event, one bill, one import or the review is asked for
+// whole when nothing says which days.
 func timeIn(words url.Values) transactions.Time {
-	if months := words.Get(monthsKey); months == allMonths {
+	switch months := words.Get(monthsKey); {
+	case months == allMonths:
 		return transactions.Time{Kind: transactions.AllDays}
-	} else if n, err := strconv.Atoi(months); err == nil && n > 0 {
-		return transactions.Time{Kind: transactions.Months, Months: n}
+	case months == thisMonth:
+		return transactions.Time{}
+	default:
+		if n, err := strconv.Atoi(months); err == nil && n > 0 {
+			return transactions.Time{Kind: transactions.Months, Months: n}
+		}
 	}
 	from, noFrom := time.Parse(time.DateOnly, words.Get(fromKey))
 	to, noTo := time.Parse(time.DateOnly, words.Get(toKey))
@@ -255,7 +268,7 @@ func timeIn(words url.Values) transactions.Time {
 	if year, err := time.Parse("2006", words.Get(yearKey)); err == nil {
 		return transactions.Time{Kind: transactions.Year, From: year}
 	}
-	if words.Get(eventKey)+words.Get(billKey)+words.Get(documentKey)+words.Get(reviewKey) != "" {
+	if defaultsToAll(words) {
 		return transactions.Time{Kind: transactions.AllDays}
 	}
 	return transactions.Time{}
@@ -297,6 +310,10 @@ func words(view transactions.View) map[string]string {
 		out[monthsKey] = allMonths
 	case transactions.Days:
 		out[fromKey], out[toKey] = day(view.Time.From), day(view.Time.To)
+	case transactions.ThisMonth:
+		if view.EventID != "" || view.BillID != "" || view.ImportID != "" || view.Review != "" {
+			out[monthsKey] = thisMonth
+		}
 	}
 	for key, value := range map[string]string{
 		design.SearchKey: view.Search, shopKey: view.Shop, bankKey: view.BankID, kindKey: string(view.Kind), sourceKey: string(view.Source),
