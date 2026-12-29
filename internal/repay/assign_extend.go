@@ -75,6 +75,14 @@ func (a *assigning) cloneActive(p *Payments) *assigning {
 			out.got[due] = cloneMonthShare(existing)
 		}
 	}
+	if len(out.months) > 0 {
+		lastMonth := out.months[len(out.months)-1]
+		for due, existing := range out.got {
+			if due.After(lastMonth) {
+				out.got[due] = cloneMonthShare(existing)
+			}
+		}
+	}
 	return out
 }
 
@@ -85,13 +93,14 @@ func (a *assigning) extend(x piece) ([]time.Time, error) {
 	if len(a.months) == 0 {
 		return nil, nil
 	}
+	startOldest := a.oldest
 	day := dayOf(a.p.account)
 	end := a.p.next(bills.NextDue(day, x.day))
 	for last := a.months[len(a.months)-1]; last.Before(end); last = a.p.next(last) {
 		a.months = append(a.months, a.p.next(last))
 	}
-	beforeLen := make(map[time.Time]int, len(a.months)-a.oldest)
-	for i := a.oldest; i < len(a.months); i++ {
+	beforeLen := make(map[time.Time]int, len(a.months)-startOldest)
+	for i := startOldest; i < len(a.months); i++ {
 		if g := a.got[a.months[i]]; g != nil {
 			beforeLen[a.months[i]] = len(g.pieces)
 		}
@@ -100,7 +109,7 @@ func (a *assigning) extend(x piece) ([]time.Time, error) {
 		return nil, err
 	}
 	var touched []time.Time
-	for i := a.oldest; i < len(a.months); i++ {
+	for i := startOldest; i < len(a.months); i++ {
 		due := a.months[i]
 		if g := a.got[due]; g != nil && len(g.pieces) > beforeLen[due] {
 			touched = append(touched, due)
