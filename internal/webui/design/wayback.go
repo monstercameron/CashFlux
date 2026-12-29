@@ -5,6 +5,8 @@ package design
 import (
 	"context"
 	"net/url"
+	"sync"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -30,6 +32,10 @@ type WayBack struct {
 	kind  func(words url.Values) DrawerKind
 	// been are the addresses of the page, the present one last. The one before it is where Back of the browser leads.
 	been []string
+
+	dropMu      sync.Mutex
+	pendingDrop string
+	dropGen     uint64
 }
 
 // stepBack is a variable for tests that verify Back is not issued while a form is dirty.
@@ -49,6 +55,12 @@ func NewWayBack(ctx context.Context, rc *router.Context, kind func(words url.Val
 }
 
 func (w *WayBack) arrive(at string) {
+	w.dropMu.Lock()
+	if w.pendingDrop != "" && w.pendingDrop != at {
+		w.pendingDrop = ""
+		w.dropGen++
+	}
+	w.dropMu.Unlock()
 	last := len(w.been) - 1
 	switch {
 	case last >= 0 && w.been[last] == at:
@@ -82,11 +94,12 @@ func (w *WayBack) backToDrawer(before int) bool {
 					// overwrites the previous entry with the form URL, losing the reading drawer after Stay.
 					w.rc.Navigate(dest, router.WithReplace(), router.WithScroll(false))
 					if addressAt(w.rc.Location(rx.Untracked())) == dest {
-						rx.After(w.ctx, 0, func() {
-							if addressAt(w.rc.Location(rx.Untracked())) == dest && !w.rt.Unsaved() {
-								stepBack(w.rc)
-							}
-						})
+						w.dropMu.Lock()
+						w.dropGen++
+						gen := w.dropGen
+						w.pendingDrop = dest
+						w.dropMu.Unlock()
+						w.scheduleDropDup(dest, gen, 0, 125)
 					}
 					return true
 				}
@@ -98,6 +111,50 @@ func (w *WayBack) backToDrawer(before int) bool {
 		}
 	}
 	return false
+}
+
+// scheduleDropDup waits for an async drawer reload to unmount the left form before stepping Back
+// off the duplicate reading-drawer history slot, without ever issuing Back while dirty.
+func (w *WayBack) scheduleDropDup(dest string, gen uint64, delay time.Duration, left int) {
+	rx.After(w.ctx, delay, func() {
+		w.dropMu.Lock()
+		active := w.pendingDrop == dest && w.dropGen == gen
+		w.dropMu.Unlock()
+		if !active {
+			return
+		}
+		if addressAt(w.rc.Location(rx.Untracked())) != dest {
+			w.dropMu.Lock()
+			if w.dropGen == gen {
+				w.pendingDrop = ""
+				w.dropGen++
+			}
+			w.dropMu.Unlock()
+			return
+		}
+		if !w.rt.Unsaved() {
+			w.dropMu.Lock()
+			if w.pendingDrop != dest || w.dropGen != gen {
+				w.dropMu.Unlock()
+				return
+			}
+			w.pendingDrop = ""
+			w.dropGen++
+			w.dropMu.Unlock()
+			stepBack(w.rc)
+			return
+		}
+		if left > 0 {
+			w.scheduleDropDup(dest, gen, 16*time.Millisecond, left-1)
+			return
+		}
+		w.dropMu.Lock()
+		if w.dropGen == gen {
+			w.pendingDrop = ""
+			w.dropGen++
+		}
+		w.dropMu.Unlock()
+	})
 }
 
 // backToRecord returns from a form drawer to the reading drawer it was opened from, if any.

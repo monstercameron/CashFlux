@@ -123,3 +123,83 @@ func TestWayBackAfterStayKeepsReadingDrawer(t *testing.T) {
 		t.Errorf("asked %d times, want 2 (Stay then Leave)", asked)
 	}
 }
+
+// TestWayBackDelayedUnmountDropsDuplicateEntry pins F9: when the form drawer stays mounted past
+// tick 0 while the reading drawer reloads asynchronously (as in real wasm), WayBack must still
+// drop the duplicate reading-drawer history slot once the form becomes clean and unmounts.
+func TestWayBackDelayedUnmountDropsDuplicateEntry(t *testing.T) {
+	backCallsWhileDirty := 0
+	backCallsClean := 0
+	var rt *Runtime
+	prevStepBack := stepBack
+	stepBack = func(rc *router.Context) {
+		if rt != nil && rt.Unsaved() {
+			backCallsWhileDirty++
+		} else {
+			backCallsClean++
+		}
+		rc.Back()
+	}
+	t.Cleanup(func() { stepBack = prevStepBack })
+	prevGuard := guardDirty
+	guardDirty = func(ctx context.Context, isDirty rx.Getter[bool], opts ...router.DirtyLeaveOptions) func() {
+		opt := opts[0]
+		opt.Confirm = func(string) bool { return true }
+		return router.GuardDirty(ctx, isDirty, opt)
+	}
+	t.Cleanup(func() { guardDirty = prevGuard })
+
+	ctx, owner := rx.NewRootContext(t.Context())
+	defer owner.Dispose()
+	rt = &Runtime{Commits: rx.New(uint64(0))}
+	ctx = Provide(ctx, rt)
+	mux := router.New()
+	mux.Handle("/budgets", func(context.Context, *router.Context) h.Node { return h.Div() })
+	rc := mux.Bind(ctx, "/budgets", nil)
+	ctx = router.WithContext(ctx, rc)
+	kind := func(q url.Values) DrawerKind {
+		switch {
+		case q.Get("edit") != "":
+			return FormDrawer
+		case q.Get("open") != "":
+			return ReadingDrawer
+		default:
+			return NoDrawer
+		}
+	}
+	wb := NewWayBack(ctx, rc, kind)
+	rc.Navigate("/budgets?open=food", router.WithScroll(false))
+	rc.Navigate("/budgets?edit=food", router.WithScroll(false))
+	rx.Flush(ctx)
+
+	formCtx, formOwner := rx.NewRootContext(ctx)
+	dirty := rx.New(true)
+	GuardDirty(formCtx, dirty.Get)
+
+	if !wb.Go() {
+		t.Fatal("Go() returned false")
+	}
+	if backCallsWhileDirty != 0 {
+		t.Fatalf("WayBack called Back %d time(s) while dirty", backCallsWhileDirty)
+	}
+	// Tick 0 fires while the form is still mounted and dirty (async drawer reload in wasm).
+	time.Sleep(15 * time.Millisecond)
+	rx.Flush(ctx)
+	if backCallsWhileDirty != 0 {
+		t.Fatalf("WayBack called Back %d time(s) before unmount", backCallsWhileDirty)
+	}
+	// Now the async reload completes and unmounts the form drawer.
+	dirty.Set(false)
+	formOwner.Dispose()
+	rx.Flush(ctx)
+	time.Sleep(50 * time.Millisecond)
+	rx.Flush(ctx)
+	if backCallsClean != 1 {
+		t.Fatalf("expected 1 clean Back() to drop duplicate entry after delayed unmount, got %d", backCallsClean)
+	}
+	rc.Back()
+	rx.Flush(ctx)
+	if got := rc.PeekQuery("open"); got != "" {
+		t.Errorf("after one Back from reading drawer, open=%q, want empty (list)", got)
+	}
+}
