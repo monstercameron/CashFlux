@@ -139,6 +139,8 @@ func TestAnswer(t *testing.T) {
 	mine.OwnerID, mine.Scope = "ana", domain.ScopeIndividual
 	theirs := savings()
 	theirs.OwnerID, theirs.Scope = "ben", domain.ScopeIndividual
+	mineOverdrawn := asset("bills", "Bills Account", domain.TypeChecking, -85_00)
+	mineOverdrawn.OwnerID, mineOverdrawn.Scope = "ana", domain.ScopeIndividual
 	for _, tc := range []struct {
 		name, address string
 		list          []domain.Account
@@ -152,6 +154,10 @@ func TestAnswer(t *testing.T) {
 		{"only property", "/accounts", []domain.Account{house}, "Your accounts hold $350,000."},
 		{"only debts", "/accounts", []domain.Account{sapphire()}, "You owe $612.40."},
 		{"one member", "/accounts?member=ana", []domain.Account{mine, theirs}, "Ana has $2,431.18 in cash and savings."},
+		{"overdrawn, cash of one member", "/accounts?member=ana", []domain.Account{mineOverdrawn, mine, theirs},
+			"Bills Account is overdrawn by $85. Ana has $2,431.18 in cash and savings elsewhere."},
+		{"overdrawn, cash that is shared", "/accounts?member=ana", []domain.Account{mineOverdrawn, checking()},
+			"Bills Account is overdrawn by $85. Ana and the household have $2,431.18 in cash and savings elsewhere."},
 		{"a member without accounts", "/accounts?member=ben", []domain.Account{mine}, "Ben has no accounts yet"},
 		{"no accounts", "/accounts", nil, "Start with the account you use most"},
 	} {

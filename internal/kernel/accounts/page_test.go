@@ -287,6 +287,46 @@ func TestOpeningPicksWhatToSay(t *testing.T) {
 	}
 }
 
+// The answer about one member speaks of the household as soon as shared money is in a figure that it names.
+func TestTheAnswerKnowsWhetherItsFiguresAreShared(t *testing.T) {
+	hers := func(a domain.Account) domain.Account {
+		a.OwnerID, a.Scope = "ana", domain.ScopeIndividual
+		return a
+	}
+	wallet, fund := asset("wallet", "Wallet", domain.TypeCash), asset("fund", "Fund", domain.TypeInvestment)
+	card := debt("card", "Card", domain.TypeCreditCard, domain.LiabilityPositiveOwed)
+	red := hers(in("USD", asset("red", "Red", domain.TypeChecking), -30_00))
+	for _, tt := range []struct {
+		name     string
+		accounts []domain.Account
+		want     accounts.Case
+		shared   bool
+	}{
+		{"her cash", []domain.Account{hers(wallet), fund}, accounts.CashOnly, false},
+		{"shared cash", []domain.Account{wallet}, accounts.CashOnly, true},
+		{"her cash and a shared card", []domain.Account{hers(wallet), card}, accounts.CashAndCards, true},
+		{"her fund", []domain.Account{hers(fund)}, accounts.OnlyOwned, false},
+		{"a shared fund", []domain.Account{fund}, accounts.OnlyOwned, true},
+		{"her debt", []domain.Account{hers(card)}, accounts.OnlyOwed, false},
+		{"a shared debt", []domain.Account{card}, accounts.OnlyOwed, true},
+		{"overdrawn, and the cash elsewhere is hers", []domain.Account{red, hers(wallet), card}, accounts.OneOverdrawn, false},
+		{"overdrawn, and the cash elsewhere is shared", []domain.Account{red, wallet}, accounts.OneOverdrawn, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := kerneltest.New(t)
+			kerneltest.Seed(t, f, kernel.Members, domain.Member{ID: "ana", Name: "Ana"})
+			kerneltest.Seed(t, f, kernel.Accounts, tt.accounts...)
+			api := accounts.New(f.Kernel)
+			if got := page(t, api, accounts.View{MemberID: "ana"}).Opening; got.Case != tt.want || got.IncludesShared != tt.shared {
+				t.Errorf("case %q, shared %t, want %q, %t", got.Case, got.IncludesShared, tt.want, tt.shared)
+			}
+			if page(t, api, accounts.View{}).Opening.IncludesShared {
+				t.Error("the answer about everybody speaks of the household too")
+			}
+		})
+	}
+}
+
 func whole(minor int64) kernel.Total { return kernel.Total{Amount: usd(minor)} }
 
 func without(currency string) kernel.Total {

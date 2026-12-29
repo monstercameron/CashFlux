@@ -66,7 +66,7 @@ func standing(ctx context.Context, s sheet) (answer []design.Sentence, missing [
 		answer = append(answer, design.Say("web.accounts.answer.overdrawn",
 			design.Word("account", o.Account), design.Figure("amount", design.AmountText(o.Short), design.Bad)))
 		if o.Cash.Amount.IsPositive() {
-			answer = append(answer, design.Say("web.accounts.answer.elsewhere", design.Word("cash", design.AmountText(o.Cash.Amount))))
+			say("elsewhere", design.Word("cash", design.AmountText(o.Cash.Amount)))
 		}
 		return answer, o.Cash.Missing
 	case accounts.CashAndCards:

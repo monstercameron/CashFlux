@@ -61,6 +61,7 @@
 		"web.accounts.answer.doubt.only": "Falta confirmar el saldo, así que el importe real puede ser otro.",
 		"web.accounts.answer.elsewhere": "Tienes {cash} en efectivo y ahorros en otras cuentas.",
 		"web.accounts.answer.elsewhere.member": "{member} tiene {cash} en efectivo y ahorros en otras cuentas.",
+		"web.accounts.answer.elsewhere.member.shared": "{member} y el hogar tienen {cash} en efectivo y ahorros en otras cuentas.",
 		"web.accounts.answer.noRate": "Añade un tipo de cambio para {currencies} y verás lo que tienes.",
 		"web.accounts.answer.overdrawn": "{account} está en descubierto por {amount}.",
 		"web.accounts.answer.owed": "Debes {amount}.",

@@ -431,7 +431,7 @@ func (b *books) opening(inUse []domain.Account, concerns []Concern, forMember bo
 
 func sharedInFigure(c Case, cash, cards, owned, owes bool) bool {
 	switch c {
-	case CashOnly:
+	case CashOnly, OneOverdrawn:
 		return cash
 	case CashAndCards:
 		return cash || cards
