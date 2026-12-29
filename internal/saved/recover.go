@@ -146,6 +146,7 @@ func (s Snapshot) lacks(reached string, anchored bool, claimed map[string]bool) 
 
 // Recovered is Recover, which also says whether something may be missing.
 func (s Snapshot) Recovered() (Recovered, error) {
+	s = s.checked()
 	checkpoint := s.Values[DatasetKey]
 	data, parsed, err := s.checkpoint(checkpoint)
 	repair, live := s.Errors[DatasetKey] != nil || s.Errors[GenerationKey] != nil, true
