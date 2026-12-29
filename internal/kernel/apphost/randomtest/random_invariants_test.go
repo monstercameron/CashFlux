@@ -1212,7 +1212,7 @@ func sameEveryday(home *dashboard.Budgets, pool *budgets.Pool) error {
 	if !home.Everyday || home.Total != want {
 		return fmt.Errorf("with flex Home counts %d budgets (everyday %v), want %d for %+v", home.Total, home.Everyday, want, pool)
 	}
-	states := map[budgets.Standing]string{budgets.OverLimit: "over", budgets.NearlyUsed: "near", budgets.UsedUp: "near"}
+	states := map[budgets.Standing]string{budgets.OverLimit: "over", budgets.ShortForBills: "near", budgets.HeadingOver: "near", budgets.NearlyUsed: "near"}
 	for _, row := range home.Rows {
 		if row.ID != budgets.EverydayID || row.Spent != pool.Spent || row.Limit != pool.Target || row.Percent != pool.Percent ||
 			string(row.State) != cmp.Or(states[pool.Standing], "ok") {

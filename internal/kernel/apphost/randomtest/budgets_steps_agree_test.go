@@ -37,7 +37,7 @@ func onPage(p budgets.Page) judged {
 		switch p.Pool.Standing {
 		case budgets.OverLimit:
 			out.over[budgets.EverydayID] = p.Pool.By
-		case budgets.NearlyUsed, budgets.UsedUp: // used to the cent is near the limit, as with any budget
+		case budgets.ShortForBills, budgets.HeadingOver, budgets.NearlyUsed:
 			out.near = append(out.near, budgets.EverydayID)
 		}
 		return out
@@ -48,9 +48,9 @@ func onPage(p budgets.Page) judged {
 		}
 		out.known++
 		switch {
-		case l.State == budgets.Over:
+		case l.Standing == budgets.OverLimit:
 			out.over[l.ID] = l.By
-		case l.State == budgets.Near:
+		case l.Group() == budgets.NeedsLook:
 			out.near = append(out.near, l.ID)
 		}
 	}
@@ -122,7 +122,7 @@ func (h *stepHome) inYear(page budgets.Page, member string) {
 }
 
 func (h *stepHome) home(want judged, member string) {
-	view := dashboard.View{MemberID: member, Tiles: map[string]widgetcfg.Config{dashboard.TileBudgets: {"rows": "20"}}}
+	view := dashboard.View{MemberID: member, Tiles: map[string]widgetcfg.Config{dashboard.TileBudgets: {"count": "10"}}}
 	page, err := dashboard.New(h.f.Kernel).Page(h.t.Context(), view)
 	h.must(kernel.Receipt{}, err)
 	tile := page.Tiles.Budgets
@@ -136,6 +136,9 @@ func (h *stepHome) home(want judged, member string) {
 		}
 	}
 	slices.Sort(got.near)
+	if tile.Over != len(want.over) || tile.Look != len(want.near) {
+		h.fail("Home counts for %q say %d over and %d look, and the page of budgets %d over and %d look", member, tile.Over, tile.Look, len(want.over), len(want.near))
+	}
 	h.alike(fmt.Sprintf("Home for %q", member), got, want)
 }
 
