@@ -4,6 +4,10 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Transactions, pass 1: looked at, repairs begun
+
+Four of five agents have looked and changed nothing: 39 different faults, 24 of them ordinary, one of them wrong money, and that one on Events: a purchase of $100 counted in full although $30 of it had come back. Events, its plan, its course and the choice of payments now all take their amounts from `internal/counted`, as Transactions does. Still adding up by themselves: the figures of events for formulas and workflows (`internal/engineenv/eventvars.go`); and `Events.lean` does not know left-out or later entries yet.
+
 ## 2026-12-29: The last look at Accounts by the taste agent
 
 It may close. The six points left were repaired by Gemini Helium from the written report alone, the first time one agent looked and another repaired. One of them, a message after a form was given up, did not happen in two tries and was left. That a debt is in somebody's favor is now said by the kernel areas, not worked out by the pages.
