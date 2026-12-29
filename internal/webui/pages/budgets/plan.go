@@ -116,8 +116,12 @@ func (p *plan) planRows(ctx context.Context, page budgets.Page) []design.Row {
 // compares with the income. Wide windows place them side by side; phones put the plan first.
 func (p *plan) around(_ context.Context, page rx.Getter[budgets.Page]) h.Node {
 	some := func(t *rx.Track) bool { now := page(t); return len(now.Untracked) > 0 || !now.Unbudgeted.Complete() }
-	// Without a budget there is no plan to compare with the income, unless money is set aside already.
-	planned := func(t *rx.Track) bool { return !p.bare(t) || !page(t).Saved.Amount.IsZero() }
+	// Without a budget there is no plan to compare with the income, unless money is set aside already
+	// or every dollar is being planned.
+	planned := func(t *rx.Track) bool {
+		now := page(t)
+		return !p.bare(t) || !now.Saved.Amount.IsZero() || now.Method == budgets.ZeroBased
+	}
 	planCard := func(ctx context.Context) h.Node { return p.panel(ctx, page) }
 	unbudgeted := func(ctx context.Context) h.Node { return p.unbudgeted(ctx, page) }
 	return h.IfElse(some, func(ctx context.Context) h.Node {

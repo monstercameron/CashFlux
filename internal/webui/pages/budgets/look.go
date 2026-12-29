@@ -173,6 +173,21 @@ func (p *plan) backTo(id string) func() {
 }
 
 func (p *plan) close() {
+	from := p.planFrom
+	p.planFrom = ""
+	if at := p.asked(rx.Untracked()).panel; at.verb == openVerb && at.id == planID && from != "" {
+		if u, err := url.Parse(from); err == nil && drawerKind(u.Query()) == design.NoDrawer {
+			p.rc.Back()
+			return
+		} else if err == nil {
+			q := u.Query()
+			for _, key := range append([]string{categoryKey, startKey, byKey}, verbs...) {
+				q.Del(key)
+			}
+			p.rc.Navigate(strings.TrimSuffix(u.Path+"?"+q.Encode(), "?"), router.WithReplace(), router.WithScroll(false))
+			return
+		}
+	}
 	design.CloseDrawer(p.rc, append([]string{categoryKey, startKey, byKey}, verbs...)...)
 }
 
@@ -192,6 +207,8 @@ func (p *plan) leave(words url.Values, how ...router.NavOption) {
 
 // planFor opens the plan of another month.
 func (p *plan) planFor(month time.Time) {
+	at := p.rc.Location(rx.Untracked())
+	p.planFrom = strings.TrimSuffix(at.Path+"?"+at.RawQuery, "?")
 	p.rc.Navigate(p.elsewhere("month", month.Format("2006-01"), openVerb, planID), router.WithScroll(false))
 }
 

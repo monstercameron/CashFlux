@@ -20,8 +20,22 @@ import (
 
 // answer says what is left and what went over. Without budgets the empty view speaks for it.
 func (p *plan) answer(ctx context.Context, page budgets.Page) *design.Opening {
-	if page.Opening.Case == "" || page.Opening.Case == budgets.NoBudgets {
+	if page.Opening.Case == "" {
 		return nil
+	}
+	if page.Opening.Case == budgets.NoBudgets {
+		if page.Method != budgets.ZeroBased {
+			return nil
+		}
+		note := unplanned(page)
+		if len(note) == 0 {
+			return nil
+		}
+		out := &design.Opening{Answer: slices.Concat(note, partial(ctx, page))}
+		if page.CanEdit {
+			out.Links = append(out.Links, p.nextSteps(page)...)
+		}
+		return out
 	}
 	out := &design.Opening{Answer: slices.Concat(standing(ctx, page), partial(ctx, page), unplanned(page))}
 	if page.Method == budgets.ZeroBased {

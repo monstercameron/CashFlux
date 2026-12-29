@@ -39,7 +39,9 @@ type plan struct {
 	do     *design.Command
 	// wayBack leads from a form to the drawer it was opened from.
 	wayBack *design.WayBack
-	wide    rx.Getter[bool]
+	// planFrom is the address before Plan <next month> changed ?month=.
+	planFrom string
+	wide     rx.Getter[bool]
 }
 
 // Page returns the page on the budgets area.
@@ -92,7 +94,7 @@ func (p *plan) monthly(t *rx.Track) []widgets.MenuEntry {
 		return widgets.MenuEntry{ID: id, Label: label, OnSelect: func() { p.open(panel{verb: openVerb, id: id}) }}
 	}
 	rules := entry(rulesID, kit.Msg("web.budgets.more.rules"))
-	if page.Pool != nil {
+	if page.Pool != nil || len(page.Budgets) == 0 {
 		return []widgets.MenuEntry{rules}
 	}
 	planning := entry(planID, kit.Msg("web.budgets.next.title", i18n.Str("month", design.Month(next))))
