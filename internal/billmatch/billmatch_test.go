@@ -109,6 +109,19 @@ func TestAutoMatchesSkipsAlreadyMatched(t *testing.T) {
 	}
 }
 
+func TestAutoMatchesRefusedStaysOffWholeBill(t *testing.T) {
+	occs := []Occurrence{
+		{RecurringID: "yoga", DueDate: d(2026, 1, 10), Payee: "Yoga", AmountMinor: 4000, Currency: "USD"},
+		{RecurringID: "yoga", DueDate: d(2026, 1, 17), Payee: "Yoga", AmountMinor: 4000, Currency: "USD", NotTxnIDs: []string{"t1"}},
+		{RecurringID: "other", DueDate: d(2026, 1, 10), Payee: "Yoga", AmountMinor: 4000, Currency: "USD"},
+	}
+	txns := []Txn{{ID: "t1", Date: d(2026, 1, 13), Payee: "Yoga", AmountMinor: -4000, Currency: "USD"}}
+	got := AutoMatches(occs, txns, nil)
+	if len(got) != 1 || got[0].RecurringID != "other" || got[0].TxnID != "t1" {
+		t.Fatalf("got %+v, want only other->t1", got)
+	}
+}
+
 func TestKeyMatchesDomainFormat(t *testing.T) {
 	if got := Key("r1", time.Date(2026, 3, 1, 13, 0, 0, 0, time.UTC)); got != "r1|2026-03-01" {
 		t.Fatalf("Key = %q", got)

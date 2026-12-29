@@ -275,6 +275,7 @@ func AutoMatches(occs []Occurrence, txns []Txn, alreadyMatched map[string]string
 	}
 
 	// Build the candidate lists for the still-open occurrences.
+	refused := refusedFor(occs)
 	type occCands struct {
 		occ   Occurrence
 		cands []Txn
@@ -284,7 +285,9 @@ func AutoMatches(occs []Occurrence, txns []Txn, alreadyMatched map[string]string
 		if _, done := alreadyMatched[Key(occ.RecurringID, occ.DueDate)]; done {
 			continue
 		}
-		cands := Candidates(occ, txns, consumed)
+		cands := slices.DeleteFunc(Candidates(occ, txns, consumed), func(c Txn) bool {
+			return refused[occ.RecurringID][c.ID]
+		})
 		if len(cands) > 0 {
 			open = append(open, occCands{occ: occ, cands: cands})
 		}

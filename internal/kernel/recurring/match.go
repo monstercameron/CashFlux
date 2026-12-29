@@ -6,7 +6,6 @@ import (
 	"cmp"
 	"context"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/billmatch"
@@ -241,7 +240,7 @@ func openDates(tx *kernel.Tx, known dates, names *payeealias.Resolver, items []d
 			occurrence := billmatch.Occurrence{RecurringID: item.ID, DueDate: due, Day: p.Day, Payee: names.Resolve(item.Label),
 				CategoryID: item.CategoryID, AmountMinor: size.Amount, Currency: size.Currency, State: state, Apart: paysFollowedDebt(item, accounts), DebtID: debt.ID}
 			for _, pair := range refused {
-				if transactionID, ok := strings.CutPrefix(pair, billmatch.Key(item.ID, due)+"|"); ok {
+				if transactionID, ok := billmatch.RefusedTxn(pair, item.ID); ok {
 					occurrence.NotTxnIDs = append(occurrence.NotTxnIDs, transactionID)
 				}
 			}
