@@ -219,12 +219,12 @@ func TestAnAmountIsNotRelabelledForAnotherAccount(t *testing.T) {
 		Account string
 		Amount  *money.Money
 	}
-	var saved []entry
+	saved := make(chan entry, 2) // saving has a goroutine of its own
 	codes := map[string]string{"checking": "USD", "savings": "USD", "berlin": "EUR", "tokyo": "JPY"}
 	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
 		return design.Editor(ctx, design.EditorOpts[entry]{
 			Close: func() {}, Save: func(_ context.Context, e entry) (kernel.Receipt, error) {
-				saved = append(saved, e)
+				saved <- e
 				return kernel.Receipt{}, nil
 			},
 			Fields: func(m *validate.TypedForm[entry]) []widgets.FormField[entry] {
@@ -261,8 +261,8 @@ func TestAnAmountIsNotRelabelledForAnotherAccount(t *testing.T) {
 	}
 	s.Press("button", "Save changes")
 	s.WaitFor("it to be saved", func() bool { return len(saved) > 0 })
-	if len(saved) != 1 || *saved[0].Amount != money.New(5260, "EUR") {
-		t.Errorf("saved %+v", saved)
+	if got := <-saved; *got.Amount != money.New(5260, "EUR") || len(saved) != 0 {
+		t.Errorf("saved %v, and %d more", got.Amount, len(saved))
 	}
 }
 
