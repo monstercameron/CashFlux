@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -60,7 +61,7 @@ func buildPage(r kernel.Reader, today time.Time) (Page, error) {
 		return Page{}, err
 	}
 	day := dateutil.CalendarDayUTC(today)
-	counter := newCounter(transactions, links, rates, day)
+	counter := kernelread.Counter(transactions, links, rates, day)
 	tallies, err := tallyEvents(events, transactions, categories, links, counter, rates, day)
 	if err != nil {
 		return Page{}, err

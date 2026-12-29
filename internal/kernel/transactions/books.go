@@ -162,46 +162,10 @@ func (b *books) eachTxn(fn func(*domain.Transaction) error) error {
 	return kernel.EachRef(b.r, kernel.Transactions, fn)
 }
 
-func buildCounter(r kernel.Reader, today time.Time) (counted.Counter, error) {
-	links, err := kernel.List(r, kernel.TxnLinks)
-	if err != nil {
-		return counted.Counter{}, err
-	}
-	settings, err := kernel.Settings(r)
-	if err != nil {
-		return counted.Counter{}, err
-	}
-	var need map[string]bool
-	for _, link := range links {
-		if link.Kind != domain.TxnLinkRefundPair {
-			continue
-		}
-		for _, id := range link.TxnIDs {
-			if need == nil {
-				need = make(map[string]bool, 16)
-			}
-			need[id] = true
-		}
-	}
-	var linked []domain.Transaction
-	if len(need) > 0 {
-		linked = make([]domain.Transaction, 0, len(need))
-		if err := kernel.Each(r, kernel.Transactions, func(t domain.Transaction) error {
-			if need[t.ID] {
-				linked = append(linked, t)
-			}
-			return nil
-		}); err != nil {
-			return counted.Counter{}, err
-		}
-	}
-	return counted.NewAsOf(linked, links, kernelread.Rates(settings), today), nil
-}
-
 func (b *books) counterOf() (counted.Counter, error) {
 	if !b.hasCounter {
 		c, err := kernel.Cached(b.r, "transactions.counter", b.today.Format(time.DateOnly), counterDeps, cloneCounter, func() (counted.Counter, error) {
-			return buildCounter(b.r, b.today)
+			return kernelread.ReadCounter(b.r, b.today)
 		})
 		if err != nil {
 			return counted.Counter{}, err

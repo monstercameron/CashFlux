@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/payeealias"
 )
@@ -71,40 +72,13 @@ func readBooks(r kernel.Reader, today time.Time) (*books, error) {
 		return nil, err
 	}
 	b.taken, b.left = members(b.links, domain.TxnLinkEventTxn), members(b.links, domain.TxnLinkNotInEvent)
-	b.counter = newCounter(b.transactions, b.links, b.rates, b.today)
+	b.counter = kernelread.Counter(b.transactions, b.links, b.rates, b.today)
 	aliases, err := kernel.List(r, kernel.PayeeAliases)
 	if err != nil {
 		return nil, err
 	}
 	b.names = payeealias.NewResolver(aliases)
 	return b, nil
-}
-
-// newCounter builds a counted.Counter as of today using only transactions named by refund pairs,
-// matching how Transactions counts an event.
-func newCounter(all []domain.Transaction, links []domain.TxnLink, rates currency.Rates, today time.Time) counted.Counter {
-	var need map[string]bool
-	for _, link := range links {
-		if link.Kind != domain.TxnLinkRefundPair {
-			continue
-		}
-		for _, id := range link.TxnIDs {
-			if need == nil {
-				need = make(map[string]bool, 16)
-			}
-			need[id] = true
-		}
-	}
-	var linked []domain.Transaction
-	if len(need) > 0 {
-		linked = make([]domain.Transaction, 0, len(need))
-		for i := range all {
-			if need[all[i].ID] {
-				linked = append(linked, all[i])
-			}
-		}
-	}
-	return counted.NewAsOf(linked, links, rates, today)
 }
 
 func isLater(t domain.Transaction, today time.Time) bool {

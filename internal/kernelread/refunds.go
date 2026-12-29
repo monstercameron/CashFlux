@@ -4,12 +4,73 @@ package kernelread
 
 import (
 	"slices"
+	"time"
 
+	"github.com/monstercameron/CashFlux/internal/counted"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/txnlinks"
 )
+
+func refundPairIDs(links []domain.TxnLink) map[string]bool {
+	var need map[string]bool
+	for _, link := range links {
+		if link.Kind != domain.TxnLinkRefundPair {
+			continue
+		}
+		for _, id := range link.TxnIDs {
+			if need == nil {
+				need = make(map[string]bool, 16)
+			}
+			need[id] = true
+		}
+	}
+	return need
+}
+
+// Counter builds a counted.Counter as of today using only transactions named by refund pairs.
+func Counter(all []domain.Transaction, links []domain.TxnLink, rates currency.Rates, today time.Time) counted.Counter {
+	need := refundPairIDs(links)
+	var linked []domain.Transaction
+	if len(need) > 0 {
+		linked = make([]domain.Transaction, 0, len(need))
+		for i := range all {
+			if need[all[i].ID] {
+				linked = append(linked, all[i])
+			}
+		}
+	}
+	return counted.NewAsOf(linked, links, rates, today)
+}
+
+// ReadCounter reads links, settings and only the transactions named by refund pairs from r,
+// returning a counted.Counter as of today.
+func ReadCounter(r kernel.Reader, today time.Time) (counted.Counter, error) {
+	links, err := kernel.List(r, kernel.TxnLinks)
+	if err != nil {
+		return counted.Counter{}, err
+	}
+	settings, err := kernel.Settings(r)
+	if err != nil {
+		return counted.Counter{}, err
+	}
+	need := refundPairIDs(links)
+	var linked []domain.Transaction
+	if len(need) > 0 {
+		linked = make([]domain.Transaction, 0, len(need))
+		if err := kernel.Each(r, kernel.Transactions, func(t domain.Transaction) error {
+			if need[t.ID] {
+				linked = append(linked, t)
+			}
+			return nil
+		}); err != nil {
+			return counted.Counter{}, err
+		}
+	}
+	return counted.NewAsOf(linked, links, Rates(settings), today), nil
+}
 
 // RefundBack returns what the refund of a link takes off its purchase, beside the other refunds of the two payments.
 // links are all of the household.

@@ -315,7 +315,7 @@ func (b *books) paidBook() (*paidBook, error) {
 			if err := b.touchPayeeAliases(); err != nil {
 				return nil, err
 			}
-			counter, err := buildCounter(b.r, b.today)
+			counter, err := kernelread.ReadCounter(b.r, b.today)
 			if err != nil {
 				return nil, err
 			}
