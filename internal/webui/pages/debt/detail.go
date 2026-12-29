@@ -111,17 +111,17 @@ func (d *debts) drawer(ctx context.Context) h.Node {
 
 // shape is what the drawer is built for. Texts change in place, buttons do not.
 type shape struct {
-	state         debt.State
-	reason        debt.Reason
-	edit, canPlan bool
-	loan, card    bool
-	hasBill       bool
-	trying        bool
-	view          string
+	state                 debt.State
+	reason                debt.Reason
+	edit, canPay, canPlan bool
+	loan, card            bool
+	hasBill               bool
+	trying                bool
+	view                  string
 }
 
 func shapeOf(now debt.Detail, trying bool, view string) shape {
-	return shape{state: now.State, reason: now.Reason, edit: now.CanEdit, canPlan: now.CanPlan, loan: now.IsLoan, card: now.IsCard, hasBill: now.HasBill, trying: trying, view: view}
+	return shape{state: now.State, reason: now.Reason, edit: now.CanEdit, canPay: now.CanPay, canPlan: now.CanPlan, loan: now.IsLoan, card: now.IsCard, hasBill: now.HasBill, trying: trying, view: view}
 }
 
 func (d *debts) record(ctx context.Context, do *design.Command, now rx.Getter[debt.Detail], trying bool, view string, close func()) h.Node {
@@ -147,7 +147,7 @@ func (d *debts) record(ctx context.Context, do *design.Command, now rx.Getter[de
 	}
 	in := is.State == debt.InPlan || is.State == debt.Endless
 	// The payments of a plan that is only tried are not to be made yet.
-	if is.CanEdit && in && !trying {
+	if is.CanPay && in && !trying {
 		o.Main = &widgets.Action{ID: "pay-one", Label: kit.Msg("web.debt.pay"), OnClick: func() { d.rc.Navigate(payHref(now(rx.Untracked()).Next)) }}
 	}
 	if is.CanPlan && in {

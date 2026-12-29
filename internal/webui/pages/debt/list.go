@@ -125,6 +125,10 @@ func (p *plan) outside(ctx context.Context, page debt.Page, r debt.Row) design.R
 	case debt.ExchangeMissing:
 		action.Href = ratesHref
 	case debt.Overdrawn:
+		if !page.CanMove {
+			action.Label, action.Href = kit.Msg("web.debt.one.transactions"), transactionsHref(r.AccountID)
+			break
+		}
 		var owed money.Money
 		if r.Owed != nil {
 			owed = *r.Owed

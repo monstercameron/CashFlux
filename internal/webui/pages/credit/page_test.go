@@ -383,3 +383,15 @@ func (s slowAPI) Page(ctx context.Context, v credit.View) (credit.Page, error) {
 	<-s.wait
 	return s.API.Page(ctx, v)
 }
+
+func TestCreditHidesPayWithoutFundingAccount(t *testing.T) {
+	s := open(t, changed(t, "", func(p *credit.Page) {
+		p.CanEdit, p.CanPay = true, false
+	}), "")
+	s.WaitFor("cards loaded", has(s, "Sapphire Card"))
+	for _, el := range s.QueryAll("a, button") {
+		if el.Text() == "Pay" || el.Text() == "Record payment" {
+			t.Errorf("Cards must not offer %q when CanEdit=true and CanPay=false", el.Text())
+		}
+	}
+}

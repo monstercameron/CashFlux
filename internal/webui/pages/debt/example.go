@@ -100,7 +100,7 @@ func (e *example) Page(_ context.Context, view debt.View) (debt.Page, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	extra, by := e.wanted(view)
-	page := debt.Page{Today: e.today, CanEdit: true, Trying: extra != e.extra || by != e.by}
+	page := debt.Page{Today: e.today, CanEdit: true, CanPay: true, CanMove: true, Trying: extra != e.extra || by != e.by}
 	page.Planned.Total.Amount, page.Outside.Total.Amount = usd(0), usd(0)
 	in, how := e.inPlan(by), pay(e.inPlan(by), extra, true)
 	for _, r := range in {
@@ -205,7 +205,7 @@ func (e *example) Detail(_ context.Context, accountID string, view debt.View) (d
 		if r.id != accountID {
 			continue
 		}
-		out := debt.Detail{Row: e.row(r, how), Today: e.today, State: debt.OutOfPlan, CanEdit: true, CanPlan: r.kind != "" && r.out != debt.LeftOut, IsLoan: r.kind == loan, IsCard: r.kind == card}
+		out := debt.Detail{Row: e.row(r, how), Today: e.today, State: debt.OutOfPlan, CanEdit: true, CanPay: true, CanPlan: r.kind != "" && r.out != debt.LeftOut, IsLoan: r.kind == loan, IsCard: r.kind == card}
 		if r.minimum > 0 {
 			minimum := r.amount(r.minimum)
 			out.Minimum = &minimum

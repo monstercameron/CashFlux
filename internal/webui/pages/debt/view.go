@@ -97,7 +97,7 @@ func (d *debts) plan(ctx context.Context) h.Node {
 		_ = language(t)
 		// While another plan is tried, keeping it is the one thing to press.
 		now, ok := p.data.Get(t)
-		if ok && now.CanEdit && !now.Trying && now.Answer.Next.AccountID != "" {
+		if ok && now.CanPay && !now.Trying && now.Answer.Next.AccountID != "" {
 			next(payHref(now.Answer.Next))
 		} else {
 			next("")

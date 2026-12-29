@@ -243,3 +243,32 @@ func TestDebtDrawerActionsIncludeTransactionsEditAndBillAndSkipSelfCardLink(t *t
 		t.Errorf("drawer opened from Cards view must not show self-link 'See cards'")
 	}
 }
+
+func TestOneAccountHidesPayAndMoveMoney(t *testing.T) {
+	b := household(t)
+	b.change = func(p *debt.Page) {
+		p.CanPay, p.CanMove = false, false
+	}
+	s := b.open(t, "/debt")
+	says(t, s, "Joint checking")
+	if strings.Contains(s.Text(), "Move money") {
+		t.Errorf("overdrawn row must not offer 'Move money' when !CanMove: %s", s.Text())
+	}
+	if href, _ := s.Find("link", "See transactions for Joint checking").Attr("href"); href != "/transactions?account=checking" {
+		t.Errorf("overdrawn fallback link = %q, want /transactions?account=checking", href)
+	}
+	for _, btn := range s.QueryAll("header button") {
+		if btn.Text() == "Pay" {
+			t.Errorf("header must not offer Pay when !CanPay")
+		}
+	}
+
+	api := detailOverride{books: b, edit: func(d *debt.Detail) { d.CanPay = false }}
+	sd := b.app.Open(t, "/debt", "/debt?open=sapphire", page.Page(api), page.Copy)
+	says(t, sd, "Sapphire Card is paid off in December 2027.")
+	for _, btn := range sd.QueryAll(`[role="dialog"] button`) {
+		if btn.Text() == "Pay" {
+			t.Errorf("drawer must not offer Pay when !CanPay")
+		}
+	}
+}
