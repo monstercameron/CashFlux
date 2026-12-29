@@ -190,7 +190,7 @@
 		"web.accounts.file.unnamed": "Documento sin nombre",
 		"web.accounts.file.until": "Vence {day}",
 		"web.accounts.files": "Documentos",
-		"web.accounts.find": "Buscar una cuenta",
+		"web.accounts.find": "Buscar cuentas",
 		"web.accounts.find.clear": "Borrar la búsqueda",
 		"web.accounts.find.none": "Ninguna cuenta se llama «{text}»",
 		"web.accounts.flow": "Entraron {in} y salieron {out} este mes.",

@@ -27,7 +27,7 @@ var pageCopy = i18n.Catalog{Messages: map[string]string{
 	"web.accounts.view.kind":     "Kind",
 	"web.accounts.view.bank":     "Bank",
 	"web.accounts.view.group":    "My groups",
-	"web.accounts.find":          "Find an account",
+	"web.accounts.find":          "Search accounts",
 	"web.accounts.find.none":     "No account is called “{text}”",
 	"web.accounts.find.clear":    "Clear search",
 	"web.accounts.empty.title":   "Start with the account you use most",

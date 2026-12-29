@@ -73,6 +73,7 @@ var oneWay = []struct {
 	{regexp.MustCompile(`^Save (budget|goal|event|holding|purchase|rule|to-do|tile|figure|workflow|field|group|account|bank)$|^(Budget|Goal|Event|Holding|Purchase|Rule|To-do|Tile|Figure|Workflow|Field|Group|Account|Bank) saved$`), "Save changes and Changes saved, or for a new one Add budget and Budget added", []string{"accounts", "studio"}},
 	{regexp.MustCompile(`^Edit details$|^More options$|^More$`), "Edit, and More choices for the folded part of a form", []string{"accounts", "web.more", "web.table.more"}},
 	{regexp.MustCompile(`[a-z}]’[a-z]`), "a straight apostrophe, as in Everyone's", []string{"web.settings.currency.TOP"}},
+	{regexp.MustCompile(`^(Find|Search) an? [a-z]+$`), "Search accounts: Search, and the things that are searched", []string{"web.menu.search", "web.menu.find"}},
 	{regexp.MustCompile(`^The household's$`), "Everyone's, for what belongs to no single person", nil},
 }
 
