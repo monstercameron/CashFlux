@@ -1115,3 +1115,35 @@ func TestMovingBillRestatesInterestWhenAnchorPaymentChanges(t *testing.T) {
 		"2026-11": 72_126,
 	})
 }
+
+// Regression test (loans_terms seed 213): deleting the earliest payment leaves its unprotected
+// interest share in b.Rows until Follow drops it; allocateForInterest and payments must not let
+// that doomed share hold p.first open and split surviving payments into phantom earlier due months.
+func TestDeletingEarliestPaymentDoesNotLetOrphanedShareHoldFirstDayOpen(t *testing.T) {
+	loan := dueLoan("first-day", 90_000, 150_000, 6.0, 12)
+	p1 := payRow("p1", "first-day", day(2026, 3, 8), 29_166)
+	p2 := payRow("p2", "first-day", day(2026, 4, 20), 20_000)
+	p3 := payRow("p3", "first-day", day(2026, 5, 23), 130_000)
+	rows, _, _ := runPayments(t, loan, nil, nil, p1, p2, p3)
+
+	withoutP1 := make([]domain.Transaction, 0, len(rows))
+	for _, r := range rows {
+		if r.ID != "p1" {
+			withoutP1 = append(withoutP1, r)
+		}
+	}
+	book := NewBook(loan, withoutP1, day(2026, 7, 31))
+	if _, err := book.Follow(InterestPart, []Change{{Before: &p1}}, Scope{}); err != nil {
+		t.Fatalf("Follow after removing p1: %v", err)
+	}
+	// Compare against a fresh loan that only ever had p2 and p3: interest entries must match exactly.
+	_, want, _ := runPayments(t, loan, nil, nil, p2, p3)
+	got := map[string]int64{}
+	prefix := InterestPrefix + "first-day-"
+	for _, r := range book.Rows {
+		if k, ok := strings.CutPrefix(r.ID, prefix); ok && r.Amount.Amount != 0 {
+			got[k] = -r.Amount.Amount
+		}
+	}
+	expectInterestMap(t, got, want)
+}

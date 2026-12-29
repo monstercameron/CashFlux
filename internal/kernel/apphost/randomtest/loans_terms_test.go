@@ -132,8 +132,8 @@ func (h *termsHome) run(steps int) {
 		}
 		_, err = h.h.Kernel.Undo(h.t.Context(), back)
 		h.must(err)
-		if !bytes.Equal(after, h.dump()) {
-			h.t.Fatalf("seed %d: Redo of %s leaves other records", h.seed, h.last)
+		if now := h.dump(); !bytes.Equal(after, now) {
+			h.t.Fatalf("seed %d: Redo of %s leaves other records: %s", h.seed, h.last, difference(after, now))
 		}
 	}
 }

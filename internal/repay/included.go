@@ -288,6 +288,9 @@ func (b *Book) payments(account domain.Account, pays []domain.Transaction) *Paym
 		if row.Date.IsZero() || dateutil.Mistyped(row.Date) {
 			continue
 		}
+		if IsShare(b.Account.ID, row.ID) && !Protected(row) {
+			continue
+		}
 		if at := dateutil.CalendarDayUTC(row.Date); at.Before(p.first) {
 			p.first = at
 		}

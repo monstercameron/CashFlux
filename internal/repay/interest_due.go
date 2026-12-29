@@ -114,6 +114,11 @@ func (b *Book) allocateForInterest(pays []domain.Transaction) (map[time.Time]mon
 		if b.Rows[i].Date.IsZero() || dateutil.Mistyped(b.Rows[i].Date) {
 			continue
 		}
+		// Unprotected app-booked shares follow payments and may be about to be removed when the
+		// earliest payment is deleted; letting them hold p.first open creates phantom due months.
+		if IsShare(b.Account.ID, b.Rows[i].ID) && !Protected(b.Rows[i]) {
+			continue
+		}
 		if at := dateutil.CalendarDayUTC(b.Rows[i].Date); at.Before(p.first) {
 			p.first = at
 		}
