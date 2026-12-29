@@ -53,26 +53,57 @@ func Named(name, text string) i18n.Arg { return i18n.Str(name, Isolated(text)) }
 // A list whose names are isolated already stays as it is, but nothing in it stays open.
 func Isolated(text string) string {
 	const isolate, end = "\u2068", "\u2069"
-	turns := func(r rune) bool {
-		return r >= '\u202a' && r <= '\u202e' || r == '\u2066' || r == '\u2067' ||
-			unicode.In(r, unicode.Hebrew, unicode.Arabic, unicode.Syriac, unicode.Thaana, unicode.Nko)
-	}
-	if !strings.Contains(text, isolate) {
-		if !strings.ContainsFunc(text, turns) {
-			return text
-		}
-		text = isolate + text
-	}
-	open := 0
+	depth, wrap := 0, false
 	for _, r := range text {
 		switch {
 		case r >= '\u2066' && r <= '\u2068':
-			open++
-		case r == '\u2069' && open > 0:
-			open--
+			if depth == 0 && r != '\u2068' {
+				wrap = true
+			}
+			depth++
+		case r == '\u2069':
+			if depth == 0 {
+				wrap = true
+			} else {
+				depth--
+			}
+		case depth == 0 && bidiTurns(r):
+			wrap = true
 		}
 	}
-	return text + strings.Repeat(end, open)
+	if !wrap {
+		if depth == 0 {
+			return text
+		}
+		return text + strings.Repeat(end, depth)
+	}
+	var b strings.Builder
+	b.Grow(len(text) + len(isolate) + len(end))
+	b.WriteString(isolate)
+	depth = 1
+	for _, r := range text {
+		switch {
+		case r >= '\u2066' && r <= '\u2068':
+			depth++
+			b.WriteRune(r)
+		case r == '\u2069':
+			if depth == 1 {
+				b.WriteString(isolate)
+			} else {
+				depth--
+			}
+			b.WriteRune(r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	b.WriteString(strings.Repeat(end, depth))
+	return b.String()
+}
+
+func bidiTurns(r rune) bool {
+	return r == '\u200f' || r == '\u061c' || r >= '\u202a' && r <= '\u202e' || r == '\u2066' || r == '\u2067' ||
+		unicode.In(r, unicode.Hebrew, unicode.Arabic, unicode.Syriac, unicode.Thaana, unicode.Nko)
 }
 
 // Link is a part that leads somewhere, such as "Goals" in "Choose its account on {place}.". href is as in
