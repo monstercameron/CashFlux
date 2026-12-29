@@ -136,16 +136,27 @@ func (a *assigning) run() error {
 	if err != nil {
 		return err
 	}
-	at := 0
+	// Every payment looks at all months up to months[at], so each is read once, and so is over, when the next one begins.
+	at, known, over := 0, make([]shared, 0, len(months)), time.Time{}
 	for _, x := range a.queue {
-		for ; at+1 < len(months); at++ {
-			if begins, err := a.p.begins(months[at+1]); err != nil {
-				return err
-			} else if x.day.Before(begins) {
+		for ; at+1 < len(months); at, over = at+1, (time.Time{}) {
+			if over.IsZero() {
+				if over, err = a.p.begins(months[at+1]); err != nil {
+					return err
+				}
+			}
+			if x.day.Before(over) {
 				break
 			}
 		}
-		if x, err = a.older(months[:at], months[at], x); err == nil && x.own > 0 {
+		for len(known) <= at {
+			m, got, err := a.share(months[len(known)])
+			if err != nil {
+				return err
+			}
+			known = append(known, shared{m, got})
+		}
+		if x, err = a.older(known, x); err == nil && x.own > 0 {
 			err = a.current(months[at], x)
 		}
 		if err != nil {
@@ -210,6 +221,12 @@ func (a *assigning) months(first, last time.Time) ([]time.Time, error) {
 	return out, nil
 }
 
+// shared is a month with what it got until now.
+type shared struct {
+	month
+	got *monthShare
+}
+
 // share is what a month got until now.
 func (a *assigning) share(due time.Time) (month, *monthShare, error) {
 	m, err := a.p.month(due)
@@ -243,23 +260,16 @@ func (a *assigning) toNamed(x piece) error {
 	return a.count(m, got, x, inDays)
 }
 
-// older gives a payment to the months before the one in whose days it came, and returns what is left of it.
-func (a *assigning) older(months []time.Time, current time.Time, x piece) (piece, error) {
-	now, err := a.p.month(current)
-	if err != nil {
-		return x, err
-	}
-	for i, due := range months {
-		m, got, err := a.share(due)
-		if err != nil {
-			return x, err
-		}
-		after, err := a.p.month(a.p.next(due))
-		if err != nil {
-			return x, err
-		}
+// older gives a payment to the months before the one in whose days it came, which is the last of these, and returns what is
+// left of it.
+func (a *assigning) older(months []shared, x piece) (piece, error) {
+	last := len(months) - 1
+	now := months[last].month
+	for i := range last {
+		m, got, after := months[i].month, months[i].got, months[i+1].month
+		var err error
 		lately := false
-		if i == len(months)-1 && x.day.Before(now.first()) {
+		if i == last-1 && x.day.Before(now.first()) {
 			if lately, err = a.wantsLate(m, got, now, x); err != nil {
 				return x, err
 			}
@@ -277,7 +287,7 @@ func (a *assigning) older(months []time.Time, current time.Time, x piece) (piece
 				}
 			}
 			if wants {
-				if x, err = a.fill(due, m, got, k, x); err != nil {
+				if x, err = a.fill(m.due, m, got, k, x); err != nil {
 					return x, err
 				}
 			}
