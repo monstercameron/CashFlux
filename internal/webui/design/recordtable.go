@@ -321,7 +321,11 @@ var (
 	// Under a finger the link of the title covers the cell it is in. In a wide table an amount, a number or a day
 	// stays on one line. Other words may take more, or a very long name would make the table wider than the page.
 	tableCell = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("position: relative; min-width: 0"), css.AttrSel(`[data-short="true"]`, css.Container(abreastList, css.Decls("white-space: nowrap"))))
+		return css.Style(
+			css.Decls("position: relative; min-width: 0"),
+			css.AttrSel(`[data-short="true"]`, css.Container(abreastList, css.Decls("white-space: nowrap"))),
+			css.AttrSel(`[data-short="false"]`, css.Decls("overflow-wrap: anywhere")),
+		)
 	}}
 	factLink = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("border-radius: var(--fw-radius-sm); color: var(--fw-muted); text-decoration: none dotted; text-underline-offset: var(--fw-size-underline-offset)"),

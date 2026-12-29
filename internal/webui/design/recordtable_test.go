@@ -26,3 +26,13 @@ func TestRecordTableRulesWrapBelowAbreastWidth(t *testing.T) {
 		}
 	}
 }
+
+func TestALongNameBreaksInATable(t *testing.T) {
+	var all strings.Builder
+	for _, entry := range tableCell.Sheet().StyleEntries() {
+		all.WriteString(strings.ReplaceAll(entry.CSS, " ", ""))
+	}
+	if got := all.String(); !strings.Contains(got, `[data-short="false"]`) || !strings.Contains(got, "overflow-wrap:anywhere") {
+		t.Errorf("tableCell missing overflow-wrap:anywhere for [data-short=\"false\"]:\n%s", got)
+	}
+}
