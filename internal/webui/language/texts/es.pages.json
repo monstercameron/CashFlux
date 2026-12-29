@@ -124,7 +124,7 @@
 		"web.accounts.check.favor": "A tu favor",
 		"web.accounts.check.favoring": "{amount} a tu favor",
 		"web.accounts.check.field": "Saldo de {account}",
-		"web.accounts.check.had": "{amount}, confirmado {day}",
+		"web.accounts.check.had": "{amount} ahora. Confirmado por última vez {day}.",
 		"web.accounts.check.lately": "Confirmados hace poco ({count})",
 		"web.accounts.check.less": "Son {amount} menos de lo que tenía CashFlux. Se añade una corrección.",
 		"web.accounts.check.less.debt": "Debes {amount} menos de lo que tenía CashFlux. Se añade una corrección.",

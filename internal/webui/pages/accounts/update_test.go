@@ -41,7 +41,7 @@ func TestUpdateOneBalance(t *testing.T) {
 func TestUpdateADebt(t *testing.T) {
 	app, api := household(t, checking(), sapphire())
 	s := open(t, app, api, "/accounts?confirm=sapphire")
-	s.WaitFor("what is owed", has(s, "You owe $612.40, confirmed Mar 16"))
+	s.WaitFor("what is owed", has(s, "You owe $612.40 now. Last confirmed Mar 16."))
 	enter(s, "Balance of Sapphire Card", "700")
 	s.WaitFor("what it does", has(s, "You owe $87.60 more than CashFlux had."))
 	s.Press("button", "Save")
@@ -173,7 +173,7 @@ func TestABalanceThatChangedMeanwhile(t *testing.T) {
 		spend(t, app, "lunch", "checking", -10_00, 18)
 		if shown {
 			app.Tell(t.Context(), "sync.changed")
-			s.WaitFor("the other balance", has(s, "$2,421.18, "))
+			s.WaitFor("the other balance", has(s, "$2,421.18 now."))
 		}
 		s.Press("button", "Save Everyday Checking")
 		s.WaitFor("the warning", has(s, "This changed meanwhile and is now $2,421.18. Save again to use yours."))

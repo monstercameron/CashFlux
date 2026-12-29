@@ -9,7 +9,7 @@ var updateCopy = i18n.Catalog{
 		"web.accounts.check.text":          "Type what your bank shows now.",
 		"web.accounts.check.none":          "Every balance was confirmed lately. You can still change one.",
 		"web.accounts.check.lately":        "Confirmed lately ({count})",
-		"web.accounts.check.had":           "{amount}, confirmed {day}",
+		"web.accounts.check.had":           "{amount} now. Last confirmed {day}.",
 		"web.accounts.check.never":         "{amount}, never confirmed",
 		"web.accounts.check.owing":         "You owe {amount}",
 		"web.accounts.check.favoring":      "{amount} in your favor",

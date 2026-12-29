@@ -55,7 +55,7 @@ func TestATypedAmountOutlivesAChangeElsewhere(t *testing.T) {
 		if _, err := api.ConfirmBalances(t.Context(), "savings"); err != nil {
 			t.Fatal(err)
 		}
-		s.WaitFor("what the other device did", has(s, "$9,310, confirmed today"))
+		s.WaitFor("what the other device did", has(s, "$9,310 now. Last confirmed today."))
 		saves(t, api, s)
 	})
 	t.Run("another currency", func(t *testing.T) {

@@ -271,7 +271,7 @@ func TestEveryAddressOpens(t *testing.T) {
 		"?edit=checking":                      "Starting balance",
 		"?attach=checking":                    "Drop a PDF or a picture here",
 		"?open=confirm":                       "Type what your bank shows now.",
-		"?confirm=checking":                   "$2,431.18, confirmed Mar 16",
+		"?confirm=checking":                   "$2,431.18 now. Last confirmed Mar 16.",
 		"?match=checking":                     "Balance on that day",
 		"?open=transfer&account=checking":     "Everyday Checking ($2,431.18)",
 		"?open=groups":                        "Add group",
