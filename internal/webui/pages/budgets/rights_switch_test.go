@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
 
@@ -73,6 +74,24 @@ func TestRightsFollowThePersonBothWays(t *testing.T) {
 		})
 		s.Press("button", "More")
 		s.WaitFor("More menu opens", has(s, "Plan April 2026", "Finish March 2026", "Change all amounts", "How you budget"))
+	})
+
+	t.Run("empty household hides Add budget on viewer switch", func(t *testing.T) {
+		app := webuitest.New(t)
+		api := budgets.New(app.Fixture.Kernel)
+		s := open(t, app, api, "/budgets")
+		s.WaitFor("empty owner view", has(s, "Decide where your money goes", "Add budget"))
+
+		app.Identity.Become(domain.RoleViewer)
+		app.Tell(t.Context(), "household.use")
+		s.WaitFor("viewer note appears", has(s, "You can look at this page, but not change it."))
+		if strings.Contains(s.Text(), "Add budget") {
+			t.Errorf("viewer still sees Add budget on empty household: %s", s.Text())
+		}
+
+		app.Identity.Become(domain.RoleOwner)
+		app.Tell(t.Context(), "household.use")
+		s.WaitFor("owner Add budget returns", has(s, "Add budget"))
 	})
 
 	t.Run("open budget drawer updates rights live", func(t *testing.T) {

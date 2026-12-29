@@ -26,7 +26,7 @@ import (
 // save up and those without figures. The order is the kernel's.
 func (p *plan) evidence(_ context.Context, page rx.Getter[budgets.Page]) h.Node {
 	none := func(t *rx.Track) bool { return len(page(t).Budgets) == 0 }
-	return h.IfElse(none, p.empty, func(ctx context.Context) h.Node {
+	return h.IfElse(none, func(ctx context.Context) h.Node { return p.empty(ctx, page) }, func(ctx context.Context) h.Node {
 		spending := func(t *rx.Track) bool { return len(bars(ctx, page(t))) > 0 }
 		others := func(t *rx.Track) bool { return len(p.others(ctx, page(t))) > 0 }
 		return stack(ctx,
@@ -42,59 +42,61 @@ func (p *plan) evidence(_ context.Context, page rx.Getter[budgets.Page]) h.Node 
 }
 
 // empty is the page of somebody who has no budgets, or of a member who has none.
-func (p *plan) empty(ctx context.Context) h.Node {
-	page := p.data.Peek()
-	if !page.StartsOn.IsZero() {
-		startsOn, today, from := page.StartsOn, page.Today, page.From
-		layout := design.DayFull
-		if startsOn.Year() == today.Year() {
-			layout = design.DayShort
+func (p *plan) empty(ctx context.Context, now rx.Getter[budgets.Page]) h.Node {
+	return h.Key(func(t *rx.Track) bool { return now(t).CanEdit }, func(ctx context.Context, canEdit bool) h.Node {
+		page := now(rx.Untracked())
+		if !page.StartsOn.IsZero() {
+			startsOn, today, from := page.StartsOn, page.Today, page.From
+			layout := design.DayFull
+			if startsOn.Year() == today.Year() {
+				layout = design.DayShort
+			}
+			return h.Key(design.Tongue(ctx), func(ctx context.Context, _ string) h.Node {
+				day := i18n.Str("day", design.DaySaid(startsOn, layout))
+				month := i18n.Str("month", design.Month(startsOn))
+				actions := []widgets.Action{{
+					ID:      "open-starts-month",
+					Label:   kit.Msg("web.budgets.empty.openMonth", month),
+					Variant: kit.Primary,
+					Href:    p.elsewhere("month", startsOn.Format("2006-01")),
+				}}
+				if canEdit {
+					actions = append(actions, widgets.Action{
+						ID:      "start-budgets-now",
+						Label:   kit.Msg("web.budgets.empty.startNow"),
+						Variant: kit.Outline,
+						Busy:    p.do.IsBusy,
+						OnClick: func() {
+							p.do.Run(design.RunOpts{
+								Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.StartNow(ctx, from) },
+								Done: kit.Msg("web.budgets.empty.started"),
+							})
+						},
+					})
+				}
+				return design.EmptyState(ctx, widgets.EmptyOpts{
+					HeadingLevel: 2,
+					Title:        kit.Msg("web.budgets.empty.startsTitle", day),
+					Text:         kit.Msg("web.budgets.empty.startsText", month),
+					Actions:      actions,
+				})
+			})
 		}
-		return h.Key(design.Tongue(ctx), func(ctx context.Context, _ string) h.Node {
-			day := i18n.Str("day", design.DaySaid(startsOn, layout))
-			month := i18n.Str("month", design.Month(startsOn))
-			actions := []widgets.Action{{
-				ID:      "open-starts-month",
-				Label:   kit.Msg("web.budgets.empty.openMonth", month),
-				Variant: kit.Primary,
-				Href:    p.elsewhere("month", startsOn.Format("2006-01")),
-			}}
-			if p.canEdit() {
-				actions = append(actions, widgets.Action{
-					ID:      "start-budgets-now",
-					Label:   kit.Msg("web.budgets.empty.startNow"),
-					Variant: kit.Outline,
-					Busy:    p.do.IsBusy,
-					OnClick: func() {
-						p.do.Run(design.RunOpts{
-							Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.StartNow(ctx, from) },
-							Done: kit.Msg("web.budgets.empty.started"),
-						})
-					},
+		member := p.view(rx.Untracked()).MemberID
+		for _, choice := range page.Members {
+			if choice.ID == member {
+				return design.EmptyState(ctx, widgets.EmptyOpts{
+					HeadingLevel: 2, Title: kit.Msg("web.budgets.empty.member", design.Named("name", choice.Name)),
+					Actions: []widgets.Action{{ID: "everyone", Label: kit.Msg("web.budgets.everyone"), Variant: kit.Secondary, OnClick: func() { p.rc.SetQuery(design.MemberKey, "") }}},
 				})
 			}
-			return design.EmptyState(ctx, widgets.EmptyOpts{
-				HeadingLevel: 2,
-				Title:        kit.Msg("web.budgets.empty.startsTitle", day),
-				Text:         kit.Msg("web.budgets.empty.startsText", month),
-				Actions:      actions,
-			})
-		})
-	}
-	member := p.view(rx.Untracked()).MemberID
-	for _, choice := range page.Members {
-		if choice.ID == member {
-			return design.EmptyState(ctx, widgets.EmptyOpts{
-				HeadingLevel: 2, Title: kit.Msg("web.budgets.empty.member", design.Named("name", choice.Name)),
-				Actions: []widgets.Action{{ID: "everyone", Label: kit.Msg("web.budgets.everyone"), Variant: kit.Secondary, OnClick: func() { p.rc.SetQuery(design.MemberKey, "") }}},
-			})
 		}
-	}
-	o := widgets.EmptyOpts{HeadingLevel: 2, Title: kit.Msg("web.budgets.empty.title"), Text: kit.Msg("web.budgets.empty.text")}
-	if p.canEdit() {
-		o.Actions = []widgets.Action{{ID: "add-first", Label: kit.Msg("web.budgets.add"), Variant: kit.Primary, OnClick: func() { p.open(panel{verb: openVerb, id: design.OpenNew}) }}}
-	}
-	return design.EmptyState(ctx, o)
+		o := widgets.EmptyOpts{HeadingLevel: 2, Title: kit.Msg("web.budgets.empty.title"), Text: kit.Msg("web.budgets.empty.text")}
+		if canEdit {
+			o.Actions = []widgets.Action{{ID: "add-first", Label: kit.Msg("web.budgets.add"), Variant: kit.Primary, OnClick: func() { p.open(panel{verb: openVerb, id: design.OpenNew}) }}}
+		}
+		return design.EmptyState(ctx, o)
+	})
 }
 
 // picture draws the budgets to spend from, all on one scale. A press opens one.
