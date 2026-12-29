@@ -69,7 +69,7 @@ func buttonRowRules() []css.GlobalRule {
 		css.Global(css.LayerWhen, "[data-button-row] > *", css.Container(slimRow, css.Decls("flex: 1 1 auto"))),
 		css.Global(css.LayerWhen, "[data-button-row] > * > button", css.Container(slimRow, css.Decls("inline-size: 100%"))),
 		// Keep a More menu compact and aligned left when it wraps below the primary buttons on phones.
-		css.Global(css.LayerWhen, "[data-button-row] > :has(> [aria-haspopup=\"menu\"])", css.Container(slimRow, css.Decls("flex: 0 0 auto; margin-inline-start: calc(-1 * var(--fw-space-sm))"))),
+		css.Global(css.LayerWhen, "[data-button-row] > :has(> [aria-haspopup=\"menu\"])", css.Container(slimRow, css.Decls("flex: 0 0 auto; margin-inline-start: calc(-1 * var(--fw-space-sm))")), css.Media(forced, css.Decls("margin-inline-start: 0"))),
 		css.Global(css.LayerWhen, "[data-button-row] > :has(> [aria-haspopup=\"menu\"]) > button", css.Container(slimRow, css.Decls("inline-size: auto"))),
 		css.Global(css.LayerWhen, formRow+" > button", css.Container(slimRow, css.Decls("flex: 1 1 auto"))),
 		// What is not about saving stands at the other end.

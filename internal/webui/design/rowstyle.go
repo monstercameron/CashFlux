@@ -69,8 +69,8 @@ const (
 var abreastColumns = fmt.Sprintf("grid-template-columns: auto minmax(min(12rem, 40cqi), 1fr) repeat(%d, auto) auto fit-content(60%%) auto; --figure-column: %d; --menu-column: %d", maxFacts, afterFacts+1, afterFacts+2)
 
 // wordsAtEdge lets the words of a button without a visible edge end where the figures end. A button
-// with an edge ends there itself.
-var wordsAtEdge = css.AttrSel(`[data-bare="true"]`, css.Decls("margin-inline-end: calc(-1 * var(--fw-space-sm))"))
+// with an edge ends there itself. A contrast theme gives every button an edge, which a drawer cut off.
+var wordsAtEdge = css.AttrSel(`[data-bare="true"]`, css.Decls("margin-inline-end: calc(-1 * var(--fw-space-sm))"), css.Media(forced, css.Decls("margin-inline-end: 0")))
 
 // fingerWide makes a small button with only a picture as wide as a finger needs. Like onFirstLine it
 // reaches into the space around it. Stands in for
@@ -256,7 +256,7 @@ var (
 				css.AttrSel(`[data-brief="true"]`, css.Decls(wideActions+"; grid-row: 1")),
 				css.AttrSel(`[data-compact="true"]`, css.Decls(wideActions)),
 				css.AttrSel(`[data-figure="true"]`, css.Decls(besideFigure)),
-				css.AttrSel(`[data-bare="true"]`, css.Decls("margin-inline-end: var(--words-edge, calc(-1 * var(--fw-space-sm)))"))),
+				css.AttrSel(`[data-bare="true"]`, css.Decls("margin-inline-end: var(--words-edge, calc(-1 * var(--fw-space-sm)))"), css.Media(forced, css.Decls("margin-inline-end: 0")))),
 			css.AttrSel(`[data-abreast="true"]`,
 				css.Container(wideList, css.Decls("height: auto")),
 				css.Container(abreastList, css.Decls("grid-column: var(--place); justify-self: start; "+besideFigure))))
