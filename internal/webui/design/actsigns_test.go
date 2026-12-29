@@ -25,6 +25,7 @@ func TestAButtonHasTheSignOfItsWords(t *testing.T) {
 		"Undo":                     {picture: picUndo},
 		"Set a passcode":           {picture: picLock},
 		"Saved sign-in":            {picture: picLock},
+		"Archive":                  {glyph: glyph.Folder},
 		"Change categories":        {glyph: glyph.Edit},
 		"Other category":           {picture: picCategories},
 		"Leave out of reports":     {picture: picHidden},

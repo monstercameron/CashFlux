@@ -107,7 +107,7 @@ var actSigns = []labelSign{
 		"es": {"imprimir", "crear un informe", "informe", "informe completo", "impuestos"},
 	}},
 	{sign{glyph: glyph.Folder}, map[string][]string{
-		"en": {"groups", "files", "file", "keep a copy in files"},
+		"en": {"groups", "files", "file", "archive", "keep a copy in files"},
 		"es": {"grupos", "archivos", "archivar", "guardar una copia en archivos", "clasificar"},
 	}},
 	{sign{picture: picHidden}, map[string][]string{
