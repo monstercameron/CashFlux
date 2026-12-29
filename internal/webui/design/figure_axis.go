@@ -296,7 +296,6 @@ func (l *linePicture) beside(t *rx.Track, p print) (side, box) {
 	crossed := func(at side) bool {
 		return slices.ContainsFunc([]print{p, p.tall(), p.slim()}, func(p print) bool {
 			own := p.beside(mark.Text, x, y, at)
-			own.top, own.bottom = own.top-hairBerth, own.bottom+hairBerth
 			return slices.ContainsFunc(lines, func(line []float64) bool { return p.crosses(line, own) })
 		})
 	}
@@ -313,10 +312,6 @@ func (l *linePicture) beside(t *rx.Track, p print) (side, box) {
 
 // overEdge is how far words may reach past the drawing, in pixels: the paper around them does no harm there.
 const overEdge = 8
-
-// hairBerth is how far the words of a point stay above and below a line, in pixels: a drawing is a little higher
-// in a window than its print.
-const hairBerth = 2
 
 // things are the boxes of the drops, and of the amount to keep with its rule.
 func (l *linePicture) things(t *rx.Track, p print) []box {

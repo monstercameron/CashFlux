@@ -382,10 +382,10 @@ func (p print) tall() print {
 	return p
 }
 
-// slim is the same drawing in the drawer of the narrowest phone.
+// slim is the same drawing in the drawer of the narrowest phone, as high as it really is there.
 func (p print) slim() print {
 	if p.width == smallPrint.width {
-		p.width = 268
+		p.width, p.height = 270, 192
 	}
 	return p
 }
