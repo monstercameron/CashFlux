@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/datasetmerge"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -267,6 +268,56 @@ func TestHouseholdsOfOneBackupAreJoined(t *testing.T) {
 				asked := r.meet()
 				if wrong := r.accountsWrong(); len(wrong) > 0 {
 					t.Fatalf("asked %v %v\n%s    %s", asked, r.drops, r.story(), strings.Join(wrong, "\n    "))
+				}
+			})
+		})
+	}
+}
+
+// TestUsedHouseholdsAreJoinedOnTheServer joins two households of one backup that were used apart, the way the server does
+// it for an admin: without a question, and with every record of both. The books of what comes out add up, also when somebody goes
+// on using it.
+func TestUsedHouseholdsAreJoinedOnTheServer(t *testing.T) {
+	seeds, from := envIntOr("SYNC_HOME_SEEDS", 6), envIntOr("SYNC_HOME_FROM", 0)
+	for seed := from; seed < from+seeds; seed++ {
+		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			t.Parallel()
+			r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
+				rng, first := rand.New(rand.NewPCG(uint64(seed), 1231)), time.Date(2026, 9, 11, 0, 0, 0, 0, time.UTC)
+				r := &homeRun{t: t, ctx: ctx, first: first, did: map[int]kernel.Receipt{}, skew: make([]time.Duration, 3), hour: 12 * time.Hour, srv: newR2ServerWay(t, false)}
+				raw, err := store.Export(homeHouse(t, first))
+				if err != nil {
+					t.Fatal(err)
+				}
+				for i := range 3 {
+					d := wrapReviewDevice(t, bootR2Device(t, ctx, r.srv, fmt.Sprintf("joined-%d-%c", seed, 'a'+i), r2BootOpts{setPasscode: true, now: r.clock(i)}))
+					d.must("restore", d.app.ImportJSON(raw))
+					r.devs = append(r.devs, d)
+				}
+				for range 14 {
+					r.useAccount(rng, rng.IntN(2))
+				}
+				story := r.story()
+				a, err := r.devs[0].app.ExportJSON()
+				r.devs[0].must("export", err)
+				b, err := r.devs[1].app.ExportJSON()
+				r.devs[1].must("export", err)
+				both, _, err := datasetmerge.Merge(a, b, datasetmerge.PreferTarget)
+				if err != nil {
+					t.Fatalf("merge: %v\n%s", err, story)
+				}
+				r.devs[2].must("open", r.devs[2].app.ImportJSON(both))
+				r.devs, r.steps = r.devs[2:], nil
+				if wrong := r.accountsWrong(); len(wrong) > 0 {
+					t.Fatalf("%s    %s", story, strings.Join(wrong, "\n    "))
+				}
+				// and it can be used
+				r.day++
+				for range 6 {
+					r.useAccount(rng, 0)
+				}
+				if wrong := r.accountsWrong(); len(wrong) > 0 {
+					t.Fatalf("later: %s    %s", story, strings.Join(wrong, "\n    "))
 				}
 			})
 		})
