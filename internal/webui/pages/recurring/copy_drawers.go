@@ -98,7 +98,7 @@ var drawerWords = map[string]string{
 	"web.recurring.item.openAccount":    "Open account",
 
 	"web.recurring.form.new":         "Add bill",
-	"web.recurring.form.edit":        "Edit",
+	"web.recurring.form.edit":        "Edit bill",
 	"web.recurring.form.way":         "Which way does it go?",
 	"web.recurring.form.out":         "You pay it",
 	"web.recurring.form.in":          "You get it",
@@ -124,7 +124,7 @@ var drawerWords = map[string]string{
 	"web.recurring.form.company":     "Company",
 	"web.recurring.form.saveUp":      "Save up for it a little each month",
 	"web.recurring.form.saveUpHelp":  "CashFlux keeps a goal for it, and its budget sets a part aside each month.",
-	"web.recurring.form.added":       "Added",
+	"web.recurring.form.added":       "Bill added",
 
 	"web.recurring.check.title":        "Things to check",
 	"web.recurring.check.charging":     "Still charging after you cancelled",

@@ -178,14 +178,29 @@ func (p panel) adds() bool { return p == panel{openVerb, design.OpenNew} }
 // href is the address of the drawer on this page. It keeps the rest of the address.
 func (p panel) href() string { return "?" + url.Values{p.verb: {p.id}}.Encode() }
 
+func panelIn(get func(string) string) panel {
+	for _, verb := range verbs {
+		if id := get(verb); id != "" && id != "filters" {
+			return panel{verb, id}
+		}
+	}
+	return panel{}
+}
+
 func panelAt(rc *router.Context) rx.Getter[panel] {
 	return func(t *rx.Track) panel {
-		for _, verb := range verbs {
-			if id := rc.Query(t, verb); id != "" && id != "filters" {
-				return panel{verb, id}
-			}
-		}
-		return panel{}
+		return panelIn(func(verb string) string { return rc.Query(t, verb) })
+	}
+}
+
+func drawerKind(words url.Values) design.DrawerKind {
+	switch at := panelIn(words.Get); {
+	case at == (panel{}):
+		return design.NoDrawer
+	case at.verb == editVerb, at.verb == payVerb, at.verb == moveVerb, at.adds(), at == panel{openVerb, keepID}:
+		return design.FormDrawer
+	default:
+		return design.ReadingDrawer
 	}
 }
 
@@ -200,6 +215,13 @@ func (p *page) open(at panel, more ...string) {
 		words[more[i]] = more[i+1]
 	}
 	p.rc.Navigate(p.address(words, drawerKeys...), router.WithScroll(false))
+}
+
+// back leaves a form for the drawer it was opened from, or for the page.
+func (p *page) back() {
+	if !p.wayBack.Go() {
+		p.close()
+	}
 }
 
 func (p *page) close() { design.CloseDrawer(p.rc, drawerKeys...) }

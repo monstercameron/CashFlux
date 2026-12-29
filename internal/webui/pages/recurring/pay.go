@@ -91,7 +91,7 @@ func (p *page) payForm(ctx context.Context, loaded record, due recurring.Due) h.
 		},
 		func(ctx context.Context) h.Node {
 			return design.Editor(ctx, design.EditorOpts[payment]{
-				Initial: start, Close: p.close, SaveLabel: kit.Msg("web.recurring.do.record"), Saved: saved,
+				Initial: start, Close: p.back, SaveLabel: kit.Msg("web.recurring.do.record"), Saved: saved,
 				Fields: func(m *validate.TypedForm[payment]) []widgets.FormField[payment] {
 					return payFields(ctx, m, due, accounts)
 				},

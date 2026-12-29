@@ -356,7 +356,7 @@ func TestEmptyThenAdd(t *testing.T) {
 	if len(all) != 1 || all[0].Amount != usd(-1_400_00) || !all[0].NextDue.Equal(day(4, 1)) || all[0].Cadence != domain.CadenceMonthly {
 		t.Errorf("saved %+v", all)
 	}
-	s.WaitFor("the message", has(s, "Added"))
+	s.WaitFor("the message", has(s, "Bill added"))
 	s.Press("button", "Undo")
 	s.WaitFor("the empty page again", has(s, "See what is due before it leaves your account"))
 }

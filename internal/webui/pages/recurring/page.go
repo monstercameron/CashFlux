@@ -34,6 +34,7 @@ type page struct {
 	choices *design.Data[recurring.Choices]
 	opened  *design.Data[record]
 	do      *design.Command
+	wayBack *design.WayBack
 	// folded holds the groups a person closed or opened, by whether they are closed now.
 	folded *rx.Signal[map[string]bool]
 	// whole holds the stretches that show all their rows.
@@ -83,6 +84,7 @@ func Page(area recurring.API) router.PageFunc {
 			return area.Choices(ctx)
 		})
 		p.opened = design.ReadBy(ctx, panelNow, p.record)
+		p.wayBack = design.NewWayBack(ctx, rc, drawerKind)
 		p.trial = p.tries(ctx)
 		add := widgets.Action{ID: "add", Label: kit.Msg("web.recurring.add"), Href: panel{openVerb, design.OpenNew}.href()}
 		return h.Fragment(

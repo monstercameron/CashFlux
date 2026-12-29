@@ -93,7 +93,7 @@ func (d draft) filledIn() (recurring.Draft, error) {
 
 // form adds or changes an item.
 func (p *page) form(ctx context.Context, open record) h.Node {
-	o := design.EditorOpts[draft]{Fields: inputs(ctx, open.choices, p.data.Peek().Today), Close: p.close}
+	o := design.EditorOpts[draft]{Fields: inputs(ctx, open.choices, p.data.Peek().Today), Close: p.back}
 	if open.panel.adds() {
 		o.Initial = p.start(open.choices)
 		o.SaveLabel, o.Saved = kit.Msg("web.recurring.form.new"), kit.Msg("web.recurring.form.added")
@@ -124,7 +124,21 @@ func (p *page) form(ctx context.Context, open record) h.Node {
 	}
 	o.RemoveLabel = kit.Msg("web.recurring.do.remove")
 	o.Removed = kit.Lit(i18n.T(ctx, "web.recurring.did.removed", design.Named("name", open.form.Name)))
-	o.Remove = func(ctx context.Context) (kernel.Receipt, error) { return p.area.Remove(ctx, id) }
+	deleted := false
+	o.Remove = func(ctx context.Context) (kernel.Receipt, error) {
+		r, err := p.area.Remove(ctx, id)
+		if err == nil {
+			deleted = true
+		}
+		return r, err
+	}
+	o.Close = func() {
+		if deleted {
+			p.close()
+			return
+		}
+		p.back()
+	}
 	return design.Editor(ctx, o)
 }
 

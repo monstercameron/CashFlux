@@ -100,7 +100,7 @@ func (p *page) moving(ctx context.Context, d recurring.Detail) h.Node {
 		},
 		func(ctx context.Context) h.Node {
 			return design.Editor(ctx, design.EditorOpts[choice]{
-				Initial: choice{days.Due}, Close: p.close, SaveLabel: kit.Msg("web.recurring.move.save"),
+				Initial: choice{days.Due}, Close: p.back, SaveLabel: kit.Msg("web.recurring.move.save"),
 				Saved: kit.Lit(i18n.T(ctx, "web.recurring.move.saved", design.Named("name", d.Name))),
 				Fields: func(m *validate.TypedForm[choice]) []widgets.FormField[choice] {
 					return []widgets.FormField[choice]{design.DayInput(m, widgets.Field{Name: "day", Label: kit.Msg("web.recurring.move.day"), Required: true},
