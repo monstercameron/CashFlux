@@ -36,7 +36,7 @@ func (b *books) terms(offer Offer) (apr float64, fee int64, err error) { // floa
 		problems.Add("count", ProblemCount)
 	}
 	if offer.Fee != nil {
-		if fee = offer.Fee.Amount; fee < 0 || fee > 0 && offer.Fee.Currency != b.base {
+		if fee = offer.Fee.Amount; fee < 0 || offer.Fee.Currency != b.base || offer.Fee.ExceedsMax() {
 			problems.Add("fee", ProblemFee)
 		}
 	}
@@ -183,7 +183,7 @@ func (b *books) estimate(single Single) (Estimate, error) {
 		if amount == nil {
 			return 0
 		}
-		if !amount.IsPositive() || amount.Currency != b.base {
+		if !amount.IsPositive() || amount.Currency != b.base || amount.ExceedsMax() {
 			problems.Add(field, code)
 		}
 		return amount.Amount

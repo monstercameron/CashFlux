@@ -3,6 +3,8 @@
 package debt_test
 
 import (
+	"errors"
+	"math"
 	"testing"
 	"time"
 
@@ -10,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/debt"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 func TestFutureStartingLoanDetailIsNotPaidOff(t *testing.T) {
@@ -145,5 +148,40 @@ func TestDetailHasBillIncludesRecurringBill(t *testing.T) {
 	})
 	if d := detail(t, api, "nomin", debt.View{}); !d.HasBill {
 		t.Fatalf("Detail.HasBill = false for account paid by recurring bill, want true")
+	}
+}
+
+func TestCombineAndEstimateRejectOversizedAmounts(t *testing.T) {
+	_, api := household(t, visa(), store())
+	rate := percent(t, 10)
+	count := 24
+	for name, fee := range map[string]money.Money{
+		"maxInt64":      usd(math.MaxInt64),
+		"aboveMaxMinor": usd(money.MaxMinor + 1),
+		"zeroWrongCur":  money.New(0, "EUR"),
+		"zeroBlankCur":  money.New(0, ""),
+	} {
+		_, err := api.Combine(t.Context(), debt.Offer{AccountIDs: []string{"visa", "store"}, Rate: rate, Count: &count, Fee: &fee})
+		var inv *kernel.InvalidError
+		if !errors.As(err, &inv) || len(inv.Problems) != 1 || inv.Problems[0].Field != "fee" || inv.Problems[0].Code != debt.ProblemFee {
+			t.Errorf("Combine(%s): got %v, want InvalidError(fee, %s)", name, err, debt.ProblemFee)
+		}
+	}
+	huge := usd(math.MaxInt64)
+	above := usd(money.MaxMinor + 1)
+	for name, single := range map[string]struct {
+		s     debt.Single
+		field string
+		code  string
+	}{
+		"owedMaxInt64":    {debt.Single{Owed: &huge, Payment: &huge, Rate: rate}, "owed", debt.ProblemOwed},
+		"owedAboveMax":    {debt.Single{Owed: &above, Payment: ptr(usd(100_00)), Rate: rate}, "owed", debt.ProblemOwed},
+		"paymentAboveMax": {debt.Single{Owed: ptr(usd(1000_00)), Payment: &above, Rate: rate}, "payment", debt.ProblemPayment},
+	} {
+		_, err := api.Estimate(t.Context(), single.s)
+		var inv *kernel.InvalidError
+		if !errors.As(err, &inv) || len(inv.Problems) == 0 || inv.Problems[0].Field != single.field || inv.Problems[0].Code != single.code {
+			t.Errorf("Estimate(%s): got %v, want InvalidError(%s, %s)", name, err, single.field, single.code)
+		}
 	}
 }
