@@ -482,3 +482,85 @@ func TestOneAtATimeSkipsUnpairedTransfers(t *testing.T) {
 		t.Error("the split whose parts do not add up was never reached")
 	}
 }
+
+func TestReviewNoneYetOnlyWhenCategoryMissing(t *testing.T) {
+	rows := []transactions.ReviewRow{
+		{
+			Tier: transactions.TierBroken,
+			Merchant: transactions.Merchant{
+				ID: "unpaired", Payee: "Lone Transfer", Account: "Rainy Day", Unpaired: true,
+				Transactions: []transactions.Ref{{ID: "t1"}},
+			},
+		},
+		{
+			Tier: transactions.TierBroken,
+			Merchant: transactions.Merchant{
+				ID: "filed-split", Payee: "Filed Split", Unbalanced: true, Unfiled: false, Loose: new(usd(-10_00)),
+				Transactions: []transactions.Ref{{ID: "s1"}},
+			},
+		},
+		{
+			Tier: transactions.TierBroken,
+			Merchant: transactions.Merchant{
+				ID: "unfiled-split", Payee: "Unfiled Split", Unbalanced: true, Unfiled: true, Loose: new(usd(-10_00)),
+				Transactions: []transactions.Ref{{ID: "s2"}},
+			},
+		},
+		{
+			Tier: transactions.TierOpen,
+			Merchant: transactions.Merchant{
+				ID: "open", Payee: "Mystery Shop",
+				Transactions: []transactions.Ref{{ID: "o1"}},
+			},
+		},
+	}
+
+	t.Run("viewer", func(t *testing.T) {
+		f := examples()
+		f.review = func(r *transactions.Review) { r.CanEdit = false; r.Rows = rows }
+		f.page = func(p *transactions.Page) { p.CanEdit = false }
+		s := wide(t, f, "/transactions?review=waiting")
+		s.WaitFor("rows", has(s, "Lone Transfer", "Filed Split", "Unfiled Split", "Mystery Shop"))
+		payees, cats := column(s, 1), column(s, 2)
+		want := map[string]bool{
+			"Lone Transfer": false,
+			"Filed Split":   false,
+			"Unfiled Split": true,
+			"Mystery Shop":  true,
+		}
+		for i, p := range payees {
+			for name, wantNone := range want {
+				if strings.Contains(p, name) {
+					if got := strings.Contains(cats[i], "None yet"); got != wantNone {
+						t.Errorf("viewer %s Category=%q (has None yet=%v), want %v", name, cats[i], got, wantNone)
+					}
+				}
+			}
+		}
+	})
+
+	t.Run("editor_print", func(t *testing.T) {
+		f := examples()
+		f.review = func(r *transactions.Review) { r.CanEdit = true; r.Rows = rows }
+		f.page = func(p *transactions.Page) { p.CanEdit = true }
+		s := wide(t, f, "/transactions?review=waiting")
+		s.WaitFor("rows", has(s, "Lone Transfer", "Filed Split", "Unfiled Split", "Mystery Shop"))
+		trs := s.QueryAll("tbody tr")
+		want := map[string]bool{
+			"Lone Transfer": false,
+			"Filed Split":   false,
+			"Unfiled Split": true,
+			"Mystery Shop":  true,
+		}
+		for _, tr := range trs {
+			text := tr.Text()
+			for name, wantNone := range want {
+				if strings.Contains(text, name) {
+					if got := strings.Contains(text, "None yet"); got != wantNone {
+						t.Errorf("editor %s row=%q (has None yet=%v), want %v", name, text, got, wantNone)
+					}
+				}
+			}
+		}
+	})
+}

@@ -82,6 +82,7 @@ func reviewColumns(now shape) []design.RecordColumn {
 func reviewFacts(ctx context.Context, m transactions.Merchant, days string, canEdit bool) []design.Fact {
 	out := make([]design.Fact, reviewMemberFact+1)
 	out[reviewDayFact].Text = days
+	lacksCategory := !m.Unpaired && (!m.Unbalanced || m.Unfiled)
 	switch {
 	case m.Suggested != nil && !canEdit:
 		out[reviewCategoryFact].Text = m.Suggested.Category
@@ -91,9 +92,9 @@ func reviewFacts(ctx context.Context, m transactions.Merchant, days string, canE
 		out[reviewCategoryFact].Text = m.Category
 	case m.Category != "" && canEdit:
 		out[reviewCategoryFact].Paper = m.Category
-	case !canEdit:
+	case lacksCategory && !canEdit:
 		out[reviewCategoryFact].Text = i18n.T(ctx, "web.transactions.review.none")
-	default:
+	case lacksCategory && canEdit:
 		out[reviewCategoryFact].Paper = i18n.T(ctx, "web.transactions.review.none")
 	}
 	out[reviewCountFact].Text = design.CountText(len(m.Transactions))
