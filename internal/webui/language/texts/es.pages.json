@@ -2039,6 +2039,8 @@
 		"web.budgets.row.billsShort": "Faltan {amount} para facturas",
 		"web.budgets.row.ended": "Sobran {amount}",
 		"web.budgets.row.left": "Quedan {amount}",
+		"web.budgets.row.near": "Casi agotado",
+		"web.budgets.row.pace": "A este ritmo se pasará",
 		"web.budgets.row.marker": "Día {day} de {days}",
 		"web.budgets.row.move": "Mover dinero",
 		"web.budgets.row.of.biweekly": "{spent} de {limit} cada dos semanas",

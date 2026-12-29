@@ -43,6 +43,8 @@ var pageCopy = i18n.Catalog{
 		"web.budgets.row.paidByTransfer": "{amount} of it paid by transfer",
 		"web.budgets.row.setAside":       "{amount} set aside for later bills",
 		"web.budgets.row.left":           "{amount} left",
+		"web.budgets.row.near":           "Nearly used up",
+		"web.budgets.row.pace":           "Heading over at this pace",
 		"web.budgets.row.used":           "All used",
 		"web.budgets.row.bills":          "{amount} left for bills",
 		"web.budgets.row.billsShort":     "{amount} short for bills",

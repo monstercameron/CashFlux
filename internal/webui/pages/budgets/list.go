@@ -148,8 +148,26 @@ const wholeID = "all-budgets"
 func wholeBar(ctx context.Context, whole budgets.Whole) design.PaceBar {
 	line := budgets.Line{Standing: whole.Standing, By: whole.By, Left: whole.Left.Amount, Limit: whole.Limit.Amount, PaidByTransfer: whole.PaidByTransfer}
 	says, tone := rowReading(ctx, line)
+	var notes []string
+	if status := standingNote(ctx, whole.Standing); status != "" {
+		notes = append(notes, status)
+	}
+	if paid := paidNote(ctx, whole.PaidByTransfer); paid != "" {
+		notes = append(notes, paid)
+	}
 	return design.PaceBar{ID: wholeID, Whole: true, Name: i18n.T(ctx, "web.budgets.whole.name"), Says: says, Tone: tone,
-		Note: paidNote(ctx, whole.PaidByTransfer), Spent: whole.Gone(), Limit: whole.Limit.Amount, Elapsed: whole.Elapsed}
+		Note: strings.Join(notes, "\n"), Spent: whole.Gone(), Limit: whole.Limit.Amount, Elapsed: whole.Elapsed}
+}
+
+// standingNote explains an amber warning bar in words so colour never speaks alone.
+func standingNote(ctx context.Context, standing budgets.Standing) string {
+	switch standing {
+	case budgets.NearlyUsed:
+		return i18n.T(ctx, "web.budgets.row.near")
+	case budgets.HeadingOver:
+		return i18n.T(ctx, "web.budgets.row.pace")
+	}
+	return ""
 }
 
 // signOf is the glyph before the name of a budget. One that counts tags has the tag, so that the names
@@ -163,6 +181,9 @@ func sign(icon string) string { return cmp.Or(icon, "other") }
 // starts again, whose spending it counts, and why it allows what it allows.
 func note(ctx context.Context, line budgets.Line, today time.Time) string {
 	var out []string
+	if status := standingNote(ctx, line.Standing); status != "" {
+		out = append(out, status)
+	}
 	if line.Period != budgets.Monthly {
 		out = append(out, i18n.T(ctx, "web.budgets.every."+string(line.Period)))
 	}
