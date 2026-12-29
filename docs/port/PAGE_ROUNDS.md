@@ -9,8 +9,8 @@ States: waiting, open (with the number of the pass), closed (with the commit who
 
 | # | Page | Address | State |
 |---|---|---|---|
-| 1 | Accounts | `/accounts` | open, passes 4 and 5 |
-| 2 | Transactions | `/transactions` | waiting |
+| 1 | Accounts | `/accounts` | open, pass 8, the last one: the owner goes on to Transactions after it (29 December 2026) |
+| 2 | Transactions | `/transactions` | next |
 | 3 | Budgets | `/budgets` | waiting |
 | 4 | Categories | `/categories` | waiting |
 | 5 | Bills | `/recurring` | waiting |
