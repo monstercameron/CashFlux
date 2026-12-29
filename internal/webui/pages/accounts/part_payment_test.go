@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 )
 
@@ -104,4 +105,30 @@ func TestTransferShowsInitialPreviewAndBillBeforeAsyncReload(t *testing.T) {
 	defer close(blocked.release)
 	s := open(t, app, blocked, "/accounts?open=transfer&account=checking&to=sapphire&amount=200.00")
 	s.WaitFor("initial preview and bill", has(s, "you owe $412.40 instead of $612.40", "This pays the bill due"))
+}
+
+// Paying a loan shows the interest (and taxes and insurance, when set) that saving books alongside
+// the payment, so the new balance makes sense even when interest exceeds the payment.
+func TestMoveMoneyToLoanExplainsBookedInterest(t *testing.T) {
+	loan := card("mortgage", "Home Mortgage", 200_000_00)
+	loan.Type = domain.TypeMortgage
+	loan = loan.WithRateAPR(6)
+	loan.MinPayment, loan.DueDayOfMonth = usd(1_200_00), 28
+	app, api := household(t, checking(), loan)
+
+	s := open(t, app, api, "/accounts?open=transfer&account=checking&to=mortgage&amount=500.00")
+	s.WaitFor("mortgage preview", has(s, "Home Mortgage: you owe $200,500 instead of $200,000"))
+	if !has(s, "This also books $1,000 in interest.")() {
+		t.Errorf("preview did not explain why owing rose: %s", s.Text())
+	}
+
+	escrow := usd(200_00)
+	loan.PaymentIncludes = &escrow
+	loan.MinPayment = usd(1_400_00)
+	app2, api2 := household(t, checking(), loan)
+	s2 := open(t, app2, api2, "/accounts?open=transfer&account=checking&to=mortgage&amount=1400.00")
+	s2.WaitFor("mortgage preview with escrow", has(s2, "Home Mortgage: you owe $199,800 instead of $200,000"))
+	if !has(s2, "This also books $1,000 in interest and $200 for taxes and insurance.")() {
+		t.Errorf("preview did not explain interest and escrow: %s", s2.Text())
+	}
 }

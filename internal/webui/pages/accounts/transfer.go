@@ -291,6 +291,12 @@ func (f *transfer) effects(ctx context.Context) []widgets.FormField[move] {
 		}),
 		after("after-from", func(change *accounts.TransferPreview) accounts.TransferSide { return change.From }),
 		after("after-to", func(change *accounts.TransferPreview) accounts.TransferSide { return change.To }),
+		preview[move]("loan-charges", func(t *rx.Track) string {
+			if change := f.shown(t); change != nil {
+				return loanCharges(ctx, change.To)
+			}
+			return ""
+		}),
 	}
 }
 
@@ -329,4 +335,20 @@ func becomes(ctx context.Context, side accounts.TransferSide) string {
 		key, before, after = "web.accounts.move.debt", absMoney(before), absMoney(after)
 	}
 	return i18n.T(ctx, key, design.Named("account", accountName(ctx, side.Account)), i18n.Str("before", design.AmountText(before)), i18n.Str("after", design.AmountText(after)))
+}
+
+// loanCharges explains any interest or taxes and insurance booked on a loan alongside the payment.
+func loanCharges(ctx context.Context, side accounts.TransferSide) string {
+	hasInterest, hasIncluded := side.Interest.IsPositive(), side.Included.IsPositive()
+	switch {
+	case hasInterest && hasIncluded:
+		return i18n.T(ctx, "web.accounts.move.interestAndIncluded",
+			i18n.Str("interest", design.AmountText(side.Interest)),
+			i18n.Str("included", design.AmountText(side.Included)))
+	case hasInterest:
+		return i18n.T(ctx, "web.accounts.move.interest", i18n.Str("interest", design.AmountText(side.Interest)))
+	case hasIncluded:
+		return i18n.T(ctx, "web.accounts.move.included", i18n.Str("included", design.AmountText(side.Included)))
+	}
+	return ""
 }

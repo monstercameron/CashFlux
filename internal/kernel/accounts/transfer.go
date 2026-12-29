@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
@@ -87,6 +88,10 @@ type TransferSide struct {
 	After  money.Money
 	// Owing is set for a debt that nobody has paid too much on, before or after: both amounts are what is owed.
 	Owing bool
+	// Interest and Included are any loan interest and taxes-and-insurance charges that saving this
+	// transfer books on the account (positive amounts in the account's currency).
+	Interest money.Money
+	Included money.Money
 }
 
 // Transferred is the outcome of a transfer: the ids of the two transactions.
@@ -351,7 +356,54 @@ func transferSide(r kernel.Reader, account domain.Account, added []domain.Transa
 	if side.Change, err = side.After.Sub(side.Before); err != nil {
 		return TransferSide{}, amountProblem(err)
 	}
+	if side.Interest, side.Included, err = loanChargesAdded(account, kept, afterRows, through, convention); err != nil {
+		return TransferSide{}, amountProblem(err)
+	}
 	return side, nil
+}
+
+// loanChargesAdded returns the positive interest and taxes-and-insurance charges that previewing
+// a transfer added on or before through.
+func loanChargesAdded(account domain.Account, before, after []domain.Transaction, through time.Time, convention reconcile.Convention) (interest, included money.Money, err error) {
+	if !account.IsInstallment() {
+		return money.Money{}, money.Money{}, nil
+	}
+	intPrefix := repay.InterestPrefix + account.ID + "-"
+	incPrefix := repay.IncludedPrefix + account.ID + "-"
+	sum := func(rows []domain.Transaction, prefix string) (int64, error) {
+		var total int64
+		for _, row := range rows {
+			if !strings.HasPrefix(row.ID, prefix) || dateutil.CalendarDayUTC(row.Date).After(through) {
+				continue
+			}
+			stated := reconcile.Stated(row.Amount.Amount, convention)
+			if total, err = money.Add(total, stated); err != nil {
+				return 0, err
+			}
+		}
+		return total, nil
+	}
+	added := func(prefix string) (money.Money, error) {
+		was, err := sum(before, prefix)
+		if err != nil {
+			return money.Money{}, err
+		}
+		now, err := sum(after, prefix)
+		if err != nil {
+			return money.Money{}, err
+		}
+		// Charges lower a debt's stated balance (making it more negative), so added charge = was - now.
+		diff, err := money.Sub(was, now)
+		if err != nil || diff <= 0 {
+			return money.Money{}, err
+		}
+		return money.New(diff, account.Currency), nil
+	}
+	if interest, err = added(intPrefix); err != nil {
+		return money.Money{}, money.Money{}, err
+	}
+	included, err = added(incPrefix)
+	return interest, included, err
 }
 
 func amountProblem(err error) error {

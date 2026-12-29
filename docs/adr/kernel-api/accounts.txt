@@ -1131,6 +1131,10 @@ Changemoney.Money
 Aftermoney.Money
 // Owing is set for a debt that nobody has paid too much on, before or after: both amounts are what is owed.
 Owingbool
+// Interest and Included are any loan interest and taxes-and-insurance charges that saving this
+// transfer books on the account (positive amounts in the account's currency).
+Interestmoney.Money
+Includedmoney.Money
 }
 type TransferSource struct {
 // AccountID is "" when no cash account has as much.

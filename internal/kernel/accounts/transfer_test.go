@@ -283,3 +283,35 @@ func TestATransferNeedsTwoAccounts(t *testing.T) {
 		t.Errorf("one account is left and a transfer is offered: %v", err)
 	}
 }
+
+func TestLoanTransferPreviewReportsBookedInterestAndTaxes(t *testing.T) {
+	f, api := household(t, func(cfg *kernel.Config) { cfg.Reactions = accounts.Reactions() })
+	escrow := usd(200_00)
+	loan := debt("loan", "Mortgage", domain.TypeMortgage, domain.LiabilityNegativeOwed).WithRateAPR(6)
+	loan.OpeningBalance = usd(-200_000_00)
+	loan.MinPayment, loan.DueDayOfMonth, loan.PaymentIncludes = usd(1_400_00), 28, &escrow
+	kerneltest.Seed(t, f, kernel.Accounts, loan)
+
+	// Regular payment books $1,000 interest + $200 taxes and insurance.
+	ask := accounts.Transfer{ID: "p1", FromAccountID: "checking", ToAccountID: "loan", Amount: usd(1_400_00), Day: day(18)}
+	got, err := api.PreviewTransfer(t.Context(), ask)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.To.Interest != usd(1_000_00) || got.To.Included != usd(200_00) {
+		t.Fatalf("regular payment charges = interest %v, included %v; want $1,000, $200", got.To.Interest, got.To.Included)
+	}
+	if _, err := api.Transfer(t.Context(), ask); err != nil {
+		t.Fatal(err)
+	}
+
+	// Extra payment in the same month books no additional interest or taxes.
+	extra := accounts.Transfer{ID: "p2", FromAccountID: "checking", ToAccountID: "loan", Amount: usd(500_00), Day: day(18)}
+	got2, err := api.PreviewTransfer(t.Context(), extra)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got2.To.Interest.IsZero() || !got2.To.Included.IsZero() {
+		t.Fatalf("extra payment charges = interest %v, included %v; want zero", got2.To.Interest, got2.To.Included)
+	}
+}
