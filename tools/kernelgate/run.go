@@ -359,8 +359,6 @@ func affected(gated []string) (packages, others []string, err error) {
 }
 
 func checkTests(bool) (string, []string) {
-	profile := filepath.Join(os.TempDir(), fmt.Sprintf("kernelgate-%d.out", os.Getpid()))
-	defer os.Remove(profile)
 	packages, err := goPackages()
 	if err != nil {
 		return "", []string{err.Error()}
@@ -387,18 +385,24 @@ func checkTests(bool) (string, []string) {
 	}
 	kernelPackages := slices.DeleteFunc(slices.Clone(packages), func(p string) bool { return !strings.HasPrefix(p, "./"+kernelDir) })
 	args, race := testArgs()
-	covers := !web && len(kernelPackages) > 0
+	covers, profile := !web && len(kernelPackages) > 0, ""
 	if covers {
-		args = append(args, "-coverpkg="+strings.Join(kernelPackages, ","), "-coverprofile="+profile)
+		args = append(args, "-coverpkg="+strings.Join(kernelPackages, ","))
+		profile = filepath.Join(os.TempDir(), fmt.Sprintf("kernelgate-%d.out", os.Getpid()))
 	}
-	out, err := build(nil, append(args, packages...)...)
-	if err != nil {
-		return "", failure(out)
+	profiles, problems := runTests(args, packages, profile)
+	defer func() {
+		for _, one := range profiles {
+			os.Remove(one)
+		}
+	}()
+	if len(problems) > 0 {
+		return "", problems
 	}
 	if !covers {
 		return fmt.Sprintf("%d packages of the interface, %s", len(packages), race), nil
 	}
-	coverage, err := packageCoverage(profile)
+	coverage, err := packageCoverage(profiles...)
 	if err != nil {
 		return "", []string{err.Error()}
 	}
@@ -412,12 +416,11 @@ func checkTests(bool) (string, []string) {
 			if err != nil {
 				return "", failure(out)
 			}
-			if coverage, err = packageCoverage(profile, more); err != nil {
+			if coverage, err = packageCoverage(append(profiles, more)...); err != nil {
 				return "", []string{err.Error()}
 			}
 		}
 	}
-	var problems []string
 	for _, name := range tooLow(coverage) {
 		problems = append(problems, fmt.Sprintf("%s: %.1f%% covered, the minimum is %.0f%%", name, coverage[name], minCoverage))
 	}
