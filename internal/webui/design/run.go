@@ -6,11 +6,13 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/app"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -29,6 +31,7 @@ const undoFor = 12 * time.Second
 // Command runs one command of the kernel at a time and tells the person how it went.
 type Command struct {
 	runtime *Runtime
+	router  *router.Context // of the page, or nil when it has none
 	busy    *rx.Signal[bool]
 	mark    func(ids ...string) // marks saved records on the page
 
@@ -39,7 +42,7 @@ type Command struct {
 
 // NewCommand returns a Command owned by the part of the page at ctx.
 func NewCommand(ctx context.Context) *Command {
-	c := &Command{runtime: Use(ctx), busy: rx.New(false), mark: func(ids ...string) { MarkSaved(ctx, ids...) }}
+	c := &Command{runtime: Use(ctx), router: router.From(ctx), busy: rx.New(false), mark: func(ids ...string) { MarkSaved(ctx, ids...) }}
 	holdDrawerClose(ctx, c.IsBusy)
 	return c
 }
@@ -202,39 +205,55 @@ func (c *Command) tellLate(err error, title kit.Text) {
 }
 
 func (c *Command) confirm(o RunOpts, receipt kernel.Receipt) {
-	toast := widgets.Toast{ID: outcome, Tone: widgets.ToneSuccess, Text: o.Done, Duration: undoFor}
 	said, tileCount := collapseTileNotices(slices.Clone(receipt.Notices))
 	final := o.Final || receipt.Final != ""
-	switch {
-	case receipt.Final != "":
+	if receipt.Final != "" {
 		said = append(said, kernel.Notice{Code: receipt.Final})
-	case receipt.OnlyNow && !final:
-		// There is no other way back later, so the offer waits until it is closed.
-		said, toast.Duration = append(said, kernel.Notice{Code: "kernel.undo.onlyNow"}), -1
 	}
-	notes := c.runtime.Notices(said)
-	if tileCount > 1 {
-		summary := i18n.T(c.runtime.app, "web.studio.notice.tiles", Count("count", tileCount))
-		if notes != "" {
-			notes = summary + " " + notes
-		} else {
-			notes = summary
+	// The words are put together when the message is shown, and again when something about it changes.
+	offered := c.runtime.newOffer(receipt)
+	says := func() widgets.Toast {
+		toast := widgets.Toast{ID: outcome, Tone: widgets.ToneSuccess, Text: o.Done, Duration: undoFor}
+		gone := offered.gone.Load()
+		only := receipt.OnlyNow && !final && !gone
+		notes := c.notes(said, tileCount, only)
+		if only {
+			toast.Duration = -1 // there is no other way back later, so the offer waits until it is closed
 		}
-	}
-	if notes != "" {
-		toast.Title, toast.Text = o.Done, kit.Lit(notes)
-	}
-	if !final {
-		toast.ActionLabel = kit.Msg("web.undo")
-		toast.OnAction = func() { c.undo(receipt) }
-	}
-	c.runtime.Toasts.Dismiss("failed")
-	c.runtime.Toasts.showWhile(func() widgets.Toast {
+		switch {
+		case final:
+		case gone:
+			notes, toast.ActionLabel, toast.OnAction = c.elsewhere(receipt, notes)
+		default:
+			toast.ActionLabel, toast.OnAction = kit.Msg("web.undo"), func() { c.undo(o, receipt) }
+		}
+		if notes != "" {
+			toast.Title, toast.Text = o.Done, kit.Lit(notes)
+		}
 		if receipt.Changed() && c.runtime.cannotSave() {
 			return notKept(c.runtime.app, toast, notes)
 		}
 		return toast
-	})
+	}
+	c.runtime.Toasts.Dismiss("failed")
+	if final {
+		c.runtime.Toasts.showWhile(nil, says)
+		return
+	}
+	c.runtime.Toasts.showWhile(offered, says)
+}
+
+// notes returns what a message says besides that it is done: what else the change set off, and that there is no
+// other way back.
+func (c *Command) notes(said []kernel.Notice, tiles int, only bool) string {
+	if only {
+		said = append(slices.Clip(said), kernel.Notice{Code: "kernel.undo.onlyNow"})
+	}
+	notes := c.runtime.Notices(said)
+	if tiles > 1 {
+		notes = strings.TrimSpace(i18n.T(c.runtime.app, "web.studio.notice.tiles", Count("count", tiles)) + " " + notes)
+	}
+	return notes
 }
 
 // collapseTileNotices extracts multiple studio.notice.tile notices into a count so deleting a
@@ -259,9 +278,13 @@ func collapseTileNotices(notices []kernel.Notice) ([]kernel.Notice, int) {
 	return out, count
 }
 
-func (c *Command) undo(receipt kernel.Receipt) {
+func (c *Command) undo(o RunOpts, receipt kernel.Receipt) {
 	app.Go(c.runtime.app, func(ctx context.Context) {
 		if _, err := c.runtime.Kernel.Undo(ctx, receipt); err != nil {
+			if refusedForGood(err) { // it was pressed before the message knew
+				c.runtime.Toasts.Show(c.refused(o, receipt))
+				return
+			}
 			c.explain(RunOpts{}, err)
 			return
 		}

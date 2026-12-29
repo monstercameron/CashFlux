@@ -78,6 +78,7 @@ func Provide(ctx context.Context, r *Runtime) context.Context {
 	ctx, r.motions = withMotions(rx.Provide(ctx, runtimeKey, r))
 	r.app = ctx
 	r.followSaving(ctx)
+	r.followOffer(ctx)
 	return ctx
 }
 

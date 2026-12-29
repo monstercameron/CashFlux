@@ -24,21 +24,21 @@ func notKept(ctx context.Context, toast widgets.Toast, notes string) widgets.Toa
 }
 
 // showWhile shows the message that says returns for now. Reword asks again, for as long as this message is
-// up and no other took its place.
-func (m *Toaster) showWhile(says func() widgets.Toast) {
+// up and no other took its place. o is the Undo in it, or nil.
+func (m *Toaster) showWhile(o *offer, says func() widgets.Toast) {
 	id := m.Show(says())
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.says, m.saysID = says, id
+	m.says, m.saysID, m.offer = says, id, o
 }
 
 // reword shows the message of showWhile in the words for now.
 func (m *Toaster) reword() {
 	m.mu.Lock()
-	says := m.says
+	says, o := m.says, m.offer
 	m.mu.Unlock()
 	if says != nil {
-		m.showWhile(says)
+		m.showWhile(o, says)
 	}
 }
 

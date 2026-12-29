@@ -52,6 +52,8 @@ type Toaster struct {
 	// says is the wording of the message saysID, which can change while it is up.
 	says   func() widgets.Toast
 	saysID string
+	// offer is the Undo in it, or nil.
+	offer *offer
 	// focused and pointed say why the time stands still.
 	focused, pointed bool
 	// pointerDown tracks whether a pointer press is active. keyNav is true after a real keyboard
@@ -166,7 +168,7 @@ func (m *Toaster) Show(toast widgets.Toast) string {
 	defer m.mu.Unlock()
 	shownID = id
 	if m.saysID == id {
-		m.says, m.saysID = nil, "" // another message took its place
+		m.says, m.saysID, m.offer = nil, "", nil // another message took its place
 	}
 	m.order = append(slices.DeleteFunc(m.order, func(s string) bool { return s == id }), id)
 	if m.guards == nil {
@@ -320,7 +322,7 @@ func (m *Toaster) gone(id string) {
 	defer m.mu.Unlock()
 	maps.DeleteFunc(m.up, func(_, up string) bool { return up == id })
 	if m.saysID == id {
-		m.says, m.saysID = nil, ""
+		m.says, m.saysID, m.offer = nil, "", nil
 	}
 	m.order = slices.DeleteFunc(m.order, func(s string) bool { return s == id })
 	if clock := m.clocks[id]; clock != nil {
