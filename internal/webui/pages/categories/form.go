@@ -29,13 +29,12 @@ func (p *page) adding(ctx context.Context, form categories.Form) h.Node {
 	})
 }
 
-// editing is the form for a category that exists. It leads back to the category.
+// editing is the form for a category that exists. It leads back to the category or list it was opened from.
 func (p *page) editing(ctx context.Context, form categories.Form) h.Node {
-	id := form.Draft.ID
 	return design.Editor(ctx, design.EditorOpts[draft]{
 		Initial: form.Draft, Fields: p.fields(form), Says: p.saysEdit, Save: p.area.Edit, Stored: true,
 		SaveLabel: kit.Msg("web.categories.form.save"), Saved: kit.Msg("web.categories.did.save"),
-		Close: design.LeaveForm(ctx, func() { p.open(panel{verb: openVerb, id: id}) }),
+		Close: p.back,
 	})
 }
 

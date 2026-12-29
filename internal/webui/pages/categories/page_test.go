@@ -417,7 +417,11 @@ func TestAdd(t *testing.T) {
 
 func TestEdit(t *testing.T) {
 	f := examples()
-	s := open(t, f, "/categories?edit=gas")
+	s := open(t, f, "/categories")
+	s.WaitFor("list", has(s, "Food"))
+	s.Router().Navigate("/categories?open=gas")
+	s.WaitFor("the category", has(s, "Gas"))
+	press(s, "Edit")
 	s.WaitFor("its name", has(s, "Edit Gas"))
 	s.Fill("Name", "Fuel")
 	press(s, "Save changes")

@@ -40,7 +40,7 @@ func (p *page) category(ctx context.Context) h.Node {
 			Sections: p.sections(ctx, now),
 		}
 		if can.canEdit {
-			o.Main = &widgets.Action{ID: "edit", Label: kit.Msg("web.categories.do.edit"), Href: panel{verb: editVerb, id: d.ID}.href()}
+			o.Main = &widgets.Action{ID: "edit", Label: kit.Msg("web.categories.do.edit"), OnClick: func() { p.open(panel{verb: editVerb, id: d.ID}) }}
 			o.More = p.rarer(ctx, func() categories.Category { return now(rx.Untracked()).Category }, can.budget)
 		}
 		return design.Record(ctx, o)

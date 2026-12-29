@@ -31,3 +31,41 @@ func TestAFormLeadsBackToThePageItCameFrom(t *testing.T) {
 		}
 	}
 }
+
+func TestBackAfterEditDoesNotReopenEditForm(t *testing.T) {
+	for _, action := range []string{"Save changes", "Cancel", "Close"} {
+		t.Run(action, func(t *testing.T) {
+			s := open(t, examples(), "/categories")
+			s.WaitFor("list", has(s, "Food"))
+			s.Router().Navigate("/categories?open=food")
+			s.WaitFor("category drawer", has(s, "In it"))
+			press(s, "Edit")
+			s.WaitFor("edit form", has(s, "Edit Food"))
+			if action == "Close" {
+				s.Press("button", "Close")
+			} else {
+				press(s, action)
+			}
+			s.WaitFor("back at category drawer", func() bool {
+				return s.Router().PeekQuery("open") == "food" && s.Router().PeekQuery("edit") == ""
+			})
+			s.Router().Back()
+			s.Flush()
+			if openID, editID := s.Router().PeekQuery("open"), s.Router().PeekQuery("edit"); openID != "" || editID != "" {
+				t.Fatalf("after Back: open=%q edit=%q, want both empty", openID, editID)
+			}
+		})
+	}
+}
+
+func TestCancelEditFromRowMenuReturnsToList(t *testing.T) {
+	s := open(t, examples(), "/categories")
+	s.WaitFor("list", has(s, "Food"))
+	s.Press("button", "More for Food")
+	s.Press("menuitem", "Edit")
+	s.WaitFor("edit form", has(s, "Edit Food"))
+	press(s, "Cancel")
+	s.WaitFor("drawer closed", func() bool {
+		return s.Router().PeekQuery("open") == "" && s.Router().PeekQuery("edit") == "" && len(s.QueryAll(`[role="dialog"]`)) == 0
+	})
+}

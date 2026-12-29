@@ -150,8 +150,26 @@ func panelIn(word func(string) string) panel {
 	return panel{}
 }
 
+// drawerKind says whether an address has a category drawer open to read, a form, or none.
+func drawerKind(words url.Values) design.DrawerKind {
+	switch at := panelIn(words.Get); {
+	case !at.open():
+		return design.NoDrawer
+	case at.verb == openVerb && !at.changes():
+		return design.ReadingDrawer
+	}
+	return design.FormDrawer
+}
+
 // open shows a drawer in place of the one that is open.
 func (p *page) open(at panel) { p.leave(at.words()) }
+
+// back leaves a form for the drawer or page it was opened from, or closes it.
+func (p *page) back() {
+	if p.wayBack == nil || !p.wayBack.Go() {
+		p.close()
+	}
+}
 
 func (p *page) close() {
 	design.CloseDrawer(p.rc, openVerb, editVerb, mergeVerb, categoryKey, intoKey)

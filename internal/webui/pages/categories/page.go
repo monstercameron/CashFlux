@@ -33,6 +33,7 @@ type page struct {
 	missing  *design.Data[[]categories.MissingRef]
 	opened   *design.Data[record]
 	do       *design.Command
+	wayBack  *design.WayBack
 	phone    rx.Getter[bool]
 	unfoldAt *rx.Signal[string]
 }
@@ -50,6 +51,7 @@ func Page(area categories.API) router.PageFunc {
 			return area.Missing(ctx)
 		})
 		p.opened = design.ReadBy(ctx, panelAt(rc), p.record)
+		p.wayBack = design.NewWayBack(ctx, rc, drawerKind)
 		add := widgets.Action{ID: "add", Label: kit.Msg("web.categories.add"), Href: panel{verb: openVerb, id: design.OpenNew}.href()}
 		return h.Fragment(
 			design.Page(ctx, design.PageOpts{
