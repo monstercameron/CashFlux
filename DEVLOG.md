@@ -4,6 +4,9 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Accounts, the fourth look at code and speed
+The time limits for the browser's storage, added a few hours before, had races of their own: a lock or an answer that came after the limit was still used. They are closed in all three stores, with ten tests in WebAssembly. Reading was the other subject: a table went from SQLite into one copy, then into another, then into records. Now it is decoded row by row. On the same computer, ten thousand transactions are read in 15 instead of 29 ms, and the kernel's part of Accounts in WebAssembly takes 149 instead of 258 ms. About half of what is left when the page opens is building and drawing the list. Tests that press and type now hold off data that arrives in between, which had made some of them fail by chance.
+
 ## 2026-12-29: Accounts, the fourth look at look and language
 The five open points of the third look are repaired, and nothing new was found. Checked: all 13 looks for contrast (none below what is asked), 38 rare sentences in both languages, all drawers while look and language change, saving on a slow computer. Two tab crashes from earlier did not come back in 80 openings at a quarter and a sixth of the speed and five minutes of use: memory stays level, so a shortage of memory on the test computer is the likely cause, not a proven one.
 

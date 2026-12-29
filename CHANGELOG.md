@@ -76,6 +76,7 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- Records are read straight from the database. Ten thousand transactions take half the time and half the memory to read.
 - "Update balance" says what an account holds now and when it was last confirmed as two things.
 - When finishing a statement or adding a correction will change today's balance, the form says so first, with the amount afterwards and the reason.
 - Accounts: opening one account after another, ticking a statement and typing a transfer no longer read all transactions each time.
@@ -199,6 +200,8 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- "Save" is locked in the moment a form is sent, so new data arriving at the same time cannot take the form away.
+- When the browser's storage answers only after the app stopped waiting, nothing half-done stays: a save that came through late is not called failed, and files of another open window are not cleared away.
 - In Spanish, the kind of one single account is "Otra" instead of "Otras".
 - On paper, Accounts and the other pages leave out search, filters, buttons and the ring around the heading.
 - Who may only look reads once, not twice, by how much an account is overdrawn.
