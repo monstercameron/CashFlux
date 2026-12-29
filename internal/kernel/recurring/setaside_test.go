@@ -295,3 +295,79 @@ func TestIncomeCannotSetAside(t *testing.T) {
 		}
 	})
 }
+
+func TestSetAsideGoalAdvancesWhenDebtBillPaidByTransfer(t *testing.T) {
+	f, api := setup(t, bill("gym", day(3, 15)))
+	f.Clock.Set(day(6, 15))
+	mustDo(t, f, func(tx *kernel.Tx) error {
+		card := creditCard("card", "Visa", "USD", -2000_00, 50_00, 15)
+		return kernel.Create(tx, kernel.Accounts, card)
+	})
+	if _, err := api.Add(t.Context(), Draft{
+		ID: "yr-debt", Name: "Annual Card Paydown", Amount: usd(-1200_00),
+		Cadence: domain.CadenceYearly, NextDue: day(6, 15),
+		AccountID: "chk", PaysAccountID: "card", CategoryID: "fun", SetAside: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := goals(t, f)[0].TargetDate; !got.Equal(day(6, 15)) {
+		t.Fatalf("initial goal TargetDate = %s, want 2026-06-15", got.Format(time.DateOnly))
+	}
+
+	// Book a transfer paying the debt (covers the yearly bill plus the card minimum).
+	xfer, err := f.Do(t.Context(), kernel.Command{
+		Name: "test.transfer", Needs: kernel.EditRecords,
+		Plan: func(tx *kernel.Tx) error {
+			out := domain.Transaction{
+				ID: "x-out", AccountID: "chk", TransferAccountID: "card", TransferGroupID: "g1",
+				Date: day(6, 15), Payee: "Visa", Amount: usd(-1250_00),
+			}
+			in := domain.Transaction{
+				ID: "x-in", AccountID: "card", TransferAccountID: "chk", TransferGroupID: "g1",
+				Date: day(6, 15), Payee: "Checking", Amount: usd(1250_00),
+			}
+			if err := kernel.Create(tx, kernel.Transactions, out); err != nil {
+				return err
+			}
+			return kernel.Create(tx, kernel.Transactions, in)
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want2027 := time.Date(2027, 6, 15, 0, 0, 0, 0, time.UTC)
+	if got := goals(t, f)[0].TargetDate; !got.Equal(want2027) {
+		t.Fatalf("after transfer TargetDate = %s, want 2027-06-15", got.Format(time.DateOnly))
+	}
+
+	// Check monthly demand on 2026-07-01 ($1,200 / 12 = $100/mo, not $1,200/mo).
+	f.Clock.Set(day(7, 1))
+	hh, err := kernel.Query(t.Context(), f.Kernel, kernel.Settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gp, err := goalplan.Of(goals(t, f)[0], kernelread.Rates(hh), f.Today())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gp.Needs != usd(100_00) {
+		t.Fatalf("on 2026-07-01 goal Needs = %s, want $100.00", gp.Needs)
+	}
+
+	// Exact Undo brings TargetDate back to 2026-06-15; Redo advances again.
+	f.Clock.Set(day(6, 15))
+	undoRec, err := f.Kernel.Undo(t.Context(), xfer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := goals(t, f)[0].TargetDate; !got.Equal(day(6, 15)) {
+		t.Fatalf("after Undo TargetDate = %s, want 2026-06-15", got.Format(time.DateOnly))
+	}
+	if _, err := f.Kernel.Undo(t.Context(), undoRec); err != nil {
+		t.Fatal(err)
+	}
+	if got := goals(t, f)[0].TargetDate; !got.Equal(want2027) {
+		t.Fatalf("after Redo TargetDate = %s, want 2027-06-15", got.Format(time.DateOnly))
+	}
+}

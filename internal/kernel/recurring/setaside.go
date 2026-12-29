@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/pricecreep"
+	"github.com/monstercameron/CashFlux/internal/repay"
 	"github.com/monstercameron/CashFlux/internal/smoothing"
 )
 
@@ -114,7 +115,11 @@ func setAside(tx *kernel.Tx) error {
 		return err
 	}
 	paidChanged, err := paidMarksChanged(tx)
-	if err != nil || (len(deltas) == 0 && len(cancelDeltas) == 0 && len(linkIDs) == 0 && !paidChanged) {
+	if err != nil {
+		return err
+	}
+	txnChanged, err := transferChanged(tx)
+	if err != nil || (len(deltas) == 0 && len(cancelDeltas) == 0 && len(linkIDs) == 0 && !paidChanged && !txnChanged) {
 		return err
 	}
 	goals, err := goalbook.All(tx, tx.Today())
@@ -125,6 +130,7 @@ func setAside(tx *kernel.Tx) error {
 	if err != nil {
 		return err
 	}
+	var payable *repay.Household
 	nowCancel, beforeCancel, err := cancellations(tx)
 	if err != nil {
 		return err
@@ -132,21 +138,21 @@ func setAside(tx *kernel.Tx) error {
 	seen := make(map[string]bool, len(deltas))
 	for _, d := range deltas {
 		seen[d.ID] = true
-		if err := syncSetAsideGoal(tx, known, goals, d.ID, markItem(d.Before, beforeCancel), markItem(d.After, nowCancel)); err != nil {
+		if err := syncSetAsideGoal(tx, known, &payable, goals, d.ID, markItem(d.Before, beforeCancel), markItem(d.After, nowCancel)); err != nil {
 			return err
 		}
 	}
 	if len(cancelDeltas) > 0 {
-		if err := syncCancelledSetAside(tx, known, goals, seen, beforeCancel, nowCancel); err != nil {
+		if err := syncCancelledSetAside(tx, known, &payable, goals, seen, beforeCancel, nowCancel); err != nil {
 			return err
 		}
 	}
-	if !paidChanged && len(linkIDs) == 0 {
+	if !paidChanged && !txnChanged && len(linkIDs) == 0 {
 		return nil
 	}
 	for _, g := range goals {
 		id := smoothing.SmoothingRecurringID(g)
-		if id == "" || seen[id] || (!paidChanged && !slices.Contains(linkIDs, id)) {
+		if id == "" || seen[id] || (!paidChanged && !txnChanged && !slices.Contains(linkIDs, id)) {
 			continue
 		}
 		seen[id] = true
@@ -155,7 +161,7 @@ func setAside(tx *kernel.Tx) error {
 			return err
 		}
 		if exists {
-			if err := syncSetAsideGoal(tx, known, goals, id, markItem(&item, beforeCancel), markItem(&item, nowCancel)); err != nil {
+			if err := syncSetAsideGoal(tx, known, &payable, goals, id, markItem(&item, beforeCancel), markItem(&item, nowCancel)); err != nil {
 				return err
 			}
 		}
@@ -163,7 +169,7 @@ func setAside(tx *kernel.Tx) error {
 	return nil
 }
 
-func syncCancelledSetAside(tx *kernel.Tx, known dates, goals []domain.Goal, seen map[string]bool, beforeCancel, nowCancel []domain.SubscriptionCancellation) error {
+func syncCancelledSetAside(tx *kernel.Tx, known dates, payable **repay.Household, goals []domain.Goal, seen map[string]bool, beforeCancel, nowCancel []domain.SubscriptionCancellation) error {
 	items, err := kernel.List(tx, kernel.Recurring)
 	if err != nil {
 		return err
@@ -177,11 +183,24 @@ func syncCancelledSetAside(tx *kernel.Tx, known dates, goals []domain.Goal, seen
 			continue
 		}
 		seen[item.ID] = true
-		if err := syncSetAsideGoal(tx, known, goals, item.ID, &then, &now); err != nil {
+		if err := syncSetAsideGoal(tx, known, payable, goals, item.ID, &then, &now); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func transferChanged(tx *kernel.Tx) (bool, error) {
+	txDeltas, err := kernel.Deltas(tx, kernel.Transactions)
+	if err != nil {
+		return false, err
+	}
+	for _, d := range txDeltas {
+		if (d.Before != nil && d.Before.IsTransfer()) || (d.After != nil && d.After.IsTransfer()) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func billMatchIDs(tx *kernel.Tx) ([]string, error) {
@@ -216,7 +235,7 @@ func hasSmoothingGoal(goals []domain.Goal) bool {
 	return slices.ContainsFunc(goals, smoothing.IsSmoothingGoal)
 }
 
-func syncSetAsideGoal(tx *kernel.Tx, known dates, goals []domain.Goal, id string, before, after *domain.Recurring) error {
+func syncSetAsideGoal(tx *kernel.Tx, known dates, payable **repay.Household, goals []domain.Goal, id string, before, after *domain.Recurring) error {
 	goal, exists := smoothing.SmoothingGoalFor(goals, id)
 	if after == nil || !after.RemovedOn.IsZero() || !after.Smooths() {
 		if exists {
@@ -239,7 +258,7 @@ func syncSetAsideGoal(tx *kernel.Tx, known dates, goals []domain.Goal, id string
 		goal = domain.Goal{ID: "set-aside-" + id, Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID,
 			CreatedAt: tx.Now(), Custom: map[string]any{smoothing.GoalCustomKey: id}}
 	}
-	updated, err := saving(tx, known, goal, *after)
+	updated, err := saving(tx, known, payable, goal, *after)
 	if err != nil {
 		return err
 	}
@@ -255,14 +274,32 @@ func syncSetAsideGoal(tx *kernel.Tx, known dates, goals []domain.Goal, id string
 }
 
 // saving makes a goal save for a bill. What is saved so far is kept.
-func saving(tx *kernel.Tx, known dates, goal domain.Goal, item domain.Recurring) (domain.Goal, error) {
+func saving(tx *kernel.Tx, known dates, payable **repay.Household, goal domain.Goal, item domain.Recurring) (domain.Goal, error) {
 	target, err := item.Amount.AbsChecked()
 	if err != nil {
 		return goal, problem("amount", ProblemAmount)
 	}
 	next := kernelread.ByDay(item)
 	if !next.NextDue.IsZero() {
-		if advanced, err := known.Next(next); err != nil {
+		settled := known.Settled
+		if item.PaysAccountID != "" {
+			if *payable == nil {
+				p, err := kernelread.Payable(tx, tx.Now())
+				if err != nil {
+					return goal, err
+				}
+				*payable = &p
+			}
+			debt := *payable
+			over := false
+			settled = func(billID string, due time.Time) (bool, error) {
+				if over, err = debt.NothingLeft(billID, due); err != nil || over {
+					return false, err
+				}
+				return debt.Settled(billID, due)
+			}
+		}
+		if advanced, err := kernelread.Next(next, settled); err != nil {
 			return goal, err
 		} else if !advanced.NextDue.IsZero() {
 			next = advanced
