@@ -34,6 +34,9 @@ type PeriodOpts struct {
 	// AsWideAsMonths is for years that stand where the page has its months otherwise: what is beside them, such as
 	// the switch between the two, then stays under the pointer.
 	AsWideAsMonths bool
+	// AlwaysWritten is for a page where an address without a month or year means another time: stepping to the
+	// current one writes it like any other.
+	AlwaysWritten bool
 }
 
 // Days is what Period shows, for a query. Both days are included, as everywhere in the kernel.
@@ -105,7 +108,7 @@ var (
 )
 
 // Period is ‹ March 2026 ›, for the scope of a page. The address holds ?month=2026-03, or
-// ?year=2026 with Years, and neither for the current one. The keys [ and ] step as well.
+// ?year=2026 with Years, and neither for the current one unless AlwaysWritten says so. The keys [ and ] step as well.
 //
 // The PeriodPicker of Widgets has a layout like this one, but its buttons move with the length of the
 // month and it cuts a long one off: monstercameron/GoWebFrameWidgets#315.
@@ -114,7 +117,7 @@ func Period(ctx context.Context, rc *router.Context, o PeriodOpts) h.Node {
 	step := func(by int) {
 		to := o.step(days(rx.Untracked()).From, by)
 		text := to.Format(o.layout())
-		if to.Equal(o.first(o.Today(rx.Untracked()))) {
+		if !o.AlwaysWritten && to.Equal(o.first(o.Today(rx.Untracked()))) {
 			text = ""
 		}
 		SetWord(rc, o.key(), text)

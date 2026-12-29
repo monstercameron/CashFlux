@@ -32,7 +32,7 @@ func TestPeriodStepsThroughTheAddress(t *testing.T) {
 	today := rx.Const(time.Date(2026, time.March, 14, 0, 0, 0, 0, time.UTC))
 	for _, c := range []struct {
 		name, start    string
-		years          bool
+		years, written bool
 		shows, press   string
 		then, thenAddr string
 	}{
@@ -41,10 +41,12 @@ func TestPeriodStepsThroughTheAddress(t *testing.T) {
 		{name: "over the end of a year", start: "?month=2026-12", shows: "December 2026", press: "Next month", then: "January 2027", thenAddr: "month=2027-01"},
 		{name: "an unreadable month", start: "?month=soon", shows: "March 2026", press: "Next month", then: "April 2026", thenAddr: "month=2026-04"},
 		{name: "years", years: true, start: "?year=2024", shows: "2024", press: "Previous year", then: "2023", thenAddr: "year=2023"},
+		{name: "back to the current year", years: true, start: "?year=2025", shows: "2025", press: "Next year", then: "2026"},
+		{name: "the current year is written", years: true, written: true, start: "?year=2025", shows: "2025", press: "Next year", then: "2026", thenAddr: "year=2026"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s := open(t, c.start, func(ctx context.Context, rc *router.Context) h.Node {
-				return design.Period(ctx, rc, design.PeriodOpts{Today: today, Years: c.years})
+				return design.Period(ctx, rc, design.PeriodOpts{Today: today, Years: c.years, AlwaysWritten: c.written})
 			})
 			s.Find("button", c.press)
 			if got := s.QueryAll("[aria-live]")[0].Text(); got != c.shows {

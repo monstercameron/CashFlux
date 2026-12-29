@@ -95,9 +95,9 @@ func (p *ledger) dropStrayThisMonth(ctx context.Context) {
 	})
 }
 
-// keepThisMonthOnStep writes months=this when stepping the period arrows from the adjacent month or
-// year into the current one while bill, event, import or Review is active. design.Period clears
-// month/year for the current period, which would otherwise fall back to all dates.
+// keepThisMonthOnStep writes months=this when stepping the period arrows from the month before or after
+// into the current one while bill, event, import or Review is active. design.Period clears the month
+// for the current one, which would otherwise fall back to all dates.
 func (p *ledger) keepThisMonthOnStep(ctx context.Context) {
 	var prev url.Values
 	var prevOpen string
@@ -119,44 +119,25 @@ func (p *ledger) keepThisMonthOnStep(ctx context.Context) {
 	})
 }
 
-// steppedToCurrent reports whether cur cleared only an adjacent month or year while bill, event,
-// import or Review is active and no other time word remains.
+// steppedToCurrent reports whether cur cleared only the month before or after the current one while
+// bill, event, import or Review is active and no other time word remains.
 func steppedToCurrent(prev, cur url.Values, today time.Time) bool {
-	if today.IsZero() || len(prev) == 0 || !defaultsToAll(cur) || cur.Get(savedKey) != "" {
+	if today.IsZero() || !defaultsToAll(cur) || cur.Get(savedKey) != "" || cur.Get(monthsKey) != "" || hasExplicitDate(cur) {
 		return false
 	}
-	if cur.Get(monthsKey) != "" || hasExplicitDate(cur) {
+	if was := prev.Get(monthsKey); was != "" && was != thisMonth {
 		return false
 	}
-	if prev.Get(monthsKey) != "" && prev.Get(monthsKey) != thisMonth {
+	month, err := time.Parse(monthLayout, prev.Get(monthKey))
+	if err != nil {
 		return false
 	}
-	changed := ""
-	for _, key := range []string{monthKey, yearKey} {
-		if prev.Get(key) != "" && cur.Get(key) == "" {
-			if changed != "" {
-				return false
-			}
-			changed = key
-		}
-	}
-	if changed == "" {
+	before, after := maps.Clone(prev), maps.Clone(cur)
+	delete(before, monthKey)
+	delete(after, monthKey)
+	if before.Encode() != after.Encode() {
 		return false
 	}
-	prevCopy, curCopy := maps.Clone(prev), maps.Clone(cur)
-	delete(prevCopy, changed)
-	delete(curCopy, changed)
-	if prevCopy.Encode() != curCopy.Encode() {
-		return false
-	}
-	if changed == monthKey {
-		m, err := time.Parse(monthLayout, prev.Get(monthKey))
-		if err != nil {
-			return false
-		}
-		now := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC)
-		return m.Equal(now.AddDate(0, -1, 0)) || m.Equal(now.AddDate(0, 1, 0))
-	}
-	y, err := time.Parse("2006", prev.Get(yearKey))
-	return err == nil && (y.Year() == today.Year()-1 || y.Year() == today.Year()+1)
+	now := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC)
+	return month.Equal(now.AddDate(0, -1, 0)) || month.Equal(now.AddDate(0, 1, 0))
 }

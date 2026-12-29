@@ -17,11 +17,15 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// answerSubject names what the answer is about without its month, so turning months keeps the
+// answerSubject names what the answer is about without its month or year, so turning those keeps the
 // held height while switching to Review, an account or a search drops it.
 func answerSubject(l look) string {
 	words := l.values()
 	words.Del(monthKey)
+	words.Del(yearKey)
+	if words.Get(monthsKey) == thisMonth { // what the arrows write for the current month of a bill
+		words.Del(monthsKey)
+	}
 	return words.Encode()
 }
 

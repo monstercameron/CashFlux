@@ -305,7 +305,7 @@ func TestReviewOpeningSingleReadyWording(t *testing.T) {
 	}
 }
 
-func TestAnswerSubjectDropsOnlyMonth(t *testing.T) {
+func TestAnswerSubjectDropsWhatTheArrowsTurn(t *testing.T) {
 	if got := answerSubject(look{words: "month=2026-11"}); got != "" {
 		t.Errorf("month only = %q, want empty", got)
 	}
@@ -313,6 +313,14 @@ func TestAnswerSubjectDropsOnlyMonth(t *testing.T) {
 	b := answerSubject(look{words: "account=chk&month=2026-12"})
 	if a != b || a != "account=chk" {
 		t.Errorf("same account across months = %q vs %q, want account=chk", a, b)
+	}
+	for _, words := range []string{"account=chk&year=2025", "account=chk&year=2026", "account=chk&months=this"} {
+		if got := answerSubject(look{words: words}); got != a {
+			t.Errorf("%s = %q, want %q", words, got, a)
+		}
+	}
+	if got := answerSubject(look{words: "account=chk&months=3"}); got == a {
+		t.Error("three months have the subject of one")
 	}
 	if rev := answerSubject(look{words: "review=1"}); rev == "" || rev == a {
 		t.Errorf("review subject = %q, want distinct non-empty subject", rev)

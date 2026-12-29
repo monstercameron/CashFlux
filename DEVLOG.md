@@ -4,6 +4,9 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Transactions has had its last check
+Every repair of the last pass holds, and three more histories of loan interest agree with figures by hand. The two small faults that were left are about years, which only an address leads to: the current year is now written into the address of this page, because there no word means this month. What remains are the final checks on GitHub.
+
 ## 2026-12-29: The words beside a control stand for it
 The protection against a second press (`af23a0110`, last night) took the press that the browser sends on from a label to its radio button for a double click, and dropped it. A press on a label now counts as one on its control. Found by the first pass on Budgets; seen repaired in Chromium, where a double click on an account still opens only the account.
 

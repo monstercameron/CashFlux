@@ -36,7 +36,8 @@ func (p *ledger) scope(ctx context.Context) h.Node {
 	return h.Key(kind, func(ctx context.Context, kind transactions.TimeKind) h.Node {
 		switch kind {
 		case transactions.Month, transactions.Year:
-			return design.Period(ctx, p.rc, design.PeriodOpts{Today: p.today, Years: kind == transactions.Year})
+			years := kind == transactions.Year // without a word this page shows a month
+			return design.Period(ctx, p.rc, design.PeriodOpts{Today: p.today, Years: years, AlwaysWritten: years})
 		case transactions.Days:
 			return h.Key(func(t *rx.Track) string { return p.days(ctx, t) }, func(ctx context.Context, days string) h.Node {
 				return kit.Chip(ctx, kit.ChipOpts{Label: kit.Lit(days), Removable: true, OnRemove: func() { p.show(without(fromKey, toKey)) }})

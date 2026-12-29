@@ -257,18 +257,17 @@ func TestStepArrowsIntoCurrentMonthKeepThisMonth(t *testing.T) {
 		})
 	}
 
-	t.Run("bill_year_2025_next_keeps_this_month", func(t *testing.T) {
-		s := real(t, app, "/transactions?bill=rec-car&year=2025")
-		s.WaitFor("2025", has(s, "2025"))
-		s.User.Click(s.Find("button", "Next year"))
-		s.WaitFor("march with months=this", func() bool {
-			return s.Router().PeekQuery("months") == "this" && s.Router().PeekQuery("year") == "" && has(s, "March 2026", "Auto Mar")()
+	for name, filter := range map[string]string{"plain": "", "bill": "bill=rec-car&"} {
+		t.Run(name+"_year_2025_next_is_year_2026", func(t *testing.T) {
+			s := real(t, app, "/transactions?"+filter+"year=2025")
+			s.WaitFor("2025", has(s, "2025"))
+			s.User.Click(s.Find("button", "Next year"))
+			s.WaitFor("the year 2026", func() bool {
+				return s.Router().PeekQuery("year") == "2026" && s.Router().PeekQuery("months") == "" && has(s, "Auto Feb", "Auto Mar")()
+			})
+			s.Find("button", "Previous year")
 		})
-		if strings.Contains(s.Text(), "Auto Feb") {
-			t.Errorf("still shows Auto Feb after stepping from year=2025 to current month")
-		}
-		s.Find("button", "Previous month")
-	})
+	}
 
 	t.Run("plain_next_from_prev_month_keeps_empty_query", func(t *testing.T) {
 		s := real(t, app, "/transactions?month=2026-02")
