@@ -677,6 +677,32 @@ func TestDetailsOfDebtsAndThings(t *testing.T) {
 	}
 }
 
+func TestOtherDebtShowsMonthlyFlowAndCanMatchStatements(t *testing.T) {
+	f, api := household(t)
+	otherDebt := debt("other-debt", "Private Debt", domain.TypeOther, domain.LiabilityNegativeOwed)
+	otherDebt.OpeningBalance = usd(0)
+	kerneltest.Seed(t, f, kernel.Accounts, otherDebt)
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "old", AccountID: "other-debt", Date: day(-20), Amount: usd(-100_00), Desc: "Prior"},
+		domain.Transaction{ID: "buy", AccountID: "other-debt", Date: day(5), Amount: usd(-300_00), Desc: "Charge"},
+		domain.Transaction{ID: "pay-out", AccountID: "checking", Date: day(10), Amount: usd(-300_00), TransferAccountID: "other-debt", Desc: "Payment"},
+		domain.Transaction{ID: "pay", AccountID: "other-debt", Date: day(10), Amount: usd(300_00), TransferAccountID: "checking", Desc: "Payment"})
+
+	got := details(t, api, "other-debt", 1)
+	if !got.Debt {
+		t.Fatalf("other-debt Debt = false, want true")
+	}
+	if !got.CanMatch {
+		t.Errorf("other-debt CanMatch = false, want true")
+	}
+	if got.Change != nil {
+		t.Errorf("other-debt Change = %v, want nil (debts report cash flow, not asset valuation change)", got.Change)
+	}
+	if got.Out != usd(300_00) || got.Brought != usd(300_00) {
+		t.Errorf("other-debt flow: out=%v brought=%v, want $300 and $300", got.Out, got.Brought)
+	}
+}
+
 func TestAnUnfinishedMatchRemembersWhatItDid(t *testing.T) {
 	f, api := household(t)
 	ctx, s := t.Context(), statement(90_00, 5)

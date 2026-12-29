@@ -230,6 +230,30 @@ func TestChangingACardWithTransactionsToOtherKeepsDebtFieldsAndDropsLimit(t *tes
 	}
 }
 
+// An Other account that counts as a debt reports monthly cash flow (not asset valuation change)
+// and offers "Match with a statement" in its More menu.
+func TestOtherDebtDrawerShowsMonthlyFlowAndMatchMenu(t *testing.T) {
+	c := card("other-debt", "Private Debt", 0)
+	c.Type = domain.TypeOther
+	app, api := household(t, checking(), c)
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "old", AccountID: "other-debt", Date: day(-25), Amount: usd(-100_00), Desc: "Earlier"},
+		domain.Transaction{ID: "buy", AccountID: "other-debt", Date: day(5), Amount: usd(-300_00), Desc: "Charge"},
+		domain.Transaction{ID: "pay-out", AccountID: "checking", Date: day(10), Amount: usd(-300_00), TransferAccountID: "other-debt", Desc: "Payment"},
+		domain.Transaction{ID: "pay", AccountID: "other-debt", Date: day(10), Amount: usd(300_00), TransferAccountID: "checking", Desc: "Payment"},
+	)
+
+	s := open(t, app, api, "/accounts?open=other-debt")
+	s.WaitFor("monthly flow shown", has(s, "In $0 and out $300 this month, without transfers. Transfers brought $300 this month."))
+	if has(s, "No change this month.")() {
+		t.Errorf("Other debt drawer showed valuation text instead of debt flow: %s", s.Text())
+	}
+	inDrawer(s, "More")
+	if !has(s, "Match with a statement")() {
+		t.Errorf("Other debt More menu hid Match with a statement: %s", s.Text())
+	}
+}
+
 // A new loan asks for Bank, not Lender, while an existing loan that already has a Lender keeps it
 // editable so no saved data is lost.
 func TestLenderIsOnlyAskedWhenAlreadyFilledIn(t *testing.T) {

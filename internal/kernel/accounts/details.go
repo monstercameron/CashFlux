@@ -191,7 +191,7 @@ func (s service) Details(ctx context.Context, accountID string, months int) (Det
 		}
 		out.Concerns = toldTo(out.Concerns, out.Form.CanEdit)
 		free := out.Form.CanEdit && !account.Archived
-		out.CanMatch = free && account.Type.IsReconcilable() && !account.Type.IsValuation()
+		out.CanMatch = free && account.Type.IsReconcilable() && (!account.Type.IsValuation() || account.IsLiability())
 		out.CanTransfer = free && transfer.CanReceive(account) && b.canTransfer()
 		for _, m := range b.members {
 			if m.ID == s.k.Actor().MemberID {
@@ -345,7 +345,7 @@ func (b *books) month(account domain.Account, own []domain.Transaction, out *Det
 			return err
 		}
 	}
-	if !account.Type.IsValuation() {
+	if account.IsLiability() || !account.Type.IsValuation() {
 		return nil
 	}
 	if ledger.Begins([]domain.Account{account}, own, b.now).After(first) {
