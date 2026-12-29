@@ -82,7 +82,7 @@ func (r *report) lineRecord(ctx context.Context, page rx.Getter[reports.Page], d
 	filters := r.sameFilters()
 	var actions []widgets.Action
 	hasLineFilter := false
-	for key, value := range map[string]string{"category": now.CategoryID, design.MemberKey: now.MemberID, "shop": now.Shop, "tag": now.Tag} {
+	for key, value := range map[string]string{"category": now.CategoryID, design.MemberKey: now.MemberID, "shop": now.Shop, "tag": design.JoinWord([]string{now.Tag})} {
 		if value != "" {
 			filters.Set(key, value)
 			hasLineFilter = true

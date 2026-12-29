@@ -6,6 +6,7 @@ package design_test
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -141,5 +142,42 @@ func TestEmptyFiltersSkipCurrencyAndLabels(t *testing.T) {
 	}
 	if got := labelCalls.Load(); got != 0 {
 		t.Errorf("Filter.Label called %d times while all filters are off, want 0", got)
+	}
+}
+
+func TestJoinAndSplitWord(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		values []string
+		joined string
+	}{
+		{"plain", []string{"a", "b"}, "a,b"},
+		{"comma inside value", []string{"Paris, 2026"}, `Paris\, 2026`},
+		{"comma and plain", []string{"a,b", "c"}, `a\,b,c`},
+		{"backslash", []string{`a\b`, "c"}, `a\\b,c`},
+		{"backslash before comma", []string{`a\,b`}, `a\\\,b`},
+		{"skips empty", []string{"a", "", "b"}, "a,b"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := design.JoinWord(c.values); got != c.joined {
+				t.Fatalf("JoinWord(%q) = %q, want %q", c.values, got, c.joined)
+			}
+			var want []string
+			for _, v := range c.values {
+				if v != "" {
+					want = append(want, v)
+				}
+			}
+			if got := design.SplitWord(c.joined); !slices.Equal(got, want) {
+				t.Fatalf("SplitWord(%q) = %q, want %q", c.joined, got, want)
+			}
+		})
+	}
+	// Old unescaped addresses keep meaning separate values; lone backslashes stay untouched.
+	if got := design.SplitWord("a,b"); !slices.Equal(got, []string{"a", "b"}) {
+		t.Fatalf("SplitWord(legacy) = %q, want [a b]", got)
+	}
+	if got := design.SplitWord(`foo\bar`); !slices.Equal(got, []string{`foo\bar`}) {
+		t.Fatalf("SplitWord(lone backslash) = %q, want [foo\\bar]", got)
 	}
 }

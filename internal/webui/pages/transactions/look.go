@@ -265,11 +265,7 @@ func timeIn(words url.Values) transactions.Time {
 func several(values []string) []string {
 	var out []string
 	for _, value := range values {
-		for part := range strings.SplitSeq(value, ",") {
-			if part != "" {
-				out = append(out, part)
-			}
-		}
+		out = append(out, design.SplitWord(value)...)
 	}
 	return out
 }
@@ -306,8 +302,8 @@ func words(view transactions.View) map[string]string {
 		design.SearchKey: view.Search, shopKey: view.Shop, bankKey: view.BankID, kindKey: string(view.Kind), sourceKey: string(view.Source),
 		budgetKey: view.BudgetID, billKey: view.BillID, eventKey: view.EventID, documentKey: view.ImportID, flowKey: string(view.Flow), stateKey: string(view.State), byKey: string(view.By), sortKey: sortWord(view.Sort, view.Down),
 		reviewKey:  string(view.Review),
-		accountKey: strings.Join(view.AccountIDs, ","), categoryKey: strings.Join(view.CategoryIDs, ","),
-		design.MemberKey: strings.Join(view.MemberIDs, ","), tagKey: strings.Join(view.Tags, ","),
+		accountKey: design.JoinWord(view.AccountIDs), categoryKey: design.JoinWord(view.CategoryIDs),
+		design.MemberKey: design.JoinWord(view.MemberIDs), tagKey: design.JoinWord(view.Tags),
 	} {
 		out[key] = value
 	}

@@ -166,7 +166,7 @@ func linkOf(link studio.Link) (key, href string) {
 	}
 	query := url.Values{}
 	for word, value := range map[string]string{
-		"account": link.AccountID, "category": link.CategoryID, "member": link.MemberID, "tag": link.Tag,
+		"account": link.AccountID, "category": link.CategoryID, "member": link.MemberID, "tag": design.JoinWord([]string{link.Tag}),
 		"from": dayWord(link.From), "to": dayWord(link.To),
 	} {
 		if value != "" {

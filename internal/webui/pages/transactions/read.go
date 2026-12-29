@@ -303,7 +303,7 @@ func details(ctx context.Context, d transactions.Details) []design.FactItem {
 	if len(d.Tags) > 0 {
 		values := make([]design.FactValue, len(d.Tags))
 		for i, tag := range d.Tags {
-			values[i] = design.FactValue{Text: tag, Href: "/transactions?tag=" + url.QueryEscape(tag) + "&months=all"}
+			values[i] = design.FactValue{Text: tag, Href: "/transactions?tag=" + url.QueryEscape(design.JoinWord([]string{tag})) + "&months=all"}
 		}
 		out = append(out, design.FactItem{Term: kit.Msg("web.transactions.form.tags"), Values: values})
 	}

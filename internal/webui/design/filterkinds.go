@@ -61,9 +61,51 @@ func (r AmountRange) Of(rc *router.Context) func(*rx.Track) (least, most *money.
 	}
 }
 
-// SplitWord returns what a word of the address with several values holds.
+// JoinWord joins several filter values into one URL word, escaping backslashes and commas so a
+// value containing a comma stays one value while ordinary values like "a,b" stay plain.
+func JoinWord(values []string) string {
+	var b strings.Builder
+	for _, value := range values {
+		if value == "" {
+			continue
+		}
+		if b.Len() > 0 {
+			b.WriteByte(',')
+		}
+		for i := 0; i < len(value); i++ {
+			if value[i] == '\\' || value[i] == ',' {
+				b.WriteByte('\\')
+			}
+			b.WriteByte(value[i])
+		}
+	}
+	return b.String()
+}
+
+// SplitWord returns what a word of the address with several values holds. Unescaped commas separate
+// values, so old addresses such as "a,b" keep meaning two values; "\," and "\\" unescape to "," and "\".
 func SplitWord(word string) []string {
-	return strings.FieldsFunc(word, func(r rune) bool { return r == ',' })
+	var out []string
+	var cur strings.Builder
+	for i := 0; i < len(word); i++ {
+		if word[i] == '\\' && i+1 < len(word) && (word[i+1] == ',' || word[i+1] == '\\') {
+			cur.WriteByte(word[i+1])
+			i++
+			continue
+		}
+		if word[i] == ',' {
+			if cur.Len() > 0 {
+				out = append(out, cur.String())
+				cur.Reset()
+			}
+			continue
+		}
+		cur.WriteByte(word[i])
+	}
+	if cur.Len() > 0 {
+		out = append(out, cur.String())
+	}
+	return out
 }
 
 // words are the words of the address a filter has.
@@ -129,7 +171,7 @@ func (f *filters) several(ctx context.Context, filter Filter) h.Node {
 	asked := func(t *rx.Track) []string { return SplitWord(f.rc.Query(t, filter.ID)) }
 	chosen := kit.NewList(asked(rx.Untracked())...)
 	rx.WatchSync(ctx, func(t *rx.Track) { chosen.Set(asked(t)) })
-	choose := func(values []string) { SetWord(f.rc, filter.ID, strings.Join(values, ",")) }
+	choose := func(values []string) { SetWord(f.rc, filter.ID, JoinWord(values)) }
 	common := kit.Common{ID: "filter-" + filter.ID}
 	// A few are drawn as boxes to tick, and anew when they become others.
 	few := func(t *rx.Track) string {
