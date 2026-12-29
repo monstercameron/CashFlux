@@ -13,6 +13,9 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
 
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
@@ -112,4 +115,32 @@ func TestMemberFilter(t *testing.T) {
 		s := open(t, "?member=caro", draw(ana))
 		s.WaitFor("the address", func() bool { return len(s.QueryAll("#address")) == 1 && address(s) == "" })
 	})
+}
+
+// TestPeriodKeysIgnoredWhileAnyDrawerIsOpen pins budgets-1 look F2: [ and ] must do nothing while
+// any design.Drawer is open, not only when ?open= is set.
+func TestPeriodKeysIgnoredWhileAnyDrawerIsOpen(t *testing.T) {
+	today := rx.Const(time.Date(2026, time.March, 14, 0, 0, 0, 0, time.UTC))
+	s := open(t, "?edit=food", func(ctx context.Context, rc *router.Context) h.Node {
+		return h.Div(
+			design.Period(ctx, rc, design.PeriodOpts{Today: today}),
+			design.Drawer(ctx, design.DrawerOpts{
+				Key: func(t *rx.Track) string {
+					if v := rc.Query(t, "edit"); v != "" {
+						return "edit=" + v
+					}
+					return ""
+				},
+				Close: func() { rc.SetQuery("edit", "") },
+				Title: func(string) kit.Text { return kit.Lit("Edit") },
+				Body:  func(context.Context, string, func()) h.Node { return h.P(h.T("Form")) },
+			}),
+		)
+	})
+	s.WaitFor("drawer open", func() bool { return len(s.QueryAll(`[role="dialog"]`)) == 1 })
+	s.DispatchDocumentEventData("keydown", testkit.EventData{Key: "["})
+	s.Rest()
+	if got := s.Router().PeekQuery("month"); got != "" {
+		t.Errorf("pressing [ while ?edit=food drawer is open changed month to %q, want empty", got)
+	}
 }

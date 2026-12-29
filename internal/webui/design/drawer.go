@@ -186,6 +186,11 @@ func Drawer(ctx context.Context, o DrawerOpts) h.Node {
 	shown := rx.New(shownPanel{}) // stays while the drawer slides out
 	anchor := &h.ElRef{}
 	leaving := holdWhileLeaving(ctx)
+	rx.OnCleanup(ctx, func() {
+		if open.Peek() {
+			rt.openDrawers.Add(-1)
+		}
+	})
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		key := o.Key(t)
 		if o.Ready != nil && !o.Ready(t) || drawerFor(key) != o.id {
@@ -194,9 +199,11 @@ func Drawer(ctx context.Context, o DrawerOpts) h.Node {
 		if key != "" {
 			turn := shown.Peek().turn
 			if !open.Peek() {
+				rt.openDrawers.Add(1)
 				turn++
 				if !deferDrawerBody(o, key) {
 					if rt.keys.takeCancelled() {
+						rt.openDrawers.Add(-1)
 						rx.After(ctx, 0, o.Close)
 						return
 					}
@@ -207,6 +214,7 @@ func Drawer(ctx context.Context, o DrawerOpts) h.Node {
 			}
 			shown.Set(shownPanel{turn: turn, key: key})
 		} else if open.Peek() {
+			rt.openDrawers.Add(-1)
 			closedKey := shown.Peek().key
 			rt.keys.disarm()
 			leaving()

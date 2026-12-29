@@ -138,9 +138,13 @@ func Period(ctx context.Context, rc *router.Context, o PeriodOpts) h.Node {
 	label := "web.period." + o.key()
 	key := func(combo string, by int) h.Item {
 		return SingleKeyShortcut(ctx, combo, func(h.Event) {
-			if rc.PeekQuery(OpenKey) == "" { // a drawer covers the page
-				step(by)
+			if rc.PeekQuery(OpenKey) != "" { // a drawer covers the page
+				return
 			}
+			if rt, ok := rx.Use(ctx, runtimeKey); ok && rt.openDrawers.Load() > 0 {
+				return
+			}
+			step(by)
 		}, h.SkipEditable())
 	}
 	arrow := func(id string, icon Icon, label string, by int) h.Node {

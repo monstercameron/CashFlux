@@ -5,6 +5,7 @@ package design
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -53,9 +54,10 @@ type Runtime struct {
 	// trail knows the page that somebody came from.
 	trail *trail
 	// keys buffers typing and keeps Space/Enter neutral while a new form drawer loads.
-	keys       *keyHold
-	presses    presses
-	keyPresses keyPresses
+	keys        *keyHold
+	openDrawers atomic.Int64
+	presses     presses
+	keyPresses  keyPresses
 	// CannotSave reports that this window cannot save at the moment, so that no message says that a change is
 	// saved. Nil means that it always can.
 	CannotSave rx.Getter[bool]
