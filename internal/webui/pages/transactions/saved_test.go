@@ -29,6 +29,12 @@ func TestASavedViewThatIsGone(t *testing.T) {
 	s.WaitFor("the page as it opens", has(s, "Corner Market", "Paint Barn"))
 }
 
+func TestASavedViewWhoseMemberIsGone(t *testing.T) {
+	s := real(t, overLimit(t), "/transactions?saved=v&member=gone")
+	s.WaitFor("member gone notice", has(s, "That person is no longer in the household, so this shows everyone's."))
+	s.WaitFor("view still opens", has(s, "Corner Market"))
+}
+
 // A tile on Home is about the member that is chosen there. The page has to come to the same amount.
 func TestASavedViewForOneMember(t *testing.T) {
 	app := overLimit(t)

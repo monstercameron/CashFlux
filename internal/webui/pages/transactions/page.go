@@ -64,6 +64,8 @@ type ledger struct {
 	chosen *design.Selection
 	// reviewChosen are the shops selected in Review, kept separate from transaction ids.
 	reviewChosen *design.Selection
+	// memberGone says that a saved-view link named a member who has left the household.
+	memberGone *rx.Signal[bool]
 }
 
 // sheet is what the kernel returned, with what it was asked for. While another view loads, the page
@@ -102,7 +104,7 @@ func WithImporter(area transactions.API, files Receipts, home Home, importer Imp
 		}
 		wide := observers.MatchMedia(ctx, ds.AtLG)
 		opener, _ := area.(transactions.Opener)
-		p := &ledger{area: area, opener: opener, files: files, home: home, importer: importer, rc: rc, wide: wide, look: rx.NewMemo(ctx, lookAt(rc, wide)).Get, do: design.NewCommand(ctx), first: design.Use(ctx).Today, unfolded: rx.NewEqual(nil, sameIDs), pointed: rx.New("")}
+		p := &ledger{area: area, opener: opener, files: files, home: home, importer: importer, rc: rc, wide: wide, look: rx.NewMemo(ctx, lookAt(rc, wide)).Get, do: design.NewCommand(ctx), first: design.Use(ctx).Today, unfolded: rx.NewEqual(nil, sameIDs), pointed: rx.New(""), memberGone: rx.New(false)}
 		p.data = design.ReadBy(ctx, p.look, p.read)
 		p.stripData = design.ReadBy(ctx, p.stripAsked, p.readStrip)
 		p.choices = p.filterChoices(ctx)
@@ -146,7 +148,11 @@ func WithImporter(area transactions.API, files Receipts, home Home, importer Imp
 						return &design.Opening{Pending: true}
 					}
 					s.Sorted = p.quiet.says(s.look, s.Sorted)
-					return p.opening(ctx, s)
+					out := p.opening(ctx, s)
+					if p.memberGone.Get(t) {
+						out.Attention = append([]design.Attention{{ID: "member-gone", Tone: design.Watch, Text: design.Say("web.transactions.saved.memberGone")}}, out.Attention...)
+					}
+					return out
 				},
 				Body: func(ctx context.Context) h.Node {
 					return design.Load(ctx, design.LoadOpts[sheet]{Data: p.data, Lines: 8, View: p.evidence})
@@ -162,7 +168,11 @@ func (p *ledger) read(ctx context.Context, asked look) (sheet, error) {
 	out, view := sheet{look: asked}, asked.view()
 	var err error
 	var readIn string // the currency in which the amounts of the address were read
-	switch words := asked.values(); {
+	words := asked.values()
+	if words.Get(savedKey) == "" && words.Get(design.MemberKey) != "" {
+		p.memberGone.Set(false)
+	}
+	switch {
 	case words.Get(savedKey) != "":
 		if view, out.saved, err = p.savedView(ctx, words.Get(savedKey), several(words[design.MemberKey])); err != nil {
 			return out, err

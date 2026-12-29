@@ -27,6 +27,7 @@ func (p *ledger) savedView(ctx context.Context, id string, members []string) (tr
 	}
 	answers, err := p.area.SavedAnswers(ctx, []string{id}, memberID)
 	if memberID != "" && errors.Is(err, kernel.ErrNotFound) { // the member left the household; the view is still there
+		p.memberGone.Set(true)
 		answers, err = p.area.SavedAnswers(ctx, []string{id}, "")
 	}
 	if err != nil {

@@ -9029,6 +9029,7 @@
 		"web.transactions.head.payee": "Pagado a o recibido de",
 		"web.transactions.head.payments": "Pagos",
 		"web.transactions.home.off": "Quitar de Inicio",
+		"web.transactions.saved.memberGone": "Esa persona ya no está en el hogar, así que se muestran los de todos.",
 		"web.transactions.home.show": "Mostrar en Inicio",
 		"web.transactions.import": "Importar un CSV, un PDF o una foto",
 		"web.transactions.importFile": "Importar un archivo",
