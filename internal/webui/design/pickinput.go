@@ -137,13 +137,25 @@ func newPicker(ctx context.Context, b widgets.FieldBinding, found *rx.Resource[[
 	p.fits = matching(ctx, found, p.typed)
 	searching(ctx, p.typed)
 	known := ""
+	seenIDs := map[string]bool{}
 	rx.WatchSync(ctx, func(t *rx.Track) {
+		all, ok := found.Data(t)
+		if ok {
+			for _, o := range all {
+				if o.Value != "" && o.Value != o.Label.Resolve(ctx) {
+					seenIDs[o.Value] = true
+				}
+			}
+		}
 		value := b.Value.Get(t)
 		words, wrong := unfitting(value)
 		p.wrong.Set(wrong)
 		switch {
 		case !wrong.Zero():
 			p.shown.Set(words)
+		case free && ok && value != "" && seenIDs[value] && !slices.ContainsFunc(all, func(o kit.Option) bool { return o.Value == value }):
+			p.shown.Set("")
+			p.wrong.Set(kit.Msg("web.form.choiceGone"))
 		case free || value == known || slices.ContainsFunc(p.fits(t), func(o kit.Option) bool { return o.Value == value }):
 			known = value
 			p.shown.Set(value)

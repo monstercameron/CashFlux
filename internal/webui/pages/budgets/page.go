@@ -41,13 +41,15 @@ type plan struct {
 	wayBack *design.WayBack
 	// planFrom is the address before Plan <next month> changed ?month=.
 	planFrom string
-	wide     rx.Getter[bool]
+	// seenCategories remembers category IDs offered in forms so a deleted ID never becomes a new category name.
+	seenCategories map[string]bool
+	wide           rx.Getter[bool]
 }
 
 // Page returns the page on the budgets area.
 func Page(area budgets.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		p := &plan{area: area, rc: rc, kernel: design.Use(ctx).Kernel, today: design.Use(ctx).Today, do: design.NewCommand(ctx), wide: design.WideSplit(ctx)}
+		p := &plan{area: area, rc: rc, kernel: design.Use(ctx).Kernel, today: design.Use(ctx).Today, do: design.NewCommand(ctx), seenCategories: map[string]bool{}, wide: design.WideSplit(ctx)}
 		p.data = design.ReadBy(ctx, p.view, area.Page)
 		p.opened = design.ReadBy(ctx, p.asked, p.record)
 		p.whole = design.ReadBy(ctx, p.yearAsked, p.loadYear)

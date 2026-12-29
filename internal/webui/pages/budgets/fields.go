@@ -36,6 +36,9 @@ func currencyOf(d draft) string { return d.Amount.Currency }
 func (f budgetForm) fields(m *validate.TypedForm[draft], adds bool) []widgets.FormField[draft] {
 	category, amount := field("categories", "category"), field("amount", "amount")
 	category.Help, amount.Required = kit.Msg("web.budgets.form.categoryHelp"), true
+	if f.goneCategory {
+		category.Help = kit.Msg("web.budgets.form.categoryGone")
+	}
 	main := func(d draft) string { return d.Main }
 	setMain := func(d *draft, v string) { d.Main = v }
 	pick := design.PickInput(m, category, main, setMain, f.offered, design.Free)

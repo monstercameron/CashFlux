@@ -148,6 +148,7 @@ var copyForms = i18n.Catalog{
 		"web.form.pickMany":      "Choose one or more",
 		"web.form.clearAll":      "Clear all",
 		"web.form.noMatch":       "Nothing matches",
+		"web.form.choiceGone":    "That choice is gone. Choose another.",
 		"web.form.newChoice":     "New: {text}",
 		"web.form.noFit":         "Nothing here is called “{text}”. Choose one from the list.",
 		"web.form.manyFit":       "Several fit “{text}”. Choose one from the list.",

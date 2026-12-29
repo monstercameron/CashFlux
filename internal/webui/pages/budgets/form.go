@@ -46,9 +46,16 @@ type budgetForm struct {
 	hosts []budgets.Line
 	// method is how the household budgets.
 	method budgets.Method
+	// goneCategory reports that the requested or previously selected category no longer exists.
+	goneCategory bool
 }
 
 func (p *plan) form(ctx context.Context, open record) budgetForm {
+	if p.seenCategories != nil {
+		for _, c := range open.choices.Categories {
+			p.seenCategories[c.ID] = true
+		}
+	}
 	return budgetForm{Choices: open.choices, plan: p, asked: open.asked, method: p.data.Peek().Method, from: design.Day(ctx, cmp.Or(open.why.Form.CountsFrom, open.day), p.today(rx.Untracked()))}
 }
 
@@ -70,6 +77,9 @@ func (f budgetForm) filledIn(d draft) budgets.Draft {
 	out.CategoryIDs, out.NewCategory = nil, ""
 	if id := f.category(d); id != "" {
 		out.CategoryIDs = append(out.CategoryIDs, id)
+	} else if text := strings.TrimSpace(d.Main); text != "" && f.plan != nil && f.plan.seenCategories[text] {
+		// Never turn a deleted category's ID into a new category named after that ID.
+		out.CategoryIDs = append(out.CategoryIDs, text)
 	} else {
 		out.NewCategory = strings.TrimSpace(d.Main)
 	}
@@ -109,6 +119,10 @@ func (p *plan) adding(ctx context.Context, open record) h.Node {
 	f := p.form(ctx, open)
 	f.hosts = p.hosts(open.panel.category)
 	start := draft{Main: open.panel.category, Limit: open.usual}
+	if start.Main != "" && !slices.ContainsFunc(f.Categories, func(c budgets.CategoryChoice) bool { return c.ID == start.Main }) {
+		start.Main = ""
+		f.goneCategory = true
+	}
 	start.ID, start.OwnerID, start.Period, start.Day, start.Amount = kernel.NewID(), budgets.Shared, budgets.Monthly, open.day, money.Zero(f.Currencies[0])
 	if slices.ContainsFunc(f.Members, func(m budgets.Choice) bool { return m.ID == open.member }) {
 		start.OwnerID = open.member // or the new budget would vanish at once from the page of one member
@@ -117,7 +131,15 @@ func (p *plan) adding(ctx context.Context, open record) h.Node {
 	return design.Editor(ctx, design.EditorOpts[draft]{
 		Initial: start, Close: p.back, SaveLabel: kit.Msg("web.budgets.add"), Saved: kit.Fn(saved.Get),
 		Fields: func(m *validate.TypedForm[draft]) []widgets.FormField[draft] { return f.hosted(m, f.fields(m, true)) },
-		Says:   f.joinedNote,
+		Shown: func(m *validate.TypedForm[draft], _ []widgets.FormField[draft]) {
+			d := m.Peek()
+			if text := strings.TrimSpace(d.Main); text != "" && f.plan != nil && f.plan.seenCategories[text] &&
+				!slices.ContainsFunc(f.Categories, func(c budgets.CategoryChoice) bool { return c.ID == text }) {
+				d.Main = ""
+				m.Store().Set(d)
+			}
+		},
+		Says: f.joinedNote,
 		Save: func(ctx context.Context, d draft) (kernel.Receipt, error) {
 			if line, chosen := f.host(d); chosen {
 				saved.Set(i18n.T(ctx, "web.budgets.form.joined", design.Named("budget", line.Name)))
