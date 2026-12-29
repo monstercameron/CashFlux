@@ -23,7 +23,7 @@ import (
 func cards(ctx context.Context, page rx.Getter[credit.Page]) h.Node {
 	title := kit.Fn(func(t *rx.Track) string {
 		p := page(t)
-		return i18n.T(ctx, whose(p, "web.credit.cards"), i18n.Str("member", p.Member))
+		return i18n.T(ctx, whose(p, "web.credit.cards"), design.Named("member", p.Member))
 	})
 	return design.Rows(ctx, design.RowsOpts{Label: title, Title: title, Rows: func(t *rx.Track) []design.Row {
 		p := page(t)
@@ -51,7 +51,7 @@ func cardRow(ctx context.Context, p credit.Page, card credit.Card) design.Row {
 			i18n.Str("owed", design.AmountText(card.Owed)), i18n.Str("limit", design.AmountText(card.Limit)))})
 	} else if !card.Owed.IsZero() {
 		row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, whose(p, "web.credit.owes"),
-			i18n.Str("amount", design.AmountText(card.Owed)), i18n.Str("member", p.Member))})
+			i18n.Str("amount", design.AmountText(card.Owed)), design.Named("member", p.Member))})
 	}
 	for _, late := range card.Late {
 		row.Facts = append(row.Facts, design.LateFact(ctx, latePayment(late), p.Today))

@@ -135,7 +135,7 @@ func cashDrops(ctx context.Context, moves []dashboard.CashMove) []design.LineDro
 	for i, move := range moves {
 		out[i] = design.LineDrop{Day: move.Day, Name: move.Name, Amount: move.Amount}
 		if move.Late {
-			out[i].Name = i18n.T(ctx, "web.dashboard.cash.late", i18n.Str("name", move.Name))
+			out[i].Name = i18n.T(ctx, "web.dashboard.cash.late", design.Named("name", move.Name))
 		}
 	}
 	return out

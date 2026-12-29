@@ -98,7 +98,7 @@ func drops(ctx context.Context, today time.Time, moves []planning.CashMove) []de
 			out[i].Day = today
 		}
 		if move.Overdue {
-			out[i].Name = msg(ctx, "cash.late", i18n.Str("name", move.Name))
+			out[i].Name = msg(ctx, "cash.late", design.Named("name", move.Name))
 		}
 	}
 	return out

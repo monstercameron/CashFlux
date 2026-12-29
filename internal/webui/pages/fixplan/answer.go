@@ -27,9 +27,9 @@ func opening(ctx context.Context, p fixplan.Page) *design.Opening {
 		out.Attention, out.More = urgent(ctx, p)
 	}
 	if old := p.Old; old != nil && p.CanEdit {
-		label := kit.Msg("web.fixplan.old.never", i18n.Str("account", old.Name))
+		label := kit.Msg("web.fixplan.old.never", design.Named("account", old.Name))
 		if !old.Checked.IsZero() {
-			label = kit.Msg("web.fixplan.old", i18n.Str("account", old.Name), i18n.Str("day", design.Day(ctx, old.Checked, p.Today)))
+			label = kit.Msg("web.fixplan.old", design.Named("account", old.Name), i18n.Str("day", design.Day(ctx, old.Checked, p.Today)))
 		}
 		out.Links = append(out.Links, widgets.Action{ID: "old", Label: label, Href: accounts("confirm", old.AccountID)})
 	}
@@ -99,7 +99,7 @@ func rateless(ctx context.Context, p fixplan.Page) (widgets.Action, bool) {
 	count := unrated(p.Steps[i])
 	debt := p.Steps[i].Debts[slices.IndexFunc(p.Steps[i].Debts, noRate)]
 	action := widgets.Action{ID: "rateless", Href: "/debt?open=" + escape(debt.AccountID),
-		Label: kit.Lit(i18n.Plural(ctx, "web.fixplan.rateless", float64(count), i18n.Str("account", debt.Name), design.Count("count", count)))}
+		Label: kit.Lit(i18n.Plural(ctx, "web.fixplan.rateless", float64(count), design.Named("account", debt.Name), design.Count("count", count)))}
 	switch {
 	case count > 1:
 		action.Href = "/debt"

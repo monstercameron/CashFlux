@@ -80,7 +80,7 @@ func changeRow(ctx context.Context, s sheet, change dashboard.Change) design.Row
 	row := design.Row{ID: string(change.Kind), Total: total(change.Amount), Note: evidence(ctx, change)}
 	switch change.Kind {
 	case dashboard.ChangeAccount:
-		row.Title, row.Href = i18n.T(ctx, "web.dashboard.changes.account", i18n.Str("account", change.Account)), s.address("/accounts?open=", change.AccountID)
+		row.Title, row.Href = i18n.T(ctx, "web.dashboard.changes.account", design.Named("account", change.Account)), s.address("/accounts?open=", change.AccountID)
 		way := "web.dashboard.changes.less"
 		if change.Up {
 			way = "web.dashboard.changes.more"
@@ -89,13 +89,13 @@ func changeRow(ctx context.Context, s sheet, change dashboard.Change) design.Row
 		row.Note = i18n.T(ctx, "web.dashboard.changes.why",
 			i18n.Str("flow", design.AmountText(change.Flow)), i18n.Str("balances", design.AmountText(change.Balances)))
 	case dashboard.ChangeCategory:
-		row.Title = i18n.T(ctx, "web.dashboard.changes.category", i18n.Str("category", named(ctx, change.Category)))
+		row.Title = i18n.T(ctx, "web.dashboard.changes.category", design.Named("category", named(ctx, change.Category)))
 	case dashboard.ChangeIncome:
 		row.Title, row.Signed, row.Tone = i18n.T(ctx, "web.dashboard.changes.income"), true, design.Good
 	case dashboard.ChangeLarge:
-		row.Title = i18n.T(ctx, "web.dashboard.changes.large", i18n.Str("payee", change.Payee))
+		row.Title = i18n.T(ctx, "web.dashboard.changes.large", design.Named("payee", change.Payee))
 	case dashboard.ChangePayee:
-		row.Title = i18n.T(ctx, "web.dashboard.changes.payee", i18n.Str("payee", change.Payee))
+		row.Title = i18n.T(ctx, "web.dashboard.changes.payee", design.Named("payee", change.Payee))
 	}
 	return row
 }

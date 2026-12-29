@@ -104,7 +104,7 @@ func startOptions(starts []planning.Start) []kit.Option {
 	options := []kit.Option{{Value: planning.StartHousehold, Label: kit.Msg("web.planning.form.household")}}
 	for _, start := range starts {
 		options = append(options, kit.Option{Value: start.AccountID, Label: kit.Msg("web.planning.form.account",
-			i18n.Str("account", start.Name), i18n.Str("amount", design.AmountText(start.Balance)))})
+			design.Named("account", start.Name), i18n.Str("amount", design.AmountText(start.Balance)))})
 	}
 	return append(options, kit.Option{Value: planning.StartAmount, Label: kit.Msg("web.planning.form.other")})
 }

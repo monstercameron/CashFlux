@@ -114,7 +114,7 @@ func debts(ctx context.Context, all rx.Getter[[]fixplan.Debt], canEdit bool) h.N
 func debtRow(ctx context.Context, debt fixplan.Debt, canEdit bool) design.Row {
 	row := design.Row{ID: debt.AccountID, Title: debt.Name, Href: "/debt?open=" + escape(debt.AccountID), Total: &kernel.Total{Amount: debt.Owed}}
 	act := widgets.Action{ID: "pay", Label: kit.Msg("web.fixplan.debts.pay"), Variant: kit.Outline, Href: design.MoveTo(debt.AccountID, money.Money{})}
-	actLabel := kit.Msg("web.fixplan.debts.pay.for", i18n.Str("account", debt.Name))
+	actLabel := kit.Msg("web.fixplan.debts.pay.for", design.Named("account", debt.Name))
 	switch {
 	case debt.Overdrawn:
 		act.Href = design.MoveTo(debt.AccountID, debt.Owed)
@@ -122,7 +122,7 @@ func debtRow(ctx context.Context, debt fixplan.Debt, canEdit bool) design.Row {
 	case debt.Rate == nil:
 		row.Facts = []design.Fact{{Text: i18n.T(ctx, "web.fixplan.debts.noRate"), Tone: design.Watch}}
 		act = widgets.Action{ID: "rate", Label: kit.Msg("web.fixplan.do.rate"), Variant: kit.Outline, Href: accounts("edit", debt.AccountID)}
-		actLabel = kit.Msg("web.fixplan.do.rate.for", i18n.Str("account", debt.Name))
+		actLabel = kit.Msg("web.fixplan.do.rate.for", design.Named("account", debt.Name))
 	default:
 		row.Facts = []design.Fact{{Text: i18n.T(ctx, "web.fixplan.debts.rate", i18n.Str("rate", design.RateText(*debt.Rate)))}}
 	}

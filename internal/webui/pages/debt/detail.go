@@ -28,7 +28,7 @@ func (d *debts) setInPlan(do *design.Command, r debt.Row, in bool) {
 	}
 	do.Run(design.RunOpts{
 		Do:   func(ctx context.Context) (kernel.Receipt, error) { return d.area.SetInPlan(ctx, r.AccountID, in) },
-		Done: kit.Msg(done, i18n.Str("debt", r.Name)),
+		Done: kit.Msg(done, design.Named("debt", r.Name)),
 	})
 }
 

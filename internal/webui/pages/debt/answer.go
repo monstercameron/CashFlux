@@ -117,9 +117,9 @@ func moreText(ctx context.Context, more *debt.Handover) string {
 	month := i18n.Str("month", design.Month(more.From))
 	switch of := more.Of; len(of) {
 	case 1:
-		return i18n.T(ctx, "web.debt.row.more", month, i18n.Str("debt", of[0]))
+		return i18n.T(ctx, "web.debt.row.more", month, design.Named("debt", of[0]))
 	case 2:
-		return design.Joined(i18n.T(ctx, "web.debt.row.more.two", month, i18n.Str("debt", of[0]), i18n.Str("other", of[1])), of[1])
+		return design.Joined(i18n.T(ctx, "web.debt.row.more.two", month, design.Named("debt", of[0]), design.Named("other", of[1])), of[1])
 	}
 	return i18n.Plural(ctx, "web.debt.row.more.many", float64(len(more.Of)), month, design.Count("count", len(more.Of)))
 }

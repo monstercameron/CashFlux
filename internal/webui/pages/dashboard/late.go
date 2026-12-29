@@ -113,7 +113,7 @@ func (p *home) lateRows(ctx context.Context, s sheet) []design.Row {
 	for i, need := range behind {
 		action := p.settle(s, need)
 		action.Variant = kit.Ghost
-		actionLabel := kit.Msg("web.dashboard.act.for", i18n.Str("action", action.Label.Resolve(ctx)), i18n.Str("item", need.Name))
+		actionLabel := kit.Msg("web.dashboard.act.for", i18n.Str("action", action.Label.Resolve(ctx)), design.Named("item", need.Name))
 		rows[i] = design.Row{ID: needID(need), Title: need.Name, Href: s.address("/recurring?open=", need.RecordID),
 			Facts: []design.Fact{wasDue(ctx, s, need.Day)}, Total: total(need.Amount),
 			Actions: []widgets.Action{action}, ActionLabels: []kit.Text{actionLabel}}

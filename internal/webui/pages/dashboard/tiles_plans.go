@@ -51,7 +51,7 @@ func (p *home) taskRows(ctx context.Context, s sheet) []design.Row {
 		}
 		if s.CanEdit && p.others.Tasks != nil {
 			rows[i].Tick = &design.Tick{
-				Label: i18n.T(ctx, "web.dashboard.todo.tick", i18n.Str("task", task.Title)),
+				Label: i18n.T(ctx, "web.dashboard.todo.tick", design.Named("task", task.Title)),
 				Set:   func(bool) { p.completeTask(task.ID) },
 			}
 		}

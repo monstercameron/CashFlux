@@ -12,7 +12,6 @@ import (
 	"net/url"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
@@ -151,7 +150,7 @@ func (v *view) nothing(ctx context.Context, page rx.Getter[loans.Page]) h.Node {
 	return h.Key(func(t *rx.Track) string { return page(t).Member }, func(ctx context.Context, member string) h.Node {
 		if member != "" {
 			return design.EmptyState(ctx, widgets.EmptyOpts{
-				Title: kit.Msg("web.loans.empty.member", i18n.Str("member", member)), Text: kit.Msg("web.loans.empty.member.text"), HeadingLevel: 2,
+				Title: kit.Msg("web.loans.empty.member", design.Named("member", member)), Text: kit.Msg("web.loans.empty.member.text"), HeadingLevel: 2,
 				Actions: []widgets.Action{{ID: "everyone", Label: kit.Msg("web.loans.empty.everyone"), Variant: kit.Secondary, OnClick: func() { v.rc.SetQuery(design.MemberKey, "") }}},
 			})
 		}

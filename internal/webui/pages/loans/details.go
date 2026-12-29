@@ -121,7 +121,7 @@ func facts(ctx context.Context, l loans.Loan, today time.Time) []fact {
 	})
 	add(f.Payment != nil, "payment", func() string {
 		if f.Bill != "" {
-			return i18n.T(ctx, "web.loans.fact.fromBill", i18n.Str("amount", design.AmountText(*f.Payment)), i18n.Str("bill", f.Bill))
+			return i18n.T(ctx, "web.loans.fact.fromBill", i18n.Str("amount", design.AmountText(*f.Payment)), design.Named("bill", f.Bill))
 		}
 		if amount := design.AmountText(*f.Payment); !f.WorkedOut {
 			return amount

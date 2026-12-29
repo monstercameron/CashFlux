@@ -107,7 +107,7 @@ func row(ctx context.Context, loan loans.Row, page loans.Page) design.Row {
 		fact(design.Watch, "wrong", i18n.Str("amount", design.Whole(wrong.Amount)))
 		if page.CanEdit {
 			out.Actions = []widgets.Action{{ID: "balance", Label: kit.Msg("web.loans.act.balance"), Variant: kit.Ghost, Href: confirmBalance(loan.AccountID)}}
-			out.ActionLabels = []kit.Text{kit.Msg("web.loans.act.balance.of", i18n.Str("loan", loan.Name))}
+			out.ActionLabels = []kit.Text{kit.Msg("web.loans.act.balance.of", design.Named("loan", loan.Name))}
 		}
 	case !loan.Old:
 	case loan.Checked.IsZero():

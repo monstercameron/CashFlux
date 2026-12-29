@@ -278,7 +278,7 @@ func planMoves(ctx context.Context, plan planning.Plan) []entry {
 		entries = append(entries, signed(msg(ctx, "plan.monthly"), plan.Monthly))
 	}
 	for _, once := range plan.Once {
-		entries = append(entries, signed(msg(ctx, "plan.once", i18n.Str("name", once.Name), i18n.Str("month", design.Month(once.Day))), once.Amount))
+		entries = append(entries, signed(msg(ctx, "plan.once", design.Named("name", once.Name), i18n.Str("month", design.Month(once.Day))), once.Amount))
 	}
 	return entries
 }

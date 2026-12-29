@@ -54,6 +54,6 @@ func changed(ctx context.Context, p credit.Page) string {
 	if len(p.History.Points) < 2 {
 		return i18n.T(ctx, "web.credit.course")
 	}
-	return i18n.T(ctx, whose(p, "web.credit.course."+string(p.History.Way)), i18n.Str("member", p.Member),
+	return i18n.T(ctx, whose(p, "web.credit.course."+string(p.History.Way)), design.Named("member", p.Member),
 		i18n.Str("amount", design.AmountText(p.History.Change)), i18n.Str("day", design.DaySaid(p.History.Since, design.DayFull)))
 }

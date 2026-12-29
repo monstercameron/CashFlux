@@ -202,7 +202,7 @@ func budgetRows(ctx context.Context, s sheet) []design.Row {
 		}
 		// What a budget of one member counts can be far less than the household spent.
 		if budget.Owner != "" {
-			rows[i].Facts = append(rows[i].Facts, design.Fact{Text: i18n.T(ctx, "web.dashboard.budgets.owner", i18n.Str("member", budget.Owner))})
+			rows[i].Facts = append(rows[i].Facts, design.Fact{Text: i18n.T(ctx, "web.dashboard.budgets.owner", design.Named("member", budget.Owner))})
 		}
 	}
 	return rows

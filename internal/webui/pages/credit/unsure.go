@@ -23,7 +23,7 @@ func unsure(ctx context.Context, p credit.Page, found credit.Credits) string {
 	if last.Name == "" {
 		key += ".noName"
 	}
-	entry := i18n.T(ctx, key, i18n.Str("name", last.Name), i18n.Str("amount", design.AmountText(last.Amount)),
+	entry := i18n.T(ctx, key, design.Named("name", last.Name), i18n.Str("amount", design.AmountText(last.Amount)),
 		i18n.Str("day", design.Day(ctx, last.Day, p.Today)))
 	return design.Plural(ctx, "web.credit.unsure", len(found), i18n.Str("entry", entry))
 }

@@ -69,16 +69,16 @@ func firstGone(ctx context.Context, stop debt.Stop) string {
 	if len(gone) == 0 {
 		return i18n.T(ctx, "web.debt.road.never")
 	}
-	args := []i18n.Arg{i18n.Str("debt", gone[0].Name), i18n.Str("month", design.Month(gone[0].Done)), design.Count("count", len(gone))}
+	args := []i18n.Arg{design.Named("debt", gone[0].Name), i18n.Str("month", design.Month(gone[0].Done)), design.Count("count", len(gone))}
 	switch {
 	case all == 1:
 		return i18n.T(ctx, "web.debt.road.one", args...)
 	case len(gone) == 2 && all == 2:
-		return design.Joined(i18n.T(ctx, "web.debt.road.two", append(args, i18n.Str("other", gone[1].Name))...), gone[1].Name)
+		return design.Joined(i18n.T(ctx, "web.debt.road.two", append(args, design.Named("other", gone[1].Name))...), gone[1].Name)
 	case len(gone) == all:
 		return i18n.Plural(ctx, "web.debt.road.all.once", float64(all), args...)
 	case len(gone) == 2:
-		return design.Joined(i18n.T(ctx, "web.debt.road.both", append(args, i18n.Str("other", gone[1].Name))...), gone[1].Name)
+		return design.Joined(i18n.T(ctx, "web.debt.road.both", append(args, design.Named("other", gone[1].Name))...), gone[1].Name)
 	case len(gone) > 2:
 		return i18n.Plural(ctx, "web.debt.road.many", float64(len(gone)), args...)
 	}

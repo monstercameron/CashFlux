@@ -196,7 +196,7 @@ func (p *plan) plans(ctx context.Context, page fixplan.Page, close func()) h.Nod
 // beginning names a step by the account it is about, when it is about one.
 func beginning(ctx context.Context, step fixplan.Step) string {
 	if len(step.Debts) > 0 {
-		return i18n.T(ctx, "web.fixplan.plans.payOff", i18n.Str("account", step.Debts[0].Name))
+		return i18n.T(ctx, "web.fixplan.plans.payOff", design.Named("account", step.Debts[0].Name))
 	}
 	return stepTitle(ctx, step)
 }

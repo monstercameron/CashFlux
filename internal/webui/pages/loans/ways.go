@@ -59,14 +59,14 @@ func first(ctx context.Context, rows []loans.Row) string {
 	if len(together) == 0 {
 		return i18n.T(ctx, "web.loans.ways.none")
 	}
-	loan, month := i18n.Str("loan", together[0].Name), i18n.Str("month", design.Month(together[0].Ends))
+	loan, month := design.Named("loan", together[0].Name), i18n.Str("month", design.Month(together[0].Ends))
 	switch {
 	case len(rows) == 1:
 		return i18n.T(ctx, "web.loans.ways.one", loan, month)
 	case len(together) == 1:
 		return i18n.T(ctx, "web.loans.ways.first", loan, month)
 	case len(together) == 2:
-		return design.Joined(i18n.T(ctx, "web.loans.ways.both", loan, i18n.Str("other", together[1].Name), month), together[1].Name)
+		return design.Joined(i18n.T(ctx, "web.loans.ways.both", loan, design.Named("other", together[1].Name), month), together[1].Name)
 	}
 	return i18n.T(ctx, "web.loans.ways.together", month)
 }

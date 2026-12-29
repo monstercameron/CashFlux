@@ -72,7 +72,7 @@ func ends(ctx context.Context, stop debt.Stop) []design.LineMark {
 		if d.Done.IsZero() || at < 0 {
 			continue
 		}
-		mark := design.LineMark{Day: stop.Road.Days[at], Text: i18n.T(ctx, "web.debt.road.gone", i18n.Str("debt", d.Name)), Tone: design.Good}
+		mark := design.LineMark{Day: stop.Road.Days[at], Text: i18n.T(ctx, "web.debt.road.gone", design.Named("debt", d.Name)), Tone: design.Good}
 		if gone[at]++; gone[at] > 1 {
 			mark.Text, out = design.Plural(ctx, "web.debt.road.several", gone[at]), out[:len(out)-1]
 		}

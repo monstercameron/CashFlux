@@ -62,7 +62,7 @@ func row(ctx context.Context, page debt.Page, r debt.Row) design.Row {
 			if page.CanEdit {
 				label := kit.Msg("web.debt.act.balance")
 				out.Actions = []widgets.Action{{ID: "balance", Variant: kit.Ghost, Label: label, Href: confirmHref(r.AccountID)}}
-				out.ActionLabels = []kit.Text{kit.Msg("web.debt.act.for", i18n.Str("action", label.Resolve(ctx)), i18n.Str("debt", r.Name))}
+				out.ActionLabels = []kit.Text{kit.Msg("web.debt.act.for", i18n.Str("action", label.Resolve(ctx)), design.Named("debt", r.Name))}
 			}
 		}
 	}
@@ -135,7 +135,7 @@ func (p *plan) outside(ctx context.Context, page debt.Page, r debt.Row) design.R
 	out.Facts = append(out.Facts, fact)
 	if page.CanEdit && action.ID != "" {
 		out.Actions = append(out.Actions, action)
-		out.ActionLabels = append(out.ActionLabels, kit.Msg("web.debt.act.for", i18n.Str("action", action.Label.Resolve(ctx)), i18n.Str("debt", r.Name)))
+		out.ActionLabels = append(out.ActionLabels, kit.Msg("web.debt.act.for", i18n.Str("action", action.Label.Resolve(ctx)), design.Named("debt", r.Name)))
 	}
 	return out
 }
