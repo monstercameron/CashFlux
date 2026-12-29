@@ -63,7 +63,7 @@ const SeveralTags = "\n"
 func ByTag() By {
 	return Whole(func(t domain.Transaction, _ counted.Line) string {
 		var tag string
-		for _, next := range t.Tags {
+		for _, next := range domain.PersonTags(t.Tags) {
 			next = strings.TrimSpace(next)
 			switch {
 			case next == "" || strings.EqualFold(next, tag):

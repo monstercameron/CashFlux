@@ -65,3 +65,18 @@ func TestSpendingByTag_PriorComparisonAndDropped(t *testing.T) {
 		t.Errorf("cigarettes = %+v, want 0 cur / 8000 prior (dropped habit still listed)", got[1])
 	}
 }
+
+func TestSpendingByTagIgnoresSystemTags(t *testing.T) {
+	start, end := dt(2026, time.June, 1), dt(2026, time.July, 1)
+	txns := []domain.Transaction{
+		tagged(50, dt(2026, time.June, 5), domain.ReviewTag, domain.CardPaymentTag),
+		tagged(30, dt(2026, time.June, 6), domain.BalanceCheckpointTag, "coffee"),
+	}
+	got, err := SpendingByTag(txns, start, end, false, time.Time{}, time.Time{}, usdRates())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(got) != 1 || got[0].Tag != "coffee" || got[0].Amount != 3000 {
+		t.Errorf("got %+v, want only coffee 3000", got)
+	}
+}

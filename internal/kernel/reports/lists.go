@@ -363,7 +363,7 @@ func (r *report) ways() []Way {
 	tagged, classed, filled := false, false, map[string]bool{}
 	_ = r.book.Visit(r.span.period(), lookback.Out, func(entry lookback.Entry) error {
 		t := entry.Transaction
-		tagged = tagged || slices.ContainsFunc(t.Tags, func(tag string) bool { return strings.TrimSpace(tag) != "" })
+		tagged = tagged || slices.ContainsFunc(domain.PersonTags(t.Tags), func(tag string) bool { return strings.TrimSpace(tag) != "" })
 		for _, line := range entry.Lines {
 			category, known := r.category[line.CategoryID]
 			classed = classed || known && category.ClassOf() != domain.ClassFlex
