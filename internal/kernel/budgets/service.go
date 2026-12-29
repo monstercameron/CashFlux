@@ -138,11 +138,18 @@ func (s service) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
 
 // withAmount gives b, whose history is still that of before, its period and amount.
 func (in calendar) withAmount(b, before domain.Budget, period domain.Period, amount money.Money) (domain.Budget, error) {
-	current, err := in.standing(before)
-	if err != nil {
+	unusable := budgeting.Unusable(before) != nil
+	var current money.Money
+	var err error
+	if unusable {
+		current = before.Limit
+	} else if current, err = in.standing(before); err != nil {
 		return b, err
 	}
 	changed, rhythm := amount != current, budgeting.RhythmOn(before, in.day)
+	if unusable {
+		changed = true
+	}
 	var problems kernel.Problems
 	switch {
 	case amount.Currency != before.Limit.Currency:
@@ -155,6 +162,13 @@ func (in calendar) withAmount(b, before domain.Budget, period domain.Period, amo
 	if err := problems.Err(); err != nil {
 		return b, err
 	}
+	if unusable {
+		b = repairUnusable(b, period, amount)
+		if !b.Rollover {
+			return b, nil
+		}
+		return in.changeCarry(b, b, in.carries(b))
+	}
 	b.Period = before.Period
 	if period != rhythm {
 		if b, err = budgeting.ChangePeriod(b, period, amount.Amount, in.day, in.now, in.weekStart, in.payday); err != nil {
@@ -166,6 +180,37 @@ func (in calendar) withAmount(b, before domain.Budget, period domain.Period, amo
 		}
 	}
 	return in.changeCarry(b, before, in.carries(before))
+}
+
+// repairUnusable drops unreadable periods, history dates, and out-of-range limits so saving
+// the edit form leaves a usable budget with the chosen period and amount.
+func repairUnusable(b domain.Budget, period domain.Period, amount money.Money) domain.Budget {
+	b.Period, b.Limit = period, amount
+	if len(b.PeriodHistory) > 0 {
+		clean := make(map[string]domain.Period, len(b.PeriodHistory))
+		for day, p := range b.PeriodHistory {
+			if _, err := time.Parse(dateutil.Layout, day); err == nil && p.Valid() {
+				clean[day] = p
+			}
+		}
+		if len(clean) == 0 {
+			clean = nil
+		}
+		b.PeriodHistory = clean
+	}
+	if len(b.LimitHistory) > 0 {
+		clean := make(map[string]int64, len(b.LimitHistory))
+		for day, v := range b.LimitHistory {
+			if _, err := time.Parse(dateutil.Layout, day); err == nil && v <= money.MaxKept && v >= -money.MaxKept {
+				clean[day] = v
+			}
+		}
+		if len(clean) == 0 {
+			clean = nil
+		}
+		b.LimitHistory = clean
+	}
+	return b
 }
 
 func hasEndedMonth(b domain.Budget, today time.Time) bool {
@@ -335,8 +380,18 @@ func (s service) StartCarryOver(ctx context.Context, id string, day time.Time) (
 		if err != nil {
 			return b, err
 		}
-		if first, ok := cashflow.FirstDay(txns); ok && start.Before(first) {
-			start, _ = budgeting.RangeOn(b, first, in.weekStart, in.payday)
+		earliest := time.Time{}
+		if first, ok := cashflow.FirstDay(txns); ok {
+			earliest = first
+		}
+		if !b.EffectiveFrom.IsZero() {
+			eff := dateutil.DayStart(b.EffectiveFrom)
+			if earliest.IsZero() || eff.Before(earliest) {
+				earliest = eff
+			}
+		}
+		if !earliest.IsZero() && start.Before(earliest) {
+			start, _ = budgeting.RangeOn(b, earliest, in.weekStart, in.payday)
 		}
 		b.RolloverStart = start
 		return b, nil

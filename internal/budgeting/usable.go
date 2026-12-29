@@ -19,15 +19,18 @@ func Unusable(b domain.Budget) error {
 	}
 	for day, p := range b.PeriodHistory {
 		if _, err := time.Parse(dateutil.Layout, day); err != nil {
-			continue
+			return fmt.Errorf("budget %q: period history date %q: %w", b.ID, day, err)
 		}
 		if !p.Valid() {
 			return fmt.Errorf("budget %q: unsupported budget period %q on %s", b.ID, p, day)
 		}
 	}
-	for day := range b.LimitHistory {
+	for day, amount := range b.LimitHistory {
 		if _, err := time.Parse(dateutil.Layout, day); err != nil {
 			return fmt.Errorf("budget %q: limit history date %q: %w", b.ID, day, err)
+		}
+		if amount > money.MaxKept || amount < -money.MaxKept {
+			return fmt.Errorf("budget %q: limit history on %s: %w", b.ID, day, money.ErrOverflow)
 		}
 	}
 	if b.Limit.Amount > money.MaxKept || b.Limit.Amount < -money.MaxKept {

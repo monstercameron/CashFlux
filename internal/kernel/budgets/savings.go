@@ -56,6 +56,9 @@ func changeEnvelopes(tx *kernel.Tx, before calendar, method budgeting.Methodolog
 	now.method = method
 	month := dateutil.MonthStart(dateutil.DayStart(before.day))
 	for _, b := range all {
+		if budgeting.Unusable(b) != nil {
+			continue
+		}
 		carried := before.carries(b)
 		if carried == now.carries(b) {
 			continue
