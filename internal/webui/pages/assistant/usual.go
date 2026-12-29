@@ -39,7 +39,7 @@ func (p *page) usualPicture(ctx context.Context, now rx.Getter[assistant.Insight
 				if len(shown) == 0 {
 					return ""
 				}
-				return i18n.T(ctx, "web.assistant.usual."+string(shown[0].Compared), i18n.Str("category", shown[0].Name), i18n.Str("amount", design.AmountText(shown[0].Difference)))
+				return i18n.T(ctx, "web.assistant.usual."+string(shown[0].Compared), design.Named("category", shown[0].Name), i18n.Str("amount", design.AmountText(shown[0].Difference)))
 			}),
 			Picture: design.PacePicture(func(t *rx.Track) []design.PaceBar {
 				var out []design.PaceBar

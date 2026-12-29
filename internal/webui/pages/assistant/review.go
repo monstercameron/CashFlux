@@ -104,7 +104,7 @@ func (r *reviewing) rows(ctx context.Context, t *rx.Track, possible bool) []desi
 			row.Note = reason(ctx, *change.Problem, "")
 		case r.waits(t):
 			row.Tick = &design.Tick{
-				Done: !r.left.Get(t)[change.ID], Label: i18n.T(ctx, "web.assistant.plan.include", i18n.Str("name", change.Says.Name)),
+				Done: !r.left.Get(t)[change.ID], Label: i18n.T(ctx, "web.assistant.plan.include", design.Named("name", change.Says.Name)),
 				Set: func(on bool) { r.tick(change.ID, on) },
 			}
 		case change.Made:

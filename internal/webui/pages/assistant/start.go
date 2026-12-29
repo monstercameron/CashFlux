@@ -146,7 +146,7 @@ func (p *page) shareText(ctx context.Context, t *rx.Track) string {
 	if now.Moved {
 		share = "moved"
 	}
-	return i18n.T(ctx, "web.assistant.share."+share, i18n.Str("service", now.Service.Name))
+	return i18n.T(ctx, "web.assistant.share."+share, design.Named("service", now.Service.Name))
 }
 
 // emptyView is what the page shows before there is anything to ask about.

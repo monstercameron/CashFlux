@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
@@ -146,7 +145,7 @@ func (p *page) finished(ctx context.Context, tile studio.Ready) h.Node {
 			return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 				func(ctx context.Context) h.Node {
 					return design.Button(ctx, kit.ButtonOpts{
-						Common: kit.Common{ID: "keep", AriaLabel: kit.Msg("web.studio.samples.use.of", i18n.Str("name", shown.Title))},
+						Common: kit.Common{ID: "keep", AriaLabel: kit.Msg("web.studio.samples.use.of", design.Named("name", shown.Title))},
 						Label:  kit.Msg("web.studio.samples.use"), Href: newTile(tile.ID).href(), Variant: kit.Secondary,
 					})
 				},

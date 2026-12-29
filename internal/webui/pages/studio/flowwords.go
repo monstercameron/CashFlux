@@ -143,23 +143,23 @@ func actionText(ctx context.Context, action workflows.Action, names map[string]s
 	key := "web.studio.flow.do." + string(action.Kind)
 	switch action.Kind {
 	case workflows.ActionCreateTask:
-		return i18n.T(ctx, key, i18n.Str("title", action.Title))
+		return i18n.T(ctx, key, design.Named("title", action.Title))
 	case workflows.ActionNotify, workflows.ActionAgentRun:
 		return i18n.T(ctx, key, i18n.Str("text", action.Text))
 	case workflows.ActionSetCategory:
-		return i18n.T(ctx, key, i18n.Str("category", name(action.CategoryID)))
+		return i18n.T(ctx, key, design.Named("category", name(action.CategoryID)))
 	case workflows.ActionAddTag:
-		return i18n.T(ctx, key, i18n.Str("tag", action.Tag))
+		return i18n.T(ctx, key, design.Named("tag", action.Tag))
 	case workflows.ActionRoundUp:
 		if action.FromAccountID == "" || action.ToAccountID == "" {
 			return i18n.T(ctx, key+".open", i18n.Int("step", action.Step))
 		}
-		return i18n.T(ctx, key, i18n.Int("step", action.Step), i18n.Str("from", name(action.FromAccountID)), i18n.Str("to", name(action.ToAccountID)))
+		return i18n.T(ctx, key, i18n.Int("step", action.Step), design.Named("from", name(action.FromAccountID)), design.Named("to", name(action.ToAccountID)))
 	case workflows.ActionTransfer, workflows.ActionSpareMoney:
 		if action.Amount == nil {
 			return i18n.T(ctx, key+".gone")
 		}
-		return i18n.T(ctx, key, i18n.Str("amount", design.AmountText(*action.Amount)), i18n.Str("from", name(action.FromAccountID)), i18n.Str("to", name(action.ToAccountID)))
+		return i18n.T(ctx, key, i18n.Str("amount", design.AmountText(*action.Amount)), design.Named("from", name(action.FromAccountID)), design.Named("to", name(action.ToAccountID)))
 	}
 	return i18n.T(ctx, key)
 }
@@ -244,7 +244,7 @@ func runRow(ctx context.Context, run workflows.Run, today time.Time) design.Row 
 }
 
 func transactionText(ctx context.Context, about workflows.Transaction) string {
-	return i18n.T(ctx, "web.studio.flow.about", i18n.Str("payee", about.Payee), i18n.Str("amount", design.AmountText(about.Amount)))
+	return i18n.T(ctx, "web.studio.flow.about", design.Named("payee", about.Payee), i18n.Str("amount", design.AmountText(about.Amount)))
 }
 
 // runBody is everything a run did or would do, one action after the other, with why one was left out.

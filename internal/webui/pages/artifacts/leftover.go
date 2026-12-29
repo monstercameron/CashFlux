@@ -136,10 +136,10 @@ func (f *files) leftoverRow(ctx context.Context, t *rx.Track, file artifacts.Str
 		row.Note, row.NoteTone = i18n.T(ctx, "web.artifacts.damaged"), design.Bad
 	} else {
 		row.Actions = append(row.Actions, widgets.Action{ID: "download", Label: kit.Msg("web.artifacts.download"), OnClick: f.saveLeftover(ctx, file.ID)})
-		row.ActionLabels = append(row.ActionLabels, kit.Msg("web.artifacts.download.of", i18n.Str("name", row.Title)))
+		row.ActionLabels = append(row.ActionLabels, kit.Msg("web.artifacts.download.of", design.Named("name", row.Title)))
 	}
 	row.Actions = append(row.Actions, widgets.Action{ID: "delete", Label: kit.Msg("web.artifacts.delete"), OnClick: remove})
-	row.ActionLabels = append(row.ActionLabels, kit.Msg("web.artifacts.delete.of", i18n.Str("name", row.Title)))
+	row.ActionLabels = append(row.ActionLabels, kit.Msg("web.artifacts.delete.of", design.Named("name", row.Title)))
 	return row
 }
 

@@ -37,9 +37,9 @@ func doubtText(ctx context.Context, doubt studio.Doubt) string {
 // twinText says which of two records with one name a tile is about.
 func twinText(ctx context.Context, twin studio.Twin, today time.Time) string {
 	if twin.Made.IsZero() {
-		return i18n.T(ctx, "web.studio.twin", i18n.Str("name", twin.Name))
+		return i18n.T(ctx, "web.studio.twin", design.Named("name", twin.Name))
 	}
-	return i18n.T(ctx, "web.studio.twin.day", i18n.Str("name", twin.Name), i18n.Str("day", design.OnDay(ctx, twin.Made, today)))
+	return i18n.T(ctx, "web.studio.twin.day", design.Named("name", twin.Name), i18n.Str("day", design.OnDay(ctx, twin.Made, today)))
 }
 
 // doubtLine stands in a tile that is not certain. On a board it leads to the form, where the reasons

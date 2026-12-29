@@ -127,10 +127,10 @@ func (f *files) row(ctx context.Context, file artifacts.Row, page artifacts.Page
 	case narrow:
 	case broken && !page.Opening.Closed:
 		out.Actions = []widgets.Action{{ID: "again", Label: kit.Msg("web.artifacts.again"), Variant: kit.Ghost, OnClick: f.goTo(restoreKey, file.ID)}}
-		out.ActionLabels = []kit.Text{kit.Msg("web.artifacts.again.of", i18n.Str("name", out.Title))}
+		out.ActionLabels = []kit.Text{kit.Msg("web.artifacts.again.of", design.Named("name", out.Title))}
 	case file.CanRemove:
 		out.Actions = []widgets.Action{{ID: "attach", Label: kit.Msg("web.artifacts.attach"), Variant: kit.Ghost, OnClick: f.goTo(attachKey, file.ID)}}
-		out.ActionLabels = []kit.Text{kit.Msg("web.artifacts.attach.of", i18n.Str("name", out.Title))}
+		out.ActionLabels = []kit.Text{kit.Msg("web.artifacts.attach.of", design.Named("name", out.Title))}
 	}
 	entry("rename", f.goTo(editKey, file.ID))
 	entry("attach", f.goTo(attachKey, file.ID))
@@ -196,7 +196,7 @@ func usedFor(ctx context.Context, use *artifacts.Use) string {
 	if use == nil {
 		return i18n.T(ctx, "web.artifacts.for.nothing")
 	}
-	args := []i18n.Arg{i18n.Str("name", use.Name)}
+	args := []i18n.Arg{design.Named("name", use.Name)}
 	if use.Amount != nil {
 		args = append(args, i18n.Str("amount", design.AmountText(*use.Amount)))
 	}

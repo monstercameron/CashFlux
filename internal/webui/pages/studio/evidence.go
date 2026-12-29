@@ -36,7 +36,7 @@ func (s source) evidence(ctx context.Context, shown studio.Shown) h.Node {
 			return h.P(ds.Muted, h.T(text))
 		}
 	}
-	add(shown.About != "", quiet(i18n.T(ctx, "web.studio.tile.about", i18n.Str("name", shown.About))))
+	add(shown.About != "", quiet(i18n.T(ctx, "web.studio.tile.about", design.Named("name", shown.About))))
 	switch shown.Kind {
 	case studio.Figure:
 		add(len(shown.Lines) > 1 || shown.Lines[0].Target != nil || shown.Lines[0].Before != nil,

@@ -176,7 +176,7 @@ func (p *page) drawNeeds(ctx context.Context, m assistant.Message) h.Node {
 	says, action := "web.assistant.needs", button(ctx, "needs-"+m.ID, kit.Msg("web.assistant.needs.decide"), kit.Secondary, func() { p.goTo(sendKey, m.ID) })
 	if m.By == assistant.ByDevice {
 		says = ""
-		action = button(ctx, "needs-"+m.ID, kit.Msg("web.assistant.unknown.ask", i18n.Str("service", service.Name)), kit.Secondary, func() { p.goTo(sendKey, m.ID) })
+		action = button(ctx, "needs-"+m.ID, kit.Msg("web.assistant.unknown.ask", design.Named("service", service.Name)), kit.Secondary, func() { p.goTo(sendKey, m.ID) })
 	}
 	switch service.State {
 	case assistant.NoService, assistant.Off:

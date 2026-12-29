@@ -217,7 +217,7 @@ func (s *sharing) buttons(ctx context.Context) h.Node {
 			case v.helper.Often == assistant.Never:
 				return i18n.T(ctx, "web.assistant.sends.allow")
 			case v.helper.Moved:
-				return i18n.T(ctx, "web.assistant.sends.again", i18n.Str("service", v.Service.Name))
+				return i18n.T(ctx, "web.assistant.sends.again", design.Named("service", v.Service.Name))
 			}
 			return i18n.T(ctx, "web.assistant.send.save")
 		})

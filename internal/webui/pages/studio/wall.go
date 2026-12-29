@@ -223,7 +223,7 @@ func boardTitle(ctx context.Context, place studio.Place) string {
 	if place.ID == "" {
 		return i18n.T(ctx, "web.studio.onNone")
 	}
-	return i18n.T(ctx, "web.studio.onOne", i18n.Str("place", placeName(ctx, place)))
+	return i18n.T(ctx, "web.studio.onOne", design.Named("place", placeName(ctx, place)))
 }
 
 // sizeOnWall gives a small tile its size and every other one half the wall, however wide it is on its

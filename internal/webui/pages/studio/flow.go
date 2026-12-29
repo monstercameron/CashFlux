@@ -166,7 +166,7 @@ func (p *page) runFlow(ctx context.Context, now workflows.Details) {
 				return ran.Receipt, err
 			}
 			what := runText(ctx, ran.Run)
-			done.Set(i18n.T(ctx, "web.studio.flow.ran", i18n.Str("name", flowName(ctx, now.ID, now.Name)), i18n.Str("what", what)))
+			done.Set(i18n.T(ctx, "web.studio.flow.ran", design.Named("name", flowName(ctx, now.ID, now.Name)), i18n.Str("what", what)))
 			if !ran.Changed() {
 				tone := widgets.ToneInfo
 				if ran.Run.Failed {

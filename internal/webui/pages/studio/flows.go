@@ -127,7 +127,7 @@ func (p *page) readyFlow(ctx context.Context, id string, now tried) h.Node {
 			return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 				func(ctx context.Context) h.Node {
 					return design.Button(ctx, kit.ButtonOpts{
-						Common: kit.Common{ID: "keep", AriaLabel: kit.Msg("web.studio.samples.use.of", i18n.Str("name", i18n.T(ctx, "web.studio.flow.ready."+id)))},
+						Common: kit.Common{ID: "keep", AriaLabel: kit.Msg("web.studio.samples.use.of", design.Named("name", i18n.T(ctx, "web.studio.flow.ready."+id)))},
 						Label:  kit.Msg("web.studio.samples.use"), Href: newFlow(id).href(), Variant: kit.Secondary,
 					})
 				},
@@ -179,7 +179,7 @@ func (p *page) flowRow(ctx context.Context, now workflows.Page, flow workflows.R
 		if now.CanEdit {
 			row.Actions = []widgets.Action{{
 				ID: "delete", Variant: kit.Secondary, Label: kit.Msg("web.studio.flow.delete"), OnClick: func() { p.removeFlow(flow.ID) },
-				Attrs: []h.Item{h.Aria("label", i18n.T(ctx, "web.studio.flow.delete.of", i18n.Str("name", name)))},
+				Attrs: []h.Item{h.Aria("label", i18n.T(ctx, "web.studio.flow.delete.of", design.Named("name", name)))},
 			}}
 		}
 		return row
@@ -196,11 +196,11 @@ func (p *page) flowRow(ctx context.Context, now workflows.Page, flow workflows.R
 	switch {
 	case !now.CanEdit:
 	case flow.On:
-		row.Switch = &design.Switch{On: true, Label: i18n.T(ctx, "web.studio.flow.isOn", i18n.Str("name", name)), Set: func(on bool) { p.turn(flow.ID, on) }}
+		row.Switch = &design.Switch{On: true, Label: i18n.T(ctx, "web.studio.flow.isOn", design.Named("name", name)), Set: func(on bool) { p.turn(flow.ID, on) }}
 	default: // turning it on is in its record, below what it will do then
 		row.Actions = []widgets.Action{{
 			ID: "turnOn", Variant: kit.Secondary, Label: kit.Msg("web.studio.flow.turnOn.look"), Href: showFlow(flow.ID).href(),
-			Attrs: []h.Item{h.Aria("label", i18n.T(ctx, "web.studio.flow.turnOn.of", i18n.Str("name", name)))},
+			Attrs: []h.Item{h.Aria("label", i18n.T(ctx, "web.studio.flow.turnOn.of", design.Named("name", name)))},
 		}}
 	}
 	return row

@@ -48,20 +48,20 @@ func (p *page) senders(ctx context.Context, now rx.Getter[assistant.Automations]
 // helper is a sender with its switch. Switching one on shows first what it would send.
 func (p *page) helper(ctx context.Context, helper assistant.Helper, v assistant.Automations) design.Row {
 	kind := "web.assistant.helper." + string(helper.Kind)
-	row := design.Row{ID: helper.ID, Title: i18n.T(ctx, kind, i18n.Str("name", helper.Name)), Detail: i18n.T(ctx, kind+".says")}
+	row := design.Row{ID: helper.ID, Title: i18n.T(ctx, kind, design.Named("name", helper.Name)), Detail: i18n.T(ctx, kind+".says")}
 	on := helper.Often != assistant.Never
 	// What was allowed for another service does not hold for this one, whatever the switch says.
 	waits := on && helper.Moved
 	switch {
 	case waits:
-		row.Note = i18n.T(ctx, "web.assistant.sends.moved", i18n.Str("service", v.Service.Name))
+		row.Note = i18n.T(ctx, "web.assistant.sends.moved", design.Named("service", v.Service.Name))
 	case on:
-		row.Note = i18n.T(ctx, "web.assistant.sends."+string(helper.Share), i18n.Str("service", v.Service.Name), i18n.Str("amount", costText(ctx, helper.AtMost)))
+		row.Note = i18n.T(ctx, "web.assistant.sends."+string(helper.Share), design.Named("service", v.Service.Name), i18n.Str("amount", costText(ctx, helper.AtMost)))
 		row.Reading = i18n.T(ctx, "web.assistant.often."+string(helper.Often))
 	}
 	row.Note, row.Actions = lastRun(ctx, row.Note, helper.Last, v.Today)
 	if len(row.Actions) > 0 {
-		row.ActionLabels = []kit.Text{kit.Msg("web.assistant.sends.what.for", i18n.Str("helper", row.Title))}
+		row.ActionLabels = []kit.Text{kit.Msg("web.assistant.sends.what.for", design.Named("helper", row.Title))}
 	}
 	if !v.CanEdit {
 		return row
@@ -69,7 +69,7 @@ func (p *page) helper(ctx context.Context, helper assistant.Helper, v assistant.
 	if waits {
 		row.Actions = append([]widgets.Action{{ID: "allow", Label: kit.Msg("web.assistant.sends.check"), Variant: kit.Outline,
 			OnClick: func() { p.goTo(sendKey, helper.ID) }}}, row.Actions...)
-		row.ActionLabels = append([]kit.Text{kit.Msg("web.assistant.sends.check.for", i18n.Str("helper", row.Title))}, row.ActionLabels...)
+		row.ActionLabels = append([]kit.Text{kit.Msg("web.assistant.sends.check.for", design.Named("helper", row.Title))}, row.ActionLabels...)
 	}
 	row.Switch = &design.Switch{On: on, Label: row.Title, Set: func(want bool) {
 		if want {

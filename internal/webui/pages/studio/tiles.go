@@ -213,7 +213,7 @@ func (p *page) tileRows(ctx context.Context, all rx.Getter[studio.TileList]) h.N
 func leadsToNeed(ctx context.Context, tile studio.TileRow) widgets.Action {
 	return widgets.Action{
 		ID: "need", Label: kit.Msg("web.studio.need"), Leading: design.IconWarning.Draw, Variant: kit.Ghost, Href: "/studio#" + needID(tile.ID),
-		Attrs: []h.Item{h.Aria("label", i18n.T(ctx, "web.studio.need.of", i18n.Str("name", tile.Title)))},
+		Attrs: []h.Item{h.Aria("label", i18n.T(ctx, "web.studio.need.of", design.Named("name", tile.Title)))},
 	}
 }
 
@@ -256,12 +256,12 @@ func alsoText(ctx context.Context, places []studio.Place) string {
 	if len(places) < 2 {
 		return ""
 	}
-	first := i18n.Str("place", placeName(ctx, places[1]))
+	first := design.Named("place", placeName(ctx, places[1]))
 	switch len(places) {
 	case 2:
 		return i18n.T(ctx, "web.studio.alsoOne", first)
 	case 3:
-		return design.Joined(i18n.T(ctx, "web.studio.alsoTwo", first, i18n.Str("other", placeName(ctx, places[2]))), placeName(ctx, places[2]))
+		return design.Joined(i18n.T(ctx, "web.studio.alsoTwo", first, design.Named("other", placeName(ctx, places[2]))), placeName(ctx, places[2]))
 	}
 	return i18n.T(ctx, "web.studio.alsoMany", first, design.Count("count", len(places)-2))
 }

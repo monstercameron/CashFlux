@@ -88,7 +88,7 @@ func (f *files) targets(ctx context.Context, fileID string, kind artifacts.UseKi
 	for i, choice := range choices {
 		options[i] = kit.Option{Value: choice.ID, Label: kit.Lit(choice.Name)}
 		if choice.Amount != nil {
-			options[i].Label = kit.Lit(i18n.T(ctx, "web.artifacts.attach.choice", i18n.Str("name", choice.Name),
+			options[i].Label = kit.Lit(i18n.T(ctx, "web.artifacts.attach.choice", design.Named("name", choice.Name),
 				i18n.Str("amount", design.AmountText(*choice.Amount)), i18n.Str("day", design.Day(ctx, choice.Day, today))))
 		}
 	}

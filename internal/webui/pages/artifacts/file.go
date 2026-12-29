@@ -197,7 +197,7 @@ func (f *files) use(ctx context.Context, fileID string, use artifacts.Use, page 
 	out := design.Row{ID: string(use.Kind) + " " + use.RecordID, Title: use.Name, Href: recordHref(use)}
 	switch use.Kind {
 	case artifacts.ForTransaction:
-		out.Detail = i18n.T(ctx, "web.artifacts.uses.transaction", i18n.Str("account", use.Account), day)
+		out.Detail = i18n.T(ctx, "web.artifacts.uses.transaction", design.Named("account", use.Account), day)
 	case artifacts.ForAccount:
 		out.Detail = i18n.T(ctx, "web.artifacts.uses.account", day)
 	case artifacts.ForImport:
@@ -214,7 +214,7 @@ func (f *files) use(ctx context.Context, fileID string, use artifacts.Use, page 
 				return f.area.Detach(ctx, fileID, use.Target)
 			}})
 		}}}
-		out.ActionLabels = []kit.Text{kit.Msg("web.artifacts.off.of", i18n.Str("name", out.Title))}
+		out.ActionLabels = []kit.Text{kit.Msg("web.artifacts.off.of", design.Named("name", out.Title))}
 	}
 	return out
 }

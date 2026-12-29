@@ -138,7 +138,7 @@ func (f *files) title(ctx context.Context, key string) kit.Text {
 		at, _ := f.open.Get(t)
 		name := nameOf(ctx, at.file.Name)
 		if isForm {
-			return i18n.T(ctx, "web.artifacts."+word+".title", i18n.Str("file", name))
+			return i18n.T(ctx, "web.artifacts."+word+".title", design.Named("file", name))
 		}
 		return name
 	})

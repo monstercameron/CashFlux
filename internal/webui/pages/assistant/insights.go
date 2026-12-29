@@ -60,7 +60,7 @@ func (p *page) findings(ctx context.Context, t *rx.Track, v assistant.Insights) 
 	for _, finding := range v.Findings {
 		row := p.finding(ctx, finding, v)
 		if len(finding.Each) > 0 {
-			row.Folded, row.FoldLabel = p.folded(t, finding.ID, true), i18n.T(ctx, "web.assistant.look.each", i18n.Str("finding", row.Title))
+			row.Folded, row.FoldLabel = p.folded(t, finding.ID, true), i18n.T(ctx, "web.assistant.look.each", design.Named("finding", row.Title))
 			for _, each := range finding.Each {
 				row.Rows = append(row.Rows, p.finding(ctx, each, v))
 			}
@@ -80,12 +80,12 @@ func (p *page) finding(ctx context.Context, f assistant.Finding, v assistant.Ins
 	}
 	if fix, known := fixes[f.Fix]; known {
 		row.Actions = append(row.Actions, widgets.Action{ID: "fix", Label: kit.Msg(fix.label), Variant: kit.Outline, Href: fixHref(f)})
-		row.ActionLabels = append(row.ActionLabels, kit.Msg("web.assistant.look.action.for", i18n.Str("action", i18n.T(ctx, fix.label)), i18n.Str("finding", row.Title)))
+		row.ActionLabels = append(row.ActionLabels, kit.Msg("web.assistant.look.action.for", i18n.Str("action", i18n.T(ctx, fix.label)), design.Named("finding", row.Title)))
 	}
 	row.Actions = append(row.Actions, widgets.Action{
 		ID: "ask", Label: kit.Msg("web.assistant.ask"), Variant: kit.Ghost, Href: to("/assistant", aboutKey, assistant.AboutFinding+":"+f.ID),
 	})
-	row.ActionLabels = append(row.ActionLabels, kit.Msg("web.assistant.ask.for", i18n.Str("finding", row.Title)))
+	row.ActionLabels = append(row.ActionLabels, kit.Msg("web.assistant.ask.for", design.Named("finding", row.Title)))
 	if v.CanEdit {
 		row.Menu = []widgets.MenuEntry{{ID: "dismiss", Label: kit.Msg("web.assistant.look.dismiss")}}
 		row.OnMenu = func(string) {
