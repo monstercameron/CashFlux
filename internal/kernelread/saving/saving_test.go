@@ -320,9 +320,14 @@ func TestDecidedTransfersAreNotFree(t *testing.T) {
 		return domain.Earmark{ID: id, FromID: from, DestinationID: to, DestinationKind: domain.EarmarkKindAccount, Amount: usd(cents), Currency: "USD", CreatedAt: day(3, 17)}
 	}
 	pays := bill("visa-bill", usd(-10000), day(3, 28))
+	entered := func(to string, cents int64, on time.Time) []domain.Transaction {
+		return []domain.Transaction{{ID: "out", Desc: "Move", AccountID: "chk", TransferAccountID: to, Date: on, Amount: usd(-cents)},
+			{ID: "in", Desc: "Move", AccountID: to, TransferAccountID: "chk", Date: on, Amount: usd(cents)}}
+	}
 	for name, c := range map[string]struct {
 		all   []domain.Earmark
 		items []domain.Recurring
+		moves []domain.Transaction
 		want  int64
 	}{
 		"to savings":                     {all: []domain.Earmark{decided("a", "chk", "sav", 30000)}, want: 170000},
@@ -332,12 +337,17 @@ func TestDecidedTransfersAreNotFree(t *testing.T) {
 		"from another account":           {all: []domain.Earmark{decided("a", "sav", "chk", 30000)}, want: 200000},
 		"nobody said where the money is": {all: []domain.Earmark{decided("a", "", "sav", 30000)}, want: 200000},
 		"from an account that is gone":   {all: []domain.Earmark{decided("a", "old", "sav", 30000)}, want: 200000},
+		"entered for later this month":   {all: []domain.Earmark{decided("a", "chk", "sav", 30000)}, moves: entered("sav", 30000, day(3, 25)), want: 170000},
+		"entered for next month":         {all: []domain.Earmark{decided("a", "chk", "sav", 30000)}, moves: entered("sav", 30000, day(4, 5)), want: 170000},
+		"one of two is entered":          {all: []domain.Earmark{decided("a", "chk", "visa", 15000), decided("b", "chk", "visa", 4000)}, moves: entered("visa", 15000, day(3, 25)), want: 181000},
+		"a part of it is entered":        {all: []domain.Earmark{decided("b", "chk", "visa", 15000)}, moves: entered("visa", 5000, day(3, 25)), want: 180000}, // it stays open, as on that day
 		"more than there is":             {all: []domain.Earmark{decided("a", "chk", "sav", 300000)}, want: 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := home(t, account("chk", domain.TypeChecking, usd(200000)), account("sav", domain.TypeSavings, usd(0)), card)
 			kerneltest.Seed(t, f, kernel.Earmarks, c.all...)
 			kerneltest.Seed(t, f, kernel.Recurring, c.items...)
+			kerneltest.Seed(t, f, kernel.Transactions, c.moves...)
 			b := read(t, f)
 			for i := range c.items {
 				if list, err := b.Ahead(day(3, 31)); err != nil || list[len(list)-1].DebtID != "visa" {

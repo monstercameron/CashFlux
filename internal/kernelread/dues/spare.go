@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -22,7 +23,8 @@ const CourseDays = 90
 // Leaving is what still goes out of an account up to a day, in its currency and not below zero.
 type Leaving struct {
 	// Dues is what the household's one list of dues takes, with what is overdue. Decided is what the transfers
-	// take that were decided on Allocate, less the bills in Dues that they pay.
+	// take that were decided on Allocate, less the bills in Dues that they pay. One that is entered for a day of
+	// this month is in Dues, and not in Decided too.
 	Dues, Decided money.Money
 	// Missing are the currencies of dues without an exchange rate, sorted. Nobody can say then what is left.
 	Missing []string
@@ -35,11 +37,18 @@ func (l Leaving) Total() (money.Money, error) { return l.Dues.Add(l.Decided) }
 // decisions on Allocate that are open. A transfer that pays a debt pays the bill for it too, so that is
 // counted once. Income that is still to come does not count.
 func (b Book) LeavingThisMonth(waits []domain.Earmark) (map[string]Leaving, error) {
-	all, err := b.Ahead(dateutil.MonthStart(b.Today).AddDate(0, 1, -1))
+	out, _, err := b.leaving(waits)
+	return out, err
+}
+
+// leaving is LeavingThisMonth, with what of it bills take to debts.
+func (b Book) leaving(waits []domain.Earmark) (map[string]Leaving, map[way]money.Money, error) {
+	end := dateutil.MonthStart(b.Today).AddDate(0, 1, -1)
+	all, err := b.Ahead(end)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	out, forDebt := make(map[string]Leaving, len(b.Accounts)), map[[2]string]money.Money{}
+	out, forDebt := make(map[string]Leaving, len(b.Accounts)), map[way]money.Money{}
 	for _, a := range b.Accounts {
 		out[a.ID] = Leaving{Dues: money.Zero(a.Currency), Decided: money.Zero(a.Currency)}
 	}
@@ -51,7 +60,7 @@ func (b Book) LeavingThisMonth(waits []domain.Earmark) (map[string]Leaving, erro
 		so := out[account.ID]
 		amount, err := due.Amount.NegChecked()
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		amount, err = b.Rates.Convert(amount, account.Currency)
 		if currency.NoRate(err) {
@@ -63,23 +72,23 @@ func (b Book) LeavingThisMonth(waits []domain.Earmark) (map[string]Leaving, erro
 			so.Dues, err = so.Dues.Add(amount)
 		}
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		out[account.ID] = so
 		if due.DebtID == "" {
 			continue
 		}
-		way := [2]string{account.ID, due.DebtID}
-		if forDebt[way].Currency == "" {
-			forDebt[way] = money.Zero(account.Currency)
+		to := way{account.ID, due.DebtID}
+		if so, ok := forDebt[to]; ok {
+			if amount, err = so.Add(amount); err != nil {
+				return nil, nil, err
+			}
 		}
-		if forDebt[way], err = forDebt[way].Add(amount); err != nil {
-			return nil, err
-		}
+		forDebt[to] = amount
 	}
-	decided, err := waiting.Leaving(waits, func(fromID, toID string) money.Money { return forDebt[[2]string{fromID, toID}] })
+	decided, err := b.decided(waits, end, forDebt)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for id, so := range out {
 		if amount, ok := decided[id]; ok {
@@ -88,7 +97,21 @@ func (b Book) LeavingThisMonth(waits []domain.Earmark) (map[string]Leaving, erro
 		so.Missing = distinct(so.Missing)
 		out[id] = so
 	}
-	return out, nil
+	return out, forDebt, nil
+}
+
+// way is a pair of accounts between which money goes.
+type way [2]string
+
+// decided adds up what the decisions on Allocate still take out of each account after a day. A transfer that is
+// entered for a day until then carries one out, as it will on its day, and is counted where it is entered. forDebt is
+// what bills take to debts anyway, which a decision for the same debt pays too.
+func (b Book) decided(waits []domain.Earmark, until time.Time, forDebt map[way]money.Money) (map[string]money.Money, error) {
+	open, err := waiting.Open(waits, b.Accounts, b.Transactions, b.Rates, until)
+	if err != nil {
+		return nil, err
+	}
+	return waiting.Leaving(open, func(fromID, toID string) money.Money { return forDebt[way{fromID, toID}] })
 }
 
 func distinct(codes []string) []string {
@@ -142,7 +165,11 @@ func (b Book) HeldIn(account domain.Account, goals []domain.Goal, waits []domain
 	if err != nil {
 		return Held{}, err
 	}
-	month, err := b.LeavingThisMonth(waits)
+	month, forDebt, err := b.leaving(waits)
+	if err != nil {
+		return Held{}, err
+	}
+	later, err := b.decided(waits, b.Today.AddDate(0, 0, CourseDays), forDebt)
 	if err != nil {
 		return Held{}, err
 	}
@@ -154,6 +181,6 @@ func (b Book) HeldIn(account domain.Account, goals []domain.Goal, waits []domain
 	if err != nil {
 		return Held{}, err
 	}
-	coming, err := sweep.Coming(balance.Amount, total.Amount, leaves.Decided.Amount, ahead.Low.Amount.Amount)
+	coming, err := sweep.Coming(balance.Amount, total.Amount, later[account.ID].Amount, ahead.Low.Amount.Amount)
 	return Held{Balance: balance.Amount, Reserved: reserved.Amount, Coming: coming}, err
 }
