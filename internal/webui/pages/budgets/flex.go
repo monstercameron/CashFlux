@@ -141,7 +141,7 @@ func (p *plan) everydayForm(ctx context.Context, page budgets.Page) h.Node {
 	}
 	length := []kit.Option{{Value: once, Label: during(ctx, "web.budgets.all.once", page.From)}, {Value: always, Label: during(ctx, "web.budgets.all.always", page.From)}}
 	return design.Editor(ctx, design.EditorOpts[everydayDraft]{
-		Initial: draft, Stored: page.Pool != nil, Close: p.close,
+		Initial: draft, Stored: page.Pool != nil, Close: p.back,
 		Fields: func(model *validate.TypedForm[everydayDraft]) []widgets.FormField[everydayDraft] {
 			return []widgets.FormField[everydayDraft]{design.AmountInput(model,
 				widgets.Field{Name: "amount", Label: kit.Msg("web.budgets.flex.amount"), Help: kit.Msg("web.budgets.flex.help")},

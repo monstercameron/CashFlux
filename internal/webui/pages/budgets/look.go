@@ -141,15 +141,43 @@ func (p *plan) asked(t *rx.Track) asked {
 	return out
 }
 
+// drawerKind says whether an address has a reading drawer open (a budget, Finish month, or How you budget)
+// or a form.
+func drawerKind(words url.Values) design.DrawerKind {
+	switch at := panelIn(words.Get); {
+	case !at.open():
+		return design.NoDrawer
+	case at.verb == openVerb && (!at.changes() || at.id == closeID || at.id == rulesID):
+		return design.ReadingDrawer
+	}
+	return design.FormDrawer
+}
+
 // open shows a drawer in place of the one that is open.
 func (p *plan) open(at panel) { p.leave(at.words()) }
+
+// back leaves a form for the drawer it was opened from, or for the page.
+func (p *plan) back() {
+	if p.wayBack == nil || !p.wayBack.Go() {
+		p.close()
+	}
+}
+
+// backTo is back for the forms of one budget. Another page can open those, and then they lead to the budget.
+func (p *plan) backTo(id string) func() {
+	return func() {
+		if p.wayBack == nil || !p.wayBack.Go() {
+			p.leave(panel{verb: openVerb, id: id}.words(), router.WithReplace())
+		}
+	}
+}
 
 func (p *plan) close() {
 	design.CloseDrawer(p.rc, append([]string{categoryKey, startKey, byKey}, verbs...)...)
 }
 
 // leave takes the words of the present drawer out of the address and puts others in.
-func (p *plan) leave(words url.Values) {
+func (p *plan) leave(words url.Values, how ...router.NavOption) {
 	at := p.rc.Location(rx.Untracked())
 	query, _ := url.ParseQuery(at.RawQuery)
 	for _, key := range append([]string{categoryKey, startKey, byKey}, verbs...) {
@@ -158,7 +186,8 @@ func (p *plan) leave(words url.Values) {
 	for key, values := range words {
 		query[key] = values
 	}
-	p.rc.Navigate(strings.TrimSuffix(at.Path+"?"+query.Encode(), "?"), router.WithScroll(false))
+	opts := append([]router.NavOption{router.WithScroll(false)}, how...)
+	p.rc.Navigate(strings.TrimSuffix(at.Path+"?"+query.Encode(), "?"), opts...)
 }
 
 // planFor opens the plan of another month.

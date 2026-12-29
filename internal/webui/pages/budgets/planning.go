@@ -407,7 +407,7 @@ func (v *planner) saveFooter(ctx context.Context, now rx.Getter[proposed], summa
 	}
 	cancel := design.Button(ctx, kit.ButtonOpts{
 		Common: kit.Common{ID: "cancel-plan"}, Label: kit.Msg("web.cancel"), Variant: kit.Ghost,
-		OnClick: v.plan.close,
+		OnClick: v.plan.back,
 	})
 	save := design.Button(ctx, kit.ButtonOpts{
 		Common: kit.Common{ID: "save-plan", Disabled: func(t *rx.Track) bool {
@@ -421,7 +421,7 @@ func (v *planner) saveFooter(ctx context.Context, now rx.Getter[proposed], summa
 			v.do.Run(design.RunOpts{
 				Do:   func(ctx context.Context) (kernel.Receipt, error) { return v.plan.area.SavePlan(ctx, plan.Plan) },
 				Done: kit.Lit(design.Plural(ctx, "web.budgets.next.saved", count, i18n.Str("month", design.Month(plan.Month)))),
-				Then: func(kernel.Receipt) { v.saved.Set(true); v.plan.close() },
+				Then: func(kernel.Receipt) { v.saved.Set(true); v.plan.back() },
 			})
 		},
 	})

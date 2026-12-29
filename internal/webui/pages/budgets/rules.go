@@ -147,7 +147,7 @@ func (p *plan) paySuggestion(ctx context.Context, now rx.Getter[budgets.Rules]) 
 
 func (p *plan) income(ctx context.Context, start budgets.Rules) h.Node {
 	return design.Editor(ctx, design.EditorOpts[incomeDraft]{
-		Initial: incomeOf(start.Income), Stored: true, Close: p.close, SaveLabel: kit.Msg("web.budgets.rules.save"), Saved: kit.Msg("web.budgets.rules.saved"),
+		Initial: incomeOf(start.Income), Stored: true, Close: p.back, SaveLabel: kit.Msg("web.budgets.rules.save"), Saved: kit.Msg("web.budgets.rules.saved"),
 		Fields: func(m *validate.TypedForm[incomeDraft]) []widgets.FormField[incomeDraft] {
 			return incomeFields(m, start.Sources)
 		},

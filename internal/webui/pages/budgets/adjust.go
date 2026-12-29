@@ -48,7 +48,7 @@ func (p *plan) adjusting(ctx context.Context, open asked) h.Node {
 	return design.Editor(ctx, design.EditorOpts[adjustDraft]{
 		Answer:    func(t *rx.Track) []design.Sentence { return a.opening(t) },
 		Initial:   start,
-		Close:     p.close,
+		Close:     p.back,
 		SaveLabel: kit.Msg("web.budgets.all.save"),
 		Saved:     kit.Msg("web.budgets.all.done"),
 		Fields:    func(m *validate.TypedForm[adjustDraft]) []widgets.FormField[adjustDraft] { return a.fields(ctx, m) },

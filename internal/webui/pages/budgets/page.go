@@ -37,7 +37,9 @@ type plan struct {
 	opened *design.Data[record]
 	whole  *design.Data[budgets.Year]
 	do     *design.Command
-	wide   rx.Getter[bool]
+	// wayBack leads from a form to the drawer it was opened from.
+	wayBack *design.WayBack
+	wide    rx.Getter[bool]
 }
 
 // Page returns the page on the budgets area.
@@ -47,6 +49,7 @@ func Page(area budgets.API) router.PageFunc {
 		p.data = design.ReadBy(ctx, p.view, area.Page)
 		p.opened = design.ReadBy(ctx, p.asked, p.record)
 		p.whole = design.ReadBy(ctx, p.yearAsked, p.loadYear)
+		p.wayBack = design.NewWayBack(ctx, rc, drawerKind)
 		add := panel{verb: openVerb, id: design.OpenNew}
 		// With one amount for everything there is nothing to add: the page has the way to change it.
 		adds := func(t *rx.Track) bool { page, ok := p.data.Get(t); return ok && page.CanEdit && page.Pool == nil }
