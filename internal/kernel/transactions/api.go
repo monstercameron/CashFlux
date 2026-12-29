@@ -173,7 +173,7 @@ type API interface {
 	// Templates returns the saved templates by name.
 	Templates(ctx context.Context) ([]Template, error)
 	// SaveTemplate makes a template of a transaction, named after its payee. Transfers are refused
-	// with ProblemTemplateTransfer.
+	// with ProblemTemplateTransfer, and a template identical to one already saved with ProblemTemplateExists.
 	SaveTemplate(ctx context.Context, templateID, transactionID string) (kernel.Receipt, error)
 	// RemoveTemplate deletes a template. Transactions made from it stay.
 	RemoveTemplate(ctx context.Context, templateID string) (kernel.Receipt, error)
@@ -404,6 +404,7 @@ const (
 	ProblemGroupFew         = "transactions.problem.groupFew" // fewer than two
 	ProblemGroupTransfer    = "transactions.problem.groupTransfer"
 	ProblemGrouped          = "transactions.problem.grouped"
+	ProblemTemplateExists   = "transactions.problem.templateExists"
 	ProblemTemplateTransfer = "transactions.problem.templateTransfer"
 	ProblemViewName         = "transactions.problem.viewName"
 	ProblemNothingChosen    = "transactions.problem.nothingChosen"

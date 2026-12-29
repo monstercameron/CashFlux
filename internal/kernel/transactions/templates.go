@@ -94,10 +94,20 @@ func (s service) SaveTemplate(ctx context.Context, templateID, transactionID str
 		if err != nil {
 			return err
 		}
-		saved.Upsert(domain.TxnTemplate{ID: templateID, Name: name, Payee: name, CategoryID: t.CategoryID, AccountID: t.AccountID,
-			AmountMinor: size.Amount, Currency: size.Currency, Direction: direction, Note: t.Note, Tags: t.Tags})
+		next := domain.TxnTemplate{ID: templateID, Name: name, Payee: name, CategoryID: t.CategoryID, AccountID: t.AccountID,
+			AmountMinor: size.Amount, Currency: size.Currency, Direction: direction, Note: t.Note, Tags: t.Tags}
+		if slices.ContainsFunc(saved.Items, func(other domain.TxnTemplate) bool { return sameTemplate(other, next) }) {
+			return problem("transaction", ProblemTemplateExists)
+		}
+		saved.Upsert(next)
 		return writeTemplates(tx, saved)
 	})
+}
+
+func sameTemplate(a, b domain.TxnTemplate) bool {
+	return a.ID != b.ID && a.Name == b.Name && a.Payee == b.Payee && a.CategoryID == b.CategoryID &&
+		a.AccountID == b.AccountID && a.AmountMinor == b.AmountMinor && a.Currency == b.Currency &&
+		a.Direction == b.Direction && a.Note == b.Note && slices.Equal(a.Tags, b.Tags)
 }
 
 func (s service) RemoveTemplate(ctx context.Context, templateID string) (kernel.Receipt, error) {

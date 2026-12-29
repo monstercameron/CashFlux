@@ -44,6 +44,7 @@ var transactions = texts{
 	"transactions.problem.groupFew":         "Choose two or more transactions that make one purchase.",
 	"transactions.problem.groupTransfer":    "Money moved between your own accounts cannot be part of a purchase. Take the transfer out first.",
 	"transactions.problem.grouped":          "One of these is part of another purchase already. Take it out of that one first.",
+	"transactions.problem.templateExists":   "This template is already saved.",
 	"transactions.problem.templateTransfer": "A transfer cannot be saved as a template.",
 	"transactions.problem.viewName":         "Give the view a name.",
 	"transactions.problem.nothingChosen":    "Choose at least one transaction.",

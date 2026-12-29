@@ -122,3 +122,24 @@ func TestInvisiblePayeeAndTags(t *testing.T) {
 		t.Errorf("renamed to invisible stored Payee=%q, want empty", gotNorm.Payee)
 	}
 }
+
+func TestSaveTemplateRefusesDuplicate(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Transactions,
+		spent("tpl-a", "Coffee", "fun", day(10), 4_50),
+		spent("tpl-b", "Coffee", "fun", day(11), 5_50),
+	)
+	done(t)(api.SaveTemplate(t.Context(), "t1", "tpl-a"))
+	// Retrying with the same template ID is harmless.
+	done(t)(api.SaveTemplate(t.Context(), "t1", "tpl-a"))
+	refused(t, transactions.ProblemTemplateExists)(api.SaveTemplate(t.Context(), "t2", "tpl-a"))
+	// Same name with different content is allowed.
+	done(t)(api.SaveTemplate(t.Context(), "t3", "tpl-b"))
+	list, err := api.Templates(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 {
+		t.Errorf("got %d templates (%+v), want 2", len(list), list)
+	}
+}

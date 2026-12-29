@@ -1213,6 +1213,7 @@
 		"transactions.problem.splitRest": "Deja vacía solo una parte. Esa recibe el resto.",
 		"transactions.problem.splitShort": "Las partes todavía no suman el total. Faltan %s.",
 		"transactions.problem.splitZero": "Cada parte necesita un importe mayor que cero.",
+		"transactions.problem.templateExists": "Esta plantilla ya está guardada.",
 		"transactions.problem.templateTransfer": "Una transferencia no se puede guardar como plantilla.",
 		"transactions.problem.transferCategory": "El dinero movido entre tus propias cuentas no tiene categoría.",
 		"transactions.problem.viewName": "Pon un nombre a la vista.",
