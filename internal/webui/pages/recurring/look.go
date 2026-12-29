@@ -11,9 +11,23 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
+
+// maxCalendarAheadDays matches recurring.longestAgenda so the Calendar view never requests a range
+// the kernel rejects.
+const maxCalendarAheadDays = 800
+
+func latestCalendarMonth(today time.Time) time.Time {
+	latest := today.AddDate(0, 0, maxCalendarAheadDays)
+	first := time.Date(latest.Year(), latest.Month(), 1, 0, 0, 0, 0, time.UTC)
+	if first.AddDate(0, 1, -1).After(latest) {
+		first = first.AddDate(0, -1, 0)
+	}
+	return first
+}
 
 // The words of the address besides the shared ones.
 const (
@@ -74,10 +88,14 @@ func lookAt(rc *router.Context, today rx.Getter[time.Time]) rx.Getter[look] {
 		case calendarView:
 			out.layout, out.days = calendarView, month(t)
 			if rc.Query(t, monthKey) == "" {
-				if day, err := time.Parse(time.DateOnly, rc.Query(t, dayKey)); err == nil {
+				if day, err := time.Parse(time.DateOnly, rc.Query(t, dayKey)); err == nil && kernel.CheckDay("", day) == nil {
 					first := time.Date(day.Year(), day.Month(), 1, 0, 0, 0, 0, time.UTC)
 					out.days = design.Days{From: first, To: first.AddDate(0, 1, -1)}
 				}
+			}
+			if now := today(t); !now.IsZero() && out.days.To.After(now.AddDate(0, 0, maxCalendarAheadDays)) {
+				first := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+				out.days = design.Days{From: first, To: first.AddDate(0, 1, -1)}
 			}
 		case allView:
 			out.layout = allView

@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
@@ -65,8 +66,10 @@ func stillAhead(ctx context.Context, s sheet) []design.Sentence {
 
 // chosenDay is the day in the address, or today.
 func (p *page) chosenDay(t *rx.Track, s sheet) time.Time {
-	if day, err := time.Parse(time.DateOnly, p.rc.Query(t, dayKey)); err == nil {
-		return day
+	if day, err := time.Parse(time.DateOnly, p.rc.Query(t, dayKey)); err == nil && kernel.CheckDay("", day) == nil {
+		if s.Today.IsZero() || !day.After(s.Today.AddDate(0, 0, maxCalendarAheadDays)) {
+			return day
+		}
 	}
 	return s.Today
 }
@@ -79,9 +82,20 @@ func (p *page) month(ctx context.Context, s rx.Getter[sheet]) h.Node {
 		chosen.Set(p.chosenDay(t, s(t)).Format(time.DateOnly))
 	})
 	rx.Effect(ctx, func(_ context.Context, t *rx.Track) {
-		month := shown.Get(t)[:len(monthLayout)]
+		raw := shown.Get(t)
+		if len(raw) < len(monthLayout) {
+			return
+		}
+		month := raw[:len(monthLayout)]
+		today := design.Use(ctx).Today(rx.Untracked())
+		if !today.IsZero() {
+			if maxMonth := latestCalendarMonth(today); month > maxMonth.Format(monthLayout) {
+				shown.Set(maxMonth.Format(time.DateOnly))
+				return
+			}
+		}
 		day := p.rc.PeekQuery(dayKey)
-		if month == design.Use(ctx).Today(rx.Untracked()).Format(monthLayout) && (day == "" || strings.HasPrefix(day, month)) {
+		if month == today.Format(monthLayout) && (day == "" || strings.HasPrefix(day, month)) {
 			month = ""
 		}
 		if month != p.rc.PeekQuery(monthKey) && p.rc.PeekQuery(viewKey) == calendarView {
@@ -101,6 +115,14 @@ func (p *page) month(ctx context.Context, s rx.Getter[sheet]) h.Node {
 			offset := (int(from.Weekday()) - int(cur.WeekStart) + 7) % 7
 			v.From = from.AddDate(0, 0, -offset)
 			v.To = v.From.AddDate(0, 0, 41)
+			if !cur.Today.IsZero() {
+				if latest := cur.Today.AddDate(0, 0, maxCalendarAheadDays); v.To.After(latest) {
+					v.To = latest
+				}
+			}
+			if v.To.Before(v.From) {
+				v.From, v.To = cur.Agenda.From, cur.Agenda.To
+			}
 		}
 		v.SkipGroups = true
 		v.SkipReview = true
