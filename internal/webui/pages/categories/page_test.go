@@ -39,6 +39,7 @@ type fake struct {
 	refuse      error
 	editErr     func(categories.Draft) error
 	formHook    func(*categories.Form)
+	pageHook    func(categories.View)
 	effects     *categories.Effects     // what TryMerge says, instead of the examples
 	editEffects *categories.EditEffects // what TryEdit says, instead of the examples
 	// taken is a category somebody else adds with the name of the first new one.
@@ -48,6 +49,9 @@ type fake struct {
 func examples() *fake { return &fake{API: page.Example()} }
 
 func (f *fake) Page(ctx context.Context, view categories.View) (categories.Page, error) {
+	if f.pageHook != nil {
+		f.pageHook(view)
+	}
 	out, err := f.API.Page(ctx, view)
 	if f.page != nil {
 		f.page(&out)
@@ -245,6 +249,26 @@ func TestSearch(t *testing.T) {
 	if strings.Contains(s.Text(), "Salary") {
 		t.Error("the search left out nothing")
 	}
+}
+
+func TestSearchDoesNotUnfoldStaleUnfilteredRows(t *testing.T) {
+	release := make(chan struct{})
+	f := examples()
+	f.pageHook = func(v categories.View) {
+		if v.Search == "zzz" {
+			<-release
+		}
+	}
+	s := open(t, f, "/categories")
+	s.WaitFor("folded list", has(s, "Getting around", "Gas, Gas, Repairs"))
+	s.Router().Navigate("/categories?q=zzz")
+	s.Flush()
+	// While the filtered page is still loading, stale unfiltered parent rows must stay folded.
+	if strings.Contains(s.Text(), "$1,480.00") {
+		t.Error("parent unfolded stale unfiltered rows while search was loading")
+	}
+	close(release)
+	s.WaitFor("no match", has(s, "No category matches"))
 }
 
 // What is in a category opens below it, and the address remembers it.

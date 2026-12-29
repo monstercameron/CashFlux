@@ -20,7 +20,7 @@ import (
 
 // lists are the search, the order and the two lists.
 func (p *page) lists(ctx context.Context, now rx.Getter[categories.Page]) h.Node {
-	nothing := func(t *rx.Track) bool { return p.rc.Query(t, design.SearchKey) != "" && now(t).Matching == 0 }
+	nothing := func(t *rx.Track) bool { return p.loadedSearch.Get(t) != "" && now(t).Matching == 0 }
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
 			return widgets.Stack(ctx, widgets.StackOpts{Row: true, Gap: widgets.GapSM, AlignItems: widgets.AlignItemsEnd, Items: []func(context.Context) h.Node{

@@ -47,7 +47,7 @@ func (p *page) side(ctx context.Context, now rx.Getter[categories.Page], kind ca
 		Label: title, OnFold: p.fold,
 		Groups: func(t *rx.Track) []design.Group {
 			page, side := now(t), of(t)
-			shows := showing{canEdit: page.CanEdit, all: p.rc.Query(t, design.SearchKey) != "", unfolded: p.unfolded(t)}
+			shows := showing{canEdit: page.CanEdit, all: p.loadedSearch.Get(t) != "", unfolded: p.unfolded(t)}
 			group := design.Group{ID: string(kind), Fixed: true, Title: title.Getter(ctx)(t), Note: i18n.T(ctx, "web.categories.since"), Total: &side.Total}
 			for _, category := range side.Categories {
 				group.Rows = append(group.Rows, p.row(ctx, shows, category))

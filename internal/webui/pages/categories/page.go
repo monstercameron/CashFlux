@@ -27,28 +27,35 @@ import (
 
 // page is the page while it is open.
 type page struct {
-	area     categories.API
-	rc       *router.Context
-	data     *design.Data[categories.Page]
-	missing  *design.Data[[]categories.MissingRef]
-	opened   *design.Data[record]
-	do       *design.Command
-	wayBack  *design.WayBack
-	phone    rx.Getter[bool]
-	unfoldAt *rx.Signal[string]
-	listRef  *h.ElRef
-	focusID  *rx.Signal[string]
+	area         categories.API
+	rc           *router.Context
+	data         *design.Data[categories.Page]
+	missing      *design.Data[[]categories.MissingRef]
+	opened       *design.Data[record]
+	do           *design.Command
+	wayBack      *design.WayBack
+	phone        rx.Getter[bool]
+	unfoldAt     *rx.Signal[string]
+	loadedSearch *rx.Signal[string]
+	listRef      *h.ElRef
+	focusID      *rx.Signal[string]
 }
 
 // Page returns the page on the categories area.
 func Page(area categories.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		p := &page{area: area, rc: rc, do: design.NewCommand(ctx), phone: observers.MatchMedia(ctx, ds.BelowMD), listRef: &h.ElRef{}, focusID: rx.New("")}
+		p := &page{area: area, rc: rc, do: design.NewCommand(ctx), phone: observers.MatchMedia(ctx, ds.BelowMD), loadedSearch: rx.New(""), listRef: &h.ElRef{}, focusID: rx.New("")}
 		p.unfoldAt = rx.New(unfoldedParam(rc.Location(rx.Untracked()).RawQuery))
 		rx.WatchSync(ctx, func(t *rx.Track) {
 			p.unfoldAt.Set(unfoldedParam(rc.Location(t).RawQuery))
 		})
-		p.data = design.ReadBy(ctx, viewAt(rc), area.Page)
+		p.data = design.ReadBy(ctx, viewAt(rc), func(ctx context.Context, v categories.View) (categories.Page, error) {
+			out, err := area.Page(ctx, v)
+			if err == nil {
+				p.loadedSearch.Set(strings.TrimSpace(v.Search))
+			}
+			return out, err
+		})
 		p.missing = design.ReadBy(ctx, func(*rx.Track) struct{} { return struct{}{} }, func(ctx context.Context, _ struct{}) ([]categories.MissingRef, error) {
 			return area.Missing(ctx)
 		})
