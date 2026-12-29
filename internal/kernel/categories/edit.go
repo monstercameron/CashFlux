@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/caticon"
+	"github.com/monstercameron/CashFlux/internal/plainname"
 	"github.com/monstercameron/CashFlux/internal/schedulec"
 )
 
@@ -80,6 +81,9 @@ func (s service) TryEdit(ctx context.Context, draft Draft) (EditEffects, error) 
 
 func (s service) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
 	return s.change(ctx, "add", func(tx *kernel.Tx, b *books) error {
+		if strings.TrimSpace(draft.ID) == "" {
+			return refuse("id", ProblemName)
+		}
 		if err := b.check(draft, nil); err != nil {
 			return err
 		}
@@ -128,7 +132,7 @@ func needOf(c domain.Category) Need {
 
 // filled returns a category with what the form says. What the form does not show stays.
 func filled(c domain.Category, draft Draft) domain.Category {
-	c.Name, c.ParentID = strings.TrimSpace(draft.Name), draft.PartOfID
+	c.Name, c.ParentID = plainname.Clean(strings.TrimSpace(draft.Name)), draft.PartOfID
 	c.Deductible, c.TaxLine, c.Icon = draft.Deductible, domain.TaxLine(draft.TaxLine), draft.Icon
 	c.Need = domain.CategoryNeed(draft.Need)
 	return turned(c, draft.Kind)
@@ -167,7 +171,8 @@ const (
 // check returns what keeps a draft from being saved. old is nil for a new category.
 func (b *books) check(draft Draft, old *domain.Category) error {
 	var problems kernel.Problems
-	name := strings.TrimSpace(draft.Name)
+	validUTF8 := utf8.ValidString(draft.Name)
+	name := plainname.Clean(strings.TrimSpace(draft.Name))
 	above, there := b.byID[draft.PartOfID]
 	switch {
 	case draft.Kind != Spending && draft.Kind != Income:
@@ -205,7 +210,7 @@ func (b *books) check(draft Draft, old *domain.Category) error {
 	}
 	moved := old == nil || old.Name != name || b.parent[old.ID] != draft.PartOfID
 	switch {
-	case name == "":
+	case !validUTF8 || name == "":
 		problems.Add("name", ProblemName)
 	case utf8.RuneCountInString(name) > maxNameLen:
 		problems.Add("name", problemNameTooLong, maxNameLen)

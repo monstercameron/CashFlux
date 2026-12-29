@@ -28,8 +28,18 @@ func Clean(name string) string {
 	}, name)), " ")
 }
 
-// unclean finds the control characters, and the two of Unicode that end a line or a paragraph.
-func unclean(r rune) bool { return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' }
+// unclean finds control characters, line/paragraph separators, zero-width format characters
+// (preserving U+200D ZWJ for compound emoji), and BiDi embedding/override/isolate controls.
+func unclean(r rune) bool {
+	if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
+		return true
+	}
+	switch r {
+	case '\u200b', '\u200c', '\ufeff':
+		return true
+	}
+	return (r >= '\u202a' && r <= '\u202e') || (r >= '\u2066' && r <= '\u2069')
+}
 
 // fields hold what a record is called, or whom it is about.
 var fields = []string{"Name", "Title", "Label", "Payee", "Desc", "RawPayee", "Display"}

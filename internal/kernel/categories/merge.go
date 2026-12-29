@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/catname"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/plainname"
 )
 
 // merging is one category going into another. TryMerge describes it and Merge carries it out, so
@@ -73,7 +74,13 @@ func (b *books) merge(ask Merge) (*merging, error) {
 		}
 		m.into = into
 	} else {
-		name := strings.TrimSpace(ask.Into.NewName)
+		if !utf8.ValidString(ask.Into.NewName) {
+			return nil, refuse("into", ProblemName)
+		}
+		if strings.TrimSpace(ask.NewID) == "" {
+			return nil, refuse("newId", ProblemInto)
+		}
+		name := plainname.Clean(strings.TrimSpace(ask.Into.NewName))
 		if err := b.free(name, m.from); err != nil {
 			return nil, err
 		}
