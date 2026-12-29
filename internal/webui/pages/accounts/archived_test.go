@@ -104,3 +104,22 @@ func TestAnArchivedAccountSaysSo(t *testing.T) {
 		t.Error("it is still archived")
 	}
 }
+
+// Investments leaves out archived accounts, so an archived investment, retirement or crypto account
+// must not offer a Holdings link that leads to "This no longer exists". Restoring it brings the link back.
+func TestArchivedInvestmentDoesNotOfferHoldings(t *testing.T) {
+	for _, kind := range []domain.AccountType{domain.TypeInvestment, domain.TypeRetirement, domain.TypeCrypto} {
+		t.Run(string(kind), func(t *testing.T) {
+			archived := asset("inv", "Old Portfolio", kind, 1_000_00)
+			archived.Archived = true
+			app, api := household(t, checking(), archived)
+			s := open(t, app, api, "/accounts?open=inv")
+			s.WaitFor("the archived drawer", has(s, "It is archived"))
+			if has(s, "Holdings")() {
+				t.Errorf("archived %s drawer still offers Holdings link", kind)
+			}
+			inDrawer(s, "Restore")
+			s.WaitFor("restored with Holdings", has(s, "Holdings"))
+		})
+	}
+}

@@ -31,7 +31,7 @@ func (p *page) buttons(t *rx.Track, d accounts.Details) buttons {
 	_, checks := p.check(t, d.AccountID)
 	out := buttons{
 		id: d.AccountID, edit: d.Form.CanEdit, archived: d.Archived, match: d.CanMatch, transfer: d.CanTransfer,
-		mine: d.CanBeMine(), everyones: d.CanBeEveryones(), checks: checks && !d.Archived, debt: d.Debt, invested: d.Invested(),
+		mine: d.CanBeMine(), everyones: d.CanBeEveryones(), checks: checks && !d.Archived, debt: d.Debt, invested: d.Invested() && !d.Archived,
 	}
 	for _, c := range d.Concerns {
 		switch {
