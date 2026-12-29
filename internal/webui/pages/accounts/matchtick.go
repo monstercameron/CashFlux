@@ -40,9 +40,9 @@ func (m *match) ticking(ctx context.Context) h.Node {
 				now := m.now(t)
 				switch {
 				case now.Matches:
-					return m.afterChange(ctx, now, now.After, true)
+					return m.afterChange(ctx, now.AfterFinish())
 				case now.KeepingCorrections:
-					return m.afterChange(ctx, now, now.AfterAdjust, true)
+					return m.afterChange(ctx, now.AfterAdjusting())
 				default:
 					return ""
 				}

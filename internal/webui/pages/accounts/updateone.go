@@ -274,7 +274,7 @@ func (p *page) corrects(ctx context.Context, change accounts.Balance) string {
 		say("until", i18n.Str("day", design.Day(ctx, change.Until, p.today())))
 	case change.InterestMonths > 0 && !change.InterestChange.IsZero():
 		key, amount := "interest.owes", change.TodayAfter.Abs()
-		if change.TodayAfter.IsPositive() {
+		if accounts.DebtSideOf(change.TodayAfter) == accounts.PaidTooMuch {
 			key, amount = "interest.favor", change.TodayAfter
 		}
 		out = append(out, design.Plural(ctx, "web.accounts.check."+key, change.InterestMonths, i18n.Str("amount", design.AmountText(amount))))

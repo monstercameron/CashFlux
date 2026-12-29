@@ -128,8 +128,7 @@ func (m *match) reading(ctx context.Context, now accounts.Reconciliation) h.Node
 				return receipt, err
 			}
 			kept = true
-			if result, err := m.page.area.Reconciliation(ctx, m.id, nil); err == nil &&
-				result.Matches && len(result.Open) == 0 && !(result.KeepingCorrections && len(result.Ticked) > 0) {
+			if result, err := m.page.area.Reconciliation(ctx, m.id, nil); err == nil && result.ReadyToFinish() {
 				next = stepFinish
 			}
 			return receipt, nil
@@ -208,32 +207,17 @@ func (m *match) matched(ctx context.Context, now accounts.Reconciliation) string
 	return i18n.T(ctx, "web.accounts.match.ok", design.Named("account", accountName(ctx, now.Account)), i18n.Str("day", statementDay(now.Statement.Day)))
 }
 
-// afterChange says what the account will hold today when finishing (or booking a correction and
-// finishing) changes today's balance unexpectedly, and why. withOpen is false for "Finish anyway",
-// which books no correction so open payments do not explain a balance change.
-func (m *match) afterChange(ctx context.Context, now accounts.Reconciliation, after money.Money, withOpen bool) string {
-	if !now.Compared || after == now.Today {
+// afterChange words how finishing a statement changes today's balance, or returns empty when unchanged.
+func (m *match) afterChange(ctx context.Context, effect accounts.AfterEffect) string {
+	arg := i18n.Str("amount", design.AmountText(effect.Standing.Amount))
+	switch effect.Reason {
+	case accounts.AfterOpen:
+		return design.Plural(ctx, "web.accounts.match.after."+string(effect.Standing.Kind)+".open", effect.Open, arg)
+	case accounts.AfterReplaced:
+		return i18n.T(ctx, "web.accounts.match.after."+string(effect.Standing.Kind)+".replaced", arg)
+	default:
 		return ""
 	}
-	shape, amount := "holds", after
-	switch {
-	case now.Debt && after.IsPositive():
-		shape = "favor"
-	case now.Debt:
-		shape, amount = "owes", after.Abs()
-	case after.IsNegative():
-		shape, amount = "overdrawn", after.Abs()
-	}
-	arg := i18n.Str("amount", design.AmountText(amount))
-	if withOpen {
-		if n := len(now.Open); n > 0 {
-			return design.Plural(ctx, "web.accounts.match.after."+shape+".open", n, arg)
-		}
-	}
-	if !now.ReplacingCorrections {
-		return ""
-	}
-	return i18n.T(ctx, "web.accounts.match.after."+shape+".replaced", arg)
 }
 
 // buttons stand at the end of a step.
