@@ -302,6 +302,10 @@ func (h *notedHousehold) tick() {
 		return
 	}
 	day, ids := h.someDay(60, 0), []string(nil)
+	if len(a.Said) > 0 && h.rnd.IntN(3) == 0 {
+		day = a.Said[len(a.Said)-1].Day // the statement is of the day that somebody said a balance for
+		h.seen["statement of a day with a said balance"]++
+	}
 	for _, e := range h.paper.Entries {
 		if e.Account == a.ID && !e.Cleared && !e.Day.After(day) && h.rnd.IntN(4) > 0 {
 			ids = append(ids, e.ID)
