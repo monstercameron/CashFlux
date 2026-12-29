@@ -21,7 +21,7 @@ func (p picture) releasedCarry(month time.Time) (kernel.Total, error) {
 	sum := money.Zero(p.base)
 	var missing []string
 	for _, b := range p.all {
-		if budgeting.DirectionOn(b, month).IsSaving() || b.TrackingOnly || budgeting.Unusable(b) != nil {
+		if b.TrackingOnly || budgeting.Unusable(b) != nil {
 			continue
 		}
 		if !b.EffectiveFrom.IsZero() && !dateutil.DayStart(b.EffectiveFrom).Before(next) {
@@ -52,22 +52,82 @@ func (p picture) releasedCarry(month time.Time) (kernel.Total, error) {
 			missing = append(missing, p.figures.Unrated(v)...)
 			continue
 		}
-		if !v.HasCarry || v.Carry.IsZero() {
+		conv := money.Zero(p.base)
+		if v.HasCarry && !v.Carry.IsZero() {
+			var err error
+			conv, err = p.rates.Convert(v.Carry, p.base)
+			if currency.NoRate(err) {
+				missing = append(missing, v.Carry.Currency)
+				continue
+			}
+			if err != nil {
+				return kernel.Total{}, err
+			}
+		}
+		if endedNow && at.Before(month) && dateutil.AddMonths(at, 1).Before(v.End) {
+			delta, unrated, err := p.priorCarryDelta(prev, v.Covers, at, month)
+			if err != nil {
+				return kernel.Total{}, err
+			}
+			if len(unrated) > 0 {
+				missing = append(missing, unrated...)
+				continue
+			}
+			if conv, err = conv.Add(delta); err != nil {
+				return kernel.Total{}, err
+			}
+		}
+		if conv.IsZero() {
 			continue
 		}
-		conv, err := p.rates.Convert(v.Carry, p.base)
-		if currency.NoRate(err) {
-			missing = append(missing, v.Carry.Currency)
-			continue
-		}
-		if err != nil {
-			return kernel.Total{}, err
-		}
+		var err error
 		if sum, err = sum.Add(conv); err != nil {
 			return kernel.Total{}, err
 		}
 	}
 	return kernel.Total{Amount: sum, Missing: p.missing(missing)}, nil
+}
+
+// priorCarryDelta returns what a multi-month period (quarterly or yearly) added from its own plan
+// minus what was gone during the finished months before month, so deleting the budget mid-period
+// releases only what actually remained entering month.
+func (p picture) priorCarryDelta(b domain.Budget, covers map[string]bool, start, month time.Time) (money.Money, []string, error) {
+	b = budgeting.WithDirectionOf(b, month)
+	if len(p.unratedTxns) > 0 {
+		seen := budgeting.CoverageOf([]domain.Budget{b}, p.figures.Categories)
+		var codes []string
+		for _, t := range p.unratedTxns {
+			if (!t.IsExpense() && !t.IsMoneyBack()) || !t.CountsInReports() || !dateutil.InRange(t.Date, start, month) {
+				continue
+			}
+			if seen.Counts(t, nil) {
+				codes = append(codes, t.Amount.Currency)
+			}
+		}
+		if len(codes) > 0 {
+			return money.Money{}, codes, nil
+		}
+	}
+	priorPlan, err := budgeting.PlanOf(b, start, month, p.rates)
+	if currency.NoRate(err) {
+		return money.Money{}, []string{b.Limit.Currency}, nil
+	}
+	if err != nil {
+		return money.Money{}, nil, err
+	}
+	activeStart, active := budgeting.ActiveRange(b, start, month)
+	if !active {
+		return priorPlan, nil, nil
+	}
+	priorGone, err := p.goneTogether([]part{{budget: b, covers: covers, start: activeStart, end: month}})
+	if currency.NoRate(err) {
+		return money.Money{}, noRateIn(err), nil
+	}
+	if err != nil {
+		return money.Money{}, nil, err
+	}
+	delta, err := priorPlan.Sub(priorGone)
+	return delta, nil, err
 }
 
 func stoppedCarryIn(b domain.Budget, month, next, curStart time.Time, figures budgeting.ViewInput) (time.Time, domain.CarriedOver, bool) {
@@ -82,7 +142,9 @@ func stoppedCarryIn(b domain.Budget, month, next, curStart time.Time, figures bu
 		if err != nil || day.After(curStart) {
 			continue
 		}
-		if !day.Equal(curStart) && !dateutil.InRange(day, month, next) {
+		_, dayEnd := budgeting.RangeOn(b, day, figures.Period.WeekStart, figures.Period.PayCycleAnchor)
+		endsInMonth := dayEnd.After(month) && !dayEnd.After(next)
+		if !day.Equal(curStart) && !dateutil.InRange(day, month, next) && !endsInMonth {
 			continue
 		}
 		if !found || day.After(best) {
