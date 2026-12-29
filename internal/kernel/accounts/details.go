@@ -287,7 +287,7 @@ func (b *books) details(account domain.Account, own []domain.Transaction, months
 		return Details{}, err
 	}
 	out.Aside = b.aside(account)
-	out.Documents, err = documentRows(b.r, account, b.today)
+	out.Documents, err = documentRows(b.r, account, b.now)
 	return out, err
 }
 

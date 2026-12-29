@@ -60,6 +60,9 @@ func TestAttachDocument(t *testing.T) {
 		if want := map[string]string{"policy": "Policy", "scan": "scan.pdf"}[row.FileID]; row.Name != want || !row.CanOpen {
 			t.Errorf("row %+v, want the name %q", row, want)
 		}
+		if today := f.Kernel.Today(); !row.FiledOn.Equal(today) { // in the evening west of UTC it was tomorrow
+			t.Errorf("%s was filed on %v, want today, %v", row.Name, row.FiledOn, today)
+		}
 	}
 }
 

@@ -73,21 +73,22 @@ func (s service) Documents(ctx context.Context, accountID string) (Documents, er
 		if err != nil {
 			return Documents{}, err
 		}
-		rows, err := documentRows(r, account, s.k.Today())
+		rows, err := documentRows(r, account, s.k.Now())
 		return Documents{Rows: rows, CanEdit: s.k.Allows(kernel.EditRecords)}, err
 	})
 }
 
 // documentRows describes the files of an account, the one filed last first.
-func documentRows(r kernel.Reader, account domain.Account, today time.Time) ([]DocumentRow, error) {
+func documentRows(r kernel.Reader, account domain.Account, now time.Time) ([]DocumentRow, error) {
 	var rows []DocumentRow
+	today := dateutil.CalendarDayUTC(now)
 	for _, ref := range domain.SortDocRefsByDate(account.DocRefs) {
 		file, _, err := kernel.Get(r, kernel.Artifacts, ref.ArtifactID)
 		if err != nil {
 			return nil, err
 		}
 		rows = append(rows, DocumentRow{
-			FileID: ref.ArtifactID, Name: documentName(ref, file), FiledOn: ref.AttachedAt, Renews: ref.ExpiresAt, RanOut: !ref.ExpiresAt.IsZero() && ref.ExpiresAt.Before(today),
+			FileID: ref.ArtifactID, Name: documentName(ref, file), FiledOn: dateutil.RecordedDay(ref.AttachedAt, now), Renews: ref.ExpiresAt, RanOut: !ref.ExpiresAt.IsZero() && ref.ExpiresAt.Before(today),
 			CanOpen: len(file.Bytes) > 0 || file.Size > 0 || file.BlobRef != nil,
 		})
 	}
