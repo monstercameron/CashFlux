@@ -4,6 +4,13 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Accounts, pass 4: use
+One fault: a form that is opened again while the last one still slides out was the old one, filled in and with buttons that did nothing. The
+drawer now counts its openings. Seven ordinary journeys were walked to their end with figures worked out on paper before: a new account with
+two files that overlap, three months of a card, a loan and a mortgage, transfers between currencies, two people in two windows, in English at
+1280 pixels and in Spanish at 390. One question about money came out of it and is taken up at once: a mortgage payment made some days before
+the turn of the month costs a month of interest more than the bank charges.
+
 ## 2026-12-29: Accounts, pass 4: numbers
 One fault: the currency of a new account was changed before the first import, and the balance typed for today was forgotten. 42 conditions of
 the money rules were changed one at a time; 31 were noticed, five more have a test now, and six cannot matter. The nine repairs of the night
