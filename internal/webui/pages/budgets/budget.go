@@ -44,9 +44,9 @@ func (p *plan) buttons(why budgets.Why, edit bool) buttons {
 		target: why.Form.Target.Kind != budgets.NoTarget, paused: !why.Form.PausedUntil.IsZero(), repeats: why.Form.StandingCover,
 		on: on, carried: why.Form.CarryOver && !line.CarriedIn.IsZero(),
 	}
-	if edit && why.OfferUsual && why.EarlierAverage != nil {
-		out.usualAmount = *why.EarlierAverage
-		out.usual = design.AmountText(*why.EarlierAverage)
+	if edit && why.OfferUsual && why.Usual != nil {
+		out.usualAmount = *why.Usual
+		out.usual = design.AmountText(*why.Usual)
 	}
 	return out
 }
@@ -217,6 +217,13 @@ func whyKey(why budgets.Why) string {
 	}
 	why.EarlierAverage = nil
 
+	hasUsual := why.Usual != nil
+	var usual money.Money
+	if hasUsual {
+		usual = *why.Usual
+	}
+	why.Usual = nil
+
 	hasGoal := why.Goal != nil
 	var goal budgets.Choice
 	if hasGoal {
@@ -224,7 +231,7 @@ func whyKey(why budgets.Why) string {
 	}
 	why.Goal = nil
 
-	return fmt.Sprint(why, hasPrev, prev, hasAvg, avg, hasGoal, goal)
+	return fmt.Sprint(why, hasPrev, prev, hasAvg, avg, hasUsual, usual, hasGoal, goal)
 }
 
 // facts draws a list of facts anew when one of them changes.

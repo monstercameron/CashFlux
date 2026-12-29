@@ -80,6 +80,11 @@ func (s service) Why(ctx context.Context, id string, day time.Time) (Why, error)
 		out.EarlierAverage = averageSpent(slices.DeleteFunc(slices.Clone(out.Earlier), func(past PastPeriod) bool {
 			return !budgeting.WholePeriod(b, past.From, past.To.AddDate(0, 0, 1), view.Start)
 		}))
+		if !b.IsSaving() && !b.TrackingOnly {
+			if out.Usual, err = in.usual(b, p.figures); err != nil {
+				return Why{}, err
+			}
+		}
 		out.OfferUsual = usualWorthOffering(out) && budgeting.WholePeriod(b, view.Start, view.End, view.Start)
 		releaseLeft := line.Left
 		if view.Valid {
@@ -162,14 +167,14 @@ func averageSpent(periods []PastPeriod) *money.Money {
 	return &out
 }
 
-// usualWorthOffering reports whether EarlierAverage is worth offering as a quick update to the
+// usualWorthOffering reports whether Usual is worth offering as a quick update to the
 // budget's amount: either more than half of earlier periods went over limit, or the budget is
-// currently stressed and earlier spending averaged above its base limit.
+// currently stressed and usual spending exceeds its base limit.
 func usualWorthOffering(why Why) bool {
 	if why.Line.Saving || why.Line.TrackingOnly || why.Line.Standing == Unknown {
 		return false
 	}
-	avg := why.EarlierAverage
+	avg := why.Usual
 	if avg == nil || !avg.IsPositive() || avg.Currency != why.Line.Base.Currency || avg.Amount == why.Line.Base.Amount {
 		return false
 	}

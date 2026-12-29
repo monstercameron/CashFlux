@@ -44,7 +44,7 @@ var budgetCopy = i18n.Catalog{
 		"web.budgets.open.interestBack":         "With {amount} of interest and fees that the bank gave back after they were paid",
 		"web.budgets.open.earlier":              "Earlier periods",
 		"web.budgets.open.all.zero":             "All transactions",
-		"web.budgets.open.average":              "Usually {amount}",
+		"web.budgets.open.average":              "Average {amount}",
 		"web.budgets.open.span":                 "{from} to {to}",
 		"web.budgets.open.about":                "Details",
 		"web.budgets.open.counts":               "Counts",

@@ -1948,7 +1948,7 @@
 		"web.budgets.open.about": "Detalles",
 		"web.budgets.open.all.zero": "Todos los movimientos",
 		"web.budgets.open.ask": "Preguntar al asistente",
-		"web.budgets.open.average": "Normalmente {amount}",
+		"web.budgets.open.average": "Promedio {amount}",
 		"web.budgets.open.base": "Importe fijado",
 		"web.budgets.open.bills": "Por pagar",
 		"web.budgets.open.carriedLeft": "Sobró de antes",

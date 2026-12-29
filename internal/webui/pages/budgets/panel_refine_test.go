@@ -99,7 +99,7 @@ func TestBudgetDrawerPhoneUsesRows(t *testing.T) {
 	s := app.Open(t, "/budgets", "/budgets?month=2026-02&open=food", func(ctx context.Context, rc *router.Context) h.Node {
 		return build(observers.WithMocks(ctx, window), rc)
 	}, page.Copy)
-	s.WaitFor("the budget", has(s, "Where it went", "Earlier periods", "January 2026", "Usually $310"))
+	s.WaitFor("the budget", has(s, "Where it went", "Earlier periods", "January 2026", "Average $310"))
 	if n := len(s.QueryAll("[role=dialog] table")); n != 0 {
 		t.Errorf("phone drawer rendered %d tables, want 0", n)
 	}
