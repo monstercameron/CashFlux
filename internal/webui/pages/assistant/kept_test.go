@@ -7,6 +7,7 @@ package assistant_test
 import (
 	"context"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,7 +19,7 @@ import (
 
 type keptAPI struct {
 	assistant.API
-	removed string
+	removed atomic.Value // the page removes in the background
 }
 
 func (k *keptAPI) Page(ctx context.Context, view assistant.View) (assistant.Page, error) {
@@ -56,7 +57,7 @@ func (k *keptAPI) Explain(ctx context.Context, id string) (assistant.Explanation
 }
 
 func (k *keptAPI) Remove(_ context.Context, id string) (kernel.Receipt, error) {
-	k.removed = id
+	k.removed.Store(id)
 	return kernel.Receipt{Command: "assistant.remove"}, nil
 }
 
@@ -104,7 +105,7 @@ func TestKeptAnswersConversation(t *testing.T) {
 		t.Errorf("kept answers should offer Download: %s", joined)
 	}
 	s.Press("menuitem", "Delete")
-	s.WaitFor("kept delete called", func() bool { return api.removed == "kept-answers" })
+	s.WaitFor("kept delete called", func() bool { return api.removed.Load() == "kept-answers" })
 }
 
 type legacyAPI struct {
