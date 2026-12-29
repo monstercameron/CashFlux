@@ -323,7 +323,7 @@ func attention(ctx context.Context, item rx.Read[Attention]) h.Node {
 		}
 	}
 	if first.ActionLabel.Zero() {
-		return h.Div(append(line, h.Div(attentionActionStyle.Sheet(), smallButton(ctx, action)))...)
+		return h.Div(append(line, h.Div(attentionActionStyle.Sheet(), onScreen(), smallButton(ctx, action)))...)
 	}
 	btn := kit.ButtonOpts{
 		Common: kit.Common{ID: action.ID, Size: kit.SizeSm, Disabled: action.Disabled, Attrs: action.Attrs},
@@ -335,5 +335,5 @@ func attention(ctx context.Context, item rx.Read[Attention]) h.Node {
 		}
 		return item.Get(t).Action.Label.Getter(ctx)(t)
 	})
-	return h.Div(append(line, h.Div(attentionActionStyle.Sheet(), Button(ctx, btn)))...)
+	return h.Div(append(line, h.Div(attentionActionStyle.Sheet(), onScreen(), Button(ctx, btn)))...)
 }

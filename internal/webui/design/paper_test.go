@@ -18,6 +18,8 @@ func TestPaperShowsPicturesAndDrawers(t *testing.T) {
 		"the page behind a drawer": {`:root:has([role="dialog"][data-side])#app,:has(>[role="dialog"][data-side])>:not([role="dialog"][data-side]),`, "display:none"},
 		"what is chosen":           {`[aria-pressed="true"],[aria-pressed="true"]*{color:inherit!important;`},
 		"a drawer":                 {`[role="dialog"][data-side]{position:static`, "max-block-size:none"},
+		"no search or choices":     {`[data-screen],[data-scope],[role="search"],[role="group"]:has(>[aria-pressed]),details:not([open]),[data-text-link],button:not([aria-expanded]){display:none!important}`},
+		"no focus ring":            {`*:focus,*:focus-visible{outline:none!important;box-shadow:none!important}`},
 	} {
 		for _, word := range words {
 			if !strings.Contains(all, word) {

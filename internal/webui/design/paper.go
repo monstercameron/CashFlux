@@ -35,7 +35,8 @@ func paperCSS(theme ds.Config) []css.GlobalRule {
 		css.GlobalMedia(css.LayerBase, "print", drawer, css.Decls("position: static !important; inline-size: auto !important; max-inline-size: none !important; block-size: auto !important; max-block-size: none !important; overflow: visible !important; border: 0 !important; box-shadow: none !important")),
 		css.GlobalMedia(css.LayerBase, "print", drawer+" > *", css.Decls("overflow: visible !important")),
 		css.GlobalMedia(css.LayerBase, "print", drawer+" > :first-child > button", css.Decls("display: none !important")),
-		css.GlobalMedia(css.LayerBase, "print", "nav, header[data-sticky], [data-screen]", css.Decls("display: none !important")),
+		css.GlobalMedia(css.LayerBase, "print", `nav, header[data-sticky], [data-screen], [data-scope], [role="search"], [role="group"]:has(> [aria-pressed]), details:not([open]), [data-text-link], button:not([aria-expanded])`, css.Decls("display: none !important")),
+		css.GlobalMedia(css.LayerBase, "print", "*:focus, *:focus-visible", css.Decls("outline: none !important; box-shadow: none !important")),
 		css.GlobalMedia(css.LayerBase, "print", "section, li, tr, figure", css.Decls("break-inside: avoid")),
 		css.GlobalMedia(css.LayerBase, "print", ":root, [data-theme]", css.Decls(strings.TrimSpace(light.String())+" --fw-bg: transparent !important")),
 	}

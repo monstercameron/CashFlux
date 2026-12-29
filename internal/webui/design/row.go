@@ -82,17 +82,17 @@ func drawRow(ctx context.Context, o RowsOpts, item rx.Read[Row], tree rx.Getter[
 		if row.short() && !abreast && lines == 0 {
 			underTitle = h.Data("under-title", "true")
 		}
-		buttons := h.Div(rowActionsStyle.Sheet(), bare(last), besideIt, underTitle, inFactPlace(o, item), h.Data("compact", strconv.FormatBool(row.compact)), h.Data("brief", strconv.FormatBool(row.Brief)), h.Role("group"), nameText(ctx, item, "web.row.actions").Attr(ctx, "aria-label"), rowActions(ctx, item))
+		buttons := h.Div(rowActionsStyle.Sheet(), onScreen(), bare(last), besideIt, underTitle, inFactPlace(o, item), h.Data("compact", strconv.FormatBool(row.compact)), h.Data("brief", strconv.FormatBool(row.Brief)), h.Role("group"), nameText(ctx, item, "web.row.actions").Attr(ctx, "aria-label"), rowActions(ctx, item))
 		if short {
-			buttons = h.Div(shortLineStyle.Sheet(), h.Data("abreast", strconv.FormatBool(abreast)), below, buttons)
+			buttons = h.Div(shortLineStyle.Sheet(), onScreen(), h.Data("abreast", strconv.FormatBool(abreast)), below, buttons)
 		}
 		parts = append(parts, buttons)
 	}
 	if row.Switch != nil {
-		parts = append(parts, h.Div(rowActionsStyle.Sheet(), h.Data("compact", "true"), besideIt, inFactPlace(o, item), rowSwitch(ctx, item)))
+		parts = append(parts, h.Div(rowActionsStyle.Sheet(), onScreen(), h.Data("compact", "true"), besideIt, inFactPlace(o, item), rowSwitch(ctx, item)))
 	}
 	if len(row.Menu) > 0 {
-		parts = append(parts, h.Div(rowMenuStyle.Sheet(), layered(), besideIt, h.Data(controlKey, menuControl), rowMenu(ctx, item, onMenu)))
+		parts = append(parts, h.Div(rowMenuStyle.Sheet(), onScreen(), layered(), besideIt, h.Data(controlKey, menuControl), rowMenu(ctx, item, onMenu)))
 	}
 	return h.Fragment(parts...)
 }
