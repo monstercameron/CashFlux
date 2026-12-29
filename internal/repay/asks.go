@@ -230,7 +230,7 @@ func (h Household) monthOf(account domain.Account, due time.Time, paying []domai
 	if err = h.mark(&own); err != nil {
 		return out, err
 	}
-	if !hasBill(account) {
+	if !hasBill(account) || least.Amount <= 0 {
 		out.asks = []ask{own}
 		return out, nil
 	}

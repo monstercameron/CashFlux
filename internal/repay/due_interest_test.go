@@ -1147,3 +1147,49 @@ func TestDeletingEarliestPaymentDoesNotLetOrphanedShareHoldFirstDayOpen(t *testi
 	}
 	expectInterestMap(t, got, want)
 }
+
+// Regression test (loans_terms seed 216): when a loan's MinPayment was 0 (saved in PastPayments)
+// and later becomes positive, monthOf must still treat past months with PaymentOn(due) == 0 as
+// having no minimum bill so a later payment or Undo never deletes already-booked past interest.
+func TestSettingMinPaymentFromZeroDoesNotRewritePastMonthAsks(t *testing.T) {
+	loan := dueLoan("zero-min", 500_000, 0, 6.0, 20)
+	chk := domain.Account{ID: "checking", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"}
+	bill := domain.Recurring{
+		ID: "b", Label: "Loan", Amount: money.New(-50_000, "USD"), Cadence: domain.CadenceMonthly,
+		NextDue: day(2026, 3, 20), AccountID: "checking", PaysAccountID: "zero-min",
+	}
+	makeHome := func(a domain.Account, rows []domain.Transaction) *Household {
+		h := Household{
+			Accounts: []domain.Account{chk, a},
+			Items:    []domain.Recurring{bill},
+			Rows: func(id string) []domain.Transaction {
+				if id == a.ID {
+					return rows
+				}
+				return nil
+			},
+			Stated: func(domain.Account) (int64, bool) { return -500_000, true },
+			Today:  day(2026, 6, 8), Now: day(2026, 6, 8),
+			Dealt: func(string, time.Time) (bool, error) { return false, nil },
+		}
+		return &h
+	}
+	p1 := payRow("p1", "zero-min", day(2026, 4, 30), 180_000)
+	p2 := payRow("p2", "zero-min", day(2026, 5, 11), 75_000)
+	p3 := payRow("p3", "zero-min", day(2026, 5, 31), 180_000)
+	rows, beforeInts, _ := runPayments(t, loan, makeHome(loan, nil), nil, p1, p2, p3)
+	if len(beforeInts) != 2 {
+		t.Fatalf("before setting MinPayment: interest = %v, want 2 entries", beforeInts)
+	}
+	afterLoan := loan
+	afterLoan.MinPayment = money.New(160_000, "USD")
+	afterLoan.PastPayments = []domain.PastPayment{{Until: day(2026, 6, 7), Amount: money.Zero("USD")}}
+	book := NewBook(afterLoan, slices.Clone(rows), day(2026, 6, 8)).AskedBy(makeHome(afterLoan, rows))
+	diffs, err := book.Follow(InterestPart, nil, Scope{Was: NewBook(loan, rows, day(2026, 6, 8)).AskedBy(makeHome(loan, rows))})
+	if err != nil {
+		t.Fatalf("Follow after setting MinPayment: %v", err)
+	}
+	if len(diffs) != 0 {
+		t.Fatalf("setting MinPayment from 0 rewrote past interest: %+v", diffs)
+	}
+}
