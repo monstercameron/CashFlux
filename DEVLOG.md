@@ -4,6 +4,15 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: The full runs on GitHub
+
+Most red tests in the full runs of round 8 had not followed a change in the app. Two jobs could not be trusted: page speed was green without measuring
+when it was started from Git Bash, and the job for data races never finished. An earlier note that the race check had passed was wrong: those runs had
+skipped all their jobs. Tests that compare windows now close the ones they only compare with; they had kept up to 15 GB.
+
+Not proven yet: data races, part 3 of 8 (its runner was lost before the repair), the first quarter of the interface gate as a whole, and "Test & build".
+Over the target but not enforced: Home opens in 1007 ms and Budgets in 1209 ms (1000), Debt pauses for 209 ms (200).
+
 ## 2026-12-28: Taste, second look at Accounts, stopped before the walk
 
 A form now goes back in the history to the drawer it came from and does not open it anew (`design.WayBack`), so what was in the address is kept for
