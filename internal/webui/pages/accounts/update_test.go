@@ -12,6 +12,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
@@ -229,6 +230,44 @@ func TestMatchWithACorrection(t *testing.T) {
 	s.WaitFor("the message", has(s, "Ticks and corrections taken back"))
 	if n := len(kerneltest.All(t, app.Fixture, kernel.Transactions)); n != 1 {
 		t.Errorf("%d transactions are left", n)
+	}
+}
+
+// Whoever was ticking when somebody else finished the statement, or took it back, sat before an empty sentence and buttons
+// that led nowhere.
+func TestAStatementFinishedElsewhereIsAskedForAgain(t *testing.T) {
+	left := usd(-1_031_18)
+	for name, elsewhere := range map[string]func(*webuitest.App, accounts.API, kernel.Receipt) error{
+		"finished": func(_ *webuitest.App, api accounts.API, _ kernel.Receipt) error {
+			now, err := api.Reconciliation(t.Context(), "checking", nil)
+			if err == nil {
+				_, err = api.FinishReconciliation(t.Context(), "checking", accounts.Finish{Statement: now.Statement, Accepted: &left})
+			}
+			return err
+		},
+		"taken back": func(app *webuitest.App, _ accounts.API, kept kernel.Receipt) error {
+			_, err := app.Kernel.Undo(t.Context(), kept)
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			app, api := household(t, checking())
+			spend(t, app, "Rent", "checking", -1_000_00, 3)
+			balance := usd(1_400_00)
+			kept, err := api.KeepStatement(t.Context(), "checking", accounts.Statement{Balance: &balance, Day: day(18)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := open(t, app, api, "/accounts?match=checking")
+			s.WaitFor("the list", has(s, "Rent", "still to explain"))
+			if err := elsewhere(app, api, kept); err != nil {
+				t.Fatal(err)
+			}
+			s.WaitFor("the statement to be asked for", has(s, "Balance on that day", "Last day"))
+			enter(s, "Balance on that day", "1,431.18")
+			s.Press("button", "Next")
+			s.WaitFor("the list", has(s, "Rent"))
+		})
 	}
 }
 

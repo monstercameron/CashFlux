@@ -52,12 +52,25 @@ func (p *page) matching(ctx context.Context, start accounts.Reconciliation) h.No
 			return rx.New(stepStatement)
 		}),
 	}
+	m.startsOverWithOthers(ctx, start.Compared)
 	return design.Stepper(ctx, widgets.StepperOpts{
 		Common: kit.Common{ID: "match"}, Label: kit.Msg("web.accounts.match"), Value: m.step, NoActions: true, Compact: widgets.StepperCompactNarrow, Steps: []widgets.Step{
 			{Title: kit.Msg("web.accounts.match.one"), Body: m.statement, Done: func(t *rx.Track) bool { return m.step.Get(t) > stepStatement }},
 			{Title: kit.Msg("web.accounts.match.two"), Body: m.ticking, Done: func(t *rx.Track) bool { return m.step.Get(t) > stepTick }},
 			{Title: kit.Msg("web.accounts.match.three"), Body: m.ending},
 		},
+	})
+}
+
+// startsOverWithOthers asks for the statement again when somebody finished it or took it back on another device: the later
+// steps have nothing to compare then. After a finish of its own the drawer closes.
+func (m *match) startsOverWithOthers(ctx context.Context, compared bool) {
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		now := m.now(t).Compared
+		if compared && !now && !m.do.IsBusy(rx.Untracked()) {
+			m.step.Set(stepStatement)
+		}
+		compared = now
 	})
 }
 
