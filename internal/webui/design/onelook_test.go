@@ -11,6 +11,15 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/css"
 )
 
+// TestTitleInBarRequiresWideMedia ensures browser text scaling drops the page title back into flow
+// instead of clamping it to 0 px inside the fixed top bar.
+func TestTitleInBarRequiresWideMedia(t *testing.T) {
+	rendered := strings.ReplaceAll(css.RenderGlobalCSS(titleInBar()), " ", "")
+	if !strings.Contains(rendered, "@media(min-width:56.25rem){") {
+		t.Errorf("titleInBar() must be guarded by (min-width: 56.25rem):\n%s", rendered)
+	}
+}
+
 // titleInBar's tabbed overlap rule must exclude desktop opening headers so tabs never cover [data-subrow].
 func TestOpeningHeadExcludedFromTabbedOverlapRule(t *testing.T) {
 	rendered := css.RenderGlobalCSS(titleInBar())

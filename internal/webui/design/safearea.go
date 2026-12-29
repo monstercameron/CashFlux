@@ -31,7 +31,7 @@ func safeAreaRules() []css.GlobalRule {
 		css.Global(css.LayerWhen, `header[data-sticky="true"]`, css.Decls(
 			"box-sizing: border-box; padding-top: var(--cf-safe-top); padding-left: var(--cf-safe-left); padding-right: var(--cf-safe-right)",
 		)),
-		css.Global(css.LayerWhen, barTitle, css.Decls(
+		css.GlobalMedia(css.LayerWhen, "(min-width: 56.25rem)", barTitle, css.Decls(
 			"padding-block-start: calc(var(--fw-size-bar-thin) + var(--cf-safe-top))",
 		)),
 		// Bottom bar: match widgets.BottomBar safe-area rules via --cf-safe-* so insets are testable.

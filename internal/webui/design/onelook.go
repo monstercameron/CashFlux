@@ -169,32 +169,35 @@ func titleInBar() []css.GlobalRule {
 		// A page that begins with its tabs has them right below its head, unless the head holds its opening.
 		tabbed = head + `:not([data-opening-head="true"]):has(+ div > [role="tablist"]):has([data-scope], [data-actions] > *)`
 	)
+	wide := func(sel string, decls ...css.Rule) css.GlobalRule {
+		return css.GlobalMedia(css.LayerWhen, "(min-width: 56.25rem)", sel, decls...)
+	}
 	return []css.GlobalRule{
-		css.Global(css.LayerWhen, head, css.Decls("align-items: flex-start; border-block-end: none; padding-block-end: 0")),
+		wide(head, css.Decls("align-items: flex-start; border-block-end: none; padding-block-end: 0")),
 		// Align the actions with the first line of the opening answer and wrap before overflowing.
-		css.Global(css.LayerWhen, head+`[data-opening-head="true"] > [data-actions]`, css.Decls("flex-wrap: wrap; justify-content: flex-end; min-width: 0")),
+		wide(head+`[data-opening-head="true"] > [data-actions]`, css.Decls("flex-wrap: wrap; justify-content: flex-end; min-width: 0")),
 		// Without an answer, links, filters or buttons nothing is left of the head.
-		css.Global(css.LayerWhen, head+`:not(:has([data-lead], [data-links], [data-scope], [data-actions] > *))`, css.Decls("min-block-size: 0; margin-block-end: calc(-1 * var(--fw-space-lg))")),
+		wide(head+`:not(:has([data-lead], [data-links], [data-scope], [data-actions] > *))`, css.Decls("min-block-size: 0; margin-block-end: calc(-1 * var(--fw-space-lg))")),
 		// An opening keeps the place of its filter while that has nothing to choose from.
-		css.Global(css.LayerWhen, head+`[data-opening-head="true"]:not(:has([data-lead], [data-links], [data-scope]:not(:empty), [data-actions] > *))`, css.Decls("min-block-size: 0; margin-block-end: calc(-1 * var(--fw-space-lg))")),
+		wide(head+`[data-opening-head="true"]:not(:has([data-lead], [data-links], [data-scope]:not(:empty), [data-actions] > *))`, css.Decls("min-block-size: 0; margin-block-end: calc(-1 * var(--fw-space-lg))")),
 		// Tabs share their line with the filters and buttons, which stand at its end. So the tabs stay where they
 		// are when one of them has a button that another has not.
 		// The head keeps its place, because the title takes its own from it, and lets a press through to the tabs.
-		css.Global(css.LayerWhen, tabbed, css.Decls("pointer-events: none; margin-block-end: calc(-1 * (var(--fw-control-icon) + var(--fw-space-lg)))")),
-		css.Global(css.LayerWhen, tabbed+` > :is([data-scope], [data-actions])`, css.Decls("pointer-events: auto; position: relative; z-index: 1; inset-block-start: calc(-1 * var(--fw-space-xs))")),
-		css.Global(css.LayerWhen, tabbed+` > [data-scope]`, css.Decls("flex: none; margin-inline-start: auto")),
-		css.Global(css.LayerWhen, tabbed+` > [data-scope]:not(:empty) ~ [data-actions]`, css.Decls("margin-inline-start: 0")),
+		wide(tabbed, css.Decls("pointer-events: none; margin-block-end: calc(-1 * (var(--fw-control-icon) + var(--fw-space-lg)))")),
+		wide(tabbed+` > :is([data-scope], [data-actions])`, css.Decls("pointer-events: auto; position: relative; z-index: 1; inset-block-start: calc(-1 * var(--fw-space-xs))")),
+		wide(tabbed+` > [data-scope]`, css.Decls("flex: none; margin-inline-start: auto")),
+		wide(tabbed+` > [data-scope]:not(:empty) ~ [data-actions]`, css.Decls("margin-inline-start: 0")),
 		// It has no place of its own from the side, so it begins where the page does.
-		css.Global(css.LayerWhen, title, css.Decls("position: fixed; inset-block-start: 0; z-index: var(--fw-z-sticky); box-sizing: border-box; align-items: center; block-size: "+barHeight+"; max-inline-size: max(0px, calc(100vw - var(--fw-size-nav-rail) - var(--bar-end, var(--fw-size-table)) - var(--fw-space-lg) - var(--fw-gutter-site) - var(--fw-space-md) - var(--fw-space-sm))); min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-block: var(--fw-size-bar-thin) 0; padding-inline-end: 0.2em; border-block-end: "+titleLine)),
-		css.Global(css.LayerWhen, `:root:has([data-rail][data-slim="true"]):not(:has([data-large-text="true"])) [data-page] > header > h1`, css.Decls("max-inline-size: max(0px, calc(100vw - var(--fw-size-nav-rail-slim) - var(--bar-end, var(--fw-size-table)) - var(--fw-space-lg) - var(--fw-gutter-site) - var(--fw-space-md) - var(--fw-space-sm)))")),
+		wide(title, css.Decls("position: fixed; inset-block-start: 0; z-index: var(--fw-z-sticky); box-sizing: border-box; align-items: center; block-size: "+barHeight+"; max-inline-size: max(0px, calc(100vw - var(--fw-size-nav-rail) - var(--bar-end, var(--fw-size-table)) - var(--fw-space-lg) - var(--fw-gutter-site) - var(--fw-space-md) - var(--fw-space-sm))); min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-block: var(--fw-size-bar-thin) 0; padding-inline-end: 0.2em; border-block-end: "+titleLine)),
+		wide(`:root:has([data-rail][data-slim="true"]):not(:has([data-large-text="true"])) [data-page] > header > h1`, css.Decls("max-inline-size: max(0px, calc(100vw - var(--fw-size-nav-rail-slim) - var(--bar-end, var(--fw-size-table)) - var(--fw-space-lg) - var(--fw-gutter-site) - var(--fw-space-md) - var(--fw-space-sm)))")),
 		// Besley letters overhang their advance width and tight 24px line box; padding with matching negative
 		// margins keeps glyphs such as "g" in "Bills & recurring" unclipped while preserving ellipsis overflow.
-		css.Global(css.LayerWhen, title+` > [data-title-text]`, css.Decls("min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-inline-end: 0.2em; margin-inline-end: -0.2em; padding-block: 0.35em; margin-block: -0.35em")),
+		wide(title+` > [data-title-text]`, css.Decls("min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-inline-end: 0.2em; margin-inline-end: -0.2em; padding-block: 0.35em; margin-block: -0.35em")),
 		// The ring of the focus stays in sight below the edge of the window.
-		css.Global(css.LayerWhen, title+":focus-visible", css.Decls("outline-offset: calc(-1 * var(--fw-border-width-accent))")),
-		css.Global(css.LayerWhen, title+` > span:not([data-title-text])`, css.Decls("margin-block: 0; translate: none")),
+		wide(title+":focus-visible", css.Decls("outline-offset: calc(-1 * var(--fw-border-width-accent))")),
+		wide(title+` > span:not([data-title-text])`, css.Decls("margin-block: 0; translate: none")),
 		// Above a narrow menu the mark stands alone, and the title takes the place of the name.
-		css.Global(css.LayerWhen, `:root:has([data-rail][data-slim="true"]) header[data-sticky="true"] a:first-child`, css.Decls("font-size: 0")),
+		wide(`:root:has([data-rail][data-slim="true"]) header[data-sticky="true"] a:first-child`, css.Decls("font-size: 0")),
 	}
 }
 
