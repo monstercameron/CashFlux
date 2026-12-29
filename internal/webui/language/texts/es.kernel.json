@@ -11,6 +11,8 @@
 		"accounts.notice.debtsUnfiled": "%d movimientos estaban en categorías para ingresos, pero son gastos. El primero es «%s». Ahora no tienen categoría: elige una para cada uno en Movimientos.",
 		"accounts.notice.fileGone": "También se eliminó un documento adjunto a ella.",
 		"accounts.notice.filesGone": "También se eliminaron %d documentos adjuntos a ella.",
+		"accounts.notice.holdingGone": "También se eliminó una inversión de ella.",
+		"accounts.notice.holdingsGone": "También se eliminaron %d inversiones de ella.",
 		"accounts.notice.repeatGone": "También se eliminó una factura o un pago periódico de ella.",
 		"accounts.notice.repeatsGone": "También se eliminaron %d facturas y pagos periódicos de ella.",
 		"accounts.notice.reopened": "La conciliación de %s con tu extracto de %s vuelve a estar abierta, porque uno de sus movimientos cambió.",

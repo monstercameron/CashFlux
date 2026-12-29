@@ -23,6 +23,10 @@ const (
 	NoticeAsideGone = "accounts.notice.asideGone"
 	// NoticeAsidesGone says so of several goals. Its argument is how many.
 	NoticeAsidesGone = "accounts.notice.asidesGone"
+	// NoticeHoldingGone says that an investment in a deleted account was deleted too.
+	NoticeHoldingGone = "accounts.notice.holdingGone"
+	// NoticeHoldingsGone says so of several. Its argument is how many.
+	NoticeHoldingsGone = "accounts.notice.holdingsGone"
 	// NoticeFileGone says that a file attached to a deleted account was deleted too, because nothing else used it.
 	NoticeFileGone = "accounts.notice.fileGone"
 	// NoticeFilesGone says so of several. Its argument is how many.
@@ -46,6 +50,16 @@ func tellWhatGoes(tx *kernel.Tx, accountID string) error {
 		return err
 	}
 	tellCount(tx, repeats, NoticeRepeatGone, NoticeRepeatsGone)
+	holdings := 0
+	if err := kernel.Each(tx, kernel.Holdings, func(held domain.Holding) error {
+		if held.AccountID == accountID {
+			holdings++
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	tellCount(tx, holdings, NoticeHoldingGone, NoticeHoldingsGone)
 	if err := tellGoals(tx, accountID); err != nil {
 		return err
 	}
@@ -65,7 +79,8 @@ func tellCount(tx *kernel.Tx, count int, one, several string) {
 // tellFiles says how many files were deleted with the account.
 func tellFiles(tx *kernel.Tx, gone int) { tellCount(tx, gone, NoticeFileGone, NoticeFilesGone) }
 
-// tellAutomation says how many rules and workflows name the account: detachAutomation changes or ends them.
+// tellAutomation says how many rules, for payments or for spare money, and workflows name the account: Forget changes or
+// ends them.
 func tellAutomation(tx *kernel.Tx, accountID string) error {
 	named := 0
 	if err := kernel.Each(tx, kernel.Rules, func(r rules.Rule) error {
@@ -78,6 +93,14 @@ func tellAutomation(tx *kernel.Tx, accountID string) error {
 	}
 	if err := kernel.Each(tx, kernel.Workflows, func(w workflow.Workflow) error {
 		if slices.ContainsFunc(w.Actions, moves(accountID)) {
+			named++
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if err := kernel.Each(tx, kernel.SweepRules, func(r domain.SweepRule) error {
+		if r.SourceAccountID == accountID || r.DestAccountID == accountID {
 			named++
 		}
 		return nil

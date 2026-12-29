@@ -216,6 +216,32 @@ func TestRemoveSaysThatDocumentsAndWorkflowsAreGone(t *testing.T) {
 	}
 }
 
+// Shares that somebody had entered one by one went with their account, and nobody said so.
+func TestRemoveSaysThatInvestmentsAreGone(t *testing.T) {
+	shares := func(id, account string) domain.Holding { return domain.Holding{ID: id, AccountID: account, Name: id} }
+	for name, c := range map[string]struct {
+		holdings []domain.Holding
+		want     []kernel.Notice
+	}{
+		"in another account": {[]domain.Holding{shares("a", "savings")}, nil},
+		"one":                {[]domain.Holding{shares("a", "pot"), shares("b", "savings")}, []kernel.Notice{{Code: accounts.NoticeHoldingGone}}},
+		"several":            {[]domain.Holding{shares("a", "pot"), shares("b", "pot")}, []kernel.Notice{{Code: accounts.NoticeHoldingsGone, Args: []any{2}}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, api := household(t)
+			kerneltest.Seed(t, f, kernel.Accounts, asset("pot", "Pot", domain.TypeInvestment))
+			kerneltest.Seed(t, f, kernel.Holdings, c.holdings...)
+			receipt, err := api.Remove(t.Context(), "pot")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(receipt.Notices, c.want) {
+				t.Errorf("it says %v, want %v", receipt.Notices, c.want)
+			}
+		})
+	}
+}
+
 func TestUndoingARemovalGivesTheLinksBack(t *testing.T) {
 	f, api := household(t)
 	seedReferences(t, f)

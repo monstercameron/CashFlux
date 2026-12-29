@@ -40,6 +40,8 @@ const NoticeDebtUnfiled
 const NoticeDebtsUnfiled
 const NoticeFileGone
 const NoticeFilesGone
+const NoticeHoldingGone
+const NoticeHoldingsGone
 const NoticeReopened
 const NoticeRepeatGone
 const NoticeRepeatsGone
@@ -865,6 +867,7 @@ Notesstring
 type Row struct {
 AccountIDstring
 Namestring
+// Type is other for one that this version does not know. The form still has the type itself.
 Typedomain.AccountType
 Kindaccountkind.Kind
 Bankstring

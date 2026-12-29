@@ -69,6 +69,9 @@ var accounts = texts{
 	"accounts.notice.debtUnfiled": "“%s” was filed under “%s”, which is for income, but it is spending. It has no category now, so choose one on Transactions.",
 	// %d = how many entries, %s = the first of them.
 	"accounts.notice.debtsUnfiled": "%d entries were filed under categories for income, but they are spending. The first is “%s”. They have no category now, so choose one for each on Transactions.",
+	"accounts.notice.holdingGone":  "An investment in it was deleted too.",
+	// %d = how many investments.
+	"accounts.notice.holdingsGone": "%d investments in it were deleted too.",
 	"accounts.notice.repeatGone":   "A bill or regular payment on it was deleted too.",
 	// %d = how many bills and regular incomes.
 	"accounts.notice.repeatsGone": "%d bills and regular payments on it were deleted too.",
