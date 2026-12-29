@@ -49,6 +49,8 @@ type duePlan struct {
 	anchors       []interestAnchor
 	rowByID       map[string]int
 	interestIDs   []string
+	extra         []string    // the entries of an older version that have no anchor
+	payDays       []time.Time // the days with a payment, in order, once paidDays was asked
 	lenderByMonth map[int][]int64
 	allocSnap     *assigning
 	ledger        dueLedger
@@ -93,10 +95,10 @@ func (b *Book) newDuePlan() (*duePlan, error) {
 		}
 		p.allocSnap = snap
 		p.anchors = b.anchorsFromAlloc(alloc, passed, rowByID)
-		b.claimInterestIndexed(p.anchors, interestIDs, rowByID)
+		p.extra = b.claimInterestIndexed(p.anchors, interestIDs, rowByID)
 		b.promotePostConfirmAnchors(p.anchors, rowByID)
 	}
-	p.ledger.init(b, p.anchors)
+	p.startLedger()
 	return p, nil
 }
 
@@ -237,83 +239,6 @@ func appendUniqueRows(dst, src []domain.Transaction) []domain.Transaction {
 		}
 	}
 	return dst
-}
-
-// claimInterestIndexed matches existing interest entries (pre-indexed in interestIDs/rowByID) to
-// anchors without renaming legacy ids. Canonical due-month ids match first, then legacy
-// payment-month ids (exact payment day before another payment of the same due date, and finally same
-// calendar month so moving a payment within its month keeps its legacy entry).
-func (b *Book) claimInterestIndexed(anchors []interestAnchor, interestIDs []string, rowByID map[string]int) {
-	if len(interestIDs) == 0 {
-		return
-	}
-	prefix := InterestPrefix + b.Account.ID + "-"
-	byKey := make(map[string]int, len(interestIDs))
-	for _, id := range interestIDs {
-		if key, ok := strings.CutPrefix(id, prefix); ok {
-			byKey[key] = rowByID[id]
-		}
-	}
-	claim := func(a *interestAnchor, key string, on *domain.Transaction) bool {
-		idx, ok := byKey[key]
-		if !ok || on != nil && !sameDay(b.Rows[idx], *on) {
-			return false
-		}
-		a.entry = b.Rows[idx].ID
-		delete(byKey, key)
-		return true
-	}
-	// An entry of an older version, or one from before an Undo, can be named by the month of another due date than the one
-	// whose payment it came with. A protected one never moves, so it belongs to the payment on its day.
-	paidBy := make(map[time.Time]string, len(anchors))
-	for _, a := range anchors {
-		if at := dateutil.CalendarDayUTC(a.payment.Date); paidBy[at] == "" {
-			paidBy[at] = a.key
-		}
-	}
-	others := func(a interestAnchor, entry domain.Transaction) bool {
-		key := paidBy[dateutil.CalendarDayUTC(entry.Date)]
-		return Protected(entry) && key != "" && key != a.key && !sameDay(entry, a.payment)
-	}
-	// Claim shares matching each anchor's due month: prefer a Protected share first (so moving an
-	// unprotected duplicate back onto the loan lets dropUnclaimed drop the duplicate instead of
-	// double-charging), then lowest suffix rank (canonical before -next before -next-2).
-	for i := range anchors {
-		bestKey := ""
-		bestProt, bestRank := false, 1<<30
-		for key, idx := range byKey {
-			if monthOfKey(key) != anchors[i].key || others(anchors[i], b.Rows[idx]) {
-				continue
-			}
-			prot, rank := Protected(b.Rows[idx]), shareRank(key)
-			if bestKey == "" || (prot && !bestProt) || (prot == bestProt && (rank < bestRank || rank == bestRank && key < bestKey)) {
-				bestKey, bestProt, bestRank = key, prot, rank
-			}
-		}
-		if bestKey != "" {
-			claim(&anchors[i], bestKey, nil)
-		}
-	}
-	for i := range anchors {
-		if anchors[i].entry == "" {
-			claim(&anchors[i], MonthOf(anchors[i].payment.Date), &anchors[i].payment)
-		}
-	}
-	for i := range anchors {
-		if anchors[i].entry != "" {
-			continue
-		}
-		for j := range anchors[i].from {
-			if claim(&anchors[i], MonthOf(anchors[i].from[j].Date), &anchors[i].from[j]) {
-				break
-			}
-		}
-	}
-	for i := range anchors {
-		if anchors[i].entry == "" {
-			claim(&anchors[i], MonthOf(anchors[i].payment.Date), nil)
-		}
-	}
 }
 
 // firstDueAfter returns the first due date strictly after confirmed (and on or after OriginationDate).
@@ -620,58 +545,4 @@ func (p *duePlan) lenderForDue(target, day time.Time, oneMonth, all int64) (own,
 	}
 	pOwn, pEvery := p.lenderInMonth(payYM, oneMonth, all)
 	return own || pOwn, pEvery
-}
-
-// ratesFor returns the yearly rate of each due date of interest that a payment on day for due will carry.
-// For a loan without a due day it falls back to ratesOn(day).
-func (b *Book) ratesFor(day, due time.Time) ([]float64, error) { // float: as the account stores them
-	return b.ratesForPlan(day, due, nil)
-}
-
-func (b *Book) ratesForPlan(day, due time.Time, cached *duePlan) ([]float64, error) { // float: as the account stores them
-	day = dateutil.CalendarDayUTC(day)
-	if !b.byDue() {
-		return b.ratesOn(day)
-	}
-	if day.Before(b.Confirmed) {
-		return nil, nil
-	}
-	due = ofDebt(b.Account, dateutil.CalendarDayUTC(due))
-	var plan *duePlan
-	if cached.matchesBook(b) {
-		plan = cached.cloneForRead(b)
-	} else {
-		var err error
-		if plan, err = b.newDuePlan(); err != nil {
-			return nil, err
-		}
-	}
-	conf := b.confirmedBy(day)
-	var firstAfter time.Time
-	if !conf.IsZero() {
-		firstAfter = b.firstDueAfter(conf)
-	}
-	if slices.ContainsFunc(plan.anchors, func(a interestAnchor) bool {
-		if !a.due.Equal(due) {
-			return false
-		}
-		// An unbooked pre-confirmation early payment for a post-confirmation due date did not
-		// charge that due date; a post-confirmation payment completing it still carries its interest.
-		if a.entry == "" && !firstAfter.IsZero() && dateutil.CalendarDayUTC(a.payment.Date).Before(conf) && !due.Before(firstAfter) {
-			return false
-		}
-		return true
-	}) {
-		return nil, nil
-	}
-	dueMonth := MonthOf(due)
-	if slices.ContainsFunc(plan.interestIDs, func(id string) bool {
-		return IsShareFor(InterestPrefix, b.Account.ID, dueMonth, id)
-	}) {
-		return nil, nil
-	}
-	plan.anchors = append(plan.anchors, interestAnchor{due: due, key: MonthOf(due), payment: domain.Transaction{Date: day}})
-	plan.ledger.anchors = plan.anchors
-	c, err := plan.chargeAt(len(plan.anchors)-1, "")
-	return c.rates, err
 }

@@ -3,7 +3,10 @@
 package repay
 
 import (
+	"reflect"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -41,5 +44,45 @@ func TestInterestNamedByThePaymentStaysWithIt(t *testing.T) {
 				t.Errorf("booked are %v and %d is owed, want %v and 55284", got, owed, want)
 			}
 		})
+	}
+}
+
+// Two names in a row are those of the payments. February was paid on March 3 and March on April 2, so their interest has
+// the names of March and April. The payment of April is charged by itself, and leaves both alone.
+func TestInterestOfTwoLatePaymentsStaysWithThem(t *testing.T) {
+	loan := dueLoan("car", 12_000_00, 2_500_00, 9, 15)
+	entry := func(month string, on time.Time, amount int64) domain.Transaction {
+		return domain.Transaction{ID: InterestPrefix + "car-" + month, AccountID: "car", Date: on, Amount: money.New(-amount, "USD")}
+	}
+	seed := []domain.Transaction{
+		payRow("jan", "car", day(2026, 1, 15), 2_500_00), entry("2026-01", day(2026, 1, 15), 90_00),
+		payRow("feb", "car", day(2026, 3, 3), 2_500_00), entry("2026-03", day(2026, 3, 3), 71_93),
+		payRow("mar", "car", day(2026, 4, 2), 2_500_00), entry("2026-04", day(2026, 4, 2), 53_71),
+	}
+	if rates, err := NewBook(loan, seed, day(2026, 4, 15)).ratesFor(day(2026, 4, 15), day(2026, 4, 15)); err != nil || !slices.Equal(rates, []float64{9}) {
+		t.Errorf("the payment of April is said to cost %v (%v), want one month at 9 %%", rates, err)
+	}
+	apr := payRow("apr", "car", day(2026, 4, 15), 2_500_00)
+	book := NewBook(loan, append(slices.Clone(seed), apr), day(2026, 4, 15))
+	if at := book.FindInterestShare("2026-04"); at >= 0 {
+		t.Errorf("%s is said to be the interest of April, which has none yet", book.Rows[at].ID)
+	}
+	if payment, _ := book.Anchor("2026-04"); payment.ID != apr.ID {
+		t.Errorf("%s is said to pay the interest of April, want %s", payment.ID, apr.ID)
+	}
+	rows, _, owed := runPayments(t, loan, nil, seed, apr)
+	// 12,000.00 costs 90.00, 9,590.00 costs 71.93, 7,161.93 costs 53.71 and 4,715.64 costs 35.37.
+	want := []domain.Transaction{seed[1], seed[3], seed[5], entry("2026-04-next", day(2026, 4, 15), 35_37)}
+	var got []domain.Transaction
+	for _, row := range rows {
+		if IsShare("car", row.ID) {
+			got = append(got, row)
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("booked is\n%v\nwant\n%v", got, want)
+	}
+	if owed != 2_251_01 {
+		t.Errorf("%d is owed, want 225101", owed)
 	}
 }
