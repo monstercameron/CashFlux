@@ -322,6 +322,9 @@ const (
 	// TwiceAccount is no payment either: one device changed the currency or the kind of an account, and it is again what it
 	// was, because another device recorded something on it. Name is the account, and there is no Due.
 	TwiceAccount Twice = "account"
+	// TwiceCategory is no payment either: one device made a category one for income or for spending, and it is again what
+	// it was, because another device used it for the opposite. Name is the category, and there is no Due.
+	TwiceCategory Twice = "category"
 )
 
 // Difference is one record with two versions.

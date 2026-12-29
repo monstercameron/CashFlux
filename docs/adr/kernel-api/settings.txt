@@ -219,6 +219,7 @@ const TroubleUnread
 const TroubleUnusable
 const TwiceAccount
 const TwiceBoth
+const TwiceCategory
 const TwiceGone
 const TwiceLess
 const TwiceRun

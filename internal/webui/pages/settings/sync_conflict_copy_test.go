@@ -434,6 +434,22 @@ func TestAnAccountThatWentBackIsNamed(t *testing.T) {
 	}
 }
 
+// One device changed a category to income, and another one spent from it. The page names the category, says what became of
+// it, and leads to Categories.
+func TestACategoryThatWentBackIsNamed(t *testing.T) {
+	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
+	s, _ := open(t, "/settings?view=cloud", func(f *fake) {
+		f.setStatus(&settings.SyncStatus{Today: today, State: settings.SyncDone, Last: today, PaidTwice: []settings.PaidTwice{{Name: "Trips", What: settings.TwiceCategory}}})
+	})
+	s.WaitFor("what became of the category", has(s, "before they had synced: Trips. What was recorded stays"))
+	if links := s.QueryAll(`a[href="/categories"]`); len(links) != 1 {
+		t.Errorf("%d links lead to Categories", len(links))
+	}
+	if got := i18n.T(inSpanish(t), "web.settings.sync.twice.category", i18n.Str("bills", "Viajes")); !strings.Contains(got, "antes de sincronizarse: Viajes. Lo anotado se queda") {
+		t.Errorf("in Spanish: %q", got)
+	}
+}
+
 // A transfer that goes when a person chooses is named with its amount and its day: it may have been made at the bank.
 func TestADroppedTransferIsNamedWithItsAmount(t *testing.T) {
 	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)

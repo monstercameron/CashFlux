@@ -44,6 +44,9 @@ const (
 	// AccountBack is no payment either: one side changed the currency or the kind of an account, and it is again what it
 	// was, because the other side recorded something on it. Name is the account, and there is no Due.
 	AccountBack Twice = "account"
+	// CategoryBack is no payment either: one side made a category one for income or for spending, and it is again what it
+	// was, because the other side used it for the opposite. Name is the category, and there is no Due.
+	CategoryBack Twice = "category"
 )
 
 // told is a PaidTwice with the name of its bill.
@@ -66,7 +69,7 @@ func RepairsIn(changes []store.RecordChange) []auditlog.Entry {
 // ToldIn finds everything that a sync did on another device and that people here have to hear of too. entries are what
 // arrived of the history, and ds is what the household is with them.
 func ToldIn(entries []auditlog.Entry, ds *store.Dataset) []PaidTwice {
-	return slices.Concat(PaidTwiceIn(entries, ds), SpareTwiceIn(entries, ds), StatementsOpenedIn(entries), TurnedBackIn(entries))
+	return slices.Concat(PaidTwiceIn(entries, ds), SpareTwiceIn(entries, ds), StatementsOpenedIn(entries), TurnedBackIn(entries), KindsBackIn(entries))
 }
 
 // PaidTwiceIn finds in the entries of the history that came from another device what giveWay did there. ds is

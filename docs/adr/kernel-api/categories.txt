@@ -76,6 +76,7 @@ func (e *NameInUseError) Error() string
 func (e *NameInUseError) Unwrap() error
 func Forget(tx *kernel.Tx, id, to, parent string) error
 func Invariants() []kernel.Hook
+func KeepKinds(tx *kernel.Tx, before []domain.Category) error
 func New(k *kernel.Kernel) API
 func NewWithDesk(k *kernel.Kernel, desk *aidesk.Desk) API
 func Reactions() []kernel.Hook

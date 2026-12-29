@@ -12,12 +12,12 @@ import (
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
-// sidesOf returns the accounts, transactions, links and goals as each side had them before changes met without a
+// sidesOf returns the accounts, categories, transactions, links and goals as each side had them before changes met without a
 // conflict: here with what this device did and there with what the others did. ds is after both.
 func sidesOf(ds store.Dataset, own, others []store.RecordChange) (here, there store.Dataset, err error) {
 	mine, theirs := lastChanges(own), lastChanges(others)
 	side := func(did, did2 map[RecordKey]store.RecordChange) (store.Dataset, error) {
-		out := store.Dataset{Settings: ds.Settings, Accounts: slices.Clone(ds.Accounts), Transactions: slices.Clone(ds.Transactions),
+		out := store.Dataset{Settings: ds.Settings, Accounts: slices.Clone(ds.Accounts), Categories: slices.Clone(ds.Categories), Transactions: slices.Clone(ds.Transactions),
 			TxnLinks: slices.Clone(ds.TxnLinks), Goals: slices.Clone(ds.Goals)}
 		for _, k := range sortedKeys(did) {
 			if err := putRecord(&out, k, did[k].After); err != nil {
@@ -46,6 +46,8 @@ func putRecord(ds *store.Dataset, k RecordKey, raw json.RawMessage) (err error) 
 	switch k.Table {
 	case accountTable:
 		ds.Accounts, err = putRow(ds.Accounts, k, raw, func(v domain.Account) string { return v.ID })
+	case categoryTable:
+		ds.Categories, err = putRow(ds.Categories, k, raw, func(v domain.Category) string { return v.ID })
 	case transactionTable:
 		ds.Transactions, err = putRow(ds.Transactions, k, raw, func(v domain.Transaction) string { return v.ID })
 	case kernel.TxnLinks.Table():

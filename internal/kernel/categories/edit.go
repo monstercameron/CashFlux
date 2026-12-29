@@ -3,6 +3,7 @@
 package categories
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -237,8 +238,8 @@ func (b *books) reliesOn(ids []string) (spends string, source bool, err error) {
 		return "", false, err
 	}
 	for _, bill := range bills {
-		if slices.Contains(ids, bill.CategoryID) && billSpends(bill) {
-			return bill.Label, false, nil
+		if spends == "" && slices.Contains(ids, bill.CategoryID) && billSpends(bill) {
+			spends = bill.Label
 		}
 	}
 	uses, err := b.uses()
@@ -249,13 +250,13 @@ func (b *books) reliesOn(ids []string) (spends string, source bool, err error) {
 		for _, use := range uses[id] {
 			switch use.Kind {
 			case UsedByGoal:
-				return use.Name, false, nil
+				spends = cmp.Or(spends, use.Name)
 			case UsedByIncome, UsedByTaxes:
 				source = true
 			}
 		}
 	}
-	return "", source, nil
+	return spends, source, nil
 }
 
 // hasExpenses reports whether any outgoing non-transfer transaction uses one of ids directly or
