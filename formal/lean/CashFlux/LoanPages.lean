@@ -1662,7 +1662,8 @@ def paidUpTo (rows : List BookRow) (r : BookRow) : Nat :=
 
 /-- The payment that an entry goes with. For interest it is the first one of the month (`Book.Anchor`), for
 taxes and insurance the one that completes the regular payment (`Book.paidDues`), for a loan without a payment
-day. Payments in advance and for a due date that is late are in `formal/loans/TaxesPerDue.tla`. -/
+day. Loans with a due day follow their due dates (`CashFlux.Loans.recalcByDue`, `formal/loans/PaidAhead.tla`),
+and taxes and insurance in advance or late are in `formal/loans/TaxesPerDue.tla`. -/
 def anchorPayment (rows : List BookRow) (minPay inc : Nat) (k : PartKind) (month : Nat) : Option BookRow :=
   let (first, containing) := rows.foldl (fun (f, c) r =>
     if r.month != month || !isPaymentRow r then (f, c)
@@ -4224,6 +4225,74 @@ theorem undo_record_roundtrip (h : List Nat) (ev : Nat)
   have hl : (insertHistory ev h).length = h.length + 1 := insertHistory_length ev h
   have hnotgt : ¬((insertHistory ev h).length > maxHistory) := by omega
   rw [ite_eq_right hnotgt, insertHistory_append_end ev h hnewest, undoHistory_append ev h]
+
+/-- **Charging fewer months on the first payment (due-date counting `months = 1` instead of calendar-month
+counting `months = 2` after an early payment) never costs more total interest and never takes longer.** -/
+theorem termsWith_fewer_first_months_never_costs_more (p q owed m1 m2 want : Nat) (settle : Bool) (n : Nat)
+    (hm : m1 ≤ m2) (hm2 : 1 ≤ m2) (hpos : 0 < owed) (hn : 1 < n)
+    (hcov2 : Amortize.interest (p * m2) q owed < want) :
+    let r1 := termsWith p q owed m1 0 want want settle n
+    let r2 := termsWith p q owed m2 0 want want settle n
+    termsWithInterest r1 ≤ termsWithInterest r2 ∧ r1.length ≤ r2.length := by
+  have hi_le : Amortize.interest (p * m1) q owed ≤ Amortize.interest (p * m2) q owed := by
+    unfold Amortize.interest
+    have hmul : owed * (p * m1) ≤ owed * (p * m2) :=
+      Nat.mul_le_mul_left owed (Nat.mul_le_mul_left p hm)
+    exact Nat.div_le_div_right (by omega)
+  have hcov1 : Amortize.interest (p * m1) q owed < want := Nat.lt_of_le_of_lt hi_le hcov2
+  have h1le2 : Amortize.interest p q owed ≤ Amortize.interest (p * m2) q owed := by
+    unfold Amortize.interest
+    have hmul : owed * p ≤ owed * (p * m2) := by
+      have : p ≤ p * m2 := Nat.le_mul_of_pos_right p (by omega)
+      exact Nat.mul_le_mul_left owed this
+    exact Nat.div_le_div_right (by omega)
+  have hcovp : Amortize.interest p q owed < want := Nat.lt_of_le_of_lt h1le2 hcov2
+  unfold termsWith
+  have hne : ¬(owed = 0 ∨ n = 0) := by omega
+  have hn1 : (n == 1) = false := by
+    cases n with
+    | zero => omega
+    | succ k =>
+      cases k with
+      | zero => omega
+      | succ _ => rfl
+  simp only [hne, ↓reduceIte, hn1, Bool.and_false, Int.add_zero]
+  generalize hi1 : Amortize.interest (p * m1) q owed = i1 at hi_le hcov1 ⊢
+  generalize hi2 : Amortize.interest (p * m2) q owed = i2 at hi_le hcov2 ⊢
+  generalize ho1 : firstOff owed i1 want false = off1
+  generalize ho2 : firstOff owed i2 want false = off2
+  have hoff1 : off1 = min (owed : Int) ((want : Int) - i1) := by
+    rw [← ho1]; unfold firstOff; simp only [Bool.false_eq_true, false_or]; split <;> omega
+  have hoff2 : off2 = min (owed : Int) ((want : Int) - i2) := by
+    rw [← ho2]; unfold firstOff; simp only [Bool.false_eq_true, false_or]; split <;> omega
+  generalize hb1 : ((owed : Int) - off1).toNat = b1
+  generalize hb2 : ((owed : Int) - off2).toNat = b2
+  have hb_le : b1 ≤ b2 := by omega
+  have hb2_le : b2 ≤ owed := by omega
+  have hsub2 : Amortize.interest p q b2 < want :=
+    Nat.lt_of_le_of_lt (Amortize.interest_mono p q hb2_le) hcovp
+  have hsub1 : Amortize.interest p q b1 < want :=
+    Nat.lt_of_le_of_lt (Amortize.interest_mono p q hb_le) hsub2
+  have hnot1 : ¬((m1 = 1 ∧ True ∧ True ∧ (want : Int) ≤ i1) ∨
+      (0 < b1 ∧ 1 < n ∧ want ≤ Amortize.interest p q b1)) := by omega
+  have hnot2 : ¬((m2 = 1 ∧ True ∧ True ∧ (want : Int) ≤ i2) ∨
+      (0 < b2 ∧ 1 < n ∧ want ≤ Amortize.interest p q b2)) := by omega
+  simp only [hnot1, hnot2, ↓reduceIte, termsWithInterest, List.map_cons, List.sum_cons, List.length_cons,
+    List.length_map]
+  have htail := Loans.more_never_costs_more p q settle (n - 1) want want b2 b1 (Nat.le_refl _) hb_le hsub2
+  obtain ⟨_, hms1, _, _⟩ := map_row_sums (Amortize.pay p q want settle (n - 1) b1)
+  obtain ⟨_, hms2, _, _⟩ := map_row_sums (Amortize.pay p q want settle (n - 1) b2)
+  unfold termsWithInterest at hms1 hms2
+  rw [hms1, hms2]
+  omega
+
+/-- Concrete check of the $200,000 6% mortgage ($1,500/mo) on the remaining $199,500 after paying
+January 10 early on December 29: the first open payment (February 10) carries `months = 1` ($997.50)
+under due-date interest instead of `months = 2` ($1,995.00) under calendar-month counting. -/
+theorem mortgage_feb10_first_row_one_month :
+    (termsWith 600 120000 19950000 1 0 150000 150000 false 2).head?.map TermRow.interest = some 99750 ∧
+    (termsWith 600 120000 19950000 2 0 150000 150000 false 2).head?.map TermRow.interest = some 199500 := by
+  decide
 
 end CashFlux.LoanPages
 

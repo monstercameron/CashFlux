@@ -639,4 +639,115 @@ theorem unrated_loan_june_rate_change_example :
       rateAPROn a 151 = some 700 ∧
       rateAPROn a 160 = some 700 := by decide
 
+/-! ### Due-date interest (`repay.Book.chargeAnchor`, `internal/repay/interest_due.go`) -/
+
+/-- A payment assigned to a due date (`Payments.allocate`). `due` is the due-date index, `paidDay` is
+the calendar day on which it was made, `paid` is what arrives on the debt, and `corrected` is an
+optional person-corrected interest amount. -/
+structure DuePayment where
+  due : Nat
+  paidDay : Nat
+  paid : Nat
+  corrected : Option Nat := none
+  deriving DecidableEq, Repr
+
+/-- Projection from a due-date payment to its due-date interest input: `paidDay` plays no role. -/
+def DuePayment.toRated (p : DuePayment) : RatedMonth := ⟨p.due, p.paid, p.corrected⟩
+
+/-- Recalculates booked interest by due date (`repay.Book.chargeAnchor`): every due date costs one
+month of interest at the rate that counts on that due date (`rateOnDue`), carried by the first
+payment for that due date (plus any uncharged earlier due dates). -/
+def recalcByDue (q : Nat) (rateOnDue : Nat → Nat) (owed : Nat) (prev : Option Nat)
+    (ps : List DuePayment) : List BookedMonth :=
+  recalcRated q rateOnDue owed prev (ps.map DuePayment.toRated)
+
+/-- **Paying early or late for the same due dates books the exact same interest and balances.**
+Interest follows the due dates, never the calendar months of the payment days. -/
+theorem recalcByDue_independent_of_paidDay (q : Nat) (rateOnDue : Nat → Nat) (owed : Nat)
+    (prev : Option Nat) (ps1 ps2 : List DuePayment)
+    (h : ps1.map DuePayment.toRated = ps2.map DuePayment.toRated) :
+    recalcByDue q rateOnDue owed prev ps1 = recalcByDue q rateOnDue owed prev ps2 := by
+  simp [recalcByDue, h]
+
+/-- **Consecutive due dates always cost one month of interest each**, regardless of which calendar
+months the payments fell in. -/
+theorem gap_consecutive_due (d : Nat) : gap (some d) (d + 1) = 1 := by
+  unfold gap; simp
+
+/-- **The due-date interest books tie out**: opening balance plus total booked interest equals total
+payments plus closing balance. -/
+theorem recalcByDue_ties_out (q : Nat) (rateOnDue : Nat → Nat) (owed : Nat) (prev : Option Nat)
+    (ps : List DuePayment) (h : noOverpayRated q rateOnDue owed prev (ps.map DuePayment.toRated)) :
+    endBalance owed (recalcByDue q rateOnDue owed prev ps) + (ps.map DuePayment.paid).sum =
+      owed + ((recalcByDue q rateOnDue owed prev ps).map BookedMonth.interest).sum := by
+  have hpaid : ((ps.map DuePayment.toRated).map RatedMonth.paid) = ps.map DuePayment.paid := by
+    simp [DuePayment.toRated]
+  have ht := recalcRated_ties_out q rateOnDue (ps.map DuePayment.toRated) owed prev h
+  rw [hpaid] at ht
+  exact ht
+
+/-- **Owing less or paying more on the same due dates never costs more interest and never leaves a
+higher balance.** -/
+theorem recalcByDue_more_never_costs_more (q : Nat) (rateOnDue : Nat → Nat) :
+    ∀ (ps ps' : List DuePayment) (owed owed' : Nat) (prev : Option Nat),
+      owed' ≤ owed →
+      ps.length = ps'.length →
+      (∀ i (h1 : i < ps.length) (h2 : i < ps'.length),
+        ps[i].due = ps'[i].due ∧ ps[i].paid ≤ ps'[i].paid ∧
+        ps[i].corrected = none ∧ ps'[i].corrected = none) →
+      ((recalcByDue q rateOnDue owed' prev ps').map BookedMonth.interest).sum ≤
+        ((recalcByDue q rateOnDue owed prev ps).map BookedMonth.interest).sum ∧
+      endBalance owed' (recalcByDue q rateOnDue owed' prev ps') ≤
+        endBalance owed (recalcByDue q rateOnDue owed prev ps)
+  | [], [], owed, owed', _, ho, _, _ => by
+    simp [recalcByDue, recalcRated, endBalance, ho]
+  | _ :: _, [], _, _, _, _, hlen, _ => by simp at hlen
+  | [], _ :: _, _, _, _, _, hlen, _ => by simp at hlen
+  | e :: rest, e' :: rest', owed, owed', prev, ho, hlen, hall => by
+    have h0 := hall 0 (by simp) (by simp)
+    simp only [List.getElem_cons_zero] at h0
+    obtain ⟨hdue, hpaid, hc, hc'⟩ := h0
+    have hi : monthInterest q rateOnDue owed' prev e'.toRated ≤
+        monthInterest q rateOnDue owed prev e.toRated := by
+      simp only [monthInterest, DuePayment.toRated, hc, hc', hdue]
+      exact since_mono (ratesSince rateOnDue prev e'.due) q (Nat.le_refl 1) ho
+    have hb : owed' + monthInterest q rateOnDue owed' prev e'.toRated - e'.paid ≤
+        owed + monthInterest q rateOnDue owed prev e.toRated - e.paid := by omega
+    have hrest : ∀ i (h1 : i < rest.length) (h2 : i < rest'.length),
+        rest[i].due = rest'[i].due ∧ rest[i].paid ≤ rest'[i].paid ∧
+        rest[i].corrected = none ∧ rest'[i].corrected = none := by
+      intro i h1 h2
+      have := hall (i + 1) (Nat.succ_lt_succ h1) (Nat.succ_lt_succ h2)
+      simpa using this
+    have ih := recalcByDue_more_never_costs_more q rateOnDue rest rest'
+      (owed + monthInterest q rateOnDue owed prev e.toRated - e.paid)
+      (owed' + monthInterest q rateOnDue owed' prev e'.toRated - e'.paid)
+      (some e.due) hb (by simpa using hlen) hrest
+    simp only [recalcByDue, List.map_cons, recalcRated, endBalance, List.sum_cons,
+      DuePayment.toRated, hdue] at hi ih ⊢
+    omega
+
+/-- **The $200,000 mortgage at 6% ($1,500/mo, due day 10) paid early on December 29 for January 10
+and on February 10 books $1,000.00 and $997.50 — identical to paying on January 10 and February 10 —
+avoiding the $997.50 phantom second month ($1,995.00) of calendar-month counting.** -/
+theorem mortgage_dec29_jan10_feb10 :
+    let early := recalcByDue 120000 (fun _ => 600) 20000000 none
+      [⟨1, 363, 150000, none⟩, ⟨2, 406, 150000, none⟩]
+    let onTime := recalcByDue 120000 (fun _ => 600) 20000000 none
+      [⟨1, 375, 150000, none⟩, ⟨2, 406, 150000, none⟩]
+    let calendarBug := recalc 600 120000 20000000 none [⟨0, 150000⟩, ⟨2, 150000⟩]
+    early = onTime ∧
+      early.map BookedMonth.interest = [100000, 99750] ∧
+      endBalance 20000000 early = 19899750 ∧
+      calendarBug.map BookedMonth.interest = [100000, 199500] := by decide
+
+/-- **A rate change follows the due date, not the payment day.** On $9,000 at 6% until April 14 and
+9% from April 15: March 15 paid late on April 14 costs March 15's 6% ($45.00), while April 15 paid
+early on April 14 (after March 15 was paid) costs April 15's 9% ($64.84 on $8,645.00). -/
+theorem due_date_rate_change_example :
+    let rateOnDue := fun d => if d < 4 then 600 else 900
+    (recalcByDue 120000 rateOnDue 900000 none [⟨3, 104, 40000, none⟩]).map BookedMonth.interest = [4500] ∧
+      (recalcByDue 120000 rateOnDue 900000 none
+        [⟨3, 74, 40000, none⟩, ⟨4, 104, 40000, none⟩]).map BookedMonth.interest = [4500, 6484] := by decide
+
 end CashFlux.Loans
