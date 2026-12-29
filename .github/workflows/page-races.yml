@@ -87,7 +87,12 @@ jobs:
         run: xargs go test -race -count=1 -run '^$' < packages.txt
       - name: Look for data races
         run: |
-          xargs go test -race -count=3 -shuffle=on -timeout 50m -run "$(cat tests.txt)" < packages.txt > races.txt 2>&1 || true
+          # Three rounds in three processes, so that each gives back its memory: one part of internal/webui
+          # used up the machine in one process, and its runner was lost without a word.
+          for round in 1 2 3; do
+            xargs go test -race -count=1 -shuffle=on -timeout 25m -run "$(cat tests.txt)" < packages.txt >> races.txt 2>&1 || true
+            free -m | awk -v round="$round" '/^Mem/ {print "round " round ": " $7 " MB free"}'
+          done
           races=$(grep -c 'WARNING: DATA RACE' races.txt || true)
           echo "$races data races" | tee -a "$GITHUB_STEP_SUMMARY"
           grep -A60 'WARNING: DATA RACE' races.txt | head -600 || true
