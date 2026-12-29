@@ -214,7 +214,7 @@ func (e editor) draw(ctx context.Context) h.Node {
 	if e.says != nil {
 		e.saying(ctx, &opts, leaving)
 	}
-	holdOnSubmit := holdOnFormSubmit(ctx, submitting, &opts)
+	holdOnSubmit := holdOnFormSubmit(ctx, area, submitting, &opts)
 	items := append([]h.Item{openingStyle.Sheet(), h.Ref(area)}, e.above(ctx)...)
 	room := h.Group()
 	if e.goesOn {
@@ -237,7 +237,7 @@ func (e editor) draw(ctx context.Context) h.Node {
 
 // holdOnFormSubmit holds Anew immediately when a form submits, before widgets.Form's async OnSubmit
 // goroutine starts or any same-batch flush runs, so a concurrent reload cannot unmount the form.
-func holdOnFormSubmit(ctx context.Context, submitting *rx.Signal[bool], opts *widgets.FormOpts[turn]) h.Item {
+func holdOnFormSubmit(ctx context.Context, area *h.ElRef, submitting *rx.Signal[bool], opts *widgets.FormOpts[turn]) h.Item {
 	stay := keptIn(ctx)
 	var mu sync.Mutex
 	var rel func()
@@ -256,12 +256,18 @@ func holdOnFormSubmit(ctx context.Context, submitting *rx.Signal[bool], opts *wi
 		defer release()
 		return origSubmit(saving, v)
 	}
-	opts.OnInvalid = func([]string) {
+	origInvalid := opts.OnInvalid
+	opts.OnInvalid = func(names []string) {
 		submitting.Set(false)
 		release()
+		if origInvalid != nil {
+			origInvalid(names)
+		}
 	}
 	return h.On("submit", func(h.Event) {
-		if submitting.Peek() || opts.Busy != nil && opts.Busy(rx.Untracked()) {
+		if origSubmit == nil || submitting.Peek() || opts.IsDisabled(rx.Untracked()) ||
+			opts.Busy != nil && opts.Busy(rx.Untracked()) ||
+			area.Find(`form button[type="submit"][aria-busy="true"]`).IsConnected() {
 			return
 		}
 		mu.Lock()

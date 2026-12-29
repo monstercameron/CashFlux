@@ -6,6 +6,7 @@ package design_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -214,4 +215,65 @@ func TestARememberedChoice(t *testing.T) {
 	books.Set("Cash")
 	says("books Cash")
 	says("chosen Maya")
+}
+
+// Submitting an invalid form, hitting a refused save, or closing the form while a save is still
+// running must never leave Anew held permanently.
+func TestFormHoldReleasesAfterInvalidRefusedAndClose(t *testing.T) {
+	t.Run("invalid entry", func(t *testing.T) {
+		store := &saver{}
+		s, books := openForm(t, store, func(o *design.EditorOpts[record]) {
+			o.Fields = func(m *validate.TypedForm[record]) []widgets.FormField[record] {
+				req := field("name", "Name")
+				req.Required = true
+				return []widgets.FormField[record]{
+					design.TextInput(m, req, func(r record) string { return r.Name }, func(r *record, v string) { r.Name = v }),
+					design.AmountInput(m, field("amount", "Amount"), func(r record) *money.Money { return r.Amount }, func(r *record, v *money.Money) { r.Amount = v }, currencyOf),
+				}
+			}
+		})
+		s.Fill("Name", "")
+		s.Press("button", "Save")
+		s.WaitFor("validation alert", func() bool { return len(s.QueryAll(`[role="alert"]`)) > 0 })
+		books.Set(renamed())
+		s.WaitFor("books update after invalid submit", func() bool { return s.Field("Amount").Value() == "75.50" })
+	})
+
+	t.Run("refused save", func(t *testing.T) {
+		store := &saver{errs: []error{errors.New("disk full")}}
+		s, books := openForm(t, store, stored)
+		s.Press("button", "Save")
+		s.WaitFor("refusal alert", func() bool { return len(s.QueryAll(`[role="alert"]`)) > 0 })
+		books.Set(renamed())
+		s.WaitFor("books update after refused save", func() bool { return s.Field("Amount").Value() == "75.50" })
+	})
+
+	t.Run("closed while saving", func(t *testing.T) {
+		started, finish := make(chan struct{}), make(chan struct{})
+		defer close(finish)
+		open := rx.New(true)
+		books := rx.NewEqual(savings(), nil)
+		s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+			return design.Anew(ctx, books.Get, nil, func(ctx context.Context, now record) h.Node {
+				return h.Div(
+					h.P(h.Text(rx.Const("books "+now.Name))),
+					h.If(open.Get, func(ctx context.Context) h.Node {
+						return design.Editor(ctx, design.EditorOpts[record]{
+							Initial: now, Fields: recordFields, SaveLabel: kit.Lit("Save"), Saved: kit.Lit("Saved"), Close: func() {},
+							Save: func(context.Context, record) (kernel.Receipt, error) {
+								close(started)
+								<-finish
+								return kernel.Receipt{}, nil
+							},
+						})
+					}),
+				)
+			})
+		})
+		s.Press("button", "Save")
+		<-started
+		open.Set(false)
+		books.Set(renamed())
+		s.WaitFor("books update after form closes mid-save", func() bool { return strings.Contains(s.Text(), "books Rainy day") })
+	})
 }
