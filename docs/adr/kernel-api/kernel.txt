@@ -386,6 +386,8 @@ OnlyNowbool
 Wholebool
 
 needsAccess
+// memberID is who ran the command.
+memberIDstring
 // takesBack says that the command was an undo, so that undoing it puts something back.
 takesBackbool
 // part says that the command was one of a Together, which is what can be undone.
