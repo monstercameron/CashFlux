@@ -194,6 +194,9 @@ func (d Draft) build(r kernel.Reader, base domain.Account) (domain.Account, kern
 	}
 	var problems kernel.Problems
 	aprBad := false
+	if d.Start != nil {
+		d.Details.Opening = money.Money{} // Start takes its place, also when damage left one that nothing can use
+	}
 	account, issues := d.Details.Account(base, ids)
 	for _, issue := range issues {
 		if issue.Field == accountedit.FieldAPR {

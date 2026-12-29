@@ -265,7 +265,7 @@ const (
 	ProblemTaxKindFixed  = "accounts.problem.taxKindFixed"
 	ProblemArchived      = "accounts.problem.archived"
 	ProblemFutureBalance = "accounts.problem.futureBalance"
-	// ProblemOpening is for an account with a starting balance beyond every sum, which only damage can leave. Its
+	// ProblemOpening is for an account with a starting balance beyond every sum or in another currency, which only damage can leave. Its
 	// argument is the account.
 	ProblemOpening = "accounts.problem.opening"
 	// ProblemMeanwhile is for a form whose balance is another one by now, which is its argument. What was typed can

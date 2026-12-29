@@ -111,7 +111,8 @@ func readCorrection(r kernel.Reader, accountID string, update *BalanceUpdate, to
 // where a form says so.
 func checkOpening(account domain.Account, field string) error {
 	var problems kernel.Problems
-	if !money.Keepable(account.OpeningBalance.Amount) {
+	opening := account.OpeningBalance
+	if !money.Keepable(opening.Amount) || opening.Currency != "" && opening.Currency != account.Currency {
 		problems.Add(field, ProblemOpening, account.Name)
 	}
 	return problems.Err()

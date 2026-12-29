@@ -70,13 +70,16 @@ func TestADamagedSaidBalanceStopsNothing(t *testing.T) {
 	}
 }
 
-// A starting balance beyond every sum closed the page, the account and its form, so nobody could correct it.
+// A starting balance beyond every sum closed the page, the account and its form, so nobody could correct it. One in
+// another currency than its account left the balance unknown, and the form refused the right one.
 func TestADamagedStartingBalanceCanBeCorrected(t *testing.T) {
-	for _, opening := range []int64{math.MaxInt64, math.MinInt64, money.MaxKept + 1, -money.MaxKept - 1} {
+	for _, opening := range []money.Money{
+		usd(math.MaxInt64), usd(math.MinInt64), usd(money.MaxKept + 1), usd(-money.MaxKept - 1), money.New(5_00, "EUR"), {Amount: 5_00, Currency: "usd"},
+	} {
 		for _, id := range []string{"checking", "card"} {
 			f, api := household(t)
 			account := record(t, f, kernel.Accounts, id)
-			account.OpeningBalance.Amount = opening
+			account.OpeningBalance = opening
 			kerneltest.Seed(t, f, kernel.Accounts, account)
 			form := canOpen(t, api, id)
 			_, err := api.SetBalance(t.Context(), id, accounts.BalanceUpdate{EntryID: "entry", Target: usd(1_00)})
@@ -86,7 +89,7 @@ func TestADamagedStartingBalanceCanBeCorrected(t *testing.T) {
 
 			form.Edit.Start = &accounts.Start{Amount: usd(5_00)}
 			if _, err := api.Edit(t.Context(), form.Edit); err != nil {
-				t.Fatalf("%s from %d: it cannot be corrected: %v", id, opening, err)
+				t.Fatalf("%s from %v: it cannot be corrected: %v", id, opening, err)
 			}
 			canWork(t, api, id)
 		}
