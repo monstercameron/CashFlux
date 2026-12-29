@@ -249,11 +249,10 @@ func (o ShowpieceOpts) drawing(ctx context.Context, s *stage) h.Node {
 // leadHold remembers the last pointed openable part while the pointer travels from the drawing down
 // to the link below it, so moving the mouse toward "Open this step" never makes it vanish mid-trip.
 type leadHold struct {
-	o         ShowpieceOpts
-	s         *stage
-	last      *rx.Signal[string]
-	inSection bool
-	restored  bool
+	o        ShowpieceOpts
+	s        *stage
+	last     *rx.Signal[string]
+	restored bool
 }
 
 func newLeadHold(ctx context.Context, o ShowpieceOpts, s *stage) *leadHold {
@@ -263,9 +262,8 @@ func newLeadHold(ctx context.Context, o ShowpieceOpts, s *stage) *leadHold {
 			id := s.pointed.Get(t)
 			switch {
 			case id == "":
-				if !lh.inSection {
-					lh.last.Set("")
-				}
+				// Keep the last openable part when pointing clears so moving from an external list
+				// row (or off the drawing) toward the link below never hides it before the click lands.
 			case o.leads(id):
 				lh.last.Set(id)
 			default:
@@ -281,14 +279,8 @@ func (lh *leadHold) sectionAttrs() h.Item {
 		return h.Group()
 	}
 	return h.Group(
-		h.OnPointerEnter(func(e h.Event) {
-			if e.PointerType() != "touch" {
-				lh.inSection = true
-			}
-		}),
 		h.OnPointerLeave(func(e h.Event) {
 			if e.PointerType() != "touch" {
-				lh.inSection = false
 				lh.last.Set("")
 				if lh.restored {
 					lh.restored = false
