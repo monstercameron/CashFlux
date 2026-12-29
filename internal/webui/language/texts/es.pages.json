@@ -5164,15 +5164,8 @@
 		"web.loans.form.includes.help": "No pagan el préstamo. Un importe nuevo vale desde el próximo pago.",
 		"web.loans.form.payment": "Lo que pagas cada mes",
 		"web.loans.form.payment.help": "Un importe nuevo vale desde el próximo pago.",
-		"web.loans.form.preview.none": "No cambia ningún mes registrado. Lo que debes sigue igual.",
 		"web.loans.form.rate": "Interés al año",
 		"web.loans.form.rate.help": "Escribe 0 si no hay.",
-		"web.loans.form.rateFrom": "Primer día del nuevo tipo",
-		"web.loans.form.rateFrom.help": "Los intereses registrados antes de este día siguen igual.",
-		"web.loans.form.rateNext": "Ya guardado: el tipo pasa a ser {rate} {day}.",
-		"web.loans.form.rateKind": "¿El tipo anterior era erróneo o cambió el tipo?",
-		"web.loans.form.rateKind.changed": "Cambió el tipo",
-		"web.loans.form.rateKind.wrong": "El tipo anterior era erróneo",
 		"web.loans.form.save": "Guardar detalles",
 		"web.loans.how": "Calculado con el saldo de hoy, con el mismo tipo y el mismo pago cada mes. Las cifras de tu prestamista pueden diferir un poco.",
 		"web.loans.kind.loan": "Préstamo",
@@ -5932,6 +5925,13 @@
 		"web.plans.trial.until": "Estás probando Cloud hasta {day}.",
 		"web.plans.unknown": "No se pudo comprobar tu plan.",
 		"web.plans.what": "Comparar",
+		"web.rate.changed": "Cambió el tipo",
+		"web.rate.effect.none": "No cambia ningún mes registrado. Lo que debes sigue igual.",
+		"web.rate.from": "Primer día del nuevo tipo",
+		"web.rate.from.help": "Los intereses registrados antes de este día siguen igual.",
+		"web.rate.next": "Ya guardado: el tipo pasa a ser {rate} {day}.",
+		"web.rate.question": "¿El tipo anterior era erróneo o cambió el tipo?",
+		"web.rate.wrong": "El tipo anterior era erróneo",
 		"web.recurring.act.move": "Mover dinero",
 		"web.recurring.act.review": "Revisar",
 		"web.recurring.add": "Añadir factura",
@@ -9171,6 +9171,18 @@
 		"web.wrong.waiting.noName": "Una cantidad que apartaste está en otra moneda que su cuenta, así que no se cuenta."
 	},
 	"plurals": {
+		"web.rate.effect.less": {
+			"one": "Cambia {count} mes registrado. Lo que debes baja {amount}.",
+			"other": "Cambian {count} meses registrados. Lo que debes baja {amount}."
+		},
+		"web.rate.effect.more": {
+			"one": "Cambia {count} mes registrado. Lo que debes sube {amount}.",
+			"other": "Cambian {count} meses registrados. Lo que debes sube {amount}."
+		},
+		"web.rate.effect.same": {
+			"one": "Cambia {count} mes registrado. Lo que debes sigue igual.",
+			"other": "Cambian {count} meses registrados. Lo que debes sigue igual."
+		},
 		"web.reports.tax.before.unknown": {
 			"one": "No se sabe cuánto dio {count} venta de años anteriores, así que la pérdida puede ser otra.",
 			"other": "No se sabe cuánto dieron {count} ventas de años anteriores, así que la pérdida puede ser otra."
@@ -10792,18 +10804,6 @@
 		"web.loans.answer.some": {
 			"one": "{known} de tu {count} préstamo queda pagado para {month}.",
 			"other": "{known} de tus {count} préstamos quedan pagados para {month}."
-		},
-		"web.loans.form.preview.less": {
-			"one": "Cambia {count} mes registrado. Lo que debes baja {amount}.",
-			"other": "Cambian {count} meses registrados. Lo que debes baja {amount}."
-		},
-		"web.loans.form.preview.more": {
-			"one": "Cambia {count} mes registrado. Lo que debes sube {amount}.",
-			"other": "Cambian {count} meses registrados. Lo que debes sube {amount}."
-		},
-		"web.loans.form.preview.same": {
-			"one": "Cambia {count} mes registrado. Lo que debes sigue igual.",
-			"other": "Cambian {count} meses registrados. Lo que debes sigue igual."
 		},
 		"web.loans.need.left.many": {
 			"one": "El plazo de {count} préstamo termina antes de que esté pagado. Pregunta a tu prestamista qué pasa entonces.",

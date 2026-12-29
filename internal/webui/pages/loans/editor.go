@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
 
@@ -112,21 +111,7 @@ func (v *view) preview(form loans.Form) func(context.Context, loans.Terms) ([]de
 		if prev.Months == 0 && !rateDiffers(terms.Rate, form.Rate) {
 			return nil, nil
 		}
-		return previewSentences(prev), nil
-	}
-}
-
-func previewSentences(prev loans.TermsPreview) []design.Sentence {
-	if prev.Months == 0 {
-		return []design.Sentence{design.Say("web.loans.form.preview.none")}
-	}
-	switch {
-	case prev.OwedChange.IsPositive():
-		return []design.Sentence{design.SayCount("web.loans.form.preview.more", prev.Months, design.Word("amount", design.FullAmount(prev.OwedChange)))}
-	case prev.OwedChange.IsNegative():
-		return []design.Sentence{design.SayCount("web.loans.form.preview.less", prev.Months, design.Word("amount", design.FullAmount(prev.OwedChange.Neg())))}
-	default:
-		return []design.Sentence{design.SayCount("web.loans.form.preview.same", prev.Months)}
+		return design.RateEffect(prev.Months, prev.OwedChange), nil
 	}
 }
 
@@ -144,37 +129,19 @@ func fields(ctx context.Context, model *validate.TypedForm[loans.Terms], form lo
 	label := func(name string) kit.Text { return kit.Msg("web.loans.form." + name) }
 	help := label("rate.help")
 	if next := form.Next; next != nil {
-		help = kit.Msg("web.loans.form.rateNext", i18n.Str("day", design.Day(ctx, next.From, form.Today)), i18n.Str("rate", design.RateText(next.Rate)))
+		help = design.NextRate(ctx, next.Rate, next.From, form.Today)
 	}
 	out := []widgets.FormField[loans.Terms]{
 		design.RateInput(model, widgets.Field{Name: "rate", Label: label("rate"), Help: help},
 			func(d loans.Terms) *money.Rate { return d.Rate }, func(d *loans.Terms, v *money.Rate) { d.Rate = v }),
 	}
 	if form.HasBookedInterest || form.PaidAtZero {
-		changedRate := func(t *rx.Track, _ func(string) string) bool {
-			return !rateDiffers(model.Value(t).Rate, form.Rate)
-		}
-		needsDay := func(t *rx.Track, _ func(string) string) bool {
-			d := model.Value(t)
-			return !rateDiffers(d.Rate, form.Rate) || d.RateKind != loans.RateChanged
-		}
-		out = append(out,
-			design.ChoiceInput(model, widgets.Field{Name: "rateKind", Label: label("rateKind"), Hidden: changedRate},
-				func(d loans.Terms) string { return string(d.RateKind) },
-				func(d *loans.Terms, v string) {
-					d.RateKind = loans.RateKind(v)
-					if d.RateKind == loans.RateChanged && d.RateFrom.IsZero() {
-						d.RateFrom = form.Today
-					}
-				},
-				[]kit.Option{
-					{Value: string(loans.RateWasWrong), Label: label("rateKind.wrong")},
-					{Value: string(loans.RateChanged), Label: label("rateKind.changed")},
-				}),
-			design.DayInput(model, widgets.Field{Name: "rateFrom", Label: label("rateFrom"), Help: label("rateFrom.help"), Hidden: needsDay},
-				func(d loans.Terms) time.Time { return d.RateFrom },
-				func(d *loans.Terms, v time.Time) { d.RateFrom = v }),
-		)
+		out = append(out, design.RateChange[loans.Terms, loans.RateKind]{
+			Wrong: loans.RateWasWrong, Changed: loans.RateChanged, Today: form.Today,
+			Asked: func(d loans.Terms) bool { return rateDiffers(d.Rate, form.Rate) },
+			Kind:  func(d *loans.Terms) *loans.RateKind { return &d.RateKind },
+			From:  func(d *loans.Terms) *time.Time { return &d.RateFrom },
+		}.Fields(model)...)
 	}
 	out = append(out,
 		design.AmountInput(model, widgets.Field{Name: "payment", Label: label("payment"), Help: label("payment.help")},

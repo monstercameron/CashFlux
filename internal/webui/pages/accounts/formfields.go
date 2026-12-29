@@ -172,38 +172,19 @@ func (f accountForm) debtFields(ctx context.Context, m *validate.TypedForm[draft
 	}
 	yearly := field("apr", "rate", draft.Debt)
 	if f.NextRate != nil {
-		yearly.Help = kit.Msg("web.loans.form.rateNext", i18n.Str("day", design.Day(ctx, f.RateBegins, f.Today)), i18n.Str("rate", design.RateText(*f.NextRate)))
+		yearly.Help = design.NextRate(ctx, *f.NextRate, f.RateBegins, f.Today)
 	}
 	out := []widgets.FormField[draft]{
 		limit(m, field("credit-limit", "limit", func(d draft) bool { return f.TypeOf(d.Type).Limited }), func(d *draft) *money.Money { return &d.CreditLimit }),
 		rate(m, yearly, func(d draft) *float64 { return d.APR }, func(d *draft, v *float64) { d.APR = v }),
 	}
 	if !f.adds && (f.HasBookedInterest || f.PaidAtZero) {
-		changedRate := func(t *rx.Track, _ func(string) string) bool {
-			d := m.Value(t)
-			return !d.Debt() || !aprDiffers(d.APR, f.APR)
-		}
-		needsDay := func(t *rx.Track, _ func(string) string) bool {
-			d := m.Value(t)
-			return !d.Debt() || !aprDiffers(d.APR, f.APR) || d.RateKind != accounts.RateChanged
-		}
-		out = append(out,
-			design.ChoiceInput(m, widgets.Field{Name: "rateKind", Label: kit.Msg("web.loans.form.rateKind"), Hidden: changedRate},
-				func(d draft) string { return string(d.RateKind) },
-				func(d *draft, v string) {
-					d.RateKind = accounts.RateKind(v)
-					if d.RateKind == accounts.RateChanged && d.RateFrom.IsZero() {
-						d.RateFrom = f.Today
-					}
-				},
-				[]kit.Option{
-					{Value: string(accounts.RateWasWrong), Label: kit.Msg("web.loans.form.rateKind.wrong")},
-					{Value: string(accounts.RateChanged), Label: kit.Msg("web.loans.form.rateKind.changed")},
-				}),
-			design.DayInput(m, widgets.Field{Name: "rateFrom", Label: kit.Msg("web.loans.form.rateFrom"), Help: kit.Msg("web.loans.form.rateFrom.help"), Hidden: needsDay},
-				func(d draft) time.Time { return d.RateFrom },
-				func(d *draft, v time.Time) { d.RateFrom = v }),
-		)
+		out = append(out, design.RateChange[draft, accounts.RateKind]{
+			Wrong: accounts.RateWasWrong, Changed: accounts.RateChanged, Today: f.Today,
+			Asked: func(d draft) bool { return d.Debt() && aprDiffers(d.APR, f.APR) },
+			Kind:  func(d *draft) *accounts.RateKind { return &d.RateKind },
+			From:  func(d *draft) *time.Time { return &d.RateFrom },
+		}.Fields(m)...)
 	}
 	least := field("min-payment", "minimum", draft.Debt)
 	if f.MinPayment.IsPositive() {

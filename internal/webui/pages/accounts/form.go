@@ -97,21 +97,7 @@ func (p *page) previewEdit(f accountForm) func(context.Context, draft) ([]design
 		if prev.Months == 0 && !aprDiffers(d.APR, f.APR) {
 			return nil, nil
 		}
-		return ratePreviewSentences(prev), nil
-	}
-}
-
-func ratePreviewSentences(prev accounts.EditPreview) []design.Sentence {
-	if prev.Months == 0 {
-		return []design.Sentence{design.Say("web.loans.form.preview.none")}
-	}
-	switch {
-	case prev.OwedChange.IsPositive():
-		return []design.Sentence{design.SayCount("web.loans.form.preview.more", prev.Months, design.Word("amount", design.FullAmount(prev.OwedChange)))}
-	case prev.OwedChange.IsNegative():
-		return []design.Sentence{design.SayCount("web.loans.form.preview.less", prev.Months, design.Word("amount", design.FullAmount(prev.OwedChange.Neg())))}
-	default:
-		return []design.Sentence{design.SayCount("web.loans.form.preview.same", prev.Months)}
+		return design.RateEffect(prev.Months, prev.OwedChange), nil
 	}
 }
 

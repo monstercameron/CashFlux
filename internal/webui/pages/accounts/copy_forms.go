@@ -40,29 +40,6 @@ var formCopy = i18n.Catalog{
 		"web.accounts.form.heir":          "Who inherits it",
 		"web.accounts.form.notes":         "Notes",
 		"web.accounts.added":              "Account added",
-
-		// Shared with the Loans drawer so both edit paths ask the exact same rate-change question.
-		"web.loans.form.rateNext":         "Saved already: starting {day}, the rate is {rate}.",
-		"web.loans.form.rateKind":         "Was the old rate wrong, or did the rate change?",
-		"web.loans.form.rateKind.wrong":   "The old rate was wrong",
-		"web.loans.form.rateKind.changed": "The rate changed",
-		"web.loans.form.rateFrom":         "First day of the new rate",
-		"web.loans.form.rateFrom.help":    "Booked interest before this day stays as it is.",
-		"web.loans.form.preview.none":     "No booked months change. What you owe stays the same.",
-	},
-	Plurals: map[string]i18n.PluralForms{
-		"web.loans.form.preview.less": {
-			One:   "{count} booked month changes. What you owe drops by {amount}.",
-			Other: "{count} booked months change. What you owe drops by {amount}.",
-		},
-		"web.loans.form.preview.more": {
-			One:   "{count} booked month changes. What you owe rises by {amount}.",
-			Other: "{count} booked months change. What you owe rises by {amount}.",
-		},
-		"web.loans.form.preview.same": {
-			One:   "{count} booked month changes. What you owe stays the same.",
-			Other: "{count} booked months change. What you owe stays the same.",
-		},
 	},
 }
 
