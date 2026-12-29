@@ -6,6 +6,7 @@ package transactions_test
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"sync"
@@ -554,5 +555,22 @@ func TestFilingActionsHaveDistinctAccessibleNames(t *testing.T) {
 		if !seen[want] {
 			t.Errorf("missing accessible name %q among %v", want, seen)
 		}
+	}
+}
+
+type failingPageAPI struct {
+	transactions.API
+	err error
+}
+
+func (f failingPageAPI) Page(context.Context, transactions.View) (transactions.Page, error) {
+	return transactions.Page{}, f.err
+}
+
+func TestLoadFailureDoesNotSayZeroTransactionsMatch(t *testing.T) {
+	s := open(t, failingPageAPI{API: page.Example(), err: errors.New("boom")}, "/transactions")
+	s.WaitFor("error alert", has(s, "Try again"))
+	if strings.Contains(s.Text(), "0 transactions match") {
+		t.Fatalf("initial load failure must not claim 0 transactions match, got: %s", s.Text())
 	}
 }

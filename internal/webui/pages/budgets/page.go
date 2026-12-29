@@ -104,13 +104,19 @@ func (p *plan) opening(ctx context.Context, t *rx.Track) *design.Opening {
 	waiting := &design.Opening{Pending: true, Notes: 2}
 	if p.yearly(t) {
 		year, ok := p.whole.Get(t)
-		if !ok && p.whole.Err(t) == nil {
+		if !ok {
+			if p.whole.Err(t) != nil {
+				return nil
+			}
 			return waiting
 		}
 		return yearAnswer(ctx, year)
 	}
 	page, ok := p.data.Get(t)
-	if !ok && p.data.Err(t) == nil {
+	if !ok {
+		if p.data.Err(t) != nil {
+			return nil
+		}
 		return waiting
 	}
 	return p.answer(ctx, page)

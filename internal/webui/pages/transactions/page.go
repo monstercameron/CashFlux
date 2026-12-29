@@ -157,7 +157,10 @@ func WithImporter(area transactions.API, files Receipts, home Home, importer Imp
 				ViewOnly: func(t *rx.Track) bool { s, ok := p.data.Get(t); return ok && !s.CanEdit },
 				Opening: func(t *rx.Track) *design.Opening {
 					s, ok := p.data.Get(t)
-					if !ok && p.data.Err(t) == nil {
+					if !ok {
+						if p.data.Err(t) != nil {
+							return nil
+						}
 						return &design.Opening{Pending: true}
 					}
 					s.Sorted = p.quiet.says(s.look, s.Sorted)
