@@ -198,7 +198,7 @@ func (a *assigning) read() (first, last time.Time, err error) {
 		return cmp.Or(x.day.Compare(y.day), cmp.Compare(y.pay, x.pay), cmp.Compare(x.id, y.id))
 	})
 	for _, m := range a.moves {
-		if m.pay <= 0 || m.day.IsZero() {
+		if m.pay <= 0 || m.day.IsZero() || dateutil.Mistyped(m.day) {
 			continue
 		}
 		day, x := m.day, piece{move: m, own: m.pay}

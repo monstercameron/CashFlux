@@ -116,7 +116,7 @@ func bookedDues(paying []domain.Recurring, moves []move) map[string]bookedFor {
 	ids := map[string]bool{}
 	var first, last time.Time
 	for _, m := range moves {
-		if m.pay <= 0 || !strings.HasPrefix(m.id, transfer.RowPrefix) {
+		if m.pay <= 0 || m.day.IsZero() || dateutil.Mistyped(m.day) || !strings.HasPrefix(m.id, transfer.RowPrefix) {
 			continue
 		}
 		ids[m.id] = true

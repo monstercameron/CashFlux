@@ -156,7 +156,7 @@ func Begins(accounts []domain.Account, all []domain.Transaction, now time.Time) 
 func FirstDay(accounts []domain.Account, all []domain.Transaction) (time.Time, bool) {
 	var first time.Time
 	earlier := func(day time.Time) {
-		if day = dateutil.CalendarDayUTC(day); !day.IsZero() && (first.IsZero() || day.Before(first)) {
+		if day = dateutil.CalendarDayUTC(day); !day.IsZero() && !dateutil.Mistyped(day) && (first.IsZero() || day.Before(first)) {
 			first = day
 		}
 	}

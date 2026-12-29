@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
@@ -42,7 +43,7 @@ func refNewPayments(account domain.Account, rows []domain.Transaction, refunds m
 			continue
 		}
 		p.moves = append(p.moves, m)
-		if p.first.IsZero() || m.day.Before(p.first) {
+		if !m.day.IsZero() && !dateutil.Mistyped(m.day) && (p.first.IsZero() || m.day.Before(p.first)) {
 			p.first = m.day
 		}
 	}

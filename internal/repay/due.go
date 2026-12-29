@@ -227,7 +227,7 @@ func buildMoves(account domain.Account, rows []domain.Transaction, refunds map[s
 			continue
 		}
 		moves = append(moves, m)
-		if first.IsZero() || m.day.Before(first) {
+		if !m.day.IsZero() && !dateutil.Mistyped(m.day) && (first.IsZero() || m.day.Before(first)) {
 			first = m.day
 		}
 	}

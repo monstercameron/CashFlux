@@ -251,3 +251,21 @@ func TestADamagedBlankCurrencyCanBeRepaired(t *testing.T) {
 	}
 	canWork(t, api, "checking")
 }
+
+// A damaged backup containing mistyped extreme dates such as year 0000 or 9999 must not blow up
+// the "All" balance history series into hundreds of thousands of daily points.
+func TestMistypedExtremeDatesDoNotBlowUpDetailsHistory(t *testing.T) {
+	f, api := household(t)
+	f.Broken("year 9999 transaction equals integrity endOfTime cutoff", integrity.CheckNetWorth)
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "y0", AccountID: "checking", Date: time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC), Amount: usd(-10_00)},
+		domain.Transaction{ID: "y9999", AccountID: "checking", Date: time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC), Amount: usd(-5_00)},
+	)
+	details, err := api.Details(t.Context(), "checking", 0)
+	if err != nil {
+		t.Fatalf("Details(0): %v", err)
+	}
+	if len(details.Past) > 200 {
+		t.Fatalf("Details(0).Past has %d points (mistyped year 0/9999 blew up FirstDay)", len(details.Past))
+	}
+}

@@ -730,3 +730,29 @@ func TestSameDayStraddlingPaymentDeductsOnlyEarlierAnchorShare(t *testing.T) {
 		"2026-04": 98_00,
 	})
 }
+
+// Damaged loan records with mistyped years (0000 or 9999) must be skipped by loan interest and
+// payment allocation instead of iterating across millennia.
+func TestMistypedExtremeDatesDoNotBlowUpLoanInterest(t *testing.T) {
+	loan := dueLoan("dmg-yr", 10_000_00, 500_00, 12.0, 10)
+	loan.BalanceAsOf = day(2025, 12, 20)
+	existing := []domain.Transaction{
+		{ID: "y0-chg", AccountID: "dmg-yr", Date: time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC), Amount: money.New(-5_00, "USD")},
+		payRow("y0-pay", "dmg-yr", time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC), 50_00),
+		payRow("y9999-pay", "dmg-yr", time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC), 50_00),
+	}
+	pay := payRow("p-jan", "dmg-yr", day(2026, 1, 10), 500_00)
+	after, err := PreviewAdded(loan, existing, []domain.Transaction{pay}, day(2026, 1, 10), nil)
+	if err != nil {
+		t.Fatalf("PreviewAdded: %v", err)
+	}
+	var ints []domain.Transaction
+	for _, r := range after {
+		if strings.HasPrefix(r.ID, InterestPrefix+"dmg-yr-") {
+			ints = append(ints, r)
+		}
+	}
+	if len(ints) != 1 || ints[0].Amount.Amount != -99_55 {
+		t.Fatalf("interest rows = %+v, want 1 row of -9955 (1%% of 9955.00)", ints)
+	}
+}

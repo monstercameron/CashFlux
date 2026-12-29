@@ -111,7 +111,7 @@ func (b *Book) allocateForInterest(pays []domain.Transaction) (map[time.Time]mon
 	}
 	p.first = p.moves[0].day
 	for i := range b.Rows {
-		if b.Rows[i].Date.IsZero() {
+		if b.Rows[i].Date.IsZero() || dateutil.Mistyped(b.Rows[i].Date) {
 			continue
 		}
 		if at := dateutil.CalendarDayUTC(b.Rows[i].Date); at.Before(p.first) {

@@ -318,7 +318,7 @@ func (b *Book) payments(account domain.Account, pays []domain.Transaction) *Paym
 	}
 	p.first = p.moves[0].day
 	for _, row := range b.Rows { // the records of the loan begin with any entry, as on the pages
-		if row.Date.IsZero() {
+		if row.Date.IsZero() || dateutil.Mistyped(row.Date) {
 			continue
 		}
 		if at := dateutil.CalendarDayUTC(row.Date); at.Before(p.first) {

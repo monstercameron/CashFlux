@@ -124,12 +124,20 @@ func newReadBook(account domain.Account, rows []domain.Transaction, now time.Tim
 
 // confirmedOn are the days on which somebody said what is owed on a debt, in order.
 func confirmedOn(account domain.Account, now time.Time) []time.Time {
-	confirmed := slices.Clone(account.PastConfirmed)
+	var confirmed []time.Time
+	add := func(day time.Time) {
+		if !day.IsZero() && !dateutil.Mistyped(day) {
+			confirmed = append(confirmed, day)
+		}
+	}
+	for _, day := range account.PastConfirmed {
+		add(day)
+	}
 	if !account.BalanceAsOf.IsZero() {
-		confirmed = append(confirmed, dateutil.RecordedDay(account.BalanceAsOf, now))
+		add(dateutil.RecordedDay(account.BalanceAsOf, now))
 	}
 	for _, match := range account.Reconciliations {
-		confirmed = append(confirmed, dateutil.CalendarDayUTC(match.Through()))
+		add(dateutil.CalendarDayUTC(match.Through()))
 	}
 	slices.SortFunc(confirmed, time.Time.Compare)
 	return confirmed
@@ -216,7 +224,7 @@ func (b *Book) dropExtraShares(part Part, month, keepID string) []Booked {
 
 // IsPayment reports whether an entry is money that was transferred to the loan.
 func (b *Book) IsPayment(row *domain.Transaction) bool {
-	return row != nil && !row.Date.IsZero() && row.AccountID == b.Account.ID && row.IsTransfer() && b.Stated(*row) > 0
+	return row != nil && !row.Date.IsZero() && !dateutil.Mistyped(row.Date) && row.AccountID == b.Account.ID && row.IsTransfer() && b.Stated(*row) > 0
 }
 
 // IsCharge reports whether an entry is something the lender charged, as opposed to what is booked here.
