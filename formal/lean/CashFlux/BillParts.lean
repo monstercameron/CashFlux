@@ -353,6 +353,21 @@ theorem extra_counts_in_full (interest asks : Int) (bills : List Int) (hi : inte
 /-- The card asks for $400.00 itself, $120.00 of it interest, and a bill of $100.00 comes on top: the budget has $220.00. -/
 example : 12000 + (withInterest (interestForBills 12000 40000) [10000]).sum = 22000 := by decide
 
+/-- The interest of a part of a month that the bills have to cover, when so much was charged in the month before that part
+(`billCounter.beyondAsks`). -/
+def interestOfPart (before now asks : Int) : Int := interestForBills (before + now) asks - interestForBills before asks
+
+/-- **It makes no difference where a month is cut into periods**: the parts have as much for the bills to cover as the whole. -/
+theorem cut_anywhere (before one two asks : Int) :
+    interestOfPart before one asks + interestOfPart (before + one) two asks = interestOfPart before (one + two) asks := by
+  unfold interestOfPart
+  rw [show before + one + two = before + (one + two) by omega]
+  omega
+
+/-- And the first part of a month that is the whole month has all of it. -/
+theorem whole_month (interest asks : Int) (h : 0 ≤ asks) : interestOfPart 0 interest asks = interestForBills interest asks := by
+  unfold interestOfPart interestForBills; omega
+
 /-- What a budget counts for the bills of a loan, the paid ones first. Everything that is paid on a loan counts there, so beside the
 bills `beyond` was paid for the loan itself, or on top: that gives back first the interest that the loan covers itself
 (`openInterest.cover`), and then, with the bills, the interest that is more than that. -/

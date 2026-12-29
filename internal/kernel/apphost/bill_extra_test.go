@@ -151,3 +151,34 @@ func TestTheInterestDoesNotWaitForTheExtraBill(t *testing.T) {
 		t.Errorf("the weeks count %v, want %v", counted, want)
 	}
 }
+
+// Only what the card asks for in a month covers the interest of that month, however long the periods of a budget are. By hand, with
+// $400.00 for the card itself and $100.00 on top: $700.00 of interest in January leave $300.00 that the bills cover, so the one of $100.00
+// counts nothing. In a week or two that begin in December the payment of December covers none of it, and two charges of $350.00 in two
+// weeks are together as much.
+func TestInterestIsCoveredByThePaymentOfItsMonth(t *testing.T) {
+	for name, charges := range map[string]map[int]int64{"at once": {2: 700_00}, "in two weeks": {2: 350_00, 10: 350_00}} {
+		for _, period := range []domain.Period{domain.PeriodWeekly, domain.PeriodBiweekly, domain.PeriodSemimonthly, domain.PeriodMonthly, domain.PeriodQuarterly} {
+			t.Run(fmt.Sprint(name, ", ", period), func(t *testing.T) {
+				c := extraBill(t, func(bill *domain.Recurring) { bill.NextDue = onDay(2026, 1, 26) })
+				budget := c.app.Budgets()[0]
+				budget.Period = period
+				c.must(c.app.PutBudget(budget))
+				for day, amount := range charges {
+					c.on(onDay(2026, 1, 28))
+					c.must(c.app.PutTransaction(domain.Transaction{ID: fmt.Sprint("interest", day), AccountID: "card", CategoryID: "debt", Payee: "Interest", Desc: "Interest", Date: onDay(2026, 1, day), Amount: dollars(-amount)}))
+				}
+				c.pays(1, 5, 400_00)
+				c.pays(1, 26, 100_00)
+				c.on(onDay(2026, 1, 28))
+				counted := int64(0)
+				for _, one := range c.periods("b", onDay(2026, 1, 1)) {
+					counted += one.gone
+				}
+				if counted != 700_00 {
+					t.Errorf("January counts %d, want the $700.00 of interest: %v", counted, c.periods("b", onDay(2026, 1, 1)))
+				}
+			})
+		}
+	}
+}

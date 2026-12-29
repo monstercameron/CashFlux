@@ -207,22 +207,48 @@ func (one billCounter) interestToCover(debt domain.Account, recurrings []domain.
 	if err != nil || charged == 0 {
 		return openInterest{}, err
 	}
-	left := charged
-	payers := bills.PayersOf(known.Accounts, recurrings, rates)
-	for month := dateutil.MonthStart(start); month.Before(end) && left > 0; month = dateutil.AddMonths(month, 1) {
+	payers, left := bills.PayersOf(known.Accounts, recurrings, rates), int64(0)
+	for month := dateutil.MonthStart(start); month.Before(end); month = dateutil.AddMonths(month, 1) {
 		asks, beside := payers.BesideIn(debt, month)
 		if !beside {
-			continue
+			asks = money.Zero(code)
 		}
 		if asks, err = rates.Convert(asks, code); err != nil {
 			return openInterest{}, fmt.Errorf("what debt %q asks for itself: %w", debt.ID, err)
 		}
-		left = max(left-asks.Amount, 0)
+		more, err := one.beyondAsks(debt, asks.Amount, posted, known, month, start, end, code, rates)
+		if err == nil {
+			left, err = money.Add(left, more)
+		}
+		if err != nil {
+			return openInterest{}, err
+		}
 	}
+	left = min(max(left, 0), charged)
 	if accountkind.OfType(debt.Type) == accountkind.Cards {
 		return openInterest{bills: left}, nil
 	}
 	return openInterest{bills: left, itself: charged - left}, nil
+}
+
+// beyondAsks is the interest of a month, as far as it is charged from start to before end, that is more than what the debt asks for
+// itself in that month. What was charged in the month before start took its part of that already, so the interest is
+// the same however a month is cut into periods: see cut_anywhere in CashFlux.BillParts.
+func (one billCounter) beyondAsks(debt domain.Account, asks int64, posted []domain.Transaction, known Known, month, start, end time.Time, code string, rates currency.Rates) (int64, error) {
+	before := int64(0)
+	if month.Before(start) && known.Earlier != nil {
+		rows := known.Earlier(month, start, func(t *domain.Transaction) bool { return t.AccountID == debt.ID && !t.IsTransfer() })
+		var err error
+		if before, err = one.interestOf(debt, rows, known.Categories, month, start, code, rates); err != nil {
+			return 0, err
+		}
+	}
+	now, err := one.interestOf(debt, posted, known.Categories, latest(start, month), earliest(end, dateutil.AddMonths(month, 1)), code, rates)
+	if err != nil {
+		return 0, err
+	}
+	whole, err := money.Add(before, now)
+	return max(whole-asks, 0) - max(before-asks, 0), err
 }
 
 func nameOf(categories []domain.Category, id string) string {
