@@ -119,7 +119,9 @@ func (p *page) saysMerge(ctx context.Context, m merge) ([]design.Sentence, error
 	if err != nil {
 		return nil, err
 	}
-	if found.Nothing {
+	hasWarnings := len(found.Double) > 0 || len(found.Earlier) > 0 ||
+		len(found.Tax.Missing) > 0 || found.Tax.Adds != nil || found.Tax.Drops != nil
+	if found.Nothing && !hasWarnings {
 		return []design.Sentence{design.Say("web.categories.merge.nothing", design.Word("name", found.From))}, nil
 	}
 	into := design.Word("into", found.Into)

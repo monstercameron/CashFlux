@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
@@ -651,6 +652,14 @@ func TestMergeSaysWhatElseChanges(t *testing.T) {
 		}, "only deleted"},
 		"nothing uses it": {&categories.Effects{From: "Pets", Into: "Other", Nothing: true},
 			[]string{"Nothing uses Pets, so it is only deleted."}, "move."},
+		"nothing true still shows earlier warning": {&categories.Effects{
+			From: "Insurance", Into: "Car", Nothing: true,
+			Earlier: []categories.EarlierBudget{{
+				Name: "Car", Month: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+				Before: money.New(80_00, "USD"), After: money.New(172_31, "USD"),
+			}},
+		},
+			[]string{"Past months of Car change too. November 2026: $80 → $172.31."}, "only deleted"},
 		"the examples": {nil, []string{"7 transactions move."}, "These budgets"},
 	} {
 		t.Run(name, func(t *testing.T) {
