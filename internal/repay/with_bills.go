@@ -12,9 +12,10 @@ import (
 )
 
 // WithBills returns accounts in which a card has the day and the amount of the bills that pay it when nobody saved its
-// own: without them nobody could say which due date a payment is for.
-func WithBills(accounts []domain.Account, items []domain.Recurring, rates currency.Rates) []domain.Account {
-	payers, out := bills.PayersOf(accounts, items, rates), slices.Clone(accounts)
+// own: without them nobody could say which due date a payment is for. lent has the ids of those cards (Household.Lent).
+func WithBills(accounts []domain.Account, items []domain.Recurring, rates currency.Rates) (out []domain.Account, lent map[string]bool) {
+	payers := bills.PayersOf(accounts, items, rates)
+	out, lent = slices.Clone(accounts), map[string]bool{}
 	for i := range out {
 		card := &out[i]
 		list := payers.Covering(card.ID)
@@ -29,6 +30,7 @@ func WithBills(accounts []domain.Account, items []domain.Recurring, rates curren
 			card.MinPayment = each
 		}
 		card.DueDayOfMonth = cmp.Or(card.DueDayOfMonth, list[0].NextDue.Day())
+		lent[card.ID] = true
 	}
-	return out
+	return out, lent
 }

@@ -119,7 +119,8 @@ func readDebts(r kernel.Reader, now time.Time, accounts []domain.Account, all []
 	} else {
 		items = slices.Clone(items)
 	}
-	d.bills.Accounts, d.bills.Items = repay.WithBills(d.InUse, items, d.Rates), items
+	d.bills.Accounts, d.bills.Lent = repay.WithBills(d.InUse, items, d.Rates)
+	d.bills.Items = items
 	d.items = items
 	d.bills.TakenBack = takenBack(r)
 	if d.dueDates, err = readDueDatesWithLinks(r, links); err != nil {

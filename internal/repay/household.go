@@ -22,6 +22,9 @@ import (
 type Household struct {
 	Accounts []domain.Account
 	Items    []domain.Recurring
+	// Lent are the ids of the cards for which nobody saved a payment: Accounts has them with that of their bills (WithBills).
+	// Only their bills are listed, never the card itself.
+	Lent map[string]bool
 	// Rows returns the entries of an account and the expenses that were linked to its bill.
 	Rows func(accountID string) []domain.Transaction
 	// Stated returns the balance of an account at the end of today as a person reads it, and false

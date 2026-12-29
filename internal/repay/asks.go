@@ -320,10 +320,11 @@ func inMonthOf(item domain.Recurring, day time.Time) []time.Time {
 }
 
 // listedItself reports whether the payment of a debt in a month without its bills was listed on its own day, as that of a debt
-// without bills. It was when the household had the bills by then, and they begin later. When that is so for the month in which it
-// added them, it paid by those days before as well: else the last payment before the bills would count for the month after it.
+// without bills. A card without a payment of its own never is. Another debt was when the household had the bills by then, and
+// they begin later. When that is so for the month in which it added them, it paid by those days before as well: else the last
+// payment before the bills would count for the month after it.
 func (h Household) listedItself(account domain.Account, due, added time.Time, paying []domain.Recurring, stand []string) (bool, error) {
-	if added.IsZero() {
+	if added.IsZero() || h.Lent[account.ID] {
 		return false, nil
 	}
 	if !due.Before(added) {

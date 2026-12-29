@@ -52,6 +52,24 @@ func TestTheLastPaymentBeforeABillBeginsIsPaidOnce(t *testing.T) {
 	}
 }
 
+// TestMoneyForACardIsNotKeptForAMonthThatNobodyIsAskedAbout is about a card without a payment of its own. Its bill comes
+// every week from 14 June on, and the household added it in May. Something was paid in May and again on 12 June. No list ever
+// asked for the card in May, so what came in June pays the bill of June.
+func TestMoneyForACardIsNotKeptForAMonthThatNobodyIsAskedAbout(t *testing.T) {
+	h := newBooks(t)
+	h.now = onDay(2026, 5, 8).Add(9 * time.Hour)
+	h.account("chk", "chk", domain.TypeChecking, "USD", 9_000_000)
+	h.account("visa", "visa", domain.TypeCreditCard, "USD", -9_000_000)
+	_, err := h.h.Recurring.Add(h.ctx, recurring.Draft{ID: "card", Name: "card", Amount: dollars(-149_42), Cadence: domain.CadenceWeekly, NextDue: onDay(2026, 6, 14), AccountID: "chk", PaysAccountID: "visa"})
+	h.ok(err)
+	for _, on := range []time.Time{onDay(2026, 5, 12), onDay(2026, 6, 12)} {
+		h.now = on.Add(9 * time.Hour)
+		_, err := h.h.Accounts.Transfer(h.ctx, accounts.Transfer{ID: on.Format(time.DateOnly), FromAccountID: "chk", ToAccountID: "visa", Amount: dollars(35_24), Day: on})
+		h.ok(err)
+	}
+	h.lists("after 12 June", onDay(2026, 6, 21), fmt.Sprintf("recurring:card 2026-06-14 %d, recurring:card 2026-06-21 %d", -114_18, -149_42))
+}
+
 // asked is what the app says is to be paid or comes in up to a day.
 func (h *books) asked(to time.Time) (list []dues.Due) {
 	h.t.Helper()
