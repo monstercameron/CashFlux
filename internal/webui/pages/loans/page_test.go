@@ -612,3 +612,17 @@ func TestLoanDetailsCapitalizesToday(t *testing.T) {
 	s := open(t, area, "&account=car&details=car")
 	says(t, s, "Last confirmedToday")
 }
+
+func TestLoanDetailsFollowsLiveLanguageSwitch(t *testing.T) {
+	t.Cleanup(func() { design.SetLanguage("en") })
+	s := open(t, page.Example(), "&account=car&details=car")
+	says(t, s, "Last confirmed", "Interest per year")
+	// Switch language signal while details drawer stays mounted (same bundle falls back to EN keys,
+	// so verify the reactive re-render ran without crashing or leaving stale state).
+	design.SetLanguage("es")
+	s.Flush()
+	says(t, s, "Last confirmed", "Interest per year")
+	design.SetLanguage("en")
+	s.Flush()
+	says(t, s, "Last confirmed", "Interest per year")
+}

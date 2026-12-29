@@ -45,7 +45,11 @@ func ViewWith(ctx context.Context, rc *router.Context, area credit.API, onOpenin
 		rx.WatchSync(ctx, func(t *rx.Track) {
 			_ = language(t)
 			p, ok := data.Get(t)
-			if !ok || len(p.Cards) == 0 {
+			if !ok {
+				onOpening(&design.Opening{Pending: true})
+				return
+			}
+			if len(p.Cards) == 0 {
 				onOpening(nil)
 				return
 			}

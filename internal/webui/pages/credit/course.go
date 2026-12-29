@@ -30,9 +30,10 @@ func course(ctx context.Context, page rx.Getter[credit.Page]) h.Node {
 			return out
 		}
 	}
+	language := design.Tongue(ctx)
 	return design.Showpiece(ctx, design.ShowpieceOpts{
 		ID:    "cards",
-		Title: kit.Fn(func(t *rx.Track) string { return changed(ctx, page(t)) }),
+		Title: kit.Fn(func(t *rx.Track) string { _ = language(t); return changed(ctx, page(t)) }),
 		Picture: design.LinePicture(design.LineOpts{
 			Line: line(func(p credit.Point) money.Money { return p.Owed }), Name: kit.Msg("web.credit.course.owed"),
 			Other: line(func(p credit.Point) money.Money { return p.Target }), OtherName: kit.Msg("web.credit.course.target"),

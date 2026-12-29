@@ -20,7 +20,9 @@ import (
 // ones it cannot be told. It calls none of them on time or late: a bank books a payment later than it
 // was made, so the records do not show that.
 func payments(ctx context.Context, page rx.Getter[credit.Page]) h.Node {
+	language := design.Tongue(ctx)
 	title := kit.Fn(func(t *rx.Track) string {
+		_ = language(t)
 		paid := page(t).Payments
 		if paid.Judged == 0 {
 			return i18n.T(ctx, "web.credit.paid.none")
@@ -30,6 +32,7 @@ func payments(ctx context.Context, page rx.Getter[credit.Page]) h.Node {
 	return design.Panel(ctx, widgets.PanelOpts{
 		Title: title, HeadingLevel: 2,
 		Subtitle: kit.Fn(func(t *rx.Track) string {
+			_ = language(t)
 			paid := page(t).Payments
 			count := design.Count("count", paid.Unsure)
 			switch {
@@ -44,6 +47,7 @@ func payments(ctx context.Context, page rx.Getter[credit.Page]) h.Node {
 		}),
 		Body: func(ctx context.Context) h.Node {
 			return design.Rows(ctx, design.RowsOpts{Label: title, Plain: true, Rows: func(t *rx.Track) []design.Row {
+				_ = language(t)
 				p := page(t)
 				rows := make([]design.Row, len(p.Payments.Cards))
 				for i, card := range p.Payments.Cards {

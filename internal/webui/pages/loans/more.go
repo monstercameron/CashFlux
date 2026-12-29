@@ -182,7 +182,9 @@ func (v *view) twoWeeks(ctx context.Context, loan rx.Getter[loans.Loan]) h.Node 
 		}
 		return loans.TwoWeeks{}
 	}
+	language := design.Tongue(ctx)
 	text := func(t *rx.Track) string {
+		_ = language(t)
 		weeks := now(t)
 		saved := design.Whole(weeks.Saves)
 		if weeks.Saves.IsPositive() && saved == design.Whole(money.Zero(weeks.Saves.Currency)) {

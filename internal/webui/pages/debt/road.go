@@ -38,10 +38,11 @@ func (p *plan) road(ctx context.Context, page rx.Getter[debt.Page]) h.Node {
 	place := rx.New(0.0)
 	rx.WatchSync(ctx, func(t *rx.Track) { place.Set(float64(now(t).At)) })
 	shown := func(t *rx.Track) debt.Stop { return stopAt(now(t), int(place.Get(t))) }
+	language := design.Tongue(ctx)
 	return design.Showpiece(ctx, design.ShowpieceOpts{
 		ID:      "road",
-		Title:   kit.Fn(func(t *rx.Track) string { return firstGone(ctx, shown(t)) }),
-		Longest: func(t *rx.Track) string { return longestTitle(ctx, now(t)) },
+		Title:   kit.Fn(func(t *rx.Track) string { _ = language(t); return firstGone(ctx, shown(t)) }),
+		Longest: func(t *rx.Track) string { _ = language(t); return longestTitle(ctx, now(t)) },
 		Control: func(ctx context.Context) h.Node { return p.trying(ctx, page, now, place, shown) },
 		Picture: p.bands(ctx, now, shown),
 		Note: func(t *rx.Track) []design.Sentence {

@@ -71,9 +71,10 @@ func (v *view) edit(loan rx.Getter[loans.Loan]) {
 
 // known are the details, and what follows from them.
 func known(ctx context.Context, page rx.Getter[loans.Page], loan rx.Getter[loans.Loan]) h.Node {
+	language := design.Tongue(ctx)
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 		func(context.Context) h.Node {
-			return h.Key(func(t *rx.Track) string { return fmt.Sprint(facts(ctx, loan(t), page(t).Today)) }, func(ctx context.Context, _ string) h.Node {
+			return design.Rewritten(ctx, func(t *rx.Track) string { return fmt.Sprint(facts(ctx, loan(t), page(t).Today)) }, func(ctx context.Context) h.Node {
 				var items []widgets.Description
 				for _, f := range facts(ctx, loan(rx.Untracked()), page(rx.Untracked()).Today) {
 					items = append(items, widgets.Description{Term: kit.Msg("web.loans.fact." + f.key), Value: kit.Lit(f.text)})
@@ -83,7 +84,7 @@ func known(ctx context.Context, page rx.Getter[loans.Page], loan rx.Getter[loans
 		},
 		func(context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return loan(t).Facts.LastWhy != loans.LastSame }, func(ctx context.Context) h.Node {
-				return h.P(ds.Muted, h.Text(func(t *rx.Track) string { return lastPayment(ctx, loan(t).Facts) }))
+				return h.P(ds.Muted, h.Text(func(t *rx.Track) string { _ = language(t); return lastPayment(ctx, loan(t).Facts) }))
 			})
 		},
 		func(context.Context) h.Node {

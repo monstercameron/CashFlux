@@ -21,13 +21,16 @@ import (
 
 // list shows the debts in the order to pay them, then the ones outside the plan with the reason.
 func (p *plan) list(ctx context.Context, page rx.Getter[debt.Page]) h.Node {
+	language := design.Tongue(ctx)
 	title := kit.Fn(func(t *rx.Track) string {
+		_ = language(t)
 		if now := page(t); now.Trying && now.Plan != nil {
 			return i18n.T(ctx, "web.debt.list.try", i18n.Str("extra", design.AmountText(now.Plan.Chosen.Extra)))
 		}
 		return i18n.T(ctx, "web.debt.list")
 	})
 	return design.Rows(ctx, design.RowsOpts{Label: title, Title: title, Groups: func(t *rx.Track) []design.Group {
+		_ = language(t)
 		now := page(t)
 		var out []design.Group
 		if rows := now.Planned.Rows; len(rows) > 0 {

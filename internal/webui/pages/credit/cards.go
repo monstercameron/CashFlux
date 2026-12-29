@@ -21,11 +21,14 @@ import (
 
 // cards says for each card how much of its limit is used, and what would bring it down.
 func cards(ctx context.Context, page rx.Getter[credit.Page]) h.Node {
+	language := design.Tongue(ctx)
 	title := kit.Fn(func(t *rx.Track) string {
+		_ = language(t)
 		p := page(t)
 		return i18n.T(ctx, whose(p, "web.credit.cards"), design.Named("member", p.Member))
 	})
 	return design.Rows(ctx, design.RowsOpts{Label: title, Title: title, Rows: func(t *rx.Track) []design.Row {
+		_ = language(t)
 		p := page(t)
 		rows := make([]design.Row, len(p.Cards))
 		for i, card := range p.Cards {

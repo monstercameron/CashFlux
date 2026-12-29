@@ -352,4 +352,34 @@ func TestLiftedOpening(t *testing.T) {
 	if len(empty.QueryAll("[data-answer], header [data-lead]")) != 0 {
 		t.Error("empty cards view must clear the lifted opening")
 	}
+
+	// While loading, onOpening receives Pending: true so the header reserves its height immediately.
+	release := make(chan struct{})
+	var sawPending bool
+	slow := slowAPI{API: page.Example(), wait: release}
+	view := func(ctx context.Context, rc *router.Context) h.Node {
+		lifted := rx.New[*design.Opening](nil)
+		return page.ViewWith(ctx, rc, slow, func(o *design.Opening) {
+			if o != nil && o.Pending {
+				sawPending = true
+			}
+			lifted.Set(o)
+		})
+	}
+	sc := webuitest.New(t).Open(t, "/debt", "/debt?view=credit", view, page.Copy)
+	if !sawPending {
+		t.Error("Cards lifted opening must set Pending: true while loading to prevent CLS")
+	}
+	close(release)
+	sc.WaitFor("cards loaded after pending", has(sc, "How much you use"))
+}
+
+type slowAPI struct {
+	credit.API
+	wait <-chan struct{}
+}
+
+func (s slowAPI) Page(ctx context.Context, v credit.View) (credit.Page, error) {
+	<-s.wait
+	return s.API.Page(ctx, v)
 }
