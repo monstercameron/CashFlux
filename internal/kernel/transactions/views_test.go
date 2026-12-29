@@ -311,6 +311,9 @@ func TestEveryCommand(t *testing.T) {
 		{"leave out", func(a transactions.API, at func(...string) []transactions.Ref) (kernel.Receipt, error) {
 			return a.SetLeftOut(t.Context(), at("in")[0], true)
 		}},
+		{"money back", func(a transactions.API, at func(...string) []transactions.Ref) (kernel.Receipt, error) {
+			return a.SetMoneyBack(t.Context(), at("pay")[0], true)
+		}},
 		{"template", func(a transactions.API, _ func(...string) []transactions.Ref) (kernel.Receipt, error) {
 			return a.SaveTemplate(t.Context(), "t", "mystery")
 		}},

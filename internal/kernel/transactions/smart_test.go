@@ -135,6 +135,14 @@ func TestAskSmartStaysQuiet(t *testing.T) {
 	same(t, "over the limit", []int{asks(t, api), len(s.asked)}, []int{0, 2})
 }
 
+func TestAskSmartRefusesViewer(t *testing.T) {
+	f, _ := household(t)
+	s := &sorter{knows: map[string]string{"XJ99": "Fun"}, most: 10_000}
+	api := transactions.NewWithDesk(f.Kernel, aidesk.New(f.Kernel, s))
+	f.Identity.Become(domain.RoleViewer)
+	same(t, "viewer asks nothing", []int{asks(t, api), len(s.asked)}, []int{0, 0})
+}
+
 func BenchmarkAskSmartUnavailable(b *testing.B) {
 	f, _ := household(b, func(c *kernel.Config) { c.VerifyReads = false; c.Reactions = nil })
 	f.Broken("some splits miss a cent on purpose", integrity.CheckSplitSum)

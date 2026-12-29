@@ -77,6 +77,9 @@ func TestEarlierPaymentsOpen(t *testing.T) {
 	// Same shop shows "This shop" and "Show all"; pressing an earlier payment opens it.
 	s := open(t, examples(), "/transactions?open=foods")
 	s.WaitFor("this shop", has(s, "This shop", "Show all", "−$38.40"))
+	if links := s.QueryAll(`[role="dialog"] a[href="/transactions?open=foods-1"]`); len(links) != 1 {
+		t.Fatalf("expected 1 link to /transactions?open=foods-1, got %d", len(links))
+	}
 	s.Press("link", "Dec 15")
 	s.WaitFor("opened earlier payment", func() bool {
 		return strings.Contains(s.Text(), "This no longer exists") || strings.Contains(s.Text(), "open=foods-1")

@@ -89,9 +89,9 @@ func TestChangeSaysPlural(t *testing.T) {
 		for _, part := range s.Parts {
 			args = append(args, i18n.Str(part.Name, part.Text))
 		}
-		return i18n.Plural(ctx, s.Key, float64(changed), args...)
+		return i18n.Plural(ctx, s.Key, float64(s.Count), args...)
 	}
-	if got := say(1, 1); got != "1 of 1 changes." {
+	if got := say(1, 3); got != "1 of 3 changes." {
 		t.Errorf("plural 1: got %q", got)
 	}
 	if got := say(2, 3); got != "2 of 3 change." {
