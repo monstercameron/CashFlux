@@ -52,3 +52,37 @@ func TestMoneyOnTopIsForTheNextDueDateOnceTheAppBooked(t *testing.T) {
 		})
 	}
 }
+
+// 19,288.90 is owed at 7.25 %. 153.88 came on May 17 and 480.00 on July 6. The app is going to book May 13, and somebody
+// took June back. Once May has its 480.00, the 153.88 are on top and for June, and July 6 has the rest of June and a part of
+// July: two months of 18,771.56, which is 226.82. Loans says what is left after July 13 before the app books May and after it.
+func TestLoansCountsWithWhatTheAppIsGoingToBook(t *testing.T) {
+	bill := monthlyBill("a", 480_00, onDay(2026, 5, 13))
+	bill.CreatedAt, bill.Autopost = onDay(2026, 5, 1), true
+	h := newDebtHome(t, onDay(2026, 5, 17), store.Dataset{Accounts: []domain.Account{checkingOf(), carLoan("car", 19_288_90, 480_00, 7.25, 9)}, Recurring: []domain.Recurring{bill}})
+	h.send("chk", "car", dollars(153_88), onDay(2026, 5, 17))
+	done, err := h.on(onDay(2026, 5, 29)).h.Recurring.Pay(t.Context(), recurring.Payment{ID: "a", Due: onDay(2026, 6, 13)})
+	h.must(err)
+	_, err = h.h.Kernel.Undo(t.Context(), done.Receipt)
+	h.must(err)
+	h.on(onDay(2026, 7, 6)).send("chk", "car", dollars(480_00), onDay(2026, 7, 6))
+	left := func(when string) {
+		t.Helper()
+		for _, at := range h.loan("car").Stops[0].Balances {
+			if at.Day.Equal(onDay(2026, 7, 13)) {
+				if at.Amount != dollars(18_038_38) {
+					t.Errorf("%s Loans expects %v after July 13, want 18038.38", when, at.Amount)
+				}
+				return
+			}
+		}
+		t.Errorf("%s Loans has nothing on July 13", when)
+	}
+	left("before")
+	_, err = h.h.Recurring.PostDue(t.Context())
+	h.must(err)
+	left("May is booked:")
+	if got, want := h.interest(), int64(116_54+226_82); got != want && got != -want {
+		t.Errorf("the interest is %d, want %d", got, want)
+	}
+}

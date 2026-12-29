@@ -482,6 +482,27 @@ type truthLine struct {
 	later int // how many more of its bill are late
 }
 
+// copied is the same debt, for looking at what is still to come.
+func (t *pencil) copied() *pencil {
+	then := *t
+	then.paid, then.marks = slices.Clone(t.paid), map[string]truthMark{}
+	maps.Copy(then.marks, t.marks)
+	return &then
+}
+
+// pays pays a due date to come. One that the app books is dealt with then, and what is on top of its month goes on to the
+// next one. By hand, 19,288.90 at 7.25 %, with 153.88 on May 17 and 480.00 on July 6, when the app is going to book May 13
+// and leaves June to somebody: once May has its 480.00, the 153.88 are for June, and July 6 has the rest of June and a part
+// of July. So it costs two months of 18,771.56, which is 226.82.
+func (t *pencil) pays(d truthDue, on time.Time, amount int64) {
+	paid := truthPaid{id: "~future", day: on, arrives: t.worth(amount), counts: amount, bill: -1}
+	if t.itself(d) {
+		paid.bill, paid.due = d.bill, d.named
+		t.marks[dueName(d.bill, d.named)] = truthMark{on}
+	}
+	t.paid = append(t.paid, paid)
+}
+
 // lines are what is still asked for up to a day, the oldest first, and together never more than what pays the debt off.
 func (t *pencil) lines(from, today, until time.Time) []truthLine {
 	_, owed, _ := t.books(t.paid)
@@ -499,11 +520,7 @@ func (t *pencil) lines(from, today, until time.Time) []truthLine {
 	// going to book March 27, somebody sent 1,080.00 on March 17, and took the booking of April 27 back. Today the money of
 	// March 17 is on top of March. Once March 27 is booked, March has its own payment and that money is for April, so nobody
 	// is asked for April. TestMoneyOnTopIsForTheNextDueDateOnceTheAppBooked has it with the app.
-	then := *t
-	then.paid, then.marks = slices.Clone(t.paid), maps.Clone(t.marks)
-	if then.marks == nil {
-		then.marks = map[string]truthMark{}
-	}
+	then := t.copied()
 	open := t.given(from)
 	got := open
 	var all []truthLine
@@ -519,8 +536,7 @@ func (t *pencil) lines(from, today, until time.Time) []truthLine {
 		left := d.asks - got[name]
 		if t.itself(d) {
 			left = d.asks
-			then.paid = append(then.paid, truthPaid{id: "~booked", day: d.day, arrives: t.worth(left), counts: left, bill: d.bill, due: d.named})
-			then.marks[name] = truthMark{d.day}
+			then.pays(d, d.day, left)
 			got = then.given(from)
 		}
 		if t.bills[d.bill].own { // it is only asked for until the next one is due
@@ -537,19 +553,17 @@ func (t *pencil) lines(from, today, until time.Time) []truthLine {
 		}
 	}
 	// One after another is paid, on its day or today, until nothing is owed.
-	paid := slices.Clone(t.paid)
+	next := t.copied()
 	var out []truthLine
 	for _, line := range all {
 		on := line.day
 		if on.Before(today) && !t.itself(line.truthDue) {
 			on = today
 		}
-		bill, due := -1, time.Time{}
-		if t.itself(line.truthDue) {
-			bill, due = line.bill, line.named
-		}
 		after := func(amount int64) int64 {
-			_, owed, _ := t.books(append(slices.Clone(paid), truthPaid{id: "~future", day: on, arrives: t.worth(amount), counts: amount, bill: bill, due: due}))
+			with := next.copied()
+			with.pays(line.truthDue, on, amount)
+			_, owed, _ := with.books(with.paid)
 			return owed
 		}
 		if after(line.left) <= 0 { // the least that is enough
@@ -565,7 +579,7 @@ func (t *pencil) lines(from, today, until time.Time) []truthLine {
 			out = append(out, line)
 			break
 		}
-		paid = append(paid, truthPaid{id: "~future", day: on, arrives: t.worth(line.left), counts: line.left, bill: bill, due: due})
+		next.pays(line.truthDue, on, line.left)
 		out = append(out, line)
 	}
 	return slices.DeleteFunc(out, func(l truthLine) bool { return l.day.After(until) })
@@ -589,8 +603,8 @@ func listed(lines []truthLine, today time.Time) []truthLine {
 // ends pays what the app still has to book in earlier months, the lines of this month and then each every month, and says on which day the debt is gone and what interest it
 // takes until then. It is zero when a hundred years are not enough.
 func (t *pencil) ends(lines []truthLine, today time.Time, each int64) (last time.Time, interest int64) {
-	paid := slices.Clone(t.paid)
-	was, owed, _ := t.books(paid)
+	then := t.copied()
+	was, owed, _ := t.books(t.paid)
 	already := int64(0)
 	for _, cost := range was {
 		already += cost
@@ -606,13 +620,10 @@ func (t *pencil) ends(lines []truthLine, today time.Time, each int64) (last time
 		} else if !early && !monthStart(on).Equal(month) {
 			break
 		}
-		bill, due := -1, time.Time{}
-		if t.itself(line.truthDue) {
-			bill, due = line.bill, line.named
-		}
-		paid, last = append(paid, truthPaid{id: "~future", day: on, arrives: t.worth(line.left), counts: line.left, bill: bill, due: due}), line.day
+		then.pays(line.truthDue, on, line.left)
+		last = line.day
 	}
-	costs, owed, _ := t.books(paid)
+	costs, owed, _ := then.books(then.paid)
 	for _, cost := range costs {
 		interest += cost
 	}
