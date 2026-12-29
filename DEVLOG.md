@@ -4,6 +4,16 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: What the independent check found in sync, saving and Undo
+
+Eleven faults are repaired. Several had one cause: a rule that only the commands of one device applied, so the sync now calls the same functions as
+the forms (statements, money back, kinds of categories). The order of Activity no longer depends on clocks: an entry is later than what it builds on.
+An Undo and the change it undid cancel each other, so two Undos on one record can both be put back.
+
+The random runs with real clients and the real server found the eleventh fault after ten repairs. On the last commit 149 of 150 new runs pass; the
+one that does not is a leftover question on the device and no wrong amount. Proofs passed with all the changed models. About 95,000 undos of commands
+were exact except 19, in which an estimate of interest was worked out again; that is among the next repairs, with a checksum for each saved change.
+
 ## 2026-12-28: Accounts, pass 1: garbage and rights
 
 Every command and every form of Accounts got rubbish, twice at once, with the clock turned and on two devices. The worst find was in the sync: a new

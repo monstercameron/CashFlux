@@ -176,6 +176,18 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Undo of a budget change on Activity also brings back until when it carried over.
+- A category keeps its kind when another device used it.
+- A dropped change to several payments names all of them.
+- Money back has its category right after a sync.
+- After several Undos on one record, everything can be put back.
+- What a device with a fast clock did can be undone and put back on Activity.
+- The app asks before it opens a household in which saved changes are missing, says how many, and offers a recovery copy.
+- A matched statement is open again on every device when another device changed or removed one of its payments, and Settings says why.
+- An answer to a sync question is saved whole or not at all.
+- When an account that one device removed is kept, goals, bills, rules, workflows, to-dos and statements keep everybody's changes.
+- Old transfers stay whole when two whole copies are combined.
+- A household put back from a backup reaches the other devices, and what they had stays recoverable.
 - A backup with a rate, a share or an amount beyond every sum is refused.
 - Statements, rules, banks, bills and groups that are gone or impossible are refused before anything is saved.
 - A day, a year or a rate that cannot be read is refused in plain words, at its own field.
