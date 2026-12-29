@@ -13,6 +13,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/activity"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
@@ -285,5 +286,22 @@ func TestARemovalIsUndoneToTheLetter(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Activity calls it a removal, and what comes back is added again.
+func TestActivityCallsItARemoval(t *testing.T) {
+	u := withPast(t)
+	for _, gone := range []kernel.Receipt{u.removeBill("old-bill"), u.removeBudget("old-budget")} {
+		detail, err := u.h.Activity.Change(u.ctx, gone.EntryID)
+		u.ok(err)
+		if detail.Change.Action != activity.Removed || detail.Open != (activity.Ref{}) {
+			t.Errorf("Activity says %+v, and leads to %+v", detail.Change, detail.Open)
+		}
+		plan, err := u.h.Activity.Plan(u.ctx, gone.EntryID)
+		u.ok(err)
+		if plan.Effect != activity.Added {
+			t.Errorf("undoing it is %q", plan.Effect)
+		}
 	}
 }

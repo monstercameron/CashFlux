@@ -212,7 +212,7 @@ func (h *household) details(e entry) (Details, error) {
 		if err != nil {
 			return Details{}, err
 		}
-		if raw != nil {
+		if of, there := stored(raw); raw != nil && !(there && hidden(main.table, of)) {
 			out.Open = Ref{Kind: main.kind, ID: main.id}
 		}
 	}

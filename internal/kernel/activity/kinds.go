@@ -136,10 +136,11 @@ func (h *household) action(e entry) Action {
 }
 
 func recordAction(change auditlog.RecordChange) Action {
+	went, came := hides(change)
 	switch {
-	case change.Added():
+	case change.Added(), came:
 		return Added
-	case change.Removed():
+	case change.Removed(), went:
 		return Removed
 	}
 	return Changed

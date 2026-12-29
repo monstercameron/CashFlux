@@ -339,10 +339,11 @@ func (h *household) sides(e entry, change auditlog.RecordChange) (before, after 
 // fields returns the named details a change made in one record, and how many others there were.
 func (h *household) fields(e entry, change auditlog.RecordChange) (named []Field, others int, err error) {
 	before, after, err := h.sides(e, change)
+	went, came := hides(change)
 	switch {
 	case err != nil:
 		return nil, 0, err
-	case change.Added():
+	case change.Added(), came && after != nil:
 		named = h.whole(change.Table, after, func(value any) Field { return Field{Now: value} })
 		if change.Table == settingsTable {
 			if rate, ok := exchange(after, nil); ok {
@@ -352,7 +353,7 @@ func (h *household) fields(e entry, change auditlog.RecordChange) (named []Field
 		return named, 0, nil
 	case before == nil:
 		return nil, 0, nil
-	case change.Removed():
+	case change.Removed(), went:
 		return h.whole(change.Table, before, func(value any) Field { return Field{Before: value} }), 0, nil
 	}
 	parts := make([]string, len(change.Fields))

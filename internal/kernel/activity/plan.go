@@ -111,6 +111,7 @@ func opposite(action Action) Action {
 func (h *household) returning(change kernel.Change) (Action, []Field) {
 	now, hasNow := stored(change.Before)
 	after, hasAfter := stored(change.After)
+	hasNow, hasAfter = hasNow && !hidden(change.Table, now), hasAfter && !hidden(change.Table, after)
 	switch {
 	case !hasNow:
 		return Added, h.whole(change.Table, after, func(value any) Field { return Field{Before: value} })
