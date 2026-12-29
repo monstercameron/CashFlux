@@ -4,6 +4,13 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Accounts, pass 3: code and speed
+Every condition of the area (1,082) and of the page (722) was turned round once; 28 and 95 are still noticed by no test, listed with the
+reason. An opened account uses what the first one worked out: 12.6 to 0.15 ms natively. What amounts mean is asked of the kernel, no longer
+judged in the page. A correction to the entry on pass 2: 1,022 and 798 ms came from two different processors and cannot be compared; the page
+opens in 846 ms on one and took 1,094 on the slowest before the last repair. The lesson: a benchmark needs the household of the speed check;
+a simpler one hid that preparing ninety days for every account slowed the opening.
+
 ## 2026-12-29: Accounts, pass 4: use
 One fault: a form that is opened again while the last one still slides out was the old one, filled in and with buttons that did nothing. The
 drawer now counts its openings. Seven ordinary journeys were walked to their end with figures worked out on paper before: a new account with

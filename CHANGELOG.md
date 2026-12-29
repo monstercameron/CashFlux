@@ -75,8 +75,9 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- Accounts: opening one account after another, ticking a statement and typing a transfer no longer read all transactions each time.
 - Accounts: a missing exchange rate is explained once, finishing a statement says what stayed unexplained, a correction of this month is named, and people who may only look are not asked to do anything.
-- Accounts opens about a fifth faster with many accounts and payments (1,022 to 798 ms with forty accounts and 10,000 payments), and the form for a transfer opens from what the page already knows.
+- Accounts opens faster with many accounts and payments, and the form for a transfer opens from what the page already knows.
 - The encrypted name of a household always takes the same room.
 - A refund link follows its two payments, unless somebody typed the amount.
 - The expected balance of an account and what is free for goals count what workflows and the monthly round-up will move.
@@ -195,6 +196,7 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Accounts: when a statement is finished or taken back on another device, the open drawer asks for the statement again instead of showing an empty sentence.
 - Opening the same form again right after saving, such as "Add account" twice in a row, starts with a fresh form instead of the one just saved.
 - Accounts: changing the currency of a new account before importing transactions keeps the balance you typed for today.
 - Accounts: long names keep to three lines, the last label of a chart keeps off the line, and the day of a balance is called "Day".
