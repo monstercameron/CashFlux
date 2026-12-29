@@ -165,7 +165,8 @@ func (h *amHome) statement() {
 
 // aside sets something aside for a goal or takes it out.
 func (h *amHome) aside() {
-	list, a := h.books().goals, h.someAccount()
+	b, a := h.books(), h.someAccount()
+	list := b.goals
 	if len(list) == 0 {
 		return
 	}
@@ -177,8 +178,13 @@ func (h *amHome) aside() {
 		})
 		return
 	}
+	size := mcAmt(h.amount(), h.base) // mostly more than there is, or in another currency
+	if holds := slices.DeleteFunc(b.inUse(""), func(a domain.Account) bool { return b.kind(a) != "cash" || b.now(a) <= 0 }); len(holds) > 0 && h.rnd.IntN(4) > 0 {
+		a = amOne(h, holds...)
+		size = mcAmt(1+h.rnd.Int64N(max(1, b.now(a))), a.Currency)
+	}
 	h.do("set aside", func() (kernel.Receipt, error) {
-		r, err := h.host.Goals.SetAside(h.ctx, goals.SetAside{ID: id, GoalID: goal.ID, AccountID: a.ID, Amount: mcAmt(h.amount(), h.base), Day: h.today()})
+		r, err := h.host.Goals.SetAside(h.ctx, goals.SetAside{ID: id, GoalID: goal.ID, AccountID: a.ID, Amount: size, Day: h.today()})
 		return r.Receipt, err
 	})
 }

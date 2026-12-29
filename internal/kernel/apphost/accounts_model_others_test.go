@@ -169,7 +169,16 @@ func (h *amHome) places(b *amBooks) {
 			over = place.Over.Amount
 		}
 		h.is("Goals, over in "+a.Name, over, max(0, aside-max(0, b.now(a))))
-		if most := max(0, b.now(a)-aside); billed { // what is still due this month is not free either
+		leaves := int64(0) // what is entered for a later day of the month is there and still not free
+		for _, t := range b.entries[a.ID] {
+			if t.Date.After(b.today) && t.Date.Before(mcDay(b.today.Year(), b.today.Month()+1, 1)) {
+				leaves += max(0, -t.Amount.Amount)
+			}
+		}
+		if leaves > 0 {
+			h.seen["free, less a payment that waits"]++
+		}
+		if most := max(0, b.now(a)-aside-leaves); billed { // what is still due this month is not free either
 			h.is("Goals, free in "+a.Name+" is within what it holds", free >= 0 && free <= most, true)
 		} else {
 			h.is("Goals, free in "+a.Name, free, most)
