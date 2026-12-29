@@ -73,12 +73,17 @@ func TestSpreadBillFirstYearCatchUp(t *testing.T) {
 		began := in2026(time.September, 5)
 		due := in2026(time.November, 20)
 		amt := money.New(100000, "USD") // $1,000.00 over 3 months = $333.34 + $333.33 + $333.33
+		fund, err := smoothing.FundOf(domain.Recurring{Amount: amt, Cadence: domain.CadenceYearly, SmoothIntoBudgets: true, CreatedAt: began, FirstDue: due, NextDue: due},
+			time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), func(asked money.Money) (int64, error) { return asked.Amount, nil })
+		if err != nil {
+			t.Fatal(err)
+		}
 		var sum int64
 		for _, m := range []struct {
 			month time.Month
 			want  int64
 		}{{time.September, 33334}, {time.October, 33333}, {time.November, 33333}} {
-			got, err := smoothing.FirstCycle(amt, domain.CadenceYearly, began, due, in2026(m.month, 1), in2026(m.month+1, 1))
+			got, err := fund.In(in2026(m.month, 1), in2026(m.month+1, 1), nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -91,7 +96,7 @@ func TestSpreadBillFirstYearCatchUp(t *testing.T) {
 			t.Fatalf("monthly sum = %d, want %d", sum, amt.Amount)
 		}
 		// Quarterly Q4 [Oct 1, Jan 1): Oct ($333.33) + Nov ($333.33) + Dec ($1,000/12 = $83.33) = $749.99.
-		q4, err := smoothing.FirstCycle(amt, domain.CadenceYearly, began, due, in2026(time.October, 1), time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC))
+		q4, err := fund.In(in2026(time.October, 1), time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -109,7 +114,7 @@ func TestSpreadBillFirstYearCatchUp(t *testing.T) {
 			if end.After(in2026(time.December, 1)) {
 				end = in2026(time.December, 1)
 			}
-			part, err := smoothing.FirstCycle(amt, domain.CadenceYearly, began, due, d, end)
+			part, err := fund.In(d, end, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

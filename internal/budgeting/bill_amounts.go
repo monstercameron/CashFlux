@@ -47,16 +47,34 @@ func asOf(r domain.Recurring, start, end time.Time) domain.Recurring {
 	return r.For(start)
 }
 
-// billForPeriod returns the bill with the category and account that held on its first due date in
-// [start, end), or on the last day of the period if none is due there.
-func billForPeriod(r domain.Recurring, start, end time.Time) domain.Recurring {
-	if !r.HasHistory() || !end.After(start) {
-		return r
+// billDays are days of a period in which a bill had one category and one account, and was spread over months or not.
+type billDays struct {
+	bill       domain.Recurring
+	spread     bool
+	start, end time.Time
+}
+
+// billTimes returns the days from start to before end by what the bill was in them.
+func billTimes(r domain.Recurring, start, end time.Time) []billDays {
+	versions := r.Versions()
+	out := []billDays{{r, versions[len(versions)-1].Spread, start, end}}
+	for _, v := range slices.Backward(versions[:len(versions)-1]) {
+		last := &out[0]
+		next := v.Until.AddDate(0, 0, 1)
+		if !next.After(start) {
+			break
+		}
+		was := r.As(v)
+		same := last.spread == v.Spread && last.bill.CategoryID == was.CategoryID && last.bill.AccountID == was.AccountID
+		switch {
+		case !next.Before(last.end):
+			*last = billDays{was, v.Spread, start, last.end}
+		case !same:
+			last.start = next
+			out = slices.Insert(out, 0, billDays{was, v.Spread, start, next})
+		}
 	}
-	if payments := r.Payments(start, end.Add(-1)); len(payments) > 0 {
-		return r.ForHistoryOn(payments[0].Scheduled)
-	}
-	return r.ForHistoryOn(end.AddDate(0, 0, -1))
+	return out
 }
 
 // amountTolerance is the slack, in the smallest unit of the currency, between a payment and what a bill asks

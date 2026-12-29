@@ -411,6 +411,22 @@ func (p picture) figuresOf(v budgeting.ViewBudget) Line {
 	return line
 }
 
+// setAsideInItsCurrency returns what the days of a budget put aside for a bill, in the currency of the bill.
+func setAsideInItsCurrency(bill domain.Recurring, v budgeting.ViewBudget) (money.Money, error) {
+	fund, err := smoothing.FundOf(bill, v.End, func(asked money.Money) (int64, error) {
+		if asked.Currency != bill.Amount.Currency {
+			return 0, money.ErrCurrencyMismatch
+		}
+		size, err := asked.AbsChecked()
+		return size.Amount, err
+	})
+	if err != nil {
+		return money.Money{}, err
+	}
+	part, err := fund.In(v.Start, v.End, nil)
+	return money.New(part.Amount, bill.Amount.Currency), err
+}
+
 // addUnratedBills names the bills that cannot be added up, in their own currency.
 func (p picture) addUnratedBills(line *Line, v budgeting.ViewBudget) {
 	if v.Budget.IsSaving() {
@@ -418,21 +434,15 @@ func (p picture) addUnratedBills(line *Line, v budgeting.ViewBudget) {
 	}
 	var codes []string
 	for _, bill := range p.unratedBills {
-		if !bill.Active() || !budgeting.CountsBill(v.Budget, bill, p.figures.Accounts, v.Covers) || txnclassify.PaysArchived(bill, p.figures.Accounts) {
+		if !bill.Active() && !bill.EverSpread() || !budgeting.CountsBill(v.Budget, bill, p.figures.Accounts, v.Covers) || txnclassify.PaysArchived(bill, p.figures.Accounts) {
 			continue
 		}
 		amount, due := bill.Amount.Abs(), smoothing.NextFrom(bill, v.Start)
 		if bill.Smooths() {
-			checkDay := lastDay(v.End)
-			if !p.now.Before(v.Start) && p.now.Before(v.End) {
-				checkDay = dateutil.CalendarDayUTC(p.now)
-			}
-			if !bill.SpreadOn(checkDay) {
+			part, err := setAsideInItsCurrency(bill, v)
+			if err == nil && part.IsZero() {
 				continue
 			}
-			amount = bill.AmountOn(lastDay(v.End)).Abs()
-			began, firstDue := bill.SpreadFirstCycle()
-			part, err := smoothing.FirstCycle(amount, bill.Cadence, began, firstDue, v.Start, v.End)
 			if err == nil {
 				amount = part
 			} // else more than an amount can hold: the whole bill is named, and the total stays incomplete

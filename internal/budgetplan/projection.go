@@ -68,31 +68,27 @@ type Counting struct {
 	Goal func(domain.Goal) bool
 }
 
-// spreadBill returns what each month of a year from fromMonth on puts aside for a bill that is spread over months,
-// using the bill's price in force during each month.
+// spreadBill returns what each month of a year from fromMonth on puts aside for a bill that is spread over months.
 func spreadBill(r domain.Recurring, year, fromMonth int, base string, rates currency.Rates) (out MonthAmounts, falls bool, err error) {
-	for m := fromMonth; m < 12; m++ {
-		start := time.Date(year, time.Month(m+1), 1, 0, 0, 0, 0, time.UTC)
-		end := start.AddDate(0, 1, 0)
-		if !r.SpreadOn(end.AddDate(0, 0, -1)) {
-			continue
+	end := time.Date(year+1, time.January, 1, 0, 0, 0, 0, time.UTC)
+	fund, err := smoothing.FundOf(r, end, func(asked money.Money) (int64, error) {
+		size, err := asked.AbsChecked()
+		if err != nil {
+			return 0, err
 		}
-		absolute, absErr := r.AmountOn(end.AddDate(0, 0, -1)).AbsChecked()
-		if absErr != nil {
-			return out, false, absErr
-		}
-		minor, convErr := currency.ConvertBetween(absolute.Amount, absolute.Currency, base, rates)
-		if convErr != nil || minor == 0 {
-			continue
-		}
-		began, firstDue := r.SpreadFirstCycle()
-		part, setErr := smoothing.FirstCycle(money.New(minor, base), r.Cadence, began, firstDue, start, end)
-		if setErr != nil {
-			return out, false, setErr
-		}
-		out[m], falls = part.Amount, true
+		return currency.ConvertBetween(size.Amount, size.Currency, base, rates)
+	})
+	if currency.NoRate(err) {
+		return out, false, nil
 	}
-	return out, falls, nil
+	for m := fromMonth; err == nil && m < 12; m++ {
+		start := time.Date(year, time.Month(m+1), 1, 0, 0, 0, 0, time.UTC)
+		var part smoothing.Aside
+		if part, err = fund.In(start, start.AddDate(0, 1, 0), nil); part.Amount != 0 {
+			out[m], falls = part.Amount, true
+		}
+	}
+	return out, falls, err
 }
 
 // projectBills projects the bills that count, and tells which of all of them are paid or saved for in these months.

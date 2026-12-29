@@ -264,6 +264,8 @@ type billPaid struct {
 	// interest is what byTransfer has less, because the budget counts it as spent already: see debtInterest.
 	interest   int64
 	start, end time.Time
+	// settled says that money was put aside for the due day, so that nothing is asked for it any more. Nil says it of none.
+	settled func(day time.Time) bool
 }
 
 // mostLate is how many days after its day the transfer that pays a bill is still looked for in a budget.
@@ -375,6 +377,9 @@ func (p billPaid) open(r domain.Recurring, code string, rates currency.Rates, as
 	total, first := int64(0), time.Time{}
 	out := make([]OpenPayment, 0, len(open))
 	for i := 0; err == nil && i < len(open); i++ {
+		if p.settled != nil && p.settled(open[i].Day) {
+			continue
+		}
 		rest, convertErr := rates.Convert(open[i].Amount, code)
 		if err = convertErr; err == nil {
 			total, err = money.Add(total, rest.Amount)

@@ -209,22 +209,31 @@ func roundHalfAway(num, den int64) int64 {
 	return q
 }
 
-// pencilSetAside computes the monthly set-aside for month m (1..12) of 2026 from first principles,
-// including first-cycle catch-up sharing through firstDueMonth inclusive.
-func pencilSetAside(amount int64, cadenceMonths int, createdMonth, firstDueMonth, m int) int64 {
-	if m < createdMonth {
-		return 0
-	}
-	if firstDueMonth >= createdMonth {
-		catchMonths := firstDueMonth - createdMonth + 1
-		if catchMonths > 0 && catchMonths < cadenceMonths && m <= firstDueMonth {
-			q, rem := amount/int64(catchMonths), amount%int64(catchMonths)
-			if int64(m-createdMonth) < rem {
-				return q + 1
-			}
-			return q
+// pencilAsides returns what each month (1..12) of 2026 puts aside: what is still missing for the next due month, shared
+// over the months left, and the steady part of the calendar once a whole cycle has it.
+func pencilAsides(price [13]int64, cadenceMonths, createdMonth, firstDueMonth int) (out [13]int64) {
+	saved, steady := int64(0), false
+	for m, due := createdMonth, firstDueMonth; m <= 12; m++ {
+		if due < m {
+			due += cadenceMonths
+			saved, steady = 0, true
 		}
+		if price[m] != price[m-1] && m > createdMonth {
+			steady = false
+		}
+		left := int64(due - m + 1)
+		if out[m] = pencilSteady(price[m], cadenceMonths, m); !steady && left != int64(cadenceMonths) {
+			out[m] = (price[m] - saved + left - 1) / left
+		} else {
+			steady = true
+		}
+		saved += out[m]
 	}
+	return out
+}
+
+// pencilSteady is the part of a month of the calendar when a bill is shared over a whole cycle.
+func pencilSteady(amount int64, cadenceMonths, m int) int64 {
 	remBefore := int64((m - 1) % cadenceMonths)
 	remAfter := int64(m % cadenceMonths)
 	cycleDiff := int64(0)
@@ -345,7 +354,7 @@ func runSpreadSeed(t *testing.T, seed int, seen map[string]int) {
 		}
 		checkUndoRedo(t, f, bAPI, paid.Receipt)
 		rawSpent[paidMonth] += paidAmt
-		asideOffset[paidMonth] += min(paidAmt, baseAmt)
+		asideOffset[paidMonth] += baseAmt // what is paid less is free again
 		if scenario == 5 {
 			kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{
 				ID: "dup", AccountID: "chk", CategoryID: "home",
@@ -381,8 +390,9 @@ func runSpreadSeed(t *testing.T, seed int, seen map[string]int) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	asides := pencilAsides(priceByMonth, cadenceMonths, createdMonth, dueMonth)
 	for m := 1; m <= 10; m++ {
-		wantAside := pencilSetAside(priceByMonth[m], cadenceMonths, createdMonth, dueMonth, m)
+		wantAside := asides[m]
 		wantSpent := rawSpent[m] - asideOffset[m]
 		wantLeft := 30000 - wantSpent - wantAside
 
@@ -443,7 +453,7 @@ func checkUndoRedo(t *testing.T, f *kerneltest.Fixture, bAPI budgets.API, receip
 }
 
 // TestRandomSpreadBillsKeepEndedMonths verifies that spread bills — both added and legacy records
-// without SpreadSpans/CreatedAt/RemovedOn — never alter ended months when cancelled, uncancelled,
+// without History/CreatedAt/RemovedOn — never alter ended months when cancelled, uncancelled,
 // paused, resumed, removed, toggled off/on, recategorized, or repriced, including Undo/Redo.
 //
 // Set CASHFLUX_SPREAD_SEEDS to override the default 40 seeds.

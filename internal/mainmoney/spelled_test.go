@@ -185,8 +185,9 @@ func TestAnAnswerChangesTheWholeRecord(t *testing.T) {
 	if b.LimitHistory["a"] != 400_00 || b.PeriodCovers["c"]["other"] != 5_00 || b.RecurringCover.AmountMinor != 20_00 {
 		t.Error("it changed the budget that it was given")
 	}
-	r, err := mainmoney.Answer{Currency: "KWD", Then: "USD"}.Bill(domain.Recurring{Amount: usd(-12_34), Assumed: &assumed, PastAmounts: []domain.PastAmount{{Amount: usd(-10_00)}}}, nil)
-	if err != nil || r.Amount != money.New(-12_340, "KWD") || r.PastAmounts[0].Amount != money.New(-10_000, "KWD") || r.Assumed != nil {
+	r, err := mainmoney.Answer{Currency: "KWD", Then: "USD"}.Bill(domain.Recurring{Amount: usd(-12_34), Assumed: &assumed, PastAmounts: []domain.PastAmount{{Amount: usd(-10_00)}},
+		History: []domain.BillVersion{{Amount: usd(-11_00)}}}, nil)
+	if err != nil || r.Amount != money.New(-12_340, "KWD") || r.PastAmounts[0].Amount != money.New(-10_000, "KWD") || r.History[0].Amount != money.New(-11_000, "KWD") || r.Assumed != nil {
 		t.Errorf("%+v, %v", r, err)
 	}
 	e, err := mainmoney.Answer{Currency: "USD", Then: "USD"}.Earmark(domain.Earmark{Amount: money.New(70_00, "JPY"), Currency: "JPY"}, nil)

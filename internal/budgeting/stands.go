@@ -75,7 +75,7 @@ func AlsoGoneTogether(budgets []domain.Budget, recurrings []domain.Recurring, po
 // takes off what the budget counted of such bills in them.
 func (one billCounter) throughSpread(gone money.Money, recurrings []domain.Recurring, posted []domain.Transaction, known Known, start, end, now time.Time, rates currency.Rates) (money.Money, error) {
 	if now.IsZero() || !now.Before(end) {
-		later, err := one.setAsideForLater(recurrings, start, end, gone.Currency, rates)
+		later, err := one.setAsideForLater(recurrings, known, start, end, gone.Currency, rates)
 		if err == nil {
 			gone, err = gone.Add(later)
 		}

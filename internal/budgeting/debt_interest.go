@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/repay"
+	"github.com/monstercameron/CashFlux/internal/smoothing"
 	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
@@ -98,7 +99,9 @@ func knownOf(accounts []domain.Account, categories []domain.Category, earlier Ea
 // months: it is paid from what was put aside.
 type countedBill struct {
 	domain.Recurring
-	paid billPaid
+	// spread says that money was put aside for it at the time. Its paid has only what was more than that.
+	spread bool
+	paid   billPaid
 }
 
 // pay finds what was paid from start to before end for the bills that the budget counts, in the currency code. interest is
@@ -128,35 +131,53 @@ func (one billCounter) pay(recurrings []domain.Recurring, posted []domain.Transa
 		return all, atEnd, several, err
 	}}
 	var out []countedBill
+	var err error
+	var payments map[string][]spreadPayment
 	for _, r := range recurrings {
-		then := billForPeriod(r, start, end)
-		if !one.counts(then) && !(r.HasSpread() && r.HasHistory() && one.countsAnyMatchedSpread(r, posted, known, start, end)) {
-			continue
-		}
-		if then.Amount.IsZero() {
-			continue
-		}
-		if _, err := then.Amount.AbsChecked(); err != nil {
-			return nil, nil, fmt.Errorf("recurring %q magnitude: %w", then.ID, err)
-		}
-		bill := countedBill{Recurring: then}
-		var err error
-		if r.HasSpread() {
-			bill.paid.byTransfer, err = one.spreadTransferExcess(r, posted, known, start, end, code, rates)
-			bill.paid.start, bill.paid.end = start, end
+		var fund smoothing.Fund
+		if r.EverSpread() && one.countsEver(r) {
+			if payments == nil {
+				payments = spreadPayments(posted, known, start, end)
+			}
+			if len(payments[r.ID]) > 0 {
+				fund, err = known.fundOf(r, end, code, rates)
+			}
 			if err != nil {
 				return nil, nil, err
 			}
-		} else {
-			if bill.paid, err = one.paidIn(then, recurrings, posted, claimed, known, byID, start, end, code, rates); err != nil {
-				return nil, nil, err
-			}
-			if bill.paid.interest, err = interest.from(bill.paid.debt.id, bill.paid.towards, bill.paid.beyond); err != nil {
-				return nil, nil, err
-			}
-			bill.paid.byTransfer -= bill.paid.interest // it is a part of towards, and that is in byTransfer
 		}
-		out = append(out, bill)
+		versions := r.Versions()
+		for _, then := range billTimes(r, start, end) {
+			bill := countedBill{Recurring: then.bill, spread: then.spread}
+			bill.paid.start, bill.paid.end = then.start, then.end
+			fromFund := int64(0)
+			if r.EverSpread() {
+				bill.paid.byTransfer, fromFund, err = one.transfersOfSpread(fund, payments[r.ID], posted, then.start, then.end, code, rates)
+				if err != nil {
+					return nil, nil, fmt.Errorf("transfer-paid smoothed recurring %q: %w", r.ID, err)
+				}
+			}
+			if !then.spread && one.counts(then.bill) && !then.bill.Amount.IsZero() {
+				if _, err := then.bill.Amount.AbsChecked(); err != nil {
+					return nil, nil, fmt.Errorf("recurring %q magnitude: %w", r.ID, err)
+				}
+				if bill.paid, err = one.paidIn(then.bill, recurrings, posted, claimed, known, byID, then.start, then.end, code, rates); err != nil {
+					return nil, nil, err
+				}
+				if bill.paid.interest, err = interest.from(bill.paid.debt.id, bill.paid.towards, bill.paid.beyond); err != nil {
+					return nil, nil, err
+				}
+				bill.paid.byTransfer -= bill.paid.interest // it is a part of towards, and that is in byTransfer
+				bill.paid.settled = func(day time.Time) bool {
+					_, aside := versions.OwnerOf(r.ScheduledOn(day))
+					return aside
+				}
+			} else if bill.paid.byTransfer == 0 {
+				continue
+			}
+			bill.paid.byTransfer = max(bill.paid.byTransfer-fromFund, 0)
+			out = append(out, bill)
+		}
 	}
 	interest.open = true
 	return out, interest, nil

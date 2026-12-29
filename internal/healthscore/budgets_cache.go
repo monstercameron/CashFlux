@@ -49,7 +49,7 @@ func paidBills(all []domain.Recurring) []domain.Recurring {
 func recurringFor(b domain.Budget, accounts []domain.Account, covers map[string]bool, bills []domain.Recurring) (smoothed []domain.Recurring, hasBills bool) {
 	for _, r := range bills {
 		if budgeting.CountsBillEver(b, r, accounts, covers) {
-			if r.HasSpread() {
+			if r.EverSpread() {
 				smoothed = append(smoothed, r)
 			} else {
 				hasBills = true
@@ -109,7 +109,7 @@ func buildSeriesBudgets(records Records) *seriesBudgets {
 		plan.smoothed, plan.hasBills = recurringFor(b, accounts, covers, bills)
 		sb.plans = append(sb.plans, plan)
 	}
-	if records.byMonth != nil && len(sb.plans) > 0 && !slices.ContainsFunc(bills, domain.Recurring.HasSpread) {
+	if records.byMonth != nil && len(sb.plans) > 0 && !slices.ContainsFunc(bills, domain.Recurring.EverSpread) {
 		sb.partition(records.byMonth, byCategory)
 	}
 	return sb

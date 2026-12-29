@@ -94,7 +94,7 @@ var details = map[string][]detail{
 var silent = map[string][]string{
 	kernel.Transactions.Table(): {"clearedAt"}, kernel.Accounts.Table(): {"balanceAsOf", "knownSince", "pastPayments", "statementSince", "saidBalances"},
 	kernel.Budgets.Table(): {"limitHistory", "periodHistory", "gridHistory"}, kernel.Tasks.Table(): {"doneAt"},
-	kernel.Recurring.Table(): {"pastAmounts", "pastCategories", "pastAccounts", "spreadSpans"},
+	kernel.Recurring.Table(): {"pastAmounts", "history", "firstDue"},
 	settingsTable:            {"fxUpdatedAt", "pastRates"},
 }
 

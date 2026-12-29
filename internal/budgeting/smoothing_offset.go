@@ -4,6 +4,7 @@ package budgeting
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/billmatch"
@@ -12,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/smoothing"
 )
 
 // SmoothingLandingItemsWithRates returns checked landing offsets in the
@@ -22,9 +24,10 @@ func SmoothingLandingItemsWithRates(budget domain.Budget, recurrings []domain.Re
 	return counterOf(budget, accounts).landing(recurrings, posted, Known{Accounts: accounts}, start, end, rates)
 }
 
-// SmoothingLandingItemsWithKnown is SmoothingLandingItemsWithRates with known bill matches and categories.
-// A payment matched to a due day of a spread bill is offset in the period of the payment up to AmountOn(due),
-// regardless of its day or amount; unmatched due days keep the tolerance fallback.
+// SmoothingLandingItemsWithKnown is SmoothingLandingItemsWithRates with known bill matches and categories. A payment for a
+// due day is offset in its own period by what the bill asked for on that day, whichever day and amount it has: what it is
+// more is spent, and what it is less is free again. What became free because a bill stopped is in it too, see CommittedItem.Freed.
+// The sum is below zero when more was paid in advance than will be put aside.
 func SmoothingLandingItemsWithKnown(budget domain.Budget, recurrings []domain.Recurring, posted []domain.Transaction, known Known, start, end time.Time, rates currency.Rates) (int64, []CommittedItem, error) {
 	return counterOf(budget, known.Accounts).landing(recurrings, posted, known, start, end, rates)
 }
@@ -36,212 +39,216 @@ func SmoothingLandingTogether(budgets []domain.Budget, recurrings []domain.Recur
 	return total, err
 }
 
-func (one billCounter) landing(recurrings []domain.Recurring, posted []domain.Transaction, known Known, start, end time.Time, rates currency.Rates) (int64, []CommittedItem, error) {
+func (one billCounter) landing(recurrings []domain.Recurring, posted []domain.Transaction, known Known, start, end time.Time, rates currency.Rates) (total int64, items []CommittedItem, err error) {
 	code := normalizedLimit(one.budget, rates).Currency
-	var total int64
-	var items []CommittedItem
+	var payments map[string][]spreadPayment
 	for _, r := range recurrings {
-		if !r.HasSpread() {
+		if !r.EverSpread() || !one.countsEver(r) {
 			continue
 		}
-		if !r.HasHistory() && !one.counts(r) {
-			continue
+		if payments == nil {
+			payments = spreadPayments(posted, known, start, end)
 		}
-		billTotal, err := one.spreadLanding(r, posted, known, start, end, code, rates)
+		fund, err := known.fundOf(r, end, code, rates)
 		if err != nil {
 			return 0, nil, err
 		}
-		if billTotal <= 0 {
-			continue
-		}
-		total, err = money.Add(total, billTotal)
+		paid, err := one.paidFromFund(r, fund, payments[r.ID], posted, known, start, end, code, rates)
 		if err != nil {
-			return 0, nil, fmt.Errorf("sum smoothed recurring %q: %w", r.ID, err)
+			return 0, nil, fmt.Errorf("smoothed recurring %q: %w", r.ID, err)
 		}
-		items = append(items, CommittedItem{RecurringID: r.ID, Label: r.Label, Amount: money.New(billTotal, code), Smoothed: true})
+		counted, err := fund.In(start, end, one.counts)
+		if err != nil {
+			return 0, nil, fmt.Errorf("smoothed recurring %q: %w", r.ID, err)
+		}
+		for _, item := range []CommittedItem{
+			{RecurringID: r.ID, Label: r.Label, Amount: money.New(paid, code), Smoothed: true},
+			{RecurringID: r.ID, Label: r.Label, Amount: money.New(counted.Freed, code), Smoothed: true, Freed: true},
+		} {
+			if item.Amount.IsZero() {
+				continue
+			}
+			if total, err = money.Add(total, item.Amount.Amount); err != nil {
+				return 0, nil, fmt.Errorf("sum smoothed recurring %q: %w", r.ID, err)
+			}
+			items = append(items, item)
+		}
 	}
 	return total, items, nil
 }
 
-func (one billCounter) spreadLanding(r domain.Recurring, posted []domain.Transaction, known Known, start, end time.Time, code string, rates currency.Rates) (int64, error) {
-	var total int64
-	seenDue := map[string]bool{}
-	var catCovers map[string]bool
-	hasCatCovers := false
+// countsEver reports whether the budget counts a bill as it is, or as it was in one of its versions.
+func (one billCounter) countsEver(r domain.Recurring) bool {
+	return one.counts(r) || slices.ContainsFunc(r.History, func(v domain.BillVersion) bool { return one.counts(r.As(v)) })
+}
+
+// fundOf returns what is put aside for a bill, in one currency, at least until a day.
+func (k Known) fundOf(r domain.Recurring, until time.Time, code string, rates currency.Rates) (smoothing.Fund, error) {
+	key := ""
+	if k.trails != nil {
+		key = fmt.Sprintf("%s\n%s\n%d", r.ID, code, smoothing.Horizon(until).Year())
+		if fund, ok := k.trails.funds[key]; ok {
+			return fund, nil
+		}
+	}
+	fund, err := smoothing.FundOf(r, until, func(asked money.Money) (int64, error) {
+		size, err := asked.AbsChecked()
+		if err == nil {
+			size, err = rates.Convert(size, code)
+		}
+		return size.Amount, err
+	})
+	if err == nil && k.trails != nil {
+		if k.trails.funds == nil {
+			k.trails.funds = map[string]smoothing.Fund{}
+		}
+		k.trails.funds[key] = fund
+	}
+	return fund, err
+}
+
+// spreadPayment is a payment that is known to be for a due day of a bill.
+type spreadPayment struct {
+	domain.Transaction
+	due time.Time
+}
+
+// spreadPayments returns the payments from start to before end that are known to be for a due day, by bill. A second one for
+// the same day is none: it is spent like any other.
+func spreadPayments(posted []domain.Transaction, known Known, start, end time.Time) map[string][]spreadPayment {
+	out := map[string][]spreadPayment{}
+	if len(known.Matched.ByTxn) == 0 {
+		return out
+	}
+	seen := map[string]bool{}
 	for _, t := range posted {
-		if !dateutil.InRange(t.Date, start, end) || t.IsTransfer() || t.IsMoneyBack() {
-			continue
-		}
 		ref, matched := known.Matched.ByTxn[t.ID]
-		if !matched || ref.RecurringID != r.ID {
+		if !matched || !dateutil.InRange(t.Date, start, end) || t.IsMoneyBack() || t.IsTransfer() && (!t.Amount.IsNegative() || !t.CountsInReports()) {
 			continue
 		}
-		key := billmatch.Key(r.ID, ref.Due)
-		if seenDue[key] {
-			continue
+		if key := billmatch.Key(ref.RecurringID, ref.Due); !seen[key] {
+			seen[key] = true
+			out[ref.RecurringID] = append(out[ref.RecurringID], spreadPayment{t, ref.Due})
 		}
-		seenDue[key] = true
-		if !r.SpreadOn(ref.Due) || !one.counts(r.ForHistoryOn(ref.Due)) {
-			continue
-		}
-		part, err := one.matchedSpreadOffset(r.ForHistoryOn(ref.Due), ref.Due, t, known.Categories, &catCovers, &hasCatCovers, code, rates)
+	}
+	return out
+}
+
+// paidFromFund adds up what the payments of a bill took from what was put aside for it: what was asked for on the due day of
+// each one, whether it was more or less than that. Of a transfer, which is not in what was spent, it has only what was less.
+func (one billCounter) paidFromFund(r domain.Recurring, fund smoothing.Fund, payments []spreadPayment, posted []domain.Transaction, known Known, start, end time.Time, code string, rates currency.Rates) (total int64, err error) {
+	taken := map[time.Time]bool{}
+	for _, t := range payments {
+		taken[dateutil.CalendarDayUTC(t.due)] = true
+		asked, was, ok, err := fund.Asked(t.due)
 		if err != nil {
 			return 0, err
 		}
-		if part > 0 {
-			if total, err = money.Add(total, part); err != nil {
-				return 0, fmt.Errorf("sum smoothed recurring %q: %w", r.ID, err)
-			}
+		if !ok || !one.counts(was) {
+			continue
 		}
-	}
-	unmatchedDue := 0
-	if end.After(start) {
-		for _, payment := range r.Payments(start, end.Add(-1)) {
-			if !r.SpreadOn(payment.Scheduled) || !one.counts(r.ForHistoryOn(payment.Scheduled)) {
+		if t.IsTransfer() {
+			if !ownsTransactionScope(one.budget, t.Transaction) {
 				continue
 			}
-			key := billmatch.Key(r.ID, payment.Scheduled)
-			if _, ok := known.Matched.ByDue[key]; !ok && !seenDue[key] {
-				unmatchedDue++
+			worth, err := worthIn(t.Transaction, posted, code, rates)
+			if err != nil {
+				return 0, err
 			}
+			asked = max(asked-worth, 0)
+		} else if counts, err := one.spendsOn(was, t.Transaction, known.Categories); err != nil {
+			return 0, err
+		} else if !counts {
+			continue
+		}
+		if total, err = money.Add(total, asked); err != nil {
+			return 0, err
 		}
 	}
-	if unmatchedDue == 0 {
+	open := slices.DeleteFunc(fund.Due(start, end), func(due time.Time) bool {
+		_, was, _, _ := fund.Asked(due)
+		_, matched := known.Matched.ByDue[billmatch.Key(r.ID, due)]
+		return matched || taken[due] || !one.counts(was)
+	})
+	if len(open) == 0 {
 		return total, nil
 	}
-	contributions, err := postedContributionsExcept(one.budget, posted, billForPeriod(r, start, end), start, end, rates, known.Matched.Taken)
+	found, err := postedContributionsExcept(one.budget, posted, r.ForHistoryOn(open[0]), start, end, rates, known.Matched.Taken)
 	if err != nil {
 		return 0, err
 	}
-	if len(contributions) > unmatchedDue {
-		contributions = contributions[:unmatchedDue]
-	}
-	for _, amount := range contributions {
+	for i, amount := range found[:min(len(found), len(open))] {
 		part, err := rates.Convert(amount, code)
-		if err != nil {
-			return 0, fmt.Errorf("convert smoothed recurring %q: %w", r.ID, err)
+		if err == nil && (len(r.History) > 0 || !r.FirstDue.IsZero()) {
+			part.Amount, _, _, err = fund.Asked(open[i])
 		}
-		if total, err = money.Add(total, part.Amount); err != nil {
-			return 0, fmt.Errorf("sum smoothed recurring %q: %w", r.ID, err)
-		}
-	}
-	return total, nil
-}
-
-func (one billCounter) matchedSpreadOffset(r domain.Recurring, due time.Time, t domain.Transaction, categories []domain.Category, catCovers *map[string]bool, hasCatCovers *bool, code string, rates currency.Rates) (int64, error) {
-	amount, ok, err := one.spends(t)
-	if err != nil {
-		return 0, fmt.Errorf("match smoothed recurring %q: %w", r.ID, err)
-	}
-	if !ok || !amount.IsPositive() {
-		return 0, nil
-	}
-	if t.HasSplits() {
-		if !*hasCatCovers {
-			*catCovers = categorytree.DescendantsOfAll(categories, []string{r.CategoryID})
-			*hasCatCovers = true
-		}
-		billBudget := domain.Budget{CategoryID: r.CategoryID, Direction: one.budget.Direction, Scope: one.budget.Scope, OwnerID: one.budget.OwnerID}
-		covers := *catCovers
-		part, inCat, err := ContributionChecked(billBudget, t, func(id string) bool { return covers[id] })
-		if err != nil {
-			return 0, fmt.Errorf("match smoothed recurring %q split: %w", r.ID, err)
-		}
-		if !inCat || !part.IsPositive() {
-			return 0, nil
-		}
-		if part.Currency == amount.Currency && part.Amount < amount.Amount {
-			amount = part
-		}
-	}
-	spent, err := rates.Convert(amount, code)
-	if err != nil {
-		return 0, fmt.Errorf("convert smoothed recurring %q: %w", r.ID, err)
-	}
-	asked, err := r.AmountOn(due).AbsChecked()
-	if err == nil {
-		asked, err = rates.Convert(asked, code)
-	}
-	if err != nil {
-		return 0, fmt.Errorf("convert smoothed recurring %q due amount: %w", r.ID, err)
-	}
-	return min(spent.Amount, asked.Amount), nil
-}
-
-// countsAnyMatchedSpread reports whether any transfer matched to a due day of r inside [start, end)
-// belonged to this budget on its due day.
-func (one billCounter) countsAnyMatchedSpread(r domain.Recurring, posted []domain.Transaction, known Known, start, end time.Time) bool {
-	if len(known.Matched.ByTxn) == 0 {
-		return false
-	}
-	for _, t := range posted {
-		if !t.IsTransfer() || !t.Amount.IsNegative() || !t.CountsInReports() || !dateutil.InRange(t.Date, start, end) {
-			continue
-		}
-		ref, matched := known.Matched.ByTxn[t.ID]
-		if matched && ref.RecurringID == r.ID && one.counts(r.ForHistoryOn(ref.Due)) {
-			return true
-		}
-	}
-	return false
-}
-
-// spreadTransferExcess returns the portion of outgoing transfers matched to due days of spread bill r
-// that exceeds what the bill asked for on those due days. Up to AmountOn(due) is paid from what was put aside.
-func (one billCounter) spreadTransferExcess(r domain.Recurring, posted []domain.Transaction, known Known, start, end time.Time, code string, rates currency.Rates) (int64, error) {
-	if len(known.Matched.ByTxn) == 0 {
-		return 0, nil
-	}
-	var total int64
-	seenDue := map[string]bool{}
-	for _, t := range posted {
-		if !t.IsTransfer() || !t.Amount.IsNegative() || !t.CountsInReports() || !dateutil.InRange(t.Date, start, end) || !ownsTransactionScope(one.budget, t) {
-			continue
-		}
-		ref, matched := known.Matched.ByTxn[t.ID]
-		if !matched || ref.RecurringID != r.ID {
-			continue
-		}
-		if r.HasHistory() && !one.counts(r.ForHistoryOn(ref.Due)) {
-			continue
-		}
-		key := billmatch.Key(r.ID, ref.Due)
-		if seenDue[key] {
-			continue
-		}
-		seenDue[key] = true
-		worth, err := transferWorth(t, posted, code, rates)
 		if err == nil {
-			worth, err = rates.Convert(worth, code)
+			total, err = money.Add(total, part.Amount)
 		}
 		if err != nil {
-			return 0, fmt.Errorf("convert transfer-paid smoothed recurring %q: %w", r.ID, err)
-		}
-		add := worth.Amount
-		if r.SpreadOn(ref.Due) {
-			asked, err := r.AmountOn(ref.Due).AbsChecked()
-			if err == nil {
-				asked, err = rates.Convert(asked, code)
-			}
-			if err != nil {
-				return 0, fmt.Errorf("convert smoothed recurring %q due amount: %w", r.ID, err)
-			}
-			add = max(worth.Amount-asked.Amount, 0)
-		}
-		if add > 0 {
-			if total, err = money.Add(total, add); err != nil {
-				return 0, fmt.Errorf("sum transfer-paid smoothed recurring %q: %w", r.ID, err)
-			}
+			return 0, err
 		}
 	}
 	return total, nil
+}
+
+// worthIn returns what an outgoing transfer is worth in one currency.
+func worthIn(t domain.Transaction, posted []domain.Transaction, code string, rates currency.Rates) (int64, error) {
+	worth, err := transferWorth(t, posted, code, rates)
+	if err == nil {
+		worth, err = rates.Convert(worth, code)
+	}
+	return worth.Amount, err
+}
+
+// spendsOn reports whether what the budget counts of a payment is, at least in part, in the category of the bill.
+func (one billCounter) spendsOn(r domain.Recurring, t domain.Transaction, categories []domain.Category) (bool, error) {
+	amount, ok, err := one.spends(t)
+	if err != nil || !ok || !amount.IsPositive() || !t.HasSplits() {
+		return ok && err == nil && amount.IsPositive(), err
+	}
+	covers := categorytree.DescendantsOfAll(categories, []string{r.CategoryID})
+	inBill := domain.Budget{CategoryID: r.CategoryID, Direction: one.budget.Direction, Scope: one.budget.Scope, OwnerID: one.budget.OwnerID}
+	part, ok, err := ContributionChecked(inBill, t, func(id string) bool { return covers[id] })
+	return ok && err == nil && part.IsPositive(), err
+}
+
+// transfersOfSpread adds up what transfers paid for a bill beyond what was put aside for the due days that they are for.
+func (one billCounter) transfersOfSpread(fund smoothing.Fund, payments []spreadPayment, posted []domain.Transaction, start, end time.Time, code string, rates currency.Rates) (paid, fromFund int64, err error) {
+	for _, t := range payments {
+		if !t.IsTransfer() || !dateutil.InRange(t.Date, start, end) || !ownsTransactionScope(one.budget, t.Transaction) {
+			continue
+		}
+		asked, was, ok, err := fund.Asked(t.due)
+		if err != nil {
+			return 0, 0, err
+		}
+		if !ok {
+			asked = 0
+		}
+		if !one.counts(was) {
+			continue
+		}
+		worth, err := worthIn(t.Transaction, posted, code, rates)
+		if err == nil {
+			paid, err = money.Add(paid, worth)
+		}
+		if err == nil {
+			fromFund, err = money.Add(fromFund, min(worth, asked))
+		}
+		if err != nil {
+			return 0, 0, err
+		}
+	}
+	return paid, fromFund, nil
 }
 
 // ApplySmoothingOffsetChecked takes a bill that was paid from what was set aside out of what a period spent, and
 // preserves the evaluated cap. The bill has to be in Spent. What is left can be below zero, when more money came
-// back in the period than was spent besides the bill. An error means that an amount cannot be held.
+// back in the period than was spent besides the bill, and the offset is below zero when something counts as spent
+// that is no payment of these days. An error means that an amount cannot be held.
 func ApplySmoothingOffsetChecked(st Status, offset int64, nearThreshold float64) (Status, error) {
-	if offset <= 0 {
+	if offset == 0 {
 		return st, nil
 	}
 	adjustment := money.New(offset, st.Spent.Currency)

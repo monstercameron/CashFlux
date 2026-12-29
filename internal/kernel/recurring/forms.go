@@ -49,7 +49,6 @@ func (s service) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
 		if err != nil {
 			return err
 		}
-		item = item.SyncSpread(domain.Recurring{}, tx.Today())
 		if err := paidDebtWith(tx, &item, draft.PaidWith); err != nil {
 			return err
 		}
@@ -87,14 +86,6 @@ func (s service) Edit(ctx context.Context, form Form) (kernel.Receipt, error) {
 		if err != nil {
 			return err
 		}
-		// Preserve cancelled state when syncing spread spans during an edit.
-		marked, err := kernelread.CancelledOn(tx, before)
-		if err != nil {
-			return err
-		}
-		item.CancelledOn = marked
-		item = item.SyncSpread(markedBefore(before, marked), tx.Today())
-		item.CancelledOn = time.Time{}
 		if err := keepPaid(tx, before, item); err != nil {
 			return err
 		}
@@ -235,15 +226,7 @@ func (s service) Pause(ctx context.Context, id string, paused bool) (kernel.Rece
 		if err != nil {
 			return err
 		}
-		marked, err := kernelread.CancelledOn(tx, item)
-		if err != nil {
-			return err
-		}
-		before := markedBefore(item, marked)
 		item.Paused = paused
-		item.CancelledOn = marked
-		item = item.SyncSpread(before, tx.Today())
-		item.CancelledOn = time.Time{}
 		return kernel.Put(tx, kernel.Recurring, item)
 	})
 }
@@ -256,9 +239,4 @@ func (s service) Remove(ctx context.Context, id string) (kernel.Receipt, error) 
 		}
 		return kernelread.RemoveBill(tx, item)
 	})
-}
-
-func markedBefore(item domain.Recurring, cancelledOn time.Time) domain.Recurring {
-	item.CancelledOn = cancelledOn
-	return item
 }

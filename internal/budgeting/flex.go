@@ -145,7 +145,7 @@ func (in FlexInput) openBills(categories flexCategoryIndex) (map[string]int64, e
 		if _, err := in.Rates.Convert(money.Zero(r.Amount.Currency), base); err != nil || owner.class != domain.ClassFixed {
 			continue
 		}
-		r.SmoothIntoBudgets = false // Its row expects the whole bill on its day.
+		r = unspread(r) // Its row expects the whole bill on its day.
 		bills[owner.id] = append(bills[owner.id], r)
 	}
 	var posted []domain.Transaction
@@ -163,6 +163,15 @@ func (in FlexInput) openBills(categories flexCategoryIndex) (map[string]int64, e
 		out[id] = held.Required.Amount
 	}
 	return out, nil
+}
+
+// unspread returns a bill as one that no money was ever put aside for.
+func unspread(r domain.Recurring) domain.Recurring {
+	r.SmoothIntoBudgets, r.FirstDue, r.History = false, time.Time{}, slices.Clone(r.History)
+	for i := range r.History {
+		r.History[i].Spread = false
+	}
+	return r
 }
 
 // everydayPool is the key of the pooled spending in noRates.
@@ -380,6 +389,7 @@ func (in FlexInput) recurringAmounts(categories flexCategoryIndex, noRate noRate
 	// Expected recurring charges per fixed category, and accruals per non-monthly.
 	expectedByCat := map[string]int64{}
 	accrualByCat := map[string]int64{}
+	known := in.known()
 	for _, r := range in.Recurring {
 		if r.CategoryID == "" || !r.Amount.IsNegative() || txnclassify.PaysArchived(r, in.Accounts) {
 			continue
@@ -389,14 +399,14 @@ func (in FlexInput) recurringAmounts(categories flexCategoryIndex, noRate noRate
 		}
 		owner := categories.ownerByCat[r.CategoryID]
 		class := owner.class
-		if !r.Active() && (class != domain.ClassFixed || r.CancelledOn.IsZero()) {
+		if !r.Active() && (class != domain.ClassFixed || r.CancelledOn.IsZero()) && (class != domain.ClassNonMonthly || !r.EverSpread()) {
 			continue
 		}
 		magnitude, err := r.Amount.AbsChecked()
 		if err != nil {
 			return flexRecurringTotals{}, fmt.Errorf("recurring %q amount: %w", r.ID, err)
 		}
-		if class == domain.ClassFlex || class == domain.ClassFixed && len(smoothing.OccurrencesIn(r, in.Start, in.End)) == 0 || class == domain.ClassNonMonthly && !r.Smooths() || magnitude.IsZero() {
+		if class == domain.ClassFlex || class == domain.ClassFixed && len(smoothing.OccurrencesIn(r, in.Start, in.End)) == 0 || class == domain.ClassNonMonthly && !r.EverSpread() || magnitude.IsZero() {
 			continue // It is no part of these days, or its payments count as spending like any other.
 		}
 		_, err = in.Rates.Convert(magnitude, base)
@@ -417,7 +427,11 @@ func (in FlexInput) recurringAmounts(categories flexCategoryIndex, noRate noRate
 				return flexRecurringTotals{}, fmt.Errorf("sum expected recurring for %q: %w", owner.id, err)
 			}
 		case domain.ClassNonMonthly:
-			accrual, err := setAsideForPeriod(r, in.Start, in.End, base, in.Rates)
+			var accrual smoothing.Aside
+			fund, err := known.fundOf(r, in.End, base, in.Rates)
+			if err == nil {
+				accrual, err = fund.In(in.Start, in.End, nil)
+			}
 			if noRate.left(err, owner.id, magnitude.Currency) {
 				continue
 			}

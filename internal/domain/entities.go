@@ -789,10 +789,12 @@ type Recurring struct {
 	Moves []DueMove `json:"moves,omitempty"`
 	// PastAmounts are the values that Amount had before, by the day until which they held. AmountOn applies them.
 	PastAmounts []PastAmount `json:"pastAmounts,omitempty"`
-	// PastCategories are the categories that CategoryID had before, by the day until which they held. CategoryOn applies them.
-	PastCategories []PastCategory `json:"pastCategories,omitempty"`
-	// PastAccounts are the accounts that AccountID had before, by the day until which they held. AccountOn applies them.
-	PastAccounts []PastAccount `json:"pastAccounts,omitempty"`
+	// History is what the bill was before each change that means something for a budget, the oldest first. Versions
+	// has it with what the bill is now, and KeepHistory writes it.
+	History []BillVersion `json:"history,omitempty"`
+	// FirstDue is the first due day that a bill that is spread over months puts money aside for since its last change.
+	// Without one, as for a bill from before there was a history, every month puts the same part aside.
+	FirstDue time.Time `json:"firstDue,omitzero"`
 	// SmoothIntoBudgets opts an annual/quarterly bill into sinking-fund smoothing
 	// (XC3): instead of a single large hit landing in one budget period, the off
 	// periods accrue a virtual monthly set-aside and the landing period is offset so
@@ -802,10 +804,6 @@ type Recurring struct {
 	// recurring is deleted or the flag is cleared. Additive; existing recurrings load
 	// with it off. JSON round-trips; no store migration needed.
 	SmoothIntoBudgets bool `json:"smoothIntoBudgets,omitempty"`
-	// SpreadSpans records the half-open calendar-day ranges [From, Until) during which money was
-	// put aside for this bill. Written by Add, Edit, Pause, Cancel, Uncancel, and Remove. Empty on
-	// older records, which fall back to CreatedAt when Smooths() is true.
-	SpreadSpans []SpreadSpan `json:"spreadSpans,omitempty"`
 	// Paused marks a recurring the household has temporarily suspended: it keeps
 	// its definition and history but is skipped by scheduling, forecasting, and
 	// auto-post while paused (the lineup renders it quietly, "keeps watching").

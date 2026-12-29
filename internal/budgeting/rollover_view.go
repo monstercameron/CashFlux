@@ -132,7 +132,7 @@ func EvaluateRolloverView(b domain.Budget, in ViewInput, covers map[string]bool)
 		if err != nil {
 			return RolloverView{}, fmt.Errorf("rollover smoothing: %w", err)
 		}
-		if offset > 0 {
+		if offset != 0 {
 			spend, err = spend.Sub(money.New(offset, spend.Currency))
 			if err != nil {
 				return RolloverView{}, fmt.Errorf("rollover smoothed spend: %w", err)
@@ -150,7 +150,7 @@ func EvaluateRolloverView(b domain.Budget, in ViewInput, covers map[string]bool)
 			}
 			// What was put aside for later bills has left the budget as well: the period in which such a bill is
 			// paid does not count it as spent.
-			later, err := SetAsideForLater(commitBudget, in.Recurring, in.Accounts, win.ActiveStart, end, b.Limit.Currency, in.Rates)
+			later, err := SetAsideForLater(commitBudget, in.Recurring, known, win.ActiveStart, end, b.Limit.Currency, in.Rates)
 			if err == nil {
 				paidByTransfer, err = paidByTransfer.Add(later)
 			}

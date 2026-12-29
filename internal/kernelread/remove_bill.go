@@ -25,49 +25,15 @@ func RemoveBill(tx *kernel.Tx, item domain.Recurring) error {
 		_, err = kernel.Delete(tx, kernel.Recurring, item.ID)
 		return err
 	}
-	if item, err = HiddenBill(tx, item, tx.Today()); err != nil {
-		return err
-	}
+	item.RemovedOn = tx.Today() // what it was until now goes into its history: see keepHistory of the area of bills
 	return kernel.Put(tx, kernel.Recurring, item)
-}
-
-// HiddenBill returns a bill as it is kept for the months that are over, once somebody has removed it on a day.
-func HiddenBill(r kernel.Reader, item domain.Recurring, day time.Time) (domain.Recurring, error) {
-	cancelledOn, err := CancelledOn(r, item)
-	if err != nil {
-		return item, err
-	}
-	before := item
-	before.CancelledOn, item.CancelledOn, item.RemovedOn = cancelledOn, cancelledOn, day
-	item = item.SyncSpread(before, day)
-	item.CancelledOn = time.Time{} // it is stored on its own, by the name
-	return item, nil
-}
-
-// CancelledOn returns the moment at which somebody said that a stored bill was cancelled, and zero when nobody did.
-func CancelledOn(r kernel.Reader, item domain.Recurring) (time.Time, error) {
-	cancelled, err := kernel.List(r, kernel.Cancellations)
-	if err != nil {
-		return time.Time{}, err
-	}
-	for _, c := range cancelled {
-		if strings.EqualFold(strings.TrimSpace(c.SubName), strings.TrimSpace(item.Label)) {
-			return c.CancelledOn, nil
-		}
-	}
-	return time.Time{}, nil
 }
 
 // hasPast reports whether a bill is still counted in a past month or the running month:
 // it has a matched or booked payment, a transfer to its debt, or money put aside as a spread bill.
 func hasPast(tx *kernel.Tx, item domain.Recurring) (bool, error) {
 	today := tx.Today()
-	for _, span := range item.SpreadSpans {
-		if dateutil.CalendarDayUTC(span.From).Before(today) {
-			return true, nil
-		}
-	}
-	if len(item.SpreadSpans) == 0 && item.Smooths() && (item.CreatedAt.IsZero() || dateutil.CalendarDayUTC(item.CreatedAt).Before(today)) {
+	if item.EverSpread() && (len(item.History) > 0 || item.CreatedAt.IsZero() || dateutil.CalendarDayUTC(item.CreatedAt).Before(today)) {
 		return true, nil
 	}
 	links, err := kernel.List(tx, kernel.TxnLinks)

@@ -26,23 +26,8 @@ func CountsBill(b domain.Budget, bill domain.Recurring, accounts []domain.Accoun
 
 // CountsBillEver reports whether a budget counts a bill now or under any recorded earlier category or account.
 func CountsBillEver(b domain.Budget, bill domain.Recurring, accounts []domain.Account, covers map[string]bool) bool {
-	if CountsBill(b, bill, accounts, covers) {
-		return true
-	}
-	if !bill.HasHistory() {
-		return false
-	}
-	for _, past := range bill.PastCategories {
-		if CountsBill(b, bill.ForHistoryOn(past.Until), accounts, covers) {
-			return true
-		}
-	}
-	for _, past := range bill.PastAccounts {
-		if CountsBill(b, bill.ForHistoryOn(past.Until), accounts, covers) {
-			return true
-		}
-	}
-	return false
+	return CountsBill(b, bill, accounts, covers) ||
+		slices.ContainsFunc(bill.History, func(v domain.BillVersion) bool { return CountsBill(b, bill.As(v), accounts, covers) })
 }
 
 // BudgetsOfBill lists the budgets that count a bill, for every page that names one: those that hold money back for

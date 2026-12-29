@@ -112,11 +112,9 @@ func (v *ViewBudget) spend(eval domain.Budget, d viewDays, in ViewInput) Status 
 		v.fail("calculate smoothed budget spend", err)
 		return st
 	}
-	if offset > 0 {
-		if st, err = ApplySmoothingOffsetChecked(st, offset, DefaultNearThreshold); err != nil {
-			v.fail("offset smoothed budget spend", err)
-			return st
-		}
+	if st, err = ApplySmoothingOffsetChecked(st, offset, DefaultNearThreshold); err != nil {
+		v.fail("offset smoothed budget spend", err)
+		return st
 	}
 	v.Status, v.Valid, v.LandingItems = st, true, items
 	v.Status.Budget = v.Budget
@@ -154,7 +152,7 @@ func (d viewDays) committed(remains money.Money, in ViewInput) (out CommittedRes
 		if err != nil {
 			return out, free, err
 		}
-		later, err := SetAsideForLater(d.budget, in.Recurring, in.Accounts, d.start, d.end, code, in.Rates)
+		later, err := SetAsideForLater(d.budget, in.Recurring, in.known(), d.start, d.end, code, in.Rates)
 		if err != nil {
 			return out, free, err
 		}

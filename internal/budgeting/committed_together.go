@@ -52,25 +52,31 @@ func asOneFrom(budgets []domain.Budget, recurrings []domain.Recurring, accounts 
 	var billsOf []map[string]bool
 	spends, names := spendsAny(budgets), fmt.Sprintf("%+v", budgets)
 	for _, r := range recurrings {
-		then := billForPeriod(r, start, end)
-		first, whose, counted := firstActiveDay(budgets, then, accounts, start, end)
-		if !counted {
-			continue
+		for _, then := range billTimes(r, start, end) {
+			first, whose, counted := firstActiveDay(budgets, then.bill, accounts, start, end)
+			if !counted {
+				continue
+			}
+			at := slices.IndexFunc(out, func(one asOne) bool { return one.first.Equal(first) && one.budget.OwnerID == whose.OwnerID })
+			if at < 0 {
+				ids := map[string]bool{}
+				at, billsOf = len(out), append(billsOf, ids)
+				out = append(out, asOne{billCounter{whose, func(bill domain.Recurring) bool { return ids[billKey(bill)] }, spends, names}, first})
+			}
+			if whose.EffectiveFrom.Before(out[at].budget.EffectiveFrom) {
+				out[at].budget.EffectiveFrom = whose.EffectiveFrom
+			}
+			billsOf[at][billKey(then.bill)] = true
+			out[at].budget.CategoryIDs = append(out[at].budget.CategoryIDs, then.bill.CategoryID)
 		}
-		at := slices.IndexFunc(out, func(one asOne) bool { return one.first.Equal(first) && one.budget.OwnerID == whose.OwnerID })
-		if at < 0 {
-			ids := map[string]bool{}
-			at, billsOf = len(out), append(billsOf, ids)
-			out = append(out, asOne{billCounter{whose, func(bill domain.Recurring) bool { return ids[bill.ID] }, spends, names}, first})
-		}
-		if whose.EffectiveFrom.Before(out[at].budget.EffectiveFrom) {
-			out[at].budget.EffectiveFrom = whose.EffectiveFrom
-		}
-		billsOf[at][r.ID] = true
-		out[at].budget.CategoryIDs = append(out[at].budget.CategoryIDs, then.CategoryID)
 	}
 	slices.SortStableFunc(out, func(a, b asOne) int { return a.first.Compare(b.first) })
 	return out
+}
+
+// billKey names a bill in one category and from one account.
+func billKey(bill domain.Recurring) string {
+	return bill.ID + "\n" + bill.CategoryID + "\n" + bill.AccountID
 }
 
 // firstActiveDay returns the first day in [start, end) on which a budget that counts the bill is active, and whose

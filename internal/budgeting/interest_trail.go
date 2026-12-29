@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/repay"
+	"github.com/monstercameron/CashFlux/internal/smoothing"
 	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
@@ -47,7 +48,11 @@ type openDebt struct {
 }
 
 // trails keeps the trails of a household, so that each is followed once. What they are made of has to stay as it is.
-type trails struct{ byKey map[string]*interestTrail }
+type trails struct {
+	byKey map[string]*interestTrail
+	// funds are what is put aside for the bills that are spread over months.
+	funds map[string]smoothing.Fund
+}
 
 // trailOf returns the trail of a debt in a budget. It knows nothing of the time before a period without Known.Earlier.
 func (one billCounter) trailOf(debt domain.Account, recurrings []domain.Recurring, known Known, byID map[string]domain.Account, code string, rates currency.Rates) (*interestTrail, error) {

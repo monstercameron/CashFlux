@@ -9,7 +9,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
-	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
@@ -65,9 +64,7 @@ func forgetBill(tx *kernel.Tx, g goneRecord) error {
 		return recurring.Forget(tx, map[string]string{g.key.ID: g.name})
 	}
 	year, month, day := g.at.Date()
-	if item, err = kernelread.HiddenBill(tx, item, time.Date(year, month, day, 0, 0, 0, 0, time.UTC)); err != nil {
-		return err
-	}
+	item.RemovedOn = time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
 	return kernel.Put(tx, kernel.Recurring, item)
 }
 

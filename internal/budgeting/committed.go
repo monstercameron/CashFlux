@@ -35,6 +35,9 @@ type CommittedItem struct {
 	// Smoothed is true when this is what the period sets aside for a yearly or quarterly bill,
 	// rather than a directly-expected recurring charge (XC4).
 	Smoothed bool
+	// Freed is true when this was put aside before and is not needed any more, because the bill stopped. Below zero it was
+	// paid in advance, and will not be put aside any more.
+	Freed bool
 }
 
 // CommittedWithRates is the FX-aware committed calculation. Recurring amounts
@@ -66,29 +69,39 @@ func (one billCounter) committed(recurrings []domain.Recurring, posted []domain.
 	}
 	var committedRaw int64
 	var items []CommittedItem
+	add := func(item CommittedItem) (err error) {
+		if !item.Amount.IsPositive() {
+			return nil
+		}
+		if committedRaw, err = money.Add(committedRaw, item.Amount.Amount); err != nil {
+			return fmt.Errorf("sum committed recurring amounts: %w", err)
+		}
+		items = append(items, item)
+		return nil
+	}
 	for _, bill := range bills {
-		if !bill.Active() || txnclassify.PaysArchived(bill.Recurring, known.Accounts) {
+		if bill.spread || !bill.Active() || txnclassify.PaysArchived(bill.Recurring, known.Accounts) {
 			continue // nothing more is asked for, and what was paid is above
 		}
-		var item CommittedItem
-		if bill.Smooths() {
-			item, err = setAsideItem(bill.Recurring, start, end, cur, rates)
-			if err == nil && !item.Amount.IsPositive() {
-				continue
-			}
-		} else {
-			item, err = bill.paid.openItem(bill.Recurring, cur, rates, ask, interest)
+		item, err := bill.paid.openItem(bill.Recurring, cur, rates, ask, interest)
+		if err == nil {
+			err = add(item)
 		}
 		if err != nil {
 			return CommittedResult{}, err
 		}
-		if !bill.Smooths() && !item.Amount.IsPositive() {
+	}
+	for _, r := range recurrings {
+		if !r.EverSpread() || !one.countsEver(r) || txnclassify.PaysArchived(r, known.Accounts) {
 			continue
 		}
-		if committedRaw, err = money.Add(committedRaw, item.Amount.Amount); err != nil {
-			return CommittedResult{}, fmt.Errorf("sum committed recurring amounts: %w", err)
+		part, err := one.setAside(r, known, start, end, cur, rates)
+		if err != nil {
+			return CommittedResult{}, fmt.Errorf("recurring %q set-aside: %w", r.ID, err)
 		}
-		items = append(items, item)
+		if err := add(CommittedItem{RecurringID: r.ID, Label: r.Label, Amount: part, Due: smoothing.NextFrom(r, start), Smoothed: true}); err != nil {
+			return CommittedResult{}, err
+		}
 	}
 	afterTransfer, err := PeriodLeft(remaining, money.New(paidByTransferRaw, cur))
 	if err != nil {
@@ -152,41 +165,17 @@ func StatusLeft(s Status) (money.Money, error) {
 // SetAsideForLater adds up what a budget put aside from start to before end for its bills that are spread
 // over months, in one currency. A period that is over does not have it left: the period in which such a bill
 // is paid does not count it as spent, because it is paid from this.
-func SetAsideForLater(budget domain.Budget, recurrings []domain.Recurring, accounts []domain.Account, start, end time.Time, code string, rates currency.Rates) (money.Money, error) {
-	return counterOf(budget, accounts).setAsideForLater(recurrings, start, end, code, rates)
+func SetAsideForLater(budget domain.Budget, recurrings []domain.Recurring, known Known, start, end time.Time, code string, rates currency.Rates) (money.Money, error) {
+	return counterOf(budget, known.Accounts).setAsideForLater(recurrings, known, start, end, code, rates)
 }
 
-func (one billCounter) setAsideForLater(recurrings []domain.Recurring, start, end time.Time, code string, rates currency.Rates) (money.Money, error) {
-	return one.setAsideForLaterAt(recurrings, start, end, time.Time{}, code, rates)
-}
-
-func (one billCounter) setAsideForLaterAt(recurrings []domain.Recurring, start, end, now time.Time, code string, rates currency.Rates) (money.Money, error) {
+func (one billCounter) setAsideForLater(recurrings []domain.Recurring, known Known, start, end time.Time, code string, rates currency.Rates) (money.Money, error) {
 	total := money.Zero(code)
 	for _, r := range recurrings {
-		if !r.HasSpread() {
+		if !r.EverSpread() || !one.countsEver(r) {
 			continue
 		}
-		if end.After(start) && splitAcrossMonths(r, start, end.AddDate(0, 0, -1)) {
-			for segStart := start; segStart.Before(end); {
-				segEnd := time.Date(segStart.Year(), segStart.Month()+1, 1, 0, 0, 0, 0, time.UTC)
-				if end.Before(segEnd) {
-					segEnd = end
-				}
-				part, err := one.setAsideForLaterAt([]domain.Recurring{r}, segStart, segEnd, now, code, rates)
-				if err == nil {
-					total, err = total.Add(part)
-				}
-				if err != nil {
-					return money.Money{}, err
-				}
-				segStart = segEnd
-			}
-			continue
-		}
-		if !one.counts(billForPeriod(r, start, end)) {
-			continue
-		}
-		part, err := setAsideForPeriodAt(r, start, end, now, code, rates)
+		part, err := one.setAside(r, known, start, end, code, rates)
 		if err == nil {
 			total, err = total.Add(part)
 		}
@@ -197,84 +186,15 @@ func (one billCounter) setAsideForLaterAt(recurrings []domain.Recurring, start, 
 	return total, nil
 }
 
-// spreadCheckDay returns the day that decides whether a spread bill puts aside for [start, end):
-// today for the running period, otherwise the last day of the period.
-func spreadCheckDay(start, end, now time.Time) time.Time {
-	if !now.IsZero() && !now.Before(start) && now.Before(end) {
-		return dateutil.CalendarDayUTC(now)
+// setAside is what the days from start to before end put aside for a bill, also when it lands in them: it is paid from
+// what was set aside, and they put their own part aside like all others.
+func (one billCounter) setAside(r domain.Recurring, known Known, start, end time.Time, code string, rates currency.Rates) (money.Money, error) {
+	fund, err := known.fundOf(r, end, code, rates)
+	if err != nil {
+		return money.Money{}, err
 	}
-	return end.AddDate(0, 0, -1)
-}
-
-// setAsideForPeriod returns what a spread bill puts aside in [start, end) using the amount that held
-// during those days (PastAmounts / AmountOn). A multi-month window whose price changed across months
-// sums calendar month by calendar month so earlier months keep their own price.
-func setAsideForPeriod(r domain.Recurring, start, end time.Time, code string, rates currency.Rates) (money.Money, error) {
-	return setAsideForPeriodAt(r, start, end, time.Time{}, code, rates)
-}
-
-func setAsideForPeriodAt(r domain.Recurring, start, end, now time.Time, code string, rates currency.Rates) (money.Money, error) {
-	if !end.After(start) {
-		return money.Zero(code), nil
-	}
-	if !r.SpreadOn(spreadCheckDay(start, end, now)) {
-		return money.Zero(code), nil
-	}
-	last := end.AddDate(0, 0, -1)
-	if !splitAcrossMonths(r, start, last) {
-		whole, err := r.AmountOn(last).AbsChecked()
-		if err == nil {
-			whole, err = rates.Convert(whole, code)
-		}
-		if err != nil {
-			return money.Money{}, err
-		}
-		began, firstDue := r.SpreadFirstCycle()
-		return smoothing.FirstCycle(whole, r.Cadence, began, firstDue, start, end)
-	}
-	total := money.Zero(code)
-	for segStart := start; segStart.Before(end); {
-		segEnd := time.Date(segStart.Year(), segStart.Month()+1, 1, 0, 0, 0, 0, time.UTC)
-		if end.Before(segEnd) {
-			segEnd = end
-		}
-		part, err := setAsideForPeriodAt(r, segStart, segEnd, now, code, rates)
-		if err == nil {
-			total, err = total.Add(part)
-		}
-		if err != nil {
-			return money.Money{}, err
-		}
-		segStart = segEnd
-	}
-	return total, nil
-}
-
-func splitAcrossMonths(r domain.Recurring, start, last time.Time) bool {
-	if start.Year() == last.Year() && start.Month() == last.Month() {
-		return false
-	}
-	sDay, lDay := dateutil.CalendarDayUTC(start), dateutil.CalendarDayUTC(last)
-	inRange := func(t time.Time) bool {
-		until := dateutil.CalendarDayUTC(t)
-		return !until.Before(sDay) && until.Before(lDay)
-	}
-	for _, past := range r.PastAmounts {
-		if inRange(past.Until) {
-			return true
-		}
-	}
-	for _, past := range r.PastCategories {
-		if inRange(past.Until) {
-			return true
-		}
-	}
-	for _, past := range r.PastAccounts {
-		if inRange(past.Until) {
-			return true
-		}
-	}
-	return false
+	part, err := fund.In(start, end, one.counts)
+	return money.New(part.Amount, code), err
 }
 
 // PaidByTransferWithAccounts sums recurring bills of budget in [start, end)
@@ -312,16 +232,6 @@ func transferred(bills []countedBill, code string) (total int64, items []Committ
 		items = append(items, bill.paid.item(bill.Recurring, code))
 	}
 	return total, items, nil
-}
-
-// setAsideItem is what the days from start to before end put aside for a bill that is spread over months, also when it lands
-// in them: it is paid from what was set aside, and they put their own part aside like all others.
-func setAsideItem(r domain.Recurring, start, end time.Time, code string, rates currency.Rates) (CommittedItem, error) {
-	part, err := setAsideForPeriod(r, start, end, code, rates)
-	if err != nil {
-		return CommittedItem{}, fmt.Errorf("recurring %q set-aside: %w", r.ID, err)
-	}
-	return CommittedItem{RecurringID: r.ID, Label: r.Label, Amount: part, Due: smoothing.NextFrom(r, start), Smoothed: true}, nil
 }
 
 // PartitionCommitted splits remaining money into the meter's committed segment,

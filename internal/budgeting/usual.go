@@ -59,7 +59,7 @@ func UsualSpend(budget domain.Budget, all NettedLedger, in QuickFillInput) (mone
 			return money.Money{}, err
 		}
 		if len(spends) == 0 && !budget.IsSaving() {
-			later, err := SetAsideForLater(commitBudget, in.Recurring, in.Accounts, start, end, limit.Currency, in.Rates)
+			later, err := SetAsideForLater(commitBudget, in.Recurring, in.known(), start, end, limit.Currency, in.Rates)
 			if err != nil {
 				return money.Money{}, err
 			}

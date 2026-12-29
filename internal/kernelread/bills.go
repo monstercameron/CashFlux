@@ -222,7 +222,7 @@ func SpreadMatches(r kernel.Reader, links []domain.TxnLink, items []domain.Recur
 	out := bills.MatchesOf(links)
 	var smooth map[string]bool
 	for _, item := range items {
-		if item.Smooths() {
+		if item.EverSpread() {
 			if smooth == nil {
 				smooth = make(map[string]bool)
 			}

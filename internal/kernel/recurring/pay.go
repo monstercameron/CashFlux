@@ -273,7 +273,10 @@ func (s service) Skip(ctx context.Context, itemID string, due time.Time) (kernel
 		if err := kernel.SetValue(tx, kernel.Values, bills.PaidKey, raw); err != nil {
 			return err
 		}
-		return match(tx) // as in MarkAllPaid
+		if err := match(tx); err != nil { // as in MarkAllPaid
+			return err
+		}
+		return keepHistoryOf(tx, item.ID)
 	})
 }
 

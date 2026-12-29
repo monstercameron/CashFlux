@@ -196,23 +196,24 @@ func (v *ViewBudget) fail(operation string, err error) {
 // It counts all the days it is given: the caller passes CountedUntil as the end.
 func PostedRecurring(budget domain.Budget, recurrings []domain.Recurring, posted []domain.Transaction, start, end time.Time, targetCurrency string, rates currency.Rates) (money.Money, error) {
 	total := money.Zero(targetCurrency)
-	for _, recurring := range recurrings {
-		recurring = billForPeriod(recurring, start, end)
-		if !recurring.Amount.IsNegative() || recurring.CategoryID == "" || !budget.TracksCategory(recurring.CategoryID) || recurring.Smooths() {
-			continue
-		}
-		contributions, err := postedContributions(budget, posted, recurring, start, end, rates)
-		if err != nil {
-			return money.Money{}, err
-		}
-		for _, contribution := range contributions {
-			converted, err := rates.Convert(contribution, targetCurrency)
-			if err != nil {
-				return money.Money{}, fmt.Errorf("convert posted recurring %q: %w", recurring.ID, err)
+	for _, r := range recurrings {
+		for _, then := range billTimes(r, start, end) {
+			bill := then.bill
+			if then.spread || !bill.Amount.IsNegative() || bill.CategoryID == "" || !budget.TracksCategory(bill.CategoryID) {
+				continue
 			}
-			total, err = total.Add(converted)
+			contributions, err := postedContributions(budget, posted, bill, then.start, then.end, rates)
 			if err != nil {
-				return money.Money{}, fmt.Errorf("sum posted recurring spend: %w", err)
+				return money.Money{}, err
+			}
+			for _, contribution := range contributions {
+				converted, err := rates.Convert(contribution, targetCurrency)
+				if err != nil {
+					return money.Money{}, fmt.Errorf("convert posted recurring %q: %w", bill.ID, err)
+				}
+				if total, err = total.Add(converted); err != nil {
+					return money.Money{}, fmt.Errorf("sum posted recurring spend: %w", err)
+				}
 			}
 		}
 	}
@@ -271,7 +272,7 @@ func (s *Status) addGone(budget domain.Budget, in ViewInput, posted []domain.Tra
 	}
 	code := s.Remaining.Currency
 	if s.Committed.PaidByTransfer, err = PaidByTransferWithAccounts(budget, in.Recurring, posted, in.known(), start, end, code, in.Rates); err == nil {
-		s.Committed.SetAside, err = SetAsideForLater(budget, in.Recurring, in.Accounts, start, end, code, in.Rates)
+		s.Committed.SetAside, err = SetAsideForLater(budget, in.Recurring, in.known(), start, end, code, in.Rates)
 	}
 	return err
 }

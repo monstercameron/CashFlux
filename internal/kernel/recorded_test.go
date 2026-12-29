@@ -277,8 +277,8 @@ var loosePointers = map[string]string{
 	"balance_snapshots.debtMark.id":              "its own id",
 	"accounts.saidBalances.knownTxnIds":          "says what was in a balance already, also when that is gone",
 	"earmarks.knownTxnIds":                       "says what was there already, also when that is gone",
-	"recurring.pastCategories.categoryId":        "says where it was filed then, also when that is gone",
-	"recurring.pastAccounts.accountId":           "says what paid it then, also when that is gone",
+	"recurring.history.categoryId":               "says where it was filed then, also when that is gone",
+	"recurring.history.accountId":                "says what paid it then, also when that is gone",
 }
 
 var isID = regexp.MustCompile(`(ID|IDs|Id|Ids)$|^id$`)

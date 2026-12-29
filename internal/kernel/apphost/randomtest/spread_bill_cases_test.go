@@ -75,11 +75,12 @@ func wantMonth(t *testing.T, api budgets.API, title string, month time.Month, sp
 
 func TestSpreadBillPaidForAnotherAmount(t *testing.T) {
 	// Under first-year catch-up (Part D), $600 added Jan 2 due Feb 28 puts aside $300 in Jan and
-	// $300 in Feb (total $600), then $50/month from March on.
+	// $300 in Feb (total $600), then $50/month from March on. What is paid less is free again: with $500 February
+	// counts 300 - 100, so that both months count what was paid.
 	for _, c := range []struct {
 		name              string
 		paid, spent, left int64
-	}{{"dearer", 64000, 4000, -4000}, {"a little dearer", 60300, 300, -300}, {"cheaper", 50000, 0, 0}} {
+	}{{"dearer", 64000, 4000, -4000}, {"a little dearer", 60300, 300, -300}, {"cheaper", 50000, -10000, 10000}} {
 		t.Run(c.name, func(t *testing.T) {
 			f, api, bills := spreadHouse(t, in2026(time.January, 2))
 			addSpread(t, bills, 60000, in2026(time.February, 28))
@@ -122,9 +123,11 @@ func TestSpreadBillPaidInAnotherMonth(t *testing.T) {
 
 func TestSpreadBillChangesNoMonthThatIsOver(t *testing.T) {
 	for _, c := range []struct {
-		name      string
-		change    func(t *testing.T, bills recurring.API) error
-		wantBills int64
+		name   string
+		change func(t *testing.T, bills recurring.API) error
+		// wantBills is what April puts aside, and wantSpent what it spends: the $50.00 of March are free again when nothing
+		// more is put aside.
+		wantBills, wantSpent int64
 	}{
 		{"another price", func(t *testing.T, bills recurring.API) error {
 			form, err := bills.Form(t.Context(), "ins")
@@ -134,19 +137,19 @@ func TestSpreadBillChangesNoMonthThatIsOver(t *testing.T) {
 			form.Amount = usd(-120000)
 			_, err = bills.Edit(t.Context(), form)
 			return err
-		}, 10000},
+		}, 10455, 0}, // $1,200.00 less the $50.00 of March, over the 11 months from April to February
 		{"paused", func(t *testing.T, bills recurring.API) error {
 			_, err := bills.Pause(t.Context(), "ins", true)
 			return err
-		}, 0},
+		}, 0, -5000},
 		{"cancelled", func(t *testing.T, bills recurring.API) error {
 			_, err := bills.Cancel(t.Context(), "Insurance")
 			return err
-		}, 0},
+		}, 0, -5000},
 		{"removed", func(t *testing.T, bills recurring.API) error {
 			_, err := bills.Remove(t.Context(), "ins")
 			return err
-		}, 0},
+		}, 0, -5000},
 		{"switched off", func(t *testing.T, bills recurring.API) error {
 			form, err := bills.Form(t.Context(), "ins")
 			if err != nil {
@@ -155,7 +158,7 @@ func TestSpreadBillChangesNoMonthThatIsOver(t *testing.T) {
 			form.SetAside = false
 			_, err = bills.Edit(t.Context(), form)
 			return err
-		}, 0},
+		}, 0, -5000},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f, api, bills := spreadHouse(t, in2026(time.January, 2))
@@ -176,9 +179,9 @@ func TestSpreadBillChangesNoMonthThatIsOver(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if line := page.Budgets[0]; line.Spent != usd(0) || line.SetAside != usd(0) || line.BillsDue.Amount != usd(c.wantBills) || line.Free != usd(30000-c.wantBills) {
-				t.Errorf("%s, April: spent %v, aside %v, billsDue %v, free %v; want 0, 0, %d, %d",
-					c.name, line.Spent, line.SetAside, line.BillsDue.Amount, line.Free, c.wantBills, 30000-c.wantBills)
+			if line := page.Budgets[0]; line.Spent != usd(c.wantSpent) || line.SetAside != usd(0) || line.BillsDue.Amount != usd(c.wantBills) || line.Free != usd(30000-c.wantBills-c.wantSpent) {
+				t.Errorf("%s, April: spent %v, aside %v, billsDue %v, free %v; want %d, 0, %d, %d",
+					c.name, line.Spent, line.SetAside, line.BillsDue.Amount, line.Free, c.wantSpent, c.wantBills, 30000-c.wantBills-c.wantSpent)
 			}
 			if c.name == "another price" {
 				yr, err := api.Year(t.Context(), 2026, "")
@@ -191,8 +194,12 @@ func TestSpreadBillChangesNoMonthThatIsOver(t *testing.T) {
 					}
 				}
 				for m := yr.Ahead; m < 12; m++ {
-					if got := yr.Months[m].Expected; got != usd(10000) {
-						t.Errorf("year month %d: expected %v, want $100.00", m+1, got)
+					want := int64(10455) // until the odd cents of $1,150.00 are used up
+					if m >= 9 {
+						want = 10454
+					}
+					if got := yr.Months[m].Expected; got != usd(want) {
+						t.Errorf("year month %d: expected %v, want %d", m+1, got, want)
 					}
 				}
 			}
@@ -299,7 +306,8 @@ func TestSpreadBillEdgeCases(t *testing.T) {
 		})
 		kerneltest.Seed(t, f, kernel.TxnLinks, domain.BillLink("ins", in2026(time.February, 28), "split", in2026(time.February, 28)))
 		f.Clock.Set(in2026(time.March, 10).Add(12 * time.Hour))
-		wantMonth(t, api, "split home", time.February, 0, 30000, 0)
+		// Home put $600.00 aside and paid $400.00, so $200.00 are free again. Both budgets count the $700.00 that were paid.
+		wantMonth(t, api, "split home", time.February, -20000, 30000, 20000)
 		feb, err := api.Page(t.Context(), budgets.View{From: in2026(time.February, 1), To: in2026(time.February, 28)})
 		if err != nil {
 			t.Fatal(err)
@@ -311,7 +319,7 @@ func TestSpreadBillEdgeCases(t *testing.T) {
 				t.Errorf("food spent %v, want $300.00", l.Spent)
 			}
 		}
-		// Total opening left for March agrees with home ($250) + food (-$100) = $150 (note first $1 in food on Jan 1 is in Jan).
+		// Total opening left for March agrees with home ($200) + food (-$100) = $100 (note first $1 in food on Jan 1 is in Jan).
 		signedOpening := feb.Opening.Amount.Amount.Amount
 		if feb.Opening.Case == budgets.PastOver {
 			signedOpening = -signedOpening

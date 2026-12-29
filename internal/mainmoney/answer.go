@@ -156,6 +156,12 @@ func (a Answer) Bill(r domain.Recurring, units currency.Units) (domain.Recurring
 			return r, err
 		}
 	}
+	r.History = slices.Clone(r.History)
+	for i := range r.History {
+		if err := a.money(units, assumed, &r.History[i].Amount); err != nil {
+			return r, err
+		}
+	}
 	return r, a.money(units, assumed, &r.Amount)
 }
 
