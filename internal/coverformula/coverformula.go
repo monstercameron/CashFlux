@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/customfields"
@@ -29,11 +30,13 @@ import (
 type Context struct {
 	Base map[string]float64
 	// Calls turns the names in a saved formula, which belong to one record for good, into those of Base.
-	Calls          figures.Calls
-	Txns           budgeting.NettedLedger
-	Accounts       []domain.Account
-	Rates          currency.Rates
-	Now            time.Time
+	Calls    figures.Calls
+	Txns     budgeting.NettedLedger
+	Accounts []domain.Account
+	Rates    currency.Rates
+	Now      time.Time
+	// Anchor is a day of the periods that the formulas are about. Without it they are those of Now.
+	Anchor         time.Time
 	WeekStart      time.Weekday
 	PayCycleAnchor time.Time
 	Defs           []customfields.Def
@@ -46,14 +49,20 @@ type Context struct {
 	StillDue budgeting.StillDue
 	// Given says what every transfer to a debt paid, for the same.
 	Given budgeting.Given
+	// Matched says which due date of a bill a payment belongs to, for the same.
+	Matched bills.Matches
 }
 
 // ViewInput returns the shared budget evaluator inputs for formulas and covers.
 func (c Context) ViewInput() budgeting.ViewInput {
+	anchor := c.Anchor
+	if anchor.IsZero() {
+		anchor = c.Now
+	}
 	return budgeting.ViewInput{Ledger: &c.Txns, Transactions: c.Txns, Accounts: c.Accounts,
 		Categories: c.Categories, Recurring: c.Recurring, Rates: c.Rates, Base: c.Rates.Base,
-		PoolRollover: c.PoolRollover, HouseholdMethod: c.HouseholdMethod, StillDue: c.StillDue, Given: c.Given,
-		Period: budgeting.ViewPeriod{Anchor: c.Now, Now: c.Now, WeekStart: c.WeekStart, PayCycleAnchor: c.PayCycleAnchor}}
+		PoolRollover: c.PoolRollover, HouseholdMethod: c.HouseholdMethod, StillDue: c.StillDue, Given: c.Given, Matched: c.Matched,
+		Period: budgeting.ViewPeriod{Anchor: anchor, Now: c.Now, WeekStart: c.WeekStart, PayCycleAnchor: c.PayCycleAnchor}}
 }
 
 // EvalInBudget evaluates expr in b's context and returns the numeric result in MAJOR

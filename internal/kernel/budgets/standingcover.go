@@ -81,6 +81,9 @@ func (s service) standingCover(tx *kernel.Tx, id string, history func() ([]audit
 	if err != nil {
 		return err
 	}
+	if in.now.Before(today.now) { // the period is over, so what it put aside for bills is gone too
+		formulas.Anchor, formulas.Now = in.now, today.start(b)
+	}
 	budgets, err := kernelread.LiveBudgets(tx)
 	if err != nil {
 		return err

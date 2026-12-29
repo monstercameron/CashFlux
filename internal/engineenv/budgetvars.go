@@ -121,9 +121,13 @@ func addRemainingDiscretionary(out map[string]float64, d Data, major func(int64)
 
 // BudgetInput returns what evaluating a budget the way the page Budgets does needs.
 func (d Data) BudgetInput() budgeting.ViewInput {
+	recurring := d.BudgetBills
+	if recurring == nil {
+		recurring = d.Recurring
+	}
 	return budgeting.ViewInput{
-		Ledger: &d.Ledger, Transactions: d.Transactions, Accounts: d.Accounts, Categories: d.Categories, Recurring: d.Recurring,
-		Rates: d.Rates, Base: d.Rates.Base, PoolRollover: d.PoolRollover, HouseholdMethod: d.HouseholdMethod, Everyday: d.Everyday, Given: d.Given,
+		Ledger: &d.Ledger, Transactions: d.Transactions, Accounts: d.Accounts, Categories: d.Categories, Recurring: recurring,
+		Rates: d.Rates, Base: d.Rates.Base, PoolRollover: d.PoolRollover, HouseholdMethod: d.HouseholdMethod, Everyday: d.Everyday, Given: d.Given, Matched: d.Matched,
 		Period: budgeting.ViewPeriod{Anchor: d.Now, Now: d.Now.Add(12 * time.Hour), WeekStart: d.WeekStart, PayCycleAnchor: d.PayCycleAnchor},
 	}
 }

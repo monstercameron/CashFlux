@@ -16,27 +16,14 @@ import (
 	"github.com/monstercameron/CashFlux/internal/smoothing"
 )
 
-// SmoothingLandingItemsWithRates returns checked landing offsets in the
-// budget's currency: what it counted of bills that are spread over months and that it puts money aside for. A
-// payment of one that is somebody else's was not put aside here, so it counts as spent. Missing FX and overflow remain visible to the caller.
-// It counts all the days it is given: the caller passes CountedUntil as the end.
-func SmoothingLandingItemsWithRates(budget domain.Budget, recurrings []domain.Recurring, posted []domain.Transaction, accounts []domain.Account, start, end time.Time, rates currency.Rates) (int64, []CommittedItem, error) {
-	return counterOf(budget, accounts).landing(recurrings, posted, Known{Accounts: accounts}, start, end, rates)
-}
-
-// SmoothingLandingItemsWithKnown is SmoothingLandingItemsWithRates with known bill matches and categories. A payment for a
-// due day is offset in its own period by what the bill asked for on that day, whichever day and amount it has: what it is
+// SmoothingLandingItemsWithKnown returns what a budget counted of bills that are spread over months and that it puts money
+// aside for, in its currency, so that they are not spent twice. It counts all the days it is given: the caller passes
+// CountedUntil as the end. A payment of a bill that is somebody else's was not put aside here, so it counts as spent.
+// Missing FX and overflow remain visible to the caller. A payment for a due day is offset in its own period by what the bill asked for on that day, whichever day and amount it has: what it is
 // more is spent, and what it is less is free again. What became free because a bill stopped is in it too, see CommittedItem.Freed.
 // The sum is below zero when more was paid in advance than will be put aside.
 func SmoothingLandingItemsWithKnown(budget domain.Budget, recurrings []domain.Recurring, posted []domain.Transaction, known Known, start, end time.Time, rates currency.Rates) (int64, []CommittedItem, error) {
 	return counterOf(budget, known.Accounts).landing(recurrings, posted, known, start, end, rates)
-}
-
-// SmoothingLandingTogether is SmoothingLandingItemsWithRates for several budgets looked at as one, in one
-// currency. The CategoryIDs of a budget are all it tracks, and posted is what at least one of them counts.
-func SmoothingLandingTogether(budgets []domain.Budget, recurrings []domain.Recurring, posted []domain.Transaction, accounts []domain.Account, start, end time.Time, code string, rates currency.Rates) (int64, error) {
-	total, _, err := counterOfAny(budgets, accounts, code).landing(recurrings, posted, Known{Accounts: accounts}, start, end, rates)
-	return total, err
 }
 
 func (one billCounter) landing(recurrings []domain.Recurring, posted []domain.Transaction, known Known, start, end time.Time, rates currency.Rates) (total int64, items []CommittedItem, err error) {

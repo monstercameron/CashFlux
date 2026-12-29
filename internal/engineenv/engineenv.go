@@ -91,9 +91,13 @@ type Data struct {
 	// Everyday is what the flex method allows month by month.
 	Everyday budgeting.FlexPlan
 	// Given says what every transfer to a debt paid, so that budgets here count each bill once, as on their page.
-	Given      budgeting.Given
-	CustomDefs []customfields.Def
-	Molecules  []domain.Molecule
+	Given budgeting.Given
+	// Matched says which due date of a bill a payment belongs to, and BudgetBills are the bills with those that somebody
+	// removed, which only months that are over have. Both are for budgets alone, and without BudgetBills it is Recurring.
+	Matched     bills.Matches
+	BudgetBills []domain.Recurring
+	CustomDefs  []customfields.Def
+	Molecules   []domain.Molecule
 	// Pools are user-defined groups of accounts (see the investments page); each becomes a
 	// pool_<slug>_value engine variable so a group's combined value is usable in formulas.
 	Pools []PoolDef

@@ -115,6 +115,12 @@ func RecordsWithOwn(r kernel.Reader, now time.Time) (figures.Records, map[string
 	data.Groups = groupsOf(groups)
 	data.Events = eventsOf(events, func(id string) []string { return tagged(out.Links, id) })
 	data.Links = out.Links
+	if data.BudgetBills, err = RecurringWithRemoved(r); err != nil {
+		return out, nil, nil, err
+	}
+	if data.Matched, err = SpreadMatches(r, out.Links, data.BudgetBills); err != nil {
+		return out, nil, nil, err
+	}
 	data.Ledger = budgeting.WithAccountOwners(budgeting.NewNettedLedgerAsOf(data.Transactions, now, out.Links), data.Accounts)
 	out.Data = data
 	if err := kernel.Turn(r); err != nil {

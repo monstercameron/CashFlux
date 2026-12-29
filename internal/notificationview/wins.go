@@ -5,6 +5,7 @@ package notificationview
 import (
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -27,7 +28,7 @@ type WinsInput struct {
 	ReachedGoalsSet bool
 	Budgets         []domain.Budget
 	BudgetLedger    budgeting.NettedLedger
-	// Categories, Recurring, PoolRollover, HouseholdMethod, Everyday, Given and PayCycleAnchor let last month's budgets be
+	// Categories, Recurring, PoolRollover, HouseholdMethod, Everyday, Given, Matched and PayCycleAnchor let last month's budgets be
 	// judged as the Budgets page judges them.
 	Categories      []domain.Category
 	Recurring       []domain.Recurring
@@ -35,6 +36,7 @@ type WinsInput struct {
 	HouseholdMethod budgeting.Methodology
 	Everyday        budgeting.FlexPlan
 	Given           budgeting.Given
+	Matched         bills.Matches
 	PayCycleAnchor  time.Time
 	Rates           currency.Rates
 	Now             time.Time
@@ -76,7 +78,7 @@ func PrepareWins(in WinsInput) milestones.Input {
 	start, end := budgeting.PeriodRange(domain.PeriodMonthly, lastMonth, in.WeekStart)
 	kept := keptMonthlyBudgetWins(in.Budgets, budgeting.ViewInput{
 		Ledger: &in.BudgetLedger, Transactions: in.BudgetLedger, Accounts: in.Accounts, Categories: in.Categories, Recurring: in.Recurring,
-		Rates: in.Rates, Base: in.Rates.Base, PoolRollover: in.PoolRollover, HouseholdMethod: in.HouseholdMethod, Everyday: in.Everyday, Given: in.Given,
+		Rates: in.Rates, Base: in.Rates.Base, PoolRollover: in.PoolRollover, HouseholdMethod: in.HouseholdMethod, Everyday: in.Everyday, Given: in.Given, Matched: in.Matched,
 		Period: budgeting.ViewPeriod{Anchor: start, Now: in.Now, WeekStart: in.WeekStart, PayCycleAnchor: in.PayCycleAnchor},
 	}, start, end)
 	streakTxns := in.Transactions

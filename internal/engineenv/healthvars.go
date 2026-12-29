@@ -78,14 +78,9 @@ func healthRecords(d *Data) healthscore.Records {
 		d.Rates.Base = "USD"
 	}
 	netted := d.budgetLedger()
-	return healthscore.Records{
-		Accounts: d.Accounts, Budgets: d.Budgets,
-		View: budgeting.ViewInput{
-			Ledger: &netted, Transactions: d.Transactions, Accounts: d.Accounts, Categories: d.Categories, Recurring: d.Recurring,
-			Rates: d.Rates, Base: d.Rates.Base, PoolRollover: d.PoolRollover, HouseholdMethod: d.HouseholdMethod, Everyday: d.Everyday, Given: d.Given,
-			Period: budgeting.ViewPeriod{WeekStart: d.WeekStart, PayCycleAnchor: d.PayCycleAnchor},
-		},
-	}
+	view := d.BudgetInput()
+	view.Ledger, view.Period = &netted, budgeting.ViewPeriod{WeekStart: d.WeekStart, PayCycleAnchor: d.PayCycleAnchor}
+	return healthscore.Records{Accounts: d.Accounts, Budgets: d.Budgets, View: view}
 }
 
 // TypicalVarNames are the figures of an average month.
