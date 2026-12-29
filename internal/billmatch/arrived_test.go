@@ -38,15 +38,6 @@ func TestArrivedFindsPay(t *testing.T) {
 		"money that went out":              {both, []Txn{in("a", 4, -2150_00)}, nil},
 		"one payment for two jobs":         {[]Occurrence{pay("job", 4), pay("other", 4)}, []Txn{in("a", 4, 2150_00)}, map[string]string{first: "a"}},
 		"one that only fits the other job": {[]Occurrence{pay("job", 4), {RecurringID: "side", DueDate: d(2026, time.December, 5), Payee: "Side", AmountMinor: 2150_00, Currency: "USD"}}, []Txn{in("a", 4, 2150_00), with(in("b", 6, 100_00), func(t *Txn) { t.Payee = "Paycheck" })}, map[string]string{first: "b", "side|2026-12-05": "a"}},
-		"refused on one date stays off all dates of same income": {
-			[]Occurrence{
-				{RecurringID: "weekly", DueDate: d(2026, time.December, 10), Payee: "Pay", AmountMinor: 2150_00, Currency: "USD", NotTxnIDs: []string{"a"}},
-				{RecurringID: "weekly", DueDate: d(2026, time.December, 17), Payee: "Pay", AmountMinor: 2150_00, Currency: "USD"},
-				{RecurringID: "other", DueDate: d(2026, time.December, 17), Payee: "Pay", AmountMinor: 2150_00, Currency: "USD"},
-			},
-			[]Txn{with(in("a", 13, 2150_00), func(t *Txn) { t.Payee = "Pay" })},
-			map[string]string{"other|2026-12-17": "a"},
-		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := Arrived(c.incomes, c.txns); !maps.Equal(got, c.want) {

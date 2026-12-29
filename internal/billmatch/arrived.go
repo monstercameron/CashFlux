@@ -23,10 +23,9 @@ func Arrived(incomes []Occurrence, txns []Txn) map[string]string {
 	})
 	txns = slices.Clone(txns)
 	slices.SortStableFunc(txns, func(a, b Txn) int { return cmp.Or(day(a.Date).Compare(day(b.Date)), cmp.Compare(a.ID, b.ID)) })
-	refused := refusedFor(incomes)
 	of := make(map[int]int) // which occurrence has a transaction
 	for i := range incomes {
-		give(incomes, txns, refused, of, i, map[int]bool{})
+		give(incomes, txns, of, i, map[int]bool{})
 	}
 	out := make(map[string]string, len(of))
 	for t, i := range of {
@@ -36,14 +35,14 @@ func Arrived(incomes []Occurrence, txns []Txn) map[string]string {
 }
 
 // give finds a transaction for an occurrence. When another one has it already and can take a different one, it does.
-func give(incomes []Occurrence, txns []Txn, refused map[string]map[string]bool, of map[int]int, i int, asked map[int]bool) bool {
+func give(incomes []Occurrence, txns []Txn, of map[int]int, i int, asked map[int]bool) bool {
 	first, _ := slices.BinarySearchFunc(txns, day(incomes[i].day()).AddDate(0, 0, -DateWindowDays), func(t Txn, from time.Time) int { return day(t.Date).Compare(from) })
 	for t := first; t < len(txns) && !day(txns[t].Date).After(day(incomes[i].day()).AddDate(0, 0, DateWindowDays)); t++ {
-		if asked[t] || refused[incomes[i].RecurringID][txns[t].ID] || !isPay(incomes[i], txns[t]) {
+		if asked[t] || !isPay(incomes[i], txns[t]) {
 			continue
 		}
 		asked[t] = true
-		if other, taken := of[t]; !taken || give(incomes, txns, refused, of, other, asked) {
+		if other, taken := of[t]; !taken || give(incomes, txns, of, other, asked) {
 			of[t] = i
 			return true
 		}
@@ -53,7 +52,7 @@ func give(incomes []Occurrence, txns []Txn, refused map[string]map[string]bool, 
 
 // isPay reports whether money that came in can be the pay of an income, whatever its day.
 func isPay(income Occurrence, t Txn) bool {
-	if t.AmountMinor <= 0 || income.AmountMinor <= 0 || slices.Contains(income.NotTxnIDs, t.ID) {
+	if t.AmountMinor <= 0 || income.AmountMinor <= 0 {
 		return false
 	}
 	if payeeMatch(income.Payee, t.Payee) {
