@@ -11,8 +11,8 @@ States: waiting, open (with the number of the pass), closed (with the commit who
 |---|---|---|---|
 | 1 | Accounts | `/accounts` | nothing open; the final checks on GitHub run together with those of Transactions (29 December 2026) |
 | 2 | Transactions | `/transactions` | nothing open after 4 passes (48, 41, 14 and 6 faults); the final checks on GitHub run (29 December 2026) |
-| 3 | Budgets | `/budgets` | open, pass 1 (29 December 2026) |
-| 4 | Categories | `/categories` | waiting |
+| 3 | Budgets | `/budgets` | open, pass 2; last repairs of pass 1 run: yearly bills, removed bills and budgets (29 December 2026) |
+| 4 | Categories | `/categories` | open, pass 1, only looking until Budgets is repaired (29 December 2026) |
 | 5 | Bills | `/recurring` | waiting |
 | 6 | Debt payoff, Loans and Credit | `/debt` | waiting |
 | 7 | Goals | `/goals` | waiting |
