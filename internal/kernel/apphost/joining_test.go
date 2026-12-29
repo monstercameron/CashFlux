@@ -402,7 +402,9 @@ func TestJoiningTellsTheBillsOfTwoHouseholdsApart(t *testing.T) {
 		e := newBooks(t)
 		e.now = a.now
 		e.open(raw)
-		for months, want := range [][4]int64{{820_00, 150_00, 2870_00, 110_00}, {740_00, 200_00, 2840_00, 120_00}} {
+		// Of the 100.00 above what is to be kept, the bills of the next 90 days stay as well: three times 30.00 and
+		// three times 20.00.
+		for months, want := range [][4]int64{{910_00, 60_00, 2930_00, 50_00}, {830_00, 110_00, 2900_00, 60_00}} {
 			e.runDue()
 			got := map[string]int64{}
 			for _, account := range e.app.Accounts() {
