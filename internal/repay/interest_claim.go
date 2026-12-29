@@ -24,6 +24,9 @@ import (
 // payment of March 3 that was due on February 15 it charged February and March. The amount says so. Such an entry stands
 // for the next due dates as well, and so does one that came with a payment that is only a part of a due date that has
 // its interest. Nothing is charged for those again, and nothing of it is changed until something before it is.
+//
+// An Undo leaves the entries as they were, also when it hands a due date back that the app was going to book. A payment that
+// was for the next due date is then for this one. Its entry stands for what it was charged for, up to the due date in its name.
 
 // claim is an interest entry that looks for its anchor.
 type claim struct {
@@ -129,11 +132,12 @@ func (b *Book) claimInterestIndexed(anchors []interestAnchor, interestIDs []stri
 }
 
 // monthsMore returns for how many months an entry was charged on top of some due dates, those that its payment is the
-// first one for. Its amount tells, when it is that of more months to within a quarter of one. It can be so in two ways:
+// first one for. Its amount tells, when it is that of more months to within a quarter of one. It can be so in three ways:
 //
 //   - An older version charged the calendar months since the payment before it.
 //   - The entry never changes, because it was matched with a statement, and a due date that it was charged for has the
 //     interest of an earlier payment by now.
+//   - Its name is that of a later due date, which its payment was for until an Undo handed an earlier one back.
 //
 // Any other amount leaves two readings, and then the entry stands for its own due dates and nothing else.
 func (p *duePlan) monthsMore(entry domain.Transaction, dues ...time.Time) int {
@@ -146,6 +150,9 @@ func (p *duePlan) monthsMore(entry domain.Transaction, dues ...time.Time) int {
 	}
 	if matched {
 		most = max(most, len(dues)+1)
+	}
+	if len(dues) > 0 {
+		most = max(most, len(dues)+b.monthsAhead(entry, dues[len(dues)-1]))
 	}
 	if most <= len(dues) {
 		return 0
@@ -177,6 +184,19 @@ func (p *duePlan) monthsMore(entry domain.Transaction, dues ...time.Time) int {
 		return 0
 	}
 	return months - len(dues)
+}
+
+// monthsAhead returns how many due dates after another one the name of an entry is.
+func (b *Book) monthsAhead(entry domain.Transaction, due time.Time) int {
+	key, ok := ShareMonthOf(InterestPrefix, b.Account.ID, entry.ID)
+	if !ok {
+		return 0
+	}
+	named, err := time.Parse("2006-01", monthOfKey(key))
+	if err != nil {
+		return 0
+	}
+	return max(0, Months(due, named))
 }
 
 // calendarMonths returns how many months an older version charged a payment on a day for: the calendar months since the
