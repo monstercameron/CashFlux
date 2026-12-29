@@ -81,6 +81,7 @@ func Misplaced(all []domain.Category) []domain.Category
 func New(k *kernel.Kernel) API
 func NewWithDesk(k *kernel.Kernel, desk *aidesk.Desk) API
 func Reactions() []kernel.Hook
+func RepairTree(tx *kernel.Tx) error
 type API interface {
 // Page returns the categories as a list to look through.
 Page(ctx context.Context, view View) (Page, error)

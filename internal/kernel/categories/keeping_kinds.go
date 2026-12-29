@@ -74,6 +74,22 @@ func settleInside(tx *kernel.Tx, earlier map[string]domain.Category) error {
 	}
 }
 
+// RepairTree clears any self-referencing or cyclic ParentID in the household's categories
+// deterministically so every device converges to the same acyclic tree matching categorytree.Roots.
+func RepairTree(tx *kernel.Tx) error {
+	all, err := kernel.List(tx, kernel.Categories)
+	if err != nil {
+		return err
+	}
+	_, changed := categorytree.BreakCycles(all)
+	for _, c := range changed {
+		if err := kernel.Put(tx, kernel.Categories, c); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Misplaced returns the categories that are of another kind than the one that they are in. No form makes one.
 func Misplaced(all []domain.Category) []domain.Category {
 	kinds := map[string]Kind{}

@@ -13,7 +13,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
+	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/categories"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 func TestSyncCrossedCategoryMergesKeepOneSurvivor(t *testing.T) {
@@ -156,6 +158,89 @@ func TestSyncMergeAndDeleteBothUnusedCategoriesStaysDeleted(t *testing.T) {
 				if c.ID == "ua" || c.ID == "ub" {
 					t.Errorf("dev %d: genuinely unused category %s should stay deleted", i, c.ID)
 				}
+			}
+		}
+	})
+}
+
+func TestSyncConcurrentReparentBreaksCycle(t *testing.T) {
+	homeStory(t, "reparent cycle", 2, func(r *homeRun) {
+		r.must(0, "seed cats", homeTalk("test.cats", func(tx *kernel.Tx) error {
+			if err := kernel.Put(tx, kernel.Categories, domain.Category{ID: "ca", Name: "CatA", Kind: domain.KindExpense}); err != nil {
+				return err
+			}
+			if err := kernel.Put(tx, kernel.Categories, domain.Category{ID: "cb", Name: "CatB", Kind: domain.KindExpense}); err != nil {
+				return err
+			}
+			return kernel.Put(tx, kernel.Budgets, domain.Budget{
+				ID: "budA", Name: "BudA", CategoryID: "ca", OwnerID: domain.GroupOwnerID,
+				Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Limit: money.New(500_00, "USD"),
+				EffectiveFrom: r.first.AddDate(0, -2, 0),
+			})
+		}))
+		r.must(0, "buy in B", homeBuy("tb", "chk", "USD", "cb", 40_00, r.first))
+		r.meet()
+
+		r.must(0, "ca in cb", func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) {
+			f, err := h.Categories.Form(ctx, "ca", "")
+			if err != nil {
+				return kernel.Receipt{}, err
+			}
+			f.Draft.PartOfID = "cb"
+			return h.Categories.Edit(ctx, f.Draft)
+		})
+		r.must(1, "cb in ca", func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) {
+			f, err := h.Categories.Form(ctx, "cb", "")
+			if err != nil {
+				return kernel.Receipt{}, err
+			}
+			f.Draft.PartOfID = "ca"
+			return h.Categories.Edit(ctx, f.Draft)
+		})
+		r.meet(0, 1)
+
+		for i, d := range r.devs {
+			raw, err := d.app.ExportJSON()
+			if err != nil {
+				t.Fatalf("dev %d: export: %v", i, err)
+			}
+			var stored struct {
+				Categories []domain.Category `json:"categories"`
+			}
+			if err := json.Unmarshal(raw, &stored); err != nil {
+				t.Fatalf("dev %d: decode raw: %v", i, err)
+			}
+			parents := map[string]string{}
+			for _, c := range stored.Categories {
+				if c.ID == "ca" || c.ID == "cb" {
+					parents[c.ID] = c.ParentID
+				}
+			}
+			if parents["ca"] != "" || parents["cb"] != "ca" {
+				t.Errorf("dev %d: parents = %v, want ca->\"\" cb->\"ca\"", i, parents)
+			}
+			catPage, err := d.host.Categories.Page(r.ctx, categories.View{})
+			if err != nil {
+				t.Fatalf("dev %d: categories page: %v", i, err)
+			}
+			var caSpend int64
+			for _, c := range catPage.Spending.Categories {
+				if c.ID == "ca" {
+					caSpend = c.Total.Amount.Amount
+				}
+			}
+			budPage, err := d.host.Budgets.Page(r.ctx, budgets.View{From: r.first, To: r.first.AddDate(0, 1, -1)})
+			if err != nil {
+				t.Fatalf("dev %d: budgets page: %v", i, err)
+			}
+			var budSpend int64
+			for _, b := range budPage.Budgets {
+				if b.ID == "budA" {
+					budSpend = b.Gone().Amount
+				}
+			}
+			if caSpend != 40_00 || budSpend != 40_00 {
+				t.Errorf("dev %d: caSpend=%d budSpend=%d, want both 4000 (cats=%+v)", i, caSpend, budSpend, catPage.Spending.Categories)
 			}
 		}
 	})

@@ -12,6 +12,7 @@ import (
 	"fmt"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
+	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/jsondepth"
@@ -195,5 +196,6 @@ func migrate(ds Dataset) (Dataset, error) {
 		return Dataset{}, err
 	}
 	ds, _ = MendMoneyBack(backfillLegacyTransferGroups(ds))
+	ds.Categories, _ = categorytree.BreakCycles(ds.Categories)
 	return nameRecurring(mendBudgetStarts(nameCurrencies(ds))), nil
 }
