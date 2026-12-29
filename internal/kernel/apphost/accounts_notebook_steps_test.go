@@ -391,7 +391,7 @@ func (h *notedHousehold) rates() {
 func (h *notedHousehold) live(steps int) {
 	h.compare()
 	for range steps {
-		switch h.rnd.IntN(12) {
+		switch h.rnd.IntN(13) {
 		case 0, 1, 2:
 			h.enter()
 		case 3, 4:
@@ -406,6 +406,8 @@ func (h *notedHousehold) live(steps int) {
 			h.tick()
 		case 10:
 			h.arrange()
+		case 12:
+			h.group()
 		case 11:
 			if h.rnd.IntN(2) == 0 {
 				h.rates()

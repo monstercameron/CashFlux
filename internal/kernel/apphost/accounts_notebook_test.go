@@ -22,6 +22,7 @@ import (
 type notebook struct {
 	Accounts []paperAccount
 	Entries  []paperEntry
+	Groups   []paperGroup
 }
 
 // paperAccount is one account. Amounts are as a person reads them, so money owed is negative.
@@ -54,7 +55,7 @@ type paperEntry struct {
 }
 
 func (n notebook) clone() notebook {
-	out := notebook{Accounts: slices.Clone(n.Accounts), Entries: slices.Clone(n.Entries)}
+	out := notebook{Accounts: slices.Clone(n.Accounts), Entries: slices.Clone(n.Entries), Groups: slices.Clone(n.Groups)}
 	for i := range out.Accounts {
 		out.Accounts[i].Said, out.Accounts[i].Shares = slices.Clone(out.Accounts[i].Said), maps.Clone(out.Accounts[i].Shares)
 	}

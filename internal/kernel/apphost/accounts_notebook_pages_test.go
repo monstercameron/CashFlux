@@ -162,6 +162,7 @@ func (h *notedHousehold) compare() {
 		a := pick(h, h.paper.Accounts...)
 		h.compareDetails(rates, a)
 		h.compareTransactions(a)
+		h.compareElsewhere(rates, a)
 	}
 	h.compareCredit(rates)
 }
@@ -209,7 +210,7 @@ func (h *notedHousehold) totals(rates table, member string) totals {
 
 func (h *notedHousehold) comparePage(rates table, member string) {
 	h.t.Helper()
-	by := pick(h, accounts.ByKind, accounts.ByBank)
+	by := pick(h, accounts.ByKind, accounts.ByBank, accounts.ByGroup)
 	page, err := h.h.Accounts.Page(h.ctx, accounts.View{MemberID: member, By: by, Archived: true})
 	h.ok(err)
 	want := h.totals(rates, member)
@@ -234,7 +235,15 @@ func (h *notedHousehold) comparePage(rates table, member string) {
 				}
 				h.same("row: "+row.AccountID, row.Amount.Amount, has)
 				rows[row.AccountID] = row
-				if value, ok := rates.exact(has, a.Currency); ok || has == 0 {
+				h.compareWeeks(a, row, side.Kind == accounts.YouOwe)
+				switch page.By {
+				case accounts.ByBank:
+					h.same("bank: "+row.AccountID, group.Name, a.Bank)
+				case accounts.ByGroup:
+					h.same("own group: "+row.AccountID, group.Name, h.paper.groupOf(a.ID))
+				}
+				// The household puts the accounts of its own groups in an order itself.
+				if value, ok := rates.exact(has, a.Currency); (ok || has == 0) && page.By != accounts.ByGroup {
 					if before != nil && halfAway(value) > halfAway(before) {
 						h.wrong("%s stands below a smaller one in %s", a.ID, group.ID)
 					}
@@ -250,15 +259,13 @@ func (h *notedHousehold) comparePage(rates table, member string) {
 					rates.add(&whole, has, a.Currency)
 				}
 			}
+			if page.By == accounts.ByGroup {
+				h.inOrder(group)
+			}
 			if group.Total != nil {
 				h.same("group: "+group.ID, inAll(*group.Total), part)
 			} else if part.Any {
 				h.wrong("group %s has no sum, but %v", group.ID, part)
-			}
-			if page.By == accounts.ByBank {
-				for _, row := range group.Rows {
-					h.same("bank: "+row.AccountID, group.Name, h.paper.account(row.AccountID).Bank)
-				}
 			}
 		}
 		if side.Total != nil {
