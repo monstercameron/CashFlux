@@ -4,6 +4,9 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Accounts, the fifth look at code and speed
+The new direct reading from the database was read line by line by somebody who had not written it, and compared with the old way over 31 households, with damaged records and writes in between: no difference. What finishing a statement does to the balance was decided in the page; it is decided in the kernel now. A tap ran seven listeners for the whole document, one of which asked the browser what lies under the finger each time. Three pairs of runs on the same computer, slowed down four times, with 10,000 transactions: the tap went from 520 to 320 ms, the longest pause while opening from 2,091 to 1,683 ms. GitHub measures it next on its own machines.
+
 ## 2026-12-29: Accounts, the fifth look at garbage and rights
 Eleven faults, most of them rare: storage that fails in the middle of a save, damaged records, a start that is given up. Two would have met ordinary people: scanner files that were refused since the check of a few hours before, and a full disk. The new way of reading the database was compared with the old one in millions of random records and found one difference, in blanks that are not blanks in JSON. In a real browser: two devices over a local sync server, a full disk, broken answers of the server and two other time zones.
 
