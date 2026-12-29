@@ -236,7 +236,9 @@ func Drawer(ctx context.Context, o DrawerOpts) h.Node {
 						return false
 					}
 					if hold.forms.Load() > 0 {
-						homeward(context.WithValue(ctx, drawerHoldKey{}, hold), o.Close)()
+						if !backToRecord(ctx) {
+							homeward(context.WithValue(ctx, drawerHoldKey{}, hold), o.Close)()
+						}
 					} else {
 						o.Close()
 					}

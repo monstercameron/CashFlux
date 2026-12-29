@@ -32,7 +32,10 @@ type WayBack struct {
 
 // NewWayBack follows the addresses of a page until ctx ends.
 func NewWayBack(ctx context.Context, rc *router.Context, kind func(words url.Values) DrawerKind) *WayBack {
-	w := &WayBack{trail: Use(ctx).trail, rc: rc, kind: kind}
+	rt := Use(ctx)
+	w := &WayBack{trail: rt.trail, rc: rc, kind: kind}
+	rt.wayBacks.Store(w, w)
+	rx.OnCleanup(ctx, func() { rt.wayBacks.Delete(w) })
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		at := rc.Location(t)
 		w.arrive(addressAt(at))
@@ -55,6 +58,13 @@ func (w *WayBack) arrive(at string) {
 // form that was opened from the page itself or by its address. A form that follows another one was opened from the same place.
 func (w *WayBack) Go() bool {
 	before := len(w.been) - 2
+	if w.backToDrawer(before) {
+		return true
+	}
+	return w.leavePage(before)
+}
+
+func (w *WayBack) backToDrawer(before int) bool {
 	for i := before; i >= 0; i-- {
 		switch at, _ := url.Parse(w.been[i]); w.kind(at.Query()) {
 		case NoDrawer:
@@ -68,7 +78,34 @@ func (w *WayBack) Go() bool {
 			return true
 		}
 	}
-	return w.leavePage(before)
+	return false
+}
+
+// backToRecord returns from a form drawer to the reading drawer it was opened from, if any.
+// Unlike Go, it does not navigate away to another page; the drawer's Close handles that.
+func backToRecord(ctx context.Context) bool {
+	rc := router.From(ctx)
+	if rc == nil {
+		return false
+	}
+	current := rc.Location(rx.Untracked())
+	currentAddr := addressAt(current)
+	var hit *WayBack
+	Use(ctx).wayBacks.Range(func(_, v any) bool {
+		w := v.(*WayBack)
+		if w.rc == rc && len(w.been) >= 2 && w.been[len(w.been)-1] == currentAddr {
+			hit = w
+			return false
+		}
+		return true
+	})
+	if hit == nil {
+		return false
+	}
+	if query, err := url.ParseQuery(current.RawQuery); err != nil || hit.kind(query) != FormDrawer {
+		return false
+	}
+	return hit.backToDrawer(len(hit.been) - 2)
 }
 
 // leavePage goes back to the page that led to the first of the forms.

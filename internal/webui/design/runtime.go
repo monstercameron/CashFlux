@@ -53,6 +53,8 @@ type Runtime struct {
 	singleKey *storage.StoredSignal[bool]
 	// trail knows the page that somebody came from.
 	trail *trail
+	// wayBacks holds active per-page WayBack trackers so Drawer close can return from a form to its record.
+	wayBacks sync.Map
 	// keys buffers typing and keeps Space/Enter neutral while a new form drawer loads.
 	keys        *keyHold
 	openDrawers atomic.Int64

@@ -164,3 +164,24 @@ func TestWhatWasNotAFormFromAnotherPageStaysHere(t *testing.T) {
 	inDrawer(s, "Cancel")
 	s.WaitFor("the account", has(s, "Rainy Day Savings holds"))
 }
+
+// Closing Edit with the drawer cross returns to the account drawer it was opened from, so Back closes it cleanly.
+func TestCrossOnEditFromAccountDrawerReturnsToAccount(t *testing.T) {
+	app, api := household(t, checking(), savings())
+	s := open(t, app, api, "/accounts")
+	s.WaitFor("list", has(s, "Rainy Day Savings"))
+	s.Router().Navigate("/accounts?open=savings")
+	s.WaitFor("account drawer", has(s, "Rainy Day Savings holds"))
+	inDrawer(s, "Edit")
+	s.WaitFor("edit form", func() bool { return s.Router().PeekQuery("edit") == "savings" })
+	s.Press("button", "Close")
+	s.WaitFor("back at account drawer", has(s, "Rainy Day Savings holds"))
+	if got := s.Router().PeekQuery("open"); got != "savings" || s.Router().PeekQuery("edit") != "" {
+		t.Fatalf("after Close, open=%q edit=%q, want open=savings", got, s.Router().PeekQuery("edit"))
+	}
+	s.Router().Back()
+	s.Flush()
+	if got := s.Router().PeekQuery("open"); got != "" {
+		t.Errorf("after Back, open=%q, want empty", got)
+	}
+}

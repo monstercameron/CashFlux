@@ -106,6 +106,26 @@ func TestEditWayBack(t *testing.T) {
 		}
 	})
 
+	t.Run("cross on edit from drawer returns to record and Back closes drawer", func(t *testing.T) {
+		f := examples()
+		s := open(t, f, "/transactions")
+		s.WaitFor("list", has(s, "Greenleaf Foods"))
+		s.Router().Navigate("/transactions?open=foods")
+		s.WaitFor("record drawer", has(s, "You spent $42.10 at Greenleaf Foods today."))
+		s.Press("button", "Edit")
+		s.WaitFor("edit form", has(s, "Edit transaction"))
+		s.Press("button", "Close")
+		s.WaitFor("back at record drawer", has(s, "You spent $42.10 at Greenleaf Foods today."))
+		if got := s.Router().PeekQuery("open"); got != "foods" || s.Router().PeekQuery("edit") != "" {
+			t.Fatalf("after Close, open=%q edit=%q, want open=foods", got, s.Router().PeekQuery("edit"))
+		}
+		s.Router().Back()
+		s.Flush()
+		if got := s.Router().PeekQuery("open"); got != "" {
+			t.Errorf("after Back, open=%q, want empty", got)
+		}
+	})
+
 	t.Run("delete from edit opened from drawer goes to list", func(t *testing.T) {
 		f := examples()
 		s := open(t, f, "/transactions")

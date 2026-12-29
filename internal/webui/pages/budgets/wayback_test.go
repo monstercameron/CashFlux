@@ -96,4 +96,53 @@ func TestFormWayBack(t *testing.T) {
 		}
 		_ = budgets.Monthly
 	})
+
+	t.Run("cross on edit from drawer returns to record and Back closes drawer", func(t *testing.T) {
+		app, api := household(t)
+		s := open(t, app, api, "/budgets?month=2026-02")
+		s.WaitFor("list", has(s, "Food"))
+		s.Router().Navigate("/budgets?month=2026-02&open=food")
+		s.WaitFor("budget drawer", has(s, "$38 over."))
+		inDrawer(s, "Edit")
+		s.WaitFor("edit form", has(s, "Edit budget"))
+		s.Press("button", "Close")
+		s.WaitFor("back at budget drawer", has(s, "$38 over."))
+		if got := s.Router().PeekQuery("open"); got != "food" || s.Router().PeekQuery("edit") != "" {
+			t.Fatalf("after Close, open=%q edit=%q, want open=food", got, s.Router().PeekQuery("edit"))
+		}
+		s.Router().Back()
+		s.Flush()
+		if got := s.Router().PeekQuery("open"); got != "" {
+			t.Errorf("after Back, open=%q, want empty", got)
+		}
+	})
+
+	t.Run("cross on move money from drawer returns to record and Back closes drawer", func(t *testing.T) {
+		app, api := household(t)
+		spare(t, app)
+		s := open(t, app, api, "/budgets?month=2026-02")
+		s.WaitFor("list", has(s, "Food"))
+		s.Router().Navigate("/budgets?month=2026-02&open=food")
+		s.WaitFor("budget drawer", has(s, "$38 over."))
+		inDrawer(s, "Move money")
+		s.WaitFor("move form", has(s, "Move money to Food"))
+		s.Press("button", "Close")
+		s.WaitFor("back at budget drawer", has(s, "$38 over."))
+		if got := s.Router().PeekQuery("open"); got != "food" || s.Router().PeekQuery("cover") != "" {
+			t.Fatalf("after Close, open=%q cover=%q, want open=food", got, s.Router().PeekQuery("cover"))
+		}
+		s.Router().Back()
+		s.Flush()
+		if got := s.Router().PeekQuery("open"); got != "" {
+			t.Errorf("after Back, open=%q, want empty", got)
+		}
+	})
+
+	t.Run("direct edit cross closes completely", func(t *testing.T) {
+		app, api := household(t)
+		s := open(t, app, api, "/budgets?edit=food")
+		s.WaitFor("edit form", func() bool { return s.Field("Amount").Value() == "600.00" })
+		s.Press("button", "Close")
+		s.WaitFor("closed", func() bool { return s.Router().PeekQuery("edit") == "" && s.Router().PeekQuery("open") == "" })
+	})
 }
