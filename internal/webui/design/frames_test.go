@@ -6,6 +6,7 @@ package design_test
 
 import (
 	"context"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -150,5 +151,24 @@ func TestTheWayToTheRestOfWhatWaits(t *testing.T) {
 	s.WaitFor("the link", func() bool { return len(s.QueryAll("ul a")) == 1 })
 	if lines := s.QueryAll("ul li"); len(lines) != 2 || lines[1].Text() != "Budgets" {
 		t.Errorf("%d lines", len(lines))
+	}
+}
+
+// A notice takes its width from its place and never from its text. So its place in the line with the main action has to
+// be as wide as there is room, or nobody could read it.
+func TestANoticeAtTheStartOfATopicHasRoom(t *testing.T) {
+	mux := router.New()
+	mux.Handle("/t", func(ctx context.Context, _ *router.Context) h.Node {
+		return design.TopicLead(ctx, func(*rx.Track) *design.Opening {
+			return &design.Opening{Attention: []design.Attention{{ID: "sync", Tone: design.Bad, Text: overspent("Food")}}}
+		}, nil, nil)
+	})
+	page := testkit.RenderSSR(t, app.New(mux, app.WithGlobalCSS(design.GlobalCSS(design.Theme())...)), "/t")
+	place := regexp.MustCompile(`data-actions=""[^>]*>(?:<!--[^>]*-->)*<div class="([^" ]+)"`).FindStringSubmatch(page.HTML)
+	if place == nil {
+		t.Fatal(page.HTML)
+	}
+	if !regexp.MustCompile(`\.` + place[1] + `\{[^}]*flex: ?1 1 auto`).MatchString(page.CSS) {
+		t.Error("the notice has no room")
 	}
 }
