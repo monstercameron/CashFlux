@@ -74,7 +74,7 @@ func (p *page) document(ctx context.Context, can buttons, d accounts.DocumentRow
 	}
 	switch {
 	case d.Renews.IsZero():
-	case d.Renews.Before(p.today()):
+	case d.RanOut:
 		row.Facts = append(row.Facts, design.Fact{Text: day("over", d.Renews), Tone: design.Bad})
 	default:
 		row.Facts = append(row.Facts, design.Fact{Text: day("until", d.Renews)})

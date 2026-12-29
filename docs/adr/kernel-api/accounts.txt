@@ -1,6 +1,7 @@
 The exported API of internal/kernel/accounts. Written by: go run ./tools/kernelgate -update
 
 const AllDebts
+const BelowZero
 const ByBank
 const ByGroup
 const ByKind
@@ -15,6 +16,8 @@ const DebtReady
 const DebtUndecided
 const DebtWaits
 const Everything
+const Holds
+const InFavor
 const MaxDocumentBytes
 const NoAccounts
 const NoRate
@@ -29,6 +32,7 @@ const OpenDebts
 const OverLimit
 const Overbooked
 const Overdrawn
+const Owes
 const ProblemAccountGone
 const ProblemArchived
 const ProblemAutomaticAccount
@@ -90,6 +94,7 @@ const RuleTaxKind
 const Spare
 const Unfinished
 const WillRunShort
+const Worth
 const YouOwe
 const YouOwn
 func (b TransferBill) LeftAfter(sent, arrives money.Money) money.Money
@@ -337,6 +342,8 @@ type Coming struct {
 Namestring
 Daytime.Time
 Amountmoney.Money
+// Late is set when the day is past. The payment is still expected, because it has not come.
+Latebool
 }
 type Concern struct {
 KindConcernKind
@@ -432,6 +439,8 @@ type Details struct {
 Row
 // Debt is set when the account is money owed.
 Debtbool
+// Standing says in what sense the account holds its amount, or nil when that is not known.
+Standing*Standing
 FormForm
 // Concerns are what needs attention in this account, worst first.
 Concerns[]Concern
@@ -445,8 +454,8 @@ CanTransferbool
 Minebool
 Everyonesbool
 
-// Past is the balance at the end of each day up to today, the last one. Ahead starts today and
-// is what is expected of a cash account, or empty when nothing is known.
+// Past is the balance at the end of each day up to today, the last one. Ahead goes on from there with
+// what is expected of a cash account. It is empty when nothing is known, and starts today without a Past.
 Past[]DayBalance
 Ahead[]DayBalance
 // Low is the lowest day ahead, or nil when the balance never goes below that of today.
@@ -494,8 +503,9 @@ FileIDstring
 // gone and was never given a name.
 Namestring
 FiledOntime.Time
-// Renews is the day it runs out, or zero.
+// Renews is the day it runs out, or zero. RanOut is set when that day is past.
 Renewstime.Time
+RanOutbool
 // CanOpen says whether there is a file to show.
 CanOpenbool
 }
@@ -801,6 +811,11 @@ Totalkernel.Total
 Groups[]Group
 }
 type SideKind string
+type Standing struct {
+KindStandingKind
+Amountmoney.Money
+}
+type StandingKind string
 type Start struct {
 Amountmoney.Money
 // Owed says that the amount is owed.

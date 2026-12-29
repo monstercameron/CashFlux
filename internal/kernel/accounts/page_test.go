@@ -602,7 +602,7 @@ func TestDetailsOfACashAccount(t *testing.T) {
 	if len(got.Past) != 16 || got.Past[0] != (accounts.DayBalance{Day: day(3), Amount: usd(96_00)}) || got.Past[15] != (accounts.DayBalance{Day: day(18), Amount: usd(86_00)}) {
 		t.Errorf("past %+v", got.Past)
 	}
-	if len(got.Ahead) != 91 || !got.Ahead[0].Day.Equal(day(18)) || got.Ahead[7].Amount != usd(66_00) {
+	if len(got.Ahead) != 90 || !got.Ahead[0].Day.Equal(day(19)) || got.Ahead[6].Amount != usd(66_00) {
 		t.Errorf("ahead %+v", got.Ahead)
 	}
 	if want := (accounts.LowPoint{DayBalance: accounts.DayBalance{Day: day(25), Amount: usd(66_00)}, Cause: "Gym"}); got.Low == nil || *got.Low != want {

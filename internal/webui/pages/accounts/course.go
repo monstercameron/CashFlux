@@ -39,14 +39,14 @@ func (p *page) course(ctx context.Context, now rx.Getter[accounts.Details]) h.No
 			return design.Trend(ctx, design.TrendOpts{
 				Title:    kit.Fn(func(t *rx.Track) string { return p.message(ctx, now(t)) }),
 				Past:     func(t *rx.Track) []design.DayAmount { return design.DayAmounts(now(t).Past) },
-				Expected: func(t *rx.Track) []design.DayAmount { return design.DayAmounts(ahead(now(t))) },
+				Expected: func(t *rx.Track) []design.DayAmount { return design.DayAmounts(now(t).Ahead) },
 			})
 		},
 		func(ctx context.Context) h.Node {
 			return quiet(func(t *rx.Track) string {
 				d := now(t)
 				says := flow(ctx, d)
-				if next := ahead(d); len(next) > 0 {
+				if next := d.Ahead; len(next) > 0 {
 					says += " " + i18n.T(ctx, "web.accounts.chart.dotted", i18n.Str("day", design.Day(ctx, next[len(next)-1].Day, p.today())))
 				}
 				if len(d.AheadMissing) > 0 {
@@ -56,14 +56,6 @@ func (p *page) course(ctx context.Context, now rx.Getter[accounts.Details]) h.No
 			})
 		},
 	}})
-}
-
-// ahead leaves out today, with which the past ends.
-func ahead(d accounts.Details) []accounts.DayBalance {
-	if len(d.Ahead) == 0 || len(d.Past) == 0 || d.Ahead[0].Day.After(d.Past[len(d.Past)-1].Day) {
-		return d.Ahead
-	}
-	return d.Ahead[1:]
 }
 
 // message is what the line shows: the day to look out for, or else how far back it goes.

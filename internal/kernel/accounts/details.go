@@ -33,7 +33,9 @@ type Details struct {
 	Row
 	// Debt is set when the account is money owed.
 	Debt bool
-	Form Form
+	// Standing says in what sense the account holds its amount, or nil when that is not known.
+	Standing *Standing
+	Form     Form
 	// Concerns are what needs attention in this account, worst first.
 	Concerns []Concern
 
@@ -46,8 +48,8 @@ type Details struct {
 	Mine      bool
 	Everyones bool
 
-	// Past is the balance at the end of each day up to today, the last one. Ahead starts today and
-	// is what is expected of a cash account, or empty when nothing is known.
+	// Past is the balance at the end of each day up to today, the last one. Ahead goes on from there with
+	// what is expected of a cash account. It is empty when nothing is known, and starts today without a Past.
 	Past  []DayBalance
 	Ahead []DayBalance
 	// Low is the lowest day ahead, or nil when the balance never goes below that of today.
@@ -75,6 +77,25 @@ type Details struct {
 	Documents []DocumentRow
 }
 
+// Standing is what an account comes to in the words of a person. Kind says which side of zero is meant, so
+// Amount is never below it.
+type Standing struct {
+	Kind   StandingKind
+	Amount money.Money
+}
+
+// StandingKind is the sense in which an account holds an amount.
+type StandingKind string
+
+// What an account can come to. A thing with a value is worth something, and a debt paid too far is in favor.
+const (
+	Holds     StandingKind = "holds"
+	Worth     StandingKind = "worth"
+	Owes      StandingKind = "owes"
+	InFavor   StandingKind = "favor"
+	BelowZero StandingKind = "overdrawn"
+)
+
 // DayBalance is a balance at the end of a day.
 type DayBalance struct {
 	Day    time.Time
@@ -92,6 +113,8 @@ type Coming struct {
 	Name   string
 	Day    time.Time
 	Amount money.Money
+	// Late is set when the day is past. The payment is still expected, because it has not come.
+	Late bool
 }
 
 // Aside is money set aside in an account for a goal. Without a GoalID it is a transfer to the account that waits to be
@@ -248,6 +271,9 @@ func (b *books) details(account domain.Account, own []domain.Transaction, days i
 			return Details{}, err
 		}
 	}
+	if out.Standing, err = standing(out.Row, out.Debt); err != nil {
+		return Details{}, err
+	}
 	settings, err := kernel.Settings(b.r)
 	if err != nil {
 		return Details{}, err
@@ -272,8 +298,31 @@ func (b *books) details(account domain.Account, own []domain.Transaction, days i
 		return Details{}, err
 	}
 	out.Aside = b.aside(account)
-	out.Documents, err = documentRows(b.r, account)
+	out.Documents, err = documentRows(b.r, account, b.today)
 	return out, err
+}
+
+// standing reads the amount of an account, which is above zero for what is owed.
+func standing(row Row, debt bool) (*Standing, error) {
+	if row.Amount == nil {
+		return nil, nil
+	}
+	amount, err := row.Amount.AbsChecked()
+	if err != nil {
+		return nil, err
+	}
+	out := &Standing{Kind: Holds, Amount: amount}
+	switch below := row.Amount.IsNegative(); {
+	case below && debt:
+		out.Kind = InFavor
+	case below:
+		out.Kind = BelowZero
+	case debt:
+		out.Kind = Owes
+	case row.Kind == accountkind.Property:
+		out.Kind = Worth
+	}
+	return out, nil
 }
 
 // course fills in how the balance came about and where it goes.
@@ -305,7 +354,11 @@ func (b *books) course(account domain.Account, own []domain.Transaction, days in
 	if err != nil || !known {
 		return err
 	}
-	for _, day := range expected.Days {
+	coming := expected.Days
+	if len(out.Past) > 0 {
+		coming = coming[1:] // the past ends with today
+	}
+	for _, day := range coming {
 		out.Ahead = append(out.Ahead, DayBalance(day))
 	}
 	out.AheadMissing = slices.Compact(slices.Sorted(slices.Values(slices.Concat(expected.In.Missing, expected.Out.Missing))))
@@ -315,7 +368,7 @@ func (b *books) course(account domain.Account, own []domain.Transaction, days in
 		out.Low = &LowPoint{DayBalance: DayBalance(expected.Low), Cause: expected.Largest(expected.Low.Day)}
 	}
 	for _, d := range expected.Events[:min(soonest, len(expected.Events))] {
-		coming := Coming{Name: d.Name, Day: d.Day, Amount: d.Amount}
+		coming := Coming{Name: d.Name, Day: d.Day, Amount: d.Amount, Late: d.Day.Before(b.today)}
 		if d.Value != nil {
 			coming.Amount = *d.Value
 		}

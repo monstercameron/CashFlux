@@ -139,25 +139,17 @@ func written(ctx context.Context, sentences []design.Sentence) string {
 // today is the household's day.
 func (p *page) today() time.Time { return p.day(rx.Untracked()) }
 
-// standingOf says what is in an account. An amount on the unusual side of zero has a sentence of its
-// own, so that nobody has to read a minus.
+// standingOf says what is in an account and when somebody last looked.
 func (p *page) standingOf(ctx context.Context, d accounts.Details) []design.Sentence {
-	account := design.Word("account", d.Name)
-	if d.Amount == nil {
+	if d.Standing == nil {
 		return []design.Sentence{design.Say("web.accounts.answer.unknown", design.Word("accounts", d.Name))}
 	}
-	key, amount, tone := "holds", *d.Amount, design.Plain
-	switch {
-	case amount.IsNegative() && d.Debt:
-		key, amount = "favor", negOf(amount)
-	case amount.IsNegative():
-		key, amount, tone = "answer.overdrawn", negOf(amount), design.Bad
-	case d.Debt:
-		key = "owes"
-	case string(d.Kind) == "property":
-		key = "worth"
+	tone := design.Plain
+	if d.Standing.Kind == accounts.BelowZero {
+		tone = design.Bad
 	}
-	out := []design.Sentence{design.Say("web.accounts."+key, account, design.Figure("amount", design.AmountText(amount), tone))}
+	out := []design.Sentence{design.Say("web.accounts.standing."+string(d.Standing.Kind),
+		design.Word("account", d.Name), design.Figure("amount", design.AmountText(d.Standing.Amount), tone))}
 	if d.Archived {
 		return append(out, design.Say("web.accounts.archived.what"))
 	}

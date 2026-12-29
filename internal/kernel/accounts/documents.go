@@ -37,8 +37,9 @@ type DocumentRow struct {
 	// gone and was never given a name.
 	Name    string
 	FiledOn time.Time
-	// Renews is the day it runs out, or zero.
+	// Renews is the day it runs out, or zero. RanOut is set when that day is past.
 	Renews time.Time
+	RanOut bool
 	// CanOpen says whether there is a file to show.
 	CanOpen bool
 }
@@ -72,13 +73,13 @@ func (s service) Documents(ctx context.Context, accountID string) (Documents, er
 		if err != nil {
 			return Documents{}, err
 		}
-		rows, err := documentRows(r, account)
+		rows, err := documentRows(r, account, s.k.Today())
 		return Documents{Rows: rows, CanEdit: s.k.Allows(kernel.EditRecords)}, err
 	})
 }
 
 // documentRows describes the files of an account, the one filed last first.
-func documentRows(r kernel.Reader, account domain.Account) ([]DocumentRow, error) {
+func documentRows(r kernel.Reader, account domain.Account, today time.Time) ([]DocumentRow, error) {
 	var rows []DocumentRow
 	for _, ref := range domain.SortDocRefsByDate(account.DocRefs) {
 		file, _, err := kernel.Get(r, kernel.Artifacts, ref.ArtifactID)
@@ -86,7 +87,7 @@ func documentRows(r kernel.Reader, account domain.Account) ([]DocumentRow, error
 			return nil, err
 		}
 		rows = append(rows, DocumentRow{
-			FileID: ref.ArtifactID, Name: documentName(ref, file), FiledOn: ref.AttachedAt, Renews: ref.ExpiresAt,
+			FileID: ref.ArtifactID, Name: documentName(ref, file), FiledOn: ref.AttachedAt, Renews: ref.ExpiresAt, RanOut: !ref.ExpiresAt.IsZero() && ref.ExpiresAt.Before(today),
 			CanOpen: len(file.Bytes) > 0 || file.Size > 0 || file.BlobRef != nil,
 		})
 	}

@@ -109,8 +109,8 @@ func (h *amHome) course(b *amBooks, a domain.Account, comes []amComes, got accou
 	h.Helper()
 	missing := map[string]bool{}
 	held, low, lowest, warned := b.now(a), time.Time{}, int64(0), ""
-	h.is(a.Name+", days ahead", len(got.Ahead), 91)
-	for i, point := range got.Ahead {
+	h.is(a.Name+", days ahead", len(got.Ahead), 90)
+	for i := range len(got.Ahead) + 1 {
 		day := b.today.AddDate(0, 0, i)
 		for _, c := range comes {
 			if !c.day.Equal(day) {
@@ -122,7 +122,10 @@ func (h *amHome) course(b *amBooks, a domain.Account, comes []amComes, got accou
 				missing[c.code] = true
 			}
 		}
-		h.is(fmt.Sprint(a.Name, ", day ", i), fmt.Sprint(point.Day.Format(time.DateOnly), point.Amount), fmt.Sprint(day.Format(time.DateOnly), money.New(held, a.Currency)))
+		if i > 0 { // the past ends with today
+			point := got.Ahead[i-1]
+			h.is(fmt.Sprint(a.Name, ", day ", i), fmt.Sprint(point.Day.Format(time.DateOnly), point.Amount), fmt.Sprint(day.Format(time.DateOnly), money.New(held, a.Currency)))
+		}
 		if i == 0 || held < lowest {
 			low, lowest = day, held
 		}

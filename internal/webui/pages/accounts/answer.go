@@ -59,7 +59,7 @@ func standing(ctx context.Context, s sheet) (answer []design.Sentence, missing [
 	case accounts.NoRates:
 		return []design.Sentence{design.Say("web.accounts.answer.noRate", design.Word("currencies", design.Listed(ctx, rateless(o))))}, nil
 	case accounts.OneOverdrawn:
-		answer = append(answer, design.Say("web.accounts.answer.overdrawn",
+		answer = append(answer, design.Say("web.accounts.standing.overdrawn",
 			design.Word("account", o.Account), design.Figure("amount", design.AmountText(o.Short), design.Bad)))
 		if o.Cash.Amount.IsPositive() {
 			say("elsewhere", design.Word("cash", design.AmountText(o.Cash.Amount)))

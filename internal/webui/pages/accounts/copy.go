@@ -41,7 +41,6 @@ var answerCopy = i18n.Catalog{
 	Messages: map[string]string{
 		"web.accounts.answer.cash":                    "You have {cash} in cash and savings.",
 		"web.accounts.answer.cards":                   "You have {cash} in cash and savings and owe {cards} on cards.",
-		"web.accounts.answer.overdrawn":               "{account} is overdrawn by {amount}.",
 		"web.accounts.answer.elsewhere":               "You have {cash} in cash and savings elsewhere.",
 		"web.accounts.answer.elsewhere.member":        "{member} has {cash} in cash and savings elsewhere.",
 		"web.accounts.answer.elsewhere.member.shared": "{member} and the household have {cash} in cash and savings elsewhere.",
