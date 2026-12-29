@@ -165,6 +165,11 @@ func absDaysBetween(a, b time.Time) int64 {
 	return (da.Unix() - db.Unix()) / 86400
 }
 
+// PayeeMatch reports whether two resolved payee names refer to the same merchant
+// (case-insensitive exact match, or substring either direction when the shorter
+// name is at least 3 characters).
+func PayeeMatch(a, b string) bool { return payeeMatch(a, b) }
+
 // payeeMatch reports whether two resolved payee names refer to the same merchant
 // (case-insensitive exact match, or substring either direction when the shorter
 // name is at least 3 characters so 1-2 character noise cannot match everything).

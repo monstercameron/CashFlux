@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/counted"
@@ -16,7 +15,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
 // days are the first and last day of a time; zero is open.
@@ -498,41 +496,4 @@ func (s *budgetScope) tracks(categoryID string) bool {
 
 func (s *budgetScope) line(t domain.Transaction, l counted.Line) bool {
 	return budgeting.CountsLine(s.Budget, t, domain.CategorySplit{CategoryID: l.CategoryID, MemberID: l.Split.MemberID}, s.accounts[t.AccountID], s.covers)
-}
-
-// billPayments returns the IDs of transactions joined to a bill by link, booking or match.
-func (b *books) billPayments(billID string) (map[string]bool, error) {
-	if id, ok := bills.RecurringIDFromAccount(billID); ok {
-		billID = id
-	}
-	out := make(map[string]bool)
-	for _, link := range b.links {
-		if id, _, ok := link.OccurrenceRef(); ok && id == billID {
-			for _, txnID := range link.TxnIDs {
-				if txnID != "" {
-					out[txnID] = true
-				}
-			}
-		}
-	}
-	marked, err := kernel.SavedBy(b.r, kernel.Values, bills.PaidKey, bills.Paid)
-	if err != nil {
-		return nil, err
-	}
-	prefix := bills.RecurringBill(billID) + "|"
-	for key := range marked {
-		dayText, ok := strings.CutPrefix(key, prefix)
-		if !ok {
-			continue
-		}
-		due, err := time.Parse(time.DateOnly, dayText)
-		if err != nil {
-			continue
-		}
-		bookingID := bills.BookingID(billID, due)
-		for _, side := range []string{"transaction", "out", "in"} {
-			out[transfer.RowID(bookingID, side)] = true
-		}
-	}
-	return out, nil
 }

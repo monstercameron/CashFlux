@@ -23,6 +23,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/rules"
 	"github.com/monstercameron/CashFlux/internal/transfer"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 	"github.com/monstercameron/CashFlux/internal/txnlinks"
 )
 
@@ -236,6 +237,15 @@ func (b *books) belongs(t domain.Transaction) ([]Belongs, error) {
 	} else if ok && !slices.ContainsFunc(out, func(x Belongs) bool { return x.Kind == LinkBill && x.RecordID == booked.RecordID }) {
 		out = append(out, booked)
 	}
+	if debtBills, err := b.debtBillsOf(t); err != nil {
+		return nil, err
+	} else {
+		for _, bill := range debtBills {
+			if !slices.ContainsFunc(out, func(x Belongs) bool { return x.Kind == LinkBill && x.RecordID == bill.RecordID }) {
+				out = append(out, bill)
+			}
+		}
+	}
 	debtID := t.BillAccountID
 	if debtID == "" {
 		if err := kernel.Each(b.r, kernel.DebtPayments, func(p domain.DebtPaymentLink) error {
@@ -399,7 +409,8 @@ func (b *books) bookedBill(t domain.Transaction) (Belongs, bool, error) {
 }
 
 // hasMatchingBill reports whether an existing recurring item matches t by payee, direction,
-// currency, and amount, respecting pairs the user explicitly unlinked.
+// currency, and amount on the nearest due date, using billmatch's rules and respecting pairs the
+// user explicitly unlinked.
 func (b *books) hasMatchingBill(t domain.Transaction) (bool, error) {
 	if t.IsTransfer() || t.OnlyCorrects() || t.Amount.IsZero() {
 		return false, nil
@@ -413,7 +424,7 @@ func (b *books) hasMatchingBill(t domain.Transaction) (bool, error) {
 		return false, err
 	}
 	candidates := []string{b.payee(t), t.Payee, t.Desc}
-	tMag := t.Amount.Abs().Amount
+	paid := dateutil.CalendarDayUTC(t.Date)
 	for _, item := range items {
 		if refused[item.ID] || item.Amount.IsZero() || item.Amount.IsNegative() != t.Amount.IsNegative() {
 			continue
@@ -424,23 +435,66 @@ func (b *books) hasMatchingBill(t domain.Transaction) (bool, error) {
 		if t.Source != domain.TxnSourceRecurring && item.AccountID != "" && item.AccountID != t.AccountID {
 			continue
 		}
-		if !billNameMatches(item.Label, candidates) {
+		if !slices.ContainsFunc(candidates, func(name string) bool { return billmatch.PayeeMatch(item.Label, name) }) {
 			continue
 		}
 		if t.Source == domain.TxnSourceRecurring {
 			return true, nil
 		}
-		iMag := item.Amount.Abs().Amount
-		diff := tMag - iMag
-		if diff < 0 {
-			diff = -diff
-		}
-		tol := max((iMag/1000)*billmatch.AmountTolerancePermille+(iMag%1000)*billmatch.AmountTolerancePermille/1000, 100)
-		if diff <= tol {
+		if billmatch.CloseAmount(nearestDueAmount(item, paid).Amount, t.Amount.Amount) {
 			return true, nil
 		}
 	}
 	return false, nil
+}
+
+// nearestDueAmount returns the item's amount on the due date closest to paid within billReach,
+// falling back to AmountOn(paid) when the schedule has no due date nearby.
+func nearestDueAmount(item domain.Recurring, paid time.Time) money.Money {
+	if item.NextDue.IsZero() {
+		return item.AmountOn(paid)
+	}
+	item.NextDue = day(item.NextDue, item.NextDue)
+	bestDue, bestGap := time.Time{}, 0
+	for _, p := range item.Payments(paid.AddDate(0, 0, -billReach), paid.AddDate(0, 0, billReach)) {
+		gap := daysBetween(p.Day, paid)
+		if bestDue.IsZero() || gap < bestGap {
+			bestDue, bestGap = p.Scheduled, gap
+		}
+	}
+	if bestDue.IsZero() {
+		return item.AmountOn(paid)
+	}
+	return item.AmountOn(bestDue)
+}
+
+// debtBillsOf returns the debt bills that a transfer pays, by the same rule as billPayments.
+func (b *books) debtBillsOf(t domain.Transaction) ([]Belongs, error) {
+	if !t.IsTransfer() || !b.account[t.AccountID].IsLiability() && !b.account[t.TransferAccountID].IsLiability() {
+		return nil, nil
+	}
+	items, err := kernel.List(b.r, kernel.Recurring)
+	if err != nil || len(items) == 0 {
+		return nil, err
+	}
+	var out []Belongs
+	for _, item := range items {
+		if !item.Amount.IsNegative() {
+			continue
+		}
+		debt, ok := txnclassify.DebtPaidBy(item, b.accounts)
+		if !ok || debt.ID != t.AccountID && debt.ID != t.TransferAccountID {
+			continue
+		}
+		paid, err := b.billPayments(item.ID)
+		if err != nil {
+			return nil, err
+		}
+		if paid[t.ID] {
+			out = append(out, Belongs{Kind: LinkBill, RecordID: item.ID, Name: item.Label})
+		}
+	}
+	return out, nil
 }
 
 func (b *books) refusedBills(txnID string) (map[string]bool, error) {
@@ -466,24 +520,4 @@ func (b *books) refusedBills(txnID string) (map[string]bool, error) {
 		}
 	}
 	return out, nil
-}
-
-func billNameMatches(label string, names []string) bool {
-	a := strings.ToLower(strings.TrimSpace(label))
-	if a == "" {
-		return false
-	}
-	for _, raw := range names {
-		b := strings.ToLower(strings.TrimSpace(raw))
-		if b == "" {
-			continue
-		}
-		if a == b {
-			return true
-		}
-		if min(len(a), len(b)) >= 3 && (strings.Contains(a, b) || strings.Contains(b, a)) {
-			return true
-		}
-	}
-	return false
 }
