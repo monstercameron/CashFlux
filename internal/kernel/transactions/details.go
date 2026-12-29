@@ -3,6 +3,7 @@
 package transactions
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -471,9 +472,10 @@ func nearestDueAmount(item domain.Recurring, paid time.Time) money.Money {
 	return item.AmountOn(bestDue)
 }
 
-// debtBillsOf returns the debt bills that a transfer pays, by the same rule as billPayments.
+// debtBillsOf returns the debt bills that a transfer or linked expense pays, by the same rule as billPayments.
 func (b *books) debtBillsOf(t domain.Transaction) ([]Belongs, error) {
-	if !t.IsTransfer() || !b.account[t.AccountID].IsLiability() && !b.account[t.TransferAccountID].IsLiability() {
+	to := cmp.Or(t.TransferAccountID, t.BillAccountID)
+	if !b.account[t.AccountID].IsLiability() && !b.account[to].IsLiability() || !t.IsTransfer() && t.BillAccountID == "" {
 		return nil, nil
 	}
 	items, err := kernel.List(b.r, kernel.Recurring)
@@ -486,7 +488,7 @@ func (b *books) debtBillsOf(t domain.Transaction) ([]Belongs, error) {
 			continue
 		}
 		debt, ok := txnclassify.DebtPaidBy(item, b.accounts)
-		if !ok || debt.ID != t.AccountID && debt.ID != t.TransferAccountID {
+		if !ok || debt.ID != t.AccountID && debt.ID != to {
 			continue
 		}
 		paid, err := b.billPayments(item.ID)

@@ -148,6 +148,9 @@ func checkBillFilterParity(t *testing.T, host *apphost.Host, phase string) {
 		if !slices.Equal(page.IDs, prefixed.IDs) {
 			t.Errorf("%s %s: prefixed BillID IDs = %v, plain = %v", phase, item.ID, prefixed.IDs, page.IDs)
 		}
+		if detail.Payments != len(page.IDs) {
+			t.Errorf("%s %s: Recurring.Item.Payments = %d, Transactions filter returned %d rows (%v)", phase, item.ID, detail.Payments, len(page.IDs), page.IDs)
+		}
 	}
 }
 
@@ -206,4 +209,104 @@ func randomBillHousehold(t *testing.T, seed uint64) *apphost.Host {
 		t.Fatal(err)
 	}
 	return host
+}
+
+// TestBillFilterLoanExpenseAndTwoBillsForOneDebt checks that a loan bill paid by a linked expense
+// and two bills sharing one debt agree between Bills (Recurring.Item.Payments) and Transactions
+// (BillID filter and payment drawer).
+func TestBillFilterLoanExpenseAndTwoBillsForOneDebt(t *testing.T) {
+	ctx := t.Context()
+	today := time.Date(2026, time.December, 15, 12, 0, 0, 0, time.UTC)
+
+	t.Run("loan bill paid by linked expense", func(t *testing.T) {
+		state, err := appstate.New(io.Discard, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		state.SetClock(func() time.Time { return today })
+		for _, a := range []domain.Account{
+			{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: money.New(10_000_00, "USD")},
+			{ID: "loan", Name: "Auto Loan", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD", OpeningBalance: money.New(-10_000_00, "USD"), DueDayOfMonth: 10, MinPayment: money.New(300_00, "USD")},
+		} {
+			if err := state.Store().PutAccount(a); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := state.Store().PutRecurring(domain.Recurring{
+			ID: "b-auto", Label: "Auto loan", Amount: money.New(-300_00, "USD"), Cadence: domain.CadenceMonthly,
+			NextDue: time.Date(2026, time.December, 10, 0, 0, 0, 0, time.UTC), AccountID: "chk", PaysAccountID: "loan",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := state.Store().PutTransactionsAtomic([]domain.Transaction{
+			{ID: "exp-auto", AccountID: "chk", BillAccountID: "loan", Date: time.Date(2026, time.December, 10, 0, 0, 0, 0, time.UTC), Payee: "Auto Loan", Amount: money.New(-300_00, "USD")},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		host, err := apphost.New(state, apphost.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkBillFilterParity(t, host, "loan expense")
+		p, err := host.Transactions.Page(ctx, transactions.View{Time: transactions.Time{Kind: transactions.AllDays}, BillID: "b-auto"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(p.IDs, []string{"exp-auto"}) {
+			t.Errorf("BillID filter returned %v, want [exp-auto]", p.IDs)
+		}
+		d, err := host.Transactions.Transaction(ctx, "exp-auto")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(d.Belongs, func(b transactions.Belongs) bool { return b.Kind == transactions.LinkBill && b.RecordID == "b-auto" }) {
+			t.Errorf("drawer Belongs = %+v, want LinkBill b-auto", d.Belongs)
+		}
+	})
+
+	t.Run("two bills for one debt", func(t *testing.T) {
+		state, err := appstate.New(io.Discard, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		state.SetClock(func() time.Time { return today })
+		for _, a := range []domain.Account{
+			{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: money.New(10_000_00, "USD")},
+			{ID: "loan", Name: "Home Loan", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD", OpeningBalance: money.New(-20_000_00, "USD"), DueDayOfMonth: 15, MinPayment: money.New(600_00, "USD")},
+		} {
+			if err := state.Store().PutAccount(a); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, r := range []domain.Recurring{
+			{ID: "b-main", Label: "Home loan main", Amount: money.New(-400_00, "USD"), Cadence: domain.CadenceMonthly, NextDue: time.Date(2026, time.December, 5, 0, 0, 0, 0, time.UTC), AccountID: "chk", PaysAccountID: "loan"},
+			{ID: "b-repair", Label: "Home loan repair", Amount: money.New(-200_00, "USD"), Cadence: domain.CadenceMonthly, NextDue: time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC), AccountID: "chk", PaysAccountID: "loan"},
+		} {
+			if err := state.Store().PutRecurring(r); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := state.Store().PutTransactionsAtomic([]domain.Transaction{
+			{ID: "m-out", AccountID: "chk", TransferAccountID: "loan", TransferGroupID: "gm", Date: time.Date(2026, time.December, 5, 0, 0, 0, 0, time.UTC), Amount: money.New(-400_00, "USD")},
+			{ID: "m-in", AccountID: "loan", TransferAccountID: "chk", TransferGroupID: "gm", Date: time.Date(2026, time.December, 5, 0, 0, 0, 0, time.UTC), Amount: money.New(400_00, "USD")},
+			{ID: "r-out", AccountID: "chk", TransferAccountID: "loan", TransferGroupID: "gr", Date: time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC), Amount: money.New(-200_00, "USD")},
+			{ID: "r-in", AccountID: "loan", TransferAccountID: "chk", TransferGroupID: "gr", Date: time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC), Amount: money.New(200_00, "USD")},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		host, err := apphost.New(state, apphost.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkBillFilterParity(t, host, "two bills")
+		for billID, wantID := range map[string]string{"b-main": "m-out", "b-repair": "r-out"} {
+			p, err := host.Transactions.Page(ctx, transactions.View{Time: transactions.Time{Kind: transactions.AllDays}, BillID: billID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(p.IDs, []string{wantID}) {
+				t.Errorf("%s: BillID filter returned %v, want [%s]", billID, p.IDs, wantID)
+			}
+		}
+	})
 }

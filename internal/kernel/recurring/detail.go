@@ -9,9 +9,12 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/cancelwatch"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/repay"
 	"github.com/monstercameron/CashFlux/internal/smoothing"
 )
 
@@ -41,7 +44,31 @@ func (s service) Item(ctx context.Context, id string) (Detail, error) {
 		if err := b.around(&out); err != nil || item.Minimum {
 			return out, err
 		}
-		out.Payments = len(b.paymentsOf(id))
+		paid, err := kernelread.BillPayments(r, id, kernelread.BillPaymentBooks{
+			Today:    b.Today,
+			Now:      b.now,
+			Accounts: b.Accounts,
+			Items:    b.Items,
+			Matched:  b.Matched,
+			Marked:   b.Marked,
+			Payable:  func() (repay.Household, error) { return b.Payable(), nil },
+			EachTxn: func(fn func(*domain.Transaction) error) error {
+				for i := range b.Transactions {
+					if err := fn(&b.Transactions[i]); err != nil {
+						return err
+					}
+				}
+				return nil
+			},
+			HasTxn: func(txnID string) bool {
+				_, ok := b.Payment(txnID)
+				return ok
+			},
+		})
+		if err != nil {
+			return Detail{}, err
+		}
+		out.Payments = paid.Count
 		if out.Movable, err = b.movable(id); err != nil {
 			return out, err
 		}

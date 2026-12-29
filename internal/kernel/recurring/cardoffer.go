@@ -122,45 +122,6 @@ func (b records) joinedPayments() map[string][]domain.Transaction {
 	return out
 }
 
-// paymentsOf returns the transactions joined to one item by link, booking or match.
-func (b records) paymentsOf(itemID string) []domain.Transaction {
-	var out []domain.Transaction
-	seen := map[string]bool{}
-	add := func(t domain.Transaction) {
-		if seen[t.ID] {
-			return
-		}
-		seen[t.ID] = true
-		out = append(out, t)
-	}
-	prefix := itemID + "|"
-	for key, txnID := range b.Matched {
-		if !strings.HasPrefix(key, prefix) {
-			continue
-		}
-		if t, ok := b.Payment(txnID); ok {
-			add(t)
-		}
-	}
-	markedPrefix := bills.RecurringBill(itemID) + "|"
-	for key := range b.Marked {
-		dayText, ok := strings.CutPrefix(key, markedPrefix)
-		if !ok {
-			continue
-		}
-		due, err := time.Parse(time.DateOnly, dayText)
-		if err != nil {
-			continue
-		}
-		for _, side := range []string{"transaction", "out", "in"} {
-			if t, ok := b.Payment(transfer.RowID(bills.BookingID(itemID, due), side)); ok {
-				add(t)
-			}
-		}
-	}
-	return out
-}
-
 // expensesByName groups non-transfer expense transactions through today by their resolved name.
 func (b records) expensesByName(resolve func(string) string) map[string][]domain.Transaction {
 	out := map[string][]domain.Transaction{}
