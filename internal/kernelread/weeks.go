@@ -51,8 +51,10 @@ func SettleBudgets(tx *kernel.Tx) error {
 	return moveBudgets(tx, Grid(p), Grid(p), func(id string) bool { return all || tx.Writes(kernel.RefOf(kernel.Budgets, id)) })
 }
 
+// moveBudgets leaves removed budgets alone: they end before the weeks change, and one that comes back is moved then. If
+// it wrote them, undoing the removal would take the change of the weeks back too.
 func moveBudgets(tx *kernel.Tx, from, to budgeting.Grid, moves func(id string) bool) error {
-	budgets, err := kernel.List(tx, kernel.Budgets)
+	budgets, err := LiveBudgets(tx)
 	if err != nil {
 		return err
 	}
