@@ -208,3 +208,82 @@ func TestWayBackDelayedUnmountDropsDuplicateEntry(t *testing.T) {
 		t.Errorf("after one Back from reading drawer, open=%q, want empty (list)", got)
 	}
 }
+
+// TestWayBackCollapsedSlotKeepsReadingDrawer pins F7: when a direct browser Back -> Stay caused
+// router.revertTo to overwrite the reading-drawer history slot with the form URL, a later
+// Cancel -> Leave must land on and stay on the reading drawer instead of stepping Back to the list.
+func TestWayBackCollapsedSlotKeepsReadingDrawer(t *testing.T) {
+	backCallsClean := 0
+	var rt *Runtime
+	prevStepBack := stepBack
+	stepBack = func(rc *router.Context) {
+		if rt == nil || !rt.Unsaved() {
+			backCallsClean++
+		}
+		rc.Back()
+	}
+	t.Cleanup(func() { stepBack = prevStepBack })
+	prevGuard := guardDirty
+	guardDirty = func(ctx context.Context, isDirty rx.Getter[bool], opts ...router.DirtyLeaveOptions) func() {
+		opt := opts[0]
+		opt.Confirm = func(string) bool { return true }
+		return router.GuardDirty(ctx, isDirty, opt)
+	}
+	t.Cleanup(func() { guardDirty = prevGuard })
+
+	ctx, owner := rx.NewRootContext(t.Context())
+	defer owner.Dispose()
+	rt = &Runtime{Commits: rx.New(uint64(0))}
+	ctx = Provide(ctx, rt)
+	mux := router.New()
+	mux.Handle("/budgets", func(context.Context, *router.Context) h.Node { return h.Div() })
+	rc := mux.Bind(ctx, "/budgets", nil)
+	ctx = router.WithContext(ctx, rc)
+	kind := func(q url.Values) DrawerKind {
+		switch {
+		case q.Get("edit") != "":
+			return FormDrawer
+		case q.Get("open") != "":
+			return ReadingDrawer
+		default:
+			return NoDrawer
+		}
+	}
+	wb := NewWayBack(ctx, rc, kind)
+	// Simulate the collapsed browser history left by direct Back -> Stay (router.revertTo):
+	// router history is ["/budgets", "/budgets?edit=food"], while wb.been still lists open=food.
+	rc.Navigate("/budgets?edit=food", router.WithScroll(false))
+	rx.Flush(ctx)
+	wb.been = []string{"/budgets", "/budgets?open=food", "/budgets?edit=food"}
+
+	formCtx, formOwner := rx.NewRootContext(ctx)
+	dirty := rx.New(true)
+	GuardDirty(formCtx, dirty.Get)
+
+	if !wb.Go() {
+		t.Fatal("Go() returned false")
+	}
+	dirty.Set(false)
+	formOwner.Dispose()
+	rx.Flush(ctx)
+	for range 40 {
+		time.Sleep(5 * time.Millisecond)
+		rx.Flush(ctx)
+		if backCallsClean == 1 {
+			break
+		}
+	}
+	if backCallsClean != 1 {
+		t.Fatalf("expected 1 clean Back() attempt, got %d", backCallsClean)
+	}
+	rx.Flush(ctx)
+	if got := rc.PeekQuery("open"); got != "food" {
+		t.Fatalf("after Leave on collapsed slot, open=%q (loc=%s), want food", got, rc.Location(rx.Untracked()))
+	}
+	// One subsequent browser Back from the reading drawer must return straight to /budgets.
+	rc.Back()
+	rx.Flush(ctx)
+	if got := rc.PeekQuery("open"); got != "" {
+		t.Errorf("after one Back from reading drawer, open=%q, want empty (list)", got)
+	}
+}

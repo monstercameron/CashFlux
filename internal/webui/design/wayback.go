@@ -5,6 +5,7 @@ package design
 import (
 	"context"
 	"net/url"
+	"runtime"
 	"sync"
 	"time"
 
@@ -36,6 +37,8 @@ type WayBack struct {
 	dropMu      sync.Mutex
 	pendingDrop string
 	dropGen     uint64
+	recoverTo   string
+	recoverGen  uint64
 }
 
 // stepBack is a variable for tests that verify Back is not issued while a form is dirty.
@@ -55,10 +58,19 @@ func NewWayBack(ctx context.Context, rc *router.Context, kind func(words url.Val
 }
 
 func (w *WayBack) arrive(at string) {
+	var recoverDest string
 	w.dropMu.Lock()
 	if w.pendingDrop != "" && w.pendingDrop != at {
 		w.pendingDrop = ""
 		w.dropGen++
+	}
+	if w.recoverTo != "" {
+		dest := w.recoverTo
+		w.recoverTo = ""
+		w.recoverGen++
+		if at != dest {
+			recoverDest = dest
+		}
 	}
 	w.dropMu.Unlock()
 	last := len(w.been) - 1
@@ -68,6 +80,11 @@ func (w *WayBack) arrive(at string) {
 		w.been = w.been[:last]
 	default:
 		w.been = append(w.been, at)
+	}
+	if recoverDest != "" {
+		// Direct browser Back -> Stay caused router.revertTo to overwrite the reading-drawer
+		// history slot, so dropping a suspected duplicate stepped back past it. Re-push dest.
+		w.rc.Navigate(recoverDest, router.WithScroll(false))
 	}
 }
 
@@ -140,8 +157,30 @@ func (w *WayBack) scheduleDropDup(dest string, gen uint64, delay time.Duration, 
 			}
 			w.pendingDrop = ""
 			w.dropGen++
+			w.recoverTo = dest
+			w.recoverGen++
+			rgen := w.recoverGen
 			w.dropMu.Unlock()
 			stepBack(w.rc)
+			if runtime.GOOS == "js" {
+				// Browser history.back() dispatches popstate asynchronously; expire recoverTo
+				// shortly after so an intentional later Back is never bounced forward.
+				rx.After(w.ctx, 250*time.Millisecond, func() {
+					w.dropMu.Lock()
+					if w.recoverGen == rgen {
+						w.recoverTo = ""
+						w.recoverGen++
+					}
+					w.dropMu.Unlock()
+				})
+			} else {
+				w.dropMu.Lock()
+				if w.recoverGen == rgen {
+					w.recoverTo = ""
+					w.recoverGen++
+				}
+				w.dropMu.Unlock()
+			}
 			return
 		}
 		if left > 0 {
