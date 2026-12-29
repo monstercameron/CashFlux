@@ -332,6 +332,28 @@ func TestPaperLoansDueDateInterest(t *testing.T) {
 			t.Fatalf("owed = %d, want 909500", owed)
 		}
 	})
+
+	t.Run("16. loan added or confirmed on its due date still charges a payment for that due date", func(t *testing.T) {
+		// Added on Jan 15 (due day 15) and paid on Jan 15 -> Jan 15 costs 1 month, Feb 15 costs 1 month.
+		loan := dueLoan("ondue", 200_000_00, 1_500_00, 6.0, 15)
+		loan.BalanceAsOf = day(2026, 1, 15)
+		_, got, owed := runPayments(t, loan, nil, nil,
+			payRow("p1", "ondue", day(2026, 1, 15), 1_500_00),
+			payRow("p2", "ondue", day(2026, 2, 15), 1_500_00),
+		)
+		expectInterestMap(t, got, map[string]int64{"2026-01": 1_000_00, "2026-02": 997_50})
+		if owed != 198_997_50 {
+			t.Fatalf("owed = %d, want 19899750", owed)
+		}
+		// Added on Jan 15 (already paid Jan 15 before CashFlux) and first payment is Feb 15 -> still 1 month, not 2!
+		_, gotSkip, owedSkip := runPayments(t, loan, nil, nil,
+			payRow("p2", "ondue", day(2026, 2, 15), 1_500_00),
+		)
+		expectInterestMap(t, gotSkip, map[string]int64{"2026-02": 1_000_00})
+		if owedSkip != 199_500_00 {
+			t.Fatalf("owedSkip = %d, want 19950000", owedSkip)
+		}
+	})
 }
 
 // Random-loan law: across 200 random loans, paying each due date early, in parts, or with extra never

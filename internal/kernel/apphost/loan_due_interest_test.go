@@ -243,3 +243,57 @@ func TestFirstPaymentInMonthBeforeDueMonthDoesNotDoubleCharge(t *testing.T) {
 			onTimePlan.Answer.Last.Format(time.DateOnly), onTimePlan.Answer.Interest.Amount)
 	}
 }
+
+// Confirming a loan's balance ("Still right") on its due date after paying that due date must keep
+// the booked interest entry and leave the balance unchanged; adding a loan on its due date and
+// paying that due date must book one month of interest rather than zero.
+func TestConfirmingOrAddingLoanOnDueDateKeepsInterest(t *testing.T) {
+	opened := onDay(2026, 1, 1)
+	d := newDebtHome(t, opened, store.Dataset{
+		Accounts: []domain.Account{
+			{ID: "chk", Name: "Checking", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
+				Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD",
+				OpeningBalance: dollars(50_000_00), BalanceAsOf: opened},
+			{ID: "mort", Name: "Home mortgage", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
+				Class: domain.ClassLiability, Type: domain.TypeMortgage, Currency: "USD",
+				OpeningBalance: dollars(-200_000_00), BalanceAsOf: opened,
+				InterestRateAPR: aprOf(6.0), MinPayment: dollars(1_500_00), DueDayOfMonth: 15,
+				IncludeInPayoff: new(true)},
+		},
+	})
+	d.on(onDay(2026, 1, 15))
+	d.send("chk", "mort", dollars(1_500_00), onDay(2026, 1, 15))
+	before, err := d.h.Accounts.Balance(t.Context(), "mort")
+	d.must(err)
+	if before.Now != dollars(-199_500_00) {
+		t.Fatalf("balance after Jan 15 payment = %v, want -$199,500.00", before.Now)
+	}
+	if _, err := d.h.Accounts.ConfirmBalances(t.Context(), "mort"); err != nil {
+		t.Fatal(err)
+	}
+	after, err := d.h.Accounts.Balance(t.Context(), "mort")
+	d.must(err)
+	if after.Now != dollars(-199_500_00) {
+		t.Fatalf("ConfirmBalances on due date changed balance from %v to %v", before.Now, after.Now)
+	}
+
+	// Added directly on the due date (Jan 15) and paid on Jan 15 -> still books $1,000.00 interest.
+	addedOnDue := newDebtHome(t, onDay(2026, 1, 15), store.Dataset{
+		Accounts: []domain.Account{
+			{ID: "chk", Name: "Checking", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
+				Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD",
+				OpeningBalance: dollars(50_000_00), BalanceAsOf: onDay(2026, 1, 15)},
+			{ID: "mort", Name: "Home mortgage", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
+				Class: domain.ClassLiability, Type: domain.TypeMortgage, Currency: "USD",
+				OpeningBalance: dollars(-200_000_00), BalanceAsOf: onDay(2026, 1, 15),
+				InterestRateAPR: aprOf(6.0), MinPayment: dollars(1_500_00), DueDayOfMonth: 15,
+				IncludeInPayoff: new(true)},
+		},
+	})
+	addedOnDue.send("chk", "mort", dollars(1_500_00), onDay(2026, 1, 15))
+	gotBal, err := addedOnDue.h.Accounts.Balance(t.Context(), "mort")
+	addedOnDue.must(err)
+	if gotBal.Now != dollars(-199_500_00) {
+		t.Fatalf("balance after paying loan added on its due date = %v, want -$199,500.00", gotBal.Now)
+	}
+}

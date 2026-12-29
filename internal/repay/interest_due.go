@@ -225,7 +225,10 @@ func (b *Book) dueDatesFor(anchors []interestAnchor, targetIdx int) (missed []ti
 		if !firstOrig.IsZero() && (firstCost.IsZero() || firstCost.Before(firstOrig)) {
 			firstCost = firstOrig
 		}
-		if charged[target] || !firstCost.IsZero() && target.Before(firstCost) {
+		// A due date ON the confirmation day itself still costs interest when a payment is assigned
+		// to it (matching Payments.judge and Book.confirmedAfter), while missed earlier due dates
+		// before a later payment only start strictly after confirmation.
+		if charged[target] || (!conf.IsZero() && target.Before(conf)) || (!firstOrig.IsZero() && target.Before(firstOrig)) {
 			if i == targetIdx {
 				return nil, false
 			}
