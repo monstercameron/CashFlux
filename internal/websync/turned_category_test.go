@@ -105,3 +105,49 @@ func categoriesAreForSpending(r *homeRun, name rune, d *reviewDevice) {
 		}
 	}
 }
+
+// One device makes a category one for income, and another one, which has not heard of it, puts a new one into that
+// category. After they met both are of one kind on every device: the new one goes with its place, unless something is
+// recorded in it that needs the earlier kind.
+func TestANewSubcategoryIsOfOneKindWithItsPlace(t *testing.T) {
+	for name, test := range map[string]struct {
+		buys bool
+		want domain.CategoryKind
+	}{
+		"nothing in it": {want: domain.KindIncome},
+		"a purchase":    {buys: true, want: domain.KindExpense},
+	} {
+		for _, order := range [][]int{{0, 1, 2}, {1, 0, 2}} {
+			homeStory(t, fmt.Sprintf("%s, %c first", name, 'a'+order[0]), 3, func(r *homeRun) {
+				r.must(0, "adds the category", homeTalk("test.category", func(tx *kernel.Tx) error {
+					return kernel.Put(tx, kernel.Categories, domain.Category{ID: "trip", Name: "Trips", Kind: domain.KindExpense})
+				}))
+				r.meet()
+				r.must(0, "turns", homeCategoryForm(homeTurnsToIncome))
+				r.must(1, "adds one to it", func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) {
+					return h.Categories.Add(ctx, categories.Draft{ID: "ferry", Name: "Ferries", Kind: categories.Spending, PartOfID: "trip"})
+				})
+				if test.buys {
+					r.must(1, "buys", homeBuy("b", "chk", "USD", "ferry", 15_98, r.first))
+				}
+				if r.meet(order...) {
+					t.Fatal("somebody was asked")
+				}
+				for i, d := range r.devs {
+					got := map[string]domain.Category{}
+					for _, c := range d.data().Categories {
+						got[c.ID] = c
+					}
+					if got["trip"].Kind != test.want || got["ferry"].Kind != test.want || got["ferry"].ParentID != "trip" {
+						t.Errorf("device %c has %+v in %+v", 'a'+i, got["ferry"], got["trip"])
+					}
+					st, err := d.syncer.SyncStatus(r.ctx)
+					d.must("status", err)
+					if !slices.ContainsFunc(st.PaidTwice, func(told settings.PaidTwice) bool { return told.What == settings.TwiceCategory }) {
+						t.Errorf("device %c says nothing of it", 'a'+i)
+					}
+				}
+			})
+		}
+	}
+}

@@ -7727,7 +7727,7 @@
 		"web.settings.sync.last": "Última vez: {at}.",
 		"web.settings.sync.transfers": "Abrir Movimientos",
 		"web.settings.sync.twice.statement": "Un dispositivo concilió una cuenta con un extracto y otro cambió o eliminó uno de sus movimientos antes de sincronizarse. La conciliación vuelve a estar abierta: {bills}. Repásala en Cuentas.",
-		"web.settings.sync.twice.category": "Un dispositivo cambió una categoría a ingresos o a gastos y otro la usó como era antes de sincronizarse: {bills}. Lo anotado se queda, así que la categoría vuelve a ser lo que era.",
+		"web.settings.sync.twice.category": "Un dispositivo cambió una categoría a ingresos o a gastos y otro la usó como era antes de sincronizarse. Lo anotado se queda, y estas categorías han cambiado para que todo vuelva a encajar: {bills}.",
 		"web.settings.sync.twice.account": "Un dispositivo cambió la moneda o el tipo de una cuenta y otro anotó algo en ella antes de sincronizarse: {bills}. Lo anotado se queda, así que la cuenta vuelve a tener la moneda, el tipo y el saldo inicial de antes.",
 		"web.settings.sync.accounts": "Abrir Cuentas",
 		"web.settings.sync.categories": "Abrir Categorías",

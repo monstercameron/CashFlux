@@ -20,7 +20,7 @@ var nameless = map[string]string{
 	"cashflux:notify:lastSeen": "a time", "cashflux:notify:answers": "what was done with alerts, by the id of the alert", "cashflux:wins-seen": "marks of what was said already",
 
 	"cashflux:restored": "which backup was put in place of the household, and when",
-	"cashflux:keep": "an amount", "cashflux:tax-plan": "amounts", "cashflux:planning:config": "amounts and days", "cashflux:retirement-plan": "amounts and years",
+	"cashflux:keep":     "an amount", "cashflux:tax-plan": "amounts", "cashflux:planning:config": "amounts and days", "cashflux:retirement-plan": "amounts and years",
 	"cashflux:inflation-pct": "a percentage", "cashflux:benchmark-series": "percentages", "cashflux:debt:config": "an order and an amount",
 	"cashflux:rebalance-targets": "kinds of investments", "cashflux:bills:smartconfig": "amounts and a rhythm",
 	"cashflux:report-snapshots": "copies with names and amounts of their time", "cashflux:report-range": "a stretch of time",

@@ -352,7 +352,8 @@ const (
 	// them recorded is on an account of its own now. Name is the new account, and there is no Due.
 	TwiceParted Twice = "parted"
 	// TwiceCategory is no payment either: one device made a category one for income or for spending, and it is again what
-	// it was, because another device used it for the opposite. Name is the category, and there is no Due.
+	// it was, because another device used it for the opposite. Or another device put this one into it, and it is of the
+	// same kind now. Name is the category, and there is no Due.
 	TwiceCategory Twice = "category"
 )
 

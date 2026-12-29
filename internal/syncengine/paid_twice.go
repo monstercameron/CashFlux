@@ -48,7 +48,8 @@ const (
 	// what one of them recorded is on this new account now. There is no Due.
 	AccountParted Twice = "parted"
 	// CategoryBack is no payment either: one side made a category one for income or for spending, and it is again what it
-	// was, because the other side used it for the opposite. Name is the category, and there is no Due.
+	// was, because the other side used it for the opposite. Or the other side put this one into it, and it is of the same
+	// kind now. Name is the category, and there is no Due.
 	CategoryBack Twice = "category"
 )
 

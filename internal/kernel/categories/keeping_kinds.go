@@ -3,6 +3,7 @@
 package categories
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 
@@ -15,6 +16,9 @@ import (
 // needs the earlier kind: it spent from a category that is for income now, or counts one for spending as income. On one
 // device the form refuses to turn such a category. What is in a category goes with it. When the household needs both
 // kinds, nobody can say which one is right, and the category stays as it is.
+//
+// Then what somebody put into a category that another device turned gets the kind of that category, or a place of its own
+// when it needs the other kind.
 func KeepKinds(tx *kernel.Tx, before []domain.Category) error {
 	b, err := load(tx, tx.Today())
 	if err != nil {
@@ -37,7 +41,51 @@ func KeepKinds(tx *kernel.Tx, before []domain.Category) error {
 			return err
 		}
 	}
-	return nil
+	return settleInside(tx, earlier)
+}
+
+// settleInside ends when each category is of the kind of the one that it is in. The order is that of the ids, so that
+// every device comes to the same.
+func settleInside(tx *kernel.Tx, earlier map[string]domain.Category) error {
+	for {
+		b, err := load(tx, tx.Today())
+		if err != nil {
+			return err
+		}
+		found := Misplaced(b.all)
+		if len(found) == 0 {
+			return nil
+		}
+		c := slices.MinFunc(found, func(x, y domain.Category) int { return cmp.Compare(x.ID, y.ID) })
+		kind := kindOf(b.byID[c.ParentID])
+		ids := slices.Sorted(maps.Keys(categorytree.DescendantsOfAll(b.all, []string{c.ID})))
+		if fits, err := b.fits(ids, kind); err != nil {
+			return err
+		} else if fits {
+			err = b.turnTo(tx, ids, kind, earlier)
+		} else {
+			c.ParentID = ""
+			err = kernel.Put(tx, kernel.Categories, c)
+		}
+		if err != nil {
+			return err
+		}
+	}
+}
+
+// Misplaced returns the categories that are of another kind than the one that they are in. No form makes one.
+func Misplaced(all []domain.Category) []domain.Category {
+	kinds := map[string]Kind{}
+	for _, c := range all {
+		kinds[c.ID] = kindOf(c)
+	}
+	var out []domain.Category
+	for _, c := range all {
+		if above, there := kinds[c.ParentID]; there && above != kindOf(c) {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // topOf returns the outermost category around id that was turned as well.
@@ -61,6 +109,23 @@ func (b *books) keepKind(tx *kernel.Tx, top string, earlier map[string]domain.Ca
 	if fits, err := b.fits(ids, kind); err != nil || !fits {
 		return err
 	}
+	if c := b.byID[top]; b.isOther(c.ParentID, kind) {
+		if c.ParentID = earlier[top].ParentID; b.byID[c.ParentID].ID == "" || b.isOther(c.ParentID, kind) {
+			c.ParentID = ""
+		}
+		b.byID[top] = c
+	}
+	return b.turnTo(tx, ids, kind, earlier)
+}
+
+// isOther reports whether a category is there and of another kind.
+func (b *books) isOther(id string, kind Kind) bool {
+	c, there := b.byID[id]
+	return there && kindOf(c) != kind
+}
+
+// turnTo gives categories a kind, with the marks that they had in earlier.
+func (b *books) turnTo(tx *kernel.Tx, ids []string, kind Kind, earlier map[string]domain.Category) error {
 	for _, id := range ids {
 		c := b.byID[id]
 		if kindOf(c) == kind {
@@ -68,12 +133,6 @@ func (b *books) keepKind(tx *kernel.Tx, top string, earlier map[string]domain.Ca
 		}
 		if was, there := earlier[id]; there { // the marks went with the kind
 			c.Deductible, c.TaxLine, c.Need = was.Deductible, was.TaxLine, was.Need
-		}
-		if above, there := b.byID[c.ParentID]; id == top && there && kindOf(above) != kind {
-			c.ParentID = earlier[id].ParentID
-			if former, there := b.byID[c.ParentID]; !there || kindOf(former) != kind {
-				c.ParentID = ""
-			}
 		}
 		if err := kernel.Put(tx, kernel.Categories, turned(c, kind)); err != nil {
 			return err

@@ -26,7 +26,8 @@ func repairForms(ds *store.Dataset, here, there store.Dataset, whole func() (her
 }
 
 // repairKinds gives a category back its kind when one side made it one for income or for spending, and the other side
-// used it for the opposite. Otherwise a purchase would count as income that is missing.
+// used it for the opposite. Otherwise a purchase would count as income that is missing. What the other side put into it
+// is of one kind with it afterwards.
 func repairKinds(ds *store.Dataset, here, there store.Dataset) ([]store.RecordChange, error) {
 	now := map[string]domain.CategoryKind{}
 	for _, c := range ds.Categories {
@@ -38,7 +39,7 @@ func repairKinds(ds *store.Dataset, here, there store.Dataset) ([]store.RecordCh
 			before = append(before, c)
 		}
 	}
-	if len(before) == 0 {
+	if len(before) == 0 && len(categories.Misplaced(ds.Categories)) == 0 {
 		return nil, nil
 	}
 	repaired, changes, err := inKernel(*ds, func(tx *kernel.Tx) error { return categories.KeepKinds(tx, before) })
@@ -50,7 +51,7 @@ func repairKinds(ds *store.Dataset, here, there store.Dataset) ([]store.RecordCh
 	return addRepairEntries(ds, sortedChanges(changes), func(RecordKey) time.Time { return newest })
 }
 
-// KindsBackIn finds in the entries of the history which categories repairKinds gave back their kind, here or on another
+// KindsBackIn finds in the entries of the history which categories repairKinds gave another kind, here or on another
 // device.
 func KindsBackIn(entries []auditlog.Entry) []PaidTwice {
 	var out []PaidTwice

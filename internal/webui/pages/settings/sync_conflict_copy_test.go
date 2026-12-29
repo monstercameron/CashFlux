@@ -441,11 +441,11 @@ func TestACategoryThatWentBackIsNamed(t *testing.T) {
 	s, _ := open(t, "/settings?view=cloud", func(f *fake) {
 		f.setStatus(&settings.SyncStatus{Today: today, State: settings.SyncDone, Last: today, PaidTwice: []settings.PaidTwice{{Name: "Trips", What: settings.TwiceCategory}}})
 	})
-	s.WaitFor("what became of the category", has(s, "before they had synced: Trips. What was recorded stays"))
+	s.WaitFor("what became of the category", has(s, "so that everything fits together again: Trips."))
 	if links := s.QueryAll(`a[href="/categories"]`); len(links) != 1 {
 		t.Errorf("%d links lead to Categories", len(links))
 	}
-	if got := i18n.T(inSpanish(t), "web.settings.sync.twice.category", i18n.Str("bills", "Viajes")); !strings.Contains(got, "antes de sincronizarse: Viajes. Lo anotado se queda") {
+	if got := i18n.T(inSpanish(t), "web.settings.sync.twice.category", i18n.Str("bills", "Viajes")); !strings.Contains(got, "para que todo vuelva a encajar: Viajes.") {
 		t.Errorf("in Spanish: %q", got)
 	}
 }
