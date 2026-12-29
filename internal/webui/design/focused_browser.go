@@ -65,17 +65,6 @@ func (e element) writes() bool { return e.typing() }
 // typesSelector is what people type into.
 const typesSelector = `textarea, input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"])`
 
-// node is what the browser hands out for an element or an event.
-type node[N any] interface {
-	Get(name string) N
-	Call(name string, args ...any) N
-	Truthy() bool
-	Bool() bool
-	Int() int
-	Float() float64
-	String() string
-}
-
 // underPress is the control at a place of the window, or the element there when it is none, and when the person
 // pressed. A page that is busy hears of a press late. Using event.target avoids elementFromPoint's forced layout.
 func underPress(near *h.ElRef, x, y float64) (pressed, time.Duration) {
@@ -115,9 +104,7 @@ func pressedElement[N node[N]](found, page N) (pressed, time.Duration) {
 	if !found.Truthy() || !event.Truthy() {
 		return nil, 0
 	}
-	if control := found.Call("closest", "button, a, label, input, select, textarea, summary, [role]"); control.Truthy() {
-		found = control
-	}
+	found = controlAt(found)
 	name := found.Call("getAttribute", "aria-label")
 	if !name.Truthy() {
 		name = found.Get("textContent")
