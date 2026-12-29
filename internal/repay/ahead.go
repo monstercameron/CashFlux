@@ -129,9 +129,15 @@ func (h Household) OnTheirDays(account domain.Account, open []bills.Bill, added 
 		if err := ensurePlan(); err != nil {
 			return nil, err
 		}
-		way.itself = true // paying a bill on Bills settles its due date on that day, whoever books it
+		// Whoever pays a bill of an item books its due date. The payment of the debt itself is a transfer like any other,
+		// and has the interest of one: nobody marked its due date. For the bills after it, it is dealt with.
+		_, repeats := bills.RecurringIDFromAccount(bill.AccountID)
+		way.itself = way.itself || repeats
 		if rows, plan, _, err = then.payingWithPlan(account, rows, way, pays.Amount, i, plan); err != nil {
 			return nil, err
+		}
+		if !way.itself {
+			way.itself, planReady = true, false // the plan is one of a household without that
 		}
 		h = h.after(way).goneOn(way)
 	}
