@@ -307,6 +307,9 @@ func (s service) Remove(ctx context.Context, id string, stamp kernel.Stamp) (ker
 		if err != nil {
 			return err
 		}
+		if b, err = reverseOwnCovers(tx, b, tx.Today()); err != nil {
+			return err
+		}
 		if b, err = s.recordRemovedCarry(tx, in, b, tx.Today()); err != nil {
 			return err
 		}
@@ -340,6 +343,50 @@ func (s service) RemoveWithHistory(ctx context.Context, id string, stamp kernel.
 	})
 }
 
+// reverseOwnCovers undoes every non-permanent Cover leg on b with a live partner whose period
+// touches the running month or later, so recordRemovedCarry matches reverseCovers.
+func reverseOwnCovers(tx *kernel.Tx, b domain.Budget, today time.Time) (domain.Budget, error) {
+	if len(b.PeriodCovers) == 0 {
+		return b, nil
+	}
+	month := dateutil.MonthStart(dateutil.DayStart(today))
+	prefs, err := kernelread.Preferences(tx)
+	if err != nil {
+		return b, err
+	}
+	weekStart, payday := prefs.WeekStartWeekday(), prefs.PayAnchor()
+	all, err := kernel.List(tx, kernel.Budgets)
+	if err != nil {
+		return b, err
+	}
+	live := make(map[string]bool, len(all))
+	for _, other := range all {
+		if other.ID != b.ID && other.EndedOn.IsZero() {
+			live[other.ID] = true
+		}
+	}
+	for _, key := range slices.Sorted(maps.Keys(b.PeriodCovers)) {
+		start, err := time.Parse(time.DateOnly, key)
+		if err != nil {
+			continue
+		}
+		_, end := budgeting.RangeOn(b, start, weekStart, payday)
+		if !end.After(month) {
+			continue
+		}
+		for _, partner := range slices.Sorted(maps.Keys(b.PeriodCovers[key])) {
+			if !live[partner] {
+				continue
+			}
+			b, _, err = reverseCoverLeg(b, key, start, partner)
+			if err != nil {
+				return b, err
+			}
+		}
+	}
+	return b, nil
+}
+
 // reverseCovers undoes every non-permanent Cover leg on remaining budgets whose period touches
 // the running month or later, keeping past-only periods untouched and the running month balanced.
 func reverseCovers(tx *kernel.Tx, id string, today time.Time) error {
@@ -367,24 +414,11 @@ func reverseCovers(tx *kernel.Tx, id string, today time.Time) error {
 			if !end.After(month) {
 				continue
 			}
-			delta := other.PeriodCovers[key][id]
-			if delta == 0 {
-				continue
-			}
-			boost := other.PeriodBoosts[key]
-			otherCovers, ok := otherCoverSum(other.PeriodCovers[key], id)
-			if !money.Keepable(delta) || !ok || (boost == 0 && otherCovers == 0) {
-				other = dropCoverNote(other, key, id)
-				changed = true
-				continue
-			}
-			if other, err = other.WithPeriodMoveChecked(start, -delta); err != nil {
+			var did bool
+			if other, did, err = reverseCoverLeg(other, key, start, id); err != nil {
 				return err
 			}
-			if other, err = other.WithPeriodCover(start, id, -delta); err != nil {
-				return err
-			}
-			changed = true
+			changed = changed || did
 		}
 		if changed {
 			if err := kernel.Put(tx, kernel.Budgets, other); err != nil {
@@ -393,6 +427,26 @@ func reverseCovers(tx *kernel.Tx, id string, today time.Time) error {
 		}
 	}
 	return nil
+}
+
+func reverseCoverLeg(b domain.Budget, key string, start time.Time, partner string) (domain.Budget, bool, error) {
+	delta := b.PeriodCovers[key][partner]
+	if delta == 0 {
+		return b, false, nil
+	}
+	boost := b.PeriodBoosts[key]
+	otherCovers, ok := otherCoverSum(b.PeriodCovers[key], partner)
+	if !money.Keepable(delta) || !ok || (boost == 0 && otherCovers == 0) {
+		return dropCoverNote(b, key, partner), true, nil
+	}
+	var err error
+	if b, err = b.WithPeriodMoveChecked(start, -delta); err != nil {
+		return b, false, err
+	}
+	if b, err = b.WithPeriodCover(start, partner, -delta); err != nil {
+		return b, false, err
+	}
+	return b, true, nil
 }
 
 func otherCoverSum(covers map[string]int64, exclude string) (int64, bool) {

@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 func TestCarryReleasePass4_SavingBudgetDoesNotLeakCarry(t *testing.T) {
@@ -78,5 +79,85 @@ func TestCarryReleasePass4_SavingBudgetDoesNotLeakCarry(t *testing.T) {
 	if !afterDel.CarriedIn.Amount.IsZero() || afterDel.Unassigned == nil || *afterDel.Unassigned != usd(2000_00) {
 		t.Errorf("after delete: Unassigned=%v Saved=%v CarriedIn=%v, want $2,000 / $0 / $0",
 			afterDel.Unassigned, afterDel.Saved.Amount, afterDel.CarriedIn.Amount)
+	}
+}
+
+func TestCarryReleasePass4_WeeklyCoverWeek1ThenDeleteWeek2(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		from string
+		to   string
+	}{
+		{"cover food to fun then delete fun", "food", "fun"},
+		{"cover fun to food then delete fun", "fun", "food"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dec2 := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+			dec10 := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+			f := kerneltest.New(t)
+			f.Clock.Set(dec2)
+			api := budgets.New(f.Kernel)
+			kerneltest.Seed(t, f, kernel.Categories,
+				domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense},
+				domain.Category{ID: "fun", Name: "Fun", Kind: domain.KindExpense},
+			)
+			kerneltest.Seed(t, f, kernel.Accounts,
+				domain.Account{ID: "chk", Name: "Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OwnerID: budgets.Shared, Scope: domain.ScopeShared, OpeningBalance: usd(50_000_00)},
+			)
+			if _, err := api.SetMethod(t.Context(), budgets.ZeroBased); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := api.SetIncome(t.Context(), budgets.Income{Kind: budgets.FixedIncome, Fixed: usd(2000_00)}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := api.SetPoolLeftover(t.Context(), true); err != nil {
+				t.Fatal(err)
+			}
+			for _, id := range []string{"food", "fun"} {
+				if _, err := api.Add(t.Context(), budgets.Draft{
+					ID: id, Name: id, CategoryIDs: []string{id}, OwnerID: budgets.Shared,
+					Period: budgets.Weekly, Amount: usd(300_00), Day: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+					CarryOver: true,
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			fmTo, err := api.Form(t.Context(), tc.to, dec2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := api.Cover(t.Context(), budgets.Cover{
+				Day: dec2,
+				Moves: []budgets.Move{{
+					ToID:  tc.to,
+					Stamp: fmTo.Stamp,
+					From:  map[string]money.Money{tc.from: usd(50_00)},
+				}},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			f.Clock.Set(dec10)
+			decV := carryMonthView(2026, 12, "")
+			st, err := kernel.Query(t.Context(), f.Kernel, kernel.Settings)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rates := st.RatesIn("USD")
+			before := page(t, api, decV)
+			beforeAll := allJobsBase(t, before, rates)
+
+			fm, err := api.Form(t.Context(), "fun", dec10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := api.Remove(t.Context(), "fun", fm.Stamp); err != nil {
+				t.Fatal(err)
+			}
+			after := page(t, api, decV)
+			afterAll := allJobsBase(t, after, rates)
+			if afterAll != beforeAll {
+				t.Errorf("ALL changed: before=%v after=%v (CarriedIn=%v)", beforeAll, afterAll, after.CarriedIn.Amount)
+			}
+		})
 	}
 }
