@@ -176,18 +176,7 @@ func readDetailsBooks(r kernel.Reader, now, today time.Time, account domain.Acco
 		return nil, nil, err
 	}
 	b.stored = map[string]money.Money{}
-	count := 0
-	for i := range b.transactions {
-		if b.transactions[i].AccountID == account.ID {
-			count++
-		}
-	}
-	own := make([]domain.Transaction, 0, count)
-	for i := range b.transactions {
-		if b.transactions[i].AccountID == account.ID {
-			own = append(own, b.transactions[i])
-		}
-	}
+	own := ownEntries(account.ID, b.transactions)
 	if bal, err := ledger.BalanceThrough(account, own, b.today); err == nil {
 		b.stored[account.ID] = bal
 		if reserved, rErr := sweep.Reserved(account, b.goals, b.earmarks, b.accountList, b.transactions, b.rates, b.today); rErr == nil {

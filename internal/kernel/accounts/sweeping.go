@@ -90,7 +90,7 @@ type SweepForm struct {
 
 func (s service) SweepForm(ctx context.Context) (SweepForm, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (SweepForm, error) {
-		b, err := readBooks(r, s.k.Now(), s.k.Today())
+		b, err := readPageBooks(r, s.k.Now(), s.k.Today())
 		if err != nil {
 			return SweepForm{}, err
 		}

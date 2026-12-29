@@ -136,12 +136,7 @@ func compare(r kernel.Reader, accountID string, statement *Statement, today time
 	if err != nil {
 		return Reconciliation{}, err
 	}
-	rows := make([]domain.Transaction, 0, len(all))
-	for _, t := range all {
-		if t.AccountID == account.ID {
-			rows = append(rows, t)
-		}
-	}
+	rows := ownEntries(account.ID, all)
 	convention := reconcile.ConventionFor(account)
 	stated := func(minor int64) money.Money { return money.New(reconcile.Stated(minor, convention), account.Currency) }
 	plain := slices.DeleteFunc(slices.Clone(rows), domain.Transaction.IsBalanceCheckpoint)

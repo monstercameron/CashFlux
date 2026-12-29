@@ -317,12 +317,9 @@ func planTransfer(r kernel.Reader, t Transfer, now, today time.Time) (transferPl
 func transferSide(r kernel.Reader, account domain.Account, transactions, added []domain.Transaction, now, through time.Time) (TransferSide, error) {
 	convention := reconcile.ConventionFor(account)
 	side := TransferSide{AccountID: account.ID, Account: account.Name, Debt: account.IsLiability()}
-	kept := make([]domain.Transaction, 0, len(transactions)+len(added))
-	for _, t := range transactions {
-		if t.AccountID == account.ID && !slices.ContainsFunc(added, func(a domain.Transaction) bool { return a.ID == t.ID }) {
-			kept = append(kept, t)
-		}
-	}
+	kept := slices.DeleteFunc(ownEntries(account.ID, transactions), func(t domain.Transaction) bool {
+		return slices.ContainsFunc(added, func(a domain.Transaction) bool { return a.ID == t.ID })
+	})
 	before, err := ledger.BalanceThrough(account, kept, through)
 	if err != nil {
 		return TransferSide{}, err

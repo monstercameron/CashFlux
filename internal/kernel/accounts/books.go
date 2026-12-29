@@ -83,6 +83,24 @@ func readBooks(r kernel.Reader, now, today time.Time) (*books, error) {
 	return b, err
 }
 
+// entriesOf copies the transactions of one account. It counts them first: a transaction is large, and a list with room
+// for those of all accounts takes megabytes.
+func ownEntries(accountID string, all []domain.Transaction) []domain.Transaction {
+	count := 0
+	for i := range all {
+		if all[i].AccountID == accountID {
+			count++
+		}
+	}
+	out := make([]domain.Transaction, 0, count)
+	for i := range all {
+		if all[i].AccountID == accountID {
+			out = append(out, all[i])
+		}
+	}
+	return out
+}
+
 // split tells the accounts in use from those that were put away.
 func (b *books) split(list []domain.Account) {
 	for _, account := range list {
