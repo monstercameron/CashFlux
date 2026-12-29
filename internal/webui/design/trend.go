@@ -48,6 +48,7 @@ type TrendOpts struct {
 	// Ink is the colour of the line: OwedInk for the balance of a debt. Zero is the usual green.
 	Ink Ink
 	// Say writes an amount for the mark, readout, table and axis when a sign would mislead.
+	// On the axis it is used only for negative amounts.
 	Say func(amount money.Money, full bool) string
 	// Small is for a tile that leads to the numbers as a whole. Nothing in it can be pressed: it has no
 	// line that reads out and no table, and a screen reader hears the last day with its amount.

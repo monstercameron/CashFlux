@@ -182,3 +182,64 @@ func TestDebtBalanceOverTimeChartSaysWordsNotMinus(t *testing.T) {
 		t.Errorf("debt drawer chart still contains minus sign: %s", dialog)
 	}
 }
+
+// On the scale of a debt chart, owed amounts are bare figures; "you owe" stays on the mark and
+// slider, and "in your favor" stays on negative rules below zero.
+func TestDebtChartScaleUsesBareAmountsForOwed(t *testing.T) {
+	c := card("card", "Rewards Card", 12000_00)
+	app, api := household(t, checking(), c)
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "buy", AccountID: "card", Date: day(1), Amount: usd(-1500_00), Desc: "Flight"},
+		domain.Transaction{ID: "pay", AccountID: "card", Date: day(8), Amount: usd(3000_00), Desc: "Payment"},
+	)
+	s := open(t, app, api, "/accounts?open=card")
+	s.WaitFor("the chart", has(s, "Balance over time"))
+	s.WaitFor("the last point", has(s, "you owe $10,500"))
+	rules := s.QueryAll(`[role="dialog"] [data-plot] span[data-said]`)
+	if len(rules) == 0 {
+		t.Fatal("missing chart scale amounts")
+	}
+	var seenBare bool
+	for _, rule := range rules {
+		text := strings.TrimSpace(rule.Text())
+		if strings.Contains(text, "you owe") {
+			t.Errorf("scale amount %q repeats 'you owe'", text)
+		}
+		if strings.Contains(text, "$") {
+			seenBare = true
+		}
+	}
+	if !seenBare {
+		t.Error("expected at least one bare dollar amount on the scale")
+	}
+	slider := s.QueryAll(`[role="dialog"] [role="slider"]`)
+	if len(slider) == 0 {
+		t.Fatal("missing chart slider")
+	}
+	if got, _ := slider[0].Attr("aria-valuetext"); !strings.Contains(got, "you owe $10,500.00") {
+		t.Errorf("slider aria-valuetext = %q, want 'you owe $10,500.00'", got)
+	}
+	t.Run("below zero keeps in your favor", func(t *testing.T) {
+		over := card("over", "Overpaid Card", 1000_00)
+		app2, api2 := household(t, checking(), over)
+		kerneltest.Seed(t, app2.Fixture, kernel.Transactions,
+			domain.Transaction{ID: "pay", AccountID: "over", Date: day(1), Amount: usd(6000_00), Desc: "Pay"},
+		)
+		s2 := open(t, app2, api2, "/accounts?open=over")
+		s2.WaitFor("the chart", has(s2, "Balance over time"))
+		s2.WaitFor("mark in your favor", has(s2, "$5,000 in your favor"))
+		var sawFavor bool
+		for _, rule := range s2.QueryAll(`[role="dialog"] [data-plot] span[data-said]`) {
+			text := strings.TrimSpace(rule.Text())
+			if strings.Contains(text, "you owe") {
+				t.Errorf("scale amount %q repeats 'you owe'", text)
+			}
+			if strings.Contains(text, "in your favor") {
+				sawFavor = true
+			}
+		}
+		if !sawFavor {
+			t.Error("expected a negative scale amount to keep 'in your favor'")
+		}
+	})
+}

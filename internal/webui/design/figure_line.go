@@ -61,7 +61,7 @@ type LineOpts struct {
 	// Ink is the colour of the line: OwedInk for the balance of a debt. Zero is the usual green.
 	Ink Ink
 	// Say writes an amount for the readout, table and axis when a sign would mislead, such as a
-	// debt in credit. Nil uses the usual formatted amount.
+	// debt in credit. On the axis it is used only for negative amounts. Nil uses the usual formatted amount.
 	Say func(amount money.Money, full bool) string
 	// Stretch lets people choose a stretch of time. Nil: they cannot.
 	Stretch *Stretch

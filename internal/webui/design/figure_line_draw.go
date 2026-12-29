@@ -110,7 +110,7 @@ func (l *linePicture) money(value float64, t *rx.Track) string {
 	}
 	code := line[0].Amount.Currency
 	amount := money.New(currency.MinorFromMajor(value, code), code)
-	if l.Say != nil {
+	if l.Say != nil && amount.IsNegative() {
 		return l.Say(amount, false)
 	}
 	return AmountText(amount)
