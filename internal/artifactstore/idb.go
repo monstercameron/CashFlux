@@ -5,9 +5,14 @@
 package artifactstore
 
 import (
+	"context"
 	"fmt"
+	"sync"
 	"syscall/js"
+	"time"
 )
+
+var openIDBWaitLimit = 10 * time.Second
 
 const (
 	idbName      = "cashflux"
@@ -41,6 +46,8 @@ func OpenIDB() (opened *IDBStore, openErr error) {
 		err error
 	}
 	ch := make(chan result, 1)
+	var once sync.Once
+	settle := func(r result) { once.Do(func() { ch <- r }) }
 
 	req := idb.Call("open", idbName, idbVersion)
 
@@ -57,14 +64,12 @@ func OpenIDB() (opened *IDBStore, openErr error) {
 		}
 		return nil
 	})
-	defer onUpgrade.Release()
 
 	onSuccess = js.FuncOf(func(_ js.Value, args []js.Value) any {
 		event := args[0]
-		ch <- result{db: event.Get("target").Get("result")}
+		settle(result{db: event.Get("target").Get("result")})
 		return nil
 	})
-	defer onSuccess.Release()
 
 	onError = js.FuncOf(func(_ js.Value, args []js.Value) any {
 		var cause js.Value
@@ -73,20 +78,37 @@ func OpenIDB() (opened *IDBStore, openErr error) {
 				cause = target.Get("error")
 			}
 		}
-		ch <- result{err: fmt.Errorf("artifactstore: idb open: %s", reason(cause))}
+		settle(result{err: fmt.Errorf("artifactstore: idb open: %s", reason(cause))})
 		return nil
 	})
-	defer onError.Release()
+
+	release := func() {
+		onUpgrade.Release()
+		onSuccess.Release()
+		onError.Release()
+	}
 
 	req.Set("onupgradeneeded", onUpgrade)
 	req.Set("onsuccess", onSuccess)
 	req.Set("onerror", onError)
 
-	r := <-ch
-	if r.err != nil {
-		return nil, r.err
+	select {
+	case r := <-ch:
+		release()
+		if r.err != nil {
+			return nil, r.err
+		}
+		return &IDBStore{db: r.db}, nil
+	case <-time.After(openIDBWaitLimit):
+		go func() {
+			r := <-ch
+			if r.err == nil && r.db.Truthy() {
+				func() { defer func() { _ = recover() }(); r.db.Call("close") }()
+			}
+			release()
+		}()
+		return nil, fmt.Errorf("artifactstore: idb open timed out: %w", context.DeadlineExceeded)
 	}
-	return &IDBStore{db: r.db}, nil
 }
 
 // Put stores mime + data for id in the "artifacts" object store.
