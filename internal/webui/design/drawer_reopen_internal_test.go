@@ -120,6 +120,9 @@ func TestDrawerReopenedWhileClosingStartsFresh(t *testing.T) {
 	clickButton(t, dom, "Add item")
 	wait("first save", func() bool { return len(savedNames()) == 1 && openKey.Peek() == "" })
 
+	// The key is empty as soon as the save sets it, which can be before the drawer has seen it.
+	// In a browser both happen in one turn; here the save runs beside the test, so let it finish.
+	env.Flush()
 	// Reopen the exact same drawer key before the closing surface unmounts.
 	openKey.Set("open new")
 	env.Flush()
