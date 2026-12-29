@@ -248,6 +248,96 @@ theorem finished_shows_the_statement (owed : Bool) (opening day stated : Int) (r
   rw [hp]
   cases owed <;> simp [Accounts.flip] at h ⊢ <;> omega
 
+/-- Whether the statement agrees with the balance of its day from provisional corrections, so
+those corrections stay as cleared statement adjustments instead of being deleted. -/
+def keepsCorrection (owed : Bool) (opening day stated : Int) (rows : List Row) : Bool :=
+  decide (total (isCheck day) rows ≠ 0) && decide (balance owed opening (isBooked day) rows = stated)
+
+/-- What the ticked rows add up to when the statement keeps the provisional corrections. -/
+def clearedKept (owed : Bool) (opening day : Int) (rows : List Row) : Int :=
+  balance owed opening (fun r => isTicked day r || isCheck day r) rows
+
+/-- `Reconciliation.Cleared`: includes provisional corrections up to `day` when `keepsCorrection`. -/
+def clearedFor (owed : Bool) (opening day stated : Int) (rows : List Row) : Int :=
+  if keepsCorrection owed opening day stated rows then
+    clearedKept owed opening day rows
+  else
+    cleared owed opening day rows
+
+def differenceFor (owed : Bool) (opening day stated : Int) (rows : List Row) : Int :=
+  stated - clearedFor owed opening day stated rows
+
+def differenceIfAllFor (owed : Bool) (opening day stated : Int) (rows : List Row) : Int :=
+  differenceFor owed opening day stated rows - outstanding owed day rows
+
+/-- What finishing leaves: when `keepsCorrection` holds, provisional corrections up to `day` stay
+as cleared non-checkpoint adjustments; otherwise they are removed. -/
+def finishFor (owed : Bool) (opening day stated : Int) (rows : List Row) : List Row :=
+  if keepsCorrection owed opening day stated rows then
+    rows.map fun r => if isCheck day r then { r with ticked := true, check := false } else r
+  else
+    finish day rows
+
+theorem total_map_keep (day : Int) (rows : List Row) (p : Row → Bool) :
+    total p (rows.map fun r => if isCheck day r then { r with ticked := true, check := false } else r)
+      = total (fun r => p (if isCheck day r then { r with ticked := true, check := false } else r)) rows := by
+  induction rows with
+  | nil => simp [total]
+  | cons r rest ih =>
+    simp only [List.map_cons, total_cons, ih]
+    by_cases hc : isCheck day r = true <;> simp [hc]
+
+/-- **When the statement agrees with the balance from corrections, ticking every open row up to
+`day` makes the statement match to the exact cent.** -/
+theorem kept_ifAll_matches (owed : Bool) (opening day stated : Int) (rows : List Row)
+    (hk : keepsCorrection owed opening day stated rows = true) :
+    differenceIfAllFor owed opening day stated rows = 0 := by
+  have hb : balance owed opening (isBooked day) rows = stated := by
+    simp only [keepsCorrection, Bool.and_eq_true, decide_eq_true_eq] at hk
+    exact hk.2
+  have hsplit := total_split (fun r => isTicked day r || isCheck day r) (isOpen day) (isBooked day) rows (by
+    intro r
+    unfold isTicked isCheck isOpen isBooked
+    cases r.check <;> cases r.ticked <;> cases decide (r.day ≤ day) <;> simp)
+  unfold differenceIfAllFor differenceFor clearedFor clearedKept outstanding
+  simp only [hk, ↓reduceIte]
+  unfold balance at hb ⊢
+  rw [← hb, hsplit]
+  cases owed <;> simp [Accounts.flip] <;> omega
+
+/-- **When a statement keeps provisional corrections, finishing leaves the balance of every day
+(including today) completely unchanged.** -/
+theorem kept_finish_preserves_every_day (owed : Bool) (opening day stated on : Int) (rows : List Row)
+    (hk : keepsCorrection owed opening day stated rows = true) :
+    balance owed opening (isBooked on) (finishFor owed opening day stated rows)
+      = balance owed opening (isBooked on) rows := by
+  unfold finishFor balance
+  simp only [hk, ↓reduceIte, total_map_keep]
+  congr 2
+  congr 1
+  funext r
+  by_cases hc : isCheck day r = true <;> simp [hc, isBooked]
+
+/-- **When a statement keeps provisional corrections and matches, the finished reconciliation holds**
+(the kept corrections are cleared non-checkpoint rows whose sum with the ticked rows equals the statement). -/
+theorem kept_finish_holds (owed : Bool) (opening day stated : Int) (rows : List Row)
+    (hk : keepsCorrection owed opening day stated rows = true)
+    (hm : differenceFor owed opening day stated rows = 0) :
+    cleared owed opening day (finishFor owed opening day stated rows) = stated := by
+  unfold differenceFor clearedFor clearedKept at hm
+  simp only [hk, ↓reduceIte] at hm
+  unfold cleared finishFor
+  simp only [hk, ↓reduceIte]
+  unfold balance at hm ⊢
+  rw [total_map_keep]
+  have hpred : (fun r => isTicked day (if isCheck day r then { r with ticked := true, check := false } else r))
+      = (fun r => isTicked day r || isCheck day r) := by
+    funext ⟨d, a, t, c, x⟩
+    unfold isTicked isCheck
+    cases c <;> cases t <;> cases hd : decide (d ≤ day) <;> simp [hd]
+  rw [hpred]
+  omega
+
 /-! ### 3. Setting a balance -/
 
 /-- Somebody said that the balance was `stated` at the end of `day`. -/

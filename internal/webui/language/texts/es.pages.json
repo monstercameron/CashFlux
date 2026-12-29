@@ -314,6 +314,10 @@
 		"web.accounts.match.look": "Revisar los movimientos",
 		"web.accounts.match.lookText": "Algo en CashFlux está mal o está dos veces.",
 		"web.accounts.match.after": "Después",
+		"web.accounts.match.after.favor.replaced": "Después de esto tendrás {amount} a tu favor, porque este extracto sustituye a una corrección de saldo anterior.",
+		"web.accounts.match.after.holds.replaced": "Después de esto la cuenta tendrá {amount}, porque este extracto sustituye a una corrección de saldo anterior.",
+		"web.accounts.match.after.overdrawn.replaced": "Después de esto la cuenta quedará en descubierto por {amount}, porque este extracto sustituye a una corrección de saldo anterior.",
+		"web.accounts.match.after.owes.replaced": "Después de esto deberás {amount}, porque este extracto sustituye a una corrección de saldo anterior.",
 		"web.accounts.match.all": "Marcar los {count}: así cuadra",
 		"web.accounts.match.back": "Atrás",
 		"web.accounts.match.balance": "Saldo de ese día",
@@ -9264,6 +9268,22 @@
 		"web.accounts.entry.archived": {
 			"one": "{count} archivada",
 			"other": "{count} archivadas"
+		},
+		"web.accounts.match.after.favor.open": {
+			"one": "Después de esto tendrás {amount} a tu favor, porque {count} movimiento no está en este extracto.",
+			"other": "Después de esto tendrás {amount} a tu favor, porque {count} movimientos no están en este extracto."
+		},
+		"web.accounts.match.after.holds.open": {
+			"one": "Después de esto la cuenta tendrá {amount}, porque {count} movimiento no está en este extracto.",
+			"other": "Después de esto la cuenta tendrá {amount}, porque {count} movimientos no están en este extracto."
+		},
+		"web.accounts.match.after.overdrawn.open": {
+			"one": "Después de esto la cuenta quedará en descubierto por {amount}, porque {count} movimiento no está en este extracto.",
+			"other": "Después de esto la cuenta quedará en descubierto por {amount}, porque {count} movimientos no están en este extracto."
+		},
+		"web.accounts.match.after.owes.open": {
+			"one": "Después de esto deberás {amount}, porque {count} movimiento no está en este extracto.",
+			"other": "Después de esto deberás {amount}, porque {count} movimientos no están en este extracto."
 		},
 		"web.accounts.match.later": {
 			"one": "{count} movimiento posterior no incluido",

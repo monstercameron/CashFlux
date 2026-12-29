@@ -5,6 +5,7 @@ package accounts
 import (
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -232,6 +233,10 @@ func holdSaid(tx *kernel.Tx) error {
 		if err != nil {
 			return err
 		}
+		said, err = keepSameDayStatementAdjustments(tx, b, said)
+		if err != nil {
+			return err
+		}
 		changes, err := provisional.Hold(b.is, said, b.after)
 		if err != nil {
 			return err
@@ -271,6 +276,45 @@ func (b balanced) days() ([]domain.SaidBalance, error) {
 			return nil, err
 		}
 		out = provisional.With(out, said)
+	}
+	return out, nil
+}
+
+// keepSameDayStatementAdjustments keeps a same-day said balance with Entered==nil from shifting its
+// provisional checkpoint to cancel an adjustment booked for an unfinished statement match on that
+// very day, while letting later said balances keep their own balances.
+func keepSameDayStatementAdjustments(tx *kernel.Tx, b balanced, said []domain.SaidBalance) ([]domain.SaidBalance, error) {
+	kept, started, err := unfinished(tx, b.is)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	if started {
+		ids = append(ids, kept.BookedIDs...)
+	}
+	if len(b.is.Reconciliations) == len(b.was.Reconciliations) {
+		for _, d := range b.deltas {
+			if d.Before == nil && d.After != nil && d.After.AccountID == b.is.ID &&
+				strings.HasPrefix(d.ID, reconcile.AdjustmentPrefix) && !d.After.IsBalanceCheckpoint() &&
+				!slices.Contains(ids, d.ID) {
+				ids = append(ids, d.ID)
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return said, nil
+	}
+	conv := reconcile.ConventionFor(b.is)
+	out := slices.Clone(said)
+	for _, t := range b.after {
+		if t.AccountID != b.is.ID || !slices.Contains(ids, t.ID) {
+			continue
+		}
+		for i := range out {
+			if out[i].Entered == nil && dateutil.CalendarDayUTC(out[i].Day).Equal(dateutil.CalendarDayUTC(t.Date)) {
+				out[i].Minor += reconcile.Stated(t.Amount.Amount, conv)
+			}
+		}
 	}
 	return out, nil
 }

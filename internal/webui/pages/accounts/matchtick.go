@@ -35,6 +35,20 @@ func (m *match) ticking(ctx context.Context) h.Node {
 				return m.gap(ctx, now, "tick")
 			})
 		},
+		func(ctx context.Context) h.Node {
+			notice := func(t *rx.Track) string {
+				now := m.now(t)
+				switch {
+				case now.Matches:
+					return m.afterChange(ctx, now, now.After)
+				case now.KeepingCorrections:
+					return m.afterChange(ctx, now, now.AfterAdjust)
+				default:
+					return ""
+				}
+			}
+			return h.If(func(t *rx.Track) bool { return notice(t) != "" }, func(context.Context) h.Node { return quiet(notice) })
+		},
 		func(context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return m.now(t).AllFit }, m.tickAll)
 		},

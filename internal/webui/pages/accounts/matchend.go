@@ -31,6 +31,16 @@ func (m *match) ending(ctx context.Context) h.Node {
 				return m.gap(ctx, now, "end")
 			})
 		},
+		func(ctx context.Context) h.Node {
+			notice := func(t *rx.Track) string {
+				now := m.now(t)
+				if !now.Matches {
+					return ""
+				}
+				return m.afterChange(ctx, now, now.After)
+			}
+			return h.If(func(t *rx.Track) bool { return notice(t) != "" }, func(context.Context) h.Node { return quiet(notice) })
+		},
 		func(context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return !m.now(t).Matches }, m.waysOut)
 		},
@@ -67,10 +77,22 @@ func (m *match) waysOut(ctx context.Context) h.Node {
 			kit.ButtonOpts{Href: m.missing(now)}),
 		way("look", kit.Msg("web.accounts.match.lookText").Getter(ctx),
 			kit.ButtonOpts{Href: m.covered(now)}),
-		way("correct", func(t *rx.Track) string { return i18n.T(ctx, "web.accounts.match.correctText", left(t)) },
-			kit.ButtonOpts{OnClick: func() { m.adjust(ctx) }}),
-		way("accept", func(t *rx.Track) string { return i18n.T(ctx, "web.accounts.match.acceptText", size(t)) },
-			kit.ButtonOpts{OnClick: func() { difference := m.now(rx.Untracked()).Difference; m.finish(ctx, &difference) }}),
+		way("correct", func(t *rx.Track) string {
+			now := m.now(t)
+			text := i18n.T(ctx, "web.accounts.match.correctText", left(t))
+			if note := m.afterChange(ctx, now, now.AfterAdjust); note != "" {
+				return text + " " + note
+			}
+			return text
+		}, kit.ButtonOpts{OnClick: func() { m.adjust(ctx) }}),
+		way("accept", func(t *rx.Track) string {
+			now := m.now(t)
+			text := i18n.T(ctx, "web.accounts.match.acceptText", size(t))
+			if note := m.afterChange(ctx, now, now.After); note != "" {
+				return text + " " + note
+			}
+			return text
+		}, kit.ButtonOpts{OnClick: func() { difference := m.now(rx.Untracked()).Difference; m.finish(ctx, &difference) }}),
 	}})
 }
 
@@ -113,7 +135,8 @@ func (m *match) finish(ctx context.Context, accepted *money.Money) {
 	}
 	m.do.Run(design.RunOpts{
 		Do: func(ctx context.Context) (kernel.Receipt, error) {
-			finished, err := m.page.area.FinishReconciliation(ctx, m.id, accounts.Finish{Statement: now.Statement, Accepted: accepted})
+			after := now.After
+			finished, err := m.page.area.FinishReconciliation(ctx, m.id, accounts.Finish{Statement: now.Statement, Accepted: accepted, After: &after})
 			return finished.Receipt, err
 		},
 		Done: kit.Msg(done, said...),

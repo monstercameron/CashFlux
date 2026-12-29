@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/provisional"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/worksheet"
 )
@@ -70,6 +71,15 @@ type Reconciliation struct {
 	// booked since the statement was kept, whoever did it. CancelReconciliation takes them back.
 	Ticked    []StatementRow
 	BookedIDs []string
+
+	// Today is the account's balance as of today before finishing, After is what it will be after
+	// FinishReconciliation runs, and AfterAdjust is what it would be after AdjustToStatement and
+	// FinishReconciliation. KeepingCorrections is set when the statement agrees with the balance of
+	// its day from provisional corrections, so those corrections stay as cleared statement adjustments.
+	Today              money.Money
+	After              money.Money
+	AfterAdjust        money.Money
+	KeepingCorrections bool
 
 	Period  StatementPeriod
 	History []Reconciled
@@ -157,38 +167,7 @@ func compare(r kernel.Reader, accountID string, statement *Statement, today time
 	}
 	// What is in another currency is no part of the balance, and its amount would read as one of the account.
 	rows := slices.DeleteFunc(own, func(t domain.Transaction) bool { return !ledger.Countable(account, t.Amount) })
-	convention := reconcile.ConventionFor(account)
-	stated := func(minor int64) money.Money { return money.New(reconcile.Stated(minor, convention), account.Currency) }
-	plain := slices.DeleteFunc(slices.Clone(rows), domain.Transaction.IsBalanceCheckpoint)
-	cleared, err := ledger.ClearedBalanceThrough(account, plain, out.Statement.Day)
-	if err != nil {
-		return Reconciliation{}, err
-	}
-	out.Cleared = stated(cleared.Amount)
-	open, later := reconcile.UnclearedThrough(account.ID, plain, out.Statement.Day)
-	slices.SortStableFunc(open, func(a, b domain.Transaction) int { return a.Date.Compare(b.Date) })
-	out.Later = len(later)
-	out.Outstanding = money.Zero(account.Currency)
-	shown := func(t domain.Transaction) StatementRow {
-		return StatementRow{ID: t.ID, Day: t.Date, Description: t.Desc, Payee: t.Payee, Amount: stated(t.Amount.Amount)}
-	}
-	for _, t := range open {
-		row := shown(t)
-		out.Open = append(out.Open, row)
-		if out.Outstanding, err = out.Outstanding.Add(row.Amount); err != nil {
-			return Reconciliation{}, err
-		}
-	}
-	for _, t := range rows {
-		switch {
-		case slices.Contains(kept.BookedIDs, t.ID) && t.ID == reconcile.AdjustmentID(t.ID): // never an entry of a person
-			out.BookedIDs = append(out.BookedIDs, t.ID)
-		case t.Cleared && slices.Contains(kept.TickedIDs, t.ID):
-			out.Ticked = append(out.Ticked, shown(t))
-		}
-	}
-	slices.SortStableFunc(out.Ticked, func(a, b StatementRow) int { return a.Day.Compare(b.Day) })
-	if err := out.measure(); err != nil {
+	if err := out.fillRows(account, rows, kept, today); err != nil {
 		return Reconciliation{}, err
 	}
 	out.Period = period(account, rows, out.Statement.Day)
@@ -199,6 +178,64 @@ func compare(r kernel.Reader, accountID string, statement *Statement, today time
 		})
 	}
 	return out, nil
+}
+
+// fillRows populates the cleared, open, ticked and projected balances for a statement comparison.
+func (r *Reconciliation) fillRows(account domain.Account, rows []domain.Transaction, kept match, today time.Time) error {
+	convention := reconcile.ConventionFor(account)
+	stated := func(minor int64) money.Money { return money.New(reconcile.Stated(minor, convention), account.Currency) }
+	shown := func(t domain.Transaction) StatementRow {
+		return StatementRow{ID: t.ID, Day: t.Date, Description: t.Desc, Payee: t.Payee, Amount: stated(t.Amount.Amount)}
+	}
+	for _, t := range rows {
+		switch {
+		case slices.Contains(kept.BookedIDs, t.ID) && t.ID == reconcile.AdjustmentID(t.ID): // never an entry of a person
+			r.BookedIDs = append(r.BookedIDs, t.ID)
+		case t.Cleared && slices.Contains(kept.TickedIDs, t.ID):
+			r.Ticked = append(r.Ticked, shown(t))
+		}
+	}
+	slices.SortStableFunc(r.Ticked, func(a, b StatementRow) int { return a.Day.Compare(b.Day) })
+
+	todayBooked, err := ledger.BalanceThrough(account, rows, today)
+	if err != nil {
+		return err
+	}
+	r.Today = stated(todayBooked.Amount)
+	r.After, r.AfterAdjust = r.Today, r.Today
+
+	plain := slices.DeleteFunc(slices.Clone(rows), domain.Transaction.IsBalanceCheckpoint)
+	cleared, err := ledger.ClearedBalanceThrough(account, plain, r.Statement.Day)
+	if err != nil {
+		return err
+	}
+	keeping, checkSum, _, err := statementChecks(account, rows, r.Statement, r.BookedIDs)
+	if err != nil {
+		return unusableBalance()
+	}
+	r.KeepingCorrections = keeping
+	clearedStored := cleared.Amount
+	if keeping {
+		if clearedStored, err = money.Add(clearedStored, checkSum); err != nil {
+			return unusableBalance()
+		}
+	}
+	r.Cleared = stated(clearedStored)
+	open, later := reconcile.UnclearedThrough(account.ID, plain, r.Statement.Day)
+	slices.SortStableFunc(open, func(a, b domain.Transaction) int { return a.Date.Compare(b.Date) })
+	r.Later = len(later)
+	r.Outstanding = money.Zero(account.Currency)
+	for _, t := range open {
+		row := shown(t)
+		r.Open = append(r.Open, row)
+		if r.Outstanding, err = r.Outstanding.Add(row.Amount); err != nil {
+			return err
+		}
+	}
+	if err := r.measure(); err != nil {
+		return err
+	}
+	return r.projectToday(account, rows, today)
 }
 
 // measure works out what the statement has more than the ticked transactions, and than all of them.
@@ -223,6 +260,140 @@ func (r *Reconciliation) measure() error {
 
 func unusableBalance() error {
 	return refuse("balance", ProblemUnusable)
+}
+
+// statementChecks reports whether the statement agrees with what the person had said for its day,
+// or with what the page shows for that day because of provisional balance corrections. When it
+// does, storedSum is the stored sum of those corrections and skipIDs are any same-day manual
+// entries entered on top of a said balance that are not part of the statement.
+func statementChecks(account domain.Account, rows []domain.Transaction, statement Statement, bookedIDs []string) (keeping bool, storedSum int64, skipIDs []string, err error) {
+	if statement.Balance == nil {
+		return false, 0, nil, nil
+	}
+	checks := provisional.Through(account, rows, statement.Day)
+	if len(checks) == 0 {
+		return false, 0, nil, nil
+	}
+	amounts := make([]int64, len(checks))
+	for i, c := range checks {
+		amounts[i] = c.Amount.Amount
+	}
+	if storedSum, err = money.SumMinor(amounts...); err != nil || storedSum == 0 {
+		return false, 0, nil, err
+	}
+	withoutBooked := rows
+	if len(bookedIDs) > 0 {
+		withoutBooked = slices.DeleteFunc(slices.Clone(rows), func(t domain.Transaction) bool {
+			return slices.Contains(bookedIDs, t.ID)
+		})
+	}
+	booked, err := ledger.BalanceThrough(account, withoutBooked, statement.Day)
+	if err != nil {
+		return false, 0, nil, err
+	}
+	convention := reconcile.ConventionFor(account)
+	if reconcile.Stated(booked.Amount, convention) == statement.Balance.Amount {
+		return true, storedSum, nil, nil
+	}
+	saidOnDay, hasSaid := provisional.On(account.SaidBalances, statement.Day)
+	if !hasSaid || saidOnDay.Minor != statement.Balance.Amount {
+		return false, 0, nil, nil
+	}
+	onTopRows, known := provisional.OnTop(account, withoutBooked, saidOnDay)
+	if !known {
+		return false, 0, nil, nil
+	}
+	for _, r := range onTopRows {
+		skipIDs = append(skipIDs, r.ID)
+	}
+	return true, storedSum, skipIDs, nil
+}
+
+// projectToday computes Today's balance after FinishReconciliation, and after AdjustToStatement
+// followed by FinishReconciliation.
+func (r *Reconciliation) projectToday(account domain.Account, rows []domain.Transaction, today time.Time) error {
+	if !r.Compared {
+		return nil
+	}
+	after, err := afterFinish(account, rows, r.Statement.Day, today, r.KeepingCorrections, nil)
+	if err != nil {
+		return unusableBalance()
+	}
+	r.After, r.AfterAdjust = after, after
+	if r.Matches {
+		return nil
+	}
+	convention := reconcile.ConventionFor(account)
+	adjMinor, err := reconcile.Correction(reconcile.Stored(r.Cleared.Amount, convention), r.Statement.Balance.Amount, convention)
+	if err != nil {
+		return nil
+	}
+	extra := domain.Transaction{
+		ID: reconcile.AdjustmentID("preview"), AccountID: account.ID, Date: r.Statement.Day,
+		Amount: money.New(adjMinor, account.Currency), Cleared: true, Source: domain.TxnSourceManual,
+	}
+	if adjusted, err := afterFinish(account, rows, r.Statement.Day, today, r.KeepingCorrections, &extra); err == nil {
+		r.AfterAdjust = adjusted
+	}
+	return nil
+}
+
+// afterFinish simulates the account's balance on today after FinishReconciliation (and holdSaid for
+// any later said balances) runs, optionally with an extra statement adjustment entry.
+func afterFinish(account domain.Account, rows []domain.Transaction, day, today time.Time, keeping bool, extra *domain.Transaction) (money.Money, error) {
+	sim := slices.Clone(rows)
+	if extra != nil {
+		sim = append(sim, *extra)
+	}
+	if keeping {
+		for i := range sim {
+			if sim[i].AccountID == account.ID && sim[i].IsBalanceCheckpoint() && !dateutil.CalendarDayUTC(sim[i].Date).After(day) {
+				sim[i].BalanceCheckpointAt = time.Time{}
+				sim[i].Cleared = true
+			}
+		}
+	} else {
+		superseded := provisional.SupersededBy(account, sim, day)
+		sim = slices.DeleteFunc(sim, func(t domain.Transaction) bool { return slices.Contains(superseded, t.ID) })
+	}
+	afterAcc := account
+	afterAcc.SaidBalances = provisional.After(account.SaidBalances, day)
+	saidAfter, err := saidAfterDay(account, rows, day)
+	if err != nil {
+		return money.Money{}, err
+	}
+	if len(saidAfter) > 0 {
+		changes, err := provisional.Hold(afterAcc, saidAfter, sim)
+		if err != nil {
+			return money.Money{}, err
+		}
+		sim = provisional.Kept(sim, changes)
+	}
+	booked, err := ledger.BalanceThrough(afterAcc, sim, today)
+	if err != nil {
+		return money.Money{}, err
+	}
+	return money.New(reconcile.Stated(booked.Amount, reconcile.ConventionFor(account)), account.Currency), nil
+}
+
+// saidAfterDay returns the said balances strictly after day, including any older-version
+// checkpoints without a SaidBalances entry, matching holdSaid.
+func saidAfterDay(account domain.Account, rows []domain.Transaction, day time.Time) ([]domain.SaidBalance, error) {
+	out := provisional.After(account.SaidBalances, day)
+	for _, row := range provisional.Of(account, rows) {
+		if !dateutil.CalendarDayUTC(row.Date).After(day) {
+			continue
+		}
+		if _, named := provisional.On(out, row.Date); named {
+			continue
+		}
+		said, err := provisional.OfCorrection(account, rows, row.Date)
+		if err != nil {
+			return nil, err
+		}
+		out = provisional.With(out, said)
+	}
+	return out, nil
 }
 
 // check refuses a statement that cannot be about this account.

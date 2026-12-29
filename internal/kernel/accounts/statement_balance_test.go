@@ -1,0 +1,280 @@
+// SPDX-License-Identifier: MIT
+
+package accounts_test
+
+import (
+	"reflect"
+	"testing"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/reconcile"
+)
+
+// Somebody adds an account with $500 (what the bank shows today), then imports older payments (+$1,000 and -$700);
+// the balance stays $500 by a correction of -$300 for the day. Matching with the bank's statement of $500 agrees that
+// the account held $500 with everything up to that day: the entries up to that day are offered ticked, the correction
+// stays as a cleared statement adjustment, and the balance stays $500.
+func TestStatementAgreeingWithSaidBalanceKeepsCorrectionAndOffersTicks(t *testing.T) {
+	f, api := giro(t, accounts.Start{Amount: usd(500_00)})
+	ctx := t.Context()
+	today := f.Clock.Now()
+	writes(t, f, kernel.Transactions,
+		domain.Transaction{ID: "pay", AccountID: "wallet", Date: today.AddDate(0, 0, -8), Payee: "Employer", Amount: usd(1_000_00), Source: domain.TxnSourceImported},
+		true,
+	)
+	writes(t, f, kernel.Transactions,
+		domain.Transaction{ID: "rent", AccountID: "wallet", Date: today.AddDate(0, 0, -5), Payee: "Landlord", Amount: usd(-700_00), Source: domain.TxnSourceImported},
+		true,
+	)
+	walletHolds(t, api, "after imports", 500_00)
+
+	bal := usd(500_00)
+	stmt := accounts.Statement{Balance: &bal, Day: today}
+
+	// Even before KeepStatement, Reconciliation must NOT falsely say it matches with nothing ticked.
+	raw, err := api.Reconciliation(ctx, "wallet", &stmt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw.Matches {
+		t.Fatalf("Reconciliation before ticking reported Matches=true (cleared=%v, diff=%v, open=%d)", raw.Cleared, raw.Difference, len(raw.Open))
+	}
+	if !raw.KeepingCorrections || raw.Cleared != usd(200_00) || raw.Difference != usd(300_00) || !raw.AllFit || raw.Today != usd(500_00) || raw.After != usd(500_00) {
+		t.Fatalf("raw reconciliation = %+v", raw)
+	}
+
+	// KeepStatement offers the entries up to that day ticked.
+	if _, err := api.KeepStatement(ctx, "wallet", stmt); err != nil {
+		t.Fatal(err)
+	}
+	offered, err := api.Reconciliation(ctx, "wallet", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !offered.Matches || !offered.KeepingCorrections || len(offered.Open) != 0 || len(offered.Ticked) != 2 || offered.Cleared != usd(500_00) || offered.After != usd(500_00) {
+		t.Fatalf("offered reconciliation = %+v", offered)
+	}
+
+	// Finishing keeps the correction as a cleared statement adjustment and leaves today's balance at $500.
+	beforeFinish := f.Store.Dump()
+	done, err := api.FinishReconciliation(ctx, "wallet", accounts.Finish{Statement: stmt, After: &offered.After})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done.Replaced != 0 {
+		t.Fatalf("Replaced = %d, want 0 (correction stays)", done.Replaced)
+	}
+	walletHolds(t, api, "after finishing statement", 500_00)
+
+	// The kept correction belongs to the statement like one from AdjustToStatement and the match holds.
+	acc := record(t, f, kernel.Accounts, "wallet")
+	rows := kerneltest.All(t, f, kernel.Transactions)
+	if len(acc.Reconciliations) != 1 || !reconcile.Holds(acc, rows, acc.Reconciliations[0]) {
+		t.Fatalf("finished match does not hold: %+v", acc.Reconciliations)
+	}
+	var keptAdj []domain.Transaction
+	for _, r := range rows {
+		if r.AccountID != "wallet" {
+			continue
+		}
+		if r.IsBalanceCheckpoint() {
+			t.Errorf("provisional checkpoint still present after finish: %+v", r)
+		}
+		if r.CorrectsBalance() {
+			keptAdj = append(keptAdj, r)
+		}
+	}
+	if len(keptAdj) != 1 || keptAdj[0].Amount != usd(-300_00) || !keptAdj[0].Cleared || !keptAdj[0].OnlyCorrects() || keptAdj[0].ExcludeFromReports {
+		t.Fatalf("kept adjustment = %+v", keptAdj)
+	}
+
+	// Undo of Finish restores the checkpoint, SaidBalances, and history bit-for-bit.
+	if _, err := f.Kernel.Undo(ctx, done.Receipt); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(f.Store.Dump(), beforeFinish) {
+		t.Fatal("undo of finish did not restore store")
+	}
+}
+
+// Whoever knows of a payment that the bank does not have yet can take its tick away, and then the form says what that changes.
+func TestUntickingPaymentOnSaidBalanceStatementUpdatesDifferenceAndAfterAdjust(t *testing.T) {
+	f, api := giro(t, accounts.Start{Amount: usd(500_00)})
+	ctx := t.Context()
+	today := f.Clock.Now()
+	writes(t, f, kernel.Transactions,
+		domain.Transaction{ID: "pay", AccountID: "wallet", Date: today.AddDate(0, 0, -8), Payee: "Employer", Amount: usd(1_000_00), Source: domain.TxnSourceImported},
+		true,
+	)
+	writes(t, f, kernel.Transactions,
+		domain.Transaction{ID: "rent", AccountID: "wallet", Date: today.AddDate(0, 0, -5), Payee: "Landlord", Amount: usd(-700_00), Source: domain.TxnSourceImported},
+		true,
+	)
+	bal := usd(500_00)
+	stmt := accounts.Statement{Balance: &bal, Day: today}
+	if _, err := api.KeepStatement(ctx, "wallet", stmt); err != nil {
+		t.Fatal(err)
+	}
+	// Untick pay (+$1,000): bank doesn't have it yet.
+	if _, err := api.SetCleared(ctx, "wallet", false, "pay"); err != nil {
+		t.Fatal(err)
+	}
+	afterUntick, err := api.Reconciliation(ctx, "wallet", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterUntick.Matches || afterUntick.Difference != usd(1_000_00) || afterUntick.Today != usd(500_00) || afterUntick.AfterAdjust != usd(1_500_00) {
+		t.Fatalf("after unticking pay: %+v", afterUntick)
+	}
+	// Book the difference (+$1,000) and finish: today's balance becomes $1,500 ($500 statement + $1,000 unticked deposit).
+	if _, err := api.AdjustToStatement(ctx, "wallet", accounts.Adjustment{EntryID: "adj1", Statement: stmt, Difference: afterUntick.Difference, Description: "Statement correction"}); err != nil {
+		t.Fatal(err)
+	}
+	ready, err := api.Reconciliation(ctx, "wallet", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ready.Matches || ready.Today != usd(1_500_00) || ready.After != usd(1_500_00) {
+		t.Fatalf("after AdjustToStatement: %+v", ready)
+	}
+	if _, err := api.FinishReconciliation(ctx, "wallet", accounts.Finish{Statement: stmt, After: &ready.After}); err != nil {
+		t.Fatal(err)
+	}
+	walletHolds(t, api, "after finish with unticked deposit", 1_500_00)
+	acc := record(t, f, kernel.Accounts, "wallet")
+	if !reconcile.Holds(acc, kerneltest.All(t, f, kernel.Transactions), acc.Reconciliations[0]) {
+		t.Fatal("finished match does not hold after untick + adjust")
+	}
+}
+
+// When the statement disagrees with a prior balance correction, Reconciliation reports the exact balance after Finish,
+// and FinishReconciliation refuses a stale After expectation.
+func TestStatementDisagreeingWithSaidBalanceReportsAfterAndGuardsStale(t *testing.T) {
+	f, api := giro(t, accounts.Start{Amount: usd(500_00)})
+	ctx := t.Context()
+	today := f.Clock.Now()
+	writes(t, f, kernel.Transactions,
+		domain.Transaction{ID: "pay", AccountID: "wallet", Date: today.AddDate(0, 0, -8), Payee: "Employer", Amount: usd(1_000_00), Source: domain.TxnSourceImported},
+		true,
+	)
+	writes(t, f, kernel.Transactions,
+		domain.Transaction{ID: "rent", AccountID: "wallet", Date: today.AddDate(0, 0, -5), Payee: "Landlord", Amount: usd(-700_00), Source: domain.TxnSourceImported},
+		true,
+	)
+	// Statement says $800 (disagrees with $500 said balance).
+	bal := usd(800_00)
+	stmt := accounts.Statement{Balance: &bal, Day: today}
+	if _, err := api.SetCleared(ctx, "wallet", true, "pay", "rent"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := api.Reconciliation(ctx, "wallet", &stmt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Matches || got.KeepingCorrections || got.Today != usd(500_00) || got.After != usd(800_00) {
+		t.Fatalf("reconciliation = %+v", got)
+	}
+	stale := usd(500_00)
+	if _, err := api.FinishReconciliation(ctx, "wallet", accounts.Finish{Statement: stmt, After: &stale}); err != kernel.ErrConflict {
+		t.Fatalf("stale After: got %v, want ErrConflict", err)
+	}
+	if _, err := api.FinishReconciliation(ctx, "wallet", accounts.Finish{Statement: stmt, After: &got.After}); err != nil {
+		t.Fatal(err)
+	}
+	walletHolds(t, api, "after finish agreeing to $800", 800_00)
+}
+
+// A statement on a later day that equals what the page shows because of an earlier said balance keeps the correction too.
+func TestStatementOnLaterDayMatchingPageBalanceFromSaidBalance(t *testing.T) {
+	f, api := giro(t, accounts.Start{Amount: usd(500_00)})
+	ctx := t.Context()
+	startDay := f.Clock.Now()
+	writes(t, f, kernel.Transactions,
+		domain.Transaction{ID: "pay", AccountID: "wallet", Date: startDay.AddDate(0, 0, -8), Payee: "Employer", Amount: usd(1_000_00), Source: domain.TxnSourceImported},
+		true,
+	)
+	writes(t, f, kernel.Transactions,
+		domain.Transaction{ID: "rent", AccountID: "wallet", Date: startDay.AddDate(0, 0, -5), Payee: "Landlord", Amount: usd(-700_00), Source: domain.TxnSourceImported},
+		true,
+	)
+	// Two days pass and a coffee is bought on day+1.
+	later := startDay.AddDate(0, 0, 2)
+	f.Clock.Set(later)
+	writes(t, f, kernel.Transactions,
+		domain.Transaction{ID: "coffee", AccountID: "wallet", Date: startDay.AddDate(0, 0, 1), Payee: "Cafe", Amount: usd(-20_00)},
+		true,
+	)
+	walletHolds(t, api, "on day+2", 480_00)
+
+	bal := usd(480_00)
+	stmt := accounts.Statement{Balance: &bal, Day: later}
+	if _, err := api.KeepStatement(ctx, "wallet", stmt); err != nil {
+		t.Fatal(err)
+	}
+	got, err := api.Reconciliation(ctx, "wallet", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Matches || !got.KeepingCorrections || len(got.Ticked) != 3 || got.Today != usd(480_00) || got.After != usd(480_00) {
+		t.Fatalf("later day match = %+v", got)
+	}
+	if _, err := api.FinishReconciliation(ctx, "wallet", accounts.Finish{Statement: stmt, After: &got.After}); err != nil {
+		t.Fatal(err)
+	}
+	walletHolds(t, api, "after finish on day+2", 480_00)
+	// Also test debt account (negative-owed and positive-owed) with Start.Now + imports + statement.
+	for _, sign := range []domain.LiabilitySign{domain.LiabilityNegativeOwed, domain.LiabilityPositiveOwed} {
+		t.Run(string(sign), func(t *testing.T) {
+			f2, api2 := household(t, ruled)
+			d := wallet()
+			d.ID, d.Name, d.Type = "cc", "Travel Card", domain.TypeCreditCard
+			d.Opening, d.Start = money.Money{}, &accounts.Start{Amount: usd(500_00), Owed: true, Now: true}
+			if _, err := api2.Add(t.Context(), d); err != nil {
+				t.Fatal(err)
+			}
+			if sign == domain.LiabilityPositiveOwed {
+				acc := record(t, f2, kernel.Accounts, "cc")
+				acc.LiabilitySign = domain.LiabilityPositiveOwed
+				acc.OpeningBalance = usd(500_00)
+				kerneltest.Seed(t, f2, kernel.Accounts, acc)
+			}
+			now2 := f2.Clock.Now()
+			conv := reconcile.ConventionFor(record(t, f2, kernel.Accounts, "cc"))
+			writes(t, f2, kernel.Transactions,
+				domain.Transaction{ID: "charge", AccountID: "cc", Date: now2.AddDate(0, 0, -4), Payee: "Store", Amount: usd(reconcile.Stored(-200_00, conv)), Source: domain.TxnSourceImported},
+				true,
+			)
+			writes(t, f2, kernel.Transactions,
+				domain.Transaction{ID: "pmt", AccountID: "cc", Date: now2.AddDate(0, 0, -2), Payee: "Payment", Amount: usd(reconcile.Stored(50_00, conv)), Source: domain.TxnSourceImported},
+				true,
+			)
+			owed := usd(500_00)
+			st := accounts.Statement{Balance: &owed, Owed: true, Day: now2}
+			if _, err := api2.KeepStatement(t.Context(), "cc", st); err != nil {
+				t.Fatal(err)
+			}
+			rec, err := api2.Reconciliation(t.Context(), "cc", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !rec.Matches || !rec.KeepingCorrections || len(rec.Ticked) != 2 || rec.Today != usd(-500_00) || rec.After != usd(-500_00) {
+				t.Fatalf("card reconciliation = %+v", rec)
+			}
+			if _, err := api2.FinishReconciliation(t.Context(), "cc", accounts.Finish{Statement: st, After: &rec.After}); err != nil {
+				t.Fatal(err)
+			}
+			gotBal, err := api2.Balance(t.Context(), "cc")
+			if err != nil || gotBal.Now != usd(-500_00) {
+				t.Fatalf("card balance after finish = %v (%v), want -$500", gotBal.Now, err)
+			}
+			acc := record(t, f2, kernel.Accounts, "cc")
+			if !reconcile.Holds(acc, kerneltest.All(t, f2, kernel.Transactions), acc.Reconciliations[0]) {
+				t.Fatal("card reconciliation does not hold")
+			}
+		})
+	}
+}

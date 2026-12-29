@@ -220,6 +220,24 @@ func missing(account domain.Account, recorded int64, since []domain.Transaction,
 	return money.SumMinor(amount, later)
 }
 
+// OnTop returns the entries typed for the day of s after somebody said that balance, and whether
+// the list can be told apart by id. Older records that saved only a non-zero Entered sum without
+// KnownTxnIDs cannot name which entries were already included, so they return ok=false.
+func OnTop(account domain.Account, rows []domain.Transaction, s domain.SaidBalance) ([]domain.Transaction, bool) {
+	if s.Entered == nil {
+		return nil, true
+	}
+	if len(s.KnownTxnIDs) > 0 {
+		return slices.DeleteFunc(typedOn(account, rows, s.Day), func(row domain.Transaction) bool {
+			return slices.Contains(s.KnownTxnIDs, row.ID)
+		}), true
+	}
+	if *s.Entered == 0 {
+		return typedOn(account, rows, s.Day), true
+	}
+	return nil, false
+}
+
 // onTop is what was typed for the day of a balance after somebody said it. What they knew by then was in it, also when
 // it has another amount or day since, or is gone.
 func onTop(account domain.Account, rows []domain.Transaction, s domain.SaidBalance) (int64, error) {

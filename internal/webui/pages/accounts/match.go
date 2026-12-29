@@ -128,7 +128,8 @@ func (m *match) reading(ctx context.Context, now accounts.Reconciliation) h.Node
 				return receipt, err
 			}
 			kept = true
-			if result, err := m.page.area.Reconciliation(ctx, m.id, nil); err == nil && result.Matches {
+			if result, err := m.page.area.Reconciliation(ctx, m.id, nil); err == nil &&
+				result.Matches && len(result.Open) == 0 && !(result.KeepingCorrections && len(result.Ticked) > 0) {
 				next = stepFinish
 			}
 			return receipt, nil
@@ -205,6 +206,28 @@ func (m *match) gap(ctx context.Context, now accounts.Reconciliation, what strin
 
 func (m *match) matched(ctx context.Context, now accounts.Reconciliation) string {
 	return i18n.T(ctx, "web.accounts.match.ok", design.Named("account", accountName(ctx, now.Account)), i18n.Str("day", statementDay(now.Statement.Day)))
+}
+
+// afterChange says what the account will hold today when finishing (or booking a correction and
+// finishing) changes today's balance, and why. It returns "" when today's balance stays the same.
+func (m *match) afterChange(ctx context.Context, now accounts.Reconciliation, after money.Money) string {
+	if !now.Compared || after == now.Today {
+		return ""
+	}
+	shape, amount := "holds", after
+	switch {
+	case now.Debt && after.IsPositive():
+		shape = "favor"
+	case now.Debt:
+		shape, amount = "owes", after.Abs()
+	case after.IsNegative():
+		shape, amount = "overdrawn", after.Abs()
+	}
+	arg := i18n.Str("amount", design.AmountText(amount))
+	if n := len(now.Open); n > 0 {
+		return design.Plural(ctx, "web.accounts.match.after."+shape+".open", n, arg)
+	}
+	return i18n.T(ctx, "web.accounts.match.after."+shape+".replaced", arg)
 }
 
 // buttons stand at the end of a step.

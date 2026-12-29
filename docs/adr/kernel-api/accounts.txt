@@ -634,6 +634,9 @@ StatementStatement
 // Accepted is the difference the person chose to leave unexplained. Without it the ticked
 // transactions have to match the statement.
 Accepted*money.Money
+// After is the balance of today that the form showed before Finish was pressed. When set and no
+// longer equal to the resulting balance, FinishReconciliation returns kernel.ErrConflict.
+After*money.Money
 }
 type Finished struct {
 kernel.Receipt
@@ -855,6 +858,15 @@ AllFitbool
 // booked since the statement was kept, whoever did it. CancelReconciliation takes them back.
 Ticked[]StatementRow
 BookedIDs[]string
+
+// Today is the account's balance as of today before finishing, After is what it will be after
+// FinishReconciliation runs, and AfterAdjust is what it would be after AdjustToStatement and
+// FinishReconciliation. KeepingCorrections is set when the statement agrees with the balance of
+// its day from provisional corrections, so those corrections stay as cleared statement adjustments.
+Todaymoney.Money
+Aftermoney.Money
+AfterAdjustmoney.Money
+KeepingCorrectionsbool
 
 PeriodStatementPeriod
 History[]Reconciled

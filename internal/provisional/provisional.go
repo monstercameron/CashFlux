@@ -109,6 +109,17 @@ func New(id, accountID, desc string, currentMinor, targetMinor int64, currency s
 	}, true
 }
 
+// Through returns the balance checkpoints on an account dated on or before through, oldest first.
+func Through(account domain.Account, txns []domain.Transaction, through time.Time) []domain.Transaction {
+	var out []domain.Transaction
+	for _, t := range Of(account, txns) {
+		if !t.BalanceCheckpointAt.After(dayEnd(through)) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
 // SupersededBy returns the ids of checkpoints on an account that a
 // reconciliation through the given date has retired.
 //
@@ -116,11 +127,10 @@ func New(id, accountID, desc string, currentMinor, targetMinor int64, currency s
 // up to that date has done its job. A checkpoint dated AFTER the reconciliation
 // survives: it is a guess about a period the statement has not covered yet.
 func SupersededBy(account domain.Account, txns []domain.Transaction, through time.Time) []string {
-	var out []string
-	for _, t := range Of(account, txns) {
-		if !t.BalanceCheckpointAt.After(dayEnd(through)) {
-			out = append(out, t.ID)
-		}
+	rows := Through(account, txns, through)
+	out := make([]string, len(rows))
+	for i, t := range rows {
+		out[i] = t.ID
 	}
 	return out
 }

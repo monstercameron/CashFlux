@@ -31,18 +31,21 @@ private def owedOf (kind : Nat) : Bool := kind == 1
 private def statementRow (cur kind : Nat) (opening day first stated : Int) (rows : List Row) : String :=
   let o := owedOf kind
   let p := period o opening first day rows
-  let all := differenceIfAll o opening day stated rows
+  let keep := keepsCorrection o opening day stated rows
+  let all := differenceIfAllFor o opening day stated rows
   let ticked := rows.map fun r => if isOpen day r then { r with ticked := true } else r
   let booked := if all = 0 then ticked else ticked ++ [adjustment o opening day stated ticked]
+  let finished := finishFor o opening day stated booked
+  let replaced : Int := if keep then 0 else ((rows.filter (isCheck day)).length : Int)
   -- The statement says the days up to its own. A later day keeps the balance that was said for it.
   let later := (heard o opening rows).filter fun s => decide (day < s.day)
   s!"0\t{cur}\t{kind}\t{opening}\t{day}\t{first}\t{stated}\t{show' rows}\t" ++ line [
-    cleared o opening day rows, difference o opening day stated rows,
+    clearedFor o opening day stated rows, differenceFor o opening day stated rows,
     ((rows.filter (isOpen day)).length : Int), outstanding o day rows,
     ((rows.filter (isLater day)).length : Int), all,
     p.opening, p.inflow, p.outflow, p.transfers, p.corrections, p.closing,
-    ((rows.filter (isCheck day)).length : Int),
-    balance o opening (isBooked 0) (books o opening (finish day booked) later)]
+    replaced,
+    balance o opening (isBooked 0) (books o opening finished later)]
 
 private def setRow (cur kind : Nat) (opening day target : Int) (rows : List Row) : String :=
   let o := owedOf kind
@@ -100,6 +103,10 @@ private def statements : List String :=
     statementRow 0 0 10000 (-5) (-4) 9000 [plain (-5) (-1000) true, plain (-4) (-700) false],
     -- an overpaid card, and a row on the last day of a February
     statementRow 0 1 (-2500) (-107) (-1000) 2500 [plain (-107) (-100) false, plain (-106) 9 false],
+    -- Start.Now $500 + older imports (+$1,000, -$700) + checkpoint -$300; statement agrees at $500
+    statementRow 0 0 50000 0 (-1000) 50000 [plain (-8) 100000 false, plain (-5) (-70000) false, ⟨0, -30000, false, true, false⟩],
+    -- debt stored positive-owed with checkpoint agreeing with statement at -$500
+    statementRow 0 1 50000 0 (-1000) (-50000) [plain (-4) 20000 false, plain (-2) (-5000) false, ⟨0, -15000, false, true, false⟩],
     -- the largest amounts a form takes
     statementRow 2 0 100000000000000 (-1) (-1000) (-100000000000000) [plain (-1) 100000000000000 true, plain (-1) (-99999999999999) false]]
   let random := (randoms 1641 60).map fun s =>
