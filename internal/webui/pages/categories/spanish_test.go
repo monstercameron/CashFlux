@@ -21,8 +21,8 @@ func TestSpanishCategoriesCopy(t *testing.T) {
 		"web.categories.one.allBack":           "Todo lo que se gastó en {name} en los últimos 12 meses volvió.",
 		"web.categories.one.allGave":           "Todo lo que entró en {name} en los últimos 12 meses se devolvió.",
 		"web.categories.one.own":               "{amount} en la propia {name}.",
-		"web.categories.earlier.change":        "{budget} también cambia entonces meses anteriores: {month} {before} → {after}.",
-		"web.categories.earlier.changeUnknown": "{budget} también cambia entonces meses anteriores: {month} (sin tipo de cambio para {currencies}).",
+		"web.categories.earlier.change":        "También cambian los meses anteriores de {budget}. {month}: {before} → {after}.",
+		"web.categories.earlier.changeUnknown": "También cambian los meses anteriores de {budget}. {month} no se puede calcular sin tipo de cambio para {currencies}.",
 	}
 	for key, expected := range want {
 		if got := es.Messages[key]; got != expected {

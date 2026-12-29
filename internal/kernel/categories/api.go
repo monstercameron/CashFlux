@@ -460,7 +460,7 @@ type EditEffects struct {
 // EarlierBudget is a running budget whose spending in a finished month changes after a move or merge.
 type EarlierBudget struct {
 	Name   string
-	Month  time.Time // first day of the earliest finished month that changes
+	Month  time.Time // first day of the latest finished month that changes
 	Before money.Money
 	After  money.Money
 	// Missing lists currencies without an exchange rate when the amounts cannot be compared.

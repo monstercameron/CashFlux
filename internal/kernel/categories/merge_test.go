@@ -124,8 +124,8 @@ func TestMergeLeavesNoTrace(t *testing.T) {
 		}),
 		Double: []string{"At home", "Restaurants"},
 		Earlier: []categories.EarlierBudget{
-			{Name: "At home", Month: day(2025, 12, 1), Before: money.New(0, "USD"), After: money.New(700, "USD")},
-			{Name: "Restaurants", Month: day(2025, 4, 1), Before: money.New(0, "USD"), After: money.New(2000, "USD")},
+			{Name: "At home", Month: day(2026, 2, 1), Before: money.New(0, "USD"), After: money.New(5000, "USD")},
+			{Name: "Restaurants", Month: day(2026, 1, 1), Before: money.New(300, "USD"), After: money.New(900, "USD")},
 		},
 	}
 	if got := try(t, api, ask); !reflect.DeepEqual(got, want) {
@@ -324,4 +324,24 @@ func TestMergeRefusals(t *testing.T) {
 		t.Error("a refusal changed something")
 	}
 	do(t, api, merge(t, api, "shop", categories.MergeTarget{NewName: "groceries"})) // its own name is free
+}
+
+func TestMergeNamesLatestChangedMonth(t *testing.T) {
+	f, api := empty(t)
+	kerneltest.Seed(t, f, kernel.Categories, spending("shop", "Groceries", ""), spending("rent", "Rent", ""))
+	kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{
+		ID: "b-rent", Name: "Rent budget", CategoryID: "rent",
+		Period: domain.PeriodMonthly, Limit: money.New(100000, "USD"),
+	})
+	kerneltest.Seed(t, f, kernel.Transactions,
+		row("t-oct", day(2025, 10, 5), "shop", -5000),
+		row("t-nov", day(2025, 11, 5), "shop", -8000),
+	)
+	got := try(t, api, merge(t, api, "shop", categories.MergeTarget{ID: "rent"}))
+	want := []categories.EarlierBudget{
+		{Name: "Rent budget", Month: day(2025, 11, 1), Before: money.New(0, "USD"), After: money.New(8000, "USD")},
+	}
+	if !reflect.DeepEqual(got.Earlier, want) {
+		t.Fatalf("Earlier = %+v, want %+v", got.Earlier, want)
+	}
 }

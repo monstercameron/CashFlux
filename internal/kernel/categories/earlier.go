@@ -155,7 +155,7 @@ func earlierBudgets(b *books, afterCats []domain.Category, afterTxns []domain.Tr
 		if err != nil {
 			return nil, err
 		}
-		if changed, ok := earliestDiff(bud.Name, rates.Base, beforeBy, afterBy); ok {
+		if changed, ok := latestDiff(bud.Name, rates.Base, beforeBy, afterBy); ok {
 			out = append(out, changed)
 		}
 	}
@@ -213,7 +213,7 @@ func spendByMonth(txns []domain.Transaction, counter counted.Counter, bud domain
 	return out, nil
 }
 
-func earliestDiff(name, base string, before, after map[time.Time]monthSpend) (EarlierBudget, bool) {
+func latestDiff(name, base string, before, after map[time.Time]monthSpend) (EarlierBudget, bool) {
 	months := map[time.Time]bool{}
 	for m := range before {
 		months[m] = true
@@ -222,7 +222,8 @@ func earliestDiff(name, base string, before, after map[time.Time]monthSpend) (Ea
 		months[m] = true
 	}
 	sorted := slices.SortedFunc(maps.Keys(months), time.Time.Compare)
-	for _, m := range sorted {
+	for i := len(sorted) - 1; i >= 0; i-- {
+		m := sorted[i]
 		b, a := before[m], after[m]
 		if b.amount == a.amount && maps.Equal(b.missing, a.missing) {
 			continue
