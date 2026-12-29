@@ -91,6 +91,15 @@ func (p *plan) follow(ctx context.Context) rx.Getter[record] {
 // drawer shows what the address opens. When one drawer follows another, the first stays until the
 // second has loaded.
 func (p *plan) drawer(ctx context.Context) h.Node {
+	rt := design.Use(ctx)
+	keptForm := ""
+	closeClean := func(now panel) {
+		rx.After(ctx, 0, func() {
+			if cur := p.asked(rx.Untracked()).panel; cur == now && !p.canEdit() && !rt.Unsaved() {
+				p.close()
+			}
+		})
+	}
 	return design.Drawer(ctx, design.DrawerOpts{
 		Key: func(t *rx.Track) string {
 			now := p.asked(t).panel
@@ -99,29 +108,54 @@ func (p *plan) drawer(ctx context.Context) h.Node {
 			if ok {
 				canEdit = page.CanEdit
 			}
-			if now.changes() && !canEdit {
+			key := now.key()
+			if now.open() && !now.plain() {
+				loaded, _ := p.opened.Get(t)
+				key = loaded.panel.key()
+			}
+			if now.open() && now.changes() && !canEdit {
+				if rt.Unsaved() {
+					keptForm = key
+					return key
+				}
+				if keptForm == key && key != "" {
+					return key
+				}
+				keptForm = ""
+				closeClean(now)
 				return ""
 			}
-			if !now.open() || now.plain() {
-				return now.key()
-			}
-			loaded, _ := p.opened.Get(t)
-			return loaded.panel.key()
+			keptForm = ""
+			return key
 		},
 		Ready: p.data.Ready,
 		Close: p.close,
 		Title: func(key string) kit.Text { return p.drawerTitle(ctx, panelOf(key)) },
 		Body: func(ctx context.Context, key string, _ func()) h.Node {
-			switch at := panelOf(key); at.id {
-			case savingID:
-				return p.savings(ctx)
-			case everydayID:
-				return p.everyday(ctx)
-			case adjustID:
-				return p.adjusting(ctx, p.asked(rx.Untracked()))
+			at := panelOf(key)
+			viewOnly := func(t *rx.Track) bool {
+				page, ok := p.data.Get(t)
+				return at.changes() && ok && !page.CanEdit
 			}
-			now := p.opened.Follow(ctx, func(r record) bool { return r.panel.key() == key })
-			return design.Anew(ctx, now, alike, p.opens)
+			notice := h.If(viewOnly, func(ctx context.Context) h.Node {
+				return h.P(h.Role("status"), h.Text(func(t *rx.Track) string {
+					design.Tongue(ctx)(t)
+					return rt.Problem(kernel.ErrForbidden)
+				}))
+			})
+			var body h.Node
+			switch at.id {
+			case savingID:
+				body = p.savings(ctx)
+			case everydayID:
+				body = p.everyday(ctx)
+			case adjustID:
+				body = p.adjusting(ctx, p.asked(rx.Untracked()))
+			default:
+				now := p.opened.Follow(ctx, func(r record) bool { return r.panel.key() == key })
+				body = design.Anew(ctx, now, alike, p.opens)
+			}
+			return h.Fragment(notice, body)
 		},
 	})
 }

@@ -90,4 +90,64 @@ func TestRightsFollowThePersonBothWays(t *testing.T) {
 		app.Tell(t.Context(), "household.use")
 		s.WaitFor("drawer restores edit actions", has(s, "Edit", "Move money"))
 	})
+
+	t.Run("dirty edit drawer stays open on viewer switch and refuses save", func(t *testing.T) {
+		app, api := household(t)
+		s := open(t, app, api, "/budgets?edit=food")
+		s.WaitFor("edit form", func() bool { return s.Field("Amount").Value() == "600.00" })
+		enter(s, "Amount", "888")
+
+		app.Identity.Become(domain.RoleViewer)
+		app.Tell(t.Context(), "household.use")
+		s.WaitFor("view-only notice in drawer", has(s, "records, but not change them"))
+		if got := s.Field("Amount").Value(); got != "888" {
+			t.Fatalf("typed Amount = %q, want 888 preserved", got)
+		}
+		if dialogs := len(s.QueryAll(`[role="dialog"]`)); dialogs != 1 {
+			t.Fatalf("dialogs = %d, want 1 (dirty form stays open)", dialogs)
+		}
+		inDrawer(s, "Save changes")
+		s.WaitFor("save refused in same words", func() bool {
+			return strings.Count(s.Text(), "You can look at this household's records, but not change them.") >= 2
+		})
+		// Switching back to owner keeps the typed value and removes the view-only status banner.
+		app.Identity.Become(domain.RoleOwner)
+		app.Tell(t.Context(), "household.use")
+		s.WaitFor("status banner clears on owner restore", func() bool {
+			for _, el := range s.QueryAll(`[role="dialog"] [role="status"]`) {
+				if strings.Contains(el.Text(), "records, but not change them") {
+					return false
+				}
+			}
+			return true
+		})
+		if got := s.Field("Amount").Value(); got != "888" {
+			t.Fatalf("after switching back to owner, Amount = %q, want 888 preserved", got)
+		}
+		// Once clean, Close removes ?edit= from the address (dirty Close prompts via GuardDirty).
+		enter(s, "Amount", "600.00")
+		s.Press("button", "Close")
+		s.WaitFor("edit removed from address", func() bool { return s.Router().PeekQuery("edit") == "" })
+	})
+
+	t.Run("clean edit drawer closes and clears address on viewer switch", func(t *testing.T) {
+		app, api := household(t)
+		s := open(t, app, api, "/budgets?edit=food")
+		s.WaitFor("edit form", func() bool { return s.Field("Amount").Value() == "600.00" })
+
+		app.Identity.Become(domain.RoleViewer)
+		app.Tell(t.Context(), "household.use")
+		s.WaitFor("edit cleared from address", func() bool {
+			return s.Router().PeekQuery("edit") == "" && len(s.QueryAll(`[role="dialog"]`)) == 0
+		})
+		app.Identity.Become(domain.RoleOwner)
+		app.Tell(t.Context(), "household.use")
+		s.Flush()
+		if got := s.Router().PeekQuery("edit"); got != "" {
+			t.Errorf("switching back to owner kept edit=%q", got)
+		}
+		if dialogs := len(s.QueryAll(`[role="dialog"]`)); dialogs != 0 {
+			t.Errorf("switching back to owner reopened dialog (count=%d)", dialogs)
+		}
+	})
 }
