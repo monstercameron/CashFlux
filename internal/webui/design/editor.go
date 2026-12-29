@@ -57,6 +57,9 @@ type EditorOpts[T any] struct {
 	// form, "Add goal" and "Goal added". Left out, they are "Save changes" and "Changes saved", for a record that exists.
 	SaveLabel kit.Text
 	Saved     kit.Text
+	// Unsaid reports that saving now would say something that nobody typed, such as "Still right". Enter in a field
+	// then goes to the button and does not press it, see EnterShowsButton.
+	Unsaid rx.Getter[bool]
 	// GoesOn is for a form that is one of several steps, with "Next" for its button.
 	GoesOn bool
 	// Slow says what the form waits for when Save takes long. Unset it says that saving does, so a form
@@ -119,7 +122,7 @@ func Editor[T any](ctx context.Context, o EditorOpts[T]) h.Node {
 		},
 		save:     func(ctx context.Context) (kernel.Receipt, error) { return versions.save(ctx, model.Peek()) },
 		question: versions.question, saveLabel: o.SaveLabel, saved: o.Saved, slow: o.Slow, headingLevel: o.HeadingLevel,
-		brought: o.Brought, goesOn: o.GoesOn, remove: o.Remove, removeLabel: o.RemoveLabel, removed: o.Removed, final: o.Final,
+		brought: o.Brought, goesOn: o.GoesOn, unsaid: o.Unsaid, remove: o.Remove, removeLabel: o.RemoveLabel, removed: o.Removed, final: o.Final,
 		links: o.Links, answer: o.Answer, initialSays: o.InitialSays, saysFirst: o.SaysFirst, history: o.History, actions: o.Actions,
 		closes: o.Close != nil, close: o.Close, giveUp: o.GiveUp, giveUpLabel: o.GiveUpLabel,
 	}
@@ -140,6 +143,7 @@ type editor struct {
 	says                                func(context.Context) ([]Sentence, error)
 	initialSays                         []Sentence
 	answer                              rx.Getter[[]Sentence]
+	unsaid                              rx.Getter[bool]
 	question                            *question
 	saveLabel, removeLabel, giveUpLabel kit.Text
 	saved, removed, slow                kit.Text
@@ -390,6 +394,9 @@ func (e editor) leadingBack(ctx context.Context) editor {
 // above draws what stands before the fields.
 func (e editor) above(ctx context.Context) []h.Item {
 	var items []h.Item
+	if e.unsaid != nil {
+		items = append(items, EnterShowsButton(e.unsaid))
+	}
 	if e.answer != nil {
 		items = append(items, recordAnswer(ctx, e.answer))
 	}

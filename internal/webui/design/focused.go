@@ -50,4 +50,6 @@ func inFold(el *h.ElRef) bool {
 	return p != nil && p.inFold != nil && p.inFold(el)
 }
 
+func writesLines(*h.ElRef) bool { return false }
+
 func chosenIn(group *h.ElRef) *h.ElRef { return group.Find(`input[type="radio"][checked]`) }

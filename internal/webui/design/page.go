@@ -142,7 +142,11 @@ func Page(ctx context.Context, o PageOpts) h.Node {
 	items := []h.Item{
 		pageStyle.Sheet(), h.Data("page", ""),
 		h.Div(keyHoldStyle.Sheet(), h.Ref(pageHold), h.TabIndex(-1), h.Data("key-hold", ""), h.Aria("hidden", "true")),
-		h.OnDocument("keydown", func(e h.Event) { rt.keys.onKeyDown(ctx, e) }, h.Capture()),
+		h.OnDocument("keydown", func(e h.Event) {
+			if !stopHeldEnter(e, pageHold) {
+				rt.keys.onKeyDown(ctx, e)
+			}
+		}, h.Capture()),
 		h.OnDocument("pointerdown", func(h.Event) { rt.keys.disarm() }, h.Capture()),
 	}
 	items = append(items, pageShortcuts(ctx, rt, o.Keys, pageHold)...)

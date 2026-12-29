@@ -110,10 +110,11 @@ func (p *page) updateOne(ctx context.Context, check accounts.Check, seen *rx.Sig
 	today := design.Today(ctx)
 	start := reading{accounts.Reading{Day: today}, owedWord(check)}
 	unchanged := rx.New(true)
+	stillRight := func(t *rx.Track) bool { return unchanged.Get(t) && !unread.Get(t) }
 	return design.Editor(ctx, design.EditorOpts[reading]{
-		Initial: start, Close: p.back,
+		Initial: start, Close: p.back, Unsaid: stillRight,
 		SaveLabel: kit.Fn(func(t *rx.Track) string {
-			if unchanged.Get(t) && !unread.Get(t) {
+			if stillRight(t) {
 				return i18n.T(ctx, "web.accounts.check.right")
 			}
 			return i18n.T(ctx, "web.accounts.check.save")

@@ -32,6 +32,11 @@ func identity(el *h.ElRef) (id, name string) {
 	return at.Get("id").String(), name
 }
 
+// writesLines reports that somebody types into a text of several lines, anywhere on the page.
+func writesLines(near *h.ElRef) bool {
+	return near.Closest("body").Find("textarea:focus").IsConnected()
+}
+
 // inFold reports whether the control is in the closed part of a disclosure, where nothing can have the focus.
 func inFold(el *h.ElRef) bool { return el.Closest(foldedSelector).IsConnected() }
 

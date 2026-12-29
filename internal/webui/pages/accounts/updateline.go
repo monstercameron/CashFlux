@@ -94,7 +94,7 @@ func (l *line) form(ctx context.Context) h.Node {
 	if check.Debt {
 		controls = []func(context.Context) h.Node{func(ctx context.Context) h.Node { return l.way(ctx, check.Name) }, l.button}
 	}
-	return h.Form(h.Attr("novalidate", ""), h.Submit(func() { l.save(ctx) }), widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
+	return h.Form(h.Attr("novalidate", ""), h.Submit(func() { l.save(ctx) }), design.EnterShowsButton(l.field.empty), widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
 			return l.field.draw(ctx, "check-"+l.id, l.label(check), kit.Fn(func(t *rx.Track) string { return had(ctx, l.check(t), design.Today(ctx)) }), l.do.IsBusy)
 		},
