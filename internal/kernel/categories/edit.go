@@ -217,7 +217,7 @@ func (b *books) taken(name, place string, except ...string) bool {
 
 // countedBy returns the name of the first budget that counts one of the categories, or nothing.
 func (b *books) countedBy(ids []string) (string, error) {
-	budgets, err := kernel.List(b.r, kernel.Budgets)
+	budgets, err := kernelread.LiveBudgets(b.r)
 	if err != nil {
 		return "", err
 	}

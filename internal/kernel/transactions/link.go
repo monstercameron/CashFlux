@@ -40,6 +40,9 @@ func (b *books) linkBill(tx *kernel.Tx, t domain.Transaction, itemID string, due
 	if err != nil {
 		return err
 	}
+	if !item.RemovedOn.IsZero() {
+		return fmt.Errorf("%w (bill %q)", kernel.ErrNotFound, itemID)
+	}
 	item.NextDue, due = day(item.NextDue, item.NextDue), item.ScheduledOn(due)
 	if len(item.DueDates(due, due)) == 0 {
 		return fmt.Errorf("%w (due date of %q)", kernel.ErrNotFound, itemID)

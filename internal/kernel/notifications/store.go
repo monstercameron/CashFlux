@@ -216,7 +216,7 @@ func findInput(r kernel.Reader, now time.Time) (notifyfeed.Input, error) {
 	if in.Links, err = kernel.List(r, kernel.TxnLinks); err != nil {
 		return in, err
 	}
-	budgets, err := kernel.List(r, kernel.Budgets)
+	budgets, err := kernelread.LiveBudgets(r)
 	if err != nil {
 		return in, err
 	}

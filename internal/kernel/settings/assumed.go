@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/mainmoney"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/settings"
@@ -82,14 +83,14 @@ func assumptions(r kernel.Reader) ([]assumption, error) {
 			all = append(all, assumption{AssumedAmount{kind, name, now}, save})
 		}
 	}
-	budgets, err := kernel.List(r, kernel.Budgets)
+	budgets, err := kernelread.LiveBudgets(r)
 	if err != nil {
 		return nil, err
 	}
 	for _, b := range budgets {
 		add(AssumedBudget, b.Name, b.Limit, b.Assumed, rewrite(kernel.Budgets, b, Answer.Budget))
 	}
-	bills, err := kernel.List(r, kernel.Recurring)
+	bills, err := kernelread.Recurring(r)
 	if err != nil {
 		return nil, err
 	}

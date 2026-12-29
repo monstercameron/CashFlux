@@ -22,8 +22,8 @@ func Called(r kernel.Reader) ([]figures.Record, error) {
 	var groups []domain.AccountGroup
 	var events []domain.Event
 	for _, load := range []func() error{
-		into(r, kernel.Accounts, &d.Accounts), into(r, kernel.Budgets, &d.Budgets), into(r, kernel.Goals, &d.Goals),
-		into(r, kernel.Plans, &d.Plans), into(r, kernel.Recurring, &d.Recurring), into(r, kernel.AccountGroups, &groups),
+		into(r, kernel.Accounts, &d.Accounts), func() (err error) { d.Budgets, err = LiveBudgets(r); return err }, into(r, kernel.Goals, &d.Goals),
+		into(r, kernel.Plans, &d.Plans), func() (err error) { d.Recurring, err = Recurring(r); return err }, into(r, kernel.AccountGroups, &groups),
 		into(r, kernel.Events, &events),
 	} {
 		if err := load(); err != nil {

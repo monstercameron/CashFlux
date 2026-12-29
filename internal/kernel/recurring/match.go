@@ -351,7 +351,7 @@ func ForgetPayments(tx *kernel.Tx, payments map[string]bool) error {
 // taken back.
 func goBack(tx *kernel.Tx, known dates, link domain.TxnLink) error {
 	item, exists, err := kernel.Get(tx, kernel.Recurring, link.RecurringID)
-	if err != nil || !exists {
+	if err != nil || !exists || !item.RemovedOn.IsZero() {
 		return err
 	}
 	item = kernelread.ByDay(item)

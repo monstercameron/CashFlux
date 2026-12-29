@@ -8,6 +8,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/transfer"
 	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
@@ -56,7 +57,7 @@ func holdBills(tx *kernel.Tx, debt domain.Account) error {
 	if !debt.IsLiability() {
 		return nil
 	}
-	items, err := kernel.List(tx, kernel.Recurring)
+	items, err := kernelread.Recurring(tx)
 	if err != nil {
 		return err
 	}

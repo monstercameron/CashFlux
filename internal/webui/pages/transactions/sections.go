@@ -105,7 +105,7 @@ func (p *ledger) belongs(ctx context.Context, d transactions.Details) h.Node {
 			row.ID += to.Due.Format(time.DateOnly) // it can be matched to several due dates of one bill
 			row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.transactions.belongs.due", i18n.Str("day", design.Day(ctx, to.Due, d.Today)))})
 		}
-		if page := belongingTo[to.Kind]; page != "" {
+		if page := belongingTo[to.Kind]; page != "" && to.RecordID != "" {
 			row.Href = page + "?open=" + url.QueryEscape(to.RecordID)
 		} else if to.Kind == transactions.LinkRefund {
 			row.Href = p.addressWith(panel{openVerb, to.RecordID})

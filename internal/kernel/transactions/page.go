@@ -556,7 +556,9 @@ func (f *filter) about() (*About, error) {
 		if err != nil {
 			return nil, err
 		}
-		out.ID, out.Name = bill.ID, bill.Label
+		if bill.RemovedOn.IsZero() {
+			out.ID, out.Name = bill.ID, bill.Label
+		}
 	case AboutEvent:
 		event, _, err := kernel.Get(f.b.r, kernel.Events, f.view.EventID)
 		if err != nil {

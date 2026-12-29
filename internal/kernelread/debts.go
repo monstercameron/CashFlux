@@ -55,7 +55,8 @@ func ReadDebts(r kernel.Reader, now time.Time) (*Debts, error) {
 }
 
 // ReadDebtsShared builds Debts reusing already-loaded accounts, transactions, and recurring items
-// so callers that loaded them (such as health after kernelread.Budgets) do not clone those tables again.
+// so callers that loaded them (such as health after kernelread.Budgets) do not clone those tables again. Items that were
+// removed, which budgets count in months that are over, are left out here as in ReadDebts.
 func ReadDebtsShared(r kernel.Reader, now time.Time, accounts []domain.Account, transactions []domain.Transaction, items []domain.Recurring) (*Debts, error) {
 	return readDebts(r, now, accounts, transactions, items, true)
 }
@@ -117,7 +118,7 @@ func readDebts(r kernel.Reader, now time.Time, accounts []domain.Account, all []
 			return nil, err
 		}
 	} else {
-		items = slices.Clone(items)
+		items = slices.DeleteFunc(slices.Clone(items), func(item domain.Recurring) bool { return !item.RemovedOn.IsZero() })
 	}
 	d.bills.Accounts, d.bills.Lent = repay.WithBills(d.InUse, items, d.Rates)
 	d.bills.Items = items

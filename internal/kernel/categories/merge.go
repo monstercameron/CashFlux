@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/catname"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 )
 
 // merging is one category going into another. TryMerge describes it and Merge carries it out, so
@@ -219,7 +220,7 @@ func (m *merging) effects() (Effects, error) {
 
 // double returns the budgets that count the same spending after the merge and did not before.
 func (m *merging) double() ([]string, error) {
-	budgets, err := kernel.List(m.r, kernel.Budgets)
+	budgets, err := kernelread.LiveBudgets(m.r)
 	if err != nil {
 		return nil, err
 	}

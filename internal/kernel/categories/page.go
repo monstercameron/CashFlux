@@ -266,7 +266,7 @@ func (s service) Category(ctx context.Context, id string) (Details, error) {
 		if err != nil {
 			return Details{}, err
 		}
-		budgets, err := kernel.List(b.r, kernel.Budgets)
+		budgets, err := kernelread.LiveBudgets(b.r)
 		if err != nil {
 			return Details{}, err
 		}

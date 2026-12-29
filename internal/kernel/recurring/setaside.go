@@ -28,6 +28,9 @@ func forget(tx *kernel.Tx) error {
 		} else if d.After != nil && !d.After.RemovedOn.IsZero() && (d.Before == nil || d.Before.RemovedOn.IsZero()) {
 			// Keep TxnLinkBillMatch links for soft-removed bills so past months stay exact.
 			removed[d.ID] = d.After.Label
+			if err := kernel.LetGo(tx, kernel.Recurring.Table(), d.ID, ""); err != nil {
+				return err
+			}
 		}
 	}
 	if err := Forget(tx, gone); err != nil {

@@ -130,7 +130,7 @@ func (f *fitting) budgets() error {
 	if !f.touched.Any(kernel.Budgets.Table(), kernel.Categories.Table()) {
 		return nil
 	}
-	budgets, err := kernel.List(f.r, kernel.Budgets)
+	budgets, err := kernelread.LiveBudgets(f.r)
 	for _, budget := range budgets {
 		if budget.Direction == domain.DirectionSave {
 			continue // it may count what comes in

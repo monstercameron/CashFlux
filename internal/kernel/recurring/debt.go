@@ -81,7 +81,7 @@ func rememberDebts(tx *kernel.Tx) error {
 		if err != nil {
 			return err
 		}
-		if !there || item.PaysAccountID != "" || item.PaysNoDebt || !item.Amount.IsNegative() {
+		if !there || !item.RemovedOn.IsZero() || item.PaysAccountID != "" || item.PaysNoDebt || !item.Amount.IsNegative() {
 			continue
 		}
 		if item.PaysAccountID, err = wentTo(tx, d.After.TxnIDs, item.AccountID); err != nil {

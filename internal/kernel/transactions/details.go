@@ -311,12 +311,21 @@ func (b *books) soleOwner(accountID string) string {
 
 var linkOrder = []LinkKind{LinkBill, LinkRefund, LinkShared, LinkDebt, LinkOrder, LinkGoal, LinkEvent, LinkHolding}
 
+// ofBill says which bill a payment is for. One that was removed has only its name left: nothing leads there, and what it
+// was for stays with the months that are over.
+func ofBill(bill domain.Recurring, due time.Time, canUnlink bool) Belongs {
+	if !bill.RemovedOn.IsZero() {
+		return Belongs{Kind: LinkBill, Name: bill.Label, Due: due}
+	}
+	return Belongs{Kind: LinkBill, RecordID: bill.ID, Name: bill.Label, Due: due, CanUnlink: canUnlink}
+}
+
 // linked describes one link. It reports false when the other end is gone.
 func (b *books) linked(t domain.Transaction, link domain.TxnLink) (Belongs, bool, error) {
 	switch link.Kind {
 	case domain.TxnLinkBillMatch:
 		bill, ok, err := kernel.Get(b.r, kernel.Recurring, link.RecurringID)
-		return Belongs{Kind: LinkBill, RecordID: bill.ID, Name: bill.Label, Due: dateutil.CalendarDayUTC(link.OccurrenceDate), CanUnlink: true}, ok, err
+		return ofBill(bill, dateutil.CalendarDayUTC(link.OccurrenceDate), true), ok, err
 	case domain.TxnLinkEventTxn:
 		event, ok, err := kernel.Get(b.r, kernel.Events, link.EventID)
 		return Belongs{Kind: LinkEvent, RecordID: event.ID, Name: event.Name, CanUnlink: true}, ok, err
@@ -416,7 +425,7 @@ func (b *books) bookedBill(t domain.Transaction) (Belongs, bool, error) {
 		if err != nil || !exists {
 			return Belongs{}, false, err
 		}
-		return Belongs{Kind: LinkBill, RecordID: bill.ID, Name: bill.Label, Due: due}, true, nil
+		return ofBill(bill, due, false), true, nil
 	}
 	return Belongs{}, false, nil
 }
@@ -428,7 +437,7 @@ func (b *books) hasMatchingBill(t domain.Transaction) (bool, error) {
 	if t.IsTransfer() || t.OnlyCorrects() || t.Amount.IsZero() {
 		return false, nil
 	}
-	items, err := kernel.List(b.r, kernel.Recurring)
+	items, err := kernelread.Recurring(b.r)
 	if err != nil || len(items) == 0 {
 		return false, err
 	}
@@ -487,7 +496,7 @@ func (b *books) debtBillsOf(t domain.Transaction) ([]Belongs, error) {
 	if !b.account[t.AccountID].IsLiability() && !b.account[to].IsLiability() || !t.IsTransfer() && t.BillAccountID == "" {
 		return nil, nil
 	}
-	items, err := kernel.List(b.r, kernel.Recurring)
+	items, err := kernelread.Recurring(b.r)
 	if err != nil || len(items) == 0 {
 		return nil, err
 	}

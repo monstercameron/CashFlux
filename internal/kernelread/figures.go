@@ -82,7 +82,7 @@ func RecordsWithOwn(r kernel.Reader, now time.Time) (figures.Records, map[string
 	var events []domain.Event
 	for _, load := range []func() error{
 		into(r, kernel.Members, &data.Members),
-		into(r, kernel.Budgets, &data.Budgets),
+		func() (err error) { data.Budgets, err = LiveBudgets(r); return err },
 		into(r, kernel.Earmarks, &data.Earmarks),
 		into(r, kernel.Tasks, &data.Tasks),
 		into(r, kernel.Categories, &data.Categories),

@@ -114,7 +114,7 @@ func (s service) leftover(r kernel.Reader, memberID string) (Leftover, earmarkin
 	if err != nil {
 		return fail(err)
 	}
-	budgets, err := kernel.List(r, kernel.Budgets)
+	budgets, err := kernelread.LiveBudgets(r)
 	if err != nil {
 		return fail(err)
 	}

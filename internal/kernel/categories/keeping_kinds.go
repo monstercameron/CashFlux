@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 )
 
 // KeepKinds gives categories back the kind that they had as before, when one device turned them and what another one did
@@ -150,7 +151,7 @@ func (b *books) fits(ids []string, kind Kind) (bool, error) {
 	if kind == Spending {
 		return !source, nil
 	}
-	budgets, err := kernel.List(b.r, kernel.Budgets)
+	budgets, err := kernelread.LiveBudgets(b.r)
 	limits := slices.ContainsFunc(budgets, func(budget domain.Budget) bool {
 		return budget.Direction != domain.DirectionSave && slices.ContainsFunc(budget.TrackedCategoryIDs(), func(id string) bool { return slices.Contains(ids, id) })
 	})

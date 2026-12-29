@@ -180,15 +180,21 @@ func (s service) Remove(ctx context.Context, id string, stamp kernel.Stamp) (ker
 		if !b.EndedOn.IsZero() {
 			return kernel.ErrNotFound
 		}
+		if !hasEndedMonth(b, tx.Today()) {
+			if err := Forget(tx, id); err != nil {
+				return err
+			}
+			_, err = kernel.Delete(tx, kernel.Budgets, id)
+			return err
+		}
+		b.EndedOn = dateutil.MonthStart(dateutil.DayStart(tx.Today()))
+		if err := kernel.Put(tx, kernel.Budgets, b); err != nil { // first, because Activity names what is written first
+			return err
+		}
 		if err := Forget(tx, id); err != nil {
 			return err
 		}
-		if hasEndedMonth(b, tx.Today()) {
-			b.EndedOn = dateutil.MonthStart(dateutil.DayStart(tx.Today()))
-			return kernel.Put(tx, kernel.Budgets, b)
-		}
-		_, err = kernel.Delete(tx, kernel.Budgets, id)
-		return err
+		return kernel.LetGo(tx, kernel.Budgets.Table(), id, "")
 	})
 }
 

@@ -72,7 +72,7 @@ func firstSteps(r kernel.Reader, today time.Time) ([]setup.FirstState, bool, err
 	if err != nil {
 		return nil, false, err
 	}
-	budgets, err := kernel.List(r, kernel.Budgets)
+	budgets, err := kernelread.LiveBudgets(r)
 	if err != nil {
 		return nil, false, err
 	}

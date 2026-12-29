@@ -303,6 +303,9 @@ func (s service) Starter(ctx context.Context, about, id string) (Fact, error) {
 		switch about {
 		case AboutBudget:
 			budget, err := kernel.Require(b.r, kernel.Budgets, id)
+			if err == nil && !budget.EndedOn.IsZero() {
+				err = kernel.ErrNotFound
+			}
 			return Fact{Kind: StartBudget, Name: b.budgetName(budget)}, err
 		case AboutGoal:
 			goal, err := kernel.Require(b.r, kernel.Goals, id)

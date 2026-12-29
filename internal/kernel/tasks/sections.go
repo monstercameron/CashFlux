@@ -227,7 +227,7 @@ func recordName(r kernel.Reader, kind LinkKind, id string) (string, bool, error)
 		return v.Name, ok, err
 	case ToBudget:
 		v, ok, err := kernel.Get(r, kernel.Budgets, id)
-		return v.Name, ok, err
+		return v.Name, ok && v.EndedOn.IsZero(), err
 	case ToGoal:
 		v, ok, err := kernel.Get(r, kernel.Goals, id)
 		return v.Name, ok, err

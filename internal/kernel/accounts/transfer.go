@@ -180,6 +180,9 @@ func (due *BillDue) check(tx *kernel.Tx, toID string) error {
 		if err != nil {
 			return err
 		}
+		if !item.RemovedOn.IsZero() {
+			return kernel.ErrConflict
+		}
 		if pays = item.PaysAccountID; there && pays == "" {
 			pays = toID // Nobody has said yet which debt it pays: see linkBill.
 		}
@@ -237,7 +240,7 @@ func linkBill(tx *kernel.Tx, billID, toID string) error {
 		return nil
 	}
 	item, there, err := kernel.Get(tx, kernel.Recurring, itemID)
-	if err != nil || !there || item.PaysAccountID != "" || item.PaysNoDebt {
+	if err != nil || !there || !item.RemovedOn.IsZero() || item.PaysAccountID != "" || item.PaysNoDebt {
 		return err
 	}
 	debt, err := kernel.Require(tx, kernel.Accounts, toID)

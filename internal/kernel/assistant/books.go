@@ -125,7 +125,7 @@ func finishBooks(b *books, asked lookback.Asked) (*books, error) {
 	if b.categories, err = kernel.List(b.r, kernel.Categories); err != nil {
 		return nil, err
 	}
-	if b.budgets, err = kernel.List(b.r, kernel.Budgets); err != nil {
+	if b.budgets, err = kernelread.LiveBudgets(b.r); err != nil {
 		return nil, err
 	}
 	for _, c := range b.categories {
