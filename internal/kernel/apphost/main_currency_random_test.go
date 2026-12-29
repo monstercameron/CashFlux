@@ -4,6 +4,7 @@ package apphost_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -318,13 +319,18 @@ func (e *mcEnv) hand(base string, from, to time.Time, keep func(domain.Transacti
 		byID[t.ID] = t
 	}
 	off := map[string]int64{}
-	left := func(id string) int64 { return mcAbs(byID[id].Amount.Amount) - mcAbs(off[id]) }
+	// Refunds share a purchase in the order in which they were linked. One that is still ahead keeps its part.
+	slices.SortFunc(links, func(a, b domain.TxnLink) int {
+		return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), byID[a.TxnIDs[len(a.TxnIDs)-1]].Date.Compare(byID[b.TxnIDs[len(b.TxnIDs)-1]].Date), cmp.Compare(a.ID, b.ID))
+	})
+	used := map[string]int64{}
+	left := func(id string) int64 { return mcAbs(byID[id].Amount.Amount) - used[id] }
 	for _, l := range links {
 		if l.Kind != domain.TxnLinkRefundPair {
 			continue
 		}
 		b, r := byID[l.TxnIDs[0]], byID[l.TxnIDs[1]]
-		if b.ID == "" || r.ID == "" || b.ExcludeFromReports || r.ExcludeFromReports || b.TransferAccountID != "" || r.TransferAccountID != "" || r.Date.After(today) {
+		if b.ID == "" || r.ID == "" || b.ExcludeFromReports || r.ExcludeFromReports || b.TransferAccountID != "" || r.TransferAccountID != "" {
 			continue
 		}
 		n := l.Amount.Amount
@@ -332,8 +338,12 @@ func (e *mcEnv) hand(base string, from, to time.Time, keep func(domain.Transacti
 			n = r.Amount.Amount
 		}
 		n = min(n, left(b.ID), left(r.ID))
-		off[b.ID] += n
-		off[r.ID] -= n
+		used[b.ID] += n
+		used[r.ID] += n
+		if !r.Date.After(today) && !b.Date.After(today) {
+			off[b.ID] += n
+			off[r.ID] -= n
+		}
 	}
 	s := mcSums{missing: map[string]bool{}}
 	for _, t := range all {

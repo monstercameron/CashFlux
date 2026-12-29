@@ -12,8 +12,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dedupe"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
-	"github.com/monstercameron/CashFlux/internal/txnlinks"
 )
 
 func (s service) Compare(ctx context.Context, transactionID string, tickedIDs []string) (Comparison, error) {
@@ -222,15 +222,11 @@ func (p *plan) refund(link domain.TxnLink, add func(string, []string, Carried)) 
 	if len(link.TxnIDs) != 2 || !p.involved(link.TxnIDs) {
 		return nil
 	}
-	purchase, bought, err := kernel.Get(p.b.r, kernel.Transactions, link.TxnIDs[0])
-	if err != nil {
+	back, err := kernelread.RefundBack(p.b.r, link, p.links)
+	if err != nil || back.Currency == "" { // one of the payments is not there
 		return err
 	}
-	back, came, err := kernel.Get(p.b.r, kernel.Transactions, link.TxnIDs[1])
-	if err != nil || !bought || !came {
-		return err
-	}
-	add(link.ID, link.TxnIDs, Carried{Kind: CarriedRefund, Amount: txnlinks.RefundNet(link, purchase, back)})
+	add(link.ID, link.TxnIDs, Carried{Kind: CarriedRefund, Amount: back})
 	return nil
 }
 

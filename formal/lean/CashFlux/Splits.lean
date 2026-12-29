@@ -332,6 +332,25 @@ theorem refundNet_bounds (original refund explicit : Int) :
       refine ⟨by omega, by intro _; omega, by intro _; omega, by intro h; cases h <;> omega⟩
   · refine ⟨by omega, by intro h; omega, by intro h; omega, by intro _; rfl⟩
 
+/-- **A refund follows its payments.** A link without an amount of its own takes the smaller of the two
+payments off the purchase, whatever they are corrected to. -/
+theorem refundNet_worked_out (original refund : Int) (h : original < 0) (hr : 0 < refund) :
+    refundNet original refund 0 = min refund (-original) := by
+  unfold refundNet
+  simp [h, hr]
+
+/-- **An amount that was only worked out can be forgotten** (`txnlinks.WorkedOut`). A link that kept the smaller of
+the refund and the room that earlier refunds had left takes the same without it. -/
+theorem forget_worked_out (original refund room : Int) (h : original < 0) (hr : 0 < refund)
+    (hroom : 0 < room) (hle : room ≤ -original) :
+    min (refundNet original refund (min refund room)) room =
+      min (refundNet original refund 0) room := by
+  rw [refundNet_worked_out original refund h hr]
+  unfold refundNet
+  rw [ite_eq_left ⟨h, hr⟩]
+  simp only
+  split <;> omega
+
 theorem refundedFrom_bounds (original : Int) (links : List (Int × Int)) :
     ∀ used, 0 ≤ used → (original < 0 → used ≤ -original) → (0 ≤ original → used = 0) →
       used ≤ refundedFrom original used links ∧

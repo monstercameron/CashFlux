@@ -13,7 +13,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/billmatches"
-	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/txnlinks"
 )
 
@@ -125,19 +124,14 @@ func (b *books) linkRefund(tx *kernel.Tx, t domain.Transaction, otherID string) 
 			return problem("refund", ProblemLinkTaken)
 		}
 	}
-	link := domain.RefundLink(purchase.ID, refund.ID, tx.Now())
 	all, err := b.txns()
 	if err != nil {
 		return err
 	}
-	_, left := txnlinks.RemainingRefundable(purchase, all, b.links)
-	switch {
-	case left == 0:
+	if _, left := txnlinks.RemainingRefundable(purchase, all, b.links); left == 0 {
 		return problem("refund", ProblemLinkTaken)
-	case refund.Amount.Amount > left:
-		link.Amount = money.New(left, purchase.Amount.Currency) // the rest is income
 	}
-	return kernel.Put(tx, kernel.TxnLinks, link)
+	return kernel.Put(tx, kernel.TxnLinks, domain.RefundLink(purchase.ID, refund.ID, tx.Now()))
 }
 
 func (b *books) linkDebt(tx *kernel.Tx, t domain.Transaction, accountID string) error {

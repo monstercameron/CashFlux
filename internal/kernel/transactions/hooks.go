@@ -8,6 +8,7 @@ import "github.com/monstercameron/CashFlux/internal/kernel"
 func Reactions() []kernel.Hook {
 	return []kernel.Hook{
 		{Name: "transactions.unlink", Tables: []string{kernel.Transactions.Table()}, Run: unlink},
+		{Name: "transactions.refunds", Tables: []string{kernel.Transactions.Table(), kernel.TxnLinks.Table()}, Run: freeRefunds},
 		{Name: "transactions.money-back", Tables: moneyBackTables, Run: followMoneyBack},
 	}
 }

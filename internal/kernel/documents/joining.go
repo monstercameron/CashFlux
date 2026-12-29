@@ -9,7 +9,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
-	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/moneyback"
 	"github.com/monstercameron/CashFlux/internal/txnlinks"
 )
@@ -229,8 +228,8 @@ func putLink(tx *kernel.Tx, transactionID string, link domain.TxnLink) (bool, er
 		if left <= 0 {
 			return false, nil
 		}
-		if net := txnlinks.RefundNet(link, rows[0], rows[1]); max(net.Amount, -net.Amount) > left {
-			link.Amount = money.New(left, rows[0].Amount.Currency)
+		if net := txnlinks.RefundNet(link, rows[0], rows[1]); net.Amount > left {
+			link.CreatedAt = tx.Now() // it gets what those have left
 		}
 	case domain.TxnLinkBillMatch:
 		items, err := kernelread.Recurring(tx)

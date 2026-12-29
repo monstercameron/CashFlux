@@ -10,6 +10,8 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/txnlinks"
 )
 
@@ -142,6 +144,48 @@ func dropWrongRefunds(tx *kernel.Tx, corrected map[string]bool) error {
 			continue
 		}
 		if _, err := kernel.Delete(tx, kernel.TxnLinks, link.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// freeRefunds takes the amount out of the links of refunds that earlier versions kept with what they had worked out,
+// when a payment they are about changes: from then on it follows the payments. One that a person typed stays.
+func freeRefunds(tx *kernel.Tx) error {
+	payments, err := kernel.Deltas(tx, kernel.Transactions)
+	if err != nil {
+		return err
+	}
+	links, err := kernel.Deltas(tx, kernel.TxnLinks)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(payments, func(d kernel.Delta[domain.Transaction]) bool {
+		return d.Before != nil && (d.After == nil || d.After.Amount != d.Before.Amount)
+	}) && !slices.ContainsFunc(links, func(d kernel.Delta[domain.TxnLink]) bool {
+		return d.After == nil && d.Before.Kind == domain.TxnLinkRefundPair
+	}) {
+		return nil
+	}
+	then, err := kernel.List(tx.Before(), kernel.TxnLinks)
+	if err != nil {
+		return err
+	}
+	_, freed, err := kernelread.WorkedOutRefunds(tx.Before(), then)
+	if err != nil {
+		return err
+	}
+	for _, id := range freed {
+		link, ok, err := kernel.Get(tx, kernel.TxnLinks, id)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			continue
+		}
+		link.Amount = money.Money{}
+		if err := kernel.Put(tx, kernel.TxnLinks, link); err != nil {
 			return err
 		}
 	}

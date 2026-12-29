@@ -18,6 +18,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/rules"
@@ -324,7 +325,10 @@ func (b *books) linked(t domain.Transaction, link domain.TxnLink) (Belongs, bool
 		if t.ID == purchase.ID {
 			other = refund
 		}
-		back := txnlinks.RefundNet(link, purchase, refund)
+		back, err := kernelread.RefundBack(b.r, link, b.links)
+		if err != nil {
+			return Belongs{}, false, err
+		}
 		return Belongs{Kind: LinkRefund, RecordID: other.ID, Name: b.payee(other), Amount: &back, CanUnlink: true}, other.ID != "", nil
 	default:
 		return Belongs{}, false, nil

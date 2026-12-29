@@ -174,21 +174,14 @@ func (b *books) refundIndex() (refundedByOrig map[string]int64, refundIDs map[st
 	for _, t := range all {
 		byID[t.ID] = t
 	}
-	refundedByOrig = make(map[string]int64)
-	refundIDs = make(map[string]bool)
+	refundedByOrig, refundIDs = make(map[string]int64), make(map[string]bool)
 	for _, l := range b.links {
-		if l.Kind != domain.TxnLinkRefundPair || len(l.TxnIDs) < 2 {
-			continue
-		}
-		if len(l.TxnIDs) == 2 {
+		if l.Kind == domain.TxnLinkRefundPair && len(l.TxnIDs) == 2 {
 			refundIDs[l.TxnIDs[1]] = true
 		}
-		orig, ok1 := byID[l.TxnIDs[0]]
-		ref, ok2 := byID[l.TxnIDs[1]]
-		if !ok1 || !ok2 || !strings.EqualFold(strings.TrimSpace(orig.Amount.Currency), strings.TrimSpace(ref.Amount.Currency)) {
-			continue
-		}
-		refundedByOrig[orig.ID] += txnlinks.RefundNet(l, orig, ref).Amount
+	}
+	for _, r := range txnlinks.Refunds(byID, b.links) {
+		refundedByOrig[r.Purchase.ID] += r.Net.Amount
 	}
 	return refundedByOrig, refundIDs
 }

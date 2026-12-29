@@ -291,8 +291,8 @@ func TestALinkedRefundGivesBackToTheGoal(t *testing.T) {
 	e.backAndForth("the first refund goes", func() (kernel.Receipt, error) {
 		return e.host.Transactions.Remove(e.ctx, []transactions.Ref{e.ref("now")})
 	})
-	// The link says that the second refund is for the 250.00 that were left then, on every page.
-	e.holds("what is left of the refunds", "g", 350_00)
+	// The second refund took the 250.00 that were left. Now the purchase has room for all of it.
+	e.holds("what is left of the refunds", "g", 400_00)
 	e.backAndForth("the link goes", func() (kernel.Receipt, error) {
 		return e.host.Transactions.Unlink(e.ctx, transactions.Link{Transaction: e.ref("t"), Kind: transactions.LinkRefund, RecordID: "later"})
 	})

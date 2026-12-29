@@ -70,8 +70,8 @@ type TxnLink struct {
 	// TxnIDs are the linked transactions, in order. The first is the primary
 	// (an order group's anchor, or a refund pair's original purchase).
 	TxnIDs []string `json:"txnIds"`
-	// Amount is the netted amount for a partial refund pair (the money the
-	// refund actually returns). Zero means "full" — net the refund's own amount.
+	// Amount is the netted amount for a partial refund pair that a person typed.
+	// Zero means that it is worked out from the two payments, see txnlinks.Refunds.
 	// Unused by order groups.
 	Amount money.Money `json:"amount,omitempty"`
 	// Note is an optional user label (e.g. an order number, or why a pair was made).
