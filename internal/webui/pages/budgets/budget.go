@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/validate"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
@@ -85,7 +86,7 @@ func (p *plan) budget(ctx context.Context) h.Node {
 		opts := design.RecordOpts{
 			Answer: func(t *rx.Track) []design.Sentence { return p.story(ctx, now(t)) },
 			Sections: []design.Section{
-				section("now", known, p.thisPeriod),
+				section("now", known, func(ctx context.Context, now rx.Getter[budgets.Why]) h.Node { return p.thisPeriod(ctx, now, can.edit) }),
 				{
 					Title:  kit.Msg("web.budgets.open.shops"),
 					Action: p.shopsAction(ctx, can, now),
@@ -242,7 +243,7 @@ func facts(now rx.Getter[budgets.Why], of func(context.Context, budgets.Why) []d
 	}
 }
 
-func (p *plan) thisPeriod(ctx context.Context, now rx.Getter[budgets.Why]) h.Node {
+func (p *plan) thisPeriod(ctx context.Context, now rx.Getter[budgets.Why], canEdit bool) h.Node {
 	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
 			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.budgets.open.now"), Plain: true, Rows: func(t *rx.Track) []design.Row {
@@ -252,7 +253,56 @@ func (p *plan) thisPeriod(ctx context.Context, now rx.Getter[budgets.Why]) h.Nod
 			}})
 		},
 		facts(now, amounts),
+		func(ctx context.Context) h.Node { return p.carryStartNotice(ctx, now, canEdit) },
 	}})
+}
+
+type carryStartDraft struct{ Day time.Time }
+
+// carryStartNotice tells people when no RolloverStart was recorded and lets them pick a start day.
+func (p *plan) carryStartNotice(ctx context.Context, now rx.Getter[budgets.Why], canEdit bool) h.Node {
+	picking := rx.New(false)
+	assumed := func(t *rx.Track) bool { return now(t).Line.CarryStartAssumed }
+	return h.If(assumed, func(ctx context.Context) h.Node {
+		note := func(t *rx.Track) string {
+			line := now(t).Line
+			month := design.DateText(line.From.AddDate(0, -1, 0), design.MonthName)
+			return i18n.T(ctx, "web.budgets.open.carryAssumed", i18n.Str("month", month))
+		}
+		items := []func(context.Context) h.Node{
+			func(context.Context) h.Node { return h.P(h.Text(note)) },
+		}
+		if canEdit {
+			items = append(items, func(ctx context.Context) h.Node {
+				return h.IfElse(picking.Get, func(ctx context.Context) h.Node {
+					line := now(rx.Untracked()).Line
+					return design.Editor(ctx, design.EditorOpts[carryStartDraft]{
+						Initial:   carryStartDraft{Day: line.From},
+						SaveLabel: kit.Msg("web.budgets.open.carrySave"),
+						Saved:     kit.Msg("web.budgets.open.carrySaved"),
+						Close:     func() { picking.Set(false) },
+						Fields: func(m *validate.TypedForm[carryStartDraft]) []widgets.FormField[carryStartDraft] {
+							field := widgets.Field{Name: "carryDay", Label: kit.Msg("web.budgets.open.carryDay")}
+							return []widgets.FormField[carryStartDraft]{
+								design.DayInput(m, field, func(d carryStartDraft) time.Time { return d.Day }, func(d *carryStartDraft, v time.Time) { d.Day = v }),
+							}
+						},
+						Save: func(ctx context.Context, d carryStartDraft) (kernel.Receipt, error) {
+							return p.area.StartCarryOver(ctx, line.ID, d.Day)
+						},
+					})
+				}, func(ctx context.Context) h.Node {
+					return design.Button(ctx, kit.ButtonOpts{
+						Common:  kit.Common{ID: "carry-start-choose", Size: kit.SizeSm},
+						Label:   kit.Msg("web.budgets.open.carryChoose"),
+						Variant: kit.Ghost,
+						OnClick: func() { picking.Set(true) },
+					})
+				})
+			})
+		}
+		return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapXS, Items: items})
+	})
 }
 
 // amounts are the parts of what a budget allows. One that is only its set amount shows just that.
