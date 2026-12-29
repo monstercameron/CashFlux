@@ -67,7 +67,7 @@ func check(name, declared string, data []byte, largest int) (File, error) {
 	if err != nil {
 		return File{}, err
 	}
-	if err := checkName(name); err != nil {
+	if err := checkName(name, data); err != nil {
 		return File{}, err
 	}
 	if markup(data) {
@@ -76,8 +76,8 @@ func check(name, declared string, data []byte, largest int) (File, error) {
 	return file, nil
 }
 
-// fromType reads the declared media type. A file that claims to be an image has to be one a
-// browser only draws.
+// fromType reads the declared media type. A file whose kind has a known signature (PDF, PNG,
+// JPEG, WebP) must begin with it, and any image must be one a browser only draws.
 func fromType(declared string, data []byte) (File, error) {
 	declared = strings.TrimSpace(declared)
 	if declared == "" {
@@ -93,21 +93,28 @@ func fromType(declared string, data []byte) (File, error) {
 		return File{}, fmt.Errorf("%w: %s", ErrUnsupported, mediaType)
 	}
 	if top != "image" {
+		if !matchesSignature(mediaType, data) {
+			return File{}, fmt.Errorf("%w: not a %s file", ErrUnsupported, mediaType)
+		}
 		return File{MIME: mediaType, Kind: artifacts.KindDocument}, nil
 	}
-	if !imageSubtypes[strings.TrimPrefix(sub, "x-")] || !looksLikeRaster(data) {
+	if !imageSubtypes[strings.TrimPrefix(sub, "x-")] || !looksLikeRaster(data) || !matchesSignature(mediaType, data) {
 		return File{}, fmt.Errorf("%w: not a %s image", ErrUnsupported, mediaType)
 	}
 	return File{MIME: mediaType, Kind: artifacts.KindImage}, nil
 }
 
-func checkName(name string) error {
+func checkName(name string, data []byte) error {
 	name = strings.TrimRight(strings.TrimSpace(name), ". ")
 	if strings.HasSuffix(name, "/") || strings.HasSuffix(name, `\`) {
 		return fmt.Errorf("%w: the name ends in a path separator", ErrUnsupported)
 	}
-	if ext := strings.ToLower(filepath.Ext(name)); refusedExtensions[ext] {
+	ext := strings.ToLower(filepath.Ext(name))
+	if refusedExtensions[ext] {
 		return fmt.Errorf("%w: %s files", ErrUnsupported, ext)
+	}
+	if kind, ok := signatureExtensions[ext]; ok && !matchesSignature(kind, data) {
+		return fmt.Errorf("%w: not a %s file", ErrUnsupported, kind)
 	}
 	return nil
 }
@@ -191,10 +198,36 @@ func SafeMIME(declared string, data []byte) (safe string, inline bool) {
 	if scriptCapableSubtype(sub) || !safeDownloadTypes[mediaType] || markup(data) {
 		return "application/octet-stream", false
 	}
-	if top == "image" && !looksLikeRaster(data) {
+	if (top == "image" && !looksLikeRaster(data)) || !matchesSignature(mediaType, data) {
 		return "application/octet-stream", false
 	}
 	return mediaType, safeInlineTypes[mediaType]
+}
+
+// signatureExtensions maps extensions whose contents must begin with that format's magic bytes.
+var signatureExtensions = map[string]string{
+	".pdf":  "application/pdf",
+	".png":  "image/png",
+	".jpg":  "image/jpeg",
+	".jpeg": "image/jpeg",
+	".webp": "image/webp",
+}
+
+// matchesSignature reports whether data begins with the magic bytes of mediaType for the formats
+// with a required signature (PDF, PNG, JPEG, WebP). Other media types return true.
+func matchesSignature(mediaType string, data []byte) bool {
+	switch mediaType {
+	case "application/pdf":
+		return bytes.HasPrefix(data, []byte("%PDF-"))
+	case "image/png":
+		return bytes.HasPrefix(data, []byte("\x89PNG\r\n\x1a\n"))
+	case "image/jpeg", "image/jpg":
+		return bytes.HasPrefix(data, []byte{0xFF, 0xD8, 0xFF})
+	case "image/webp":
+		return len(data) >= 12 && string(data[:4]) == "RIFF" && string(data[8:12]) == "WEBP"
+	default:
+		return true
+	}
 }
 
 // imageSubtypes are the raster image subtypes filed as images.

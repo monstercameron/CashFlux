@@ -228,10 +228,10 @@ func commandCasesPart1() map[string]cmdCase {
 		},
 		"Accounts.AttachDocument": {
 			run: func(t *testing.T, env *cmdEnv) (kernel.Receipt, error) {
-				ok(t, env.files.Put(t.Context(), kernel.FileContents{ID: "doc-new-1", MIME: "application/pdf", Data: []byte("pdfdata")}))
+				ok(t, env.files.Put(t.Context(), kernel.FileContents{ID: "doc-new-1", MIME: "application/pdf", Data: []byte("%PDF-1.4\npdfdata")}))
 				return env.host.Accounts.AttachDocument(t.Context(), accounts.DocumentDraft{
 					AccountID: "a-sav", FileID: "doc-new-1", Name: "terms.pdf", MIME: "application/pdf",
-					Data: []byte("pdfdata"), Kept: true, Label: "Terms", Renews: today.AddDate(0, 1, 0),
+					Data: []byte("%PDF-1.4\npdfdata"), Kept: true, Label: "Terms", Renews: today.AddDate(0, 1, 0),
 				}, accounts.RenewalTask{Title: func(d string) string { return "Renew " + d }, Notes: "Check"})
 			},
 		},
@@ -405,7 +405,7 @@ func commandCasesPart1() map[string]cmdCase {
 			run: func(t *testing.T, env *cmdEnv) (kernel.Receipt, error) {
 				return env.host.Artifacts.Add(t.Context(), artifacts.Draft{
 					FileID: "art-new-1",
-					Upload: artifacts.Upload{Name: "bill.pdf", MIME: "application/pdf", Data: []byte("bill-bytes")},
+					Upload: artifacts.Upload{Name: "bill.pdf", MIME: "application/pdf", Data: []byte("%PDF-1.4\nbill-bytes")},
 				})
 			},
 		},

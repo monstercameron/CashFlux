@@ -44,6 +44,12 @@ func TestAttachDocument(t *testing.T) {
 	pick("notes.html", "text/html", "<html>")
 	inDrawer(s, "Attach document")
 	s.WaitFor("the kind of file", has(s, "Use a PDF or an image."))
+	pick("prog.pdf", "application/pdf", "MZ\x90\x00\x03\x00")
+	inDrawer(s, "Attach document")
+	s.WaitFor("a program called .pdf is refused", has(s, "Use a PDF or an image."))
+	if len(stored(t, app, "checking").DocRefs) != 0 {
+		t.Fatal("a program named .pdf was attached")
+	}
 	pick("scan.pdf", "application/pdf", "%PDF-1.4")
 	enter(s, "What is it?", "Car policy")
 	enter(s, "Runs out on", "2026-03-30")

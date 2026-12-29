@@ -73,6 +73,15 @@ func TestCheckRefusesWhatABrowserWouldRun(t *testing.T) {
 		{"a jpeg with pdf bytes", "a.jpg", "image/jpeg", []byte("%PDF-1.4")},
 		{"a gif with html bytes", "a.gif", "image/gif", []byte("<html></html>")},
 		{"a webp without its signature", "a.webp", "image/webp", []byte("RIFF\x00\x00\x00\x00WAVE")},
+		{"a program named .pdf", "prog.pdf", "application/pdf", []byte("MZ\x90\x00\x03\x00\x00\x00")},
+		{"a program named .pdf without mime", "prog.pdf", "", []byte("MZ\x90\x00\x03\x00\x00\x00")},
+		{"a program named .pdf. with trailing dot", "prog.pdf.", "application/octet-stream", []byte("MZ\x90\x00\x03\x00\x00\x00")},
+		{"a jpeg named .png", "a.png", "image/png", jpegTestBytes},
+		{"a png named .jpg", "a.jpg", "image/jpeg", pngTestBytes},
+		{"a png named .webp", "a.webp", "image/webp", pngTestBytes},
+		{"a program named .png without mime", "prog.png", "", []byte("MZ\x90\x00")},
+		{"a program named .jpeg without mime", "prog.jpeg", "", []byte("MZ\x90\x00")},
+		{"a program named .webp without mime", "prog.webp", "", []byte("MZ\x90\x00")},
 	}
 	for _, tt := range refused {
 		t.Run(tt.name, func(t *testing.T) {
@@ -150,6 +159,10 @@ func TestSafeMIME(t *testing.T) {
 		{"renamed-html-as-png", "image/png", []byte("<!doctype html><html><script>alert(1)</script></html>"), "application/octet-stream", false},
 		{"non-raster-as-png", "image/png", []byte("not a png"), "application/octet-stream", false},
 		{"disguised-pdf", "application/pdf", []byte("<html><script>alert(1)</script></html>"), "application/octet-stream", false},
+		{"program-as-pdf", "application/pdf", []byte("MZ\x90\x00\x03\x00"), "application/octet-stream", false},
+		{"jpeg-as-png", "image/png", jpeg, "application/octet-stream", false},
+		{"png-as-jpeg", "image/jpeg", png, "application/octet-stream", false},
+		{"png-as-webp", "image/webp", png, "application/octet-stream", false},
 		{"disguised-txt", "text/plain", []byte("<script>alert(1)</script>"), "application/octet-stream", false},
 		{"unknown-type", "application/x-unknown", []byte("opaque"), "application/octet-stream", false},
 		{"unknown-exe", "application/x-msdownload", []byte("MZ"), "application/octet-stream", false},
@@ -180,6 +193,7 @@ func TestSizeLimits(t *testing.T) {
 		{20_000_000, nil, nil}, {20_000_001, docfile.ErrTooLarge, nil}, {23 << 20, docfile.ErrTooLarge, nil}, {23<<20 + 1, docfile.ErrTooLarge, docfile.ErrTooLarge},
 	} {
 		data := bytes.Repeat([]byte{'a'}, tt.size)
+		copy(data, "%PDF-")
 		if _, err := docfile.Check("a.pdf", "application/pdf", data); !errors.Is(err, tt.first) {
 			t.Errorf("%d bytes: %v, want %v", tt.size, err, tt.first)
 		}
@@ -187,4 +201,37 @@ func TestSizeLimits(t *testing.T) {
 			t.Errorf("%d bytes again: %v, want %v", tt.size, err, tt.again)
 		}
 	}
+}
+
+func FuzzCheck(f *testing.F) {
+	f.Add("a.pdf", "application/pdf", []byte("%PDF-1.7\n"))
+	f.Add("prog.pdf", "application/pdf", []byte("MZ\x90\x00"))
+	f.Add("a.png", "image/png", pngTestBytes)
+	f.Add("a.jpg", "image/jpeg", jpegTestBytes)
+	f.Add("a.webp", "image/webp", []byte("RIFF\x10\x00\x00\x00WEBPVP8 "))
+	f.Add("evil.svg", "image/svg+xml", []byte("<svg/>"))
+	f.Add("notes.txt", "text/plain", []byte("hello"))
+	f.Fuzz(func(t *testing.T, name, declared string, data []byte) {
+		if len(data) > 128<<10 {
+			return
+		}
+		got, err := docfile.Check(name, declared, data)
+		if err != nil {
+			return
+		}
+		// Any accepted file whose MIME or extension is PDF, PNG, JPEG or WebP must start with its header.
+		if got.MIME == "application/pdf" && !bytes.HasPrefix(data, []byte("%PDF-")) {
+			t.Fatalf("accepted non-PDF as application/pdf: %q %x", name, data[:min(len(data), 16)])
+		}
+		if got.MIME == "image/png" && !bytes.HasPrefix(data, []byte("\x89PNG\r\n\x1a\n")) {
+			t.Fatalf("accepted non-PNG as image/png: %q %x", name, data[:min(len(data), 16)])
+		}
+		if (got.MIME == "image/jpeg" || got.MIME == "image/jpg") && !bytes.HasPrefix(data, []byte{0xFF, 0xD8, 0xFF}) {
+			t.Fatalf("accepted non-JPEG as %s: %q %x", got.MIME, name, data[:min(len(data), 16)])
+		}
+		if got.MIME == "image/webp" && (len(data) < 12 || string(data[:4]) != "RIFF" || string(data[8:12]) != "WEBP") {
+			t.Fatalf("accepted non-WebP as image/webp: %q %x", name, data[:min(len(data), 16)])
+		}
+		_, _ = docfile.SafeMIME(declared, data)
+	})
 }

@@ -112,6 +112,32 @@ func TestAttachDocumentRefusesFiles(t *testing.T) {
 	}
 }
 
+// A program renamed to .pdf, or a picture whose bytes do not begin as its kind does, is refused
+// with the same problem as other wrong files and leaves the store untouched.
+func TestAttachDocumentRefusesWrongFileHeaders(t *testing.T) {
+	f, api := household(t)
+	before := f.Store.Dump()
+	png := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+	jpeg := []byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10}
+	for _, tc := range []struct {
+		name, mime string
+		data       []byte
+	}{
+		{"prog.pdf", "application/pdf", []byte("MZ\x90\x00\x03\x00")},
+		{"prog.pdf", "", []byte("MZ\x90\x00\x03\x00")},
+		{"fake.png", "image/png", jpeg},
+		{"fake.jpg", "image/jpeg", png},
+		{"fake.webp", "image/webp", png},
+	} {
+		draft := accounts.DocumentDraft{AccountID: "spare", FileID: "bad", Name: tc.name, MIME: tc.mime, Data: tc.data}
+		_, err := api.AttachDocument(t.Context(), draft, renewal)
+		wantProblems(t, err, accounts.ProblemFileType)
+	}
+	if !reflect.DeepEqual(before, f.Store.Dump()) {
+		t.Error("a refused file left something behind")
+	}
+}
+
 func TestRemoveDocumentKeepsAFileThatIsStillUsed(t *testing.T) {
 	ref := []domain.AccountDocRef{{ArtifactID: "title", Label: "Title"}}
 	for name, use := range map[string]func(*kerneltest.Fixture){
