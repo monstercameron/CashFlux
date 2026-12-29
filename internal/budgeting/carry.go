@@ -124,10 +124,12 @@ func capBefore(was domain.Budget, start time.Time) int {
 	return was.RolloverCapPeriods
 }
 
-// carriedLike writes down that a budget carried money over for some periods until start, if it did before that.
+// carriedLike writes down that a budget carried money over for some periods until start, if it did before that
+// or if a multi-month period already had finished months before effectiveMonth.
 func carriedLike(b domain.Budget, start time.Time, periods int, effectiveMonth time.Time) domain.Budget {
 	b.CarriedUntil = carriedBefore(b, start)
-	if dateutil.DayStart(b.RolloverStart).Before(start) {
+	rs := dateutil.DayStart(b.RolloverStart)
+	if rs.Before(start) || (!effectiveMonth.IsZero() && start.Before(effectiveMonth) && !rs.After(start)) {
 		b.CarriedUntil[start.Format(time.DateOnly)] = domain.CarriedOver{Since: b.RolloverStart, CapPeriods: periods, EffectiveMonth: effectiveMonth}
 	}
 	return withoutEmptyCarry(b)

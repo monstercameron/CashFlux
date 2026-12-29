@@ -129,3 +129,44 @@ func TestCarryReleasePass5_F1_WeeklyCapCarryThenStopOrDeleteSameMonth(t *testing
 		})
 	}
 }
+
+// F5: In Envelope mode, deleting a first-period quarterly/yearly budget (RolloverStart == period start)
+// and then leaving Envelope mode in the same month must keep the $600.00 released carry.
+func TestCarryReleasePass5_F5_EnvelopeQuarterlyFirstPeriodDeleteThenLeaveEnvelopes(t *testing.T) {
+	dec10 := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	dec12 := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	jan10 := time.Date(2027, 1, 10, 12, 0, 0, 0, time.UTC)
+
+	f, api := seedPass5House(t, dec10, budgets.Envelope)
+	if _, err := api.Add(t.Context(), budgets.Draft{
+		ID: "fun", Name: "Fun", CategoryIDs: []string{"fun"}, OwnerID: budgets.Shared,
+		Period: budgets.Quarterly, Amount: usd(900_00), Day: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	decV := carryMonthView(2026, 12, "")
+	fm, err := api.Form(t.Context(), "fun", dec10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.Remove(t.Context(), "fun", fm.Stamp); err != nil {
+		t.Fatal(err)
+	}
+	afterDel := page(t, api, decV)
+	if afterDel.CarriedIn.Amount != usd(600_00) {
+		t.Fatalf("after delete in Envelope: CarriedIn=%v, want $600.00", afterDel.CarriedIn.Amount)
+	}
+
+	f.Clock.Set(dec12)
+	if _, err := api.SetMethod(t.Context(), budgets.ZeroBased); err != nil {
+		t.Fatal(err)
+	}
+	for _, when := range []time.Time{dec12, jan10} {
+		f.Clock.Set(when)
+		afterLeave := page(t, api, decV)
+		if afterLeave.CarriedIn.Amount != usd(600_00) {
+			t.Errorf("on %s after leaving Envelope: CarriedIn=%v, want $600.00 (Unassigned=%v)",
+				when.Format(time.DateOnly), afterLeave.CarriedIn.Amount, afterLeave.Unassigned)
+		}
+	}
+}
