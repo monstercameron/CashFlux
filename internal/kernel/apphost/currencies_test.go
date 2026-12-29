@@ -125,8 +125,12 @@ func openThreeCurrencies(t *testing.T, now func() time.Time, onlyMoved bool) *Ho
 				put(kernel.Put(tx, kernel.Budgets, b))
 			}
 			bill := func(name string, amount int64, cadence domain.RecurringCadence, pays string) {
+				added := utcOn(2025, 10, 1)
+				if pays != "" {
+					added = utcOn(2026, 3, 1) // one that was there for longer would have its due dates marked
+				}
 				put(kernel.Put(tx, kernel.Recurring, domain.Recurring{ID: name + " " + code, Label: name + " " + code, Amount: money.New(-amount, code), Cadence: cadence, NextDue: utcOn(2026, 3, 20), AccountID: id(domain.TypeChecking, code),
-					CategoryID: "debts", PaysAccountID: pays, SmoothIntoBudgets: cadence == domain.CadenceYearly, CreatedAt: utcOn(2025, 10, 1)}))
+					CategoryID: "debts", PaysAccountID: pays, SmoothIntoBudgets: cadence == domain.CadenceYearly, CreatedAt: added}))
 			}
 			bill("Loan", 250_00, domain.CadenceMonthly, id(domain.TypeLoan, next))
 			bill("Card", 50_00, domain.CadenceMonthly, id(domain.TypeCreditCard, next))

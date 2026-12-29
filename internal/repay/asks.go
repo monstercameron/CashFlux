@@ -56,8 +56,8 @@ type month struct {
 	asks []ask     // at least one
 	// stand are the ids of the bills that stand for the payment.
 	stand []string
-	// before says that the bills that stand for the payment begin later. added is the day on which the household added
-	// the last of them, or zero when that is not known.
+	// before says that the month is from before the household had the bills that stand for the payment. added is the day on
+	// which it added the last of them, or zero when that is not known.
 	before bool
 	added  time.Time
 }
@@ -232,8 +232,15 @@ func (h Household) monthOf(account domain.Account, due time.Time, paying []domai
 	case len(stand) == 0:
 		out.asks = append(out.asks, own)
 	case len(standing) == 0:
-		own = beforeBills(own, paying, stand)
-		out.before, out.added, out.asks = true, addedOn(paying, stand), append(out.asks, own)
+		added := addedOn(paying, stand)
+		listed, err := h.listedItself(account, due, added, paying, stand)
+		if err != nil {
+			return out, err
+		}
+		if !listed {
+			own, out.before, out.added = beforeBills(own, paying, stand), true, added
+		}
+		out.asks = append(out.asks, own)
 	default:
 		for i := range standing {
 			if own.marked && !standing[i].marked { // the debt and its bills are one
@@ -297,6 +304,31 @@ func inMonthOf(item domain.Recurring, day time.Time) []time.Time {
 		out[i] = dateutil.CalendarDayUTC(out[i])
 	}
 	return out
+}
+
+// listedItself reports whether the payment of a debt in a month without its bills was listed on its own day, as that of a debt
+// without bills. It was when the household had the bills by then, and they begin later. When that is so for the month in which it
+// added them, it paid by those days before as well: else the last payment before the bills would count for the month after it.
+func (h Household) listedItself(account domain.Account, due, added time.Time, paying []domain.Recurring, stand []string) (bool, error) {
+	if added.IsZero() {
+		return false, nil
+	}
+	if !due.Before(added) {
+		return true, nil
+	}
+	first := ofDebt(account, added)
+	if first.Before(added) {
+		return false, nil
+	}
+	for _, item := range paying {
+		if !slices.Contains(stand, item.ID) {
+			continue
+		}
+		if asks, err := h.asksOf(item, first); err != nil || len(asks) > 0 {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
 // beforeBills is the payment of a debt in a month before the bills begin that stand for it later. It asks for what the
