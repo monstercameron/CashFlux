@@ -44,13 +44,14 @@ type seqUndo struct {
 
 type seqRun struct {
 	*books
-	rng    *rand.Rand
-	who    string
-	roles  map[string]domain.MemberRole
-	n      int
-	steps  []string
-	undo   []seqUndo
-	counts map[string]int
+	rng      *rand.Rand
+	who      string
+	roles    map[string]domain.MemberRole
+	ownerPIN bool
+	n        int
+	steps    []string
+	undo     []seqUndo
+	counts   map[string]int
 }
 
 func (r *seqRun) nextID(prefix string) string {
@@ -81,8 +82,18 @@ func (r *seqRun) saved() map[string]string {
 	return out
 }
 
+func (r *seqRun) effectiveRole() domain.MemberRole {
+	if role, ok := r.roles[r.who]; ok {
+		return role
+	}
+	if r.ownerPIN {
+		return domain.RoleViewer
+	}
+	return domain.RoleOwner
+}
+
 func (r *seqRun) may(needs kernel.Access) bool {
-	switch r.roles[r.who] {
+	switch r.effectiveRole() {
 	case domain.RoleOwner:
 		return true
 	case domain.RoleAdmin:
@@ -287,7 +298,7 @@ func (r *seqRun) stepEdit() {
 		return
 	}
 	edit := form.Edit
-	switch r.rng.IntN(7) {
+	switch r.rng.IntN(8) {
 	case 0:
 		edit.Name = r.nextID("Name")
 	case 1:
@@ -330,6 +341,19 @@ func (r *seqRun) stepEdit() {
 		// Stale stamp conflict test.
 		edit.Stamp = kernel.Stamp("stale")
 		edit.Name = r.nextID("Stale")
+	case 7:
+		// Simultaneous edit + balance correction.
+		edit.Name = r.nextID("BalEdit")
+		target := r.rng.Int64N(150_000)
+		owed := a.IsLiability() && r.rng.IntN(4) != 0
+		if a.IsLiability() && r.rng.IntN(6) == 0 {
+			target = -(1 + r.rng.Int64N(5_000))
+			owed = true
+		}
+		edit.Balance = &accounts.BalanceUpdate{
+			EntryID: r.nextID("ebal"), Target: money.New(target, a.Currency), Owed: owed,
+			Day: r.h.Kernel.Today(), Description: "Balance correction",
+		}
 	}
 	r.runCmd("edit "+a.ID, kernel.EditRecords, func() (kernel.Receipt, error) {
 		return r.h.Accounts.Edit(r.ctx, edit)
@@ -477,7 +501,7 @@ func (r *seqRun) stepMatch() {
 		owed = true
 	}
 	st := accounts.Statement{Day: day, Balance: &target, Owed: owed}
-	switch r.rng.IntN(5) {
+	switch r.rng.IntN(6) {
 	case 0:
 		r.runCmd("keepStatement "+a.ID, kernel.EditRecords, func() (kernel.Receipt, error) {
 			return r.h.Accounts.KeepStatement(r.ctx, a.ID, st)
@@ -526,6 +550,274 @@ func (r *seqRun) stepMatch() {
 		r.runCmd("reopenMatch "+a.ID, kernel.EditRecords, func() (kernel.Receipt, error) {
 			return r.h.Accounts.ReopenReconciliation(r.ctx, a.ID, rec.History[0].Day)
 		})
+	case 5:
+		rec, err := r.h.Accounts.Reconciliation(r.ctx, a.ID, &st)
+		if err != nil {
+			return
+		}
+		var ticked []string
+		for _, row := range rec.Ticked {
+			ticked = append(ticked, row.ID)
+		}
+		r.runCmd("cancelMatch "+a.ID, kernel.EditRecords, func() (kernel.Receipt, error) {
+			return r.h.Accounts.CancelReconciliation(r.ctx, a.ID, ticked, rec.BookedIDs)
+		})
+	}
+}
+
+func (r *seqRun) stepViewingAndDefaults() {
+	switch r.rng.IntN(4) {
+	case 0:
+		groupID := []string{"own:cash", "owe:cards", "owe:loans", "missing-group"}[r.rng.IntN(4)]
+		folded := r.rng.IntN(2) == 0
+		r.runCmd(fmt.Sprintf("setFolded %s=%v", groupID, folded), kernel.EditOwn, func() (kernel.Receipt, error) {
+			return r.h.Accounts.SetFolded(r.ctx, groupID, folded)
+		})
+	case 1:
+		by := []accounts.Grouping{accounts.ByKind, accounts.ByBank, accounts.ByGroup, "bogus"}[r.rng.IntN(4)]
+		r.runCmd("setGrouping "+string(by), kernel.EditOwn, func() (kernel.Receipt, error) {
+			return r.h.Accounts.SetGrouping(r.ctx, by)
+		})
+	case 2:
+		acctID := ""
+		if a, ok := r.pickAccount(); ok && r.rng.IntN(4) != 0 {
+			acctID = a.ID
+		}
+		r.runCmd("setMemberDefault "+acctID, kernel.EditOwn, func() (kernel.Receipt, error) {
+			return r.h.Accounts.SetMemberDefault(r.ctx, acctID)
+		})
+	case 3:
+		acctID := ""
+		if a, ok := r.pickAccount(); ok && r.rng.IntN(4) != 0 {
+			acctID = a.ID
+		}
+		r.runCmd("setHouseholdDefault "+acctID, kernel.EditRecords, func() (kernel.Receipt, error) {
+			return r.h.Accounts.SetHouseholdDefault(r.ctx, acctID)
+		})
+	}
+}
+
+func (r *seqRun) stepGroups() {
+	groups, err := r.h.Accounts.Groups(r.ctx)
+	r.ok(err)
+	switch {
+	case len(groups.Rows) == 0 || r.rng.IntN(3) == 0:
+		var ids []string
+		if a, ok := r.pickAccount(); ok && !a.Archived {
+			ids = []string{a.ID}
+		}
+		id := r.nextID("grp")
+		r.runCmd("addGroup "+id, kernel.EditRecords, func() (kernel.Receipt, error) {
+			return r.h.Accounts.AddGroup(r.ctx, accounts.GroupDraft{ID: id, Name: id, AccountIDs: ids})
+		})
+	case r.rng.IntN(2) == 0:
+		row := groups.Rows[r.rng.IntN(len(groups.Rows))]
+		form, err := r.h.Accounts.GroupForm(r.ctx, row.ID)
+		if err != nil {
+			return
+		}
+		edit := form.GroupEdit
+		edit.Name = r.nextID("GrpName")
+		if r.rng.IntN(5) == 0 {
+			edit.Stamp = kernel.Stamp("stale")
+		}
+		r.runCmd("editGroup "+row.ID, kernel.EditRecords, func() (kernel.Receipt, error) {
+			return r.h.Accounts.EditGroup(r.ctx, edit)
+		})
+	default:
+		row := groups.Rows[r.rng.IntN(len(groups.Rows))]
+		r.runCmd("removeGroup "+row.ID, kernel.EditRecords, func() (kernel.Receipt, error) {
+			return r.h.Accounts.RemoveGroup(r.ctx, row.ID)
+		})
+	}
+}
+
+func (r *seqRun) stepInstitutions() {
+	insts, err := r.h.Accounts.Institutions(r.ctx)
+	r.ok(err)
+	var storedRows []accounts.InstitutionRow
+	for _, row := range insts.Rows {
+		if row.ID != "" {
+			storedRows = append(storedRows, row)
+		}
+	}
+	switch {
+	case len(storedRows) == 0 || r.rng.IntN(3) == 0:
+		id := r.nextID("bank")
+		r.runCmd("addInstitution "+id, kernel.EditRecords, func() (kernel.Receipt, error) {
+			return r.h.Accounts.AddInstitution(r.ctx, accounts.InstitutionDraft{
+				ID: id, Name: id, SupportURL: "https://bank.example", SupportPhone: "555-0100",
+			})
+		})
+	case r.rng.IntN(2) == 0:
+		row := storedRows[r.rng.IntN(len(storedRows))]
+		edit := row.InstitutionEdit
+		edit.Name = r.nextID("BankName")
+		if r.rng.IntN(5) == 0 {
+			edit.Stamp = kernel.Stamp("stale")
+		}
+		r.runCmd("editInstitution "+row.ID, kernel.EditRecords, func() (kernel.Receipt, error) {
+			return r.h.Accounts.EditInstitution(r.ctx, edit)
+		})
+	default:
+		row := storedRows[r.rng.IntN(len(storedRows))]
+		r.runCmd("removeInstitution "+row.ID, kernel.EditRecords, func() (kernel.Receipt, error) {
+			return r.h.Accounts.RemoveInstitution(r.ctx, row.ID)
+		})
+	}
+}
+
+func (r *seqRun) stepSweeps() {
+	sweeps, err := r.h.Accounts.Sweeps(r.ctx)
+	r.ok(err)
+	switch r.rng.IntN(6) {
+	case 0:
+		from, ok1 := r.pickAccount()
+		to, ok2 := r.pickAccount()
+		if !ok1 || !ok2 {
+			return
+		}
+		id := r.nextID("sw")
+		r.runCmd("addSweepRule "+id, kernel.EditRecords, func() (kernel.Receipt, error) {
+			return r.h.Accounts.AddSweepRule(r.ctx, accounts.SweepDraft{
+				ID: id, FromAccountID: from.ID, ToAccountID: to.ID,
+				Keep: money.New(10_000, from.Currency), Cadence: accounts.EveryMonth,
+			})
+		})
+	case 1:
+		if len(sweeps.Suggestions) == 0 {
+			return
+		}
+		s := sweeps.Suggestions[r.rng.IntN(len(sweeps.Suggestions))]
+		r.runCmd("approveSweep "+s.ID, kernel.EditRecords, func() (kernel.Receipt, error) {
+			out, err := r.h.Accounts.ApproveSweep(r.ctx, s, "Sweep")
+			return out.Receipt, err
+		})
+	case 2:
+		if len(sweeps.Suggestions) == 0 {
+			return
+		}
+		s := sweeps.Suggestions[r.rng.IntN(len(sweeps.Suggestions))]
+		r.runCmd("dismissSweep "+s.ID, kernel.EditRecords, func() (kernel.Receipt, error) {
+			return r.h.Accounts.DismissSweep(r.ctx, s)
+		})
+	case 3:
+		if len(sweeps.Rules) == 0 {
+			return
+		}
+		rule := sweeps.Rules[r.rng.IntN(len(sweeps.Rules))]
+		r.runCmd("removeSweepRule "+rule.ID, kernel.EditRecords, func() (kernel.Receipt, error) {
+			return r.h.Accounts.RemoveSweepRule(r.ctx, rule.ID)
+		})
+	case 4:
+		r.runCmd("runMonthlySweep", kernel.Automatic, func() (kernel.Receipt, error) {
+			out, err := r.h.Accounts.RunMonthlySweep(r.ctx, "Monthly sweep")
+			return out.Receipt, err
+		})
+	case 5:
+		r.runCmd("runMonthlyRoundUp", kernel.Automatic, func() (kernel.Receipt, error) {
+			out, err := r.h.Accounts.RunMonthlyRoundUp(r.ctx, "Round up")
+			return out.Receipt, err
+		})
+	}
+}
+
+func (r *seqRun) stepDocuments() {
+	a, ok := r.pickAccount()
+	if !ok {
+		return
+	}
+	renewal := accounts.RenewalTask{Title: func(d string) string { return "Renew " + d }, Notes: "Renew"}
+	switch r.rng.IntN(3) {
+	case 0:
+		fid := r.nextID("doc")
+		var renews time.Time
+		if r.rng.IntN(2) == 0 {
+			renews = r.h.Kernel.Today().AddDate(0, 0, r.rng.IntN(25)+1)
+		}
+		r.runCmd("attachDocument "+fid+" on "+a.ID, kernel.EditRecords, func() (kernel.Receipt, error) {
+			return r.h.Accounts.AttachDocument(r.ctx, accounts.DocumentDraft{
+				AccountID: a.ID, FileID: fid, Name: fid + ".pdf", MIME: "application/pdf", Data: []byte("%PDF-1.4\n"),
+				Label: "Statement", Renews: renews,
+			}, renewal)
+		})
+	case 1:
+		docs, err := r.h.Accounts.Documents(r.ctx, a.ID)
+		if err != nil || len(docs.Rows) == 0 {
+			return
+		}
+		doc := docs.Rows[r.rng.IntN(len(docs.Rows))]
+		r.runCmd("removeDocument "+doc.FileID+" on "+a.ID, kernel.EditRecords, func() (kernel.Receipt, error) {
+			return r.h.Accounts.RemoveDocument(r.ctx, a.ID, doc.FileID, renewal)
+		})
+	case 2:
+		r.runCmd("remindOfRenewals", kernel.Automatic, func() (kernel.Receipt, error) {
+			return r.h.Accounts.RemindOfRenewals(r.ctx, renewal)
+		})
+	}
+}
+
+func (r *seqRun) stepLoanAction() {
+	var allLoans []domain.Account
+	for _, a := range r.accountsList() {
+		if a.Type == domain.TypeLoan && !a.Archived {
+			allLoans = append(allLoans, a)
+		}
+	}
+	if len(allLoans) == 0 {
+		return
+	}
+	loan := allLoans[r.rng.IntN(len(allLoans))]
+	r.runCmd("loans.useEstimate "+loan.ID, kernel.EditRecords, func() (kernel.Receipt, error) {
+		return r.h.Loans.UseEstimate(r.ctx, loan.ID, r.h.Kernel.Today())
+	})
+}
+
+func (r *seqRun) stepRightsChange() {
+	if r.who != "m1" {
+		return
+	}
+	switch r.rng.IntN(3) {
+	case 0:
+		// Toggle owner PIN and occasionally test unchosen session (drops to Viewer while PIN is set).
+		if !r.ownerPIN {
+			if err := r.h.Household.SetPIN(r.ctx, "m1", "", "4711"); err == nil {
+				r.ownerPIN = true
+				r.steps = append(r.steps, "m1 setPIN")
+				r.counts["rights"]++
+			}
+		} else {
+			if err := r.h.Household.ClearPIN(r.ctx, "m1", "4711"); err == nil {
+				r.ownerPIN = false
+				r.steps = append(r.steps, "m1 clearPIN")
+				r.counts["rights"]++
+			}
+		}
+	case 1:
+		// Demote/promote ben between Admin and Viewer.
+		pf, err := r.h.Household.PersonForm(r.ctx, "ben")
+		if err != nil {
+			return
+		}
+		next := domain.RoleViewer
+		if r.roles["ben"] == domain.RoleViewer {
+			next = domain.RoleAdmin
+		}
+		pf.Edit.Role = next
+		if _, err := r.h.Household.EditPerson(r.ctx, pf.Edit); err == nil {
+			r.roles["ben"] = next
+			r.undo = nil
+			r.steps = append(r.steps, fmt.Sprintf("m1 role(ben)=%s", next))
+			r.counts["rights"]++
+		}
+	case 2:
+		// Simulate unchosen device while owner has a PIN -> Viewer until PIN entered.
+		if r.ownerPIN {
+			r.who = ""
+			r.ok(r.dev.Choose(""))
+			r.steps = append(r.steps, "unchosen(PIN-locked)")
+			r.counts["rights"]++
+		}
 	}
 }
 
@@ -685,6 +977,12 @@ func TestAccountsRandomSequencesAcross200Households(t *testing.T) {
 			seeds = v
 		}
 	}
+	var salt uint64 = 0xA0C77
+	if env := os.Getenv("ACCOUNTS_SEQ_SALT"); env != "" {
+		if v, err := strconv.ParseUint(env, 10, 64); err == nil && v > 0 {
+			salt = v
+		}
+	}
 	counts := map[string]int{}
 	for seed := range seeds {
 		t.Run(fmt.Sprintf("seed-%d", seed), func(t *testing.T) {
@@ -693,7 +991,7 @@ func TestAccountsRandomSequencesAcross200Households(t *testing.T) {
 			b.now = time.Date(2026, time.January, 10+seed%20, 14, 0, 0, 0, time.FixedZone("EST", -5*3600))
 			r := &seqRun{
 				books:  b,
-				rng:    rand.New(rand.NewPCG(uint64(seed+1), 0xA0C77)),
+				rng:    rand.New(rand.NewPCG(uint64(seed+1), salt)),
 				who:    "m1",
 				roles:  map[string]domain.MemberRole{"m1": domain.RoleOwner, "ben": domain.RoleAdmin, "cleo": domain.RoleViewer},
 				counts: counts,
@@ -739,18 +1037,20 @@ func TestAccountsRandomSequencesAcross200Households(t *testing.T) {
 				} else {
 					r.now = r.now.Add(time.Second)
 				}
-				// Switch person (owner 55%, admin 25%, viewer 20%).
+				// Switch person (owner 50%, admin 25%, viewer 20%, unchosen 5%).
 				switch p := r.rng.IntN(20); {
-				case p < 11:
+				case p < 10:
 					r.who = "m1"
-				case p < 16:
+				case p < 15:
 					r.who = "ben"
-				default:
+				case p < 19:
 					r.who = "cleo"
+				default:
+					r.who = ""
 				}
 				r.ok(r.dev.Choose(r.who))
 
-				switch op := r.rng.IntN(24); {
+				switch op := r.rng.IntN(32); {
 				case op < 2:
 					r.stepAdd()
 				case op < 5:
@@ -763,15 +1063,29 @@ func TestAccountsRandomSequencesAcross200Households(t *testing.T) {
 					r.stepSetBalance()
 				case op == 10:
 					r.stepConfirmMany()
-				case op < 14:
+				case op < 13:
 					r.stepTransferOrPay()
-				case op < 16:
+				case op < 15:
 					r.stepSpend()
-				case op < 19:
+				case op < 18:
 					r.stepMatch()
-				case op < 22:
+				case op < 20:
+					r.stepViewingAndDefaults()
+				case op == 20:
+					r.stepGroups()
+				case op == 21:
+					r.stepInstitutions()
+				case op < 24:
+					r.stepSweeps()
+				case op < 26:
+					r.stepDocuments()
+				case op == 26:
+					r.stepLoanAction()
+				case op == 27:
+					r.stepRightsChange()
+				case op < 30:
 					r.stepUndoRedo()
-				case op == 22:
+				case op == 30:
 					r.stepReload()
 				default:
 					r.stepSyncSecondDevice()
