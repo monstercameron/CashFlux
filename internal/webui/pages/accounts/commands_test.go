@@ -5,6 +5,7 @@
 package accounts_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -40,6 +41,30 @@ func TestAddAccount(t *testing.T) {
 	s.WaitFor("the total", has(s, "You have $3,681.68 in cash and savings."))
 	s.Press("button", "Undo")
 	s.WaitFor("the total before", has(s, "You have $2,431.18 in cash and savings."))
+}
+
+// The form asks what is in the account now, so older payments, such as those of the first file of the bank, were in it.
+func TestTheAmountOfANewAccountIsTheOneOfToday(t *testing.T) {
+	app, api := household(t, checking())
+	for _, c := range []struct {
+		kind, asks string
+		want       int64
+	}{{"cash", "How much is in it now?", 50_00}, {"credit_card", "How much do you owe now?", -50_00}} {
+		s := open(t, app, api, "/accounts?open=new")
+		enter(s, "Name", "New "+c.kind)
+		s.Find("combobox", "Kind").Change(c.kind)
+		enter(s, c.asks, "50")
+		inDrawer(s, "Add account")
+		s.WaitFor("the message", has(s, "Account added"))
+		all := kerneltest.All(t, app.Fixture, kernel.Accounts)
+		at := slices.IndexFunc(all, func(a domain.Account) bool { return a.Name == "New "+c.kind })
+		if at < 0 {
+			t.Fatalf("no new %s", c.kind)
+		}
+		if got := all[at].SaidBalances; len(got) != 1 || got[0].Minor != c.want {
+			t.Errorf("of a new %s it was said: %+v, want %d", c.kind, got, c.want)
+		}
+	}
 }
 
 func TestAddDebt(t *testing.T) {

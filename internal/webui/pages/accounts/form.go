@@ -124,7 +124,7 @@ func (f accountForm) filledIn(d draft) accounts.Draft {
 	if f.KindFixed && f.TypeOf(out.Type).EitherSide {
 		out.CountsAsDebt = f.Debt() // the form does not ask what cannot change
 	}
-	start := accounts.Start{Amount: money.Zero(out.Currency), Owed: d.Debt() && d.Way == owedWay}
+	start := accounts.Start{Amount: money.Zero(out.Currency), Owed: d.Debt() && d.Way == owedWay, Now: f.adds}
 	if d.Amount != nil {
 		start.Amount = *d.Amount
 	}

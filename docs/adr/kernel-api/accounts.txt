@@ -919,6 +919,9 @@ type Start struct {
 Amountmoney.Money
 // Owed says that the amount is owed.
 Owedbool
+// Now says that it is what a new account holds today, as its bank shows it, and not what it held before its first
+// transaction. Older payments that come later were in it.
+Nowbool
 }
 type Statement struct {
 // Balance is nil until it is typed in.

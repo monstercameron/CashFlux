@@ -85,7 +85,7 @@ func (d accountDraft) account(blank accounts.Form, id string, kinds []setup.Kind
 	out.ID, out.Name, out.Type, out.Currency = id, d.Name, kind.Type, d.Currency
 	if d.Amount != nil {
 		turned := d.Turned && kind.Turns
-		out.Start = &accounts.Start{Amount: *d.Amount, Owed: (kind.Asks == setup.AsksOwed) != turned}
+		out.Start = &accounts.Start{Amount: *d.Amount, Owed: (kind.Asks == setup.AsksOwed) != turned, Now: true}
 	}
 	return out
 }

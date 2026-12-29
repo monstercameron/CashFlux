@@ -169,7 +169,7 @@ func TestFromNothingToSetUp(t *testing.T) {
 	s.WaitFor("the second person", has(s, "2 people share this household."))
 	s.Find("button", "Go to Home")
 
-	if e.currency != "GBP" || len(e.accounts) != 1 || e.accounts[0].Name != "Checking" || !e.accounts[0].Start.Amount.Equal(money.New(243118, "GBP")) {
+	if e.currency != "GBP" || len(e.accounts) != 1 || e.accounts[0].Name != "Checking" || !e.accounts[0].Start.Amount.Equal(money.New(243118, "GBP")) || !e.accounts[0].Start.Now {
 		t.Errorf("%s, accounts %+v", e.currency, e.accounts)
 	}
 	if len(e.pay) != 1 || e.pay[0].Cadence != "biweekly" || e.pay[0].AccountID != e.accounts[0].ID || !e.pay[0].Amount.Equal(money.New(215000, "GBP")) {

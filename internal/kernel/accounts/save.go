@@ -42,7 +42,12 @@ func (s service) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
 			return err
 		}
 		account.BalanceAsOf = tx.Now()
-		undated := func(a *domain.Account) { a.BalanceAsOf, a.KnownSince = tx.Now(), time.Time{} }
+		if draft.Start != nil && draft.Start.Now {
+			if account, err = begun(account, tx.Today()); err != nil {
+				return err
+			}
+		}
+		undated := func(a *domain.Account) { a.BalanceAsOf, a.KnownSince, a.SaidBalances = tx.Now(), time.Time{}, nil }
 		if err := kernel.Create(tx, kernel.Accounts, account, undated); err != nil || exists {
 			return err
 		}
@@ -72,6 +77,7 @@ func (s service) PreviewEdit(ctx context.Context, edit Edit) (EditPreview, error
 		if err != nil {
 			return EditPreview{OwedChange: money.Zero(prior.Currency)}, err
 		}
+		updated = begunOtherwise(prior, updated, all)
 		simPrior := prior
 		if edit.Balance != nil {
 			var rowsChanged bool
@@ -102,6 +108,7 @@ func (s service) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
 		if err != nil {
 			return err
 		}
+		account = begunOtherwise(prior, account, all)
 		if err := changeCurrency(tx, prior, &account); err != nil {
 			return err
 		}

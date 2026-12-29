@@ -5,7 +5,9 @@ package accounts
 import (
 	"maps"
 	"slices"
+	"time"
 
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/debtsign"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -20,6 +22,42 @@ import (
 // holdsSaid makes the corrections of accounts fit what was said about their balances.
 func holdsSaid(name string) kernel.Hook {
 	return kernel.Hook{Name: name, Tables: []string{kernel.Transactions.Table(), kernel.Accounts.Table()}, Run: holdSaid, Mends: true}
+}
+
+// begun notes what somebody says is in an account when they add it. They read it from their bank, so older payments that
+// come later, such as those of a file, were in it. Nothing or zero says nothing, because the form cannot tell them
+// apart: such an account holds what its payments add up to.
+func begun(account domain.Account, today time.Time) (domain.Account, error) {
+	if account.OpeningBalance.IsZero() {
+		return account, nil
+	}
+	said, err := provisional.Said(account, nil, today, true)
+	if err != nil {
+		return account, err
+	}
+	account.SaidBalances = provisional.With(account.SaidBalances, said)
+	return account, nil
+}
+
+// begunOtherwise is next with what was said first about prior changed along with its starting balance. As long as
+// nothing older is recorded the two are one, and who corrects the starting balance corrects what they said. Afterwards
+// a correction stands between them, and a starting balance says only where the account began.
+func begunOtherwise(prior, next domain.Account, rows []domain.Transaction) domain.Account {
+	if len(prior.SaidBalances) == 0 || prior.OpeningBalance == next.OpeningBalance {
+		return next
+	}
+	first := prior.SaidBalances[0]
+	corrected := slices.ContainsFunc(provisional.Of(prior, rows), func(row domain.Transaction) bool { return dateutil.CalendarDayUTC(row.Date).Equal(first.Day) })
+	if corrected || first.Minor != reconcile.Stated(prior.OpeningBalance.Amount, reconcile.ConventionFor(prior)) {
+		return next
+	}
+	if next.OpeningBalance.IsZero() {
+		next.SaidBalances = provisional.Without(next.SaidBalances, first.Day)
+		return next
+	}
+	first.Minor = reconcile.Stated(next.OpeningBalance.Amount, reconcile.ConventionFor(next))
+	next.SaidBalances = provisional.With(next.SaidBalances, first)
+	return next
 }
 
 // balanced is an account before and after a command, each with its entries.
