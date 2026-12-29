@@ -5,6 +5,7 @@ package transactions
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -152,7 +153,7 @@ func lookedAt(t domain.Transaction) domain.Transaction {
 	if t.CategoryID != "" {
 		t.Filing = ""
 	}
-	t.Tags = slices.DeleteFunc(slices.Clone(t.Tags), func(tag string) bool { return tag == reviewqueue.ReviewTag })
+	t.Tags = slices.DeleteFunc(slices.Clone(t.Tags), func(tag string) bool { return strings.EqualFold(strings.TrimSpace(tag), reviewqueue.ReviewTag) })
 	if len(t.Tags) == 0 {
 		t.Tags = nil
 	}

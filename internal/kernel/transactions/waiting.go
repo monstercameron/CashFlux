@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -66,7 +67,7 @@ func (b *books) settled(t *domain.Transaction) bool {
 	if len(t.Splits) > 0 {
 		return t.SplitsReconcile() && !b.lacksCategory(*t)
 	}
-	return t.CategoryID != "" && b.categoryInUse(t.CategoryID) != "" && !slices.Contains(t.Tags, reviewqueue.ReviewTag)
+	return t.CategoryID != "" && b.categoryInUse(t.CategoryID) != "" && !slices.ContainsFunc(t.Tags, func(tag string) bool { return strings.EqualFold(strings.TrimSpace(tag), reviewqueue.ReviewTag) })
 }
 
 // tier says where in the review a transaction stands, or nowhere.

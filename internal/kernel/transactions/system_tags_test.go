@@ -86,3 +86,65 @@ func TestSystemTagsHiddenFromDetailsChoicesSearchAndForm(t *testing.T) {
 		t.Fatalf("templates = %+v", tpls)
 	}
 }
+
+func TestSystemTagsTypedOrMixedCase(t *testing.T) {
+	f, api := household(t)
+	// Typing system tags on Add drops them and notifies.
+	d := transactions.Draft{
+		ID: "new-sys", Amount: size(5_00), Payee: "Kiosk", AccountID: "checking",
+		Day: day(17), CategoryID: "fun", Tags: []string{domain.ReviewTag, domain.CardPaymentTag, "ok"},
+	}
+	rc := done(t)(api.Add(t.Context(), d))
+	got := record(t, f, kernel.Transactions, "new-sys")
+	same(t, "added tags", got.Tags, []string{"ok"})
+	if !slices.ContainsFunc(rc.Notices, func(n kernel.Notice) bool { return n.Code == transactions.NoticeSystemTag }) {
+		t.Errorf("Add did not notify %q: %+v", transactions.NoticeSystemTag, rc.Notices)
+	}
+
+	// Bulk Change drops system tags, notifies, and keeps existing system tags on the row.
+	flagged := spent("mix", "Shop", "fun", day(10), 10_00)
+	flagged.Tags = []string{"Needs-Review", "prior"}
+	kerneltest.Seed(t, f, kernel.Transactions, flagged)
+	rc = done(t)(api.Change(t.Context(), transactions.Change{
+		Transactions: refs(t, api, "mix"),
+		AddTags:      []string{domain.BalanceCheckpointTag, "added"},
+	}))
+	got = record(t, f, kernel.Transactions, "mix")
+	same(t, "bulk keeps existing system tag", got.Tags, []string{"Needs-Review", "prior", "added"})
+	if !slices.ContainsFunc(rc.Notices, func(n kernel.Notice) bool { return n.Code == transactions.NoticeSystemTag }) {
+		t.Errorf("Change did not notify %q: %+v", transactions.NoticeSystemTag, rc.Notices)
+	}
+
+	// Mixed-case Needs-Review waits in Review and Accept removes it.
+	rv, err := api.Review(t.Context(), everything)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waiting := false
+	for _, row := range rv.Rows {
+		for _, ref := range row.Transactions {
+			if ref.ID == "mix" {
+				waiting = true
+			}
+		}
+	}
+	if !waiting {
+		t.Errorf("transaction with mixed-case Needs-Review did not wait in Review")
+	}
+	done(t)(api.Accept(t.Context(), refs(t, api, "mix")))
+	got = record(t, f, kernel.Transactions, "mix")
+	same(t, "accept strips mixed-case review tag", got.Tags, []string{"prior", "added"})
+
+	// Edit drops typed system tags and notifies while keeping existing ones.
+	form, err := api.Form(t.Context(), "new-sys", transactions.Seed{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	form.Edit.Draft.Tags = []string{"ok", domain.ReviewTag}
+	rc = done(t)(api.Edit(t.Context(), form.Edit))
+	got = record(t, f, kernel.Transactions, "new-sys")
+	same(t, "edit tags", got.Tags, []string{"ok"})
+	if !slices.ContainsFunc(rc.Notices, func(n kernel.Notice) bool { return n.Code == transactions.NoticeSystemTag }) {
+		t.Errorf("Edit did not notify %q: %+v", transactions.NoticeSystemTag, rc.Notices)
+	}
+}

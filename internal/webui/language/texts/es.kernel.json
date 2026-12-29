@@ -1173,6 +1173,7 @@
 		"transactions.notice.moneyBack": "El dinero devuelto no puede ser un ingreso, así que un movimiento necesita otra categoría.",
 		"transactions.notice.moneyBacks": "El dinero devuelto no puede ser un ingreso, así que %d movimientos necesitan otra categoría.",
 		"transactions.notice.skipped": "Movimientos que conservan su categoría, porque la nueva no encaja: %d.",
+		"transactions.notice.systemTag": "Las etiquetas que CashFlux usa por su cuenta no se añadieron.",
 		"transactions.problem.amounts": "Aquí hay más de un número que podría ser el importe. Escribe la moneda con él, como «%s 12.50», y añade los pagos uno a uno.",
 		"transactions.problem.dayOrAmount": "«%s» podría ser un día o un importe. Escribe el día como «4 de marzo» o «ayer».",
 		"transactions.problem.sign": "«%s» puede ser más de una de tus monedas: %s. Escribe el código en su lugar, como «%s 20».",

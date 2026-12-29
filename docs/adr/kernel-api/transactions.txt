@@ -74,6 +74,7 @@ const NothingListed
 const NoticeMoneyBack
 const NoticeMoneyBacks
 const NoticeSkipped
+const NoticeSystemTag
 const OneAccount
 const OneBudget
 const OneEvent

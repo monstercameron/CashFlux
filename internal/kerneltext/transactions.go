@@ -55,4 +55,5 @@ var transactions = texts{
 	"transactions.notice.skipped":    "Payments that kept their category, because the new one does not fit: %d.",
 	"transactions.notice.moneyBack":  "Money back cannot be income, so one payment needs another category.",
 	"transactions.notice.moneyBacks": "Money back cannot be income, so %d payments need another category.",
+	"transactions.notice.systemTag":  "Tags that CashFlux uses itself were not added.",
 }

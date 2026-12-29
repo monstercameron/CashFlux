@@ -62,6 +62,9 @@ func (b *books) add(tx *kernel.Tx, draft Draft) error {
 	if err := kernel.Create(tx, kernel.Transactions, t, func(t *domain.Transaction) { t.ClearedAt = time.Time{} }); err != nil {
 		return err
 	}
+	if _, dropped := cleanPersonTags(draft.Tags); dropped {
+		tx.Notify(NoticeSystemTag)
+	}
 	return b.putInEvent(tx, draft)
 }
 
@@ -106,16 +109,29 @@ func (d Draft) signed() money.Money {
 }
 
 func cleanTags(tags []string) []string {
+	kept, _ := cleanPersonTags(tags)
+	return kept
+}
+
+func cleanPersonTags(tags []string) ([]string, bool) {
 	var out []string
+	var dropped bool
 	seen := map[string]bool{}
 	for _, tag := range tags {
 		tag = strings.TrimSpace(plainname.Clean(tag))
-		if key := strings.ToLower(tag); kernel.Seen(tag) && !seen[key] {
+		if !kernel.Seen(tag) {
+			continue
+		}
+		if domain.IsSystemTag(tag) {
+			dropped = true
+			continue
+		}
+		if key := strings.ToLower(tag); !seen[key] {
 			seen[key] = true
 			out = append(out, tag)
 		}
 	}
-	return out
+	return out, dropped
 }
 
 // check finds what is wrong with a draft. What a transaction had before is accepted again, even when
@@ -286,6 +302,9 @@ func (s service) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
 		}
 		if err != nil {
 			return err
+		}
+		if _, dropped := cleanPersonTags(edit.Draft.Tags); dropped {
+			tx.Notify(NoticeSystemTag)
 		}
 		return b.putInEvent(tx, edit.Draft)
 	})

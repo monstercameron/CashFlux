@@ -40,7 +40,8 @@ func (b *books) apply(c Change, rows []domain.Transaction, now time.Time) []chan
 			t.SetOwners(c.MemberIDs)
 		}
 		if len(c.AddTags) > 0 {
-			t.Tags = cleanTags(append(slices.Clone(t.Tags), c.AddTags...))
+			added, _ := cleanPersonTags(c.AddTags)
+			t.Tags = domain.KeepSystemTags(t.Tags, cleanTags(append(slices.Clone(domain.PersonTags(t.Tags)), added...)))
 		}
 		if c.Cleared != nil {
 			t = cleared(t, *c.Cleared, now)
@@ -183,6 +184,9 @@ func (s service) Change(ctx context.Context, change Change) (kernel.Receipt, err
 		}
 		if skipped > 0 {
 			tx.Notify(NoticeSkipped, skipped)
+		}
+		if _, dropped := cleanPersonTags(change.AddTags); dropped {
+			tx.Notify(NoticeSystemTag)
 		}
 		return nil
 	})

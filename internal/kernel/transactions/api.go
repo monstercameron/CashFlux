@@ -418,4 +418,6 @@ const (
 	// NoticeMoneyBacks that several did. Any command that puts one there can give it. Args: none, and the count.
 	NoticeMoneyBack  = "transactions.notice.moneyBack"
 	NoticeMoneyBacks = "transactions.notice.moneyBacks"
+	// NoticeSystemTag says that one or more tags CashFlux uses itself were left out. Args: none.
+	NoticeSystemTag = "transactions.notice.systemTag"
 )

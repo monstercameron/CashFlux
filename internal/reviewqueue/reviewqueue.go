@@ -10,6 +10,7 @@ package reviewqueue
 
 import (
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -31,7 +32,7 @@ const (
 
 func hasReviewTag(t domain.Transaction) bool {
 	for _, tag := range t.Tags {
-		if tag == ReviewTag {
+		if strings.EqualFold(strings.TrimSpace(tag), ReviewTag) {
 			return true
 		}
 	}
