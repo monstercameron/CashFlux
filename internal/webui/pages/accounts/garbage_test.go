@@ -11,8 +11,10 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/repay"
+	"github.com/monstercameron/CashFlux/internal/webui/language"
 )
 
 // What a field cannot read is refused in the words of the app. "money: apply a rate to 1000000: money: amount overflow"
@@ -104,9 +106,10 @@ func TestAnAmountThatIsTooLargeIsSaidInWords(t *testing.T) {
 }
 
 // Pasting a negative balance such as "-$500.00" from a bank onto a debt form that already asks
-// "You owe" / "In your favor" must be refused rather than silently flipping the sign.
+// "You owe" / "In your favor" must be refused with guidance to omit the minus, while other
+// non-negative fields keep "Enter zero or more.".
 func TestPastedNegativeOnDebtFormIsRefused(t *testing.T) {
-	const want = "Enter zero or more."
+	const want = "Leave out the minus. “You owe” or “In your favor” says it already."
 
 	t.Run("update one balance while You owe", func(t *testing.T) {
 		app, api := household(t, sapphire())
@@ -224,15 +227,36 @@ func TestPastedNegativeOnDebtFormIsRefused(t *testing.T) {
 		}
 	})
 
-	t.Run("add debt negative balance is refused", func(t *testing.T) {
+	t.Run("add debt negative balance keeps Enter zero or more", func(t *testing.T) {
 		app, api := household(t, checking())
 		s := open(t, app, api, "/accounts?open=new&kind=credit_card")
 		s.Field("Name").Input("New Card")
 		enter(s, "How much do you owe now?", "-$500.00")
 		inDrawer(s, "Add account")
-		s.WaitFor("negative refused", has(s, want))
+		s.WaitFor("negative refused", has(s, "Enter zero or more."))
 		if entries := kerneltest.All(t, app.Fixture, kernel.History); len(entries) > 0 {
 			t.Fatalf("negative new debt was saved: %+v", entries)
+		}
+	})
+
+	t.Run("other negative fields keep Enter zero or more", func(t *testing.T) {
+		app, api := household(t, sapphire())
+		s := open(t, app, api, "/accounts?edit=sapphire")
+		enter(s, "Credit limit", "-500")
+		s.PressInDrawer("Save changes")
+		s.WaitFor("negative credit limit refused", has(s, "Enter zero or more."))
+		if has(s, want)() {
+			t.Fatalf("credit limit wrongly used debt-sign message: %s", s.Text())
+		}
+	})
+
+	t.Run("Spanish wording explains omitting the minus", func(t *testing.T) {
+		spanish, err := language.Read("es")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, wantES := spanish.Kernel[accounts.ProblemDebtSign], "Quita el signo menos. «Debes» o «A tu favor» ya lo indica."; got != wantES {
+			t.Errorf("es %s = %q, want %q", accounts.ProblemDebtSign, got, wantES)
 		}
 	})
 }

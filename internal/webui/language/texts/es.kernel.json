@@ -57,6 +57,7 @@
 		"accounts.problem.meanwhile": "Entretanto ha cambiado y ahora es %s. Guarda otra vez para usar el tuyo.",
 		"accounts.problem.opening": "El saldo inicial de %s no puede ser correcto. Corrígelo primero en «Editar cuenta».",
 		"accounts.problem.negative": "Escribe cero o más.",
+		"accounts.problem.debtSign": "Quita el signo menos. «Debes» o «A tu favor» ya lo indica.",
 		"accounts.problem.noCash": "%s solo tiene un valor. No se puede mover dinero hacia ella ni desde ella. Elige otra cuenta.",
 		"accounts.problem.noCopy": "No se cambió nada, porque antes no se pudo guardar una copia de tus datos. Libera algo de espacio en este dispositivo e inténtalo de nuevo.",
 		"accounts.problem.noRate": "No hay tipo de cambio de %s a %s. Escribe el importe que llegó.",

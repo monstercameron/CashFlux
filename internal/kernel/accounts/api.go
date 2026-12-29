@@ -273,6 +273,7 @@ const (
 	ProblemRange       = "accounts.problem.range"
 	ProblemDayOfMonth  = "accounts.problem.dayOfMonth" // a payment or statement day; an empty one is none
 	ProblemNegative    = "accounts.problem.negative"
+	ProblemDebtSign    = "accounts.problem.debtSign" // a minus sign typed on a debt balance form that already asks "You owe" / "In your favor"
 	ProblemShares      = "accounts.problem.shares"
 	ProblemHandleTaken = "accounts.problem.handleTaken"
 	ProblemNameTaken   = "accounts.problem.nameTaken" // the same without a formula name; its argument is the other account

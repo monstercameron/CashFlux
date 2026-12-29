@@ -81,6 +81,7 @@ const ProblemDebtCurrency
 const ProblemDebtMove
 const ProblemDebtRange
 const ProblemDebtRestore
+const ProblemDebtSign
 const ProblemDebtStatement
 const ProblemDebtUnclear
 const ProblemDebtUnsynced

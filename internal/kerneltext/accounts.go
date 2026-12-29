@@ -19,6 +19,7 @@ var accounts = texts{
 	"accounts.problem.range":            "Use a number from %d to %d.",
 	"accounts.problem.dayOfMonth":       "Enter a day from 1 to 31, or leave this empty if there is none.",
 	"accounts.problem.negative":         "Enter zero or more.",
+	"accounts.problem.debtSign":         "Leave out the minus. “You owe” or “In your favor” says it already.",
 	"accounts.problem.shares":           "The shares add up to %d%%. They have to add up to 100%%.",
 	"accounts.problem.handleTaken":      "The account %s already uses this formula name. Pick another one.",
 	"accounts.problem.nameTaken":        "The name is the same as that of the account %s, or almost. Pick another one.",

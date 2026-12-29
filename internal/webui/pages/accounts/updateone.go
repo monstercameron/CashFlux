@@ -170,7 +170,7 @@ func (p *page) updateOne(ctx context.Context, check accounts.Check, seen *rx.Sig
 // unsignedDebt refuses a minus sign on a debt form that already asks "You owe" / "In your favor".
 func unsignedDebt(debt bool, field string, amount *money.Money) error {
 	if debt && amount != nil && amount.IsNegative() {
-		return &kernel.InvalidError{Problems: []kernel.Problem{{Field: field, Code: accounts.ProblemNegative}}}
+		return &kernel.InvalidError{Problems: []kernel.Problem{{Field: field, Code: accounts.ProblemDebtSign}}}
 	}
 	return nil
 }
