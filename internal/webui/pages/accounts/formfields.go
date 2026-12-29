@@ -189,7 +189,9 @@ func (f accountForm) rare(ctx context.Context, m *validate.TypedForm[draft]) []w
 	// What was filled in once is always there to be changed, also where nobody would be asked for it.
 	growing := func(d draft) bool { return owned(d) && (!f.TypeOf(d.Type).Spent || f.ExpectedReturn != 0) }
 	earning := func(d draft) bool { return owned(d) && (!f.valued(d) || f.APY != 0) }
-	locked := func(d draft) bool { return owned(d) && (!f.valued(d) || !f.LockUntil.IsZero()) }
+	locked := func(d draft) bool {
+		return owned(d) && f.TypeOf(d.Type).Lockable && (!f.valued(d) || !f.LockUntil.IsZero())
+	}
 	out := []widgets.FormField[draft]{
 		f.currency(m),
 		dayOfMonth(ctx, m, field("statement-day", "closes", draft.Debt), func(d *draft) *int { return &d.StatementDay }),

@@ -1157,8 +1157,9 @@ EitherSidebool
 // Spent is set for money to spend, which does not grow in value. Valued is set for a home or a car, which is worth
 // something but holds no money that earns interest, is locked or is at a bank.
 Spent, Valuedbool
-// Limited is set for what can have a credit limit.
-Limitedbool
+// Limited is set for what can have a credit limit. Lockable is set for accounts that can be
+// locked until a day; saving ignores a lock day on all others.
+Limited, Lockablebool
 }
 type View struct {
 // By is how the accounts are grouped. Empty is the way chosen last, or else the household's

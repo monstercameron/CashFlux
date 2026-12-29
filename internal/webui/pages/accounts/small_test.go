@@ -181,6 +181,7 @@ func TestAHouseIsAskedWhatItIsWorth(t *testing.T) {
 	app, api := household(t, asset("house", "Lake House", domain.TypeProperty, 300_000_00))
 	s := open(t, app, api, "/accounts?open=new")
 	s.WaitFor("the form", has(s, "How much is in it now?"))
+	s.Field("Kind").Change("savings")
 	s.Press("button", "More choices")
 	s.WaitFor("the rare fields", has(s, "Interest earned per year (%)", "Locked until", "Pick one or type a new name."))
 	s.Field("Kind").Change("property")

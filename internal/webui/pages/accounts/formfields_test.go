@@ -44,7 +44,8 @@ func TestTheFormAsksWhatFitsTheAccount(t *testing.T) {
 		account domain.Account
 		want    [][]string
 	}{
-		"money in the bank": {checking(), [][]string{first, {"Bank", "Whose", "Currency", "Interest earned per year (%)", "Locked until", "Starting balance"}, split, always}},
+		"money in the bank": {checking(), [][]string{first, {"Bank", "Whose", "Currency", "Interest earned per year (%)", "Starting balance"}, split, always}},
+		"savings":           {savings(), [][]string{first, {"Bank", "Whose", "Currency", "Interest earned per year (%)", "Locked until", "Starting balance"}, split, always}},
 		"a card": {sapphire(), [][]string{first, {"Bank", "Whose", "Credit limit", "Interest per year (%)", "Minimum payment", "Payment day", "Currency",
 			"Statement day", "Lender", "Starting balance", "At the start"}, split, always}},
 		"a card that started with nothing": {card("new", "New card", 0), [][]string{first, {"Bank", "Whose", "Credit limit", "Interest per year (%)", "Minimum payment",
@@ -56,9 +57,9 @@ func TestTheFormAsksWhatFitsTheAccount(t *testing.T) {
 		"what can be owned or owed": {other, [][]string{first, {"Bank", "Whose", "Currency", "Interest earned per year (%)",
 			"Expected growth per year (%)", "Locked until", "Starting balance"}, split, always}},
 		"of one person": {with(checking(), func(a *domain.Account) { a.OwnerID, a.Scope = "ana", domain.ScopeIndividual }),
-			[][]string{first, {"Bank", "Whose", "Currency", "Interest earned per year (%)", "Locked until", "Starting balance"}, always}},
+			[][]string{first, {"Bank", "Whose", "Currency", "Interest earned per year (%)", "Starting balance"}, always}},
 		"never asked about": {with(checking(), func(a *domain.Account) { a.FreshnessExempt = true }),
-			[][]string{first, {"Bank", "Whose", "Currency", "Interest earned per year (%)", "Locked until", "Starting balance"}, split, always[1:]}},
+			[][]string{first, {"Bank", "Whose", "Currency", "Interest earned per year (%)", "Starting balance"}, split, always[1:]}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			app, api := household(t, c.account)
@@ -155,6 +156,40 @@ func TestTheMinimumPaymentSaysSinceWhenItCounts(t *testing.T) {
 		if says := has(s, "A new amount counts from the next payment on.")(); says != (amount > 0) {
 			t.Errorf("with a minimum of %v it says so: %v", usd(amount), says)
 		}
+	}
+}
+
+// Checking, debit and cash accounts cannot be locked (accountedit clears LockUntil for them), so the
+// form must not offer "Locked until" on those kinds and silently discard what the person typed.
+func TestLockedUntilIsOnlyOfferedWhereSavingKeepsIt(t *testing.T) {
+	app, api := household(t, checking())
+	s := open(t, app, api, "/accounts?open=new")
+	s.WaitFor("the form", has(s, "More choices"))
+	inDrawer(s, "More choices")
+	for _, nonLockable := range []string{"checking", "debit", "cash"} {
+		s.Field("Kind").Change(nonLockable)
+		if has(s, "Locked until")() {
+			t.Errorf("%s offered Locked until even though saving discards it", nonLockable)
+		}
+	}
+	s.Field("Kind").Change("savings")
+	s.WaitFor("savings lock field", has(s, "Locked until"))
+	enter(s, "Name", "Term CD")
+	enter(s, "How much is in it now?", "500")
+	s.Field("Locked until").Change("2027-06-01")
+	inDrawer(s, "Add account")
+	s.WaitFor("account added", has(s, "Account added"))
+	var found bool
+	for _, a := range kerneltest.All(t, app.Fixture, kernel.Accounts) {
+		if a.Name == "Term CD" {
+			found = true
+			if a.LockUntil.Format("2006-01-02") != "2027-06-01" {
+				t.Errorf("savings LockUntil = %v, want 2027-06-01", a.LockUntil)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("Term CD was not saved")
 	}
 }
 

@@ -5,6 +5,7 @@ package accounts
 import (
 	"slices"
 
+	"github.com/monstercameron/CashFlux/internal/accountedit"
 	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
@@ -18,8 +19,9 @@ type TypeChoice struct {
 	// Spent is set for money to spend, which does not grow in value. Valued is set for a home or a car, which is worth
 	// something but holds no money that earns interest, is locked or is at a bank.
 	Spent, Valued bool
-	// Limited is set for what can have a credit limit.
-	Limited bool
+	// Limited is set for what can have a credit limit. Lockable is set for accounts that can be
+	// locked until a day; saving ignores a lock day on all others.
+	Limited, Lockable bool
 }
 
 // offered are the types to choose from, in the order of a form. Bills have a page of their own by now, so utilities is
@@ -53,6 +55,7 @@ func choiceOf(t domain.AccountType) TypeChoice {
 	return TypeChoice{
 		Type: t, Kind: kind, EitherSide: t == domain.TypeOther,
 		Spent: kind == accountkind.Cash, Valued: kind == accountkind.Property, Limited: kind == accountkind.Cards,
+		Lockable: accountedit.IsLockable(t),
 	}
 }
 

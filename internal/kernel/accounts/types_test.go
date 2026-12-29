@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/monstercameron/CashFlux/internal/accountedit"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
@@ -62,8 +63,9 @@ func TestWhatAFormAsksAboutAType(t *testing.T) {
 		k := choice.Type
 		want := accounts.TypeChoice{
 			Type: k, Kind: choice.Kind, EitherSide: k == domain.TypeOther, Valued: k == domain.TypeProperty || k == domain.TypeVehicle,
-			Limited: k == domain.TypeCreditCard || k == domain.TypeLineOfCredit,
-			Spent:   slices.Contains([]domain.AccountType{domain.TypeChecking, domain.TypeDebit, domain.TypeSavings, domain.TypeCash}, k),
+			Limited:  k == domain.TypeCreditCard || k == domain.TypeLineOfCredit,
+			Lockable: accountedit.IsLockable(k),
+			Spent:    slices.Contains([]domain.AccountType{domain.TypeChecking, domain.TypeDebit, domain.TypeSavings, domain.TypeCash}, k),
 		}
 		if choice != want || form.TypeOf(k) != want {
 			t.Errorf("%s: %+v, want %+v", k, choice, want)
