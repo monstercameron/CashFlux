@@ -5,6 +5,7 @@ package accounts_test
 import (
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -315,5 +316,116 @@ func TestReconciliationReplacingCorrections(t *testing.T) {
 	}
 	if replaced.KeepingCorrections || !replaced.ReplacingCorrections {
 		t.Errorf("disagreeing statement: Keeping=%v Replacing=%v, want false/true", replaced.KeepingCorrections, replaced.ReplacingCorrections)
+	}
+}
+
+// Paper-worked statement matching boundary cases:
+// 1. Two statements with the same last day (Feb 28, Mar 10 -> re-matching Mar 10 keeps First=Mar 1, non-empty Period).
+// 2. Statement one day after the last one (Jan 31 -> Feb 1 gives single-day period Feb 1..Feb 1).
+// 3. Statement matched again after reopening (reopen Mar 10 -> First=Mar 1 -> finish again).
+// 4. Statement for a day in the middle of an earlier period (Dec 31, Feb 28 -> match Jan 31 gives First=Jan 1, excludes Feb).
+// 5. Entries on boundary days (unticked entry on prev statement day remains open; entry on statement day is in period; entry after is Later).
+func TestStatementPeriodAllBoundaryCases(t *testing.T) {
+	f, api := household(t, ruled)
+	ctx := t.Context()
+	f.Clock.Set(time.Date(2026, time.March, 15, 12, 0, 0, 0, time.UTC))
+
+	chk := asset("bnd-chk", "Boundary Checking", domain.TypeChecking)
+	chk.OpeningBalance = usd(1_000_00)
+	kerneltest.Seed(t, f, kernel.Accounts, chk)
+
+	d := func(m time.Month, day int) time.Time { return time.Date(2026, m, day, 0, 0, 0, 0, time.UTC) }
+	dec31 := time.Date(2025, time.December, 31, 0, 0, 0, 0, time.UTC)
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "jan15", AccountID: "bnd-chk", Date: d(1, 15), Payee: "Jan Rent", Amount: usd(-100_00)},
+		domain.Transaction{ID: "jan31-open", AccountID: "bnd-chk", Date: d(1, 31), Payee: "Jan31 Check", Amount: usd(-25_00)},
+		domain.Transaction{ID: "feb01", AccountID: "bnd-chk", Date: d(2, 1), Payee: "Feb1 Coffee", Amount: usd(-10_00)},
+		domain.Transaction{ID: "feb28", AccountID: "bnd-chk", Date: d(2, 28), Payee: "Feb28 Shop", Amount: usd(-40_00)},
+		domain.Transaction{ID: "mar05", AccountID: "bnd-chk", Date: d(3, 5), Payee: "Mar5 Groceries", Amount: usd(-60_00)},
+		domain.Transaction{ID: "mar10", AccountID: "bnd-chk", Date: d(3, 10), Payee: "Mar10 Late", Amount: usd(-15_00)},
+		domain.Transaction{ID: "mar11", AccountID: "bnd-chk", Date: d(3, 11), Payee: "Mar11 Next", Amount: usd(-20_00)},
+	)
+
+	// Seed Dec 31 ($1,000) and Feb 28 ($850: jan15 + feb01 + feb28 cleared, jan31-open still open!).
+	b1000 := usd(1_000_00)
+	if _, err := api.FinishReconciliation(ctx, "bnd-chk", accounts.Finish{Statement: accounts.Statement{Day: dec31, Balance: &b1000}}); err != nil {
+		t.Fatal(err)
+	}
+	f.Clock.Set(time.Date(2026, time.March, 15, 13, 0, 0, 0, time.UTC))
+	if _, err := api.SetCleared(ctx, "bnd-chk", true, "jan15", "feb01", "feb28"); err != nil {
+		t.Fatal(err)
+	}
+	b850 := usd(850_00)
+	if _, err := api.FinishReconciliation(ctx, "bnd-chk", accounts.Finish{Statement: accounts.Statement{Day: d(2, 28), Balance: &b850}}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Case 4: Statement for a day in the middle of an earlier period (Jan 31 between Dec 31 and Feb 28).
+	f.Clock.Set(time.Date(2026, time.March, 15, 14, 0, 0, 0, time.UTC))
+	b900 := usd(900_00)
+	mid, err := api.Reconciliation(ctx, "bnd-chk", &accounts.Statement{Day: d(1, 31), Balance: &b900})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !mid.Matches || mid.Cleared != usd(900_00) || len(mid.Open) != 1 || mid.Open[0].ID != "jan31-open" {
+		t.Fatalf("Case 4 middle period match = %+v", mid)
+	}
+	if !mid.Period.First.Equal(d(1, 1)) || mid.Period.Opening != usd(1_000_00) || mid.Period.Out != usd(125_00) || mid.Period.Closing != usd(875_00) {
+		t.Fatalf("Case 4 middle Period = %+v, want First=2026-01-01 Opening=100000 Out=12500 Closing=87500", mid.Period)
+	}
+	if _, err := api.FinishReconciliation(ctx, "bnd-chk", accounts.Finish{Statement: accounts.Statement{Day: d(1, 31), Balance: &b900}}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Case 2 & 5: Statement one day after Jan 31 (Feb 1) + entries on boundary days (Jan 31 unticked, Feb 1 on day).
+	f.Clock.Set(time.Date(2026, time.March, 15, 15, 0, 0, 0, time.UTC))
+	oneDay, err := api.Reconciliation(ctx, "bnd-chk", &accounts.Statement{Day: d(2, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !oneDay.Period.First.Equal(d(2, 1)) || oneDay.Period.Opening != usd(875_00) || oneDay.Period.Out != usd(10_00) || oneDay.Period.Closing != usd(865_00) {
+		t.Fatalf("Case 2 one-day Period = %+v, want First=2026-02-01 Opening=87500 Out=1000 Closing=86500", oneDay.Period)
+	}
+	if len(oneDay.Open) != 1 || oneDay.Open[0].ID != "jan31-open" {
+		t.Fatalf("Case 5 boundary unticked Jan 31 entry missing from Feb 1 Open: %+v", oneDay.Open)
+	}
+
+	// Case 1 & 5: Match Mar 10 with mar05 cleared ($790), then re-open matching for the SAME last day Mar 10 (with mar10 still open and mar11 Later)!
+	if _, err := api.SetCleared(ctx, "bnd-chk", true, "mar05"); err != nil {
+		t.Fatal(err)
+	}
+	b790 := usd(790_00)
+	if _, err := api.FinishReconciliation(ctx, "bnd-chk", accounts.Finish{Statement: accounts.Statement{Day: d(3, 10), Balance: &b790}}); err != nil {
+		t.Fatal(err)
+	}
+	f.Clock.Set(time.Date(2026, time.March, 15, 16, 0, 0, 0, time.UTC))
+	b775 := usd(775_00)
+	sameDay, err := api.Reconciliation(ctx, "bnd-chk", &accounts.Statement{Day: d(3, 10), Balance: &b775})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sameDay.Period.First.Equal(d(3, 1)) {
+		t.Fatalf("Case 1 same-day Period.First = %s, want 2026-03-01 (must never be after statement day 2026-03-10)", sameDay.Period.First.Format(time.DateOnly))
+	}
+	if sameDay.Period.Opening != usd(825_00) || sameDay.Period.Out != usd(75_00) || sameDay.Period.Closing != usd(750_00) {
+		t.Fatalf("Case 1 same-day Period = %+v, want Opening=82500 Out=7500 Closing=75000", sameDay.Period)
+	}
+	if sameDay.Later != 1 {
+		t.Fatalf("Case 5 Later = %d, want 1 (mar11)", sameDay.Later)
+	}
+
+	// Case 3: Reopen Mar 10 -> Period still starts Mar 1 -> finish again.
+	if _, err := api.ReopenReconciliation(ctx, "bnd-chk", d(3, 10)); err != nil {
+		t.Fatal(err)
+	}
+	resumed, err := api.Reconciliation(ctx, "bnd-chk", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !resumed.Resumed || !resumed.Period.First.Equal(d(3, 1)) || !resumed.Matches {
+		t.Fatalf("Case 3 reopened = %+v", resumed)
+	}
+	if _, err := api.FinishReconciliation(ctx, "bnd-chk", accounts.Finish{Statement: accounts.Statement{Day: d(3, 10), Balance: &b790}}); err != nil {
+		t.Fatal(err)
 	}
 }

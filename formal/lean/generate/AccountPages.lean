@@ -99,8 +99,8 @@ private def statements : List String :=
     -- a debt stored above zero: a purchase raises it, a payment lowers it
     statementRow 0 1 60000 (-2) (-20) (-65000) [plain (-10) 8000 false, ⟨-6, -3000, false, false, true⟩, plain (-2) 1 false],
     statementRow 2 2 (-600000) (-2) (-20) (-650000) [plain (-10) (-80000) false, ⟨-6, 30000, false, false, true⟩],
-    -- the day of the statement is the day of the last match
-    statementRow 0 0 10000 (-5) (-4) 9000 [plain (-5) (-1000) true, plain (-4) (-700) false],
+    -- a statement one day after the last match (single-day period: first == day)
+    statementRow 0 0 10000 (-4) (-4) 8300 [plain (-5) (-1000) true, plain (-4) (-700) false],
     -- an overpaid card, and a row on the last day of a February
     statementRow 0 1 (-2500) (-107) (-1000) 2500 [plain (-107) (-100) false, plain (-106) 9 false],
     -- Start.Now $500 + older imports (+$1,000, -$700) + checkpoint -$300; statement agrees at $500
@@ -111,7 +111,7 @@ private def statements : List String :=
     statementRow 2 0 100000000000000 (-1) (-1000) (-100000000000000) [plain (-1) 100000000000000 true, plain (-1) (-99999999999999) false]]
   let random := (randoms 1641 60).map fun s =>
     let day : Int := -((pick s 2 % 20 : Nat) : Int)
-    let first : Int := if pick s 3 % 2 == 0 then -1000 else day - ((pick s 4 % 18 : Nat) : Int) + 1
+    let first : Int := if pick s 3 % 2 == 0 then -1000 else day - ((pick s 4 % 18 : Nat) : Int)
     let rows := rowsOf s first true
     let kind := pick s 5 % 3
     let opening := amountOf s 6

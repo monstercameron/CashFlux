@@ -339,7 +339,7 @@ func TestTheWaysOutKeepTheDaysOfTheStatement(t *testing.T) {
 	s.Press("button", "Next")
 	s.Press("button", "It does not add up")
 	s.WaitFor("the ways out on the same day", has(s, "Something in CashFlux is wrong, or there twice."))
-	leadsTo(t, s, "#look", "/transactions?account=checking&to=2026-03-10")
+	leadsTo(t, s, "#look", "/transactions?account=checking&from=2026-03-01&to=2026-03-10")
 }
 
 // For an earlier day the form said how far the amount was from what CashFlux had, and showed only what it has today.

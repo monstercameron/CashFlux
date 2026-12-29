@@ -308,7 +308,7 @@ func (s service) FinishReconciliation(ctx context.Context, accountID string, fin
 // adjustments so they stay on the account and belong to the statement like one from
 // AdjustToStatement.
 func keepCheckpoints(tx *kernel.Tx, account domain.Account, transactions []domain.Transaction, day time.Time) error {
-	prevThrough, hasPrev := reconcile.Through(account.Reconciliations)
+	prevThrough, hasPrev := reconcile.ThroughOnOrBefore(account.Reconciliations, day.AddDate(0, 0, -1))
 	for _, cp := range provisional.Through(account, transactions, day) {
 		if _, err := kernel.Delete(tx, kernel.Transactions, cp.ID); err != nil {
 			return err

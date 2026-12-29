@@ -442,10 +442,11 @@ func (s *Statement) check(account domain.Account, today time.Time) error {
 	return problems.Err()
 }
 
-// period adds up everything recorded since the last reconciliation on or before day.
+// period adds up everything recorded since the last reconciliation strictly before day,
+// so matching a day again never starts the period after day.
 func period(account domain.Account, rows []domain.Transaction, day time.Time) StatementPeriod {
 	var first time.Time
-	if through, ok := reconcile.ThroughOnOrBefore(account.Reconciliations, day); ok {
+	if through, ok := reconcile.ThroughOnOrBefore(account.Reconciliations, day.AddDate(0, 0, -1)); ok {
 		first = dateutil.CalendarDayUTC(through).AddDate(0, 0, 1)
 	}
 	line := worksheet.Build([]domain.Account{account}, rows, first, day.AddDate(0, 0, 1)).Lines[0]
