@@ -324,6 +324,7 @@ var sourceTests = map[string]string{
 	"./internal/kernelread/dues":   "TestOnlyTheListReadsStoredItems",
 	"./internal/mainmoney":         "TestEveryAmountIsConvertedOrLeftOnPurpose",
 	"./internal/webui/pages/admin": "TestNoExampleServerForUsers",
+	"./internal/webui/wordcheck":   "TestTheKernelGivesEveryTextItsValues|TestThePagesGiveEveryTextItsValues",
 }
 
 // affected returns what a commit since -since can break: the packages it changed and those that import
