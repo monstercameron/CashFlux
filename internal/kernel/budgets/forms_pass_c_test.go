@@ -68,3 +68,18 @@ func TestAddBudgetWithDeletedCategoryFlagsOnlyCategories(t *testing.T) {
 		t.Errorf("problems = %+v, must not flag optional name when the category is gone", invalid.Problems)
 	}
 }
+
+func TestEditBudgetWithDeletedAlsoCategoryFlagsAlso(t *testing.T) {
+	_, api := household(t)
+	cur := form(t, api, "groceries-budget", date(3, 1))
+	draft := cur.Draft
+	draft.CategoryIDs = append(draft.CategoryIDs, "gone-also")
+	_, err := api.Edit(t.Context(), budgets.Edit{Draft: draft, Stamp: cur.Stamp})
+	var invalid *kernel.InvalidError
+	if !errors.As(err, &invalid) {
+		t.Fatalf("Edit with gone also category err = %v, want *kernel.InvalidError", err)
+	}
+	if len(invalid.Problems) != 1 || invalid.Problems[0].Field != "also" || invalid.Problems[0].Code != budgets.ProblemCategory {
+		t.Errorf("problems = %+v, want [{Field:also Code:ProblemCategory}]", invalid.Problems)
+	}
+}

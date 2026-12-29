@@ -203,6 +203,7 @@ func setOwner(tx *kernel.Tx, problems *kernel.Problems, b *domain.Budget, owner 
 func (in saved) setCounted(problems *kernel.Problems, b *domain.Budget, d Draft, before domain.Budget) (*domain.Category, bool) {
 	var create *domain.Category
 	ids := slices.Clone(d.CategoryIDs)
+	fromNew := false
 	if name := strings.TrimSpace(d.NewCategory); name != "" {
 		found, ok := existingCategory(in.categories, name)
 		if !ok {
@@ -210,6 +211,7 @@ func (in saved) setCounted(problems *kernel.Problems, b *domain.Budget, d Draft,
 			create = &found
 		}
 		ids = append([]string{found.ID}, ids...)
+		fromNew = true
 	}
 	var counted []string
 	var bad bool
@@ -223,7 +225,11 @@ func (in saved) setCounted(problems *kernel.Problems, b *domain.Budget, d Draft,
 		}
 		i := slices.IndexFunc(in.categories, func(c domain.Category) bool { return c.ID == id })
 		if i < 0 || !d.Saving && in.categories[i].Kind != domain.KindExpense {
-			problems.Add("categories", ProblemCategory)
+			field := "categories"
+			if fromNew || len(counted) > 1 {
+				field = "also"
+			}
+			problems.Add(field, ProblemCategory)
 			bad = true
 			break
 		}
