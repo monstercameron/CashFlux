@@ -42,6 +42,7 @@ var copyForms = i18n.Catalog{
 		"web.filter.name":            "Name",
 		"web.filter.forget":          "Forget this view",
 		"web.filter.saved":           "View saved",
+		"web.filter.replaced":        "View {name} replaced",
 		"web.filter.forgotten":       "View forgotten",
 
 		"web.member":              "Whose",

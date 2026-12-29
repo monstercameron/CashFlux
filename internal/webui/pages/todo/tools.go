@@ -97,7 +97,15 @@ func (p *todo) saved(ctx context.Context) *design.ViewsOpts {
 		},
 		Save: func(name string) {
 			view := p.look(rx.Untracked()).view()
-			change("web.todo.view.saved", func(ctx context.Context) (kernel.Receipt, error) { return p.area.SaveView(ctx, name, view) })
+			trimmed := strings.TrimSpace(name)
+			done := kit.Lit(i18n.T(ctx, "web.todo.view.saved"))
+			for _, other := range p.data.Peek().SavedViews {
+				if strings.EqualFold(strings.TrimSpace(other.Name), trimmed) {
+					done = kit.Lit(i18n.T(ctx, "web.filter.replaced", i18n.Str("name", trimmed)))
+					break
+				}
+			}
+			p.do.Run(design.RunOpts{Done: done, Do: func(ctx context.Context) (kernel.Receipt, error) { return p.area.SaveView(ctx, name, view) }})
 		},
 		Forget: func(name string) {
 			change("web.todo.view.forgotten", func(ctx context.Context) (kernel.Receipt, error) { return p.area.RemoveView(ctx, name) })

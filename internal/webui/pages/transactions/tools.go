@@ -4,6 +4,7 @@ package transactions
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/a11y"
@@ -213,7 +214,15 @@ func (p *ledger) saved(ctx context.Context) *design.ViewsOpts {
 		Choose: func(name string) { p.show(words(named(name).View)) },
 		Save: func(name string) {
 			view, id := p.view(), kernel.NewID()
-			p.run(ctx, "web.filter.saved", func(ctx context.Context) (kernel.Receipt, error) { return p.area.SaveView(ctx, id, name, view) })
+			trimmed := strings.TrimSpace(name)
+			done := kit.Lit(i18n.T(ctx, "web.filter.saved"))
+			for _, other := range p.data.Peek().Views {
+				if strings.EqualFold(strings.TrimSpace(other.Name), trimmed) {
+					done = kit.Lit(i18n.T(ctx, "web.filter.replaced", i18n.Str("name", trimmed)))
+					break
+				}
+			}
+			p.do.Run(design.RunOpts{Done: done, Do: func(ctx context.Context) (kernel.Receipt, error) { return p.area.SaveView(ctx, id, name, view) }})
 		},
 		Forget: func(name string) {
 			id := named(name).ID

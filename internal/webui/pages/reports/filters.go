@@ -4,8 +4,10 @@ package reports
 
 import (
 	"context"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -93,7 +95,15 @@ func (r *report) views(page rx.Getter[reports.Page]) *design.ViewsOpts {
 		Save: func(name string) {
 			view := r.asked(rx.Untracked()).view()
 			view.Time = page(rx.Untracked()).Span.Time
-			r.change.Run(design.RunOpts{Done: kit.Msg("web.reports.saved"), Do: func(ctx context.Context) (kernel.Receipt, error) {
+			trimmed := strings.TrimSpace(name)
+			done := kit.Msg("web.reports.saved")
+			for _, other := range page(rx.Untracked()).Views {
+				if strings.EqualFold(strings.TrimSpace(other.Name), trimmed) {
+					done = kit.Msg("web.filter.replaced", i18n.Str("name", trimmed))
+					break
+				}
+			}
+			r.change.Run(design.RunOpts{Done: done, Do: func(ctx context.Context) (kernel.Receipt, error) {
 				return r.area.SaveView(ctx, kernel.NewID(), name, view)
 			}})
 		},

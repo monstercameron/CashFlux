@@ -91,3 +91,19 @@ func TestPinnedViewsDeferredUntilSavedViewActive(t *testing.T) {
 		t.Fatalf("PinnedViews not called when saved view is active")
 	}
 }
+
+func TestSavingAViewUnderATakenName(t *testing.T) {
+	app := household(t)
+	s := real(t, app, "/transactions?open=filters&q=corner")
+	s.Press("button", "Save this view")
+	s.Fill("Name", "Groceries")
+	s.Press("button", "Save")
+	s.WaitFor("saved toast", has(s, "View saved"))
+
+	s.Field("Kind").Change("out")
+	s.WaitFor("save button returns", has(s, "Save this view"))
+	s.Press("button", "Save this view")
+	s.Fill("Name", "groceries")
+	s.Press("button", "Save")
+	s.WaitFor("replaced toast", has(s, "View groceries replaced"))
+}

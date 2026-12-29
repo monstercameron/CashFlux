@@ -82,6 +82,13 @@ func TestSavedViews(t *testing.T) {
 	s.WaitFor("the message", has(s, "View forgotten"))
 	s.Press("button", "Undo")
 	s.WaitFor("the view to return", has(s, "Forget this view"))
+
+	s.Field("Priority").Change("low")
+	s.WaitFor("save button returns", has(s, "Save this view"))
+	s.Press("button", "Save this view")
+	s.Fill("Name", "what matters")
+	s.Press("button", "Save")
+	s.WaitFor("the replaced message", has(s, "View what matters replaced"))
 }
 
 func TestAddWhatWasSearched(t *testing.T) {

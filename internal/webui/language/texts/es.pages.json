@@ -3539,6 +3539,7 @@
 		"web.filter.order": "Desde no puede ser mayor que Hasta.",
 		"web.filter.save": "Guardar esta vista",
 		"web.filter.saved": "Vista guardada",
+		"web.filter.replaced": "Vista {name} reemplazada",
 		"web.filter.searched": "«{text}»",
 		"web.filter.to": "Hasta",
 		"web.filter.views": "Vistas guardadas",

@@ -338,6 +338,12 @@ func TestSavedReports(t *testing.T) {
 		p, err := reports.New(app.Kernel).Page(t.Context(), reports.View{Time: reports.Time{Kind: reports.Months, Months: 6}, MemberIDs: []string{"ben"}})
 		return err == nil && p.ActiveViewID != "" && len(p.Views) == 1
 	})
+	s.Field("Person").Change("nora")
+	s.WaitFor("save button returns", func() bool { return strings.Contains(s.Text(), "Save this view") })
+	s.Press("button", "Save this view")
+	s.Fill("Name", "what ben spends")
+	s.Press("button", "Save")
+	s.WaitFor("replaced toast", func() bool { return strings.Contains(s.Text(), "View what ben spends replaced") })
 }
 
 func TestReportsFeesLineNoUnfilteredLinkAndUnknownMemberNoEmptyChip(t *testing.T) {
