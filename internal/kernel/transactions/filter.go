@@ -145,7 +145,7 @@ func (b *books) filterOf(view View) (*filter, error) {
 	}
 	if view.BudgetID != "" {
 		var err error
-		if f.budget, err = b.budgetScope(view.BudgetID, f.days); err != nil {
+		if f.budget, err = b.budgetScope(view.BudgetID, days{}); err != nil {
 			return nil, err
 		}
 	}
@@ -464,7 +464,7 @@ type budgetScope struct {
 	rows     map[string]bool
 }
 
-// budgetScope returns nil when the budget is gone, so that the view is about everything.
+// budgetScope returns an empty scope when the budget is gone, so that nothing matches.
 func (b *books) budgetScope(id string, within days) (*budgetScope, error) {
 	budget, ok, err := kernel.Get(b.r, kernel.Budgets, id)
 	if err != nil {
