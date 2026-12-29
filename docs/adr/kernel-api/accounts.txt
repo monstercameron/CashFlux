@@ -696,6 +696,8 @@ Countedint
 MostlyOldbool
 // Unknown are the names of the accounts whose balance cannot be worked out.
 Unknown[]string
+// HasThings is set when a house or a vehicle is part of Owned. It is worth something, and no account holds it.
+HasThingsbool
 // IncludesShared is set when a member filter is active and at least one shared account is
 // counted in the opening figure.
 IncludesSharedbool

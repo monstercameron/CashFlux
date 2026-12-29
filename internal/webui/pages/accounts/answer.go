@@ -72,7 +72,11 @@ func standing(ctx context.Context, s sheet) (answer []design.Sentence, missing [
 		say("cash", figure("cash", o.Cash))
 		return answer, o.Cash.Missing
 	case accounts.OnlyOwned:
-		say("owned", figure("amount", o.Owned))
+		key := "owned"
+		if o.HasThings { // a house is worth something, and no account holds it
+			key = "worth"
+		}
+		say(key, figure("amount", o.Owned))
 		return answer, o.Owned.Missing
 	case accounts.OnlyOwed:
 		say("owed", figure("amount", o.Owed))

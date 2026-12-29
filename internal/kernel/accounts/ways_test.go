@@ -59,3 +59,25 @@ func TestOnlyAWayWithTwoGroupsIsOffered(t *testing.T) {
 		})
 	}
 }
+
+// Nobody holds a house: the sum with one in it is what people own.
+func TestThePageKnowsWhenAHouseIsInTheSum(t *testing.T) {
+	left := asset("left", "Left out", domain.TypeProperty)
+	left.ExcludeFromNetWorth = true
+	for name, tt := range map[string]struct {
+		add  domain.Account
+		want bool
+	}{
+		"a fund":                 {asset("more", "More", domain.TypeInvestment), false},
+		"a house":                {asset("more", "House", domain.TypeProperty), true},
+		"a car":                  {asset("more", "Car", domain.TypeVehicle), true},
+		"a house left out":       {left, false},
+		"a house without a rate": {in("ISK", asset("more", "House", domain.TypeProperty), 5), false},
+	} {
+		f := kerneltest.New(t)
+		kerneltest.Seed(t, f, kernel.Accounts, asset("fund", "Fund", domain.TypeInvestment), tt.add)
+		if got := page(t, accounts.New(f.Kernel), accounts.View{}).Opening; got.Case != accounts.OnlyOwned || got.HasThings != tt.want {
+			t.Errorf("%s: %+v, want %v", name, got, tt.want)
+		}
+	}
+}

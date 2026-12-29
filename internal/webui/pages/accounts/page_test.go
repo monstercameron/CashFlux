@@ -151,7 +151,7 @@ func TestAnswer(t *testing.T) {
 		{"one is old", "/accounts", []domain.Account{checking(), sapphire(), savings()}, "1 of 3 balances needs confirming."},
 		{"all are old", "/accounts", []domain.Account{savings()}, "You have $9,310 in cash and savings. The balance needs confirming, so the real amount may be different."},
 		{"overdrawn", "/accounts", []domain.Account{overdrawn}, "Everyday Checking is overdrawn by $85."},
-		{"only property", "/accounts", []domain.Account{house}, "Your accounts hold $350,000."},
+		{"only property", "/accounts", []domain.Account{house}, "What you own comes to $350,000."},
 		{"only debts", "/accounts", []domain.Account{sapphire()}, "You owe $612.40."},
 		{"one member", "/accounts?member=ana", []domain.Account{mine, theirs}, "Ana has $2,431.18 in cash and savings."},
 		{"overdrawn, cash of one member", "/accounts?member=ana", []domain.Account{mineOverdrawn, mine, theirs},

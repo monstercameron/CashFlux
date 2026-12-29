@@ -109,6 +109,8 @@ type Opening struct {
 	MostlyOld bool
 	// Unknown are the names of the accounts whose balance cannot be worked out.
 	Unknown []string
+	// HasThings is set when a house or a vehicle is part of Owned. It is worth something, and no account holds it.
+	HasThings bool
 	// IncludesShared is set when a member filter is active and at least one shared account is
 	// counted in the opening figure.
 	IncludesShared bool

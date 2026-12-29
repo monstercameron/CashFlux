@@ -380,6 +380,7 @@ func (b *books) opening(inUse []domain.Account, concerns []Concern, forMember bo
 		if mine, _ := balancesheet.SideOf(account, amount.Amount); mine {
 			owned = append(owned, amount)
 			ownedShared = ownedShared || shared
+			out.HasThings = out.HasThings || accountkind.Of(account, b.today) == accountkind.Property && b.anyRate(tally{amount})
 			if accountkind.Spendable(account, amount.Amount, b.today) {
 				cash = append(cash, amount)
 				cashShared = cashShared || shared
