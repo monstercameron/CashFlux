@@ -227,6 +227,14 @@ func TestElsewhereRowLinksToTransactions(t *testing.T) {
 	}
 }
 
+func TestMissingRateNotRepeatedInSpendingHeading(t *testing.T) {
+	s := open(t, page.Example(), "/categories")
+	s.WaitFor("both lists", has(s, "Spending", "Without CHF"))
+	if strings.Contains(s.Text(), "Without CHF, which has no exchange rate") {
+		t.Errorf("Spending heading repeats the missing-rate explanation: %q", s.Text())
+	}
+}
+
 // The bar has a part for each subcategory, and the row says the share in words.
 func TestShares(t *testing.T) {
 	f := examples()

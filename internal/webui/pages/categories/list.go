@@ -45,6 +45,7 @@ func (p *page) side(ctx context.Context, now rx.Getter[categories.Page], kind ca
 	title := kit.Msg("web.categories." + string(kind))
 	return design.Rows(ctx, design.RowsOpts{
 		Label: title, OnFold: p.fold,
+		MissingSaid: func(t *rx.Track) bool { return len(now(t).Missing) > 0 },
 		Groups: func(t *rx.Track) []design.Group {
 			page, side := now(t), of(t)
 			shows := showing{canEdit: page.CanEdit, all: p.loadedSearch.Get(t) != "", unfolded: p.unfolded(t)}
