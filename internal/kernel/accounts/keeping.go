@@ -35,10 +35,24 @@ func turns(prior, next domain.Account) (currency, sign, tax bool) {
 		(prior.Type == domain.TypeRetirement) != (next.Type == domain.TypeRetirement)
 }
 
+// currencyCode reports whether code is a usable 3-letter uppercase currency code (matching validate).
+// Damaged records with blank or non-code currencies may still be repaired in place.
+func currencyCode(code string) bool {
+	if len(code) != 3 {
+		return false
+	}
+	for _, r := range code {
+		if r < 'A' || r > 'Z' {
+			return false
+		}
+	}
+	return true
+}
+
 // fixed returns which of that the records of the account do not let change.
 func fixed(prior, next domain.Account, recorded accountedit.Holders) (out []kernel.Problem) {
 	currency, sign, tax := turns(prior, next)
-	if currency && prior.Currency != "" && recorded.Hold(next.ID) {
+	if currency && currencyCode(prior.Currency) && recorded.Hold(next.ID) {
 		out = append(out, kernel.Problem{Field: string(accountedit.FieldCurrency), Code: ProblemCurrencyFixed})
 	}
 	if sign && recorded.Booked(next.ID) {

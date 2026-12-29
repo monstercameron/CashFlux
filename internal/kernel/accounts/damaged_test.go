@@ -231,25 +231,31 @@ func applyRandomDamage(t *testing.T, f *kerneltest.Fixture, kind int) (integrity
 	return "", false
 }
 
-// A damaged account with no stored currency (Currency == "") that still has transactions must be
-// repairable through Edit account instead of locking CurrencyFixed and returning ProblemCurrencyFixed.
+// A damaged account with a blank or unusable stored currency ("", "$$$", "US", "DOLLARS") that
+// still has transactions must be repairable through Edit account instead of locking CurrencyFixed
+// and returning ProblemCurrencyFixed.
 func TestADamagedBlankCurrencyCanBeRepaired(t *testing.T) {
-	f, api := household(t)
-	account := record(t, f, kernel.Accounts, "checking")
-	account.Currency = ""
-	kerneltest.Seed(t, f, kernel.Accounts, account)
+	for _, bad := range []string{"", "$$$", "US", "DOLLARS"} {
+		t.Run("currency_"+bad, func(t *testing.T) {
+			f, api := household(t)
+			account := record(t, f, kernel.Accounts, "checking")
+			account.Currency = bad
+			account.OpeningBalance.Currency = bad
+			kerneltest.Seed(t, f, kernel.Accounts, account)
 
-	form := canOpen(t, api, "checking")
-	if form.CurrencyFixed {
-		t.Fatal("Form marked CurrencyFixed=true on an account whose stored currency is empty")
+			form := canOpen(t, api, "checking")
+			if form.CurrencyFixed {
+				t.Fatalf("Form marked CurrencyFixed=true on an account whose stored currency is %q", bad)
+			}
+			if _, err := api.Edit(t.Context(), form.Edit); err != nil {
+				t.Fatalf("Edit could not repair currency %q: %v", bad, err)
+			}
+			if got := record(t, f, kernel.Accounts, "checking").Currency; got != "USD" {
+				t.Fatalf("repaired currency from %q = %q, want USD", bad, got)
+			}
+			canWork(t, api, "checking")
+		})
 	}
-	if _, err := api.Edit(t.Context(), form.Edit); err != nil {
-		t.Fatalf("Edit could not repair blank currency: %v", err)
-	}
-	if got := record(t, f, kernel.Accounts, "checking").Currency; got != "USD" {
-		t.Fatalf("repaired currency = %q, want USD", got)
-	}
-	canWork(t, api, "checking")
 }
 
 // A damaged backup containing mistyped extreme dates such as year 0000 or 9999 must not blow up

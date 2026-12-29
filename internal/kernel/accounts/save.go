@@ -208,6 +208,15 @@ func (d Draft) build(r kernel.Reader, base domain.Account) (domain.Account, kern
 	if d.Start != nil {
 		d.Details.Opening = money.Money{} // Start takes its place, also when damage left one that nothing can use
 	}
+	if !currencyCode(base.Currency) && currencyCode(strings.ToUpper(strings.TrimSpace(d.Currency))) {
+		code := strings.ToUpper(strings.TrimSpace(d.Currency))
+		if !currencyCode(base.OpeningBalance.Currency) {
+			base.OpeningBalance.Currency = code
+		}
+		if !currencyCode(d.Opening.Currency) {
+			d.Opening.Currency = code
+		}
+	}
 	account, issues := d.Details.Account(base, ids)
 	for _, issue := range issues {
 		if issue.Field == accountedit.FieldAPR {

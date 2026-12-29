@@ -185,14 +185,22 @@ func form(r kernel.Reader, accountID string, canEdit bool, today time.Time) (For
 			}
 			out.NextRate, out.RateBegins = &rate, next.From
 		}
-		if out.Currency == "" {
+		if !currencyCode(out.Currency) {
 			out.Currency = base
+			out.Opening.Currency = base
+			out.Opened.Amount.Currency = base
+			if out.CreditLimit.Currency != "" {
+				out.CreditLimit.Currency = base
+			}
+			if out.MinPayment.Currency != "" {
+				out.MinPayment.Currency = base
+			}
 		}
 		recorded, err := holders(r, today)
 		if err != nil {
 			return Form{}, err
 		}
-		out.CurrencyFixed, out.KindFixed = account.Currency != "" && recorded.Hold(accountID), recorded.Booked(accountID)
+		out.CurrencyFixed, out.KindFixed = currencyCode(account.Currency) && recorded.Hold(accountID), recorded.Booked(accountID)
 		out.PastInterest = repay.PastInterestOf(account, recorded.Transactions)
 	}
 	out.Types = typeChoices(out.Draft, out.KindFixed)
