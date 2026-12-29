@@ -1763,6 +1763,7 @@
 		"web.budgets.empty.startsTitle": "Tus presupuestos empiezan {day}",
 		"web.budgets.empty.text": "Un presupuesto dice cuánto quieres gastar, por ejemplo en comida cada mes.",
 		"web.budgets.empty.title": "Decide adónde va tu dinero",
+		"web.budgets.empty.viewer": "Todavía no hay presupuestos.",
 		"web.budgets.every.biweekly": "Cada dos semanas",
 		"web.budgets.every.quarterly": "Cada trimestre",
 		"web.budgets.every.semimonthly": "Dos veces al mes",
@@ -1810,7 +1811,7 @@
 		"web.budgets.form.group.whose": "De quién",
 		"web.budgets.form.in": "Contarlo en",
 		"web.budgets.form.inOf": "{budget}, {owner}",
-		"web.budgets.form.joined": "{budget} ya lo cuenta",
+		"web.budgets.form.addTo": "Añadir a {budget}",
 		"web.budgets.form.joins": "{budget} contará también {category}, incluso en periodos anteriores. Su importe no cambia.",
 		"web.budgets.form.method": "Método",
 		"web.budgets.form.methodSame": "Igual que el hogar",
@@ -1884,7 +1885,7 @@
 		"web.budgets.move.always": "Este periodo y todos los siguientes",
 		"web.budgets.move.amount": "Importe",
 		"web.budgets.move.borrows": "El próximo periodo empieza con {amount} menos.",
-		"web.budgets.move.borrowsShort": "El periodo siguiente empieza con {amount} menos. Aún faltan {short}.",
+		"web.budgets.move.borrowsShort": "El próximo periodo empieza con {amount} menos. Aún faltan {short}.",
 		"web.budgets.move.covered": "Todo cubierto. Se mueven {amount} ahora.",
 		"web.budgets.move.done": "Dinero movido",
 		"web.budgets.move.for": "Para",
@@ -1996,7 +1997,7 @@
 		"web.budgets.open.pausedNow": "Objetivo en pausa",
 		"web.budgets.open.targetPassed": "{day} (ya pasó)",
 		"web.budgets.open.perDay": "Son {amount} al día hasta {day}.",
-		"web.budgets.open.perDay.bills": "Después de las facturas son {amount} al día hasta {day}.",
+		"web.budgets.open.perDay.bills": "Descontando las facturas, son {amount} al día hasta {day}.",
 		"web.budgets.open.raised": "Añadido en este periodo",
 		"web.budgets.open.reading": "{reading}.",
 		"web.budgets.open.release": "Bajar a lo que se gastó",
@@ -2057,7 +2058,7 @@
 		"web.budgets.plan.setIncome": "Indicar tus ingresos",
 		"web.budgets.plan.title": "Tu plan",
 		"web.budgets.plan.tooMuch": "Por encima de tus ingresos",
-		"web.budgets.row.bills": "{amount} quedan para facturas",
+		"web.budgets.row.bills": "Quedan {amount} para facturas",
 		"web.budgets.row.billsShort": "Faltan {amount} para facturas",
 		"web.budgets.row.ended": "Sobran {amount}",
 		"web.budgets.row.left": "Quedan {amount}",
@@ -2129,8 +2130,6 @@
 		"web.budgets.year.missing": "Lo que esperan facturas y metas no incluye los importes en {currencies}, que no tienen tipo de cambio.",
 		"web.budgets.year.month": "Mes",
 		"web.budgets.year.reports": "Ver los gastos por categoría",
-		"web.budgets.year.rest.less": "Cada mes está redondeado. En todo el año faltan así {amount}, que el total sí incluye.",
-		"web.budgets.year.rest.more": "Cada mes está redondeado. En todo el año sobran así {amount}, que el total no incluye.",
 		"web.budgets.year.title": "Presupuestos en {year}",
 		"web.budgets.year.total": "Todos los presupuestos",
 		"web.budgets.year.view": "Mostrar",
@@ -10131,8 +10130,8 @@
 			"other": "Los {count} movimientos"
 		},
 		"web.budgets.open.days": {
-			"one": "{reading}, queda {count} día.",
-			"other": "{reading}, quedan {count} días."
+			"one": "{reading}, con {count} día por delante.",
+			"other": "{reading}, con {count} días por delante."
 		},
 		"web.budgets.open.tasks": {
 			"one": "{count} pendiente abierto",

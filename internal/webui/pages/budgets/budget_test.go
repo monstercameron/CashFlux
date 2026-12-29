@@ -113,8 +113,8 @@ func TestCountItInABudgetThatExists(t *testing.T) {
 	if strings.Contains(s.Text(), "What is it for?") {
 		t.Error("the fields of a new budget are still there")
 	}
-	inDrawer(s, "Add budget")
-	s.WaitFor("the message", has(s, "Food counts it now"))
+	inDrawer(s, "Add to Food")
+	s.WaitFor("the message", has(s, "Changes saved"))
 	food := func() budgets.Line {
 		lines := current(t, api).Budgets
 		return lines[slices.IndexFunc(lines, func(line budgets.Line) bool { return line.ID == "food" })]

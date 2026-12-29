@@ -84,7 +84,7 @@ func TestRightsFollowThePersonBothWays(t *testing.T) {
 
 		app.Identity.Become(domain.RoleViewer)
 		app.Tell(t.Context(), "household.use")
-		s.WaitFor("viewer note appears", has(s, "You can look at this page, but not change it."))
+		s.WaitFor("viewer note appears", has(s, "You can look at this page, but not change it.", "There are no budgets yet."))
 		if strings.Contains(s.Text(), "Add budget") {
 			t.Errorf("viewer still sees Add budget on empty household: %s", s.Text())
 		}

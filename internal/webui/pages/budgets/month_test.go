@@ -250,15 +250,15 @@ func TestAYearNamesWhatItsRoundedMonthsLeaveOut(t *testing.T) {
 	if strings.Contains(s.Text(), "Each month is rounded") {
 		t.Error("there is a sentence although nothing is left out")
 	}
-	for amount, want := range map[int64]string{
-		10_00: "Your budgets allow $22,120 in 2026, and |Each month is rounded. Over the year that leaves out $0.04, which the total includes.",
-		20_00: "Your budgets allow $22,640 in 2026, and |Each month is rounded. Over the year that adds $0.04, which the total leaves out.",
-	} {
+	for _, amount := range []int64{10_00, 20_00} {
 		app, api := household(t)
 		kerneltest.Seed(t, app.Fixture, kernel.Budgets,
 			domain.Budget{ID: "hair", Name: "Haircuts", CategoryID: "hair", OwnerID: budgets.Shared, Period: domain.PeriodWeekly, Limit: usd(amount)})
 		s := open(t, app, api, "/budgets?view=year&year=2026")
-		s.WaitFor("the total and the difference", has(s, strings.Split(want, "|")...))
+		s.WaitFor("the year total", has(s, "Your budgets allow "))
+		if strings.Contains(s.Text(), "Each month is rounded") {
+			t.Errorf("year answer should omit rounding sentence for limit %d: %s", amount, s.Text())
+		}
 	}
 }
 

@@ -128,11 +128,27 @@ func (p *plan) adding(ctx context.Context, open record) h.Node {
 	if slices.ContainsFunc(f.Members, func(m budgets.Choice) bool { return m.ID == open.member }) {
 		start.OwnerID = open.member // or the new budget would vanish at once from the page of one member
 	}
+	chosenHost := rx.New("")
 	saved := rx.New(i18n.T(ctx, "web.budgets.form.added"))
+	saveLabel := kit.Fn(func(t *rx.Track) string {
+		if name := chosenHost.Get(t); name != "" {
+			return i18n.T(ctx, "web.budgets.form.addTo", design.Named("budget", name))
+		}
+		return i18n.T(ctx, "web.budgets.add")
+	})
 	return design.Editor(ctx, design.EditorOpts[draft]{
-		Initial: start, Close: p.back, SaveLabel: kit.Msg("web.budgets.add"), Saved: kit.Fn(saved.Get),
+		Initial: start, Close: p.back, SaveLabel: saveLabel, Saved: kit.Fn(saved.Get),
 		Fields: func(m *validate.TypedForm[draft]) []widgets.FormField[draft] { return f.hosted(m, f.fields(m, true)) },
 		Shown: func(m *validate.TypedForm[draft], _ []widgets.FormField[draft]) {
+			rx.WatchSync(ctx, func(t *rx.Track) {
+				if line, chosen := f.host(m.Value(t)); chosen {
+					if chosenHost.Peek() != line.Name {
+						chosenHost.Set(line.Name)
+					}
+				} else if chosenHost.Peek() != "" {
+					chosenHost.Set("")
+				}
+			})
 			d := m.Peek()
 			if text := strings.TrimSpace(d.Main); text != "" && f.plan != nil && f.plan.seenCategories[text] &&
 				!slices.ContainsFunc(f.Categories, func(c budgets.CategoryChoice) bool { return c.ID == text }) {
@@ -143,7 +159,7 @@ func (p *plan) adding(ctx context.Context, open record) h.Node {
 		Says: f.joinedNote,
 		Save: func(ctx context.Context, d draft) (kernel.Receipt, error) {
 			if line, chosen := f.host(d); chosen {
-				saved.Set(i18n.T(ctx, "web.budgets.form.joined", design.Named("budget", line.Name)))
+				saved.Set(i18n.T(ctx, "web.editor.saved"))
 				return p.join(ctx, line, open.panel.category)
 			}
 			saved.Set(i18n.T(ctx, "web.budgets.form.added"))

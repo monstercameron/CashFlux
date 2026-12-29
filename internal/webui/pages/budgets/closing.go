@@ -37,7 +37,7 @@ func (p *plan) closing(ctx context.Context) h.Node {
 		if !total.Amount.IsPositive() && total.Complete() {
 			return ""
 		}
-		note := i18n.T(ctx, "web.budgets.close.by", i18n.Str("amount", design.AmountText(total.Amount)))
+		note := design.AmountText(total.Amount)
 		if !total.Complete() {
 			note += ". " + i18n.T(ctx, "web.budgets.answer.partial", i18n.Str("currencies", design.Listed(ctx, total.Missing)))
 		}

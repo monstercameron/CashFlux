@@ -94,6 +94,8 @@ func (p *plan) empty(ctx context.Context, now rx.Getter[budgets.Page]) h.Node {
 		o := widgets.EmptyOpts{HeadingLevel: 2, Title: kit.Msg("web.budgets.empty.title"), Text: kit.Msg("web.budgets.empty.text")}
 		if canEdit {
 			o.Actions = []widgets.Action{{ID: "add-first", Label: kit.Msg("web.budgets.add"), Variant: kit.Primary, OnClick: func() { p.open(panel{verb: openVerb, id: design.OpenNew}) }}}
+		} else {
+			o.Title, o.Text = kit.Msg("web.budgets.empty.viewer"), kit.Text{}
 		}
 		return design.EmptyState(ctx, o)
 	})

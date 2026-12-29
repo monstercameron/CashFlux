@@ -140,8 +140,6 @@ var monthCopy = i18n.Catalog{
 		"web.budgets.year.year":      "Year",
 		"web.budgets.year.title":     "Budgets in {year}",
 		"web.budgets.year.answer":    "Your budgets allow {planned} in {year}, and {spent} is spent.",
-		"web.budgets.year.rest.less": "Each month is rounded. Over the year that leaves out {amount}, which the total includes.",
-		"web.budgets.year.rest.more": "Each month is rounded. Over the year that adds {amount}, which the total leaves out.",
 		"web.budgets.year.left":      "That leaves out {budgets}, for want of an exchange rate.",
 		"web.budgets.year.missing":   "What bills and goals expect leaves out amounts in {currencies}, which have no exchange rate.",
 		"web.budgets.year.total":     "All budgets",

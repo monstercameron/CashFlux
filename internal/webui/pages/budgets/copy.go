@@ -26,6 +26,7 @@ var pageCopy = i18n.Catalog{
 		"web.budgets.empty.started":     "Budgets started now",
 		"web.budgets.empty.startsText":  "Open {month} to see them, or start them now.",
 		"web.budgets.empty.startsTitle": "Your budgets start on {day}",
+		"web.budgets.empty.viewer":      "There are no budgets yet.",
 		"web.budgets.everyone":          "Show everyone",
 		"web.budgets.add":               "Add budget",
 		"web.budgets.budget":            "Budget",
