@@ -46,6 +46,9 @@ func (s service) Remove(ctx context.Context, accountID string) (kernel.Receipt, 
 			problems.Add("", ProblemHasSales)
 			return problems.Err()
 		}
+		if err := tellWhatGoes(tx, accountID); err != nil {
+			return err
+		}
 		if err := Forget(tx, accountID); err != nil {
 			return err
 		}

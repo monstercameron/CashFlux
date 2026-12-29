@@ -22,9 +22,13 @@ const MaxDocumentBytes
 const NoAccounts
 const NoRate
 const NoRates
+const NoticeAsideGone
+const NoticeAsidesGone
 const NoticeDebtUnfiled
 const NoticeDebtsUnfiled
 const NoticeReopened
+const NoticeRepeatGone
+const NoticeRepeatsGone
 const OneOverdrawn
 const OnlyOwed
 const OnlyOwned

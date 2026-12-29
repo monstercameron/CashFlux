@@ -137,6 +137,41 @@ func TestRemoveLeavesNothingPointingAtTheAccount(t *testing.T) {
 	}
 }
 
+// Only "Account deleted" was said, although a bill does not remind any more and a goal has less than before.
+func TestRemoveSaysWhatElseIsGone(t *testing.T) {
+	rent, wage := domain.Recurring{ID: "rent", Label: "Rent", AccountID: "pot"}, domain.Recurring{ID: "wage", Label: "Wage", AccountID: "pot"}
+	aside := func(id, account string) domain.Goal {
+		return domain.Goal{ID: id, Name: id, TargetAmount: usd(900_00), Allocations: []domain.GoalAllocation{{AccountID: account, Amount: usd(400_00)}}}
+	}
+	for name, c := range map[string]struct {
+		repeats []domain.Recurring
+		goals   []domain.Goal
+		want    []kernel.Notice
+	}{
+		"nothing": {[]domain.Recurring{{ID: "other", Label: "Other", AccountID: "checking"}}, []domain.Goal{aside("Car", "savings")}, nil},
+		"one of each": {[]domain.Recurring{rent}, []domain.Goal{aside("Trip", "pot")}, []kernel.Notice{
+			{Code: accounts.NoticeRepeatGone}, {Code: accounts.NoticeAsideGone, Args: []any{usd(400_00), "Trip"}}}},
+		"several": {[]domain.Recurring{rent, wage}, []domain.Goal{aside("Boat", "pot"), aside("Trip", "pot")}, []kernel.Notice{
+			{Code: accounts.NoticeRepeatsGone, Args: []any{2}}, {Code: accounts.NoticeAsidesGone, Args: []any{2}}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, api := household(t)
+			pot := asset("pot", "Pot", domain.TypeSavings)
+			pot.OpeningBalance = usd(1_000_00)
+			kerneltest.Seed(t, f, kernel.Accounts, pot)
+			kerneltest.Seed(t, f, kernel.Recurring, c.repeats...)
+			kerneltest.Seed(t, f, kernel.Goals, c.goals...)
+			receipt, err := api.Remove(t.Context(), "pot")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(receipt.Notices, c.want) {
+				t.Errorf("it says %v, want %v", receipt.Notices, c.want)
+			}
+		})
+	}
+}
+
 func TestUndoingARemovalGivesTheLinksBack(t *testing.T) {
 	f, api := household(t)
 	seedReferences(t, f)
