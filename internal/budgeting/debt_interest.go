@@ -146,13 +146,13 @@ func (one billCounter) pay(recurrings []domain.Recurring, posted []domain.Transa
 				return nil, nil, err
 			}
 		}
-		versions := r.Versions()
+		versions, others := r.Versions(), withoutTransfers(posted, payments[r.ID])
 		for _, then := range billTimes(r, start, end) {
 			bill := countedBill{Recurring: then.bill, spread: then.spread}
 			bill.paid.start, bill.paid.end = then.start, then.end
-			fromFund := int64(0)
+			booked, fromFund := int64(0), int64(0) // by transfers of which nobody has to guess the bill
 			if r.EverSpread() {
-				bill.paid.byTransfer, fromFund, err = one.transfersOfSpread(fund, payments[r.ID], posted, then.start, then.end, code, rates)
+				booked, fromFund, err = one.transfersOfSpread(r, fund, payments[r.ID], posted, then.start, then.end, code, rates)
 				if err != nil {
 					return nil, nil, fmt.Errorf("transfer-paid smoothed recurring %q: %w", r.ID, err)
 				}
@@ -161,7 +161,10 @@ func (one billCounter) pay(recurrings []domain.Recurring, posted []domain.Transa
 				if _, err := then.bill.Amount.AbsChecked(); err != nil {
 					return nil, nil, fmt.Errorf("recurring %q magnitude: %w", r.ID, err)
 				}
-				if bill.paid, err = one.paidIn(then.bill, recurrings, posted, claimed, known, byID, then.start, then.end, code, rates); err != nil {
+				if bill.paid, err = one.paidIn(then.bill, recurrings, others, claimed, known, byID, then.start, then.end, code, rates); err != nil {
+					return nil, nil, err
+				}
+				if bill.paid.towards, err = money.Add(bill.paid.towards, booked); err != nil {
 					return nil, nil, err
 				}
 				if bill.paid.interest, err = interest.from(bill.paid.debt.id, bill.paid.towards, bill.paid.beyond); err != nil {
@@ -172,10 +175,10 @@ func (one billCounter) pay(recurrings []domain.Recurring, posted []domain.Transa
 					_, aside := versions.OwnerOf(r.ScheduledOn(day))
 					return aside
 				}
-			} else if bill.paid.byTransfer == 0 {
+			} else if booked == 0 {
 				continue
 			}
-			bill.paid.byTransfer = max(bill.paid.byTransfer-fromFund, 0)
+			bill.paid.byTransfer = max(bill.paid.byTransfer+booked-fromFund, 0)
 			out = append(out, bill)
 		}
 	}

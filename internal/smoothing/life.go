@@ -128,16 +128,16 @@ func (p part) in(start, end time.Time) (int64, error) {
 
 func daysBetween(from, to time.Time) int64 { return int64(to.Sub(from) / (24 * time.Hour)) }
 
-// Asked returns what the bill asked for on a due day that money was put aside for, and the bill as it was then. A payment
-// for such a day is spent only as far as it is more than that, and leaves the rest free when it is less.
-func (f Fund) Asked(on time.Time) (asked int64, bill domain.Recurring, ok bool, err error) {
+// Asked returns what the bill asked for on a due day, and whether money was put aside for it. A payment for such a day is
+// spent only as far as it is more than that, and leaves the rest free when it is less.
+func (f Fund) Asked(on time.Time) (asked int64, ok bool, err error) {
 	on = dateutil.CalendarDayUTC(on)
 	i, ok := f.versions.OwnerOf(on)
 	if !ok || f.versions[i].Steady && on.Before(dateutil.MonthStart(f.bill.CreatedAt)) {
-		return 0, f.bill, false, nil
+		return 0, false, nil
 	}
 	asked, err = f.worth(f.bill.AmountIn(f.versions[i], on))
-	return asked, f.bill.ForHistoryOn(on), true, err
+	return asked, true, err
 }
 
 // Has reports whether money was put aside for a due day.

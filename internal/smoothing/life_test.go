@@ -88,11 +88,11 @@ func (h *house) net(t *testing.T, start, end time.Time, counts func(domain.Recur
 		if p.on.Before(start) || !p.on.Before(end) {
 			continue
 		}
-		asked, was, _, err := f.Asked(due)
+		asked, _, err := f.Asked(due)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if counts == nil || counts(was) {
+		if counts == nil || counts(h.bill.ForHistoryOn(p.on)) {
 			sum += p.amount - asked
 		}
 	}

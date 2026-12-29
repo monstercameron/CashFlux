@@ -127,11 +127,12 @@ func (one billCounter) paidFromFund(r domain.Recurring, fund smoothing.Fund, pay
 	taken := map[time.Time]bool{}
 	for _, t := range payments {
 		taken[dateutil.CalendarDayUTC(t.due)] = true
-		asked, was, ok, err := fund.Asked(t.due)
+		asked, ok, err := fund.Asked(t.due)
 		if err != nil {
 			return 0, err
 		}
-		if !ok || !one.counts(was) {
+		was, counts := one.billOf(r, t)
+		if !ok || !counts {
 			continue
 		}
 		if t.IsTransfer() {
@@ -153,9 +154,8 @@ func (one billCounter) paidFromFund(r domain.Recurring, fund smoothing.Fund, pay
 		}
 	}
 	open := slices.DeleteFunc(fund.Due(start, end), func(due time.Time) bool {
-		_, was, _, _ := fund.Asked(due)
 		_, matched := known.Matched.ByDue[billmatch.Key(r.ID, due)]
-		return matched || taken[due] || !one.counts(was)
+		return matched || taken[due] || !one.counts(r.ForHistoryOn(due))
 	})
 	if len(open) == 0 {
 		return total, nil
@@ -167,7 +167,7 @@ func (one billCounter) paidFromFund(r domain.Recurring, fund smoothing.Fund, pay
 	for i, amount := range found[:min(len(found), len(open))] {
 		part, err := rates.Convert(amount, code)
 		if err == nil && (len(r.History) > 0 || !r.FirstDue.IsZero()) {
-			part.Amount, _, _, err = fund.Asked(open[i])
+			part.Amount, _, err = fund.Asked(open[i])
 		}
 		if err == nil {
 			total, err = money.Add(total, part.Amount)
@@ -188,6 +188,16 @@ func worthIn(t domain.Transaction, posted []domain.Transaction, code string, rat
 	return worth.Amount, err
 }
 
+// billOf returns a bill as it was when a budget counted it: on the day of a payment, or on the due day when that was
+// earlier. A due day that is still ahead says nothing, because the bill can change until then.
+func (one billCounter) billOf(r domain.Recurring, t spreadPayment) (domain.Recurring, bool) {
+	was := r.ForHistoryOn(t.Date)
+	if !one.counts(was) && t.due.Before(t.Date) {
+		was = r.ForHistoryOn(t.due)
+	}
+	return was, one.counts(was)
+}
+
 // spendsOn reports whether what the budget counts of a payment is, at least in part, in the category of the bill.
 func (one billCounter) spendsOn(r domain.Recurring, t domain.Transaction, categories []domain.Category) (bool, error) {
 	amount, ok, err := one.spends(t)
@@ -200,21 +210,32 @@ func (one billCounter) spendsOn(r domain.Recurring, t domain.Transaction, catego
 	return ok && err == nil && part.IsPositive(), err
 }
 
+// withoutTransfers returns the same list with nothing in the place of those payments that are transfers.
+func withoutTransfers(posted []domain.Transaction, payments []spreadPayment) []domain.Transaction {
+	if !slices.ContainsFunc(payments, func(p spreadPayment) bool { return p.IsTransfer() }) {
+		return posted
+	}
+	posted = slices.Clone(posted)
+	for i := range posted {
+		if posted[i].IsTransfer() && slices.ContainsFunc(payments, func(p spreadPayment) bool { return p.ID == posted[i].ID }) {
+			posted[i] = domain.Transaction{}
+		}
+	}
+	return posted
+}
+
 // transfersOfSpread adds up what transfers paid for a bill beyond what was put aside for the due days that they are for.
-func (one billCounter) transfersOfSpread(fund smoothing.Fund, payments []spreadPayment, posted []domain.Transaction, start, end time.Time, code string, rates currency.Rates) (paid, fromFund int64, err error) {
+func (one billCounter) transfersOfSpread(r domain.Recurring, fund smoothing.Fund, payments []spreadPayment, posted []domain.Transaction, start, end time.Time, code string, rates currency.Rates) (paid, fromFund int64, err error) {
 	for _, t := range payments {
 		if !t.IsTransfer() || !dateutil.InRange(t.Date, start, end) || !ownsTransactionScope(one.budget, t.Transaction) {
 			continue
 		}
-		asked, was, ok, err := fund.Asked(t.due)
+		if !one.counts(r.ForHistoryOn(t.Date)) {
+			continue
+		}
+		asked, _, err := fund.Asked(t.due) // nothing for a day that no money was put aside for
 		if err != nil {
 			return 0, 0, err
-		}
-		if !ok {
-			asked = 0
-		}
-		if !one.counts(was) {
-			continue
 		}
 		worth, err := worthIn(t.Transaction, posted, code, rates)
 		if err == nil {
