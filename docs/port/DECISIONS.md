@@ -202,7 +202,10 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
   what pays it off, with the interest and the taxes of that payment (`Household.payOff`, proved in `LoanPages.lean`): the oldest is paid first, the one that
   pays the debt off asks for what is left, and the ones after it for nothing. Nothing is booked by itself to such a debt, also when several dates were
   missed. The bill stays in the lists, counts for nothing in the totals and says that the debt is paid off, or that it is archived, or that the bill has ended.
-- **A due date that was paid in whatever way is dealt with:** "Mark as paid" and Pay say so and book nothing (`Household.Settled`).
+- **A due date that was paid in whatever way is dealt with** (2026-12-29): Pay always says so and books nothing (`Household.Settled`).
+  For "Mark as paid" on a debt due date (`Household.MarkAt`, using `Household.SettledByLater`), two cases hold:
+  - Settled by a payment made on time (or already marked, confirmed, or paid off): "Mark as paid" says nothing new and changes nothing (no mark, no interest change, empty receipt).
+  - Settled only because a later payment was pulled back onto it (for example Dec 18 counting for Dec 10): "Mark as paid" says that the earlier due date was paid otherwise, freeing the later payment for its own due date (self-healing). On a loan, booked interest and taxes then follow the new assignment, once per due date, and Undo restores the prior state.
 - **The regular bills of the debts come from the debts themselves**, not from the dates of the next weeks, so that a bill that was paid early stays in the lists.
 - **Which bills stand for the payment of a debt** (`bills.Covers`, the one rule, for `bills.PayersOf` and `repay.EachMonth`; `BillDebt.lean`): those that are
   meant to be it. They cover the payment, or are so little short of it that the debt then ends at most one payment later (one percent when nobody
@@ -220,12 +223,10 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
   Nothing in the data tells a part from an extra, so the form of a bill says that it comes on top (`recurring.Choices.Beside`).
 - **What is paid on a debt each month** (`repay.EachMonth`, for Loans, Debt and Health): what the bills that stand for its payment come to, and else the
   payment, also when it follows from the term because nobody saved one. Without either a bill of any size is what is paid.
-- **Taxes and insurance of a loan are booked once for each due date that got its regular payment**, whole or in parts, with the payment that completes
-  it (`repay.Book.paidDues`, the one function; `formal/loans/TaxesPerDue.tla` and `LoanPages.lean`). A part on top counts for
-  the next due date, which has its entry with the payment that completes it in its own days. A whole payment on top brings none. A month with a whole
-  payment always has one, for people who pay once a month on any day, unless its due date was paid with the second payment of the month before: then the
-  later one is something extra, and the entry stays where it was booked. The entry follows its payments: an edited, moved or removed part takes it along or
-  back, on two devices as well, and one that a person deleted does not come back.
+- **Taxes and insurance of a loan are booked once for each due date that got its regular payment** (2026-12-29), whole or in parts, with the payment that completes
+  it (`repay.Book.paidDues`, the one function; `formal/loans/TaxesPerDue.tla`, `PaidAhead.tla`, and `Loans.lean`). A part on top counts for
+  the next due date, which has its entry with the payment that completes it in its own days. A whole payment on top brings none — even when it falls in the next calendar month (for example Dec 29 and Jan 15 both in Jan 15's window): interest and taxes of one due date belong together. The entry follows its payments: an edited, moved or removed part takes it along or
+  back, on two devices as well, and one that a person deleted does not come back. Already-booked entries from older versions stay untouched (ADR 0002, rule 11).
 - **What is due on a loan after its confirmed balance is open until something pays it** (`internal/repay`, `Payments.judge`, the one rule for Loans, Debt, Bills,
   Home, Planning, the notifications and what is booked; `formal/loans/TaxesPerDue.tla`). What was due before the last confirmed balance is over: nobody asks
   for it, and a payment after that day is for a later due date. A payment on that very day can still be for the old one, because a payment that is asked for once too

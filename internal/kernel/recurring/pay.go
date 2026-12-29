@@ -162,7 +162,6 @@ func (s service) MarkAllPaid(ctx context.Context, list ...Bill) (kernel.Receipt,
 			return err
 		}
 		var payable *repay.Household
-		var payers bills.Payers
 		changed := false
 		for _, bill := range list {
 			if payable == nil {
@@ -171,54 +170,29 @@ func (s service) MarkAllPaid(ctx context.Context, list ...Bill) (kernel.Receipt,
 					return err
 				}
 				payable = &h
-				payers = bills.PayersOf(h.Accounts, h.Items, h.Rates)
 			}
-			if isDebtBill(*payable, payers, bill.ID) {
-				named, err := kernelread.NamedDay(tx, bill.ID, bill.Due)
-				if err != nil {
-					return err
-				}
-				if done, err := payable.Settled(bill.ID, named); err != nil {
-					return err
-				} else if done {
-					paidWith, err := payable.PaidWith(bill.ID, named)
-					if err != nil {
-						return err
-					}
-					// Allow marking a due date settled only by a late payment so self-healing can shift it forward.
-					if paidWith.IsZero() || !paidWith.After(named) {
-						continue
-					}
-				}
+			named, err := kernelread.NamedDay(tx, bill.ID, bill.Due)
+			if err != nil {
+				return err
 			}
-			if err := mark(tx, bill.ID, bill.Due, tx.Now()); err != nil {
+			ok, at, err := payable.MarkAt(bill.ID, named)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				continue
+			}
+			if err := mark(tx, bill.ID, bill.Due, at); err != nil {
 				return err
 			}
 			changed = true
+			payable = nil // a mark can shift later payments onto another due date in the same batch
 		}
 		if !changed {
 			return nil
 		}
 		return match(tx) // an older due date that was open can have held up a payment for a later one
 	})
-}
-
-// isDebtBill reports whether billID is a debt account itself or a recurring bill that pays a debt.
-func isDebtBill(h repay.Household, payers bills.Payers, billID string) bool {
-	itemID, repeats := bills.RecurringIDFromAccount(billID)
-	if !repeats {
-		acc, ok := domain.AccountByID(h.Accounts, billID)
-		return ok && acc.IsLiability()
-	}
-	if _, pays := payers.Debt(itemID); pays {
-		return true
-	}
-	for _, item := range h.Items {
-		if item.ID == itemID {
-			return item.PaysAccountID != ""
-		}
-	}
-	return false
 }
 
 func (s service) SetKeep(ctx context.Context, amount money.Money) (kernel.Receipt, error) {

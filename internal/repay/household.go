@@ -251,6 +251,71 @@ func (h Household) Settled(billID string, due time.Time) (bool, error) {
 	return h.NothingLeft(billID, due)
 }
 
+// SettledByLater reports whether a debt due date is currently settled only because a payment from
+// a later due date's window was pulled back onto it. When true, "Mark as paid" says something new
+// (that the earlier due date was paid outside CashFlux), freeing the later payment for its own due
+// date (self-healing). When false, an already-settled due date was paid on time, already marked or
+// confirmed, or paid off, so marking it as paid says nothing new.
+func (h Household) SettledByLater(billID string, due time.Time) (bool, error) {
+	if done, err := h.Dealt(billID, due); err != nil || done {
+		return false, err
+	}
+	at, found, err := h.at(billID, due)
+	if err != nil || !found {
+		return false, err
+	}
+	if at.asks.marked || at.asks.over || at.asks.itself {
+		return false, nil
+	}
+	if at.payments.known && at.payments.owed <= 0 {
+		return false, nil
+	}
+	if !at.payments.pays(at.due, at.got, at.asks.amount) {
+		return false, nil
+	}
+	m, err := at.payments.month(at.due)
+	if err != nil {
+		return false, err
+	}
+	cutoff, err := at.payments.begins(at.payments.next(at.due))
+	if err != nil {
+		return false, err
+	}
+	if len(m.asks) > 1 {
+		if ownEnd := at.asks.day.AddDate(0, 0, GraceDays+1); ownEnd.Before(cutoff) {
+			cutoff = ownEnd
+		}
+	}
+	return slices.ContainsFunc(at.got.pieces, func(p piece) bool { return !p.day.Before(cutoff) }), nil
+}
+
+// MarkAt reports whether marking (billID, due) as paid says something new (ok), and the timestamp
+// to record when it does. For a debt due date already settled on time (or already marked, confirmed,
+// or paid off), ok is false. For one settled only because a later payment was taken for it, ok is
+// true, and when a payment also arrived on h.Now's calendar day the mark is dated on the due date
+// itself so it frees the later payment rather than attaching to today's payment.
+func (h Household) MarkAt(billID string, due time.Time) (ok bool, at time.Time, err error) {
+	if _, debt := h.owing(billID); !debt {
+		return true, h.Now, nil
+	}
+	done, err := h.Settled(billID, due)
+	if err != nil || !done {
+		return !done, h.Now, err
+	}
+	byLater, err := h.SettledByLater(billID, due)
+	if err != nil || !byLater {
+		return false, time.Time{}, err
+	}
+	place, found, err := h.at(billID, due)
+	if err != nil || !found {
+		return false, time.Time{}, err
+	}
+	if place.payments.paidOnDay(place.asks, dateutil.CalendarDayUTC(h.Now)) {
+		return true, bills.PaidAt(h.Now, place.asks.day), nil
+	}
+	return true, h.Now, nil
+}
+
 // settledApart is Settled without what the other bills of a debt pay.
 func (h Household) settledApart(billID string, due time.Time) (bool, error) {
 	if done, err := h.Dealt(billID, due); err != nil || done {

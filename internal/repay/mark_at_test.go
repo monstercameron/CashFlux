@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: MIT
+
+package repay
+
+import (
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+func TestSettledByLaterAndMarkAt(t *testing.T) {
+	on := func(y int, m time.Month, d int) time.Time { return time.Date(y, m, d, 0, 0, 0, 0, time.UTC) }
+	nov10, dec10, dec18, jan2 := on(2026, 11, 10), on(2026, 12, 10), on(2026, 12, 18), on(2027, 1, 2)
+
+	card := domain.Account{
+		ID: "card", Name: "Visa", Class: domain.ClassLiability, Type: domain.TypeCreditCard,
+		Currency: "USD", LiabilitySign: domain.LiabilityNegativeOwed,
+		MinPayment: money.New(220_00, "USD"), DueDayOfMonth: 10,
+	}
+	pay := func(id string, d time.Time, amt int64) domain.Transaction {
+		return domain.Transaction{ID: id, AccountID: "card", TransferAccountID: "chk", Date: d, Amount: money.New(amt, "USD")}
+	}
+
+	t.Run("non-debt bill always marks at Now", func(t *testing.T) {
+		now := jan2.Add(12 * time.Hour)
+		h := household(jan2, -900_00, nil, nil, nil, card)
+		h.Now = now
+		ok, at, err := h.MarkAt("recurring:rent", dec10)
+		if err != nil || !ok || !at.Equal(now) {
+			t.Fatalf("MarkAt(non-debt) = (%v, %v, %v), want (true, %v, nil)", ok, at, err, now)
+		}
+	})
+
+	t.Run("open debt due date marks at Now", func(t *testing.T) {
+		now := jan2.Add(12 * time.Hour)
+		h := household(jan2, -900_00, nil, []domain.Transaction{pay("p1", nov10, 220_00)}, nil, card)
+		h.Now = now
+		byLater, err := h.SettledByLater("card", dec10)
+		if err != nil || byLater {
+			t.Fatalf("SettledByLater(open) = (%v, %v), want (false, nil)", byLater, err)
+		}
+		ok, at, err := h.MarkAt("card", dec10)
+		if err != nil || !ok || !at.Equal(now) {
+			t.Fatalf("MarkAt(open) = (%v, %v, %v), want (true, %v, nil)", ok, at, err, now)
+		}
+	})
+
+	t.Run("on-time settled debt due date is a no-op", func(t *testing.T) {
+		now := jan2.Add(12 * time.Hour)
+		rows := []domain.Transaction{pay("p1", nov10, 220_00), pay("p2", dec10, 220_00)}
+		h := household(jan2, -900_00, nil, rows, nil, card)
+		h.Now = now
+		if byLater, err := h.SettledByLater("card", dec10); err != nil || byLater {
+			t.Fatalf("SettledByLater(on-time) = (%v, %v), want (false, nil)", byLater, err)
+		}
+		if ok, _, err := h.MarkAt("card", dec10); err != nil || ok {
+			t.Fatalf("MarkAt(on-time) = (%v, _, %v), want (false, _, nil)", ok, err)
+		}
+	})
+
+	t.Run("settled only by later payment marks at Now on another day and at due date on payment day", func(t *testing.T) {
+		rows := []domain.Transaction{pay("p1", nov10, 220_00), pay("p2", dec18, 220_00)}
+
+		// Different day (Jan 2): marks at Now.
+		nowJan := jan2.Add(12 * time.Hour)
+		hJan := household(jan2, -900_00, nil, rows, nil, card)
+		hJan.Now = nowJan
+		if byLater, err := hJan.SettledByLater("card", dec10); err != nil || !byLater {
+			t.Fatalf("SettledByLater(late) = (%v, %v), want (true, nil)", byLater, err)
+		}
+		if ok, at, err := hJan.MarkAt("card", dec10); err != nil || !ok || !at.Equal(nowJan) {
+			t.Fatalf("MarkAt(late, Jan 2) = (%v, %v, %v), want (true, %v, nil)", ok, at, err, nowJan)
+		}
+
+		// Same day as late payment (Dec 18): marks on due date (Dec 10) so Dec 18 is freed.
+		nowDec18 := dec18.Add(12 * time.Hour)
+		hSame := household(dec18, -900_00, nil, rows, nil, card)
+		hSame.Now = nowDec18
+		wantAt := bills.PaidAt(nowDec18, dec10)
+		if ok, at, err := hSame.MarkAt("card", dec10); err != nil || !ok || !at.Equal(wantAt) {
+			t.Fatalf("MarkAt(late, Dec 18) = (%v, %v, %v), want (true, %v, nil)", ok, at, err, wantAt)
+		}
+	})
+
+	t.Run("already dealt or paid off is a no-op", func(t *testing.T) {
+		rows := []domain.Transaction{pay("p1", nov10, 220_00), pay("p2", dec18, 220_00)}
+		hDealt := household(jan2, -900_00, nil, rows, nil, card)
+		hDealt.Now = jan2.Add(12 * time.Hour)
+		hDealt.Dealt = func(billID string, due time.Time) (bool, error) { return billID == "card" && due.Equal(dec10), nil }
+		if ok, _, err := hDealt.MarkAt("card", dec10); err != nil || ok {
+			t.Fatalf("MarkAt(already dealt) = (%v, _, %v), want (false, _, nil)", ok, err)
+		}
+
+		hZero := household(jan2, 0, nil, rows, nil, card)
+		hZero.Now = jan2.Add(12 * time.Hour)
+		if ok, _, err := hZero.MarkAt("card", dec10); err != nil || ok {
+			t.Fatalf("MarkAt(paid off) = (%v, _, %v), want (false, _, nil)", ok, err)
+		}
+	})
+}

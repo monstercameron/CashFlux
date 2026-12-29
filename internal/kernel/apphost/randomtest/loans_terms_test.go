@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
@@ -440,44 +441,140 @@ func (h *termsHome) billOf(owed int64) {
 	}
 }
 
-// dealtWith asks Pay and "Mark as paid" for the due dates that are done.
+// dealtWith asks Pay and "Mark as paid" for the due dates that are done:
+//   - Pay always reports Already and changes nothing.
+//   - MarkPaid on a due date settled on time (or already dealt/confirmed/paid off) changes nothing
+//     at all (strictly zero receipt changes and identical store dump).
+//   - MarkPaid on a due date settled only because a later payment was pulled back onto it records
+//     the self-healing mark, frees the later payment off due, rebooks exact due-date interest/taxes
+//     matching Loans/Debt preview (and replay when terms have not changed), and Undo restores the
+//     exact prior store byte for byte.
 func (h *termsHome) dealtWith(today time.Time) {
 	h.t.Helper()
 	ctx := h.t.Context()
+	queryDue := func(due time.Time) (done, byLater bool, paid int64) {
+		_, err := kernel.Query(ctx, h.h.Kernel, func(r kernel.Reader) (struct{}, error) {
+			book, err := dues.Read(r, h.now)
+			if err != nil {
+				return struct{}{}, err
+			}
+			done, err = book.Settled("recurring:bill", due)
+			if err != nil || !done {
+				return struct{}{}, err
+			}
+			home := book.Payable()
+			byLater, err = home.SettledByLater("recurring:bill", due)
+			if err != nil {
+				return struct{}{}, err
+			}
+			loan, err := kernel.Require(r, kernel.Accounts, "loan")
+			if err != nil {
+				return struct{}{}, err
+			}
+			p, err := home.Payments(loan)
+			if err != nil {
+				return struct{}{}, err
+			}
+			paid, err = p.PaidToward(due)
+			return struct{}{}, err
+		})
+		h.must(err)
+		return done, byLater, paid
+	}
+	nonShareRows := func(rows []domain.Transaction) []domain.Transaction {
+		var out []domain.Transaction
+		for _, r := range rows {
+			if !repay.IsShare("loan", r.ID) {
+				out = append(out, r)
+			}
+		}
+		return out
+	}
 	for back := range time.Month(3) {
 		due := dueIn(2026, today.Month()+1-back, h.day)
 		if due.Before(h.first) {
 			continue
 		}
-		done, err := kernel.Query(ctx, h.h.Kernel, func(r kernel.Reader) (bool, error) {
-			book, err := dues.Read(r, h.now)
-			if err != nil {
-				return false, err
-			}
-			return book.Settled("recurring:bill", due)
-		})
-		h.must(err)
+		done, byLater, paidBefore := queryDue(due)
 		if !done {
 			continue
 		}
-		before := h.rows()
+		beforeRows, beforeDump := h.rows(), h.dump()
 		paid, err := h.h.Recurring.Pay(ctx, recurring.Payment{ID: "bill", Due: due})
 		if err != nil && strings.Contains(err.Error(), recurring.ProblemNotDue) {
 			continue // the bill went on to the next one
 		}
 		h.must(err)
+		if !paid.Already || len(h.rows()) != len(beforeRows) {
+			h.fail("%s is done, and Pay changed something: paid=%+v", due.Format(time.DateOnly), paid)
+		}
 		marked, err := h.h.Recurring.MarkPaid(ctx, "recurring:bill", due)
 		h.must(err)
-		if !paid.Already || len(h.rows()) != len(before) || len(marked.Changes) != 0 {
-			h.fail("%s is done, and Pay or Mark as paid changed something: paid=%+v marked=%d", due.Format(time.DateOnly), paid, len(marked.Changes))
+		if !byLater {
+			if len(marked.Changes) != 0 || !bytes.Equal(h.dump(), beforeDump) {
+				h.fail("%s was settled on time, and Mark as paid changed %d records", due.Format(time.DateOnly), len(marked.Changes))
+			}
+			continue
+		}
+		// Self-healing case: due was settled only by a later payment.
+		if !marked.Changed() {
+			h.fail("%s was settled only by a later payment, and Mark as paid changed nothing", due.Format(time.DateOnly))
+		}
+		if !slices.EqualFunc(nonShareRows(h.rows()), nonShareRows(beforeRows), func(a, b domain.Transaction) bool {
+			return a.ID == b.ID && a.Amount == b.Amount && a.Date.Equal(b.Date) && a.AccountID == b.AccountID
+		}) {
+			h.fail("%s self-healing Mark as paid altered non-share transactions", due.Format(time.DateOnly))
+		}
+		doneAfter, byLaterAfter, paidAfter := queryDue(due)
+		if !doneAfter || byLaterAfter || paidAfter >= paidBefore {
+			h.fail("%s after self-healing MarkPaid: done=%v byLater=%v paid=%d (was %d)", due.Format(time.DateOnly), doneAfter, byLaterAfter, paidAfter, paidBefore)
+		}
+		if err := checkIntegrity(ctx, h.h.Kernel, today); err != nil {
+			h.fail("%s after self-healing MarkPaid: %v", due.Format(time.DateOnly), err)
+		}
+		// No due date may be charged interest twice, and Loans/Debt preview must match what the next payment books.
+		seenInt := map[string]bool{}
+		for _, r := range h.rows() {
+			if month, ok := repay.ShareMonthOf(repay.InterestPrefix, "loan", r.ID); ok {
+				if seenInt[month] {
+					h.fail("%s after self-healing MarkPaid: duplicate interest for %s", due.Format(time.DateOnly), month)
+				}
+				seenInt[month] = true
+			}
+		}
+		h.shown(h.fail)
+		if !h.other {
+			h.replayWithPaidKey()
+		}
+		if _, err := h.h.Kernel.Undo(ctx, marked); err != nil {
+			h.must(err)
+		}
+		if now := h.dump(); !bytes.Equal(beforeDump, now) {
+			h.fail("%s: Undo of self-healing MarkPaid leaves other records: %s", due.Format(time.DateOnly), difference(beforeDump, now))
 		}
 	}
+}
+
+// replayWithPaidKey verifies that booked loan shares match a fresh household with the current
+// bills.PaidKey and payments entered in chronological order.
+func (h *termsHome) replayWithPaidKey() {
+	h.t.Helper()
+	paidRaw, err := kernel.Query(h.t.Context(), h.h.Kernel, func(r kernel.Reader) (string, error) {
+		v, _, err := kernel.Value(r, kernel.Values, bills.PaidKey)
+		return v, err
+	})
+	h.must(err)
+	h.replayWith(paidRaw)
 }
 
 // replay enters the payments as they are now, in order, for a loan with the terms and the bill of now, and compares the
 // entries. The bill says which due dates were open, so it says as well for which one a payment has taxes, and the exchange
 // rates say how much of a bill in euros a payment is.
 func (h *termsHome) replay() {
+	h.replayWith("")
+}
+
+func (h *termsHome) replayWith(paidRaw string) {
 	h.t.Helper()
 	loan, err := kernel.Query(h.t.Context(), h.h.Kernel, func(r kernel.Reader) (domain.Account, error) { return kernel.Require(r, kernel.Accounts, "loan") })
 	h.must(err)
@@ -493,6 +590,11 @@ func (h *termsHome) replay() {
 	h.must(other.change(func(tx *kernel.Tx) error {
 		if err := kernel.PutSettings(tx, household); err != nil {
 			return err
+		}
+		if paidRaw != "" {
+			if err := kernel.SetValue(tx, kernel.Values, bills.PaidKey, paidRaw); err != nil {
+				return err
+			}
 		}
 		var err error
 		if h.bill {

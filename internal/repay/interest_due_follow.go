@@ -101,13 +101,22 @@ func (b *Book) scanRemovedOrMovedPayment(beforePlan *duePlan, wasByFrom, areByPa
 
 func (b *Book) reconcileShiftedAnchors(beforePlan, nowPlan *duePlan, wasByFrom map[string]int, d *interestDelta, touch func(string)) {
 	are := nowPlan.anchors
+	areByKey := make(map[string]bool, len(are))
+	for i := range are {
+		areByKey[are[i].key] = true
+	}
+	for _, oldA := range beforePlan.anchors {
+		if !areByKey[oldA.key] {
+			touch(oldA.key)
+		}
+	}
 	for i := range are {
 		a := &are[i]
 		oldIdx, hadPay := wasByFrom[a.payment.ID]
 		var oldA interestAnchor
 		if hadPay {
 			oldA = beforePlan.anchors[oldIdx]
-			if oldA.key != a.key {
+			if oldA.key != a.key || !oldA.firstDue.Equal(a.firstDue) {
 				touch(oldA.key)
 				touch(a.key)
 			}
