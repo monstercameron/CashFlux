@@ -4,7 +4,6 @@ package repay
 
 import (
 	"cmp"
-	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -63,10 +62,9 @@ func shareRank(key string) int {
 	return 1 << 30
 }
 
-// dueKey says which due date it is. again is for a second whole payment in its days.
+// dueKey says which due date it is.
 type dueKey struct {
-	due   time.Time
-	again bool
+	due time.Time
 }
 
 // paidDue is a due date that got its regular payment.
@@ -90,14 +88,11 @@ func (b *Book) includedEntry(row domain.Transaction) (key string, ok bool) {
 }
 
 // paidDues returns the due dates that got their regular payment, in order. Which payment is for which due date is
-// decided as everywhere (Payments.allocate), with one difference: a whole payment in the days of a due date that is
-// paid already is something extra here, because the lender takes taxes and insurance once for each due date and not
-// for what is paid on top. A part counts for the next due date, which has them with the payment that completes it in
-// its own days. A loan without a payment day has one due date in each calendar month.
-//
-// Somebody who pays once a month on any day can have two payments in the days of one due date, though. So a month
-// with a whole payment always has one that contains them: when the due date was paid with the second one of the
-// month before, this one is something extra, and else both contain them.
+// decided by Payments.allocate, with one rule shared with due-date interest (interest_due.go): a whole payment in the
+// days of a due date that is paid already is an extra payment for that due date and brings neither interest nor taxes
+// and insurance — never a second entry for the same due date, even across a calendar-month boundary. A partial payment
+// on top counts toward the next due date, which gets its entry with the payment that completes it in its own days. A
+// loan without a payment day has one due date in each calendar month.
 //
 // The regular payment is the one that was saved on that day, or at least what it contains. One that has its entry
 // already counts as regular when it was so once: households raised their payment before the old ones were kept. The
@@ -122,7 +117,6 @@ func (b *Book) paidDues() ([]paidDue, error) {
 		return nil, err
 	}
 	var out []paidDue
-	extra := map[string][]extraPayment{} // by month
 	for i, share := range shares {
 		others := alsoOn(b, shares[:i])
 		completes := func(row domain.Transaction) bool { // it has its taxes with another due date
@@ -139,16 +133,10 @@ func (b *Book) paidDues() ([]paidDue, error) {
 			continue
 		}
 		paid.by, paid.last = paid.from[at], paid.from[at].ID != share.by
-		for _, row := range paid.from[at+1:] {
-			extra[MonthOf(row.Date)] = append(extra[MonthOf(row.Date)], extraPayment{row, share.due, share.least})
-		}
 		paid.from = paid.from[:at+1]
 		out = append(out, paid)
 	}
 	count(out)
-	if out, err = b.monthly(out, extra); err != nil {
-		return nil, err
-	}
 	b.claim(out, entries)
 	return out, nil
 }
@@ -166,13 +154,6 @@ func alsoOn(b *Book, shares []dueShare) func(row domain.Transaction) int {
 	}
 }
 
-// extraPayment is one in the days of a due date that was paid already, which asks for least.
-type extraPayment struct {
-	domain.Transaction
-	due   time.Time
-	least int64
-}
-
 // count numbers the due dates that were completed in one month, by the day of the payment, and those of one day in their own
 // order: the id of a payment says nothing.
 func count(paid []paidDue) {
@@ -185,37 +166,6 @@ func count(paid []paidDue) {
 		paid[i].nth = months[month]
 		months[month]++
 	}
-}
-
-// monthly gives a month in which a whole payment was made, but no due date completed, one of its own, unless the due
-// date had the second payment of a month.
-func (b *Book) monthly(paid []paidDue, extra map[string][]extraPayment) ([]paidDue, error) {
-	for _, month := range slices.Sorted(maps.Keys(extra)) {
-		if slices.ContainsFunc(paid, func(p paidDue) bool { return MonthOf(p.by.Date) == month }) {
-			continue
-		}
-		rows, sum := extra[month], int64(0)
-		slices.SortFunc(rows, func(x, y extraPayment) int { return ComparePayments(x.Transaction, y.Transaction) })
-		for i, row := range rows {
-			var err error
-			if sum, err = money.Add(sum, b.Stated(row.Transaction)); err != nil {
-				return nil, err
-			}
-			if sum < row.least {
-				continue
-			}
-			whole := paidDue{dueKey: dueKey{due: row.due, again: true}, by: row.Transaction}
-			for _, part := range rows[:i+1] {
-				whole.from = append(whole.from, part.Transaction)
-			}
-			if !slices.ContainsFunc(paid, func(p paidDue) bool { return p.due.Equal(row.due) && p.nth > 0 }) {
-				paid = append(paid, whole)
-				count(paid)
-			}
-			break
-		}
-	}
-	return paid, nil
 }
 
 // claim finds the entry of each due date: first the ones with the day of the payment that completed it, then those

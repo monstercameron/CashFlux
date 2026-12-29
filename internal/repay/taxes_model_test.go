@@ -77,7 +77,6 @@ func (m *taxModel) wanted() []taxDue {
 	}
 	type whole struct {
 		due, by int
-		again   bool
 	}
 	var all []whole
 	for _, due := range slices.Sorted(maps.Keys(m.by)) {
@@ -88,25 +87,6 @@ func (m *taxModel) wanted() []taxDue {
 			return m.before(x.by, y.by)
 		}
 		return cmp.Compare(x.due, y.due)
-	}
-	done := slices.Clone(all)
-	// second reports whether a due date was completed with the second payment of a month.
-	second := func(w whole) bool {
-		return slices.ContainsFunc(done, func(v whole) bool { return v != w && m.month(v.by) == m.month(w.by) && byPayment(v, w) < 0 })
-	}
-	for _, due := range slices.Sorted(maps.Keys(m.top)) {
-		halves := map[int]int{}
-		for _, i := range m.top[due] {
-			month := m.month(i)
-			if halves[month] >= 2 {
-				continue
-			}
-			if halves[month] += m.pays[i].size; halves[month] < 2 ||
-				slices.ContainsFunc(done, func(w whole) bool { return m.month(w.by) == month || w.due == due && second(w) }) {
-				continue
-			}
-			all = append(all, whole{due, i, true})
-		}
 	}
 	slices.SortStableFunc(all, byPayment)
 	var out []taxDue

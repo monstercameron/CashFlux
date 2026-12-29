@@ -3,6 +3,7 @@
 package apphost
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -136,5 +137,66 @@ func TestTheNextPaymentIsTheFirstOneThatIsOpen(t *testing.T) {
 	next := loanPage(t, h).Loan.Next
 	if !next.Day.Equal(utcOn(2026, 6, 3)) || next.Interest.Amount < 280_00 || next.Interest.Amount > 295_00 {
 		t.Errorf("the next payment is on %s with %v of interest, want June 3 with that of three months", next.Day.Format(time.DateOnly), next.Interest)
+	}
+}
+
+// End-to-end check of S/accounts-7/for-numbers.md: a mortgage with taxes and insurance paid on
+// Dec 29 for Jan 15 and again on Jan 15 books neither interest nor taxes a second time on Jan 15,
+// and Move money preview matches what Accounts.Transfer books.
+func TestMortgagePaidEarlyThenOnDueDateBooksTaxesOnce(t *testing.T) {
+	dec29 := utcOn(2026, 12, 29)
+	jan15 := utcOn(2027, 1, 15)
+	now := dec29.Add(12 * time.Hour)
+	apr := 6.0
+	escrow := money.New(200_00, "USD")
+	h, _, _ := openLoanApp(t, func() time.Time { return now }, []domain.Account{
+		{ID: "checking", Name: "Checking", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Class: domain.ClassAsset, Type: domain.TypeChecking,
+			Currency: "USD", OpeningBalance: money.New(20_000_00, "USD")},
+		{ID: "home", Name: "Home Mortgage", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Class: domain.ClassLiability, Type: domain.TypeMortgage,
+			Currency: "USD", OpeningBalance: money.New(-200_000_00, "USD"), BalanceAsOf: dec29,
+			InterestRateAPR: &apr, MinPayment: money.New(1_400_00, "USD"), PaymentIncludes: &escrow, DueDayOfMonth: 15},
+	}, nil, nil)
+
+	p1 := accounts.Transfer{ID: "p1", FromAccountID: "checking", ToAccountID: "home", Amount: money.New(1_400_00, "USD"), Day: dec29}
+	prev1, err := h.Accounts.PreviewTransfer(t.Context(), p1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prev1.To.Interest != money.New(1_000_00, "USD") || prev1.To.Included != money.New(200_00, "USD") || prev1.To.After != money.New(-199_800_00, "USD") {
+		t.Fatalf("Dec 29 preview = int %v inc %v after %v; want $1,000, $200, -$199,800", prev1.To.Interest, prev1.To.Included, prev1.To.After)
+	}
+	if _, err := h.Accounts.Transfer(t.Context(), p1); err != nil {
+		t.Fatal(err)
+	}
+
+	p2 := accounts.Transfer{ID: "p2", FromAccountID: "checking", ToAccountID: "home", Amount: money.New(1_400_00, "USD"), Day: jan15}
+	prev2, err := h.Accounts.PreviewTransfer(t.Context(), p2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !prev2.To.Interest.IsZero() || !prev2.To.Included.IsZero() || prev2.To.After != money.New(-198_400_00, "USD") {
+		t.Fatalf("Jan 15 preview = int %v inc %v after %v; want $0, $0, -$198,400", prev2.To.Interest, prev2.To.Included, prev2.To.After)
+	}
+	if _, err := h.Accounts.Transfer(t.Context(), p2); err != nil {
+		t.Fatal(err)
+	}
+	var intCount, taxCount int
+	for _, row := range transactionsOf(t, h) {
+		if row.AccountID != "home" {
+			continue
+		}
+		if strings.HasPrefix(row.ID, repay.InterestPrefix) {
+			intCount++
+		}
+		if strings.HasPrefix(row.ID, repay.IncludedPrefix) {
+			taxCount++
+		}
+	}
+	if intCount != 1 || taxCount != 1 {
+		t.Fatalf("after Dec 29 + Jan 15: %d interest and %d taxes entries, want 1 and 1", intCount, taxCount)
+	}
+	now = jan15.Add(12 * time.Hour)
+	if got := loanPage(t, h).Loan.Owed; got == nil || *got != money.New(198_400_00, "USD") {
+		t.Fatalf("Loans owed on Jan 15 = %v, want $198,400", got)
 	}
 }

@@ -487,9 +487,7 @@ func (b book) write(tx *kernel.Tx, s share, done []repay.Booked, made map[string
 			if _, err := kernel.Delete(tx, kernel.Transactions, d.Before.ID); err != nil {
 				return 0, err
 			}
-			if made[d.Before.ID] {
-				total += b.Stated(*d.Before)
-			}
+			total += b.Stated(*d.Before)
 		case d.Before != nil:
 			if err := kernel.Put(tx, kernel.Transactions, b.keep(debtsign.Mark(*d.After, d.Before, b.Account))); err != nil {
 				return 0, err

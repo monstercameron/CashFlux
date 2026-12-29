@@ -24,20 +24,23 @@
 (* CheckCharged leaves out due dates with the lender's own charge.         *)
 (* CheckConfirmPromote promotes unbooked pre-confirmation early payments   *)
 (* to the first post-confirmation payment for the same due date.           *)
+(* CheckTaxOnce books taxes & insurance at most once per due date (never a *)
+(* second time for the same due date across a calendar-month boundary).    *)
 (***************************************************************************)
 EXTENDS Integers, Sequences, FiniteSets
 
-CONSTANTS Months, Most, CheckByDue, CheckShown, CheckCharged, CheckConfirmPromote
+CONSTANTS Months, Most, CheckByDue, CheckShown, CheckCharged, CheckConfirmPromote, CheckTaxOnce
 
 VARIABLES
     now,     \* half months since the beginning; month m is halves 2m (due m) and 2m + 1 (early for m + 1)
     conf,    \* 0 = no confirmation, or half after which balance was confirmed (e.g. 3 = between early-for-2 and due-2)
     pays,    \* the halves of the payments, in order
     times,   \* due date -> how often its interest was booked (by app or lender)
+    taxes,   \* due date -> how often its taxes & insurance were booked
     charged, \* due dates with the lender's own charge
     booking  \* due date -> the due dates that its entry is for
 
-vars == <<now, conf, pays, times, charged, booking>>
+vars == <<now, conf, pays, times, taxes, charged, booking>>
 
 All == 1..(Months + 1)
 MonthOf(half) == half \div 2
@@ -77,6 +80,7 @@ Init ==
     /\ conf \in {0, 3}
     /\ pays = <<>>
     /\ times = [d \in All |-> 0]
+    /\ taxes = [d \in All |-> 0]
     /\ booking = [d \in All |-> {}]
     /\ charged = {}
 
@@ -90,23 +94,27 @@ Tick(lender) ==
                /\ times' = [times EXCEPT ![d] = @ + 1 - (IF d \in booking[d] THEN 1 ELSE 0)]
                /\ booking' = [booking EXCEPT ![d] = @ \ {d}]
           ELSE UNCHANGED <<charged, times, booking>>
-    /\ UNCHANGED <<pays, conf>>
+    /\ UNCHANGED <<pays, conf, taxes>>
 
 Pay ==
     /\ Len(pays) < Most
     /\ Own(now) \in All
     /\ pays' = Append(pays, now)
     /\ IF conf > 0 /\ now <= conf
-       THEN UNCHANGED <<times, booking>>
-       ELSE IF CheckByDue
-            THEN LET d == Own(now)
-                     new == IF d < FirstPost \/ d \in SuppressedDues(pays) THEN {} ELSE DueFor(pays, charged, d)
-                 IN /\ times' = [k \in All |-> times[k] + (IF k \in new THEN 1 ELSE 0)]
-                    /\ booking' = [booking EXCEPT ![d] = IF new = {} THEN @ ELSE new]
-            ELSE LET m == MonthOf(now)
-                     new == IF m \in PaidMonths(pays) THEN {} ELSE CalFor(pays, charged, m)
-                 IN /\ times' = [k \in All |-> times[k] + (IF k \in new THEN 1 ELSE 0)]
-                    /\ booking' = [booking EXCEPT ![m] = IF new = {} THEN @ ELSE new]
+       THEN UNCHANGED <<times, taxes, booking>>
+       ELSE LET d == Own(now)
+                m == MonthOf(now)
+                addTax == IF CheckTaxOnce
+                          THEN (d >= FirstPost /\ d \notin PostPaidDues(pays))
+                          ELSE (d >= FirstPost /\ (d \notin PostPaidDues(pays) \/ m \notin PaidMonths(pays)))
+            IN /\ taxes' = IF addTax THEN [taxes EXCEPT ![d] = @ + 1] ELSE taxes
+               /\ IF CheckByDue
+                  THEN LET new == IF d < FirstPost \/ d \in SuppressedDues(pays) THEN {} ELSE DueFor(pays, charged, d)
+                       IN /\ times' = [k \in All |-> times[k] + (IF k \in new THEN 1 ELSE 0)]
+                          /\ booking' = [booking EXCEPT ![d] = IF new = {} THEN @ ELSE new]
+                  ELSE LET new == IF m \in PaidMonths(pays) THEN {} ELSE CalFor(pays, charged, m)
+                       IN /\ times' = [k \in All |-> times[k] + (IF k \in new THEN 1 ELSE 0)]
+                          /\ booking' = [booking EXCEPT ![m] = IF new = {} THEN @ ELSE new]
     /\ UNCHANGED <<now, conf, charged>>
 
 Next == Pay \/ \E lender \in BOOLEAN : Tick(lender)
@@ -122,6 +130,13 @@ EveryDueOnce ==
                 (d >= Min(PaidDues(pays)) /\ d <= Max(PaidDues(pays))) => times[d] = 1
        ELSE PostPaidDues(pays) # {} => \A d \in All :
                 (d >= FirstPost /\ d <= Max(PostPaidDues(pays))) => times[d] = 1
+
+\* Taxes & insurance are booked at most once per due date, and every post-confirmation paid due date
+\* carries both one taxes entry and one interest charge (never taxes a second time with $0 interest).
+InterestAndTaxesAgree ==
+    /\ \A d \in All : taxes[d] <= 1
+    /\ \A d \in All :
+           (d >= FirstPost /\ d \in PostPaidDues(pays)) => (taxes[d] = 1 /\ times[d] = 1)
 
 \* The pages name as many months for the next open due date as remain uncharged up to open.
 Shown(open) ==

@@ -15,9 +15,9 @@
 (* A due date that got two units has one entry, with the payment           *)
 (* that completed it. A part that comes on top is for the next due date,   *)
 (* which gets its entry with the payment that completes it in its own      *)
-(* days. A whole payment on top has none, except that a month with a whole *)
-(* payment always has one: a person who pays once a month, on any day,     *)
-(* pays the lender taxes once a month.                                     *)
+(* days. A whole payment on top has none, even when it falls in the next   *)
+(* calendar month (for example Dec 29 and Jan 15 for the Jan 15 due date): *)
+(* interest and taxes of one due date belong together.                     *)
 (*                                                                         *)
 (* Two devices add, change and remove payments, and somebody saves a new   *)
 (* amount. A merge takes what changed on either side and books what is     *)
@@ -25,10 +25,11 @@
 (*                                                                         *)
 (* CheckParts lets parts count together. CheckAhead counts a part on top   *)
 (* for the next due date. CheckExtra books nothing for a whole payment on  *)
-(* top, CheckMonth looks at the months, CheckKept leaves booked entries as *)
-(* they are when the amount changes, and CheckRepair looks at the due      *)
-(* dates after a merge. CheckOver and CheckOpen look at the days on which  *)
-(* what is owed was confirmed.                                             *)
+(* top, CheckMonth forbids a second entry for the same due date in the     *)
+(* next calendar month, CheckKept leaves booked entries as they are when   *)
+(* the amount changes, and CheckRepair looks at the due dates after a      *)
+(* merge. CheckOver and CheckOpen look at the days on which what is owed   *)
+(* was confirmed.                                                          *)
 (*                                                                         *)
 (* internal/repay/taxes_model_test.go compares the code with Wanted for    *)
 (* every way to make up to three payments in three months.                 *)
@@ -113,7 +114,7 @@ Whole(p) ==
         ahead(m) == {w \in done : w.due = extra(m) /\ second(w)}
         onTop == UNION {{[due |-> d, by |-> i, again |-> TRUE] : i \in {x \in g.top[d] : p[x].size = 2}} : d \in Dues}
     IN IF ~CheckExtra THEN done \cup onTop
-       ELSE IF ~CheckMonth \/ lone = {} THEN done
+       ELSE IF CheckMonth \/ lone = {} THEN done
        ELSE done \cup {[due |-> extra(m), by |-> last(m), again |-> TRUE] : m \in {x \in lone : ahead(x) = {}}}
 
 \* The key of each: the month of the payment, and how many come before it there.
@@ -202,11 +203,9 @@ Ahead(p, m) == IF m = 1 THEN 0 ELSE
 OncePerDue == \A d \in Devices : Plain(d) => \A m \in All :
     Cardinality({k \in Entries(d) : k[1] = m}) = IF Units(pays[d], InMonth(d, m)) + Ahead(pays[d], m) >= 2 THEN 1 ELSE 0
 
-\* Somebody who pays once a month, on any day, has them once a month.
-OnceAMonth == \A d \in Devices :
-    (\A m \in All : Cardinality(InMonth(d, m)) <= 1) => \A m \in All :
-        (\E i \in InMonth(d, m) : pays[d][i].size = 2) =>
-            (Entries(d) \cap {<<m, n>> : n \in 0..2} # {} \/ \E i \in There(pays[d]) : pays[d][i].size = 1)
+\* No due date gets more than one entry, even when a second payment lands in the next calendar month.
+NoSecondPerDue == \A d \in Devices :
+    Cardinality(Entries(d)) <= Cardinality({x \in Dues : Allocate(pays[d], There(pays[d]), Nothing).by[x] # 0})
 
 \* No entry without two units that were paid for it.
 NeverMoreThanPaid == \A d \in Devices : 2 * Cardinality(Entries(d)) <= Units(pays[d], There(pays[d]))

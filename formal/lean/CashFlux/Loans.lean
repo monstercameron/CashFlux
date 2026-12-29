@@ -866,4 +866,121 @@ theorem partial_pre_confirm_completed_after_example :
       [⟨7, 18, 14999⟩, ⟨7, 35, 1⟩]
     res.1.map BookedMonth.interest = [2425] ∧ res.2 = 487425 := by decide
 
+/-! ### Due-date taxes and insurance alongside due-date interest (`repay.Book.paidDues`) -/
+
+/-- One payment in a due date's window: `due` is the due date of its window and `paid` the amount
+arriving on the loan. -/
+structure WindowPayment where
+  due : Nat
+  paid : Nat
+  deriving DecidableEq, Repr
+
+/-- What one payment books: the due date it targeted, its booked interest, its booked taxes &
+insurance, and the balance left owed. -/
+structure WindowBooked where
+  due : Nat
+  interest : Nat
+  taxes : Nat
+  balance : Nat
+  deriving DecidableEq, Repr
+
+/-- Books due-date interest (first payment in a due date's window, carrying any uncharged earlier
+due dates from `firstDue`) and taxes & insurance (once per due date, on the payment that completes
+`minPay`), leaving any extra payment in an already-paid due date's window with 0 interest and 0
+taxes (`repay.Book.paidDues` + `repay.Book.chargeAt`). -/
+def bookDueWindowAux (q minPay escrow firstDue : Nat) (rateOnDue : Nat → Nat) :
+    Nat → List Nat → List Nat → (Nat → Nat) → List WindowPayment → List WindowBooked × Nat
+  | owed, _, _, _, [] => ([], owed)
+  | owed, intCharged, taxBooked, got, p :: rest =>
+    let i :=
+      if p.due < firstDue || p.due ∈ intCharged then 0
+      else since (unchargedRates rateOnDue intCharged firstDue p.due) q 1 owed
+    let intCharged' :=
+      if p.due < firstDue || p.due ∈ intCharged then intCharged
+      else markRange intCharged firstDue p.due
+    let prevGot := got p.due
+    let newGot := prevGot + p.paid
+    let tax := if p.due ∉ taxBooked && newGot ≥ minPay then escrow else 0
+    let taxBooked' := if p.due ∉ taxBooked && newGot ≥ minPay then p.due :: taxBooked else taxBooked
+    let got' := fun d => if d = p.due then newGot else got d
+    let owed' := owed + i + tax - p.paid
+    let (more, finalOwed) := bookDueWindowAux q minPay escrow firstDue rateOnDue owed' intCharged' taxBooked' got' rest
+    (⟨p.due, i, tax, owed'⟩ :: more, finalOwed)
+
+def bookDueWindow (q minPay escrow firstDue : Nat) (rateOnDue : Nat → Nat) (owed : Nat)
+    (ps : List WindowPayment) : List WindowBooked × Nat :=
+  bookDueWindowAux q minPay escrow firstDue rateOnDue owed [] [] (fun _ => 0) ps
+
+/-- No payment exceeds the balance owed plus its booked interest and taxes. -/
+def noOverpayWindow (q minPay escrow firstDue : Nat) (rateOnDue : Nat → Nat) :
+    Nat → List Nat → List Nat → (Nat → Nat) → List WindowPayment → Prop
+  | _, _, _, _, [] => True
+  | owed, intCharged, taxBooked, got, p :: rest =>
+    let i :=
+      if p.due < firstDue || p.due ∈ intCharged then 0
+      else since (unchargedRates rateOnDue intCharged firstDue p.due) q 1 owed
+    let intCharged' :=
+      if p.due < firstDue || p.due ∈ intCharged then intCharged
+      else markRange intCharged firstDue p.due
+    let newGot := got p.due + p.paid
+    let tax := if p.due ∉ taxBooked && newGot ≥ minPay then escrow else 0
+    let taxBooked' := if p.due ∉ taxBooked && newGot ≥ minPay then p.due :: taxBooked else taxBooked
+    let got' := fun d => if d = p.due then newGot else got d
+    p.paid ≤ owed + i + tax ∧
+      noOverpayWindow q minPay escrow firstDue rateOnDue (owed + i + tax - p.paid) intCharged' taxBooked' got' rest
+
+/-- **Unified due-date interest and taxes tie out**: opening balance plus all booked interest and
+taxes equals all payments plus closing balance. -/
+theorem bookDueWindowAux_ties_out (q minPay escrow firstDue : Nat) (rateOnDue : Nat → Nat) :
+    ∀ (ps : List WindowPayment) (owed : Nat) (intCharged taxBooked : List Nat) (got : Nat → Nat),
+      noOverpayWindow q minPay escrow firstDue rateOnDue owed intCharged taxBooked got ps →
+      let res := bookDueWindowAux q minPay escrow firstDue rateOnDue owed intCharged taxBooked got ps
+      res.2 + (ps.map WindowPayment.paid).sum =
+        owed + (res.1.map WindowBooked.interest).sum + (res.1.map WindowBooked.taxes).sum
+  | [], owed, _, _, _, _ => by simp [bookDueWindowAux]
+  | p :: rest, owed, intCharged, taxBooked, got, h => by
+    unfold bookDueWindowAux
+    unfold noOverpayWindow at h
+    dsimp only at h ⊢
+    have ih := bookDueWindowAux_ties_out q minPay escrow firstDue rateOnDue rest _ _ _ _ h.2
+    simp only [List.map_cons, List.sum_cons]
+    omega
+
+/-- **No due date ever receives taxes & insurance more than once** (`S/accounts-7/for-numbers.md`). -/
+theorem bookDueWindowAux_tax_at_most_once (q minPay escrow firstDue : Nat) (rateOnDue : Nat → Nat) :
+    ∀ (ps : List WindowPayment) (owed : Nat) (intCharged taxBooked : List Nat) (got : Nat → Nat) (d : Nat),
+      d ∈ taxBooked →
+      ∀ b ∈ (bookDueWindowAux q minPay escrow firstDue rateOnDue owed intCharged taxBooked got ps).1,
+        b.due = d → b.taxes = 0
+  | [], _, _, _, _, _, _, b, hb, _ => by simp [bookDueWindowAux] at hb
+  | p :: rest, owed, intCharged, taxBooked, got, d, hd, b, hb, hbd => by
+    unfold bookDueWindowAux at hb
+    dsimp only at hb
+    simp only [List.mem_cons] at hb
+    rcases hb with rfl | hrest
+    · dsimp only at hbd
+      subst hbd
+      simp [hd]
+    · apply bookDueWindowAux_tax_at_most_once q minPay escrow firstDue rateOnDue rest _ _ _ _ d _ b hrest hbd
+      split
+      · exact List.mem_cons_of_mem _ hd
+      · exact hd
+
+/-- **The Dec 29 + Jan 15 mortgage from `S/accounts-7/for-numbers.md`**: $200,000 at 6%, $1,400/mo,
+$200 taxes & insurance. Dec 29 (Jan 15's window) books $1,000 interest + $200 taxes ($199,800 owed);
+a second $1,400 on Jan 15 (still Jan 15's window) books $0 interest and $0 taxes ($198,400 owed).
+Continuing on Feb 15 books $992 interest + $200 taxes ($198,192 owed); skipping Feb 15 and paying
+Mar 15 books 2 months of interest ($1,984) + $200 taxes ($199,184 owed). -/
+theorem mortgage_dec29_jan15_no_double_tax :
+    let withFeb := bookDueWindow 120000 140000 20000 1 (fun _ => 600) 20000000
+      [⟨1, 140000⟩, ⟨1, 140000⟩, ⟨2, 140000⟩]
+    let skipFeb := bookDueWindow 120000 140000 20000 1 (fun _ => 600) 20000000
+      [⟨1, 140000⟩, ⟨1, 140000⟩, ⟨3, 140000⟩]
+    withFeb.1.map WindowBooked.interest = [100000, 0, 99200] ∧
+      withFeb.1.map WindowBooked.taxes = [20000, 0, 20000] ∧
+      withFeb.2 = 19819200 ∧
+      skipFeb.1.map WindowBooked.interest = [100000, 0, 198400] ∧
+      skipFeb.1.map WindowBooked.taxes = [20000, 0, 20000] ∧
+      skipFeb.2 = 19918400 := by decide
+
 end CashFlux.Loans

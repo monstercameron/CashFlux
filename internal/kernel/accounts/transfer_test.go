@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -313,5 +314,42 @@ func TestLoanTransferPreviewReportsBookedInterestAndTaxes(t *testing.T) {
 	}
 	if !got2.To.Interest.IsZero() || !got2.To.Included.IsZero() {
 		t.Fatalf("extra payment charges = interest %v, included %v; want zero", got2.To.Interest, got2.To.Included)
+	}
+}
+
+func TestMortgagePaidEarlyThenOnDueDatePreviewDoesNotDoubleBookTaxes(t *testing.T) {
+	dec29 := time.Date(2026, time.December, 29, 0, 0, 0, 0, time.UTC)
+	jan15 := time.Date(2027, time.January, 15, 0, 0, 0, 0, time.UTC)
+	f, api := household(t, func(cfg *kernel.Config) { cfg.Reactions = accounts.Reactions() })
+	f.Clock.Set(dec29.Add(12 * time.Hour))
+	escrow := usd(200_00)
+	loan := debt("home", "Home Mortgage", domain.TypeMortgage, domain.LiabilityNegativeOwed).WithRateAPR(6)
+	loan.OpeningBalance, loan.BalanceAsOf = usd(-200_000_00), dec29
+	loan.MinPayment, loan.DueDayOfMonth, loan.PaymentIncludes = usd(1_400_00), 15, &escrow
+	kerneltest.Seed(t, f, kernel.Accounts, loan)
+
+	// 1. Preview paying $1,400 on Dec 29 for Jan 15: $1,000 interest + $200 taxes, balance -$199,800.
+	p1 := accounts.Transfer{ID: "p1", FromAccountID: "checking", ToAccountID: "home", Amount: usd(1_400_00), Day: dec29}
+	prev1, err := api.PreviewTransfer(t.Context(), p1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prev1.To.Interest != usd(1_000_00) || prev1.To.Included != usd(200_00) || prev1.To.After != usd(-199_800_00) {
+		t.Fatalf("Dec 29 preview = int %v inc %v after %v; want $1,000, $200, -$199,800", prev1.To.Interest, prev1.To.Included, prev1.To.After)
+	}
+	// Seed Dec 29's payment and its booked shares, then preview a second $1,400 payment on Jan 15.
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "p1-out", AccountID: "checking", TransferAccountID: "home", TransferGroupID: "p1", Date: dec29, Amount: usd(-1_400_00)},
+		domain.Transaction{ID: "p1-in", AccountID: "home", TransferAccountID: "checking", TransferGroupID: "p1", Date: dec29, Amount: usd(1_400_00)},
+		domain.Transaction{ID: "loan-interest-home-2027-01", AccountID: "home", Date: dec29, Amount: usd(-1_000_00)},
+		domain.Transaction{ID: "loan-included-home-2026-12", AccountID: "home", Date: dec29, Amount: usd(-200_00)},
+	)
+	p2 := accounts.Transfer{ID: "p2", FromAccountID: "checking", ToAccountID: "home", Amount: usd(1_400_00), Day: jan15}
+	prev2, err := api.PreviewTransfer(t.Context(), p2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !prev2.To.Interest.IsZero() || !prev2.To.Included.IsZero() || prev2.To.After != usd(-198_400_00) {
+		t.Fatalf("Jan 15 preview = int %v inc %v after %v; want $0, $0, -$198,400", prev2.To.Interest, prev2.To.Included, prev2.To.After)
 	}
 }

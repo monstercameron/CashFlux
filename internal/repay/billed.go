@@ -116,7 +116,7 @@ func (h Household) settling(amount money.Money, code string) (int64, bool, error
 // How many months before and after its due date a payment is looked for first that the app booked for it. When there is none, the due
 // dates of the bill from ten years before on are gone through: somebody can pay one years later.
 const (
-	bookedEarly = 3
+	bookedEarly = 12
 	bookedLate  = 12
 )
 

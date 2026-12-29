@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
 func dueLoan(id string, owed, minPay int64, apr float64, dueDay int) domain.Account {
@@ -818,4 +819,168 @@ func TestChargesAheadSkipsLenderChargedMissedMonth(t *testing.T) {
 	if got.Interest.Amount != 101_00 || got.Ahead.Amount != 101_00 {
 		t.Fatalf("Charges = {Interest:%d Ahead:%d}, want {Interest:10100 Ahead:10100}", got.Interest.Amount, got.Ahead.Amount)
 	}
+}
+
+// TestUnifiedDueDateInterestAndTaxes verifies that interest and taxes & insurance agree on every
+// due date across early, extra, partial, missed, paid-ahead, marked, and legacy cases, and that
+// preview/Begin ("before") equals what is booked.
+func TestUnifiedDueDateInterestAndTaxes(t *testing.T) {
+	escrow := money.New(200_00, "USD")
+	mortgage := func(id string, dueDay int) domain.Account {
+		loan := dueLoan(id, 200_000_00, 1_400_00, 6.0, dueDay)
+		loan.PaymentIncludes = &escrow
+		loan.BalanceAsOf = day(2026, 12, 29)
+		return loan
+	}
+	splitShares := func(loanID string, rows []domain.Transaction) (ints, taxes map[string]int64) {
+		ints, taxes = map[string]int64{}, map[string]int64{}
+		for _, r := range rows {
+			if k, ok := strings.CutPrefix(r.ID, InterestPrefix+loanID+"-"); ok {
+				ints[k] = -r.Amount.Amount
+			}
+			if k, ok := strings.CutPrefix(r.ID, IncludedPrefix+loanID+"-"); ok {
+				taxes[k] = -r.Amount.Amount
+			}
+		}
+		return ints, taxes
+	}
+
+	t.Run("Dec 29 then Jan 15 does not double-book taxes for Jan 15", func(t *testing.T) {
+		loan := mortgage("home", 15)
+		// Step 1: Dec 29 ($1,400) pays Jan 15 -> $1,000 interest + $200 taxes, owed $199,800.
+		rows1, _, owed1 := runPayments(t, loan, nil, nil, payRow("p1", "home", day(2026, 12, 29), 1_400_00))
+		int1, tax1 := splitShares("home", rows1)
+		expectInterestMap(t, int1, map[string]int64{"2027-01": 1_000_00})
+		expectInterestMap(t, tax1, map[string]int64{"2026-12": 200_00})
+		if owed1 != 199_800_00 {
+			t.Fatalf("after Dec 29 owed = %d, want 19980000", owed1)
+		}
+		// Step 2: Jan 15 ($1,400) is inside Jan 15's already-paid window -> extra principal: $0 interest, $0 taxes, owed $198,400.
+		rows2, _, owed2 := runPayments(t, loan, nil, rows1, payRow("p2", "home", day(2027, 1, 15), 1_400_00))
+		int2, tax2 := splitShares("home", rows2)
+		expectInterestMap(t, int2, map[string]int64{"2027-01": 1_000_00})
+		expectInterestMap(t, tax2, map[string]int64{"2026-12": 200_00})
+		if owed2 != 198_400_00 {
+			t.Fatalf("after Jan 15 owed = %d, want 19840000", owed2)
+		}
+		// Step 3a: Continuing monthly on Feb 15 ($1,400) books Feb 15 interest ($992) + Feb 15 taxes ($200), owed $198,192.
+		rowsFeb, _, owedFeb := runPayments(t, loan, nil, rows2, payRow("p3", "home", day(2027, 2, 15), 1_400_00))
+		intFeb, taxFeb := splitShares("home", rowsFeb)
+		expectInterestMap(t, intFeb, map[string]int64{"2027-01": 1_000_00, "2027-02": 992_00})
+		expectInterestMap(t, taxFeb, map[string]int64{"2026-12": 200_00, "2027-02": 200_00})
+		if owedFeb != 198_192_00 {
+			t.Fatalf("after Feb 15 owed = %d, want 19819200", owedFeb)
+		}
+		// Step 3b: Skipping Feb (because Bills says Feb 15 is paid) and paying Mar 15: Begin == booked (2 mos int $1,984 + $200 tax).
+		h2 := household(day(2027, 1, 16), -owed2, nil, rows2, nil, loan)
+		open2, ok, err := h2.Begin(loan, loan.MinPayment)
+		if err != nil || !ok || !open2.Due.Equal(day(2027, 3, 15)) || open2.Includes != 200_00 || open2.Interest == nil || *open2.Interest != 1_984_00 {
+			t.Fatalf("Begin after Jan 15 = %+v (ok=%v err=%v), want due 2027-03-15 int 198400 tax 20000", open2, ok, err)
+		}
+		rowsMar, _, owedMar := runPayments(t, loan, nil, rows2, payRow("p3", "home", day(2027, 3, 15), 1_400_00))
+		intMar, taxMar := splitShares("home", rowsMar)
+		expectInterestMap(t, intMar, map[string]int64{"2027-01": 1_000_00, "2027-03": 1_984_00})
+		expectInterestMap(t, taxMar, map[string]int64{"2026-12": 200_00, "2027-03": 200_00})
+		if owedMar != 199_184_00 {
+			t.Fatalf("after Mar 15 owed = %d, want 19918400", owedMar)
+		}
+	})
+
+	t.Run("paid ahead 1, 2, 3 months via named bill bookings carries interest and taxes for each due date", func(t *testing.T) {
+		loan := mortgage("named", 15)
+		bill := domain.Recurring{
+			ID: "m", Label: "Mortgage", AccountID: "checking", PaysAccountID: "named",
+			Amount: money.New(-1_400_00, "USD"), Cadence: domain.CadenceMonthly, NextDue: day(2027, 1, 15),
+		}
+		h := household(day(2026, 12, 29), -200_000_00, nil, nil, []domain.Recurring{bill}, loan)
+		namedPay := func(due time.Time) domain.Transaction {
+			id := transfer.RowID(bills.BookingID("m", due), "in")
+			return payRow(id, "named", day(2026, 12, 29), 1_400_00)
+		}
+		rows, _, owed := runPayments(t, loan, &h, nil,
+			namedPay(day(2027, 1, 15)),
+			namedPay(day(2027, 2, 15)),
+			namedPay(day(2027, 3, 15)),
+			namedPay(day(2027, 4, 15)),
+		)
+		ints, taxes := splitShares("named", rows)
+		expectInterestMap(t, ints, map[string]int64{"2027-01": 1_000_00, "2027-02": 999_00, "2027-03": 998_00, "2027-04": 996_99})
+		expectInterestMap(t, taxes, map[string]int64{"2026-12": 200_00, "2026-12-next": 200_00, "2026-12-next-2": 200_00, "2026-12-next-3": 200_00})
+		if owed != 199_193_99 {
+			t.Fatalf("named 4 months ahead owed = %d, want 19919399", owed)
+		}
+	})
+
+	t.Run("always early once a month books one interest and one taxes per due date", func(t *testing.T) {
+		loan := mortgage("early", 3)
+		rows, _, _ := runPayments(t, loan, nil, nil,
+			payRow("p1", "early", day(2026, 12, 29), 1_400_00),
+			payRow("p2", "early", day(2027, 1, 29), 1_400_00),
+			payRow("p3", "early", day(2027, 2, 27), 1_400_00),
+		)
+		ints, taxes := splitShares("early", rows)
+		expectInterestMap(t, ints, map[string]int64{"2027-01": 1_000_00, "2027-02": 999_00, "2027-03": 998_00})
+		expectInterestMap(t, taxes, map[string]int64{"2026-12": 200_00, "2027-01": 200_00, "2027-02": 200_00})
+	})
+
+	t.Run("payment in parts books interest on first part and taxes on completing part", func(t *testing.T) {
+		loan := mortgage("parts", 15)
+		rows, _, owed := runPayments(t, loan, nil, nil,
+			payRow("p1a", "parts", day(2026, 12, 29), 700_00),
+			payRow("p1b", "parts", day(2027, 1, 15), 700_00),
+			payRow("p2a", "parts", day(2027, 1, 18), 700_00), // partial extra in Jan 15 window -> carries to Feb 15
+			payRow("p2b", "parts", day(2027, 2, 15), 700_00), // completes Feb 15
+		)
+		ints, taxes := splitShares("parts", rows)
+		expectInterestMap(t, ints, map[string]int64{"2027-01": 1_000_00, "2027-02": 995_50})
+		expectInterestMap(t, taxes, map[string]int64{"2027-01": 200_00, "2027-02": 200_00})
+		if owed != 199_595_50 {
+			t.Fatalf("parts owed = %d, want 19959550", owed)
+		}
+	})
+
+	t.Run("missed month then two payments books both months' interest and taxes", func(t *testing.T) {
+		loan := mortgage("missed", 15)
+		rows, _, _ := runPayments(t, loan, nil, nil,
+			payRow("p1", "missed", day(2027, 2, 10), 1_400_00), // late for Jan 15
+			payRow("p2", "missed", day(2027, 2, 15), 1_400_00), // on time for Feb 15
+		)
+		ints, taxes := splitShares("missed", rows)
+		expectInterestMap(t, ints, map[string]int64{"2027-01": 1_000_00, "2027-02": 999_00})
+		expectInterestMap(t, taxes, map[string]int64{"2027-02": 200_00, "2027-02-next": 200_00})
+	})
+
+	t.Run("loan without due day keeps calendar-month rule for both interest and taxes", func(t *testing.T) {
+		loan := mortgage("noday", 0)
+		rows, _, _ := runPayments(t, loan, nil, nil,
+			payRow("p1", "noday", day(2026, 12, 29), 1_400_00),
+			payRow("p2", "noday", day(2027, 1, 15), 1_400_00),
+		)
+		ints, taxes := splitShares("noday", rows)
+		expectInterestMap(t, ints, map[string]int64{"2026-12": 1_000_00, "2027-01": 999_00})
+		expectInterestMap(t, taxes, map[string]int64{"2026-12": 200_00, "2027-01": 200_00})
+	})
+
+	t.Run("legacy household with old second taxes booking keeps existing entries untouched", func(t *testing.T) {
+		loan := mortgage("legacy", 15)
+		// Already saved under old code: Dec 29 ($1,000 int + $200 tax), Jan 15 ($0 int + $200 tax).
+		seed := []domain.Transaction{
+			payRow("p1", "legacy", day(2026, 12, 29), 1_400_00),
+			{ID: InterestPrefix + "legacy-2027-01", AccountID: "legacy", Date: day(2026, 12, 29), Amount: money.New(-1_000_00, "USD")},
+			{ID: IncludedPrefix + "legacy-2026-12", AccountID: "legacy", Date: day(2026, 12, 29), Amount: money.New(-200_00, "USD")},
+			payRow("p2", "legacy", day(2027, 1, 15), 1_400_00),
+			{ID: IncludedPrefix + "legacy-2027-01", AccountID: "legacy", Date: day(2027, 1, 15), Amount: money.New(-200_00, "USD")},
+		}
+		if missing, err := NewBook(loan, seed, day(2027, 1, 20)).Missing(day(2027, 1, 20)); err != nil || missing != 0 {
+			t.Fatalf("legacy Missing = %d (err %v), want 0", missing, err)
+		}
+		// Paying Feb 15 leaves the already-booked 2027-01 taxes entry untouched (never silently deleted) and books Feb 15.
+		rows, _, owed := runPayments(t, loan, nil, seed, payRow("p3", "legacy", day(2027, 2, 15), 1_400_00))
+		ints, taxes := splitShares("legacy", rows)
+		expectInterestMap(t, ints, map[string]int64{"2027-01": 1_000_00, "2027-02": 993_00})
+		expectInterestMap(t, taxes, map[string]int64{"2026-12": 200_00, "2027-01": 200_00, "2027-02": 200_00})
+		if owed != 198_393_00 {
+			t.Fatalf("legacy after Feb 15 owed = %d, want 19839300", owed)
+		}
+	})
 }
