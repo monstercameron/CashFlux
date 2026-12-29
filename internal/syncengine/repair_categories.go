@@ -197,8 +197,8 @@ func applyCategoryRevival(tx *kernel.Tx, rev categoryRevival) error {
 }
 
 // keepEndedBudgetChildren adds any live subcategory whose parent was deleted offline to ended
-// budgets that audit history shows expanded that parent away during categories.remove, so a
-// concurrent subcategory's past spending stays counted in the ended budget.
+// budgets that still track that parent or whose audit history shows it was expanded away during
+// categories.remove, so a concurrent subcategory's past spending stays counted in the ended budget.
 func keepEndedBudgetChildren(tx *kernel.Tx, entries []auditlog.Entry, deletedID string) error {
 	cats, err := kernel.List(tx, kernel.Categories)
 	if err != nil {
@@ -214,12 +214,13 @@ func keepEndedBudgetChildren(tx *kernel.Tx, entries []auditlog.Entry, deletedID 
 		return nil
 	}
 	slices.Sort(children)
-	for _, budgetID := range slices.Sorted(maps.Keys(endedBudgetsThatReplaced(entries, deletedID))) {
-		bud, ok, err := kernel.Get(tx, kernel.Budgets, budgetID)
-		if err != nil {
-			return err
-		}
-		if !ok || bud.EndedOn.IsZero() {
+	replaced := endedBudgetsThatReplaced(entries, deletedID)
+	budgets, err := kernel.List(tx, kernel.Budgets)
+	if err != nil {
+		return err
+	}
+	for _, bud := range budgets {
+		if bud.EndedOn.IsZero() || (!bud.TracksCategory(deletedID) && !replaced[bud.ID]) {
 			continue
 		}
 		tracked := slices.Clone(bud.TrackedCategoryIDs())
