@@ -15,7 +15,7 @@ import (
 const ProblemUnseen = "kernel.problem.unseen"
 
 // nameFields are the fields that a page shows as what a record is called.
-var nameFields = []string{"Name", "Title"}
+var nameFields = []string{"Name", "Title", "Label", "SubName"}
 
 // checkNames refuses a record whose name or title shows nothing and was not there before. A command that
 // asks for a name asks whether it is empty, and such a name is not: it would be a line without a word.

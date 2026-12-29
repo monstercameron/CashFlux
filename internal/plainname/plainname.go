@@ -42,7 +42,7 @@ func unclean(r rune) bool {
 }
 
 // fields hold what a record is called, or whom it is about.
-var fields = []string{"Name", "Title", "Label", "Payee", "Desc", "RawPayee", "Display"}
+var fields = []string{"Name", "Title", "Label", "SubName", "Provider", "Payee", "Desc", "RawPayee", "Display"}
 
 // Fields returns the way to every field of a kind of record that holds a name.
 func Fields(kind reflect.Type) [][]int {

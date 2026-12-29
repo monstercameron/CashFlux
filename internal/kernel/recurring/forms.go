@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/plainname"
 	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
@@ -135,8 +136,8 @@ func record(tx *kernel.Tx, d Draft, before domain.Recurring) (domain.Recurring, 
 	if item.Autopost || item.Amount.IsPositive() {
 		item.Autopay = false
 	}
-	item.Service, item.Provider = d.Service, strings.TrimSpace(d.Provider)
-	if item.Label == "" {
+	item.Service, item.Provider = d.Service, plainname.Clean(strings.TrimSpace(d.Provider))
+	if item.Label == "" || (!kernel.Seen(plainname.Clean(item.Label)) && (before.Label == "" || item.Label != before.Label)) {
 		problems.Add("name", ProblemName)
 	}
 	if _, err := d.Amount.AbsChecked(); err != nil || d.Amount.IsZero() || d.Amount.Currency == "" {

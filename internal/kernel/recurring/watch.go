@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/plainname"
 )
 
 func (s service) Track(ctx context.Context, charge Charge) (kernel.Receipt, error) {
@@ -104,7 +105,8 @@ func (s service) Cancel(ctx context.Context, names ...string) (kernel.Receipt, e
 				return err
 			}
 			if !ok {
-				record.ID, record.SubName = nameID("cancelled", name), strings.TrimSpace(name)
+				clean := plainname.Clean(strings.TrimSpace(name))
+				record.ID, record.SubName = nameID("cancelled", clean), clean
 			}
 			record.CancelledOn = tx.Now()
 			if err := kernel.Put(tx, kernel.Cancellations, record); err != nil {
@@ -132,8 +134,9 @@ func (s service) Ignore(ctx context.Context, name string) (kernel.Receipt, error
 		if err != nil || ok {
 			return err
 		}
+		clean := plainname.Clean(strings.TrimSpace(name))
 		return kernel.Put(tx, kernel.Ignores, domain.SubscriptionIgnore{
-			ID: nameID("ignored", name), SubName: strings.TrimSpace(name), IgnoredOn: tx.Now()})
+			ID: nameID("ignored", clean), SubName: clean, IgnoredOn: tx.Now()})
 	})
 }
 
@@ -156,7 +159,8 @@ func ignored(i domain.SubscriptionIgnore) string { return i.SubName }
 // one is its name, without regard to case.
 func named[T any](tx *kernel.Tx, c kernel.Collection[T], name string, nameOf func(T) string) (T, bool, error) {
 	var none T
-	if strings.TrimSpace(name) == "" {
+	clean := plainname.Clean(strings.TrimSpace(name))
+	if !kernel.Seen(clean) {
 		return none, false, problem("name", ProblemName)
 	}
 	records, err := kernel.List(tx, c)
@@ -164,7 +168,7 @@ func named[T any](tx *kernel.Tx, c kernel.Collection[T], name string, nameOf fun
 		return none, false, err
 	}
 	for _, record := range records {
-		if strings.EqualFold(strings.TrimSpace(nameOf(record)), strings.TrimSpace(name)) {
+		if strings.EqualFold(plainname.Clean(strings.TrimSpace(nameOf(record))), clean) {
 			return record, true, nil
 		}
 	}
