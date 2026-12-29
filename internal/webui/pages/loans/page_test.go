@@ -369,6 +369,30 @@ func TestNoLoans(t *testing.T) {
 	s.Find("link", "Add account")
 }
 
+func TestSharedOnlyEmptyLoans(t *testing.T) {
+	area := changing(func(p *loans.Page) error {
+		*p = loans.Page{CanEdit: true, SharedOnly: true}
+		return nil
+	})
+	s := open(t, area, "&member=none")
+	says(t, s, "No shared loans")
+	if strings.Contains(s.Text(), "No loans yet") {
+		t.Errorf("shared-only empty view must not show household-empty title: %s", s.Text())
+	}
+	s.Find("button", "Show everyone")
+
+	es, err := language.Read("es")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle := i18n.NewBundle("es")
+	bundle.AddCatalog("es", i18n.Catalog{Messages: es.Messages})
+	esCtx := i18n.WithLocale(i18n.WithBundle(t.Context(), bundle), "es")
+	if got := i18n.T(esCtx, "web.loans.empty.shared"); got != "No hay préstamos compartidos" {
+		t.Errorf("es web.loans.empty.shared = %q", got)
+	}
+}
+
 func TestLoanThatIsGone(t *testing.T) {
 	s := open(t, page.Example(), "&account=nothing")
 	says(t, s, "This no longer exists")

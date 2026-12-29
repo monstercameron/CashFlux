@@ -441,3 +441,24 @@ func TestCardMissingMinimumShowsWarningAndAction(t *testing.T) {
 		t.Errorf("es web.credit.addMinimum = %q", got)
 	}
 }
+
+func TestSharedOnlyEmptyCards(t *testing.T) {
+	area := fake{page: credit.Page{CanEdit: true, SharedOnly: true}}
+	s := open(t, area, "?member=none")
+	s.WaitFor("shared empty state", has(s, "No shared credit cards"))
+	if strings.Contains(s.Text(), "No credit cards yet") {
+		t.Errorf("shared-only empty view must not show household-empty title: %s", s.Text())
+	}
+	s.Find("button", "Show everyone")
+
+	es, err := language.Read("es")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle := i18n.NewBundle("es")
+	bundle.AddCatalog("es", i18n.Catalog{Messages: es.Messages})
+	esCtx := i18n.WithLocale(i18n.WithBundle(t.Context(), bundle), "es")
+	if got := i18n.T(esCtx, "web.credit.empty.shared"); got != "No hay tarjetas de crédito compartidas" {
+		t.Errorf("es web.credit.empty.shared = %q", got)
+	}
+}

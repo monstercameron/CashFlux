@@ -63,14 +63,14 @@ func ViewWith(ctx context.Context, rc *router.Context, area credit.API, onOpenin
 
 // contents says which parts there are to draw.
 type contents struct {
-	empty, canEdit bool
-	member         string
+	empty, canEdit, shared bool
+	member                 string
 }
 
 func body(ctx context.Context, rc *router.Context, page rx.Getter[credit.Page], lift bool) h.Node {
 	return h.Key(func(t *rx.Track) contents {
 		p := page(t)
-		return contents{empty: len(p.Cards) == 0, canEdit: p.CanEdit, member: p.Member}
+		return contents{empty: len(p.Cards) == 0, canEdit: p.CanEdit, shared: p.SharedOnly, member: p.Member}
 	}, func(ctx context.Context, c contents) h.Node {
 		if c.empty {
 			return nothingYet(ctx, rc, c)
@@ -96,9 +96,13 @@ func body(ctx context.Context, rc *router.Context, page rx.Getter[credit.Page], 
 }
 
 func nothingYet(ctx context.Context, rc *router.Context, c contents) h.Node {
-	if c.member != "" {
+	if c.shared || c.member != "" {
+		title := kit.Msg("web.credit.empty.shared")
+		if !c.shared {
+			title = kit.Msg("web.credit.empty.member", design.Named("member", c.member))
+		}
 		return design.EmptyState(ctx, widgets.EmptyOpts{
-			Title: kit.Msg("web.credit.empty.member", design.Named("member", c.member)), HeadingLevel: 2,
+			Title: title, HeadingLevel: 2,
 			Actions: []widgets.Action{{
 				ID: "everyone", Label: kit.Msg("web.credit.empty.everyone"), Variant: kit.Outline,
 				OnClick: func() { rc.SetQuery(memberKey, "") },

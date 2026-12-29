@@ -94,6 +94,7 @@ var Copy = i18n.Catalog{
 		"web.credit.empty.text":     "Add a card to see how much of its limit you use.",
 		"web.credit.empty.add":      "Add account",
 		"web.credit.empty.member":   "{member} has no credit cards",
+		"web.credit.empty.shared":   "No shared credit cards",
 		"web.credit.empty.everyone": "Show everyone",
 	},
 	Plurals: map[string]i18n.PluralForms{

@@ -190,10 +190,21 @@ func stack(ctx context.Context, items ...func(context.Context) h.Node) h.Node {
 
 // nothing says that there are no loans, or none of the member the page is limited to.
 func (v *view) nothing(ctx context.Context, page rx.Getter[loans.Page]) h.Node {
-	return h.Key(func(t *rx.Track) string { return page(t).Member }, func(ctx context.Context, member string) h.Node {
-		if member != "" {
+	type emptyKey struct {
+		member string
+		shared bool
+	}
+	return h.Key(func(t *rx.Track) emptyKey {
+		p := page(t)
+		return emptyKey{member: p.Member, shared: p.SharedOnly}
+	}, func(ctx context.Context, k emptyKey) h.Node {
+		if k.shared || k.member != "" {
+			title := kit.Msg("web.loans.empty.shared")
+			if !k.shared {
+				title = kit.Msg("web.loans.empty.member", design.Named("member", k.member))
+			}
 			return design.EmptyState(ctx, widgets.EmptyOpts{
-				Title: kit.Msg("web.loans.empty.member", design.Named("member", member)), Text: kit.Msg("web.loans.empty.member.text"), HeadingLevel: 2,
+				Title: title, Text: kit.Msg("web.loans.empty.member.text"), HeadingLevel: 2,
 				Actions: []widgets.Action{{ID: "everyone", Label: kit.Msg("web.loans.empty.everyone"), Variant: kit.Secondary, OnClick: func() { v.rc.SetQuery(design.MemberKey, "") }}},
 			})
 		}

@@ -160,6 +160,7 @@ var Copy = i18n.Catalog{
 		"web.loans.empty.add":           "Add account",
 		"web.loans.empty.member":        "{member} has no loans",
 		"web.loans.empty.member.text":   "Loans that belong to somebody else are not shown.",
+		"web.loans.empty.shared":        "No shared loans",
 		"web.loans.empty.everyone":      "Show everyone",
 	},
 	Plurals: map[string]i18n.PluralForms{
