@@ -178,6 +178,7 @@ type GroupRow struct {
 
 // GroupForm is a group with the accounts it could hold.
 type GroupForm struct {
+	// GroupEdit names only accounts of Choices. Archived ones stay in the group, see EditGroup.
 	GroupEdit
 	// Choices are the active accounts, by name.
 	Choices []GroupChoice

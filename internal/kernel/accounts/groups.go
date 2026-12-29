@@ -89,6 +89,9 @@ func buildGroupForm(r kernel.Reader, groupID string) (GroupForm, error) {
 		form.Choices = append(form.Choices, choice)
 	}
 	slices.SortStableFunc(form.Choices, func(a, b GroupChoice) int { return compareNames(a.Name, b.Name) })
+	form.AccountIDs = slices.DeleteFunc(form.AccountIDs, func(id string) bool {
+		return !slices.ContainsFunc(form.Choices, func(choice GroupChoice) bool { return choice.AccountID == id })
+	})
 	return form, nil
 }
 

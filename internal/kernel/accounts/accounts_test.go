@@ -7,6 +7,7 @@ import (
 	"errors"
 	"math"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -381,6 +382,22 @@ func TestGroupForm(t *testing.T) {
 	blank, err := api.GroupForm(t.Context(), "")
 	if err != nil || blank.CanEdit || blank.ID != "" || len(blank.Choices) != 5 {
 		t.Errorf("a new group for a viewer: %+v, %v", blank, err)
+	}
+}
+
+// The form held archived accounts that it did not show, and an account that was gone, which every save then missed.
+func TestAGroupFormHoldsWhatItOffers(t *testing.T) {
+	f, api := organised(t)
+	kerneltest.Seed(t, f, kernel.AccountGroups, domain.AccountGroup{ID: "past", Name: "Past", AccountIDs: []string{"gone", "old", "spare"}})
+	form, err := api.GroupForm(t.Context(), "past")
+	if err != nil || !slices.Equal(form.AccountIDs, []string{"spare"}) {
+		t.Fatalf("the form holds %v, %v", form.AccountIDs, err)
+	}
+	if _, err := api.EditGroup(t.Context(), form.GroupEdit); err != nil {
+		t.Fatal(err)
+	}
+	if got := record(t, f, kernel.AccountGroups, "past").AccountIDs; !slices.Equal(got, []string{"spare", "old"}) {
+		t.Errorf("the group has %v", got)
 	}
 }
 
