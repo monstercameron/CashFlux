@@ -302,10 +302,11 @@ func (b *books) perCategory(h hit) []hit {
 	at := map[string]int{}
 	var out []hit
 	for _, line := range h.entry.Lines {
-		i, ok := at[line.CategoryID]
+		key := b.categoryInUse(line.CategoryID)
+		i, ok := at[key]
 		if !ok {
 			i = len(out)
-			at[line.CategoryID] = i
+			at[key] = i
 			part := h
 			part.entry.Lines = nil
 			part.entry.Own, part.entry.Value = money.Zero(h.entry.Own.Currency), money.Zero(h.entry.Value.Currency)

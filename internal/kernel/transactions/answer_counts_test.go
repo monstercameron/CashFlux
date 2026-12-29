@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -96,6 +97,19 @@ func TestOddCurrencyEntryDoesNotCloseAccount(t *testing.T) {
 			if r.ID == "odd" && r.Balance != nil {
 				t.Errorf("odd entry should have no running balance, got %v", *r.Balance)
 			}
+		}
+	}
+}
+
+func TestSplitWithEmptyAndDeletedCategoryCountsOnceInNoCategory(t *testing.T) {
+	f, api := household(t)
+	x := spent("halves", "SplitShop", "", day(3), 10_00)
+	x.Splits = []domain.CategorySplit{{Amount: usd(-4_00)}, {CategoryID: "gone-for-good", Amount: usd(-6_00)}}
+	kerneltest.Seed(t, f, kernel.Transactions, x)
+	p := page(t, api, transactions.View{Shop: "SplitShop", By: transactions.ByCategory})
+	for _, g := range p.Groups {
+		if g.Count > p.Count {
+			t.Errorf("group %q has count %d, page has %d", g.ID, g.Count, p.Count)
 		}
 	}
 }
