@@ -63,7 +63,7 @@ func TestRandomDebtsAreWhatAPencilSays(t *testing.T) {
 	if t.Failed() || count < 60 {
 		return
 	}
-	for _, what := range []string{"none", "one", "higher", "halves", "thirds", "weekly", "biweekly", "extra", "payment and extra", "card", "USD", "JPY", "KWD", "books itself",
+	for _, what := range []string{"none", "one", "higher", "halves", "thirds", "weekly", "biweekly", "extra", "payment and extra", "card", "statement day", "USD", "JPY", "KWD", "books itself",
 		"by hand", "for the bill", "Pay", "workflow", "file", "the app", "skip", "move", "exchange rate", "rate", "correct", "remove", "undo later", "two are late", "paid off"} {
 		if seen[what] == 0 {
 			t.Errorf("no household had: %s", what)
@@ -181,6 +181,11 @@ func newDebtLife(t *testing.T, seed int, seen map[string]int) *debtLife {
 	seen[h.code]++
 	if h.card {
 		seen["card"]++
+		sr := rand.New(rand.NewPCG(uint64(seed), 7777))
+		if sr.IntN(2) == 0 {
+			h.base.statement = 1 + sr.IntN(28)
+			seen["statement day"]++
+		}
 	}
 	h.from, h.start = start, start
 	h.bills(start, dollars)
@@ -254,6 +259,9 @@ func (h *debtLife) firstDay(start time.Time) time.Time {
 		}
 		first = atLeast(first, last.AddDate(0, 0, 6))
 	}
+	if h.base.statement > 0 {
+		first = atLeast(first, prevOnDay(h.base.statement, dueIn(start.Year(), start.Month(), h.base.own)).AddDate(0, 0, 1))
+	}
 	return first
 }
 
@@ -264,7 +272,7 @@ func (h *debtLife) open(start time.Time) {
 	loan := domain.Account{ID: "debt", Name: "Debt", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: h.code, OpeningBalance: money.New(-h.base.owed, h.code),
 		InterestRateAPR: &apr, MinPayment: money.New(h.base.least, h.code), DueDayOfMonth: h.base.day}
 	if h.card {
-		loan.Type, loan.CreditLimit = domain.TypeCreditCard, money.New(h.base.owed*2, h.code)
+		loan.Type, loan.CreditLimit, loan.StatementDay = domain.TypeCreditCard, money.New(h.base.owed*2, h.code), h.base.statement
 	}
 	ds := store.Dataset{Settings: store.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"JPY": 0.0067, "KWD": 3.25})},
 		Accounts:   []domain.Account{{ID: "checking", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: money.New(900_000_00, "USD")}, loan},

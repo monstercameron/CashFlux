@@ -57,6 +57,7 @@ type pencil struct {
 	card        bool
 	day         int // of the bill that stands for the payment
 	own         int // of the debt itself
+	statement   int // statement closing day for a card, or 0
 	bills       []truthBill
 	rates       []truthRate
 	paid        []truthPaid
@@ -188,6 +189,7 @@ func (t *pencil) books(paid []truthPaid) (interest map[string]int64, owed int64,
 		firstDue time.Time
 		due      time.Time
 		day      time.Time
+		pay      int64
 		id       string
 		dues     []time.Time
 		fromIdx  []int
@@ -203,7 +205,9 @@ func (t *pencil) books(paid []truthPaid) (interest map[string]int64, owed int64,
 	byPay := map[int]int{}
 	for _, due := range slices.SortedFunc(maps.Keys(byDue), time.Time.Compare) {
 		idxs := byDue[due]
-		slices.Sort(idxs)
+		slices.SortFunc(idxs, func(i, j int) int {
+			return cmp.Or(list[i].day.Compare(list[j].day), cmp.Compare(list[j].arrives, list[i].arrives), cmp.Compare(list[i].id, list[j].id))
+		})
 		firstIdx := idxs[0]
 		if pos, ok := byPay[firstIdx]; ok {
 			anchors[pos].due = due
@@ -212,7 +216,7 @@ func (t *pencil) books(paid []truthPaid) (interest map[string]int64, owed int64,
 			continue
 		}
 		byPay[firstIdx] = len(anchors)
-		anchors = append(anchors, anchor{firstDue: due, due: due, day: list[firstIdx].day, id: list[firstIdx].id, dues: []time.Time{monthStart(due)}, fromIdx: idxs})
+		anchors = append(anchors, anchor{firstDue: due, due: due, day: list[firstIdx].day, pay: list[firstIdx].arrives, id: list[firstIdx].id, dues: []time.Time{monthStart(due)}, fromIdx: idxs})
 	}
 	slices.SortFunc(anchors, func(x, y anchor) int {
 		return cmp.Or(x.day.Compare(y.day), x.due.Compare(y.due), cmp.Compare(x.id, y.id))
@@ -299,12 +303,22 @@ func (t *pencil) books(paid []truthPaid) (interest map[string]int64, owed int64,
 	}
 }
 
-// begins is the first day on which money is for a month: six days after the last due date of the month before, and never
-// after the first of its own.
+func prevOnDay(day int, before time.Time) time.Time {
+	m := time.Date(before.Year(), before.Month(), 1, 0, 0, 0, 0, time.UTC)
+	if d := dueIn(m.Year(), m.Month(), day); d.Before(before) {
+		return d
+	}
+	prev := m.AddDate(0, -1, 0)
+	return dueIn(prev.Year(), prev.Month(), day)
+}
+
+// begins is the first day on which money is for a month: six days after the last due date of the month before,
+// or the day after the card's statement closed, whichever is later, and never after the first of its own.
 func (t *pencil) begins(month time.Time) time.Time {
 	own := t.month(month)
 	prev := month.AddDate(0, -1, 0)
 	before := t.month(prev)
+	due := dueIn(month.Year(), month.Month(), t.own)
 	if len(own) == 0 {
 		if !t.card && t.own > 0 {
 			return dueIn(prev.Year(), prev.Month(), t.own).AddDate(0, 0, 6)
@@ -319,6 +333,12 @@ func (t *pencil) begins(month time.Time) time.Time {
 			}
 			return first
 		}
+		if t.statement > 0 {
+			if closed := prevOnDay(t.statement, due).AddDate(0, 0, 1); closed.Before(first) {
+				return closed
+			}
+			return first
+		}
 		return first.AddDate(0, 0, -400)
 	}
 	last := before[0].day
@@ -327,7 +347,13 @@ func (t *pencil) begins(month time.Time) time.Time {
 			last = d.day
 		}
 	}
-	if from := last.AddDate(0, 0, 6); from.Before(first) {
+	from := last.AddDate(0, 0, 5)
+	if t.statement > 0 {
+		if closed := prevOnDay(t.statement, due); closed.After(from) {
+			from = closed
+		}
+	}
+	if from = from.AddDate(0, 0, 1); from.Before(first) {
 		return from
 	}
 	return first
@@ -425,8 +451,12 @@ func (t *pencil) allocate(from time.Time, paid []truthPaid) (map[string]int64, [
 		waits := !slices.ContainsFunc(t.month(cur), func(d truthDue) bool { _, dealt := t.marks[dueName(d.bill, d.named)]; return dealt || !t.itself(d) })
 		targets[p.idx] = append(targets[p.idx], cur)
 		shares[p.idx][cur] += arrivesLeft
-		if !missing(cur) && !t.card && !waits {
-			cur = cur.AddDate(0, 1, 0)
+		curDues := t.month(cur)
+		pastGrace := len(curDues) > 0 && p.day.After(curDues[len(curDues)-1].day.AddDate(0, 0, 5))
+		nextMonth := cur.AddDate(0, 1, 0)
+		closed := !t.card || t.statement > 0 && prevOnDay(t.statement, dueIn(nextMonth.Year(), nextMonth.Month(), t.own)).Before(p.day)
+		if !pastGrace && !missing(cur) && closed && !waits {
+			cur = nextMonth
 		}
 		dues := t.month(cur)
 		for _, chosen := range []bool{true, false} {
