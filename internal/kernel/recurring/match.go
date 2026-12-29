@@ -55,9 +55,9 @@ func matchChanged(tx *kernel.Tx) error {
 }
 
 // canPay reports whether a transaction could be the payment of a bill. What the app booked itself
-// already belongs to a due date.
+// already belongs to a due date. Transactions left out of reports never pay a bill.
 func canPay(t domain.Transaction) bool {
-	return t.Amount.IsNegative() && !t.IsTransfer() && !t.OnlyCorrects() && t.Source != domain.TxnSourceRecurring
+	return t.Amount.IsNegative() && !t.IsTransfer() && !t.OnlyCorrects() && t.CountsInReports() && t.Source != domain.TxnSourceRecurring
 }
 
 // canPayFromTransfer is canPay for money that went to another account of the household.

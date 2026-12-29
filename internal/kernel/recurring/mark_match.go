@@ -164,7 +164,7 @@ func unmatchedMarkedSpread(known dates, spread map[string]domain.Recurring) (out
 func candidatesInRange(tx *kernel.Tx, alreadyTaken map[string]bool, from, to time.Time) ([]domain.Transaction, error) {
 	var out []domain.Transaction
 	err := kernel.EachRef(tx, kernel.Transactions, func(t *domain.Transaction) error {
-		if alreadyTaken[t.ID] || (!canPay(*t) && !canPayFromTransfer(*t)) || t.IsMoneyBack() {
+		if alreadyTaken[t.ID] || (!canPay(*t) && !canPayFromTransfer(*t)) || t.IsMoneyBack() || !t.CountsInReports() {
 			return nil
 		}
 		day := dateutil.CalendarDayUTC(t.Date)
