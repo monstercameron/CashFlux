@@ -12,6 +12,7 @@ func Reactions() []kernel.Hook {
 		holdsSaid("accounts.holdSaid"),
 		{Name: "accounts.keepPayments", Tables: []string{kernel.Accounts.Table()}, Run: keepPayments},
 		{Name: "accounts.reopen", Tables: []string{kernel.Transactions.Table(), kernel.Accounts.Table()}, Run: reopen, Mends: true},
+		{Name: "accounts.stayInGroup", Tables: []string{kernel.AccountGroups.Table()}, Run: stayInGroup, Mends: true},
 	}
 }
 

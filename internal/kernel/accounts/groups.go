@@ -203,6 +203,36 @@ func leaveOtherGroups(tx *kernel.Tx, group domain.AccountGroup) error {
 	return nil
 }
 
+// stayInGroup leaves an account in the group where somebody put it since, when an Undo brings back an earlier group that
+// had it. The commands themselves take it out of the others.
+func stayInGroup(tx *kernel.Tx) error {
+	deltas, err := kernel.Deltas(tx, kernel.AccountGroups)
+	if err != nil || !tx.Undoing() {
+		return err
+	}
+	for _, d := range deltas {
+		if d.After == nil {
+			continue
+		}
+		groups, err := kernel.List(tx, kernel.AccountGroups)
+		if err != nil {
+			return err
+		}
+		group := *d.After
+		group.AccountIDs = slices.DeleteFunc(slices.Clone(group.AccountIDs), func(id string) bool {
+			return (d.Before == nil || !d.Before.HasAccount(id)) &&
+				slices.ContainsFunc(groups, func(other domain.AccountGroup) bool { return other.ID != d.ID && other.HasAccount(id) })
+		})
+		if len(group.AccountIDs) == len(d.After.AccountIDs) {
+			continue
+		}
+		if err := kernel.Put(tx, kernel.AccountGroups, group); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func compareNames(a, b string) int {
 	return cmp.Or(strings.Compare(strings.ToLower(a), strings.ToLower(b)), strings.Compare(a, b))
 }
