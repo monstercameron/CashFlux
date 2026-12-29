@@ -441,3 +441,176 @@ func checkUndoRedo(t *testing.T, f *kerneltest.Fixture, bAPI budgets.API, receip
 		t.Fatal("Undo+Redo changed Budgets page figures")
 	}
 }
+
+// TestRandomSpreadBillsKeepEndedMonths verifies that spread bills — both added and legacy records
+// without SpreadSpans/CreatedAt/RemovedOn — never alter ended months when cancelled, uncancelled,
+// paused, resumed, removed, toggled off/on, recategorized, or repriced, including Undo/Redo.
+//
+// Set CASHFLUX_SPREAD_SEEDS to override the default 40 seeds.
+func TestRandomSpreadBillsKeepEndedMonths(t *testing.T) {
+	first, count := spreadSeeds(1, 40)
+	seen := map[string]int{}
+	for seed := first; seed < first+count && !t.Failed(); seed++ {
+		t.Run(fmt.Sprint("seed=", seed), func(t *testing.T) {
+			runSpreadLifecycleSeed(t, seed, seen)
+		})
+	}
+	t.Log(seen)
+}
+
+func runSpreadLifecycleSeed(t *testing.T, seed int, seen map[string]int) {
+	rng := rand.New(rand.NewPCG(uint64(seed), 101))
+	f, bAPI, rAPI, _, _ := spreadFixture(t, in2026(time.January, 2))
+	kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{
+		ID: "food", Name: "Food", CategoryID: "food", OwnerID: budgets.Shared, Scope: domain.ScopeShared,
+		Period: domain.PeriodMonthly, Limit: usd(30000), EffectiveFrom: in2026(time.January, 1),
+	})
+
+	amt := int64(60000 + rng.IntN(60000))
+	cadence := domain.CadenceYearly
+	if rng.IntN(2) == 0 {
+		cadence = domain.CadenceQuarterly
+	}
+	legacy := rng.IntN(2) == 0
+	if legacy {
+		seen["legacy"]++
+		kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{
+			ID: "ins", Label: "Insurance", Amount: usd(-amt), Cadence: cadence,
+			NextDue: in2026(time.March, 15), AccountID: "chk", CategoryID: "home", SmoothIntoBudgets: true,
+		})
+	} else {
+		seen["added"]++
+		if _, err := rAPI.Add(t.Context(), recurring.Draft{
+			ID: "ins", Name: "Insurance", Amount: usd(-amt), Cadence: cadence,
+			NextDue: in2026(time.March, 15), AccountID: "chk", CategoryID: "home", SetAside: true,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	type snap struct {
+		homeSpent, homeAside, foodSpent, foodAside, yrHome money.Money
+	}
+	take := func(m int) snap {
+		p, err := bAPI.Page(t.Context(), budgets.View{From: in2026(time.Month(m), 1), To: in2026(time.Month(m+1), 0)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		hl, fl := budgetLine(t, p, "home"), budgetLine(t, p, "food")
+		yr, err := bAPI.Year(t.Context(), 2026, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var yh money.Money
+		for _, row := range yr.Budgets {
+			if row.ID == "home" {
+				yh = row.Months[m-1].Spent
+			}
+		}
+		return snap{hl.Spent, hl.SetAside, fl.Spent, fl.SetAside, yh}
+	}
+
+	// Snapshot Jan..Mar after they are over.
+	f.Clock.Set(in2026(time.April, 2).Add(12 * time.Hour))
+	snaps := map[int]snap{}
+	for m := 1; m <= 3; m++ {
+		snaps[m] = take(m)
+	}
+	checkAll := func(step string) {
+		for m, want := range snaps {
+			if got := take(m); got != want {
+				t.Fatalf("after %s: month %d changed from %+v to %+v", step, m, want, got)
+			}
+		}
+	}
+
+	cancelled, paused, removed := false, false, false
+	spread := true
+	cat := "home"
+	for step := 0; step < 5 && !removed; step++ {
+		f.Clock.Set(in2026(time.Month(4+step), 15).Add(12 * time.Hour))
+		var (
+			op  string
+			rec kernel.Receipt
+			err error
+		)
+		switch rng.IntN(7) {
+		case 0:
+			if !cancelled {
+				op = "cancel"
+				rec, err = rAPI.Cancel(t.Context(), "Insurance")
+				cancelled = true
+				seen["cancel"]++
+			} else {
+				op = "uncancel"
+				rec, err = rAPI.Uncancel(t.Context(), "Insurance")
+				cancelled = false
+				seen["uncancel"]++
+			}
+		case 1:
+			if !paused {
+				op = "pause"
+				rec, err = rAPI.Pause(t.Context(), "ins", true)
+				paused = true
+				seen["pause"]++
+			} else {
+				op = "resume"
+				rec, err = rAPI.Pause(t.Context(), "ins", false)
+				paused = false
+				seen["resume"]++
+			}
+		case 2:
+			form, ferr := rAPI.Form(t.Context(), "ins")
+			if ferr != nil {
+				t.Fatal(ferr)
+			}
+			spread = !spread
+			form.SetAside = spread
+			op = fmt.Sprintf("spread:%v", spread)
+			rec, err = rAPI.Edit(t.Context(), form)
+			seen["spread-toggle"]++
+		case 3:
+			form, ferr := rAPI.Form(t.Context(), "ins")
+			if ferr != nil {
+				t.Fatal(ferr)
+			}
+			if cat == "home" {
+				cat = "food"
+			} else {
+				cat = "home"
+			}
+			form.CategoryID = cat
+			op = "recat:" + cat
+			rec, err = rAPI.Edit(t.Context(), form)
+			seen["recategorize"]++
+		case 4:
+			form, ferr := rAPI.Form(t.Context(), "ins")
+			if ferr != nil {
+				t.Fatal(ferr)
+			}
+			form.Amount = usd(-(amt + int64(12000*(step+1))))
+			op = "price"
+			rec, err = rAPI.Edit(t.Context(), form)
+			seen["price"]++
+		case 5:
+			op = "remove"
+			rec, err = rAPI.Remove(t.Context(), "ins")
+			removed = true
+			seen["remove"]++
+		default:
+			op = "add-midyear"
+			rec, err = rAPI.Add(t.Context(), recurring.Draft{
+				ID: fmt.Sprintf("extra-bill-%d", step), Name: fmt.Sprintf("Extra %d", step),
+				Amount: usd(-36000), Cadence: domain.CadenceYearly, NextDue: in2026(time.November, 20),
+				AccountID: "chk", CategoryID: "home", SetAside: true,
+			})
+			seen["add-midyear"]++
+		}
+		if err != nil {
+			t.Fatalf("seed %d step %d (%s): %v", seed, step, op, err)
+		}
+		checkAll(op)
+		checkUndoRedo(t, f, bAPI, rec)
+		checkAll(op + "+undo+redo")
+	}
+}
