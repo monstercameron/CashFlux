@@ -269,3 +269,46 @@ func TestDetailsShowsSharedCostAndSoleAccountOwner(t *testing.T) {
 		t.Errorf("unsplit payment Belongs = %+v, want none", own.Belongs)
 	}
 }
+
+func TestDetailsNamesTheGoalThatPaidByCategory(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Goals,
+		domain.Goal{
+			ID: "goal-car", Name: "Car repairs", TargetAmount: usd(500_00),
+			Spent: []domain.GoalSpending{
+				{TransactionID: "paid-by-goal", Amount: usd(80_00), Day: day(10)},
+				{TransactionID: "empty-goal", Amount: usd(0), Day: day(11)},
+				{TransactionID: "both", Amount: usd(40_00), Day: day(12)},
+			},
+		},
+	)
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "paid-by-goal", AccountID: "checking", Payee: "Garage", CategoryID: "fun", Date: day(10), Amount: usd(-80_00)},
+		domain.Transaction{ID: "empty-goal", AccountID: "checking", Payee: "Garage", CategoryID: "fun", Date: day(11), Amount: usd(-20_00)},
+		domain.Transaction{ID: "both", AccountID: "checking", GoalID: "goal-car", Payee: "Garage", CategoryID: "fun", Date: day(12), Amount: usd(-40_00)},
+	)
+
+	dPaid, err := api.Transaction(t.Context(), "paid-by-goal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, "paid by goal", dPaid.Belongs, []transactions.Belongs{{
+		Kind: transactions.LinkGoal, RecordID: "goal-car", Name: "Car repairs", CanUnlink: false,
+	}})
+
+	dEmpty, err := api.Transaction(t.Context(), "empty-goal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(dEmpty.Belongs) != 0 {
+		t.Errorf("zero Spent entry Belongs = %+v, want none", dEmpty.Belongs)
+	}
+
+	dBoth, err := api.Transaction(t.Context(), "both")
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, "goal named once when both GoalID and Spent match", dBoth.Belongs, []transactions.Belongs{{
+		Kind: transactions.LinkGoal, RecordID: "goal-car", Name: "Car repairs", CanUnlink: false,
+	}})
+}

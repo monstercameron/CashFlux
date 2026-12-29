@@ -270,7 +270,10 @@ func (b *books) belongs(t domain.Transaction) ([]Belongs, error) {
 		out = append(out, Belongs{Kind: LinkHolding, RecordID: holding.ID, Name: holding.Name})
 	}
 	if err := kernel.Each(b.r, kernel.Goals, func(goal domain.Goal) error {
-		if goal.ID == t.GoalID || slices.ContainsFunc(goal.Contributions, func(c domain.GoalContribution) bool { return c.TxnID == t.ID }) {
+		spentFrom := slices.ContainsFunc(goal.Spent, func(sp domain.GoalSpending) bool {
+			return sp.TransactionID == t.ID && !sp.Amount.IsZero()
+		})
+		if goal.ID == t.GoalID || slices.ContainsFunc(goal.Contributions, func(c domain.GoalContribution) bool { return c.TxnID == t.ID }) || spentFrom {
 			out = append(out, Belongs{Kind: LinkGoal, RecordID: goal.ID, Name: goal.Name})
 		}
 		return nil
