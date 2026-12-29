@@ -5,6 +5,8 @@ package kernelread_test
 import (
 	"errors"
 	"testing"
+	"time"
+	_ "time/tzdata"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -52,5 +54,51 @@ func TestSettled(t *testing.T) {
 		return err
 	}}); !errors.Is(err, kernel.ErrInvalid) {
 		t.Errorf("a command took a damaged list for nothing paid: %v", err)
+	}
+}
+
+// SettledOn stores a Unix moment in bills.PaidKey and must always resolve its calendar day in the
+// household's location (now.Location()), independent of the host process's time.Local—including
+// when the marked moment falls on exact 00:00:00 UTC.
+func TestSettledOnUsesHouseholdLocationIndependentOfLocal(t *testing.T) {
+	origLocal := time.Local
+	time.Local = time.UTC
+	t.Cleanup(func() { time.Local = origLocal })
+
+	// 2026-03-19T00:00:00Z = 2026-03-18 20:00 EDT (NY), 17:00 PDT (LA), 01:00 CET (Madrid), 05:30 IST (Kolkata), 13:00 NZDT (Auckland).
+	utcMidnight := time.Date(2026, 3, 19, 0, 0, 0, 0, time.UTC)
+	due := day(15)
+	raw, err := bills.MarkPaid("", "recurring:rent", due, utcMidnight)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := kerneltest.New(t)
+	f.Store.Write(t, "appkv", bills.PaidKey, raw)
+
+	for _, tc := range []struct {
+		zone    string
+		wantDay string
+	}{
+		{"America/New_York", "2026-03-18"},
+		{"America/Los_Angeles", "2026-03-18"},
+		{"Europe/Madrid", "2026-03-19"},
+		{"Asia/Kolkata", "2026-03-19"},
+		{"Pacific/Auckland", "2026-03-19"},
+	} {
+		loc, err := time.LoadLocation(tc.zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := utcMidnight.In(loc)
+		got := read(t, f, func(r kernel.Reader) (time.Time, error) {
+			dates, err := kernelread.ReadDueDates(r)
+			if err != nil {
+				return time.Time{}, err
+			}
+			return dates.SettledOn("recurring:rent", due, now)
+		})
+		if got.Format(time.DateOnly) != tc.wantDay {
+			t.Errorf("%s (time.Local=UTC): SettledOn = %s, want %s", tc.zone, got.Format(time.DateOnly), tc.wantDay)
+		}
 	}
 }

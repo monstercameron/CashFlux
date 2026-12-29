@@ -111,7 +111,7 @@ func (d DueDates) SettledOn(billID string, due, now time.Time) (time.Time, error
 		return time.Time{}, nil
 	}
 	if marked {
-		return dateutil.RecordedDay(time.Unix(at, 0), now), nil
+		return dateutil.CalendarDayUTC(time.Unix(at, 0).In(now.Location())), nil
 	}
 	item, repeats := bills.RecurringIDFromAccount(billID)
 	if !repeats {
