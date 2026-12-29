@@ -27,7 +27,7 @@ var recurring = texts{
 	// %s = name.
 	"recurring.problem.noDate": "“%s” has no due date yet. Edit it and choose one.",
 	// %s = name, %s = date.
-	"recurring.problem.notDue": "“%s” is not due on %s.",
+	"recurring.problem.notDue": "“%s” is not due on %s. Open it again to see its next date.",
 	// %s = name, %s = date.
 	"recurring.problem.notNext": "Only the next payment of “%s” can be moved, the one due on %s.",
 	// %s = name, %s = date, %s = date.

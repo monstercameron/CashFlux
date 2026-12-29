@@ -10,7 +10,7 @@ var household = texts{
 	"household.problem.payer":         "Choose who paid.",
 	"household.problem.sharedBy":      "Choose who shares the cost.",
 	"household.problem.onlyPayer":     "Choose somebody besides the person who paid. Otherwise there is nothing to share.",
-	"household.problem.splitTooSmall": "That amount is too small to split between more than one person.",
+	"household.problem.splitTooSmall": "That amount is too small to split between more than one person. Enter a larger amount, or choose fewer people.",
 	"household.problem.partsRange":    "Enter a whole number from 0 to 1000.",
 	"household.problem.partsNone":     "Give at least one person a part.",
 	"household.problem.division":      "The parts were saved for another amount or other people. Choose how to divide the cost.",
@@ -28,7 +28,7 @@ var household = texts{
 	"household.problem.tooMuch": "Enter at most %s, which is what is owed.",
 	"household.problem.name":    "Enter a name.",
 	// %s = the name.
-	"household.problem.nameTaken": "Somebody in the household is already called %s.",
+	"household.problem.nameTaken": "Somebody in the household is already called %s. Enter another name.",
 	// %s = the names of two shared costs.
 	"household.rule.oneSplit": "“%s” and “%s” would both be the shared cost of one payment.",
 	// %s = the name.
@@ -48,6 +48,6 @@ var household = texts{
 	// %d = the fewest characters.
 	"household.problem.pinShort":  "Use at least %d characters.",
 	"household.problem.pinSimple": "This PIN is easy to guess. Do not repeat a character or count up or down.",
-	"household.problem.pinWrong":  "This is not the right PIN.",
+	"household.problem.pinWrong":  "This is not the right PIN. Try again.",
 	"household.problem.pinWait":   "Too many wrong tries. You can try again in %d min.",
 }

@@ -11,7 +11,7 @@ var tasks = texts{
 	"tasks.problem.reminder": "Choose when to be reminded.",
 	"tasks.problem.link":     "Choose what this to-do is about, or set the link to none.",
 	"tasks.problem.member":   "Choose someone from your household, or nobody.",
-	"tasks.problem.parent":   "The to-do this step belongs to no longer exists.",
+	"tasks.problem.parent":   "The to-do this step belongs to no longer exists. Add it as a to-do of its own.",
 	"tasks.problem.place":    "A to-do can only be moved among its own steps or among the top-level to-dos.",
 	"tasks.problem.steps":    "Every step of the checklist needs a title.",
 	"tasks.problem.when":     "Choose a day to move it to.",

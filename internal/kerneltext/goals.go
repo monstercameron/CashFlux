@@ -6,18 +6,18 @@ package kerneltext
 var goals = texts{
 	"goals.problem.empty": "Enter an amount above zero.",
 	// %s = name of the goal.
-	"goals.problem.kind":     "“%s” is not a goal you save money for.",
+	"goals.problem.kind":     "“%s” is not a goal you save money for. Choose another one.",
 	"goals.problem.finished": "“%s” is finished. Bring it back first.",
 	// %s = name of the account.
 	"goals.problem.account":  "“%s” cannot hold money for goals. Choose a checking, savings or cash account that is in use.",
 	"goals.problem.same":     "Choose two different accounts.",
-	"goals.problem.currency": "The amount has to be in the currency of the account.",
+	"goals.problem.currency": "Enter the amount in the currency of the account.",
 	"goals.problem.future":   "Choose today or an earlier day.",
 	// %s = name of the account, %s = amount.
 	"goals.problem.tooMuch":  "“%s” can give at most %s. The rest of its money is set aside already.",
 	"goals.problem.tooLarge": "That amount is too large. Enter a smaller amount.",
 	// %s = amount.
-	"goals.problem.hasLess": "The goal only has %s there.",
+	"goals.problem.hasLess": "The goal only has %s there. Enter that or less.",
 	"goals.problem.used":    "Only %s of this is still set aside, so it cannot be taken back.",
 	// %s = currency code.
 	"goals.problem.rate": "There is no exchange rate for %s. Add one in Settings first.",
@@ -39,7 +39,7 @@ var goals = texts{
 	"goals.problem.growth":   "Enter a growth from 0% to 30% a year.",
 	"goals.problem.category": "Choose a category for spending.",
 	// %s = name of the household's own field.
-	"goals.problem.custom": "“%s” is not filled in correctly.",
+	"goals.problem.custom": "Check what you entered for “%s”.",
 	// %s = name of the goal.
 	"goals.problem.bill": "“%s” saves for a bill. Change it on the bill.",
 	// %s = name of the account.
@@ -47,7 +47,7 @@ var goals = texts{
 	// %[1]s = name of the debt, %[2]s = name of the goal that pays it off.
 	"goals.rule.onePayer":     "The goals “%s” and “%s” would both pay off “%s”.",
 	"goals.rule.roundUpOnce":  "Rounding up would be on under Goals and under Workflows, and every purchase would be rounded up twice.",
-	"goals.problem.debtTaken": "The goal “%[2]s” pays off “%[1]s” already.",
+	"goals.problem.debtTaken": "The goal “%[2]s” pays off “%[1]s” already. Choose another debt.",
 	// %[1]s = name of the goal, %[2]s = name of the debt.
 	"goals.problem.paysDebt": "“%[1]s” grows when you pay “%[2]s”, so nothing is set aside for it.",
 	// %s = name of the goal.

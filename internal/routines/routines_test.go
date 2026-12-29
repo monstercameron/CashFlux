@@ -427,8 +427,8 @@ func TestWhatCannotBeDone(t *testing.T) {
 		"A monthly transfer did not run | The monthly transfer did not run, because one of its accounts cannot be used. Choose another one under Workflows.",
 		"A payment was not booked | “Closed @ home”, due Mar 9, 2026, could not be booked by itself. Check its account and its amount on Bills & recurring.",
 		"A repeating cover was not done | The repeating cover for “Dining” could not be done. Check on Budgets whether the budgets it takes from have enough left.",
-		"A workflow without a name did not run | An account in this transfer was deleted.",
-		"“Save up” did not run | An account in this transfer was deleted.",
+		"A workflow without a name did not run | An account in this transfer was deleted. Choose another one.",
+		"“Save up” did not run | An account in this transfer was deleted. Choose another one.",
 	}
 	got := w.notes(t)
 	slices.Sort(got)

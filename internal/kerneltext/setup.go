@@ -11,7 +11,7 @@ var setup = texts{
 	"setup.problem.noCategory":    "Pick at least one category, or skip this step.",
 	"setup.problem.starter":       "This list has changed. Open the step again.",
 	"setup.problem.categoryName":  "Enter a name, or leave this category out.",
-	"setup.problem.categoryTwice": "You use the name %s twice.",
+	"setup.problem.categoryTwice": "You use the name %s twice. Change one of them.",
 	"setup.problem.own":           "Something was added or changed since you read this. Look again at what goes away, then decide.",
 	"setup.problem.noSample":      "The sample household is gone already.",
 	"setup.problem.notEmpty":      "Something is recorded in this household already, so the sample household was not loaded over it.",

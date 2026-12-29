@@ -4,7 +4,7 @@ package kerneltext
 
 // kernel is what any page can meet when it saves something.
 var kernel = texts{
-	"kernel.noFiles":            "This browser does not let CashFlux keep files.",
+	"kernel.noFiles":            "This browser does not let CashFlux keep files. Check whether it blocks storage for this site.",
 	"kernel.openElsewhere":      "CashFlux is open in another window. Close it there and try again.",
 	"kernel.notSaved":           "This is done, but not saved on this device yet. Keep CashFlux open until it is.",
 	"kernel.conflict":           "Someone changed this while you were editing. Nothing was saved. Open it again to see the latest.",

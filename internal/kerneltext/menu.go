@@ -10,6 +10,6 @@ var menu = texts{
 	"menu.problem.address": "Use an address that begins with https://, or a page of the app such as /budgets.",
 	"menu.problem.empty":   "Choose a page or add a link.",
 	// %d = the most there may be.
-	"menu.problem.many":   "There is room for %d at most.",
+	"menu.problem.many":   "There is room for %d at most. Take one out first.",
 	"menu.problem.layout": "Choose one of the layouts.",
 }

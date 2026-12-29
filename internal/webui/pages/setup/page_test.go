@@ -371,7 +371,7 @@ func TestAccountRefusals(t *testing.T) {
 	s.Field("Currency").Change("USD")
 	s.Fill("How much is in it now?", "-612.40")
 	s.Press("button", "Add account")
-	s.WaitFor("the refused minus", has(s, "This cannot be less than zero."))
+	s.WaitFor("the refused minus", has(s, "Enter zero or more."))
 	if got := s.Field("Currency").Value(); got != "USD" || len(e.accounts) != 0 {
 		t.Errorf("the form has %q, %d accounts were added", got, len(e.accounts))
 	}

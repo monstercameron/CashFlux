@@ -8,7 +8,7 @@ var budgets = texts{
 	"budgets.problem.owner":     "Choose who the budget belongs to.",
 	"budgets.problem.counts":    "Choose at least one category or tag for the budget to count.",
 	"budgets.problem.category":  "Choose a spending category that still exists.",
-	"budgets.problem.duplicate": "There is already a budget for this category with the same owner and period.",
+	"budgets.problem.duplicate": "There is already a budget for this category with the same owner and period. Change that one, or choose another category.",
 	// %[1]s = budget name, %[2]s = start date.
 	"budgets.problem.startsLater": "“%s” already has a budget starting %s. Open it or start your budgets now.",
 	// %[1]s = budget name, %[2]s = start date.
@@ -20,10 +20,10 @@ var budgets = texts{
 	"budgets.problem.class":       "Choose flexible, fixed or non-monthly for every category.",
 	"budgets.problem.amount":      "Enter an amount above zero.",
 	"budgets.problem.tooLarge":    "That amount is too large. Enter a smaller amount.",
-	"budgets.problem.tooSmall":    "That amount is too small to add anything in the account's currency.",
+	"budgets.problem.tooSmall":    "That amount is too small to add anything in the account's currency. Enter a larger amount.",
 	// %s = currency code.
 	"budgets.problem.currency":     "Enter the amount in %s.",
-	"budgets.problem.carryPeriods": "The number of periods to carry over cannot be negative.",
+	"budgets.problem.carryPeriods": "Enter zero or more periods to carry over.",
 	"budgets.problem.target":       "Choose a kind of target from the list.",
 	"budgets.problem.targetAmount": "Enter a target amount above zero.",
 	"budgets.problem.targetDate":   "Choose the date by which the target should be reached.",
@@ -36,9 +36,9 @@ var budgets = texts{
 	// %s = budget name, %s = the amount it can still give.
 	"budgets.problem.sourceShort": "“%s” can only give %s without touching money it still needs.",
 	// %s = budget name.
-	"budgets.problem.nextShort":   "“%s” does not have that much next period.",
-	"budgets.problem.fromNext":    "“%s” carries money over, so it cannot borrow from its next period.",
-	"budgets.problem.unavailable": "“%s” cannot be calculated right now, usually because an exchange rate is missing.",
+	"budgets.problem.nextShort":   "“%s” does not have that much next period. Enter a smaller amount.",
+	"budgets.problem.fromNext":    "“%s” carries money over, so it cannot borrow from its next period. Take the money from another budget.",
+	"budgets.problem.unavailable": "“%s” cannot be calculated right now, usually because an exchange rate is missing. Check your exchange rates in Settings.",
 	// %s = currency code.
 	"budgets.problem.rate":             "Add an exchange rate for %s first.",
 	"budgets.problem.noRoom":           "The goal's account holds no money that is not already set aside. Review your goals first.",
