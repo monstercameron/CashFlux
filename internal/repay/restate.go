@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -89,15 +90,22 @@ func (b *Book) Restate(part Part, month string) (before, after *domain.Transacti
 	if err != nil {
 		return nil, nil, err
 	}
+	return b.applyRestate(i, payment.Date, now)
+}
+
+// applyRestate writes the recalculated interest charge back onto b.Rows[i], removing the entry when
+// the lender covered every month, and returning nil, nil when nothing changed.
+func (b *Book) applyRestate(i int, payDate time.Time, now charge) (*domain.Transaction, *domain.Transaction, error) {
+	entry := b.Rows[i]
 	if len(now.rates) == 0 {
-		b.Rows = without.Rows
+		b.Rows = slices.Delete(slices.Clone(b.Rows), i, i+1)
 		return &entry, nil, nil
 	}
 	updated, err := txnlinks.WithAmount(entry, b.Stored(-now.amount))
 	if err != nil {
 		return nil, nil, err
 	}
-	updated.Date = payment.Date
+	updated.Date = payDate
 	if entry.Amount == updated.Amount && entry.Date.Equal(updated.Date) && entry.SplitsReconcile() {
 		return nil, nil, nil
 	}

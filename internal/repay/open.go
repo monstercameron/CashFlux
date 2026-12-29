@@ -75,13 +75,16 @@ func (h Household) Opening(account domain.Account, each money.Money, due time.Ti
 	if on.Before(today) {
 		on = today
 	}
+	var basePlan *duePlan
 	if account.IsInstallment() {
-		rows = slices.DeleteFunc(slices.Clone(h.Rows(account.ID)), func(row domain.Transaction) bool {
-			return dateutil.CalendarDayUTC(row.Date).After(today)
-		})
-		book = NewBook(account, rows, h.now()).AskedBy(&h)
+		rows = rowsThrough(h.Rows(account.ID), today)
+		book = newReadBook(account, rows, h.now()).AskedBy(&h)
+		var err error
+		if basePlan, err = h.baseDuePlan(account, rows); err != nil {
+			return Open{}, err
+		}
+		book.cachedPlan = basePlan
 		if outside = book.paidOutside(rows); !outside {
-			var err error
 			if out.Rates, err = book.ratesFor(on, due); err != nil {
 				return Open{}, err
 			}
@@ -111,7 +114,7 @@ func (h Household) Opening(account domain.Account, each money.Money, due time.Ti
 		}
 		if hasIncluded(account) {
 			interest := int64(0)
-			if _, out.Includes, interest, err = h.bookedWith(account, rows, planned{day: on}, pays, 0); err != nil {
+			if _, _, out.Includes, interest, err = h.bookedWithPlan(account, rows, planned{day: on}, pays, 0, basePlan); err != nil {
 				return Open{}, err
 			}
 			if !outside {

@@ -93,6 +93,7 @@ type Payments struct {
 	allocReady bool
 	alloc      map[time.Time]monthShare
 	passed     map[string]time.Time
+	snap       *assigning
 }
 
 // bookedFor names the due date of a bill.

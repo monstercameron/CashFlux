@@ -3,7 +3,6 @@
 package repay
 
 import (
-	"slices"
 	"strings"
 	"time"
 
@@ -35,15 +34,26 @@ func (h Household) Charges(debt domain.Account, amount money.Money) (Charge, err
 	if !amount.IsPositive() || amount.Currency != debt.Currency {
 		return out, nil
 	}
+	cKey := chargesKey{accountID: debt.ID, dueDay: debt.DueDayOfMonth, amount: amount.Amount, currency: amount.Currency}
+	if h.cache != nil {
+		h.cache.mu.Lock()
+		cached, ok := h.cache.charges[cKey]
+		h.cache.mu.Unlock()
+		if ok {
+			return cached, nil
+		}
+	}
 	today := dateutil.CalendarDayUTC(h.Today)
-	rows := slices.DeleteFunc(slices.Clone(h.Rows(debt.ID)), func(row domain.Transaction) bool {
-		return dateutil.CalendarDayUTC(row.Date).After(today)
-	})
-	after, _, err := h.paying(debt, rows, planned{day: today}, amount.Amount, 0)
+	rows := rowsThrough(h.Rows(debt.ID), today)
+	beforePlan, err := h.baseDuePlan(debt, rows)
 	if err != nil {
 		return Charge{}, err
 	}
-	book := NewBook(debt, nil, h.now())
+	after, afterPlan, _, err := h.payingWithPlan(debt, rows, planned{day: today}, amount.Amount, 0, beforePlan)
+	if err != nil {
+		return Charge{}, err
+	}
+	book := newReadBook(debt, nil, h.now())
 	for sign, list := range [][]domain.Transaction{rows, after} {
 		for _, row := range list {
 			if row.AccountID != debt.ID || !IsShare(debt.ID, row.ID) {
@@ -70,11 +80,11 @@ func (h Household) Charges(debt domain.Account, amount money.Money) (Charge, err
 	if err != nil {
 		return Charge{}, err
 	}
-	intBefore, err := h.interestAhead(debt, rows)
+	intBefore, err := h.interestAheadPlan(debt, rows, beforePlan)
 	if err != nil {
 		return Charge{}, err
 	}
-	intAfter, err := h.interestAhead(debt, after)
+	intAfter, err := h.interestAheadPlan(debt, after, afterPlan)
 	if err != nil {
 		return Charge{}, err
 	}
@@ -88,34 +98,43 @@ func (h Household) Charges(debt domain.Account, amount money.Money) (Charge, err
 	}
 	out.Interest.Amount = max(out.Interest.Amount-intAhead, 0)
 	out.Taxes.Amount = max(out.Taxes.Amount-taxAhead, 0)
+	if h.cache != nil {
+		h.cache.mu.Lock()
+		h.cache.charges[cKey] = out
+		h.cache.mu.Unlock()
+	}
 	return out, nil
 }
 
-// interestAhead is the interest booked for due dates after this month, next to an earlier due date paid in this month.
+// interestAheadPlan is the interest booked for due dates after this month, next to an earlier due date paid in this month.
 // Mirrors taxesAhead: when a due date is paid early each time, the first payment of a month still counts in full.
-func (h Household) interestAhead(debt domain.Account, rows []domain.Transaction) (sum int64, err error) {
+func (h Household) interestAheadPlan(debt domain.Account, rows []domain.Transaction, existing *duePlan) (sum int64, err error) {
 	if debt.DueDayOfMonth <= 0 {
 		return 0, nil
 	}
-	book, month := NewBook(debt, rows, h.now()).AskedBy(&h), dateutil.MonthStart(dateutil.CalendarDayUTC(h.Today))
-	anchors, err := book.interestAnchors()
-	if err != nil {
-		return 0, err
+	month := dateutil.MonthStart(dateutil.CalendarDayUTC(h.Today))
+	plan := existing
+	if plan == nil {
+		book := newReadBook(debt, rows, h.now()).AskedBy(&h)
+		if plan, err = book.newDuePlan(); err != nil {
+			return 0, err
+		}
 	}
+	book := plan.book
 	seen := 0
-	for i, a := range anchors {
+	for i, a := range plan.anchors {
 		if !dateutil.MonthStart(dateutil.CalendarDayUTC(a.payment.Date)).Equal(month) {
 			continue
 		}
 		if a.entry != "" && dateutil.MonthStart(a.due).After(month) {
-			booked := -book.Stated(book.Rows[book.Find(a.entry)])
+			booked := -book.Stated(book.Rows[plan.findRow(a.entry)])
 			if seen > 0 {
 				if sum, err = money.Add(sum, booked); err != nil {
 					return 0, err
 				}
 			} else if !a.firstDue.IsZero() && !dateutil.MonthStart(a.firstDue).After(month) {
 				// One payment covers both a due date in/before this month and one after it: only the later due date is ahead.
-				part, err := book.interestUpToMonth(anchors, i, month)
+				part, err := plan.interestUpToMonth(i, month)
 				if err != nil {
 					return 0, err
 				}
@@ -129,19 +148,19 @@ func (h Household) interestAhead(debt domain.Account, rows []domain.Transaction)
 	return sum, nil
 }
 
-func (b *Book) interestUpToMonth(anchors []interestAnchor, idx int, month time.Time) (int64, error) {
-	missed, own := b.dueDatesFor(anchors, idx)
+func (p *duePlan) interestUpToMonth(idx int, month time.Time) (int64, error) {
+	missed, own := p.dueDatesAt(idx)
 	if !own {
 		return 0, nil
 	}
-	owed, err := b.owedBeforeAnchor(anchors, idx)
+	owed, err := p.owedBefore(idx, "")
 	if err != nil {
 		return 0, err
 	}
 	var rates []float64 // float: as the account stores them
 	for _, due := range missed {
 		if !dateutil.MonthStart(due).After(month) {
-			rates = append(rates, b.Account.RateAPROnOrZero(due))
+			rates = append(rates, p.book.Account.RateAPROnOrZero(due))
 		}
 	}
 	return InterestAt(owed, rates)

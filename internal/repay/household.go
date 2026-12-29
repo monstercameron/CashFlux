@@ -75,15 +75,18 @@ type paymentsKey struct {
 }
 
 type purchasesCache struct {
-	once     sync.Once
-	payers   bills.Payers
-	mu       sync.Mutex
-	buys     map[purchasesKey]purchases
-	moves    map[purchasesKey]cachedMoves
-	payments map[paymentsKey]*Payments
-	months   map[time.Time]Household // asIn, by the first day of the month
-	asked    map[string]asked        // by the id of the debt
-	standIns map[standInKey]int      // placeOf
+	once        sync.Once
+	payers      bills.Payers
+	mu          sync.Mutex
+	buys        map[purchasesKey]purchases
+	moves       map[purchasesKey]cachedMoves
+	payments    map[paymentsKey]*Payments
+	months      map[time.Time]Household // asIn, by the first day of the month
+	asked       map[string]asked        // by the id of the debt
+	standIns    map[standInKey]int      // placeOf
+	monthsCache *monthCache
+	charges     map[chargesKey]Charge
+	duePlans    map[string]*duePlan // base duePlan for rows through Today, keyed by account.ID
 }
 
 // standInKey is all of a debt that says which item stands for it.
@@ -99,11 +102,14 @@ type standInKey struct {
 // change after the first Payments call.
 func (h Household) Remembering() Household {
 	h.cache = &purchasesCache{
-		buys:     make(map[purchasesKey]purchases),
-		moves:    make(map[purchasesKey]cachedMoves),
-		payments: make(map[paymentsKey]*Payments),
-		months:   make(map[time.Time]Household),
-		asked:    make(map[string]asked),
+		buys:        make(map[purchasesKey]purchases),
+		moves:       make(map[purchasesKey]cachedMoves),
+		payments:    make(map[paymentsKey]*Payments),
+		months:      make(map[time.Time]Household),
+		asked:       make(map[string]asked),
+		monthsCache: newMonthCache(),
+		charges:     make(map[chargesKey]Charge),
+		duePlans:    make(map[string]*duePlan),
 	}
 	return h
 }
@@ -201,13 +207,14 @@ func (h Household) asks(p *Payments, account domain.Account, rows []domain.Trans
 	if h.cache == nil {
 		h = h.Remembering() // p keeps what it read as well, and which bills pay the debt is the same for all its months
 	}
-	paying := h.payingBills(account)
+	mc := h.cache.monthsCache
+	paying := mc.payingOf(h, account)
 	for _, item := range paying {
 		if p.listedFrom.IsZero() || item.NextDue.Before(p.listedFrom) {
 			p.listedFrom = item.NextDue
 		}
 	}
-	p.read = func(due time.Time) (month, error) { return h.monthOf(account, due, paying) }
+	p.read = func(due time.Time) (month, error) { return mc.monthOf(h, account, due, paying) }
 	p.names, p.worthOf = bookedDues(paying, p.moves), h.worthOf(account, rows)
 }
 

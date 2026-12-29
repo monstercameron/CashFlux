@@ -407,20 +407,39 @@ func PreviewAdded(account domain.Account, existing, added []domain.Transaction, 
 
 // previewAdded is PreviewAdded for a payment that changes the bills as well: was is the household before it.
 func previewAdded(account domain.Account, existing, added []domain.Transaction, now time.Time, was, home *Household) ([]domain.Transaction, error) {
-	all := slices.Concat(existing, added)
+	rows, _, err := previewAddedWithPlan(account, existing, added, now, was, home, nil)
+	return rows, err
+}
+
+// previewAddedWithPlan runs previewAdded reusing an already-computed beforePlan when provided, and
+// returns the resulting book's final duePlan (when due-date interest ran) so callers avoid
+// recomputing Payments.allocate.
+func previewAddedWithPlan(account domain.Account, existing, added []domain.Transaction, now time.Time, was, home *Household, beforePlan *duePlan) ([]domain.Transaction, *duePlan, error) {
 	if !account.IsInstallment() || len(added) == 0 {
-		return all, nil
+		return slices.Concat(existing, added), nil, nil
 	}
-	b := NewBook(account, all, now).AskedBy(home)
+	wasBook := newReadBook(account, existing, now).AskedBy(was)
+	if beforePlan != nil {
+		wasBook.cachedPlan = beforePlan
+	}
+	// Copy only the loan's own entries once into b.Rows, appending added's matching rows.
+	ownRows := make([]domain.Transaction, 0, len(wasBook.Rows)+len(added))
+	ownRows = append(ownRows, wasBook.Rows...)
 	var changes []Change
-	for _, row := range added {
-		if row.AccountID == account.ID {
+	for i := range added {
+		if added[i].AccountID == account.ID {
+			ownRows = append(ownRows, added[i])
+			row := added[i]
 			changes = append(changes, Change{After: &row})
 		}
 	}
-	scope := Scope{Was: NewBook(account, existing, now).AskedBy(was)}
-	if err := b.FollowAll(changes, scope, nil); err != nil {
-		return nil, err
+	b := &Book{
+		Account: account, Rows: ownRows, Confirmed: wasBook.Confirmed,
+		confirmations: wasBook.confirmations, convention: wasBook.convention, home: home,
 	}
-	return b.Rows, nil
+	scope := Scope{Was: wasBook}
+	if err := b.FollowAll(changes, scope, nil); err != nil {
+		return nil, nil, err
+	}
+	return b.Rows, b.cachedPlan, nil
 }

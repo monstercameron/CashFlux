@@ -17,11 +17,18 @@ import (
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 )
 
-// Every due date of a loan with a due day costs one month of interest, at the rate that counts on
-// that due date, whoever pays it when. A payment carries the interest of the due dates that nothing
-// has been charged for yet, up to and including the one it is for (Payments.allocate). After a
-// balance was confirmed or a loan was added, the first due date after that day is the first one
-// that costs interest. Already-booked entries keep their ids.
+// Due-date loan interest (DueDayOfMonth > 0):
+//
+// Every due date of a loan costs one month of interest at the rate that counts on that due date,
+// regardless of whether it is paid early, on time, or late. Payments.allocate assigns each payment
+// to due date(s), and the earliest payment for a due date becomes its interestAnchor. That payment
+// carries the interest for every uncharged due date up to and including its own. After a balance is
+// confirmed or a loan begins, the first due date strictly after confirmation is the first missed due
+// date that can accrue, while a payment assigned to the confirmation day's own due date still costs
+// interest. Existing interest entries keep their ids (including legacy payment-month ids).
+//
+// duePlan indexes a Book's anchors, rows, lender charges, running balance, and charged due dates
+// (interest_due_state.go) so multi-year recalculation and Missing run in O(N log N) time.
 
 // byDue reports whether interest on this loan follows its due dates rather than calendar months.
 func (b *Book) byDue() bool { return b.Account.DueDayOfMonth > 0 }
@@ -36,49 +43,85 @@ type interestAnchor struct {
 	entry    string               // ID of existing interest entry claimed by this anchor, or ""
 }
 
-// interestPayments builds the Payments of the loan using the exact same Payments.allocate as every page,
-// so there is one answer to which due date each payment is for.
-func (b *Book) interestPayments(pays []domain.Transaction) *Payments {
+// duePlan holds the due-date interest anchors of a Book along with indexes for linear-time pricing.
+type duePlan struct {
+	book          *Book
+	anchors       []interestAnchor
+	rowByID       map[string]int
+	interestIDs   []string
+	lenderByMonth map[int][]int64
+	allocSnap     *assigning
+	ledger        dueLedger
+	bal           *dayBalance
+	balCalls      int
+}
+
+// newDuePlan builds the anchors and lookup indexes for a due-date loan.
+func (b *Book) newDuePlan() (*duePlan, error) {
+	rowByID := map[string]int{}
+	var interestIDs []string
+	var lenderByMonth map[int][]int64
+	var pays []domain.Transaction
+	intPrefix := InterestPrefix + b.Account.ID + "-"
+	for i := range b.Rows {
+		row := &b.Rows[i]
+		switch {
+		case b.IsPayment(row):
+			if _, seen := rowByID[row.ID]; !seen {
+				rowByID[row.ID] = i
+			}
+			pays = append(pays, *row)
+		case strings.HasPrefix(row.ID, intPrefix):
+			if _, seen := rowByID[row.ID]; !seen {
+				rowByID[row.ID] = i
+				interestIDs = append(interestIDs, row.ID)
+			}
+		case b.IsCharge(*row):
+			if lenderByMonth == nil {
+				lenderByMonth = map[int][]int64{}
+			}
+			ym := yearMonth(row.Date)
+			lenderByMonth[ym] = append(lenderByMonth[ym], b.Stated(*row))
+		}
+	}
+	p := &duePlan{book: b, rowByID: rowByID, interestIDs: interestIDs, lenderByMonth: lenderByMonth}
+	if len(pays) > 0 {
+		slices.SortFunc(pays, ComparePayments)
+		alloc, passed, snap, err := b.allocateForInterest(pays)
+		if err != nil {
+			return nil, err
+		}
+		p.allocSnap = snap
+		p.anchors = b.anchorsFromAlloc(alloc, passed, rowByID)
+		b.claimInterestIndexed(p.anchors, interestIDs, rowByID)
+	}
+	p.ledger.init(b, p.anchors)
+	return p, nil
+}
+
+// allocateForInterest runs Payments.allocate so interest uses the exact same payment-to-due-date
+// assignment as every page.
+func (b *Book) allocateForInterest(pays []domain.Transaction) (map[time.Time]monthShare, map[string]time.Time, *assigning, error) {
 	p := &Payments{account: b.Account, confirmed: b.confirmations}
 	for _, row := range pays {
-		p.moves = append(p.moves, move{id: row.ID, day: dateutil.CalendarDayUTC(row.Date), in: b.Stated(row), pay: b.Stated(row)})
+		day := dateutil.CalendarDayUTC(row.Date)
+		stated := b.Stated(row)
+		p.moves = append(p.moves, move{id: row.ID, day: day, in: stated, pay: stated})
 	}
 	p.first = p.moves[0].day
-	for _, row := range b.Rows {
-		if at := dateutil.CalendarDayUTC(row.Date); at.Before(p.first) {
+	for i := range b.Rows {
+		if at := dateutil.CalendarDayUTC(b.Rows[i].Date); at.Before(p.first) {
 			p.first = at
 		}
 	}
 	if b.home != nil {
 		b.home.asks(p, b.Account, b.Rows)
 	}
-	return p
+	snap, err := p.allocateSnap()
+	return p.alloc, p.passed, snap, err
 }
 
-// interestAnchors maps the loan's payments to the due dates that carry interest, in order of
-// payment day (and then due date), and claims any existing interest entries without rewriting them.
-func (b *Book) interestAnchors() ([]interestAnchor, error) {
-	var pays []domain.Transaction
-	for _, row := range b.Rows {
-		if b.IsPayment(&row) {
-			pays = append(pays, row)
-		}
-	}
-	if len(pays) == 0 {
-		return nil, nil
-	}
-	slices.SortFunc(pays, ComparePayments)
-	p := b.interestPayments(pays)
-	alloc, err := p.allocate()
-	if err != nil {
-		return nil, err
-	}
-	out := b.anchorsFromAlloc(alloc, p.passed)
-	b.claimInterest(out)
-	return out, nil
-}
-
-func (b *Book) anchorsFromAlloc(alloc map[time.Time]monthShare, passed map[string]time.Time) []interestAnchor {
+func (b *Book) anchorsFromAlloc(alloc map[time.Time]monthShare, passed map[string]time.Time, rowByID map[string]int) []interestAnchor {
 	byDue := map[time.Time][]piece{}
 	for due, share := range alloc {
 		for _, x := range share.pieces {
@@ -92,7 +135,7 @@ func (b *Book) anchorsFromAlloc(alloc map[time.Time]monthShare, passed map[strin
 	var out []interestAnchor
 	byPay := map[string]int{}
 	for _, due := range slices.SortedFunc(maps.Keys(byDue), time.Time.Compare) {
-		from := b.uniqueRows(byDue[due])
+		from := b.uniqueRows(byDue[due], rowByID)
 		if len(from) == 0 {
 			continue
 		}
@@ -116,15 +159,16 @@ func (b *Book) anchorsFromAlloc(alloc map[time.Time]monthShare, passed map[strin
 	return out
 }
 
-func (b *Book) uniqueRows(pieces []piece) []domain.Transaction {
+func (b *Book) uniqueRows(pieces []piece, rowByID map[string]int) []domain.Transaction {
 	var out []domain.Transaction
 	seen := map[string]bool{}
 	for _, x := range pieces {
-		if !seen[x.id] {
-			if idx := b.Find(x.id); idx >= 0 {
-				seen[x.id] = true
-				out = append(out, b.Rows[idx])
-			}
+		if seen[x.id] {
+			continue
+		}
+		if idx, ok := rowByID[x.id]; ok {
+			seen[x.id] = true
+			out = append(out, b.Rows[idx])
 		}
 	}
 	return out
@@ -139,45 +183,51 @@ func appendUniqueRows(dst, src []domain.Transaction) []domain.Transaction {
 	return dst
 }
 
-// claimInterest matches existing interest entries to anchors without renaming legacy ids.
-func (b *Book) claimInterest(anchors []interestAnchor) {
+// claimInterestIndexed matches existing interest entries (pre-indexed in interestIDs/rowByID) to
+// anchors without renaming legacy ids. Canonical due-month ids match first, then legacy
+// payment-month ids (exact payment day before another payment of the same due date, and finally same
+// calendar month so moving a payment within its month keeps its legacy entry).
+func (b *Book) claimInterestIndexed(anchors []interestAnchor, interestIDs []string, rowByID map[string]int) {
+	if len(interestIDs) == 0 {
+		return
+	}
 	prefix := InterestPrefix + b.Account.ID + "-"
-	var entries []string
-	for _, row := range b.Rows {
-		if strings.HasPrefix(row.ID, prefix) {
-			entries = append(entries, row.ID)
+	byKey := make(map[string]int, len(interestIDs))
+	for _, id := range interestIDs {
+		if key, ok := strings.CutPrefix(id, prefix); ok {
+			byKey[key] = rowByID[id]
 		}
 	}
-	slices.Sort(entries)
-	taken := map[string]bool{}
-	for _, fits := range []func(interestAnchor, domain.Transaction, string) bool{
-		func(a interestAnchor, e domain.Transaction, key string) bool {
-			return key == a.key && sameDay(e, a.payment)
-		},
-		func(a interestAnchor, _ domain.Transaction, key string) bool { return key == a.key },
-		func(a interestAnchor, e domain.Transaction, key string) bool {
-			return key == MonthOf(a.payment.Date) && sameDay(e, a.payment)
-		},
-		func(a interestAnchor, e domain.Transaction, key string) bool {
-			return slices.ContainsFunc(a.from, func(row domain.Transaction) bool { return key == MonthOf(row.Date) && sameDay(e, row) })
-		},
-		func(a interestAnchor, _ domain.Transaction, key string) bool { return key == MonthOf(a.payment.Date) },
-	} {
-		for i := range anchors {
-			if anchors[i].entry != "" {
-				continue
+	claim := func(a *interestAnchor, key string, on *domain.Transaction) bool {
+		idx, ok := byKey[key]
+		if !ok || on != nil && !sameDay(b.Rows[idx], *on) {
+			return false
+		}
+		a.entry = b.Rows[idx].ID
+		delete(byKey, key)
+		return true
+	}
+	for i := range anchors {
+		claim(&anchors[i], anchors[i].key, nil)
+	}
+	for i := range anchors {
+		if anchors[i].entry == "" {
+			claim(&anchors[i], MonthOf(anchors[i].payment.Date), &anchors[i].payment)
+		}
+	}
+	for i := range anchors {
+		if anchors[i].entry != "" {
+			continue
+		}
+		for j := range anchors[i].from {
+			if claim(&anchors[i], MonthOf(anchors[i].from[j].Date), &anchors[i].from[j]) {
+				break
 			}
-			for _, id := range entries {
-				if taken[id] {
-					continue
-				}
-				entry := b.Rows[b.Find(id)]
-				key, _ := strings.CutPrefix(id, prefix)
-				if fits(anchors[i], entry, key) {
-					anchors[i].entry, taken[id] = id, true
-					break
-				}
-			}
+		}
+	}
+	for i := range anchors {
+		if anchors[i].entry == "" {
+			claim(&anchors[i], MonthOf(anchors[i].payment.Date), nil)
 		}
 	}
 }
@@ -204,130 +254,138 @@ func (b *Book) confirmedBy(day time.Time) time.Time {
 	return best
 }
 
-// legacySameMonthSkipped reports whether anchors[idx] has no booked interest entry because the
-// earlier calendar-month rule could not book a second entry in that payment's calendar month (an
-// earlier anchor in the same calendar month already carries an entry).
-func (b *Book) legacySameMonthSkipped(anchors []interestAnchor, idx int) bool {
-	if anchors[idx].entry != "" {
+func (p *duePlan) dueDatesAt(idx int) ([]time.Time, bool) {
+	p.ledger.advanceTo(idx)
+	day := dateutil.CalendarDayUTC(p.anchors[idx].payment.Date)
+	conf := p.book.confirmedBy(day)
+	var firstAfter time.Time
+	if !conf.IsZero() {
+		firstAfter = p.book.firstDueAfter(conf)
+	}
+	missed, _, own := p.ledger.evaluate(idx, conf, firstAfter)
+	return missed, own
+}
+
+// legacySameMonthSkipped reports whether anchors[idx] has no booked entry because an earlier
+// anchor in the same payment calendar month already carries one.
+func (p *duePlan) legacySameMonthSkipped(idx int) bool {
+	if p.anchors[idx].entry != "" {
 		return false
 	}
-	payMonth := MonthOf(anchors[idx].payment.Date)
-	for k := range idx {
-		if anchors[k].entry != "" && MonthOf(anchors[k].payment.Date) == payMonth {
-			return true
-		}
-	}
-	return false
+	p.ledger.advanceTo(idx)
+	return p.ledger.bookedPayMonth[MonthOf(p.anchors[idx].payment.Date)]
 }
 
-// dueDatesFor walks anchors up to targetIdx and returns the missed due dates before anchors[targetIdx].due
-// and whether anchors[targetIdx].due itself is still uncharged and eligible to cost interest.
-func (b *Book) dueDatesFor(anchors []interestAnchor, targetIdx int) (missed []time.Time, own bool) {
-	dueDay := b.Account.DueDayOfMonth
-	var firstOrig time.Time
-	if !b.Account.OriginationDate.IsZero() {
-		firstOrig = bills.NextDue(dueDay, dateutil.CalendarDayUTC(b.Account.OriginationDate))
+func (p *duePlan) findRow(id string) int {
+	if idx, ok := p.rowByID[id]; ok && idx < len(p.book.Rows) && p.book.Rows[idx].ID == id {
+		return idx
 	}
-	targetDay := dateutil.CalendarDayUTC(anchors[targetIdx].payment.Date)
-	targetConf := b.confirmedBy(targetDay)
-	var targetFirstAfter time.Time
-	if !targetConf.IsZero() {
-		targetFirstAfter = b.firstDueAfter(targetConf)
-	}
-	charged := map[time.Time]bool{}
-	var earliestDue time.Time
-	for i := 0; i <= targetIdx; i++ {
-		day := dateutil.CalendarDayUTC(anchors[i].payment.Date)
-		target := anchors[i].due
-		conf := b.confirmedBy(day)
-		var firstCost time.Time
-		if !conf.IsZero() {
-			firstCost = b.firstDueAfter(conf)
-		}
-		if !firstOrig.IsZero() && (firstCost.IsZero() || firstCost.Before(firstOrig)) {
-			firstCost = firstOrig
-		}
-		// A due date ON the confirmation day itself still costs interest when a payment is assigned
-		// to it (matching Payments.judge and Book.confirmedAfter), while missed earlier due dates
-		// before a later payment only start strictly after confirmation.
-		if charged[target] || (!conf.IsZero() && target.Before(conf)) || (!firstOrig.IsZero() && target.Before(firstOrig)) {
-			if i == targetIdx {
-				return nil, false
-			}
-			continue
-		}
-		start := target
-		if !anchors[i].firstDue.IsZero() && anchors[i].firstDue.Before(start) {
-			start = anchors[i].firstDue
-		}
-		if !conf.IsZero() {
-			start = firstCost
-		} else {
-			if !earliestDue.IsZero() && earliestDue.Before(start) {
-				start = earliestDue
-			}
-			if !firstOrig.IsZero() && start.Before(firstOrig) {
-				start = firstOrig
-			}
-		}
-		var m []time.Time
-		for d := start; d.Before(target); d = bills.NextDue(dueDay, d.AddDate(0, 0, 1)) {
-			if !charged[d] && !d.After(day) {
-				m = append(m, d)
-			}
-		}
-		if i == targetIdx {
-			return m, true
-		}
-		for _, d := range m {
-			charged[d] = true
-		}
-		// An earlier anchor without a booked entry did not charge its due date when the legacy
-		// calendar-month rule skipped a second entry in that month, or when a later confirmation
-		// suppressed booking an early payment for a post-confirmation due date.
-		suppressedByConf := anchors[i].entry == "" && !targetFirstAfter.IsZero() &&
-			day.Before(targetConf) && !target.Before(targetFirstAfter)
-		if !b.legacySameMonthSkipped(anchors, i) && !suppressedByConf {
-			charged[target] = true
-		}
-		if earliestDue.IsZero() || start.Before(earliestDue) {
-			earliestDue = start
-		}
-	}
-	return nil, false
+	return p.book.Find(id)
 }
 
-// owedBeforeAnchor returns what is owed right before anchors[idx] is charged. When an earlier anchor
-// shares the exact same payment day, its payments and booked shares on that day apply first.
-func (b *Book) owedBeforeAnchor(anchors []interestAnchor, idx int) (int64, error) {
-	day := dateutil.CalendarDayUTC(anchors[idx].payment.Date)
+func (p *duePlan) noteAdded(row domain.Transaction) {
+	p.rowByID[row.ID] = len(p.book.Rows) - 1
+	if strings.HasPrefix(row.ID, InterestPrefix+p.book.Account.ID+"-") {
+		p.interestIDs = append(p.interestIDs, row.ID)
+	}
+	if p.bal != nil {
+		p.bal.set(row.ID, dateutil.CalendarDayUTC(row.Date), row.Amount, true)
+	}
+}
+
+func (p *duePlan) noteUpdated(_, after domain.Transaction) {
+	if p.bal != nil {
+		p.bal.set(after.ID, dateutil.CalendarDayUTC(after.Date), after.Amount, true)
+	}
+}
+
+func (p *duePlan) noteDeleted(before domain.Transaction) {
+	p.rebuildRowIndex()
+	if p.bal != nil {
+		p.bal.set(before.ID, time.Time{}, money.Money{}, false)
+	}
+}
+
+func (p *duePlan) rebuildRowIndex() {
+	clear(p.rowByID)
+	p.interestIDs = p.interestIDs[:0]
+	intPrefix := InterestPrefix + p.book.Account.ID + "-"
+	for i := range p.book.Rows {
+		row := &p.book.Rows[i]
+		switch {
+		case p.book.IsPayment(row):
+			if _, seen := p.rowByID[row.ID]; !seen {
+				p.rowByID[row.ID] = i
+			}
+		case strings.HasPrefix(row.ID, intPrefix):
+			if _, seen := p.rowByID[row.ID]; !seen {
+				p.rowByID[row.ID] = i
+				p.interestIDs = append(p.interestIDs, row.ID)
+			}
+		}
+	}
+}
+
+// owedBefore returns what is owed right before anchors[idx] is charged, excluding skipID (used when
+// restating an entry in place without cloning Rows). Earlier anchors on the exact same payment day
+// apply their payments and booked shares first.
+func (p *duePlan) owedBefore(idx int, skipID string) (int64, error) {
+	day := dateutil.CalendarDayUTC(p.anchors[idx].payment.Date)
+	p.balCalls++
+	var stored int64
+	var err error
+	if p.bal == nil && p.balCalls == 1 {
+		// Single-anchor queries (Charges, Begin, single-payment PreviewAdded) avoid allocating and
+		// sorting the full dayBalance index. Multi-anchor sweeps initialize it on the second lookup.
+		stored, err = balanceBeforeDay(p.book, day, skipID)
+	} else {
+		if p.bal == nil {
+			p.bal = newDayBalance(p.book)
+		}
+		stored, err = p.bal.before(day, skipID)
+	}
+	if err != nil {
+		return 0, err
+	}
+	stated := reconcile.Stated(stored, p.book.convention)
+	sameDayPrior := idx > 0 && sameDay(p.anchors[idx-1].payment, p.anchors[idx].payment)
+	if !sameDayPrior {
+		return money.Neg(stated)
+	}
+	return p.owedAfterSameDay(stated, idx)
+}
+
+func balanceBeforeDay(b *Book, day time.Time, skipID string) (int64, error) {
+	if skipID == "" {
+		before, err := ledger.BalanceThrough(b.Account, b.Rows, day.AddDate(0, 0, -1))
+		return before.Amount, err
+	}
 	before, err := ledger.BalanceThrough(b.Account, b.Rows, day.AddDate(0, 0, -1))
 	if err != nil {
 		return 0, err
 	}
-	stated := reconcile.Stated(before.Amount, b.convention)
-	sameDayPrior := 0
-	for j := range idx {
-		if sameDay(anchors[j].payment, anchors[idx].payment) {
-			sameDayPrior++
+	if i := b.Find(skipID); i >= 0 && dateutil.CalendarDayUTC(b.Rows[i].Date).Before(day) && ledger.Countable(b.Account, b.Rows[i].Amount) {
+		if sub, subErr := money.Sub(before.Amount, b.Rows[i].Amount.Amount); subErr == nil {
+			return sub, nil
 		}
+		rows := slices.Delete(slices.Clone(b.Rows), i, i+1)
+		before, err = ledger.BalanceThrough(b.Account, rows, day.AddDate(0, 0, -1))
+		return before.Amount, err
 	}
-	if sameDayPrior == 0 {
-		return money.Neg(stated)
-	}
-	return b.owedAfterSameDay(stated, anchors, idx)
+	return before.Amount, nil
 }
 
-func (b *Book) owedAfterSameDay(stated int64, anchors []interestAnchor, idx int) (int64, error) {
+func (p *duePlan) owedAfterSameDay(stated int64, idx int) (int64, error) {
+	b := p.book
 	counted := map[string]bool{}
 	completed := 0
 	for j := range idx {
-		if !sameDay(anchors[j].payment, anchors[idx].payment) {
+		if !sameDay(p.anchors[j].payment, p.anchors[idx].payment) {
 			continue
 		}
 		paid := int64(0)
-		for _, row := range anchors[j].from {
-			if sameDay(row, anchors[idx].payment) && !counted[row.ID] {
+		for _, row := range p.anchors[j].from {
+			if sameDay(row, p.anchors[idx].payment) && !counted[row.ID] {
 				counted[row.ID] = true
 				var err error
 				if stated, err = money.Add(stated, b.Stated(row)); err != nil {
@@ -336,11 +394,11 @@ func (b *Book) owedAfterSameDay(stated int64, anchors []interestAnchor, idx int)
 			}
 			paid += b.Stated(row)
 		}
-		if paid >= leastOn(b.Account, anchors[j].due) {
+		if paid >= leastOn(b.Account, p.anchors[j].due) {
 			completed++
 		}
-		if id := anchors[j].entry; id != "" && !counted[id] {
-			if at := b.Find(id); at >= 0 && sameDay(b.Rows[at], anchors[idx].payment) {
+		if id := p.anchors[j].entry; id != "" && !counted[id] {
+			if at := p.findRow(id); at >= 0 && sameDay(b.Rows[at], p.anchors[idx].payment) {
 				counted[id] = true
 				var err error
 				if stated, err = money.Add(stated, b.Stated(b.Rows[at])); err != nil {
@@ -352,7 +410,7 @@ func (b *Book) owedAfterSameDay(stated int64, anchors []interestAnchor, idx int)
 	if completed > 0 && hasIncluded(b.Account) {
 		var taxes []domain.Transaction
 		for _, row := range b.Rows {
-			if _, ok := b.includedEntry(row); ok && sameDay(row, anchors[idx].payment) {
+			if _, ok := b.includedEntry(row); ok && sameDay(row, p.anchors[idx].payment) {
 				taxes = append(taxes, row)
 			}
 		}
@@ -367,63 +425,63 @@ func (b *Book) owedAfterSameDay(stated int64, anchors []interestAnchor, idx int)
 	return money.Neg(stated)
 }
 
-// chargeAnchor returns the interest charge for anchors[idx], checking missed due dates and lender charges.
-func (b *Book) chargeAnchor(anchors []interestAnchor, idx int) (charge, error) {
-	missed, own := b.dueDatesFor(anchors, idx)
+// chargeAt returns the interest charge for anchors[idx], checking missed due dates and lender charges.
+func (p *duePlan) chargeAt(idx int, skipID string) (charge, error) {
+	missed, own := p.dueDatesAt(idx)
 	if !own {
 		return charge{}, nil
 	}
-	owed, err := b.owedBeforeAnchor(anchors, idx)
+	owed, err := p.owedBefore(idx, skipID)
 	if err != nil {
 		return charge{}, err
 	}
 	var rates []float64 // float: as the account stores them
 	for _, due := range missed {
-		apr := b.Account.RateAPROnOrZero(due)
+		apr := p.book.Account.RateAPROnOrZero(due)
 		month, err := Interest(owed, apr, 1)
 		if err != nil {
 			return charge{}, err
 		}
-		if !b.Charged(due, -month) {
+		if !p.chargedInMonth(yearMonth(due), -month) {
 			rates = append(rates, apr)
 		}
 	}
-	target := anchors[idx].due
-	day := dateutil.CalendarDayUTC(anchors[idx].payment.Date)
-	apr := b.Account.RateAPROnOrZero(target)
-	month, err := Interest(owed, apr, 1)
-	if err != nil {
-		return charge{}, err
+	target := p.anchors[idx].due
+	day := dateutil.CalendarDayUTC(p.anchors[idx].payment.Date)
+	return priceCharge(owed, rates, p.book.Account.RateAPROnOrZero(target), func(month, all int64) (bool, bool) {
+		return p.lenderForDue(target, day, month, all)
+	})
+}
+
+func (p *duePlan) chargedInMonth(ym int, stated int64) bool {
+	for _, is := range p.lenderByMonth[ym] {
+		if fits(is, stated) {
+			return true
+		}
 	}
-	all, err := InterestAt(owed, append(slices.Clone(rates), apr))
-	if err != nil {
-		return charge{}, err
+	return false
+}
+
+func (p *duePlan) lenderInMonth(ym int, oneMonth, all int64) (own, every bool) {
+	for _, is := range p.lenderByMonth[ym] {
+		one := fits(is, oneMonth)
+		if fits(is, all) && (!one || all < oneMonth && is-all < oneMonth-is) {
+			return true, true
+		}
+		own = own || one
 	}
-	lenderOwn, lenderEvery := b.lenderForDue(target, day, anchors[:idx], -month, -all)
-	switch {
-	case lenderEvery:
-		return charge{}, nil
-	case lenderOwn:
-		rest, err := InterestAt(owed, rates)
-		return charge{rest, rates}, err
-	}
-	return charge{all, append(rates, apr)}, nil
+	return own, false
 }
 
 // lenderForDue checks whether the lender's own charge covers target (in target's calendar month, or in
 // the payment's calendar month when no earlier anchor already sits in that month).
-func (b *Book) lenderForDue(target, day time.Time, prior []interestAnchor, month, all int64) (own, every bool) {
-	own, every = b.lender(target, month, all)
-	if every || MonthOf(day) == MonthOf(target) {
+func (p *duePlan) lenderForDue(target, day time.Time, oneMonth, all int64) (own, every bool) {
+	targetYM, payYM := yearMonth(target), yearMonth(day)
+	own, every = p.lenderInMonth(targetYM, oneMonth, all)
+	if every || payYM == targetYM || p.ledger.priorMonths[MonthOf(day)] {
 		return own, every
 	}
-	payMonth := MonthOf(day)
-	for _, a := range prior {
-		if a.key == payMonth || MonthOf(a.payment.Date) == payMonth {
-			return own, false
-		}
-	}
-	pOwn, pEvery := b.lender(day, month, all)
+	pOwn, pEvery := p.lenderInMonth(payYM, oneMonth, all)
 	return own || pOwn, pEvery
 }
 
@@ -438,18 +496,23 @@ func (b *Book) ratesFor(day, due time.Time) ([]float64, error) { // float: as th
 		return nil, nil
 	}
 	due = ofDebt(b.Account, dateutil.CalendarDayUTC(due))
-	anchors, err := b.interestAnchors()
-	if err != nil {
-		return nil, err
+	var plan *duePlan
+	if b.cachedPlan != nil {
+		plan = b.cachedPlan.cloneForRead(b)
+	} else {
+		var err error
+		if plan, err = b.newDuePlan(); err != nil {
+			return nil, err
+		}
 	}
-	if slices.ContainsFunc(anchors, func(a interestAnchor) bool { return a.due.Equal(due) }) {
+	if slices.ContainsFunc(plan.anchors, func(a interestAnchor) bool { return a.due.Equal(due) }) {
 		return nil, nil
 	}
-	if b.Find(ShareID(InterestPrefix, b.Account.ID, due)) >= 0 {
+	if _, exists := plan.rowByID[ShareID(InterestPrefix, b.Account.ID, due)]; exists {
 		return nil, nil
 	}
-	hypo := interestAnchor{due: due, key: MonthOf(due), payment: domain.Transaction{Date: day}}
-	with := append(slices.Clone(anchors), hypo)
-	c, err := b.chargeAnchor(with, len(with)-1)
+	plan.anchors = append(plan.anchors, interestAnchor{due: due, key: MonthOf(due), payment: domain.Transaction{Date: day}})
+	plan.ledger.anchors = plan.anchors
+	c, err := plan.chargeAt(len(plan.anchors)-1, "")
 	return c.rates, err
 }

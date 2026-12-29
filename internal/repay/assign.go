@@ -85,6 +85,13 @@ type assigning struct {
 	// moves are all of them by day, and after what they and those behind them did to the balance.
 	moves []move
 	after []int64
+	// Incremental cursor state after run(), used by extend and to skip settled earlier months.
+	months  []time.Time
+	known   []shared
+	at      int
+	oldest  int
+	over    time.Time
+	lastDay time.Time
 }
 
 // allocate gives every payment to due dates and keeps the result. It is the one answer to the question which due date a
@@ -103,12 +110,20 @@ type assigning struct {
 // The days of a month begin when those of the month before are over, GraceDays after its last due date, and never later
 // than its own first one (Payments.begins).
 func (p *Payments) allocate() (map[time.Time]monthShare, error) {
+	_, err := p.allocateSnap()
+	if err != nil {
+		return nil, err
+	}
+	return p.alloc, nil
+}
+
+func (p *Payments) allocateSnap() (*assigning, error) {
 	p.allocMu.Lock()
 	defer p.allocMu.Unlock()
 	if p.allocReady {
-		return p.alloc, nil
+		return p.snap, nil
 	}
-	a := assigning{p: p, got: map[time.Time]*monthShare{}, passed: map[string]time.Time{}, open: map[time.Time]bool{}}
+	a := &assigning{p: p, got: map[time.Time]*monthShare{}, passed: map[string]time.Time{}, open: map[time.Time]bool{}}
 	if err := a.run(); err != nil {
 		return nil, err
 	}
@@ -118,8 +133,8 @@ func (p *Payments) allocate() (map[time.Time]monthShare, error) {
 			p.alloc[due] = *got
 		}
 	}
-	p.passed, p.allocReady = a.passed, true
-	return p.alloc, nil
+	p.passed, p.snap, p.allocReady = a.passed, a, true
+	return a, nil
 }
 
 func (a *assigning) run() error {
@@ -132,38 +147,46 @@ func (a *assigning) run() error {
 			return err
 		}
 	}
-	months, err := a.months(first, last)
+	months, err := a.monthsOf(first, last)
 	if err != nil {
 		return err
 	}
 	// Every payment looks at all months up to months[at], so each is read once, and so is over, when the next one begins.
-	at, known, over := 0, make([]shared, 0, len(months)), time.Time{}
+	a.months, a.at, a.known, a.over = months, 0, make([]shared, 0, len(months)), time.Time{}
 	for _, x := range a.queue {
-		for ; at+1 < len(months); at, over = at+1, (time.Time{}) {
-			if over.IsZero() {
-				if over, err = a.p.begins(months[at+1]); err != nil {
-					return err
-				}
-			}
-			if x.day.Before(over) {
-				break
-			}
-		}
-		for len(known) <= at {
-			m, got, err := a.share(months[len(known)])
-			if err != nil {
-				return err
-			}
-			known = append(known, shared{m, got})
-		}
-		if x, err = a.older(known, x); err == nil && x.own > 0 {
-			err = a.current(months[at], x)
-		}
-		if err != nil {
+		if err := a.assignOne(x); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (a *assigning) assignOne(x piece) error {
+	var err error
+	for ; a.at+1 < len(a.months); a.at, a.over = a.at+1, (time.Time{}) {
+		if a.over.IsZero() {
+			if a.over, err = a.p.begins(a.months[a.at+1]); err != nil {
+				return err
+			}
+		}
+		if x.day.Before(a.over) {
+			break
+		}
+	}
+	for len(a.known) <= a.at {
+		m, got, err := a.share(a.months[len(a.known)])
+		if err != nil {
+			return err
+		}
+		a.known = append(a.known, shared{m, got})
+	}
+	if x, err = a.older(a.known, x); err == nil && x.own > 0 {
+		err = a.current(a.months[a.at], x)
+	}
+	if err == nil && x.day.After(a.lastDay) {
+		a.lastDay = x.day
+	}
+	return err
 }
 
 // read sorts the payments, the largest of a day first because nobody knows their order, and returns the first and the
@@ -198,8 +221,8 @@ func (a *assigning) read() (first, last time.Time, err error) {
 	return first, last, nil
 }
 
-// months returns the payment days from the first month that can get a payment to the one after the last.
-func (a *assigning) months(first, last time.Time) ([]time.Time, error) {
+// monthsOf returns the payment days from the first month that can get a payment to the one after the last.
+func (a *assigning) monthsOf(first, last time.Time) ([]time.Time, error) {
 	day := dayOf(a.p.account)
 	from := previous(day, previous(day, bills.NextDue(day, first))) // a bill can be due later in the month than the debt
 	for back, n := previous(day, from), 0; n < longBehind; back, n = previous(day, back), n+1 {
@@ -265,7 +288,10 @@ func (a *assigning) toNamed(x piece) error {
 func (a *assigning) older(months []shared, x piece) (piece, error) {
 	last := len(months) - 1
 	now := months[last].month
-	for i := range last {
+	for i := a.oldest; i < last; i++ {
+		if assignStepHook != nil {
+			assignStepHook()
+		}
 		m, got, after := months[i].month, months[i].got, months[i+1].month
 		var err error
 		lately := false
@@ -276,7 +302,7 @@ func (a *assigning) older(months []shared, x piece) (piece, error) {
 		}
 		for k := range m.asks {
 			if x.own <= 0 {
-				return x, nil
+				break
 			}
 			wants := m.asks[k].settledLater(x.day, a.p.account.ID, after) && a.p.paidOnDay(m.asks[k], m.asks[k].on) || lately && !m.asks[k].itself && (len(m.asks) == 1 || a.takes(m.asks[k], false, x.day))
 			if !wants {
@@ -292,6 +318,12 @@ func (a *assigning) older(months []shared, x piece) (piece, error) {
 				}
 			}
 		}
+		if x.own <= 0 {
+			break
+		}
+	}
+	for a.oldest < last-1 && a.doneOlder(months[a.oldest], months[a.oldest+1].month, x.day) {
+		a.oldest++
 	}
 	return x, nil
 }

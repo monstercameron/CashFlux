@@ -38,10 +38,14 @@ func (h Household) OnTheirDays(account domain.Account, open []bills.Bill, added 
 	slices.SortStableFunc(order, func(x, y int) int {
 		return cmp.Or(ways[x].day.Compare(ways[y].day), first(ways[x].itself, ways[y].itself))
 	})
+	plan, err := h.baseDuePlan(account, rows)
+	if err != nil {
+		return nil, err
+	}
 	for _, i := range order {
 		bill, way := open[i], ways[i]
 		var err error
-		if rows, added, err = h.arrived(account, rows, added, way); err != nil {
+		if rows, added, plan, err = h.arrived(account, rows, added, way, plan); err != nil {
 			return nil, err
 		}
 		then := h.on(way.day, account, rows)
@@ -61,7 +65,7 @@ func (h Household) OnTheirDays(account domain.Account, open []bills.Bill, added 
 			continue // nobody knows how much of the debt it pays
 		}
 		_, way.itself = bills.RecurringIDFromAccount(bill.AccountID) // the payment of a bill names its due date, whoever books it
-		if rows, _, err = then.paying(account, rows, way, pays.Amount, i); err != nil {
+		if rows, plan, _, err = then.payingWithPlan(account, rows, way, pays.Amount, i, plan); err != nil {
 			return nil, err
 		}
 		h = h.after(way).goneOn(way)
@@ -105,19 +109,20 @@ func first(x, y bool) int {
 
 // arrived books the transfers that are there before a bill is paid, each with the interest that is charged by its day.
 // It returns those that come later as well.
-func (h Household) arrived(account domain.Account, rows, added []domain.Transaction, way planned) (with, later []domain.Transaction, err error) {
+func (h Household) arrived(account domain.Account, rows, added []domain.Transaction, way planned, plan *duePlan) (with, later []domain.Transaction, nextPlan *duePlan, err error) {
+	nextPlan = plan
 	for len(added) > 0 {
 		day := dateutil.CalendarDayUTC(added[0].Date)
 		if day.After(way.day) || way.itself && day.Equal(way.day) {
 			break
 		}
 		then := h.on(day, account, rows)
-		if rows, err = previewAdded(account, rows, added[:1], then.now(), &then, &then); err != nil {
-			return nil, nil, err
+		if rows, nextPlan, err = previewAddedWithPlan(account, rows, added[:1], then.now(), &then, &then, nextPlan); err != nil {
+			return nil, nil, nil, err
 		}
 		added = added[1:]
 	}
-	return rows, added, nil
+	return rows, added, nextPlan, nil
 }
 
 // on is the household on a day to come, when these are the entries of one of its debts.
@@ -144,7 +149,11 @@ func (h Household) on(day time.Time, account domain.Account, rows []domain.Trans
 		stored, err := ledger.BalanceThrough(account, rows, day)
 		return reconcile.Stated(stored.Amount, reconcile.ConventionFor(account)), err == nil
 	}
-	return out.Remembering()
+	out = out.Remembering()
+	if h.cache != nil && h.cache.monthsCache != nil {
+		out.cache.monthsCache = h.cache.monthsCache
+	}
+	return out
 }
 
 // goneOn is the household once a bill that was paid is saved with its next due date.
@@ -161,7 +170,12 @@ func (h Household) goneOn(way planned) Household {
 		}
 		item = item.Advance()
 	}
+	prevCache := h.cache
 	h.Items = slices.Clone(h.Items)
 	h.Items[at] = item
-	return h.Remembering()
+	out := h.Remembering()
+	if prevCache != nil {
+		out.cache.monthsCache = prevCache.monthsCache.copyBefore(way.bill.Named(), false)
+	}
+	return out
 }

@@ -293,9 +293,7 @@ func (h Household) payOff(account domain.Account, list []bills.Bill) (asked, err
 	if err != nil || !enough {
 		return out, err
 	}
-	rows := slices.DeleteFunc(slices.Clone(h.Rows(account.ID)), func(row domain.Transaction) bool {
-		return dateutil.CalendarDayUTC(row.Date).After(today)
-	})
+	rows := rowsThrough(h.Rows(account.ID), today)
 	for i := range out.bills {
 		bill := &out.bills[i]
 		if !out.ends.IsZero() || len(out.last) > 0 && h.wentPast(*bill) {
@@ -433,6 +431,9 @@ func (h Household) after(way planned) Household {
 		return h
 	}
 	out := h.Remembering()
+	if h.cache != nil && !way.last {
+		out.cache.monthsCache = h.cache.monthsCache.copyBefore(way.bill.Named(), true)
+	}
 	out.tried = append(slices.Clone(h.tried), way)
 	out.Dealt = func(billID string, due time.Time) (bool, error) {
 		if way.is(billID, due) || h.Dealt == nil {
@@ -504,6 +505,11 @@ const maxPassed = 400
 // paying returns the entries of a debt as they are once an amount is paid, and what is owed then. That is
 // below zero when it is more than what pays the debt off.
 func (h Household) paying(account domain.Account, rows []domain.Transaction, way planned, amount int64, n int) (after []domain.Transaction, left int64, err error) {
+	after, _, left, err = h.payingWithPlan(account, rows, way, amount, n, nil)
+	return after, left, err
+}
+
+func (h Household) payingWithPlan(account domain.Account, rows []domain.Transaction, way planned, amount int64, n int, beforePlan *duePlan) (after []domain.Transaction, nextPlan *duePlan, left int64, err error) {
 	convention, day, then := reconcile.ConventionFor(account), way.day, h.after(way)
 	id := way.id(n)
 	for strings.HasPrefix(id, "~planned-") && slices.ContainsFunc(rows, func(r domain.Transaction) bool { return r.ID == id }) {
@@ -512,21 +518,21 @@ func (h Household) paying(account domain.Account, rows []domain.Transaction, way
 	}
 	payment := domain.Transaction{ID: id, AccountID: account.ID, TransferAccountID: "~planned", Date: day,
 		Amount: money.New(reconcile.Stored(amount, convention), account.Currency)}
-	if after, err = previewAdded(account, rows, []domain.Transaction{payment}, h.now(), &h, &then); err != nil {
-		return nil, 0, err
+	if after, nextPlan, err = previewAddedWithPlan(account, rows, []domain.Transaction{payment}, h.now(), &h, &then, beforePlan); err != nil {
+		return nil, nil, 0, err
 	}
 	if today := dateutil.CalendarDayUTC(h.Today); day.Before(today) {
 		day = today
 	}
 	stored, err := ledger.BalanceThrough(account, after, day)
 	if err != nil {
-		return nil, 0, err
+		return nil, nil, 0, err
 	}
 	stated := reconcile.Stated(stored.Amount, convention)
 	if stated == math.MinInt64 {
-		return nil, 0, money.ErrOverflow
+		return nil, nil, 0, money.ErrOverflow
 	}
-	return after, -stated, nil
+	return after, nextPlan, -stated, nil
 }
 
 // now is the moment that it is, for telling on which day a balance was confirmed.

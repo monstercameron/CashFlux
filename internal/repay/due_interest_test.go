@@ -518,3 +518,113 @@ func remainingInterest(t *testing.T, loan domain.Account, rows []domain.Transact
 	}
 	return sum.Interest
 }
+
+// Each pass of claimInterest has its own purpose: canonical due-month id, legacy payment-month id on
+// the anchor payment's day, legacy payment-month id on another part of the same due date, and legacy
+// payment-month id on another day of the same month (after a payment date edit).
+func TestClaimInterestMatchingRules(t *testing.T) {
+	now := day(2027, 6, 1)
+
+	t.Run("legacy entry on anchor payment day is claimed by that anchor", func(t *testing.T) {
+		loan := dueLoan("day-match", 10_000_00, 500_00, 12.0, 10)
+		rows := []domain.Transaction{
+			payRow("p1", "day-match", day(2026, 12, 29), 500_00), // early for Jan 10 (key 2027-01)
+			{ID: "loan-interest-day-match-2026-12", AccountID: "day-match", Date: day(2026, 12, 29), Amount: money.New(-100_00, "USD")},
+		}
+		plan, err := NewBook(loan, rows, now).newDuePlan()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(plan.anchors) != 1 || plan.anchors[0].entry != "loan-interest-day-match-2026-12" {
+			t.Fatalf("anchors = %+v, want legacy entry claimed by Jan 10 anchor", plan.anchors)
+		}
+	})
+
+	t.Run("legacy entry on a later part of a split due date in another month stays claimed", func(t *testing.T) {
+		loan := dueLoan("part-leg", 10_000_00, 500_00, 12.0, 28)
+		rows := []domain.Transaction{
+			payRow("p1a", "part-leg", day(2026, 1, 20), 200_00), // part 1 of Jan 28
+			payRow("p1b", "part-leg", day(2026, 2, 1), 300_00),  // part 2 of Jan 28 (inside grace, in Feb)
+			{ID: "loan-interest-part-leg-2026-02", AccountID: "part-leg", Date: day(2026, 2, 1), Amount: money.New(-100_00, "USD")},
+		}
+		plan, err := NewBook(loan, rows, now).newDuePlan()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(plan.anchors) != 1 || plan.anchors[0].key != "2026-01" || plan.anchors[0].entry != "loan-interest-part-leg-2026-02" {
+			t.Fatalf("anchors = %+v, want 2026-01 anchor claiming legacy 2026-02 entry on p1b", plan.anchors)
+		}
+	})
+
+	t.Run("legacy entry stays claimed when its payment moves to another day of the same month", func(t *testing.T) {
+		loan := dueLoan("moved-day", 10_000_00, 500_00, 12.0, 10)
+		// Payment was moved from Dec 28 to Dec 29; legacy entry still carries Dec 28 and id 2026-12.
+		rows := []domain.Transaction{
+			payRow("p1", "moved-day", day(2026, 12, 29), 500_00),
+			{ID: "loan-interest-moved-day-2026-12", AccountID: "moved-day", Date: day(2026, 12, 28), Amount: money.New(-100_00, "USD")},
+		}
+		plan, err := NewBook(loan, rows, now).newDuePlan()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(plan.anchors) != 1 || plan.anchors[0].key != "2027-01" || plan.anchors[0].entry != "loan-interest-moved-day-2026-12" {
+			t.Fatalf("anchors = %+v, want 2027-01 anchor claiming shifted legacy 2026-12 entry", plan.anchors)
+		}
+	})
+}
+
+// Ten years of payments (5x two years) must keep assignment work linear in the number of payments,
+// including when simulating future payments via Charges and OnTheirDays.
+func TestTenYearLoanInterestWorkGrowsLinearly(t *testing.T) {
+	measure := func(months int) int {
+		loan := dueLoan("lin", 300_000_00, 1_800_00, 6.0, 10)
+		start := day(2016, 12, 15)
+		loan.BalanceAsOf = start
+		var rows []domain.Transaction
+		curDue := day(2017, 1, 10)
+		for i := range months {
+			p := payRow(fmt.Sprintf("p%03d", i), "lin", curDue, 1_800_00)
+			rows = append(rows, p, domain.Transaction{
+				ID: ShareID(InterestPrefix, "lin", curDue), AccountID: "lin",
+				Date: p.Date, Amount: money.New(-1_000_00, "USD"),
+			})
+			curDue = bills.NextDue(10, curDue.AddDate(0, 0, 1))
+		}
+		today := curDue.AddDate(0, 0, -5)
+		item := domain.Recurring{
+			ID: "bill-lin", Label: "Mortgage", AccountID: "checking", PaysAccountID: "lin",
+			Amount: money.New(-1_800_00, "USD"), Cadence: domain.CadenceMonthly, NextDue: curDue,
+		}
+		h := household(today, -200_000_00, nil, rows, []domain.Recurring{item}, loan)
+		var open []bills.Bill
+		d := curDue
+		for range 6 {
+			open = append(open, bills.Bill{
+				AccountID: bills.RecurringBill(item.ID), AnchorAccountID: "lin",
+				Name: item.Label, Amount: money.New(1_800_00, "USD"), DueDate: d,
+			})
+			d = bills.NextDue(10, d.AddDate(0, 0, 1))
+		}
+		steps := 0
+		assignStepHook = func() { steps++ }
+		defer func() { assignStepHook = nil }()
+		if _, err := h.Charges(loan, loan.MinPayment); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.OnTheirDays(loan, open, nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok, err := h.Begin(loan, loan.MinPayment); err != nil || !ok {
+			t.Fatalf("Begin(%d): ok=%v err=%v", months, ok, err)
+		}
+		return steps
+	}
+
+	steps2y := measure(24)
+	steps10y := measure(120)
+	// 5x as many payments: linear growth is ~5x, quadratic would be ~25x.
+	if steps10y > steps2y*8+60 {
+		t.Fatalf("assignment steps grew super-linearly: 2y=%d, 10y=%d (ratio %.1fx)",
+			steps2y, steps10y, float64(steps10y)/float64(max(1, steps2y)))
+	}
+}

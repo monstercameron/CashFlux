@@ -13,32 +13,40 @@ import (
 	"github.com/monstercameron/CashFlux/internal/txnlinks"
 )
 
-// interestDelta captures what changes mean for due-date interest anchors.
+// interestDelta captures what a batch of changes means for due-date interest anchors.
 type interestDelta struct {
 	edited, asked, freshPay map[string]bool
 	movedSplits             map[string][]domain.CategorySplit
+	wasByKey, wasByPay      map[string]int
 	earliest                string
 	marked                  []Booked
 }
 
-func (b *Book) scanInterestChanges(before *Book, were, are []interestAnchor, changes []Change, scope Scope) interestDelta {
+func (b *Book) scanInterestChanges(beforePlan, nowPlan *duePlan, changes []Change, scope Scope) interestDelta {
+	before := beforePlan.book
+	were, are := beforePlan.anchors, nowPlan.anchors
 	d := interestDelta{
 		edited: map[string]bool{}, asked: map[string]bool{}, freshPay: map[string]bool{},
-		movedSplits: map[string][]domain.CategorySplit{}, earliest: scope.From,
+		movedSplits: map[string][]domain.CategorySplit{},
+		wasByKey:    make(map[string]int, len(were)),
+		wasByPay:    make(map[string]int, len(were)),
+		earliest:    scope.From,
 	}
 	touch := func(m string) {
 		if m != "" && (d.earliest == "" || m < d.earliest) {
 			d.earliest = m
 		}
 	}
-	wasByPay, areByPay := map[string]interestAnchor{}, map[string]interestAnchor{}
-	for _, a := range were {
+	wasByFrom, areByPay := map[string]int{}, map[string]int{}
+	for i, a := range were {
+		d.wasByKey[a.key] = i
+		d.wasByPay[a.payment.ID] = i
 		for _, row := range a.from {
-			wasByPay[row.ID] = a
+			wasByFrom[row.ID] = i
 		}
 	}
-	for _, a := range are {
-		areByPay[a.payment.ID] = a
+	for i, a := range are {
+		areByPay[a.payment.ID] = i
 	}
 	prefix := InterestPrefix + b.Account.ID + "-"
 	for _, c := range changes {
@@ -47,11 +55,11 @@ func (b *Book) scanInterestChanges(before *Book, were, are []interestAnchor, cha
 			d.freshPay[c.After.ID] = true
 		}
 		if wasPay {
-			b.scanRemovedOrMovedPayment(before, were, wasByPay, areByPay, c, isPay, &d, touch)
+			b.scanRemovedOrMovedPayment(beforePlan, wasByFrom, areByPay, are, c, isPay, &d, touch)
 		}
 		if isPay {
-			if newA, ok := areByPay[c.After.ID]; ok {
-				touch(newA.key)
+			if idx, ok := areByPay[c.After.ID]; ok {
+				touch(are[idx].key)
 			}
 		}
 		if c.After != nil && c.After.AccountID == b.Account.ID && strings.HasPrefix(c.After.ID, prefix) {
@@ -63,45 +71,53 @@ func (b *Book) scanInterestChanges(before *Book, were, are []interestAnchor, cha
 		}
 		d.earliest = earliestOf(b.Account.ID, c, d.earliest)
 	}
-	b.reconcileShiftedAnchors(before, wasByPay, are, &d, touch)
+	b.reconcileShiftedAnchors(beforePlan, nowPlan, wasByFrom, &d, touch)
 	return d
 }
 
-func (b *Book) scanRemovedOrMovedPayment(before *Book, were []interestAnchor, wasByPay, areByPay map[string]interestAnchor, c Change, isPay bool, d *interestDelta, touch func(string)) {
-	oldA, ok := wasByPay[c.Before.ID]
+func (b *Book) scanRemovedOrMovedPayment(beforePlan *duePlan, wasByFrom, areByPay map[string]int, are []interestAnchor, c Change, isPay bool, d *interestDelta, touch func(string)) {
+	oldIdx, ok := wasByFrom[c.Before.ID]
 	if !ok {
 		return
 	}
+	oldA := beforePlan.anchors[oldIdx]
 	touch(oldA.key)
 	if !isPay {
 		return
 	}
-	if newA, hasNew := areByPay[c.After.ID]; !hasNew || oldA.key != newA.key {
-		if oldA.entry != "" {
-			if i := before.Find(oldA.entry); i >= 0 {
-				d.movedSplits[c.After.ID] = before.Rows[i].Splits
-			}
-			d.freshPay[c.After.ID] = true
-		} else if free, err := b.wasFreeDue(before, were, oldA); err == nil && free {
-			d.freshPay[c.After.ID] = true
+	newIdx, hasNew := areByPay[c.After.ID]
+	if hasNew && oldA.key == are[newIdx].key {
+		return
+	}
+	if oldA.entry != "" {
+		if i := beforePlan.findRow(oldA.entry); i >= 0 {
+			d.movedSplits[c.After.ID] = beforePlan.book.Rows[i].Splits
 		}
+		d.freshPay[c.After.ID] = true
+	} else if free, err := beforePlan.wasFreeAt(oldIdx); err == nil && free {
+		d.freshPay[c.After.ID] = true
 	}
 }
 
-func (b *Book) reconcileShiftedAnchors(before *Book, wasByPay map[string]interestAnchor, are []interestAnchor, d *interestDelta, touch func(string)) {
+func (b *Book) reconcileShiftedAnchors(beforePlan, nowPlan *duePlan, wasByFrom map[string]int, d *interestDelta, touch func(string)) {
+	are := nowPlan.anchors
 	for i := range are {
 		a := &are[i]
-		oldA, hadPay := wasByPay[a.payment.ID]
-		if hadPay && oldA.key != a.key {
-			touch(oldA.key)
-			touch(a.key)
+		oldIdx, hadPay := wasByFrom[a.payment.ID]
+		var oldA interestAnchor
+		if hadPay {
+			oldA = beforePlan.anchors[oldIdx]
+			if oldA.key != a.key {
+				touch(oldA.key)
+				touch(a.key)
+			}
 		}
 		if a.entry != "" && a.entry != ShareID(InterestPrefix, b.Account.ID, a.due) {
 			keptLegacy := hadPay && oldA.entry == a.entry && oldA.key == a.key
 			if !keptLegacy {
-				if at := b.Find(a.entry); at >= 0 && !Protected(b.Rows[at]) {
-					if idx := before.Find(a.entry); idx >= 0 {
-						d.movedSplits[a.payment.ID] = before.Rows[idx].Splits
+				if at := nowPlan.findRow(a.entry); at >= 0 && !Protected(b.Rows[at]) {
+					if idx := beforePlan.findRow(a.entry); idx >= 0 {
+						d.movedSplits[a.payment.ID] = beforePlan.book.Rows[idx].Splits
 					}
 					a.entry = ""
 					d.freshPay[a.payment.ID] = true
@@ -110,8 +126,8 @@ func (b *Book) reconcileShiftedAnchors(before *Book, wasByPay map[string]interes
 			}
 		}
 		if hadPay && oldA.key != a.key && oldA.entry != "" {
-			if idx := before.Find(oldA.entry); idx >= 0 {
-				d.movedSplits[a.payment.ID] = before.Rows[idx].Splits
+			if idx := beforePlan.findRow(oldA.entry); idx >= 0 {
+				d.movedSplits[a.payment.ID] = beforePlan.book.Rows[idx].Splits
 			}
 			d.freshPay[a.payment.ID] = true
 		}
@@ -124,56 +140,87 @@ func (b *Book) followInterestDue(changes []Change, scope Scope) ([]Booked, error
 	if before == nil {
 		before = b.Before(changes)
 	}
-	were, err := before.interestAnchors()
-	if err != nil {
+	var beforePlan *duePlan
+	var err error
+	if before.cachedPlan != nil {
+		beforePlan = before.cachedPlan.cloneForRead(before)
+	} else if beforePlan, err = before.newDuePlan(); err != nil {
 		return nil, err
 	}
-	are, err := b.interestAnchors()
-	if err != nil {
-		return nil, err
+	var nowPlan *duePlan
+	if len(changes) == 1 && changes[0].Before == nil && changes[0].After != nil && b.IsPayment(changes[0].After) {
+		var ok bool
+		if nowPlan, ok, err = b.extendDuePlan(beforePlan, *changes[0].After); err != nil {
+			return nil, err
+		} else if !ok {
+			nowPlan = nil
+		}
 	}
-	d := b.scanInterestChanges(before, were, are, changes, scope)
-	done := append(d.marked, b.dropUnclaimedInterest(are)...)
-	hadAny := len(b.PartMonths(InterestPart, "", true)) > 0
-	for i := range are {
-		got, err := b.syncInterestAnchor(before, were, are, i, d, scope, hadAny)
+	if nowPlan == nil {
+		if nowPlan, err = b.newDuePlan(); err != nil {
+			return nil, err
+		}
+	}
+	d := b.scanInterestChanges(beforePlan, nowPlan, changes, scope)
+	done := append(d.marked, nowPlan.dropUnclaimed()...)
+	hadAny := len(nowPlan.interestIDs) > 0
+	for i := range nowPlan.anchors {
+		got, err := nowPlan.syncAnchor(beforePlan, i, d, scope, hadAny)
 		if err != nil {
 			return nil, err
 		}
 		done = append(done, got...)
 	}
+	b.cachedPlan = nowPlan
 	return done, nil
 }
 
-func (b *Book) dropUnclaimedInterest(are []interestAnchor) []Booked {
-	prefix := InterestPrefix + b.Account.ID + "-"
-	claimed := map[string]bool{}
-	for _, a := range are {
+func (p *duePlan) dropUnclaimed() []Booked {
+	if len(p.interestIDs) == 0 {
+		return nil
+	}
+	b := p.book
+	claimed := make(map[string]bool, len(p.anchors))
+	for _, a := range p.anchors {
 		if a.entry != "" {
 			claimed[a.entry] = true
 		}
 	}
-	var done []Booked
-	for _, row := range slices.Clone(b.Rows) {
-		if strings.HasPrefix(row.ID, prefix) && !claimed[row.ID] && !Protected(row) {
-			if i := b.Find(row.ID); i >= 0 {
-				entry := b.Rows[i]
-				b.Rows = slices.Delete(slices.Clone(b.Rows), i, i+1)
-				done = append(done, Booked{Change: Change{Before: &entry}})
+	drop := map[string]bool{}
+	for _, id := range p.interestIDs {
+		if !claimed[id] {
+			if idx := p.findRow(id); idx >= 0 && !Protected(b.Rows[idx]) {
+				drop[id] = true
 			}
 		}
 	}
+	if len(drop) == 0 {
+		return nil
+	}
+	var done []Booked
+	kept := make([]domain.Transaction, 0, len(b.Rows)-len(drop))
+	for _, row := range b.Rows {
+		if drop[row.ID] {
+			entry := row
+			done = append(done, Booked{Change: Change{Before: &entry}})
+			continue
+		}
+		kept = append(kept, row)
+	}
+	b.Rows = kept
+	p.rebuildRowIndex()
 	return done
 }
 
-func (b *Book) syncInterestAnchor(before *Book, were, are []interestAnchor, i int, d interestDelta, scope Scope, hadAny bool) ([]Booked, error) {
-	a := &are[i]
+func (p *duePlan) syncAnchor(beforePlan *duePlan, i int, d interestDelta, scope Scope, hadAny bool) ([]Booked, error) {
+	b := p.book
+	a := &p.anchors[i]
 	if a.entry != "" {
 		if d.edited[a.entry] {
 			return nil, nil
 		}
 		if scope.All || d.asked[a.entry] || d.earliest != "" && (a.key >= d.earliest || MonthOf(a.payment.Date) >= d.earliest) {
-			was, is, err := b.restateAnchor(are, i)
+			was, is, err := p.restateAt(i)
 			if err != nil || was == nil {
 				return nil, err
 			}
@@ -184,10 +231,10 @@ func (b *Book) syncInterestAnchor(before *Book, were, are []interestAnchor, i in
 	if b.left.interest[a.key] || b.left.interest[MonthOf(a.payment.Date)] || b.confirmedAfter(a.payment) {
 		return nil, nil
 	}
-	hasFresh := slices.ContainsFunc(a.from, func(p domain.Transaction) bool { return d.freshPay[p.ID] })
+	hasFresh := slices.ContainsFunc(a.from, func(row domain.Transaction) bool { return d.freshPay[row.ID] })
 	shouldBook := hasFresh
 	if !shouldBook && (scope.All && hadAny || !scope.All && d.earliest != "" && (a.key >= d.earliest || MonthOf(a.payment.Date) >= d.earliest)) {
-		free, err := b.wasFreeDue(before, were, *a)
+		free, err := beforePlan.wasFreeAnchor(d, *a)
 		if err != nil {
 			return nil, err
 		}
@@ -197,44 +244,51 @@ func (b *Book) syncInterestAnchor(before *Book, were, are []interestAnchor, i in
 		return nil, nil
 	}
 	if hasFresh {
-		if prevIdx := slices.IndexFunc(were, func(w interestAnchor) bool { return w.key == a.key }); prevIdx >= 0 && were[prevIdx].entry == "" {
-			if c, err := before.chargeAnchor(were, prevIdx); err == nil && c.amount > 0 {
+		if prevIdx, ok := d.wasByKey[a.key]; ok && beforePlan.anchors[prevIdx].entry == "" {
+			if c, err := beforePlan.chargeAt(prevIdx, ""); err == nil && c.amount > 0 {
 				return nil, nil
 			}
 		}
 	}
-	entry, err := b.bookAnchor(are, i, d.movedSplits[a.payment.ID])
+	entry, err := p.bookAt(i, d.movedSplits[a.payment.ID])
 	if err != nil || entry == nil {
 		return nil, err
 	}
 	return []Booked{{Change: Change{After: entry}, Payment: &a.payment}}, nil
 }
 
-// wasFreeDue reports whether an anchor's due date existed before changes and cost zero interest then.
-func (b *Book) wasFreeDue(before *Book, were []interestAnchor, a interestAnchor) (bool, error) {
-	if !before.Account.IsInstallment() {
+func (p *duePlan) wasFreeAnchor(d interestDelta, a interestAnchor) (bool, error) {
+	if !p.book.Account.IsInstallment() {
 		return false, nil
 	}
-	idx := slices.IndexFunc(were, func(w interestAnchor) bool { return w.key == a.key })
-	if idx < 0 {
-		idx = slices.IndexFunc(were, func(w interestAnchor) bool { return w.payment.ID == a.payment.ID })
+	idx, ok := d.wasByKey[a.key]
+	if !ok {
+		idx, ok = d.wasByPay[a.payment.ID]
 	}
-	if idx < 0 {
+	if !ok {
 		return false, nil
 	}
-	c, err := before.chargeAnchor(were, idx)
+	return p.wasFreeAt(idx)
+}
+
+func (p *duePlan) wasFreeAt(idx int) (bool, error) {
+	if !p.book.Account.IsInstallment() {
+		return false, nil
+	}
+	c, err := p.chargeAt(idx, "")
 	return err == nil && c.amount <= 0, err
 }
 
-// bookAnchor creates the interest entry for anchors[idx].
-func (b *Book) bookAnchor(anchors []interestAnchor, idx int, split []domain.CategorySplit) (*domain.Transaction, error) {
-	a := &anchors[idx]
-	c, err := b.chargeAnchor(anchors, idx)
+// bookAt creates the interest entry for anchors[idx].
+func (p *duePlan) bookAt(idx int, split []domain.CategorySplit) (*domain.Transaction, error) {
+	b := p.book
+	a := &p.anchors[idx]
+	c, err := p.chargeAt(idx, "")
 	if err != nil || c.amount <= 0 {
 		return nil, err
 	}
 	id := ShareID(InterestPrefix, b.Account.ID, a.due)
-	for n := 1; b.Find(id) >= 0; n++ {
+	for n := 1; p.findRow(id) >= 0; n++ {
 		id = InterestPrefix + b.Account.ID + "-" + includedKey(a.key, n)
 	}
 	entry, err := txnlinks.WithAmount(domain.Transaction{
@@ -245,13 +299,15 @@ func (b *Book) bookAnchor(anchors []interestAnchor, idx int, split []domain.Cate
 	}
 	b.Rows = append(b.Rows, entry)
 	a.entry = id
+	p.noteAdded(entry)
 	return &entry, nil
 }
 
-// restateAnchor recalculates anchors[idx]'s claimed interest entry in place, keeping its existing ID.
-func (b *Book) restateAnchor(anchors []interestAnchor, idx int) (before, after *domain.Transaction, err error) {
-	a := &anchors[idx]
-	i := b.Find(a.entry)
+// restateAt recalculates anchors[idx]'s claimed interest entry in place, keeping its existing ID.
+func (p *duePlan) restateAt(idx int) (before, after *domain.Transaction, err error) {
+	b := p.book
+	a := &p.anchors[idx]
+	i := p.findRow(a.entry)
 	if i < 0 {
 		return nil, nil, nil
 	}
@@ -259,37 +315,31 @@ func (b *Book) restateAnchor(anchors []interestAnchor, idx int) (before, after *
 	if Protected(entry) || b.confirmedAfter(entry) || b.confirmedAfter(a.payment) {
 		return nil, nil, nil
 	}
-	without := *b
-	without.Rows = slices.Delete(slices.Clone(b.Rows), i, i+1)
-	now, err := without.chargeAnchor(anchors, idx)
+	now, err := p.chargeAt(idx, entry.ID)
 	if err != nil {
 		return nil, nil, err
 	}
-	if len(now.rates) == 0 {
-		b.Rows = without.Rows
+	before, after, err = b.applyRestate(i, a.payment.Date, now)
+	if err != nil || before == nil {
+		return before, after, err
+	}
+	if after == nil {
 		a.entry = ""
-		return &entry, nil, nil
+		p.noteDeleted(*before)
+	} else {
+		p.noteUpdated(*before, *after)
 	}
-	updated, err := txnlinks.WithAmount(entry, b.Stored(-now.amount))
-	if err != nil {
-		return nil, nil, err
-	}
-	updated.Date = a.payment.Date
-	if entry.Amount == updated.Amount && entry.Date.Equal(updated.Date) && entry.SplitsReconcile() {
-		return nil, nil, nil
-	}
-	b.Rows[i] = updated
-	return &entry, &updated, nil
+	return before, after, nil
 }
 
 // interestForPayment returns the interest for one payment on a loan with a due day.
 func (b *Book) interestForPayment(payment domain.Transaction) (int64, error) {
 	day := dateutil.CalendarDayUTC(payment.Date)
 	if payment.ID == "" || !b.IsPayment(&payment) {
-		if anchors, err := b.interestAnchors(); err == nil {
-			for i, a := range anchors {
+		if plan, err := b.newDuePlan(); err == nil {
+			for i, a := range plan.anchors {
 				if sameDay(a.payment, payment) {
-					c, err := b.chargeAnchor(anchors, i)
+					c, err := plan.chargeAt(i, "")
 					return c.amount, err
 				}
 			}
@@ -308,26 +358,26 @@ func (b *Book) interestForPayment(payment domain.Transaction) (int64, error) {
 	} else if work.Find(id) < 0 {
 		work.Rows = append(work.Rows, payment)
 	}
-	anchors, err := work.interestAnchors()
+	plan, err := work.newDuePlan()
 	if err != nil {
 		return 0, err
 	}
-	idx := slices.IndexFunc(anchors, func(a interestAnchor) bool { return a.payment.ID == id })
+	idx := slices.IndexFunc(plan.anchors, func(a interestAnchor) bool { return a.payment.ID == id })
 	if idx < 0 {
 		return 0, nil
 	}
-	c, err := work.chargeAnchor(anchors, idx)
+	c, err := plan.chargeAt(idx, "")
 	return c.amount, err
 }
 
 // anchorByDue returns the anchor payment for a due-date month key (or an existing claimed entry id).
 func (b *Book) anchorByDue(month string) (domain.Transaction, bool) {
-	anchors, err := b.interestAnchors()
+	plan, err := b.newDuePlan()
 	if err != nil {
 		return domain.Transaction{}, false
 	}
 	id := InterestPrefix + b.Account.ID + "-" + month
-	for _, a := range anchors {
+	for _, a := range plan.anchors {
 		if a.entry == id || a.key == month {
 			return a.payment, true
 		}
@@ -337,14 +387,14 @@ func (b *Book) anchorByDue(month string) (domain.Transaction, bool) {
 
 // restateByDue recalculates the interest entry keyed by month for a loan with a due day.
 func (b *Book) restateByDue(month string) (*domain.Transaction, *domain.Transaction, error) {
-	anchors, err := b.interestAnchors()
+	plan, err := b.newDuePlan()
 	if err != nil {
 		return nil, nil, err
 	}
 	id := InterestPrefix + b.Account.ID + "-" + month
-	for i, a := range anchors {
+	for i, a := range plan.anchors {
 		if a.entry == id || a.key == month && a.entry != "" {
-			return b.restateAnchor(anchors, i)
+			return plan.restateAt(i)
 		}
 	}
 	return nil, nil, nil
@@ -358,10 +408,10 @@ func (b *Book) releaseDue(month string) []Booked {
 		return nil
 	}
 	entry := b.Rows[i]
-	if anchors, err := b.interestAnchors(); err == nil {
-		for idx, a := range anchors {
+	if plan, err := b.newDuePlan(); err == nil {
+		for idx, a := range plan.anchors {
 			if a.entry == id {
-				if now, err := b.chargeAnchor(anchors, idx); err != nil || len(now.rates) > 0 {
+				if now, err := plan.chargeAt(idx, ""); err != nil || len(now.rates) > 0 {
 					return nil
 				}
 				break
@@ -374,19 +424,19 @@ func (b *Book) releaseDue(month string) []Booked {
 
 // repairInterestDue repairs interest for one due-date or payment-month key after merge or Undo.
 func (b *Book) repairInterestDue(month string) ([]Booked, error) {
-	anchors, err := b.interestAnchors()
+	plan, err := b.newDuePlan()
 	if err != nil {
 		return nil, err
 	}
 	id := InterestPrefix + b.Account.ID + "-" + month
 	var matched []int
-	for i, a := range anchors {
+	for i, a := range plan.anchors {
 		if a.entry == id || a.key == month {
 			matched = append(matched, i)
 		}
 	}
 	if len(matched) == 0 {
-		for i, a := range anchors {
+		for i, a := range plan.anchors {
 			if a.entry == "" && MonthOf(a.payment.Date) == month {
 				matched = append(matched, i)
 			}
@@ -397,16 +447,16 @@ func (b *Book) repairInterestDue(month string) ([]Booked, error) {
 	}
 	var done []Booked
 	for _, idx := range matched {
-		a := anchors[idx]
+		a := plan.anchors[idx]
 		if a.entry != "" || b.left.interest[a.key] || b.left.interest[MonthOf(a.payment.Date)] || b.confirmedAfter(a.payment) {
 			continue
 		}
-		entry, err := b.bookAnchor(anchors, idx, nil)
+		entry, err := plan.bookAt(idx, nil)
 		if err != nil {
 			return nil, err
 		}
 		if entry != nil {
-			done = append(done, Booked{Change: Change{After: entry}, Payment: &anchors[idx].payment})
+			done = append(done, Booked{Change: Change{After: entry}, Payment: &plan.anchors[idx].payment})
 		}
 	}
 	return done, nil
@@ -419,8 +469,8 @@ func (b *Book) ShareMonth(row domain.Transaction) string {
 		return monthOfKey(key)
 	}
 	if b.byDue() && b.IsPayment(&row) {
-		if anchors, err := b.interestAnchors(); err == nil {
-			for _, a := range anchors {
+		if plan, err := b.newDuePlan(); err == nil {
+			for _, a := range plan.anchors {
 				if a.payment.ID == row.ID || slices.ContainsFunc(a.from, func(p domain.Transaction) bool { return p.ID == row.ID }) {
 					return a.key
 				}
@@ -434,18 +484,18 @@ func (b *Book) ShareMonth(row domain.Transaction) string {
 func (b *Book) missingByDue(today time.Time) (int64, error) {
 	full := *b
 	full.Rows = slices.Clone(b.Rows)
-	anchors, err := full.interestAnchors()
+	plan, err := full.newDuePlan()
 	if err != nil {
 		return 0, err
 	}
 	total := int64(0)
-	for i := range anchors {
-		a := &anchors[i]
+	for i := range plan.anchors {
+		a := &plan.anchors[i]
 		at := dateutil.CalendarDayUTC(a.payment.Date)
-		if !at.After(b.Confirmed) || at.After(today) || a.entry != "" || full.legacySameMonthSkipped(anchors, i) {
+		if !at.After(b.Confirmed) || at.After(today) || a.entry != "" || plan.legacySameMonthSkipped(i) {
 			continue
 		}
-		c, err := full.chargeAnchor(anchors, i)
+		c, err := plan.chargeAt(i, "")
 		if err != nil {
 			return 0, err
 		}
@@ -455,11 +505,13 @@ func (b *Book) missingByDue(today time.Time) (int64, error) {
 		if total, err = money.Add(total, c.amount); err != nil {
 			return 0, err
 		}
-		id := ShareID(InterestPrefix, b.Account.ID, a.due)
-		full.Rows = append(full.Rows, domain.Transaction{
-			ID: id, AccountID: b.Account.ID, Date: a.payment.Date, Amount: b.Stored(-c.amount),
-		})
-		a.entry = id
+		entry := domain.Transaction{
+			ID: ShareID(InterestPrefix, b.Account.ID, a.due), AccountID: b.Account.ID,
+			Date: a.payment.Date, Amount: b.Stored(-c.amount),
+		}
+		full.Rows = append(full.Rows, entry)
+		a.entry = entry.ID
+		plan.noteAdded(entry)
 	}
 	return total, nil
 }
@@ -468,16 +520,16 @@ func (b *Book) leavesOutByDue(months, back map[string]bool, side *Book, out map[
 	if !side.Account.IsInstallment() {
 		return nil
 	}
-	anchors, err := side.interestAnchors()
+	plan, err := side.newDuePlan()
 	if err != nil {
 		return err
 	}
-	for i, a := range anchors {
+	for i, a := range plan.anchors {
 		id := InterestPrefix + b.Account.ID + "-" + a.key
 		if a.entry != "" || back[id] || !months[a.key] && !months[MonthOf(a.payment.Date)] {
 			continue
 		}
-		c, err := side.chargeAnchor(anchors, i)
+		c, err := plan.chargeAt(i, "")
 		if err != nil {
 			return err
 		}

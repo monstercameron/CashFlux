@@ -36,6 +36,29 @@ func IsShare(accountID, id string) bool {
 // MonthOf is the calendar month of a day, as in "2026-05".
 func MonthOf(day time.Time) string { return dateutil.CalendarDayUTC(day).Format("2006-01") }
 
+// yearMonth is a zero-allocation integer key for a day's UTC calendar month.
+func yearMonth(day time.Time) int {
+	y, m, _ := dateutil.CalendarDayUTC(day).Date()
+	return y*12 + int(m)
+}
+
+// rowsThrough returns the entries on or before today, returning rows without copying when none is
+// dated after today.
+func rowsThrough(rows []domain.Transaction, today time.Time) []domain.Transaction {
+	for i := range rows {
+		if dateutil.CalendarDayUTC(rows[i].Date).After(today) {
+			out := make([]domain.Transaction, 0, len(rows))
+			for j := range rows {
+				if !dateutil.CalendarDayUTC(rows[j].Date).After(today) {
+					out = append(out, rows[j])
+				}
+			}
+			return out
+		}
+	}
+	return rows
+}
+
 // Book is one loan with its entries, for working out which part of a payment is no repayment.
 type Book struct {
 	Account domain.Account
@@ -52,6 +75,8 @@ type Book struct {
 	lowered map[string]bool
 	// left is what is not booked, because it was left out. See LeavesOut.
 	left leftOut
+	// cachedPlan is an optional precomputed duePlan for this book's current Rows.
+	cachedPlan *duePlan
 }
 
 // NewBook returns the book of a loan. rows may hold entries of other accounts as well. now is the
@@ -72,6 +97,20 @@ func NewBook(account domain.Account, rows []domain.Transaction, now time.Time) *
 		if rows[i].AccountID == account.ID {
 			b.Rows = append(b.Rows, rows[i])
 		}
+	}
+	return b
+}
+
+// newReadBook returns a read-only Book without copying rows when all entries already belong to account.
+func newReadBook(account domain.Account, rows []domain.Transaction, now time.Time) *Book {
+	for i := range rows {
+		if rows[i].AccountID != account.ID {
+			return NewBook(account, rows, now)
+		}
+	}
+	b := &Book{Account: account, Rows: rows, confirmations: confirmedOn(account, now), convention: reconcile.ConventionFor(account)}
+	if n := len(b.confirmations); n > 0 {
+		b.Confirmed = b.confirmations[n-1]
 	}
 	return b
 }
@@ -170,11 +209,7 @@ func (b *Book) interestOn(day time.Time) (int64, error) {
 func (b *Book) FreeWith(terms domain.Account, day time.Time) (bool, error) {
 	then := *b
 	then.Account = terms
-	if then.byDue() {
-		amount, err := then.interestForPayment(domain.Transaction{Date: day})
-		return amount <= 0, err
-	}
-	amount, err := then.interestOn(day)
+	amount, err := then.Interest(domain.Transaction{Date: day})
 	return amount <= 0, err
 }
 
@@ -184,6 +219,29 @@ type charge struct {
 	// rates are the yearly rates of the months that it is charged for, with its own as the last. The lender's own charge
 	// takes the place of a month, so there are none when it stands for all of them.
 	rates []float64 // float: as the account stores them
+}
+
+// priceCharge turns missed-month rates and the target month's rate into a charge, leaving out what
+// the lender already charged (checkLender).
+func priceCharge(owed int64, missedRates []float64, targetAPR float64, checkLender func(month, all int64) (own, every bool)) (charge, error) { // float: rates as the account stores them
+	month, err := Interest(owed, targetAPR, 1)
+	if err != nil {
+		return charge{}, err
+	}
+	withTarget := append(slices.Clone(missedRates), targetAPR)
+	all, err := InterestAt(owed, withTarget)
+	if err != nil {
+		return charge{}, err
+	}
+	own, every := checkLender(-month, -all)
+	switch {
+	case every:
+		return charge{}, nil
+	case own:
+		rest, err := InterestAt(owed, missedRates)
+		return charge{rest, missedRates}, err
+	}
+	return charge{all, withTarget}, nil
 }
 
 // charge returns what a payment on a day is charged on what was owed. A month in which nothing was paid has the rate of
@@ -201,24 +259,9 @@ func (b *Book) charge(day time.Time) (charge, error) {
 	if err != nil {
 		return charge{}, err
 	}
-	apr := b.Account.RateAPROnOrZero(day)
-	month, err := Interest(owed, apr, 1)
-	if err != nil {
-		return charge{}, err
-	}
-	all, err := InterestAt(owed, append(slices.Clone(rates), apr))
-	if err != nil {
-		return charge{}, err
-	}
-	own, every := b.lender(day, -month, -all)
-	switch {
-	case every:
-		return charge{}, nil
-	case own:
-		rest, err := InterestAt(owed, rates)
-		return charge{rest, rates}, err
-	}
-	return charge{all, append(rates, apr)}, nil
+	return priceCharge(owed, rates, b.Account.RateAPROnOrZero(day), func(month, all int64) (bool, bool) {
+		return b.lender(day, month, all)
+	})
 }
 
 // missedRates returns the yearly rate of each month before that of a payment in which nothing was paid, and that the
@@ -270,33 +313,48 @@ func (b *Book) isLast(payment domain.Transaction, included int64, others int) bo
 	if included <= 0 || paid <= included {
 		return false
 	}
-	day := dateutil.CalendarDayUTC(payment.Date)
 	rest, owed, err := b.owedBefore(payment, others)
 	if err != nil || owed <= 0 || owed > paid-included {
 		return false
 	}
-	interest := int64(0)
-	if b.byDue() {
-		if !b.confirmedAfter(payment) {
-			without := &Book{Account: b.Account, Rows: append(slices.Clone(rest), payment), Confirmed: b.Confirmed, confirmations: b.confirmations, convention: b.convention, home: b.home}
-			if anchors, err := without.interestAnchors(); err == nil {
-				if idx := slices.IndexFunc(anchors, func(a interestAnchor) bool { return a.payment.ID == payment.ID }); idx >= 0 && anchors[idx].entry == "" {
-					if c, err := without.chargeAnchor(anchors, idx); err == nil {
-						interest = c.amount
-					}
-				}
-			}
-		}
-	} else if without := (&Book{Account: b.Account, Rows: rest, Confirmed: b.Confirmed, confirmations: b.confirmations, convention: b.convention}); b.Find(ShareID(InterestPrefix, b.Account.ID, day)) < 0 {
-		entry, err := without.bookFor(InterestPart, payment, nil, nil)
-		if err != nil {
-			return false
-		}
-		if entry != nil {
-			interest = -b.Stated(*entry)
-		}
+	interest, ok := b.pendingInterest(payment, rest)
+	if !ok {
+		return false
 	}
 	return interest <= paid-included-owed
+}
+
+// pendingInterest returns the interest not yet booked that payment would carry given the rows in rest.
+func (b *Book) pendingInterest(payment domain.Transaction, rest []domain.Transaction) (int64, bool) {
+	if b.byDue() {
+		if b.confirmedAfter(payment) {
+			return 0, true
+		}
+		without := &Book{Account: b.Account, Rows: append(slices.Clone(rest), payment), Confirmed: b.Confirmed, confirmations: b.confirmations, convention: b.convention, home: b.home}
+		plan, err := without.newDuePlan()
+		if err != nil {
+			return 0, true
+		}
+		if idx := slices.IndexFunc(plan.anchors, func(a interestAnchor) bool { return a.payment.ID == payment.ID }); idx >= 0 && plan.anchors[idx].entry == "" {
+			if c, err := plan.chargeAt(idx, ""); err == nil {
+				return c.amount, true
+			}
+		}
+		return 0, true
+	}
+	day := dateutil.CalendarDayUTC(payment.Date)
+	if b.Find(ShareID(InterestPrefix, b.Account.ID, day)) >= 0 {
+		return 0, true
+	}
+	without := &Book{Account: b.Account, Rows: rest, Confirmed: b.Confirmed, confirmations: b.confirmations, convention: b.convention}
+	entry, err := without.bookFor(InterestPart, payment, nil, nil)
+	if err != nil {
+		return 0, false
+	}
+	if entry != nil {
+		return -b.Stated(*entry), true
+	}
+	return 0, true
 }
 
 // owedBefore returns what is owed when a payment comes, and the entries without it and without its taxes. others is how

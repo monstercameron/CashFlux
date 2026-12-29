@@ -135,10 +135,13 @@ func (h Household) rhythm(account domain.Account, near time.Time) int {
 // booked works out what is booked with the open due dates of a loan when each is paid on its day, or today.
 func (h Household) booked(account domain.Account, open *Open) error {
 	today := dateutil.CalendarDayUTC(h.Today)
-	rows := slices.DeleteFunc(slices.Clone(h.Rows(account.ID)), func(row domain.Transaction) bool {
-		return dateutil.CalendarDayUTC(row.Date).After(today)
-	})
-	book := NewBook(account, rows, h.now()).AskedBy(&h)
+	rows := rowsThrough(h.Rows(account.ID), today)
+	book := newReadBook(account, rows, h.now()).AskedBy(&h)
+	basePlan, err := h.baseDuePlan(account, rows)
+	if err != nil {
+		return err
+	}
+	book.cachedPlan = basePlan
 	outside := book.paidOutside(rows)
 	if !outside {
 		var err error
@@ -157,10 +160,11 @@ func (h Household) booked(account domain.Account, open *Open) error {
 		return nil
 	}
 	interest := int64(0)
+	plan := basePlan
 	for i := range open.Lines {
 		line := &open.Lines[i]
 		var err error
-		if rows, line.Includes, line.Interest, err = h.bookedWith(account, rows, line.way, line.Amount, i); err != nil {
+		if rows, plan, line.Includes, line.Interest, err = h.bookedWithPlan(account, rows, line.way, line.Amount, i, plan); err != nil {
 			return err
 		}
 		h = h.after(line.way)
@@ -175,10 +179,15 @@ func (h Household) booked(account domain.Account, open *Open) error {
 // bookedWith returns the entries of a loan once an amount is paid, and how much more they hold then for taxes and
 // insurance and for interest. Interest that was booked before can become less, when an older entry for taxes moves to that day.
 func (h Household) bookedWith(account domain.Account, rows []domain.Transaction, way planned, amount int64, n int) (after []domain.Transaction, taxes, interest int64, err error) {
-	if after, _, err = h.paying(account, rows, way, amount, n); err != nil {
-		return nil, 0, 0, err
+	after, _, taxes, interest, err = h.bookedWithPlan(account, rows, way, amount, n, nil)
+	return after, taxes, interest, err
+}
+
+func (h Household) bookedWithPlan(account domain.Account, rows []domain.Transaction, way planned, amount int64, n int, beforePlan *duePlan) (after []domain.Transaction, nextPlan *duePlan, taxes, interest int64, err error) {
+	if after, nextPlan, _, err = h.payingWithPlan(account, rows, way, amount, n, beforePlan); err != nil {
+		return nil, nil, 0, 0, err
 	}
-	b := NewBook(account, nil, h.now())
+	b := newReadBook(account, nil, h.now())
 	for sign, list := range map[int64][]domain.Transaction{1: after, -1: rows} {
 		for _, row := range list {
 			switch {
@@ -189,7 +198,7 @@ func (h Household) bookedWith(account domain.Account, rows []domain.Transaction,
 			}
 		}
 	}
-	return after, taxes, interest, nil
+	return after, nextPlan, taxes, interest, nil
 }
 
 // DuePart is one payment of a month of a schedule.

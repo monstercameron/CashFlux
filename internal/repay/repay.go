@@ -1,9 +1,17 @@
 // SPDX-License-Identifier: MIT
 
-// Package repay says how one debt is paid off: when the next payment falls, what is paid each month,
-// when nothing is owed any more, and what paying more changes. The pages for loans and for the plan of
-// all debts both ask here, so that they name the same month. The arithmetic of a schedule is in
-// payoff.
+// Package repay says how one debt is paid off and how each payment on a loan splits into principal,
+// interest, and taxes and insurance. The pages for loans, accounts, bills and the plan of all debts
+// all ask here so that they name the same next payment, balance and payoff month. The arithmetic of
+// a schedule is in payoff.
+//
+// Two rules govern booked loan interest (Book.FollowAll):
+//   - Loans with a due day (DueDayOfMonth > 0) charge one month of interest per due date at that due
+//     date's rate, carried by the earliest payment assigned to it by Payments.allocate (interest_due.go).
+//   - Loans without a due day (DueDayOfMonth == 0) charge once per calendar month with a payment, on
+//     its earliest payment (book.go, follow.go, restate.go).
+//
+// Taxes and insurance are booked once for each completed due date (included.go, included_follow.go).
 package repay
 
 import (
