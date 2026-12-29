@@ -30,7 +30,7 @@ func (p *plan) answer(ctx context.Context, page budgets.Page) *design.Opening {
 	if page.Short != nil {
 		out.Links = append(out.Links, seeShort(page))
 	}
-	if p.canEdit() {
+	if page.CanEdit {
 		out.Links = append(out.Links, p.nextSteps(page)...)
 	}
 	for _, concern := range page.Concerns {

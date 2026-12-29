@@ -94,7 +94,12 @@ func (p *plan) drawer(ctx context.Context) h.Node {
 	return design.Drawer(ctx, design.DrawerOpts{
 		Key: func(t *rx.Track) string {
 			now := p.asked(t).panel
-			if now.changes() && !p.canEdit() {
+			page, ok := p.data.Get(t)
+			canEdit := p.canEdit()
+			if ok {
+				canEdit = page.CanEdit
+			}
+			if now.changes() && !canEdit {
 				return ""
 			}
 			if !now.open() || now.plain() {

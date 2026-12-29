@@ -35,8 +35,8 @@ type buttons struct {
 	usualAmount                        money.Money
 }
 
-func (p *plan) buttons(why budgets.Why) buttons {
-	line, edit := why.Line, p.canEdit()
+func (p *plan) buttons(why budgets.Why, edit bool) buttons {
+	line := why.Line
 	on := line.Standing != budgets.Unknown
 	out := buttons{
 		id: line.ID, stamp: line.Stamp, from: line.From, to: line.To, onePayment: why.Payments == 1, edit: edit, saves: line.Saving, release: why.CanRelease,
@@ -75,7 +75,14 @@ func (p *plan) budget(ctx context.Context) h.Node {
 		}
 	}
 	known := func(why budgets.Why) bool { return why.Line.Standing != budgets.Unknown }
-	return h.Key(func(t *rx.Track) buttons { return p.buttons(now(t)) }, func(ctx context.Context, can buttons) h.Node {
+	return h.Key(func(t *rx.Track) buttons {
+		page, ok := p.data.Get(t)
+		edit := p.canEdit()
+		if ok {
+			edit = page.CanEdit
+		}
+		return p.buttons(now(t), edit)
+	}, func(ctx context.Context, can buttons) h.Node {
 		opts := design.RecordOpts{
 			Answer: func(t *rx.Track) []design.Sentence { return p.story(ctx, now(t)) },
 			Sections: []design.Section{

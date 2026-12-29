@@ -23,12 +23,13 @@ import (
 // flex is the evidence for the method with one amount: bills, and costs that come now and then.
 func (p *plan) flex(ctx context.Context, page rx.Getter[budgets.Page]) h.Node {
 	return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.budgets.title"), Groups: func(t *rx.Track) []design.Group {
-		pool := page(t).Pool
+		now := page(t)
+		pool := now.Pool
 		if pool == nil {
 			return nil // another method was chosen, and its page takes over
 		}
 		return groups(
-			p.everydayGroup(ctx, pool),
+			p.everydayGroup(ctx, pool, now.CanEdit),
 			design.Group{ID: "bills", Title: i18n.T(ctx, "web.budgets.flex.bills"), Rows: each(ctx, pool.Fixed, billRow)},
 			design.Group{ID: "irregular", Title: i18n.T(ctx, "web.budgets.flex.irregular"), Rows: each(ctx, pool.SetAside, irregularRow)},
 		)
@@ -36,9 +37,9 @@ func (p *plan) flex(ctx context.Context, page rx.Getter[budgets.Page]) h.Node {
 }
 
 // everydayGroup is the one amount and where it went.
-func (p *plan) everydayGroup(ctx context.Context, pool *budgets.Pool) design.Group {
+func (p *plan) everydayGroup(ctx context.Context, pool *budgets.Pool, canEdit bool) design.Group {
 	group := design.Group{ID: everydayID, Title: design.BudgetName(ctx, everydayID, "")}
-	if p.canEdit() && pool.Target.IsPositive() { // Until there is an amount the answer above asks for it.
+	if canEdit && pool.Target.IsPositive() { // Until there is an amount the answer above asks for it.
 		group.Action = &widgets.Action{ID: "change", Label: kit.Msg("web.budgets.flex.change"), Variant: kit.Ghost, Href: panel{verb: openVerb, id: everydayID}.href()}
 	}
 	// The kernel judges the amount like that of a budget, so it reads like one.

@@ -64,7 +64,7 @@ func (p *plan) planRows(ctx context.Context, page budgets.Page) []design.Row {
 		rows = append(rows, row("carried", page.CarriedIn))
 	}
 	saving := row("saving", page.Saved)
-	if p.canEdit() {
+	if page.CanEdit {
 		saving.Actions = []widgets.Action{{ID: "saving-accounts", Label: kit.Msg("web.budgets.plan.accounts"), Variant: kit.Ghost, Href: panel{verb: openVerb, id: savingID}.href()}}
 	}
 	rows = append(rows, row("budgets", page.Planned), saving)
@@ -161,7 +161,9 @@ func (p *plan) spendingRow(ctx context.Context, page budgets.Page, member string
 		if member != "" {
 			words = append(words, design.MemberKey, member)
 		}
-		row.Actions = []widgets.Action{{ID: "sort", Label: kit.Msg("web.budgets.none.sort"), Variant: kit.Ghost, Href: pageOf("/transactions", words...)}}
+		if page.CanEdit {
+			row.Actions = []widgets.Action{{ID: "sort", Label: kit.Msg("web.budgets.none.sort"), Variant: kit.Ghost, Href: pageOf("/transactions", words...)}}
+		}
 		return row
 	}
 	if spending.FromGoals.IsPositive() {
@@ -171,7 +173,7 @@ func (p *plan) spendingRow(ctx context.Context, page budgets.Page, member string
 		row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.budgets.none."+string(passed.Why), design.Named("budget", passed.Name),
 			design.Named("owner", passed.OwnerName), i18n.Str("day", design.Day(ctx, passed.From, p.today(rx.Untracked()))))})
 	}
-	if p.canEdit() {
+	if page.CanEdit {
 		action := p.settles(spending)
 		row.Actions = []widgets.Action{action}
 		row.ActionLabels = []kit.Text{kit.Fn(func(t *rx.Track) string {

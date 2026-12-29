@@ -49,7 +49,7 @@ func Page(area budgets.API) router.PageFunc {
 		p.whole = design.ReadBy(ctx, p.yearAsked, p.loadYear)
 		add := panel{verb: openVerb, id: design.OpenNew}
 		// With one amount for everything there is nothing to add: the page has the way to change it.
-		adds := func(t *rx.Track) bool { return p.canEdit() && !p.oneAmount(t) }
+		adds := func(t *rx.Track) bool { page, ok := p.data.Get(t); return ok && page.CanEdit && page.Pool == nil }
 		return h.Fragment(
 			design.Page(ctx, design.PageOpts{
 				Keys: map[string]func(){design.KeyAdd: func() {
@@ -62,7 +62,7 @@ func Page(area budgets.API) router.PageFunc {
 				Main:  &widgets.Action{ID: "add", Label: kit.Msg("web.budgets.add"), Href: add.href()},
 				// Without budgets the empty view offers it.
 				MainWhen: func(t *rx.Track) bool { page, _ := p.data.Get(t); return adds(t) && len(page.Budgets) > 0 },
-				ViewOnly: func(*rx.Track) bool { return !p.canEdit() },
+				ViewOnly: func(t *rx.Track) bool { page, ok := p.data.Get(t); return ok && !page.CanEdit },
 				Opening:  func(t *rx.Track) *design.Opening { return p.opening(ctx, t) },
 				MoreFn:   func(t *rx.Track) []widgets.MenuEntry { return p.monthly(t) },
 				Body:     func(context.Context) h.Node { return h.IfElse(p.yearly, p.year, p.month) },
@@ -79,7 +79,8 @@ func (p *plan) oneAmount(t *rx.Track) bool { page, _ := p.data.Get(t); return pa
 
 // monthly is what people do once a month or less.
 func (p *plan) monthly(t *rx.Track) []widgets.MenuEntry {
-	if !p.canEdit() {
+	page, ok := p.data.Get(t)
+	if !ok || !page.CanEdit {
 		return nil
 	}
 	from := p.view(t).From
@@ -88,7 +89,7 @@ func (p *plan) monthly(t *rx.Track) []widgets.MenuEntry {
 		return widgets.MenuEntry{ID: id, Label: label, OnSelect: func() { p.open(panel{verb: openVerb, id: id}) }}
 	}
 	rules := entry(rulesID, kit.Msg("web.budgets.more.rules"))
-	if p.oneAmount(t) {
+	if page.Pool != nil {
 		return []widgets.MenuEntry{rules}
 	}
 	planning := entry(planID, kit.Msg("web.budgets.next.title", i18n.Str("month", design.Month(next))))
