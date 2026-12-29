@@ -4,6 +4,15 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: Interest counts once, however late it is paid
+
+The half-year limit on waiting interest was there for speed only, and the random test had been shortened until it no longer showed it. `interestTrail`
+now carries the balance along in one pass, and `budgeting.Followed` shares it between the periods of a page. Random tests over 33 and 34 months with
+pauses of up to two years then found five more faults, two of them other limits in time in `repay`. A year of a weekly budget with 10,000 entries takes
+0.46 s in place of 6.96 s (native, not in a browser). Proofs in `BillParts.lean`: over any number of months nothing counts twice or gets lost.
+
+One limit is left: a bill paid in the app is looked for ten years back.
+
 ## 2026-12-28: Every refusal is a sentence that a person can read
 
 Tests compared the codes of refusals and never read the words, so broken sentences passed. A source guard (`internal/webui/wordcheck`) now compares
