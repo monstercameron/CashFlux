@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
@@ -204,7 +205,8 @@ func (s service) SetKeep(ctx context.Context, amount money.Money) (kernel.Receip
 		if err != nil {
 			return err
 		}
-		if amount.IsNegative() {
+		amount.Currency = strings.ToUpper(strings.TrimSpace(amount.Currency))
+		if amount.IsNegative() || amount.Currency == "" {
 			return problem("amount", ProblemAmount)
 		}
 		if amount.ExceedsMax() {
@@ -341,7 +343,7 @@ func onSchedule(item domain.Recurring, due time.Time) error {
 	switch {
 	case item.Paused:
 		return problem("item", ProblemPaused, item.Label)
-	case item.NextDue.IsZero():
+	case item.NextDue.IsZero() || due.IsZero():
 		return problem("due", ProblemNoDate, item.Label)
 	case due.Before(item.NextDue) || len(item.DueDates(due, due)) == 0:
 		return problem("due", ProblemNotDue, item.Label, due)

@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/artifacts"
 	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
+	"github.com/monstercameron/CashFlux/internal/kernel/documents"
 	"github.com/monstercameron/CashFlux/internal/kernel/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel/household"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -37,10 +38,11 @@ func TestAViewerChangesNothing(t *testing.T) {
 	filled := map[string][]any{ // those that look at what was entered first
 		"Artifacts.Add":      {artifacts.Draft{FileID: "file", Upload: artifacts.Upload{Name: "a.txt", MIME: "text/plain", Data: []byte("a")}}},
 		"Assistant.Approve":  {assistant.Approval{ProposalID: "p", ChangeIDs: []string{"c"}}},
+		"Assistant.Ask":      {assistant.Question{ID: "q", AnswerID: "a", ConversationID: "c", Text: "How much?"}},
 		"Assistant.Judge":    {"shift", assistant.Expected},
 		"Assistant.SetCheck": {assistant.FoundDuplicate, true},
+		"Documents.Read":     {"imp", documents.File{Name: "a.csv", MIME: "text/csv", Data: []byte("date,amount\n2026-03-01,-10\n")}},
 		"Goals.AddPhoto":     {app.Goals()[0].ID, goals.Photo{FileID: "photo", Data: []byte("\x89PNG\r\n\x1a\n")}},
-		"Recurring.Dismiss":  {"rent", "Rent"},
 		"Studio.AddTile":     {studio.Draft{ID: "tile:new"}},
 	}
 	cursor := func(t *testing.T) uint64 {
@@ -61,7 +63,7 @@ func TestAViewerChangesNothing(t *testing.T) {
 		}
 		for j := range area.NumMethod() {
 			method, typ := area.Method(j), area.Type().Method(j).Type
-			if typ.NumOut() < 2 || typ.Out(0) != receipt || typ.Out(typ.NumOut()-1) != failure {
+			if typ.NumOut() < 2 || !embedsReceipt(typ.Out(0), receipt) || typ.Out(typ.NumOut()-1) != failure {
 				continue
 			}
 			command := name + "." + area.Type().Method(j).Name
@@ -96,6 +98,21 @@ func TestAViewerChangesNothing(t *testing.T) {
 	if commands < 100 {
 		t.Errorf("only %d commands were found", commands)
 	}
+}
+
+func embedsReceipt(t, receipt reflect.Type) bool {
+	if t == receipt {
+		return true
+	}
+	if t.Kind() != reflect.Struct {
+		return false
+	}
+	for i := range t.NumField() {
+		if f := t.Field(i); f.Anonymous && f.Type == receipt {
+			return true
+		}
+	}
+	return false
 }
 
 // Somebody who only looks chooses the account that their own new transactions start with, and that is all that changes:
@@ -169,7 +186,7 @@ func TestAViewerChoosesOnlyTheirOwnDefaultAccount(t *testing.T) {
 // own are the commands for what belongs to each person.
 var own = map[string]bool{
 	"Accounts.SetFolded": true, "Accounts.SetGrouping": true, "Accounts.SetMemberDefault": true,
-	"Assistant.Remove": true, "Assistant.Rename": true, "Assistant.SetDigest": true,
+	"Assistant.Ask": true, "Assistant.Remove": true, "Assistant.Rename": true, "Assistant.SetDigest": true,
 	"Dashboard.CaughtUp": true, "Dashboard.Configure": true, "Dashboard.DismissSetup": true, "Dashboard.DismissUnconfirmed": true, "Dashboard.Focus": true, "Dashboard.Move": true, "Dashboard.RemoveTile": true, "Dashboard.Resize": true, "Dashboard.SetHidden": true, "Dashboard.Visit": true,
 	"OldDashboard.CaughtUp": true, "OldDashboard.Configure": true, "OldDashboard.DismissSetup": true, "OldDashboard.DismissUnconfirmed": true, "OldDashboard.Focus": true, "OldDashboard.Move": true, "OldDashboard.RemoveTile": true, "OldDashboard.Reset": true, "OldDashboard.Resize": true, "OldDashboard.SetHidden": true, "OldDashboard.SetImportance": true, "OldDashboard.SetOrder": true, "OldDashboard.Visit": true,
 	"Menu.AddGroup": true, "Menu.Arrange": true, "Menu.EditGroup": true, "Menu.Favourite": true, "Menu.Hide": true, "Menu.Move": true, "Menu.RemoveGroup": true, "Menu.Reset": true, "Menu.ShowAll": true,

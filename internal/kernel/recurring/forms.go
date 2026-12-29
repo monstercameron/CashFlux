@@ -131,6 +131,8 @@ func record(tx *kernel.Tx, d Draft, before domain.Recurring) (domain.Recurring, 
 	var problems kernel.Problems
 	item := before
 	item.Label, item.Amount, item.Cadence = strings.TrimSpace(d.Name), d.Amount, d.Cadence
+	item.Amount.Currency = strings.ToUpper(strings.TrimSpace(item.Amount.Currency))
+	d.Amount.Currency = item.Amount.Currency
 	item.AccountID, item.CategoryID = d.AccountID, d.CategoryID
 	item.Autopost, item.Autopay = d.PostsItself, d.PaidByBiller
 	if item.Autopost || item.Amount.IsPositive() {

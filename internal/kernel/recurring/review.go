@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/cancelwatch"
@@ -21,6 +22,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/payeealias"
+	"github.com/monstercameron/CashFlux/internal/plainname"
 	"github.com/monstercameron/CashFlux/internal/recurdiscover"
 	"github.com/monstercameron/CashFlux/internal/recurringreview"
 	"github.com/monstercameron/CashFlux/internal/smartengine"
@@ -374,10 +376,25 @@ func (s service) decide(ctx context.Context, name string, change func(recurringr
 }
 
 func (s service) Dismiss(ctx context.Context, signature, name string) (kernel.Receipt, error) {
-	if signature == "" {
-		return kernel.Receipt{}, problem("name", ProblemName)
-	}
-	return s.decide(ctx, "dismiss", func(d recurringreview.Decisions) recurringreview.Decisions { return d.Dismiss(signature, name) })
+	return s.do(ctx, "dismiss", func(tx *kernel.Tx) error {
+		sig := plainname.Clean(strings.TrimSpace(signature))
+		cleanName := plainname.Clean(strings.TrimSpace(name))
+		if !kernel.Seen(sig) {
+			return problem("name", ProblemName)
+		}
+		if utf8.RuneCountInString(sig) > domain.LongestText || utf8.RuneCountInString(cleanName) > domain.LongestText {
+			return problem("name", ProblemName)
+		}
+		known, err := decisions(tx)
+		if err != nil {
+			return err
+		}
+		raw, err := known.Dismiss(sig, cleanName).Encode()
+		if err != nil {
+			return err
+		}
+		return kernel.SetValue(tx, kernel.SettingValues, recurringreview.DecisionsKey, raw)
+	})
 }
 
 func (s service) Restore(ctx context.Context, signature string) (kernel.Receipt, error) {
@@ -386,15 +403,15 @@ func (s service) Restore(ctx context.Context, signature string) (kernel.Receipt,
 
 func (s service) Confirm(ctx context.Context, name string) (kernel.Receipt, error) {
 	return s.do(ctx, "confirm", func(tx *kernel.Tx) error {
-		name := strings.ToLower(strings.TrimSpace(name))
-		if name == "" {
+		clean := strings.ToLower(plainname.Clean(strings.TrimSpace(name)))
+		if !kernel.Seen(clean) || utf8.RuneCountInString(clean) > domain.LongestText {
 			return problem("name", ProblemName)
 		}
 		confirmed, err := confirmedNames(tx)
 		if err != nil {
 			return err
 		}
-		confirmed[name] = true
+		confirmed[clean] = true
 		raw, err := json.Marshal(slices.Sorted(maps.Keys(confirmed)))
 		if err != nil {
 			return fmt.Errorf("recurring: remember the confirmed subscription: %w", err)

@@ -11,6 +11,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"strings"
 )
 
 func TestCannotPayADebtFromItself(t *testing.T) {
@@ -166,5 +168,68 @@ func TestSkipRefusesPaidDebtAndArchivedDebt(t *testing.T) {
 	wantCode(t, err, ProblemAccount)
 	if !reflect.DeepEqual(before, f.Store.Dump()) {
 		t.Error("refused Skip changed the store")
+	}
+}
+
+func TestSetKeepEmptyCurrencyAndPayZeroDueAndLowercaseCurrency(t *testing.T) {
+	f, api := setup(t, bill("gym", day(3, 15)))
+	before := f.Store.Dump()
+
+	_, err := api.SetKeep(t.Context(), money.Money{Amount: 0, Currency: ""})
+	wantCode(t, err, ProblemAmount)
+	_, err = api.SetKeep(t.Context(), money.Money{Amount: 100, Currency: ""})
+	wantCode(t, err, ProblemAmount)
+	_, err = api.Pay(t.Context(), Payment{ID: "gym", Due: time.Time{}})
+	wantCode(t, err, ProblemNoDate)
+	if !reflect.DeepEqual(before, f.Store.Dump()) {
+		t.Error("refused SetKeep/Pay changed the store")
+	}
+
+	d := draft("low")
+	d.Amount = money.New(-1500, "usd")
+	if _, err := api.Add(t.Context(), d); err != nil {
+		t.Fatalf("Add lowercase usd: %v", err)
+	}
+	got, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (domain.Recurring, error) {
+		return kernel.Require(r, kernel.Recurring, "low")
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Amount.Currency != "USD" {
+		t.Errorf("Add stored currency %q, want USD", got.Amount.Currency)
+	}
+	if _, err := api.SetKeep(t.Context(), money.New(500, "usd")); err != nil {
+		t.Fatalf("SetKeep lowercase usd: %v", err)
+	}
+	if keep := pageOf(t, api, View{}).Opening.Keep; keep != usd(500) {
+		t.Errorf("SetKeep stored %v, want %v", keep, usd(500))
+	}
+}
+
+func TestDismissAndConfirmRefuseOversizedAndBlankText(t *testing.T) {
+	f, api := setup(t)
+	before := f.Store.Dump()
+	tooLong := strings.Repeat("X", domain.LongestText+1)
+	for _, tc := range []struct {
+		name string
+		fn   func() (kernel.Receipt, error)
+	}{
+		{"dismiss blank", func() (kernel.Receipt, error) { return api.Dismiss(t.Context(), "   ", "   ") }},
+		{"dismiss invisible", func() (kernel.Receipt, error) { return api.Dismiss(t.Context(), "\u200b", "Name") }},
+		{"dismiss oversized sig", func() (kernel.Receipt, error) { return api.Dismiss(t.Context(), tooLong, "Name") }},
+		{"dismiss oversized name", func() (kernel.Receipt, error) { return api.Dismiss(t.Context(), "sig1", tooLong) }},
+		{"confirm blank", func() (kernel.Receipt, error) { return api.Confirm(t.Context(), "   ") }},
+		{"confirm invisible", func() (kernel.Receipt, error) { return api.Confirm(t.Context(), "\u200b") }},
+		{"confirm oversized", func() (kernel.Receipt, error) { return api.Confirm(t.Context(), tooLong) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := tc.fn(); err == nil {
+				t.Errorf("%s succeeded, want error", tc.name)
+			}
+		})
+	}
+	if !reflect.DeepEqual(before, f.Store.Dump()) {
+		t.Error("refused Dismiss/Confirm changed the store")
 	}
 }
