@@ -92,6 +92,7 @@ type filter struct {
 	banks             kernelread.BankBook
 	uncompared        int
 	uncomparedMissing []string
+	showCorrections   bool
 }
 
 // hit is a transaction that matches. entry holds what counts of it, and part is set when that is not
@@ -245,6 +246,7 @@ func (f *filter) fits(t domain.Transaction) (bool, error) {
 		v.ImportID != "" && t.SourceDocID != v.ImportID,
 		v.Source != "" && t.Source != v.Source,
 		v.Flow != "" && flowOf(t) != v.Flow,
+		v.Flow == "" && !f.showCorrections && t.OnlyCorrects(),
 		f.event != nil && !f.event[t.ID],
 		f.bill != nil && !f.bill[t.ID],
 		f.budget != nil && !f.budget.rows[t.ID],

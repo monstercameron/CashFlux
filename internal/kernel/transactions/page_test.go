@@ -217,10 +217,17 @@ func TestTransfersAndCorrectionsStandApart(t *testing.T) {
 			}
 		}
 		same(t, string(by)+": transfers", groups[transactions.GroupTransfers], []string{"lone", "out"})
-		same(t, string(by)+": corrections", groups[transactions.GroupCorrections], []string{"fix"})
+		same(t, string(by)+": corrections hidden by default", groups[transactions.GroupCorrections], []string(nil))
 		if by == transactions.ByCategory {
 			same(t, "without a category", groups[transactions.None], missing)
 		}
+		corrGroups := map[string][]string{}
+		for _, g := range page(t, api, transactions.View{By: by, Flow: transactions.Correction}).Groups {
+			for _, row := range g.Rows {
+				corrGroups[g.ID] = append(corrGroups[g.ID], row.ID)
+			}
+		}
+		same(t, string(by)+": corrections when filtered", corrGroups[transactions.GroupCorrections], []string{"fix"})
 	}
 }
 

@@ -37,11 +37,12 @@ func TestSetAdjustmentTogglesBalanceCorrectionAndRestoresOnUndo(t *testing.T) {
 
 	rec := done(t)(api.SetAdjustment(ctx, det.Ref, true))
 	after := page(t, api, transactions.View{AccountIDs: []string{"brokerage"}, Time: transactions.Time{Kind: transactions.AllDays}})
-	if after.Answer.In.Amount.Amount != 0 || after.Answer.Out.Amount.Amount != 0 {
-		t.Fatalf("after SetAdjustment(true): In=%v Out=%v, want 0/0", after.Answer.In.Amount, after.Answer.Out.Amount)
+	if after.Count != 0 || after.Answer.In.Amount.Amount != 0 || after.Answer.Out.Amount.Amount != 0 {
+		t.Fatalf("after SetAdjustment(true): Count=%d In=%v Out=%v, want 0/0/0", after.Count, after.Answer.In.Amount, after.Answer.Out.Amount)
 	}
-	if after.Answer.Balance == nil || after.Answer.Balance.Amount != 12_500_00 {
-		t.Fatalf("after SetAdjustment(true): balance = %v, want 1250000 USD", after.Answer.Balance)
+	corr := page(t, api, transactions.View{AccountIDs: []string{"brokerage"}, Flow: transactions.Correction, Time: transactions.Time{Kind: transactions.AllDays}})
+	if corr.Count != 1 || len(corr.Groups) != 1 || len(corr.Groups[0].Rows) != 1 || corr.Groups[0].Rows[0].Amount.Amount != 2_500_00 {
+		t.Fatalf("after SetAdjustment(true) filtered to Correction: count=%d groups=%+v", corr.Count, corr.Groups)
 	}
 	det2, err := api.Transaction(ctx, "mkt-gain")
 	if err != nil {

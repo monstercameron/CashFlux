@@ -31,6 +31,7 @@ func (b *books) piles(view View) (map[TierKind][]*pile, error) {
 	if err != nil {
 		return nil, err
 	}
+	f.showCorrections = true
 	hits, err := f.find(f.days.has)
 	if err != nil {
 		return nil, err

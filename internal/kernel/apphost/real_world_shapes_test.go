@@ -162,11 +162,12 @@ func TestRealWorldTransactionShapesAcrossAllAreas(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OneAccount(brok): %v", err)
 	}
-	if brokPage.Answer.In.Amount.Amount != 0 || brokPage.Answer.Out.Amount.Amount != 0 {
-		t.Fatalf("brokerage after SetAdjustment: In=%v Out=%v, want 0/0", brokPage.Answer.In.Amount, brokPage.Answer.Out.Amount)
+	if brokPage.Count != 0 || brokPage.Answer.In.Amount.Amount != 0 || brokPage.Answer.Out.Amount.Amount != 0 {
+		t.Fatalf("brokerage after SetAdjustment: Count=%d In=%v Out=%v, want 0/0/0", brokPage.Count, brokPage.Answer.In.Amount, brokPage.Answer.Out.Amount)
 	}
-	if brokPage.Answer.Balance == nil || brokPage.Answer.Balance.Amount != 21_000_00 {
-		t.Fatalf("brokerage balance = %v, want 2100000 USD", brokPage.Answer.Balance)
+	brokBal, err := host.Accounts.Balance(ctx, "brok")
+	if err != nil || brokBal.Now.Amount != 21_000_00 {
+		t.Fatalf("brokerage balance = %+v err=%v, want 2100000 USD", brokBal, err)
 	}
 
 	// 3. Convert both savings transfers in one bulk MakeTransfers call.
