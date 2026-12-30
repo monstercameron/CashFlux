@@ -9,6 +9,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/cancelwatch"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
@@ -27,6 +28,14 @@ const (
 )
 
 func (s service) Item(ctx context.Context, id string) (Detail, error) {
+	return s.ItemOn(ctx, id, time.Time{})
+}
+
+func (s service) ItemOn(ctx context.Context, id string, day time.Time) (Detail, error) {
+	var target time.Time
+	if !day.IsZero() {
+		target = dateutil.CalendarDayUTC(day)
+	}
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Detail, error) {
 		b, _, err := s.register(r, View{})
 		if err != nil {
@@ -43,7 +52,7 @@ func (s service) Item(ctx context.Context, id string) (Detail, error) {
 			return Detail{}, kernel.ErrNotFound
 		}
 		out := Detail{Item: item}
-		if err := b.around(&out); err != nil || item.Minimum {
+		if err := b.around(&out, target); err != nil || item.Minimum {
 			return out, err
 		}
 		if out.Payments, err = b.paymentCount(r, id); err != nil {
@@ -142,7 +151,8 @@ func (b register) behindWith(out *Detail) error {
 }
 
 // around fills in the due dates of an item: the one to act on, the next ones and the paid ones.
-func (b register) around(out *Detail) error {
+// When target is non-zero and matches a scheduled occurrence, Detail.Bill is set to that occurrence.
+func (b register) around(out *Detail, target time.Time) error {
 	is := func(d dues.Due) bool {
 		if out.Minimum {
 			return d.ItemID == "" && d.BillID == out.ID
@@ -177,6 +187,22 @@ func (b register) around(out *Detail) error {
 	if err := b.behindWith(out); err != nil {
 		return err
 	}
+	if err := b.fillPastAndAhead(out, all, is); err != nil {
+		return err
+	}
+	if !target.IsZero() && (out.Bill == nil || !out.Bill.Day.Equal(target) && !out.Bill.Named().Equal(target)) {
+		if d, ok := pickOccurrence(all, is, target); ok {
+			row, err := b.row(d)
+			if err != nil {
+				return err
+			}
+			out.Bill = &row
+		}
+	}
+	return nil
+}
+
+func (b register) fillPastAndAhead(out *Detail, all []dues.Due, is func(dues.Due) bool) error {
 	for _, d := range slices.Backward(all) {
 		if !is(d) || d.State != Settled && d.State != Skipped {
 			continue
@@ -212,6 +238,16 @@ func (b register) around(out *Detail) error {
 		out.Bill = &out.Ahead[0]
 	}
 	return nil
+}
+
+func pickOccurrence(all []dues.Due, is func(dues.Due) bool, target time.Time) (dues.Due, bool) {
+	if i := slices.IndexFunc(all, func(d dues.Due) bool { return is(d) && d.Day.Equal(target) }); i >= 0 {
+		return all[i], true
+	}
+	if i := slices.IndexFunc(all, func(d dues.Due) bool { return is(d) && d.Named().Equal(target) }); i >= 0 {
+		return all[i], true
+	}
+	return dues.Due{}, false
 }
 
 // Later suggests other days for bills that are due shortly before an income.

@@ -39,6 +39,9 @@ func (b register) agenda() (Agenda, error) {
 	}
 	var ahead []dues.Due
 	for _, d := range out.Dues {
+		if d.OutsideCash && (d.State == Open || d.State == Overdue || d.State == Entered) {
+			out.OutsideCashCount++
+		}
 		if !d.OutsideCash && (d.State == Open || d.State == Entered || d.State == Waiting || d.State == Overdue && d.BillID != "") {
 			ahead = append(ahead, d.Due)
 		}

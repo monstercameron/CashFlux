@@ -21,7 +21,7 @@ var formCopy = i18n.Catalog{
 		"web.budgets.form.amount":         "Amount",
 		"web.budgets.form.useUsual":       "Use {amount}",
 		"web.budgets.form.from":           "Counts from {day} on. Earlier periods keep theirs.",
-		"web.budgets.form.period":         "Starts again",
+		"web.budgets.form.period":         "Repeats",
 		"web.budgets.form.more":           "More choices",
 		"web.budgets.form.group.counts":   "What it counts",
 		"web.budgets.form.group.whose":    "Whose",

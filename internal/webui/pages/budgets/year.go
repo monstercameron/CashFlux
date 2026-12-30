@@ -72,12 +72,33 @@ func (p *plan) views(ctx context.Context) h.Node {
 		Options: []kit.Option{{Value: "", Label: kit.Msg("web.budgets.year.month")}, {Value: yearView, Label: kit.Msg("web.budgets.year.year")}},
 		OnChange: func(view string) {
 			var words []string
-			if view != "" {
-				words = []string{viewKey, view}
+			if view == yearView {
+				from := p.view(rx.Untracked()).From
+				p.lastMonth = from
+				words = []string{viewKey, view, "year", strconv.Itoa(from.Year())}
+			} else if target, ok := p.monthForYear(p.yearAsked(rx.Untracked()).year); ok {
+				words = []string{"month", target.Format(monthLayout)}
 			}
 			p.rc.Navigate(p.elsewhere(words...), router.WithScroll(false))
 		},
 	})
+}
+
+// monthForYear picks which month to open when returning from Year view to Month view.
+// Returning false leaves ?month= omitted (today's month).
+func (p *plan) monthForYear(year int) (time.Time, bool) {
+	if raw := p.rc.Query(rx.Untracked(), "month"); raw != "" {
+		if parsed, err := time.Parse(monthLayout, raw); err == nil && parsed.Year() == year {
+			return parsed, true
+		}
+	}
+	if !p.lastMonth.IsZero() && p.lastMonth.Year() == year {
+		return p.lastMonth, true
+	}
+	if year == p.today(rx.Untracked()).Year() {
+		return time.Time{}, false
+	}
+	return time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC), true
 }
 
 // yearAnswer says what the year comes to.

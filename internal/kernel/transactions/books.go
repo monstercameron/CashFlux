@@ -434,15 +434,47 @@ func flowOf(t domain.Transaction) Flow {
 }
 
 // tree returns the categories of one kind in the order of their tree, sub-categories after their
-// parent. The zero kind is all of them.
+// parent. The zero kind is all of them. Categories sharing a leaf name (case-insensitive) within
+// the same kind are disambiguated with their parent chain ("Home › Repairs").
 func (b *books) tree(kinds ...domain.CategoryKind) []Choice {
-	var out []Choice
+	type nameKey struct {
+		kind domain.CategoryKind
+		name string
+	}
+	var kept []domain.Category
+	counts := map[nameKey]int{}
 	for _, flat := range categorytree.Flatten(b.categories) {
 		if len(kinds) == 0 || slices.Contains(kinds, flat.Category.Kind) {
-			out = append(out, Choice{ID: flat.Category.ID, Name: flat.Category.Name})
+			kept = append(kept, flat.Category)
+			counts[nameKey{flat.Category.Kind, strings.ToLower(strings.TrimSpace(flat.Category.Name))}]++
 		}
 	}
+	out := make([]Choice, 0, len(kept))
+	for _, c := range kept {
+		name := c.Name
+		if counts[nameKey{c.Kind, strings.ToLower(strings.TrimSpace(c.Name))}] > 1 {
+			name = b.categoryPath(c)
+		}
+		out = append(out, Choice{ID: c.ID, Name: name})
+	}
 	return out
+}
+
+// categoryPath joins a category and its ancestors with " › ", guarding against cycles.
+func (b *books) categoryPath(c domain.Category) string {
+	parts := []string{c.Name}
+	seen := map[string]bool{c.ID: true}
+	for id := c.ParentID; id != "" && !seen[id]; {
+		seen[id] = true
+		parent, ok := b.category[id]
+		if !ok {
+			break
+		}
+		parts = append(parts, parent.Name)
+		id = parent.ParentID
+	}
+	slices.Reverse(parts)
+	return strings.Join(parts, " › ")
 }
 
 func (b *books) memberChoices() []Choice {

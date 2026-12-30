@@ -57,7 +57,7 @@ func TestReviewWideTableColumnsAndSingleButton(t *testing.T) {
 		t.Error("wide review should not show tier group headings")
 	}
 	// The button names the category, so the reason does not say it again and fits on a line.
-	if text := s.Text(); !strings.Contains(text, "You filed it there 6 times") || strings.Contains(text, "Groceries, because") {
+	if text := s.Text(); !strings.Contains(text, "Used here 6 times before") || strings.Contains(text, "Groceries, because") {
 		t.Errorf("the reason: %s", text)
 	}
 	// Every row has at most one button, inside the Category column (index 3 after checkbox, Day, Name).

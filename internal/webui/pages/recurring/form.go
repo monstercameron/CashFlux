@@ -156,7 +156,7 @@ func (p *page) start(known recurring.Choices) draft {
 	if id := pick(startAccountKey, accountKey); currencyOf(known.Accounts, id) != "" {
 		out.paidFrom(known.Accounts, id)
 	}
-	if id := pick(startCategoryKey, categoryKey); slices.ContainsFunc(known.Categories, func(c recurring.Choice) bool { return c.ID == id }) {
+	if id := pick(startCategoryKey, categoryKey); categoryMatchesWay(known.Categories, id, out.Way) {
 		out.CategoryID = id
 	}
 	if title := pick(startTitleKey, titleKey); title != "" {
@@ -242,7 +242,12 @@ func inputs(ctx context.Context, known recurring.Choices, today time.Time) func(
 		})
 		out := []widgets.FormField[draft]{
 			design.ChoiceInput(m, widgets.Field{Name: "way", Label: kit.Msg("web.recurring.form.way")},
-				func(d draft) string { return d.Way }, func(d *draft, v string) { d.Way = v }, design.WordOptions("web.recurring.form.", goesOut, comesIn)),
+				func(d draft) string { return d.Way }, func(d *draft, v string) {
+					d.Way = v
+					if d.CategoryID != "" && !categoryMatchesWay(known.Categories, d.CategoryID, v) {
+						d.CategoryID = ""
+					}
+				}, design.WordOptions("web.recurring.form.", goesOut, comesIn)),
 			design.TextInput(m, widgets.Field{Name: "name", Label: kit.Msg("web.recurring.form.name"), Required: true},
 				func(d draft) string { return d.Name }, func(d *draft, v string) { d.Name = v }),
 			design.AccountAmountInput(m, widgets.Field{Name: "amount", Label: kit.Msg("web.recurring.form.amount"), Help: changed, Required: true},
@@ -256,7 +261,7 @@ func inputs(ctx context.Context, known recurring.Choices, today time.Time) func(
 			design.PickInput(m, widgets.Field{Name: "account", Label: account}, func(d draft) string { return d.AccountID }, func(d *draft, v string) { d.paidFrom(known.Accounts, v) },
 				func(context.Context, draft) ([]kit.Option, error) { return optionsOf(known.Accounts), nil }),
 			pays(ctx, m, known),
-			design.ChoiceInput(m, widgets.Field{Name: "how", Label: kit.Msg("web.recurring.form.how"), Hidden: only(m, goesOut)},
+			design.ChoiceInput(m, widgets.Field{Name: "how", Label: kit.Msg("web.recurring.form.how"), Help: kit.Msg("web.recurring.form.howHelp"), Hidden: only(m, goesOut)},
 				func(d draft) string { return d.How }, func(d *draft, v string) { d.How = v }, design.WordOptions("web.recurring.form.", bySelf, byThem, byApp)),
 			design.SwitchInput(m, widgets.Field{Name: "books", Label: kit.Msg("web.recurring.form.app"), Hidden: only(m, comesIn)},
 				func(d draft) bool { return d.How == byApp }, func(d *draft, v bool) { d.How = howOf(v, false) }),
@@ -318,7 +323,9 @@ func rare(m *validate.TypedForm[draft], known recurring.Choices) []widgets.FormF
 	return []widgets.FormField[draft]{
 		design.PickInput(m, widgets.Field{Name: "category", Label: kit.Msg("web.recurring.item.category")},
 			func(d draft) string { return d.CategoryID }, func(d *draft, v string) { d.CategoryID = v },
-			func(context.Context, draft) ([]kit.Option, error) { return optionsOf(known.Categories), nil }),
+			func(_ context.Context, d draft) ([]kit.Option, error) {
+				return categoriesForWay(known.Categories, d.Way), nil
+			}),
 		design.PickInput(m, widgets.Field{Name: "provider", Label: kit.Msg("web.recurring.form.company")},
 			func(d draft) string { return d.Provider }, func(d *draft, v string) { d.Provider = v },
 			func(context.Context, draft) ([]kit.Option, error) {
@@ -336,4 +343,20 @@ func rare(m *validate.TypedForm[draft], known recurring.Choices) []widgets.FormF
 			},
 		}, func(d draft) bool { return d.SetAside }, func(d *draft, v bool) { d.SetAside = v }),
 	}
+}
+
+func categoryMatchesWay(categories []recurring.Choice, id, way string) bool {
+	income := way == comesIn
+	return slices.ContainsFunc(categories, func(c recurring.Choice) bool { return c.ID == id && c.Income == income })
+}
+
+func categoriesForWay(categories []recurring.Choice, way string) []kit.Option {
+	income := way == comesIn
+	var filtered []recurring.Choice
+	for _, c := range categories {
+		if c.Income == income {
+			filtered = append(filtered, c)
+		}
+	}
+	return optionsOf(filtered)
 }

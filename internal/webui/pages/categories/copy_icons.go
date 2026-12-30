@@ -5,15 +5,15 @@ package categories
 import "github.com/monstercameron/GoWebFrameWerks/i18n"
 
 var iconsCopy = i18n.Catalog{Messages: map[string]string{
-	"web.categories.more.icons":              "Suggest glyphs with Smart+",
-	"web.categories.form.glyph":              "Glyph",
-	"web.categories.form.glyphHelp":          "Pick a picture to show beside this category.",
+	"web.categories.more.icons":              "Suggest icons with Smart+",
+	"web.categories.form.glyph":              "Icon",
+	"web.categories.form.glyphHelp":          "Pick an icon to show beside this category.",
 	"web.categories.form.glyphAuto":          "Choose automatically",
 	"web.categories.form.glyphSuggest":       "Suggest with Smart+",
 	"web.categories.form.glyphSuggestFailed": "Could not get a suggestion. Try again.",
-	"web.categories.did.icons":               "Glyphs updated",
-	"web.categories.icons.title":             "Suggest glyphs with Smart+",
-	"web.categories.icons.empty":             "Every category already has a glyph you chose.",
+	"web.categories.did.icons":               "Icons updated",
+	"web.categories.icons.title":             "Suggest icons with Smart+",
+	"web.categories.icons.empty":             "Every category already has an icon you chose.",
 	"web.categories.icons.to":                "Sent to",
 	"web.categories.icons.what":              "Sent",
 	"web.categories.icons.cost":              "Estimated cost",
@@ -35,8 +35,8 @@ var iconsCopy = i18n.Catalog{Messages: map[string]string{
 	"web.categories.icons.blocked.cost":      "This can cost more than is left of this month's limit. Nothing was changed.",
 	"web.categories.icons.blocked.price":     "There is a monthly limit, and what this model costs is not known. Nothing was changed.",
 	"web.categories.icons.blocked.offline":   "There is no connection. Nothing was changed.",
-	"web.categories.icons.proposals.intro":   "Nothing is saved yet. Tick the glyphs you want to use.",
-	"web.categories.icons.proposals.none":    "Smart+ had no glyph suggestions to show.",
+	"web.categories.icons.proposals.intro":   "Nothing is saved yet. Tick the icons you want to use, then save.",
+	"web.categories.icons.proposals.none":    "Smart+ had no icon suggestions to show.",
 	"web.categories.icons.proposals.change":  "Use {new} instead of {old} for {name}",
 	"web.categories.glyph.groceries":         "Groceries",
 	"web.categories.glyph.eating-out":        "Eating out",
@@ -85,15 +85,15 @@ var iconsCopy = i18n.Catalog{Messages: map[string]string{
 	"web.categories.glyph.other":             "Other",
 }, Plurals: map[string]i18n.PluralForms{
 	"web.categories.icons.why": {
-		One:   "Smart+ can suggest a glyph for {count} category whose glyph was chosen automatically.",
-		Other: "Smart+ can suggest glyphs for {count} categories whose glyphs were chosen automatically.",
+		One:   "Smart+ can suggest an icon for {count} category whose icon was chosen automatically.",
+		Other: "Smart+ can suggest icons for {count} categories whose icons were chosen automatically.",
 	},
 	"web.categories.icons.lines": {
 		One:   "{count} category name",
 		Other: "{count} category names",
 	},
 	"web.categories.icons.use": {
-		One:   "Use {count} glyph",
-		Other: "Use {count} glyphs",
+		One:   "Use {count} icon",
+		Other: "Use {count} icons",
 	},
 }}

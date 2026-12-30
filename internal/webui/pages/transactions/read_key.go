@@ -95,6 +95,7 @@ func (w *keyWriter) writeRow(r transactions.Row) {
 	w.flag(r.CanAccept)
 	w.flag(r.CanUnfile)
 	w.flag(r.CanEndTransfer)
+	w.flag(r.CanTransfer)
 	w.flag(r.CanMakeTemplate)
 	w.optMoney(r.Balance)
 }

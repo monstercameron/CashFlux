@@ -53,9 +53,7 @@ func TestDuplicateSignaturesInCheckDrawer(t *testing.T) {
 		},
 	}
 	s := app.Open(t, "/recurring", "/recurring?open=check", page.Page(api), page.Copy)
-	s.WaitFor("weak group", has(s, "Less sure"))
-	s.Press("button", "Less sure 3")
-	s.WaitFor("findings shown", has(s, "Cloud Plan"))
+	s.WaitFor("weak group auto-expanded with note", has(s, "Less sure", "Possible repeating payments found in your transactions.", "Cloud Plan"))
 	seen := map[string]bool{}
 	for _, el := range s.QueryAll("[role=dialog] [id]") {
 		id, _ := el.Attr("id")

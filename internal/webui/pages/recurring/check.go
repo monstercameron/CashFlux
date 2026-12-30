@@ -64,7 +64,7 @@ func foundIn(rev recurring.Review, key string) *recurring.Found {
 
 // check lists what the app noticed, each with what settles it.
 func (p *page) check(ctx context.Context) h.Node {
-	closed := rx.NewEqual(map[string]bool{weakGroup: true, hiddenGroup: true}, func(_, _ map[string]bool) bool { return false })
+	closed := rx.NewEqual(map[string]bool{}, func(_, _ map[string]bool) bool { return false })
 	groups := func(t *rx.Track) []design.Group {
 		rev, _ := p.review.Get(t)
 		return p.noticed(ctx, p.now(t), rev, closed.Get(t))
@@ -155,7 +155,23 @@ func (p *page) noticed(ctx context.Context, s sheet, rev recurring.Review, close
 		rows []design.Row
 	}{{"absent", absent}, {"charging", charging}, {"prices", prices}, {"cards", cards}, {"stopped", stopped}, {"found", found}, {weakGroup, weak}, {hiddenGroup, hidden}} {
 		if len(part.rows) > 0 {
-			out = append(out, design.Group{ID: part.id, Title: i18n.T(ctx, "web.recurring.check."+part.id), Count: len(part.rows), Rows: part.rows, Folded: closed[part.id]})
+			out = append(out, design.Group{ID: part.id, Title: i18n.T(ctx, "web.recurring.check."+part.id), Count: len(part.rows), Rows: part.rows})
+		}
+	}
+	return foldCheckGroups(ctx, out, closed)
+}
+
+func foldCheckGroups(ctx context.Context, out []design.Group, closed map[string]bool) []design.Group {
+	onlyWeak := len(out) == 1 && out[0].ID == weakGroup
+	for i := range out {
+		id := out[i].ID
+		if fold, set := closed[id]; set {
+			out[i].Folded = fold
+		} else {
+			out[i].Folded = id == hiddenGroup || (id == weakGroup && !onlyWeak)
+		}
+		if id == weakGroup && onlyWeak {
+			out[i].Note = i18n.T(ctx, "web.recurring.check.weakNote")
 		}
 	}
 	return out
@@ -218,7 +234,7 @@ func (p *page) still(ctx context.Context, s sheet, c recurring.StillCharging) de
 	if s.CanEdit {
 		out.Actions = []widgets.Action{
 			{ID: "todo-" + c.Name, Label: kit.Msg("web.recurring.check.todo"), Variant: kit.Outline, Href: todo(ctx, "web.recurring.todo.charging", c.Name)},
-			{ID: "keep-" + c.Name, Label: kit.Msg("web.recurring.do.uncancel"), Variant: kit.Ghost, OnClick: func() { p.uncancel(ctx, c.Name) }},
+			{ID: "keep-" + c.Name, Label: kit.Msg("web.recurring.do.uncancel"), Variant: kit.Ghost, OnClick: func() { p.uncancel(ctx, c.Name, c.Name) }},
 		}
 		out.ActionLabels = []kit.Text{
 			kit.Msg("web.recurring.check.todo.for", design.Named("name", c.Name)),

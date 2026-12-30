@@ -2106,12 +2106,11 @@ type SubscriptionIgnore struct {
 }
 
 // SubscriptionCancellation records that the user has explicitly cancelled a
-// detected subscription. SubName is the subscription's display name (the
-// transaction Desc that identifies the recurring charge) and is the join key
-// against Subscription.Name. Only one cancellation record per SubName is kept;
-// MarkSubscriptionCancelled deduplicates on save.
+// subscription. ItemID scopes the cancellation to one recurring schedule when
+// known; legacy cancellations leave ItemID empty and match by SubName.
 type SubscriptionCancellation struct {
 	ID          string    `json:"id"`
+	ItemID      string    `json:"itemId,omitempty"`
 	SubName     string    `json:"subName"`
 	CancelledOn time.Time `json:"cancelledOn"`
 }

@@ -44,6 +44,13 @@ func (b records) opening(f dues.Forecast) (Opening, error) {
 	case f.Tight == Tight:
 		out.Case = CaseTight
 	}
+	if i := slices.IndexFunc(f.Events, func(d dues.Due) bool { return d.Value == nil }); i >= 0 {
+		stop := f.Events[i]
+		out.StopsOn, out.StopsBill, out.StopsCurrency = stop.Day, stop.Name, stop.Amount.Currency
+		if out.Case != CaseNoCash && !(out.Case == CaseRunsOut && out.Short.Day.Before(stop.Day)) {
+			out.Until = stop.Day
+		}
+	}
 	return out, nil
 }
 

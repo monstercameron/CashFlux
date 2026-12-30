@@ -18,22 +18,22 @@ import (
 )
 
 func TestDrawerLinksStripStaleQueryParams(t *testing.T) {
-	t.Run("bill link inside day drawer drops due=", func(t *testing.T) {
+	t.Run("bill link inside day drawer sets its own due= and strips stale params", func(t *testing.T) {
 		app := household(t, 2_380_00, bills()...)
-		s := open(t, app, "/recurring?open=day&due=2026-03-23")
+		s := open(t, app, "/recurring?open=day&due=2026-03-23&title=stale")
 		s.WaitFor("day drawer open", has(s, "Monday, March 23", "Netflix"))
 
 		link := s.Find("link", "Netflix")
 		href, _ := link.Attr("href")
-		if strings.Contains(href, "due=") {
-			t.Fatalf("Netflix link inside day drawer kept stale due=: %q", href)
+		if strings.Contains(href, "title=stale") || !strings.Contains(href, "due=2026-03-23") {
+			t.Fatalf("Netflix link inside day drawer = %q, want due=2026-03-23 without stale title=", href)
 		}
 		s.User.Click(link)
 		s.WaitFor("netflix drawer open", has(s, "Netflix is $17.99 every month."))
 		q := s.Router().Location(rx.Untracked()).RawQuery
 		vals, _ := url.ParseQuery(q)
-		if vals.Has("due") || vals.Get("open") != "netflix" {
-			t.Fatalf("after clicking Netflix in day drawer, query = %q, want open=netflix without due=", q)
+		if vals.Has("title") || vals.Get("open") != "netflix" || vals.Get("due") != "2026-03-23" {
+			t.Fatalf("after clicking Netflix in day drawer, query = %q, want open=netflix&due=2026-03-23 without title=", q)
 		}
 	})
 

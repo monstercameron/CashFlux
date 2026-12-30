@@ -4,11 +4,11 @@ package recurring
 
 // drawerWords is the wording of what a press does, and of the drawers.
 var drawerWords = map[string]string{
-	"web.recurring.do.paid":          "Mark as paid",
-	"web.recurring.do.paid.for":      "Mark as paid: {name}",
+	"web.recurring.do.paid":          "Record {amount}",
+	"web.recurring.do.paid.for":      "Record {amount}: {name}",
 	"web.recurring.do.arrived":       "It has arrived",
 	"web.recurring.do.arrived.for":   "It has arrived: {name}",
-	"web.recurring.do.already":       "Already paid",
+	"web.recurring.do.already":       "Mark paid (no transaction)",
 	"web.recurring.do.record":        "Record payment",
 	"web.recurring.do.record.for":    "Record payment: {name}",
 	"web.recurring.do.unmatch":       "Not this payment",
@@ -117,6 +117,7 @@ var drawerWords = map[string]string{
 	"web.recurring.form.pays.beside": "This comes on top of the {amount} that {debt} asks for each month. If it is a part of that, you do not need this bill.",
 	"web.recurring.form.pays.ask":    "Choose the loan or card if this bill pays one.",
 	"web.recurring.form.how":         "How is it paid?",
+	"web.recurring.form.howHelp":     "Choose whether you pay manually, the biller drafts automatically (autopay), or CashFlux logs the transaction for you on the due date.",
 	"web.recurring.form.self":        "I pay it myself",
 	"web.recurring.form.them":        "They collect it",
 	"web.recurring.form.app":         "Recorded automatically on the day",
@@ -141,6 +142,7 @@ var drawerWords = map[string]string{
 	"web.recurring.check.stopped":      "Seems to have stopped",
 	"web.recurring.check.found":        "Repeats, but is not on your list",
 	"web.recurring.check.weak":         "Less sure",
+	"web.recurring.check.weakNote":     "Possible repeating payments found in your transactions.",
 	"web.recurring.check.hidden":       "Does not repeat",
 	"web.recurring.check.none":         "Nothing to check right now",
 	"web.recurring.check.missing":      "Payments in {currencies} were not looked at, because there is no exchange rate.",
@@ -159,6 +161,7 @@ var drawerWords = map[string]string{
 	"web.recurring.seen.payments":      "Payments",
 	"web.recurring.price.budget":       "Raise {budget} from {now} to {after}",
 	"web.recurring.price.use":          "Use the new price",
+	"web.recurring.price.review":       "Review payments",
 	"web.recurring.price.used":         "Price changed",
 	"web.recurring.price.asked":        "To-do added",
 	"web.recurring.todo.call":          "Call {name} about the price",

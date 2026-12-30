@@ -117,6 +117,12 @@ type Opening struct {
 	Keep money.Money
 	// Missing are the currencies of amounts that are left out for want of an exchange rate.
 	Missing []string
+	// StopsOn, StopsBill and StopsCurrency name the first bill without an exchange rate.
+	StopsOn, ShortAccountDay time.Time
+	StopsBill, StopsCurrency string
+	// ShortAccount, ShortAccountAmount and ShortAccountDay name the first short paying account.
+	ShortAccount       string
+	ShortAccountAmount money.Money
 }
 
 // Case picks the sentence of an Opening.
@@ -374,6 +380,8 @@ type Agenda struct {
 	// ToPay is what still leaves the household's cash among them, above zero, and ToCome what still
 	// comes in. What is charged to a card or another account is in neither.
 	ToPay, ToCome kernel.Total
+	// OutsideCashCount counts open, overdue, or entered bills in Dues that do not move cash (e.g. cards).
+	OutsideCashCount int
 	// Days are the balances of the days from today on. Overdue bills count today, also when From
 	// is later.
 	Days []Balance
@@ -441,7 +449,11 @@ type Choices struct {
 }
 
 // Choice is something to pick. Currency is empty for a category.
-type Choice struct{ ID, Name, Currency string }
+type Choice struct {
+	ID, Name, Currency string
+	// Income is set for income categories.
+	Income bool
+}
 
 // LaterDay is a bill that would leave more in the account if it were due later.
 type LaterDay struct {

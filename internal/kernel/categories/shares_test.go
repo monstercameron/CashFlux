@@ -65,7 +65,7 @@ func TestSharesWithMoneyBack(t *testing.T) {
 		t.Errorf("got %s", got)
 	}
 	a, b := find(t, p, "a"), find(t, p, "b")
-	if a.Percent != 100 || parts(a) != "A1 100% 9000, A2 0% -1000" {
+	if a.Percent != 0 || parts(a) != "A1 0% 9000, A2 0% -1000" {
 		t.Errorf("A is %d%%: %s", a.Percent, parts(a))
 	}
 	if b.Percent != 0 || b.Total.Amount.Amount != 2500 || parts(b) != "B 0% -100, B1 0% 2600" {
@@ -75,6 +75,30 @@ func TestSharesWithMoneyBack(t *testing.T) {
 	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "yen", AccountID: "yen", Date: today, CategoryID: "d", Amount: money.New(-500, "JPY")})
 	if a := find(t, bySize(t, api), "a"); a.Percent != 0 || parts(a) != "A1 0% 9000, A2 0% -1000" {
 		t.Errorf("A is %d%%: %s", a.Percent, parts(a))
+	}
+}
+
+// When a refund in one category makes another category exceed the side's net total,
+// the category omits its percentage instead of reporting a false 100%.
+func TestShareOmittedWhenCategoryExceedsNetSide(t *testing.T) {
+	f, api := empty(t)
+	kerneltest.Seed(t, f, kernel.Categories, spending("food", "Food", ""), spending("clothing", "Clothing", ""))
+	receipt := row("receipt", today, "", -10000)
+	receipt.Splits = []domain.CategorySplit{
+		{CategoryID: "food", Amount: money.New(-12000, "USD")},
+		{CategoryID: "clothing", Amount: money.New(2000, "USD")},
+	}
+	kerneltest.Seed(t, f, kernel.Transactions, receipt)
+	p := bySize(t, api)
+	if p.Spending.Total.Amount.Amount != 10000 {
+		t.Fatalf("net spending = %d, want 10000", p.Spending.Total.Amount.Amount)
+	}
+	food, clothing := find(t, p, "food"), find(t, p, "clothing")
+	if food.Total.Amount.Amount != 12000 || food.Percent != 0 {
+		t.Errorf("Food = %d (%d%%), want 12000 (0%%)", food.Total.Amount.Amount, food.Percent)
+	}
+	if clothing.Activity != categories.CameBack || clothing.Percent != 0 {
+		t.Errorf("Clothing = %v (%d%%), want cameBack (0%%)", clothing.Activity, clothing.Percent)
 	}
 }
 

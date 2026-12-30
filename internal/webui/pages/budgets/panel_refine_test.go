@@ -76,7 +76,7 @@ func TestBudgetDrawerOrderTablesGlyphsAndAction(t *testing.T) {
 	for _, b := range s.QueryAll("[role=dialog] [data-button-row] button") {
 		rowBtns = append(rowBtns, strings.TrimSuffix(strings.TrimSpace(b.Text()), "▾"))
 	}
-	if got, want := strings.Join(rowBtns, "|"), "Move money|Edit|More"; got != want {
+	if got, want := strings.Join(rowBtns, "|"), "Move money here|Edit|More"; got != want {
 		t.Errorf("button row = %q, want %q", got, want)
 	}
 	closeCount := 0

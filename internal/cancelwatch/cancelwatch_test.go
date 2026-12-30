@@ -228,6 +228,23 @@ func TestMark(t *testing.T) {
 	}
 }
 
+func TestMarkItemScopedCancellationOnlyMarksMatchingID(t *testing.T) {
+	oldDate := time.Date(2026, time.January, 15, 0, 0, 0, 0, time.UTC)
+	items := []domain.Recurring{
+		{ID: "old-netflix", Label: "Netflix"},
+		{ID: "new-netflix", Label: "Netflix"},
+	}
+	got := Mark(items, []domain.SubscriptionCancellation{
+		{ID: "cancelled:item:old-netflix", ItemID: "old-netflix", SubName: "Netflix", CancelledOn: oldDate},
+	})
+	if !got[0].CancelledOn.Equal(oldDate) || got[0].Active() {
+		t.Errorf("old schedule should be marked cancelled on %v, got %+v", oldDate, got[0])
+	}
+	if !got[1].CancelledOn.IsZero() || !got[1].Active() {
+		t.Errorf("new sibling schedule must stay active, got %+v", got[1])
+	}
+}
+
 func TestTotalInBaseConvertsMixedCurrenciesAndNamesMissing(t *testing.T) {
 	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.25})}
 	cancelled := day(2026, time.April, 1)

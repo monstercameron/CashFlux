@@ -42,6 +42,8 @@ type plan struct {
 	wayBack *design.WayBack
 	// planFrom is the address before Plan <next month> changed ?month=.
 	planFrom string
+	// lastMonth remembers the active month when switching to Year view so returning restores it.
+	lastMonth time.Time
 	// seenCategories remembers category IDs offered in forms so a deleted ID never becomes a new category name.
 	// Guarded by seenMu because form rendering updates it while usualHintField reads it in a background fetch.
 	seenMu         sync.RWMutex

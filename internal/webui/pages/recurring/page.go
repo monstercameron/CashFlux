@@ -71,7 +71,6 @@ func Page(area recurring.API) router.PageFunc {
 		// Start Review in parallel with Page so opening links and price-rise notices arrive
 		// without waiting for an idle callback; load filter Choices only when the filter drawer
 		// is open or an account/budget filter is active in the address.
-		panelNow := panelAt(rc)
 		p.review = design.Read(ctx, area.Review)
 		needChoices := func(t *rx.Track) bool {
 			return rc.Query(t, design.OpenKey) == "filters" ||
@@ -84,7 +83,7 @@ func Page(area recurring.API) router.PageFunc {
 			}
 			return area.Choices(ctx)
 		})
-		p.opened = design.ReadBy(ctx, panelNow, p.record)
+		p.opened = design.ReadBy(ctx, loadReqAt(rc), p.record)
 		p.wayBack = design.NewWayBack(ctx, rc, drawerKind)
 		p.trial = p.tries(ctx)
 		add := widgets.Action{ID: "add", Label: kit.Msg("web.recurring.add"), Href: panel{openVerb, design.OpenNew}.href()}
@@ -146,23 +145,28 @@ func (p *page) body(ctx context.Context, s rx.Getter[sheet]) h.Node {
 		if c.empty {
 			return p.nothingYet(ctx, s, c.canEdit)
 		}
-		views := map[string]func(context.Context, rx.Getter[sheet]) h.Node{aheadView: p.ahead, calendarView: p.calendar, allView: p.items}
+		views := map[string]func(context.Context, rx.Getter[sheet]) h.Node{
+			aheadView: func(ctx context.Context, s rx.Getter[sheet]) h.Node {
+				return design.Stacked(ctx,
+					func(ctx context.Context) h.Node { return p.cash(ctx, s) },
+					func(ctx context.Context) h.Node { return p.ahead(ctx, s) },
+				)
+			},
+			calendarView: p.calendar,
+			allView:      p.items,
+		}
 		// The browser gets a turn before the list, so that a tap does not wait for it and the picture.
 		stage := design.NewStage(ctx, design.StageOptions{Initial: 1})
-		return h.Fragment(stage.Listeners(), design.Stacked(ctx,
-			func(ctx context.Context) h.Node { return p.cash(ctx, s) },
+		return h.Fragment(stage.Listeners(), widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+			p.tools,
 			func(ctx context.Context) h.Node {
-				return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
-					p.tools,
-					func(ctx context.Context) h.Node {
-						return stage.Wrap(ctx, 1, 0, func(context.Context) h.Node {
-							return h.Key(func(t *rx.Track) string { return s(t).look.layout }, func(ctx context.Context, view string) h.Node {
-								return views[view](ctx, s)
-							})
-						})
-					},
-				}})
-			}))
+				return stage.Wrap(ctx, 1, 0, func(context.Context) h.Node {
+					return h.Key(func(t *rx.Track) string { return s(t).look.layout }, func(ctx context.Context, view string) h.Node {
+						return views[view](ctx, s)
+					})
+				})
+			},
+		}}))
 	})
 }
 

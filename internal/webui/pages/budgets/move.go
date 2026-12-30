@@ -64,6 +64,12 @@ type mover struct {
 
 func (v *mover) every() bool { return v.asked.panel.id == everyID }
 
+// proactive reports that the user opened Move money on a budget that is not overspent or short for bills,
+// so no arbitrary donor budget is auto-selected against their explicit choice.
+func (v *mover) proactive() bool {
+	return !v.every() && v.line.Standing != budgets.OverLimit && v.line.Standing != budgets.ShortForBills
+}
+
 // moving is the form that brings money into a budget, or into all that are over.
 func (p *plan) moving(ctx context.Context, open record) h.Node {
 	v := &mover{
@@ -75,9 +81,13 @@ func (p *plan) moving(ctx context.Context, open record) h.Node {
 	if line := v.line; !v.every() && line.By.IsPositive() && (line.Standing == budgets.OverLimit || line.Standing == budgets.ShortForBills) {
 		start.Amount = &line.By
 	}
-	for _, source := range open.offer.Sources {
-		if source.Chosen {
-			start.From = append(start.From, source.ID)
+	if v.proactive() {
+		start.From = []string{}
+	} else {
+		for _, source := range open.offer.Sources {
+			if source.Chosen {
+				start.From = append(start.From, source.ID)
+			}
 		}
 	}
 	if !v.every() && (len(open.offer.Sources) == 0 || !hasFreeSource(open.offer.Sources)) {
@@ -388,7 +398,11 @@ func (v *mover) sourceRow(ctx context.Context, m *validate.TypedForm[move], firs
 
 // offer asks the kernel where the money would come from.
 func (v *mover) offer(ctx context.Context, d move) (budgets.CoverOffer, error) {
-	ask := budgets.CoverAsk{Day: v.asked.day, MemberID: v.asked.member, FromIDs: d.From, FromNext: d.Source == fromNext}
+	fromIDs := d.From
+	if v.proactive() && fromIDs == nil {
+		fromIDs = []string{}
+	}
+	ask := budgets.CoverAsk{Day: v.asked.day, MemberID: v.asked.member, FromIDs: fromIDs, FromNext: d.Source == fromNext}
 	if !v.every() {
 		ask.To = map[string]money.Money{v.asked.panel.id: *d.Amount}
 	}

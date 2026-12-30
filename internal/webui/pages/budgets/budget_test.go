@@ -231,6 +231,11 @@ func TestTheFormShowsWhichBudgetGives(t *testing.T) {
 		t.Error("a budget is ticked before there is an amount")
 	}
 	enter(s, "Amount", "20")
+	s.WaitFor("prompt to choose a budget", has(s, "Choose more budgets, or lower the amount."))
+	if !ticked(s)() {
+		t.Error("a budget is auto-ticked on a proactive move")
+	}
+	s.Press("checkbox", "Car")
 	s.WaitFor("who gives it", has(s, "gives $20, $30 left", "All covered. $20 moves now."))
 	s.WaitFor("the tick of the one that gives", ticked(s, "Car"))
 	s.Press("checkbox", "Gym")
@@ -406,7 +411,7 @@ func TestBudgetDrawerCrossLinksAndSetToUsual(t *testing.T) {
 		}
 		t.Errorf("expected 1 shop link, got %d; links=%v", len(links), got)
 	}
-	inDrawer(s, "Set to your usual ($1,110)")
+	inDrawer(s, "Set to $1,110 from February 2026 on")
 	s.WaitFor("toast", has(s, "Budget set to $1,110"))
 	s.Press("button", "Undo")
 	s.WaitFor("restored", has(s, "Set amount", "$600.00"))
@@ -439,8 +444,8 @@ func TestEndedBudgetHidesSetToUsualAndSaysDeleted(t *testing.T) {
 
 	s := open(t, app, api, "/budgets?month=2026-02&open=food")
 	s.WaitFor("drawer loaded", has(s, "Where it went"))
-	if strings.Contains(s.Text(), "Set to your usual") {
-		t.Errorf("ended budget still offers Set to your usual: %s", s.Text())
+	if strings.Contains(s.Text(), "from February 2026 on") || len(s.QueryAll(`[role="dialog"] #set-usual`)) > 0 {
+		t.Errorf("ended budget still offers Set to usual: %s", s.Text())
 	}
 	if !strings.Contains(s.Text(), "You deleted this budget. It stays in the months before.") {
 		t.Errorf("ended budget missing deleted notice: %s", s.Text())

@@ -12,7 +12,7 @@ func TestSpanishTransactionsGenderAndTerms(t *testing.T) {
 		t.Fatalf("Read(es): %v", err)
 	}
 	for key, want := range map[string]string{
-		"web.transactions.d.itself.show":      "CashFlux, y nadie la ha comprobado todavía",
+		"web.transactions.d.itself.show":      "Clasificada automáticamente por CashFlux (sin confirmar)",
 		"web.transactions.d.rule.show":        "La eligió una regla",
 		"web.transactions.file.filed.flagged": "Está en {category}, y está marcado para revisar.",
 		"web.transactions.sum.moved":          "{amount} movidos",

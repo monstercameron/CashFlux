@@ -97,17 +97,17 @@ func TestRightsFollowThePersonBothWays(t *testing.T) {
 	t.Run("open budget drawer updates rights live", func(t *testing.T) {
 		app, api := household(t)
 		s := open(t, app, api, "/budgets?open=food")
-		s.WaitFor("owner budget drawer", has(s, "Edit", "Move money"))
+		s.WaitFor("owner budget drawer", has(s, "Edit", "Move money here"))
 
 		app.Identity.Become(domain.RoleViewer)
 		app.Tell(t.Context(), "household.use")
 		s.WaitFor("drawer drops edit actions", func() bool {
-			return !strings.Contains(s.Text(), "Edit") && !strings.Contains(s.Text(), "Move money")
+			return !strings.Contains(s.Text(), "Edit") && !strings.Contains(s.Text(), "Move money here")
 		})
 
 		app.Identity.Become(domain.RoleOwner)
 		app.Tell(t.Context(), "household.use")
-		s.WaitFor("drawer restores edit actions", has(s, "Edit", "Move money"))
+		s.WaitFor("drawer restores edit actions", has(s, "Edit", "Move money here"))
 	})
 
 	t.Run("dirty edit drawer stays open on viewer switch and refuses save", func(t *testing.T) {

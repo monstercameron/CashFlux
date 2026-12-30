@@ -60,7 +60,7 @@ var answerCopy = i18n.Catalog{
 		"web.budgets.answer.next.plain":               "The plan for {month} comes to {amount}.",
 		"web.budgets.answer.toPlan":                   "{amount} of your income is not planned yet.",
 		"web.budgets.answer.toPlan.month":             "You still have {amount} to plan for {month}.",
-		"web.budgets.answer.noIncome":                 "Say what you earn, to see what is left to plan.",
+		"web.budgets.answer.noIncome":                 "Set your expected income to see what is left to plan.",
 		"web.budgets.answer.allPlanned":               "All your income is planned.",
 		"web.budgets.answer.allPlanned.once":          "All your income is planned, and your budgets allow {amount} more in {month}.",
 		"web.budgets.answer.flex.left":                "You have {amount} left for everyday spending until {day}.",

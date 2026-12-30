@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
@@ -63,6 +64,16 @@ func (s *spyRecurringAPI) Choices(ctx context.Context) (recurring.Choices, error
 func (s *spyRecurringAPI) Item(ctx context.Context, id string) (recurring.Detail, error) {
 	s.record("Item(" + id + ")")
 	return s.API.Item(ctx, id)
+}
+
+func (s *spyRecurringAPI) ItemOn(ctx context.Context, id string, day time.Time) (recurring.Detail, error) {
+	s.record(fmt.Sprintf("ItemOn(%s,%s)", id, day.Format(time.DateOnly)))
+	return s.API.ItemOn(ctx, id, day)
+}
+
+func (s *spyRecurringAPI) CancelItem(ctx context.Context, id string) (kernel.Receipt, error) {
+	s.record("CancelItem(" + id + ")")
+	return s.API.CancelItem(ctx, id)
 }
 
 func (s *spyRecurringAPI) Form(ctx context.Context, id string) (recurring.Form, error) {

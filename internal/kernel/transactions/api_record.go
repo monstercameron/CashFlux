@@ -215,12 +215,18 @@ type Form struct {
 	// Edit is filled in: for a new transaction the day is today, and the account the one of the
 	// seed, else the member's default, else the household's, else the first one in use.
 	Edit
-	// Transfer says that it is one, between AccountID and OtherAccount. Between two currencies
-	// Received is asked for. CanTransfer says that an existing non-transfer can be turned into one.
+	// Transfer says that it is one, between AccountID and OtherAccount. Paired says that both
+	// sides of the transfer exist. Between two currencies Received is asked for. CanTransfer says
+	// that an existing non-transfer can be turned into one.
 	Transfer     bool
+	Paired       bool
 	CanTransfer  bool
 	OtherAccount string
 	TwoCurrency  bool
+	// SeededAccount and SeededCategory report that the form's AccountID or CategoryID came from
+	// the Seed passed to Form, so payee autofill must not overwrite them.
+	SeededAccount  bool
+	SeededCategory bool
 	// Split says that the category is chosen by its parts and cannot be set here.
 	Split bool
 	// IsRefund says that this transaction is money back linked to its purchase, so spending

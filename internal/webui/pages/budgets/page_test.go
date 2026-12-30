@@ -115,7 +115,7 @@ func TestWithoutBudgets(t *testing.T) {
 	app := webuitest.New(t)
 	s := open(t, app, budgets.New(app.Kernel), "/budgets")
 	s.WaitFor("what a budget is", has(s, "Decide where your money goes"))
-	for _, early := range []string{"Say what you earn", "Year"} {
+	for _, early := range []string{"Set your expected income", "Year"} {
 		if strings.Contains(s.Text(), early) {
 			t.Errorf("%q says nothing to somebody without a budget: %s", early, s.Text())
 		}

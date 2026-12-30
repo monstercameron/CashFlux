@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
@@ -268,6 +269,41 @@ func (p picture) icons() func(id string) string {
 	}
 }
 
+type shopMeta struct {
+	allTransfer bool
+	count       int
+	txnID       string
+}
+
+func driverKey(t domain.Transaction, shopName func(string) string) string {
+	raw := strings.TrimSpace(t.Payee)
+	if raw == "" {
+		raw = strings.TrimSpace(t.Desc)
+	}
+	if shopName != nil {
+		if d := strings.TrimSpace(shopName(raw)); d != "" {
+			return strings.ToLower(d)
+		}
+	}
+	return strings.ToLower(raw)
+}
+
+func shopMetadata(counted []domain.Transaction, shopName func(string) string) map[string]*shopMeta {
+	byKey := make(map[string]*shopMeta, len(counted))
+	for _, t := range counted {
+		key := driverKey(t, shopName)
+		meta := byKey[key]
+		if meta == nil {
+			byKey[key] = &shopMeta{allTransfer: t.IsTransfer(), count: 1, txnID: t.ID}
+			continue
+		}
+		meta.allTransfer = meta.allTransfer && t.IsTransfer()
+		meta.count++
+		meta.txnID = ""
+	}
+	return byKey
+}
+
 func (p picture) why(line Line, v budgeting.ViewBudget, shopName func(string) string) (Why, error) {
 	out := Why{Line: line}
 	if !v.Valid {
@@ -278,29 +314,38 @@ func (p picture) why(line Line, v budgeting.ViewBudget, shopName func(string) st
 	activeStart, active := budgeting.ActiveRange(v.Budget, v.Start, v.End)
 	until := budgeting.CountedUntil(v.Start, v.End, p.now)
 	var drivers []budgeting.Driver
+	var counted []domain.Transaction
 	var err error
 	if active && activeStart.Before(until) {
 		drivers, err = budgeting.TopDrivers(v.Budget, ledger, activeStart, until, p.rates, covers, shopsShown, shopName)
 		if err != nil {
 			return Why{}, err
 		}
-	}
-	var most int64
-	for i, d := range drivers {
-		if i == 0 {
-			most = d.Amount
-		}
-		out.Shops = append(out.Shops, Shop{Name: d.Label, Amount: money.New(d.Amount, d.Currency), Last: d.Date})
-	}
-	var counted []domain.Transaction
-	if active && activeStart.Before(until) {
 		counted = slices.Clone(budgeting.Contributing(v.Budget, ledger, activeStart, until, covers))
 	}
 	slices.SortStableFunc(counted, func(a, b domain.Transaction) int { return b.Date.Compare(a.Date) })
 	for _, t := range counted {
 		out.TransactionIDs = append(out.TransactionIDs, t.ID)
 	}
+	out.HasTransactions = len(counted) > 0
+	if !out.HasTransactions && active && activeStart.Before(until) {
+		raw := budgeting.WithAccountOwners(budgeting.NewNettedLedger(p.figures.Transactions), p.figures.Accounts)
+		out.HasTransactions = budgeting.ContributingCount(v.Budget, raw, activeStart, until, covers) > 0
+	}
 	out.Payments = len(counted)
+	byShop := shopMetadata(counted, shopName)
+	var most int64
+	for i, d := range drivers {
+		if i == 0 {
+			most = d.Amount
+		}
+		shop := Shop{Name: d.Label, Amount: money.New(d.Amount, d.Currency), Last: d.Date}
+		if meta := byShop[strings.ToLower(d.Label)]; meta != nil {
+			shop.IsTransfer = meta.allTransfer
+			shop.TransactionID = meta.txnID
+		}
+		out.Shops = append(out.Shops, shop)
+	}
 	var before int64
 	if v.HasPrior {
 		start, end := budgeting.RangeBefore(v.Budget, p.day, p.weekStart, p.payday)

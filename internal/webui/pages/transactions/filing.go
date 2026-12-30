@@ -60,27 +60,8 @@ func (p *ledger) categorizing(ctx context.Context, open transactions.Filing) h.N
 		start.categoryID = open.Suggested.CategoryID
 	}
 	sameInfo := p.samePreview(ctx, openNow)
-	skip := func(id, done string, do func(context.Context, []transactions.Ref) (kernel.Receipt, error)) widgets.Action {
-		return widgets.Action{ID: id, Label: kit.Msg("web.transactions.file." + id), OnClick: func() {
-			p.do.Run(design.RunOpts{
-				Do: func(ctx context.Context) (kernel.Receipt, error) {
-					return do(ctx, []transactions.Ref{openNow(rx.Untracked()).Ref})
-				},
-				Done: kit.Msg(done), Then: func(kernel.Receipt) { saved = true; next() },
-			})
-		}}
-	}
-	var others []widgets.Action
-	if open.Place > 0 {
-		others = []widgets.Action{skip("later", "web.transactions.did.later", p.area.Snooze)}
-		if !needsCategory(open.Row) {
-			others = append(others, skip("nothing", "web.transactions.did.right", p.area.Accept))
-		}
-	}
-	var links []widgets.Action
-	if open.NoCategories {
-		links = append(links, startSet())
-	}
+	others := p.filingSkipActions(open, openNow, func() { saved = true; next() })
+	links := p.filingLinks(open, openNow)
 	fields := categorizeFields(ctx, open, sameInfo, p.today)
 	saveLabel, savedLabel := filingSaveLabels(ctx, openNow, applySame)
 	editor := design.Editor(ctx, design.EditorOpts[filing]{
@@ -112,6 +93,38 @@ func (p *ledger) categorizing(ctx context.Context, open transactions.Filing) h.N
 		},
 		func(context.Context) h.Node { return editor },
 	}})
+}
+
+func (p *ledger) filingSkipActions(open transactions.Filing, openNow rx.Getter[transactions.Filing], done func()) []widgets.Action {
+	if open.Place <= 0 {
+		return nil
+	}
+	skip := func(id, doneKey string, do func(context.Context, []transactions.Ref) (kernel.Receipt, error)) widgets.Action {
+		return widgets.Action{ID: id, Label: kit.Msg("web.transactions.file." + id), OnClick: func() {
+			p.do.Run(design.RunOpts{
+				Do: func(ctx context.Context) (kernel.Receipt, error) {
+					return do(ctx, []transactions.Ref{openNow(rx.Untracked()).Ref})
+				},
+				Done: kit.Msg(doneKey), Then: func(kernel.Receipt) { done() },
+			})
+		}}
+	}
+	others := []widgets.Action{skip("later", "web.transactions.did.later", p.area.Snooze)}
+	if !needsCategory(open.Row) {
+		others = append(others, skip("nothing", "web.transactions.did.right", p.area.Accept))
+	}
+	return others
+}
+
+func (p *ledger) filingLinks(open transactions.Filing, openNow rx.Getter[transactions.Filing]) []widgets.Action {
+	links := []widgets.Action{{
+		ID: "open-details", Label: kit.Msg("web.transactions.file.details"),
+		OnClick: func() { p.open(panel{openVerb, openNow(rx.Untracked()).ID}) },
+	}}
+	if open.NoCategories {
+		links = append(links, startSet())
+	}
+	return links
 }
 
 func filingSaveLabels(ctx context.Context, openNow rx.Getter[transactions.Filing], applySame *rx.Signal[bool]) (saveLabel, savedLabel kit.Text) {

@@ -130,7 +130,14 @@ func (p *page) dearer(ctx context.Context) h.Node {
 // eachMonth is what comes in and goes out in an average month.
 func (p *page) eachMonth(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	return design.Panel(ctx, widgets.PanelOpts{
-		Title: kit.Msg("web.recurring.month.title"), HeadingLevel: 2,
+		Title: kit.Fn(func(t *rx.Track) string {
+			design.Tongue(ctx)(t)
+			if s(t).look.filtered() {
+				return i18n.T(ctx, "web.recurring.month.titleAll")
+			}
+			return i18n.T(ctx, "web.recurring.month.title")
+		}),
+		HeadingLevel: 2,
 		HeaderActions: []widgets.Action{{ID: "all", Label: kit.Msg("web.recurring.view.all"), Variant: kit.Ghost, OnClick: func() {
 			p.show(map[string]string{viewKey: allView})
 		}}},

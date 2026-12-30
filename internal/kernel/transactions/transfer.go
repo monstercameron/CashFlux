@@ -24,7 +24,7 @@ func (b *books) canPair(t domain.Transaction) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return !paired && !t.IsBalanceCheckpoint() && !t.OnlyCorrects() && !t.Amount.IsZero() && !b.hasRefundLink(t.ID), nil
+	return !paired && !t.IsBalanceCheckpoint() && !t.OnlyCorrects() && !t.HasSplits() && !t.MoneyBack && !t.Amount.IsZero() && !b.hasRefundLink(t.ID), nil
 }
 
 // hasOtherTransferAccount reports whether another active account can take the other side of a transfer.
@@ -43,8 +43,7 @@ func (s service) Counterparts(ctx context.Context, transactionID string) (Counte
 		if err != nil {
 			return Counterparts{}, err
 		}
-		out := Counterparts{CanEdit: s.canEdit(), ComesIn: b.arrives(t),
-			Accounts: b.accountChoices(func(a domain.Account) bool { return a.ID != t.AccountID && transfer.CanReceive(a) })}
+		out := Counterparts{CanEdit: s.canEdit(), ComesIn: b.arrives(t)}
 		if out.Row, err = b.rowOf(t); err != nil {
 			return out, err
 		}
@@ -52,6 +51,7 @@ func (s service) Counterparts(ctx context.Context, transactionID string) (Counte
 		if err != nil || !pairable {
 			return out, err
 		}
+		out.Accounts = b.accountChoices(func(a domain.Account) bool { return a.ID != t.AccountID && transfer.CanReceive(a) })
 		out.Likely, err = b.likely(t)
 		return out, err
 	})
@@ -68,6 +68,9 @@ func (b *books) likely(t domain.Transaction) ([]Likely, error) {
 	if err := b.eachTxn(func(row *domain.Transaction) error {
 		other := *row
 		if other.AccountID == t.AccountID || b.arrives(other) == b.arrives(t) {
+			return nil
+		}
+		if other.OnlyCorrects() || other.IsBalanceCheckpoint() || other.HasSplits() || other.MoneyBack || b.hasRefundLink(other.ID) {
 			return nil
 		}
 		pairable, err := b.canPair(other)

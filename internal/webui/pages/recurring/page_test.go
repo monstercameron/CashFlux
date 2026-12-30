@@ -138,7 +138,7 @@ func TestAnAmountWithoutARateIsNamed(t *testing.T) {
 	s.WaitFor("the currency", has(s, "That leaves out amounts in JPY, which have no exchange rate."))
 	s.WaitFor("the bill all the same", has(s, "Tokyo Cloud"))
 	s.WaitFor("why the line ends", has(s, "The line ends on Sunday, because Tokyo Cloud is in JPY, which has no exchange rate."))
-	_, list, _ := strings.Cut(s.Text(), "Coming up")
+	_, list, _ := strings.Cut(s.Text(), "Until Paycheck, Mar 27")
 	before, after, _ := strings.Cut(list, "Tokyo Cloud")
 	if !strings.Contains(before, "$2,335 left") {
 		t.Error("the balance of the days before is gone")
@@ -226,7 +226,7 @@ func TestADayBooksItsBills(t *testing.T) {
 	s.WaitFor("what is late, on today", has(s, "$2,284 is left at the end of the day."))
 	var pay *testkit.TestEl
 	for _, button := range s.QueryAll(`[role="dialog"] button`) {
-		if strings.TrimSpace(button.Text()) == "Mark as paid" {
+		if strings.TrimSpace(button.Text()) == "Record $96" {
 			pay = button
 		}
 	}
@@ -315,7 +315,7 @@ func TestLateBillsAreThreeAtFirst(t *testing.T) {
 func TestMarkAsPaidAndUndo(t *testing.T) {
 	app := household(t, 2_380_00, bills()...)
 	s := open(t, app, "/recurring")
-	s.Press("button", "Mark as paid: City Power")
+	s.Press("button", "Record $96: City Power")
 	s.WaitFor("the message", has(s, "City Power marked as paid, $96 recorded from Everyday Checking"))
 	s.WaitFor("the late group to go", lacks(s, "Was due"))
 	booked := kerneltest.All(t, app.Fixture, kernel.Transactions)
@@ -333,7 +333,7 @@ func TestAlreadyPaidBooksNothing(t *testing.T) {
 	app := household(t, 2_380_00, bills()...)
 	s := open(t, app, "/recurring?open=power")
 	s.WaitFor("the item", has(s, "City Power is $96 every month. It was due on Mar 14."))
-	fromMenu(s, "Already paid")
+	fromMenu(s, "Mark paid (no transaction)")
 	s.WaitFor("the message", has(s, "City Power marked as paid"))
 	if booked := kerneltest.All(t, app.Fixture, kernel.Transactions); len(booked) != 0 {
 		t.Errorf("booked %+v", booked)
@@ -433,7 +433,7 @@ func TestCancelledItem(t *testing.T) {
 	s.WaitFor("its group", has(s, "Cancelled 1"))
 	s = open(t, app, "/recurring?open=netflix")
 	s.WaitFor("what is known", has(s, "You cancelled it "))
-	if strings.Contains(s.Text(), "Mark as paid") && !strings.Contains(s.Text(), "City Power") {
+	if strings.Contains(s.Text(), "Record $17.99") && !strings.Contains(s.Text(), "City Power") {
 		t.Error("a cancelled item can be paid")
 	}
 }
@@ -536,7 +536,7 @@ func TestViewersOnlyLook(t *testing.T) {
 	s := open(t, app, "/recurring")
 	s.WaitFor("the note", has(s, "You can look at this page, but not change it."))
 	s.WaitFor("the bills", has(s, "City Power"))
-	for _, name := range []string{"Mark as paid", "Add bill"} {
+	for _, name := range []string{"Record $96", "Add bill"} {
 		if strings.Contains(s.Text(), name) {
 			t.Errorf("a viewer is offered %q", name)
 		}
@@ -624,7 +624,7 @@ func TestRecordWithoutBooking(t *testing.T) {
 	s := open(t, app, "/recurring?pay=power")
 	s.WaitFor("the form", has(s, "Add it to your transactions"))
 	s.Press("switch", "Add it to your transactions")
-	s.Press("button", "Record payment")
+	s.Press("button", "Mark paid (no transaction)")
 	s.WaitFor("the message", has(s, "City Power marked as paid"))
 	if booked := kerneltest.All(t, app.Fixture, kernel.Transactions); len(booked) != 0 {
 		t.Errorf("booked %+v", booked)
@@ -636,7 +636,7 @@ func TestSeveralLateBillsAtOnce(t *testing.T) {
 	app := household(t, 2_380_00, append(bills(), water)...)
 	s := open(t, app, "/recurring")
 	s.WaitFor("both", has(s, "Late 2"))
-	s.Press("button", "All 2 are paid")
+	s.Press("button", "Mark all 2 paid (no transactions)")
 	s.WaitFor("the message", has(s, "2 bills marked as paid"))
 	s.WaitFor("the late group to go", lacks(s, "Was due"))
 	if booked := kerneltest.All(t, app.Fixture, kernel.Transactions); len(booked) != 0 {
@@ -666,7 +666,7 @@ func TestFiltersAreInTheAddress(t *testing.T) {
 	s := open(t, app, "/recurring?kind=subscription")
 	s.WaitFor("the subscription", has(s, "Netflix"))
 	s.WaitFor("what the line counts", has(s, "This line counts everything, also what the filters leave out."))
-	if _, list, _ := strings.Cut(s.Text(), "Coming up"); strings.Contains(list, "City Power") || strings.Contains(list, " left") {
+	if _, list, _ := strings.Cut(s.Text(), "Until Paycheck, Mar 27"); strings.Contains(list, "City Power") || strings.Contains(list, " left") {
 		t.Errorf("the filter lets too much through: %q", list)
 	}
 	s = open(t, app, "/recurring?q=nothing+like+it")

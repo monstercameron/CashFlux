@@ -99,6 +99,9 @@ Review(ctx context.Context) (Review, error)
 // Item returns everything about one item. The id is that of the item, of its bill, or of a debt
 // with a minimum payment.
 Item(ctx context.Context, id string) (Detail, error)
+// ItemOn returns everything about one item, selecting the exact scheduled occurrence on day on
+// Detail.Bill when day is non-zero and found. When day is zero it behaves like Item.
+ItemOn(ctx context.Context, id string, day time.Time) (Detail, error)
 // Choices returns what the form and the filters offer.
 Choices(ctx context.Context) (Choices, error)
 // Later suggests bills to ask another day for, the one that helps most first.
@@ -169,8 +172,11 @@ Restore(ctx context.Context, signature string) (kernel.Receipt, error)
 Confirm(ctx context.Context, name string) (kernel.Receipt, error)
 // Cancel records that subscriptions were cancelled today. Known ones get the new date.
 Cancel(ctx context.Context, names ...string) (kernel.Receipt, error)
-// Uncancel takes that back.
-Uncancel(ctx context.Context, name string) (kernel.Receipt, error)
+// CancelItem records an item-scoped cancellation for one recurring schedule without affecting
+// other schedules that share the same name.
+CancelItem(ctx context.Context, id string) (kernel.Receipt, error)
+// Uncancel takes that back by item ID when one matches, or otherwise by name.
+Uncancel(ctx context.Context, nameOrID string) (kernel.Receipt, error)
 // Ignore stops showing a detected charge as a subscription.
 Ignore(ctx context.Context, name string) (kernel.Receipt, error)
 // Unignore takes that back.
@@ -188,6 +194,8 @@ Dues[]Due
 // ToPay is what still leaves the household's cash among them, above zero, and ToCome what still
 // comes in. What is charged to a card or another account is in neither.
 ToPay, ToComekernel.Total
+// OutsideCashCount counts open, overdue, or entered bills in Dues that do not move cash (e.g. cards).
+OutsideCashCountint
 // Days are the balances of the days from today on. Overdue bills count today, also when From
 // is later.
 Days[]Balance
@@ -228,7 +236,11 @@ AccountIDstring
 // TransactionIDs are the charges it was detected from.
 TransactionIDs[]string
 }
-type Choice struct{ ID, Name, Currency string }
+type Choice struct {
+ID, Name, Currencystring
+// Income is set for income categories.
+Incomebool
+}
 type Choices struct {
 // Accounts are those that one can pay from.
 Accounts, Categories, Budgets[]Choice
@@ -466,6 +478,12 @@ LowAfter, ShortAfterstring
 Keepmoney.Money
 // Missing are the currencies of amounts that are left out for want of an exchange rate.
 Missing[]string
+// StopsOn, StopsBill and StopsCurrency name the first bill without an exchange rate.
+StopsOn, ShortAccountDaytime.Time
+StopsBill, StopsCurrencystring
+// ShortAccount, ShortAccountAmount and ShortAccountDay name the first short paying account.
+ShortAccountstring
+ShortAccountAmountmoney.Money
 }
 type Page struct {
 Todaytime.Time

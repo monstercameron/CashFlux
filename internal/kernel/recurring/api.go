@@ -38,6 +38,9 @@ type API interface {
 	// Item returns everything about one item. The id is that of the item, of its bill, or of a debt
 	// with a minimum payment.
 	Item(ctx context.Context, id string) (Detail, error)
+	// ItemOn returns everything about one item, selecting the exact scheduled occurrence on day on
+	// Detail.Bill when day is non-zero and found. When day is zero it behaves like Item.
+	ItemOn(ctx context.Context, id string, day time.Time) (Detail, error)
 	// Choices returns what the form and the filters offer.
 	Choices(ctx context.Context) (Choices, error)
 	// Later suggests bills to ask another day for, the one that helps most first.
@@ -108,8 +111,11 @@ type API interface {
 	Confirm(ctx context.Context, name string) (kernel.Receipt, error)
 	// Cancel records that subscriptions were cancelled today. Known ones get the new date.
 	Cancel(ctx context.Context, names ...string) (kernel.Receipt, error)
-	// Uncancel takes that back.
-	Uncancel(ctx context.Context, name string) (kernel.Receipt, error)
+	// CancelItem records an item-scoped cancellation for one recurring schedule without affecting
+	// other schedules that share the same name.
+	CancelItem(ctx context.Context, id string) (kernel.Receipt, error)
+	// Uncancel takes that back by item ID when one matches, or otherwise by name.
+	Uncancel(ctx context.Context, nameOrID string) (kernel.Receipt, error)
 	// Ignore stops showing a detected charge as a subscription.
 	Ignore(ctx context.Context, name string) (kernel.Receipt, error)
 	// Unignore takes that back.

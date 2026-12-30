@@ -389,6 +389,9 @@ type Why struct {
 	Freed []Bill
 	// TransactionIDs are the ids of what the budget counted, the newest first.
 	TransactionIDs []string
+	// HasTransactions reports whether any transaction or transfer contributed to the budget in
+	// this period, including when offsetting purchase and refund pairs net to zero.
+	HasTransactions bool
 
 	// Form is the budget as its form shows it, with the amount of this period.
 	Form Form
@@ -428,6 +431,10 @@ type Shop struct {
 	Name   string
 	Amount money.Money
 	Last   time.Time
+	// IsTransfer reports that every contributing transaction behind this entry is a transfer.
+	IsTransfer bool
+	// TransactionID is set when this entry is backed by a single contributing transaction.
+	TransactionID string
 }
 
 // Year is twelve months of budgets, in the household's currency. What was spent, up to today, counts bills

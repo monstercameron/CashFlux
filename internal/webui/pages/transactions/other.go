@@ -33,6 +33,13 @@ func (p *ledger) pairing(ctx context.Context, open transactions.Counterparts) h.
 		rows[i] = p.likely(ctx, open.Ref, likely)
 	}
 	if len(rows) == 0 && len(open.Accounts) == 0 {
+		if transferIneligible(open.Row, len(p.data.Peek().Choices.Accounts)) {
+			return design.EmptyState(ctx, widgets.EmptyOpts{
+				Compact: true, HeadingLevel: 3,
+				Title: kit.Msg("web.transactions.other.ineligible"),
+				Text:  kit.Msg("web.transactions.other.ineligibleText"),
+			})
+		}
 		o := widgets.EmptyOpts{
 			Compact: true, HeadingLevel: 3,
 			Title: kit.Msg("web.transactions.other.noAccounts"),
@@ -60,6 +67,18 @@ func (p *ledger) pairing(ctx context.Context, open transactions.Counterparts) h.
 			{Title: kit.Msg("web.transactions.other.make"), When: rx.Const(len(open.Accounts) > 0), Body: editor},
 		},
 	})
+}
+
+// transferIneligible reports that an empty Counterparts response is due to the row itself being
+// ineligible to pair rather than the household lacking a second active account.
+func transferIneligible(row transactions.Row, accountCount int) bool {
+	if row.CanTransfer {
+		return false
+	}
+	if row.Flow == transactions.Correction || row.Parts > 0 || row.MoneyBack || row.Back != nil || row.Amount.IsZero() {
+		return true
+	}
+	return accountCount > 1
 }
 
 // likely is an entry of another account that may be the other side, and says why.

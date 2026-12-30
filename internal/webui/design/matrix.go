@@ -33,14 +33,16 @@ func matrixRules() []css.GlobalRule {
 		danger = root + ` [role="gridcell"][data-tone="danger"]`
 	)
 	return []css.GlobalRule{
-		css.Global(css.LayerWhen, grid, css.Decls("--fw-size-col-cell: 6.5rem; max-height: none; overflow-x: auto; overflow-y: visible"), css.RawDecl("scroll-padding-inline-start", "var(--fw-size-col-name-min)")),
+		css.Global(css.LayerWhen, grid, css.Decls("--fw-size-col-cell: 6.5rem; max-height: none; overflow-x: auto; overflow-y: visible"), css.RawDecl("scroll-padding-inline-start", "var(--fw-size-col-name-min)"), css.RawDecl("scroll-snap-type", "x proximity")),
 		// Slightly tighter cell side padding keeps "$2,850 over" on one line inside 6.5rem columns.
 		css.Global(css.LayerWhen, root+` :is([role="columnheader"], [role="gridcell"]):not([data-rowhead="true"])`, css.Decls("padding-inline: var(--fw-space-xs)")),
+		// Align horizontal scrolling cleanly on period column boundaries.
+		css.Global(css.LayerWhen, root+` [role="columnheader"]:not([data-rowhead="true"])`, css.RawDecl("scroll-snap-align", "start")),
 		// Danger cells in a budget year matrix say "over" in red; hide the circled cross that reads like delete.
 		css.Global(css.LayerWhen, danger+` > div > div > span[aria-hidden="true"]:first-child`, css.Decls("display: none")),
 		css.Global(css.LayerWhen, danger+` > div > span:last-child`, css.Decls("color: var(--fw-signal); font-weight: var(--fw-weight-medium); white-space: nowrap")),
 		// Keep the sticky first column clearly separated from horizontally scrolled months.
-		css.Global(css.LayerWhen, root+` [data-rowhead="true"]`, css.Decls("border-inline-end: var(--fw-line-subtle)")),
+		css.Global(css.LayerWhen, root+` [data-rowhead="true"]`, css.Decls("border-inline-end: var(--fw-line-subtle); box-shadow: var(--fw-space-2xs) 0 var(--fw-space-xs) calc(-1 * var(--fw-space-2xs)) color-mix(in srgb, var(--fw-scrim) 20%, transparent)")),
 		// Make the current month heading easy to spot alongside the accent tint.
 		css.Global(css.LayerWhen, root+` [role="columnheader"][data-current="true"]`, css.Decls("font-weight: var(--fw-weight-semibold); color: var(--fw-fg); box-shadow: inset 0 calc(-1 * var(--fw-border-width-strong)) 0 var(--fw-blue)")),
 		// Keep the current month column dark in High Contrast so --fw-signal over labels keep >= 4.5:1 contrast.

@@ -4,6 +4,7 @@ package transactions
 
 import (
 	"context"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -81,6 +83,9 @@ func (p *ledger) seed() transactions.Seed {
 		out.MemberIDs = []string{member}
 	}
 	out.Day, _ = time.Parse(time.DateOnly, word(dayKey))
+	if out.Day.IsZero() && word(fromKey) != "" && word(fromKey) == word(toKey) {
+		out.Day, _ = time.Parse(time.DateOnly, word(fromKey))
+	}
 	return out
 }
 
@@ -112,8 +117,10 @@ func (p *ledger) form(ctx context.Context, open transactions.Form, existing bool
 		}
 		p.close()
 	}
+	var formModel *validate.TypedForm[entry]
 	o := design.EditorOpts[entry]{
 		Initial: entryOf(open.Draft), Fields: p.fields(ctx, open, existing), Close: closeForm,
+		Shown:     func(m *validate.TypedForm[entry], _ []widgets.FormField[entry]) { formModel = m },
 		Brought:   !existing && p.rc.PeekQuery(lineKey) != "",
 		SaveLabel: kit.Msg("web.transactions.add"),
 		Saved: kit.Fn(func(t *rx.Track) string {
@@ -131,56 +138,115 @@ func (p *ledger) form(ctx context.Context, open transactions.Form, existing bool
 		},
 	}
 	if existing {
-		save := func(stamp, formStamp kernel.Stamp) func(context.Context, entry) (kernel.Receipt, error) {
-			return func(ctx context.Context, e entry) (kernel.Receipt, error) {
-				return p.area.Edit(ctx, transactions.Edit{Draft: e.draft(eventID), Stamp: stamp, FormStamp: formStamp})
-			}
-		}
-		ref := transactions.Ref{ID: open.ID, Stamp: open.Stamp}
-		o.SaveLabel, o.Saved, o.Save = kit.Msg("web.transactions.form.save"), kit.Msg("web.transactions.did.edit"), save(open.Stamp, open.FormStamp)
-		o.Reload = func(ctx context.Context) (entry, func(context.Context, entry) (kernel.Receipt, error), error) {
-			newest, err := p.area.Form(ctx, open.ID, transactions.Seed{})
-			return entryOf(newest.Draft), save(newest.Stamp, newest.FormStamp), err
-		}
-		o.RemoveLabel, o.Removed = kit.Msg("web.transactions.do.delete"), kit.Lit(design.Plural(ctx, "web.transactions.did.delete", 1))
-		o.Remove = func(ctx context.Context) (kernel.Receipt, error) {
-			rec, err := p.area.Remove(ctx, []transactions.Ref{ref})
-			if err == nil {
-				removed.Set(true)
-			}
-			return rec, err
-		}
-		if open.CanTransfer {
-			o.Links = append(o.Links, widgets.Action{ID: "make-transfer", Label: kit.Msg("web.transactions.do.transfer"), OnClick: func() {
-				p.open(panel{transferVerb, open.ID})
-			}})
-		}
+		p.configureExistingForm(ctx, &o, open, eventID, removed)
 	} else {
-		if len(open.Accounts) > 1 {
-			o.Links = append(o.Links, widgets.Action{ID: "moved", Label: kit.Msg("web.transactions.form.moved"), OnClick: func() {
-				p.rc.Navigate("/accounts?open=transfer", router.WithReplace())
-			}})
-		}
-		switch { // a payment needs a category
-		case len(open.Spending) == 0 && len(open.Income) == 0:
-			o.Links = append(o.Links, startSet())
-		case len(open.Spending) == 0 || len(open.Income) == 0:
-			o.Links = append(o.Links, widgets.Action{ID: "category", Label: kit.Msg("web.transactions.form.newCategory"), Href: "/categories?open=new"})
-		}
-		o.Links = append(o.Links, widgets.Action{ID: "line", Label: kit.Msg("web.transactions.line"), OnClick: func() { p.open(panel{openVerb, lineID}) }})
-		if open.HasTemplates {
-			o.Links = append(o.Links, widgets.Action{ID: "template", Label: kit.Msg("web.transactions.form.template"), OnClick: func() { p.open(panel{openVerb, templatesID}) }})
-		}
+		o.Links = p.newFormLinks(open, func() *validate.TypedForm[entry] { return formModel })
 	}
 	return design.Editor(ctx, o)
+}
+
+func (p *ledger) configureExistingForm(ctx context.Context, o *design.EditorOpts[entry], open transactions.Form, eventID string, removed *rx.Signal[bool]) {
+	save := func(stamp, formStamp kernel.Stamp) func(context.Context, entry) (kernel.Receipt, error) {
+		return func(ctx context.Context, e entry) (kernel.Receipt, error) {
+			return p.area.Edit(ctx, transactions.Edit{Draft: e.draft(eventID), Stamp: stamp, FormStamp: formStamp})
+		}
+	}
+	ref := transactions.Ref{ID: open.ID, Stamp: open.Stamp}
+	o.SaveLabel, o.Saved, o.Save = kit.Msg("web.transactions.form.save"), kit.Msg("web.transactions.did.edit"), save(open.Stamp, open.FormStamp)
+	o.Reload = func(ctx context.Context) (entry, func(context.Context, entry) (kernel.Receipt, error), error) {
+		newest, err := p.area.Form(ctx, open.ID, transactions.Seed{})
+		return entryOf(newest.Draft), save(newest.Stamp, newest.FormStamp), err
+	}
+	o.RemoveLabel, o.Removed = kit.Msg("web.transactions.do.delete"), kit.Lit(design.Plural(ctx, "web.transactions.did.delete", 1))
+	if open.Paired {
+		o.RemoveLabel, o.Removed = kit.Msg("web.transactions.do.deleteTransfer"), kit.Msg("web.transactions.did.deleteTransfer")
+	}
+	o.Remove = func(ctx context.Context) (kernel.Receipt, error) {
+		rec, err := p.area.Remove(ctx, []transactions.Ref{ref})
+		if err == nil {
+			removed.Set(true)
+		}
+		return rec, err
+	}
+	if open.Split {
+		o.Links = append(o.Links, widgets.Action{ID: "edit-split", Label: kit.Msg("web.transactions.form.editSplit"), OnClick: func() {
+			p.open(panel{splitVerb, open.ID})
+		}})
+	}
+	if open.CanTransfer {
+		o.Links = append(o.Links, widgets.Action{ID: "make-transfer", Label: kit.Msg("web.transactions.do.transfer"), OnClick: func() {
+			p.open(panel{transferVerb, open.ID})
+		}})
+	}
+}
+
+func (p *ledger) newFormLinks(open transactions.Form, model func() *validate.TypedForm[entry]) []widgets.Action {
+	var links []widgets.Action
+	if len(open.Accounts) > 1 {
+		links = append(links, widgets.Action{ID: "moved", Label: kit.Msg("web.transactions.form.moved"), OnClick: func() {
+			m := model()
+			cur := entryOf(open.Draft)
+			if m != nil {
+				cur = m.Value(rx.Untracked())
+			}
+			target := movedTransferURL(cur)
+			if m != nil && !cur.hasUncarriedText(open.Draft) {
+				m.Reset()
+			}
+			p.rc.Navigate(target, router.WithReplace())
+		}})
+	}
+	switch { // a payment needs a category
+	case len(open.Spending) == 0 && len(open.Income) == 0:
+		links = append(links, startSet())
+	case len(open.Spending) == 0 || len(open.Income) == 0:
+		links = append(links, widgets.Action{ID: "category", Label: kit.Msg("web.transactions.form.newCategory"), Href: "/categories?open=new"})
+	}
+	links = append(links, widgets.Action{ID: "line", Label: kit.Msg("web.transactions.line"), OnClick: func() { p.open(panel{openVerb, lineID}) }})
+	if open.HasTemplates {
+		links = append(links, widgets.Action{ID: "template", Label: kit.Msg("web.transactions.form.template"), OnClick: func() { p.open(panel{openVerb, templatesID}) }})
+	}
+	return links
+}
+
+func (e entry) hasUncarriedText(initial transactions.Draft) bool {
+	return (e.Payee != "" && e.Payee != initial.Payee) || (e.Note != "" && e.Note != initial.Note)
+}
+
+func movedTransferURL(e entry) string {
+	query := url.Values{"open": {"transfer"}}
+	if e.Amount != nil && e.Amount.IsPositive() {
+		query.Set("amount", money.FormatMinor(e.Amount.Amount, currency.Decimals(e.Amount.Currency)))
+	}
+	if e.AccountID != "" {
+		if e.ComesIn {
+			query.Set("to", e.AccountID)
+		} else {
+			query.Set("account", e.AccountID)
+		}
+	}
+	if !e.Day.IsZero() {
+		query.Set("day", e.Day.Format(time.DateOnly))
+	}
+	return "/accounts?" + query.Encode()
 }
 
 func (p *ledger) fields(ctx context.Context, open transactions.Form, existing bool) func(*validate.TypedForm[entry]) []widgets.FormField[entry] {
 	return func(m *validate.TypedForm[entry]) []widgets.FormField[entry] {
 		here := func(e entry) string { return currencyOf(open.Accounts, e.AccountID) }
 		amount := widgets.Field{Name: "amount", Label: kit.Msg("web.transactions.form.amount"), Required: true}
-		if !open.MatchedOn.IsZero() {
+		switch {
+		case !open.MatchedOn.IsZero() && existing && open.Split:
+			language := design.Tongue(ctx)
+			amount.Help = kit.Fn(func(t *rx.Track) string {
+				language(t)
+				return i18n.T(ctx, "web.transactions.form.matched", i18n.Str("day", design.DaySaid(open.MatchedOn, design.DayFull))) + " " +
+					i18n.T(ctx, "web.transactions.form.splitAmountHelp")
+			})
+		case !open.MatchedOn.IsZero():
 			amount.Help = kit.Msg("web.transactions.form.matched", i18n.Str("day", design.DaySaid(open.MatchedOn, design.DayFull)))
+		case existing && open.Split:
+			amount.Help = kit.Msg("web.transactions.form.splitAmountHelp")
 		}
 		out := []widgets.FormField[entry]{
 			design.AccountAmountInput(m, amount, func(e entry) *money.Money { return e.Amount }, func(e *entry, v *money.Money) { e.Amount = v }, here),

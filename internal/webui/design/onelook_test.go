@@ -157,3 +157,15 @@ func TestOpeningHeadActionsDoNotWaitForTheAnswer(t *testing.T) {
 		}
 	}
 }
+
+func TestMobileScopeChipsStayCompact(t *testing.T) {
+	rendered := strings.ReplaceAll(css.RenderGlobalCSS(layout()), " ", "")
+	for _, want := range []string{
+		`[data-scope]>[data-row="true"]>:has(>button[id$="-remove"]){flex:01auto;inline-size:fit-content;max-inline-size:100%`,
+		`[data-scope]:has(>button[id$="-remove"])>button[id$="-remove"]{flex:00auto`,
+	} {
+		if !strings.Contains(rendered, want) {
+			t.Errorf("layout() CSS missing %s in:\n%s", want, rendered)
+		}
+	}
+}

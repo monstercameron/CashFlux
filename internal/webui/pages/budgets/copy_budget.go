@@ -28,7 +28,7 @@ var budgetCopy = i18n.Catalog{
 		"web.budgets.open.carriedOverMonth":     "Overspent in {month}",
 		"web.budgets.open.carriedOver":          "Overspent before",
 		"web.budgets.open.carriedLeftMonth":     "Left from {month}",
-		"web.budgets.open.carryAssumed":         "Nobody wrote down since when this budget keeps what is left, so only {month} counts.",
+		"web.budgets.open.carryAssumed":         "No carry-over start date is set, so only {month} carries over.",
 		"web.budgets.open.carryChoose":          "Choose start day",
 		"web.budgets.open.carryDay":             "Start carrying over from",
 		"web.budgets.open.carrySave":            "Save start day",
@@ -75,7 +75,8 @@ var budgetCopy = i18n.Catalog{
 		"web.budgets.open.toDos":                "To-dos",
 		"web.budgets.open.edit":                 "Edit",
 		"web.budgets.open.ended":                "You deleted this budget. It stays in the months before.",
-		"web.budgets.open.setUsual":             "Set to your usual ({amount})",
+		"web.budgets.open.moveHere":             "Move money here",
+		"web.budgets.open.setUsual":             "Set to {amount} from {month} on",
 		"web.budgets.open.setUsualDone":         "Budget set to {amount}",
 		"web.budgets.open.ask":                  "Ask the assistant",
 

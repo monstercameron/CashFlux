@@ -255,7 +255,7 @@ func TestAddresses(t *testing.T) {
 		"/transactions?by=amount":                                    {"Most spent first", "Sunday"},
 		"/transactions?view=calendar":                                {"Choose a day to see what is on it"},
 		"/transactions?view=calendar&day=2026-12-22":                 {"Corner Market"},
-		"/transactions?review=waiting":                               {"3 transactions of any date need a look.", "Suggestions we are sure of", "Groceries, because you filed it there 6 times", "One at a time"},
+		"/transactions?review=waiting":                               {"3 transactions across all dates need review.", "Suggestions we are sure of", "Groceries, used here 6 times before", "One at a time"},
 		"/transactions?open=foods":                                   {"You spent $42.10 at Greenleaf Foods today.", "For the party on Saturday", "You usually pay $38 to $55 here."},
 		"/transactions?open=rainy":                                   {"You moved $500 from Everyday Checking to Rainy Day Savings yesterday."},
 		"/transactions?open=nothing-like-it":                         {"This no longer exists"},
@@ -372,7 +372,7 @@ func TestFiledByItself(t *testing.T) {
 		d.CanAccept, d.CanUnfile = d.ByItself, d.ByItself
 	}
 	s := open(t, f, "/transactions?open=foods")
-	s.WaitFor("the record", has(s, "Chosen by", "CashFlux, and nobody has checked it yet"))
+	s.WaitFor("the record", has(s, "Chosen by", "Auto-categorized by CashFlux (unconfirmed)"))
 	// The menu of the record is the last to say More; those of the rows have names of their own.
 	more := slices.DeleteFunc(s.QueryAll("button"), func(el *testkit.TestEl) bool {
 		_, named := el.Attr("aria-label")

@@ -26,8 +26,11 @@ func (p *page) price(ctx context.Context, itemID string) h.Node {
 		return design.Gone(ctx, p.close)
 	}
 	raise := design.Remembered(ctx, "raise", func() *rx.Signal[bool] { return rx.New(false) })
-	o := design.RecordOpts{Answer: rx.Const([]design.Sentence{design.SayCount("web.recurring.price.says", rise.Times,
-		design.Word("name", rise.Name), design.Figure("new", design.AmountText(rise.New), design.Plain), design.Word("old", design.AmountText(rise.Old)))})}
+	o := design.RecordOpts{
+		Answer: rx.Const([]design.Sentence{design.SayCount("web.recurring.price.says", rise.Times,
+			design.Word("name", rise.Name), design.Figure("new", design.AmountText(rise.New), design.Plain), design.Word("old", design.AmountText(rise.Old)))}),
+		Actions: []widgets.Action{{ID: "review-payments", Label: kit.Msg("web.recurring.price.review"), Href: transactionsOf(recurring.Detail{ID: rise.ItemID})}},
+	}
 	if !s.CanEdit {
 		return design.Record(ctx, o)
 	}
@@ -46,10 +49,10 @@ func (p *page) price(ctx context.Context, itemID string) h.Node {
 		}
 		p.do.Run(design.RunOpts{Do: func(ctx context.Context) (kernel.Receipt, error) { return p.area.AcceptPrice(ctx, change) }, Done: kit.Msg("web.recurring.price.used"), Then: done})
 	}}
-	o.Actions = []widgets.Action{{ID: "question", Label: kit.Msg("web.recurring.check.todo"), OnClick: func() {
+	o.Actions = append(o.Actions, widgets.Action{ID: "question", Label: kit.Msg("web.recurring.check.todo"), OnClick: func() {
 		p.do.Run(design.RunOpts{Do: func(ctx context.Context) (kernel.Receipt, error) {
 			return p.area.QuestionPrice(ctx, recurring.PriceQuestion{TaskID: taskID, ID: itemID, OldPrice: rise.Old})
 		}, Done: kit.Msg("web.recurring.price.asked"), Then: done})
-	}}}
+	}})
 	return design.Record(ctx, o)
 }

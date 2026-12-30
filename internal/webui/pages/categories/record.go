@@ -25,10 +25,10 @@ func (p *page) category(ctx context.Context) h.Node {
 	open := p.follow(ctx)
 	now := func(t *rx.Track) categories.Details { return open(t).details }
 	// The buttons are drawn again only when others are needed, so that the focus stays on them.
-	type offer struct{ canEdit, budget bool }
+	type offer struct{ canEdit, budget, used bool }
 	return h.Key(func(t *rx.Track) offer {
 		d := now(t)
-		return offer{canEdit: d.CanEdit, budget: d.Kind == categories.Spending && !d.Budgeted}
+		return offer{canEdit: d.CanEdit, budget: d.Kind == categories.Spending && !d.Budgeted, used: d.Used}
 	}, func(ctx context.Context, can offer) h.Node {
 		d := now(rx.Untracked())
 		o := design.RecordOpts{

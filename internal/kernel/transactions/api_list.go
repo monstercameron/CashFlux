@@ -325,6 +325,8 @@ type Row struct {
 	CanUnfile bool
 	// CanEndTransfer reports that EndTransfer turns this row back into a payment.
 	CanEndTransfer bool
+	// CanTransfer reports that MakeTransfer and Counterparts accept this row.
+	CanTransfer bool
 	// CanMakeTemplate reports that SaveTemplate accepts this row.
 	CanMakeTemplate bool
 	// Balance is what the account held after it, with Page.Balances; nil when it is not known.

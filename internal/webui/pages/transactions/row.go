@@ -413,7 +413,7 @@ func txnRowMenu(row transactions.Row) []widgets.MenuEntry {
 	}
 	normal := row.Flow != transactions.Moved && row.Flow != transactions.Correction
 	canSplit := normal && row.CanCategorize
-	canTransfer := normal && row.CanCategorize
+	canTransfer := normal && row.CanTransfer
 	canLeave := normal
 	pairedTransfer := row.Flow == transactions.Moved && row.Mark != transactions.MarkUnpaired
 	return txnMenuTable[txnMenuKey{word, canSplit, canTransfer, canLeave, canLeave && row.LeftOut, row.CanAccept, pairedTransfer}]

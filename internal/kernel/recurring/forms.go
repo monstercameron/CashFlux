@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/cancelwatch"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -60,15 +61,37 @@ func (s service) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
 	})
 }
 
-// create adds an item. Somebody who tracks what they had cancelled has it again.
+// create adds an item. Only legacy name-based cancellations are cleared; item-scoped
+// cancellations stay attached to their older schedule. Clearing a legacy cancellation pauses any
+// other live schedule with the same name so adding a replacement never resurrects it silently.
 func create(tx *kernel.Tx, item domain.Recurring) error {
-	record, ok, err := named(tx, kernel.Cancellations, item.Label, cancelled)
+	records, err := kernel.List(tx, kernel.Cancellations)
 	if err != nil {
 		return err
 	}
-	if ok {
-		if _, err := kernel.Delete(tx, kernel.Cancellations, record.ID); err != nil {
+	clearedLegacy := false
+	for _, c := range records {
+		if c.ItemID != "" || !cancelwatch.SameName(c.SubName, item.Label) {
+			continue
+		}
+		if _, err := kernel.Delete(tx, kernel.Cancellations, c.ID); err != nil {
 			return err
+		}
+		clearedLegacy = true
+	}
+	if clearedLegacy {
+		items, err := kernel.List(tx, kernel.Recurring)
+		if err != nil {
+			return err
+		}
+		for _, other := range items {
+			if other.ID == item.ID || !other.RemovedOn.IsZero() || other.Paused || !cancelwatch.SameName(other.Label, item.Label) {
+				continue
+			}
+			other.Paused = true
+			if err := kernel.Put(tx, kernel.Recurring, other); err != nil {
+				return err
+			}
 		}
 	}
 	return kernel.Create(tx, kernel.Recurring, item)

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/billmatch"
+	"github.com/monstercameron/CashFlux/internal/cancelwatch"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -134,14 +135,49 @@ func (s service) Cancel(ctx context.Context, names ...string) (kernel.Receipt, e
 	})
 }
 
-func (s service) Uncancel(ctx context.Context, name string) (kernel.Receipt, error) {
-	return s.do(ctx, "uncancel", func(tx *kernel.Tx) error {
-		record, ok, err := named(tx, kernel.Cancellations, name, cancelled)
-		if err != nil || !ok {
+func (s service) CancelItem(ctx context.Context, id string) (kernel.Receipt, error) {
+	return s.do(ctx, "cancelItem", func(tx *kernel.Tx) error {
+		item, err := requireLive(tx, id)
+		if err != nil {
 			return err
 		}
-		_, err = kernel.Delete(tx, kernel.Cancellations, record.ID)
-		return err
+		clean := plainname.Clean(strings.TrimSpace(item.Label))
+		return kernel.Put(tx, kernel.Cancellations, domain.SubscriptionCancellation{
+			ID: "cancelled:item:" + id, ItemID: id, SubName: clean, CancelledOn: tx.Now(),
+		})
+	})
+}
+
+func (s service) Uncancel(ctx context.Context, nameOrID string) (kernel.Receipt, error) {
+	return s.do(ctx, "uncancel", func(tx *kernel.Tx) error {
+		trimmed := strings.TrimSpace(nameOrID)
+		if !kernel.Seen(plainname.Clean(trimmed)) {
+			return problem("name", ProblemName)
+		}
+		records, err := kernel.List(tx, kernel.Cancellations)
+		if err != nil {
+			return err
+		}
+		deleted := false
+		for _, c := range records {
+			if c.ItemID != "" && c.ItemID == trimmed {
+				if _, err := kernel.Delete(tx, kernel.Cancellations, c.ID); err != nil {
+					return err
+				}
+				deleted = true
+			}
+		}
+		if deleted {
+			return nil
+		}
+		for _, c := range records {
+			if cancelwatch.SameName(c.SubName, nameOrID) {
+				if _, err := kernel.Delete(tx, kernel.Cancellations, c.ID); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
 	})
 }
 

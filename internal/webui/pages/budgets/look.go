@@ -109,6 +109,13 @@ func (p *plan) period() design.PeriodOpts {
 // view is what the address asks the kernel for.
 func (p *plan) view(t *rx.Track) budgets.View {
 	days := design.PeriodDays(p.rc, p.period())(t)
+	if p.rc.Query(t, viewKey) == yearView && p.rc.Query(t, "month") == "" {
+		year := design.PeriodDays(p.rc, p.years())(t).From.Year()
+		if year != p.today(t).Year() {
+			from := time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC)
+			days = design.Days{From: from, To: from.AddDate(0, 1, -1)}
+		}
+	}
 	return budgets.View{From: days.From, To: days.To, MemberID: p.rc.Query(t, design.MemberKey)}
 }
 
