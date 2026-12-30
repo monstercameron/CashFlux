@@ -13,10 +13,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/GoWebFrameWerks/app"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
 	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -730,17 +732,77 @@ func TestLoanDetailsCapitalizesToday(t *testing.T) {
 }
 
 func TestLoanDetailsFollowsLiveLanguageSwitch(t *testing.T) {
-	t.Cleanup(func() { design.SetLanguage("en") })
-	s := open(t, page.Example(), "&account=car&details=car")
-	says(t, s, "Last confirmed", "Interest per year")
-	// Switch language signal while details drawer stays mounted (same bundle falls back to EN keys,
-	// so verify the reactive re-render ran without crashing or leaving stale state).
-	design.SetLanguage("es")
-	s.Flush()
-	says(t, s, "Last confirmed", "Interest per year")
+	prevLang := design.Language()
+	t.Cleanup(func() { design.SetLanguage(prevLang) })
+
+	esTexts, err := language.Read("es")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle := design.Bundle(page.Copy)
+	bundle.AddCatalog("es", esTexts.Catalog())
+
+	commits := design.NewCommits()
+	started := rx.New(false)
+	var capturedCtx context.Context
+	rt := &design.Runtime{Commits: commits.Version()}
+	window := observers.NewMocks()
+	window.SetMediaQuery(ds.BelowMD, false)
+	area := page.Example()
+
+	mux := router.New()
+	mux.Layout(func(ctx context.Context, _ *router.Context, outlet h.Node) h.Node {
+		capturedCtx = ctx
+		return h.Div(h.If(started.Get, func(ctx context.Context) h.Node { return outlet }), h.Div(h.ID("modal-root")))
+	}, func(mux *router.Mux) {
+		mux.Handle("/debt", func(ctx context.Context, rc *router.Context) h.Node {
+			return page.View(observers.WithMocks(ctx, window), rc, area)
+		})
+	})
+
 	design.SetLanguage("en")
-	s.Flush()
-	says(t, s, "Last confirmed", "Interest per year")
+	ui := app.New(mux,
+		app.WithI18n(i18n.Config{DefaultLocale: "en", Supported: []string{"en", "es"}, Bundle: bundle}),
+		app.WithSetup(func(ctx context.Context) context.Context { return design.Provide(ctx, rt) }),
+	)
+	env := testkit.New(t, testkit.WithApp(ui))
+	env.SetReducedMotion(true)
+	dom := env.HydrateSSR("/debt?view=loans&account=car&details=car")
+	started.Set(true)
+
+	waitFor := func(want string) string {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			dom.Flush()
+			txt := webuitest.PlainText(dom.Text())
+			if strings.Contains(txt, want) {
+				return txt
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		dom.Flush()
+		return webuitest.PlainText(dom.Text())
+	}
+
+	if got := waitFor("Last confirmed"); !strings.Contains(got, "Interest per year") {
+		t.Fatalf("expected English loan details before switch, got: %s", got)
+	}
+
+	switchTo := func(lang string) {
+		design.SetLanguage(lang)
+		i18n.SetLocale(capturedCtx, lang)
+		commits.Version().Update(func(n uint64) uint64 { return n + 1 })
+	}
+
+	switchTo("es")
+	if got := waitFor("Última confirmación"); !strings.Contains(got, "Interés al año") {
+		t.Errorf("loan details stayed in English after live switch to es: %q", got)
+	}
+	switchTo("en")
+	if got := waitFor("Last confirmed"); !strings.Contains(got, "Interest per year") {
+		t.Errorf("loan details did not return to English after live switch to en: %q", got)
+	}
 }
 
 func TestFutureStartingLoanNotPaidOff(t *testing.T) {
