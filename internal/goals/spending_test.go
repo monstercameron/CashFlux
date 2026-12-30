@@ -13,6 +13,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -127,9 +128,22 @@ func TestACorrectedPurchase(t *testing.T) {
 	h.change(TransactionChange{Before: &food, After: &dearer})
 	h.wants("back again", 35000)
 	noted := dearer
-	noted.Note, noted.Date = "receipt", dearer.Date.AddDate(0, 0, 3)
+	noted.Note = "receipt"
 	if out, err := ApplySpending(h.goals, []TransactionChange{{Before: &dearer, After: &noted}}, everyAccount, spendingRates); err != nil || out.Goals != nil {
-		t.Errorf("a new note and day changed %v, %v", out.Goals, err)
+		t.Errorf("a new note changed %v, %v", out.Goals, err)
+	}
+	// Changing the day of a settled purchase updates its move history without changing the balance.
+	movedDay := dearer
+	movedDay.Date = dearer.Date.AddDate(0, 0, 3)
+	outMoved, err := ApplySpending(h.goals, []TransactionChange{{Before: &dearer, After: &movedDay}}, everyAccount, spendingRates)
+	if err != nil || len(outMoved.Goals) != 1 || outMoved.Goals[0].CurrentAmount != h.goals[0].CurrentAmount {
+		t.Errorf("a new day changed balance unexpectedly: %+v, %v", outMoved.Goals, err)
+	} else {
+		for _, m := range outMoved.Goals[0].Moves {
+			if m.TransactionID == dearer.ID && !m.Day.Equal(movedDay.Date) {
+				t.Errorf("move day = %v, want %v", m.Day, movedDay.Date)
+			}
+		}
 	}
 	refund := dearer
 	refund.Amount = money.New(15000, "USD")
@@ -449,4 +463,139 @@ func TestRefundsMatchTheProvedModel(t *testing.T) {
 			t.Fatalf("%v: the refund is gone, and the fund still has %v", f, left)
 		}
 	}
+}
+
+func TestEditSinkingFundPurchaseDateAcrossMonth(t *testing.T) {
+	mar15 := time.Date(2026, 3, 15, 0, 0, 0, 0, time.UTC)
+	mar10 := time.Date(2026, 3, 10, 0, 0, 0, 0, time.UTC)
+	feb20 := time.Date(2026, 2, 20, 0, 0, 0, 0, time.UTC)
+	feb01 := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+	may31 := time.Date(2026, 5, 31, 0, 0, 0, 0, time.UTC)
+	rates := currency.Rates{Base: "USD"}
+	newFund := func() domain.Goal {
+		return domain.Goal{
+			ID: "g-rep", Name: "Car Repairs", Kind: domain.GoalKindFinancial,
+			TargetAmount: money.New(1000_00, "USD"), TargetDate: may31,
+			IsSinkingFund: true, CategoryID: "rep",
+			Allocations:   []domain.GoalAllocation{{AccountID: "chk", Amount: money.New(800_00, "USD")}},
+			Contributions: []domain.GoalContribution{{ID: "init", AccountID: "chk", At: feb01, Amount: money.New(800_00, "USD")}},
+			CreatedAt:     feb01,
+		}
+	}
+	apply := func(goals []domain.Goal, ch TransactionChange) []domain.Goal {
+		t.Helper()
+		before := slices.Clone(goals)
+		out, err := Funds{Goals: goals, Account: everyAccount, Rates: rates, Today: mar15}.Apply([]TransactionChange{ch})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(before, goals) {
+			t.Fatal("input goals slice was mutated")
+		}
+		if len(out.Goals) == 0 {
+			return goals
+		}
+		return out.Goals
+	}
+	planOf := func(g domain.Goal) goalplan.Goal {
+		t.Helper()
+		gp, err := goalplan.Of(g, rates, mar15)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return gp
+	}
+
+	t.Run("moving past purchase across month boundary updates Moves and monthly ask", func(t *testing.T) {
+		gs := []domain.Goal{newFund()}
+		txMar := &domain.Transaction{ID: "tx1", AccountID: "chk", CategoryID: "rep", Date: mar10, Amount: money.New(-200_00, "USD"), Payee: "Garage"}
+		gs = apply(gs, TransactionChange{After: txMar})
+		if gp := planOf(gs[0]); gp.Have.Amount != 600_00 || gp.Part == nil || gp.Part.Amount != 66_67 || gp.Later == nil || gp.Later.Amount != 166_67 || gp.Used.Amount != 200_00 {
+			t.Fatalf("after Mar 10 purchase: Have=%s Part=%v Later=%v Used=%s", gp.Have, gp.Part, gp.Later, gp.Used)
+		}
+
+		// Correct date from Mar 10 to Feb 20 (both <= today).
+		txFeb := *txMar
+		txFeb.Date = feb20
+		gs = apply(gs, TransactionChange{Before: txMar, After: &txFeb})
+		gp := planOf(gs[0])
+		if gp.Have.Amount != 600_00 || gp.Part == nil || gp.Part.Amount != 133_34 || gp.Later != nil || !gp.Used.IsZero() {
+			t.Fatalf("after moving tx1 to Feb 20: Have=%s Part=%v Later=%v Used=%s (want $600, $133.34, nil, $0)",
+				gp.Have, gp.Part, gp.Later, gp.Used)
+		}
+		if len(gs[0].Moves) != 1 || gs[0].Moves[0].Kind != domain.GoalMoveSpent || !gs[0].Moves[0].Day.Equal(feb20) {
+			t.Fatalf("Moves after moving to Feb 20 = %+v, want 1 GoalMoveSpent on 2026-02-20", gs[0].Moves)
+		}
+
+		// Note-only edit changes nothing.
+		txNoted := txFeb
+		txNoted.Note = "brake pads"
+		out, err := Funds{Goals: gs, Account: everyAccount, Rates: rates, Today: mar15}.Apply([]TransactionChange{{Before: &txFeb, After: &txNoted}})
+		if err != nil || len(out.Goals) != 0 {
+			t.Fatalf("note-only edit changed goals: %+v, err=%v", out.Goals, err)
+		}
+
+		// Move back from Feb 20 to Mar 10.
+		gs = apply(gs, TransactionChange{Before: &txFeb, After: txMar})
+		gp = planOf(gs[0])
+		if gp.Have.Amount != 600_00 || gp.Part == nil || gp.Part.Amount != 66_67 || gp.Later == nil || gp.Later.Amount != 166_67 || gp.Used.Amount != 200_00 {
+			t.Fatalf("after moving tx1 back to Mar 10: Have=%s Part=%v Later=%v Used=%s", gp.Have, gp.Part, gp.Later, gp.Used)
+		}
+		if len(gs[0].Moves) != 1 || !gs[0].Moves[0].Day.Equal(mar10) {
+			t.Fatalf("Moves after moving back to Mar 10 = %+v, want 1 move on 2026-03-10", gs[0].Moves)
+		}
+	})
+
+	t.Run("amount edit then date move keeps prior spent and back moves in step", func(t *testing.T) {
+		gs := []domain.Goal{newFund()}
+		tx100 := &domain.Transaction{ID: "tx1", AccountID: "chk", CategoryID: "rep", Date: mar10, Amount: money.New(-100_00, "USD"), Payee: "Garage"}
+		gs = apply(gs, TransactionChange{After: tx100})
+		tx200 := *tx100
+		tx200.Amount = money.New(-200_00, "USD")
+		gs = apply(gs, TransactionChange{Before: tx100, After: &tx200})
+		txFeb := tx200
+		txFeb.Date = feb20
+		gs = apply(gs, TransactionChange{Before: &tx200, After: &txFeb})
+
+		gp := planOf(gs[0])
+		if gp.Have.Amount != 600_00 || gp.Part == nil || gp.Part.Amount != 133_34 || gp.Later != nil || !gp.Used.IsZero() {
+			t.Fatalf("after amount edit + date move: Have=%s Part=%v Later=%v Used=%s", gp.Have, gp.Part, gp.Later, gp.Used)
+		}
+		for _, m := range gs[0].Moves {
+			if !m.Day.Equal(feb20) {
+				t.Fatalf("expected all moves on 2026-02-20, got %+v", gs[0].Moves)
+			}
+		}
+	})
+
+	t.Run("same-day linked refund stays on its own day when purchase moves earlier", func(t *testing.T) {
+		gs := []domain.Goal{newFund()}
+		txMar := &domain.Transaction{ID: "tx1", AccountID: "chk", CategoryID: "rep", Date: mar10, Amount: money.New(-200_00, "USD"), Payee: "Garage"}
+		ref := domain.Transaction{ID: "r1", AccountID: "chk", Date: mar10, Amount: money.New(50_00, "USD")}
+		refunds := Refunds{
+			Transactions: []domain.Transaction{*txMar, ref},
+			Links:        []domain.TxnLink{{ID: "l1", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"tx1", "r1"}}},
+		}
+		gs = apply(gs, TransactionChange{After: txMar, RefundsAfter: refunds})
+
+		txFeb := *txMar
+		txFeb.Date = feb20
+		refundsAfter := Refunds{
+			Transactions: []domain.Transaction{txFeb, ref},
+			Links:        refunds.Links,
+		}
+		gs = apply(gs, TransactionChange{Before: txMar, After: &txFeb, RefundsBefore: refunds, RefundsAfter: refundsAfter})
+
+		var spentDay, backDay time.Time
+		for _, m := range gs[0].Moves {
+			if m.Kind == domain.GoalMoveSpent {
+				spentDay = m.Day
+			} else if m.Kind == domain.GoalMoveBack {
+				backDay = m.Day
+			}
+		}
+		if !spentDay.Equal(feb20) || !backDay.Equal(mar10) {
+			t.Fatalf("Moves = %+v, want GoalMoveSpent on 2026-02-20 and GoalMoveBack on 2026-03-10", gs[0].Moves)
+		}
+	})
 }

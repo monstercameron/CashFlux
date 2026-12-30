@@ -365,8 +365,55 @@ func (s *spender) basisMatchesBefore(before *domain.Transaction, g domain.Goal, 
 	return false, nil
 }
 
+// redateMoves moves a settled purchase's history entries from beforeDay to afterDay when only its
+// calendar day changed, keeping linked refund returns on their own days.
+func (s *spender) redateMoves(id string, beforeDay, afterDay time.Time) {
+	type returnKey struct {
+		account  string
+		currency string
+		amount   int64
+	}
+	for i := range s.goals {
+		g := &s.goals[i]
+		returned := map[returnKey]int{}
+		for _, e := range g.Spent {
+			if e.TransactionID != id || e.Pending {
+				continue
+			}
+			for _, r := range e.Returned {
+				if dateutil.CalendarDayUTC(r.Day).Equal(beforeDay) {
+					returned[returnKey{e.AccountID, r.Amount.Currency, r.Amount.Amount}]++
+				}
+			}
+		}
+		var movesCopy []domain.GoalMove
+		for j := len(g.Moves) - 1; j >= 0; j-- {
+			m := g.Moves[j]
+			if m.TransactionID != id || !dateutil.CalendarDayUTC(m.Day).Equal(beforeDay) {
+				continue
+			}
+			if m.Kind == domain.GoalMoveBack {
+				key := returnKey{m.AccountID, m.Amount.Currency, m.Amount.Amount}
+				if returned[key] > 0 {
+					returned[key]--
+					continue
+				}
+			}
+			if movesCopy == nil {
+				movesCopy = slices.Clone(g.Moves)
+			}
+			movesCopy[j].Day = afterDay
+		}
+		if movesCopy != nil {
+			g.Moves = movesCopy
+			s.changed[i] = true
+		}
+	}
+}
+
 // sameSpending reports whether a change leaves what a transaction takes from funds as it was, such
-// as a new note, a category merge, or a date change that does not cross today or move a pending purchase.
+// as a new note, a category merge, or a settled purchase's date change (whose Moves are re-dated
+// in place without re-drawing funds).
 func (s *spender) sameSpending(change TransactionChange) (bool, error) {
 	before, after := change.Before, change.After
 	if before == nil || after == nil || before.ID != after.ID {
@@ -375,9 +422,11 @@ func (s *spender) sameSpending(change TransactionChange) (bool, error) {
 	if before.AccountID != after.AccountID || before.GoalID != after.GoalID {
 		return false, nil
 	}
-	beforeFuture := s.ahead(dateutil.CalendarDayUTC(before.Date))
-	afterFuture := s.ahead(dateutil.CalendarDayUTC(after.Date))
-	dayChanged := beforeFuture != afterFuture || (afterFuture && !dateutil.CalendarDayUTC(before.Date).Equal(dateutil.CalendarDayUTC(after.Date)))
+	beforeDay := dateutil.CalendarDayUTC(before.Date)
+	afterDay := dateutil.CalendarDayUTC(after.Date)
+	beforeFuture, afterFuture := s.ahead(beforeDay), s.ahead(afterDay)
+	dayChanged := beforeFuture != afterFuture || (afterFuture && !beforeDay.Equal(afterDay))
+	redate := !beforeFuture && !afterFuture && !beforeDay.Equal(afterDay)
 	same := func(from *domain.Transaction, was, is string) (bool, error) {
 		x, errX := spent(from, was)
 		y, errY := spent(after, is)
@@ -405,6 +454,9 @@ func (s *spender) sameSpending(change TransactionChange) (bool, error) {
 		return true, nil
 	}
 	if all, err := sameAll(before); err != nil || all {
+		if all && redate {
+			s.redateMoves(before.ID, beforeDay, afterDay)
+		}
 		return all, err
 	}
 	// Future purchases have not moved any money yet; let Apply re-point their Pending marks so
@@ -413,6 +465,9 @@ func (s *spender) sameSpending(change TransactionChange) (bool, error) {
 		if all, err := sameAll(s.afterMerge(before)); err != nil {
 			return false, err
 		} else if all {
+			if redate {
+				s.redateMoves(before.ID, beforeDay, afterDay)
+			}
 			return true, s.rebaseMerged(before, after)
 		}
 	}
@@ -434,6 +489,9 @@ func (s *spender) sameSpending(change TransactionChange) (bool, error) {
 		if equal, err := same(before, was, is); err != nil || !equal {
 			return false, err
 		}
+	}
+	if redate {
+		s.redateMoves(before.ID, beforeDay, afterDay)
 	}
 	return true, nil
 }
