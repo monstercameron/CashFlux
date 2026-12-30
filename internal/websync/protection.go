@@ -66,7 +66,7 @@ func (s *Sync) protection(st persistedState) settings.SyncProtection {
 		problem = settings.PassphraseProblem(st.Code)
 	}
 	switch {
-	case st.Reseal && own == "":
+	case st.Reseal && own == "" && !s.isOwn(st.Code):
 		return settings.ProtectionWaits
 	case problem != "":
 		return settings.ProtectionShort
@@ -133,7 +133,7 @@ func (s *Sync) PasscodeChanges(_ context.Context, old string) error {
 
 // LockGoes stops sync for every household, because nothing leaves a device without a passcode.
 func (s *Sync) LockGoes(ctx context.Context) error {
-	if err := s.StopSync(ctx); err != nil || !s.o.AllowUpload {
+	if err := s.stopSyncLocal(ctx); err != nil || !s.o.AllowUpload {
 		return err
 	}
 	s.takeTurn()

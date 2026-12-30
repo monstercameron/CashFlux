@@ -1530,6 +1530,10 @@ func (s *Sync) StopSync(ctx context.Context) error {
 	if err := s.requireEdit(); err != nil {
 		return err
 	}
+	return s.stopSyncLocal(ctx)
+}
+
+func (s *Sync) stopSyncLocal(ctx context.Context) error {
 	s.takeTurn()
 	defer s.turn.Unlock()
 	_ = s.syncBook()
