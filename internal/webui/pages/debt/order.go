@@ -25,7 +25,7 @@ func (p *plan) order(ctx context.Context, page rx.Getter[debt.Page]) h.Node {
 		return nil, ""
 	}
 	return design.Panel(ctx, widgets.PanelOpts{
-		Common: kit.Common{ID: "orders"}, Title: kit.Msg("web.debt.order"), HeadingLevel: 2,
+		Common: kit.Common{ID: "orders", Attrs: []h.Item{h.Data("screen", "")}}, Title: kit.Msg("web.debt.order"), HeadingLevel: 2,
 		Body: func(ctx context.Context) h.Node {
 			by := rx.New("")
 			rx.WatchSync(ctx, func(t *rx.Track) { _, chosen := orders(t); by.Set(string(chosen)) })

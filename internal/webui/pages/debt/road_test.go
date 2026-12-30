@@ -149,6 +149,7 @@ func TestDebtPrintHidesInteractiveControls(t *testing.T) {
 	for name, selector := range map[string]string{
 		"another amount input": `[data-screen] input#amount`,
 		"allocate link":        `[data-screen] a[href="/allocate"]`,
+		"order panel":          `#orders[data-screen]`,
 		"order radio group":    `[data-screen] [role="radiogroup"]`,
 		"slider input":         `[data-showpiece="road"] input[type="range"]`,
 	} {
