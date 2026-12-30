@@ -467,12 +467,12 @@ func TestHostileLookFileRejectedAndDamagedLookClamped(t *testing.T) {
 	ctx := t.Context()
 	damaged := ": " + settings.ProblemDamaged
 	for name, raw := range map[string]string{
-		"version zero":      `{"cashfluxLook":0,"look":{"scale":100}}`,
-		"negative version":  `{"cashfluxLook":-1,"look":{"scale":100}}`,
-		"huge scale":        `{"cashfluxLook":1,"look":{"scale":999999}}`,
-		"tiny scale":        `{"cashfluxLook":1,"look":{"scale":1}}`,
-		"black on black":    `{"cashfluxLook":1,"look":{"scale":100,"own":{"light":{"page":"#000000","panel":"#000000","text":"#000000","quiet":"#000000","moneyIn":"#000000","wrong":"#000000"},"dark":{"page":"#000000","panel":"#000000","text":"#000000","quiet":"#000000","moneyIn":"#000000","wrong":"#000000"}}}}`,
-		"faint accent":      `{"cashfluxLook":1,"look":{"scale":100,"accent":"#ffff00"}}`,
+		"version zero":     `{"cashfluxLook":0,"look":{"scale":100}}`,
+		"negative version": `{"cashfluxLook":-1,"look":{"scale":100}}`,
+		"huge scale":       `{"cashfluxLook":1,"look":{"scale":999999}}`,
+		"tiny scale":       `{"cashfluxLook":1,"look":{"scale":1}}`,
+		"black on black":   `{"cashfluxLook":1,"look":{"scale":100,"own":{"light":{"page":"#000000","panel":"#000000","text":"#000000","quiet":"#000000","moneyIn":"#000000","wrong":"#000000"},"dark":{"page":"#000000","panel":"#000000","text":"#000000","quiet":"#000000","moneyIn":"#000000","wrong":"#000000"}}}}`,
+		"faint accent":     `{"cashfluxLook":1,"look":{"scale":100,"accent":"#ffff00"}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := f.Read(ctx, "look.json", []byte(raw), "")

@@ -125,7 +125,9 @@ func (s service) RemoveOldWebKey(ctx context.Context) error {
 // settings, so a viewer can still take a backup without mutating the shared dataset.
 func (s service) Handed(ctx context.Context, fileID string) error {
 	if !s.canEdit() {
-		if local, ok := s.Host.(interface{ HandedLocal(context.Context, string) error }); ok {
+		if local, ok := s.Host.(interface {
+			HandedLocal(context.Context, string) error
+		}); ok {
 			return local.HandedLocal(ctx, fileID)
 		}
 		return nil

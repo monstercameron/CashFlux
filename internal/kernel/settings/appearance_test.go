@@ -229,14 +229,14 @@ func TestHostileLookFileRejectedAndDamagedLookClamped(t *testing.T) {
 	f, api, _ := household(t)
 	none := func(string) string { return "" }
 	for name, raw := range map[string]string{
-		"huge scale":    `{"scale":999999}`,
-		"tiny scale":    `{"scale":1}`,
-		"scale below 90": `{"scale":89}`,
+		"huge scale":      `{"scale":999999}`,
+		"tiny scale":      `{"scale":1}`,
+		"scale below 90":  `{"scale":89}`,
 		"scale above 200": `{"scale":201}`,
-		"black on black": `{"scale":100,"own":{"light":{"page":"#000000","panel":"#000000","text":"#000000","quiet":"#000000","moneyIn":"#000000","wrong":"#000000"},"dark":{"page":"#000000","panel":"#000000","text":"#000000","quiet":"#000000","moneyIn":"#000000","wrong":"#000000"}}}`,
-		"white on white": `{"scale":100,"own":{"light":{"page":"#ffffff","panel":"#ffffff","text":"#ffffff","quiet":"#ffffff","moneyIn":"#ffffff","wrong":"#ffffff"},"dark":{"page":"#000000","panel":"#111111","text":"#ffffff","quiet":"#bbbbbb","moneyIn":"#90ee90","wrong":"#ffa0a0"}}}`,
-		"faint accent":   `{"scale":100,"accent":"#ffff00"}`,
-		"bad accent":     `{"scale":100,"accent":"not-a-color"}`,
+		"black on black":  `{"scale":100,"own":{"light":{"page":"#000000","panel":"#000000","text":"#000000","quiet":"#000000","moneyIn":"#000000","wrong":"#000000"},"dark":{"page":"#000000","panel":"#000000","text":"#000000","quiet":"#000000","moneyIn":"#000000","wrong":"#000000"}}}`,
+		"white on white":  `{"scale":100,"own":{"light":{"page":"#ffffff","panel":"#ffffff","text":"#ffffff","quiet":"#ffffff","moneyIn":"#ffffff","wrong":"#ffffff"},"dark":{"page":"#000000","panel":"#111111","text":"#ffffff","quiet":"#bbbbbb","moneyIn":"#90ee90","wrong":"#ffa0a0"}}}`,
+		"faint accent":    `{"scale":100,"accent":"#ffff00"}`,
+		"bad accent":      `{"scale":100,"accent":"not-a-color"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := settings.LookFromFile(raw, "", none); err == nil {
