@@ -51,11 +51,7 @@ type budgetForm struct {
 }
 
 func (p *plan) form(ctx context.Context, open record) budgetForm {
-	if p.seenCategories != nil {
-		for _, c := range open.choices.Categories {
-			p.seenCategories[c.ID] = true
-		}
-	}
+	p.rememberCategories(open.choices.Categories)
 	return budgetForm{Choices: open.choices, plan: p, asked: open.asked, method: p.data.Peek().Method, from: design.Day(ctx, cmp.Or(open.why.Form.CountsFrom, open.day), p.today(rx.Untracked()))}
 }
 
@@ -77,7 +73,7 @@ func (f budgetForm) filledIn(d draft) budgets.Draft {
 	out.CategoryIDs, out.NewCategory = nil, ""
 	if id := f.category(d); id != "" {
 		out.CategoryIDs = append(out.CategoryIDs, id)
-	} else if text := strings.TrimSpace(d.Main); text != "" && f.plan != nil && f.plan.seenCategories[text] {
+	} else if text := strings.TrimSpace(d.Main); text != "" && f.plan.sawCategory(text) {
 		// Never turn a deleted category's ID into a new category named after that ID.
 		out.CategoryIDs = append(out.CategoryIDs, text)
 	} else {
@@ -150,7 +146,7 @@ func (p *plan) adding(ctx context.Context, open record) h.Node {
 				}
 			})
 			d := m.Peek()
-			if text := strings.TrimSpace(d.Main); text != "" && f.plan != nil && f.plan.seenCategories[text] &&
+			if text := strings.TrimSpace(d.Main); text != "" && f.plan.sawCategory(text) &&
 				!slices.ContainsFunc(f.Categories, func(c budgets.CategoryChoice) bool { return c.ID == text }) {
 				d.Main = ""
 				m.Store().Set(d)

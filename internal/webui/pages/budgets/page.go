@@ -11,6 +11,7 @@ package budgets
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -42,8 +43,30 @@ type plan struct {
 	// planFrom is the address before Plan <next month> changed ?month=.
 	planFrom string
 	// seenCategories remembers category IDs offered in forms so a deleted ID never becomes a new category name.
+	// Guarded by seenMu because form rendering updates it while usualHintField reads it in a background fetch.
+	seenMu         sync.RWMutex
 	seenCategories map[string]bool
 	wide           rx.Getter[bool]
+}
+
+func (p *plan) rememberCategories(cats []budgets.CategoryChoice) {
+	p.seenMu.Lock()
+	defer p.seenMu.Unlock()
+	if p.seenCategories == nil {
+		return
+	}
+	for _, c := range cats {
+		p.seenCategories[c.ID] = true
+	}
+}
+
+func (p *plan) sawCategory(id string) bool {
+	if p == nil {
+		return false
+	}
+	p.seenMu.RLock()
+	defer p.seenMu.RUnlock()
+	return p.seenCategories[id]
 }
 
 // Page returns the page on the budgets area.
