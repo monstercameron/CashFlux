@@ -34,8 +34,10 @@ type Household interface {
 var ErrUnsaved = errors.New("keep: there are changes that no copy has")
 
 // Waits. A save starts when nothing has changed for a moment, and in any case after longest.
+// pause clears the closing drawer transition (--fw-duration-slow, 240 ms) and post-commit query
+// repaint before single-threaded WASM storage encryption runs.
 const (
-	pause    = 300 * time.Millisecond
+	pause    = 600 * time.Millisecond
 	longest  = 2 * time.Second
 	firstTry = 2 * time.Second
 	lastTry  = time.Minute
