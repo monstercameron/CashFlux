@@ -818,3 +818,48 @@ func TestLockoutSurvivesClockRollbackAndUnwritableTries(t *testing.T) {
 		ok(t, w.Unlock(ctx, first))
 	})
 }
+
+func TestAutoLockDoesNotStretchOnClockRollback(t *testing.T) {
+	ctx := t.Context()
+
+	t.Run("look clamps seen on rollback", func(t *testing.T) {
+		s := empty()
+		w := start(t, s)
+		ok(t, w.set("", first))
+		ok(t, w.SetLockMinutes(ctx, 5, ""))
+
+		// Roll clock backward 2 hours (e.g. NTP or DST fall-back).
+		w.now = w.now.Add(-2 * time.Hour)
+		ok(t, w.Look(ctx))
+		left, okLeft := w.Left()
+		if !okLeft || left != 5*time.Minute {
+			t.Fatalf("after 2h rollback: left=%v ok=%v, want 5m true", left, okLeft)
+		}
+
+		// Advancing 5 minutes with no activity locks immediately.
+		w.now = w.now.Add(5 * time.Minute)
+		ok(t, w.Look(ctx))
+		if !w.Locked() {
+			t.Fatal("expected auto-lock after 5m idle following clock rollback")
+		}
+	})
+
+	t.Run("left clamps seen on rollback", func(t *testing.T) {
+		s := empty()
+		w := start(t, s)
+		ok(t, w.set("", first))
+		ok(t, w.SetLockMinutes(ctx, 5, ""))
+
+		w.now = w.now.Add(-2 * time.Hour)
+		left, okLeft := w.Left()
+		if !okLeft || left != 5*time.Minute {
+			t.Fatalf("after 2h rollback: left=%v ok=%v, want 5m true", left, okLeft)
+		}
+
+		w.now = w.now.Add(10 * time.Minute)
+		ok(t, w.Look(ctx))
+		if !w.Locked() {
+			t.Fatal("expected auto-lock after 10m idle following Left rollback")
+		}
+	})
+}

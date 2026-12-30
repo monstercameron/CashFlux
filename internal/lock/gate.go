@@ -366,6 +366,18 @@ func (l *Lock) Back(ctx context.Context) error {
 	return nil
 }
 
+// idle returns how long nobody has used CashFlux. When the clock moves backward, seen moves back with
+// it so a rollback does not stretch the auto-lock window.
+func (l *Lock) idle() time.Duration {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.o.Now()
+	if now.Before(l.seen) {
+		l.seen = now
+	}
+	return now.Sub(l.seen)
+}
+
 // Left is how long it takes until CashFlux locks when nobody does anything. ok is false when it does not
 // lock by itself, or is locked already. It reads the settings from the device, so it may take a moment.
 func (l *Lock) Left() (left time.Duration, ok bool) {
@@ -376,9 +388,7 @@ func (l *Lock) Left() (left time.Duration, ok bool) {
 	if err != nil || !c.Enabled || c.AutoLockMinutes <= 0 {
 		return 0, false
 	}
-	l.mu.Lock()
-	idle := l.o.Now().Sub(l.seen)
-	l.mu.Unlock()
+	idle := l.idle()
 	return max(0, time.Duration(c.AutoLockMinutes)*time.Minute-idle), true
 }
 
@@ -397,9 +407,7 @@ func (l *Lock) Look(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	l.mu.Lock()
-	idle := l.o.Now().Sub(l.seen)
-	l.mu.Unlock()
+	idle := l.idle()
 	c.Suspended = false // earlier versions could pause the lock; this one asks for the passcode anyway
 	if !c.ShouldAutoLock(int(idle / time.Minute)) {
 		return nil
