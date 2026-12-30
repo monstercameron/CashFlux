@@ -265,6 +265,13 @@ func hasSmoothingGoal(goals []domain.Goal) bool {
 	return slices.ContainsFunc(goals, smoothing.IsSmoothingGoal)
 }
 
+// goalHoldsMoney reports whether a set-aside goal holds money in CurrentAmount or Allocations.
+func goalHoldsMoney(g domain.Goal) bool {
+	return !g.CurrentAmount.IsZero() || slices.ContainsFunc(g.Allocations, func(a domain.GoalAllocation) bool {
+		return !a.Amount.IsZero()
+	})
+}
+
 func syncSetAsideGoal(tx *kernel.Tx, known dates, payable **repay.Household, goals []domain.Goal, id string, before, after *domain.Recurring) error {
 	goal, exists := smoothing.SmoothingGoalFor(goals, id)
 	if after == nil || !after.RemovedOn.IsZero() || !after.Smooths() {
@@ -276,7 +283,7 @@ func syncSetAsideGoal(tx *kernel.Tx, known dates, payable **repay.Household, goa
 	}
 	cancelled := !after.CancelledOn.IsZero()
 	stopped := after.Paused || cancelled
-	if cancelled && exists && goal.CurrentAmount.IsZero() {
+	if cancelled && exists && !goalHoldsMoney(goal) {
 		_, err := goalbook.Delete(tx, goal.ID)
 		return err
 	}

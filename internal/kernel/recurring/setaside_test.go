@@ -558,3 +558,102 @@ func TestSetAsideGoalPausesWhenDebtPaidOffByTransfer(t *testing.T) {
 		}
 	})
 }
+
+func TestCancelSmoothedBillWithAllocationsKeepsPausedGoal(t *testing.T) {
+	setupBill := func(t *testing.T, allocs []domain.GoalAllocation) (*kerneltest.Fixture, API) {
+		t.Helper()
+		f, api := setup(t, bill("gym", day(3, 15)))
+		f.Clock.Set(day(3, 15))
+		if _, err := api.Add(t.Context(), Draft{
+			ID: "ins", Name: "Car Insurance", Amount: usd(-1200_00),
+			Cadence: domain.CadenceYearly, NextDue: day(9, 15),
+			AccountID: "chk", CategoryID: "fun", SetAside: true,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if len(allocs) > 0 {
+			mustDo(t, f, func(tx *kernel.Tx) error {
+				g, ok, err := kernel.Get(tx, kernel.Goals, "set-aside-ins")
+				if err != nil || !ok {
+					t.Fatalf("missing goal: ok=%v err=%v", ok, err)
+				}
+				g.Allocations = allocs
+				return kernel.Put(tx, kernel.Goals, g)
+			})
+		}
+		return f, api
+	}
+	planOf := func(t *testing.T, f *kerneltest.Fixture, g domain.Goal) goalplan.Goal {
+		t.Helper()
+		hh, err := kernel.Query(t.Context(), f.Kernel, kernel.Settings)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gp, err := goalplan.Of(g, kernelread.Rates(hh), f.Today())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return gp
+	}
+
+	t.Run("earmarked USD in Allocations stays paused on cancel with exact undo and redo", func(t *testing.T) {
+		f, api := setupBill(t, []domain.GoalAllocation{{AccountID: "chk", Amount: usd(600_00)}})
+		rec, err := api.Cancel(t.Context(), "Car Insurance")
+		if err != nil {
+			t.Fatal(err)
+		}
+		all := goals(t, f)
+		if len(all) != 1 {
+			t.Fatalf("cancelled with $600 in Allocations: got %d goals, want 1", len(all))
+		}
+		g := all[0]
+		if !g.PausedUntil.Equal(pausedForever) || g.AllocatedMinor() != 600_00 || !g.CurrentAmount.IsZero() {
+			t.Fatalf("after cancel: PausedUntil=%s Allocated=%d Current=%s, want pausedForever, 60000, $0.00",
+				g.PausedUntil.Format(time.DateOnly), g.AllocatedMinor(), g.CurrentAmount)
+		}
+		if gp := planOf(t, f, g); !gp.Paused || !gp.Needs.IsZero() || gp.Have != usd(600_00) {
+			t.Fatalf("plan after cancel: Paused=%v Needs=%s Have=%s, want paused, $0.00, $600.00", gp.Paused, gp.Needs, gp.Have)
+		}
+
+		// Exact Undo restores the active goal with $600 still earmarked.
+		undoRec, err := f.Kernel.Undo(t.Context(), rec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		g = goals(t, f)[0]
+		if !g.PausedUntil.IsZero() || g.AllocatedMinor() != 600_00 {
+			t.Fatalf("after Undo: PausedUntil=%s Allocated=%d, want active with 60000", g.PausedUntil.Format(time.DateOnly), g.AllocatedMinor())
+		}
+		if gp := planOf(t, f, g); gp.Paused || gp.Needs.IsZero() || gp.Have != usd(600_00) {
+			t.Fatalf("plan after Undo: Paused=%v Needs=%s Have=%s, want active with need and $600.00", gp.Paused, gp.Needs, gp.Have)
+		}
+
+		// Exact Redo pauses it again while keeping $600 earmarked.
+		if _, err := f.Kernel.Undo(t.Context(), undoRec); err != nil {
+			t.Fatal(err)
+		}
+		g = goals(t, f)[0]
+		if !g.PausedUntil.Equal(pausedForever) || g.AllocatedMinor() != 600_00 {
+			t.Fatalf("after Redo: PausedUntil=%s Allocated=%d, want pausedForever with 60000", g.PausedUntil.Format(time.DateOnly), g.AllocatedMinor())
+		}
+
+		// Uncancel restores the active goal with $600 still earmarked.
+		if _, err := api.Uncancel(t.Context(), "Car Insurance"); err != nil {
+			t.Fatal(err)
+		}
+		g = goals(t, f)[0]
+		if !g.PausedUntil.IsZero() || g.AllocatedMinor() != 600_00 {
+			t.Fatalf("after Uncancel: PausedUntil=%s Allocated=%d, want active with 60000", g.PausedUntil.Format(time.DateOnly), g.AllocatedMinor())
+		}
+	})
+
+	t.Run("zero-only allocation still deletes on cancel", func(t *testing.T) {
+		f, api := setupBill(t, []domain.GoalAllocation{{AccountID: "chk", Amount: usd(0)}})
+		if _, err := api.Cancel(t.Context(), "Car Insurance"); err != nil {
+			t.Fatal(err)
+		}
+		if got := goals(t, f); len(got) != 0 {
+			t.Fatalf("cancelled with only $0 allocation: got %d goals, want 0", len(got))
+		}
+	})
+}
