@@ -119,6 +119,10 @@ func setAside(tx *kernel.Tx) error {
 		return err
 	}
 	txnChanged, debtTouched, err := txnsAffectingDebt(tx)
+	if err != nil {
+		return err
+	}
+	debtTouched, err = accountsAffectingDebt(tx, debtTouched)
 	if err != nil || (len(deltas) == 0 && len(cancelDeltas) == 0 && len(linkIDs) == 0 && !paidChanged && !txnChanged && len(debtTouched) == 0) {
 		return err
 	}
@@ -233,6 +237,24 @@ func txnsAffectingDebt(tx *kernel.Tx) (bool, map[string]bool, error) {
 	return false, debtTouched, nil
 }
 
+// accountsAffectingDebt adds liability accounts whose record changed (opening balance, archived
+// state, type, etc.) so set-aside goals following them re-evaluate whether anything is owed.
+func accountsAffectingDebt(tx *kernel.Tx, debtTouched map[string]bool) (map[string]bool, error) {
+	acctDeltas, err := kernel.Deltas(tx, kernel.Accounts)
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range acctDeltas {
+		if (d.Before != nil && d.Before.IsLiability()) || (d.After != nil && d.After.IsLiability()) {
+			if debtTouched == nil {
+				debtTouched = map[string]bool{}
+			}
+			debtTouched[d.ID] = true
+		}
+	}
+	return debtTouched, nil
+}
+
 func billMatchIDs(tx *kernel.Tx) ([]string, error) {
 	linkDeltas, err := kernel.Deltas(tx, kernel.TxnLinks)
 	if err != nil {
@@ -321,28 +343,39 @@ func saving(tx *kernel.Tx, known dates, payable **repay.Household, goal domain.G
 	paidOff := false
 	if !next.NextDue.IsZero() {
 		settled := known.Settled
+		archived := false
 		if item.PaysAccountID != "" {
-			if *payable == nil {
-				p, err := kernelread.Payable(tx, tx.Now())
-				if err != nil {
-					return goal, false, err
-				}
-				*payable = &p
+			acct, ok, err := kernel.Get(tx, kernel.Accounts, item.PaysAccountID)
+			if err != nil {
+				return goal, false, err
 			}
-			debt := *payable
-			settled = func(billID string, due time.Time) (bool, error) {
-				over, err := debt.NothingLeft(billID, due)
-				if err != nil || over {
-					paidOff = over
-					return false, err
+			if ok && acct.Archived {
+				archived, paidOff = true, true
+			} else {
+				if *payable == nil {
+					p, err := kernelread.Payable(tx, tx.Now())
+					if err != nil {
+						return goal, false, err
+					}
+					*payable = &p
 				}
-				return debt.Settled(billID, due)
+				debt := *payable
+				settled = func(billID string, due time.Time) (bool, error) {
+					over, err := debt.NothingLeft(billID, due)
+					if err != nil || over {
+						paidOff = over
+						return false, err
+					}
+					return debt.Settled(billID, due)
+				}
 			}
 		}
-		if advanced, err := kernelread.Next(next, settled); err != nil {
-			return goal, false, err
-		} else if !advanced.NextDue.IsZero() {
-			next = advanced
+		if !archived {
+			if advanced, err := kernelread.Next(next, settled); err != nil {
+				return goal, false, err
+			} else if !advanced.NextDue.IsZero() {
+				next = advanced
+			}
 		}
 	}
 	goal.Name, goal.IsSinkingFund, goal.CategoryID = "Set aside for "+item.Label, true, item.CategoryID

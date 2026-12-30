@@ -657,3 +657,143 @@ func TestCancelSmoothedBillWithAllocationsKeepsPausedGoal(t *testing.T) {
 		}
 	})
 }
+
+func TestSetAsideGoalPausesOnAccountEditZeroAndArchive(t *testing.T) {
+	setupCard := func(t *testing.T) (*kerneltest.Fixture, API) {
+		t.Helper()
+		f, api := setup(t, bill("gym", day(3, 15)))
+		f.Clock.Set(day(6, 15))
+		mustDo(t, f, func(tx *kernel.Tx) error {
+			card := creditCard("card", "Visa", "USD", -2000_00, 50_00, 15)
+			return kernel.Create(tx, kernel.Accounts, card)
+		})
+		if _, err := api.Add(t.Context(), Draft{
+			ID: "yr-debt", Name: "Card Paydown", Amount: usd(-1200_00),
+			Cadence: domain.CadenceYearly, NextDue: day(6, 15),
+			AccountID: "chk", PaysAccountID: "card", CategoryID: "fun", SetAside: true,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		mustDo(t, f, func(tx *kernel.Tx) error {
+			g, ok, err := kernel.Get(tx, kernel.Goals, "set-aside-yr-debt")
+			if err != nil || !ok {
+				t.Fatalf("missing goal: ok=%v err=%v", ok, err)
+			}
+			g.CurrentAmount = usd(300_00)
+			return kernel.Put(tx, kernel.Goals, g)
+		})
+		return f, api
+	}
+	planOf := func(t *testing.T, f *kerneltest.Fixture, g domain.Goal) goalplan.Goal {
+		t.Helper()
+		hh, err := kernel.Query(t.Context(), f.Kernel, kernel.Settings)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gp, err := goalplan.Of(g, kernelread.Rates(hh), f.Today())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return gp
+	}
+
+	t.Run("editing opening balance to zero pauses goal and undo resumes", func(t *testing.T) {
+		f, _ := setupCard(t)
+		rec, err := f.Do(t.Context(), kernel.Command{
+			Name: "test.account.zero", Needs: kernel.EditRecords,
+			Plan: func(tx *kernel.Tx) error {
+				a, ok, err := kernel.Get(tx, kernel.Accounts, "card")
+				if err != nil || !ok {
+					t.Fatalf("missing card: ok=%v err=%v", ok, err)
+				}
+				a.OpeningBalance = usd(0)
+				return kernel.Put(tx, kernel.Accounts, a)
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Clock.Set(day(7, 1))
+		g := goals(t, f)[0]
+		if gp := planOf(t, f, g); !g.PausedUntil.Equal(pausedForever) || !gp.Paused || !gp.Needs.IsZero() || g.CurrentAmount != usd(300_00) {
+			t.Fatalf("after opening balance zero on 2026-07-01: PausedUntil=%s Paused=%v Needs=%s Current=%s",
+				g.PausedUntil.Format(time.DateOnly), gp.Paused, gp.Needs, g.CurrentAmount)
+		}
+		f.Clock.Set(day(6, 15))
+		undoRec, err := f.Kernel.Undo(t.Context(), rec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if g := goals(t, f)[0]; !g.PausedUntil.IsZero() || g.CurrentAmount != usd(300_00) {
+			t.Fatalf("after Undo: PausedUntil=%s Current=%s, want active $300.00", g.PausedUntil.Format(time.DateOnly), g.CurrentAmount)
+		}
+		if _, err := f.Kernel.Undo(t.Context(), undoRec); err != nil {
+			t.Fatal(err)
+		}
+		if g := goals(t, f)[0]; !g.PausedUntil.Equal(pausedForever) {
+			t.Fatalf("after Redo: PausedUntil=%s, want pausedForever", g.PausedUntil.Format(time.DateOnly))
+		}
+		// Raising opening balance back resumes the goal.
+		mustDo(t, f, func(tx *kernel.Tx) error {
+			a, ok, err := kernel.Get(tx, kernel.Accounts, "card")
+			if err != nil || !ok {
+				t.Fatalf("missing card: ok=%v err=%v", ok, err)
+			}
+			a.OpeningBalance = usd(-1500_00)
+			return kernel.Put(tx, kernel.Accounts, a)
+		})
+		if g := goals(t, f)[0]; !g.PausedUntil.IsZero() || g.CurrentAmount != usd(300_00) {
+			t.Fatalf("after restoring debt balance: PausedUntil=%s Current=%s, want active $300.00", g.PausedUntil.Format(time.DateOnly), g.CurrentAmount)
+		}
+	})
+
+	t.Run("archiving followed debt pauses goal and unarchiving resumes", func(t *testing.T) {
+		f, _ := setupCard(t)
+		rec, err := f.Do(t.Context(), kernel.Command{
+			Name: "test.account.archive", Needs: kernel.EditRecords,
+			Plan: func(tx *kernel.Tx) error {
+				a, ok, err := kernel.Get(tx, kernel.Accounts, "card")
+				if err != nil || !ok {
+					t.Fatalf("missing card: ok=%v err=%v", ok, err)
+				}
+				a.Archived = true
+				return kernel.Put(tx, kernel.Accounts, a)
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Clock.Set(day(7, 1))
+		g := goals(t, f)[0]
+		if gp := planOf(t, f, g); !g.PausedUntil.Equal(pausedForever) || !gp.Paused || !gp.Needs.IsZero() || g.CurrentAmount != usd(300_00) {
+			t.Fatalf("after archive on 2026-07-01: PausedUntil=%s Paused=%v Needs=%s Current=%s",
+				g.PausedUntil.Format(time.DateOnly), gp.Paused, gp.Needs, g.CurrentAmount)
+		}
+		f.Clock.Set(day(6, 15))
+		undoRec, err := f.Kernel.Undo(t.Context(), rec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if g := goals(t, f)[0]; !g.PausedUntil.IsZero() || g.CurrentAmount != usd(300_00) {
+			t.Fatalf("after Undo archive: PausedUntil=%s Current=%s, want active $300.00", g.PausedUntil.Format(time.DateOnly), g.CurrentAmount)
+		}
+		if _, err := f.Kernel.Undo(t.Context(), undoRec); err != nil {
+			t.Fatal(err)
+		}
+		if g := goals(t, f)[0]; !g.PausedUntil.Equal(pausedForever) {
+			t.Fatalf("after Redo archive: PausedUntil=%s, want pausedForever", g.PausedUntil.Format(time.DateOnly))
+		}
+		// Unarchiving resumes the goal.
+		mustDo(t, f, func(tx *kernel.Tx) error {
+			a, ok, err := kernel.Get(tx, kernel.Accounts, "card")
+			if err != nil || !ok {
+				t.Fatalf("missing card: ok=%v err=%v", ok, err)
+			}
+			a.Archived = false
+			return kernel.Put(tx, kernel.Accounts, a)
+		})
+		if g := goals(t, f)[0]; !g.PausedUntil.IsZero() || g.CurrentAmount != usd(300_00) {
+			t.Fatalf("after unarchive: PausedUntil=%s Current=%s, want active $300.00", g.PausedUntil.Format(time.DateOnly), g.CurrentAmount)
+		}
+	})
+}
