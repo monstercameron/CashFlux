@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -191,17 +192,24 @@ func (s service) CancelReconciliation(ctx context.Context, accountID string, tic
 		bookedIDs[i] = reconcile.AdjustmentID(id)
 	}
 	return s.do(ctx, "accounts.cancel-reconciliation", func(tx *kernel.Tx) error {
+		account, err := kernel.Require(tx, kernel.Accounts, accountID)
+		if err != nil {
+			return err
+		}
+		if account.Archived {
+			return refuse("account", ProblemArchived, account.Name)
+		}
+		m, started, err := unfinished(tx, account)
+		if err != nil {
+			return err
+		}
+		if err := checkCancelTargets(tx, account, m, started, tickedIDs, bookedIDs); err != nil {
+			return err
+		}
 		if err := setCleared(tx, accountID, false, tickedIDs); err != nil {
 			return err
 		}
 		for _, id := range bookedIDs {
-			entry, err := kernel.Require(tx, kernel.Transactions, id)
-			if err != nil {
-				return err
-			}
-			if entry.AccountID != accountID {
-				return kernel.ErrNotFound
-			}
 			if _, err := kernel.Delete(tx, kernel.Transactions, id); err != nil {
 				return err
 			}
@@ -209,14 +217,52 @@ func (s service) CancelReconciliation(ctx context.Context, accountID string, tic
 		if len(bookedIDs) == 0 {
 			return nil
 		}
-		account, err := kernel.Require(tx, kernel.Accounts, accountID)
-		if err != nil {
-			return err
-		}
 		return noteMatch(tx, account, func(m *match) {
 			m.BookedIDs = slices.DeleteFunc(m.BookedIDs, func(id string) bool { return slices.Contains(bookedIDs, id) })
 		})
 	})
+}
+
+func coveredByReconciliation(history []domain.Reconciliation, entry domain.Transaction) bool {
+	return slices.ContainsFunc(history, func(rec domain.Reconciliation) bool {
+		return reconcile.Covers(rec, entry) && !entry.ClearedAt.After(rec.At)
+	})
+}
+
+// checkCancelTargets refuses to undo ticks or adjustments that belong to a finished statement
+// reconciliation or were already present before the active draft began.
+func checkCancelTargets(tx *kernel.Tx, account domain.Account, m match, started bool, tickedIDs, bookedIDs []string) error {
+	for _, id := range tickedIDs {
+		t, err := kernel.Require(tx, kernel.Transactions, id)
+		if err != nil {
+			return err
+		}
+		if t.AccountID != account.ID || t.IsBalanceCheckpoint() || !ledger.Countable(account, t.Amount) {
+			return refuse("transaction", ProblemNotOnStatement, t.Desc)
+		}
+		if !t.Cleared {
+			continue
+		}
+		if coveredByReconciliation(account.Reconciliations, t) || (started && !slices.Contains(m.TickedIDs, id)) {
+			return kernel.ErrConflict
+		}
+	}
+	for _, id := range bookedIDs {
+		entry, err := kernel.Require(tx, kernel.Transactions, id)
+		if err != nil {
+			return err
+		}
+		if entry.AccountID != account.ID {
+			return kernel.ErrNotFound
+		}
+		if entry.IsBalanceCheckpoint() || (!entry.OnlyCorrects() && !strings.HasPrefix(entry.ID, domain.AdjustmentPrefix)) {
+			return kernel.ErrInvalid
+		}
+		if coveredByReconciliation(account.Reconciliations, entry) || (started && !slices.Contains(m.BookedIDs, id)) {
+			return kernel.ErrConflict
+		}
+	}
+	return nil
 }
 
 func (s service) AdjustToStatement(ctx context.Context, accountID string, adjustment Adjustment) (kernel.Receipt, error) {

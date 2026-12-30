@@ -78,6 +78,8 @@ const (
 	OnlyIn     Case = "in"
 	// OnlyInKnown means money came in and spending is unknown for want of an exchange rate.
 	OnlyInKnown Case = "in-only"
+	// InAndBack means money came in and more came back for purchases than was spent.
+	InAndBack Case = "in-back"
 	// CameBack means that more came back for purchases than was spent, and nothing else came in.
 	CameBack Case = "back"
 	// CameBackKnown means that money came back and spending is unknown for want of an exchange rate.
@@ -96,6 +98,7 @@ const (
 	FoundBoth      Case = "found-both"
 	FoundSpent     Case = "found-out"
 	FoundIn        Case = "found-in"
+	FoundInBack    Case = "found-in-back"
 	FoundBack      Case = "found-back"
 	FoundBackKnown Case = "found-back-only"
 )
@@ -131,8 +134,9 @@ type Answer struct {
 	// figure that Events gives for the same days. Spent is negative for a budget when more came back
 	// than was spent.
 	Spent, In, Out, Moved, Back kernel.Total
-	// Net is In minus Spent when both are non-zero and neither has missing exchange rates; nil
-	// otherwise. Positive means more came in than went out; negative means more went out.
+	// Net is In minus Spent (or In plus Back when refunds exceeded spending) when In and either
+	// Spent or Back are non-zero and neither has missing exchange rates; nil otherwise. Positive
+	// means more came in than went out; negative means more went out.
 	Net *money.Money
 	// Aside is the part of a budget's Spent that was paid from money set aside for bills spread over
 	// months; nil when none applies.

@@ -215,8 +215,32 @@ func TestLists(t *testing.T) {
 		"Eating out, Groceries", "$120 in Food itself", "Last used", "Nothing in it", "$40 came back", "No exchange rate for CHF", "Without CHF", "“Gas” is in it more than once",
 		"Without a category", "Received in spending categories"))
 	href, _ := s.Find("link", "Without a category").Attr("href")
-	if href != "/transactions?category=none&from=2026-01-01&to=2026-12-22" {
+	if href != "/transactions?category=none&flow=out&from=2026-01-01&to=2026-12-22" {
 		t.Errorf("what has no category is at %q", href)
+	}
+}
+
+func TestWithoutCategoryLinksKeepSideFlow(t *testing.T) {
+	f := examples()
+	f.page = func(p *categories.Page) {
+		p.Spending.Without = &categories.Rest{Count: 1, Total: kernel.Total{Amount: money.New(4000, "USD")}}
+		p.Income.Without = &categories.Rest{Count: 1, Total: kernel.Total{Amount: money.New(90000, "USD")}}
+	}
+	s := open(t, f, "/categories")
+	s.WaitFor("both uncategorized rows", has(s, "$40.00", "$900.00"))
+	var hrefs []string
+	for _, link := range s.QueryAll("a") {
+		if strings.TrimSpace(link.Text()) == "Without a category" {
+			href, _ := link.Attr("href")
+			hrefs = append(hrefs, href)
+		}
+	}
+	want := []string{
+		"/transactions?category=none&flow=out&from=2026-01-01&to=2026-12-22",
+		"/transactions?category=none&flow=in&from=2026-01-01&to=2026-12-22",
+	}
+	if !slices.Equal(hrefs, want) {
+		t.Errorf("Without a category hrefs = %q, want %q", hrefs, want)
 	}
 }
 

@@ -24,7 +24,7 @@ func (b *books) canPair(t domain.Transaction) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return !paired && !t.IsBalanceCheckpoint() && !t.Amount.IsZero(), nil
+	return !paired && !t.IsBalanceCheckpoint() && !t.OnlyCorrects() && !t.Amount.IsZero(), nil
 }
 
 // hasOtherTransferAccount reports whether another active account can take the other side of a transfer.
@@ -222,10 +222,15 @@ func (b *books) resolveBatchOther(tx *kernel.Tx, t domain.Transaction, pairing P
 		}
 		return b.found(tx, t, *pairing.Other)
 	}
-	if match, ok, err := b.uniqueMatchOn(t, pairing.AccountID, used); err != nil {
+	match, ambiguous, err := b.uniqueMatchOn(t, pairing.AccountID, used)
+	if err != nil {
 		return domain.Transaction{}, err
-	} else if ok {
-		return match, nil
+	}
+	if ambiguous {
+		return domain.Transaction{}, problem("other", ProblemPairAmbiguous)
+	}
+	if match != nil {
+		return *match, nil
 	}
 	other, err := b.created(t, pairing)
 	if err != nil {
@@ -238,10 +243,11 @@ func (b *books) resolveBatchOther(tx *kernel.Tx, t domain.Transaction, pairing P
 }
 
 // uniqueMatchOn returns the sole exact same-currency opposite-sign unpaired candidate on accountID
-// within the transfer window when there is exactly one.
-func (b *books) uniqueMatchOn(t domain.Transaction, accountID string, used map[string]bool) (domain.Transaction, bool, error) {
+// within the transfer window when there is exactly one, or reports ambiguous when several match.
+// Statement adjustments, splits, and money-back entries are skipped so bulk pairing never consumes them.
+func (b *books) uniqueMatchOn(t domain.Transaction, accountID string, used map[string]bool) (*domain.Transaction, bool, error) {
 	if accountID == "" || accountID == t.AccountID {
-		return domain.Transaction{}, false, nil
+		return nil, false, nil
 	}
 	var found domain.Transaction
 	count := 0
@@ -250,7 +256,7 @@ func (b *books) uniqueMatchOn(t domain.Transaction, accountID string, used map[s
 		if other.AccountID != accountID || other.ID == t.ID || used[other.ID] || b.arrives(other) == b.arrives(t) {
 			return nil
 		}
-		if other.Amount.Currency != t.Amount.Currency {
+		if other.Amount.Currency != t.Amount.Currency || other.OnlyCorrects() || other.HasSplits() || other.MoneyBack {
 			return nil
 		}
 		pairable, err := b.canPair(other)
@@ -271,10 +277,16 @@ func (b *books) uniqueMatchOn(t domain.Transaction, accountID string, used map[s
 		count++
 		return nil
 	})
-	if err != nil || count != 1 {
-		return domain.Transaction{}, false, err
+	if err != nil {
+		return nil, false, err
 	}
-	return found, true, nil
+	if count > 1 {
+		return nil, true, nil
+	}
+	if count == 0 {
+		return nil, false, nil
+	}
+	return &found, false, nil
 }
 
 // found is the other side of a transfer that is booked already.

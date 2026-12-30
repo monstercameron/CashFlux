@@ -505,7 +505,7 @@ func TestEveryKindHasWords(t *testing.T) {
 		"effect": {string(duplicates.Unworkable), string(duplicates.Unworkable) + "Low", string(duplicates.Planned), string(duplicates.Planned) + "Low",
 			string(duplicates.Holds), string(duplicates.Owes), string(duplicates.Turns)},
 		"field": {string(duplicates.FieldDay), string(duplicates.FieldDescription), string(duplicates.FieldCategory), string(duplicates.FieldMembers),
-			string(duplicates.FieldGoal), string(duplicates.FieldHolding), string(duplicates.FieldBill), string(duplicates.FieldReports), string(duplicates.FieldNote), string(duplicates.FieldTags), string(duplicates.FieldReceipts)},
+			string(duplicates.FieldGoal), string(duplicates.FieldHolding), string(duplicates.FieldBill), string(duplicates.FieldReports), string(duplicates.FieldMoneyBack), string(duplicates.FieldNote), string(duplicates.FieldTags), string(duplicates.FieldReceipts)},
 		"kept": {string(duplicates.CarriedValue), string(duplicates.CarriedNote), string(duplicates.CarriedTag), string(duplicates.CarriedReceipts), string(duplicates.CarriedCleared),
 			string(duplicates.CarriedEvent), string(duplicates.CarriedBill), string(duplicates.CarriedDebt), string(duplicates.CarriedRefund), string(duplicates.CarriedOrder),
 			string(duplicates.CarriedStatement)},

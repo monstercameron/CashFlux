@@ -137,7 +137,8 @@ type API interface {
 	MakeTransfer(ctx context.Context, pairing Pairing) (kernel.Receipt, error)
 	// MakeTransfers turns several transactions into transfers in one commit. When Other is nil on
 	// an item, a unique exact same-currency opposite-sign match on AccountID within the transfer
-	// window is paired; otherwise NewID is created as the other side.
+	// window is paired; multiple matches are refused with ProblemPairAmbiguous, and when none match
+	// NewID is created as the other side.
 	MakeTransfers(ctx context.Context, pairings []Pairing) (kernel.Receipt, error)
 	// EndTransfer turns both sides of a transfer into payments of their own. They have no category and
 	// wait for one in the review. No balance changes, and neither does a payment that is no transfer.
@@ -413,13 +414,14 @@ const (
 	ProblemSplitZero    = "transactions.problem.splitZero"    // a line gets nothing
 	ProblemSplitBalance = "transactions.problem.splitBalance" // a transfer or a correction
 
-	ProblemPairSame     = "transactions.problem.pairSame"     // both sides are in one account
-	ProblemPairTaken    = "transactions.problem.pairTaken"    // the other side is paired already
-	ProblemPairWay      = "transactions.problem.pairWay"      // both go the same way
-	ProblemPairAmount   = "transactions.problem.pairAmount"   // one currency, two amounts
-	ProblemLinkCurrency = "transactions.problem.linkCurrency" // money back in another currency
-	ProblemLinkWay      = "transactions.problem.linkWay"      // the direction does not fit the link
-	ProblemLinkTaken    = "transactions.problem.linkTaken"    // the bill or money back has a link
+	ProblemPairSame      = "transactions.problem.pairSame"      // both sides are in one account
+	ProblemPairTaken     = "transactions.problem.pairTaken"     // the other side is paired already
+	ProblemPairWay       = "transactions.problem.pairWay"       // both go the same way
+	ProblemPairAmount    = "transactions.problem.pairAmount"    // one currency, two amounts
+	ProblemPairAmbiguous = "transactions.problem.pairAmbiguous" // more than one possible match on that account
+	ProblemLinkCurrency  = "transactions.problem.linkCurrency"  // money back in another currency
+	ProblemLinkWay       = "transactions.problem.linkWay"       // the direction does not fit the link
+	ProblemLinkTaken     = "transactions.problem.linkTaken"     // the bill or money back has a link
 
 	ProblemGroupFew         = "transactions.problem.groupFew" // fewer than two
 	ProblemGroupTransfer    = "transactions.problem.groupTransfer"

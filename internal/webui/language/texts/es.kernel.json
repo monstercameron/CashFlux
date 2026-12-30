@@ -1207,6 +1207,7 @@
 		"transactions.problem.nothingChosen": "Elige al menos un movimiento.",
 		"transactions.problem.pairAmount": "Los dos importes son distintos, así que esto no es una sola transferencia.",
 		"transactions.problem.pairSame": "Los dos lados están en la misma cuenta. Elige otra cuenta.",
+		"transactions.problem.pairAmbiguous": "Más de un movimiento en esa cuenta coincide con este importe. Empareja este movimiento por separado.",
 		"transactions.problem.pairTaken": "Uno de estos ya pertenece a otra transferencia. Elige otro.",
 		"transactions.problem.pairWay": "Los dos van en el mismo sentido. Una transferencia sale de una cuenta y llega a otra.",
 		"transactions.problem.payee": "Di a quién se pagó, o elige una categoría.",

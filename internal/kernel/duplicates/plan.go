@@ -67,7 +67,7 @@ func (b *books) plan(ticked []dedupe.Entry, right map[Field]string) (*plan, erro
 			}
 		}
 	}
-	for _, f := range b.fields(p.names) {
+	for _, f := range b.fields(p.names, p.stays.To != nil) {
 		p.choices = append(p.choices, p.choose(f, right[f.name]))
 	}
 	p.merge()
@@ -144,24 +144,35 @@ func (p *plan) choose(f field, right string) choice {
 	return out
 }
 
-// order returns the places of the entries whose value is suggested first. A bank knows the day, and a
-// person the rest.
+// order returns the places of the entries whose value is suggested first. A bank knows the day,
+// money back stays suggested over income until a person chooses otherwise, and a person knows the rest.
 func (p *plan) order(name Field) []int {
 	var first, rest []int
-	if name != FieldDay {
-		for _, e := range known(p.ticked) {
-			first = append(first, slices.IndexFunc(p.ticked, func(t dedupe.Entry) bool { return t.ID() == e.ID() }))
+	if name == FieldDay {
+		for i, v := range p.versions {
+			if dedupe.FromFile(v.row) {
+				first = append(first, i)
+			} else {
+				rest = append(rest, i)
+			}
 		}
+		return append(first, rest...)
+	}
+	for _, e := range known(p.ticked) {
+		first = append(first, slices.IndexFunc(p.ticked, func(t dedupe.Entry) bool { return t.ID() == e.ID() }))
+	}
+	if name != FieldMoneyBack {
 		return first
 	}
-	for i, v := range p.versions {
-		if dedupe.FromFile(v.row) {
-			first = append(first, i)
+	var back, income []int
+	for _, i := range first {
+		if p.versions[i].row.MoneyBack {
+			back = append(back, i)
 		} else {
-			rest = append(rest, i)
+			income = append(income, i)
 		}
 	}
-	return append(first, rest...)
+	return append(back, income...)
 }
 
 // merge works out the entry that stays, both sides of it when it is a transfer.
@@ -169,12 +180,17 @@ func (p *plan) merge() {
 	about := focus(p.ticked, p.stays)
 	for _, row := range p.stays.Rows() {
 		side := p.settle(row, row.ID == about.ID)
+		chosenBack := side.row.MoneyBack
 		for _, e := range p.ticked {
 			for _, other := range e.Rows() {
 				if p.into[other.ID] == row.ID {
 					gather(&side.row, other)
 				}
 			}
+		}
+		// gather preserves MoneyBack for standalone callers; the settled choice wins here.
+		if moneyBackEligible(side.row) {
+			side.row.MoneyBack = chosenBack
 		}
 		if side.row.IsTransfer() {
 			side.row.ClearTransferExtras()

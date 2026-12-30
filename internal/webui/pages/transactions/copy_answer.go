@@ -35,6 +35,13 @@ var answerCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.answer.in-only.until": "Until {to}, {in} came in.",
 	"web.transactions.answer.in-only.all":   "In all, {in} came in.",
 
+	"web.transactions.answer.in-back.now":   "So far in {month}, {in} came in and {back} came back.",
+	"web.transactions.answer.in-back.month": "In {month}, {in} came in and {back} came back.",
+	"web.transactions.answer.in-back.range": "From {from} to {to}, {in} came in and {back} came back.",
+	"web.transactions.answer.in-back.day":   "{day}, {in} came in and {back} came back.",
+	"web.transactions.answer.in-back.until": "Until {to}, {in} came in and {back} came back.",
+	"web.transactions.answer.in-back.all":   "In all, {in} came in and {back} came back.",
+
 	"web.transactions.answer.back.now":   "So far in {month}, more came back than you spent, {back} in all.",
 	"web.transactions.answer.back.month": "In {month}, more came back than you spent, {back} in all.",
 	"web.transactions.answer.back.range": "From {from} to {to}, more came back than you spent, {back} in all.",
@@ -70,10 +77,11 @@ var answerCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.also.rate":         "That leaves out amounts in {currencies}, which have no exchange rate.",
 	"web.transactions.also.parts":        "Of split payments, only the matching parts are counted.",
 }, Plurals: map[string]i18n.PluralForms{
-	"web.transactions.found":      {One: "{count} transaction matches.", Other: "{count} transactions match."},
-	"web.transactions.found-out":  {One: "You spent {spent} on it.", Other: "You spent {spent} on them."},
-	"web.transactions.found-in":   {One: "{in} came in.", Other: "{in} came in."},
-	"web.transactions.found-both": {One: "{spent} went out and {in} came in.", Other: "{spent} went out and {in} came in."},
+	"web.transactions.found":         {One: "{count} transaction matches.", Other: "{count} transactions match."},
+	"web.transactions.found-out":     {One: "You spent {spent} on it.", Other: "You spent {spent} on them."},
+	"web.transactions.found-in":      {One: "{in} came in.", Other: "{in} came in."},
+	"web.transactions.found-both":    {One: "{spent} went out and {in} came in.", Other: "{spent} went out and {in} came in."},
+	"web.transactions.found-in-back": {One: "{in} came in and {back} came back.", Other: "{in} came in and {back} came back."},
 	"web.transactions.found-back": {
 		One:   "More came back than you spent, {back} in all.",
 		Other: "More came back than you spent, {back} in all.",

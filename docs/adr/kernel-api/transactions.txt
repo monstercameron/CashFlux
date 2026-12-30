@@ -41,12 +41,14 @@ const FoundBack
 const FoundBackKnown
 const FoundBoth
 const FoundIn
+const FoundInBack
 const FoundSpent
 const GroupAll
 const GroupCorrections
 const GroupLater
 const GroupTransfers
 const In
+const InAndBack
 const LeftOut
 const LinkBill
 const LinkDebt
@@ -110,6 +112,7 @@ const ProblemMoves
 const ProblemNoAccountIn
 const ProblemNoAmount
 const ProblemNothingChosen
+const ProblemPairAmbiguous
 const ProblemPairAmount
 const ProblemPairSame
 const ProblemPairTaken
@@ -280,7 +283,8 @@ Counterparts(ctx context.Context, transactionID string) (Counterparts, error)
 MakeTransfer(ctx context.Context, pairing Pairing) (kernel.Receipt, error)
 // MakeTransfers turns several transactions into transfers in one commit. When Other is nil on
 // an item, a unique exact same-currency opposite-sign match on AccountID within the transfer
-// window is paired; otherwise NewID is created as the other side.
+// window is paired; multiple matches are refused with ProblemPairAmbiguous, and when none match
+// NewID is created as the other side.
 MakeTransfers(ctx context.Context, pairings []Pairing) (kernel.Receipt, error)
 // EndTransfer turns both sides of a transfer into payments of their own. They have no category and
 // wait for one in the review. No balance changes, and neither does a payment that is no transfer.
@@ -370,8 +374,9 @@ Countint
 // figure that Events gives for the same days. Spent is negative for a budget when more came back
 // than was spent.
 Spent, In, Out, Moved, Backkernel.Total
-// Net is In minus Spent when both are non-zero and neither has missing exchange rates; nil
-// otherwise. Positive means more came in than went out; negative means more went out.
+// Net is In minus Spent (or In plus Back when refunds exceeded spending) when In and either
+// Spent or Back are non-zero and neither has missing exchange rates; nil otherwise. Positive
+// means more came in than went out; negative means more went out.
 Net*money.Money
 // Aside is the part of a budget's Spent that was paid from money set aside for bills spread over
 // months; nil when none applies.

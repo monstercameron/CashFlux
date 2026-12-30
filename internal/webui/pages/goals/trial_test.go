@@ -84,8 +84,8 @@ func TestDraggingMovesTheEnds(t *testing.T) {
 	s.sees("With $200 a month, Boat is reached in April 2027, 4 months sooner.", "Roof moves from September 2027 to January 2028.")
 	slider = s.Find("slider", "Amount a month")
 	slider.Input("0")
-	s.wayNamed("boat", "No end in sight")
-	s.sees("With $0 a month, Boat is never reached.")
+	s.wayNamed("boat", "No monthly amount set")
+	s.sees("With $0 a month, Boat has no finish date yet.")
 }
 
 func TestGrowthIsAHope(t *testing.T) {

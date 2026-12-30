@@ -229,9 +229,14 @@ func fieldName(ctx context.Context, field duplicates.Field, label string) string
 	return i18n.T(ctx, "web.duplicates.field."+string(field))
 }
 
-func valueText(ctx context.Context, v duplicates.Value, today time.Time) string {
+func valueText(ctx context.Context, field duplicates.Field, v duplicates.Value, today time.Time) string {
 	names := strings.Join(v.Names, i18n.T(ctx, "web.duplicates.sep"))
 	switch {
+	case v.On != nil && field == duplicates.FieldMoneyBack:
+		if *v.On {
+			return i18n.T(ctx, "web.duplicates.value.moneyBack")
+		}
+		return i18n.T(ctx, "web.duplicates.value.income")
 	case v.On != nil:
 		return yesNo(ctx, *v.On)
 	case !v.Day.IsZero():
@@ -267,12 +272,12 @@ func carriedText(ctx context.Context, c duplicates.Carried, today time.Time) str
 	case duplicates.CarriedCleared, duplicates.CarriedOrder:
 		return i18n.T(ctx, "web.duplicates.value.yes")
 	}
-	return valueText(ctx, c.Value, today)
+	return valueText(ctx, c.Field, c.Value, today)
 }
 
 // keptText is the same thing within the sentence that says what is kept.
 func keptText(ctx context.Context, c duplicates.Carried, today time.Time) string {
-	value := i18n.Str("value", valueText(ctx, c.Value, today))
+	value := i18n.Str("value", valueText(ctx, c.Field, c.Value, today))
 	switch c.Kind {
 	case duplicates.CarriedReceipts:
 		return carriedText(ctx, c, today)

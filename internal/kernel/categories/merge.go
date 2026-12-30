@@ -5,6 +5,7 @@ package categories
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -179,8 +180,13 @@ func recordCategoryMerge(tx *kernel.Tx, from, into string) error {
 		return err
 	}
 	merges := map[string]string{}
-	if raw != "" {
-		_ = json.Unmarshal([]byte(raw), &merges)
+	if strings.TrimSpace(raw) != "" {
+		if err := json.Unmarshal([]byte(raw), &merges); err != nil {
+			return fmt.Errorf("categories: read category merges: %w", err)
+		}
+		if merges == nil {
+			merges = map[string]string{}
+		}
 	}
 	merges[from] = into
 	next, err := json.Marshal(merges)

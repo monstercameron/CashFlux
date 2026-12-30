@@ -28,7 +28,7 @@ func (b *books) apply(c Change, rows []domain.Transaction, now time.Time) []chan
 	out := make([]changed, 0, len(rows))
 	for _, t := range rows {
 		one := changed{before: t}
-		if c.MoneyBack != nil && !t.IsTransfer() && !t.IsBalanceCheckpoint() && t.Amount.IsPositive() {
+		if c.MoneyBack != nil && !t.IsTransfer() && !t.IsBalanceCheckpoint() && !t.OnlyCorrects() && t.Amount.IsPositive() {
 			t.MoneyBack = *c.MoneyBack
 			if t.MoneyBack && b.category[t.CategoryID].Kind == domain.KindIncome {
 				t.CategoryID = ""
@@ -38,7 +38,7 @@ func (b *books) apply(c Change, rows []domain.Transaction, now time.Time) []chan
 			t, one.skipped = b.refiled(t, *c.CategoryID)
 			one.lostParts = one.before.HasSplits() && !t.HasSplits()
 		}
-		if c.MemberIDs != nil && !t.IsBalanceCheckpoint() {
+		if c.MemberIDs != nil && !t.IsBalanceCheckpoint() && !t.OnlyCorrects() {
 			t.SetOwners(c.MemberIDs)
 		}
 		if len(c.AddTags) > 0 {
@@ -52,7 +52,7 @@ func (b *books) apply(c Change, rows []domain.Transaction, now time.Time) []chan
 		if c.Cleared != nil {
 			t = cleared(t, *c.Cleared, now)
 		}
-		if c.LeftOut != nil && !t.IsBalanceCheckpoint() {
+		if c.LeftOut != nil && !t.IsBalanceCheckpoint() && !t.OnlyCorrects() {
 			t.ExcludeFromReports = *c.LeftOut
 		}
 		if c.Adjustment != nil && canToggleAdjustment(t) {
@@ -239,7 +239,7 @@ func (s service) SetMoneyBack(ctx context.Context, transaction Ref, moneyBack bo
 		if err != nil {
 			return err
 		}
-		if prior.IsTransfer() || prior.IsBalanceCheckpoint() || !prior.Amount.IsPositive() {
+		if prior.IsTransfer() || prior.IsBalanceCheckpoint() || prior.OnlyCorrects() || !prior.Amount.IsPositive() {
 			return problem("moneyBack", ProblemLinkWay)
 		}
 		next := prior

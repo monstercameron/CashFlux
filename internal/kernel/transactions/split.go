@@ -52,7 +52,7 @@ func (b *books) splitForm(id string, canEdit bool) (SplitForm, error) {
 	if err != nil {
 		return SplitForm{}, err
 	}
-	out := SplitForm{CanEdit: canEdit, Payee: b.payee(t), IsSplit: t.HasSplits(), CanSplit: !t.IsTransfer() && !t.IsBalanceCheckpoint(), Categories: b.tree(b.kindsFor(t)...), Members: b.memberChoices()}
+	out := SplitForm{CanEdit: canEdit, Payee: b.payee(t), IsSplit: t.HasSplits(), CanSplit: !t.IsTransfer() && !t.IsBalanceCheckpoint() && !t.OnlyCorrects(), Categories: b.tree(b.kindsFor(t)...), Members: b.memberChoices()}
 	if out.Ref, err = b.ref(id); err != nil {
 		return SplitForm{}, err
 	}
@@ -227,7 +227,7 @@ func (s service) Split(ctx context.Context, split Split) (kernel.Receipt, error)
 		if err != nil {
 			return err
 		}
-		if t.IsTransfer() || t.IsBalanceCheckpoint() {
+		if t.IsTransfer() || t.IsBalanceCheckpoint() || t.OnlyCorrects() {
 			return problem("lines", ProblemSplitBalance)
 		}
 		if len(split.Lines) == 0 {

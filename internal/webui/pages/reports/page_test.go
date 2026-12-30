@@ -151,8 +151,12 @@ func TestDoubts(t *testing.T) {
 	p.Checks = []reports.Check{{Kind: reports.Transfers, Count: 3, Amount: usd(240000)}, {Kind: reports.Uncategorized, Amount: usd(20600), Percent: 9}}
 	s := open(t, fixed{page: p}, "/reports")
 	sees(t, s, "3 payments look like transfers between your own accounts. They add $2,400 to what you spent.", "$206 has no category. That is 9% of what you spent.")
-	linksTo(t, s, "Check them", "/transactions?review=transfers")
-	linksTo(t, s, "Choose categories", "/transactions?category=none&from=2026-12-01&to=2026-12-22")
+	linksTo(t, s, "Check them", "/transactions?from=2026-12-01&review=transfers&to=2026-12-22")
+	linksTo(t, s, "Choose categories", "/transactions?category=none&flow=out&from=2026-12-01&to=2026-12-22")
+	s = open(t, fixed{page: p}, "/reports?account=checking&member=alex&bank=bank-a&kind=credit")
+	sees(t, s, "Check them", "Choose categories")
+	linksTo(t, s, "Check them", "/transactions?account=checking&bank=bank-a&from=2026-12-01&kind=credit&member=alex&review=transfers&to=2026-12-22")
+	linksTo(t, s, "Choose categories", "/transactions?account=checking&bank=bank-a&category=none&flow=out&from=2026-12-01&kind=credit&member=alex&to=2026-12-22")
 	p.CanEdit, p.Out.Missing = false, []string{"CHF"}
 	s = open(t, fixed{page: p}, "/reports")
 	sees(t, s, "Where it went")

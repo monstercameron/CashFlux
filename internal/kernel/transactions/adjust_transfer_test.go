@@ -183,13 +183,28 @@ func TestBulkChangeAdjustmentAndMakeTransfers(t *testing.T) {
 	refused(t, transactions.ProblemPairTaken)(api.MakeTransfers(ctx, []transactions.Pairing{
 		{Transaction: refs(t, api, "in")[0], NewID: "x-new", AccountID: "savings"},
 	}))
-	// Explicit Other pairing succeeds, and ambiguous match (p4 & p5) creates NewID instead of guessing.
-	done(t)(api.MakeTransfers(ctx, []transactions.Pairing{
+	// Ambiguous match (p4 & p5) refuses the whole batch cleanly without creating a duplicate or partially pairing rA.
+	refused(t, transactions.ProblemPairAmbiguous)(api.MakeTransfers(ctx, []transactions.Pairing{
 		{Transaction: rA, Other: &rB},
 		{Transaction: rC, NewID: "pair-c-created", AccountID: "savings"},
 	}))
-	if dC, err := api.Transaction(ctx, "pair-c"); err != nil || dC.OtherSide == nil || dC.OtherSide.ID != "pair-c-created" {
-		t.Fatalf("ambiguous match should create NewID, got %+v err=%v", dC.OtherSide, err)
+	if dA, err := api.Transaction(ctx, "pair-a"); err != nil || dA.OtherSide != nil {
+		t.Fatalf("ambiguous batch should roll back pair-a, got %+v err=%v", dA.OtherSide, err)
+	}
+	if dC, err := api.Transaction(ctx, "pair-c"); err != nil || dC.OtherSide != nil {
+		t.Fatalf("ambiguous batch should leave pair-c unpaired, got %+v err=%v", dC.OtherSide, err)
+	}
+	if exists(t, f, kernel.Transactions, "pair-c-created") {
+		t.Fatal("ambiguous match must not create duplicate transaction pair-c-created")
+	}
+	// Explicit Other pairing succeeds for both rows.
+	rD1 := refs(t, api, "pair-d1")[0]
+	done(t)(api.MakeTransfers(ctx, []transactions.Pairing{
+		{Transaction: rA, Other: &rB},
+		{Transaction: rC, Other: &rD1},
+	}))
+	if dC, err := api.Transaction(ctx, "pair-c"); err != nil || dC.OtherSide == nil || dC.OtherSide.ID != "pair-d1" {
+		t.Fatalf("explicit Other should pair pair-c with pair-d1, got %+v err=%v", dC.OtherSide, err)
 	}
 
 	// Same-account pairing is refused, and far-date / different-currency candidates are ignored by uniqueMatchOn.
@@ -318,5 +333,116 @@ func TestSetAdjustmentClearsLinksAndIdempotentToggles(t *testing.T) {
 	done(t)(api.EndTransfer(ctx, refs(t, api, "fx-out")[0]))
 	if d, err := api.Transaction(ctx, "fx-out"); err != nil || d.OtherSide != nil {
 		t.Fatalf("EndTransfer(fx-out) left OtherSide=%+v err=%v", d.OtherSide, err)
+	}
+}
+
+func TestRetainedStatementAdjustmentGuardedEverywhere(t *testing.T) {
+	f, api := household(t)
+	ctx := t.Context()
+	// Retained statement adjustment has no BalanceCheckpointAt, only AdjustmentPrefix + ExcludeFromReports.
+	adj := domain.Transaction{
+		ID: domain.AdjustmentPrefix + "keep", AccountID: "checking", Date: day(11),
+		Desc: "Statement adjustment", Amount: usd(100_00), ExcludeFromReports: true,
+	}
+	opp := spent("opp-sav", "Possible match", "fun", day(11), 100_00)
+	opp.AccountID = "savings"
+	kerneltest.Seed(t, f, kernel.Members, domain.Member{ID: "m1", Name: "Alex"})
+	kerneltest.Seed(t, f, kernel.Transactions, adj, opp)
+
+	det, err := api.Transaction(ctx, adj.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if det.CanTransfer || det.CanSplit {
+		t.Fatalf("retained statement adjustment capabilities = CanTransfer:%v CanSplit:%v, want false/false", det.CanTransfer, det.CanSplit)
+	}
+	sf, err := api.SplitForm(ctx, adj.ID)
+	if err != nil || sf.CanSplit {
+		t.Fatalf("SplitForm on retained adjustment = CanSplit:%v err:%v, want false", sf.CanSplit, err)
+	}
+	half := size(50_00)
+	refused(t, transactions.ProblemSplitBalance)(api.Split(ctx, transactions.Split{
+		Ref: det.Ref, Lines: []transactions.SplitLine{{ID: "1", CategoryID: "fun", Amount: half}, {ID: "2", CategoryID: "food", Amount: half}},
+	}))
+	cps, err := api.Counterparts(ctx, opp.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, likely := range cps.Likely {
+		if likely.ID == adj.ID {
+			t.Fatalf("Counterparts offered retained statement adjustment %s as likely transfer match", adj.ID)
+		}
+	}
+	oppRef := refs(t, api, opp.ID)[0]
+	refused(t, transactions.ProblemPairTaken)(api.MakeTransfer(ctx, transactions.Pairing{
+		Transaction: det.Ref, NewID: "adj-new", AccountID: "savings",
+	}))
+	refused(t, transactions.ProblemPairTaken)(api.MakeTransfer(ctx, transactions.Pairing{
+		Transaction: oppRef, Other: &det.Ref,
+	}))
+	refused(t, transactions.ProblemLinkWay)(api.SetMoneyBack(ctx, det.Ref, true))
+
+	yes, no := true, false
+	done(t)(api.Change(ctx, transactions.Change{
+		Transactions: []transactions.Ref{det.Ref},
+		MoneyBack:    &yes,
+		LeftOut:      &no,
+		MemberIDs:    []string{"m1"},
+	}))
+	got := record(t, f, kernel.Transactions, adj.ID)
+	if got.MoneyBack || !got.ExcludeFromReports || len(got.Owners()) != 0 {
+		t.Fatalf("bulk Change mutated retained adjustment = MoneyBack:%v Exclude:%v Owners:%v", got.MoneyBack, got.ExcludeFromReports, got.Owners())
+	}
+}
+
+func TestMakeTransfersSkipsAdjustmentsSplitsAndMoneyBack(t *testing.T) {
+	f, api := household(t)
+	ctx := t.Context()
+	// Three outgoing payments whose only same-amount opposite-sign rows on savings are guarded entries.
+	sAdjOut := spent("skip-adj-out", "Move", "fun", day(10), 111_00)
+	sAdjIn := domain.Transaction{
+		ID: domain.AdjustmentPrefix + "sav", AccountID: "savings", Date: day(10),
+		Desc: "Adjust", Amount: usd(111_00), ExcludeFromReports: true,
+	}
+	sSplitOut := spent("skip-split-out", "Move", "fun", day(11), 120_00)
+	sSplitIn := domain.Transaction{
+		ID: "skip-split-in", AccountID: "savings", Date: day(11), Desc: "Split deposit",
+		Amount: usd(120_00),
+		Splits: []domain.CategorySplit{{CategoryID: "pay", Amount: usd(60_00)}, {CategoryID: "pay", Amount: usd(60_00)}},
+	}
+	sBackOut := spent("skip-back-out", "Move", "fun", day(12), 130_00)
+	sBackIn := domain.Transaction{
+		ID: "skip-back-in", AccountID: "savings", Date: day(12), Desc: "Refund",
+		CategoryID: "fun", Amount: usd(130_00), MoneyBack: true,
+	}
+	// One outgoing payment with both a MoneyBack row and one regular candidate: must match the regular one.
+	sPickOut := spent("pick-out", "Move", "fun", day(13), 140_00)
+	sPickBack := domain.Transaction{
+		ID: "pick-back", AccountID: "savings", Date: day(13), Desc: "Refund",
+		CategoryID: "fun", Amount: usd(140_00), MoneyBack: true,
+	}
+	sPickReg := domain.Transaction{
+		ID: "pick-reg", AccountID: "savings", Date: day(13), Desc: "From checking",
+		Amount: usd(140_00),
+	}
+	kerneltest.Seed(t, f, kernel.Transactions, sAdjOut, sAdjIn, sSplitOut, sSplitIn, sBackOut, sBackIn, sPickOut, sPickBack, sPickReg)
+
+	batch := refs(t, api, "skip-adj-out", "skip-split-out", "skip-back-out", "pick-out")
+	done(t)(api.MakeTransfers(ctx, []transactions.Pairing{
+		{Transaction: batch[0], NewID: "adj-created", AccountID: "savings"},
+		{Transaction: batch[1], NewID: "split-created", AccountID: "savings"},
+		{Transaction: batch[2], NewID: "back-created", AccountID: "savings"},
+		{Transaction: batch[3], NewID: "pick-unused", AccountID: "savings"},
+	}))
+	for _, tc := range []struct{ id, wantOther string }{
+		{"skip-adj-out", "adj-created"},
+		{"skip-split-out", "split-created"},
+		{"skip-back-out", "back-created"},
+		{"pick-out", "pick-reg"},
+	} {
+		d, err := api.Transaction(ctx, tc.id)
+		if err != nil || d.OtherSide == nil || d.OtherSide.ID != tc.wantOther {
+			t.Errorf("%s OtherSide = %+v err=%v, want %s", tc.id, d.OtherSide, err, tc.wantOther)
+		}
 	}
 }

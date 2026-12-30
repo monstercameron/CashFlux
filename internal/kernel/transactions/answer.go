@@ -66,22 +66,27 @@ func (f *filter) answer(hits []hit) (Answer, error) {
 
 // pick chooses the case for what was spent and what came in.
 func pick(a Answer, nothing, both, spent, in, back, moved Case) Case {
-	hasSpent, hasIn, known := !a.Spent.Amount.IsZero(), !a.In.Amount.IsZero(), len(a.Spent.Missing) == 0
+	hasSpent, hasIn, hasBack, known := !a.Spent.Amount.IsZero(), !a.In.Amount.IsZero(), !a.Back.Amount.IsZero(), len(a.Spent.Missing) == 0
 	switch {
 	case hasSpent && hasIn:
 		return both
 	case hasSpent:
 		return spent
+	case hasIn && hasBack:
+		if in == OnlyIn {
+			return InAndBack
+		}
+		return FoundInBack
 	case hasIn:
 		if in == OnlyIn && !known {
 			return OnlyInKnown
 		}
 		return in
-	case !a.Back.Amount.IsZero() && known:
+	case hasBack && known:
 		return back
-	case !a.Back.Amount.IsZero() && back == CameBack:
+	case hasBack && back == CameBack:
 		return CameBackKnown
-	case !a.Back.Amount.IsZero():
+	case hasBack:
 		return FoundBackKnown
 	case !a.Moved.Amount.IsZero() && len(a.Spent.Missing) == 0 && len(a.In.Missing) == 0:
 		return moved
@@ -151,13 +156,29 @@ func (f *filter) sum(out *Answer, hits []hit) error {
 	if err := out.spend(kernel.Total{Amount: sum, Missing: slices.Sorted(maps.Keys(outMiss))}); err != nil {
 		return err
 	}
-	if !out.Spent.Amount.IsZero() && !out.In.Amount.IsZero() && len(out.Spent.Missing) == 0 && len(out.In.Missing) == 0 {
-		net, err := out.In.Amount.Sub(out.Spent.Amount)
-		if err != nil {
-			return err
-		}
-		out.Net = &net
+	return setNet(out)
+}
+
+func setNet(out *Answer) error {
+	if out.In.Amount.IsZero() || len(out.Spent.Missing) > 0 || len(out.In.Missing) > 0 {
+		return nil
 	}
+	var (
+		net money.Money
+		err error
+	)
+	switch {
+	case !out.Spent.Amount.IsZero():
+		net, err = out.In.Amount.Sub(out.Spent.Amount)
+	case !out.Back.Amount.IsZero():
+		net, err = out.In.Amount.Add(out.Back.Amount)
+	default:
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	out.Net = &net
 	return nil
 }
 

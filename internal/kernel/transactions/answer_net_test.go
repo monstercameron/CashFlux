@@ -50,6 +50,38 @@ func TestAnswerNetCashFlow(t *testing.T) {
 		}
 	})
 
+	t.Run("income with net money back computes Net as In plus Back", func(t *testing.T) {
+		f := kerneltest.New(t)
+		kerneltest.Seed(t, f, kernel.Accounts, domain.Account{
+			ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD",
+		})
+		kerneltest.Seed(t, f, kernel.Categories,
+			domain.Category{ID: "pay", Name: "Salary", Kind: domain.KindIncome},
+			domain.Category{ID: "shop", Name: "Shopping", Kind: domain.KindExpense},
+		)
+		kerneltest.Seed(t, f, kernel.Transactions,
+			domain.Transaction{ID: "in", AccountID: "chk", CategoryID: "pay", Date: day(5), Payee: "Employer", Amount: usd(1_000_00), Reviewed: true},
+			domain.Transaction{ID: "buy", AccountID: "chk", CategoryID: "shop", Date: day(6), Payee: "Store", Amount: usd(-100_00), Tags: []string{"batch"}, Reviewed: true},
+			domain.Transaction{ID: "back", AccountID: "chk", CategoryID: "shop", Date: day(7), Payee: "Store", Amount: usd(300_00), MoneyBack: true, Tags: []string{"batch"}, Reviewed: true},
+		)
+		api := transactions.New(f.Kernel)
+		p := page(t, api, transactions.View{Time: allDays})
+		if p.Answer.Case != transactions.InAndBack {
+			t.Errorf("Case = %q, want %q", p.Answer.Case, transactions.InAndBack)
+		}
+		if p.Answer.Net == nil || p.Answer.Net.Amount != 1_200_00 {
+			t.Errorf("Net = %v, want 120000 USD", p.Answer.Net)
+		}
+		// Filtered view picks FoundInBack with the same Net.
+		pf := page(t, api, transactions.View{Time: allDays, AccountIDs: []string{"chk"}, Kind: domain.TypeChecking})
+		if pf.Answer.Case != transactions.FoundInBack {
+			t.Errorf("filtered Case = %q, want %q", pf.Answer.Case, transactions.FoundInBack)
+		}
+		if pf.Answer.Net == nil || pf.Answer.Net.Amount != 1_200_00 {
+			t.Errorf("filtered Net = %v, want 120000 USD", pf.Answer.Net)
+		}
+	})
+
 	t.Run("nil when only one side or unrated currency", func(t *testing.T) {
 		f := kerneltest.New(t)
 		kerneltest.Seed(t, f, kernel.Accounts,

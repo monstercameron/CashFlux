@@ -75,7 +75,7 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 			return nil
 		}
 		said, alsoSuffix = append(said, found), ".of"
-	case transactions.SpentAndIn, transactions.OnlySpent, transactions.OnlyIn, transactions.OnlyInKnown, transactions.CameBack, transactions.CameBackKnown, transactions.OnlyMoved:
+	case transactions.SpentAndIn, transactions.OnlySpent, transactions.OnlyIn, transactions.OnlyInKnown, transactions.InAndBack, transactions.CameBack, transactions.CameBackKnown, transactions.OnlyMoved:
 		key, days := span(ctx, a, s.Today)
 		said = append(said, design.Say("web.transactions.answer."+string(a.Case)+key, append(days, spent, in, back, moved)...))
 	case transactions.OneAccount:

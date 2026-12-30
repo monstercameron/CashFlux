@@ -60,12 +60,17 @@ func (a *arrivals) add(accountID string, amount money.Money) error {
 }
 
 // into notes what came into a savings account from the first of the month to today: transfers and income,
-// but no correction of its balance and no money back.
+// but no correction of its balance, no non-transfer left out of reports, and no money back (flagged or
+// netted through a refund link).
 func (p picture) into(accountID string, arrived *arrivals) (money.Money, error) {
+	if p.figures.Ledger == nil {
+		return arrived.in[accountID], nil
+	}
 	first, tomorrow, _ := p.month()
-	for i := range p.figures.Transactions {
-		t := &p.figures.Transactions[i]
-		if t.AccountID != accountID || !t.Amount.IsPositive() || t.OnlyCorrects() || t.IsMoneyBack() || !dateutil.InRange(t.Date, first, tomorrow) {
+	for i := range *p.figures.Ledger {
+		t := &(*p.figures.Ledger)[i]
+		if t.AccountID != accountID || !t.Amount.IsPositive() || t.OnlyCorrects() || t.IsMoneyBack() ||
+			(t.ExcludeFromReports && !t.IsTransfer()) || !dateutil.InRange(t.Date, first, tomorrow) {
 			continue
 		}
 		if err := arrived.add(accountID, t.Amount); err != nil {

@@ -261,6 +261,22 @@ func TestAnswerCountsAndAllReasonsTable(t *testing.T) {
 			want: "2 transactions match. They are listed and not counted.",
 		},
 		{
+			name: "month income and net money back",
+			ans: transactions.Answer{
+				Case: transactions.InAndBack, Span: transactions.SoFar, From: march1,
+				In: usd(1_000_00), Back: usd(200_00), Net: bal(1_200_00),
+			},
+			want: "So far in March, $1,000 came in and $200 came back. Net: $1,200 more came in than went out.",
+		},
+		{
+			name: "filtered income and net money back",
+			ans: transactions.Answer{
+				Case: transactions.FoundInBack, Count: 3,
+				In: usd(1_000_00), Back: usd(200_00), Net: bal(1_200_00),
+			},
+			want: "3 transactions match. $1,000 came in and $200 came back. Net: $1,200 more came in than went out.",
+		},
+		{
 			name: "month money back with missing spending rate",
 			ans:  transactions.Answer{Case: transactions.CameBackKnown, Span: transactions.SoFar, From: march1, Back: usd(20_00), Spent: kernel.Total{Amount: money.Zero("USD"), Missing: []string{"CHF"}}, Also: transactions.AlsoNoRate, Missing: []string{"CHF"}},
 			want: "So far in March, $20 came back. That leaves out amounts in CHF, which have no exchange rate.",
