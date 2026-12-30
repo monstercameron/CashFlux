@@ -19,6 +19,8 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/web/cache"
 	"github.com/monstercameron/GoWebFrameWerks/web/pwa"
 	"github.com/monstercameron/GoWebFrameWerks/web/realtime"
+
+	"github.com/monstercameron/CashFlux/internal/stopgap"
 )
 
 // The names that sw.js uses as well.
@@ -206,7 +208,7 @@ func (u *Updates) store(ctx context.Context, build string) {
 	if why, _, _ := read(ctx, note, failedPath); again && why != "other" {
 		return
 	}
-	worker, err := pwa.Register(ctx, "/sw.js?build="+build)
+	worker, err := pwa.Register(ctx, stopgap.BasePrefix()+"/sw.js?build="+build)
 	u.mu.Lock()
 	u.never = errors.Is(err, pwa.ErrUnavailable)
 	if err == nil {

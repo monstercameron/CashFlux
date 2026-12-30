@@ -38,6 +38,9 @@ type Options struct {
 	// Specimen adds /specimen, a page for looking at the shared parts, and shows pages whose area is
 	// not in the kernel yet on made-up records. For development only.
 	Specimen bool
+	// HashMode uses hash-based routing (#/accounts) instead of History API paths. Enable when hosted
+	// under a subpath such as GitHub Pages (/CashFlux/) so routes do not collide with the prefix.
+	HashMode bool
 	// Saving shows when the household is not saved. Nil means that this window saves nothing.
 	Saving *saving.Options
 	// Gate asks for the passcode in place of every page. Nil means that there is no lock.
@@ -122,7 +125,11 @@ func New(host *apphost.Host, commits *design.Commits, o Options) *app.App {
 	if o.Specimen {
 		pages = addSpecimen(pages)
 	}
-	mux := router.New(router.WithA11yFocus())
+	muxOpts := []router.MuxOption{router.WithA11yFocus()}
+	if o.HashMode {
+		muxOpts = append(muxOpts, router.WithHashMode())
+	}
+	mux := router.New(muxOpts...)
 	copy := []i18n.Catalog{shell.Copy, saving.Copy, gate.Copy, update.Copy, wrong.Copy}
 	var bundle *i18n.Bundle
 	areas := shell.Areas{Household: host.Household, Pages: host.Pages, Settings: host.Settings, Menu: host.Menu, Notifications: host.Notifications, Search: host.Search, LoadLanguage: languageLoader(&bundle)}

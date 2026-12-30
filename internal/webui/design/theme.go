@@ -8,6 +8,8 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/css"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
+
+	"github.com/monstercameron/CashFlux/internal/stopgap"
 )
 
 // Theme returns the ledger theme. The person's own choices from Appearance go on top of it.
@@ -74,7 +76,7 @@ const (
 func GlobalCSS(theme ds.Config) []css.GlobalRule {
 	face := func(family, file, weights, letters string) css.GlobalRule {
 		return css.FontFace(css.FontFaceDef{
-			Family: family, Src: `url("/fonts/ledger/` + file + `.woff2") format("woff2")`,
+			Family: family, Src: `url("` + stopgap.BasePrefix() + `/fonts/ledger/` + file + `.woff2") format("woff2")`,
 			Weight: weights, Style: "normal", Display: "swap", UnicodeRange: letters,
 		})
 	}

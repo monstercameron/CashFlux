@@ -36,48 +36,36 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Stamp release build
-        run: |
-          mkdir -p web/bin
-          go run ./tools/stampbuild -out web/build.json -ldflags-out web/bin/ldflags.txt
+      - name: Compute release build ID
+        id: build
+        run: echo "id=gh-$(git rev-parse --short=12 HEAD)" >> "$GITHUB_OUTPUT"
 
-      - name: Build WebAssembly
-        env:
-          GOOS: js
-          GOARCH: wasm
+      - name: Build production WebAssembly
         run: |
-          mkdir -p web/bin
-          app_ldflags="-s -w $(cat web/bin/ldflags.txt)"
-          # -s -w strips the DWARF debug info + symbol table (smaller binary, no
-          # effect on behavior); -trimpath drops absolute build paths.
-          go build -ldflags="$app_ldflags" -trimpath -o web/bin/main.wasm ./cmd/cashflux-web
+          mkdir -p bin
+          go run ./tools/webrelease -build -id "${{ steps.build.outputs.id }}" -wasm ./bin/app.wasm
 
-      - name: Compress WebAssembly (precompressed siblings for C314)
-        run: |
-          # Install brotli CLI if not already present.
-          sudo apt-get install -y brotli
-          # gzip: keep original (-k), maximum compression (-9).
-          gzip -9 -k web/bin/main.wasm
-          # brotli: keep original (-k), maximum quality (-q 9).
-          brotli -k -q 9 web/bin/main.wasm
-
-      - name: Copy Go wasm runtime glue
+      - name: Package GitHub Pages bundle
         run: |
           if [ -f "$(go env GOROOT)/lib/wasm/wasm_exec.js" ]; then
-            cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" web/wasm_exec.js
+            WASM_EXEC="$(go env GOROOT)/lib/wasm/wasm_exec.js"
           else
-            cp "$(go env GOROOT)/misc/wasm/wasm_exec.js" web/wasm_exec.js
+            WASM_EXEC="$(go env GOROOT)/misc/wasm/wasm_exec.js"
           fi
+          go run ./tools/webrelease -wasm ./bin/app.wasm -loader "$WASM_EXEC" -id "${{ steps.build.outputs.id }}" -base "/CashFlux/" -out ./pages-dist
 
-      - name: SPA deep-link fallback
+      - name: SPA deep-link fallback and Jekyll opt-out
         # GitHub Pages serves 404.html for unknown paths; serving the app shell
-        # there lets deep links / refreshes route client-side (static-host side of B1).
-        run: cp web/index.html web/404.html
+        # there lets deep links / refreshes route client-side. .nojekyll disables
+        # Jekyll processing of static assets.
+        run: |
+          cp pages-dist/index.html pages-dist/404.html
+          touch pages-dist/.nojekyll
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
-          path: web
+          path: pages-dist
 
   deploy:
     name: Deploy

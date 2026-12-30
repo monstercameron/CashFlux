@@ -43,6 +43,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/saved"
 	"github.com/monstercameron/CashFlux/internal/serverlink"
 	"github.com/monstercameron/CashFlux/internal/signinstore"
+	"github.com/monstercameron/CashFlux/internal/stopgap"
 	"github.com/monstercameron/CashFlux/internal/version"
 	"github.com/monstercameron/CashFlux/internal/websync"
 	"github.com/monstercameron/CashFlux/internal/webui"
@@ -86,7 +87,7 @@ func run() error {
 	// address there.
 	service := aiservice.New()
 	devices := device.Options{Version: version.Version, AI: service, Outside: browserdisk.Outside}
-	web := webui.Options{Specimen: isPreview, Translate: kerneltext.Say}
+	web := webui.Options{Specimen: isPreview, Translate: kerneltext.Say, HashMode: stopgap.BasePrefix() != ""}
 	var keeper *keep.Keeper
 	start := newStart(nil, nil)
 	bg := newStartupWork(nil, nil)
@@ -178,7 +179,7 @@ func run() error {
 				Cookie: browserCookie,
 				Device: "This browser",
 			}),
-			Window: serverlink.Windows{Landing: origin + "/signed-in.html"},
+			Window: serverlink.Windows{Landing: origin + stopgap.BasePrefix() + "/signed-in.html"},
 			Tell: func() {
 				if tell != nil {
 					tell()

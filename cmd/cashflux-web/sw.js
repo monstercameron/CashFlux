@@ -42,8 +42,9 @@ const SHARE_IMAGES = new Set(["png", "jpeg", "jpg", "webp", "gif", "bmp", "avif"
 const WHOLE = "/whole"; // is written last into a store
 
 // The server answers these itself. internal/server/app.go has the same list.
+const BASE = new URL(".", self.location.href).pathname.replace(/\/$/, "");
 const SERVER = ["/v1", "/grpc", "/_fw", "/console", "/portal", "/legal", "/livez", "/healthz", "/readyz", "/status", "/metrics"];
-const PLAIN = new Set(["/build.json", "/sw.js"]);
+const PLAIN = new Set([`${BASE}/build.json`, `${BASE}/sw.js`]);
 
 const read = async (store, path) => (await caches.has(store)) ? (await caches.open(store)).match(path) : undefined;
 const isWhole = async (store) => !!(await read(store, WHOLE));
@@ -266,25 +267,26 @@ async function receiveShare(request) {
     }
     await store.put(SHARE_PENDING, new Response(JSON.stringify(state), { headers: { "Content-Type": "application/json" } }));
   });
-  return Response.redirect("/documents?shared=1", 303);
+  return Response.redirect(`${BASE}/documents?shared=1`, 303);
 }
 
 self.addEventListener("fetch", (event) => {
   const { request } = event, url = new URL(request.url), { origin, pathname } = url;
-  if (request.method === "POST" && origin === self.location.origin && pathname === "/documents" && url.searchParams.get("share") === "1") {
+  if (request.method === "POST" && origin === self.location.origin && pathname === `${BASE}/documents` && url.searchParams.get("share") === "1") {
     event.respondWith(receiveShare(request));
     return;
   }
   if (request.method !== "GET" || origin !== self.location.origin || PLAIN.has(pathname)) return;
-  if (SERVER.some((path) => pathname === path || pathname.startsWith(`${path}/`))) return;
+  const relPath = BASE && pathname.startsWith(`${BASE}/`) ? pathname.slice(BASE.length) : pathname;
+  if (SERVER.some((path) => relPath === path || relPath.startsWith(`${path}/`))) return;
   const page = request.mode === "navigate" && !isFile(pathname);
-  event.respondWith(stored(page ? "/index.html" : pathname).catch(() => undefined).then((found) => found || fetch(request)));
+  event.respondWith(stored(page ? `${BASE}/index.html` : pathname).catch(() => undefined).then((found) => found || fetch(request)));
 });
 
 // Clicking a phone or desktop notification opens the alert (or /notifications when neutral or missing).
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const target = new URL(event.notification.data?.url || "/notifications", self.location.origin);
+  const target = new URL(event.notification.data?.url || `${BASE}/notifications`, self.location.origin);
   if (target.origin !== self.location.origin) return;
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });

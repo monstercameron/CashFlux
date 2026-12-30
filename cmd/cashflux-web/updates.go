@@ -18,6 +18,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/keep"
 	"github.com/monstercameron/CashFlux/internal/keep/browserdisk"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/stopgap"
 	"github.com/monstercameron/CashFlux/internal/webui/update"
 )
 
@@ -77,7 +78,7 @@ func served(ctx context.Context) (string, error) {
 			return "", errors.New("offline")
 		}
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "/build.json?at="+strconv.FormatInt(time.Now().Unix(), 10), nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, stopgap.BasePrefix()+"/build.json?at="+strconv.FormatInt(time.Now().Unix(), 10), nil)
 	if err != nil {
 		return "", err
 	}

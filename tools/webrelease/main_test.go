@@ -255,3 +255,127 @@ func TestCompressedSiblingsMatchProgram(t *testing.T) {
 		t.Error("accepted traversal filename")
 	}
 }
+
+func TestNormalizeBase(t *testing.T) {
+	cases := []struct {
+		raw, base, prefix string
+		wantErr           bool
+	}{
+		{"", "/", "", false},
+		{"/", "/", "", false},
+		{"///", "/", "", false},
+		{"/CashFlux", "/CashFlux/", "/CashFlux", false},
+		{"/CashFlux/", "/CashFlux/", "/CashFlux", false},
+		{"CashFlux", "/CashFlux/", "/CashFlux", false},
+		{"/a/b/", "/a/b/", "/a/b", false},
+		{"https://example.com/CashFlux/", "", "", true},
+		{"/CashFlux?x=1", "", "", true},
+		{"/CashFlux#frag", "", "", true},
+		{"/CashFlux\\bad", "", "", true},
+		{"/CashFlux/../etc", "", "", true},
+	}
+	for _, tc := range cases {
+		base, prefix, err := normalizeBase(tc.raw)
+		if tc.wantErr {
+			if err == nil {
+				t.Errorf("normalizeBase(%q) expected error, got %q %q", tc.raw, base, prefix)
+			}
+			continue
+		}
+		if err != nil || base != tc.base || prefix != tc.prefix {
+			t.Errorf("normalizeBase(%q) = (%q, %q, %v), want (%q, %q, nil)", tc.raw, base, prefix, err, tc.base, tc.prefix)
+		}
+	}
+}
+
+func TestBasePrefixSubpath(t *testing.T) {
+	dir := t.TempDir()
+	r := release{
+		wasm: filepath.Join(dir, "app.wasm"), loader: filepath.Join(dir, "wasm_exec.js"), id: "gh-test123",
+		out: filepath.Join(dir, "out"), app: "../../cmd/cashflux-web", web: "../../web",
+		texts: "../../internal/webui/language/texts", base: "/CashFlux/", schema: 3, brotliQuality: 9,
+	}
+	for name, text := range map[string]string{r.wasm: "\x00asm" + "subpath", r.loader: "class Go {}"} {
+		if err := os.WriteFile(name, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.write(); err != nil {
+		t.Fatal(err)
+	}
+	page := string(read(t, r.out, "index.html"))
+	for _, want := range []string{
+		`<base href="/CashFlux/" />`,
+		`<link rel="manifest" href="/CashFlux/manifest.webmanifest" />`,
+		`<link rel="icon" href="/CashFlux/favicon.ico" sizes="any" />`,
+		`<link rel="icon" href="/CashFlux/favicon.svg" type="image/svg+xml" />`,
+		`<link rel="apple-touch-icon" href="/CashFlux/apple-touch-icon.png" />`,
+		`href="/CashFlux/fonts/ledger/libre-franklin-latin.woff2"`,
+		`href="/CashFlux/fonts/ledger/besley-latin.woff2"`,
+		`url("/CashFlux/fonts/ledger/besley-latin.woff2")`,
+		`url("/CashFlux/fonts/ledger/libre-franklin-latin.woff2")`,
+		`content="/CashFlux/icon-512.png"`,
+		`"/CashFlux/app.`,
+		`"/CashFlux/wasm_exec.`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("index.html missing %q", want)
+		}
+	}
+	for _, bad := range []string{
+		`<base href="/" />`,
+		`href="/fonts/ledger/`,
+		`url("/fonts/ledger/`,
+		`href="/manifest.webmanifest"`,
+		`content="/icon-512.png"`,
+	} {
+		if strings.Contains(page, bad) {
+			t.Errorf("index.html still contains unprefixed %q", bad)
+		}
+	}
+
+	var manifest struct {
+		ID          string `json:"id"`
+		StartURL    string `json:"start_url"`
+		Scope       string `json:"scope"`
+		ShareTarget struct {
+			Action string `json:"action"`
+		} `json:"share_target"`
+		Icons []struct {
+			Src string `json:"src"`
+		} `json:"icons"`
+	}
+	if err := json.Unmarshal(read(t, r.out, "manifest.webmanifest"), &manifest); err != nil {
+		t.Fatal(err)
+	}
+	if manifest.ID != "/CashFlux/" || manifest.StartURL != "/CashFlux/" || manifest.Scope != "/CashFlux/" {
+		t.Errorf("manifest roots = (%q, %q, %q), want /CashFlux/", manifest.ID, manifest.StartURL, manifest.Scope)
+	}
+	if manifest.ShareTarget.Action != "/CashFlux/documents?share=1" {
+		t.Errorf("manifest share_target.action = %q", manifest.ShareTarget.Action)
+	}
+	for _, icon := range manifest.Icons {
+		if !strings.HasPrefix(icon.Src, "/CashFlux/") {
+			t.Errorf("manifest icon src not prefixed: %q", icon.Src)
+		}
+	}
+
+	list := listOf(t, r.out)
+	if len(list.Files) == 0 {
+		t.Fatal("sw.js RELEASE.files is empty")
+	}
+	for _, f := range list.Files {
+		if !strings.HasPrefix(f.Path, "/CashFlux/") {
+			t.Errorf("sw.js file path not prefixed: %q", f.Path)
+			continue
+		}
+		rel := strings.TrimPrefix(f.Path, "/CashFlux")
+		got := listed(f.Path, read(t, r.out, rel))
+		if !slices.Equal(got.Pieces, f.Pieces) {
+			t.Errorf("%s has mismatched SHA-256 pieces", f.Path)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(r.out, "CashFlux")); err == nil {
+		t.Error("output should be written to out root, not out/CashFlux")
+	}
+}

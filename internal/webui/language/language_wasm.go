@@ -50,7 +50,7 @@ func Fetch(ctx context.Context, tag string) (Texts, error) {
 
 	out := newTexts()
 	for _, part := range []string{tag + ".pages.json", tag + ".kernel.json"} {
-		raw, err := stopgap.FetchText(ctx, "/texts/"+part)
+		raw, err := stopgap.FetchText(ctx, stopgap.BasePrefix()+"/texts/"+part)
 		if err != nil {
 			return Texts{}, fmt.Errorf("%s: %w", part, err)
 		}

@@ -50,6 +50,7 @@ func main() {
 	flag.StringVar(&r.app, "app", "cmd/cashflux-web", "the folder of index.html, sw.js and the manifest")
 	flag.StringVar(&r.web, "web", "web", "the folder of the fonts and icons")
 	flag.StringVar(&r.texts, "texts", "internal/webui/language/texts", "the folder of non-English language JSON files copied to /texts/")
+	flag.StringVar(&r.base, "base", "/", "URL base path where the release is hosted (e.g. / or /CashFlux/)")
 	flag.IntVar(&r.schema, "schema", store.SchemaVersion, "the version of the format that this build saves")
 	flag.BoolVar(&r.whenClosed, "when-closed", false, "let this version take over without a question when no window is open")
 	flag.BoolVar(&r.compress, "compress", true, "write .gz and .br siblings next to the WebAssembly program for servePrecompressed")
@@ -76,11 +77,33 @@ func main() {
 }
 
 type release struct {
-	wasm, loader, id, out, app, web, texts string
-	schema                                 int
-	whenClosed                             bool
-	compress                               bool
-	brotliQuality                          int
+	wasm, loader, id, out, app, web, texts, base string
+	schema                                       int
+	whenClosed                                   bool
+	compress                                     bool
+	brotliQuality                                int
+}
+
+// normalizeBase normalizes a hosting base path to start and end with "/" and returns
+// both the base ("/" or "/CashFlux/") and the prefix without trailing slash ("" or "/CashFlux").
+func normalizeBase(raw string) (base, prefix string, err error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "/", "", nil
+	}
+	if strings.Contains(s, "://") || strings.ContainsAny(s, "?#\\") {
+		return "", "", fmt.Errorf("invalid base path %q", raw)
+	}
+	for _, seg := range strings.Split(s, "/") {
+		if seg == ".." {
+			return "", "", fmt.Errorf("invalid base path %q", raw)
+		}
+	}
+	cleaned := path.Clean("/" + s)
+	if cleaned == "/" {
+		return "/", "", nil
+	}
+	return cleaned + "/", cleaned, nil
 }
 
 // file is one line of the worker's list.
@@ -143,25 +166,35 @@ func (r release) write() error {
 	if err != nil {
 		return err
 	}
-	programPath, loaderPath := "/app."+hash(program)[:16]+".wasm", "/wasm_exec."+hash(loader)[:16]+".js"
+	base, prefix, err := normalizeBase(r.base)
+	if err != nil {
+		return err
+	}
+	programFile, loaderFile := "/app."+hash(program)[:16]+".wasm", "/wasm_exec."+hash(loader)[:16]+".js"
+	programPath, loaderPath := prefix+programFile, prefix+loaderFile
 
-	page, err := r.page(programPath, loaderPath)
+	page, err := r.page(base, prefix, programPath, loaderPath)
 	if err != nil {
 		return err
 	}
-	manifest, err := os.ReadFile(filepath.Join(r.app, "manifest.webmanifest"))
+	manifest, err := r.manifest(prefix)
 	if err != nil {
 		return err
 	}
-	files := []file{listed("/index.html", page), listed(loaderPath, loader), listed(programPath, program), listed("/manifest.webmanifest", manifest)}
-	content := map[string][]byte{"/index.html": page, loaderPath: loader, programPath: program, "/manifest.webmanifest": manifest}
+	files := []file{
+		listed(prefix+"/index.html", page),
+		listed(loaderPath, loader),
+		listed(programPath, program),
+		listed(prefix+"/manifest.webmanifest", manifest),
+	}
+	content := map[string][]byte{"/index.html": page, loaderFile: loader, programFile: program, "/manifest.webmanifest": manifest}
 	for _, name := range shared {
 		raw, err := os.ReadFile(filepath.Join(r.web, filepath.FromSlash(name)))
 		if err != nil {
 			return err
 		}
 		content[name] = raw
-		files = append(files, listed(name, raw))
+		files = append(files, listed(prefix+name, raw))
 	}
 	if r.texts != "" {
 		entries, err := os.ReadDir(r.texts)
@@ -178,7 +211,7 @@ func (r release) write() error {
 			}
 			name := "/texts/" + entry.Name()
 			content[name] = raw
-			files = append(files, listed(name, raw))
+			files = append(files, listed(prefix+name, raw))
 		}
 	}
 	if content["/sw.js"], err = r.worker(files); err != nil {
@@ -193,7 +226,7 @@ func (r release) write() error {
 		}
 	}
 	if r.compress {
-		if err := writeCompressed(r.out, path.Base(programPath), program, r.brotliQuality); err != nil {
+		if err := writeCompressed(r.out, path.Base(programFile), program, r.brotliQuality); err != nil {
 			return err
 		}
 	}
@@ -253,24 +286,79 @@ func writeBrotli(wasmPath string, quality int) error {
 }
 
 // page is index.html with the names of this version.
-func (r release) page(program, loader string) ([]byte, error) {
+func (r release) page(base, prefix, program, loader string) ([]byte, error) {
 	raw, err := os.ReadFile(filepath.Join(r.app, "index.html"))
 	if err != nil {
 		return nil, err
 	}
 	text := string(raw)
+	linkBlock := links
+	if prefix != "" {
+		linkBlock = strings.ReplaceAll(linkBlock, `href="/`, `href="`+prefix+`/`)
+	}
 	for _, change := range [][2]string{
 		{`const BUILD = "";`, `const BUILD = "` + r.id + `";`},
 		{`"/app.wasm"`, `"` + program + `"`},
 		{`"/wasm_exec.js"`, `"` + loader + `"`},
-		{`<link rel="preload"`, links + `<link rel="preload"`},
+		{`<link rel="preload"`, linkBlock + `<link rel="preload"`},
 	} {
 		if !strings.Contains(text, change[0]) {
 			return nil, fmt.Errorf("index.html has no %s", change[0])
 		}
 		text = strings.Replace(text, change[0], change[1], 1)
 	}
+	if prefix != "" {
+		if !strings.Contains(text, `<base href="/" />`) {
+			return nil, errors.New(`index.html has no <base href="/" />`)
+		}
+		text = strings.Replace(text, `<base href="/" />`, `<base href="`+base+`" />`, 1)
+		text = strings.ReplaceAll(text, `href="/fonts/ledger/`, `href="`+prefix+`/fonts/ledger/`)
+		text = strings.ReplaceAll(text, `url("/fonts/ledger/`, `url("`+prefix+`/fonts/ledger/`)
+		text = strings.ReplaceAll(text, `content="/icon-512.png"`, `content="`+prefix+`/icon-512.png"`)
+	}
 	return []byte(text), nil
+}
+
+// manifest returns manifest.webmanifest, prefixed when hosted under a subpath.
+func (r release) manifest(prefix string) ([]byte, error) {
+	raw, err := os.ReadFile(filepath.Join(r.app, "manifest.webmanifest"))
+	if err != nil || prefix == "" {
+		return raw, err
+	}
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil, err
+	}
+	prefixPath := func(s string) string {
+		if strings.HasPrefix(s, "/") {
+			return prefix + s
+		}
+		return s
+	}
+	for _, key := range []string{"id", "start_url", "scope"} {
+		if s, ok := m[key].(string); ok {
+			m[key] = prefixPath(s)
+		}
+	}
+	if st, ok := m["share_target"].(map[string]any); ok {
+		if action, ok := st["action"].(string); ok {
+			st["action"] = prefixPath(action)
+		}
+	}
+	if icons, ok := m["icons"].([]any); ok {
+		for _, item := range icons {
+			if icon, ok := item.(map[string]any); ok {
+				if src, ok := icon["src"].(string); ok {
+					icon["src"] = prefixPath(src)
+				}
+			}
+		}
+	}
+	out, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return append(out, '\n'), nil
 }
 
 // worker is sw.js with the list of this version.
