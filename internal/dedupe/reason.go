@@ -70,8 +70,12 @@ func byBill(t domain.Transaction) bool { return waits(t) && t.Source == domain.T
 func came(entries []Entry) (Reason, bool) {
 	count := map[domain.TxnSource]int{}
 	files := map[string]bool{}
+	scanned := 0
 	for _, e := range entries {
 		source := e.From.Source
+		if source == domain.TxnSourceScanned {
+			scanned++
+		}
 		if FromFile(e.From) || e.From.SourceDocID != "" {
 			source = domain.TxnSourceImported
 			files[e.From.SourceDocID] = true
@@ -83,6 +87,8 @@ func came(entries []Entry) (Reason, bool) {
 	switch {
 	case typed == len(entries):
 		return Typed, false
+	case scanned == len(entries):
+		return Unknown, false
 	case file == len(entries) && len(files) == 1 && !files[""]:
 		return SameFile, false
 	case len(entries) > 2 && (len(count) > 1 || len(files) > 1):

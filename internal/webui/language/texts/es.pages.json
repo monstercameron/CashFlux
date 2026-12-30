@@ -352,6 +352,12 @@
 		"web.accounts.match.end.more": "El extracto tiene {amount} más de lo que marcaste.",
 		"web.accounts.match.end.less.debt": "En el extracto debes {amount} menos de lo que marcaste.",
 		"web.accounts.match.entry": "Corrección del extracto, {day}",
+		"web.accounts.match.filter": "Filtrar movimientos",
+		"web.accounts.match.filter.all": "Todos",
+		"web.accounts.match.filter.none": "Ningún movimiento coincide con este filtro.",
+		"web.accounts.match.filter.open": "Sin marcar",
+		"web.accounts.match.filter.ticked": "Marcados",
+		"web.accounts.match.find": "Buscar movimientos",
 		"web.accounts.match.finish": "Terminar",
 		"web.accounts.match.gap": "No cuadra",
 		"web.accounts.match.in": "Entradas",
@@ -1728,7 +1734,7 @@
 		"web.budgets.answer.whole.last": "Te quedan {amount} para gastar hoy, el último día.",
 		"web.budgets.answer.whole.lasts": "A este ritmo alcanza, y sobran unos {amount}.",
 		"web.budgets.answer.whole.left": "Te quedan {amount} para gastar hasta {day}.",
-		"web.budgets.answer.whole.over": "En conjunto te has pasado en {amount} de tus presupuestos de {month}.",
+		"web.budgets.answer.whole.over": "En todos los presupuestos juntos, te pasas por {amount} en {month}.",
 		"web.budgets.answer.whole.paid": "No incluye {paid} ya pagados por transferencia.",
 		"web.budgets.answer.whole.paidAndBills": "Las facturas que faltan necesitan {bills} de ello. No incluye {paid} ya pagados por transferencia.",
 		"web.budgets.answer.whole.paidAndBillsAndDay": "Después de {bills} para las facturas que faltan, son {each} al día. No incluye {paid} ya pagados por transferencia.",
@@ -1929,11 +1935,16 @@
 		"web.budgets.move.lead.other": "Mueve dinero a {budget}.",
 		"web.budgets.move.lead.over": "{budget} se ha pasado en {amount}.",
 		"web.budgets.move.minNote": "En cada presupuesto queda un importe mínimo para que siga activo.",
-		"web.budgets.move.new": "De ninguno, solo permitir más",
+		"web.budgets.move.appliesAlways": "Se aplica a {month} y a todos los periodos siguientes.",
+		"web.budgets.move.appliesMonth": "Se aplica a {month}.",
+		"web.budgets.move.new": "Subir el límite",
+		"web.budgets.move.newHelp": "Añade margen sin quitarlo de otros presupuestos.",
 		"web.budgets.move.next": "El próximo periodo del presupuesto",
 		"web.budgets.move.nothingFree": "Nada libre",
 		"web.budgets.move.once": "Solo el periodo que empieza {from}",
-		"web.budgets.move.others": "Otros presupuestos",
+		"web.budgets.move.others": "Mover de otros presupuestos",
+		"web.budgets.move.othersNone": "Ningún otro presupuesto tiene margen disponible.",
+		"web.budgets.move.othersNoneMonth": "Ningún otro presupuesto tiene margen disponible en {month}.",
 		"web.budgets.move.partial": "Se pueden mover {moved} ahora. Aún faltan {amount}.",
 		"web.budgets.move.raises": "{budget} puede gastar {amount} más.",
 		"web.budgets.move.rowFree": "{amount} libre",
@@ -1941,7 +1952,7 @@
 		"web.budgets.move.save": "Mover {amount}",
 		"web.budgets.move.saveNew": "Permitir {amount} más",
 		"web.budgets.move.short": "Faltan {amount}. Elige más presupuestos o baja el importe.",
-		"web.budgets.move.source": "Sacarlo de",
+		"web.budgets.move.source": "Cómo cubrirlo",
 		"web.budgets.move.title": "Mover dinero a {budget}",
 		"web.budgets.next.amountOf": "Importe para {name}",
 		"web.budgets.next.amounts": "Importes",
@@ -2112,6 +2123,7 @@
 		"web.budgets.row.of.weekly": "{spent} de {limit} a la semana",
 		"web.budgets.row.of.yearly": "{spent} de {limit} al año",
 		"web.budgets.row.over": "{amount} de más",
+		"web.budgets.row.overAtStart": "Ya estaba excedido al empezar",
 		"web.budgets.row.paidByTransfer": "{amount} de ello por transferencia",
 		"web.budgets.row.setAside": "{amount} apartados para facturas futuras",
 		"web.budgets.row.planned": "{amount} previstos",
@@ -2121,6 +2133,7 @@
 		"web.budgets.row.short": "Faltan {amount}",
 		"web.budgets.row.toGo": "Faltan {amount}",
 		"web.budgets.row.used": "Agotado",
+		"web.budgets.row.usedAtStart": "Sin margen al empezar",
 		"web.budgets.rules.current": "Presupuestas con {method}.",
 		"web.budgets.rules.income": "Ingresos con los que cuentas",
 		"web.budgets.rules.incomeKind": "Cómo contarlo",
@@ -2584,6 +2597,7 @@
 		"web.dashboard.act.review": "Revisar",
 		"web.dashboard.add": "Añadir movimiento",
 		"web.dashboard.answer.archived": "Todas las cuentas están archivadas.",
+		"web.dashboard.answer.cards": "Los saldos de tarjetas van aparte.",
 		"web.dashboard.answer.aside": "Tus facturas hasta {day} necesitan {amount} del dinero que apartaste para metas.",
 		"web.dashboard.answer.aside.member": "Las facturas de {member} hasta {day} necesitan {amount} del dinero apartado para metas.",
 		"web.dashboard.answer.aside.onlyOverdrawn": "Cubrir las cuentas en descubierto necesita {amount} del dinero que apartaste para metas.",
@@ -2641,16 +2655,16 @@
 		"web.dashboard.budgets.title": "Presupuestos",
 		"web.dashboard.budgets.used": "{spent} de {limit}",
 		"web.dashboard.cash.ahead": "Lo más bajo por delante: {amount}",
-		"web.dashboard.cash.fine": "Con todas las facturas pagadas hasta {day}, quedan {amount}.",
+		"web.dashboard.cash.fine": "Efectivo tras facturas: quedan {amount} hasta {day}.",
 		"web.dashboard.cash.goals": "Esta línea solo resta facturas. El importe de arriba resta también {amount} para metas y transferencias previstas.",
 		"web.dashboard.cash.income": "Los ingresos cuentan cuando han llegado.",
 		"web.dashboard.cash.keep": "Esta línea solo resta facturas. El importe de arriba resta también {amount} para metas, transferencias previstas y lo que conservas.",
 		"web.dashboard.cash.late": "{name} (con retraso)",
-		"web.dashboard.cash.low": "Las facturas dejan menos de los {amount} que quieres conservar, desde {day}.",
+		"web.dashboard.cash.low": "Efectivo tras facturas: menos de los {amount} que quieres reservar, a partir del {day}.",
 		"web.dashboard.cash.lowest": "Lo más bajo: {amount}",
-		"web.dashboard.cash.none": "Ninguna factura se cobra hasta {day}.",
+		"web.dashboard.cash.none": "Efectivo tras facturas: no vencen facturas hasta {day}.",
 		"web.dashboard.cash.open": "Abrir este día",
-		"web.dashboard.cash.out": "El dinero se acaba {day}.",
+		"web.dashboard.cash.out": "Efectivo tras facturas: se agota {day}.",
 		"web.dashboard.cashflow.chart": "Los últimos 4 meses",
 		"web.dashboard.cashflow.even": "En {month} salió tanto como entró.",
 		"web.dashboard.cashflow.in": "Entra",
@@ -3433,8 +3447,8 @@
 		"web.duplicates.kept.note": "una nota",
 		"web.duplicates.kept.order": "parte de un pedido",
 		"web.duplicates.kept.refund": "vinculada a un reembolso de {amount}",
-		"web.duplicates.kept.same": "Todas dicen lo mismo, así que no se pierde nada.",
-		"web.duplicates.kept.same.two": "Las dos dicen lo mismo, así que no se pierde nada.",
+		"web.duplicates.kept.same": "Estas entradas tienen los mismos datos. Revisa si pagaste más de una vez.",
+		"web.duplicates.kept.same.two": "Ambas entradas tienen los mismos datos. Revisa si pagaste más de una vez.",
 		"web.duplicates.kept.statement": "Sigue formando parte de la conciliación con tu extracto que cierra {day}.",
 		"web.duplicates.kept.tag": "etiqueta {value}",
 		"web.duplicates.kept.two": "También se conserva lo que solo tiene una: {things}.",
@@ -3495,9 +3509,12 @@
 		"web.duplicates.why.mixed": "Llegaron de formas distintas. Mira cada una.",
 		"web.duplicates.why.otherName": "Una se escribió a mano, la otra vino de {file}. Los bancos suelen dar otro nombre a una tienda.",
 		"web.duplicates.why.sameFile": "Vienen del mismo archivo, {file}. Un banco incluye cada pago una sola vez.",
+		"web.duplicates.why.sameFile.unnamed": "Provienen del mismo archivo. Un banco incluye cada pago una sola vez.",
+		"web.duplicates.why.scanned": "Provienen de recibos escaneados. Revisa si fue un solo pago o más.",
 		"web.duplicates.why.transferAndFile": "Una es una transferencia, la otra vino de {file}.",
 		"web.duplicates.why.transfers": "Son dos transferencias del mismo importe.",
 		"web.duplicates.why.twoFiles": "Una vino de {file}, la otra de {other}.",
+		"web.duplicates.why.twoFiles.unnamed": "Cada una provino de un archivo distinto.",
 		"web.duplicates.why.typed": "Se escribieron a mano.",
 		"web.duplicates.why.typedAndFile": "Una se escribió a mano, la otra vino de {file}.",
 		"web.duplicates.why.unknown": "La forma en que llegaron no muestra si fue un pago o varios.",
@@ -4371,7 +4388,7 @@
 		"web.health.if.sizes": "Mayores y menores",
 		"web.health.if.spares": "Aún te sobrarían {amount} al mes",
 		"web.health.if.spending": "Hay que pagar al mes",
-		"web.health.kept": "Dinero que conservas",
+		"web.health.kept": "Parte de los ingresos conservada",
 		"web.health.kept.bills": "Las facturas y suscripciones se llevan {amount} al mes de ello.",
 		"web.health.kept.brief": "Conservado",
 		"web.health.kept.good": "Bien desde el 20 %",
@@ -4395,7 +4412,7 @@
 		"web.health.kept.short": "Para llegar al 20 %, al mes",
 		"web.health.kept.takes": "Son {amount} más conservados al mes.",
 		"web.health.kept.transfers": "Lo que una transferencia paga de un préstamo o de una tarjeta no cuenta como salida. Cuenta en Pagos de deudas.",
-		"web.health.kept.try": "Conservado de los ingresos medios",
+		"web.health.kept.try": "Parte de los ingresos conservada",
 		"web.health.left": "No cuenta",
 		"web.health.left.below": "Entonces ({day}) no tenías más de lo que debías, así que un porcentaje no dice nada",
 		"web.health.left.noBudgets": "No tienes presupuestos",
@@ -4479,7 +4496,8 @@
 		"web.health.try.fair": "Tu puntuación sería {score}, y eso es aceptable.",
 		"web.health.try.full": "Esta parte tiene todos sus puntos, así que no hay nada que probar.",
 		"web.health.try.good": "Tu puntuación sería {score}, y eso es bueno.",
-		"web.health.try.goodFrom": "Buena",
+		"web.health.try.goodFrom": "Bueno: {value}",
+		"web.health.try.unsaved": "Probar cambios no guarda nada en tus datos.",
 		"web.health.try.none": "Ningún importe por sí solo cambiaría esta parte.",
 		"web.health.try.start": "Mueve el control para ver qué haría esto solo con tu puntuación.",
 		"web.health.try.today": "Hoy",
@@ -5863,7 +5881,10 @@
 		"web.planning.cash.end": "Queda {day}, antes del gasto cotidiano",
 		"web.planning.cash.ends": "Quedan unos {amount} {day}, antes del gasto cotidiano",
 		"web.planning.cash.everyday": "Con tus {usual} habituales al mes, quedarían unos {amount} {day}.",
+		"web.planning.cash.everyday.low": "Con tu gasto habitual de {usual} al mes, el efectivo bajaría hasta unos {low} en negativo {lowDay}, y quedarían unos {amount} {day}.",
+		"web.planning.cash.everyday.runsOut": "Con tu gasto habitual, el efectivo podría quedarse corto {day}.",
 		"web.planning.cash.everyday.short": "Con tus {usual} habituales al mes, te faltarían unos {amount} {day}.",
+		"web.planning.cash.scheduled": "antes del gasto diario",
 		"web.planning.cash.in": "Entra",
 		"web.planning.cash.keep": "Bajarías a {amount} {day}, menos de lo que quieres conservar.",
 		"web.planning.cash.kept": "Quieres conservar al menos {amount}.",
@@ -6930,6 +6951,7 @@
 		"web.rules.rule.all": "Cualquier movimiento",
 		"web.rules.rule.in": "Dinero que entra",
 		"web.rules.rule.out": "Dinero que sale",
+		"web.rules.matches.both": "Mostrar {rules} y {suggestions}",
 		"web.rules.search": "Buscar reglas",
 		"web.rules.search.names": "Buscar nombres",
 		"web.rules.sentenceSep": ". ",
@@ -9092,6 +9114,8 @@
 		"web.transactions.elsewhere": "Tipo de categoría",
 		"web.transactions.elsewhere.income": "Recibido en categorías de gastos",
 		"web.transactions.elsewhere.spending": "Gastado de categorías de ingresos",
+		"web.transactions.done.back": "Volver a {where}",
+		"web.transactions.done.backList": "Volver a los movimientos",
 		"web.transactions.done.do": "Mostrar todos los movimientos",
 		"web.transactions.done.title": "Todo está clasificado",
 		"web.transactions.download": "Descargar",
@@ -9115,6 +9139,7 @@
 		"web.transactions.file.filed.high": "Está en {category}, y es {count} veces lo que sueles pagar aquí.",
 		"web.transactions.file.filed.flagged": "Está en {category}, y está marcado para revisar.",
 		"web.transactions.file.splitWarning": "Elegir una sola categoría reemplaza el desglose de este movimiento.",
+		"web.transactions.file.same.scope": "{accounts}, {days}",
 		"web.transactions.file.save": "Guardar categoría",
 		"web.transactions.file.set": "Empezar con un juego de categorías preparado",
 		"web.transactions.flow": "Tipo",
@@ -9377,6 +9402,8 @@
 		"web.transactions.templates": "Plantillas",
 		"web.transactions.time": "Periodo",
 		"web.transactions.time.all": "Todas las fechas",
+		"web.transactions.time.custom": "Fechas personalizadas",
+		"web.transactions.time.edit": "Editar fechas",
 		"web.transactions.time.month": "Este mes",
 		"web.transactions.time.several": "Últimos {count} meses",
 		"web.transactions.title": "Movimientos",
@@ -10154,8 +10181,8 @@
 			"other": "Avisos, {count} nuevos"
 		},
 		"web.budgets.alert.many": {
-			"one": "{count} presupuesto se ha pasado en {amount}.",
-			"other": "{count} presupuestos se han pasado en {amount} en total."
+			"one": "{count} presupuesto se ha pasado de su límite por {amount}.",
+			"other": "{count} presupuestos pasados de límite suman {amount} por encima en total."
 		},
 		"web.budgets.alert.over": {
 			"one": "{budget} se ha pasado en {amount}, y queda {count} día.",
@@ -10186,8 +10213,8 @@
 			"other": "{count} categorías de ingresos que elegiste ya no están. Vuelve a elegir tus categorías de ingresos."
 		},
 		"web.budgets.answer.overMany": {
-			"one": "{count} presupuesto se ha pasado en {amount}.",
-			"other": "{count} presupuestos se han pasado en {amount} en total."
+			"one": "{count} presupuesto se ha pasado de su límite por {amount}.",
+			"other": "{count} presupuestos pasados de límite suman {amount} por encima en total."
 		},
 		"web.budgets.apart.corrected": {
 			"one": "{count} saldo corregido",
@@ -11593,9 +11620,21 @@
 			"one": "Añade la etiqueta {tags}",
 			"other": "Añade las etiquetas {tags}"
 		},
+		"web.rules.count.rules": {
+			"one": "{count} regla",
+			"other": "{count} reglas"
+		},
+		"web.rules.count.suggestions": {
+			"one": "{count} sugerencia",
+			"other": "{count} sugerencias"
+		},
 		"web.rules.matches": {
 			"one": "Mostrar {count} regla",
 			"other": "Mostrar {count} reglas"
+		},
+		"web.rules.matches.suggestions": {
+			"one": "Mostrar {count} sugerencia",
+			"other": "Mostrar {count} sugerencias"
 		},
 		"web.rules.names.count": {
 			"one": "{count} movimiento",
@@ -12368,6 +12407,18 @@
 		"web.transactions.file.same": {
 			"one": "También el otro de {payee} sin categoría",
 			"other": "También los otros {count} de {payee} sin categoría"
+		},
+		"web.transactions.file.same.list": {
+			"one": "Ver el otro movimiento",
+			"other": "Ver los otros {count} movimientos"
+		},
+		"web.transactions.file.same.more": {
+			"one": "Y {count} más",
+			"other": "Y {count} más"
+		},
+		"web.transactions.file.saveMany": {
+			"one": "Guardar categoría para {count} movimiento",
+			"other": "Guardar categoría para {count} movimientos"
 		},
 		"web.transactions.found": {
 			"one": "Coincide {count} movimiento.",

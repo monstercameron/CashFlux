@@ -274,7 +274,7 @@ func TestTheFirstScore(t *testing.T) {
 func TestARowAndItsPart(t *testing.T) {
 	s := open(t, page.Example(), "/health")
 	s.WaitFor("the dial", func() bool { return len(s.QueryAll("[data-dial]")) > 0 })
-	for _, name := range []string{"Kept", "Cash", "Debts", "Budgets", "Cards", "Net worth"} {
+	for _, name := range []string{"Income kept", "Cash", "Debts", "Budgets", "Cards", "Net worth"} {
 		if !strings.Contains(s.QueryAll("[data-dial]")[0].Text(), name) {
 			t.Errorf("no part of the dial is called %q", name)
 		}
@@ -302,7 +302,13 @@ func TestARowAndItsPart(t *testing.T) {
 // Trying a change draws the score it would give, with what it takes, and saves nothing.
 func TestTryingAChange(t *testing.T) {
 	s := open(t, page.Example(), "/health")
-	sees(t, s, "Most to gain: Cash to fall back on", "Move the slider to see what this alone would do to your score.", "Today", "Nothing is saved.")
+	sees(t, s, "Most to gain: Cash to fall back on", "Trying changes saves nothing to your data.", "Move the slider to see what this alone would do to your score.", "Good: 3 months", "Today", "Nothing is saved.")
+	if text := s.Text(); strings.Contains(text, "Money you keep") || strings.Contains(text, "Kept of average income") {
+		t.Errorf("conflicting savings-rate label still shown:\n%s", text)
+	}
+	if text := s.Text(); !(strings.Index(text, "Trying changes saves nothing to your data.") < strings.Index(text, "Good: 3 months")) {
+		t.Errorf("unsaved-changes notice should appear before the slider marks:\n%s", text)
+	}
 	slide := func(part, stop string) { s.Find("slider", part).Input(stop); s.Flush() }
 	pick := func(part string) { s.Find("combobox", "Try a change").Change(part); s.Flush() }
 	slide("Cash and savings that last", "1")
@@ -310,17 +316,24 @@ func TestTryingAChange(t *testing.T) {
 	slide("Cash and savings that last", "4")
 	sees(t, s, "Your score would be 79, and that is good. That takes $13,024 more in cash and savings.", "25 of 25")
 
-	// Another part starts from today again.
+	// Another part starts from today again, and labels its target mark with its own value.
 	pick("cards")
-	sees(t, s, "Move the slider to see")
+	sees(t, s, "Move the slider to see", "Good: 30%")
 	if has(s, "66 today") {
 		t.Error("the change of the part before is still drawn")
 	}
 	// Less is on the left, so today is at the right end.
 	slide("Card limits in use", "0")
 	sees(t, s, "Your score would be 71, and that is good. That is $1,600 less owed on cards.")
+	// The savings-rate factor uses one unified name across dial, factor list, select and slider.
+	pick("kept")
+	sees(t, s, "Good: 20%")
+	s.Find("slider", "Share of income kept")
 	pick("payments")
 	sees(t, s, "This part has all of its points, so there is nothing to try.")
+	if has(s, "Trying changes saves nothing to your data.") {
+		t.Error("unsaved-changes notice should hide when there is no slider to try")
+	}
 }
 
 // Loan payments that are transfers are not in what goes out, so the drawer names them.
@@ -386,7 +399,7 @@ func TestNoRateButtonsHaveDistinctLabels(t *testing.T) {
 		}
 	}), "/health")
 	sees(t, s, "Not counted")
-	if href, _ := s.Find("link", "Add rate for Money you keep").Attr("href"); href != "/settings?view=currencies" {
+	if href, _ := s.Find("link", "Add rate for Share of income kept").Attr("href"); href != "/settings?view=currencies" {
 		t.Errorf("first Add rate href = %q", href)
 	}
 	if href, _ := s.Find("link", "Add rate for Cash to fall back on").Attr("href"); href != "/settings?view=currencies" {

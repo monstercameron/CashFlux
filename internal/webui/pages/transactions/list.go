@@ -307,6 +307,12 @@ func (p *ledger) allDates() {
 
 // review shows what needs a look, for the same account and person.
 func (p *ledger) review() {
+	at := p.rc.Location(rx.Untracked())
+	query, _ := url.ParseQuery(at.RawQuery)
+	for _, key := range slices.Concat(verbs, seedKeys, []string{reviewKey}) {
+		query.Del(key)
+	}
+	p.returnTo = query.Encode()
 	words := without(append(timeKeys, viewKey, byKey, dayKey, pageKey)...)
 	words[reviewKey] = string(transactions.AllWaiting)
 	p.show(words)

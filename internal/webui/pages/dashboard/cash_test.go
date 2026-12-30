@@ -42,7 +42,7 @@ func TestOverdrawnAccountInSumAndAnswer(t *testing.T) {
 	over.ID, over.Name = "over", "Old checking"
 	kerneltest.Seed(t, h.Fixture, kernel.Accounts, over)
 	s := h.open(t, "/")
-	for _, line := range []string{"You can spend $1,866 until Mar 31.", "In your accounts", "$2,562.00", "Overdrawn accounts", "−$500.00", "$1,866.00", "With every bill until Mar 31 paid, $1,966 is left."} {
+	for _, line := range []string{"You can spend $1,866 until Mar 31.", "In your accounts", "$2,562.00", "Overdrawn accounts", "−$500.00", "$1,866.00", "Cash after bills: $1,966 left until Mar 31."} {
 		s.WaitFor(line, has(s, line))
 	}
 	// When an overdraft makes the household short, the headline names the overdraft so the figures add up.
@@ -161,7 +161,7 @@ func TestTheCashDayByDay(t *testing.T) {
 		at = rc
 		return page.Page(h.api)(ctx, rc)
 	}, page.Copy)
-	s.WaitFor("the end", has(s, "With every bill until Mar 31 paid, $2,466 is left."))
+	s.WaitFor("the end", has(s, "Cash after bills: $2,466 left until Mar 31."))
 	s.WaitFor("the lowest day", has(s, "Lowest: $2,466"))
 	s.WaitFor("the bill of that day", has(s, "Electricity −$96.00"))
 	s.WaitFor("what is not in it", has(s, "This line takes off bills only. The amount at the top also takes off $100 for goals and planned transfers."))
@@ -180,7 +180,7 @@ func TestTheCashDayByDay(t *testing.T) {
 	rent.ID, rent.Label, rent.NextDue = "rent", "Rent", on(3, 24)
 	kerneltest.Seed(t, h.Fixture, kernel.Recurring, rent)
 	s = h.open(t, "/")
-	s.WaitFor("the day it runs out", has(s, "The money runs out Tuesday."))
+	s.WaitFor("the day it runs out", has(s, "Cash after bills: runs out Tuesday."))
 
 	if _, err := recurring.New(h.Kernel).SetKeep(t.Context(), usd(240000)); err != nil {
 		t.Fatal(err)
@@ -189,13 +189,61 @@ func TestTheCashDayByDay(t *testing.T) {
 	kerneltest.Seed(t, h.Fixture, kernel.Recurring, rent)
 	s = h.open(t, "/")
 	s.WaitFor("what is missing", has(s, "Your bills and goals are covered until Mar 31, but $134 is missing from what you want to keep."))
-	s.WaitFor("too little to keep", has(s, "The bills leave less than the $2,400 you want to keep, from Tuesday on."))
+	s.WaitFor("too little to keep", has(s, "Cash after bills: less than the $2,400 you want to keep, from Tuesday on."))
 	s.WaitFor("the amount on the picture", has(s, "Keep $2,400"))
 
 	s = empty(t).open(t, "/")
 	s.WaitFor("the welcome", has(s, "See what you can spend"))
 	if strings.Contains(s.Text(), "How this adds up") {
 		t.Error("a sum without accounts")
+	}
+}
+
+func TestCashAfterBillsWithoutBills(t *testing.T) {
+	h := empty(t)
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, checking(100000))
+	s := h.open(t, "/")
+	s.WaitFor("no bills", has(s, "Cash after bills: no bills due until Mar 31."))
+}
+
+func TestCardBalanceQualifier(t *testing.T) {
+	h := household(t)
+	s := h.open(t, "/")
+	s.WaitFor("the answer", has(s, "You can spend $2,366 until Mar 31."))
+	if text := s.Text(); strings.Contains(text, "Card balances are separate.") || strings.Contains(text, "Not taken off:") {
+		t.Errorf("unexpected card qualifier without a card balance:\n%s", text)
+	}
+
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, domain.Account{
+		ID: "card", Name: "Sample card", Type: domain.TypeCreditCard, Class: domain.ClassLiability,
+		LiabilitySign: domain.LiabilityNegativeOwed, Currency: "USD", OpeningBalance: usd(-50000),
+	})
+	s = h.open(t, "/")
+	s.WaitFor("card qualifier", has(s, "Card balances are separate.", "Not taken off: $500 owed on cards.", "Cash after bills: $2,466 left until Mar 31."))
+	text := s.Text()
+	if strings.Count(text, "Card balances are separate.") != 1 {
+		t.Errorf("expected card qualifier once, got:\n%s", text)
+	}
+	if strings.Count(text, "Not taken off:") != 1 {
+		t.Errorf("expected sum card note once, got:\n%s", text)
+	}
+	if !(strings.Index(text, "Card balances are separate.") < strings.Index(text, "Cash after bills:")) {
+		t.Errorf("expected card qualifier in spendable cash headline before chart:\n%s", text)
+	}
+	if links := s.QueryAll(`a[href="/debt?view=credit"]`); len(links) != 1 {
+		t.Errorf("expected 1 credit card debt link, got %d", len(links))
+	}
+
+	// Without a spendable account, the card qualifier is omitted.
+	cardOnly := empty(t)
+	kerneltest.Seed(t, cardOnly.Fixture, kernel.Accounts, domain.Account{
+		ID: "card", Name: "Sample card", Type: domain.TypeCreditCard, Class: domain.ClassLiability,
+		LiabilitySign: domain.LiabilityNegativeOwed, Currency: "USD", OpeningBalance: usd(-50000),
+	})
+	s = cardOnly.open(t, "/")
+	s.WaitFor("unknown answer", has(s, "Add a checking, savings or cash account to see what you can spend."))
+	if strings.Contains(s.Text(), "Card balances are separate.") {
+		t.Errorf("unexpected card qualifier when spendable state is unknown:\n%s", s.Text())
 	}
 }
 

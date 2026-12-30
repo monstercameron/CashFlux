@@ -162,6 +162,15 @@ func (e *example) Cash(ctx context.Context, days int) (planning.Cash, error) {
 	for i, day := range c.Days {
 		c.DaysWithEveryday = append(c.DaysWithEveryday, at(day.Day, day.Amount.Amount-int64(i)*46_00))
 	}
+	for i, day := range c.DaysWithEveryday {
+		if i == 0 || day.Amount.Amount < c.LowWithEveryday.Amount.Amount {
+			low := day
+			c.LowWithEveryday = &low
+		}
+		if c.State != planning.CashRunsOut && c.EverydayRunsOut == nil && day.Amount.IsNegative() {
+			c.EverydayRunsOut = &planning.DayAmount{Day: day.Day, Amount: *usd(-day.Amount.Amount)}
+		}
+	}
 	return c, nil
 }
 

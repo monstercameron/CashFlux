@@ -302,6 +302,45 @@ func TestBalancesBeforeAndAfter(t *testing.T) {
 func positive(t *domain.Transaction) { t.Amount = usd(12_00) }
 func ptr[T any](v T) *T              { return &v }
 
+func TestScannedReceiptsNotSameFile(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		docA string
+		docB string
+	}{
+		{"same doc", "receipt-1", "receipt-1"},
+		{"different docs", "receipt-1", "receipt-2"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			a := domain.Transaction{ID: "scan-1", AccountID: "chk", Payee: "Corner Shop", Date: day(10), Amount: usd(-20_00), Source: domain.TxnSourceScanned, SourceDocID: tt.docA}
+			b := domain.Transaction{ID: "scan-2", AccountID: "chk", Payee: "Corner Shop", Date: day(10), Amount: usd(-20_00), Source: domain.TxnSourceScanned, SourceDocID: tt.docB}
+			f, api := household(t, a, b)
+			kerneltest.Seed(t, f, kernel.Documents,
+				domain.Document{ID: "receipt-1", Filename: "Receipt1.pdf"},
+				domain.Document{ID: "receipt-2", Filename: "Receipt2.pdf"})
+
+			page, err := api.Page(t.Context(), duplicates.View{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(page.Likely) != 0 || len(page.Unclear) != 1 {
+				t.Fatalf("got likely=%d unclear=%d, want 0 and 1", len(page.Likely), len(page.Unclear))
+			}
+			g := page.Unclear[0]
+			if g.Why != duplicates.WhyUnknown {
+				t.Errorf("got why=%q, want %q", g.Why, duplicates.WhyUnknown)
+			}
+			if g.File != "" || g.OtherFile != "" {
+				t.Errorf("got files=(%q, %q), want empty", g.File, g.OtherFile)
+			}
+			c := compare(t, api, "scan-1")
+			if len(c.Copies) != 2 || c.Copies[0].Source != domain.TxnSourceScanned || c.Copies[1].Source != domain.TxnSourceScanned {
+				t.Errorf("expected both copies to have scanned source, got %+v", c.Copies)
+			}
+		})
+	}
+}
+
 func told(effects []duplicates.Effect) string {
 	var out []string
 	for _, e := range effects {

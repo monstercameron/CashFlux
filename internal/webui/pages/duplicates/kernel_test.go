@@ -34,7 +34,7 @@ func TestOnTheKernel(t *testing.T) {
 	kerneltest.Seed(t, app.Fixture, kernel.Transactions, bought, booked)
 
 	s := app.Open(t, "/duplicates", "/duplicates", page.Page(duplicates.New(app.Kernel)), page.Copy)
-	card(s, "Shop, $12")
+	card(s, "Shop, \u2212\u2060$12")
 	// $100 less two times $12 is $76, and $88 with one of them.
 	for _, text := range []string{
 		"Shop was probably entered twice.", "Same account, amount and name, on the same day. One was typed in, the other came from March.csv.",
@@ -50,7 +50,7 @@ func TestOnTheKernel(t *testing.T) {
 		t.Fatalf("%d entries are left, want 1", n)
 	}
 	s.Press("button", "Undo")
-	card(s, "Shop, $12")
+	card(s, "Shop, \u2212\u2060$12")
 	if n := len(kerneltest.All(t, app.Fixture, kernel.Transactions)); n != 2 {
 		t.Errorf("%d entries after Undo, want 2", n)
 	}

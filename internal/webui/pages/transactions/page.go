@@ -74,6 +74,10 @@ type ledger struct {
 	// memberGoneQuery holds the rewritten query of the saved view whose member was gone,
 	// so spellOut's URL rewrite keeps the notice while navigating away clears it.
 	memberGoneQuery atomic.Value
+	// returnTo remembers the ledger query before clicking Review so leaving Review restores it.
+	returnTo string
+	// draftFrom and draftTo seed the custom date range drawer when opened from the Filter drawer.
+	draftFrom, draftTo time.Time
 	// inFlight tracks presses (action + ref) currently queued or committed while waiting for p.data
 	// to reload, so a double click does not submit the same stale stamps twice while a different
 	// press on the same row still runs.
@@ -143,10 +147,7 @@ func WithImporter(area transactions.API, files Receipts, home Home, importer Imp
 				})
 			})
 		}
-		p.spellOut(ctx)
-		p.dropStrayThisMonth(ctx)
-		p.keepThisMonthOnStep(ctx)
-		p.fromTheFirstPage(ctx)
+		p.watchAddress(ctx)
 		return h.Fragment(
 			design.Page(ctx, design.PageOpts{
 				Keys: map[string]func(){design.KeyAdd: func() {
@@ -200,6 +201,15 @@ func reviewRoom(frameW *rx.Signal[float64], wide rx.Getter[bool]) rx.Getter[bool
 		}
 		return wide(t)
 	}
+}
+
+func (p *ledger) watchAddress(ctx context.Context) {
+	p.spellOut(ctx)
+	p.dropStrayThisMonth(ctx)
+	p.keepThisMonthOnStep(ctx)
+	p.watchCustomDates(ctx)
+	p.watchLeaveReview(ctx)
+	p.fromTheFirstPage(ctx)
 }
 
 func (p *ledger) body(ctx context.Context, frameW *rx.Signal[float64]) h.Node {

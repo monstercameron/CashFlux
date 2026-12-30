@@ -5,6 +5,7 @@ package planning
 import (
 	"context"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -33,18 +34,29 @@ func (p *planner) cashAhead(ctx context.Context, cash rx.Getter[planning.Cash]) 
 			Keep:  func(t *rx.Track) money.Money { return kept(cash(t)) },
 			Mark:  func(t *rx.Track) *design.LineMark { return cashMark(ctx, cash(t)) },
 			Drops: func(t *rx.Track) []design.LineDrop { return drops(ctx, cash(t).Today, cash(t).Moves) },
+			Name: kit.Fn(func(t *rx.Track) string {
+				if len(cash(t).DaysWithEveryday) == 0 {
+					return ""
+				}
+				return msg(ctx, "cash.scheduled")
+			}),
 			Other: func(t *rx.Track) []design.DayAmount { return design.DayAmounts(cash(t).DaysWithEveryday) },
 			OtherName: kit.Fn(func(t *rx.Track) string {
-				if cash(t).DaysWithEveryday == nil {
+				if len(cash(t).DaysWithEveryday) == 0 {
 					return ""
 				}
 				return msg(ctx, "cash.with")
 			}),
 			Says: func(t *rx.Track, day time.Time) string { // the first day ends tonight, which is not what there is now
-				if day.Equal(cash(t).Today) {
-					return msg(ctx, "cash.tonight")
+				c := cash(t)
+				var notes []string
+				if day.Equal(c.Today) {
+					notes = append(notes, msg(ctx, "cash.tonight"))
 				}
-				return ""
+				if len(c.DaysWithEveryday) > 0 {
+					notes = append(notes, msg(ctx, "cash.scheduled"))
+				}
+				return strings.Join(notes, ", ")
 			},
 			Today: func(t *rx.Track) time.Time { return cash(t).Today },
 		}),

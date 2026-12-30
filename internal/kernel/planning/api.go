@@ -144,6 +144,13 @@ type Cash struct {
 	// DaysWithEveryday are Days with Everyday spent as well, from the day after today on. The last of them
 	// is WithEveryday, and they are nil without it.
 	DaysWithEveryday []DayAmount
+	// LowWithEveryday is the first of the days of DaysWithEveryday with the lowest amount. Nil without
+	// DaysWithEveryday.
+	LowWithEveryday *DayAmount
+	// EverydayRunsOut is the first day of DaysWithEveryday that ends below zero when the scheduled-only
+	// forecast stays at or above zero (State is CashLasts or CashBelowKeep). Its amount is what is
+	// missing, above zero, like Trouble in CashRunsOut. Nil otherwise.
+	EverydayRunsOut *DayAmount
 	// Missing are all currencies left out, sorted and without repeats.
 	Missing []string
 }

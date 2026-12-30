@@ -123,10 +123,10 @@ func (d *deck) panel(ctx context.Context, common kit.Common, now rx.Getter[dupli
 					return sentences(ctx, func(t *rx.Track) []design.Sentence { return reasons(ctx, now(t)) }, false)
 				},
 				func(context.Context) h.Node { return changedNote(c.changed) },
-				func(context.Context) h.Node { return d.buttons(now, c) },
-				func(ctx context.Context) h.Node { return d.outcome(ctx, now) },
 				func(ctx context.Context) h.Node { return d.tickList(ctx, now) },
 				func(ctx context.Context) h.Node { return d.sideBySide(ctx, now, c) },
+				func(ctx context.Context) h.Node { return d.outcome(ctx, now) },
+				func(context.Context) h.Node { return d.buttons(now, c) },
 			}})
 		},
 	})

@@ -73,8 +73,14 @@ func cashOpening(ctx context.Context, c planning.Cash) *design.Opening {
 	case planning.CashRunsOut:
 		answer = append(answer, say("cash.out", figure("amount", c.Trouble.Amount, design.Bad), design.Word("day", design.OnDay(ctx, c.Trouble.Day, c.Today))), say("cash.counts"))
 	case planning.CashBelowKeep:
+		if c.EverydayRunsOut != nil {
+			answer = append(answer, say("cash.everyday.runsOut", design.Figure("day", design.OnDay(ctx, c.EverydayRunsOut.Day, c.Today), design.Watch)))
+		}
 		answer = append(answer, say("cash.keep", figure("amount", c.Trouble.Amount, design.Watch), design.Word("day", design.OnDay(ctx, c.Trouble.Day, c.Today))), say("cash.counts"))
 	default:
+		if c.EverydayRunsOut != nil {
+			answer = append(answer, say("cash.everyday.runsOut", design.Figure("day", design.OnDay(ctx, c.EverydayRunsOut.Day, c.Today), design.Watch)))
+		}
 		answer = append(answer, say("cash.lasts", figure("amount", c.Low.Amount, design.Plain), design.Word("day", design.Day(ctx, c.To, c.Today))))
 	}
 	if c.Everyday != nil && c.WithEveryday != nil {
@@ -88,11 +94,18 @@ func cashOpening(ctx context.Context, c planning.Cash) *design.Opening {
 
 // everyday says what usual spending makes of the result.
 func everyday(ctx context.Context, c planning.Cash) design.Sentence {
-	key := "cash.everyday"
 	if c.WithEveryday.IsNegative() {
-		key = "cash.everyday.short"
+		return say("cash.everyday.short", amount("usual", *c.Everyday), amount("amount", absMoney(*c.WithEveryday)), design.Word("day", design.Day(ctx, c.To, c.Today)))
 	}
-	return say(key, amount("usual", *c.Everyday), amount("amount", absMoney(*c.WithEveryday)), design.Word("day", design.Day(ctx, c.To, c.Today)))
+	if c.EverydayRunsOut != nil && c.LowWithEveryday != nil && c.LowWithEveryday.Amount.IsNegative() {
+		return say("cash.everyday.low",
+			amount("usual", *c.Everyday),
+			amount("low", absMoney(c.LowWithEveryday.Amount)),
+			design.Word("lowDay", design.OnDay(ctx, c.LowWithEveryday.Day, c.Today)),
+			amount("amount", absMoney(*c.WithEveryday)),
+			design.Word("day", design.Day(ctx, c.To, c.Today)))
+	}
+	return say("cash.everyday", amount("usual", *c.Everyday), amount("amount", absMoney(*c.WithEveryday)), design.Word("day", design.Day(ctx, c.To, c.Today)))
 }
 
 // daily says what can be spent until the next income, or what holds it back.

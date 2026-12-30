@@ -6,10 +6,10 @@ import "github.com/monstercameron/GoWebFrameWerks/i18n"
 
 var answerCopy = i18n.Catalog{
 	Plurals: map[string]i18n.PluralForms{
-		"web.budgets.answer.overMany":   {One: "{count} budget is {amount} over.", Other: "{count} budgets are {amount} over together."},
+		"web.budgets.answer.overMany":   {One: "{count} budget is {amount} over its limit.", Other: "{count} over-limit budgets are {amount} over in total."},
 		"web.budgets.answer.incomeGone": {One: "{count} income category you chose is no longer there. Choose your income categories again.", Other: "{count} income categories you chose are no longer there. Choose your income categories again."},
 		"web.budgets.alert.over":        {One: "{budget} is {amount} over, with {count} day left.", Other: "{budget} is {amount} over, with {count} days left."},
-		"web.budgets.alert.many":        {One: "{count} budget is {amount} over.", Other: "{count} budgets are {amount} over together."},
+		"web.budgets.alert.many":        {One: "{count} budget is {amount} over its limit.", Other: "{count} over-limit budgets are {amount} over in total."},
 		"web.budgets.alert.rate": {
 			One:   "{count} budget cannot be worked out without an exchange rate for {currencies}.",
 			Other: "{count} budgets cannot be worked out without an exchange rate for {currencies}.",
@@ -24,7 +24,7 @@ var answerCopy = i18n.Catalog{
 		"web.budgets.answer.whole.left":               "You have {amount} left to spend until {day}.",
 		"web.budgets.answer.whole.envelopes":          "Your envelopes hold {amount} until {day}.",
 		"web.budgets.answer.whole.last":               "You have {amount} left to spend today, the last day.",
-		"web.budgets.answer.whole.over":               "All in all you are {amount} over your budgets for {month}.",
+		"web.budgets.answer.whole.over":               "Across all budgets, you are {amount} over for {month}.",
 		"web.budgets.answer.whole.day":                "That is {each} a day.",
 		"web.budgets.answer.whole.billsAndDay":        "After {bills} for bills still to come, that is {each} a day.",
 		"web.budgets.answer.whole.bills":              "Bills still to come need {bills}.",

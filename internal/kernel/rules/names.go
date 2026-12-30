@@ -3,6 +3,7 @@
 package rules
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -16,6 +17,12 @@ import (
 
 // rawKey is what a name on statements is compared by.
 func rawKey(raw string) string { return strings.ToLower(strings.TrimSpace(raw)) }
+
+// statementPayee returns what a transaction says on statements, falling back to its description
+// when it has no payee.
+func statementPayee(t domain.Transaction) string {
+	return cmp.Or(strings.TrimSpace(t.Payee), strings.TrimSpace(t.Desc))
+}
 
 // sameRaw reports whether two names are for the same text on statements.
 func sameRaw(a, b domain.PayeeAlias) bool {
@@ -32,7 +39,9 @@ func (s service) Names(ctx context.Context, search string) (Names, error) {
 		}
 		count := make(map[string]int)
 		if err := kernel.Each(r, kernel.Transactions, func(t domain.Transaction) error {
-			count[rawKey(t.Payee)]++
+			if key := rawKey(statementPayee(t)); key != "" {
+				count[key]++
+			}
 			return nil
 		}); err != nil {
 			return Names{}, err
@@ -63,7 +72,7 @@ func (s service) Name(ctx context.Context, id string) (NameDetails, error) {
 			for _, n := range h.Names {
 				named[rawKey(n.RawPayee)] = true
 			}
-			raw := h.merchants(func(t domain.Transaction) string { return strings.TrimSpace(t.Payee) })
+			raw := h.merchants(statementPayee)
 			return NameDetails{Merchants: slices.DeleteFunc(raw, func(c Choice) bool { return named[rawKey(c.ID)] })}, nil
 		}
 		name, err := kernel.Require(r, kernel.PayeeAliases, id)
@@ -88,7 +97,8 @@ func (s service) TryName(ctx context.Context, name NameDraft) (int, error) {
 		now, count := payeealias.NewResolver(saved), 0
 		raw, shown := rawKey(name.Raw), strings.TrimSpace(name.Shown)
 		if err := kernel.Each(r, kernel.Transactions, func(t domain.Transaction) error {
-			if raw != "" && shown != "" && rawKey(t.Payee) == raw && now.Resolve(t.Payee) != shown {
+			text := statementPayee(t)
+			if raw != "" && shown != "" && rawKey(text) == raw && now.Resolve(text) != shown {
 				count++
 			}
 			return nil

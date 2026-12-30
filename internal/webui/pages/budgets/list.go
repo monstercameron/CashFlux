@@ -200,6 +200,14 @@ func note(ctx context.Context, line budgets.Line, today time.Time) string {
 	if line.SetAside.IsPositive() {
 		out = append(out, i18n.T(ctx, "web.budgets.row.setAside", i18n.Str("amount", design.FullAmount(line.SetAside))))
 	}
+	if !line.Saving && !line.TrackingOnly {
+		switch {
+		case line.Limit.Amount < 0:
+			out = append(out, i18n.T(ctx, "web.budgets.row.overAtStart"))
+		case line.Limit.Amount == 0 && line.CarriedIn.IsNegative():
+			out = append(out, i18n.T(ctx, "web.budgets.row.usedAtStart"))
+		}
+	}
 	if why := allows(ctx, line, today); why != "" {
 		out = append(out, why)
 	}

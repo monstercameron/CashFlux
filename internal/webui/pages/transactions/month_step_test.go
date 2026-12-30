@@ -317,15 +317,15 @@ func TestFilterDrawerShowsExplicitDateTime(t *testing.T) {
 			s.WaitFor("explicit time option", func() bool {
 				return plain(selectedLabel(s)) == tc.want
 			})
-			if n := len(selectOptions(s)); n != 5 {
-				t.Errorf("Time options = %q (len %d), want 5", selectOptions(s), n)
+			if n := len(selectOptions(s)); n != 6 {
+				t.Errorf("Time options = %q (len %d), want 6", selectOptions(s), n)
 			}
 			// Choosing "This month" clears the explicit date and drops the extra entry.
 			s.Field("Time").Change("")
 			s.WaitFor("this month", func() bool {
 				return s.Router().PeekQuery("month") == "" && s.Router().PeekQuery("year") == "" &&
 					s.Router().PeekQuery("from") == "" && s.Router().PeekQuery("to") == "" &&
-					len(selectOptions(s)) == 4 && selectedLabel(s) == "This month"
+					len(selectOptions(s)) == 5 && selectedLabel(s) == "This month"
 			})
 		})
 	}
@@ -337,7 +337,7 @@ func TestFilterDrawerShowsExplicitDateTime(t *testing.T) {
 		s.Field("Time").Change("all")
 		s.WaitFor("all dates", func() bool {
 			return s.Router().PeekQuery("month") == "" && s.Router().PeekQuery("months") == "all" &&
-				len(selectOptions(s)) == 4 && selectedLabel(s) == "All dates"
+				len(selectOptions(s)) == 5 && selectedLabel(s) == "All dates"
 		})
 	})
 
@@ -348,14 +348,14 @@ func TestFilterDrawerShowsExplicitDateTime(t *testing.T) {
 		s.Field("Time").Change("all")
 		s.WaitFor("bill all dates", func() bool {
 			return s.Router().PeekQuery("month") == "" && s.Router().PeekQuery("months") == "" &&
-				len(selectOptions(s)) == 4 && selectedLabel(s) == "All dates"
+				len(selectOptions(s)) == 5 && selectedLabel(s) == "All dates"
 		})
 		s.Router().SetQuery("month", "2026-02")
 		s.WaitFor("February 2026 again", func() bool { return plain(selectedLabel(s)) == "February 2026" })
 		s.Field("Time").Change("this")
 		s.WaitFor("bill this month", func() bool {
 			return s.Router().PeekQuery("month") == "" && s.Router().PeekQuery("months") == "this" &&
-				len(selectOptions(s)) == 4 && selectedLabel(s) == "This month"
+				len(selectOptions(s)) == 5 && selectedLabel(s) == "This month"
 		})
 	})
 
@@ -369,8 +369,8 @@ func TestFilterDrawerShowsExplicitDateTime(t *testing.T) {
 		t.Run("no_extra_"+path, func(t *testing.T) {
 			s := real(t, app, path)
 			s.WaitFor("time select", func() bool { return len(selectOptions(s)) > 0 })
-			if n := len(selectOptions(s)); n != 4 {
-				t.Errorf("%s: Time options = %q (len %d), want 4", path, selectOptions(s), n)
+			if n := len(selectOptions(s)); n != 5 {
+				t.Errorf("%s: Time options = %q (len %d), want 5", path, selectOptions(s), n)
 			}
 		})
 	}

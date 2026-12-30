@@ -433,6 +433,126 @@ func TestManySuggestions(t *testing.T) {
 	s.WaitFor("all five", func() bool { return count() == 5 })
 }
 
+// searchBox types into the page's search bar and submits immediately.
+func searchBox(s *webuitest.Screen, text string) {
+	box := s.Find("searchbox", "Search rules")
+	s.User.Clear(box)
+	s.User.Type(box, text)
+	s.User.Press(box, "Enter")
+}
+
+func TestSearchSuggestionsWithNoRules(t *testing.T) {
+	app, api := empty(t)
+	var spending []domain.Transaction
+	for _, item := range []struct {
+		payee, cat string
+	}{
+		{"Bean", "out"},
+		{"Cafe", "out"},
+		{"Metro", "ride"},
+		{"Train", "ride"},
+		{"Arcade", "out"},
+	} {
+		for on := 1; on <= 3; on++ {
+			spending = append(spending, spent(item.payee+strconv.Itoa(on), on, item.payee, item.cat, 1000))
+		}
+	}
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions, spending...)
+	s := open(t, app, api, "/rules")
+	s.WaitFor("search bar visible with zero rules", func() bool { return s.Find("searchbox", "Search rules") != nil })
+	s.WaitFor("all five suggestions counted", has(s, "Suggested for you 5"))
+
+	// Search by merchant text.
+	searchBox(s, "metro")
+	s.WaitFor("filtered suggestion count", has(s, "Suggested for you 1"))
+	s.WaitFor("metro visible", has(s, "Metro"))
+	s.WaitFor("bean hidden", lacks(s, "Bean"))
+
+	// Search by category text shows all matching suggestions without the Show more cap.
+	searchBox(s, "eating out")
+	s.WaitFor("category suggestion count", has(s, "Suggested for you 3"))
+	s.WaitFor("all three matching suggestions", func() bool { return starting(s, "data-row", "suggestion-") == 3 })
+
+	// No matches shows empty filter state and Clear filters brings suggestions back.
+	searchBox(s, "nowhere")
+	s.WaitFor("nothing matches", has(s, "Nothing matches"))
+	s.Press("button", "Clear filters")
+	s.WaitFor("restored suggestions", has(s, "Suggested for you 5"))
+}
+
+func TestSearchRulesAndSuggestionsTogether(t *testing.T) {
+	app, api := empty(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Rules,
+		engine.Rule{ID: "bean-rule", Match: "Bean Shop", SetCategoryID: "out"},
+		engine.Rule{ID: "metro-rule", Match: "Metro", SetCategoryID: "ride", Order: 1},
+	)
+	var spending []domain.Transaction
+	for _, item := range []struct {
+		payee, cat string
+	}{
+		{"Beanery", "out"},
+		{"Cafe", "out"},
+		{"Train", "ride"},
+		{"Ferry", "ride"},
+	} {
+		for on := 1; on <= 3; on++ {
+			spending = append(spending, spent(item.payee+strconv.Itoa(on), on, item.payee, item.cat, 1000))
+		}
+	}
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions, spending...)
+	s := open(t, app, api, "/rules")
+	s.WaitFor("both groups visible", func() bool {
+		return has(s, "Suggested for you 4")() && has(s, "Your rules 2")()
+	})
+
+	// Searching "bean" matches both saved rule and suggestion with separate counts.
+	searchBox(s, "bean")
+	s.WaitFor("both filtered groups", func() bool {
+		return has(s, "Suggested for you 1")() && has(s, "Your rules 1")() &&
+			has(s, "Beanery")() && lacks(s, "Metro")()
+	})
+
+	// Searching a suggestion-only merchant hides the empty Your rules section.
+	searchBox(s, "ferry")
+	s.WaitFor("suggestion-only match", func() bool {
+		return has(s, "Suggested for you 1")() && has(s, "Ferry")() && lacks(s, "Your rules")()
+	})
+
+	// Searching a rule-only merchant hides Suggested for you.
+	searchBox(s, "metro")
+	s.WaitFor("rule-only match", func() bool {
+		return has(s, "Your rules 1")() && has(s, "Metro")() && lacks(s, "Suggested for you")()
+	})
+}
+
+func TestRenameEverywhereDescriptionOnly(t *testing.T) {
+	app, api := empty(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "d1", AccountID: "bank", Date: day(10), Payee: "", Desc: "CARD 123 CAFE", Amount: money.New(-1000, "USD")},
+		domain.Transaction{ID: "d2", AccountID: "bank", Date: day(11), Payee: "", Desc: "CARD 123 CAFE", Amount: money.New(-1500, "USD")},
+	)
+	s := open(t, app, api, "/rules?view=names&open=new&text=CARD+123+CAFE")
+	s.WaitFor("new name drawer", has(s, "Add a name"))
+	s.Fill("Show as", "Corner Cafe")
+	s.WaitFor("preview counts both description-only rows", has(s, "Changes how 2 transactions are shown."))
+	s.User.Click(button(s, "Save name"))
+	s.WaitFor("saved message", has(s, "Name added"))
+	s.WaitFor("row shows 2 transactions", has(s, "2 transactions"))
+	s.WaitFor("drawer closed", closed(s))
+
+	// Reopening the same Rename everywhere link opens the existing alias editor cleanly.
+	s = open(t, app, api, "/rules?view=names&open=new&text=CARD+123+CAFE")
+	s.WaitFor("existing alias editor", has(s, "Edit name"))
+	s.WaitFor("existing shown value", func() bool { return s.Field("Show as").Value() == "Corner Cafe" })
+	s.Fill("Show as", "Harbor Cafe")
+	s.WaitFor("preview counts both rows on rename", has(s, "Changes how 2 transactions are shown."))
+	s.User.Click(button(s, "Save name"))
+	s.WaitFor("updated message", has(s, "Name saved"))
+	s.WaitFor("drawer closed", closed(s))
+	s.Press("link", "Harbor Cafe")
+	s.WaitFor("earlier name kept", has(s, "Corner Cafe"))
+}
+
 func TestFilterAndSearch(t *testing.T) {
 	app, api := household(t, uber(), engine.Rule{ID: "bean", Match: "Bean", SetCategoryID: "out", Order: 1})
 	s := open(t, app, api, "/rules?category=out")

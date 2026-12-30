@@ -138,7 +138,7 @@ func TestClosingManyOverspentShowsTotalAndMoveAll(t *testing.T) {
 		t.Errorf("overspent heading should show only the amount: %s", s.Text())
 	}
 	inDrawer(s, "Move all")
-	s.WaitFor("move all drawer", has(s, "Move money to overspent budgets", "2 budgets are $43 over together."))
+	s.WaitFor("move all drawer", has(s, "Move money to overspent budgets", "2 over-limit budgets are $43 over in total."))
 }
 
 func TestSortCategoriesTreeNoCardAndGlyphs(t *testing.T) {

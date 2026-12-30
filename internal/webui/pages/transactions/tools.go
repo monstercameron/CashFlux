@@ -40,7 +40,17 @@ func (p *ledger) scope(ctx context.Context) h.Node {
 			return design.Period(ctx, p.rc, design.PeriodOpts{Today: p.today, Years: years, AlwaysWritten: years})
 		case transactions.Days:
 			return h.Key(func(t *rx.Track) string { return p.days(ctx, t) }, func(ctx context.Context, days string) h.Node {
-				return kit.Chip(ctx, kit.ChipOpts{Label: kit.Lit(days), Removable: true, OnRemove: func() { p.show(without(fromKey, toKey)) }})
+				return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapXS, AlignItems: widgets.AlignItemsCenter, Items: []func(context.Context) h.Node{
+					func(ctx context.Context) h.Node {
+						return kit.Chip(ctx, kit.ChipOpts{Label: kit.Lit(days), Removable: true, OnRemove: func() { p.show(without(fromKey, toKey)) }})
+					},
+					func(ctx context.Context) h.Node {
+						return design.Button(ctx, kit.ButtonOpts{
+							Common: kit.Common{ID: "scope-dates-edit", Size: kit.SizeSm}, Label: kit.Msg("web.transactions.time.edit"), Variant: kit.Ghost,
+							OnClick: func() { p.open(panel{openVerb, datesID}) },
+						})
+					},
+				}})
 			})
 		}
 		return h.Fragment()

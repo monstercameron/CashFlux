@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/health"
@@ -144,17 +145,22 @@ func (d *dial) value(ctx context.Context, p health.Page, kind health.FactorKind,
 // control is the choice of what to change, and the slider that changes it.
 func (d *dial) control(ctx context.Context) h.Node {
 	return design.Tries(ctx, func(ctx context.Context) h.Node {
-		return kit.Select(ctx, kit.SelectOpts{
-			Common: kit.Common{ID: "change"}, Label: kit.Msg("web.health.try"), Value: d.chosen,
-			// The names on the ring. The long ones are cut off in here when letters are large on a phone.
-			OptionsFn: func(t *rx.Track) []kit.Option {
-				var out []kit.Option
-				for _, f := range d.page(t).Factors {
-					out = append(out, kit.Option{Value: string(f.Kind), Label: kit.Msg(titleKey(f.Kind) + ".brief")})
-				}
-				return out
-			},
-		})
+		return h.Fragment(
+			kit.Select(ctx, kit.SelectOpts{
+				Common: kit.Common{ID: "change"}, Label: kit.Msg("web.health.try"), Value: d.chosen,
+				// The names on the ring. The long ones are cut off in here when letters are large on a phone.
+				OptionsFn: func(t *rx.Track) []kit.Option {
+					var out []kit.Option
+					for _, f := range d.page(t).Factors {
+						out = append(out, kit.Option{Value: string(f.Kind), Label: kit.Msg(titleKey(f.Kind) + ".brief")})
+					}
+					return out
+				},
+			}),
+			h.If(func(t *rx.Track) bool { return len(d.trial(t).Stops) > 0 }, func(ctx context.Context) h.Node {
+				return h.P(ds.Muted, kit.Msg("web.health.try.unsaved").Node(ctx))
+			}),
+		)
 	}, func(context.Context) h.Node {
 		return h.Key(func(t *rx.Track) string { trial := d.trial(t); return fmt.Sprint(trial.Kind, len(trial.Stops)) }, func(ctx context.Context, _ string) h.Node {
 			trial := d.trial(rx.Untracked())
@@ -178,8 +184,17 @@ func (d *dial) slider(ctx context.Context, trial health.Trial) h.Node {
 	thumb := rx.New(float64(turn(0)))
 	rx.WatchSync(ctx, func(t *rx.Track) { d.at.Set(place{trial.Kind, turn(int(thumb.Get(t)))}) })
 	var marks []kit.SliderMark
-	if trial.Good > 0 {
-		marks = append(marks, kit.SliderMark{Value: float64(turn(trial.Good)), Label: kit.Msg("web.health.try.goodFrom")})
+	if trial.Good > 0 && trial.Good < len(trial.Stops) {
+		marks = append(marks, kit.SliderMark{
+			Value: float64(turn(trial.Good)),
+			Label: kit.Fn(func(t *rx.Track) string {
+				now := d.trial(t)
+				if now.Good <= 0 || now.Good >= len(now.Stops) {
+					return ""
+				}
+				return i18n.T(ctx, "web.health.try.goodFrom", i18n.Str("value", d.value(ctx, d.page(t), now.Kind, now.Stops[now.Good])))
+			}),
+		})
 	}
 	// The two words need a sixth of the slider between them on a phone. The slider starts at today
 	// anyway, so that word gives way.

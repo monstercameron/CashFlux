@@ -4,9 +4,12 @@ package transactions
 
 import (
 	"context"
+	"net/url"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -45,18 +48,53 @@ func (p *ledger) reviewOpening(s sheet) *design.Opening {
 	case review.FirstID != "":
 		out.Links = append(out.Links, widgets.Action{ID: "start", Label: kit.Msg("web.transactions.review.start"), OnClick: func() { p.open(panel{fileVerb, review.FirstID}) }})
 	}
-	out.Links = append(out.Links, widgets.Action{ID: "leave", Label: kit.Msg("web.transactions.done.do"), OnClick: p.leaveReview})
+	out.Links = append(out.Links, widgets.Action{ID: "leave", Label: p.leaveLabel(s.Today), OnClick: p.leaveReview})
 	return out
 }
 
-func (p *ledger) leaveReview() { p.show(without(reviewKey, monthsKey)) }
+func (p *ledger) leaveLabel(today time.Time) kit.Text {
+	if p.returnTo == "" {
+		return kit.Msg("web.transactions.done.do")
+	}
+	q, _ := url.ParseQuery(p.returnTo)
+	if m, err := time.Parse(monthLayout, q.Get(monthKey)); err == nil {
+		return kit.Msg("web.transactions.done.back", i18n.Str("where", monthName(m, today)))
+	}
+	if y := q.Get(yearKey); y != "" {
+		if _, err := time.Parse("2006", y); err == nil {
+			return kit.Msg("web.transactions.done.back", i18n.Str("where", y))
+		}
+	}
+	return kit.Msg("web.transactions.done.backList")
+}
+
+func (p *ledger) watchLeaveReview(ctx context.Context) {
+	prev := p.look(rx.Untracked()).layout
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		cur := p.look(t).layout
+		if prev == reviewing && cur != reviewing {
+			p.returnTo = ""
+		}
+		prev = cur
+	})
+}
+
+func (p *ledger) leaveReview() {
+	if target := p.returnTo; target != "" {
+		p.returnTo = ""
+		at := p.rc.Location(rx.Untracked())
+		p.rc.Navigate(at.Path+"?"+target, router.WithReplace(), router.WithScroll(false))
+		return
+	}
+	p.show(without(reviewKey, monthsKey))
+}
 
 // waiting is the review: one sortable table in a wide window, and tier groups below ds.AtLG.
 func (p *ledger) waiting(ctx context.Context, now shape, s rx.Getter[sheet]) h.Node {
 	done := func(ctx context.Context) h.Node {
 		return design.EmptyState(ctx, widgets.EmptyOpts{
 			Title: kit.Msg("web.transactions.done.title"), Compact: true, HeadingLevel: 2,
-			Actions: []widgets.Action{{ID: "all", Label: kit.Msg("web.transactions.done.do"), Variant: kit.Secondary, OnClick: p.leaveReview}},
+			Actions: []widgets.Action{{ID: "all", Label: p.leaveLabel(p.today(rx.Untracked())), Variant: kit.Secondary, OnClick: p.leaveReview}},
 		})
 	}
 	return h.IfElse(func(t *rx.Track) bool { return s(t).review.Count == 0 }, done, func(ctx context.Context) h.Node {

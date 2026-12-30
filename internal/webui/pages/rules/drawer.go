@@ -5,6 +5,7 @@ package rules
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -48,8 +49,14 @@ func (p *page) record(ctx context.Context, want asked) (record, error) {
 	switch {
 	case !at.open(), at.id == pastID && !at.names:
 	case at.names && at.adds():
-		out.name, out.err = p.area.Name(ctx, "")
-		out.name.Draft.Raw = at.seed.Text
+		if existing, ok, err := p.existingName(ctx, at.seed.Text); err != nil {
+			out.err = err
+		} else if ok {
+			out.name = existing
+		} else {
+			out.name, out.err = p.area.Name(ctx, "")
+			out.name.Draft.Raw = at.seed.Text
+		}
 	case at.names:
 		out.name, out.err = p.area.Name(ctx, at.id)
 	case at.adds():
@@ -64,6 +71,25 @@ func (p *page) record(ctx context.Context, want asked) (record, error) {
 		out.details, out.err = p.area.Rule(ctx, at.id, want.limit)
 	}
 	return out, nil
+}
+
+// existingName loads the saved merchant name matching raw statement text, if any.
+func (p *page) existingName(ctx context.Context, raw string) (rules.NameDetails, bool, error) {
+	want := strings.ToLower(strings.TrimSpace(raw))
+	if want == "" {
+		return rules.NameDetails{}, false, nil
+	}
+	found, err := p.area.Names(ctx, raw)
+	if err != nil {
+		return rules.NameDetails{}, false, err
+	}
+	for _, row := range found.Names {
+		if strings.ToLower(strings.TrimSpace(row.Raw)) == want {
+			details, err := p.area.Name(ctx, row.ID)
+			return details, err == nil, err
+		}
+	}
+	return rules.NameDetails{}, false, nil
 }
 
 // follow returns what the drawer shows, as it changes. The drawer slides out after its panel has
@@ -145,7 +171,12 @@ func (p *page) shown(ctx context.Context, open record) h.Node {
 func (p *page) drawerTitle(ctx context.Context, at panel) kit.Text {
 	switch {
 	case at.names && at.adds():
-		return kit.Msg("web.rules.names.add")
+		return kit.Fn(func(t *rx.Track) string {
+			if loaded, ok := p.opened.Get(t); ok && loaded.panel == at && loaded.name.Draft.ID != "" {
+				return say(ctx, "names.edit")
+			}
+			return say(ctx, "names.add")
+		})
 	case at.names:
 		return kit.Msg("web.rules.names.edit")
 	case at.adds():

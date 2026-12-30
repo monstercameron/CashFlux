@@ -144,3 +144,36 @@ func TestThePictureDoesNotRepeatItsTitle(t *testing.T) {
 		t.Errorf("on the card it reads %q, want its share", got)
 	}
 }
+
+func TestSearchHidesThePictureAndToolsComeAboveIt(t *testing.T) {
+	main := asset("main", "Primary Checking", domain.TypeChecking, 2_000_00)
+	main.Institution = "Harbor Bank"
+	reserve := asset("reserve", "Reserve Savings", domain.TypeSavings, 8_000_00)
+	app, api := household(t, main, reserve)
+
+	s := open(t, app, api, "/accounts")
+	s.WaitFor("the picture and tools", has(s, "Reserve Savings is 80% of what you own", "Bank"))
+	text := s.Text()
+	toolsAt := strings.Index(text, "Bank")
+	pictureAt := strings.Index(text, "Reserve Savings is 80% of what you own")
+	if toolsAt < 0 || pictureAt < 0 || toolsAt >= pictureAt {
+		t.Fatalf("tools (at %d) should appear above ownership picture (at %d) in %q", toolsAt, pictureAt, text)
+	}
+	if len(s.QueryAll(`[data-showpiece]`)) != 1 {
+		t.Fatalf("want 1 ownership picture before searching, got %d", len(s.QueryAll(`[data-showpiece]`)))
+	}
+
+	// Whitespace-only search is not an active filter, so the picture stays visible.
+	s = open(t, app, api, "/accounts?q=%20%20")
+	s.WaitFor("the picture", has(s, "Reserve Savings is 80% of what you own"))
+	if len(s.QueryAll(`[data-showpiece]`)) != 1 {
+		t.Fatalf("whitespace-only query hid the ownership picture")
+	}
+
+	// Active search collapses the ownership picture so matching accounts sit at the top.
+	s = open(t, app, api, "/accounts?q=reserve")
+	s.WaitFor("the matching account", has(s, "Reserve Savings"))
+	if len(s.QueryAll(`[data-showpiece]`)) != 0 {
+		t.Fatalf("ownership picture stayed visible while searching: %s", s.Text())
+	}
+}

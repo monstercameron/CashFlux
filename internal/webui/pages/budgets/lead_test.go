@@ -27,7 +27,7 @@ func TestTheLeadIsAboutAllBudgets(t *testing.T) {
 	s.WaitFor("what is left", has(s, "You have $428 left to spend until Mar 31. That is $30.57 a day.", "At this pace it lasts, with about $", "All budgets", "$1,372.00 of $1,800.00"))
 	spend(t, app.Fixture, "feast", "food", "", 50000)
 	s = open(t, app, api, "/budgets")
-	s.WaitFor("what is over", has(s, "All in all you are $72 over your budgets for March 2026.", "Food is $72 over"))
+	s.WaitFor("what is over", has(s, "Across all budgets, you are $72 over for March 2026.", "Food is $72 over"))
 	if strings.Contains(s.Text(), "At this pace") {
 		t.Error("it is over already, so there is no pace to speak of")
 	}

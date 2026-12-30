@@ -208,8 +208,12 @@ func (p *ledger) rarely(ctx context.Context, d transactions.Details, includeSpli
 		delEntry = widgets.MenuEntry{ID: "delete", Label: kit.Msg("web.transactions.do.deleteTransfer"), OnSelect: func() { p.removeOpen(ctx, d.Ref, true) }}
 	}
 	record := []widgets.MenuEntry{leave("history", "/activity?transaction="+at), delEntry}
+	return joinMenuGroups(filing, shape, reuse, record)
+}
+
+func joinMenuGroups(groups ...[]widgets.MenuEntry) []widgets.MenuEntry {
 	var out []widgets.MenuEntry
-	for _, group := range [][]widgets.MenuEntry{filing, shape, reuse, record} {
+	for _, group := range groups {
 		if len(group) == 0 {
 			continue
 		}

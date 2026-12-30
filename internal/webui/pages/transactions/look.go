@@ -62,6 +62,8 @@ const (
 	// thisMonth is the explicit value of monthsKey for this calendar month when bill, event,
 	// import or Review would otherwise default to all dates.
 	thisMonth = "this"
+	// customMonths opens the custom date range drawer when picked in the Filter drawer's Time select.
+	customMonths = "custom"
 	// calendarView is the value of viewKey for the calendar.
 	calendarView = "calendar"
 	// restBeforeSearch is how long typing pauses before a drawer searches.

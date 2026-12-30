@@ -41,6 +41,8 @@ var pageCopy = i18n.Catalog{
 		"web.budgets.picture.dashes":     "The dashed line is today.",
 		"web.budgets.picture.open":       "Open the budget",
 		"web.budgets.row.over":           "{amount} over",
+		"web.budgets.row.overAtStart":    "Already over at the start",
+		"web.budgets.row.usedAtStart":    "Nothing left at the start",
 		"web.budgets.row.paidByTransfer": "{amount} of it paid by transfer",
 		"web.budgets.row.setAside":       "{amount} set aside for later bills",
 		"web.budgets.row.left":           "{amount} left",

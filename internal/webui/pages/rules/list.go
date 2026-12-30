@@ -3,7 +3,10 @@
 package rules
 
 import (
+	"cmp"
 	"context"
+	"slices"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -25,10 +28,10 @@ func (p *page) evidence(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 		func(context.Context) h.Node { return p.sources(s) },
 		func(context.Context) h.Node {
-			return h.If(func(t *rx.Track) bool { return s(t).Count > 0 }, func(ctx context.Context) h.Node {
+			return h.If(func(t *rx.Track) bool { return s(t).Count > 0 || len(s(t).Suggestions) > 0 }, func(ctx context.Context) h.Node {
 				return design.Filters(ctx, p.rc, design.FiltersOpts{
-					Search: kit.Msg("web.rules.search"), Filters: p.filters(ctx),
-					Matches: design.Field(p.data, func(s sheet) string { return plural(ctx, "matches", s.Matching) }),
+					Search: kit.Msg("web.rules.search"), KeepSearch: true, Filters: p.filters(ctx),
+					Matches: design.Field(p.data, func(s sheet) string { return matchesText(ctx, s) }),
 				})
 			})
 		},
@@ -39,8 +42,63 @@ func (p *page) evidence(ctx context.Context, s rx.Getter[sheet]) h.Node {
 func (p *page) filters(ctx context.Context) []design.Filter {
 	return []design.Filter{{ID: categoryKey, Label: kit.Msg("web.rules.filter.category"), Options: design.Field(p.data, func(s sheet) []kit.Option {
 		out := []kit.Option{{Label: kit.Msg("web.rules.filter.any")}}
-		return append(out, choices(ctx, s.Categories)...)
+		return append(out, choices(ctx, s.filterCategories())...)
 	})}}
+}
+
+// filterCategories combines saved-rule categories with suggestion categories so filtering works
+// even before any rule has been saved.
+func (s sheet) filterCategories() []rules.Choice {
+	seen := make(map[string]bool, len(s.Categories))
+	out := make([]rules.Choice, 0, len(s.Categories))
+	for _, c := range s.Categories {
+		seen[c.ID] = true
+		out = append(out, c)
+	}
+	for _, idea := range s.Suggestions {
+		if idea.Category.ID == "" || idea.Category.Gone || seen[idea.Category.ID] {
+			continue
+		}
+		seen[idea.Category.ID] = true
+		out = append(out, idea.Category)
+	}
+	slices.SortFunc(out, func(a, b rules.Choice) int {
+		return cmp.Or(strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), strings.Compare(a.ID, b.ID))
+	})
+	return out
+}
+
+func (s sheet) matchingSuggestions() []rules.Suggestion {
+	if !s.look.filtered() {
+		return s.Suggestions
+	}
+	q := strings.ToLower(strings.TrimSpace(s.look.Search))
+	var out []rules.Suggestion
+	for _, idea := range s.Suggestions {
+		if s.look.CategoryID != "" && idea.Category.ID != s.look.CategoryID {
+			continue
+		}
+		if q != "" && !strings.Contains(strings.ToLower(idea.Text), q) && !strings.Contains(strings.ToLower(idea.Category.Name), q) {
+			continue
+		}
+		out = append(out, idea)
+	}
+	return out
+}
+
+func matchesText(ctx context.Context, s sheet) string {
+	ideas := len(s.matchingSuggestions())
+	switch {
+	case len(s.Suggestions) == 0:
+		return plural(ctx, "matches", s.Matching)
+	case s.Count == 0, s.Matching == 0 && ideas > 0:
+		return plural(ctx, "matches.suggestions", ideas)
+	case ideas > 0:
+		return say(ctx, "matches.both",
+			design.Named("rules", plural(ctx, "count.rules", s.Matching)),
+			design.Named("suggestions", plural(ctx, "count.suggestions", ideas)))
+	}
+	return plural(ctx, "matches", s.Matching)
 }
 
 // choices are records to pick from.
@@ -68,7 +126,7 @@ func (s sheet) found() found {
 	switch {
 	case s.Count == 0 && len(s.Suggestions) == 0:
 		return nothingYet
-	case s.look.filtered() && s.Matching == 0:
+	case s.look.filtered() && s.Matching == 0 && len(s.matchingSuggestions()) == 0:
 		return noMatch
 	}
 	return something
@@ -86,13 +144,17 @@ func (p *page) list(s rx.Getter[sheet]) h.Node {
 		case noMatch:
 			return p.noMatch(ctx, p.filters(ctx))
 		}
-		ideas := func(t *rx.Track) bool { return len(s(t).Suggestions) > 0 && !s(t).look.filtered() }
+		ideas := func(t *rx.Track) bool { return len(s(t).matchingSuggestions()) > 0 }
+		rulesShown := func(t *rx.Track) bool {
+			now := s(t)
+			return now.Matching > 0 || (now.Count > 0 && !now.look.filtered())
+		}
 		return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 			func(context.Context) h.Node {
 				return h.If(ideas, func(ctx context.Context) h.Node { return p.suggestions(ctx, s) })
 			},
 			func(context.Context) h.Node {
-				return h.If(func(t *rx.Track) bool { return s(t).Count > 0 }, func(ctx context.Context) h.Node { return p.own(ctx, s) })
+				return h.If(rulesShown, func(ctx context.Context) h.Node { return p.own(ctx, s) })
 			},
 		}})
 	})
@@ -120,15 +182,22 @@ func (p *page) own(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	}})
 }
 
-// suggestions are rules worth adding, for whoever is not looking for something else.
+// suggestions are rules worth adding. Filtering shows all matching suggestions right away.
 func (p *page) suggestions(ctx context.Context, s rx.Getter[sheet]) h.Node {
-	return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.rules.suggest"), Limit: fewSuggestions, Groups: func(t *rx.Track) []design.Group {
-		group := design.Group{ID: "suggestions", Title: say(ctx, "suggest"), Count: len(s(t).Suggestions)}
-		for _, idea := range s(t).Suggestions {
-			group.Rows = append(group.Rows, p.suggestion(ctx, idea))
+	return h.Key(func(t *rx.Track) bool { return s(t).look.filtered() }, func(ctx context.Context, filtered bool) h.Node {
+		limit := fewSuggestions
+		if filtered {
+			limit = 0
 		}
-		return []design.Group{group}
-	}})
+		return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.rules.suggest"), Limit: limit, Groups: func(t *rx.Track) []design.Group {
+			matched := s(t).matchingSuggestions()
+			group := design.Group{ID: "suggestions", Title: say(ctx, "suggest"), Count: len(matched)}
+			for _, idea := range matched {
+				group.Rows = append(group.Rows, p.suggestion(ctx, idea))
+			}
+			return []design.Group{group}
+		}})
+	})
 }
 
 func (p *page) suggestion(ctx context.Context, idea rules.Suggestion) design.Row {
