@@ -74,7 +74,11 @@ func (p *page) message(ctx context.Context, d accounts.Details) string {
 	case d.Low != nil:
 		return i18n.T(ctx, "web.accounts.chart.lowest", i18n.Str("amount", design.AmountText(d.Low.Amount)), i18n.Str("when", design.OnDay(ctx, d.Low.Day, p.today())))
 	case len(d.Past) > 0:
-		return i18n.T(ctx, "web.accounts.chart.past", i18n.Str("day", design.Day(ctx, d.Past[0].Day, p.today())))
+		key := "web.accounts.chart.past"
+		if d.Valued {
+			key = "web.accounts.chart.pastValue"
+		}
+		return i18n.T(ctx, key, i18n.Str("day", design.Day(ctx, d.Past[0].Day, p.today())))
 	}
 	return ""
 }

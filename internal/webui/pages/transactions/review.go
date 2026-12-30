@@ -182,7 +182,7 @@ func why(ctx context.Context, m transactions.Merchant) string {
 	return ""
 }
 
-// settle returns the one button and the optional menu entry for a waiting shop.
+// settle returns the one button and the optional menu entries for a waiting shop.
 func (p *ledger) settle(ctx context.Context, tier transactions.TierKind, m transactions.Merchant, first string) ([]widgets.Action, []widgets.MenuEntry) {
 	action := func(id, label string, variant kit.Variant, do func(), args ...i18n.Arg) widgets.Action {
 		return widgets.Action{ID: id, Label: kit.Msg("web.transactions."+label, args...), Variant: variant, OnClick: do}
@@ -192,24 +192,37 @@ func (p *ledger) settle(ctx context.Context, tier transactions.TierKind, m trans
 	}
 	choose := func() { p.open(panel{fileVerb, first}) }
 	pair := func() { p.open(panel{transferVerb, first}) }
+	single := len(m.Transactions) == 1
+	extras := func(includeTransfer bool) []widgets.MenuEntry {
+		if !single {
+			return nil
+		}
+		var out []widgets.MenuEntry
+		if includeTransfer {
+			out = append(out, entry("transfer", "do.transfer", pair))
+		}
+		out = append(out, entry("edit", "do.edit", func() { p.open(panel{editVerb, first}) }))
+		return out
+	}
 	switch {
 	case m.Suggested != nil:
-		return []widgets.Action{p.using(ctx, *m.Suggested, m.Transactions...)}, []widgets.MenuEntry{entry("other", "do.other", choose)}
+		return []widgets.Action{p.using(ctx, *m.Suggested, m.Transactions...)},
+			append([]widgets.MenuEntry{entry("other", "do.other", choose)}, extras(true)...)
 	case tier == transactions.TierTransfer:
 		return []widgets.Action{action("transfer", "do.transfer", kit.Outline, pair)},
-			[]widgets.MenuEntry{entry("payment", "review.pay", func() { p.accept(ctx, m.Transactions...) })}
+			append([]widgets.MenuEntry{entry("payment", "review.pay", func() { p.accept(ctx, m.Transactions...) })}, extras(false)...)
 	case m.CanAccept && m.Category != "":
 		return []widgets.Action{action("right", "do.right", kit.Outline, func() { p.accept(ctx, m.Transactions...) })},
-			[]widgets.MenuEntry{entry("category", "do.category", choose)}
+			append([]widgets.MenuEntry{entry("category", "do.category", choose)}, extras(true)...)
 	case m.Unpaired:
-		return []widgets.Action{action("find", "is.unpaired.do", kit.Outline, pair)}, nil
+		return []widgets.Action{action("find", "is.unpaired.do", kit.Outline, pair)}, extras(false)
 	case m.Unbalanced:
 		if even, needed := p.evening(first, m.Loose, m.Excess); needed {
-			return []widgets.Action{even}, nil
+			return []widgets.Action{even}, extras(false)
 		}
-		return nil, nil
+		return nil, extras(false)
 	case m.Unfiled:
-		return []widgets.Action{action("choose", "do.choose", kit.Outline, func() { p.open(panel{splitVerb, first}) })}, nil
+		return []widgets.Action{action("choose", "do.choose", kit.Outline, func() { p.open(panel{splitVerb, first}) })}, extras(false)
 	}
-	return []widgets.Action{action("choose", "do.choose", kit.Outline, choose)}, nil
+	return []widgets.Action{action("choose", "do.choose", kit.Outline, choose)}, extras(true)
 }

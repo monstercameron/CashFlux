@@ -74,7 +74,14 @@ func (p *ledger) nothing(ctx context.Context, why found, s rx.Getter[sheet]) h.N
 		o.Title = title("web.transactions.ahead.title")
 		o.Actions = []widgets.Action{{ID: "bills", Label: kit.Msg("web.transactions.ahead.do"), Variant: kit.Secondary, Href: "/recurring"}}
 	case nothingThen:
-		o.Title, o.Actions = title("web.transactions.none.month"), []widgets.Action{all}
+		o.Title = title("web.transactions.none.month")
+		o.Actions = []widgets.Action{all}
+		if kind := s(rx.Untracked()).look.view().Time.Kind; kind == transactions.ThisMonth || kind == transactions.Month {
+			o.Actions = append(o.Actions, widgets.Action{
+				ID: "prev-month", Label: kit.Msg("web.transactions.none.previous"), Variant: kit.Outline,
+				OnClick: func() { p.turnTo(s(rx.Untracked()).From.AddDate(0, -1, 0).Format(monthLayout)) },
+			})
+		}
 	default:
 		return p.noMatch(ctx, s, all)
 	}

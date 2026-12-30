@@ -61,6 +61,12 @@ func TestTransactionsClaritySummaryFlowBarAndNeutralExcluded(t *testing.T) {
 		txt := s.Text()
 		return strings.Contains(txt, "Checking → Savings") && !strings.Contains(txt, "Fresh Mart")
 	})
+	if txt := s.Text(); strings.Contains(txt, "Kind: Transfers") {
+		t.Errorf("inline flow bar duplicated Kind: Transfers filter chip: %s", txt)
+	}
+	if txt := s.Text(); strings.Contains(txt, "What you spent on each day") {
+		t.Errorf("Transfers view should hide the daily spending strip")
+	}
 
 	s.Press("button", "All")
 	s.WaitFor("all rows back", has(s, "Fresh Mart", "Employer", "Checking → Savings"))
@@ -82,4 +88,30 @@ func TestTransactionsClaritySummaryFlowBarAndNeutralExcluded(t *testing.T) {
 	if len(salTones) == 0 {
 		t.Errorf("Salary group total missing good (green) tone")
 	}
+
+	// Empty month offers Previous month right beside Show all dates.
+	empty := wide(t, api, "/transactions?month=2026-02")
+	empty.WaitFor("empty month actions", has(empty, "Nothing in February", "Show all dates", "Previous month"))
+	empty.Press("button", "Previous month")
+	empty.WaitFor("stepped back to January", has(empty, "Nothing in January"))
+
+	// Calendar week totals show explicit + sign and green/red tone.
+	cal := wide(t, api, "/transactions?view=calendar")
+	cal.WaitFor("signed colored calendar week", has(cal, "+$2,000"))
+	if len(cal.QueryAll(`[data-tone="good"]`)) == 0 {
+		t.Errorf("positive calendar week missing good (green) tone")
+	}
+
+	// Uncategorized single-row item in Review has Make it a transfer and Edit in its More menu.
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "uncat", AccountID: "chk", Date: march(9), Payee: "Mystery Shop", Amount: usd(-42_00)},
+	)
+	rev := wide(t, api, "/transactions?review=waiting")
+	rev.WaitFor("uncategorized review row", has(rev, "Mystery Shop", "Choose category"))
+	revMenus := rev.QueryAll(`table button[aria-haspopup="menu"]`)
+	if len(revMenus) == 0 {
+		t.Fatal("missing More menu on suggestion-less Review row")
+	}
+	rev.User.Click(revMenus[len(revMenus)-1])
+	rev.WaitFor("review row quick menu", has(rev, "Make it a transfer", "Edit"))
 }

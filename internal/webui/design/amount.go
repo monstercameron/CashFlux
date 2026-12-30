@@ -92,6 +92,8 @@ type AmountOpts struct {
 	Tone Tone
 	// Signed puts a plus before money coming in, for lists that mix both directions.
 	Signed bool
+	// Whole drops cents (rounded half away from zero) for compact summaries such as calendar weeks.
+	Whole bool
 }
 
 var amountStyle = ds.Lazy{Build: func() css.Sheet {
@@ -104,6 +106,9 @@ var amountStyle = ds.Lazy{Build: func() css.Sheet {
 // Amount shows an amount with all its decimals, so that a column of them lines up.
 func Amount(_ context.Context, o AmountOpts) h.Node {
 	text := FullAmount(o.Value)
+	if o.Whole {
+		text = Whole(o.Value)
+	}
 	if o.Signed && o.Value.Amount > 0 {
 		text = "+" + text
 	}

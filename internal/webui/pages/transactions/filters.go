@@ -105,7 +105,7 @@ func (p *ledger) filters(ctx context.Context) []design.Filter {
 		choices(true, accountKey, "", func(c transactions.Choices) []transactions.Choice { return c.Accounts }),
 		choices(true, design.MemberKey, "web.transactions.member.none", func(c transactions.Choices) []transactions.Choice { return c.Members }),
 		{ID: "amounts", Label: kit.Msg("web.transactions.amount"), Range: p.amounts()},
-		words(flowKey, "web.transactions.flow.", func(transactions.Choices) []string { return textsOf(flows) }),
+		p.flowFilter(words),
 		words(stateKey, "web.transactions.state.", func(c transactions.Choices) []string {
 			chosen := p.rc.PeekQuery(stateKey)
 			return slices.DeleteFunc(textsOf(states), func(state string) bool {
@@ -226,6 +226,24 @@ func (p *ledger) billFilter() design.Filter {
 		}
 		return out
 	}}
+}
+
+func (p *ledger) flowFilter(words func(id, prefix string, values func(transactions.Choices) []string) design.Filter) design.Filter {
+	f := words(flowKey, "web.transactions.flow.", func(transactions.Choices) []string { return textsOf(flows) })
+	// The inline flow bar already shows Money out, Money in, and Transfers; keep the chip only for
+	// Balance corrections or while in Review (where the inline flow bar is hidden).
+	f.HideChip = func(t *rx.Track) bool {
+		now := p.look(t)
+		if now.layout == reviewing {
+			return false
+		}
+		switch now.view().Flow {
+		case transactions.Out, transactions.In, transactions.Moved:
+			return true
+		}
+		return false
+	}
+	return f
 }
 
 func textsOf[T ~string](values []T) []string {

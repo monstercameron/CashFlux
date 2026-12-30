@@ -40,12 +40,16 @@ func TestValuedAccountShowsMarketValuationHistoryAndPlainPreview(t *testing.T) {
 		"Residence is worth $260,000.",
 		"Update value",
 		"Value over time",
+		"Value since ",
 		"Market valuations",
 		"Zillow",
 		"Appraisal",
 		"Starting value",
 		"Up $60,000 (+30.0%) overall.",
 	))
+	if strings.Contains(s.Text(), "Balance since ") {
+		t.Errorf("valued account chart leaked 'Balance since': %s", s.Text())
+	}
 	// Open Update value and confirm live market preview has no bank-correction jargon.
 	s.Press("button", "Update value")
 	s.WaitFor("update value form", has(s, "What is Residence worth now?", "Valuation date", "Source or note (optional)"))

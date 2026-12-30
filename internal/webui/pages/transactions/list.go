@@ -80,7 +80,6 @@ func (p *ledger) evidence(ctx context.Context, s rx.Getter[sheet]) h.Node {
 		stage := design.NewStage(ctx, design.StageOptions{Initial: 1})
 		return h.Fragment(stage.Listeners(), widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 			func(ctx context.Context) h.Node { return p.tools(ctx, s) },
-			func(ctx context.Context) h.Node { return p.flowBar(ctx) },
 			func(ctx context.Context) h.Node { return p.stripOf(ctx, s) },
 			func(ctx context.Context) h.Node {
 				return stage.Wrap(ctx, 1, 0, func(context.Context) h.Node {

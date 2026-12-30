@@ -21,10 +21,10 @@ import (
 )
 
 // strip is what to ask for to draw the days of the month above the list. It keeps the whole month
-// while one of its days is chosen. Other spans and a search have no strip.
+// while one of its days is chosen. Other spans, searches, and non-spending flows have no strip.
 func (l look) strip() (view transactions.View, chosen time.Time, there bool) {
 	view = l.view()
-	if l.layout != listing || view.Search != "" {
+	if l.layout != listing || view.Search != "" || view.Flow == transactions.Moved || view.Flow == transactions.In {
 		return view, time.Time{}, false
 	}
 	switch at := view.Time; at.Kind {
@@ -65,7 +65,7 @@ func (p *ledger) stripInPage(asked look) bool {
 		return false
 	}
 	view := asked.view()
-	if view.Search != "" {
+	if view.Search != "" || view.Flow == transactions.Moved || view.Flow == transactions.In {
 		return false
 	}
 	return view.Time.Kind == transactions.ThisMonth || view.Time.Kind == transactions.Month

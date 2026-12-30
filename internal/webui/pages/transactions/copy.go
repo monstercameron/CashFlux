@@ -258,6 +258,7 @@ var emptyCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.none.month":        "Nothing in {month}",
 	"web.transactions.none.range":        "Nothing in this time",
 	"web.transactions.none.all":          "Show all dates",
+	"web.transactions.none.previous":     "Previous month",
 	"web.transactions.ahead.title":       "Nothing in {month} yet",
 	"web.transactions.ahead.do":          "See bills still to come",
 	"web.transactions.done.title":        "Everything is filed",
