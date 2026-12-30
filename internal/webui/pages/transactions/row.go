@@ -72,8 +72,11 @@ func (p *ledger) row(ctx context.Context, s sheet, row transactions.Row, links r
 		Facts: p.facts(ctx, s, row, links, days), Note: note(ctx, s, row), Total: &kernel.Total{Amount: row.Amount},
 	}
 	out.Signed = row.Flow != transactions.Moved || s.aboutAccount()
-	if row.Flow == transactions.In {
+	switch row.Flow {
+	case transactions.In:
 		out.Tone = design.Good
+	case transactions.Out:
+		out.Tone = design.Bad
 	}
 	if between(s, row) && !s.look.table() {
 		// Money that only changed its place is not spent: it says from where to where, and no sign.

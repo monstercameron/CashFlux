@@ -236,8 +236,13 @@ func recentRows(ctx context.Context, s sheet) []design.Row {
 			Facts: []design.Fact{{Text: about}, {Text: design.DayAlone(ctx, txn.Day, s.Today)}},
 			Total: total(txn.Amount), Signed: true,
 		}
-		if txn.Amount.IsPositive() && !txn.Transfer {
-			rows[i].Tone = design.Good
+		if !txn.Transfer {
+			switch {
+			case txn.Amount.IsPositive():
+				rows[i].Tone = design.Good
+			case txn.Amount.IsNegative():
+				rows[i].Tone = design.Bad
+			}
 		}
 	}
 	return rows

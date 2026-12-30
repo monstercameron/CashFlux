@@ -93,6 +93,7 @@ func (p *ledger) standing(ctx context.Context, d transactions.Details) []design.
 		amount.Tone = design.Good
 		out = append(out, design.Say("web.transactions.is.in"+when, amount, payee, day))
 	default:
+		amount.Tone = design.Bad
 		out = append(out, design.Say("web.transactions.is.out"+when, amount, payee, day))
 	}
 	if d.Back != nil {

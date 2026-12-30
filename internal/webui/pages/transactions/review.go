@@ -106,6 +106,14 @@ func (p *ledger) useAll(ctx context.Context, review transactions.Review, id, lab
 func (p *ledger) merchant(ctx context.Context, s sheet, tier transactions.TierKind, m transactions.Merchant, table bool, openLink verbLinker) design.Row {
 	first := m.Transactions[0].ID
 	out := design.Row{ID: m.ID, Title: m.Payee, Href: openLink.of(first), Total: &m.Total, Signed: true, Note: why(ctx, m)}
+	if !m.Unpaired {
+		switch {
+		case m.Total.Amount.IsPositive():
+			out.Tone = design.Good
+		case m.Total.Amount.IsNegative():
+			out.Tone = design.Bad
+		}
+	}
 	if m.Payee == "" {
 		out.Title = i18n.T(ctx, "web.transactions.unnamed")
 	}

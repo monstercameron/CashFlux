@@ -182,8 +182,11 @@ func (s *screen) row(ctx context.Context, page duplicates.Page, g duplicates.Gro
 	}
 	if g.To == "" {
 		row.Facts = append(row.Facts, design.Fact{Text: g.Account})
-		if g.Amount.IsPositive() {
+		switch {
+		case g.Amount.IsPositive():
 			row.Tone = design.Good
+		case g.Amount.IsNegative():
+			row.Tone = design.Bad
 		}
 	}
 	return row

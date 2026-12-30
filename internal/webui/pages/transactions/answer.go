@@ -59,7 +59,7 @@ func (p *ledger) opening(ctx context.Context, s sheet) *design.Opening {
 
 func answer(ctx context.Context, s sheet) []design.Sentence {
 	a := s.Answer
-	spent, in, out := figure("spent", a.Spent, design.Plain), figure("in", a.In, design.Good), figure("out", a.Out, design.Plain)
+	spent, in, out := figure("spent", a.Spent, design.Bad), figure("in", a.In, design.Good), figure("out", a.Out, design.Bad)
 	back, moved := figure("back", a.Back, design.Good), figure("moved", a.Moved, design.Plain)
 	count := design.Figure("count", design.CountText(a.Count), design.Plain)
 	name := design.Word("name", "")
