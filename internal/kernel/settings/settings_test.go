@@ -8,6 +8,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -378,5 +379,22 @@ func TestWithoutAHostThereIsNoArea(t *testing.T) {
 	}
 	if len(settings.Reactions()) != 0 {
 		t.Error("hooks are not tested here")
+	}
+}
+
+func TestSetAITextRejectsOverlongInstructionsAndInvisibleText(t *testing.T) {
+	_, api, _ := household(t)
+	_, err := api.SetAIText(t.Context(), settings.AIText{Instructions: strings.Repeat("z", domain.LongestText+1)})
+	expect(t, "overlong instructions", err, "instructions: "+settings.ProblemTooLong)
+
+	if _, err := api.SetAIText(t.Context(), settings.AIText{Instructions: "\u200b\u202e", Facts: []string{"\u200b", " ok\u200btext "}}); err != nil {
+		t.Fatalf("SetAIText invisible: %v", err)
+	}
+	got := must(t, api.Service).Text
+	if got.Instructions != "" {
+		t.Errorf("Instructions = %q, want empty", got.Instructions)
+	}
+	if !reflect.DeepEqual(got.Facts, []string{"oktext"}) {
+		t.Errorf("Facts = %q, want [oktext]", got.Facts)
 	}
 }

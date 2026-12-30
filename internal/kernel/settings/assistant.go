@@ -9,12 +9,16 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/monstercameron/CashFlux/internal/agentmemory"
 	"github.com/monstercameron/CashFlux/internal/aispend"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aibudget"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/plainname"
 	household "github.com/monstercameron/CashFlux/internal/settings"
 )
 
@@ -128,6 +132,10 @@ func (s service) SetAILimit(ctx context.Context, limit *money.Money) (kernel.Rec
 
 func (s service) SetAIText(ctx context.Context, text AIText) (kernel.Receipt, error) {
 	return s.change(ctx, "setAIText", func(tx *kernel.Tx) error {
+		instructions := cleanPrompt(text.Instructions)
+		if utf8.RuneCountInString(instructions) > domain.LongestText {
+			return invalid("instructions", ProblemTooLong, domain.LongestText)
+		}
 		facts, err := cleanFacts(text.Facts)
 		if err != nil {
 			return err
@@ -136,7 +144,7 @@ func (s service) SetAIText(ctx context.Context, text AIText) (kernel.Receipt, er
 		if err != nil {
 			return err
 		}
-		if instructions := strings.TrimSpace(text.Instructions); instructions != strings.TrimSpace(now.Instructions) {
+		if instructions != strings.TrimSpace(now.Instructions) {
 			if err := setText(tx, instructionsKey, instructions, instructions == ""); err != nil {
 				return err
 			}
@@ -148,6 +156,21 @@ func (s service) SetAIText(ctx context.Context, text AIText) (kernel.Receipt, er
 	})
 }
 
+// cleanPrompt keeps multi-line instructions intact while removing invisible format and non-space
+// control characters. Text with nothing visible becomes empty.
+func cleanPrompt(text string) string {
+	text = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if (unicode.IsControl(r) && !unicode.IsSpace(r)) || (unicode.Is(unicode.Cf, r) && r != '\u200d') {
+			return -1
+		}
+		return r
+	}, text))
+	if !kernel.Seen(text) {
+		return ""
+	}
+	return text
+}
+
 func setText(tx *kernel.Tx, name, text string, empty bool) error {
 	if empty {
 		return kernel.ClearValue(tx, kernel.SettingValues, name)
@@ -155,12 +178,12 @@ func setText(tx *kernel.Tx, name, text string, empty bool) error {
 	return kernel.SetValue(tx, kernel.SettingValues, name, text)
 }
 
-// cleanFacts leaves out empty and repeated facts. What the store would cut off is refused instead.
+// cleanFacts leaves out empty, invisible and repeated facts. What the store would cut off is refused instead.
 func cleanFacts(facts []string) ([]string, error) {
 	var out []string
 	for _, fact := range facts {
-		fact = strings.TrimSpace(fact)
-		if fact == "" || slices.ContainsFunc(out, func(o string) bool { return strings.EqualFold(o, fact) }) {
+		fact = strings.TrimSpace(plainname.Clean(fact))
+		if !kernel.Seen(fact) || slices.ContainsFunc(out, func(o string) bool { return strings.EqualFold(o, fact) }) {
 			continue
 		}
 		if len([]rune(fact)) > agentmemory.MaxFactLength {
