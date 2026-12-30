@@ -130,24 +130,29 @@ func (s service) Fields(ctx context.Context) (Fields, error) {
 		}
 		out := Fields{Records: slices.Clone(fieldRecords)}
 		for _, record := range fieldRecords {
-			group := FieldGroup{For: record}
-			for _, def := range fieldsFor(defs, record) {
-				field := Field{FieldDraft: draftOf(def), InFormula: used.has(def)}
-				if field.Stamp, err = kernel.StampOf(r, kernel.CustomFields, def.ID); err != nil {
-					return Fields{}, err
-				}
-				if err := holders[record].each(r, func(_ kernel.RecordRef, values map[string]any) {
+			defsForRecord := fieldsFor(defs, record)
+			if len(defsForRecord) == 0 {
+				continue
+			}
+			counts := make([]int, len(defsForRecord))
+			if err := holders[record].each(r, func(_ kernel.RecordRef, values map[string]any) {
+				for i, def := range defsForRecord {
 					if values[def.Key] != nil {
-						field.Used++
+						counts[i]++
 					}
-				}); err != nil {
+				}
+			}); err != nil {
+				return Fields{}, err
+			}
+			group := FieldGroup{For: record}
+			for i, def := range defsForRecord {
+				field := Field{FieldDraft: draftOf(def), InFormula: used.has(def), Used: counts[i]}
+				if field.Stamp, err = kernel.StampOf(r, kernel.CustomFields, def.ID); err != nil {
 					return Fields{}, err
 				}
 				group.Fields = append(group.Fields, field)
 			}
-			if len(group.Fields) > 0 {
-				out.Groups = append(out.Groups, group)
-			}
+			out.Groups = append(out.Groups, group)
 		}
 		return out, nil
 	})

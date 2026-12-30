@@ -279,11 +279,18 @@ func (s service) PreviewRate(ctx context.Context, draft RateDraft) (RateEffect, 
 
 // held adds up the balances of accounts in one currency, with debts below zero.
 func held(r kernel.Reader, code string, accounts []domain.Account, today time.Time) (money.Money, error) {
-	transactions, err := kernel.List(r, kernel.Transactions)
-	if err != nil {
-		return money.Money{}, err
-	}
-	balances, err := ledger.BalancesThrough(accounts, transactions, today)
+	deps := []string{kernel.Accounts.Table(), kernel.Transactions.Table()}
+	balances, err := kernel.Cached(r, "settings.balances", today.Format(time.DateOnly), deps, maps.Clone, func() (map[string]money.Money, error) {
+		allAccounts, err := kernel.List(r, kernel.Accounts)
+		if err != nil {
+			return nil, err
+		}
+		transactions, err := kernel.List(r, kernel.Transactions)
+		if err != nil {
+			return nil, err
+		}
+		return ledger.BalancesThrough(allAccounts, transactions, today)
+	})
 	if err != nil {
 		return money.Money{}, err
 	}

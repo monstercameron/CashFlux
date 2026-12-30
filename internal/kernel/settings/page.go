@@ -52,11 +52,12 @@ func openKnown(r kernel.Reader, now time.Time) (known, error) {
 		return out, err
 	}
 	out.currencies = b.page(inUse, out.needed)
-	hasTxns, err := kernel.HasAny(r, kernel.Transactions)
-	if err != nil {
-		return out, err
+	out.records = len(inUse) > 0
+	if !out.records {
+		if out.records, err = kernel.HasAny(r, kernel.Transactions); err != nil {
+			return out, err
+		}
 	}
-	out.records = len(inUse) > 0 || hasTxns
 	p, err := kernelread.Preferences(r)
 	if err != nil {
 		return out, err
