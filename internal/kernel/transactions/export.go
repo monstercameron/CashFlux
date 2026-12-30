@@ -4,6 +4,8 @@ package transactions
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -104,10 +106,17 @@ func (b *books) exportNames() txncsv.Names {
 		names.Accounts[a.ID] = a.Name
 	}
 	for _, c := range b.categories {
-		names.Categories[c.ID], names.CategoryPaths[c.ID] = c.Name, c.Name
-		if parent, ok := b.category[c.ParentID]; ok && parent.Name != "" {
-			names.CategoryPaths[c.ID] = parent.Name + " / " + c.Name
+		names.Categories[c.ID] = c.Name
+		var parts []string
+		seen := map[string]bool{}
+		for cur, ok := c, true; ok && !seen[cur.ID]; cur, ok = b.category[cur.ParentID] {
+			seen[cur.ID] = true
+			if cur.Name != "" {
+				parts = append(parts, cur.Name)
+			}
 		}
+		slices.Reverse(parts)
+		names.CategoryPaths[c.ID] = strings.Join(parts, " / ")
 	}
 	return names
 }

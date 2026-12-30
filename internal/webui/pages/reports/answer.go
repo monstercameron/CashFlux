@@ -103,7 +103,7 @@ func attention(ctx context.Context, p reports.Page, scope url.Values) []design.A
 			a.Action.Href = transactionsIn(p.Span, withFilters(scope, "review", "transfers"))
 		case reports.Uncategorized:
 			a.Text = design.Say("web.reports.check.uncategorized", amount, share)
-			a.Action.Href = transactionsIn(p.Span, withFilters(scope, "category", reports.None, "flow", "out"))
+			a.Action.Href = transactionsIn(p.Span, withFilters(scope, "category", reports.None, "side", "spending"))
 		}
 		out = append(out, a)
 	}

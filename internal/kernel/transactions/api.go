@@ -321,6 +321,15 @@ const (
 	ElsewhereIncome   Elsewhere = "income"
 )
 
+// Side selects spending or income by accounting classification, counted line by line.
+type Side string
+
+// The kinds of Side. Zero is any.
+const (
+	SideSpending Side = "spending"
+	SideIncome   Side = "income"
+)
+
 // View is what a page looks at. All filters have to match; within one list any of them is enough.
 type View struct {
 	Time Time
@@ -340,6 +349,8 @@ type View struct {
 	CategoryIDs []string
 	// Elsewhere matches spending in income categories or income in spending categories, by line.
 	Elsewhere Elsewhere
+	// Side selects spending or income by accounting classification, by line.
+	Side      Side
 	MemberIDs []string
 	Tags      []string
 	// BudgetID matches what counts toward the budget: its categories and tags, for its owner.

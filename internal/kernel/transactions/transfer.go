@@ -244,7 +244,8 @@ func (b *books) resolveBatchOther(tx *kernel.Tx, t domain.Transaction, pairing P
 
 // uniqueMatchOn returns the sole exact same-currency opposite-sign unpaired candidate on accountID
 // within the transfer window when there is exactly one, or reports ambiguous when several match.
-// Statement adjustments, splits, and money-back entries are skipped so bulk pairing never consumes them.
+// Statement adjustments, splits, money-back entries, and refund-linked rows are skipped so bulk
+// pairing never consumes them.
 func (b *books) uniqueMatchOn(t domain.Transaction, accountID string, used map[string]bool) (*domain.Transaction, bool, error) {
 	if accountID == "" || accountID == t.AccountID {
 		return nil, false, nil
@@ -256,7 +257,7 @@ func (b *books) uniqueMatchOn(t domain.Transaction, accountID string, used map[s
 		if other.AccountID != accountID || other.ID == t.ID || used[other.ID] || b.arrives(other) == b.arrives(t) {
 			return nil
 		}
-		if other.Amount.Currency != t.Amount.Currency || other.OnlyCorrects() || other.HasSplits() || other.MoneyBack {
+		if other.Amount.Currency != t.Amount.Currency || other.OnlyCorrects() || other.HasSplits() || other.MoneyBack || b.hasRefundLink(other.ID) {
 			return nil
 		}
 		pairable, err := b.canPair(other)

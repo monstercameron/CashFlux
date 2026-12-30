@@ -140,6 +140,11 @@ func (p *ledger) filters(ctx context.Context) []design.Filter {
 		words(kindKey, "web.kind.", func(c transactions.Choices) []string { return textsOf(c.Kinds) }),
 		words(sourceKey, "web.transactions.source.", func(c transactions.Choices) []string { return textsOf(c.Sources) }),
 	}
+	return slices.Clip(append(out, p.linkFilters()...))
+}
+
+func (p *ledger) linkFilters() []design.Filter {
+	var out []design.Filter
 	for _, key := range []string{shopKey, documentKey} {
 		if value := p.rc.PeekQuery(key); value != "" {
 			label := kit.Lit(value)
@@ -155,7 +160,13 @@ func (p *ledger) filters(ctx context.Context) []design.Filter {
 			{Value: string(value), Label: kit.Msg("web.transactions.elsewhere." + string(value))},
 		})})
 	}
-	return slices.Clip(out)
+	if value := known(sides, p.rc.PeekQuery(sideKey)); value != "" {
+		out = append(out, design.Filter{ID: sideKey, Label: kit.Msg("web.transactions.side"), Options: rx.Const([]kit.Option{
+			{Label: kit.Msg("web.transactions.any")},
+			{Value: string(value), Label: kit.Msg("web.transactions.side." + string(value))},
+		})})
+	}
+	return out
 }
 
 // explicitDate is the select value representing a month, year, day, or range given directly in the address.

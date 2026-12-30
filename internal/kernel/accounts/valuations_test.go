@@ -4,6 +4,7 @@ package accounts_test
 
 import (
 	"errors"
+	"math"
 	"testing"
 	"time"
 
@@ -179,4 +180,74 @@ func TestMarketValuationHistoryPreviewAndRemoveWithUndo(t *testing.T) {
 		t.Fatalf("checking Details = Valued:%v len:%d err:%v, want false/0/nil", chkDet.Valued, len(chkDet.Valuations), err)
 	}
 	_ = money.Zero("USD")
+}
+
+func TestValuationsOverflowReturnsErrorNotPartialTotal(t *testing.T) {
+	jan1 := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+	feb1 := time.Date(2026, time.February, 1, 0, 0, 0, 0, time.UTC)
+	mar1 := time.Date(2026, time.March, 1, 0, 0, 0, 0, time.UTC)
+	today := time.Date(2026, time.December, 15, 12, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name    string
+		opening int64
+		said    []domain.SaidBalance
+		txns    []domain.Transaction
+	}{
+		{
+			name:    "raw delta overflow",
+			opening: -math.MaxInt64,
+			said:    []domain.SaidBalance{{Day: feb1, Minor: 100}},
+		},
+		{
+			name:    "cash flow sum overflow",
+			opening: -math.MaxInt64,
+			said:    []domain.SaidBalance{{Day: feb1, Minor: 1_000_00}},
+			txns: []domain.Transaction{
+				{ID: "t1", AccountID: "prop", Date: jan1.AddDate(0, 0, 5), Amount: usd(math.MaxInt64/2 + 10)},
+				{ID: "t2", AccountID: "prop", Date: jan1.AddDate(0, 0, 6), Amount: usd(math.MaxInt64/2 + 10)},
+			},
+		},
+		{
+			name:    "market delta subtraction overflow",
+			opening: 0,
+			said:    []domain.SaidBalance{{Day: feb1, Minor: money.MaxKept}},
+			txns: []domain.Transaction{
+				{ID: "t1", AccountID: "prop", Date: jan1.AddDate(0, 0, 5), Amount: usd(-math.MaxInt64)},
+			},
+		},
+		{
+			name:    "total market gain accumulation overflow",
+			opening: 0,
+			said: []domain.SaidBalance{
+				{Day: feb1, Minor: money.MaxKept},
+				{Day: mar1, Minor: money.MaxKept},
+			},
+			txns: []domain.Transaction{
+				{ID: "t1", AccountID: "prop", Date: jan1.AddDate(0, 0, 5), Amount: usd(-math.MaxInt64 + money.MaxKept)},
+				{ID: "t2", AccountID: "prop", Date: feb1.AddDate(0, 0, 5), Amount: usd(-1)},
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			f := kerneltest.New(t, func(c *kernel.Config) { c.Reactions, c.Invariants = accounts.Reactions(), accounts.Invariants() })
+			f.Clock.Set(today)
+			api := accounts.New(f.Kernel)
+
+			kerneltest.Seed(t, f, kernel.Accounts, domain.Account{
+				ID: "prop", Name: "Property", Class: domain.ClassAsset, Type: domain.TypeProperty, Currency: "USD",
+				OpeningBalance: usd(tc.opening), KnownSince: jan1, BalanceAsOf: jan1,
+				SaidBalances: tc.said, OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
+			})
+			if len(tc.txns) > 0 {
+				kerneltest.Seed(t, f, kernel.Transactions, tc.txns...)
+			}
+			det, err := api.Details(t.Context(), "prop", 0)
+			if !errors.Is(err, money.ErrOverflow) {
+				t.Fatalf("Details() err = %v, want ErrOverflow (got Valuations=%+v TotalGain=%v)", err, det.Valuations, det.TotalGain)
+			}
+		})
+	}
 }

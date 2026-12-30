@@ -215,8 +215,11 @@ func TestLists(t *testing.T) {
 		"Eating out, Groceries", "$120 in Food itself", "Last used", "Nothing in it", "$40 came back", "No exchange rate for CHF", "Without CHF", "“Gas” is in it more than once",
 		"Without a category", "Received in spending categories"))
 	href, _ := s.Find("link", "Without a category").Attr("href")
-	if href != "/transactions?category=none&flow=out&from=2026-01-01&to=2026-12-22" {
+	if href != "/transactions?category=none&from=2026-01-01&side=spending&to=2026-12-22" {
 		t.Errorf("what has no category is at %q", href)
+	}
+	if strings.Contains(href, "flow=out") || strings.Contains(href, "flow=in") {
+		t.Errorf("Without a category href still uses flow filter: %q", href)
 	}
 }
 
@@ -236,11 +239,16 @@ func TestWithoutCategoryLinksKeepSideFlow(t *testing.T) {
 		}
 	}
 	want := []string{
-		"/transactions?category=none&flow=out&from=2026-01-01&to=2026-12-22",
-		"/transactions?category=none&flow=in&from=2026-01-01&to=2026-12-22",
+		"/transactions?category=none&from=2026-01-01&side=spending&to=2026-12-22",
+		"/transactions?category=none&from=2026-01-01&side=income&to=2026-12-22",
 	}
 	if !slices.Equal(hrefs, want) {
 		t.Errorf("Without a category hrefs = %q, want %q", hrefs, want)
+	}
+	for _, href := range hrefs {
+		if strings.Contains(href, "flow=out") || strings.Contains(href, "flow=in") {
+			t.Errorf("Without a category href still uses flow filter: %q", href)
+		}
 	}
 }
 

@@ -145,7 +145,9 @@ func (s *saving) switched() h.Node {
 	}
 	due := func(t *rx.Track) bool { return s.Switched.Offer(t) && s.Status(t).State == settings.SavingQuiet }
 	return h.If(due, func(ctx context.Context) h.Node {
+		tongue := design.Tongue(ctx)
 		text := kit.Fn(func(t *rx.Track) string {
+			tongue(t)
 			if s.Switched.Kept != nil && s.Switched.Kept(t) {
 				return i18n.T(ctx, "web.saving.switched.text")
 			}

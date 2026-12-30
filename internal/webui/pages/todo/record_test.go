@@ -79,7 +79,7 @@ func TestSelecting(t *testing.T) {
 	s.WaitFor("them to return", has(s, "Late 2"))
 
 	s.Press("button", "Select")
-	s.Press("button", "Select all")
+	s.Press("button", "Select all 3")
 	s.WaitFor("the number", has(s, "3 selected"))
 	for _, menu := range s.QueryAll("[data-menu]") {
 		if strings.HasPrefix(menu.Text(), "More") {

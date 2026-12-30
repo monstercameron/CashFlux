@@ -8,6 +8,7 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/app"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
@@ -241,12 +242,18 @@ func (p *ledger) export(ctx context.Context, ids []string) error {
 }
 
 // download exports all that match, for the menu. In Review it exports only the waiting Review
-// transactions instead of falling back to the entire ledger. What goes wrong is said in a message.
+// transactions instead of falling back to the entire ledger, and does nothing while the address and
+// loaded sheet disagree or no waiting rows are loaded. What goes wrong is said in a message.
 func (p *ledger) download(ctx context.Context) func() {
 	return func() {
 		app.Go(ctx, func(ctx context.Context) {
+			now := p.look(rx.Untracked())
+			s := p.data.Peek()
 			var ids []string
-			if s := p.data.Peek(); s.look.layout == reviewing {
+			if now.layout == reviewing || s.look.layout == reviewing {
+				if now.layout != reviewing || s.look.layout != reviewing || s.look.words != now.words {
+					return
+				}
 				ids = allReviewTxnIDs(s.review)
 				if len(ids) == 0 {
 					return

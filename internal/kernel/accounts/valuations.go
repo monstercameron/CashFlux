@@ -89,7 +89,7 @@ func cleanValuationSource(raw string) string {
 
 // cashFlowBetween sums non-correction transactions in (afterDay, throughDay] (or <= throughDay
 // when afterDay is zero) in the account's currency.
-func cashFlowBetween(account domain.Account, own []domain.Transaction, afterDay, throughDay time.Time) int64 {
+func cashFlowBetween(account domain.Account, own []domain.Transaction, afterDay, throughDay time.Time) (int64, error) {
 	var sum int64
 	for _, t := range own {
 		if t.OnlyCorrects() || !ledger.Countable(account, t.Amount) {
@@ -104,11 +104,11 @@ func cashFlowBetween(account domain.Account, own []domain.Transaction, afterDay,
 		}
 		next, err := money.Add(sum, t.Amount.Amount)
 		if err != nil {
-			continue
+			return 0, err
 		}
 		sum = next
 	}
-	return sum
+	return sum, nil
 }
 
 // valuations builds the newest-first market valuation timeline and overall unrealized gain/loss
@@ -150,15 +150,19 @@ func (b *books) valuations(account domain.Account, own []domain.Transaction, out
 		}
 		rawDelta, err := money.Sub(val, prevVal)
 		if err != nil {
-			continue
+			return err
 		}
-		cash := cashFlowBetween(account, own, prevDay, d)
+		cash, err := cashFlowBetween(account, own, prevDay, d)
+		if err != nil {
+			return err
+		}
 		mktDelta, err := money.Sub(rawDelta, cash)
 		if err != nil {
-			mktDelta = rawDelta
+			return err
 		}
-		if nextTotal, err := money.Add(totalMarket, mktDelta); err == nil {
-			totalMarket = nextTotal
+		totalMarket, err = money.Add(totalMarket, mktDelta)
+		if err != nil {
+			return err
 		}
 		chrono = append(chrono, Valuation{
 			Day:       d,

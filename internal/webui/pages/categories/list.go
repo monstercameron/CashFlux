@@ -58,11 +58,11 @@ func (p *page) side(ctx context.Context, now rx.Getter[categories.Page], kind ca
 					group.Rows = append(group.Rows, design.Row{ID: id, Href: href, Title: i18n.T(ctx, "web.categories.row."+id), Total: &of.Total})
 				}
 			}
-			flow := "out"
+			sideName := "spending"
 			if kind == categories.Income {
-				flow = "in"
+				sideName = "income"
 			}
-			rest("none", pageOf("/transactions", "category", "none", "flow", flow, "from", page.Since.Format(dayWord), "to", page.Today.Format(dayWord)), side.Without)
+			rest("none", pageOf("/transactions", "category", "none", "side", sideName, "from", page.Since.Format(dayWord), "to", page.Today.Format(dayWord)), side.Without)
 			rest("elsewhere."+string(kind), pageOf("/transactions", "elsewhere", string(kind), "from", page.Since.Format(dayWord), "to", page.Today.Format(dayWord)), side.Elsewhere)
 			return []design.Group{group}
 		},

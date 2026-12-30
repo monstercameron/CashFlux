@@ -61,6 +61,14 @@ func (b *selectionBar) draw(ctx context.Context, actions []BulkAction) h.Node {
 		rx.AfterCommit(ctx, func() { a11y.Announce(ctx, text, a11y.Polite) })
 	})
 	bar := &h.ElRef{}
+	tongue := Tongue(ctx)
+	selectAll := kit.Fn(func(t *rx.Track) string {
+		tongue(t)
+		if n := len(b.all(t)); n > 0 {
+			return i18n.T(ctx, "web.select.allCount", Count("count", n))
+		}
+		return i18n.T(ctx, "web.select.all")
+	})
 	return h.Div(barPlace.Sheet(), onScreen(), h.Div(barStyle.Sheet(), h.Ref(bar), h.Role("region"), kit.Msg("web.select.bar").Attr(ctx, "aria-label"),
 		h.OnDocument("keydown", func(e h.Event) {
 			// A menu, a dialog or a search field has the first claim to Escape.
@@ -71,7 +79,7 @@ func (b *selectionBar) draw(ctx context.Context, actions []BulkAction) h.Node {
 		h.Div(barSays.Sheet(), h.Span(barCount.Sheet(), h.Text(count)), b.says()),
 		Button(ctx, kit.ButtonOpts{
 			Common: kit.Common{Size: kit.SizeSm, Disabled: func(t *rx.Track) bool { all, _ := b.chosen(t, b.all(t)); return all }},
-			Label:  kit.Msg("web.select.all"), Variant: kit.Ghost, OnClick: func() { b.ids.Set(slices.Clone(b.all(rx.Untracked()))) },
+			Label:  selectAll, Variant: kit.Ghost, OnClick: func() { b.ids.Set(slices.Clone(b.all(rx.Untracked()))) },
 		}),
 		h.Div(append(b.buttons(ctx, actions), barActions.Sheet())...),
 		h.Div(barClose.Sheet(), Button(ctx, kit.ButtonOpts{

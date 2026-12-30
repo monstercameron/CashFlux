@@ -21,12 +21,12 @@ func TestFilterBulkAccounts(t *testing.T) {
 	row := func(acct, cur string) transactions.Row {
 		return transactions.Row{AccountID: acct, Amount: money.New(-10_00, cur)}
 	}
-	all := []transactions.AccountChoice{usdAcct("checking"), usdAcct("savings"), eurAcct("euro")}
+	all := []transactions.AccountChoice{usdAcct("checking"), usdAcct("savings"), usdAcct("brokerage"), eurAcct("euro")}
 
 	t.Run("excludes sole source account and incompatible currencies", func(t *testing.T) {
 		got, mixed := filterBulkAccounts(all, []transactions.Row{row("checking", "USD"), row("checking", "USD")})
-		if mixed || len(got) != 1 || got[0].ID != "savings" {
-			t.Fatalf("got=%+v mixed=%v, want [savings] false", got, mixed)
+		if mixed || len(got) != 2 || got[0].ID != "savings" || got[1].ID != "brokerage" {
+			t.Fatalf("got=%+v mixed=%v, want [savings brokerage] false", got, mixed)
 		}
 	})
 
@@ -37,10 +37,18 @@ func TestFilterBulkAccounts(t *testing.T) {
 		}
 	})
 
-	t.Run("same currency across multiple source accounts keeps same-currency targets", func(t *testing.T) {
+	t.Run("same currency across multiple source accounts excludes all source accounts", func(t *testing.T) {
 		got, mixed := filterBulkAccounts(all, []transactions.Row{row("checking", "USD"), row("savings", "USD")})
-		if mixed || len(got) != 2 || got[0].ID != "checking" || got[1].ID != "savings" {
-			t.Fatalf("got=%+v mixed=%v, want [checking savings] false", got, mixed)
+		if mixed || len(got) != 1 || got[0].ID != "brokerage" {
+			t.Fatalf("got=%+v mixed=%v, want [brokerage] false", got, mixed)
+		}
+	})
+
+	t.Run("same currency across all available accounts returns empty", func(t *testing.T) {
+		onlyTwo := []transactions.AccountChoice{usdAcct("checking"), usdAcct("savings"), eurAcct("euro")}
+		got, mixed := filterBulkAccounts(onlyTwo, []transactions.Row{row("checking", "USD"), row("savings", "USD")})
+		if mixed || len(got) != 0 {
+			t.Fatalf("got=%+v mixed=%v, want empty false", got, mixed)
 		}
 	})
 }

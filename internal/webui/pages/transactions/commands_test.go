@@ -224,7 +224,7 @@ func TestChangeSeveral(t *testing.T) {
 	f := examples()
 	s := open(t, f, "/transactions?account=checking")
 	s.Press("button", "Select")
-	s.Press("button", "Select all")
+	s.Press("button", "Select all 6")
 	s.Press("button", "Change")
 	s.WaitFor("the form", has(s, "Change 6 transactions"))
 	cat := s.Field("Category")
@@ -260,7 +260,7 @@ func TestSelectAllReachesWhatIsNotShown(t *testing.T) {
 	f.page = func(p *transactions.Page) { p.Groups, p.Left = p.Groups[:1], p.Count-1 }
 	s := open(t, f, "/transactions?account=checking")
 	s.Press("button", "Select")
-	s.Press("button", "Select all")
+	s.Press("button", "Select all 6")
 	// The bar is the last to say More; the menus of the rows have names of their own.
 	more := slices.DeleteFunc(s.QueryAll("button"), func(el *testkit.TestEl) bool {
 		_, named := el.Attr("aria-label")

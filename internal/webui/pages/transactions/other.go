@@ -132,7 +132,7 @@ func (p *ledger) loadBulkTransfer(ctx context.Context, refs []transactions.Ref) 
 	return bulkTransferOffer{preview: preview, accounts: accounts, mixedCurrencies: mixed}, nil
 }
 
-// filterBulkAccounts excludes accounts already holding all selected rows and accounts in an
+// filterBulkAccounts excludes accounts that already hold any selected row and accounts in an
 // incompatible currency when bulk transfer has no FX Received field.
 func filterBulkAccounts(accounts []transactions.AccountChoice, rows []transactions.Row) ([]transactions.AccountChoice, bool) {
 	if len(rows) == 0 {
@@ -155,7 +155,7 @@ func filterBulkAccounts(accounts []transactions.AccountChoice, rows []transactio
 	}
 	var out []transactions.AccountChoice
 	for _, acct := range accounts {
-		if len(srcAccounts) == 1 && srcAccounts[acct.ID] {
+		if srcAccounts[acct.ID] {
 			continue
 		}
 		if soleCurrency != "" && acct.Currency != soleCurrency {

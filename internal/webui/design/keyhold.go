@@ -327,6 +327,7 @@ var formDrawerWords = map[string]bool{
 	"close":        true,
 	"combine":      true,
 	"confirm":      true,
+	"dates":        true,
 	"day":          true,
 	"estimate":     true,
 	"everyday":     true,

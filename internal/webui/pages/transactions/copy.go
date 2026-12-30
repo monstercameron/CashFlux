@@ -113,6 +113,9 @@ var filterCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.elsewhere":           "Category kind",
 	"web.transactions.elsewhere.spending":  "Spent from income categories",
 	"web.transactions.elsewhere.income":    "Received in spending categories",
+	"web.transactions.side":                "Side",
+	"web.transactions.side.spending":       "Spending",
+	"web.transactions.side.income":         "Income",
 
 	"web.transactions.flow":             "Kind",
 	"web.transactions.flow.bar":         "Filter by kind",
@@ -270,6 +273,7 @@ var emptyCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.done.backList":     "Back to transactions",
 	"web.transactions.sep":               ", ",
 	"web.transactions.strip":             "What you spent on each day",
+	"web.transactions.strip.toggle":      "Daily spending",
 	"web.transactions.strip.day":         "Show only this day",
 	"web.transactions.strip.day.one":     "Show only {day}",
 	"web.transactions.strip.all":         "Show the whole month",

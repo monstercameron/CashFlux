@@ -446,3 +446,71 @@ func TestMakeTransfersSkipsAdjustmentsSplitsAndMoneyBack(t *testing.T) {
 		}
 	}
 }
+
+func TestMakeTransfersSkipsRefundLinkedEntries(t *testing.T) {
+	f, api := household(t)
+	ctx := t.Context()
+
+	// Linked refund pair on savings: purchase (-$150) and refund (+$150) without MoneyBack flag.
+	// Neither end should ever be consumed by bulk transfer auto-matching.
+	linkedBuy := domain.Transaction{
+		ID: "rl-buy", AccountID: "savings", Date: day(10), Desc: "Store purchase",
+		CategoryID: "fun", Amount: usd(-150_00),
+	}
+	linkedRef := domain.Transaction{
+		ID: "rl-ref", AccountID: "savings", Date: day(10), Desc: "Store refund",
+		CategoryID: "fun", Amount: usd(150_00),
+	}
+	link := domain.RefundLink("rl-buy", "rl-ref", day(10))
+
+	// Outgoing -$150 on checking could otherwise match rl-ref (+$150 on savings).
+	outToRef := spent("out-vs-ref", "Move", "fun", day(10), 150_00)
+	// Incoming +$150 on checking could otherwise match rl-buy (-$150 on savings).
+	inToBuy := domain.Transaction{
+		ID: "in-vs-buy", AccountID: "checking", Date: day(10), Desc: "Move in",
+		CategoryID: "pay", Amount: usd(150_00),
+	}
+
+	// Also verify a regular candidate alongside a linked refund still matches cleanly.
+	outPick := spent("rl-pick-out", "Move", "fun", day(11), 160_00)
+	rlPickBuy := domain.Transaction{
+		ID: "rl-pick-buy", AccountID: "savings", Date: day(11), Desc: "Store",
+		CategoryID: "fun", Amount: usd(-160_00),
+	}
+	rlPickRef := domain.Transaction{
+		ID: "rl-pick-ref", AccountID: "savings", Date: day(11), Desc: "Refund",
+		CategoryID: "fun", Amount: usd(160_00),
+	}
+	rlPickReg := domain.Transaction{
+		ID: "rl-pick-reg", AccountID: "savings", Date: day(11), Desc: "From checking",
+		Amount: usd(160_00),
+	}
+	linkPick := domain.RefundLink("rl-pick-buy", "rl-pick-ref", day(11))
+
+	kerneltest.Seed(t, f, kernel.Transactions, linkedBuy, linkedRef, outToRef, inToBuy, outPick, rlPickBuy, rlPickRef, rlPickReg)
+	kerneltest.Seed(t, f, kernel.TxnLinks, link, linkPick)
+
+	batch := refs(t, api, "out-vs-ref", "in-vs-buy", "rl-pick-out")
+	done(t)(api.MakeTransfers(ctx, []transactions.Pairing{
+		{Transaction: batch[0], NewID: "ref-created", AccountID: "savings"},
+		{Transaction: batch[1], NewID: "buy-created", AccountID: "savings"},
+		{Transaction: batch[2], NewID: "pick-unused", AccountID: "savings"},
+	}))
+
+	for _, tc := range []struct{ id, wantOther string }{
+		{"out-vs-ref", "ref-created"},
+		{"in-vs-buy", "buy-created"},
+		{"rl-pick-out", "rl-pick-reg"},
+	} {
+		d, err := api.Transaction(ctx, tc.id)
+		if err != nil || d.OtherSide == nil || d.OtherSide.ID != tc.wantOther {
+			t.Errorf("%s OtherSide = %+v err=%v, want %s", tc.id, d.OtherSide, err, tc.wantOther)
+		}
+	}
+	if !exists(t, f, kernel.TxnLinks, link.ID) {
+		t.Fatalf("refund link %s was not preserved", link.ID)
+	}
+	if !exists(t, f, kernel.TxnLinks, linkPick.ID) {
+		t.Fatalf("refund link %s was not preserved", linkPick.ID)
+	}
+}

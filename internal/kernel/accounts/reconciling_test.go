@@ -479,3 +479,69 @@ func TestDiscardStatementClearsWarningKeepsLedgerAndUndoes(t *testing.T) {
 		t.Fatalf("expected Unfinished concern restored after Undo, got %+v", undone.Concerns)
 	}
 }
+
+func TestStaleCancelAfterDiscardRefused(t *testing.T) {
+	f, api := household(t)
+	ctx := t.Context()
+	// Checking opens at 100.00; coffee is -4.00 (day 3).
+	s := statement(90_00, 5)
+	if _, err := api.KeepStatement(ctx, "checking", s); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.SetCleared(ctx, "checking", true, "coffee"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.AdjustToStatement(ctx, "checking", accounts.Adjustment{
+		EntryID: "rest", Statement: s, Difference: usd(-6_00), Description: "Adjustment",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := api.DiscardStatement(ctx, "checking")
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterDiscard := f.Store.Dump()
+
+	for _, tc := range []struct {
+		name   string
+		ticked []string
+		booked []string
+	}{
+		{"ticks and adjustment", []string{"coffee"}, []string{"rest"}},
+		{"ticks only", []string{"coffee"}, nil},
+		{"adjustment only", nil, []string{"rest"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := api.CancelReconciliation(ctx, "checking", tc.ticked, tc.booked); !errors.Is(err, kernel.ErrConflict) {
+				t.Fatalf("stale CancelReconciliation after DiscardStatement: got %v, want ErrConflict", err)
+			}
+			if !reflect.DeepEqual(f.Store.Dump(), afterDiscard) {
+				t.Fatal("stale CancelReconciliation after DiscardStatement mutated store")
+			}
+			if !record(t, f, kernel.Transactions, "coffee").Cleared {
+				t.Fatal("coffee should remain cleared after refused CancelReconciliation")
+			}
+			if !exists(t, f, kernel.Transactions, reconcile.AdjustmentID("rest")) {
+				t.Fatal("adjustment rest should remain present after refused CancelReconciliation")
+			}
+		})
+	}
+
+	// Undo of DiscardStatement restores the active draft cleanly.
+	if _, err := f.Undo(ctx, rec); err != nil {
+		t.Fatalf("Undo(DiscardStatement): %v", err)
+	}
+	resumed, err := api.Reconciliation(ctx, "checking", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !resumed.Resumed {
+		t.Fatal("expected active draft resumed after Undo(DiscardStatement)")
+	}
+	if len(resumed.Ticked) != 1 || resumed.Ticked[0].ID != "coffee" {
+		t.Fatalf("resumed.Ticked = %+v, want [coffee]", resumed.Ticked)
+	}
+	if len(resumed.BookedIDs) != 1 || resumed.BookedIDs[0] != reconcile.AdjustmentID("rest") {
+		t.Fatalf("resumed.BookedIDs = %+v, want [%s]", resumed.BookedIDs, reconcile.AdjustmentID("rest"))
+	}
+}

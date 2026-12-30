@@ -229,6 +229,20 @@ func coveredByReconciliation(history []domain.Reconciliation, entry domain.Trans
 	})
 }
 
+// inActiveForm reports whether id belongs to the active statement form. While a draft is open it
+// checks the draft's tracked list; after a form closes or is discarded (StatementSince set), only
+// marks made strictly after StatementSince belong to the new empty form. Legacy draftless callers
+// with no StatementSince remain allowed.
+func inActiveForm(account domain.Account, tracked []string, started bool, id string, at time.Time) bool {
+	if started {
+		return slices.Contains(tracked, id)
+	}
+	if !account.StatementSince.IsZero() {
+		return at.After(account.StatementSince)
+	}
+	return true
+}
+
 // checkCancelTargets refuses to undo ticks or adjustments that belong to a finished statement
 // reconciliation or were already present before the active draft began.
 func checkCancelTargets(tx *kernel.Tx, account domain.Account, m match, started bool, tickedIDs, bookedIDs []string) error {
@@ -243,7 +257,7 @@ func checkCancelTargets(tx *kernel.Tx, account domain.Account, m match, started 
 		if !t.Cleared {
 			continue
 		}
-		if coveredByReconciliation(account.Reconciliations, t) || (started && !slices.Contains(m.TickedIDs, id)) {
+		if coveredByReconciliation(account.Reconciliations, t) || !inActiveForm(account, m.TickedIDs, started, id, t.ClearedAt) {
 			return kernel.ErrConflict
 		}
 	}
@@ -258,7 +272,7 @@ func checkCancelTargets(tx *kernel.Tx, account domain.Account, m match, started 
 		if entry.IsBalanceCheckpoint() || (!entry.OnlyCorrects() && !strings.HasPrefix(entry.ID, domain.AdjustmentPrefix)) {
 			return kernel.ErrInvalid
 		}
-		if coveredByReconciliation(account.Reconciliations, entry) || (started && !slices.Contains(m.BookedIDs, id)) {
+		if coveredByReconciliation(account.Reconciliations, entry) || !inActiveForm(account, m.BookedIDs, started, id, entry.ClearedAt) {
 			return kernel.ErrConflict
 		}
 	}

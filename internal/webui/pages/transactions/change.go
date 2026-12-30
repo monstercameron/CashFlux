@@ -144,7 +144,8 @@ func changeFields(ctx context.Context, m *validate.TypedForm[change], offered tr
 			func(c change) string { return *get(&c) }, func(c *change, v string) { *get(c) = v }, options)
 	}
 	out := []widgets.FormField[change]{
-		choice("category", "form.category", func(c *change) *string { return &c.category }, append([]kit.Option{kept}, optionsOf(offered.Categories)...)),
+		design.ChoiceInput(m, widgets.Field{Name: "category", Label: kit.Msg("web.transactions.form.category"), Hidden: isAdjustment},
+			func(c change) string { return c.category }, func(c *change, v string) { c.category = v }, append([]kit.Option{kept}, optionsOf(offered.Categories)...)),
 	}
 	if len(offered.Members) > 1 {
 		nobody := kit.Option{Value: transactions.None, Label: kit.Msg("web.transactions.member.none")}

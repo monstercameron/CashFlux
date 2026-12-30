@@ -192,7 +192,7 @@ func (b *books) arrives(t domain.Transaction) bool {
 
 // byLine reports whether the view asks for something that the lines of a split can differ in.
 func (f *filter) byLine() bool {
-	return f.categories != nil || f.view.Elsewhere != "" || f.members != nil || f.budget != nil
+	return f.categories != nil || f.view.Elsewhere != "" || f.view.Side != "" || f.members != nil || f.budget != nil
 }
 
 func (f *filter) line(t domain.Transaction, kind counted.Kind, l counted.Line) bool {
@@ -204,10 +204,27 @@ func (f *filter) line(t domain.Transaction, kind counted.Kind, l counted.Line) b
 	if f.view.Elsewhere != "" && !f.elsewhere(kind, l) {
 		return false
 	}
+	if f.view.Side != "" && !f.side(kind, l) {
+		return false
+	}
 	if f.members != nil && !f.forMember(t, l.Split) {
 		return false
 	}
 	return f.budget == nil || f.budget.line(t, l)
+}
+
+func (f *filter) side(kind counted.Kind, l counted.Line) bool {
+	if l.Own.IsZero() && l.Value.IsZero() {
+		return false
+	}
+	switch f.view.Side {
+	case SideSpending:
+		return kind == counted.Spent
+	case SideIncome:
+		return kind == counted.Income
+	default:
+		return false
+	}
 }
 
 func (f *filter) elsewhere(kind counted.Kind, l counted.Line) bool {
@@ -250,7 +267,7 @@ func (f *filter) fits(t domain.Transaction) (bool, error) {
 		f.event != nil && !f.event[t.ID],
 		f.bill != nil && !f.bill[t.ID],
 		f.budget != nil && !f.budget.rows[t.ID],
-		(f.categories != nil || f.view.Elsewhere != "") && (t.IsTransfer() || t.OnlyCorrects()),
+		(f.categories != nil || f.view.Elsewhere != "" || f.view.Side != "") && (t.IsTransfer() || t.OnlyCorrects()),
 		v.Shop != "" && (t.IsTransfer() || !strings.EqualFold(f.b.payee(t), strings.TrimSpace(v.Shop))):
 		return false, nil
 	}

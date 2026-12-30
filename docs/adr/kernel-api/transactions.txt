@@ -135,6 +135,8 @@ const ProblemViewName
 const ProblemWhole
 const RuleGroup
 const RuleMoneyBack
+const SideIncome
+const SideSpending
 const SoFar
 const SortAccount
 const SortAmount
@@ -916,6 +918,7 @@ AmountTextstring
 Amount*money.Money
 Daytime.Time
 }
+type Side string
 type Similar struct {
 // ByShop says that they were at the same payee. The others have the same category and differ by a quarter
 // of the amount at most.
@@ -1020,6 +1023,8 @@ KindAccountKind
 CategoryIDs[]string
 // Elsewhere matches spending in income categories or income in spending categories, by line.
 ElsewhereElsewhere
+// Side selects spending or income by accounting classification, by line.
+SideSide
 MemberIDs[]string
 Tags[]string
 // BudgetID matches what counts toward the budget: its categories and tags, for its owner.

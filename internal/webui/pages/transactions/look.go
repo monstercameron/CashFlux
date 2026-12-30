@@ -30,6 +30,7 @@ const (
 	accountKey   = "account"
 	categoryKey  = "category"
 	elsewhereKey = "elsewhere"
+	sideKey      = "side"
 	budgetKey    = "budget"
 	billKey      = "bill"
 	eventKey     = "event"
@@ -76,12 +77,13 @@ var pageSizes = []int{25, 50, 100}
 var (
 	timeKeys   = []string{monthKey, yearKey, monthsKey, fromKey, toKey}
 	filterKeys = []string{
-		design.SearchKey, accountKey, categoryKey, elsewhereKey, design.MemberKey, budgetKey, billKey, eventKey, tagKey, shopKey,
+		design.SearchKey, accountKey, categoryKey, elsewhereKey, sideKey, design.MemberKey, budgetKey, billKey, eventKey, tagKey, shopKey,
 		bankKey, kindKey, documentKey, flowKey, stateKey, sourceKey, minKey, maxKey,
 	}
 	lookKeys = append(slices.Concat(timeKeys, filterKeys), reviewKey, viewKey, byKey, sortKey, dayKey, showKey, pageKey, savedKey)
 
 	elsewheres = []transactions.Elsewhere{transactions.ElsewhereSpending, transactions.ElsewhereIncome}
+	sides      = []transactions.Side{transactions.SideSpending, transactions.SideIncome}
 	flows      = []transactions.Flow{transactions.In, transactions.Out, transactions.Moved, transactions.Correction}
 	states     = []transactions.State{
 		transactions.Uncleared, transactions.Cleared, transactions.LeftOut, transactions.WithReceipt, transactions.Unpaired, transactions.Uneven, transactions.Sorted,
@@ -194,6 +196,7 @@ func (l look) view() transactions.View {
 		BankID:   words.Get(bankKey),
 		BudgetID: words.Get(budgetKey), BillID: words.Get(billKey), EventID: words.Get(eventKey), ImportID: words.Get(documentKey),
 		Elsewhere: known(elsewheres, words.Get(elsewhereKey)),
+		Side:      known(sides, words.Get(sideKey)),
 		Flow:      known(flows, words.Get(flowKey)), State: known(states, words.Get(stateKey)), By: l.by,
 	}
 	out.Kind, out.Source = transactions.AccountKind(words.Get(kindKey)), transactions.Source(words.Get(sourceKey))
@@ -346,7 +349,7 @@ func words(view transactions.View) map[string]string {
 	}
 	for key, value := range map[string]string{
 		design.SearchKey: view.Search, shopKey: view.Shop, bankKey: view.BankID, kindKey: string(view.Kind), sourceKey: string(view.Source),
-		budgetKey: view.BudgetID, billKey: view.BillID, eventKey: view.EventID, documentKey: view.ImportID, elsewhereKey: string(view.Elsewhere), flowKey: string(view.Flow), stateKey: string(view.State), byKey: string(view.By), sortKey: sortWord(view.Sort, view.Down),
+		budgetKey: view.BudgetID, billKey: view.BillID, eventKey: view.EventID, documentKey: view.ImportID, elsewhereKey: string(view.Elsewhere), sideKey: string(view.Side), flowKey: string(view.Flow), stateKey: string(view.State), byKey: string(view.By), sortKey: sortWord(view.Sort, view.Down),
 		reviewKey:  string(view.Review),
 		accountKey: design.JoinWord(view.AccountIDs), categoryKey: design.JoinWord(view.CategoryIDs),
 		design.MemberKey: design.JoinWord(view.MemberIDs), tagKey: design.JoinWord(view.Tags),

@@ -174,6 +174,32 @@ func TestExport(t *testing.T) {
 	}
 }
 
+func TestExportFullCategoryPath(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Categories,
+		domain.Category{ID: "living", Name: "Living", Kind: domain.KindExpense},
+		domain.Category{ID: "dining", Name: "Dining", Kind: domain.KindExpense, ParentID: "living"},
+		domain.Category{ID: "coffee", Name: "Coffee", Kind: domain.KindExpense, ParentID: "dining"},
+		domain.Category{ID: "cyc-a", Name: "CycleA", Kind: domain.KindExpense, ParentID: "cyc-b"},
+		domain.Category{ID: "cyc-b", Name: "CycleB", Kind: domain.KindExpense, ParentID: "cyc-a"},
+	)
+	kerneltest.Seed(t, f, kernel.Transactions,
+		spent("espresso", "Roaster", "coffee", day(18), 5_00),
+		spent("cyclic", "Loop", "cyc-a", day(18), 1_00),
+	)
+	file, err := api.Export(t.Context(), transactions.View{}, []string{"espresso", "cyclic"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(file.Data)
+	if !strings.Contains(text, "Living / Dining / Coffee") {
+		t.Errorf("expected full 3-level category path in CSV, got:\n%s", text)
+	}
+	if !strings.Contains(text, "CycleB / CycleA") {
+		t.Errorf("expected cycle-safe category path in CSV, got:\n%s", text)
+	}
+}
+
 func TestTemplates(t *testing.T) {
 	f, api := household(t)
 	f.Store.Write(t, "appkv", "cashflux:txntemplates", `{"items":[{"id":"old","name":"Coffee","note":"Corner Cafe","categoryId":"gone","amountMinor":450,"direction":"expense"}]}`)

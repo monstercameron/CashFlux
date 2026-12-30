@@ -5,6 +5,7 @@ package store
 import (
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -12,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/monstercameron/CashFlux/internal/csvsafe"
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -49,6 +51,7 @@ func ExportAllCSV(ds Dataset) ([]byte, error) {
 		{name: "accounts.csv", rows: accountsCSVRows(ds.Accounts, units)},
 		{name: "categories.csv", rows: categoriesCSVRows(ds.Categories)},
 		{name: "transactions.csv", raw: txnsCSV},
+		{name: "txn_links.csv", rows: txnLinksCSVRows(ds.TxnLinks)},
 		{name: "budgets.csv", rows: budgetsCSVRows(ds.Budgets, units)},
 		{name: "goals.csv", rows: goalsCSVRows(ds.Goals, units)},
 		{name: "recurring.csv", rows: recurringCSVRows(ds.Recurring, units)},
@@ -73,7 +76,11 @@ func zipCSVSheets(ds Dataset, sheets []csvSheet) ([]byte, error) {
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
 	var summary strings.Builder
-	fmt.Fprintf(&summary, "CashFlux CSV Export (schemaVersion=%d, baseCurrency=%s)\n\nFiles:\n", ds.SchemaVersion, ds.Settings.BaseCurrency)
+	fmt.Fprintf(&summary,
+		"CashFlux CSV Export (schemaVersion=%d, baseCurrency=%s)\n\n"+
+			"This archive is a spreadsheet extract of your household tables for viewing and analysis.\n"+
+			"For a full lossless backup and restore, export JSON or an encrypted .cfbak backup from Settings.\n\nFiles:\n",
+		ds.SchemaVersion, ds.Settings.BaseCurrency)
 	for _, s := range sheets {
 		data := s.raw
 		count := len(ds.Transactions)
@@ -136,9 +143,43 @@ func categoryExportNames(cats []domain.Category) (names, paths map[string]string
 func guardCells(cells ...string) []string {
 	out := make([]string, len(cells))
 	for i, c := range cells {
-		out[i] = csvsafe.Cell(c)
+		out[i] = guardCell(c)
 	}
 	return out
+}
+
+func isLeadingIgnore(r rune) bool {
+	return r == '\ufeff' || unicode.IsSpace(r)
+}
+
+// guardCell applies csvsafe.Cell and also prefixes values whose leading
+// whitespace, UTF-8 BOM, or embedded line break precedes a formula trigger.
+// Legitimate signed numeric cells (e.g. "-45.25") remain unescaped.
+func guardCell(value string) string {
+	if csvsafe.NeedsGuard(value) || strings.HasPrefix(value, "'") {
+		return csvsafe.Cell(value)
+	}
+	if hasFormulaTrigger(value) {
+		return "'" + value
+	}
+	return value
+}
+
+func hasFormulaTrigger(value string) bool {
+	trimmed := strings.TrimLeftFunc(value, isLeadingIgnore)
+	if trimmed != value && csvsafe.NeedsGuard(trimmed) {
+		return true
+	}
+	for rest := value; ; {
+		idx := strings.IndexAny(rest, "\r\n")
+		if idx < 0 {
+			return false
+		}
+		rest = strings.TrimLeftFunc(rest[idx+1:], isLeadingIgnore)
+		if csvsafe.NeedsGuard(rest) {
+			return true
+		}
+	}
 }
 
 func csvDay(t time.Time) string {
@@ -156,14 +197,40 @@ func csvMoney(m money.Money, units currency.Units) string {
 }
 
 func accountsCSVRows(items []domain.Account, units currency.Units) [][]string {
-	rows := [][]string{{"id", "name", "type", "class", "currency", "opening_balance", "balance_as_of", "institution", "mask", "credit_limit", "min_payment", "due_day", "owner_id", "scope", "archived", "exclude_from_net_worth", "notes"}}
+	rows := [][]string{{
+		"id", "name", "type", "class", "currency", "opening_balance", "balance_as_of",
+		"institution", "mask", "credit_limit", "min_payment", "due_day", "owner_id",
+		"scope", "archived", "exclude_from_net_worth", "notes",
+		"sign_convention", "interest_rate_apr", "term_months",
+	}}
 	for _, a := range items {
+		apr := ""
+		if rate, ok := a.RateAPR(); ok {
+			apr = strconv.FormatFloat(rate, 'f', -1, 64)
+		}
+		termMonths := ""
+		if a.TermMonths > 0 {
+			termMonths = strconv.Itoa(a.TermMonths)
+		}
 		rows = append(rows, guardCells(
 			a.ID, a.Name, string(a.Type), string(a.Class), a.Currency,
 			csvMoney(a.OpeningBalance, units), csvDay(a.BalanceAsOf), a.Institution, a.Mask,
 			csvMoney(a.CreditLimit, units), csvMoney(a.MinPayment, units), strconv.Itoa(a.DueDayOfMonth),
 			a.OwnerID, string(a.Scope), strconv.FormatBool(a.Archived), strconv.FormatBool(a.ExcludeFromNetWorth), a.Notes,
+			string(a.WithLiabilitySign().LiabilitySign), apr, termMonths,
 		))
+	}
+	return rows
+}
+
+func txnLinksCSVRows(items []domain.TxnLink) [][]string {
+	sorted := slices.Clone(items)
+	slices.SortFunc(sorted, func(a, b domain.TxnLink) int {
+		return cmp.Compare(a.ID, b.ID)
+	})
+	rows := [][]string{{"id", "kind", "txn_ids", "event_id"}}
+	for _, l := range sorted {
+		rows = append(rows, guardCells(l.ID, string(l.Kind), strings.Join(l.TxnIDs, ";"), l.EventID))
 	}
 	return rows
 }

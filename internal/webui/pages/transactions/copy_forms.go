@@ -121,7 +121,7 @@ var formCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.change.reports":            "In reports",
 	"web.transactions.change.moneyBack":          "Money back",
 	"web.transactions.change.adjustment":         "Balance or market adjustment",
-	"web.transactions.change.adjustment.help":    "Balance adjustments are always left out of reports and cannot be marked as money back.",
+	"web.transactions.change.adjustment.help":    "Balance adjustments have no category, are always left out of reports, and cannot be marked as money back.",
 	"web.transactions.bulkTransfer.help":         "Matches an opposite entry on that account if one already exists; otherwise adds the other side.",
 	"web.transactions.bulkTransfer.mixedTitle":   "Select one currency at a time",
 	"web.transactions.bulkTransfer.mixedText":    "These transactions use different currencies. Make transfers between different currencies one at a time so you can enter how much arrived.",
