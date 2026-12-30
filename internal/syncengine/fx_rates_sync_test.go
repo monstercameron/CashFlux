@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/syncengine"
 )
@@ -157,5 +159,93 @@ func TestCombineDoesNotResurrectRemovedRateAndKeepsUpdatedAt(t *testing.T) {
 	}
 	if _, mixed := mergedDiff.Settings.FXRates["CAD"]; mixed {
 		t.Fatalf("rates from EUR base mixed into USD base: %v", mergedDiff.Settings.FXRates)
+	}
+}
+
+func TestCombineKeepsServerDeletedRateWhenLocalUntouched(t *testing.T) {
+	base := seedUSDSettingsHousehold(t)
+
+	// Server deletes CHF and renames account a1.
+	dbSrv, err := store.NewMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dbSrv.Close()
+	if err := dbSrv.Load(base); err != nil {
+		t.Fatal(err)
+	}
+	sSrv, err := dbSrv.GetSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	delete(sSrv.FXRates, "CHF")
+	delete(sSrv.FXUpdatedAt, "CHF")
+	if err := dbSrv.PutSettings(sSrv); err != nil {
+		t.Fatal(err)
+	}
+	if err := dbSrv.PutAccount(domain.Account{
+		ID: "a1", Name: "Server Checking", Currency: "USD",
+		Class: domain.ClassAsset, Type: domain.TypeChecking,
+		OpeningBalance: money.New(100000, "USD"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	dsSrv, err := dbSrv.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	srvJSON, err := store.Export(dsSrv)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Local only edits account a1 and never touches settings/app.
+	dbLoc, err := store.NewMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dbLoc.Close()
+	if err := dbLoc.Load(base); err != nil {
+		t.Fatal(err)
+	}
+	curLoc, err := dbLoc.ChangeCursor()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := dbLoc.PutAccount(domain.Account{
+		ID: "a1", Name: "Local Checking", Currency: "USD",
+		Class: domain.ClassAsset, Type: domain.TypeChecking,
+		OpeningBalance: money.New(100000, "USD"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, pendingLoc, err := dbLoc.ChangesSince(curLoc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dsLoc, err := dbLoc.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	locJSON, err := store.Export(dsLoc)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, pref := range []syncengine.MergePreference{syncengine.PreferLocal, syncengine.PreferServer} {
+		mergedJSON, _, err := syncengine.MergeDatasets(locJSON, srvJSON, pendingLoc, []syncengine.RecordKey{{Table: "accounts", ID: "a1"}}, pref)
+		if err != nil {
+			t.Fatalf("MergeDatasets(%s): %v", pref, err)
+		}
+		merged, err := store.Import(mergedJSON)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r, resurrected := merged.Settings.FXRates["CHF"]; resurrected {
+			t.Errorf("pref=%s: server-deleted CHF was resurrected as %v", pref, r)
+		}
+		if got := merged.Settings.FXUpdatedAt["CHF"]; !got.IsZero() {
+			t.Errorf("pref=%s: server-deleted CHF kept FXUpdatedAt %v", pref, got)
+		}
 	}
 }

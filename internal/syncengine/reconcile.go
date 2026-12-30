@@ -390,7 +390,9 @@ func mergeDatasetsWithChangesAt(localJSON, serverJSON []byte, localPending []sto
 		mergedDS.Settings.TwoDecimals = units
 		baseSettings := settingsBefore(localPending)
 		addRates(&mergedDS.Settings, serverDS.Settings, baseSettings)
-		addRates(&mergedDS.Settings, localDS.Settings, baseSettings)
+		if baseSettings != nil {
+			addRates(&mergedDS.Settings, localDS.Settings, baseSettings)
+		}
 		if err := keepLists(&mergedDS, localPending, plan.adjLocal, plan.adjServer, plan.adjustedLists, plan.takenBack, prefer); err != nil {
 			return nil, summary, nil, err
 		}
