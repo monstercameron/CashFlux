@@ -327,7 +327,7 @@ func (l *Lock) SetPasscode(ctx context.Context, draft settings.PasscodeDraft) er
 			return err
 		}
 	}
-	if applock.PasscodeStrength(draft.New) == applock.StrengthTooShort || applock.IsTrivial(draft.New) {
+	if applock.PasscodeStrength(draft.New) == applock.StrengthTooShort || applock.IsTrivial(draft.New) || !kernel.Seen(draft.New) {
 		return invalid("new", settings.ProblemWeak)
 	}
 	if draft.ForSync || l.syncing() {

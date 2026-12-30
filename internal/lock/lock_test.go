@@ -863,3 +863,20 @@ func TestAutoLockDoesNotStretchOnClockRollback(t *testing.T) {
 		}
 	})
 }
+
+func TestSetPasscodeRejectsWhitespaceAndInvisibleOnly(t *testing.T) {
+	ctx := t.Context()
+	for _, tc := range []struct {
+		name string
+		code string
+	}{
+		{"spaces and tabs", " \t \t"},
+		{"invisible Cf", "\u200b\u200c\u200b\u200c"},
+		{"hangul and braille fillers", "\u115f\u1160\u3164\u2800"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := start(t, empty())
+			refused(t, w.SetPasscode(ctx, settings.PasscodeDraft{New: tc.code}), "new", settings.ProblemWeak)
+		})
+	}
+}
