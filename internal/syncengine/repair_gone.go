@@ -895,5 +895,9 @@ func repairPostMerge(mergedDS *store.Dataset, localDS, serverDS store.Dataset, l
 	if err != nil {
 		return nil, nil, err
 	}
-	return slices.Concat(turnedRepairs, groupRepairs, goneRepairs, gaveWay, workedOut, loanRepairs, saidRepairs, billRepairs, moneyBackRepairs, goalRepairs, runRepairs, weekRepairs, forgotten, opened), slices.Concat(TurnedBackIn(news), PartedIn(news), turned, way.twice, twice, statements), nil
+	baseRepairs, err := repairBaseCurrency(mergedDS, localDS, serverDS)
+	if err != nil {
+		return nil, nil, err
+	}
+	return slices.Concat(turnedRepairs, groupRepairs, goneRepairs, gaveWay, workedOut, loanRepairs, saidRepairs, billRepairs, moneyBackRepairs, goalRepairs, runRepairs, weekRepairs, forgotten, opened, baseRepairs), slices.Concat(TurnedBackIn(news), PartedIn(news), turned, way.twice, twice, statements), nil
 }

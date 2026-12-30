@@ -156,6 +156,13 @@ func ReconcileBatches(localPending []store.RecordChange, localHasSnapshot bool, 
 		collidingSet[k] = struct{}{}
 	}
 
+	if baseCurrencyConflict(localPending, toApply) {
+		collidingSet[RecordKey{Table: "settings", ID: "app"}] = struct{}{}
+		res.HasConflict = true
+		res.CollidingKeys = sortedRecordKeys(collidingSet)
+		return res
+	}
+
 	var gaveWay map[RecordKey]*store.RecordChange
 	toApply, gaveWay = settleWorkedOut(localPending, toApply, collidingSet)
 	res.RewritePending = gaveWay
