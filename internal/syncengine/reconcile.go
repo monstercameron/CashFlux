@@ -385,8 +385,9 @@ func mergeDatasetsWithChangesAt(localJSON, serverJSON []byte, localPending []sto
 
 		plan.work.note(&mergedDS)
 		mergedDS.Settings.TwoDecimals = units
-		addRates(&mergedDS.Settings, serverDS.Settings)
-		addRates(&mergedDS.Settings, localDS.Settings)
+		baseSettings := settingsBefore(localPending)
+		addRates(&mergedDS.Settings, serverDS.Settings, baseSettings)
+		addRates(&mergedDS.Settings, localDS.Settings, baseSettings)
 		if err := keepLists(&mergedDS, localPending, plan.adjLocal, plan.adjServer, plan.adjustedLists, plan.takenBack, prefer); err != nil {
 			return nil, summary, nil, err
 		}
@@ -436,7 +437,7 @@ func mergeDatasetsWithChangesAt(localJSON, serverJSON []byte, localPending []sto
 	}
 	mergedDS := mergeTypedDatasetsFull(base, overlay)
 	mergedDS.Settings.TwoDecimals = units
-	addRates(&mergedDS.Settings, base.Settings)
+	addRates(&mergedDS.Settings, base.Settings, nil)
 	if err := keepLists(&mergedDS, nil, localDS, serverDS, nil, nil, prefer); err != nil {
 		return nil, summary, nil, err
 	}
@@ -478,7 +479,7 @@ func mergeDatasetsWithChangesAt(localJSON, serverJSON []byte, localPending []sto
 		}
 		snapPlan.work.note(&mergedDS)
 		mergedDS.Settings.TwoDecimals = units
-		addRates(&mergedDS.Settings, base.Settings)
+		addRates(&mergedDS.Settings, base.Settings, nil)
 		if err := keepLists(&mergedDS, nil, snapPlan.adjLocal, snapPlan.adjServer, snapPlan.adjustedLists, nil, prefer); err != nil {
 			return nil, summary, nil, err
 		}
@@ -506,6 +507,19 @@ func mergeDatasetsWithChangesAt(localJSON, serverJSON []byte, localPending []sto
 		return nil, summary, nil, fmt.Errorf("syncengine: export validated merge: %w", err)
 	}
 	return out, summary, nil, nil
+}
+
+func settingsBefore(localPending []store.RecordChange) *store.Settings {
+	for _, c := range store.CoalesceChanges(localPending) {
+		if c.Table != "settings" || c.ID != "app" || len(c.Before) == 0 {
+			continue
+		}
+		var s store.Settings
+		if json.Unmarshal(c.Before, &s) == nil {
+			return &s
+		}
+	}
+	return nil
 }
 
 func copyStringMap(in map[string]string) map[string]string {

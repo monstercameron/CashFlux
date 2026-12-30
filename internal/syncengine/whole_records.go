@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -568,12 +569,35 @@ func unionOfKeys[K comparable, V any](a, b map[K]V) map[K]bool {
 	return out
 }
 
-func addRates(settings *store.Settings, other store.Settings) {
+func addRates(settings *store.Settings, other store.Settings, before *store.Settings) {
 	settings.PastRates = joinedPast(settings.PastRates, other.PastRates)
 	if settings.BaseCurrency != other.BaseCurrency {
 		return
 	}
-	settings.FXRates = joined(other.FXRates, settings.FXRates)
+	var removed map[string]bool
+	if before != nil && before.BaseCurrency == settings.BaseCurrency && len(before.FXRates) > 0 {
+		removed = make(map[string]bool)
+		for code := range before.FXRates {
+			if _, kept := settings.FXRates[code]; !kept {
+				removed[code] = true
+			}
+		}
+	}
+	for code, rate := range other.FXRates {
+		if _, exists := settings.FXRates[code]; exists || removed[code] {
+			continue
+		}
+		if settings.FXRates == nil {
+			settings.FXRates = make(map[string]money.Rate)
+		}
+		settings.FXRates[code] = rate
+		if updatedAt, ok := other.FXUpdatedAt[code]; ok && !updatedAt.IsZero() {
+			if settings.FXUpdatedAt == nil {
+				settings.FXUpdatedAt = make(map[string]time.Time)
+			}
+			settings.FXUpdatedAt[code] = updatedAt
+		}
+	}
 	settings.UnreadRates = joined(other.UnreadRates, settings.UnreadRates)
 	maps.DeleteFunc(settings.UnreadRates, func(code string, _ json.RawMessage) bool {
 		_, known := settings.FXRates[code]
