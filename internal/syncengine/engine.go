@@ -18,11 +18,21 @@ import (
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/backoff"
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/cancelwatch"
 	"github.com/monstercameron/CashFlux/internal/conflictcheckpoint"
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/ledger"
+	"github.com/monstercameron/CashFlux/internal/reconcile"
+	"github.com/monstercameron/CashFlux/internal/repay"
 	"github.com/monstercameron/CashFlux/internal/rpcprotocol"
+	"github.com/monstercameron/CashFlux/internal/smoothing"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/syncstate"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
 // Sentinel errors returned by platform adapters so the engine can classify
@@ -1264,6 +1274,13 @@ func (e *Engine) repairAfterReceiveLocked(applied []store.RecordChange, units cu
 		}
 		repaired = append(repaired, goalCh...)
 	}
+	if changesTouchSetAside(applied) || len(repaired) > 0 {
+		setAsideCh, err := repairSetAsideGoals(&ds, e.cfg.Now())
+		if err != nil {
+			return nil, err
+		}
+		repaired = append(repaired, setAsideCh...)
+	}
 	forgotten, err := forgetGivenWay(&ds, did, theyDid, waits, theirPaidList(ds, own, others))
 	if err != nil {
 		return nil, err
@@ -1284,6 +1301,158 @@ func (e *Engine) repairAfterReceiveLocked(applied []store.RecordChange, units cu
 		return nil, fmt.Errorf("apply post-receive repairs: %w", err)
 	}
 	return repaired, nil
+}
+
+func changesTouchSetAside(changes []store.RecordChange) bool {
+	return slices.ContainsFunc(changes, func(c store.RecordChange) bool {
+		switch c.Table {
+		case transactionTable, accountTable, recurringTable, linkTable, goalTable, kernel.Values.Table(), kernel.Cancellations.Table():
+			return true
+		}
+		return false
+	})
+}
+
+// repairSetAsideGoals keeps debt-following set-aside goals in step with the merged debt balance,
+// archive state, and settled due dates after concurrent changes arrive from another device.
+func repairSetAsideGoals(ds *store.Dataset, now time.Time) ([]store.RecordChange, error) {
+	if !slices.ContainsFunc(ds.Goals, smoothing.IsSmoothingGoal) {
+		return nil, nil
+	}
+	marked := cancelwatch.Mark(ds.Recurring, ds.SubscriptionCancellations)
+	hasDebtBill := slices.ContainsFunc(ds.Goals, func(g domain.Goal) bool {
+		id := smoothing.SmoothingRecurringID(g)
+		if id == "" {
+			return false
+		}
+		j := slices.IndexFunc(marked, func(item domain.Recurring) bool { return item.ID == id })
+		return j >= 0 && marked[j].RemovedOn.IsZero() && marked[j].Smooths() && marked[j].PaysAccountID != ""
+	})
+	if !hasDebtBill {
+		return nil, nil
+	}
+	asOf := now
+	if maxAt := maxAuditEntryTime(ds.AuditEntries); maxAt.After(asOf) {
+		asOf = maxAt
+	}
+	home, err := setAsideHousehold(ds, marked, asOf)
+	if err != nil {
+		return nil, err
+	}
+	pausedForever := time.Date(dateutil.LastYear, 12, 31, 0, 0, 0, 0, time.UTC)
+	var out []store.RecordChange
+	for i, goal := range ds.Goals {
+		if !smoothing.IsSmoothingGoal(goal) {
+			continue
+		}
+		id := smoothing.SmoothingRecurringID(goal)
+		j := slices.IndexFunc(marked, func(item domain.Recurring) bool { return item.ID == id })
+		if j < 0 {
+			continue
+		}
+		item := marked[j]
+		if !item.RemovedOn.IsZero() || !item.Smooths() || item.PaysAccountID == "" {
+			continue
+		}
+		updated, paidOff, err := syncSetAsideGoalState(ds, home, item, goal)
+		if err != nil {
+			return nil, err
+		}
+		if item.Paused || !item.CancelledOn.IsZero() || paidOff {
+			updated.PausedUntil = pausedForever
+		} else if updated.PausedUntil.Equal(pausedForever) {
+			updated.PausedUntil = time.Time{}
+		}
+		change, err := changeOf(goalTable, goal.ID, goal, updated)
+		if err != nil {
+			return nil, err
+		}
+		if string(change.Before) == string(change.After) {
+			continue
+		}
+		ds.Goals[i] = updated
+		out = append(out, change)
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	touched := recordTimes(ds.AuditEntries)
+	return addRepairEntries(ds, sortedChanges(out), func(k RecordKey) time.Time { return touched[k] })
+}
+
+func setAsideHousehold(ds *store.Dataset, marked []domain.Recurring, now time.Time) (repay.Household, error) {
+	today := dateutil.CalendarDayUTC(now)
+	items := slices.DeleteFunc(slices.Clone(marked), func(item domain.Recurring) bool { return !item.RemovedOn.IsZero() })
+	active := slices.DeleteFunc(slices.Clone(ds.Accounts), func(a domain.Account) bool { return a.Archived })
+	byID := make(map[string]domain.Transaction, len(ds.Transactions))
+	rows := map[string][]domain.Transaction{}
+	for _, row := range ds.Transactions {
+		byID[row.ID] = row
+		rows[row.AccountID] = append(rows[row.AccountID], row)
+	}
+	dates, err := kernelread.DueDatesOf(ds.KV[bills.PaidKey], ds.TxnLinks, func(key string) (bool, error) {
+		_, booked := ds.KV[key]
+		return booked, nil
+	}, func(id string) (domain.Transaction, bool, error) {
+		row, there := byID[id]
+		return row, there, nil
+	})
+	if err != nil {
+		return repay.Household{}, err
+	}
+	balances, err := ledger.BalancesThrough(ds.Accounts, ds.Transactions, today)
+	if err != nil {
+		return repay.Household{}, err
+	}
+	rates := kernelread.Rates(ds.Settings)
+	accounts, lent := repay.WithBills(active, items, rates)
+	return repay.Household{
+		Accounts: accounts,
+		Lent:     lent,
+		Items:    items,
+		Rates:    rates,
+		Refunds:  repay.Refunds(ds.TxnLinks),
+		Rows:     func(accountID string) []domain.Transaction { return rows[accountID] },
+		Stated: func(account domain.Account) (int64, bool) {
+			bal, ok := balances[account.ID]
+			if !ok {
+				return 0, false
+			}
+			return reconcile.Stated(bal.Amount, reconcile.ConventionFor(account)), true
+		},
+		Today:   today,
+		Now:     now,
+		Dealt:   dates.Settled,
+		DealtOn: func(billID string, due time.Time) (time.Time, error) { return dates.SettledOn(billID, due, now) },
+	}, nil
+}
+
+func syncSetAsideGoalState(ds *store.Dataset, home repay.Household, item domain.Recurring, goal domain.Goal) (domain.Goal, bool, error) {
+	next := kernelread.ByDay(item)
+	paidOff := false
+	if !next.NextDue.IsZero() {
+		if txnclassify.PaysArchived(item, ds.Accounts) {
+			paidOff = true
+		} else {
+			settled := func(billID string, due time.Time) (bool, error) {
+				over, err := home.NothingLeft(billID, due)
+				if err != nil || over {
+					paidOff = over
+					return false, err
+				}
+				return home.Settled(billID, due)
+			}
+			advanced, err := kernelread.Next(next, settled)
+			if err != nil {
+				return goal, false, err
+			}
+			if !advanced.NextDue.IsZero() {
+				next = advanced
+			}
+		}
+	}
+	goal.TargetDate = next.DayOf(next.NextDue)
+	return goal, paidOff, nil
 }
 
 func (e *Engine) tellPaidTwice(found []PaidTwice) {
