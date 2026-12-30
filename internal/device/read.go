@@ -280,7 +280,8 @@ func readBackup(text []byte) (incoming, error) {
 			return incoming{}, err
 		}
 		book := registry.Workspaces[i]
-		book.Name = plainname.Clean(book.Name)
+		book.Name = sanitizeBookName(book.Name)
+		book.Color = sanitizeBookColor(book.Color)
 		out.books = append(out.books, incomingBook{Workspace: book, ds: ds})
 	}
 	out.Kind, out.Made, out.openID = settings.IncomingBackup, madeOn(out.books), registry.ActiveID
@@ -331,13 +332,10 @@ func readBook(text []byte) (incoming, error) {
 	if ds, err = fromOutside(withLook(ds, backup.Appearance{Prefs: file.Bundle[prefsKey]})); err != nil {
 		return incoming{}, err
 	}
-	name := strings.TrimSpace(plainname.Clean(file.Name))
-	if name == "" {
-		name = "Workspace"
-	}
+	name := sanitizeBookName(file.Name)
 	return incoming{
 		Incoming: settings.Incoming{Kind: settings.IncomingWorkspace},
-		books:    []incomingBook{{Workspace: workspace.Workspace{ID: newID(), Name: name, Color: file.Color}, ds: ds}},
+		books:    []incomingBook{{Workspace: workspace.Workspace{ID: newID(), Name: name, Color: sanitizeBookColor(file.Color)}, ds: ds}},
 	}, nil
 }
 

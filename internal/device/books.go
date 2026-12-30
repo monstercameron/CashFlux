@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/monstercameron/CashFlux/internal/contrast"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/plainname"
@@ -109,15 +110,40 @@ func (d *Device) leave(bookID string, ds store.Dataset, values map[string]string
 	return d.options.KeepUnsent(bookID, changes, whole, values)
 }
 
+// sanitizeBookName cleans a workspace name coming from a file, falling back to "Workspace" when empty
+// or invisible and capping it at mostOfName runes.
+func sanitizeBookName(name string) string {
+	name = strings.TrimSpace(plainname.Clean(name))
+	if !kernel.Seen(name) {
+		return "Workspace"
+	}
+	if runes := []rune(name); len(runes) > mostOfName {
+		return strings.TrimSpace(string(runes[:mostOfName]))
+	}
+	return name
+}
+
+// sanitizeBookColor keeps only valid "#rgb"/"#rrggbb" hex colours from an imported file.
+func sanitizeBookColor(color string) string {
+	color = strings.TrimSpace(color)
+	if !strings.HasPrefix(color, "#") {
+		return ""
+	}
+	if _, _, _, err := contrast.ParseHex(color); err != nil {
+		return ""
+	}
+	return color
+}
+
 // free returns name, or name with a number when another workspace has it.
 func free(books workspace.Registry, name string) string {
-	name = strings.TrimSpace(name)
+	name = sanitizeBookName(name)
 	for n := 2; ; n++ {
 		try := name
 		if n > 2 {
 			try = name + " " + strconv.Itoa(n-1)
 		}
-		if try != "" && !taken(books, "", try) {
+		if !taken(books, "", try) {
 			return try
 		}
 	}

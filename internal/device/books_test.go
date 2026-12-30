@@ -272,3 +272,60 @@ func TestABlankWorkspaceDoesNotOpen(t *testing.T) {
 		}
 	}
 }
+
+func TestReadBackupSanitizesEmptyAndOverlongWorkspaceNames(t *testing.T) {
+	f := home(t)
+	ctx := t.Context()
+	longName := strings.Repeat("W", 10_000)
+	reg := fmt.Sprintf(`{"workspaces":[{"id":"w1","name":"\u200b"},{"id":"w2","name":%q,"color":"url(evil)"}],"activeId":"w1"}`, longName)
+	ds := `{"schemaVersion":3,"accounts":[],"transactions":[]}`
+	env, err := json.Marshal(map[string]any{
+		"schemaVersion":     1,
+		"datasets":          []string{ds, ds},
+		"workspaceRegistry": reg,
+	})
+	ok(t, err)
+
+	in, err := f.Read(ctx, "backup.json", env, "")
+	ok(t, err)
+	if _, err := f.Accept(ctx, in.ID); err != nil {
+		t.Fatal(err)
+	}
+	books := must(t, f.Books)
+	byID := map[string]settings.Book{}
+	for _, b := range books.List {
+		byID[b.ID] = b
+	}
+	if got := byID["w1"].Name; got != "Workspace" {
+		t.Errorf("w1 name = %q, want %q", got, "Workspace")
+	}
+	if got := len([]rune(byID["w2"].Name)); got > 100 {
+		t.Errorf("w2 name rune length = %d, want <= 100", got)
+	}
+	var rawReg struct {
+		Workspaces []struct {
+			ID    string `json:"id"`
+			Color string `json:"color"`
+		} `json:"workspaces"`
+	}
+	ok(t, json.Unmarshal([]byte(f.drawer.values["cashflux:workspaces"]), &rawReg))
+	for _, w := range rawReg.Workspaces {
+		if w.ID == "w2" && w.Color != "" {
+			t.Errorf("w2 invalid color kept: %q", w.Color)
+		}
+	}
+
+	// Single workspace file also caps name length and drops invalid color.
+	bookRaw, err := json.Marshal(map[string]any{
+		"version": 1,
+		"name":    longName,
+		"color":   "not-a-color",
+		"bundle":  map[string]string{"cashflux:dataset": ds},
+	})
+	ok(t, err)
+	in2, err := f.Read(ctx, "ws.json", bookRaw, "")
+	ok(t, err)
+	if len(in2.Added) != 1 || len([]rune(in2.Added[0])) > 100 {
+		t.Errorf("workspace file name = %v, want rune len <= 100", in2.Added)
+	}
+}
