@@ -65,6 +65,7 @@ var syncCopy = i18n.Catalog{
 		"web.settings.sync.signedOut.stays":       "You are signed out in this window only. This device could not delete the sign-in, and the server did not answer. Load the page again, and sign out once more.",
 		"web.settings.sync.signedOut.done":        "Signed out. Your data stays here and on the server.",
 		"web.settings.sync.devices":               "Devices",
+		"web.settings.sync.device.browser":        "This browser",
 		"web.settings.sync.device.this":           "This device",
 		"web.settings.sync.device.last":           "Last seen {at}",
 		"web.settings.sync.device.out":            "{name} has to sign in again",

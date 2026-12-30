@@ -28,7 +28,7 @@ type silentServer struct {
 }
 
 func (s *silentServer) SyncStatus(context.Context) (settings.SyncStatus, error) {
-	return settings.SyncStatus{State: settings.SyncDone, On: !s.off.Load(), Account: "ana", Server: "sync.example", Household: "Home"}, nil
+	return settings.SyncStatus{CanEdit: true, State: settings.SyncDone, On: !s.off.Load(), Account: "ana", Server: "sync.example", Household: "Home"}, nil
 }
 
 func (s *silentServer) StopSync(context.Context) error { return nil }

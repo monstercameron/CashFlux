@@ -28,7 +28,7 @@ func TestConflictDrawerPreviewDropsExpandAndNewOnOtherDevice(t *testing.T) {
 
 	t.Run("shows first three dropped commands and expands the rest plus New on the other device", func(t *testing.T) {
 		s, _ := open(t, "/settings?view=cloud", func(f *fake) {
-			f.setStatus(&settings.SyncStatus{Today: today, State: settings.SyncConflict})
+			f.setStatus(&settings.SyncStatus{CanEdit: true, Today: today, State: settings.SyncConflict})
 			f.conflict = &settings.Conflict{
 				ID: "c-preview",
 				Differences: []settings.Difference{
@@ -70,7 +70,7 @@ func TestConflictDrawerPreviewDropsExpandAndNewOnOtherDevice(t *testing.T) {
 
 	t.Run("says keeps everything when Combine both drops nothing", func(t *testing.T) {
 		s, _ := open(t, "/settings?view=cloud", func(f *fake) {
-			f.setStatus(&settings.SyncStatus{Today: today, State: settings.SyncConflict})
+			f.setStatus(&settings.SyncStatus{CanEdit: true, Today: today, State: settings.SyncConflict})
 			f.conflict = &settings.Conflict{
 				ID:          "c-clean",
 				Differences: []settings.Difference{{Record: "budget", Name: "Groceries"}},
@@ -177,7 +177,7 @@ func TestSyncSettledAndLosingDeviceMessages(t *testing.T) {
 func TestM2CombineBlockedHidesCombineButtonAndExplainsWhy(t *testing.T) {
 	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
 	s, _ := open(t, "/settings?view=cloud", func(f *fake) {
-		f.setStatus(&settings.SyncStatus{Today: today, State: settings.SyncConflict})
+		f.setStatus(&settings.SyncStatus{CanEdit: true, Today: today, State: settings.SyncConflict})
 		f.conflict = &settings.Conflict{
 			ID:             "c-blocked",
 			CombineBlocked: true,
@@ -197,7 +197,7 @@ func TestM2CombineBlockedHidesCombineButtonAndExplainsWhy(t *testing.T) {
 func TestM4ConflictDrawerUpdatesCalmlyOnRefresh(t *testing.T) {
 	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
 	f := &fake{API: page.WholeExample()}
-	f.setStatus(&settings.SyncStatus{Today: today, State: settings.SyncConflict})
+	f.setStatus(&settings.SyncStatus{CanEdit: true, Today: today, State: settings.SyncConflict})
 	f.conflict = &settings.Conflict{
 		ID:           "c-1",
 		Differences:  []settings.Difference{{Record: "transaction", Name: "Rent"}},
@@ -236,7 +236,7 @@ func TestM4ConflictDrawerUpdatesCalmlyOnRefresh(t *testing.T) {
 func TestS5DrawerWordingImportedPostedBillsAndUnnamed(t *testing.T) {
 	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
 	s, _ := open(t, "/settings?view=cloud", func(f *fake) {
-		f.setStatus(&settings.SyncStatus{Today: today, State: settings.SyncConflict})
+		f.setStatus(&settings.SyncStatus{CanEdit: true, Today: today, State: settings.SyncConflict})
 		f.conflict = &settings.Conflict{
 			ID:          "c-s5",
 			Differences: []settings.Difference{{Record: "transaction", Name: "Shop 1"}},
@@ -272,7 +272,7 @@ func TestConflictDrawerPreviewDropsAccessibility(t *testing.T) {
 
 	t.Run("no empty preview heading when Combine both drops nothing", func(t *testing.T) {
 		s, _ := open(t, "/settings?view=cloud", func(f *fake) {
-			f.setStatus(&settings.SyncStatus{Today: today, State: settings.SyncConflict})
+			f.setStatus(&settings.SyncStatus{CanEdit: true, Today: today, State: settings.SyncConflict})
 			f.conflict = &settings.Conflict{
 				ID:          "c-no-drops",
 				Differences: []settings.Difference{{Record: "budget", Name: "Groceries"}},
@@ -292,7 +292,7 @@ func TestConflictDrawerPreviewDropsAccessibility(t *testing.T) {
 
 	t.Run("expand toggle keeps focus and updates aria-expanded in place", func(t *testing.T) {
 		s, _ := open(t, "/settings?view=cloud", func(f *fake) {
-			f.setStatus(&settings.SyncStatus{Today: today, State: settings.SyncConflict})
+			f.setStatus(&settings.SyncStatus{CanEdit: true, Today: today, State: settings.SyncConflict})
 			f.conflict = &settings.Conflict{
 				ID:          "c-many-drops",
 				Differences: []settings.Difference{{Record: "transaction", Name: "Shop"}},
@@ -341,7 +341,7 @@ func TestABillThatTwoDevicesPaidIsNamed(t *testing.T) {
 	} {
 		t.Run(string(what), func(t *testing.T) {
 			s, _ := open(t, "/settings?view=cloud", func(f *fake) {
-				f.setStatus(&settings.SyncStatus{Today: today, State: settings.SyncDone, Last: today,
+				f.setStatus(&settings.SyncStatus{CanEdit: true, Today: today, State: settings.SyncDone, Last: today,
 					PaidTwice: []settings.PaidTwice{{Name: "Rent", Due: due, What: what}, {Name: "Power", Due: due.AddDate(0, 0, -5), What: what}}})
 			})
 			s.WaitFor("what became of the payments", has(s, want.says))
@@ -374,7 +374,7 @@ func TestTransfersOfTwoDevicesAreNamed(t *testing.T) {
 	} {
 		t.Run(string(what), func(t *testing.T) {
 			s, _ := open(t, "/settings?view=cloud", func(f *fake) {
-				f.setStatus(&settings.SyncStatus{Today: today, State: settings.SyncDone, Last: today, PaidTwice: []settings.PaidTwice{
+				f.setStatus(&settings.SyncStatus{CanEdit: true, Today: today, State: settings.SyncDone, Last: today, PaidTwice: []settings.PaidTwice{
 					{Name: "Checking", Due: day, What: what, Amount: money.New(25_00, "USD")},
 					{Name: "Wages", Due: day.AddDate(0, 0, -5), What: what, Amount: money.New(1_234_56, "USD")},
 				}})
@@ -402,7 +402,7 @@ func TestTransfersOfTwoDevicesAreNamed(t *testing.T) {
 func TestAStatementThatIsOpenAgainIsNamed(t *testing.T) {
 	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
 	s, _ := open(t, "/settings?view=cloud", func(f *fake) {
-		f.setStatus(&settings.SyncStatus{Today: today, State: settings.SyncDone, Last: today, PaidTwice: []settings.PaidTwice{
+		f.setStatus(&settings.SyncStatus{CanEdit: true, Today: today, State: settings.SyncDone, Last: today, PaidTwice: []settings.PaidTwice{
 			{Name: "Checking", Due: today.AddDate(0, 0, -1), What: settings.TwiceStatement},
 		}})
 	})
@@ -420,7 +420,7 @@ func TestAStatementThatIsOpenAgainIsNamed(t *testing.T) {
 func TestAnAccountThatWentBackIsNamed(t *testing.T) {
 	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
 	s, _ := open(t, "/settings?view=cloud", func(f *fake) {
-		f.setStatus(&settings.SyncStatus{Today: today, State: settings.SyncDone, Last: today, PaidTwice: []settings.PaidTwice{
+		f.setStatus(&settings.SyncStatus{CanEdit: true, Today: today, State: settings.SyncDone, Last: today, PaidTwice: []settings.PaidTwice{
 			{Name: "Holidays", What: settings.TwiceAccount},
 			{Name: "Checking", Due: today, What: settings.TwiceStatement},
 		}})
@@ -439,7 +439,7 @@ func TestAnAccountThatWentBackIsNamed(t *testing.T) {
 func TestACategoryThatWentBackIsNamed(t *testing.T) {
 	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
 	s, _ := open(t, "/settings?view=cloud", func(f *fake) {
-		f.setStatus(&settings.SyncStatus{Today: today, State: settings.SyncDone, Last: today, PaidTwice: []settings.PaidTwice{{Name: "Trips", What: settings.TwiceCategory}}})
+		f.setStatus(&settings.SyncStatus{CanEdit: true, Today: today, State: settings.SyncDone, Last: today, PaidTwice: []settings.PaidTwice{{Name: "Trips", What: settings.TwiceCategory}}})
 	})
 	s.WaitFor("what became of the category", has(s, "so that everything fits together again: Trips."))
 	if links := s.QueryAll(`a[href="/categories"]`); len(links) != 1 {
@@ -454,7 +454,7 @@ func TestACategoryThatWentBackIsNamed(t *testing.T) {
 func TestADroppedTransferIsNamedWithItsAmount(t *testing.T) {
 	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
 	s, _ := open(t, "/settings?view=cloud", func(f *fake) {
-		f.setStatus(&settings.SyncStatus{Today: today, State: settings.SyncConflict})
+		f.setStatus(&settings.SyncStatus{CanEdit: true, Today: today, State: settings.SyncConflict})
 		f.conflict = &settings.Conflict{ID: "c-transfer", CombineDrops: []settings.DroppedChange{
 			{Kind: "transfer", Name: "Savings", Amount: money.New(300_00, "USD"), Day: time.Date(2026, time.December, 12, 0, 0, 0, 0, time.UTC)},
 		}}
@@ -471,7 +471,7 @@ func TestADroppedTransferIsNamedWithItsAmount(t *testing.T) {
 func TestADroppedFileNamesItsPayments(t *testing.T) {
 	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
 	s, _ := open(t, "/settings?view=cloud", func(f *fake) {
-		f.setStatus(&settings.SyncStatus{Today: today, State: settings.SyncConflict})
+		f.setStatus(&settings.SyncStatus{CanEdit: true, Today: today, State: settings.SyncConflict})
 		f.conflict = &settings.Conflict{ID: "c-file", CombineDrops: []settings.DroppedChange{
 			{Kind: "imported", Name: "bank.csv"},
 			{Kind: "payment", Name: "Tea shop", Amount: money.New(-11_00, "USD"), Day: time.Date(2026, time.December, 12, 0, 0, 0, 0, time.UTC)},
@@ -489,7 +489,7 @@ func TestADroppedFileNamesItsPayments(t *testing.T) {
 func TestAConversationThatGoesIsNamed(t *testing.T) {
 	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
 	s, _ := open(t, "/settings?view=cloud", func(f *fake) {
-		f.setStatus(&settings.SyncStatus{Today: today, State: settings.SyncConflict})
+		f.setStatus(&settings.SyncStatus{CanEdit: true, Today: today, State: settings.SyncConflict})
 		f.conflict = &settings.Conflict{ID: "c-talk", CombineDrops: []settings.DroppedChange{{Kind: "conversation", Name: "Food in March"}, {Kind: "layout"}}}
 	})
 	s.Find("button", "Choose").Click()
@@ -514,7 +514,7 @@ func inSpanish(t *testing.T) context.Context {
 // Combine both drops changes that were about several payments. All of them are named, the first few by name.
 func TestADroppedChangeToSeveralPaymentsNamesThem(t *testing.T) {
 	s, _ := open(t, "/settings?view=cloud", func(f *fake) {
-		f.setStatus(&settings.SyncStatus{Today: time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC), State: settings.SyncConflict})
+		f.setStatus(&settings.SyncStatus{CanEdit: true, Today: time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC), State: settings.SyncConflict})
 		f.conflict = &settings.Conflict{ID: "c", CombineDrops: []settings.DroppedChange{
 			{Kind: "updated", Name: "Market", Count: 2, Payments: []string{"Market", "Bakery"}},
 			{Kind: "deleted", Name: "Market", Count: 5, Payments: []string{"Market", "Bakery", "Cinema", "Florist", "Museum"}},
@@ -542,7 +542,7 @@ func TestTheQuestionSaysThatABackupWasPutBack(t *testing.T) {
 	} {
 		for _, blocked := range []bool{false, true} {
 			s, _ := open(t, "/settings?view=cloud", func(f *fake) {
-				f.setStatus(&settings.SyncStatus{Today: day, State: settings.SyncConflict})
+				f.setStatus(&settings.SyncStatus{CanEdit: true, Today: day, State: settings.SyncConflict})
 				f.conflict = &settings.Conflict{ID: "c", Restored: r, CombineBlocked: blocked}
 			})
 			s.Find("button", "Choose").Click()

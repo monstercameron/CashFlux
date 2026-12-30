@@ -5,9 +5,6 @@ package settings
 import (
 	"context"
 	"slices"
-	"strconv"
-	"strings"
-	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/a11y"
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -42,13 +39,16 @@ func stateWord(state settings.SyncState) string {
 
 func (p *page) cloud(ctx context.Context) h.Node {
 	data := design.Read(ctx, p.area.SyncStatus)
-	top := section{opening: func(t *rx.Track) *design.Opening {
-		now, ok := data.Get(t)
-		if !ok {
-			return nil
-		}
-		return p.syncOpening(ctx, now)
-	}}
+	top := section{
+		viewOnly: func(t *rx.Track) bool { now, ok := data.Get(t); return ok && !now.CanEdit },
+		opening: func(t *rx.Track) *design.Opening {
+			now, ok := data.Get(t)
+			if !ok {
+				return nil
+			}
+			return p.syncOpening(ctx, now)
+		},
+	}
 	return h.Fragment(
 		p.belowTitle(func(ctx context.Context) h.Node {
 			return top.draw(ctx, design.Load(ctx, design.LoadOpts[settings.SyncStatus]{Data: data, Lines: 4, View: p.syncParts}))
@@ -61,18 +61,29 @@ func (p *page) cloud(ctx context.Context) h.Node {
 			return title(cloud)
 		}, func(ctx context.Context, id string, close func()) h.Node {
 			now := design.Field(data, func(s settings.SyncStatus) settings.SyncStatus { return s })
+			canEdit := func(t *rx.Track) bool { return now(t).CanEdit }
 			switch id {
 			case connectDrawer:
-				return p.codeFirst(now, func() {}, func(ctx context.Context) h.Node { return p.connect(ctx, now, close, data.Reload) })
+				return h.IfElse(canEdit,
+					func(ctx context.Context) h.Node {
+						return p.codeFirst(now, func() {}, func(ctx context.Context) h.Node { return p.connect(ctx, now, close, data.Reload) })
+					},
+					func(ctx context.Context) h.Node { return viewOnlyDrawer(ctx, close) })
 			case conflictDrawer:
-				return p.conflict(ctx, close)
+				return h.IfElse(canEdit,
+					func(ctx context.Context) h.Node { return p.conflict(ctx, close) },
+					func(ctx context.Context) h.Node { return viewOnlyDrawer(ctx, close) })
 			case codeDrawer:
 				return ask(ctx, p, question[codeDraft]{
 					text: []kit.Text{kit.Msg("web.settings.sync.unlock.text")}, fields: codeField, save: kit.Msg("web.settings.sync.locked.do"), slow: kit.Msg("web.editor.slow.sync"), close: close,
 					do: func(ctx context.Context, d codeDraft) error { return p.area.Unlock(ctx, d.Passcode) },
 				})
 			case passwordDrawer:
-				return p.codeFirst(now, close, func(ctx context.Context) h.Node { return p.passwordForm(ctx, close) })
+				return h.IfElse(canEdit,
+					func(ctx context.Context) h.Node {
+						return p.codeFirst(now, close, func(ctx context.Context) h.Node { return p.passwordForm(ctx, close) })
+					},
+					func(ctx context.Context) h.Node { return viewOnlyDrawer(ctx, close) })
 			case recoveryDrawer:
 				return p.recovery(ctx, now(rx.Untracked()).Account != "", close)
 			}
@@ -92,41 +103,65 @@ func (p *page) signOut() {
 		case out.Deleted && out.Told:
 			p.say(kit.Msg("web.settings.sync.signedOut.done"), kit.Text{}, nil)
 		case out.Deleted:
-			p.say(kit.Msg("web.settings.sync.signedOut.untold"), kit.Text{}, nil)
+			p.tell(widgets.ToneWarning, kit.Msg("web.settings.sync.signedOut.untold"), kit.Text{}, nil)
 		case out.Told:
-			p.say(kit.Msg("web.settings.sync.signedOut.kept"), kit.Text{}, nil)
+			p.tell(widgets.ToneWarning, kit.Msg("web.settings.sync.signedOut.kept"), kit.Text{}, nil)
 		default: // whoever opens the app next would be signed in, so this stays until somebody closes it
 			p.app.Toasts.Show(widgets.Toast{ID: "failed", Tone: widgets.ToneDanger, Text: kit.Msg("web.settings.sync.signedOut.stays"), Duration: -1})
 		}
 	})
 }
 
-// syncOpening is the one state that sync is in, in words, with the one thing to do about it.
-func (p *page) syncOpening(ctx context.Context, now settings.SyncStatus) *design.Opening {
+// syncAction returns the primary action for the current sync state, or zero when none is offered.
+func (p *page) syncAction(now settings.SyncStatus) widgets.Action {
 	word := stateWord(now.State)
-	key := "web.settings.sync." + word
-	action := widgets.Action{ID: "sync-" + word, Label: kit.Msg(key + ".do")}
+	action := widgets.Action{ID: "sync-" + word, Label: kit.Msg("web.settings.sync." + word + ".do")}
+	syncNow := func() {
+		p.act(kit.Text{}, func(ctx context.Context) error {
+			err := p.area.SyncNow(ctx)
+			if err != nil {
+				p.refresh()
+			}
+			return err
+		}, nil)
+	}
 	switch now.State {
 	case settings.SyncOff, settings.SyncSetup, settings.SyncOther, settings.SyncSignedOut:
-		action.OnClick = p.open(connectDrawer)
+		if now.CanEdit {
+			action.OnClick = p.open(connectDrawer)
+		}
 	case settings.SyncConflict:
-		action.OnClick = p.open(conflictDrawer)
+		if now.CanEdit {
+			action.OnClick = p.open(conflictDrawer)
+		}
 	case settings.SyncLocked, settings.SyncOtherCode:
 		action.OnClick = p.open(codeDrawer)
 	case settings.SyncDone:
 		action.Busy = p.run.IsBusy
-		action.OnClick = func() { p.act(kit.Text{}, p.area.SyncNow, nil) }
+		action.OnClick = syncNow
 	case settings.SyncFailed:
 		if now.Reason == settings.ProblemWorkspaceDeleted {
-			action = widgets.Action{
-				ID: "sync-stop", Label: kit.Msg("web.settings.sync.stop"), Busy: p.run.IsBusy,
-				OnClick: func() { p.act(kit.Msg("web.settings.sync.stopped"), p.area.StopSync, nil) },
+			if now.CanEdit {
+				return widgets.Action{
+					ID: "sync-stop", Label: kit.Msg("web.settings.sync.stop"), Busy: p.run.IsBusy,
+					OnClick: func() { p.act(kit.Msg("web.settings.sync.stopped"), p.area.StopSync, nil) },
+				}
 			}
 		} else {
 			action.Busy = p.run.IsBusy
-			action.OnClick = func() { p.act(kit.Text{}, p.area.SyncNow, nil) }
+			action.OnClick = syncNow
 		}
 	}
+	if action.OnClick == nil {
+		return widgets.Action{}
+	}
+	return action
+}
+
+// syncOpening is the one state that sync is in, in words, with the one thing to do about it.
+func (p *page) syncOpening(ctx context.Context, now settings.SyncStatus) *design.Opening {
+	key := "web.settings.sync." + stateWord(now.State)
+	action := p.syncAction(now)
 	if now.State.Waits() {
 		text := design.Say(key)
 		if now.State == settings.SyncFailed {
@@ -182,7 +217,7 @@ func (p *page) protection(out *design.Opening, now settings.SyncStatus) {
 	case now.Protection == settings.ProtectionWaits:
 	case now.ShortPasscode:
 		out.Links = append(out.Links, widgets.Action{ID: "longer-passcode", Label: kit.Msg("web.settings.sync.short.do"), Href: at(vault, passcodeDrawer)})
-	default:
+	case now.CanEdit:
 		out.Links = append(out.Links, widgets.Action{ID: "own-passcode", Label: kit.Msg("web.settings.sync.short.own"), Busy: p.run.IsBusy, OnClick: func() {
 			p.act(kit.Msg("web.settings.lock.saved"), p.area.Reprotect, nil)
 		}})
@@ -202,14 +237,17 @@ func (p *page) syncParts(_ context.Context, now rx.Getter[settings.SyncStatus]) 
 	return h.IfElse(func(t *rx.Track) bool { return now(t).Account != "" }, func(ctx context.Context) h.Node {
 		return h.Fragment(
 			design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.sync.account"), Title: kit.Msg("web.settings.sync.account"), Rows: func(t *rx.Track) []design.Row {
+				all := now(t)
 				signOut := p.signOut
-				if now(t).NewCode {
+				if all.NewCode {
 					signOut = p.open(recoveryDrawer) // signing out would lose it
 				}
-				return []design.Row{{ID: "account", Title: now(t).Account, Detail: now(t).Server, Actions: []widgets.Action{
-					button("change-password", "web.settings.sync.password", p.open(passwordDrawer)),
-					button("sign-out", "web.settings.sync.signOut", signOut),
-				}}}
+				var actions []widgets.Action
+				if all.CanEdit {
+					actions = append(actions, button("change-password", "web.settings.sync.password", p.open(passwordDrawer)))
+				}
+				actions = append(actions, button("sign-out", "web.settings.sync.signOut", signOut))
+				return []design.Row{{ID: "account", Title: all.Account, Detail: all.Server, Actions: actions}}
 			}}),
 			h.If(func(t *rx.Track) bool { return len(now(t).Devices) > 0 }, func(ctx context.Context) h.Node {
 				return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.sync.devices"), Title: kit.Msg("web.settings.sync.devices"), Rows: func(t *rx.Track) []design.Row {
@@ -222,7 +260,7 @@ func (p *page) syncParts(_ context.Context, now rx.Getter[settings.SyncStatus]) 
 			}),
 			howItWorks(ctx),
 			// There is nothing to stop before the first sync.
-			h.If(func(t *rx.Track) bool { return now(t).On }, func(ctx context.Context) h.Node { return p.syncEnd(ctx, now) }),
+			h.If(func(t *rx.Track) bool { return now(t).On && now(t).CanEdit }, func(ctx context.Context) h.Node { return p.syncEnd(ctx, now) }),
 		)
 	}, func(ctx context.Context) h.Node {
 		return howItWorks(ctx, "web.settings.sync.cloud")
@@ -280,16 +318,27 @@ func (p *page) deleteCopy(ctx context.Context, household string) {
 	})
 }
 
+func deviceName(ctx context.Context, name string) string {
+	if name == "This browser" {
+		return i18n.T(ctx, "web.settings.sync.device.browser")
+	}
+	return name
+}
+
 func (p *page) deviceRow(ctx context.Context, device settings.SyncDevice, now settings.SyncStatus) design.Row {
-	row := design.Row{ID: device.ID, Title: device.Name, Detail: i18n.T(ctx, "web.settings.sync.device.last", i18n.Str("at", design.Moment(ctx, device.Last, now.Today)))}
+	name := deviceName(ctx, device.Name)
+	row := design.Row{ID: device.ID, Title: name, Detail: i18n.T(ctx, "web.settings.sync.device.last", i18n.Str("at", design.Moment(ctx, device.Last, now.Today)))}
 	if device.This {
 		row.Reading = i18n.T(ctx, "web.settings.sync.device.this")
 		return row
 	}
+	if !now.CanEdit {
+		return row
+	}
 	row.Actions = []widgets.Action{button("sign-out-"+device.ID, "web.settings.sync.signOut", func() {
-		p.act(kit.Msg("web.settings.sync.device.out", design.Named("name", device.Name)), func(ctx context.Context) error { return p.area.SignOutDevice(ctx, device.ID) }, nil)
+		p.act(kit.Msg("web.settings.sync.device.out", design.Named("name", name)), func(ctx context.Context) error { return p.area.SignOutDevice(ctx, device.ID) }, nil)
 	})}
-	row.ActionLabels = []kit.Text{actionOf(ctx, row.Actions[0].Label, device.Name)}
+	row.ActionLabels = []kit.Text{actionOf(ctx, row.Actions[0].Label, name)}
 	return row
 }
 
@@ -342,7 +391,7 @@ func (p *page) conflict(ctx context.Context, close func()) h.Node {
 				if blocked {
 					return design.Record(ctx, design.RecordOpts{
 						Answer: func(t *rx.Track) []design.Sentence {
-							return append(restoredSentence(now(t).Restored), design.Say("web.settings.sync.combine.blocked"))
+							return append(restoredSentence(ctx, now(t).Restored), design.Say("web.settings.sync.combine.blocked"))
 						},
 						Actions:  []widgets.Action{end(settings.ResolveServer, kit.Ghost), end(settings.ResolveHere, kit.Ghost)},
 						Sections: []design.Section{diffSection},
@@ -350,7 +399,7 @@ func (p *page) conflict(ctx context.Context, close func()) h.Node {
 				}
 				return design.Record(ctx, design.RecordOpts{
 					Answer: func(t *rx.Track) []design.Sentence {
-						out := append(restoredSentence(now(t).Restored), design.Say("web.settings.sync.conflict.text"))
+						out := append(restoredSentence(ctx, now(t).Restored), design.Say("web.settings.sync.conflict.text"))
 						if len(now(t).CombineDrops) == 0 {
 							out = append(out, design.Say("web.settings.sync.combine.keepsAll"))
 						} else {
@@ -372,220 +421,4 @@ func (p *page) conflict(ctx context.Context, close func()) h.Node {
 			})
 		},
 	})
-}
-
-const maxPreviewDrops = 3
-
-func combineDropsView(ctx context.Context, now rx.Getter[settings.Conflict], expanded *rx.Signal[bool]) h.Node {
-	return h.If(func(t *rx.Track) bool { return len(now(t).CombineDrops) > 0 }, func(ctx context.Context) h.Node {
-		fewer := kit.Msg("web.settings.sync.combine.fewer").Getter(ctx)
-		return h.Fragment(
-			design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.sync.combine.preview.title"), Plain: true, Rows: func(t *rx.Track) []design.Row {
-				return combineDropsRows(ctx, now(t).CombineDrops, expanded.Get(t))
-			}}),
-			h.If(func(t *rx.Track) bool { return len(now(t).CombineDrops) > maxPreviewDrops }, func(ctx context.Context) h.Node {
-				return kit.Button(ctx, kit.ButtonOpts{
-					Common: kit.Common{
-						ID: "sync-drops-toggle",
-						Attrs: []h.Item{h.BindAttr("aria-expanded", func(t *rx.Track) string {
-							return strconv.FormatBool(expanded.Get(t))
-						})},
-					},
-					Label: kit.Fn(func(t *rx.Track) string {
-						if expanded.Get(t) {
-							return fewer(t)
-						}
-						return message(ctx, "sync.differs.more", len(now(t).CombineDrops)-maxPreviewDrops)
-					}),
-					Variant: kit.Ghost,
-					OnClick: func() { expanded.Set(!expanded.Peek()) },
-				})
-			}),
-		)
-	})
-}
-
-func combineDropsRows(ctx context.Context, drops []settings.DroppedChange, expanded bool) []design.Row {
-	limit := len(drops)
-	if !expanded && limit > maxPreviewDrops {
-		limit = maxPreviewDrops
-	}
-	rows := make([]design.Row, 0, limit)
-	for i := range limit {
-		dc := drops[i]
-		rows = append(rows, design.Row{
-			ID:    dc.Kind + "/" + dc.Name + "/" + strconv.Itoa(i),
-			Title: droppedChangeText(ctx, dc),
-		})
-	}
-	return rows
-}
-
-func droppedChangeText(ctx context.Context, dc settings.DroppedChange) string {
-	if genericDiffKinds[dc.Kind] {
-		return i18n.T(ctx, "web.settings.sync.differs.kind."+dc.Kind)
-	}
-	if dc.Kind == "transfer" || dc.Kind == "payment" {
-		return i18n.T(ctx, "web.settings.sync.drop."+dc.Kind, i18n.Str("amount", design.AmountText(dc.Amount)), design.Named("name", dc.Name),
-			i18n.Str("day", design.DayAlone(ctx, dc.Day, time.Time{})))
-	}
-	if dc.Kind == "bulk" && dc.Count > 0 {
-		return message(ctx, "sync.drop.bulk", dc.Count)
-	}
-	if dc.Kind == "posted-bills" && dc.Name != "" {
-		if dc.Count > 1 {
-			return i18n.T(ctx, "web.settings.sync.drop.posted-bills", design.Named("name", dc.Name), design.Count("count", dc.Count-1))
-		}
-		return i18n.T(ctx, "web.settings.sync.drop.posted-bill", design.Named("name", dc.Name))
-	}
-	if len(dc.Payments) > 1 {
-		return message(ctx, "sync.drop.payments."+dc.Kind, dc.Count, design.Named("names", shortList(ctx, dc.Payments)))
-	}
-	switch dc.Kind {
-	case "paid", "moved", "added", "updated", "deleted", "undone", "redone", "kept-account", "imported", "conversation":
-		if dc.Name != "" {
-			return i18n.T(ctx, "web.settings.sync.drop."+dc.Kind, design.Named("name", dc.Name))
-		}
-	}
-	if dc.Name != "" {
-		return dc.Name
-	}
-	return i18n.T(ctx, "web.settings.sync.drop.unnamed")
-}
-
-func droppedListText(ctx context.Context, drops []settings.DroppedChange) string {
-	parts := make([]string, len(drops))
-	for i := range drops {
-		parts[i] = droppedChangeText(ctx, drops[i])
-	}
-	return shortList(ctx, parts)
-}
-
-// shortList names the first few of a list and counts the others.
-func shortList(ctx context.Context, all []string) string {
-	limit := min(len(all), maxPreviewDrops)
-	shown := strings.Join(all[:limit], ", ")
-	if len(all) > limit {
-		return i18n.T(ctx, "web.settings.sync.list.andMore", i18n.Str("shown", shown), design.Count("count", len(all)-limit))
-	}
-	return shown
-}
-
-// twiceLink leads to the page on which a person can look at what the sync did, if there is one.
-func twiceLink(what settings.Twice) widgets.Action {
-	switch what {
-	case settings.TwiceSpare, settings.TwiceRun:
-		return widgets.Action{ID: "sync-transfers", Label: kit.Msg("web.settings.sync.transfers"), Href: "/transactions"}
-	case settings.TwiceBoth:
-		return widgets.Action{ID: "sync-duplicates", Label: kit.Msg("web.settings.sync.duplicates"), Href: "/duplicates"}
-	case settings.TwiceStatement, settings.TwiceAccount, settings.TwiceParted:
-		return widgets.Action{ID: "sync-accounts", Label: kit.Msg("web.settings.sync.accounts"), Href: "/accounts"}
-	case settings.TwiceCategory:
-		return widgets.Action{ID: "sync-categories", Label: kit.Msg("web.settings.sync.categories"), Href: "/categories"}
-	}
-	return widgets.Action{}
-}
-
-// paidTwiceText names the bills that were paid on two devices and of which this became. It is empty without any.
-func paidTwiceText(ctx context.Context, now settings.SyncStatus, what settings.Twice) string {
-	var out []string
-	for _, bill := range now.PaidTwice {
-		if bill.What == what && (what == settings.TwiceSpare || what == settings.TwiceRun) {
-			out = append(out, i18n.T(ctx, "web.settings.sync.twice.move", i18n.Str("amount", design.AmountText(bill.Amount)),
-				design.Named("name", bill.Name), i18n.Str("day", design.DayAlone(ctx, bill.Due, now.Today))))
-		} else if bill.What == what && bill.Due.IsZero() {
-			out = append(out, bill.Name)
-		} else if bill.What == what {
-			out = append(out, i18n.T(ctx, "web.settings.sync.twice.bill", design.Named("name", bill.Name), i18n.Str("day", design.DayAlone(ctx, bill.Due, now.Today))))
-		}
-	}
-	return shortList(ctx, out)
-}
-
-func settledSentence(ctx context.Context, s settings.SyncSettled) design.Sentence {
-	if len(s.Dropped) == 0 {
-		if s.Kept > 0 {
-			return design.SayCount("web.settings.sync.settled.kept", s.Kept)
-		}
-		return design.Say("web.settings.sync.settled.keptAll")
-	}
-	return design.SayCount("web.settings.sync.settled.dropped", s.Kept,
-		design.Word("dropped", droppedListText(ctx, s.Dropped)),
-	)
-}
-
-// restoredSentence says on which device a backup was put back, when, and when it was made. It is empty when none was.
-func restoredSentence(r settings.Restored) []design.Sentence {
-	if r.At.IsZero() {
-		return nil
-	}
-	key, words := "web.settings.sync.restored.other", []design.Part{design.Word("at", design.DaySaid(r.At, design.DayFull))}
-	switch {
-	case r.Here:
-		key = "web.settings.sync.restored.here"
-	case r.Device != "":
-		key, words = "web.settings.sync.restored.named", append(words, design.Word("device", r.Device))
-	}
-	if !r.Made.IsZero() {
-		key, words = key+".made", append(words, design.Word("made", design.DaySaid(r.Made, design.DayFull)))
-	}
-	return []design.Sentence{design.Say(key, words...)}
-}
-
-func replacedSentence(ctx context.Context, count int, names []settings.DroppedChange) design.Sentence {
-	if len(names) > 0 {
-		return design.Say("web.settings.sync.replaced.named", design.Word("dropped", droppedListText(ctx, names)))
-	}
-	return design.SayCount("web.settings.sync.replaced", count)
-}
-
-var genericDiffKinds = map[string]bool{
-	"setting":     true,
-	"saved-views": true,
-	"templates":   true,
-	"suggestions": true,
-	"prefs":       true,
-	"appearance":  true,
-	"layout":      true,
-	"alerts":      true,
-	"bills":       true,
-	"planning":    true,
-	"imports":     true,
-	"history":     true,
-	"other":       true,
-}
-
-func differenceRows(ctx context.Context, all settings.Conflict) []design.Row {
-	var rows []design.Row
-	for i, d := range all.Differences {
-		title := d.Name
-		if genericDiffKinds[d.Record] {
-			title = i18n.T(ctx, "web.settings.sync.differs.kind."+d.Record)
-		}
-		row := design.Row{ID: d.Record + "/" + d.Name + "/" + strconv.Itoa(i), Title: title, Detail: i18n.T(ctx, "web.settings.sync.differs.both")}
-		switch {
-		case d.NewThere:
-			row.Detail = i18n.T(ctx, "web.settings.sync.differs.newThere")
-		case d.NewHere:
-			row.Detail = i18n.T(ctx, "web.settings.sync.differs.newHere")
-		case d.GoneHere:
-			row.Detail = i18n.T(ctx, "web.settings.sync.differs.goneHere")
-		case d.GoneThere:
-			row.Detail = i18n.T(ctx, "web.settings.sync.differs.goneThere")
-		case d.Here != nil && d.There != nil:
-			row.Detail = i18n.T(ctx, "web.settings.sync.differs.amounts", i18n.Str("here", design.AmountText(*d.Here)), i18n.Str("there", design.AmountText(*d.There)))
-		}
-		rows = append(rows, row)
-	}
-	if len(rows) == 0 && all.More == 0 {
-		rows = append(rows, design.Row{
-			ID:     "other",
-			Title:  i18n.T(ctx, "web.settings.sync.differs.kind.other"),
-			Detail: i18n.T(ctx, "web.settings.sync.differs.both"),
-		})
-	}
-	if all.More > 0 {
-		rows = append(rows, design.Row{ID: "more", Title: message(ctx, "sync.differs.more", all.More)})
-	}
-	return rows
 }

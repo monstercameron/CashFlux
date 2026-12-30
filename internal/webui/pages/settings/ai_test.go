@@ -24,7 +24,7 @@ type oldKey struct {
 func (o *oldKey) Service(context.Context) (settings.Service, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	return settings.Service{OldWebKey: !o.gone}, nil
+	return settings.Service{OldWebKey: !o.gone, CanEdit: true}, nil
 }
 
 func (o *oldKey) RemoveOldWebKey(context.Context) error {

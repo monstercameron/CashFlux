@@ -88,7 +88,7 @@ func named(ctx context.Context, code string) string { return design.CurrencyName
 
 func (p *page) rates(ctx context.Context, now rx.Getter[settings.Currencies]) h.Node {
 	return h.Fragment(
-		p.assumed(ctx),
+		p.assumed(ctx, func(t *rx.Track) bool { return now(t).CanEdit }),
 		design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.base"), Rows: func(t *rx.Track) []design.Row {
 			row := design.Row{ID: baseDrawer, Title: i18n.T(ctx, "web.settings.base"), Detail: named(ctx, now(t).Base)}
 			if now(t).CanEdit {
@@ -189,9 +189,10 @@ func rateSays(code, base string, effect settings.RateEffect) []design.Sentence {
 	return out
 }
 
-// then makes the page read again after a form saved something.
+// then makes the page read again when a command made no kernel commit (such as preview fakes or
+// device-only updates). Real kernel writes already refresh once via design.Commits.Committed.
 func (p *page) then(receipt kernel.Receipt, err error) (kernel.Receipt, error) {
-	if err == nil {
+	if err == nil && !receipt.Changed() {
 		p.refresh()
 	}
 	return receipt, err

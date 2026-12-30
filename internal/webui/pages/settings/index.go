@@ -46,13 +46,13 @@ func (p *page) answer(ctx context.Context, now settings.Page) []design.Sentence 
 	return []design.Sentence{design.Say("web.settings.answer."+where, day)}
 }
 
-// attention leaves out what leads to a section that is not there.
-func attention(now settings.Page, gone absent) []design.Attention {
+// attention leaves out what leads to a section that is not there, and omits the sync banner on the sync view itself.
+func attention(now settings.Page, gone absent, view string) []design.Attention {
 	out := make([]design.Attention, 0, len(now.Alerts))
 	// Whoever may not change the rates is not asked to.
 	lookAt := widgets.Action{ID: "see-rates", Label: kit.Msg("web.settings.alert.rates.look"), Href: at(currencies, "")}
 	for _, alert := range now.Alerts {
-		if gone[cloud] && alert.Kind == settings.AboutSync || gone[files] && alert.Kind == settings.AboutBackup {
+		if (gone[cloud] || view == cloud) && alert.Kind == settings.AboutSync || gone[files] && alert.Kind == settings.AboutBackup {
 			continue
 		}
 		entry := design.Attention{ID: string(alert.Kind), Tone: design.Watch}

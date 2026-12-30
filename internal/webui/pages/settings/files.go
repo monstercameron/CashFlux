@@ -71,7 +71,7 @@ func (p *page) files(ctx context.Context) h.Node {
 			case id == restoreDrawer:
 				return p.restore(ctx, close)
 			case id == checkDrawer:
-				return p.checks(ctx, close)
+				return p.checks(ctx, now.CanEdit, close)
 			}
 			return design.Gone(ctx, close)
 		}),
@@ -190,11 +190,11 @@ func (p *page) lastingRow(ctx context.Context, now settings.Permission, offline 
 			got, err = p.area.AskLasting(ctx)
 			return err
 		}, func() {
-			said := about + ".no"
+			tone, said := widgets.ToneWarning, about+".no"
 			if got == settings.PermissionOn {
-				said = about + ".yes"
+				tone, said = widgets.ToneSuccess, about+".yes"
 			}
-			p.say(kit.Msg(said), kit.Text{}, nil)
+			p.tell(tone, kit.Msg(said), kit.Text{}, nil)
 		})
 	})}
 	return row
@@ -304,7 +304,11 @@ func (p *page) backup(ctx context.Context, now settings.Safety, close func()) h.
 			if taken && len(file.Left) > 0 {
 				done = kit.Lit(message(ctx, "backup.missing", len(file.Left), design.Named("names", strings.Join(file.Left, i18n.T(ctx, "web.settings.sep")))))
 			}
-			p.say(done, kit.Text{}, nil)
+			tone := widgets.ToneSuccess
+			if !taken {
+				tone = widgets.ToneInfo
+			}
+			p.tell(tone, done, kit.Text{}, nil)
 			return nil
 		},
 	})
@@ -368,7 +372,7 @@ func sameAs(other string) func(string, func(string) string) kit.Text {
 }
 
 // checks lists what is odd in the records, each with the way to put it right.
-func (p *page) checks(ctx context.Context, close func()) h.Node {
+func (p *page) checks(ctx context.Context, canEdit bool, close func()) h.Node {
 	data, renewing := design.Read(ctx, p.area.Checks), design.NewCommand(ctx)
 	return design.Record(ctx, design.RecordOpts{Sections: []design.Section{{Title: kit.Msg("web.settings.check.found"), Body: func(ctx context.Context) h.Node {
 		return design.Load(ctx, design.LoadOpts[[]settings.Finding]{
@@ -381,7 +385,7 @@ func (p *page) checks(ctx context.Context, close func()) h.Node {
 						row := design.Row{ID: found.ID, Title: found.Name, Href: found.Href, Detail: message(ctx, "check."+string(found.Kind), found.Count)}
 						if found.Wrong != nil {
 							row.Title, row.Detail = wrong.Sentence(ctx, *found.Wrong), ""
-							row.Actions = p.renew(*found.Wrong, renewing)
+							row.Actions = p.renew(*found.Wrong, canEdit, renewing)
 						}
 						if found.Kind.Calm() {
 							row.Title, row.Detail = row.Detail, ""
@@ -399,8 +403,8 @@ func (p *page) checks(ctx context.Context, close func()) h.Node {
 }
 
 // renew offers to put the usual choice in place of a saved one that nobody can read.
-func (p *page) renew(thing settings.Wrong, do *design.Command) []widgets.Action {
-	if thing.Kind != settings.WrongSaved {
+func (p *page) renew(thing settings.Wrong, canEdit bool, do *design.Command) []widgets.Action {
+	if !canEdit || thing.Kind != settings.WrongSaved {
 		return nil
 	}
 	return []widgets.Action{{ID: "renew-" + thing.ID, Label: kit.Msg("web.settings.check.renew"), Variant: kit.Outline, Busy: do.IsBusy, OnClick: func() {

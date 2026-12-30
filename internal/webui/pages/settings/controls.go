@@ -46,11 +46,16 @@ func (p *page) close() {
 	design.CloseDrawer(p.rc)
 }
 
-// say shows a message, with a way back when there is one.
+// say shows a success message, with a way back when there is one.
 func (p *page) say(text, back kit.Text, goBack func()) {
+	p.tell(widgets.ToneSuccess, text, back, goBack)
+}
+
+// tell shows a message with the chosen tone, with a way back when there is one.
+func (p *page) tell(tone widgets.Tone, text, back kit.Text, goBack func()) {
 	p.app.Toasts.Dismiss("failed")
 	p.app.Toasts.Show(widgets.Toast{
-		ID: "outcome", Tone: widgets.ToneSuccess, Text: text, Duration: messageFor, ActionLabel: back, OnAction: goBack,
+		ID: "outcome", Tone: tone, Text: text, Duration: messageFor, ActionLabel: back, OnAction: goBack,
 	})
 }
 
@@ -65,12 +70,12 @@ func (p *page) act(done kit.Text, command func(context.Context) error, then func
 	p.run.Run(design.RunOpts{
 		Do: func(ctx context.Context) (kernel.Receipt, error) { return kernel.Receipt{}, command(ctx) },
 		Then: func(kernel.Receipt) {
+			if then != nil {
+				then()
+			}
 			p.refresh()
 			if !done.Zero() {
 				p.say(done, kit.Text{}, nil)
-			}
-			if then != nil {
-				then()
 			}
 		},
 	})

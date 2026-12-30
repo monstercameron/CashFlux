@@ -135,7 +135,7 @@ func (e *whole) Resolve(ctx context.Context, _ string, _ settings.Resolution) er
 
 func (e *whole) signedOut() error {
 	return e.change(func() error {
-		e.sync = settings.SyncStatus{Today: exampleToday, Household: e.sync.Household, Here: e.sync.Here}
+		e.sync = settings.SyncStatus{Today: exampleToday, CanEdit: true, Household: e.sync.Household, Here: e.sync.Here}
 		e.service.ServerReady, e.safety.Synced = false, false
 		return nil
 	})

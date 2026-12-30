@@ -178,7 +178,7 @@ func comparisonRows(ctx context.Context, c settings.Comparison) []design.Row {
 	if c.Earlier {
 		day := func(name string, at string) i18n.Arg { return i18n.Str(name, at) }
 		rows[0].Facts = []design.Fact{{Tone: design.Bad, Text: i18n.T(ctx, "web.settings.restore.newest",
-			day("after", design.DaySaid(c.NewestAfter, design.DayFull)), day("now", design.DaySaid(c.NewestNow, design.DayFull)))}}
+			day("after", design.DateText(c.NewestAfter, design.DayFull)), day("now", design.DateText(c.NewestNow, design.DayFull)))}}
 	}
 	// Nothing to compare is nothing to read.
 	return slices.DeleteFunc(rows, func(r design.Row) bool {

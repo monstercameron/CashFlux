@@ -26,6 +26,7 @@ func (r *startRecorder) StartSync(_ context.Context, householdID string) error {
 func baseStartStatus() settings.SyncStatus {
 	return settings.SyncStatus{
 		Today:     time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC),
+		CanEdit:   true,
 		State:     settings.SyncSetup,
 		Steps:     []settings.SyncStep{settings.StepServer, settings.StepSignIn, settings.StepStart},
 		Step:      settings.StepStart,
@@ -155,8 +156,8 @@ func (r *stepRecorder) FindServer(_ context.Context, _ string) error {
 func TestConnectStepTransitionFocusesNextForm(t *testing.T) {
 	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
 	steps := []settings.SyncStep{settings.StepServer, settings.StepSignIn, settings.StepStart}
-	step1 := settings.SyncStatus{Today: today, State: settings.SyncOff, Steps: steps, Step: settings.StepServer, SameSite: "https://sync.example"}
-	step2 := settings.SyncStatus{Today: today, State: settings.SyncSetup, Steps: steps, Step: settings.StepSignIn, Server: "https://sync.example"}
+	step1 := settings.SyncStatus{Today: today, CanEdit: true, State: settings.SyncOff, Steps: steps, Step: settings.StepServer, SameSite: "https://sync.example"}
+	step2 := settings.SyncStatus{Today: today, CanEdit: true, State: settings.SyncSetup, Steps: steps, Step: settings.StepSignIn, Server: "https://sync.example"}
 
 	var fRef *fake
 	s, f := open(t, "/settings?view=cloud&open=connect", func(f *fake) {
@@ -201,7 +202,7 @@ func TestSigningOutSaysHowFarItCame(t *testing.T) {
 		{}:                          "This device could not delete the sign-in, and the server did not answer. Load the page again, and sign out once more.",
 	} {
 		s, _ := open(t, "/settings?view=cloud", func(f *fake) {
-			f.status = &settings.SyncStatus{Today: time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC), State: settings.SyncDone, On: true, Account: "ana", Server: "sync.example"}
+			f.status = &settings.SyncStatus{Today: time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC), CanEdit: true, State: settings.SyncDone, On: true, Account: "ana", Server: "sync.example"}
 			f.API = leaving{f.API, exit}
 		})
 		s.Press("button", "Sign out")

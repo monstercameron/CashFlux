@@ -89,7 +89,13 @@ func (p *page) saveFile(make func(context.Context) (settings.File, error)) func(
 				taken, err = p.deliver(ctx, file, false)
 			}
 			return err
-		}, func() { p.say(fileOutcome(taken, "web.settings.file.saved"), kit.Text{}, nil) })
+		}, func() {
+			tone := widgets.ToneSuccess
+			if !taken {
+				tone = widgets.ToneInfo
+			}
+			p.tell(tone, fileOutcome(taken, "web.settings.file.saved"), kit.Text{}, nil)
+		})
 	}
 }
 

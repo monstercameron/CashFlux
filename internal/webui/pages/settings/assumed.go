@@ -24,17 +24,20 @@ const mostExamples = 3
 
 // assumed says that older amounts do not name their currency, and leads to the question. Without any it is not
 // there.
-func (p *page) assumed(ctx context.Context) h.Node {
+func (p *page) assumed(ctx context.Context, canEdit rx.Getter[bool]) h.Node {
 	data := design.Read(ctx, p.area.Assumed)
 	now := func(t *rx.Track) settings.Assumed { all, _ := data.Get(t); return all }
 	return h.If(func(t *rx.Track) bool { return len(now(t).Amounts) > 0 }, func(ctx context.Context) h.Node {
 		return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.assumed.title"), Rows: func(t *rx.Track) []design.Row {
 			all := now(t)
-			return []design.Row{{
+			row := design.Row{
 				ID: assumedDrawer, Title: i18n.T(ctx, "web.settings.assumed.title"), Detail: examples(all, all.Readings[0]),
 				Note: i18n.T(ctx, "web.settings.assumed.note", i18n.Str("currency", named(ctx, all.Currency))), NoteTone: design.Watch,
-				Actions: []widgets.Action{button("assumed-answer", "web.settings.assumed.answer", p.open(assumedDrawer))},
-			}}
+			}
+			if canEdit(t) {
+				row.Actions = []widgets.Action{button("assumed-answer", "web.settings.assumed.answer", p.open(assumedDrawer))}
+			}
+			return []design.Row{row}
 		}})
 	})
 }

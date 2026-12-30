@@ -27,8 +27,10 @@ func (p *page) workspaces(ctx context.Context) h.Node {
 	data := design.Read(ctx, p.area.Books)
 	top := section{main: &widgets.Action{ID: "add", Label: kit.Msg("web.settings.book.add"), OnClick: p.open(design.OpenNew)}}
 	return h.Fragment(
-		h.P(ds.Prose, kit.Msg("web.settings.book.text").Node(ctx)),
-		top.draw(ctx, design.Load(ctx, design.LoadOpts[settings.Books]{Data: data, Lines: 3, View: p.books})),
+		top.draw(ctx, h.Fragment(
+			h.P(ds.Prose, kit.Msg("web.settings.book.text").Node(ctx)),
+			design.Load(ctx, design.LoadOpts[settings.Books]{Data: data, Lines: 3, View: p.books}),
+		)),
 		drawerOf(ctx, p, data, func(id string) kit.Text {
 			if id == design.OpenNew {
 				return kit.Msg("web.settings.book.add")

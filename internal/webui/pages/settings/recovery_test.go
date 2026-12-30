@@ -112,7 +112,7 @@ If you forget the password of this account, choose “I forgot my password” wh
 
 // Whoever has forgotten the password reads first what a new one changes. The new recovery code follows.
 func TestIForgotMyPassword(t *testing.T) {
-	expired := settings.SyncStatus{State: settings.SyncSignedOut, On: true, Account: "ana", Server: "sync.example", Steps: []settings.SyncStep{settings.StepSignIn}, Step: settings.StepSignIn}
+	expired := settings.SyncStatus{CanEdit: true, State: settings.SyncSignedOut, On: true, Account: "ana", Server: "sync.example", Steps: []settings.SyncStep{settings.StepSignIn}, Step: settings.StepSignIn}
 	api := &codeOf{API: page.WholeExample(), now: expired}
 	s, _ := open(t, "/settings?view=cloud&open=connect", func(f *fake) { f.API = api })
 	s.WaitFor("the form to sign in", has(s, "Step 1 of 1: Sign in"))

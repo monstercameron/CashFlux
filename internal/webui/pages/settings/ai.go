@@ -54,6 +54,9 @@ func (p *page) service(ctx context.Context) h.Node {
 		}, nil, func(ctx context.Context, now settings.Service, id string, close func()) h.Node {
 			switch {
 			case id == webDrawer && now.OldWebKey:
+				if !now.CanEdit {
+					return viewOnlyDrawer(ctx, close)
+				}
 				return p.oldWebKey(ctx, close)
 			case !now.CanReach:
 				return design.Gone(ctx, close)
@@ -84,10 +87,13 @@ func (p *page) serviceParts(ctx context.Context, now rx.Getter[settings.Service]
 		h.IfElse(func(t *rx.Track) bool { return now(t).CanReach }, func(ctx context.Context) h.Node { return p.serviceChoices(ctx, now) },
 			func(ctx context.Context) h.Node { return h.P(ds.Prose, kit.Msg("web.settings.ai.notYet").Node(ctx)) }),
 		h.If(func(t *rx.Track) bool { return now(t).OldWebKey }, func(ctx context.Context) h.Node {
-			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.ai.webKey"), Rows: always([]design.Row{{
-				ID: webDrawer, Title: i18n.T(ctx, "web.settings.ai.webKey"), Detail: i18n.T(ctx, "web.settings.ai.webKey.unused"),
-				Actions: []widgets.Action{button("web-key-remove", "web.settings.ai.webKey.remove", p.open(webDrawer))},
-			}})})
+			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.ai.webKey"), Rows: func(t *rx.Track) []design.Row {
+				row := design.Row{ID: webDrawer, Title: i18n.T(ctx, "web.settings.ai.webKey"), Detail: i18n.T(ctx, "web.settings.ai.webKey.unused")}
+				if now(t).CanEdit {
+					row.Actions = []widgets.Action{button("web-key-remove", "web.settings.ai.webKey.remove", p.open(webDrawer))}
+				}
+				return []design.Row{row}
+			}})
 		}),
 	)
 }

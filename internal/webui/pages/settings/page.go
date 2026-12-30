@@ -88,7 +88,7 @@ func PageWith(area settings.API, dev Device) router.PageFunc {
 				}
 				out := &design.Opening{Answer: p.answer(ctx, now)}
 				if gone, asked := missing.Get(t); asked {
-					out.Attention = attention(now, gone)
+					out.Attention = attention(now, gone, rc.Query(t, viewKey))
 				}
 				return out
 			},

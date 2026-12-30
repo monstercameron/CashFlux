@@ -51,7 +51,7 @@ func (p *page) alerts(ctx context.Context) h.Node {
 				return i18n.T(ctx, alertKey(kindOf(id)))
 			})
 		}, func(id string, a, b settings.Alerts) bool {
-			return a.CanEdit == b.CanEdit && (id == agesDrawer || design.Same(a, b))
+			return a.CanEdit == b.CanEdit && (id == agesDrawer && sameAgeKinds(a.Ages, b.Ages) || design.Same(a, b))
 		}, func(ctx context.Context, now settings.Alerts, id string, close func()) h.Node {
 			i := slices.IndexFunc(now.Rules, func(r settings.AlertRule) bool { return r.Kind == kindOf(id) })
 			switch {
@@ -236,23 +236,43 @@ func minutesOf(text string) int {
 	return hours*60 + minutes
 }
 
+func sameAgeKinds(a, b []settings.Age) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].AccountType != b[i].AccountType {
+			return false
+		}
+	}
+	return true
+}
+
 // ages sets for each kind of account when its balance is old.
 func (p *page) ages(ctx context.Context, now rx.Getter[[]settings.Age], close func()) h.Node {
 	return design.Record(ctx, design.RecordOpts{
 		Answer: rx.Const([]design.Sentence{design.Say("web.settings.ages.text")}),
 		Sections: []design.Section{{Title: kit.Msg("web.settings.ages.kinds"), Body: func(ctx context.Context) h.Node {
 			var parts []func(context.Context) h.Node
-			for i, age := range now(rx.Untracked()) {
+			for _, age := range now(rx.Untracked()) {
+				kind := age.AccountType
+				fallback := strconv.Itoa(age.Days)
 				parts = append(parts, func(ctx context.Context) h.Node {
-					value, change := saved(ctx, p, func(t *rx.Track) string { return strconv.Itoa(now(t)[i].Days) }, func(ctx context.Context, want string) (kernel.Receipt, error) {
+					value, change := saved(ctx, p, func(t *rx.Track) string {
+						all := now(t)
+						if j := slices.IndexFunc(all, func(a settings.Age) bool { return a.AccountType == kind }); j >= 0 {
+							return strconv.Itoa(all[j].Days)
+						}
+						return fallback
+					}, func(ctx context.Context, want string) (kernel.Receipt, error) {
 						days, err := strconv.Atoi(want)
 						if err != nil {
 							return kernel.Receipt{}, err
 						}
-						return p.area.SetAge(ctx, age.AccountType, days)
+						return p.area.SetAge(ctx, kind, days)
 					})
 					return kit.Select(ctx, kit.SelectOpts{
-						Common: kit.Common{ID: "age-" + age.AccountType}, Label: kit.Msg("web.settings.kind." + age.AccountType),
+						Common: kit.Common{ID: "age-" + kind}, Label: kit.Msg("web.settings.kind." + kind),
 						Value: value, OnChange: change, Options: ageOptions(ctx, age.Days),
 					})
 				})

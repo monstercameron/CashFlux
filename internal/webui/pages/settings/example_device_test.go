@@ -71,7 +71,7 @@ func (e *whole) onDevice() {
 		{ID: "home", Name: "Home", Open: true, Amounts: settings.Amounts{Accounts: 7, Transactions: 3980}},
 		{ID: "shop", Name: "Lantern Street Pottery and Workshops", Amounts: settings.Amounts{Accounts: 2, Transactions: 132}},
 	}}
-	e.sync = settings.SyncStatus{Today: exampleToday, Household: "Home", Here: here}
+	e.sync = settings.SyncStatus{Today: exampleToday, CanEdit: true, Household: "Home", Here: here}
 	e.lock = settings.LockStatus{On: true, NeedsOld: true, Minutes: 5, CanDeviceUnlock: true}
 	e.signIns = map[string]settings.SavedSignIn{
 		"everyday": {AccountID: "everyday", Account: "Everyday Checking", User: "ana.example", Address: "https://bank.example", HasPassword: true},
