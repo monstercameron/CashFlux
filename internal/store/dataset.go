@@ -199,6 +199,7 @@ func migrate(ds Dataset) (Dataset, error) {
 		return Dataset{}, err
 	}
 	ds, _ = MendMoneyBack(backfillLegacyTransferGroups(ds))
+	ds = migrateLegacyBalanceAdjustments(ds)
 	ds.Categories, _ = categorytree.BreakCycles(ds.Categories)
 	return nameRecurring(mendBudgetStarts(nameCurrencies(ds))), nil
 }
