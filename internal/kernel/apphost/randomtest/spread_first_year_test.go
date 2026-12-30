@@ -73,8 +73,9 @@ func TestSpreadBillFirstYearCatchUp(t *testing.T) {
 		began := in2026(time.September, 5)
 		due := in2026(time.November, 20)
 		amt := money.New(100000, "USD") // $1,000.00 over 3 months = $333.34 + $333.33 + $333.33
-		fund, err := smoothing.FundOf(domain.Recurring{Amount: amt, Cadence: domain.CadenceYearly, SmoothIntoBudgets: true, CreatedAt: began, FirstDue: due, NextDue: due},
-			time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), func(asked money.Money) (int64, error) { return asked.Amount, nil })
+		// Bills are negative expenses; Recurring.Smooths ignores positive (income) items.
+		fund, err := smoothing.FundOf(domain.Recurring{Amount: money.New(-amt.Amount, amt.Currency), Cadence: domain.CadenceYearly, SmoothIntoBudgets: true, CreatedAt: began, FirstDue: due, NextDue: due},
+			time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), func(asked money.Money) (int64, error) { return asked.Abs().Amount, nil })
 		if err != nil {
 			t.Fatal(err)
 		}
