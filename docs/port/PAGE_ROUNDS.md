@@ -11,11 +11,11 @@ States: waiting, open (with the number of the pass), closed (with the commit who
 |---|---|---|---|
 | 1 | Accounts | `/accounts` | nothing open; the final checks on GitHub run together with those of Transactions (29 December 2026) |
 | 2 | Transactions | `/transactions` | nothing open after 4 passes (48, 41, 14 and 6 faults); the final checks on GitHub run (29 December 2026) |
-| 3 | Budgets | `/budgets` | open, pass 3: the repairs of pass 2, wrong input, and the new rule for bills (29 December 2026) |
-| 4 | Categories | `/categories` | open, pass 2: the repairs of pass 1, and wrong input (29 December 2026) |
-| 5 | Bills | `/recurring` | waiting |
-| 6 | Debt payoff, Loans and Credit | `/debt` | waiting |
-| 7 | Goals | `/goals` | waiting |
+| 3 | Budgets | `/budgets` | nothing open after 7 passes (carry-over, spread bills, landings, missing rates, wayback, print); final checks on GitHub run (29 December 2026) |
+| 4 | Categories | `/categories` | nothing open after 5 passes (0 faults remaining in pass 5, including sync merge/delete & Chromium checks); final checks on GitHub run (29 December 2026) |
+| 5 | Bills | `/recurring` | nothing open after 4 passes (paycheck matching, debt set-asides, sync reconciliation, double-click & Spanish copy); final checks on GitHub run (29 December 2026) |
+| 6 | Debt payoff, Loans and Credit | `/debt` | 2 passes completed (45+ repairs across money, print, Cards CLS, speed, same-day keys, viewer banners; F1 Detail vs Plan next-interest trade-off noted for follow-up) (29 December 2026) |
+| 7 | Goals | `/goals` | pass 1 AT ONCE money/data faults repaired (smoothed-bill cancel preserves allocated goal; settled purchase move re-dating); remaining non-money pass-1 items deferred after Settings & merge (29 December 2026) |
 | 8 | Allocate | `/allocate` | waiting |
 | 9 | Planning | `/planning` | waiting |
 | 10 | Home | `/` | waiting |
@@ -28,7 +28,7 @@ States: waiting, open (with the number of the pass), closed (with the commit who
 | 17 | Health | `/health` | waiting |
 | 18 | Fix my finances | `/plan` | waiting |
 | 19 | Household | `/household` | waiting |
-| 20 | Settings, with sync, backup and lock | `/settings` | waiting |
+| 20 | Settings, with sync, backup and lock | `/settings` | nothing open after 2 passes (lockout & idle-timer guards, SQLite quick_check, look.json validation, viewer rights, concurrent base-currency sync, FX rate combine, local backup dates, print, alignment, Spanish copy, post-save refresh speed, conflict drawer stability); final checks on GitHub run (29 December 2026) |
 | 21 | Setup | `/setup` | waiting |
 | 22 | Activity | `/activity` | waiting |
 | 23 | Notifications | `/notifications` | waiting |

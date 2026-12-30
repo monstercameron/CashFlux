@@ -74,6 +74,10 @@ var commands = map[string]func(context.Context, *device.Device, things) error{
 		file, err := d.Backup(ctx, "")
 		return errors.Join(err, d.Handed(ctx, file.ID))
 	},
+	"HandedLocal": func(ctx context.Context, d *device.Device, _ things) error {
+		file, err := d.Backup(ctx, "")
+		return errors.Join(err, d.HandedLocal(ctx, file.ID))
+	},
 	"Accept": func(ctx context.Context, d *device.Device, on things) error {
 		in, err := d.Read(ctx, "backup.json", []byte(on.file), "")
 		_, wrong := d.Accept(ctx, in.ID)

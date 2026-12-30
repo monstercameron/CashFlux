@@ -7,6 +7,8 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Settings: harden app-lock lockout against clock rollbacks and unwritable storage, clamp auto-lock idle timers on backward clock steps, run `PRAGMA quick_check` on SQLite imports, reject hostile `look.json` scale/contrast values and negative `schemaVersion`, enforce view-only rights across Settings device actions and Sync/Checks/Currencies UI, handle concurrent base-currency changes and FX rate deletions cleanly in sync Combine, show backup restore dates in local time, localize Spanish restore contractions and default browser sync labels, fix full-width Settings/Help print layout and topic action alignment, eliminate post-save Currencies stall and conflict-resolve empty-state flash, and speed up 50k-transaction Settings queries.
+- Budgets, Categories, Bills, Debt/Loans/Credit & Goals: complete multi-pass audits and repairs across carry-over release/restart, spread-bill matching and landings, historical bill-version currency checks, multi-device category merge/delete sync, payee-first paycheck matching and debt set-aside goal reconciliation, overdue card dates, print row facts, duplicate-key guards, and preserving allocated set-aside goals when smoothed bills are cancelled.
 - Budgets: when a bill stops, its budget says how much of the money put aside is free again, or how much of what was paid ahead counts as spent.
 - Before a category is moved or merged, the form says which earlier months of a budget change and whether two budgets then count the same spending.
 - Purchases that are entered after the rest of a month went to a goal are named on that month, with both amounts.
