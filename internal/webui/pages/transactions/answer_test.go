@@ -108,9 +108,9 @@ func TestAnswerAlsoWording(t *testing.T) {
 			ans  transactions.Answer
 			want string
 		}{
-			{"overdrawn", transactions.Answer{Case: transactions.OneAccount, Balance: bal(96_00), Overdrawn: true, In: usd(0), Out: usd(10_00)}, "Alps is overdrawn by $96. In this time $0 went in and $10 went out."},
-			{"worth", transactions.Answer{Case: transactions.OneAccount, Balance: bal(299_970_00), Worth: true, In: usd(0), Out: usd(30_00)}, "Alps is worth $299,970. In this time $0 went in and $30 went out."},
-			{"zero debt", transactions.Answer{Case: transactions.OneAccount, Balance: bal(0), Owed: true, In: usd(10_00), Out: usd(10_00)}, "You owe $0 on Alps. In this time $10 went in and $10 went out."},
+			{"overdrawn", transactions.Answer{Case: transactions.OneAccount, Balance: bal(96_00), Overdrawn: true, In: usd(0), Out: usd(10_00)}, "Alps is overdrawn by $96 today. In this time $0 went in and $10 went out."},
+			{"worth", transactions.Answer{Case: transactions.OneAccount, Balance: bal(299_970_00), Worth: true, In: usd(0), Out: usd(30_00)}, "Alps is worth $299,970 today. In this time $0 went in and $30 went out."},
+			{"zero debt", transactions.Answer{Case: transactions.OneAccount, Balance: bal(0), Owed: true, In: usd(10_00), Out: usd(10_00)}, "You owe $0 on Alps today. In this time $10 went in and $10 went out."},
 		}
 		for _, tc := range cases {
 			got := answerText(t, sheet{Page: transactions.Page{Today: today, About: &transactions.About{Kind: transactions.AboutAccount, Name: "Alps"}, Answer: tc.ans}})
@@ -228,7 +228,7 @@ func TestAnswerCountsAndAllReasonsTable(t *testing.T) {
 			name:  "one account ignores left out uncounted but names later",
 			about: acct,
 			ans:   transactions.Answer{Case: transactions.OneAccount, Balance: bal(100_00), In: usd(10_00), Out: usd(20_00), Uncounted: 2, Later: 1, Also: transactions.AlsoLater, AlsoCount: 1},
-			want:  "Checking holds $100. In this time $10 went in and $20 went out. 1 more is dated later and not counted yet.",
+			want:  "Checking holds $100 today. In this time $10 went in and $20 went out. 1 more is dated later and not counted yet.",
 		},
 		{
 			name: "search with uncounted only uses of them",

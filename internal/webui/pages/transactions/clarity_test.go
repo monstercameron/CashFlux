@@ -81,6 +81,14 @@ func TestTransactionsClaritySummaryFlowBarAndNeutralExcluded(t *testing.T) {
 	s.Press("menuitemcheckbox", "Leave out of reports")
 	s.WaitFor("excluded directly from row menu", has(s, "Left out of reports"))
 
+	// Paired transfer row menu clearly labels Delete both sides.
+	xMenus := s.QueryAll(`[data-row="xout"] button[aria-haspopup="menu"]`)
+	if len(xMenus) == 0 {
+		t.Fatal("missing row menu button on paired transfer row")
+	}
+	s.User.Click(xMenus[0])
+	s.WaitFor("paired transfer delete wording", has(s, "Delete both sides"))
+
 	// Grouped view (By category) shows signed color-coded group totals (green income, red spending).
 	g := wide(t, api, "/transactions?by=category")
 	g.WaitFor("grouped category totals", has(g, "Salary", "+$2,000.00", "Groceries"))

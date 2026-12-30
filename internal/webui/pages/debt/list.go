@@ -24,7 +24,11 @@ func (p *plan) list(ctx context.Context, page rx.Getter[debt.Page]) h.Node {
 	language := design.Tongue(ctx)
 	title := kit.Fn(func(t *rx.Track) string {
 		_ = language(t)
-		if now := page(t); now.Trying && now.Plan != nil {
+		now := page(t)
+		if len(now.Planned.Rows) == 0 {
+			return i18n.T(ctx, "web.debt.list.setup")
+		}
+		if now.Trying && now.Plan != nil {
 			return i18n.T(ctx, "web.debt.list.try", i18n.Str("extra", design.AmountText(now.Plan.Chosen.Extra)))
 		}
 		return i18n.T(ctx, "web.debt.list")

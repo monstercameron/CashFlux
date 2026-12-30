@@ -209,6 +209,7 @@ var rowCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.do.right":          "Looks right",
 	"web.transactions.do.unfile":         "Take the category off",
 	"web.transactions.do.delete":         "Delete",
+	"web.transactions.do.deleteTransfer": "Delete both sides",
 	"web.transactions.do.transfer":       "Make it a transfer",
 	"web.transactions.do.payment":        "This was not a transfer",
 	"web.transactions.do.link":           "Link to something",

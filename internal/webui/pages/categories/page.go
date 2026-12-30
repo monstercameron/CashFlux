@@ -173,7 +173,7 @@ func (p *page) opening(ctx context.Context, now categories.Page, missing []categ
 		return nil
 	}
 	if now.Standing.Case != categories.Waiting {
-		link("reports", "/reports")
+		link("reports", pageOf("/reports", "from", now.Since.Format(dayWord), "to", now.Today.Format(dayWord)))
 	}
 	if len(now.Missing) > 0 {
 		out.Attention = append(out.Attention, design.Attention{

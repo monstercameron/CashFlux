@@ -79,7 +79,7 @@ var answerCopy = i18n.Catalog{
 		"web.goals.act.move":     "Move to {day}",
 		"web.goals.act.moved":    "{goal} moved to {day}",
 		"web.goals.act.day":      "Choose a new day",
-		"web.goals.act.right":    "Put it right",
+		"web.goals.act.right":    "Review goals in this account",
 		"web.goals.act.order":    "Change the order",
 		"web.goals.act.change":   "Change goal",
 		"web.goals.act.rate":     "Add rate",

@@ -112,11 +112,21 @@ func (p *ledger) remove(ctx context.Context, refs ...transactions.Ref) {
 	p.queueRefs("remove", design.Plural(ctx, "web.transactions.did.delete", len(refs)), refs, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Remove(ctx, refs) })
 }
 
+func (p *ledger) removeTransfer(ctx context.Context, ref transactions.Ref) {
+	p.queueRefs("remove", i18n.T(ctx, "web.transactions.did.deleteTransfer"), []transactions.Ref{ref}, func(ctx context.Context) (kernel.Receipt, error) {
+		return p.area.Remove(ctx, []transactions.Ref{ref})
+	})
+}
+
 // removeOpen deletes the transaction in the drawer and closes that.
-func (p *ledger) removeOpen(ctx context.Context, ref transactions.Ref) {
+func (p *ledger) removeOpen(ctx context.Context, ref transactions.Ref, pairedTransfer bool) {
+	done := kit.Lit(design.Plural(ctx, "web.transactions.did.delete", 1))
+	if pairedTransfer {
+		done = kit.Msg("web.transactions.did.deleteTransfer")
+	}
 	p.do.Run(design.RunOpts{
 		Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.Remove(ctx, []transactions.Ref{ref}) },
-		Done: kit.Lit(design.Plural(ctx, "web.transactions.did.delete", 1)), Then: func(kernel.Receipt) { p.close() },
+		Done: done, Then: func(kernel.Receipt) { p.close() },
 	})
 }
 

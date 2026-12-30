@@ -64,7 +64,7 @@ var fileCopy = i18n.Catalog{
 		"web.settings.export.json":           "All data (JSON)",
 		"web.settings.export.json.text":      "Complete household export as a single JSON file",
 		"web.settings.export.csv-all":        "All data (CSV)",
-		"web.settings.export.csv-all.text":   "Every table (accounts, transactions, budgets, goals, bills, categories, and more) as CSV files in a ZIP",
+		"web.settings.export.csv-all.text":   "Spreadsheet export: 19 CSV tables (accounts, transactions, budgets, goals, bills, categories, and more) in a ZIP. Use JSON for a full restore.",
 		"web.settings.export.csv":            "Transactions only (CSV)",
 		"web.settings.export.csv.text":       "Transactions list for a spreadsheet (CSV)",
 		"web.settings.export.sqlite":         "SQLite database",

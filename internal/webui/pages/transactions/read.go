@@ -203,7 +203,11 @@ func (p *ledger) rarely(ctx context.Context, d transactions.Details, includeSpli
 		reuse = append(reuse, entry("rename", func() { p.rc.Navigate("/rules?view=names&open=new&text=" + url.QueryEscape(d.BankText)) }))
 	}
 	reuse = append(reuse, leave("todo", "/todo?open=new&transaction="+at))
-	record := []widgets.MenuEntry{leave("history", "/activity?transaction="+at), entry("delete", func() { p.removeOpen(ctx, d.Ref) })}
+	delEntry := entry("delete", func() { p.removeOpen(ctx, d.Ref, false) })
+	if d.OtherSide != nil {
+		delEntry = widgets.MenuEntry{ID: "delete", Label: kit.Msg("web.transactions.do.deleteTransfer"), OnSelect: func() { p.removeOpen(ctx, d.Ref, true) }}
+	}
+	record := []widgets.MenuEntry{leave("history", "/activity?transaction="+at), delEntry}
 	var out []widgets.MenuEntry
 	for _, group := range [][]widgets.MenuEntry{filing, shape, reuse, record} {
 		if len(group) == 0 {

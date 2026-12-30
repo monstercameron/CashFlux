@@ -117,7 +117,7 @@ func YearTaxCSV(s YearTaxSummary, name func(id string) string, amount func(int64
 	}
 	_ = w.Write([]string{"TOTAL", amount(s.TotalIncome), amount(s.TotalExpense), amount(s.NetIncome)})
 	if len(s.Missing) > 0 {
-		_ = w.Write([]string{"Missing: amounts without an exchange rate", strings.Join(s.Missing, "; ")})
+		_ = w.Write([]string{"Missing: amounts without an exchange rate", csvsafe.Guard(strings.Join(s.Missing, "; "))})
 	}
 	w.Flush()
 	return buf.Bytes()
@@ -164,7 +164,7 @@ func AppendMissingRateRow(data []byte, missing []string) []byte {
 		buf.WriteByte('\n')
 	}
 	w := csv.NewWriter(&buf)
-	_ = w.Write([]string{"Missing: amounts without an exchange rate", strings.Join(missing, "; ")})
+	_ = w.Write([]string{"Missing: amounts without an exchange rate", csvsafe.Guard(strings.Join(missing, "; "))})
 	w.Flush()
 	return buf.Bytes()
 }

@@ -271,7 +271,13 @@ func (p *pace) bar(ctx context.Context, s *stage, item rx.Read[PaceBar]) h.Node 
 		return "true"
 	})
 	// Up to the limit it is ink like the others. Only what goes over it is red.
-	within := func(b PaceBar) float64 { return min(b.share(), 1) }
+	// When the effective limit is zero or negative (e.g. a carried deficit), nothing is within allowance.
+	within := func(b PaceBar) float64 {
+		if b.Limit.Amount <= 0 {
+			return 0
+		}
+		return min(b.share(), 1)
+	}
 	clickable := s.choose != nil && !item.Peek().Whole
 	nameClass := h.Group(paceTitle.Sheet())
 	if clickable {

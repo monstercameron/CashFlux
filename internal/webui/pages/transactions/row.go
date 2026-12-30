@@ -334,18 +334,19 @@ func (p *ledger) using(ctx context.Context, use transactions.Suggestion, refs ..
 }
 
 type txnMenuKey struct {
-	catWord     string
-	canSplit    bool
-	canTransfer bool
-	canLeave    bool
-	leftOut     bool
-	canAccept   bool
+	catWord        string
+	canSplit       bool
+	canTransfer    bool
+	canLeave       bool
+	leftOut        bool
+	canAccept      bool
+	pairedTransfer bool
 }
 
 var txnMenuTable = buildTxnMenuTable()
 
 func buildTxnMenuTable() map[txnMenuKey][]widgets.MenuEntry {
-	out := make(map[txnMenuKey][]widgets.MenuEntry, 128)
+	out := make(map[txnMenuKey][]widgets.MenuEntry, 256)
 	entry := func(id string) widgets.MenuEntry {
 		return widgets.MenuEntry{ID: id, Label: kit.Msg("web.transactions.do." + id)}
 	}
@@ -358,29 +359,38 @@ func buildTxnMenuTable() map[txnMenuKey][]widgets.MenuEntry {
 							continue
 						}
 						for _, canAccept := range []bool{false, true} {
-							var entries []widgets.MenuEntry
-							if word != "" {
-								entries = append(entries, entry(word))
+							for _, pairedTransfer := range []bool{false, true} {
+								if pairedTransfer && (canSplit || canTransfer || canLeave) {
+									continue
+								}
+								var entries []widgets.MenuEntry
+								if word != "" {
+									entries = append(entries, entry(word))
+								}
+								entries = append(entries, entry("edit"))
+								if canSplit {
+									entries = append(entries, entry("split"))
+								}
+								if canTransfer {
+									entries = append(entries, entry("transfer"))
+								}
+								if canLeave {
+									entries = append(entries, widgets.MenuEntry{
+										ID:      "leave",
+										Label:   kit.Msg("web.transactions.do.leave"),
+										Checked: rx.Const(leftOut),
+									})
+								}
+								if canAccept {
+									entries = append(entries, entry("right"))
+								}
+								del := entry("delete")
+								if pairedTransfer {
+									del = widgets.MenuEntry{ID: "deleteTransfer", Label: kit.Msg("web.transactions.do.deleteTransfer")}
+								}
+								entries = append(entries, widgets.MenuEntry{Separator: true}, del)
+								out[txnMenuKey{word, canSplit, canTransfer, canLeave, leftOut, canAccept, pairedTransfer}] = entries
 							}
-							entries = append(entries, entry("edit"))
-							if canSplit {
-								entries = append(entries, entry("split"))
-							}
-							if canTransfer {
-								entries = append(entries, entry("transfer"))
-							}
-							if canLeave {
-								entries = append(entries, widgets.MenuEntry{
-									ID:      "leave",
-									Label:   kit.Msg("web.transactions.do.leave"),
-									Checked: rx.Const(leftOut),
-								})
-							}
-							if canAccept {
-								entries = append(entries, entry("right"))
-							}
-							entries = append(entries, widgets.MenuEntry{Separator: true}, entry("delete"))
-							out[txnMenuKey{word, canSplit, canTransfer, canLeave, leftOut, canAccept}] = entries
 						}
 					}
 				}
@@ -405,7 +415,8 @@ func txnRowMenu(row transactions.Row) []widgets.MenuEntry {
 	canSplit := normal && row.CanCategorize
 	canTransfer := normal && row.CanCategorize
 	canLeave := normal
-	return txnMenuTable[txnMenuKey{word, canSplit, canTransfer, canLeave, canLeave && row.LeftOut, row.CanAccept}]
+	pairedTransfer := row.Flow == transactions.Moved && row.Mark != transactions.MarkUnpaired
+	return txnMenuTable[txnMenuKey{word, canSplit, canTransfer, canLeave, canLeave && row.LeftOut, row.CanAccept, pairedTransfer}]
 }
 
 func (p *ledger) chooseRowMenu(ctx context.Context, ref transactions.Ref, leftOut bool, id string) {
@@ -424,5 +435,7 @@ func (p *ledger) chooseRowMenu(ctx context.Context, ref transactions.Ref, leftOu
 		p.accept(ctx, ref)
 	case "delete":
 		p.remove(ctx, ref)
+	case "deleteTransfer":
+		p.removeTransfer(ctx, ref)
 	}
 }
