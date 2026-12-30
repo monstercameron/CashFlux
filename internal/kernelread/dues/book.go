@@ -663,7 +663,9 @@ func (b Book) aheadWith(to time.Time, moves []move) ([]Due, error) {
 	if out, err = b.onTheirDays(out, moves); err != nil {
 		return nil, err
 	}
-	out = append(append(out, incomes...), entered...)
+	out = slices.Grow(out, len(incomes)+len(entered))
+	out = append(out, incomes...)
+	out = append(out, entered...)
 	byDay(out)
 	return out, nil
 }

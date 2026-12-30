@@ -115,11 +115,26 @@ type ViewInput struct {
 
 // periodTxns returns what counts from start to before end, as CountedUntil says.
 func (in ViewInput) periodTxns(start, end time.Time) []domain.Transaction {
+	until := CountedUntil(start, end, in.Period.Now)
+	if f := in.Followed; f != nil && f.spans != nil && sameRows(f.rawTxns, in.Transactions) {
+		key := normalizeSpan(PeriodSpan{Start: start, End: until})
+		if cached, ok := f.spans[key]; ok {
+			return cached
+		}
+		txns, ok := in.PeriodIndex.lookup(start, end)
+		if !ok {
+			txns = in.Transactions
+		}
+		if !ok || !until.Equal(end) {
+			txns = transactionsInPeriod(txns, start, until)
+		}
+		f.spans[key] = txns
+		return txns
+	}
 	txns, ok := in.PeriodIndex.lookup(start, end)
 	if !ok {
 		txns = in.Transactions
 	}
-	until := CountedUntil(start, end, in.Period.Now)
 	if ok && until.Equal(end) {
 		return txns
 	}

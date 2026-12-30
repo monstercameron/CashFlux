@@ -129,6 +129,15 @@ func (b Book) AccountForecast(id string, to time.Time) (Forecast, bool, error) {
 	if err != nil {
 		return out, false, err
 	}
+	n := 0
+	for _, d := range all {
+		if d.AccountID == id {
+			n++
+		}
+	}
+	if n > 0 {
+		out.Events = make([]Due, 0, n)
+	}
 	for _, d := range all {
 		if d.AccountID != id {
 			continue

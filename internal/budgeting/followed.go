@@ -16,12 +16,14 @@ import (
 // is asked about other entries, accounts, bills, rates or another moment.
 type Followed struct {
 	entries  []domain.Transaction
+	rawTxns  []domain.Transaction
 	accounts []domain.Account
 	bills    []domain.Recurring
 	rates    currency.Rates
 	period   ViewPeriod
 	trails   trails
 	paid     map[string]money.Money
+	spans    map[PeriodSpan][]domain.Transaction
 }
 
 // knows reports whether the entries and accounts are those that it keeps something about. The entries it keeps have the owners
@@ -37,11 +39,21 @@ func (in ViewInput) follows() ViewInput {
 		entries = *in.Ledger
 	}
 	period := ViewPeriod{Now: in.Period.Now, WeekStart: in.Period.WeekStart, PayCycleAnchor: in.Period.PayCycleAnchor}
-	if f := in.Followed; f.knows(entries, in.Accounts) && sameRows(f.bills, in.Recurring) &&
+	if f := in.Followed; f.knows(entries, in.Accounts) && sameRows(f.rawTxns, in.Transactions) && sameRows(f.bills, in.Recurring) &&
 		f.period == period && f.rates.Base == in.Rates.Base && fmt.Sprint(f.rates.Rates) == fmt.Sprint(in.Rates.Rates) && len(f.rates.Past) == len(in.Rates.Past) {
 		return in
 	}
-	fresh := Followed{entries, in.Accounts, in.Recurring, in.Rates, period, trails{byKey: map[string]*interestTrail{}}, map[string]money.Money{}}
+	fresh := Followed{
+		entries:  entries,
+		rawTxns:  in.Transactions,
+		accounts: in.Accounts,
+		bills:    in.Recurring,
+		rates:    in.Rates,
+		period:   period,
+		trails:   trails{byKey: map[string]*interestTrail{}},
+		paid:     map[string]money.Money{},
+		spans:    map[PeriodSpan][]domain.Transaction{},
+	}
 	if in.Followed == nil {
 		in.Followed = &fresh
 	} else {
