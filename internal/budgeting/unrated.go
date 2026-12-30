@@ -14,12 +14,19 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// RatedRecurring splits bills into those whose currency converts with rates and those that do not.
-// Budgets and Home both evaluate individual budgets against rated bills only so an unrated bill
-// never hides a budget's standing or pace.
+// RatedRecurring splits bills into those whose currencies (current and historical) convert with
+// rates and those that do not. Budgets and Home both evaluate individual budgets against rated
+// bills only so an unrated bill never hides a budget's standing or pace.
 func RatedRecurring(all []domain.Recurring, rates currency.Rates) (rated, unrated []domain.Recurring) {
 	for _, bill := range all {
-		if _, err := rates.Convert(money.New(1, bill.Amount.Currency), rates.Base); !currency.NoRate(err) {
+		ok := true
+		for _, v := range bill.Versions() {
+			if _, err := rates.Convert(money.New(1, v.Amount.Currency), rates.Base); currency.NoRate(err) {
+				ok = false
+				break
+			}
+		}
+		if ok {
 			rated = append(rated, bill)
 		} else {
 			unrated = append(unrated, bill)
@@ -117,8 +124,10 @@ func (in ViewInput) UnratedBetween(v ViewBudget, from, until time.Time) []string
 	}
 	if len(codes) == 0 && slices.ContainsFunc(errs, currency.NoRate) { // a bill that nobody paid yet
 		for _, bill := range in.Recurring {
-			if bill.Active() && CountsBill(b, bill, in.Accounts, v.Covers) {
-				add(bill.Amount.Currency)
+			if (bill.Active() && CountsBill(b, bill, in.Accounts, v.Covers)) || (bill.EverSpread() && CountsBillEver(b, bill, in.Accounts, v.Covers)) {
+				for _, ver := range bill.Versions() {
+					add(ver.Amount.Currency)
+				}
 			}
 		}
 	}
