@@ -74,11 +74,28 @@ func (in ViewInput) UnratedBetween(v ViewBudget, from, until time.Time) []string
 	if in.Ledger != nil {
 		all = *in.Ledger
 	}
+	_, periodActive := ActiveRange(b, v.Start, v.End)
+	startDay := dateutil.CalendarDayUTC(v.Start)
+	var effDay time.Time
+	if !b.EffectiveFrom.IsZero() {
+		effDay = dateutil.CalendarDayUTC(b.EffectiveFrom)
+	}
 	var unrated NettedLedger
 	for i := range all {
-		if t := &all[i]; !in.Rates.Has(t.Amount.Currency) && dateutil.InRange(t.Date, from, until) && ActiveOn(b, t.Date) {
-			unrated = append(unrated, *t)
+		t := &all[i]
+		if in.Rates.Has(t.Amount.Currency) || !dateutil.InRange(t.Date, from, until) {
+			continue
 		}
+		// Match rollover_view (EndedOn applies to carried prior periods) and viewDays
+		// (an evaluated period starting before EndedOn still counts days through until).
+		if dateutil.CalendarDayUTC(t.Date).Before(startDay) {
+			if !ActiveOn(b, t.Date) {
+				continue
+			}
+		} else if !periodActive || (!effDay.IsZero() && dateutil.CalendarDayUTC(t.Date).Before(effDay)) {
+			continue
+		}
+		unrated = append(unrated, *t)
 	}
 	for _, t := range WithAccountOwners(unrated, in.Accounts) {
 		// An amount that cannot be added up is not a question of rates.

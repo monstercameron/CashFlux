@@ -79,3 +79,45 @@ func TestUnratedNamesOnlyWhatTheBudgetCounts(t *testing.T) {
 		})
 	}
 }
+
+// Deleting a multi-month budget sets EndedOn inside the running period. EvaluateViewBudget still
+// counts the full period up to now so finished months match before deletion, so Unrated must keep
+// naming unrated currencies on or after EndedOn inside that period instead of hiding them.
+func TestUnratedKeepsMissingCurrencyAfterEndedOnInMultiMonthPeriod(t *testing.T) {
+	day := func(y int, m time.Month, d int) time.Time { return time.Date(y, m, d, 0, 0, 0, 0, time.UTC) }
+	yearly := domain.Budget{
+		ID: "b-trips", CategoryID: "trips", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
+		Period: domain.PeriodYearly, Limit: money.New(1000_00, "USD"),
+		EffectiveFrom: day(2026, 1, 1), EndedOn: day(2026, 12, 1),
+	}
+	tx := domain.Transaction{
+		ID: "chalet", AccountID: "joint", CategoryID: "trips", Date: day(2026, 12, 1),
+		Amount: money.New(-90_00, "CHF"),
+	}
+	in := ViewInput{
+		Transactions: []domain.Transaction{tx}, Base: "USD",
+		Rates:      currency.Rates{Base: "USD"},
+		Accounts:   []domain.Account{{ID: "joint", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared}},
+		Categories: []domain.Category{{ID: "trips"}},
+		Period:     ViewPeriod{Anchor: day(2026, 10, 15), Now: day(2026, 12, 10).Add(12 * time.Hour), WeekStart: time.Sunday},
+	}
+	v := EvaluateViewBudget(yearly, in)
+	if v.Valid {
+		t.Fatalf("expected invalid view for unrated CHF transaction, got valid")
+	}
+	if got := in.Unrated(v); !slices.Equal(got, []string{"CHF"}) {
+		t.Errorf("Unrated = %v, want [CHF]", got)
+	}
+
+	// Once a new period starts on or after EndedOn, the budget is inactive and reports no missing rate.
+	nextYear := in
+	nextYear.Period.Anchor = day(2027, 1, 10)
+	nextYear.Period.Now = day(2027, 1, 10).Add(12 * time.Hour)
+	vy := EvaluateViewBudget(yearly, nextYear)
+	if !vy.Valid {
+		t.Fatalf("expected valid inactive view in 2027, got error: %v", vy.Error)
+	}
+	if got := nextYear.Unrated(vy); got != nil {
+		t.Errorf("2027 Unrated = %v, want nil", got)
+	}
+}
