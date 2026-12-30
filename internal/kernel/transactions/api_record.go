@@ -410,8 +410,8 @@ type Change struct {
 	// other direction is not set, except on money back that is linked to a purchase. NoticeSkipped counts both.
 	CategoryID *string
 	// MemberIDs that are empty and not nil stand for everyone.
-	MemberIDs []string
-	AddTags   []string
+	MemberIDs  []string
+	AddTags    []string
 	Cleared    *bool
 	LeftOut    *bool
 	MoneyBack  *bool
