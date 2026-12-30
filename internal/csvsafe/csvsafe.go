@@ -26,7 +26,7 @@ func File(rows [][]string) ([]byte, error) {
 // NeedsGuard reports whether a CSV text cell may be interpreted by spreadsheet
 // applications as a formula: a direct leading trigger (=, +, -, @, tab, CR, LF),
 // leading whitespace, control characters, or UTF-8 BOM before a trigger, or an
-// embedded CR or LF followed (after optional spaces or tabs) by =, +, -, or @.
+// embedded CR or LF followed (after optional whitespace, control chars, or BOM) by =, +, -, or @.
 // A cell that already begins with a single quote is treated as literal text.
 func NeedsGuard(value string) bool {
 	if value == "" || value[0] == '\'' {
@@ -45,7 +45,9 @@ func NeedsGuard(value string) bool {
 			return false
 		}
 		rest = rest[idx+1:]
-		after := strings.TrimLeft(rest, " \t")
+		after := strings.TrimLeftFunc(rest, func(r rune) bool {
+			return r == '\t' || isLeadingIgnore(r)
+		})
 		if after != "" && strings.ContainsRune("=+-@", rune(after[0])) {
 			return true
 		}

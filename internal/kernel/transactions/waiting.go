@@ -111,12 +111,12 @@ func (b *books) tierWithSuggestion(t domain.Transaction) (TierKind, *Suggestion,
 	if t.HasSplits() && (!t.SplitsReconcile() || b.lacksCategory(t)) {
 		return TierBroken, nil, nil
 	}
-	if b.unfiled(t) && !t.Reviewed && t.CountsInReports() {
+	if b.unfiled(t) && !t.Reviewed && t.CountsInReports() && !b.hasRefundLink(t.ID) {
 		unlinked, err := b.unlinked()
 		if err != nil {
 			return "", nil, err
 		}
-		if _, ok := unlinked.Maybe[t.ID]; ok {
+		if other, ok := unlinked.Maybe[t.ID]; ok && !b.hasRefundLink(other.ID) {
 			return TierTransfer, nil, nil
 		}
 	}

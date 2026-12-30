@@ -562,6 +562,33 @@ func TestCanPairRejectsBothEndsOfRefundLink(t *testing.T) {
 	}
 }
 
+func TestReviewDoesNotSuggestRefundLinkedTransfers(t *testing.T) {
+	f, api := household(t)
+	ctx := t.Context()
+	// Uncategorized purchase/refund pair on savings with matching opposite entries on checking.
+	rpBuy := domain.Transaction{ID: "rev-buy", AccountID: "savings", Date: day(15), Amount: usd(-88_00), Payee: "ShopA"}
+	rpRef := domain.Transaction{ID: "rev-ref", AccountID: "savings", Date: day(16), Amount: usd(88_00), Payee: "ShopA"}
+	chkIn := domain.Transaction{ID: "rev-chk-in", AccountID: "checking", Date: day(15), Amount: usd(88_00), Payee: "ShopA"}
+	chkOut := domain.Transaction{ID: "rev-chk-out", AccountID: "checking", Date: day(16), Amount: usd(-88_00), Payee: "ShopA"}
+	link := domain.TxnLink{ID: "lnk-rev-refund", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"rev-buy", "rev-ref"}}
+	kerneltest.Seed(t, f, kernel.Transactions, rpBuy, rpRef, chkIn, chkOut)
+	kerneltest.Seed(t, f, kernel.TxnLinks, link)
+
+	rev, err := api.Review(ctx, transactions.View{Time: transactions.Time{Kind: transactions.AllDays}, Review: transactions.TransfersOnly})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tier := range rev.Tiers {
+		for _, m := range tier.Merchants {
+			for _, ref := range m.Transactions {
+				if ref.ID == "rev-buy" || ref.ID == "rev-ref" || ref.ID == "rev-chk-in" || ref.ID == "rev-chk-out" {
+					t.Errorf("Review(TransfersOnly) suggested %s in tier %s despite refund link", ref.ID, tier.Kind)
+				}
+			}
+		}
+	}
+}
+
 func assertNoRefundCounterparts(t *testing.T, api transactions.API, ids []string) {
 	t.Helper()
 	ctx := t.Context()

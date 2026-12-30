@@ -49,6 +49,9 @@ func TestGuardAndRestore(t *testing.T) {
 		{name: "multiline_crlf_space_plus", in: "note\r\n  +1+1", want: "'note\r\n  +1+1"},
 		{name: "multiline_lf_tab_minus", in: "note\n\t-1+1", want: "'note\n\t-1+1"},
 		{name: "multiline_lf_at", in: "note\n@SUM(A1:A2)", want: "'note\n@SUM(A1:A2)"},
+		{name: "multiline_lf_bom_equals", in: "memo\n\ufeff=1+1", want: "'memo\n\ufeff=1+1"},
+		{name: "multiline_crlf_nbsp_plus", in: "memo\r\n\u00a0+1+1", want: "'memo\r\n\u00a0+1+1"},
+		{name: "multiline_lf_ctrl_minus", in: "memo\n\x00-1+1", want: "'memo\n\x00-1+1"},
 		{name: "plain_multiline", in: "plain\ntext", want: "plain\ntext"},
 		{name: "plain_multiline_tab", in: "plain\n\ttext", want: "plain\n\ttext"},
 		{name: "plain_multiline_trailing_nl", in: "plain\n", want: "plain\n"},
@@ -80,7 +83,7 @@ func TestCell(t *testing.T) {
 	for _, text := range []string{
 		"=1+1", "=4", "+1+1", "-1-1", "-2*3", "-A1", "-1E5", "-", "+$", "-(1)",
 		"@4", "\t4", "\r-4", "\n=1+1", "-4\t=1+1", "'4", `+cmd|' /C calc'!A0`,
-		" =1+1", " -45.25", "\ufeff=1+1", "\x00=1+1", "note\n=1+1", "note\r=1+1", "note\r\n  +1+1", "-45.25\n=1+1", "' =1+1",
+		" =1+1", " -45.25", "\ufeff=1+1", "\x00=1+1", "note\n=1+1", "note\r=1+1", "note\r\n  +1+1", "memo\n\ufeff=1+1", "memo\r\n\u00a0+1+1", "-45.25\n=1+1", "' =1+1",
 	} {
 		if got := Cell(text); got != "'"+text {
 			t.Errorf("Cell(%q) = %q, want it guarded", text, got)
