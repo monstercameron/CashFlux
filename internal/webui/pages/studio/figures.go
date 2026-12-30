@@ -30,6 +30,9 @@ func (p *page) figureList(ctx context.Context) h.Node {
 	all := design.Read(ctx, func(ctx context.Context) (studio.Figures, error) { return p.Made.Figures(ctx, "") })
 	open := rx.NewEqual(map[string]bool{}, func(a, b map[string]bool) bool { return false })
 	folded := func(t *rx.Track, subject studio.Subject, searching bool) bool {
+		if searching {
+			return false
+		}
 		if choice, chosen := open.Get(t)[string(subject)]; chosen {
 			return !choice
 		}
@@ -38,7 +41,7 @@ func (p *page) figureList(ctx context.Context) h.Node {
 		if made.OwnFigures == 0 {
 			first = studio.Money
 		}
-		return subject != first && !searching
+		return subject != first
 	}
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
@@ -52,7 +55,7 @@ func (p *page) figureList(ctx context.Context) h.Node {
 				View: func(ctx context.Context, found rx.Getter[studio.Figures]) h.Node {
 					groups := func(t *rx.Track) []design.Group {
 						search := p.rc.Query(t, design.SearchKey)
-						searching := search != ""
+						searching := strings.TrimSpace(search) != ""
 						var out []design.Group
 						for _, group := range filterFigureGroups(ctx, found(t).Groups, search) {
 							out = append(out, design.Group{

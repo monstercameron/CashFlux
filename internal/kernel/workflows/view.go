@@ -155,8 +155,9 @@ func (v view) failure(w workflow.Workflow, known names) (*Failure, error) {
 func (v view) run(run workflow.Run, tried bool) (Run, error) {
 	out := Run{ID: run.ID, WorkflowID: run.WorkflowID, Day: v.day(run), Matched: run.Matched,
 		Reason: run.Problem, Args: run.ProblemArgs, Failed: troubled(run) && !did(run)}
-	w, _ := v.flow(run.WorkflowID)
+	w, ok := v.flow(run.WorkflowID)
 	out.Name = w.Name
+	out.Deleted = !tried && !ok
 	if run.Event == workflow.TriggerTxnAdded && len(run.CauseIDs) == 1 {
 		txn, ok, err := kernel.Get(v.r, kernel.Transactions, run.CauseIDs[0])
 		if err != nil {

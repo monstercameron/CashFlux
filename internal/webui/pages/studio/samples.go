@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/studio"
 	"github.com/monstercameron/CashFlux/internal/stopgap"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -139,14 +140,22 @@ func (p *page) finished(ctx context.Context, tile studio.Ready) h.Node {
 			shown.Lines = lines
 		}
 	}
+	title, below := shown.Title, readyBelow(ctx, tile.ID)
 	return stacked(ctx,
 		func(ctx context.Context) h.Node { return p.source().still(ctx, shown).panel(ctx, 3) },
 		func(ctx context.Context) h.Node {
 			return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 				func(ctx context.Context) h.Node {
 					return design.Button(ctx, kit.ButtonOpts{
-						Common: kit.Common{ID: "keep", AriaLabel: kit.Msg("web.studio.samples.use.of", design.Named("name", shown.Title))},
-						Label:  kit.Msg("web.studio.samples.use"), Href: newTile(tile.ID).href(), Variant: kit.Secondary,
+						Common: kit.Common{ID: "keep-as-is", Disabled: p.do.IsBusy, AriaLabel: kit.Msg("web.studio.starter.keep.of", design.Named("name", title))},
+						Label:  kit.Msg("web.studio.starter.keep"), Variant: kit.Secondary,
+						OnClick: func() { p.keepStarter(tile.ID, title, below) },
+					})
+				},
+				func(ctx context.Context) h.Node {
+					return design.Button(ctx, kit.ButtonOpts{
+						Common: kit.Common{ID: "keep", AriaLabel: kit.Msg("web.studio.samples.use.of", design.Named("name", title))},
+						Label:  kit.Msg("web.studio.samples.use"), Href: newTile(tile.ID).href(), Variant: kit.Outline,
 					})
 				},
 				func(ctx context.Context) h.Node {
@@ -154,6 +163,44 @@ func (p *page) finished(ctx context.Context, tile studio.Ready) h.Node {
 				},
 			}})
 		})
+}
+
+// applyStarter fills a new starter tile draft with its localized title and caption.
+func applyStarter(draft studio.Draft, title, below string) studio.Draft {
+	if draft.Title == "" && title != "" {
+		draft.Title = title
+	}
+	if below == "" {
+		return draft
+	}
+	if len(draft.Lines) == 1 {
+		lines := slices.Clone(draft.Lines)
+		lines[0].Below = below
+		draft.Lines = lines
+	}
+	if len(draft.Steps) > 0 {
+		steps := slices.Clone(draft.Steps)
+		for i := range steps {
+			if steps[i].Kind == studio.Show && steps[i].Line.Below != "" {
+				steps[i].Line.Below = below
+			}
+		}
+		draft.Steps = steps
+	}
+	return draft
+}
+
+func (p *page) keepStarter(id, title, below string) {
+	p.do.Run(design.RunOpts{
+		Do: func(ctx context.Context) (kernel.Receipt, error) {
+			form, err := p.Made.Form(ctx, studio.Seed{From: id})
+			if err != nil {
+				return kernel.Receipt{}, err
+			}
+			return p.Made.AddTile(ctx, applyStarter(form.Draft, title, below))
+		},
+		Done: kit.Msg("web.studio.saved"),
+	})
 }
 
 // readyBelow returns the localized caption template for a ready figure tile, or "" if none.

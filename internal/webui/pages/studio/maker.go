@@ -18,6 +18,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/pages"
 	"github.com/monstercameron/CashFlux/internal/kernel/studio"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
@@ -34,12 +35,16 @@ func (p *page) maker(ctx context.Context) h.Node {
 	// The settings own the draft and the canvas follows it. Nothing is drawn while there is none.
 	draft := rx.NewEqual(studio.Draft{}, func(a, b studio.Draft) bool { return reflect.DeepEqual(a, b) })
 	empty := rx.New(false)
+	showList := func(t *rx.Track) bool {
+		made, ok := p.tiles.Get(t)
+		return ok && len(made.Tiles) > 0
+	}
 	return design.Workbench(ctx, design.WorkbenchOpts{
 		List:        p.tileNames,
 		Canvas:      func(ctx context.Context) h.Node { return p.canvas(ctx, draft, empty) },
 		Inspector:   func(ctx context.Context) h.Node { return p.inspector(ctx, draft, empty) },
 		CanvasLabel: kit.Msg("web.studio.preview"), InspectorLabel: kit.Msg("web.studio.settings"),
-		Open: rx.Const(true), Back: kit.Msg("web.studio.back"), Close: p.close,
+		Open: rx.Const(true), ShowList: showList, Back: kit.Msg("web.studio.back"), Close: p.close,
 	})
 }
 
@@ -159,23 +164,7 @@ func (p *page) sheet(ctx context.Context, asked address) (sheet, error) {
 	case title != "":
 		form.Draft.Title = i18n.T(ctx, "web.studio.copyOf", i18n.Str("name", title))
 	case asked.from != "" && !slices.Contains(kinds, studio.Kind(asked.from)):
-		form.Draft.Title = readyTitle(ctx, asked.from)
-		if below := readyBelow(ctx, asked.from); below != "" {
-			if len(form.Draft.Lines) == 1 {
-				lines := slices.Clone(form.Draft.Lines)
-				lines[0].Below = below
-				form.Draft.Lines = lines
-			}
-			if len(form.Draft.Steps) > 0 {
-				steps := slices.Clone(form.Draft.Steps)
-				for i := range steps {
-					if steps[i].Kind == studio.Show && steps[i].Line.Below != "" {
-						steps[i].Line.Below = below
-					}
-				}
-				form.Draft.Steps = steps
-			}
-		}
+		form.Draft = applyStarter(form.Draft, readyTitle(ctx, asked.from), readyBelow(ctx, asked.from))
 	}
 	return sheet{Form: form}, nil
 }
@@ -191,9 +180,10 @@ func (p *page) form(ctx context.Context, seed studio.Seed, asked address) (studi
 
 // settings is the form of a tile. The fields are those of its kind.
 func (p *page) settings(ctx context.Context, asked address, form sheet, draft *rx.Signal[studio.Draft]) h.Node {
+	save, closeEditor := p.tileSaveAndClose(asked)
 	editor := design.EditorOpts[studio.Draft]{
-		Title: kit.Msg("web.studio.new"), Initial: form.Draft, Close: p.close, SaveLabel: kit.Msg("web.studio.save"), Saved: kit.Msg("web.studio.saved"),
-		Save: p.Made.AddTile, History: true, Says: p.inWords,
+		Title: kit.Msg("web.studio.new"), Initial: form.Draft, Close: closeEditor, SaveLabel: kit.Msg("web.studio.save"), Saved: kit.Msg("web.studio.saved"),
+		Save: save, History: true, Says: p.inWords,
 		Fields: func(model *validate.TypedForm[studio.Draft]) []widgets.FormField[studio.Draft] {
 			return p.tileFields(ctx, model, form.Form)
 		},
@@ -221,6 +211,42 @@ func (p *page) settings(ctx context.Context, asked address, form sheet, draft *r
 			func(ctx context.Context) h.Node { return p.doubts(ctx, asked.edit) },
 			func(ctx context.Context) h.Node { return design.Editor(ctx, editor) })
 	}})
+}
+
+// tileSaveAndClose returns the save and close handlers for a new tile, returning to the originating
+// custom page when the saved tile stays placed on it.
+func (p *page) tileSaveAndClose(asked address) (func(context.Context, studio.Draft) (kernel.Receipt, error), func()) {
+	if asked.edit != design.OpenNew || asked.place == "" || p.Pages == nil {
+		return p.Made.AddTile, p.close
+	}
+	returnTo := ""
+	save := func(ctx context.Context, d studio.Draft) (kernel.Receipt, error) {
+		receipt, err := p.Made.AddTile(ctx, d)
+		if err == nil && slices.Contains(d.Places, asked.place) {
+			returnTo = p.pageSlugHref(ctx, asked.place, "")
+		}
+		return receipt, err
+	}
+	closeEditor := func() {
+		if returnTo != "" {
+			p.rc.Navigate(returnTo)
+			return
+		}
+		p.close()
+	}
+	return save, closeEditor
+}
+
+func (p *page) pageSlugHref(ctx context.Context, id, suffix string) string {
+	list, err := p.Pages.List(ctx)
+	if err != nil {
+		return ""
+	}
+	i := slices.IndexFunc(list.Pages, func(row pages.Row) bool { return row.ID == id })
+	if i < 0 || list.Pages[i].Slug == "" {
+		return ""
+	}
+	return pageHref(list.Pages[i].Slug) + suffix
 }
 
 // replaces saves a tile over the one with this stamp.

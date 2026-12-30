@@ -83,8 +83,16 @@ func (p *custom) arranger(ctx context.Context) h.Node {
 		Remove: func(id string) {
 			p.step("web.board.removed", func(ctx context.Context, page string) (kernel.Receipt, error) { return p.area.TakeOff(ctx, page, id) })
 		},
-		More: p.changeTile,
+		BuildHref: buildTileHref(p.data.Peek().ID),
+		More:      p.changeTile,
 	})
+}
+
+func buildTileHref(pageID string) string {
+	if pageID == "" {
+		return ""
+	}
+	return "/studio?open=new&on=" + url.QueryEscape(pageID)
 }
 
 // step saves one step of arranging. Reading again shows the step on examples too, which do not
@@ -97,12 +105,19 @@ func (p *custom) step(done string, do func(ctx context.Context, pageID string) (
 	}})
 }
 
-// changeTile leads to Studio, where a tile is made. One that stands on other boards says so,
-// because it changes there as well.
+// changeTile leads to Studio, where a tile is made. A damaged tile has no editable Studio record,
+// so only "Take off" stays offered. One that stands on other boards says so, because it changes
+// there as well.
 func (p *custom) changeTile(id string) []widgets.Action {
 	label := "web.custom.tile.change"
 	for _, tile := range p.data.Peek().Tiles {
-		if tile.ID == id && tile.Elsewhere {
+		if tile.ID != id {
+			continue
+		}
+		if tile.Damaged {
+			return nil
+		}
+		if tile.Elsewhere {
 			label = "web.custom.tile.everywhere"
 		}
 	}

@@ -143,13 +143,20 @@ func resultText(ctx context.Context, step studio.StepShown) string {
 	case step.Waits != "":
 		return i18n.T(ctx, "web.studio.step.waits."+string(step.Waits))
 	case step.Value != nil:
-		return i18n.T(ctx, "web.studio.step.value", i18n.Str("value", valueText(ctx, *step.Value)))
+		return i18n.T(ctx, "web.studio.step.value", i18n.Str("value", sumText(ctx, *step.Value, step.Missing)))
 	case step.Rows >= 0 && step.Grouped:
-		return i18n.Plural(ctx, "web.studio.step.groups", float64(step.Rows))
+		return withMissing(ctx, i18n.Plural(ctx, "web.studio.step.groups", float64(step.Rows)), step.Missing)
 	case step.Rows >= 0:
-		return i18n.Plural(ctx, "web.studio.step.rows", float64(step.Rows))
+		return withMissing(ctx, i18n.Plural(ctx, "web.studio.step.rows", float64(step.Rows)), step.Missing)
 	}
 	return ""
+}
+
+func withMissing(ctx context.Context, text string, missing []string) string {
+	if len(missing) == 0 {
+		return text
+	}
+	return text + " " + withoutText(ctx, missing)
 }
 
 // countedInSteps explains the records, charts and figures that the steps of a tile start with.

@@ -169,6 +169,8 @@ func nowhere(ctx context.Context) h.Node {
 func (p *custom) page(ctx context.Context) h.Node {
 	return h.Fragment(design.Page(ctx, design.PageOpts{
 		Title:    kit.Fn(design.Field(p.data, func(s sheet) string { return s.Name })),
+		Main:     &widgets.Action{ID: "arrange", Label: kit.Msg("web.custom.arrange"), Variant: kit.Outline, OnClick: func() { p.open(openTiles) }},
+		MainWhen: func(t *rx.Track) bool { s, ok := p.data.Get(t); return ok && s.CanEdit && len(s.Tiles) > 0 },
 		MoreFn:   design.Field(p.data, p.more),
 		ViewOnly: func(t *rx.Track) bool { s, ok := p.data.Get(t); return ok && !s.CanEdit },
 		Opening:  design.Field(p.data, func(s sheet) *design.Opening { return p.opening(ctx, s.Page) }),

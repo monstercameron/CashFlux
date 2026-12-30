@@ -139,8 +139,9 @@ type Start struct {
 type Seed struct {
 	// WorkflowID is the workflow to change. The other fields are then ignored.
 	WorkflowID string
-	// ReadyID is a ready workflow, and CopyID one of the household's own to copy, but neither of the
-	// two that exist once. Without either the draft is empty and starts when somebody presses.
+	// ReadyID is a ready workflow, and CopyID one of the household's own to copy (starting off so it
+	// is reviewed before it runs), but neither of the two that exist once. Without either the draft
+	// is empty and starts when somebody presses.
 	ReadyID, CopyID string
 }
 
@@ -304,7 +305,9 @@ type Run struct {
 	ID string
 	// Name is that of the workflow today, empty when it was deleted.
 	WorkflowID, Name string
-	Day              time.Time
+	// Deleted is true when the workflow of a saved run no longer exists.
+	Deleted bool
+	Day     time.Time
 	// Matched is false when the condition was not met. There are no effects then.
 	Matched bool
 	// Failed means that nothing was done. Reason and Args say why when no single action is to blame.

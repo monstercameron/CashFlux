@@ -152,7 +152,10 @@ func (p *page) tileListBody(ctx context.Context, way *rx.Signal[string], useOpen
 
 // tileTools finds one of many tiles, and changes between the two ways to look at them.
 func (p *page) tileTools(ctx context.Context, all rx.Getter[studio.TileList], way *rx.Signal[string], remember func(string)) h.Node {
-	many := func(t *rx.Track) bool { return all(t).Total >= manyTiles }
+	many := func(t *rx.Track) bool {
+		now := p.at(t)
+		return all(t).Total >= manyTiles || now.search != "" || now.kind != ""
+	}
 	locale := design.Tongue(ctx)
 	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Between: true, Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 		func(context.Context) h.Node {
@@ -261,7 +264,8 @@ func alsoText(ctx context.Context, places []studio.Place) string {
 	case 2:
 		return i18n.T(ctx, "web.studio.alsoOne", first)
 	case 3:
-		return design.Joined(i18n.T(ctx, "web.studio.alsoTwo", first, design.Named("other", placeName(ctx, places[2]))), placeName(ctx, places[2]))
+		other := placeName(ctx, places[2])
+		return design.Joined(i18n.T(ctx, "web.studio.alsoTwo", first, design.Named("other", other)), other)
 	}
 	return i18n.T(ctx, "web.studio.alsoMany", first, design.Count("count", len(places)-2))
 }

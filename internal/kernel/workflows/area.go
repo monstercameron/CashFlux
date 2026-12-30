@@ -250,7 +250,7 @@ func (v view) start(d desk, seed Seed, ready []string) (Draft, error) {
 			return Draft{}, fmt.Errorf("copy workflow %q: %w", seed.CopyID, kernel.ErrNotFound)
 		}
 		out := d.draft(w)
-		out.ID, out.On = kernel.NewID(), true
+		out.ID, out.On = kernel.NewID(), false
 		return out, nil
 	case seed.ReadyID == "":
 		return Draft{ID: kernel.NewID(), On: true, Start: Start{Kind: workflow.TriggerManual}}, nil

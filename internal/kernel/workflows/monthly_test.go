@@ -379,7 +379,7 @@ func TestAFormOffersWhatItsFieldsCanChoose(t *testing.T) {
 		t.Errorf("the account it names is missing: %+v", named.Accounts)
 	}
 	twin := formOf(t, api, workflows.Seed{CopyID: "pay"})
-	if twin.Draft.ID == "pay" || twin.Draft.Name != "Name of pay" || !twin.Draft.On || twin.Stamp != "" {
+	if twin.Draft.ID == "pay" || twin.Draft.Name != "Name of pay" || twin.Draft.On || twin.Stamp != "" {
 		t.Errorf("got %+v", twin.Draft)
 	}
 	for _, seed := range []workflows.Seed{{WorkflowID: "nobody"}, {CopyID: "nobody"}, {WorkflowID: workflows.RoundUpID}} {

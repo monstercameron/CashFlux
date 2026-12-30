@@ -21,6 +21,7 @@ var Copy = i18n.Catalog{
 		"web.custom.form.figures":            "Find a figure in Studio",
 		"web.custom.form.menu":               "Show in the menu",
 		"web.custom.form.address":            "Its address becomes {address}. The old one keeps working.",
+		"web.custom.form.preview":            "Preview:",
 		"web.custom.form.save":               "Save changes",
 		"web.custom.form.remove":             "Delete page",
 		"web.custom.saved":                   "Changes saved",

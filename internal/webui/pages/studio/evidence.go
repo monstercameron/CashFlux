@@ -55,9 +55,10 @@ func (s source) evidence(ctx context.Context, shown studio.Shown) h.Node {
 			return design.FileView(ctx, design.FileViewOpts{ID: shown.File.ID, Name: kit.Lit(shown.File.Describe), Load: s.picture})
 		})
 	}
-	add(shown.Button != nil && s.area != nil, func(ctx context.Context) h.Node { return pressButton(ctx, s.area, shown) })
+	add(shown.Button != nil && s.saved && s.area != nil, func(ctx context.Context) h.Node { return pressButton(ctx, s.area, shown) })
+	add(shown.Button != nil && (!s.saved || s.area == nil) && !s.short, func(ctx context.Context) h.Node { return previewButton(ctx, shown) })
 	for _, part := range shown.Parts {
-		add(true, func(ctx context.Context) h.Node { return s.evidence(ctx, part) })
+		add(true, func(ctx context.Context) h.Node { return s.joinedPart(ctx, part) })
 	}
 	add(len(shown.Doubts) > 0, func(ctx context.Context) h.Node { return s.doubtLine(ctx, shown) })
 	for _, twin := range shown.Twins {
@@ -254,16 +255,72 @@ func cells(ctx context.Context, file studio.FileShown) h.Node {
 	return design.Rows(ctx, design.RowsOpts{Label: kit.Lit(file.Name), Plain: true, Rows: rx.Const(rows)})
 }
 
+// joinedPart draws one child of a Join step with its title and summary sentence so single-figure
+// and chart children keep their answers visible when combined.
+func (s source) joinedPart(ctx context.Context, part studio.Shown) h.Node {
+	var items []func(context.Context) h.Node
+	if strings.TrimSpace(part.Title) != "" {
+		items = append(items, func(context.Context) h.Node { return h.H3(ds.Prose, h.T(part.Title)) })
+	}
+	if nothing := emptyText(ctx, part, s.saved); nothing != nil {
+		items = append(items, func(context.Context) h.Node { return h.P(ds.Muted, nothing.Title.Node(ctx)) })
+		if !nothing.Text.Zero() {
+			items = append(items, func(context.Context) h.Node { return h.P(ds.Muted, nothing.Text.Node(ctx)) })
+		}
+		return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: items})
+	}
+	if now := says(ctx, part); now != nil {
+		items = append(items, func(context.Context) h.Node { return h.P(ds.Prose, now.Nodes(ctx)) })
+	}
+	items = append(items, func(context.Context) h.Node { return s.evidence(ctx, part) })
+	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: items})
+}
+
+func buttonLabel(shown studio.Shown) kit.Text {
+	if shown.Button.Title != "" {
+		return kit.Lit(shown.Button.Title)
+	}
+	return kit.Msg("web.studio.press." + string(shown.Button.Press))
+}
+
+// previewButton renders a button step inside an unsaved preview or starter gallery so it cannot
+// execute real household actions.
+func previewButton(ctx context.Context, shown studio.Shown) h.Node {
+	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
+		func(ctx context.Context) h.Node {
+			return h.Div(design.Button(ctx, kit.ButtonOpts{
+				Common: kit.Common{Disabled: rx.Const(true)}, Label: buttonLabel(shown), Variant: kit.Outline,
+			}))
+		},
+		func(ctx context.Context) h.Node {
+			return h.P(ds.Muted, kit.Msg("web.studio.previewOnly").Node(ctx))
+		},
+	}})
+}
+
 // pressButton does what the household has put on a tile, once for each press.
 func pressButton(ctx context.Context, area studio.API, shown studio.Shown) h.Node {
 	do := design.NewCommand(ctx)
-	label := kit.Msg("web.studio.press." + string(shown.Button.Press))
-	if shown.Button.Title != "" {
-		label = kit.Lit(shown.Button.Title)
+	canEdit := design.Read(ctx, func(ctx context.Context) (bool, error) {
+		pg, err := area.Page(ctx)
+		if err != nil {
+			return false, nil
+		}
+		return pg.CanEdit, nil
+	})
+	disabled := func(t *rx.Track) bool {
+		if do.IsBusy(t) {
+			return true
+		}
+		ok, ready := canEdit.Get(t)
+		return !ready || !ok
 	}
 	return h.Div(design.Button(ctx, kit.ButtonOpts{
-		Common: kit.Common{Disabled: do.IsBusy}, Label: label, Variant: kit.Outline,
+		Common: kit.Common{Disabled: disabled}, Label: buttonLabel(shown), Variant: kit.Outline,
 		OnClick: func() {
+			if ok, ready := canEdit.Get(rx.Untracked()); !ready || !ok {
+				return
+			}
 			press := kernel.NewID()
 			do.Run(design.RunOpts{
 				Do: func(ctx context.Context) (kernel.Receipt, error) {
