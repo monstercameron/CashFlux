@@ -262,3 +262,34 @@ func TestPriceRiseIncludesSupportingChargesAndLinkedFlag(t *testing.T) {
 		t.Errorf("linked PriceRise.Charges = %+v, want [l2, l3]", lRise.Charges)
 	}
 }
+
+func TestPriceRiseUsesDetectorCyclesAndRequiresSupportingChargesLinked(t *testing.T) {
+	item := called("cloud", "CloudBox", usd(-2000), day(4, 10))
+	f, api := setup(t, item)
+	// Older Jan payment is linked, while Feb and Mar increases are unlinked merchant matches;
+	// a second higher charge in Mar ("c3extra") must NOT displace Feb's supporting charge ("c2").
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "c1", AccountID: "chk", Date: day(1, 5), Payee: "CloudBox", Amount: usd(-2000), BillAccountID: "recurring:cloud"},
+		domain.Transaction{ID: "c2", AccountID: "chk", Date: day(2, 5), Payee: "CloudBox", Amount: usd(-2400)},
+		domain.Transaction{ID: "c3", AccountID: "chk", Date: day(3, 5), Payee: "CloudBox", Amount: usd(-2400)},
+		domain.Transaction{ID: "c3extra", AccountID: "chk", Date: day(3, 8), Payee: "CloudBox", Amount: usd(-2900)},
+	)
+	kerneltest.Seed(t, f, kernel.TxnLinks,
+		domain.BillLink("cloud", day(1, 10), "c1", day(1, 5)),
+	)
+
+	rev, err := api.Review(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rev.Prices) != 1 {
+		t.Fatalf("Prices = %+v, want 1", rev.Prices)
+	}
+	got := rev.Prices[0]
+	if got.Linked {
+		t.Errorf("PriceRise.Linked = true when supporting increases are unlinked (only older Jan payment linked), want false")
+	}
+	if len(got.Charges) != 2 || got.Charges[0].TransactionID != "c2" || got.Charges[1].TransactionID != "c3" {
+		t.Errorf("PriceRise.Charges = %+v, want [c2 c3] (c3extra must not displace c2)", got.Charges)
+	}
+}

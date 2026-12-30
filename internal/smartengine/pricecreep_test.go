@@ -4,6 +4,7 @@ package smartengine
 
 import (
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -235,8 +236,9 @@ func referenceDetectCreep(in Input) []Creep {
 		}
 		consecutive, known := 0, oldPricePayees(in, r, expected, threshold)
 		var newest int64
+		var txnIDs []string
 		for k := 1; k < len(bounds); k++ {
-			actual, has := matchedInWindow(in, r, known, bounds[k], bounds[k-1])
+			actual, id, has := matchedInWindow(in, r, known, bounds[k], bounds[k-1])
 			if !has {
 				break
 			}
@@ -246,12 +248,14 @@ func referenceDetectCreep(in Input) []Creep {
 			if consecutive == 0 {
 				newest = actual
 			}
+			txnIDs = append(txnIDs, id)
 			consecutive++
 		}
 		if consecutive >= priceCreepCycles {
+			slices.Reverse(txnIDs)
 			out = append(out, Creep{
 				Currency: in.Base, RecurringID: r.ID, Label: r.Label, ExpectedMinor: expected,
-				NewMinor: newest, Cycles: consecutive, CategoryID: r.CategoryID,
+				NewMinor: newest, Cycles: consecutive, CategoryID: r.CategoryID, TxnIDs: txnIDs,
 			})
 		}
 	}

@@ -98,7 +98,12 @@ func (s service) ItemOn(ctx context.Context, id string, day time.Time) (Detail, 
 }
 
 func (b register) paymentCount(r kernel.Reader, id string) (int, error) {
-	paid, err := kernelread.BillPayments(r, id, kernelread.BillPaymentBooks{
+	paid, err := b.billPayments(r, id)
+	return paid.Count, err
+}
+
+func (b register) billPayments(r kernel.Reader, id string) (kernelread.BillPaymentSet, error) {
+	return kernelread.BillPayments(r, id, kernelread.BillPaymentBooks{
 		Today:    b.Today,
 		Now:      b.now,
 		Accounts: b.Accounts,
@@ -119,7 +124,6 @@ func (b register) paymentCount(r kernel.Reader, id string) (int, error) {
 			return ok
 		},
 	})
-	return paid.Count, err
 }
 
 // paidMore is the last payment of an item in use when it was more than expected and nothing else says so.

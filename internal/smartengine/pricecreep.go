@@ -51,6 +51,7 @@ type Creep struct {
 	NewMinor      int64 // most recent cycle's actual charge
 	Cycles        int   // consecutive cycles above expected (>= priceCreepCycles)
 	CategoryID    string
+	TxnIDs        []string // supporting per-cycle transaction IDs, oldest first
 }
 
 // DetectCreep finds recurrings charging above their expected amount for
@@ -163,17 +164,22 @@ func (c creepCharges) creepOf(in Input, r domain.Recurring) (Creep, bool) {
 	}
 	threshold := max(expected+expected*priceCreepTolBps/10000, expected+1)
 	creep := Creep{Currency: in.Base, RecurringID: r.ID, Label: r.Label, ExpectedMinor: expected, CategoryID: r.CategoryID}
-	for _, charged := range c.perCycle(in, r, expected, c.onPrice(in, r, expected, threshold), bounds) {
+	for _, picked := range c.perCycle(in, r, expected, c.onPrice(in, r, expected, threshold), bounds) {
 		// Nothing charged, on-price, or implausibly high (a mis-match, not a creep).
-		if charged <= threshold || charged > expected*priceCreepMaxRatio {
+		if picked.amount <= threshold || picked.amount > expected*priceCreepMaxRatio {
 			break
 		}
 		if creep.Cycles == 0 {
-			creep.NewMinor = charged
+			creep.NewMinor = picked.amount
 		}
+		creep.TxnIDs = append(creep.TxnIDs, picked.txnID)
 		creep.Cycles++
 	}
-	return creep, creep.Cycles >= priceCreepCycles
+	if creep.Cycles < priceCreepCycles {
+		return Creep{}, false
+	}
+	slices.Reverse(creep.TxnIDs)
+	return creep, true
 }
 
 // onPrice returns who in the category of a recurring has charged its expected amount before. Such a payee may
@@ -201,9 +207,15 @@ func (c creepCharges) onPrice(in Input, r domain.Recurring, expected, threshold 
 // category from a payee in known, because somebody else in the same category says nothing about its price.
 // Among candidates, the amount CLOSEST to the expected one wins: the bill's own charge, not a bigger
 // neighbor in the same category.
-func (c creepCharges) perCycle(in Input, r domain.Recurring, expected int64, known map[string]bool, bounds []time.Time) []int64 {
+type cycleCharge struct {
+	amount int64
+	txnID  string
+}
+
+func (c creepCharges) perCycle(in Input, r domain.Recurring, expected int64, known map[string]bool, bounds []time.Time) []cycleCharge {
 	type match struct {
 		amount, away int64
+		txnID        string
 		found, named bool
 	}
 	cycles := make([]match, len(bounds)-1)
@@ -236,12 +248,12 @@ func (c creepCharges) perCycle(in Input, r domain.Recurring, expected int64, kno
 		}
 		best, away := &cycles[at], abs64(base-expected)
 		if !best.found || byName && !best.named || byName == best.named && away < best.away {
-			*best = match{amount: base, away: away, found: true, named: byName}
+			*best = match{amount: base, away: away, txnID: charge.txn.ID, found: true, named: byName}
 		}
 	}
-	out := make([]int64, len(cycles))
+	out := make([]cycleCharge, len(cycles))
 	for i, cycle := range cycles {
-		out[i] = cycle.amount
+		out[i] = cycleCharge{amount: cycle.amount, txnID: cycle.txnID}
 	}
 	return out
 }

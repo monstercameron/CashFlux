@@ -13,7 +13,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/cancelwatch"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -23,12 +22,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/payeealias"
-	"github.com/monstercameron/CashFlux/internal/payeebase"
 	"github.com/monstercameron/CashFlux/internal/plainname"
 	"github.com/monstercameron/CashFlux/internal/recurdiscover"
 	"github.com/monstercameron/CashFlux/internal/recurringreview"
 	"github.com/monstercameron/CashFlux/internal/smartengine"
-	"github.com/monstercameron/CashFlux/internal/textutil"
 	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
@@ -144,7 +141,7 @@ func (b records) reviewUncached(r kernel.Reader) (Review, error) {
 	if out.Stopped, err = b.stopped(found.CycleMatches); err != nil {
 		return out, err
 	}
-	out.Prices, err = b.prices(r, household.Categories, household.Links)
+	out.Prices, err = b.prices(r, household.Categories)
 	if err != nil {
 		return out, err
 	}
@@ -360,7 +357,7 @@ func (b records) stopped(cycles []recurdiscover.CommitmentCycle) ([]Stopped, err
 
 // prices lists the items that became more expensive. Each is compared in its own currency, because
 // a change of the exchange rate is not a change of the price.
-func (b records) prices(r kernel.Reader, categories []domain.Category, links []domain.TxnLink) ([]PriceRise, error) {
+func (b records) prices(r kernel.Reader, categories []domain.Category) ([]PriceRise, error) {
 	budgets, err := kernelread.HeldBudgets(r)
 	if err != nil {
 		return nil, err
@@ -369,13 +366,12 @@ func (b records) prices(r kernel.Reader, categories []domain.Category, links []d
 	if err != nil {
 		return nil, err
 	}
-	matched := billMatchesByTxn(links)
 	var out []PriceRise
 	active := slices.DeleteFunc(slices.Clone(b.Items), func(item domain.Recurring) bool { return !item.Active() || txnclassify.PaysArchived(item, b.Accounts) })
 	for _, c := range smartengine.CreepInOwnCurrency(smartengine.Input{Now: dateutil.WallClockUTC(b.now), Rates: b.Rates, Transactions: b.Transactions, Recurring: active}) {
 		item, _ := b.Item(c.RecurringID)
 		rise := PriceRise{ItemID: item.ID, Name: item.Label, Old: money.New(c.ExpectedMinor, c.Currency), New: money.New(c.NewMinor, c.Currency), Times: c.Cycles}
-		if rise.Charges, rise.Linked, err = b.priceCharges(r, item, rise, matched); err != nil {
+		if rise.Charges, rise.Linked, err = b.priceEvidence(r, item.ID, c.TxnIDs); err != nil {
 			return nil, err
 		}
 		if counting := budgeting.BudgetsOfBill(item, b.Accounts, categories, budgets); len(counting) > 0 {
@@ -395,99 +391,25 @@ func statementPayee(t *domain.Transaction) string {
 	return cmp.Or(strings.TrimSpace(t.Payee), strings.TrimSpace(t.Desc))
 }
 
-func billMatchesByTxn(links []domain.TxnLink) map[string][]string {
-	out := map[string][]string{}
-	for _, l := range links {
-		if l.Kind != domain.TxnLinkBillMatch {
-			continue
-		}
-		for _, txnID := range l.TxnIDs {
-			out[txnID] = append(out[txnID], l.RecurringID)
+func (b records) priceEvidence(r kernel.Reader, itemID string, txnIDs []string) ([]Seen, bool, error) {
+	charges := make([]Seen, 0, len(txnIDs))
+	for _, id := range txnIDs {
+		if t, ok := b.Payment(id); ok {
+			charges = append(charges, Seen{TransactionID: t.ID, Payee: statementPayee(&t), Day: t.Date, Amount: t.Amount})
 		}
 	}
-	return out
-}
-
-func (b records) priceCharges(r kernel.Reader, item domain.Recurring, rise PriceRise, matched map[string][]string) ([]Seen, bool, error) {
-	paidCount, err := register{Book: b.Book, now: b.now}.paymentCount(r, item.ID)
+	paid, err := register{Book: b.Book, now: b.now}.billPayments(r, itemID)
 	if err != nil {
 		return nil, false, err
 	}
-	expected := rise.Old.Amount
-	threshold, maxAmt := max(expected+expected/100, expected+1), expected*3
-	today := dateutil.CalendarDayUTC(b.now)
-	samePayee := b.priceRisePayees(item, threshold, expected, today)
-	var named, fallback []domain.Transaction
-	for i := range b.Transactions {
-		t := &b.Transactions[i]
-		if t.IsTransfer() || !t.Amount.IsNegative() || (!b.now.IsZero() && dateutil.CalendarDayUTC(t.Date).After(today)) {
-			continue
-		}
-		billID, hasBill := bills.RecurringIDFromAccount(t.BillAccountID)
-		isLinked := (hasBill && billID == item.ID) || slices.Contains(matched[t.ID], item.ID)
-		if (hasBill && billID != item.ID) || (!isLinked && len(matched[t.ID]) > 0) {
-			continue
-		}
-		amt, ok := b.inItemCurrency(*t, rise.Old.Currency)
-		if !ok || amt <= threshold || amt > maxAmt {
-			continue
-		}
-		if isLinked || textutil.Names(statementPayee(t), item.Label) {
-			named = append(named, *t)
-		} else if item.CategoryID != "" && t.CategoryID == item.CategoryID && samePayee[payeebase.Key(*t)] {
-			fallback = append(fallback, *t)
+	linked := len(charges) > 0
+	for _, ch := range charges {
+		if !paid.IDs[ch.TransactionID] {
+			linked = false
+			break
 		}
 	}
-	chosen := named
-	if len(chosen) == 0 {
-		chosen = fallback
-	}
-	slices.SortStableFunc(chosen, func(a, b domain.Transaction) int { return a.Date.Compare(b.Date) })
-	if limit := max(rise.Times, 1); len(chosen) > limit {
-		chosen = chosen[len(chosen)-limit:]
-	}
-	out := make([]Seen, len(chosen))
-	for i, t := range chosen {
-		out[i] = Seen{TransactionID: t.ID, Payee: statementPayee(&t), Day: t.Date, Amount: t.Amount}
-	}
-	return out, paidCount > 0, nil
-}
-
-func (b records) inItemCurrency(t domain.Transaction, code string) (int64, bool) {
-	if t.Amount.Currency == "" {
-		return 0, false
-	}
-	absAmt, err := t.Amount.AbsChecked()
-	if err != nil {
-		return 0, false
-	}
-	conv, err := b.Rates.Convert(absAmt, code)
-	if err != nil {
-		return 0, false
-	}
-	return conv.Amount, true
-}
-
-func (b records) priceRisePayees(item domain.Recurring, threshold, expected int64, today time.Time) map[string]bool {
-	known := map[string]bool{}
-	if item.CategoryID == "" {
-		return known
-	}
-	for i := range b.Transactions {
-		t := &b.Transactions[i]
-		if t.IsTransfer() || !t.Amount.IsNegative() || t.CategoryID != item.CategoryID || (!b.now.IsZero() && dateutil.CalendarDayUTC(t.Date).After(today)) {
-			continue
-		}
-		if billID, hasBill := bills.RecurringIDFromAccount(t.BillAccountID); hasBill && billID != item.ID {
-			continue
-		}
-		if amt, ok := b.inItemCurrency(*t, item.Amount.Currency); ok && amt <= threshold && expected-amt <= threshold-expected {
-			if k := payeebase.Key(*t); k != "" {
-				known[k] = true
-			}
-		}
-	}
-	return known
+	return charges, linked, nil
 }
 
 func decisions(r kernel.Reader) (recurringreview.Decisions, error) {
