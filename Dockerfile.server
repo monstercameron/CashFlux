@@ -56,15 +56,12 @@ ARG TARGETARCH=amd64
 # stage is distroless and carries none of it.
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    mkdir -p /src/web/bin \
+    mkdir -p /out \
     && CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath \
         -ldflags="-s -w -X github.com/monstercameron/CashFlux/internal/version.Version=${VERSION} -X main.commit=${COMMIT} -X main.buildDate=${BUILD_DATE}" \
         -o /out/cashflux-server ./cmd/cashflux-server \
-    && go run ./tools/stampbuild -out /src/web/build.json -id "${VERSION}-${COMMIT}" -ldflags-out /src/web/bin/ldflags.txt \
-    && GOOS=js GOARCH=wasm CGO_ENABLED=0 go build -trimpath -ldflags="-s -w $(cat /src/web/bin/ldflags.txt)" -o /src/web/bin/main.wasm ./cmd/cashflux-web \
-    && cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" /src/web/wasm_exec.js \
-    && gzip -9 -c /src/web/bin/main.wasm > /src/web/bin/main.wasm.gz \
-    && brotli -q 11 -c /src/web/bin/main.wasm > /src/web/bin/main.wasm.br
+    && go run ./tools/webrelease -build -id "${VERSION}-${COMMIT}" -wasm /tmp/app.wasm \
+    && go run ./tools/webrelease -wasm /tmp/app.wasm -loader "$(go env GOROOT)/lib/wasm/wasm_exec.js" -id "${VERSION}-${COMMIT}" -brotli-quality 11 -out /out/web
 
 # An empty, pre-owned data directory staged here because the runtime stage has no
 # shell to mkdir with. It also gives a NAMED volume correct ownership on first
@@ -75,7 +72,7 @@ RUN mkdir -p /out/emptydata && chown 65532:65532 /out/emptydata
 FROM gcr.io/distroless/static:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 
 COPY --from=build --chown=65532:65532 /out/cashflux-server /usr/local/bin/cashflux-server
-COPY --from=build --chown=65532:65532 /src/web /app/web
+COPY --from=build --chown=65532:65532 /out/web /app/web
 COPY --from=build --chown=65532:65532 /out/emptydata /data
 
 USER 65532:65532

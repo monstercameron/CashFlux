@@ -5,6 +5,7 @@
 # CashFlux
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
+[![Status: v2 Alpha](https://img.shields.io/badge/status-v2.0.0--alpha.1-orange.svg)](https://github.com/monstercameron/CashFlux/releases/tag/v2.0.0-alpha.1)
 [![Go](https://img.shields.io/badge/Go-1.28rc1+-00ADD8.svg?logo=go&logoColor=white)](https://go.dev)
 [![WebAssembly](https://img.shields.io/badge/WebAssembly-654FF0.svg?logo=webassembly&logoColor=white)](https://webassembly.org)
 [![Live demo](https://img.shields.io/badge/demo-GitHub_Pages-181717.svg?logo=github)](https://monstercameron.github.io/CashFlux/)
@@ -15,7 +16,7 @@ CashFlux v2 (`cmd/cashflux-web`) runs **36 page packages** (33 routed pages) and
 
 - **Try it live:** **[monstercameron.github.io/CashFlux](https://monstercameron.github.io/CashFlux/)** — deploys from `main` and opens directly on a rich sample household (append `?start=empty` to start empty).
 - **Read the case study:** **[earlcameron.com/projects/cashflux](https://www.earlcameron.com/projects/cashflux)** — architecture, trade-offs, and honest status.
-- **Status:** CashFlux v2 is live on `main` (v1 removed). Core daily-money, budgeting, categories, bills, debt/loans/credit, and settings/sync/backup/lock flows have gone through multi-pass audits, formal verification, and CI speed/race gates (see [`TODOS.md`](./TODOS.md) for remaining work).
+- **Status — Back in Alpha (`v2.0.0-alpha.1`):** CashFlux v2 is a ground-up rewrite on `main` (v1 removed) and is **back in alpha state**. Core daily-money, budgeting, categories, bills, debt/loans/credit, and settings/sync/backup/lock flows have gone through multi-pass audits, formal verification, and CI speed/race gates, while remaining pages are still being audited and refined — expect rough edges and occasional breaking changes before `v2.0.0`, and keep regular `.cfbak` backups (see [`TODOS.md`](./TODOS.md)).
 
 ![CashFlux v2 Home — light mode](docs/screenshots/dashboard.png)
 

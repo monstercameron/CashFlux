@@ -6,7 +6,12 @@ and every commit updates this file under `Unreleased`.
 
 ## [Unreleased]
 
+## [2.0.0-alpha.1] - 2026-12-30
+
+> **Status: Back in Alpha.** CashFlux v2 is a ground-up rewrite built on GoWebFrameWerks, GoWebFrameWidgets, and a pure-Go kernel (`internal/kernel/`), with the v1 frontend removed. Because this is a major architectural reset and page-by-page audits are still underway across secondary pages, CashFlux is **back in alpha state** until `v2.0.0` stabilizes. Keep regular `.cfbak` backups.
+
 ### Added
+- Release & deployment: deploy CashFlux v2 (`cmd/cashflux-web`) to GitHub Pages under `/CashFlux/` with subpath-aware routing/assets/texts/service worker, build v2 server images in `Dockerfile.server` via `tools/webrelease` with Brotli/gzip precompression, and refresh README, documentation, and v2 light/dark screenshots.
 - Settings: harden app-lock lockout against clock rollbacks and unwritable storage, clamp auto-lock idle timers on backward clock steps, run `PRAGMA quick_check` on SQLite imports, reject hostile `look.json` scale/contrast values and negative `schemaVersion`, enforce view-only rights across Settings device actions and Sync/Checks/Currencies UI, handle concurrent base-currency changes and FX rate deletions cleanly in sync Combine, show backup restore dates in local time, localize Spanish restore contractions and default browser sync labels, fix full-width Settings/Help print layout and topic action alignment, eliminate post-save Currencies stall and conflict-resolve empty-state flash, and speed up 50k-transaction Settings queries.
 - Budgets, Categories, Bills, Debt/Loans/Credit & Goals: complete multi-pass audits and repairs across carry-over release/restart, spread-bill matching and landings, historical bill-version currency checks, multi-device category merge/delete sync, payee-first paycheck matching and debt set-aside goal reconciliation, overdue card dates, print row facts, duplicate-key guards, and preserving allocated set-aside goals when smoothed bills are cancelled.
 - Budgets: when a bill stops, its budget says how much of the money put aside is free again, or how much of what was paid ahead counts as spent.
