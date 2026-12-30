@@ -880,3 +880,23 @@ func TestSetPasscodeRejectsWhitespaceAndInvisibleOnly(t *testing.T) {
 		})
 	}
 }
+
+func TestSaveSignInDoesNotPanicOnNullJSON(t *testing.T) {
+	ctx, s := t.Context(), empty()
+	w := start(t, s)
+	ok(t, w.set("", first))
+
+	closed, err := (plainly{}).Close([]byte("null"), first)
+	ok(t, err)
+	s.values[saved.SignInsKey] = base64.StdEncoding.EncodeToString(closed)
+
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("SaveSignIn panicked on null JSON: %v", r)
+		}
+	}()
+	refused(t, w.SaveSignIn(ctx, settings.SignInOfDraft{AccountID: "a", User: "me", Password: "pw"}), "", settings.ProblemSignIns)
+	if got := w.status(); !got.SignInsUnread {
+		t.Fatalf("expected SignInsUnread=true for null JSON sign-ins, got %+v", got)
+	}
+}
