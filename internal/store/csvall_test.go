@@ -7,13 +7,19 @@ import (
 	"bytes"
 	"encoding/csv"
 	"io"
+	"maps"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/customfields"
+	"github.com/monstercameron/CashFlux/internal/dashlayout"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/rules"
+	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
 func TestExportAllCSVWritesEveryTableWithFormulaGuardAndDeterminism(t *testing.T) {
@@ -74,7 +80,10 @@ func TestExportAllCSVWritesEveryTableWithFormulaGuardAndDeterminism(t *testing.T
 		"README.txt", "accounts.csv", "categories.csv", "transactions.csv", "txn_links.csv", "budgets.csv",
 		"goals.csv", "recurring.csv", "balance_snapshots.csv", "holdings.csv", "realized_sales.csv",
 		"tasks.csv", "members.csv", "events.csv", "rules.csv", "institutions.csv",
-		"shared_expenses.csv", "settlements.csv", "earmarks.csv", "documents.csv", "settings.csv",
+		"shared_expenses.csv", "settlements.csv", "earmarks.csv", "documents.csv",
+		"custom_pages.csv", "placements.csv", "tiles.csv", "formulas.csv", "workflows.csv",
+		"artifacts.csv", "payee_aliases.csv", "account_groups.csv", "debt_payment_links.csv",
+		"custom_fields.csv", "plans.csv", "settings.csv",
 	} {
 		if _, ok := files[want]; !ok {
 			t.Errorf("missing %s in ZIP archive", want)
@@ -259,4 +268,172 @@ func mustRate(t *testing.T, s string) money.Rate {
 		t.Fatalf("ParseRate(%q): %v", s, err)
 	}
 	return r
+}
+
+func TestExportAllCSVExactInventoryAndStudioTables(t *testing.T) {
+	ds := syntheticFullCSVDataset(time.Date(2026, time.November, 5, 0, 0, 0, 0, time.UTC))
+	raw1, err := ExportAllCSV(ds)
+	if err != nil {
+		t.Fatalf("ExportAllCSV: %v", err)
+	}
+	raw2, err := ExportAllCSV(ds)
+	if err != nil {
+		t.Fatalf("second ExportAllCSV: %v", err)
+	}
+	if !bytes.Equal(raw1, raw2) {
+		t.Fatal("ExportAllCSV is not deterministic for extra tables")
+	}
+
+	files := readExportZIP(t, ds)
+	wantFiles := expectedCSVInventory()
+	gotFiles := slices.Sorted(maps.Keys(files))
+	if !slices.Equal(gotFiles, wantFiles) {
+		t.Fatalf("ZIP inventory mismatch\ngot:  %v\nwant: %v", gotFiles, wantFiles)
+	}
+	assertReadmeInventory(t, files)
+	assertExtraCSVTables(t, files)
+}
+
+func syntheticFullCSVDataset(day time.Time) Dataset {
+	return Dataset{
+		SchemaVersion: SchemaVersion,
+		Settings:      Settings{BaseCurrency: "USD"},
+		CustomPages: []domain.CustomPage{
+			{ID: "cp-2", Name: "Second", Slug: "second", Order: 2},
+			{ID: "cp-1", Name: "=SUM(1,2)", Slug: "overview", Icon: "home", Order: 1, Hidden: true, Opening: "Hi {{net_worth}}", Former: []string{"old-1", "old-2"}, CreatedAt: day},
+		},
+		Placements: []domain.Placement{
+			{SchemaVersion: 1, ID: "pl-2", Surface: "dashboard", Spec: domain.WidgetSpec{ID: "w-2", Kind: domain.KindText, Title: "Note"}, Layout: dashlayout.Item{ColSpan: 1, RowSpan: 1}},
+			{SchemaVersion: 1, ID: "pl-1", Surface: "page:overview", Spec: domain.WidgetSpec{ID: "w-1", Kind: domain.KindKPI, Title: "+Title"}, Layout: dashlayout.Item{ColSpan: 2, RowSpan: 1, Importance: 3}, Hidden: true, SourceLibKey: "lib-kpi", LibLink: "link-1"},
+		},
+		Molecules: []domain.Molecule{
+			{Name: "savings_rate", Title: "Savings Rate", Formula: "saved / income", Shown: "percent", Doc: "Monthly ratio"},
+			{Name: "custom_net", Title: "=Net", Formula: "assets - liabilities", Replaced: "net_worth"},
+		},
+		Formulas: []domain.Formula{
+			{ID: "f-2", Name: "Runway", Expr: "cash / burn", Enabled: false},
+			{ID: "f-1", Name: "=Margin", Expr: "(income - spend) / income", Enabled: true},
+		},
+		Workflows: []workflow.Workflow{
+			{ID: "wf-2", Name: "Manual Check", Trigger: workflow.Trigger{Kind: workflow.TriggerManual}},
+			{ID: "wf-1", Name: "+Auto Flag", Enabled: true, Trigger: workflow.Trigger{Kind: workflow.TriggerScheduled, Cadence: domain.CadenceMonthly, NextRun: day, Day: 5, Since: day}, Condition: "spend > 100", Actions: []workflow.Action{{Kind: workflow.ActionNotify, Message: "Heads up"}}},
+		},
+		Artifacts: []domain.Artifact{
+			{ID: "ar-2", Name: "data.csv", Kind: "csv", MIME: "text/csv", Size: 12, Digest: "sha256:bbb", File: "data.csv", Columns: []string{"a", "b"}, Rows: [][]string{{"1", "2"}, {"3", "4"}}, CreatedAt: day},
+			{ID: "ar-1", Name: "@logo.png", Kind: "image", MIME: "image/png", Size: 18, Bytes: []byte("SECRET_BINARY_DATA"), Digest: "sha256:aaa", File: "logo.png", BlobRef: &domain.BlobRef{Hash: "hash-1"}, CreatedAt: day},
+		},
+		PayeeAliases: []domain.PayeeAlias{
+			{ID: "pa-2", RawPayee: "SQ *COFFEE", Display: "Corner Coffee"},
+			{ID: "pa-1", RawPayee: "=BADPAYEE", Display: "Good Name", History: []domain.PayeeAliasRename{{Display: "Old Name", At: day}}, CreatedAt: day},
+		},
+		AccountGroups: []domain.AccountGroup{
+			{ID: "ag-2", Name: "Property", AccountIDs: []string{"a-home"}, Order: 2},
+			{ID: "ag-1", Name: "-Liquid", AccountIDs: []string{"a-1", "a-2"}, Order: 1, VarName: "liquid_cash"},
+		},
+		DebtPaymentLinks: []domain.DebtPaymentLink{
+			{ID: "dp-2", TransactionIDs: []string{"t2"}, DebtAccountID: "a-card", Currency: "USD", PrincipalMinor: 250_00, Method: domain.DebtPaymentCard, Source: domain.DebtPaymentConfirmed, CreatedRevision: 2},
+			{ID: "dp-1", TransactionIDs: []string{"t1", "t1b"}, DebtAccountID: "a-loan", Currency: "USD", PrincipalMinor: 300_00, InterestMinor: 40_00, FeesMinor: 5_00, EscrowMinor: 100_00, Estimated: true, Method: domain.DebtPaymentAmortized, Source: domain.DebtPaymentRule, CreatedRevision: 7, CreatedAt: day},
+		},
+		CustomFields: []customfields.Def{
+			{ID: "cf-2", EntityType: "account", Key: "tier", Label: "Tier", Type: customfields.TypeSelect, Options: []string{"gold", "silver"}, Order: 2},
+			{ID: "cf-1", EntityType: "transaction", Key: "project", Label: "=Project", Type: customfields.TypeText, Required: true, Order: 1},
+		},
+		Plans: []domain.Plan{
+			{ID: "pn-2", Name: "Flat", HorizonMonths: 12, StartBalance: 1000_00},
+			{ID: "pn-1", Name: "+Retire", HorizonMonths: 24, StartBalance: 5000_00, From: day, Household: true, AnnualReturnPct: 6.5, Items: []domain.PlanItem{{ID: "pi-1", Label: "Save", Kind: domain.PlanItemRecurring, Amount: 500_00}}},
+		},
+	}
+}
+
+func expectedCSVInventory() []string {
+	list := []string{
+		"README.txt", "account_groups.csv", "accounts.csv", "artifacts.csv",
+		"balance_snapshots.csv", "budgets.csv", "categories.csv", "custom_fields.csv",
+		"custom_pages.csv", "debt_payment_links.csv", "documents.csv", "earmarks.csv",
+		"events.csv", "formulas.csv", "goals.csv", "holdings.csv", "institutions.csv",
+		"members.csv", "payee_aliases.csv", "placements.csv", "plans.csv",
+		"realized_sales.csv", "recurring.csv", "rules.csv", "settings.csv",
+		"settlements.csv", "shared_expenses.csv", "tasks.csv", "tiles.csv",
+		"transactions.csv", "txn_links.csv", "workflows.csv",
+	}
+	slices.Sort(list)
+	return list
+}
+
+func assertReadmeInventory(t *testing.T, files map[string][]byte) {
+	t.Helper()
+	readme := string(files["README.txt"])
+	for _, want := range []string{"spreadsheet extract", "Binary attachments are not included", "cannot be restored directly", ".cfbak"} {
+		if !strings.Contains(readme, want) {
+			t.Errorf("README.txt missing %q:\n%s", want, readme)
+		}
+	}
+	listed := map[string]int{}
+	for line := range strings.SplitSeq(readme, "\n") {
+		if !strings.HasPrefix(line, "- ") || !strings.HasSuffix(line, " rows") {
+			continue
+		}
+		name, rest, ok := strings.Cut(strings.TrimPrefix(line, "- "), ": ")
+		if !ok {
+			t.Fatalf("malformed README inventory line: %q", line)
+		}
+		n, err := strconv.Atoi(strings.TrimSuffix(rest, " rows"))
+		if err != nil {
+			t.Fatalf("bad row count in README line %q: %v", line, err)
+		}
+		listed[name] = n
+	}
+	csvCount := 0
+	for name, data := range files {
+		if name == "README.txt" {
+			continue
+		}
+		csvCount++
+		gotRows := len(readCSVFile(t, data)) - 1
+		wantRows, ok := listed[name]
+		if !ok {
+			t.Errorf("%s is missing from README.txt", name)
+			continue
+		}
+		if gotRows != wantRows {
+			t.Errorf("%s row count mismatch: README says %d, CSV has %d", name, wantRows, gotRows)
+		}
+	}
+	if len(listed) != csvCount {
+		t.Errorf("README lists %d CSV files, ZIP has %d", len(listed), csvCount)
+	}
+}
+
+func assertExtraCSVTables(t *testing.T, files map[string][]byte) {
+	t.Helper()
+	checks := []struct {
+		file string
+		want []string
+	}{
+		{"custom_pages.csv", []string{"cp-1", "'=SUM(1,2)", "overview", "home", "1", "true", "Hi {{net_worth}}", "old-1;old-2", "0", "0", "2026-11-05"}},
+		{"placements.csv", []string{"pl-1", "page:overview", "w-1", "kpi", "'+Title", "2", "1", "3", "true", "lib-kpi", "link-1", "1"}},
+		{"tiles.csv", []string{"custom_net", "'=Net", "assets - liabilities", "", "net_worth", ""}},
+		{"formulas.csv", []string{"f-1", "'=Margin", "(income - spend) / income", "true"}},
+		{"workflows.csv", []string{"wf-1", "'+Auto Flag", "true", "scheduled", "monthly", "2026-11-05", "5", "2026-11-05", "spend > 100", "1"}},
+		{"artifacts.csv", []string{"ar-1", "'@logo.png", "image", "image/png", "18", "sha256:aaa", "logo.png", "", "0", "hash-1", "2026-11-05"}},
+		{"payee_aliases.csv", []string{"pa-1", "'=BADPAYEE", "Good Name", "1", "2026-11-05"}},
+		{"account_groups.csv", []string{"ag-1", "'-Liquid", "a-1;a-2", "1", "liquid_cash"}},
+		{"debt_payment_links.csv", []string{"dp-1", "t1;t1b", "a-loan", "USD", "300.00", "40.00", "5.00", "100.00", "true", "amortization_estimate", "rule", "7", "2026-11-05"}},
+		{"custom_fields.csv", []string{"cf-1", "transaction", "project", "'=Project", "text", "", "true", "1"}},
+		{"plans.csv", []string{"pn-1", "'+Retire", "24", "5000.00", "USD", "2026-11-05", "true", "6.5", "1"}},
+	}
+	for _, tc := range checks {
+		rows := readCSVFile(t, files[tc.file])
+		if len(rows) != 3 {
+			t.Fatalf("%s rows = %d, want 3", tc.file, len(rows))
+		}
+		got := rows[1][:len(tc.want)]
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s first row = %v, want %v", tc.file, got, tc.want)
+		}
+	}
+	if strings.Contains(string(files["artifacts.csv"]), "SECRET_BINARY_DATA") ||
+		strings.Contains(string(files["artifacts.csv"]), "U0VDUkVUX0JJTkFSWV9EQVRB") {
+		t.Fatal("artifacts.csv leaked raw or base64 artifact bytes")
+	}
 }

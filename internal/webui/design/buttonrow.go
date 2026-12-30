@@ -39,9 +39,9 @@ var stickyActionsRowStyle = ds.Lazy{Build: func() css.Sheet {
 func FlushStart() h.Item { return flushStartStyle.Sheet() }
 
 // StickyFooter keeps a panel's closing note and action buttons pinned to the bottom of a drawer.
+// Inside a Workbench panel, buttonRowRules switches it to static inline flow so it never floats over fields.
 func StickyFooter(_ context.Context, note h.Node, buttons ...h.Item) h.Node {
-	var parts []h.Item
-	parts = append(parts, stickyBarStyle.Sheet())
+	parts := []h.Item{stickyBarStyle.Sheet(), h.Data("sticky-footer", "")}
 	if note != nil {
 		parts = append(parts, note)
 	}
@@ -68,11 +68,16 @@ func withMore(last h.Item, more h.Node) h.Node {
 // buttonRowRules are for the rows that a widget draws: the buttons of a form and of a notice.
 func buttonRowRules() []css.GlobalRule {
 	const (
-		formRow    = "[data-form-room] form > div:has(> button[type=\"submit\"])"
-		drawerDock = `[role="dialog"] [data-form-room] form[data-form-sticky] > [data-form-actions="true"]`
-		ringPad    = "max(var(--fw-space-xs), var(--w-ring, var(--fw-space-2xs)))"
+		formRow           = "[data-form-room] form > div:has(> button[type=\"submit\"])"
+		drawerDock        = `[role="dialog"] [data-form-room] form[data-form-sticky] > [data-form-actions="true"]`
+		workbenchFooter   = `[data-workbench] [data-sticky-footer]:not([role="dialog"] *)`
+		workbenchDock     = `[data-workbench] [data-form-room] form[data-form-sticky] > [data-form-actions="true"]:not([role="dialog"] *)`
+		inlineFooterDecls = "position: static; inset-block-end: auto; z-index: auto; background: transparent; padding-inline: 0; padding-block-end: 0; margin-inline: 0; margin-block-end: 0"
+		ringPad           = "max(var(--fw-space-xs), var(--w-ring, var(--fw-space-2xs)))"
 	)
 	return []css.GlobalRule{
+		css.Global(css.LayerWhen, workbenchFooter, css.Decls(inlineFooterDecls)),
+		css.Global(css.LayerWhen, workbenchDock, css.Decls(inlineFooterDecls)),
 		css.Global(css.LayerWhen, drawerDock,
 			css.Decls("inset-block-end: calc(-1 * "+ringPad+"); background: var(--fw-bg); padding-inline: var(--fw-space-xs); padding-block-end: calc(var(--fw-space-sm) + "+ringPad+"); margin-inline: calc(-1 * var(--fw-space-xs)); margin-block-end: calc(-1 * "+ringPad+")"),
 			css.Media(ds.Short, css.Decls("padding-inline: 0; padding-block-end: 0; margin-inline: 0; margin-block-end: 0"))),

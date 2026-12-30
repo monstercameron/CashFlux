@@ -160,8 +160,14 @@ func (d *Device) Backup(ctx context.Context, passphrase string) (settings.File, 
 		if out.Data, err = backup.MarshalEnvelope(envelope); err != nil {
 			return settings.File{}, err
 		}
+		if err := checkExportSize(out.Data); err != nil {
+			return settings.File{}, err
+		}
 		if passphrase != "" {
 			if out.Data, err = seal(out.Data, passphrase); err != nil {
+				return settings.File{}, err
+			}
+			if err := checkExportSize(out.Data); err != nil {
 				return settings.File{}, err
 			}
 			out.Type, out.Name = "application/octet-stream", "cashflux-backup-"+d.today()+".cfbak"
@@ -227,7 +233,14 @@ func (d *Device) Export(ctx context.Context, kind settings.ExportKind) (settings
 			return file("look.json", jsonType, data, err)
 		case settings.ExportLog:
 			return file("log.md", "text/markdown", []byte(d.log()), nil)
-		case settings.ExportJSON, settings.ExportSQLite, settings.ExportAllCSV:
+		case settings.ExportAllCSV:
+			ds, err := d.open()
+			if err != nil {
+				return settings.File{}, err
+			}
+			data, err := store.ExportAllCSV(portable(ds))
+			return file("all-csv.zip", "application/zip", data, err)
+		case settings.ExportJSON, settings.ExportSQLite:
 			return d.exportAll(ctx, kind, file)
 		}
 		return settings.File{}, invalid("kind", settings.ProblemUnknown)
@@ -240,23 +253,25 @@ func (d *Device) exportAll(ctx context.Context, kind settings.ExportKind, file f
 		return settings.File{}, err
 	}
 	ds = portable(ds)
-	var out settings.File
-	switch kind {
-	case settings.ExportJSON:
-		data, err := store.Export(ds)
+	var (
+		out  settings.File
+		data []byte
+	)
+	if kind == settings.ExportJSON {
+		data, err = store.Export(ds)
 		out, err = file("household.json", jsonType, data, err)
-		out.Left = left
-		return out, err
-	case settings.ExportAllCSV:
-		data, err := store.ExportAllCSV(ds)
-		out, err = file("all-csv.zip", "application/zip", data, err)
-		out.Left = left
-		return out, err
+	} else {
+		data, err = database(ds)
+		out, err = file("household.sqlite", "application/vnd.sqlite3", data, err)
 	}
-	data, err := database(ds)
-	out, err = file("household.sqlite", "application/vnd.sqlite3", data, err)
+	if err != nil {
+		return settings.File{}, err
+	}
+	if err := checkExportSize(out.Data); err != nil {
+		return settings.File{}, err
+	}
 	out.Left = left
-	return out, err
+	return out, nil
 }
 
 func database(ds store.Dataset) (out []byte, err error) {

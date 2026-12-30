@@ -137,14 +137,14 @@ func (m *moment) lineOf(v figures.Value, line Line, shown ValueKind, book figure
 	if !figures.Fit(v.Unit, target.Unit) {
 		return out, nil, &figures.Problem{Reason: figures.Mixed}
 	}
-	if target.Sign() != 0 {
+	if used, ok := v.UsedPercent(target); ok {
 		if target.Unit == figures.Typed {
 			target = target.As(v.Unit)
 		}
 		if out.Target, err = m.value(target, shown); err != nil {
 			return out, nil, err
 		}
-		out.Used, _ = v.UsedPercent(target)
+		out.Used = used
 	}
 	return out, union(missing, target.Missing), nil
 }
@@ -474,10 +474,10 @@ func (s Step) stored(old tiles.Step) tiles.Step {
 		out.Formula = s.Formula
 	case Show:
 		out.As, out.Value = tiles.Kind(s.As), s.Value
-		switch s.As {
-		case Records:
-			out.List = tiles.List{Order: string(s.List.Order), Rows: s.List.Rows}
-		case Figure:
+		if s.As == Records || s.As == "" {
+			out.List = showListStored(s.List)
+		}
+		if s.As == Figure || s.As == "" {
 			line := s.Line
 			line.Formula = ""
 			out.Line = line.stored()
@@ -486,4 +486,9 @@ func (s Step) stored(old tiles.Step) tiles.Step {
 		out.Press, out.Value = string(s.Press), s.Value
 	}
 	return out
+}
+
+// showListStored returns the persisted list display options for a Show step.
+func showListStored(l List) tiles.List {
+	return tiles.List{Order: string(l.Order), Rows: max(0, l.Rows)}
 }

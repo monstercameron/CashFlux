@@ -16,6 +16,33 @@ import (
 // mostLines is how many figures a tile can have, and how many results can be joined.
 const mostLines = 4
 
+// maxChartMonths is the largest month window a chart accepts (10 years).
+const maxChartMonths = 120
+
+// chartableUnit reports whether values of unit can be plotted on a chart.
+func chartableUnit(unit figures.Unit) bool {
+	return unit != figures.YesNo && unit != figures.Month && unit != figures.Words
+}
+
+// knownNumericTest reports whether test is a supported comparison operator for numbers, amounts,
+// and days (including legacy atLeast/atMost steps).
+func knownNumericTest(test Test) bool {
+	switch test {
+	case Is, IsNot, More, Less, atLeast, atMost:
+		return true
+	}
+	return false
+}
+
+// knownDeed reports whether press is one of the supported button deeds.
+func knownDeed(press Pressed) bool {
+	switch press {
+	case ApplyRules, BookDue, AddTask:
+		return true
+	}
+	return false
+}
+
 // check reports what is wrong with what a tile shows. It asks whether the formulas can be worked out at
 // all and not whether they can be today.
 func (m *moment) check(problems *kernel.Problems, d Draft) error {
@@ -126,11 +153,20 @@ func (m *moment) checkLimits(problems *kernel.Problems, name string, list List) 
 
 func (m *moment) checkChart(problems *kernel.Problems, c ChartOf, book figures.Book) error {
 	c = c.fitting()
+	if c.Months > maxChartMonths {
+		problems.Add("chart.months", ProblemChoose)
+	}
 	switch c.Over {
 	case NetWorth, Flow, Shares:
 	case OfFigure:
-		_, _, err := checkFormula(problems, "chart.formula", c.Formula, book)
-		return err
+		unit, ok, err := checkFormula(problems, "chart.formula", c.Formula, book)
+		if err != nil {
+			return err
+		}
+		if ok && !chartableUnit(unit) {
+			problems.Add("chart.formula", ProblemFormula)
+		}
+		return nil
 	case Spending, Income, Left:
 		if c.FieldKey != "" && !slices.Contains(m.fieldKeys(), c.FieldKey) {
 			problems.Add("chart.fieldKey", ProblemChoose)

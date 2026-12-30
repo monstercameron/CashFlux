@@ -43,7 +43,7 @@ func (s service) EditTile(ctx context.Context, edit Edit) (kernel.Receipt, error
 		if err != nil {
 			return err
 		}
-		stamp, err := stampOf(before)
+		stamp, err := editStampOf(before, m.made.Boards(before.ID))
 		if err != nil {
 			return err
 		}

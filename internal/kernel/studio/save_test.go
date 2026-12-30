@@ -498,3 +498,49 @@ func TestAnUnsureTileIsSettledBySavingIt(t *testing.T) {
 		t.Errorf("after saving it there are still %+v", shown.Doubts)
 	}
 }
+
+// TestConcurrentBoardPlacementConflict verifies that adding a tile to another board invalidates an
+// open form's stamp so a stale title edit returns kernel.ErrConflict instead of dropping the board,
+// while resizing/reordering on existing boards still succeeds.
+func TestConcurrentBoardPlacementConflict(t *testing.T) {
+	h := household(t)
+	h.add(t, on(figure("income"), "home"))
+
+	clientA := h.form(t, studio.Seed{TileID: "us:t"})
+	clientB := h.form(t, studio.Seed{TileID: "us:t"})
+
+	// Client B places the tile on a second board ("trip") as well as "home".
+	editB := studio.Edit{Draft: clientB.Draft, Stamp: clientB.Stamp}
+	editB.Places = []string{"home", "trip"}
+	if _, err := h.EditTile(t.Context(), editB); err != nil {
+		t.Fatalf("client B place: %v", err)
+	}
+	if got := h.places(t, "us:t"); got != "home trip" {
+		t.Fatalf("after client B placed tile: %q, want %q", got, "home trip")
+	}
+
+	// Client A changes only the title and saves with the original stamp.
+	editA := studio.Edit{Draft: clientA.Draft, Stamp: clientA.Stamp}
+	editA.Title = "Renamed"
+	if _, err := h.EditTile(t.Context(), editA); !errors.Is(err, kernel.ErrConflict) {
+		t.Fatalf("client A stale edit: got %v, want kernel.ErrConflict", err)
+	}
+	if got := h.places(t, "us:t"); got != "home trip" {
+		t.Errorf("places after conflict = %q, want %q", got, "home trip")
+	}
+	if shown := h.saved(t, "us:t"); shown.Title != "Tile" {
+		t.Errorf("title after conflict = %q, want %q", shown.Title, "Tile")
+	}
+
+	// Order/width changes on an existing board (without changing board membership) must not conflict.
+	fresh := h.form(t, studio.Seed{TileID: "us:t"})
+	kerneltest.Seed(t, h.Fixture, kernel.CustomPages, domain.CustomPage{
+		ID: "trip", Name: "Trip", Slug: "trip",
+		Layout: []dashlayout.Item{{ID: "us:t", ColSpan: 4, RowSpan: 1}},
+	})
+	editFresh := studio.Edit{Draft: fresh.Draft, Stamp: fresh.Stamp}
+	editFresh.Title = "Still Editable"
+	if _, err := h.EditTile(t.Context(), editFresh); err != nil {
+		t.Fatalf("edit after width change on existing board: %v", err)
+	}
+}

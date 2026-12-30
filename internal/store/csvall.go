@@ -29,8 +29,10 @@ type csvSheet struct {
 	raw  []byte // pre-rendered CSV bytes (e.g. transactions.csv)
 }
 
-// ExportAllCSV writes every table of ds as RFC 4180, UTF-8 BOM, formula-guarded CSV files inside
-// a deterministic ZIP archive so spreadsheets and external tools can inspect the whole household.
+// ExportAllCSV writes structured household tables of ds as RFC 4180, UTF-8 BOM, formula-guarded
+// CSV files inside a deterministic ZIP archive with a README.txt inventory. It is a spreadsheet
+// extract (binary attachments are omitted and the ZIP cannot be restored directly); use JSON or
+// an encrypted .cfbak backup from Settings for a full lossless backup and restore.
 func ExportAllCSV(ds Dataset) ([]byte, error) {
 	units := ds.Settings.TwoDecimals
 	acctNames := make(map[string]string, len(ds.Accounts))
@@ -66,8 +68,9 @@ func ExportAllCSV(ds Dataset) ([]byte, error) {
 		{name: "settlements.csv", rows: settlementsCSVRows(ds.Settlements, units)},
 		{name: "earmarks.csv", rows: earmarksCSVRows(ds.Earmarks, units)},
 		{name: "documents.csv", rows: documentsCSVRows(ds.Documents)},
-		{name: "settings.csv", rows: settingsCSVRows(ds)},
 	}
+	sheets = append(sheets, extraCSVSheets(ds, units)...)
+	sheets = append(sheets, csvSheet{name: "settings.csv", rows: settingsCSVRows(ds)})
 	return zipCSVSheets(ds, sheets)
 }
 
@@ -77,7 +80,8 @@ func zipCSVSheets(ds Dataset, sheets []csvSheet) ([]byte, error) {
 	var summary strings.Builder
 	fmt.Fprintf(&summary,
 		"CashFlux CSV Export (schemaVersion=%d, baseCurrency=%s)\n\n"+
-			"This archive is a spreadsheet extract of your household tables for viewing and analysis.\n"+
+			"This archive is a spreadsheet extract of your structured household tables for viewing and analysis.\n"+
+			"Binary attachments are not included (artifacts.csv contains metadata only), and this ZIP cannot be restored directly.\n"+
 			"For a full lossless backup and restore, export JSON or an encrypted .cfbak backup from Settings.\n\nFiles:\n",
 		ds.SchemaVersion, ds.Settings.BaseCurrency)
 	for _, s := range sheets {

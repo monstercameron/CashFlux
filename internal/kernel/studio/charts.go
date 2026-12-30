@@ -36,6 +36,9 @@ type dot struct {
 
 func (m *moment) showChart(out *Shown, c ChartOf, p lookback.Period) error {
 	c = c.fitting()
+	if c.Months > maxChartMonths {
+		return badStep("months", ProblemChoose)
+	}
 	if c.CategoryID != "" && !m.hasCategory(c.CategoryID) {
 		return goneError{"category", c.CategoryID}
 	}
@@ -98,6 +101,7 @@ func (m *moment) months(count int) []lookback.Period {
 	if count <= 0 {
 		count = 6
 	}
+	count = min(count, maxChartMonths)
 	start := dateutil.MonthStart(m.today)
 	out := make([]lookback.Period, 0, count)
 	for i := count - 1; i >= 0; i-- {
@@ -207,7 +211,7 @@ func (m *moment) overMonths(source string, months []lookback.Period) (out []dot,
 			return nil, nil, err
 		}
 		v, err := parsed.Work(book)
-		if err == nil && (v.Unit == figures.Words || v.Unit == figures.Month) {
+		if err == nil && !chartableUnit(v.Unit) {
 			err = &figures.Problem{Reason: figures.Unreadable}
 		}
 		if err != nil {
@@ -275,8 +279,8 @@ func (m *moment) say(out *Shown, over ChartKind, dots []dot, shown ValueKind, fi
 			return d.day.AddDate(0, 0, 1).Day() != 1 || dateutil.MonthStart(d.day).Before(first)
 		})
 	}
-	if len(dots) < 2 || dots[0].first.Unit == figures.YesNo {
-		return nil // Yes and no do not rise.
+	if len(dots) < 2 {
+		return nil
 	}
 	if over != NetWorth && slices.ContainsFunc(dots, func(d dot) bool { return d.nought || d.first.Sign() == 0 }) {
 		// What comes every few months neither rose nor fell because it did not come in the last one.

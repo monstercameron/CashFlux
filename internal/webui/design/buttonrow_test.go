@@ -100,6 +100,10 @@ func TestButtonRowRules(t *testing.T) {
 	css := strings.ReplaceAll(page.CSS, " ", "")
 	for _, want := range []string{
 		"[data-button-row]>*",
+		`[data-workbench][data-sticky-footer]:not([role="dialog"]*)`,
+		`[data-workbench][data-form-room]form[data-form-sticky]>[data-form-actions="true"]:not([role="dialog"]*)`,
+		"position:static",
+		"background:transparent",
 		`[role="dialog"][data-form-room]form[data-form-sticky]>[data-form-actions="true"]`,
 		"[data-aside]:has(+:not([data-aside]))",
 		`[data-notice]>[aria-hidden]~[data-placement]:not([data-placement="trailing"])`,
@@ -134,6 +138,9 @@ func TestStickyBarCoversDrawerBottomRing(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("stickyBarStyle missing %q in:\n%s", want, got)
 		}
+	}
+	if !strings.Contains(page.HTML, "data-sticky-footer") {
+		t.Error("StickyFooter did not render data-sticky-footer attribute")
 	}
 }
 

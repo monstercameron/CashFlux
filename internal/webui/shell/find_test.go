@@ -119,11 +119,18 @@ func TestTheSearchFindsOtherNamesAndSettings(t *testing.T) {
 	for words, want := range map[string]string{"mortgage": "DebtPage", "exchange rate": "CurrenciesSettings", "dark": "LookSettings", "erase": "Start over or eraseSettings", "reset": "Start over or eraseSettings",
 		// What the menu has no name for, because it is part of another page.
 		"workflow": "StudioPage", "taxes": "ReportsPage", "retirement": "PlanningPage", "afford": "PlanningPage", "envelope": "BudgetsPage", "savings": "GoalsPage", "currency": "CurrenciesSettings",
+		// Export formats and backup keywords.
+		"export": "Backup and filesSettings", "json": "Backup and filesSettings", "zip": "Backup and filesSettings", "sqlite": "Backup and filesSettings",
 	} {
 		typed(t, s, words)
 		if got := listed(s); len(got) == 0 || got[0] != want {
 			t.Errorf("%q finds %q, want %q first", words, got, want)
 		}
+	}
+	// CSV also legitimately matches Imports (bank statement uploads), which sorts above Settings.
+	typed(t, s, "csv")
+	if got := listed(s); !slices.Contains(got, "Backup and filesSettings") {
+		t.Errorf("%q finds %q, want %q included", "csv", got, "Backup and filesSettings")
 	}
 }
 

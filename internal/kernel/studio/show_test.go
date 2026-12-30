@@ -122,7 +122,7 @@ func TestWhatTilesShow(t *testing.T) {
 		{chart(studio.ChartOf{Over: studio.OfFigure, Formula: "100 / income", Months: 3}), "02-28 #0.10; 03-18 #0.03"},
 		{chart(studio.ChartOf{Over: studio.OfFigure, Formula: "gone"}), "trouble figure; studio.problem.unknown"},
 		{chart(studio.ChartOf{Over: studio.OfFigure, Formula: "month"}), "trouble formula; studio.problem.formula"},
-		{chart(studio.ChartOf{Over: studio.OfFigure, Formula: "income > 5", Months: 2}), "02-28 true; 03-18 true"},
+		{chart(studio.ChartOf{Over: studio.OfFigure, Formula: "income > 5", Months: 2}), "trouble formula; studio.problem.formula"},
 		{chart(studio.ChartOf{Over: studio.OfFigure}), "waiting"},
 		{chart(studio.ChartOf{}), "waiting"},
 		{note("# Plan\n\nWe have {{income}} and\nspend {{expense}}. {{gone}}\n- See [Reports](/reports)\n* or [this](javascript:x)\n"), "heading: Plan; paragraph: We have 3000.00 and\nspend 1125.00. !gone; entry: See <Reports /reports>; entry: or [this](javascript:x); without CHF"},

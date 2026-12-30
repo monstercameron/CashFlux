@@ -264,7 +264,7 @@ func passing(column Column, test Test, value string) (func(cell) bool, error) {
 	case OfDays:
 		return passingDay(column, test, value)
 	default:
-		if test == Contains {
+		if !knownNumericTest(test) {
 			break
 		}
 		want, err := typedNumber(value)
@@ -280,6 +280,9 @@ func passing(column Column, test Test, value string) (func(cell) bool, error) {
 func passingDay(column Column, test Test, value string) (func(cell) bool, error) {
 	if test == Contains {
 		return func(c cell) bool { return !c.day.IsZero() && strings.Contains(c.day.Format(time.DateOnly), value) }, nil
+	}
+	if !knownNumericTest(test) {
+		return nil, badStep("test", ProblemColumn)
 	}
 	whole := column.Name == "month"
 	want, err := time.Parse(time.DateOnly, value)
@@ -316,9 +319,10 @@ func holds(test Test, order int) bool {
 		return order < 0
 	case atLeast:
 		return order >= 0
-	default:
+	case atMost:
 		return order <= 0
 	}
+	return false
 }
 
 // typedNumber reads the number that a column is compared with.

@@ -3,10 +3,14 @@
 package device
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"maps"
 	"reflect"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
@@ -167,10 +171,29 @@ func (d *Device) contents(ctx context.Context, file domain.Artifact) ([]byte, bo
 		return nil, false
 	}
 	kept, err := d.options.Files.Get(ctx, file.ID)
-	if err != nil || len(kept.Data) == 0 || file.Size > 0 && len(kept.Data) != file.Size {
+	if err != nil || len(kept.Data) == 0 || file.Size > 0 && len(kept.Data) != file.Size || !digestMatches(file.Digest, kept.Data) {
 		return nil, false
 	}
 	return kept.Data, true
+}
+
+// digestMatches verifies data against a recorded SHA-256 digest in either raw 64-hex form
+// (as docfile.Record writes) or "sha256:<64-hex>" form. Empty or unsupported legacy digests
+// are left unchecked.
+func digestMatches(recorded string, data []byte) bool {
+	hexDigest := strings.TrimSpace(recorded)
+	if len(hexDigest) >= 7 && strings.EqualFold(hexDigest[:7], "sha256:") {
+		hexDigest = hexDigest[7:]
+	}
+	if len(hexDigest) != sha256.Size*2 {
+		return true
+	}
+	want, err := hex.DecodeString(hexDigest)
+	if err != nil {
+		return true
+	}
+	got := sha256.Sum256(data)
+	return bytes.Equal(got[:], want)
 }
 
 // closed returns the saved dataset of a workspace that is not open.

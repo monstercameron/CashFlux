@@ -35,6 +35,18 @@ const (
 	largest = 105 * docfile.MB
 )
 
+// maxExportBytes is the largest encoded backup or restorable export produced by this device.
+// It matches largest so every file created here stays readable on restore. Tests may lower it.
+var maxExportBytes = largest
+
+// checkExportSize rejects encoded files that exceed the restore size limit.
+func checkExportSize(data []byte) error {
+	if len(data) > maxExportBytes {
+		return invalid("", settings.ProblemTooLarge, largest/docfile.MB)
+	}
+	return nil
+}
+
 // incoming is a file that was read. Its datasets hold nothing that belongs to a device.
 type incoming struct {
 	settings.Incoming

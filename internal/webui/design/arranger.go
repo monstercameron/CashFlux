@@ -40,6 +40,10 @@ type ArrangerOpts struct {
 	Add, Remove, Options func(id string)
 	// More are further entries for the menu of a tile, such as a link to where it is made.
 	More func(id string) []widgets.Action
+	// Extra draws optional content below the available tiles list and above the footer actions.
+	Extra func(context.Context) h.Node
+	// BuildHref overrides where "Build a tile" leads; empty defaults to "/studio".
+	BuildHref string
 }
 
 // Arranger moves, sizes, adds and takes off the tiles of a Board, for a drawer beside it. It is a
@@ -48,9 +52,17 @@ type ArrangerOpts struct {
 func Arranger(ctx context.Context, o ArrangerOpts) h.Node {
 	a := &arranger{ArrangerOpts: o, rc: router.From(ctx)}
 	a.announceMoves(ctx)
-	return h.Div(arrangerStyle.Sheet(),
+	items := []h.Item{
+		arrangerStyle.Sheet(),
 		Rows(ctx, RowsOpts{Plain: true, Label: kit.Msg("web.board.arrange"), Groups: func(t *rx.Track) []Group { return a.groups(ctx, t) }}),
-		a.end(ctx))
+	}
+	if o.Extra != nil {
+		if extra := o.Extra(ctx); extra != nil {
+			items = append(items, extra)
+		}
+	}
+	items = append(items, a.end(ctx))
+	return h.Div(items...)
 }
 
 type arranger struct {
@@ -148,8 +160,12 @@ func (a *arranger) end(ctx context.Context) h.Node {
 			Common: kit.Common{Size: kit.SizeSm}, Label: kit.Msg("web.board.sets"), Items: a.Sets, OnSelect: a.OnSet, Variant: kit.Outline, Placement: a11y.TopStart,
 		}))
 	}
+	buildHref := a.BuildHref
+	if buildHref == "" {
+		buildHref = "/studio"
+	}
 	return h.Div(append(parts, Button(ctx, kit.ButtonOpts{
-		Common: kit.Common{Size: kit.SizeSm}, Label: kit.Msg("web.board.build"), Href: "/studio", Variant: kit.Ghost,
+		Common: kit.Common{Size: kit.SizeSm}, Label: kit.Msg("web.board.build"), Href: buildHref, Variant: kit.Ghost,
 	}))...)
 }
 

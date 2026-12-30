@@ -571,3 +571,169 @@ func TestAChangeThatCannotBeSavedSaysSo(t *testing.T) {
 		t.Errorf("got %+v", rows)
 	}
 }
+
+func TestPreviewOpening(t *testing.T) {
+	f, api := household(t)
+	before := f.Store.Dump()
+	usd := func(minor int64) *pages.Value {
+		return &pages.Value{Kind: pages.Amount, Money: money.New(minor, "USD")}
+	}
+	for _, c := range []struct {
+		name, text string
+		want       pages.Opening
+	}{
+		{"empty", "", pages.Opening{State: pages.NoOpening}},
+		{"spaces only", "   \t  ", pages.Opening{State: pages.NoOpening}},
+		{"plain text", "  Monthly overview  ", pages.Opening{State: pages.Ready, Words: []pages.Words{{Text: "Monthly overview"}}}},
+		{"live household and built-in figures", "Kept {{shop_kept}} of {{income}}.", pages.Opening{State: pages.Ready, Words: []pages.Words{
+			{Text: "Kept "}, {Value: usd(99_950)}, {Text: " of "}, {Value: usd(300_000)}, {Text: "."}}}},
+		{"unknown figure", "Balance {{does_not_exist}}", pages.Opening{State: pages.Gone}},
+		{"cannot compute", "{{income / (accounts - accounts)}}", pages.Opening{State: pages.Failed}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := api.PreviewOpening(t.Context(), c.text)
+			if err != nil {
+				t.Fatalf("PreviewOpening(%q): %v", c.text, err)
+			}
+			if !reflect.DeepEqual(got, c.want) {
+				t.Fatalf("PreviewOpening(%q): got %+v, want %+v", c.text, got, c.want)
+			}
+		})
+	}
+	if !reflect.DeepEqual(f.Store.Dump(), before) {
+		t.Fatal("PreviewOpening mutated the store")
+	}
+	t.Run("missing exchange rate", func(t *testing.T) {
+		kerneltest.Seed(t, f, kernel.Transactions,
+			domain.Transaction{ID: "chf", AccountID: "abroad", Date: day(time.March, 5), Amount: money.New(-900, "CHF")})
+		got, err := api.PreviewOpening(t.Context(), "Spent {{expense}}")
+		want := pages.Opening{State: pages.Ready, Missing: []string{"CHF"}, Words: []pages.Words{
+			{Text: "Spent "}, {Value: usd(200_050)}}}
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("got %+v (%v), want %+v", got, err, want)
+		}
+	})
+	// Matches Page.Opening for the same saved sentence.
+	if err := edit(t, api, "car", func(e *pages.Edit) { e.Opening = "Kept {{shop_kept}}." }); err != nil {
+		t.Fatal(err)
+	}
+	preview, err := api.PreviewOpening(t.Context(), "Kept {{shop_kept}}.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := page(t, api, "car").Opening; !reflect.DeepEqual(preview, got) {
+		t.Fatalf("preview %+v differs from saved page opening %+v", preview, got)
+	}
+}
+
+func TestAddRejectsReservedHomeID(t *testing.T) {
+	f, api := household(t)
+	before := f.Store.Dump()
+	for _, id := range []string{"home", "HOME", " Home "} {
+		_, err := api.Add(t.Context(), pages.Draft{ID: id, Name: "My Page"})
+		if !errors.Is(err, kernel.ErrInvalid) {
+			t.Fatalf("Add(id=%q): got %v, want ErrInvalid", id, err)
+		}
+		if got := problems(err); !slices.Equal(got, []string{"id " + pages.ProblemNameTaken}) {
+			t.Fatalf("Add(id=%q): got problems %v, want [id %s]", id, got, pages.ProblemNameTaken)
+		}
+	}
+	if !reflect.DeepEqual(f.Store.Dump(), before) {
+		t.Fatal("rejected Add with reserved home id mutated the store")
+	}
+	// A page titled "Home" with a normal ID remains valid.
+	must(t)(api.Add(t.Context(), pages.Draft{ID: "page-1", Name: "Home"}))
+	got := row(t, api, "page-1")
+	if got.ID != "page-1" || got.Name != "Home" || got.Slug != "home" {
+		t.Fatalf("got %+v, want ID=page-1 Name=Home Slug=home", got)
+	}
+}
+
+func TestMoveUndoRedo(t *testing.T) {
+	f, api := household(t)
+	ctx, do := t.Context(), must(t)
+	order := func() string {
+		var out []string
+		for _, r := range list(t, api) {
+			out = append(out, r.ID)
+		}
+		return strings.Join(out, " ")
+	}
+	beforeMove := f.Store.Dump()
+	rec := do(api.Move(ctx, "car", "trip"))
+	if got := order(); got != "shop car trip" {
+		t.Fatalf("after Move(car, trip): %q", got)
+	}
+	if r := row(t, api, "car"); r.Above != "shop" || r.Below != "trip" {
+		t.Fatalf("car links after move: %+v", r)
+	}
+	afterMove := f.Store.Dump()
+	undone := do(f.Undo(ctx, rec))
+	if got := order(); got != "shop trip car" || !reflect.DeepEqual(f.Store.Dump(), beforeMove) {
+		t.Fatalf("after Undo: %q", got)
+	}
+	do(f.Undo(ctx, undone))
+	if got := order(); got != "shop car trip" || !reflect.DeepEqual(f.Store.Dump(), afterMove) {
+		t.Fatalf("after Redo: %q", got)
+	}
+	// Unaffected pages (shop) were not written by Move(car, trip), so editing shop does not conflict with undoing Move.
+	if err := edit(t, api, "shop", func(e *pages.Edit) { e.Hidden = true }); err != nil {
+		t.Fatal(err)
+	}
+	moveAgain := do(api.Move(ctx, "trip", "car"))
+	if err := edit(t, api, "shop", func(e *pages.Edit) { e.Hidden = false }); err != nil {
+		t.Fatal(err)
+	}
+	do(f.Undo(ctx, moveAgain))
+	if got := order(); got != "shop car trip" {
+		t.Fatalf("after Undo with concurrent edit on unaffected page: %q", got)
+	}
+	// Stale/deleted neighbor leaves the store untouched.
+	do(api.Remove(ctx, "trip"))
+	beforeStale := f.Store.Dump()
+	if _, err := api.Move(ctx, "car", "trip"); !errors.Is(err, kernel.ErrNotFound) {
+		t.Fatalf("Move to deleted neighbour: got %v, want ErrNotFound", err)
+	}
+	if !reflect.DeepEqual(f.Store.Dump(), beforeStale) {
+		t.Fatal("stale Move mutated the store")
+	}
+}
+
+func TestPlaceTileUndoRedo(t *testing.T) {
+	f, api := household(t)
+	ctx, do := t.Context(), must(t)
+	do(api.PutTile(ctx, "car", "us:cost"))
+	do(api.ResizeTile(ctx, "car", "us:cost", pages.Small))
+	do(api.PutTile(ctx, "car", "us:list"))
+	do(api.ResizeTile(ctx, "car", "us:list", pages.Half))
+	do(api.PutTile(ctx, "car", "pw:shop:note"))
+	if got := standing(page(t, api, "car")); got != "cost:1 Bills:2 Plan:4" {
+		t.Fatalf("setup tiles: %s", got)
+	}
+	if same := do(api.PlaceTile(ctx, "car", "us:cost", "us:cost")); same.Changed() {
+		t.Fatal("placing a tile at its own position changed something")
+	}
+	beforePlace := f.Store.Dump()
+	placeRec := do(api.PlaceTile(ctx, "car", "pw:shop:note", "us:cost"))
+	if got := standing(page(t, api, "car")); got != "Plan:4 cost:1 Bills:2" {
+		t.Fatalf("after PlaceTile: %s", got)
+	}
+	afterPlace := f.Store.Dump()
+	placeUndone := do(f.Undo(ctx, placeRec))
+	if got := standing(page(t, api, "car")); got != "cost:1 Bills:2 Plan:4" || !reflect.DeepEqual(f.Store.Dump(), beforePlace) {
+		t.Fatalf("after PlaceTile Undo: %s", got)
+	}
+	do(f.Undo(ctx, placeUndone))
+	if got := standing(page(t, api, "car")); got != "Plan:4 cost:1 Bills:2" || !reflect.DeepEqual(f.Store.Dump(), afterPlace) {
+		t.Fatalf("after PlaceTile Redo: %s", got)
+	}
+	// Stale/removed neighbor leaves the store untouched.
+	do(api.TakeOff(ctx, "car", "us:list"))
+	beforeStaleTile := f.Store.Dump()
+	if _, err := api.PlaceTile(ctx, "car", "us:cost", "us:list"); !errors.Is(err, kernel.ErrNotFound) {
+		t.Fatalf("PlaceTile to removed neighbour: got %v, want ErrNotFound", err)
+	}
+	if !reflect.DeepEqual(f.Store.Dump(), beforeStaleTile) {
+		t.Fatal("stale PlaceTile mutated the store")
+	}
+}

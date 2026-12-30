@@ -29,6 +29,10 @@ type API interface {
 	// name: small letters, digits and hyphens, with a number at the end when a page has it already.
 	// A page that keeps its name keeps its slug. An empty name has none.
 	Address(ctx context.Context, name, id string) (string, error)
+	// PreviewOpening evaluates a draft opening sentence using the same rules as Page.Opening
+	// without saving anything, so editors can show live values and flag unknown figures or missing
+	// exchange rates before saving.
+	PreviewOpening(ctx context.Context, text string) (Opening, error)
 
 	// Add creates a page without tiles, last in the order.
 	Add(ctx context.Context, draft Draft) (kernel.Receipt, error)
