@@ -84,10 +84,75 @@ func TestRestartCarrySamePeriodKeepsPriorPeriods(t *testing.T) {
 			wantRestartDay: day(2026, 11, 29),
 			wantCurCarry:   0,
 		},
+		{
+			name:           "weekly straddling Nov-Dec viewed Nov 30",
+			period:         domain.PeriodWeekly,
+			start:          day(2026, 10, 4),
+			initialCap:     0,
+			switchDay:      day(2026, 12, 2),
+			secondDay:      day(2026, 12, 3),
+			resumeDay:      day(2026, 12, 4),
+			checkPast:      day(2026, 11, 30),
+			wantPastCarry:  2400_00,
+			wantRestartDay: day(2026, 11, 29),
+			wantCurCarry:   0,
+		},
+		{
+			name:           "biweekly straddling Nov-Dec viewed Nov 30",
+			period:         domain.PeriodBiweekly,
+			start:          day(2026, 10, 4),
+			initialCap:     0,
+			switchDay:      day(2026, 12, 2),
+			secondDay:      day(2026, 12, 5),
+			resumeDay:      day(2026, 12, 8),
+			checkPast:      day(2026, 11, 30),
+			wantPastCarry:  1200_00,
+			wantRestartDay: day(2026, 11, 29),
+			wantCurCarry:   0,
+		},
+		{
+			name:           "quarterly month 3 viewed Nov",
+			period:         domain.PeriodQuarterly,
+			start:          day(2026, 7, 1),
+			initialCap:     0,
+			switchDay:      day(2026, 12, 2),
+			secondDay:      day(2026, 12, 10),
+			resumeDay:      day(2026, 12, 15),
+			checkPast:      day(2026, 11, 15),
+			wantPastCarry:  300_00,
+			wantRestartDay: day(2026, 10, 1),
+			wantCurCarry:   0,
+		},
+		{
+			name:           "quarterly month 3 viewed Oct",
+			period:         domain.PeriodQuarterly,
+			start:          day(2026, 7, 1),
+			initialCap:     0,
+			switchDay:      day(2026, 12, 2),
+			secondDay:      day(2026, 12, 10),
+			resumeDay:      day(2026, 12, 15),
+			checkPast:      day(2026, 10, 15),
+			wantPastCarry:  300_00,
+			wantRestartDay: day(2026, 10, 1),
+			wantCurCarry:   0,
+		},
+		{
+			name:           "yearly month 12 viewed Nov",
+			period:         domain.PeriodYearly,
+			start:          day(2025, 1, 1),
+			initialCap:     0,
+			switchDay:      day(2026, 12, 2),
+			secondDay:      day(2026, 12, 10),
+			resumeDay:      day(2026, 12, 15),
+			checkPast:      day(2026, 11, 15),
+			wantPastCarry:  300_00,
+			wantRestartDay: day(2026, 1, 1),
+			wantCurCarry:   0,
+		},
 	}
 
 	for _, tc := range cases {
-		for _, action := range []string{"stop", "cap", "cap-then-revert", "stop-then-resume"} {
+		for _, action := range []string{"just-switch", "stop", "cap", "cap-then-revert", "stop-then-resume"} {
 			t.Run(tc.name+"/"+action, func(t *testing.T) {
 				b := domain.Budget{
 					ID: "em", CategoryID: "save", Period: tc.period, Direction: domain.DirectionSave,
@@ -110,6 +175,7 @@ func TestRestartCarrySamePeriodKeepsPriorPeriods(t *testing.T) {
 				}
 
 				switch action {
+				case "just-switch":
 				case "stop":
 					was = b
 					b.Rollover = false
@@ -140,16 +206,16 @@ func TestRestartCarrySamePeriodKeepsPriorPeriods(t *testing.T) {
 					if !b.RolloverStart.Equal(tc.wantRestartDay) {
 						t.Errorf("after resume: RolloverStart = %s, want %s", b.RolloverStart.Format(time.DateOnly), tc.wantRestartDay.Format(time.DateOnly))
 					}
-					if got := eval(b, tc.resumeDay, tc.resumeDay).Carry.Amount; got != tc.wantCurCarry {
-						t.Errorf("after resume: current period carry = %d, want %d (saving carry leaked)", got, tc.wantCurCarry)
-					}
 				}
 
+				if got := eval(b, tc.switchDay, tc.secondDay).Carry.Amount; got != tc.wantCurCarry {
+					t.Errorf("after %s: current period carry = %d, want %d (saving carry leaked)", action, got, tc.wantCurCarry)
+				}
 				past := eval(b, tc.checkPast, tc.secondDay)
 				if past.Carry.Amount != tc.wantPastCarry {
 					t.Errorf("after %s: past carry = %d, want %d (CarriedUntil=%+v)", action, past.Carry.Amount, tc.wantPastCarry, b.CarriedUntil)
 				}
-				if gotFirst, _ := CarriedSince(b, mustRangeStart(b, tc.checkPast), ViewPeriod{WeekStart: time.Sunday}); !gotFirst.Equal(tc.start) {
+				if gotFirst, _ := CarriedSince(b, mustRangeStart(b, tc.checkPast), ViewPeriod{Anchor: tc.checkPast, WeekStart: time.Sunday}); !gotFirst.Equal(tc.start) {
 					t.Errorf("after %s: past CarriedSince = %s, want %s", action, gotFirst.Format(time.DateOnly), tc.start.Format(time.DateOnly))
 				}
 				if gotCap := carryPeriods(b, mustRangeStart(b, tc.checkPast)); gotCap != tc.initialCap {

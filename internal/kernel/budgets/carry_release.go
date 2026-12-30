@@ -135,7 +135,8 @@ func (p picture) releasedFromStops(b domain.Budget, month, curStart time.Time, e
 	total := money.Zero(p.base)
 	carriesCur := !endedNow && p.figures.CarriesOn(b, curStart)
 	for i, st := range stops {
-		if budgeting.DirectionOn(b, st.day.AddDate(0, 0, -1)).IsSaving() {
+		if budgeting.DirectionOn(b, st.day.AddDate(0, 0, -1)).IsSaving() ||
+			(st.day.Before(month) && budgeting.DirectionOn(b, month.AddDate(0, 0, -1)).IsSaving()) {
 			continue
 		}
 		prev := priorCarryBudget(b, st.day, st.was)

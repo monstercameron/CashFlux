@@ -159,7 +159,11 @@ func EvaluateRolloverView(b domain.Budget, in ViewInput, covers map[string]bool)
 				return RolloverView{}, fmt.Errorf("rollover set-aside: %w", err)
 			}
 		}
-		inputs = append(inputs, RolloverPeriod{Start: start, Base: base, Whole: win.Whole, Boost: boost, Spend: spend, PaidByTransfer: paidByTransfer, AtMost: carryPeriods(b, start)})
+		viewDay := p.Anchor
+		if viewDay.IsZero() {
+			viewDay = current
+		}
+		inputs = append(inputs, RolloverPeriod{Start: start, Base: base, Whole: win.Whole, Boost: boost, Spend: spend, PaidByTransfer: paidByTransfer, AtMost: carryPeriodsAt(b, start, viewDay)})
 		start = end
 	}
 	chain, err := BuildRolloverChain(inputs)
