@@ -666,17 +666,22 @@ func (l localAdapter) applySnapshot(snapshotJSON []byte, choice *syncengine.Choi
 		}
 		l.s.mu.Lock()
 		resolving := l.s.resolving
+		joiningSample := l.s.joiningSample
 		l.s.mu.Unlock()
 		var beforeRaw []byte
-		if !resolving {
+		if !resolving && !joiningSample {
 			beforeRaw, _ = l.ExportRedactedJSON()
+		}
+		compareJSON := snapshotJSON
+		if joiningSample {
+			compareJSON = nil
 		}
 		ctx := context.Background()
 		waiting := func() bool { return l.s.unsent.Waits(l.scope) }
 		var replaced int
 		run := func() error {
 			var err error
-			replaced, err = applier.ApplySyncSnapshotAt(ctx, l.bookID, waiting, snapshotJSON, with, applyFn)
+			replaced, err = applier.ApplySyncSnapshotAt(ctx, l.bookID, waiting, compareJSON, with, applyFn)
 			if errors.Is(err, device.ErrUnsaved) {
 				return syncengine.ErrLocalWaiting
 			}
@@ -694,7 +699,7 @@ func (l localAdapter) applySnapshot(snapshotJSON []byte, choice *syncengine.Choi
 		if err != nil {
 			return err
 		}
-		if !resolving && len(beforeRaw) > 0 {
+		if !resolving && !joiningSample && len(beforeRaw) > 0 {
 			names, explained := l.s.arrived(beforeRaw, snapshotJSON, choice)
 			if len(names) > 0 || (replaced > 0 && !explained) {
 				l.s.mu.Lock()
@@ -706,9 +711,16 @@ func (l localAdapter) applySnapshot(snapshotJSON []byte, choice *syncengine.Choi
 		}
 		return nil
 	}
-	localJSON, err := l.ExportRedactedJSON()
-	if err != nil {
-		return err
+	l.s.mu.Lock()
+	joiningSample := l.s.joiningSample
+	l.s.mu.Unlock()
+	var localJSON []byte
+	var err error
+	if !joiningSample {
+		localJSON, err = l.ExportRedactedJSON()
+		if err != nil {
+			return err
+		}
 	}
 	replaced := 0
 	if len(localJSON) > 0 {

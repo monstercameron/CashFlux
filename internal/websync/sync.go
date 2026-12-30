@@ -216,6 +216,7 @@ type Sync struct {
 	foundPaidTwice       []settings.PaidTwice // by the sync that runs, see notePaidTwice
 	lastPaidTwice        []settings.PaidTwice // since the app was opened
 	resolving            bool
+	joiningSample        bool
 	lastReason           string
 	devices              []settings.SyncDevice
 	devicesAt            time.Time
@@ -2024,6 +2025,14 @@ func (s *Sync) joinServerFromSample(ctx context.Context, eng *syncengine.Engine,
 		return err
 	}
 	adapter := localAdapter{s: s, bookID: next.LocalBookID, scope: scope}
+	s.mu.Lock()
+	s.joiningSample = true
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.joiningSample = false
+		s.mu.Unlock()
+	}()
 	if err := adapter.ApplyRemoteSnapshot(cleanJSON); err != nil {
 		return err
 	}
@@ -2061,6 +2070,12 @@ func (s *Sync) joinServerFromSample(ctx context.Context, eng *syncengine.Engine,
 	s.caughtUp = true
 	s.wrongPasscode = false
 	s.lastReason = ""
+	s.lastArrived = 0
+	s.lastReplaced = 0
+	s.lastReplacedNames = nil
+	s.lastSettled = nil
+	s.foundPaidTwice = nil
+	s.lastPaidTwice = nil
 	s.lastStatus = syncengine.StatusSnapshot{
 		Phase:        syncstate.PhaseSynced,
 		AppliedSeq:   head,

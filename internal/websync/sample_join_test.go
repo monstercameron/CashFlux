@@ -589,3 +589,69 @@ func TestSyncStatusHouseholdsReadyEmptyAndFailed(t *testing.T) {
 		t.Fatalf("failed lookup HouseholdsState = %q, want failed", st.HouseholdsState)
 	}
 }
+
+func TestSampleJoinReportsNoDroppedChangesOrReplacedCopy(t *testing.T) {
+	ctx := t.Context()
+	srv := newRealSyncServer(t, true)
+
+	devA := newRealDeviceRig(t, srv, "dev-a-sample-clean", true)
+	putTestAccount(t, devA.app, "acc-real", "Household Checking", 100000, "USD")
+	if err := devA.app.PutTransaction(domain.Transaction{
+		ID:        "tx-real-1",
+		AccountID: "acc-real",
+		Payee:     "Real Grocery",
+		Desc:      "Groceries",
+		Date:      time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC),
+		Amount:    money.New(-4200, "USD"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := devA.syncer.FindServer(ctx, srv.secure.URL); err != nil {
+		t.Fatal(err)
+	}
+	if err := devA.syncer.SignIn(ctx, settings.SignInDraft{Name: "cleansample", Password: realPassword, New: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := devA.syncer.Unlock(ctx, realPasscode); err != nil {
+		t.Fatal(err)
+	}
+	if err := devA.syncer.StartSync(ctx, ""); err != nil {
+		t.Fatalf("devA StartSync: %v", err)
+	}
+
+	devB := newRealDeviceRig(t, srv, "dev-b-sample-clean", true)
+	loadSampleOnRig(t, devB, "Sample Household", "Sample Checking")
+	if err := devB.syncer.FindServer(ctx, srv.secure.URL); err != nil {
+		t.Fatal(err)
+	}
+	if err := devB.syncer.SignIn(ctx, settings.SignInDraft{Name: "cleansample", Password: realPassword}); err != nil {
+		t.Fatal(err)
+	}
+	if err := devB.syncer.Unlock(ctx, realPasscode); err != nil {
+		t.Fatal(err)
+	}
+	there := waitServerHouseholds(t, ctx, devB)
+	if len(there) != 1 {
+		t.Fatalf("expected 1 household on server, got %+v", there)
+	}
+
+	if err := devB.syncer.StartSync(ctx, there[0].ID); err != nil {
+		t.Fatalf("devB StartSync join: %v", err)
+	}
+
+	st, err := devB.syncer.SyncStatus(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Replaced != 0 || len(st.ReplacedNames) != 0 || st.Arrived != 0 {
+		t.Fatalf("after untouched sample join: Replaced=%d ReplacedNames=%+v Arrived=%d, want all zero",
+			st.Replaced, st.ReplacedNames, st.Arrived)
+	}
+	safety, err := devB.dev.Safety(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(safety.Copies) != 0 {
+		t.Fatalf("after untouched sample join: Safety.Copies=%+v, want none", safety.Copies)
+	}
+}
