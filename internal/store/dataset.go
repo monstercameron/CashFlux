@@ -180,6 +180,9 @@ func (p *PreparedDataset) Counts() (accounts, transactions int) {
 // data (version 0) is treated as the initial release. Newer-than-supported data
 // is rejected rather than silently mishandled.
 func migrate(ds Dataset) (Dataset, error) {
+	if ds.SchemaVersion < 0 {
+		return Dataset{}, fmt.Errorf("store: invalid schema version %d", ds.SchemaVersion)
+	}
 	if ds.SchemaVersion == 0 {
 		ds.SchemaVersion = 1
 	}

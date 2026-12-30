@@ -131,3 +131,10 @@ func TestHouseholdIsFoundByItsWorkspace(t *testing.T) {
 		}
 	}
 }
+
+func TestImportRejectsNegativeSchemaVersion(t *testing.T) {
+	raw := []byte(`{"schemaVersion":-1,"datasets":["{}"]}`)
+	if _, err := UnmarshalEnvelope(raw); err == nil {
+		t.Fatal("negative envelope schemaVersion was accepted")
+	}
+}

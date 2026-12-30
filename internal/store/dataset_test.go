@@ -236,3 +236,10 @@ func TestImportRejectsGarbage(t *testing.T) {
 		t.Error("expected error on invalid JSON")
 	}
 }
+
+func TestImportRejectsNegativeSchemaVersion(t *testing.T) {
+	raw := []byte(`{"schemaVersion":-1,"accounts":[],"transactions":[]}`)
+	if _, err := Import(raw); err == nil {
+		t.Fatal("negative dataset schemaVersion was accepted")
+	}
+}
