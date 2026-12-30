@@ -243,6 +243,18 @@ func inActiveForm(account domain.Account, tracked []string, started bool, id str
 	return true
 }
 
+// bookedInActiveForm reports whether an adjustment belongs to the active statement form for
+// deletion. While a draft is open it requires tracked booking ownership; after any form transition
+// (DiscardStatement or FinishReconciliation, StatementSince set), an adjustment cannot be deleted
+// without a draft even if it was later unchecked and rechecked. Legacy draftless callers with no
+// StatementSince remain allowed.
+func bookedInActiveForm(account domain.Account, booked []string, started bool, id string) bool {
+	if started {
+		return slices.Contains(booked, id)
+	}
+	return account.StatementSince.IsZero()
+}
+
 // checkCancelTargets refuses to undo ticks or adjustments that belong to a finished statement
 // reconciliation or were already present before the active draft began.
 func checkCancelTargets(tx *kernel.Tx, account domain.Account, m match, started bool, tickedIDs, bookedIDs []string) error {
@@ -272,7 +284,7 @@ func checkCancelTargets(tx *kernel.Tx, account domain.Account, m match, started 
 		if entry.IsBalanceCheckpoint() || (!entry.OnlyCorrects() && !strings.HasPrefix(entry.ID, domain.AdjustmentPrefix)) {
 			return kernel.ErrInvalid
 		}
-		if coveredByReconciliation(account.Reconciliations, entry) || !inActiveForm(account, m.BookedIDs, started, id, entry.ClearedAt) {
+		if coveredByReconciliation(account.Reconciliations, entry) || !bookedInActiveForm(account, m.BookedIDs, started, id) {
 			return kernel.ErrConflict
 		}
 	}

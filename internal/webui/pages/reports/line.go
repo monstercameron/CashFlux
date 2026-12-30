@@ -92,6 +92,13 @@ func (r *report) lineRecord(ctx context.Context, page rx.Getter[reports.Page], d
 			hasLineFilter = true
 		}
 	}
+	if now.CategoryID == reports.None {
+		side := "spending"
+		if now.Income {
+			side = "income"
+		}
+		filters.Set("side", side)
+	}
 	if hasLineFilter {
 		actions = append(actions, widgets.Action{ID: "transactions", Label: kit.Msg("web.reports.transactions"), Href: transactionsIn(page(rx.Untracked()).Span, filters)})
 	}

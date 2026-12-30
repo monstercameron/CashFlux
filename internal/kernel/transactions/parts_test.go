@@ -198,11 +198,14 @@ func TestMakeAndEndTransfer(t *testing.T) {
 	out, in = record(t, f, kernel.Transactions, "card-out"), record(t, f, kernel.Transactions, "card-back")
 	same(t, "two payments", []any{out.IsTransfer(), in.IsTransfer(), worth()}, []any{false, false, before})
 
-	// Money back that becomes a transfer is no money back any more.
+	// Refund-linked rows cannot become a transfer until the refund link is removed.
+	refused(t, transactions.ProblemPairTaken)(api.MakeTransfer(t.Context(), transactions.Pairing{Transaction: refs(t, api, "shoes-back")[0], NewID: "new", AccountID: "savings"}))
+	same(t, "refund kept", exists(t, f, kernel.TxnLinks, "refund-shoes-back"), true)
+	done(t)(api.Unlink(t.Context(), transactions.Link{Kind: transactions.LinkRefund, Transaction: refs(t, api, "shoes-back")[0], RecordID: "shoes"}))
+	same(t, "no refund", exists(t, f, kernel.TxnLinks, "refund-shoes-back"), false)
 	done(t)(api.MakeTransfer(t.Context(), transactions.Pairing{Transaction: refs(t, api, "shoes-back")[0], NewID: "new", AccountID: "savings"}))
 	created := record(t, f, kernel.Transactions, "new")
 	same(t, "created", []any{created.Amount, created.TransferAccountID, created.Payee, created.Date}, []any{usd(-30_00), "checking", "Checking", day(12)})
-	same(t, "no refund", exists(t, f, kernel.TxnLinks, "refund-shoes-back"), false)
 	same(t, "nothing counts twice", page(t, api, transactions.View{Shop: "Shoe Shop"}).Answer.Spent.Amount, usd(80_00))
 }
 

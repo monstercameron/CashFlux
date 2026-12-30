@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/monstercameron/CashFlux/internal/csvsafe"
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -143,43 +142,9 @@ func categoryExportNames(cats []domain.Category) (names, paths map[string]string
 func guardCells(cells ...string) []string {
 	out := make([]string, len(cells))
 	for i, c := range cells {
-		out[i] = guardCell(c)
+		out[i] = csvsafe.Cell(c)
 	}
 	return out
-}
-
-func isLeadingIgnore(r rune) bool {
-	return r == '\ufeff' || unicode.IsSpace(r)
-}
-
-// guardCell applies csvsafe.Cell and also prefixes values whose leading
-// whitespace, UTF-8 BOM, or embedded line break precedes a formula trigger.
-// Legitimate signed numeric cells (e.g. "-45.25") remain unescaped.
-func guardCell(value string) string {
-	if csvsafe.NeedsGuard(value) || strings.HasPrefix(value, "'") {
-		return csvsafe.Cell(value)
-	}
-	if hasFormulaTrigger(value) {
-		return "'" + value
-	}
-	return value
-}
-
-func hasFormulaTrigger(value string) bool {
-	trimmed := strings.TrimLeftFunc(value, isLeadingIgnore)
-	if trimmed != value && csvsafe.NeedsGuard(trimmed) {
-		return true
-	}
-	for rest := value; ; {
-		idx := strings.IndexAny(rest, "\r\n")
-		if idx < 0 {
-			return false
-		}
-		rest = strings.TrimLeftFunc(rest[idx+1:], isLeadingIgnore)
-		if csvsafe.NeedsGuard(rest) {
-			return true
-		}
-	}
 }
 
 func csvDay(t time.Time) string {

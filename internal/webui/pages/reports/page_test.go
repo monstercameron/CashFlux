@@ -380,3 +380,26 @@ func TestReportsFeesLineNoUnfilteredLinkAndUnknownMemberNoEmptyChip(t *testing.T
 		t.Errorf("raw i18n key rendered on page: %s", s.Text())
 	}
 }
+
+func TestLineDrawerUncategorizedPreservesSide(t *testing.T) {
+	app := household(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		paid("unsorted-in", on(11, 2), "Found Check", "", "checking", 250_00),
+	)
+
+	s := at(t, app, "/reports?open=none")
+	sees(t, s, "Without a category", "Kiosk")
+	linksTo(t, s, "Transactions", "/transactions?category=none&from=2026-01-01&side=spending&to=2026-12-22")
+
+	s = at(t, app, "/reports?open=in:none")
+	sees(t, s, "Without a category", "Found Check")
+	linksTo(t, s, "Transactions", "/transactions?category=none&from=2026-01-01&side=income&to=2026-12-22")
+
+	s = at(t, app, "/reports?open=dining")
+	sees(t, s, "Dining out")
+	href, _ := s.Find("link", "Transactions").Attr("href")
+	if strings.Contains(href, "side=") {
+		t.Errorf("named category drawer unexpectedly added side= to Transactions href: %q", href)
+	}
+	linksTo(t, s, "Transactions", "/transactions?category=dining&from=2026-01-01&to=2026-12-22")
+}

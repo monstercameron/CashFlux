@@ -242,7 +242,7 @@ func lacks(t domain.Transaction) bool {
 func TestNoCommandLeavesAPaymentWithoutACategory(t *testing.T) {
 	r := rand.New(rand.NewPCG(305, 1))
 	did, turnedDown := map[string]int{}, map[string]int{}
-	for house := range 6 {
+	for house := range 12 {
 		f, api := household(t)
 		kerneltest.Seed(t, f, kernel.Transactions, randomRows(r)...)
 		for step := range 120 {

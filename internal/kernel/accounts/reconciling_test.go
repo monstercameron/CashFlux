@@ -545,3 +545,42 @@ func TestStaleCancelAfterDiscardRefused(t *testing.T) {
 		t.Fatalf("resumed.BookedIDs = %+v, want [%s]", resumed.BookedIDs, reconcile.AdjustmentID("rest"))
 	}
 }
+
+func TestStaleCancelCannotDeleteRetainedAdjustmentAfterRecheck(t *testing.T) {
+	f, api := household(t)
+	ctx := t.Context()
+	// Checking opens at 100.00; coffee is -4.00 (day 3).
+	s := statement(90_00, 5)
+	if _, err := api.KeepStatement(ctx, "checking", s); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.AdjustToStatement(ctx, "checking", accounts.Adjustment{
+		EntryID: "rest", Statement: s, Difference: usd(-10_00), Description: "Adjustment",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.DiscardStatement(ctx, "checking"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Uncheck and recheck the retained adjustment strictly after StatementSince so its ClearedAt moves forward.
+	adjID := reconcile.AdjustmentID("rest")
+	f.Clock.Set(f.Clock.Now().Add(time.Hour))
+	if _, err := api.SetCleared(ctx, "checking", false, adjID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.SetCleared(ctx, "checking", true, adjID); err != nil {
+		t.Fatal(err)
+	}
+	beforeCancel := f.Store.Dump()
+
+	if _, err := api.CancelReconciliation(ctx, "checking", nil, []string{"rest"}); !errors.Is(err, kernel.ErrConflict) {
+		t.Fatalf("stale CancelReconciliation after recheck: got %v, want ErrConflict", err)
+	}
+	if !reflect.DeepEqual(f.Store.Dump(), beforeCancel) {
+		t.Fatal("stale CancelReconciliation after recheck mutated store")
+	}
+	if !exists(t, f, kernel.Transactions, adjID) {
+		t.Fatalf("retained adjustment %s should remain in store after refused CancelReconciliation", adjID)
+	}
+}

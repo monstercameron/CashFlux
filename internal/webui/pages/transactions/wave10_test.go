@@ -55,19 +55,22 @@ func TestFilterBulkAccounts(t *testing.T) {
 
 func TestChangeOfOmitsConflictingAdjustmentFields(t *testing.T) {
 	refs := []transactions.Ref{{ID: "one"}}
-	c := change{reports: yes, moneyBack: yes, adjustment: yes}
+	c := change{category: "food", reports: yes, moneyBack: yes, adjustment: yes}
 	got := c.of(refs)
 	if got.Adjustment == nil || !*got.Adjustment {
 		t.Fatalf("Adjustment = %v, want true", got.Adjustment)
 	}
-	if got.LeftOut != nil || got.MoneyBack != nil {
-		t.Fatalf("conflicting fields not omitted: LeftOut=%v MoneyBack=%v", got.LeftOut, got.MoneyBack)
+	if got.CategoryID != nil || got.LeftOut != nil || got.MoneyBack != nil {
+		t.Fatalf("conflicting fields not omitted: CategoryID=%v LeftOut=%v MoneyBack=%v", got.CategoryID, got.LeftOut, got.MoneyBack)
 	}
 
-	cOff := change{reports: no, moneyBack: yes, adjustment: no}
+	cOff := change{category: "food", reports: no, moneyBack: yes, adjustment: no}
 	gotOff := cOff.of(refs)
 	if gotOff.Adjustment == nil || *gotOff.Adjustment {
 		t.Fatalf("Adjustment = %v, want false", gotOff.Adjustment)
+	}
+	if gotOff.CategoryID == nil || *gotOff.CategoryID != "food" {
+		t.Fatalf("when adjustment is no, expected CategoryID=food, got %v", gotOff.CategoryID)
 	}
 	if gotOff.LeftOut == nil || !*gotOff.LeftOut || gotOff.MoneyBack == nil || !*gotOff.MoneyBack {
 		t.Fatalf("when adjustment is no, expected LeftOut=true MoneyBack=true, got %v/%v", gotOff.LeftOut, gotOff.MoneyBack)

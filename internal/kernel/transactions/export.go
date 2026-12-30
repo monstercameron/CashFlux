@@ -32,6 +32,9 @@ func (s service) Export(ctx context.Context, view View, transactionIDs []string)
 // chosen returns the transactions with these ids, without those that are gone, or all matches. A list shows a transfer
 // in one row, but each account has its own side of it, so both are there.
 func (b *books) chosen(view View, ids []string) ([]domain.Transaction, error) {
+	if view.Review != NotWaiting {
+		return b.chosenReview(view, ids)
+	}
 	accounts, everyDay := set(view.AccountIDs), func(time.Time) bool { return true }
 	if len(ids) > 0 {
 		var rows []domain.Transaction
@@ -65,6 +68,36 @@ func (b *books) chosen(view View, ids []string) ([]domain.Transaction, error) {
 		}
 	}
 	return b.bothSides(rows, accounts, f.days.has)
+}
+
+// chosenReview scopes export strictly to the live review queue for view.
+func (b *books) chosenReview(view View, ids []string) ([]domain.Transaction, error) {
+	accounts, everyDay := set(view.AccountIDs), func(time.Time) bool { return true }
+	waiting, err := b.waitingIDs(view)
+	if err != nil {
+		return nil, err
+	}
+	target := waiting
+	if len(ids) > 0 {
+		allowed := set(waiting)
+		target = nil
+		for _, id := range ids {
+			if allowed[id] {
+				target = append(target, id)
+			}
+		}
+	}
+	rows := make([]domain.Transaction, 0, len(target))
+	for _, id := range target {
+		t, ok, err := b.txnByID(id)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			rows = append(rows, t)
+		}
+	}
+	return b.bothSides(rows, accounts, everyDay)
 }
 
 // bothSides adds the other side behind each side of a transfer, unless the view is about other accounts or other days:

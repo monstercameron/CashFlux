@@ -186,7 +186,7 @@ func (p *ledger) stripOf(ctx context.Context, s rx.Getter[sheet]) h.Node {
 				}),
 			})
 		}
-		return h.IfElse(p.wide, showpiece, func(ctx context.Context) h.Node {
+		return h.IfElse(func(t *rx.Track) bool { return !p.phone(t) }, showpiece, func(ctx context.Context) h.Node {
 			return kit.Disclosure(ctx, kit.DisclosureOpts{
 				Common:  kit.Common{ID: "days-disclosure"},
 				Summary: kit.Msg("web.transactions.strip.toggle"),

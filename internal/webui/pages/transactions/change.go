@@ -30,9 +30,6 @@ type change struct{ category, member, tags, cleared, reports, moneyBack, adjustm
 
 func (c change) of(refs []transactions.Ref) transactions.Change {
 	out := transactions.Change{Transactions: refs, AddTags: tagsIn(c.tags)}
-	if c.category != keep {
-		out.CategoryID = &c.category
-	}
 	switch c.member {
 	case keep:
 	case transactions.None:
@@ -45,6 +42,9 @@ func (c change) of(refs []transactions.Ref) transactions.Change {
 		out.Cleared = &cleared
 	}
 	if c.adjustment != yes {
+		if c.category != keep {
+			out.CategoryID = &c.category
+		}
 		if c.reports != keep {
 			leftOut := c.reports == no
 			out.LeftOut = &leftOut

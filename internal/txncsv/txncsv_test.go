@@ -81,6 +81,39 @@ func TestNoFormulas(t *testing.T) {
 	}
 }
 
+func TestWriteGuardsLeadingWhitespaceBOMAndMultilineFormulas(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{name: "leading_space", in: " =1+1", want: "' =1+1"},
+		{name: "bom_equals", in: "\ufeff=1+1", want: "'\ufeff=1+1"},
+		{name: "multiline_lf", in: "note\n=1+1", want: "'note\n=1+1"},
+		{name: "multiline_cr", in: "note\r=1+1", want: "'note\r=1+1"},
+		{name: "existing_quote_leading_space", in: "' =1+1", want: "'' =1+1"},
+		{name: "plain_multiline", in: "plain\ntext", want: "plain\ntext"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			row := read(t, Names{}, domain.Transaction{
+				ID: "t", Payee: tc.in, Note: tc.in, Amount: money.New(-450, "USD"),
+			})[0]
+			for _, col := range []string{"payee", "note"} {
+				if row[col] != tc.want {
+					t.Errorf("%s = %q, want %q", col, row[col], tc.want)
+				}
+				if got := csvsafe.Restore(row[col]); got != tc.in {
+					t.Errorf("Restore(%s) = %q, want %q", col, got, tc.in)
+				}
+			}
+			if row["amount"] != "-4.50" {
+				t.Errorf("amount = %q, want -4.50", row["amount"])
+			}
+		})
+	}
+}
+
 func TestWriteRefusesWhatJSONCannotHold(t *testing.T) {
 	if _, err := Write([]domain.Transaction{{ID: "t", Custom: map[string]any{"odd": math.NaN()}}}, Names{}, nil); err == nil {
 		t.Error("no error")

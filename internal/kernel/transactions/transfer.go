@@ -24,7 +24,7 @@ func (b *books) canPair(t domain.Transaction) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return !paired && !t.IsBalanceCheckpoint() && !t.OnlyCorrects() && !t.Amount.IsZero(), nil
+	return !paired && !t.IsBalanceCheckpoint() && !t.OnlyCorrects() && !t.Amount.IsZero() && !b.hasRefundLink(t.ID), nil
 }
 
 // hasOtherTransferAccount reports whether another active account can take the other side of a transfer.

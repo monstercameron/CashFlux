@@ -174,6 +174,58 @@ func TestExport(t *testing.T) {
 	}
 }
 
+func TestExportReviewScope(t *testing.T) {
+	_, api := household(t)
+	ctx := t.Context()
+	allReview := transactions.View{Review: transactions.AllWaiting, Time: transactions.Time{Kind: transactions.AllDays}}
+	transfersReview := transactions.View{Review: transactions.TransfersOnly, Time: transactions.Time{Kind: transactions.AllDays}}
+
+	// 1. Export(AllWaiting, nil) exports ONLY currently waiting Review transactions.
+	file, err := api.Export(ctx, allReview, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotIDs := csvTxnIDs(string(file.Data))
+	if slices.Contains(gotIDs, "pay") || slices.Contains(gotIDs, "whole-2") {
+		t.Errorf("AllWaiting export included settled rows: %v", gotIDs)
+	}
+	if !slices.Contains(gotIDs, "mystery") || !slices.Contains(gotIDs, "card-out") {
+		t.Errorf("AllWaiting export missing expected waiting rows: %v", gotIDs)
+	}
+
+	// 2. Export(AllWaiting, [waitingID, settledID]) exports ONLY waitingID.
+	file, err = api.Export(ctx, allReview, []string{"mystery", "pay"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, "intersect waiting and settled", csvTxnIDs(string(file.Data)), []string{"mystery"})
+
+	// 3. Export(TransfersOnly, [unfiledNonTransferID]) exports header only (0 data rows).
+	file, err = api.Export(ctx, transfersReview, []string{"mystery"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := csvTxnIDs(string(file.Data)); len(got) != 0 {
+		t.Errorf("TransfersOnly export for non-transfer id returned rows %v, want empty", got)
+	}
+	if strings.TrimSpace(string(file.Data)) == "" {
+		t.Errorf("expected CSV header row, got empty output")
+	}
+}
+
+func csvTxnIDs(csvText string) []string {
+	lines := strings.Split(strings.TrimSpace(csvText), "\n")
+	if len(lines) <= 1 {
+		return nil
+	}
+	ids := make([]string, 0, len(lines)-1)
+	for _, line := range lines[1:] {
+		id, _, _ := strings.Cut(line, ",")
+		ids = append(ids, strings.TrimSpace(id))
+	}
+	return ids
+}
+
 func TestExportFullCategoryPath(t *testing.T) {
 	f, api := household(t)
 	kerneltest.Seed(t, f, kernel.Categories,

@@ -514,3 +514,66 @@ func TestMakeTransfersSkipsRefundLinkedEntries(t *testing.T) {
 		t.Fatalf("refund link %s was not preserved", linkPick.ID)
 	}
 }
+
+func TestCanPairRejectsBothEndsOfRefundLink(t *testing.T) {
+	f, api := household(t)
+	ctx := t.Context()
+
+	// Refund pair on savings without MoneyBack flag so only the refund link distinguishes it.
+	buy := domain.Transaction{ID: "rp-buy", AccountID: "savings", Date: day(10), Desc: "Store purchase", CategoryID: "fun", Amount: usd(-150_00)}
+	ref := domain.Transaction{ID: "rp-ref", AccountID: "savings", Date: day(10), Desc: "Store refund", CategoryID: "fun", Amount: usd(150_00)}
+	link := domain.RefundLink("rp-buy", "rp-ref", day(10))
+	chkOut := spent("chk-out", "Checking out", "fun", day(10), 150_00)
+	chkIn := domain.Transaction{ID: "chk-in", AccountID: "checking", Date: day(10), Desc: "Checking in", CategoryID: "pay", Amount: usd(150_00)}
+	kerneltest.Seed(t, f, kernel.Transactions, buy, ref, chkOut, chkIn)
+	kerneltest.Seed(t, f, kernel.TxnLinks, link)
+
+	assertNoRefundCounterparts(t, api, []string{"rp-buy", "rp-ref", "chk-out", "chk-in"})
+
+	rBuy, rRef := refs(t, api, "rp-buy")[0], refs(t, api, "rp-ref")[0]
+	rOut, rIn := refs(t, api, "chk-out")[0], refs(t, api, "chk-in")[0]
+	badPairings := []transactions.Pairing{
+		{Transaction: rBuy, NewID: "bad-buy", AccountID: "checking"},
+		{Transaction: rRef, NewID: "bad-ref", AccountID: "checking"},
+		{Transaction: rOut, Other: &rRef},
+		{Transaction: rIn, Other: &rBuy},
+	}
+	for _, p := range badPairings {
+		refused(t, transactions.ProblemPairTaken)(api.MakeTransfer(ctx, p))
+		refused(t, transactions.ProblemPairTaken)(api.MakeTransfers(ctx, []transactions.Pairing{p}))
+	}
+	for _, id := range []string{"rp-buy", "rp-ref"} {
+		det, err := api.Transaction(ctx, id)
+		if err != nil || det.CanTransfer {
+			t.Errorf("Transaction(%s).CanTransfer = %v, err=%v; want false", id, det.CanTransfer, err)
+		}
+		fm, err := api.Form(ctx, id, transactions.Seed{})
+		if err != nil || fm.CanTransfer {
+			t.Errorf("Form(%s).CanTransfer = %v, err=%v; want false", id, fm.CanTransfer, err)
+		}
+	}
+	if !exists(t, f, kernel.TxnLinks, link.ID) {
+		t.Fatalf("refund link %s was not preserved", link.ID)
+	}
+	for _, id := range []string{"rp-buy", "rp-ref", "chk-out", "chk-in"} {
+		if d, err := api.Transaction(ctx, id); err != nil || d.OtherSide != nil {
+			t.Errorf("%s OtherSide = %+v err=%v, want nil", id, d.OtherSide, err)
+		}
+	}
+}
+
+func assertNoRefundCounterparts(t *testing.T, api transactions.API, ids []string) {
+	t.Helper()
+	ctx := t.Context()
+	for _, id := range ids {
+		cps, err := api.Counterparts(ctx, id)
+		if err != nil {
+			t.Fatalf("Counterparts(%s): %v", id, err)
+		}
+		for _, likely := range cps.Likely {
+			if likely.ID == "rp-buy" || likely.ID == "rp-ref" || id == "rp-buy" || id == "rp-ref" {
+				t.Errorf("Counterparts(%s) offered %s for a refund-linked row", id, likely.ID)
+			}
+		}
+	}
+}

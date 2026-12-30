@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/csv"
 	"strings"
+	"unicode"
 )
 
 // Mark is the byte order mark. Excel takes the letters of a file without it for those of an old alphabet,
@@ -22,18 +23,44 @@ func File(rows [][]string) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// NeedsGuard reports whether a CSV text cell begins with a character that
-// spreadsheet applications may interpret as a formula.
+// NeedsGuard reports whether a CSV text cell may be interpreted by spreadsheet
+// applications as a formula: a direct leading trigger (=, +, -, @, tab, CR, LF),
+// leading whitespace, control characters, or UTF-8 BOM before a trigger, or an
+// embedded CR or LF followed (after optional spaces or tabs) by =, +, -, or @.
+// A cell that already begins with a single quote is treated as literal text.
 func NeedsGuard(value string) bool {
-	if value == "" {
+	if value == "" || value[0] == '\'' {
 		return false
 	}
-	switch value[0] {
-	case '=', '+', '-', '@', '\t', '\r':
+	if isDirectTrigger(value[0]) {
 		return true
-	default:
+	}
+	trimmed := strings.TrimLeftFunc(value, isLeadingIgnore)
+	if trimmed != value && trimmed != "" && isDirectTrigger(trimmed[0]) {
+		return true
+	}
+	for rest := value; ; {
+		idx := strings.IndexAny(rest, "\r\n")
+		if idx < 0 {
+			return false
+		}
+		rest = rest[idx+1:]
+		after := strings.TrimLeft(rest, " \t")
+		if after != "" && strings.ContainsRune("=+-@", rune(after[0])) {
+			return true
+		}
+	}
+}
+
+func isDirectTrigger(b byte) bool {
+	return b == '=' || b == '+' || b == '-' || b == '@' || b == '\t' || b == '\r' || b == '\n'
+}
+
+func isLeadingIgnore(r rune) bool {
+	if r == '\t' || r == '\r' || r == '\n' {
 		return false
 	}
+	return r == '\ufeff' || unicode.IsSpace(r) || unicode.IsControl(r)
 }
 
 // Guard prefixes formula-leading text with a single quote so spreadsheets treat

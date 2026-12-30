@@ -172,9 +172,25 @@ func TestBulkChangeHidesCategoryWhenAdjustmentIsYes(t *testing.T) {
 	s.Press("button", "Change")
 	s.WaitFor("the form", has(s, "Change 6 transactions"))
 
-	if s.Field("Category") == nil {
+	cat := s.Field("Category")
+	if cat == nil {
 		t.Fatal("Category field should be visible when adjustment is Leave as it is")
 	}
+	// Choose a category, reports, and money back first before switching adjustment to Yes.
+	catID, _ := cat.Attr("id")
+	catOpts := s.QueryAll("#" + catID + " option")
+	if len(catOpts) < 2 {
+		t.Fatalf("expected at least 2 category options, got %d", len(catOpts))
+	}
+	catVal, _ := catOpts[1].Attr("value")
+	cat.Change(catVal)
+	leftOutNo := s.QueryAll(`[id$="-leftOut"] input[type="radio"][value="no"]`)
+	moneyBackYes := s.QueryAll(`[id$="-moneyBack"] input[type="radio"][value="yes"]`)
+	if len(leftOutNo) != 1 || len(moneyBackYes) != 1 {
+		t.Fatalf("expected leftOut=no (%d) and moneyBack=yes (%d) radios", len(leftOutNo), len(moneyBackYes))
+	}
+	s.User.Click(leftOutNo[0])
+	s.User.Click(moneyBackYes[0])
 
 	// Select Yes in the Balance or market adjustment radio group.
 	adjRadios := s.QueryAll(`[id$="-adjustment"] input[type="radio"][value="yes"]`)
@@ -187,17 +203,39 @@ func TestBulkChangeHidesCategoryWhenAdjustmentIsYes(t *testing.T) {
 	if cats := s.QueryAll(`select[id$="-category"]`); len(cats) != 0 {
 		t.Errorf("Category field remained in DOM (%d) when Balance or market adjustment = Yes", len(cats))
 	}
+
+	s.WaitFor("preview reflects adjustment", func() bool {
+		return slices.ContainsFunc(told(f, &f.previewed), func(c transactions.Change) bool {
+			return c.Adjustment != nil && *c.Adjustment
+		})
+	})
+	press(t, s, "Save changes")
+	s.WaitFor("the change", func() bool { return len(told(f, &f.change)) == 1 })
+	got := told(f, &f.change)[0]
+	if got.Adjustment == nil || !*got.Adjustment {
+		t.Fatalf("Adjustment = %v, want true", got.Adjustment)
+	}
+	if got.CategoryID != nil || got.LeftOut != nil || got.MoneyBack != nil {
+		t.Fatalf("submitted Change leaked hidden adjustment fields: CategoryID=%v LeftOut=%v MoneyBack=%v", got.CategoryID, got.LeftOut, got.MoneyBack)
+	}
+}
+
+func openWithMedia(t *testing.T, belowMD, atLG, inSteps bool) *webuitest.Screen {
+	t.Helper()
+	window := observers.NewMocks()
+	window.SetMediaQuery(ds.BelowMD, belowMD)
+	window.SetMediaQuery(ds.AtLG, atLG)
+	app := webuitest.New(t)
+	app.InSteps = inSteps
+	build := page.Page(page.Example())
+	return app.Open(t, "/transactions", "/transactions", func(ctx context.Context, rc *router.Context) h.Node {
+		return build(observers.WithMocks(ctx, window), rc)
+	}, page.Copy)
 }
 
 func TestStripFoldedOnPhoneAndOpenOnDesktop(t *testing.T) {
 	t.Run("phone wraps strip in folded disclosure", func(t *testing.T) {
-		window := observers.NewMocks()
-		window.SetMediaQuery(ds.BelowMD, true)
-		window.SetMediaQuery(ds.AtLG, false)
-		build := page.Page(page.Example())
-		s := webuitest.New(t).Open(t, "/transactions", "/transactions", func(ctx context.Context, rc *router.Context) h.Node {
-			return build(observers.WithMocks(ctx, window), rc)
-		}, page.Copy)
+		s := openWithMedia(t, true, false, false)
 
 		s.WaitFor("daily spending disclosure", func() bool {
 			return len(s.QueryAll("details#days-disclosure")) == 1
@@ -219,21 +257,23 @@ func TestStripFoldedOnPhoneAndOpenOnDesktop(t *testing.T) {
 	})
 
 	t.Run("phone stepped mode defers strip body until opened", func(t *testing.T) {
-		window := observers.NewMocks()
-		window.SetMediaQuery(ds.BelowMD, true)
-		window.SetMediaQuery(ds.AtLG, false)
-		app := webuitest.New(t)
-		app.InSteps = true
-		build := page.Page(page.Example())
-		s := app.Open(t, "/transactions", "/transactions", func(ctx context.Context, rc *router.Context) h.Node {
-			return build(observers.WithMocks(ctx, window), rc)
-		}, page.Copy)
+		s := openWithMedia(t, true, false, true)
 		s.WaitFor("daily spending disclosure", func() bool {
 			return len(s.QueryAll("details#days-disclosure")) == 1
 		})
 		s.Rest()
 		if len(s.QueryAll("details#days-disclosure [data-day]")) != 0 {
 			t.Fatalf("stepped phone strip disclosure mounted body while closed, want lazy")
+		}
+	})
+
+	t.Run("tablet renders strip directly without disclosure", func(t *testing.T) {
+		s := openWithMedia(t, false, false, false)
+		s.WaitFor("strip rendered directly", func() bool {
+			return len(s.QueryAll("[data-day]")) > 0
+		})
+		if len(s.QueryAll("details#days-disclosure")) != 0 {
+			t.Fatalf("tablet should render daily spending strip directly without disclosure wrapper")
 		}
 	})
 
