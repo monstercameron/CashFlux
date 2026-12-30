@@ -81,7 +81,7 @@ func TestExportAllCSVWritesEveryTableWithFormulaGuardAndDeterminism(t *testing.T
 		"goals.csv", "recurring.csv", "balance_snapshots.csv", "holdings.csv", "realized_sales.csv",
 		"tasks.csv", "members.csv", "events.csv", "rules.csv", "institutions.csv",
 		"shared_expenses.csv", "settlements.csv", "earmarks.csv", "documents.csv",
-		"custom_pages.csv", "placements.csv", "tiles.csv", "formulas.csv", "workflows.csv",
+		"custom_pages.csv", "placements.csv", "tiles.csv", "custom_figures.csv", "formulas.csv", "workflows.csv",
 		"artifacts.csv", "payee_aliases.csv", "account_groups.csv", "debt_payment_links.csv",
 		"custom_fields.csv", "plans.csv", "settings.csv",
 	} {
@@ -305,6 +305,8 @@ func syntheticFullCSVDataset(day time.Time) Dataset {
 		Placements: []domain.Placement{
 			{SchemaVersion: 1, ID: "pl-2", Surface: "dashboard", Spec: domain.WidgetSpec{ID: "w-2", Kind: domain.KindText, Title: "Note"}, Layout: dashlayout.Item{ColSpan: 1, RowSpan: 1}},
 			{SchemaVersion: 1, ID: "pl-1", Surface: "page:overview", Spec: domain.WidgetSpec{ID: "w-1", Kind: domain.KindKPI, Title: "+Title"}, Layout: dashlayout.Item{ColSpan: 2, RowSpan: 1, Importance: 3}, Hidden: true, SourceLibKey: "lib-kpi", LibLink: "link-1"},
+			{SchemaVersion: 1, ID: "st-2", Surface: "studio", Spec: domain.WidgetSpec{ID: "st-2", Kind: domain.KindBuilder, Title: "Daily Room", Graph: []byte(`{"kind":"figure","width":2,"lines":[{"formula":"safe_to_spend / days_left"}]}`)}, Layout: dashlayout.Item{ColSpan: 2, RowSpan: 1}},
+			{SchemaVersion: 1, ID: "st-1", Surface: "studio", Spec: domain.WidgetSpec{ID: "st-1", Kind: domain.KindBuilder, Title: "=Cash Tile", Graph: []byte(`{"kind":"note","width":1,"note":"=Check cash"}`)}, Layout: dashlayout.Item{ColSpan: 1, RowSpan: 1}},
 		},
 		Molecules: []domain.Molecule{
 			{Name: "savings_rate", Title: "Savings Rate", Formula: "saved / income", Shown: "percent", Doc: "Monthly ratio"},
@@ -349,7 +351,7 @@ func expectedCSVInventory() []string {
 	list := []string{
 		"README.txt", "account_groups.csv", "accounts.csv", "artifacts.csv",
 		"balance_snapshots.csv", "budgets.csv", "categories.csv", "custom_fields.csv",
-		"custom_pages.csv", "debt_payment_links.csv", "documents.csv", "earmarks.csv",
+		"custom_figures.csv", "custom_pages.csv", "debt_payment_links.csv", "documents.csv", "earmarks.csv",
 		"events.csv", "formulas.csv", "goals.csv", "holdings.csv", "institutions.csv",
 		"members.csv", "payee_aliases.csv", "placements.csv", "plans.csv",
 		"realized_sales.csv", "recurring.csv", "rules.csv", "settings.csv",
@@ -407,25 +409,27 @@ func assertReadmeInventory(t *testing.T, files map[string][]byte) {
 func assertExtraCSVTables(t *testing.T, files map[string][]byte) {
 	t.Helper()
 	checks := []struct {
-		file string
-		want []string
+		file    string
+		wantLen int
+		want    []string
 	}{
-		{"custom_pages.csv", []string{"cp-1", "'=SUM(1,2)", "overview", "home", "1", "true", "Hi {{net_worth}}", "old-1;old-2", "0", "0", "2026-11-05"}},
-		{"placements.csv", []string{"pl-1", "page:overview", "w-1", "kpi", "'+Title", "2", "1", "3", "true", "lib-kpi", "link-1", "1"}},
-		{"tiles.csv", []string{"custom_net", "'=Net", "assets - liabilities", "", "net_worth", ""}},
-		{"formulas.csv", []string{"f-1", "'=Margin", "(income - spend) / income", "true"}},
-		{"workflows.csv", []string{"wf-1", "'+Auto Flag", "true", "scheduled", "monthly", "2026-11-05", "5", "2026-11-05", "spend > 100", "1"}},
-		{"artifacts.csv", []string{"ar-1", "'@logo.png", "image", "image/png", "18", "sha256:aaa", "logo.png", "", "0", "hash-1", "2026-11-05"}},
-		{"payee_aliases.csv", []string{"pa-1", "'=BADPAYEE", "Good Name", "1", "2026-11-05"}},
-		{"account_groups.csv", []string{"ag-1", "'-Liquid", "a-1;a-2", "1", "liquid_cash"}},
-		{"debt_payment_links.csv", []string{"dp-1", "t1;t1b", "a-loan", "USD", "300.00", "40.00", "5.00", "100.00", "true", "amortization_estimate", "rule", "7", "2026-11-05"}},
-		{"custom_fields.csv", []string{"cf-1", "transaction", "project", "'=Project", "text", "", "true", "1"}},
-		{"plans.csv", []string{"pn-1", "'+Retire", "24", "5000.00", "USD", "2026-11-05", "true", "6.5", "1"}},
+		{"custom_pages.csv", 3, []string{"cp-1", "'=SUM(1,2)", "overview", "home", "1", "true", "Hi {{net_worth}}", "old-1;old-2", "0", "0", "2026-11-05"}},
+		{"placements.csv", 5, []string{"pl-1", "page:overview", "w-1", "kpi", "'+Title", "2", "1", "3", "true", "lib-kpi", "link-1", "1"}},
+		{"tiles.csv", 3, []string{"st-1", "'=Cash Tile", "note", "1", "", "'=Check cash"}},
+		{"custom_figures.csv", 3, []string{"custom_net", "'=Net", "assets - liabilities", "", "net_worth", ""}},
+		{"formulas.csv", 3, []string{"f-1", "'=Margin", "(income - spend) / income", "true"}},
+		{"workflows.csv", 3, []string{"wf-1", "'+Auto Flag", "true", "scheduled", "monthly", "2026-11-05", "5", "2026-11-05", "spend > 100", "1"}},
+		{"artifacts.csv", 3, []string{"ar-1", "'@logo.png", "image", "image/png", "18", "sha256:aaa", "logo.png", "", "0", "hash-1", "2026-11-05"}},
+		{"payee_aliases.csv", 3, []string{"pa-1", "'=BADPAYEE", "Good Name", "1", "2026-11-05"}},
+		{"account_groups.csv", 3, []string{"ag-1", "'-Liquid", "a-1;a-2", "1", "liquid_cash"}},
+		{"debt_payment_links.csv", 3, []string{"dp-1", "t1;t1b", "a-loan", "USD", "300.00", "40.00", "5.00", "100.00", "true", "amortization_estimate", "rule", "7", "2026-11-05"}},
+		{"custom_fields.csv", 3, []string{"cf-1", "transaction", "project", "'=Project", "text", "", "true", "1"}},
+		{"plans.csv", 3, []string{"pn-1", "'+Retire", "24", "5000.00", "USD", "2026-11-05", "true", "6.5", "1"}},
 	}
 	for _, tc := range checks {
 		rows := readCSVFile(t, files[tc.file])
-		if len(rows) != 3 {
-			t.Fatalf("%s rows = %d, want 3", tc.file, len(rows))
+		if len(rows) != tc.wantLen {
+			t.Fatalf("%s rows = %d, want %d", tc.file, len(rows), tc.wantLen)
 		}
 		got := rows[1][:len(tc.want)]
 		if !slices.Equal(got, tc.want) {

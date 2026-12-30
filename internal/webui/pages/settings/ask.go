@@ -67,7 +67,8 @@ func secretInput[T any](model *validate.TypedForm[T], name, label, help, autocom
 
 // deliver gives a file to the browser. Exports download straight away so async generation never
 // loses the browser's save-picker activation. Backups keep the picker when available so saying no
-// skips marking the backup as handed over, and fall back to a download when the picker is unavailable.
+// skips marking the backup as handed over, and fall back to a download when the picker is
+// unavailable or its user activation expired (ErrPermissionDenied).
 func (p *page) deliver(ctx context.Context, file settings.File, backup bool) (taken bool, err error) {
 	if !backup {
 		return downloadFile(ctx, file)
@@ -76,7 +77,7 @@ func (p *page) deliver(ctx context.Context, file settings.File, backup bool) (ta
 	switch {
 	case errors.Is(err, device.ErrPickerCancelled):
 		return false, nil
-	case errors.Is(err, device.ErrUnavailable):
+	case errors.Is(err, device.ErrUnavailable), errors.Is(err, device.ErrPermissionDenied):
 		if err = design.DownloadFile(ctx, design.PickedFile{Name: file.Name, MIME: file.Type, Data: file.Data}); err != nil {
 			return false, err
 		}

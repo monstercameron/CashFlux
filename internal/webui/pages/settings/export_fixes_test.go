@@ -154,6 +154,35 @@ func TestDeliverExportsUseDownloadAndBackupFallsBack(t *testing.T) {
 			t.Fatalf("Handed called %d times for fallback backup, want 1", got)
 		}
 	})
+
+	t.Run("backup falls back to DownloadFile when picker activation expired (ErrPermissionDenied)", func(t *testing.T) {
+		api := &spyExportAPI{API: WholeExample()}
+		p := &page{area: api}
+		browser := device.NewMock()
+		ctx := device.WithFilePickerProvider(device.WithMock(t.Context(), browser), deniedPicker{})
+		file := settings.File{ID: "bak", Name: "backup.cfbak", Type: "application/octet-stream", Data: []byte("data")}
+
+		taken, err := p.deliver(ctx, file, true)
+		if err != nil || !taken {
+			t.Fatalf("deliver(backup=true, denied picker) = (%v, %v), want (true, nil)", taken, err)
+		}
+		if len(browser.Downloads) != 1 || browser.Downloads[0].Filename != "backup.cfbak" {
+			t.Fatalf("Downloads = %+v, want backup.cfbak", browser.Downloads)
+		}
+		if got := api.handed.Load(); got != 1 {
+			t.Fatalf("Handed called %d times for ErrPermissionDenied fallback backup, want 1", got)
+		}
+	})
+}
+
+type deniedPicker struct{}
+
+func (deniedPicker) OpenFile(context.Context, device.OpenFileOptions) ([]device.PickedFile, error) {
+	return nil, device.ErrPermissionDenied
+}
+
+func (deniedPicker) SaveFile(context.Context, []byte, device.SaveFileOptions) error {
+	return device.ErrPermissionDenied
 }
 
 func TestExportSectionOrderCopyAndMissingAttachmentWarning(t *testing.T) {

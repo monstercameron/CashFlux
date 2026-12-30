@@ -20,7 +20,8 @@ func extraCSVSheets(ds Dataset, units currency.Units) []csvSheet {
 	return []csvSheet{
 		{name: "custom_pages.csv", rows: customPagesCSVRows(ds.CustomPages)},
 		{name: "placements.csv", rows: placementsCSVRows(ds.Placements)},
-		{name: "tiles.csv", rows: tilesCSVRows(ds.Molecules)},
+		{name: "tiles.csv", rows: studioTilesCSVRows(ds.Placements)},
+		{name: "custom_figures.csv", rows: customFiguresCSVRows(ds.Molecules)},
 		{name: "formulas.csv", rows: formulasCSVRows(ds.Formulas)},
 		{name: "workflows.csv", rows: workflowsCSVRows(ds.Workflows)},
 		{name: "artifacts.csv", rows: artifactsCSVRows(ds.Artifacts)},
@@ -71,7 +72,45 @@ func placementsCSVRows(items []domain.Placement) [][]string {
 	return rows
 }
 
-func tilesCSVRows(items []domain.Molecule) [][]string {
+type studioTileGraph struct {
+	Kind  string `json:"kind"`
+	Width int    `json:"width"`
+	Note  string `json:"note"`
+	Lines []struct {
+		Formula string `json:"formula"`
+	} `json:"lines"`
+}
+
+func studioTilesCSVRows(items []domain.Placement) [][]string {
+	var studioItems []domain.Placement
+	for _, p := range items {
+		if p.Surface == "studio" {
+			studioItems = append(studioItems, p)
+		}
+	}
+	slices.SortFunc(studioItems, func(a, b domain.Placement) int {
+		return cmp.Compare(a.ID, b.ID)
+	})
+	rows := [][]string{{"id", "title", "kind", "width", "formula", "note", "graph_json"}}
+	for _, p := range studioItems {
+		var g studioTileGraph
+		_ = json.Unmarshal(p.Spec.Graph, &g)
+		width := g.Width
+		if width == 0 {
+			width = p.Layout.ColSpan
+		}
+		formula := ""
+		if len(g.Lines) > 0 {
+			formula = g.Lines[0].Formula
+		}
+		rows = append(rows, guardCells(
+			p.ID, p.Spec.Title, g.Kind, strconv.Itoa(width), formula, g.Note, string(p.Spec.Graph),
+		))
+	}
+	return rows
+}
+
+func customFiguresCSVRows(items []domain.Molecule) [][]string {
 	sorted := slices.Clone(items)
 	slices.SortFunc(sorted, func(a, b domain.Molecule) int {
 		return cmp.Compare(a.Name, b.Name)
