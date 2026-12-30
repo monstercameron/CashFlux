@@ -235,6 +235,9 @@ func crossed(log []logEntry) (keys []RecordKey, conflict bool) {
 		for _, key := range lostAccounts(changes, others) {
 			found[key] = struct{}{}
 		}
+		if baseCurrencyConflict(changes, others) {
+			found[RecordKey{Table: "settings", ID: "app"}] = struct{}{}
+		}
 	}
 	return sortedRecordKeys(found), conflict || len(found) > 0
 }
