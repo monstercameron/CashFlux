@@ -83,7 +83,15 @@ func agree(t *testing.T, app *appstate.App, host *Host, why string) (done, open 
 		}
 		if at := slices.IndexFunc(cards.Cards, func(c credit.Card) bool { return c.AccountID == account.ID }); at >= 0 {
 			card := cards.Cards[at]
-			if says["Cards"] = !card.Due.IsZero() && !card.DuePaid; says["Cards"] && card.DueLeast.Amount != -bill.Amount.Amount {
+			if !card.Due.IsZero() && !card.DuePaid && card.Due.Before(due) {
+				// Credit keeps an older open due date (matching Debt Plan and Bills; see docs/adr/kernel-api/credit.txt).
+				if want, ok := olderOpen(t, host, why, account, card.Due); !ok {
+					t.Errorf("%s: %s starts with %s, which is not open on Bills", why, account.Name, card.Due.Format(time.DateOnly))
+				} else if card.DueLeast.Amount != want {
+					t.Errorf("%s: %s: Cards asks for %v on %s and Bills for %d", why, account.Name, card.DueLeast, card.Due.Format(time.DateOnly), want)
+				}
+				says["Cards"] = says["Bills"]
+			} else if says["Cards"] = !card.Due.IsZero() && !card.DuePaid; says["Cards"] && card.DueLeast.Amount != -bill.Amount.Amount {
 				t.Errorf("%s: %s: Cards asks for %v and Bills for %v", why, account.Name, card.DueLeast, bill.Amount)
 			}
 		}
@@ -114,6 +122,24 @@ func agree(t *testing.T, app *appstate.App, host *Host, why string) (done, open 
 		}
 	}
 	return done, open
+}
+
+// olderOpen returns the total amount left on open Bills for account on first, and whether any exist.
+func olderOpen(t *testing.T, host *Host, why string, account domain.Account, first time.Time) (int64, bool) {
+	t.Helper()
+	page, err := host.Recurring.Page(t.Context(), recurring.View{From: first, To: first})
+	if err != nil {
+		t.Fatalf("%s: bills: %v", why, err)
+	}
+	var total int64
+	found := false
+	for _, d := range page.Agenda.Dues {
+		if d.DebtID == account.ID && d.Day.Equal(first) && d.State != recurring.Settled && d.State != recurring.Nothing && d.State != recurring.Skipped {
+			total += -d.Amount.Amount
+			found = true
+		}
+	}
+	return total, found
 }
 
 // startsWith reports whether a page about debts names an older due date than the one that is looked at, as it has to while
