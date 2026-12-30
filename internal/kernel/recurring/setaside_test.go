@@ -405,3 +405,156 @@ func TestSetAsideGoalRestoredAfterCancelPauseUncancelResume(t *testing.T) {
 		t.Fatalf("after Cancel->Pause->Uncancel->Resume goals = %+v, want 1 active set-aside-ins goal", all)
 	}
 }
+
+func TestSetAsideGoalPausesWhenDebtPaidOffByTransfer(t *testing.T) {
+	setupCard := func(t *testing.T, cad domain.RecurringCadence, saved int64) (*kerneltest.Fixture, API) {
+		t.Helper()
+		f, api := setup(t, bill("gym", day(3, 15)))
+		f.Clock.Set(day(6, 15))
+		mustDo(t, f, func(tx *kernel.Tx) error {
+			card := creditCard("card", "Visa", "USD", -2000_00, 50_00, 15)
+			return kernel.Create(tx, kernel.Accounts, card)
+		})
+		if _, err := api.Add(t.Context(), Draft{
+			ID: "yr-debt", Name: "Card Paydown", Amount: usd(-1200_00),
+			Cadence: cad, NextDue: day(6, 15),
+			AccountID: "chk", PaysAccountID: "card", CategoryID: "fun", SetAside: true,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if saved > 0 {
+			mustDo(t, f, func(tx *kernel.Tx) error {
+				g, ok, err := kernel.Get(tx, kernel.Goals, "set-aside-yr-debt")
+				if err != nil || !ok {
+					t.Fatalf("missing goal: ok=%v err=%v", ok, err)
+				}
+				g.CurrentAmount = usd(saved)
+				return kernel.Put(tx, kernel.Goals, g)
+			})
+		}
+		return f, api
+	}
+	planOf := func(t *testing.T, f *kerneltest.Fixture, g domain.Goal) goalplan.Goal {
+		t.Helper()
+		hh, err := kernel.Query(t.Context(), f.Kernel, kernel.Settings)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gp, err := goalplan.Of(g, kernelread.Rates(hh), f.Today())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return gp
+	}
+	payoff := func(t *testing.T, f *kerneltest.Fixture, outID, inID, groupID string) kernel.Receipt {
+		t.Helper()
+		rec, err := f.Do(t.Context(), kernel.Command{
+			Name: "test.transfer", Needs: kernel.EditRecords,
+			Plan: func(tx *kernel.Tx) error {
+				if err := kernel.Create(tx, kernel.Transactions, domain.Transaction{
+					ID: outID, AccountID: "chk", TransferAccountID: "card", TransferGroupID: groupID,
+					Date: day(6, 15), Payee: "Visa", Amount: usd(-2000_00),
+				}); err != nil {
+					return err
+				}
+				return kernel.Create(tx, kernel.Transactions, domain.Transaction{
+					ID: inID, AccountID: "card", TransferAccountID: "chk", TransferGroupID: groupID,
+					Date: day(6, 15), Payee: "Checking", Amount: usd(2000_00),
+				})
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rec
+	}
+
+	t.Run("full payoff pauses preserving saved money and resumes on undo delete or new charge", func(t *testing.T) {
+		f, _ := setupCard(t, domain.CadenceYearly, 300_00)
+		rec := payoff(t, f, "x1-out", "x1-in", "g1")
+
+		f.Clock.Set(day(7, 1))
+		all := goals(t, f)
+		if len(all) != 1 {
+			t.Fatalf("after payoff got %d goals, want 1", len(all))
+		}
+		if gp := planOf(t, f, all[0]); !all[0].PausedUntil.Equal(pausedForever) || !gp.Paused || !gp.Needs.IsZero() || all[0].CurrentAmount != usd(300_00) {
+			t.Fatalf("after full payoff on 2026-07-01: PausedUntil=%s Paused=%v Needs=%s Current=%s (want pausedForever, paused, $0.00, $300.00)",
+				all[0].PausedUntil.Format(time.DateOnly), gp.Paused, gp.Needs, all[0].CurrentAmount)
+		}
+
+		// Undo & Redo are exact.
+		f.Clock.Set(day(6, 15))
+		undoRec, err := f.Kernel.Undo(t.Context(), rec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if g := goals(t, f)[0]; !g.PausedUntil.IsZero() || !g.TargetDate.Equal(day(6, 15)) || g.CurrentAmount != usd(300_00) {
+			t.Fatalf("after Undo: PausedUntil=%s TargetDate=%s Current=%s", g.PausedUntil.Format(time.DateOnly), g.TargetDate.Format(time.DateOnly), g.CurrentAmount)
+		}
+		if _, err := f.Kernel.Undo(t.Context(), undoRec); err != nil {
+			t.Fatal(err)
+		}
+		if g := goals(t, f)[0]; !g.PausedUntil.Equal(pausedForever) {
+			t.Fatalf("after Redo: PausedUntil=%s, want pausedForever", g.PausedUntil.Format(time.DateOnly))
+		}
+
+		// Deleting the transfer directly resumes the active goal.
+		mustDo(t, f, func(tx *kernel.Tx) error {
+			if _, err := kernel.Delete(tx, kernel.Transactions, "x1-out"); err != nil {
+				return err
+			}
+			_, err := kernel.Delete(tx, kernel.Transactions, "x1-in")
+			return err
+		})
+		if g := goals(t, f)[0]; !g.PausedUntil.IsZero() || !g.TargetDate.Equal(day(6, 15)) {
+			t.Fatalf("after deleting payoff transfer: PausedUntil=%s TargetDate=%s, want active 2026-06-15", g.PausedUntil.Format(time.DateOnly), g.TargetDate.Format(time.DateOnly))
+		}
+
+		// Paying off again pauses it; adding a new charge on the card later resumes it.
+		payoff(t, f, "x2-out", "x2-in", "g2")
+		if g := goals(t, f)[0]; !g.PausedUntil.Equal(pausedForever) {
+			t.Fatalf("after second payoff: PausedUntil=%s, want pausedForever", g.PausedUntil.Format(time.DateOnly))
+		}
+		f.Clock.Set(day(6, 20))
+		chargeRec, err := f.Do(t.Context(), kernel.Command{
+			Name: "test.charge", Needs: kernel.EditRecords,
+			Plan: func(tx *kernel.Tx) error {
+				return kernel.Create(tx, kernel.Transactions, domain.Transaction{
+					ID: "chg1", AccountID: "card", Date: day(6, 20),
+					Payee: "Flight", CategoryID: "fun", Amount: usd(-1500_00),
+				})
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if g := goals(t, f)[0]; !g.PausedUntil.IsZero() || g.CurrentAmount != usd(300_00) {
+			t.Fatalf("after new charge on card: PausedUntil=%s Current=%s, want active $300.00", g.PausedUntil.Format(time.DateOnly), g.CurrentAmount)
+		}
+		// Undoing the new charge pauses the goal again cleanly.
+		if _, err := f.Kernel.Undo(t.Context(), chargeRec); err != nil {
+			t.Fatal(err)
+		}
+		if g := goals(t, f)[0]; !g.PausedUntil.Equal(pausedForever) {
+			t.Fatalf("after undoing new charge: PausedUntil=%s, want pausedForever", g.PausedUntil.Format(time.DateOnly))
+		}
+	})
+
+	t.Run("quarterly empty goal pauses on full payoff and resumes on undo", func(t *testing.T) {
+		f, _ := setupCard(t, domain.CadenceQuarterly, 0)
+		rec := payoff(t, f, "q-out", "q-in", "qg1")
+		f.Clock.Set(day(7, 1))
+		g := goals(t, f)[0]
+		if gp := planOf(t, f, g); !g.PausedUntil.Equal(pausedForever) || !gp.Paused || !gp.Needs.IsZero() {
+			t.Fatalf("quarterly after payoff: PausedUntil=%s Paused=%v Needs=%s", g.PausedUntil.Format(time.DateOnly), gp.Paused, gp.Needs)
+		}
+		f.Clock.Set(day(6, 15))
+		if _, err := f.Kernel.Undo(t.Context(), rec); err != nil {
+			t.Fatal(err)
+		}
+		if g := goals(t, f)[0]; !g.PausedUntil.IsZero() {
+			t.Fatalf("quarterly after Undo: PausedUntil=%s, want zero", g.PausedUntil.Format(time.DateOnly))
+		}
+	})
+}

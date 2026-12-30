@@ -118,8 +118,8 @@ func setAside(tx *kernel.Tx) error {
 	if err != nil {
 		return err
 	}
-	txnChanged, err := transferChanged(tx)
-	if err != nil || (len(deltas) == 0 && len(cancelDeltas) == 0 && len(linkIDs) == 0 && !paidChanged && !txnChanged) {
+	txnChanged, debtTouched, err := txnsAffectingDebt(tx)
+	if err != nil || (len(deltas) == 0 && len(cancelDeltas) == 0 && len(linkIDs) == 0 && !paidChanged && !txnChanged && len(debtTouched) == 0) {
 		return err
 	}
 	goals, err := goalbook.All(tx, tx.Today())
@@ -147,23 +147,28 @@ func setAside(tx *kernel.Tx) error {
 			return err
 		}
 	}
-	if !paidChanged && !txnChanged && len(linkIDs) == 0 {
+	if !paidChanged && !txnChanged && len(linkIDs) == 0 && len(debtTouched) == 0 {
 		return nil
 	}
 	for _, g := range goals {
 		id := smoothing.SmoothingRecurringID(g)
-		if id == "" || seen[id] || (!paidChanged && !txnChanged && !slices.Contains(linkIDs, id)) {
+		if id == "" || seen[id] {
+			continue
+		}
+		all := paidChanged || txnChanged || slices.Contains(linkIDs, id)
+		if !all && len(debtTouched) == 0 {
+			continue
+		}
+		item, exists, err := kernel.Get(tx, kernel.Recurring, id)
+		if err != nil || !exists || (!all && !debtTouched[item.PaysAccountID]) {
+			if err != nil {
+				return err
+			}
 			continue
 		}
 		seen[id] = true
-		item, exists, err := kernel.Get(tx, kernel.Recurring, id)
-		if err != nil {
+		if err := syncSetAsideGoal(tx, known, &payable, goals, id, markItem(&item, beforeCancel), markItem(&item, nowCancel)); err != nil {
 			return err
-		}
-		if exists {
-			if err := syncSetAsideGoal(tx, known, &payable, goals, id, markItem(&item, beforeCancel), markItem(&item, nowCancel)); err != nil {
-				return err
-			}
 		}
 	}
 	return nil
@@ -190,17 +195,42 @@ func syncCancelledSetAside(tx *kernel.Tx, known dates, payable **repay.Household
 	return nil
 }
 
-func transferChanged(tx *kernel.Tx) (bool, error) {
+// txnsAffectingDebt reports whether any transaction delta is a transfer (which can pay any debt
+// bill) or touches a liability account (whose balance determines whether a debt bill has anything
+// left to pay).
+func txnsAffectingDebt(tx *kernel.Tx) (bool, map[string]bool, error) {
 	txDeltas, err := kernel.Deltas(tx, kernel.Transactions)
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
+	checked := map[string]bool{}
+	var debtTouched map[string]bool
 	for _, d := range txDeltas {
 		if (d.Before != nil && d.Before.IsTransfer()) || (d.After != nil && d.After.IsTransfer()) {
-			return true, nil
+			return true, nil, nil
+		}
+		for _, t := range []*domain.Transaction{d.Before, d.After} {
+			if t == nil || t.AccountID == "" {
+				continue
+			}
+			isDebt, seen := checked[t.AccountID]
+			if !seen {
+				acct, ok, err := kernel.Get(tx, kernel.Accounts, t.AccountID)
+				if err != nil {
+					return false, nil, err
+				}
+				isDebt = ok && acct.IsLiability()
+				checked[t.AccountID] = isDebt
+			}
+			if isDebt {
+				if debtTouched == nil {
+					debtTouched = map[string]bool{}
+				}
+				debtTouched[t.AccountID] = true
+			}
 		}
 	}
-	return false, nil
+	return false, debtTouched, nil
 }
 
 func billMatchIDs(tx *kernel.Tx) ([]string, error) {
@@ -258,11 +288,11 @@ func syncSetAsideGoal(tx *kernel.Tx, known dates, payable **repay.Household, goa
 		goal = domain.Goal{ID: "set-aside-" + id, Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID,
 			CreatedAt: tx.Now(), Custom: map[string]any{smoothing.GoalCustomKey: id}}
 	}
-	updated, err := saving(tx, known, payable, goal, *after)
+	updated, paidOff, err := saving(tx, known, payable, goal, *after)
 	if err != nil {
 		return err
 	}
-	if stopped {
+	if stopped || paidOff {
 		updated.PausedUntil = pausedForever
 	} else if updated.PausedUntil.Equal(pausedForever) {
 		updated.PausedUntil = time.Time{}
@@ -273,34 +303,37 @@ func syncSetAsideGoal(tx *kernel.Tx, known dates, payable **repay.Household, goa
 	return goalbook.Put(tx, updated)
 }
 
-// saving makes a goal save for a bill. What is saved so far is kept.
-func saving(tx *kernel.Tx, known dates, payable **repay.Household, goal domain.Goal, item domain.Recurring) (domain.Goal, error) {
+// saving makes a goal save for a bill. What is saved so far is kept. It also reports paidOff when
+// the bill follows a debt that has nothing left to pay.
+func saving(tx *kernel.Tx, known dates, payable **repay.Household, goal domain.Goal, item domain.Recurring) (domain.Goal, bool, error) {
 	target, err := item.Amount.AbsChecked()
 	if err != nil {
-		return goal, problem("amount", ProblemAmount)
+		return goal, false, problem("amount", ProblemAmount)
 	}
 	next := kernelread.ByDay(item)
+	paidOff := false
 	if !next.NextDue.IsZero() {
 		settled := known.Settled
 		if item.PaysAccountID != "" {
 			if *payable == nil {
 				p, err := kernelread.Payable(tx, tx.Now())
 				if err != nil {
-					return goal, err
+					return goal, false, err
 				}
 				*payable = &p
 			}
 			debt := *payable
-			over := false
 			settled = func(billID string, due time.Time) (bool, error) {
-				if over, err = debt.NothingLeft(billID, due); err != nil || over {
+				over, err := debt.NothingLeft(billID, due)
+				if err != nil || over {
+					paidOff = over
 					return false, err
 				}
 				return debt.Settled(billID, due)
 			}
 		}
 		if advanced, err := kernelread.Next(next, settled); err != nil {
-			return goal, err
+			return goal, false, err
 		} else if !advanced.NextDue.IsZero() {
 			next = advanced
 		}
@@ -314,11 +347,11 @@ func saving(tx *kernel.Tx, known dates, payable **repay.Household, goal domain.G
 	default:
 		household, err := kernel.Settings(tx)
 		if err != nil {
-			return goal, err
+			return goal, false, err
 		}
 		if goal.CurrentAmount, err = kernelread.Rates(household).Convert(goal.CurrentAmount, target.Currency); err != nil {
-			return goal, problem("amount", ProblemRate, target.Currency)
+			return goal, false, problem("amount", ProblemRate, target.Currency)
 		}
 	}
-	return goal, nil
+	return goal, paidOff, nil
 }
