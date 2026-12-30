@@ -900,3 +900,19 @@ func TestSaveSignInDoesNotPanicOnNullJSON(t *testing.T) {
 		t.Fatalf("expected SignInsUnread=true for null JSON sign-ins, got %+v", got)
 	}
 }
+
+func TestRemoveLockFailureKeepsSyncIntact(t *testing.T) {
+	ctx, s := t.Context(), empty()
+	w := start(t, s)
+	ok(t, w.set("", first))
+	w.syncing = true
+	s.fails = keep.ErrFull
+
+	refused(t, w.RemoveLock(ctx, first), "", settings.ProblemNoRoom)
+	if !w.status().On {
+		t.Fatal("lock turned off despite ChangeLock failure")
+	}
+	if !w.syncing {
+		t.Fatal("StopSync ran even though ChangeLock failed")
+	}
+}

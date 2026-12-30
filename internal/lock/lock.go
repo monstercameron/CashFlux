@@ -370,13 +370,13 @@ func (l *Lock) RemoveLock(ctx context.Context, passcode string) error {
 	if err := l.verify(ctx, c, passcode, "passcode"); err != nil {
 		return err
 	}
+	if err := l.change(ctx, "", applock.Config{}, true, saved.NewLockChange); err != nil {
+		return err
+	}
 	if l.o.StopSync != nil {
 		if err := l.o.StopSync(ctx); err != nil {
 			return fmt.Errorf("lock: stop sync: %w", err)
 		}
-	}
-	if err := l.change(ctx, "", applock.Config{}, true, saved.NewLockChange); err != nil {
-		return err
 	}
 	l.told(ctx, "lock.remove")
 	return nil
