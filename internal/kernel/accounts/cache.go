@@ -30,6 +30,7 @@ var pageBaseDeps = []string{
 	kernel.Recurring.Table(),
 	kernel.Cancellations.Table(),
 	kernel.TxnLinks.Table(),
+	kernel.PayeeAliases.Table(),
 	kernel.AccountGroups.Table(),
 	kernel.Institutions.Table(),
 	kernel.Members.Table(),
