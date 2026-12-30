@@ -227,7 +227,7 @@ func (d *Device) Export(ctx context.Context, kind settings.ExportKind) (settings
 			return file("look.json", jsonType, data, err)
 		case settings.ExportLog:
 			return file("log.md", "text/markdown", []byte(d.log()), nil)
-		case settings.ExportJSON, settings.ExportSQLite:
+		case settings.ExportJSON, settings.ExportSQLite, settings.ExportAllCSV:
 			return d.exportAll(ctx, kind, file)
 		}
 		return settings.File{}, invalid("kind", settings.ProblemUnknown)
@@ -241,9 +241,15 @@ func (d *Device) exportAll(ctx context.Context, kind settings.ExportKind, file f
 	}
 	ds = portable(ds)
 	var out settings.File
-	if kind == settings.ExportJSON {
+	switch kind {
+	case settings.ExportJSON:
 		data, err := store.Export(ds)
 		out, err = file("household.json", jsonType, data, err)
+		out.Left = left
+		return out, err
+	case settings.ExportAllCSV:
+		data, err := store.ExportAllCSV(ds)
+		out, err = file("all-csv.zip", "application/zip", data, err)
 		out.Left = left
 		return out, err
 	}

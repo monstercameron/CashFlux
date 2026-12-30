@@ -8,7 +8,7 @@ var fileCopy = i18n.Catalog{
 	Messages: map[string]string{
 		"web.settings.data.backup": "Backup",
 		"web.settings.data.copies": "Copies on this device",
-		"web.settings.data.other":  "For other programs",
+		"web.settings.data.other":  "Export all data",
 		"web.settings.data.app":    "This app",
 
 		"web.settings.backup.title":            "Back up now",
@@ -61,12 +61,14 @@ var fileCopy = i18n.Catalog{
 		"web.settings.copy.deleted": "Copy deleted",
 
 		"web.settings.export.save":           "Save",
-		"web.settings.export.csv":            "Transactions",
-		"web.settings.export.csv.text":       "A list for a spreadsheet (CSV)",
-		"web.settings.export.sqlite":         "This workspace as a database",
+		"web.settings.export.json":           "All data (JSON)",
+		"web.settings.export.json.text":      "Complete household export as a single JSON file",
+		"web.settings.export.csv-all":        "All data (CSV)",
+		"web.settings.export.csv-all.text":   "Every table (accounts, transactions, budgets, goals, bills, categories, and more) as CSV files in a ZIP",
+		"web.settings.export.csv":            "Transactions only (CSV)",
+		"web.settings.export.csv.text":       "Transactions list for a spreadsheet (CSV)",
+		"web.settings.export.sqlite":         "SQLite database",
 		"web.settings.export.sqlite.text":    "Every record, for programs that read SQLite",
-		"web.settings.export.json":           "This workspace as text",
-		"web.settings.export.json.text":      "Every record, for other programs (JSON)",
 		"web.settings.export.emergency":      "Emergency pack",
 		"web.settings.export.emergency.text": "What somebody needs to know who has to step in for you",
 		"web.settings.export.log":            "Log",

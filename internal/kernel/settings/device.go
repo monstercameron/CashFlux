@@ -160,6 +160,7 @@ type ExportKind string
 // The kinds of files.
 const (
 	ExportTransactions ExportKind = "csv"
+	ExportAllCSV       ExportKind = "csv-all"
 	ExportSQLite       ExportKind = "sqlite"
 	ExportJSON         ExportKind = "json"
 	ExportEmergency    ExportKind = "emergency" // for somebody who has to step in

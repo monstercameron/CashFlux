@@ -110,7 +110,7 @@ func (p *page) fileLists(ctx context.Context, now rx.Getter[settings.Safety]) h.
 		}),
 		list("other", func(*rx.Track) []design.Row {
 			var rows []design.Row
-			for _, kind := range []settings.ExportKind{settings.ExportTransactions, settings.ExportSQLite, settings.ExportJSON, settings.ExportEmergency} {
+			for _, kind := range []settings.ExportKind{settings.ExportJSON, settings.ExportAllCSV, settings.ExportTransactions, settings.ExportSQLite, settings.ExportEmergency} {
 				rows = append(rows, p.exportRow(ctx, kind))
 			}
 			return rows
