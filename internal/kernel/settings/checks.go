@@ -74,7 +74,18 @@ func (s service) Renew(ctx context.Context, name string) (kernel.Receipt, error)
 	return s.change(ctx, "renew", func(tx *kernel.Tx) error { return unusable.Renew(tx, name) })
 }
 
-// Accept, GoBack and StartSample replace the household, which takes the right to change it.
+// SyncStatus adds whether the active member may change the household's sync settings.
+func (s service) SyncStatus(ctx context.Context) (SyncStatus, error) {
+	out, err := s.Host.SyncStatus(ctx)
+	if err != nil {
+		return SyncStatus{}, err
+	}
+	out.CanEdit = s.canEdit()
+	return out, nil
+}
+
+// Accept, GoBack, StartSample, RemoveCopy and RemoveOldWebKey change the household's data or safety
+// copies, which takes the right to change it.
 func (s service) Accept(ctx context.Context, incomingID string) (*Copy, error) {
 	if !s.canEdit() {
 		return nil, s.k.Actor().Refusal()
@@ -94,6 +105,32 @@ func (s service) StartSample(ctx context.Context) (*Copy, error) {
 		return nil, s.k.Actor().Refusal()
 	}
 	return s.Host.StartSample(ctx)
+}
+
+func (s service) RemoveCopy(ctx context.Context, copyID string) error {
+	if !s.canEdit() {
+		return s.k.Actor().Refusal()
+	}
+	return s.Host.RemoveCopy(ctx, copyID)
+}
+
+func (s service) RemoveOldWebKey(ctx context.Context) error {
+	if !s.canEdit() {
+		return s.k.Actor().Refusal()
+	}
+	return s.Host.RemoveOldWebKey(ctx)
+}
+
+// Handed records the backup on this device only when the active member may not change the household's
+// settings, so a viewer can still take a backup without mutating the shared dataset.
+func (s service) Handed(ctx context.Context, fileID string) error {
+	if !s.canEdit() {
+		if local, ok := s.Host.(interface{ HandedLocal(context.Context, string) error }); ok {
+			return local.HandedLocal(ctx, fileID)
+		}
+		return nil
+	}
+	return s.Host.Handed(ctx, fileID)
 }
 
 // findings puts together what is wrong with several records in the same way.

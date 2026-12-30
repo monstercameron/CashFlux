@@ -18,6 +18,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel/household"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/kernel/studio"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
@@ -180,6 +181,75 @@ func TestAViewerChoosesOnlyTheirOwnDefaultAccount(t *testing.T) {
 	}
 	if !reflect.DeepEqual(before, books()) {
 		t.Error("a refused command changed something")
+	}
+}
+
+func TestViewerCannotMutateHouseholdViaSettingsDevice(t *testing.T) {
+	app, _ := newHost(t, Options{})
+	dev := device.New(app, device.Options{})
+	h, err := New(app, Options{
+		Settings: dev,
+		Files:    &kerneltest.Files{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	cp, err := h.Settings.StartSample(ctx)
+	if err != nil || cp == nil {
+		t.Fatalf("StartSample: cp=%v err=%v", cp, err)
+	}
+	if err := app.SetSettingKV("cashflux:websearch-key", "legacy-key"); err != nil {
+		t.Fatal(err)
+	}
+	cursor := func() uint64 {
+		t.Helper()
+		at, err := app.Store().ChangeCursor()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+	app.SetActiveRoleFunc(func() domain.MemberRole { return domain.RoleViewer })
+	before := cursor()
+
+	bk, err := h.Settings.Backup(ctx, "")
+	if err != nil {
+		t.Fatalf("Backup: %v", err)
+	}
+	if err := h.Settings.Handed(ctx, bk.ID); err != nil {
+		t.Fatalf("Handed: %v", err)
+	}
+	if cursor() != before {
+		t.Errorf("Handed changed household store cursor from %d to %d", before, cursor())
+	}
+	if _, ok := app.GetSettingKV("cashflux:lastBackupAt"); ok {
+		t.Errorf("Handed wrote cashflux:lastBackupAt to household settingskv")
+	}
+
+	for name, err := range map[string]error{
+		"RemoveCopy":      h.Settings.RemoveCopy(ctx, cp.ID),
+		"RemoveOldWebKey": h.Settings.RemoveOldWebKey(ctx),
+		"Accept":          func() error { _, err := h.Settings.Accept(ctx, "missing"); return err }(),
+		"GoBack":          func() error { _, err := h.Settings.GoBack(ctx, cp.ID); return err }(),
+		"StartSample":     func() error { _, err := h.Settings.StartSample(ctx); return err }(),
+	} {
+		if !errors.Is(err, kernel.ErrForbidden) {
+			t.Errorf("%s: got %v, want ErrForbidden", name, err)
+		}
+	}
+	if cursor() != before {
+		t.Errorf("refused device actions changed household store cursor from %d to %d", before, cursor())
+	}
+	if _, ok := app.GetSettingKV("cashflux:websearch-key"); !ok {
+		t.Errorf("legacy key was deleted by viewer")
+	}
+	safety, err := h.Settings.Safety(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(safety.Copies, func(c settings.Copy) bool { return c.ID == cp.ID }) {
+		t.Errorf("safety copy %s was deleted by viewer", cp.ID)
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/aicost"
 	"github.com/monstercameron/CashFlux/internal/aispend"
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
@@ -76,6 +77,17 @@ func TestPageWithoutSyncAndLock(t *testing.T) {
 	}
 	if !settings.NotHere(h.lacks) || settings.NotHere(errDevice) || settings.NotHere(nil) {
 		t.Error("not told from other errors")
+	}
+}
+
+func TestSyncStatusCanEdit(t *testing.T) {
+	f, api, _ := household(t)
+	if st := must(t, api.SyncStatus); !st.CanEdit {
+		t.Errorf("owner SyncStatus.CanEdit = false, want true")
+	}
+	f.Identity.Become(domain.RoleViewer)
+	if st := must(t, api.SyncStatus); st.CanEdit {
+		t.Errorf("viewer SyncStatus.CanEdit = true, want false")
 	}
 }
 

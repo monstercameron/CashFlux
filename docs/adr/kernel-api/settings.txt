@@ -1272,6 +1272,7 @@ Dropped[]DroppedChange
 type SyncState string
 type SyncStatus struct {
 Todaytime.Time
+CanEditbool
 StateSyncState
 // Last is when the server last had every change, or zero for never.
 Lasttime.Time

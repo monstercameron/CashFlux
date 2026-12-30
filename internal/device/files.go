@@ -176,6 +176,16 @@ func (d *Device) today() string { return d.app.ClockNow().Format(time.DateOnly) 
 
 // Handed is that of settings.Files.
 func (d *Device) Handed(ctx context.Context, fileID string) error {
+	return d.handedFile(ctx, fileID, true)
+}
+
+// HandedLocal records that the browser took a backup in device-local state only, without writing to
+// the household dataset.
+func (d *Device) HandedLocal(ctx context.Context, fileID string) error {
+	return d.handedFile(ctx, fileID, false)
+}
+
+func (d *Device) handedFile(ctx context.Context, fileID string, recordHousehold bool) error {
 	return d.do(ctx, "handed", func() error {
 		encrypted, ok := d.handed[fileID]
 		if !ok {
@@ -185,8 +195,10 @@ func (d *Device) Handed(ctx context.Context, fileID string) error {
 		if err := d.setState(func(s *state) { s.BackedUp, s.Encrypted = now, encrypted }); err != nil {
 			return err
 		}
-		if err := d.app.SetSettingKV(lastBackupKey, now.Format(time.RFC3339)); err != nil {
-			return fmt.Errorf("remember the backup: %w", err)
+		if recordHousehold {
+			if err := d.app.SetSettingKV(lastBackupKey, now.Format(time.RFC3339)); err != nil {
+				return fmt.Errorf("remember the backup: %w", err)
+			}
 		}
 		delete(d.handed, fileID)
 		return nil

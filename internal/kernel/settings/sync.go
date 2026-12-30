@@ -163,8 +163,9 @@ const (
 
 // SyncStatus is the section about sync.
 type SyncStatus struct {
-	Today time.Time
-	State SyncState
+	Today   time.Time
+	CanEdit bool
+	State   SyncState
 	// Last is when the server last had every change, or zero for never.
 	Last    time.Time
 	Waiting int
