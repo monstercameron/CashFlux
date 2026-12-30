@@ -18,6 +18,7 @@ import (
 
 // IncomeForBudgetsChecked resolves actual or configured budget income and
 // reports FX failures instead of treating an incomplete total as zero.
+// It counts all the days it is given: the caller passes CountedUntil as the end.
 func IncomeForBudgetsChecked(configuredMinor int64, txns []domain.Transaction, start, end time.Time, base string, rates currency.Rates) (int64, error) {
 	if configuredMinor > 0 {
 		return configuredMinor, nil
@@ -25,7 +26,7 @@ func IncomeForBudgetsChecked(configuredMinor int64, txns []domain.Transaction, s
 
 	var total int64
 	for _, t := range txns {
-		if !t.CountsInReports() || !t.IsIncome() || !dateutil.InRange(t.Date, start, end) {
+		if !t.CountsInReports() || !t.IsIncome() || t.IsMoneyBack() || !dateutil.InRange(t.Date, start, end) {
 			continue
 		}
 		conv, err := currency.ConvertBetween(t.Amount.Amount, t.Amount.Currency, base, rates)
@@ -158,108 +159,6 @@ const (
 	IncomeModeCategories = "categories" // only income in a chosen set of categories (pick sources by name)
 )
 
-// ZeroBasedIncome resolves the income a zero-based budget assigns against, per the
-// household's chosen basis so a user can be strict (paychecks only) or loose (all
-// income, some months run over):
-//   - IncomeModeFixed: the configured monthly take-home (configuredMinor); 0 when unset.
-//   - IncomeModePaychecks: actual income in [start,end) but only deposits whose
-//     base-currency amount is >= paycheckMinMinor, so regular paychecks count and
-//     small side-hustle deposits are ignored (no threshold set → same as all).
-//   - IncomeModeCategories: actual income in [start,end) but only from the chosen
-//     sources, so a household picks its income by name (e.g. count Salary, hold
-//     aside Freelance). The set is already descendant-expanded (see IncomeSources),
-//     so ticking a parent counts the deposits filed under its children. An empty
-//     set means nothing is chosen yet, so the figure is 0 until a source is picked.
-//   - IncomeModeAll (default / unknown): every income deposit in [start,end).
-//
-// Actual-income modes sum inline (IsIncome + ConvertBetween over the same window
-// IncomeForBudgets uses) — budgeting must not import ledger. Unlike IncomeForBudgets,
-// an FX failure on one deposit skips just that deposit rather than zeroing the whole
-// figure, so a single missing rate can't blank the budget.
-//
-// Deposits the user excluded from reports never count, in any mode. In the
-// by-source mode a SPLIT deposit is attributed per line, so a paycheck split
-// into salary + bonus feeds only the sources actually chosen (C533); the other
-// modes have no per-category question to answer and count the whole deposit.
-func ZeroBasedIncome(
-	mode string,
-	paycheckMinMinor, configuredMinor int64,
-	sources IncomeSources,
-	txns []domain.Transaction,
-	start, end time.Time,
-	base string,
-	rates currency.Rates,
-) int64 {
-	if mode == IncomeModeFixed {
-		if configuredMinor > 0 {
-			return configuredMinor
-		}
-		return 0
-	}
-	if mode == IncomeModeCategories && sources.Empty() {
-		return 0 // no income source chosen yet
-	}
-	convert := func(amt money.Money) (int64, bool) {
-		conv, err := currency.ConvertBetween(amt.Amount, amt.Currency, base, rates)
-		if err != nil {
-			return 0, false // skip an unconvertible deposit, don't blank the whole figure
-		}
-		return conv, true
-	}
-	var total int64
-	for _, t := range txns {
-		if !t.IsIncome() || !dateutil.InRange(t.Date, start, end) {
-			continue
-		}
-		// C532/C533 companion fix: a deposit the user excluded from reports (a
-		// reimbursement, a transfer-in they tagged as such) must not inflate the
-		// income they budget against either. reports.IncomeByCategory already
-		// skipped these, so the modal's per-source rows and this total used to
-		// disagree by exactly those deposits.
-		if !t.CountsInReports() {
-			continue
-		}
-		// C533: in the by-source basis a split deposit is attributed per LINE, so
-		// a paycheck split into salary + bonus feeds only the sources actually
-		// chosen. The other modes have no per-category question to answer, so
-		// they keep counting the whole deposit.
-		if mode == IncomeModeCategories && t.HasSplits() {
-			var allocated int64
-			for _, s := range t.Splits {
-				conv, ok := convert(s.Amount)
-				if !ok {
-					continue
-				}
-				allocated += conv
-				if sources.Has(s.CategoryID) {
-					total += conv
-				}
-			}
-			// Whatever the lines did not cover stays on the transaction's own
-			// category, so this total keeps agreeing with the per-source rows
-			// reports.IncomeByCategory renders in the picker.
-			if whole, ok := convert(t.Amount); ok && sources.Has(t.CategoryID) {
-				if rest := whole - allocated; rest > 0 {
-					total += rest
-				}
-			}
-			continue
-		}
-		if mode == IncomeModeCategories && !sources.Has(t.CategoryID) {
-			continue // this income source is held aside
-		}
-		conv, ok := convert(t.Amount)
-		if !ok {
-			continue
-		}
-		if mode == IncomeModePaychecks && paycheckMinMinor > 0 && conv < paycheckMinMinor {
-			continue // below the paycheck threshold — treat as side income
-		}
-		total += conv
-	}
-	return total
-}
-
 // ZeroBasedIncomeChecked sums the selected income basis and fails if a relevant
 // amount cannot be converted or if the total overflows.
 func ZeroBasedIncomeChecked(
@@ -296,7 +195,7 @@ func ZeroBasedIncomeChecked(
 	}
 	var total int64
 	for _, txn := range txns {
-		if !txn.IsIncome() || !txn.CountsInReports() || !dateutil.InRange(txn.Date, start, end) {
+		if !txn.IsIncome() || txn.IsMoneyBack() || !txn.CountsInReports() || !dateutil.InRange(txn.Date, start, end) {
 			continue
 		}
 		txn = WholeIn(txn, rates, base)

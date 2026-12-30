@@ -287,3 +287,11 @@ func TestSameLooksAtLimitsAndEffects(t *testing.T) {
 		t.Error("Idle or Does is wrong")
 	}
 }
+
+func TestKnownPassesOverTheRuleItself(t *testing.T) {
+	a := Rule{ID: "a", Match: "Uber", SetCategoryID: "travel"}
+	again := Rule{ID: "b", SetCategoryID: "travel"}.WithLimits(Limits{Text: "uber"})
+	if !Known([]Rule{a}, again) || Known([]Rule{a}, a) || Known(nil, again) {
+		t.Error("Known is wrong")
+	}
+}

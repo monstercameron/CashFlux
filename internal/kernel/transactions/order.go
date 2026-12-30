@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
@@ -15,14 +16,14 @@ import (
 // stay newest first.
 func (f *filter) sorted(hits []hit) ([]hit, error) {
 	type placed struct {
-		hit
+		hit   *hit // a hit is about a kilobyte, so it is not what the sort moves around
 		text  string
 		value int64
 		known bool
 	}
 	all := make([]placed, len(hits))
 	for i, h := range hits {
-		p := placed{hit: h}
+		p := placed{hit: &hits[i]}
 		switch f.view.Sort {
 		case SortUsual:
 			// Those without a category first.
@@ -31,7 +32,7 @@ func (f *filter) sorted(hits []hit) ([]hit, error) {
 				p.value = 1
 			}
 		case SortDay:
-			p.value, p.known = h.Date.Unix(), true
+			p.value, p.known = h.Date.Unix(), !h.Date.IsZero()
 		case SortAmount:
 			var err error
 			if p.value, p.known, err = f.b.shownValue(h, f); err != nil {
@@ -58,7 +59,7 @@ func (f *filter) sorted(hits []hit) ([]hit, error) {
 	})
 	out := make([]hit, len(all))
 	for i, p := range all {
-		out[i] = p.hit
+		out[i] = *p.hit
 	}
 	return out, nil
 }
@@ -82,9 +83,27 @@ func (b *books) sortText(h hit, by Sort) string {
 		if !b.forOthers(h.Transaction) {
 			return ""
 		}
-		return strings.Join(b.namesOf(h.Owners()), " ")
+		return memberSortKey(b.namesOf(h.Owners()), slices.Contains(h.Owners(), domain.GroupOwnerID))
 	}
 	return ""
+}
+
+// memberSortKey returns the sort key for the For column. Household-only entries always come first
+// (and last when descending), regardless of any member's name, without depending on the word
+// "group" falling between letters. People follow in name order, and a member combined with the
+// household comes right after that member alone.
+func memberSortKey(members []string, household bool) string {
+	if len(members) == 0 {
+		if household {
+			return "\x00"
+		}
+		return ""
+	}
+	key := "\x01" + strings.Join(members, " ")
+	if household {
+		key += " \x00"
+	}
+	return key
 }
 
 // shownValue is the amount that a row shows, in the household's currency and with the sign it has there.
@@ -99,7 +118,7 @@ func (b *books) shownValue(h hit, f *filter) (int64, bool, error) {
 		}
 	}
 	converted, err := b.rates.Convert(shown, b.rates.Base)
-	if missingRate(err) {
+	if currency.NoRate(err) {
 		return 0, false, nil
 	}
 	return converted.Amount, err == nil, err

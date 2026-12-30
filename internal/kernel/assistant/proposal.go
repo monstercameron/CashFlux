@@ -149,6 +149,14 @@ func (b *books) obstacle(c domain.AIChange) (*kernel.Problem, error) {
 		}
 		if t, ok := b.transaction(c.TransactionIDs[0]); ok && t.CategoryID == c.CategoryID {
 			return problemOf(ProblemDone), nil
+		} else if at := slices.IndexFunc(b.categories, func(have domain.Category) bool { return have.ID == c.CategoryID }); ok && at >= 0 {
+			changed = changed || !b.offers(t, b.categories[at])
+		}
+	case ChangeRule:
+		if there, err := b.hasRule(says.Name, c.CategoryID); err != nil {
+			return nil, err
+		} else if there {
+			return problemOf(ProblemDone), nil
 		}
 	case ChangeMerge:
 		_, open, err := b.copies(c.TransactionIDs)
@@ -158,10 +166,19 @@ func (b *books) obstacle(c domain.AIChange) (*kernel.Problem, error) {
 		}
 	case ChangeTransfer:
 		may, err := b.mayLeave(c.AccountID)
-		changed = changed || !may
 		if err != nil {
 			return nil, err
 		}
+		to, _ := b.Account(c.ToAccountID)
+		arrives, ok, err := b.arrives(says.Amount, to)
+		if err != nil {
+			return nil, err
+		}
+		changed = changed || !may || !ok || arrives != says.Than // the exchange rate is another one now
+	case ChangeGoal:
+		account, _ := b.Account(c.AccountID)
+		goal, _ := b.Goal(c.GoalID)
+		changed = changed || !b.takesAside(goal.Goal, account) // the exchange rate can be gone
 	case ChangeBalance:
 		account, _ := b.Account(c.AccountID)
 		now, err := b.size(account)

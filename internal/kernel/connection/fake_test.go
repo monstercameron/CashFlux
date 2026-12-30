@@ -30,9 +30,13 @@ type world struct {
 	ids     int
 	held    bool
 	locks   bool
+	turns   queue         // when there is one, a tab waits for its turn as in a browser
+	late    time.Duration // how long a tab still has its turn after it is done
 
 	// between is called whenever a tab talks to a server or to the disk.
 	between func(what string) error
+	// slow is how long each of these steps takes. A caller that is stopped does not wait.
+	slow    map[string]time.Duration
 	unsaved bool   // the disk takes nothing
 	device  string // the last one a server gave
 	bare    bool   // a new password comes without a new sign-in
@@ -41,7 +45,8 @@ type world struct {
 	blocked bool // the browser lets no window open
 }
 
-// fakeServer replaces a saved credential at each renewal and refuses the ones before it.
+// fakeServer replaces a saved credential at each renewal. It answers the one before until it hears from the new one,
+// and after that the old one ends the sign-in.
 type fakeServer struct {
 	id       string
 	sessions map[string]*session
@@ -53,6 +58,8 @@ type fakeServer struct {
 
 type session struct {
 	account, renew, short string
+	before                string // the credential that renew has replaced
+	arrived               bool   // the server has heard from whoever has renew
 	over                  bool
 }
 
@@ -115,8 +122,14 @@ func (w *world) fail(format string, a ...any) {
 
 func (w *world) step(ctx context.Context, what string) error {
 	w.mu.Lock()
-	between := w.between
+	between, slow := w.between, w.slow[what]
 	w.mu.Unlock()
+	if slow > 0 {
+		select {
+		case <-time.After(slow):
+		case <-ctx.Done():
+		}
+	}
 	if between != nil {
 		if err := between(what); err != nil {
 			return err
@@ -128,6 +141,9 @@ func (w *world) step(ctx context.Context, what string) error {
 var errBusy = errors.New("another tab has its turn")
 
 func (w *world) Take(ctx context.Context) (func(), error) {
+	if w.turns != nil {
+		return w.turns.Take(ctx)
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if !w.locks {
@@ -138,10 +154,25 @@ func (w *world) Take(ctx context.Context) (func(), error) {
 	}
 	w.held = true
 	return func() {
+		if w.late > 0 {
+			time.Sleep(w.late)
+		}
 		w.mu.Lock()
 		w.held = false
 		w.mu.Unlock()
 	}, nil
+}
+
+// rested waits until the renewal that s has begun is over. It goes on when whoever asked for it is gone, and in a
+// browser the other tabs wait for its turn.
+func rested(s Tab) {
+	tab := s.(*service)
+	tab.mu.Lock()
+	call := tab.inflight
+	tab.mu.Unlock()
+	if call != nil {
+		<-call.done
+	}
 }
 
 func (w *world) Read(ctx context.Context) (Record, error) {
@@ -214,7 +245,13 @@ func (w *world) Look(ctx context.Context, address string) (Server, error) {
 
 func (s *fakeServer) grant(w *world, id string) Grant {
 	se := s.sessions[id]
-	se.renew, se.short = w.idLocked("renew"), w.idLocked("short")
+	se.before, se.renew, se.short, se.arrived = se.renew, w.idLocked("renew"), w.idLocked("short"), false
+	return s.gives(w, id)
+}
+
+// gives is the grant that a sign-in has now.
+func (s *fakeServer) gives(w *world, id string) Grant {
+	se := s.sessions[id]
 	w.device = id
 	g := Grant{Device: id, Account: Account{ID: se.account, Name: se.account}, Credential: s.kind, Short: NewSecret(id + " " + se.short), Ends: w.now.Add(15 * time.Minute)}
 	if s.kind == Saved {
@@ -235,6 +272,17 @@ func (w *world) SignIn(ctx context.Context, server Server, way Way) (Grant, erro
 		}
 		account = code
 	}
+	g, err := w.enter(server, way, account)
+	if err != nil {
+		return Grant{}, err
+	}
+	if err := w.step(ctx, "signed in"); err != nil {
+		return Grant{}, err // the answer was lost
+	}
+	return g, nil
+}
+
+func (w *world) enter(server Server, way Way, account string) (Grant, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	s, err := w.mineLocked(server, "signing in")
@@ -262,7 +310,7 @@ func (w *world) SignIn(ctx context.Context, server Server, way Way) (Grant, erro
 	s.sessions[id] = &session{account: account}
 	g := s.grant(w, id)
 	if way.Kind == WithNewAccount {
-		g.RecoveryCode = "recovery"
+		g.RecoveryCode = NewSecret("recovery")
 	}
 	if way.Kind == WithAccessCode {
 		g.Credential, g.Secret = Typed, NewSecret(way.Code)
@@ -279,7 +327,14 @@ func (w *world) of(s *fakeServer, rec Record) string {
 		return w.cookies[rec.Server.Address]
 	}
 	id, renew, _ := strings.Cut(rec.Secret.Open(), " ")
-	if se := s.sessions[id]; se == nil || se.renew != renew {
+	switch se := s.sessions[id]; {
+	case se == nil:
+		return ""
+	case se.renew != renew && (se.before != renew || se.arrived):
+		if se.before == renew {
+			w.noteLocked("%s ends %s, whose old credential came back", s.id, id)
+			se.over = true
+		}
 		return ""
 	}
 	return id
@@ -289,6 +344,14 @@ func (w *world) Renew(ctx context.Context, rec Record) (Grant, error) {
 	if err := w.step(ctx, "renewing"); err != nil {
 		return Grant{}, err
 	}
+	grant, err := w.renew(rec)
+	if err == nil {
+		err = w.step(ctx, "renewed")
+	}
+	return grant, err
+}
+
+func (w *world) renew(rec Record) (Grant, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	s, err := w.mineLocked(rec.Server, "renewing")
@@ -311,7 +374,21 @@ func (w *world) Renew(ctx context.Context, rec Record) (Grant, error) {
 		return Grant{}, ErrRefused
 	}
 	w.noteLocked("%s renews %s of %s for %s", s.id, id, s.sessions[id].account, rec.Account.ID)
+	if _, renew, _ := strings.Cut(rec.Secret.Open(), " "); rec.Credential == Saved && s.sessions[id].renew != renew {
+		s.sessions[id].short = w.idLocked("short")
+		return s.gives(w, id), nil
+	}
 	return s.grant(w, id), nil
+}
+
+func (w *world) Subscription(ctx context.Context, server Server, short Secret) (Subscription, error) {
+	if err := w.step(ctx, "the subscription"); err != nil {
+		return Subscription{}, err
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	_, _, err := w.askedLocked(server, short)
+	return Subscription{Status: "active", Active: err == nil}, err
 }
 
 func (w *world) End(ctx context.Context, rec Record, short Secret) error {
@@ -344,6 +421,7 @@ func (w *world) askedLocked(server Server, short Secret) (*fakeServer, *session,
 	}
 	id, value, _ := strings.Cut(short.Open(), " ")
 	if se := s.sessions[id]; se != nil && !se.over && se.short == value {
+		se.arrived = true
 		return s, se, nil
 	}
 	return s, nil, ErrRefused
@@ -409,19 +487,20 @@ func (w *world) SetPassword(ctx context.Context, rec Record, short Secret, draft
 	case draft.Name != se.account && draft.Name == "bo":
 		w.mu.Unlock()
 		return Grant{}, ErrTaken
-	case draft.Old != "right":
+	case draft.Old != s.password(se.account):
 		w.mu.Unlock()
 		return Grant{}, ErrOld
 	}
+	s.changePassword(se.account, draft.New)
 	for _, other := range s.sessions {
 		other.over = other.over || other.account == se.account
 	}
-	g := Grant{RecoveryCode: "new recovery"}
+	g := Grant{RecoveryCode: NewSecret("new recovery")}
 	if !w.bare {
 		id := w.idLocked("session")
 		s.sessions[id] = &session{account: se.account}
 		g = s.grant(w, id)
-		g.RecoveryCode = "new recovery"
+		g.RecoveryCode = NewSecret("new recovery")
 		if s.kind == Cookie {
 			w.cookies[rec.Server.Address] = id
 		}
@@ -429,6 +508,14 @@ func (w *world) SetPassword(ctx context.Context, rec Record, short Secret, draft
 	w.noteLocked("%s has a new password for %s", s.id, se.account)
 	w.mu.Unlock()
 	return g, w.step(ctx, "the password")
+}
+
+func (s *fakeServer) password(account string) string {
+	return s.open[slices.IndexFunc(s.open, func(o Way) bool { return o.Name == account })].Password
+}
+
+func (s *fakeServer) changePassword(account, password string) {
+	s.open[slices.IndexFunc(s.open, func(o Way) bool { return o.Name == account })].Password = password
 }
 
 // window is the window of Google or GitHub.

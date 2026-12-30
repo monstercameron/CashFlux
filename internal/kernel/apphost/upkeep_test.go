@@ -9,6 +9,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
@@ -61,7 +62,7 @@ func TestTheAppMatchesBills(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := host.Recurring.Unmatch(t.Context(), "paid"); err != nil {
+	if _, err := host.Recurring.Unmatch(t.Context(), recurring.Match{TransactionID: "paid"}); err != nil {
 		t.Fatal(err)
 	}
 	spend("other", "Bakery", 700)

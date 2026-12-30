@@ -30,6 +30,9 @@ type Basis struct {
 	// NOT already counted in FixedMonthlyMinor — i.e. categories classed fixed or
 	// non-monthly, excluding flex/discretionary.
 	EssentialSpendMonthlyMinor int64
+	// Months is how many whole months EssentialSpendMonthlyMinor is the average of. With none, what is spent
+	// besides bills is not known, and the essential month is not known either.
+	Months int
 	// Currency is the ISO code both components are denominated in.
 	Currency string
 }
@@ -136,9 +139,9 @@ func DriftExceeds(priorBasisMinor, derivedMinor int64, pct int) bool {
 	}
 	var diff uint64
 	if derivedMinor >= priorBasisMinor {
-		diff = uint64(derivedMinor - priorBasisMinor)
+		diff = uint64(derivedMinor - priorBasisMinor) // #nosec G115 -- both are positive here and derived is the larger.
 	} else {
-		diff = uint64(priorBasisMinor) - uint64(derivedMinor)
+		diff = uint64(priorBasisMinor) - uint64(derivedMinor) // #nosec G115 -- modulo 2^64 this is the exact distance, also for a negative derived.
 	}
 	lhsHi, lhsLo := bits.Mul64(diff, 100)
 	rhsHi, rhsLo := bits.Mul64(uint64(priorBasisMinor), uint64(pct))

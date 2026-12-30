@@ -3,22 +3,13 @@
 package transactions
 
 import (
-	"maps"
-
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // Copy is the wording of the page.
-var Copy = merged(pageCopy, answerCopy, filterCopy, rowCopy, doneCopy, formCopy, filingCopy, recordCopy, reviewCopy, emptyCopy)
-
-func merged(parts ...i18n.Catalog) i18n.Catalog {
-	out := i18n.Catalog{Messages: map[string]string{}, Plurals: map[string]i18n.PluralForms{}}
-	for _, part := range parts {
-		maps.Copy(out.Messages, part.Messages)
-		maps.Copy(out.Plurals, part.Plurals)
-	}
-	return out
-}
+var Copy = design.JoinCopy(pageCopy, answerCopy, filterCopy, rowCopy, doneCopy, formCopy, filingCopy, recordCopy, reviewCopy, emptyCopy)
 
 var pageCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.title":            "Transactions",
@@ -38,11 +29,11 @@ var pageCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.download":         "Download",
 	"web.transactions.rules":            "Rules",
 	"web.transactions.bills":            "Bills & recurring",
-	"web.transactions.everywhere":       "Search all dates ({count})",
+	"web.transactions.everywhere":       "Search all dates ({count} more)",
 	"web.transactions.about.account":    "About this account",
 	"web.transactions.about.budget":     "About this budget",
+	"web.transactions.about.bill":       "About this bill",
 	"web.transactions.about.event":      "About this event",
-	"web.transactions.on":               "on {day}",
 	"web.transactions.yes":              "Yes",
 	"web.transactions.no":               "No",
 	"web.transactions.unnamed":          "No name",
@@ -54,6 +45,7 @@ var pageCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.alert.waiting.do":    "Review",
 	"web.transactions.alert.twice.do":      "Compare",
 	"web.transactions.alert.rate.do":       "Add rate",
+	"web.transactions.alert.uncompared.do": "Add rate",
 }, Plurals: map[string]i18n.PluralForms{
 	"web.transactions.strip.count": {One: "{count} transaction", Other: "{count} transactions"},
 	"web.transactions.alert.waiting": {
@@ -62,6 +54,7 @@ var pageCopy = i18n.Catalog{Messages: map[string]string{
 	},
 	"web.transactions.alert.waiting.sure":     {One: "{count} transaction can be filed now.", Other: "{count} transactions can be filed now."},
 	"web.transactions.alert.waiting.unsure":   {One: "{count} transaction has a suggestion to check.", Other: "{count} transactions have a suggestion to check."},
+	"web.transactions.alert.waiting.check":    {One: "{count} transaction needs a check.", Other: "{count} transactions need a check."},
 	"web.transactions.alert.waiting.open":     {One: "{count} transaction of any date has no category.", Other: "{count} transactions of any date have no category."},
 	"web.transactions.alert.waiting.transfer": {One: "{count} transaction may be a transfer.", Other: "{count} transactions may be transfers."},
 	"web.transactions.alert.waiting.broken":   {One: "{count} transaction does not add up.", Other: "{count} transactions do not add up."},
@@ -69,38 +62,54 @@ var pageCopy = i18n.Catalog{Messages: map[string]string{
 		One:   "{count} transaction was probably entered more than once.",
 		Other: "{count} transactions were probably entered more than once.",
 	},
+	"web.transactions.byItself": {
+		One:   "See the category that CashFlux chose for {count} older transaction",
+		Other: "See the categories that CashFlux chose for {count} older transactions",
+	},
 	"web.transactions.alert.rate": {
 		One:   "There is no exchange rate for {currencies}, so {count} transaction is not counted.",
 		Other: "There is no exchange rate for {currencies}, so {count} transactions are not counted.",
 	},
+	"web.transactions.alert.uncompared": {
+		One:   "{count} transaction has no exchange rate and cannot be compared.",
+		Other: "{count} transactions have no exchange rate and cannot be compared.",
+	},
 }}
 
 var filterCopy = i18n.Catalog{Messages: map[string]string{
-	"web.transactions.home.show":     "Show on Home",
-	"web.transactions.home.off":      "Take off Home",
-	"web.transactions.search":        "Search transactions",
-	"web.transactions.any":           "Any",
-	"web.transactions.time":          "Time",
-	"web.transactions.time.month":    "This month",
-	"web.transactions.time.several":  "Last {count} months",
-	"web.transactions.time.all":      "All dates",
-	"web.transactions.days":          "{from} to {to}",
-	"web.transactions.days.since":    "Since {from}",
-	"web.transactions.days.until":    "Until {to}",
-	"web.transactions.account":       "Account",
-	"web.transactions.category":      "Category",
-	"web.transactions.category.none": "No category",
-	"web.transactions.member":        "For",
-	"web.transactions.member.none":   "Everyone",
-	"web.transactions.budget":        "Budget",
-	"web.transactions.event":         "Event",
-	"web.transactions.tag":           "Tag",
-	"web.transactions.amount":        "Amount",
-	"web.transactions.shop":          "Paid to or from",
-	"web.transactions.bank":          "Bank",
-	"web.transactions.kind":          "Kind of account",
-	"web.transactions.document":      "Import",
-	"web.transactions.document.one":  "One import",
+	"web.transactions.home.show":           "Show on Home",
+	"web.transactions.home.off":            "Take off Home",
+	"web.transactions.saved.memberGone":    "That person is no longer in the household, so this shows everyone's.",
+	"web.transactions.search":              "Search transactions",
+	"web.transactions.any":                 "Any",
+	"web.transactions.time":                "Time",
+	"web.transactions.time.month":          "This month",
+	"web.transactions.time.several":        "Last {count} months",
+	"web.transactions.time.all":            "All dates",
+	"web.transactions.days":                "{from} to {to}",
+	"web.transactions.days.since":          "Since {from}",
+	"web.transactions.days.until":          "Until {to}",
+	"web.transactions.account":             "Account",
+	"web.transactions.category":            "Category",
+	"web.transactions.category.none":       "No category",
+	"web.transactions.member":              "For",
+	"web.transactions.member.none":         "Everyone",
+	"web.transactions.member.household":    "The household",
+	"web.transactions.member.household.in": "the household",
+	"web.transactions.budget":              "Budget",
+	"web.transactions.bill":                "Bill",
+	"web.transactions.bill.one":            "One bill",
+	"web.transactions.event":               "Event",
+	"web.transactions.tag":                 "Tag",
+	"web.transactions.amount":              "Amount",
+	"web.transactions.shop":                "Paid to or from",
+	"web.transactions.bank":                "Bank",
+	"web.transactions.kind":                "Kind of account",
+	"web.transactions.document":            "Import",
+	"web.transactions.document.one":        "One import",
+	"web.transactions.elsewhere":           "Category kind",
+	"web.transactions.elsewhere.spending":  "Spent from income categories",
+	"web.transactions.elsewhere.income":    "Received in spending categories",
 
 	"web.transactions.flow":             "Kind",
 	"web.transactions.flow.in":          "Money in",
@@ -112,13 +121,14 @@ var filterCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.state.cleared":    "Cleared",
 	"web.transactions.state.left-out":   "Left out of reports",
 	"web.transactions.state.receipt":    "With a receipt",
+	"web.transactions.state.sorted":     "Category chosen by CashFlux",
 	"web.transactions.state.uneven":     "Parts that do not add up",
 	"web.transactions.state.unpaired":   "Other side missing",
 	"web.transactions.source":           "How it got here",
 	"web.transactions.source.manual":    "Added by hand",
 	"web.transactions.source.imported":  "From a file",
 	"web.transactions.source.scanned":   "From a picture",
-	"web.transactions.source.recurring": "Booked by a bill",
+	"web.transactions.source.recurring": "Added by a bill",
 	"web.transactions.source.assistant": "Added by the assistant",
 
 	"web.transactions.by.day":           "By day",
@@ -141,7 +151,9 @@ var filterCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.by.amount":        "Largest first",
 	"web.transactions.view.calendar":    "Calendar",
 	"web.transactions.group.later":      "Later",
+	"web.transactions.group.noDay":      "No date",
 	"web.transactions.group.all":        "Show all {count}",
+	"web.transactions.group.everything": "Show everything in {name}",
 }, Plurals: map[string]i18n.PluralForms{
 	"web.transactions.matches": {One: "Show {count} transaction", Other: "Show {count} transactions"},
 }}
@@ -155,6 +167,8 @@ var rowCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.correction":     "Balance correction",
 	"web.transactions.for":            "For {name}",
 	"web.transactions.after":          "{balance} after it",
+	"web.transactions.after.owed":     "You owe {balance} after it",
+	"web.transactions.after.favor":    "{balance} in your favor after it",
 	"web.transactions.note.later":     "Not counted yet",
 	"web.transactions.note.category":  "Needs a category",
 	"web.transactions.head.day":       "Day",
@@ -172,6 +186,7 @@ var rowCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.note.part.bare": "A part of it needs a category",
 	"web.transactions.note.back":      "{amount} of it came back",
 	"web.transactions.note.back.in":   "Money back for a purchase",
+	"web.transactions.note.moneyBack": "Money back",
 	"web.transactions.note.twice":     "Possibly entered twice",
 	"web.transactions.note.unpaired":  "The other side is missing",
 	"web.transactions.note.high":      "{count} times what you usually pay here",
@@ -179,6 +194,7 @@ var rowCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.note.found":     "Found in the note: “{text}”",
 
 	"web.transactions.do.use":            "Use {category}",
+	"web.transactions.do.for":            "{action}: {payee}",
 	"web.transactions.do.other":          "Other category",
 	"web.transactions.do.choose":         "Choose category",
 	"web.transactions.do.category":       "Change category",
@@ -194,10 +210,12 @@ var rowCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.do.link":           "Link to something",
 	"web.transactions.do.unlink":         "Unlink",
 	"web.transactions.do.leave":          "Leave out of reports",
+	"web.transactions.do.moneyBack":      "Money back",
 	"web.transactions.do.rule":           "Always file it like this",
 	"web.transactions.do.rename":         "Rename everywhere",
 	"web.transactions.do.todo":           "Add a to-do",
 	"web.transactions.do.splitHousehold": "Split with the household",
+	"web.transactions.do.viewShared":     "Show household split",
 	"web.transactions.do.makeBill":       "Make this a bill",
 	"web.transactions.do.template":       "Save as template",
 	"web.transactions.do.history":        "History",
@@ -211,13 +229,15 @@ var rowCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.bulk.right":  "Mark as looked at",
 	"web.transactions.bulk.group":  "Count as one purchase",
 }, Plurals: map[string]i18n.PluralForms{
-	"web.transactions.parts": {One: "{count} category", Other: "{count} categories"},
+	"web.transactions.parts":         {One: "{count} category", Other: "{count} categories"},
+	"web.transactions.sum.uncounted": {One: "{count} not counted", Other: "{count} not counted"},
+	"web.transactions.sum.none":      {One: "does not count as spending", Other: "none counts as spending"},
 }}
 
 var emptyCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.account.title":     "Add an account first",
 	"web.transactions.account.text":      "Every transaction belongs to an account, such as your checking account, a card or the cash in your wallet.",
-	"web.transactions.account.do":        "Add an account",
+	"web.transactions.account.do":        "Add account",
 	"web.transactions.empty.look":        "No transactions yet",
 	"web.transactions.empty.title":       "Add what you paid last",
 	"web.transactions.empty.text":        "One is enough to start. You can also bring in a file from your bank.",
@@ -232,7 +252,7 @@ var emptyCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.none.month":        "Nothing in {month}",
 	"web.transactions.none.range":        "Nothing in this time",
 	"web.transactions.none.all":          "Show all dates",
-	"web.transactions.ahead.title":       "Nothing is booked in {month} yet",
+	"web.transactions.ahead.title":       "Nothing in {month} yet",
 	"web.transactions.ahead.do":          "See bills still to come",
 	"web.transactions.done.title":        "Everything is filed",
 	"web.transactions.done.do":           "Show all transactions",

@@ -68,13 +68,6 @@ type Error struct {
 	Metadata       map[string]string `json:"metadata,omitempty"`
 }
 
-// HasReason reports whether err is a worker RPC error carrying the given
-// structured ErrorInfo reason (e.g. BILLING_LAPSED, ADMIN_SUSPENDED).
-func HasReason(err error, reason string) bool {
-	var rpcErr *Error
-	return errors.As(err, &rpcErr) && strings.EqualFold(rpcErr.Reason, reason)
-}
-
 func (e *Error) Error() string {
 	if e == nil {
 		return ""

@@ -11,7 +11,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
-	"github.com/monstercameron/GoWebFrameWidgets/kit"
 
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -25,10 +24,6 @@ func size(m money.Money) string {
 	return design.AmountText(m)
 }
 
-func plural(ctx context.Context, key string, count int, args ...i18n.Arg) string {
-	return i18n.Plural(ctx, key, float64(count), append(args, i18n.Int("count", count))...)
-}
-
 // often writes how often something comes. inside is for the middle of a sentence.
 func often(ctx context.Context, rhythm string, inside bool) string {
 	if inside {
@@ -37,18 +32,9 @@ func often(ctx context.Context, rhythm string, inside bool) string {
 	return i18n.T(ctx, "web.recurring.every."+rhythm)
 }
 
-// options are choices whose last word of the copy key is their value.
-func options(prefix string, values ...string) []kit.Option {
-	out := make([]kit.Option, len(values))
-	for i, value := range values {
-		out[i] = kit.Option{Value: value, Label: kit.Msg(prefix + value)}
-	}
-	return out
-}
-
 // todo is the address of a new to-do with this title.
 func todo(ctx context.Context, key, name string) string {
-	return todoFor(i18n.T(ctx, key, i18n.Str("name", name)))
+	return todoFor(i18n.T(ctx, key, design.Named("name", name)))
 }
 
 func todoFor(title string) string {

@@ -19,8 +19,10 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/investments"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/investments"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
@@ -190,7 +192,7 @@ func TestEveryAnswer(t *testing.T) {
 		"no holdings":  {investments.Opening{Way: investments.NoHoldings, Worth: total(100000), LastYear: &year, Months: 12}, "", []string{"In the last 12 months they earned $2,600."}},
 		"lost":         {investments.Opening{Way: investments.NoHoldings, Worth: total(100000), LastYear: &lost, Months: 1}, "", []string{"In the last month they lost $2,600."}},
 		"a rate less":  {investments.Opening{Way: investments.Up, Worth: total(100000, "CHF"), Gain: total(1000)}, "", []string{"That leaves out amounts in CHF, which have no exchange rate.", "Add rate for CHF"}},
-		"no rates":     {investments.Opening{Way: investments.NoRates, Worth: total(0, "CHF", "SEK")}, "", []string{"Add an exchange rate for CHF, SEK to see what your investments are worth."}},
+		"no rates":     {investments.Opening{Way: investments.NoRates, Worth: total(0, "CHF", "SEK")}, "", []string{"Add an exchange rate for CHF and SEK to see what your investments are worth."}},
 		"none counted": {investments.Opening{Way: investments.NoneCounted, Worth: total(0)}, "", []string{"None of these accounts count in your totals."}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -198,6 +200,20 @@ func TestEveryAnswer(t *testing.T) {
 			sees(t, s, tt.want...)
 		})
 	}
+}
+
+// What a fund without a price takes is not known. The page says so and names it.
+func TestAFeeWithoutAPrice(t *testing.T) {
+	fund := investments.Fee{HoldingID: "fund", Name: "World index", Percent: 100_000_000}
+	index := investments.Fee{HoldingID: "index", Name: "Bond index", Percent: 50_000_000, Yearly: usd(2500)}
+	show := func(rows ...investments.Fee) *webuitest.Screen {
+		return open(t, &fake{page: investments.Page{Today: day(2026, 12, 22), CanEdit: true, Opening: investments.Opening{Way: investments.NoCost, Worth: kernel.Total{Amount: usd(0)}},
+			Fees: investments.Fees{Yearly: kernel.Total{Amount: usd(2500)}, Rows: rows, Unpriced: []investments.Fee{fund}}}}, "/investments")
+	}
+	s := show()
+	sees(t, s, "World index", "1% a year", "No price yet", "1 holding has a fee and no price, so nobody knows what it takes.")
+	hides(t, s, "No fees entered", "a year in fund fees")
+	sees(t, show(index), "Bond index", "World index", "About $25 a year in fund fees.", "1 holding has a fee and no price")
 }
 
 func TestHowTheyDid(t *testing.T) {
@@ -224,8 +240,8 @@ func TestHowTheyDid(t *testing.T) {
 	}
 }
 
-// On a phone the time shown is a list, the filter is in the menu of the page, and what the money is in
-// comes before the list of holdings.
+// On a phone the time shown is a list, the filter is in the menu of the page, and holdings come
+// right after portfolio value (before allocation mix and lower-priority panels).
 func TestOnAPhone(t *testing.T) {
 	window := observers.NewMocks()
 	window.SetMediaQuery(ds.BelowMD, true)
@@ -240,13 +256,19 @@ func TestOnAPhone(t *testing.T) {
 	if len(s.QueryAll("select#show")) > 0 {
 		t.Error("the filter takes a line of its own")
 	}
-	if text := s.Text(); strings.Index(text, "What the money is in") > strings.Index(text, "What you hold$") {
-		t.Error("what the money is in comes after the list")
+	if text := s.Text(); strings.Index(text, "What you hold") > strings.Index(text, "What the money is in") {
+		t.Error("holdings should appear before allocation mix")
 	}
 	s.User.Click(s.QueryAll("header button[aria-haspopup=menu]")[0])
 	press(s, `[role="menuitem"]`, "Choose what to show")
 	s.Press("menuitemradio", "Brokerage")
 	sees(t, s, "Brokerage: worth $")
+}
+
+func TestSetTargetsLinkTargetsInvestmentsRoute(t *testing.T) {
+	s := at(t, "/investments")
+	sees(t, s, "What the money is in")
+	linksTo(t, s, "Set targets", "/investments?open=targets")
 }
 
 // A loss of the time shown beside a gain since each purchase says that the two count from different days.
@@ -305,14 +327,14 @@ func TestADayOfThePicture(t *testing.T) {
 	}
 	reads("/investments?view=compare", "On Jun 30, the same money in S&P 500 would have been worth", "Jun 30, 2026: ", " more than in S&P 500")
 	s := app.Open(t, "/investments", "/investments?view=compare", build, page.Copy)
-	press(s, "#sum button", "How it adds up")
+	press(s, "#sum button", "How this adds up")
 	sees(t, s, "S&P 500 has no values after Jun 30.")
 }
 
 func TestHowItAddsUp(t *testing.T) {
 	s := at(t, "/investments?view=compare")
 	sees(t, s, "The same money in S&P 500 would be worth $33,238, which is $1,287 more", "The dotted line is the same money in S&P 500")
-	press(s, "#sum button", "How it adds up")
+	press(s, "#sum button", "How this adds up")
 	sees(t, s, "On Dec 22, 2025", "Paid in", "Dividends", "Price changes", "Fees taken", "−$2.40", "+$5,800.00", "−$1,000.00", "+$74.10", "+$4,428.30", "a year since Dec 22, 2025.")
 }
 
@@ -511,4 +533,15 @@ func TestViewerBlockedFromMutationDrawers(t *testing.T) {
 		s := open(t, area, path)
 		sees(t, s, "You can look at this page, but not change it.")
 	}
+}
+
+// A holding whose numbers cannot be right is named above the list, because the totals are without it.
+func TestAHoldingWithImpossibleNumbersIsNamed(t *testing.T) {
+	area := webuitest.New(t)
+	kerneltest.Seed(t, area.Fixture, kernel.Accounts, domain.Account{ID: "b", Name: "Broker", OwnerID: domain.GroupOwnerID, Class: domain.ClassAsset, Type: domain.TypeInvestment, Currency: "USD", OpeningBalance: usd(1000_00)})
+	kerneltest.Seed(t, area.Fixture, kernel.Holdings,
+		domain.Holding{ID: "good", AccountID: "b", Name: "World fund", Shares: 10, CostBasisMinor: 400_00, CurrentPriceMinorPerShare: 50_00},
+		domain.Holding{ID: "wrong", AccountID: "b", Name: "Odd fund", Shares: -3, CostBasisMinor: 1, CurrentPriceMinorPerShare: 50_00})
+	s := area.Open(t, "/investments", "/investments", page.Page(investments.New(area.Kernel)), page.Copy)
+	sees(t, s, "World fund", "Odd fund has numbers that cannot be right, so it counts in no total here.", "Numbers cannot be right")
 }

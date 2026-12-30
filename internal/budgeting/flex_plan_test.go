@@ -138,3 +138,13 @@ func TestFlexPlanOverMonthsOfItsOwn(t *testing.T) {
 		t.Error("a damaged plan was read")
 	}
 }
+
+// TestFlexPlanRoundsAnEarlierCurrencyOnce: half of April at 1.5 dollars for a euro is 2.25 of the 3 cents. Converted and rounded
+// first, it would be half of 5 cents, and 3.
+func TestFlexPlanRoundsAnEarlierCurrencyOnce(t *testing.T) {
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.5})}
+	plan := FlexPlan{Usual: usd(100), Before: []FlexBefore{{Month: "2026-05", Amount: money.New(3, "EUR")}}}
+	if got, err := plan.Over(flexDate(2026, 4, 1), flexDate(2026, 4, 16), plan.In, rates); err != nil || got != usd(2) {
+		t.Errorf("half of April: %v, %v, want 2 cents", got, err)
+	}
+}

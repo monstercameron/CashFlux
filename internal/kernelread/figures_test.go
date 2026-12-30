@@ -4,6 +4,7 @@ package kernelread_test
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
@@ -63,6 +64,24 @@ func TestConditionsKnowEveryFigure(t *testing.T) {
 	}
 }
 
+// Formulas of earlier versions count the smart features that are on. The numbers are those of the settings that were
+// saved then: 86 free features, of which 10 have no rule, and 31 that ask a model and are off until somebody wants them.
+func TestFormulasStillCountTheSmartFeatures(t *testing.T) {
+	for saved, want := range map[string]string{
+		`null`: "76 0 76",
+		`{"version":1,"explicitOff":{"SMART-A1":true,"SMART-DIGEST":true}}`:                                 "75 0 75",
+		`{"version":1,"explicitOff":{"SMART-A1":true},"enabled":{"SMART-EXPLAIN":true,"SMART-QUOTE":true}}`: "75 2 77",
+	} {
+		f := complete(t)
+		f.Store.Write(t, "settingskv", "cashflux:smart-settings", saved)
+		conditions := read(t, f, func(r kernel.Reader) (txncontext.Dataset, error) { return kernelread.Conditions(r, kerneltest.Now) })
+		v := conditions.Vars
+		if got := fmt.Sprint(v["smart_free_on"], v["smart_ai_on"], v["smart_features_on"]); got != want {
+			t.Errorf("%s: %s, want %s", saved, got, want)
+		}
+	}
+}
+
 func TestFiguresOfAMember(t *testing.T) {
 	f := complete(t)
 	of := func(member string) (*figures.Household, error) {
@@ -80,8 +99,8 @@ func TestFiguresOfAMember(t *testing.T) {
 	}
 }
 
-// TestDamagedSettingsAreNoZero checks that a setting which cannot be read stops the calculation.
-func TestDamagedSettingsAreNoZero(t *testing.T) {
+// TestDamagedSettingsStopNoCalculation checks that a setting which nobody can read counts as not set.
+func TestDamagedSettingsStopNoCalculation(t *testing.T) {
 	for _, c := range []struct{ table, key string }{
 		{"appkv", "cashflux:invest:pools"}, {"appkv", "cashflux:planning:config"}, {"appkv", bills.PlanKey}, {"settingskv", "cashflux:smart-settings"}, {"settingskv", kernelread.PreferencesKey},
 	} {
@@ -89,8 +108,8 @@ func TestDamagedSettingsAreNoZero(t *testing.T) {
 		f.Store.Write(t, c.table, c.key, "[{")
 		if _, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (*figures.Household, error) {
 			return kernelread.Figures(r, figures.MonthOf(kerneltest.Now), "")
-		}); err == nil {
-			t.Errorf("%s was read as if nothing was wrong", c.key)
+		}); err != nil {
+			t.Errorf("%s: %v", c.key, err)
 		}
 	}
 }
@@ -120,8 +139,8 @@ func TestFiguresLeaveOutPaidBills(t *testing.T) {
 	}
 	f.Unreadable("a damaged list is not the same as nothing paid")
 	f.Store.Write(t, "appkv", bills.PaidKey, "{")
-	if _, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (figures.Records, error) { return kernelread.Records(r, kerneltest.Now) }); err == nil {
-		t.Error("a damaged list was read as if nothing was paid")
+	if _, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (figures.Records, error) { return kernelread.Records(r, kerneltest.Now) }); err != nil {
+		t.Errorf("a damaged list closes a page: %v", err)
 	}
 }
 

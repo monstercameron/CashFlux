@@ -142,7 +142,7 @@ func TestTheSumsOfTheExample(t *testing.T) {
 		t.Fatal(err)
 	}
 	home := board.Spendable
-	if left := home.Cash.Amount.Amount - home.Late.Amount.Amount - home.Bills.Amount.Amount - home.Aside.Amount.Amount - home.Goals.Amount.Amount -
+	if left := home.Cash.Amount.Amount - home.Overdrawn.Amount.Amount - home.Late.Amount.Amount - home.Bills.Amount.Amount - home.Aside.Amount.Amount - home.Goals.Amount.Amount -
 		home.Planned.Amount.Amount - home.Keep.Amount; left <= 0 || plan.Spendable != usd(left) || plan.Spendable != home.Left.Amount {
 		t.Errorf("Home leaves %v, its lines %d, and Allocate says %v", home.Left.Amount, left, plan.Spendable)
 	}

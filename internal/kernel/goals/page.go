@@ -30,13 +30,11 @@ func (in look) page(view View) (Page, error) {
 		return page, err
 	}
 	for _, m := range members {
-		if slices.ContainsFunc(in.All, func(g domain.Goal) bool { return !shared(g) && g.OwnerID == m.ID }) {
-			page.Members = append(page.Members, Choice{ID: m.ID, Name: m.Name})
-		}
+		page.Members = append(page.Members, Choice{ID: m.ID, Name: m.Name})
 	}
 	byName(page.Members)
 
-	var active int
+	var active, behind int
 	var shown []domain.Goal
 	groups := map[GroupKind][]Row{}
 	for _, goal := range in.All {
@@ -61,6 +59,9 @@ func (in look) page(view View) (Page, error) {
 		if err != nil {
 			return page, err
 		}
+		if !goal.Archived && row.Measure == Money && (row.Standing == Late || row.Standing == Behind) {
+			behind++
+		}
 		kind := groupOf[row.Standing]
 		groups[kind] = append(groups[kind], row)
 	}
@@ -83,7 +84,7 @@ func (in look) page(view View) (Page, error) {
 		return page, err
 	}
 	if len(shown) > 0 {
-		page.Opening, err = in.opening(view, shown, members)
+		page.Opening, err = in.opening(view, shown, members, behind)
 	}
 	return page, err
 }
@@ -137,16 +138,9 @@ func (in look) rowView(goal domain.Goal, withCourse bool) (Row, error) {
 		row.Finish = way.month()
 	}
 	if g.Active() && g.Known() && billOf(g.Goal) == "" {
-		amounts, err := stops(g, in.Rates.TwoDecimals)
-		if err != nil {
+		var err error
+		if row.Stops, row.Now, row.NowOutcome, err = in.rowStops(g, row.Finish); err != nil {
 			return row, err
-		}
-		row.Stops = make([]money.Money, len(amounts))
-		for i, amount := range amounts {
-			row.Stops[i] = money.New(amount, g.TargetAmount.Currency)
-			if g.Part != nil && amount == g.Part.Amount {
-				row.Now = i
-			}
 		}
 	}
 	if g.Known() {
@@ -195,11 +189,7 @@ func (in look) reading(g goalplan.Goal, standing Standing) Reading {
 
 // percent is how much of a target there is, cut off, from 0 to 100.
 func percent(have, target int64) (int, error) {
-	if target <= 0 || have >= target {
-		return 100, nil
-	}
-	p, err := money.MulDiv(max(have, 0), 100, target, money.RoundTowardZero)
-	return int(p), err
+	return goals.PercentOf(have, target)
 }
 
 // expected is where equal steps from the day a goal was added to its day would be today.
@@ -237,16 +227,17 @@ func addedOn(goal domain.Goal) time.Time {
 }
 
 // opening answers the page for the goals of a view that are not finished.
-func (in look) opening(view View, shown []domain.Goal, members []domain.Member) (*Opening, error) {
+func (in look) opening(view View, shown []domain.Goal, members []domain.Member, behind int) (*Opening, error) {
 	out := &Opening{}
+	if view.AccountID != "" {
+		return in.inAccount(view.AccountID, out)
+	}
 	for _, m := range members {
 		if m.ID == view.MemberID {
 			out.Member = m.Name
 		}
 	}
-	if view.AccountID != "" {
-		return in.inAccount(view.AccountID, out)
-	}
+	out.Behind = behind
 	var about, active, unknown []goalplan.Goal
 	paused := false
 	for _, goal := range shown {
@@ -256,11 +247,11 @@ func (in look) opening(view View, shown []domain.Goal, members []domain.Member) 
 		g, _ := in.Goal(goal.ID)
 		about = append(about, g)
 		switch {
-		case g.Paused && !g.Reached():
+		case g.Wait > 0 && !g.Reached():
 			paused = true
 		case !g.Known():
 			unknown = append(unknown, g)
-		case g.Active():
+		case g.AsksNow():
 			active = append(active, g)
 		}
 	}
@@ -280,11 +271,11 @@ func (in look) opening(view View, shown []domain.Goal, members []domain.Member) 
 		}
 		return out, nil
 	}
-	return out, in.month(out, about, active, unknown)
+	return out, in.month(out, view.MemberID, about, active, unknown)
 }
 
 // month answers what the active goals still need this month.
-func (in look) month(out *Opening, about, active, unknown []goalplan.Goal) error {
+func (in look) month(out *Opening, memberID string, about, active, unknown []goalplan.Goal) error {
 	var have, target, needs, debts, aside []money.Money
 	parts := false
 	for _, g := range active {
@@ -326,7 +317,7 @@ func (in look) month(out *Opening, about, active, unknown []goalplan.Goal) error
 	if err != nil {
 		return err
 	}
-	there, after, err := in.FreeForGoals()
+	there, after, err := in.FreeForGoals(in.money(memberID))
 	if err != nil {
 		return err
 	}
@@ -368,7 +359,7 @@ func (in look) inAccount(id string, out *Opening) (*Opening, error) {
 	}
 	out.Case, out.Account, out.Balance, out.Free = InAccount, place.name, place.room.Balance, place.free
 	out.Amount = kernel.Total{Amount: place.room.Aside, Missing: place.room.Missing}
-	if place.room.Aside.Amount > place.room.Balance.Amount {
+	if place.room.Over().IsPositive() {
 		out.Case = OverAccount
 	}
 	return out, nil
@@ -378,7 +369,7 @@ func (in look) inAccount(id string, out *Opening) (*Opening, error) {
 func (in look) concerns(shown []domain.Goal) ([]Concern, error) {
 	var late, over, behind, short []Concern
 	unrated := Concern{Kind: ConcernUnrated}
-	asked := map[string]bool{}
+	asked, missing := map[string]bool{}, map[string]money.Money{}
 	for _, goal := range shown {
 		concern, err := in.concern(goal)
 		if err != nil {
@@ -406,14 +397,14 @@ func (in look) concerns(shown []domain.Goal) ([]Concern, error) {
 			if err != nil {
 				return nil, err
 			}
-			if place.known && place.room.Aside.Amount > place.room.Balance.Amount {
+			if missing[a.AccountID] = place.room.Over(); missing[a.AccountID].IsPositive() {
 				over = append(over, Concern{Kind: ConcernOverbooked, AccountID: a.AccountID, Account: place.name, Amount: place.room.Aside, Free: place.room.Balance})
 			}
 		}
 	}
 	slices.SortStableFunc(late, func(a, b Concern) int { return a.Day.Compare(b.Day) })
 	slices.SortFunc(over, func(a, b Concern) int {
-		return cmp.Or(cmp.Compare(a.Account, b.Account), cmp.Compare(a.AccountID, b.AccountID))
+		return cmp.Or(in.Rates.LargerFirst(missing[a.AccountID], missing[b.AccountID]), cmp.Compare(a.Account, b.Account), cmp.Compare(a.AccountID, b.AccountID))
 	})
 	if len(short) > 1 {
 		together, err := in.wanting(len(short))
@@ -570,15 +561,7 @@ func (in look) fill(place *Place, amounts []money.Money) error {
 		return err
 	}
 	place.Free = ptr(spot.free)
-	left, err := spot.room.Unclaimed()
-	if err != nil {
-		return err
-	}
-	if left.IsNegative() {
-		over, err := left.NegChecked()
-		if err != nil {
-			return err
-		}
+	if over := spot.room.Over(); over.IsPositive() {
 		place.Over = &over
 	}
 	return nil

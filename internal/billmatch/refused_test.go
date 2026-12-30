@@ -23,3 +23,22 @@ func TestRefuse(t *testing.T) {
 		t.Error("a broken list was read")
 	}
 }
+
+func TestRefusedTxn(t *testing.T) {
+	for _, c := range []struct {
+		pair, bill string
+		want       string
+		ok         bool
+	}{
+		{"gym|2026-03-15|a", "gym", "a", true},
+		{"gym|2026-03-15|a|b", "gym", "a|b", true},
+		{"gym|2026-03-15|a", "gy", "", false},
+		{"gym|2026-03-15|a", "rent", "", false},
+		{"gym|2026-03-15|", "gym", "", false},
+		{"gym|2026-03-15", "gym", "", false},
+	} {
+		if got, ok := RefusedTxn(c.pair, c.bill); got != c.want || ok != c.ok {
+			t.Errorf("RefusedTxn(%q, %q) = (%q, %v), want (%q, %v)", c.pair, c.bill, got, ok, c.want, c.ok)
+		}
+	}
+}

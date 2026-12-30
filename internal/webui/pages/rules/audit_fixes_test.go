@@ -5,6 +5,7 @@
 package rules_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -39,7 +40,13 @@ func TestViewerDirectDrawerURLsRefused(t *testing.T) {
 	for _, addr := range []string{"/rules?open=new", "/rules?edit=uber", "/rules?apply=uber", "/rules?open=past", "/rules?open=order", "/rules?view=names&open=new"} {
 		t.Run(addr, func(t *testing.T) {
 			s := open(t, app, api, addr)
-			s.WaitFor("refusal message", has(s, "You can look at this household's records, but not change them."))
+			s.WaitFor("view-only message", func() bool {
+				dialogs := s.QueryAll(`[role="dialog"]`)
+				return len(dialogs) == 1 && strings.Contains(dialogs[0].Text(), "You can look at this page, but not change it.")
+			})
+			if strings.Contains(s.Text(), "This could not be loaded") {
+				t.Errorf("viewer saw 'This could not be loaded' at %s", addr)
+			}
 			if len(s.QueryAll(`[role="dialog"] form`)) > 0 {
 				t.Errorf("viewer should not see an edit form at %s", addr)
 			}
@@ -87,4 +94,18 @@ func TestMerchantNamesTabShowsAddButtonAfterTabSwitch(t *testing.T) {
 	s.WaitFor("add a name button", func() bool {
 		return len(s.QueryAll(`button`)) > 0 && has(s, "Add a name")()
 	})
+}
+
+func TestUntouchedTagWithCommaStaysWhole(t *testing.T) {
+	app, api := empty(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Rules, engine.Rule{ID: "trip", Match: "Hotel", SetTags: []string{"Paris, 2026"}})
+	s := open(t, app, api, "/rules?edit=trip")
+	s.WaitFor("rule form", has(s, "Save changes"))
+	s.Fill("When a transaction says", "Hotel Paris")
+	s.Press("button", "Save changes")
+	s.WaitFor("saved", has(s, "Changes saved"))
+	got := kerneltest.All(t, app.Fixture, kernel.Rules)
+	if len(got) != 1 || !slices.Equal(got[0].SetTags, []string{"Paris, 2026"}) {
+		t.Fatalf("rule tags = %q, want [\"Paris, 2026\"]", got[0].SetTags)
+	}
 }

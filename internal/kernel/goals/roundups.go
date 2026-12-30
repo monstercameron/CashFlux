@@ -12,6 +12,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
+	"github.com/monstercameron/CashFlux/internal/kernelread/rounding"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/roundups"
 )
@@ -50,22 +52,13 @@ type RoundUps struct {
 
 type storedRule struct{ roundups.Rule }
 
+// readRule reads the rule as it counts.
 func readRule(r kernel.Reader) (storedRule, error) {
-	raw, _, err := kernel.Value(r, kernel.Values, roundups.RuleKey)
-	if err != nil {
-		return storedRule{}, err
-	}
-	rule, err := roundups.ParseRule(raw)
+	rule, err := rounding.Rule(r)
 	return storedRule{rule}, err
 }
 
-func (s storedRule) save(tx *kernel.Tx) error {
-	raw, err := s.Encode()
-	if err != nil {
-		return err
-	}
-	return kernel.SetValue(tx, kernel.Values, roundups.RuleKey, raw)
-}
+func (s storedRule) save(tx *kernel.Tx) error { return rounding.Save(tx, s.Rule) }
 
 // waiting returns what came together by rounding up, and the purchases of today that are in it.
 func (s storedRule) waiting(r kernel.Reader, k today) (kernel.Total, []string, error) {
@@ -78,7 +71,7 @@ func (s storedRule) waiting(r kernel.Reader, k today) (kernel.Total, []string, e
 		return kernel.Total{}, nil, err
 	}
 	left := map[string]bool{}
-	for _, t := range budgeting.NewNettedLedger(transactions, links) {
+	for _, t := range budgeting.NewNettedLedgerAsOf(transactions, k.Today(), links) {
 		left[t.ID] = !t.Amount.IsZero()
 	}
 	units, err := kernelread.Units(r)
@@ -142,10 +135,17 @@ func (s service) SetRoundUps(ctx context.Context, wanted RoundUpRule) (kernel.Re
 			return err
 		}
 		rule := before
-		rule.Enabled, rule.TargetGoalID, rule.AccountIDs = wanted.On, wanted.GoalID, slices.Clone(wanted.AccountIDs)
+		rule.Enabled, rule.TargetGoalID = wanted.On, wanted.GoalID
+		if rule.AccountIDs, err = accountsHere(tx, wanted.AccountIDs); err != nil {
+			return err
+		}
 		if !wanted.On {
-			rule.Since, rule.Counted, rule.LastSweepStamp = "", nil, ""
-			return rule.save(tx)
+			if wanted.GoalID != "" && wanted.GoalID != before.TargetGoalID {
+				if _, err := goalbook.Require(tx, wanted.GoalID, tx.Today()); err != nil {
+					return err
+				}
+			}
+			return rule.save(tx) // with what it counted already, see rounding.Monthly
 		}
 		if err := collects(tx, wanted); err != nil {
 			return err
@@ -157,6 +157,24 @@ func (s service) SetRoundUps(ctx context.Context, wanted RoundUpRule) (kernel.Re
 	})
 }
 
+// accountsHere returns the accounts among ids that are there. A page that was open while one of them was
+// removed still names it. When none is left, that is no choice of all accounts, so it is refused.
+func accountsHere(r kernel.Reader, ids []string) ([]string, error) {
+	var here []string
+	for _, id := range ids {
+		if _, found, err := kernel.Get(r, kernel.Accounts, id); err != nil {
+			return nil, err
+		} else if found {
+			here = append(here, id)
+		}
+	}
+	if len(here) == 0 && len(ids) > 0 {
+		_, err := kernel.Require(r, kernel.Accounts, ids[0])
+		return nil, err
+	}
+	return here, nil
+}
+
 // collects checks a rule that is on.
 func collects(tx *kernel.Tx, rule RoundUpRule) error {
 	var problems kernel.Problems
@@ -164,7 +182,7 @@ func collects(tx *kernel.Tx, rule RoundUpRule) error {
 	if err != nil {
 		return err
 	}
-	goal, exists, err := kernel.Get(tx, kernel.Goals, rule.GoalID)
+	goal, exists, err := goalbook.Get(tx, rule.GoalID, tx.Today())
 	if err != nil {
 		return err
 	}
@@ -183,16 +201,11 @@ func collects(tx *kernel.Tx, rule RoundUpRule) error {
 	if !active {
 		problems.Add("goal", ProblemRoundUpGoal)
 	}
-	for _, id := range rule.AccountIDs {
-		if _, err := kernel.Require(tx, kernel.Accounts, id); err != nil {
-			return err
-		}
-	}
-	p, err := kernelread.Preferences(tx)
+	on, err := rounding.On(tx)
 	if err != nil {
 		return err
 	}
-	if p.RoundUpEnabled {
+	if on.Monthly {
 		problems.Add("on", ProblemRoundUpTwice)
 	}
 	return problems.Err()

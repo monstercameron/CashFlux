@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"time"
+	"unicode/utf8"
 )
 
 // Tx is what a command's plan reads from and stages records on. It sees its own staged records.
@@ -18,15 +19,32 @@ type Tx struct {
 	view      *View
 	actor     Actor
 	now       time.Time
-	sealed    bool // invariants are running: nothing more may be staged
-	reversing bool // the command is an undo: reactions stay out of it
+	sealed    bool                  // invariants are running: nothing more may be staged
+	reversing bool                  // the command is an undo: reactions stay out of it
+	whole     bool                  // the command puts another household in place, or takes that back
+	undoes    []string              // the entries that an undo takes back
+	later     *Later                // what Since found
+	from      map[recordKey]*staged // what was staged before what reactions look at, nil when they look at everything
+	followed  []Hook                // while the work of a Follow runs: the reactions that look at it
+	last      map[recordKey]*staged // what was staged when that work began, or when it settled last
+	following bool                  // the reactions of a Follow run
+	reacting  bool                  // the reactions of the household run
+	attempts  int                   // how many Attempts are running
+	journal   []restaged            // what was staged again since the first of them began, as it was
 	byKey     map[recordKey]*staged
 	order     []*staged
 	notices   []Notice
-	needs     Access // the strictest of the commands of a Together, unset without one
+	workedOut map[recordKey]bool // what WorkedOut named
+	needs     Access             // the strictest of the commands of a Together, unset without one
 }
 
 type recordKey struct{ table, id string }
+
+// restaged is a staged record that was staged again.
+type restaged struct {
+	record *staged
+	was    json.RawMessage
+}
 
 type staged struct {
 	recordKey
@@ -58,6 +76,15 @@ func (tx *Tx) Actor() Actor { return tx.actor }
 
 // Context returns the context the command was called with.
 func (tx *Tx) Context() context.Context { return tx.view.ctx }
+
+// WorkedOut says that a record is as it is only because a reaction worked it out from others, see
+// auditlog.RecordChange. The reaction needs Mends, because an Undo leaves the record to it.
+func (tx *Tx) WorkedOut(ref RecordRef) {
+	if tx.workedOut == nil {
+		tx.workedOut = make(map[recordKey]bool)
+	}
+	tx.workedOut[recordKey{ref.Table, ref.ID}] = true
+}
 
 // Notify adds a notice to the command's receipt.
 func (tx *Tx) Notify(code string, args ...any) {
@@ -92,12 +119,18 @@ func (tx *Tx) stage(table, id string, after json.RawMessage) error {
 	}
 	key := recordKey{table, id}
 	if s, ok := tx.byKey[key]; ok {
+		if tx.attempts > 0 {
+			tx.journal = append(tx.journal, restaged{s, s.after})
+		}
 		s.after = after
 		return nil
 	}
 	before, err := tx.view.record(table, id)
 	if err != nil {
 		return err
+	}
+	if before == nil && !utf8.ValidString(id) { // stored as JSON it would be another id, which Undo could not find
+		return fmt.Errorf("%w: the id %q of a %s record is no text", ErrInternal, id, table)
 	}
 	s := &staged{recordKey: key, before: before, after: after}
 	tx.byKey[key] = s
@@ -124,11 +157,34 @@ func sameRecord(a, b json.RawMessage) bool {
 // Put stages a record, creating or replacing it.
 func Put[T any](tx *Tx, c Collection[T], value T) error {
 	id := c.id(value)
-	raw, err := json.Marshal(value)
+	before := func() (any, error) {
+		before, _, err := Get(tx, c, id)
+		return before, err
+	}
+	if err := cleanNames(&value, before); err != nil {
+		return err
+	}
+	if err := checkRecord(c.table, value, before); err != nil {
+		return err
+	}
+	id = c.id(value) // some are named by what they are called
+	raw, err := encode(c.table, id, value)
 	if err != nil {
-		return fmt.Errorf("kernel: encode %s %q: %w", c.table, id, err)
+		return err
 	}
 	return tx.stage(c.table, id, raw)
+}
+
+// checkRecord refuses a record for a day, a name or a text that it did not have before. before reads what is saved of it.
+// It knows no type: the program has the code of a generic function once for every kind of record.
+func checkRecord(table string, record any, before func() (any, error)) error {
+	if err := checkDays(record, before); err != nil {
+		return err
+	}
+	if err := checkNames(record, before); err != nil {
+		return err
+	}
+	return checkTexts(table, record, before)
 }
 
 // Create stages a new record. The caller chooses the id when the form opens, which makes a
@@ -140,6 +196,10 @@ func Create[T any](tx *Tx, c Collection[T], value T, ignoring ...func(*T)) error
 	if id == "" {
 		return fmt.Errorf("%w: a %s record has no id", ErrInternal, c.table)
 	}
+	if err := cleanNames(&value, func() (any, error) { return *new(T), nil }); err != nil {
+		return err
+	}
+	id = c.id(value)
 	existing, ok, err := Get(tx, c, id)
 	if err != nil {
 		return err
@@ -151,10 +211,10 @@ func Create[T any](tx *Tx, c Collection[T], value T, ignoring ...func(*T)) error
 		clear(&existing)
 		clear(&value)
 	}
-	a, errA := json.Marshal(existing)
-	b, errB := json.Marshal(value)
+	a, errA := encode(c.table, id, existing)
+	b, errB := encode(c.table, id, value)
 	if err := errors.Join(errA, errB); err != nil {
-		return fmt.Errorf("kernel: encode %s %q: %w", c.table, id, err)
+		return err
 	}
 	if !bytes.Equal(a, b) {
 		return recordError(ErrExists, c.table, id)
@@ -198,18 +258,20 @@ type Delta[T any] struct {
 	After  *T
 }
 
-// Deltas returns what a command has changed in a collection so far, in the order it was staged.
+// Deltas returns what a command has changed in a collection so far, in the order it was staged. Reactions that Follow
+// runs get only what its function changed.
 func Deltas[T any](tx *Tx, c Collection[T]) ([]Delta[T], error) {
 	var out []Delta[T]
 	for _, s := range tx.stagedIn(c.table) {
-		if sameRecord(s.before, s.after) {
+		before := s.beforeIn(tx.from)
+		if sameRecord(before, s.after) {
 			continue
 		}
 		delta := Delta[T]{ID: s.id}
 		for _, side := range []struct {
 			raw json.RawMessage
 			to  **T
-		}{{s.before, &delta.Before}, {s.after, &delta.After}} {
+		}{{before, &delta.Before}, {s.after, &delta.After}} {
 			if side.raw == nil {
 				continue
 			}

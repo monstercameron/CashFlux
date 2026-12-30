@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/plainname"
 )
 
 func (s service) Track(ctx context.Context, charge Charge) (kernel.Receipt, error) {
@@ -31,14 +32,36 @@ func (s service) Track(ctx context.Context, charge Charge) (kernel.Receipt, erro
 				return problem("amount", ProblemRate, account.Currency)
 			}
 		}
-		// The rhythm starts with the last charge.
-		item, err := record(tx, Draft{ID: charge.ID, Name: charge.Name, Amount: amount, Cadence: charge.Cadence,
-			NextDue: charge.LastSeen, AccountID: charge.AccountID}, domain.Recurring{ID: charge.ID})
+		if charge.Day < 0 || charge.Day > 31 {
+			return problem("day", ProblemMonthDays)
+		}
+		lastSeen := charge.LastSeen
+		if lastSeen.IsZero() {
+			lastSeen = tx.Today()
+		}
+		draft := Draft{ID: charge.ID, Name: charge.Name, Amount: amount, Cadence: charge.Cadence, NextDue: lastSeen, AccountID: charge.AccountID}
+		if charge.Cadence == domain.CadenceSemimonthly {
+			if charge.MonthDays != (domain.MonthDays{}) {
+				days, ok := domain.MonthDaysOf(charge.MonthDays[0], charge.MonthDays[1])
+				if !ok {
+					return problem("monthDays", ProblemMonthDays)
+				}
+				draft.MonthDays = days
+			} else {
+				draft.MonthDays[0], draft.MonthDays[1] = charge.MonthDays.Days()
+			}
+			draft.NextDue = draft.MonthDays.Nearest(dateutil.CalendarDayUTC(lastSeen))
+		}
+		item, err := record(tx, draft, domain.Recurring{ID: charge.ID, CreatedAt: tx.Today()})
 		if err != nil {
 			return err
 		}
-		today := tx.Today()
-		for i := 0; i < maxDates && !item.NextDue.After(today); i++ {
+		if charge.Cadence.Months() > 0 {
+			item.DueDay = charge.Day
+		}
+		// The rhythm starts with the last charge, which is paid. It can have come a day or two early.
+		item = item.Advance()
+		for i, today := 0, tx.Today(); i < maxDates && item.NextDue.Before(today); i++ {
 			item = item.Advance()
 		}
 		if err := create(tx, item); err != nil {
@@ -55,16 +78,14 @@ func claim(tx *kernel.Tx, item domain.Recurring, transactionIDs []string) error 
 	if err != nil {
 		return err
 	}
-	taken := map[string]bool{}
-	for _, id := range known.Matched {
-		taken[id] = true
-	}
 	for _, id := range transactionIDs {
 		t, exists, err := kernel.Get(tx, kernel.Transactions, id)
 		if err != nil {
 			return err
 		}
-		if !exists || taken[id] {
+		isPay := (item.Amount.IsNegative() && (canPay(t) || canPayFromTransfer(t))) ||
+			(item.Amount.IsPositive() && t.Amount.IsPositive() && !t.IsTransfer() && !t.OnlyCorrects() && t.Source != domain.TxnSourceRecurring)
+		if !exists || known.Taken[id] || !isPay {
 			continue
 		}
 		due := nearestDue(item, dateutil.CalendarDayUTC(t.Date))
@@ -72,7 +93,7 @@ func claim(tx *kernel.Tx, item domain.Recurring, transactionIDs []string) error 
 		if _, paid := known.Matched[key]; paid {
 			continue
 		}
-		taken[id], known.Matched[key] = true, id
+		known.Taken[id], known.Matched[key] = true, id
 		if err := kernel.Put(tx, kernel.TxnLinks, matched(item.ID, due, id, tx.Now())); err != nil {
 			return err
 		}
@@ -101,7 +122,8 @@ func (s service) Cancel(ctx context.Context, names ...string) (kernel.Receipt, e
 				return err
 			}
 			if !ok {
-				record.ID, record.SubName = nameID("cancelled", name), strings.TrimSpace(name)
+				clean := plainname.Clean(strings.TrimSpace(name))
+				record.ID, record.SubName = nameID("cancelled", clean), clean
 			}
 			record.CancelledOn = tx.Now()
 			if err := kernel.Put(tx, kernel.Cancellations, record); err != nil {
@@ -129,8 +151,9 @@ func (s service) Ignore(ctx context.Context, name string) (kernel.Receipt, error
 		if err != nil || ok {
 			return err
 		}
+		clean := plainname.Clean(strings.TrimSpace(name))
 		return kernel.Put(tx, kernel.Ignores, domain.SubscriptionIgnore{
-			ID: nameID("ignored", name), SubName: strings.TrimSpace(name), IgnoredOn: tx.Now()})
+			ID: nameID("ignored", clean), SubName: clean, IgnoredOn: tx.Now()})
 	})
 }
 
@@ -153,7 +176,8 @@ func ignored(i domain.SubscriptionIgnore) string { return i.SubName }
 // one is its name, without regard to case.
 func named[T any](tx *kernel.Tx, c kernel.Collection[T], name string, nameOf func(T) string) (T, bool, error) {
 	var none T
-	if strings.TrimSpace(name) == "" {
+	clean := plainname.Clean(strings.TrimSpace(name))
+	if !kernel.Seen(clean) {
 		return none, false, problem("name", ProblemName)
 	}
 	records, err := kernel.List(tx, c)
@@ -161,7 +185,7 @@ func named[T any](tx *kernel.Tx, c kernel.Collection[T], name string, nameOf fun
 		return none, false, err
 	}
 	for _, record := range records {
-		if strings.EqualFold(strings.TrimSpace(nameOf(record)), strings.TrimSpace(name)) {
+		if strings.EqualFold(plainname.Clean(strings.TrimSpace(nameOf(record))), clean) {
 			return record, true, nil
 		}
 	}

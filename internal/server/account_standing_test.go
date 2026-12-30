@@ -238,7 +238,7 @@ func TestWhatASuspendedAccountCanDo(t *testing.T) {
 		if err := store.SetUserSuspended("local:member", suspended, now); err != nil {
 			t.Fatal(err)
 		}
-		w := operatorRequest(t, cfg, h, "local:member", http.MethodGet, "/v1/me", "")
+		w := operatorRequest(t, cfg, store, h, "local:member", http.MethodGet, "/v1/me", "")
 		var me MeResponse
 		if err := json.Unmarshal(w.Body.Bytes(), &me); err != nil || w.Code != http.StatusOK {
 			t.Fatalf("suspended %v: %d %s", suspended, w.Code, w.Body)
@@ -248,14 +248,14 @@ func TestWhatASuspendedAccountCanDo(t *testing.T) {
 		}
 		// Pairing and checkout are refused when suspended.
 		for _, path := range []string{"/v1/devices/pair", "/v1/billing/checkout"} {
-			w := operatorRequest(t, cfg, h, "local:member", http.MethodPost, path, "")
+			w := operatorRequest(t, cfg, store, h, "local:member", http.MethodPost, path, "")
 			if refused := w.Code == http.StatusForbidden; refused != suspended {
 				t.Errorf("suspended %v: %s gives %d %s", suspended, path, w.Code, w.Body)
 			}
 		}
 		// Billing portal stays reachable while a paid subscription is still running, so a suspended
 		// person can cancel it.
-		if w := operatorRequest(t, cfg, h, "local:member", http.MethodPost, "/v1/billing/portal", ""); w.Code != http.StatusOK {
+		if w := operatorRequest(t, cfg, store, h, "local:member", http.MethodPost, "/v1/billing/portal", ""); w.Code != http.StatusOK {
 			t.Errorf("suspended %v with running sub: /v1/billing/portal gives %d %s, want 200", suspended, w.Code, w.Body)
 		}
 	}
@@ -267,7 +267,7 @@ func TestWhatASuspendedAccountCanDo(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if w := operatorRequest(t, cfg, h, "local:member", http.MethodPost, "/v1/billing/portal", ""); w.Code != http.StatusForbidden {
+	if w := operatorRequest(t, cfg, store, h, "local:member", http.MethodPost, "/v1/billing/portal", ""); w.Code != http.StatusForbidden {
 		t.Errorf("suspended with canceled sub: /v1/billing/portal gives %d %s, want 403", w.Code, w.Body)
 	}
 
@@ -276,13 +276,13 @@ func TestWhatASuspendedAccountCanDo(t *testing.T) {
 	if err := store.SetUserSuspended("local:nosub", true, now); err != nil {
 		t.Fatal(err)
 	}
-	if w := operatorRequest(t, cfg, h, "local:nosub", http.MethodPost, "/v1/billing/portal", ""); w.Code != http.StatusForbidden {
+	if w := operatorRequest(t, cfg, store, h, "local:nosub", http.MethodPost, "/v1/billing/portal", ""); w.Code != http.StatusForbidden {
 		t.Errorf("suspended without sub: /v1/billing/portal gives %d %s, want 403", w.Code, w.Body)
 	}
 
 	// Without billing enabled, /v1/me still reports Suspended: true and Active: false.
 	cfg.Billing = false
-	w := operatorRequest(t, cfg, NewMux(cfg, store), "local:member", http.MethodGet, "/v1/me", "")
+	w := operatorRequest(t, cfg, store, NewMux(cfg, store), "local:member", http.MethodGet, "/v1/me", "")
 	var me MeResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &me); err != nil || !me.Suspended || me.Subscription.Active {
 		t.Errorf("without billing the profile is %+v, %v", me, err)

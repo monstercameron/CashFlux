@@ -13,7 +13,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
-	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/planning"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -65,7 +64,7 @@ func yearOpening(ctx context.Context, y planning.Year) *design.Opening {
 		return withoutRate(ctx, y.CanEdit, y.Missing)
 	case planning.YearNoPace:
 		return &design.Opening{
-			Answer: partial(ctx, []design.Sentence{say("noPace", design.Word("day", on(ctx, y.Ready, y.Today)))}, y.Missing),
+			Answer: partial(ctx, []design.Sentence{say("noPace", design.Word("day", design.OnDay(ctx, y.Ready, y.Today)))}, y.Missing),
 			Links:  links(ctx, y.CanEdit, y.Missing)[1:], // there is no usual month to explain
 		}
 	}
@@ -97,16 +96,16 @@ func yearAhead(year rx.Getter[planning.Year], control func(context.Context) h.No
 			Title:   kit.Fn(func(t *rx.Track) string { return yearTitle(ctx, year(t)) }),
 			Control: control,
 			Picture: design.LinePicture(design.LineOpts{
-				Line: func(t *rx.Track) []design.DayAmount { return days(year(t).Past) },
+				Line: func(t *rx.Track) []design.DayAmount { return design.DayAmounts(year(t).Past) },
 				Expected: func(t *rx.Track) []design.DayAmount {
 					if y := year(t); y.Tried != nil {
-						return days(y.Tried.Days)
+						return design.DayAmounts(y.Tried.Days)
 					}
-					return days(year(t).Usual)
+					return design.DayAmounts(year(t).Usual)
 				},
 				Other: func(t *rx.Track) []design.DayAmount {
 					if y := year(t); y.Tried != nil {
-						return days(y.Usual)
+						return design.DayAmounts(y.Usual)
 					}
 					return nil
 				},
@@ -160,29 +159,30 @@ func yearMark(ctx context.Context, y planning.Year) *design.LineMark {
 
 // trim tries spending less.
 func (p *planner) trim(ctx context.Context, year rx.Getter[planning.Year]) h.Node {
-	first := year(rx.Untracked())
+	same := func(a, b planning.Year) bool {
+		return a.Now.Amount.Currency == b.Now.Amount.Currency && a.CanEdit == b.CanEdit
+	}
+	return h.Fragment(design.Anew(ctx, year, same, p.trimming), note(func(t *rx.Track) string { return most(ctx, year(t)) }))
+}
+
+func (p *planner) trimming(ctx context.Context, first planning.Year) h.Node {
 	start := trim{}
 	if first.Tried != nil {
 		start.Less = &first.Tried.Less
 	}
 	invalid := rx.New(false)
 	o := design.WorksheetOpts[trim]{
-		Start: start,
+		OnPage: true,
+		Start:  start,
 		Fields: func(model *validate.TypedForm[trim]) []widgets.FormField[trim] {
 			return []widgets.FormField[trim]{design.AmountInput(model, widgets.Field{Name: "less", Label: kit.Msg("web.planning.year.less")},
 				func(v trim) *money.Money { return v.Less }, func(v *trim, less *money.Money) { v.Less = less }, func(trim) string { return first.Now.Amount.Currency })}
 		},
 		Result: func(_ context.Context, v trim) ([]design.Sentence, error) {
-			if v.Less != nil && !v.Less.IsPositive() {
-				invalid.Set(true)
-				p.try(viewYear, map[string]string{amountKey: ""})
-				return nil, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "less", Code: planning.ProblemAmountZero}}}
-			}
-			invalid.Set(false)
-			return nil, nil
+			return nil, planning.CheckTried("less", v.Less)
 		},
 		Tried: func(v trim) {
-			if v.Less != nil && !v.Less.IsPositive() {
+			if planning.CheckTried("less", v.Less) != nil {
 				invalid.Set(true)
 				p.try(viewYear, map[string]string{amountKey: ""})
 				return
@@ -198,7 +198,7 @@ func (p *planner) trim(ctx context.Context, year rx.Getter[planning.Year]) h.Nod
 	if first.CanEdit {
 		o.Link = &widgets.Action{ID: "keep", Label: kit.Msg("web.planning.year.save"), Disabled: invalid.Get, OnClick: func() { p.show(map[string]string{design.OpenKey: design.OpenNew}) }}
 	}
-	return h.Fragment(design.Worksheet(ctx, o), note(func(t *rx.Track) string { return most(ctx, year(t)) }))
+	return design.Worksheet(ctx, o)
 }
 
 // most tells somebody who tries to save more than is spent how much there is to save.

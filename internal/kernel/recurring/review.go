@@ -11,19 +11,22 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/cancelwatch"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/payeealias"
-	"github.com/monstercameron/CashFlux/internal/pricecreep"
+	"github.com/monstercameron/CashFlux/internal/plainname"
 	"github.com/monstercameron/CashFlux/internal/recurdiscover"
 	"github.com/monstercameron/CashFlux/internal/recurringreview"
 	"github.com/monstercameron/CashFlux/internal/smartengine"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
 // lateDays is how late a payment may be before it counts as missed.
@@ -38,8 +41,7 @@ func (s service) Review(ctx context.Context) (Review, error) {
 
 func (s service) review(r kernel.Reader) (Review, error) {
 	now := s.k.Now()
-	key := s.k.Today().Format(time.DateOnly)
-	return kernel.Cached(r, "recurring.review", key, reviewDeps, cloneReview, func() (Review, error) {
+	return kernel.Cached(r, "recurring.review", dateutil.DayZoneKey(now), reviewDeps, cloneReview, func() (Review, error) {
 		book, err := dues.Read(r, now)
 		if err != nil {
 			return Review{}, err
@@ -52,8 +54,10 @@ var reviewDeps = []string{
 	kernel.Transactions.Table(),
 	kernel.Recurring.Table(),
 	kernel.Accounts.Table(),
+	kernel.BalanceSnapshots.Table(),
 	kernel.Categories.Table(),
 	kernel.Budgets.Table(),
+	kernel.History.Table(),
 	kernel.TxnLinks.Table(),
 	kernel.PayeeAliases.Table(),
 	kernel.Cancellations.Table(),
@@ -63,8 +67,7 @@ var reviewDeps = []string{
 }
 
 func (b records) review(r kernel.Reader) (Review, error) {
-	key := b.Today.Format(time.DateOnly)
-	return kernel.Cached(r, "recurring.review", key, reviewDeps, cloneReview, func() (Review, error) {
+	return kernel.Cached(r, "recurring.review", dateutil.DayZoneKey(b.now), reviewDeps, cloneReview, func() (Review, error) {
 		return b.reviewUncached(r)
 	})
 }
@@ -87,6 +90,7 @@ func cloneReview(in Review) Review {
 		out.Charging[i].Total.Missing = slices.Clone(out.Charging[i].Total.Missing)
 	}
 	out.Stopped = slices.Clone(in.Stopped)
+	out.CardOffers = slices.Clone(in.CardOffers)
 	return out
 }
 
@@ -96,8 +100,14 @@ func (b records) reviewUncached(r kernel.Reader) (Review, error) {
 	if err != nil {
 		return out, err
 	}
+	if err := kernel.Turn(r); err != nil {
+		return out, err
+	}
 	found, err := recurringreview.Discover(household)
 	if err != nil {
+		return out, err
+	}
+	if err := kernel.Turn(r); err != nil {
 		return out, err
 	}
 	out.Missing, out.Dismissed = found.Missing, household.Decisions.Dismissed()
@@ -119,9 +129,21 @@ func (b records) reviewUncached(r kernel.Reader) (Review, error) {
 	if out.Charging, err = b.charging(cancelled); err != nil {
 		return out, err
 	}
-	out.Stopped = b.stopped(found.CycleMatches)
+	if err := kernel.Turn(r); err != nil {
+		return out, err
+	}
+	if out.Stopped, err = b.stopped(found.CycleMatches); err != nil {
+		return out, err
+	}
 	out.Prices, err = b.prices(r, household.Categories)
-	out.Count = len(out.Found) + len(out.Prices) + len(out.Charging) + len(out.Stopped)
+	if err != nil {
+		return out, err
+	}
+	if err := kernel.Turn(r); err != nil {
+		return out, err
+	}
+	out.CardOffers, err = b.cardOffers(r, household.Payee)
+	out.Count = len(out.Found) + len(out.Prices) + len(out.Charging) + len(out.Stopped) + len(out.CardOffers)
 	return out, err
 }
 
@@ -158,7 +180,7 @@ func (b records) found(c recurdiscover.Candidate) (Found, error) {
 	out := Found{Signature: c.Signature, Name: c.Payee, Certainty: certainties[c.Tier],
 		Amount: money.New(e.Amount.Typical, base), Low: money.New(e.Amount.LowMinor, base), High: money.New(e.Amount.HighMinor, base),
 		Changed: e.Amount.Kind == recurdiscover.AmountStepped, Cadence: recurdiscover.DomainCadence(e.Cadence),
-		Day: e.AnchorDay, By: e.PostsBy, Count: e.Count, First: e.FirstSeen, Last: e.LastSeen, AccountID: c.AccountID}
+		Day: e.AnchorDay, By: e.PostsBy, MonthDays: e.MonthDays, Count: e.Count, First: e.FirstSeen, Last: e.LastSeen, AccountID: c.AccountID}
 	out.Rhythm = cmp.Or(rhythms[e.Cadence], Rhythm(out.Cadence))
 	if c.Direction == recurdiscover.Out {
 		neg, err := out.Amount.NegChecked()
@@ -172,6 +194,7 @@ func (b records) found(c recurdiscover.Candidate) (Found, error) {
 			out.Account = a.Name
 		}
 	}
+	out.Charges = slices.Grow(out.Charges, len(e.TxnIDs))
 	for _, id := range e.TxnIDs {
 		if t, ok := b.Payment(id); ok {
 			out.Charges = append(out.Charges, Seen{TransactionID: id, Payee: strings.TrimSpace(t.Payee), Day: t.Date, Amount: t.Amount})
@@ -223,7 +246,7 @@ func (b records) asCharged(f Found) (Found, error) {
 // charging lists what still charges after it was cancelled. One last charge soon after is expected.
 func (b records) charging(cancelled []domain.SubscriptionCancellation) ([]StillCharging, error) {
 	var out []StillCharging
-	for _, c := range cancelwatch.StillCharging(cancelwatch.Check(cancelled, b.Transactions, b.now)) {
+	for _, c := range cancelwatch.StillCharging(cancelwatch.Check(cancelled, b.expensesAfter(cancelled), dateutil.WallClockUTC(b.now))) {
 		sum := total{sum: money.Zero(b.base())}
 		for _, charge := range c.Charges {
 			value, err := b.Value(charge)
@@ -239,10 +262,45 @@ func (b records) charging(cancelled []domain.SubscriptionCancellation) ([]StillC
 	return out, nil
 }
 
+// expensesAfter returns the expenses after the first of the cancellations. Those before it say nothing
+// about whether one of them took effect, and are most of what a household has.
+func (b records) expensesAfter(cancelled []domain.SubscriptionCancellation) []domain.Transaction {
+	var first time.Time
+	for _, c := range cancelled {
+		if !c.CancelledOn.IsZero() && (first.IsZero() || c.CancelledOn.Before(first)) {
+			first = c.CancelledOn
+		}
+	}
+	if first.IsZero() {
+		return nil
+	}
+	return picked(b.Transactions, func(t *domain.Transaction) bool { return t.Date.After(first) && t.IsExpense() })
+}
+
+// picked returns the transactions that keep says yes to. It counts them first, because a list that
+// grows moves every record several times.
+func picked(all []domain.Transaction, keep func(*domain.Transaction) bool) []domain.Transaction {
+	var at []int
+	for i := range all {
+		if keep(&all[i]) {
+			at = append(at, i)
+		}
+	}
+	out := make([]domain.Transaction, len(at))
+	for i, from := range at {
+		out[i] = all[from]
+	}
+	return out
+}
+
 // stopped lists items in use whose payments no longer come. Where somebody cancelled the item that
 // is what they wanted. Each commitment uses only its most recent cycle so an older historical cluster
-// cannot mark an active item as stopped.
-func (b records) stopped(cycles []recurdiscover.CommitmentCycle) []Stopped {
+// cannot mark an active item as stopped. Pay that did not come is in Page.Absent already.
+func (b records) stopped(cycles []recurdiscover.CommitmentCycle) ([]Stopped, error) {
+	absent, err := b.Absent()
+	if err != nil {
+		return nil, err
+	}
 	latest := make(map[string]recurdiscover.CommitmentCycle, len(cycles))
 	var order []string
 	for _, cycle := range cycles {
@@ -260,20 +318,21 @@ func (b records) stopped(cycles []recurdiscover.CommitmentCycle) []Stopped {
 	for _, id := range order {
 		cycle := latest[id]
 		item, ok := b.Item(id)
-		if !ok || !item.Active() {
+		if !ok || !item.Active() || txnclassify.PaysArchived(item, b.Accounts) ||
+			slices.ContainsFunc(absent, func(d dues.Due) bool { return d.ItemID == id }) {
 			continue
 		}
-		if stop, ok := recurdiscover.DetectStopped(item.ID, cycle.Evidence.Cadence, cycle.Evidence.LastSeen, b.now, lateDays); ok {
+		if stop, ok := recurdiscover.DetectStopped(item.ID, cycle.Evidence, b.now, lateDays); ok {
 			out = append(out, Stopped{ItemID: item.ID, Name: item.Label, Last: stop.LastSeen, Missed: stop.MissedCount})
 		}
 	}
-	return out
+	return out, nil
 }
 
 // prices lists the items that became more expensive. Each is compared in its own currency, because
 // a change of the exchange rate is not a change of the price.
 func (b records) prices(r kernel.Reader, categories []domain.Category) ([]PriceRise, error) {
-	budgets, err := kernel.List(r, kernel.Budgets)
+	budgets, err := kernelread.HeldBudgets(r)
 	if err != nil {
 		return nil, err
 	}
@@ -282,12 +341,13 @@ func (b records) prices(r kernel.Reader, categories []domain.Category) ([]PriceR
 		return nil, err
 	}
 	var out []PriceRise
-	active := slices.DeleteFunc(slices.Clone(b.Items), func(item domain.Recurring) bool { return !item.Active() })
-	for _, c := range smartengine.CreepInOwnCurrency(smartengine.Input{Now: b.now, Rates: b.Rates, Transactions: b.Transactions, Recurring: active}) {
+	active := slices.DeleteFunc(slices.Clone(b.Items), func(item domain.Recurring) bool { return !item.Active() || txnclassify.PaysArchived(item, b.Accounts) })
+	for _, c := range smartengine.CreepInOwnCurrency(smartengine.Input{Now: dateutil.WallClockUTC(b.now), Rates: b.Rates, Transactions: b.Transactions, Recurring: active}) {
 		item, _ := b.Item(c.RecurringID)
 		rise := PriceRise{ItemID: item.ID, Name: item.Label, Old: money.New(c.ExpectedMinor, c.Currency), New: money.New(c.NewMinor, c.Currency), Times: c.Cycles}
-		if budget, ok := pricecreep.BudgetFor(item, b.Accounts, categories, budgets); ok {
-			start, _ := budgeting.PeriodRangeAnchored(budget.Period, b.Today, preferences.WeekStartWeekday(), preferences.PayAnchor())
+		if counting := budgeting.BudgetsOfBill(item, b.Accounts, categories, budgets); len(counting) > 0 {
+			budget := counting[0]
+			start := budgeting.AmountStart(budget, b.Today, preferences.WeekStartWeekday(), preferences.PayAnchor())
 			if now, after, err := raised(budget.WithBaseCurrency(b.base()), item, rise.New, start, b.Rates); err == nil {
 				rise.BudgetID, rise.Budget, rise.Now, rise.After = budget.ID, budget.Name, now, after
 			}
@@ -299,11 +359,7 @@ func (b records) prices(r kernel.Reader, categories []domain.Category) ([]PriceR
 }
 
 func decisions(r kernel.Reader) (recurringreview.Decisions, error) {
-	raw, _, err := kernel.Value(r, kernel.SettingValues, recurringreview.DecisionsKey)
-	if err != nil {
-		return recurringreview.Decisions{}, err
-	}
-	return recurringreview.ParseDecisions(raw)
+	return kernel.SavedBy(r, kernel.SettingValues, recurringreview.DecisionsKey, recurringreview.ParseDecisions)
 }
 
 func (s service) decide(ctx context.Context, name string, change func(recurringreview.Decisions) recurringreview.Decisions) (kernel.Receipt, error) {
@@ -321,10 +377,25 @@ func (s service) decide(ctx context.Context, name string, change func(recurringr
 }
 
 func (s service) Dismiss(ctx context.Context, signature, name string) (kernel.Receipt, error) {
-	if signature == "" {
-		return kernel.Receipt{}, problem("name", ProblemName)
-	}
-	return s.decide(ctx, "dismiss", func(d recurringreview.Decisions) recurringreview.Decisions { return d.Dismiss(signature, name) })
+	return s.do(ctx, "dismiss", func(tx *kernel.Tx) error {
+		sig := plainname.Clean(strings.TrimSpace(signature))
+		cleanName := plainname.Clean(strings.TrimSpace(name))
+		if !kernel.Seen(sig) {
+			return problem("name", ProblemName)
+		}
+		if utf8.RuneCountInString(sig) > domain.LongestText || utf8.RuneCountInString(cleanName) > domain.LongestText {
+			return problem("name", ProblemName)
+		}
+		known, err := decisions(tx)
+		if err != nil {
+			return err
+		}
+		raw, err := known.Dismiss(sig, cleanName).Encode()
+		if err != nil {
+			return err
+		}
+		return kernel.SetValue(tx, kernel.SettingValues, recurringreview.DecisionsKey, raw)
+	})
 }
 
 func (s service) Restore(ctx context.Context, signature string) (kernel.Receipt, error) {
@@ -333,15 +404,15 @@ func (s service) Restore(ctx context.Context, signature string) (kernel.Receipt,
 
 func (s service) Confirm(ctx context.Context, name string) (kernel.Receipt, error) {
 	return s.do(ctx, "confirm", func(tx *kernel.Tx) error {
-		name := strings.ToLower(strings.TrimSpace(name))
-		if name == "" {
+		clean := strings.ToLower(plainname.Clean(strings.TrimSpace(name)))
+		if !kernel.Seen(clean) || utf8.RuneCountInString(clean) > domain.LongestText {
 			return problem("name", ProblemName)
 		}
 		confirmed, err := confirmedNames(tx)
 		if err != nil {
 			return err
 		}
-		confirmed[name] = true
+		confirmed[clean] = true
 		raw, err := json.Marshal(slices.Sorted(maps.Keys(confirmed)))
 		if err != nil {
 			return fmt.Errorf("recurring: remember the confirmed subscription: %w", err)

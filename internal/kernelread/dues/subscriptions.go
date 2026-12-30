@@ -3,14 +3,13 @@
 package dues
 
 import (
-	"encoding/json"
-	"fmt"
 	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/subscriptions"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
 // ConfirmedKey is where the names of the charges that somebody confirmed as subscriptions are
@@ -19,14 +18,10 @@ const ConfirmedKey = "cashflux:subs:confirmed"
 
 // ConfirmedNames reads the names of the charges that somebody confirmed as subscriptions.
 func ConfirmedNames(r kernel.Reader) (map[string]bool, error) {
-	raw, ok, err := kernel.Value(r, kernel.Values, ConfirmedKey)
+	names, _, err := kernel.Saved[[]string](r, kernel.Values, ConfirmedKey)
 	out := map[string]bool{}
-	if err != nil || !ok || raw == "" {
+	if err != nil {
 		return out, err
-	}
-	var names []string
-	if err := json.Unmarshal([]byte(raw), &names); err != nil {
-		return nil, fmt.Errorf("dues: read the confirmed subscriptions: %w", err)
 	}
 	for _, name := range names {
 		out[name] = true
@@ -34,9 +29,15 @@ func ConfirmedNames(r kernel.Reader) (map[string]bool, error) {
 	return out, nil
 }
 
-// DebtAnchors returns the debt account each recurring item pays off, within the forecast window.
+// DebtAnchors returns the debt account each recurring item pays off, however far away its next day is.
 func (b Book) DebtAnchors() map[string]string {
-	return bills.LiabilityAnchors(b.Accounts, b.Items, b.Today, b.Today.AddDate(0, 0, Longest))
+	out := bills.LiabilityAnchors(b.Accounts, b.Items, b.Today, b.Today.AddDate(0, 0, Longest), b.Rates)
+	for _, account := range b.Accounts {
+		if item, ok := b.payable.Item(account); ok && out[item.ID] == "" && !account.Archived {
+			out[item.ID] = account.ID
+		}
+	}
+	return out
 }
 
 // IsSubscription reports whether item is a subscription commitment: money going out, not anchored
@@ -53,7 +54,7 @@ func (b Book) Subscriptions(categoryNames map[string]string) ([]domain.Recurring
 	}
 	debts := b.DebtAnchors()
 	return slices.DeleteFunc(slices.Clone(b.Items), func(item domain.Recurring) bool {
-		return !item.Active() || !IsSubscription(item, categoryNames[item.CategoryID], debts, confirmed)
+		return !item.Active() || txnclassify.PaysArchived(item, b.Accounts) || !IsSubscription(item, categoryNames[item.CategoryID], debts, confirmed)
 	}), nil
 }
 
@@ -74,12 +75,5 @@ func (b Book) SubscriptionTotal(items []domain.Recurring) (Regular, error) {
 	if err != nil {
 		return Regular{}, err
 	}
-	month, err := monthlyOf(yearly)
-	if err != nil {
-		return Regular{}, err
-	}
-	return Regular{
-		Month: month,
-		Year:  yearly,
-	}, nil
+	return regular(yearly)
 }

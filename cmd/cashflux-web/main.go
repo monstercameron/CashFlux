@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/scheduler"
 
 	"github.com/monstercameron/CashFlux/internal/aiservice"
 	"github.com/monstercameron/CashFlux/internal/appstate"
@@ -26,7 +27,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/cryptobox/webbox"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/device"
-	"github.com/monstercameron/CashFlux/internal/i18n"
+	"github.com/monstercameron/CashFlux/internal/heaproom"
 	"github.com/monstercameron/CashFlux/internal/keep"
 	"github.com/monstercameron/CashFlux/internal/keep/browserdisk"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -34,6 +35,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/connection"
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/kernelcopy"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 	"github.com/monstercameron/CashFlux/internal/lock"
 	"github.com/monstercameron/CashFlux/internal/lock/browserlock"
 	"github.com/monstercameron/CashFlux/internal/routines"
@@ -49,6 +52,7 @@ import (
 )
 
 func main() {
+	heaproom.Give()
 	if err := run(); err != nil {
 		os.Stderr.WriteString("cashflux-web: " + err.Error() + "\n")
 		os.Exit(1)
@@ -76,13 +80,13 @@ func run() error {
 			return err
 		}
 	}
-	commits, words := design.NewCommits(), i18n.DefaultBundle()
+	commits := design.NewCommits()
 	observers := []kernel.Observer{commits}
 	// The AI service sends nothing until the person switched AI on in Settings, and then only to the
 	// address there.
 	service := aiservice.New()
-	devices := device.Options{Version: version.Version, Texts: words.ExportJSON, AI: service, Outside: browserdisk.Outside}
-	web := webui.Options{Specimen: isPreview, Translate: func(key string, args ...any) string { return words.T(i18n.English, key, args...) }}
+	devices := device.Options{Version: version.Version, AI: service, Outside: browserdisk.Outside}
+	web := webui.Options{Specimen: isPreview, Translate: kerneltext.Say}
 	var keeper *keep.Keeper
 	start := newStart(nil, nil)
 	bg := newStartupWork(nil, nil)
@@ -92,10 +96,11 @@ func run() error {
 	var own *routines.Routines
 	var errands func(context.Context) error
 	var files kernel.Files = artifactstore.NewMemoryFiles(state.ClockNow)
+	var sealOlder func(context.Context) (bool, error)
 	var save func(context.Context) error
 	var signIn connection.Tab = connection.NewTab(connection.Ports{})
 	var syncer *websync.Sync
-	beforeAt := rx.New(time.Time{})
+	beforeAt, newCode := rx.New(time.Time{}), rx.New(false)
 	if keeps {
 		browserstore.Init()
 		start = newStart(func() settings.SavingStatus { return keeper.Status() }, func() bool { return keeper.Lacks() })
@@ -106,7 +111,7 @@ func run() error {
 			state.Log().Warn("file storage is unavailable; files cannot be kept on this device", "err", err)
 		} else {
 			kept.Ready = start.Ready
-			files = kept
+			files, sealOlder = kept, kept.SealOlder
 		}
 		offer, switched := rx.New(false), rx.New(false)
 		var switchedChecked atomic.Bool
@@ -157,14 +162,7 @@ func run() error {
 		}
 		passcode = newLock(
 			state, place, keeper, []kernel.Observer{commits, lateSyncObserver{&syncer}},
-			tellLocked, unsaved.Set,
-			func() bool { return syncer != nil && syncer.Syncing() },
-			func(ctx context.Context) error {
-				if syncer == nil {
-					return nil
-				}
-				return syncer.StopSync(ctx)
-			},
+			tellLocked, unsaved.Set, &syncer,
 		)
 		locked.Set(passcode.Locked())
 		place.WithKey(passcode)
@@ -186,7 +184,8 @@ func run() error {
 					tell()
 				}
 			},
-			Changed: func(connection.State) {
+			Changed: func(now connection.State) {
+				newCode.Set(now.Recovery)
 				if syncer != nil {
 					go syncer.NotifyAuthChanged() // it asks signIn, which Changed must not do itself
 				}
@@ -200,14 +199,14 @@ func run() error {
 			}
 		})
 
-		syncer = newWebSync(syncConfig{
+		syncer = newWebSync(websync.Options{
 			App:         state,
 			Tab:         signIn,
 			Drawer:      place,
 			Lock:        passcode,
 			Cipher:      &webbox.Box{},
-			Copies:      copies{&here},
-			Household:   lateHousehold{&here},
+			Copies:      device.Later{Of: &here},
+			Household:   device.Later{Of: &here},
 			Save:        keeper.Save,
 			Alone:       keeper.Alone,
 			ListenAlone: listenOneWindow,
@@ -220,20 +219,24 @@ func run() error {
 
 		own = routines.New(routines.Options{
 			Saving: keeper, Locked: func() bool { return passcode.Locked() }, Translate: web.Translate, Log: state.Log(),
-			Errands:  func(ctx context.Context) error { return errands(ctx) },
-			Alone:    browserdisk.OneWindow,
-			Copies:   copies{&here},
-			Unsynced: func() (bool, time.Duration) { return syncer.Unsynced() },
-			Raised:   notifyOutside(&here, &passcode, web.Translate),
+			Errands:   func(ctx context.Context) error { return errands(ctx) },
+			Alone:     browserdisk.OneWindow,
+			Copies:    device.Later{Of: &here},
+			Unsynced:  func() (bool, time.Duration) { return syncer.Unsynced() },
+			NewDay:    commits.NewDay,
+			Raised:    notifyOutside(&here, &passcode, webui.Translated(web.Translate)),
+			TendFiles: func(ctx context.Context) (bool, error) { return here.TendFiles(ctx) },
+			SealOlder: sealOlder,
 		})
 		// The page asks about old debts with the same knowledge that the routines correct them with.
 		web.Unsynced = func() bool { waits, _ := syncer.Unsynced(); return waits }
 		web.Visit, web.Helper = own.Visit, own.Helper
 		observers, devices.Drawer = append(observers, keeper, own, syncer), place
 		devices.Sync = syncer
-		devices.KeepUnsent = syncer.KeepUnsent
+		devices.KeepUnsent, devices.Called = syncer.KeepUnsent, syncer.ThisDevice
 		web.Saving = &saving.Options{
 			Saving: keeper, Status: status.Get, Reload: browserdisk.Reload,
+			NewCode:  newCode.Get,
 			Lasting:  askLasting(&here, offer),
 			Switched: askSwitched(&here, switched, beforeAt),
 		}
@@ -244,7 +247,7 @@ func run() error {
 			CanDeviceUnlock: passcode.CanDeviceUnlock, DeviceUnlock: passcode.UnlockWithDevice,
 		}
 	}
-	devices.Observers = observers
+	devices.Observers, devices.Files = observers, files
 	here = device.New(state, devices)
 	service.Follow(here) // before anything else is made, so that nothing can ask while no answer says "off"
 	web.Copies = here
@@ -252,6 +255,7 @@ func run() error {
 		Observers: observers,
 		Files:     files,
 		Save:      save,
+		GiveTurn:  scheduler.Yield,
 		Settings:  here,
 		Device:    device.NewPeople(devices.Drawer),
 		Server:    adminServer(signIn),
@@ -283,6 +287,7 @@ func run() error {
 		errands = apphost.Automations(state, host).DoErrands
 		bg.SetStartRoutines(func() { own.Start(host) })
 		attachSaveOpenListeners(bg)
+		attachWakeListeners(own.Wake)
 		browserdisk.Attach(ctx, keeper)
 		browserlock.Attach(ctx, passcode)
 	}
@@ -325,7 +330,7 @@ func askLasting(here **device.Device, offer *rx.Signal[bool]) *saving.Lasting {
 
 // newLock is the passcode of this browser. tell hears when it is asked for, and tellUnsaved when
 // locking kept unsaved changes in this window.
-func newLock(state *appstate.App, place *keep.Place, keeper *keep.Keeper, observers []kernel.Observer, tell, tellUnsaved func(bool), syncing func() bool, stopSync func(context.Context) error) *lock.Lock {
+func newLock(state *appstate.App, place *keep.Place, keeper *keep.Keeper, observers []kernel.Observer, tell, tellUnsaved func(bool), syncer **websync.Sync) *lock.Lock {
 	box := &webbox.Box{}
 	return lock.New(lock.Options{
 		Place: place, Keeper: keeper, Vault: browserlock.Vault{Box: box}, Cipher: box, Tries: browserlock.Tries{},
@@ -337,46 +342,24 @@ func newLock(state *appstate.App, place *keep.Place, keeper *keep.Keeper, observ
 			}
 			return "", false
 		},
-		Copy: browserlock.Copy, Syncing: syncing, StopSync: stopSync, Observers: observers,
+		Copy: browserlock.Copy, Observers: observers,
+		Syncing: func() bool { return *syncer != nil && (*syncer).SyncingAny() },
+		StopSync: func(ctx context.Context) error {
+			if *syncer == nil {
+				return nil
+			}
+			return (*syncer).LockGoes(ctx)
+		},
+		PasscodeChanges: func(ctx context.Context, old string) error {
+			if *syncer == nil {
+				return nil
+			}
+			return (*syncer).PasscodeChanges(ctx, old)
+		},
 		Tell: tell, TellUnsaved: tellUnsaved,
 		Reload: browserdisk.Reload, NotifyLocked: browserlock.NotifyLocked, DeviceUnlock: browserlock.DeviceUnlock{},
 		Now: time.Now, Salt: browserlock.Salt,
 	})
-}
-
-// copies are those of a device that is made later than what uses them.
-type copies struct{ of **device.Device }
-
-func (c copies) KeepCopy(ctx context.Context, why settings.CopyWhy) (settings.Copy, error) {
-	return (*c.of).KeepCopy(ctx, why)
-}
-
-func (c copies) RemoveCopy(ctx context.Context, copyID string) error {
-	return (*c.of).RemoveCopy(ctx, copyID)
-}
-
-func (c copies) KeepSyncCopies(ctx context.Context, localJSON, serverJSON []byte) error {
-	return (*c.of).KeepSyncCopies(ctx, localJSON, serverJSON)
-}
-
-func (c copies) KeepSample(ctx context.Context, sampleJSON []byte) error {
-	return (*c.of).KeepSample(ctx, sampleJSON)
-}
-
-// lateHousehold forwards ExportForSync and ApplySyncAt to a device created later.
-type lateHousehold struct{ of **device.Device }
-
-var (
-	_ websync.SyncHousehold = (*device.Device)(nil)
-	_ websync.SyncHousehold = lateHousehold{}
-)
-
-func (h lateHousehold) ExportForSync(expectedBookID string) ([]byte, error) {
-	return (*h.of).ExportForSync(expectedBookID)
-}
-
-func (h lateHousehold) ApplySyncAt(ctx context.Context, expectedBookID string, checkWaiting func() bool, apply func(base uint64) (uint64, error)) error {
-	return (*h.of).ApplySyncAt(ctx, expectedBookID, checkWaiting, apply)
 }
 
 // lateSyncObserver forwards lock observer receipts to a Sync coordinator created later.
@@ -435,6 +418,23 @@ func attachSaveOpenListeners(bg *startupWork) {
 		}
 		return nil
 	}))
+}
+
+// attachWakeListeners looks at the clock when somebody comes back to the window. The timers of a hidden window
+// and of a computer that slept can be late, and the page would still say yesterday.
+func attachWakeListeners(wake func()) {
+	win := js.Global()
+	hear := js.FuncOf(func(js.Value, []js.Value) any {
+		if doc := win.Get("document"); !doc.Truthy() || doc.Get("visibilityState").String() == "visible" {
+			go wake() // it can read saved data, which a callback must not wait for
+		}
+		return nil
+	})
+	win.Call("addEventListener", "focus", hear)
+	win.Call("addEventListener", "pageshow", hear)
+	if doc := win.Get("document"); doc.Truthy() {
+		doc.Call("addEventListener", "visibilitychange", hear)
+	}
 }
 
 // attachSyncListeners tells the syncer when the connection or the window comes and goes. Its answers read
@@ -557,6 +557,7 @@ func notifyOutside(here **device.Device, passcode **lock.Lock, translate func(st
 			return err != nil || status.On, err
 		},
 		Translate: translate,
+		Write:     []kernelcopy.Option{kernelcopy.Days(design.DayStored), kernelcopy.Months(design.Month)},
 		Send:      func(a routines.OutsideAlert) { browserdisk.Notify(a.Title, a.Body, a.ID) },
 	})
 }

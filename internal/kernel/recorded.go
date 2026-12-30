@@ -4,7 +4,10 @@ package kernel
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
+
+	"github.com/monstercameron/CashFlux/internal/auditlog"
 )
 
 // Each area keeps the lines of its own records and named values in this file, and adds one in the
@@ -23,6 +26,9 @@ type parts struct {
 	// view are the parts that only concern how somebody looks at things, or that the app keeps for
 	// itself. They are not recorded, and undoing leaves them alone.
 	view string
+	// with is the table of the record that a named value means nothing without; its id ends the name. The history
+	// leaves such a value out while somebody works on it, and has it when it goes, or comes back, with its record.
+	with string
 }
 
 // allView marks a kind of record that is not in the history at all.
@@ -31,31 +37,31 @@ var allView = parts{view: "*"}
 // recorded holds the parts of every kind of record, by table. The names are those of the stored form.
 var recorded = map[string]parts{
 	"members":            {name: "name", kept: "id color isDefault role prefs custom order"},
-	"accounts":           {name: "name", kept: "id ownerId ownershipShares scope class type institution mask institutionId docRefs beneficiaryNote currency openingBalance liabilitySign debtRepair balanceAsOf varName creditLimit interestRateApr minPayment paymentIncludes dueDayOfMonth termMonths originationDate statementDay lender includeInPayoff apy expectedReturnApr liquidityScore stabilityScore lockUntil monthlySavings revalueDays reconciliations freshnessExempt freshnessSnoozeUntil excludeFromNetWorth archived custom notes"},
+	"accounts":           {name: "name", kept: "id ownerId ownershipShares scope class type institution mask institutionId docRefs beneficiaryNote currency openingBalance liabilitySign debtRepair balanceAsOf knownSince pastConfirmed varName creditLimit interestRateApr rateHistory minPayment paymentIncludes pastPayments dueDayOfMonth termMonths originationDate statementDay lender includeInPayoff apy expectedReturnApr liquidityScore stabilityScore lockUntil monthlySavings revalueDays reconciliations saidBalances statementSince freshnessExempt freshnessSnoozeUntil excludeFromNetWorth archived custom notes"},
 	"accountgroups":      {name: "name", kept: "id accountIds order varName"},
 	"institutions":       {name: "name", kept: "id color icon supportPhone supportUrl note"},
 	"balance_snapshots":  {kept: "id accountId balanceMinor currency asOf debtMark"},
-	"categories":         {name: "name", kept: "id kind color icon parentId deductible investmentReturn taxLine categoryClass custom"},
-	"transactions":       {name: "payee desc", kept: "id accountId date categoryId amount splits transferAccountId transferGroupId cleared clearedAt tags memberIds memberId sourceDocId source attachments custom reviewed filing excludeFromReports balanceCheckpointAt note holdingId goalId billAccountId subscriptionName debtMark"},
+	"categories":         {name: "name", kept: "id kind color icon parentId deductible investmentReturn taxLine categoryClass need custom"},
+	"transactions":       {name: "payee desc", kept: "id accountId date categoryId amount splits transferAccountId transferGroupId cleared clearedAt tags memberIds memberId sourceDocId source attachments custom reviewed filing excludeFromReports balanceCheckpointAt note holdingId goalId billAccountId subscriptionName debtMark moneyBack shareSource"},
 	"txnlinks":           {kept: "id kind txnIds amount note enteredTotal recurringId occurrenceDate eventId createdAt"},
 	"payeealiases":       {name: "display", kept: "id rawPayee createdAt history"},
 	"rules":              {name: "RenameDesc Match", kept: "ID SetCategoryID SetTags SetBillAccountID SetMemberID SetReviewed SetExcludeFromReports Order Conditions HitCount LastRunAt"},
 	"documents":          {name: "filename", kept: "id kind uploadedAt accountId memberId status extracted rowCount skippedCount duplicateCount failedCount rowsLinked checkpointId readBy"},
-	"recurring":          {name: "label", kept: "id amount cadence nextDue dueDay moves accountId categoryId autopost autopay smoothIntoBudgets paused service provider createdAt"},
+	"recurring":          {name: "label", kept: "id amount assumed cadence nextDue dueDay monthDays moves pastAmounts history firstDue accountId categoryId paysAccountId paysNoDebt autopost autopay smoothIntoBudgets paused service provider createdAt removedOn"},
 	"subcancellations":   {name: "subName", kept: "id cancelledOn"},
 	"subignores":         {name: "subName", kept: "id ignoredOn"},
-	"budgets":            {name: "name", kept: "id scope ownerId categoryId period limit trackingOnly rollover rolloverStart limitHistory effectiveFrom methodology custom varName recurringCover coveredAt categoryIds trackedTags notes periodBoosts periodTopups periodNotes targetKind targetAmount targetDate linkedGoalId direction rolloverCapPeriods targetSnoozedUntil"},
-	"goals":              {name: "name", kept: "id scope ownerId targetAmount currentAmount targetDate accountId createdAt kind doneAt habitCadence habitTarget checkIns archived priority fundingOrder isSinkingFund categoryId custom varName contributions contributionHistory monthlyContribution expectedReturnBips accountIds budgetIds allocations spent moves finishedOn idea reviewCadence lastReviewedAt goalImageArtifactId goalImageText notDebts pausedUntil pauses pledges essentialBasisMinor notes"},
-	"earmarks":           {name: "note", kept: "id destinationId destinationKind amount currency createdAt fromId arrives"},
+	"budgets":            {name: "name", kept: "id scope ownerId categoryId period limit assumed trackingOnly rollover rolloverStart carriedUntil releasedCarry limitHistory periodHistory gridHistory effectiveFrom endedOn methodology custom varName recurringCover coveredAt categoryIds trackedTags notes periodBoosts periodTopups periodCovers periodNotes targetKind targetAmount targetDate linkedGoalId direction directionHistory rolloverCapPeriods targetSnoozedUntil"},
+	"goals":              {name: "name", kept: "id scope ownerId targetAmount currentAmount targetDate accountId createdAt kind doneAt habitCadence habitTarget checkIns archived priority fundingOrder isSinkingFund categoryId custom varName contributions contributionHistory monthlyContribution expectedReturnBips accountIds budgetIds allocations spent moves finishedOn idea reviewCadence lastReviewedAt goalImageArtifactId goalImageText notDebts pausedUntil pauses pledges essentialBasisMinor debtStart notes"},
+	"earmarks":           {name: "note", kept: "id destinationId destinationKind amount assumed currency createdAt fromId arrives knownTxnIds"},
 	"allocprofiles":      {name: "name", kept: "id returns stability liquidity debtReduction goalProgress"},
 	"plans":              {name: "name", kept: "id horizonMonths startBalance items annualReturnPct from household"},
 	"events":             {name: "name", kept: "id start end note icon planned createdAt"},
 	"sweeprules":         {kept: "id sourceAccountId destAccountId keepMinor cadence lastProposed enabled minSweepMinor"},
 	"debt_payment_links": {kept: "id transactionIds debtAccountId currency principalMinor interestMinor feesMinor escrowMinor estimated method source createdRevision createdAt"},
 	"debt_payee_rules":   {name: "payee", kept: "id workspaceId debtAccountId sourceAccountId createdAt"},
-	"holdings":           {name: "name ticker", kept: "id accountId shares costBasisMinor currentPriceMinorPerShare assetClass securityType sector region lots priceAsOf expenseRatioBps currency price costKnown yearlyFee expires"},
-	"realizedsales":      {name: "name ticker", kept: "id accountId holdingId date shares proceedsMinor basisMinor gainMinor shortTermGainMinor longTermGainMinor method currency costUnknown used undatedGainMinor closed securityType"},
-	"sharedexpenses":     {name: "desc", kept: "id date payerId shares parts createdAt custom"},
+	"holdings":           {name: "name ticker", kept: "id accountId shares costBasisMinor currentPriceMinorPerShare assetClass securityType sector region lots priceAsOf expenseRatioBps currency entered price costKnown yearlyFee expires"},
+	"realizedsales":      {name: "name ticker", kept: "id accountId holdingId date shares proceedsMinor basisMinor gainMinor shortTermGainMinor longTermGainMinor method currency entered costUnknown used undatedGainMinor closed split securityType"},
+	"sharedexpenses":     {name: "desc", kept: "id date payerId shares parts transactionId createdAt custom"},
 	"settlements":        {kept: "id fromId toId amount date createdAt"},
 	"tasks":              {name: "title", kept: "id notes due status priority parentId relatedType relatedId memberId source custom recurrence anchorDay doneAt reminderLeadDays order resolve"},
 	"customfielddefs":    {name: "label", kept: "id entityType key type options required order"},
@@ -69,7 +75,7 @@ var recorded = map[string]parts{
 	"workflows":          {name: "name", kept: "id enabled trigger condition actions"},
 	"workflowruns":       {kept: "id workflowId at dryRun matched effects event causeIds problem problemArgs"},
 	settingsTable: {
-		kept:   "defaultAccountId baseCurrency fxRates fxUpdatedAt openAiModel openAiReasoningEffort freshnessOverrides budgetMethodology flexBudget payoffBaseline aiSpendCapUsd twoDecimals",
+		kept:   "defaultAccountId baseCurrency fxRates fxUpdatedAt pastRates openAiModel openAiReasoningEffort freshnessOverrides budgetMethodology flexBudget payoffBaseline aiSpendCapUsd twoDecimals",
 		hidden: "openAiKey openAiBaseUrl",
 		view:   "music aiSpend",
 	},
@@ -80,12 +86,14 @@ var recorded = map[string]parts{
 var recordedValues = map[string]parts{
 	"cashflux:prefs": {
 		kept: "weekStart dateStyle backendDisabled aiDisabled aiProxyDisabled payCycleAnchor monthlyIncomeMinor budgetIncomeMode budgetPaycheckMinMinor budgetIncomeAvgMonths budgetIncomeCategoryIds budgetRolloverLeftover idleCashBenchmarkApr " +
-			"sweepEnabled sweepFromAccountId sweepToAccountId sweepBufferMinor sweepLastPeriod roundUpEnabled roundUpName roundUpFromAccountId roundUpToAccountId roundUpGranularityMinor roundUpLastPeriod",
+			"sweepEnabled sweepFromAccountId sweepToAccountId sweepBufferMinor sweepLastPeriod roundUpEnabled roundUpName roundUpFromAccountId roundUpToAccountId roundUpGranularityMinor roundUpLastPeriod roundUpLeftOut",
 		hidden: "serverMode serverUrl serverToken serverCsrf rememberAiKey",
-		view:   "theme accent compact scale motion connectionSegment",
+		// The look of earlier versions. Now all of it is in cashflux:look, and nothing here is written any more.
+		view: "theme accent compact scale motion connectionSegment",
 	},
 
 	"cashflux:occurrences:paid":      allKept,
+	"cashflux:category-merges":       allKept,
 	"cashflux:keep":                  allKept,
 	"cashflux:allocate:":             allKept, // how money is split, and the places left out
 	"cashflux:standing-instructions": allKept, // the accounts no page may take money from
@@ -95,6 +103,7 @@ var recordedValues = map[string]parts{
 	"cashflux:tax-plan":              allKept,
 	"cashflux:report-snapshots":      allKept,
 	"cashflux:bills:smartconfig":     allKept,
+	"cashflux:bills:card-declined":   allKept, // the bills whose offered card somebody declined
 	"cashflux:proposal:":             allKept, // changes the assistant proposed
 	"cashflux:flag-verdicts":         allKept,
 	"cashflux:planning:config":       allKept,
@@ -104,6 +113,7 @@ var recordedValues = map[string]parts{
 	"cashflux:budgets:":              allKept,
 	"cashflux:budgets:sweepprompt":   allView,
 	"cashflux:review-resolutions":    allKept,
+	"cashflux:money-back:":           allKept, // the income categories a payment had before it was money back
 	"cashflux:rulesuggest:dismissed": allKept,
 	"cashflux:tasksuggest:dismissed": allKept,
 	"cashflux:subs:confirmed":        allKept,
@@ -126,7 +136,7 @@ var recordedValues = map[string]parts{
 	"cashflux:notify:ruleconfig":     allKept,
 	"cashflux:backupCadence":         allKept,
 	"cashflux:sampleActive":          allKept,
-	"cashflux:look":                  allKept, // colours, corners and letters
+	"cashflux:look":                  allKept, // everything about the look, see wholeLook
 	"cashflux:theme":                 allKept, // the same from an earlier version
 	"cashflux:hidden-modules":        allKept, // pages that are not in the menu
 	"cashflux:nav-menu:":             allKept, // how each member arranged the menu
@@ -152,15 +162,17 @@ var recordedValues = map[string]parts{
 	"cashflux:saved-reports":        allView,
 	"cashflux:smart-settings":       allView, // what the app found and when, and which hints are on
 	"cashflux:acct-grp-collapsed:":  allView,
-	"cashflux:reconcile:draft:":     allView, // a form that is not finished
+	"cashflux:reconcile:draft:":     {view: "*", with: Accounts.table}, // a statement that is not matched yet
 	"cashflux:layout":               allView,
 	"cashflux:board":                allView,
 	"cashflux:dash-preset":          allView,
 	"cashflux:hidden-widgets":       allView,
 	"cashflux:widget-config":        allView,
 	"cashflux:freshness-dismissals": allView,
+	"cashflux:files:places":         allView, // what this device knows about where files are
 	"cashflux:visit:":               allView,
 	"cashflux:onboard-dismissed":    allView,
+	"cashflux:restored":             allView, // which backup was put in place of the household, for the question of sync
 	"cashflux:setup:":               allView, // which questions of the setup somebody has seen
 	"cashflux:import-draft:":        allView, // a review that is not finished
 	"cashflux:import-file:":         allView, // a file that a service can read, until its import is finished
@@ -173,6 +185,7 @@ var recordedValues = map[string]parts{
 	"cashflux:networth-view":        allView,
 	"cashflux:notify:feed":          allView,
 	"cashflux:notify:delivered":     allView,
+	"cashflux:notify:answers":       allView,
 	"cashflux:notify:lastSeen":      allView,
 	"cashflux:notifhistory":         allView,
 	"cashflux:wins-seen":            allView,
@@ -195,6 +208,8 @@ type recordedAs struct {
 	kept, hidden, view map[string]bool
 	// plain means that every part is kept, so that the check of a record is that of its stored form.
 	plain bool
+	// with and of are the record that a named value goes with.
+	with, of string
 }
 
 func (p parts) read() recordedAs {
@@ -206,7 +221,7 @@ func (p parts) read() recordedAs {
 		return out
 	}
 	r := recordedAs{known: true, name: strings.Fields(p.name), whole: p.kept == "*", skip: p.view == "*", kept: set(p.kept + " " + p.name), hidden: set(p.hidden), view: set(p.view)}
-	r.plain = p.hidden == "" && p.view == ""
+	r.plain, r.with = p.hidden == "" && p.view == "", p.with
 	return r
 }
 
@@ -247,7 +262,35 @@ func recordedOf(table, id string) recordedAs {
 	if longest == "" {
 		return recordedAs{}
 	}
-	return recordedValues[longest].read()
+	as := recordedValues[longest].read()
+	if as.with != "" {
+		as.of = id[len(longest):]
+	}
+	return as
+}
+
+// recordedIn returns how an entry has a change. A value that goes with its record is there as a whole.
+func recordedIn(change auditlog.RecordChange) recordedAs {
+	as := recordedOf(change.Table, change.ID)
+	if as.with != "" && change.Added() != change.Removed() {
+		return as.along()
+	}
+	return as
+}
+
+// along is how the history has a value that goes with its record, when it does.
+func (as recordedAs) along() recordedAs {
+	out := allKept.read()
+	out.with, out.of = as.with, as.of
+	return out
+}
+
+// goesAlong reports whether changes also add, or also remove, the record that a value goes with.
+func (as recordedAs) goesAlong(change Change, changes []Change) bool {
+	came, went := change.Before == nil, change.After == nil
+	return as.with != "" && came != went && slices.ContainsFunc(changes, func(c Change) bool {
+		return c.Table == as.with && c.ID == as.of && (c.Before == nil) == came && (c.After == nil) == went
+	})
 }
 
 // isValue reports whether a table holds named text values.

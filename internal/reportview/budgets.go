@@ -101,7 +101,11 @@ func buildBudgetAdherenceRow(b domain.Budget, all budgeting.NettedLedger, bounds
 		return row, nil
 	}
 	spentBase := func(start, end time.Time) (int64, error) {
-		spent, err := budgeting.Spent(b, all, start, end, rates)
+		activeStart, active := budgeting.ActiveRange(b, start, end)
+		if !active {
+			return 0, nil
+		}
+		spent, err := budgeting.Spent(b, all, activeStart, end, rates)
 		if err != nil {
 			return 0, err
 		}
@@ -109,12 +113,25 @@ func buildBudgetAdherenceRow(b domain.Budget, all budgeting.NettedLedger, bounds
 		return converted.Amount, err
 	}
 	if b.Period == domain.PeriodMonthly || b.Period == "" {
+		bWithBase := b.WithBaseCurrency(rates.Base)
 		for i := 0; i+1 < len(bounds) && i < 12; i++ {
-			spent, err := spentBase(bounds[i], bounds[i+1])
+			win, err := budgeting.ActivePeriod(bWithBase, bounds[i], bounds[i+1])
 			if err != nil {
 				return BudgetAdherenceRow{}, err
 			}
-			state := adherenceState(spent, row.Limit)
+			if !win.Active {
+				row.Months = append(row.Months, BudgetMonth{Start: bounds[i], Spent: 0, State: AdherenceQuiet})
+				continue
+			}
+			cellLimit, err := rates.Convert(win.Base, rates.Base)
+			if err != nil {
+				return BudgetAdherenceRow{}, err
+			}
+			spent, err := spentBase(win.ActiveStart, bounds[i+1])
+			if err != nil {
+				return BudgetAdherenceRow{}, err
+			}
+			state := adherenceState(spent, cellLimit.Amount)
 			row.Months = append(row.Months, BudgetMonth{Start: bounds[i], Spent: spent, State: state})
 			if state == AdherenceOver {
 				row.MonthsOver++
@@ -169,8 +186,12 @@ func BuildBudgetVariance(budgets []domain.Budget, all budgeting.NettedLedger, ca
 	labels := map[string]string{}
 	categoryOf := map[string]string{}
 	var leftOut []string
+	dirDay := to.AddDate(0, 0, -1)
+	if dirDay.Before(from) {
+		dirDay = from
+	}
 	for _, bg := range budgets {
-		if bg.IsSaving() {
+		if budgeting.DirectionOn(bg, dirDay).IsSaving() {
 			continue
 		}
 		if bg.Limit.Amount <= 0 && len(bg.LimitHistory) == 0 {
@@ -191,7 +212,11 @@ func BuildBudgetVariance(budgets []domain.Budget, all budgeting.NettedLedger, ca
 		if planned.Amount <= 0 {
 			continue
 		}
-		sp, err := budgeting.Spent(bg, all, from, to, rates)
+		activeStart, active := budgeting.ActiveRange(bg, from, to)
+		if !active {
+			continue
+		}
+		sp, err := budgeting.Spent(bg, all, activeStart, to, rates)
 		if err != nil {
 			leftOut = append(leftOut, label)
 			continue
@@ -213,78 +238,16 @@ func BuildBudgetVariance(budgets []domain.Budget, all budgeting.NettedLedger, ca
 	}
 }
 
-// budgetPlanForWindow sums a budget's planned limit over [from, to) in rates.Base,
-// using the same cumulative monthly telescoping as budgeting.BuildAnnualGrid so
-// whole months add up to exact period equivalents without penny drift and partial
-// months are prorated by calendar days (#547).
+// budgetPlanForWindow returns a budget's planned limit over [from, to) in rates.Base, as Budgets does (#547).
 func budgetPlanForWindow(b domain.Budget, from, to time.Time, rates currency.Rates) (money.Money, error) {
-	cur := rates.Base
-	if cur == "" {
-		cur = "USD"
+	if rates.Base == "" {
+		rates.Base = "USD"
 	}
-	fromDay := dateutil.CalendarDayUTC(from)
-	toDay := dateutil.CalendarDayUTC(to)
-	if !toDay.After(fromDay) {
-		return money.Zero(cur), fmt.Errorf("report budget %q: window must end after it starts", b.ID)
+	from, to = dateutil.CalendarDayUTC(from), dateutil.CalendarDayUTC(to)
+	if !to.After(from) {
+		return money.Zero(rates.Base), fmt.Errorf("report budget %q: window must end after it starts", b.ID)
 	}
-	firstMonth := time.Date(fromDay.Year(), fromDay.Month(), 1, 0, 0, 0, 0, time.UTC)
-	total := money.Zero(cur)
-	for m, monthStart := 0, firstMonth; monthStart.Before(toDay); m, monthStart = m+1, monthStart.AddDate(0, 1, 0) {
-		monthEnd := monthStart.AddDate(0, 1, 0)
-		coveredStart := monthStart
-		if fromDay.After(coveredStart) {
-			coveredStart = fromDay
-		}
-		coveredEnd := monthEnd
-		if toDay.Before(coveredEnd) {
-			coveredEnd = toDay
-		}
-		if !coveredEnd.After(coveredStart) {
-			continue
-		}
-		monthDays := int64(dateutil.DaysBetween(monthStart, monthEnd))
-		for _, span := range budgeting.PlanLimitSpans(b, monthStart, coveredStart, coveredEnd) {
-			baseLimit, err := budgeting.BudgetBaseAt(b, span.LimitAt)
-			if err != nil {
-				return money.Zero(cur), err
-			}
-			if baseLimit.Currency == "" {
-				baseLimit.Currency = cur
-			}
-			yearly, err := budgeting.PeriodEquivalent(baseLimit, b.Period, domain.PeriodYearly)
-			if err != nil {
-				return money.Zero(cur), err
-			}
-			yearlyBase, err := rates.Convert(yearly, cur)
-			if err != nil {
-				return money.Zero(cur), err
-			}
-			prevCum, err := money.MulDiv(yearlyBase.Amount, int64(m), 12, money.RoundHalfAwayFromZero)
-			if err != nil {
-				return money.Zero(cur), err
-			}
-			currCum, err := money.MulDiv(yearlyBase.Amount, int64(m+1), 12, money.RoundHalfAwayFromZero)
-			if err != nil {
-				return money.Zero(cur), err
-			}
-			diff, err := money.Sub(currCum, prevCum)
-			if err != nil {
-				return money.Zero(cur), err
-			}
-			planBase := money.New(diff, cur)
-			spanDays := int64(dateutil.DaysBetween(span.Start, span.End))
-			if spanDays < monthDays {
-				planBase, err = planBase.MulDiv(spanDays, monthDays, money.RoundHalfAwayFromZero)
-				if err != nil {
-					return money.Zero(cur), err
-				}
-			}
-			if total, err = total.Add(planBase); err != nil {
-				return money.Zero(cur), err
-			}
-		}
-	}
-	return total, nil
+	return budgeting.PlanOf(b, from, to, rates)
 }
 
 // annualPercent returns the clamped whole-percent [0, 100] progress of spent

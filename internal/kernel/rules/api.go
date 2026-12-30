@@ -218,6 +218,9 @@ type Does struct {
 	Tags                   []string
 	Rename                 string
 	Reviewed, LeaveOut     bool
+	// MoneyBack is only there for a transaction: it came in and goes into a category for spending, so it counts
+	// as money back and as income no longer.
+	MoneyBack bool
 }
 
 // TroubleKind says what is wrong with a rule.
@@ -420,6 +423,7 @@ const (
 	ProblemLimits    = "rules.problem.limits"    // text: neither a text nor a limit
 	ProblemDoes      = "rules.problem.does"      // category: it would do nothing
 	ProblemAmount    = "rules.problem.amount"    // from or to: below zero
+	ProblemTooLarge  = "rules.problem.tooLarge"  // from or to: exceeds money.MaxMinor
 	ProblemCurrency  = "rules.problem.currency"  // from or to: not in Draft.Currency
 	ProblemOrder     = "rules.problem.order"     // to: below from; from
 	ProblemLastDay   = "rules.problem.lastDay"   // lastDay: before the first day; that day

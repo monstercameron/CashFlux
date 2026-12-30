@@ -70,3 +70,24 @@ func TestTransferDirectionOnRealKernel(t *testing.T) {
 		t.Errorf("liability receiving row inverted: %s", s.Text())
 	}
 }
+
+func TestTransferTitleAndNotesIsolateRTLNames(t *testing.T) {
+	app := webuitest.New(t)
+	fromName, toName := "חשבון עו״ש", "חיסכון"
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts,
+		domain.Account{ID: "a1", Name: fromName, Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(1_000_00)},
+		domain.Account{ID: "a2", Name: toName, Type: domain.TypeSavings, Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(500_00)})
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "t1", AccountID: "a1", TransferAccountID: "a2", TransferGroupID: "tg", Date: march(10), Amount: usd(-50_00), Reviewed: true},
+		domain.Transaction{ID: "t2", AccountID: "a2", TransferAccountID: "a1", TransferGroupID: "tg", Date: march(10), Amount: usd(50_00), Reviewed: true})
+
+	api := transactions.New(app.Kernel)
+	s := app.Open(t, "/transactions", "/transactions", page.Page(api), page.Copy)
+	s.WaitFor("rtl transfer row", has(s, fromName, toName))
+	rowText := s.QueryAll(`[data-row="t1"]`)[0].Text()
+	wantFrom := "\u2068" + fromName + "\u2069"
+	wantTo := "\u2068" + toName + "\u2069"
+	if !strings.Contains(rowText, wantFrom) || !strings.Contains(rowText, wantTo) {
+		t.Errorf("transfer title missing bidi isolation: %q", rowText)
+	}
+}

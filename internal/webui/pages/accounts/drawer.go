@@ -5,7 +5,6 @@ package accounts
 import (
 	"context"
 	"errors"
-	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -21,17 +20,19 @@ import (
 // record is what the open drawer shows, with the panel it was loaded for. A panel fills in only what
 // it needs.
 type record struct {
-	panel    panel
-	details  accounts.Details
-	form     accounts.Form
-	match    accounts.Reconciliation
-	transfer accounts.TransferForm
-	groups   []accounts.Group
-	group    accounts.GroupForm
-	banks    accounts.Institutions
-	spare    accounts.Sweeps
-	papers   accounts.Documents
-	question debtQuestion
+	panel           panel
+	details         accounts.Details
+	form            accounts.Form
+	match           accounts.Reconciliation
+	transfer        accounts.TransferForm
+	transferPreview *accounts.TransferPreview
+	groups          accounts.Groups
+	group           accounts.GroupForm
+	banks           accounts.Institutions
+	spare           accounts.Sweeps
+	rule            accounts.SweepForm
+	papers          accounts.Documents
+	question        debtQuestion
 	// err says why there is nothing to show.
 	err error
 }
@@ -53,41 +54,32 @@ func (p *page) record(ctx context.Context, want asked) (record, error) {
 		out.question, out.err = p.question(ctx, at.id)
 	case at.id == transferID:
 		out.transfer, out.err = p.area.TransferForm(ctx, at.from, at.to)
+		if out.err == nil && at.from == "" && at.to != "" {
+			if from := startOf(out, p.today()).From; from != "" {
+				out.transfer, out.err = p.area.TransferForm(ctx, from, at.to)
+			}
+		}
+		if out.err == nil {
+			if mv := startOf(out, p.today()).moving(); mv != (moving{}) {
+				if preview, err := p.area.PreviewTransfer(ctx, mv.transfer()); err == nil {
+					out.transferPreview = &preview
+				}
+			}
+		}
 	case at.id == groupsID && at.sub != "":
 		out.group, out.err = p.area.GroupForm(ctx, idOf(at.sub))
 	case at.id == groupsID:
-		var all accounts.Page
-		all, out.err = p.area.Page(ctx, accounts.View{By: accounts.ByGroup})
-		out.groups = groupsOf(all)
+		out.groups, out.err = p.area.Groups(ctx)
 	case at.id == banksID:
 		out.banks, out.err = p.area.Institutions(ctx)
 	case at.id == spareID:
 		if out.spare, out.err = p.area.Sweeps(ctx); out.err == nil && at.sub != "" {
-			out.transfer, out.err = p.area.TransferForm(ctx, "", "")
+			out.rule, out.err = p.area.SweepForm(ctx)
 		}
 	default:
-		out.details, out.err = p.area.Details(ctx, at.id, want.days)
+		out.details, out.err = p.area.Details(ctx, at.id, want.months)
 	}
 	return out, nil
-}
-
-// groupsOf are the household's own groups. One with things owned and things owed has a part on both
-// sides of the page.
-func groupsOf(all accounts.Page) []accounts.Group {
-	var out []accounts.Group
-	for _, side := range all.Sides {
-		for _, part := range side.Groups {
-			i := slices.IndexFunc(out, func(g accounts.Group) bool { return g.ID == part.ID })
-			switch {
-			case part.ID == "": // the accounts in no group
-			case i < 0:
-				out = append(out, accounts.Group{ID: part.ID, Name: part.Name, Rows: slices.Clone(part.Rows)})
-			default:
-				out[i].Rows = append(out[i].Rows, part.Rows...)
-			}
-		}
-	}
-	return out
 }
 
 // idOf is the id a form is for: none for a new record.
@@ -101,14 +93,8 @@ func idOf(word string) string {
 // follow returns what the drawer shows, as it changes. The drawer slides out after its panel has
 // left the address, and keeps what it showed until then.
 func (p *page) follow(ctx context.Context) rx.Getter[record] {
-	last := rx.NewEqual(p.opened.Peek(), nil)
-	at := last.Peek().panel
-	rx.WatchSync(ctx, func(t *rx.Track) {
-		if now, _ := p.opened.Get(t); now.panel == at && now.err == nil {
-			last.Set(now)
-		}
-	})
-	return last.Get
+	at := p.opened.Peek().panel
+	return p.opened.Follow(ctx, func(r record) bool { return r.panel == at && r.err == nil })
 }
 
 // drawer shows an account, a form or a list. When one follows another, the first stays until the
@@ -128,25 +114,38 @@ func (p *page) drawer(ctx context.Context) h.Node {
 		Close: p.close,
 		Title: func(key string) kit.Text { return p.drawerTitle(ctx, panelOf(key)) },
 		Body: func(ctx context.Context, key string, _ func()) h.Node {
-			at, loaded := panelOf(key), p.opened.Peek()
-			switch {
-			case at.updates():
-				return p.ifCanEdit(ctx, p.checks.Peek().CanEdit, func() h.Node { return p.update(ctx, at) })
-			case errors.Is(loaded.err, kernel.ErrNotFound) && at.verb == settleVerb:
-				return p.settled(ctx)
-			case errors.Is(loaded.err, kernel.ErrNotFound):
-				return design.Gone(ctx, p.close)
-			case loaded.err != nil:
-				return p.failed(ctx, loaded.err)
+			if at := panelOf(key); at.updates() {
+				return p.update(ctx, at)
 			}
-			return p.shown(ctx, loaded)
+			now := p.opened.Follow(ctx, func(r record) bool { return r.panel.key() == key })
+			return design.Anew(ctx, now, alike, p.shown)
 		},
 	})
+}
+
+// edits reports that this person may change what the drawer is about.
+func (r record) edits() bool {
+	return r.form.CanEdit || r.match.CanEdit || r.papers.CanEdit || r.question.edit || r.transfer.CanEdit ||
+		r.group.CanEdit || r.groups.CanEdit || r.banks.CanEdit || r.spare.CanEdit || r.rule.CanEdit
+}
+
+// alike reports two answers for which a drawer that is open is not drawn again: what is read keeps up by
+// itself, and so do the steps of matching and of settling.
+func alike(a, b record) bool {
+	at := a.panel
+	forms := at.adds() || at.verb == editVerb || at.id == transferID || at.sub != ""
+	return design.StillThere(a.err, b.err) && a.edits() == b.edits() && (!forms || design.Same(a, b))
 }
 
 func (p *page) shown(ctx context.Context, open record) h.Node {
 	at := open.panel
 	switch {
+	case errors.Is(open.err, kernel.ErrNotFound) && at.verb == settleVerb:
+		return p.settled(ctx)
+	case errors.Is(open.err, kernel.ErrNotFound):
+		return design.Gone(ctx, p.close)
+	case open.err != nil:
+		return design.LoadFailed(ctx, open.err, p.opened.Reload)
 	case at.adds():
 		return p.ifCanEdit(ctx, open.form.CanEdit, func() h.Node { return p.adding(ctx, open.form) })
 	case at.verb == editVerb:
@@ -154,7 +153,7 @@ func (p *page) shown(ctx context.Context, open record) h.Node {
 	case at.verb == matchVerb:
 		return p.ifCanEdit(ctx, open.match.CanEdit, func() h.Node { return p.matching(ctx, open.match) })
 	case at.verb == attachVerb:
-		return p.ifCanEdit(ctx, open.papers.CanEdit, func() h.Node { return p.attaching(ctx, at.id, open.papers.CanEdit) })
+		return p.ifCanEdit(ctx, open.papers.CanEdit, func() h.Node { return p.attaching(ctx, at.id) })
 	case at.verb == settleVerb:
 		return p.settling(ctx)
 	case at.id == transferID:
@@ -168,7 +167,7 @@ func (p *page) shown(ctx context.Context, open record) h.Node {
 	case at.id == banksID:
 		return p.bankList(ctx)
 	case at.id == spareID && at.sub != "":
-		return p.ifCanEdit(ctx, open.spare.CanEdit, func() h.Node { return p.ruleForm(ctx, open.transfer) })
+		return p.ifCanEdit(ctx, open.rule.CanEdit, func() h.Node { return p.ruleForm(ctx, open.rule) })
 	case at.id == spareID:
 		return p.spareMoney(ctx)
 	}
@@ -196,7 +195,13 @@ func (p *page) drawerTitle(ctx context.Context, at panel) kit.Text {
 	case at.verb == confirmVerb:
 		return kit.Msg("web.accounts.update")
 	case at.verb == editVerb:
-		return kit.Msg("web.accounts.edit")
+		return kit.Fn(func(t *rx.Track) string {
+			loaded, _ := p.opened.Get(t)
+			if loaded.panel != at || !kernel.Seen(loaded.form.Name) {
+				return kit.Msg("web.accounts.edit").Getter(ctx)(t)
+			}
+			return kit.Msg("web.accounts.entry.editOf", design.Named("name", loaded.form.Name)).Getter(ctx)(t)
+		})
 	case at.verb == matchVerb:
 		return kit.Msg("web.accounts.match")
 	case at.verb == attachVerb:
@@ -213,16 +218,9 @@ func (p *page) drawerTitle(ctx context.Context, at panel) kit.Text {
 		return kit.Msg("web.accounts." + titles[at.id])
 	}
 	return kit.Fn(func(t *rx.Track) string {
-		if loaded, _ := p.opened.Get(t); loaded.panel == at && loaded.details.Name != "" {
-			return loaded.details.Name
+		if loaded, _ := p.opened.Get(t); loaded.panel == at && loaded.err == nil {
+			return accountName(ctx, loaded.details.Name)
 		}
 		return kit.Msg("web.accounts.account").Getter(ctx)(t)
-	})
-}
-
-func (p *page) failed(ctx context.Context, err error) h.Node {
-	return design.Notice(ctx, widgets.AlertOpts{
-		Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.load.failed"), Text: kit.Lit(design.Use(ctx).Problem(err)),
-		Actions: []widgets.Action{{ID: "retry", Label: kit.Msg("web.load.retry"), Variant: kit.Secondary, OnClick: p.opened.Reload}},
 	})
 }

@@ -99,9 +99,9 @@ func (p *page) list(s rx.Getter[sheet]) h.Node {
 }
 
 func (p *page) noMatch(ctx context.Context, filters []design.Filter) h.Node {
-	return h.Div(h.Role("status"), h.Aria("live", "polite"), design.EmptyState(ctx, widgets.EmptyOpts{HeadingLevel: 2, Title: kit.Msg("web.rules.none.title"), Actions: []widgets.Action{{
+	return design.NothingFound(ctx, widgets.EmptyOpts{HeadingLevel: 2, Title: kit.Msg("web.rules.none.title"), Actions: []widgets.Action{{
 		ID: "clear", Label: kit.Msg("web.filter.clear"), Variant: kit.Secondary, OnClick: func() { design.ClearFilters(p.rc, filters) },
-	}}}))
+	}}})
 }
 
 // own are the rules in the order in which they run. A row and its part of the picture light each
@@ -135,14 +135,14 @@ func (p *page) suggestion(ctx context.Context, idea rules.Suggestion) design.Row
 	form := panel{verb: openVerb, id: design.OpenNew, seed: rules.Seed{Text: idea.Text, CategoryID: idea.Category.ID}}
 	return design.Row{
 		ID: "suggestion-" + idea.Key, Title: idea.Text, Href: form.href(),
-		Detail: say(ctx, "suggest.why", i18n.Int("count", idea.Agree), i18n.Int("total", idea.Seen), i18n.Str("category", idea.Category.Name)),
+		Detail: say(ctx, "suggest.why", design.Count("count", idea.Agree), design.Count("total", idea.Seen), design.Named("category", idea.Category.Name)),
 		Actions: []widgets.Action{
 			{ID: "accept", Label: kit.Msg("web.rules.suggest.add"), Variant: kit.Outline, OnClick: func() { p.accept(idea.Key) }},
 			{ID: "later", Label: kit.Msg("web.rules.suggest.later"), Variant: kit.Ghost, OnClick: func() { p.dismiss(idea.Key) }},
 		},
 		ActionLabels: []kit.Text{
-			kit.Msg("web.rules.action", i18n.Str("action", say(ctx, "suggest.add")), i18n.Str("name", idea.Text)),
-			kit.Msg("web.rules.action", i18n.Str("action", say(ctx, "suggest.later")), i18n.Str("name", idea.Text)),
+			kit.Msg("web.rules.action", i18n.Str("action", say(ctx, "suggest.add")), design.Named("name", idea.Text)),
+			kit.Msg("web.rules.action", i18n.Str("action", say(ctx, "suggest.later")), design.Named("name", idea.Text)),
 		},
 	}
 }
@@ -160,7 +160,7 @@ func (p *page) row(ctx context.Context, s sheet, rule rules.Row) design.Row {
 	add(onlyWhen(ctx, rule, s.Today)...)
 	add(alsoDoes(ctx, rule.Does)...)
 	if trouble := rule.Trouble; trouble != nil {
-		out.Note, out.NoteTone = say(ctx, "note."+string(trouble.Kind), i18n.Str("other", s.name(ctx, trouble.OtherID, trouble.Other))), tone(trouble.Kind)
+		out.Note, out.NoteTone = say(ctx, "note."+string(trouble.Kind), design.Named("other", s.name(ctx, trouble.OtherID, trouble.Other))), tone(trouble.Kind)
 	}
 	if s.CanEdit {
 		out.Menu, out.OnMenu = menu(rule, !s.look.filtered(), true), func(id string) { p.choose(rule, id) }

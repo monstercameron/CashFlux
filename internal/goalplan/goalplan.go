@@ -11,7 +11,6 @@
 package goalplan
 
 import (
-	"errors"
 	"slices"
 	"time"
 
@@ -53,25 +52,39 @@ type Goal struct {
 	// Used is what purchases took out of the goal since the first of the month, less what came back. It is
 	// below zero when more came back.
 	Used money.Money
-	// Needs is what is still to be set aside this month. It is zero for a goal that is not active.
+	// Needs is what is still to be set aside this month. It is zero for a goal that does not ask now.
 	Needs money.Money
 	// DebtID is the debt that the goal pays off. DebtAPR is its yearly interest rate in percent when
-	// known and positive. DebtBalance is what is currently owed on that debt in the goal's currency
+	// known and positive, and DebtLater the rates that take over from it, by month from this one on. DebtBalance is what is currently owed on that debt in the goal's currency
 	// (never below zero), used so partial payoff goals charge interest on the full remaining debt.
 	// Bills is what the bills for it bring in each month after
 	// this one, and Due what they and transfers that were decided on still bring this month. Others is what
 	// the goals for the same debt that come before this one ask for in a month. All of it is part of Part, and
 	// nobody has to find it again. Empty and zero for a goal that pays off no debt. Of does not know them; see
 	// safespend.Household.Saving.
-	DebtID             string
-	DebtAPR            float64
-	DebtBalance        money.Money
+	DebtID      string
+	DebtAPR     float64
+	DebtLater   []DebtRate
+	DebtBalance money.Money
+	// Above is by how much the debt is above what it was when the goal began: Have is zero then. ToGo has it. See Owes.
+	Above              money.Money
 	Bills, Due, Others money.Money
-	// Wait is how many months, this one counted, pass before a pause of such a goal ends. The bills go on
-	// in them. Zero for one that is not paused.
-	Wait int
-	// Paused is set when it starts again after today.
+	// Charged is the interest, taxes and insurance that were booked with this month's payments on a loan, and other
+	// charges on it, or the interest that the bank of a card charged this month: what was paid is Aside and this. Charge is what the payments that are still to come this month bring
+	// of them, which is not owed yet. Taxes is the part for taxes and insurance in every later month, and Ahead what is
+	// booked and owed of it already.
+	Charged, Charge, Taxes, Ahead money.Money
+	// OthersDue is what the goals for the same debt that come before this one still set aside this month.
+	// Needs leaves it out already.
+	OthersDue money.Money
+	// Tried is set when the amount a month is only tried, for a goal that pays off a debt: the most that this month
+	// still brings then. See Try.
+	Tried *int64
+	// Paused is set when it starts again after today, and Wait is in how many months from this one on it asks for
+	// nothing: those before the one in which the pause ends. A pause that ends later this month leaves this month's part
+	// to come, so Wait is zero then as for a goal that is not paused. The bills for a debt go on in the meantime.
 	Paused bool
+	Wait   int
 }
 
 // Known reports whether the amounts of the goal are known.
@@ -82,15 +95,35 @@ func (g Goal) Reached() bool { return g.Known() && g.Have.Amount >= g.TargetAmou
 
 // Active reports whether the goal asks for money: it is not finished, reached or paused. One whose
 // amounts are not known is active, and asks for nothing that could be named.
-func (g Goal) Active() bool { return !g.Archived && !g.Paused && !g.Reached() }
+func (g Goal) Active() bool { return !g.Paused && g.AsksNow() }
+
+// AsksNow reports whether the goal asks for money in this month: it is active, or its pause ends in it.
+func (g Goal) AsksNow() bool { return !g.Archived && g.Wait == 0 && !g.Reached() }
+
+// Usable returns the goal without an amount a month in another currency than its target, which earlier versions could
+// save, and without a yearly return below zero, and whether it had neither of them. Everything is worked out without
+// them, and the app names the goal on every page, see kernelread/unusable.
+func Usable(goal domain.Goal) (domain.Goal, bool) {
+	set := goal.MonthlyContribution
+	if set.IsPositive() && set.Currency != "" && set.Currency != goal.TargetAmount.Currency {
+		goal.MonthlyContribution = money.Money{}
+	}
+	odd := goal.MonthlyContribution != set || goal.ExpectedReturnBips < 0
+	goal.ExpectedReturnBips = max(goal.ExpectedReturnBips, 0)
+	return goal, !odd
+}
 
 // Of works out a goal about money on a day.
 func Of(goal domain.Goal, rates currency.Rates, today time.Time) (Goal, error) {
+	goal, _ = Usable(goal)
 	code := goal.TargetAmount.Currency
 	today = dateutil.CalendarDayUTC(today)
 	zero := money.Zero(code)
-	g := Goal{Goal: goal, Have: zero, ToGo: zero, Aside: zero, Used: zero, Needs: zero, DebtBalance: zero, Bills: zero, Due: zero, Others: zero,
+	g := Goal{Goal: goal, Have: zero, ToGo: zero, Aside: zero, Used: zero, Needs: zero, DebtBalance: zero, Above: zero, Bills: zero, Due: zero, Others: zero, OthersDue: zero, Charged: zero, Charge: zero, Taxes: zero, Ahead: zero,
 		Paused: dateutil.CalendarDayUTC(goal.PausedUntil).After(today) && !goal.PausedUntil.IsZero()}
+	if g.Paused {
+		g.Wait = dateutil.MonthsBetween(today, dateutil.CalendarDayUTC(goal.PausedUntil))
+	}
 
 	var err error
 	if g.Have, g.Missing, err = Sum(has(goal), code, rates); err != nil {
@@ -108,7 +141,7 @@ func Of(goal domain.Goal, rates currency.Rates, today time.Time) (Goal, error) {
 	}
 	g.Missing = append(g.Missing, missing...)
 	// Without a rate for its own currency it is in no sum of the household and gets no share.
-	if _, err := rates.Convert(money.New(1, code), rates.Base); noRate(err) {
+	if _, err := rates.Convert(money.New(1, code), rates.Base); currency.NoRate(err) {
 		g.Missing = append(g.Missing, code)
 	}
 	slices.Sort(g.Missing)
@@ -120,7 +153,7 @@ func Of(goal domain.Goal, rates currency.Rates, today time.Time) (Goal, error) {
 	if g.ToGo, err = lacking(goal.TargetAmount, g.Have); err != nil {
 		return Goal{}, err
 	}
-	if g.Paused {
+	if g.Wait > 0 {
 		// Nothing is asked for before the pause ends, so the part starts from what is there now.
 		return g, g.asks(g.ToGo, dateutil.CalendarDayUTC(goal.PausedUntil))
 	}
@@ -136,7 +169,7 @@ func Of(goal domain.Goal, rates currency.Rates, today time.Time) (Goal, error) {
 	if err != nil {
 		return Goal{}, err
 	}
-	if err = g.asks(wanting, today); err != nil || g.Part == nil || !g.Active() {
+	if err = g.asks(wanting, today); err != nil || g.Part == nil || !g.AsksNow() {
 		return g, err
 	}
 	needs, err := lacking(*g.Part, g.Aside)
@@ -215,38 +248,6 @@ func (g Goal) Next() *money.Money {
 	return g.Asks()
 }
 
-// Rest is what a goal with a part has to find itself in all months after this one. When others pay off its
-// debt too, that is what it asks for in every month until nothing is owed, and otherwise all it lacks then.
-func (g Goal) Rest() (money.Money, error) {
-	rest, err := g.ToGo.Sub(g.Needs)
-	if err != nil {
-		return rest, err
-	}
-	rest.Amount = StillAsks(rest.Amount, g.Due.Amount)
-	if !g.Bills.IsPositive() && !g.Others.IsPositive() {
-		return rest, nil
-	}
-	next := g.Next()
-	if next == nil || !next.IsPositive() {
-		return money.Zero(rest.Currency), nil
-	}
-	each := next.Amount
-	all, err := money.Add(each, g.Bills.Amount)
-	if err == nil {
-		all, err = money.Add(all, g.Others.Amount)
-	}
-	if err != nil {
-		return rest, err
-	}
-	months, err := money.CeilDiv(rest.Amount, all)
-	if err != nil {
-		return rest, err
-	}
-	own, err := money.Mul(each, months)
-	rest.Amount = min(own, rest.Amount)
-	return rest, err
-}
-
 func (g Goal) own(monthly *money.Money) *money.Money {
 	if monthly == nil {
 		return nil
@@ -265,23 +266,64 @@ func (g Goal) Saver(monthly int64) (Saver, error) {
 		return Saver{}, err
 	}
 	first := monthly
-	if !g.Paused {
+	if g.Wait == 0 {
 		// What was set aside this month is part of the first amount already.
-		first = max(monthly-g.Aside.Amount, 0)
+		first = max(monthly-g.Aside.Amount-g.Charged.Amount, 0)
+	}
+	byDay := g.ByDay != nil && monthly == g.ByDay.Amount && !g.MonthlyContribution.IsPositive()
+	if !byDay && g.Tried != nil && g.Bills.IsPositive() && g.Due.IsZero() {
+		// This month's scheduled debt payment has already gone out, so more that somebody tries begins with the next one,
+		// matching Debt. What the saved plan or the day of the goal asks for is asked this month.
+		first = min(first, *g.Tried)
 	}
 	if g.Later != nil && g.Part != nil && monthly == g.Part.Amount {
 		monthly = g.Later.Amount
 	}
-	return Saver{Have: g.Have.Amount, Target: g.TargetAmount.Amount, Growth: growth, DebtAPR: g.DebtAPR, DebtBalance: g.DebtBalance.Amount, Due: g.Due.Amount, Bills: g.Bills.Amount, Wait: g.Wait,
-		First: StillAsks(first, g.Due.Amount), Monthly: StillAsks(monthly, g.Bills.Amount)}, nil
+	// Taxes and insurance take nothing off the debt, so the bills pay that much less of it, and then the goal. What the
+	// payments of this month are still charged is owed from the start, and what is booked for later months is theirs.
+	own := StillAsks(StillAsks(monthly, g.Bills.Amount), StillAsks(g.Taxes.Amount, g.Bills.Amount))
+	more := g.Charge.Amount - g.Ahead.Amount // neither is below zero
+	have, err := money.Sub(g.Have.Amount-g.Above.Amount, more)
+	if err != nil {
+		return Saver{}, err
+	}
+	owed, err := money.Add(g.DebtBalance.Amount, more)
+	if err != nil {
+		return Saver{}, err
+	}
+	saver := Saver{Have: have, Target: g.TargetAmount.Amount, Growth: growth, DebtAPR: g.DebtAPR, DebtLater: g.DebtLater,
+		DebtBalance: owed, Due: g.Due.Amount, Bills: StillAsks(g.Bills.Amount, g.Taxes.Amount),
+		First: StillAsks(first, g.Due.Amount), Monthly: own}
+	if g.DebtID != "" {
+		saver.Wait = g.Wait
+	}
+	return saver, nil
+}
+
+// Try returns the goal with an amount a month that is only tried, when before is the goal as it is saved. This month
+// brings a debt no more than the saved plan still asks for, so the saved amount tried again ends in the same month.
+func (g Goal) Try(before Goal) Goal {
+	if g.DebtID == "" {
+		return g
+	}
+	var asks int64
+	if before.DebtID == g.DebtID && before.Known() && before.AsksNow() && before.TargetAmount.Currency == g.TargetAmount.Currency {
+		asks = before.Needs.Amount + before.OthersDue.Amount // no more than its part
+	}
+	g.Tried = &asks
+	return g
 }
 
 // Savers returns the goals that share what is left in a month, in their order, and how each goes on with
 // its Part. One that pays off a debt is among them without a part too, for others can pay it. Of goals for
 // the same debt a later one has what the ones before it get, converted with rates when currencies differ (#855).
 func Savers(goals []Goal, rates currency.Rates) (going []Goal, savers []Saver, err error) {
+	return saversOf(goals, rates, Goal.Active)
+}
+
+func saversOf(goals []Goal, rates currency.Rates, counts func(Goal) bool) (going []Goal, savers []Saver, err error) {
 	for _, g := range goals {
-		if !g.Active() || !g.Known() || g.Part == nil && g.DebtID == "" {
+		if !counts(g) || !g.Known() || g.Part == nil && g.DebtID == "" {
 			continue
 		}
 		saver, err := g.Saver(g.Takes())
@@ -363,9 +405,6 @@ func part(goal domain.Goal, missing money.Money, from time.Time) (part, byDay *m
 	if !set.IsPositive() {
 		return byDay, byDay, nil
 	}
-	if set.Currency != "" && set.Currency != missing.Currency {
-		return nil, nil, errCurrency
-	}
 	m := money.New(min(set.Amount, missing.Amount), missing.Currency)
 	return &m, byDay, nil
 }
@@ -373,6 +412,7 @@ func part(goal domain.Goal, missing money.Money, from time.Time) (part, byDay *m
 // PartFrom returns the part a goal had in the month of a day when it had an amount then. It is nil
 // for a goal without a part.
 func PartFrom(goal domain.Goal, had money.Money, day time.Time) (*money.Money, error) {
+	goal, _ = Usable(goal)
 	missing, err := lacking(goal.TargetAmount, had)
 	if err != nil {
 		return nil, err
@@ -380,8 +420,6 @@ func PartFrom(goal domain.Goal, had money.Money, day time.Time) (*money.Money, e
 	monthly, _, err := part(goal, missing, day)
 	return monthly, err
 }
-
-var errCurrency = errors.New("goalplan: the amount a month is not in the currency of the goal")
 
 // has lists what a goal has in each place.
 func has(goal domain.Goal) []money.Money {
@@ -402,6 +440,11 @@ func since(goal domain.Goal, first time.Time) (aside, spent []money.Money) {
 	for _, c := range goal.Contributions {
 		if !c.Opening && !dateutil.CalendarDayUTC(c.At).Before(first) {
 			aside = append(aside, c.Amount)
+		}
+	}
+	for _, h := range goal.ContributionHistory { // Earlier versions added up entries of a month that was not over.
+		if month, err := time.Parse("2006-01", h.Month); err == nil && !month.Before(first) {
+			aside = append(aside, h.Amount)
 		}
 	}
 	for _, m := range goal.Moves {
@@ -440,11 +483,11 @@ func Sum(amounts []money.Money, code string, rates currency.Rates) (total money.
 	total = money.Zero(code)
 	for _, c := range codes {
 		converted, err := rates.Convert(money.New(byCode[c], c), code)
-		if noRate(err) {
-			if _, err := rates.Convert(money.New(1, c), rates.Base); noRate(err) {
+		if currency.NoRate(err) {
+			if _, err := rates.Convert(money.New(1, c), rates.Base); currency.NoRate(err) {
 				missing = append(missing, c)
 			}
-			if _, err := rates.Convert(money.New(1, code), rates.Base); noRate(err) {
+			if _, err := rates.Convert(money.New(1, code), rates.Base); currency.NoRate(err) {
 				missing = append(missing, code)
 			}
 			continue
@@ -459,10 +502,6 @@ func Sum(amounts []money.Money, code string, rates currency.Rates) (total money.
 	slices.Sort(missing)
 	missing = slices.Compact(missing)
 	return total, missing, nil
-}
-
-func noRate(err error) bool {
-	return errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
 }
 
 // lacking is how much more is wanted than there is, and never below zero.

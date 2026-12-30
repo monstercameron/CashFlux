@@ -3,9 +3,12 @@
 package repay
 
 import (
+	"math"
+	"sync"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -30,8 +33,8 @@ const (
 	Waiting Verdict = "waiting"
 	// Unsure has no payment, but money came in that may be one.
 	Unsure Verdict = "unsure"
-	// Unjudged is a due date whose records start later than its bill, for which nothing was owed, or
-	// that has not passed.
+	// Unjudged is a due date whose records start later than its bill, for which nothing was owed, that
+	// has not passed, or after which somebody confirmed what is owed.
 	Unjudged Verdict = "unjudged"
 )
 
@@ -60,16 +63,93 @@ func (d Due) DaysAfter() int {
 
 // Payments are the entries of one debt that say when it was paid.
 type Payments struct {
-	account domain.Account
-	today   time.Time
-	moves   []move
-	first   time.Time
-	owed    int64 // below zero when more was paid than was owed
-	known   bool
+	account   domain.Account
+	today     time.Time
+	moves     []move
+	first     time.Time
+	knownFrom time.Time // earliest due date known to be open (e.g. from a linked recurring item)
+	// confirmed are the days on which somebody said what is owed on a loan, in order. See judge.
+	confirmed []time.Time
+	owed      int64 // below zero when more was paid than was owed
+	known     bool
+	// settled is for a debt of which no household is known: it says whether somebody dealt with a due date.
 	settled func(due time.Time) (bool, error)
+	// read returns the due dates of a month as the household is asked for them, and months has those that were read.
+	read    func(due time.Time) (month, error)
+	monthMu sync.Mutex
+	months  map[time.Time]month
+	// listedFrom is the first due date that a bill still lists, or zero.
+	listedFrom time.Time
+	// names has the due date that the app booked a payment for, by the id of its entry.
+	names map[string]bookedFor
+	// worthOf returns what a payment on the debt is worth in another currency. Without it a payment is worth its own.
+	worthOf func(m move, code string) (worth, error)
+	// onlyOwn says that a whole payment in the days of a due date that is paid already is something extra, and regular
+	// has due dates that ask for less than what is saved for the debt. Both are for Book.paidDues.
+	onlyOwn bool
+	regular map[time.Time]int64
+
+	allocMu    sync.Mutex
+	allocReady bool
+	alloc      map[time.Time]monthShare
+	passed     map[string]time.Time
+	snap       *assigning
+}
+
+// bookedFor names the due date of a bill.
+type bookedFor struct {
+	bill  string
+	named time.Time
+}
+
+// worth is what a payment comes to in a currency.
+type worth struct {
+	amount int64
+	// known says that it could be worked out, and always that it could on all of the day of the payment.
+	known, always bool
+}
+
+// least is the smallest payment of the lender, as it was on a due date.
+func (p *Payments) least(due time.Time) int64 {
+	if once, ok := p.regular[due]; ok {
+		return once
+	}
+	return leastOn(p.account, due)
+}
+
+// worth returns what a piece of a payment comes to in a currency.
+func (p *Payments) worth(x piece, code string) (worth, error) {
+	if code == p.account.Currency || p.worthOf == nil {
+		return worth{x.own, true, true}, nil
+	}
+	whole, err := p.worthOf(x.move, code)
+	switch {
+	case err != nil:
+	case code == x.code:
+		whole.amount = x.left
+	case x.own != x.pay:
+		whole.amount, err = money.MulDiv(whole.amount, x.own, x.pay, money.RoundHalfAwayFromZero)
+	}
+	return whole, err
+}
+
+// pays reports whether what a due date got is all that it asks for. As long as nobody knew an exchange rate, the
+// smallest payment of the lender was what a bill in another currency asked for, and it still pays it.
+func (p *Payments) pays(due time.Time, got share, asks money.Money) bool {
+	return got.own > 0 && (got.in(asks.Currency) >= asks.Amount || got.noRate && got.own >= p.least(due))
+}
+
+// closed reports whether the statement before a due date was closed before a day, so that it is known what the
+// due date asks for. A loan has no statement. Nobody knows it of a card without the day of its statement.
+func (p *Payments) closed(due, day time.Time) bool {
+	if p.account.StatementDay <= 0 {
+		return !p.account.Type.IsRevolving()
+	}
+	return previous(p.account.StatementDay, due).Before(day)
 }
 
 type move struct {
+	id  string
 	day time.Time
 	in  int64 // what it does to the balance as a person reads it
 	pay int64 // the part of it that is a payment
@@ -90,10 +170,10 @@ func NewPayments(account domain.Account, rows []domain.Transaction, refunds map[
 }
 
 func newPayments(account domain.Account, rows []domain.Transaction, refunds map[string]bool, stated int64, known bool, today time.Time, settled func(due time.Time) (bool, error), loadBuys func(reconcile.Convention) purchases) (*Payments, error) {
-	return newPaymentsCached(account, rows, refunds, stated, known, today, settled, loadBuys, nil)
+	return newPaymentsCached(account, rows, refunds, stated, known, today, settled, loadBuys, nil, currency.Rates{})
 }
 
-func newPaymentsCached(account domain.Account, rows []domain.Transaction, refunds map[string]bool, stated int64, known bool, today time.Time, settled func(due time.Time) (bool, error), loadBuys func(reconcile.Convention) purchases, loadMoves func(reconcile.Convention) ([]move, time.Time)) (*Payments, error) {
+func newPaymentsCached(account domain.Account, rows []domain.Transaction, refunds map[string]bool, stated int64, known bool, today time.Time, settled func(due time.Time) (bool, error), loadBuys func(reconcile.Convention) purchases, loadMoves func(reconcile.Convention) ([]move, time.Time), rates currency.Rates) (*Payments, error) {
 	p := &Payments{account: account, today: dateutil.CalendarDayUTC(today), known: known, settled: settled}
 	if known {
 		var err error
@@ -106,11 +186,11 @@ func newPaymentsCached(account domain.Account, rows []domain.Transaction, refund
 		p.moves, p.first = loadMoves(convention)
 		return p, nil
 	}
-	p.moves, p.first = buildMoves(account, rows, refunds, p.today, convention, loadBuys)
+	p.moves, p.first = buildMoves(account, rows, refunds, p.today, convention, loadBuys, rates)
 	return p, nil
 }
 
-func buildMoves(account domain.Account, rows []domain.Transaction, refunds map[string]bool, today time.Time, convention reconcile.Convention, loadBuys func(reconcile.Convention) purchases) ([]move, time.Time) {
+func buildMoves(account domain.Account, rows []domain.Transaction, refunds map[string]bool, today time.Time, convention reconcile.Convention, loadBuys func(reconcile.Convention) purchases, rates currency.Rates) ([]move, time.Time) {
 	var (
 		moves []move
 		first time.Time
@@ -118,7 +198,7 @@ func buildMoves(account domain.Account, rows []domain.Transaction, refunds map[s
 	)
 	for i := range rows {
 		row := &rows[i]
-		m := move{day: dateutil.CalendarDayUTC(row.Date)}
+		m := move{id: row.ID, day: dateutil.CalendarDayUTC(row.Date)}
 		if m.day.After(today) {
 			continue
 		}
@@ -142,29 +222,67 @@ func buildMoves(account domain.Account, rows []domain.Transaction, refunds map[s
 				}
 			}
 		case row.BillAccountID == account.ID:
-			m.pay = row.Amount.Abs().Amount
+			m.pay = inCurrencyOf(account, row.Amount, m.day, rates)
 		default:
 			continue
 		}
 		moves = append(moves, m)
-		if first.IsZero() || m.day.Before(first) {
+		if !m.day.IsZero() && !dateutil.Mistyped(m.day) && (first.IsZero() || m.day.Before(first)) {
 			first = m.day
 		}
 	}
 	return moves, first
 }
 
-// On returns what the records say about a due date of the debt.
+// absMoney returns the magnitude of m, clamping math.MinInt64 so damaged records never panic.
+func absMoney(m money.Money) money.Money {
+	out, err := m.AbsChecked()
+	if err != nil {
+		return money.New(math.MaxInt64, m.Currency)
+	}
+	return out
+}
+
+// inCurrencyOf is the size of an expense that was linked to the bill of a debt, in the currency of the debt, at
+// the exchange rate of its day. Without one it is the payment that is saved, because somebody said that it paid the
+// bill.
+func inCurrencyOf(account domain.Account, amount money.Money, day time.Time, rates currency.Rates) int64 {
+	size, err := amount.AbsChecked()
+	if err != nil {
+		size.Amount = math.MaxInt64
+	}
+	if size.Currency == account.Currency || size.Currency == "" {
+		return size.Amount
+	}
+	converted, _, always, err := rates.ConvertOn(size, account.Currency, day)
+	if err != nil || !always {
+		return max(1, leastOn(account, day), converted.Amount)
+	}
+	return converted.Amount
+}
+
+// On returns what the records say about a due date of the debt. It judges the history of whether
+// money came in during this due date's own window [From, To] and stays as it is even when an early
+// payment in [From, due) went to cover a missed prior due date; Done, PaidFor, PaidOn, Rest and
+// Behind use the once-per-cent oldest-first assignment instead. A payment in the days of a due date that was
+// paid already is for the next one, here as well.
 func (p *Payments) On(due time.Time) (Due, error) {
+	if _, err := p.allocate(); err != nil {
+		return Due{}, err
+	}
 	out := Due{Day: due, From: p.opens(due), To: due.AddDate(0, 0, GraceDays), Verdict: Unjudged}
 	later := int64(0)
 	for _, m := range p.moves {
-		if m.day.Before(out.From) {
+		to, passed := p.passed[m.id]
+		here := passed && to.Equal(due)
+		if m.day.Before(out.From) && !here {
 			continue
 		}
 		var err error
-		if later, err = money.Add(later, m.in); err != nil {
-			return Due{}, err
+		if !m.day.Before(out.From) {
+			if later, err = money.Add(later, m.in); err != nil {
+				return Due{}, err
+			}
 		}
 		if m.day.After(out.To) {
 			continue
@@ -172,7 +290,7 @@ func (p *Payments) On(due time.Time) (Due, error) {
 		if m.unsure != nil {
 			out.Unsure = append(out.Unsure, *m.unsure)
 		}
-		if m.pay <= 0 {
+		if m.pay <= 0 || passed && !here {
 			continue
 		}
 		if out.Amount, err = money.Add(out.Amount, m.pay); err != nil {
@@ -182,22 +300,19 @@ func (p *Payments) On(due time.Time) (Due, error) {
 			out.Booked = m.day
 		}
 	}
-	marked := false
-	if p.settled != nil {
-		var err error
-		if marked, err = p.settled(due); err != nil {
-			return Due{}, err
-		}
+	m, err := p.month(due)
+	if err != nil {
+		return Due{}, err
 	}
 	owedThen, err := money.Add(p.owed, later)
 	if err != nil {
 		return Due{}, err
 	}
 	switch {
-	case marked || out.Amount > 0:
+	case m.paidByHand() || out.Amount > 0:
 		out.Verdict = Paid
-	case p.first.IsZero() || !p.first.Before(out.From), !due.Before(p.today), p.known && owedThen <= 0:
-		// The records start later than this bill, there is still time, or nothing was owed.
+	case m.over(), !m.known() && (p.first.IsZero() || !p.first.Before(out.From)), !due.Before(p.today), p.known && owedThen <= 0:
+		// What is owed was confirmed since, the records start later than this bill, there is still time, or nothing was owed.
 	case len(out.Unsure) > 0:
 		out.Verdict = Unsure
 	case !out.To.Before(p.today):
@@ -228,8 +343,9 @@ func (p *Payments) Past(months int) ([]Due, error) {
 	return out, nil
 }
 
-// opens is the first day on which a payment counts for a due date: the day after the statement was
-// closed, or after the bill before it stopped waiting for a payment, whichever is later.
+// opens is the first day on which the lender counts a payment for a due date: the day after the statement was
+// closed, or after the one before it stopped waiting for a payment, whichever is later. begins is the same for what the
+// household is asked for.
 func (p *Payments) opens(due time.Time) time.Time {
 	from := previous(dayOf(p.account), due).AddDate(0, 0, GraceDays)
 	if p.account.StatementDay > 0 {
@@ -238,6 +354,27 @@ func (p *Payments) opens(due time.Time) time.Time {
 		}
 	}
 	return from.AddDate(0, 0, 1)
+}
+
+// begins is the first day on which a payment is for the due dates of a month: when the days of the month before are over,
+// but not after its own first due date, because a bill can be due on any day of the month.
+func (p *Payments) begins(due time.Time) (time.Time, error) {
+	before, err := p.month(previous(dayOf(p.account), due))
+	if err != nil {
+		return time.Time{}, err
+	}
+	m, err := p.month(due)
+	if err != nil {
+		return time.Time{}, err
+	}
+	from := before.last().AddDate(0, 0, GraceDays)
+	if p.account.StatementDay > 0 {
+		from = later(from, previous(p.account.StatementDay, due))
+	}
+	if from = from.AddDate(0, 0, 1); from.After(m.first()) {
+		from = m.first()
+	}
+	return from, nil
 }
 
 // previous is the last day before another one that falls on a day of the month.

@@ -7,10 +7,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/smart"
 )
 
-func init() {
-	register("SMART-G21", g21EmergencyResize)
-}
-
 // essentialDriftPct is the drift, in percent, at which the derived essential
 // month is considered to have moved enough from the target's basis to re-suggest
 // a resize.

@@ -7,7 +7,6 @@ package notifications
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
@@ -30,6 +29,7 @@ type Tasks interface {
 // The address says which of the two lists is shown. The current alerts have no word.
 const (
 	viewKey     = "view"
+	viewNow     = "now"
 	viewHistory = "history"
 )
 
@@ -58,7 +58,7 @@ func New(area notifications.API, tasks Tasks) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
 		p := &page{
 			area: area, tasks: tasks, kernel: design.Use(ctx).Kernel, rc: rc, do: design.NewCommand(ctx), seen: design.NewCommand(ctx),
-			data: design.ReadBy(ctx, func(t *rx.Track) string { return rc.Query(t, design.MemberKey) }, reader(area)),
+			data: design.ReadAlertsBy(ctx, func(t *rx.Track) string { return rc.Query(t, design.MemberKey) }, reader(area)),
 		}
 		// Load wins on a macrotask after the alerts paint so scanning the ledger never blocks the first picture.
 		winsReady := rx.New(false)
@@ -70,7 +70,7 @@ func New(area notifications.API, tasks Tasks) router.PageFunc {
 			winsScheduled = true
 			afterFirstPicture(ctx, func() { winsReady.Set(true) })
 		})
-		p.wins = design.ReadBy(ctx, winsReady.Get, func(ctx context.Context, ready bool) (winsState, error) {
+		p.wins = design.ReadAlertsBy(ctx, winsReady.Get, func(ctx context.Context, ready bool) (winsState, error) {
 			if !ready {
 				return winsState{}, nil
 			}
@@ -84,14 +84,9 @@ func New(area notifications.API, tasks Tasks) router.PageFunc {
 		return h.Fragment(
 			design.Page(ctx, design.PageOpts{
 				Title:   kit.Msg("web.notifications.title"),
-				Scope:   p.members,
 				MoreFn:  p.more,
 				Opening: func(t *rx.Track) *design.Opening { return p.opening(t) },
-				Body: func(ctx context.Context) h.Node {
-					return h.Fragment(p.views(ctx), h.IfElse(p.inHistory, p.history, func(ctx context.Context) h.Node {
-						return h.Fragment(p.alerts(ctx), p.goingWell(ctx))
-					}))
-				},
+				Tabs:    p.views(ctx),
 			}),
 			p.drawer(ctx),
 		)
@@ -157,31 +152,26 @@ func (p *page) opening(t *rx.Track) *design.Opening {
 	var answer []design.Sentence
 	switch urgent, look := b.urgent.Shown, b.look.Shown; {
 	case urgent > 0:
-		answer = append(answer, design.SayCount("web.notifications.answer.urgent", urgent, design.Figure("count", strconv.Itoa(urgent), design.Bad)))
+		answer = append(answer, design.SayCount("web.notifications.answer.urgent", urgent, design.Figure("count", design.CountText(urgent), design.Bad)))
 		if look > 0 {
 			answer = append(answer, design.SayCount("web.notifications.answer.also", look))
 		}
 	case look > 0:
-		answer = append(answer, design.SayCount("web.notifications.answer.look", look, design.Figure("count", strconv.Itoa(look), design.Plain)), design.Say("web.notifications.answer.calm"))
+		answer = append(answer, design.SayCount("web.notifications.answer.look", look, design.Figure("count", design.CountText(look), design.Plain)), design.Say("web.notifications.answer.calm"))
 	default:
 		answer = append(answer, design.Say("web.notifications.answer.none"))
 	}
 	return &design.Opening{Answer: answer}
 }
 
-// say writes a text of the kernel. One of an older version has no key, only its words.
-func say(ctx context.Context, text notifications.Text) string {
-	if text.Key == "" {
-		return text.String()
-	}
-	return design.Use(ctx).Notices([]kernel.Notice{{Code: text.Key, Args: text.Args}})
-}
-
 // members chooses whose alerts are shown. The history does not say whose an alert was.
 func (p *page) members(context.Context) h.Node {
 	return h.If(func(t *rx.Track) bool { return !p.inHistory(t) }, func(ctx context.Context) h.Node {
 		return design.MemberFilter(ctx, p.rc, func(t *rx.Track) []design.MemberChoice {
-			b, _ := p.data.Get(t)
+			b, ok := p.data.Get(t)
+			if !ok {
+				return nil
+			}
 			out := make([]design.MemberChoice, len(b.urgent.Members))
 			for i, m := range b.urgent.Members {
 				out[i] = design.MemberChoice(m)
@@ -192,17 +182,34 @@ func (p *page) members(context.Context) h.Node {
 }
 
 // views switches between the current alerts and the past ones.
-func (p *page) views(ctx context.Context) h.Node {
-	chosen := rx.New("")
-	rx.WatchSync(ctx, func(t *rx.Track) { chosen.Set(p.rc.Query(t, viewKey)) })
-	return design.Segmented(ctx, kit.SegmentedOpts{
-		Common: kit.Common{ID: "view"}, Label: kit.Msg("web.notifications.view"), Value: chosen,
-		Options: []kit.Option{
-			{Value: "", Label: kit.Msg("web.notifications.view.now")},
-			{Value: viewHistory, Label: kit.Msg("web.notifications.view.history")},
-		},
-		OnChange: func(view string) { p.rc.SetQuery(viewKey, view) },
+func (p *page) views(ctx context.Context) *widgets.TabsOpts {
+	initial := viewNow
+	if p.inHistory(rx.Untracked()) {
+		initial = viewHistory
+	}
+	chosen := rx.New(initial)
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		if p.inHistory(t) {
+			chosen.Set(viewHistory)
+			return
+		}
+		chosen.Set(viewNow)
 	})
+	return &widgets.TabsOpts{
+		Common: kit.Common{ID: viewKey}, Label: kit.Msg("web.notifications.view"), Value: chosen, PanelInset: widgets.TabPanelInsetNone,
+		Tabs: []widgets.Tab{
+			{ID: viewNow, Label: kit.Msg("web.notifications.view.now"), Body: func(ctx context.Context) h.Node {
+				return h.Fragment(p.members(ctx), p.alerts(ctx), p.goingWell(ctx))
+			}},
+			{ID: viewHistory, Label: kit.Msg("web.notifications.view.history"), Body: p.history},
+		},
+		OnChange: func(view string) {
+			if view == viewNow {
+				view = ""
+			}
+			p.rc.SetQuery(viewKey, view)
+		},
+	}
 }
 
 func (p *page) more(t *rx.Track) []widgets.MenuEntry {

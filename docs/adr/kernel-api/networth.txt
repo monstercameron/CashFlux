@@ -27,6 +27,7 @@ const Same
 const Started
 const Up
 const Values
+func (a Account) InFavor() bool
 func (c Change) Turn(a Account) string
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
@@ -46,8 +47,10 @@ Choose(ctx context.Context, choice Choice) (kernel.Receipt, error)
 type Account struct {
 ID, Namestring
 Kindaccountkind.Kind
-// Owed is the side it is on.
+// Owed is the side it is on. Debt reports whether the account is a liability, so a balance on
+// the owned side above zero is in the household's favor.
 Owedbool
+Debtbool
 // Held is the balance in the account's own currency, and Worth in the base currency. Neither is
 // negative. Percent is the part of its side.
 Held, Worthmoney.Money
@@ -85,7 +88,7 @@ WayWay
 // Start and End are net worth at both ends. The amounts of Steps lead from one to the other, and
 // so do the moves of Movers.
 Start, Endmoney.Money
-// Missing are the currencies of accounts that count without an exchange rate.
+// Missing are the currencies without an exchange rate in which there was money at one of the ends.
 Missing[]string
 Steps[]Step
 // Movers have the balances of both ends. Checked and Old are about today.
@@ -115,6 +118,7 @@ WayWay
 // Reason is the largest step in that direction.
 ReasonReason
 }
+type MemberChoice struct{ ID, Name string }
 type Milestone struct {
 KindMilestoneKind
 Daytime.Time
@@ -208,14 +212,22 @@ From, Totime.Time
 }
 type Page struct {
 Todaytime.Time
-// Empty means there is no account in use, and nothing below but CanEdit is filled in.
+// Empty means there is no account in use in the view, and nothing below but CanEdit, Member and Members is
+// filled in.
 Emptybool
 // CanEdit is false for a member who may only look.
 CanEditbool
+// Member is the name of the member of the view, empty for everyone.
+Memberstring
+// Members are the members of the household, by name.
+Members[]MemberChoice
 WindowWindow
 AnswerAnswer
 
 Netkernel.Total
+// Missing are the currencies without an exchange rate in which there was money at one of Points or is now.
+// Start, Points and Steps leave it out. Net and both sides name only what is missing now.
+Missing[]string
 // Start is net worth when the window opens. The amounts of Steps lead from there to Net, and so
 // do the moves of Movers.
 Startmoney.Money
@@ -278,8 +290,13 @@ Amountmoney.Money
 type Reserve struct {
 // Cash is what can be spent now.
 Cashmoney.Money
+// Missing lists the currencies, sorted, of spendable cash accounts or spending that lack an
+// exchange rate.
+Missing[]string
 // Spending is what an average month costs, taken from the last Months whole months, up to three.
-// Loan payments booked as transfers are in it, for they have to be paid without income too.
+// Loan payments booked as transfers are in it, and what is paid to cards beyond what was bought with
+// them: that money leaves the accounts too. For one member it is what left the accounts in the view,
+// whoever spent it, because Cash is what is in those.
 Spendingkernel.Total
 Monthsint
 // Tenths is how long the cash lasts, in tenths of a month. Known is false without spending to
@@ -305,8 +322,8 @@ Amountmoney.Money
 type StepKind string
 type Stretch struct {
 From, Totime.Time
-// Adjustment is as in View.
-Adjustmentstring
+// Adjustment and MemberID are as in View.
+Adjustment, MemberIDstring
 }
 type Unit string
 type View struct {
@@ -314,6 +331,9 @@ type View struct {
 Monthsint
 // Adjustment is the description the app gives to balance corrections, in the person's language.
 Adjustmentstring
+// MemberID shows the accounts that are in the view of one member, as on Home: theirs, those they own a part
+// of, and the household's, each in full. Empty, or the id of nobody, shows all accounts.
+MemberIDstring
 }
 type Way string
 type Window struct {

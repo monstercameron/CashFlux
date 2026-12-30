@@ -19,9 +19,6 @@ import (
 // keyTargets is where the household's targets have always been kept.
 const keyTargets = "cashflux:rebalance-targets"
 
-// whole is 100% in hundredths of a percent.
-const whole = 10_000
-
 // slice is what one holding is worth in the mix, in the base currency.
 type slice struct {
 	held
@@ -262,7 +259,7 @@ func readTargets(r kernel.Reader) (map[Class]int, error) {
 	for _, target := range stored {
 		percent, err := target.Pct.Minor(2)
 		class := classOf(target.AssetClass)
-		if err != nil || percent < 0 || percent > whole || class == Unsorted {
+		if err != nil || percent < 0 || percent > WholePercent || class == Unsorted {
 			return nil, nil
 		}
 		out[class] += int(percent)

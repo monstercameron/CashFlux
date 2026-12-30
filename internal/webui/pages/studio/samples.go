@@ -8,8 +8,8 @@ import (
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -39,7 +39,7 @@ func (p *page) tileView(ctx context.Context) h.Node {
 var shownSamples = []string{"daily", "flow", "largest", "kept"}
 
 // samplesDeferred loads Ready immediately when it stands at the top of an empty Studio, and waits
-// until after the first paint (or first interaction) when it sits below the household's tiles.
+// until it scrolls near the window (or receives interaction) when it sits below the household's tiles.
 func (p *page) samplesDeferred(ctx context.Context, deferLoad bool) h.Node {
 	if !deferLoad {
 		return p.samples(ctx)
@@ -50,21 +50,36 @@ func (p *page) samplesDeferred(ctx context.Context, deferLoad bool) h.Node {
 			load.Set(true)
 		}
 	}
-	stopgap.AfterFirstPaint(ctx, start)
 	return h.Div(
 		h.On("pointerdown", func(h.Event) { start() }),
 		h.On("focusin", func(h.Event) { start() }),
 		h.On("keydown", func(h.Event) { start() }),
+		h.OnMount(func(ctx context.Context, el *h.ElRef) {
+			stopgap.AfterFirstPaint(ctx, func() {
+				if ctx.Err() != nil || load.Peek() {
+					return
+				}
+				near := stopgap.NearWindow(ctx, el, design.BoardNearWindow)
+				rx.WatchSync(ctx, func(t *rx.Track) {
+					if near(t) {
+						start()
+					}
+				})
+			})
+		}),
 		h.IfElse(load.Get, p.samples, func(ctx context.Context) h.Node {
 			return design.Panel(ctx, widgets.PanelOpts{
 				Title: kit.Msg("web.studio.samples"), HeadingLevel: 2,
 				Body: func(ctx context.Context) h.Node {
-					return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: 6})
+					return h.P(ds.Prose, kit.Msg("web.studio.samples.text").Node(ctx))
 				},
 			})
 		}),
 	)
 }
+
+// How many lines of waiting are as high as the finished tiles: beside their names, and below them on a phone.
+const wideSamples, narrowSamples = 10, 34
 
 // samples shows finished tiles one at a time, as they would look when they are kept as they are.
 func (p *page) samples(ctx context.Context) h.Node {
@@ -72,16 +87,22 @@ func (p *page) samples(ctx context.Context) h.Node {
 	return design.Panel(ctx, widgets.PanelOpts{
 		Title: kit.Msg("web.studio.samples"), HeadingLevel: 2,
 		Body: func(ctx context.Context) h.Node {
-			return design.Load(ctx, design.LoadOpts[[]studio.Ready]{Data: ready, Lines: 6, View: p.sampler})
+			lines := wideSamples
+			if observers.MatchMedia(ctx, ds.BelowMD)(rx.Untracked()) {
+				lines = narrowSamples
+			}
+			return design.Load(ctx, design.LoadOpts[[]studio.Ready]{Data: ready, Lines: lines, View: p.sampler})
 		},
 	})
 }
 
 func (p *page) sampler(ctx context.Context, all rx.Getter[[]studio.Ready]) h.Node {
+	language := design.Tongue(ctx)
 	chosen := rx.New(shownSamples[0])
 	chips := make([]kit.Option, len(shownSamples))
 	for i, id := range shownSamples {
-		chips[i] = kit.Option{Value: id, Label: kit.Lit(readyTitle(ctx, id))}
+		id := id
+		chips[i] = kit.Option{Value: id, Label: kit.Fn(func(t *rx.Track) string { language(t); return readyTitle(ctx, id) })}
 	}
 	// The chosen one is drawn again when it, or what it shows, changes.
 	now := func(t *rx.Track) studio.Ready {
@@ -100,7 +121,7 @@ func (p *page) sampler(ctx context.Context, all rx.Getter[[]studio.Ready]) h.Nod
 				})
 		}},
 		{Body: func(ctx context.Context) h.Node {
-			return h.Div(h.Aria("live", "polite"), h.Key(func(t *rx.Track) string { one := now(t); return one.ID + shape(one.Shown) }, func(ctx context.Context, _ string) h.Node {
+			return h.Div(h.Aria("live", "polite"), h.Key(func(t *rx.Track) string { one := now(t); return language(t) + "\x00" + one.ID + shape(one.Shown) }, func(ctx context.Context, _ string) h.Node {
 				return p.finished(ctx, now(rx.Untracked()))
 			}))
 		}},
@@ -124,7 +145,7 @@ func (p *page) finished(ctx context.Context, tile studio.Ready) h.Node {
 			return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 				func(ctx context.Context) h.Node {
 					return design.Button(ctx, kit.ButtonOpts{
-						Common: kit.Common{ID: "keep", AriaLabel: kit.Msg("web.studio.samples.use.of", i18n.Str("name", shown.Title))},
+						Common: kit.Common{ID: "keep", AriaLabel: kit.Msg("web.studio.samples.use.of", design.Named("name", shown.Title))},
 						Label:  kit.Msg("web.studio.samples.use"), Href: newTile(tile.ID).href(), Variant: kit.Secondary,
 					})
 				},

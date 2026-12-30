@@ -18,7 +18,11 @@ type Pair struct {
 // Pairs returns every transfer that has both its sides, in the order of the ids of From. A row is in one
 // pair at most, so that two equal transfers on one day are two pairs. The result does not depend on the
 // order of the rows.
-func (s Sides) Pairs() []Pair {
+func (s Sides) Pairs() []Pair { return s.PairsWith(func(string) bool { return true }) }
+
+// PairsWith returns those of Pairs that have a row with a wanted id. The others are matched all the same,
+// because which rows belong together depends on them, but they are not copied.
+func (s Sides) PairsWith(wanted func(id string) bool) []Pair {
 	ids := make([]string, 0, len(s.all))
 	for id, i := range s.byID {
 		if s.all[i].IsTransfer() {
@@ -48,10 +52,13 @@ func (s Sides) Pairs() []Pair {
 			continue
 		}
 		taken[other] = true
+		if !wanted(id) && !wanted(other) {
+			continue
+		}
 		from, _ := s.lookup(id)
 		to, _ := s.lookup(other)
 		pair := Pair{From: from, To: to}
-		if isIncoming(pair.From, s.accounts) {
+		if isIncoming(&pair.From, s.accounts) {
 			pair.From, pair.To = pair.To, pair.From
 		}
 		out = append(out, pair)

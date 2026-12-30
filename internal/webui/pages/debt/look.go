@@ -39,12 +39,6 @@ func asked(rc *router.Context) rx.Getter[debt.View] {
 	}
 }
 
-// try puts another amount or order in the address. It replaces the entry in the history: going back
-// through every amount somebody looked at helps nobody.
-func (d *debts) try(key, value string) {
-	d.rc.SetQuery(key, value, router.WithReplace(), router.WithScroll(false))
-}
-
 // goBack leaves what was tried.
 func (d *debts) goBack() {
 	at := d.rc.Location(rx.Untracked())
@@ -65,12 +59,7 @@ func decimal(m money.Money) string {
 
 // payHref is the form of Accounts that records a payment.
 func payHref(next debt.Next) string {
-	return "/accounts?" + url.Values{"open": {"transfer"}, "to": {next.AccountID}, "amount": {decimal(next.Amount)}}.Encode()
-}
-
-// moveHref is the same form for an account that needs money, with the amount left open.
-func moveHref(accountID string) string {
-	return "/accounts?" + url.Values{"open": {"transfer"}, "to": {accountID}}.Encode()
+	return design.MoveTo(next.AccountID, next.ToPay())
 }
 
 // editHref is the form of Accounts with the rate and the minimum payment.
@@ -89,4 +78,14 @@ func openHref(accountID string) string { return "?" + url.Values{openKey: {accou
 // accountHref shows the account.
 func accountHref(accountID string) string {
 	return "/accounts?" + url.Values{"open": {accountID}}.Encode()
+}
+
+// transactionsHref opens the ledger filtered to this debt account.
+func transactionsHref(accountID string) string {
+	return "/transactions?" + url.Values{"account": {accountID}}.Encode()
+}
+
+// billHref opens Bills filtered to this debt account.
+func billHref(accountID string) string {
+	return "/recurring?" + url.Values{"account": {accountID}}.Encode()
 }

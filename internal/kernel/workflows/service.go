@@ -15,12 +15,15 @@ import (
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
-type service struct{ k *kernel.Kernel }
+type service struct {
+	k    *kernel.Kernel
+	book BookDue
+}
 
 var _ OldAPI = service{}
 
 // NewOld returns what the old screen uses.
-func NewOld(k *kernel.Kernel) OldAPI { return service{k} }
+func NewOld(k *kernel.Kernel, book BookDue) OldAPI { return service{k, book} }
 
 // do runs one of this area's own commands. It starts no other workflow.
 func (s service) do(ctx context.Context, name string, needs kernel.Access, plan func(*kernel.Tx) error) (kernel.Receipt, error) {
@@ -46,6 +49,7 @@ func (s service) AddPreset(ctx context.Context, preset NewPreset) (kernel.Receip
 // create checks a new workflow, plans its first run and stores it.
 func create(tx *kernel.Tx, w workflow.Workflow, draft OldDraft) error {
 	w.Trigger = fromToday(w.Trigger, tx.Today())
+	w = workflow.Begun(w, workflow.Workflow{}, tx.Today())
 	if err := verify(tx, w, draft); err != nil {
 		return err
 	}
@@ -87,6 +91,7 @@ func (s service) Edit(ctx context.Context, draft OldDraft) (kernel.Receipt, erro
 		}
 		w := draft.workflow(before)
 		w.Trigger = fromToday(w.Trigger, tx.Today())
+		w = workflow.Begun(w, before, tx.Today())
 		if err := verify(tx, w, draft); err != nil {
 			return err
 		}
@@ -104,7 +109,9 @@ func (s service) SetEnabled(ctx context.Context, workflowID string, enabled bool
 		if err := cmp.Or(err, readable(w)); err != nil || w.Enabled == enabled {
 			return err
 		}
-		if w.Enabled = enabled; enabled {
+		before := w
+		w.Enabled = enabled
+		if w = workflow.Begun(w, before, tx.Today()); enabled {
 			w.Trigger = fromToday(w.Trigger, tx.Today())
 			if err := verify(tx, w, OldDraft{}); err != nil {
 				return err
@@ -122,7 +129,7 @@ func (s service) Remove(ctx context.Context, workflowID string) (kernel.Receipt,
 }
 
 func (s service) Preview(ctx context.Context, workflowID string) (OldRun, error) {
-	return kernel.Query(ctx, s.k, func(r kernel.Reader) (OldRun, error) {
+	return kernel.Query(Quietly(ctx), s.k, func(r kernel.Reader) (OldRun, error) {
 		w, err := kernel.Require(r, kernel.Workflows, workflowID)
 		if err := cmp.Or(err, readable(w)); err != nil {
 			return OldRun{}, err
@@ -138,7 +145,7 @@ func (s service) Preview(ctx context.Context, workflowID string) (OldRun, error)
 			}
 			at.transaction, at.causes = &latest, []string{latest.ID}
 		}
-		run, _, err := trial(r, s.k.Now(), s.k.Today()).prepare(w, at)
+		run, err := rehearse(r, s.k.Now(), s.book, w, at)
 		if err != nil {
 			return OldRun{}, wording(err)
 		}
@@ -204,7 +211,7 @@ func (s service) ran(ctx context.Context, name string, needs kernel.Access, plan
 	var out OldRan
 	receipt, err := s.do(ctx, name, needs, func(tx *kernel.Tx) error {
 		out.Runs = nil
-		e := newEngine(tx)
+		e := newEngine(tx, s.book)
 		if err := plan(tx, e); err != nil {
 			return err
 		}
@@ -264,7 +271,7 @@ func (s service) Follow(ctx context.Context, change Change) (OldRan, error) {
 			}
 			return nil
 		case workflow.TriggerBudgetExceeded, workflow.TriggerGoalReached:
-			return e.happenAbout(flows, change.Event, nil)
+			return e.happenAbout(flows, change.Event, nil, time.Time{})
 		default:
 			return fmt.Errorf("%w: nothing outside the kernel can cause %q", kernel.ErrInternal, change.Event)
 		}

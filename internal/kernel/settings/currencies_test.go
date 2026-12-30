@@ -69,12 +69,13 @@ func TestCurrencies(t *testing.T) {
 	}
 }
 
+// A comma can stand before the decimals. "1,234" can be two rates, a thousandfold apart, and is refused.
 func TestARateIsReadAsTyped(t *testing.T) {
 	_, api, _ := household(t)
 	for text, want := range map[string]string{
-		"1.08": "1.08", "1,08": "1.08", " 1 234 .5": "1234.5", "1\u00a0000": "1000", ".5": "0.5", "2.": "2", "0.000000000001": "0.000000000001",
+		"1.08": "1.08", "1,08": "1.08", "1,1234": "1.1234", "0,125": "0.125", "1.234,5": "1234.5", "1,234": "", "1.2,3": "", " 1,234.5 ": "1234.5", " 1 234.5 ": "", " 1 234 .5": "", "1,2 34": "", "1\u00a0000": "", ".5": "0.5", "2.": "2", "0.000000000001": "0.000000000001",
 		"123456789012": "123456789012",
-		"":             "", ".": "", "0": "", "0,00": "", "-1": "", "+1": "", "1.2.3": "", "1,234.5": "", "1e5": "", "127/108": "", "1.08 USD": "", "١": "",
+		"":             "", ".": "", "0": "", "0,00": "", "-1": "", "+1": "", "1.2.3": "", "1e5": "", "127/108": "", "1.08 USD": "", "١": "",
 		"1234567890123": "", "0.0000000000001": "", "NaN": "",
 	} {
 		effect, err := api.PreviewRate(t.Context(), settings.RateDraft{Code: "GBP", Worth: text, Day: today})
@@ -115,8 +116,28 @@ func TestRateProblems(t *testing.T) {
 	expect(t, "the main currency on no day", err, "code: "+settings.ProblemCurrency, "day: "+settings.ProblemDay)
 	_, err = api.SaveProposals(t.Context(), []settings.Proposal{{Code: "USD", Base: "USD"}})
 	expect(t, "a proposal that says nothing", err, "code: "+settings.ProblemCurrency, "worth: "+settings.ProblemRate, "day: "+settings.ProblemDay)
+	_, err = api.SaveProposals(t.Context(), []settings.Proposal{{Code: "QQQ", Worth: rateFrom(t, 1), Base: "USD", Day: today}})
+	expect(t, "a proposal for a currency that there is not", err, "code: "+settings.ProblemCurrency)
+	_, err = api.SaveProposals(t.Context(), []settings.Proposal{{Code: "EUR", Worth: rateFrom(t, 1_000_000_000_000_000), Base: "USD", Day: today}})
+	expect(t, "a proposal that cannot be right", err, "worth: "+settings.ProblemRate)
 	if rate := rateOf(t, api, "EUR"); rate.Worth.String() != "1.08" {
 		t.Error("a refused rate replaced the old one")
+	}
+}
+
+func TestPreviewAndSetRateRejectMistypedYearOnDayField(t *testing.T) {
+	_, api, _ := household(t)
+	for _, badDay := range []time.Time{
+		time.Date(1, 1, 2, 0, 0, 0, 0, time.UTC),
+		time.Date(1899, 12, 31, 0, 0, 0, 0, time.UTC),
+	} {
+		draft := settings.RateDraft{Code: "EUR", Worth: "1.10", Day: badDay}
+		_, err := api.PreviewRate(t.Context(), draft)
+		expect(t, "PreviewRate "+badDay.Format(time.DateOnly), err, "day: "+kernel.ProblemDay)
+		_, err = api.SetRate(t.Context(), settings.RateEdit{RateDraft: draft})
+		expect(t, "SetRate "+badDay.Format(time.DateOnly), err, "day: "+kernel.ProblemDay)
+		_, err = api.SaveProposals(t.Context(), []settings.Proposal{{Code: "EUR", Worth: parse(t, "1.10"), Base: "USD", Day: badDay}})
+		expect(t, "SaveProposals "+badDay.Format(time.DateOnly), err, "day: "+kernel.ProblemDay)
 	}
 }
 
@@ -458,4 +479,13 @@ func TestLookUpRespectsMonthlyLimitAndRecordsUnknown(t *testing.T) {
 		t.Fatalf("LookUp sent request despite limit: %q", h.question)
 	}
 	_ = f
+}
+
+func rateFrom(t *testing.T, worth int64) money.Rate {
+	t.Helper()
+	rate, err := money.NewRate(worth, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rate
 }

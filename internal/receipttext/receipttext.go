@@ -39,7 +39,7 @@ var (
 )
 
 // Read reads the text of a receipt whose amounts have so many decimals. ok is false when no line has
-// an amount. What comes after the total is how it was paid, and is no part of it.
+// an amount, or one has more than there can be. What comes after the total is how it was paid, and is no part of it.
 func Read(text string, decimals int) (r Receipt, ok bool) {
 	var sum int64
 	for _, line := range strings.Split(text, "\n") {
@@ -49,6 +49,8 @@ func Read(text string, decimals int) (r Receipt, ok bool) {
 		}
 		name, amount, has := split(line, decimals)
 		switch {
+		case has && (money.Money{Amount: amount}).ExceedsMax():
+			return Receipt{}, false
 		case !has:
 			if r.Shop == "" && strings.ContainsFunc(line, isLetter) && !days.MatchString(line) {
 				r.Shop = line
@@ -62,7 +64,7 @@ func Read(text string, decimals int) (r Receipt, ok bool) {
 		case between.MatchString(name):
 		default:
 			next, err := money.Add(sum, amount)
-			if err != nil {
+			if err != nil || (money.Money{Amount: next}).ExceedsMax() {
 				return Receipt{}, false
 			}
 			sum = next

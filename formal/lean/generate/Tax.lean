@@ -41,12 +41,9 @@ def estimates : List String :=
     formatEstimate net days passed num last percent k sent known
   edge ++ random
 
-def isLeapYear (y : Nat) : Bool :=
-  (y % 4 == 0 && y % 100 != 0) || y % 400 == 0
-
 def daysInMonth (y m : Nat) : Nat :=
   match m with
-  | 2 => if isLeapYear y then 29 else 28
+  | 2 => Tax.lastOfFebruary y
   | 4 | 6 | 9 | 11 => 30
   | _ => 31
 
@@ -70,6 +67,11 @@ def holdingPeriod : List String :=
     (⟨2023, 2, 28⟩, ⟨2024, 2, 29⟩),
     (⟨2023, 2, 28⟩, ⟨2024, 3, 1⟩),
     (⟨2024, 2, 28⟩, ⟨2025, 2, 28⟩),
+    (⟨1999, 2, 28⟩, ⟨2000, 2, 29⟩),
+    (⟨1999, 2, 28⟩, ⟨2000, 3, 1⟩),
+    (⟨2099, 2, 28⟩, ⟨2100, 2, 28⟩),
+    (⟨2099, 2, 28⟩, ⟨2100, 3, 1⟩),
+    (⟨2022, 2, 28⟩, ⟨2023, 3, 1⟩),
     (⟨2024, 2, 28⟩, ⟨2025, 3, 1⟩),
     (⟨2023, 12, 31⟩, ⟨2024, 12, 31⟩),
     (⟨2023, 12, 31⟩, ⟨2025, 1, 1⟩),
@@ -92,10 +94,11 @@ def holdingPeriod : List String :=
   (edge ++ random).map fun (bought, sold) =>
     s!"{bought.year}\t{bought.month}\t{bought.day}\t{sold.year}\t{sold.month}\t{sold.day}\t{bit (Tax.heldLong bought sold)}"
 
-/-- net, isUSD (0/1); ok (0/1), deductible, carryforward -/
+/-- net, isUSD (0/1), separate (0/1); ok (0/1), deductible, carryforward -/
 def lossCap : List String :=
   let edge : List (Int × Bool) := [
-    (0, true), (1, true), (-1, true), (-299999, true), (-300000, true), (-300001, true),
+    (0, true), (1, true), (-1, true), (-149999, true), (-150000, true), (-150001, true),
+    (-299999, true), (-300000, true), (-300001, true),
     (-500000, true), (-1000000, true), (-(2 ^ 63), true), (2 ^ 63 - 1, true),
     (0, false), (1, false), (-1, false), (-300000, false), (-300001, false), (-1000000, false)
   ]
@@ -104,10 +107,36 @@ def lossCap : List String :=
     let net : Int := if s % 5 = 0 then mag else -mag
     let isUSD := s % 7 != 0
     (net, isUSD)
-  (edge ++ random).map fun (net, isUSD) =>
-    s!"{net}\t{bit isUSD}\t{bit (Tax.hasDeductibleLoss net isUSD)}\t{Tax.deductibleLoss net isUSD}\t{Tax.carryforwardLoss net isUSD}"
+  [false, true].flatMap fun separate => (edge ++ random).map fun (net, isUSD) =>
+    s!"{net}\t{bit isUSD}\t{bit separate}\t{bit (Tax.hasDeductibleLoss net isUSD)}\t{Tax.deductibleLoss net isUSD separate}\t{Tax.carryforwardLoss net isUSD separate}"
+
+/-- shortBefore, longBefore, then for each of three years short, long, separate (0/1), now, shortLater, longLater.
+Each year begins with what the one before it left over. -/
+def lossYears : List String :=
+  let edge : List (Nat × Nat × List (Int × Int × Bool)) := [
+    (0, 0, [(-1000000, 0, false), (-100000, 0, false), (0, 0, false)]),
+    (0, 0, [(0, -1000000, false), (0, 0, false), (0, 400000, false)]),
+    (0, 0, [(-200000, -500000, false), (0, 0, true), (0, 0, false)]),
+    (0, 0, [(100000, -500000, false), (-1, 1, false), (0, 0, false)]),
+    (0, 0, [(-500000, 100000, false), (100000, 0, false), (0, 0, false)]),
+    (300000, 1, [(0, 0, false), (0, 0, false), (0, 0, false)]),
+    (150000, 150001, [(0, 0, true), (0, 0, true), (0, 0, true)])
+  ]
+  let random := (randoms 67 400).map fun s =>
+    let amount (k size : Nat) : Int := (if (draw (next (s + k)) 8) % 3 = 0 then 1 else -1) * (draw (next (s + k + 1)) size : Nat)
+    let year (k : Nat) : Int × Int × Bool :=
+      if s % 4 = k then (0, 0, false) else (amount (10 * k + 1) 21, amount (10 * k + 3) 21, draw (next (s + 10 * k + 5)) 8 % 4 = 0)
+    (0, 0, [year 1, year 2, year 3])
+  (edge ++ random).map fun (short, long, years) =>
+    let step (state : Nat × Nat × String) (year : Int × Int × Bool) :=
+      let (short, long, text) := state
+      let (s, l, separate) := year
+      let out := Tax.settle (s - short) (l - long) (Tax.lossLimit separate)
+      (out.shortLater, out.longLater, text ++ s!"\t{s}\t{l}\t{bit separate}\t{out.now}\t{out.shortLater}\t{out.longLater}")
+    (years.foldl step (short, long, s!"{short}\t{long}")).2.2
 
 def main (args : List String) : IO Unit := do
   write args "tax.tsv" estimates
   write args "holding-period.tsv" holdingPeriod
   write args "loss-cap.tsv" lossCap
+  write args "loss-years.tsv" lossYears

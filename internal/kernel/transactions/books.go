@@ -30,8 +30,9 @@ type books struct {
 	today time.Time // as transactions store a day
 	rates currency.Rates
 
-	all  []domain.Transaction
-	byID map[string]int
+	all       []domain.Transaction // by id, loaded lazily by txns
+	allLoaded bool
+	empty     bool
 
 	accounts   []domain.Account // by name
 	account    map[string]domain.Account
@@ -41,37 +42,57 @@ type books struct {
 	member     map[string]domain.Member
 	links      []domain.TxnLink
 
-	counter counted.Counter
-	sides   *transferpair.Sides
-	names   *payeealias.Resolver
-	pairs   *transferpair.Unlinked // see unlinked
+	counter    counted.Counter
+	hasCounter bool
+	other      map[string]string // see otherSide
+	sides      *transferpair.Sides
+	aliases    []domain.PayeeAlias
+	names      *payeealias.Resolver
+	pairs      *transferpair.Unlinked // see unlinked
 
 	filer   *ruleapply.Filer
-	habits  *kernelread.Habits
-	paid    map[habit][]paidItem
+	habits  *kernelread.HabitBook
+	paid    *paidBook
+	shops   shopLookup
 	asides  reviewqueue.Resolutions
 	answers *smartAnswers
 	// twiceCount is the number of likely duplicate groups, and double has the ids of everything in them.
 	twiceCount int
 	double     map[string]bool
 
-	// shown keeps the names that were worked out, by what the transaction says.
-	shown map[string]string
+	// shown keeps the names that were worked out, by what the transaction says, and lower the same without
+	// regard to case.
+	shown map[written]string
+	lower map[string]string
 	// entries keeps what was counted.
 	entries map[string]counted.Entry
 	// stamps keeps prefetched transaction stamps for the current query.
 	stamps map[string]kernel.Stamp
+	// owners caches the resolved owner member-id set per account for forOthers.
+	owners map[string]map[string]bool
+	// icons caches resolved category glyph names per category id for iconOf.
+	icons map[string]string
+	// hasCat caches the category-existence predicate so Waiting does not allocate a closure per row.
+	hasCat func(string) bool
 }
 
 func readBooks(r kernel.Reader, now time.Time) (*books, error) {
-	b := &books{r: r, now: now, today: dateutil.CalendarDayUTC(now), shown: map[string]string{}, entries: map[string]counted.Entry{}}
+	b := &books{r: r, now: now, today: dateutil.CalendarDayUTC(now), entries: map[string]counted.Entry{}}
 	household, err := kernel.Settings(r)
 	if err != nil {
 		return nil, err
 	}
 	b.rates = kernelread.Rates(household)
-	if b.all, err = kernel.List(r, kernel.Transactions); err != nil {
+	hasAny, err := kernel.HasAny(r, kernel.Transactions)
+	if err != nil {
 		return nil, err
+	}
+	b.empty = !hasAny
+	if _, command := r.(*kernel.Tx); command {
+		// A command decides by what was there when it began, not by what it has changed since.
+		if _, err := b.txns(); err != nil {
+			return nil, err
+		}
 	}
 	if b.accounts, err = kernel.List(r, kernel.Accounts); err != nil {
 		return nil, err
@@ -89,37 +110,151 @@ func readBooks(r kernel.Reader, now time.Time) (*books, error) {
 	if err != nil {
 		return nil, err
 	}
+	b.aliases = aliases
 	b.names = payeealias.NewResolver(aliases)
 	b.accounts = byName(b.accounts, func(a domain.Account) (string, string) { return a.Name, a.ID })
 	b.members = byName(b.members, func(m domain.Member) (string, string) { return m.Name, m.ID })
-	b.byID = make(map[string]int, len(b.all))
-	for i := range b.all {
-		b.byID[b.all[i].ID] = i
-	}
 	b.account = index(b.accounts, func(a domain.Account) string { return a.ID })
 	b.category = index(b.categories, func(c domain.Category) string { return c.ID })
+	b.hasCat = func(id string) bool { _, ok := b.category[id]; return ok }
 	b.member = index(b.members, func(m domain.Member) string { return m.ID })
-	b.counter, err = kernel.Cached(r, "transactions.counter", "", counterDeps, cloneCounter, func() (counted.Counter, error) {
-		return counted.New(b.all, b.links, b.rates), nil
-	})
-	if err != nil {
-		return nil, err
-	}
 	return b, nil
 }
 
-// transferSides builds the transfer-pair index on first use so queries like Calendar skip it.
-func (b *books) transferSides() transferpair.Sides {
-	if b.sides == nil {
-		s, err := kernel.Cached(b.r, "transactions.sides", "", sidesDeps, cloneSides, func() (transferpair.Sides, error) {
-			return transferpair.NewSides(b.all, b.rates, b.accounts...), nil
+// txns loads all transactions on demand for callers that need the full slice.
+func (b *books) txns() ([]domain.Transaction, error) {
+	if !b.allLoaded {
+		all, err := kernel.List(b.r, kernel.Transactions)
+		if err != nil {
+			return nil, err
+		}
+		b.all, b.allLoaded = all, true
+	}
+	return b.all, nil
+}
+
+// touchPayeeAliases records a read of PayeeAliases on b.r inside watched kernel.Cached builds
+// while reusing the already-warm payee resolver and memoization maps on b.
+func (b *books) touchPayeeAliases() error {
+	if b.names != nil {
+		_, err := kernel.HasAny(b.r, kernel.PayeeAliases)
+		return err
+	}
+	aliases, err := kernel.List(b.r, kernel.PayeeAliases)
+	if err != nil {
+		return err
+	}
+	b.aliases = aliases
+	b.names = payeealias.NewResolver(aliases)
+	return nil
+}
+
+// eachTxn visits every transaction in id order without copying them. They are shared: do not change them.
+func (b *books) eachTxn(fn func(*domain.Transaction) error) error {
+	if b.allLoaded {
+		for i := range b.all {
+			if err := fn(&b.all[i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return kernel.EachRef(b.r, kernel.Transactions, fn)
+}
+
+func (b *books) counterOf() (counted.Counter, error) {
+	if !b.hasCounter {
+		c, err := kernel.Cached(b.r, "transactions.counter", b.today.Format(time.DateOnly), counterDeps, cloneCounter, func() (counted.Counter, error) {
+			return kernelread.ReadCounter(b.r, b.today)
 		})
 		if err != nil {
-			s = transferpair.NewSides(b.all, b.rates, b.accounts...)
+			return counted.Counter{}, err
 		}
-		b.sides = &s
+		b.counter, b.hasCounter = c, true
 	}
-	return *b.sides
+	return b.counter, nil
+}
+
+// otherSideID returns the id of the linked other side of a transfer, or false.
+func (b *books) otherSideID(id string) (string, bool, error) {
+	if b.other == nil {
+		found, err := kernel.Cached(b.r, "transactions.sides", "", sidesDeps, maps.Clone[map[string]string], func() (map[string]string, error) {
+			return linkedSidesFrom(b.r)
+		})
+		if err != nil {
+			return "", false, err
+		}
+		if found == nil {
+			found = map[string]string{}
+		}
+		b.other = found
+	}
+	other, ok := b.other[id]
+	return other, ok, nil
+}
+
+// otherSide returns the linked other side of a transfer, or false. Which sides belong together is kept as
+// ids, so that nothing but those is copied for each query.
+func (b *books) otherSide(id string) (domain.Transaction, bool, error) {
+	other, ok, err := b.otherSideID(id)
+	if err != nil || !ok {
+		return domain.Transaction{}, false, err
+	}
+	return b.txnByID(other)
+}
+
+func (b *books) transferSides() (transferpair.Sides, error) {
+	if b.sides != nil {
+		return *b.sides, nil
+	}
+	all, err := b.txns()
+	if err != nil {
+		return transferpair.Sides{}, err
+	}
+	sides := transferpair.NewSides(all, b.rates, b.accounts...)
+	b.sides = &sides
+	return sides, nil
+}
+
+// linkedSidesFrom says for each side of a transfer which one is the other, reading every
+// dependency directly from r so watched cache builds observe all tables they rely on.
+func linkedSidesFrom(r kernel.Reader) (map[string]string, error) {
+	var moves []*domain.Transaction
+	if err := kernel.EachRef(r, kernel.Transactions, func(t *domain.Transaction) error {
+		if t.IsTransfer() {
+			moves = append(moves, t)
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	accounts, err := kernel.List(r, kernel.Accounts)
+	if err != nil {
+		return nil, err
+	}
+	settings, err := kernel.Settings(r)
+	if err != nil {
+		return nil, err
+	}
+	transfers := copied(moves)
+	sides := transferpair.NewSides(transfers, kernelread.Rates(settings), accounts...)
+	out := make(map[string]string, len(transfers))
+	for i := range transfers {
+		if other, ok := sides.Of(transfers[i].ID); ok {
+			out[transfers[i].ID] = other.ID
+		}
+	}
+	return out, nil
+}
+
+// copied returns the records that a walk picked out, in one list of their size: a payment is about a
+// kilobyte, and a list of them that grows copies all of them again and again.
+func copied(picked []*domain.Transaction) []domain.Transaction {
+	out := make([]domain.Transaction, len(picked))
+	for i, t := range picked {
+		out[i] = *t
+	}
+	return out
 }
 
 // summer mirrors kernel.Summer using the rates already loaded on books, avoiding repeated
@@ -139,7 +274,7 @@ func (s *summer) add(amount money.Money) error {
 		return nil
 	}
 	converted, err := s.rates.Convert(amount, s.rates.Base)
-	if missingRate(err) {
+	if currency.NoRate(err) {
 		if s.missing == nil {
 			s.missing = map[string]bool{}
 		}
@@ -160,12 +295,17 @@ func (s *summer) total() kernel.Total {
 	return kernel.Total{Amount: s.sum, Missing: slices.Sorted(maps.Keys(s.missing))}
 }
 
-func (b *books) txnByID(id string) (domain.Transaction, bool) {
-	i, ok := b.byID[id]
-	if !ok {
-		return domain.Transaction{}, false
+// txnByID returns a transaction, or false when there is none. An error means that it could not be read,
+// which is not the same as gone.
+func (b *books) txnByID(id string) (domain.Transaction, bool, error) {
+	if b.allLoaded {
+		i, ok := slices.BinarySearchFunc(b.all, id, func(t domain.Transaction, id string) int { return strings.Compare(t.ID, id) })
+		if !ok {
+			return domain.Transaction{}, false, nil
+		}
+		return b.all[i], true, nil
 	}
-	return b.all[i], true
+	return kernel.Get(b.r, kernel.Transactions, id)
 }
 
 func index[T any](values []T, id func(T) string) map[string]T {
@@ -187,24 +327,56 @@ func byName[T any](values []T, key func(T) (name, id string)) []T {
 	return out
 }
 
+// written is what a transaction says about its payee, and whether a person wrote it.
+type written struct {
+	text   string
+	byHand bool
+}
+
 // payee returns who was paid or paid, as the household names it. Bank files have no payee of their
 // own, only a text.
-func (b *books) payee(t domain.Transaction) string {
-	raw := cmp.Or(strings.TrimSpace(t.Payee), strings.TrimSpace(t.Desc))
-	if t.Source == domain.TxnSourceManual && strings.TrimSpace(t.Payee) != "" && !b.names.HasLearned(raw) &&
-		raw != strings.ToUpper(raw) && raw != strings.ToLower(raw) {
-		return raw
-	}
+func (b *books) payee(t domain.Transaction) string { return b.payeeOf(&t) }
+
+// payeeOf is payee without a copy of the transaction.
+func (b *books) payeeOf(t *domain.Transaction) string {
+	payee := strings.TrimSpace(t.Payee)
+	raw := written{cmp.Or(payee, strings.TrimSpace(t.Desc)), t.Source == domain.TxnSourceManual && payee != ""}
 	name, ok := b.shown[raw]
 	if !ok {
-		name = b.names.Resolve(raw)
+		name = b.nameOf(raw)
+		if b.shown == nil {
+			b.shown = make(map[written]string)
+		}
 		b.shown[raw] = name
 	}
 	return name
 }
 
+// nameOf works out what a payee is called. What a person wrote in capitals and small letters stays as it
+// is, unless the household has a name for it.
+func (b *books) nameOf(raw written) string {
+	if raw.byHand && !b.names.HasLearned(raw.text) && raw.text != strings.ToUpper(raw.text) && raw.text != strings.ToLower(raw.text) {
+		return raw.text
+	}
+	return b.names.Resolve(raw.text)
+}
+
 // shop is what tells payees apart: their name without regard to case.
-func (b *books) shop(t domain.Transaction) string { return strings.ToLower(b.payee(t)) }
+func (b *books) shop(t domain.Transaction) string { return b.shopOf(&t) }
+
+// shopOf is shop without a copy of the transaction.
+func (b *books) shopOf(t *domain.Transaction) string {
+	name := b.payeeOf(t)
+	shop, ok := b.lower[name]
+	if !ok {
+		shop = strings.ToLower(name)
+		if b.lower == nil {
+			b.lower = make(map[string]string)
+		}
+		b.lower[name] = shop
+	}
+	return shop
+}
 
 // bankText returns what the bank wrote, when it says something else than the payee.
 func (b *books) bankText(t domain.Transaction) string {
@@ -220,7 +392,11 @@ func (b *books) count(t domain.Transaction) (counted.Entry, error) {
 	if entry, ok := b.entries[t.ID]; ok {
 		return entry, nil
 	}
-	entry, err := b.counter.Count(t)
+	counter, err := b.counterOf()
+	if err != nil {
+		return counted.Entry{}, err
+	}
+	entry, err := counter.Count(t)
 	if err != nil {
 		return counted.Entry{}, err
 	}
@@ -246,7 +422,7 @@ func (b *books) later(t domain.Transaction) bool {
 
 func flowOf(t domain.Transaction) Flow {
 	switch {
-	case t.IsBalanceCheckpoint():
+	case t.OnlyCorrects():
 		return Correction
 	case t.IsTransfer():
 		return Moved

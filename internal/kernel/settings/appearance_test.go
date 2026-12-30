@@ -56,7 +56,8 @@ func TestTheGreenOfAnEarlierVersion(t *testing.T) {
 	for _, colour := range []string{"#2e8b57", "#3f7fc4", "", "#2e8b57", ""} {
 		choose(colour)
 	}
-	choose("#3f7fc4")
+	// A look that an earlier version wrote is read with the preferences, where its accent counted.
+	f.Store.Write(t, "settingskv", "cashflux:look", `{"accent":"#3f7fc4"}`)
 	f.Store.Write(t, "settingskv", "cashflux:prefs", `{"accent":"#2e8b57"}`)
 	if got := accent(); got != "" {
 		t.Errorf("the earlier version went back to its standard, and this is %q", got)
@@ -64,6 +65,35 @@ func TestTheGreenOfAnEarlierVersion(t *testing.T) {
 	f.Store.Write(t, "settingskv", "cashflux:prefs", `{"accent":"#c45a86"}`)
 	if got := accent(); got != "#c45a86" {
 		t.Errorf("the earlier version chose another colour, and this is %q", got)
+	}
+}
+
+// The whole look is one stored value, so whatever brings that back brings back everything: the history, a file,
+// a copy, another device.
+func TestTheLookIsOneValue(t *testing.T) {
+	f, api, _ := household(t)
+	f.Store.Write(t, "settingskv", "cashflux:prefs", `{"accent":"#c45a86","scale":150,"compact":true,"motion":"off","later":1}`)
+	f.Store.Write(t, "settingskv", "cashflux:look", `{"theme":"carbon","corners":"square"}`)
+	was := settings.Look{Theme: "carbon", Accent: "#c45a86", Scale: 150, Compact: true, Still: true, Corners: settings.CornersSquare}
+	if got := must(t, api.Appearance).Look; got != was {
+		t.Fatalf("a look of an earlier version is read as %+v", got)
+	}
+	before := records(f)
+	want := settings.Look{Accent: "#2e8b57", Scale: 110, Corners: settings.CornersRound, Typeface: settings.TypefaceSerif, Own: ownColours()}
+	if _, err := api.SetLook(t.Context(), want); err != nil {
+		t.Fatal(err)
+	}
+	after := records(f)
+	if before["settingskv"]["cashflux:prefs"] != after["settingskv"]["cashflux:prefs"] {
+		t.Error("a part of the look is in the preferences")
+	}
+	f.Store.Write(t, "settingskv", "cashflux:prefs", `{"accent":"#1f8a94","scale":90}`)
+	got := must(t, api.Appearance).Look
+	if got.Own == nil || got.Own.Light.Page != "#ffffff" {
+		t.Errorf("got %+v", got.Own)
+	}
+	if got.Own, want.Own = nil, nil; got != want {
+		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
 
@@ -156,7 +186,9 @@ func TestTheThemeOfAnEarlierVersion(t *testing.T) {
 	if look.Own == nil || look.Own.Dark.Text != "#ffffff" || look.Own.Light.Page != "#e6ede4" || look.Corners != settings.CornersRound {
 		t.Errorf("got %+v", look)
 	}
-	write(func(was *theme.Theme) { was.BgBase = "#ffffff" })
+	write(func(was *theme.Theme) {
+		was.BgBase, was.BgCard, was.Text, was.TextDim, was.Up, was.Down = "#ffffff", "#f6f9f3", "#16261f", "#45584e", "#1c6640", "#b3261e"
+	})
 	look = must(t, api.Appearance).Look
 	if look.Own == nil || look.Own.Light.Page != "#ffffff" || look.Own.Dark.Page != "#18231e" {
 		t.Errorf("got %+v", look)
@@ -190,5 +222,41 @@ func TestPagesOfTheMenu(t *testing.T) {
 	for _, id := range []string{"settings", "dashboard", "nope"} {
 		_, err := api.SetPageHidden(t.Context(), id, true)
 		expect(t, id, err, "pageID: "+settings.ProblemPage)
+	}
+}
+
+func TestHostileLookFileRejectedAndDamagedLookClamped(t *testing.T) {
+	f, api, _ := household(t)
+	none := func(string) string { return "" }
+	for name, raw := range map[string]string{
+		"huge scale":      `{"scale":999999}`,
+		"tiny scale":      `{"scale":1}`,
+		"scale below 90":  `{"scale":89}`,
+		"scale above 200": `{"scale":201}`,
+		"black on black":  `{"scale":100,"own":{"light":{"page":"#000000","panel":"#000000","text":"#000000","quiet":"#000000","moneyIn":"#000000","wrong":"#000000"},"dark":{"page":"#000000","panel":"#000000","text":"#000000","quiet":"#000000","moneyIn":"#000000","wrong":"#000000"}}}`,
+		"white on white":  `{"scale":100,"own":{"light":{"page":"#ffffff","panel":"#ffffff","text":"#ffffff","quiet":"#ffffff","moneyIn":"#ffffff","wrong":"#ffffff"},"dark":{"page":"#000000","panel":"#111111","text":"#ffffff","quiet":"#bbbbbb","moneyIn":"#90ee90","wrong":"#ffa0a0"}}}`,
+		"faint accent":    `{"scale":100,"accent":"#ffff00"}`,
+		"bad accent":      `{"scale":100,"accent":"not-a-color"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := settings.LookFromFile(raw, "", none); err == nil {
+				t.Errorf("LookFromFile(%s) succeeded, want error", raw)
+			}
+		})
+	}
+
+	// Damaged cashflux:look already stored in the dataset must never return out-of-range scale or unreadable own palette.
+	f.Store.Write(t, "settingskv", "cashflux:look", `{"scale":999999,"own":{"light":{"page":"#ffffff","panel":"#ffffff","text":"#ffffff","quiet":"#ffffff","moneyIn":"#ffffff","wrong":"#ffffff"},"dark":{"page":"#000000","panel":"#000000","text":"#000000","quiet":"#000000","moneyIn":"#000000","wrong":"#000000"}}}`)
+	got := must(t, api.Appearance).Look
+	if got.Scale != 100 {
+		t.Errorf("damaged scale = %d, want 100", got.Scale)
+	}
+	if got.Own != nil {
+		t.Errorf("damaged unreadable own palette kept: %+v", got.Own)
+	}
+	f.Store.Write(t, "settingskv", "cashflux:look", `{"scale":-5,"accent":"not-a-color"}`)
+	got = must(t, api.Appearance).Look
+	if got.Scale != 100 || got.Accent != "" {
+		t.Errorf("damaged negative scale/accent = %+v, want scale 100 and empty accent", got)
 	}
 }

@@ -11,6 +11,7 @@ package dues
 import (
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -35,8 +36,13 @@ const (
 	// biller collects it, it is the payment of a debt and the records do not say that one is missing, or
 	// it is from before the first due date that somebody is asked about.
 	Unconfirmed State = "unconfirmed"
+	// Nothing has nothing to pay: the debt that it pays is paid off, or is by then with what is due before.
+	Nothing State = "nothing"
 	// Entered is no due date but a transaction that is already entered for a later day.
 	Entered State = "entered"
+	// Planned is no due date either, but one side of a transfer that the app makes by itself on that day. Only the
+	// course of an account and what is free in it have those.
+	Planned State = "planned"
 )
 
 // Due is one due date of an item or of the minimum payment of a debt, or a transaction that is
@@ -84,6 +90,9 @@ func (d Due) Named() time.Time {
 	return d.MovedFrom
 }
 
+// Whose returns the account that says whose it is, empty for what is the household's: see bills.Whose.
+func (d Due) Whose() string { return bills.Whose(d.AccountID, d.DebtID) }
+
 // Short is an account that is expected to run out.
 type Short struct {
 	AccountID, Account string
@@ -102,7 +111,10 @@ type Forecast struct {
 	// Start is the household's cash and savings, and Overdrawn what accounts of that kind are below
 	// zero. All four are above zero. What is missing in them is left out of the forecast.
 	Start, Overdrawn, In, Out kernel.Total
-	End                       money.Money
+	// Known is false when nothing can be said about the cash (see Book.CashKnown). Then the amounts are
+	// no answer to anything, and Start and Overdrawn name the currencies without an exchange rate.
+	Known bool
+	End   money.Money
 	// Events are what is counted, by day. What is overdue is counted today, once for each item.
 	Events []Due
 	// OutsideCash are the dues that move other accounts, such as cards, and are not counted.

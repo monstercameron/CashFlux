@@ -3,23 +3,13 @@
 package documents
 
 import (
-	"maps"
-
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // Copy is the wording of the page.
-var Copy = together(listCopy, addCopy, reviewCopy, lineCopy)
-
-// together puts the wording of the parts of the page into one catalogue.
-func together(parts ...i18n.Catalog) i18n.Catalog {
-	out := i18n.Catalog{Messages: map[string]string{}, Plurals: map[string]i18n.PluralForms{}}
-	for _, part := range parts {
-		maps.Copy(out.Messages, part.Messages)
-		maps.Copy(out.Plurals, part.Plurals)
-	}
-	return out
-}
+var Copy = design.JoinCopy(listCopy, addCopy, reviewCopy, lineCopy)
 
 // listCopy is about the imports, one after the other.
 var listCopy = i18n.Catalog{
@@ -45,6 +35,7 @@ var listCopy = i18n.Catalog{
 		"web.documents.need.gap":     "The balance of {account} changed by {amount} between {from} and {to}, and no file covers those days.",
 		"web.documents.need.receipt": "The payment for {shop}, {amount}, has not come in yet.",
 		"web.documents.do.look":      "Look",
+		"web.documents.do.look.of":   "Look at {name}",
 
 		"web.documents.do.discard":     "Throw away",
 		"web.documents.do.takeBack":    "Take back",
@@ -84,6 +75,7 @@ var listCopy = i18n.Catalog{
 		"web.documents.did.takeBack":    "Import taken back",
 		"web.documents.did.discard":     "Import thrown away",
 		"web.documents.check":           "Statement",
+		"web.documents.leftOut":         "Not read from this file",
 		"web.documents.check.none":      "This file states no balance to compare with.",
 		"web.documents.check.needEnd":   "Enter the ending balance to compare with.",
 		"web.documents.check.needStart": "Enter the starting balance to compare with.",

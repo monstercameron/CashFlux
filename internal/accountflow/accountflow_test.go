@@ -147,3 +147,29 @@ func TestPolyline(t *testing.T) {
 		t.Error("single-point Polyline should be empty")
 	}
 }
+
+// Money that is in none of the figures is named beside them: transfers by what they brought and took, and entries
+// that are left out of reports by their number. Corrections of the balance are named by what they come to.
+func TestFlowNamesWhatItLeavesOut(t *testing.T) {
+	day := time.Date(2026, 3, 5, 0, 0, 0, 0, time.UTC)
+	account := domain.Account{ID: "a", Currency: "USD"}
+	entry := func(minor int64, change func(*domain.Transaction)) domain.Transaction {
+		out := domain.Transaction{AccountID: "a", Date: day, Amount: money.New(minor, "USD")}
+		change(&out)
+		return out
+	}
+	moved := func(t *domain.Transaction) { t.TransferAccountID = "b" }
+	hidden := func(t *domain.Transaction) { t.ExcludeFromReports = true }
+	corrected := func(t *domain.Transaction) { t.ExcludeFromReports, t.BalanceCheckpointAt = true, day }
+	got, err := PeriodFlowChecked(account, []domain.Transaction{
+		entry(24300, moved), entry(700, moved), entry(-10000, moved), entry(-500, hidden), entry(900, corrected), entry(-1100, corrected), entry(-1200, func(*domain.Transaction) {}),
+	}, day, day.AddDate(0, 0, 1))
+	usd := func(minor int64) money.Money { return money.New(minor, "USD") }
+	want := Flow{In: usd(0), Out: usd(1200), Net: usd(-1200), Transfer: usd(15000), Brought: usd(25000), Took: usd(10000), LeftOut: 1, Corrected: usd(-200)}
+	if err != nil || got != want {
+		t.Errorf("got %+v, %v; want %+v", got, err, want)
+	}
+	if _, err := PeriodFlowChecked(account, []domain.Transaction{entry(math.MinInt64, moved)}, day, day.AddDate(0, 0, 1)); err == nil {
+		t.Error("the smallest number of all has no opposite")
+	}
+}

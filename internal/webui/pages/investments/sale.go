@@ -41,6 +41,9 @@ func soldFor(ctx context.Context, sale investments.Sale) design.Sentence {
 	if sale.Unclear {
 		return design.Say("web.investments.sale.unclear", design.Word("shares", howMany(ctx, sale.Shares, sale.Unit)))
 	}
+	if sale.Wrong {
+		return design.Say("web.investments.sale.wrong", design.Word("name", sale.Name), figure("amount", whole(sale.Received)))
+	}
 	key, gain := "web.investments.sale.noCost", ""
 	if sale.Gain != nil {
 		gain = whole(*sale.Gain)
@@ -102,7 +105,7 @@ func used(ctx context.Context, sale investments.Sale) h.Node {
 func (p *page) takeBack(ctx context.Context, sale investments.Sale) {
 	p.do.Run(design.RunOpts{
 		Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.TakeBack(ctx, sale.ID) },
-		Done: kit.Msg("web.investments.sale.undone", i18n.Str("shares", howMany(ctx, sale.Shares, sale.Unit)), i18n.Str("name", sale.Name)),
+		Done: kit.Msg("web.investments.sale.undone", i18n.Str("shares", howMany(ctx, sale.Shares, sale.Unit)), design.Named("name", sale.Name)),
 		Then: func(kernel.Receipt) { p.open(panel{verb: design.OpenKey, id: sale.HoldingID}) },
 	})
 }

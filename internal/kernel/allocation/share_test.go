@@ -5,12 +5,14 @@ package allocation
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernelread/fixstep"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -172,31 +174,59 @@ func TestAChangedPlanIsNotCarriedOut(t *testing.T) {
 func TestWhatStaysChangesNothing(t *testing.T) {
 	h := household(t, []domain.Account{holds("checking", domain.TypeChecking, usd(50000), earns(1))})
 	p := h.plan(t, Ask{Amount: some(100)})
-	if !p.CanShare || p.Opening.Case != CaseOne || p.Opening.First.Does != Stay {
-		t.Errorf("got %+v", p.Opening)
+	if p.CanShare || p.Opening.Case != CaseOne || p.Opening.First.Does != Stay {
+		t.Errorf("stay-only plan: CanShare=%v opening=%+v, want CanShare=false", p.CanShare, p.Opening)
 	}
-	if receipt := h.share(t, "s", Ask{Amount: some(100)}); receipt.Changed() {
-		t.Errorf("it changed %+v", receipt)
+	_, err := h.Share(t.Context(), Share{ID: "s", Ask: Ask{Amount: some(100)}, Stamp: p.Stamp})
+	refused(t, err, "amount", ProblemNothing)
+
+	// Exact R7-S8-3 household: one checking account with $2,300, Deductibles answered "No", Ask $500.
+	h2 := household(t, []domain.Account{holds("checking", domain.TypeChecking, usd(230000))})
+	do(t, h2.Fixture, func(tx *kernel.Tx) error {
+		return kernel.SetValue(tx, kernel.Values, fixstep.AnswerKey(fixstep.Deductibles), string(fixstep.No))
+	})
+	p2 := h2.plan(t, Ask{Amount: some(50000)})
+	if p2.CanShare || p2.Opening.Case != CaseOne || p2.Opening.First.Does != Stay {
+		t.Errorf("deductibles stay-only: CanShare=%v opening=%+v, want CanShare=false", p2.CanShare, p2.Opening)
+	}
+	_, err = h2.Share(t.Context(), Share{ID: "s2", Ask: Ask{Amount: some(50000)}, Stamp: p2.Stamp})
+	refused(t, err, "amount", ProblemNothing)
+}
+
+// pay moves money from the bank account to the card today.
+func (h home) pay(t *testing.T, id string, amount int64) kernel.Receipt {
+	t.Helper()
+	receipt, err := h.Do(t.Context(), kernel.Command{Name: "test.do", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		return errors.Join(
+			kernel.Create(tx, kernel.Transactions, domain.Transaction{ID: id + "-out", AccountID: "checking", TransferAccountID: "visa", TransferGroupID: id, Amount: usd(-amount), Date: on(3, 18)}),
+			kernel.Create(tx, kernel.Transactions, domain.Transaction{ID: id + "-in", AccountID: "visa", TransferAccountID: "checking", TransferGroupID: id, Amount: usd(amount), Date: on(3, 18)}))
+	}})
+	ok(t, err)
+	return receipt
+}
+
+// A transfer from before is no answer to what is decided after it, also when both are of the same day.
+func TestATransferThatWasThereDoesNotCarryADecisionOut(t *testing.T) {
+	h := household(t, []domain.Account{holds("checking", domain.TypeChecking, usd(50000)), owes("visa", usd(-6000), 20)})
+	h.rule(t, func(*Rules) {})
+	h.pay(t, "earlier", 4000)
+	h.share(t, "s", Ask{Amount: some(2000)})
+	if known := kerneltest.All(t, h.Fixture, kernel.Earmarks)[0].KnownTxnIDs; !slices.Equal(known, []string{"earlier-in"}) {
+		t.Errorf("the decision knows %v", known)
+	}
+	if waiting := h.plan(t, Ask{}).Waiting; len(waiting) != 1 {
+		t.Errorf("%d transfers wait, want the one that was decided", len(waiting))
 	}
 }
 
 func TestATransferThatIsMadeLeavesTheList(t *testing.T) {
 	h, ask := start(t)
 	h.share(t, "s", ask)
-	pay := func(id string, amount int64) kernel.Receipt {
-		receipt, err := h.Do(t.Context(), kernel.Command{Name: "test.do", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
-			return errors.Join(
-				kernel.Create(tx, kernel.Transactions, domain.Transaction{ID: id + "-out", AccountID: "checking", TransferAccountID: "visa", TransferGroupID: id, Amount: usd(-amount), Date: on(3, 18)}),
-				kernel.Create(tx, kernel.Transactions, domain.Transaction{ID: id + "-in", AccountID: "visa", TransferAccountID: "checking", TransferGroupID: id, Amount: usd(amount), Date: on(3, 18)}))
-		}})
-		ok(t, err)
-		return receipt
-	}
-	left := func() int { return len(kerneltest.All(t, h.Fixture, kernel.Earmarks)) }
-	if pay("half", 1000); left() != 1 {
+	left := func() int { return len(h.plan(t, Ask{}).Waiting) }
+	if h.pay(t, "half", 1000); left() != 1 {
 		t.Error("half of it made it true")
 	}
-	receipt := pay("all", 2000)
+	receipt := h.pay(t, "all", 2000)
 	if left() != 0 {
 		t.Error("it is still on the list")
 	}
@@ -371,9 +401,6 @@ func TestDamagedRecordsStopEverything(t *testing.T) {
 		_, err := h.AddMix(t.Context(), Mix{ID: "m", Name: "M", Weights: Weights{Debt: 1}})
 		return err
 	}
-	book := func(tx *kernel.Tx) error {
-		return kernel.Create(tx, kernel.Transactions, domain.Transaction{ID: "n", AccountID: "visa", TransferAccountID: "checking", Amount: usd(2000), Date: on(3, 18)})
-	}
 	remove := func(tx *kernel.Tx) error { _, err := kernel.Delete(tx, kernel.Accounts, "visa"); return err }
 	cmd := func(plan func(*kernel.Tx) error) func(home) error {
 		return func(h home) error {
@@ -387,9 +414,9 @@ func TestDamagedRecordsStopEverything(t *testing.T) {
 	}{
 		{"accounts", "x", reads}, {"goals", "x", reads}, {"transactions", "x", reads}, {"earmarks", "x", reads}, {"allocprofiles", "x", reads}, {"settings", "app", reads},
 		{"members", "x", map[string]func(home) error{"plan": reads["plan"], "share": share}},
-		{"earmarks", "x", map[string]func(home) error{"share": share, "a transfer": cmd(book), "an account removed": cmd(remove)}},
-		{"settings", "app", map[string]func(home) error{"add": add, "a transfer": cmd(book)}},
-		{"accounts", "x", map[string]func(home) error{"add": add, "a transfer": cmd(book)}},
+		{"earmarks", "x", map[string]func(home) error{"share": share, "an account removed": cmd(remove)}},
+		{"settings", "app", map[string]func(home) error{"add": add}},
+		{"accounts", "x", map[string]func(home) error{"add": add}},
 		{"allocprofiles", "x", map[string]func(home) error{"add": add}},
 	} {
 		for name, run := range tt.run {
@@ -440,5 +467,53 @@ func TestALimitInACurrencyThatIsGone(t *testing.T) {
 	kerneltest.Seed(t, h.Fixture, kernel.Accounts, holds("konto", domain.TypeChecking, money.New(900, "EUR")), holds("glas", domain.TypeChecking, money.New(0, "EUR")))
 	if p := h.plan(t, Ask{}); find(t, p, "account:glas").Most != nil {
 		t.Errorf("the limit is not known: %+v", p.Places)
+	}
+}
+
+// One step is enough: the suggested amount used to be all that is in the account, and pressing it brought
+// up the next warning. What a person chose for a place stays when an amount fits with that.
+func TestTheSuggestedAmountRaisesNoOtherConcern(t *testing.T) {
+	h := household(t, []domain.Account{holds("checking", domain.TypeChecking, usd(500000)), owes("visa", usd(-900000), 20), owes("loan", usd(-900000), 9)})
+	h.rule(t, func(r *Rules) { r.Split = Order })
+	kerneltest.Seed(t, h.Fixture, kernel.Recurring, rentOf(120000))
+	h.set(t, bills.KeepKey, usd(100000))
+	for _, tt := range []struct {
+		name  string
+		ask   Ask
+		kind  ConcernKind
+		use   int64
+		again bool
+	}{
+		{"more than there is", Ask{Amount: some(600000)}, ConcernShort, 280000, false},
+		{"less than is kept would stay", Ask{Amount: some(370000)}, ConcernKeep, 280000, false},
+		{"with a part that fits", Ask{Amount: some(370000), Fixed: map[string]money.Money{"account:loan": usd(70000)}}, ConcernKeep, 280000, false},
+		{"with a part that is too much", Ask{Amount: some(370000), Fixed: map[string]money.Money{"account:loan": usd(300000)}}, ConcernKeep, 280000, true},
+	} {
+		c := h.plan(t, tt.ask).Concern
+		if c == nil || c.Kind != tt.kind || c.Use == nil || *c.Use != usd(tt.use) || c.Anew != tt.again {
+			t.Errorf("%s: %+v", tt.name, c)
+			continue
+		}
+		next := Ask{Amount: c.Use, Fixed: tt.ask.Fixed}
+		if c.Anew {
+			next.Fixed = nil
+		}
+		if better := h.plan(t, next); better.Concern != nil || better.Over != nil {
+			t.Errorf("%s: the suggested %v raises %+v", tt.name, c.Use, better.Concern)
+		}
+	}
+}
+
+// When every amount raises a warning, the one about too little in the account still says how much there is.
+func TestTheSuggestedAmountWhenNoneIsWithoutConcern(t *testing.T) {
+	h := household(t, []domain.Account{holds("checking", domain.TypeChecking, usd(500000)), owes("visa", usd(-900000), 20)})
+	h.rule(t, func(*Rules) {})
+	h.set(t, bills.KeepKey, usd(600000))
+	c := h.plan(t, Ask{Amount: some(500001)}).Concern
+	if c == nil || c.Kind != ConcernShort || c.Use == nil || *c.Use != usd(500000) {
+		t.Fatalf("got %+v", c)
+	}
+	if next := h.plan(t, Ask{Amount: c.Use}).Concern; next == nil || next.Kind != ConcernKeep || next.Use != nil {
+		t.Errorf("then %+v", next)
 	}
 }

@@ -47,7 +47,7 @@ func TestEmptyHouseholdQueries(t *testing.T) {
 		t.Errorf("empty institutions: %+v, %v", inst, err)
 	}
 	for name, err := range map[string]error{
-		"details": func() error { _, err := api.Details(ctx, "missing", 30); return err }(),
+		"details": func() error { _, err := api.Details(ctx, "missing", 1); return err }(),
 		"balance": func() error { _, err := api.Balance(ctx, "missing"); return err }(),
 		"previewBalance": func() error {
 			_, err := api.PreviewBalance(ctx, "missing", accounts.BalanceUpdate{Target: usd(0)})
@@ -74,11 +74,10 @@ func TestEmptyHouseholdMissingCommands(t *testing.T) {
 	s := statement(0, 5)
 	for name, err := range map[string]error{
 		"edit":              dropRec(api.Edit(ctx, accounts.Edit{Draft: accounts.Draft{ID: "missing"}})),
-		"setInstitution":    func() error { _, err := api.SetInstitution(ctx, "missing", "Bank"); return err }(),
 		"setBalance":        dropRec(api.SetBalance(ctx, "missing", accounts.BalanceUpdate{EntryID: "b1", Target: usd(0)})),
 		"setArchived":       dropRec(api.SetArchived(ctx, "missing", true)),
 		"remove":            dropRec(api.Remove(ctx, "missing")),
-		"setMemberDefault":  func() error { _, err := api.SetMemberDefault(ctx, "missing", ""); return err }(),
+		"setMemberDefault":  dropRec(api.SetMemberDefault(ctx, "missing")),
 		"setCleared":        dropRec(api.SetCleared(ctx, "missing", true, "tx1")),
 		"adjustToStatement": dropRec(api.AdjustToStatement(ctx, "missing", accounts.Adjustment{EntryID: "a1", Statement: s})),
 		"finishReconciliation": func() error {
@@ -94,7 +93,7 @@ func TestEmptyHouseholdMissingCommands(t *testing.T) {
 		}(),
 		"addSweepRule":      dropRec(api.AddSweepRule(ctx, accounts.SweepDraft{ID: "s1", FromAccountID: "a", ToAccountID: "b", Keep: usd(0)})),
 		"attachDocument":    dropRec(api.AttachDocument(ctx, pdf("missing", "f1", day(30)), renewal)),
-		"removeDocument":    func() error { _, err := api.RemoveDocument(ctx, "missing", "f1", renewal); return err }(),
+		"removeDocument":    dropRec(api.RemoveDocument(ctx, "missing", "f1", renewal)),
 		"repairDebt":        dropRec(api.RepairDebt(ctx, "missing", accounts.DebtRepair{Copy: "c"})),
 		"editGroup":         dropRec(api.EditGroup(ctx, accounts.GroupEdit{GroupDraft: accounts.GroupDraft{ID: "missing"}})),
 		"removeGroup":       dropRec(api.RemoveGroup(ctx, "missing")),
@@ -162,7 +161,7 @@ func TestViewerQueriesAndMonthlySweep(t *testing.T) {
 	if p := page(t, api, accounts.View{}); p.CanEdit || p.CanTransfer {
 		t.Errorf("viewer Page: %+v", p)
 	}
-	if d, err := api.Details(ctx, "checking", 30); err != nil || d.Form.CanEdit || d.CanMatch || d.CanTransfer {
+	if d, err := api.Details(ctx, "checking", 1); err != nil || d.Form.CanEdit || d.CanMatch || d.CanTransfer {
 		t.Errorf("viewer Details: %+v, %v", d, err)
 	}
 	if ch, err := api.Checks(ctx); err != nil || ch.CanEdit {
@@ -226,13 +225,6 @@ func checkUndoAndCommitError(t *testing.T, f *kerneltest.Fixture, run func() (ke
 func TestMissingCommandUndos(t *testing.T) {
 	ctx := t.Context()
 	cases := map[string]func(*testing.T) (*kerneltest.Fixture, func() (kernel.Receipt, error)){
-		"setInstitution": func(t *testing.T) (*kerneltest.Fixture, func() (kernel.Receipt, error)) {
-			f, api := organised(t)
-			return f, func() (kernel.Receipt, error) {
-				chosen, err := api.SetInstitution(ctx, "checking", "Bank")
-				return chosen.Receipt, err
-			}
-		},
 		"setBalance": func(t *testing.T) (*kerneltest.Fixture, func() (kernel.Receipt, error)) {
 			f, api := household(t)
 			return f, func() (kernel.Receipt, error) {

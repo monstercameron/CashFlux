@@ -45,8 +45,10 @@ type report struct {
 	area reports.API
 	rc   *router.Context
 	// phone says that the screen is narrow.
-	phone       rx.Getter[bool]
-	data        *design.Data[reports.Page]
+	phone rx.Getter[bool]
+	data  *design.Data[reports.Page]
+	// answered says that the browser has shown the first answer.
+	answered    *rx.Signal[bool]
 	reasonsNear *rx.Signal[bool]
 	chartNear   *rx.Signal[bool]
 	reasonsData *design.Data[loadedSection]
@@ -56,8 +58,11 @@ type report struct {
 	shown *rx.Signal[int]
 	// moved says that the person went to another picture of the flow.
 	moved bool
-	// lastReasons keeps the last loaded reasons section so Show by / order controls stay mounted on reload.
-	lastReasons reports.Page
+	// lastReasons and lastChart are the sections loaded last. They stay in place while a newer version of
+	// the same address loads, or the same payments listed in another way, so that the focus and what is
+	// open are not lost. For another time or other accounts only the ways to list are kept: those figures
+	// must never stand under the heading of this one.
+	lastReasons, lastChart loadedSection
 	// change saves and forgets views. remember keeps the time shown for the next visit.
 	change, remember *design.Command
 }
@@ -94,7 +99,7 @@ func Page(area reports.API) router.PageFunc {
 				prev := curView
 				curView = next
 				parity = !parity
-				if prev == paperView && next == "" {
+				if (prev == paperView && next == "") || next == paperView {
 					rx.AfterCommit(ctx, func() {
 						if h1 := root.Find("h1"); h1 != nil && h1.IsConnected() {
 							h1.Focus()
@@ -109,7 +114,7 @@ func Page(area reports.API) router.PageFunc {
 			case taxView:
 				return taxPage(ctx, rc, area)
 			case paperView:
-				return paperPage(ctx, rc, area)
+				return paperPage(ctx, rc, area, phone)
 			}
 			return reportPage(ctx, rc, area, phone)
 		}
@@ -117,25 +122,34 @@ func Page(area reports.API) router.PageFunc {
 	}
 }
 
-func reportPage(ctx context.Context, rc *router.Context, area reports.API, phone rx.Getter[bool]) h.Node {
+// newReport reads what the address asks for, and the line that is open over it.
+func newReport(ctx context.Context, rc *router.Context, area reports.API, phone rx.Getter[bool]) *report {
 	r := &report{
 		area: area, rc: rc, phone: phone, shown: rx.New(somePayments),
-		reasonsNear: rx.New(false), chartNear: rx.New(false),
+		answered: rx.New(false), reasonsNear: rx.New(false), chartNear: rx.New(false),
 		change: design.NewCommand(ctx), remember: design.NewCommand(ctx),
 	}
 	r.data = design.ReadBy(ctx, r.asked, func(ctx context.Context, a asked) (reports.Page, error) { return area.Summary(ctx, a.view()) })
 	r.reasonsData = r.readSection(ctx, reports.SectionReasons, r.reasonsNear)
 	r.chartData = r.readSection(ctx, reports.SectionChart, r.chartNear)
 	r.line = design.ReadBy(ctx, r.askedLine, r.readLine)
+	return r
+}
+
+func reportPage(ctx context.Context, rc *router.Context, area reports.API, phone rx.Getter[bool]) h.Node {
+	r := newReport(ctx, rc, area, phone)
+	// The answer, its links and what needs attention each ask for the opening, also when only the address
+	// changes. It is put into words once for every report.
+	first := rx.NewMemo(ctx, func(t *rx.Track) *design.Opening { p, ok := r.data.Get(t); return opening(ctx, p, ok) })
 	return h.Fragment(
 		design.Page(ctx, design.PageOpts{
 			Title:    kit.Msg("web.reports.title"),
 			Scope:    r.scope,
 			MoreFn:   r.menu,
 			ViewOnly: func(t *rx.Track) bool { p, ok := r.data.Get(t); return ok && !p.CanEdit },
-			Opening:  func(t *rx.Track) *design.Opening { p, ok := r.data.Get(t); return opening(ctx, p, ok) },
+			Opening:  first.Get,
 			Body: func(ctx context.Context) h.Node {
-				return design.Load(ctx, design.LoadOpts[reports.Page]{Data: r.data, Lines: 10, View: r.body})
+				return design.Load(ctx, design.LoadOpts[reports.Page]{Data: r.data, Lines: bodyLines, View: r.body})
 			},
 		}),
 		r.drawer(ctx),
@@ -182,48 +196,81 @@ func (r *report) sectionReady(data *design.Data[loadedSection], t *rx.Track) (re
 	return sec.page, true
 }
 
-// merged overlays deferred sections onto the summary only when they come from the exact same
-// dataset version and address filters.
+// samePayments says that two addresses add up the same payments, and only list them in another way.
+func (a asked) samePayments(b asked) bool {
+	a.by, a.sort, b.by, b.sort = "", "", "", ""
+	return a == b
+}
+
+// section returns a section for the address that is open. While a newer version of it loads, or the same
+// payments in another order or by something else, that is the one loaded last: the page would lose half
+// its height for a moment, and what was just pressed would jump. last keeps it.
+func (r *report) section(data *design.Data[loadedSection], last *loadedSection, t *rx.Track) (reports.Page, bool) {
+	ask := r.asked(t)
+	if part, ok := r.sectionReady(data, t); ok {
+		*last = loadedSection{ask: ask, page: part, ok: true}
+		return part, true
+	}
+	if last.ok && last.ask.samePayments(ask) {
+		return last.page, true
+	}
+	return reports.Page{}, false
+}
+
+// merged lays the sections that are loaded over the summary.
 func (r *report) merged(t *rx.Track) reports.Page {
 	base, _ := r.data.Get(t)
-	if part, ok := r.sectionReady(r.reasonsData, t); ok {
+	if part, ok := r.section(r.reasonsData, &r.lastReasons, t); ok {
 		base.Went, base.Came, base.Findings = part.Went, part.Came, part.Findings
 	}
-	if part, ok := r.sectionReady(r.chartData, t); ok {
+	if part, ok := r.section(r.chartData, &r.lastChart, t); ok {
 		base.Steps, base.StepKind, base.KeptIn, base.Finished, base.Rhythm = part.Steps, part.StepKind, part.KeptIn, part.Finished, part.Rhythm
 	}
 	return base
 }
 
 func (r *report) reasonsReady(t *rx.Track) bool {
-	_, ok := r.sectionReady(r.reasonsData, t)
+	_, ok := r.section(r.reasonsData, &r.lastReasons, t)
 	return ok
 }
 
-func (r *report) reasonsLoaded(t *rx.Track) bool {
-	if r.reasonsReady(t) {
-		return true
+// listedBy is how the lines in sight are listed, which is the way before while those of another way load.
+func (r *report) listedBy(t *rx.Track, ways []reports.Way) reports.By {
+	if r.reasonsReady(t) && r.lastReasons.ok {
+		return oneOf(ways, reports.By(r.lastReasons.ask.by))
 	}
-	return r.lastReasons.Version != 0
+	return byIn(t, r, ways)
 }
 
+// reasonsLoaded keeps the reasons and their controls in place once they were there, also while those of
+// another address load. The lists in them wait for reasonsReady.
+func (r *report) reasonsLoaded(t *rx.Track) bool { return r.reasonsReady(t) || r.lastReasons.ok }
+
 func (r *report) reasonsPage(t *rx.Track) reports.Page {
-	if part, ok := r.sectionReady(r.reasonsData, t); ok {
-		r.lastReasons = part
-		return r.merged(t)
+	out := r.merged(t)
+	if !r.reasonsReady(t) && r.lastReasons.ok {
+		out.Ways, out.Before = r.lastReasons.page.Ways, r.lastReasons.page.Before
 	}
-	if r.lastReasons.Version != 0 {
-		out := r.merged(t)
-		out.Ways = r.lastReasons.Ways
-		out.Before = r.lastReasons.Before
-		return out
-	}
-	return r.merged(t)
+	return out
 }
 
 func (r *report) chartReady(t *rx.Track) bool {
-	_, ok := r.sectionReady(r.chartData, t)
+	_, ok := r.section(r.chartData, &r.lastChart, t)
 	return ok
+}
+
+// bodyLines is how many lines stand in for what is below the answer.
+const bodyLines = 10
+
+// afterAnswer draws the evidence once the browser has shown the answer above it. Until then the lines
+// that stood there while the report loaded stay in place. Another report replaces the one in sight at once.
+func (r *report) afterAnswer(ctx context.Context, draw func(context.Context) h.Node) h.Node {
+	if !r.answered.Peek() {
+		stopgap.AfterFirstPaint(ctx, func() { r.answered.Set(true) })
+	}
+	return h.IfElse(r.answered.Get, draw, func(ctx context.Context) h.Node {
+		return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: bodyLines})
+	})
 }
 
 func nearSlot(ready rx.Getter[bool], onNear func(), lines int, draw func(context.Context) h.Node) h.Node {
@@ -252,7 +299,7 @@ func (r *report) menu(t *rx.Track) []widgets.MenuEntry {
 		return widgets.MenuEntry{ID: id, Label: kit.Msg("web.reports." + id), OnSelect: func() { r.open(word) }}
 	}
 	entries := []widgets.MenuEntry{
-		{ID: "full", Label: kit.Msg("web.reports.full"), OnSelect: func() { r.set(viewKey, paperView) }},
+		{ID: "full", Label: kit.Msg("web.reports.full"), OnSelect: func() { design.SetWord(r.rc, viewKey, paperView) }},
 		drawer("files", openFiles), to("tax", taxAddress), to("ask", "/assistant?about=report"),
 	}
 	if p.Copies > 0 {
@@ -264,7 +311,7 @@ func (r *report) menu(t *rx.Track) []widgets.MenuEntry {
 // contents says which parts there are to draw.
 type contents struct{ empty, canEdit, quiet bool }
 
-// body draws the in-sight flow immediately from Summary and defers Reasons and Chart until they
+// body draws the flow from Summary right after the answer, and defers Reasons and Chart until they
 // come near the viewport, keeping every section pinned to the same dataset version.
 func (r *report) body(ctx context.Context, page rx.Getter[reports.Page]) h.Node {
 	return h.Key(func(t *rx.Track) contents {
@@ -291,7 +338,7 @@ func (r *report) body(ctx context.Context, page rx.Getter[reports.Page]) h.Node 
 				})
 			},
 		}
-		return design.Stacked(ctx, parts...)
+		return r.afterAnswer(ctx, func(ctx context.Context) h.Node { return design.Stacked(ctx, parts...) })
 	})
 }
 

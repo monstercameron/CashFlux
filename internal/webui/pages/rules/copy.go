@@ -3,22 +3,13 @@
 package rules
 
 import (
-	"maps"
-
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // Copy is the wording of the page.
-var Copy = i18n.Catalog{Messages: together(pageCopy, ruleCopy, drawerCopy, formCopy, nameCopy), Plurals: plurals}
-
-// together joins the parts of the catalogue. No two of them have a key in common.
-func together(parts ...map[string]string) map[string]string {
-	out := map[string]string{}
-	for _, part := range parts {
-		maps.Copy(out, part)
-	}
-	return out
-}
+var Copy = i18n.Catalog{Messages: design.JoinTexts(pageCopy, ruleCopy, drawerCopy, formCopy, nameCopy), Plurals: plurals}
 
 var pageCopy = map[string]string{
 	"web.rules.title":          "Rules",
@@ -74,36 +65,37 @@ var pageCopy = map[string]string{
 }
 
 var ruleCopy = map[string]string{
-	"web.rules.rule.in":       "Money coming in",
-	"web.rules.rule.out":      "Money going out",
-	"web.rules.rule.all":      "Every transaction",
-	"web.rules.does.category": "Goes to {category}",
-	"web.rules.does.gone":     "Goes to a category that is gone",
-	"web.rules.does.rename":   "Renames it to {name}",
-	"web.rules.does.member":   "For {name}",
-	"web.rules.does.pays":     "Counts as a payment to {account}",
-	"web.rules.does.reviewed": "Marks it as reviewed",
-	"web.rules.does.leave":    "Left out of budgets and reports",
-	"web.rules.only.exact":    "Only this exact name",
-	"web.rules.only.in":       "Only money coming in",
-	"web.rules.only.out":      "Only money going out",
-	"web.rules.only.from":     "Only from {amount}",
-	"web.rules.only.to":       "Only up to {amount}",
-	"web.rules.only.between":  "Only {from} to {to}",
-	"web.rules.only.amount":   "Only {amount}",
-	"web.rules.only.account":  "Only in {account}",
-	"web.rules.only.since":    "Only since {day}",
-	"web.rules.only.until":    "Only until {day}",
-	"web.rules.only.days":     "Only {from} to {to}",
-	"web.rules.kept.text":     "Also says “{text}”",
-	"web.rules.kept.detail":   "The description says “{text}”",
-	"web.rules.kept.name":     "The merchant is “{text}”",
-	"web.rules.kept.unlike":   "Not exactly {amount}",
-	"web.rules.kept.above":    "Balance change above {amount}",
-	"web.rules.kept.below":    "Balance change below {amount}",
-	"web.rules.kept.other":    "Not in {account}",
-	"web.rules.kept.unknown":  "A limit that cannot be read",
-	"web.rules.times.never":   "Never",
+	"web.rules.rule.in":        "Money coming in",
+	"web.rules.rule.out":       "Money going out",
+	"web.rules.rule.all":       "Every transaction",
+	"web.rules.does.category":  "Goes to {category}",
+	"web.rules.does.gone":      "Goes to a category that is gone",
+	"web.rules.does.rename":    "Renames it to {name}",
+	"web.rules.does.member":    "For {name}",
+	"web.rules.does.pays":      "Counts as a payment to {account}",
+	"web.rules.does.reviewed":  "Marks it as reviewed",
+	"web.rules.does.leave":     "Left out of budgets and reports",
+	"web.rules.does.moneyBack": "Counts as money back, not as income",
+	"web.rules.only.exact":     "Only this exact name",
+	"web.rules.only.in":        "Only money coming in",
+	"web.rules.only.out":       "Only money going out",
+	"web.rules.only.from":      "Only from {amount}",
+	"web.rules.only.to":        "Only up to {amount}",
+	"web.rules.only.between":   "Only {from} to {to}",
+	"web.rules.only.amount":    "Only {amount}",
+	"web.rules.only.account":   "Only in {account}",
+	"web.rules.only.since":     "Only since {day}",
+	"web.rules.only.until":     "Only until {day}",
+	"web.rules.only.days":      "Only {from} to {to}",
+	"web.rules.kept.text":      "Also says “{text}”",
+	"web.rules.kept.detail":    "The description says “{text}”",
+	"web.rules.kept.name":      "The merchant is “{text}”",
+	"web.rules.kept.unlike":    "Not exactly {amount}",
+	"web.rules.kept.above":     "Balance change above {amount}",
+	"web.rules.kept.below":     "Balance change below {amount}",
+	"web.rules.kept.other":     "Not in {account}",
+	"web.rules.kept.unknown":   "A limit that cannot be read",
+	"web.rules.times.never":    "Never",
 }
 
 var drawerCopy = map[string]string{
@@ -149,22 +141,20 @@ var drawerCopy = map[string]string{
 	"web.rules.order.moved":  "{rule} is number {place} of {count}",
 
 	"web.rules.did.add":        "Rule added",
-	"web.rules.did.save":       "Rule saved",
 	"web.rules.did.delete":     "Rule deleted",
 	"web.rules.did.move":       "Order changed",
 	"web.rules.did.past":       "Past transactions changed",
 	"web.rules.did.later":      "Hidden for 30 days",
 	"web.rules.did.nameAdd":    "Name added",
 	"web.rules.did.name":       "Name saved",
-	"web.rules.did.nameRemove": "Name removed",
+	"web.rules.did.nameRemove": "Name deleted",
 }
 
 var formCopy = map[string]string{
 	"web.rules.form.add":          "Add rule",
 	"web.rules.form.edit":         "Edit rule",
-	"web.rules.form.save":         "Save rule",
 	"web.rules.form.text":         "When a transaction says",
-	"web.rules.form.textHelp":     "Part of the name is enough.",
+	"web.rules.form.textHelp":     "The beginning of a word is enough.",
 	"web.rules.form.only":         "Only when",
 	"web.rules.form.flow":         "Direction",
 	"web.rules.form.either":       "Either way",
@@ -221,7 +211,7 @@ var nameCopy = map[string]string{
 	"web.rules.names.show":       "Show as",
 	"web.rules.names.old":        "Earlier names",
 	"web.rules.names.until":      "Until {day}",
-	"web.rules.names.remove":     "Remove",
+	"web.rules.names.remove":     "Delete",
 	"web.rules.names.emptyTitle": "Give merchants names you know",
 	"web.rules.names.emptyText":  "Statements often say things like “SQ *BLUE BOTTLE 47”. Choose what you want to read instead. The original stays on the transaction.",
 	"web.rules.search.names":     "Search names",

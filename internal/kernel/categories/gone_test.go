@@ -8,7 +8,9 @@ import (
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/categories"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/workflow"
@@ -103,17 +105,147 @@ func TestRepairMissingLeavesEssentialReferencedByTransaction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(found) != 1 || found[0].CategoryID != "gone-used" || found[0].Repairable {
-		t.Fatalf("found = %+v, want gone-used as non-repairable", found)
+	var essRef, txRef *categories.MissingRef
+	for i := range found {
+		if found[i].CategoryID == "gone-used" && found[i].Kind == categories.UsedByEssentials {
+			essRef = &found[i]
+		}
+		if found[i].CategoryID == "gone-used" && found[i].Kind == categories.UsedByTransactions {
+			txRef = &found[i]
+		}
+	}
+	if essRef == nil || essRef.Repairable {
+		t.Fatalf("found = %+v, want gone-used essential as non-repairable while referenced by transaction", found)
+	}
+	if txRef == nil || !txRef.Repairable || txRef.Count != 1 {
+		t.Fatalf("found = %+v, want gone-used transaction as repairable with count=1", found)
 	}
 	repaired, err := api.RepairMissing(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if repaired.Removed != 0 || len(repaired.Remaining) != 1 {
-		t.Fatalf("repaired = %+v, want 0 removed and 1 remaining", repaired)
+	if repaired.Removed != 1 || len(repaired.Remaining) != 1 || repaired.Remaining[0].Kind != categories.UsedByEssentials {
+		t.Fatalf("repaired = %+v, want 1 transaction ref repaired and 1 essential remaining", repaired)
 	}
 	if raw := strings.Join(naming(f, "gone-used"), ","); !strings.Contains(raw, "regularSpendOverrides.v1") {
-		t.Fatalf("gone-used should remain in essentials: %s", raw)
+		t.Fatalf("gone-used should remain in essentials on first pass: %s", raw)
+	}
+}
+
+func TestMissingFindsAndRepairsOrphanedTransactionsAndSplits(t *testing.T) {
+	f, api := household(t)
+	f.Broken("seeds an orphaned category on a split transaction to test repair and undo", integrity.CheckSplitCategory)
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{
+		ID: "checking", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD",
+	})
+	f.Store.Write(t, "appkv", "cashflux:category-merges", `{"gone-merged":"shop"}`)
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{
+			ID: "tx-merged", AccountID: "checking", CategoryID: "gone-merged",
+			Date: today, Amount: money.New(-1200, "USD"),
+		},
+		domain.Transaction{
+			ID: "tx-deleted", AccountID: "checking", CategoryID: "gone-deleted",
+			Date: today, Amount: money.New(-800, "USD"),
+			Splits: []domain.CategorySplit{
+				{CategoryID: "gone-merged", Amount: money.New(-500, "USD")},
+				{CategoryID: "gone-deleted", Amount: money.New(-300, "USD")},
+			},
+		},
+	)
+
+	found, err := api.Missing(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(found) != 2 {
+		t.Fatalf("Missing() = %+v, want 2 orphaned transaction category refs", found)
+	}
+	for _, ref := range found {
+		if ref.Kind != categories.UsedByTransactions || !ref.Repairable {
+			t.Fatalf("unexpected ref %+v", ref)
+		}
+	}
+
+	repaired, err := api.RepairMissing(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repaired.Removed != 2 || len(repaired.Remaining) != 0 {
+		t.Fatalf("repaired = %+v, want 2 removed and 0 remaining", repaired)
+	}
+	for _, tx := range kerneltest.All(t, f, kernel.Transactions) {
+		switch tx.ID {
+		case "tx-merged":
+			if tx.CategoryID != "shop" {
+				t.Errorf("tx-merged CategoryID = %q, want shop", tx.CategoryID)
+			}
+		case "tx-deleted":
+			if tx.CategoryID != "" || tx.Splits[0].CategoryID != "shop" || tx.Splits[1].CategoryID != "" {
+				t.Errorf("tx-deleted = %+v, want cat=\"\" splits=[shop, \"\"]", tx)
+			}
+		}
+	}
+	// Exact undo restores the orphaned references.
+	must[kernel.Receipt](t)(f.Undo(t.Context(), repaired.Receipt))
+	if foundAfterUndo, err := api.Missing(t.Context()); err != nil || len(foundAfterUndo) != 2 {
+		t.Fatalf("after undo Missing() = (%+v, %v), want 2", foundAfterUndo, err)
+	}
+}
+
+func TestRepairMissingDoesNotPutCategoryBackOnSplitOrTransfer(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Accounts,
+		domain.Account{ID: "checking", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"},
+		domain.Account{ID: "savings", Name: "Savings", Class: domain.ClassAsset, Type: domain.TypeSavings, Currency: "USD"},
+	)
+	f.Store.Write(t, "appkv", "cashflux:category-merges", `{"gone-merged":"shop","gone-income":"pay"}`)
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{
+			ID: "tx-split-merged", AccountID: "checking", CategoryID: "gone-merged",
+			Date: today, Amount: money.New(-800, "USD"),
+			Splits: []domain.CategorySplit{
+				{CategoryID: "gone-merged", Amount: money.New(-500, "USD")},
+				{CategoryID: "gone-income", Amount: money.New(-300, "USD")},
+			},
+		},
+		domain.Transaction{
+			ID: "tx-xf-out", AccountID: "checking", TransferAccountID: "savings", TransferGroupID: "g1",
+			CategoryID: "gone-merged", Date: today, Amount: money.New(-1000, "USD"),
+		},
+		domain.Transaction{
+			ID: "tx-xf-in", AccountID: "savings", TransferAccountID: "checking", TransferGroupID: "g1",
+			Date: today, Amount: money.New(1000, "USD"),
+		},
+	)
+
+	if _, err := api.RepairMissing(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, tx := range kerneltest.All(t, f, kernel.Transactions) {
+		switch tx.ID {
+		case "tx-split-merged":
+			if tx.CategoryID != "" || tx.Splits[0].CategoryID != "shop" || tx.Splits[1].CategoryID != "" {
+				t.Errorf("tx-split-merged = %+v, want empty CategoryID and splits=[shop, \"\"]", tx)
+			}
+		case "tx-xf-out":
+			if tx.CategoryID != "" {
+				t.Errorf("tx-xf-out CategoryID = %q, want empty", tx.CategoryID)
+			}
+		}
+	}
+}
+
+// A repair starts over when another tab saved something meanwhile. It says what it did in the end, not twice.
+func TestARepairThatStartsOverCountsOnce(t *testing.T) {
+	f, api := household(t)
+	seedGoneRefs(t, f)
+	f.Store.BeforeCommit(func() { f.Store.Write(t, "appkv", "another-tab", "1") })
+	repaired, err := api.RepairMissing(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repaired.Removed != 3 || len(repaired.Remaining) != 4 {
+		t.Errorf("%d removed and %d remaining, want 3 and 4", repaired.Removed, len(repaired.Remaining))
 	}
 }

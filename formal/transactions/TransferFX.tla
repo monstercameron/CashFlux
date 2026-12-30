@@ -18,9 +18,10 @@
 (*   CheckPositiveConverted  refuse FX conversion that rounds down to 0    *)
 (*   SeparateFee             book fees separately, never folded into legs  *)
 (*   CheckExplicitReceived   require positive received on FX transfer edit *)
-(*   BothSides               apply create/edit/end/remove to both legs     *)
+(*   BothSides               apply create/edit/end/remove/undo to all legs *)
 (*   CheckSeen               refuse edits/ends/removes on stale page views *)
 (*   CheckSameCurrencyAmount require equal leg magnitudes in one currency  *)
+(*   CheckUndo               refuse undoing a transfer after later changes *)
 (***************************************************************************)
 EXTENDS Integers
 
@@ -32,7 +33,8 @@ CONSTANTS
     CheckExplicitReceived,
     BothSides,
     CheckSeen,
-    CheckSameCurrencyAmount
+    CheckSameCurrencyAmount,
+    CheckUndo
 
 None == "none"
 
@@ -98,12 +100,14 @@ VARIABLES
     page,            \* page -> slot -> version shown on that page (0 when absent)
     changes,         \* number of committed mutations, bounding search depth
     req,             \* parameters of the currently active transfer, or NoReq
+    createdVer,      \* version stamped on the latest CreateTransfer receipt, or 0
+    clobbered,       \* ghost: UndoCreate ran after a leg changed since creation
     blind,           \* ghost: a page acted on a stale transaction version
     usedMissingRate, \* ghost: a rate-converted FX transfer booked without a rate
     feeHidden,       \* ghost: a fee was folded into a transfer leg instead of booked separately
     badCrossEdit     \* ghost: a cross-currency transfer was edited without a positive received amount
 
-vars == <<book, fxRate, page, changes, req, blind, usedMissingRate, feeHidden, badCrossEdit>>
+vars == <<book, fxRate, page, changes, req, createdVer, clobbered, blind, usedMissingRate, feeHidden, badCrossEdit>>
 
 Init ==
     /\ book = [s \in Slots |-> EmptyRow]
@@ -111,6 +115,8 @@ Init ==
     /\ page = [p \in Pages |-> [s \in Slots |-> 0]]
     /\ changes = 0
     /\ req = NoReq
+    /\ createdVer = 0
+    /\ clobbered = FALSE
     /\ blind = FALSE
     /\ usedMissingRate = FALSE
     /\ feeHidden = FALSE
@@ -121,12 +127,12 @@ Paired(s) == book[s].other /= None
 
 Look(p) ==
     /\ page' = [page EXCEPT ![p] = [s \in Slots |-> book[s].version]]
-    /\ UNCHANGED <<book, fxRate, changes, req, blind, usedMissingRate, feeHidden, badCrossEdit>>
+    /\ UNCHANGED <<book, fxRate, changes, req, createdVer, clobbered, blind, usedMissingRate, feeHidden, badCrossEdit>>
 
 SetRate(r) ==
     /\ r /= fxRate
     /\ fxRate' = r
-    /\ UNCHANGED <<book, page, changes, req, blind, usedMissingRate, feeHidden, badCrossEdit>>
+    /\ UNCHANGED <<book, page, changes, req, createdVer, clobbered, blind, usedMissingRate, feeHidden, badCrossEdit>>
 
 \* A page command on slot s requires the page to have seen s, s to exist, and (when CheckSeen
 \* holds) the current version to match what the page showed.
@@ -163,10 +169,11 @@ CreateTransfer(from, to, amt, fee, explicitRecv) ==
                       [book EXCEPT !["out"] = outRow, !["fee"] = feeRow]
        /\ req' = [active |-> TRUE, from |-> from, to |-> to, amt |-> amt, fee |-> fee,
                   rate |-> fxRate, explicit |-> (explicitRecv > 0)]
+       /\ createdVer' = nextVer
        /\ usedMissingRate' = (usedMissingRate \/ missing)
        /\ feeHidden' = (feeHidden \/ hideFee)
        /\ changes' = changes + 1
-       /\ UNCHANGED <<fxRate, page, blind, badCrossEdit>>
+       /\ UNCHANGED <<fxRate, page, clobbered, blind, badCrossEdit>>
 
 EditTransfer(p, s, newAmt, newRecv) ==
     /\ changes < MaxChanges
@@ -193,7 +200,7 @@ EditTransfer(p, s, newAmt, newRecv) ==
        /\ badCrossEdit' = (badCrossEdit \/ (~sameCurr /\ newRecv = 0))
        /\ blind' = (blind \/ page[p][s] /= book[s].version)
        /\ changes' = changes + 1
-       /\ UNCHANGED <<fxRate, page, usedMissingRate, feeHidden>>
+       /\ UNCHANGED <<fxRate, page, createdVer, clobbered, usedMissingRate, feeHidden>>
 
 EndTransfer(p, s) ==
     /\ changes < MaxChanges
@@ -210,7 +217,7 @@ EndTransfer(p, s) ==
        /\ req' = NoReq
        /\ blind' = (blind \/ page[p][s] /= book[s].version)
        /\ changes' = changes + 1
-       /\ UNCHANGED <<fxRate, page, usedMissingRate, feeHidden, badCrossEdit>>
+       /\ UNCHANGED <<fxRate, page, createdVer, clobbered, usedMissingRate, feeHidden, badCrossEdit>>
 
 RemoveTransfer(p, s) ==
     /\ changes < MaxChanges
@@ -225,7 +232,28 @@ RemoveTransfer(p, s) ==
        /\ req' = NoReq
        /\ blind' = (blind \/ page[p][s] /= book[s].version)
        /\ changes' = changes + 1
-       /\ UNCHANGED <<fxRate, page, usedMissingRate, feeHidden, badCrossEdit>>
+       /\ UNCHANGED <<fxRate, page, createdVer, clobbered, usedMissingRate, feeHidden, badCrossEdit>>
+
+\* Undo the transfer creation receipt: atomically removes out, in, and fee only when nothing has
+\* changed since creation (mirrors Kernel.Undo conflict check).
+UndoCreate ==
+    /\ changes < MaxChanges
+    /\ createdVer > 0
+    /\ LET stale ==
+               \/ book["out"].version /= createdVer
+               \/ book["in"].version /= createdVer
+               \/ (There("fee") /\ book["fee"].version /= createdVer)
+       IN
+       /\ CheckUndo => ~stale
+       /\ book' = IF BothSides THEN
+                      [book EXCEPT !["out"] = EmptyRow, !["in"] = EmptyRow, !["fee"] = EmptyRow]
+                  ELSE
+                      [book EXCEPT !["out"] = EmptyRow]
+       /\ req' = NoReq
+       /\ createdVer' = 0
+       /\ clobbered' = (clobbered \/ stale)
+       /\ changes' = changes + 1
+       /\ UNCHANGED <<fxRate, page, blind, usedMissingRate, feeHidden, badCrossEdit>>
 
 Next ==
     \/ \E p \in Pages : Look(p)
@@ -236,6 +264,7 @@ Next ==
          \/ \E newAmt \in Amounts, newRecv \in ExplicitReceived : EditTransfer(p, s, newAmt, newRecv)
          \/ EndTransfer(p, s)
          \/ RemoveTransfer(p, s)
+    \/ UndoCreate
 
 Spec == Init /\ [][Next]_vars
 
@@ -306,4 +335,7 @@ Conservation ==
 
 \* Optimistic concurrency invariant: no command mutates a version that the page has not seen.
 Seen == ~blind
+
+\* Undo safety invariant: undoing a transfer creation never clobbers a later edit, end, or removal.
+UndoNoClobber == ~clobbered
 ====

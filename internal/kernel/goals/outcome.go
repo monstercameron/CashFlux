@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -28,7 +29,7 @@ func (s service) Outcome(ctx context.Context, asked OutcomeAsk) (Outcome, error)
 		}
 		goal, ok := in.Goal(asked.GoalID)
 		if !ok {
-			if _, err := kernel.Require(in.r, kernel.Goals, asked.GoalID); err != nil {
+			if _, err := goalbook.Require(in.r, asked.GoalID, in.Today); err != nil {
 				return Outcome{}, err
 			}
 			return Outcome{}, nil
@@ -41,10 +42,33 @@ func (s service) Outcome(ctx context.Context, asked OutcomeAsk) (Outcome, error)
 				return Outcome{}, nil
 			}
 			tried = tried.WaitUntil(in.Today, until)
+		case asked.Extra != nil:
+			if asked.Extra.Currency != goalCurrency(tried) {
+				return Outcome{}, nil
+			}
+			if asked.Extra.IsNegative() {
+				return Outcome{}, problem("amount", ProblemMonthly)
+			}
+			if asked.Extra.ExceedsMax() {
+				return Outcome{}, problem("amount", ProblemTooLarge)
+			}
+			total, err := goal.Bills.Add(*asked.Extra)
+			if err != nil || total.ExceedsMax() {
+				return Outcome{}, problem("amount", ProblemTooLarge)
+			}
+			if total.IsZero() {
+				return Outcome{Kind: Never}, nil
+			}
+			tried.MonthlyContribution = total
+			out, err := in.try(tried)
+			out.Total = &total
+			return out, err
 		case asked.Monthly == nil || asked.Monthly.Currency != goalCurrency(tried):
 			return Outcome{}, nil
-		case asked.Monthly.IsNegative():
+		case asked.Monthly.IsNegative(), asked.ToSave && asked.Monthly.IsZero():
 			return Outcome{}, problem("amount", ProblemMonthly)
+		case asked.Monthly.ExceedsMax():
+			return Outcome{}, problem("amount", ProblemTooLarge)
 		case asked.Monthly.IsZero():
 			return Outcome{Kind: Never}, nil
 		default:
@@ -70,7 +94,8 @@ func (in look) draftOutcome(d Draft) (Outcome, error) {
 			_, did := in.Debt(goal)
 			goal.AccountID = d.AccountID
 			if _, does := in.Debt(goal); did && !does {
-				goal = parted(goal, before.CurrentAmount)
+				amount, _ := goalplan.PaidAmount(before.Goal)
+				goal = parted(goal, amount)
 			}
 		}
 		goal.AccountID = d.AccountID
@@ -133,7 +158,7 @@ func (in look) compare(after look, goal domain.Goal) (Outcome, error) {
 	if out.Finish, err = month(after, g); err != nil {
 		return out, err
 	}
-	switch months := monthsBetween(out.Before, out.Finish); {
+	switch months := dateutil.MonthsBetween(out.Before, out.Finish); {
 	case out.Finish.IsZero():
 		out.Kind = Never
 	case out.Before.IsZero():
@@ -163,10 +188,6 @@ func (in look) planned(g goalplan.Goal) (time.Time, error) {
 	return p.month(), err
 }
 
-func monthsBetween(from, to time.Time) int {
-	return (to.Year()-from.Year())*12 + int(to.Month()-from.Month())
-}
-
 // basics is what the household spends on its essentials in a month: the one figure emergency funds
 // are sized by everywhere. It is nil when that is not known.
 func (in look) basics(code string) (*Basics, error) {
@@ -182,16 +203,16 @@ func (in look) basics(code string) (*Basics, error) {
 	if err != nil {
 		return nil, err
 	}
-	basis, err := emergencyfund.Derive(emergencyfund.Records{Recurring: recurring, Categories: categories,
-		Ledger: budgeting.NewNettedLedger(in.Transactions, links), Rates: in.Rates, Now: in.Today})
-	if noRate(err) {
+	basis, err := emergencyfund.Derive(emergencyfund.Records{Recurring: recurring, Accounts: in.Accounts, Categories: categories,
+		Ledger: budgeting.NewNettedLedgerAsOf(in.Transactions, in.Today, links), Rates: in.Rates, Now: in.Today})
+	if currency.NoRate(err) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
 	month, err := basis.EssentialMonthlyMinorChecked()
-	if err != nil || month <= 0 {
+	if err != nil || month <= 0 || basis.Months == 0 {
 		return nil, err
 	}
 	var out Basics
@@ -201,7 +222,7 @@ func (in look) basics(code string) (*Basics, error) {
 			return nil, err
 		}
 		there, err := in.Rates.Convert(money.New(amount, in.Rates.Base), code)
-		if noRate(err) {
+		if currency.NoRate(err) {
 			return nil, nil
 		}
 		if err != nil {

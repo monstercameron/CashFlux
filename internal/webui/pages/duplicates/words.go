@@ -18,7 +18,7 @@ import (
 // answer says what the page found: one sentence with its figure, then what else there is to know.
 func answer(ctx context.Context, page duplicates.Page, oneFile bool) []design.Sentence {
 	a := page.Answer
-	count := design.Figure("count", strconv.Itoa(a.Count), design.Plain)
+	count := design.Figure("count", design.CountText(a.Count), design.Plain)
 	var out []design.Sentence
 	switch {
 	case a.Case == duplicates.Likely && a.Count == 1:
@@ -34,7 +34,7 @@ func answer(ctx context.Context, page duplicates.Page, oneFile bool) []design.Se
 	default:
 		out = append(out, design.Say("web.duplicates.answer.settled"))
 	}
-	if missing := design.Word("currencies", strings.Join(a.Extra.Total.Missing, i18n.T(ctx, "web.duplicates.sep"))); a.Case == duplicates.Likely && !a.Extra.Total.Complete() {
+	if missing := design.Word("currencies", design.Listed(ctx, a.Extra.Total.Missing)); a.Case == duplicates.Likely && !a.Extra.Total.Complete() {
 		if a.Extra.Off == duplicates.Unknown {
 			out = append(out, design.Say("web.duplicates.answer.noRate", missing))
 		} else {
@@ -69,19 +69,19 @@ func times(key string, g duplicates.Group, name string) design.Sentence {
 	case len(g.Entries) == 2:
 		return design.Say(key+".two", bold("name", name))
 	}
-	return design.Say(key, bold("name", name), design.Word("count", strconv.Itoa(len(g.Entries))))
+	return design.Say(key, bold("name", name), design.Word("count", design.CountText(len(g.Entries))))
 }
 
 // nameOf is what a group is called: its payee, both payees where they differ, or the two accounts of
 // a transfer.
 func nameOf(ctx context.Context, g duplicates.Group) string {
 	if g.OtherName != "" {
-		return i18n.T(ctx, "web.duplicates.both", i18n.Str("name", g.Name), i18n.Str("other", g.OtherName))
+		return design.Joined(i18n.T(ctx, "web.duplicates.both", design.Named("name", g.Name), design.Named("other", g.OtherName)), g.OtherName)
 	}
 	if g.To == "" {
 		return g.Name
 	}
-	return i18n.T(ctx, "web.duplicates.transfer", i18n.Str("from", g.Account), i18n.Str("to", g.To))
+	return i18n.T(ctx, "web.duplicates.transfer", design.Named("from", g.Account), i18n.Str("to", g.To))
 }
 
 func days(ctx context.Context, g duplicates.Group, today time.Time) string {
@@ -105,7 +105,7 @@ func cardTitle(ctx context.Context, g duplicates.Group) string {
 	if err != nil {
 		amount = g.Amount
 	}
-	return i18n.T(ctx, "web.duplicates.card", i18n.Str("name", nameOf(ctx, g)), i18n.Str("amount", design.AmountText(amount)))
+	return i18n.T(ctx, "web.duplicates.card", design.Named("name", nameOf(ctx, g)), i18n.Str("amount", design.AmountText(amount)))
 }
 
 func accountOf(ctx context.Context, g duplicates.Group) string {
@@ -122,7 +122,7 @@ func reasons(ctx context.Context, g duplicates.Comparison) []design.Sentence {
 	switch g.Why {
 	case duplicates.WhyTransfers:
 		shared = "transfer"
-	case duplicates.WhyTransferAndFile, duplicates.WhyBillDays:
+	case duplicates.WhyTransferAndFile, duplicates.WhyBillDays, duplicates.WhyOtherName, duplicates.WhyBillTyped:
 		shared = "amount"
 	}
 	if !g.LastDay.Equal(g.Day) {
@@ -199,7 +199,7 @@ func source(ctx context.Context, c duplicates.Copy) string {
 	if c.Source == "" {
 		return i18n.T(ctx, "web.duplicates.from.unknown")
 	}
-	return i18n.T(ctx, "web.duplicates.from."+string(c.Source), i18n.Str("file", fileName(ctx, c.File)))
+	return i18n.T(ctx, "web.duplicates.from."+string(c.Source), design.Named("file", fileName(ctx, c.File)))
 }
 
 func fieldName(ctx context.Context, field duplicates.Field, label string) string {
@@ -217,7 +217,7 @@ func valueText(ctx context.Context, v duplicates.Value, today time.Time) string 
 	case !v.Day.IsZero():
 		return design.DayAlone(ctx, v.Day, today)
 	case v.Split:
-		return i18n.T(ctx, "web.duplicates.value.split", i18n.Str("names", names))
+		return i18n.T(ctx, "web.duplicates.value.split", design.Named("names", names))
 	case names != "":
 		return names
 	case v.Count > 0:
@@ -227,7 +227,7 @@ func valueText(ctx context.Context, v duplicates.Value, today time.Time) string 
 }
 
 func receipts(ctx context.Context, count int) string {
-	return i18n.Plural(ctx, "web.duplicates.kept.receipts", float64(count), i18n.Int("count", count))
+	return design.Plural(ctx, "web.duplicates.kept.receipts", count)
 }
 
 func yesNo(ctx context.Context, on bool) string {

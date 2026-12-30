@@ -59,6 +59,12 @@ func Same(a, b Rule) bool {
 		a.SetBillAccountID == b.SetBillAccountID && a.SetReviewed == b.SetReviewed && a.SetExcludeFromReports == b.SetExcludeFromReports
 }
 
+// Known reports whether one of all, other than r itself, is the Same as r. A second one would never
+// decide anything, so no form, page or assistant adds it.
+func Known(all []Rule, r Rule) bool {
+	return slices.ContainsFunc(all, func(other Rule) bool { return other.ID != r.ID && Same(other, r) })
+}
+
 func sameAmount(a, b *money.Money) bool {
 	return a == b || a != nil && b != nil && *a == *b
 }

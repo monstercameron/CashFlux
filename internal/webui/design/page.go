@@ -62,6 +62,8 @@ type PageOpts struct {
 	// They stand below the title, and Opening stands in the panel of the open one. They take the place of
 	// Body. A page with one answer for all of its tabs puts Tabs into its body instead.
 	Tabs *widgets.TabsOpts
+	// TabsWhen, when set with Tabs, shows Tabs while true and falls back to Body otherwise.
+	TabsWhen rx.Getter[bool]
 	// Dock stays in sight on a phone, for a page that is longer than the screen and ends with one button.
 	// Its button takes the place of Main.
 	Dock *DockOpts
@@ -86,13 +88,14 @@ var (
 	headStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(
 			css.Decls("display: flex; flex-wrap: wrap; align-items: center; gap: var(--fw-space-sm) var(--fw-space-md); box-sizing: content-box; min-block-size: var(--fw-control-icon); padding-block-end: var(--fw-space-sm); border-block-end: "+titleLine),
+			css.Media(ds.Coarse, css.Decls("min-block-size: max(var(--fw-control-icon), var(--fw-touch-target))")),
 			css.Media(ds.BelowMD, css.Decls("column-gap: var(--fw-space-sm)")),
-			css.AttrSel(`[data-opening-head="true"]`, css.Decls("box-sizing: border-box; max-inline-size: 100%; min-inline-size: 0; column-gap: var(--fw-space-lg)")),
+			css.AttrSel(`[data-opening-head="true"]`, css.Decls("box-sizing: border-box; align-items: start; max-inline-size: 100%; min-inline-size: 0; column-gap: var(--fw-space-lg)")),
 		)
 	}}
 	// headLeadStyle gives the opening answer enough width beside the actions before wrapping them below.
 	headLeadStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("flex: 1 1 min(100%, var(--fw-size-panel)); min-width: 0"))
+		return css.Style(css.Decls("flex: 1 1 min(100%, var(--fw-size-panel)); min-width: 0; box-sizing: content-box; min-block-size: var(--held, 0px)"))
 	}}
 	// headSubRowStyle places scope filters and quiet opening links in one calm row below the answer.
 	headSubRowStyle = ds.Lazy{Build: func() css.Sheet {
@@ -107,7 +110,10 @@ var (
 		return css.Style(css.Decls("flex: 0 1 auto; display: flex; flex-wrap: wrap; align-items: center; gap: var(--fw-space-xs) var(--fw-space-sm); min-width: 0"))
 	}}
 	actionsStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("flex: none; max-width: 100%; display: flex; align-items: center; gap: var(--fw-space-xs); margin-inline-start: auto"))
+		return css.Style(
+			css.Decls("flex: none; max-width: 100%; display: flex; align-items: center; gap: var(--fw-space-xs); margin-inline-start: auto"),
+			css.AttrSel(`[data-unified="true"]`, css.Decls("margin-block-start: "+leadControlOffset)),
+		)
 	}}
 	// A title asks for as much room as two lines of it take. On a phone the buttons go below it when they
 	// would leave it less. A line of its own is as high as one with buttons, so that every title is in the
@@ -131,10 +137,20 @@ func Page(ctx context.Context, o PageOpts) h.Node {
 	arrive(ctx)
 	trackPageScroll()
 	title := o.Title.Getter(ctx)
-	items := []h.Item{pageStyle.Sheet(), h.Data("page", "")}
-	for _, key := range slices.Sorted(maps.Keys(o.Keys)) {
-		items = append(items, SingleKeyShortcut(ctx, key, func(h.Event) { o.Keys[key]() }, h.SkipEditable()))
+	rt := Use(ctx)
+	pageHold := &h.ElRef{}
+	items := []h.Item{
+		pageStyle.Sheet(), h.Data("page", ""),
+		h.Div(keyHoldStyle.Sheet(), h.Ref(pageHold), h.TabIndex(-1), h.Data("key-hold", ""), h.Aria("hidden", "true")),
+		h.OnDocument("keydown", func(e h.Event) {
+			if !stopHeldEnter(e, pageHold) && !rt.keyPresses.stops(e, pageHold) {
+				rt.keys.onKeyDown(ctx, e)
+			}
+		}, h.Capture()),
+		h.OnDocument("pointerdown", func(h.Event) { rt.keys.disarm() }, h.Capture()),
+		rt.presses.listen(pageHold),
 	}
+	items = append(items, pageShortcuts(ctx, rt, o.Keys, pageHold)...)
 	if o.Topics != nil {
 		topics := newTopics(ctx, *o.Topics, title)
 		title, o.Body = topics.title(ctx), topics.draw
@@ -147,6 +163,9 @@ func Page(ctx context.Context, o PageOpts) h.Node {
 				return get(t)
 			}
 		}
+	}
+	if o.Opening != nil {
+		o.Opening = memoOpening(ctx, o.Opening)
 	}
 	unified := o.Opening != nil && o.Tabs == nil
 	roomy := rx.Getter[bool](rx.Const(false))
@@ -163,7 +182,7 @@ func Page(ctx context.Context, o PageOpts) h.Node {
 		}))
 	}
 	if o.Tabs != nil {
-		o.Body, o.Opening = tabbed(*o.Tabs, o.Opening), nil
+		pageTabs(&o)
 	}
 	if unified {
 		now := func(t *rx.Track) Opening { return newest(o.Opening(t)) }
@@ -184,6 +203,50 @@ func Page(ctx context.Context, o PageOpts) h.Node {
 		items = append(items, dock(ctx, *o.Dock)...)
 	}
 	return h.Div(items...)
+}
+
+// pageShortcuts wires single-key page actions and arms focus hold when KeyAdd navigates to a new drawer.
+func pageShortcuts(ctx context.Context, rt *Runtime, keys map[string]func(), hold *h.ElRef) []h.Item {
+	var out []h.Item
+	for _, key := range slices.Sorted(maps.Keys(keys)) {
+		key := key
+		fn := keys[key]
+		out = append(out, SingleKeyShortcut(ctx, key, func(h.Event) {
+			rc := router.From(ctx)
+			var before string
+			if key == KeyAdd && rc != nil {
+				loc := rc.Location(rx.Untracked())
+				before = loc.Path + "?" + loc.RawQuery
+			}
+			fn()
+			if key == KeyAdd && rc != nil {
+				loc := rc.Location(rx.Untracked())
+				if loc.Path+"?"+loc.RawQuery != before {
+					rt.keys.arm(ctx, hold)
+				}
+			}
+		}, h.SkipEditable()))
+	}
+	return out
+}
+
+// pageTabs wraps o.Body in the page's tabs, gated by o.TabsWhen when provided.
+func pageTabs(o *PageOpts) {
+	tabs := tabbed(*o.Tabs, o.Opening)
+	if o.TabsWhen == nil {
+		o.Body, o.Opening = tabs, nil
+		return
+	}
+	body := o.Body
+	o.Opening = nil
+	o.Body = func(ctx context.Context) h.Node {
+		return h.IfElse(o.TabsWhen, tabs, func(ctx context.Context) h.Node {
+			if body == nil {
+				return h.Fragment()
+			}
+			return body(ctx)
+		})
+	}
 }
 
 // tabbed draws the tabs of a page, with the answer in each panel.
@@ -255,9 +318,14 @@ func pageHead(ctx context.Context, o PageOpts, title rx.Getter[string], unified 
 
 func unifiedHeadParts(ctx context.Context, o PageOpts) h.Node {
 	now := func(t *rx.Track) Opening { return newest(o.Opening(t)) }
-	items := []h.Item{openingHeadLead(ctx, now, headLeadStyle.Sheet())}
+	lead, room := []h.Item{headLeadStyle.Sheet()}, rx.Const(0.0)
+	if o.Scope != nil {
+		kept := newAnswerRoom(ctx, now)
+		lead, room = append(lead, kept.items()...), kept.room.Get
+	}
+	items := []h.Item{openingHeadLead(ctx, now, room, lead...)}
 	if actions := pageActions(ctx, o); len(actions) > 0 {
-		items = append(items, h.Div(append(actions, actionsStyle.Sheet(), h.Data("actions", ""))...))
+		items = append(items, h.Div(append(actions, actionsStyle.Sheet(), h.Data("actions", ""), h.Data("unified", "true"))...))
 	}
 	if o.Scope != nil {
 		items = append(items, h.Div(headSubRowStyle.Sheet(), h.Data("subrow", ""),

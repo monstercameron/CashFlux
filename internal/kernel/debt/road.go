@@ -32,12 +32,13 @@ func (b *books) road(extra int64, by payoff.Strategy, after ending) (Road, error
 	shown := points(months, mostPoints-1)
 	for _, d := range debts {
 		if d.Month > 0 {
-			shown = append(shown, d.Month)
+			shown = append(shown, d.Starts+d.Month)
 		}
 	}
 	slices.Sort(shown)
 	shown = slices.Compact(shown)
 	out, when := Road{Days: []time.Time{b.Today}}, b.clocks()
+	shown = slices.DeleteFunc(shown, func(k int) bool { return b.early(debts, when, k) })
 	for _, k := range shown {
 		out.Days = append(out.Days, lastOf(debts, when, k))
 	}
@@ -45,11 +46,7 @@ func (b *books) road(extra int64, by payoff.Strategy, after ending) (Road, error
 	for i, d := range debts {
 		part := RoadDebt{AccountID: d.ID, Name: d.Name, Left: []money.Money{b.amount(b.planned[i].InBase.Balance)}}
 		for _, k := range shown {
-			left := int64(0)
-			if k <= len(d.Rows) {
-				left = d.Rows[k-1].Left
-			}
-			part.Left = append(part.Left, b.amount(left))
+			part.Left = append(part.Left, b.amount(b.leftOf(d, i, k)))
 		}
 		if d.Month > 0 {
 			part.Done = when[i].at(d.Month)
@@ -74,11 +71,30 @@ func (b *books) road(extra int64, by payoff.Strategy, after ending) (Road, error
 	return out, nil
 }
 
-// lastOf is the day of the last payment of a month, on the debts that are not gone before it.
+// leftOf is what is left of the i-th debt after a month of the plan: all of it before its first payment.
+func (b *books) leftOf(d payoff.DebtOutcome, i, month int) int64 {
+	switch at := month - d.Starts; {
+	case at <= 0:
+		return b.planned[i].InBase.Balance
+	case at <= len(d.Rows):
+		return d.Rows[at-1].Left
+	default:
+		return 0
+	}
+}
+
+// early reports whether a month has no day after today of its own. That is the month of a
+// payment that is late: the picture keeps it with the month after it so time never goes backwards.
+func (b *books) early(debts []payoff.DebtOutcome, when []clock, month int) bool {
+	return !lastOf(debts, when, month).After(b.Today)
+}
+
+// lastOf is the day of the last payment of a month of the plan, on the debts that have begun and are not gone before it.
 func lastOf(debts []payoff.DebtOutcome, when []clock, month int) time.Time {
 	var out time.Time
 	for i, d := range debts {
-		if day := when[i].at(month); day.After(out) && (d.Month == 0 || month <= d.Month) {
+		at := month - d.Starts
+		if day := when[i].at(at); at > 0 && day.After(out) && (d.Month == 0 || at <= d.Month) {
 			out = day
 		}
 	}
@@ -104,13 +120,14 @@ func (b *books) ahead(way ending) ([]DayAmount, error) {
 	when := b.clocks()
 	var out []DayAmount
 	for _, k := range points(way.plan.Months, mostPoints) {
+		if b.early(way.plan.Debts, when, k) {
+			continue
+		}
 		point := DayAmount{Day: lastOf(way.plan.Debts, when, k), Amount: money.Zero(b.base)}
-		for _, d := range way.plan.Debts {
-			if k <= len(d.Rows) {
-				var err error
-				if point.Amount.Amount, err = money.Add(point.Amount.Amount, d.Rows[k-1].Left); err != nil {
-					return nil, err
-				}
+		for i, d := range way.plan.Debts {
+			var err error
+			if point.Amount.Amount, err = money.Add(point.Amount.Amount, b.leftOf(d, i, k)); err != nil {
+				return nil, err
 			}
 		}
 		out = append(out, point)

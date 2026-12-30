@@ -40,14 +40,21 @@ func (noSync) Conflict(context.Context) (settings.Conflict, error) { return sett
 func (noSync) SyncNow(context.Context) error                              { return notHere() }
 func (noSync) FindServer(context.Context, string) error                   { return notHere() }
 func (noSync) SignIn(context.Context, settings.SignInDraft) error         { return notHere() }
+func (noSync) ResetPassword(context.Context, settings.ResetDraft) error   { return notHere() }
 func (noSync) StartSync(context.Context, string) error                    { return notHere() }
+func (noSync) JoinSync(context.Context, string, string) error             { return notHere() }
+func (noSync) Reprotect(context.Context) error                            { return notHere() }
 func (noSync) Unlock(context.Context, string) error                       { return notHere() }
 func (noSync) Resolve(context.Context, string, settings.Resolution) error { return notHere() }
-func (noSync) SignOut(context.Context) error                              { return notHere() }
+func (noSync) SignOut(context.Context) (settings.Exit, error)             { return settings.Exit{}, notHere() }
 func (noSync) SignOutDevice(context.Context, string) error                { return notHere() }
 func (noSync) SetPassword(context.Context, settings.PasswordDraft) error  { return notHere() }
-func (noSync) StopSync(context.Context) error                             { return notHere() }
-func (noSync) DeleteServerCopy(context.Context, string) error             { return notHere() }
+func (noSync) RecoveryCode(context.Context) (settings.RecoveryCode, error) {
+	return settings.RecoveryCode{}, notHere()
+}
+func (noSync) RecoverySaved(context.Context, settings.RecoveryCode, bool) error { return notHere() }
+func (noSync) StopSync(context.Context) error                                   { return notHere() }
+func (noSync) DeleteServerCopy(context.Context, string) error                   { return notHere() }
 
 // noLock has no lock and nothing saved behind one.
 type noLock struct{ app *appstate.App }

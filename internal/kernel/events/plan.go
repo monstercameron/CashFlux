@@ -13,10 +13,7 @@ func (b *books) inBase(planned *money.Money) (*money.Money, error) {
 	if planned == nil {
 		return nil, nil
 	}
-	sum, err := kernel.NewSummer(b.r)
-	if err != nil {
-		return nil, err
-	}
+	sum := kernel.NewSummerIn(b.rates)
 	if err := sum.Add(*planned); err != nil {
 		return nil, err
 	}
@@ -55,8 +52,10 @@ func (d Draft) plan(r kernel.Reader, before *money.Money) (*money.Money, error) 
 	}
 	planned := *d.Planned
 	var problems kernel.Problems
-	if planned.IsNegative() || planned.ExceedsMax() {
+	if planned.IsNegative() {
 		problems.Add("planned", ProblemPlanned)
+	} else if planned.ExceedsMax() {
+		problems.Add("planned", ProblemTooLarge)
 	}
 	rates := household.RatesIn(household.BaseCurrency)
 	if _, err := rates.Convert(money.New(1, planned.Currency), rates.Base); planned.Currency == "" || err != nil && (before == nil || before.Currency != planned.Currency) {

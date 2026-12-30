@@ -246,6 +246,7 @@ var loosePointers = map[string]string{
 	"transactions.sourceDocId":                   "says where the row came from, also when the file is gone",
 	"documents.checkpointId":                     "a backup on this device",
 	"realizedsales.holdingId":                    "a position that was sold is gone",
+	"transactions.holdingId":                     "a dividend stays when its holding is sold or removed",
 	"realizedsales.closed.id":                    "the position as it was",
 	"realizedsales.closed.accountId":             "the position as it was",
 	"realizedsales.closed.lots.id":               "the position as it was",
@@ -255,9 +256,9 @@ var loosePointers = map[string]string{
 	"goals.contributions.memberId":               "says who it was, also after they left",
 	"goals.contributions.accountId":              "says where it came from",
 	"goals.spent.accountId":                      "says where it came from",
+	"goals.spent.categoryId":                     "says what the money was for, also when the category is gone",
 	"goals.moves.id":                             "its own id",
 	"goals.moves.accountId":                      "says where it came from",
-	"tasks.relatedId":                            "a to-do keeps its words when what it is about is gone",
 	"debt_payee_rules.workspaceId":               "not a record",
 	"workflowruns.causeIds":                      "says what started it, also when that is gone",
 	"custompages.widgets.binding.artifactId":     "a tile without its file says so",
@@ -274,6 +275,10 @@ var loosePointers = map[string]string{
 	"accounts.debtRepair.id":                     "its own id",
 	"transactions.debtMark.id":                   "its own id",
 	"balance_snapshots.debtMark.id":              "its own id",
+	"accounts.saidBalances.knownTxnIds":          "says what was in a balance already, also when that is gone",
+	"earmarks.knownTxnIds":                       "says what was there already, also when that is gone",
+	"recurring.history.categoryId":               "says where it was filed then, also when that is gone",
+	"recurring.history.accountId":                "says what paid it then, also when that is gone",
 }
 
 var isID = regexp.MustCompile(`(ID|IDs|Id|Ids)$|^id$`)
@@ -331,6 +336,9 @@ func TestEveryIDIsALinkOrLoose(t *testing.T) {
 				} else {
 					v.SetString("marker")
 				}
+				if kind := root.FieldByName("RelatedType"); kind.IsValid() {
+					kind.SetString(string(domain.RelatedAccount)) // what a to-do names depends on it
+				}
 				full := table + "." + strings.Join(here, ".")
 				isLink := slices.ContainsFunc(links, func(l link) bool {
 					return l.from == table && slices.Contains(l.ids(root.Interface()), "marker")
@@ -338,9 +346,82 @@ func TestEveryIDIsALinkOrLoose(t *testing.T) {
 				if isLink == (loosePointers[full] != "") {
 					t.Errorf("%s: a link in links.go %v, may point to nothing %q; want one of them", full, isLink, loosePointers[full])
 				}
+				if table != settingsTable { // the settings of a household are no record of it
+					checkPointer(t, table, full, root.Interface())
+				}
 			}
 		}
 		visit(of, nil, func(root reflect.Value) reflect.Value { return root })
+	}
+}
+
+// noRecord are the loose pointers whose id is of no record that could get another one.
+var noRecord = []string{"its own id", "a backup on this device", "not a record", "the name of a tile", "a lot that was sold is gone", "the position as it was"}
+
+// checkPointer checks that a field with an id, which holds "marker", is in pointers with the tables that the links name.
+func checkPointer(t *testing.T, table, full string, record any) {
+	t.Helper()
+	raw, err := json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tree map[string]any
+	if err := json.Unmarshal(raw, &tree); err != nil {
+		t.Fatal(err)
+	}
+	for by, word := range map[string]string{"relatedType": "account", "event": "txn-added"} {
+		tree[by] = word
+	}
+	var to []string
+	Follow(Pointers(table), tree, func(table, id string) string {
+		if id == "marker" {
+			to = append(to, table)
+		}
+		return id
+	})
+	want := !slices.Contains(noRecord, loosePointers[full])
+	if want && len(to) == 0 {
+		t.Errorf("%s is missing in pointers", full)
+	}
+	for _, l := range links {
+		if l.from == table && slices.Contains(l.ids(record), "marker") && !slices.Contains(to, l.to) {
+			t.Errorf("%s names one of %s, and pointers says %v", full, l.to, to)
+		}
+	}
+}
+
+func TestPointersAreBetweenCollections(t *testing.T) {
+	for table := range pointers {
+		if rewriters[table] == nil {
+			t.Errorf("%s is no collection", table)
+		}
+		for _, p := range Pointers(table) {
+			if p.By == "" && p.To != TransferGroups && rewriters[p.To] == nil {
+				t.Errorf("%s: %v leads to %q, which is no collection", table, p.Path, p.To)
+			}
+		}
+	}
+	for word, table := range kindTables {
+		if rewriters[table] == nil || KindTable(strings.ToUpper(word)) != table {
+			t.Errorf("%q leads to %q", word, table)
+		}
+	}
+}
+
+func TestFollowGivesEveryNameAnotherID(t *testing.T) {
+	var record map[string]any
+	if err := json.Unmarshal([]byte(`{"a":"1","list":["1","",2],"deep":[{"b":"1"},{"c":3}],"names":{"1":5},"kind":"goal","of":"1","other":"1",
+		"tile":{"x":[{"y":"1"}]}}`), &record); err != nil {
+		t.Fatal(err)
+	}
+	fields := PointersIn("a:accounts list:accounts deep.b:members names{}:members of:@kind missing.x:accounts other.x:accounts tile.*.y:tasks")
+	Follow(fields, record, func(table, id string) string { return table + id })
+	Follow(PointersIn("of:@nothing"), record, func(string, string) string { return "changed" })
+	got, err := json.Marshal(record)
+	want := `{"a":"accounts1","deep":[{"b":"members1"},{"c":3}],"kind":"goal","list":["accounts1","",2],"names":{"members1":5},"of":"goals1",` +
+		`"other":"1","tile":{"x":[{"y":"tasks1"}]}}`
+	if err != nil || string(got) != want {
+		t.Errorf("got  %s, %v\nwant %s", got, err, want)
 	}
 }
 

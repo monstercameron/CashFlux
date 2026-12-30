@@ -7,12 +7,17 @@ import (
 	"time"
 )
 
-// series builds a date slice by stepping from start with a fixed function.
-func stepSeries(start time.Time, n int, step func(time.Time) time.Time) []time.Time {
+// stepSeries builds a date slice by stepping from start with a fixed function. Each date is
+// recorded as the paid functions say.
+func stepSeries(start time.Time, n int, step func(time.Time) time.Time, paid ...func(time.Time) time.Time) []time.Time {
 	out := make([]time.Time, 0, n)
 	cur := start
 	for i := 0; i < n; i++ {
-		out = append(out, cur)
+		day := cur
+		for _, on := range paid {
+			day = on(day)
+		}
+		out = append(out, day)
 		cur = step(cur)
 	}
 	return out

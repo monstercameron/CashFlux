@@ -46,7 +46,7 @@ func ParseTarget(id string) Target {
 	switch rule {
 	case RuleTaskReminder:
 		return Target{TargetTask, beforeAt(occ)}
-	case RuleStale, RuleBillDue:
+	case RuleStale, RuleBillDue, RuleRunsShort, RuleOverLimit:
 		// occ = "<acctID>@<week|date>"
 		return Target{TargetAccount, beforeAt(occ)}
 	case RuleBudget:

@@ -51,8 +51,14 @@ func TestReviewCacheDeps(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CheckCachedDeps failed: %v (calls=%+v)", err, calls)
 	}
-	if len(calls) != 1 || calls[0].Name != "recurring.review" || calls[0].Hit {
+	var reviewCall *kernel.CheckedCall
+	for i := range calls {
+		if calls[i].Name == "recurring.review" {
+			reviewCall = &calls[i]
+		}
+	}
+	if reviewCall == nil || reviewCall.Hit {
 		t.Fatalf("expected 1 cold recurring.review call, got %+v", calls)
 	}
-	t.Logf("recurring.review read tables: %v", calls[0].Read)
+	t.Logf("recurring.review read tables: %v", reviewCall.Read)
 }

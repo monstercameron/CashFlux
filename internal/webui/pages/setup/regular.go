@@ -35,7 +35,11 @@ type regularDraft struct {
 // regularForm asks for pay or for a bill: the same questions about either. Whoever skips the accounts
 // settles the currency here.
 func (g *guide) regularForm(ctx context.Context, step setup.Step) h.Node {
-	page, id := g.data.Peek(), kernel.NewID()
+	id := kernel.NewID()
+	return design.Anew(ctx, g.page, nil, func(ctx context.Context, page setup.Page) h.Node { return g.askRegular(ctx, step, id, page) })
+}
+
+func (g *guide) askRegular(ctx context.Context, step setup.Step, id string, page setup.Page) h.Node {
 	form := regularQuestions{copy: "web.setup." + string(step), accounts: page.PaidFrom, page: page}
 	initial, add, rhythms := regularDraft{Currency: page.Currency}, g.area.AddBill, page.BillRhythms
 	if step == setup.Pay {
@@ -52,7 +56,9 @@ func (g *guide) regularForm(ctx context.Context, step setup.Step) h.Node {
 		initial.AccountID = form.accounts[0].AccountID
 	}
 	return ask(ctx, g, asked[regularDraft]{
-		step: step, initial: initial, fields: form.fields,
+		step: step, initial: initial, fields: func(m *validate.TypedForm[regularDraft]) []widgets.FormField[regularDraft] {
+			return form.fields(ctx, m)
+		},
 		save: func(ctx context.Context, d regularDraft) (kernel.Receipt, error) {
 			draft := recurring.Draft{ID: id, Name: d.Name, NextDue: d.Next, AccountID: d.AccountID}
 			if d.Amount != nil {
@@ -80,7 +86,7 @@ type regularQuestions struct {
 	page     setup.Page
 }
 
-func (q regularQuestions) fields(m *validate.TypedForm[regularDraft]) []widgets.FormField[regularDraft] {
+func (q regularQuestions) fields(ctx context.Context, m *validate.TypedForm[regularDraft]) []widgets.FormField[regularDraft] {
 	dayField := widgets.Field{Name: "nextDue", Label: kit.Msg(q.copy + ".day"), Required: true}
 	if q.copy == "web.setup.bills" && !q.page.Today.IsZero() {
 		today := q.page.Today.Format(time.DateOnly)
@@ -91,23 +97,27 @@ func (q regularQuestions) fields(m *validate.TypedForm[regularDraft]) []widgets.
 			return kit.Text{}
 		}
 	}
+	amountInput := design.AmountInput[regularDraft]
+	if q.page.CurrencyFixed {
+		amountInput = design.AccountAmountInput[regularDraft]
+	}
 	out := []widgets.FormField[regularDraft]{
 		design.TextInput(m, widgets.Field{Name: "name", Label: kit.Msg("web.setup.what"), Placeholder: kit.Msg(q.copy + ".namePh"), Required: true},
 			func(d regularDraft) string { return d.Name }, func(d *regularDraft, v string) { d.Name = v }),
-		design.AmountInput(m, widgets.Field{Name: "amount", Label: kit.Msg(q.copy + ".amount"), Help: kit.Msg(q.copy + ".amountHelp"), Required: true},
+		amountInput(m, widgets.Field{Name: "amount", Label: kit.Msg(q.copy + ".amount"), Help: kit.Msg(q.copy + ".amountHelp"), Required: true},
 			func(d regularDraft) *money.Money { return d.Amount }, func(d *regularDraft, v *money.Money) { d.Amount = v }, q.currency),
 		design.DayInput(m, dayField,
 			func(d regularDraft) time.Time { return d.Next }, func(d *regularDraft, v time.Time) { d.Next = v }),
-		alwaysChoiceInput(m, widgets.Field{Name: "cadence", Label: kit.Msg("web.setup.often"), Required: true},
+		design.ChosenInput(m, widgets.Field{Name: "cadence", Label: kit.Msg("web.setup.often"), Required: true},
 			func(d regularDraft) string { return d.Every }, func(d *regularDraft, v string) { d.Every = v }, q.rhythms),
 	}
 	if !q.page.CurrencyFixed {
-		return append(out, currencyField(m, q.page, func(d *regularDraft) *string { return &d.Currency }))
+		return append(out, currencyField(ctx, m, q.page, func(d *regularDraft) *string { return &d.Currency }))
 	}
 	if len(q.accounts) < 2 {
 		return out
 	}
-	return append(out, alwaysChoiceInput(m, widgets.Field{Name: "account", Label: kit.Msg(q.copy + ".account"), Required: true},
+	return append(out, design.ChosenInput(m, widgets.Field{Name: "account", Label: kit.Msg(q.copy + ".account"), Required: true},
 		func(d regularDraft) string { return d.AccountID }, func(d *regularDraft, v string) { d.AccountID = v }, q.choices()))
 }
 

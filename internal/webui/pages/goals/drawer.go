@@ -21,12 +21,15 @@ import (
 // record is what the open drawer shows, with the panel it was loaded for. A panel fills in only what
 // it needs.
 type record struct {
-	panel    panel
-	goal     goals.Goal
-	choices  goals.Choices
-	proposal goals.Proposal
-	order    []goals.Ordered
-	roundUps goals.RoundUps
+	panel        panel
+	goal         goals.Goal
+	asidePreview []goals.AccountAfter
+	choices      goals.Choices
+	proposal     goals.Proposal
+	order        []goals.Ordered
+	roundUps     goals.RoundUps
+	// edits says that this person may change the goals.
+	edits bool
 	// err says why there is nothing to show.
 	err error
 }
@@ -40,6 +43,8 @@ func (p *page) record(ctx context.Context, at panel) (record, error) {
 		return out, nil
 	}
 	switch {
+	case at.verb == asideVerb && out.goal.CanEdit:
+		out.asidePreview, _ = p.area.PreviewSetAside(ctx, asideAsk("", out.goal, initialAsideDraft(out.goal, at.place)))
 	case at.verb == editVerb, at.id == design.OpenNew:
 		out.choices, out.err = p.area.Choices(ctx)
 	case at.verb != design.OpenKey:
@@ -56,14 +61,8 @@ func (p *page) record(ctx context.Context, at panel) (record, error) {
 // follow returns what the drawer shows, as it changes. The drawer slides out after its panel has
 // left the address, and keeps what it showed until then.
 func (p *page) follow(ctx context.Context) rx.Getter[record] {
-	last := rx.NewEqual(p.opened.Peek(), nil)
-	at := last.Peek().panel
-	rx.WatchSync(ctx, func(t *rx.Track) {
-		if now, _ := p.opened.Get(t); now.panel == at && now.err == nil {
-			last.Set(now)
-		}
-	})
-	return last.Get
+	at := p.opened.Peek().panel
+	return p.opened.Follow(ctx, func(r record) bool { return r.panel == at && r.err == nil })
 }
 
 // drawer shows a goal, a form or a list. When one follows another, the first stays until the second
@@ -78,19 +77,39 @@ func (p *page) drawer(ctx context.Context) h.Node {
 			return loaded.panel.key()
 		},
 		Ready: p.data.Ready,
-		Close: func() { p.done(panelAt(p.rc, rx.Untracked()))() },
+		Close: func() { p.done(ctx, panelAt(p.rc, rx.Untracked()))() },
 		Title: func(key string) kit.Text { return p.title(ctx, panelOf(key)) },
 		Body: func(ctx context.Context, key string, _ func()) h.Node {
-			loaded := p.opened.Peek()
-			switch {
-			case errors.Is(loaded.err, kernel.ErrNotFound):
-				return design.Gone(ctx, p.close)
-			case loaded.err != nil:
-				return p.failed(ctx, loaded.err)
+			opened := p.opened.Follow(ctx, func(r record) bool { return r.panel.key() == key })
+			now := func(t *rx.Track) record {
+				out := opened(t)
+				page, _ := p.data.Get(t)
+				out.edits = page.CanEdit
+				return out
 			}
-			return p.shown(ctx, loaded)
+			return design.Anew(ctx, now, alike, func(ctx context.Context, loaded record) h.Node {
+				switch {
+				case errors.Is(loaded.err, kernel.ErrNotFound):
+					return design.Gone(ctx, p.close)
+				case loaded.err != nil:
+					return design.LoadFailed(ctx, loaded.err, p.opened.Reload)
+				}
+				return p.shown(ctx, loaded)
+			})
 		},
 	})
+}
+
+// alike reports two answers for which a drawer that is open is not drawn again: what is read keeps up by itself.
+func alike(a, b record) bool {
+	if !design.StillThere(a.err, b.err) || a.edits != b.edits || a.goal.CanEdit != b.goal.CanEdit {
+		return false
+	}
+	if at := a.panel; at.verb == photoVerb || at.verb == design.OpenKey && (at.goal() || at.id == orderID || at.id == roundUpsID) {
+		return true
+	}
+	a.proposal.Plan.ID, b.proposal.Plan.ID = "", "" // each answer has its own
+	return design.Same(a, b)
 }
 
 // shown draws a panel. Somebody who may only look sees the goal instead of a form about it.
@@ -99,7 +118,7 @@ func (p *page) shown(ctx context.Context, open record) h.Node {
 	if at.verb == design.OpenKey && at.goal() || at.goal() && !open.goal.CanEdit {
 		return p.goal(ctx)
 	}
-	if !at.goal() && !p.data.Peek().CanEdit {
+	if !at.goal() && !open.edits {
 		return p.onlyLooks(ctx)
 	}
 	switch {
@@ -146,13 +165,6 @@ func (p *page) title(ctx context.Context, at panel) kit.Text {
 			return loaded.goal.Name
 		}
 		return i18n.T(ctx, "web.goals."+key, with("goal", loaded.goal.Name))
-	})
-}
-
-func (p *page) failed(ctx context.Context, err error) h.Node {
-	return design.Notice(ctx, widgets.AlertOpts{
-		Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.load.failed"), Text: kit.Lit(design.Use(ctx).Problem(err)),
-		Actions: []widgets.Action{{ID: "retry", Label: kit.Msg("web.load.retry"), Variant: kit.Secondary, OnClick: p.opened.Reload}},
 	})
 }
 

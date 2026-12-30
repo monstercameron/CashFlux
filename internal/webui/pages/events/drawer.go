@@ -35,7 +35,14 @@ type chosen struct {
 
 // drawer holds the form of an event, or its payments to choose from. The address says which.
 func drawer(ctx context.Context, rc *router.Context, area events.API, data *design.Data[events.Page]) h.Node {
-	open, choosing := rx.At(rc.Query, design.OpenKey), rx.At(rc.Query, chooseKey)
+	open := rx.At(rc.Query, design.OpenKey)
+	choosing := func(t *rx.Track) string {
+		id := open(t)
+		if page, read := data.Get(t); id == "" || id == design.OpenNew || !read || page.CanEdit {
+			return rc.Query(t, chooseKey)
+		}
+		return id // somebody who may only look sees its payments instead of the form
+	}
 	loaded := design.ReadBy(ctx, choosing, func(ctx context.Context, id string) (chosen, error) {
 		if id == "" {
 			return chosen{}, nil
@@ -43,7 +50,7 @@ func drawer(ctx context.Context, rc *router.Context, area events.API, data *desi
 		all, err := area.Choosing(ctx, id)
 		return chosen{id, all, err}, nil
 	})
-	close := func() { goTo(rc, "", "") }
+	close := func() { design.CloseDrawer(rc, design.OpenKey, chooseKey) }
 	const choose = chooseKey + " "
 	// While the payments load, the drawer stays as it is: after a new event the form gives way to them.
 	key := rx.New("")
@@ -66,7 +73,7 @@ func drawer(ctx context.Context, rc *router.Context, area events.API, data *desi
 					if now.all.Event.Name == "" {
 						return i18n.T(ctx, "web.events.proposed")
 					}
-					return i18n.T(ctx, "web.events.choose.title", i18n.Str("event", now.all.Event.Name))
+					return i18n.T(ctx, "web.events.choose.title", design.Named("event", now.all.Event.Name))
 				})
 			case key == design.OpenNew:
 				return kit.Msg("web.events.form.add")
@@ -77,10 +84,13 @@ func drawer(ctx context.Context, rc *router.Context, area events.API, data *desi
 			if id, ok := strings.CutPrefix(key, choose); ok {
 				return follow(ctx, area, loaded, id, data.Peek(), close)
 			}
-			if !data.Peek().CanEdit {
-				return onlyLooks(ctx, close)
-			}
-			return form(ctx, area, data.Peek(), key, close, func(id string) { goTo(rc, chooseKey, id) })
+			now, fresh := data.Follow(ctx, func(events.Page) bool { return rc.PeekQuery(design.OpenKey) == key }), kernel.NewID()
+			return design.Anew(ctx, now, nil, func(ctx context.Context, page events.Page) h.Node {
+				if !page.CanEdit {
+					return onlyLooks(ctx, close)
+				}
+				return form(ctx, area, page, key, fresh, close, func(id string) { goTo(rc, chooseKey, id) })
+			})
 		},
 	})
 }
@@ -115,10 +125,7 @@ func follow(ctx context.Context, area events.API, loaded *design.Data[chosen], i
 		case gone:
 			return design.Gone(ctx, close)
 		case broken:
-			return design.Notice(ctx, widgets.AlertOpts{
-				Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.load.failed"), Text: kit.Lit(design.Use(ctx).Problem(now.Peek().err)),
-				Actions: []widgets.Action{{ID: "retry", Label: kit.Msg("web.load.retry"), Variant: kit.Secondary, OnClick: loaded.Reload}},
-			})
+			return design.LoadFailed(ctx, now.Peek().err, loaded.Reload)
 		}
 		return choose(ctx, area, id, page.Today, func(t *rx.Track) events.Choosing { return now.Get(t).all }, close)
 	})

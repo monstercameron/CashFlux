@@ -165,7 +165,7 @@ func exampleRuns() assistant.Automations {
 		Checks: []assistant.CheckGroup{
 			checks(assistant.OfTransactions, assistant.FoundDuplicate, assistant.FoundLarge, assistant.FoundUnsorted),
 			checks(assistant.OfBills, assistant.FoundUnpaid, assistant.FoundDearer, assistant.FoundNew),
-			checks(assistant.OfAccounts, assistant.FoundOldBalance, assistant.FoundMoved, assistant.FoundFee, assistant.FoundShort),
+			checks(assistant.OfAccounts, assistant.FoundOldBalance, assistant.FoundMoved, assistant.FoundFee, assistant.FoundOverdrawn, assistant.FoundShort, assistant.FoundOverLimit),
 		},
 		Cost: assistant.Spent{Total: usd(42), Unknown: 2, Uses: []assistant.Use{{Kind: assistant.UseQuestions, Amount: usd(31), Count: 12}, {Kind: assistant.UseHelpers, Amount: usd(11), Count: 5}}},
 	}

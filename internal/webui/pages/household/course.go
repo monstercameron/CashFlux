@@ -4,7 +4,6 @@ package household
 
 import (
 	"context"
-	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -45,7 +44,7 @@ func course(ctx context.Context, page rx.Getter[household.Page]) h.Node {
 					key += ".nobody"
 				}
 				// A person has the same colour on both sides of the line.
-				out[i] = design.TimeBand{ID: side + "-" + part.Who.ID, Name: i18n.T(ctx, key, i18n.Str("name", who)), Amounts: amounts(part), Ink: design.Ink(i%8 + 1)}
+				out[i] = design.TimeBand{ID: side + "-" + part.Who.ID, Name: i18n.T(ctx, key, design.Named("name", who)), Amounts: amounts(part), Ink: design.Ink(i%8 + 1)}
 			}
 			return out
 		}
@@ -58,7 +57,7 @@ func course(ctx context.Context, page rx.Getter[household.Page]) h.Node {
 			if len(missing) == 0 {
 				return nil
 			}
-			return []design.Sentence{design.Say("web.household.course.missing", design.Word("currencies", strings.Join(missing, i18n.T(ctx, "web.household.sep"))))}
+			return []design.Sentence{design.Say("web.household.course.missing", design.Word("currencies", design.Listed(ctx, missing)))}
 		},
 		Picture: design.BandsPicture(design.BandsOpts{
 			Line: func(t *rx.Track) []design.DayAmount {

@@ -24,7 +24,8 @@ CONSTANTS
     MaxCrashes,
     CheckAtomicUnsent,      \* household and unsent book are written together in one transaction
     CheckForgetAfterOutbox, \* a change leaves the unsent book only once the outbox has it
-    CheckKeepWhileUnsigned  \* changes are recorded even while sign-in is not confirmed
+    CheckKeepWhileUnsigned, \* changes are recorded even while sign-in is not confirmed
+    CheckNotePutBack        \* a household that is put back from a file or a copy is recorded like a change
 
 VARIABLES
     diskData,
@@ -73,6 +74,16 @@ SaveChange ==
               /\ pending' = pending \cup {id}
               /\ UNCHANGED diskUnsent
     /\ UNCHANGED <<diskOutbox, server, signedIn, moving, dropped, crashes>>
+
+\* Put the household back from a file or a copy, also in a workspace that is not open. For the other
+\* devices that is one more change, and the household is saved with its note in one transaction.
+PutBack ==
+    /\ made < MaxChanges
+    /\ LET id == made + 1 IN
+       /\ made' = id
+       /\ diskData' = diskData \cup {id}
+       /\ diskUnsent' = IF CheckNotePutBack THEN diskUnsent \cup {id} ELSE diskUnsent
+    /\ UNCHANGED <<diskOutbox, server, signedIn, pending, moving, dropped, crashes>>
 
 \* Second write when household and unsent book are not saved atomically.
 FlushPending ==
@@ -129,7 +140,7 @@ Crash ==
     /\ dropped' = {}
     /\ UNCHANGED <<Disk, made>>
 
-Next == ToggleSignIn \/ SaveChange \/ FlushPending \/ BeginMove \/ FinishMove \/ SendOutbox \/ Crash
+Next == ToggleSignIn \/ SaveChange \/ PutBack \/ FlushPending \/ BeginMove \/ FinishMove \/ SendOutbox \/ Crash
 Spec == Init /\ [][Next]_vars
 
 \* Every change saved in the household on disk is still tracked in diskUnsent, diskOutbox, or server.

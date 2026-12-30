@@ -38,10 +38,13 @@ func TestNumbers(t *testing.T) {
 			t.Errorf("%q is %v, %v; want unknown", text, known, ok)
 		}
 	}
-	for _, text := range []string{"abc", "1.2.3", "1,23", "12-18-2026", "1.5E+08", "(5", "(-5)", "1234,567.0", "10 shares", "1.234,5"} {
+	for _, text := range []string{"abc", "1.2.3", "1,23", "12-18-2026", "1.5E+08", "(5", "(-5)", "1234,567.0", "10 shares", "1.234,5", "0,125", "-0,500", "01,234", "1,2 34", "1.2 34", "1  234", "1, 234.50", "1 ,234"} {
 		if got, _, ok := numberOf(text, Point); ok {
 			t.Errorf("%q was read as %s", text, got)
 		}
+	}
+	if got := separatorsOf([]string{"1,2 34", "1,234"}); got != "" {
+		t.Errorf("separatorsOf([1,2 34, 1,234]) = %q, want empty (unclear)", got)
 	}
 }
 

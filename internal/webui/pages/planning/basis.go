@@ -7,7 +7,6 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
-	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -27,7 +26,7 @@ func (p *planner) basis(ctx context.Context, sections func(context.Context) []de
 			return ""
 		},
 		Ready: func(t *rx.Track) bool { return p.access.Get(t) != unknown },
-		Close: func() { p.rc.SetQuery(design.OpenKey, "", router.WithScroll(false)) },
+		Close: func() { design.CloseDrawer(p.rc) },
 		Title: func(string) kit.Text { return kit.Msg("web.planning.basis") },
 		Body: func(ctx context.Context, _ string, close func()) h.Node {
 			return basisRecord(ctx, sections(ctx), close)
@@ -43,7 +42,10 @@ func basisRecord(ctx context.Context, sections []design.Section, close func()) h
 func told(title string, text rx.Getter[string]) design.Section {
 	return design.Section{
 		Title: kit.Msg("web.planning." + title), When: func(t *rx.Track) bool { return text(t) != "" },
-		Body: func(context.Context) h.Node { return h.P(ds.Prose, h.Text(text)) },
+		Body: func(ctx context.Context) h.Node {
+			tongue := design.Tongue(ctx)
+			return h.P(ds.Prose, h.Text(func(t *rx.Track) string { tongue(t); return text(t) }))
+		},
 	}
 }
 
@@ -86,7 +88,7 @@ func paceSum(ctx context.Context, pace *planning.Pace) []entry {
 	out = append(out, signed(msg(ctx, "basis.usual"), pace.Before))
 	if pace.Debts != nil {
 		key := "basis.interest"
-		if paysDebts(*pace) {
+		if pace.PaysDebts() {
 			key = "basis.debts"
 		}
 		out = append(out, signed(msg(ctx, key), negMoney(*pace.Debts)), signed(msg(ctx, "basis.left"), pace.Kept))
@@ -109,6 +111,13 @@ func retirementBasis(ctx context.Context, value rx.Getter[planning.Retirement]) 
 		})),
 		told("basis.added.title", func(*rx.Track) string { return msg(ctx, "basis.added") }),
 		told("basis.need.title", with(func(v planning.Retirement) bool { return v.Needed != nil }, func(v planning.Retirement) string {
+			if v.NeededBy == planning.NeededByHorizon && v.Used.Return != nil && v.Used.Inflation != nil {
+				return msg(ctx, "basis.need.horizon",
+					i18n.Int("years", v.Horizon),
+					i18n.Str("percent", design.Percent(*v.Used.Return)),
+					i18n.Str("inflation", design.Percent(*v.Used.Inflation)),
+					i18n.Str("share", design.Percent(v.NeededShare)))
+			}
 			return msg(ctx, "basis.need", i18n.Str("percent", design.Percent(v.NeededShare)))
 		})),
 		told("basis.futures.title", with(func(v planning.Retirement) bool { return v.Futures != nil && v.Used.Return != nil }, func(v planning.Retirement) string {

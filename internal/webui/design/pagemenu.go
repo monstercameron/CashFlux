@@ -99,6 +99,7 @@ func PageMenu(ctx context.Context, o PageMenuOpts) h.Node {
 		list,
 		h.On("pointerleave", func(h.Event) { m.point("") }),
 		h.P(menuNoneStyle.Sheet(), h.Aria("live", "polite"), h.Text(func(t *rx.Track) string {
+			Tongue(ctx)(t)
 			if m.sought(t) == "" || m.firstVal.Get(t) != "" {
 				return ""
 			}
@@ -132,29 +133,47 @@ func newPageMenu(ctx context.Context, o PageMenuOpts) *pageMenu {
 }
 
 // keepInSight scrolls the column to the current page when that is out of sight: at the start, on another page
-// and after the menu became narrow or wide. Deferred past paint so route mounts do not force synchronous layout.
+// and after the menu became narrow or wide.
 func (m *pageMenu) keepInSight(ctx context.Context) h.Item {
 	if !m.o.Column {
 		return h.Group()
 	}
-	var cancel func()
-	rx.WatchSync(ctx, func(t *rx.Track) {
-		_, _ = m.here(t), m.slim(t)
-		if cancel != nil {
-			cancel()
+	onceShown(ctx, func(t *rx.Track) { _, _ = m.here(t), m.slim(t) }, func() {
+		here := m.frame.Find(`[data-here="true"]`)
+		if !here.IsConnected() || !m.topRef.IsConnected() {
+			return
 		}
-		cancel = rx.After(ctx, 0, func() {
-			here := m.frame.Find(`[data-here="true"]`)
-			if !here.IsConnected() || !m.topRef.IsConnected() {
-				return
-			}
-			column, entry, covered := m.frame.BoundingRect(), here.BoundingRect(), m.topRef.BoundingRect().Height
-			if from := entry.Top - column.Top; from < covered || from+entry.Height > column.Height {
-				m.frame.SetScrollTop(m.frame.ScrollTop() + from - column.Height/2)
-			}
-		})
+		if by := outOfSight(m.frame.BoundingRect(), here.BoundingRect(), m.topRef.BoundingRect().Height, m.frame.Find("[data-menu-foot]").BoundingRect().Height); by != 0 {
+			m.frame.SetScrollTop(m.frame.ScrollTop() + by)
+		}
 	})
 	return h.Group()
+}
+
+// outOfSight is how far a column scrolls to bring an entry to its middle, or nothing when the entry is in
+// sight. The search above and the commands below stay in place and cover the entries under them.
+func outOfSight(column, entry h.Rect, top, foot float64) float64 {
+	from := entry.Top - column.Top
+	if from >= top && from+entry.Height <= column.Height-foot {
+		return 0
+	}
+	return from - column.Height/2
+}
+
+// onceShown runs do after a change of what read reads, when the page shows that change. A large change is shown
+// in several steps, so a timer alone may run between them and find the page as it was. The timer after the
+// last step lets the browser paint first, so that measuring does not hold up the new page.
+func onceShown(ctx context.Context, read func(*rx.Track), do func()) {
+	var cancel func()
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		read(t)
+		rx.AfterCommit(ctx, func() {
+			if cancel != nil {
+				cancel()
+			}
+			cancel = rx.After(ctx, 0, do)
+		})
+	})
 }
 
 func (m *pageMenu) slim(t *rx.Track) bool {
@@ -310,7 +329,7 @@ func (m *pageMenu) groups(ctx context.Context, slim bool) h.Node {
 
 func (m *pageMenu) group(ctx context.Context, group rx.Read[MenuGroup], slim bool) h.Node {
 	id := group.Peek().ID
-	name := group.Peek().Label
+	name := newestText(group.Peek().Label, func(t *rx.Track) kit.Text { return group.Get(t).Label })
 	lines := kit.Common{}.ElementID(ctx, "menu-"+id)
 	closed := rx.NewMemo(ctx, func(t *rx.Track) bool { return m.folded(t, id) })
 	fold := func(want bool) { m.fold(id, want) }
@@ -321,7 +340,7 @@ func (m *pageMenu) group(ctx context.Context, group rx.Read[MenuGroup], slim boo
 		return slices.ContainsFunc(group.Get(t).Items, func(item MenuItem) bool { return m.matches(ctx, t, item) })
 	}
 	sameItem := func(a, b MenuItem) bool { return navItemEqual(ctx, a, b) }
-	return h.Div(menuGroupStyle.Sheet(), h.BindAttr("data-hidden", func(t *rx.Track) string { return strconv.FormatBool(group.Get(t).Hidden) }), h.BindAttr("data-shown", func(t *rx.Track) string { return strconv.FormatBool(seen(t)) }),
+	return h.Div(menuGroupStyle.Sheet(), h.Data("area", id), h.BindAttr("data-hidden", func(t *rx.Track) string { return strconv.FormatBool(group.Get(t).Hidden) }), h.BindAttr("data-shown", func(t *rx.Track) string { return strconv.FormatBool(seen(t)) }),
 		h.BindAttr("data-folded", func(t *rx.Track) string {
 			return strconv.FormatBool(closed.Get(t) && m.sought(t) == "")
 		}),
@@ -351,18 +370,30 @@ func (m *pageMenu) group(ctx context.Context, group rx.Read[MenuGroup], slim boo
 							return strconv.FormatBool(m.current(t, first.ID, first.Href))
 						}),
 						h.BindAttr("data-first", func(t *rx.Track) string { return strconv.FormatBool(m.firstSel.IsSelected(t, first.ID)) }),
-						h.Div(menuFoldStyle.Sheet(), m.entry(ctx, id, item, slim, group.Peek().Layout == MenuSigns), m.dots(ctx, id, first.ID, first.Label, slim || group.Peek().Layout == MenuSigns)))
+						h.Div(menuFoldStyle.Sheet(), m.entry(ctx, id, item, slim, group.Peek().Layout == MenuSigns), m.dots(ctx, id, first.ID, itemName(item), slim || group.Peek().Layout == MenuSigns)))
 				})))
+}
+
+// newestText is a name that the menu keeps on the screen. What a household wrote can be written anew while
+// the line stays, so it is asked for again. The app's own names only change with the language, and follow it.
+func newestText(first kit.Text, now rx.Getter[kit.Text]) kit.Text {
+	if _, written := first.Literal(); !written {
+		return first
+	}
+	return kit.Fn(func(t *rx.Track) string {
+		text, _ := now(t).Literal()
+		return text
+	})
+}
+
+func itemName(item rx.Read[MenuItem]) kit.Text {
+	return newestText(item.Peek().Label, func(t *rx.Track) kit.Text { return item.Get(t).Label })
 }
 
 // entry is the link to a page. In a narrow menu, and where a group has only signs, it is a sign that says
 // its name when one points at it.
 func (m *pageMenu) entry(ctx context.Context, groupID string, item rx.Read[MenuItem], slim, sign bool) h.Node {
-	first := item.Peek()
-	name := first.Label
-	if _, lit := first.Label.Literal(); lit {
-		name = kit.Fn(func(t *rx.Track) string { return item.Get(t).Label.Getter(ctx)(t) })
-	}
+	first, name := item.Peek(), itemName(item)
 	link := func(ctx context.Context, attrs []h.Item) h.Node {
 		words := []h.Item{menuNameStyle.Sheet(), name.Node(ctx)}
 		if slim || sign {
@@ -372,7 +403,7 @@ func (m *pageMenu) entry(ctx context.Context, groupID string, item rx.Read[MenuI
 		aItems = append(aItems, h.Href(first.Href))
 		if first.elsewhere() {
 			aItems = append(aItems, h.Attr("target", "_blank"), h.Attr("rel", "noopener noreferrer"))
-			words = append(words, h.Span(ds.SrOnly, h.T(" "+i18n.T(ctx, "web.menu.tab"))))
+			words = append(words, h.Span(ds.SrOnly, h.T(" "), kit.Msg("web.menu.tab").Node(ctx)))
 		} else if m.pathSel != nil {
 			aItems = append(aItems, h.BindAttr("aria-current", func(t *rx.Track) string {
 				if m.pathSel.IsSelected(t, first.Href) {

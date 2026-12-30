@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/csvsafe"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/household"
@@ -519,7 +520,7 @@ func TestExport(t *testing.T) {
 	}
 	same(t, "name", file.Name+" "+file.MIME, "shared-costs.csv text/csv")
 	want := []string{
-		"Day,Kind,What for,Paid by,For,Amount,Currency",
+		csvsafe.Mark + "Day,Kind,What for,Paid by,For,Amount,Currency",
 		",cost,Odd,gone,Ana,300,JPY",
 		",cost,Odd,gone,Ben,-0.05,USD",
 		`2026-03-01,cost,"'=Dinner, wine",Ana,Ana,5.01,USD`,

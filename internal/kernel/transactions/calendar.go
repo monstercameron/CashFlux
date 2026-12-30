@@ -9,6 +9,8 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/counted"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -27,27 +29,40 @@ func (b *books) calendar(view View) (Calendar, error) {
 	if err != nil {
 		return Calendar{}, err
 	}
-	hits, err := f.find(month.has)
-	if err != nil {
-		return Calendar{}, err
-	}
-	prefs, err := kernelread.Preferences(b.r)
-	if err != nil {
-		return Calendar{}, err
-	}
-	starts := prefs.WeekStartWeekday()
-	out := Calendar{Month: month.from, Monday: starts == time.Monday}
-	if out.Days, err = b.daySums(hits, func(t time.Time) time.Time { return t }); err != nil {
-		return Calendar{}, err
-	}
-	if out.Weeks, err = b.daySums(hits, func(t time.Time) time.Time { return dateutil.WeekStart(t, starts) }); err != nil {
-		return Calendar{}, err
-	}
 	chosen := chosenDaySet(view.Days)
-	if len(chosen) == 0 {
-		return out, nil
+	if !f.filtered() && len(chosen) == 0 {
+		key := month.from.Format(time.DateOnly) + "|" + b.today.Format(time.DateOnly)
+		return kernel.Cached(b.r, "transactions.calendar", key, calendarDeps, cloneCalendar, func() (Calendar, error) {
+			settings, err := kernel.Settings(b.r)
+			if err != nil {
+				return Calendar{}, err
+			}
+			accounts, err := kernel.List(b.r, kernel.Accounts)
+			if err != nil {
+				return Calendar{}, err
+			}
+			links, err := kernel.List(b.r, kernel.TxnLinks)
+			if err != nil {
+				return Calendar{}, err
+			}
+			own := &books{
+				r: b.r, now: b.now, today: b.today, rates: kernelread.Rates(settings),
+				accounts: accounts, account: index(accounts, func(a domain.Account) string { return a.ID }),
+				links: links, entries: map[string]counted.Entry{},
+			}
+			cf, err := own.filterOf(view)
+			if err != nil {
+				return Calendar{}, err
+			}
+			return own.calendarMonth(cf, month)
+		})
 	}
-	if hits, err = f.find(func(t time.Time) bool { return chosen[dateutil.CalendarDayUTC(t)] }); err != nil {
+	out, err := b.calendarMonth(f, month)
+	if err != nil || len(chosen) == 0 {
+		return out, err
+	}
+	hits, err := f.find(func(t time.Time) bool { return chosen[dateutil.CalendarDayUTC(t)] })
+	if err != nil {
 		return Calendar{}, err
 	}
 	if out.ChosenTotal, err = b.summed(hits); err != nil {
@@ -72,6 +87,26 @@ func (b *books) calendar(view View) (Calendar, error) {
 		out.Chosen = append(out.Chosen, row)
 	}
 	return out, nil
+}
+
+func (b *books) calendarMonth(f *filter, month days) (Calendar, error) {
+	prefs, err := kernelread.Preferences(b.r)
+	if err != nil {
+		return Calendar{}, err
+	}
+	starts := prefs.WeekStartWeekday()
+	gridStart := dateutil.WeekStart(month.from, starts)
+	grid := days{from: gridStart, to: gridStart.AddDate(0, 0, 41)}
+	hits, err := f.find(grid.has)
+	if err != nil {
+		return Calendar{}, err
+	}
+	out := Calendar{Month: month.from, WeekStart: starts}
+	if out.Days, err = b.daySums(hits, func(t time.Time) time.Time { return t }); err != nil {
+		return Calendar{}, err
+	}
+	out.Weeks, err = b.daySums(hits, func(t time.Time) time.Time { return dateutil.WeekStart(t, starts) })
+	return out, err
 }
 
 // chosenDaySet normalizes requested calendar days, ignoring zero values and duplicates and keeping at most MaxCalendarDays.
@@ -133,14 +168,13 @@ func (b *books) divide(sum *DaySum, hits []hit) error {
 	}
 	net := spent.total()
 	sum.In = came.total()
-	var err error
-	if sum.Spent.Amount, err = net.Amount.NegChecked(); err != nil {
-		return err
-	}
-	sum.Spent.Missing = net.Missing
+	sum.Spent = kernel.Total{Amount: money.Zero(net.Amount.Currency), Missing: net.Missing}
+	sum.Back = sum.Spent
 	if net.Amount.IsPositive() {
-		sum.Spent.Amount = money.Zero(net.Amount.Currency)
-		sum.In.Amount, err = sum.In.Amount.Add(net.Amount)
+		sum.Back.Amount = net.Amount
+		return nil
 	}
+	var err error
+	sum.Spent.Amount, err = net.Amount.NegChecked()
 	return err
 }

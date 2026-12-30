@@ -185,3 +185,23 @@ func TestRemoveFieldTakesTheValues(t *testing.T) {
 		}
 	}
 }
+
+func TestFieldsRejectInvisibleChoicesAndBadIDs(t *testing.T) {
+	_, api, _ := household(t)
+	for name, id := range map[string]string{"spaces": "   ", "invisible": "\u200b"} {
+		_, err := api.AddField(t.Context(), text(id, "Valid"))
+		expect(t, name, err, "id: "+settings.ProblemName)
+	}
+	invisibleChoices := settings.FieldDraft{ID: "c-inv", For: "account", Name: "Invisible", Kind: settings.FieldChoice, Choices: []string{"\u200b", "\u200c"}}
+	_, err := api.AddField(t.Context(), invisibleChoices)
+	expect(t, "invisible choices", err, "choices: "+settings.ProblemChoices)
+
+	dirtyChoices := settings.FieldDraft{ID: "c-dirty", For: "account", Name: "Dirty", Kind: settings.FieldChoice, Choices: []string{"ok\x00bad", "line\nbreak"}}
+	if _, err := api.AddField(t.Context(), dirtyChoices); err != nil {
+		t.Fatalf("dirty choices: %v", err)
+	}
+	got := fieldOf(t, api, "c-dirty").Choices
+	if want := []string{"okbad", "line break"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Choices = %q, want %q", got, want)
+	}
+}

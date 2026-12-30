@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/device"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -166,7 +167,7 @@ func TestWhatIsSaidAboutADebt(t *testing.T) {
 		"a charge": {domain.Transaction{ID: "late", Amount: usd(1000), Source: domain.TxnSourceScanned},
 			"It shows $720.00 owed now instead of $700.00 owed, because purchases had lowered it. The spending or income of some months counts differently as well."},
 		"a payment": {domain.Transaction{ID: "late", Amount: usd(-90000), TransferAccountID: "checking", TransferGroupID: "pay"},
-			"It shows $190.00 in credit now instead of $1,610.00 owed, because payments had raised it."},
+			"It shows $190.00 in your favor now instead of $1,610.00 owed, because payments had raised it."},
 		"nothing that anybody notices": {domain.Transaction{ID: "late", Amount: usd(0), Source: domain.TxnSourceScanned}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -188,6 +189,56 @@ func TestWhatIsSaidAboutADebt(t *testing.T) {
 				t.Errorf("it says %q, want %q, copies %v", said, want, w.copies.whys)
 			}
 		})
+	}
+}
+
+// A charge on such a card was above zero, so that it could be filed under a category for income. That does not
+// stop the correction, and the person hears which entry needs a category now.
+func TestADebtWithSpendingUnderIncome(t *testing.T) {
+	c := newComputer()
+	w := c.window(t)
+	w.household(t)
+	w.card(t)
+	ok(t, w.app.PutCategory(domain.Category{ID: "pay", Name: "Other income", Kind: domain.KindIncome}))
+	ok(t, w.app.PutTransaction(domain.Transaction{ID: "cinema", AccountID: "card", Date: date(5), Desc: "Cinema", CategoryID: "pay", Amount: usd(1200), Source: domain.TxnSourceScanned}))
+	c.sleep(day)
+	if got := w.owes(t); got != 72200 {
+		t.Errorf("%d is owed, want 72200", got)
+	}
+	want := "“Visa” was corrected | “Cinema” was filed under “Other income”, which is for income, but it is spending. It has no category now, so choose one on Transactions."
+	if got := w.notes(t); len(got) != 2 || !slices.Contains(got, want) {
+		t.Errorf("it says %q", got)
+	}
+}
+
+// What somebody took back is not done again by itself, not on the next day either, until they put it back.
+func TestACorrectionIsTakenBack(t *testing.T) {
+	c := newComputer()
+	w := c.window(t)
+	w.household(t)
+	w.card(t)
+	c.sleep(day)
+	if got := w.owes(t); got != 71000 {
+		t.Fatalf("%d is owed, want 71000", got)
+	}
+	entries, err := kernel.Query(t.Context(), w.host.Kernel, func(r kernel.Reader) ([]auditlog.Entry, error) { return kernel.List(r, kernel.History) })
+	ok(t, err)
+	at := slices.IndexFunc(entries, func(e auditlog.Entry) bool { return e.Command == "accounts.repair-debt" })
+	undo := func() {
+		t.Helper()
+		_, err := w.host.Kernel.Reverse(t.Context(), entries[at].ID, func(*kernel.Tx, kernel.Reversal) error { return nil })
+		ok(t, err)
+	}
+	undo()
+	said := w.notes(t)
+	c.sleep(day)
+	c.sleep(day)
+	if got := w.owes(t); got != 65000 || len(w.notes(t)) != len(said) {
+		t.Errorf("%d is owed after it was taken back, want 65000; it says %q", got, w.notes(t))
+	}
+	undo() // puts it back
+	if got := w.owes(t); got != 71000 {
+		t.Errorf("%d is owed after it was put back, want 71000", got)
 	}
 }
 

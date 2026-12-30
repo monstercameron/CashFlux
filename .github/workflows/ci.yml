@@ -5,6 +5,12 @@ on:
     branches: [main]
   pull_request:
 
+# One run and one waiting for each pull request: a newer push takes the place of the one that waits. Every
+# push to main keeps its own run, because a release rests on it.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
@@ -56,7 +62,8 @@ jobs:
           git diff --exit-code -- buf.yaml buf.gen.yaml proto internal/backendrpc/pb
 
       - name: Test (pure logic packages — js/wasm view packages are build-tagged out)
-        run: go test ./...
+        # The random households of sync and the pages take over the ten minutes that go gives a package.
+        run: go test -timeout=30m ./...
 
       - name: Build server
         run: go build ./cmd/cashflux-server
@@ -118,6 +125,9 @@ jobs:
 
       - name: Desktop window tests
         run: node --test desktop/links.test.js
+
+      - name: Page speed summary tests
+        run: node --test tools/webpreview/page-speed.test.mjs
 
   e2e:
     name: E2E deploy gate (@prod) ${{ matrix.shard }}/2

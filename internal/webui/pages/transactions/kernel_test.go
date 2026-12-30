@@ -26,7 +26,7 @@ func usd(cents int64) money.Money { return money.New(cents, "USD") }
 func march(d int) time.Time { return time.Date(2026, 3, d, 0, 0, 0, 0, time.UTC) }
 
 // household has a few real records of March 2026.
-func household(t *testing.T) *webuitest.App {
+func household(t testing.TB) *webuitest.App {
 	t.Helper()
 	app := webuitest.New(t)
 	kerneltest.Seed(t, app.Fixture, kernel.Accounts,
@@ -103,6 +103,23 @@ func TestWithoutAnAccount(t *testing.T) {
 	s.WaitFor("the page", has(s, "Add an account first"))
 	if month := app.Kernel.Today().Format("January 2006"); strings.Contains(s.Text(), month) {
 		t.Errorf("the page offers other months than %s", month)
+	}
+}
+
+// The line is saved nowhere when the form takes it over, so Escape must not lose it without a question.
+// Nobody answers the question here, and the form stays.
+func TestTheFormKeepsTheLineItWasOpenedWith(t *testing.T) {
+	s := real(t, household(t), "/transactions?open=line")
+	s.User.Type(s.Find("textbox", "What did you pay?"), "42 Corner Market yesterday")
+	press(t, s, "More details")
+	s.WaitFor("the form", has(s, "Which way?"))
+	if got := s.Field("Amount").Value(); got != "42.00" {
+		t.Errorf("the form starts with %q", got)
+	}
+	s.User.Press(s.Field("Amount"), "Escape")
+	s.Flush()
+	if !has(s, "Which way?")() {
+		t.Fatal("Escape closed the form and lost the line")
 	}
 }
 
@@ -229,5 +246,33 @@ func TestTransferOnRealRecords(t *testing.T) {
 	s.WaitFor("the message", has(s, "Made a transfer"))
 	if got := stored(t, app, "paint"); got.TransferAccountID != "savings" {
 		t.Errorf("stored %+v", got)
+	}
+}
+
+func TestSingleAccountCannotTransferShowsEmptyState(t *testing.T) {
+	app := webuitest.New(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts,
+		domain.Account{ID: "checking", Name: "Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD"},
+	)
+	kerneltest.Seed(t, app.Fixture, kernel.Categories,
+		domain.Category{ID: "food", Name: "Groceries", Kind: domain.KindExpense},
+	)
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "kroger", AccountID: "checking", Date: march(10), Payee: "Kroger", Amount: usd(-45_20), CategoryID: "food"},
+	)
+	s := real(t, app, "/transactions?transfer=kroger")
+	s.WaitFor("empty transfer state", has(s, "Add another account first", "Add account"))
+}
+
+// Report R7-S8 L-5: submitting Make it a transfer without choosing an account
+// must attach the error to the Account field and say "Choose an account."
+func TestTransferWithoutAccountHighlightsFieldWithPlainError(t *testing.T) {
+	app := household(t)
+	s := real(t, app, "/transactions?transfer=paint")
+	s.WaitFor("the question", has(s, "Where did it go?"))
+	press(t, s, "Make it a transfer")
+	s.WaitFor("plain account error", has(s, "Fields to fix: 1", "Choose an account."))
+	if strings.Contains(s.Text(), "that is in use") {
+		t.Errorf("error still says 'that is in use': %s", s.Text())
 	}
 }

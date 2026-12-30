@@ -27,18 +27,18 @@ func TestReceiptsWhosePartsDoNotAddUp(t *testing.T) {
 		uneven           categories.Uneven
 		says, link, href string
 	}{
-		"short": {one(nil), "A receipt of $90.00 from Harbor Warehouse Club counts whole under “Groceries”: its parts are $50.00 short.", "Open it", "/transactions?open=warehouse"},
+		"short": {one(nil), "A receipt of $90 from Harbor Warehouse Club counts whole under “Groceries”: its parts are $50 short.", "Open it", "/transactions?open=warehouse"},
 		"over, without a shop and a category": {
 			one(func(u *categories.Uneven) { u.Payee, u.Category, u.Over = "", "", true }),
-			"A receipt of $90.00 counts whole under “Without a category”: its parts are $50.00 more than that.", "Open it", "/transactions?open=warehouse",
+			"A receipt of $90 counts whole under “Without a category”: its parts are $50 more than that.", "Open it", "/transactions?open=warehouse",
 		},
 		"income": {
 			one(func(u *categories.Uneven) { u.Income, u.Payee, u.Category = true, "Lakeside Studio", "Salary" }),
-			"Income of $90.00 from Lakeside Studio counts whole under “Salary”: its parts are $50.00 short.", "Open it", "/transactions?open=warehouse",
+			"Income of $90 from Lakeside Studio counts whole under “Salary”: its parts are $50 short.", "Open it", "/transactions?open=warehouse",
 		},
 		"several": {
 			categories.Uneven{Count: 3, Total: kernel.Total{Amount: dollars(24000)}},
-			"3 transactions each count whole in one category, $240.00 together: their parts do not add up.", "Review them", "/transactions?review=waiting",
+			"3 transactions each count whole in one category, $240 together: their parts do not add up.", "Review them", "/transactions?review=waiting",
 		},
 		"several without an exchange rate": {
 			categories.Uneven{Count: 3, Total: kernel.Total{Amount: dollars(24000), Missing: []string{"CHF"}}},

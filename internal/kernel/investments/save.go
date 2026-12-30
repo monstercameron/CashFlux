@@ -126,7 +126,16 @@ func (p plan) edit(edit Edit) error {
 	// holding first.
 	shares, paid := quantity.Decimal(edit.Shares), minor(edit.Paid)
 	if shares != h.Position.Shares || !sameAmount(paid, h.Cost) {
-		changed, err := h.With(shares, paid)
+		change := func() (holdings.Position, error) { return h.With(shares, paid) }
+		if shares > h.Position.Shares && h.IsSplit(shares, paid) {
+			// Shares that somebody bought would have cost something. Without this they would have no day and no cost.
+			change = func() (holdings.Position, error) { return h.Split(shares) }
+			p.tx.Notify(NoticeSplit)
+			if err := p.splitAfterSales(h.ID); err != nil {
+				return err
+			}
+		}
+		changed, err := change()
 		if err != nil {
 			return h.refused(err, p.today)
 		}
@@ -134,12 +143,23 @@ func (p plan) edit(edit Edit) error {
 	}
 	edit.fill(&h)
 	if to.ID != h.AccountID {
-		if err := p.moveSales(h, to); err != nil {
-			return err
-		}
 		h.AccountID, h.account = to.ID, to
 	}
 	return p.save(h)
+}
+
+// splitAfterSales notes on the sales of a holding that the shares they left were split.
+func (p plan) splitAfterSales(holdingID string) error {
+	for _, sale := range p.sales {
+		if sale.HoldingID != holdingID || sale.Split {
+			continue
+		}
+		sale.Split = true
+		if err := kernel.Put(p.tx, kernel.RealizedSales, sale); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (p plan) remove(id string) error {

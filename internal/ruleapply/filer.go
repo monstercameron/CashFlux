@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/moneyback"
 	"github.com/monstercameron/CashFlux/internal/payeealias"
 	"github.com/monstercameron/CashFlux/internal/rules"
 )
@@ -36,7 +37,8 @@ type Filer struct {
 	shown      map[string]string
 	merchants  map[string]merchant
 	categories map[string]bool
-	accounts   map[string]bool
+	income     map[string]bool
+	accounts   map[string]domain.Account
 	members    map[string]bool
 }
 
@@ -54,11 +56,12 @@ func New(h Household) *Filer {
 		shown:      make(map[string]string),
 		merchants:  make(map[string]merchant),
 		categories: make(map[string]bool, len(h.Categories)),
-		accounts:   make(map[string]bool, len(h.Accounts)),
+		income:     make(map[string]bool),
+		accounts:   make(map[string]domain.Account, len(h.Accounts)),
 		members:    make(map[string]bool, len(h.Members)),
 	}
 	for _, a := range h.Accounts {
-		f.accounts[a.ID] = true
+		f.accounts[a.ID] = a
 	}
 	for _, m := range h.Members {
 		f.members[m.ID] = true
@@ -66,6 +69,9 @@ func New(h Household) *Filer {
 	var named []rules.Rule
 	for _, c := range h.Categories {
 		f.categories[c.ID] = true
+		if c.Kind == domain.KindIncome {
+			f.income[c.ID] = true
+		}
 		if name := strings.TrimSpace(c.Name); utf8.RuneCountInString(name) >= shortestName {
 			named = append(named, rules.Rule{Match: name, SetCategoryID: c.ID})
 		}
@@ -109,15 +115,16 @@ func (f *Filer) Facts(t domain.Transaction) rules.Facts {
 }
 
 // Concerns reports whether the rules look at a transaction at all: not at money moved between the
-// household's own accounts, nor at a balance correction.
-func Concerns(t domain.Transaction) bool { return !t.IsTransfer() && !t.IsBalanceCheckpoint() }
+// household's own accounts, nor at a balance correction, which only a person can file.
+func Concerns(t domain.Transaction) bool { return !t.IsTransfer() && !t.CorrectsBalance() }
 
 // Decide says which rule decides what about a transaction, if the rules look at it at all. After
 // the rules come the categories: one with a name of four letters or more is chosen for what is
 // named like it, and then the deciding rule has no id.
 //
 // What a rule sends into a category, to an account or to a member that is gone is decided by no
-// one: a later rule would only guess.
+// one: a later rule would only guess. The same goes for money back and a category for income, which it
+// cannot have (package moneyback).
 func (f *Filer) Decide(t domain.Transaction) rules.Decision { return f.decide(f.all, t) }
 
 func (f *Filer) decide(list rules.List, t domain.Transaction) rules.Decision {
@@ -125,11 +132,19 @@ func (f *Filer) decide(list rules.List, t domain.Transaction) rules.Decision {
 		return rules.Decision{}
 	}
 	d := list.Decide(f.Facts(t))
-	if r := d.By(rules.SetsCategory); r != nil && !f.categories[r.SetCategoryID] {
-		d.Drop(rules.SetsCategory)
+	if r := d.By(rules.SetsCategory); r != nil {
+		kind := domain.KindExpense
+		if f.income[r.SetCategoryID] {
+			kind = domain.KindIncome
+		}
+		if !f.categories[r.SetCategoryID] || !t.CategoryFits(kind) {
+			d.Drop(rules.SetsCategory)
+		}
 	}
-	if r := d.By(rules.SetsBill); r != nil && !f.accounts[r.SetBillAccountID] {
-		d.Drop(rules.SetsBill)
+	if r := d.By(rules.SetsBill); r != nil {
+		if _, there := f.accounts[r.SetBillAccountID]; !there {
+			d.Drop(rules.SetsBill)
+		}
 	}
 	if r := d.By(rules.SetsMember); r != nil && !f.members[r.SetMemberID] {
 		d.Drop(rules.SetsMember)
@@ -139,10 +154,11 @@ func (f *Filer) decide(list rules.List, t domain.Transaction) rules.Decision {
 
 // File fills in a new transaction. What the person has chosen stays: the rules give a category,
 // tags, an owner or a bill only where there is none, and no category to a transaction that is
-// split over several. The decision says which rule did what.
+// split over several. Money that comes in under a category for spending is then marked as money back
+// (package moneyback). The decision says which rule did what.
 func (f *Filer) File(t domain.Transaction) (domain.Transaction, rules.Decision) {
 	d := f.Decide(t)
-	fill(&t, d)
+	f.fill(&t, d)
 	if r := d.By(rules.AddsTags); r != nil && len(t.Tags) == 0 {
 		t.Tags = slices.Clone(r.SetTags)
 	}
@@ -150,10 +166,15 @@ func (f *Filer) File(t domain.Transaction) (domain.Transaction, rules.Decision) 
 	return t, d
 }
 
+// under files a transaction in a category.
+func (f *Filer) under(t *domain.Transaction, categoryID string) {
+	moneyback.File(t, categoryID, f.accounts[t.AccountID], func(id string) (bool, bool) { return f.income[id], f.categories[id] })
+}
+
 // fill sets what is missing.
-func fill(t *domain.Transaction, d rules.Decision) {
+func (f *Filer) fill(t *domain.Transaction, d rules.Decision) {
 	if r := d.By(rules.SetsCategory); r != nil && t.CategoryID == "" && !t.HasSplits() {
-		t.CategoryID = r.SetCategoryID
+		f.under(t, r.SetCategoryID)
 	}
 	if r := d.By(rules.SetsMember); r != nil && t.IsUnassigned() {
 		t.SetOwners([]string{r.SetMemberID})
@@ -200,9 +221,9 @@ func (f *Filer) Refile(t domain.Transaction, how How, ruleID string) (domain.Tra
 	}
 	before := t
 	if r := d.By(rules.SetsCategory); r != nil && how == Replace {
-		t.CategoryID = r.SetCategoryID
+		f.under(&t, r.SetCategoryID)
 	}
-	fill(&t, d)
+	f.fill(&t, d)
 	if r := d.By(rules.AddsTags); r != nil {
 		t.Tags = withTags(t.Tags, r.SetTags)
 	}

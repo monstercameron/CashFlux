@@ -5,8 +5,6 @@ package todo
 import (
 	"context"
 	"fmt"
-	"strconv"
-	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -26,12 +24,12 @@ func (p *todo) read(ctx context.Context, now rx.Getter[record]) h.Node {
 		Answer: func(t *rx.Track) []design.Sentence { return p.standing(ctx, now(t)) },
 		Sections: []design.Section{
 			{Title: kit.Msg("web.todo.details"), When: func(t *rx.Track) bool { return len(p.details(ctx, now(t))) > 0 }, Body: func(context.Context) h.Node {
-				return h.Key(func(t *rx.Track) string { return rowKey(now(t).Row) }, func(ctx context.Context, _ string) h.Node {
+				return design.Rewritten(ctx, func(t *rx.Track) string { return rowKey(now(t).Row) }, func(ctx context.Context) h.Node {
 					return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Inline: true, Items: p.details(ctx, now(rx.Untracked()))})
 				})
 			}},
 			{Title: kit.Msg("web.todo.form.note"), When: func(t *rx.Track) bool { return now(t).Notes != "" }, Body: func(context.Context) h.Node {
-				return h.Key(func(t *rx.Track) string { return now(t).Notes }, func(_ context.Context, note string) h.Node { return lines(note) })
+				return h.Key(func(t *rx.Track) string { return now(t).Notes }, func(_ context.Context, note string) h.Node { return design.Lines(note) })
 			}},
 			{Title: kit.Msg("web.todo.steps"), When: func(t *rx.Track) bool { return canEdit || len(now(t).StepRows) > 0 }, Body: func(ctx context.Context) h.Node {
 				return p.steps(ctx, now, canEdit)
@@ -50,13 +48,19 @@ func (p *todo) read(ctx context.Context, now rx.Getter[record]) h.Node {
 		}
 		o.Actions = []widgets.Action{{ID: "record-edit", Label: kit.Msg("web.todo.do.edit"), OnClick: func() { p.open(panel{editVerb, id}) }}}
 		o.More = p.dates(ctx, id)
+		if now(rx.Untracked()).Row.Parent != nil {
+			o.More = append(o.More, widgets.MenuEntry{Separator: true}, widgets.MenuEntry{
+				ID: "separate", Label: kit.Msg("web.todo.do.separate"), OnSelect: func() { p.separate(id) },
+				Disabled: func(t *rx.Track) bool { return now(t).Row.Parent == nil },
+			})
+		}
 	}
 	return design.Record(ctx, o)
 }
 
 // standing says when the to-do is due and how far its steps are.
 func (p *todo) standing(ctx context.Context, now record) []design.Sentence {
-	day := design.Day(ctx, now.Due, p.data.Peek().Today)
+	day := design.Day(ctx, now.Due, design.Today(ctx))
 	var out []design.Sentence
 	switch {
 	case now.Done:
@@ -69,7 +73,7 @@ func (p *todo) standing(ctx context.Context, now record) []design.Sentence {
 		out = append(out, design.Say("web.todo.record.due", design.Figure("day", day, design.Plain)))
 	}
 	if task := now.Row; task.Steps > 0 {
-		out = append(out, design.SayCount("web.todo.record.steps", task.Steps, design.Word("done", strconv.Itoa(task.StepsDone))))
+		out = append(out, design.SayCount("web.todo.record.steps", task.Steps, design.Word("done", design.CountText(task.StepsDone))))
 	}
 	return out
 }
@@ -146,16 +150,4 @@ func rowKey(row tasks.Row) string {
 	}
 	row.Parent = nil
 	return fmt.Sprint(row, hasParent, parent)
-}
-
-// lines is text with the line breaks somebody typed.
-func lines(text string) h.Node {
-	var out []h.Item
-	for i, line := range strings.Split(text, "\n") {
-		if i > 0 {
-			out = append(out, h.Br())
-		}
-		out = append(out, h.T(line))
-	}
-	return h.Div(out...)
 }

@@ -8,7 +8,7 @@
 //     was found to be. That holds after the transaction is renamed, moved to another account,
 //     merged or deleted, and when two devices add the same import.
 //   - Nothing silent. Every line of a file is in exactly one of the four states, and Counts add up
-//     to the lines of the file. Add is refused while one line or question is without an answer.
+//     to the lines of the file. What is not among them, such as a worksheet without payments, is in LeftOut. Add is refused while one line or question is without an answer.
 //   - One step back. Add and TakeBack are one commit each, with everything they cause: links,
 //     splits, set-aside money, tasks and what the rules did.
 //   - Agreed to. ReadWithService sends to an AI service only what an Offer named that a person has just
@@ -19,9 +19,9 @@
 // are kept. Its file is kept only while a service can still read it, which ends when the import is added or
 // thrown away, or when a copy in Files was asked for.
 //
-// Amounts are negative when money leaves an account. They are in the currency of the account and
-// never converted, so no exchange rate can be missing. A line in another currency is a line that
-// cannot be read. Days are midnight UTC, and included at both ends of a period.
+// Amounts are negative when money leaves an account. They are never converted, so no exchange rate can be
+// missing: a line is in the currency that the file says, and what is booked in that of the account. A line in
+// another currency than the account cannot be booked before a person types what the account was charged. Days are midnight UTC, and included at both ends of a period.
 //
 // A command needs a member who may edit and is refused with kernel.ErrForbidden otherwise. It fails
 // with kernel.ErrNotFound when the import, a line or an account is gone, and commands of a review
@@ -30,6 +30,7 @@ package documents
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -98,7 +99,7 @@ type API interface {
 	// fails with kernel.ErrConflict and books nothing. While Counts.Need is not 0 or a question is
 	// open it is refused with ProblemOpen.
 	Add(ctx context.Context, importID string, seen kernel.Stamp) (kernel.Receipt, error)
-	// TakeBack removes what an import added and undoes its links and splits. Nothing else changes,
+	// TakeBack removes what an import added, undoes its links and splits, and brings back what it took out. Nothing else changes,
 	// and the lines stay to be read. What happens to transactions somebody changed since is said by
 	// changed. An import from an earlier version that did not mark its transactions is refused with
 	// ProblemOld.
@@ -154,9 +155,11 @@ type Outcome struct {
 	// NeedsService: the file is kept, and can only be read by a service. ServiceToo: it was read here, and
 	// a service that is set up can read it as well.
 	NeedsService, ServiceToo bool
-	// Others is how many more imports the file became, because it has as many more accounts. They are
-	// in the list of imports. Those that were taken back do not count.
+	// Others is how many more imports the file became, because it has as many more accounts or worksheets.
+	// They are in the list of imports. Those that were taken back do not count.
 	Others int
+	// Sheets says that they are worksheets, and not accounts that the file names.
+	Sheets bool
 }
 
 // Ask says what a service should do.
@@ -223,7 +226,13 @@ const (
 	QuestionAccount QuestionKind = "account" // options are accounts
 	QuestionOrder   QuestionKind = "order"   // options are the days Example could be: "2006-01-02"
 	QuestionDecimal QuestionKind = "decimal" // options are the amounts Example could be
-	QuestionSign    QuestionKind = "sign"    // options are "minus" and "plus", the sign of a purchase
+	// QuestionWord is there for each word that says the direction of lines, which is Example, such as "Af". It
+	// is open while neither the app nor the balances of the file explain it. The options begin with "in:",
+	// "out:" and "either:": lines with a word that can be both are asked about one by one.
+	QuestionWord QuestionKind = "word"
+	// QuestionSign is there when nothing else in the file says the direction. The options are "minus" and
+	// "plus", the sign of a purchase.
+	QuestionSign    QuestionKind = "sign"
 	QuestionReceipt QuestionKind = "receipt" // options are "yes" and "no": is this text one receipt
 	// QuestionEnd is there for a file that ends too early, so that payments may be missing. The only
 	// option is "accept". Example is the last whole day before the end as "2006-01-02", empty while no
@@ -275,6 +284,11 @@ const (
 	ColumnIn     Column = "in"
 )
 
+// MoneyBack reports whether a line as it is filled in is booked as money back, unless AsIncome says otherwise.
+func (r Review) MoneyBack(e LineEdit) bool {
+	return e.Amount != nil && e.Amount.IsPositive() && e.FromAccountID == "" && slices.Contains(r.MoneyBackIn, e.CategoryID)
+}
+
 // FileColumn is a column of the file: its heading, or its first value when it has none.
 type FileColumn struct {
 	Name string
@@ -295,14 +309,29 @@ type Review struct {
 	Columns              []FileColumn
 	ColumnsOpen          bool
 	Accounts, Categories []Choice
+	// OtherAccounts are the Accounts that LineEdit.FromAccountID takes.
+	OtherAccounts []Choice
+	// MoneyBackIn has the ids of the Categories in which money that comes in is money back: those for spending. It
+	// is empty for a debt that still keeps what is owed above zero.
+	MoneyBackIn []string
 	// NoCategory is how many new lines have no category.
 	NoCategory int
-	Sums       Sums
+	// TookBack is how many lines have a Line.TookBack that nobody has answered. Add does not wait for them.
+	TookBack int
+	// Unsettled are payments in the books that were pending. This file covers their day and does not have them any
+	// more, so the bank may not have booked them.
+	Unsettled []Other
+	// Settled counts the lines that give a payment which is there another amount: Line.Was.
+	Settled int
+	Sums    Sums
 	// Check is nil when no balance is known.
 	Check *Check
 	// NotCompared is NoticeNotCompared when the statement gives balances and they were not compared.
 	NotCompared *kernel.Notice
-	Lines       Lines
+	// LeftOut says what of the file is in none of its imports, one for each NoticeLeft code. It is on the
+	// first import of a file.
+	LeftOut []kernel.Notice
+	Lines   Lines
 	// ReadsAgain: the file is still there, and AskRead can be asked for once more.
 	ReadsAgain bool
 	// SameIDs are the lines that can all be answered with Same, each with its first Other.
@@ -315,13 +344,21 @@ type Review struct {
 // the order to ask.
 type Lines struct{ Need, New, Here, Left []Line }
 
-// Sums are what adding would do, from the new lines alone. Both sums are zero or above.
+// Flow is what comes in and what goes out in one currency. Both are zero or above.
+type Flow struct{ In, Out money.Money }
+
+// Sums are what adding would do, from the new lines alone.
 type Sums struct {
-	In, Out money.Money
-	// Before and After are the balance of the account. For a debt they are what is owed, zero or
-	// above, and Owed is true. Nil when the account or its balance is not known.
+	// Flow is in the currency of the account, or of the file while the account is not known. Then new lines can be
+	// in Others as well, which has every other currency by itself, by code: they are never made one sum.
+	Flow
+	Others []Flow
+	// Before and After are the balance of the account, After also without what is taken out. For a debt they are
+	// what is owed, zero or above, and Owed is true. When Debt is true and Owed is false they are stated-signed
+	// (positive is in your favor, negative is owed). Nil when the account or its balance is not known.
 	Before, After *money.Money
 	Owed          bool
+	Debt          bool
 }
 
 // Check compares all lines that belong to the account with the balances a statement gives.
@@ -344,7 +381,7 @@ const (
 	StateNeed State = "need"
 	StateNew  State = "new"  // it will be booked, or was
 	StateHere State = "here" // it is a transaction that was there before
-	StateLeft State = "left" // a person left it out
+	StateLeft State = "left" // a person left it out, or the bank says that it did not happen: Line.CalledOff
 )
 
 // Doubt is the question a line has.
@@ -355,7 +392,9 @@ type Doubt string
 const (
 	DoubtUnreadable Doubt = "unreadable" // Problem says why
 	DoubtSame       Doubt = "same"       // a transaction with this amount, up to 5 days away or with another name, such as a bill marked as paid
+	DoubtSettled    Doubt = "settled"    // a payment of the same shop with another amount, which was pending or is gone from this file: Line.KeepsAmount
 	DoubtDeleted    Doubt = "deleted"    // it was imported before and deleted, on Line.Deleted
+	DoubtCalledOff  Doubt = "calledOff"  // another file says that the bank called it off: Line.CalledOff and CalledOffIn
 	DoubtTransfer   Doubt = "transfer"   // the opposite amount in another account of the household
 	DoubtReceipt    Doubt = "receipt"    // a receipt that waits for such a payment
 	DoubtPayment    Doubt = "payment"    // which payment a receipt or an order is for
@@ -371,7 +410,9 @@ const (
 	UnreadableText     Unreadable = "text"
 	UnreadableCurrency Unreadable = "currency" // Line.Currency is not that of the account
 	UnreadableShort    Unreadable = "short"    // it has fewer columns than the others
-	UnreadableStrange  Unreadable = "strange"  // a service read a day that does not fit the statement
+	// UnreadableDirection: the file does not say whether money came or went. CameIn and WentOut answer it.
+	UnreadableDirection Unreadable = "direction"
+	UnreadableStrange   Unreadable = "strange" // a service read a day that does not fit the statement
 )
 
 // Line is one line of a file, or one that a person added.
@@ -381,13 +422,30 @@ type Line struct {
 	Number int
 	// Raw is what the file says.
 	Raw string
-	// Day is zero and Amount nil while they cannot be read.
+	// Day is zero and Amount nil while they cannot be read. The amount is in the currency of the line, which is not
+	// that of the account for UnreadableCurrency.
 	Day      time.Time
 	Text     string
 	Amount   *money.Money
 	Currency string // only for UnreadableCurrency
+	// Likely is only there for UnreadableDirection: the amount as it would be if the line went the way of the others.
+	Likely *money.Money
+	// CalledOff is the word of the bank for a payment that did not happen, such as "DECLINED". Such a line starts
+	// out as left out. Separate adds it all the same. With DoubtCalledOff it is the word in another file, CalledOffIn.
+	CalledOff, CalledOffIn string
+	// TookBack is there when the bank called the line off and its payment is in the books, because an earlier file
+	// had it. In Details it is there when the payment was taken out.
+	TookBack *TookBack
+	// Was is the amount that the payment in the books had until this line gave it its own.
+	Was *money.Money
+	// KeepsAmount is only there for DoubtSettled: the payment would keep its amount, because the file it is from is
+	// the newer one.
+	KeepsAmount bool
 	// CategoryID may be empty: a line without a category holds nothing up.
 	CategoryID, Category string
+	// MoneyBack says that it comes in under a category for spending, so it is booked as money back: it lowers what
+	// was spent there and is no income. LineEdit.AsIncome says otherwise.
+	MoneyBack bool
 	// ProposedCategoryID and ProposedCategory name a category an AI service proposed and nobody has
 	// accepted yet. A proposal is never booked until a person accepts or chooses it.
 	ProposedCategoryID, ProposedCategory string
@@ -400,8 +458,24 @@ type Line struct {
 	Problem Unreadable
 	Deleted time.Time
 	Others  []Other
+	// PaidFrom are the accounts that Paid takes, with DoubtPayment. It is empty when none is in the currency of Amount.
+	PaidFrom []Choice
 	// TransactionID is what the line became or was found to be. Empty when that is gone.
 	TransactionID string
+}
+
+// TookBack is a payment in the books that the bank took back.
+type TookBack struct {
+	// Payment is nil when several can be it. Then none is named, and nothing can be taken out.
+	Payment *Other
+	// Side is the other side when it is one side of a transfer. It is taken out as well, unless SideStays: a file of
+	// its own account has it, and it goes on as a payment of its own.
+	Side      *Other
+	SideStays bool
+	// Matched: a finished match with a statement counts on it, and opens again when it is taken out.
+	Matched bool
+	// Answer is what a person said: TakeOut, Leave when it stays in the books, or nothing yet.
+	Answer DecisionKind
 }
 
 // Other is a transaction a line may be.
@@ -430,13 +504,18 @@ const (
 	// Transfer: it is one transfer with TransactionID, or with AccountID, where the other side is
 	// booked too.
 	Transfer DecisionKind = "transfer"
-	// Leave: it is not booked.
+	// Leave: it is not booked. A payment that the bank took back stays in the books.
 	Leave DecisionKind = "leave"
+	// TakeOut: Line.TookBack.Payment is taken out of the books with this import. TakeBack brings it back.
+	TakeOut DecisionKind = "take-out"
 	// Wait: a receipt or order is kept until its payment comes in.
 	Wait DecisionKind = "wait"
 	// Paid: a receipt or order is booked as a payment from AccountID, such as the wallet.
 	Paid DecisionKind = "paid"
-	// Again takes an answer back: the line is compared again.
+	// CameIn and WentOut say the direction of a line with UnreadableDirection. It is then compared like any other.
+	CameIn  DecisionKind = "came-in"
+	WentOut DecisionKind = "went-out"
+	// Again takes the last answer back: the line is compared again.
 	Again DecisionKind = "again"
 )
 
@@ -453,6 +532,9 @@ type LineEdit struct {
 	Text                      string
 	Amount                    *money.Money
 	CategoryID, FromAccountID string
+	// AsIncome books what comes in under a category for spending as income, and not as money back. It says
+	// nothing about any other line.
+	AsIncome bool
 }
 
 // ReceiptSheet is what a receipt says.
@@ -481,8 +563,9 @@ type Details struct {
 	// FileID is the copy in Files, if there is one.
 	FileID string
 	Check  *Check
-	// NotCompared is as in Review.
+	// NotCompared and LeftOut are as in Review.
 	NotCompared *kernel.Notice
+	LeftOut     []kernel.Notice
 	Lines       Lines
 	// NoLines: it is from an earlier version, which kept only how many there were.
 	NoLines bool
@@ -504,55 +587,4 @@ const (
 	ChangedAsk    Changed = ""
 	ChangedKeep   Changed = "keep"   // they stay, and belong to no import any more
 	ChangedRemove Changed = "remove" // they go like the others
-)
-
-// The problems about a file. Field is "file" and the first argument is the name of the file.
-const (
-	ProblemKind     = "documents.problem.kind"     // nothing that can be read
-	ProblemDamaged  = "documents.problem.damaged"  // broken in the middle
-	ProblemLocked   = "documents.problem.locked"   // it needs a password
-	ProblemSize     = "documents.problem.size"     // args: name, limit in bytes
-	ProblemLines    = "documents.problem.lines"    // args: name, limit
-	ProblemEmpty    = "documents.problem.empty"    // no line in it
-	ProblemHoldings = "documents.problem.holdings" // it belongs in Investments
-	ProblemBackup   = "documents.problem.backup"   // it is a backup of CashFlux
-)
-
-// The problems with a service. The first argument is the name of the file.
-const (
-	ProblemAgreed  = "documents.problem.agreed"
-	ProblemOffline = "documents.problem.offline"
-	// ProblemMeanwhile: its lines were read again or somebody said something about them while the service read.
-	// What they said stays, and nothing of the answer is used.
-	ProblemMeanwhile = "documents.problem.meanwhile"
-	ProblemKey       = "documents.problem.key"    // the service refused the key
-	ProblemLimit     = "documents.problem.limit"  // for this month, and it is reached
-	ProblemCost      = "documents.problem.cost"   // it can be more than is left of the limit
-	ProblemPrice     = "documents.problem.price"  // there is a limit, and nobody knows what the model costs
-	ProblemAnswer    = "documents.problem.answer" // it answered nothing that can be used
-	ProblemLong      = "documents.problem.long"   // the file has more in it than one answer can hold
-	ProblemCredit    = "documents.problem.credit" // the account at the service has none left
-	ProblemBusy      = "documents.problem.busy"   // for a while
-	// ProblemSettings: AI is off, or its address, key or model cannot be used as it is set.
-	ProblemSettings = "documents.problem.settings"
-	// ProblemService: it did not answer as it should, and nobody knows more.
-	ProblemService = "documents.problem.service"
-)
-
-// The problems of a review and of an import.
-const (
-	ProblemChoice   = "documents.problem.choice"
-	ProblemColumns  = "documents.problem.columns"
-	ProblemDecision = "documents.problem.decision"
-	ProblemOpen     = "documents.problem.open" // args: lines and questions without an answer
-	ProblemFinished = "documents.problem.finished"
-	ProblemOld      = "documents.problem.old"
-	ProblemChanged  = "documents.problem.changed" // args: how many
-
-	ProblemDay      = "documents.problem.day"
-	ProblemText     = "documents.problem.text"
-	ProblemAmount   = "documents.problem.amount"   // missing or zero
-	ProblemCurrency = "documents.problem.currency" // args: the currency of the account
-	ProblemCategory = "documents.problem.category" // gone or archived
-	ProblemFrom     = "documents.problem.from"     // the paying account is the same one, gone or archived
 )

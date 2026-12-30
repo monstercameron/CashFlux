@@ -60,6 +60,20 @@ func TestDamagedPreferencesAreNotWrittenOver(t *testing.T) {
 	}
 }
 
+// Rent that is charged to a card by mistake would not lower what can be spent, and pay seldom goes to savings.
+func TestAnEverydayAccountIsOfferedBeforeSavingsAndCards(t *testing.T) {
+	for _, usual := range []string{"", "card"} {
+		f, area := open(t)
+		kerneltest.Seed(t, f, kernel.Accounts, account("card", "A card", domain.TypeCreditCard), account("savings", "Emergency", domain.TypeSavings),
+			account("checking", "Joint", domain.TypeChecking))
+		f.Store.Write(t, "settings", "app", settings.Settings{BaseCurrency: "USD", DefaultAccountID: usual})
+		page := read(t, area)
+		if page.PaidFrom[0].AccountID != "checking" || page.PaidInto[0].AccountID != "checking" {
+			t.Errorf("default %q: a bill is paid from %+v and pay goes to %+v", usual, page.PaidFrom, page.PaidInto)
+		}
+	}
+}
+
 // The lowest number has no positive counterpart, so what such a bill costs cannot be shown.
 func TestABillThatCannotBeTurnedIsAnError(t *testing.T) {
 	f, area := open(t)

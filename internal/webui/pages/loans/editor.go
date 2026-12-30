@@ -48,27 +48,31 @@ func (v *view) editor(ctx context.Context) h.Node {
 		Key: func(t *rx.Track) string {
 			if id := asked(t); id != "" {
 				if now, _ := loaded.Get(t); now.id == id {
-					return id
+					return editKey + " " + id
 				}
 			}
 			return ""
 		},
-		Close: func() { v.rc.SetQuery(editKey, "") },
+		Close: func() { design.CloseDrawer(v.rc, editKey) },
 		Title: func(string) kit.Text { return kit.Msg("web.loans.form") },
-		Body: func(ctx context.Context, _ string, close func()) h.Node {
-			now := loaded.Peek()
-			if now.err == nil && !now.form.CanEdit {
-				now.err = design.Use(ctx).Kernel.Actor().Refusal()
-			}
-			switch {
-			case errors.Is(now.err, kernel.ErrNotFound):
-				return design.Gone(ctx, close)
-			case now.err != nil:
-				return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneDanger, Text: kit.Lit(design.Use(ctx).Problem(now.err))})
-			}
-			return v.form(ctx, now.form, close)
+		Body: func(ctx context.Context, key string, close func()) h.Node {
+			now := loaded.Follow(ctx, func(o opened) bool { return editKey+" "+o.id == key })
+			return design.Anew(ctx, now, nil, func(ctx context.Context, now opened) h.Node { return v.shown(ctx, now, close) })
 		},
 	})
+}
+
+func (v *view) shown(ctx context.Context, now opened, close func()) h.Node {
+	if now.err == nil && !now.form.CanEdit {
+		now.err = design.Use(ctx).Kernel.Actor().Refusal()
+	}
+	switch {
+	case errors.Is(now.err, kernel.ErrNotFound):
+		return design.Gone(ctx, close)
+	case now.err != nil:
+		return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneDanger, Text: kit.Lit(design.Use(ctx).Problem(now.err))})
+	}
+	return v.form(ctx, now.form, close)
 }
 
 func (v *view) form(ctx context.Context, form loans.Form, close func()) h.Node {
@@ -84,8 +88,9 @@ func (v *view) form(ctx context.Context, form loans.Form, close func()) h.Node {
 	return design.Editor(ctx, design.EditorOpts[loans.Terms]{
 		Initial: form.Terms, Close: close, Save: saveOn(form.Stamp),
 		Fields: func(model *validate.TypedForm[loans.Terms]) []widgets.FormField[loans.Terms] {
-			return fields(model, form)
+			return fields(ctx, model, form)
 		},
+		Says:      v.preview(form),
 		SaveLabel: kit.Msg("web.loans.form.save"), Saved: kit.Msg("web.loans.saved"),
 		Reload: func(ctx context.Context) (loans.Terms, func(context.Context, loans.Terms) (kernel.Receipt, error), error) {
 			newest, err := v.area.Form(ctx, form.AccountID)
@@ -94,17 +99,47 @@ func (v *view) form(ctx context.Context, form loans.Form, close func()) h.Node {
 	})
 }
 
+func (v *view) preview(form loans.Form) func(context.Context, loans.Terms) ([]design.Sentence, error) {
+	if !form.AsksAboutRate() {
+		return nil
+	}
+	return func(ctx context.Context, terms loans.Terms) ([]design.Sentence, error) {
+		prev, err := v.area.PreviewTerms(ctx, terms)
+		if err != nil || prev.NeedsRateChoice {
+			return nil, err
+		}
+		if prev.Months == 0 && !form.RateDiffers(terms.Rate) {
+			return nil, nil
+		}
+		return design.RateEffect(prev.Months, prev.OwedChange), nil
+	}
+}
+
 // fields are in the order of a letter from the lender. Nothing has to be filled in: the view says
 // what is missing for a date.
-func fields(model *validate.TypedForm[loans.Terms], form loans.Form) []widgets.FormField[loans.Terms] {
+func fields(ctx context.Context, model *validate.TypedForm[loans.Terms], form loans.Form) []widgets.FormField[loans.Terms] {
 	inCurrency := func(loans.Terms) string { return form.Currency }
 	label := func(name string) kit.Text { return kit.Msg("web.loans.form." + name) }
-	out := []widgets.FormField[loans.Terms]{
-		design.RateInput(model, widgets.Field{Name: "rate", Label: label("rate"), Help: label("rate.help")},
-			func(d loans.Terms) *money.Rate { return d.Rate }, func(d *loans.Terms, v *money.Rate) { d.Rate = v }),
-		design.AmountInput(model, widgets.Field{Name: "payment", Label: label("payment")},
-			func(d loans.Terms) *money.Money { return d.Payment }, func(d *loans.Terms, v *money.Money) { d.Payment = v }, inCurrency),
+	help := label("rate.help")
+	if next := form.Next; next != nil {
+		help = design.NextRate(ctx, next.Rate, next.From, form.Today)
 	}
+	out := []widgets.FormField[loans.Terms]{
+		design.RateInput(model, widgets.Field{Name: "rate", Label: label("rate"), Help: help},
+			func(d loans.Terms) *money.Rate { return d.Rate }, func(d *loans.Terms, v *money.Rate) { d.Rate = v }),
+	}
+	if form.AsksAboutRate() {
+		out = append(out, design.RateChange[loans.Terms, loans.RateKind]{
+			Wrong: loans.RateWasWrong, Changed: loans.RateChanged, Today: form.Today,
+			Asked: func(d loans.Terms) bool { return form.RateDiffers(d.Rate) },
+			Kind:  func(d *loans.Terms) *loans.RateKind { return &d.RateKind },
+			From:  func(d *loans.Terms) *time.Time { return &d.RateFrom },
+		}.Fields(model)...)
+	}
+	out = append(out,
+		design.AmountInput(model, widgets.Field{Name: "payment", Label: label("payment"), Help: label("payment.help")},
+			func(d loans.Terms) *money.Money { return d.Payment }, func(d *loans.Terms, v *money.Money) { d.Payment = v }, inCurrency),
+	)
 	if form.Mortgage || form.Includes != nil {
 		out = append(out, design.AmountInput(model, widgets.Field{Name: "includes", Label: label("includes"), Help: label("includes.help")},
 			func(d loans.Terms) *money.Money { return d.Includes }, func(d *loans.Terms, v *money.Money) { d.Includes = v }, inCurrency))

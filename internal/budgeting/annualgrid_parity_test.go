@@ -4,6 +4,7 @@ package budgeting
 
 import (
 	"fmt"
+	"math/big"
 	"math/rand/v2"
 	"reflect"
 	"testing"
@@ -14,6 +15,12 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
+
+// halfUp rounds a number that is not negative to a whole one.
+func halfUp(x *big.Rat) int64 {
+	twice := new(big.Int).Add(new(big.Int).Lsh(x.Num(), 1), x.Denom())
+	return twice.Div(twice, new(big.Int).Lsh(x.Denom(), 1)).Int64()
+}
 
 func refBuildAnnualGrid(budgets []domain.Budget, all NettedLedger, year int, rates currency.Rates, covers map[string]map[string]bool) (AnnualGrid, error) {
 	cur := rates.Base
@@ -27,7 +34,7 @@ func refBuildAnnualGrid(budgets []domain.Budget, all NettedLedger, year int, rat
 	}
 	for _, b := range budgets {
 		row := AnnualGridRow{BudgetID: b.ID, Name: b.Name, Saving: b.IsSaving(), PlanTotal: money.Zero(cur), ActualTotal: money.Zero(cur)}
-		cov := covers[b.ID]
+		cov, allYear := covers[b.ID], new(big.Rat)
 		for m := range 12 {
 			start := time.Date(year, time.Month(m+1), 1, 0, 0, 0, 0, time.UTC)
 			end := time.Date(year, time.Month(m+2), 1, 0, 0, 0, 0, time.UTC)
@@ -39,22 +46,22 @@ func refBuildAnnualGrid(budgets []domain.Budget, all NettedLedger, year int, rat
 			if baseLimit.Currency == "" {
 				baseLimit.Currency = cur
 			}
-			yearly, err := PeriodEquivalent(baseLimit, b.Period, domain.PeriodYearly)
-			if err != nil {
-				row.Error = fmt.Errorf("budget %q yearly plan: %w", b.ID, err)
+			perYear := map[domain.Period]int64{domain.PeriodMonthly: 12, domain.PeriodWeekly: 52, domain.PeriodQuarterly: 4, domain.PeriodYearly: 1}[b.Period]
+			worth, known := rates.Rates[baseLimit.Currency]
+			if baseLimit.Currency == cur {
+				worth, known = currency.Quote(1), true
+			}
+			if !known {
+				row.Error = fmt.Errorf("budget %q: %w", b.ID, currency.ErrUnknownRate)
 				break
 			}
-			prevCum, err := money.MulDiv(yearly.Amount, int64(m), 12, money.RoundHalfAwayFromZero)
-			if err != nil {
-				row.Error = fmt.Errorf("budget %q monthly plan: %w", b.ID, err)
-				break
+			rate, ok := new(big.Rat).SetString(currency.QuoteText(worth))
+			if !ok {
+				return AnnualGrid{}, fmt.Errorf("no number: %s", currency.QuoteText(worth))
 			}
-			currCum, err := money.MulDiv(yearly.Amount, int64(m+1), 12, money.RoundHalfAwayFromZero)
-			if err != nil {
-				row.Error = fmt.Errorf("budget %q monthly plan: %w", b.ID, err)
-				break
-			}
-			plan := money.New(currCum-prevCum, yearly.Currency)
+			exact := new(big.Rat).Mul(rate, big.NewRat(baseLimit.Amount*perYear, 12))
+			allYear.Add(allYear, exact)
+			planBase := money.New(halfUp(exact), cur)
 			spent := money.Zero(normalizedLimit(b, rates).Currency)
 			for _, t := range all {
 				if !dateutil.InRange(t.Date, start, end) {
@@ -83,26 +90,18 @@ func refBuildAnnualGrid(budgets []domain.Budget, all NettedLedger, year int, rat
 				row.Error = fmt.Errorf("budget %q actual for %s: %w", b.ID, start.Format("2006-01"), err)
 				break
 			}
-			planBase, err := rates.Convert(plan, cur)
-			if err != nil {
-				row.Error = fmt.Errorf("budget %q plan currency: %w", b.ID, err)
-				break
-			}
 			actualBase, err := rates.Convert(spent, cur)
 			if err != nil {
 				row.Error = fmt.Errorf("budget %q actual currency: %w", b.ID, err)
 				break
 			}
 			row.Cells[m] = AnnualGridCell{Plan: planBase, Actual: actualBase, Over: !b.IsSaving() && actualBase.Amount > planBase.Amount}
-			if row.PlanTotal, err = row.PlanTotal.Add(planBase); err != nil {
-				row.Error = err
-				break
-			}
 			if row.ActualTotal, err = row.ActualTotal.Add(actualBase); err != nil {
 				row.Error = err
 				break
 			}
 		}
+		row.PlanTotal.Amount = halfUp(allYear)
 		if row.Error == nil && !b.IsSaving() {
 			var err error
 			if grid.GrandPlan, err = grid.GrandPlan.Add(row.PlanTotal); err != nil {
@@ -230,7 +229,7 @@ func TestBuildAnnualGridBucketedParity(t *testing.T) {
 			all[i] = tx
 		}
 
-		got, err := BuildAnnualGrid(budgets, all, year, rates, time.Monday, time.Date(year, 6, 15, 0, 0, 0, 0, time.UTC), covers)
+		got, err := BuildAnnualGrid(budgets, all, year, rates, time.Monday, time.Date(year+2, 6, 15, 0, 0, 0, 0, time.UTC), covers)
 		want, wantErr := refBuildAnnualGrid(budgets, all, year, rates, covers)
 		if (err != nil) != (wantErr != nil) {
 			t.Fatalf("trial %d: err = %v, wantErr = %v", trial, err, wantErr)

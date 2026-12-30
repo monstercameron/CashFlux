@@ -4,10 +4,13 @@ package accounts
 
 import (
 	"context"
-	"slices"
 
+	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/transfer"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
 type service struct{ k *kernel.Kernel }
@@ -22,6 +25,12 @@ func (s service) do(ctx context.Context, name string, plan func(*kernel.Tx) erro
 	return s.k.Do(ctx, kernel.Command{Name: name, Needs: kernel.EditRecords, Plan: plan})
 }
 
+// refuse is the answer to a command that one thing stands against. A check that can find several collects them in
+// kernel.Problems.
+func refuse(field, code string, args ...any) error {
+	return kernel.Breaks(kernel.Problem{Field: field, Code: code, Args: args})
+}
+
 func (s service) SetArchived(ctx context.Context, accountID string, archived bool) (kernel.Receipt, error) {
 	name := "accounts.restore"
 	if archived {
@@ -32,9 +41,43 @@ func (s service) SetArchived(ctx context.Context, accountID string, archived boo
 		if err != nil || account.Archived == archived {
 			return err
 		}
+		if archived {
+			if err := holdBills(tx, account); err != nil {
+				return err
+			}
+		}
 		account.Archived = archived
 		return kernel.Put(tx, kernel.Accounts, account)
 	})
+}
+
+// holdBills links the bills to a debt that are only known by their name and amount to pay it. The bills of an
+// archived debt wait, and nothing recognizes those once it is archived.
+func holdBills(tx *kernel.Tx, debt domain.Account) error {
+	if !debt.IsLiability() {
+		return nil
+	}
+	items, err := kernelread.Recurring(tx)
+	if err != nil {
+		return err
+	}
+	accounts, err := kernel.List(tx, kernel.Accounts)
+	if err != nil {
+		return err
+	}
+	for _, item := range items {
+		if item.PaysAccountID != "" {
+			continue
+		}
+		if pays, ok := txnclassify.DebtPaidBy(item, accounts); !ok || pays.ID != debt.ID {
+			continue
+		}
+		item.PaysAccountID = debt.ID
+		if err := kernel.Put(tx, kernel.Recurring, item); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s service) ConfirmBalances(ctx context.Context, accountIDs ...string) (kernel.Receipt, error) {
@@ -44,8 +87,7 @@ func (s service) ConfirmBalances(ctx context.Context, accountIDs ...string) (ker
 			if err != nil {
 				return err
 			}
-			account.BalanceAsOf = tx.Now()
-			if err := kernel.Put(tx, kernel.Accounts, account); err != nil {
+			if err := putConfirmed(tx, account); err != nil {
 				return err
 			}
 		}
@@ -67,24 +109,34 @@ func (s service) SetHouseholdDefault(ctx context.Context, accountID string) (ker
 	})
 }
 
-func (s service) SetMemberDefault(ctx context.Context, memberID, accountID string) (MemberDefault, error) {
-	var name string
-	receipt, err := s.do(ctx, "accounts.set-member-default", func(tx *kernel.Tx) error {
-		member, err := kernel.Require(tx, kernel.Members, memberID)
+func (s service) SetMemberDefault(ctx context.Context, accountID string) (kernel.Receipt, error) {
+	return s.own(ctx, "accounts.set-member-default", func(tx *kernel.Tx) error {
+		member, err := kernel.Require(tx, kernel.Members, s.k.Actor().MemberID)
 		if err != nil {
 			return err
 		}
 		if err := requireDefault(tx, accountID); err != nil {
 			return err
 		}
-		name = member.Name
 		member.Prefs.DefaultAccountID = accountID
 		return kernel.Put(tx, kernel.Members, member)
 	})
-	if err != nil {
-		return MemberDefault{}, err
-	}
-	return MemberDefault{Receipt: receipt, Member: name}, nil
+}
+
+// Invested reports whether the account holds investments, which have a page of their own.
+func (d Details) Invested() bool { return d.Kind == accountkind.Invested }
+
+// CanBeMine reports whether the person can make the account the one that their own new transactions start with, or
+// end that. Somebody who can only look can too: it is a choice about themselves.
+func (d Details) CanBeMine() bool { return d.IsMember && d.canStart(d.Mine) }
+
+// CanBeEveryones reports the same about the new transactions of the household.
+func (d Details) CanBeEveryones() bool { return d.Form.CanEdit && d.canStart(d.Everyones) }
+
+// canStart reports whether new transactions can start with the account, or have done so until now: an account that
+// takes no transactions can still be the choice of an earlier day.
+func (d Details) canStart(chosen bool) bool {
+	return !d.Archived && (chosen || transfer.CanReceive(domain.Account{Type: d.Type}))
 }
 
 // requireDefault checks that new transactions can start on an account. No account is fine.
@@ -97,16 +149,11 @@ func requireDefault(r kernel.Reader, accountID string) error {
 		return err
 	}
 	var problems kernel.Problems
-	if account.Archived {
-		problems.Add("account", ProblemDefaultArchived, account.Name)
+	switch {
+	case account.Archived:
+		problems.Add("account", ProblemDefaultArchived)
+	case !transfer.CanReceive(account):
+		problems.Add("account", ProblemNoCash, account.Name)
 	}
 	return problems.Err()
-}
-
-// used reports whether a transaction is booked on an account or is the far side of a transfer
-// with it.
-func used(transactions []domain.Transaction, accountID string) bool {
-	return slices.ContainsFunc(transactions, func(t domain.Transaction) bool {
-		return t.AccountID == accountID || t.TransferAccountID == accountID
-	})
 }

@@ -21,9 +21,7 @@ import (
 //
 // Only transactions booked on the account (AccountID == account.ID) participate;
 // bill-linked payments booked on other accounts are ignored, matching the balance
-// semantics in Balance. Amounts must be in the account's currency — a transaction
-// in a different currency (a multi-currency account) makes the fold error, and the
-// caller should suppress the running-balance column rather than show wrong figures.
+// semantics in Balance. A transaction that is not Countable leaves the balance as it was.
 func RegisterBalances(account domain.Account, all []domain.Transaction) (map[string]money.Money, error) {
 	bal, err := openingBalance(account)
 	if err != nil {
@@ -45,6 +43,10 @@ func RegisterBalances(account domain.Account, all []domain.Transaction) (map[str
 
 	out := make(map[string]money.Money, len(ordered))
 	for _, t := range ordered {
+		if !Countable(account, t.Amount) {
+			out[t.ID] = bal
+			continue
+		}
 		next, err := bal.Add(t.Amount)
 		if err != nil {
 			return nil, fmt.Errorf("ledger: account %s register: %w", account.ID, err)

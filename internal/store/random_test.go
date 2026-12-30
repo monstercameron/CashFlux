@@ -4,6 +4,7 @@ package store
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
@@ -114,6 +115,10 @@ func (f *filler) fill(t *testing.T, v reflect.Value, depth int) {
 				f.fill(t, v.Index(i), depth-1)
 			}
 		}
+	case reflect.Array:
+		for i := range v.Len() {
+			f.fill(t, v.Index(i), depth-1)
+		}
 	case reflect.Map:
 		if depth > 0 {
 			v.Set(reflect.MakeMap(v.Type()))
@@ -160,11 +165,25 @@ func (f *filler) household(t *testing.T) Dataset {
 	for i := range ds.Budgets {
 		ds.Budgets[i].Limit.Currency, ds.Budgets[i].TargetAmount.Currency = "EUR", "USD"
 	}
+	// An amount without a currency is given one when it is read, see nameCurrencies.
+	named := func(m *money.Money) {
+		if m.Currency == "" && m.Amount != 0 {
+			m.Currency = "EUR"
+		}
+	}
+	for i := range ds.Accounts {
+		ds.Accounts[i].Currency = cmp.Or(ds.Accounts[i].Currency, "EUR")
+	}
+	for i := range ds.Earmarks {
+		named(&ds.Earmarks[i].Amount)
+	}
 	for i := range ds.Recurring {
+		named(&ds.Recurring[i].Amount)
 		ds.Recurring[i].Label = f.text()
 	}
 	for i := range ds.Transactions {
 		one := &ds.Transactions[i]
+		named(&one.Amount)
 		one.TransferGroupID = f.text()
 		one.SetOwners(append(one.MemberIDs, one.MemberID)) // it is written as a list
 	}

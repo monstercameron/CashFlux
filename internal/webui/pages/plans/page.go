@@ -95,6 +95,7 @@ func lines(now facts) []line {
 	return append(out,
 		line{"sync", kit.Msg("web.plans.sync"), words(false, kit.Msg(sync)), included},
 		line{"data", kit.Msg("web.plans.data"), words(false, kit.Msg("web.plans.data.free")), words(false, kit.Msg("web.plans.data.cloud"))},
+		line{"files", kit.Msg("web.plans.files"), words(false, kit.Msg("web.plans.files.free")), words(false, kit.Msg("web.plans.files.cloud"))},
 		line{"account", kit.Msg("web.plans.account"), words(false, kit.Msg("web.plans.account.free")), words(false, kit.Msg("web.plans.account.cloud"))})
 }
 
@@ -130,7 +131,7 @@ func table(ctx context.Context, now facts) h.Node {
 			Common: kit.Common{AriaLabel: kit.Msg("web.plans.compare")}, Rows: rx.NewEqual(lines(now), nil), Ruled: true,
 			Key: func(l line) string { return l.id },
 			Columns: []widgets.Column[line]{
-				{ID: "what", Title: kit.Msg("web.plans.what"), RowHeader: true, Value: func(l line) string { return l.name.Resolve(ctx) }},
+				{ID: "what", Title: kit.Msg("web.plans.what"), RowHeader: true, Cell: func(ctx context.Context, l line) h.Node { return l.name.Node(ctx) }},
 				{ID: "free", Title: free, Cell: func(ctx context.Context, l line) h.Node { return l.free(ctx) }},
 				{ID: "cloud", Title: cloud, Cell: func(ctx context.Context, l line) h.Node { return l.cloud(ctx) }},
 			},

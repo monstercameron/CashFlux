@@ -19,9 +19,9 @@ func TestConvertibleLeavesOutWhatHasNoRateAndSaysSo(t *testing.T) {
 		{ID: "pounds", Currency: "GBP"}, {ID: "old", Currency: "JPY", Archived: true},
 		{ID: "left out", Currency: "CHF", ExcludeFromNetWorth: true},
 	}
-	kept, missing := Convertible(accounts, rates)
-	if len(kept) != 2 || kept[0].ID != "dollars" || kept[1].ID != "euros" || !slices.Equal(missing, []string{"GBP", "JPY"}) {
-		t.Fatalf("kept %v, missing %v", kept, missing)
+	kept := Convertible(accounts, rates)
+	if len(kept) != 2 || kept[0].ID != "dollars" || kept[1].ID != "euros" {
+		t.Fatalf("kept %v", kept)
 	}
 
 	day := func(d int) time.Time { return time.Date(2026, 3, d, 0, 0, 0, 0, time.UTC) }

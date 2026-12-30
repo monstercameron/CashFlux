@@ -28,17 +28,15 @@ type Flat struct {
 
 // Build returns the category forest: root categories (no parent, or a parent not
 // in the set) each with their descendants nested. Siblings are sorted by name.
-// Categories caught in a cycle are dropped rather than looping.
+// Of categories that are part of each other in a circle, which older versions could leave behind,
+// the one that Roots names is a root and the others are below it, so that none is ever missing.
 func Build(cats []domain.Category) []Node {
-	ids := make(map[string]bool, len(cats))
-	for _, c := range cats {
-		ids[c.ID] = true
-	}
+	roots := Roots(cats)
 	byParent := map[string][]domain.Category{}
 	for _, c := range cats {
 		parent := c.ParentID
-		if parent == "" || !ids[parent] || parent == c.ID {
-			parent = "" // root: no parent, missing parent, or self-reference
+		if roots[c.ID] == c.ID {
+			parent = "" // no parent, a missing one, itself, or the top of a circle
 		}
 		byParent[parent] = append(byParent[parent], c)
 	}

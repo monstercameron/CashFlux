@@ -113,14 +113,14 @@ func (p *page) mainAction(ctx context.Context) *widgets.Action {
 }
 
 // contents says which parts there are to draw.
-type contents struct{ gone, empty, canEdit, counted, held, sold bool }
+type contents struct{ gone, empty, canEdit, counted, held, fees, sold bool }
 
 // body is the evidence. Without an account there is none, and the answer says why.
 func (p *page) body(ctx context.Context, data rx.Getter[sheet]) h.Node {
 	return h.Key(func(t *rx.Track) contents {
 		s := data(t)
-		return contents{gone: s.gone, empty: s.Empty, canEdit: s.CanEdit, counted: s.Opening.Way != investments.NoneCounted && s.Opening.Way != investments.NoRates,
-			held: len(s.Mix.By) > 0, sold: len(s.Sales) > 0}
+		return contents{gone: s.gone, empty: s.Empty, canEdit: s.CanEdit, counted: s.Opening.Way != investments.NoneOwned && s.Opening.Way != investments.NoneCounted && s.Opening.Way != investments.NoRates,
+			held: len(s.Mix.By) > 0, fees: len(s.Mix.By) > 0 || len(s.Fees.Unpriced) > 0, sold: len(s.Sales) > 0}
 	}, func(ctx context.Context, c contents) h.Node {
 		switch {
 		case c.gone:
@@ -132,18 +132,18 @@ func (p *page) body(ctx context.Context, data rx.Getter[sheet]) h.Node {
 	})
 }
 
-// columns are the value over time, with what the money is in and the quieter things beside it. The list
-// of what is held is below them over the full width, where a holding takes less height. In one column
-// what the money is in comes before the list, which can be long.
+// columns puts holdings right after portfolio value, followed by allocation mix, breakdown, fees,
+// and realized sales.
 func (p *page) columns(ctx context.Context, data rx.Getter[sheet], c contents) h.Node {
 	var value, mix, quiet []func(context.Context) h.Node
 	if c.counted {
-		value = append(value, func(ctx context.Context) h.Node { return p.history(ctx, data) }, func(ctx context.Context) h.Node { return p.sum(ctx, data) })
+		value = append(value, func(ctx context.Context) h.Node { return p.history(ctx, data) })
+		quiet = append(quiet, func(ctx context.Context) h.Node { return p.sum(ctx, data) })
 	}
 	if c.counted && c.held {
 		mix = append(mix, func(ctx context.Context) h.Node { return p.mix(ctx, data, c.canEdit) })
 	}
-	if c.held {
+	if c.fees {
 		quiet = append(quiet, func(ctx context.Context) h.Node { return p.fees(ctx, data) })
 	}
 	if c.sold {
@@ -153,15 +153,16 @@ func (p *page) columns(ctx context.Context, data rx.Getter[sheet], c contents) h
 		return []func(context.Context) h.Node{func(ctx context.Context) h.Node { return p.held(ctx, data, wide) }}
 	}
 	return h.IfElse(p.narrow, func(ctx context.Context) h.Node {
-		return design.Stacked(ctx, slices.Concat(value, mix, held(false), quiet)...)
+		return design.Stacked(ctx, slices.Concat(value, held(false), mix, quiet)...)
 	}, func(ctx context.Context) h.Node {
-		if len(value) == 0 || len(mix)+len(quiet) == 0 {
-			return design.Stacked(ctx, slices.Concat(value, held(true), quiet)...)
+		head := slices.Concat(value, held(true))
+		if len(mix) == 0 || len(quiet) == 0 {
+			return design.Stacked(ctx, slices.Concat(head, mix, quiet)...)
 		}
-		top := []func(context.Context) h.Node{func(ctx context.Context) h.Node {
-			return design.Beside(ctx, column(value), column(slices.Concat(mix, quiet)))
-		}}
-		return design.Stacked(ctx, append(top, held(true)...)...)
+		tail := func(ctx context.Context) h.Node {
+			return design.Beside(ctx, column(mix), column(quiet))
+		}
+		return design.Stacked(ctx, append(head, tail)...)
 	})
 }
 
@@ -178,9 +179,22 @@ func column(parts []func(context.Context) h.Node) func(context.Context) h.Node {
 func nothingYet(ctx context.Context, canEdit bool) h.Node {
 	o := widgets.EmptyOpts{Title: kit.Msg("web.investments.empty.title"), Text: kit.Msg("web.investments.empty.text"), HeadingLevel: 2}
 	if canEdit {
-		o.Actions = []widgets.Action{{ID: "add", Label: kit.Msg("web.investments.empty.add"), Href: "/accounts?open=" + design.OpenNew + "&kind=investment"}}
+		o.Actions = []widgets.Action{addAccount()}
 	}
 	return design.EmptyState(ctx, o)
+}
+
+// needsAccount stands in the drawer instead of a form that nobody could save: a holding belongs to an
+// account, and there is none to choose.
+func needsAccount(ctx context.Context) h.Node {
+	return design.EmptyState(ctx, widgets.EmptyOpts{
+		Title: kit.Msg("web.investments.account.title"), Text: kit.Msg("web.investments.empty.text"), Compact: true, HeadingLevel: 3,
+		Actions: []widgets.Action{addAccount()},
+	})
+}
+
+func addAccount() widgets.Action {
+	return widgets.Action{ID: "add", Label: kit.Msg("web.investments.empty.add"), Href: "/accounts?open=" + design.OpenNew + "&kind=investment"}
 }
 
 // nothingThere is for a link to an account, group or person that is gone.

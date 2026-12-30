@@ -30,7 +30,7 @@ func categorySpendSeries(all []domain.Transaction, bounds []time.Time, rates cur
 	}
 	var unselectedTotals map[string]int64
 	for _, t := range all {
-		if !t.IsExpense() || !t.CountsInReports() {
+		if (!t.IsExpense() && !t.IsMoneyBack()) || !t.CountsInReports() {
 			continue
 		}
 		idx := -1
@@ -50,17 +50,20 @@ func categorySpendSeries(all []domain.Transaction, bounds []time.Time, rates cur
 		if t.HasSplits() {
 			clear(unselectedTotals)
 			for _, split := range t.Splits {
-				// Split lines carry their own direction. Positive lines are
-				// refunds/credits and do not contribute to spend, even when the
-				// parent transaction is an expense.
-				if split.Amount.Amount >= 0 {
+				// On ordinary expenses, split lines carry their own direction and positive
+				// lines do not add to spend. On unlinked MoneyBack entries, positive split
+				// lines lower spending in their categories.
+				if !t.IsMoneyBack() && split.Amount.Amount >= 0 {
+					continue
+				}
+				if t.IsMoneyBack() && split.Amount.Amount <= 0 {
 					continue
 				}
 				splitValue, splitErr := rates.Convert(split.Amount, rates.Base)
 				if splitErr != nil {
 					return nil, splitErr
 				}
-				value, splitErr := splitValue.AbsChecked()
+				value, splitErr := splitValue.NegChecked()
 				if splitErr != nil {
 					return nil, fmt.Errorf("ledger: split spend: %w", splitErr)
 				}
@@ -90,7 +93,7 @@ func categorySpendSeries(all []domain.Transaction, bounds []time.Time, rates cur
 			}
 			continue
 		}
-		value, err := conv.AbsChecked()
+		value, err := conv.NegChecked()
 		if err != nil {
 			return nil, fmt.Errorf("ledger: category %q spend: %w", t.CategoryID, err)
 		}

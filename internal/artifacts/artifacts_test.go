@@ -43,6 +43,7 @@ func TestParseCSVKeepsEverything(t *testing.T) {
 		"tabs":                     {"a\tb\n1, 2\t3\n", []string{"a", "b"}, [][]string{{"1, 2", "3"}}},
 		"a byte order mark":        {"\ufeffMonth,Revenue\nJan,1\n", []string{"Month", "Revenue"}, [][]string{{"Jan", "1"}}},
 		"UTF-16":                   {"\xff\xfea\x00,\x00b\x00", []string{"a", "b"}, nil},
+		"a stray NUL":              {"Month,Revenue\nJan\x00,1012\nFeb,658\n", []string{"Month", "Revenue"}, [][]string{{"Jan", "1012"}, {"Feb", "658"}}},
 		"one column":               {"Name\nAnn\n", []string{"Name"}, [][]string{{"Ann"}}},
 		"a quote in the middle":    {"a,b\n5\" pipe,2\n", []string{"a", "b"}, [][]string{{"5\" pipe", "2"}}},
 	} {

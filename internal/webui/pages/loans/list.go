@@ -35,7 +35,7 @@ func (v *view) list(ctx context.Context, page rx.Getter[loans.Page]) h.Node {
 		return func(t *rx.Track) bool { return len(pick(page(t))) > 0 }
 	}
 	folded := rx.New(true)
-	return stack(ctx,
+	return h.Div(h.Ref(v.listRef), stack(ctx,
 		func(context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return len(drawable(page(t))) > 0 }, func(ctx context.Context) h.Node { return v.ways(ctx, page) })
 		},
@@ -59,7 +59,7 @@ func (v *view) list(ctx context.Context, page rx.Getter[loans.Page]) h.Node {
 				})
 			})
 		},
-	)
+	))
 }
 
 func row(ctx context.Context, loan loans.Row, page loans.Page) design.Row {
@@ -70,10 +70,13 @@ func row(ctx context.Context, loan loans.Row, page loans.Page) design.Row {
 	fact := func(tone design.Tone, key string, args ...i18n.Arg) {
 		out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.loans.row."+key, args...), Tone: tone})
 	}
+	for _, late := range loan.Late {
+		out.Facts = append(out.Facts, design.LateFact(ctx, latePayment(late), page.Today))
+	}
 	switch loan.State {
 	case loans.Ends:
 		fact(design.Plain, "ends", i18n.Str("month", design.Month(loan.Ends)))
-		if loan.Interest.IsZero() {
+		if !loan.Interest.IsPositive() {
 			fact(design.Plain, "free")
 		} else {
 			fact(design.Plain, "interest", i18n.Str("interest", design.Whole(loan.Interest)))
@@ -84,6 +87,8 @@ func row(ctx context.Context, loan loans.Row, page loans.Page) design.Row {
 		fact(design.Plain, "favor", i18n.Str("amount", design.AmountText(loan.Favor)))
 	case loans.NeedsRate, loans.NeedsPayment, loans.Unknown:
 		fact(design.Watch, string(loan.State))
+	case loans.NotStarted:
+		fact(design.Plain, string(loan.State))
 	}
 	about := func(kind loans.ConcernKind) *loans.Concern {
 		for _, c := range concerned(page, kind) {
@@ -104,6 +109,7 @@ func row(ctx context.Context, loan loans.Row, page loans.Page) design.Row {
 		fact(design.Watch, "wrong", i18n.Str("amount", design.Whole(wrong.Amount)))
 		if page.CanEdit {
 			out.Actions = []widgets.Action{{ID: "balance", Label: kit.Msg("web.loans.act.balance"), Variant: kit.Ghost, Href: confirmBalance(loan.AccountID)}}
+			out.ActionLabels = []kit.Text{kit.Msg("web.loans.act.balance.of", design.Named("loan", loan.Name))}
 		}
 	case !loan.Old:
 	case loan.Checked.IsZero():

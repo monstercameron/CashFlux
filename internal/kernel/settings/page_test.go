@@ -9,11 +9,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/aicost"
 	"github.com/monstercameron/CashFlux/internal/aispend"
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aibudget"
 	"github.com/monstercameron/CashFlux/internal/money"
 	stored "github.com/monstercameron/CashFlux/internal/settings"
 )
@@ -23,7 +26,7 @@ func TestPage(t *testing.T) {
 	page := must(t, api.Page)
 	want := settings.Page{Today: today, CanEdit: true,
 		Alerts: []settings.Alert{{Kind: settings.AboutMissingRate, Currency: "JPY", Count: 1}, {Kind: settings.AboutBackup}},
-		Summary: settings.Summary{Currency: "USD", Rates: 2, WeekStart: settings.WeekSunday, Fields: 2, AlertsOn: 11, AlertsAll: 11,
+		Summary: settings.Summary{Currency: "USD", Rates: 2, WeekStart: settings.WeekSunday, Fields: 2, AlertsOn: 14, AlertsAll: 14,
 			AI: settings.AIKey, Locked: true, Workspaces: 2}}
 	if !reflect.DeepEqual(page, want) {
 		t.Errorf("got  %+v\nwant %+v", page, want)
@@ -38,7 +41,7 @@ func TestPage(t *testing.T) {
 	if want := []settings.Alert{{Kind: settings.AboutSync, Sync: settings.SyncSignedOut}, {Kind: settings.AboutMissingRate, Currency: "JPY", Count: 1}, {Kind: settings.AboutBackup, Count: 37}}; !reflect.DeepEqual(page.Alerts, want) {
 		t.Errorf("got %+v", page.Alerts)
 	}
-	if page.Opening != (settings.Opening{Backup: day(time.February, 9)}) {
+	if page.Opening != (settings.Opening{Synced: true, Backup: day(time.February, 9)}) {
 		t.Errorf("got %+v", page.Opening)
 	}
 
@@ -77,6 +80,36 @@ func TestPageWithoutSyncAndLock(t *testing.T) {
 	}
 }
 
+func TestSyncStatusCanEdit(t *testing.T) {
+	f, api, _ := household(t)
+	if st := must(t, api.SyncStatus); !st.CanEdit {
+		t.Errorf("owner SyncStatus.CanEdit = false, want true")
+	}
+	f.Identity.Become(domain.RoleViewer)
+	if st := must(t, api.SyncStatus); st.CanEdit {
+		t.Errorf("viewer SyncStatus.CanEdit = true, want false")
+	}
+}
+
+func TestPageOpeningDoesNotClaimSyncIsOffWhenSyncWaits(t *testing.T) {
+	_, api, h := household(t)
+	for _, state := range []settings.SyncState{
+		settings.SyncConflict, settings.SyncLocked, settings.SyncOtherCode,
+		settings.SyncOther, settings.SyncSignedOut, settings.SyncFailed,
+	} {
+		h.sync = state
+		if page := must(t, api.Page); !page.Opening.Synced {
+			t.Errorf("state %q: Opening.Synced = false, want true", state)
+		}
+	}
+	for _, state := range []settings.SyncState{settings.SyncOff, settings.SyncSetup, settings.SyncSample} {
+		h.sync = state
+		if page := must(t, api.Page); page.Opening.Synced {
+			t.Errorf("state %q: Opening.Synced = true, want false", state)
+		}
+	}
+}
+
 func TestAnEmptyHouseholdNeedsNothing(t *testing.T) {
 	api := settings.NewWithHost(kerneltest.New(t).Kernel, &host{})
 	if page := must(t, api.Page); page.Alerts != nil || page.Opening != (settings.Opening{}) || page.Summary.Currency != "USD" {
@@ -104,6 +137,16 @@ func TestAssistant(t *testing.T) {
 	for _, bad := range []money.Money{money.New(0, "USD"), money.New(-1, "USD"), money.New(100, "EUR")} {
 		_, err := api.SetAILimit(t.Context(), &bad)
 		expect(t, "limit", err, "limit: "+settings.ProblemLimit)
+	}
+	trillion := money.New(100_000_000_000_000, "USD")
+	_, err := api.SetAILimit(t.Context(), &trillion)
+	expect(t, "more than can be counted", err, "limit: "+settings.ProblemLimitTooHigh)
+	for _, old := range []float64{1e12, 1e300} { // float: how Settings keeps it
+		f.Store.Write(t, "settings", "app", stored.Settings{BaseCurrency: "EUR", AISpendCapUSD: old})
+		counts, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (aibudget.Spending, error) { return aibudget.Read(r, today) })
+		if shown := must(t, api.Service).Limit; err != nil || shown.Amount != *counts.Limit/aicost.PerCent {
+			t.Errorf("Settings shows %v for a limit of %g, and the Assistant keeps to %v (%v)", shown, old, *counts.Limit, err)
+		}
 	}
 	h.fails = "service"
 	if _, err := api.Service(t.Context()); !errors.Is(err, errDevice) {
@@ -178,6 +221,10 @@ func failures(t *testing.T, api settings.API, calls ...string) (wentOn []string)
 	}
 	for _, name := range calls {
 		err := all[name]()
+		var refused *kernel.InvalidError
+		if errors.As(err, &refused) && refused.Problems[0].Code == kernel.ProblemUnreadable {
+			continue
+		}
 		if err == nil || errors.Is(err, kernel.ErrInvalid) || errors.Is(err, kernel.ErrConflict) {
 			wentOn = append(wentOn, name)
 		}
@@ -194,8 +241,8 @@ func TestUnreadableRecords(t *testing.T) {
 	}{
 		"settings": {"settings", "app", 1, []string{"Page", "Currencies", "Alerts", "Service", "PreviewRate", "PreviewBase", "SetRate",
 			"RemoveRate", "SaveProposals", "SwitchAlert", "SetAlert", "SetAge", "SetAILimit"}},
-		"preferences": {"settingskv", "cashflux:prefs", "{", []string{"Page", "Calendar", "Appearance", "CheckLook", "PreviewBase",
-			"SetWeekStart", "SetDateStyle", "SetLook"}},
+		// Pages have the usual preferences then, and the app names them.
+		"preferences":  {"settingskv", "cashflux:prefs", "{", []string{"SetWeekStart", "SetDateStyle"}},
 		"accounts":     {"accounts", "euros", 1, []string{"Page", "Currencies", "Fields", "Alerts", "PreviewRate", "PreviewBase", "SetRate", "RemoveField"}},
 		"fields":       {"customfielddefs", "f1", 1, []string{"Page", "Fields", "AddField", "EditField", "RemoveField"}},
 		"members":      {"members", "sam", 1, []string{"Page", "Alerts", "SwitchAlert", "SetAlert"}},
@@ -205,7 +252,6 @@ func TestUnreadableRecords(t *testing.T) {
 		"theme":        {"settingskv", "cashflux:theme", 1, []string{"Appearance", "SetLook"}},
 		"look":         {"settingskv", "cashflux:look", 1, []string{"Appearance", "CheckLook"}},
 		"menu":         {"appkv", "cashflux:hidden-modules", 1, []string{"Appearance"}},
-		"languages":    {"settingskv", "cashflux:languages", 1, []string{"Calendar"}},
 		"language":     {"settingskv", "cashflux:active-lang", 1, []string{"Calendar"}},
 		"rhythm":       {"settingskv", "cashflux:backupCadence", 1, []string{"Page", "Alerts"}},
 		"backup":       {"settingskv", "cashflux:lastBackupAt", 1, []string{"Page"}},

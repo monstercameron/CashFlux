@@ -3,6 +3,7 @@
 package goals
 
 import (
+	"context"
 	"net/url"
 	"strings"
 
@@ -125,18 +126,17 @@ func (p *page) show(at panel) { p.leave(at.words()) }
 // openGoal shows a goal.
 func (p *page) openGoal(id string) { p.show(panel{verb: design.OpenKey, id: id}) }
 
-// done closes a form: back to the goal it is about, or to the page.
-func (p *page) done(at panel) func() {
-	return func() {
-		if at.verb != design.OpenKey && at.goal() {
-			p.openGoal(at.id)
-			return
-		}
-		p.close()
+// done closes a form: back to where it was opened, which is the goal it is about, or to the page.
+func (p *page) done(ctx context.Context, at panel) func() {
+	if at.verb != design.OpenKey && at.goal() {
+		return design.LeaveForm(ctx, func() { p.openGoal(at.id) })
 	}
+	return p.close
 }
 
-func (p *page) close() { p.leave(nil) }
+func (p *page) close() {
+	design.CloseDrawer(p.rc, append([]string{titleKey, amountKey, byKey, placeKey}, verbs...)...)
+}
 
 // leave takes the words of the present drawer out of the address and puts others in.
 func (p *page) leave(words url.Values) {

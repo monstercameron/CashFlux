@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/mainmoney"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/notify"
@@ -91,7 +92,7 @@ func planBase(r kernel.Reader, now time.Time, draft BaseDraft) (baseMove, error)
 	worth := b.rate(move.code)
 	move.day = b.day(move.code)
 	if worth == nil {
-		typed, err := currency.ParseQuote(draft.Worth)
+		typed, err := quote(draft.Worth)
 		if err != nil {
 			return baseMove{}, invalid("worth", ProblemRate)
 		}
@@ -187,12 +188,20 @@ func (m *baseMove) convert(r kernel.Reader, change changing) ([]mainmoney.Amount
 		m.values = append(m.values, placed{place: place, text: text})
 		amounts = append(amounts, found...)
 	}
-	plans, found, err := convertEach(r, kernel.Plans, mainmoney.Plan, base, change)
+	saved, err := kernel.List(r, kernel.Plans)
+	if err != nil {
+		return nil, err
+	}
+	plans, found, err := convertEach(saved, mainmoney.Plan, base, change)
 	if err != nil {
 		return nil, err
 	}
 	m.plans, amounts = plans, append(amounts, found...)
-	goals, found, err := convertEach(r, kernel.Goals, mainmoney.Goal, base, change)
+	held, err := goalbook.All(r, m.book.now)
+	if err != nil {
+		return nil, err
+	}
+	goals, found, err := convertEach(held, mainmoney.Goal, base, change)
 	if err != nil {
 		return nil, err
 	}
@@ -200,12 +209,8 @@ func (m *baseMove) convert(r kernel.Reader, change changing) ([]mainmoney.Amount
 	return amounts, nil
 }
 
-// convertEach returns the records of a table that hold such amounts, converted, and the amounts as they are now.
-func convertEach[T any](r kernel.Reader, table kernel.Collection[T], convert func(T, string, changing) (T, []mainmoney.Amount, error), base string, change changing) ([]T, []mainmoney.Amount, error) {
-	all, err := kernel.List(r, table)
-	if err != nil {
-		return nil, nil, err
-	}
+// convertEach returns those of some records that hold such amounts, converted, and the amounts as they are now.
+func convertEach[T any](all []T, convert func(T, string, changing) (T, []mainmoney.Amount, error), base string, change changing) ([]T, []mainmoney.Amount, error) {
 	var changed []T
 	var amounts []mainmoney.Amount
 	for _, record := range all {
@@ -269,7 +274,10 @@ var preferenceOf = map[AmountKind]string{
 
 func (m baseMove) save(tx *kernel.Tx) error {
 	b := m.book
-	days := maps.Clone(b.settings.FXUpdatedAt)
+	if err := spell(tx, b.settings); err != nil {
+		return err
+	}
+	before, days := b.settings.RatesIn(b.base), maps.Clone(b.settings.FXUpdatedAt)
 	b.settings.BaseCurrency = m.code
 	b.settings.FXRates, b.settings.FXUpdatedAt, b.settings.UnreadRates, b.rates = nil, nil, nil, make(map[string]money.Rate)
 	for _, rate := range m.Rates {
@@ -284,6 +292,7 @@ func (m baseMove) save(tx *kernel.Tx) error {
 			delete(b.settings.FXUpdatedAt, rate.Code)
 		}
 	}
+	b.keepRates(before)
 	preferences := make(map[string]any)
 	limits := false
 	for _, amount := range m.Amounts {
@@ -297,7 +306,7 @@ func (m baseMove) save(tx *kernel.Tx) error {
 			b.settings.FlexBudget = amount.After.Amount
 		}
 	}
-	if err := kernel.PutSettings(tx, b.settings); err != nil {
+	if err := b.store(tx); err != nil {
 		return err
 	}
 	for _, value := range m.values {
@@ -311,7 +320,7 @@ func (m baseMove) save(tx *kernel.Tx) error {
 		}
 	}
 	for _, goal := range m.goals {
-		if err := kernel.Put(tx, kernel.Goals, goal); err != nil {
+		if err := goalbook.Put(tx, goal); err != nil {
 			return err
 		}
 	}

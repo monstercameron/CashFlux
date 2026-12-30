@@ -17,17 +17,20 @@ import (
 )
 
 // dues are due dates in the order of their days. The last one of a day says what is left after all of
-// that day.
+// that day that move cash.
 func (p *page) dues(ctx context.Context, s sheet, dues []recurring.Due) []design.Row {
 	out := make([]design.Row, len(dues))
-	first := 0
+	first, counted := 0, 0
 	for i, due := range dues {
 		if !due.Day.Equal(dues[first].Day) {
-			first = i
+			first, counted = i, 0
+		}
+		if !due.OutsideCash && (due.State == recurring.Open || due.State == recurring.Entered) {
+			counted++
 		}
 		out[i] = p.due(ctx, s, due)
 		if due.Left != nil {
-			out[i].Facts = append(out[i].Facts, leftFact(ctx, *due.Left, i-first+1))
+			out[i].Facts = append(out[i].Facts, leftFact(ctx, *due.Left, max(counted, 1)))
 		}
 	}
 	return out
@@ -35,7 +38,7 @@ func (p *page) dues(ctx context.Context, s sheet, dues []recurring.Due) []design
 
 // leftFact says what is left after the bills of a day.
 func leftFact(ctx context.Context, left money.Money, count int) design.Fact {
-	out := design.Fact{Text: plural(ctx, "web.recurring.fact.leftDay", count, i18n.Str("amount", design.AmountText(left)))}
+	out := design.Fact{Text: design.Plural(ctx, "web.recurring.fact.leftDay", count, i18n.Str("amount", design.AmountText(left)))}
 	if left.IsNegative() {
 		out.Tone = design.Bad
 	}
@@ -45,7 +48,7 @@ func leftFact(ctx context.Context, left money.Money, count int) design.Fact {
 // due is one due date as a row.
 func (p *page) due(ctx context.Context, s sheet, due recurring.Due) design.Row {
 	out := design.Row{
-		ID: keyOf(due), Title: due.Name, Href: hrefOf(due),
+		ID: keyOf(due), Title: due.Name, Href: p.hrefOf(due),
 		Total: &kernel.Total{Amount: due.Amount}, Signed: true, Facts: dueFacts(ctx, s.Today, due),
 	}
 	if due.State == recurring.Open || due.State == recurring.Overdue || due.State == recurring.Entered {
@@ -72,11 +75,11 @@ func keyOf(due recurring.Due) string { return subjectOf(due) + " " + due.Day.For
 
 func subjectOf(due recurring.Due) string { return cmp.Or(due.ItemID, due.BillID, due.TransactionID) }
 
-func hrefOf(due recurring.Due) string {
+func (p *page) hrefOf(due recurring.Due) string {
 	if due.ItemID+due.BillID == "" {
 		return transaction(due.TransactionID)
 	}
-	return panel{openVerb, subjectOf(due)}.href()
+	return p.href(panel{openVerb, subjectOf(due)})
 }
 
 func transaction(id string) string {
@@ -95,6 +98,8 @@ func dayFact(ctx context.Context, today time.Time, due recurring.Due) design.Fac
 		return design.Fact{Text: i18n.T(ctx, "web.recurring.fact.unknown", day)}
 	case recurring.Skipped:
 		return design.Fact{Text: i18n.T(ctx, "web.recurring.fact.skipped", day)}
+	case recurring.Nothing:
+		return design.Fact{Text: i18n.T(ctx, "web.recurring.fact.nothing", day)}
 	case recurring.Settled:
 		if due.PaidOn.IsZero() {
 			if !due.Day.IsZero() {
@@ -104,7 +109,7 @@ func dayFact(ctx context.Context, today time.Time, due recurring.Due) design.Fac
 		}
 		return design.Fact{Text: i18n.T(ctx, "web.recurring.fact.paidOn", i18n.Str("day", design.Day(ctx, due.PaidOn, today))), Tone: design.Good}
 	}
-	return design.Fact{Text: i18n.T(ctx, "web.recurring.fact.day", day)}
+	return design.Fact{Text: i18n.T(ctx, design.Passed("web.recurring.fact.day", due.Day, today), day)}
 }
 
 // movedFact says on which day a payment would be if nobody had moved it.
@@ -119,7 +124,7 @@ func dueFacts(ctx context.Context, today time.Time, due recurring.Due) []design.
 		out = append(out, movedFact(ctx, today, due))
 	}
 	if due.Missed > 0 {
-		add(plural(ctx, "web.recurring.fact.missed", due.Missed), design.Watch)
+		add(design.Plural(ctx, "web.recurring.fact.missed", due.Missed), design.Watch)
 	}
 	if due.Over != nil {
 		add(i18n.T(ctx, "web.recurring.fact.over", i18n.Str("amount", design.AmountText(*due.Over))), design.Watch)
@@ -138,7 +143,7 @@ func dueFacts(ctx context.Context, today time.Time, due recurring.Due) []design.
 		if isIncome(due) {
 			key = "web.recurring.fact.into"
 		}
-		add(i18n.T(ctx, key, i18n.Str("account", due.Account)), design.Plain)
+		add(i18n.T(ctx, key, design.Named("account", due.Account)), design.Plain)
 	}
 	if due.Dearer {
 		add(i18n.T(ctx, "web.recurring.fact.dearer"), design.Watch)

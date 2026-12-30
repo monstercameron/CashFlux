@@ -49,8 +49,14 @@ const (
 	CheckSplitCurrency Check = "split-currency"
 	// CheckOwnership: an account whose shares do not add up to 100 percent.
 	CheckOwnership Check = "ownership-shares"
+	// CheckCategoryDirection: an outgoing payment (or one of its split lines) filed in an income
+	// category.
+	CheckCategoryDirection Check = "category-direction"
 	// CheckCurrencyMismatch: a transaction denominated differently from its account.
 	CheckCurrencyMismatch Check = "currency-mismatch"
+	// CheckMoneyBackCategory: money back filed in an income category, or marked on an entry that
+	// is not incoming money.
+	CheckMoneyBackCategory Check = "money-back-category"
 	// CheckOrphanAccount: a transaction pointing at an account that doesn't exist.
 	CheckOrphanAccount Check = "orphan-account"
 	// CheckBalance: an account whose balance is not its opening balance plus its entries.
@@ -74,14 +80,21 @@ const (
 	CheckGoalOverfunded Check = "goal-overfunded"
 	// CheckReserved: more is set aside for goals in an account than it holds.
 	CheckReserved Check = "reserved"
+	// CheckSplitCategory: a split payment that still carries a category of its own.
+	CheckSplitCategory Check = "split-category"
+	// CheckTransferExtras: a transfer side carrying a category, splits, money-back mark, bill
+	// account, or subscription name.
+	CheckTransferExtras Check = "transfer-extras"
 )
 
 // Checks lists every check.
 var Checks = []Check{
-	CheckBalance, CheckBudgetLimit, CheckCurrencyMismatch, CheckGoalArithmetic, CheckGoalOverfunded,
-	CheckLiabilitySign, CheckNetWorth, CheckOrphanAccount, CheckOwnership, CheckPaidTwice,
-	CheckPaysTwoDates, CheckReconcileDrift, CheckReserved, CheckSplitCurrency, CheckSplitSum,
-	CheckTransferLegsDisagree, CheckTransferMismatch, CheckTransferOrphan, CheckTransferUnlinked,
+	CheckBalance, CheckBudgetLimit, CheckCategoryDirection, CheckCurrencyMismatch,
+	CheckGoalArithmetic, CheckGoalOverfunded, CheckLiabilitySign, CheckMoneyBackCategory,
+	CheckNetWorth, CheckOrphanAccount, CheckOwnership, CheckPaidTwice, CheckPaysTwoDates,
+	CheckReconcileDrift, CheckReserved, CheckSplitCategory, CheckSplitCurrency, CheckSplitSum,
+	CheckTransferExtras, CheckTransferLegsDisagree, CheckTransferMismatch, CheckTransferOrphan,
+	CheckTransferUnlinked,
 }
 
 // Severity ranks a finding. Warnings distort money math; infos are worth a
@@ -123,6 +136,7 @@ func (f Finding) String() string {
 type Input struct {
 	Accounts     []domain.Account
 	Transactions []domain.Transaction
+	Categories   []domain.Category
 	Budgets      []domain.Budget
 	Goals        []domain.Goal
 	Recurring    []domain.Recurring
@@ -139,16 +153,25 @@ type Input struct {
 // books is an Input prepared for the checks.
 type books struct {
 	Input
-	account map[string]domain.Account
-	rows    map[string][]domain.Transaction // by account
+	account  map[string]domain.Account
+	category map[string]domain.Category
+	rows     map[string][]domain.Transaction // by account
 }
 
 // Run executes every check and returns findings in a deterministic order
 // (check, then entity id). A healthy dataset returns an empty slice.
 func Run(in Input) []Finding {
-	b := books{Input: in, account: make(map[string]domain.Account, len(in.Accounts)), rows: map[string][]domain.Transaction{}}
+	b := books{
+		Input:    in,
+		account:  make(map[string]domain.Account, len(in.Accounts)),
+		category: make(map[string]domain.Category, len(in.Categories)),
+		rows:     map[string][]domain.Transaction{},
+	}
 	for _, a := range in.Accounts {
 		b.account[a.ID] = a
+	}
+	for _, c := range in.Categories {
+		b.category[c.ID] = c
 	}
 	for _, t := range in.Transactions {
 		b.rows[t.AccountID] = append(b.rows[t.AccountID], t)
@@ -189,11 +212,11 @@ func (t *total) minor() int64 {
 	}
 }
 
-// checkTransactions looks at every row on its own: its account, its currency and its split.
+// checkTransactions looks at every row on its own: its account, its currency, its split and its shape.
 func (b books) checkTransactions() []Finding {
 	var out []Finding
 	for _, t := range b.Transactions {
-		found := Finding{Severity: SevWarning, EntityType: "transaction", EntityID: t.ID, Name: t.Desc, Currency: t.Amount.Currency}
+		found := Finding{Severity: SevWarning, EntityType: "transaction", EntityID: t.ID, Name: cmp.Or(t.Desc, t.Payee), Currency: t.Amount.Currency}
 		if t.HasSplits() {
 			var lines total
 			foreign := false
@@ -213,6 +236,7 @@ func (b books) checkTransactions() []Finding {
 			}
 		}
 		found.AmountMinor = t.Amount.Amount
+		out = append(out, b.checkTransactionShape(t, found)...)
 		account, known := b.account[t.AccountID]
 		switch {
 		case !known:
@@ -224,6 +248,53 @@ func (b books) checkTransactions() []Finding {
 		}
 	}
 	return out
+}
+
+// checkTransactionShape enforces the record-shape rules: a transfer side carries no payment
+// extras, a split payment has no category of its own, categories fit the direction, and money
+// back is never in an income category or on a non-incoming entry.
+func (b books) checkTransactionShape(t domain.Transaction, base Finding) []Finding {
+	var out []Finding
+	if t.HasTransferExtras() {
+		f := base
+		f.Check, f.Detail = CheckTransferExtras, "a transfer side carries payment details (category, splits, money back, bill or subscription)"
+		out = append(out, f)
+	}
+	if t.HasStaleSplitCategory() {
+		f := base
+		f.Check, f.Detail = CheckSplitCategory, "a split payment also carries a category of its own"
+		out = append(out, f)
+	}
+	if t.HasMisplacedMoneyBack() {
+		f := base
+		f.Check, f.Detail = CheckMoneyBackCategory, "money back is marked on an entry that is not incoming money"
+		out = append(out, f)
+	}
+	if t.IsTransfer() || len(b.category) == 0 {
+		return out
+	}
+	if bad := b.badCategoryKind(t); bad != "" {
+		f := base
+		if t.IsMoneyBack() {
+			f.Check, f.Detail = CheckMoneyBackCategory, fmt.Sprintf("money back is filed in income category %q", bad)
+		} else {
+			f.Check, f.Detail = CheckCategoryDirection, fmt.Sprintf("spending is filed in income category %q", bad)
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
+func (b books) badCategoryKind(t domain.Transaction) string {
+	if cat, ok := b.category[t.CategoryID]; ok && !t.CategoryFits(cat.Kind) {
+		return cat.ID
+	}
+	for _, s := range t.Splits {
+		if cat, ok := b.category[s.CategoryID]; ok && !t.CategoryFits(cat.Kind) {
+			return cat.ID
+		}
+	}
+	return ""
 }
 
 // checkBudgets flags limits that make the arithmetic meaningless.

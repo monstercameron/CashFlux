@@ -33,7 +33,7 @@ func choices[T ~string](prefix, first string, values ...T) rx.Getter[[]kit.Optio
 func filters() []design.Filter {
 	return []design.Filter{
 		{ID: showKey, Label: kit.Msg("web.artifacts.show"), Options: choices("web.artifacts.show.", "all", artifacts.ShowTransactions, artifacts.ShowAccounts,
-			artifacts.ShowGoals, artifacts.ShowPages, artifacts.ShowImports, artifacts.ShowUnused, artifacts.ShowBroken)},
+			artifacts.ShowGoals, artifacts.ShowPages, artifacts.ShowImports, artifacts.ShowUnused, artifacts.ShowBroken, artifacts.ShowElsewhere)},
 		{ID: kindKey, Label: kit.Msg("web.artifacts.kind"), Options: choices("web.artifacts.kinds.", "all", artifacts.Picture, artifacts.PDF, artifacts.Sheet, artifacts.Other)},
 		{ID: sortKey, Label: kit.Msg("web.artifacts.sort"), Options: choices("web.artifacts.sort.", "newest", artifacts.SortName, artifacts.SortSize)},
 	}
@@ -51,7 +51,7 @@ func (f *files) body(ctx context.Context, page rx.Getter[artifacts.Page]) h.Node
 				Search: kit.Msg("web.artifacts.search"), Filters: filters(),
 				Matches: func(t *rx.Track) string {
 					found := page(t).Found
-					return i18n.Plural(ctx, "web.artifacts.matches", float64(found), i18n.Int("count", found))
+					return design.Plural(ctx, "web.artifacts.matches", found)
 				},
 			}),
 			h.If(canEdit, selection.Button)),
@@ -70,7 +70,7 @@ func (f *files) body(ctx context.Context, page rx.Getter[artifacts.Page]) h.Node
 }
 
 func (f *files) noMatch(ctx context.Context) h.Node {
-	return design.EmptyState(ctx, widgets.EmptyOpts{
+	return design.NothingFound(ctx, widgets.EmptyOpts{
 		Compact: true, HeadingLevel: 2, Title: kit.Msg("web.artifacts.none.title"),
 		Actions: []widgets.Action{{ID: "clear", Label: kit.Msg("web.artifacts.none.clear"), Variant: kit.Secondary, OnClick: func() { design.ClearFilters(f.rc, filters()) }}},
 	})
@@ -86,7 +86,7 @@ func (f *files) groups(ctx context.Context, t *rx.Track, page artifacts.Page) []
 		}
 		if i == len(page.Groups)-1 && page.Left > 0 {
 			next := min(page.Left, more)
-			out.More = &widgets.Action{ID: "more", Variant: kit.Ghost, Label: kit.Lit(i18n.T(ctx, "web.artifacts.more", i18n.Int("count", next))),
+			out.More = &widgets.Action{ID: "more", Variant: kit.Ghost, Label: kit.Lit(i18n.T(ctx, "web.artifacts.more", design.Count("count", next))),
 				OnClick: func() { f.limit.Update(func(n int) int { return n + more }) }}
 		}
 		groups[i] = out
@@ -120,17 +120,17 @@ func (f *files) row(ctx context.Context, file artifacts.Row, page artifacts.Page
 	if !page.CanEdit {
 		return out
 	}
-	if broken && !page.Opening.Closed {
+	if (broken || isAway(file.State)) && !page.Opening.Closed {
 		entry("again", f.goTo(restoreKey, file.ID))
 	}
 	switch {
 	case narrow:
 	case broken && !page.Opening.Closed:
 		out.Actions = []widgets.Action{{ID: "again", Label: kit.Msg("web.artifacts.again"), Variant: kit.Ghost, OnClick: f.goTo(restoreKey, file.ID)}}
-		out.ActionLabels = []kit.Text{kit.Msg("web.artifacts.again.of", i18n.Str("name", out.Title))}
+		out.ActionLabels = []kit.Text{kit.Msg("web.artifacts.again.of", design.Named("name", out.Title))}
 	case file.CanRemove:
 		out.Actions = []widgets.Action{{ID: "attach", Label: kit.Msg("web.artifacts.attach"), Variant: kit.Ghost, OnClick: f.goTo(attachKey, file.ID)}}
-		out.ActionLabels = []kit.Text{kit.Msg("web.artifacts.attach.of", i18n.Str("name", out.Title))}
+		out.ActionLabels = []kit.Text{kit.Msg("web.artifacts.attach.of", design.Named("name", out.Title))}
 	}
 	entry("rename", f.goTo(editKey, file.ID))
 	entry("attach", f.goTo(attachKey, file.ID))
@@ -153,6 +153,12 @@ func (f *files) small(file artifacts.Row) *design.RowPicture {
 	return out
 }
 
+// isAway reports whether contents are not on this device without anything being wrong, as far as the app
+// knows.
+func isAway(state artifacts.State) bool {
+	return state == artifacts.Elsewhere || state == artifacts.NotHere
+}
+
 func isBroken(state artifacts.State) bool {
 	return state == artifacts.Missing || state == artifacts.Damaged
 }
@@ -164,7 +170,7 @@ func facts(ctx context.Context, file artifacts.Row, today time.Time) []design.Fa
 		out = append(out, design.Fact{Tone: tone, Text: i18n.T(ctx, "web.artifacts."+key, args...)})
 	}
 	if file.MoreUses > 0 {
-		add(design.Plain, "for.more", i18n.Int("count", file.MoreUses))
+		add(design.Plain, "for.more", design.Count("count", file.MoreUses))
 	}
 	until := i18n.Str("day", design.Day(ctx, file.Until, today))
 	switch {
@@ -174,8 +180,12 @@ func facts(ctx context.Context, file artifacts.Row, today time.Time) []design.Fa
 	case file.Soon:
 		add(design.Watch, "until", until)
 	}
-	if isBroken(file.State) {
+	switch {
+	case isBroken(file.State):
 		add(design.Bad, string(file.State))
+		return out
+	case isAway(file.State):
+		add(design.Plain, string(file.State))
 		return out
 	}
 	return append(out, design.Fact{Text: design.Bytes(ctx, file.Bytes)})
@@ -186,7 +196,7 @@ func usedFor(ctx context.Context, use *artifacts.Use) string {
 	if use == nil {
 		return i18n.T(ctx, "web.artifacts.for.nothing")
 	}
-	args := []i18n.Arg{i18n.Str("name", use.Name)}
+	args := []i18n.Arg{design.Named("name", use.Name)}
 	if use.Amount != nil {
 		args = append(args, i18n.Str("amount", design.AmountText(*use.Amount)))
 	}

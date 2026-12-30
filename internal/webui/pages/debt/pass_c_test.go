@@ -32,10 +32,10 @@ func TestInvalidExtraMarksFieldAndDisablesKeep(t *testing.T) {
 	s := b.open(t, "/debt?extra=300")
 	says(t, s, triedResult)
 
-	field := s.Field("Another amount ($)")
-	field.Input("51,67")
+	field := s.Field("Another amount a month ($)")
+	field.Input("51,6,7")
 	s.WaitFor("invalid state and disabled keep button", func() bool {
-		invalid, _ := s.Field("Another amount ($)").Attr("aria-invalid")
+		invalid, _ := s.Field("Another amount a month ($)").Attr("aria-invalid")
 		keep := s.Find("button", "Keep this plan")
 		if keep == nil {
 			return false
@@ -46,9 +46,9 @@ func TestInvalidExtraMarksFieldAndDisablesKeep(t *testing.T) {
 	says(t, s, "Enter an amount of zero or more")
 
 	// Clearing invalid text back to a valid value re-enables Keep.
-	s.Field("Another amount ($)").Input("75")
+	s.Field("Another amount a month ($)").Input("75")
 	s.WaitFor("valid re-enables keep", func() bool {
-		invalid, _ := s.Field("Another amount ($)").Attr("aria-invalid")
+		invalid, _ := s.Field("Another amount a month ($)").Attr("aria-invalid")
 		keep := s.Find("button", "Keep this plan")
 		if keep == nil {
 			return false
@@ -112,7 +112,7 @@ func TestSliderRefreshesValueTextWhenStopsChange(t *testing.T) {
 		t.Fatal("slider not found")
 	}
 	before, _ := sliders[0].Attr("aria-valuetext")
-	s.Field("Another amount ($)").Input("300")
+	s.Field("Another amount a month ($)").Input("300")
 	s.WaitFor("slider aria-valuetext updates", func() bool {
 		sls := s.QueryAll(`input[type="range"]`)
 		if len(sls) == 0 {
@@ -121,4 +121,19 @@ func TestSliderRefreshesValueTextWhenStopsChange(t *testing.T) {
 		after, _ := sls[0].Attr("aria-valuetext")
 		return after != "" && after != before && strings.Contains(after, "1,300.00")
 	})
+}
+
+// The page named a mortgage payment without the taxes and insurance in it.
+func TestTheNextPaymentHasItsTaxes(t *testing.T) {
+	b := household(t)
+	taxed := detailOverride{books: b, edit: func(d *debt.Detail) { d.Next.Includes = usd(200_00) }}
+	says(t, b.app.Open(t, "/debt", "/debt?open=sapphire", page.Page(taxed), page.Copy), "$490 by Jan 5", "Taxes and insurance in it", "$200.00")
+}
+
+func TestAnOverpaidDebtSaysInYourFavor(t *testing.T) {
+	b := household(t)
+	over := detailOverride{books: b, edit: func(d *debt.Detail) {
+		d.State, d.Favor = debt.InFavor, usd(1_308_65)
+	}}
+	says(t, b.app.Open(t, "/debt", "/debt?open=sapphire", page.Page(over), page.Copy), "Sapphire Card is paid off, with $1,308.65 in your favor.")
 }

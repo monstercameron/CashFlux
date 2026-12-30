@@ -3,6 +3,7 @@
 package txncalendar
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -64,5 +65,30 @@ func TestDayKeyUsesCalendarDate(t *testing.T) {
 	local := time.Date(2026, time.July, 3, 23, 30, 0, 0, time.FixedZone("west", -7*60*60))
 	if got := DayKey(local); got != "2026-07-03" {
 		t.Fatalf("DayKey(%s) = %q, want local calendar day 2026-07-03", local, got)
+	}
+}
+
+// TestGhostsTwiceAMonthOnOwnDays compares the calendar with the due dates of the item, from old schedules on.
+func TestGhostsTwiceAMonthOnOwnDays(t *testing.T) {
+	for _, days := range []domain.MonthDays{{15, domain.LastDayOfMonth}, {10, 25}, {1, 2}, {27, 28}, {}} {
+		for _, due := range []string{"2019-01-31", "2026-01-10", "2026-02-15"} {
+			item := domain.Recurring{ID: "pay", Cadence: domain.CadenceSemimonthly, NextDue: mustDate(due), MonthDays: days, Amount: money.New(100, "USD")}
+			for from := mustDate("2026-01-20"); from.Before(mustDate("2026-04-05")); from = from.AddDate(0, 0, 1) {
+				to := from.AddDate(0, 0, 45)
+				var want []time.Time
+				for _, day := range item.DueDates(from, to.AddDate(0, 0, -1)) {
+					if !day.Before(item.NextDue) {
+						want = append(want, day)
+					}
+				}
+				var got []time.Time
+				for _, ghost := range Ghosts([]domain.Recurring{item}, from, to) {
+					got = append(got, ghost.Date)
+				}
+				if !slices.Equal(got, want) {
+					t.Fatalf("%v since %s, from %s: %v, want %v", days, due, from.Format(time.DateOnly), got, want)
+				}
+			}
+		}
 	}
 }

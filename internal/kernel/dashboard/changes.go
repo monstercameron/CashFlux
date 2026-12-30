@@ -4,12 +4,11 @@ package dashboard
 
 import (
 	"context"
-	"maps"
-	"slices"
 	"strconv"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/attribution"
+	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -20,6 +19,11 @@ import (
 
 // absence is how long the dashboard must stay closed before opening it counts as a new visit.
 const absence = 45 * time.Minute
+
+// sameVisit is how soon after the last record coming back needs no new one. What changed is told by day,
+// so the exact minute says nothing, while every record is saved to disk and makes other pages work
+// their figures out again.
+const sameVisit = 5 * time.Minute
 
 // ChangesView is what WhatChanged needs to know about the page.
 type ChangesView struct {
@@ -152,18 +156,29 @@ func changes(r kernel.Reader, view ChangesView, since, today time.Time) (OldChan
 	if err := f.records(); err != nil {
 		return OldChanges{}, err
 	}
-	accounts, transactions, missing := f.comparable()
+	from := dateutil.DayStart(since).AddDate(0, 0, 1)
+	accounts, transactions, missing, err := f.comparable(from, today)
+	if err != nil {
+		return OldChanges{}, err
+	}
 	report, err := attribution.Compute(attribution.Input{
 		Accounts: accounts, Txns: transactions, Rates: f.rates,
-		Since: dateutil.DayStart(since).AddDate(0, 0, 1), Until: today.AddDate(0, 0, 1),
+		Since: from, Until: today.AddDate(0, 0, 1),
 		IsAdjustment: ledger.StatedBalances(view.Adjustment),
 	})
 	if err != nil {
 		return OldChanges{}, err
 	}
-	byID := make(map[string]domain.Transaction, len(transactions))
-	for _, txn := range transactions {
-		byID[txn.ID] = txn
+	byID := map[string]*domain.Transaction{} // those behind the changes
+	for _, item := range report.Items {
+		for _, id := range item.TxnIDs {
+			byID[id] = nil
+		}
+	}
+	for i := range transactions {
+		if _, asked := byID[transactions[i].ID]; asked {
+			byID[transactions[i].ID] = &transactions[i]
+		}
 	}
 	out := OldChanges{Since: since, Missing: missing}
 	for _, item := range report.Items {
@@ -185,22 +200,28 @@ func changes(r kernel.Reader, view ChangesView, since, today time.Time) (OldChan
 	return out, nil
 }
 
-// comparable leaves out accounts and transactions without an exchange rate.
-func (f *facts) comparable() ([]domain.Account, []domain.Transaction, []string) {
-	accounts, missing := ledger.Convertible(f.household, f.rates)
-	without := map[string]bool{}
-	for _, code := range missing {
-		without[code] = true
+// comparable leaves out accounts and transactions without an exchange rate, and names the currencies in which
+// there was money, or which came in or went out, from one day to another.
+func (f *facts) comparable(from, to time.Time) ([]domain.Account, []domain.Transaction, []string, error) {
+	held, err := balancesheet.MissingDuring(f.household, f.all, from, to, f.rates)
+	if err != nil {
+		return nil, nil, nil, err
 	}
+	_, moved := ledger.ConvertibleBetween(f.all, f.rates, from, to.AddDate(0, 0, 1))
+	rated := map[string]bool{}
 	transactions := make([]domain.Transaction, 0, len(f.all))
-	for _, txn := range f.all {
-		if f.rates.Has(txn.Amount.Currency) {
-			transactions = append(transactions, txn)
-		} else {
-			without[txn.Amount.Currency] = true
+	for i := range f.all {
+		code := f.all[i].Amount.Currency
+		has, asked := rated[code]
+		if !asked {
+			has = f.rates.Has(code)
+			rated[code] = has
+		}
+		if has {
+			transactions = append(transactions, f.all[i])
 		}
 	}
-	return accounts, transactions, slices.Sorted(maps.Keys(without))
+	return ledger.Convertible(f.household, f.rates), transactions, union(held, moved), nil
 }
 
 // moment reads a remembered moment, stored as seconds. It is zero when there is none.
@@ -229,12 +250,18 @@ func (s service) Visit(ctx context.Context) (kernel.Receipt, error) {
 		if err != nil {
 			return err
 		}
-		if !last.IsZero() && tx.Now().Sub(last) >= absence {
+		now := tx.Now()
+		since := now.Sub(last)
+		lastDay := dateutil.DayStart(last.In(now.Location())) // moment: a visit is a point in time, not a stored day
+		if !last.IsZero() && since >= 0 && since < sameVisit && lastDay.Equal(dateutil.DayStart(now)) {
+			return nil
+		}
+		if !last.IsZero() && since >= absence {
 			if err := remember(tx, keyVisitBaseline, last); err != nil {
 				return err
 			}
 		}
-		return remember(tx, keyVisitLast, tx.Now())
+		return remember(tx, keyVisitLast, now)
 	}})
 }
 

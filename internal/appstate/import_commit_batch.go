@@ -282,7 +282,7 @@ func (a *App) planImportEffects(txns []domain.Transaction, yield func()) (import
 		}
 		return err
 	}
-	names := txncontext.Dataset{Accounts: a.Accounts(), Categories: a.Categories(), CustomFields: a.CustomFieldDefs(), TwoDecimals: a.Settings().TwoDecimals}
+	names := txncontext.Dataset{Accounts: a.Accounts(), Categories: a.Categories(), CustomFields: a.CustomFieldDefs(), Rates: a.mainRates()}
 	flows := a.importWorkflows()
 	sliceStart := time.Now()
 	for i := range txns {

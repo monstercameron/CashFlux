@@ -8,6 +8,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
@@ -65,8 +66,8 @@ type Opening struct {
 	BudgetID, Budget string
 	// Count is how many budgets the sentence is about.
 	Count int
-	// Basis is where Page.Income comes from, and Months the number of months it is the average of;
-	// zero for an amount somebody set.
+	// Basis is where Page.Income comes from, and Months the number of months it is the average of: those
+	// that the records have as a whole, so there may be none yet. It is zero for an amount somebody set.
 	Basis  IncomeKind
 	Months int
 	// Left is what the budgets that are not over still allow from today to the last day in view,
@@ -78,7 +79,9 @@ type Opening struct {
 
 func (p picture) opening(r kernel.Reader, page *Page) error {
 	out := &page.Opening
-	out.Basis, out.Months = incomeBasis(p.prefs)
+	if out.Basis, out.Months = incomeBasis(p.prefs); out.Months > 0 {
+		_, _, out.Months = p.countsOn().Months(*p.figures.Ledger, p.incomeDay(page.Phase))
+	}
 	none := kernel.Total{Amount: money.Zero(p.base)}
 	out.Amount, out.Left, out.Of = none, none, none
 	if page.Pool != nil {
@@ -130,7 +133,7 @@ func incomeBasis(p prefs.Prefs) (IncomeKind, int) {
 
 func (p picture) openFlex(page *Page) {
 	out, left := &page.Opening, page.Pool.Left
-	out.Amount = kernel.Total{Amount: left.Abs(), Missing: page.Spent.Missing}
+	out.Amount = kernel.Total{Amount: left.Abs(), Missing: page.Pool.Missing}
 	switch {
 	case !page.Pool.Target.IsPositive():
 		out.Case, out.Amount.Amount = FlexUnset, money.Zero(p.base)
@@ -175,6 +178,9 @@ func (p picture) openNext(r kernel.Reader, page *Page) error {
 		return err
 	}
 	switch {
+	case page.MemberID != "":
+		out.Case, out.Of = NextPlain, kernel.Total{Amount: money.Zero(p.base)}
+		out.Amount = page.Planned
 	case !out.Amount.Complete() || !out.Of.Complete():
 		missing := p.missing(slices.Concat(out.Amount.Missing, out.Of.Missing))
 		out.Case, out.Amount, out.Of = NextPlain, page.Planned, kernel.Total{Amount: money.Zero(p.base), Missing: missing}
@@ -198,27 +204,19 @@ func join(a, b kernel.Total) (kernel.Total, error) {
 }
 
 // openPast adds up what the periods that ended in view had left. When none did, as with a yearly
-// budget, it is the share of the plan for those days less what was spent.
+// budget, it is the share of the plan for those days less what is gone of them.
 func (p picture) openPast(r kernel.Reader, page *Page, unknown []string) error {
-	var left []money.Money
-	for _, v := range p.views {
-		if v.Budget.IsSaving() || !v.Valid {
-			continue
-		}
-		for ; !v.End.After(p.to); v = p.after(v) {
-			if !v.Valid {
-				unknown = append(unknown, p.unratedIn(v)...)
-				break
-			}
-			left = append(left, v.Status.Remaining)
-		}
-	}
-	total, err := p.sum(r, left)
+	end, err := p.monthEnd(r, p.from, p.to)
 	if err != nil {
 		return err
 	}
-	if len(left) == 0 {
-		if total.Amount, err = page.Planned.Amount.Sub(page.Spent.Amount); err != nil {
+	total := end.left
+	if len(end.ended) == 0 {
+		var gone money.Money
+		if gone, err = p.goneInView(page.Spent.Amount); err == nil {
+			total.Amount, err = page.Planned.Amount.Sub(gone)
+		}
+		if err != nil {
 			return err
 		}
 		unknown = append(unknown, slices.Concat(page.Planned.Missing, page.Spent.Missing)...)
@@ -233,6 +231,26 @@ func (p picture) openPast(r kernel.Reader, page *Page, unknown []string) error {
 	return err
 }
 
+// goneInView adds to what was spent in the days in view what else is gone of the spending budgets in them.
+func (p picture) goneInView(spent money.Money) (money.Money, error) {
+	var plans []budgeting.Status
+	for _, v := range p.views {
+		if !v.Budget.IsSaving() && !v.Budget.TrackingOnly && v.Valid {
+			plans = append(plans, budgeting.Status{Budget: v.Budget})
+		}
+	}
+	bills, _ := split(p.figures.Recurring, func(bill domain.Recurring) bool { return p.rated(bill.Amount.Currency) })
+	_, counted, booked := p.asOne(plans, money.Zero(p.base))
+	also, err := budgeting.AlsoGoneTogether(p.spendingScopes(), bills, booked, counted, p.figures.Known(), p.from, p.to, p.now, p.base, p.rates)
+	if codes := noRateIn(err); codes != nil {
+		return spent, nil // The budget that paid it has no figures, and its currency is named.
+	}
+	if err != nil {
+		return money.Money{}, err
+	}
+	return spent.Add(also)
+}
+
 func (p picture) openCurrent(r kernel.Reader, page *Page, unknown []string) error {
 	out := &page.Opening
 	var left, over []money.Money
@@ -243,7 +261,7 @@ func (p picture) openCurrent(r kernel.Reader, page *Page, unknown []string) erro
 	}
 	for _, line := range page.Budgets {
 		switch {
-		case line.Saving || line.Standing == Unknown:
+		case line.Saving || line.TrackingOnly || line.Standing == Unknown:
 		case line.Standing == OverLimit:
 			if len(over) == 0 {
 				worst = line
@@ -279,9 +297,14 @@ func (p picture) openCurrent(r kernel.Reader, page *Page, unknown []string) erro
 
 // after returns the budget in the period that follows.
 func (p picture) after(v budgeting.ViewBudget) budgeting.ViewBudget {
+	return p.at(v.Budget, v.End)
+}
+
+// at measures the period of a budget with a day.
+func (p picture) at(b domain.Budget, day time.Time) budgeting.ViewBudget {
 	in := p.figures
-	in.ShowPrior, in.Period.Anchor = false, v.End
-	return budgeting.EvaluateViewBudget(v.Budget, in)
+	in.ShowPrior, in.Period.Anchor = false, day
+	return budgeting.EvaluateViewBudget(b, in)
 }
 
 // allowed returns what a budget still allows from today to the last day in view, one amount for each
@@ -291,7 +314,7 @@ func (p picture) allowed(v budgeting.ViewBudget) (amounts []money.Money, missing
 	free := v.FreeAfterCommitted
 	for {
 		if !v.Valid {
-			return amounts, append(missing, p.unratedIn(v)...), nil
+			return amounts, append(missing, p.figures.Unrated(v)...), nil
 		}
 		part, err := p.shareInView(free, v.Start, v.End)
 		if err != nil {

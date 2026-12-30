@@ -3,6 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#E6EDE4" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#18231E" />
     <title>CashFlux</title>
     <base href="/" />
     <link rel="preload" href="/fonts/ledger/libre-franklin-latin.woff2" as="font" type="font/woff2" crossorigin />
@@ -107,20 +109,27 @@
           return;
         }
         document.getElementById("opening").dataset.failed = "";
-        document.getElementById("opening-says").textContent = "CashFlux could not start. Check your connection, then load this page again.";
+        document.getElementById("opening-says").textContent = (window.__cashfluxOpeningCopy && window.__cashfluxOpeningCopy.failed) || "CashFlux could not start. Check your connection, then load this page again.";
       }
     </script>
     <script src="/wasm_exec.js" onerror="missing = true"></script>
     <script>
       addEventListener("DOMContentLoaded", async () => {
         if (typeof Go !== "function") return notStarted(!missing);
-        const go = new Go(), answer = await fetch("/app.wasm").catch(() => null);
-        if (!answer?.ok) return notStarted(false);
+        const go = new Go(), limit = new AbortController(), wait = setTimeout(() => limit.abort(), 60_000);
+        const answer = await fetch("/app.wasm", { signal: limit.signal }).catch(() => null);
+        if (!answer?.ok) {
+          clearTimeout(wait);
+          return notStarted(false);
+        }
         try {
           const made = await WebAssembly.instantiateStreaming(answer, go.importObject);
+          clearTimeout(wait);
           await go.run(made.instance);
         } catch (e) {
+          clearTimeout(wait);
           console.error(e);
+          if (limit.signal.aborted) return notStarted(false);
         }
         // The app runs until the window closes, so a program that ends has failed as well.
         notStarted(true);
@@ -131,14 +140,22 @@
         const m = localStorage.getItem("cashflux.mode");
         if (m === "dark" || m === "light") document.documentElement.dataset.theme = m;
       } catch {}
+      // The bar of a phone has the colour of the paper. By itself it follows only the device, so the app says
+      // which paper somebody chose.
+      new MutationObserver(() => {
+        const paper = document.documentElement.dataset.paper;
+        if (paper) for (const bar of document.querySelectorAll('meta[name="theme-color"]')) bar.content = paper;
+      }).observe(document.documentElement, { attributeFilter: ["data-paper"] });
     </script>
     <!-- opening styles: the development page shows them, too -->
     <style>
       /* The app takes a moment to start. Until then the dial of its mark looks for the right place. When the
          app is there, the dial goes to where the mark stands in its bar. The colours are those of the ledger
          theme in internal/webui/design/theme.go, which is not there yet. */
-      @font-face { font-family: "Besley"; src: url("/fonts/ledger/besley-latin.woff2") format("woff2"); font-weight: 400 900; font-display: swap; }
-      @font-face { font-family: "Libre Franklin"; src: url("/fonts/ledger/libre-franklin-latin.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+      /* On a slow network the words wait for their typeface instead of changing it before everybody's eyes. The
+         paper and the dial do not wait, so the first paint is as early as before. */
+      @font-face { font-family: "Besley"; src: url("/fonts/ledger/besley-latin.woff2") format("woff2"); font-weight: 400 900; font-display: block; }
+      @font-face { font-family: "Libre Franklin"; src: url("/fonts/ledger/libre-franklin-latin.woff2") format("woff2"); font-weight: 100 900; font-display: block; }
       #opening {
         --paper: #e6ede4; --ink: #16261f; --soft: #4f6258; --line: #bfcdbd; --needle: #b3261e; --dial: 7rem;
         position: fixed; inset: 0; z-index: 9999; display: grid; grid-template-rows: 1fr auto 1fr; justify-items: center; color: var(--ink);
@@ -193,9 +210,48 @@
       <div class="words" role="status">
         <p>CashFlux</p>
         <p id="opening-says">Opening your books</p>
-        <p>The first time takes a little longer.</p>
+        <p id="opening-longer">The first time takes a little longer.</p>
       </div>
     </div>
+    <script>
+      (() => {
+        const copy = {
+          en: {
+            says: "Opening your books",
+            longer: "The first time takes a little longer.",
+            failed: "CashFlux could not start. Check your connection, then load this page again.",
+          },
+          es: {
+            says: "Abriendo tus libros",
+            longer: "La primera vez tarda un poco más.",
+            failed: "CashFlux no pudo iniciarse. Comprueba tu conexión y vuelve a cargar esta página.",
+          },
+        };
+        let lang = "";
+        try {
+          const saved = (localStorage.getItem("cashflux.lang") || "").trim().toLowerCase();
+          if (saved) lang = saved.startsWith("es") ? "es" : "en";
+        } catch {}
+        if (!lang) {
+          const prefs = Array.isArray(navigator.languages) && navigator.languages.length ? navigator.languages : [navigator.language || ""];
+          for (const raw of prefs) {
+            const tag = String(raw || "").trim().toLowerCase();
+            if (tag.startsWith("es")) { lang = "es"; break; }
+            if (tag.startsWith("en")) { lang = "en"; break; }
+          }
+        }
+        lang = lang || "en";
+        const chosen = copy[lang] || copy.en;
+        window.__cashfluxOpeningCopy = chosen;
+        document.documentElement.lang = lang;
+        if (lang !== "en") {
+          const says = document.getElementById("opening-says");
+          const longer = document.getElementById("opening-longer");
+          if (says) says.textContent = chosen.says;
+          if (longer) longer.textContent = chosen.longer;
+        }
+      })();
+    </script>
     <!-- /opening picture -->
   </body>
 </html>

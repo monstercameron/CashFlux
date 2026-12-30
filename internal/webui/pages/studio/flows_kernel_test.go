@@ -45,7 +45,7 @@ func plants(on bool) workflow.Workflow {
 // openKernel opens the workflows of a household in the kernel.
 func openKernel(t *testing.T, app *webuitest.App, address string) *webuitest.Screen {
 	t.Helper()
-	areas := page.Areas{Made: asMember{page.Example(), app.Kernel}, Workflows: workflows.New(app.Kernel)}
+	areas := page.Areas{Made: asMember{page.Example(), app.Kernel}, Workflows: workflows.New(app.Kernel, nil)}
 	return app.Open(t, "/studio", address, page.Page(areas), page.Copy)
 }
 
@@ -241,5 +241,26 @@ func TestWorkflowRefusalClearsWhenTriggerChanges(t *testing.T) {
 	s.Field("When it starts").DispatchEventData("change", testkit.EventData{Value: string(workflows.StartTxnAdded)})
 	s.WaitFor("refusal cleared in dialog", func() bool {
 		return !strings.Contains(dialogText(), "This is about a transaction")
+	})
+}
+
+func TestSavedBigChargeWorkflowOffersSpendingOnlySwitch(t *testing.T) {
+	app := withFlows(t, workflow.Workflow{
+		ID: "old-big", Name: "Look at large payments", Enabled: true,
+		Trigger:   workflow.Trigger{Kind: workflow.TriggerTxnAdded},
+		Condition: "txn_abs > 500",
+		Actions: []workflow.Action{
+			{Kind: workflow.ActionFlagReview},
+			{Kind: workflow.ActionNotify, Message: "Flagged a {{txn_abs}} charge from {{txn_payee}} for review."},
+		},
+	})
+	s := openKernel(t, app, "/studio?view=workflows&open=old-big")
+	s.WaitFor("spending-only offer", has(s, "This checks income as well as money going out.", "Count spending only"))
+	s.Press("button", "Count spending only")
+	flowIs(t, app, s, "updated to txn_amount < -500", func(w workflow.Workflow) bool {
+		return w.Condition == "txn_amount < -500.00" || w.Condition == "txn_amount < -500"
+	})
+	s.WaitFor("offer cleared", func() bool {
+		return !strings.Contains(s.Text(), "This checks income as well as money going out.")
 	})
 }

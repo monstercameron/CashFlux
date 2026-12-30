@@ -75,6 +75,9 @@ func RunBackup(ctx context.Context, opts BackupOptions) (string, BackupManifest,
 	if err := os.MkdirAll(backupDir, 0o700); err != nil {
 		return "", BackupManifest{}, fmt.Errorf("server backup: mkdir: %w", err)
 	}
+	if err := os.Chmod(backupDir, 0o700); err != nil {
+		return "", BackupManifest{}, fmt.Errorf("server backup: chmod dir: %w", err)
+	}
 	manifest := BackupManifest{
 		CreatedAt:           opts.Now,
 		ServerSchemaVersion: CurrentServerSchemaVersion,
@@ -82,16 +85,17 @@ func RunBackup(ctx context.Context, opts BackupOptions) (string, BackupManifest,
 		RTO:                 "restore the backup directory, start the server, and verify /readyz",
 	}
 	dbBackup := filepath.Join(backupDir, ".cashflux-server.db.tmp")
-	quotedBackup := strings.ReplaceAll(dbBackup, "'", "''")
-	if _, err := store.db.ExecContext(ctx, `VACUUM INTO '`+quotedBackup+`'`); err != nil {
+	if err := vacuumBackupDB(ctx, store, dbBackup); err != nil {
 		_ = store.Close()
-		return "", BackupManifest{}, fmt.Errorf("server backup: vacuum into: %w", err)
+		return "", BackupManifest{}, err
 	}
 	if err := store.Close(); err != nil {
+		_ = os.Remove(dbBackup)
 		return "", BackupManifest{}, fmt.Errorf("server backup: close store: %w", err)
 	}
 	finalDB := filepath.Join(backupDir, "cashflux-server.db")
 	if err := os.Rename(dbBackup, finalDB); err != nil {
+		_ = os.Remove(dbBackup)
 		return "", BackupManifest{}, fmt.Errorf("server backup: install database: %w", err)
 	}
 	if err := recordBackupFile(ctx, finalDB, "cashflux-server.db", &manifest); err != nil {
@@ -122,6 +126,19 @@ func RunBackup(ctx context.Context, opts BackupOptions) (string, BackupManifest,
 		return "", BackupManifest{}, err
 	}
 	return backupDir, manifest, nil
+}
+
+func vacuumBackupDB(ctx context.Context, store *Store, dbBackup string) error {
+	quotedBackup := strings.ReplaceAll(dbBackup, "'", "''")
+	if _, err := store.db.ExecContext(ctx, `VACUUM INTO '`+quotedBackup+`'`); err != nil {
+		_ = os.Remove(dbBackup)
+		return fmt.Errorf("server backup: vacuum into: %w", err)
+	}
+	if err := os.Chmod(dbBackup, 0o600); err != nil {
+		_ = os.Remove(dbBackup)
+		return fmt.Errorf("server backup: chmod database: %w", err)
+	}
+	return nil
 }
 
 func recordBackupFile(ctx context.Context, path, rel string, manifest *BackupManifest) error {

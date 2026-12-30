@@ -10,13 +10,12 @@ import (
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/counted"
-	"github.com/monstercameron/CashFlux/internal/dashboardview"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/figures"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
+	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -35,11 +34,11 @@ type record struct {
 	// main currency. For other records both are the value of Amount, which is below zero for a debt. They
 	// are nil without an exchange rate for the currency lacks.
 	size, signed *money.Money
-	// whole is the size of all of a transaction, also when only some of its lines count, and that of a
-	// balance. Lists are sorted by it.
-	whole *money.Money
-	limit *money.Money
-	lacks string
+	// height is signed without its sign, by which lists are sorted: that of what a transaction or its part
+	// counts for, and that of a balance.
+	height *money.Money
+	limit  *money.Money
+	lacks  string
 	// value is what a group of records comes to, exactly.
 	value *figures.Value
 	// nothing marks a transaction that is left out of reports. It is listed and adds nothing up.
@@ -51,6 +50,8 @@ type record struct {
 type part struct {
 	category     string
 	size, signed *money.Money
+	// booked is what a line has in the transaction, with its sign and in its currency.
+	booked money.Money
 	// fits is true for a line that the limits of a list or step ask for.
 	fits bool
 }
@@ -110,8 +111,12 @@ func (m *moment) below(categoryID string) map[string]bool {
 	return out
 }
 
-// inMain returns an amount in the main currency, or nil without an exchange rate.
+// inMain returns an amount in the main currency, or nil without an exchange rate. Nothing needs none.
 func (m *moment) inMain(amount money.Money) (*money.Money, error) {
+	if amount.IsZero() {
+		none := money.Zero(m.rates.Base)
+		return &none, nil
+	}
 	if !m.rates.Has(amount.Currency) {
 		return nil, nil
 	}
@@ -119,7 +124,8 @@ func (m *moment) inMain(amount money.Money) (*money.Money, error) {
 	return &out, err
 }
 
-// valued fills in the value of a record in the main currency.
+// valued fills in the value of a record in the main currency. size and signed both keep the signed
+// amount so sums add up signed values, while height keeps its magnitude for largest-first ordering.
 func (m *moment) valued(row *record) error {
 	if row.Amount == nil {
 		return nil
@@ -132,8 +138,8 @@ func (m *moment) valued(row *record) error {
 		row.lacks = row.Amount.Currency
 		return nil
 	}
-	size, err := signed.AbsChecked()
-	row.signed, row.size = signed, &size
+	height, err := signed.AbsChecked()
+	row.signed, row.size, row.height = signed, signed, &height
 	if err != nil || row.Of == nil {
 		return err
 	}
@@ -142,48 +148,67 @@ func (m *moment) valued(row *record) error {
 }
 
 // holds reports whether a transaction is on this side.
-func (s Side) holds(t domain.Transaction, kind counted.Kind) bool {
+func (s Side) holds(_ domain.Transaction, kind counted.Kind) bool {
 	switch s {
 	case Spent:
-		return kind == counted.Spent && t.Amount.IsNegative()
+		return kind == counted.Spent
 	case Earned:
 		return kind == counted.Income
 	}
 	return true
 }
 
-func (m *moment) transactionRows(who whose, limits List, p lookback.Period) ([]record, error) {
-	accounts, fits := m.accounts(), m.fits(who, limits)
-	counter := counted.New(m.records.Data.Transactions, m.records.Links, m.rates)
-	window := p.Until(m.today)
-	all := m.records.Data.Transactions
-	var matched []int
-	for i := range all {
-		t := &all[i]
-		day := dateutil.CalendarDayUTC(t.Date)
-		if !window.Has(day) ||
-			limits.AccountID != "" && t.AccountID != limits.AccountID || limits.Tag != "" && !hasTag(*t, limits.Tag) {
+// counting is a transaction with what it counts for.
+type counting struct {
+	of    *domain.Transaction
+	entry counted.Entry
+}
+
+// counted returns the transactions of a period that somebody wants, up to today, each with what it
+// counts for. They are not in order.
+func (m *moment) counted(p lookback.Period, wanted func(*domain.Transaction) bool) ([]counting, error) {
+	var out []counting
+	all, err := m.lines(lookback.Asked{})
+	if err == nil {
+		err = all.All(p, func(t *domain.Transaction, entry counted.Entry) error {
+			if wanted(t) {
+				out = append(out, counting{t, entry})
+			}
+			return nil
+		})
+		return out, err
+	}
+	// Some amount is too large to work with. It may not be one of those that are wanted.
+	d := m.records.Data
+	counter, window := counted.NewAsOf(d.Transactions, m.records.Links, m.rates, m.today), p.Until(m.today)
+	for i := range d.Transactions {
+		t := &d.Transactions[i]
+		if !window.Has(t.Date) || !wanted(t) {
 			continue
 		}
-		matched = append(matched, i)
-	}
-	slices.SortFunc(matched, func(i, j int) int {
-		if !all[i].Date.Equal(all[j].Date) {
-			if all[i].Date.After(all[j].Date) {
-				return -1
-			}
-			return 1
-		}
-		return cmp.Compare(all[i].ID, all[j].ID)
-	})
-	var rows []record
-	for _, idx := range matched {
-		t := all[idx]
-		day := dateutil.CalendarDayUTC(t.Date)
-		entry, err := counter.Count(t)
+		entry, err := counter.Count(*t)
 		if err != nil {
 			return nil, err
 		}
+		out = append(out, counting{t, entry})
+	}
+	return out, nil
+}
+
+func (m *moment) transactionRows(who whose, limits List, p lookback.Period) ([]record, error) {
+	accounts, fits := m.accounts(), m.fits(who, limits)
+	matched, err := m.counted(p, func(t *domain.Transaction) bool {
+		return (limits.AccountID == "" || t.AccountID == limits.AccountID) && (limits.Tag == "" || hasTag(*t, limits.Tag))
+	})
+	if err != nil {
+		return nil, err
+	}
+	slices.SortFunc(matched, func(x, y counting) int {
+		return cmp.Or(y.of.Date.Compare(x.of.Date), cmp.Compare(x.of.ID, y.of.ID))
+	})
+	var rows []record
+	for _, one := range matched {
+		t, entry := *one.of, one.entry
 		if !limits.Only.holds(t, entry.Kind) {
 			continue
 		}
@@ -193,7 +218,7 @@ func (m *moment) transactionRows(who whose, limits List, p lookback.Period) ([]r
 		}
 		amount := t.Amount
 		row := record{
-			Row:      Row{ID: t.ID, Title: cmp.Or(strings.TrimSpace(t.Payee), strings.TrimSpace(t.Desc)), Day: day, Amount: &amount},
+			Row:      Row{ID: t.ID, Title: cmp.Or(strings.TrimSpace(t.Payee), strings.TrimSpace(t.Desc)), Day: dateutil.CalendarDayUTC(t.Date), Amount: &amount},
 			account:  accounts[t.AccountID].Name,
 			category: m.categoryName(largestLine(mine)),
 			kind:     map[counted.Kind]string{counted.Spent: "spending", counted.Income: "income", counted.Moved: "transfer"}[entry.Kind],
@@ -213,17 +238,17 @@ func (m *moment) transactionRows(who whose, limits List, p lookback.Period) ([]r
 }
 
 // fits returns which lines of transactions the limits of a list ask for: those in a category or below
-// it, and those of a member. A line that says whose it is belongs to that member.
+// it, and those of a member under the shared payment-ownership rule.
 func (m *moment) fits(who whose, limits List) func(domain.Transaction, counted.Line) bool {
 	accounts, categories := m.accounts(), m.below(limits.CategoryID)
 	return func(t domain.Transaction, line counted.Line) bool {
-		switch {
-		case categories != nil && !categories[line.CategoryID]:
+		if categories != nil && !categories[line.CategoryID] {
 			return false
-		case limits.MemberID != "" && line.Split.MemberID != "":
-			return line.Split.MemberID == limits.MemberID
 		}
-		return who.transaction(t, accounts)
+		if who.memberID == "" {
+			return true
+		}
+		return t.LineBelongsTo(line.Split, accounts[t.AccountID], who.memberID)
 	}
 }
 
@@ -233,26 +258,44 @@ func (m *moment) counts(row *record, entry counted.Entry, fits func(counted.Line
 	if entry.NoRate {
 		row.lacks = entry.Own.Currency
 		for _, line := range entry.Lines {
-			row.parts = append(row.parts, part{category: m.categoryName(line.CategoryID), fits: fits(line)})
+			row.parts = append(row.parts, part{category: m.categoryName(line.CategoryID), booked: booked(*row.Amount, line), fits: fits(line)})
 		}
 		return nil
 	}
-	size, err := entry.Value.AbsChecked()
+	var size money.Money
+	var err error
+	if entry.Kind == counted.Spent {
+		size, err = entry.Value.NegChecked()
+	} else {
+		size, err = entry.Value.AbsChecked()
+	}
 	if err != nil {
 		return err
 	}
 	signed := entry.Value
-	row.size, row.signed, row.whole = &size, &signed, &size
+	height, err := signed.AbsChecked()
+	if err != nil {
+		return err
+	}
+	row.size, row.signed, row.height = &size, &signed, &height
 	for _, line := range entry.Lines {
-		size := line.Value
-		if signed.IsNegative() {
-			if size, err = size.NegChecked(); err != nil {
+		lineSize := line.Value
+		if entry.Kind == counted.Spent || signed.IsNegative() {
+			if lineSize, err = lineSize.NegChecked(); err != nil {
 				return err
 			}
 		}
-		row.parts = append(row.parts, part{category: m.categoryName(line.CategoryID), size: &size, signed: &line.Value, fits: fits(line)})
+		row.parts = append(row.parts, part{category: m.categoryName(line.CategoryID), size: &lineSize, signed: &line.Value, booked: booked(*row.Amount, line), fits: fits(line)})
 	}
 	return nil
+}
+
+// booked is what a line of a transaction over amount says in the books, before anything came back.
+func booked(amount money.Money, line counted.Line) money.Money {
+	if line.Split.Amount.Currency == "" && line.Split.Amount.IsZero() {
+		return amount
+	}
+	return money.New(line.Split.Amount.Amount, amount.Currency)
 }
 
 // largestLine is the category that most of some lines belongs to.
@@ -294,8 +337,6 @@ func (m *moment) accountRows(who whose) ([]record, error) {
 		if err := m.valued(&row); err != nil {
 			return nil, err
 		}
-		// What is owed takes away when balances are added up. In order of size it is as large as its amount.
-		row.whole, row.size = row.size, row.signed
 		rows = append(rows, row)
 	}
 	return rows, nil
@@ -310,7 +351,26 @@ func (m *moment) budgetRows(who whose, limits List) ([]record, []string, error) 
 	categories, end := m.below(limits.CategoryID), dateutil.AddMonths(dateutil.MonthStart(m.today), 1)
 	var rows []record
 	var missing []string
-	for _, budget := range m.records.Data.Budgets {
+	add := func(budget domain.Budget, status budgeting.Status) error {
+		spent, limit := status.Spent, status.Limit
+		row := record{
+			Row:  Row{ID: budget.ID, Title: cmp.Or(budget.Name, m.categoryName(budget.CategoryID)), Amount: &spent, Of: &limit, Used: status.Percent},
+			kind: string(budgeting.RhythmOn(budget, m.today)), category: m.categoryName(budget.CategoryID),
+		}
+		err := m.valued(&row)
+		rows = append(rows, row)
+		return err
+	}
+	// The everyday amount is about no category more than about another, so a list of one leaves it out.
+	if everyday, ok := input.EverydayBudget(); ok && categories == nil && who.owns(everyday.Budget.OwnerID) {
+		missing = append(missing, everyday.NoRate...)
+		if everyday.Valid {
+			if err := add(everyday.Budget, everyday.Status); err != nil {
+				return nil, nil, err
+			}
+		}
+	}
+	for _, budget := range budgeting.OneByOne(m.records.Data.Budgets, input.HouseholdMethod) {
 		if !who.owns(budget.OwnerID) || categories != nil && !slices.ContainsFunc(budget.TrackedCategoryIDs(), func(id string) bool { return categories[id] }) {
 			continue
 		}
@@ -319,69 +379,53 @@ func (m *moment) budgetRows(who whose, limits List) ([]record, []string, error) 
 		if own.Period, begun = input.Period.For(budget, end); !begun {
 			continue // It begins after this month, so it has no limit yet.
 		}
+		budget = budgeting.WithDirectionOf(budget, own.Period.Anchor)
 		view := budgeting.EvaluateViewBudget(budget, own)
 		if view.Error != nil {
-			lacks, err := m.lackingIn(budget.ID)
-			if err != nil {
-				return nil, nil, err
-			}
+			lacks := own.Unrated(view)
 			if len(lacks) == 0 {
 				return nil, nil, view.Error
 			}
 			missing = append(missing, lacks...)
 			continue
 		}
-		spent, limit := view.Status.Spent, view.Status.Limit
-		row := record{
-			Row:  Row{ID: budget.ID, Title: cmp.Or(budget.Name, m.categoryName(budget.CategoryID)), Amount: &spent, Of: &limit, Used: view.Status.Percent},
-			kind: string(budget.Period), category: m.categoryName(budget.CategoryID),
-		}
-		if err := m.valued(&row); err != nil {
+		if err := add(budget, view.Status.Stands()); err != nil {
 			return nil, nil, err
 		}
-		rows = append(rows, row)
 	}
 	slices.SortStableFunc(rows, func(a, b record) int { return b.Used - a.Used })
 	return rows, union(missing), nil
 }
 
-// lackingIn returns the currencies without an exchange rate that a budget has to do with.
-func (m *moment) lackingIn(budgetID string) ([]string, error) {
-	all, err := m.figures(lookback.Month(m.today))
+// goalRows lists the goals with what there is of them, as the Goals page says it, and the currencies that
+// keep that unknown.
+func (m *moment) goalRows(who whose) ([]record, []string, error) {
+	book, err := saving.Read(m.r, m.now)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var out []string
-	for _, base := range engineenv.BudgetVarBases(m.records.Data.Budgets) {
-		if base.Budget.ID != budgetID {
+	statuses, err := book.GoalStatuses(m.records.Data.Tasks)
+	if err != nil {
+		return nil, nil, err
+	}
+	var rows []record
+	var missing []string
+	for _, goal := range statuses {
+		if goal.Goal.Archived || !who.owns(goal.Goal.OwnerID) {
 			continue
 		}
-		for _, field := range []string{"spent", "limit"} {
-			if v, err := all.Value(base.Prefix + field); err == nil {
-				out = union(out, v.Missing)
-			}
-		}
-	}
-	return out, nil
-}
-
-func (m *moment) goalRows(who whose) ([]record, []string, error) {
-	mine := slices.DeleteFunc(slices.Clone(m.records.Data.Goals), func(goal domain.Goal) bool { return !who.owns(goal.OwnerID) })
-	var rows []record
-	for _, goal := range dashboardview.DeriveGoals(mine, m.records.Data.Tasks, m.rates, m.today).Rows {
-		covered, target := goal.Evaluation.Coverage.Covered, goal.Goal.TargetAmount
-		row := record{Row: Row{ID: goal.Goal.ID, Title: goal.Goal.Name}, kind: string(goal.Goal.EffectiveKind())}
-		if !goal.Goal.IsFinancial() {
-			row.Used = goal.Evaluation.Progress.Percent
-		} else if goal.Evaluation.Err == nil {
-			row.Amount, row.Of, row.Used = &covered, &target, goal.Evaluation.Coverage.CoveragePercent
+		row := record{Row: Row{ID: goal.Goal.ID, Title: goal.Goal.Name, Used: goal.Percent}, kind: string(goal.Goal.EffectiveKind())}
+		if !goal.Known() {
+			missing = append(missing, goal.Missing...)
+		} else if goal.Goal.IsFinancial() {
+			row.Amount, row.Of = &goal.Have, &goal.Target
 		}
 		if err := m.valued(&row); err != nil {
 			return nil, nil, err
 		}
 		rows = append(rows, row)
 	}
-	return rows, nil, nil
+	return rows, union(missing), nil
 }
 
 // billRows lists what is late and what falls due in the next days, soonest first.
@@ -394,11 +438,11 @@ func (m *moment) billRows(who whose, limits List) ([]record, error) {
 	if err != nil {
 		return nil, err
 	}
-	accounts := m.accounts()
 	var rows []record
 	for _, due := range ahead {
-		account, known := accounts[due.AccountID]
-		if due.BillID == "" || limits.AccountID != "" && due.AccountID != limits.AccountID || known && !who.account(account) || !known && who.only {
+		account, _ := book.Account(due.AccountID)
+		owned, somebodys := book.Account(due.Whose())
+		if due.BillID == "" || limits.AccountID != "" && due.AccountID != limits.AccountID || somebodys && !who.account(owned) || !somebodys && who.only {
 			continue
 		}
 		asks, err := due.Amount.AbsChecked()
@@ -455,7 +499,7 @@ func (m *moment) categoryRows(limits List, p lookback.Period) ([]record, []strin
 
 // spending returns what was spent by main category, the largest first.
 func (m *moment) spending(limits List, p lookback.Period) ([]lookback.Row, []string, error) {
-	asked := lookback.Asked{Account: m.inView()}
+	asked := m.flowAsked()
 	if limits.MemberID != "" {
 		asked = lookback.Asked{Line: m.fits(m.whose(limits.MemberID), limits)}
 	}
@@ -486,7 +530,7 @@ func ordered(rows []record, order Order) {
 
 // bySize puts the largest first and those without an exchange rate or an amount last.
 func bySize(a, b record) int {
-	a.size, b.size = cmp.Or(a.whole, a.size), cmp.Or(b.whole, b.size)
+	a.size, b.size = cmp.Or(a.height, a.size), cmp.Or(b.height, b.size)
 	switch {
 	case a.value != nil && b.value != nil:
 		return b.value.Size().Compare(a.value.Size())

@@ -63,7 +63,7 @@ func TestHugeAmountsAreNeverAFigure(t *testing.T) {
 	if _, err := b.ToSpend(saving.View{}); !errors.Is(err, money.ErrOverflow) {
 		t.Errorf("what can be spent: %v", err)
 	}
-	if _, _, err := b.FreeForGoals(); !errors.Is(err, money.ErrOverflow) {
+	if _, _, err := b.FreeForGoals(saving.View{}); !errors.Is(err, money.ErrOverflow) {
 		t.Errorf("what is free for goals: %v", err)
 	}
 
@@ -95,6 +95,13 @@ func TestEverydayLeavesMatchedPaymentsOut(t *testing.T) {
 	after, err := read(t, f).Everyday()
 	if err != nil || after == nil || *after != usd(100000) || *before == *after {
 		t.Errorf("it was %v and is %v: %v", before, after, err)
+	}
+	f.Broken("two devices matched a payment each before they synced", integrity.CheckPaidTwice)
+	// Books of an earlier version have a second payment for that due date. It is none of the everyday spending either.
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "again", AccountID: "chk", Date: day(2, 27), Amount: usd(-60000), Payee: "Somebody"})
+	kerneltest.Seed(t, f, kernel.TxnLinks, domain.TxnLink{ID: "l", Kind: domain.TxnLinkBillMatch, TxnIDs: []string{"again"}, RecurringID: "rent", OccurrenceDate: day(2, 28)})
+	if got, err := read(t, f).Everyday(); err != nil || got == nil || *got != *after {
+		t.Errorf("with two payments of one due date it is %v: %v", got, err)
 	}
 }
 

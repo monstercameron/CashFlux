@@ -61,6 +61,12 @@ var (
 	}
 )
 
+func (e *example) IsSample(context.Context) (bool, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.sample, nil
+}
+
 func (e *example) Page(ctx context.Context, view setup.View) (setup.Page, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -307,6 +313,13 @@ func (e *example) AddFirstAccount(ctx context.Context, week setup.WeekStart, dra
 		return kernel.Receipt{}, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "currency", Code: setup.ProblemCurrencyFixed}}}
 	}
 	return e.AddAccount(ctx, draft)
+}
+
+// has reports whether so many pays and bills were added. A page adds them in another goroutine.
+func (e *example) has(pays, bills int) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return len(e.pay) == pays && len(e.bills) == bills
 }
 
 func (e *example) AddPay(_ context.Context, draft recurring.Draft) (kernel.Receipt, error) {

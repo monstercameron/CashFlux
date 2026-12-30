@@ -5,30 +5,6 @@ package i18n
 // assistantKernelKeys holds the wording for the codes internal/kernel/assistant reports, and for what the
 // screen of today says with them. internal/assistantwords fills in the names in braces.
 var assistantKernelKeys = Catalog{
-	"assistant.problem.question":     "Type a question first.",
-	"assistant.problem.title":        "Enter a name for the conversation.",
-	"assistant.problem.titleTooLong": "Use at most 120 characters.",
-	"assistant.problem.setup":        "AI is switched off, or no AI service is set up. Nothing was sent.",
-	"assistant.problem.offline":      "You are offline. Your question is kept.",
-	"assistant.problem.key":          "The AI service did not accept your key. Check it in Settings.",
-	"assistant.problem.credit":       "Your account with the AI service has no credit left. Your question is kept.",
-	"assistant.problem.answer":       "The AI service did not answer. Your question is kept.",
-	"assistant.problem.share":        "Choose first what the AI service may see.",
-	// %s = the monthly limit.
-	"assistant.problem.limit": "You have used the %s you allow for AI this month. Nothing was sent.",
-	// %s = the most it can cost, %s = what is left of the limit.
-	"assistant.problem.cost":    "This could cost %s, more than the %s left this month. Nothing was sent.",
-	"assistant.problem.price":   "Nobody knows what this model costs, so your monthly limit cannot hold. Choose another model or remove the limit.",
-	"assistant.problem.choice":  "Choose at least one change.",
-	"assistant.problem.gone":    "It was deleted meanwhile.",
-	"assistant.problem.changed": "It was changed meanwhile.",
-	"assistant.problem.done":    "It is so already.",
-	"assistant.final.removed":   "A deleted conversation cannot be brought back.",
-
-	"notifications.finding": "Something new looks unusual",
-	// %d = number of findings.
-	"notifications.findings": "%d new things look unusual",
-
 	"assistant.fact.start.spendable":     "What can we spend?",
 	"assistant.fact.start.bills":         "Which bills are due?",
 	"assistant.fact.start.afford":        "Can we afford {amount} in {month}?",
@@ -36,6 +12,8 @@ var assistantKernelKeys = Catalog{
 	"assistant.fact.start.category":      "What did we spend on {name} last month?",
 	"assistant.fact.start.subscriptions": "What do our subscriptions cost?",
 	"assistant.fact.start.budget":        "How can we keep to the budget {name}?",
+	"assistant.fact.start.goal":          "How can we reach our goal {name}?",
+	"assistant.fact.start.allocate":      "Where should our extra money go?",
 	"assistant.fact.start.finding":       "What should I do about {name}?",
 	"assistant.fact.start.credit":        "How can we lower what our cards cost?",
 	"assistant.fact.start.rules":         "Which rules would save me the most work?",
@@ -67,12 +45,19 @@ var assistantKernelKeys = Catalog{
 	"assistant.fact.found.balance":                 "The balance of {name} was last confirmed {day}.",
 	"assistant.fact.found.balance.several.one":     "{count} balance needs confirming.",
 	"assistant.fact.found.balance.several.other":   "{count} balances need confirming.",
+	"assistant.fact.found.overdrawn":               "{name} is overdrawn by {amount}.",
+	"assistant.fact.found.overdrawn.several.one":   "{count} account is overdrawn.",
+	"assistant.fact.found.overdrawn.several.other": "{count} accounts are overdrawn.",
+	"assistant.fact.found.limit":                   "{name} is {amount} over its limit.",
+	"assistant.fact.found.limit.several.one":       "{count} card is over its limit.",
+	"assistant.fact.found.limit.several.other":     "{count} cards are over their limits.",
 	"assistant.fact.found.short":                   "{name} is expected to be {amount} short on {day}.",
 	"assistant.fact.found.short.several.one":       "{count} account is expected to run short.",
 	"assistant.fact.found.short.several.other":     "{count} accounts are expected to run short.",
 	"assistant.fact.found.unsorted.one":            "{count} payment has no category, {amount}.",
 	"assistant.fact.found.unsorted.other":          "{count} payments have no category, {amount} together.",
 
+	"assistant.fact.say.affordAsk":           "Is {amount} a single total, or does it repeat or cover several items? Ask with the full one-time amount, or check Planning for a recurring cost.",
 	"assistant.fact.say.spendable":           "You can spend {amount} until {until}.",
 	"assistant.fact.say.short":               "You are {amount} short until {until}.",
 	"assistant.fact.say.keepShort":           "Bills and goals are covered, but {amount} is missing of what you want to keep.",
@@ -82,6 +67,7 @@ var assistantKernelKeys = Catalog{
 	"assistant.fact.say.madeOf":              "You own {amount} and owe {than}.",
 	"assistant.fact.say.account":             "{name} holds {amount}.",
 	"assistant.fact.say.debt":                "You owe {amount} on {name}.",
+	"assistant.fact.say.overdrawn":           "{name} is overdrawn by {amount}.",
 	"assistant.fact.say.spent":               "You spent {amount} on {name} from {day} to {until}.",
 	"assistant.fact.say.spent.all":           "You spent {amount} from {day} to {until}.",
 	"assistant.fact.say.spentNothing":        "You spent nothing on {name} from {day} to {until}.",
@@ -110,6 +96,7 @@ var assistantKernelKeys = Catalog{
 	"assistant.fact.say.bills.other":         "{count} bills are due until {until}, {amount} together.",
 	"assistant.fact.say.noBills":             "No bill is due until {until}.",
 	"assistant.fact.say.bill":                "The next one is {name}, {amount}, {day}.",
+	"assistant.fact.say.billSince":           "{name}, {amount}, was due {day} and may still come out of an account.",
 	"assistant.fact.say.late.one":            "{name}, {amount}, was due {day} and has not come out of any account.",
 	"assistant.fact.say.late.other":          "{count} bills are late, {amount} together. The oldest is {name}, which was due {day}.",
 	"assistant.fact.say.budget":              "{amount} is left of the budget {name} until {until}.",
@@ -133,6 +120,8 @@ var assistantKernelKeys = Catalog{
 	"assistant.fact.say.notAfford":           "No. To pay {amount} in {month}, {than} is missing.",
 	"assistant.fact.say.notAfford.now":       "Not now. To pay {amount}, {than} is missing until {until}.",
 	"assistant.fact.say.affordBy":            "It fits in {month}.",
+	"assistant.fact.say.affordSooner":        "It fits in {month}, with {than} left to spend, and later it would not.",
+	"assistant.fact.say.affordSooner.now":    "It fits now, with {than} left to spend until {until}, and later it would not.",
 	"assistant.fact.say.noPace":              "I can say something about later months from {day} on. Until then there is no usual month to go by.",
 	"assistant.fact.say.findings.one":        "{count} thing looks unusual.",
 	"assistant.fact.say.findings.other":      "{count} things look unusual.",
@@ -140,6 +129,7 @@ var assistantKernelKeys = Catalog{
 	"assistant.fact.say.tasks.other":         "{count} to-dos are open.",
 	"assistant.fact.say.missing":             "That leaves out amounts in {currencies}, which have no exchange rate.",
 	"assistant.fact.say.unknown":             "I cannot work this out. Amounts in {currencies} have no exchange rate, so the figure is unknown and not zero.",
+	"assistant.fact.say.unchecked":           "There is no exchange rate for {currencies}, so some payments could not be checked.",
 	"assistant.fact.say.cannot":              "I cannot work that out on this device. With an AI service I could.",
 
 	"assistant.fact.change.task":           "Add the to-do “{name}”, due {day}",
@@ -161,6 +151,8 @@ var assistantKernelKeys = Catalog{
 	"assistant.fact.figure.cash":                "Cash and savings",
 	"assistant.fact.figure.bills.one":           "{count} bill",
 	"assistant.fact.figure.bills.other":         "{count} bills",
+	"assistant.fact.figure.overdrawn.one":       "{count} overdrawn account",
+	"assistant.fact.figure.overdrawn.other":     "{count} overdrawn accounts",
 	"assistant.fact.figure.late.one":            "{count} bill that is late",
 	"assistant.fact.figure.late.other":          "{count} bills that are late",
 	"assistant.fact.figure.aside":               "Set aside for goals",
@@ -205,23 +197,6 @@ var assistantKernelKeys = Catalog{
 	"assistant.item.limits.other":     "%d credit limits",
 	"assistant.item.rules.one":        "1 rule",
 	"assistant.item.rules.other":      "%d rules",
-
-	"assistant.promise.whom.title":   "Who gets it",
-	"assistant.promise.whom":         "This is about the assistant only. What it sends goes to the address set in Settings, or to your own CashFlux server if you chose that. It never goes to another address instead, and the assistant does not search the web.",
-	"assistant.promise.when.title":   "When",
-	"assistant.promise.when":         "Only after you saw what goes along and pressed Send. You choose in the assistant, for each conversation, what may go along. Once you allowed it there, the next questions of that conversation go without asking again. A helper you switched on runs by itself, with what you allowed it.",
-	"assistant.promise.always.title": "What always goes along",
-	// %d = messages, %d = months.
-	"assistant.promise.always":       "Your question and up to %d earlier messages of the conversation. Income and spending by category for up to %d months. The names of your categories, your budgets and your goals. Totals such as cash, open bills and net worth. Your own instructions.",
-	"assistant.promise.detail.title": "What goes along only with “Payments and shops too”",
-	// %d = payments.
-	"assistant.promise.detail":      "Up to %d payments with shop, day, amount, category and account. A payment without a shop goes with its description. Bills until the end of the month, and your accounts with name and balance. What you asked it to remember, and earlier answers that were made from these. If you ask about them: credit limits, rules, or what looks unusual.",
-	"assistant.promise.never.title": "What never goes along",
-	// %d = digits.
-	"assistant.promise.never":       "Notes, files, and the internal names of your records. A number of %d or more digits in a name is taken out, so that account numbers stay here.",
-	"assistant.promise.typed.title": "Two things to know",
-	// %d = digits.
-	"assistant.promise.typed": "What you type yourself is sent as you typed it: questions, instructions and things to remember, with every number in them. Numbers of fewer than %d digits in names go along too, such as the last four of a card. And your key goes to the service with each request, because it is what signs you in there.",
 
 	"assistant.cost.unknown": "The price of this model is not known",
 	"assistant.cost.cent":    "Less than a cent",

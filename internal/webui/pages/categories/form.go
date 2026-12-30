@@ -5,7 +5,6 @@ package categories
 import (
 	"context"
 
-	"github.com/monstercameron/GoWebFrameWerks/app"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -21,23 +20,72 @@ import (
 
 type draft = categories.Draft
 
-// adding is the form for a new category.
+// adding is the form for a new category. After saving it unfolds any parent categories and focuses the new row.
 func (p *page) adding(ctx context.Context, form categories.Form) h.Node {
 	form.Draft.ID = kernel.NewID()
+	var added *draft
+	save := func(ctx context.Context, d draft) (kernel.Receipt, error) {
+		receipt, err := p.area.Add(ctx, d)
+		if err == nil {
+			cp := d
+			added = &cp
+		}
+		return receipt, err
+	}
+	done := func() {
+		if added == nil {
+			p.close()
+			return
+		}
+		d := *added
+		added = nil
+		var openIDs []string
+		if d.PartOfID != "" {
+			now, _ := p.data.Get(rx.Untracked())
+			openIDs = append(ancestorsOf(now, d.PartOfID), d.PartOfID)
+		}
+		p.focusRow(d.ID)
+		p.leaveAndUnfold(openIDs)
+		p.data.Reload()
+	}
 	return design.Editor(ctx, design.EditorOpts[draft]{
-		Initial: form.Draft, Fields: p.fields(form), Close: p.close, Save: p.area.Add,
+		Initial: form.Draft, Fields: p.fields(form), Close: done, Save: save,
 		SaveLabel: kit.Msg("web.categories.form.add"), Saved: kit.Msg("web.categories.did.add"),
 	})
 }
 
-// editing is the form for a category that exists. It leads back to the category.
+// editing is the form for a category that exists. It leads back to the category or list it was opened from.
 func (p *page) editing(ctx context.Context, form categories.Form) h.Node {
 	id := form.Draft.ID
 	return design.Editor(ctx, design.EditorOpts[draft]{
-		Initial: form.Draft, Fields: p.fields(form), Save: p.area.Edit,
+		Initial: form.Draft, Fields: p.fields(form), Says: p.saysEdit, SaysAfter: "partOf", Save: p.area.Edit,
+		Reload: func(ctx context.Context) (draft, func(context.Context, draft) (kernel.Receipt, error), error) {
+			p.data.Reload()
+			newest, err := p.area.Form(ctx, id, "")
+			return newest.Draft, p.area.Edit, err
+		},
 		SaveLabel: kit.Msg("web.categories.form.save"), Saved: kit.Msg("web.categories.did.save"),
-		Close: func() { p.open(panel{verb: openVerb, id: id}) },
+		Close: p.back,
 	})
+}
+
+// saysEdit reports what saving the draft changes besides the category itself.
+func (p *page) saysEdit(ctx context.Context, d draft) ([]design.Sentence, error) {
+	found, err := p.area.TryEdit(ctx, d)
+	if err != nil {
+		return nil, err
+	}
+	var out []design.Sentence
+	if len(found.Along) > 0 {
+		key := "web.categories.form.withSpending"
+		if d.Kind == categories.Income {
+			key = "web.categories.form.withIncome"
+		}
+		out = append(out, design.SayCount(key, len(found.Along), design.Word("names", design.Listed(ctx, found.Along))))
+	}
+	out = append(out, saysDouble(ctx, found.Double)...)
+	out = append(out, saysEarlier(ctx, found.Earlier)...)
+	return append(out, saysTax(ctx, found.Tax)...), nil
 }
 
 func (p *page) fields(form categories.Form) func(*validate.TypedForm[draft]) []widgets.FormField[draft] {
@@ -58,14 +106,29 @@ func (p *page) fields(form categories.Form) func(*validate.TypedForm[draft]) []w
 				func(ctx context.Context, d draft) ([]kit.Option, error) {
 					return p.choices(ctx, categories.Ask{For: categories.PartOf, Kind: d.Kind, ID: d.ID})
 				}),
+			needField(m),
 			p.glyphField(m, form),
 		}
 		return append(out, taxFields(m, form.TaxLines)...)
 	}
 }
 
+func needField(m *validate.TypedForm[draft]) widgets.FormField[draft] {
+	income := func(t *rx.Track, _ func(string) string) bool { return m.Value(t).Kind == categories.Income }
+	opts := []kit.Option{
+		{Value: string(categories.NeedAuto), Label: kit.Msg("web.categories.form.needAuto")},
+		{Value: string(categories.NeedNeed), Label: kit.Msg("web.categories.form.needYes")},
+		{Value: string(categories.NeedWant), Label: kit.Msg("web.categories.form.needNo")},
+	}
+	return design.ChoiceInput(m, widgets.Field{
+		Name:   "need",
+		Label:  kit.Msg("web.categories.form.need"),
+		Help:   kit.Msg("web.categories.form.needHelp"),
+		Hidden: income,
+	}, func(d draft) string { return string(d.Need) }, func(d *draft, v string) { d.Need = categories.Need(v) }, opts)
+}
+
 func (p *page) glyphField(m *validate.TypedForm[draft], form categories.Form) widgets.FormField[draft] {
-	storedEmpty := form.Draft.ID != "" && form.Draft.Icon == ""
 	field := widgets.Field{Name: "icon", Label: kit.Msg("web.categories.form.glyph"), Help: kit.Msg("web.categories.form.glyphHelp")}
 	typed := validate.RegisterField(m, field.Name, rx.NewLens(
 		func(d draft) string { return d.Icon },
@@ -76,7 +139,7 @@ func (p *page) glyphField(m *validate.TypedForm[draft], form categories.Form) wi
 		for i, name := range form.Glyphs {
 			opts[i] = design.GlyphOption{Name: name, Label: i18n.T(ctx, "web.categories.glyph."+name)}
 		}
-		busy, wrong := rx.New(false), rx.New("")
+		smart := p.glyphAsk(form.Draft.ID, b.Set)
 		actions := []func(context.Context) h.Node{
 			func(ctx context.Context) h.Node {
 				return design.Button(ctx, kit.ButtonOpts{
@@ -88,19 +151,12 @@ func (p *page) glyphField(m *validate.TypedForm[draft], form categories.Form) wi
 				})
 			},
 		}
-		if form.CanAsk && storedEmpty {
-			actions = append(actions, func(ctx context.Context) h.Node {
-				return design.Button(ctx, kit.ButtonOpts{
-					Common:  kit.Common{ID: "glyph-suggest"},
-					Label:   kit.Msg("web.categories.form.glyphSuggest"),
-					Variant: kit.Secondary,
-					Busy:    busy.Get,
-					OnClick: func() { p.suggestGlyph(ctx, form.Draft.ID, b.Set, busy, wrong) },
-				})
-			})
+		if form.CanAsk {
+			actions = append(actions, smart.button)
 		}
 		return design.GlyphGrid(ctx, design.GlyphGridOpts{
 			Label:   b.Label,
+			Help:    b.Help,
 			Options: opts,
 			Value:   b.Value.Get,
 			Choose:  b.Set,
@@ -109,11 +165,7 @@ func (p *page) glyphField(m *validate.TypedForm[draft], form categories.Form) wi
 					func(ctx context.Context) h.Node {
 						return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, Items: actions})
 					},
-					func(ctx context.Context) h.Node {
-						return h.If(func(t *rx.Track) bool { return wrong.Get(t) != "" }, func(ctx context.Context) h.Node {
-							return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneDanger, Text: kit.Fn(wrong.Get)})
-						})
-					},
+					smart.question,
 				}})
 			},
 		})
@@ -122,38 +174,6 @@ func (p *page) glyphField(m *validate.TypedForm[draft], form categories.Form) wi
 		func(s string) (string, error) { return s, nil },
 		func(s string) string { return s },
 	))}
-}
-
-func (p *page) suggestGlyph(ctx context.Context, id string, set func(string), busy *rx.Signal[bool], wrong *rx.Signal[string]) {
-	if busy.Peek() {
-		return
-	}
-	busy.Set(true)
-	wrong.Set("")
-	app.Go(ctx, func(ctx context.Context) {
-		offer, err := p.area.OfferIcons(ctx, []string{id})
-		if err != nil || offer.Blocked != "" || offer.Agreed == "" {
-			busy.Set(false)
-			switch {
-			case err != nil:
-				wrong.Set(design.Use(ctx).Problem(err))
-			case offer.Blocked != "":
-				wrong.Set(i18n.T(ctx, "web.categories.icons.blocked."+string(offer.Blocked)))
-			default:
-				wrong.Set(i18n.T(ctx, "web.categories.form.glyphSuggestFailed"))
-			}
-			return
-		}
-		props, err := p.area.ProposeIcons(ctx, []string{id}, offer.Agreed)
-		busy.Set(false)
-		if err != nil {
-			wrong.Set(design.Use(ctx).Problem(err))
-			return
-		}
-		if len(props) > 0 {
-			set(props[0].NewIcon)
-		}
-	})
 }
 
 // taxFields are folded away, and not there at all for income.

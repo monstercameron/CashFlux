@@ -21,13 +21,16 @@ const LargeCharge
 const NeedsYou
 const NetWorthReached
 const NoAction
+const OverLimit
 const Overdrawn
+const PayAbsent
 const PayBill
 const Paycheck
 const Posted
 const ProblemDays
 const ProblemNote
 const RateMissing
+const RunsShort
 const Summary
 const TaskDue
 const UnusualCharge
@@ -89,6 +92,8 @@ Kindnotify.ResolveKind
 IDstring
 // Day is the due day of the payment.
 Daytime.Time
+// ToDebt means that ID is a debt, and a transfer to it pays the bill.
+ToDebtbool
 }
 type Alert struct {
 IDstring
@@ -104,7 +109,8 @@ Duetime.Time
 DaysLeftint
 // Late means that Due has passed.
 Latebool
-// Amount is the bill, the charge or the pay, above zero, or the balance, in its own currency. For a
+// Amount is the bill, the charge, the pay or what an account will be short by or is over its limit by, above zero, or
+// the balance, in its own currency. For a
 // budget it is what it is over by or has left. It is nil for the other kinds.
 Amount*money.Money
 Readbool

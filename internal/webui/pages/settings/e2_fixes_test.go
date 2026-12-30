@@ -7,6 +7,7 @@ package settings_test
 import (
 	"context"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -33,7 +34,7 @@ func TestSyncHowItWorksSeparatesParagraphs(t *testing.T) {
 	var foundFirst, foundSecond bool
 	for _, p := range s.QueryAll("p") {
 		txt := p.Text()
-		if txt == "Sync keeps a copy on a server and on your other devices." {
+		if txt == "Sync keeps a copy of your records on a server and on your other devices." {
 			foundFirst = true
 		}
 		if txt == "CashFlux Cloud is not available yet. You can use a server of your own." {
@@ -69,8 +70,7 @@ func TestSyncServerHelpMentionsLocalhost(t *testing.T) {
 
 type deletedWorkspaceStatus struct {
 	settings.API
-	stopped int
-	retried int
+	stopped, retried atomic.Int32
 }
 
 func (d *deletedWorkspaceStatus) SyncStatus(ctx context.Context) (settings.SyncStatus, error) {
@@ -81,12 +81,12 @@ func (d *deletedWorkspaceStatus) SyncStatus(ctx context.Context) (settings.SyncS
 }
 
 func (d *deletedWorkspaceStatus) StopSync(context.Context) error {
-	d.stopped++
+	d.stopped.Add(1)
 	return nil
 }
 
 func (d *deletedWorkspaceStatus) SyncNow(context.Context) error {
-	d.retried++
+	d.retried.Add(1)
 	return nil
 }
 
@@ -98,9 +98,9 @@ func TestDeletedWorkspaceOffersTurnOffSyncNotRetry(t *testing.T) {
 		t.Fatalf("deleted workspace should not offer Try again: %s", s.Text())
 	}
 	s.Press("button", "Turn off sync")
-	s.WaitFor("sync stopped", func() bool { return api.stopped == 1 })
-	if api.retried != 0 {
-		t.Fatalf("expected SyncNow not to be called for deleted workspace, got retried=%d", api.retried)
+	s.WaitFor("sync stopped", func() bool { return api.stopped.Load() == 1 })
+	if n := api.retried.Load(); n != 0 {
+		t.Fatalf("expected SyncNow not to be called for deleted workspace, got retried=%d", n)
 	}
 }
 

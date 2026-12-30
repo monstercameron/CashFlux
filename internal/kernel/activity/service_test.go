@@ -4,6 +4,7 @@ package activity_test
 
 import (
 	"errors"
+	"math"
 	"reflect"
 	"slices"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/activity"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/settings"
 )
 
@@ -33,8 +35,8 @@ type fixture struct {
 	area activity.API
 }
 
-func newFixture(t *testing.T) fixture {
-	f := kerneltest.New(t)
+func newFixture(t *testing.T, options ...func(*kernel.Config)) fixture {
+	f := kerneltest.New(t, options...)
 	kerneltest.Seed(t, f, kernel.Members, domain.Member{ID: "member-owner", Name: "Priya", Role: domain.RoleOwner},
 		domain.Member{ID: "member-admin", Name: "Alex", Role: domain.RoleAdmin}, domain.Member{ID: "member-viewer", Name: "Mia", Role: domain.RoleViewer})
 	kerneltest.Seed(t, f, kernel.Accounts,
@@ -198,9 +200,17 @@ func TestAmountsOfDebtsReadTheRightWayAround(t *testing.T) {
 		t.Errorf("a purchase on a card is %v", got.Now)
 	}
 	plan := f.plan(spent)
-	want := []activity.Balance{{AccountID: "visa", Account: "Visa", Now: usd(59000), After: usd(50000), Owed: true}}
+	want := []activity.Balance{{AccountID: "visa", Account: "Visa", Now: usd(59000), After: usd(50000), Owed: true, Debt: true}}
 	if !reflect.DeepEqual(plan.Balances, want) {
 		t.Errorf("got %+v", plan.Balances)
+	}
+	refund := shopping("r", "Refund", 0)
+	refund.AccountID, refund.Amount = "visa", usd(-70000)
+	paid := write(f, "transactions.add", kernel.Transactions, refund)
+	crossed := f.plan(paid).Balances
+	if len(crossed) != 1 || !crossed[0].Debt || crossed[0].Owed || crossed[0].NowSide() != activity.SideFavor || crossed[0].AfterSide() != activity.SideOwed ||
+		crossed[0].Now != usd(11000) || crossed[0].After != usd(-59000) {
+		t.Errorf("crossed debt got %+v", crossed)
 	}
 	opened := write(f, "accounts.add", kernel.Accounts, domain.Account{ID: "loan", Name: "Loan", Class: domain.ClassLiability, Currency: "USD", OpeningBalance: usd(70000), LiabilitySign: domain.LiabilityPositiveOwed})
 	if got := f.change(opened).Fields[0]; got.Key != activity.FieldOpening || got.Now != usd(-70000) {
@@ -545,7 +555,7 @@ func TestEarlierVersions(t *testing.T) {
 	if plan := f.plan("old"); plan.Blocked != activity.Unavailable {
 		t.Errorf("got %+v", plan)
 	}
-	if _, err := f.area.Undo(t.Context(), "old", f.plan("old").Stamp); code(err) != activity.ProblemBlocked {
+	if _, err := f.area.Undo(t.Context(), "old", f.plan("old").Stamp); code(err) != activity.ProblemBlocked || len(kerneltest.Sentences(t, err)) != 1 {
 		t.Errorf("got %v", err)
 	}
 }
@@ -710,13 +720,13 @@ func TestRoles(t *testing.T) {
 
 func TestStates(t *testing.T) {
 	f := newFixture(t)
-	final := f.do(kernel.Command{Name: "backup.restore", Needs: kernel.EditRecords, Final: "x.final", Plan: func(tx *kernel.Tx) error {
+	final := f.do(kernel.Command{Name: "backup.restore", Needs: kernel.EditRecords, Final: "test.final", Plan: func(tx *kernel.Tx) error {
 		return kernel.Put(tx, kernel.Transactions, shopping("final", "Final", -1))
 	}})
 	kept := write(f, "transactions.add", kernel.Transactions, shopping("t", "Whole Foods", -8420))
 	undone := write(f, "transactions.add", kernel.Transactions, shopping("u", "Bakery", -100))
 	f.undo(undone)
-	if got := f.change(final).Change; got.State != activity.Fixed || got.Final != "x.final" {
+	if got := f.change(final).Change; got.State != activity.Fixed || got.Final != "test.final" {
 		t.Errorf("got %q, %q", got.State, got.Final)
 	}
 	f.Clock.Set(f.Now().AddDate(0, 0, 91))
@@ -742,12 +752,12 @@ func TestWhatStandsInTheWay(t *testing.T) {
 	if plan := f.plan(edited); plan.Blocked != activity.ChangedSince || plan.BlockedBy != "Pubs" && plan.BlockedBy != "Bars" {
 		t.Errorf("got %q by %q", plan.Blocked, plan.BlockedBy)
 	}
-	if _, err := f.area.Undo(t.Context(), edited, f.plan(edited).Stamp); code(err) != activity.ProblemBlocked {
+	if _, err := f.area.Undo(t.Context(), edited, f.plan(edited).Stamp); code(err) != activity.ProblemBlocked || len(kerneltest.Sentences(t, err)) != 1 {
 		t.Errorf("got %v", err)
 	}
 	// A later change that is final stands in the way of the one before it.
 	first := write(f, "transactions.add", kernel.Transactions, shopping("v", "Hotel", -100))
-	f.do(kernel.Command{Name: "test.final", Needs: kernel.EditRecords, Final: "x.final", Plan: func(tx *kernel.Tx) error {
+	f.do(kernel.Command{Name: "test.final", Needs: kernel.EditRecords, Final: "test.final", Plan: func(tx *kernel.Tx) error {
 		return kernel.Put(tx, kernel.Transactions, shopping("v", "Hotel Astoria", -100))
 	}})
 	if plan := f.plan(first); plan.Blocked != activity.ChangedSince || plan.BlockedBy != "Hotel Astoria" {
@@ -780,9 +790,25 @@ func TestBalanceTypedInSince(t *testing.T) {
 	}
 }
 
-// The day of a statement is a date on paper, and is not moved by a time zone.
+// The page tells which matches the reactions of an Undo open again. This one opens what no longer adds up, as the
+// one of accounts does, which internal/kernel/apphost tests with this page (undo_statements_test.go). The day of a
+// statement is a date on paper, and is not moved by a time zone.
 func TestStatementsAreMatchedAgain(t *testing.T) {
-	f := newFixture(t)
+	reopen := kernel.Hook{Name: "test.reopen", Tables: []string{kernel.Transactions.Table()}, Mends: true, Run: func(tx *kernel.Tx) error {
+		account, _, err := kernel.Get(tx, kernel.Accounts, "checking")
+		if err != nil {
+			return err
+		}
+		rows, err := kernel.List(tx, kernel.Transactions)
+		if err != nil {
+			return err
+		}
+		account.Reconciliations = slices.DeleteFunc(slices.Clone(account.Reconciliations), func(match domain.Reconciliation) bool {
+			return !reconcile.Holds(account, rows, match)
+		})
+		return kernel.Put(tx, kernel.Accounts, account)
+	}}
+	f := newFixture(t, func(c *kernel.Config) { c.Reactions = []kernel.Hook{reopen} })
 	matched := shopping("t", "Whole Foods", -8420)
 	matched.Cleared, matched.ClearedAt = true, f.Now()
 	id := write(f, "transactions.add", kernel.Transactions, matched)
@@ -881,17 +907,41 @@ func TestAccountsThatAreGone(t *testing.T) {
 	}
 }
 
-// Undoing never leaves books that do not add up: here a transfer would lose one of its sides.
+// Undoing never leaves books that do not add up: here a transfer would lose one of its sides. When that side stood
+// alone before the change, and nothing touched it since, it may do so again.
 func TestBooks(t *testing.T) {
-	f := newFixture(t)
 	from := domain.Transaction{ID: "from", AccountID: "checking", TransferAccountID: "savings", Amount: usd(-1000), Date: on(18), Desc: "Set aside"}
 	to := domain.Transaction{ID: "to", AccountID: "savings", TransferAccountID: "checking", Amount: usd(1000), Date: on(18), Desc: "Set aside"}
-	kerneltest.Seed(t, f.Fixture, kernel.Accounts, domain.Account{ID: "savings", Name: "Savings", Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(0), OwnerID: domain.GroupOwnerID})
+	household := func() fixture {
+		f := newFixture(t)
+		kerneltest.Seed(t, f.Fixture, kernel.Accounts, domain.Account{ID: "savings", Name: "Savings", Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(0), OwnerID: domain.GroupOwnerID})
+		return f
+	}
+	refused := func(f fixture, id string) {
+		t.Helper()
+		plan := f.plan(id)
+		if plan.Blocked != activity.BreaksRule || plan.Broken.Code != activity.RuleBooks+string(integrity.CheckTransferOrphan) || !slices.Equal(plan.Broken.Args, []any{"Set aside"}) {
+			t.Errorf("got %q, %+v", plan.Blocked, plan.Broken)
+		}
+		if _, err := f.area.Undo(t.Context(), id, plan.Stamp); code(err) != plan.Broken.Code {
+			t.Errorf("undoing it gives %v", err)
+		}
+	}
+	f := household()
+	first := write(f, "transactions.add", kernel.Transactions, from)
+	write(f, "transactions.add", kernel.Transactions, to)
+	refused(f, first)
+
+	f = household()
 	kerneltest.Seed(t, f.Fixture, kernel.Transactions, to)
-	id := write(f, "transactions.add", kernel.Transactions, from)
-	plan := f.plan(id)
-	if plan.Blocked != activity.Books || plan.BlockedBy == "" {
-		t.Errorf("got %q by %q", plan.Blocked, plan.BlockedBy)
+	second := write(f, "transactions.add", kernel.Transactions, from)
+	if plan := f.plan(second); plan.Blocked != activity.NotBlocked {
+		t.Errorf("got %q, %+v", plan.Blocked, plan.Broken)
+	}
+	to.Desc = "For the holidays"
+	write(f, "transactions.edit", kernel.Transactions, to)
+	if plan := f.plan(second); plan.Blocked != activity.BreaksRule {
+		t.Errorf("somebody has worked on the other side since, and still %q", plan.Blocked)
 	}
 }
 
@@ -939,11 +989,9 @@ func TestEarlierSources(t *testing.T) {
 // A balance nobody can work out is named, and never shown as an amount.
 func TestBalancesThatAreUnknown(t *testing.T) {
 	f := newFixture(t)
-	f.Broken("an amount in a currency without a rate", integrity.CheckCurrencyMismatch)
+	f.Broken("a sum that is larger than any number", integrity.CheckBalance)
 	kerneltest.Seed(t, f.Fixture, kernel.Accounts, domain.Account{ID: "old", Name: "Attic", Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(0), Archived: true, OwnerID: domain.GroupOwnerID})
-	foreign := shopping("foreign", "Hotel", 0)
-	foreign.Amount = money.New(-100, "CHF")
-	kerneltest.Seed(t, f.Fixture, kernel.Transactions, foreign)
+	kerneltest.Seed(t, f.Fixture, kernel.Transactions, shopping("huge", "Hotel", math.MaxInt64))
 	attic := shopping("a", "Box", -100)
 	attic.AccountID = "old"
 	plan := f.plan(write(f, "test", kernel.Transactions, attic, shopping("t", "Whole Foods", -100)))

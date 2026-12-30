@@ -11,6 +11,7 @@ package recurring
 
 import (
 	"context"
+	"sync"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
@@ -33,13 +34,17 @@ type page struct {
 	choices *design.Data[recurring.Choices]
 	opened  *design.Data[record]
 	do      *design.Command
+	wayBack *design.WayBack
 	// folded holds the groups a person closed or opened, by whether they are closed now.
 	folded *rx.Signal[map[string]bool]
 	// whole holds the stretches that show all their rows.
 	whole *rx.Signal[map[string]bool]
 	trial *trial
 	// pointed is the day somebody points at, in the picture or in a list.
-	pointed *rx.Signal[string]
+	pointed  *rx.Signal[string]
+	labelDay *rx.Signal[string]
+	mu       sync.Mutex
+	inFlight map[string]struct{}
 }
 
 // sheet is what the kernel returned, with what it was asked for. While another month loads, the
@@ -53,8 +58,8 @@ type sheet struct {
 func Page(area recurring.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
 		always := func(_, _ map[string]bool) bool { return false }
-		p := &page{area: area, rc: rc, do: design.NewCommand(ctx), folded: rx.NewEqual(map[string]bool{}, always), whole: rx.NewEqual(map[string]bool{}, always), pointed: rx.New("")}
-		p.look = lookAt(rc, design.Use(ctx).Kernel.Today)
+		p := &page{area: area, rc: rc, do: design.NewCommand(ctx), folded: rx.NewEqual(map[string]bool{}, always), whole: rx.NewEqual(map[string]bool{}, always), pointed: rx.New(""), labelDay: rx.New(""), inFlight: map[string]struct{}{}}
+		p.look = rx.NewMemo(ctx, lookAt(rc, design.Use(ctx).Today)).Get
 		p.data = design.ReadBy(ctx, p.look, func(ctx context.Context, asked look) (sheet, error) {
 			view := asked.view()
 			view.SkipReview = true
@@ -63,30 +68,15 @@ func Page(area recurring.API) router.PageFunc {
 			out, err := area.Page(ctx, view)
 			return sheet{asked, out}, err
 		})
-		// Defer Review and Choices until after first paint on browser builds so full-ledger
-		// discovery never blocks the initial render; load immediately for direct drawer links.
-		stage := design.NewStage(ctx, design.StageOptions{Initial: 0})
-		deferred := stage.Ready(0)
+		// Start Review in parallel with Page so opening links and price-rise notices arrive
+		// without waiting for an idle callback; load filter Choices only when the filter drawer
+		// is open or an account/budget filter is active in the address.
 		panelNow := panelAt(rc)
-		needReview := func(t *rx.Track) bool {
-			if deferred(t) {
-				return true
-			}
-			at := panelNow(t)
-			return at == (panel{openVerb, checkID}) || at.verb == foundVerb || at.verb == priceVerb
-		}
-		p.review = design.ReadBy(ctx, needReview, func(ctx context.Context, load bool) (recurring.Review, error) {
-			if !load {
-				return recurring.Review{}, nil
-			}
-			return area.Review(ctx)
-		})
+		p.review = design.Read(ctx, area.Review)
 		needChoices := func(t *rx.Track) bool {
-			if deferred(t) {
-				return true
-			}
-			at := panelNow(t)
-			return at.adds() || at.verb == editVerb || at.verb == payVerb
+			return rc.Query(t, design.OpenKey) == "filters" ||
+				rc.Query(t, accountKey) != "" ||
+				rc.Query(t, budgetKey) != ""
 		}
 		p.choices = design.ReadBy(ctx, needChoices, func(ctx context.Context, load bool) (recurring.Choices, error) {
 			if !load {
@@ -95,6 +85,7 @@ func Page(area recurring.API) router.PageFunc {
 			return area.Choices(ctx)
 		})
 		p.opened = design.ReadBy(ctx, panelNow, p.record)
+		p.wayBack = design.NewWayBack(ctx, rc, drawerKind)
 		p.trial = p.tries(ctx)
 		add := widgets.Action{ID: "add", Label: kit.Msg("web.recurring.add"), Href: panel{openVerb, design.OpenNew}.href()}
 		return h.Fragment(
@@ -113,7 +104,7 @@ func Page(area recurring.API) router.PageFunc {
 				Opening: func(t *rx.Track) *design.Opening {
 					s, _ := p.data.Get(t)
 					rev, _ := p.review.Get(t)
-					return opening(ctx, s, rev)
+					return p.opening(ctx, s, rev)
 				},
 				Body: func(ctx context.Context) h.Node {
 					return design.Load(ctx, design.LoadOpts[sheet]{Data: p.data, Lines: 8, View: p.body})
@@ -137,7 +128,7 @@ func (p *page) more(ctx context.Context, s sheet) []widgets.MenuEntry {
 		out = append(out, entry(keepID))
 	}
 	if s.CanEdit && s.ToPost > 0 {
-		out = append(out, widgets.MenuEntry{ID: "post", Label: kit.Lit(plural(ctx, "web.recurring.more.post", s.ToPost)), OnSelect: func() { p.post(ctx) }})
+		out = append(out, widgets.MenuEntry{ID: "post", Label: kit.Lit(design.Plural(ctx, "web.recurring.more.post", s.ToPost)), OnSelect: func() { p.post(ctx) }})
 	}
 	return append(out, widgets.MenuEntry{ID: "download", Label: kit.Msg("web.recurring.more.download"), OnSelect: p.download(ctx)})
 }
@@ -156,18 +147,22 @@ func (p *page) body(ctx context.Context, s rx.Getter[sheet]) h.Node {
 			return p.nothingYet(ctx, s, c.canEdit)
 		}
 		views := map[string]func(context.Context, rx.Getter[sheet]) h.Node{aheadView: p.ahead, calendarView: p.calendar, allView: p.items}
-		return design.Stacked(ctx,
+		// The browser gets a turn before the list, so that a tap does not wait for it and the picture.
+		stage := design.NewStage(ctx, design.StageOptions{Initial: 1})
+		return h.Fragment(stage.Listeners(), design.Stacked(ctx,
 			func(ctx context.Context) h.Node { return p.cash(ctx, s) },
 			func(ctx context.Context) h.Node {
 				return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 					p.tools,
 					func(ctx context.Context) h.Node {
-						return h.Key(func(t *rx.Track) string { return s(t).look.layout }, func(ctx context.Context, view string) h.Node {
-							return views[view](ctx, s)
+						return stage.Wrap(ctx, 1, 0, func(context.Context) h.Node {
+							return h.Key(func(t *rx.Track) string { return s(t).look.layout }, func(ctx context.Context, view string) h.Node {
+								return views[view](ctx, s)
+							})
 						})
 					},
 				}})
-			})
+			}))
 	})
 }
 
@@ -182,7 +177,7 @@ func (p *page) nothingYet(ctx context.Context, _ rx.Getter[sheet], canEdit bool)
 			o.Actions = []widgets.Action{{ID: "add-first", Label: kit.Msg("web.recurring.add"), OnClick: func() { p.open(panel{openVerb, design.OpenNew}) }}}
 		}
 		if found > 0 {
-			o.Text = kit.Lit(plural(ctx, "web.recurring.empty.found", found))
+			o.Text = kit.Lit(design.Plural(ctx, "web.recurring.empty.found", found))
 			o.Actions = append(o.Actions, widgets.Action{ID: "look", Label: kit.Msg("web.recurring.empty.look"), Variant: kit.Outline, OnClick: func() { p.open(panel{openVerb, checkID}) }})
 		}
 		return design.EmptyState(ctx, o)
@@ -218,7 +213,7 @@ func (p *page) filters(ctx context.Context) h.Node {
 				named(accountKey, nil, func(c recurring.Choices) []recurring.Choice { return c.Accounts }),
 				named(budgetKey, none, func(c recurring.Choices) []recurring.Choice { return c.Budgets }),
 			},
-			Matches: design.Field(p.data, func(s sheet) string { return plural(ctx, "web.recurring.filter.matches", s.shown()) }),
+			Matches: design.Field(p.data, func(s sheet) string { return design.Plural(ctx, "web.recurring.filter.matches", s.shown()) }),
 		}
 		if search {
 			o.Search = kit.Msg("web.recurring.filter.search")
@@ -247,12 +242,12 @@ func (s sheet) shown() int {
 
 // nothingMatches is the view when the filters leave nothing.
 func (p *page) nothingMatches(ctx context.Context) h.Node {
-	return h.Div(h.Role("status"), h.Aria("live", "polite"), design.EmptyState(ctx, widgets.EmptyOpts{
+	return design.NothingFound(ctx, widgets.EmptyOpts{
 		Title: kit.Msg("web.recurring.none.title"), HeadingLevel: 2, Compact: true,
 		Actions: []widgets.Action{{ID: "clear", Label: kit.Msg("web.recurring.none.clear"), Variant: kit.Outline, OnClick: func() {
 			p.show(map[string]string{kindKey: "", accountKey: "", budgetKey: "", design.SearchKey: ""})
 		}}},
-	}))
+	})
 }
 
 // views switches between the three ways to look at the same bills.
@@ -261,7 +256,7 @@ func (p *page) views(ctx context.Context) h.Node {
 	rx.WatchSync(ctx, func(t *rx.Track) { chosen.Set(p.look(t).layout) })
 	return design.Segmented(ctx, kit.SegmentedOpts{
 		Common: kit.Common{ID: "view"}, Label: kit.Msg("web.recurring.view"), Value: chosen,
-		Options: options("web.recurring.view.", aheadView, calendarView, allView),
+		Options: design.WordOptions("web.recurring.view.", aheadView, calendarView, allView),
 		OnChange: func(layout string) {
 			if layout == aheadView {
 				layout = ""

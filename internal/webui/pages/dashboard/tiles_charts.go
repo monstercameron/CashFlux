@@ -3,6 +3,7 @@
 package dashboard
 
 import (
+	"cmp"
 	"context"
 	"net/url"
 	"slices"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
+	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
@@ -24,9 +26,14 @@ import (
 func (p *home) breakdownTile(ctx context.Context) design.Tile {
 	breakdown := figures(p, func(tiles dashboard.Tiles) *dashboard.Breakdown { return tiles.Breakdown })
 	return design.Tile{
-		Title: kit.Msg("web.dashboard.breakdown.title"), Link: p.leadsTo("web.dashboard.reports", "/reports"),
+		Title: kit.Msg("web.dashboard.breakdown.title"), Link: p.leadsTo(ctx, "web.dashboard.reports", p.data.Peek().monthReport()),
 		Empty: p.empty(emptyTile{
-			when: func(s sheet) bool { return s.Tiles.Breakdown != nil && len(s.Tiles.Breakdown.Slices) == 0 }, text: always("web.dashboard.breakdown.none"),
+			when: func(s sheet) bool { return s.Tiles.Breakdown != nil && len(s.Tiles.Breakdown.Slices) == 0 }, text: func(s sheet) kit.Text {
+				if missing := s.Tiles.Breakdown.Total.Missing; len(missing) > 0 {
+					return kit.Msg("web.dashboard.breakdown.unknown", i18n.Str("currencies", design.Listed(ctx, missing)))
+				}
+				return kit.Msg("web.dashboard.breakdown.none")
+			},
 		}),
 		Says: design.Field(p.data, func(s sheet) *design.Sentence {
 			if s.Tiles.Breakdown == nil || len(s.Tiles.Breakdown.Slices) == 0 {
@@ -74,14 +81,24 @@ func (p *home) showSlice(id string) {
 	}
 	parts := s.Tiles.Breakdown.Slices
 	if i := slices.IndexFunc(parts, func(slice dashboard.Slice) bool { return sliceID(slice) == id }); i >= 0 {
-		p.rc.Navigate(s.transactionsOf(url.Values{"flow": {"out"}, "category": parts[i].CategoryIDs}))
+		p.rc.Navigate(s.transactionsOf(url.Values{"flow": {"out"}, "category": {categoriesOf(parts[i])}}))
 	}
+}
+
+// categoriesOf writes the categories of a part as the filter of Transactions reads and names them:
+// all in one word, with a word of its own for what has no category.
+func categoriesOf(slice dashboard.Slice) string {
+	ids := make([]string, len(slice.CategoryIDs))
+	for i, id := range slice.CategoryIDs {
+		ids[i] = cmp.Or(id, transactions.None)
+	}
+	return strings.Join(ids, ",")
 }
 
 func (p *home) cashFlowTile(ctx context.Context) design.Tile {
 	flow := figures(p, func(tiles dashboard.Tiles) *dashboard.CashFlow { return tiles.CashFlow })
 	return design.Tile{
-		Title: kit.Msg("web.dashboard.cashflow.title"), Link: p.leadsTo("web.dashboard.reports", "/reports"),
+		Title: kit.Msg("web.dashboard.cashflow.title"), Link: p.leadsTo(ctx, "web.dashboard.reports", "/reports"),
 		Empty: p.empty(emptyTile{
 			when: func(s sheet) bool {
 				return s.Tiles.CashFlow != nil && !slices.ContainsFunc(s.Tiles.CashFlow.Months, busy)
@@ -94,8 +111,7 @@ func (p *home) cashFlowTile(ctx context.Context) design.Tile {
 				for _, month := range flow(t).Months {
 					missing = append(missing, month.Net.Missing...)
 				}
-				slices.Sort(missing)
-				return leftOut(ctx, slices.Compact(missing))
+				return leftOut(ctx, design.Together(missing))
 			}))
 		},
 	}

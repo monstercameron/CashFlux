@@ -24,12 +24,15 @@ import (
 // question is a short form about this device: some words, a few fields and one button.
 type question[T any] struct {
 	text    []kit.Text
+	links   []widgets.Action // other ways to do the same
 	initial T
 	fields  func(*validate.TypedForm[T]) []widgets.FormField[T]
 	// says is what the button would send, and has to be read before it works.
 	says       func(context.Context, T) ([]design.Sentence, error)
 	save, done kit.Text
-	do         func(context.Context, T) error
+	// slow says what do waits for when it takes long and is not saving.
+	slow kit.Text
+	do   func(context.Context, T) error
 	// close closes the drawer. A question that is one step of several stays, and the next one follows.
 	close func()
 	stays bool
@@ -38,7 +41,7 @@ type question[T any] struct {
 func ask[T any](ctx context.Context, p *page, q question[T]) h.Node {
 	o := design.EditorOpts[T]{
 		Initial: q.initial, Fields: q.fields, SaveLabel: q.save, Save: onDevice(p, q.done, q.do), Close: q.close,
-		Says: q.says, SaysFirst: q.says != nil,
+		Slow: q.slow, Links: q.links, Says: q.says, SaysFirst: q.says != nil,
 	}
 	if q.stays {
 		o.Close, o.GiveUp = func() {}, q.close
@@ -86,7 +89,13 @@ func (p *page) saveFile(make func(context.Context) (settings.File, error)) func(
 				taken, err = p.deliver(ctx, file, false)
 			}
 			return err
-		}, func() { p.say(fileOutcome(taken, "web.settings.file.saved"), kit.Text{}, nil) })
+		}, func() {
+			tone := widgets.ToneSuccess
+			if !taken {
+				tone = widgets.ToneInfo
+			}
+			p.tell(tone, fileOutcome(taken, "web.settings.file.saved"), kit.Text{}, nil)
+		})
 	}
 }
 
@@ -125,7 +134,7 @@ func number(n int) string { return design.Decimal(int64(n), 0) }
 
 // message fills in the words of a plural message.
 func message(ctx context.Context, key string, count int, args ...i18n.Arg) string {
-	return i18n.Plural(ctx, "web.settings."+key, float64(count), append(args, i18n.Str("count", number(count)))...)
+	return design.Plural(ctx, "web.settings."+key, count, args...)
 }
 
 // counted is message with words of its own for none.

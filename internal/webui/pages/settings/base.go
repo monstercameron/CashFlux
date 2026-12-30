@@ -27,32 +27,42 @@ type plannedBase struct {
 // changeBase asks for the new main currency first and shows everything that changes with it before
 // anything is saved.
 func (p *page) changeBase(ctx context.Context, now settings.Currencies, close func()) h.Node {
-	draft := rx.New(settings.BaseDraft{})
-	planned := rx.New[*plannedBase](nil)
-	return h.IfElse(func(t *rx.Track) bool { return planned.Get(t) == nil }, func(ctx context.Context) h.Node {
+	draft := design.Remembered(ctx, "draft", func() *rx.Signal[settings.BaseDraft] { return rx.New(settings.BaseDraft{}) })
+	asked := design.Remembered(ctx, "asked", func() *rx.Signal[bool] { return rx.New(false) })
+	return h.IfElse(func(t *rx.Track) bool { return !asked.Get(t) }, func(ctx context.Context) h.Node {
 		return design.Editor(ctx, design.EditorOpts[settings.BaseDraft]{
-			Initial: draft.Peek(), SaveLabel: kit.Msg("web.settings.base.preview"),
+			Initial: draft.Peek(), SaveLabel: kit.Msg("web.settings.base.preview"), Slow: kit.Msg("web.editor.slow.work"),
 			Fields: func(model *validate.TypedForm[settings.BaseDraft]) []widgets.FormField[settings.BaseDraft] {
 				return baseFields(model, now)
 			},
 			Save: func(ctx context.Context, wanted settings.BaseDraft) (kernel.Receipt, error) {
-				change, err := p.area.PreviewBase(ctx, wanted)
+				_, err := p.area.PreviewBase(ctx, wanted)
 				if err == nil {
 					draft.Set(wanted)
-					planned.Set(&plannedBase{wanted, change})
+					asked.Set(true)
 				}
 				return kernel.Receipt{}, err
 			},
 			// The form also closes after it saved, and then the preview follows.
 			Close: func() {
-				if planned.Peek() == nil {
+				if !asked.Peek() {
 					close()
 				}
 			},
 		})
 	}, func(ctx context.Context) h.Node {
-		return p.confirmBase(ctx, now, *planned.Peek(), func() { planned.Set(nil) }, close)
+		return p.previewBase(ctx, now, draft.Peek(), func() { asked.Set(false) }, close)
 	})
+}
+
+// previewBase shows what changes with another main currency, as the books are now.
+func (p *page) previewBase(ctx context.Context, now settings.Currencies, draft settings.BaseDraft, back, close func()) h.Node {
+	change := design.Read(ctx, func(ctx context.Context) (settings.BaseChange, error) { return p.area.PreviewBase(ctx, draft) })
+	return design.Load(ctx, design.LoadOpts[settings.BaseChange]{Data: change, Lines: 6, View: func(ctx context.Context, get rx.Getter[settings.BaseChange]) h.Node {
+		return design.Anew(ctx, get, nil, func(ctx context.Context, change settings.BaseChange) h.Node {
+			return p.confirmBase(ctx, now, plannedBase{draft, change}, back, close)
+		})
+	}})
 }
 
 func baseFields(model *validate.TypedForm[settings.BaseDraft], now settings.Currencies) []widgets.FormField[settings.BaseDraft] {
@@ -132,7 +142,7 @@ func amountMoves(ctx context.Context, change settings.BaseChange) []widgets.Desc
 	for i, amount := range change.Amounts {
 		term := kit.Msg("web.settings.amount." + string(amount.Kind))
 		if amount.Name != "" {
-			term = kit.Msg("web.settings.amount."+string(amount.Kind), i18n.Str("name", amount.Name), i18n.Str("part", amount.Part))
+			term = kit.Msg("web.settings.amount."+string(amount.Kind), design.Named("name", amount.Name), i18n.Str("part", amount.Part))
 		}
 		out[i] = widgets.Description{
 			Term:  term,

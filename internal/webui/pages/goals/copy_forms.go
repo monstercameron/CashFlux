@@ -8,6 +8,7 @@ import "github.com/monstercameron/GoWebFrameWerks/i18n"
 var asideCopy = i18n.Catalog{Messages: map[string]string{
 	"web.goals.month.free":       "{amount} is free after bills.",
 	"web.goals.month.lacking":    "{amount} is free after bills, {lacking} less than your goals need. The last ones get less.",
+	"web.goals.month.elsewhere":  "{amount} is free after bills, but too little of it is in the accounts where your goals save. Some get less.",
 	"web.goals.month.nothing":    "Your goals have what they need this month. You can still add more.",
 	"web.goals.month.noneFree":   "Nothing is free after bills.",
 	"web.goals.month.noGoals":    "No goal needs money now",
@@ -68,7 +69,7 @@ var formCopy = i18n.Catalog{Messages: map[string]string{
 	"web.goals.form.count":      "How many check-ins?",
 	"web.goals.form.rhythm":     "How often?",
 	"web.goals.form.owner":      "Whose",
-	"web.goals.form.shared":     "The household's",
+	"web.goals.form.shared":     "Everyone's",
 	"web.goals.form.growth":     "Growth in a whole year",
 	"web.goals.form.growthHelp": "Leave it empty for money that earns nothing.",
 	"web.goals.form.growthRisk": "Growth is a risk over so short a time: it can also be a loss.",
@@ -80,9 +81,7 @@ var formCopy = i18n.Catalog{Messages: map[string]string{
 	"web.goals.form.note":       "Note",
 	"web.goals.form.budgets":    "Budgets that save for it",
 	"web.goals.form.months":     "Months",
-	"web.goals.form.save":       "Save goal",
 	"web.goals.form.added":      "Goal added",
-	"web.goals.form.saved":      "Goal saved",
 
 	"web.goals.measure.money":  "An amount of money",
 	"web.goals.measure.steps":  "Steps",

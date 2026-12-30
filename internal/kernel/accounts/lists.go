@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/accountkind"
-	"github.com/monstercameron/CashFlux/internal/accountview"
 	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -24,12 +23,12 @@ const (
 
 func (b *books) page(view View, canEdit bool) (Page, error) {
 	seen := func(list []domain.Account) []domain.Account {
-		return slices.DeleteFunc(slices.Clone(list), func(a domain.Account) bool { return !accountview.Visible(a.OwnerID, view.MemberID) })
+		return slices.DeleteFunc(slices.Clone(list), func(a domain.Account) bool { return !a.InViewOf(view.MemberID) })
 	}
 	inUse, away := seen(b.inUse), seen(b.away)
 	page := Page{
 		Today: b.today, CanEdit: canEdit, Accounts: len(inUse), CanSearch: len(inUse) >= searchFrom,
-		HasGroups: len(b.groups) > 0, By: view.By,
+		Ways: b.ways(), PutAway: len(away),
 	}
 	page.CanTransfer = canEdit && b.canTransfer()
 	for _, m := range b.members {
@@ -40,67 +39,96 @@ func (b *books) page(view View, canEdit bool) (Page, error) {
 	if err != nil {
 		return Page{}, err
 	}
+	// Nobody is asked to put spare money elsewhere while an account of this view is below zero.
+	if slices.ContainsFunc(b.sweeps.Overdrawn, func(o Overdraft) bool { return b.accounts[o.AccountID].InViewOf(view.MemberID) }) {
+		concerns = slices.DeleteFunc(concerns, func(c Concern) bool { return c.Kind == Spare })
+	}
+	concerns = toldTo(concerns, canEdit)
 	page.Concerns = concerns[:min(len(concerns), mostConcerns)]
-	if page.Opening, err = b.opening(inUse, concerns); err != nil {
+	if page.Opening, err = b.opening(inUse, concerns, view.MemberID != ""); err != nil {
 		return Page{}, err
 	}
 	if page.Own, page.Owe, err = b.shares(inUse); err != nil {
 		return Page{}, err
 	}
-	if page.By == "" {
-		if page.By, err = b.grouping(); err != nil {
-			return Page{}, err
-		}
-	}
-	rows := b.rows(inUse, concerns)
-	if search := strings.ToLower(strings.TrimSpace(view.Search)); search != "" {
-		found := func(row Row) bool {
-			return strings.Contains(strings.ToLower(row.Name), search) || strings.Contains(strings.ToLower(row.Bank), search)
-		}
-		rows = slices.DeleteFunc(rows, func(row Row) bool { return !found(row) })
-	}
-	if page.Sides, err = b.sides(page.By, rows, strings.TrimSpace(view.Search) != ""); err != nil {
+	if page.By, err = b.grouping(view.By, page.Ways); err != nil {
 		return Page{}, err
 	}
-	if view.Archived {
-		page.Archived = b.rows(away, nil)
+	search := strings.ToLower(strings.TrimSpace(view.Search))
+	if page.Sides, err = b.sides(page.By, found(b.rows(inUse, concerns), search), search != ""); err != nil {
+		return Page{}, err
+	}
+	if view.Archived || search != "" {
+		page.Archived = found(b.rows(away, nil), search)
 	}
 	return page, nil
 }
 
-// rows describes accounts, the largest amount first and those that cannot be compared last.
+// found leaves the rows that have the text in their name or bank. It is in small letters, and empty for all of them.
+func found(rows []Row, text string) []Row {
+	return slices.DeleteFunc(rows, func(row Row) bool {
+		return !strings.Contains(strings.ToLower(row.Name), text) && !strings.Contains(strings.ToLower(row.Bank), text)
+	})
+}
+
+// rows describes accounts with how their balances came about, see bySize.
 func (b *books) rows(list []domain.Account, concerns []Concern) []Row {
-	size := map[string]int64{}
-	unknown := func(id string) bool { _, ok := size[id]; return !ok }
-	out := make([]Row, 0, len(list))
 	pasts := b.pasts(list)
+	out := make([]Row, 0, len(list))
 	for _, account := range list {
-		row := Row{
-			AccountID: account.ID, Name: account.Name, Type: account.Type, Kind: accountkind.Of(account, b.today), Bank: b.bank(account),
-			Owner: b.owner(account), LeftOut: !account.Archived && !accountkind.Counts(account), Checked: b.checked(account), Old: !account.Archived && b.old(account),
-		}
-		if amount, ok := b.stated(account); ok {
-			row.Amount, row.Past = &amount, pasts[account.ID]
-			row.InFavor = account.IsLiability() && amount.IsPositive()
-			if converted, ok := b.inBase(amount); ok {
-				size[account.ID] = converted.Amount
-				if amount.Currency != b.rates.Base {
-					row.InBase = &converted
-				}
-			}
-		}
-		for _, c := range concerns {
-			if c.AccountID == account.ID && c.Kind.aboutBalance() {
-				row.Worst = c.Kind
-				break
-			}
+		row := b.row(account, concerns)
+		if row.Amount != nil {
+			row.Past = pasts[account.ID]
 		}
 		out = append(out, row)
 	}
-	slices.SortStableFunc(out, func(x, y Row) int {
-		return cmp.Or(rank(unknown(x.AccountID))-rank(unknown(y.AccountID)), cmp.Compare(size[y.AccountID], size[x.AccountID]))
-	})
+	b.bySize(out)
 	return out
+}
+
+// plainRows are the accounts in use without what takes long to work out: their pasts and concerns.
+func (b *books) plainRows() []Row {
+	out := make([]Row, 0, len(b.inUse))
+	for _, account := range b.inUse {
+		out = append(out, b.row(account, nil))
+	}
+	b.bySize(out)
+	return out
+}
+
+// row describes an account without its past.
+func (b *books) row(account domain.Account, concerns []Concern) Row {
+	row := Row{
+		AccountID: account.ID, Name: account.Name, Type: account.Type, Kind: accountkind.Of(account, b.today), Bank: b.bank(account),
+		Owner: b.owner(account), LeftOut: !account.Archived && !accountkind.Counts(account), Checked: b.checked(account), Old: !account.Archived && b.old(account),
+	}
+	if !row.Type.Valid() {
+		row.Type = domain.TypeOther
+	}
+	if amount, ok := b.stated(account); ok {
+		row.Amount = &amount
+		row.InFavor = account.IsLiability() && amount.IsPositive()
+		if converted, ok := b.inBase(amount); ok && amount.Currency != b.rates.Base {
+			row.InBase = &converted
+		}
+	}
+	for _, c := range concerns {
+		if c.AccountID == account.ID && c.Kind.NeedsMoney() {
+			row.Worst = c.Kind
+			break
+		}
+	}
+	return row
+}
+
+// bySize puts the largest amount first and those that cannot be compared last.
+func (b *books) bySize(rows []Row) {
+	slices.SortStableFunc(rows, func(x, y Row) int {
+		if x.Amount == nil || y.Amount == nil {
+			return rank(x.Amount == nil) - rank(y.Amount == nil)
+		}
+		return b.rates.HighestFirst(*x.Amount, *y.Amount)
+	})
 }
 
 // sides puts rows into the lists of the page.
@@ -127,8 +155,8 @@ func (b *books) sides(by Grouping, rows []Row, searching bool) ([]Side, error) {
 		}
 		owe = append(owe, debtRow)
 	}
-	// What is owed most comes first, as it does on the other side.
-	slices.Reverse(owe)
+	// What is owed is above zero by now, so what is owed most comes first, as it does on the other side.
+	b.bySize(owe)
 	var out []Side
 	for _, side := range []struct {
 		kind SideKind
@@ -137,7 +165,7 @@ func (b *books) sides(by Grouping, rows []Row, searching bool) ([]Side, error) {
 		if len(side.rows) == 0 {
 			continue
 		}
-		built, err := b.side(side.kind, byKind(string(side.kind), side.rows), searching)
+		built, err := b.side(side.kind, byKind(side.kind, side.rows), searching)
 		if err != nil {
 			return nil, err
 		}
@@ -185,18 +213,10 @@ func (b *books) oneSide(groups []Group, searching bool) ([]Side, error) {
 // side adds up its groups and says which are folded.
 func (b *books) side(kind SideKind, groups []Group, searching bool) (Side, error) {
 	out := Side{Kind: kind, Groups: groups}
-	whole, err := kernel.NewSummer(b.r)
-	if err != nil {
-		return Side{}, err
-	}
+	whole := kernel.NewSummerIn(b.rates)
 	for i := range groups {
 		if err := b.addUp(&groups[i], whole); err != nil {
 			return Side{}, err
-		}
-		for _, row := range groups[i].Rows {
-			if row.LeftOut {
-				out.LeftOut = append(out.LeftOut, row.Name)
-			}
 		}
 		if searching {
 			continue
@@ -207,16 +227,15 @@ func (b *books) side(kind SideKind, groups []Group, searching bool) (Side, error
 		}
 		groups[i].Folded = folded == isFolded
 	}
-	out.Total = whole.Total()
+	if slices.ContainsFunc(groups, func(g Group) bool { return g.Total != nil }) {
+		out.Total = new(whole.Total())
+	}
 	return out, nil
 }
 
 // addUp works out what a group holds, and adds it to the whole list.
 func (b *books) addUp(group *Group, whole *kernel.Summer) error {
-	sum, err := kernel.NewSummer(b.r)
-	if err != nil {
-		return err
-	}
+	sum := kernel.NewSummerIn(b.rates)
 	parts := map[string]money.Money{}
 	counted := false
 	for _, row := range group.Rows {
@@ -227,7 +246,8 @@ func (b *books) addUp(group *Group, whole *kernel.Summer) error {
 		if !ok {
 			part = money.Zero(row.Amount.Currency)
 		}
-		if part, err = part.Add(*row.Amount); err != nil {
+		part, err := part.Add(*row.Amount)
+		if err != nil {
 			return err
 		}
 		parts[part.Currency] = part
@@ -248,8 +268,7 @@ func (b *books) addUp(group *Group, whole *kernel.Summer) error {
 		return cmp.Or(rank(x.Currency != b.rates.Base)-rank(y.Currency != b.rates.Base), cmp.Compare(x.Currency, y.Currency))
 	})
 	if counted {
-		total := sum.Total()
-		group.Total = &total
+		group.Total = new(sum.Total())
 	}
 	return nil
 }
@@ -261,12 +280,19 @@ func rank(last bool) int {
 	return 0
 }
 
-// byKind groups rows by the kind of account. Both sides can have a kind, so its side is part of the
-// id.
-func byKind(side string, rows []Row) []Group {
+// kindGroupID is the id of the accounts of one kind. Both sides can have a kind, so its side is part of the id.
+func kindGroupID(side SideKind, kind accountkind.Kind) string {
+	return string(side) + ":" + string(kind)
+}
+
+// bankGroupID is the id of the accounts in one bank, or of those without one.
+func bankGroupID(bank string) string { return "bank:" + strings.ToLower(bank) }
+
+// byKind groups rows by the kind of account.
+func byKind(side SideKind, rows []Row) []Group {
 	var out []Group
 	for _, kind := range accountkind.All() {
-		group := Group{ID: side + ":" + string(kind), Kind: kind}
+		group := Group{ID: kindGroupID(side, kind), Kind: kind}
 		for _, row := range rows {
 			if row.Kind == kind {
 				group.Rows = append(group.Rows, row)
@@ -283,9 +309,9 @@ func byKind(side string, rows []Row) []Group {
 func (b *books) byBank(rows []Row) []Group {
 	groups := map[string]*Group{}
 	for _, row := range rows {
-		key := strings.ToLower(row.Bank)
+		key := bankGroupID(row.Bank)
 		if groups[key] == nil {
-			groups[key] = &Group{ID: "bank:" + key, Name: row.Bank}
+			groups[key] = &Group{ID: key, Name: row.Bank}
 		}
 		groups[key].Rows = append(groups[key].Rows, row)
 	}
@@ -322,9 +348,10 @@ func (b *books) byOwnGroup(rows []Row) []Group {
 }
 
 // opening picks what to say about the accounts.
-func (b *books) opening(inUse []domain.Account, concerns []Concern) (Opening, error) {
+func (b *books) opening(inUse []domain.Account, concerns []Concern, forMember bool) (Opening, error) {
 	var out Opening
 	var cash, cards, owned, owes tally
+	var cashShared, cardsShared, ownedShared, owesShared bool
 	for _, account := range inUse {
 		if accountkind.Confirmable(account) {
 			out.Counted++
@@ -341,10 +368,14 @@ func (b *books) opening(inUse []domain.Account, concerns []Concern) (Opening, er
 			out.Unknown = append(out.Unknown, account.Name)
 			continue
 		}
+		shared := forMember && account.IsShared() && b.anyRate(tally{amount})
 		if mine, _ := balancesheet.SideOf(account, amount.Amount); mine {
 			owned = append(owned, amount)
+			ownedShared = ownedShared || shared
+			out.HasThings = out.HasThings || accountkind.Of(account, b.today) == accountkind.Property && b.anyRate(tally{amount})
 			if accountkind.Spendable(account, amount.Amount, b.today) {
 				cash = append(cash, amount)
+				cashShared = cashShared || shared
 			}
 		} else {
 			debt, err := amount.NegChecked()
@@ -352,8 +383,10 @@ func (b *books) opening(inUse []domain.Account, concerns []Concern) (Opening, er
 				return Opening{}, err
 			}
 			owes = append(owes, debt)
+			owesShared = owesShared || shared
 			if accountkind.Of(account, b.today) == accountkind.Cards {
 				cards = append(cards, debt)
+				cardsShared = cardsShared || shared
 			}
 		}
 	}
@@ -364,7 +397,7 @@ func (b *books) opening(inUse []domain.Account, concerns []Concern) (Opening, er
 		return out, nil
 	case overdrawn >= 0:
 		c := concerns[overdrawn]
-		out.Case, out.AccountID, out.Account, out.Short = OneOverdrawn, c.AccountID, c.Account, c.Amount
+		out.Case, out.Account, out.Short = OneOverdrawn, c.Account, c.Amount
 	case len(cash) > 0:
 		out.Case = CashOnly
 	case len(owned) > 0:
@@ -387,16 +420,28 @@ func (b *books) opening(inUse []domain.Account, concerns []Concern) (Opening, er
 	case out.Case == CashOnly && out.Cards.Amount.IsPositive():
 		out.Case = CashAndCards
 	}
+	out.IncludesShared = sharedInFigure(out.Case, cashShared, cardsShared, ownedShared, owesShared)
 	return out, nil
+}
+
+func sharedInFigure(c Case, cash, cards, owned, owes bool) bool {
+	switch c {
+	case CashOnly, OneOverdrawn:
+		return cash
+	case CashAndCards:
+		return cash || cards
+	case OnlyOwned:
+		return owned
+	case OnlyOwed:
+		return owes
+	}
+	return false
 }
 
 type tally []money.Money
 
 func (b *books) total(amounts tally) (kernel.Total, error) {
-	sum, err := kernel.NewSummer(b.r)
-	if err != nil {
-		return kernel.Total{}, err
-	}
+	sum := kernel.NewSummerIn(b.rates)
 	for _, amount := range amounts {
 		if err := sum.Add(amount); err != nil {
 			return kernel.Total{}, err

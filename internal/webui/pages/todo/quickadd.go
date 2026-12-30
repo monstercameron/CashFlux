@@ -47,7 +47,7 @@ func (p *todo) adder(ctx context.Context, label, placeholder kit.Text, parentID 
 		},
 	}
 	if parentID != "" {
-		o.Added = kit.Msg("web.todo.did.step")
+		o.Added, o.Beside = kit.Msg("web.todo.did.step"), true
 		o.Details = func(line string) { p.open(panel{stepVerb, parentID}, lineKey, line) }
 	}
 	return design.QuickAdd(ctx, o)
@@ -72,5 +72,5 @@ func (p *todo) reads(ctx context.Context, line string) (string, error) {
 	if read.Fields.Repeat != "" {
 		key = "web.todo.add.repeats." + string(read.Fields.Repeat)
 	}
-	return i18n.T(ctx, key, i18n.Str("title", read.Fields.Title), i18n.Str("day", design.Day(ctx, read.Fields.Due, p.data.Peek().Today))), nil
+	return i18n.T(ctx, key, design.Named("title", read.Fields.Title), i18n.Str("day", design.Day(ctx, read.Fields.Due, design.Today(ctx)))), nil
 }

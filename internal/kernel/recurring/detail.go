@@ -9,9 +9,12 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/cancelwatch"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/repay"
 	"github.com/monstercameron/CashFlux/internal/smoothing"
 )
 
@@ -34,12 +37,17 @@ func (s service) Item(ctx context.Context, id string) (Detail, error) {
 		}
 		item, ok := b.items[id]
 		if !ok {
-			_, err := kernel.Require(r, kernel.Recurring, id)
-			return Detail{}, err
+			if _, err := requireLive(r, id); err != nil {
+				return Detail{}, err
+			}
+			return Detail{}, kernel.ErrNotFound
 		}
 		out := Detail{Item: item}
 		if err := b.around(&out); err != nil || item.Minimum {
 			return out, err
+		}
+		if out.Payments, err = b.paymentCount(r, id); err != nil {
+			return Detail{}, err
 		}
 		if out.Movable, err = b.movable(id); err != nil {
 			return out, err
@@ -70,8 +78,67 @@ func (s service) Item(ctx context.Context, id string) (Detail, error) {
 				out.Charging = &review.Charging[i]
 			}
 		}
+		for i, offer := range review.CardOffers {
+			if offer.ItemID == id {
+				out.CardOffer = &review.CardOffers[i]
+			}
+		}
+		out.PaidMore = out.paidMore()
 		return out, nil
 	})
+}
+
+func (b register) paymentCount(r kernel.Reader, id string) (int, error) {
+	paid, err := kernelread.BillPayments(r, id, kernelread.BillPaymentBooks{
+		Today:    b.Today,
+		Now:      b.now,
+		Accounts: b.Accounts,
+		Items:    b.Items,
+		Matched:  b.Matched,
+		Marked:   b.Marked,
+		Payable:  func() (repay.Household, error) { return b.Payable(), nil },
+		EachTxn: func(fn func(*domain.Transaction) error) error {
+			for i := range b.Transactions {
+				if err := fn(&b.Transactions[i]); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+		HasTxn: func(txnID string) bool {
+			_, ok := b.Payment(txnID)
+			return ok
+		},
+	})
+	return paid.Count, err
+}
+
+// paidMore is the last payment of an item in use when it was more than expected and nothing else says so.
+func (d Detail) paidMore() *money.Money {
+	if d.Price != nil || !d.InUse() || len(d.Past) == 0 || d.Past[0].Over == nil || d.Past[0].Paid == nil {
+		return nil
+	}
+	paid, err := d.Past[0].Paid.AbsChecked()
+	if err != nil || !paid.IsPositive() || paid.Currency != d.Amount.Currency {
+		return nil
+	}
+	return &paid
+}
+
+// behindWith makes the first pay that did not come the due date to act on, with how many more did not since then.
+func (b register) behindWith(out *Detail) error {
+	gone, err := b.Absent()
+	if err != nil || out.Bill != nil {
+		return err
+	}
+	gone = slices.DeleteFunc(gone, func(d dues.Due) bool { return d.ItemID != out.ID })
+	if len(gone) == 0 {
+		return nil
+	}
+	gone[0].Missed = len(gone) - 1
+	row, err := b.row(gone[0])
+	out.Bill = &row
+	return err
 }
 
 // around fills in the due dates of an item: the one to act on, the next ones and the paid ones.
@@ -106,6 +173,9 @@ func (b register) around(out *Detail) error {
 			return err
 		}
 		out.Bill = &row
+	}
+	if err := b.behindWith(out); err != nil {
+		return err
 	}
 	for _, d := range slices.Backward(all) {
 		if !is(d) || d.State != Settled && d.State != Skipped {
@@ -170,9 +240,28 @@ const (
 )
 
 func (b records) later(f dues.Forecast) ([]LaterDay, error) {
+	if !f.Known || len(f.Start.Missing)+len(f.Overdrawn.Missing) > 0 {
+		return nil, nil
+	}
+	var stopDay time.Time
+	hasStop := false
+	if stop := slices.IndexFunc(f.Events, func(d dues.Due) bool { return d.Value == nil }); stop >= 0 {
+		stopDay, hasStop = f.Events[stop].Day, true
+	}
+	baseLow := f.Low.Amount
+	if hasStop {
+		low, ok := lowestBefore(f.Days, stopDay)
+		if !ok {
+			return nil, nil
+		}
+		baseLow = low.Amount
+	}
 	var out []LaterDay
 	seen := map[string]bool{}
 	for i, d := range f.Events {
+		if hasStop && !d.Day.Before(stopDay) {
+			continue
+		}
 		item, ok := b.Item(d.ItemID)
 		if !ok || d.State != Open || !d.Amount.IsNegative() || d.Value == nil || item.Cadence.Months() == 0 || seen[item.ID] {
 			continue
@@ -181,14 +270,17 @@ func (b records) later(f dues.Forecast) ([]LaterDay, error) {
 		best := LaterDay{ItemID: item.ID, Name: d.Name, Day: d.Day}
 		for _, income := range f.Events {
 			day := income.Day.AddDate(0, 0, 1)
+			if hasStop && !day.Before(stopDay) {
+				continue
+			}
 			if income.State != Open || !income.Amount.IsPositive() || !income.Day.After(d.Day) || income.Day.After(d.Day.AddDate(0, 0, laterDays)) || day.After(f.To) {
 				continue
 			}
-			low, err := lowWithout(f, i, day)
+			low, err := lowWithoutLimit(f, i, day, stopDay)
 			if err != nil {
 				return nil, err
 			}
-			gain, err := low.Sub(f.Low.Amount)
+			gain, err := low.Sub(baseLow)
 			if err != nil {
 				return nil, err
 			}
@@ -213,17 +305,26 @@ func (b records) later(f dues.Forecast) ([]LaterDay, error) {
 }
 
 // lowWithout returns the lowest balance when one payment is made on a later day.
-func lowWithout(f dues.Forecast, event int, day time.Time) (low money.Money, err error) {
+func lowWithout(f dues.Forecast, event int, day time.Time) (money.Money, error) {
+	return lowWithoutLimit(f, event, day, time.Time{})
+}
+
+// lowWithoutLimit is lowWithout restricted to days strictly before limit when limit is non-zero.
+func lowWithoutLimit(f dues.Forecast, event int, day, limit time.Time) (low money.Money, err error) {
 	moved := f.Events[event]
-	for i, balance := range f.Days {
+	found := false
+	for _, balance := range f.Days {
+		if !limit.IsZero() && !balance.Day.Before(limit) {
+			break
+		}
 		amount := balance.Amount
 		if !balance.Day.Before(moved.Day) && balance.Day.Before(day) {
 			if amount, err = amount.Sub(*moved.Value); err != nil {
 				return low, err
 			}
 		}
-		if i == 0 || amount.Amount < low.Amount {
-			low = amount
+		if !found || amount.Amount < low.Amount {
+			low, found = amount, true
 		}
 	}
 	return low, nil

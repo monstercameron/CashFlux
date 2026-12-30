@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
 	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -53,7 +54,7 @@ func TestThePlan(t *testing.T) {
 	for name, want := range map[string]string{
 		"Add rate for Travel Card":                  "/accounts?edit=travel",
 		"Add exchange rate for Loan in Switzerland": "/settings?view=currencies",
-		"Move money for Joint checking":             "/accounts?open=transfer&to=checking",
+		"Move money for Joint checking":             "/accounts?open=transfer&to=checking&amount=64.10",
 		"Sapphire Card":                             "/debt?open=sapphire",
 	} {
 		if href, _ := s.Find("link", name).Attr("href"); href != want {
@@ -102,7 +103,18 @@ func TestAnswers(t *testing.T) {
 func TestABalanceThatIsTooLow(t *testing.T) {
 	b := household(t)
 	b.change = func(p *debt.Page) {
-		p.Concerns = []debt.Concern{{Kind: debt.WrongBalance, AccountID: "car", Debt: "Car loan", Amount: money.New(165_51, "USD")}}
+		amount := money.New(165_51, "USD")
+		for i := range p.Planned.Rows {
+			if p.Planned.Rows[i].AccountID == "car" {
+				p.Planned.Rows[i].WrongBalance = &amount
+			}
+		}
+		// Simulate the 3-concern cap dropping this row's WrongBalance from p.Concerns.
+		p.Concerns = []debt.Concern{
+			{Kind: debt.Grows, AccountID: "other1", Debt: "Other 1"},
+			{Kind: debt.Grows, AccountID: "other2", Debt: "Other 2"},
+			{Kind: debt.Grows, AccountID: "other3", Debt: "Other 3"},
+		}
 	}
 	s := b.open(t, "/debt")
 	says(t, s, "You owe about $166 more than this")
@@ -211,22 +223,25 @@ func TestTryAndKeep(t *testing.T) {
 func TestAnotherAmount(t *testing.T) {
 	s := household(t).open(t, "/debt?extra=300")
 	says(t, s, triedResult)
-	fill(s, "Another amount ($)", "51.67")
+	fill(s, "Another amount a month ($)", "51.67")
 	says(t, s, "With $51.67 extra a month")
-	field := s.Field("Another amount ($)")
-	field.Input("-20")
-	field.Change("-20")
-	s.WaitFor("invalid error stays visible on blur", func() bool {
-		invalid, _ := s.Field("Another amount ($)").Attr("aria-invalid")
-		return invalid == "true" && strings.Contains(s.Text(), "Enter an amount of zero or more")
-	})
+	field := s.Field("Another amount a month ($)")
+	for _, wrong := range []string{"-20", "0,125"} {
+		field.Input("40")
+		field.Input(wrong)
+		field.Change(wrong)
+		s.WaitFor("invalid error stays visible on blur", func() bool {
+			invalid, _ := s.Field("Another amount a month ($)").Attr("aria-invalid")
+			return invalid == "true" && strings.Contains(s.Text(), "Enter an amount of zero or more")
+		})
+	}
 	s.Press("button", "Back to your plan")
 	says(t, s, savedResult, "Pay in this order")
-	fill(s, "Another amount ($)", "75")
+	fill(s, "Another amount a month ($)", "75")
 	says(t, s, "With $75 extra a month")
-	s.Field("Another amount ($)").Input("")
+	s.Field("Another amount a month ($)").Input("")
 	says(t, s, "Without anything extra you are done in")
-	s.WaitFor("an empty field", func() bool { return s.Field("Another amount ($)").Value() == "" })
+	s.WaitFor("an empty field", func() bool { return s.Field("Another amount a month ($)").Value() == "" })
 }
 
 func TestSomebodyElseChangedIt(t *testing.T) {
@@ -254,6 +269,9 @@ func TestEmpty(t *testing.T) {
 	if href, _ := s.Find("link", "Add account").Attr("href"); href != "/accounts?open=new" {
 		t.Errorf("the button goes to %q", href)
 	}
+	if s.Find("button", "Work out another debt") == nil {
+		t.Error("empty Debt page should offer 'Work out another debt'")
+	}
 }
 
 func TestViewersOnlyLook(t *testing.T) {
@@ -270,7 +288,10 @@ func TestViewersOnlyLook(t *testing.T) {
 	}
 }
 
-func TestUnifiedDesktopOpeningHeader(t *testing.T) {
+// TestTabsKeepOpeningInsideActivePanel pins that Debt places its Plan/Loans/Cards tab strip
+// directly below the classic header with each tab's opening answer and member filter inside the
+// active tabpanel, so loading and switching tabs never shifts the tab strip.
+func TestTabsKeepOpeningInsideActivePanel(t *testing.T) {
 	b := household(t)
 	b.change = func(p *debt.Page) {
 		p.Concerns = []debt.Concern{{Kind: debt.Grows, AccountID: "car", Debt: "Car loan", Minimum: usd(90_00), Interest: usd(99_90)}}
@@ -290,36 +311,42 @@ func TestUnifiedDesktopOpeningHeader(t *testing.T) {
 	}
 	s := b.app.Open(t, "/debt", "/debt", wrapped, page.Copy)
 	says(t, s, savedAnswer)
-	if len(s.QueryAll(`header[data-opening-head="true"]`)) != 1 {
-		t.Fatal("expected desktop unified header")
+	if len(s.QueryAll("header[data-opening-head]")) != 0 {
+		t.Fatal("tabbed Debt page must not use unified opening header")
 	}
-	if len(s.QueryAll("header [data-lead] [data-answer]")) != 1 || len(s.QueryAll("[data-answer]")) != 1 {
-		t.Fatal("expected exactly one answer inside the desktop header")
+	if len(s.QueryAll("header [data-lead], header [data-answer], header [data-scope]")) != 0 {
+		t.Fatal("opening and member scope must not sit above the tab strip in the header")
+	}
+	if len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-answer]`)) != 1 || len(s.QueryAll("[data-answer]")) != 1 {
+		t.Fatal("expected exactly one Plan answer inside the active tabpanel")
 	}
 	if len(s.QueryAll("header [data-actions] button")) == 0 {
 		t.Error("expected actions inside top-right header area")
 	}
-	if len(s.QueryAll("header #grows-car")) != 0 || len(s.QueryAll("[data-page] ul #grows-car")) != 1 {
-		t.Error("attention must render below the header, not inside it")
+	if len(s.QueryAll("header #grows-car")) != 0 || len(s.QueryAll(`[role="tabpanel"][data-active="true"] ul #grows-car`)) != 1 {
+		t.Error("attention must render inside the active tabpanel, not inside header")
 	}
-	if len(s.QueryAll("header [data-subrow] [data-scope] *")) != 0 {
-		t.Error("member scope should be hidden on Plan")
+	if len(s.QueryAll("select#member")) != 0 {
+		t.Error("member filter should be hidden on Plan")
 	}
 	s.Press("tab", "Loans")
 	says(t, s, "Loans headline.")
-	if len(s.QueryAll("header [data-lead] [data-answer]")) != 1 || len(s.QueryAll("[data-answer]")) != 1 {
-		t.Fatal("expected lifted Loans answer without duplicate")
+	if len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-answer]`)) != 1 || len(s.QueryAll("[data-answer]")) != 1 {
+		t.Fatal("expected Loans answer inside the active tabpanel without duplicate")
 	}
-	if len(s.QueryAll("header [data-subrow] [data-scope] *")) == 0 {
-		t.Error("expected member scope in sub-row on Loans")
+	if len(s.QueryAll(`[role="tabpanel"][data-active="true"] select#member`)) != 1 || len(s.QueryAll("select#member")) != 1 {
+		t.Error("expected exactly one member filter inside Loans tabpanel")
 	}
 	s.Press("tab", "Cards")
 	says(t, s, "Cards headline.")
-	if len(s.QueryAll("header [data-lead] [data-answer]")) != 1 || len(s.QueryAll("[data-answer]")) != 1 {
-		t.Fatal("expected lifted Cards answer without duplicate")
+	if len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-answer]`)) != 1 || len(s.QueryAll("[data-answer]")) != 1 {
+		t.Fatal("expected Cards answer inside the active tabpanel without duplicate")
 	}
-	if len(s.QueryAll("header [data-subrow] [data-scope] *")) == 0 {
-		t.Error("expected member scope in sub-row on Cards")
+	if len(s.QueryAll(`[role="tabpanel"][data-active="true"] select#member`)) != 1 || len(s.QueryAll("select#member")) != 1 {
+		t.Error("expected exactly one member filter inside Cards tabpanel")
+	}
+	if len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-scope] select#member`)) != 1 {
+		t.Error("member filter must sit inside [data-scope] so print hides it")
 	}
 
 	empty := household(t)
@@ -332,4 +359,31 @@ func TestUnifiedDesktopOpeningHeader(t *testing.T) {
 	if len(emptyScreen.QueryAll("[data-answer], header [data-lead]")) != 0 {
 		t.Error("empty Debt page must not render a stale or empty opening")
 	}
+}
+
+func TestDebtKeyboardShortcutAndKeepFocus(t *testing.T) {
+	b := household(t)
+	var at *router.Context
+	wrapped := func(ctx context.Context, rc *router.Context) h.Node {
+		at = rc
+		return page.Page(b)(ctx, rc)
+	}
+	s := b.app.Open(t, "/debt", "/debt", wrapped, page.Copy)
+	says(t, s, savedResult)
+
+	// Pressing 'n' on /debt opens Add account for an editor.
+	s.DispatchDocumentEventData("keydown", testkit.EventData{Key: design.KeyAdd})
+	s.WaitFor("n shortcut navigates to Add account", func() bool {
+		return at != nil && at.Location(rx.Untracked()).Path == "/accounts"
+	})
+
+	// After Keep this plan, focus returns to #amount instead of falling to /allocate.
+	b2 := household(t)
+	s2 := b2.open(t, "/debt?extra=300")
+	says(t, s2, triedResult)
+	s2.Press("button", "Keep this plan")
+	says(t, s2, "Plan saved")
+	s2.WaitFor("focus returns to #amount after Keep", func() bool {
+		return s2.FocusedID() == "amount"
+	})
 }

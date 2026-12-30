@@ -7,43 +7,80 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
-	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/payoff"
 )
 
-// Done reports whether nothing is left to pay for a due date: somebody marked it as paid, or at least the
-// payment saved for the debt came in for it, together or in parts. When none is saved, any payment will do.
-// One that came after the days on which On counts it was late, and still pays the due date when it came
-// before the next one. From today on it is done too when nothing is owed.
+// Done reports whether nothing is left to pay for a due date: somebody marked it as paid, or at least what
+// it asks for was given to it, together or in parts, or somebody confirmed what is owed since. When nothing is saved for the debt, any payment given
+// to it will do. Money is given once, oldest first: money arriving in the overlap zone before the next
+// due date first makes up what is still missing for the previous due date, and only the rest counts for
+// the next one. It is done too when nothing is owed, before its day and after it.
+//
+// A due date asks for the payment that is saved for the debt, or for the amount of the bill that the
+// household has for it, each as it was on that day. When the bill is higher, the smallest payment of the lender
+// leaves it open.
+//
+// It is about the payment of the debt: what a bill for something on top asks for is no part of it.
 //
 // Household.Done knows in addition what the app books by itself; everybody asks that one.
 func (p *Payments) Done(due time.Time) (bool, error) {
-	if p.settled != nil {
-		if marked, err := p.settled(due); err != nil || marked {
-			return marked, err
-		}
+	due = dateutil.CalendarDayUTC(due)
+	m, err := p.month(due)
+	if err != nil || m.settled() {
+		return err == nil, err
 	}
-	if p.known && p.owed <= 0 && !due.Before(p.today) {
+	if p.known && p.owed <= 0 {
 		return true, nil
 	}
-	paid, err := p.paidFor(due)
-	return paid > 0 && paid >= least(p.account), err
-}
-
-// paidFor adds up what came in for a due date, also late.
-func (p *Payments) paidFor(due time.Time) (int64, error) {
-	from, before, paid := p.opens(due), p.next(due), int64(0)
-	for _, m := range p.moves {
-		if m.day.Before(from) || !m.day.Before(before) {
-			continue
-		}
-		var err error
-		if paid, err = money.Add(paid, max(0, m.pay)); err != nil {
-			return 0, err
+	got, err := p.given(due)
+	if err != nil {
+		return false, err
+	}
+	for k := range m.asks {
+		if !m.asks[k].extra && !m.asks[k].marked && !p.pays(due, got.part(k), m.asks[k].amount) {
+			return false, nil
 		}
 	}
-	return paid, nil
+	return true, nil
+}
+
+// PaidFor returns how much money was given to a due date under the once-per-cent oldest-first
+// assignment, including any late payment before the next due date. It is in the currency in which the
+// household pays the debt, that of the bill it has for it, or else that of the debt.
+func (p *Payments) PaidFor(due time.Time) (money.Money, error) {
+	paid, err := p.given(due)
+	if err != nil {
+		return money.Money{}, err
+	}
+	m, err := p.month(dateutil.CalendarDayUTC(due))
+	if err != nil || len(m.asks) > 1 {
+		return money.New(paid.own, p.account.Currency), err
+	}
+	code := m.asks[0].amount.Currency
+	return money.New(paid.part(0).in(code), code), nil
+}
+
+// PaidToward is PaidFor in the currency of the debt.
+func (p *Payments) PaidToward(due time.Time) (int64, error) {
+	paid, err := p.given(due)
+	return paid.own, err
+}
+
+func (p *Payments) given(due time.Time) (monthShare, error) {
+	alloc, err := p.allocate()
+	if err != nil {
+		return monthShare{}, err
+	}
+	return alloc[dateutil.CalendarDayUTC(due)], nil
+}
+
+// part is what one due date of the month got.
+func (s monthShare) part(k int) share {
+	if k < len(s.parts) {
+		return s.parts[k]
+	}
+	return share{}
 }
 
 // next is the due date after another one.
@@ -51,72 +88,46 @@ func (p *Payments) next(due time.Time) time.Time {
 	return bills.NextDue(dayOf(p.account), due.AddDate(0, 0, 1))
 }
 
-// PaidOn returns the day on which the payments for a due date came to the one saved for the debt. It is
-// zero when they did not on the days on which On counts them, also when somebody marked it as paid.
+// PaidOn returns the day on which the money given to a due date reached the one saved for the debt,
+// counting only money inside the days on which On counts it. It is zero when it did not, also when
+// somebody marked it as paid.
 func (p *Payments) PaidOn(due time.Time) (time.Time, error) {
-	window, err := p.On(due)
+	due = dateutil.CalendarDayUTC(due)
+	alloc, err := p.allocate()
 	if err != nil {
 		return time.Time{}, err
 	}
-	moves := slices.Clone(p.moves)
-	slices.SortStableFunc(moves, func(a, b move) int { return a.day.Compare(b.day) })
-	paid := int64(0)
-	for _, m := range moves {
-		if m.pay <= 0 || m.day.Before(window.From) || m.day.After(window.To) {
-			continue
-		}
-		if paid, err = money.Add(paid, m.pay); err != nil {
-			return time.Time{}, err
-		}
-		if paid >= least(p.account) {
-			return m.day, nil
-		}
+	return alloc[due].paidOn, nil
+}
+
+// settledLater reports whether a due date of a month was settled with a payment when the next one was due by then.
+func (p *Payments) settledLater(due time.Time) (bool, error) {
+	if !slices.ContainsFunc(p.moves, func(m move) bool {
+		_, isNamed := p.names[m.id]
+		return m.pay > 0 && !isNamed
+	}) {
+		return false, nil
 	}
-	return time.Time{}, nil
-}
-
-// LaterPlan is Later, also returning the schedule without an extra payment.
-func LaterPlan(account domain.Account, stated, includes int64, first time.Time, day int) (Terms, payoff.Schedule, error) {
-	out, plan, _, err := later(account, stated, includes, first, day, true)
-	return out, plan, err
-}
-
-// LaterSummary is Later, also returning the payoff summary without allocating per-month schedule rows.
-func LaterSummary(account domain.Account, stated, includes int64, first time.Time, day int) (Terms, payoff.Summary, error) {
-	out, _, sum, err := later(account, stated, includes, first, day, false)
-	return out, sum, err
-}
-
-func later(account domain.Account, stated, includes int64, first time.Time, day int, keepRows bool) (Terms, payoff.Schedule, payoff.Summary, error) {
-	now, _, err := OfSummary(account, stated, includes, first, day)
-	if err != nil || now.Owed == 0 {
-		return now, payoff.Schedule{}, payoff.Summary{}, err
-	}
-	passed, err := Interest(now.Owed, now.APR, 1)
+	m, err := p.month(due)
 	if err != nil {
-		return Terms{}, payoff.Schedule{}, payoff.Summary{}, err
+		return false, err
 	}
-	with, err := money.Sub(stated, passed)
-	if err != nil {
-		return Terms{}, payoff.Schedule{}, payoff.Summary{}, err
+	if !slices.ContainsFunc(m.asks, func(a ask) bool { return a.marked && !a.on.IsZero() }) {
+		return false, nil
 	}
-	next, _ := Next(domain.Account{DueDayOfMonth: day}, first)
-	out, plan, sum, err := of(account, with, includes, next, day, keepRows)
-	out.Owed, out.Passed = now.Owed, passed
-	if err == nil && keepRows && len(plan.Rows) > 0 {
-		plan.Rows[0].InterestMinor += passed
-		plan.Rows[0].PrincipalMinor -= passed
-		plan.Interest, err = money.Add(plan.Interest, passed)
-	}
-	if err == nil && !keepRows && sum.Months > 0 {
-		sum.Interest, err = money.Add(sum.Interest, passed)
-	}
-	return out, plan, sum, err
+	after, err := p.month(p.next(due))
+	return err == nil && slices.ContainsFunc(m.asks, func(a ask) bool {
+		return a.settledLater(a.on, p.account.ID, after) && slices.ContainsFunc(p.moves, func(m move) bool {
+			_, isNamed := p.names[m.id]
+			return m.pay > 0 && !isNamed && m.day.Equal(a.on)
+		})
+	}), err
 }
 
-// Later returns the terms of a debt whose payment on first was made already: they begin a month later, and
-// the interest of the month between is owed on top. The arguments are those of Of.
-func Later(account domain.Account, stated, includes int64, first time.Time, day int) (Terms, error) {
-	out, _, err := LaterSummary(account, stated, includes, first, day)
-	return out, err
+// paidOnDay reports whether there is a payment of a day, or one that the app booked for a due date.
+func (p *Payments) paidOnDay(asks ask, day time.Time) bool {
+	return !day.IsZero() && slices.ContainsFunc(p.moves, func(m move) bool {
+		booked, isNamed := p.names[m.id]
+		return m.pay > 0 && (m.day.Equal(day) && !isNamed || isNamed && booked == bookedFor{asks.bill, asks.named})
+	})
 }

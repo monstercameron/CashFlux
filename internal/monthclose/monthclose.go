@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -145,37 +146,6 @@ func Build(statuses []budgeting.Status, nameOf func(domain.Budget) string, expec
 	return s
 }
 
-// PeriodUnit returns the plain-English singular noun for a budget's cadence.
-func PeriodUnit(p domain.Period) string {
-	switch p {
-	case domain.PeriodWeekly:
-		return "week"
-	case domain.PeriodBiweekly, domain.PeriodSemimonthly:
-		return "paycheck"
-	case domain.PeriodQuarterly:
-		return "quarter"
-	case domain.PeriodYearly:
-		return "year"
-	default:
-		return "month"
-	}
-}
-
-// UncoveredOverageKey returns the i18n key describing what happens to this
-// budget's next period if its overage is left uncovered (#129).
-func UncoveredOverageKey(item Item, periodEnded bool) string {
-	switch {
-	case item.Rollover && !periodEnded:
-		return "monthclose.overOutcomeRolloverLive"
-	case item.Rollover && periodEnded:
-		return "monthclose.overOutcomeRolloverEnded"
-	case !periodEnded:
-		return "monthclose.overOutcomeResetLive"
-	default:
-		return "monthclose.overOutcomeResetEnded"
-	}
-}
-
 // Over-assignment resolution kinds, in the order they should be offered.
 const (
 	// ResolveReduce trims another category's limit to make the plan fit.
@@ -207,33 +177,20 @@ func Resolutions(s Summary) []string {
 	return append(out, ResolveDefer)
 }
 
-// CarryTargets resolves the (source, target) period starts CopyBoosts should use
-// when carrying one-time top-ups forward from the period being reviewed.
-//
-// The direction matters and used to be wrong. The caller derived (last, this) —
-// carry the PREVIOUS period's top-ups into the CURRENT one — which is coherent
-// only if the flow is opened at the start of a period. It is not: the offer
-// appears in a period's final days, or on one that has already closed. Reviewing
-// August on the 31st therefore wrote July's top-ups into August, a period with
-// nothing left to spend them in; reviewing a closed August from September did
-// the same, because the anchor falls back to the window's start either way. The
-// step could not land usefully in the window it is offered (Cam, 2026-08-31).
-//
-// Carrying forward is the only direction that makes sense at a period's end, so
-// source is the reviewed period and target is the one after it. `end` from
-// PeriodRange is exclusive, so it is already a reference date inside the next
-// period — no calendar arithmetic here, which is what keeps weekly, biweekly,
-// monthly and quarterly budgets all correct through the same call.
-func CarryTargets(p domain.Period, ref time.Time, weekStart time.Weekday) (source, target time.Time) {
-	return CarryTargetsAnchored(p, ref, weekStart, time.Time{})
-}
-
-// CarryTargetsAnchored resolves the reviewed and following period on a grid
-// that includes the configured biweekly pay-cycle anchor.
-func CarryTargetsAnchored(p domain.Period, ref time.Time, weekStart time.Weekday, payAnchor time.Time) (source, target time.Time) {
-	thisStart, thisEnd := budgeting.PeriodRangeAnchored(p, ref, weekStart, payAnchor)
-	nextStart, _ := budgeting.PeriodRangeAnchored(p, thisEnd, weekStart, payAnchor)
-	return thisStart, nextStart
+// CarryTargetsAnchored is CarryTargets for a budget on a grid that includes the configured biweekly pay-cycle anchor.
+func CarryTargetsAnchored(b domain.Budget, ref time.Time, weekStart time.Weekday, payAnchor time.Time) (source, target time.Time) {
+	month := dateutil.MonthStart(ref)
+	last := budgeting.PeriodSpan{}
+	for _, span := range budgeting.EndedIn(b, month, dateutil.AddMonths(month, 1), weekStart, payAnchor) {
+		if span.End.After(last.End) {
+			last = span
+		}
+	}
+	if last.End.IsZero() {
+		return source, target
+	}
+	target, _ = budgeting.RangeOn(b, last.End, weekStart, payAnchor)
+	return last.Start, target
 }
 
 // CopyBoosts copies only explicitly recorded unfunded PeriodTopups. Covers,
@@ -244,7 +201,7 @@ func CarryTargetsAnchored(p domain.Period, ref time.Time, weekStart time.Weekday
 func CopyBoosts(budgets []domain.Budget, periodStarts func(domain.Budget) (last, this time.Time), exclude map[string]bool) map[string]int64 {
 	out := map[string]int64{}
 	for _, b := range budgets {
-		if exclude[b.ID] {
+		if exclude[b.ID] || b.TrackingOnly {
 			continue
 		}
 		lastStart, thisStart := periodStarts(b)

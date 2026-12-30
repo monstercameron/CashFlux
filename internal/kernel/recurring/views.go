@@ -39,9 +39,10 @@ const NoBudget = "none"
 // Page is everything the page shows, read at one moment. Totals are in the household's currency,
 // Base.
 type Page struct {
-	Today   time.Time
-	Base    string
-	CanEdit bool
+	Today       time.Time
+	Base        string
+	CanEdit     bool
+	CanTransfer bool
 	// Opening answers whether the money reaches, for the whole household.
 	Opening Opening
 	// Needs is what somebody should look at now, the worst first.
@@ -64,6 +65,10 @@ type Page struct {
 	// Overdue are the bills nobody has paid, one line for each: an item that is behind shows its
 	// first open due date.
 	Overdue []Due
+	// Absent is the income that was due and has not come in, one line for each due date, the earliest first, and
+	// AbsentTotal what it comes to: see dues.Book.Absent. Skip says that one did not come.
+	Absent      []Due
+	AbsentTotal kernel.Total
 	// ToPost counts the due dates that PostDue would book.
 	ToPost   int
 	Forecast Forecast
@@ -119,7 +124,8 @@ type Case string
 
 // The cases, from the worst.
 const (
-	// CaseNoCash means that there is no account to pay from, so nothing can be said.
+	// CaseNoCash means that there is no account to pay from, or that none has an exchange rate, which
+	// Missing then says. So nothing can be said.
 	CaseNoCash    Case = "no-cash"
 	CaseRunsOut   Case = "runs-out"
 	CaseUnderKeep Case = "under-keep"
@@ -147,7 +153,9 @@ type NeedKind string
 
 // The kinds of needs, from the worst.
 const (
-	AccountShort NeedKind = "account-short"
+	// AccountOverdrawn is an account that pays a bill and is already below zero today.
+	AccountOverdrawn NeedKind = "account-overdrawn"
+	AccountShort     NeedKind = "account-short"
 	// ChargingAgain is a subscription that still charges after it was cancelled.
 	ChargingAgain NeedKind = "still-charging"
 )
@@ -196,7 +204,7 @@ type Item struct {
 	Amount  money.Money
 	Cadence domain.RecurringCadence
 	// NextDue is the first due date that is not dealt with. It is in the past only when somebody has to
-	// act on it, and zero when the item was cancelled before.
+	// act on it, and zero when the item was cancelled before or has nothing more to pay (Waits).
 	NextDue time.Time
 	// Month and Year are what the item comes to in the household's currency, with the sign of
 	// Amount. Year is rounded once and Month is a twelfth of it. Both are nil without an exchange
@@ -210,12 +218,15 @@ type Item struct {
 
 	AccountID, Account   string
 	CategoryID, Category string
-	BudgetID, Budget     string
+	// Budgets are those that count the item, the one that fits it best first.
+	Budgets []Choice
 	// DebtID is the account that the item pays off.
 	DebtID, Debt string
 	Provider     string
 
 	Paused, PostsItself, PaidByBiller, SetAside bool
+	// Waits says why nothing is due although the item is in use. It counts in no total then.
+	Waits Wait
 	// Minimum is set on the minimum payment of a debt that no item pays. Its ID is the debt, and it is
 	// changed there.
 	Minimum bool
@@ -227,6 +238,22 @@ type Item struct {
 
 // InUse reports whether the item counts: it is not paused and was not cancelled.
 func (i Item) InUse() bool { return !i.Paused && i.CancelledOn.IsZero() }
+
+// counts reports whether the item is part of a total.
+func (i Item) counts() bool { return i.InUse() && i.Waits == "" }
+
+// Wait says why an item waits.
+type Wait = dues.Wait
+
+// The reasons.
+const (
+	// WaitsPaidOff is the bill of a debt on which nothing is owed.
+	WaitsPaidOff = dues.WaitsPaidOff
+	// WaitsArchived is the bill of a debt that is archived.
+	WaitsArchived = dues.WaitsArchived
+	// WaitsEnds is the bill of a debt that its other bills pay off before it is due.
+	WaitsEnds = dues.WaitsEnds
+)
 
 // DueState says what is known about a due date.
 type DueState = dues.State
@@ -246,6 +273,8 @@ const (
 	Skipped = dues.Skipped
 	// Unconfirmed has passed without a payment that the app knows of, and nobody has to act.
 	Unconfirmed = dues.Unconfirmed
+	// Nothing has nothing to pay: the debt that it pays is paid off, or is by then with what is due before.
+	Nothing = dues.Nothing
 	// Entered is a transaction that is already entered for a later day.
 	Entered = dues.Entered
 )
@@ -274,6 +303,15 @@ type Due struct {
 	// Matched is set when the payment is a transaction that was matched to the due date, which Unmatch
 	// takes apart. One that Pay booked is not: deleting the transaction makes the date due again.
 	Matched bool
+	// Movable is set when this due date is the item's next open payment and can be moved or skipped.
+	Movable bool
+}
+
+// NewPrice reports whether a payment can become the expected amount from now on: it is for an item, in the currency
+// of the item, and not what was expected anyway.
+func (d Due) NewPrice(paid money.Money) bool {
+	expected, err := d.Amount.AbsChecked()
+	return err == nil && d.ItemID != "" && paid.IsPositive() && paid.Currency == expected.Currency && paid != expected
 }
 
 // PayWay is how somebody says that a due date is paid.
@@ -360,15 +398,30 @@ type Detail struct {
 	Ahead, Past []Due
 	// Movable says on which days its next payment can be put; nil when it cannot be moved.
 	Movable *Movable
-	// Price, Stopped and Charging are what the app noticed about it.
-	Price    *PriceRise
-	Stopped  *Stopped
-	Charging *StillCharging
+	// Price, Stopped, Charging and CardOffer are what the app noticed about it.
+	Price     *PriceRise
+	Stopped   *Stopped
+	Charging  *StillCharging
+	CardOffer *CardOffer
+	// PaidMore is what was paid the last time when that was more than expected, above zero and in the currency of the
+	// item, so that it can become the expected amount. It is nil when Price already says that the item costs more.
+	PaidMore *money.Money
 	// Since is the day of the first payment known in the last four years, and Lowest the lowest of them.
 	Since  time.Time
 	Lowest *money.Money
+	// Payments is how many transactions are joined to the item by link, booking or match.
+	Payments int
 	// GoalID is the goal that saves for it.
 	GoalID, Goal string
+}
+
+// Coming are the due dates in the order in which they need somebody: the one that has passed and is still open, and
+// then the next ones.
+func (d Detail) Coming() []Due {
+	if d.Bill == nil || d.Bill.State == Open {
+		return d.Ahead
+	}
+	return append([]Due{*d.Bill}, d.Ahead...)
 }
 
 // Movable are the days on which the payment that is due on Due can be put instead, both included.
@@ -378,9 +431,13 @@ type Movable struct{ Due, From, To time.Time }
 type Choices struct {
 	// Accounts are those that one can pay from.
 	Accounts, Categories, Budgets []Choice
+	// Debts are the loans and cards that a bill can pay.
+	Debts []Choice
 	// Companies are those of the items.
 	Companies []string
 	Base      string
+
+	beside beside
 }
 
 // Choice is something to pick. Currency is empty for a category.
@@ -423,6 +480,8 @@ type Review struct {
 	Charging []StillCharging
 	// Stopped are items without a payment for at least two periods.
 	Stopped []Stopped
+	// CardOffers are bills without an account whose payments were all made with one card.
+	CardOffers []CardOffer
 }
 
 // Certainty is how sure the app is that something repeats.
@@ -460,7 +519,9 @@ type Found struct {
 	Cadence domain.RecurringCadence
 	// Day is the day of the month it usually falls on, or of the week with Monday as 1 for weekly
 	// rhythms. By is the latest it usually comes; it equals Day when it never comes late.
-	Day, By            int
+	Day, By int
+	// MonthDays are the two days of what comes twice a month, empty for the 1st and the 15th.
+	MonthDays          domain.MonthDays
 	Count              int
 	First, Last        time.Time
 	AccountID, Account string
@@ -477,7 +538,11 @@ type Seen struct {
 
 // Charge returns what Track takes to turn a finding into the item id.
 func (f Found) Charge(id string) Charge {
-	out := Charge{ID: id, Name: f.Name, Amount: f.Amount, Cadence: f.Cadence, LastSeen: f.Last, AccountID: f.AccountID}
+	out := Charge{ID: id, Name: f.Name, Amount: f.Amount, Cadence: f.Cadence, LastSeen: f.Last, AccountID: f.AccountID,
+		MonthDays: f.MonthDays}
+	if f.Cadence.Months() > 0 {
+		out.Day = f.Day
+	}
 	for _, c := range f.Charges {
 		out.TransactionIDs = append(out.TransactionIDs, c.TransactionID)
 	}
@@ -512,4 +577,11 @@ type Stopped struct {
 	Last         time.Time
 	// Missed is how many payments did not come.
 	Missed int
+}
+
+// CardOffer is a bill without an account whose payments were all made with one card.
+type CardOffer struct {
+	ItemID, Name string
+	CardID, Card string
+	Count        int
 }

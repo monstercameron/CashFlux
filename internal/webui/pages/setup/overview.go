@@ -64,7 +64,7 @@ func reading(ctx context.Context, page setup.Page, state setup.StepState) string
 	case state.Skipped:
 		return i18n.T(ctx, "web.setup.all.skipped")
 	case state.Step == setup.Currency:
-		return currencyName(page.Currency)
+		return currencyName(ctx, page.Currency)
 	}
-	return i18n.Plural(ctx, "web.setup.all."+string(state.Step), float64(state.Count), i18n.Int("count", state.Count))
+	return design.Plural(ctx, "web.setup.all."+string(state.Step), state.Count)
 }

@@ -410,8 +410,6 @@ func TestBuildBridgeSaysWhatEachAccountDid(t *testing.T) {
 func TestBuildBridgeRefusesWhatItCannotAddUp(t *testing.T) {
 	far := assetOfType("far", "Far", domain.TypeChecking, math.MaxInt64)
 	one := txn("one", "far", 12, 1, "", "")
-	foreign := one
-	foreign.Amount = money.New(1, "EUR")
 	unrated := assetOfType("unrated", "Unrated", domain.TypeChecking, 0)
 	unrated.Currency, unrated.OpeningBalance = "JPY", money.New(5, "JPY")
 	mixed := unrated
@@ -422,7 +420,6 @@ func TestBuildBridgeRefusesWhatItCannotAddUp(t *testing.T) {
 		want    error
 	}{
 		"too large":        {far, one, money.ErrOverflow},
-		"other currency":   {far, foreign, money.ErrCurrencyMismatch},
 		"no rate":          {unrated, domain.Transaction{}, currency.ErrUnknownRate},
 		"opening currency": {mixed, domain.Transaction{}, money.ErrCurrencyMismatch},
 	} {
@@ -430,5 +427,16 @@ func TestBuildBridgeRefusesWhatItCannotAddUp(t *testing.T) {
 		if !errors.Is(err, tc.want) || len(b.Legs) != 0 {
 			t.Errorf("%s: %+v, %v", name, b, err)
 		}
+	}
+}
+
+// The account counts without a transaction in another currency, as in every balance.
+func TestBuildBridgeLeavesOutAnotherCurrency(t *testing.T) {
+	account := assetOfType("a", "A", domain.TypeChecking, 100)
+	foreign := txn("euro", "a", 12, 1, "", "")
+	foreign.Amount = money.New(7, "EUR")
+	b, err := BuildBridge(Input{Accounts: []domain.Account{account}, Txns: []domain.Transaction{foreign, txn("fine", "a", 12, 30, "", "")}, Rates: rates(), Since: since, Until: until})
+	if err != nil || b.EndMinor-b.StartMinor != 30 {
+		t.Fatalf("%+v, %v", b, err)
 	}
 }

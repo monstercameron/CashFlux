@@ -25,6 +25,8 @@ type view struct {
 	flows      []workflow.Workflow
 	// runs are what really ran, newest first, also what Accounts did for the two monthly workflows.
 	runs []workflow.Run
+	// book is what a rehearsed run books bills with.
+	book BookDue
 }
 
 func readView(r kernel.Reader, now, today time.Time) (view, error) {
@@ -103,6 +105,15 @@ func troubled(run workflow.Run) bool {
 	return run.Problem != "" || slices.ContainsFunc(run.Effects, isFailed)
 }
 
+// comparableNow reports a run that only lacked an exchange rate which there is by now.
+func (v view) comparableNow(run workflow.Run) bool {
+	if run.Problem != ProblemNotCompared || len(run.ProblemArgs) != 1 {
+		return false
+	}
+	_, err := v.home.rates.Convert(money.New(0, run.ProblemArgs[0]), v.home.base)
+	return err == nil
+}
+
 // day returns the calendar day of a run where the household is.
 func (v view) day(run workflow.Run) time.Time {
 	at, dayOnly := runTime(run)
@@ -121,7 +132,7 @@ func (v view) failure(w workflow.Workflow, known names) (*Failure, error) {
 		return out, nil
 	}
 	i := slices.IndexFunc(v.runs, func(run workflow.Run) bool { return run.WorkflowID == w.ID })
-	if i < 0 {
+	if i < 0 || v.comparableNow(v.runs[i]) {
 		return nil, nil
 	}
 	run, err := v.run(v.runs[i], false)
@@ -198,8 +209,11 @@ func (v view) effect(run workflow.Run, place int, tried bool) (Effect, error) {
 		}
 	}
 	out.Names = v.names(out.Action)
-	if e.Kind == workflow.ActionApplyRules {
-		out.Count = applyRulesCount(e.Summary)
+	switch e.Kind {
+	case workflow.ActionApplyRules:
+		out.Count = countIn(e.Summary, filedSummary)
+	case workflow.ActionPostRecurring:
+		out.Count = countIn(e.Summary, bookedSummary)
 	}
 	if isMove(e.Kind) {
 		return out, v.moved(&out, run, place)
@@ -207,9 +221,8 @@ func (v view) effect(run workflow.Run, place int, tried bool) (Effect, error) {
 	return out, nil
 }
 
-// applyRulesCount extracts the updated transaction count from Apply rules summary text.
-func applyRulesCount(summary string) int {
-	const prefix = "Apply rules: "
+// countIn returns the number of payments in the summary of an action, 0 when it has none.
+func countIn(summary, prefix string) int {
 	rest, ok := strings.CutPrefix(summary, prefix)
 	if !ok {
 		return 0

@@ -14,7 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-func TestSortHitsNewestFirstMatchesStableSort(t *testing.T) {
+func TestFinishHitsSortsAsAStableSort(t *testing.T) {
 	zones := []*time.Location{
 		time.UTC,
 		time.FixedZone("UTC-6", -6*3600),
@@ -39,9 +39,15 @@ func TestSortHitsNewestFirstMatchesStableSort(t *testing.T) {
 		}
 		want := slices.Clone(in)
 		slices.SortStableFunc(want, func(x, y hit) int { return newestFirst(x.Transaction, y.Transaction) })
-		got := sortHitsNewestFirst(slices.Clone(in))
-		if !reflect.DeepEqual(got, want) {
-			t.Fatalf("trial %d: sortHitsNewestFirst differs from SortStableFunc", trial)
+		var b bucket
+		for _, h := range in {
+			b.found.add(h)
+		}
+		if err := (&filter{}).finishHits(&b); err != nil {
+			t.Fatal(err)
+		}
+		if len(b.hits) != len(want) || len(want) > 0 && !reflect.DeepEqual(b.hits, want) {
+			t.Fatalf("trial %d: the matches are not in the order of a stable sort", trial)
 		}
 	}
 }

@@ -5,12 +5,14 @@ package recurring
 import (
 	"fmt"
 	"math/rand/v2"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/csvsafe"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -297,6 +299,35 @@ func TestNeeds(t *testing.T) {
 	}
 }
 
+func TestNeedsReportsOverdrawnPayingAccountFirst(t *testing.T) {
+	// R7-14-5: Joint Checking is -$1,820 with a late gym bill ($50), while another account runs short.
+	f, api := setup(t, called("gym", "Gym", usd(-50_00), day(3, 3)))
+	second := domain.Account{
+		ID: "sav", Name: "Backup", Type: domain.TypeChecking, Class: domain.ClassAsset,
+		OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Currency: "USD", OpeningBalance: usd(10_00),
+	}
+	idleOver := domain.Account{
+		ID: "idle", Name: "Idle Overdrawn", Type: domain.TypeChecking, Class: domain.ClassAsset,
+		OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Currency: "USD", OpeningBalance: usd(-500_00),
+	}
+	kerneltest.Seed(t, f, kernel.Accounts, second, idleOver)
+	kerneltest.Seed(t, f, kernel.Transactions, spend("over", "Overdraft", day(3, 1), usd(-1_820_00)))
+	rent := called("rent", "Rent", usd(-200_00), day(3, 25))
+	rent.AccountID = "sav"
+	paycheck := called("pay", "Pay", usd(500_00), day(3, 25))
+	paycheck.AccountID = "idle"
+	kerneltest.Seed(t, f, kernel.Recurring, rent, paycheck)
+
+	got := pageOf(t, api, View{}).Needs
+	want := []Need{
+		{Kind: AccountOverdrawn, ID: "chk", Name: "Checking", Amount: kernel.Total{Amount: usd(1_820_00)}, Day: day(3, 18)},
+		{Kind: AccountShort, ID: "sav", Name: "Backup", Cause: "Rent", Amount: kernel.Total{Amount: usd(190_00)}, Day: day(3, 25)},
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("got  %+v\nwant %+v", got, want)
+	}
+}
+
 func TestItem(t *testing.T) {
 	f, api := lived(t)
 	if _, err := api.Pay(t.Context(), Payment{ID: "gym", Due: day(3, 10), Amount: usd(3140)}); err != nil {
@@ -312,8 +343,8 @@ func TestItem(t *testing.T) {
 	if len(gym.Past) != 2 || gym.Past[0].TransactionID == "" || *gym.Past[0].Paid != usd(-3140) || *gym.Past[0].Over != usd(140) || !gym.Past[0].PaidOn.Equal(day(3, 18)) || gym.Past[1].TransactionID != "gym1" || gym.Past[1].Over != nil || gym.Past[0].Matched || !gym.Past[1].Matched {
 		t.Errorf("paid: %+v", gym.Past)
 	}
-	if !gym.Since.Equal(day(2, 10)) || *gym.Lowest != usd(3000) {
-		t.Errorf("since %v, lowest %v", gym.Since, gym.Lowest)
+	if !gym.Since.Equal(day(2, 10)) || *gym.Lowest != usd(3000) || gym.Payments != 2 {
+		t.Errorf("since %v, lowest %v, payments %d", gym.Since, gym.Lowest, gym.Payments)
 	}
 	visa, err := api.Item(t.Context(), "card")
 	if err != nil || !visa.Minimum || visa.Bill == nil || !visa.Bill.Day.Equal(day(4, 5)) || visa.Bill.Way != PayTransfer || len(visa.Ahead) != 3 {
@@ -323,7 +354,7 @@ func TestItem(t *testing.T) {
 		return kernel.Create(tx, kernel.Goals, domain.Goal{ID: "save", Name: "For the tax", TargetAmount: usd(120001), CurrentAmount: usd(0), Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, Custom: map[string]any{smoothing.GoalCustomKey: "tax"}})
 	})
 	tax, err := api.Item(t.Context(), "tax")
-	if err != nil || len(tax.Ahead) != 3 || !tax.Ahead[2].Day.Equal(time.Date(2028, 12, 31, 0, 0, 0, 0, time.UTC)) || len(tax.Past) != 0 || tax.Lowest != nil || tax.GoalID != "save" || tax.Goal != "For the tax" {
+	if err != nil || len(tax.Ahead) != 3 || !tax.Ahead[2].Day.Equal(time.Date(2028, 12, 31, 0, 0, 0, 0, time.UTC)) || len(tax.Past) != 0 || tax.Payments != 0 || tax.Lowest != nil || tax.GoalID != "save" || tax.Goal != "For the tax" {
 		t.Errorf("the tax: %+v, %v", tax, err)
 	}
 	late, err := api.Item(t.Context(), "old")
@@ -336,13 +367,19 @@ func TestItem(t *testing.T) {
 	mustDo(t, f, func(tx *kernel.Tx) error {
 		return kernel.SetValue(tx, kernel.SettingValues, recurringreview.DecisionsKey, "[")
 	})
-	if _, err := api.Item(t.Context(), "gym"); err == nil {
-		t.Error("an item was shown without what was decided about it")
+	if _, err := api.Item(t.Context(), "gym"); err != nil {
+		t.Errorf("decisions that nobody can read close the item: %v", err)
 	}
 	_, api = setup(t, bill("rent", day(1, 10)))
 	rent, err := api.Item(t.Context(), "rent")
 	if err != nil || rent.Bill == nil || rent.Bill.State != Overdue || !rent.Bill.Day.Equal(day(1, 10)) || rent.Bill.Missed != 2 || !rent.Ahead[0].Day.Equal(day(4, 10)) {
 		t.Errorf("behind: %+v, %v", rent, err)
+	}
+	if coming := rent.Coming(); len(coming) != 4 || !coming[0].Day.Equal(day(1, 10)) || !coming[1].Day.Equal(day(4, 10)) {
+		t.Errorf("the payment that is late does not come first: %+v", coming)
+	}
+	if coming := gym.Coming(); len(coming) != 3 || !coming[0].Day.Equal(day(4, 10)) {
+		t.Errorf("without a late payment: %+v", coming)
 	}
 }
 
@@ -463,11 +500,11 @@ func TestChoicesAndExport(t *testing.T) {
 		t.Errorf("one can pay from %v", names)
 	}
 	ahead, err := api.Export(t.Context(), View{Search: "hyper"})
-	if want := "day,name,amount,currency\n2026-03-18,'=HYPERLINK(1),-45.50,USD\n2026-04-18,'=HYPERLINK(1),-45.50,USD\n"; err != nil || string(ahead) != want {
+	if want := csvsafe.Mark + "day,name,amount,currency\n2026-03-18,'=HYPERLINK(1),-45.50,USD\n2026-04-18,'=HYPERLINK(1),-45.50,USD\n"; err != nil || string(ahead) != want {
 		t.Errorf("%q, %v", ahead, err)
 	}
 	month, err := api.Export(t.Context(), View{From: day(5, 1), To: day(5, 31), Search: "cloud"})
-	if want := "day,name,amount,currency\n2026-05-22,Tokyo Cloud,-1200,JPY\n"; err != nil || string(month) != want {
+	if want := csvsafe.Mark + "day,name,amount,currency\n2026-05-22,Tokyo Cloud,-1200,JPY\n"; err != nil || string(month) != want {
 		t.Errorf("%q, %v", month, err)
 	}
 	if _, err := api.Export(t.Context(), View{From: day(5, 2), To: day(5, 1)}); err == nil {
@@ -590,5 +627,48 @@ func TestAMissedMinimumPaymentIsListed(t *testing.T) {
 		if page = pageOf(t, api, View{}); len(page.Overdue) != 0 || !page.Ahead[0].Dues[0].Day.Equal(day(4, c.due)) {
 			t.Errorf("%s: after it was marked %+v", name, page.Ahead)
 		}
+	}
+}
+
+// A shared budget counts a bill from anybody's account, and a person's own only theirs: Bills finds what Budgets lists.
+func TestBillsFindsTheBudgetsOfABill(t *testing.T) {
+	bens := called("gym", "Gym", usd(-3000), day(3, 25))
+	bens.AccountID, bens.CategoryID = "bens", "fun"
+	anas := called("films", "Films", usd(-1500), day(3, 26))
+	anas.AccountID, anas.CategoryID = "anas", "fun"
+	f, api := setup(t, bens, anas)
+	own := func(id, owner string) domain.Account {
+		return domain.Account{ID: id, Name: id, Currency: "USD", OwnerID: owner, Scope: domain.ScopeIndividual, Class: domain.ClassAsset, Type: domain.TypeChecking}
+	}
+	kerneltest.Seed(t, f, kernel.Accounts, own("bens", "ben"), own("anas", "ana"))
+	kerneltest.Seed(t, f, kernel.Budgets,
+		domain.Budget{ID: "all", Name: "Everybody", CategoryID: "fun", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Limit: usd(9000)},
+		domain.Budget{ID: "own", Name: "Ben", CategoryID: "fun", OwnerID: "ben", Scope: domain.ScopeIndividual, Period: domain.PeriodMonthly, Limit: usd(9000)})
+	for budget, want := range map[string][]string{"all": {"Films", "Gym"}, "own": {"Gym"}} {
+		var got []string
+		for _, group := range pageOf(t, api, View{BudgetID: budget}).Groups {
+			for _, item := range group.Items {
+				got = append(got, item.Name)
+			}
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s has %v, want %v", budget, got, want)
+		}
+	}
+	if item, err := api.Item(t.Context(), "gym"); err != nil || !slices.Equal(item.Budgets, []Choice{{ID: "own", Name: "Ben"}, {ID: "all", Name: "Everybody"}}) {
+		t.Errorf("the gym counts in %+v (%v)", item.Budgets, err)
+	}
+}
+
+func TestABillIsInACurrencyThatThereIs(t *testing.T) {
+	f, api := setup(t)
+	before := f.Store.Dump()
+	d := draft("odd")
+	d.Amount = money.New(-1500, "QQQ")
+	_, err := api.Add(t.Context(), d)
+	refused(t, err, ProblemRate)
+	if !reflect.DeepEqual(before, f.Store.Dump()) {
+		t.Error("a refused bill left something behind")
 	}
 }

@@ -5,7 +5,9 @@ package transactions
 import (
 	"context"
 	"net/url"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -33,9 +35,21 @@ func listOf(ctx context.Context, values []string) string {
 	return strings.Join(values, i18n.T(ctx, "web.transactions.sep"))
 }
 
-// ownValue formats a value of one of the household's own fields.
-func ownValue(ctx context.Context, value any) string {
-	return design.ValueText(ctx, value)
+// ownersText writes who a transaction is for, including the household when it shares ownership.
+// When midSentence is true, "the household" starts lowercase for phrases such as "For the household".
+func ownersText(ctx context.Context, names []string, household, midSentence bool) string {
+	if !household {
+		return listOf(ctx, names)
+	}
+	if len(names) == 0 {
+		key := "web.transactions.member.household"
+		if midSentence {
+			key = "web.transactions.member.household.in"
+		}
+		return i18n.T(ctx, key)
+	}
+	all := append(slices.Clone(names), i18n.T(ctx, "web.transactions.member.household.in"))
+	return design.Listed(ctx, all)
 }
 
 func plainRows(ctx context.Context, title string, rows []design.Row) h.Node {
@@ -54,7 +68,7 @@ func parts(ctx context.Context, d transactions.Details) h.Node {
 			rows[i].Title = i18n.T(ctx, "web.transactions.category.none")
 		}
 		if line.Member != "" {
-			rows[i].Facts = []design.Fact{{Text: i18n.T(ctx, "web.transactions.for", i18n.Str("name", line.Member))}}
+			rows[i].Facts = []design.Fact{{Text: i18n.T(ctx, "web.transactions.for", design.Named("name", line.Member))}}
 		}
 	}
 	return plainRows(ctx, "sec.parts", rows)
@@ -68,28 +82,40 @@ func (p *ledger) otherSide(ctx context.Context, d transactions.Details) h.Node {
 	}
 	return plainRows(ctx, "sec.other", []design.Row{{
 		ID: other.ID, Title: other.Account, Href: p.addressWith(panel{openVerb, other.ID}), Signed: true,
-		Total: &kernel.Total{Amount: amount}, Facts: []design.Fact{{Text: capital(design.DayAlone(ctx, other.Day, d.Today))}},
+		Total: &kernel.Total{Amount: amount}, Facts: []design.Fact{{Text: design.DayStarts(ctx, other.Day, d.Today)}},
 	}})
 }
 
 // belongingTo is where the records are that a transaction can belong to.
 var belongingTo = map[transactions.LinkKind]string{
 	transactions.LinkBill: "/recurring", transactions.LinkDebt: "/debt", transactions.LinkGoal: "/goals",
-	transactions.LinkEvent: "/events", transactions.LinkHolding: "/investments",
+	transactions.LinkEvent: "/events", transactions.LinkHolding: "/investments", transactions.LinkShared: "/household",
 }
 
 // belongs are the records this one is part of, each with the way there and the way out.
 func (p *ledger) belongs(ctx context.Context, d transactions.Details) h.Node {
 	rows := make([]design.Row, len(d.Belongs))
 	for i, to := range d.Belongs {
-		row := design.Row{ID: string(to.Kind) + to.RecordID, Title: to.Name, Facts: []design.Fact{{Text: i18n.T(ctx, "web.transactions.belongs."+string(to.Kind))}}}
+		title := to.Name
+		if to.Kind == transactions.LinkShared && title == "" {
+			title = i18n.T(ctx, "web.transactions.belongs.shared.unnamed")
+		}
+		row := design.Row{ID: string(to.Kind) + to.RecordID, Title: title, Facts: []design.Fact{{Text: i18n.T(ctx, "web.transactions.belongs."+string(to.Kind))}}}
 		if !to.Due.IsZero() {
+			row.ID += to.Due.Format(time.DateOnly) // it can be matched to several due dates of one bill
 			row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.transactions.belongs.due", i18n.Str("day", design.Day(ctx, to.Due, d.Today)))})
 		}
-		if page := belongingTo[to.Kind]; page != "" {
+		if page := belongingTo[to.Kind]; page != "" && to.RecordID != "" {
 			row.Href = page + "?open=" + url.QueryEscape(to.RecordID)
 		} else if to.Kind == transactions.LinkRefund {
 			row.Href = p.addressWith(panel{openVerb, to.RecordID})
+		}
+		if to.Kind == transactions.LinkRefund && to.OtherCurrency {
+			key := "web.transactions.belongs.refund.otherCurrency"
+			if to.RefundMarked {
+				key += ".marked"
+			}
+			row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, key)})
 		}
 		if to.Amount != nil {
 			row.Total = &kernel.Total{Amount: *to.Amount}

@@ -170,7 +170,10 @@ func isMarketReturnCategory(name string) bool {
 		"interest", "dividend", "dividends",
 		"ganancia de inversion", "ganancias de inversion", "ganancia de capital", "ganancias de capital",
 		"perdida de inversion", "perdidas de inversion", "perdida de capital", "perdidas de capital",
-		"intereses", "dividendo", "dividendos",
+		"ganancia bursatil", "ganancias bursatiles", "perdida bursatil", "perdidas bursatiles",
+		"plusvalia", "plusvalias", "minusvalia", "minusvalias",
+		"rendimiento", "rendimientos", "rentabilidad",
+		"interes", "intereses", "dividendo", "dividendos",
 	} {
 		if containsWordPhrase(tokens, tokenizeCategoryWords(needle)) {
 			return true

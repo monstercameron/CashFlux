@@ -28,7 +28,11 @@ type Statement struct {
 	Start, End          string
 	Balance, BalanceDay string
 	Card                bool
-	Transactions        []Transaction
+	// Investment is an account with securities. Transactions are the payments from and to its cash, and Trades
+	// is how many purchases, sales and dividends of securities there are, which are not read.
+	Investment   bool
+	Trades       int
+	Transactions []Transaction
 	// Cut says that the file ends before the end of this statement, its last one, or right after it:
 	// later transactions may be missing, and so may further accounts.
 	Cut bool
@@ -59,6 +63,9 @@ func Read(text string) ([]Statement, error) {
 	whole := 0
 	for _, s := range r.statements {
 		whole += len(s.Transactions)
+		if s.Investment && len(s.Transactions) == 0 && s.Trades == 0 {
+			continue
+		}
 		if len(s.Transactions) > 0 || s.AccountID != "" || s.Balance != "" {
 			out = append(out, *s)
 		}
@@ -84,7 +91,7 @@ type reader struct {
 // aggregates are the tags whose content belongs to them and not to what is around them.
 var aggregates = map[string]bool{
 	"LEDGERBAL": true, "AVAILBAL": true, "BANKACCTFROM": true, "CCACCTFROM": true, "BANKACCTTO": true,
-	"CCACCTTO": true, "PAYEE": true, "CURRENCY": true, "ORIGCURRENCY": true, "BAL": true,
+	"CCACCTTO": true, "INVACCTFROM": true, "PAYEE": true, "CURRENCY": true, "ORIGCURRENCY": true, "BAL": true,
 }
 
 func (r *reader) run() {
@@ -139,9 +146,13 @@ func (r *reader) statement() *Statement {
 
 func (r *reader) open(tag, value string, at int) {
 	switch {
-	case tag == "STMTRS" || tag == "CCSTMTRS":
-		r.statements = append(r.statements, &Statement{Card: tag == "CCSTMTRS"})
+	case tag == "STMTRS" || tag == "CCSTMTRS" || tag == "INVSTMTRS":
+		r.finish(at)
+		r.statements = append(r.statements, &Statement{Card: tag == "CCSTMTRS", Investment: tag == "INVSTMTRS"})
 		r.within = nil
+	case tag == "INVTRAN":
+		r.finish(at)
+		r.statement().Trades++
 	case tag == "STMTTRN":
 		r.finish(at)
 		r.current, r.start, r.within = &Transaction{}, at, nil
@@ -182,7 +193,7 @@ func (r *reader) statementValue(tag, value string) {
 		inside = r.within[len(r.within)-1]
 	}
 	switch {
-	case tag == "ACCTID" && (inside == "BANKACCTFROM" || inside == "CCACCTFROM"):
+	case tag == "ACCTID" && (inside == "BANKACCTFROM" || inside == "CCACCTFROM" || inside == "INVACCTFROM"):
 		r.account(value)
 	case tag == "CURDEF":
 		s.Currency = strings.ToUpper(value)
@@ -214,7 +225,7 @@ func (r *reader) close(tag string, end int) {
 		r.finish(end)
 		return
 	}
-	if tag == "BANKTRANLIST" || tag == "STMTRS" || tag == "CCSTMTRS" || tag == "OFX" {
+	if tag == "BANKTRANLIST" || tag == "INVTRANLIST" || tag == "STMTRS" || tag == "CCSTMTRS" || tag == "INVSTMTRS" || tag == "OFX" {
 		// The older kind may leave out the end of a transaction.
 		r.finish(end - len(tag) - 3)
 		r.within, r.ended = nil, r.ended || tag == "OFX"

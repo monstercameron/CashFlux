@@ -18,11 +18,12 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// days is a stretch of the time shown, as the address says it. Empty means all of it.
-type days struct{ from, to string }
+// days is a stretch of the time shown, as the address says it, and whose accounts it is about. Without a day it
+// means all of the time.
+type days struct{ from, to, member string }
 
 func (w *worth) askedDays(t *rx.Track) days {
-	return days{w.rc.Query(t, "from"), w.rc.Query(t, "to")}
+	return days{w.rc.Query(t, "from"), w.rc.Query(t, "to"), w.member(t)}
 }
 
 // chooseDays shows what changed between two points of the picture. Zero times show all of it again.
@@ -50,7 +51,7 @@ func (w *worth) explain(words context.Context) func(context.Context, days) (*net
 		if badFrom != nil || badTo != nil {
 			return nil, nil
 		}
-		change, err := w.area.Between(ctx, networth.Stretch{From: from, To: to, Adjustment: i18n.T(words, "web.networth.adjustment")})
+		change, err := w.area.Between(ctx, networth.Stretch{From: from, To: to, MemberID: asked.member, Adjustment: i18n.T(words, "web.networth.adjustment")})
 		var invalid *kernel.InvalidError
 		if errors.As(err, &invalid) {
 			return nil, nil
@@ -74,7 +75,7 @@ func (w *worth) change(t *rx.Track) shownChange {
 		return shownChange{Change: *part, part: true}
 	}
 	return shownChange{Change: networth.Change{
-		From: page.Window.From, To: page.Window.To, LastDay: page.Window.To, Way: page.Answer.Way, Start: page.Start, End: page.Net.Amount, Missing: page.Net.Missing, Steps: page.Steps, Movers: page.Movers,
+		From: page.Window.From, To: page.Window.To, LastDay: page.Window.To, Way: page.Answer.Way, Start: page.Start, End: page.Net.Amount, Missing: page.Missing, Steps: page.Steps, Movers: page.Movers,
 	}}
 }
 

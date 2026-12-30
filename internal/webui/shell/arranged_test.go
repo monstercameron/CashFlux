@@ -58,19 +58,20 @@ func TestTheMenuIsAsAMemberArrangedIt(t *testing.T) {
 		}
 	}
 	ok(area.Hide(t.Context(), menu.Place{Group: "understand"}, true))
+	ok(area.Hide(t.Context(), menu.Place{Group: "organize"}, true))
 	ok(area.Hide(t.Context(), menu.Place{Group: "setup"}, true))
 	ok(area.Hide(t.Context(), menu.Place{Group: "daily"}, true))
 	ok(area.Hide(t.Context(), menu.Place{Group: "plan", Entry: "debt"}, true))
 	ok(area.Favourite(t.Context(), menu.Place{Group: "plan", Entry: "goals"}, true))
 	ok(area.AddGroup(t.Context(), menu.Draft{ID: "g", Name: "Friday", Entries: []menu.DraftEntry{{ID: "budgets"}, {ID: "x", Name: "My bank", Address: "bank.example"}}}))
-	want := "plan.goals g.budgets g.x budgets goals allocate planning events"
+	want := "plan.goals g.budgets g.x budgets goals allocate plan planning events"
 	s.WaitFor("the menu as it was arranged", func() bool { return inRail(s) == want })
 	if link := s.QueryAll(`[data-nav-item="g.x"]`)[0]; !hasAttr(link, "href", "https://bank.example") || !hasAttr(link, "rel", "noopener noreferrer") || !hasAttr(link, "target", "_blank") {
 		t.Error("another site opens in place of the app")
 	}
 	// What the household left out nobody can bring back for themselves.
 	ok(look.SetPageHidden(t.Context(), "goals", true))
-	s.WaitFor("a page of the household to go", func() bool { return inRail(s) == "g.budgets g.x budgets allocate planning events" })
+	s.WaitFor("a page of the household to go", func() bool { return inRail(s) == "g.budgets g.x budgets allocate plan planning events" })
 	ok(area.Reset(t.Context()))
 	s.WaitFor("the whole menu", func() bool {
 		return strings.HasPrefix(inRail(s), "dashboard transactions") && !strings.Contains(inRail(s), "goals")
@@ -92,6 +93,33 @@ func TestTheDrawerArrangesTheMenu(t *testing.T) {
 	s.WaitFor("it to come back", func() bool { m, err := area.Menu(t.Context()); return err == nil && m.Hidden == 0 })
 	s.Press("button", "New group")
 	s.WaitFor("the form", has(s, "Links of your own"))
+	s.WaitFor("the caret in the name", focusOn(s, "Name"))
+	s.Press("button", "Cancel")
+	s.WaitFor("the list", has(s, "This is only your menu."))
+	s.WaitFor("the focus on the button of before", focusOn(s, "New group"))
+}
+
+// focusOn reports whether the keyboard is on the field or the button of this name.
+func focusOn(s *webuitest.Screen, name string) func() bool {
+	return func() bool {
+		id := s.FocusedID()
+		if id == "" {
+			return false
+		}
+		for _, el := range s.QueryAll("button, input") {
+			if got, _ := el.Attr("id"); got != id {
+				continue
+			}
+			says, _ := el.Attr("aria-label")
+			for _, label := range s.QueryAll("label") {
+				if of, _ := label.Attr("for"); of == id {
+					says += label.Text()
+				}
+			}
+			return strings.Contains(says+el.Text(), name)
+		}
+		return false
+	}
 }
 
 func TestAltShortcutsJumpAndMoveFavourites(t *testing.T) {

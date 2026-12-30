@@ -92,6 +92,9 @@ func (in *imported) brought() *purchase {
 			return nil
 		}
 		out = &purchase{Shop: l.Done.Text, Day: l.Done.Day, Total: -*l.Done.Amount, Currency: l.Done.Currency}
+		if in.Kind == Statement { // It is in the currency of the account, whatever else the file said.
+			out.Currency = l.Done.Foreign
+		}
 	}
 	return out
 }
@@ -156,7 +159,11 @@ func (l line) purchaseKey(importID string) []string {
 // partCategory is what a person chose for a part, else what the household's rules say about it.
 func (w *world) partCategory(x part, code string) string {
 	if x.CategoryID != nil {
-		return *x.CategoryID
+		id := *x.CategoryID
+		if cat, ok := w.category[id]; ok && !domain.CategoryFits(cat.Kind, false, false) {
+			return ""
+		}
+		return id
 	}
 	abs, err := money.Abs(x.Amount)
 	if err != nil {
@@ -197,12 +204,12 @@ func (w *world) divide(t domain.Transaction, p purchase) domain.Transaction {
 	switch {
 	case !ok:
 	case len(proposal.Splits) == 1:
-		t.CategoryID, t.Splits = proposal.Splits[0].CategoryID, nil
+		t.SetCategory(proposal.Splits[0].CategoryID)
 		if t.CategoryID != "" && !partChoseCategory(p, t.CategoryID) {
 			t.Reviewed = before.Reviewed && t.CategoryID == before.CategoryID
 		}
 	default:
-		t.Splits = proposal.Splits
+		t.SetSplits(proposal.Splits)
 	}
 	return t
 }

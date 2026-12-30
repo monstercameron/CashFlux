@@ -9,6 +9,7 @@ package dateutil
 
 import (
 	"fmt"
+	"strconv"
 	"time"
 )
 
@@ -38,6 +39,9 @@ func FormatDate(t time.Time) string { return t.Format(Layout) }
 
 // midnight returns t's calendar day at 00:00 UTC.
 func midnight(t time.Time) time.Time {
+	if t.Location() == time.UTC && t.Nanosecond() == 0 && t.Unix()%86400 == 0 {
+		return t.Round(0)
+	}
 	y, m, d := t.Date()
 	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 }
@@ -63,11 +67,15 @@ func DayBegins(now time.Time, days int) time.Time {
 }
 
 // RecordedDay returns the calendar day of a record that holds either a day or a moment, as the calendar
-// at now's place has it. Midnight UTC is a day, because that is how days are stored; anything else is a
-// moment, which can lie on another day here than in UTC. The zero time stays zero.
+// at now's place has it. Midnight UTC (with a zero zone offset) is a date-only day, because that is
+// how days are stored; anything else—including a local timestamp that happens to fall on 00:00:00 UTC—
+// is a moment, which can lie on another day here than in UTC. The zero time stays zero.
 func RecordedDay(at, now time.Time) time.Time {
-	if at.IsZero() || at.Equal(midnight(at.UTC())) {
-		return at.UTC()
+	if at.IsZero() {
+		return time.Time{}
+	}
+	if _, offset := at.Zone(); offset == 0 && at.Equal(midnight(at)) {
+		return midnight(at)
 	}
 	return midnight(at.In(now.Location()))
 }
@@ -76,6 +84,11 @@ func RecordedDay(at, now time.Time) time.Time {
 func MonthStart(t time.Time) time.Time {
 	y, m, _ := t.Date()
 	return time.Date(y, m, 1, 0, 0, 0, 0, time.UTC)
+}
+
+// MonthsBetween is how many months the month of to is after the one of from, and below zero when it is before.
+func MonthsBetween(from, to time.Time) int {
+	return (to.Year()-from.Year())*12 + int(to.Month()) - int(from.Month())
 }
 
 // AddMonths returns t shifted by n calendar months (n may be negative).
@@ -134,10 +147,8 @@ func InRange(t, start, end time.Time) bool {
 // DaysBetween returns the whole-day count from a to b (b − a), ignoring time of
 // day and time zones (both reduced to their calendar date).
 func DaysBetween(a, b time.Time) int {
-	ay, am, ad := a.Date()
-	by, bm, bd := b.Date()
-	a0 := time.Date(ay, am, ad, 0, 0, 0, 0, time.UTC)
-	b0 := time.Date(by, bm, bd, 0, 0, 0, 0, time.UTC)
+	a0 := midnight(a)
+	b0 := midnight(b)
 	return int(b0.Sub(a0).Hours()) / 24
 }
 
@@ -168,4 +179,13 @@ func WallClockUTC(now time.Time) time.Time {
 	y, m, d := now.Date()
 	h, min, sec := now.Clock()
 	return time.Date(y, m, d, h, min, sec, now.Nanosecond(), time.UTC)
+}
+
+// DayZoneKey returns a cache key for the calendar day and timezone (zone name and UTC offset in
+// seconds) of now. Use it in derived-cache keys for answers that call RecordedDay or otherwise
+// depend on the clock's timezone: unlike now.Location().String(), it distinguishes DST offset
+// changes under "Local" and distinct unnamed time.FixedZone offsets on the same calendar day.
+func DayZoneKey(now time.Time) string {
+	name, offset := now.Zone()
+	return CalendarDayUTC(now).Format(time.DateOnly) + "\x00" + name + "\x00" + strconv.Itoa(offset)
 }

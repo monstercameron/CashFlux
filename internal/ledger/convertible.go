@@ -11,21 +11,16 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
-// Convertible returns the accounts that count in net worth and have an exchange rate, and the
-// currencies, sorted, of those that count but have none.
-func Convertible(accounts []domain.Account, rates currency.Rates) ([]domain.Account, []string) {
+// Convertible returns the accounts that count in net worth and have an exchange rate. Which rates a figure
+// misses depends on whether there is money in the others; balancesheet.MissingThrough and its sisters say it.
+func Convertible(accounts []domain.Account, rates currency.Rates) []domain.Account {
 	kept := make([]domain.Account, 0, len(accounts))
-	missing := map[string]bool{}
 	for _, account := range accounts {
-		switch {
-		case !account.CountsInNetWorth():
-		case rates.Has(account.Currency):
+		if account.CountsInNetWorth() && rates.Has(account.Currency) {
 			kept = append(kept, account)
-		default:
-			missing[account.Currency] = true
 		}
 	}
-	return kept, slices.Sorted(maps.Keys(missing))
+	return kept
 }
 
 // ConvertibleBetween returns the transactions dated in [start, end) that have an exchange rate, and
@@ -50,7 +45,7 @@ func ConvertibleBetween(transactions []domain.Transaction, rates currency.Rates,
 		}
 		if rates.Has(transactions[i].Amount.Currency) {
 			kept = append(kept, transactions[i])
-		} else if !transactions[i].IsTransfer() && transactions[i].CountsInReports() && !transactions[i].Amount.IsZero() {
+		} else if !transactions[i].IsTransfer() && transactions[i].CountsInReports() && !transactions[i].IsBalanceCheckpoint() && !transactions[i].Amount.IsZero() {
 			if missing == nil {
 				missing = map[string]bool{}
 			}

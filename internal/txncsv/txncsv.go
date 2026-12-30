@@ -5,8 +5,6 @@
 package txncsv
 
 import (
-	"bytes"
-	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"strconv"
@@ -33,7 +31,7 @@ var columns = []string{
 	"transfer_group_id", "cashflux_export", "member_ids",
 	"splits", "cleared_at", "legacy_member_id", "source_doc_id", "attachments", "custom",
 	"reviewed", "exclude_from_reports", "balance_checkpoint_at", "note", "holding_id", "goal_id",
-	"bill_account_id", "subscription_name",
+	"bill_account_id", "subscription_name", "money_back",
 }
 
 // nameColumns follow when names are given.
@@ -43,7 +41,7 @@ var nameColumns = []string{"account_name", "category_name", "category_path", "tr
 // must not take for a formula.
 var plain = map[string]bool{
 	"date": true, "amount": true, "cleared": true, "cleared_at": true, "reviewed": true,
-	"exclude_from_reports": true, "balance_checkpoint_at": true,
+	"exclude_from_reports": true, "balance_checkpoint_at": true, "money_back": true,
 }
 
 // Names are the names a file has next to the ids of accounts and categories.
@@ -61,11 +59,7 @@ func Write(txns []domain.Transaction, names Names, units currency.Units) ([]byte
 	if named {
 		header = append(append([]string(nil), columns...), nameColumns...)
 	}
-	var out bytes.Buffer
-	w := csv.NewWriter(&out)
-	if err := w.Write(header); err != nil {
-		return nil, err
-	}
+	rows := [][]string{header}
 	for _, t := range txns {
 		row, err := rowOf(t, units)
 		if err != nil {
@@ -80,12 +74,9 @@ func Write(txns []domain.Transaction, names Names, units currency.Units) ([]byte
 				row[i] = csvsafe.Guard(row[i])
 			}
 		}
-		if err := w.Write(row); err != nil {
-			return nil, err
-		}
+		rows = append(rows, row)
 	}
-	w.Flush()
-	return out.Bytes(), w.Error()
+	return csvsafe.File(rows)
 }
 
 // rowOf returns what stands in the columns for a transaction.
@@ -104,15 +95,23 @@ func rowOf(t domain.Transaction, units currency.Units) ([]string, error) {
 		owner = owners[0]
 	}
 	return []string{
-		t.ID, dateutil.FormatDate(t.Date), t.AccountID, t.Payee, t.Desc, t.CategoryID,
+		t.ID, day(t.Date), t.AccountID, t.Payee, t.Desc, t.CategoryID,
 		units.Plain(t.Amount), t.Amount.Currency,
 		t.TransferAccountID, strconv.FormatBool(t.Cleared), written["tags"], owner, string(t.Source),
 		t.TransferGroupID, Marker, written["owners"],
 		written["splits"], moment(t.ClearedAt), t.MemberID, t.SourceDocID, written["attachments"], written["custom"],
 		strconv.FormatBool(t.Reviewed), strconv.FormatBool(t.ExcludeFromReports), moment(t.BalanceCheckpointAt),
 		t.Note, t.HoldingID, t.GoalID,
-		t.BillAccountID, t.SubscriptionName,
+		t.BillAccountID, t.SubscriptionName, strconv.FormatBool(t.MoneyBack),
 	}, nil
+}
+
+// day writes nothing for a transaction without a day: read back, 0001-01-01 is refused as mistyped.
+func day(on time.Time) string {
+	if on.IsZero() {
+		return ""
+	}
+	return dateutil.FormatDate(on)
 }
 
 func moment(at time.Time) string {

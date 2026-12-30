@@ -13,24 +13,55 @@ import (
 	"github.com/monstercameron/CashFlux/internal/rules"
 )
 
-// readFiler returns what applies the household's rules to a transaction.
-func readFiler(r kernel.Reader) (*ruleapply.Filer, error) {
-	household, err := kernelread.Rules(r)
+// rulesOf returns what applies the household's rules, reusing the accounts, categories, members,
+// payee aliases, and base currency already loaded into b instead of re-reading them.
+func (b *books) rulesOf() (*ruleapply.Filer, error) {
+	if b.filer == nil {
+		list, err := kernel.List(b.r, kernel.Rules)
+		if err != nil {
+			return nil, err
+		}
+		b.filer = ruleapply.New(ruleapply.Household{
+			Rules:      list,
+			Categories: b.categories,
+			Accounts:   b.accounts,
+			Members:    b.members,
+			Names:      b.aliases,
+			Currency:   b.rates.Base,
+		})
+	}
+	return b.filer, nil
+}
+
+// habitsOf returns where the household files its payees. It is kept until a transaction, a category or a
+// name changes.
+func (b *books) habitsOf() (*kernelread.HabitBook, error) {
+	if b.habits != nil {
+		return b.habits, nil
+	}
+	learned, err := kernel.Cached(b.r, "transactions.habits", "", habitsDeps, nil, func() (*kernelread.HabitBook, error) {
+		categories, err := kernel.List(b.r, kernel.Categories)
+		if err != nil {
+			return nil, err
+		}
+		if err := b.touchPayeeAliases(); err != nil {
+			return nil, err
+		}
+		builder := kernelread.NewHabitBuilder(categories, b.shopOf)
+		if err := kernel.EachRef(b.r, kernel.Transactions, func(t *domain.Transaction) error {
+			builder.Add(t)
+			return nil
+		}); err != nil {
+			return nil, err
+		}
+		book := builder.Build().HabitBook
+		return &book, nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	return ruleapply.New(household), nil
-}
-
-// rulesOf returns what applies the household's rules, read once.
-func (b *books) rulesOf() (*ruleapply.Filer, error) {
-	if b.filer == nil {
-		var err error
-		if b.filer, err = readFiler(b.r); err != nil {
-			return nil, err
-		}
-	}
-	return b.filer, nil
+	b.habits = learned
+	return learned, nil
 }
 
 // suggest returns the category a transaction without one would get: what a rule says, where this
@@ -49,10 +80,11 @@ func (b *books) suggest(t domain.Transaction) (*Suggestion, error) {
 	if rule != nil && rule.ID != "" {
 		return b.suggestion(rule.SetCategoryID, WhyRule, 0, ruleText(*rule), true), nil
 	}
-	if b.habits == nil {
-		b.habits = kernelread.NewHabits(b.all, b.categories, b.shop)
+	habits, err := b.habitsOf()
+	if err != nil {
+		return nil, err
 	}
-	if habit, ok := b.habits.Of(t); ok {
+	if habit, ok := habits.Named(b.shop(t), t.Amount.IsPositive() && !t.IsMoneyBack()); ok {
 		return b.suggestion(habit.CategoryID, WhyBefore, habit.Count, "", habit.Sure), nil
 	}
 	if category, err := b.smart(t); err != nil {
@@ -88,7 +120,7 @@ func ruleText(r rules.Rule) string {
 }
 
 func kindFor(t domain.Transaction) domain.CategoryKind {
-	if t.Amount.IsPositive() {
+	if t.Amount.IsPositive() && !t.IsMoneyBack() {
 		return domain.KindIncome
 	}
 	return domain.KindExpense

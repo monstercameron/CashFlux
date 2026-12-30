@@ -49,9 +49,12 @@ type Tiles struct {
 // Flow is the money that came in and went out over a period, after refunds.
 type Flow struct {
 	// Start is the first day and End the day after the last.
-	Start, End                 time.Time
-	Income, Spending, Net      kernel.Total
+	Start, End            time.Time
+	Income, Spending, Net kernel.Total
+	// IncomeCount and SpendingCount say how often money came in and was paid.
 	IncomeCount, SpendingCount int
+	// Quiet reports that nothing came in, was paid or came back.
+	Quiet bool
 	// SavedPercent is the share of income that was kept. It is meaningless unless SavedKnown, which
 	// is false without income and while an exchange rate is missing.
 	SavedPercent int64
@@ -143,13 +146,17 @@ type Slice struct {
 // Budgets are the budgets today, each measured over its own period, worst first.
 type Budgets struct {
 	Rows []BudgetRow
-	// Total is how many budgets there are, shown or not. Over, Behind, Near and Fine count those that
+	// Total is how many budgets there are, shown or not. Over, Behind, Look, Near and Fine count those that
 	// could be worked out. Over are those whose limit is spent and more, and they are listed first.
-	// Behind are those for saving that are short of what they are to get.
-	Total, Over, Behind, Near, Fine int
+	// Behind are those for saving that are short of what they are to get. Look are those that are short
+	// for open bills or heading over at this pace.
+	Total, Over, Behind, Look, Near, Fine int
 	// Unavailable names the budgets that cannot be worked out, and Missing the currencies without
 	// an exchange rate that keep them from it.
 	Unavailable, Missing []string
+	// Everyday tells that the flex method is used: the everyday amount is the only budget, with the id
+	// budgets.EverydayID and no name. Missing then also names what is left out of a row that is shown.
+	Everyday bool
 }
 
 // BudgetRow is one budget.
@@ -175,17 +182,20 @@ type Forecast struct {
 	Today, In30, In60, In90 kernel.Total
 	// Accounts is how many accounts are counted.
 	Accounts int
+	// Known is false when nothing can be said, because no account of them has an exchange rate. Then
+	// no payment is counted, and every Total names the currencies.
+	Known bool
 }
 
 // Goals is how the goals are doing, soonest first and reached ones last.
 type Goals struct {
 	Rows []GoalRow
-	// Total is how many goals there are, shown or not. Counted is how many could be worked out, and
-	// OnTrack how many of those are on track. Unknown names the goals left out of Counted (for
-	// example for lack of an exchange rate), and UnknownCurrencies lists their missing currencies.
-	Total, Counted, OnTrack int
-	Unknown                 []string
-	UnknownCurrencies       []string
+	// Total is how many goals there are, shown or not. Counted is how many are on track or behind, and
+	// OnTrack how many of those are on track. Neither counts the Paused goals, nor the ones that Unknown
+	// names, which cannot be worked out. UnknownCurrencies lists the currencies those lack.
+	Total, Counted, OnTrack, Paused int
+	Unknown                         []string
+	UnknownCurrencies               []string
 }
 
 // GoalRow is one goal.
@@ -197,9 +207,9 @@ type GoalRow struct {
 	Percent       int
 	// Month is the target day, zero without one.
 	Month time.Time
-	// OnTrack means reached, or neither past its day nor behind. A goal that lacks an exchange rate
-	// is Unknown and not on track.
-	OnTrack, Reached, Unknown bool
+	// OnTrack means reached, or neither past its day nor behind. A Paused goal is neither on track nor
+	// behind, and one that lacks an exchange rate is Unknown.
+	OnTrack, Reached, Unknown, Paused bool
 }
 
 // RecentRow is one of the latest transactions.
@@ -231,7 +241,8 @@ type TaskRow struct {
 // Worth is net worth at the end of today and how it got there.
 type Worth struct {
 	Own, Owe, Net kernel.Total
-	// NoRate names the accounts left out because their currency has no exchange rate.
+	// NoRate names the accounts left out because their currency has no exchange rate, although there is money
+	// in them now or was at one of Points.
 	NoRate []string
 	// Since is the first day of this month. Compared says whether net worth is more or less than at
 	// its start, and Difference how much. There is no comparison when the records began later.

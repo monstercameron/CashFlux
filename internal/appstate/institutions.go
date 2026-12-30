@@ -4,13 +4,20 @@ package appstate
 
 import (
 	"fmt"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/monstercameron/CashFlux/internal/accountview"
 	"github.com/monstercameron/CashFlux/internal/acctproject"
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/emergencypack"
 	"github.com/monstercameron/CashFlux/internal/ledger"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/reconcile"
 )
 
 // --- AC10: institution directory ---
@@ -83,6 +90,35 @@ func institutionAccountsKey(in domain.Institution) string {
 	return "id:" + in.ID
 }
 
+// formatEmergencyBalance formats a ledger balance in major currency units using the household's
+// currency units (e.g. "$697.70", "¥1,500", "KWD 12.345", "-$50.25"), never raw minor units.
+func formatEmergencyBalance(bal money.Money, units currency.Units) string {
+	symbol := currency.Symbol(bal.Currency)
+	if last, _ := utf8.DecodeLastRuneInString(symbol); unicode.IsLetter(last) {
+		symbol += " "
+	}
+	text, err := money.FormatAccountingChecked(bal.Amount, units.Decimals(bal.Currency), symbol)
+	if err != nil {
+		return bal.String()
+	}
+	if inside, neg := strings.CutPrefix(text, "("); neg {
+		return "-" + strings.TrimSuffix(inside, ")")
+	}
+	return text
+}
+
+// emergencyBalance returns what an account holds at the end of today, as its page shows it: without what is
+// entered for a later day, and with a minus for money owed. It is empty when that is not known.
+func (a *App) emergencyBalance(account domain.Account, transactions []domain.Transaction, units currency.Units, now time.Time) string {
+	balance, err := ledger.BalanceThrough(account, transactions, dateutil.CalendarDayUTC(now))
+	if err != nil {
+		a.logErr("emergency pack balance", err)
+		return ""
+	}
+	balance.Amount = reconcile.Stated(balance.Amount, reconcile.ConventionFor(account))
+	return formatEmergencyBalance(balance, units)
+}
+
 // BuildEmergencyPack assembles the "in case of emergency" pack (AC16) from the
 // local dataset: accounts (with balances, beneficiary/TOD notes and filed
 // documents), institutions and their support contacts, and any people-to-contact.
@@ -96,6 +132,8 @@ func (a *App) BuildEmergencyPack(ownerName, closingNote string, contacts []emerg
 	if a.ready() != nil {
 		return emergencypack.Pack{GeneratedAt: now, OwnerName: ownerName, VaultHasEntries: vaultHasEntries, Contacts: contacts, ClosingNote: closingNote}
 	}
+	units := a.Settings().TwoDecimals
+	lang, _ := a.GetSettingKV("cashflux:active-lang")
 	instByID := domain.InstitutionByID(a.Institutions())
 	txns := a.Transactions()
 	artByID := map[string]domain.Artifact{}
@@ -116,9 +154,6 @@ func (a *App) BuildEmergencyPack(ownerName, closingNote string, contacts []emerg
 		if instKey != "" {
 			instAccounts[instKey] = append(instAccounts[instKey], acc.Name)
 		}
-		bal, err := ledger.Balance(acc, txns)
-		a.logErr("emergency pack balance", err)
-
 		var docs []emergencypack.DocEntry
 		for _, d := range domain.SortDocRefsByDate(acc.DocRefs) {
 			docs = append(docs, emergencypack.DocEntry{
@@ -131,7 +166,7 @@ func (a *App) BuildEmergencyPack(ownerName, closingNote string, contacts []emerg
 			Name:            acc.Name,
 			Institution:     instName,
 			Type:            acc.Type.String(),
-			Balance:         bal.String(),
+			Balance:         a.emergencyBalance(acc, txns, units, now),
 			BeneficiaryNote: acc.BeneficiaryNote,
 			Notes:           acc.Notes,
 			Documents:       docs,
@@ -153,6 +188,7 @@ func (a *App) BuildEmergencyPack(ownerName, closingNote string, contacts []emerg
 	return emergencypack.Pack{
 		GeneratedAt:     now,
 		OwnerName:       ownerName,
+		Language:        lang,
 		VaultHasEntries: vaultHasEntries,
 		Accounts:        accEntries,
 		Institutions:    instEntries,

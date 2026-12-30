@@ -42,6 +42,8 @@ const ProblemOrder
 const ProblemPays
 const ProblemRaw
 const ProblemShown
+const ProblemTooLarge
+const RuleName
 const Some
 const ThisYear
 const Unreadable
@@ -117,6 +119,9 @@ Category, Member, PaysChoice
 Tags[]string
 Renamestring
 Reviewed, LeaveOutbool
+// MoneyBack is only there for a transaction: it came in and goes into a category for spending, so it counts
+// as money back and as income no longer.
+MoneyBackbool
 }
 type Draft struct {
 // ID comes from kernel.NewID when the form opens.

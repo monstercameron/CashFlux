@@ -166,3 +166,17 @@ func TestWording(t *testing.T) {
 	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node { return h.P(h.T(design.Wording(ctx, "kernel.notFound"))) })
 	s.WaitFor("the wording", func() bool { return strings.Contains(s.Text(), "no longer exists") })
 }
+
+// The drawer of a to-do ends in "Mark as done", and "Add" beside the field for a step was as loud.
+func TestAFieldInADrawerHasNoMainButton(t *testing.T) {
+	looks := map[bool]string{}
+	for _, beside := range []bool{false, true} {
+		s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+			return design.QuickAdd(ctx, design.QuickAddOpts{Label: kit.Lit("Add a step"), Beside: beside})
+		})
+		looks[beside], _ = s.Find("button", "Add").Attr("class")
+	}
+	if looks[true] == looks[false] {
+		t.Error("the field in a drawer has the look of the main button")
+	}
+}

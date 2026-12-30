@@ -31,7 +31,8 @@ func TestRules(t *testing.T) {
 	savePrefs(t, f, `{"weekStart":"monday","somethingNew":{"a":1}}`)
 	want := budgets.Rules{
 		Method: budgets.Simple, Sources: []budgets.Choice{{ID: "salary", Name: "Salary"}},
-		Income: budgets.Income{Kind: budgets.AllIncome, Months: 1, AtLeast: usd(0), Fixed: usd(0)},
+		Income:       budgets.Income{Kind: budgets.AllIncome, Months: 1, AtLeast: usd(0), Fixed: usd(0)},
+		SuggestedPay: kernel.Total{Amount: usd(0)},
 	}
 	if got := rules(t, api); !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v\nwant %+v", got, want)
@@ -43,7 +44,7 @@ func TestRules(t *testing.T) {
 	}{
 		{budgets.Income{Kind: budgets.Paychecks, AtLeast: usd(300001), Months: 2}, budgets.Income{Kind: budgets.Paychecks, AtLeast: usd(300001), Fixed: usd(0), Months: 2}, 0},
 		{budgets.Income{Kind: budgets.FixedIncome, Fixed: usd(123456)}, budgets.Income{Kind: budgets.FixedIncome, AtLeast: usd(300001), Fixed: usd(123456), Months: 1}, 123456},
-		{budgets.Income{Kind: budgets.IncomeFrom, CategoryIDs: []string{"salary"}, Months: 3}, budgets.Income{Kind: budgets.IncomeFrom, AtLeast: usd(300001), Fixed: usd(123456), CategoryIDs: []string{"salary"}, Months: 3}, 200000},
+		{budgets.Income{Kind: budgets.IncomeFrom, CategoryIDs: []string{"salary"}, Months: 3}, budgets.Income{Kind: budgets.IncomeFrom, AtLeast: usd(300001), Fixed: usd(123456), CategoryIDs: []string{"salary"}, Months: 3}, 300000}, // of the two months on record
 		{budgets.Income{Kind: budgets.AllIncome, Months: 2}, budgets.Income{Kind: budgets.AllIncome, AtLeast: usd(300001), Fixed: usd(123456), CategoryIDs: []string{"salary"}, Months: 2}, 300000},
 	} {
 		receipt, err := api.SetIncome(t.Context(), tt.set)
@@ -70,15 +71,16 @@ func TestRules(t *testing.T) {
 		set  budgets.Income
 		want string
 	}{
-		"no kind":              {budgets.Income{Months: 1}, budgets.ProblemIncome},
-		"no months":            {budgets.Income{Kind: budgets.AllIncome}, budgets.ProblemMonths},
-		"too many months":      {budgets.Income{Kind: budgets.AllIncome, Months: 13}, budgets.ProblemMonths},
-		"no amount":            {budgets.Income{Kind: budgets.FixedIncome, Fixed: usd(0)}, budgets.ProblemAmount},
-		"another currency":     {budgets.Income{Kind: budgets.FixedIncome, Fixed: money.New(5, "EUR")}, budgets.ProblemCurrency},
-		"less than nothing":    {budgets.Income{Kind: budgets.Paychecks, Months: 1, AtLeast: usd(-1)}, budgets.ProblemAmount},
-		"no categories":        {budgets.Income{Kind: budgets.IncomeFrom, Months: 1}, budgets.ProblemCategory},
-		"a spending category":  {budgets.Income{Kind: budgets.IncomeFrom, Months: 1, CategoryIDs: []string{"food"}}, budgets.ProblemCategory},
-		"a category that left": {budgets.Income{Kind: budgets.IncomeFrom, Months: 1, CategoryIDs: []string{"gone"}}, ""},
+		"no kind":                 {budgets.Income{Months: 1}, budgets.ProblemIncome},
+		"no months":               {budgets.Income{Kind: budgets.AllIncome}, budgets.ProblemMonths},
+		"too many months":         {budgets.Income{Kind: budgets.AllIncome, Months: 13}, budgets.ProblemMonths},
+		"no amount":               {budgets.Income{Kind: budgets.FixedIncome, Fixed: usd(0)}, budgets.ProblemAmount},
+		"fixed less than nothing": {budgets.Income{Kind: budgets.FixedIncome, Fixed: usd(-5)}, budgets.ProblemAmount},
+		"another currency":        {budgets.Income{Kind: budgets.FixedIncome, Fixed: money.New(5, "EUR")}, budgets.ProblemCurrency},
+		"less than nothing":       {budgets.Income{Kind: budgets.Paychecks, Months: 1, AtLeast: usd(-1)}, budgets.ProblemAmountOrZero},
+		"no categories":           {budgets.Income{Kind: budgets.IncomeFrom, Months: 1}, budgets.ProblemIncomeCategory},
+		"a spending category":     {budgets.Income{Kind: budgets.IncomeFrom, Months: 1, CategoryIDs: []string{"food"}}, budgets.ProblemIncomeCategory},
+		"a category that left":    {budgets.Income{Kind: budgets.IncomeFrom, Months: 1, CategoryIDs: []string{"gone"}}, ""},
 	} {
 		if _, err := api.SetIncome(t.Context(), tt.set); err == nil || tt.want != "" && !slices.Equal(codes(err), []string{tt.want}) {
 			t.Errorf("%s: %v", name, err)
@@ -177,5 +179,52 @@ func TestFixedMonthlyIncomeInYen(t *testing.T) {
 	}
 	if _, err := api.SetIncome(t.Context(), budgets.Income{Kind: budgets.FixedIncome, Fixed: money.New(0, "JPY")}); err == nil || !slices.Equal(codes(err), []string{budgets.ProblemAmount}) {
 		t.Errorf("zero yen income: %v", err)
+	}
+}
+
+// Report specialist-8 L-3: active recurring paychecks entered during setup are summed to a monthly
+// SuggestedPay on Rules so Budgets can offer them as a starting income.
+func TestRulesSuggestsMonthlyIncomeFromRecurringPaychecks(t *testing.T) {
+	f, api := small(t)
+	if got := rules(t, api).SuggestedPay; !got.Amount.IsZero() || !got.Complete() {
+		t.Fatalf("empty household SuggestedPay = %v, want nothing", got)
+	}
+	kerneltest.Seed(t, f, kernel.Recurring,
+		domain.Recurring{ID: "pay", Label: "Paycheck", Amount: usd(120000), Cadence: domain.CadenceBiweekly},
+		domain.Recurring{ID: "paused", Label: "Old job", Amount: usd(50000), Cadence: domain.CadenceMonthly, Paused: true},
+		domain.Recurring{ID: "rent", Label: "Rent", Amount: usd(-90000), Cadence: domain.CadenceMonthly},
+		domain.Recurring{ID: "unrated", Label: "Zloty gig", Amount: money.New(10000, "PLN"), Cadence: domain.CadenceMonthly},
+	)
+	got := rules(t, api).SuggestedPay
+	if got.Amount != usd(260000) || !slices.Equal(got.Missing, []string{"PLN"}) {
+		t.Errorf("SuggestedPay = %v, want $2,600.00 (1200 * 26 / 12) without PLN", got)
+	}
+
+	// Cover every recurring paycheck cadence conversion to monthly.
+	cadences := []struct {
+		cadence domain.RecurringCadence
+		amt     int64
+		want    int64
+	}{
+		{domain.CadenceDaily, 1200, 36500},
+		{domain.CadenceWeekly, 1200, 5200},
+		{domain.CadenceFourWeeks, 1200, 1300},
+		{domain.CadenceSemimonthly, 50000, 100000},
+		{domain.CadenceMonthly, 50000, 50000},
+		{domain.CadenceQuarterly, 30000, 10000},
+		{domain.CadenceTwiceAYear, 60000, 10000},
+		{domain.CadenceYearly, 120000, 10000},
+	}
+	for _, tc := range cadences {
+		t.Run(string(tc.cadence), func(t *testing.T) {
+			f2, api2 := small(t)
+			kerneltest.Seed(t, f2, kernel.Recurring, domain.Recurring{
+				ID: "p", Label: "Pay", Amount: usd(tc.amt), Cadence: tc.cadence,
+			})
+			got := rules(t, api2).SuggestedPay
+			if got.Amount != usd(tc.want) {
+				t.Errorf("%s: SuggestedPay = %v, want %v", tc.cadence, got, usd(tc.want))
+			}
+		})
 	}
 }

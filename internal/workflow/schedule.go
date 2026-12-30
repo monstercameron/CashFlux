@@ -35,10 +35,44 @@ func (t Trigger) Planned(today time.Time) Trigger {
 	return t
 }
 
+// HandledKey and the id of a workflow name the value that holds its last turn: the day it was planned for, a space and
+// the day it was carried out, because turns that were missed count as one. With the id of a bill behind it, it is the
+// last due date of that bill.
+const HandledKey = "workflow-handled:"
+
+// GoneOn moves a schedule on when its turn was carried out before and somebody took it back. handled is what HandledKey
+// names, or "".
+func (t Trigger) GoneOn(handled string) (Trigger, error) {
+	day, until, _ := strings.Cut(handled, " ")
+	if handled == "" || t.NextRun.IsZero() || dateutil.FormatDate(t.NextRun) > day {
+		return t, nil
+	}
+	last, err := dateutil.ParseDate(until)
+	if err != nil {
+		return t, err
+	}
+	return t.Planned(last), nil
+}
+
 // DueOn reports whether a schedule's day has come. One that was never planned is not due.
 func (t Trigger) DueOn(today time.Time) bool {
 	return t.Kind == TriggerScheduled && !t.NextRun.IsZero() &&
 		!dateutil.CalendarDayUTC(t.NextRun).After(dateutil.DayStart(today))
+}
+
+// Begun returns a workflow that is about to be saved with the day from which the due dates of bills count for it. That is
+// the day on which it was made or switched on, that day included, whenever the app is opened next. before is what was
+// saved so far, or the zero value: one that waited for bills already goes on with the day it has.
+func Begun(w, before Workflow, today time.Time) Workflow {
+	switch waits := func(w Workflow) bool { return w.Enabled && w.Trigger.Kind == TriggerBillDue }; {
+	case !waits(w):
+		w.Trigger.Since = time.Time{}
+	case waits(before):
+		w.Trigger.Since = before.Trigger.Since
+	default:
+		w.Trigger.Since = dateutil.CalendarDayUTC(today)
+	}
+	return w
 }
 
 // PeriodPlaceholder is the part of a transfer's key that stands for the period it happens in.

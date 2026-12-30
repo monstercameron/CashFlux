@@ -16,13 +16,17 @@ import (
 )
 
 func dateStyles() []string {
-	return []string{string(prefs.DateLong), string(prefs.DateUS), string(prefs.DateEU), string(prefs.DateISO)}
+	var out []string
+	for _, style := range prefs.DateStyles() {
+		out = append(out, string(style))
+	}
+	return out
 }
 
 // ownFields returns the household's own fields for people.
 func ownFields(r kernel.Reader) ([]customfields.Def, error) {
 	defs, err := kernel.List(r, kernel.CustomFields)
-	return slices.DeleteFunc(slices.Clone(defs), func(d customfields.Def) bool { return d.EntityType != "member" }), err
+	return customfields.Of(defs, "member"), err
 }
 
 func (f *facts) personForm(personID string) (PersonForm, error) {
@@ -76,11 +80,12 @@ func (f *facts) savePerson(tx *kernel.Tx, draft PersonDraft, before *domain.Memb
 	if next.Name == "" {
 		problems.Add("name", ProblemName)
 	}
-	for _, other := range f.people {
-		if other.ID != draft.ID && next.Name != "" && strings.EqualFold(strings.TrimSpace(other.Name), next.Name) {
-			problems.Add("name", ProblemNameTaken, other.Name)
-			break
-		}
+	var was domain.Member
+	if before != nil {
+		was = *before
+	}
+	if other, taken := kernel.Twin(kernel.Members, was, next, f.people, sameName); taken { // two devices may have added the same name
+		problems.Add("name", ProblemNameTaken, other.Name)
 	}
 	switch {
 	case !memberrole.Valid(draft.Role):
@@ -99,8 +104,12 @@ func (f *facts) savePerson(tx *kernel.Tx, draft PersonDraft, before *domain.Memb
 	if err != nil {
 		return err
 	}
+	var priorCustom map[string]any
+	if before != nil {
+		priorCustom = before.Custom
+	}
 	for _, field := range fields {
-		if len(customfields.Validate([]customfields.Def{field}, draft.Custom)) > 0 {
+		if len(customfields.ValidateChanged([]customfields.Def{field}, draft.Custom, priorCustom)) > 0 {
 			problems.Add("custom."+field.Key, ProblemCustom, field.Label)
 		}
 	}

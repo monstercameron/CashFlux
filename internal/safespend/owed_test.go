@@ -37,7 +37,7 @@ func TestOwe(t *testing.T) {
 	settled := func(id string, due time.Time) (bool, error) {
 		return id == bills.RecurringBill("paid") && due.Equal(march(24)), nil
 	}
-	owed, err := Owe(accounts, recurring, settled, march(18))
+	owed, err := Owe(accounts, recurring, settled, march(18), currency.Rates{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestOwe(t *testing.T) {
 		t.Errorf("open: %q, want %q", got, want)
 	}
 	broken := errors.New("unreadable")
-	if _, err := Owe(accounts, recurring, func(string, time.Time) (bool, error) { return false, broken }, march(18)); !errors.Is(err, broken) {
+	if _, err := Owe(accounts, recurring, func(string, time.Time) (bool, error) { return false, broken }, march(18), currency.Rates{}); !errors.Is(err, broken) {
 		t.Errorf("what is paid cannot be read: %v", err)
 	}
 }
@@ -83,7 +83,7 @@ func lateInTheSample(t *testing.T, today time.Time) {
 		Rates:   currency.Rates{Base: sample.Settings.BaseCurrency, Rates: sample.Settings.FXRates},
 		Settled: bills.SettledBy(nil, sample.TxnLinks, func(string) (bool, error) { return false, nil }),
 	}
-	owed, err := Owe(h.Accounts, h.Recurring, h.Settled, h.Today)
+	owed, err := Owe(h.Accounts, h.Recurring, h.Settled, h.Today, currency.Rates{})
 	if err != nil || len(owed.Late) != count {
 		t.Fatalf("on %s: %d are late, %v", today.Format(time.DateOnly), len(owed.Late), err)
 	}
@@ -120,5 +120,45 @@ func TestThePaymentsOfDebtsThatAreBehind(t *testing.T) {
 	h.Behind = func([]domain.Account) ([]bills.Bill, error) { return nil, broken }
 	if _, err := h.Owed(); !errors.Is(err, broken) {
 		t.Error(err)
+	}
+}
+
+// R7-S8-1: Next lists unpaid cash-paid bills in the 7 days after Until(today).
+func TestNextAfterPeriod(t *testing.T) {
+	dec := func(d int) time.Time { return time.Date(2026, 12, d, 0, 0, 0, 0, time.UTC) }
+	jan := func(d int) time.Time { return time.Date(2027, 1, d, 0, 0, 0, 0, time.UTC) }
+	accounts := []domain.Account{
+		{ID: "checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD"},
+		{ID: "visa", Type: domain.TypeCreditCard, Class: domain.ClassLiability, Currency: "USD"},
+	}
+	item := func(id, acct string, due time.Time) domain.Recurring {
+		return domain.Recurring{ID: id, Label: id, AccountID: acct, Amount: money.New(-90000, "USD"), Cadence: domain.CadenceMonthly, NextDue: due}
+	}
+	h := Household{
+		Accounts: accounts,
+		Recurring: []domain.Recurring{
+			item("this-month", "checking", dec(31)),
+			item("rent", "checking", jan(1)),
+			item("paid", "checking", jan(2)),
+			item("on-card", "visa", jan(3)),
+			item("day-seven", "checking", jan(7)),
+			item("day-eight", "checking", jan(8)),
+		},
+		Settled: func(id string, due time.Time) (bool, error) {
+			return id == bills.RecurringBill("paid") && due.Equal(jan(2)), nil
+		},
+		Today: dec(27),
+	}
+	got, err := h.Next()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, b := range got {
+		ids = append(ids, b.AccountID+" "+b.DueDate.Format("2006-01-02"))
+	}
+	want := []string{"recurring:rent 2027-01-01", "recurring:day-seven 2027-01-07"}
+	if !slices.Equal(ids, want) {
+		t.Errorf("Next() = %q, want %q", ids, want)
 	}
 }

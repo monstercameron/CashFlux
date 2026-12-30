@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/sweep"
@@ -65,7 +66,7 @@ func (d SavingDraft) workflow(tx *kernel.Tx) (workflow.Workflow, error) {
 		return none, err
 	}
 	if d.GoalID != "" {
-		goal, err := kernel.Require(tx, kernel.Goals, d.GoalID)
+		goal, err := goalbook.Require(tx, d.GoalID, tx.Today())
 		if err != nil {
 			return none, err
 		}
@@ -191,10 +192,13 @@ func (s service) setMonthly(ctx context.Context, name string, enabled bool, from
 		if enabled {
 			h.checkAccounts(fromID, toID, &problems)
 		}
+		if _, sets := changes["roundUpEnabled"]; sets && enabled && h.roundsInGoals {
+			problems.Add("enabled", ProblemRoundUpTwice)
+		}
 		if err := problems.Err(); err != nil {
 			return err
 		}
-		raw, _, err := kernel.Value(tx, kernel.SettingValues, prefs.StorageKey)
+		raw, _, err := kernel.Stored(tx, kernel.SettingValues, prefs.StorageKey)
 		if err != nil {
 			return err
 		}

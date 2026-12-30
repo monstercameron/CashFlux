@@ -103,7 +103,7 @@ func judge(status settings.SavingStatus, lacks bool) verdict {
 		return opened
 	}
 	switch status.Trouble {
-	case settings.TroubleDamaged, settings.TroubleUnusable:
+	case settings.TroubleDamaged, settings.TroubleMissing, settings.TroubleUnusable:
 		return damaged
 	case settings.TroubleNewer, settings.TroubleEarlier, settings.TroubleServer, settings.TroubleOwner:
 		return foreign

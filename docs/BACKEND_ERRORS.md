@@ -13,6 +13,7 @@ The Go source of truth is `internal/server.BackendErrorTaxonomy`.
 | `AUTH_UNAUTHENTICATED` | `Unauthenticated` | `401` | Missing, invalid, or expired auth metadata. |
 | `AUTH_PERMISSION_DENIED` | `PermissionDenied` | `403` | Authenticated caller is not allowed to perform the action. |
 | `REQUEST_INVALID` | `InvalidArgument` | `400` | Malformed JSON/RPC shape, bad ids, invalid timestamp, unsupported model/key format. |
+| `PASSWORD_TOO_LONG` | `InvalidArgument` | `400` | A new password has more than 72 bytes, the most that bcrypt looks at. |
 | `REQUEST_TOO_LARGE` | `ResourceExhausted` | `413` | HTTP body exceeds a route-specific size cap. |
 | `REQUEST_UNSUPPORTED_MEDIA` | `InvalidArgument` | `415` | Blob/content upload type is blocked. |
 | `RESOURCE_NOT_FOUND` | `NotFound` | `404` | Resource does not exist or is intentionally hidden by tenant isolation. |

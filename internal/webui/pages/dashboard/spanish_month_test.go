@@ -4,8 +4,10 @@ package dashboard
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 
@@ -46,5 +48,15 @@ func TestMonthTileMemberAndTypographicMinus(t *testing.T) {
 	rows := flowRows(enCtx, s)
 	if len(rows) != 3 || len(rows[2].Facts) != 1 || !strings.HasPrefix(rows[2].Facts[0].Text, "\u221240%") {
 		t.Errorf("flowRows kept fact = %+v, want typographic minus −40%%", rows[2].Facts)
+	}
+}
+
+// What changed the most this month opens in the report on this month, which has the same difference.
+func TestTheCategoryThatChangedMostOpensInThisMonth(t *testing.T) {
+	m := dashboard.Month{Compared: dashboard.More, Mover: "Shopping", MoverID: "shop & more", MoverUp: true, MoverChange: money.New(218350, "USD")}
+	s := sheet{Page: dashboard.Page{Today: time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC)}, member: "ana"}
+	want := "/reports?month=2026-12&open=shop+%26+more&member=ana"
+	if says := sayMover(t.Context(), s, m); !strings.Contains(fmt.Sprintf("%+v", says), want) {
+		t.Errorf("%+v does not lead to %s", says, want)
 	}
 }

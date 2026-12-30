@@ -114,9 +114,9 @@ func (l *list) evidence(ctx context.Context, page rx.Getter[documents.Page]) h.N
 			return h.IfElse(some, func(ctx context.Context) h.Node {
 				return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.documents.title"), Groups: func(t *rx.Track) []design.Group { return l.groups(ctx, page(t)) }})
 			}, func(ctx context.Context) h.Node {
-				return h.Div(h.Role("status"), h.Aria("live", "polite"), design.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.documents.none.found"), HeadingLevel: 2, Actions: []widgets.Action{{
+				return design.NothingFound(ctx, widgets.EmptyOpts{Title: kit.Msg("web.documents.none.found"), HeadingLevel: 2, Actions: []widgets.Action{{
 					ID: "clear", Label: kit.Msg("web.documents.none.clear"), Variant: kit.Secondary, OnClick: func() { l.replace(design.SearchKey, "", accountKey, "", kindKey, "") },
-				}}}))
+				}}})
 			})
 		},
 	)
@@ -155,7 +155,7 @@ func (l *list) openRow(ctx context.Context, page documents.Page, row documents.R
 		out.Href = "?" + sendKey + "=" + url.QueryEscape(row.ID)
 		out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.documents.fact.unread"), Tone: design.Watch})
 	case row.Counts.Need > 0:
-		out.Facts = append(out.Facts, design.Fact{Text: i18n.Plural(ctx, "web.documents.review.need", float64(row.Counts.Need), i18n.Int("count", row.Counts.Need)), Tone: design.Watch})
+		out.Facts = append(out.Facts, design.Fact{Text: design.Plural(ctx, "web.documents.review.need", row.Counts.Need), Tone: design.Watch})
 	case row.Asks:
 		out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.documents.fact.asks"), Tone: design.Watch})
 	default:
@@ -176,7 +176,7 @@ func (l *list) doneRow(ctx context.Context, page documents.Page, row documents.R
 		if count == 0 {
 			return ""
 		}
-		return i18n.Plural(ctx, "web.documents.fact."+key, float64(count), i18n.Int("count", count))
+		return design.Plural(ctx, "web.documents.fact."+key, count)
 	}
 	out := design.Row{ID: row.ID, Title: fileName(ctx, row.File), Href: "?" + design.OpenKey + "=" + url.QueryEscape(row.ID)}
 	brought(&out, row)

@@ -30,7 +30,7 @@ async function panelState(app) {
   });
 }
 
-test.describe("C611 · Quick Add modal is usable", { tag: "@prod" }, () => {
+test.describe("C611 · Quick Add modal is usable", () => {
   test("quick-add from the dashboard is on screen once open", async ({ app }) => {
     // The dashboard is the heaviest route, so it is where the failure was first seen.
     await openAddTransaction(app, app.getByTestId("txn-add-dialog"));

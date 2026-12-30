@@ -205,8 +205,9 @@ type Savings struct {
 	// decide nothing unnoticed: a step whose Cash is enough without them is Done, and one whose Cash is
 	// not enough is Unknown.
 	Cash kernel.Total
-	// Month is what has to be paid in an average month, by the one rule for months covered: spending
-	// and loan payments of the last three whole months, or as many as there are. Zero for all steps
+	// Month is what an average month takes out of the accounts, by the one rule for months covered:
+	// spending, loan payments, and what is paid to cards beyond what was bought with them, in the last
+	// three whole months, or as many as there are. Zero for all steps
 	// but Reserve, and while Reserve lacks it.
 	Month money.Money
 	// Tenths is how long Cash lasts in tenths of a month, rounded down so that it reaches 30 no earlier

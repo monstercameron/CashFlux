@@ -99,7 +99,7 @@ func TestBudgetDrawerPhoneUsesRows(t *testing.T) {
 	s := app.Open(t, "/budgets", "/budgets?month=2026-02&open=food", func(ctx context.Context, rc *router.Context) h.Node {
 		return build(observers.WithMocks(ctx, window), rc)
 	}, page.Copy)
-	s.WaitFor("the budget", has(s, "Where it went", "Earlier periods", "January 2026", "Usually $310"))
+	s.WaitFor("the budget", has(s, "Where it went", "Earlier periods", "January 2026", "Average $310"))
 	if n := len(s.QueryAll("[role=dialog] table")); n != 0 {
 		t.Errorf("phone drawer rendered %d tables, want 0", n)
 	}
@@ -115,13 +115,28 @@ func TestMoveMoneyTitleLeadAndSourceRows(t *testing.T) {
 	}
 }
 
+func TestMoveMoneyInvalidAmountClearsButtonAmount(t *testing.T) {
+	app, api := household(t)
+	spare(t, app)
+	s := open(t, app, api, "/budgets?month=2026-02&cover=food")
+	s.WaitFor("initial move button", has(s, "Move $38"))
+	enter(s, "Amount", "abc")
+	s.Flush()
+	if strings.Contains(s.Text(), "Move $38") {
+		t.Errorf("submit button kept old amount 'Move $38' while Amount field holds 'abc': %s", s.Text())
+	}
+}
+
 func TestClosingManyOverspentShowsTotalAndMoveAll(t *testing.T) {
 	app, api := household(t)
 	spare(t, app)
 	kerneltest.Seed(t, app.Fixture, kernel.Budgets,
 		domain.Budget{ID: "hair", Name: "Haircuts", CategoryID: "hair", OwnerID: budgets.Shared, Period: domain.PeriodMonthly, Limit: usd(4000)})
 	s := open(t, app, api, "/budgets?month=2026-02&open=close")
-	s.WaitFor("overspent head", has(s, "Overspent", "$43 over", "Move all", "left to decide"))
+	s.WaitFor("overspent head", has(s, "Overspent", "$43", "Move all", "left to decide"))
+	if strings.Contains(s.Text(), "Overspent$43 over") {
+		t.Errorf("overspent heading should show only the amount: %s", s.Text())
+	}
 	inDrawer(s, "Move all")
 	s.WaitFor("move all drawer", has(s, "Move money to overspent budgets", "2 budgets are $43 over together."))
 }

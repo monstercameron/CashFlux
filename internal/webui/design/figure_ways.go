@@ -9,7 +9,6 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/web/graphics"
 
@@ -49,7 +48,7 @@ type Way struct {
 
 // WaysOpts parameterises WaysPicture.
 type WaysOpts struct {
-	Today time.Time
+	Today rx.Getter[time.Time]
 	Ways  rx.Getter[[]Way]
 	// Under stands below the chosen way, such as a WhatIf that moves its end. Nil: nothing does.
 	Under func(ctx context.Context, id string) h.Node
@@ -90,7 +89,8 @@ func (c calendarLine) place(day time.Time) float64 {
 // nothing but its own knob.
 func (o WaysOpts) line(t *rx.Track) calendarLine {
 	const day = 24 * time.Hour
-	first := o.Today
+	today := o.Today(t)
+	first := today
 	var ahead []time.Duration
 	for _, w := range o.Ways(t) {
 		if !w.From.IsZero() && w.From.Before(first) {
@@ -101,8 +101,8 @@ func (o WaysOpts) line(t *rx.Track) calendarLine {
 			end = w.Was
 		}
 		for _, to := range []time.Time{w.Day, end} {
-			if to.After(o.Today) {
-				ahead = append(ahead, to.Sub(o.Today))
+			if to.After(today) {
+				ahead = append(ahead, to.Sub(today))
 			}
 		}
 	}
@@ -116,10 +116,10 @@ func (o WaysOpts) line(t *rx.Track) calendarLine {
 			}
 		}
 	}
-	if earliest := o.Today.Add(-span / 2); first.Before(earliest) {
+	if earliest := today.Add(-span / 2); first.Before(earliest) {
 		first = earliest
 	}
-	return calendarLine{first.Add(-span / 40), o.Today.Add(span + span/8)}
+	return calendarLine{first.Add(-span / 40), today.Add(span + span/8)}
 }
 
 // drawnWay is a way with its places from left to right, from 0 to 1.
@@ -136,11 +136,11 @@ type drawnWay struct {
 
 // laid finds the places of all ways.
 func (o WaysOpts) laid(t *rx.Track) []drawnWay {
-	line := o.line(t)
+	line, today := o.line(t), o.Today(t)
 	ways := o.Ways(t)
 	out := make([]drawnWay, len(ways))
 	for i, w := range ways {
-		d := drawnWay{Way: w, today: line.place(o.Today), flagged: !w.Day.IsZero(), from: line.place(o.Today), end: 1, was: -1}
+		d := drawnWay{Way: w, today: line.place(today), flagged: !w.Day.IsZero(), from: line.place(today), end: 1, was: -1}
 		if !w.From.IsZero() {
 			d.from = line.place(w.From)
 		}
@@ -212,13 +212,13 @@ var (
 	}}
 	wayRow = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr) fit-content(9rem); column-gap: var(--fw-space-md); align-items: baseline; box-sizing: border-box; width: 100%; margin: 0; padding: var(--fw-space-xs) var(--fw-space-xs) 0; border: none; border-radius: var(--fw-radius-sm); background: none; font: inherit; line-height: var(--fw-leading-tight); text-align: start; color: inherit"),
-			css.AttrSel(`[type="button"]`, css.Decls("cursor: pointer"), css.Media("(hover: hover)", css.Hover(css.Decls("background: var(--fw-surface-hover); --way-track-ring: inset 0 0 0 1px var(--fw-border-strong)")))),
-			css.AttrSel(`[aria-current="true"]`, css.Decls("background: var(--fw-surface-hover); --way-track-ring: inset 0 0 0 1px var(--fw-border-strong); border-end-start-radius: 0; border-end-end-radius: 0; box-shadow: inset 0.1875rem 0 0 var(--fw-chart-1)")),
+			css.AttrSel(`[type="button"]`, css.Decls("cursor: pointer"), css.Media("(hover: hover)", css.Hover(css.Decls("background: var(--fw-surface-hover); --way-end-bg: var(--fw-surface-hover); --way-track-ring: inset 0 0 0 1px var(--fw-border-strong)")))),
+			css.AttrSel(`[aria-current="true"]`, css.Decls("background: var(--fw-surface-hover); --way-end-bg: var(--fw-surface-hover); --way-track-ring: inset 0 0 0 1px var(--fw-border-strong); border-end-start-radius: 0; border-end-end-radius: 0; box-shadow: inset 0.1875rem 0 0 var(--fw-chart-1)")),
 			css.Container(wideWays, css.Decls(wayColumns+"; align-items: center; padding-block: 0")),
 			css.Container(slimList, css.Decls("grid-template-columns: minmax(0, 1fr)")), ds.FocusRing)
 	}}
 	wayUnder = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("min-width: 0; margin-block-end: var(--fw-space-sm); padding: var(--fw-space-sm); border-radius: 0 0 var(--fw-radius-sm) var(--fw-radius-sm); background: var(--fw-surface-hover); box-shadow: inset 0.1875rem 0 0 var(--fw-chart-1)"))
+		return css.Style(css.Decls("min-width: 0; margin-block-end: var(--fw-space-sm); padding: var(--fw-space-sm) var(--fw-space-xs); border-radius: 0 0 var(--fw-radius-sm) var(--fw-radius-sm); background: var(--fw-surface-hover); box-shadow: inset 0.1875rem 0 0 var(--fw-chart-1)"))
 	}}
 	wayWho = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: flex; gap: var(--fw-space-sm); align-items: center; justify-content: space-between; min-width: 0"), css.Container(wideWays, css.Decls("padding-block: var(--fw-space-xs)")))
@@ -265,7 +265,7 @@ var (
 	}}
 	wayPale = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("opacity: 0.4")) }}
 	wayEnd  = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(append(toneRules(), css.Decls("position: absolute; inset-block-start: 0; inset-inline-start: -0.4375rem; padding-inline: 0.2em; border-radius: var(--fw-radius-sm); background: color-mix(in srgb, var(--fw-surface-elev) 82%, transparent); font-size: var(--fw-text-xs); font-weight: var(--fw-weight-semibold); font-variant-numeric: tabular-nums lining-nums; line-height: 1.25; white-space: nowrap"),
+		return css.Style(append(toneRules(), css.Decls("position: absolute; inset-block-start: 0; inset-inline-start: -0.4375rem; padding-inline: 0.2em; border-radius: var(--fw-radius-sm); background: color-mix(in srgb, var(--way-end-bg, var(--fw-surface-elev)) 82%, transparent); font-size: var(--fw-text-xs); font-weight: var(--fw-weight-semibold); font-variant-numeric: tabular-nums lining-nums; line-height: 1.25; white-space: nowrap"),
 			css.AttrSel(`[data-side="before"]`, css.Decls(endBefore)), css.AttrSel(`[data-side="inside"]`, css.Decls(endInside)),
 			css.Container(slimList, css.AttrSel(`[data-slim-side="after"]`, css.Decls("inset-inline: -0.4375rem auto")),
 				css.AttrSel(`[data-slim-side="before"]`, css.Decls(endBefore)), css.AttrSel(`[data-slim-side="inside"]`, css.Decls(endInside))))...)
@@ -301,13 +301,13 @@ func (o WaysOpts) draw(ctx context.Context, s *stage) h.Node {
 				return h.Li(reasonItem.Sheet(), h.Data("way", id), o.wayOf(ctx, s, item),
 					h.If(under, func(ctx context.Context) h.Node { return h.Div(wayUnder.Sheet(), o.Under(ctx, id)) }))
 			})),
-		o.years())
+		o.years(ctx))
 }
 
 // head names the line of today.
 func (o WaysOpts) head(ctx context.Context) h.Node {
 	return h.Div(wayHead.Sheet(), wayTodayRow.Sheet(), h.Aria("hidden", "true"), h.Div(paceHeadLane.Sheet(),
-		h.Span(paceTodayText.Sheet(), css.BindProp("--today", func(t *rx.Track) string { return percent(o.line(t).place(o.Today)) }), h.T(i18n.T(ctx, "web.picture.today")))))
+		h.Span(paceTodayText.Sheet(), css.BindProp("--today", func(t *rx.Track) string { return percent(o.line(t).place(o.Today(t))) }), kit.Msg("web.picture.today").Node(ctx))))
 }
 
 // slimYears are the labels with room for letters twice as large. Each stands in the middle of its place,
@@ -330,15 +330,17 @@ func slimYears(all []dayLabel) []dayLabel {
 }
 
 // years writes the time under the ways. Over more than a year the same month stands there twice.
-func (o WaysOpts) years() h.Node {
+func (o WaysOpts) years(ctx context.Context) h.Node {
+	language := Tongue(ctx)
 	labels := func(t *rx.Track) []dayLabel {
+		language(t)
 		line := o.line(t)
 		return slices.DeleteFunc(thinned(calendar(line.first, line.last, line.place)), func(d dayLabel) bool { return d.at < 0.06 || d.at > 0.94 })
 	}
 	return h.Div(wayHead.Sheet(), wayYearRow.Sheet(), h.Aria("hidden", "true"), h.Div(wayYears.Sheet(), h.ForSlice(labels, func(d dayLabel) string { return d.text + percent(d.at) }, func(a, b dayLabel) bool { return a == b },
 		func(_ context.Context, item rx.Read[dayLabel], _ rx.Read[int]) h.Node {
 			stays := h.BindAttr("data-slim", func(t *rx.Track) string { return boolText(slices.Contains(slimYears(labels(t)), item.Get(t))) })
-			return h.Span(wayYear.Sheet(), stays, css.BindProp("--at", func(t *rx.Track) string { return percent(item.Get(t).at) }), h.T(item.Peek().text))
+			return h.Span(wayYear.Sheet(), stays, css.BindProp("--at", func(t *rx.Track) string { return percent(item.Get(t).at) }), h.Text(func(t *rx.Track) string { return item.Get(t).text }))
 		})))
 }
 
@@ -362,7 +364,7 @@ func (o WaysOpts) wayOf(ctx context.Context, s *stage, item rx.Read[drawnWay]) h
 		return h.Div(items...)
 	}
 	id := item.Peek().ID
-	return h.Button(append(items, h.Type("button"), h.BindAttr("aria-current", func(t *rx.Track) string { return boolText(item.Get(t).Chosen) }),
+	return h.Button(append(items, h.Type("button"), keepOnPaper(), h.BindAttr("aria-current", func(t *rx.Track) string { return boolText(item.Get(t).Chosen) }),
 		h.OnClick(func(h.Event) { s.choose(id) }))...)
 }
 
@@ -406,7 +408,7 @@ func wayLaneOf(ctx context.Context, s *stage, item rx.Read[drawnWay]) h.Node {
 func wayMarks(item rx.Read[drawnWay]) h.Node {
 	when := func(show func(drawnWay) bool, at func(drawnWay) float64, items ...h.Item) h.Node {
 		return h.If(func(t *rx.Track) bool { return show(item.Get(t)) }, func(context.Context) h.Node {
-			return h.Span(append(items, layerStyle.Sheet(), placedStyle.Sheet(), placed(func(t *rx.Track) float64 { return min(at(item.Get(t)), 1) }, rx.Const(0.0)))...)
+			return h.Span(append(items, layerPlace.Sheet(), placed(func(t *rx.Track) float64 { return min(at(item.Get(t)), 1) }, rx.Const(0.0)))...)
 		})
 	}
 	// late is the tone of the end: red after the day.

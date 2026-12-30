@@ -33,9 +33,16 @@ func openingBalance(account domain.Account) (money.Money, error) {
 	return bal, nil
 }
 
-// Balance returns an account's opening balance plus all of its transactions.
-// Transactions for other accounts are ignored. All amounts must be in the
-// account's currency.
+// Countable reports whether an amount can be part of the balance of account: it is in the currency of the
+// account. Every balance leaves out the others, which only a version before the checks or a damaged file can have
+// saved. The app names them on every page, see kernelread/unusable, so that one
+// wrong transaction does not hide the whole account, and is not left out in silence.
+func Countable(account domain.Account, amount money.Money) bool {
+	return amount.Currency == account.Currency
+}
+
+// Balance returns an account's opening balance plus all of its transactions that are Countable.
+// Transactions for other accounts are ignored.
 func Balance(account domain.Account, all []domain.Transaction) (money.Money, error) {
 	return BalanceThrough(account, all, time.Time{})
 }
@@ -44,29 +51,7 @@ func Balance(account domain.Account, all []domain.Transaction) (money.Money, err
 // dated on or before through (by UTC calendar day). A zero through includes all
 // transactions (#62).
 func BalanceThrough(account domain.Account, all []domain.Transaction, through time.Time) (money.Money, error) {
-	bal, err := openingBalance(account)
-	if err != nil {
-		return money.Money{}, err
-	}
-	hasCutoff := !through.IsZero()
-	var cutoff time.Time
-	if hasCutoff {
-		cutoff = dateutil.CalendarDayUTC(through)
-	}
-	for _, t := range all {
-		if t.AccountID != account.ID {
-			continue
-		}
-		if hasCutoff && dateutil.CalendarDayUTC(t.Date).After(cutoff) {
-			continue
-		}
-		next, err := bal.Add(t.Amount)
-		if err != nil {
-			return money.Money{}, fmt.Errorf("ledger: account %s: %w", account.ID, err)
-		}
-		bal = next
-	}
-	return bal, nil
+	return balance(account, all, false, through)
 }
 
 // ClearedBalance returns an account's opening balance plus only its cleared
@@ -80,6 +65,10 @@ func ClearedBalance(account domain.Account, all []domain.Transaction) (money.Mon
 // transactions dated on or before through (by UTC calendar day). A zero through
 // includes all cleared transactions (#60, #62).
 func ClearedBalanceThrough(account domain.Account, all []domain.Transaction, through time.Time) (money.Money, error) {
+	return balance(account, all, true, through)
+}
+
+func balance(account domain.Account, all []domain.Transaction, clearedOnly bool, through time.Time) (money.Money, error) {
 	bal, err := openingBalance(account)
 	if err != nil {
 		return money.Money{}, err
@@ -90,7 +79,7 @@ func ClearedBalanceThrough(account domain.Account, all []domain.Transaction, thr
 		cutoff = dateutil.CalendarDayUTC(through)
 	}
 	for _, t := range all {
-		if t.AccountID != account.ID || !t.Cleared {
+		if t.AccountID != account.ID || clearedOnly && !t.Cleared || !Countable(account, t.Amount) {
 			continue
 		}
 		if hasCutoff && dateutil.CalendarDayUTC(t.Date).After(cutoff) {
@@ -116,7 +105,7 @@ func FutureNet(account domain.Account, all []domain.Transaction, after time.Time
 	sum := zero
 	count := 0
 	for _, t := range all {
-		if t.AccountID != account.ID {
+		if t.AccountID != account.ID || !Countable(account, t.Amount) {
 			continue
 		}
 		if !dateutil.CalendarDayUTC(t.Date).After(cutoff) {
@@ -148,7 +137,7 @@ func AdjustmentToTarget(current money.Money, targetMinor int64) (money.Money, bo
 }
 
 // RunningBalances returns the cumulative balance after each of the account's
-// transactions, in the order given. Sort by date beforehand for a chronological
+// transactions, in the order given. One that is not Countable leaves it as it was. Sort by date beforehand for a chronological
 // series.
 func RunningBalances(account domain.Account, ordered []domain.Transaction) ([]money.Money, error) {
 	bal, err := openingBalance(account)
@@ -158,6 +147,10 @@ func RunningBalances(account domain.Account, ordered []domain.Transaction) ([]mo
 	var out []money.Money
 	for _, t := range ordered {
 		if t.AccountID != account.ID {
+			continue
+		}
+		if !Countable(account, t.Amount) {
+			out = append(out, bal)
 			continue
 		}
 		next, err := bal.Add(t.Amount)
@@ -171,13 +164,14 @@ func RunningBalances(account domain.Account, ordered []domain.Transaction) ([]mo
 }
 
 // PeriodTotals sums non-transfer income and expense within the half-open range
-// [start, end), converting each transaction to the base currency. Both returned
-// values are non-negative and in the base currency.
+// [start, end), converting each transaction to the base currency. Income is
+// non-negative; expense is reduced by unlinked MoneyBack entries and may be
+// negative when money back exceeds spending. Both values are in the base currency.
 func PeriodTotals(all []domain.Transaction, start, end time.Time, rates currency.Rates) (income, expense money.Money, err error) {
 	income = money.Zero(rates.Base)
 	expense = money.Zero(rates.Base)
 	for _, t := range all {
-		if t.IsTransfer() || !t.CountsInReports() || !dateutil.InRange(t.Date, start, end) {
+		if t.IsTransfer() || !t.CountsInReports() || t.IsBalanceCheckpoint() || !dateutil.InRange(t.Date, start, end) {
 			continue
 		}
 		conv, err := rates.Convert(t.Amount, rates.Base)
@@ -185,6 +179,10 @@ func PeriodTotals(all []domain.Transaction, start, end time.Time, rates currency
 			return money.Money{}, money.Money{}, err
 		}
 		switch {
+		case t.IsMoneyBack():
+			if expense, err = expense.Sub(conv); err != nil {
+				return money.Money{}, money.Money{}, err
+			}
 		case t.IsIncome():
 			if income, err = income.Add(conv); err != nil {
 				return money.Money{}, money.Money{}, err

@@ -23,7 +23,7 @@ func (p *plan) about(ctx context.Context, now rx.Getter[budgets.Why]) h.Node {
 }
 
 func (p *plan) particulars(ctx context.Context, why budgets.Why) []design.FactItem {
-	form, today := why.Form, p.kernel.Today()
+	form, today := why.Form, p.today(rx.Untracked())
 	var out []design.FactItem
 	add := func(key, value string) {
 		if value != "" {
@@ -54,7 +54,7 @@ func (p *plan) particulars(ctx context.Context, why budgets.Why) []design.FactIt
 	}
 	add("form.owner", owner)
 	if why.Line.OnlyOwner {
-		add("open.spending", i18n.T(ctx, "web.budgets.open.onlyOwner", i18n.Str("name", owner)))
+		add("open.spending", i18n.T(ctx, "web.budgets.open.onlyOwner", design.Named("name", owner)))
 	}
 	if form.CarryOver || why.Line.Method == budgets.Envelope {
 		since := i18n.T(ctx, "web.form.yes")
@@ -72,7 +72,11 @@ func (p *plan) particulars(ctx context.Context, why budgets.Why) []design.FactIt
 			add("form.targetAmount", design.AmountText(form.Target.Amount))
 		}
 		if !form.Target.Date.IsZero() {
-			add("form.targetDate", design.DayAlone(ctx, form.Target.Date, today))
+			text := design.DayStarts(ctx, form.Target.Date, today)
+			if form.Target.Date.Before(today) {
+				text = i18n.T(ctx, "web.budgets.open.targetPassed", i18n.Str("day", text))
+			}
+			add("form.targetDate", text)
 		}
 	}
 	if !form.PausedUntil.IsZero() {
@@ -82,14 +86,14 @@ func (p *plan) particulars(ctx context.Context, why budgets.Why) []design.FactIt
 		link("open.goal", why.Goal.Name, pageOf("/goals", design.OpenKey, why.Goal.ID))
 	}
 	if why.OpenTasks > 0 {
-		link("open.toDos", i18n.Plural(ctx, "web.budgets.open.tasks", float64(why.OpenTasks), i18n.Int("count", why.OpenTasks)), pageOf("/todo", "about", "budget:"+form.ID))
+		link("open.toDos", design.Plural(ctx, "web.budgets.open.tasks", why.OpenTasks), pageOf("/todo", "budget", form.ID))
 	}
 	add("form.note", form.Note)
 	return out
 }
 
 // rarer is what people do with a budget once in a while.
-func (p *plan) rarer(can buttons) []widgets.MenuEntry {
+func (p *plan) rarer(ctx context.Context, can buttons) []widgets.MenuEntry {
 	var out []widgets.MenuEntry
 	add := func(when bool, id string, do func(context.Context) (kernel.Receipt, error), done string, then func(kernel.Receipt)) {
 		if when && can.edit {
@@ -105,6 +109,26 @@ func (p *plan) rarer(can buttons) []widgets.MenuEntry {
 	add(can.carried, "forget", func(ctx context.Context) (kernel.Receipt, error) { return p.area.StartCarryOver(ctx, can.id, day) }, "forgot", nil)
 	add(can.repeats, "stop", func(ctx context.Context) (kernel.Receipt, error) { return p.area.StopStandingCover(ctx, can.id) }, "stopped", nil)
 	out = append(out, widgets.MenuEntry{ID: "ask", Label: kit.Msg("web.budgets.open.ask"), OnSelect: func() { p.rc.Navigate(pageOf("/assistant", "about", "budget:"+can.id)) }})
-	add(true, "remove", func(ctx context.Context) (kernel.Receipt, error) { return p.area.Remove(ctx, can.id, can.stamp) }, "removed", func(kernel.Receipt) { p.close() })
+	removed := "removedNoHistory"
+	if can.hasPastMonth {
+		removed = "removed"
+	}
+	add(true, "remove", func(ctx context.Context) (kernel.Receipt, error) { return p.area.Remove(ctx, can.id, can.stamp) }, removed, func(kernel.Receipt) { p.close() })
+	if can.hasPastMonth && can.edit {
+		out = append(out, widgets.MenuEntry{
+			ID:    "remove-history",
+			Label: kit.Msg("web.budgets.open.removeHistory"),
+			Tone:  widgets.ToneDanger,
+			OnSelect: func() {
+				p.do.Run(design.RunOpts{
+					Do: func(ctx context.Context) (kernel.Receipt, error) {
+						return p.area.RemoveWithHistory(ctx, can.id, can.stamp)
+					},
+					Done: kit.Msg("web.budgets.open.removedHistory"),
+					Then: func(kernel.Receipt) { p.close() },
+				})
+			},
+		})
+	}
 	return out
 }

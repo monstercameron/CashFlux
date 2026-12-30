@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/connection"
@@ -75,6 +76,9 @@ type Link struct {
 	Options
 	plain, cookies *http.Client
 	patience       time.Duration
+
+	mu   sync.Mutex
+	last unanswered
 }
 
 var _ connection.Backend = (*Link)(nil)

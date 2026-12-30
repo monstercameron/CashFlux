@@ -27,11 +27,13 @@ import (
 // covers is the category predicate — pass budget.TracksCategory for a plain
 // budget, or the descendant-aware predicate EvaluateRollup builds for a parent.
 // A nil covers falls back to the budget's own category.
+// It counts all the days it is given: the caller passes CountedUntil as the end.
 func ContributingCount(budget domain.Budget, all NettedLedger, start, end time.Time, covers func(string) bool) int {
 	return len(Contributing(budget, all, start, end, covers))
 }
 
 // Contributing returns the transactions ContributingCount counts, in ledger order.
+// It counts all the days it is given: the caller passes CountedUntil as the end.
 func Contributing(budget domain.Budget, all NettedLedger, start, end time.Time, covers func(string) bool) []domain.Transaction {
 	if covers == nil {
 		covers = budget.TracksCategory
@@ -45,7 +47,8 @@ func Contributing(budget domain.Budget, all NettedLedger, start, end time.Time, 
 		if !t.CountsInReports() || !matchesScope(budget, t, start, end) {
 			continue
 		}
-		if budget.TracksAnyTag(t.Tags) {
+		byTag := budget.TracksAnyTag(t.Tags)
+		if wholeByTag(budget, t) {
 			if ownsTransactionScope(budget, t) {
 				out = append(out, t)
 			}
@@ -53,7 +56,7 @@ func Contributing(budget domain.Budget, all NettedLedger, start, end time.Time, 
 		}
 		if t.HasSplits() {
 			for _, s := range t.Splits {
-				if covers(s.CategoryID) && ownsSplitScope(budget, t, s) {
+				if (byTag || covers(s.CategoryID)) && ownsSplitScope(budget, t, s) {
 					out = append(out, t)
 					break // one trip, however many lines it was broken into
 				}

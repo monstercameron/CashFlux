@@ -4,8 +4,11 @@ package design
 
 import "github.com/monstercameron/GoWebFrameWerks/i18n"
 
-// copyPictures is the wording of the showpieces.
+// copyPictures is the wording of the showpieces. The two of ch take the place of what Widgets says of a
+// chart, which is wrong for one series or one value: its messages have no singular.
 var copyPictures = i18n.Catalog{Messages: map[string]string{
+	"ch.auto":                  "{kind}. Values: {n}, from {min} to {max}.",
+	"ch.auto.series":           "{kind}. Series: {series}. Values in each: up to {n}, from {min} to {max}.",
 	"web.picture.stretch":      "{from} to {to}",
 	"web.picture.before":       "It was {amount} at the start",
 	"web.picture.choose":       "Drag across the picture, press two days, or use Shift and the arrow keys to choose a stretch of time.",

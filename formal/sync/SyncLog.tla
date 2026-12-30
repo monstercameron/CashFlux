@@ -32,7 +32,8 @@ CONSTANTS
     CheckNext,   \* the place moves on only to the next number
     CheckMark,   \* the numbers are written down before the outbox is emptied
     CheckCrossed,\* an own change that came after an unknown one of others counts as not sent yet
-    CheckTail    \* the log after a snapshot is read with the device's own changes
+    CheckTail,   \* the log after a snapshot is read with the device's own changes
+    CheckAnswer  \* an answer is saved in one step: the household, the outbox, the place and the question
 
 VARIABLES
     log,      \* every change the server ever took, as [id, by, key, base, all]
@@ -198,13 +199,19 @@ Decide(d) ==
     /\ conflict' = [conflict EXCEPT ![d] = None]
     /\ UNCHANGED <<log, gone, snap, pc, read, sent, closes, asked>>
 
+\* An answer that is saved in parts, and the app that is closed after the first one, the household.
+HalfAnswer(d) ==
+    /\ ~CheckAnswer /\ conflict[d] # None /\ pc[d] = "rest" /\ closes < MaxCloses /\ closes' = closes + 1
+    /\ has' = [has EXCEPT ![d] = conflict[d].data]
+    /\ UNCHANGED <<log, gone, snap, at, ahead, out, conflict, pc, read, sent, made, asked>>
+
 Close(d) ==
     /\ pc[d] \notin {"rest", "done"} /\ closes < MaxCloses /\ closes' = closes + 1
     /\ Go(d, "rest")
     /\ UNCHANGED <<Durable, read, sent, made, asked>>
 
 Step(d) == Look(d) \/ TakeOut(d) \/ Apply(d) \/ Catch(d) \/ Save(d) \/ Send(d) \/ Hear(d) \/ Decide(d)
-Next == Tidy \/ \E d \in Devices : Step(d) \/ Upload(d) \/ Close(d) \/ \E k \in Keys : Change(d, k)
+Next == Tidy \/ \E d \in Devices : Step(d) \/ Upload(d) \/ Close(d) \/ HalfAnswer(d) \/ \E k \in Keys : Change(d, k)
 Spec == Init /\ [][Next]_vars /\ \A d \in Devices : WF_vars(Step(d))
 
 \* A device that says it is up to date has everything up to its place, as the log says.
@@ -212,6 +219,9 @@ NothingMissing == \A d \in Devices : pc[d] = "done" => has[d] = Upto(at[d])
 
 \* A snapshot holds exactly what it says, so that a new device that starts from it misses nothing.
 SnapshotTrue == snap.data = Upto(snap.covers)
+
+\* What waits in the outbox is also what the device shows, so that what a person chooses next is what they see.
+WaitingIsHere == \A d \in Devices : Replay(has[d], out[d]) = has[d]
 
 Quiet == \A d \in Devices : pc[d] = "done" /\ at[d] = Len(log)
 AllTheSame == Quiet => \A d, e \in Devices : has[d] = has[e]

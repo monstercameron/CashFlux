@@ -67,12 +67,12 @@ func TestListsAddUp(t *testing.T) {
 	_, api := household(t)
 	for by, want := range map[reports.By]string{
 		reports.ByCategory: "Home 1000.00 87% more 100.00\n<none> 60.00 5% new 60.00\nFood 60.00 5% less 20.00\nOffice 20.00 2% new 20.00\nGifts 5.00 1% new 5.00\n",
-		reports.ByShop: "Rent 1000.00 87% new 1000.00\nMega Mart 60.00 5% new 60.00\nShoes 60.00 5% new 60.00\nLunch 20.00 2% new 20.00\nOverdraft Fee 5.00 1% new 5.00\n" +
+		reports.ByShop: "Rent 1000.00 87% new 1000.00\nMega Mart 60.00 5% new 60.00\nShoes 60.00 5% new 60.00\nLunch 20.00 2% new 20.00\nOverdraft fee 5.00 1% new 5.00\n" +
 			"Feb-rent 0.00 0% less 900.00\nFeb-food 0.00 0% less 80.00\n",
 		reports.ByMember:  "Ann 550.00 48% more 100.00\nBo 520.00 45% more 70.00\n<none> 75.00 7% less 5.00\n",
 		reports.ByTag:     "<none> 1065.00 93% more 85.00\nTrip 60.00 5% new 60.00\n<severalTags> 20.00 2% new 20.00\n",
 		reports.ByClass:   "<fixed> 1000.00 87% more 100.00\n<flex> 85.00 8% more 5.00\n<none> 60.00 5% new 60.00\n",
-		reports.ByPayment: "Rent 1000.00 87%\nShoes 60.00 5%\nMega Mart 50.00 4%\nLunch 20.00 2%\nMega Mart 10.00 1%\nOverdraft Fee 5.00 1%\n",
+		reports.ByPayment: "Rent 1000.00 87%\nShoes 60.00 5%\nMega Mart 50.00 4%\nLunch 20.00 2%\nMega Mart 10.00 1%\nOverdraft fee 5.00 1%\n",
 		"field:project":   "Garden 1060.00 93% new 1060.00\n<none> 85.00 7% less 895.00\n",
 		"field:work":      "<yes> 1000.00 87% new 1000.00\n<none> 85.00 8% less 895.00\n<no> 60.00 5% new 60.00\n",
 		"field:other":     "Home 1000.00 87% more 100.00\n<none> 60.00 5% new 60.00\nFood 60.00 5% less 20.00\nOffice 20.00 2% new 20.00\nGifts 5.00 1% new 5.00\n",
@@ -207,6 +207,20 @@ func TestFellAndSame(t *testing.T) {
 	}
 }
 
+// Naming the category that came second would be wrong, and Home names what has no category too.
+func TestWhatHasNoCategoryCanBeTheReason(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Transactions, paid("cash", on(3, 9), -150000, ""))
+	a := page(t, api, march).Answer
+	if a.Because != reports.Grew || a.Line.Kind != reports.NoValue || a.Line.Change.By != usd(156000) {
+		t.Errorf("grew: %+v", a)
+	}
+	kerneltest.Seed(t, f, kernel.Transactions, paid("feb-cash", on(2, 9), -166500, ""))
+	if a = page(t, api, march).Answer; a.Because != reports.Largest || a.Line.Kind != reports.NoValue {
+		t.Errorf("largest: %+v", a)
+	}
+}
+
 func TestTimes(t *testing.T) {
 	_, api := household(t)
 	for name, c := range map[string]struct {
@@ -286,12 +300,15 @@ func TestComparedTimes(t *testing.T) {
 		from, to time.Time
 		kind     reports.TimeKind
 	}{
-		"a whole month":    {reports.Time{Kind: reports.Month, From: on(2, 1)}, "", on(1, 1), on(1, 31), reports.Month},
-		"a month, a year":  {reports.Time{Kind: reports.Month}, reports.YearBefore, day(2025, 3, 1), day(2025, 3, 18), reports.Month},
-		"a year":           {reports.Time{Kind: reports.Year}, reports.TimeBefore, day(2025, 1, 1), day(2025, 3, 18), reports.Year},
-		"months before":    {reports.Time{Kind: reports.Days, From: on(2, 1), To: on(3, 10)}, reports.TimeBefore, day(2025, 12, 25), on(1, 31), reports.Days},
-		"days, year ago":   {reports.Time{Kind: reports.Days, From: on(2, 1), To: on(3, 10)}, "", day(2025, 2, 1), day(2025, 3, 10), reports.Days},
-		"months, year ago": {reports.Time{Kind: reports.Months, Months: 3}, "", day(2025, 1, 1), day(2025, 3, 18), reports.Days},
+		"a whole month":     {reports.Time{Kind: reports.Month, From: on(2, 1)}, "", on(1, 1), on(1, 31), reports.Month},
+		"a month, a year":   {reports.Time{Kind: reports.Month}, reports.YearBefore, day(2025, 3, 1), day(2025, 3, 18), reports.Month},
+		"a year":            {reports.Time{Kind: reports.Year}, reports.TimeBefore, day(2025, 1, 1), day(2025, 3, 18), reports.Year},
+		"months before":     {reports.Time{Kind: reports.Days, From: on(2, 1), To: on(3, 10)}, reports.TimeBefore, day(2025, 12, 25), on(1, 31), reports.Days},
+		"this month's days": {reports.Time{Kind: reports.Days, From: on(3, 1), To: on(3, 18)}, "", on(2, 1), on(2, 18), reports.Days},
+		"days of a month":   {reports.Time{Kind: reports.Days, From: on(2, 1), To: on(2, 28)}, "", on(1, 1), on(1, 31), reports.Days},
+		"three months":      {reports.Time{Kind: reports.Months, Months: 3}, reports.TimeBefore, day(2025, 10, 1), day(2025, 12, 18), reports.Days},
+		"days, year ago":    {reports.Time{Kind: reports.Days, From: on(2, 1), To: on(3, 10)}, "", day(2025, 2, 1), day(2025, 3, 10), reports.Days},
+		"months, year ago":  {reports.Time{Kind: reports.Months, Months: 3}, "", day(2025, 1, 1), day(2025, 3, 18), reports.Days},
 	} {
 		b := page(t, api, reports.View{Time: c.time, Against: c.against}).Before
 		if b == nil || !b.From.Equal(c.from) || !b.To.Equal(c.to) || b.Time.Kind != c.kind {
@@ -399,6 +416,13 @@ func TestFindings(t *testing.T) {
 	if last.Kind != reports.Deductible || *last.Amount != usd(2500) || last.Year != 2026 {
 		t.Errorf("deductible: %+v", p.Findings)
 	}
+	// Taxes are those of the household, also on a page about Ann, which says so.
+	anns := view
+	anns.MemberIDs = []string{"ann"}
+	hers := page(t, api, anns)
+	if of := hers.Findings[len(hers.Findings)-1]; last.Household || of.Kind != reports.Deductible || !of.Household || *of.Amount != *last.Amount {
+		t.Errorf("deductible for Ann: %+v", hers.Findings)
+	}
 	view.Time = reports.Time{Kind: reports.Days, From: on(3, 1), To: on(3, 2)}
 	p = page(t, api, view)
 	if !slices.ContainsFunc(p.Findings, func(f reports.Finding) bool { return f.Kind == reports.BillShare && f.Percent == 100 }) {
@@ -463,5 +487,26 @@ func TestAmountsTooLarge(t *testing.T) {
 		if !errors.Is(err, money.ErrOverflow) {
 			t.Errorf("%d: %v", i, err)
 		}
+	}
+}
+
+func TestOnlyATimeThatThereIsIsRemembered(t *testing.T) {
+	f, api := household(t)
+	before := f.Store.Dump()
+	for name, view := range map[string]reports.View{
+		"another kind of time":       {Time: reports.Time{Kind: "century"}},
+		"months without end":         {Time: reports.Time{Kind: reports.Months, Months: 1 << 40}},
+		"months below zero":          {Time: reports.Time{Kind: reports.Months, Months: -3}},
+		"compared with nobody knows": {Time: reports.Time{Kind: reports.Month}, Against: "tomorrow"},
+	} {
+		if _, err := api.Choose(t.Context(), view.Time, view.Against); !errors.Is(err, kernel.ErrInvalid) {
+			t.Errorf("choosing %s: %v", name, err)
+		}
+		if _, err := api.SaveView(t.Context(), "v", "Mine", view); !errors.Is(err, kernel.ErrInvalid) {
+			t.Errorf("saving %s: %v", name, err)
+		}
+	}
+	if !reflect.DeepEqual(before, f.Store.Dump()) {
+		t.Error("a refused time was remembered")
 	}
 }

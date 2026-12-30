@@ -6,8 +6,11 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/monstercameron/CashFlux/internal/accountkind"
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
@@ -88,6 +91,8 @@ func (b *books) answer(q asks, from heard) (answer, error) {
 		if from.afforded != nil {
 			return sayAfford(q, *from.afforded)
 		}
+	case onAffordAsk:
+		return answer{says: []Fact{{Kind: SayAffordAsk, Amount: q.askPrice}}}, nil
 	}
 	if len(q.words) > 0 || q.timed {
 		return cannot(Totals), nil
@@ -103,22 +108,43 @@ func (b *books) answer(q asks, from heard) (answer, error) {
 		return b.sayTasks()
 	case onFindings:
 		found, err := b.findings()
-		return answer{says: []Fact{{Kind: SayFindings, Count: count(found.list)}}}, err
+		out := answer{says: []Fact{{Kind: SayFindings, Count: count(found.list)}}}
+		if len(found.unchecked) > 0 {
+			out.says = append(out.says, Fact{Kind: SayUnchecked, Currencies: found.unchecked})
+		}
+		return out, err
 	}
 	return cannot(Totals), nil
 }
 
-// one returns the only record whose name is said with these words.
-func one[T any](list []T, words []string, name func(T) string) (T, bool) {
-	var found T
-	count := 0
+// those returns the records whose name is said with these words. When some have exactly these words as
+// their name, it is only them: "gas" is Gas and not Van Gas.
+func those[T any](list []T, words []string, name func(T) string) []T {
+	var exact, near []T
 	for _, value := range list {
-		if own := named(name(value)); len(own) > 0 && sameWords(own, words) {
-			found = value
-			count++
+		own := split(name(value))
+		switch {
+		case len(own) == 0:
+		case sameWords(whole(own), words):
+			exact = append(exact, value)
+		case sameWords(named(name(value)), words):
+			near = append(near, value)
 		}
 	}
-	return found, count == 1
+	if len(exact) > 0 {
+		return exact
+	}
+	return near
+}
+
+// one returns the only record whose name is said with these words.
+func one[T any](list []T, words []string, name func(T) string) (T, bool) {
+	found := those(list, words, name)
+	if len(found) != 1 {
+		var none T
+		return none, false
+	}
+	return found[0], true
 }
 
 func (b *books) sayWhatWasSpent(q asks) (answer, error) {
@@ -130,15 +156,14 @@ func (b *books) sayWhatWasSpent(q asks) (answer, error) {
 			return cannot(Detail), nil
 		}
 	}
-	days := q.days
+	asked := q.days
 	if !q.timed {
-		days = lookback.Month(b.Today)
+		asked = lookback.Month(b.Today)
 	}
-	if days.From.After(b.Today) {
+	if asked.From.After(b.Today) {
 		return cannot(Totals), nil
 	}
-	whole := days
-	days = days.Until(b.Today)
+	days := asked.Until(b.Today)
 	now, _, err := b.spentOn(category.ID, days)
 	if err != nil {
 		return answer{}, err
@@ -154,9 +179,9 @@ func (b *books) sayWhatWasSpent(q asks) (answer, error) {
 		return cannot(Detail), nil
 	}
 	out.say(Fact{Kind: SaySpent, Name: category.Name, Amount: now.Amount, Day: days.From, Until: days.To}, now)
-	earlier := before(days, whole)
+	earlier := asked.Before(b.Today)
 	was, count, err := b.spentOn(category.ID, earlier)
-	if err != nil || count == 0 || !was.Complete() || !now.Complete() {
+	if err != nil || count == 0 || !b.recorded(earlier.From) || !was.Complete() || !now.Complete() {
 		return out, err
 	}
 	way, by, err := compare(was.Amount, now.Amount)
@@ -167,18 +192,6 @@ func (b *books) sayWhatWasSpent(q asks) (answer, error) {
 	out.says = append(out.says, Fact{Kind: kind, Amount: by, Day: earlier.From, Until: earlier.To})
 	out.figure(FigureSpent, category.Name, was, OfTransactions, category.ID, earlier)
 	return out, nil
-}
-
-// before returns the days that others are compared with. A month and a year, also one that is not over
-// yet, are compared with the same days of the one before, and any other days with as many before them.
-func before(days, whole lookback.Period) lookback.Period {
-	switch whole {
-	case lookback.Month(whole.From):
-		return days.MonthsBack(1, days == whole)
-	case lookback.Year(whole.From.Year()):
-		return days.MonthsBack(12, days == whole)
-	}
-	return days.DaysBefore()
 }
 
 // compare says how an amount relates to the one before, and by how much.
@@ -203,21 +216,34 @@ func (b *books) saySpendable(q asks) (answer, error) {
 		return cannot(Totals), nil
 	}
 	if len(q.words) > 0 {
-		category, ok := one(b.categories, q.words, func(c domain.Category) string { return c.Name })
-		if !ok {
+		limits := slices.DeleteFunc(slices.Clone(b.budgets), func(budget domain.Budget) bool { return budgeting.DirectionOn(budget, b.Today).IsSaving() })
+		wanted := func(budget domain.Budget) bool { return false }
+		if budget, ok := one(limits, q.words, b.budgetName); ok {
+			wanted = func(other domain.Budget) bool { return other.ID == budget.ID }
+		}
+		if category, ok := one(b.categories, q.words, func(c domain.Category) string { return c.Name }); ok {
+			counting := budgeting.BudgetsOfSpending(category.ID, "", b.categories, limits)
+			of := func(budget domain.Budget) bool {
+				return slices.ContainsFunc(counting, func(other domain.Budget) bool { return other.ID == budget.ID })
+			}
+			if slices.ContainsFunc(limits, of) {
+				wanted = of
+			}
+		}
+		if !slices.ContainsFunc(limits, wanted) {
 			return cannot(Totals), nil
 		}
 		now, err := b.budgetsNow()
 		if err != nil {
 			return answer{}, err
 		}
-		return b.sayBudgetOf(now, func(budget domain.Budget) bool { return !budget.IsSaving() && budget.CategoryID == category.ID })
+		return b.sayBudgetOf(now, wanted)
 	}
 	spend, err := b.ToSpend(saving.View{})
 	if err != nil {
 		return answer{}, err
 	}
-	if len(spend.Accounts) == 0 {
+	if len(spend.Accounts) == 0 && len(spend.OverdrawnAccounts) == 0 {
 		return cannot(Totals), nil
 	}
 	var out answer
@@ -233,10 +259,12 @@ func (b *books) saySpendable(q asks) (answer, error) {
 	}
 	until := lookback.Period{From: b.Today, To: spend.Until}
 	out.figure(FigureCash, "", spend.Cash, OfAccounts, "", lookback.Period{})
+	out.figure(FigureOverdrawn, "", spend.Overdrawn, OfAccounts, "", lookback.Period{})
+	out.figures[1].Says.Count = len(spend.OverdrawnAccounts)
 	out.figure(FigureBills, "", spend.Bills, OfBills, "", until)
-	out.figures[1].Says.Count = len(spend.Owed.Open)
+	out.figures[2].Says.Count = len(spend.Owed.Open)
 	out.figure(FigureLate, "", spend.Late, OfBills, "", lookback.Period{})
-	out.figures[2].Says.Count = len(spend.Owed.Late)
+	out.figures[3].Says.Count = len(spend.Owed.Late)
 	out.figure(FigureAside, "", spend.Aside, OfGoals, "", lookback.Period{})
 	out.figure(FigureGoals, "", spend.Goals, OfGoals, "", until)
 	out.figure(FigurePlanned, "", spend.Planned, OfPlanning, "", lookback.Period{})
@@ -284,9 +312,13 @@ func (b *books) sayBills(q asks) (answer, error) {
 		return out, nil
 	}
 	out.say(Fact{Kind: SayBills, Count: len(open), Amount: total.Amount, Until: until}, total)
-	first := open[0]
-	amount, err := first.Amount.AbsChecked()
-	out.says = append(out.says, Fact{Kind: SayBill, Name: first.Name, Amount: amount, Day: first.Day})
+	// A payment that may still be booked has a day that has passed, so it is only named when nothing follows it.
+	next, kind := slices.IndexFunc(open, func(d dues.Due) bool { return !d.Day.Before(b.Today) }), SayBill
+	if next < 0 {
+		next, kind = 0, SayBillSince
+	}
+	amount, err := open[next].Amount.AbsChecked()
+	out.says = append(out.says, Fact{Kind: kind, Name: open[next].Name, Amount: amount, Day: open[next].Day})
 	return out, err
 }
 
@@ -324,10 +356,13 @@ func (b *books) sayGoals(q asks) (answer, error) {
 		return answer{}, err
 	}
 	var out answer
-	any := false
+	any, wanted := false, b.Goals
+	if len(q.words) > 0 {
+		wanted = those(b.Goals, q.words, func(g goalplan.Goal) string { return g.Name })
+	}
 	for _, goal := range b.Goals {
 		any = any || !goal.Archived
-		if goal.Archived || len(out.figures) == longestList || len(q.words) > 0 && !sameWords(named(goal.Name), q.words) {
+		if goal.Archived || len(out.figures) == longestList || !slices.ContainsFunc(wanted, func(w goalplan.Goal) bool { return w.ID == goal.ID }) {
 			continue
 		}
 		if !goal.Known() {
@@ -359,12 +394,16 @@ func (b *books) sayAccounts(q asks) (answer, error) {
 	}
 	if len(q.words) == 0 {
 		spend, err := b.ToSpend(saving.View{})
-		if err != nil || len(spend.Accounts) == 0 {
+		if err != nil || len(spend.Accounts) == 0 && len(spend.OverdrawnAccounts) == 0 {
 			return cannot(Totals), err
 		}
 		var out answer
 		out.say(Fact{Kind: SayCash, Amount: spend.Cash.Amount}, spend.Cash)
 		out.figure(FigureCash, "", spend.Cash, OfAccounts, "", lookback.Period{})
+		if n := len(spend.OverdrawnAccounts); n > 0 {
+			out.figure(FigureOverdrawn, "", spend.Overdrawn, OfAccounts, "", lookback.Period{})
+			out.figures[1].Says.Count = n
+		}
 		return out, nil
 	}
 	open := slices.DeleteFunc(slices.Clone(b.Accounts), func(a domain.Account) bool { return a.Archived })
@@ -379,6 +418,9 @@ func (b *books) sayAccounts(q asks) (answer, error) {
 	fact := Fact{Kind: SayAccount, Name: account.Name, Amount: balance}
 	if balance.IsNegative() {
 		fact.Kind = SayDebt
+		if _, below := accountkind.Overdrawn(account, balance); below {
+			fact.Kind = SayOverdrawn
+		}
 		if fact.Amount, err = balance.NegChecked(); err != nil {
 			return answer{}, err
 		}
@@ -414,6 +456,9 @@ func sayAfford(q asks, a Afforded) (answer, error) {
 		out.says = []Fact{{Kind: SayAfford, Amount: q.price, Than: a.Left, Day: day, Until: a.Until}}
 	case AffordLater, AffordNot:
 		out.says = []Fact{{Kind: SayNotAfford, Amount: q.price, Than: a.Short, Day: day, Until: a.Until}}
+		if a.Sooner != nil {
+			out.says = append(out.says, Fact{Kind: SayAffordSooner, Amount: q.price, Than: a.Sooner.Left, Day: a.Sooner.Month, Until: a.Until})
+		}
 		if !a.By.IsZero() {
 			out.says = append(out.says, Fact{Kind: SayAffordBy, Amount: q.price, Day: a.By})
 		}

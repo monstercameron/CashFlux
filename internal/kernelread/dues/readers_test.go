@@ -21,10 +21,15 @@ var (
 	harmless = map[string]string{
 		"accounts/form.go":        "whether an account is used",
 		"accounts/remove.go":      "deletes those of an account",
+		"accounts/service.go":     "links the bills of a debt that is archived to it",
+		"accounts/transfer.go":    "links the bill that a transfer pays to its debt",
+		"settings/assumed.go":     "the currency of an older amount, also of a cancelled bill, and writes the item back as it is stored",
+		"transactions/choices.go": "the names of bills to filter by, also cancelled ones",
 		"transactions/details.go": "the name of the bill a transaction pays",
+		"transactions/page.go":    "the name of the bill the list is filtered by",
 	}
 	// open are files that still have to switch. Take a file off when it has, and add none.
-	open = []string{"accounts/books.go", "budgets/calendar.go", "dashboard/facts.go", "goals/outcome.go", "transactions/link.go", "transactions/offer.go", "workflows/due.go"}
+	open = []string{"transactions/link.go", "transactions/offer.go"}
 )
 
 func TestOnlyTheListReadsStoredItems(t *testing.T) {

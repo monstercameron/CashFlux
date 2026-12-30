@@ -107,7 +107,8 @@ type Member struct{ ID, Name string }
 type SpendState string
 
 const (
-	// Unknown means that no account holds money to spend.
+	// Unknown means that no account holds money to spend, or that none that does has an exchange rate,
+	// which Cash.Missing and Overdrawn.Missing then say.
 	Unknown SpendState = "unknown"
 	// Fine means that something is left to spend.
 	Fine SpendState = "fine"
@@ -132,14 +133,17 @@ type Late struct {
 	Count int
 }
 
-// Spendable is what can be spent this month: Left is Cash without Late, Bills, Aside, Goals, Planned and
-// Keep. It is the same figure as the variable safe_to_spend.
+// Spendable is what can be spent this month: Left is Cash without Overdrawn, Late, Bills, Aside,
+// Goals, Planned and Keep. It is the same figure as the variable safe_to_spend.
 type Spendable struct {
 	State SpendState
 	// Until is the last day whose bills count, the last of the month.
 	Until time.Time
 	// Cash is what the cash and savings accounts hold at the end of today.
 	Cash kernel.Total
+	// Overdrawn is what overdrawn cash accounts owe at the end of today, as a positive amount. It is
+	// taken off Cash first, before bills and goals.
+	Overdrawn kernel.Total
 	// Late are the LateCount payments whose day has passed, an item that is behind once. Bills are the
 	// BillCount payments due from today until then. BillsTotal is Late and Bills together. In both, what
 	// somebody has dealt with does not count, nor what is charged to a card: it takes cash when the card
@@ -173,8 +177,8 @@ type Spendable struct {
 	// anywhere, so it is not taken off.
 	Loose kernel.Total
 	// Lacking is how much is missing: in KeepShort of the amount to keep, in GoalsShort for the goals and
-	// what was shared out, in AsideShort of what is set aside, and in Short for the bills. It is zero in
-	// the other states.
+	// what was shared out, in AsideShort of what is set aside, and in Short for overdrawn accounts and
+	// bills. It is zero in the other states.
 	Lacking money.Money
 	// CardsOwed is what active credit cards in view owe today (not subtracted from Cash).
 	CardsOwed kernel.Total
@@ -182,15 +186,27 @@ type Spendable struct {
 	// It is planning.Cash.Daily, which has the same: DailyShort says that a later day ends below the
 	// amount to keep. Nil without an income in reach, without anything due, and for one member.
 	Daily *saving.Daily
+	// After names bills due in the seven days after Until when Left does not cover them or no open
+	// income arrives before the first of them. Nil otherwise.
+	After *ComingAfter
 	// Old are the accounts behind Cash whose balance nobody has confirmed for too long.
 	Old []UnconfirmedRow
+}
+
+// ComingAfter is what is due in the seven days after Spendable.Until, named in the answer so that a
+// bill right after month-end (such as rent on the 1st) is not hidden when nothing pays for it first.
+type ComingAfter struct {
+	Total kernel.Total
+	Count int
+	// First is the earliest of those bills (or the largest on the earliest day).
+	First Bill
 }
 
 // CashLine plays the bills that Spendable takes off against the cash, up to Spendable.Until. It has no
 // income, so that nobody spends what has not arrived: the last day is Left, Aside, Goals, Planned and
 // Spendable.Keep together.
 type CashLine struct {
-	// Start is Spendable.Cash, before anything of the line is paid.
+	// Start is Spendable.Cash less Spendable.Overdrawn, before anything of the line is paid.
 	Start kernel.Total
 	// Past is what the same accounts held at the end of every day of this month before today, oldest
 	// first. It begins with their first record when that is later, and is nil without such a day.
@@ -200,8 +216,15 @@ type CashLine struct {
 	// Moves are the payments in the order they are taken off.
 	Moves []CashMove
 	// Low is the first of the days with the lowest balance, and Tight whether it is one to worry about.
-	Low   CashDay
-	Tight dues.Tightness
+	// LowerBefore means that a day of Past ended with less.
+	Low         CashDay
+	Tight       dues.Tightness
+	LowerBefore bool
+	// Says is the first thing to know about the line, and About the day that it is about.
+	Says  CashSays
+	About CashDay
+	// OnlyLate is the payment that is late when there is exactly one, else nil.
+	OnlyLate *CashMove
 	// Keep is the cash that the household wants to have at all times, zero when it did not say or
 	// when the page is about one member.
 	Keep money.Money
@@ -209,6 +232,20 @@ type CashLine struct {
 	// taken off.
 	Missing []string
 }
+
+// CashSays is the first thing to know about a CashLine.
+type CashSays string
+
+const (
+	// CashRunsOut: About is the first day that ends below zero.
+	CashRunsOut CashSays = "runsOut"
+	// CashBelowKeep: About is the first day that ends with less than Keep, but not below zero.
+	CashBelowKeep CashSays = "belowKeep"
+	// CashNothingDue: no payment comes. About is the last day, as it is for CashLasts.
+	CashNothingDue CashSays = "nothingDue"
+	// CashLasts: every payment is covered.
+	CashLasts CashSays = "lasts"
+)
 
 // CashDay is the balance at the end of a day.
 type CashDay struct {
@@ -219,13 +256,16 @@ type CashDay struct {
 // CashMove is one payment of a CashLine. RecordID names the bill, as in Need.
 type CashMove struct {
 	RecordID, Name string
-	// Day is the day it is taken off: today for one that was due before.
-	Day time.Time
+	// Day is the day it is taken off: today for one that was due before. Due is the day it is due, which
+	// a link to record the payment has to name.
+	Day, Due time.Time
 	// Amount is below zero, in the currency of the bill.
 	Amount money.Money
 	// Late is one that is missing. The minimum payment of a debt is not Late while it can still be
 	// booked, or when a part of it came in.
 	Late bool
+	// ToDebt is as in Need.
+	ToDebt bool
 }
 
 // UnconfirmedRow is an account whose balance needs confirming.
@@ -244,6 +284,11 @@ type NeedKind string
 const (
 	// NeedOverdrawn is an account below zero: RecordID, Amount.
 	NeedOverdrawn NeedKind = "overdrawn"
+	// NeedShort is an account with cash that will be below zero at the end of a day soon, unless money is
+	// moved into it: RecordID, Amount too little, Day.
+	NeedShort NeedKind = "short"
+	// NeedOverLimit is a card that owes more than its limit: RecordID, Amount too much.
+	NeedOverLimit NeedKind = "overLimit"
 	// NeedOver is a budget that is used up and more: RecordID, Amount too much, and DaysLeft in its
 	// period after today.
 	NeedOver NeedKind = "over"
@@ -252,6 +297,10 @@ const (
 	NeedBillLate NeedKind = "billLate"
 	// NeedBill is a payment that is due soon, with the same fields but Missed.
 	NeedBill NeedKind = "bill"
+	// NeedIncome are the Count payments of an income that were due and have not come in: see dues.Book.Absent. They
+	// are one need, with the Amount that they come to, zero when an exchange rate is missing. A single one has
+	// RecordID, Name and Day too.
+	NeedIncome NeedKind = "income"
 	// NeedTaskLate is a to-do whose day has passed: RecordID, Day.
 	NeedTaskLate NeedKind = "taskLate"
 	// NeedTaskDue is a to-do for today or soon: RecordID, Day.
@@ -301,6 +350,9 @@ type Need struct {
 	Missed int
 	// Household marks what is about the household's to-dos and not about money.
 	Household bool
+	// ToDebt marks a bill that is no repeating payment but what a debt asks for: a transfer to the
+	// account RecordID pays it.
+	ToDebt bool
 }
 
 // Setup is the progress through the getting-started steps.

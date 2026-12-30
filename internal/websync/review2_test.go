@@ -42,10 +42,11 @@ const (
 	r2Passcode = "amber river 9"
 )
 
-// r2WithTimeout runs fn with a hard wall-clock deadline so any lock-up fails the test
-// instead of hanging the CI runner.
-func r2WithTimeout(t *testing.T, limit time.Duration, fn func(ctx context.Context)) {
+// r2WithTimeout fails a test that is locked up, instead of letting it hang. usual is how long fn takes at most when nothing
+// else runs. The limit is far above that: on a busy computer a test is slow, and that is no fault of the app.
+func r2WithTimeout(t *testing.T, usual time.Duration, fn func(ctx context.Context)) {
 	t.Helper()
+	limit := max(4*usual, 3*time.Minute)
 	ctx, cancel := context.WithTimeout(t.Context(), limit)
 	defer cancel()
 	done := make(chan struct{})
@@ -64,6 +65,7 @@ type r2Server struct {
 	store  *server.Store
 	secure *httptest.Server
 	wire   bool
+	dbPath string
 }
 
 func newR2Server(t *testing.T) *r2Server {
@@ -73,7 +75,8 @@ func newR2Server(t *testing.T) *r2Server {
 
 func newR2ServerWay(t *testing.T, _ bool) *r2Server {
 	t.Helper()
-	st, err := server.OpenStore(filepath.Join(t.TempDir(), "r2-server.db"))
+	dbPath := filepath.Join(t.TempDir(), "r2-server.db")
+	st, err := server.OpenStore(dbPath)
 	if err != nil {
 		t.Fatalf("OpenStore: %v", err)
 	}
@@ -98,7 +101,7 @@ func newR2ServerWay(t *testing.T, _ bool) *r2Server {
 	})
 	secure := httptest.NewTLSServer(handler)
 	t.Cleanup(secure.Close)
-	return &r2Server{store: st, secure: secure, wire: true}
+	return &r2Server{store: st, secure: secure, wire: true, dbPath: dbPath}
 }
 
 type r2Caller struct {
@@ -388,26 +391,17 @@ type r2ObsFunc func(context.Context, kernel.Receipt)
 
 func (f r2ObsFunc) Committed(ctx context.Context, r kernel.Receipt) { f(ctx, r) }
 
-type r2LateCopies struct{ dev **device.Device }
-
-func (c r2LateCopies) KeepSample(ctx context.Context, sampleJSON []byte) error {
-	return (*c.dev).KeepSample(ctx, sampleJSON)
+type r2LateCopies struct {
+	device.Later
+	// kept, when set, sees the two sides that a choice is about to be made between.
+	kept func(local, server []byte)
 }
 
-func (c r2LateCopies) KeepSyncCopies(ctx context.Context, localJSON, serverJSON []byte) error {
-	return (*c.dev).KeepSyncCopies(ctx, localJSON, serverJSON)
-}
-
-type r2LateHousehold struct{ dev **device.Device }
-
-func (h r2LateHousehold) ExportForSync(expectedBookID string) ([]byte, error) {
-	return (*h.dev).ExportForSync(expectedBookID)
-}
-
-var _ websync.SyncHousehold = r2LateHousehold{}
-
-func (h r2LateHousehold) ApplySyncAt(ctx context.Context, expectedBookID string, checkWaiting func() bool, apply func(base uint64) (uint64, error)) error {
-	return (*h.dev).ApplySyncAt(ctx, expectedBookID, checkWaiting, apply)
+func (c r2LateCopies) KeepSyncConflictCopies(ctx context.Context, id string, a, b []byte) error {
+	if c.kept != nil {
+		c.kept(a, b)
+	}
+	return c.Later.KeepSyncConflictCopies(ctx, id, a, b)
 }
 
 type r2FaultDrawer struct {
@@ -475,17 +469,23 @@ type r2BootOpts struct {
 	ck          *r2ConnKeeper
 	jar         *cookiejar.Jar
 	canEdit     *atomic.Bool
-	autoSync    bool // when true, After schedules real background runs
-	startLocked bool // when true, simulate restart with locked disk before keeper.Open
-	setPasscode bool // when true, initialize a fresh passcode on the lock
+	autoSync    bool             // when true, After schedules real background runs
+	startLocked bool             // when true, simulate restart with locked disk before keeper.Open
+	setPasscode bool             // when true, initialize a fresh passcode on the lock
+	now         func() time.Time // testNow, or another clock for skewed-clock and time-jump tests
+	kept        func(local, server []byte)
 }
 
 func bootR2Device(t *testing.T, ctx context.Context, srv *r2Server, devID string, opts r2BootOpts) *r2Device {
 	t.Helper()
-	app, err := appstate.New(io.Discard, false)
+	app, err := newTestApp(io.Discard, false)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if opts.now == nil {
+		opts.now = testNow
+	}
+	app.SetClock(opts.now)
 	disk := opts.disk
 	if disk == nil {
 		disk = newR2Disk()
@@ -566,7 +566,7 @@ func bootR2Device(t *testing.T, ctx context.Context, srv *r2Server, devID string
 				syncer.Committed(c, r)
 			}
 		})},
-		Now:  time.Now,
+		Now:  opts.now,
 		Salt: func() (string, error) { return devID + "-salt-" + strconv.FormatInt(saltSeq.Add(1), 10), nil },
 	})
 	place.WithKey(lck)
@@ -589,13 +589,14 @@ func bootR2Device(t *testing.T, ctx context.Context, srv *r2Server, devID string
 
 	// Build websync BEFORE keeper.Open, matching main.go's exact startup order.
 	syncer = websync.New(websync.Options{
+		Now:         opts.now,
 		App:         app,
 		Tab:         tab,
 		Drawer:      drawer,
 		Lock:        lck,
 		Cipher:      r2Cipher{},
-		Copies:      r2LateCopies{dev: &dev},
-		Household:   r2LateHousehold{dev: &dev},
+		Copies:      r2LateCopies{Later: device.Later{Of: &dev}, kept: opts.kept},
+		Household:   device.Later{Of: &dev},
 		Save:        keeper.Save,
 		Alone:       keeper.Alone,
 		CanEdit:     canEditFn,

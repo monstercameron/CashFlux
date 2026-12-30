@@ -29,7 +29,7 @@ func (h *household) shocks() ([]Shock, Basis) {
 		card := resilience.Card{Owed: line.Amount.Amount}
 		for _, account := range h.inUse {
 			if account.ID == line.ID {
-				card.Yearly, card.Known = rateOf(account)
+				card.Yearly, card.Known = rateOf(account, h.today)
 			}
 		}
 		p.Cards = append(p.Cards, card)

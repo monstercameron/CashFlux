@@ -3,11 +3,13 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -20,39 +22,101 @@ type RawRecord struct {
 	Data json.RawMessage
 }
 
-// ListRecords returns every record of a table ordered by id, together with the change cursor the
-// rows belong to. Both are read in one transaction. Device credentials are blanked.
-func (s *SQLiteStore) ListRecords(ctx context.Context, name string) ([]RawRecord, uint64, error) {
+// CountRecords returns how many records are in a table, together with the change cursor they
+// belong to.
+func (s *SQLiteStore) CountRecords(ctx context.Context, name string) (int, uint64, error) {
 	table, err := s.recordTable(name)
 	if err != nil {
+		return 0, 0, err
+	}
+	var count int
+	var at uint64
+	err = s.reading(ctx, func(conn *sql.Conn, cursor uint64) error {
+		at = cursor
+		return conn.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+table.name).Scan(&count)
+	})
+	if err != nil {
+		return 0, 0, fmt.Errorf("store: count %s: %w", name, err)
+	}
+	return count, at, nil
+}
+
+// ListRecords returns every record of a table ordered by id, together with the change cursor the
+// rows belong to. Nothing can be written between the two. Device credentials are blanked.
+func (s *SQLiteStore) ListRecords(ctx context.Context, name string) ([]RawRecord, uint64, error) {
+	var out []RawRecord
+	at, err := s.ScanRecords(ctx, name, func(id string, data []byte) error {
+		out = append(out, RawRecord{ID: id, Data: bytes.Clone(data)})
+		return nil
+	})
+	if err != nil {
 		return nil, 0, err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	return out, at, nil
+}
+
+// ScanRecords visits every record of a table ordered by id, together with the change cursor the
+// rows belong to. The data slice passed to visit is only valid until visit returns. Device
+// credentials are blanked.
+func (s *SQLiteStore) ScanRecords(ctx context.Context, name string, visit func(id string, data []byte) error) (uint64, error) {
+	table, err := s.recordTable(name)
 	if err != nil {
-		return nil, 0, fmt.Errorf("store: begin reading %s: %w", name, err)
+		return 0, err
 	}
-	defer func() { _ = tx.Rollback() }()
-	cursor, err := changeCursor(tx)
+	query := "SELECT " + table.key + "," + table.value + " FROM " + table.name + " ORDER BY " + table.key
+	var at uint64
+	err = s.reading(ctx, func(conn *sql.Conn, cursor uint64) error {
+		at = cursor
+		return scanDirect(ctx, conn, table, query, visit)
+	})
 	if err != nil {
-		return nil, 0, err
+		return 0, err
 	}
-	rows, err := tx.QueryContext(ctx, "SELECT "+table.key+","+table.value+" FROM "+table.name+" ORDER BY "+table.key)
+	return at, nil
+}
+
+// ScanRecordsPage visits up to limit records strictly after afterID ordered by id, together with
+// the last visited id, change cursor, and whether more records remain. The data slice passed to
+// visit is only valid until visit returns.
+func (s *SQLiteStore) ScanRecordsPage(ctx context.Context, name, afterID string, limit int, visit func(id string, data []byte) error) (string, uint64, bool, error) {
+	if limit < 1 {
+		return "", 0, false, fmt.Errorf("store: invalid page limit %d", limit)
+	}
+	table, err := s.recordTable(name)
 	if err != nil {
-		return nil, 0, fmt.Errorf("store: read %s: %w", name, err)
+		return "", 0, false, err
+	}
+	var lastID string
+	var at uint64
+	var more bool
+	err = s.reading(ctx, func(conn *sql.Conn, cursor uint64) (err error) {
+		at = cursor
+		lastID, more, err = s.scanPage(ctx, conn, table, afterID, limit, visit)
+		return err
+	})
+	if err != nil {
+		return "", 0, false, err
+	}
+	return lastID, at, more, nil
+}
+
+func appendRecords(ctx context.Context, conn *sql.Conn, name string, out []RawRecord, query string, args ...any) ([]RawRecord, error) {
+	rows, err := conn.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("store: read %s: %w", name, err)
 	}
 	defer rows.Close()
-	var out []RawRecord
 	for rows.Next() {
 		record, err := scanRecord(name, rows)
 		if err != nil {
-			return nil, 0, err
+			return nil, err
 		}
 		out = append(out, record)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, 0, fmt.Errorf("store: read %s: %w", name, err)
+		return nil, fmt.Errorf("store: read %s: %w", name, err)
 	}
-	return out, cursor, nil
+	return out, nil
 }
 
 // ListRecordsPage returns up to limit records strictly after afterID ordered by id,
@@ -61,43 +125,13 @@ func (s *SQLiteStore) ListRecordsPage(ctx context.Context, name, afterID string,
 	if limit < 1 {
 		return nil, 0, false, fmt.Errorf("store: invalid page limit %d", limit)
 	}
-	table, err := s.recordTable(name)
+	out := make([]RawRecord, 0, limit)
+	_, cursor, hasMore, err := s.ScanRecordsPage(ctx, name, afterID, limit, func(id string, data []byte) error {
+		out = append(out, RawRecord{ID: id, Data: bytes.Clone(data)})
+		return nil
+	})
 	if err != nil {
 		return nil, 0, false, err
-	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, 0, false, fmt.Errorf("store: begin reading %s: %w", name, err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	cursor, err := changeCursor(tx)
-	if err != nil {
-		return nil, 0, false, err
-	}
-	var rows *sql.Rows
-	if afterID == "" {
-		rows, err = tx.QueryContext(ctx, "SELECT "+table.key+","+table.value+" FROM "+table.name+" ORDER BY "+table.key+" LIMIT ?", limit+1)
-	} else {
-		rows, err = tx.QueryContext(ctx, "SELECT "+table.key+","+table.value+" FROM "+table.name+" WHERE "+table.key+" > ? ORDER BY "+table.key+" LIMIT ?", afterID, limit+1)
-	}
-	if err != nil {
-		return nil, 0, false, fmt.Errorf("store: read %s page: %w", name, err)
-	}
-	defer rows.Close()
-	out := make([]RawRecord, 0, limit+1)
-	for rows.Next() {
-		record, err := scanRecord(name, rows)
-		if err != nil {
-			return nil, 0, false, err
-		}
-		out = append(out, record)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, 0, false, fmt.Errorf("store: read %s page: %w", name, err)
-	}
-	hasMore := len(out) > limit
-	if hasMore {
-		out = out[:limit]
 	}
 	return out, cursor, hasMore, nil
 }
@@ -105,80 +139,46 @@ func (s *SQLiteStore) ListRecordsPage(ctx context.Context, name, afterID string,
 // GetRecord returns one record, or nil Data when it does not exist, together with the change
 // cursor the answer belongs to. Device credentials are blanked.
 func (s *SQLiteStore) GetRecord(ctx context.Context, name, id string) (RawRecord, uint64, error) {
-	table, err := s.recordTable(name)
+	rows, cursor, err := s.GetRecords(ctx, name, []string{id})
 	if err != nil {
 		return RawRecord{}, 0, err
 	}
-	var cursor uint64
-	var data sql.NullString
-	query := "SELECT COALESCE((SELECT seq FROM temp.sqlite_sequence WHERE name = ?),0)," +
-		"(SELECT " + table.value + " FROM " + table.name + " WHERE " + table.key + " = ?)"
-	if err := s.db.QueryRowContext(ctx, query, changeJournalTable, id).Scan(&cursor, &data); err != nil {
-		return RawRecord{}, 0, fmt.Errorf("store: read %s record: %w", name, err)
-	}
-	if !data.Valid {
+	if len(rows) == 0 {
 		return RawRecord{ID: id}, cursor, nil
 	}
-	record := RawRecord{ID: id, Data: json.RawMessage(data.String)}
-	if name == "settings" {
-		redacted, err := redactRecordSettings(record.Data)
-		if err != nil {
-			return RawRecord{}, 0, err
-		}
-		record.Data = redacted
-	}
-	return record, cursor, nil
+	return rows[0], cursor, nil
 }
 
 // maxGetRecordsBatch stays comfortably below SQLite's bind-parameter limit.
 const maxGetRecordsBatch = 500
 
 // GetRecords returns the requested records that exist in a table, together with the change cursor
-// they belong to, all read in one transaction. Device credentials are blanked.
+// they belong to. Nothing can be written while they are read. Device credentials are blanked.
 func (s *SQLiteStore) GetRecords(ctx context.Context, name string, ids []string) ([]RawRecord, uint64, error) {
 	table, err := s.recordTable(name)
 	if err != nil {
 		return nil, 0, err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, 0, fmt.Errorf("store: begin reading %s: %w", name, err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	cursor, err := changeCursor(tx)
+	var at uint64
+	out := make([]RawRecord, 0, len(ids))
+	err = s.reading(ctx, func(conn *sql.Conn, cursor uint64) (err error) {
+		at = cursor
+		for chunk := range slices.Chunk(ids, maxGetRecordsBatch) {
+			args := make([]any, len(chunk))
+			for i, id := range chunk {
+				args[i] = id
+			}
+			marks := strings.Repeat("?,", len(chunk)-1) + "?"
+			if out, err = appendRecords(ctx, conn, name, out, "SELECT "+table.key+","+table.value+" FROM "+table.name+" WHERE "+table.key+" IN ("+marks+")", args...); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, 0, err
 	}
-	if len(ids) == 0 {
-		return nil, cursor, nil
-	}
-	out := make([]RawRecord, 0, len(ids))
-	for start := 0; start < len(ids); start += maxGetRecordsBatch {
-		chunk := ids[start:min(start+maxGetRecordsBatch, len(ids))]
-		marks := strings.Repeat("?,", len(chunk)-1) + "?"
-		args := make([]any, len(chunk))
-		for i, id := range chunk {
-			args[i] = id
-		}
-		rows, err := tx.QueryContext(ctx, "SELECT "+table.key+","+table.value+" FROM "+table.name+" WHERE "+table.key+" IN ("+marks+")", args...)
-		if err != nil {
-			return nil, 0, fmt.Errorf("store: read %s records: %w", name, err)
-		}
-		for rows.Next() {
-			record, err := scanRecord(name, rows)
-			if err != nil {
-				_ = rows.Close()
-				return nil, 0, err
-			}
-			out = append(out, record)
-		}
-		if err := rows.Err(); err != nil {
-			_ = rows.Close()
-			return nil, 0, fmt.Errorf("store: read %s records: %w", name, err)
-		}
-		_ = rows.Close()
-	}
-	return out, cursor, nil
+	return out, at, nil
 }
 
 // CommitAt applies changes in one transaction, only while the change cursor still equals base,
@@ -222,9 +222,14 @@ type rowQuerier interface {
 	QueryRow(query string, args ...any) *sql.Row
 }
 
-func changeCursor(q rowQuerier) (uint64, error) {
+type rowQuerierContext interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// changeCursor reads the change cursor, also inside a transaction that has moved it.
+func changeCursor(ctx context.Context, q rowQuerierContext) (uint64, error) {
 	var cursor uint64
-	err := q.QueryRow("SELECT COALESCE((SELECT seq FROM temp.sqlite_sequence WHERE name = ?),0)", changeJournalTable).Scan(&cursor)
+	err := q.QueryRowContext(ctx, "SELECT COALESCE((SELECT seq FROM temp.sqlite_sequence WHERE name = ?),0)", changeJournalTable).Scan(&cursor)
 	if err != nil {
 		return 0, fmt.Errorf("store: read change cursor: %w", err)
 	}
@@ -236,15 +241,7 @@ func scanRecord(table string, row interface{ Scan(...any) error }) (RawRecord, e
 	if err := row.Scan(&id, &data); err != nil {
 		return RawRecord{}, fmt.Errorf("store: read %s record: %w", table, err)
 	}
-	record := RawRecord{ID: id, Data: json.RawMessage(data)}
-	if table == "settings" {
-		redacted, err := redactRecordSettings(record.Data)
-		if err != nil {
-			return RawRecord{}, err
-		}
-		record.Data = redacted
-	}
-	return record, nil
+	return rawRecord(table, id, json.RawMessage(data))
 }
 
 // RecordTables returns the names of the tables that hold records and named values.

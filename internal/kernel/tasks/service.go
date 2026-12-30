@@ -58,23 +58,26 @@ func create(tx *kernel.Tx, task domain.Task) error {
 	if err != nil {
 		return err
 	}
-	if task.ParentID != "" {
-		maxOrder, count := 0, 0
-		for _, other := range all {
-			if other.ParentID == task.ParentID {
-				count++
-				maxOrder = max(maxOrder, other.Order)
-			}
-		}
-		task.Order = max(maxOrder, count) + 1
-	} else {
-		for _, other := range all {
-			if other.ParentID == task.ParentID && other.Order != 0 {
-				task.Order = max(task.Order, other.Order+1)
-			}
+	task.Order = lastPlace(all, task.ParentID)
+	return kernel.Create(tx, kernel.Tasks, task, func(t *domain.Task) { t.Order, t.Status, t.DoneAt = 0, "", time.Time{} })
+}
+
+// lastPlace returns the order of a task that comes after all others with the same parent.
+func lastPlace(all []domain.Task, parentID string) int {
+	last, count := 0, 0
+	for _, other := range all {
+		if other.ParentID == parentID {
+			count++
+			last = max(last, other.Order)
 		}
 	}
-	return kernel.Create(tx, kernel.Tasks, task, func(t *domain.Task) { t.Order, t.Status, t.DoneAt = 0, "", time.Time{} })
+	if parentID == "" && last == 0 {
+		return 0 // nobody has put the list in an order of their own
+	}
+	if parentID == "" {
+		return last + 1
+	}
+	return max(last, count) + 1
 }
 
 func (s service) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
@@ -115,6 +118,9 @@ func (f Fields) onto(tx *kernel.Tx, task *domain.Task) (kernel.Problems, error) 
 		problems.Add("priority", ProblemPriority)
 	}
 	setDue(task, f.Due)
+	if !task.Due.Equal(before.Due) {
+		problems.CheckDay("due", task.Due)
+	}
 	if !task.Due.IsZero() {
 		if f.Repeat != "" && !slices.Contains(cadences, f.Repeat) {
 			problems.Add("repeat", ProblemRepeat)
@@ -291,6 +297,9 @@ func (s service) RescheduleTo(ctx context.Context, day time.Time, ids ...string)
 			problems.Add("day", ProblemWhen)
 			return false, problems.Err()
 		}
+		if err := kernel.CheckDay("day", day); err != nil {
+			return false, err
+		}
 		before := task.Due
 		setDue(task, day)
 		return !task.Due.Equal(before), nil
@@ -357,6 +366,21 @@ func (s service) Move(ctx context.Context, id, targetID string) (kernel.Receipt,
 			}
 		}
 		return nil
+	})
+}
+
+func (s service) Separate(ctx context.Context, id string) (kernel.Receipt, error) {
+	return s.do(ctx, "tasks.separate", func(tx *kernel.Tx) error {
+		task, err := kernel.Require(tx, kernel.Tasks, id)
+		if err != nil || task.ParentID == "" {
+			return err
+		}
+		all, err := kernel.List(tx, kernel.Tasks)
+		if err != nil {
+			return err
+		}
+		task.ParentID, task.Order = "", lastPlace(all, "")
+		return kernel.Put(tx, kernel.Tasks, task)
 	})
 }
 

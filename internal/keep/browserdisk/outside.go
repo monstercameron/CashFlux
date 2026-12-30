@@ -69,7 +69,11 @@ func Notify(title, body, tag string) {
 		return
 	}
 	url := "/notifications"
-	opts := map[string]any{"body": body}
+	opts := map[string]any{
+		"body":  body,
+		"icon":  "/icon-192.png",
+		"badge": "/badge-72.png",
+	}
 	if tag != "" {
 		opts["tag"] = tag
 		if tag != "cashflux:alerts" {

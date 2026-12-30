@@ -13,7 +13,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/notify"
 	"github.com/monstercameron/CashFlux/internal/smart"
+	"github.com/monstercameron/CashFlux/internal/tiles"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
@@ -64,12 +67,16 @@ func (b *books) helpers() ([]helper, error) {
 	if err != nil {
 		return nil, err
 	}
+	calls, err := kernelread.Calls(b.r)
+	if err != nil {
+		return nil, err
+	}
 	all := slices.Clone(builtIn)
 	for _, w := range workflows {
 		var asks []string
 		for _, action := range w.Actions {
 			if action.Kind == workflow.ActionAgentRun && filled(action.Prompt) {
-				asks = append(asks, strings.TrimSpace(action.Prompt))
+				asks = append(asks, tiles.RenameText(strings.TrimSpace(action.Prompt), calls.Today))
 			}
 		}
 		if len(asks) > 0 {
@@ -281,33 +288,53 @@ func (s service) allowHelper(tx *kernel.Tx, id string, share Share, service stri
 
 func (s service) SetHelper(ctx context.Context, id string, often Often) (kernel.Receipt, error) {
 	service := s.identity(ctx)
-	receipt, err := s.do(ctx, "helper", kernel.EditRecords, func(tx *kernel.Tx) error {
-		b, err := readBooks(tx, tx.Now())
-		if err != nil {
-			return err
-		}
-		h, err := b.helper(id)
-		if err != nil {
-			return err
-		}
-		choices := []Often{Never, Daily, Weekly, Monthly}
-		if h.kind == HelperWorkflow {
-			choices = []Often{Never, WithWorkflow}
-		}
-		switch {
-		case !slices.Contains(choices, often):
-			return kernel.ErrInvalid
-		case often != Never && (!covers(h.share, h.least) || h.moved(service)):
-			return problem("often", ProblemShare)
-		case often == h.often:
-			return nil
-		}
-		return setHelper(tx, id, func(agreed *smart.Helper) { agreed.Often, agreed.Since = string(often), tx.Now().Unix() })
-	})
+	receipt, err := s.do(ctx, "helper", kernel.EditRecords, func(tx *kernel.Tx) error { return setOften(tx, id, often, service) })
 	if err == nil && often == Never {
 		s.running.withdraw(id, Nothing)
 	}
 	return receipt, err
+}
+
+func (s service) SwitchOn(ctx context.Context, id string, share Share, often Often) (kernel.Receipt, error) {
+	if !isShare(share) || often == Never {
+		return kernel.Receipt{}, kernel.ErrInvalid
+	}
+	service := s.identity(ctx)
+	receipt, err := s.do(ctx, "switch-on", kernel.EditRecords, func(tx *kernel.Tx) error {
+		if err := s.allowHelper(tx, id, share, service); err != nil {
+			return err
+		}
+		return setOften(tx, id, often, service)
+	})
+	if err == nil {
+		s.running.withdraw(id, share)
+	}
+	return receipt, err
+}
+
+// setOften keeps how often a helper runs, which it may once it may see what it needs.
+func setOften(tx *kernel.Tx, id string, often Often, service string) error {
+	b, err := readBooks(tx, tx.Now())
+	if err != nil {
+		return err
+	}
+	h, err := b.helper(id)
+	if err != nil {
+		return err
+	}
+	choices := []Often{Never, Daily, Weekly, Monthly}
+	if h.kind == HelperWorkflow {
+		choices = []Often{Never, WithWorkflow}
+	}
+	switch {
+	case !slices.Contains(choices, often):
+		return kernel.ErrInvalid
+	case often != Never && (!covers(h.share, h.least) || h.moved(service)):
+		return problem("often", ProblemShare)
+	case often == h.often:
+		return nil
+	}
+	return setHelper(tx, id, func(agreed *smart.Helper) { agreed.Often, agreed.Since = string(often), tx.Now().Unix() })
 }
 
 func (s service) SetDigest(ctx context.Context, often Often) (kernel.Receipt, error) {
@@ -426,7 +453,7 @@ func (s service) tell(ctx context.Context) error {
 		if len(fresh) == 0 {
 			return nil
 		}
-		id = "findings:" + tx.Actor().MemberID + ":" + fresh[0].ID
+		id = notify.FindingsNote + tx.Actor().MemberID + ":" + fresh[0].ID
 		return setDigest(tx, func(d *smart.Digest) { d.LastRun, d.Told = tx.Now().Unix(), now })
 	})
 	if err != nil || len(fresh) == 0 {

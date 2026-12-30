@@ -18,6 +18,14 @@ def spending : List String :=
     let want := draw (next (next s)) (bits + 2) + 1
     s!"{want}\t{row places}\t{row (takes want places)}"
 
+/-- what came back, what the purchase took in each place, what each place gets -/
+def refunds : List String :=
+  (randoms 83 1500).map fun s =>
+    let bits := if s % 3 = 0 then 4 else 40
+    let took := (randoms (next s) (s / 16 % 5 + 1)).map fun a => draw a bits + 1
+    let came := draw (next (next s)) (bits + 1) + 1
+    s!"{came}\t{row took}\t{row (refunded came took)}"
+
 /-- target, what it has, what of that was set aside this month, months left, the part, what is still
 asked for -/
 def parts : List String :=
@@ -31,4 +39,5 @@ def parts : List String :=
 
 def main (args : List String) : IO Unit := do
   write args "fund-spending.tsv" spending
+  write args "fund-refund.tsv" refunds
   write args "goal-parts.tsv" parts

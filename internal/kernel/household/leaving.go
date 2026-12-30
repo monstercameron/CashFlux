@@ -9,6 +9,8 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/rules"
 )
@@ -37,11 +39,17 @@ func (f *facts) theirsFor(personID string, keepTxns bool) (theirs, error) {
 			return a.OwnerID == personID || part
 		}),
 		those(f.r, kernel.Budgets, &out.budgets, func(b domain.Budget) bool { return b.OwnerID == personID }),
-		those(f.r, kernel.Goals, &out.goals, func(g domain.Goal) bool {
-			_, pledged := g.Pledges[personID]
-			return g.OwnerID == personID || pledged ||
-				slices.ContainsFunc(g.Contributions, func(c domain.GoalContribution) bool { return c.MemberID == personID })
-		}),
+		func() error {
+			all, err := goalbook.All(f.r, f.today)
+			for _, g := range all {
+				_, pledged := g.Pledges[personID]
+				if g.OwnerID == personID || pledged ||
+					slices.ContainsFunc(g.Contributions, func(c domain.GoalContribution) bool { return c.MemberID == personID }) {
+					out.goals = append(out.goals, g)
+				}
+			}
+			return err
+		},
 		func() error {
 			transactions, err := f.transactions()
 			if err != nil || !keepTxns {
@@ -102,10 +110,11 @@ func (t theirs) openTasks() int {
 	return n
 }
 
-// inUse counts what is not archived.
+// inUse counts what is not archived and belongs directly to the person (matching what the linked
+// pages open for them, apart from shared accounts and budgets counted by sharedInUse).
 func (t theirs) inUse() (accounts, budgets, goals, tasks int) {
 	for _, a := range t.accounts {
-		if !a.Archived && t.percent(a) > 0 {
+		if !a.Archived && a.SoloOwner() == t.personID {
 			accounts++
 		}
 	}
@@ -115,6 +124,30 @@ func (t theirs) inUse() (accounts, budgets, goals, tasks int) {
 		}
 	}
 	return accounts, len(t.budgets), goals, t.openTasks()
+}
+
+// sharedInUse counts the household's shared and co-owned non-archived accounts and shared budgets
+// that also appear when opening /accounts?member=<id> and /budgets?member=<id>.
+func (f *facts) sharedInUse(personID string) (accounts, budgets int, err error) {
+	allAccounts, err := f.accounts()
+	if err != nil {
+		return 0, 0, err
+	}
+	for _, a := range allAccounts {
+		if !a.Archived && a.IsShared() && a.InViewOf(personID) {
+			accounts++
+		}
+	}
+	allBudgets, err := kernelread.LiveBudgets(f.r)
+	if err != nil {
+		return 0, 0, err
+	}
+	for _, b := range allBudgets {
+		if b.OwnerID == "" || b.OwnerID == domain.GroupOwnerID {
+			budgets++
+		}
+	}
+	return accounts, budgets, nil
 }
 
 func (f *facts) leaving(personID string) (Leaving, error) {
@@ -180,15 +213,11 @@ func (f *facts) remove(tx *kernel.Tx, personID, heirID string) error {
 	if err := problems.Err(); err != nil {
 		return err
 	}
-	t, err := f.theirs(personID)
-	if err != nil {
+	if err := Forget(tx, personID, heirID, l.Name); err != nil {
 		return err
 	}
-	if err := t.pass(tx, heirID); err != nil {
-		return err
-	}
-	if slices.ContainsFunc(f.deals, func(d deal) bool { return d.names(personID) || d.To.ID == personID }) {
-		if err := kernel.SetValue(tx, kernel.Values, leftKey+personID, l.Name); err != nil {
+	if heirID != "" {
+		if err := kernel.SetValue(tx, kernel.Values, kernel.HeirKey(personID), heirID); err != nil {
 			return err
 		}
 	}
@@ -236,12 +265,6 @@ func (t theirs) pass(tx *kernel.Tx, heirID string) error {
 			return err
 		}
 	}
-	for _, b := range t.budgets {
-		b.OwnerID, b.Scope = owner, scope
-		if err := kernel.Put(tx, kernel.Budgets, b); err != nil {
-			return err
-		}
-	}
 	for _, g := range t.goals {
 		if g.OwnerID == t.personID {
 			g.OwnerID, g.Scope = owner, scope
@@ -257,44 +280,36 @@ func (t theirs) pass(tx *kernel.Tx, heirID string) error {
 				g.Contributions[i].MemberID = heirID
 			}
 		}
-		if err := kernel.Put(tx, kernel.Goals, g); err != nil {
+		if err := goalbook.Put(tx, g); err != nil {
 			return err
 		}
 	}
-	return t.passEntries(tx, heirID)
-}
-
-func (t theirs) passEntries(tx *kernel.Tx, heirID string) error {
-	for _, transaction := range t.transactions {
-		if err := kernel.Put(tx, kernel.Transactions, t.handOver(transaction, heirID)); err != nil {
-			return err
-		}
-	}
-	for _, task := range t.tasks {
-		task.MemberID = heirID
-		if err := kernel.Put(tx, kernel.Tasks, task); err != nil {
-			return err
-		}
-	}
-	for _, rule := range t.rules {
-		rule.SetMemberID = heirID
-		if err := kernel.Put(tx, kernel.Rules, rule); err != nil {
-			return err
-		}
-	}
-	for _, document := range t.documents {
-		document.MemberID = heirID
-		if err := kernel.Put(tx, kernel.Documents, document); err != nil {
-			return err
-		}
-	}
-	for _, m := range t.members {
-		m.Prefs.DefaultMemberID = heirID
-		if err := kernel.Put(tx, kernel.Members, m); err != nil {
+	for _, save := range []func() error{
+		saving(tx, kernel.Budgets, t.budgets, func(b *domain.Budget) { b.OwnerID, b.Scope = owner, scope }),
+		saving(tx, kernel.Transactions, t.transactions, func(transaction *domain.Transaction) { *transaction = t.handOver(*transaction, heirID) }),
+		saving(tx, kernel.Tasks, t.tasks, func(task *domain.Task) { task.MemberID = heirID }),
+		saving(tx, kernel.Rules, t.rules, func(rule *rules.Rule) { rule.SetMemberID = heirID }),
+		saving(tx, kernel.Documents, t.documents, func(document *domain.Document) { document.MemberID = heirID }),
+		saving(tx, kernel.Members, t.members, func(m *domain.Member) { m.Prefs.DefaultMemberID = heirID }),
+	} {
+		if err := save(); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// saving saves records after a change to each of them.
+func saving[T any](tx *kernel.Tx, in kernel.Collection[T], records []T, change func(*T)) func() error {
+	return func() error {
+		for _, record := range records {
+			change(&record)
+			if err := kernel.Put(tx, in, record); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 }
 
 // handOver gives a person's share of a transaction to the heir or the household. Without an heir the

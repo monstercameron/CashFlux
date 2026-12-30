@@ -3,9 +3,10 @@
 package accounts
 
 import (
+	"cmp"
 	"context"
 	"slices"
-	"strings"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -21,9 +22,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// household is the owner of what belongs to everyone.
-const household = "group"
-
 // draft is an account in its form.
 type draft struct {
 	accounts.Draft
@@ -33,10 +31,10 @@ type draft struct {
 	// For a debt, Way says on which side of zero it is.
 	Amount *money.Money
 	Way    string
+	// RateKind and RateFrom are asked when changing the rate of a loan that has booked interest.
+	RateKind accounts.RateKind
+	RateFrom time.Time
 }
-
-// owed reports a debt.
-func (d draft) owed() bool { return string(d.Class()) == "liability" }
 
 // accountForm is the form for one account, with what there is to choose from.
 type accountForm struct {
@@ -47,17 +45,23 @@ type accountForm struct {
 // adding is the form for a new account.
 func (p *page) adding(ctx context.Context, form accounts.Form) h.Node {
 	form.ID = kernel.NewID()
+	asked := panelAt(p.rc)(rx.Untracked()).kind
+	if i := slices.IndexFunc(form.Types, func(c accounts.TypeChoice) bool { return string(c.Type) == asked }); i >= 0 {
+		form.Type = form.Types[i].Type
+	}
 	// The account belongs to the person whose accounts the page shows, or it would vanish at once.
 	if member := p.look(rx.Untracked()).member; slices.ContainsFunc(form.Owners, func(o accounts.Owner) bool { return o.ID == member }) {
 		form.OwnerID = member
 	}
 	f := accountForm{form, true}
 	return design.Editor(ctx, design.EditorOpts[draft]{
-		Initial: f.draft(), Fields: f.fields(ctx), Close: p.close,
+		Initial: f.draft(), Fields: f.fields(ctx), Close: p.back,
 		Save: func(ctx context.Context, d draft) (kernel.Receipt, error) {
-			return p.area.Add(ctx, f.filledIn(d))
+			added := f.filledIn(d)
+			added.Start.Text = i18n.T(ctx, "web.accounts.check.entry")
+			return p.area.Add(ctx, added)
 		},
-		SaveLabel: kit.Msg("web.accounts.form.save"), Saved: kit.Msg("web.accounts.added"),
+		SaveLabel: kit.Msg("web.accounts.add"), Saved: kit.Msg("web.accounts.added"),
 	})
 }
 
@@ -66,19 +70,40 @@ func (p *page) editing(ctx context.Context, form accounts.Form) h.Node {
 	f := accountForm{Form: form}
 	save := func(f accountForm) func(context.Context, draft) (kernel.Receipt, error) {
 		return func(ctx context.Context, d draft) (kernel.Receipt, error) {
-			return p.area.Edit(ctx, accounts.Edit{Draft: f.filledIn(d), Stamp: f.Stamp})
+			if err := unsignedDebt(d.Debt(), "opening", d.Amount); err != nil {
+				return kernel.Receipt{}, err
+			}
+			return p.area.Edit(ctx, accounts.Edit{Draft: f.filledIn(d), Stamp: f.Stamp, RateKind: d.RateKind, RateFrom: d.RateFrom})
 		}
 	}
 	return design.Editor(ctx, design.EditorOpts[draft]{
-		Initial: f.draft(), Fields: f.fields(ctx), Save: save(f),
+		Initial: f.draft(), Fields: f.fields(ctx), Save: save(f), Says: p.previewEdit(f),
 		Reload: func(ctx context.Context) (draft, func(context.Context, draft) (kernel.Receipt, error), error) {
 			newest, err := p.area.Form(ctx, form.ID)
 			f := accountForm{Form: newest}
 			return f.draft(), save(f), err
 		},
-		SaveLabel: kit.Msg("web.accounts.form.save"), Saved: kit.Msg("web.accounts.saved"),
-		Close: p.back(form.ID),
+		Close: p.backTo(form.ID),
 	})
+}
+
+func (p *page) previewEdit(f accountForm) func(context.Context, draft) ([]design.Sentence, error) {
+	if !f.AsksAboutRate() {
+		return nil
+	}
+	return func(ctx context.Context, d draft) ([]design.Sentence, error) {
+		if d.Debt() && d.Amount != nil && d.Amount.IsNegative() {
+			return nil, nil
+		}
+		prev, err := p.area.PreviewEdit(ctx, accounts.Edit{Draft: f.filledIn(d), Stamp: f.Stamp, RateKind: d.RateKind, RateFrom: d.RateFrom})
+		if err != nil || prev.NeedsRateChoice {
+			return nil, err
+		}
+		if prev.Months == 0 && !f.RateDiffers(d.APR) {
+			return nil, nil
+		}
+		return design.RateEffect(prev.Months, prev.OwedChange), nil
+	}
 }
 
 // draft is the account as its form opens.
@@ -87,15 +112,19 @@ func (f accountForm) draft() draft {
 	if f.adds {
 		return out
 	}
+	if f.KindFixed {
+		out.CountsAsDebt = f.Debt()
+	}
 	start := f.Opened
-	if out.owed() && !start.Owed {
+	if out.Debt() && !start.Owed {
 		out.Way = favorWay
 	}
-	if !out.owed() && start.Owed {
-		start.Amount = negOf(start.Amount)
+	amount := start.Amount
+	if signed, err := start.Signed(); !out.Debt() && err == nil {
+		amount = signed
 	}
-	if !start.Amount.IsZero() {
-		out.Amount = &start.Amount // an account that started with nothing leaves the field empty
+	if !amount.IsZero() {
+		out.Amount = &amount // an account that started with nothing leaves the field empty
 	}
 	return out
 }
@@ -103,36 +132,26 @@ func (f accountForm) draft() draft {
 // filledIn is the account the form describes.
 func (f accountForm) filledIn(d draft) accounts.Draft {
 	out := d.Draft
-	if f.KindFixed && string(out.Type) == otherType {
-		out.CountsAsDebt = string(f.Class()) == "liability" // the form does not ask what cannot change
+	if f.KindFixed && f.TypeOf(out.Type).EitherSide {
+		out.CountsAsDebt = f.Debt() // the form does not ask what cannot change
 	}
-	start := accounts.Start{Amount: money.Zero(out.Currency), Owed: d.owed() && d.Way == owedWay}
+	start := accounts.Start{Amount: money.Zero(out.Currency), Owed: d.Debt() && d.Way == owedWay, Now: f.adds}
 	if d.Amount != nil {
 		start.Amount = *d.Amount
 	}
 	out.Start = &start
 	if d.Bank != f.bank() {
-		out.InstitutionID, out.Institution = f.held(d.Bank)
+		out.InstitutionID, out.Institution = f.Form.Bank(d.Bank)
 	}
 	return out
 }
 
 // bank is what the bank field starts with.
 func (f accountForm) bank() string {
-	if slices.ContainsFunc(f.Institutions, func(b accounts.InstitutionDraft) bool { return b.ID == f.InstitutionID }) {
+	if f.InstitutionID != "" && slices.ContainsFunc(f.Institutions, func(b accounts.InstitutionDraft) bool { return b.ID == f.InstitutionID }) {
 		return f.InstitutionID
 	}
 	return f.Institution
-}
-
-// held reads the bank field: one of the directory, chosen or typed, or a name of its own.
-func (f accountForm) held(bank string) (id, name string) {
-	for _, known := range f.Institutions {
-		if known.ID == bank || strings.EqualFold(strings.TrimSpace(known.Name), strings.TrimSpace(bank)) {
-			return known.ID, ""
-		}
-	}
-	return "", strings.TrimSpace(bank)
 }
 
 func (f accountForm) fields(ctx context.Context) func(*validate.TypedForm[draft]) []widgets.FormField[draft] {
@@ -145,15 +164,25 @@ func (f accountForm) inputs(ctx context.Context, m *validate.TypedForm[draft]) [
 			func(d draft) string { return d.Name }, func(d *draft, v string) { d.Name = v }),
 		f.kind(m),
 	}
+	if !f.KindFixed { // right below the kind, because it decides what the amount means
+		out = append(out, design.SwitchInput(m, widgets.Field{Name: "counts-as-debt", Label: kit.Msg("web.accounts.form.debt"),
+			Hidden: only(m, func(d draft) bool { return f.TypeOf(d.Type).EitherSide })},
+			func(d draft) bool { return d.CountsAsDebt }, func(d *draft, v bool) { d.CountsAsDebt = v }))
+	}
 	if f.adds {
 		out = append(out, amountIn(m, widgets.Field{Name: "opening", Required: true, Label: kit.Fn(func(t *rx.Track) string {
-			if m.Value(t).owed() {
+			switch d := m.Value(t); {
+			case d.Debt():
 				return i18n.T(ctx, "web.accounts.form.owe")
+			case f.valued(d):
+				return i18n.T(ctx, "web.accounts.form.worth")
 			}
 			return i18n.T(ctx, "web.accounts.form.have")
 		})}))
 	}
-	out = append(out, design.PickInput(m, widgets.Field{Name: "institution", Label: kit.Msg("web.accounts.form.bank"), Help: kit.Msg("web.accounts.form.bankHelp")},
+	banked := func(d draft) bool { return !f.valued(d) || f.bank() != "" }
+	out = append(out, design.PickInput(m, widgets.Field{Name: "institution", Label: kit.Msg("web.accounts.form.bank"), Help: kit.Msg("web.accounts.form.bankHelp"),
+		Hidden: only(m, banked)},
 		func(d draft) string { return d.Bank }, func(d *draft, v string) { d.Bank = v }, f.banks, design.Free))
 	if len(f.Owners) > 2 { // the household and one person need no choice
 		ownerField := widgets.Field{Name: "owner", Label: kit.Msg("web.accounts.form.whose")}
@@ -163,7 +192,7 @@ func (f accountForm) inputs(ctx context.Context, m *validate.TypedForm[draft]) [
 			out = append(out, design.ChoiceInput(m, ownerField, func(d draft) string { return d.OwnerID }, func(d *draft, v string) { d.OwnerID = v }, f.owners()))
 		}
 	}
-	out = append(out, f.debtFields(m)...)
+	out = append(out, f.debtFields(ctx, m)...)
 	out = append(out, design.Fold(kit.Msg("web.accounts.form.more"), f.rare(ctx, m)...)...)
 	return out
 }
@@ -171,7 +200,7 @@ func (f accountForm) inputs(ctx context.Context, m *validate.TypedForm[draft]) [
 func (f accountForm) banks(context.Context, draft) ([]kit.Option, error) {
 	out := make([]kit.Option, len(f.Institutions))
 	for i, bank := range f.Institutions {
-		out[i] = kit.Option{Value: bank.ID, Label: kit.Lit(bank.Name)}
+		out[i] = kit.Option{Value: cmp.Or(bank.ID, bank.Name), Label: kit.Lit(bank.Name)}
 	}
 	return out, nil
 }

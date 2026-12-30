@@ -4,7 +4,6 @@ package transactions
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -25,7 +24,7 @@ func (p *ledger) reviewOpening(s sheet) *design.Opening {
 		return nil
 	}
 	count := func(key string, n int) design.Sentence {
-		return design.SayCount("web.transactions.review."+key, n, design.Figure("count", strconv.Itoa(n), design.Plain))
+		return design.SayCount("web.transactions.review."+key, n, design.Figure("count", design.CountText(n), design.Plain))
 	}
 	title := "title"
 	if s.look.view().Time.Kind == transactions.AllDays {
@@ -33,7 +32,11 @@ func (p *ledger) reviewOpening(s sheet) *design.Opening {
 	}
 	out := &design.Opening{Answer: []design.Sentence{count(title, review.Count)}}
 	if review.Ready > 0 {
-		out.Answer = append(out.Answer, count("ready", review.Ready))
+		if review.Count == 1 && review.Ready == 1 {
+			out.Answer = append(out.Answer, design.Say("web.transactions.review.ready.one"))
+		} else {
+			out.Answer = append(out.Answer, count("ready", review.Ready))
+		}
 	}
 	switch {
 	case !review.CanEdit:
@@ -64,6 +67,7 @@ func (p *ledger) waiting(ctx context.Context, now shape, s rx.Getter[sheet]) h.N
 			Label: kit.Msg("web.transactions.review.label"), Selection: p.reviewChosen, Keys: p.reviewKeys(ctx),
 			Groups: func(t *rx.Track) []design.Group {
 				s := s(t)
+				openLink := p.rowLinkers(false).open
 				out := make([]design.Group, len(s.review.Tiers))
 				for i, tier := range s.review.Tiers {
 					out[i] = design.Group{ID: string(tier.Kind), Title: i18n.T(ctx, "web.transactions.review."+string(tier.Kind)), Count: tier.Count}
@@ -71,7 +75,7 @@ func (p *ledger) waiting(ctx context.Context, now shape, s rx.Getter[sheet]) h.N
 						out[i].Action = p.useAll(ctx, s.review, "all", "web.transactions.review.all")
 					}
 					for _, merchant := range tier.Merchants {
-						out[i].Rows = append(out[i].Rows, p.merchant(ctx, s, tier.Kind, merchant, false))
+						out[i].Rows = append(out[i].Rows, p.merchant(ctx, s, tier.Kind, merchant, false, openLink))
 					}
 				}
 				return out
@@ -90,35 +94,52 @@ func (p *ledger) useAll(ctx context.Context, review transactions.Review, id, lab
 		return nil
 	}
 	choices, count := review.Sure, review.SureCount
-	return &widgets.Action{ID: id, Label: kit.Lit(plural(ctx, labelKey, count)), Variant: kit.Outline, OnClick: func() {
-		p.queue(plural(ctx, "web.transactions.did.filedAll", count), func(ctx context.Context) (kernel.Receipt, error) { return p.area.CategorizeAll(ctx, choices) })
+	var allRefs []transactions.Ref
+	for _, c := range choices {
+		allRefs = append(allRefs, c.Transactions...)
+	}
+	return &widgets.Action{ID: id, Label: kit.Lit(design.Plural(ctx, labelKey, count)), Variant: kit.Outline, OnClick: func() {
+		p.queueRefs("useAll", design.Plural(ctx, "web.transactions.did.filedAll", count), allRefs, func(ctx context.Context) (kernel.Receipt, error) { return p.area.CategorizeAll(ctx, choices) })
 	}}
 }
 
-func (p *ledger) merchant(ctx context.Context, s sheet, tier transactions.TierKind, m transactions.Merchant, table bool) design.Row {
+func (p *ledger) merchant(ctx context.Context, s sheet, tier transactions.TierKind, m transactions.Merchant, table bool, openLink verbLinker) design.Row {
 	first := m.Transactions[0].ID
-	out := design.Row{ID: m.ID, Title: m.Payee, Href: p.addressWith(panel{openVerb, first}), Total: &m.Total, Signed: true, Note: why(ctx, m)}
+	out := design.Row{ID: m.ID, Title: m.Payee, Href: openLink.of(first), Total: &m.Total, Signed: true, Note: why(ctx, m)}
 	if m.Payee == "" {
 		out.Title = i18n.T(ctx, "web.transactions.unnamed")
 	}
-	days := capital(design.DayAlone(ctx, m.To, s.Today))
+	days := design.DayStarts(ctx, m.To, s.Today)
 	if !m.From.Equal(m.To) {
 		from, to := ends(ctx, design.DayAlone, m.From, m.To, s.Today)
 		days = capital(i18n.T(ctx, "web.transactions.days", i18n.Str("from", from), i18n.Str("to", to)))
 	}
 	if table {
-		if m.Suggested != nil && s.CanEdit { // the button beside it names the category
+		switch {
+		case m.Suggested != nil: // the button or the viewer's Category column names the category
 			out.Note = because(ctx, "web.transactions.review.short.", *m.Suggested)
+		case !s.CanEdit && m.Category != "": // the viewer's Category column already names the category
+			switch {
+			case m.Times >= 2:
+				out.Note = i18n.T(ctx, "web.transactions.note.high", design.Count("count", m.Times))
+			case m.ByItself:
+				out.Note = i18n.T(ctx, "web.transactions.review.short.itself")
+			default:
+				out.Note = i18n.T(ctx, "web.transactions.review.short.flagged")
+			}
 		}
-		out.Facts = reviewFacts(ctx, m, days)
+		out.Facts = reviewFacts(ctx, m, days, s.CanEdit)
 	} else {
 		out.Facts = []design.Fact{{Text: days}}
 		if n := len(m.Transactions); n > 1 {
-			out.Facts = append(out.Facts, design.Fact{Text: plural(ctx, "web.transactions.review.count", n)})
+			out.Facts = append(out.Facts, design.Fact{Text: design.Plural(ctx, "web.transactions.review.count", n)})
 		}
 	}
 	if s.CanEdit {
 		out.Actions, out.Menu = p.settle(ctx, tier, m, first)
+		if len(out.Actions) > 0 {
+			out.ActionLabels = p.filingActionLabels(ctx, out.Actions, out.Title)
+		}
 	}
 	return out
 }
@@ -128,8 +149,18 @@ func why(ctx context.Context, m transactions.Merchant) string {
 	switch {
 	case m.Suggested != nil:
 		return because(ctx, "web.transactions.review.", *m.Suggested)
+	case m.Category != "":
+		cat := design.Named("category", m.Category)
+		switch {
+		case m.Times >= 2:
+			return i18n.T(ctx, "web.transactions.review.filed.high", cat, design.Count("count", m.Times))
+		case m.ByItself:
+			return i18n.T(ctx, "web.transactions.review.filed.itself", cat)
+		default:
+			return i18n.T(ctx, "web.transactions.review.filed.flagged", cat)
+		}
 	case m.Account != "":
-		return i18n.T(ctx, "web.transactions.review.to", i18n.Str("account", m.Account))
+		return i18n.T(ctx, "web.transactions.review.to", design.Named("account", m.Account))
 	case m.Unpaired:
 		return i18n.T(ctx, "web.transactions.note.unpaired")
 	case m.Unbalanced:
@@ -159,6 +190,9 @@ func (p *ledger) settle(ctx context.Context, tier transactions.TierKind, m trans
 	case tier == transactions.TierTransfer:
 		return []widgets.Action{action("transfer", "do.transfer", kit.Outline, pair)},
 			[]widgets.MenuEntry{entry("payment", "review.pay", func() { p.accept(ctx, m.Transactions...) })}
+	case m.CanAccept && m.Category != "":
+		return []widgets.Action{action("right", "do.right", kit.Outline, func() { p.accept(ctx, m.Transactions...) })},
+			[]widgets.MenuEntry{entry("category", "do.category", choose)}
 	case m.Unpaired:
 		return []widgets.Action{action("find", "is.unpaired.do", kit.Outline, pair)}, nil
 	case m.Unbalanced:

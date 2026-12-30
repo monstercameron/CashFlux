@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 	firststeps "github.com/monstercameron/CashFlux/internal/setup"
 )
@@ -19,7 +20,7 @@ import (
 var steps = []Step{Currency, Accounts, Bills, Pay, Categories, People}
 
 func page(r kernel.Reader, view View, today time.Time, canEdit, canManage bool) (Page, error) {
-	f, err := read(r)
+	f, err := readShown(r)
 	if err != nil {
 		return Page{}, err
 	}
@@ -56,7 +57,11 @@ func page(r kernel.Reader, view View, today time.Time, canEdit, canManage bool) 
 			out.Starters = slices.Clone(starters)
 		}
 	}
-	for _, step := range firststeps.FirstSteps(f.accounts, f.records[kernel.Transactions.Table()], f.records[kernel.Budgets.Table()], f.records[kernel.Goals.Table()]) {
+	budgets, err := kernelread.BudgetsInForce(r, f.records[kernel.Budgets.Table()], today)
+	if err != nil {
+		return Page{}, err
+	}
+	for _, step := range firststeps.FirstSteps(f.accounts, f.records[kernel.Transactions.Table()], budgets, f.records[kernel.Goals.Table()]) {
 		if !step.Done && step.ID != firststeps.FirstAccount {
 			out.Ahead = append(out.Ahead, FirstStep(step.ID))
 		}
@@ -143,13 +148,7 @@ func (f facts) choices() (into, from []Choice) {
 		return a.Archived || !spendable(a.Type) && !a.Type.IsRevolving()
 	})
 	slices.SortFunc(accounts, func(a, b domain.Account) int {
-		if first := f.settings.DefaultAccountID; a.ID != b.ID && (a.ID == first || b.ID == first) {
-			if a.ID == first {
-				return -1
-			}
-			return 1
-		}
-		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.ID, b.ID))
+		return cmp.Or(cmp.Compare(f.turn(a), f.turn(b)), cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.ID, b.ID))
 	})
 	for _, a := range accounts {
 		choice := Choice{AccountID: a.ID, Name: a.Name, Currency: cmp.Or(a.Currency, f.settings.BaseCurrency)}
@@ -159,6 +158,22 @@ func (f facts) choices() (into, from []Choice) {
 		from = append(from, choice)
 	}
 	return into, from
+}
+
+// turn says how early an account is offered: the household's default account, then those for every day,
+// then other cash. Cards are last, also when one is the default account: a bill that is charged to a card
+// does not lower what can be spent, so a card has to be somebody's choice.
+func (f facts) turn(a domain.Account) int {
+	switch {
+	case !spendable(a.Type):
+		return 3
+	case a.ID == f.settings.DefaultAccountID:
+		return 0
+	case a.Type == domain.TypeChecking || a.Type == domain.TypeDebit:
+		return 1
+	default:
+		return 2
+	}
 }
 
 // regulars returns what comes in and what goes out again and again, the soonest due first.

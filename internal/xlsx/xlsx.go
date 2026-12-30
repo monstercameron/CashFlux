@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 
 // Package xlsx provides a minimal pure-Go reader for .xlsx files (Office Open XML
-// SpreadsheetML). It opens the zip archive, reads the shared-strings table and the
-// first worksheet, and returns all rows as [][]string.
+// SpreadsheetML). It opens the zip archive, reads the shared-strings table and all
+// worksheets, and returns their rows as [][]string.
 //
-// Zip-bomb guard: total decompressed bytes per entry are capped at 50 MB and the
-// number of zip entries is capped at 1 000; either limit exceeded returns an error.
+// Zip-bomb guard: the decompressed bytes that are read are capped at 50 MB together and
+// the number of zip entries at 1 000; either limit exceeded returns an error.
 //
 // Pure Go, stdlib only (archive/zip, encoding/xml, bytes). No syscall/js.
 package xlsx
@@ -13,16 +13,19 @@ package xlsx
 import (
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"encoding/xml"
 	"fmt"
 	"io"
 	"math/big"
+	"path"
+	"slices"
 	"strconv"
 	"strings"
 )
 
 const (
-	// maxDecompressedBytes is the zip-bomb size cap per entry (50 MB).
+	// maxDecompressedBytes is the zip-bomb size cap for all that is read (50 MB).
 	maxDecompressedBytes = 50 << 20
 	// maxZipEntries is the zip-bomb entry-count cap.
 	maxZipEntries = 1_000
@@ -33,71 +36,206 @@ const (
 	maxCells = 5_000_000
 )
 
-// Parse opens data as an .xlsx zip archive and returns the rows of the first
-// worksheet as cell strings. Cells are in column order; sparse rows are padded
-// to the last non-empty column with empty strings.
-func Parse(data []byte) ([][]string, error) {
-	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
-	if err != nil {
-		return nil, fmt.Errorf("xlsx: open zip: %w", err)
-	}
-	if len(zr.File) > maxZipEntries {
-		return nil, fmt.Errorf("xlsx: zip entry count %d exceeds limit %d", len(zr.File), maxZipEntries)
-	}
-
-	// Locate the files we need.
-	var sharedStringsFile, sheet1File *zip.File
-	for _, f := range zr.File {
-		switch f.Name {
-		case "xl/sharedStrings.xml":
-			sharedStringsFile = f
-		case "xl/worksheets/sheet1.xml":
-			sheet1File = f
-		}
-	}
-	if sheet1File == nil {
-		return nil, fmt.Errorf("xlsx: xl/worksheets/sheet1.xml not found in archive")
-	}
-
-	// Read shared strings (absent when all cells are inline or numeric).
-	var shared []string
-	if sharedStringsFile != nil {
-		b, err := readZipEntry(sharedStringsFile)
-		if err != nil {
-			return nil, fmt.Errorf("xlsx: read sharedStrings.xml: %w", err)
-		}
-		shared, err = parseSharedStrings(b)
-		if err != nil {
-			return nil, fmt.Errorf("xlsx: parse sharedStrings.xml: %w", err)
-		}
-	}
-
-	// Read and parse the worksheet.
-	b, err := readZipEntry(sheet1File)
-	if err != nil {
-		return nil, fmt.Errorf("xlsx: read sheet1.xml: %w", err)
-	}
-	rows, err := parseSheet(b, shared)
-	if err != nil {
-		return nil, fmt.Errorf("xlsx: parse sheet1.xml: %w", err)
-	}
-	return rows, nil
+// Sheet is one worksheet.
+type Sheet struct {
+	Name string
+	// Hidden: a person who opens the file does not see it.
+	Hidden bool
+	// Rows are the cells in column order. Sparse rows are padded to the last non-empty column with
+	// empty strings.
+	Rows [][]string
 }
 
-// readZipEntry decompresses one zip entry, enforcing the size cap.
-func readZipEntry(f *zip.File) ([]byte, error) {
+// Book is a whole file.
+type Book struct {
+	// Sheets come in the order of their tabs.
+	Sheets []Sheet
+	// From1904 says that the number of a day counts from January 1, 1904 and not from 1900, as in files
+	// that Excel for the Mac made: https://support.microsoft.com/en-us/office/date-systems-in-excel-e7fe7167-48a9-4b96-bb53-5612a800b487
+	From1904 bool
+}
+
+// Parse returns the rows of the first worksheet.
+func Parse(data []byte) ([][]string, error) {
+	book, err := Open(data)
+	if err != nil {
+		return nil, err
+	}
+	return book.Sheets[0].Rows, nil
+}
+
+// Open reads all worksheets of an .xlsx zip archive. There is at least one.
+func Open(data []byte) (Book, error) {
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return Book{}, fmt.Errorf("xlsx: open zip: %w", err)
+	}
+	if len(zr.File) > maxZipEntries {
+		return Book{}, fmt.Errorf("xlsx: zip entry count %d exceeds limit %d", len(zr.File), maxZipEntries)
+	}
+	a := archive{files: make(map[string]*zip.File, len(zr.File)), room: maxDecompressedBytes, cells: maxCells}
+	for _, f := range zr.File {
+		a.files[f.Name] = f
+	}
+	var book workbook
+	if err := a.decode("xl/workbook.xml", &book); err != nil {
+		return Book{}, err
+	}
+	shared, err := a.sharedStrings()
+	if err != nil {
+		return Book{}, err
+	}
+	tabs, err := a.tabs(book)
+	if err != nil {
+		return Book{}, err
+	}
+	out := Book{From1904: book.Properties.From1904 == "1" || strings.EqualFold(book.Properties.From1904, "true")}
+	for _, t := range tabs {
+		b, err := a.read(t.file)
+		if err != nil {
+			return Book{}, fmt.Errorf("xlsx: read %s: %w", t.file, err)
+		}
+		rows, err := parseSheet(b, shared, &a.cells)
+		if err != nil {
+			return Book{}, fmt.Errorf("xlsx: parse %s: %w", t.file, err)
+		}
+		out.Sheets = append(out.Sheets, Sheet{Name: t.name, Hidden: t.hidden, Rows: rows})
+	}
+	return out, nil
+}
+
+// archive is the zip file with what may still be read of it.
+type archive struct {
+	files map[string]*zip.File
+	room  int64 // bytes
+	cells int
+}
+
+func (a *archive) read(name string) ([]byte, error) {
+	b, err := readZipEntry(a.files[name], a.room)
+	a.room -= int64(len(b))
+	return b, err
+}
+
+// decode reads a part of the file, if there is one of this name.
+func (a *archive) decode(name string, to any) error {
+	if a.files[name] == nil {
+		return nil
+	}
+	b, err := a.read(name)
+	if err != nil {
+		return fmt.Errorf("xlsx: read %s: %w", name, err)
+	}
+	if err := xml.Unmarshal(b, to); err != nil {
+		return fmt.Errorf("xlsx: parse %s: %w", name, err)
+	}
+	return nil
+}
+
+// sharedStrings are absent when all cells are inline or numeric.
+func (a *archive) sharedStrings() ([]string, error) {
+	const name = "xl/sharedStrings.xml"
+	if a.files[name] == nil {
+		return nil, nil
+	}
+	b, err := a.read(name)
+	if err != nil {
+		return nil, fmt.Errorf("xlsx: read sharedStrings.xml: %w", err)
+	}
+	shared, err := parseSharedStrings(b)
+	if err != nil {
+		return nil, fmt.Errorf("xlsx: parse sharedStrings.xml: %w", err)
+	}
+	return shared, nil
+}
+
+// workbook lists the tabs, and relations the files they are in.
+type workbook struct {
+	Properties struct {
+		From1904 string `xml:"date1904,attr"`
+	} `xml:"workbookPr"`
+	Sheets []struct {
+		Name       string     `xml:"name,attr"`
+		State      string     `xml:"state,attr"`
+		Attributes []xml.Attr `xml:",any,attr"`
+	} `xml:"sheets>sheet"`
+}
+
+type relations struct {
+	All []struct {
+		ID     string `xml:"Id,attr"`
+		Target string `xml:"Target,attr"`
+	} `xml:"Relationship"`
+}
+
+// tab is a worksheet before it is read.
+type tab struct {
+	name, file string
+	hidden     bool
+}
+
+const sheetFolder = "xl/worksheets/"
+
+// tabs returns the worksheets in their order. Those that the list of tabs does not lead to come after the
+// others by the number in the name of their file, so that none is passed over. A chart is no worksheet.
+func (a *archive) tabs(book workbook) ([]tab, error) {
+	var related relations
+	if err := a.decode("xl/_rels/workbook.xml.rels", &related); err != nil {
+		return nil, err
+	}
+	at := map[string]string{}
+	for _, r := range related.All {
+		file := strings.TrimPrefix(r.Target, "/")
+		if !strings.HasPrefix(r.Target, "/") {
+			file = path.Join("xl", r.Target)
+		}
+		at[r.ID] = file
+	}
+	var out []tab
+	used := map[string]bool{}
+	for i, s := range book.Sheets {
+		file := ""
+		for _, attribute := range s.Attributes {
+			if attribute.Name.Local == "id" {
+				file = at[attribute.Value]
+			}
+		}
+		if len(related.All) == 0 {
+			file = sheetFolder + "sheet" + strconv.Itoa(i+1) + ".xml"
+		}
+		if a.files[file] == nil || !strings.HasPrefix(file, sheetFolder) || used[file] {
+			continue
+		}
+		used[file] = true
+		out = append(out, tab{name: s.Name, file: file, hidden: s.State != "" && s.State != "visible"})
+	}
+	var rest []tab
+	for name := range a.files {
+		if strings.HasPrefix(name, sheetFolder) && path.Dir(name)+"/" == sheetFolder && path.Ext(name) == ".xml" && !used[name] {
+			rest = append(rest, tab{name: strings.TrimSuffix(path.Base(name), ".xml"), file: name})
+		}
+	}
+	slices.SortFunc(rest, func(x, y tab) int { return cmp.Or(len(x.file)-len(y.file), strings.Compare(x.file, y.file)) })
+	if out = append(out, rest...); len(out) == 0 {
+		return nil, fmt.Errorf("xlsx: there is no worksheet in the archive")
+	}
+	return out, nil
+}
+
+// readZipEntry decompresses one zip entry of at most room bytes.
+func readZipEntry(f *zip.File, room int64) ([]byte, error) {
 	rc, err := f.Open()
 	if err != nil {
 		return nil, err
 	}
 	defer rc.Close()
-	lr := io.LimitReader(rc, maxDecompressedBytes+1)
+	lr := io.LimitReader(rc, room+1)
 	b, err := io.ReadAll(lr)
 	if err != nil {
 		return nil, err
 	}
-	if int64(len(b)) > maxDecompressedBytes {
-		return nil, fmt.Errorf("decompressed size exceeds %d byte limit", maxDecompressedBytes)
+	if int64(len(b)) > room {
+		return nil, fmt.Errorf("decompressed size exceeds the limit of %d bytes", maxDecompressedBytes)
 	}
 	return b, nil
 }
@@ -196,13 +334,14 @@ func colIndex(letters string) int {
 	return idx - 1
 }
 
-func parseSheet(data []byte, shared []string) ([][]string, error) {
+// parseSheet reads a worksheet that has at most this many cells, and takes them off.
+func parseSheet(data []byte, shared []string, room *int) ([][]string, error) {
 	var sd sheetData
 	if err := xml.Unmarshal(data, &sd); err != nil {
 		return nil, err
 	}
 
-	rows, cells := make([][]string, 0, len(sd.Rows)), 0
+	rows := make([][]string, 0, len(sd.Rows))
 	for _, wsrow := range sd.Rows {
 		if len(wsrow.Cells) == 0 {
 			rows = append(rows, []string{})
@@ -223,15 +362,8 @@ func parseSheet(data []byte, shared []string) ([][]string, error) {
 		if maxCol >= maxColumns {
 			return nil, fmt.Errorf("a cell is in a column after XFD, the last one there is")
 		}
-		if cells += maxCol + 1; cells > maxCells {
-			return nil, fmt.Errorf("the worksheet has more than %d cells", maxCells)
-		}
-
-		if maxCol >= maxColumns {
-			return nil, fmt.Errorf("a cell is in a column after XFD, the last one there is")
-		}
-		if cells += maxCol + 1; cells > maxCells {
-			return nil, fmt.Errorf("the worksheet has more than %d cells", maxCells)
+		if *room -= maxCol + 1; *room < 0 {
+			return nil, fmt.Errorf("the file has more than %d cells", maxCells)
 		}
 
 		row := make([]string, maxCol+1)

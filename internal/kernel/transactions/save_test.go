@@ -165,6 +165,45 @@ func TestEditTransfer(t *testing.T) {
 	same(t, "without a side", record(t, f, kernel.Transactions, "lone").Amount, usd(-30_00))
 }
 
+func TestEditTransferNoteKeepsOtherSideCleared(t *testing.T) {
+	t.Run("reconciled incoming side stays cleared when editing note", func(t *testing.T) {
+		f, api := household(t)
+		in := record(t, f, kernel.Transactions, "in")
+		in = in.MarkCleared(true, day(10))
+		kerneltest.Seed(t, f, kernel.Transactions, in)
+		sav := record(t, f, kernel.Accounts, "savings")
+		sav.Reconciliations = []domain.Reconciliation{{At: day(11), StatementDate: day(10), StatementBalance: usd(100_00)}}
+		kerneltest.Seed(t, f, kernel.Accounts, sav)
+
+		edit := form(t, api, "in")
+		same(t, "form cleared from leaving side", edit.Cleared, false)
+		edit.Note = "Emergency buffer"
+		done(t)(api.Edit(t.Context(), edit.Edit))
+
+		gotOut := record(t, f, kernel.Transactions, "out")
+		gotIn := record(t, f, kernel.Transactions, "in")
+		same(t, "cleared preserved", []bool{gotOut.Cleared, gotIn.Cleared}, []bool{false, true})
+		same(t, "note synced", []string{gotOut.Note, gotIn.Note}, []string{"Emergency buffer", "Emergency buffer"})
+		same(t, "reconciliation intact", len(record(t, f, kernel.Accounts, "savings").Reconciliations), 1)
+	})
+
+	t.Run("uncleared incoming side stays uncleared when outgoing side is cleared", func(t *testing.T) {
+		f, api := household(t)
+		out := record(t, f, kernel.Transactions, "out")
+		out = out.MarkCleared(true, day(10))
+		kerneltest.Seed(t, f, kernel.Transactions, out)
+
+		edit := form(t, api, "out")
+		same(t, "form cleared", edit.Cleared, true)
+		edit.Note = "Checked"
+		done(t)(api.Edit(t.Context(), edit.Edit))
+
+		gotOut := record(t, f, kernel.Transactions, "out")
+		gotIn := record(t, f, kernel.Transactions, "in")
+		same(t, "cleared preserved", []bool{gotOut.Cleared, gotIn.Cleared}, []bool{true, false})
+	})
+}
+
 func TestEditTransferBetweenCurrencies(t *testing.T) {
 	f, api := household(t)
 	done(t)(api.MakeTransfer(t.Context(), transactions.Pairing{Transaction: refs(t, api, "mystery")[0], NewID: "euros", AccountID: "euro", Received: eur(11_00)}))
@@ -348,6 +387,45 @@ func TestFormDirectionAndPayeeHelpers(t *testing.T) {
 	same(t, "payee applied", []any{blank.Payee, blank.CategoryID, blank.AccountID, blank.ComesIn}, []any{"Market", "groceries", "savings", false})
 }
 
+// Money that comes in under a category for spending counted as income unless somebody also used the switch
+// or linked the purchase.
+func TestACategoryForSpendingMeansMoneyBack(t *testing.T) {
+	_, api := household(t)
+	f := form(t, api, "")
+	marked := func(what string, want bool) {
+		t.Helper()
+		same(t, what, []any{f.CategoryID, f.MoneyBack}, []any{f.CategoryID, want})
+	}
+	f.SetCategory(&f.Draft, "groceries")
+	marked("a purchase", false)
+	f.SetDirection(&f.Draft, true)
+	marked("turned round", true)
+	f.SetMoneyBack(&f.Draft, false)
+	marked("switched off by a person", false)
+	f.SetCategory(&f.Draft, "fun")
+	marked("another category for spending", true)
+	f.SetCategory(&f.Draft, "pay")
+	marked("pay", false)
+	f.Payees = []transactions.Payee{{Name: "Market", CategoryID: "groceries", ComesIn: true}}
+	f.ApplyPayee(&f.Draft, transactions.Payee{CategoryID: f.CategoryID, AccountID: f.AccountID, ComesIn: f.ComesIn}, "Market")
+	marked("as the last time from this shop", true)
+
+	linked := form(t, api, "shoes-back")
+	linked.SetCategory(&linked.Draft, "fun")
+	same(t, "a linked refund needs no mark", linked.MoneyBack, false)
+}
+
+// A line that is typed is filed as the last time from the same shop, and counts as the form would count it.
+func TestALineAboutARefundIsMoneyBack(t *testing.T) {
+	f, api := household(t)
+	done(t)(api.Add(t.Context(), transactions.Draft{
+		ID: "first", AccountID: "checking", Day: day(10), Payee: "Boot Barn", CategoryID: "fun", Amount: size(30_00), ComesIn: true, MoneyBack: true,
+	}))
+	done(t)(api.AddLine(t.Context(), "second", "+12 Boot Barn", false))
+	got := record(t, f, kernel.Transactions, "second")
+	same(t, "the line", []any{got.Amount, got.CategoryID, got.MoneyBack}, []any{usd(12_00), "fun", true})
+}
+
 func TestAddIncomingRefundWithSpendingCategory(t *testing.T) {
 	f, api := household(t)
 	draft := transactions.Draft{
@@ -362,4 +440,27 @@ func TestAddIncomingRefundWithSpendingCategory(t *testing.T) {
 	done(t)(api.Add(t.Context(), draft))
 	got := record(t, f, kernel.Transactions, "refund-1")
 	same(t, "refund saved", []any{got.Amount, got.CategoryID}, []any{usd(42_50), "fun"})
+}
+
+func TestEditSplitIncomeToExpenseRefused(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "bonus", Name: "Bonus", Kind: domain.KindIncome})
+	done(t)(api.Add(t.Context(), transactions.Draft{
+		ID: "pay-split", AccountID: "checking", Day: day(10), Payee: "Employer",
+		CategoryID: "pay", Amount: size(100_00), ComesIn: true,
+	}))
+	done(t)(api.Split(t.Context(), transactions.Split{
+		Ref: refs(t, api, "pay-split")[0],
+		Lines: []transactions.SplitLine{
+			{ID: "1", CategoryID: "pay", Amount: size(60_00)},
+			{ID: "2", CategoryID: "bonus", Amount: size(40_00)},
+		},
+	}))
+	edit := form(t, api, "pay-split")
+	edit.ComesIn = false
+	refused(t, transactions.ProblemDirection)(api.Edit(t.Context(), edit.Edit))
+	got := record(t, f, kernel.Transactions, "pay-split")
+	if !got.Amount.IsPositive() {
+		t.Fatalf("refused edit still flipped amount: %+v", got)
+	}
 }

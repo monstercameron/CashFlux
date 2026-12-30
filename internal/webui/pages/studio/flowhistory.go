@@ -47,7 +47,7 @@ func (p *page) history(ctx context.Context, now rx.Getter[workflows.Runs], older
 		},
 		func(ctx context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return now(t).More }, func(ctx context.Context) h.Node {
-				return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "older"}, Label: kit.Msg("web.studio.flow.older"), Variant: kit.Ghost, OnClick: older})
+				return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "older"}, Label: kit.Msg("web.studio.flow.older"), Variant: kit.Ghost, OnClick: older})
 			})
 		})
 }

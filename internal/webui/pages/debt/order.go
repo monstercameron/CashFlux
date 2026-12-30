@@ -25,11 +25,11 @@ func (p *plan) order(ctx context.Context, page rx.Getter[debt.Page]) h.Node {
 		return nil, ""
 	}
 	return design.Panel(ctx, widgets.PanelOpts{
-		Common: kit.Common{ID: "orders"}, Title: kit.Msg("web.debt.order"), HeadingLevel: 2,
+		Common: kit.Common{ID: "orders", Attrs: []h.Item{h.Data("screen", "")}}, Title: kit.Msg("web.debt.order"), HeadingLevel: 2,
 		Body: func(ctx context.Context) h.Node {
 			by := rx.New("")
 			rx.WatchSync(ctx, func(t *rx.Track) { _, chosen := orders(t); by.Set(string(chosen)) })
-			return kit.RadioGroup(ctx, kit.RadioGroupOpts{
+			return h.Div(h.Data("screen", ""), kit.RadioGroup(ctx, kit.RadioGroupOpts{
 				Common: kit.Common{ID: "order"}, Legend: kit.Msg("web.debt.order.legend"), Layout: kit.RadioCards, CardColumns: 2, Value: by,
 				OptionsFn: func(t *rx.Track) []kit.Option {
 					results, _ := orders(t)
@@ -39,8 +39,8 @@ func (p *plan) order(ctx context.Context, page rx.Getter[debt.Page]) h.Node {
 					}
 					return out
 				},
-				OnChange: func(order string) { p.try(orderKey, order) },
-			})
+				OnChange: func(order string) { design.SetWord(p.rc, orderKey, order) },
+			}))
 		},
 	})
 }

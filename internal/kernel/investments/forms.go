@@ -61,6 +61,8 @@ type Edit struct {
 	HoldingID string
 	// AccountID is where the holding belongs, "account". Empty leaves it where it is.
 	AccountID string
+	// Currency is the currency of the holding's amounts, filled in by Form. Edit ignores it.
+	Currency string
 	Details
 	Shares Decimal
 	Paid   *money.Money
@@ -68,11 +70,10 @@ type Edit struct {
 }
 
 // Move is what happens to two accounts when a holding goes from one to the other. The balances stay as they
-// are: when the shares really went to another broker, somebody has to enter new ones.
+// are: when the shares really went to another broker, somebody has to enter new ones. Past sales stay in the
+// account where they took place.
 type Move struct {
 	From, To MoveSide
-	// Sales is how many recorded sales of the holding move with it.
-	Sales int
 }
 
 // MoveSide is one of the two accounts.
@@ -226,6 +227,9 @@ type Import struct {
 	// GoneIDs are holdings that are not in the file and that the household no longer has. They are
 	// deleted as by Remove. The others that are not in the file stay as they are.
 	GoneIDs []string
+	// NotSplitIDs are holdings with ImportRow.Split of which the person says that the shares were not split.
+	// The purchases stay as they are then, and the shares that they do not explain have no day.
+	NotSplitIDs []string
 	// Stamp is that of the preview the person agreed to. PreviewImport ignores it.
 	Stamp kernel.Stamp
 }
@@ -295,13 +299,22 @@ type ImportRow struct {
 	// Fewer is how many shares fewer the file has, zero when it does not. Import takes over the number
 	// of the file and records no sale.
 	Fewer Decimal
+	// Split says that the file has another number of shares at the same cost, which is what a split of shares, or
+	// putting them together, looks like. Every purchase then keeps its day and its cost and gets its part of the
+	// new shares, unless the holding is in Import.NotSplitIDs. The page asks.
+	Split bool
 }
 
-// Amounts are what a table can say about a holding. Price and Cost are nil when they are not known.
+// Amounts are what a table can say about a holding. Price and Cost are nil when they are not known, and what
+// nobody has said about the rest is empty. Whatever an import changes differs between Before and After, so
+// that the page can show it.
 type Amounts struct {
-	Shares Decimal
-	Price  *Price
-	Cost   *money.Money
+	Shares           Decimal
+	Price            *Price
+	Cost             *money.Money
+	Name, Ticker     string
+	Class            Class
+	Industry, Region string
 }
 
 // SkipReason says why a line is left out.

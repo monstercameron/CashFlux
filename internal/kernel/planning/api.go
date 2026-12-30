@@ -80,7 +80,7 @@ type CashState string
 
 const (
 	// CashNoAccount means that no account in use holds cash, or that none that does has an exchange
-	// rate, which Missing then says. Only Today, CanEdit and Missing are filled in.
+	// rate (dues.Forecast.Known), which Missing then says. Only Today, CanEdit and Missing are filled in, and End is zero.
 	CashNoAccount CashState = "noAccount"
 	// CashNothingDue means that nothing is due in the days asked for, so there is nothing to work out.
 	// Then Start is there and the days are not.
@@ -95,8 +95,8 @@ const (
 
 // Cash is what the checking, debit, savings and cash accounts in use hold on the days ahead: what they
 // hold at the end of today, and then everything on the household's one list of dues and every
-// transaction already entered for a later day, each on its day. What is overdue counts today. Transfers
-// between two of these accounts change nothing. It is the forecast of Bills and of Home. Spending that
+// transaction already entered for a later day, each on its day. What is overdue counts today. A transfer
+// between two of these accounts changes only what its two sides differ by. It is the forecast of Bills and of Home. Spending that
 // nobody entered is not in it.
 type Cash struct {
 	Today   time.Time
@@ -168,7 +168,8 @@ type CashMove struct {
 	// ItemID is what recurring.API.Item takes: an item, or the debt whose minimum payment it is. It is
 	// empty for a transaction entered for a later day.
 	ItemID, TransactionID, Name string
-	// Day is when it is due. Overdue means before today.
+	// Day is when it is due. It can have passed: Overdue means that the payment is late, by the rule of Bills, and
+	// without it the payment may still be booked.
 	Day     time.Time
 	Overdue bool
 	Amount  money.Money
@@ -181,7 +182,7 @@ type CashGroup struct {
 	// Amount is that of one payment, and Days are all days it is due on, in order.
 	Amount money.Money
 	Days   []time.Time
-	// Overdue means that the first of Days is before today.
+	// Overdue means that the first of Days is of a payment that is late, as in CashMove.
 	Overdue bool
 }
 
@@ -263,8 +264,10 @@ type Purchase struct {
 	Overspent *money.Money
 	// Left is what there is to spend after the purchase, and Short what is missing. Neither is below zero.
 	Left, Short money.Money
-	// By is the first month in which it fits.
+	// By is the first month in which it fits, from the one asked for on.
 	By time.Time
+	// Sooner is there when it does not fit in the month asked for, but does before.
+	Sooner *Sooner
 	// Stuck says why it never does.
 	Stuck Stuck
 	// Ready is the first day on which there is a usual month.
@@ -280,6 +283,12 @@ type Purchase struct {
 	Ahead *Ahead
 	// Missing are all currencies left out, sorted and without repeats.
 	Missing []string
+}
+
+// Sooner is the first month in which a price fits, zero for now, and what there is to spend after it then.
+type Sooner struct {
+	Month time.Time
+	Left  money.Money
 }
 
 // Line is one step on the way from what there is to spend to what is left. Amount is added when it is
@@ -318,8 +327,9 @@ type Pace struct {
 	Before, Income money.Money
 	// Debts is what payments to debts take out of Before in the pace of a purchase, because that money
 	// cannot be spent. Interest that was booked as spending is off Before already and not in it, so it can
-	// be below zero when nobody paid. Nil when it is nothing, and for net worth, which payments to debts
-	// do not change.
+	// be below zero: when nobody paid, and when Goals has the payment with its interest. Of a card, only what
+	// was paid beyond what was bought with it is in it. Nil when it is nothing, and for net worth, which
+	// payments to debts do not change.
 	Debts *money.Money
 	// Kept is Before less Debts.
 	Kept money.Money
@@ -376,7 +386,7 @@ type Year struct {
 	// Inflation each year. Nil when prices do not rise.
 	Real      *money.Money
 	Inflation int
-	// Plans are in the order of their names.
+	// Plans are ordered with those that run out soonest first, then unknown ones, then the rest by name.
 	Plans []PlanRow
 	// Pace is nil without a usual month.
 	Pace *Pace

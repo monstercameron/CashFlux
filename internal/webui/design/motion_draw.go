@@ -28,11 +28,12 @@ var (
 )
 
 // opened slides a window over its contents and the contents back by as much, so that they stand
-// still while more and more of them can be seen. That needs no layout and no mask.
+// still while more and more of them can be seen. That needs no layout and no mask. What is drawn again
+// stands there at once, in the same two boxes.
 func opened(ctx context.Context, name string, items ...h.Item) h.Node {
 	v := visitOf(ctx)
 	if !v.first(name) {
-		return h.Div(append(items, windowStyle.Sheet())...)
+		return h.Div(windowStyle.Sheet(), h.Div(append(items, viewStyle.Sheet())...))
 	}
 	slide := func(ctx context.Context, el *h.ElRef, from string, then func()) {
 		newMover(ctx, el).play(movement{frames: []graphics.Keyframe{{"translate": from}, {"translate": "0"}}, wait: drawWait, time: drawTime, ease: easeInOut}, then)

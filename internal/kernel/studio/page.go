@@ -6,10 +6,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"time"
 
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/figures"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/made"
+	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/tiles"
 )
 
@@ -29,9 +33,15 @@ func (m *moment) page() (Page, error) {
 }
 
 func (m *moment) pageWithShown() (Page, map[string]Shown, error) {
+	if m.allLines == nil {
+		m.linesFrom, m.linesBounded = m.earliestLookback()
+	}
 	out := Page{OwnFigures: len(m.own)}
 	shownMap := make(map[string]Shown, len(m.made.Tiles)+len(m.made.Unread))
 	for _, tile := range m.made.Tiles {
+		if err := kernel.Turn(m.r); err != nil {
+			return Page{}, nil, err
+		}
 		shown, err := m.listed(tile)
 		if err != nil {
 			return Page{}, nil, err
@@ -56,22 +66,54 @@ func (m *moment) pageWithShown() (Page, map[string]Shown, error) {
 		out.Tiles, out.Troubles = append(out.Tiles, row), append(out.Troubles, *row.Trouble)
 		shownMap[unread.ID] = Shown{ID: unread.ID, Title: unread.Title, Width: Half, Today: m.today, Trouble: damaged(unread)}
 	}
-	rows, err := m.ownRows()
+	if err := kernel.Turn(m.r); err != nil {
+		return Page{}, nil, err
+	}
+	troubles, err := m.ownTroubles()
 	if err != nil {
 		return Page{}, nil, err
 	}
-	for _, row := range rows {
-		trouble := &Trouble{Kind: NoRate, Currencies: row.Missing}
-		switch {
-		case row.Problem != nil:
-			trouble = troubleFrom(row.Problem)
-		case len(row.Missing) == 0:
-			continue
-		}
-		trouble.ID, trouble.Title, trouble.Figure = row.Name, row.Title.Text, true
-		out.Troubles = append(out.Troubles, *trouble)
-	}
+	out.Troubles = append(out.Troubles, troubles...)
 	return out, shownMap, nil
+}
+
+// earliestLookback returns the earliest date needed across all saved tiles and own-figure checks
+// so pageWithShown does not build a 10-year lookback.Book when every tile only reads recent months.
+func (m *moment) earliestLookback() (time.Time, bool) {
+	return m.earliestLookbackFor(m.made.Tiles)
+}
+
+func (m *moment) earliestLookbackFor(list []tiles.Tile) (time.Time, bool) {
+	// Keep at least the current page period and the time before it (used by ownTroubles / present()).
+	since := func(p lookback.Period) time.Time { return m.window(p).Since(m.today) }
+	earliest := since(m.period(OnPage, View{}))
+	extend := func(day time.Time) {
+		if !day.IsZero() && day.Before(earliest) {
+			earliest = day
+		}
+	}
+	for _, tile := range list {
+		d := fromTile(tile)
+		if d.Time == AnyTime {
+			return time.Time{}, false
+		}
+		p := m.period(d.Time, View{})
+		extend(since(p))
+		if slices.ContainsFunc(d.Lines, func(l Line) bool { return l.Compare }) {
+			extend(since(p.Before(m.today)))
+		}
+		if d.Kind == Chart && d.Chart.Over != Shares {
+			months := m.months(d.Chart.fitting().Months)
+			if len(months) > 0 {
+				if d.Chart.Over == OfFigure {
+					extend(since(months[0]))
+				} else {
+					extend(months[0].From)
+				}
+			}
+		}
+	}
+	return earliest, true
 }
 
 // listed returns what a tile shows in a list of all. Whoever has one that cannot be read still has to
@@ -133,8 +175,41 @@ func (m *moment) tile(t tiles.Tile, view View) (Shown, error) {
 		out.Waiting = false
 		out.Trouble = &Trouble{Kind: BadFormula, ID: t.ID, Title: t.Title, Problem: &kernel.Problem{Code: ProblemChoose}}
 	}
-	out.Doubts = doubtsOf(t)
+	out.Doubts, out.Twins = doubtsOf(t), m.twins(usedIn(t))
 	return out, err
+}
+
+// twins returns the records that some formulas are about, also through figures of the household's own, and that another
+// one of their kind is called like.
+func (m *moment) twins(formulas []string) []Twin {
+	var out []Twin
+	seen := map[string]bool{}
+	var look func(formula string)
+	look = func(formula string) {
+		for _, name := range names(formula) {
+			if seen[name] {
+				continue
+			}
+			seen[name] = true
+			if own, ok := m.own[name]; ok {
+				look(own.Formula)
+				continue
+			}
+			record, _, ok := m.calls.Record(name)
+			if whole := record.Word + " " + record.ID; ok && record.Alike > 1 && !seen[whole] {
+				seen[whole] = true
+				twin := Twin{Name: record.Name}
+				if !record.Made.IsZero() {
+					twin.Made = dateutil.CalendarDayUTC(record.Made.In(m.now.Location())) // moment: when it was added
+				}
+				out = append(out, twin)
+			}
+		}
+	}
+	for _, formula := range formulas {
+		look(formula)
+	}
+	return out
 }
 
 func doubtsOf(t tiles.Tile) []Doubt {
@@ -237,6 +312,8 @@ func (s service) Check(ctx context.Context, formula string) (Checked, error) {
 		if v, err = work(formula, book); err == nil {
 			out.Missing = v.Missing
 			out.Value, err = m.value(v, m.shownAs(formula))
+		} else if p := figures.ProblemOf(err); p != nil && p.Reason == figures.NoValue {
+			out.Missing = book.Lacks(p.Name)
 		}
 		if out.Problem, out.Start, out.End = problemOf(err); out.Problem == nil {
 			return out, err

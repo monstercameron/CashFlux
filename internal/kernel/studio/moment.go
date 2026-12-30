@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/counted"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -34,14 +35,17 @@ type moment struct {
 	rates    currency.Rates
 	decimals int
 
-	source   *figures.Source // nil before somebody asks for a figure
-	worked   map[figures.Window]*figures.Household
-	used     map[string][]Use // filled in by uses
-	allLines *lookback.Book
-	acctMap  map[string]domain.Account
-	files    map[string]domain.Artifact
-	firstDay time.Time
-	hasFirst bool
+	source       *figures.Source // nil before somebody asks for a figure
+	calls        figures.Calls   // what formulas call the records of the household
+	worked       map[figures.Window]*figures.Household
+	used         map[string][]Use // filled in by uses
+	allLines     *lookback.Book
+	linesFrom    time.Time
+	linesBounded bool
+	acctMap      map[string]domain.Account
+	files        map[string]domain.Artifact
+	firstDay     time.Time
+	hasFirst     bool
 }
 
 func read(r kernel.Reader, now time.Time, memberID string) (*moment, error) {
@@ -61,10 +65,7 @@ func read(r kernel.Reader, now time.Time, memberID string) (*moment, error) {
 	}
 	m.rates = m.records.Data.Rates
 	m.decimals = m.rates.TwoDecimals.Decimals(m.rates.Base)
-	m.own = make(map[string]kernelread.OwnFigure, len(own))
-	for _, figure := range own {
-		m.own[figure.Name] = figure
-	}
+	m.know(own)
 	return m, nil
 }
 
@@ -100,6 +101,12 @@ func readTile(r kernel.Reader, now time.Time, memberID, tileID string) (*moment,
 				return nil, err
 			}
 			if flowOnly {
+				if records.Data.Categories, err = kernel.List(r, kernel.Categories); err != nil {
+					return nil, err
+				}
+				if records.Data.Members, err = kernel.List(r, kernel.Members); err != nil {
+					return nil, err
+				}
 				m.records = records
 				m.rates = m.records.Data.Rates
 				m.decimals = m.rates.TwoDecimals.Decimals(m.rates.Base)
@@ -114,11 +121,18 @@ func readTile(r kernel.Reader, now time.Time, memberID, tileID string) (*moment,
 	}
 	m.rates = m.records.Data.Rates
 	m.decimals = m.rates.TwoDecimals.Decimals(m.rates.Base)
+	m.know(own)
+	return m, nil
+}
+
+// know takes in the figures of the household's own and what formulas call its records, and reads the tiles with those names.
+func (m *moment) know(own []kernelread.OwnFigure) {
 	m.own = make(map[string]kernelread.OwnFigure, len(own))
 	for _, figure := range own {
 		m.own[figure.Name] = figure
 	}
-	return m, nil
+	m.calls = figures.NewCalls(figures.RecordsOf(m.records.Data))
+	m.made.ReadAs(m.calls.Shown)
 }
 
 // flowExprs returns all formula expressions evaluated by a Figure or OfFigure-chart tile, or nil
@@ -177,7 +191,7 @@ func readLightRecords(r kernel.Reader) (figures.Records, error) {
 		return out, err
 	}
 	out.Data.Rates = kernelread.Rates(household)
-	if out.Data.Accounts, err = kernel.List(r, kernel.Accounts); err != nil {
+	if out.Data.Accounts, err = kernelread.Accounts(r); err != nil {
 		return out, err
 	}
 	if out.Data.Transactions, err = kernel.List(r, kernel.Transactions); err != nil {
@@ -193,18 +207,32 @@ func readLightRecords(r kernel.Reader) (figures.Records, error) {
 	return out, err
 }
 
-// figures returns every figure over a stretch of time. A balance is the one at its end, or today's when
-// the end is still to come.
-func (m *moment) figures(p lookback.Period) (*figures.Household, error) {
+// window is the time that figures over p are about.
+func (m *moment) window(p lookback.Period) figures.Window {
 	w := figures.Window{Today: m.today, From: p.From, To: p.To}
 	if p.To.Before(m.today) {
 		w.Today = p.To
+	}
+	return w
+}
+
+// figures returns every figure over a stretch of time. A balance is the one at its end, or today's when
+// the end is still to come.
+func (m *moment) figures(p lookback.Period) (*figures.Household, error) {
+	w := m.window(p)
+	if m.linesBounded && w.Since(m.today).Before(m.linesFrom) {
+		m.allLines, m.linesBounded, m.source = nil, false, nil
+		clear(m.worked)
 	}
 	if h, ok := m.worked[w]; ok {
 		return h, nil
 	}
 	if m.source == nil {
 		var err error
+		if m.rates.Base != "" {
+			// A book that cannot be made is the error of whoever opens the records.
+			m.records.Lines, _ = m.lines(lookback.Asked{})
+		}
 		if m.memberID == "" {
 			m.source, err = figures.Open(m.records)
 		} else {
@@ -222,21 +250,22 @@ func (m *moment) figures(p lookback.Period) (*figures.Household, error) {
 	return h, nil
 }
 
-// period returns the days a tile is about.
+// period returns the days a tile is about. A month or a year that runs is all of it: what is still to come
+// counts in no figure, and its comparison has to know that it is a month or a year.
 func (m *moment) period(t Time, view View) lookback.Period {
-	start := dateutil.MonthStart(m.today)
+	month := lookback.Month(m.today)
 	switch t {
 	case ThisMonth:
-		return lookback.Period{From: start, To: m.today}
+		return month
 	case LastMonth:
-		return lookback.Month(start.AddDate(0, 0, -1))
+		return lookback.Month(month.From.AddDate(0, 0, -1))
 	case ThisYear:
-		return lookback.Period{From: lookback.Year(m.today.Year()).From, To: m.today}
+		return lookback.Year(m.today.Year())
 	case AnyTime:
 		return lookback.Period{From: m.firstEntry(), To: m.today}
 	}
 	if view.From.IsZero() && view.To.IsZero() {
-		return lookback.Month(m.today)
+		return month
 	}
 	from, to := cmp.Or(view.From, view.To), cmp.Or(view.To, view.From)
 	if to.Before(from) {
@@ -258,16 +287,6 @@ func (m *moment) firstEntry() time.Time {
 	}
 	m.firstDay, m.hasFirst = first, true
 	return first
-}
-
-// before returns the time a stretch of time is compared with: whole months with whole months, and
-// other days with as many just before.
-func before(p lookback.Period) lookback.Period {
-	if p.From.Day() != 1 || p.To.AddDate(0, 0, 1).Day() != 1 {
-		return p.DaysBefore()
-	}
-	months := (p.To.Year()-p.From.Year())*12 + int(p.To.Month()-p.From.Month()) + 1
-	return p.MonthsBack(months, true)
 }
 
 // whose says which records count: those of one member alone when only is set, otherwise those of the
@@ -293,16 +312,10 @@ func (w whose) owns(ownerID string) bool {
 }
 
 func (w whose) account(a domain.Account) bool {
-	return w.memberID == "" || a.OwnerID == w.memberID || !w.only && (a.OwnerID == domain.GroupOwnerID || a.Scope == domain.ScopeShared)
-}
-
-// transaction reports whether a transaction counts. One without a person belongs to who has the
-// account.
-func (w whose) transaction(t domain.Transaction, accounts map[string]domain.Account) bool {
-	if w.only && !t.IsUnassigned() {
-		return t.HasOwner(w.memberID)
+	if !w.only {
+		return a.InViewOf(w.memberID)
 	}
-	return w.account(accounts[t.AccountID])
+	return w.memberID == "" || a.OwnedBy(w.memberID)
 }
 
 func (m *moment) accounts() map[string]domain.Account {
@@ -326,26 +339,38 @@ func (m *moment) categoryName(id string) string {
 	return ""
 }
 
-// lines returns the household's transactions with what each counts for, limited to some of them.
+// lines returns the household's transactions with what each counts for, limited to some of them. All of
+// them are counted once, whatever the tiles ask for.
 func (m *moment) lines(asked lookback.Asked) (*lookback.Book, error) {
-	unbounded := asked.Account == nil && asked.Line == nil && asked.From.IsZero() && asked.To.IsZero()
-	if unbounded && m.allLines != nil {
-		return m.allLines, nil
+	if m.allLines != nil && m.linesBounded && !asked.From.IsZero() && asked.From.Before(m.linesFrom) {
+		m.allLines, m.linesBounded = nil, false
 	}
-	book, err := lookback.New(m.records.Data.Transactions, m.records.Links, m.rates, m.today, asked)
-	if err == nil && unbounded {
-		m.allLines = book
+	if m.allLines == nil {
+		base := lookback.Asked{}
+		if m.linesBounded {
+			base.From, base.To = m.linesFrom, m.today
+		}
+		all, err := lookback.New(m.records.Data.Transactions, m.records.Links, m.rates, m.today, base)
+		if err != nil {
+			// The amount that is too large may not be among those that are asked for.
+			return lookback.New(m.records.Data.Transactions, m.records.Links, m.rates, m.today, asked)
+		}
+		m.allLines = all
 	}
-	return book, err
+	return m.allLines.Of(asked)
 }
 
-// inView limits a question to the accounts of whom somebody is looking at.
-func (m *moment) inView() func(accountID string) bool {
+// flowAsked limits flow queries to the member in view under the shared payment-ownership rule.
+func (m *moment) flowAsked() lookback.Asked {
 	if m.memberID == "" {
-		return nil
+		return lookback.Asked{}
 	}
-	accounts, mine := m.accounts(), m.whose("")
-	return func(id string) bool { return mine.account(accounts[id]) }
+	accounts, memberID := m.accounts(), m.memberID
+	return lookback.Asked{
+		Line: func(t domain.Transaction, line counted.Line) bool {
+			return t.LineBelongsTo(line.Split, accounts[t.AccountID], memberID)
+		},
+	}
 }
 
 // union joins lists of currencies: sorted, without repeats, and nil for none.

@@ -52,7 +52,7 @@ func (p *page) adding(ctx context.Context, open record) h.Node {
 	return design.Editor(ctx, design.EditorOpts[goals.Draft]{
 		Initial: start, Fields: f.fields(ctx), Says: p.costs(f),
 		Save:      func(ctx context.Context, d goals.Draft) (kernel.Receipt, error) { return p.area.Add(ctx, filledIn(d)) },
-		SaveLabel: kit.Msg("web.goals.form.save"), Saved: kit.Msg("web.goals.form.added"),
+		SaveLabel: kit.Msg("web.goals.add"), Saved: kit.Msg("web.goals.form.added"),
 		Close: func() { p.openGoal(start.ID) }, GiveUp: p.close,
 	})
 }
@@ -71,7 +71,7 @@ func (p *page) editing(ctx context.Context, open record) h.Node {
 			newest, err := p.area.Goal(ctx, open.goal.ID)
 			return newest.Form.Draft, saveOn(newest.Form.Stamp), err
 		},
-		SaveLabel: kit.Msg("web.goals.form.save"), Saved: kit.Msg("web.goals.form.saved"), Close: p.done(open.panel),
+		Close: p.done(ctx, open.panel),
 	})
 }
 
@@ -93,7 +93,7 @@ func (p *page) costs(f goalForm) func(context.Context, goals.Draft) ([]design.Se
 		if err != nil {
 			return nil, err
 		}
-		f.risky.Set(o.GrowthRisky)
+		design.WhenHeard(ctx, func() { f.risky.Set(o.GrowthRisky) })
 		var out []design.Sentence
 		if o.Basics != nil {
 			out = append(out, design.Say("web.goals.form.basics", amountPart("amount", &o.Basics.Month), amountPart("three", &o.Basics.Three), amountPart("six", &o.Basics.Six)))

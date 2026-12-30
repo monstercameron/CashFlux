@@ -11,12 +11,9 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
-	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/debtsign"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
-	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -40,8 +37,8 @@ type DebtRepair struct {
 	// without one.
 	Copy    string
 	Reading DebtReading
-	// Expected is the balance the person was shown for their choice. The command is refused when the
-	// account would have another one by now. Nil skips the check.
+	// Expected is the balance of DebtRepairRow.Full for the choice that the person made. The command is
+	// refused when the account would have another one by now. Nil skips the check.
 	Expected *money.Money
 	// Unsynced is DebtQuery.Unsynced as it was for the row that is converted.
 	Unsynced bool
@@ -78,7 +75,23 @@ const (
 	// it leads to when all of DebtRepairRow.Alone are purchases.
 	DebtWaits DebtState = "waits"
 	DebtDone  DebtState = "done"
+	// DebtLeft could be converted like DebtReady, but somebody has undone that. It stays as it is until a
+	// person converts it: the app does not do again by itself what was taken back.
+	DebtLeft DebtState = "left"
 )
+
+// Waiting are the debts that need a person (#530), those with a question first. The others are corrected without one.
+func (d DebtRepairs) Waiting() []DebtRepairRow {
+	var out []DebtRepairRow
+	for _, state := range []DebtState{DebtAsks, DebtWaits, DebtLeft} {
+		for _, row := range d.Rows {
+			if row.State == state {
+				out = append(out, row)
+			}
+		}
+	}
+	return out
+}
 
 // DebtRepairs are the debts that stored, or still store, what is owed as a positive number.
 type DebtRepairs struct {
@@ -92,11 +105,15 @@ type DebtRepairRow struct {
 	AccountID string
 	Account   string
 	State     DebtState
-	// Before is the balance of all entries as it was, After the one they lead to. While the debt asks,
-	// both are the balance it shows now. On a debt that is done and gets an entry from a device that
-	// had not converted yet, they are about that entry until it is converted too.
+	// Before is the balance at the end of today as it was, as the account shows it, and After the one that
+	// the entries lead to. While the debt asks, both are the balance it shows now. On a debt that is done
+	// they are those of its report, of all entries there were. When it gets an entry from a device that had
+	// not converted yet, they are about that entry until it is converted too.
 	Before money.Money
 	After  money.Money
+	// Full has what After, Shown and Typed are with the entries that are dated ahead, for
+	// DebtRepair.Expected. No page shows it.
+	Full DebtFull
 	// Question says why a person has to choose. Open are the entries that do not show how they were
 	// booked, and Shown and Typed the balance each reading leads to. One of them is nil when it would
 	// change a balance that was checked. Both are nil when no reading helps and the question says what
@@ -121,7 +138,16 @@ type DebtRepairRow struct {
 	Chosen int
 }
 
-// DebtRepairMonth is what one month of a debt counted before and counts now.
+// DebtFull are balances of all entries of a debt, also of those dated ahead: what it leads to without a
+// question, and with each answer. An answer that is not possible is nil.
+type DebtFull struct {
+	After        money.Money
+	Shown, Typed *money.Money
+}
+
+// DebtRepairMonth is what one month of a debt counted before and counts now. A linked refund is taken off
+// its purchase, in the month of the purchase, as on every page. When the purchase or the refund is in
+// another account, the month has it too.
 type DebtRepairMonth struct {
 	Month        time.Time
 	SpentBefore  money.Money
@@ -137,24 +163,42 @@ func (s service) DebtRepairs(ctx context.Context, query DebtQuery) (DebtRepairs,
 		if err != nil {
 			return out, err
 		}
+		back, err := readRefunds(r, s.k.Now(), len(debts) > 0)
+		if err != nil {
+			return out, err
+		}
+		var left map[string]bool // read when a debt is ready, which is rare
 		for _, records := range debts {
 			next := debtsign.Convert(records, debtsign.Undecided)
 			if query.Scope == OpenDebts && next.Outcome == debtsign.Unchanged {
 				continue
 			}
-			out.Rows = append(out.Rows, repairRow(records, next))
+			row := repairRow(records, next, back, s.k.Today())
+			if row.State == DebtReady {
+				if left == nil {
+					if left, err = takenBack(r); err != nil {
+						return out, err
+					}
+				}
+				if left[row.AccountID] {
+					row.State = DebtLeft
+				}
+			}
+			out.Rows = append(out.Rows, row)
 		}
 		slices.SortFunc(out.Rows, func(a, b DebtRepairRow) int {
-			asks := func(row DebtRepairRow) int {
-				if row.State == DebtAsks || row.State == DebtWaits {
-					return 0
-				}
-				return 1
-			}
-			return cmp.Or(asks(a)-asks(b), strings.Compare(a.Account, b.Account), strings.Compare(a.AccountID, b.AccountID))
+			return cmp.Or(a.turn()-b.turn(), compareNames(a.Account, b.Account), strings.Compare(a.AccountID, b.AccountID))
 		})
 		return out, nil
 	})
+}
+
+// turn puts the debts with a question before those without one.
+func (row DebtRepairRow) turn() int {
+	if row.State == DebtAsks || row.State == DebtWaits {
+		return 0
+	}
+	return 1
 }
 
 // readDebts returns the debts that store, or stored, what is owed as positive, with their records.
@@ -221,15 +265,18 @@ func readDebts(r kernel.Reader, unsynced bool) ([]debtsign.Records, error) {
 	return out, nil
 }
 
-func repairRow(in debtsign.Records, next debtsign.Result) DebtRepairRow {
+func repairRow(in debtsign.Records, next debtsign.Result, back refunds, today time.Time) DebtRepairRow {
 	account := in.Account
 	row := DebtRepairRow{AccountID: account.ID, Account: account.Name, State: DebtDone}
-	row.Before, row.After = next.Before, next.After
+	row.Before, row.After, row.Full.After = next.Before, next.After, next.After
+	if before, after, ok := next.Through(in, today); ok {
+		row.Before, row.After = before, after
+	}
 	was := in.Rows
 	if done := account.DebtRepair; done != nil {
 		row.On, row.Copy = done.At, done.Copy
 		if !next.Changed && next.Outcome != debtsign.Ask {
-			row.Before, row.After = money.New(done.Before, account.Currency), money.New(done.After, account.Currency)
+			row.Before, row.After, row.Full = money.New(done.Before, account.Currency), money.New(done.After, account.Currency), DebtFull{}
 			was = beforeConversion(in.Rows)
 		}
 	}
@@ -238,7 +285,9 @@ func repairRow(in debtsign.Records, next debtsign.Result) DebtRepairRow {
 		row.State = DebtReady
 	case next.Outcome == debtsign.Ask:
 		q := questionOf(in, next)
-		row.State, row.Question, row.Statement, row.Shown, row.Typed = DebtAsks, q.code, q.statement, q.shown, q.typed
+		row.State, row.Question, row.Statement = DebtAsks, q.code, q.statement
+		row.Shown, row.Full.Shown = balancesOf(in, q.shown, today)
+		row.Typed, row.Full.Typed = balancesOf(in, q.typed, today)
 		if q.code == ProblemDebtUnsynced {
 			row.State = DebtWaits
 		}
@@ -249,8 +298,19 @@ func repairRow(in debtsign.Records, next debtsign.Result) DebtRepairRow {
 			row.Chosen++
 		}
 	}
-	row.Entries, row.Months = changedMonths(was, next.Rows, account.Currency)
+	row.Entries, row.Months = back.changedMonths(was, next.Rows, account.Currency)
 	return row
+}
+
+// balancesOf returns what an answer leads to at the end of today, and with the entries dated ahead.
+func balancesOf(in debtsign.Records, answer *debtsign.Result, today time.Time) (now, whole *money.Money) {
+	if answer == nil {
+		return nil, nil
+	}
+	if _, after, ok := answer.Through(in, today); ok {
+		return &after, &answer.After
+	}
+	return &answer.After, &answer.After
 }
 
 // entriesOf returns the rows with these ids, which are in the order of the rows.
@@ -265,12 +325,12 @@ func entriesOf(rows []domain.Transaction, ids []string) []StatementRow {
 	return out
 }
 
-// question is what a person has to decide or to do before a debt can be converted, with the balance
-// each answer leads to. An answer that is not possible is nil.
+// question is what a person has to decide or to do before a debt can be converted, with what each answer
+// leads to. An answer that is not possible is nil.
 type question struct {
 	code         string
 	statement    time.Time
-	shown, typed *money.Money
+	shown, typed *debtsign.Result
 }
 
 func (q question) add(problems *kernel.Problems, account domain.Account) {
@@ -296,10 +356,10 @@ func questionOf(in debtsign.Records, asked debtsign.Result) question {
 		q.code = ProblemDebtUnsynced
 	}
 	if shown.Outcome == debtsign.Converted {
-		q.shown = &shown.After
+		q.shown = &shown
 	}
 	if typed.Outcome == debtsign.Converted {
-		q.typed = &typed.After
+		q.typed = &typed
 	}
 	switch {
 	case asked.Reason != debtsign.Unsynced:
@@ -325,38 +385,14 @@ func beforeConversion(rows []domain.Transaction) []domain.Transaction {
 	was := slices.Clone(rows)
 	for i, row := range was {
 		if row.DebtMark.Of(row.ID) && row.DebtMark.Read == domain.DebtTurned {
-			was[i].Amount.Amount = row.DebtMark.Was
+			was[i].Amount.Amount, was[i].MoneyBack = row.DebtMark.Was, row.MoneyBack || row.DebtMark.WasBack
 		}
 	}
 	return was
 }
 
-// changedMonths counts the rows that differ, and compares the months they are in. A month whose sums
-// are too large to compare is left out.
-func changedMonths(was, now []domain.Transaction, base string) (entries int, months []DebtRepairMonth) {
-	touched := map[time.Time]bool{}
-	for i, row := range now {
-		if row.Amount != was[i].Amount {
-			entries++
-			touched[dateutil.MonthStart(row.Date)] = true
-		}
-	}
-	// An entry in another currency came after the conversion, or there would have been none.
-	foreign := func(row domain.Transaction) bool { return !strings.EqualFold(row.Amount.Currency, base) }
-	was, now = slices.DeleteFunc(slices.Clone(was), foreign), slices.DeleteFunc(slices.Clone(now), foreign)
-	rates := currency.Rates{Base: base}
-	for month := range touched {
-		m, next := DebtRepairMonth{Month: month}, month.AddDate(0, 1, 0)
-		var before, after error
-		m.EarnedBefore, m.SpentBefore, before = ledger.PeriodTotals(was, month, next, rates)
-		m.EarnedAfter, m.SpentAfter, after = ledger.PeriodTotals(now, month, next, rates)
-		if before == nil && after == nil && (m.EarnedBefore != m.EarnedAfter || m.SpentBefore != m.SpentAfter) {
-			months = append(months, m)
-		}
-	}
-	slices.SortFunc(months, func(a, b DebtRepairMonth) int { return a.Month.Compare(b.Month) })
-	return entries, months
-}
+// repairDebt is the name of the command in the history.
+const repairDebt = "accounts.repair-debt"
 
 func (s service) RepairDebt(ctx context.Context, accountID string, repair DebtRepair) (kernel.Receipt, error) {
 	plan := func(tx *kernel.Tx) error {
@@ -395,9 +431,12 @@ func (s service) RepairDebt(ctx context.Context, accountID string, repair DebtRe
 		} else if next.Account.DebtRepair, err = correctedReport(*account.DebtRepair, in.Rows, next.Rows); err != nil {
 			return err
 		}
+		if err := unfile(tx, in.Rows, next.Rows); err != nil {
+			return err
+		}
 		return putConverted(tx, in, next.Records)
 	}
-	return s.k.Do(ctx, kernel.Command{Name: "accounts.repair-debt", Needs: kernel.EditRecords, Plan: plan, Final: ProblemDebtFinal})
+	return s.k.Do(ctx, kernel.Command{Name: repairDebt, Needs: kernel.EditRecords, Plan: plan})
 }
 
 // correctedReport is the report of the first conversion with the entries that it had read as purchases
@@ -496,9 +535,7 @@ func settled(tx *kernel.Tx, row domain.Transaction) error {
 	if err != nil || !found || !debtsign.Unsettled(row, from) {
 		return err
 	}
-	var problems kernel.Problems
-	problems.Add("accountId", ProblemDebtMove, from.Name)
-	return problems.Err()
+	return refuse("accountId", ProblemDebtMove, from.Name)
 }
 
 // keepSign refuses an undo that would bring a record back to a converted debt the way it was before,
@@ -547,9 +584,7 @@ func keepSign(tx *kernel.Tx) error {
 			}
 		}
 		if !last.IsZero() && !last.After(account.DebtRepair.At) {
-			var problems kernel.Problems
-			problems.Add("", ProblemDebtRestore, account.Name)
-			return problems.Err()
+			return refuse("", ProblemDebtRestore, account.Name)
 		}
 	}
 	return nil

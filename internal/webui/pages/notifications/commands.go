@@ -5,8 +5,6 @@ package notifications
 import (
 	"context"
 
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
-
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
@@ -44,7 +42,7 @@ func (p *page) remind(ids []string, then func()) []widgets.MenuEntry {
 }
 
 func dismissText(ctx context.Context, count int) kit.Text {
-	return kit.Lit(i18n.Plural(ctx, "web.notifications.do.dismiss", float64(count), i18n.Int("count", count)))
+	return kit.Lit(design.Plural(ctx, "web.notifications.do.dismiss", count))
 }
 
 // dismiss removes alerts for as long as what they say stays so.

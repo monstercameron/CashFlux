@@ -5,6 +5,7 @@ package debt_test
 import (
 	"context"
 	"errors"
+	"math"
 	"reflect"
 	"slices"
 	"testing"
@@ -38,9 +39,10 @@ func percent(t *testing.T, v float64) *money.Rate {
 	return &rate
 }
 
+// owes is a debt whose balance somebody confirmed today, June 20. What is due earlier in the month has its interest in it.
 func owes(id string, owed int64, apr float64, minimum int64, day int) domain.Account {
 	return domain.Account{ID: id, Name: "The " + id, Class: domain.ClassLiability, Type: domain.TypeCreditCard, Currency: "USD",
-		OpeningBalance: usd(-owed), InterestRateAPR: &apr, MinPayment: usd(minimum), DueDayOfMonth: day}
+		OpeningBalance: usd(-owed), InterestRateAPR: &apr, MinPayment: usd(minimum), DueDayOfMonth: day, BalanceAsOf: on(2026, 6, 20)}
 }
 
 func with(account domain.Account, change func(*domain.Account)) domain.Account {
@@ -114,30 +116,47 @@ type simulated struct {
 
 // simulate pays in the order given. terms are the months in which all that is left of a debt is due.
 func simulate(owed, basisPoints, minimums []int64, extra int64, terms ...int) simulated {
+	return simulateFrom(0, make([]int, len(owed)), owed, basisPoints, minimums, extra, terms...)
+}
+
+// simulateFrom is simulate for debts whose first payment is some months after the first one of all. Until then they have
+// no interest, and their minimum is no part of the money. The extra of the months in spent is paid already. What nobody can
+// take is there a month later. Terms count from the first payment.
+func simulateFrom(spent int, waits []int, owed, basisPoints, minimums []int64, extra int64, terms ...int) simulated {
 	owed = slices.Clone(owed)
-	budget := extra
+	budget, rest := extra, int64(0)
 	for _, m := range minimums {
 		budget += m
 	}
 	var out simulated
 	for {
-		pool, total := budget, int64(0)
+		pool, total := budget+rest, int64(0)
+		if out.months < spent {
+			pool -= extra
+		}
 		for i := range owed {
+			if out.months < waits[i] {
+				pool -= minimums[i]
+				continue
+			}
 			interest := (owed[i]*basisPoints[i] + 60000) / 120000
 			out.interest += interest
 			owed[i] += interest
 			pay := min(minimums[i], owed[i])
-			if i < len(terms) && terms[i] == out.months+1 {
+			if i < len(terms) && terms[i] == out.months-waits[i]+1 {
 				pay = owed[i]
 			}
 			owed[i], pool = owed[i]-pay, pool-pay
 		}
 		pool = max(0, pool)
 		for i := range owed {
-			pay := min(pool, owed[i])
-			owed[i], pool = owed[i]-pay, pool-pay
+			if out.months >= waits[i] {
+				pay := min(pool, owed[i])
+				owed[i], pool = owed[i]-pay, pool-pay
+			}
 			total += owed[i]
 		}
+		rest = pool
 		out.months, out.left = out.months+1, append(out.left, total)
 		if total == 0 {
 			return out
@@ -149,17 +168,21 @@ func TestThePlanIsWhatItSays(t *testing.T) {
 	f, api := household(t, visa(), store())
 	save(t, f, `{"defaultStrategy":"avalanche","defaultExtraMinor":7500,"other":1}`)
 	got := page(t, api, debt.View{})
-	want := simulate([]int64{1000_00, 500_00}, []int64{2400, 1200}, []int64{50_00, 25_00}, 75_00)
+	// The first payment on the visa is on July 5, and that on the store card on June 28. The extra of June went with the payment
+	// on the visa of June 5.
+	waits := []int{1, 0}
+	want := simulateFrom(1, waits, []int64{1000_00, 500_00}, []int64{2400, 1200}, []int64{50_00, 25_00}, 75_00)
 	alone := simulate([]int64{1000_00}, []int64{2400}, []int64{50_00}, 0)
 	other := simulate([]int64{500_00}, []int64{1200}, []int64{25_00}, 0)
 
-	// The visa is gone in the ninth month and the store card in the eleventh, which starts on June 28.
-	if want.months != 11 || alone.months != 26 || other.months != 23 {
+	// The visa is gone with its ninth payment, in March, and the store card with its twelfth, in May. April can pay $150.00 of the
+	// $269.19 that are left of it then with their interest, and $120.38 are for May.
+	if want.months != 12 || alone.months != 26 || other.months != 23 {
 		t.Fatalf("the example has changed: %d, %d, %d", want.months, alone.months, other.months)
 	}
-	done := on(2027, 4, 28)
+	done := on(2027, 5, 28)
 	if a := got.Answer; a.Case != debt.Pay || a.Count != 2 || a.Others || a.Monthly != usd(150_00) || !a.Done.Equal(done) ||
-		a.Next != (debt.Next{AccountID: "visa", Name: "The visa", Amount: usd(125_00), Day: on(2026, 7, 5)}) {
+		a.Next != (debt.Next{AccountID: "visa", Name: "The visa", Amount: usd(125_00), Includes: usd(0), Day: on(2026, 7, 5)}) {
 		t.Errorf("answer %+v", a)
 	}
 	plan := got.Plan
@@ -168,20 +191,20 @@ func TestThePlanIsWhatItSays(t *testing.T) {
 	}
 	// By themselves the last payment is that of the visa, its 26th after today.
 	saves := alone.interest + other.interest - want.interest
-	handed := simulate([]int64{1000_00, 500_00}, []int64{2400, 1200}, []int64{50_00, 25_00}, 0)
-	chosen := debt.Stop{Extra: usd(75_00), Effect: debt.Sooner, Done: done, By: debt.Span{Years: 1, Months: 4}, Saves: usd(saves),
-		Sooner: debt.Span{Years: 1, Months: 3}, Less: usd(handed.interest - want.interest)}
+	handed := simulateFrom(1, waits, []int64{1000_00, 500_00}, []int64{2400, 1200}, []int64{50_00, 25_00}, 0)
+	chosen := debt.Stop{Extra: usd(75_00), Effect: debt.Sooner, Done: done, By: debt.Span{Years: 1, Months: 3}, Saves: usd(saves),
+		Sooner: debt.Span{Years: 1, Months: 2}, Less: usd(handed.interest - want.interest)}
 	road := plan.Chosen.Road
 	if !reflect.DeepEqual(road, plan.Stops[plan.At].Road) {
 		t.Errorf("two roads for one plan: %+v and %+v", road, plan.Stops[plan.At].Road)
 	}
 	plan.Chosen.Road, plan.Stops[plan.At].Road = debt.Road{}, debt.Road{}
-	if len(road.Days) != 12 || !road.Days[0].Equal(on(2026, 6, 20)) || !road.Days[11].Equal(done) || len(road.Debts) != 2 ||
+	if len(road.Days) != 13 || !road.Days[0].Equal(on(2026, 6, 20)) || !road.Days[12].Equal(done) || len(road.Debts) != 2 ||
 		road.Debts[0].AccountID != "visa" || !road.Debts[0].Done.Equal(on(2027, 3, 5)) || !road.Debts[1].Done.Equal(done) || road.Debts[1].Name != "The store" {
 		t.Errorf("road %+v", road)
 	} else {
-		// After a month the visa has $20.00 of interest and $125.00 paid, the store card $5.00 and $25.00.
-		if v, s := road.Debts[0].Left, road.Debts[1].Left; road.Left[0] != usd(1500_00) || v[0] != usd(1000_00) || v[1] != usd(895_00) || s[0] != usd(500_00) || s[1] != usd(480_00) {
+		// June has $5.00 of interest and $25.00 paid on the store card, July $20.00 and $125.00 on the visa.
+		if v, s := road.Debts[0].Left, road.Debts[1].Left; road.Left[0] != usd(1500_00) || v[0] != usd(1000_00) || v[1] != usd(1000_00) || v[2] != usd(895_00) || s[0] != usd(500_00) || s[1] != usd(480_00) {
 			t.Errorf("the first month leaves %v and %v", v[1], s[1])
 		}
 		for i, left := range want.left {
@@ -193,12 +216,13 @@ func TestThePlanIsWhatItSays(t *testing.T) {
 	if !reflect.DeepEqual(plan.Chosen, chosen) || !reflect.DeepEqual(plan.Stops[plan.At], chosen) {
 		t.Errorf("chosen %+v, at %d of %+v", plan.Chosen, plan.At, plan.Stops)
 	}
-	small := simulate([]int64{500_00, 1000_00}, []int64{1200, 2400}, []int64{25_00, 50_00}, 75_00)
+	// The smallest debt first is compared with the same money, so without an extra in June.
+	small := simulateFrom(1, []int{0, 1}, []int64{500_00, 1000_00}, []int64{1200, 2400}, []int64{25_00, 50_00}, 75_00)
 	if o := plan.Orders; len(o) != 2 || o[0].By != debt.ByRate || !o[0].Chosen || o[0].Interest != usd(want.interest) || !o[0].Done.Equal(done) ||
 		o[1].By != debt.ByBalance || o[1].Chosen || o[1].Interest != usd(small.interest) || small.interest <= want.interest {
 		t.Errorf("orders %+v", o)
 	}
-	if ahead := got.Trend.Ahead; len(ahead) != want.months || !ahead[10].Day.Equal(done) {
+	if ahead := got.Trend.Ahead; len(ahead) != want.months || !ahead[11].Day.Equal(done) {
 		t.Errorf("ahead %+v", ahead)
 	} else {
 		for i, point := range ahead {
@@ -207,7 +231,7 @@ func TestThePlanIsWhatItSays(t *testing.T) {
 			}
 		}
 	}
-	if minimum := got.Trend.Minimum; len(minimum) != alone.months || !minimum[25].Amount.IsZero() || !minimum[25].Day.Equal(on(2028, 8, 5)) {
+	if minimum := got.Trend.Minimum; len(minimum) != alone.months+1 || !minimum[26].Amount.IsZero() || !minimum[26].Day.Equal(on(2028, 8, 5)) {
 		t.Errorf("minimum %+v", minimum)
 	}
 	rows := got.Planned.Rows
@@ -297,11 +321,13 @@ func TestAnswers(t *testing.T) {
 		"no exchange rate":   {accounts: []domain.Account{foreign}, want: debt.Answer{Case: debt.NeedsDetails, Others: true}},
 		"outside by choice":  {accounts: []domain.Account{out, mortgage, hidden}, want: debt.Answer{Case: debt.NonePlanned, Others: true, Owed: kernel.Total{Amount: usd(201000_00)}}},
 		"minimums":           {accounts: []domain.Account{visa(), store()}, want: debt.Answer{Case: debt.Minimums, Monthly: usd(75_00), Count: 2, Done: on(2028, 7, 5), MinimumsOnly: debt.End{Ends: true, Done: on(2028, 8, 5)}}},
-		"one":                {accounts: []domain.Account{store(), mortgage}, want: debt.Answer{Case: debt.One, Monthly: usd(25_00), Count: 1, Others: true, Done: on(2028, 4, 28), MinimumsOnly: debt.End{Ends: true, Done: on(2028, 4, 28)}, Next: debt.Next{AccountID: "store", Name: "The store", Amount: usd(25_00), Day: on(2026, 6, 28)}}},
-		"a payment clears":   {accounts: []domain.Account{visa(), store()}, saved: `{"defaultStrategy":"snowball","defaultExtraMinor":50000}`, want: debt.Answer{Case: debt.PayOff, Monthly: usd(575_00), Count: 2, Done: on(2026, 9, 5), MinimumsOnly: debt.End{Ends: true, Done: on(2028, 8, 5)}, Next: debt.Next{AccountID: "store", Name: "The store", Amount: usd(505_00), Day: on(2026, 6, 28)}}},
+		"one":                {accounts: []domain.Account{store(), mortgage}, want: debt.Answer{Case: debt.One, Monthly: usd(25_00), Count: 1, Others: true, Done: on(2028, 4, 28), MinimumsOnly: debt.End{Ends: true, Done: on(2028, 4, 28)}, Next: debt.Next{AccountID: "store", Name: "The store", Amount: usd(25_00), Includes: usd(0), Day: on(2026, 6, 28)}}},
+		"a payment clears":   {accounts: []domain.Account{visa(), store()}, saved: `{"defaultStrategy":"snowball","defaultExtraMinor":50000}`, want: debt.Answer{Case: debt.PayOff, Monthly: usd(575_00), Count: 2, Done: on(2026, 8, 5), MinimumsOnly: debt.End{Ends: true, Done: on(2028, 8, 5)}, Next: debt.Next{AccountID: "store", Name: "The store", Amount: usd(505_00), Includes: usd(0), Day: on(2026, 6, 28)}}},
 		"one that never end": {accounts: []domain.Account{owes("visa", 1000_00, 24, 20_00, 5)}, want: debt.Answer{Case: debt.Never, Debt: "The visa", Monthly: usd(20_00), Needed: usd(20_00), Count: 1}},
 		"two that never end": {accounts: []domain.Account{owes("a", 1000_00, 24, 10_00, 5), owes("b", 1000_00, 12, 5_00, 0)}, saved: `{"defaultExtraMinor":500}`, want: debt.Answer{Case: debt.Never, Monthly: usd(20_00), Needed: usd(26_19), Count: 2}},
 	} {
+		// In "a payment clears" June has $525.00 for the $505.00 of the store card. July pays 575 + 20 of the $1,020.00 of the
+		// visa, and August the $433.50 that are left of it.
 		t.Run(name, func(t *testing.T) {
 			f, api := household(t, tc.accounts...)
 			refund(t, f, tc.accounts)
@@ -321,8 +347,8 @@ func TestAnswers(t *testing.T) {
 
 func TestADamagedBalanceIsSaid(t *testing.T) {
 	f, api := household(t, visa(), store())
-	f.Broken("an amount in another currency than its account", integrity.CheckCurrencyMismatch)
-	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "x", AccountID: "visa", Date: on(2026, 5, 1), Amount: money.New(-5, "EUR")})
+	f.Broken("a sum that is larger than any number", integrity.CheckBalance)
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "x", AccountID: "visa", Date: on(2026, 5, 1), Amount: usd(-math.MaxInt64)})
 	got := page(t, api, debt.View{})
 	if got.Answer.Case != debt.Unknown || got.Answer.Debt != "The visa" || len(got.Outside.Rows) != 1 || got.Outside.Rows[0].Reason != debt.Damaged || got.Outside.Rows[0].Owed != nil {
 		t.Errorf("%+v, outside %+v", got.Answer, got.Outside)
@@ -393,8 +419,41 @@ func TestWhatWasPaidAlreadyCounts(t *testing.T) {
 	if got := page(t, api, debt.View{}); got.Answer.Case != debt.Pay || got.Answer.Next.Amount != usd(50_00) {
 		t.Errorf("answer %+v", got.Answer)
 	}
-	if d := detail(t, api, "store", debt.View{}); d.NextInterest != usd(4_80) || !d.HasBill {
+	// June 28 is paid, so the store charges two months until July 28: $5.00 on the $500.00 of June, and $4.80 on the $480.00 after it.
+	if d := detail(t, api, "store", debt.View{}); d.NextInterest != usd(9_80) || !d.HasBill {
 		t.Errorf("store %+v", d)
+	}
+}
+
+// Two cards whose April payments were already made early on April 5 must report one month of interest
+// against one month's payment in Plan.Interest (not two months, which exceeded the $235 monthly total).
+func TestEarlyPaidCardsPlanInterestIsOneMonth(t *testing.T) {
+	c1 := domain.Account{
+		ID: "c1", Name: "Card 1", Class: domain.ClassLiability, Type: domain.TypeCreditCard, Currency: "USD",
+		OpeningBalance: usd(-4_850_00), InterestRateAPR: ptr(26.99), MinPayment: usd(145_00),
+		DueDayOfMonth: 10, StatementDay: 15, BalanceAsOf: on(2026, 4, 1),
+	}
+	c2 := domain.Account{
+		ID: "c2", Name: "Card 2", Class: domain.ClassLiability, Type: domain.TypeCreditCard, Currency: "USD",
+		OpeningBalance: usd(-3_040_00), InterestRateAPR: ptr(22.5), MinPayment: usd(90_00),
+		DueDayOfMonth: 20, StatementDay: 25, BalanceAsOf: on(2026, 4, 1),
+	}
+	checking := domain.Account{
+		ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD",
+		OpeningBalance: usd(5_000_00), BalanceAsOf: on(2026, 4, 1),
+	}
+	f, api := household(t, c1, c2, checking)
+	f.Clock.Set(time.Date(2026, 4, 5, 12, 0, 0, 0, time.UTC))
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "p1-out", AccountID: "chk", Date: on(2026, 4, 5), Amount: usd(-145_00), TransferAccountID: "c1", TransferGroupID: "p1"},
+		domain.Transaction{ID: "p1", AccountID: "c1", Date: on(2026, 4, 5), Amount: usd(145_00), TransferAccountID: "chk", TransferGroupID: "p1"},
+		domain.Transaction{ID: "p2-out", AccountID: "chk", Date: on(2026, 4, 5), Amount: usd(-90_00), TransferAccountID: "c2", TransferGroupID: "p2"},
+		domain.Transaction{ID: "p2", AccountID: "c2", Date: on(2026, 4, 5), Amount: usd(90_00), TransferAccountID: "chk", TransferGroupID: "p2"},
+	)
+	got := page(t, api, debt.View{})
+	// $4,705 at 26.99% = $105.82; $2,950 at 22.5% = $55.31 -> $161.13 of the next $235.00 (not ~$332).
+	if got.Plan.Monthly != usd(235_00) || got.Plan.Interest != usd(105_82+55_31) {
+		t.Errorf("Plan.Interest = %v of %v, want $161.13 of $235.00", got.Plan.Interest, got.Plan.Monthly)
 	}
 }
 
@@ -508,7 +567,9 @@ func TestTheExtraCanEndAPlan(t *testing.T) {
 	}
 	_, api = household(t, owes("a", 1000_00, 24, 10_00, 5), owes("b", 1000_00, 12, 5_00, 0))
 	got = page(t, api, debt.View{})
-	if got.Plan.Chosen.Effect != debt.Still || !got.Plan.Chosen.Done.IsZero() || len(got.Trend.Ahead) != 0 || got.Plan.Orders[0].Ends || got.Plan.Interest != usd(30_00) ||
+	// Plan.Interest is how much of the next $15.00 payment is interest ($10.00 + $5.00), matching
+	// Detail.NextInterest, not the $30.00 raw monthly interest that exceeds the payments.
+	if got.Plan.Chosen.Effect != debt.Still || !got.Plan.Chosen.Done.IsZero() || len(got.Trend.Ahead) != 0 || got.Plan.Orders[0].Ends || got.Plan.Interest != usd(15_00) ||
 		got.Planned.Rows[0].Next.Amount != usd(10_00) || !got.Planned.Rows[1].Next.Day.IsZero() || !got.Planned.Rows[1].Done.IsZero() {
 		t.Errorf("%+v", got)
 	}
@@ -652,7 +713,7 @@ func TestCombine(t *testing.T) {
 	}
 	// $1,530 at 0.5% a month in twelve payments is $131.68 a month by the usual formula: 1530 × 0.005 /
 	// (1 − 1.005⁻¹²) = 131.681. With $60 that is more than the $155 of the saved plan.
-	saved := simulate([]int64{1000_00, 2000_00, 500_00}, []int64{2400, 1800, 1200}, []int64{50_00, 60_00, 25_00}, 20_00)
+	saved := simulateFrom(1, []int{1, 1, 0}, []int64{1000_00, 2000_00, 500_00}, []int64{2400, 1800, 1200}, []int64{50_00, 60_00, 25_00}, 20_00)
 	next := simulate([]int64{2000_00, 1530_00}, []int64{1800, 600}, []int64{60_00, 131_68}, 0, 0, 12)
 	cost := next.interest + 30_00 - saved.interest
 	want := debt.Combined{Ready: true, Names: []string{"The visa", "The store"}, Cost: debt.Less, Difference: usd(-cost), Borrowed: usd(1530_00),
@@ -779,7 +840,6 @@ func TestWhatCannotBeWorkedOutIsAnError(t *testing.T) {
 		accounts []domain.Account
 		saved    string
 	}{
-		"plan":             {[]domain.Account{visa(), store()}, `{"defaultExtraMinor":"a lot"}`},
 		"minimums":         {[]domain.Account{owes("a", 100, 1, most, 1), owes("b", 100, 1, most, 1)}, `{}`},
 		"balances":         {[]domain.Account{owes("a", most, 1, 5, 1), owes("b", most, 1, 5, 1)}, `{}`},
 		"interest":         {[]domain.Account{owes("a", most, 900, 5, 1), owes("b", 5, 1, 5, 1)}, `{}`},
@@ -804,16 +864,22 @@ func TestWhatCannotBeWorkedOutIsAnError(t *testing.T) {
 			if got, err := api.Combine(t.Context(), offer); err == nil && name != "another currency" {
 				t.Errorf("combined %+v", got)
 			}
-			if name != "plan" {
-				return
-			}
-			if got, err := api.Frame(t.Context()); err == nil {
-				t.Errorf("frame %+v", got)
-			}
-			if _, err := api.SetPlan(t.Context(), debt.PlanEdit{Extra: usd(1)}); err == nil {
-				t.Error("a plan that cannot be read was written over")
-			}
 		})
+	}
+}
+
+// With a plan that nobody can read the pages have none, and the app names it. A command writes nothing over it.
+func TestAPlanThatCannotBeReadClosesNoPage(t *testing.T) {
+	f, api := household(t, visa(), store())
+	save(t, f, `{"defaultExtraMinor":"a lot"}`)
+	if _, err := api.Page(t.Context(), debt.View{}); err != nil {
+		t.Errorf("page: %v", err)
+	}
+	if _, err := api.Frame(t.Context()); err != nil {
+		t.Errorf("frame: %v", err)
+	}
+	if _, err := api.SetPlan(t.Context(), debt.PlanEdit{Extra: usd(1)}); !errors.Is(err, kernel.ErrInvalid) {
+		t.Errorf("a plan that cannot be read was written over: %v", err)
 	}
 }
 
@@ -875,14 +941,14 @@ func TestADebtTakesOverFromOthers(t *testing.T) {
 		}
 		return visa, store
 	}
-	// The visa takes the extra from the start. In its ninth month it needs less than that.
+	// The visa takes the extra from the start. Its last payment, on March 5, needs less than that.
 	first, second := rows(debt.View{})
-	if first != nil || !reflect.DeepEqual(second, &debt.Handover{From: on(2027, 2, 28), Of: []string{"The visa"}}) {
+	if first != nil || !reflect.DeepEqual(second, &debt.Handover{From: on(2027, 3, 28), Of: []string{"The visa"}}) {
 		t.Errorf("with an extra: %+v, %+v", first, second)
 	}
-	// Without one the store card is gone first, on its minimum, and the visa takes that over.
+	// Without one the store card is gone first, on April 28. It needs $10.69 of its $25.00 then, and the visa takes over the rest.
 	first, second = rows(debt.View{Extra: "0"})
-	if second != nil || !reflect.DeepEqual(first, &debt.Handover{From: on(2028, 5, 5), Of: []string{"The store"}}) {
+	if second != nil || !reflect.DeepEqual(first, &debt.Handover{From: on(2028, 4, 5), Of: []string{"The store"}}) {
 		t.Errorf("without an extra: %+v, %+v", first, second)
 	}
 	_, api = household(t, with(visa(), func(a *domain.Account) { a.MinPayment = usd(1_00) }), store())
@@ -928,4 +994,92 @@ func TestEmptyHousehold(t *testing.T) {
 		t.Errorf("undo: %v", err)
 	}
 	safe(t, f, func(ctx context.Context) error { _, err := api.SetPlan(ctx, edit); return err })
+}
+
+// TestPlanInterestNeverExceedsMonthlyAndMatchesDetails pins F3: Plan.Interest is how much of the
+// first month's money is interest, so it must never exceed Plan.Monthly and must agree with
+// Detail.NextInterest (for growing cards, missed installment loans, paid-ahead installment loans,
+// and extra payments on a growing card).
+func TestPlanInterestNeverExceedsMonthlyAndMatchesDetails(t *testing.T) {
+	t.Run("growing card", func(t *testing.T) {
+		card := domain.Account{
+			ID: "c1", Name: "High APR Card", Class: domain.ClassLiability, Type: domain.TypeCreditCard, Currency: "USD",
+			OpeningBalance: usd(-10_000_00), InterestRateAPR: ptr(26.99), MinPayment: usd(150_00), DueDayOfMonth: 15,
+		}
+		f, api := household(t, card)
+		f.Clock.Set(time.Date(2026, 4, 5, 12, 0, 0, 0, time.UTC))
+		got := page(t, api, debt.View{})
+		d := detail(t, api, "c1", debt.View{})
+		if got.Plan.Interest != d.NextInterest || got.Plan.Interest != usd(150_00) || got.Plan.Monthly != usd(150_00) {
+			t.Errorf("Plan.Interest=%v Monthly=%v Detail.NextInterest=%v, want $150.00 / $150.00 / $150.00",
+				got.Plan.Interest, got.Plan.Monthly, d.NextInterest)
+		}
+		// With $200 extra, $224.92 of the next $350.00 is interest.
+		gotExtra := page(t, api, debt.View{Extra: "200"})
+		dExtra := detail(t, api, "c1", debt.View{Extra: "200"})
+		if gotExtra.Plan.Interest != dExtra.NextInterest || gotExtra.Plan.Interest != usd(224_92) || gotExtra.Plan.Monthly != usd(350_00) {
+			t.Errorf("with $200 extra: Plan.Interest=%v Monthly=%v Detail.NextInterest=%v, want $224.92 / $350.00 / $224.92",
+				gotExtra.Plan.Interest, gotExtra.Plan.Monthly, dExtra.NextInterest)
+		}
+	})
+
+	t.Run("missed installment loan", func(t *testing.T) {
+		loan := domain.Account{
+			ID: "l1", Name: "Missed Loan", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD",
+			OpeningBalance: usd(-20_000_00), BalanceAsOf: on(2026, 1, 15), InterestRateAPR: ptr(12.0), MinPayment: usd(300_00), DueDayOfMonth: 15,
+		}
+		checking := domain.Account{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: usd(1_000_00)}
+		f, api := household(t, loan, checking)
+		f.Clock.Set(time.Date(2026, 4, 10, 12, 0, 0, 0, time.UTC))
+		kerneltest.Seed(t, f, kernel.Transactions,
+			domain.Transaction{ID: "p0-out", AccountID: "chk", Date: on(2026, 1, 15), Amount: usd(-300_00), TransferAccountID: "l1", TransferGroupID: "g0"},
+			domain.Transaction{ID: "p0", AccountID: "l1", Date: on(2026, 1, 15), Amount: usd(300_00), TransferAccountID: "chk", TransferGroupID: "g0"},
+		)
+		got := page(t, api, debt.View{})
+		d := detail(t, api, "l1", debt.View{})
+		if got.Plan.Interest != d.NextInterest || got.Plan.Interest != usd(300_00) || got.Plan.Monthly != usd(300_00) {
+			t.Errorf("Plan.Interest=%v Monthly=%v Detail.NextInterest=%v, want $300.00 / $300.00 / $300.00",
+				got.Plan.Interest, got.Plan.Monthly, d.NextInterest)
+		}
+	})
+
+	t.Run("early-paid installment loan", func(t *testing.T) {
+		loan := domain.Account{
+			ID: "l1", Name: "Early Loan", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD",
+			OpeningBalance: usd(-1_000_00), BalanceAsOf: on(2026, 12, 20), InterestRateAPR: ptr(5.0), MinPayment: usd(50_00), DueDayOfMonth: 15,
+		}
+		checking := domain.Account{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: usd(1_000_00)}
+		f, api := household(t, loan, checking)
+		f.Clock.Set(time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC))
+		kerneltest.Seed(t, f, kernel.Transactions,
+			domain.Transaction{ID: "p1-out", AccountID: "chk", Date: on(2026, 12, 28), Amount: usd(-50_00), TransferAccountID: "l1", TransferGroupID: "p1"},
+			domain.Transaction{ID: "p1", AccountID: "l1", Date: on(2026, 12, 28), Amount: usd(50_00), TransferAccountID: "chk", TransferGroupID: "p1"},
+		)
+		got := page(t, api, debt.View{})
+		// $950 left at 5% APR: 1 month is $3.96 (not 2 months $7.93).
+		if got.Plan.Interest != usd(3_96) || got.Plan.Monthly != usd(50_00) {
+			t.Errorf("Plan.Interest=%v Monthly=%v, want $3.96 / $50.00", got.Plan.Interest, got.Plan.Monthly)
+		}
+	})
+
+	t.Run("mixed household matches sum of details", func(t *testing.T) {
+		card := domain.Account{
+			ID: "card", Name: "Rewards Card", Class: domain.ClassLiability, Type: domain.TypeCreditCard, Currency: "USD",
+			OpeningBalance: usd(-13_691_35), InterestRateAPR: ptr(24.99), MinPayment: usd(220_00), DueDayOfMonth: 22,
+		}
+		car1 := domain.Account{
+			ID: "car1", Name: "Car 1", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD",
+			OpeningBalance: usd(-26_220_00), InterestRateAPR: ptr(7.4), MinPayment: usd(620_00), DueDayOfMonth: 15,
+		}
+		f, api := household(t, card, car1)
+		f.Clock.Set(time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC))
+		got := page(t, api, debt.View{})
+		dCard := detail(t, api, "card", debt.View{})
+		dCar := detail(t, api, "car1", debt.View{})
+		wantSum := usd(dCard.NextInterest.Amount + dCar.NextInterest.Amount)
+		if got.Plan.Interest != wantSum || got.Plan.Interest.Amount > got.Plan.Monthly.Amount {
+			t.Errorf("Plan.Interest=%v Monthly=%v sum(NextInterest)=%v (card=%v car=%v)",
+				got.Plan.Interest, got.Plan.Monthly, wantSum, dCard.NextInterest, dCar.NextInterest)
+		}
+	})
 }

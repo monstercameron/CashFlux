@@ -6,11 +6,14 @@ import (
 	"slices"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/accountkind"
+	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/freshness"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/safespend"
@@ -25,46 +28,17 @@ type dueBill struct {
 	waiting bool
 }
 
-// billsInView keeps the bills of the accounts in view and recurring payments without an account,
-// after bills.Outstanding has deduplicated debt minimums against all recurring items (#885).
-func (f *facts) billsInView(list []bills.Bill) []bills.Bill {
-	if !f.limited {
-		return list
-	}
-	inView := map[string]bool{"": true}
-	for _, account := range f.accounts {
-		inView[account.ID] = true
-	}
-	funded := make(map[string]string, len(f.recurring))
-	for _, item := range f.recurring {
-		funded[bills.RecurringBill(item.ID)] = item.AccountID
-	}
-	return slices.DeleteFunc(list, func(bill bills.Bill) bool {
-		if id, ok := funded[bill.AccountID]; ok {
-			return !inView[id]
-		}
-		return !inView[bill.AccountID]
-	})
-}
-
 // outstanding returns late bills and the unpaid ones up to and including until, soonest first.
 func (f *facts) outstanding(until time.Time) ([]dueBill, error) {
 	book, err := f.savings()
 	if err != nil {
 		return nil, err
 	}
-	payable := book.Payable()
-	unpaid, err := bills.Outstanding(f.accounts, f.recurring, payable.Settled, f.today, until)
+	unpaid, err := kernelread.Unpaid(book.Payable(), f.household, f.recurring, f.today, until, f.rates)
 	if err != nil {
 		return nil, err
 	}
-	unpaid = f.billsInView(unpaid)
-	if unpaid, err = bills.Left(unpaid, payable.Rest); err != nil {
-		return nil, err
-	}
-	if unpaid, err = bills.WithBehind(unpaid, f.accounts, payable.Behind); err != nil {
-		return nil, err
-	}
+	unpaid = bills.ViewOf(f.household, f.recurring, f.inView()).Of(unpaid)
 	collected := map[string]bool{}
 	for _, item := range f.recurring {
 		collected[bills.RecurringBill(item.ID)] = item.Autopay || item.Autopost
@@ -127,32 +101,43 @@ func (f *facts) spendable() (Spendable, error) {
 		return Spendable{}, err
 	}
 	out := Spendable{
-		State: Unknown, Until: spend.Until, Cash: spend.Cash, Late: spend.Late, LateCount: len(spend.Owed.Late), Bills: spend.Bills, BillCount: len(spend.Owed.Open),
+		State: Unknown, Until: spend.Until, Cash: spend.Cash, Overdrawn: spend.Overdrawn, Late: spend.Late, LateCount: len(spend.Owed.Late), Bills: spend.Bills, BillCount: len(spend.Owed.Open),
 		Aside: spend.Aside, Goals: spend.Goals, GoalsFlat: spend.GoalsFlat, Planned: spend.Planned, Left: spend.Left, Loose: spend.Loose, Lacking: money.Zero(f.rates.Base),
 		Keep: spend.Keep, KeepLacking: spend.KeepLacking,
 	}
-	if len(spend.Accounts) == 0 {
-		return out, nil
+	book, err := f.savings()
+	if err != nil {
+		return Spendable{}, err
+	}
+	if known, err := book.CashKnown(f.inView()); err != nil || !known {
+		return out, err
 	}
 	billsTotal, err := spend.Bills.Amount.Add(spend.Late.Amount)
 	if err != nil {
 		return Spendable{}, err
 	}
-	spokenFor := spend.Goals.Amount
-	for _, part := range []money.Money{spend.Aside.Amount, spend.Planned.Amount, spend.Keep} {
-		if spokenFor, err = spokenFor.Add(part); err != nil {
-			return Spendable{}, err
-		}
+	forGoals, err := spend.ForGoals()
+	if err != nil {
+		return Spendable{}, err
 	}
-	out.BillsTotal, out.SpokenFor = billsTotal, spokenFor
+	if out.SpokenFor, err = forGoals.Add(spend.Keep); err != nil {
+		return Spendable{}, err
+	}
+	out.BillsTotal = billsTotal
 	out.State, out.Lacking = states[spend.Verdict], spend.Lacking
+	if err := kernel.Turn(f.r); err != nil {
+		return Spendable{}, err
+	}
 	if out.Daily, err = f.daily(); err != nil {
+		return Spendable{}, err
+	}
+	if out.After, err = f.comingAfter(spend); err != nil {
 		return Spendable{}, err
 	}
 	if out.CardsOwed, err = f.cardsOwed(); err != nil {
 		return Spendable{}, err
 	}
-	out.Old, err = f.oldBalances(spend.Accounts)
+	out.Old, err = f.oldBalances(slices.Concat(spend.Accounts, spend.OverdrawnAccounts))
 	return out, err
 }
 
@@ -163,14 +148,23 @@ func (f *facts) cardsOwed() (kernel.Total, error) {
 	}
 	var owed []money.Money
 	for _, a := range f.accounts {
-		if a.Archived || a.ExcludeFromNetWorth || a.Type != domain.TypeCreditCard {
+		if !accountkind.Counts(a) || accountkind.Of(a, f.today) != accountkind.Cards {
 			continue
 		}
-		if bal, ok := bals[a.ID]; ok {
-			amt := bal.Amount * -a.InflowSign()
-			if amt > 0 {
-				owed = append(owed, money.New(amt, bal.Currency))
+		bal, ok := bals[a.ID]
+		if !ok {
+			continue
+		}
+		stated, err := money.Mul(bal.Amount, a.InflowSign())
+		if err != nil {
+			return kernel.Total{}, err
+		}
+		if mine, _ := balancesheet.SideOf(a, stated); !mine {
+			debt, err := money.New(stated, bal.Currency).NegChecked()
+			if err != nil {
+				return kernel.Total{}, err
 			}
+			owed = append(owed, debt)
 		}
 	}
 	return f.sum(owed)
@@ -193,14 +187,89 @@ func (f *facts) daily() (*saving.Daily, error) {
 	return book.Daily(ahead)
 }
 
+// comingAfter returns the bills due in the seven days after spend.Until when Left does not cover them
+// or no open income arrives before the first of them.
+func (f *facts) comingAfter(spend saving.ToSpend) (*ComingAfter, error) {
+	book, err := f.savings()
+	if err != nil {
+		return nil, err
+	}
+	payable := book.Payable()
+	upcoming, err := (safespend.Household{
+		Accounts:    f.accounts,
+		AllAccounts: f.household,
+		Recurring:   f.recurring,
+		Settled:     payable.Settled,
+		Rest:        book.RestOnItsDay,
+		Entered:     book.EnteredBills(),
+		Rates:       f.rates,
+		Today:       f.today,
+	}).Next()
+	if err != nil {
+		return nil, err
+	}
+	if len(upcoming) == 0 {
+		return nil, nil
+	}
+	amounts := make([]money.Money, len(upcoming))
+	for i, bill := range upcoming {
+		amounts[i] = bill.Amount
+	}
+	total, err := f.sum(amounts)
+	if err != nil {
+		return nil, err
+	}
+	first := upcoming[0]
+	for _, bill := range upcoming[1:] {
+		if bill.DueDate.After(first.DueDate) {
+			break
+		}
+		if bill.Amount.Currency == first.Amount.Currency && bill.Amount.Amount > first.Amount.Amount {
+			first = bill
+		}
+	}
+	covered := total.Complete() && spend.Left.Complete() && spend.Left.Amount.Amount >= total.Amount.Amount
+	incomeBefore, err := f.hasIncomeBefore(book, first.DueDate)
+	if err != nil {
+		return nil, err
+	}
+	if covered && incomeBefore {
+		return nil, nil
+	}
+	return &ComingAfter{Total: total, Count: len(upcoming), First: billRow(first)}, nil
+}
+
+func (f *facts) hasIncomeBefore(book *saving.Book, before time.Time) (bool, error) {
+	incomes, err := book.Incomes(before.AddDate(0, 0, -1))
+	if err != nil {
+		return false, err
+	}
+	if !f.limited {
+		return len(incomes) > 0, nil
+	}
+	inView := map[string]bool{"": true}
+	for _, account := range f.accounts {
+		inView[account.ID] = true
+	}
+	for _, inc := range incomes {
+		if inView[inc.AccountID] {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // savings reads what is saved for and what is due, once.
 func (f *facts) savings() (*saving.Book, error) {
 	if f.saved == nil {
-		book, err := saving.Read(f.r, f.now)
+		book, err := saving.ReadShared(f.r, f.now, f.household, f.all, f.recurring)
 		if err != nil {
 			return nil, err
 		}
 		f.saved = &book
+		if err := kernel.Turn(f.r); err != nil {
+			return nil, err
+		}
 	}
 	return f.saved, nil
 }
@@ -214,8 +283,8 @@ func (f *facts) toSpend() (saving.ToSpend, error) {
 	if err != nil {
 		return saving.ToSpend{}, err
 	}
-	var view saving.View
-	if f.limited {
+	view := book.ViewOf(f.memberID)
+	if f.limited && f.memberID == "" {
 		view = saving.View{
 			Member: true,
 			Account: func(id string) bool {
@@ -234,10 +303,7 @@ func (f *facts) toSpend() (saving.ToSpend, error) {
 }
 
 func (f *facts) sum(amounts []money.Money) (kernel.Total, error) {
-	sum, err := kernel.NewSummer(f.r)
-	if err != nil {
-		return kernel.Total{}, err
-	}
+	sum := kernel.NewSummerIn(f.rates)
 	for _, amount := range amounts {
 		if err := sum.Add(amount); err != nil {
 			return kernel.Total{}, err

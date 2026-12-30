@@ -3,23 +3,13 @@
 package activity
 
 import (
-	"maps"
-
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // Copy is the page's English wording.
-var Copy = catalog(copyPage, copyChanges, copyKinds)
-
-// catalog puts the parts of the wording together. No two have a key in common.
-func catalog(parts ...i18n.Catalog) i18n.Catalog {
-	all := i18n.Catalog{Messages: map[string]string{}, Plurals: map[string]i18n.PluralForms{}}
-	for _, part := range parts {
-		maps.Copy(all.Messages, part.Messages)
-		maps.Copy(all.Plurals, part.Plurals)
-	}
-	return all
-}
+var Copy = design.JoinCopy(copyPage, copyChanges, copyKinds)
 
 // copyPage is the wording of the page and of taking a change back.
 var copyPage = i18n.Catalog{
@@ -31,7 +21,6 @@ var copyPage = i18n.Catalog{
 		"web.activity.strip.day.one":                "Show only {day}",
 		"web.activity.strip.all":                    "Show all days",
 		"web.activity.strip.none":                   "No changes",
-		"web.activity.strip.mine":                   "{count} by you",
 		"web.activity.restore":                      "Restore points",
 		"web.activity.older":                        "Show older changes",
 		"web.activity.day.today":                    "Today",
@@ -93,13 +82,14 @@ var copyPage = i18n.Catalog{
 		"web.activity.undo.balanceNow":              "Now {amount}",
 		"web.activity.undo.owe":                     "You owe {amount}",
 		"web.activity.undo.oweNow":                  "You owe {amount} now",
+		"web.activity.undo.favor":                   "{amount} in your favor",
+		"web.activity.undo.favorNow":                "{amount} in your favor now",
 		"web.activity.undo.unknown":                 "Its balance cannot be worked out",
 		"web.activity.blocked.inUse":                "This cannot be undone, because {name} still uses it.",
 		"web.activity.blocked.inUse.unnamed":        "This cannot be undone, because something else still uses it.",
 		"web.activity.blocked.changedSince":         "This cannot be undone, because {name} has changed since, and that change can no longer be undone.",
 		"web.activity.blocked.changedSince.unnamed": "This cannot be undone, because it has changed since, and that change can no longer be undone.",
-		"web.activity.blocked.books":                "This cannot be undone, because {name} would no longer add up.",
-		"web.activity.blocked.books.unnamed":        "This cannot be undone, because the books would no longer add up.",
+		"web.activity.blocked.rule":                 "This cannot be undone now, because of what was changed since.",
 	},
 	Plurals: map[string]i18n.PluralForms{
 		"web.activity.answer.you":          {One: "You made {number} change today.", Other: "You made {number} changes today."},
@@ -108,6 +98,7 @@ var copyPage = i18n.Catalog{
 		"web.activity.answer.others":       {One: "{number} change was made today, not by you.", Other: "{number} changes were made today, none of them by you."},
 		"web.activity.answer.unsigned":     {One: "{number} change today.", Other: "{number} changes today."},
 		"web.activity.answer.record":       {One: "{record} has changed {number} time. That was {day}.", Other: "{record} has changed {number} times. The last time was {day}."},
+		"web.activity.strip.mine":          {One: "{count} by you", Other: "{count} by you"},
 		"web.activity.strip.count":         {One: "{count} change", Other: "{count} changes"},
 		"web.activity.matches":             {One: "Show {count} change", Other: "Show {count} changes"},
 		"web.activity.undo.effect.removed": {One: "{name} will be removed.", Other: "{name} will be removed."},

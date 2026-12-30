@@ -7,7 +7,6 @@ package events
 
 import (
 	"context"
-	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -102,7 +101,8 @@ func opening(ctx context.Context, page events.Page) *design.Opening {
 	if !focus.Gained {
 		answer = append(answer, against(focus.Planned, focus.Left, focus.Amount.Amount.IsZero())...)
 	}
-	return &design.Opening{Answer: append(answer, leftOut(ctx, focus.Amount)...)}
+	answer = append(answer, leftOut(ctx, focus.Amount)...)
+	return &design.Opening{Answer: append(answer, notCounted(ctx, focus.LeftOut, focus.Later)...)}
 }
 
 // against says how a cost stands to what was planned, when anything was. free says that there is no
@@ -141,7 +141,19 @@ func leftOut(ctx context.Context, total kernel.Total) []design.Sentence {
 	if total.Complete() {
 		return nil
 	}
-	return []design.Sentence{design.Say("web.events.answer.partial", design.Word("currencies", strings.Join(total.Missing, i18n.T(ctx, "web.events.sep"))))}
+	return []design.Sentence{design.Say("web.events.answer.partial", design.Word("currencies", design.Listed(ctx, total.Missing)))}
+}
+
+// notCounted says when tagged payments are left out of reports or dated after today.
+func notCounted(ctx context.Context, leftOutCount, laterCount int) []design.Sentence {
+	var out []design.Sentence
+	if leftOutCount > 0 {
+		out = append(out, design.SayCount("web.events.answer.leftOut", leftOutCount))
+	}
+	if laterCount > 0 {
+		out = append(out, design.SayCount("web.events.answer.later", laterCount))
+	}
+	return out
 }
 
 func register(ctx context.Context, page rx.Getter[events.Page], open, choose func(string) func()) h.Node {
@@ -167,14 +179,20 @@ func row(ctx context.Context, event events.Row, page events.Page, edit, choose f
 	out := design.Row{ID: event.ID, Title: event.Name, Note: event.Note}
 	out.Detail = i18n.T(ctx, "web.events.count.none", i18n.Str("days", days))
 	if event.Transactions > 0 {
-		out.Detail = i18n.Plural(ctx, "web.events.count", float64(event.Transactions), i18n.Str("days", days), i18n.Int("count", event.Transactions))
+		out.Detail = design.Plural(ctx, "web.events.count", event.Transactions, i18n.Str("days", days))
+		if event.LeftOut > 0 {
+			out.Detail = design.Plural(ctx, "web.events.row.leftOut", event.LeftOut, i18n.Str("detail", out.Detail))
+		}
+		if event.Later > 0 {
+			out.Detail = design.Plural(ctx, "web.events.row.later", event.Later, i18n.Str("detail", out.Detail))
+		}
 		out.Total, out.Signed = &event.Net, true
 		if event.Net.Amount.IsPositive() {
 			out.Tone = design.Good
 		}
 	}
 	plan(ctx, event, &out)
-	name := i18n.Str("event", event.Name)
+	name := design.Named("event", event.Name)
 	switch {
 	case page.CanEdit && event.Proposed > 0:
 		out.Actions = append(out.Actions, widgets.Action{ID: "choose", Label: kit.Msg("web.events.proposed"), Variant: kit.Ghost, OnClick: choose})

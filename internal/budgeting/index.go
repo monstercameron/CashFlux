@@ -39,6 +39,21 @@ func BuildPeriodIndex(txns []domain.Transaction, spans []PeriodSpan) *PeriodInde
 		bySpan[s] = nil
 		unique = append(unique, s)
 	}
+	// Count first so each slice is allocated once, then fill all spans in a single pass.
+	rows := make([]int, len(unique))
+	for i := range txns {
+		d := txns[i].Date
+		for at, s := range unique {
+			if dateutil.InRange(d, s.Start, s.End) {
+				rows[at]++
+			}
+		}
+	}
+	for at, s := range unique {
+		if rows[at] > 0 {
+			bySpan[s] = make([]domain.Transaction, 0, rows[at])
+		}
+	}
 	for i := range txns {
 		d := txns[i].Date
 		for _, s := range unique {

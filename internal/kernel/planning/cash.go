@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
-	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
@@ -30,13 +29,13 @@ func (s service) Cash(ctx context.Context, days int) (Cash, error) {
 }
 
 func cash(b saving.Book, days int, canEdit bool) (Cash, error) {
-	out := Cash{Today: b.Today, CanEdit: canEdit, State: CashNoAccount}
+	out := Cash{Today: b.Today, CanEdit: canEdit, State: CashNoAccount, End: money.Zero(b.Rates.Base)}
 	f, err := b.Forecast(b.Today.AddDate(0, 0, days))
 	if err != nil {
 		return out, err
 	}
 	out.Missing = together(f.Start.Missing, f.Overdrawn.Missing)
-	if !slices.ContainsFunc(b.CashAccounts(), func(a domain.Account) bool { return b.Rates.Has(a.Currency) }) {
+	if !f.Known {
 		return out, nil
 	}
 	start, err := f.Start.Amount.Sub(f.Overdrawn.Amount)
@@ -120,7 +119,7 @@ func moves(events []dues.Due, b saving.Book) []CashMove {
 		if d.Value == nil || d.Value.IsZero() {
 			continue
 		}
-		move := CashMove{ItemID: cmp.Or(d.ItemID, d.BillID), Name: d.Name, Day: d.Day, Overdue: d.Day.Before(b.Today), Amount: *d.Value}
+		move := CashMove{ItemID: cmp.Or(d.ItemID, d.BillID), Name: d.Name, Day: d.Day, Overdue: d.State == dues.Overdue, Amount: *d.Value}
 		if d.State == dues.Entered {
 			move.ItemID, move.TransactionID = "", d.TransactionID
 		}

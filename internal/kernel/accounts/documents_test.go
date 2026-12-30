@@ -60,6 +60,9 @@ func TestAttachDocument(t *testing.T) {
 		if want := map[string]string{"policy": "Policy", "scan": "scan.pdf"}[row.FileID]; row.Name != want || !row.CanOpen {
 			t.Errorf("row %+v, want the name %q", row, want)
 		}
+		if today := f.Kernel.Today(); !row.FiledOn.Equal(today) { // in the evening west of UTC it was tomorrow
+			t.Errorf("%s was filed on %v, want today, %v", row.Name, row.FiledOn, today)
+		}
 	}
 }
 
@@ -109,6 +112,32 @@ func TestAttachDocumentRefusesFiles(t *testing.T) {
 	}
 }
 
+// A program renamed to .pdf, or a picture whose bytes do not begin as its kind does, is refused
+// with the same problem as other wrong files and leaves the store untouched.
+func TestAttachDocumentRefusesWrongFileHeaders(t *testing.T) {
+	f, api := household(t)
+	before := f.Store.Dump()
+	png := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+	jpeg := []byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10}
+	for _, tc := range []struct {
+		name, mime string
+		data       []byte
+	}{
+		{"prog.pdf", "application/pdf", []byte("MZ\x90\x00\x03\x00")},
+		{"prog.pdf", "", []byte("MZ\x90\x00\x03\x00")},
+		{"fake.png", "image/png", jpeg},
+		{"fake.jpg", "image/jpeg", png},
+		{"fake.webp", "image/webp", png},
+	} {
+		draft := accounts.DocumentDraft{AccountID: "spare", FileID: "bad", Name: tc.name, MIME: tc.mime, Data: tc.data}
+		_, err := api.AttachDocument(t.Context(), draft, renewal)
+		wantProblems(t, err, accounts.ProblemFileType)
+	}
+	if !reflect.DeepEqual(before, f.Store.Dump()) {
+		t.Error("a refused file left something behind")
+	}
+}
+
 func TestRemoveDocumentKeepsAFileThatIsStillUsed(t *testing.T) {
 	ref := []domain.AccountDocRef{{ArtifactID: "title", Label: "Title"}}
 	for name, use := range map[string]func(*kerneltest.Fixture){
@@ -130,9 +159,9 @@ func TestRemoveDocumentKeepsAFileThatIsStillUsed(t *testing.T) {
 	} {
 		f, api := organised(t)
 		use(f)
-		removed, err := api.RemoveDocument(t.Context(), "held", "title", renewal)
-		if err != nil || removed.FileUnused != (name == "") || exists(t, f, kernel.Artifacts, "title") != (name != "") {
-			t.Errorf("used by %q: %+v, %v", name, removed, err)
+		_, err := api.RemoveDocument(t.Context(), "held", "title", renewal)
+		if there := exists(t, f, kernel.Artifacts, "title"); err != nil || there != (name != "") {
+			t.Errorf("used by %q: still there %t, %v", name, there, err)
 		}
 		if refs := record(t, f, kernel.Accounts, "held").DocRefs; len(refs) != 0 {
 			t.Errorf("used by %q: still filed: %+v", name, refs)
@@ -182,5 +211,29 @@ func TestEveryRenewalIsRemindedOf(t *testing.T) {
 	}
 	if got := open(); !reflect.DeepEqual(got, []string{"2027-03-30"}) {
 		t.Errorf("a year later: open reminders %v", got)
+	}
+}
+
+// A document whose file is lost stays on the list, and is not offered to be opened.
+func TestADocumentWithoutItsFileCannotBeOpened(t *testing.T) {
+	f, api := household(t)
+	spare := record(t, f, kernel.Accounts, "spare")
+	files := map[string]domain.Artifact{
+		"here": {ID: "here", Bytes: []byte("%PDF")}, "elsewhere": {ID: "elsewhere", Size: 4}, "stored": {ID: "stored", BlobRef: &domain.BlobRef{}}, "empty": {ID: "empty"},
+	}
+	for id, file := range files {
+		spare.DocRefs = append(spare.DocRefs, domain.AccountDocRef{ArtifactID: id})
+		kerneltest.Seed(t, f, kernel.Artifacts, file)
+	}
+	spare.DocRefs = append(spare.DocRefs, domain.AccountDocRef{ArtifactID: "gone"})
+	kerneltest.Seed(t, f, kernel.Accounts, spare)
+	view, err := api.Documents(t.Context(), "spare")
+	if err != nil || len(view.Rows) != 5 {
+		t.Fatalf("got %+v, %v", view, err)
+	}
+	for _, row := range view.Rows {
+		if want := row.FileID != "empty" && row.FileID != "gone"; row.CanOpen != want {
+			t.Errorf("%s can be opened: %v", row.FileID, row.CanOpen)
+		}
 	}
 }

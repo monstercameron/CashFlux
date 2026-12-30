@@ -3,9 +3,14 @@
 package kernel
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 )
 
 // The kinds of failure a caller can act on. Test for them with errors.Is.
@@ -73,6 +78,22 @@ func (p *Problems) Err() error {
 		return nil
 	}
 	return &InvalidError{Problems: p.list}
+}
+
+// encode returns a record as it is stored. JSON has no day in a year of five digits. That is the fault of
+// whoever entered it and not of the app, so it is refused like any other input.
+func encode(table, id string, value any) (json.RawMessage, error) {
+	raw, err := json.Marshal(value)
+	for cause := err; cause != nil; cause = errors.Unwrap(cause) {
+		failed, ok := cause.(*json.MarshalerError)
+		if ok && (failed.Type == reflect.TypeFor[time.Time]() || failed.Type == reflect.TypeFor[*time.Time]()) {
+			return nil, &InvalidError{Problems: []Problem{{Code: ProblemDay, Args: []any{dateutil.FirstYear, dateutil.LastYear}}}}
+		}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("kernel: encode %s %q: %w", table, id, err)
+	}
+	return raw, nil
 }
 
 // recordError names the record an error is about. It never includes the record's contents.

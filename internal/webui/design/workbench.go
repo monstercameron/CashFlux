@@ -72,8 +72,27 @@ func Workbench(ctx context.Context, o WorkbenchOpts) h.Node {
 	if o.Inspector != nil {
 		parts = "3"
 	}
-	list := &h.ElRef{}
-	items := []h.Item{benchStyle.Sheet(), h.Data("parts", parts), returnToList(ctx, o.Open, list, func() { side.Set(benchSettings) }),
+	bench, list, canvas, inspector := &h.ElRef{}, &h.ElRef{}, &h.ElRef{}, &h.ElRef{}
+	focusOpen := func() {
+		focusWorkbenchOpen(o.Inspector != nil, switched, side, canvas, inspector)
+	}
+	items := []h.Item{benchStyle.Sheet(), h.Ref(bench), h.Data("parts", parts),
+		returnToList(ctx, o.Open, list, func() {
+			side.Set(benchSettings)
+			rx.AfterCommit(ctx, focusOpen)
+		}),
+		h.OnMount(func(ctx context.Context, _ *h.ElRef) {
+			if !o.Open(rx.Untracked()) {
+				return
+			}
+			move := func() {
+				if !holdsFocus(bench) {
+					focusOpen()
+				}
+			}
+			rx.AfterCommit(ctx, move)
+			rx.After(ctx, 0, move)
+		}),
 		h.If(alone, func(ctx context.Context) h.Node {
 			head := []h.Item{benchHeadStyle.Sheet(), Button(ctx, kit.ButtonOpts{Label: o.Back, Leading: IconBack.Draw, Variant: kit.Ghost, OnClick: o.Close})}
 			return h.Div(append(head, h.If(switched, func(ctx context.Context) h.Node {
@@ -83,12 +102,33 @@ func Workbench(ctx context.Context, o WorkbenchOpts) h.Node {
 			}))...)
 		}),
 		h.Div(benchPartStyle.Sheet(), h.Ref(list), h.Data("bench-list", ""), h.TabIndex(-1), h.HiddenIf(alone), o.List(ctx)),
-		h.Div(benchPartStyle.Sheet(), h.Role("region"), o.CanvasLabel.Attr(ctx, "aria-label"), hidden(benchPreview), o.Canvas(ctx)),
+		h.Div(benchPartStyle.Sheet(), h.Ref(canvas), h.Role("region"), o.CanvasLabel.Attr(ctx, "aria-label"), h.TabIndex(-1), hidden(benchPreview), o.Canvas(ctx)),
 	}
 	if o.Inspector != nil {
-		items = append(items, h.Div(benchPartStyle.Sheet(), h.Role("region"), o.InspectorLabel.Attr(ctx, "aria-label"), hidden(benchSettings), o.Inspector(ctx)))
+		items = append(items, h.Div(benchPartStyle.Sheet(), h.Ref(inspector), h.Role("region"), o.InspectorLabel.Attr(ctx, "aria-label"), h.TabIndex(-1), hidden(benchSettings), o.Inspector(ctx)))
 	}
 	return h.Div(items...)
+}
+
+// focusWorkbenchOpen moves focus into the opened workbench region (its first field when already
+// drawn, otherwise the labeled region itself) so focus never drops to body when the list hides or
+// swaps out.
+func focusWorkbenchOpen(hasInspector bool, switched rx.Getter[bool], side *rx.Signal[string], canvas, inspector *h.ElRef) {
+	primary := canvas
+	if hasInspector && inspector != nil && inspector.IsConnected() && (!switched(rx.Untracked()) || side.Peek() == benchSettings) {
+		primary = inspector
+	}
+	if primary == nil || !primary.IsConnected() {
+		return
+	}
+	for _, field := range primary.FindAll("textarea, input, select") {
+		if !field.IsConnected() || field.Closest("[disabled]").IsConnected() || field.Closest(`[type="hidden"]`).IsConnected() {
+			continue
+		}
+		field.Focus()
+		return
+	}
+	primary.Focus()
 }
 
 // returnToList remembers what had the focus in the list, and gives it back when the work is closed.

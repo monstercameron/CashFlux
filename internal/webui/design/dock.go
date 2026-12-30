@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"sync"
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -45,12 +46,15 @@ var (
 			css.AttrSel(`[data-crowded="true"]`, css.Decls("position: absolute; inset-inline: var(--fw-space-md); visibility: hidden")))
 	}}
 	dockButton = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); flex: 0 1 auto; min-width: 0; max-width: 100%; box-sizing: border-box"), css.AttrSel(`[data-crowded="true"]`, css.Decls("flex: 1 1 auto")))
+		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); flex: 0 0 auto; min-width: 0; max-width: 100%; box-sizing: border-box"), css.AttrSel(`[data-crowded="true"]`, css.Decls("flex: 1 1 auto")))
 	}}
 )
 
 // barHeight is how high the header is. With large text it takes two lines on a phone.
-const barHeight = "var(--bar-height, var(--fw-size-bar))"
+const (
+	barHeight     = "var(--bar-height, var(--fw-size-bar))"
+	bottomBarRoom = "max(var(--w-bottom-bar-space, 0rem), var(--bottom-bar-height, 0px))"
+)
 
 // BarHeight measures the header of the app, so that nothing scrolls to a place behind it.
 func BarHeight(ctx context.Context) h.Item { return heightOf(Use(ctx).bar) }
@@ -72,13 +76,19 @@ func BarEndWidth(ctx context.Context) h.Item {
 	})
 }
 
-// BottomBarHeight measures the bottom bar on a phone, so that a pinned dock knows how much room is left.
+// BottomBarHeight measures the bottom bar on a phone, so that a pinned dock and :root
+// scroll-padding-bottom know how much room is left.
 func BottomBarHeight(ctx context.Context) h.Item {
 	bottom := Use(ctx).bottom
 	return h.OnMount(func(ctx context.Context, el *h.ElRef) {
 		size := observers.ElementSize(ctx, el)
+		rx.OnCleanup(ctx, func() { bottom.Set(0) })
 		rx.WatchSync(ctx, func(t *rx.Track) {
-			bottom.Set(size(t).Height)
+			now := size(t).Height
+			if rect := el.BoundingRect().Height; rect > 0 {
+				now = rect
+			}
+			bottom.Set(now)
 		})
 	})
 }
@@ -110,17 +120,17 @@ func dockRules() []css.GlobalRule {
 		header = "calc(" + barHeight + " + var(--fw-space-sm))"
 		typing = `:is(textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="button"], [type="submit"])):focus`
 	)
-	return []css.GlobalRule{
+	return append([]css.GlobalRule{
 		css.Global(css.LayerBase, ":root", css.Decls("scroll-padding-top: "+header)),
 		// What is in the header is always in sight, so the page has no need to scroll for it.
 		css.Global(css.LayerWhen, `header[data-sticky="true"] :is(a, button)`, css.Decls("scroll-margin-top: calc(-1 * "+header+")")),
 		// Widgets keeps this room itself for what a link jumps to and for the fields of a form. In a page
 		// that would be twice the room. A drawer scrolls by itself, so its fields keep theirs.
 		css.Global(css.LayerWhen, `[data-page] :is(:target, [data-span]):not([role="dialog"] *)`, css.Decls("scroll-margin-top: 0")),
-		css.GlobalMedia(css.LayerBase, ds.BelowMD, ":root", css.Decls("scroll-padding-bottom: calc(var(--w-bottom-bar-space, 0rem) + var(--fw-space-sm))")),
+		css.GlobalMedia(css.LayerBase, ds.BelowMD, ":root", css.Decls("scroll-padding-bottom: calc("+bottomBarRoom+" + var(--fw-space-sm))")),
 		css.Global(css.LayerWhen, `[data-page]:has(`+pinned+`) :is(a, button, input, select, textarea, summary, [tabindex])`, css.Decls("scroll-margin-bottom: calc(var(--dock, 0px) + 2 * var(--fw-space-sm) + var(--fw-space-xs))")),
 		css.Global(css.LayerWhen, `[data-page] > `+pinned+` :is(a, button)`, css.Decls("scroll-margin-bottom: 0")),
-		css.Global(css.LayerWhen, `[data-dock] :is(button, a)`, css.Decls("min-inline-size: 0; max-inline-size: 100%; box-sizing: border-box; white-space: normal; overflow-wrap: break-word; word-break: normal; text-align: center")),
+		css.Global(css.LayerWhen, `[data-dock] :is(button, a)`, css.Decls("min-inline-size: 0; max-inline-size: 100%; box-sizing: border-box; white-space: normal; overflow-wrap: normal; word-break: normal; text-align: center; padding-inline: min(var(--fw-space-md), 4vw)")),
 		css.Global(css.LayerWhen, pinned+`[data-crowded="true"]`, css.Decls("position: static; inset-block-end: auto")),
 		css.GlobalMedia(css.LayerWhen, "(max-height: 34rem)", pinned, css.Decls("position: static; inset-block-end: auto")),
 		css.GlobalMedia(css.LayerWhen, "(max-width: 20rem)", pinned, css.Decls("position: static; inset-block-end: auto")),
@@ -129,7 +139,7 @@ func dockRules() []css.GlobalRule {
 		// somebody types.
 		css.GlobalMedia(css.LayerWhen, ds.Coarse, `:root:has(`+typing+`) `+pinned, css.Decls("position: relative; inset-block-end: auto")),
 		css.Global(css.LayerBase, `body:has(`+pinned+`)`, css.Decls("--fw-inset-toast: var(--dock-room, 4.5rem)")),
-	}
+	}, editorRules()...)
 }
 
 // onPhone says whether the dock stays in sight. A phone on its side is too low for that.
@@ -156,11 +166,8 @@ func dock(ctx context.Context, o DockOpts) []h.Item {
 
 func (o DockOpts) draw(ctx context.Context, pinned rx.Getter[bool], height *rx.Signal[float64]) h.Node {
 	shown := func(ctx context.Context) h.Node {
-		words, button, screen := rx.New(0.0), rx.New(0.0), observers.ViewportSize(ctx)
-		r := Use(ctx)
-		crowded := func(t *rx.Track) bool {
-			return pinned(t) && dockCrowded(words.Get(t), button.Get(t), r.bar.Get(t), r.bottom.Get(t), screen(t).Height)
-		}
+		words, button := rx.New(0.0), rx.New(0.0)
+		crowded := crowdedDock(ctx, pinned, words.Get, button.Get)
 		rx.OnCleanup(ctx, func() { height.Set(0) })
 		// The room for messages above the dock counts only while there is one, so its last height may stay.
 		room := Use(ctx).dock
@@ -170,7 +177,7 @@ func (o DockOpts) draw(ctx context.Context, pinned rx.Getter[bool], height *rx.S
 			}
 		})
 		return h.Div(dockStyle.Sheet(), onScreen(), h.Data("dock", ""), h.BindAttr("data-pinned", said(pinned)), h.BindAttr("data-crowded", said(crowded)), heightOf(height),
-			h.Div(dockWords.Sheet(), h.BindAttr("data-crowded", said(crowded)), heightOf(words), o.words()),
+			h.Div(dockWords.Sheet(), h.BindAttr("data-crowded", said(crowded)), heightOf(words), o.words(ctx)),
 			h.Div(dockButton.Sheet(), h.BindAttr("data-crowded", said(crowded)), heightOf(button), mainButton(ctx, o.Main)))
 	}
 	if o.When == nil {
@@ -179,9 +186,19 @@ func (o DockOpts) draw(ctx context.Context, pinned rx.Getter[bool], height *rx.S
 	return h.If(o.When, shown)
 }
 
+// crowdedDock follows whether a pinned dock takes too much of the screen. It asks for the window once the dock
+// has a height: the browser lays out the page to answer, and while a page is built that is work for nothing.
+func crowdedDock(ctx context.Context, pinned rx.Getter[bool], words, button rx.Getter[float64]) rx.Getter[bool] {
+	r, screen := Use(ctx), sync.OnceValue(func() rx.Getter[observers.SizeEntry] { return windowSize(ctx) })
+	return func(t *rx.Track) bool {
+		return pinned(t) && button(t) > 0 && dockCrowded(words(t), button(t), r.bar.Get(t), r.bottom.Get(t), screen()(t).Height)
+	}
+}
+
 // words are not read out as they change: the answer of the page is.
-func (o DockOpts) words() h.Node {
-	return h.Key(func(t *rx.Track) string { return fmt.Sprint(o.Words(t)) }, func(ctx context.Context, _ string) h.Node {
+func (o DockOpts) words(ctx context.Context) h.Node {
+	language := Tongue(ctx)
+	return h.Key(func(t *rx.Track) string { return language(t) + "\x00" + fmt.Sprint(o.Words(t)) }, func(ctx context.Context, _ string) h.Node {
 		var lines []h.Item
 		for _, sentence := range o.Words(rx.Untracked()) {
 			lines = append(lines, h.P(plainStyle.Sheet(), sentence.Nodes(ctx)))

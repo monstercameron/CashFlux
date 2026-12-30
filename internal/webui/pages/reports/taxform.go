@@ -7,7 +7,6 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
-	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
 
@@ -24,7 +23,7 @@ import (
 func (x *taxes) drawer(ctx context.Context) h.Node {
 	return design.Drawer(ctx, design.DrawerOpts{
 		Key: rx.At(x.rc.Query, design.OpenKey), Ready: x.data.Ready,
-		Close: func() { x.rc.SetQuery(design.OpenKey, "", router.WithScroll(false)) },
+		Close: func() { design.CloseDrawer(x.rc) },
 		Title: func(string) kit.Text {
 			return kit.Fn(func(t *rx.Track) string {
 				tax, _ := x.data.Get(t)
@@ -32,14 +31,16 @@ func (x *taxes) drawer(ctx context.Context) h.Node {
 			})
 		},
 		Body: func(ctx context.Context, word string, close func()) h.Node {
-			tax := x.data.Peek()
-			if word == openTaxes && !tax.CanEdit && !tax.NoRules {
-				return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
-			}
-			if word != openTaxes || !tax.CanEdit || tax.NoRules {
-				return design.Gone(ctx, close)
-			}
-			return x.form(ctx, tax, close)
+			now := x.data.Follow(ctx, func(reports.Tax) bool { return x.rc.PeekQuery(design.OpenKey) == word })
+			return design.Anew(ctx, now, nil, func(ctx context.Context, tax reports.Tax) h.Node {
+				if word == openTaxes && !tax.CanEdit && !tax.NoRules {
+					return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
+				}
+				if word != openTaxes || !tax.CanEdit || tax.NoRules {
+					return design.Gone(ctx, close)
+				}
+				return x.form(ctx, tax, close)
+			})
 		},
 	})
 }
@@ -70,7 +71,7 @@ func taxFields(ctx context.Context, model *validate.TypedForm[reports.TaxDraft],
 			func(d draft) *money.Money { return *at(&d) }, func(d *draft, m *money.Money) { *at(d) = m }, currency)
 	}
 	fields := []widgets.FormField[draft]{
-		design.ListInput(model, widgets.Field{Name: "incomeCategoryIDs", Label: kit.Msg("web.reports.tax.which"), Help: kit.Msg("web.reports.tax.which.help")},
+		design.ListInput(model, widgets.Field{Name: "incomeCategoryIds", Label: kit.Msg("web.reports.tax.which"), Help: kit.Msg("web.reports.tax.which.help")},
 			func(d draft) []string { return d.IncomeCategoryIDs }, func(d *draft, ids []string) { d.IncomeCategoryIDs = ids }, records(tax.Income)),
 		design.PercentInput(model, widgets.Field{Name: "rate", Label: kit.Msg("web.reports.tax.rate")},
 			func(d draft) *int { return d.Rate }, func(d *draft, rate *int) { d.Rate = rate }),
@@ -80,7 +81,7 @@ func taxFields(ctx context.Context, model *validate.TypedForm[reports.TaxDraft],
 			func(d draft) bool { return d.Separate }, func(d *draft, on bool) { d.Separate = on }),
 	}
 	for i, day := range tax.DueDays {
-		fields = append(fields, amount("sent"+design.Decimal(int64(i), 0), kit.Msg("web.reports.tax.sentBy", i18n.Str("day", design.Day(ctx, day, tax.Today))), kit.Text{},
+		fields = append(fields, amount("sent."+design.Decimal(int64(i), 0), kit.Msg("web.reports.tax.sentBy", i18n.Str("day", design.Day(ctx, day, tax.Today))), kit.Text{},
 			func(d *draft) **money.Money { return &d.Sent[i] }))
 	}
 	return fields

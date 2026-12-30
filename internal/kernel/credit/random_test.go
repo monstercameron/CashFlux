@@ -51,7 +51,7 @@ func TestAnyCards(t *testing.T) {
 			if owes > 0 && known {
 				owed += owes * rate
 			}
-			unknown = unknown || !known
+			unknown = unknown || !known && (owes > 0 || most > 0) // nothing needs no rate
 			switch {
 			case most == 0:
 				noLimit++

@@ -111,6 +111,12 @@ func TestAllCommandsErrorViewerUndoAndEmptyHousehold(t *testing.T) {
 	if _, err := eapi.SetRoundUps(t.Context(), RoundUpRule{On: true, GoalID: "missing"}); codeOf(err) != ProblemRoundUpGoal {
 		t.Errorf("empty SetRoundUps on: %v", err)
 	}
+	if _, err := eapi.SetRoundUps(t.Context(), RoundUpRule{GoalID: "missing"}); !errors.Is(err, kernel.ErrNotFound) {
+		t.Errorf("empty SetRoundUps off: %v", err)
+	}
+	if _, err := eapi.SetOrder(t.Context(), []string{"missing"}); !errors.Is(err, kernel.ErrNotFound) {
+		t.Errorf("empty SetOrder of a goal that is gone: %v", err)
+	}
 	// Add works on an empty household.
 	ed := draft()
 	ed.AccountID, ed.OwnerID, ed.CategoryID = "", Shared, ""

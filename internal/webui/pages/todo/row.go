@@ -5,6 +5,7 @@ package todo
 import (
 	"context"
 	"net/url"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 
@@ -30,10 +31,17 @@ type spot struct {
 	steps bool
 	rows  []tasks.Row
 	at    int
+	days  map[time.Time]string
 }
 
 // rows are all rows of a group.
 func (p *todo) rows(ctx context.Context, in spot) []design.Row {
+	if len(in.rows) == 0 {
+		return nil
+	}
+	if in.days == nil && len(in.rows) > 1 {
+		in.days = make(map[time.Time]string)
+	}
 	out := make([]design.Row, len(in.rows))
 	for i := range in.rows {
 		in.at = i
@@ -45,38 +53,51 @@ func (p *todo) rows(ctx context.Context, in spot) []design.Row {
 func (p *todo) row(ctx context.Context, in spot) design.Row {
 	task := in.rows[in.at]
 	title := titleOf(ctx, task.Wording)
-	out := design.Row{ID: task.ID, Title: title, Href: "?" + design.OpenKey + "=" + url.QueryEscape(task.ID), Facts: facts(ctx, in), Menu: p.menu(ctx, in)}
+	menu, onMenu := p.rowMenu(ctx, in)
+	out := design.Row{ID: task.ID, Title: title, Href: "?" + design.OpenKey + "=" + url.QueryEscape(task.ID), Facts: facts(ctx, in), Menu: menu, OnMenu: onMenu}
 	if in.CanEdit {
 		key := "web.todo.tick"
 		if task.Done {
 			key = "web.todo.untick"
 		}
-		out.Tick = &design.Tick{Done: task.Done, Label: i18n.T(ctx, key, i18n.Str("title", title)), Set: func(done bool) { p.tick(ctx, task.ID, done) }}
+		taskID := task.ID
+		out.Tick = &design.Tick{Done: task.Done, Label: i18n.T(ctx, key, design.Named("title", title)), Set: func(done bool) { p.tick(ctx, taskID, done) }}
 	}
 	return out
+}
+
+func (in spot) dayText(ctx context.Context, due time.Time) string {
+	if in.days != nil {
+		if text, ok := in.days[due]; ok {
+			return text
+		}
+		text := design.Day(ctx, due, in.Today)
+		in.days[due] = text
+		return text
+	}
+	return design.Day(ctx, due, in.Today)
 }
 
 // facts are what a person needs to know about a to-do before opening it, the most urgent first.
 func facts(ctx context.Context, in spot) []design.Fact {
 	task := in.rows[in.at]
-	var out []design.Fact
+	out := make([]design.Fact, 0, 4)
 	add := func(tone design.Tone, key string, args ...i18n.Arg) {
 		out = append(out, design.Fact{Text: i18n.T(ctx, key, args...), Tone: tone})
 	}
-	day := i18n.Str("day", design.Day(ctx, task.Due, in.Today))
 	switch late := task.DueStatus == tasks.DueLate; {
 	case late && in.dated:
 		add(design.Bad, "web.todo.group.overdue")
 	case late:
-		add(design.Bad, "web.todo.fact.late", day)
+		add(design.Bad, "web.todo.fact.late", i18n.Str("day", in.dayText(ctx, task.Due)))
 	case !in.dated && (task.DueStatus == tasks.DueNow || task.DueStatus == tasks.DueLater):
-		add(design.Plain, "web.todo.fact.due", day)
+		add(design.Plain, "web.todo.fact.due", i18n.Str("day", in.dayText(ctx, task.Due)))
 	}
 	if task.Priority == tasks.High && in.group != string(tasks.High) {
 		add(design.Watch, "web.todo.fact.important")
 	}
 	if task.Parent != nil && !in.steps {
-		add(design.Plain, "web.todo.fact.stepOf", i18n.Str("title", titleOf(ctx, task.Parent.Wording)))
+		add(design.Plain, "web.todo.fact.stepOf", design.Named("title", titleOf(ctx, task.Parent.Wording)))
 	}
 	switch {
 	case task.Link.Kind == tasks.ToReview:
@@ -84,11 +105,11 @@ func facts(ctx context.Context, in spot) []design.Fact {
 	case task.Link.Missing:
 		add(design.Plain, "web.todo.fact.aboutGone")
 	case task.Link.Name != "":
-		add(design.Plain, "web.todo.fact.about", i18n.Str("name", task.Link.Name))
+		add(design.Plain, "web.todo.fact.about", design.Named("name", task.Link.Name))
 	}
 	switch {
 	case task.Assignee != "":
-		add(design.Plain, "web.todo.fact.for", i18n.Str("name", task.Assignee))
+		add(design.Plain, "web.todo.fact.for", design.Named("name", task.Assignee))
 	case task.AssigneeID != "":
 		add(design.Plain, "web.todo.fact.forGone")
 	}
@@ -96,7 +117,7 @@ func facts(ctx context.Context, in spot) []design.Fact {
 		add(design.Plain, "web.todo.repeat."+string(task.Repeat))
 	}
 	if task.Steps > 0 {
-		out = append(out, design.Fact{Text: plural(ctx, "web.todo.fact.steps", task.Steps, i18n.Int("done", task.StepsDone))})
+		out = append(out, design.Fact{Text: design.Plural(ctx, "web.todo.fact.steps", task.Steps, design.Count("done", task.StepsDone))})
 	}
 	if task.ClosesItself {
 		add(design.Plain, "web.todo.fact.closes")

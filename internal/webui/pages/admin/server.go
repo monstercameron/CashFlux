@@ -91,7 +91,7 @@ func incomeNote(ctx context.Context, now *admin.Billing) string {
 	}
 	note := i18n.T(ctx, "web.admin.subs.incomeNote")
 	if now.Unpriced > 0 {
-		note += " " + i18n.Plural(ctx, "web.admin.subs.unpriced", float64(now.Unpriced), i18n.Int("count", now.Unpriced))
+		note += " " + design.Plural(ctx, "web.admin.subs.unpriced", now.Unpriced)
 	}
 	return note
 }

@@ -140,6 +140,8 @@ const (
 	ShowUnused Show = "nothing"
 	// ShowBroken is the files whose contents are missing or damaged.
 	ShowBroken Show = "broken"
+	// ShowElsewhere is the files that are Elsewhere or NotHere.
+	ShowElsewhere Show = "elsewhere"
 )
 
 // Sort is the order of the files. An unknown value counts as SortNewest. Files that are equal stand
@@ -180,6 +182,10 @@ type Opening struct {
 	Files int
 	// Broken is how many of them are missing or damaged. It is zero when Closed.
 	Broken int
+	// Elsewhere is how many are on another device only, and NotHere how many are on another device or
+	// lost, when nobody can tell which. Nothing is wrong with them as far as the app knows, so there is no
+	// Alert about them. Both are zero when Closed.
+	Elsewhere, NotHere int
 	// Bytes is the size of the files alone, not of the rest of CashFlux.
 	Bytes int64
 	// Unused is how many files nothing uses, the same ones as ShowUnused, and UnusedBytes their size.
@@ -263,8 +269,15 @@ type State string
 
 // The states of a file.
 const (
-	Here    State = "here"
+	Here State = "here"
+	// Missing means that the contents were on this device and are gone.
 	Missing State = "missing"
+	// Elsewhere means that the record came by sync and the contents never did, because sync does not
+	// carry them. They are on the device where the file was added.
+	Elsewhere State = "elsewhere"
+	// NotHere means that the contents are not here, and nobody can tell whether they are on another device
+	// or lost.
+	NotHere State = "notHere"
 	// Damaged means that the contents are there and are not what was kept.
 	Damaged State = "damaged"
 	// Unknown is every file's state while Opening.Closed.

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
-	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/apppages"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -16,9 +15,6 @@ import (
 
 // menuKey and the ID of a member name the menu that is stored for them.
 const menuKey = "cashflux:nav-menu:"
-
-// madeGroup is the group of the pages that somebody made in Studio.
-const madeGroup = "own"
 
 // stored is a menu as it is kept. Only what somebody changed counts: a page that is not in it, because it is
 // new, stands last in the group that CashFlux has it in.
@@ -53,15 +49,15 @@ type known struct {
 	order  []string
 }
 
-// Standard is the menu as CashFlux has it, without the pages that people made. It needs no household, so the
-// menu can be drawn before one is read.
+// Standard is the menu as CashFlux has it. It needs no household, so the menu can be drawn before one is read,
+// and the group of the pages that people made is empty.
 func Standard() []Group {
 	groups := apppages.Groups()
 	out := make([]Group, len(groups))
 	for i, group := range groups {
-		out[i] = Group{ID: group.ID, Entries: make([]Entry, len(group.Pages))}
-		for j, page := range group.Pages {
-			out[i].Entries[j] = Entry{ID: page.ID, Group: group.ID, Address: page.Path, Page: true}
+		out[i].ID = group.ID
+		for _, page := range group.Pages {
+			out[i].Entries = append(out[i].Entries, Entry{ID: page.ID, Group: group.ID, Address: page.Path, Page: true})
 		}
 	}
 	return out
@@ -78,15 +74,13 @@ func readKnown(r kernel.Reader) (known, error) {
 	if err != nil {
 		return out, err
 	}
-	for i, group := range apppages.Groups() {
-		if i == len(apppages.Groups())-1 { // before the pages that set up the app
-			own := storedGroup{ID: madeGroup}
-			for _, page := range pages.Visible(made) {
-				add(&own, Entry{ID: "own-" + page.ID, Name: page.Name, Address: "/p/" + page.Slug, Made: true})
-			}
-			out.groups = append(out.groups, own)
-		}
+	for _, group := range apppages.Groups() {
 		next := storedGroup{ID: group.ID}
+		if group.ID == apppages.Made {
+			for _, page := range pages.Visible(made) {
+				add(&next, Entry{ID: "own-" + page.ID, Name: page.Name, Address: "/p/" + page.Slug, Made: true})
+			}
+		}
 		for _, page := range group.Pages {
 			add(&next, Entry{ID: page.ID, Address: page.Path})
 		}
@@ -96,15 +90,8 @@ func readKnown(r kernel.Reader) (known, error) {
 }
 
 func read(r kernel.Reader, memberID string) (stored, error) {
-	var out stored
-	raw, there, err := kernel.Value(r, kernel.Values, menuKey+memberID)
-	if err != nil || !there || strings.TrimSpace(raw) == "" {
-		return out, err
-	}
-	if err := json.Unmarshal([]byte(raw), &out); err != nil {
-		return out, fmt.Errorf("menu: read the menu: %w", err)
-	}
-	return out, nil
+	out, _, err := kernel.Saved[stored](r, kernel.Values, menuKey+memberID)
+	return out, err
 }
 
 // write keeps a menu, or nothing when it is as CashFlux has it.
@@ -123,8 +110,52 @@ func (s stored) standard(k known) bool {
 	return len(s.Favourites) == 0 && reflect.DeepEqual(s.Groups, k.groups)
 }
 
+// moved gives the pages that CashFlux has in another group now to that group. A page that somebody hid, alone or
+// with its whole group, stays hidden, and one that was marked stays marked.
+func (s stored) moved(k known) (stored, map[string]bool) {
+	home, hidden := map[string]string{}, map[string]bool{}
+	for _, group := range k.groups {
+		for _, page := range group.Entries {
+			home[page.ID] = group.ID
+		}
+	}
+	out := stored{Groups: slices.Clone(s.Groups), Favourites: slices.Clone(s.Favourites)}
+	for i, group := range out.Groups {
+		if group.Own {
+			continue
+		}
+		out.Groups[i].Entries = slices.DeleteFunc(slices.Clone(group.Entries), func(e storedEntry) bool {
+			now, page := home[e.ID]
+			if !page || now == group.ID {
+				return false
+			}
+			hidden[e.ID] = e.Hidden || group.Hidden
+			if at := slices.Index(out.Favourites, Place{group.ID, e.ID}); at >= 0 {
+				out.Favourites[at].Group = now
+			}
+			return true
+		})
+	}
+	return out, hidden
+}
+
+// add puts a group that CashFlux has and the menu lacks before the next one of CashFlux that the menu has.
+func (s *stored) add(id string, k known) *storedGroup {
+	from := slices.IndexFunc(k.groups, func(g storedGroup) bool { return g.ID == id })
+	at := len(s.Groups)
+	for _, next := range k.groups[from+1:] {
+		if found := slices.IndexFunc(s.Groups, func(g storedGroup) bool { return g.ID == next.ID }); found >= 0 {
+			at = found
+			break
+		}
+	}
+	s.Groups = slices.Insert(s.Groups, at, storedGroup{ID: id})
+	return &s.Groups[at]
+}
+
 // complete returns the menu with all pages there are now and none that is gone.
 func (s stored) complete(k known) stored {
+	s, hidden := s.moved(k)
 	out := stored{}
 	placed, groups := map[string]bool{}, map[string]bool{}
 	for _, group := range s.Groups {
@@ -147,11 +178,11 @@ func (s stored) complete(k known) stored {
 	for _, standard := range k.groups {
 		at := out.group(standard.ID)
 		if at == nil {
-			out.Groups = append(out.Groups, storedGroup{ID: standard.ID})
-			at = &out.Groups[len(out.Groups)-1]
+			at = out.add(standard.ID, k)
 		}
 		for _, page := range standard.Entries {
 			if !placed[page.ID] {
+				page.Hidden = hidden[page.ID]
 				at.Entries = append(at.Entries, page)
 			}
 		}

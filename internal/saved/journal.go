@@ -42,6 +42,17 @@ func WorkspacePrefix(workspace string) string {
 	return RecordPrefix + Hash(workspace) + ":"
 }
 
+// intact is read for records whose checksum is right.
+func intact(read func(string) (string, bool, error)) func(string) (string, bool, error) {
+	return func(key string) (string, bool, error) {
+		value, exists, err := read(key)
+		if err == nil {
+			err = checkSum(value)
+		}
+		return value, exists, err
+	}
+}
+
 // Records validates the complete chain before callers apply ANY row.
 // Missing/unreadable records fail closed rather than presenting an older ledger.
 func Records(raw, headRaw, generation, workspace string, read func(string) (string, bool, error)) ([]store.RecordChange, error) {
@@ -69,7 +80,7 @@ func Records(raw, headRaw, generation, workspace string, read func(string) (stri
 	}
 
 	var nodes []Node
-	seen := map[string]bool{}
+	seen, read := map[string]bool{}, intact(read)
 	nodeGeneration, nodeCursor := head.Generation, head.Cursor
 	for key := head.Tail; key != ""; {
 		if seen[key] || !strings.HasPrefix(key, WorkspacePrefix(workspace)) {
@@ -126,7 +137,7 @@ func Records(raw, headRaw, generation, workspace string, read func(string) (stri
 // JournalKeys returns every key that the journal under head occupies.
 func JournalKeys(head Head, workspace string, read func(string) (string, bool, error)) ([]string, error) {
 	var keys []string
-	seen := map[string]bool{}
+	seen, read := map[string]bool{}, intact(read)
 	prefix := WorkspacePrefix(workspace)
 	for key := head.Tail; key != ""; {
 		if seen[key] || !strings.HasPrefix(key, prefix) {

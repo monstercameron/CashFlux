@@ -5,6 +5,7 @@ package planning
 import (
 	"context"
 	"net/url"
+	"slices"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -43,7 +44,7 @@ func (p *planner) purchase(ctx context.Context) h.Node {
 			case nothing:
 				return h.Fragment()
 			}
-			return column(ctx, purchaseAhead(buy, func(ctx context.Context) h.Node { return p.wish(ctx, buy(rx.Untracked())) }),
+			return column(ctx, purchaseAhead(buy, func(ctx context.Context) h.Node { return p.wished(ctx, buy) }),
 				func(context.Context) h.Node {
 					return h.If(func(t *rx.Track) bool { return len(buy(t).Lines) > 0 }, purchaseSum(buy))
 				})
@@ -53,28 +54,33 @@ func (p *planner) purchase(ctx context.Context) h.Node {
 	}))
 }
 
+// wished draws the form anew when it offers other months, or counts in another currency.
+func (p *planner) wished(ctx context.Context, buy rx.Getter[planning.Purchase]) h.Node {
+	same := func(a, b planning.Purchase) bool {
+		return a.Free.Amount.Currency == b.Free.Amount.Currency && slices.Equal(a.Months, b.Months)
+	}
+	return design.Anew(ctx, buy, same, p.wish)
+}
+
 // wish asks for the price and the month. Both go into the address, which asks the kernel.
 func (p *planner) wish(ctx context.Context, buy planning.Purchase) h.Node {
 	currency := buy.Free.Amount.Currency
 	return design.Worksheet(ctx, design.WorksheetOpts[wish]{
-		Start: wish{Price: buy.Price, Month: writeMonth(buy.Month)},
+		OnPage: true,
+		Start:  wish{Price: buy.Price, Month: writeMonth(buy.Month)},
 		Fields: func(model *validate.TypedForm[wish]) []widgets.FormField[wish] {
 			return []widgets.FormField[wish]{
 				design.AmountInput(model, widgets.Field{Name: "price", Label: kit.Msg("web.planning.buy.price")},
 					func(w wish) *money.Money { return w.Price }, func(w *wish, v *money.Money) { w.Price = v }, func(wish) string { return currency }),
 				design.ChoiceInput(model, widgets.Field{Name: "month", Label: kit.Msg("web.planning.buy.when")},
-					func(w wish) string { return w.Month }, func(w *wish, v string) { w.Month = v }, monthOptions(buy.Months)),
+					func(w wish) string { return w.Month }, func(w *wish, v string) { w.Month = v }, monthOptions(ctx, buy.Months)),
 			}
 		},
 		Result: func(_ context.Context, w wish) ([]design.Sentence, error) {
-			if w.Price != nil && !w.Price.IsPositive() {
-				p.try(viewPurchase, map[string]string{amountKey: "", monthKey: w.Month})
-				return nil, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "price", Code: planning.ProblemAmountZero}}}
-			}
-			return nil, nil
+			return nil, planning.CheckTried("price", w.Price)
 		},
 		Tried: func(w wish) {
-			if w.Price != nil && !w.Price.IsPositive() {
+			if planning.CheckTried("price", w.Price) != nil {
 				p.try(viewPurchase, map[string]string{amountKey: "", monthKey: w.Month})
 				return
 			}
@@ -86,10 +92,10 @@ func (p *planner) wish(ctx context.Context, buy planning.Purchase) h.Node {
 	})
 }
 
-func monthOptions(months []time.Time) []kit.Option {
+func monthOptions(ctx context.Context, months []time.Time) []kit.Option {
 	options := []kit.Option{{Label: kit.Msg("web.planning.buy.whenNow")}}
 	for _, m := range months {
-		options = append(options, kit.Option{Value: writeMonth(m), Label: kit.Lit(design.Month(m))})
+		options = append(options, kit.Option{Value: writeMonth(m), Label: design.LiveText(ctx, func() string { return design.Month(m) })})
 	}
 	return options
 }
@@ -99,15 +105,10 @@ func purchaseOpening(ctx context.Context, b planning.Purchase) *design.Opening {
 		return withoutRate(ctx, b.CanEdit, b.Missing)
 	}
 	var save []widgets.Action
-	short := b.State == planning.PurchaseLater || b.State == planning.PurchaseNever || b.State == planning.PurchaseNotNow
-	if short && b.CanEdit {
+	if month, helps := b.SaveBy(); helps && b.CanEdit {
 		values := url.Values{design.OpenKey: {design.OpenNew}, amountKey: {decimal(b.Price)}}
-		target := b.By
-		if target.IsZero() {
-			target = b.Month
-		}
-		if !target.IsZero() {
-			values.Set("by", writeMonth(target))
+		if !month.IsZero() {
+			values.Set("by", writeMonth(month))
 		}
 		save = append(save, widgets.Action{ID: "goal", Label: kit.Msg("web.planning.buy.goal"),
 			Href: "/goals?" + values.Encode()})
@@ -117,7 +118,7 @@ func purchaseOpening(ctx context.Context, b planning.Purchase) *design.Opening {
 
 func purchaseAnswer(ctx context.Context, b planning.Purchase) []design.Sentence {
 	until, asked := design.Word("day", design.Day(ctx, b.Until, b.Today)), month("month", b.Month)
-	ready := design.Word("day", on(ctx, b.Ready, b.Today))
+	ready := design.Word("day", design.OnDay(ctx, b.Ready, b.Today))
 	now := b.Month.IsZero()
 	switch b.State {
 	case planning.PurchaseNoPrice:
@@ -135,6 +136,9 @@ func purchaseAnswer(ctx context.Context, b planning.Purchase) []design.Sentence 
 	case planning.PurchaseNoPace:
 		return []design.Sentence{say("noPace", ready), say("noPace.now")}
 	}
+	if b.Sooner != nil {
+		return sooner(b, until)
+	}
 	short := []design.Sentence{say("buy.short", figure("amount", b.Short, design.Watch))}
 	if !now {
 		short = []design.Sentence{say("buy.shortThen", figure("amount", b.Short, design.Watch), asked)}
@@ -142,7 +146,7 @@ func purchaseAnswer(ctx context.Context, b planning.Purchase) []design.Sentence 
 	if b.State == planning.PurchaseLater {
 		return append(short, say("buy.by", design.Figure("month", design.Month(b.By), design.Plain)))
 	}
-	debts := paysDebts(*b.Pace) && b.Pace.Before.IsPositive()
+	debts := b.Pace.OnlyDebts()
 	if debts && b.Stuck == planning.StuckOverspent {
 		return append(short, say("buy.never.debts", amount("amount", b.Pace.Before), amount("debts", *b.Pace.Debts)))
 	}
@@ -153,13 +157,26 @@ func purchaseAnswer(ctx context.Context, b planning.Purchase) []design.Sentence 
 	return short
 }
 
-// paysDebts is false as well when Debts puts back interest that was spent and not paid.
-func paysDebts(p planning.Pace) bool { return p.Debts != nil && p.Debts.IsPositive() }
+// sooner says that the price fits now, or in an earlier month, and why it does not in the month asked for.
+func sooner(b planning.Purchase, until design.Part) []design.Sentence {
+	left, short, asked := figure("left", b.Sooner.Left, design.Plain), amount("amount", b.Short), month("month", b.Month)
+	out := []design.Sentence{say("buy.sooner.now", left, until, short, asked)}
+	if !b.Sooner.Month.IsZero() {
+		out = []design.Sentence{say("buy.sooner", left, month("first", b.Sooner.Month), short, asked)}
+	}
+	switch {
+	case b.State == planning.PurchaseLater:
+		return append(out, say("buy.again", month("month", b.By)))
+	case b.Pace.OnlyDebts():
+		return append(out, usualMonth(*b.Pace))
+	}
+	return append(out, say("buy.less."+string(b.Stuck), amount("amount", absMoney(b.Pace.Kept))))
+}
 
 // usualMonth names what a usual month keeps with the figure of Year ahead, and what goes out of it
 // before it can be spent.
 func usualMonth(p planning.Pace) design.Sentence {
-	if !paysDebts(p) {
+	if !p.PaysDebts() {
 		return say("buy.pace", amount("amount", p.Before))
 	}
 	return say("buy.pace.debts", amount("amount", p.Before), amount("debts", *p.Debts))

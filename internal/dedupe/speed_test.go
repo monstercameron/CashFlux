@@ -4,6 +4,8 @@ package dedupe_test
 
 import (
 	"fmt"
+	"reflect"
+	"runtime"
 	"testing"
 	"time"
 
@@ -81,5 +83,29 @@ func BenchmarkDedupe50000(b *testing.B) {
 		if _, err := dedupe.Find(books); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+// Transfers that nothing is near to cost one copy each, not one for every time a list of them grows
+// and two more for their pair.
+func TestTransfersAreCopiedOnce(t *testing.T) {
+	const count = 2000
+	day := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	books := dedupe.Books{Accounts: []domain.Account{{ID: "a"}, {ID: "b"}}}
+	for i := range count / 2 {
+		out := domain.Transaction{ID: fmt.Sprintf("t%04d-out", i), AccountID: "a", TransferAccountID: "b", Date: day.AddDate(0, 0, i), Amount: money.New(int64(-1000-i), "USD")}
+		in := domain.Transaction{ID: fmt.Sprintf("t%04d-in", i), AccountID: "b", TransferAccountID: "a", Date: out.Date, Amount: out.Amount.Neg()}
+		books.Transactions = append(books.Transactions, out, in)
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	found, err := dedupe.Find(books)
+	runtime.ReadMemStats(&after)
+	if err != nil || len(found) != 0 {
+		t.Fatalf("Find = %d copies, %v", len(found), err)
+	}
+	each := (after.TotalAlloc - before.TotalAlloc) / count
+	if size := uint64(reflect.TypeFor[domain.Transaction]().Size()); each > 4*size { // with what finds its other side
+		t.Errorf("a transfer takes %d bytes, more than four times its own %d", each, size)
 	}
 }

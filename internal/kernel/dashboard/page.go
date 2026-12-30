@@ -40,6 +40,9 @@ func (f *facts) page(ctx context.Context, view View) (page Page, err error) {
 	if page.Spendable, err = f.spendable(); err != nil {
 		return Page{}, err
 	}
+	if err := kernel.Turn(f.r); err != nil {
+		return Page{}, err
+	}
 	if page.Cash, err = f.cashLine(page.Spendable); err != nil {
 		return Page{}, err
 	}
@@ -56,6 +59,9 @@ func (f *facts) page(ctx context.Context, view View) (page Page, err error) {
 		page.Tiles.Failed[id] = err
 		return nil
 	}
+	if err := kernel.Turn(f.r); err != nil {
+		return Page{}, err
+	}
 	page.Needs, err = f.needs(board.NeedOptions())
 	if err := fail(TileAttention, err); err != nil {
 		return Page{}, err
@@ -70,6 +76,9 @@ func (f *facts) page(ctx context.Context, view View) (page Page, err error) {
 		tiles = board.shown()
 	}
 	for id, settings := range tiles {
+		if err := kernel.Turn(f.r); err != nil {
+			return Page{}, err
+		}
 		if err := fail(id, f.tile(&page.Tiles, id, optionsOf(settings))); err != nil {
 			return Page{}, err
 		}
@@ -93,7 +102,7 @@ func (f *facts) tile(out *Tiles, id string, o Options) (err error) {
 	case TileForecast:
 		out.Forecast, err = f.forecast()
 	case TileGoals:
-		out.Goals = f.goalList(o.Rows)
+		out.Goals, err = f.goalList(o.Rows)
 	case TileMonth:
 		out.Month, err = f.month()
 	case TileRecent:

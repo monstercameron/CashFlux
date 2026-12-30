@@ -9,6 +9,7 @@ package transactions
 import (
 	"context"
 	"net/url"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -33,23 +34,29 @@ type Importer func(ctx context.Context, smart bool, accountID string, onImported
 
 // ledger is the page while it is open.
 type ledger struct {
-	area      transactions.API
-	files     Receipts
-	home      Home
-	importer  Importer
-	rc        *router.Context
+	area     transactions.API
+	opener   transactions.Opener // or nil for an area that has no such way
+	files    Receipts
+	home     Home
+	importer Importer
+	rc       *router.Context
+	// wayBack leads from an edit form back to the record drawer it was opened from.
+	wayBack   *design.WayBack
 	look      rx.Getter[look]
 	data      *design.Data[sheet]
 	stripData *design.Data[transactions.Calendar]
+	choices   *design.Data[choicesResult]
 	opened    *design.Data[record]
 	// pinned are the saved views that show on Home.
-	pinned *design.Data[map[string]bool]
+	pinned *design.Data[pinnedState]
 	do     *design.Command
 	phone  rx.Getter[bool]
-	// wide says that the list has room for a table.
-	wide rx.Getter[bool]
+	// wide says that the list has room for a table; reviewWide says that the frame itself has room
+	// for Review's extra columns without scrolling or breaking names.
+	wide       rx.Getter[bool]
+	reviewWide rx.Getter[bool]
 	// first is the household's day until the kernel has answered.
-	first time.Time
+	first rx.Getter[time.Time]
 	// currency is the household's, once the kernel has said it. The first read runs beside the building
 	// of the page, before data is there to ask.
 	currency atomic.Value
@@ -57,10 +64,21 @@ type ledger struct {
 	unfolded *rx.Signal[[]string]
 	// pointed is the day somebody points at in the strip or in the list.
 	pointed *rx.Signal[string]
+	quiet   quietLine
 	// chosen are the rows a person selected. Each time the list opens it begins with none.
 	chosen *design.Selection
 	// reviewChosen are the shops selected in Review, kept separate from transaction ids.
 	reviewChosen *design.Selection
+	// memberGone says that a saved-view link named a member who has left the household.
+	memberGone *rx.Signal[bool]
+	// memberGoneQuery holds the rewritten query of the saved view whose member was gone,
+	// so spellOut's URL rewrite keeps the notice while navigating away clears it.
+	memberGoneQuery atomic.Value
+	// inFlight tracks presses (action + ref) currently queued or committed while waiting for p.data
+	// to reload, so a double click does not submit the same stale stamps twice while a different
+	// press on the same row still runs.
+	inFlightMu sync.Mutex
+	inFlight   map[press]uint8
 }
 
 // sheet is what the kernel returned, with what it was asked for. While another view loads, the page
@@ -70,6 +88,8 @@ type sheet struct {
 	transactions.Page
 	review   transactions.Review
 	calendar transactions.Calendar
+	// hasStrip reports that calendar already holds the month strip from the Page read.
+	hasStrip bool
 	// noAccount says that there is no account in use yet, which every transaction needs. It is looked up
 	// only while there is no transaction either.
 	noAccount bool
@@ -96,9 +116,19 @@ func WithImporter(area transactions.API, files Receipts, home Home, importer Imp
 			made.commits = design.Use(ctx).Commits
 		}
 		wide := observers.MatchMedia(ctx, ds.AtLG)
-		p := &ledger{area: area, files: files, home: home, importer: importer, rc: rc, wide: wide, look: lookAt(rc, wide), do: design.NewCommand(ctx), first: design.Use(ctx).Kernel.Today(), unfolded: rx.NewEqual(nil, sameIDs), pointed: rx.New("")}
+		frameW := rx.New(0.0)
+		reviewWide := reviewRoom(frameW, wide)
+		opener, _ := area.(transactions.Opener)
+		p := &ledger{area: area, opener: opener, files: files, home: home, importer: importer, rc: rc, wide: wide, reviewWide: reviewWide, look: rx.NewMemo(ctx, lookAt(rc, wide, reviewWide)).Get, do: design.NewCommand(ctx), first: design.Use(ctx).Today, unfolded: rx.NewEqual(nil, sameIDs), pointed: rx.New(""), memberGone: rx.New(false)}
+		p.wayBack = design.NewWayBack(ctx, rc, drawerKind)
 		p.data = design.ReadBy(ctx, p.look, p.read)
+		rx.WatchSync(ctx, func(t *rx.Track) {
+			if _, ok := p.data.Get(t); ok {
+				p.clearDoneRefs()
+			}
+		})
 		p.stripData = design.ReadBy(ctx, p.stripAsked, p.readStrip)
+		p.choices = p.filterChoices(ctx)
 		p.opened = design.ReadBy(ctx, p.asked, p.record)
 		p.pinned = p.pinnedViews(ctx)
 		p.phone = observers.MatchMedia(ctx, ds.BelowMD)
@@ -114,6 +144,8 @@ func WithImporter(area transactions.API, files Receipts, home Home, importer Imp
 			})
 		}
 		p.spellOut(ctx)
+		p.dropStrayThisMonth(ctx)
+		p.keepThisMonthOnStep(ctx)
 		p.fromTheFirstPage(ctx)
 		return h.Fragment(
 			design.Page(ctx, design.PageOpts{
@@ -131,40 +163,87 @@ func WithImporter(area transactions.API, files Receipts, home Home, importer Imp
 					// On a phone the bar at the bottom has this button.
 					return s.CanEdit && s.found() != nothingYet && !p.phone(t)
 				},
-				MoreFn: func(t *rx.Track) []widgets.MenuEntry {
-					s, _ := p.data.Get(t)
-					out := p.more(ctx, s, p.phone(t))
-					if p.phone(t) && s.look.layout != reviewing && s.found() != nothingYet {
-						if s.look.layout == listing && s.CanEdit && s.Count > 0 {
-							out = append(out, widgets.MenuEntry{ID: "select", Label: kit.Msg("web.select"), OnSelect: func() { p.chosen.Start() }})
+				MoreFn:   p.moreMenu(ctx),
+				ViewOnly: func(t *rx.Track) bool { s, ok := p.data.Get(t); return ok && !s.CanEdit },
+				Opening: func(t *rx.Track) *design.Opening {
+					s, ok := p.data.Get(t)
+					if !ok {
+						if p.data.Err(t) != nil {
+							return nil
 						}
-						out = append(append(out, widgets.MenuEntry{Separator: true}), p.arrangements(false)...)
-					} else if p.phone(t) && s.look.layout == reviewing && s.CanEdit && s.review.Count > 0 {
-						out = append(out, widgets.MenuEntry{ID: "select", Label: kit.Msg("web.select"), OnSelect: func() { p.reviewChosen.Start() }})
+						return &design.Opening{Pending: true}
 					}
+					s.Sorted = p.quiet.says(s.look, s.Sorted)
+					out := p.opening(ctx, s)
+					if out == nil {
+						out = &design.Opening{}
+					}
+					if p.memberGone.Get(t) {
+						out.Attention = append([]design.Attention{{ID: "member-gone", Tone: design.Watch, Text: design.Say("web.transactions.saved.memberGone")}}, out.Attention...)
+					}
+					out.Subject = answerSubject(s.look)
 					return out
 				},
-				ViewOnly: func(t *rx.Track) bool { s, ok := p.data.Get(t); return ok && !s.CanEdit },
-				Opening:  func(t *rx.Track) *design.Opening { s, _ := p.data.Get(t); return p.opening(ctx, s) },
-				Body: func(ctx context.Context) h.Node {
-					return design.Load(ctx, design.LoadOpts[sheet]{Data: p.data, Lines: 8, View: p.evidence})
-				},
+				Body: func(ctx context.Context) h.Node { return p.body(ctx, frameW) },
 			}),
 			p.drawer(ctx),
 		)
 	}
 }
 
+// reviewRoom reports whether the page frame is wide enough for Review's table, falling back to
+// the window width before the frame has been measured.
+func reviewRoom(frameW *rx.Signal[float64], wide rx.Getter[bool]) rx.Getter[bool] {
+	return func(t *rx.Track) bool {
+		if w := frameW.Get(t); w > 0 {
+			return w >= design.ReviewTableMinWidth
+		}
+		return wide(t)
+	}
+}
+
+func (p *ledger) body(ctx context.Context, frameW *rx.Signal[float64]) h.Node {
+	return h.Div(
+		h.OnMount(func(ctx context.Context, el *h.ElRef) {
+			size := observers.ElementSize(ctx, el)
+			rx.WatchSync(ctx, func(t *rx.Track) {
+				if now := size(t); now.Width > 0 {
+					frameW.Set(now.Width)
+				}
+			})
+		}),
+		design.Load(ctx, design.LoadOpts[sheet]{Data: p.data, Lines: 8, View: p.evidence}),
+	)
+}
+
 // read asks the kernel for what the address shows.
 func (p *ledger) read(ctx context.Context, asked look) (sheet, error) {
 	out, view := sheet{look: asked}, asked.view()
 	var err error
-	switch words := asked.values(); {
+	var readIn string // the currency in which the amounts of the address were read
+	words := asked.values()
+	switch {
+	case words.Get(savedKey) != "":
+		p.memberGone.Set(false)
+		p.memberGoneQuery.Store("")
+	case asked.layout == reviewing || words.Get(design.MemberKey) != "":
+		p.memberGone.Set(false)
+		p.memberGoneQuery.Store("")
+	case p.memberGone.Peek():
+		if kept, _ := p.memberGoneQuery.Load().(string); kept == "" || words.Encode() != kept {
+			p.memberGone.Set(false)
+			p.memberGoneQuery.Store("")
+		}
+	}
+	switch {
 	case words.Get(savedKey) != "":
 		if view, out.saved, err = p.savedView(ctx, words.Get(savedKey), several(words[design.MemberKey])); err != nil {
 			return out, err
 		}
 		asked = lookOf(out.saved, asked.wide)
+		if asked.layout == reviewing && p.reviewWide != nil {
+			asked.reviewWide = p.reviewWide(rx.Untracked())
+		}
 		out.look = asked
 	case words.Get(minKey)+words.Get(maxKey) != "":
 		// How much "100" is depends on the household's currency, which a link asks for before the page
@@ -177,11 +256,23 @@ func (p *ledger) read(ctx context.Context, asked look) (sheet, error) {
 			code = out.Currency
 		}
 		view.Min, view.Max = design.AmountRange{Min: minKey, Max: maxKey, Currency: rx.Const(code)}.Of(p.rc)(rx.Untracked())
+		readIn = code
 	}
-	if out.Page, err = p.area.Page(ctx, view); err != nil {
+	if p.opener != nil {
+		withStrip := p.stripInPage(asked)
+		if out.Page, out.calendar, err = p.opener.PageWithStrip(ctx, view, withStrip, true); err != nil {
+			return out, err
+		}
+		out.hasStrip = withStrip
+	} else if out.Page, err = p.area.Page(ctx, view); err != nil {
 		return out, err
 	}
 	p.currency.Store(out.Currency)
+	if readIn != "" && readIn != out.Currency {
+		// The household has another main currency since, and "100" is another amount in it.
+		p.stripData.Reload()
+		return p.read(ctx, asked)
+	}
 	if out.Empty && out.CanEdit {
 		form, err := p.area.Form(ctx, "", transactions.Seed{})
 		out.noAccount = len(form.Accounts) == 0
@@ -201,7 +292,7 @@ func (p *ledger) today(t *rx.Track) time.Time {
 	if s, ok := p.data.Get(t); ok {
 		return s.Today
 	}
-	return p.first
+	return p.first(t)
 }
 
 func (p *ledger) adding() *widgets.Action {
@@ -261,6 +352,31 @@ func (p *ledger) imports(s sheet, includeSmart bool) []widgets.MenuEntry {
 		widgets.MenuEntry{ID: "imports", Label: kit.Msg("web.transactions.imports"), OnSelect: func() { p.rc.Navigate("/documents") }},
 		widgets.MenuEntry{Separator: true},
 	)
+}
+
+// moreMenu is the menu in the head of the page. The menu asks for its entries again for each of them, so
+// they are only made anew when what they depend on changes.
+func (p *ledger) moreMenu(ctx context.Context) rx.Getter[[]widgets.MenuEntry] {
+	changed := func(_, _ []widgets.MenuEntry) bool { return false }
+	return rx.NewMemoEqual(ctx, changed, func(t *rx.Track) []widgets.MenuEntry {
+		s, _ := p.data.Get(t)
+		phone := p.phone(t)
+		out := p.more(ctx, s, phone || s.found() == nothingYet)
+		choose := func(start func()) widgets.MenuEntry {
+			return widgets.MenuEntry{ID: "select", Label: kit.Msg("web.select"), OnSelect: start}
+		}
+		switch {
+		case !phone:
+		case s.look.layout != reviewing && s.found() != nothingYet:
+			if s.look.layout == listing && s.CanEdit && s.Count > 0 {
+				out = append(out, choose(func() { p.chosen.Start() }))
+			}
+			out = append(append(out, widgets.MenuEntry{Separator: true}), p.arrangements(false)...)
+		case s.look.layout == reviewing && s.CanEdit && s.review.Count > 0:
+			out = append(out, choose(func() { p.reviewChosen.Start() }))
+		}
+		return out
+	}).Get
 }
 
 // more are the rarer things to do, and the pages about transactions as a whole.

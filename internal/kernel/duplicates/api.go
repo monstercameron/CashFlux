@@ -147,7 +147,8 @@ type Group struct {
 	// OtherName is the payee of the other entry, for a group of two that are called differently.
 	OtherName string
 	// Remembers means that KeepApart will not ask again about any two entries called Name and OtherName:
-	// one that a bill added and one from a file. It is only set for WhyBillDays with two names.
+	// one that a bill added and one from a file, or one of these and one that was typed in. It is only set for
+	// WhyBillDays, WhyBillTyped and WhyOtherName with two names.
 	Remembers bool
 	// AccountID and Account are where the money left or came in; for transfers, where it left.
 	AccountID, Account string
@@ -179,8 +180,8 @@ type Entry struct {
 // Why says what the page knows about how the entries came to be there.
 type Why string
 
-// The reasons for a group that is Likely. All its entries have the same day. WhyBillDays below can be
-// Likely too, and has two days.
+// The reasons for a group that is Likely. Its entries have the same day, or two files have one line of the
+// bank for them. WhyBillDays below can be Likely too, and has two days.
 const (
 	// WhyTypedAndFile is one typed in and one from File.
 	WhyTypedAndFile Why = "typedAndFile"
@@ -208,6 +209,10 @@ const (
 	// within five days of the one from File.
 	WhyDays     Why = "days"
 	WhyBillDays Why = "billDays"
+	// WhyOtherName is one that was typed in and one from File, with two names. WhyBillTyped is one that a bill added
+	// and one that was typed in, with two names or on days that differ.
+	WhyOtherName Why = "otherName"
+	WhyBillTyped Why = "billTyped"
 	// WhySameFile means that all came from File.
 	WhySameFile Why = "sameFile"
 	// WhyTyped means that all were typed in.

@@ -13,8 +13,8 @@ import (
 // saidDays writes the days in what the kernel says in the language of the app.
 var saidDays = kernelcopy.Days(func(day time.Time) string { return design.DaySaid(day, design.DayFull) })
 
-// translated says what the kernel says in the language of the app, or in English where that has no words for it.
-func translated(english func(key string, args ...any) string) func(key string, args ...any) string {
+// Translated says what the kernel says in the language of the app, or in English where that has no words for it.
+func Translated(english func(key string, args ...any) string) func(key string, args ...any) string {
 	return func(key string, args ...any) string {
 		words, ok := languageTexts(design.Language()).Kernel[key]
 		if !ok {

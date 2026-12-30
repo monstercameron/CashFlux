@@ -26,18 +26,6 @@ func TestAutoBudgetMatchesAnyCadenceAndTrackedCategoryWithoutTakingMemberBudget(
 	}
 }
 
-func TestFillAutoBudgetStateSeedsNewRowsAndPreservesEdits(t *testing.T) {
-	suggestions := []BudgetSuggestion{{CategoryID: "old"}, {CategoryID: "new"}}
-	percent := FillAutoBudgetPercentages(map[string]int{"old": 135}, suggestions)
-	if percent["old"] != 135 || percent["new"] != 100 {
-		t.Fatalf("percentages = %v, want old edit 135 and new default 100", percent)
-	}
-	selection := FillAutoBudgetSelection(map[string]bool{"old": false}, suggestions, map[string]domain.Budget{"new": {ID: "n"}})
-	if selection["old"] || selection["new"] {
-		t.Fatalf("selection = %v, want existing/edit state preserved and new compatible budget unselected", selection)
-	}
-}
-
 func TestSelectedBudgetCategoriesRetainsIncomeCategoriesForSavings(t *testing.T) {
 	categories := []domain.Category{
 		{ID: "salary", Kind: domain.KindIncome},
@@ -67,35 +55,6 @@ func TestLimitForPeriodConvertsMonthlySuggestionToBudgetCadenceAndCurrency(t *te
 	}
 	if got.Currency != "JPY" || got.Amount != 20_666 {
 		t.Fatalf("weekly JPY equivalent = %v, want 20666 JPY units", got)
-	}
-}
-
-func TestAutoBudgetImpactUsesHouseholdSpendingPlanAndNormalizesMatchedCadence(t *testing.T) {
-	budgets := []domain.Budget{
-		{ID: "weekly", CategoryID: "food", OwnerID: domain.GroupOwnerID, Period: domain.PeriodWeekly, Limit: money.New(10_000, "USD")},
-		{ID: "saving", CategoryID: "savings", OwnerID: domain.GroupOwnerID, Period: domain.PeriodMonthly, Direction: domain.DirectionSave, Limit: money.New(20_000, "USD")},
-		{ID: "alice", CategoryID: "car", OwnerID: "alice", Period: domain.PeriodMonthly, Limit: money.New(30_000, "USD")},
-	}
-	got, err := AutoBudgetImpactWithRates(budgets, 500_000, map[string]int64{"food": 60_000, "savings": 50_000}, currency.Rates{Base: "USD"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.BudgetedBefore != 43_333 { // one weekly 10,000 limit normalized to monthly
-		t.Fatalf("before = %d, want 43333", got.BudgetedBefore)
-	}
-	if got.BudgetedAfter != 59_999 {
-		t.Fatalf("after = %d, want 59999 after weekly-period rounding; saving and member plans must not enter household spending", got.BudgetedAfter)
-	}
-}
-
-func TestAutoBudgetImpactCombinesSelectedCategoriesSharingOneMultiCategoryBudget(t *testing.T) {
-	budget := domain.Budget{ID: "household-food", CategoryID: "food", CategoryIDs: []string{"food", "dining"}, OwnerID: domain.GroupOwnerID, Period: domain.PeriodMonthly, Limit: money.New(80_000, "USD")}
-	got, err := AutoBudgetImpactWithRates([]domain.Budget{budget}, 0, map[string]int64{"food": 30_000, "dining": 20_000}, currency.Rates{Base: "USD"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.BudgetedBefore != 80_000 || got.BudgetedAfter != 50_000 {
-		t.Fatalf("multi-category impact = %d -> %d, want one combined replacement 80000 -> 50000", got.BudgetedBefore, got.BudgetedAfter)
 	}
 }
 

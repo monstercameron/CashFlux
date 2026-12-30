@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -17,27 +18,57 @@ import (
 // carries money over later.
 func StartBudget(b domain.Budget, day time.Time, weekStart time.Weekday, payAnchor time.Time) domain.Budget {
 	start, _ := PeriodRangeAnchored(b.Period, day, weekStart, payAnchor)
-	b.RolloverStart = start
-	b.LimitHistory = map[string]int64{start.Format(time.DateOnly): b.Limit.Amount}
-	return b
+	b.RolloverStart, b.PeriodHistory, b.CarriedUntil, b.ReleasedCarry = start, nil, nil, nil
+	b.LimitHistory, b.GridHistory = map[string]int64{start.Format(time.DateOnly): b.Limit.Amount}, nil
+	return WithGrid(b, Grid{WeekStart: weekStart, Payday: payAnchor})
 }
 
-// StartCarry makes a budget carry money over from the period that contains day.
-func StartCarry(b domain.Budget, day time.Time, weekStart time.Weekday, payAnchor time.Time) (domain.Budget, error) {
-	start, _ := PeriodRangeAnchored(b.Period, day, weekStart, payAnchor)
-	base, err := BudgetBaseAt(b, start)
+// StartEarlier moves the first day of a budget that has not begun to the period that contains day, with the
+// amount of its old first day. What was recorded before that day, such as the zero that LimitFrom writes for
+// the period before a change, was about a time without the budget. It would otherwise count from its day on.
+// Later amounts stay, raises too. The carry-over begins with the budget, unless it was to begin later.
+func StartEarlier(b domain.Budget, day time.Time, weekStart time.Weekday, payAnchor time.Time) (domain.Budget, error) {
+	old := dateutil.DayStart(b.EffectiveFrom)
+	b = rhythmSince(b, old)
+	start, _ := RangeOn(b, day, weekStart, payAnchor)
+	if b.EffectiveFrom.IsZero() || !old.After(start) {
+		return b, nil
+	}
+	base, err := BudgetBaseAt(b, old)
 	if err != nil {
 		return domain.Budget{}, err
 	}
-	b.RolloverStart = start
+	if len(b.LimitHistory) > 0 {
+		b.LimitHistory = copyAmounts(b.LimitHistory)
+		oldKey := old.Format(time.DateOnly)
+		maps.DeleteFunc(b.LimitHistory, func(key string, _ int64) bool { return key <= oldKey })
+		b.LimitHistory[start.Format(time.DateOnly)] = base.Amount
+	}
+	if !dateutil.DayStart(b.RolloverStart).After(old) {
+		b.RolloverStart = start
+	}
+	b.EffectiveFrom = start
+	return b, nil
+}
+
+// StartCarry makes a budget carry money over from the period that contains day. One that stopped to in the same period goes on
+// with what it had.
+func StartCarry(b domain.Budget, day time.Time, weekStart time.Weekday, payAnchor time.Time) (domain.Budget, error) {
+	start, end := RangeOn(b, day, weekStart, payAnchor)
+	base, err := BaseInPeriod(b, start, end)
+	if err != nil {
+		return domain.Budget{}, err
+	}
+	b, b.RolloverStart = resumeCarry(b, start)
 	b.LimitHistory = copyAmounts(b.LimitHistory)
 	b.LimitHistory[start.Format(time.DateOnly)] = base.Amount
 	return b, nil
 }
 
-// LimitFrom changes a budget's amount from the period that contains day onwards. Earlier periods
-// keep theirs, and changes recorded for later periods are replaced. Zero leaves the budget without
-// money from then on; its standing amount stays the last positive one, which other code relies on.
+// LimitFrom changes a budget's amount from AmountStart onwards: the period that contains day, or the next one
+// when that is a week or two weeks that began in the month before. Earlier periods keep theirs, and changes
+// recorded for later periods are replaced, another rhythm too. Zero leaves the budget without money from then on;
+// its standing amount stays the last positive one, which other code relies on. A screen uses NewAmount.
 func LimitFrom(b domain.Budget, amount int64, day time.Time, weekStart time.Weekday, payAnchor time.Time) (domain.Budget, error) {
 	if day.IsZero() {
 		return domain.Budget{}, fmt.Errorf("budget effective date is required")
@@ -45,27 +76,52 @@ func LimitFrom(b domain.Budget, amount int64, day time.Time, weekStart time.Week
 	if amount < 0 {
 		return domain.Budget{}, fmt.Errorf("budget %q: a limit cannot be negative", b.ID)
 	}
-	start, _ := PeriodRangeAnchored(b.Period, day, weekStart, payAnchor)
-	startKey := start.Format(time.DateOnly)
-	baseline, _ := PreviousPeriodRangeAnchored(b.Period, start, weekStart, payAnchor)
-	if !b.RolloverStart.IsZero() && b.RolloverStart.Before(baseline) {
-		baseline = b.RolloverStart
+	was, start := b, AmountStart(b, day, weekStart, payAnchor)
+	b = rhythmUntil(b, start)
+	before, _ := RangeBefore(b, start, weekStart, payAnchor)
+	b, err := amountFrom(b, amount, start, before)
+	if err == nil && len(rhythmChanges(b)) != len(rhythmChanges(was)) {
+		b, err = toOwnPeriods(b, was, start, weekStart, payAnchor)
 	}
-	prior, err := BudgetBaseAt(b, baseline)
+	if err == nil && amount > 0 {
+		b.Limit = money.New(amount, b.Limit.Currency)
+	}
+	return b, err
+}
+
+// toOwnPeriods moves what is recorded for single periods after a day to those that a budget has now, by their middle.
+// was is the budget with the periods it had: a rhythm that was planned for later may have gone with them.
+func toOwnPeriods(b, was domain.Budget, day time.Time, weekStart time.Weekday, payAnchor time.Time) (domain.Budget, error) {
+	return moveRecords(b, func(key string) (string, error) {
+		date, err := time.Parse(time.DateOnly, key)
+		if err != nil {
+			return "", fmt.Errorf("budget %q period: %w", b.ID, err)
+		}
+		from, end := RangeOn(was, date, weekStart, payAnchor)
+		if !from.After(day) {
+			return key, nil
+		}
+		return KeyOn(b, from.Add(end.Sub(from)/2), weekStart, payAnchor), nil
+	})
+}
+
+// amountFrom records an amount from the first day of a period on, and what the budget had in the one before.
+func amountFrom(b domain.Budget, amount int64, start, before time.Time) (domain.Budget, error) {
+	if !b.RolloverStart.IsZero() && b.RolloverStart.Before(before) {
+		before = b.RolloverStart
+	}
+	prior, err := BudgetBaseAt(b, before)
 	if err != nil {
 		return domain.Budget{}, err
 	}
-	history := copyAmounts(b.LimitHistory)
+	startKey, history := start.Format(time.DateOnly), copyAmounts(b.LimitHistory)
 	// BudgetBaseAt extends the oldest entry backwards, so write that down before adding an older one.
 	if !hasKeyBefore(history, startKey) {
-		history[baseline.Format(time.DateOnly)] = prior.Amount
+		history[before.Format(time.DateOnly)] = prior.Amount
 	}
 	maps.DeleteFunc(history, func(key string, _ int64) bool { return key >= startKey })
 	history[startKey] = amount
 	b.LimitHistory = history
-	if amount > 0 {
-		b.Limit = money.New(amount, b.Limit.Currency)
-	}
 	return b, nil
 }
 
@@ -78,43 +134,161 @@ func hasKeyBefore(history map[string]int64, limit string) bool {
 	return false
 }
 
-// ChangePeriod moves a budget to another cadence from the period that contains day, with a new
-// amount. Its amounts and carry-over start afresh, but one-off changes are kept: dropping only the
-// credit of a cover would lose money. The current period's stay with it, the others go to the new
-// period that contains their middle, added up where several meet. The first day of the budget becomes that
-// of a new period: a period that begins before the budget does has no limit.
-func ChangePeriod(b domain.Budget, period domain.Period, amount int64, day time.Time, weekStart time.Weekday, payAnchor time.Time) (domain.Budget, error) {
-	start, _ := PeriodRangeAnchored(period, day, weekStart, payAnchor)
-	startKey := start.Format(time.DateOnly)
-	currentKey := PeriodKeyWithWeekStart(b.Period, day, payAnchor, weekStart)
-	was := b.Period
-	moved := func(key string) (string, error) {
-		if key == currentKey {
-			return startKey, nil
+// ChangePeriod gives a budget another rhythm and an amount for it, from RhythmStart on. What was before keeps its
+// rhythm, its amounts and what it carries over. The old period that runs into the new one ends there, and has its
+// amount for the days it still counts, see ActivePeriod. A budget that has nothing before its running period, or
+// before this month, has nothing to keep: all of it gets the new rhythm, as if it had been added with it. When it
+// gets back the rhythm that it had before a change in this month, nothing was cut, see rhythmAgain.
+//
+// One-off changes are never lost: those of the period that runs now go to the new one, and those of periods that no
+// longer are go to the new period that contains their middle, added up where several meet.
+func ChangePeriod(b domain.Budget, period domain.Period, amount int64, day, now time.Time, weekStart time.Weekday, payAnchor time.Time) (domain.Budget, error) {
+	grid := gridForNew(b, day, Grid{WeekStart: weekStart, Payday: payAnchor})
+	was, start := b, RhythmStart(period, day, grid.WeekStart, grid.Payday)
+	running, _ := RangeOn(was, day, weekStart, payAnchor)
+	began := firstBegan(b, weekStart, payAnchor)
+	past := b.EffectiveFrom.IsZero() || began.Before(start) && (began.Before(running) || began.Before(dateutil.MonthStart(day)))
+	again, changed, err := rhythmAgain(b, period, amount, day, now, weekStart, payAnchor)
+	switch {
+	case err != nil:
+		return domain.Budget{}, err
+	case !changed.IsZero():
+		b, start, past = again, changed, true
+	case past:
+		before, _ := RangeOn(b, start.Add(-time.Nanosecond), weekStart, payAnchor)
+		if b, err = amountFrom(b, amount, start, before); err != nil {
+			return domain.Budget{}, err
 		}
+		b = rhythmFrom(b, period, start, before, weekStart, payAnchor)
+		if dateutil.DayStart(b.RolloverStart).After(start) {
+			b.RolloverStart = start
+		}
+	default:
+		b = rhythmOfAll(b, period, amount, weekStart, payAnchor)
+	}
+	b.Limit = money.New(amount, b.Limit.Currency)
+	next, _ := RangeOn(b, day, weekStart, payAnchor)
+	moved := func(key string) (string, error) {
 		date, err := time.Parse(time.DateOnly, key)
 		if err != nil {
 			return "", fmt.Errorf("budget cadence period: %w", err)
 		}
-		from, end := PeriodRangeAnchored(was, date, weekStart, payAnchor)
-		return PeriodKeyWithWeekStart(period, from.Add(end.Sub(from)/2), payAnchor, weekStart), nil
-	}
-	b.Period = period
-	b.Limit = money.New(amount, b.Limit.Currency)
-	b.RolloverStart = start
-	if !b.EffectiveFrom.IsZero() {
-		first, end := PeriodRangeAnchored(period, b.EffectiveFrom, weekStart, payAnchor)
-		if first.Before(b.EffectiveFrom) && !end.After(start) {
-			first = end // It began within a period that is over by now, so the next one is its first whole one.
+		from, end := RangeOn(was, date, weekStart, payAnchor)
+		switch {
+		case key == running.Format(time.DateOnly):
+			return next.Format(time.DateOnly), nil
+		case past && date.Before(start):
+			return key, nil
 		}
-		b.EffectiveFrom = first
+		return KeyOn(b, from.Add(end.Sub(from)/2), weekStart, payAnchor), nil
 	}
-	b.LimitHistory = map[string]int64{startKey: amount}
+	// CarriedUntil is a stop boundary, not a one-off adjustment: moving it past the start of a cut
+	// period would retroactively turn carrying back on for the days before start.
+	carried := b.CarriedUntil
+	b.CarriedUntil = nil
+	b, err = moveRecords(b, moved)
+	if err != nil {
+		return domain.Budget{}, err
+	}
+	b.CarriedUntil, err = rekey(carried, func(key string) (string, error) {
+		date, err := time.Parse(time.DateOnly, key)
+		if err != nil {
+			return "", fmt.Errorf("budget cadence period: %w", err)
+		}
+		if past && date.Before(start) {
+			return key, nil
+		}
+		return moved(key)
+	}, joinCarriedOver)
+	return b, err
+}
+
+// rhythmAgain gives a budget back the rhythm that it had before a change in the month of a day, as if there had been
+// none, with an amount from the day on. changed is the day of that change, or zero when there is no such one, or when
+// the amount would also hold for a finished month, or not yet for the week that runs now and has another one.
+func rhythmAgain(b domain.Budget, period domain.Period, amount int64, day, now time.Time, weekStart time.Weekday, payAnchor time.Time) (again domain.Budget, changed time.Time, err error) {
+	month, changes := dateutil.MonthStart(day), rhythmChanges(b)
+	i := slices.IndexFunc(changes, func(at time.Time) bool {
+		return !at.Before(month) && !at.After(day) && ActiveOn(b, at.AddDate(0, 0, -1)) && RhythmOn(b, at.AddDate(0, 0, -1)) == period
+	})
+	if i < 0 {
+		return b, time.Time{}, nil
+	}
+	changed = changes[i]
+	running, _ := RangeOn(b, day, weekStart, payAnchor)
+	added := b.PeriodBoost(running) // It goes back to the period with the day.
+	b = rhythmUntil(b, changed.AddDate(0, 0, -1))
+	b.LimitHistory = copyAmounts(b.LimitHistory)
+	maps.DeleteFunc(b.LimitHistory, func(from string, _ int64) bool { return from >= changed.Format(time.DateOnly) })
+	if !dateutil.DayStart(b.RolloverStart).Before(changed) { // It moved to the change, from the first period after it.
+		if first, end := RangeOn(b, changed, weekStart, payAnchor); first.Before(changed) {
+			b.RolloverStart = end
+		}
+	}
+	had, err := StandingAmount(b, day, weekStart, payAnchor)
+	if err != nil || had.Amount == amount {
+		return b, changed, err
+	}
+	from := AmountStart(b, day, weekStart, payAnchor)
+	runs := from.After(day) && AmountCounts(b, day, now, weekStart, payAnchor).Equal(day)
+	if from.Before(month) || runs && had.Amount+added != amount {
+		return b, time.Time{}, nil
+	}
+	b, err = LimitFrom(b, amount, day, weekStart, payAnchor)
+	return b, changed, err
+}
+
+// rhythmOfAll gives a budget a rhythm and an amount for all of its days, as if it had been added with them. The day on
+// which it began before stays as a note of the same amount, so that the rhythm it had then can begin there again.
+func rhythmOfAll(b domain.Budget, period domain.Period, amount int64, weekStart time.Weekday, payAnchor time.Time) domain.Budget {
+	was, began := b, firstBegan(b, weekStart, payAnchor)
+	b.GridHistory = nil // It counts by the weeks of today, as every new budget does.
+	start, _ := PeriodRangeAnchored(period, began, weekStart, payAnchor)
+	if period == domain.PeriodWeekly || period == domain.PeriodBiweekly {
+		start = latest(start, dateutil.MonthStart(began)) // The month before had no such budget.
+	}
+	b.EffectiveFrom, b.LimitHistory = start, map[string]int64{start.Format(time.DateOnly): amount}
+	if began.After(start) {
+		b.LimitHistory[began.Format(time.DateOnly)] = amount
+	}
+	b.RolloverStart, b.CarriedUntil = start, nil
+	before, _ := RangeOn(was, start.Add(-time.Nanosecond), weekStart, payAnchor)
+	if b = rhythmFrom(b, period, start, before, weekStart, payAnchor); PeriodKeyWithWeekStart(period, start, payAnchor, weekStart) == start.Format(time.DateOnly) {
+		b.PeriodHistory = nil // It begins with a whole period.
+	}
+	return b
+}
+
+// firstBegan returns the day on which a budget began before it got its rhythm in its first month, see rhythmOfAll, or
+// the one on which it begins. Every other amount is recorded for the first day of a period.
+func firstBegan(b domain.Budget, weekStart time.Weekday, payAnchor time.Time) time.Time {
+	began := dateutil.DayStart(b.EffectiveFrom)
+	for key := range b.LimitHistory {
+		day, err := time.Parse(time.DateOnly, key)
+		if err == nil && day.After(began) && KeyOn(b, day, weekStart, payAnchor) != key {
+			return day
+		}
+	}
+	return began
+}
+
+// moveRecords moves what is recorded for single periods of a budget to other periods. Nothing is lost when two
+// meet: money is added up, and notes are put together.
+func moveRecords(b domain.Budget, moved func(string) (string, error)) (domain.Budget, error) {
 	var err error
 	if b.PeriodBoosts, err = rekeyAmounts(b.PeriodBoosts, moved); err != nil {
 		return domain.Budget{}, err
 	}
 	if b.PeriodTopups, err = rekeyAmounts(b.PeriodTopups, moved); err != nil {
+		return domain.Budget{}, err
+	}
+	if b.PeriodCovers, err = rekeyCovers(b.PeriodCovers, moved); err != nil {
+		return domain.Budget{}, err
+	}
+	if b.PeriodNotes, err = rekey(b.PeriodNotes, moved, func(earlier, later string) string { return earlier + "\n" + later }); err != nil {
+		return domain.Budget{}, err
+	}
+	if b.CarriedUntil, err = rekey(b.CarriedUntil, moved, joinCarriedOver); err != nil {
 		return domain.Budget{}, err
 	}
 	if b.RecurringCover != nil && b.RecurringCover.LastAppliedPeriod != "" {
@@ -125,62 +299,6 @@ func ChangePeriod(b domain.Budget, period domain.Period, amount int64, day time.
 		b.RecurringCover = &cover
 	}
 	return b, nil
-}
-
-// Grid is how days fall into periods: the first day of the week, and a day on which pay came in or
-// zero for none.
-type Grid struct {
-	WeekStart time.Weekday
-	Payday    time.Time
-}
-
-// ChangeGrid moves what a budget has recorded per period to the periods of another grid that contain
-// the middle of the old ones. Two periods of one grid never meet in the other; when a record names no
-// period of its grid and two do meet, nothing is lost: money is added up, notes are put together, and
-// the later limit counts.
-func ChangeGrid(b domain.Budget, was, next Grid) (domain.Budget, error) {
-	moved := func(key string) (string, error) {
-		date, err := time.Parse(time.DateOnly, key)
-		if err != nil {
-			return "", fmt.Errorf("budget %q period: %w", b.ID, err)
-		}
-		from, end := PeriodRangeAnchored(b.Period, date, was.WeekStart, was.Payday)
-		return PeriodKeyWithWeekStart(b.Period, from.Add(end.Sub(from)/2), next.Payday, next.WeekStart), nil
-	}
-	out := b
-	var err error
-	if out.PeriodBoosts, err = rekeyAmounts(b.PeriodBoosts, moved); err != nil {
-		return domain.Budget{}, err
-	}
-	if out.PeriodTopups, err = rekeyAmounts(b.PeriodTopups, moved); err != nil {
-		return domain.Budget{}, err
-	}
-	if out.LimitHistory, err = rekey(b.LimitHistory, moved, func(_, later int64) int64 { return later }); err != nil {
-		return domain.Budget{}, err
-	}
-	if out.PeriodNotes, err = rekey(b.PeriodNotes, moved, func(earlier, later string) string { return earlier + "\n" + later }); err != nil {
-		return domain.Budget{}, err
-	}
-	for _, first := range []*time.Time{&out.RolloverStart, &out.EffectiveFrom} {
-		if first.IsZero() {
-			continue
-		}
-		key, err := moved(first.Format(time.DateOnly))
-		if err != nil {
-			return domain.Budget{}, err
-		}
-		if *first, err = time.Parse(time.DateOnly, key); err != nil {
-			return domain.Budget{}, fmt.Errorf("budget %q first day: %w", b.ID, err)
-		}
-	}
-	if b.RecurringCover != nil && b.RecurringCover.LastAppliedPeriod != "" {
-		cover := *b.RecurringCover
-		if cover.LastAppliedPeriod, err = moved(cover.LastAppliedPeriod); err != nil {
-			return domain.Budget{}, err
-		}
-		out.RecurringCover = &cover
-	}
-	return out, nil
 }
 
 // rekey moves values recorded per period. Join gets two that meet, the earlier one first.
@@ -242,14 +360,14 @@ func PrepareBudgetWrite(b domain.Budget, previous *domain.Budget, day time.Time,
 		latest = max(latest, key)
 	}
 	if previous.Period != b.Period {
-		next, err := ChangePeriod(*previous, b.Period, b.Limit.Amount, day, weekStart, payAnchor)
+		next, err := ChangePeriod(*previous, b.Period, b.Limit.Amount, day, day, weekStart, payAnchor)
 		if err != nil {
 			return domain.Budget{}, err
 		}
 		return withHistoryOf(b, next, true), nil
 	}
 	next := *previous
-	start, _ := PeriodRangeAnchored(b.Period, day, weekStart, payAnchor)
+	start, _ := RangeOn(next, day, weekStart, payAnchor)
 	zero, given := b.LimitHistory[start.Format(time.DateOnly)]
 	explicitZero := given && zero == 0
 	// Older clients let the standing amount drift from the last recorded one.
@@ -264,12 +382,16 @@ func PrepareBudgetWrite(b domain.Budget, previous *domain.Budget, day time.Time,
 			return domain.Budget{}, err
 		}
 	}
-	next.RolloverStart = b.RolloverStart
+	next.RolloverStart, next.RolloverCapPeriods = b.RolloverStart, b.RolloverCapPeriods
 	if b.Rollover && !previous.Rollover {
 		var err error
 		if next, err = StartCarry(next, day, weekStart, payAnchor); err != nil {
 			return domain.Budget{}, err
 		}
+	} else if previous.Rollover && !b.Rollover {
+		next = StopCarry(next, *previous, day, weekStart, payAnchor)
+	} else if b.Rollover && previous.RolloverCapPeriods != b.RolloverCapPeriods {
+		next = CapCarry(next, *previous, day, weekStart, payAnchor)
 	}
 	return withHistoryOf(b, next, false), nil
 }
@@ -278,11 +400,54 @@ func PrepareBudgetWrite(b domain.Budget, previous *domain.Budget, day time.Time,
 // caller's own unless the cadence changed.
 func withHistoryOf(b, next domain.Budget, periodChanged bool) domain.Budget {
 	b.Limit, b.LimitHistory, b.RolloverStart = next.Limit, copyAmounts(next.LimitHistory), next.RolloverStart
+	b.Period, b.PeriodHistory, b.GridHistory, b.CarriedUntil, b.ReleasedCarry = next.Period, next.PeriodHistory, next.GridHistory, next.CarriedUntil, next.ReleasedCarry
 	if periodChanged {
-		b.PeriodBoosts, b.PeriodTopups, b.RecurringCover = next.PeriodBoosts, next.PeriodTopups, next.RecurringCover
+		b.PeriodBoosts, b.PeriodTopups, b.PeriodCovers, b.PeriodNotes, b.RecurringCover = next.PeriodBoosts, next.PeriodTopups, next.PeriodCovers, next.PeriodNotes, next.RecurringCover
 		b.EffectiveFrom = next.EffectiveFrom
 	}
 	return b
+}
+
+func rekeyCovers(values map[string]map[string]int64, keyOf func(string) (string, error)) (map[string]map[string]int64, error) {
+	if len(values) == 0 {
+		return nil, nil
+	}
+	out := make(map[string]map[string]int64, len(values))
+	for _, k := range slices.Sorted(maps.Keys(values)) {
+		to, err := keyOf(k)
+		if err != nil {
+			return nil, err
+		}
+		if out[to] == nil {
+			out[to] = make(map[string]int64, len(values[k]))
+		}
+		for id, amt := range values[k] {
+			sum, err := money.Add(out[to][id], amt)
+			if err != nil {
+				return nil, err
+			}
+			if sum == 0 {
+				delete(out[to], id)
+			} else {
+				out[to][id] = sum
+			}
+		}
+		if len(out[to]) == 0 {
+			delete(out, to)
+		}
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
+}
+
+func joinCarriedOver(earlier, later domain.CarriedOver) domain.CarriedOver {
+	eff := later.EffectiveMonth
+	if !earlier.EffectiveMonth.IsZero() && (eff.IsZero() || earlier.EffectiveMonth.Before(eff)) {
+		eff = earlier.EffectiveMonth
+	}
+	return domain.CarriedOver{Since: earlier.Since, CapPeriods: later.CapPeriods, EffectiveMonth: eff}
 }
 
 func copyAmounts(values map[string]int64) map[string]int64 {

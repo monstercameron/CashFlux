@@ -45,15 +45,8 @@ type asker struct {
 }
 
 func readSmart(r kernel.Reader) (smartAnswers, error) {
-	var out smartAnswers
-	raw, ok, err := kernel.Value(r, kernel.Values, smartKey)
-	if err != nil || !ok || raw == "" {
-		return out, err
-	}
-	if err := json.Unmarshal([]byte(raw), &out); err != nil {
-		return out, fmt.Errorf("transactions: read the suggested categories: %w", err)
-	}
-	return out, nil
+	out, _, err := kernel.Saved[smartAnswers](r, kernel.Values, smartKey)
+	return out, err
 }
 
 // smartText is what is sent of a transaction: what the bank wrote, or what somebody typed.
@@ -70,6 +63,9 @@ func (b *books) smart(t domain.Transaction) (categoryID string, err error) {
 			return "", err
 		}
 		b.answers = &found
+	}
+	if len(b.answers.Texts) == 0 {
+		return "", nil
 	}
 	return b.named(b.answers.Texts[smartText(t)], t), nil
 }
@@ -104,7 +100,7 @@ type smartQuestion struct {
 func (b *books) waitingTexts() ([]string, error) {
 	var out []string
 	seen := map[string]bool{"": true}
-	for _, t := range b.newest() {
+	for t := range b.newest() {
 		tier, err := b.tier(t)
 		if err != nil {
 			return nil, err
@@ -164,6 +160,11 @@ func (s service) AskSmart(ctx context.Context) (found int, err error) {
 	defer s.asker.Unlock()
 	if s.k.Now().Before(s.asker.notBefore) {
 		return 0, nil
+	}
+	// Most households have no service for this, so that is asked before all transactions are read. The kind
+	// has to be said: the only service that may be asked without a person takes no other.
+	if check, err := s.desk.Terms(ctx, aidesk.Job{Kind: aidesk.KindCategories, For: smartFeature}); err != nil || !check.Standing || check.Blocked != "" {
+		return 0, err
 	}
 	// Whoever leaves the page has paid for the answer all the same, so it is kept.
 	ctx = context.WithoutCancel(ctx)

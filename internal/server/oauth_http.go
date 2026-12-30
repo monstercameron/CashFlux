@@ -18,6 +18,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/monstercameron/CashFlux/internal/backendrpc"
 )
 
 const oauthStateCookie = "cashflux_oauth_state"
@@ -286,26 +288,24 @@ func handleOAuthRefresh(cfg Config, store *Store) http.HandlerFunc {
 		}
 		var access, refresh string
 		if !rotated {
-			if subtle.ConstantTimeCompare([]byte(session.TokenHash), []byte(presentedHash)) == 1 && subtle.ConstantTimeCompare([]byte(session.RotationBinding), []byte(binding)) == 1 && !session.UsedAt.IsZero() && session.SuccessorJTI != "" && now.Sub(session.UsedAt) >= 0 && now.Sub(session.UsedAt) <= refreshReuseGrace && session.RevokedAt.IsZero() {
-				pair, ok, err := (&authServer{cfg: cfg, store: store}).refreshSuccessorPair(session, now)
-				if err != nil {
-					writeErrorJSON(w, ErrorReasonInternal, "refresh token lookup failed")
+			pair, ok, err := (&authServer{cfg: cfg, store: store}).refreshAgain(session, presentedHash, binding, now)
+			if err != nil {
+				writeErrorJSON(w, ErrorReasonInternal, "refresh token lookup failed")
+				return
+			}
+			if ok {
+				if suspended, err := store.IsUserSuspended(session.UserID); err != nil {
+					writeErrorJSON(w, ErrorReasonInternal, "suspension check failed")
+					return
+				} else if suspended {
+					_ = store.RevokeRefreshSessionFamily(session.FamilyID, now)
+					auditFromRequest(r, store, AuthUser{ID: session.UserID}, "auth.token.refresh.suspended", "user", session.UserID)
+					writeErrorJSON(w, ErrorReasonPermissionDenied, "account is suspended")
 					return
 				}
-				if ok {
-					if suspended, err := store.IsUserSuspended(session.UserID); err != nil {
-						writeErrorJSON(w, ErrorReasonInternal, "suspension check failed")
-						return
-					} else if suspended {
-						_ = store.RevokeRefreshSessionFamily(session.FamilyID, now)
-						auditFromRequest(r, store, AuthUser{ID: session.UserID}, "auth.token.refresh.suspended", "user", session.UserID)
-						writeErrorJSON(w, ErrorReasonPermissionDenied, "account is suspended")
-						return
-					}
-					auditFromRequest(r, store, AuthUser{ID: session.UserID}, "auth.token.refresh.grace", "session_family", session.FamilyID)
-					logRefreshGrace(cfg, session.FamilyID)
-					access, refresh = pair.AccessToken, pair.RefreshToken
-				}
+				auditFromRequest(r, store, AuthUser{ID: session.UserID}, "auth.token.refresh.grace", "session_family", session.FamilyID)
+				logRefreshGrace(cfg, session.FamilyID)
+				access, refresh = pair.AccessToken, pair.RefreshToken
 			}
 			if refresh == "" {
 				if strings.TrimSpace(session.FamilyID) != "" {
@@ -922,59 +922,46 @@ func validateOAuthEmailVerification(providerName, email string, emailVerified, v
 	return nil
 }
 
-func issueSessionPair(cfg Config, userID string, now time.Time) (string, string, error) {
-	access, err := issueSessionToken(cfg, userID, "access", sessionAccessTTL, now)
-	if err != nil {
-		return "", "", err
-	}
-	refresh, err := issueSessionToken(cfg, userID, "refresh", sessionRefreshTTL, now)
-	if err != nil {
-		return "", "", err
-	}
-	return access, refresh, nil
-}
-
-func issueStoredSessionPair(cfg Config, store *Store, userID string, now time.Time, familyID, deviceLabel string) (string, string, error) {
-	if store == nil {
-		return "", "", fmt.Errorf("store is not configured")
+// newSignIn makes a sign-in and its tokens, which count from when it is stored. An empty familyID makes a new one.
+func newSignIn(cfg Config, userID string, now time.Time, familyID, deviceLabel string) (RefreshSession, backendrpc.TokenPairResponse, error) {
+	fail := func(err error) (RefreshSession, backendrpc.TokenPairResponse, error) {
+		return RefreshSession{}, backendrpc.TokenPairResponse{}, err
 	}
 	familyID = strings.TrimSpace(familyID)
 	if familyID == "" {
 		var err error
 		familyID, err = randomURLToken(24)
 		if err != nil {
-			return "", "", fmt.Errorf("server session: generate refresh family: %w", err)
+			return fail(fmt.Errorf("server session: generate refresh family: %w", err))
 		}
 	}
 	jti, err := randomURLToken(24)
 	if err != nil {
-		return "", "", fmt.Errorf("server session: generate refresh jti: %w", err)
+		return fail(fmt.Errorf("server session: generate refresh jti: %w", err))
 	}
-	access, err := issueSessionToken(cfg, userID, "access", sessionAccessTTL, now)
+	session, err := makeRefreshSuccessor(cfg, userID, familyID, jti, now, strings.TrimSpace(deviceLabel))
+	if err != nil {
+		return fail(err)
+	}
+	pair, err := tokenPairFromSuccessor(cfg, session, now)
+	if err != nil {
+		return fail(err)
+	}
+	return session, pair, nil
+}
+
+func issueStoredSessionPair(cfg Config, store *Store, userID string, now time.Time, familyID, deviceLabel string) (string, string, error) {
+	if store == nil {
+		return "", "", fmt.Errorf("store is not configured")
+	}
+	session, pair, err := newSignIn(cfg, userID, now, familyID, deviceLabel)
 	if err != nil {
 		return "", "", err
 	}
-	refresh, err := issueSessionTokenWithClaims(cfg, sessionClaims{
-		Sub:    userID,
-		Type:   "refresh",
-		Exp:    now.Add(sessionRefreshTTL).Unix(),
-		JTI:    jti,
-		Family: familyID,
-	})
-	if err != nil {
+	if err := store.PutRefreshSession(session); err != nil {
 		return "", "", err
 	}
-	if err := store.PutRefreshSession(RefreshSession{
-		JTI:         jti,
-		FamilyID:    familyID,
-		UserID:      userID,
-		TokenHash:   sessionTokenHash(refresh),
-		DeviceLabel: strings.TrimSpace(deviceLabel),
-		ExpiresAt:   now.Add(sessionRefreshTTL),
-	}); err != nil {
-		return "", "", err
-	}
-	return access, refresh, nil
+	return pair.AccessToken, pair.RefreshToken, nil
 }
 
 func setRefreshCookie(w http.ResponseWriter, token string, secure bool, expires time.Time) {

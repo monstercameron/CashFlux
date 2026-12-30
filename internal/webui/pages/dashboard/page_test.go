@@ -6,6 +6,7 @@ package dashboard_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -52,6 +53,24 @@ func TestAnswers(t *testing.T) {
 	}
 }
 
+// R7-S8-1: on Dec 27 with $1,850 and rent of $900 due Friday Jan 1 (no income before), Home keeps
+// the amount and period and names the rent in the answer.
+func TestRentDueRightAfterMonthEnd(t *testing.T) {
+	h := empty(t)
+	dec27 := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	jan1 := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	h.Clock.Set(dec27)
+	acct := checking(185000)
+	acct.BalanceAsOf = dec27
+	rent := bill(90000)
+	rent.ID, rent.Label, rent.NextDue = "rent", "Rent", jan1
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, acct)
+	kerneltest.Seed(t, h.Fixture, kernel.Recurring, rent)
+	s := h.open(t, "/")
+	s.WaitFor("the spendable answer", has(s, "You can spend $1,850 until Thursday."))
+	s.WaitFor("the rent due Friday", has(s, "Rent of $900 is due Friday."))
+}
+
 func TestOneMember(t *testing.T) {
 	h := household(t)
 	own := checking(200000)
@@ -59,7 +78,7 @@ func TestOneMember(t *testing.T) {
 	kerneltest.Seed(t, h.Fixture, kernel.Accounts, own)
 	s := h.open(t, "/?member=ana")
 	s.WaitFor("the answer", has(s, "Ana can spend up to $2,366 until Mar 31, including shared accounts."))
-	leads(t, s, "Record payment", "/recurring?pay=recurring%3Apower&member=ana")
+	leads(t, s, "Record payment: Electricity of $96 is due tomorrow.", "/recurring?pay=recurring%3Apower&due=2026-03-19")
 	leads(t, s, "All budgets", "/budgets?member=ana")
 
 	s = h.open(t, "/?member=gone")
@@ -72,9 +91,9 @@ func TestWhatNeedsAttention(t *testing.T) {
 	s.WaitFor("the budget", has(s, "Groceries is $38 over, with 13 days left."))
 	s.WaitFor("the bill", has(s, "Electricity of $96 is due tomorrow."))
 	s.WaitFor("the to-do", has(s, "“Call the insurer” was due Mar 16."))
-	leads(t, s, "Move money", "/budgets?cover=groceries")
-	leads(t, s, "Record payment", "/recurring?pay=recurring%3Apower")
-	s.Press("button", "Mark as done")
+	leads(t, s, "Move money: Groceries is $38 over, with 13 days left.", "/budgets?cover=groceries")
+	leads(t, s, "Record payment: Electricity of $96 is due tomorrow.", "/recurring?pay=recurring%3Apower&due=2026-03-19")
+	s.Press("button", "Mark as done: “Call the insurer” was due Mar 16.")
 	s.WaitFor("the to-do to go", lacks(s, "“Call the insurer”"))
 	s.WaitFor("the message", has(s, "To-do done"))
 	s.Press("button", "Undo")
@@ -189,7 +208,7 @@ func (refusing) Complete(context.Context, ...string) (tasks.Outcome, error) {
 func TestARefusedChange(t *testing.T) {
 	h := household(t)
 	s := h.Open(t, "/", "/", page.New(h.api, page.Commands{Tasks: refusing{}}), page.Copy)
-	s.Press("button", "Mark as done")
+	s.Press("button", "Mark as done: “Call the insurer” was due Mar 16.")
 	s.WaitFor("the reason", has(s, "Someone changed this while you were editing."))
 	s.WaitFor("the to-do to stay", has(s, "“Call the insurer” was due Mar 16."))
 }
@@ -209,5 +228,54 @@ func TestAddressesOfNothing(t *testing.T) {
 		s.WaitFor("the explanation", has(s, "This no longer exists"))
 		s.Press("button", "Close")
 		s.WaitFor("the drawer to close", func() bool { return len(s.QueryAll(`[role="dialog"]`)) == 0 })
+	}
+}
+
+// R7B-6-9: Home attention items give each action a distinct accessible name naming the item it acts on.
+func TestAttentionActionsHaveDistinctAccessibleNames(t *testing.T) {
+	h := household(t)
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, domain.Account{
+		ID: "over", Name: "Joint checking", Class: domain.ClassAsset, Type: domain.TypeChecking,
+		Currency: "USD", OpeningBalance: money.New(-5000, "USD"), BalanceAsOf: on(3, 17),
+	})
+	s := h.open(t, "/")
+	s.WaitFor("both move money notices", has(s, "Joint checking is overdrawn by $50.", "Groceries is $38 over, with 13 days left."))
+	var labels []string
+	for _, el := range s.QueryAll("a, button") {
+		if strings.TrimSpace(el.Text()) == "Move money" {
+			label, _ := el.Attr("aria-label")
+			if label == "" {
+				t.Errorf("Move money control missing distinct aria-label")
+			}
+			labels = append(labels, label)
+		}
+	}
+	if len(labels) < 2 {
+		t.Fatalf("expected at least 2 Move money attention actions, got %v", labels)
+	}
+	if labels[0] == labels[1] {
+		t.Errorf("duplicate accessible names on Home attention actions: %v", labels)
+	}
+}
+
+// In the flex method the everyday amount is the budget, whatever budgets there are from before. Without it the
+// tile leads to where it is set.
+func TestWithoutAnEverydayAmount(t *testing.T) {
+	h := household(t)
+	if _, err := h.Do(t.Context(), kernel.Command{Name: "test.flex", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		now, err := kernel.Settings(tx)
+		if err != nil {
+			return err
+		}
+		now.BudgetMethodology = "flex"
+		return errors.Join(kernel.PutSettings(tx, now), kernel.SetValue(tx, kernel.SettingValues, "cashflux:onboard-dismissed", "1"))
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	s := h.open(t, "/")
+	s.WaitFor("what is missing", has(s, "Decide what a month may cost, and see here how it goes."))
+	leads(t, s, "Set the amount", "/budgets?open=everyday")
+	if strings.Contains(s.Text(), "Groceries is") {
+		t.Error("Home speaks of a budget that does not count")
 	}
 }

@@ -43,9 +43,10 @@ func TestReadList(t *testing.T) {
 		// An option may be quoted for one share, and its ticker may be that of the shares.
 		"an option": {text: "Symbol,Name,Shares,Cost Basis,Price,Type\nA,Alpha,10,100,5,Equity\nA,Alpha calls,2,440,2.2,Equity Option\n",
 			rows: []string{"A|Alpha|10|10000|5", "A|Alpha calls|2|44000|?"}},
-		"an option each": {text: "Symbol,Shares,Average Cost,Type\nA,2,2.2,Options\n", rows: []string{"A||2|?|?"}},
-		"decimal commas": {text: "Symbol;Shares;Price\nA;19,6;293,50\n", rows: []string{"A||19.6|?|293.5"}},
-		"title above":    {text: "Positions for my account\n\nSymbol,Shares\nA,1\nAccount Total,5\n", rows: []string{"A||1|?|?"}, left: "5 total "},
+		"an option each":     {text: "Symbol,Shares,Average Cost,Type\nA,2,2.2,Options\n", rows: []string{"A||2|?|?"}},
+		"decimal commas":     {text: "Symbol;Shares;Price\nA;19,6;293,50\n", rows: []string{"A||19.6|?|293.5"}},
+		"control characters": {text: "Symbol,Name,Shares\nA\x00,\"Alpha\nInc\",1\nA,Alpha Inc,2\n", rows: []string{"A|Alpha Inc|3|?|?"}},
+		"title above":        {text: "Positions for my account\n\nSymbol,Shares\nA,1\nAccount Total,5\n", rows: []string{"A||1|?|?"}, left: "5 total "},
 		"left out": {text: "Symbol,Name,Shares,Price,Currency\nA,,,1,USD\n,,3,1,USD\nB,,x,1,USD\nC,,-4,1,USD\nD,,4,1,CAD\nE,,4,-1,USD\nF,,4,1,\n",
 			rows: []string{"F||4|?|1"}, left: "2 noShares ,3 noName ,4 number x,5 number -4,6 currency CAD,7 number -1"},
 		"by choice":         {text: "Symbol,Shares\nA,1\nB,2\n", leave: []int{3}, rows: []string{"A||1|?|?"}, left: "3 choice "},
@@ -207,4 +208,37 @@ func FuzzReadList(f *testing.F) {
 			}
 		}
 	})
+}
+
+// Fidelity's list has a last column "Type" with "Cash" or "Margin": the part of the account that a holding is
+// held in. With other words in it, such as "Stock", the column has kinds, and "Cash" is one of them.
+func TestTypeOfTheAccountIsNoKind(t *testing.T) {
+	const head = "Symbol,Description,Quantity,Last Price,Cost Basis Total,Type\n"
+	for name, tc := range map[string]struct {
+		table string
+		kinds []string
+	}{
+		"Fidelity":          {head + "VTI,TOTAL MARKET,10,300.00,2500.00,Cash\nBND,TOTAL BOND,5,70.00,360.00,Margin\nSPAXX,GOVERNMENT MONEY,20,1.00,20.00,\n", []string{"", "", ""}},
+		"kinds":             {head + "VTI,TOTAL MARKET,10,300.00,2500.00,Stock\nUSD,DOLLARS,5,1.00,5.00,Cash\n", []string{"Stock", "Cash"}},
+		"a column by name":  {"Symbol,Quantity,Asset Class\nUSD,5,Cash\n", []string{"Cash"}},
+		"both, one of each": {"Symbol,Quantity,Asset Class,Type\nVTI,5,Equity,Margin\n", []string{"Equity"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			list, err := ReadList(tc.table, "USD", nil, nil, nil)
+			if err != nil || list.Unsure {
+				t.Fatalf("%v, unsure %v about %v", err, list.Unsure, list.Doubt)
+			}
+			var kinds []string
+			for _, row := range list.Rows {
+				kinds = append(kinds, row.Kind)
+			}
+			if !slices.Equal(kinds, tc.kinds) {
+				t.Errorf("kinds %q, want %q", kinds, tc.kinds)
+			}
+		})
+	}
+	chosen, err := ReadList(head+"USD,DOLLARS,5,1.00,5.00,Cash\n", "USD", nil, map[int]Column{5: KindColumn}, nil)
+	if err != nil || chosen.Rows[0].Kind != "Cash" {
+		t.Errorf("a person said that it is the kind: %+v, %v", chosen.Rows, err)
+	}
 }

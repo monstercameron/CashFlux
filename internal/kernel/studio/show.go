@@ -77,7 +77,7 @@ func (m *moment) showLines(out *Shown, lines []Line, p lookback.Period) error {
 			shown.Label = m.label(line.Formula)
 		}
 		if line.Compare {
-			then, err := m.figures(before(p))
+			then, err := m.figures(p.Before(m.today))
 			if err != nil {
 				return err
 			}
@@ -195,8 +195,12 @@ func (m *moment) linkOf(source string, p lookback.Period) Link {
 		return Link{Of: Bills}
 	case figures.OfMoney:
 		switch about.Name {
-		case "net_worth", "assets", "liabilities", "networth_change", "networth_change_pct":
+		case "net_worth", "assets", "liabilities", "networth_change", "networth_change_pct",
+			"networth_cash", "networth_invested", "networth_property", "networth_other_assets", "networth_liquid_pct":
 			return Link{Worth: true}
+		case "liquid_cash", "unreserved_cash", "safe_to_spend", "idle_cash", "idle_cash_forgone_annual", "idle_cash_benchmark",
+			"cash_runway_days", "report_runway_months":
+			return Link{Of: Accounts} // Reports knows what came and went, not what is there
 		}
 		return Link{Reports: true, From: p.From, To: p.Until(m.today).To, MemberID: m.memberID}
 	}
@@ -283,70 +287,35 @@ func (m *moment) showNote(out *Shown, text string, p lookback.Period) error {
 	return err
 }
 
-// showFile shows a picture or the first rows of a file.
+// showFile shows a picture or the first rows of a file. It has no cache of its own: the page is kept as
+// a whole, and to look into another cache for each file takes longer than reading the file.
 func (m *moment) showFile(out *Shown, d Draft) error {
 	if d.File.ID == "" {
 		return errWaiting
 	}
-	type parsedFile struct {
-		file  FileShown
-		empty bool
-	}
-	cloneParsed := func(in parsedFile) parsedFile {
-		out := parsedFile{
-			empty: in.empty,
-			file: FileShown{
-				ID: in.file.ID, Name: in.file.Name,
-				Columns: slices.Clone(in.file.Columns), Count: in.file.Count,
-				Numbers: slices.Clone(in.file.Numbers),
-			},
-		}
-		if len(in.file.Cells) > 0 {
-			out.file.Cells = make([][]string, len(in.file.Cells))
-			for i, row := range in.file.Cells {
-				out.file.Cells[i] = slices.Clone(row)
-			}
-		}
-		return out
-	}
-	cached, err := kernel.Cached(m.r, "studio.file."+d.File.ID, string(d.Kind), []string{kernel.Artifacts.Table()}, cloneParsed, func() (parsedFile, error) {
-		file, err := m.file(d.File.ID)
-		if err != nil {
-			return parsedFile{}, err
-		}
-		if (file.Kind == artifacts.KindImage) != (d.Kind == Picture) {
-			return parsedFile{}, goneError{"file", d.File.ID}
-		}
-		res := parsedFile{file: FileShown{ID: file.ID, Name: file.Name}}
-		if d.Kind == Picture {
-			return res, nil
-		}
-		columns, rows, err := contents(file)
-		if err != nil {
-			return parsedFile{}, badStep("file", ProblemChoose)
-		}
-		res.file.Columns, res.file.Count = slices.Clone(columns), len(rows)
-		limit := min(tableRows, len(rows))
-		if limit > 0 {
-			res.file.Cells = make([][]string, limit)
-			for i := range limit {
-				res.file.Cells[i] = slices.Clone(rows[i])
-			}
-		}
-		res.file.Numbers = make([]bool, len(columns))
-		for i := range columns {
-			res.file.Numbers[i] = numeric(rows, i)
-		}
-		res.empty = len(rows) == 0
-		return res, nil
-	})
+	file, err := m.file(d.File.ID)
 	if err != nil {
 		return err
 	}
-	out.Link = Link{FileID: cached.file.ID}
-	out.File = cached.file
-	out.File.Describe = d.File.Describe
-	out.Empty = cached.empty
+	if (file.Kind == artifacts.KindImage) != (d.Kind == Picture) {
+		return goneError{"file", d.File.ID}
+	}
+	shown, count := FileShown{ID: file.ID, Name: file.Name, Describe: d.File.Describe}, 0
+	if d.Kind != Picture {
+		columns, rows, err := contents(file)
+		if err != nil {
+			return badStep("file", ProblemChoose)
+		}
+		count = len(rows)
+		shown.Columns, shown.Count, shown.Numbers = slices.Clone(columns), count, make([]bool, len(columns))
+		for i := range columns {
+			shown.Numbers[i] = numeric(rows, i)
+		}
+		for _, row := range rows[:min(tableRows, count)] {
+			shown.Cells = append(shown.Cells, slices.Clone(row))
+		}
+	}
+	out.Link, out.File, out.Empty = Link{FileID: file.ID}, shown, d.Kind != Picture && count == 0
 	return nil
 }
 
@@ -377,6 +346,9 @@ func contents(file domain.Artifact) ([]string, [][]string, error) {
 	return artifacts.ParseCSV(file.Bytes)
 }
 
+// signs are what a number in a file can have besides its digits.
+var signs = strings.NewReplacer(",", "", "$", "", "€", "", "%", "")
+
 // numeric reports whether every cell of a column that is filled in is a number, and at least one is.
 func numeric(rows [][]string, column int) bool {
 	found := false
@@ -384,7 +356,7 @@ func numeric(rows [][]string, column int) bool {
 		if column >= len(row) || strings.TrimSpace(row[column]) == "" {
 			continue
 		}
-		if _, err := strconv.ParseFloat(strings.NewReplacer(",", "", "$", "", "€", "", "%", "").Replace(strings.TrimSpace(row[column])), 64); err != nil {
+		if _, err := strconv.ParseFloat(signs.Replace(strings.TrimSpace(row[column])), 64); err != nil {
 			return false
 		}
 		found = true

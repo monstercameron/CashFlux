@@ -56,10 +56,10 @@ func (r *review) receiptRows(ctx context.Context, now documents.Review) []design
 		var actionLabels []kit.Text
 		if category == "" {
 			if line.ProposedCategory != "" {
-				category = i18n.T(ctx, "web.documents.line.proposed", i18n.Str("category", line.ProposedCategory))
+				category = i18n.T(ctx, "web.documents.line.proposed", design.Named("category", line.ProposedCategory))
 				if now.CanEdit && line.ProposedCategoryID != "" {
 					actions = []widgets.Action{r.accepting(ctx, line.ID, line.ProposedCategoryID)}
-					actionLabels = []kit.Text{kit.Msg("web.documents.do.accept.of", i18n.Str("name", line.Text))}
+					actionLabels = []kit.Text{kit.Msg("web.documents.do.accept.of", design.Named("name", line.Text))}
 				}
 			} else {
 				category = i18n.T(ctx, "web.documents.line.noCategory")

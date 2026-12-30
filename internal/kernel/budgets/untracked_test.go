@@ -41,8 +41,13 @@ func TestAPersonalBudgetSaysWhoseItIs(t *testing.T) {
 			rows[row.CategoryID] = row
 			sum += row.Spent.Amount
 		}
-		// The part of a split receipt in gifts, 30.00, was bought by nobody in particular.
-		if gifts := rows["gifts"]; gifts.Spent != usd(45000) || gifts.FromGoals != usd(42000) || !reflect.DeepEqual(gifts.PassedOver, []budgets.PassedOver{
+		// The part of a split receipt in gifts, 30.00, was bought by nobody in particular, and so was what has no
+		// category. The page of one member lists what is the member's.
+		all, nobodys := int64(45000), int64(1234)
+		if member != "" {
+			all, nobodys = 42000, 0
+		}
+		if gifts := rows["gifts"]; gifts.Spent != usd(all) || gifts.FromGoals != usd(42000) || !reflect.DeepEqual(gifts.PassedOver, []budgets.PassedOver{
 			{BudgetID: "mine", Name: "Shopping", Why: budgets.OwnersOnly, OwnerName: "Ben"},
 			{BudgetID: "later", Name: "later", Why: budgets.StartsLater, From: date(time.April, 1)},
 			{BudgetID: "pot", Name: "pot", Why: budgets.SavesUp},
@@ -52,7 +57,7 @@ func TestAPersonalBudgetSaysWhoseItIs(t *testing.T) {
 		if wraps := rows["wraps"]; wraps.Spent != usd(185000) || !wraps.FromGoals.IsZero() || len(wraps.PassedOver) != 3 {
 			t.Errorf("member %q: wraps are %+v", member, wraps)
 		}
-		if odd := rows[""]; odd.Spent != usd(1234) || odd.PassedOver != nil {
+		if odd := rows[""]; odd.Spent.Amount != nobodys || odd.PassedOver != nil {
 			t.Errorf("member %q: without a category there is %+v", member, odd)
 		}
 		if _, ok := rows["car"]; ok || sum != p.Unbudgeted.Amount.Amount {
@@ -76,6 +81,7 @@ func TestUnratedSpendingBelongsToWhoeverCountsIt(t *testing.T) {
 		row := spend(code, categories[0], date(time.February, 4), 0)
 		row.MemberID, row.AccountID, row.Amount = "ana", code, money.New(-900*int64(len(categories)), code)
 		if len(categories) > 1 {
+			row.CategoryID = ""
 			for _, id := range categories {
 				row.Splits = append(row.Splits, domain.CategorySplit{CategoryID: id, Amount: money.New(-900, code)})
 			}
@@ -94,12 +100,13 @@ func TestUnratedSpendingBelongsToWhoeverCountsIt(t *testing.T) {
 }
 
 // Two people have a budget each and share one. Whoever looks, what one of the three counts is not
-// listed as counted by none (#684), and what each budget has spent is the same.
-func TestWhatNoBudgetCountsIsTheSameForEverybody(t *testing.T) {
+// listed as counted by none (#684), and what each budget has spent is the same. The page of one member lists what
+// is theirs, and everyone's page all of it.
+func TestWhatNoBudgetCountsNobodyElsesBudgetCountsEither(t *testing.T) {
 	f, api := lived(t)
-	want := map[string]int64{}
+	want := map[string]map[string]int64{"": {}, "ana": {}, "ben": {}}
 	for _, row := range page(t, api, monthView(time.February, "")).Untracked {
-		want[row.CategoryID] = row.Spent.Amount
+		want[""][row.CategoryID] = row.Spent.Amount // All of it is nobody's in particular.
 	}
 	personal := func(id, owner string) domain.Budget {
 		return domain.Budget{ID: id, Name: id, CategoryID: id, OwnerID: owner, Scope: domain.ScopeIndividual, Period: domain.PeriodMonthly, Limit: usd(20000)}
@@ -115,7 +122,10 @@ func TestWhatNoBudgetCountsIsTheSameForEverybody(t *testing.T) {
 			row.MemberID = who
 			kerneltest.Seed(t, f, kernel.Transactions, row)
 			if category == "yarn" && who != "ana" || category == "games" && who != "ben" {
-				want[category] += cents
+				want[""][category] += cents
+				if who != "" {
+					want[who][category] += cents
+				}
 			}
 			cents *= 2
 		}
@@ -126,8 +136,8 @@ func TestWhatNoBudgetCountsIsTheSameForEverybody(t *testing.T) {
 		for _, row := range p.Untracked {
 			got[row.CategoryID] = row.Spent.Amount
 		}
-		if !reflect.DeepEqual(got, want) {
-			t.Errorf("member %q: no budget counts %v, want %v", member, got, want)
+		if !reflect.DeepEqual(got, want[member]) {
+			t.Errorf("member %q: no budget counts %v, want %v", member, got, want[member])
 		}
 		// 64, 128 and 256 for the pets.
 		if pets := line(t, p, "pets"); pets.Spent != usd(44800) {
@@ -137,4 +147,27 @@ func TestWhatNoBudgetCountsIsTheSameForEverybody(t *testing.T) {
 	if p := page(t, api, monthView(time.February, "")); line(t, p, "yarn").Spent != usd(100) || line(t, p, "games").Spent != usd(1600) {
 		t.Errorf("their own budgets have %v and %v", line(t, p, "yarn").Spent, line(t, p, "games").Spent)
 	}
+}
+
+func TestEndedBudgetIsNotPassedOver(t *testing.T) {
+	f, api := lived(t)
+	kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{
+		ID: "ended", Name: "Gifts ended", CategoryID: "gifts",
+		OwnerID: budgets.Shared, Scope: domain.ScopeShared, Period: domain.PeriodMonthly,
+		Limit: usd(20000), EndedOn: date(time.February, 1),
+	})
+	kerneltest.Seed(t, f, kernel.Transactions, spend("gift1", "gifts", date(time.February, 4), 1500))
+
+	p := page(t, api, monthView(time.February, ""))
+	for _, row := range p.Untracked {
+		if row.CategoryID == "gifts" {
+			for _, passed := range row.PassedOver {
+				if passed.BudgetID == "ended" {
+					t.Fatalf("ended budget appeared in PassedOver: %+v", row.PassedOver)
+				}
+			}
+			return
+		}
+	}
+	t.Fatalf("gifts missing from Untracked: %+v", p.Untracked)
 }

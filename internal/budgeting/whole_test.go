@@ -47,7 +47,7 @@ func TestWholeInFollowsTheRuleOfEveryPage(t *testing.T) {
 	for range 2000 {
 		rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 0.5 + random.Float64()})} // float: the household's own rate
 		receipt := splitIn("EUR", -random.Int64N(900), 300-random.Int64N(900), -random.Int64N(9), -random.Int64N(9000)-1000)
-		want, err := counted.New(nil, nil, rates).Count(receipt)
+		want, err := counted.NewWithLater(nil, nil, rates).Count(receipt)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -87,7 +87,7 @@ func TestTheLedgerCountsWhatEveryPageCounts(t *testing.T) {
 	if ledger[0].CountsInReports() || ledger[1].HasSplits() || !ledger[2].HasSplits() {
 		t.Errorf("got %+v", ledger)
 	}
-	if !rows[0].CountsInReports() || !rows[1].HasSplits() {
+	if rows[0].ExcludeFromReports || !rows[1].HasSplits() {
 		t.Error("the transactions themselves were changed")
 	}
 	if same := NewNettedLedger(rows[2:]); &same[0] != &rows[2] {

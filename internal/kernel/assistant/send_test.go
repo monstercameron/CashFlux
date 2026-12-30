@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aibudget"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
+	"github.com/monstercameron/CashFlux/internal/money"
 	autorules "github.com/monstercameron/CashFlux/internal/rules"
 	"github.com/monstercameron/CashFlux/internal/settings"
 )
@@ -141,6 +142,55 @@ func TestSendingNeedsConsent(t *testing.T) {
 	// Another conversation has not.
 	if _, asked := h.put(t, "other", "q4", unknownQuestion); asked.Agreed {
 		t.Error("consent belongs to one conversation")
+	}
+}
+
+// What somebody agreed to is what the drawer named. A question whose answer needs more, such as the limits of cards or the
+// rules, asks again, once.
+func TestConsentCoversOnlyWhatItNamed(t *testing.T) {
+	for about, kind := range map[string]ItemKind{AboutCredit: ItemLimits, AboutRules: ItemRules} {
+		t.Run(about, func(t *testing.T) {
+			h := household(t)
+			card := account("visa", "Visa", domain.TypeCreditCard, usd(-100_00))
+			card.CreditLimit = usd(1000_00)
+			kerneltest.Seed(t, h.Fixture, kernel.Accounts, card)
+			kerneltest.Seed(t, h.Fixture, kernel.Rules, autorules.Rule{ID: "r", Match: "fish", SetCategoryID: "food"})
+			put := func(id, about string) bool {
+				t.Helper()
+				return must(h.Ask(t.Context(), Question{ID: id, AnswerID: id + "-a", ConversationID: "c", Text: "And now, please?", About: about}))(t).Agreed
+			}
+			unseen := func(id string) {
+				t.Helper()
+				sent := len(h.service.asked)
+				_, err := h.Send(t.Context(), Sending{MessageID: id + "-a", Share: Detail}, nil)
+				isError(t, err, kernel.ErrConflict)
+				if named := itemsOf(must(h.Preview(t.Context(), id+"-a", Detail))(t).Sends); len(h.service.asked) != sent || named[kind] != 1 {
+					t.Errorf("sent %d, and the preview names %v", len(h.service.asked)-sent, named)
+				}
+			}
+			put("first", "")
+			h.send(t, "first-a", Detail)
+			if !put("same", "") {
+				t.Error("another question of the kind asks again")
+			}
+			must(h.Send(t.Context(), Sending{MessageID: "same-a", Share: Detail}, nil))(t)
+			if put("more", about) {
+				t.Error("what the drawer never named counts as agreed")
+			}
+			unseen("more")
+			h.send(t, "more-a", Detail)
+			if !put("again", about) || !put("plain", "") {
+				t.Error("it asks more than once")
+			}
+			// Taken back and given again for the conversation, which names what every question sends.
+			must(h.Allow(t.Context(), "c", Nothing))(t)
+			must(h.Preview(t.Context(), "c", Detail))(t)
+			must(h.Allow(t.Context(), "c", Detail))(t)
+			if !put("later", "") || put("latest", about) {
+				t.Error("a new consent covers something else than it named")
+			}
+			unseen("latest")
+		})
 	}
 }
 
@@ -405,6 +455,18 @@ func TestTheServiceAsksToSeeMore(t *testing.T) {
 	}
 }
 
+// The service is told of a goal whose amounts nobody knows, and why, instead of hearing nothing of it.
+func TestAGoalWithoutARateIsSentAsUnknown(t *testing.T) {
+	h := household(t)
+	kerneltest.Seed(t, h.Fixture, kernel.Goals, domain.Goal{ID: "g-oslo", Name: "Oslo", TargetAmount: money.New(100000, "NOK"), CurrentAmount: money.New(100000, "NOK")})
+	must(h.Ask(t.Context(), Question{ID: "q", AnswerID: "a", ConversationID: "c", Text: "why is the sky blue"}))(t)
+	h.send(t, "a", Totals)
+	sent := h.service.asked[len(h.service.asked)-1].Data
+	if !strings.Contains(sent, `"name":"Oslo","target":"1000.00","currency":"NOK","has_is_unknown_without_a_rate_for":["NOK"]}`) {
+		t.Errorf("sent %s", sent)
+	}
+}
+
 func TestQuestionsAboutARecord(t *testing.T) {
 	h := household(t)
 	kerneltest.Seed(t, h.Fixture, kernel.Transactions, feastAgain())
@@ -421,11 +483,13 @@ func TestQuestionsAboutARecord(t *testing.T) {
 		id, has string
 		needs   Share
 	}{
-		AboutBudget:  {"b-food", `"about":{"budget":"b1"}`, Totals},
-		AboutFinding: {finding.ID, `"looks unusual"`, Detail},
-		AboutCredit:  {"", `"credit limit":"1000.00"`, Detail},
-		AboutRules:   {"", `"payments with":"fish"`, Detail},
-		AboutHealth:  {"", `"totals"`, Totals},
+		AboutBudget:   {"b-food", `"about":{"budget":"b1"}`, Totals},
+		AboutGoal:     {"g-trip", `"about":{"goal":"g1"}`, Totals},
+		AboutFinding:  {finding.ID, `"looks unusual"`, Detail},
+		AboutCredit:   {"", `"credit limit":"1000.00"`, Detail},
+		AboutRules:    {"", `"payments with":"fish"`, Detail},
+		AboutHealth:   {"", `"totals"`, Totals},
+		AboutAllocate: {"", `"totals"`, Totals},
 	} {
 		asked := must(h.Ask(t.Context(), Question{ID: about, AnswerID: about + "-a", ConversationID: "c-" + about, Text: "And now?", About: about, AboutID: c.id}))(t)
 		if asked.Needs != c.needs {
@@ -638,5 +702,28 @@ func TestTotalsOnlyResendsVerifiedTotalsAnswers(t *testing.T) {
 	}
 	if gotTalk := itemsOf(preview.Sends)[ItemTalk]; gotTalk != len(req.Turns)-1 {
 		t.Errorf("preview ItemTalk = %d, want %d (earlier turns sent)", gotTalk, len(req.Turns)-1)
+	}
+}
+
+// The assistant is asked to write days as the person who asks reads them everywhere else. The data stays as it is.
+func TestTheAssistantWritesDaysInTheStyleOfThePerson(t *testing.T) {
+	h := household(t)
+	ask := func(id string) aidesk.Talk {
+		t.Helper()
+		h.put(t, "c-"+id, id, unknownQuestion)
+		h.send(t, id+"-a", Totals)
+		return h.service.asked[len(h.service.asked)-1]
+	}
+	plain := ask("q1")
+	if strings.Contains(plain.Rules, "every day of the month") {
+		t.Errorf("days in words need no rule: %s", plain.Rules)
+	}
+	h.value(t, kernel.SettingValues, "cashflux:prefs", `{"dateStyle":"eu"}`)
+	if got := ask("q2"); !strings.Contains(got.Rules, "March 14, 2026 is 14/03/2026.") || got.Data != plain.Data {
+		t.Errorf("the household has days as 14/03/2026: %s", got.Rules)
+	}
+	kerneltest.Seed(t, h.Fixture, kernel.Members, domain.Member{ID: "member-owner", Name: "Kim", Prefs: domain.MemberPrefs{DateStyle: "iso"}})
+	if got := ask("q3"); !strings.Contains(got.Rules, "March 14, 2026 is 2026-03-14.") {
+		t.Errorf("the person has days as 2026-03-14: %s", got.Rules)
 	}
 }

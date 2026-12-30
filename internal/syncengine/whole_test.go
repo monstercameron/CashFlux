@@ -9,11 +9,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/auditlog"
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
+	"github.com/monstercameron/CashFlux/internal/syncengine/synctest"
 )
 
 func accountOf(id string) domain.Account {
@@ -47,6 +50,9 @@ func changesBetween(t *testing.T, before, after store.Dataset) []store.RecordCha
 		}
 		for _, x := range ds.Transactions {
 			out[RecordKey{transactionTable, x.ID}] = raw(x)
+		}
+		for _, b := range ds.Budgets {
+			out[RecordKey{budgetTable, b.ID}] = raw(b)
 		}
 		return out
 	}
@@ -199,5 +205,147 @@ func TestAMergeKeepsAnUnreadableRateUntilThereIsABetterOne(t *testing.T) {
 	want := map[string]json.RawMessage{"CHF": raw("b"), "SEK": raw("d")}
 	if !reflect.DeepEqual(got.UnreadRates, want) || got.FXRates["EUR"].String() != "1.1" {
 		t.Errorf("got %s and %v", got.UnreadRates, got.FXRates)
+	}
+}
+
+func TestExportAndImportTablesRoundTrip(t *testing.T) {
+	base := household(transfer("out", "checking", "savings", -10000), transfer("in", "savings", "checking", 10000))
+	raw, err := store.Export(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tables, err := synctest.ImportTables(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	back, err := synctest.ExportTables(tables)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds, err := store.Import(back)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := amountsOf(ds); !reflect.DeepEqual(got, map[string]int64{"out": -10000, "in": 10000}) {
+		t.Fatalf("round-trip amounts = %v, want out=-10000 in=10000", got)
+	}
+}
+
+func TestMergeDoesNotPinCollidingTransactionAheadOfUnrecoverableLock(t *testing.T) {
+	t0 := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+	baseTx := domain.Transaction{
+		ID: "tx1", AccountID: "checking", Date: t0, Amount: money.New(-2500, "USD"), Payee: "Market",
+	}
+	serverTx := baseTx
+	serverTx.Note = "pruned-on-server"
+	localTx := baseTx
+	localTx.Note = "recoverable-on-local"
+
+	serverEntry := auditlog.Entry{
+		ID: "e-srv-pruned", At: t0.AddDate(0, -4, 0), Actor: "user", Action: "updated", Command: "transactions.edit",
+		Changes: auditlog.Changes{{Table: "transactions", ID: "tx1", Before: "h0", After: "hs"}},
+		Dropped: true,
+	}
+	localEntry := auditlog.Entry{
+		ID: "e-loc-full", At: t0, Actor: "user", Action: "updated", Command: "transactions.edit",
+		Changes: auditlog.Changes{{Table: "transactions", ID: "tx1", Before: "h0", After: "hl",
+			Fields: []auditlog.FieldValues{{Key: "note", Before: json.RawMessage(`""`), After: json.RawMessage(`"recoverable-on-local"`)}}}},
+	}
+	baseDS := household(baseTx)
+	serverDS := household(serverTx)
+	serverDS.AuditEntries = []auditlog.Entry{serverEntry}
+	localDS := household(localTx)
+	localDS.AuditEntries = []auditlog.Entry{localEntry}
+
+	localRaw, err := store.Export(localDS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serverRaw, err := store.Export(serverDS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending := changesBetween(t, baseDS, localDS)
+	entryRaw, err := json.Marshal(localEntry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending = append(pending, store.RecordChange{Table: auditLogTable, ID: localEntry.ID, After: entryRaw})
+
+	mergedRaw, summary, err := MergeDatasets(localRaw, serverRaw, pending, []RecordKey{{Table: transactionTable, ID: "tx1"}}, PreferLocal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mergedDS, err := store.Import(mergedRaw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mergedDS.Transactions) != 1 || mergedDS.Transactions[0].Note != "pruned-on-server" {
+		t.Fatalf("merged tx = %+v, want note=%q so unrecoverable server edit is not dropped", mergedDS.Transactions, "pruned-on-server")
+	}
+	if len(summary.Dropped) != 1 || summary.Dropped[0].ID != localEntry.ID {
+		t.Fatalf("dropped = %+v, want [%s]", summary.Dropped, localEntry.ID)
+	}
+}
+
+// Both devices posted a bill, the laptop later and so for one more date. The phone's waiting paid list
+// was sent again after a sync and starts from the laptop's list. When the phone's posting wins, its
+// payment keeps its paid mark.
+func TestAWinningBillKeepsItsMarkWhenTheListWasSentAgain(t *testing.T) {
+	at := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+	quoted := func(s string) json.RawMessage {
+		raw, err := json.Marshal(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	payment := func(id string) domain.Transaction {
+		return domain.Transaction{ID: id, AccountID: "checking", Date: at, Amount: money.New(-1200, "USD"), Payee: "Rent"}
+	}
+	posting := func(id, list string, payments ...string) auditlog.Entry {
+		e := auditlog.Entry{ID: id, At: at, Action: "added", Command: "recurring.postDue", Changes: auditlog.Changes{{
+			Table: valueTable, ID: bills.PaidKey, Before: "none", After: id,
+			Fields: []auditlog.FieldValues{{Before: quoted("{}"), After: quoted(list)}},
+		}}}
+		for _, p := range payments {
+			e.Changes = append(e.Changes, auditlog.RecordChange{Table: transactionTable, ID: p, After: p})
+		}
+		return e
+	}
+	const phoneList, laptopList = `{"recurring:rent|2026-06-01":1}`, `{"recurring:rent|2026-06-01":2,"recurring:rent|2026-06-08":2}`
+	phone, laptop := household(payment("june1")), household(payment("june1"), payment("june8"))
+	phone.KV = map[string]string{bills.PaidKey: phoneList}
+	laptop.KV = map[string]string{bills.PaidKey: laptopList}
+	phone.AuditEntries = []auditlog.Entry{posting("by-phone", phoneList, "june1")}
+	laptop.AuditEntries = []auditlog.Entry{posting("by-laptop", laptopList, "june1", "june8")}
+
+	entry, err := json.Marshal(phone.AuditEntries[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	waiting := append(changesBetween(t, household(), phone),
+		store.RecordChange{Table: auditLogTable, ID: "by-phone", After: entry},
+		store.RecordChange{Table: valueTable, ID: bills.PaidKey, Before: quoted(laptopList), After: quoted(phoneList)})
+	export := func(ds store.Dataset) []byte {
+		raw, err := store.Export(ds)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	raw, _, err := MergeDatasets(export(phone), export(laptop), waiting, []RecordKey{{Table: transactionTable, ID: "june1"}}, PreferLocal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	merged, err := store.Import(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := amountsOf(merged); !reflect.DeepEqual(got, map[string]int64{"june1": -1200}) {
+		t.Fatalf("payments = %v, want only the one of June 1", got)
+	}
+	if got := merged.KV[bills.PaidKey]; got != phoneList {
+		t.Errorf("paid list = %s, want %s", got, phoneList)
 	}
 }

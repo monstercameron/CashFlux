@@ -80,7 +80,7 @@ func TestBillingWireLapsedSuspendedAndNoOpenRedirect(t *testing.T) {
 	ctx := context.Background()
 	verifyBillingWireAnonRefused(t, ctx, srv.URL)
 	mint := func(id string) *accountrpc.Client {
-		tok := mintTestSession(t, Config{SessionKey: "0123456789abcdef0123456789abcdef"}, id, time.Minute)
+		tok := signedInAs(t, Config{SessionKey: "0123456789abcdef0123456789abcdef"}, st, id, time.Minute)
 		return accountrpc.NewClient(srv.URL, func() string { return tok })
 	}
 	// Lapsed user can check status, open portal, and start a new checkout.
@@ -89,7 +89,7 @@ func TestBillingWireLapsedSuspendedAndNoOpenRedirect(t *testing.T) {
 	if err != nil || stResp.Active || stResp.Status != "canceled" {
 		t.Fatalf("lapsed status = (%+v, %v)", stResp, err)
 	}
-	lapsedTok := mintTestSession(t, Config{SessionKey: "0123456789abcdef0123456789abcdef"}, "bill-lapsed", time.Minute)
+	lapsedTok := signedInAs(t, Config{SessionKey: "0123456789abcdef0123456789abcdef"}, st, "bill-lapsed", time.Minute)
 	rawResp := postRawRPC(t, srv.URL+"/_fw/rpc/"+accountrpc.ProcBillingCreateCheckoutSession,
 		`{"plan":"annual","success_url":"https://evil.example","return_url":"https://evil.example"}`, "", lapsedTok)
 	rawResp.Body.Close()
@@ -158,7 +158,7 @@ func TestBillingWireRedactsProviderErrors(t *testing.T) {
 	if err := st.UpsertUser(User{ID: "bill-err", Provider: "test", Subject: "err", CreatedAt: time.Now().UTC()}); err != nil {
 		t.Fatal(err)
 	}
-	tok := mintTestSession(t, Config{SessionKey: "0123456789abcdef0123456789abcdef"}, "bill-err", time.Minute)
+	tok := signedInAs(t, Config{SessionKey: "0123456789abcdef0123456789abcdef"}, st, "bill-err", time.Minute)
 	_, err := accountrpc.NewClient(srv.URL, func() string { return tok }).CreateCheckoutSession(context.Background(), backendrpc.CreateCheckoutSessionRequest{Plan: "annual"})
 	if err == nil || strings.Contains(err.Error(), leakedKey) {
 		t.Fatalf("checkout err leaked provider text: %v", err)
@@ -235,7 +235,7 @@ func TestAccountWireLastOwnerAndSharedPairingLimit(t *testing.T) {
 	_, srv, st, _ := newAuthWireTestServer(t, cfg, timing{})
 	ctx := context.Background()
 	authC := authrpc.NewClient(srv.URL, nil)
-	ownerPair, err := authC.Register(ctx, backendrpc.RegisterRequest{
+	_, err := authC.Register(ctx, backendrpc.RegisterRequest{
 		Username: "owner1", Password: "owner-password-123", DeviceLabel: "O",
 	})
 	if err != nil {
@@ -250,14 +250,16 @@ func TestAccountWireLastOwnerAndSharedPairingLimit(t *testing.T) {
 	if err := st.UpdateUserIdentity(localUserID("owner1"), "", RoleOwner); err != nil {
 		t.Fatal(err)
 	}
-	ownerClient := accountrpc.NewClient(srv.URL, func() string { return ownerPair.AccessToken })
+	// Becoming an owner has ended the first sign-in.
+	ownerToken := signedInAs(t, Config{SessionKey: "0123456789abcdef0123456789abcdef"}, st, localUserID("owner1"), time.Hour)
+	ownerClient := accountrpc.NewClient(srv.URL, func() string { return ownerToken })
 	if _, err := ownerClient.DeleteAccount(ctx, backendrpc.DeleteOwnAccountRequest{}); !errors.Is(err, accountrpc.ErrPreconditionFailed) {
 		t.Fatalf("last owner delete = %v, want ErrPreconditionFailed", err)
 	}
 
 	// Shared rate limit between HTTP POST /v1/devices/pair and Wire MintPairingCode.
 	httpReq, _ := http.NewRequest(http.MethodPost, srv.URL+"/v1/devices/pair", nil)
-	httpReq.Header.Set("Authorization", "Bearer "+ownerPair.AccessToken)
+	httpReq.Header.Set("Authorization", "Bearer "+ownerToken)
 	httpResp, err := http.DefaultClient.Do(httpReq)
 	if err != nil {
 		t.Fatal(err)

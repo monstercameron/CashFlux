@@ -1157,7 +1157,7 @@ func TestV2IdempotentRetryAfterDroppedReplyNoFalseConflict(t *testing.T) {
 	changes := captureDelta(t, local.db, func() {
 		_ = local.db.PutTransaction(domain.Transaction{
 			ID: "tx-retry", AccountID: "acc-1", CategoryID: "cat-1",
-			Date: time.Now().UTC(), Amount: money.New(-500, "USD"), Payee: "Retry Cafe", Desc: "Retry Cafe",
+			Date: time.Date(2026, 5, 14, 0, 0, 0, 0, time.UTC), Amount: money.New(-500, "USD"), Payee: "Retry Cafe", Desc: "Retry Cafe",
 		})
 	})
 	_ = eng.EnqueueRecords("stable-change-id", changes)
@@ -1205,7 +1205,7 @@ func TestV2LogTruncationBootstrapsFromSnapshot(t *testing.T) {
 		delta := captureDelta(t, localA.db, func() {
 			_ = localA.db.PutTransaction(domain.Transaction{
 				ID: fmt.Sprintf("tx-p-%d", i), AccountID: "acc-1", CategoryID: "cat-1",
-				Date: time.Now().UTC(), Amount: money.New(int64(-100*i), "USD"), Payee: fmt.Sprintf("Shop %d", i), Desc: fmt.Sprintf("Shop %d", i),
+				Date: time.Date(2026, 5, 14, 0, 0, 0, 0, time.UTC), Amount: money.New(int64(-100*i), "USD"), Payee: fmt.Sprintf("Shop %d", i), Desc: fmt.Sprintf("Shop %d", i),
 			})
 		})
 		_ = engA.EnqueueRecords(fmt.Sprintf("chg-p-%d", i), delta)

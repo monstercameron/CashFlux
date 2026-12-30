@@ -73,7 +73,7 @@ func Tiles(area studio.API, picture Picture) func(ctx context.Context, ids rx.Ge
 				one, has := all[id]
 				return one, has
 			}
-			title := kit.Fn(func(t *rx.Track) string { one, _ := shown(t); return shownTitle(ctx, one.Title) })
+			title := kit.Fn(func(t *rx.Track) string { design.Tongue(ctx)(t); one, _ := shown(t); return shownTitle(ctx, one.Title) })
 			saysFn := func(t *rx.Track) *design.Sentence {
 				one, ok := shown(t)
 				if !ok {
@@ -89,8 +89,9 @@ func Tiles(area studio.API, picture Picture) func(ctx context.Context, ids rx.Ge
 				return emptyText(ctx, one, true)
 			}
 			body := func(ctx context.Context) h.Node {
+				language := design.Tongue(ctx)
 				return h.IfElse(func(t *rx.Track) bool { _, ok := shown(t); return ok }, func(ctx context.Context) h.Node {
-					return h.Key(func(t *rx.Track) string { one, _ := shown(t); return shape(one) }, func(ctx context.Context, _ string) h.Node {
+					return h.Key(func(t *rx.Track) string { one, _ := shown(t); return language(t) + shape(one) }, func(ctx context.Context, _ string) h.Node {
 						one, _ := shown(rx.Untracked())
 						return s.evidence(ctx, one)
 					})
@@ -98,7 +99,8 @@ func Tiles(area studio.API, picture Picture) func(ctx context.Context, ids rx.Ge
 					return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: 3})
 				})
 			}
-			return design.Tile{Title: title, Says: saysFn, Empty: emptyFn, Body: body}
+			waiting := func(t *rx.Track) bool { _, ok := batch.Get(t); return !ok }
+			return design.Tile{Title: title, Says: saysFn, Empty: emptyFn, Body: body, Waiting: waiting}
 		}
 	}
 }
@@ -113,8 +115,9 @@ func shownTitle(ctx context.Context, title string) string {
 
 // drawn is a tile on what the kernel says it shows. Only a saved tile has a way back to its form.
 func (s source) drawn(ctx context.Context, data *design.Data[studio.Shown], saved bool) look {
+	language := design.Tongue(ctx)
 	return look{
-		title: kit.Fn(design.Field(data, func(s studio.Shown) string { return shownTitle(ctx, s.Title) })),
+		title: kit.Fn(func(t *rx.Track) string { language(t); shown, _ := data.Get(t); return shownTitle(ctx, shown.Title) }),
 		says:  design.Field(data, func(s studio.Shown) *design.Sentence { return says(ctx, s) }),
 		empty: func(t *rx.Track) *widgets.EmptyOpts {
 			shown, ok := data.Get(t)
@@ -125,7 +128,7 @@ func (s source) drawn(ctx context.Context, data *design.Data[studio.Shown], save
 		},
 		body: func(ctx context.Context) h.Node {
 			return design.Load(ctx, design.LoadOpts[studio.Shown]{Data: data, Lines: 3, View: func(ctx context.Context, shown rx.Getter[studio.Shown]) h.Node {
-				return h.Key(func(t *rx.Track) string { return shape(shown(t)) }, func(ctx context.Context, _ string) h.Node {
+				return h.Key(func(t *rx.Track) string { return language(t) + shape(shown(t)) }, func(ctx context.Context, _ string) h.Node {
 					return s.evidence(ctx, shown(rx.Untracked()))
 				})
 			}})
@@ -144,8 +147,9 @@ func (s source) still(ctx context.Context, shown studio.Shown) look {
 
 // panel draws the tile by itself, with its title as a heading of this level.
 func (l look) panel(ctx context.Context, level int) h.Node {
+	language := design.Tongue(ctx)
 	return design.Panel(ctx, widgets.PanelOpts{Title: l.title, HeadingLevel: level, Body: func(ctx context.Context) h.Node {
-		return h.Key(func(t *rx.Track) string { return emptyShape(ctx, l.empty(t)) }, func(ctx context.Context, _ string) h.Node {
+		return h.Key(func(t *rx.Track) string { return language(t) + emptyShape(ctx, l.empty(t)) }, func(ctx context.Context, _ string) h.Node {
 			if nothing := l.empty(rx.Untracked()); nothing != nil {
 				return design.EmptyState(ctx, *nothing)
 			}
@@ -155,9 +159,11 @@ func (l look) panel(ctx context.Context, level int) h.Node {
 }
 
 func (l look) sentence(ctx context.Context) h.Node {
+	language := design.Tongue(ctx)
 	text := func(t *rx.Track) string {
+		tag := language(t)
 		if now := l.says(t); now != nil {
-			return now.String(ctx)
+			return tag + now.String(ctx)
 		}
 		return ""
 	}
@@ -209,7 +215,7 @@ func says(ctx context.Context, shown studio.Shown) *design.Sentence {
 	case shown.Kind == studio.Figure && len(shown.Lines) == 1:
 		line := shown.Lines[0]
 		value, below := design.Figure("value", valueText(ctx, line.Value), design.Plain), design.Word("below", wordsText(ctx, line.Below))
-		without := design.Word("currencies", strings.Join(line.Missing, i18n.T(ctx, "web.studio.sep")))
+		without := design.Word("currencies", design.Listed(ctx, line.Missing))
 		out := design.Say("web.studio.says.figure", value, below)
 		switch {
 		case len(line.Missing) == 0:

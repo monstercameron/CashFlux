@@ -138,13 +138,18 @@ type OutboxEntry struct {
 	Kind         BatchKind            `json:"kind"`
 	Changes      []store.RecordChange `json:"changes,omitempty"`
 	SnapshotJSON json.RawMessage      `json:"snapshotJson,omitempty"`
-	QueuedAt     time.Time            `json:"queuedAt"`
-	Attempts     int                  `json:"attempts,omitempty"`
-	LastError    string               `json:"lastError,omitempty"`
+	// ResolvedChanges records the exact transitions from BaseSeq to SnapshotJSON for a
+	// conflict-resolving snapshot so a subsequent merge (if overtaken) still knows what was
+	// edited or deleted. It is local-only and never placed on the wire ChangeBatch.
+	ResolvedChanges []store.RecordChange `json:"resolvedChanges,omitempty"`
+	QueuedAt        time.Time            `json:"queuedAt"`
+	Attempts        int                  `json:"attempts,omitempty"`
+	LastError       string               `json:"lastError,omitempty"`
 	// Version is the BatchFormatVersion of the app that queued the entry. The apps with version 1 did not
 	// note it. TwoDecimals goes with it as in a ChangeBatch.
 	Version     int            `json:"v,omitempty"`
 	TwoDecimals currency.Units `json:"twoDecimals,omitempty"`
+	Choice      *Choice        `json:"choice,omitempty"`
 }
 
 // MatchesScope reports whether the outbox entry belongs to the exact scope.
@@ -167,6 +172,7 @@ func (e OutboxEntry) ToBatch() ChangeBatch {
 		Changes:      e.Changes,
 		SnapshotJSON: e.SnapshotJSON,
 		CreatedAt:    e.QueuedAt,
+		Choice:       e.Choice,
 	}
 }
 
@@ -265,6 +271,25 @@ func FlattenedPendingChanges(entries []OutboxEntry, scope conflictcheckpoint.Sco
 	return flatten(all), hasFullSnapshot
 }
 
+// FlattenedPendingWithResolved behaves like FlattenedPendingChanges, except snapshot entries that
+// carry ResolvedChanges contribute their exact transitions instead of marking an unexplained snapshot.
+func FlattenedPendingWithResolved(entries []OutboxEntry, scope conflictcheckpoint.Scope) (changes []store.RecordChange, hasUnexplainedSnapshot bool) {
+	scoped := OutboxForScope(entries, scope)
+	var all []store.RecordChange
+	for _, e := range scoped {
+		if e.Kind == BatchKindSnapshot {
+			if len(e.ResolvedChanges) > 0 {
+				all = append(all, e.ResolvedChanges...)
+			} else {
+				hasUnexplainedSnapshot = true
+			}
+			continue
+		}
+		all = append(all, e.Changes...)
+	}
+	return flatten(all), hasUnexplainedSnapshot
+}
+
 // flatten makes one change of all the changes of a record. Unlike store.CoalesceChanges it keeps a
 // record that ended as it began. The changes that wait are sent one by one, the server may have taken
 // some of them already, and others may have changed the record in between: it is not untouched.
@@ -279,6 +304,15 @@ func flatten(changes []store.RecordChange) []store.RecordChange {
 		}
 		at[key] = len(out)
 		out = append(out, c)
+	}
+	return out
+}
+
+// lastChanges gives the one change of every record that flatten makes of these.
+func lastChanges(changes []store.RecordChange) map[RecordKey]store.RecordChange {
+	out := make(map[RecordKey]store.RecordChange, len(changes))
+	for _, c := range flatten(changes) {
+		out[RecordKey{Table: c.Table, ID: c.ID}] = c
 	}
 	return out
 }

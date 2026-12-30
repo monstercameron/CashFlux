@@ -8,7 +8,6 @@ package categories
 
 import (
 	"context"
-	"strconv"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -28,29 +27,42 @@ import (
 
 // page is the page while it is open.
 type page struct {
-	area     categories.API
-	rc       *router.Context
-	data     *design.Data[categories.Page]
-	missing  *design.Data[[]categories.MissingRef]
-	opened   *design.Data[record]
-	do       *design.Command
-	phone    rx.Getter[bool]
-	unfoldAt *rx.Signal[string]
+	area         categories.API
+	rc           *router.Context
+	data         *design.Data[categories.Page]
+	missing      *design.Data[[]categories.MissingRef]
+	opened       *design.Data[record]
+	do           *design.Command
+	wayBack      *design.WayBack
+	phone        rx.Getter[bool]
+	unfoldAt     *rx.Signal[string]
+	loadedSearch *rx.Signal[string]
+	listRef      *h.ElRef
+	focusID      *rx.Signal[string]
+	focusSearch  *rx.Signal[string]
 }
 
 // Page returns the page on the categories area.
 func Page(area categories.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		p := &page{area: area, rc: rc, do: design.NewCommand(ctx), phone: observers.MatchMedia(ctx, ds.BelowMD)}
+		p := &page{area: area, rc: rc, do: design.NewCommand(ctx), phone: observers.MatchMedia(ctx, ds.BelowMD), loadedSearch: rx.New(""), listRef: &h.ElRef{}, focusID: rx.New(""), focusSearch: rx.New("")}
 		p.unfoldAt = rx.New(unfoldedParam(rc.Location(rx.Untracked()).RawQuery))
 		rx.WatchSync(ctx, func(t *rx.Track) {
 			p.unfoldAt.Set(unfoldedParam(rc.Location(t).RawQuery))
 		})
-		p.data = design.ReadBy(ctx, viewAt(rc), area.Page)
+		p.data = design.ReadBy(ctx, viewAt(rc), func(ctx context.Context, v categories.View) (categories.Page, error) {
+			out, err := area.Page(ctx, v)
+			if err == nil {
+				p.loadedSearch.Set(strings.TrimSpace(v.Search))
+			}
+			return out, err
+		})
 		p.missing = design.ReadBy(ctx, func(*rx.Track) struct{} { return struct{}{} }, func(ctx context.Context, _ struct{}) ([]categories.MissingRef, error) {
 			return area.Missing(ctx)
 		})
 		p.opened = design.ReadBy(ctx, panelAt(rc), p.record)
+		p.wayBack = design.NewWayBack(ctx, rc, drawerKind)
+		p.watchFocus(ctx)
 		add := widgets.Action{ID: "add", Label: kit.Msg("web.categories.add"), Href: panel{verb: openVerb, id: design.OpenNew}.href()}
 		return h.Fragment(
 			design.Page(ctx, design.PageOpts{
@@ -72,9 +84,12 @@ func Page(area categories.API) router.PageFunc {
 				Body: func(ctx context.Context) h.Node {
 					return design.Load(ctx, design.LoadOpts[categories.Page]{
 						Data: p.data, Lines: 8,
-						Empty:     func(now categories.Page) bool { return now.Standing.Case == categories.NoCategories },
-						EmptyView: p.empty(add),
-						View:      p.lists,
+						View: func(ctx context.Context, now rx.Getter[categories.Page]) h.Node {
+							return h.IfElse(func(t *rx.Track) bool { return now(t).Standing.Case == categories.NoCategories },
+								func(ctx context.Context) h.Node { return p.emptyView(ctx, add) },
+								func(ctx context.Context) h.Node { return p.lists(ctx, now) },
+							)
+						},
 					})
 				},
 			}),
@@ -91,19 +106,24 @@ func (p *page) canEdit(t *rx.Track) bool {
 // startSet is the step of the setup that offers a set of categories.
 const startSet = "/setup?view=categories"
 
-// empty has the buttons only once somebody is known to be allowed to use them. The set is the one that
-// the setup offers, for whoever passed over it there.
-func (p *page) empty(add widgets.Action) *widgets.EmptyOpts {
-	add.Href = ""
-	add.OnClick = func() { p.open(panel{verb: openVerb, id: design.OpenNew}) }
-	add.Disabled, add.Variant = func(t *rx.Track) bool { return !p.canEdit(t) }, kit.Outline
-	return &widgets.EmptyOpts{
-		Title: kit.Msg("web.categories.empty.title"), Text: kit.Msg("web.categories.empty.text"), HeadingLevel: 2,
-		Actions: []widgets.Action{
-			{ID: "set", Label: kit.Msg("web.categories.empty.set"), Disabled: add.Disabled, OnClick: func() { p.rc.Navigate(startSet) }},
-			add,
-		},
-	}
+// emptyView shows the invitation with its actions for editors, or a quiet sentence for viewers.
+func (p *page) emptyView(ctx context.Context, add widgets.Action) h.Node {
+	return h.IfElse(p.canEdit, func(ctx context.Context) h.Node {
+		add.Href = ""
+		add.OnClick = func() { p.open(panel{verb: openVerb, id: design.OpenNew}) }
+		add.Variant = kit.Outline
+		return design.EmptyState(ctx, widgets.EmptyOpts{
+			Title: kit.Msg("web.categories.empty.title"), Text: kit.Msg("web.categories.empty.text"), HeadingLevel: 2,
+			Actions: []widgets.Action{
+				{ID: "set", Label: kit.Msg("web.categories.empty.set"), OnClick: func() { p.rc.Navigate(startSet) }},
+				add,
+			},
+		})
+	}, func(ctx context.Context) h.Node {
+		return design.EmptyState(ctx, widgets.EmptyOpts{
+			Title: kit.Msg("web.categories.empty.viewer"), HeadingLevel: 2,
+		})
+	})
 }
 
 // more are the things people do here a few times a year, and on a phone the order of the lists.
@@ -140,7 +160,11 @@ func (p *page) opening(ctx context.Context, now categories.Page, missing []categ
 	switch now.Standing.Case {
 	case categories.SomeWithout:
 		out.Answer = append(out.Answer, counted("web.categories.answer.some", now.Standing.Without), design.Say("web.categories.answer.days"))
-		link("sort", pageOf("/transactions", "category", "none", "from", now.Since.Format(dayWord), "to", now.Today.Format(dayWord)))
+		sortKey := "sort"
+		if !now.CanEdit {
+			sortKey = "see"
+		}
+		out.Links = append(out.Links, widgets.Action{ID: "sort", Label: kit.Msg("web.categories.answer." + sortKey), Href: pageOf("/transactions", "category", "none", "from", now.Since.Format(dayWord), "to", now.Today.Format(dayWord))})
 	case categories.AllFiled:
 		out.Answer = append(out.Answer, design.Say("web.categories.answer.every"))
 	case categories.Waiting:
@@ -153,7 +177,7 @@ func (p *page) opening(ctx context.Context, now categories.Page, missing []categ
 	}
 	if len(now.Missing) > 0 {
 		out.Attention = append(out.Attention, design.Attention{
-			ID: "rate", Tone: design.Watch, Text: design.Say("web.categories.answer.rate", design.Word("currencies", listed(ctx, now.Missing))),
+			ID: "rate", Tone: design.Watch, Text: design.Say("web.categories.answer.rate", design.Word("currencies", design.Listed(ctx, now.Missing))),
 			Action: widgets.Action{ID: "addRate", Label: kit.Msg("web.categories.answer.addRate"), Href: "/settings?view=currencies"},
 		})
 	}
@@ -176,13 +200,16 @@ func (p *page) missingAttention(ctx context.Context, refs []categories.MissingRe
 			continue
 		}
 		var place string
-		if ref.Kind == categories.UsedByRules {
-			place = i18n.Plural(ctx, "web.categories.use.rules", float64(ref.Count), i18n.Int("count", ref.Count))
-		} else {
+		switch ref.Kind {
+		case categories.UsedByRules:
+			place = design.Plural(ctx, "web.categories.use.rules", ref.Count)
+		case categories.UsedByTransactions:
+			place = design.Plural(ctx, "web.categories.use.transactions", ref.Count)
+		default:
 			place = i18n.T(ctx, "web.categories.use."+string(ref.Kind))
 		}
 		if ref.Name != "" {
-			place = i18n.T(ctx, "web.categories.missing.named", i18n.Str("place", place), i18n.Str("name", ref.Name))
+			place = i18n.T(ctx, "web.categories.missing.named", design.Named("place", place), design.Named("name", ref.Name))
 		}
 		review = append(review, place)
 	}
@@ -190,7 +217,7 @@ func (p *page) missingAttention(ctx context.Context, refs []categories.MissingRe
 	if repairable > 0 {
 		item := design.Attention{
 			ID: "missing-repair", Tone: design.Watch,
-			Text: design.SayCount("web.categories.missing.clean", repairable, design.Figure("count", strconv.Itoa(repairable), design.Plain)),
+			Text: design.SayCount("web.categories.missing.clean", repairable, design.Figure("count", design.CountText(repairable), design.Plain)),
 		}
 		if canEdit {
 			item.Action = widgets.Action{
@@ -218,7 +245,7 @@ func (p *page) missingAttention(ctx context.Context, refs []categories.MissingRe
 }
 
 func counted(key string, count int) design.Sentence {
-	return design.SayCount(key, count, design.Figure("count", strconv.Itoa(count), design.Plain))
+	return design.SayCount(key, count, design.Figure("count", design.CountText(count), design.Plain))
 }
 
 // attention is about two categories with one name. Whoever may not merge them can look at one.
@@ -233,7 +260,7 @@ func attention(ctx context.Context, twin categories.Twin, canEdit bool) design.A
 		actionKey = "web.categories.twin.look"
 		action = widgets.Action{ID: "look", Label: kit.Msg(actionKey), Href: panel{verb: openVerb, id: twin.ID}.href()}
 	}
-	aria := i18n.T(ctx, "web.categories.twin.action", i18n.Str("action", i18n.T(ctx, actionKey)), i18n.Str("name", twin.Name))
+	aria := i18n.T(ctx, "web.categories.twin.action", i18n.Str("action", i18n.T(ctx, actionKey)), design.Named("name", twin.Name))
 	action.Attrs = []h.Item{h.Aria("label", aria)}
 	return design.Attention{ID: twin.ID, Tone: design.Watch, Text: text, Action: action}
 }

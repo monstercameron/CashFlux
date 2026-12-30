@@ -90,7 +90,7 @@ func formulaAnswer(ctx context.Context, answer followed[FormulaCheck], formula r
 
 // figureSearch puts the name of a chosen figure into the formula, where the caret was.
 func figureSearch(ctx context.Context, b widgets.FieldBinding, caret *kit.TextSelection, figures func(context.Context) ([]widgets.ExpressionIdentifier, error)) h.Node {
-	found := rx.NewResource(ctx, figures)
+	found := reoffered(ctx, figures)
 	chosen := rx.New("")
 	return kit.Combobox(ctx, kit.ComboboxOpts{
 		Common: kit.Common{ID: b.ID + "-figure", Disabled: b.Disabled}, Label: kit.Msg("web.formula.add"), Placeholder: kit.Msg("web.formula.search"),

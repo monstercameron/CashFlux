@@ -7,6 +7,7 @@ package assistant
 import (
 	"context"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -30,11 +31,17 @@ func TestMessagesMatchesLegacyAndAvoidsPerTokenRebuilds(t *testing.T) {
 		{ID: "a2", By: assistant.ByService, Text: "Initial", State: assistant.Done},
 	}
 	var p *page
-	var gotList []widgets.ConversationMessage
-	var listRuns int
-	var streamingText string
+	var mu sync.Mutex // the answer of the page comes from the background
+	var list []widgets.ConversationMessage
+	var runs int
+	var text string
+	seen := func() ([]widgets.ConversationMessage, int, string) {
+		mu.Lock()
+		defer mu.Unlock()
+		return list, runs, text
+	}
 
-	_ = webuitest.New(t).Open(t, "/assistant", "/assistant?open=t1", func(ctx context.Context, rc *router.Context) h.Node {
+	s := webuitest.New(t).Open(t, "/assistant", "/assistant?open=t1", func(ctx context.Context, rc *router.Context) h.Node {
 		p = &page{
 			rc: rc, replaces: rx.New(""), coming: rx.New(coming{}),
 		}
@@ -50,14 +57,23 @@ func TestMessagesMatchesLegacyAndAvoidsPerTokenRebuilds(t *testing.T) {
 		})
 		get := p.messages(ctx)
 		rx.WatchSync(ctx, func(t *rx.Track) {
-			listRuns++
-			gotList = get(t)
+			got := get(t)
+			mu.Lock()
+			defer mu.Unlock()
+			runs++
+			list = got
 		})
 		rx.WatchSync(ctx, func(t *rx.Track) {
-			streamingText = p.message(t, "a2").Text
+			got := p.message(t, "a2").Text
+			mu.Lock()
+			defer mu.Unlock()
+			text = got
 		})
 		return h.Div()
 	}, Copy)
+
+	s.WaitFor("the conversation", func() bool { list, _, text := seen(); return len(list) > 0 && text == "Initial" })
+	gotList, runsBefore, _ := seen()
 
 	// Verify exact parity with legacy lookup for non-streaming state.
 	if len(gotList) != len(msgs) {
@@ -71,21 +87,21 @@ func TestMessagesMatchesLegacyAndAvoidsPerTokenRebuilds(t *testing.T) {
 			t.Errorf("[%d] status = %v, want complete", i, gotList[i].Status)
 		}
 	}
-	runsBefore := listRuns
 
 	// Start streaming: list rebuilds once for streaming state transition.
 	p.coming.Set(coming{id: "a2", text: "Chunk 1"})
-	if streamingText != "Chunk 1" {
-		t.Fatalf("streamingText = %q, want %q", streamingText, "Chunk 1")
+	streams := func(want string) {
+		t.Helper()
+		s.WaitFor(want, func() bool { _, _, text := seen(); return text == want })
 	}
-	runsAfterStart := listRuns
+	streams("Chunk 1")
+	_, runsAfterStart, _ := seen()
 
 	// Additional streaming chunks MUST update only the streaming message, NOT rebuild p.messages.
 	p.coming.Set(coming{id: "a2", text: "Chunk 1 Chunk 2"})
 	p.coming.Set(coming{id: "a2", text: "Chunk 1 Chunk 2 Chunk 3"})
-	if streamingText != "Chunk 1 Chunk 2 Chunk 3" {
-		t.Fatalf("streamingText = %q, want final text", streamingText)
-	}
+	streams("Chunk 1 Chunk 2 Chunk 3")
+	gotList, listRuns, _ := seen()
 	if listRuns != runsAfterStart {
 		t.Fatalf("p.messages rebuilt on streaming chunks: before=%d afterStart=%d afterChunks=%d", runsBefore, runsAfterStart, listRuns)
 	}

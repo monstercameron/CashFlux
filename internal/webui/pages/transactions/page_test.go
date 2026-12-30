@@ -6,6 +6,7 @@ package transactions_test
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"sync"
@@ -194,11 +195,12 @@ func TestAnswer(t *testing.T) {
 		"all dates": {transactions.Answer{Case: transactions.OnlySpent, Span: transactions.Always, Spent: total(5000)}, nil, []string{"In all, you spent $50."}},
 		"account":   {transactions.Answer{Case: transactions.OneAccount, Balance: &balance, In: total(700), Out: total(300)}, about(transactions.AboutAccount), []string{"Lisbon holds $1,200. In this time $7 went in and $3 went out.", "About this account"}},
 		"debt":      {transactions.Answer{Case: transactions.OneAccount, Balance: &balance, Owed: true, In: total(700), Out: total(300)}, about(transactions.AboutAccount), []string{"You owe $1,200 on Lisbon."}},
+		"favor":     {transactions.Answer{Case: transactions.OneAccount, Balance: &balance, Favor: true, In: total(700), Out: total(300)}, about(transactions.AboutAccount), []string{"You have $1,200 in your favor on Lisbon. In this time $7 went in and $3 went out."}},
 		"budget":    {transactions.Answer{Case: transactions.OneBudget, Count: 1, Spent: total(300)}, about(transactions.AboutBudget), []string{"1 transaction counts toward Lisbon, $3 in all.", "About this budget"}},
 		"event":     {transactions.Answer{Case: transactions.OneEvent, Count: 2, Spent: total(300)}, about(transactions.AboutEvent), []string{"2 transactions belong to Lisbon, $3 in all."}},
 		"found one": {transactions.Answer{Case: transactions.FoundSpent, Count: 1, Spent: total(300)}, nil, []string{"1 transaction matches.", "You spent $3 on it."}},
 		"found":     {transactions.Answer{Case: transactions.FoundBoth, Count: 4, Spent: total(300), In: total(100)}, nil, []string{"4 transactions match.", "$3 went out and $1 came in."}},
-		"no rate":   {transactions.Answer{Case: transactions.OnlySpent, Spent: total(5000), Also: transactions.AlsoNoRate, Missing: []string{"CHF", "SEK"}}, nil, []string{"That leaves out amounts in CHF, SEK, which have no exchange rate."}},
+		"no rate":   {transactions.Answer{Case: transactions.OnlySpent, Spent: total(5000), Also: transactions.AlsoNoRate, Missing: []string{"CHF", "SEK"}}, nil, []string{"That leaves out amounts in CHF and SEK, which have no exchange rate."}},
 		"later":     {transactions.Answer{Case: transactions.OnlySpent, Spent: total(5000), Also: transactions.AlsoLater, AlsoCount: 2}, nil, []string{"2 more are dated later and not counted yet."}},
 		"left out":  {transactions.Answer{Case: transactions.OnlySpent, Spent: total(5000), Also: transactions.AlsoLeftOut, AlsoCount: 1}, nil, []string{"1 more is listed but left out of your reports."}},
 	} {
@@ -238,7 +240,7 @@ func TestAddresses(t *testing.T) {
 	for address, says := range map[string][]string{
 		"/transactions?month=2026-11":                                {"In November, you spent $184,250."},
 		"/transactions?month=2026-10":                                {"Nothing in October"},
-		"/transactions?month=2027-01":                                {"Nothing is booked in January 2027 yet"},
+		"/transactions?month=2027-01":                                {"Nothing in January 2027 yet"},
 		"/transactions?months=all&category=home":                     {"3 transactions match.", "Lakeside Title and Escrow Company"},
 		"/transactions?from=2026-12-01&to=2026-12-05":                {"to", "Northgate Property Management"},
 		"/transactions?from=2022-01-12&to=2026-12-04":                {"Jan 12, 2022", "Dec 4, 2026"},
@@ -248,7 +250,7 @@ func TestAddresses(t *testing.T) {
 		"/transactions?q=nobody&category=home":                       {"Nothing found for “nobody” in December with these filters", "Clear filters"},
 		"/transactions?category=travel&month=2026-11":                {"No transaction in November fits these filters", "Show all dates", "Clear filters"},
 		"/transactions?category=travel&account=savings&months=all":   {"No transaction fits these filters", "Clear filters"},
-		"/transactions?q=lakeside":                                   {"Search all dates (1)"},
+		"/transactions?q=lakeside":                                   {"Search all dates (1 more)"},
 		"/transactions?by=category":                                  {"Eating out", "−$11.50"},
 		"/transactions?by=amount":                                    {"Most spent first", "Sunday"},
 		"/transactions?view=calendar":                                {"Choose a day to see what is on it"},
@@ -308,7 +310,7 @@ func TestCalendarSaysWhatADayCameTo(t *testing.T) {
 	s.WaitFor("the day", func() bool {
 		return slices.ContainsFunc(s.QueryAll("[aria-label]"), func(el *testkit.TestEl) bool {
 			name, _ := el.Attr("aria-label")
-			return strings.Contains(name, "December 22, 2 transactions, −$73.85 in all")
+			return strings.Contains(webuitest.PlainText(name), "December 22, 2 transactions, −$73.85 in all")
 		})
 	})
 	s.WaitFor("its list with the sum", has(s, "Corner Market", "−$73.85"))
@@ -404,7 +406,7 @@ func TestPartWithoutACategory(t *testing.T) {
 	s.WaitFor("the record", has(s, "A part of it needs a category.", "Choose category"))
 	s = open(t, f, "/transactions?review=waiting")
 	s.WaitFor("the review", has(s, "A part of it needs a category", "Choose category"))
-	s.Press("button", "Choose category")
+	s.Press("button", "Choose category: Harbor Warehouse Club")
 	s.WaitFor("the parts", has(s, "$184.60 in all at Harbor Warehouse Club."))
 }
 
@@ -425,7 +427,7 @@ func TestPartsThatDoNotAddUp(t *testing.T) {
 	f.record = func(d *transactions.Details) { d.Excess = &short }
 	s := open(t, f, "/transactions")
 	s.WaitFor("the row", has(s, "Its parts are $50.00 short"))
-	s.Press("button", "File the rest")
+	s.Press("button", "File the rest: Harbor Warehouse Club")
 	s.WaitFor("the parts", has(s, "$184.60 in all at Harbor Warehouse Club."))
 	s = open(t, f, "/transactions?open=warehouse")
 	s.WaitFor("the record", has(s, "Its parts are $50.00 more than the payment.", "Correct the parts"))
@@ -519,4 +521,56 @@ func TestOnAPhone(t *testing.T) {
 	s.User.Click(s.QueryAll("header button[aria-haspopup=menu]")[0])
 	s.Press("menuitemradio", "By shop")
 	s.WaitFor("the shops", has(s, "$11.50"))
+}
+
+// R7B-6-9: transaction filing buttons give each row a distinct accessible name naming its payee.
+func TestFilingActionsHaveDistinctAccessibleNames(t *testing.T) {
+	f := examples()
+	f.page = func(p *transactions.Page) {
+		for i := range p.Groups {
+			for _, r := range p.Groups[i].Rows {
+				if r.ID == "corner" {
+					second := r
+					second.ID = "cafe"
+					second.Payee = "Blue Bottle Coffee"
+					p.Groups[i].Rows = append(p.Groups[i].Rows, second)
+					return
+				}
+			}
+		}
+	}
+	s := open(t, f, "/transactions")
+	s.WaitFor("both suggested rows", has(s, "Corner Market", "Blue Bottle Coffee"))
+	seen := map[string]bool{}
+	for _, el := range s.QueryAll("button") {
+		if strings.TrimSpace(el.Text()) == "Use Groceries" {
+			label, _ := el.Attr("aria-label")
+			if label == "" {
+				t.Errorf("Use Groceries button missing distinct aria-label")
+			}
+			seen[label] = true
+		}
+	}
+	for _, want := range []string{"Use Groceries: Corner Market", "Use Groceries: Blue Bottle Coffee"} {
+		if !seen[want] {
+			t.Errorf("missing accessible name %q among %v", want, seen)
+		}
+	}
+}
+
+type failingPageAPI struct {
+	transactions.API
+	err error
+}
+
+func (f failingPageAPI) Page(context.Context, transactions.View) (transactions.Page, error) {
+	return transactions.Page{}, f.err
+}
+
+func TestLoadFailureDoesNotSayZeroTransactionsMatch(t *testing.T) {
+	s := open(t, failingPageAPI{API: page.Example(), err: errors.New("boom")}, "/transactions")
+	s.WaitFor("error alert", has(s, "Try again"))
+	if strings.Contains(s.Text(), "0 transactions match") {
+		t.Fatalf("initial load failure must not claim 0 transactions match, got: %s", s.Text())
+	}
 }

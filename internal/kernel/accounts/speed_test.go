@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -121,7 +120,7 @@ func TestHundredAccountsFiftyThousandTransactions(t *testing.T) {
 	}
 
 	// Opening one account returns the exact matching balance and history without re-reading storage.
-	detail, err := api.Details(t.Context(), "acct-00", 90)
+	detail, err := api.Details(t.Context(), "acct-00", 3)
 	if err != nil {
 		t.Fatalf("Details(acct-00): %v", err)
 	}
@@ -131,5 +130,4 @@ func TestHundredAccountsFiftyThousandTransactions(t *testing.T) {
 	if reads := store.txnLists.Load(); reads != 1 {
 		t.Fatalf("Details re-read transactions table: total %d, want 1", reads)
 	}
-	_ = time.Second
 }

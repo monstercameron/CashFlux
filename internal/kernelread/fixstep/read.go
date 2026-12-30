@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/healthscore"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/payoff"
@@ -52,9 +53,26 @@ type household struct {
 	whole time.Time
 }
 
+// Shared holds records a caller has already loaded so ReadFrom does not re-read or recompute them.
+// When HasLists is true, Accounts, Transactions, and Goals are used as given instead of listing
+// those tables again. Typical, when non-nil and compatible with the active accounts, avoids
+// recomputing the 3-month cashflow average.
+type Shared struct {
+	HasLists     bool
+	Accounts     []domain.Account
+	Transactions []domain.Transaction
+	Goals        []domain.Goal
+	Typical      *cashflow.TypicalMonth
+}
+
 // Read judges the plan of the household. now is the kernel's clock.
 func Read(r kernel.Reader, now time.Time) (Book, error) {
-	h, err := read(r, now)
+	return ReadFrom(r, now, Shared{})
+}
+
+// ReadFrom judges the plan of the household, reusing any lists and summaries supplied in shared.
+func ReadFrom(r kernel.Reader, now time.Time, shared Shared) (Book, error) {
+	h, err := readFrom(r, now, shared)
 	if err != nil {
 		return Book{}, err
 	}
@@ -83,7 +101,7 @@ func (b Book) ToDo() (step Step, ok bool) {
 	return Step{}, false
 }
 
-func read(r kernel.Reader, now time.Time) (*household, error) {
+func readFrom(r kernel.Reader, now time.Time, shared Shared) (*household, error) {
 	settings, err := kernel.Settings(r)
 	if err != nil {
 		return nil, err
@@ -92,9 +110,11 @@ func read(r kernel.Reader, now time.Time) (*household, error) {
 		now: now, today: dateutil.DayStart(now), rates: kernelread.Rates(settings),
 		windows: kernelread.FreshnessWindows(settings), empty: true, answers: map[StepKind]reply{},
 	}
-	accounts, err := kernel.List(r, kernel.Accounts)
-	if err != nil {
-		return nil, err
+	accounts := shared.Accounts
+	if !shared.HasLists {
+		if accounts, err = kernel.List(r, kernel.Accounts); err != nil {
+			return nil, err
+		}
 	}
 	for _, account := range accounts {
 		h.empty = h.empty && account.Archived
@@ -105,19 +125,23 @@ func read(r kernel.Reader, now time.Time) (*household, error) {
 	if h.empty {
 		return h, nil
 	}
-	view, err := kernelread.Budgets(r, now)
-	if err != nil {
-		return nil, err
+	transactions := shared.Transactions
+	if !shared.HasLists {
+		if transactions, err = kernel.List(r, kernel.Transactions); err != nil {
+			return nil, err
+		}
 	}
-	if err := h.readBalances(r, view.Transactions); err != nil {
+	if err := h.readBalances(r, transactions); err != nil {
 		return nil, err
 	}
 	if err := h.readChoices(r); err != nil {
 		return nil, err
 	}
-	goals, err := kernel.List(r, kernel.Goals)
-	if err != nil {
-		return nil, err
+	goals := shared.Goals
+	if !shared.HasLists {
+		if goals, err = goalbook.All(r, h.today); err != nil {
+			return nil, err
+		}
 	}
 	for _, goal := range goals {
 		if !goal.Archived && goal.EssentialBasisMinor > 0 {
@@ -125,7 +149,7 @@ func read(r kernel.Reader, now time.Time) (*household, error) {
 			break
 		}
 	}
-	return h, h.readMonth(accounts, view)
+	return h, h.readMonth(r, accounts, transactions, shared.Typical)
 }
 
 func (h *household) readBalances(r kernel.Reader, transactions []domain.Transaction) error {
@@ -177,26 +201,49 @@ func (h *household) readChoices(r kernel.Reader) error {
 }
 
 // readMonth works out the average month, by the rules of Health.
-func (h *household) readMonth(accounts []domain.Account, view budgeting.ViewInput) error {
-	measures := healthscore.MeasureKept(healthscore.Records{Accounts: accounts, View: view}, h.today, false)
+func (h *household) readMonth(r kernel.Reader, accounts []domain.Account, transactions []domain.Transaction, precomputed *cashflow.TypicalMonth) error {
+	var measures healthscore.Measures
+	canReuse := precomputed != nil && !slices.ContainsFunc(accounts, func(a domain.Account) bool {
+		return a.Archived && accountkind.OfType(a.Type) == accountkind.Loans
+	})
+	if canReuse {
+		measures = healthscore.MeasureKeptFromTypical(*precomputed, h.rates, h.today)
+	} else {
+		links, err := kernel.List(r, kernel.TxnLinks)
+		if err != nil {
+			return err
+		}
+		netted := budgeting.NewNettedLedgerAsOf(transactions, h.today, links)
+		view := budgeting.ViewInput{
+			Rates:        h.rates,
+			Base:         h.rates.Base,
+			Transactions: transactions,
+			Ledger:       &netted,
+			Given:        kernelread.GivenLater(r, h.today),
+		}
+		measures = healthscore.MeasureKept(healthscore.Records{Accounts: accounts, View: view}, h.today, false)
+	}
 	if measures.Kept.Err != nil {
 		return measures.Kept.Err
 	}
 	h.usual, h.kept, h.left = measures.Typical, measures.Kept, measures.Left
-	first, ok := cashflow.FirstWholeMonth(view.Transactions)
-	if !ok {
-		if first = dateutil.MonthStart(h.today); h.today.After(first) {
-			first = dateutil.AddMonths(first, 1)
+	if !h.usual.Known() {
+		first, ok := cashflow.FirstWholeMonth(transactions)
+		if !ok {
+			if first = dateutil.MonthStart(h.today); h.today.After(first) {
+				first = dateutil.AddMonths(first, 1)
+			}
 		}
+		h.whole = dateutil.AddMonths(first, 1)
+		return nil
 	}
-	h.whole = dateutil.AddMonths(first, 1)
-	if !h.usual.Known() || len(h.usual.Missing) == 0 {
+	if len(h.usual.Missing) == 0 {
 		return nil
 	}
 	from, to := h.usual.Flows[0].From, dateutil.MonthStart(h.today)
-	for _, txn := range view.Transactions {
-		code := txn.Amount.Currency
-		if txn.Amount.IsNegative() && dateutil.InRange(txn.Date, from, to) && slices.Contains(h.usual.Missing, code) && !slices.Contains(h.unpriced, code) {
+	for i := range transactions {
+		code := transactions[i].Amount.Currency
+		if transactions[i].Amount.IsNegative() && dateutil.InRange(transactions[i].Date, from, to) && slices.Contains(h.usual.Missing, code) && !slices.Contains(h.unpriced, code) {
 			h.unpriced = append(h.unpriced, code)
 		}
 	}

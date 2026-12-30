@@ -49,13 +49,13 @@ func (l *linePicture) dayLabels(t *rx.Track, today string) []dayLabel {
 	if l.stepped() {
 		var out []dayLabel
 		if past := l.before(t); len(past) > 0 {
-			out = append(out, dayLabel{day: past[0].Day, text: DateText(past[0].Day, DayShort), at: place(past[0].Day, -len(past)), rank: 0.75})
+			out = append(out, dayLabel{day: past[0].Day, text: DateWords(past[0].Day, DayShort), at: place(past[0].Day, -len(past)), rank: 0.75})
 		}
-		out = append(out, dayLabel{day: line[0].Day, text: dayText(line[0].Day, l.Today, today), at: place(line[0].Day, 0), rank: math.Inf(1)})
+		out = append(out, dayLabel{day: line[0].Day, text: dayText(line[0].Day, todayOf(l.Today, t), today), at: place(line[0].Day, 0), rank: math.Inf(1)})
 		falls := l.fallsOf(t)
 		for i, p := range line[1:] {
 			id := dayID(p.Day)
-			d := dayLabel{day: p.Day, text: DateText(p.Day, DayShort), at: place(p.Day, i+1)}
+			d := dayLabel{day: p.Day, text: DateWords(p.Day, DayShort), at: place(p.Day, i+1)}
 			for _, f := range falls {
 				if f.day == id {
 					d.rank = max(d.rank, f.big)
@@ -71,11 +71,19 @@ func (l *linePicture) dayLabels(t *rx.Track, today string) []dayLabel {
 	return calendar(line[0].Day, line[len(line)-1].Day, func(day time.Time) float64 { return place(day, 0) })
 }
 
+// todayOf is the day of a picture, and zero for one without.
+func todayOf(today rx.Getter[time.Time], t *rx.Track) time.Time {
+	if today == nil {
+		return time.Time{}
+	}
+	return today(t)
+}
+
 func dayText(day, today time.Time, word string) string {
 	if !today.IsZero() && sameDay(day, today) {
 		return word
 	}
-	return DateText(day, DayShort)
+	return DateWords(day, DayShort)
 }
 
 // calendar returns the starts of years, months or weeks between two days, whichever makes at most
@@ -84,7 +92,7 @@ func calendar(first, last time.Time, place func(time.Time) float64) []dayLabel {
 	var out []dayLabel
 	add := func(day time.Time, format string) {
 		if !day.Before(first) && !day.After(last) {
-			out = append(out, dayLabel{day: day, text: DateText(day, format), at: place(day)})
+			out = append(out, dayLabel{day: day, text: DateWords(day, format), at: place(day)})
 		}
 	}
 	months := (last.Year()-first.Year())*12 + int(last.Month()) - int(first.Month())
@@ -122,9 +130,9 @@ func monthsOf(first, last time.Time, months, by int, place func(time.Time) float
 		if day.Before(first) || day.After(last) {
 			continue
 		}
-		text := DateText(day, MonthShort)
+		text := DateWords(day, MonthShort)
 		if day.Year() != said {
-			text, said = DateText(day, MonthAndYear), day.Year()
+			text, said = DateWords(day, MonthAndYear), day.Year()
 		}
 		out = append(out, dayLabel{day: day, text: text, at: place(day)})
 	}

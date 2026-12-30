@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -75,7 +76,7 @@ func unclaimed(r kernel.Reader, account domain.Account, today time.Time, rates c
 	if err != nil {
 		return money.Money{}, err
 	}
-	all, err := kernel.List(r, kernel.Goals)
+	all, err := goalbook.All(r, today)
 	if err != nil {
 		return money.Money{}, err
 	}
@@ -114,7 +115,7 @@ func fits(account domain.Account, amount, most money.Money) error {
 }
 
 // reached reports whether a goal about money has its target. It has not when that is unknown.
-func reached(goal domain.Goal, rates currency.Rates) bool {
-	coverage, err := goals.EvaluateCoverage(goal, rates)
-	return err == nil && coverage.Complete
+func reached(goal domain.Goal, rates currency.Rates, today time.Time) bool {
+	attained, err := goals.Attain(goal, goals.TaskSummary{}, rates, today)
+	return err == nil && attained.Reached
 }

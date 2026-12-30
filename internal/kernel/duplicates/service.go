@@ -32,7 +32,7 @@ func (s service) KeepApart(ctx context.Context, group []Entry) (kernel.Receipt, 
 		}
 		ids := entryIDs(copies.Entries)
 		for i, id := range ids {
-			if err := keepApart(tx, id, append(append([]string{}, ids[:i]...), ids[i+1:]...)); err != nil {
+			if err := kernelread.KeepApart(tx, id, append(append([]string{}, ids[:i]...), ids[i+1:]...)); err != nil {
 				return err
 			}
 		}
@@ -98,7 +98,7 @@ func (m Merge) check(ticked []dedupe.Entry) error {
 
 // groupOf returns the group a transaction is in.
 func groupOf(r kernel.Reader, transactionID string) (dedupe.Copies, error) {
-	all, err := kernelread.Copies(r)
+	all, err := kernelread.KeptCopies(r)
 	if err != nil {
 		return dedupe.Copies{}, err
 	}
@@ -146,12 +146,21 @@ func asRead(r kernel.Reader, group []Entry) (dedupe.Copies, error) {
 }
 
 // stampOf covers both sides of a transfer.
-func stampOf(r kernel.Reader, e dedupe.Entry) (kernel.Stamp, error) {
-	stamp, err := kernel.StampOf(r, kernel.Transactions, e.From.ID)
+func stampOf(r kernel.Reader, e dedupe.Entry) (kernel.Stamp, error) { return (&books{r: r}).stampOf(e) }
+
+// stampOf is the same with the stamps that were read already.
+func (b *books) stampOf(e dedupe.Entry) (kernel.Stamp, error) {
+	one := func(id string) (kernel.Stamp, error) {
+		if stamp, ok := b.stamps[id]; ok {
+			return stamp, nil
+		}
+		return kernel.StampOf(b.r, kernel.Transactions, id)
+	}
+	stamp, err := one(e.From.ID)
 	if err != nil || e.To == nil {
 		return stamp, err
 	}
-	other, err := kernel.StampOf(r, kernel.Transactions, e.To.ID)
+	other, err := one(e.To.ID)
 	return stamp + "+" + other, err
 }
 

@@ -6,12 +6,12 @@ import (
 	"context"
 	"sync"
 
+	"github.com/monstercameron/GoWebFrameWerks/a11y"
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
-	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -64,6 +64,7 @@ type person struct {
 	open        *rx.Signal[bool]
 	confirmLock *rx.Signal[bool]
 	command     *design.Command
+	back        wayBack
 }
 
 func newPerson(ctx context.Context, area household.API, prefs settings.API, gate settings.Gate) *person {
@@ -147,13 +148,15 @@ func find(using household.Using, id string) household.User {
 	return household.User{}
 }
 
-// button stands in the bar. On a phone it is a symbol.
-func (p *person) button(ctx context.Context) h.Node {
+// button stands in the bar. Where the bar has no room beside "All pages" or on a phone, it is a symbol.
+func (p *person) button(ctx context.Context, room rx.Getter[bool]) h.Node {
 	shown := func(t *rx.Track) bool {
 		using, _ := p.data.Get(t)
 		return len(using.People) > 1 || p.hasLock(t)
 	}
+	language := design.Tongue(ctx)
 	name := kit.Fn(func(t *rx.Track) string {
+		language(t)
 		if now := p.now(t); now.ID != "" {
 			return now.Name
 		}
@@ -163,8 +166,9 @@ func (p *person) button(ctx context.Context) h.Node {
 		return i18n.T(ctx, "web.person.title")
 	})
 	says := kit.Fn(func(t *rx.Track) string {
+		language(t)
 		if now := p.now(t); now.ID != "" {
-			return i18n.T(ctx, "web.person.now", i18n.Str("name", now.Name))
+			return i18n.T(ctx, "web.person.now", design.Named("name", now.Name))
 		}
 		if using, _ := p.data.Get(t); len(using.People) <= 1 && p.hasLock(t) {
 			return i18n.T(ctx, "web.person.lock.title")
@@ -172,10 +176,9 @@ func (p *person) button(ctx context.Context) h.Node {
 		return i18n.T(ctx, "web.person.title")
 	})
 	return h.If(shown, func(ctx context.Context) h.Node {
-		phone := observers.MatchMedia(ctx, ds.BelowMD)
-		return h.Key(rx.Getter[bool](phone), func(ctx context.Context, small bool) h.Node {
+		return h.Key(room, func(ctx context.Context, full bool) h.Node {
 			return design.Button(ctx, kit.ButtonOpts{
-				Common: kit.Common{ID: "person", AriaLabel: says}, Label: name, IconOnly: small, Variant: kit.Ghost, Leading: iconPerson.Draw,
+				Common: kit.Common{ID: "person", AriaLabel: says}, Label: name, IconOnly: !full, Variant: kit.Ghost, Leading: iconPerson.Draw,
 				OnClick: func() { p.ask(choosing{open: true}) },
 			})
 		})
@@ -185,13 +188,15 @@ func (p *person) button(ctx context.Context) h.Node {
 // drawer lists the people, and asks for the PIN of the one who was chosen when there is one.
 // It is mounted only once opened so households of one and normal page changes pay no portal or dialog cost.
 func (p *person) drawer(ctx context.Context) h.Node {
+	language := design.Tongue(ctx)
 	return h.If(p.mounted.Get, func(ctx context.Context) h.Node {
 		return h.Fragment(
 			widgets.Drawer(ctx, widgets.DrawerOpts{Edge: widgets.EdgeEnd, NarrowEdge: widgets.EdgeBottom, SurfaceOpts: widgets.SurfaceOpts{
 				Common: kit.Common{ID: "people"}, Open: p.open, Dismissible: true, CloseOnOutside: true,
 				Title: kit.Fn(func(t *rx.Track) string {
+					language(t)
 					if asked := p.shown.Get(t).asked; asked != "" {
-						return i18n.T(ctx, "web.person.pin.title", i18n.Str("name", find(p.data.Peek(), asked).Name))
+						return i18n.T(ctx, "web.person.pin.title", design.Named("name", find(p.data.Peek(), asked).Name))
 					}
 					if using, _ := p.data.Get(t); len(using.People) <= 1 && p.hasLock(t) {
 						return i18n.T(ctx, "web.person.lock.title")
@@ -203,7 +208,7 @@ func (p *person) drawer(ctx context.Context) h.Node {
 						if what.asked != "" {
 							return h.Div(design.StartInForm(ctx), p.pin(ctx, find(p.data.Peek(), what.asked)))
 						}
-						return p.people(ctx)
+						return h.Div(p.back.leads(ctx, "[data-person] button"), p.people(ctx))
 					})
 				},
 			}}),
@@ -289,6 +294,12 @@ func (p *person) personRow(ctx context.Context, entry rx.Read[personRowData]) h.
 	}
 	active := func(t *rx.Track) bool { return entry.Get(t).active }
 	name := func(t *rx.Track) string { return entry.Get(t).user.Name }
+	language := design.Tongue(ctx)
+	// The row stays when the person is renamed, so what it is called has to follow the name.
+	use := kit.Fn(func(t *rx.Track) string {
+		language(t)
+		return i18n.T(ctx, "web.person.use.of", design.Named("name", name(t)))
+	})
 	return h.Li(personRowStyle.Sheet(), h.Data("person", entry.Peek().user.ID), h.BindAttr("data-first", first),
 		h.Span(personNameStyle.Sheet(), h.Text(name)),
 		h.Div(personEndStyle.Sheet(), h.IfElse(active,
@@ -297,7 +308,7 @@ func (p *person) personRow(ctx context.Context, entry rx.Read[personRowData]) h.
 			},
 			func(ctx context.Context) h.Node {
 				return design.Button(ctx, kit.ButtonOpts{
-					Common:  kit.Common{Size: kit.SizeSm, AriaLabel: kit.Msg("web.person.use.of", i18n.Str("name", entry.Peek().user.Name))},
+					Common:  kit.Common{ID: a11y.UseID(ctx, "person"), Size: kit.SizeSm, AriaLabel: use},
 					Label:   kit.Msg("web.person.use"),
 					Variant: kit.Outline,
 					Busy:    p.command.IsBusy,
@@ -357,7 +368,7 @@ func (p *person) choose(user household.User) {
 		Do: func(ctx context.Context) (kernel.Receipt, error) {
 			return kernel.Receipt{}, p.area.Use(ctx, user.ID, "")
 		},
-		Done: kit.Msg("web.person.now", i18n.Str("name", user.Name)), Final: true,
+		Done: kit.Msg("web.person.now", design.Named("name", user.Name)), Final: true,
 		Then: func(kernel.Receipt) { p.close() },
 	})
 }
@@ -374,7 +385,7 @@ func (p *person) pin(ctx context.Context, user household.User) h.Node {
 		Save: func(ctx context.Context, pin string) (kernel.Receipt, error) {
 			return kernel.Receipt{}, p.area.Use(ctx, user.ID, pin)
 		},
-		SaveLabel: kit.Msg("web.person.use"), Saved: kit.Msg("web.person.now", i18n.Str("name", user.Name)), Final: true,
-		Close: p.close, GiveUp: func() { p.ask(choosing{open: true}) }, GiveUpLabel: kit.Msg("web.person.back"),
+		SaveLabel: kit.Msg("web.person.use"), Saved: kit.Msg("web.person.now", design.Named("name", user.Name)), Final: true,
+		Close: p.close, GiveUp: func() { p.back.asked.Store(true); p.ask(choosing{open: true}) }, GiveUpLabel: kit.Msg("web.person.back"),
 	})
 }

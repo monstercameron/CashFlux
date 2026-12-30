@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 func TestWhatThisCounts(t *testing.T) {
@@ -31,7 +32,7 @@ func TestFollowingAReasonDown(t *testing.T) {
 	s := open(t, app, api, "/networth?months=1")
 	s.WaitFor("the first figure, two steps and the last figure", func() bool { return len(s.QueryAll(`[data-showpiece="changes"] li`)) == 4 })
 	s.User.Click(s.QueryAll(`[data-showpiece="changes"] li button`)[0])
-	sees(t, s, "$890 more came in than went out. This is about the time since Mar 1.")
+	sees(t, s, "$890 more came into your cash and assets than left them. What you bought with a card is new debt. This is about the time since Mar 1.")
 	linksTo(t, s, "Transactions", "/transactions?from=2026-03-01&to=2026-03-18")
 	s.Press("link", "Checking")
 	sees(t, s, "It holds $1,590, $890 more than on Mar 1.", "On Mar 1", "$700.00", "+$890.00", "$1,590.00", "Its transactions")
@@ -110,7 +111,7 @@ func TestAStretchOfTheTimeShown(t *testing.T) {
 	app, api := household(t)
 	s := open(t, app, api, "/networth?months=1&from=2026-03-03&to=2026-03-10")
 	sees(t, s, "What changed from Mar 3 to Mar 10", "$4,690.00", "+$100.00", "$4,790.00", "Your net worth is $4,790, $990 more than on Mar 1.")
-	if has(s, "Money you kept")() {
+	if has(s, "Cash and assets up")() {
 		t.Error("the steps are about more than the stretch")
 	}
 	s.Press("link", "Car loan")
@@ -118,9 +119,55 @@ func TestAStretchOfTheTimeShown(t *testing.T) {
 	linksTo(t, s, "Transactions", "/transactions?account=loan&from=2026-03-03&to=2026-03-09")
 	s.Press("button", "Close")
 	s.Press("button", "Show all of it")
-	sees(t, s, "The biggest reason: you kept $890 of what came in")
+	sees(t, s, "The biggest reason: $890 more came into your cash and assets than left them")
 
 	for _, days := range []string{"from=2026-03-10&to=2026-03-03", "from=1999-01-01&to=2026-03-03", "from=soon&to=later"} {
-		sees(t, open(t, app, api, "/networth?months=1&"+days), "The biggest reason: you kept $890 of what came in")
+		sees(t, open(t, app, api, "/networth?months=1&"+days), "The biggest reason: $890 more came into your cash and assets than left them")
 	}
+}
+
+func TestDebtInFavorAndCrossing(t *testing.T) {
+	app, api := household(t)
+	debt := func(id, name string, kind domain.AccountType, opening money.Money) domain.Account {
+		a := owed(id, name, kind, opening)
+		a.LiabilitySign = domain.LiabilityNegativeOwed
+		return a
+	}
+	unrated := debt("chfcard", "Swiss card", domain.TypeCreditCard, usd(0))
+	unrated.Currency, unrated.OpeningBalance = "CHF", money.New(4000, "CHF")
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts,
+		debt("favor-up", "Up card", domain.TypeCreditCard, usd(10000)),
+		debt("favor-down", "Down card", domain.TypeCreditCard, usd(15000)),
+		debt("favor-same", "Same card", domain.TypeCreditCard, usd(10000)),
+		debt("to-favor", "Refund card", domain.TypeCreditCard, usd(-8000)),
+		debt("to-owed", "Charge card", domain.TypeCreditCard, usd(4000)),
+		debt("util", "Power bill", domain.TypeUtilities, usd(2500)),
+		debt("zero", "Zero card", domain.TypeCreditCard, usd(0)),
+		unrated,
+	)
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		entry("up-pay", "favor-up", on(3, 5), usd(5000)),
+		entry("down-buy", "favor-down", on(3, 5), usd(-5000)),
+		entry("refund", "to-favor", on(3, 5), usd(12000)),
+		entry("charge", "to-owed", on(3, 5), usd(-12000)),
+	)
+	for address, want := range map[string]string{
+		"favor-up":   "You have $150 in your favor, $50 more than on Mar 1.",
+		"favor-down": "You have $100 in your favor, $50 less than on Mar 1.",
+		"favor-same": "You have $100 in your favor, the same as on Mar 1.",
+		"to-favor":   "You have $40 in your favor. On Mar 1 you owed $80.",
+		"to-owed":    "You owe $80. On Mar 1 you had $40 in your favor.",
+		"util":       "You have $25 in your favor, the same as on Mar 1.",
+		"chfcard":    "You have CHF 40 in your favor.",
+		"zero":       "You owe $0, the same as on Mar 1.",
+	} {
+		t.Run(address, func(t *testing.T) {
+			s := open(t, app, api, "/networth?months=1&open="+address)
+			sees(t, s, want)
+		})
+	}
+	t.Run("stretch now", func(t *testing.T) {
+		s := open(t, app, api, "/networth?months=1&from=2026-03-03&to=2026-03-10&open=favor-up")
+		sees(t, s, "You have $150 in your favor.")
+	})
 }

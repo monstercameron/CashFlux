@@ -10,7 +10,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-func TestRecurringLiabilityDestinationRequiresUniquePaymentMatch(t *testing.T) {
+func TestDebtPaidByRequiresUniquePaymentMatch(t *testing.T) {
 	accounts := []domain.Account{
 		{ID: "checking", Name: "Joint Checking", Class: domain.ClassAsset, Currency: "USD"},
 		{ID: "priya-car", Name: "Priya's Car Loan", Class: domain.ClassLiability, Currency: "USD", MinPayment: money.New(48000, "USD")},
@@ -28,7 +28,7 @@ func TestRecurringLiabilityDestinationRequiresUniquePaymentMatch(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, ok := RecurringLiabilityDestination(tc.rule, accounts)
+			got, ok := DebtPaidBy(tc.rule, accounts)
 			if tc.want == "" {
 				if ok {
 					t.Fatalf("unexpected destination %q", got.ID)
@@ -41,7 +41,7 @@ func TestRecurringLiabilityDestinationRequiresUniquePaymentMatch(t *testing.T) {
 		})
 	}
 	ambiguous := append(accounts, domain.Account{ID: "another-car", Name: "Another Car Loan", Class: domain.ClassLiability, Currency: "USD", MinPayment: money.New(48000, "USD")})
-	if got, ok := RecurringLiabilityDestination(domain.Recurring{ID: "x", Label: "Car payment", Amount: money.New(-48000, "USD")}, ambiguous); ok {
+	if got, ok := DebtPaidBy(domain.Recurring{ID: "x", Label: "Car payment", Amount: money.New(-48000, "USD")}, ambiguous); ok {
 		t.Fatalf("ambiguous generic label resolved to %q", got.ID)
 	}
 }
@@ -66,10 +66,10 @@ func TestFindRecurringPaymentSuggestionsFlagsSampleExpenseWithoutRewriting(t *te
 	}
 }
 
-func TestRecurringLiabilityDestinationSkipsSourceAccount(t *testing.T) {
+func TestDebtPaidBySkipsSourceAccount(t *testing.T) {
 	card := domain.Account{ID: "card", Name: "Priya Credit Card", Class: domain.ClassLiability, Currency: "USD", MinPayment: money.New(48000, "USD")}
 	rule := domain.Recurring{ID: "card-payment", Label: "Priya card payment", AccountID: "card", Amount: money.New(-48000, "USD")}
-	if got, ok := RecurringLiabilityDestination(rule, []domain.Account{card}); ok {
+	if got, ok := DebtPaidBy(rule, []domain.Account{card}); ok {
 		t.Fatalf("source account was selected as its own destination: %+v", got)
 	}
 }

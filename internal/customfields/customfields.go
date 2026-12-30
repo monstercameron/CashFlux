@@ -9,6 +9,7 @@ package customfields
 import (
 	"cmp"
 	"math"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -40,6 +41,18 @@ type Def struct {
 	// Order is the field's place among those of its kind of record. Fields from before have none and
 	// come first, by id.
 	Order int `json:"order,omitempty"`
+}
+
+// Of returns the fields for one kind of record as copies, which the caller may change.
+func Of(defs []Def, entityType string) []Def {
+	out := []Def{}
+	for _, d := range defs {
+		if d.EntityType == entityType {
+			d.Options = slices.Clone(d.Options)
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 // Sorted returns the fields in the order forms show them, without changing defs.
@@ -166,6 +179,29 @@ func Validate(defs []Def, values map[string]any) []string {
 	return issues
 }
 
+// ValidateChanged validates values against defs like Validate, except that a non-empty value
+// unchanged from prior is accepted so a record carrying a removed choice or an older field type
+// can still be edited elsewhere. A required field that is missing or nil is still reported.
+func ValidateChanged(defs []Def, values, prior map[string]any) []string {
+	var check []Def
+	for _, d := range defs {
+		if unchangedNonEmpty(d.Key, values, prior) {
+			continue
+		}
+		check = append(check, d)
+	}
+	return Validate(check, values)
+}
+
+func unchangedNonEmpty(key string, values, prior map[string]any) bool {
+	if prior == nil {
+		return false
+	}
+	now, okNow := values[key]
+	was, okWas := prior[key]
+	return okNow && okWas && now != nil && now != "" && reflect.DeepEqual(now, was)
+}
+
 // ParseFormValues converts string form state into the typed custom-value map
 // accepted by entities. Empty values stay omitted, unknown form keys are ignored,
 // and all definitions are validated before any map is returned. On error, the
@@ -213,8 +249,10 @@ func ParseFormValues(defs []Def, rawValues map[string]string) (map[string]any, [
 }
 
 func isNumber(v any) bool {
-	switch v.(type) {
-	case float64, float32, int, int64:
+	switch n := v.(type) {
+	case float64: // what is no number, or without end, cannot be saved
+		return !math.IsNaN(n) && !math.IsInf(n, 0)
+	case float32, int, int64:
 		return true
 	default:
 		return false

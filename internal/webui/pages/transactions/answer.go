@@ -6,7 +6,6 @@ import (
 	"context"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -18,6 +17,18 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
+// answerSubject names what the answer is about without its month or year, so turning those keeps the
+// held height while switching to Review, an account or a search drops it.
+func answerSubject(l look) string {
+	words := l.values()
+	words.Del(monthKey)
+	words.Del(yearKey)
+	if words.Get(monthsKey) == thisMonth { // what the arrows write for the current month of a bill
+		words.Del(monthsKey)
+	}
+	return words.Encode()
+}
+
 // opening says what the listed transactions come to, and what needs a decision. Nothing to list has
 // no answer: the empty view speaks for it.
 func (p *ledger) opening(ctx context.Context, s sheet) *design.Opening {
@@ -26,11 +37,19 @@ func (p *ledger) opening(ctx context.Context, s sheet) *design.Opening {
 	}
 	out := &design.Opening{Answer: answer(ctx, s)}
 	if s.About != nil {
-		page := map[transactions.AboutKind]string{transactions.AboutAccount: "/accounts", transactions.AboutBudget: "/budgets", transactions.AboutEvent: "/events"}[s.About.Kind]
+		page := map[transactions.AboutKind]string{
+			transactions.AboutAccount: "/accounts",
+			transactions.AboutBudget:  "/budgets",
+			transactions.AboutBill:    "/recurring",
+			transactions.AboutEvent:   "/events",
+		}[s.About.Kind]
 		out.Links = []widgets.Action{{ID: "about", Label: kit.Msg("web.transactions.about." + string(s.About.Kind)), Href: page + "?open=" + url.QueryEscape(s.About.ID)}}
 	}
 	if id := s.look.view().ImportID; id != "" && s.CanEdit {
 		out.Links = append(out.Links, widgets.Action{ID: "take-back", Label: kit.Msg("web.transactions.takeBack"), Href: "/documents?takeback=" + url.QueryEscape(id)})
+	}
+	if s.Sorted > 0 {
+		out.Links = append(out.Links, widgets.Action{ID: "sorted", Label: kit.Lit(design.Plural(ctx, "web.transactions.byItself", s.Sorted)), OnClick: p.sorted})
 	}
 	for _, concern := range s.Concerns {
 		out.Attention = append(out.Attention, p.attention(ctx, concern, s.CanEdit))
@@ -42,44 +61,85 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 	a := s.Answer
 	spent, in, out := figure("spent", a.Spent, design.Plain), figure("in", a.In, design.Good), figure("out", a.Out, design.Plain)
 	back, moved := figure("back", a.Back, design.Good), figure("moved", a.Moved, design.Plain)
-	count := design.Figure("count", strconv.Itoa(a.Count), design.Plain)
+	count := design.Figure("count", design.CountText(a.Count), design.Plain)
 	name := design.Word("name", "")
 	if s.About != nil {
 		name.Text = s.About.Name
 	}
 	found := design.SayCount("web.transactions.found", a.Count, count)
 	var said []design.Sentence
+	alsoSuffix := ""
 	switch a.Case {
 	case transactions.NothingListed, transactions.Uncounted:
 		if a.Case == transactions.NothingListed {
 			return nil
 		}
-		said = append(said, found)
-	case transactions.SpentAndIn, transactions.OnlySpent, transactions.OnlyIn, transactions.CameBack, transactions.OnlyMoved:
+		said, alsoSuffix = append(said, found), ".of"
+	case transactions.SpentAndIn, transactions.OnlySpent, transactions.OnlyIn, transactions.OnlyInKnown, transactions.CameBack, transactions.CameBackKnown, transactions.OnlyMoved:
 		key, days := span(ctx, a, s.Today)
 		said = append(said, design.Say("web.transactions.answer."+string(a.Case)+key, append(days, spent, in, back, moved)...))
 	case transactions.OneAccount:
 		said = append(said, holding(a, name, in, out))
 	case transactions.OneBudget, transactions.OneEvent:
-		said = append(said, design.SayCount("web.transactions.answer."+string(a.Case), a.Count, count, name, spent))
-	case transactions.Found:
-		said = append(said, found)
-	case "":
-		said = append(said, found)
+		if a.Count <= a.Uncounted {
+			said, alsoSuffix = append(said, found), ".of"
+			break
+		}
+		shown := a.Count - a.Uncounted
+		key := "web.transactions.answer." + string(a.Case)
+		switch {
+		case a.Case == transactions.OneEvent && !a.Back.Amount.IsZero() && len(a.Spent.Missing) > 0:
+			key += ".back-only"
+		case a.Case == transactions.OneEvent && !a.Back.Amount.IsZero():
+			key += ".back"
+		case a.Spent.Amount.IsZero() && len(a.Spent.Missing) > 0:
+			key += ".noRate"
+		}
+		said = append(said, design.SayCount(key, shown, design.Figure("count", design.CountText(shown), design.Plain), name, spent, back))
+		if a.Case == transactions.OneBudget && a.Aside != nil && !a.Aside.IsZero() {
+			said = append(said, design.Say("web.transactions.answer.aside", design.Figure("amount", design.AmountText(*a.Aside), design.Plain)))
+		}
+	case transactions.Found, "":
+		said, alsoSuffix = append(said, found), ".of"
 	default:
 		// Only what was spent on them has a plural, "on it" and "on them".
-		said = append(said, found, design.SayCount("web.transactions."+string(a.Case), a.Count, spent, in, back))
+		said, alsoSuffix = append(said, found, design.SayCount("web.transactions."+string(a.Case), a.Count, spent, in, back)), ".of"
 	}
+	return append(said, alsoSaid(ctx, s, alsoSuffix)...)
+}
+
+func alsoSaid(ctx context.Context, s sheet, alsoSuffix string) []design.Sentence {
+	a := s.Answer
+	suffixFor := func(n int) string {
+		if alsoSuffix == ".of" && a.Count > 0 && n == a.Count {
+			return ".all"
+		}
+		return alsoSuffix
+	}
+	var said []design.Sentence
+	namedLeft, namedLater := 0, 0
 	switch a.Also {
 	case transactions.AlsoNoRate:
-		if slices.ContainsFunc(s.Concerns, func(c transactions.Concern) bool { return c.Kind == transactions.ConcernNoRate }) {
-			break // said below, with what to do about it
+		if !slices.ContainsFunc(s.Concerns, func(c transactions.Concern) bool { return c.Kind == transactions.ConcernNoRate }) {
+			said = append(said, design.Say("web.transactions.also.rate", design.Word("currencies", design.Listed(ctx, a.Missing))))
 		}
-		said = append(said, design.Say("web.transactions.also.rate", design.Word("currencies", strings.Join(a.Missing, ", "))))
 	case transactions.AlsoParts:
 		said = append(said, design.Say("web.transactions.also.parts"))
-	case transactions.AlsoLeftOut, transactions.AlsoLater:
-		said = append(said, design.SayCount("web.transactions.also."+string(a.Also), a.AlsoCount, design.Figure("count", strconv.Itoa(a.AlsoCount), design.Plain)))
+	case transactions.AlsoLeftOut:
+		said = append(said, design.SayCount("web.transactions.also.left"+suffixFor(a.AlsoCount), a.AlsoCount, design.Figure("count", design.CountText(a.AlsoCount), design.Plain)))
+		namedLeft = a.AlsoCount
+	case transactions.AlsoLater:
+		said = append(said, design.SayCount("web.transactions.also.later"+suffixFor(a.AlsoCount), a.AlsoCount, design.Figure("count", design.CountText(a.AlsoCount), design.Plain)))
+		namedLater = a.AlsoCount
+	}
+	if restLeft := a.LeftOut - namedLeft; a.Case != transactions.OneAccount && restLeft > 0 {
+		said = append(said, design.SayCount("web.transactions.also.left"+suffixFor(restLeft), restLeft, design.Figure("count", design.CountText(restLeft), design.Plain)))
+	}
+	if restLater := a.Later - namedLater; restLater > 0 {
+		said = append(said, design.SayCount("web.transactions.also.later"+suffixFor(restLater), restLater, design.Figure("count", design.CountText(restLater), design.Plain)))
+	}
+	if rest := a.Uncounted - max(namedLeft, a.LeftOut) - max(namedLater, a.Later); a.Case != transactions.OneAccount && rest > 0 {
+		said = append(said, design.SayCount("web.transactions.also.uncounted"+suffixFor(rest), rest, design.Figure("count", design.CountText(rest), design.Plain)))
 	}
 	return said
 }
@@ -93,8 +153,15 @@ func holding(a transactions.Answer, name, in, out design.Part) design.Sentence {
 		return design.Say("web.transactions.answer.flow", name, in, out)
 	}
 	key := "web.transactions.answer.holds"
-	if a.Owed {
+	switch {
+	case a.Owed:
 		key = "web.transactions.answer.owes"
+	case a.Favor:
+		key = "web.transactions.answer.favor"
+	case a.Overdrawn:
+		key = "web.transactions.answer.overdrawn"
+	case a.Worth:
+		key = "web.transactions.answer.worth"
 	}
 	return design.Say(key, name, design.Figure("balance", design.AmountText(*a.Balance), design.Plain), in, out)
 }
@@ -112,7 +179,7 @@ func span(ctx context.Context, a transactions.Answer, today time.Time) (string, 
 		from, until := ends(ctx, design.Day, a.From, to, today)
 		last := design.Word("to", until)
 		if a.From.Equal(to) {
-			return ".day", []design.Part{design.Word("day", capital(onDay(ctx, to, today)))}
+			return ".day", []design.Part{design.Word("day", capital(design.OnDay(ctx, to, today)))}
 		}
 		if a.From.IsZero() {
 			return ".until", []design.Part{last}
@@ -129,8 +196,8 @@ func ends(ctx context.Context, write func(ctx context.Context, day, today time.T
 	name := func(day time.Time) string {
 		text := write(ctx, day, today)
 		// The year goes to what ends with the short form, with or without an article before it.
-		if short := design.DateText(day, design.DayShort); apart && strings.HasSuffix(text, short) {
-			return strings.TrimSuffix(text, short) + design.DateText(day, design.DayFull)
+		if short := strings.ReplaceAll(design.DateText(day, design.DayShort), " ", "\u00a0"); apart && strings.HasSuffix(text, short) {
+			return strings.TrimSuffix(text, short) + strings.ReplaceAll(design.DateText(day, design.DayFull), " ", "\u00a0")
 		}
 		return text
 	}
@@ -148,7 +215,7 @@ func monthName(month, today time.Time) string {
 func (p *ledger) attention(ctx context.Context, concern transactions.Concern, canEdit bool) design.Attention {
 	key := "web.transactions.alert." + string(concern.Kind)
 	out := design.Attention{ID: string(concern.Kind), Tone: design.Watch, Action: widgets.Action{ID: string(concern.Kind), Label: kit.Msg(key + ".do")}}
-	out.Text = design.SayCount(key, concern.Count, design.Word("currencies", strings.Join(concern.Missing, ", ")))
+	out.Text = design.SayCount(key, concern.Count, design.Word("currencies", design.Listed(ctx, concern.Missing)))
 	switch concern.Kind {
 	case transactions.ConcernLimit:
 		out.ID += concern.View.ID
@@ -159,7 +226,7 @@ func (p *ledger) attention(ctx context.Context, concern transactions.Concern, ca
 		textKey := key
 		if len(concern.Spent.Missing) > 0 {
 			textKey = key + ".missing"
-			parts = append(parts, design.Word("currencies", strings.Join(concern.Spent.Missing, ", ")))
+			parts = append(parts, design.Word("currencies", design.Listed(ctx, concern.Spent.Missing)))
 		}
 		out.Text = design.Say(textKey, parts...)
 		if !canEdit {
@@ -179,7 +246,11 @@ func (p *ledger) attention(ctx context.Context, concern transactions.Concern, ca
 		out.Action.OnClick = p.review
 	case transactions.ConcernTwice:
 		out.Action.Href = "/duplicates"
-	case transactions.ConcernNoRate:
+	case transactions.ConcernNoRate, transactions.ConcernUncompared:
+		if !canEdit {
+			out.Action = widgets.Action{}
+			break
+		}
 		out.Action.Href = "/settings?view=currencies"
 	}
 	return out

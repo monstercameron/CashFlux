@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/ruleapply"
@@ -58,7 +59,7 @@ func save(tx *kernel.Tx, draft Draft, before rules.Rule, put func(*household, ru
 		problems.Add("category", ProblemDoes)
 		return problems.Err()
 	}
-	if slices.ContainsFunc(h.Rules, func(other rules.Rule) bool { return other.ID != r.ID && rules.Same(other, r) }) {
+	if rules.Known(h.Rules, r) {
 		var problems kernel.Problems
 		problems.Add("text", problemDuplicate)
 		return problems.Err()
@@ -135,7 +136,7 @@ func filePast(tx *kernel.Tx, past Past) error {
 	if past.How == Leave {
 		return nil
 	}
-	h, err := load(tx, tx.Now(), tx.Today())
+	h, err := loadFrom(tx, tx.Now(), tx.Today(), past.first(tx.Today()))
 	if err != nil {
 		return err
 	}
@@ -162,19 +163,48 @@ func (p Past) first(today time.Time) time.Time {
 	}
 }
 
-func (s service) TryPast(ctx context.Context, past Past) (PastTrial, error) {
-	now, today := s.k.Now(), s.k.Today()
-	return kernel.Query(ctx, s.k, func(r kernel.Reader) (PastTrial, error) {
+var tryPastDeps = []string{
+	kernel.SettingsTable,
+	kernel.Rules.Table(),
+	kernel.Categories.Table(),
+	kernel.Accounts.Table(),
+	kernel.Members.Table(),
+	kernel.PayeeAliases.Table(),
+	kernel.Transactions.Table(),
+}
+
+func clonePastTrial(in PastTrial) PastTrial {
+	out := in
+	if in.List != nil {
+		out.List = make([]Changed, len(in.List))
+		for i, item := range in.List {
+			item.Does.Tags = slices.Clone(item.Does.Tags)
+			out.List[i] = item
+		}
+	}
+	return out
+}
+
+func tryPastCached(r kernel.Reader, now, today time.Time, past Past) (PastTrial, error) {
+	key := dateutil.DayZoneKey(now) + "\x00" + past.RuleID + "\x00" + string(past.Since) + "\x00" + string(past.How)
+	return kernel.Cached(r, "rules.tryPast", key, tryPastDeps, clonePastTrial, func() (PastTrial, error) {
 		if past.RuleID != "" {
 			if _, err := kernel.Require(r, kernel.Rules, past.RuleID); err != nil {
 				return PastTrial{}, err
 			}
 		}
-		h, err := load(r, now, today)
+		h, err := loadFrom(r, now, today, past.first(today))
 		if err != nil {
 			return PastTrial{}, err
 		}
 		return h.tryPast(past), nil
+	})
+}
+
+func (s service) TryPast(ctx context.Context, past Past) (PastTrial, error) {
+	now, today := s.k.Now(), s.k.Today()
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (PastTrial, error) {
+		return tryPastCached(r, now, today, past)
 	})
 }
 
@@ -219,7 +249,8 @@ func (h *household) difference(t, filed domain.Transaction) Does {
 			addedTags = append(addedTags, tag)
 		}
 	}
-	out := Does{Tags: addedTags, Reviewed: filed.Reviewed && !t.Reviewed, LeaveOut: filed.ExcludeFromReports && !t.ExcludeFromReports}
+	out := Does{Tags: addedTags, Reviewed: filed.Reviewed && !t.Reviewed, LeaveOut: filed.ExcludeFromReports && !t.ExcludeFromReports,
+		MoneyBack: filed.IsMoneyBack() && !t.IsMoneyBack()}
 	if filed.CategoryID != t.CategoryID {
 		out.Category = h.category(filed.CategoryID)
 	}

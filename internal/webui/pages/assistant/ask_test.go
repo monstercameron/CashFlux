@@ -7,6 +7,7 @@ package assistant_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -50,5 +51,33 @@ func TestAnAnswerNobodyWaitsFor(t *testing.T) {
 				t.Errorf("%d messages, not %d", got, c.says)
 			}
 		})
+	}
+}
+
+type failingStarter struct {
+	assistant.API
+	err error
+}
+
+func (f failingStarter) Starter(context.Context, string, string) (assistant.Fact, error) {
+	return assistant.Fact{}, f.err
+}
+
+func TestStarterErrorIsShown(t *testing.T) {
+	api := failingStarter{API: page.Example(), err: kernel.ErrInternal}
+	s := open(t, api, "/assistant?about=unknown")
+	s.WaitFor("the starter error", func() bool {
+		return len(s.QueryAll(`[role="alert"]`)) > 0
+	})
+}
+
+// An old or mistyped link is no failure: nothing was to be saved, and trying again changes nothing.
+func TestALinkAboutWhatIsNotHereLeavesThePageAsItIs(t *testing.T) {
+	for _, err := range []error{kernel.ErrInvalid, kernel.ErrNotFound} {
+		s := open(t, failingStarter{API: page.Example(), err: err}, "/assistant?about=unknown")
+		s.WaitFor("the quiet line", func() bool { return strings.Contains(s.Text(), "What this link asks about is not here") })
+		if text := s.Text(); strings.Contains(text, "nothing was saved") || strings.Contains(text, "could not be loaded") {
+			t.Errorf("%v: the page says %q", err, text)
+		}
 	}
 }

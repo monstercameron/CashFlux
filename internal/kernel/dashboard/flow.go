@@ -10,12 +10,13 @@ import (
 	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/neededrates"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-const cashFlowMonths = 4
+const cashFlowMonths = neededrates.Months
 
 // before returns the days from start up to, but without, end.
 func before(start, end time.Time) lookback.Period {
@@ -32,7 +33,7 @@ func (f *facts) flow(start, end time.Time) (Flow, error) {
 	out := Flow{
 		Start: start, End: end,
 		Income: total(sum.In), Spending: total(sum.Out), Net: total(sum.Kept),
-		IncomeCount: sum.In.Count, SpendingCount: sum.Out.Count,
+		IncomeCount: sum.In.Count, SpendingCount: sum.Out.Count, Quiet: sum.Kept.Entries == 0,
 	}
 	out.saved()
 	return out, nil
@@ -70,7 +71,7 @@ func union(a, b []string) []string {
 // is counted.
 func (f *facts) cashFlow(end time.Time) ([]Flow, error) {
 	last := dateutil.MonthStart(f.anchor())
-	began, ok := f.book.First()
+	began, ok := f.began()
 	if !ok {
 		began = f.today
 	}

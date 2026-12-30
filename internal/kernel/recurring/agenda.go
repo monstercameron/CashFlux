@@ -70,16 +70,25 @@ func byDay(from, to time.Time, rows []Due, left map[time.Time]*money.Money) []Ag
 }
 
 // listed returns every due date of some days, and what is entered for a later one. A due date that is
-// paid by what is entered is one line: the payment, because that is when the money moves.
+// paid by what is entered is one line: the payment, because that is when the money moves. What a transfer that is
+// entered for an earlier day leaves of a bill for a debt is all that this one asks for.
 func (b records) listed(from, to time.Time) ([]dues.Due, error) {
-	entered, err := b.Listed(to)
+	ahead, err := b.Listed(to)
 	if err != nil {
 		return nil, err
 	}
-	entered = slices.DeleteFunc(entered, func(d dues.Due) bool { return d.State != Entered || d.Day.Before(from) })
+	entered := slices.DeleteFunc(slices.Clone(ahead), func(d dues.Due) bool { return d.State != Entered || d.Day.Before(from) })
 	all, err := b.Between(from, to)
 	if err != nil {
 		return nil, err
+	}
+	all = slices.DeleteFunc(all, func(d dues.Due) bool {
+		return d.State == Open && b.DebtOf(d) != "" && !slices.ContainsFunc(ahead, func(a dues.Due) bool { return sameDate(a, d) })
+	})
+	for i, d := range all {
+		if at := slices.IndexFunc(ahead, func(a dues.Due) bool { return d.State == Open && b.DebtOf(d) != "" && sameDate(a, d) }); at >= 0 {
+			all[i].Amount, all[i].Value = ahead[at].Amount, ahead[at].Value
+		}
 	}
 	all = slices.DeleteFunc(all, func(d dues.Due) bool {
 		at := slices.IndexFunc(entered, func(e dues.Due) bool { return e.TransactionID == d.TransactionID })
@@ -93,3 +102,6 @@ func (b records) listed(from, to time.Time) ([]dues.Due, error) {
 	slices.SortStableFunc(all, func(a, b dues.Due) int { return a.Day.Compare(b.Day) })
 	return all, nil
 }
+
+// sameDate reports whether two lines are one due date of a bill.
+func sameDate(a, b dues.Due) bool { return a.BillID == b.BillID && a.Named().Equal(b.Named()) }

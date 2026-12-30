@@ -7,7 +7,6 @@ import (
 	"errors"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -37,6 +36,8 @@ type record struct {
 	name    rules.NameDetails
 	// order is every rule, whatever the page is filtered by.
 	order []rules.Row
+	// edits says that this person may change the rules.
+	edits bool
 	// err says why there is nothing to show.
 	err error
 }
@@ -68,14 +69,8 @@ func (p *page) record(ctx context.Context, want asked) (record, error) {
 // follow returns what the drawer shows, as it changes. The drawer slides out after its panel has
 // left the address, and keeps what it showed until then.
 func (p *page) follow(ctx context.Context) rx.Getter[record] {
-	last := rx.NewEqual(p.opened.Peek(), nil)
-	at := last.Peek().panel
-	rx.WatchSync(ctx, func(t *rx.Track) {
-		if now, _ := p.opened.Get(t); now.panel == at && now.err == nil {
-			last.Set(now)
-		}
-	})
-	return last.Get
+	at := p.opened.Peek().panel
+	return p.opened.Follow(ctx, func(r record) bool { return r.panel == at && r.err == nil })
 }
 
 // drawer shows a rule, a form or a list. When one follows another, the first stays until the second
@@ -84,8 +79,12 @@ func (p *page) drawer(ctx context.Context) h.Node {
 	at := panelAt(p.rc)
 	return design.Drawer(ctx, design.DrawerOpts{
 		Key: func(t *rx.Track) string {
-			if !at(t).open() {
+			cur := at(t)
+			if !cur.open() {
 				return ""
+			}
+			if cur.id == pastID && !cur.names {
+				return cur.key()
 			}
 			loaded, _ := p.opened.Get(t)
 			return loaded.panel.key()
@@ -94,23 +93,39 @@ func (p *page) drawer(ctx context.Context) h.Node {
 		Close: p.close,
 		Title: func(key string) kit.Text { return p.drawerTitle(ctx, panelOf(key)) },
 		Body: func(ctx context.Context, key string, _ func()) h.Node {
-			at, loaded := panelOf(key), p.opened.Peek()
-			switch {
-			case errors.Is(loaded.err, kernel.ErrNotFound):
-				return design.Gone(ctx, p.close)
-			case loaded.err != nil:
-				return p.failed(ctx, loaded.err, p.opened.Reload)
-			case at.changes() && !p.data.Peek().CanEdit:
-				return p.failed(ctx, design.Use(ctx).Kernel.Actor().Refusal(), nil)
+			cur := panelOf(key)
+			past := cur.id == pastID && !cur.names // nothing is loaded for it
+			opened := p.opened.Follow(ctx, func(r record) bool { return !past && r.panel.key() == key })
+			now := func(t *rx.Track) record {
+				out := record{panel: cur}
+				if !past {
+					out = opened(t)
+				}
+				page, _ := p.data.Get(t)
+				out.edits = page.CanEdit
+				return out
 			}
-			return p.shown(ctx, loaded)
+			return design.Anew(ctx, now, alike, p.shown)
 		},
 	})
+}
+
+// alike reports two answers for which a drawer that is open is not drawn again: what is read keeps up by itself.
+func alike(a, b record) bool {
+	at := a.panel
+	forms := at.names || at.adds() || at.verb == editVerb
+	return design.StillThere(a.err, b.err) && a.edits == b.edits && (!forms || design.Same(a, b))
 }
 
 func (p *page) shown(ctx context.Context, open record) h.Node {
 	at := open.panel
 	switch {
+	case errors.Is(open.err, kernel.ErrNotFound):
+		return design.Gone(ctx, p.close)
+	case open.err != nil:
+		return design.LoadFailed(ctx, open.err, p.opened.Reload)
+	case (at.changes() || at.id == pastID && !at.names) && !open.edits:
+		return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
 	case at.names:
 		return p.naming(ctx, open.name)
 	case at.adds():
@@ -149,16 +164,8 @@ func (p *page) drawerTitle(ctx context.Context, at panel) kit.Text {
 		}
 		name := title(ctx, loaded.details.Row)
 		if at.verb == applyVerb {
-			return say(ctx, "past.title", i18n.Str("rule", name))
+			return say(ctx, "past.title", design.Named("rule", name))
 		}
 		return name
 	})
-}
-
-func (p *page) failed(ctx context.Context, err error, retry func()) h.Node {
-	o := widgets.AlertOpts{Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.load.failed"), Text: kit.Lit(design.Use(ctx).Problem(err))}
-	if retry != nil {
-		o.Actions = []widgets.Action{{ID: "retry", Label: kit.Msg("web.load.retry"), Variant: kit.Secondary, OnClick: retry}}
-	}
-	return design.Notice(ctx, o)
 }

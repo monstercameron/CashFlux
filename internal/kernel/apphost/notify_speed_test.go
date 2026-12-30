@@ -7,13 +7,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"math/rand/v2"
 	"reflect"
+	"runtime"
 	"testing"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -119,6 +122,45 @@ func TestMeasureNotificationCheck3300(t *testing.T) {
 	}
 }
 
+// TestCheckAfterASaveCopiesTheLedgerOnce counts what looking for alerts takes after one saved payment. It
+// runs in the background about a second after each save, and nothing else can happen meanwhile.
+func TestCheckAfterASaveCopiesTheLedgerOnce(t *testing.T) {
+	a, host, rows := speedApp3300(t, false)
+	ctx := t.Context()
+	taken := func(do func() error) uint64 {
+		t.Helper()
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		if err := do(); err != nil {
+			t.Fatal(err)
+		}
+		runtime.ReadMemStats(&after)
+		return after.TotalAlloc - before.TotalAlloc
+	}
+	check := func() error { _, err := host.Notifications.Check(ctx); return err }
+	if err := check(); err != nil {
+		t.Fatal(err)
+	}
+	// The least of five: with the race detector, memory that could be used again is thrown away at random.
+	checked := uint64(math.MaxUint64)
+	for i := range 5 {
+		rows[0].Desc = fmt.Sprint("Changed ", i)
+		if err := a.PutTransaction(rows[0]); err != nil {
+			t.Fatal(err)
+		}
+		checked = min(checked, taken(check))
+	}
+	copied := taken(func() error {
+		_, err := kernel.Query(ctx, host.Kernel, func(r kernel.Reader) ([]domain.Transaction, error) { return kernel.List(r, kernel.Transactions) })
+		return err
+	})
+	if times := float64(checked) / float64(copied); times > 6 {
+		t.Errorf("a check after a save took as much memory as %.1f copies of the ledger, want at most 6", times)
+	} else {
+		t.Logf("as much as %.1f copies of the ledger", times)
+	}
+}
+
 func BenchmarkNotificationCheck3300AfterEdit(b *testing.B) {
 	a, host, rows := speedApp3300(b, true)
 	ctx := context.Background()
@@ -144,6 +186,7 @@ func BenchmarkNotificationCheck3300AfterEdit(b *testing.B) {
 // optimizations produce identical alerts and pages to a cold uncached kernel across random
 // households and external edits.
 func TestRandomHouseholdCheckMatchesFreshKernel(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for seed := range uint64(15) {
 		rng := rand.New(rand.NewPCG(seed+1, 746))

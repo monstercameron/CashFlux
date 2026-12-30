@@ -61,6 +61,19 @@ func columnOf(text string) Column {
 	return Unused
 }
 
+// accountParts are the words that brokers such as Fidelity have in a column "Type" for the part of the
+// account that a holding is held in. They say nothing about what the holding is.
+var accountParts = []string{"cash", "margin", "short", "cash account", "margin account"}
+
+// ofAccount reports whether a column that is only called "Type" names parts of the account: none of its
+// values is anything else. Beside kinds such as "Stock", "Cash" is a kind as well.
+func ofAccount(title string, lines []line, column int) bool {
+	return heading(title) == "type" && !slices.ContainsFunc(lines, func(l line) bool {
+		value := heading(l.cell(column))
+		return !isBlank(l.cell(column)) && value != "" && !slices.Contains(accountParts, value)
+	})
+}
+
 // Row is a holding as a list has it. nil is what the list does not say.
 type Row struct {
 	// Lines are the lines it is on, counted from 1.
@@ -202,7 +215,10 @@ func (l *List) place(lines []line, chosen map[int]Column) {
 	for i := range width {
 		column, decided := chosen[i]
 		if !decided {
-			column = columnOf(line{cells: l.Titles}.cell(i))
+			title := line{cells: l.Titles}.cell(i)
+			if column = columnOf(title); column == KindColumn && ofAccount(title, lines, i) {
+				column = Unused
+			}
 		}
 		at[column] = append(at[column], i)
 		if column == unclear {

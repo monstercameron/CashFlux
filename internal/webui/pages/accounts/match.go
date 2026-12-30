@@ -42,20 +42,35 @@ type match struct {
 
 func (p *page) matching(ctx context.Context, start accounts.Reconciliation) h.Node {
 	open := p.follow(ctx)
-	check, _ := p.check(rx.Untracked(), start.AccountID)
 	m := &match{
-		page: p, id: start.AccountID, debt: check.Debt, do: design.NewCommand(ctx), step: rx.New(stepStatement),
+		page: p, id: start.AccountID, debt: start.Debt, do: design.NewCommand(ctx),
 		now: func(t *rx.Track) accounts.Reconciliation { return open(t).match },
+		step: design.Remembered(ctx, "step", func() *rx.Signal[int] {
+			if start.Resumed && start.Compared {
+				return rx.New(stepTick)
+			}
+			return rx.New(stepStatement)
+		}),
 	}
-	if start.Resumed && start.Compared {
-		m.step.Set(stepTick)
-	}
+	m.startsOverWithOthers(ctx, start.Compared)
 	return design.Stepper(ctx, widgets.StepperOpts{
 		Common: kit.Common{ID: "match"}, Label: kit.Msg("web.accounts.match"), Value: m.step, NoActions: true, Compact: widgets.StepperCompactNarrow, Steps: []widgets.Step{
 			{Title: kit.Msg("web.accounts.match.one"), Body: m.statement, Done: func(t *rx.Track) bool { return m.step.Get(t) > stepStatement }},
 			{Title: kit.Msg("web.accounts.match.two"), Body: m.ticking, Done: func(t *rx.Track) bool { return m.step.Get(t) > stepTick }},
 			{Title: kit.Msg("web.accounts.match.three"), Body: m.ending},
 		},
+	})
+}
+
+// startsOverWithOthers asks for the statement again when somebody finished it or took it back on another device: the later
+// steps have nothing to compare then. After a finish of its own the drawer closes.
+func (m *match) startsOverWithOthers(ctx context.Context, compared bool) {
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		now := m.now(t).Compared
+		if compared && !now && !m.do.IsBusy(rx.Untracked()) {
+			m.step.Set(stepStatement)
+		}
+		compared = now
 	})
 }
 
@@ -85,35 +100,42 @@ func (m *match) statement(ctx context.Context) h.Node {
 }
 
 func (m *match) statementForm(ctx context.Context) h.Node {
-	now := m.now(rx.Untracked())
-	start := reading{Way: owedWay, Day: now.Statement.Day}
-	if balance := now.Statement.Balance; balance != nil {
-		amount := *balance
-		switch {
-		case m.debt && amount.IsNegative():
-			amount = negOf(amount)
-		case m.debt && amount.IsPositive():
-			start.Way = favorWay
-		}
-		start.Amount = &amount
+	return design.Anew(ctx, m.now, func(a, b accounts.Reconciliation) bool {
+		return a.Currency == b.Currency && design.Same(a.Statement, b.Statement) &&
+			(a.Statement.Balance != nil || !m.debt || debtWay(a.Today) == debtWay(b.Today))
+	}, m.reading)
+}
+
+func (m *match) reading(ctx context.Context, now accounts.Reconciliation) h.Node {
+	way := owedWay
+	if m.debt {
+		way = debtWay(now.Today)
+	}
+	start := reading{accounts.Reading{Amount: now.Statement.Balance, Day: now.Statement.Day}, way}
+	if typed, err := now.Statement.AsTyped(); m.debt && err == nil && typed.Balance != nil {
+		start.Amount = typed.Balance
+		start.Way = debtWay(*now.Statement.Balance)
 	}
 	next, kept := stepTick, false
 	return design.Editor(ctx, design.EditorOpts[reading]{
-		Initial: start, SaveLabel: kit.Msg("web.accounts.match.next"),
+		Initial: start, SaveLabel: kit.Msg("web.accounts.match.next"), GoesOn: true,
 		Close: func() {
 			if kept {
 				m.step.Set(next)
 				return
 			}
-			m.page.close()
+			m.page.back()
 		},
 		Save: func(ctx context.Context, r reading) (kernel.Receipt, error) {
+			if err := unsignedDebt(m.debt, "balance", r.Amount); err != nil {
+				return kernel.Receipt{}, err
+			}
 			receipt, err := m.page.area.KeepStatement(ctx, m.id, accounts.Statement{Balance: r.Amount, Owed: m.debt && r.Way == owedWay, Day: r.Day})
 			if err != nil {
 				return receipt, err
 			}
 			kept = true
-			if result, err := m.page.area.Reconciliation(ctx, m.id, nil); err == nil && result.Matches {
+			if result, err := m.page.area.Reconciliation(ctx, m.id, nil); err == nil && result.ReadyToFinish() {
 				next = stepFinish
 			}
 			return receipt, nil
@@ -143,10 +165,18 @@ func (m *match) past(ctx context.Context) h.Node {
 				now := m.now(t)
 				var out []design.Row
 				for i, past := range now.History {
-					row := design.Row{ID: strconv.Itoa(i), Title: design.DateText(past.Day, design.DayFull), Total: &kernel.Total{Amount: past.Balance}}
-					if past.Forced {
-						row.Facts = []design.Fact{{Text: i18n.T(ctx, "web.accounts.match.off", i18n.Str("amount", design.AmountText(past.Difference.Abs()))), Tone: design.Watch}}
+					amount := past.Balance
+					var facts []design.Fact
+					if m.debt {
+						amount = absMoney(amount)
+						if fact, ok := debtSideFact(ctx, past.Balance); ok {
+							facts = append(facts, fact)
+						}
 					}
+					if past.Forced {
+						facts = append(facts, design.Fact{Text: i18n.T(ctx, "web.accounts.match.off", i18n.Str("amount", design.AmountText(absMoney(past.Difference)))), Tone: design.Watch})
+					}
+					row := design.Row{ID: strconv.Itoa(i), Title: design.DateText(past.Day, design.DayFull), Total: &kernel.Total{Amount: amount}, Facts: facts}
 					if i == 0 && now.CanEdit {
 						row.Actions = []widgets.Action{{ID: "reopen", Label: kit.Msg("web.accounts.match.reopen"), Variant: kit.Outline, OnClick: func() { m.reopen(past.Day) }}}
 					}
@@ -175,21 +205,60 @@ func (m *match) status(ctx context.Context, text func(context.Context, accounts.
 		h.Text(func(t *rx.Track) string { return text(ctx, m.now(t)) }))
 }
 
-// gap says how far the ticked transactions are from the statement. For a debt it says who owes more,
-// because "less" of a debt could mean either.
+// gap says how far the ticked transactions are from the statement. With nothing to tick the difference is one to
+// CashFlux.
 func (m *match) gap(ctx context.Context, now accounts.Reconciliation, what string) string {
-	key := what + ".more"
-	if now.Difference.IsNegative() {
-		key = what + ".less"
+	if len(now.Ticked)+len(now.Open) == 0 {
+		what = "bare"
 	}
-	if m.debt {
-		key += ".debt"
+	by := now.Shift()
+	if by.Kind == accounts.NoShift { // the statement was taken back meanwhile
+		return ""
 	}
-	return i18n.T(ctx, "web.accounts.match."+key, i18n.Str("amount", design.AmountText(now.Difference.Abs())))
+	return i18n.T(ctx, "web.accounts.match."+what+"."+string(by.Kind), i18n.Str("amount", design.AmountText(by.Amount)))
 }
 
 func (m *match) matched(ctx context.Context, now accounts.Reconciliation) string {
-	return i18n.T(ctx, "web.accounts.match.ok", i18n.Str("account", now.Account), i18n.Str("day", statementDay(now.Statement.Day)))
+	return i18n.T(ctx, "web.accounts.match.ok", design.Named("account", accountName(ctx, now.Account)), i18n.Str("day", statementDay(now.Statement.Day)))
+}
+
+// matchNotice says what finishing changes, or reminds the person when unticked transactions up to
+// the statement day are still open even though the balances match.
+func (m *match) matchNotice(ctx context.Context, now accounts.Reconciliation) string {
+	if !now.Matches {
+		return ""
+	}
+	if note := m.afterChange(ctx, now.AfterFinish()); note != "" {
+		return note
+	}
+	if len(now.Open) > 0 {
+		return design.Plural(ctx, "web.accounts.match.openLeft", len(now.Open))
+	}
+	return ""
+}
+
+// afterChange words how finishing a statement changes today's balance, or returns empty when unchanged.
+func (m *match) afterChange(ctx context.Context, effect accounts.AfterEffect) string {
+	arg := i18n.Str("amount", design.AmountText(effect.Standing.Amount))
+	shape := "holds"
+	switch effect.Standing.Kind {
+	case accounts.InFavor:
+		shape = "favor"
+	case accounts.Owes:
+		shape = "owes"
+	case accounts.BelowZero:
+		shape = "overdrawn"
+	}
+	switch effect.Reason {
+	case accounts.AfterOpen:
+		return design.Plural(ctx, "web.accounts.match.after."+shape+".open", effect.Open, arg)
+	case accounts.AfterReplaced:
+		return i18n.T(ctx, "web.accounts.match.after."+shape+".replaced", arg)
+	case accounts.AfterInterest:
+		return debtInterest(ctx, effect.InterestMonths, effect.Standing.Kind == accounts.InFavor, effect.Standing.Amount)
+	default:
+		return ""
+	}
 }
 
 // buttons stand at the end of a step.

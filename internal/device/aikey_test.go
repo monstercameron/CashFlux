@@ -327,13 +327,13 @@ func (a *accountSession) SyncStatus(context.Context) (settings.SyncStatus, error
 	return settings.SyncStatus{Account: "ana", Server: "https://home.example", State: settings.SyncDone}, nil
 }
 
-func (a *accountSession) SignOut(context.Context) error {
+func (a *accountSession) SignOut(context.Context) (settings.Exit, error) {
 	if !a.signedIn {
-		return errors.New("not signed in")
+		return settings.Exit{}, errors.New("not signed in")
 	}
 	a.signedIn = false
 	a.signOuts++
-	return nil
+	return settings.Exit{Deleted: true, Told: true}, nil
 }
 
 // Signing out removes both remembered and session-only keys (across open windows too),
@@ -358,7 +358,7 @@ func TestSignOutAndRestoredBackupNeverLeaveOrBringAKey(t *testing.T) {
 			ok(t, f.SetKey(ctx, settings.KeyDraft{Key: rightKey, Address: another, Remember: remember}))
 			ok(t, f.SetAIMode(ctx, settings.AIKey))
 
-			ok(t, f.SignOut(ctx))
+			ok(t, second(f.SignOut(ctx)))
 			if s := must(t, f.Service); s.KeyEnd != "" || s.Remembered || s.Mode != settings.AIOff {
 				t.Errorf("this window after sign-out: %+v", s)
 			}
@@ -379,7 +379,7 @@ func TestSignOutAndRestoredBackupNeverLeaveOrBringAKey(t *testing.T) {
 		f, server := synced(t)
 		f.Device = device.New(f.app, device.Options{Drawer: f.drawer, Sync: server, AI: f.ai})
 		f.drawer.values[keyRecord] = "{"
-		ok(t, f.SignOut(ctx))
+		ok(t, second(f.SignOut(ctx)))
 		if _, left := f.drawer.values[keyRecord]; left {
 			t.Fatal("sign-out left unreadable key record behind")
 		}
@@ -392,7 +392,7 @@ func TestSignOutAndRestoredBackupNeverLeaveOrBringAKey(t *testing.T) {
 		ok(t, f.SetKey(ctx, settings.KeyDraft{Key: rightKey, Remember: true}))
 		before := fmt.Sprint(f.drawer.values)
 		f.drawer.keyFails = fmt.Errorf("closed: %w", device.ErrLocked)
-		if err := f.SignOut(ctx); !errors.Is(err, device.ErrLocked) {
+		if _, err := f.SignOut(ctx); !errors.Is(err, device.ErrLocked) {
 			t.Fatalf("SignOut while locked = %v, want ErrLocked", err)
 		}
 		if !server.signedIn || server.signOuts != 0 {
@@ -412,7 +412,7 @@ func TestSignOutAndRestoredBackupNeverLeaveOrBringAKey(t *testing.T) {
 			ok(t, f.SetAIMode(ctx, settings.AIKey))
 
 			f.drawer.fails = errors.New("save failed")
-			if err := f.SignOut(ctx); !errors.Is(err, f.drawer.fails) {
+			if _, err := f.SignOut(ctx); !errors.Is(err, f.drawer.fails) {
 				t.Fatalf("first SignOut = %v, want %v", err, f.drawer.fails)
 			}
 			if server.signedIn || server.signOuts != 1 {
@@ -421,7 +421,7 @@ func TestSignOutAndRestoredBackupNeverLeaveOrBringAKey(t *testing.T) {
 
 			// Second SignOut must still remove the key even though there is no sync account any more.
 			f.drawer.fails = nil
-			ok(t, f.SignOut(ctx))
+			ok(t, second(f.SignOut(ctx)))
 			if server.signOuts != 1 {
 				t.Fatalf("second SignOut called Sync.SignOut again: signOuts=%d", server.signOuts)
 			}
@@ -492,3 +492,6 @@ func TestSignOutAndRestoredBackupNeverLeaveOrBringAKey(t *testing.T) {
 		}
 	})
 }
+
+// second is the error of a call that also answers something.
+func second[T any](_ T, err error) error { return err }

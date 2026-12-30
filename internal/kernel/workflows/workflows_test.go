@@ -27,11 +27,33 @@ func at(month time.Month, n int) time.Time {
 
 func usd(minor int64) money.Money { return money.New(minor, "USD") }
 
+// alone is this area without the others: nothing is due.
+func alone(*kernel.Tx) (int, error) { return 0, nil }
+
+// asBefore makes the runs look as an earlier version left them, which booked bills after a run and not in it.
+func asBefore(t *testing.T, f *kerneltest.Fixture) {
+	t.Helper()
+	for _, run := range kerneltest.All(t, f, kernel.WorkflowRuns) {
+		for i := range run.Effects {
+			if run.Effects[i].Kind == workflow.ActionPostRecurring && run.Effects[i].State == workflow.EffectDone {
+				run.Effects[i].State = workflow.EffectWaiting
+			}
+		}
+		kerneltest.Seed(t, f, kernel.WorkflowRuns, run)
+	}
+}
+
 // household has money in dollars and euros, a budget for food of $100 and a goal of $1,000.
 func household(t *testing.T, flows ...workflow.Workflow) (*kerneltest.Fixture, workflows.OldAPI) {
 	t.Helper()
+	return working(t, alone, flows...)
+}
+
+// working is household with other areas that work in its runs.
+func working(t *testing.T, book workflows.BookDue, flows ...workflow.Workflow) (*kerneltest.Fixture, workflows.OldAPI) {
+	t.Helper()
 	f := kerneltest.New(t, func(c *kernel.Config) {
-		c.Reactions, c.Invariants = workflows.Reactions(), workflows.Invariants()
+		c.Reactions, c.Invariants = workflows.Reactions(book, nil), workflows.Invariants()
 	})
 	f.Store.Write(t, "settings", "app", settings.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 1.25})})
 	kerneltest.Seed(t, f, kernel.Accounts,
@@ -46,7 +68,7 @@ func household(t *testing.T, flows ...workflow.Workflow) (*kerneltest.Fixture, w
 	kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{ID: "food", Name: "Food", CategoryID: "food", Period: domain.PeriodMonthly, Limit: usd(10000)})
 	kerneltest.Seed(t, f, kernel.Goals, domain.Goal{ID: "roof", Name: "New roof", AccountID: "savings", TargetAmount: usd(100000), CurrentAmount: usd(90000)})
 	kerneltest.Seed(t, f, kernel.Workflows, flows...)
-	return f, workflows.NewOld(f.Kernel)
+	return f, workflows.NewOld(f.Kernel, book)
 }
 
 type option func(*workflow.Workflow)

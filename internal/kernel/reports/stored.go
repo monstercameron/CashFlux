@@ -46,6 +46,21 @@ func keep(t Time) keptTime {
 	return keptTime{Kind: t.Kind, Months: t.Months, From: keepDay(t.From), To: keepDay(t.To)}
 }
 
+// check refuses a time that there is not, and days that cannot be read again.
+func (t Time) check() error {
+	if !slices.Contains([]TimeKind{LastUsed, Month, Year, Months, AllDays, Days}, t.Kind) || t.Months < 0 || t.Months > mostMonths {
+		return kernel.ErrInvalid
+	}
+	var problems kernel.Problems
+	problems.CheckDay("from", t.From)
+	problems.CheckDay("to", t.To)
+	return problems.Err()
+}
+
+func (a Against) known() bool {
+	return slices.Contains([]Against{AsUsual, TimeBefore, YearBefore, Nothing}, a)
+}
+
 func keepDay(day time.Time) string {
 	if day.IsZero() {
 		return ""
@@ -89,17 +104,18 @@ func keepView(viewID, name string, view View) keptView {
 	}
 }
 
-// stored reads a value that is saved as JSON, and the zero value when there is none.
+// stored reads a value that is saved as JSON, and the zero value when there is none or nobody can read it.
 func stored[T any](r kernel.Reader, space kernel.Keyspace, key string) (T, error) {
+	return storedAs[T](r, space, key, kernel.Value)
+}
+
+func storedAs[T any](r kernel.Reader, space kernel.Keyspace, key string, read func(kernel.Reader, kernel.Keyspace, string) (string, bool, error)) (T, error) {
 	var out T
-	raw, ok, err := kernel.Value(r, space, key)
-	if err != nil || !ok || strings.TrimSpace(raw) == "" {
-		return out, err
+	raw, ok, err := read(r, space, key)
+	if err == nil && ok {
+		_, err = kernel.ReadText(r, key, raw, &out)
 	}
-	if err := json.Unmarshal([]byte(raw), &out); err != nil {
-		return out, fmt.Errorf("reports: read %s: %w", key, err)
-	}
-	return out, nil
+	return out, err
 }
 
 func store(tx *kernel.Tx, space kernel.Keyspace, key string, value any) error {
@@ -123,10 +139,20 @@ func (f *facts) kept() (kept, error) {
 	return f.old()
 }
 
-// save saves what the member chose.
-func (f *facts) save(tx *kernel.Tx, own kept) error {
-	all, err := stored[map[string]kept](tx, kernel.Values, keyReports)
+// change saves another choice of the member. What it leaves alone stays as it is stored, with the ids of
+// records that are gone, because an Undo can bring those back.
+func (f *facts) change(tx *kernel.Tx, change func(kept) (kept, error)) error {
+	all, err := storedAs[map[string]kept](tx, kernel.Values, keyReports, kernel.Stored)
 	if err != nil {
+		return err
+	}
+	own, ok := all[f.memberID]
+	if !ok {
+		if own, err = f.old(); err != nil {
+			return err
+		}
+	}
+	if own, err = change(own); err != nil {
 		return err
 	}
 	if all == nil {
@@ -162,17 +188,15 @@ func (k kept) without(viewID string) (kept, error) {
 	return k, nil
 }
 
-// views returns the saved views by name.
-func (k kept) views() ([]SavedView, error) {
+// views returns the saved views by name. One whose days nobody can read is left out, and stays as it is stored.
+func (k kept) views() []SavedView {
 	var out []SavedView
 	for _, view := range k.Views {
-		saved, err := view.saved()
-		if err != nil {
-			return nil, err
+		if saved, err := view.saved(); err == nil {
+			out = append(out, saved)
 		}
-		out = append(out, saved)
 	}
-	return byName(out, func(v SavedView) (string, string) { return v.Name, v.ID }), nil
+	return byName(out, func(v SavedView) (string, string) { return v.Name, v.ID })
 }
 
 // about is the days, the comparison and the filters of a report, but not how it is listed.

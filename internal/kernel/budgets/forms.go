@@ -7,14 +7,15 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/catname"
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -24,7 +25,7 @@ func (s service) Forms(ctx context.Context, day time.Time) ([]Form, error) {
 		if err != nil {
 			return nil, err
 		}
-		budgets, err := kernel.List(r, kernel.Budgets)
+		budgets, err := kernelread.LiveBudgets(r)
 		if err != nil {
 			return nil, err
 		}
@@ -48,6 +49,9 @@ func (s service) Form(ctx context.Context, id string, day time.Time) (Form, erro
 		if err != nil {
 			return Form{}, err
 		}
+		if !b.EndedOn.IsZero() {
+			return Form{}, kernel.ErrNotFound
+		}
 		return form(r, b, in)
 	})
 }
@@ -58,19 +62,29 @@ func form(r kernel.Reader, b domain.Budget, in calendar) (Form, error) {
 		return Form{}, err
 	}
 	b = b.WithBaseCurrency(in.base)
-	amount, err := budgeting.BudgetBaseAt(b, in.of(b).start(b.Period))
-	if err != nil {
-		return Form{}, err
+	period := b.Period
+	if !period.Valid() {
+		period = domain.PeriodMonthly
+	}
+	amount := b.Limit
+	saving := b.IsSaving()
+	if budgeting.Unusable(b) == nil {
+		var err error
+		if amount, err = in.standing(b); err != nil {
+			return Form{}, err
+		}
+		period = budgeting.RhythmOn(b, in.of(b).day)
+		saving = budgeting.DirectionOn(b, in.of(b).day).IsSaving()
 	}
 	out := Form{
 		Draft: Draft{
 			ID: b.ID, Name: b.Name, FormulaName: b.VarName, OwnerID: b.OwnerID,
 			CategoryIDs: slices.Clone(b.TrackedCategoryIDs()), Tags: slices.Clone(b.TrackedTags),
-			Period: Period(b.Period), Amount: amount, Day: in.day, Saving: b.IsSaving(), Method: Method(b.Methodology),
+			Period: Period(period), Amount: amount, Day: in.day, Saving: saving, Method: Method(b.Methodology),
 			CarryOver: b.Rollover, CarryPeriods: b.RolloverCapPeriods, Note: b.Notes, Custom: cloneMap(b.Custom),
 			Target: Target{Kind: TargetKind(b.TargetKind), Amount: b.TargetAmount, Date: b.TargetDate, GoalID: b.LinkedGoalID},
 		},
-		Stamp: stamp, StandingCover: b.RecurringCover != nil,
+		Stamp: stamp, CountsFrom: budgeting.AmountCounts(b, in.of(b).day, in.now, in.weekStart, in.payday), StandingCover: b.RecurringCover != nil,
 	}
 	if in.carries(b) {
 		out.CarriesFrom = b.RolloverStart
@@ -97,14 +111,14 @@ func (s service) saved(tx kernel.Reader, day time.Time) (saved, error) {
 		return saved{}, err
 	}
 	out := saved{calendar: in}
-	if out.budgets, err = kernel.List(tx, kernel.Budgets); err != nil {
+	if out.budgets, err = kernelread.LiveBudgets(tx); err != nil {
 		return saved{}, err
 	}
 	if out.categories, err = kernel.List(tx, kernel.Categories); err != nil {
 		return saved{}, err
 	}
-	out.fields, err = kernel.List(tx, kernel.CustomFields)
-	out.fields = slices.DeleteFunc(out.fields, func(d customfields.Def) bool { return d.EntityType != "budget" })
+	fields, err := kernel.List(tx, kernel.CustomFields)
+	out.fields = customfields.Of(fields, "budget")
 	return out, err
 }
 
@@ -115,26 +129,38 @@ func (in saved) record(tx *kernel.Tx, d Draft, before domain.Budget) (domain.Bud
 	b := before
 	b.ID, b.Name, b.VarName = d.ID, strings.TrimSpace(d.Name), strings.TrimSpace(d.FormulaName)
 	b.Notes = strings.TrimSpace(d.Note)
-	b.Direction = domain.DirectionSpend
+	nextDir := domain.DirectionSpend
 	if d.Saving {
-		b.Direction = domain.DirectionSave
+		nextDir = domain.DirectionSave
 	}
-	category := in.setCounted(&problems, &b, d, before)
+	if before.ID == "" {
+		b.Direction = nextDir
+	} else {
+		b = budgeting.ChangeDirection(b, nextDir, in.day)
+	}
+	category, badCategory := in.setCounted(tx, &problems, &b, d, before)
 	if b.Name == "" {
 		b.Name = in.categoryName(b.CategoryID, category)
-	}
-	if b.Name == "" && (b.CategoryID != "" || len(b.TrackedTags) > 0) {
-		problems.Add("name", ProblemName)
-	} else if b.Name != "" {
-		if other, taken := in.formulaNameTaken(b); taken && !in.lenient {
-			problems.Add("formulaName", ProblemFormulaName, other)
-		}
 	}
 	if err := setOwner(tx, &problems, &b, d.OwnerID); err != nil {
 		return b, nil, err
 	}
 	if !domain.Period(d.Period).Valid() {
 		problems.Add("period", ProblemPeriod)
+	}
+	b.Period = domain.Period(d.Period)
+	_, dupConflict := kernel.Twin(kernel.Budgets, before, b, in.budgets, budgeting.SameScope)
+	if before.ID != "" || b.CategoryID == "" {
+		dupConflict = false
+	}
+	if b.Name == "" && !badCategory && (b.CategoryID != "" || len(b.TrackedTags) > 0) {
+		problems.Add("name", ProblemName)
+	} else if utf8.RuneCountInString(b.Name) > maxNameLen {
+		problems.Add("name", problemNameTooLong, maxNameLen)
+	} else if b.Name != "" && !dupConflict {
+		if other, taken := kernel.Twin(kernel.Budgets, before, b, in.budgets, sameFormulaName); taken && !in.lenient {
+			problems.Add("formulaName", ProblemFormulaName, other.Name)
+		}
 	}
 	if string(d.Method) != before.Methodology && d.Method != "" && (d.Method == Flex || !budgeting.Methodology(d.Method).Valid()) {
 		problems.Add("method", ProblemMethod)
@@ -148,7 +174,7 @@ func (in saved) record(tx *kernel.Tx, d Draft, before domain.Budget) (domain.Bud
 		return b, nil, err
 	}
 	if b.Custom = cloneMap(d.Custom); len(in.fields) > 0 {
-		if issues := customfields.Validate(in.fields, b.Custom); len(issues) > 0 {
+		if issues := customfields.ValidateChanged(in.fields, b.Custom, before.Custom); len(issues) > 0 {
 			problems.Add("custom", ProblemCustom, strings.Join(issues, " "))
 		}
 	}
@@ -168,22 +194,6 @@ func (in saved) categoryName(id string, created *domain.Category) string {
 	return ""
 }
 
-func (in saved) formulaNameTaken(b domain.Budget) (string, bool) {
-	slug := func(b domain.Budget) string {
-		if b.VarName != "" {
-			return engineenv.BudgetVarSlug(b.VarName)
-		}
-		return engineenv.BudgetVarSlug(b.Name)
-	}
-	own := slug(b)
-	for _, other := range in.budgets {
-		if own != "" && other.ID != b.ID && slug(other) == own {
-			return other.Name, true
-		}
-	}
-	return "", false
-}
-
 func setOwner(tx *kernel.Tx, problems *kernel.Problems, b *domain.Budget, owner string) error {
 	unchanged := b.OwnerID != "" && b.OwnerID == owner
 	b.OwnerID, b.Scope = owner, domain.ScopeIndividual
@@ -198,20 +208,37 @@ func setOwner(tx *kernel.Tx, problems *kernel.Problems, b *domain.Budget, owner 
 	return err
 }
 
+const (
+	maxNameLen         = 120
+	problemNameTooLong = "categories.problem.nameTooLong"
+)
+
 // setCounted sets the categories and tags. What the budget counted before is kept even when the
 // category is gone, so an unrelated edit does not fail.
-func (in saved) setCounted(problems *kernel.Problems, b *domain.Budget, d Draft, before domain.Budget) *domain.Category {
+func (in saved) setCounted(tx *kernel.Tx, problems *kernel.Problems, b *domain.Budget, d Draft, before domain.Budget) (*domain.Category, bool) {
 	var create *domain.Category
 	ids := slices.Clone(d.CategoryIDs)
+	fromNew := false
 	if name := strings.TrimSpace(d.NewCategory); name != "" {
 		found, ok := existingCategory(in.categories, name)
 		if !ok {
+			if utf8.RuneCountInString(name) > maxNameLen {
+				problems.Add("categories", problemNameTooLong, maxNameLen)
+				return nil, true
+			}
+			// Never recreate a merged category ID as a new category named after its ID.
+			if succ, err := kernel.Successor(tx, kernel.Categories.Table(), name); err == nil && succ != "" {
+				problems.Add("categories", ProblemCategory)
+				return nil, true
+			}
 			found = domain.Category{ID: d.ID + "-category", Name: name, Kind: domain.KindExpense}
 			create = &found
 		}
 		ids = append([]string{found.ID}, ids...)
+		fromNew = true
 	}
 	var counted []string
+	var bad bool
 	for _, id := range ids {
 		if id == "" || slices.Contains(counted, id) {
 			continue
@@ -222,7 +249,12 @@ func (in saved) setCounted(problems *kernel.Problems, b *domain.Budget, d Draft,
 		}
 		i := slices.IndexFunc(in.categories, func(c domain.Category) bool { return c.ID == id })
 		if i < 0 || !d.Saving && in.categories[i].Kind != domain.KindExpense {
-			problems.Add("categories", ProblemCategory)
+			field := "categories"
+			if fromNew || len(counted) > 1 {
+				field = "also"
+			}
+			problems.Add(field, ProblemCategory)
+			bad = true
 			break
 		}
 	}
@@ -237,7 +269,7 @@ func (in saved) setCounted(problems *kernel.Problems, b *domain.Budget, d Draft,
 	if len(counted) == 0 && len(b.TrackedTags) == 0 {
 		problems.Add("categories", ProblemCounts)
 	}
-	return create
+	return create, bad
 }
 
 // existingCategory finds the category a typed name means: a top-level one first, then the only one
@@ -303,6 +335,8 @@ func (in saved) setTarget(tx *kernel.Tx, problems *kernel.Problems, b *domain.Bu
 	}
 	if t.Kind == ByDate && b.TargetDate.IsZero() {
 		problems.Add("targetDate", ProblemTargetDate)
+	} else if t.Kind == ByDate {
+		problems.CheckDay("targetDate", b.TargetDate)
 	}
 	return nil
 }

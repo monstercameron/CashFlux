@@ -5,9 +5,15 @@
 package design_test
 
 import (
+	"context"
+	"strings"
 	"testing"
 
+	"github.com/monstercameron/GoWebFrameWerks/app"
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
 
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -43,6 +49,19 @@ func TestHeldBarsHaveOneScale(t *testing.T) {
 	check("mortgage", "0.000%", "100.000%")
 }
 
+// Beside a house a small debt had a bar thinner than a pixel, so "You owe $200" stood over nothing.
+func TestASmallSideCanBeSeen(t *testing.T) {
+	s := showpiece(t, design.ShowpieceOpts{Picture: design.HeldPicture(design.HeldOpts{
+		Owned: rx.Const(design.HeldSide{Says: "You own much", Parts: []design.HeldPart{heldPart("house", 50_000_000)}}),
+		Owed:  rx.Const(design.HeldSide{Says: "You owe little", Parts: []design.HeldPart{heldPart("card", 15_000), heldPart("friend", 5_000)}}),
+	})})
+	for id, want := range map[string]string{"house": "100.000%", "card": "0.750%", "friend": "0.250%"} {
+		if got, _ := s.QueryAll(`[data-part="` + id + `"]`)[0].CSSVar("--size"); got != want {
+			t.Errorf("%s takes %s of the longer bar, want %s", id, got, want)
+		}
+	}
+}
+
 func TestHeldPartsAreReadOutAndChosen(t *testing.T) {
 	var chosen []string
 	doubtful := heldPart("card", 200_000)
@@ -59,7 +78,9 @@ func TestHeldPartsAreReadOutAndChosen(t *testing.T) {
 		}
 	}
 	press := func(key string) { slider.KeyDown(key); s.Flush() }
-	says("The card: $2,000.00, some of it") // the title speaks of what is owned
+	says("The house: $3,000.00, some of it") // the title speaks of what is owned, and of its largest part
+	press("End")
+	says("The card: $2,000.00, some of it")
 	press("Home")
 	says("The house: $3,000.00, some of it")
 	press("ArrowRight")
@@ -86,5 +107,27 @@ func TestHeldLeavesAnEmptySideOut(t *testing.T) {
 	})})
 	if len(s.QueryAll(`[data-side="owned"]`)) != 0 || len(s.QueryAll(`[data-side="owed"]`)) != 1 {
 		t.Error("a side with nothing on it has a bar")
+	}
+}
+
+// Firefox WebRender drops repeating-linear-gradient(0deg, ...) on wide held bars scaled via
+// scale: var(--size) 1, leaving unconfirmed striped accounts blank. Tiling a linear-gradient
+// with background-size/repeat-y renders identically in both Chromium and Firefox.
+func TestHeldDoubtStripesTileWithoutRepeatingGradient(t *testing.T) {
+	doubtful := heldPart("loan", 200_000)
+	doubtful.Doubt = true
+	mux := router.New()
+	mux.Handle("/t", func(ctx context.Context, _ *router.Context) h.Node {
+		return design.Showpiece(ctx, design.ShowpieceOpts{ID: "held", Picture: design.HeldPicture(design.HeldOpts{
+			Owned: rx.Const(design.HeldSide{}),
+			Owed:  rx.Const(design.HeldSide{Says: "You owe", Parts: []design.HeldPart{doubtful}}),
+		})})
+	})
+	page := testkit.RenderSSR(t, app.New(mux), "/t")
+	if strings.Contains(page.CSS, "repeating-linear-gradient") {
+		t.Errorf("held bar stripes use repeating-linear-gradient, which vanishes on wide bars in Firefox:\n%s", page.CSS)
+	}
+	if !strings.Contains(page.CSS, "linear-gradient(0deg,") || !strings.Contains(page.CSS, "repeat-y") {
+		t.Errorf("held bar stripes missing tiled linear-gradient repeat-y rule:\n%s", page.CSS)
 	}
 }

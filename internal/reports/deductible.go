@@ -52,7 +52,7 @@ func DeductibleTotals(
 
 	totals := map[string]int64{}
 	for _, t := range txns {
-		if !t.IsExpense() || !t.CountsInReports() {
+		if (!t.IsExpense() && !t.IsMoneyBack()) || !t.CountsInReports() {
 			continue
 		}
 		if !dateutil.InRange(t.Date, start, end) {
@@ -85,7 +85,7 @@ func DeductibleTotals(
 		if err != nil {
 			return DeductibleSummary{}, err
 		}
-		amount, err := conv.AbsChecked()
+		amount, err := conv.NegChecked()
 		if err != nil {
 			return DeductibleSummary{}, fmt.Errorf("deductible category %q expense magnitude: %w", t.CategoryID, err)
 		}

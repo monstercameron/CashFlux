@@ -23,6 +23,7 @@ func oldBalancesReading(s *Source, w Window) *Household {
 		panic(err)
 	}
 	out := &Household{Set: newSet(values, s.definitions), BuiltIn: s.builtIn, Decimals: s.decimals}
+	out.unread.of = map[string]slot{}
 	var others []About
 	for _, a := range s.about {
 		if _, known := values[a.Name]; !known && !s.defined[a.Name] && !healthNames[a.Name] && !a.ofBudgets() {

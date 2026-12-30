@@ -22,11 +22,12 @@ import (
 func (p *page) holding(ctx context.Context) h.Node {
 	open := p.follow(ctx)
 	now := func(t *rx.Track) investments.Holding { return *open(t).holding }
-	// Of an unclear holding only the currency can be said, or it can be deleted.
-	type can struct{ edit, trade, expired bool }
+	// Of an unclear holding only the currency can be said, or it can be deleted. One whose numbers cannot be right
+	// can only be deleted.
+	type can struct{ edit, trade, wrong, expired bool }
 	return h.Key(func(t *rx.Track) can {
 		held := now(t)
-		return can{held.CanEdit, held.CanEdit && !held.Unclear, held.Expired}
+		return can{held.CanEdit, held.CanEdit && !held.Unclear && !held.Wrong, held.Wrong, held.Expired}
 	}, func(ctx context.Context, may can) h.Node {
 		id, canEdit := now(rx.Untracked()).ID, may.trade
 		transactions := widgets.MenuEntry{ID: "transactions", Label: kit.Msg("web.investments.one.transactions"), OnSelect: func() {
@@ -37,7 +38,9 @@ func (p *page) holding(ctx context.Context) h.Node {
 			Answer: func(t *rx.Track) []design.Sentence { return holds(ctx, now(t)) },
 		}
 		remove := widgets.MenuEntry{ID: "remove", Label: kit.Msg("web.investments.one.remove"), Tone: widgets.ToneDanger, OnSelect: func() { p.remove(now(rx.Untracked())) }}
-		if may.edit && !may.trade {
+		if may.edit && may.wrong {
+			o.Main = &widgets.Action{ID: "remove", Label: remove.Label, OnClick: remove.OnSelect}
+		} else if may.edit && !may.trade {
 			o.Main = &widgets.Action{ID: currencyKey, Label: kit.Msg("web.investments.unclear.answer"), OnClick: func() { p.open(panel{verb: currencyKey, id: now(rx.Untracked()).AccountID}) }}
 			o.More = []widgets.MenuEntry{transactions, remove}
 		}
@@ -90,6 +93,9 @@ func worthOf(ctx context.Context, r investments.Row, today time.Time) design.Sen
 	if r.Expired {
 		return design.Say("web.investments.one.expired", design.Word("day", design.Day(ctx, r.Expires, today)))
 	}
+	if r.Wrong {
+		return design.Say("web.investments.one.wrong")
+	}
 	if r.Unclear {
 		return design.Say("web.investments.one.unclear")
 	}
@@ -112,7 +118,7 @@ func worthOf(ctx context.Context, r investments.Row, today time.Time) design.Sen
 }
 
 func facts(ctx context.Context, now rx.Getter[investments.Holding]) h.Node {
-	return h.Key(func(t *rx.Track) string { return string(now(t).Stamp) }, func(ctx context.Context, _ string) h.Node {
+	return design.Rewritten(ctx, func(t *rx.Track) string { return string(now(t).Stamp) + now(t).Today.Format(time.DateOnly) }, func(ctx context.Context) h.Node {
 		held := now(rx.Untracked())
 		var items []widgets.Description
 		add := func(key, value string) {
@@ -120,11 +126,13 @@ func facts(ctx context.Context, now rx.Getter[investments.Holding]) h.Node {
 				items = append(items, widgets.Description{Term: kit.Msg("web.investments.fact." + key), Value: kit.Lit(value)})
 			}
 		}
-		add("shares", howMany(ctx, held.Shares, held.Unit))
+		if !held.Wrong {
+			add("shares", howMany(ctx, held.Shares, held.Unit))
+		}
 		if !held.Expires.IsZero() {
 			add("expires", design.DayAlone(ctx, held.Expires, held.Today))
 		}
-		if !held.Unclear && !held.Expired {
+		if !held.Unclear && !held.Wrong && !held.Expired {
 			add("price", priced(ctx, held.Price, held.Priced, held.Today))
 		}
 		cost := i18n.T(ctx, "web.investments.fact.unknown")
@@ -225,7 +233,7 @@ func paid(ctx context.Context, now rx.Getter[investments.Holding]) h.Node {
 func (p *page) remove(held investments.Holding) {
 	p.do.Run(design.RunOpts{
 		Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.Remove(ctx, held.ID) },
-		Done: kit.Msg("web.investments.one.removed", i18n.Str("name", held.Name)),
+		Done: kit.Msg("web.investments.one.removed", design.Named("name", held.Name)),
 		Then: func(kernel.Receipt) { p.leave(panel{}) },
 	})
 }

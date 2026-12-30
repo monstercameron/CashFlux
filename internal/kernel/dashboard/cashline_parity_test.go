@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/accountview"
 	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -22,9 +21,15 @@ import (
 )
 
 func TestCashBeforeAndForecastMatchLegacyBalanceThrough(t *testing.T) {
+	for seed := range uint64(12) {
+		t.Run(fmt.Sprint(seed), func(t *testing.T) { matchLegacyBalanceThrough(t, 301+seed) })
+	}
+}
+
+func matchLegacyBalanceThrough(t *testing.T, seed uint64) {
 	today := time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)
 	k := kerneltest.New(t)
-	rng := rand.New(rand.NewPCG(301, 301))
+	rng := rand.New(rand.NewPCG(seed, 301))
 
 	accounts := []domain.Account{
 		{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: money.New(250000, "USD")},
@@ -113,35 +118,30 @@ func TestCashBeforeAndForecastMatchLegacyBalanceThrough(t *testing.T) {
 			t.Fatalf("cashBefore mismatch\nwant: %+v\ngot:  %+v", wantPast, gotPast)
 		}
 
-		// Legacy reference forecast scanning f.all directly for every (step, account).
-		planned := accountview.PrepareProjectionInputs(f.recurring)
-		legacyAfter := func(days int) (kernel.Total, error) {
-			sum, err := kernel.NewSummer(f.r)
-			if err != nil {
-				return kernel.Total{}, err
-			}
-			for _, account := range spend.Accounts {
-				bal, err := ledger.BalanceThrough(account, f.all, f.today.AddDate(0, 0, days))
-				if err != nil {
-					return kernel.Total{}, err
-				}
-				proj, err := planned.ProjectFor(account, bal, f.today, days)
-				if err != nil {
-					return kernel.Total{}, err
-				}
-				if err := sum.Add(money.New(proj.End, bal.Currency)); err != nil {
-					return kernel.Total{}, err
-				}
-			}
-			return sum.Total(), nil
+		// Forecast must match dues.Book.Forecast (the function Planning uses) at 30, 60, and 90 days.
+		book, err := f.savings()
+		if err != nil {
+			return struct{}{}, err
 		}
-		wantForecast := &Forecast{Accounts: len(spend.Accounts)}
-		for _, step := range []struct {
+		wantForecast := &Forecast{Accounts: len(f.cashAccounts()), Known: true}
+		for i, step := range []struct {
 			days  int
 			total *kernel.Total
-		}{{0, &wantForecast.Today}, {30, &wantForecast.In30}, {60, &wantForecast.In60}, {90, &wantForecast.In90}} {
-			if *step.total, err = legacyAfter(step.days); err != nil {
+		}{{30, &wantForecast.In30}, {60, &wantForecast.In60}, {90, &wantForecast.In90}} {
+			fc, err := book.Forecast(f.today.AddDate(0, 0, step.days))
+			if err != nil {
 				return struct{}{}, err
+			}
+			if i == 0 {
+				start, err := fc.Start.Amount.Sub(fc.Overdrawn.Amount)
+				if err != nil {
+					return struct{}{}, err
+				}
+				wantForecast.Today = kernel.Total{Amount: start, Missing: union(fc.Start.Missing, fc.Overdrawn.Missing)}
+			}
+			*step.total = kernel.Total{
+				Amount:  fc.End,
+				Missing: union(wantForecast.Today.Missing, union(fc.In.Missing, fc.Out.Missing)),
 			}
 		}
 		if !reflect.DeepEqual(wantForecast, gotForecast) {

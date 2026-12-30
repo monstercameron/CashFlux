@@ -3,6 +3,7 @@
 package recurdiscover
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -41,16 +42,17 @@ func Discover(txns []Txn, existing []Commitment, pins Pins, opts Options) Result
 		}
 	}
 
-	clusters := Cluster(txns, pins)
+	clusters, tracked := Cluster(txns, pins), matchersOf(existing)
 
 	var res Result
 	for _, c := range clusters {
 		// Evidence is computed up front because dedupe needs it: a commitment can
 		// be recognised by its amount+cadence fingerprint, not just by name.
-		ev, hasEv := buildEvidence(c.Txns, now, opts)
+		found, hasEv := analyze(c.Txns, opts)
+		ev := found.evidence
 		// Dedupe first: a cluster matching an existing commitment's matcher is a
 		// set of cycles for that commitment, never a new candidate.
-		if id, ok := matchExisting(c, ev, hasEv, existing); ok {
+		if id, ok := matchExisting(c, ev, hasEv, tracked); ok {
 			if !hasEv {
 				// No coherent rhythm/cost, but the identity match still means these
 				// transactions belong to the commitment; report them as cycles with a
@@ -69,9 +71,7 @@ func Discover(txns []Txn, existing []Commitment, pins Pins, opts Options) Result
 			continue // user marked this signature "not recurring"
 		}
 
-		for _, cand := range candidatesFromCluster(c, now, opts) {
-			res.Candidates = append(res.Candidates, cand)
-		}
+		res.Candidates = append(res.Candidates, candidatesFromCluster(c, found, hasEv, now, opts)...)
 	}
 
 	sortCandidates(res.Candidates)
@@ -82,72 +82,37 @@ func Discover(txns []Txn, existing []Commitment, pins Pins, opts Options) Result
 // candidatesFromCluster turns one signature cluster into zero, one, or two
 // candidates: it first tries to split a same-signature cluster that holds two
 // concurrent subscriptions, then models each (sub)group's rhythm and cost, keeping
-// only groups with a usable rhythm, coherent cost, and enough occurrences.
-func candidatesFromCluster(c SignatureCluster, now time.Time, opts Options) []Candidate {
-	txns := c.Txns
-	sorted := true
-	for i := 1; i < len(txns); i++ {
-		if !txns[i-1].Date.Equal(txns[i].Date) {
-			if txns[i].Date.Before(txns[i-1].Date) {
-				sorted = false
-				break
-			}
-		} else if txns[i].ID < txns[i-1].ID {
-			sorted = false
-			break
-		}
-	}
-	if !sorted {
-		txns = append([]Txn(nil), c.Txns...)
-		sort.SliceStable(txns, func(i, j int) bool {
-			if !txns[i].Date.Equal(txns[j].Date) {
-				return txns[i].Date.Before(txns[j].Date)
-			}
-			return txns[i].ID < txns[j].ID
-		})
-	}
-
+// only groups with a usable rhythm, coherent cost, and enough occurrences. whole is
+// what analyze said about the cluster, which is the answer when it is not split.
+func candidatesFromCluster(c SignatureCluster, whole analysis, usable bool, now time.Time, opts Options) []Candidate {
 	// Determine the split floor from the fastest plausible cadence (monthly).
 	splitFloor := CadenceMonthly.evidenceFloor()
 	if opts.MinOccurrences > 0 {
 		splitFloor = opts.MinOccurrences
 	}
-
-	var groups [][]Txn
-	if parts := splitAmounts(txns, splitFloor); parts != nil {
-		for _, idx := range parts {
-			g := make([]Txn, len(idx))
-			for i, k := range idx {
-				g[i] = txns[k]
-			}
-			groups = append(groups, g)
+	parts := splitAmounts(c.Txns, splitFloor)
+	if parts == nil {
+		if !usable {
+			return nil
 		}
-	} else {
-		groups = [][]Txn{txns}
+		return []Candidate{candidateFrom(c, c.Txns, whole, now, opts)}
 	}
-
 	var out []Candidate
-	for _, g := range groups {
-		if cand, ok := candidateFromGroup(c, g, now, opts); ok {
-			out = append(out, cand)
+	for _, idx := range parts {
+		g := make([]Txn, len(idx))
+		for i, k := range idx {
+			g[i] = c.Txns[k]
+		}
+		if found, ok := analyze(g, opts); ok {
+			out = append(out, candidateFrom(c, g, found, now, opts))
 		}
 	}
 	return out
 }
 
-// candidateFromGroup builds a candidate from one coherent group of transactions,
-// or reports ok=false when the group has no usable rhythm, incoherent cost, or too
-// few occurrences for its cadence.
-func candidateFromGroup(c SignatureCluster, g []Txn, now time.Time, opts Options) (Candidate, bool) {
-	ev, ok := buildEvidence(g, now, opts)
-	if !ok {
-		return Candidate{}, false
-	}
-	rh := detectRhythm(datesOf(g))
-	cost := analyzeCost(amountsOf(g), datesOf(g))
-	floor := effectiveFloor(rh.cadence, opts)
-	conf, tier := scoreConfidence(rh, cost, len(g), floor, ev.LastSeen, now)
-
+// candidateFrom builds a candidate from one coherent group of transactions.
+func candidateFrom(c SignatureCluster, g []Txn, found analysis, now time.Time, opts Options) Candidate {
+	conf, tier := scoreConfidence(found.rhythm, found.cost, len(g), effectiveFloor(found.rhythm.cadence, opts), found.evidence.LastSeen, now)
 	return Candidate{
 		Signature:  c.Canonical,
 		Payee:      representativePayee(g),
@@ -156,28 +121,32 @@ func candidateFromGroup(c SignatureCluster, g []Txn, now time.Time, opts Options
 		IsIncome:   c.Direction == In,
 		Confidence: conf,
 		Tier:       tier,
-		Evidence:   ev,
-	}, true
+		Evidence:   found.evidence,
+	}
 }
 
-// buildEvidence runs rhythm + cost over a group and, when both cohere and the
+// analysis is what a group of transactions says about itself.
+type analysis struct {
+	rhythm   rhythm
+	cost     costResult
+	evidence Evidence
+}
+
+// analyze runs rhythm + cost over a group and, when both cohere and the
 // occurrence count clears the cadence's evidence floor, assembles the Evidence the
 // UI renders. It reports ok=false otherwise.
-func buildEvidence(g []Txn, now time.Time, opts Options) (Evidence, bool) {
+func analyze(g []Txn, opts Options) (analysis, bool) {
 	if len(g) < 2 {
-		return Evidence{}, false
+		return analysis{}, false
 	}
 	dates := datesOf(g)
 	rh := detectRhythm(dates)
-	if rh.cadence == CadenceUnknown || rh.fit < minRhythmFit {
-		return Evidence{}, false
-	}
-	if len(g) < effectiveFloor(rh.cadence, opts) {
-		return Evidence{}, false
+	if rh.cadence == CadenceUnknown || rh.fit < minRhythmFit || len(g) < effectiveFloor(rh.cadence, opts) {
+		return analysis{}, false
 	}
 	cost := analyzeCost(amountsOf(g), dates)
 	if !cost.coherent {
-		return Evidence{}, false
+		return analysis{}, false
 	}
 
 	first, last := dates[0], dates[0]
@@ -189,13 +158,10 @@ func buildEvidence(g []Txn, now time.Time, opts Options) (Evidence, bool) {
 			last = d
 		}
 	}
-	cur := ""
-	if len(g) > 0 {
-		cur = g[0].Currency
-	}
-	return Evidence{
+	return analysis{rhythm: rh, cost: cost, evidence: Evidence{
 		Count:        len(g),
 		Cadence:      rh.cadence,
+		MonthDays:    rh.monthDays,
 		AnchorDay:    rh.anchorDay,
 		WindowSpread: rh.spread,
 		PostsBy:      rh.postsBy,
@@ -203,8 +169,8 @@ func buildEvidence(g []Txn, now time.Time, opts Options) (Evidence, bool) {
 		FirstSeen:    dayOf(first),
 		LastSeen:     dayOf(last),
 		TxnIDs:       txnIDs(g),
-		Currency:     cur,
-	}, true
+		Currency:     g[0].Currency,
+	}}, true
 }
 
 // effectiveFloor is the cadence's evidence floor with the MinOccurrences override
@@ -258,27 +224,18 @@ func minimalEvidence(g []Txn) Evidence {
 //     where nothing has been linked yet.
 //
 // ev/hasEv are the cluster's evidence, needed only by the fingerprint signal.
-func matchExisting(c SignatureCluster, ev Evidence, hasEv bool, existing []Commitment) (string, bool) {
-	cCore := coreSignature(c.Canonical)
-	for _, e := range existing {
+func matchExisting(c SignatureCluster, ev Evidence, hasEv bool, tracked []matcher) (string, bool) {
+	cCore := coreOf(c.Canonical)
+	for i := range tracked {
+		e := &tracked[i]
 		if e.Direction != c.Direction {
 			continue
 		}
 		if e.AccountID != "" && c.AccountID != "" && e.AccountID != c.AccountID {
 			continue
 		}
-		// (1) signatures this commitment has actually been paying.
-		matched := false
-		for _, s := range e.Signatures {
-			if coreMatches(coreSignature(s), cCore) {
-				matched = true
-				break
-			}
-		}
-		// (2) the display name.
-		if !matched && coreMatches(coreSignature(Signature(e.Payee)), cCore) {
-			matched = true
-		}
+		// (1) signatures this commitment has actually been paying, and (2) the display name.
+		matched := slices.ContainsFunc(e.cores, func(own core) bool { return own.matches(cCore) })
 		// (3) the amount+cadence fingerprint, only on a shared account.
 		if !matched && hasEv && e.AccountID != "" && e.AccountID == c.AccountID && e.matchesFingerprint(ev) {
 			matched = true
@@ -288,6 +245,24 @@ func matchExisting(c SignatureCluster, ev Evidence, hasEv bool, existing []Commi
 		}
 	}
 	return "", false
+}
+
+// matcher is a commitment with the core signatures it goes by, worked out once for all clusters.
+type matcher struct {
+	Commitment
+	cores []core
+}
+
+func matchersOf(existing []Commitment) []matcher {
+	out := make([]matcher, len(existing))
+	for i, e := range existing {
+		cores := make([]core, 0, len(e.Signatures)+1)
+		for _, s := range e.Signatures {
+			cores = append(cores, coreOf(s))
+		}
+		out[i] = matcher{Commitment: e, cores: append(cores, coreOf(Signature(e.Payee)))}
+	}
+	return out
 }
 
 // FromDomainCadence maps a persisted domain cadence onto discovery's richer
@@ -318,35 +293,36 @@ func FromDomainCadence(c domain.RecurringCadence) Cadence {
 	}
 }
 
-// coreSignature drops the '#' reference placeholders from a signature, leaving the
-// stable merchant tokens — the identity a clean commitment name shares with a
-// noisy cluster canonical.
-func coreSignature(sig string) string {
-	toks := strings.Fields(sig)
-	kept := make([]string, 0, len(toks))
-	for _, t := range toks {
-		if t == "#" {
-			continue
-		}
-		kept = append(kept, t)
-	}
-	return strings.Join(kept, " ")
+// core is a signature without the '#' reference placeholders: the stable merchant
+// tokens, the identity a clean commitment name shares with a noisy cluster canonical.
+type core struct {
+	text   string
+	tokens []sigToken
 }
 
-// coreMatches reports whether two core signatures identify the same merchant:
+func coreOf(sig string) core {
+	tokens := slices.DeleteFunc(tokensOf(sig), func(t sigToken) bool { return t.text == "#" })
+	words := make([]string, len(tokens))
+	for i, t := range tokens {
+		words[i] = t.text
+	}
+	return core{text: strings.Join(words, " "), tokens: tokens}
+}
+
+// matches reports whether two core signatures identify the same merchant:
 // exact (non-empty), or fuzzy at or above the join threshold when both clear the
 // length floor.
-func coreMatches(a, b string) bool {
-	if a == "" || b == "" {
+func (c core) matches(other core) bool {
+	if c.text == "" || other.text == "" {
 		return false
 	}
-	if a == b {
+	if c.text == other.text {
 		return true
 	}
-	if len(a) < minFuzzySignatureLen || len(b) < minFuzzySignatureLen {
+	if len(c.text) < minFuzzySignatureLen || len(other.text) < minFuzzySignatureLen {
 		return false
 	}
-	return tokenSetSimilarity(a, b) >= fuzzyJoinThreshold
+	return similarTokens(c.tokens, other.tokens) >= fuzzyJoinThreshold
 }
 
 // sigMatches reports whether two signatures identify the same merchant: exact, or

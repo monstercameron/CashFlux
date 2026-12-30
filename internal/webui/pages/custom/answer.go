@@ -4,9 +4,7 @@ package custom
 
 import (
 	"context"
-	"strings"
 
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
@@ -21,7 +19,7 @@ func (p *custom) opening(ctx context.Context, page pages.Page) *design.Opening {
 	case pages.Ready:
 		answer := []design.Sentence{written(page.Opening.Words)}
 		if missing := page.Opening.Missing; len(missing) > 0 {
-			answer = append(answer, design.Say("web.custom.answer.missing", design.Word("currencies", strings.Join(missing, i18n.T(ctx, "web.custom.sep")))))
+			answer = append(answer, design.Say("web.custom.answer.missing", design.Word("currencies", design.Listed(ctx, missing))))
 		}
 		return &design.Opening{Answer: answer}
 	case pages.Gone:

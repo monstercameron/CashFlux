@@ -155,7 +155,7 @@ func TestAuthRPCPublicSetMatchesSkipMap(t *testing.T) {
 	}
 
 	// GetEntitlement requires auth, skips entitlement, reports Active=false for unpaid & suspended.
-	unpaidTok := mintTestSession(t, Config{SessionKey: "0123456789abcdef0123456789abcdef"}, "ent-unpaid", time.Minute)
+	unpaidTok := signedInAs(t, Config{SessionKey: "0123456789abcdef0123456789abcdef"}, st, "ent-unpaid", time.Minute)
 	unpaidClient := authrpc.NewClient(srv.URL, func() string { return unpaidTok })
 	ent, err := unpaidClient.GetEntitlement(ctx, backendrpc.GetEntitlementRequest{})
 	if err != nil || ent.Active || ent.Reason != backendrpc.EntitlementReasonPlanTierInsufficient {
@@ -164,12 +164,12 @@ func TestAuthRPCPublicSetMatchesSkipMap(t *testing.T) {
 	if _, err := unpaidClient.ListDevices(ctx, backendrpc.ListDevicesRequest{}); !errors.Is(err, authrpc.ErrForbidden) {
 		t.Fatalf("unpaid ListDevices = %v, want ErrForbidden", err)
 	}
-	suspTok := mintTestSession(t, Config{SessionKey: "0123456789abcdef0123456789abcdef"}, "ent-susp", time.Minute)
+	suspTok := signedInAs(t, Config{SessionKey: "0123456789abcdef0123456789abcdef"}, st, "ent-susp", time.Minute)
 	suspEnt, err := authrpc.NewClient(srv.URL, func() string { return suspTok }).GetEntitlement(ctx, backendrpc.GetEntitlementRequest{})
 	if err != nil || suspEnt.Active || suspEnt.Reason != backendrpc.EntitlementReasonAdminSuspended {
 		t.Fatalf("suspended GetEntitlement = (%+v, %v)", suspEnt, err)
 	}
-	paidTok := mintTestSession(t, Config{SessionKey: "0123456789abcdef0123456789abcdef"}, "ent-paid", time.Minute)
+	paidTok := signedInAs(t, Config{SessionKey: "0123456789abcdef0123456789abcdef"}, st, "ent-paid", time.Minute)
 	paidEnt, err := authrpc.NewClient(srv.URL, func() string { return paidTok }).GetEntitlement(ctx, backendrpc.GetEntitlementRequest{})
 	if err != nil || !paidEnt.Active || paidEnt.Reason != backendrpc.EntitlementReasonOK {
 		t.Fatalf("paid GetEntitlement = (%+v, %v)", paidEnt, err)
@@ -334,10 +334,9 @@ func TestAuthWireFullDeviceLifecycleAndRevokeSemantics(t *testing.T) {
 	if _, err := anon.RefreshToken(ctx, backendrpc.RefreshTokenRequest{RefreshToken: victimPair.RefreshToken}); !errors.Is(err, authrpc.ErrUnauthenticated) {
 		t.Fatalf("refresh after RevokeDevice = %v, want ErrUnauthenticated", err)
 	}
-	// Access tokens are stateless JWTs (15m TTL) with no family revocation check:
-	// the already-issued access token stays accepted until it expires.
-	if _, err := victimClient.ListDevices(ctx, backendrpc.ListDevicesRequest{}); err != nil {
-		t.Fatalf("stateless access token after RevokeDevice unexpectedly failed: %v", err)
+	// The access token that it has already ends with it.
+	if _, err := victimClient.ListDevices(ctx, backendrpc.ListDevicesRequest{}); !errors.Is(err, authrpc.ErrUnauthenticated) {
+		t.Fatalf("access token after RevokeDevice = %v, want ErrUnauthenticated", err)
 	}
 
 	// 8. Logout revokes its refresh family idempotently.

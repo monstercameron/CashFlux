@@ -14,10 +14,10 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/dashlayout"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/pages"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/tiles"
 )
@@ -550,7 +550,7 @@ func TestDamagedFiguresAreAnError(t *testing.T) {
 // TestProblemsHaveWording checks that no code would show up raw on a page.
 func TestProblemsHaveWording(t *testing.T) {
 	for _, code := range []string{pages.ProblemName, pages.ProblemNameLong, pages.ProblemNameTaken, pages.ProblemOpening, pages.ProblemOpeningLong, pages.ProblemWidth} {
-		if i18n.Source(code) == code {
+		if kerneltext.Say(code) == code {
 			t.Errorf("%s has no wording", code)
 		}
 	}

@@ -4,6 +4,7 @@ package investments_test
 
 import (
 	"errors"
+	"math"
 	"reflect"
 	"slices"
 	"testing"
@@ -237,9 +238,9 @@ func TestNothingToSay(t *testing.T) {
 // A balance that cannot be worked out is named and never counted as something else.
 func TestBrokenBalance(t *testing.T) {
 	f, api := empty(t)
-	f.Broken("a transaction in another currency than its account", integrity.CheckCurrencyMismatch)
+	f.Broken("a sum that is larger than any number", integrity.CheckBalance)
 	kerneltest.Seed(t, f, kernel.Accounts, account("broker", domain.TypeInvestment, usd(5000), on(2026, 1, 1)))
-	kerneltest.Seed(t, f, kernel.Transactions, entry("odd", "broker", on(2026, 2, 1), eur(5)))
+	kerneltest.Seed(t, f, kernel.Transactions, entry("odd", "broker", on(2026, 2, 1), usd(math.MaxInt64)))
 	_, err := api.Page(t.Context(), investments.View{})
 	refuses(t, err, "accounts balance")
 	_, err = api.Prices(t.Context())
@@ -257,7 +258,7 @@ func TestScopes(t *testing.T) {
 		domain.AccountGroup{ID: "g1", Name: "Spending", Order: 1, AccountIDs: []string{"checking"}})
 	got := page(t, api, investments.View{GroupID: "g2"})
 	want := investments.Scopes{
-		Members:  []investments.Choice{{ID: "m1", Name: "ada"}, {ID: investments.Household}},
+		Members:  []investments.Choice{{ID: "m1", Name: "ada"}, {ID: "m3", Name: "Bo"}, {ID: "m2", Name: "Zed"}, {ID: investments.Household}},
 		Groups:   []investments.Choice{{ID: "g2", Name: "Later"}},
 		Accounts: []investments.Choice{{ID: "broker", Name: "The broker"}, {ID: "mine", Name: "The mine"}, {ID: "pension", Name: "The pension"}},
 	}
@@ -269,6 +270,26 @@ func TestScopes(t *testing.T) {
 	}
 	if ours := page(t, api, investments.View{MemberID: investments.Household}); ours.Name != "" || len(ours.Accounts) != 2 {
 		t.Errorf("of the household: %+v", ours.Accounts)
+	}
+}
+
+func TestAnAccountInPartsIsInTheViewOfEverybodyWithAPart(t *testing.T) {
+	f, api := invested(t)
+	kerneltest.Seed(t, f, kernel.Members, domain.Member{ID: "m1", Name: "Ada"}, domain.Member{ID: "m2", Name: "Bo"}, domain.Member{ID: "m3", Name: "Cy"})
+	parts := account("parts", domain.TypeInvestment, usd(1000), on(2026, 1, 1))
+	parts.OwnerID, parts.OwnershipShares = "m1", map[string]int{"m1": 60, "m2": 40}
+	kerneltest.Seed(t, f, kernel.Accounts, parts)
+	for member, want := range map[string]int{"m1": 1, "m2": 1, "m3": 0, investments.Household: 3} {
+		got := page(t, api, investments.View{MemberID: member})
+		if len(got.Accounts) != want {
+			t.Errorf("in the view of %s there are %d accounts, want %d", member, len(got.Accounts), want)
+		}
+		if none := got.Opening.Way == investments.NoneOwned; none != (want == 0) {
+			t.Errorf("in the view of %s the page says %s", member, got.Opening.Way)
+		}
+		if n := len(got.Scopes.Members); n != 4 {
+			t.Errorf("%d members to choose from, want all three and the household: %+v", n, got.Scopes.Members)
+		}
 	}
 }
 
@@ -676,5 +697,64 @@ func TestIndexDuplicateDateProblem(t *testing.T) {
 	var invalid *kernel.InvalidError
 	if !errors.As(err, &invalid) || len(invalid.Problems) != 1 || invalid.Problems[0].Code != investments.ProblemIndexDuplicate {
 		t.Fatalf("got %v, want %s", err, investments.ProblemIndexDuplicate)
+	}
+}
+
+func TestArchivedAccountSalesStayInHouseholdMemberAndGroupViews(t *testing.T) {
+	f, api := empty(t)
+	kerneltest.Seed(t, f, kernel.Members,
+		domain.Member{ID: "m-alice", Name: "Alice"},
+		domain.Member{ID: "m-bob", Name: "Bob"},
+	)
+	active := account("active", domain.TypeInvestment, usd(5000_00), on(2025, 1, 1))
+	active.OwnerID = "m-alice"
+	oldAlice := account("old-alice", domain.TypeInvestment, usd(2000_00), on(2025, 1, 1))
+	oldAlice.OwnerID = "m-alice"
+	oldAlice.Archived = true
+	oldBob := account("old-bob", domain.TypeInvestment, usd(3000_00), on(2025, 1, 1))
+	oldBob.OwnerID = "m-bob"
+	oldBob.Archived = true
+	kerneltest.Seed(t, f, kernel.Accounts, active, oldAlice, oldBob)
+	kerneltest.Seed(t, f, kernel.AccountGroups, domain.AccountGroup{
+		ID: "g-alice", Name: "Alice Group", AccountIDs: []string{"active", "old-alice"},
+	})
+	kerneltest.Seed(t, f, kernel.RealizedSales,
+		domain.RealizedSale{ID: "s-alice", AccountID: "old-alice", Name: "Apple", Date: on(2026, 2, 10), Shares: 10, ProceedsMinor: 1500_00, BasisMinor: 1000_00, GainMinor: 500_00, LongTermGainMinor: 500_00, SaleDetails: domain.SaleDetails{Currency: "USD"}},
+		domain.RealizedSale{ID: "s-bob", AccountID: "old-bob", Name: "Bond", Date: on(2026, 2, 12), Shares: 5, ProceedsMinor: 700_00, BasisMinor: 500_00, GainMinor: 200_00, LongTermGainMinor: 200_00, SaleDetails: domain.SaleDetails{Currency: "USD"}},
+	)
+
+	// Unfiltered view holds sales of all archived accounts while Total/Accounts leave archived out.
+	all := page(t, api, investments.View{})
+	if all.Total.Amount != usd(5000_00) || len(all.Accounts) != 1 {
+		t.Fatalf("unfiltered owned now = total %v, accounts %d, want $5000 / 1", all.Total.Amount, len(all.Accounts))
+	}
+	if len(all.Sales) != 1 || all.Sales[0].Gain.Amount != usd(700_00) || len(all.Sales[0].Rows) != 2 {
+		t.Fatalf("unfiltered sales = %+v, want 2 sales totaling $700.00", all.Sales)
+	}
+
+	// Member view includes that member's archived sales (and excludes other members').
+	bob := page(t, api, investments.View{MemberID: "m-bob"})
+	if len(bob.Accounts) != 0 || len(bob.Sales) != 1 || bob.Sales[0].Gain.Amount != usd(200_00) {
+		t.Fatalf("bob view = accounts %d, sales %+v, want 0 accounts and $200.00 gain", len(bob.Accounts), bob.Sales)
+	}
+
+	// Group view includes archived accounts in that group.
+	grp := page(t, api, investments.View{GroupID: "g-alice"})
+	if len(grp.Accounts) != 1 || len(grp.Sales) != 1 || grp.Sales[0].Gain.Amount != usd(500_00) {
+		t.Fatalf("group view = accounts %d, sales %+v, want 1 account and $500.00 gain", len(grp.Accounts), grp.Sales)
+	}
+
+	// Choosing a single active account shows only that account's sales.
+	one := page(t, api, investments.View{AccountID: "active"})
+	if len(one.Sales) != 0 {
+		t.Fatalf("single account view sales = %+v, want empty", one.Sales)
+	}
+
+	// Even when every investment account is archived, past sales keep the page non-empty.
+	active.Archived = true
+	kerneltest.Seed(t, f, kernel.Accounts, active)
+	onlyArchived := page(t, api, investments.View{})
+	if onlyArchived.Empty || len(onlyArchived.Accounts) != 0 || len(onlyArchived.Sales) != 1 || onlyArchived.Sales[0].Gain.Amount != usd(700_00) {
+		t.Fatalf("all-archived view = empty:%v accounts:%d sales:%+v", onlyArchived.Empty, len(onlyArchived.Accounts), onlyArchived.Sales)
 	}
 }

@@ -37,7 +37,7 @@ func (q question) words() string { return "web.help." + q.id + ".words" }
 var topics = []topic{
 	{topicStart, []question{
 		{"begin", []link{{"setup", "/setup"}, {"import", "/documents?open=new"}}},
-		{"spend", []link{{"sum", "/?open=sum"}}},
+		{"spend", []link{{"sum", "/"}}},
 		{"pages", []link{{"home", "/"}, {"budgets", "/budgets"}, {"reports", "/reports"}, {"networth", "/networth"}, {"planning", "/planning"}}},
 		{"sample", []link{{"setup", "/setup"}}},
 	}},
@@ -58,13 +58,13 @@ var topics = []topic{
 		{"someone", []link{{"addPerson", "/household?open=new"}}},
 		{"whose", []link{{"accounts", "/accounts"}, {"household", "/household"}}},
 		{"role", []link{{"household", "/household"}}},
-		{"device", []link{{"plans", "/plans"}}},
+		{"device", []link{{"sync", "/settings?view=cloud"}, {"plans", "/plans"}}},
 	}},
 	{"data", []question{
 		{"where", []link{{"about", "/about"}}},
-		{"backup", []link{{"transactions", "/transactions"}}},
+		{"backup", []link{{"backup", "/settings?view=data"}}},
 		{"undo", []link{{"activity", "/activity"}}},
-		{"passcode", []link{{"household", "/household"}}},
+		{"passcode", []link{{"lock", "/settings?view=vault"}}},
 		{"assistant", []link{{"assistant", "/assistant"}}},
 		{"offline", nil},
 	}},
@@ -77,14 +77,6 @@ var topics = []topic{
 
 // keysFound is what a search for the keys finds. The topic itself has a list instead.
 var keysFound = question{topicKeys, []link{{"keys", "/help?view=keys"}}}
-
-// topicByID returns nil for an id there is no topic of.
-func topicByID(id string) *topic {
-	if i := slices.IndexFunc(topics, func(t topic) bool { return t.id == id }); i >= 0 {
-		return &topics[i]
-	}
-	return nil
-}
 
 // topicOf returns the topic a question belongs to, or nil.
 func topicOf(questionID string) *topic {

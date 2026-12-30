@@ -7,7 +7,6 @@ import (
 	"reflect"
 	"slices"
 
-	"github.com/monstercameron/CashFlux/internal/credithealth"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/healthscore"
@@ -42,8 +41,10 @@ var healthNames = func() map[string]bool {
 	return out
 }()
 
-// health returns the figures behind the health score, and the score by the function its own page uses.
-func health(d engineenv.Data) map[string]float64 {
+// health returns the figures behind the health score, and the score by the function its own page uses, from the
+// same measures and with the same currencies left out. So it needs no other rates to try: a household whose
+// only income has no exchange rate has no score, here as there.
+func health(d engineenv.Data) reading {
 	out, measured := engineenv.HealthAtoms(d)
 	if !measured.Typical.Known() {
 		// Without a finished month there is no average one. Nothing is not what it costs.
@@ -51,21 +52,40 @@ func health(d engineenv.Data) map[string]float64 {
 			delete(out, name)
 		}
 	}
-	if in := measured.Inputs(false); len(in.Unavailable) == 0 {
-		if score := healthscore.Evaluate(in); score.Band != healthscore.BandNoData {
-			out[healthScore] = float64(score.Score)
-		}
+	if score := healthscore.Evaluate(measured.Inputs(true)); score.Band != healthscore.BandNoData {
+		out[healthScore] = float64(score.Score)
+	}
+	missing, all := engineenv.HealthMissing(measured)
+	missing[healthScore] = all
+	return reading{values: out, missing: missing}
+}
+
+// cardsUsed adds how much of the limits of the cards is used. It is a figure of its own, not a formula over the
+// two sums, for those are rounded. Without a card with a limit nothing is used, unless a rate is missing.
+func (r *reading) cardsUsed(used engineenv.CardUse, err error) {
+	if err != nil {
+		return
+	}
+	if used.Limited || len(used.Missing) == 0 {
+		r.values[creditUse] = float64(used.Percent)
+	}
+	if len(used.Missing) > 0 {
+		r.missing[creditUse] = used.Missing // Without a rate there is a map.
+	}
+}
+
+// typical returns the figures of an average month. Without a finished month there is none.
+func typical(d engineenv.Data) map[string]float64 {
+	out, month := engineenv.TypicalAtoms(d)
+	if !month.Known() {
+		return nil
 	}
 	return out
 }
 
-// recorded returns the other figures that are read from the records.
-func recorded(d engineenv.Data) map[string]float64 {
-	out := engineenv.Atoms(d)
-	if credit := credithealth.EvaluateWithRates(engineenv.CreditInputs(d), d.Rates); credit.ProxyKnown {
-		out[creditProxy] = float64(credit.ProxyScore)
-	}
-	return out
+// counted returns the figures that need nothing but the records themselves, the totals among them.
+func counted(d engineenv.Data) map[string]float64 {
+	return engineenv.NewReading(d).Atoms(engineenv.Rest)
 }
 
 // unrated lists the currencies in the records, sorted, that have no exchange rate.
@@ -86,7 +106,11 @@ func unrated(d engineenv.Data) []string {
 	}
 	for _, b := range d.Budgets {
 		use(b.Limit)
+		for added := range maps.Values(b.PeriodBoosts) {
+			use(money.New(added, b.Limit.Currency)) // to one period, also of a budget without a limit
+		}
 	}
+	use(d.Everyday.In(d.Now))
 	for _, g := range d.Goals {
 		use(g.TargetAmount, g.CurrentAmount)
 		for _, part := range g.Allocations {
@@ -140,13 +164,14 @@ type eraser struct {
 }
 
 func erase[T any](e eraser, records []T) []T {
-	return e.copy(reflect.ValueOf(records)).Interface().([]T)
+	return e.copy(reflect.ValueOf(records), false).Interface().([]T)
 }
 
 var moneyType = reflect.TypeFor[money.Money]()
 
-// copy returns a copy of v in which no amount is in one of the currencies.
-func (e eraser) copy(v reflect.Value) reflect.Value {
+// copy returns a copy of v in which no amount is in one of the currencies. A record in one of them also has amounts that
+// are only a number of minor units, such as the earlier limits of a budget. lost says that v is in such a record.
+func (e eraser) copy(v reflect.Value, lost bool) reflect.Value {
 	if v.Type() == moneyType {
 		if m := v.Interface().(money.Money); slices.Contains(e.codes, m.Currency) {
 			return reflect.ValueOf(money.Zero(e.base))
@@ -157,6 +182,7 @@ func (e eraser) copy(v reflect.Value) reflect.Value {
 	switch v.Kind() {
 	case reflect.Struct:
 		out.Set(v)
+		lost = lost || e.lost(v)
 		for i := range v.NumField() {
 			field := v.Type().Field(i)
 			switch {
@@ -164,7 +190,7 @@ func (e eraser) copy(v reflect.Value) reflect.Value {
 			case field.Name == "Currency" && field.Type.Kind() == reflect.String && slices.Contains(e.codes, v.Field(i).String()):
 				out.Field(i).SetString(e.base)
 			default:
-				out.Field(i).Set(e.copy(v.Field(i)))
+				out.Field(i).Set(e.copy(v.Field(i), lost))
 			}
 		}
 	case reflect.Slice:
@@ -173,7 +199,7 @@ func (e eraser) copy(v reflect.Value) reflect.Value {
 		}
 		out = reflect.MakeSlice(v.Type(), v.Len(), v.Len())
 		for i := range v.Len() {
-			out.Index(i).Set(e.copy(v.Index(i)))
+			out.Index(i).Set(e.copy(v.Index(i), lost))
 		}
 	case reflect.Map:
 		if v.IsNil() {
@@ -181,16 +207,36 @@ func (e eraser) copy(v reflect.Value) reflect.Value {
 		}
 		out = reflect.MakeMapWithSize(v.Type(), v.Len())
 		for _, key := range v.MapKeys() {
-			out.SetMapIndex(key, e.copy(v.MapIndex(key)))
+			out.SetMapIndex(key, e.copy(v.MapIndex(key), lost))
 		}
 	case reflect.Pointer:
 		if v.IsNil() {
 			return v
 		}
 		out = reflect.New(v.Type().Elem())
-		out.Elem().Set(e.copy(v.Elem()))
+		out.Elem().Set(e.copy(v.Elem(), lost))
+	case reflect.Int64:
+		if lost {
+			return out
+		}
+		return v
 	default:
 		return v
 	}
 	return out
+}
+
+// lost reports whether a record is in one of the currencies: it says so itself, or its own amount is.
+func (e eraser) lost(record reflect.Value) bool {
+	for i := range record.NumField() {
+		field, value := record.Type().Field(i), record.Field(i)
+		switch {
+		case !field.IsExported():
+		case field.Name == "Currency" && value.Kind() == reflect.String && slices.Contains(e.codes, value.String()):
+			return true
+		case value.Type() == moneyType && slices.Contains(e.codes, value.Interface().(money.Money).Currency):
+			return true
+		}
+	}
+	return false
 }

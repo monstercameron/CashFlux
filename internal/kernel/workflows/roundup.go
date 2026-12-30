@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/made"
+	"github.com/monstercameron/CashFlux/internal/kernelread/rounding"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/savings"
 	"github.com/monstercameron/CashFlux/internal/sweep"
@@ -22,7 +23,7 @@ import (
 // newRoundUp is the round-up before anybody has set it up.
 func newRoundUp(today time.Time) Draft {
 	return Draft{ID: RoundUpID, On: true, Actions: []Action{{Kind: ActionRoundUp, Step: roundUpSizes[0]}},
-		Start: Start{Kind: workflow.TriggerScheduled, Every: domain.CadenceMonthly, FirstDay: nextMonthly(today, "", true)}}
+		Start: Start{Kind: workflow.TriggerScheduled, Every: domain.CadenceMonthly, FirstDay: rounding.NextRun(today, "", true)}}
 }
 
 func hasRoundUp(p prefs.Prefs) bool {
@@ -60,16 +61,21 @@ func (d desk) roundUp(draft Draft, before prefs.Prefs) (map[string]any, kernel.P
 	if !slices.Contains(roundUpSizes, action.Step) {
 		problems.Add(actionField(0, "step"), ProblemRoundUp)
 	}
-	if field, code := d.home.monthlyProblem(action.record()); code != "" {
+	if field, code := d.home.monthlyProblem(action.record()); code != "" && (draft.On || code != ProblemRoundUpTwice) {
 		problems.Add(actionField(0, field), code)
 	}
 	last, ok := lastPeriod(dateutil.CalendarDayUTC(draft.Start.FirstDay), d.today, before)
 	if !ok {
 		problems.Add("start.firstDay", ProblemRoundUp)
 	}
+	left := before.RoundUpLeftOut
+	if last != before.RoundUpLastPeriod {
+		left = ""
+	}
 	return map[string]any{
 		"roundUpName": name, "roundUpEnabled": draft.On, "roundUpFromAccountId": action.FromAccountID, "roundUpToAccountId": action.ToAccountID,
 		"roundUpGranularityMinor": int64(action.Step) * sweep.Unit(d.home.accounts[action.FromAccountID].Currency, d.home.rates.TwoDecimals), "roundUpLastPeriod": last,
+		leftOutField: left,
 	}, problems
 }
 
@@ -79,7 +85,7 @@ func lastPeriod(first, today time.Time, before prefs.Prefs) (string, bool) {
 	next := dateutil.MonthStart(today).AddDate(0, 1, 0)
 	switch {
 	case (before.RoundUpEnabled || before.RoundUpLastPeriod == "") &&
-		first.Equal(nextMonthly(today, before.RoundUpLastPeriod, before.RoundUpLastPeriod == "")):
+		first.Equal(rounding.NextRun(today, before.RoundUpLastPeriod, before.RoundUpLastPeriod == "")):
 		return before.RoundUpLastPeriod, true
 	case first.Equal(next):
 		return savings.PeriodKey(today, "monthly"), true
@@ -109,6 +115,9 @@ func setMonthlyOn(tx *kernel.Tx, id string, on bool) error {
 			return refused(actionField(0, field), code)
 		}
 		changes[last] = savings.PeriodKey(tx.Today(), "monthly")
+		if id == RoundUpID {
+			changes[leftOutField] = "" // nothing is moved for the months it was off
+		}
 	}
 	return setPreferences(tx, changes)
 }
@@ -174,5 +183,5 @@ func removeRoundUp(tx *kernel.Tx) error {
 		return kernel.ErrNotFound
 	}
 	return setPreferences(tx, map[string]any{"roundUpName": "", "roundUpEnabled": false, "roundUpFromAccountId": "", "roundUpToAccountId": "",
-		"roundUpGranularityMinor": 0, "roundUpLastPeriod": ""})
+		"roundUpGranularityMinor": 0, "roundUpLastPeriod": "", leftOutField: ""})
 }

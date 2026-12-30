@@ -20,6 +20,7 @@ type UnusualJob struct {
 	in              Input
 	phase, position int
 	debt            debtpay.Dataset
+	liabilityIDs    map[string]bool
 	counterparts    map[debtCounterpartKey]map[int64][]int
 	transactions    []domain.Transaction
 	byID            map[string]*domain.Transaction
@@ -28,6 +29,7 @@ type UnusualJob struct {
 	insights        []smart.Insight
 	expectedTxnIDs  map[string][]string
 	recentSince     time.Time
+	rawOnly         bool
 }
 
 type debtCounterpartKey struct {
@@ -40,66 +42,31 @@ func NewUnusualJob(in Input) *UnusualJob {
 	return &UnusualJob{in: in, byID: make(map[string]*domain.Transaction, len(in.Transactions))}
 }
 
+// newRawUnusualJob prepares a job that returns only raw unusual findings without allocating byID
+// or formatting Smart insights.
+func newRawUnusualJob(in Input, since time.Time) *UnusualJob {
+	return &UnusualJob{in: in, recentSince: since, rawOnly: true}
+}
+
 // Step performs at most work preparation/adapter operations or detector steps.
 // Callers should yield to the browser between calls and cancel stale revisions.
 func (j *UnusualJob) Step(work int) bool {
 	for ; work > 0 && j.phase < 5; work-- {
 		switch j.phase {
 		case 0:
-			if j.position == len(j.in.Accounts) {
-				j.phase, j.position = 1, 0
-				continue
-			}
-			a := j.in.Accounts[j.position]
-			j.position++
-			j.debt.Accounts = append(j.debt.Accounts, debtpay.Account{ID: a.ID, Name: a.Name, Lender: a.Institution, Currency: a.Currency, Liability: a.Class == domain.ClassLiability})
+			j.stepAccount()
 		case 1:
-			if j.position == len(j.in.Transactions) {
-				j.phase, j.position = 2, 0
-				continue
-			}
-			idx := j.position
-			t := &j.in.Transactions[idx]
-			j.position++
-			if t.Amount.IsPositive() && !t.Date.IsZero() {
-				j.indexDebtCounterpart(idx, t)
-			}
-			j.byID[t.ID] = t
+			j.stepIndex()
 		case 2:
-			if j.position == len(j.in.Transactions) {
-				txns := j.transactions
-				if txns == nil {
-					txns = j.in.Transactions
-				}
-				if !j.recentSince.IsZero() {
-					j.detector = unusual.NewRecentJob(unusual.Input{Transactions: txns, Categories: j.in.Categories, Accounts: j.in.Accounts, Recurring: j.in.Recurring, Goals: j.in.Goals, Budgets: j.in.Budgets, Now: j.in.Now, Rates: j.in.Rates, ExpectedTxnIDs: j.expectedTxnIDs}, j.recentSince)
-				} else {
-					j.detector = unusual.NewJob(unusual.Input{Transactions: txns, Categories: j.in.Categories, Accounts: j.in.Accounts, Recurring: j.in.Recurring, Goals: j.in.Goals, Budgets: j.in.Budgets, Now: j.in.Now, Rates: j.in.Rates, ExpectedTxnIDs: j.expectedTxnIDs})
-				}
-				j.phase, j.position = 3, 0
-				continue
-			}
-			idx := j.position
-			t := j.in.Transactions[idx]
-			j.position++
-			excluded := false
-			if t.Amount.IsNegative() && t.Amount.Amount != math.MinInt64 {
-				candidate := debtTransaction(t)
-				candidateData := debtpay.Dataset{Accounts: j.debt.Accounts, Transactions: j.counterpartCandidates(candidate)}
-				excluded = debtpay.Classify(candidate, candidateData).Confidence != debtpay.ConfidenceNone
-			}
-			if excluded {
-				if j.transactions == nil {
-					j.transactions = make([]domain.Transaction, idx, len(j.in.Transactions)-1)
-					copy(j.transactions, j.in.Transactions[:idx])
-				}
-			} else if j.transactions != nil {
-				j.transactions = append(j.transactions, t)
-			}
+			j.stepFilterDebt()
 		case 3:
 			if j.detector.Step(work + 1) {
 				j.findings = j.detector.Findings()
-				j.phase = 4
+				if j.rawOnly {
+					j.phase = 5
+				} else {
+					j.phase = 4
+				}
 			}
 			return false
 		case 4:
@@ -115,6 +82,84 @@ func (j *UnusualJob) Step(work int) bool {
 		}
 	}
 	return j.phase == 5
+}
+
+func (j *UnusualJob) stepAccount() {
+	if j.position == len(j.in.Accounts) {
+		if len(j.liabilityIDs) == 0 && j.rawOnly {
+			j.phase, j.position = 2, len(j.in.Transactions)
+			return
+		}
+		j.phase, j.position = 1, 0
+		return
+	}
+	a := j.in.Accounts[j.position]
+	j.position++
+	isLiability := a.Class == domain.ClassLiability
+	if isLiability {
+		if j.liabilityIDs == nil {
+			j.liabilityIDs = make(map[string]bool)
+		}
+		j.liabilityIDs[a.ID] = true
+	}
+	j.debt.Accounts = append(j.debt.Accounts, debtpay.Account{ID: a.ID, Name: a.Name, Lender: a.Institution, Currency: a.Currency, Liability: isLiability})
+}
+
+func (j *UnusualJob) stepIndex() {
+	if j.position == len(j.in.Transactions) {
+		if len(j.liabilityIDs) == 0 {
+			j.phase, j.position = 2, len(j.in.Transactions)
+			return
+		}
+		j.phase, j.position = 2, 0
+		return
+	}
+	idx := j.position
+	t := &j.in.Transactions[idx]
+	j.position++
+	if t.Amount.IsPositive() && !t.Date.IsZero() && j.liabilityIDs[t.AccountID] &&
+		t.TransferGroupID == "" && t.TransferAccountID == "" && t.BillAccountID == "" {
+		j.indexDebtCounterpart(idx, t)
+	}
+	if !j.rawOnly {
+		j.byID[t.ID] = t
+	}
+}
+
+func (j *UnusualJob) stepFilterDebt() {
+	if j.position == len(j.in.Transactions) {
+		txns := j.transactions
+		if txns == nil {
+			txns = j.in.Transactions
+		}
+		uIn := unusual.Input{Transactions: txns, Categories: j.in.Categories, Accounts: j.in.Accounts, Recurring: j.in.Recurring, Goals: j.in.Goals, Budgets: j.in.Budgets, Now: j.in.Now, Rates: j.in.Rates, ExpectedTxnIDs: j.expectedTxnIDs}
+		if !j.recentSince.IsZero() {
+			j.detector = unusual.NewRecentJob(uIn, j.recentSince)
+		} else {
+			j.detector = unusual.NewJob(uIn)
+		}
+		j.phase, j.position = 3, 0
+		return
+	}
+	idx := j.position
+	t := j.in.Transactions[idx]
+	j.position++
+	excluded := false
+	if t.Amount.IsNegative() && t.Amount.Amount != math.MinInt64 &&
+		t.TransferGroupID == "" && t.TransferAccountID == "" && !j.liabilityIDs[t.AccountID] &&
+		(j.liabilityIDs[t.BillAccountID] || len(j.counterparts[debtCounterpartKey{currency: t.Amount.Currency, amount: -t.Amount.Amount}]) > 0) {
+		candidate := debtTransaction(t)
+		candidateData := debtpay.Dataset{Accounts: j.debt.Accounts, Transactions: j.counterpartCandidates(candidate)}
+		excluded = debtpay.Classify(candidate, candidateData).Confidence != debtpay.ConfidenceNone
+	}
+	if excluded {
+		if j.transactions == nil {
+			j.transactions = make([]domain.Transaction, idx, len(j.in.Transactions)-1)
+			copy(j.transactions, j.in.Transactions[:idx])
+		}
+	} else if j.transactions != nil {
+		j.transactions = append(j.transactions, t)
+	}
 }
 
 func (j *UnusualJob) indexDebtCounterpart(idx int, txn *domain.Transaction) {

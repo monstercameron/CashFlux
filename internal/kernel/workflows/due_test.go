@@ -148,11 +148,12 @@ func TestABillThatWasTakenBackDoesNotCountAgain(t *testing.T) {
 	kerneltest.Seed(t, f, kernel.Recurring, bill("power", day(time.March, 18)))
 	put(t, f, kernel.Transactions, domain.Transaction{ID: "pay", AccountID: "checking", Date: day(time.March, 18), Payee: "Work", Desc: "Work", Amount: usd(500000)})
 	next := open(t, api)
-	names := map[string]bool{}
+	ran := map[string]int{}
 	for _, run := range next.Runs {
-		names[run.WorkflowID] = true
+		ran[run.WorkflowID]++
 	}
-	if len(next.Runs) != 2 || !names["bill"] || !names["not yet"] {
+	// Each due date is a run of its own: power for both, and rent for the one that waited for the money.
+	if len(next.Runs) != 3 || ran["bill"] != 1 || ran["not yet"] != 2 {
 		t.Errorf("got %+v", next.Runs)
 	}
 }
@@ -211,6 +212,24 @@ func TestBookingsThatDoNotStartAWorkflow(t *testing.T) {
 	f.Clock.Set(at(time.April, 14))
 	if runs := open(t, api).Runs; len(runs) != 0 {
 		t.Errorf("a bill that was paid early counts: %+v", runs)
+	}
+}
+
+// The bill of an archived debt waits, so it starts nothing until the debt is back.
+func TestABillOfAnArchivedDebtStartsNothing(t *testing.T) {
+	f, api := members(t, flow("bill", workflow.TriggerBillDue, todo("Pay the bill")))
+	loan := domain.Account{ID: "loan", Name: "Loan", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD", Archived: true}
+	rate := bill("rate", day(time.March, 18))
+	rate.PaysAccountID = loan.ID
+	kerneltest.Seed(t, f, kernel.Accounts, loan)
+	kerneltest.Seed(t, f, kernel.Recurring, rate)
+	if runs := open(t, api).Runs; len(runs) != 0 {
+		t.Errorf("it counted: %+v", runs)
+	}
+	loan.Archived = false
+	put(t, f, kernel.Accounts, loan)
+	if runs := open(t, api).Runs; len(runs) != 1 {
+		t.Errorf("it did not come back with its debt: %+v", runs)
 	}
 }
 

@@ -300,6 +300,8 @@ func TestDraftProblems(t *testing.T) {
 		"below nothing":      {func(d *rules.Draft) { d.From = usd(-1) }, []string{rules.ProblemAmount}},
 		"another currency":   {func(d *rules.Draft) { d.To = &money.Money{Amount: 1, Currency: "EUR"} }, []string{rules.ProblemCurrency}},
 		"no currency":        {func(d *rules.Draft) { d.To, d.Currency = &money.Money{Amount: 1}, "" }, []string{rules.ProblemCurrency}},
+		"beyond counting":    {func(d *rules.Draft) { d.To = usd(money.MaxMinor + 1) }, []string{rules.ProblemTooLarge}},
+		"no such currency":   {func(d *rules.Draft) { d.To, d.Currency = &money.Money{Amount: 1, Currency: "QQQ"}, "QQQ" }, []string{rules.ProblemCurrency}},
 		"wrong way round":    {func(d *rules.Draft) { d.From, d.To = usd(2), usd(1) }, []string{rules.ProblemOrder}},
 		"ends before":        {func(d *rules.Draft) { d.FirstDay, d.LastDay = today, today.AddDate(0, 0, -1) }, []string{rules.ProblemLastDay}},
 		"account gone":       {func(d *rules.Draft) { d.AccountID = "gone" }, []string{rules.ProblemAccount}},
@@ -423,7 +425,7 @@ func TestEditKeepsEverythingTheFormShows(t *testing.T) {
 func TestFormStarts(t *testing.T) {
 	f, api := household(t)
 	kerneltest.Seed(t, f, kernel.PayeeAliases, domain.PayeeAlias{ID: "n", RawPayee: "bean", Display: "Bean & Co"})
-	split := spent("split", today, "", "ride", 100)
+	split := spent("split", today, "", "", 100)
 	split.Desc = "Two things"
 	split.Splits = []domain.CategorySplit{{CategoryID: "food", Amount: money.New(-60, "USD")}, {CategoryID: "ride", Amount: money.New(-40, "USD")}}
 	kerneltest.Seed(t, f, kernel.Transactions, split)
@@ -629,10 +631,15 @@ func TestFilePast(t *testing.T) {
 
 func TestATrialWarnsOfAWideRule(t *testing.T) {
 	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "shop", Name: "Shopping", Kind: domain.KindExpense})
 	for i, category := range []string{"food", "out", "ride"} {
 		kerneltest.Seed(t, f, kernel.Transactions, spent(fmt.Sprint("mart", i), today, "Mart", category, 1))
 	}
-	got := must[rules.Trial](t)(api.Try(t.Context(), rules.Draft{Text: "Mart", Category: "pay", Past: rules.Change}))
+	// An income category never overwrites expenses.
+	if incomeTry := must[rules.Trial](t)(api.Try(t.Context(), rules.Draft{Text: "Mart", Category: "pay", Past: rules.Change})); incomeTry.Past.Changes != 0 {
+		t.Errorf("income category rule would change expenses: %+v", incomeTry.Past)
+	}
+	got := must[rules.Trial](t)(api.Try(t.Context(), rules.Draft{Text: "Mart", Category: "shop", Past: rules.Change}))
 	if got.Fits != 3 || !slices.Equal(got.Names, []string{"Mart"}) || counts(got.Past) != "3 change, 3 replaced, 3 categories, 0 fillable" {
 		t.Errorf("got %+v", got)
 	}
@@ -801,5 +808,35 @@ func mend(t *testing.T, f *kerneltest.Fixture, table string) {
 	version, _ := f.Store.Version(t.Context())
 	if _, err := f.Store.Commit(t.Context(), version, []kernel.Change{{Table: table, ID: "broken"}}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A rule for past payments that files a refund under spending also takes it out of the income. The trial says
+// so before, and Undo gives it back.
+func TestFilePastMarksMoneyBack(t *testing.T) {
+	f, api := household(t)
+	back := spent("back", today, "Uber", "", 1)
+	back.Amount = money.New(12_00, back.Amount.Currency)
+	kerneltest.Seed(t, f, kernel.Transactions, back)
+	past := rules.Past{How: rules.Fill, RuleID: "uber"}
+	trial := must[rules.PastTrial](t)(api.TryPast(t.Context(), past))
+	said := false
+	for _, change := range trial.List {
+		if change.Does.MoneyBack != (change.Transaction.ID == "back") {
+			t.Errorf("the trial says %+v", change)
+		}
+		said = said || change.Does.MoneyBack
+	}
+	if !said {
+		t.Error("the trial does not say that a payment is money back from now on")
+	}
+	before := f.Store.Dump()
+	receipt := must[kernel.Receipt](t)(api.FilePast(t.Context(), past))
+	if got := stored(t, f, "back"); got.CategoryID != "ride" || !got.MoneyBack {
+		t.Errorf("filed: %+v", got)
+	}
+	must[kernel.Receipt](t)(f.Undo(t.Context(), receipt))
+	if !reflect.DeepEqual(before, f.Store.Dump()) {
+		t.Error("Undo left something behind")
 	}
 }

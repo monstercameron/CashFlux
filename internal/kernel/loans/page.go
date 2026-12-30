@@ -24,6 +24,8 @@ type loan struct {
 	summary payoff.Summary
 	plan    payoff.Schedule
 	hasPlan bool
+	// bill is the bill that Payment comes from, when that is not the saved payment.
+	bill string
 }
 
 func (b *books) loan(account domain.Account) (loan, error) {
@@ -38,20 +40,22 @@ func (b *books) readLoan(account domain.Account, keepRows bool) (loan, error) {
 	out := loan{account: account, hasPlan: keepRows}
 	out.AccountID, out.Name, out.LeftOut = account.ID, account.Name, account.ExcludeFromNetWorth
 	out.Checked, out.Old = b.Checked(account)
+	out.Late = kernelread.LateOn(b.late, account.ID)
 	amount := func(minor int64) money.Money { return money.New(minor, account.Currency) }
-	out.Interest, out.Favor, out.Payment = amount(0), amount(0), amount(max(0, account.MinPayment.Amount))
-	var err error
-	if keepRows {
-		out.terms, out.plan, err = b.ComingPlan(account)
-	} else {
-		out.terms, out.summary, err = b.ComingSummary(account)
-	}
-	if err != nil {
-		return loan{}, err
-	}
+	each, bill := b.PaidEachMonth(account)
+	out.Interest, out.Favor, out.Payment, out.bill = amount(0), amount(0), amount(max(0, each.Amount)), bill
 	if _, known := b.Stated(account); !known {
 		out.State = Unknown
 		return out, nil
+	}
+	var err error
+	if keepRows {
+		out.terms, out.plan, err = b.TermsPlan(account)
+	} else {
+		out.terms, out.summary, err = b.TermsSummary(account)
+	}
+	if err != nil {
+		return loan{}, err
 	}
 	owed := amount(out.terms.Owed)
 	out.Owed, out.Favor = &owed, amount(out.terms.Favor)
@@ -60,7 +64,15 @@ func (b *books) readLoan(account domain.Account, keepRows bool) (loan, error) {
 	}
 	switch out.terms.Standing {
 	case repay.PaidOff:
-		out.State = PaidOff
+		if repay.StartsLater(account, b.Today) && len(b.Rows(account.ID)) == 0 {
+			out.State = NotStarted
+			out.Old = false
+		} else {
+			out.State = PaidOff
+		}
+	case repay.NotStarted:
+		out.State = NotStarted
+		out.Old = false
 	case repay.InFavor:
 		out.State = InFavor
 	case repay.NeedsRate:
@@ -93,10 +105,21 @@ func last(plan payoff.Schedule) time.Time {
 
 func (l loan) amount(minor int64) money.Money { return money.New(minor, l.account.Currency) }
 
-func (l loan) owes() bool { return l.State != PaidOff && l.State != InFavor }
+func (l loan) owes() bool { return l.State != PaidOff && l.State != InFavor && l.State != NotStarted }
 
 func (b *books) page(view View) (Page, error) {
-	out := Page{Today: b.Today, CanEdit: b.canEdit, Member: domain.OwnerName(b.members, view.MemberID)}
+	out := Page{Today: b.Today, CanEdit: b.canEdit, SharedOnly: view.MemberID == sharedOnly}
+	if view.MemberID != "" && view.MemberID != sharedOnly {
+		at := slices.IndexFunc(b.members, func(m domain.Member) bool { return m.ID == view.MemberID })
+		if at < 0 {
+			return Page{}, kernel.ErrNotFound
+		}
+		out.Member = b.members[at].Name
+	}
+	var err error
+	if b.late, err = b.Late(); err != nil {
+		return Page{}, err
+	}
 	var listed []loan
 	for _, account := range b.InUse {
 		out.CanPay = out.CanPay || b.canEdit && !account.IsLiability() && transfer.CanReceive(account)
@@ -107,6 +130,9 @@ func (b *books) page(view View) (Page, error) {
 		if err != nil {
 			return Page{}, err
 		}
+		if err := b.yield(); err != nil {
+			return Page{}, err
+		}
 		listed = append(listed, l)
 	}
 	// They come by name, and those without an end have no day.
@@ -115,11 +141,12 @@ func (b *books) page(view View) (Page, error) {
 	for _, l := range listed {
 		if l.owes() {
 			owing, out.Loans = append(owing, l), append(out.Loans, l.Row)
+		} else if l.State == NotStarted {
+			out.Loans = append(out.Loans, l.Row)
 		} else {
 			out.PaidOff = append(out.PaidOff, l.Row)
 		}
 	}
-	var err error
 	if out.Owed, err = b.owed(owing); err != nil {
 		return Page{}, err
 	}
@@ -140,6 +167,7 @@ func (b *books) page(view View) (Page, error) {
 		}
 		one = &l
 	}
+	out.Late = b.lateOn(owing, one)
 	if one == nil {
 		if out.Concerns, err = b.concerns(owing, false); err != nil {
 			return Page{}, err
@@ -153,8 +181,24 @@ func (b *books) page(view View) (Page, error) {
 	if out.Answer, err = one.answer(); err != nil {
 		return Page{}, err
 	}
-	out.Loan, err = b.full(*one, view.Extra)
+	if out.Loan, err = b.full(*one, view.Extra); err == nil && (one.State == Ends || one.State == NeverEnds) {
+		out.Answer.Next = out.Loan.Facts.Next
+	}
 	return out, err
+}
+
+// lateOn are the late payments of one loan, or else of some.
+func (b *books) lateOn(loans []loan, one *loan) []Late {
+	if one != nil {
+		return one.Late
+	}
+	var out []Late
+	for _, late := range b.late {
+		if slices.ContainsFunc(loans, func(l loan) bool { return l.AccountID == late.DebtID }) {
+			out = append(out, late)
+		}
+	}
+	return out
 }
 
 func (b *books) owed(loans []loan) (kernel.Total, error) {
@@ -172,13 +216,21 @@ func (b *books) owed(loans []loan) (kernel.Total, error) {
 
 // answer is what to say about several loans.
 func (b *books) answer(loans []loan) (Answer, error) {
-	counted := 0
+	counted, notStarted := 0, 0
+	var earliest time.Time
 	out := Answer{Interest: kernel.Total{Amount: money.Zero(b.Rates.Base)}}
 	for _, l := range loans {
 		if l.LeftOut {
 			continue
 		}
 		counted++
+		if l.State == NotStarted {
+			notStarted++
+			if start := dateutil.CalendarDayUTC(l.account.OriginationDate); !start.IsZero() && (earliest.IsZero() || start.Before(earliest)) {
+				earliest = start
+			}
+			continue
+		}
 		if !l.owes() {
 			continue
 		}
@@ -198,6 +250,9 @@ func (b *books) answer(loans []loan) (Answer, error) {
 	case counted == 0:
 		return Answer{}, nil
 	case out.Count == 0:
+		if notStarted > 0 {
+			return Answer{Case: NotStarted, Last: earliest}, nil
+		}
 		return Answer{Case: AllPaidOff}, nil
 	case out.Known == 0:
 		return Answer{Case: NoneEnd, Count: out.Count}, nil
@@ -220,9 +275,14 @@ func (l loan) answer() (Answer, error) {
 		if err != nil {
 			return Answer{}, err
 		}
+		if short := l.plan.Short; short.Payment > 1 && l.terms.Payment > interest {
+			interest, out.Short = short.Interest, payoff.PaymentDate(l.terms.First, l.terms.Day, short.Payment-1)
+		}
 		out.Payment, out.MonthInterest = l.Payment, l.amount(interest)
 	case InFavor:
 		out.Favor = l.Favor
+	case NotStarted:
+		out.Last = dateutil.CalendarDayUTC(l.account.OriginationDate)
 	}
 	return out, nil
 }
@@ -275,8 +335,8 @@ func (b *books) concerns(loans []loan, one bool) ([]Concern, error) {
 	return slices.Concat(open, wrong, term, early, old), nil
 }
 
-func rateOf(account domain.Account) (*money.Rate, error) {
-	apr, known := account.RateAPR()
+func rateOf(account domain.Account, today time.Time) (*money.Rate, error) {
+	apr, known := account.RateAPROn(today)
 	if !known {
 		return nil, nil
 	}
@@ -284,26 +344,57 @@ func rateOf(account domain.Account) (*money.Rate, error) {
 	return &rate, err
 }
 
+// nextRate is a rate of an account that begins after today.
+func nextRate(account domain.Account, today time.Time) (*NextRate, error) {
+	change, found := account.NextRateAfter(today)
+	if !found {
+		return nil, nil
+	}
+	rate, err := money.Percent(change.APR)
+	return &NextRate{Rate: rate, From: change.From}, err
+}
+
+// nextRate is nextRate with the payment that is worked out again when that rate begins.
+func (l loan) nextRate(today time.Time) (*NextRate, error) {
+	out, err := nextRate(l.account, today)
+	if err != nil || out == nil || !l.terms.WorkedOut || len(l.terms.Later) == 0 {
+		return out, err
+	}
+	if at := l.terms.Later[0].Payment; at < len(l.plan.Rows) {
+		payment, err := money.Add(l.plan.Rows[at-1].PaymentMinor, kernelread.Includes(l.account))
+		if err != nil {
+			return nil, err
+		}
+		if amount := l.amount(payment); amount != l.Payment {
+			out.Payment = &amount
+		}
+	}
+	return out, nil
+}
+
 func (b *books) facts(l loan) (Facts, error) {
 	a := l.account
 	out := Facts{
-		Type: a.Type, Lender: b.lender(a), WorkedOut: l.terms.WorkedOut, DueDay: a.DueDayOfMonth, Left: len(l.plan.Rows),
+		Type: a.Type, Lender: b.lender(a), WorkedOut: l.terms.WorkedOut, Bill: l.bill, DueDay: a.DueDayOfMonth, Left: l.payments(),
 		LastPayment: l.amount(0), Total: l.amount(l.plan.Paid), First: day(a.OriginationDate), TermCount: a.TermMonths, TermEnds: l.terms.TermEnds,
 	}
 	var err error
-	if out.Rate, err = rateOf(a); err != nil {
+	if out.Rate, err = rateOf(a, b.Today); err != nil {
+		return Facts{}, err
+	}
+	if out.Next, err = l.nextRate(b.Today); err != nil {
 		return Facts{}, err
 	}
 	if l.Payment.IsPositive() {
 		payment := l.Payment
 		out.Payment = &payment
 	}
-	if a.PaymentIncludes != nil {
+	if a.PaymentIncludes != nil && a.PaymentIncludes.Amount >= 0 && a.PaymentIncludes.Currency == a.Currency {
 		part := *a.PaymentIncludes
 		out.Includes = &part
 	}
 	if out.Left > 0 {
-		out.LastPayment.Amount = l.plan.Rows[out.Left-1].PaymentMinor
+		out.LastPayment.Amount = l.plan.Rows[len(l.plan.Rows)-1].PaymentMinor
 	}
 	why, err := l.terms.Last(l.plan)
 	out.LastWhy = LastReason(why)
@@ -333,6 +424,9 @@ func (b *books) full(l loan, asked string) (*Loan, error) {
 	}
 	decimals := b.Rates.TwoDecimals.Decimals(l.account.Currency)
 	for _, extra := range repay.Stops(l.terms.Payment, decimals) {
+		if err := b.yield(); err != nil {
+			return nil, err
+		}
 		stop, with, err := l.stop(extra)
 		if err != nil {
 			return nil, err
@@ -367,26 +461,40 @@ func (b *books) full(l loan, asked string) (*Loan, error) {
 // next is the next payment without anything extra.
 func (l loan) next() (*Month, error) {
 	if l.State == Ends {
-		out := l.month(l.plan.Rows[0])
-		return &out, nil
+		row := l.plan.Rows[0]
+		parts := l.terms.Opened(row.PaymentMinor, row.InterestMinor, row.BalanceMinor)
+		return l.opened(parts[0]), nil
 	}
-	interest, err := repay.Interest(l.terms.Owed, l.terms.APR, 1)
+	interest, err := repay.Interest(l.terms.Owed, l.terms.APR, 1+l.terms.MoreMonths)
 	if err != nil {
 		return nil, err
 	}
-	if interest, err = money.Add(interest, l.terms.Passed); err != nil {
+	if interest, err = money.Add(interest, l.terms.Restated); err != nil {
 		return nil, err
 	}
-	left, err := money.Add(l.terms.Owed, interest)
+	pays, err := money.Sub(l.terms.Payment, l.terms.Ahead)
 	if err != nil {
 		return nil, err
 	}
-	return &Month{Day: l.terms.First, Payment: l.amount(l.terms.Payment), Interest: l.amount(interest),
-		Principal: l.amount(l.terms.Payment - interest), Left: l.amount(left - l.terms.Payment)}, nil
+	left, err := money.Sub(l.terms.Owed, pays-interest)
+	if err != nil {
+		return nil, err
+	}
+	return l.opened(l.terms.Opened(pays, interest, left)[0]), nil
+}
+
+// opened is the first payment that is still to be made, with the taxes and insurance that are booked with it.
+func (l loan) opened(part repay.DuePart) *Month {
+	includes := l.terms.Includes
+	if len(l.terms.Lines) > 0 {
+		includes = l.terms.Lines[0].Includes
+	}
+	return &Month{Day: part.Day, Payment: l.amount(part.Paid), Includes: l.amount(includes), Interest: l.amount(part.Interest),
+		Principal: l.amount(part.Paid - part.Interest), Left: l.amount(part.Left)}
 }
 
 func (l loan) month(row payoff.AmortRow) Month {
-	return Month{Day: row.Date, Payment: l.amount(row.PaymentMinor), Interest: l.amount(row.InterestMinor),
+	return Month{Day: row.Date, Payment: l.amount(row.PaymentMinor), Includes: l.amount(0), Interest: l.amount(row.InterestMinor),
 		Principal: l.amount(row.PrincipalMinor), Left: l.amount(row.BalanceMinor)}
 }
 
@@ -441,6 +549,9 @@ func (l loan) balances(today time.Time, plan payoff.Schedule) []DayAmount {
 	const most, every = 120, 12
 	out := []DayAmount{{Day: today, Amount: *l.Owed}}
 	for i, row := range plan.Rows {
+		if !row.Date.After(today) {
+			continue
+		}
 		if len(plan.Rows) <= most || (i+1)%every == 0 || i == len(plan.Rows)-1 {
 			out = append(out, DayAmount{Day: row.Date, Amount: l.amount(row.BalanceMinor)})
 		}
@@ -448,10 +559,26 @@ func (l loan) balances(today time.Time, plan payoff.Schedule) []DayAmount {
 	return out
 }
 
+// rows are the payments of a schedule. The due dates that are open now have each their own.
+func (l loan) rows(plan payoff.Schedule) []payoff.AmortRow {
+	if len(plan.Rows) == 0 || len(l.terms.Lines) < 2 {
+		return plan.Rows
+	}
+	first := plan.Rows[0]
+	var out []payoff.AmortRow
+	for _, part := range l.terms.Opened(first.PaymentMinor, first.InterestMinor, first.BalanceMinor) {
+		out = append(out, payoff.AmortRow{Date: part.Day, PaymentMinor: part.Paid, PrincipalMinor: part.Paid - part.Interest, InterestMinor: part.Interest, BalanceMinor: part.Left})
+	}
+	return append(out, plan.Rows[1:]...)
+}
+
+// payments is how many payments are left.
+func (l loan) payments() int { return len(l.rows(l.plan)) }
+
 // years are the payments by calendar year. Their interest is part of the schedule's, so it fits.
 func (l loan) years(plan payoff.Schedule) []Year {
 	var out []Year
-	for _, row := range plan.Rows {
+	for _, row := range l.rows(plan) {
 		if len(out) == 0 || out[len(out)-1].Year != row.Date.Year() {
 			out = append(out, Year{Year: row.Date.Year(), Interest: l.amount(0)})
 		}

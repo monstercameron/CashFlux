@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/testkit"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
@@ -111,6 +112,25 @@ func TestGroupHeadingWithTwoLines(t *testing.T) {
 	}
 }
 
+// "Cash and savings" stands under "You own" and, for an overdrawn account, under "You owe". A screen reader
+// lists both as regions, which had the same name.
+func TestAGroupIsNamedAfterItsListToo(t *testing.T) {
+	groups := rx.Const([]design.Group{{ID: "cash", Title: "Cash and savings", Rows: tasks("Checking")}})
+	for title, want := range map[string]string{"You owe": "You owe Cash and savings", "": "Cash and savings"} {
+		s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+			return design.Rows(ctx, design.RowsOpts{Label: kit.Lit("Accounts"), Title: kit.Lit(title), Groups: groups})
+		})
+		ids, _ := s.QueryAll(`[data-group="cash"]`)[0].Attr("aria-labelledby")
+		var words []string
+		for _, id := range strings.Fields(ids) {
+			words = append(words, s.QueryAll("#" + id)[0].Text())
+		}
+		if got := strings.Join(words, " "); got != want {
+			t.Errorf("under %q the group is called %q, want %q", title, got, want)
+		}
+	}
+}
+
 func TestGroupsFold(t *testing.T) {
 	l := drawGroups(t, design.Group{ID: "late", Title: "Late", Rows: tasks("Rent")}, design.Group{ID: "done", Title: "Done", Folded: true, Rows: tasks("Filters")})
 	if strings.Contains(l.Text(), "Filters") {
@@ -172,6 +192,24 @@ func TestFocusFollowsARowThatMoves(t *testing.T) {
 	l.change("late", func(g *design.Group) { g.Rows = tasks("Insurance", "Rent") })
 	if got := focused(l.Screen); got != "More for Insurance" {
 		t.Errorf("the focus is on %q", got)
+	}
+}
+
+// A payment that gets its category leaves the ones that need one. When its new place is out of sight the focus goes
+// to the next row, because the page scrolled by a thousand pixels after it, away from the ones still to do.
+func TestFocusDoesNotFollowARowOutOfSight(t *testing.T) {
+	window := observers.NewMocks()
+	window.SetViewportSize(observers.SizeEntry{Width: 1280, Height: 900}) // where nothing here is: it has no size
+	rows := rx.NewEqual(tasks("Coffee", "Parking", "Rent"), nil)
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Rows(observers.WithMocks(ctx, window), design.RowsOpts{Label: kit.Lit("Payments"), Rows: rows.Get})
+	})
+	s.Press("button", "More for Coffee")
+	s.Press("menuitem", "Edit")
+	rows.Set(tasks("Parking", "Rent", "Coffee"))
+	s.Flush()
+	if got := focused(s); got != "More for Parking" {
+		t.Errorf("the focus is on %q, want the row that took the place", got)
 	}
 }
 

@@ -5,21 +5,20 @@ package recurring
 import (
 	"context"
 	"net/url"
-	"slices"
-	"strings"
 	"time"
-
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// opening says whether the money reaches, and leads to what is behind the answer.
-func opening(ctx context.Context, s sheet, rev recurring.Review) *design.Opening {
+// opening says whether the money reaches, surfaces late bills first with immediate payment actions,
+// and leads to what is behind the answer.
+func (p *page) opening(ctx context.Context, s sheet, rev recurring.Review) *design.Opening {
 	if s.Today.IsZero() || s.Empty {
 		return nil
 	}
@@ -27,9 +26,11 @@ func opening(ctx context.Context, s sheet, rev recurring.Review) *design.Opening
 	link := func(id string, label kit.Text, at panel) {
 		out.Links = append(out.Links, widgets.Action{ID: id, Label: label, Href: at.href()})
 	}
-	link("sum", kit.Msg("web.recurring.link.sum"), panel{openVerb, sumID})
-	if n := rev.Count; n > 0 {
-		link("check", kit.Lit(plural(ctx, "web.recurring.link.check", n)), panel{openVerb, checkID})
+	if s.Opening.Case != recurring.CaseNoCash {
+		link("sum", kit.Msg("web.recurring.link.sum"), panel{openVerb, sumID})
+	}
+	if n := rev.Count + len(s.Absent); n > 0 {
+		link("check", kit.Lit(design.Plural(ctx, "web.recurring.link.check", n)), panel{openVerb, checkID})
 	}
 	switch s.Opening.Case {
 	case recurring.CaseTight, recurring.CaseUnderKeep, recurring.CaseRunsOut:
@@ -40,7 +41,67 @@ func opening(ctx context.Context, s sheet, rev recurring.Review) *design.Opening
 			Href: "?" + url.Values{openVerb: {design.OpenNew}, wayKey: {comesIn}}.Encode()})
 	}
 	for _, need := range s.Needs {
-		out.Attention = append(out.Attention, attention(ctx, s, need))
+		if need.Kind == recurring.AccountOverdrawn || need.Kind == recurring.AccountShort {
+			out.Attention = append(out.Attention, attention(ctx, s, need))
+		}
+	}
+	for _, due := range s.Overdue[:min(len(s.Overdue), firstLate)] {
+		out.Attention = append(out.Attention, p.lateAttention(ctx, s, due))
+	}
+	if line, some := absentAttention(ctx, s); some {
+		out.Attention = append(out.Attention, line)
+	}
+	for _, need := range s.Needs {
+		if need.Kind != recurring.AccountOverdrawn && need.Kind != recurring.AccountShort {
+			out.Attention = append(out.Attention, attention(ctx, s, need))
+		}
+	}
+	for _, offer := range rev.CardOffers {
+		out.Attention = append(out.Attention, cardOfferAttention(offer))
+	}
+	return out
+}
+
+// absentAttention is one quiet line about income that has not come in, however many payments that are. The drawer
+// that it leads to asks about each.
+func absentAttention(ctx context.Context, s sheet) (design.Attention, bool) {
+	out := design.Attention{ID: "absent", Tone: design.Watch,
+		Action: widgets.Action{ID: "do-absent", Label: kit.Msg("web.recurring.act.review"), Href: panel{openVerb, checkID}.href()}}
+	sum := s.AbsentTotal
+	switch count := len(s.Absent); {
+	case count == 0:
+		return out, false
+	case count == 1:
+		due := s.Absent[0]
+		out.Text = design.Say("web.recurring.need.absent", design.Word("name", due.Name), design.Word("amount", size(due.Amount)),
+			design.Word("day", design.Day(ctx, due.Day, s.Today)))
+	case len(sum.Missing) > 0:
+		out.Text = design.SayCount("web.recurring.need.absentCount", count)
+	default:
+		out.Text = design.SayCount("web.recurring.need.absentSum", count, design.Word("amount", design.AmountText(sum.Amount)))
+	}
+	return out, true
+}
+
+func cardOfferAttention(offer recurring.CardOffer) design.Attention {
+	id := "card-offer-" + offer.ItemID
+	return design.Attention{
+		ID: id, Tone: design.Watch,
+		Text:   design.Say("web.recurring.need.cardOffer", design.Word("name", offer.Name), design.Word("card", offer.Card)),
+		Action: widgets.Action{ID: "do-" + id, Label: kit.Msg("web.recurring.act.review"), Href: panel{openVerb, checkID}.href()},
+	}
+}
+
+func (p *page) lateAttention(ctx context.Context, s sheet, due recurring.Due) design.Attention {
+	out := design.Attention{
+		ID:   "late-" + keyOf(due),
+		Tone: design.Bad,
+		Text: design.LateSentence(ctx, design.LatePayment{BillID: due.BillID, Name: due.Name, ToDebt: due.ItemID == "", Day: due.Day, Amount: due.Amount.Abs()}, s.Today),
+	}
+	if s.CanEdit && due.Way != "" {
+		action := p.payAction(ctx, due)
+		action.ID = "late-" + action.ID
+		out.Action = action
 	}
 	return out
 }
@@ -48,17 +109,32 @@ func opening(ctx context.Context, s sheet, rev recurring.Review) *design.Opening
 func attention(ctx context.Context, s sheet, need recurring.Need) design.Attention {
 	name, amount := design.Word("name", need.Name), design.Word("amount", design.AmountText(need.Amount.Amount))
 	id := string(need.Kind) + "-" + need.ID + need.Name
-	if need.Kind == recurring.ChargingAgain {
+	switch need.Kind {
+	case recurring.ChargingAgain:
 		return design.Attention{
-			ID: id, Tone: design.Watch, Text: design.Say("web.recurring.need.charging", name, amount, design.Word("day", onDay(ctx, need.Day, s.Today))),
+			ID: id, Tone: design.Watch, Text: chargingSentence(ctx, need.Name, need.Amount, need.Day, s.Today),
 			Action: widgets.Action{ID: "do-" + id, Label: kit.Msg("web.recurring.act.review"), Href: panel{openVerb, checkID}.href()},
 		}
+	case recurring.AccountOverdrawn:
+		out := design.Attention{ID: id, Tone: design.Bad, Text: design.Say("web.recurring.need.overdrawn", name, amount)}
+		if s.CanEdit {
+			out.Action = accountShortAction(s.CanTransfer, id, need.ID, need.Amount.Amount)
+		}
+		return out
 	}
-	out := design.Attention{ID: id, Tone: design.Bad, Text: after("web.recurring.need.short", need.Cause, name, amount, design.Word("day", onDay(ctx, need.Day, s.Today)))}
+	out := design.Attention{ID: id, Tone: design.Bad, Text: after("web.recurring.need.short", need.Cause, name, amount, design.Word("day", design.OnDay(ctx, need.Day, s.Today)))}
 	if s.CanEdit {
-		out.Action = widgets.Action{ID: "do-" + id, Label: kit.Msg("web.recurring.act.move"), Href: transferTo(need.ID, need.Amount.Amount)}
+		out.Action = accountShortAction(s.CanTransfer, id, need.ID, need.Amount.Amount)
 	}
 	return out
+}
+
+func accountShortAction(canTransfer bool, id, accountID string, amount money.Money) widgets.Action {
+	if canTransfer {
+		return widgets.Action{ID: "do-" + id, Label: kit.Msg("web.recurring.act.move"), Href: design.MoveTo(accountID, amount)}
+	}
+	return widgets.Action{ID: "do-" + id, Label: kit.Msg("web.recurring.do.transactions"),
+		Href: "/transactions?" + url.Values{"account": {accountID}}.Encode()}
 }
 
 // answer is about the whole household, cash and savings together. What is late comes first.
@@ -66,13 +142,16 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 	o := s.Opening
 	until := design.Word("day", design.Day(ctx, o.Until, s.Today))
 	amount := func(text string, tone design.Tone) design.Part { return design.Figure("amount", text, tone) }
-	on := func(day time.Time) design.Part { return design.Word("on", onDay(ctx, day, s.Today)) }
+	on := func(day time.Time) design.Part { return design.Word("on", design.OnDay(ctx, day, s.Today)) }
 	var out []design.Sentence
 	if o.Late > 0 {
 		out = append(out, late(s))
 	}
 	switch o.Case {
 	case recurring.CaseNoCash:
+		if len(o.Missing) > 0 {
+			return append(out, design.Say("web.recurring.answer.noRate", design.Word("currencies", design.Listed(ctx, o.Missing))))
+		}
 		out = append(out, design.Say("web.recurring.answer.noCash"))
 	case recurring.CaseNothingDue:
 		out = append(out, design.Say("web.recurring.answer.none", until))
@@ -94,7 +173,7 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 		out = append(out, design.Say("web.recurring.answer.enough", until, amount(design.AmountText(o.Low.Amount), design.Plain)))
 	}
 	if len(o.Missing) > 0 {
-		out = append(out, design.Say("web.recurring.answer.missing", design.Word("currencies", strings.Join(o.Missing, i18n.T(ctx, "web.recurring.sep")))))
+		out = append(out, design.Say("web.recurring.answer.missing", design.Word("currencies", design.Listed(ctx, o.Missing))))
 	}
 	return out
 }
@@ -118,21 +197,20 @@ func after(key, bill string, parts ...design.Part) design.Sentence {
 	return design.Say(key+".after", append(parts, design.Word("bill", bill))...)
 }
 
-// missingList returns sorted unique currency codes joined with the localized separator.
+// missingList names the currencies of several lists, each once.
 func missingList(ctx context.Context, lists ...[]string) string {
-	all := slices.Concat(lists...)
-	if len(all) == 0 {
-		return ""
-	}
-	slices.Sort(all)
-	return strings.Join(slices.Compact(all), i18n.T(ctx, "web.recurring.sep"))
+	return design.Listed(ctx, design.Together(lists...))
 }
 
-// onDay writes a day for the middle of a sentence: "tomorrow", "on Monday", "on Dec 28".
-func onDay(ctx context.Context, day, today time.Time) string {
-	text := design.Day(ctx, day, today)
-	if day.Sub(today).Abs() <= 24*time.Hour {
-		return text
+// chargingSentence describes charges on a cancelled subscription without showing $0 when a currency has no rate.
+func chargingSentence(ctx context.Context, name string, total kernel.Total, day, today time.Time) design.Sentence {
+	when := design.Word("day", design.OnDay(ctx, day, today))
+	if len(total.Missing) > 0 {
+		currencies := design.Word("currencies", design.Listed(ctx, design.Together(total.Missing)))
+		if total.Amount.IsZero() {
+			return design.Say("web.recurring.need.charging.missing", design.Word("name", name), when, currencies)
+		}
+		return design.Say("web.recurring.need.charging.without", design.Word("name", name), design.Word("amount", design.AmountText(total.Amount)), when, currencies)
 	}
-	return i18n.T(ctx, "web.recurring.on", i18n.Str("day", text))
+	return design.Say("web.recurring.need.charging", design.Word("name", name), design.Word("amount", design.AmountText(total.Amount)), when)
 }

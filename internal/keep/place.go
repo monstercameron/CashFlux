@@ -24,6 +24,8 @@ import (
 var (
 	// ErrDamaged means that neither the household nor its backup can be read.
 	ErrDamaged = errors.New("keep: the saved household is damaged")
+	// ErrMissing means that the household can be read, but not everything that was saved in it.
+	ErrMissing = errors.New("keep: a part of the saved household cannot be read")
 	// ErrClosed is what a Place returns for writing before the household was opened.
 	ErrClosed = errors.New("keep: the saved household is not open")
 	// ErrServer means that the household belongs to an account on a server. What this app saved would not
@@ -59,6 +61,10 @@ type Seen struct {
 	broken *broken
 	// lacks means that it was damaged and something may be missing in it.
 	lacks bool
+	// unread means that these are saved changes, and not only the names of the workspaces. missing is how many at
+	// least, or 0 when nobody can tell.
+	unread  bool
+	missing int
 }
 
 // Place is where the open household and the device's other values lie. It is the device.Drawer of the
@@ -107,9 +113,10 @@ func (p *Place) WithKey(key Key) *Place {
 
 // Open reads the household. This window may write nothing until it shows the household and calls Take.
 // What is damaged is repaired as far as possible, and a copy of the original is kept. With Options.Ready
-// that waits for the first write. A change of the passcode that has begun is finished first, with ErrPending
-// if that does not work. That does not wait, since the household cannot be read before, and leaves the
-// household in the form of the version that began it.
+// that waits for the first write, and so it does when saved changes are missing, because a person decides
+// about that. A change of the passcode that has begun is finished first, with ErrPending if that does not
+// work. That does not wait, since the household cannot be read before, and leaves the household in the form
+// of the version that began it.
 func (p *Place) Open(ctx context.Context) (Seen, error) {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
@@ -136,7 +143,7 @@ func (p *Place) Open(ctx context.Context) (Seen, error) {
 		if err != nil {
 			return Seen{}, err
 		}
-		if seen.broken != nil && p.begin == nil {
+		if seen.broken != nil && !seen.unread && p.begin == nil {
 			seen, err = p.repair(ctx, seen, seen.broken.at, seen.Dataset)
 			if errors.Is(err, ErrChanged) {
 				continue
@@ -392,6 +399,7 @@ func (p *Place) look(ctx context.Context) (Seen, found, error) {
 		seen.Dataset, at.repair = []byte(read.Dataset), read.Repair || at.lost
 		if at.repair {
 			seen.broken = &broken{at: at, dataset: seen.Dataset}
+			seen.unread, seen.missing = read.Lacks, read.Missing
 			seen.lacks = read.Lacks || at.lost // the names of the workspaces
 		}
 		return seen, at, nil

@@ -48,6 +48,14 @@ func readMaxScrollY() (float64, bool) {
 	return el.Get("scrollHeight").Float() - win.Get("innerHeight").Float(), true
 }
 
+func isPageFilling() bool {
+	doc := js.Global().Get("document")
+	if doc.IsUndefined() || doc.IsNull() {
+		return false
+	}
+	return !doc.Call("querySelector", `[data-row-room], main [aria-busy="true"]`).IsNull()
+}
+
 func scheduleScrollFrame(fn func()) {
 	win := js.Global()
 	rafMu.Lock()
@@ -121,15 +129,19 @@ func initScrollRestore() {
 			now:           time.Now,
 			currentKey:    locationKey,
 			readMaxY:      readMaxScrollY,
+			readY:         func() float64 { return win.Get("scrollY").Float() },
+			isFilling:     isPageFilling,
+			hurry:         drawForReturn,
 			applyScroll:   func(x, y float64) { origScrollTo.Invoke(x, y) },
 			scheduleFrame: scheduleScrollFrame,
 			cancelFrame:   cancelScrollFrame,
 		}
 		// Router restores its exact saved scroll position synchronously during popstate while the
-		// page is still a short skeleton or mid-stage, so Chromium clamps it to 0. Capture any
-		// scrollTo(x, y) whose target exceeds the current scrollHeight and replay it once the
-		// page finishes growing (at most one layout check per frame, bounded to 1s / 60 looks).
+		// page is still loading or mounting progressive rows, so Chromium clamps it or lands on
+		// placeholder-spaced rows. Capture any scrollTo(x, y) that is clamped or arrives while the
+		// page is still filling and replay it once loading/mounting finishes.
 		scrollToWrap = js.FuncOf(func(_ js.Value, args []js.Value) any {
+			releasePageHeight() // the position was saved, and the next page is as high as it is
 			if len(args) >= 2 && args[0].Type() == js.TypeNumber && args[1].Type() == js.TypeNumber {
 				if winRestorer.onScrollTo(args[0].Float(), args[1].Float()) {
 					return nil
@@ -142,7 +154,11 @@ func initScrollRestore() {
 			return origScrollTo.Invoke(callArgs...)
 		})
 		win.Set("scrollTo", scrollToWrap)
-		cancelListener = js.FuncOf(func(js.Value, []js.Value) any {
+		cancelListener = js.FuncOf(func(_ js.Value, args []js.Value) any {
+			if len(args) > 0 && args[0].Get("type").String() == "scroll" {
+				winRestorer.onScrolled(win.Get("scrollY").Float())
+				return nil
+			}
 			winRestorer.onUserScroll()
 			return nil
 		})

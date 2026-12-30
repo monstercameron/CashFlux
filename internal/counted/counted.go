@@ -10,6 +10,9 @@
 //     it says what an account holds, not that money was spent or came in.
 //   - Money back that is linked to its purchase is taken off the purchase, on the day of the
 //     purchase. It is no income.
+//   - Money back without a linked purchase (Transaction.MoneyBack) lowers spending in its category
+//     on its own day instead of counting as income. Once linked to a purchase, the linked-refund
+//     rule applies and it is never counted twice.
 //   - A split counts by its lines. With a question about a category or a person only the lines that
 //     fit count.
 //   - A payment in another currency is converted and rounded once. Its lines share the converted
@@ -17,9 +20,11 @@
 package counted
 
 import (
-	"errors"
 	"fmt"
 	"maps"
+	"math"
+	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -63,47 +68,101 @@ type Line struct {
 // Counter counts transactions of one household.
 type Counter struct {
 	rates currency.Rates
+	base  string
+	// toBase holds the precomputed minor-unit rate to base for each valid normalized foreign currency.
+	toBase map[string]money.Rate
 	// back is what refunds take off a purchase, and off the refund itself.
 	back map[string]money.Money
 }
 
-// New returns a Counter. It needs all transactions and links, also those outside the period that is
+// NewWithLater is NewAsOf that counts every linked refund, also one dated ahead. No figure that a person
+// sees may do that.
+func NewWithLater(all []domain.Transaction, links []domain.TxnLink, rates currency.Rates) Counter {
+	return NewAsOf(all, links, rates, time.Time{})
+}
+
+// NewAsOf returns a Counter as of a calendar day. It needs all transactions and links, also those outside the period that is
 // asked about: a refund in March belongs to a purchase in February. Amounts are converted to
 // rates.Base.
-func New(all []domain.Transaction, links []domain.TxnLink, rates currency.Rates) Counter {
-	linked := make(map[string]bool)
+//
+// Linked refunds dated after today do not lower
+// their purchase until the refund's own day, and refunds left out of reports never lower anything.
+func NewAsOf(all []domain.Transaction, links []domain.TxnLink, rates currency.Rates, today time.Time) Counter {
+	var linked map[string]bool
 	for _, link := range links {
 		if link.Kind == domain.TxnLinkRefundPair {
+			if linked == nil {
+				linked = make(map[string]bool)
+			}
 			for _, id := range link.TxnIDs {
 				linked[id] = true
 			}
 		}
 	}
-	var rows []domain.Transaction
+	var back map[string]money.Money
 	if len(linked) > 0 {
+		var rows []domain.Transaction
 		for _, t := range all {
 			if linked[t.ID] {
 				rows = append(rows, t)
 			}
 		}
+		back = txnlinks.NetAdjustmentsAsOf(rows, links, today)
 	}
-	return Counter{rates: rates, back: txnlinks.NetAdjustments(rows, links)}
+	base := strings.ToUpper(strings.TrimSpace(rates.Base))
+	var toBase map[string]money.Rate
+	if len(rates.Rates) > 0 {
+		baseWhole := rates.TwoDecimals.Whole(base)
+		for code, rate := range rates.Rates {
+			if code == "" || code == base || rate.Sign() <= 0 || code != strings.ToUpper(strings.TrimSpace(code)) {
+				continue
+			}
+			eff := rate
+			if codeWhole := rates.TwoDecimals.Whole(code); codeWhole != baseWhole {
+				units, err := money.NewRate(baseWhole, codeWhole)
+				if err != nil {
+					continue
+				}
+				eff = rate.Mul(units)
+			}
+			if toBase == nil {
+				toBase = make(map[string]money.Rate, len(rates.Rates))
+			}
+			toBase[code] = eff
+		}
+	}
+	return Counter{rates: rates, base: base, toBase: toBase, back: back}
 }
 
-// Clone returns a copy whose internal map is detached from the receiver.
+// Clone returns a copy whose internal maps are detached from the receiver.
 func (c Counter) Clone() Counter {
-	return Counter{rates: c.rates, back: maps.Clone(c.back)}
+	return Counter{rates: c.rates, base: c.base, toBase: maps.Clone(c.toBase), back: maps.Clone(c.back)}
 }
 
 // Back returns how much of a purchase came back, or how much of a refund belongs to a purchase.
 func (c Counter) Back(transactionID string) (money.Money, bool) {
 	amount, ok := c.back[transactionID]
-	return amount.Abs(), ok
+	if abs, err := amount.AbsChecked(); err == nil {
+		return abs, ok
+	}
+	return money.New(math.MaxInt64, amount.Currency), ok
 }
 
 // Count returns what a transaction counts for. The error is an amount too large to work with.
 func (c Counter) Count(t domain.Transaction) (Entry, error) {
-	entry := Entry{Kind: kindOf(t), Own: t.Amount}
+	if len(c.back) == 0 && len(t.Splits) == 0 && t.Amount.Currency == c.base && c.base != "" {
+		return Entry{
+			Kind:  c.kindOf(t),
+			Own:   t.Amount,
+			Value: t.Amount,
+			Lines: []Line{{CategoryID: t.CategoryID, Own: t.Amount, Value: t.Amount}},
+		}, nil
+	}
+	return c.countSlow(t)
+}
+
+func (c Counter) countSlow(t domain.Transaction) (Entry, error) {
+	entry := Entry{Kind: c.kindOf(t), Own: t.Amount}
 	lines := t.Splits
 	if back, ok := c.back[t.ID]; ok {
 		own, err := t.Amount.Add(back)
@@ -117,7 +176,7 @@ func (c Counter) Count(t domain.Transaction) (Entry, error) {
 	}
 	if !t.HasSplits() || !domain.SplitsReconcile(entry.Own, lines) {
 		value, err := c.convert(entry.Own)
-		if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+		if currency.NoRate(err) {
 			entry.Lines = []Line{{CategoryID: t.CategoryID, Own: entry.Own}}
 			entry.NoRate = true
 			return entry, nil
@@ -129,15 +188,18 @@ func (c Counter) Count(t domain.Transaction) (Entry, error) {
 		entry.Lines = []Line{{CategoryID: t.CategoryID, Own: entry.Own, Value: value}}
 		return entry, nil
 	}
-	amounts := make([]money.Money, len(lines))
+	return c.countSplits(t, entry, lines)
+}
+
+func (c Counter) countSplits(t domain.Transaction, entry Entry, lines []domain.CategorySplit) (Entry, error) {
 	entry.Lines = make([]Line, len(lines))
+	parts := make([]money.Money, len(lines))
 	for i, line := range lines {
-		own := money.New(line.Amount.Amount, entry.Own.Currency)
-		amounts[i] = own
-		entry.Lines[i] = Line{CategoryID: line.CategoryID, Split: t.Splits[i], Own: own}
+		parts[i] = money.New(line.Amount.Amount, entry.Own.Currency)
+		entry.Lines[i] = Line{CategoryID: line.CategoryID, Split: t.Splits[i], Own: parts[i]}
 	}
-	values, err := shares(amounts, c.convert)
-	if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+	values, err := shares(parts, c.convert)
+	if currency.NoRate(err) {
 		entry.NoRate = true
 		return entry, nil
 	}
@@ -154,24 +216,52 @@ func (c Counter) Count(t domain.Transaction) (Entry, error) {
 	return entry, nil
 }
 
-func (c Counter) convert(m money.Money) (money.Money, error) { return c.rates.Convert(m, c.rates.Base) }
+func (c Counter) convert(m money.Money) (money.Money, error) {
+	if m.Currency == c.base && c.base != "" {
+		return m, nil
+	}
+	if rate, ok := c.toBase[m.Currency]; ok {
+		if amount, err := rate.Of(m.Amount, money.RoundHalfAwayFromZero); err == nil {
+			return money.New(amount, c.base), nil
+		}
+	}
+	return c.rates.Convert(m, c.rates.Base)
+}
 
-func kindOf(t domain.Transaction) Kind {
+func (c Counter) kindOf(t domain.Transaction) Kind {
 	switch {
-	case !t.CountsInReports() || t.IsBalanceCheckpoint():
+	case !t.CountsInReports():
 		return Nothing
 	case t.IsTransfer():
 		return Moved
 	case t.Amount.IsNegative():
+		return Spent
+	case t.IsMoneyBack() && !c.back[t.ID].IsNegative():
 		return Spent
 	default:
 		return Income
 	}
 }
 
+// IsPayment reports whether an entry is an outgoing payment rather than unlinked money back or
+// a fully refunded purchase. Unlinked money back is negative spending (Kind == Spent with a
+// positive Own amount) and is not a payment.
+func (e Entry) IsPayment() bool {
+	return e.Kind == Spent && e.Own.IsNegative()
+}
+
 // Of returns the part of an entry whose lines fit. It reports false when none does. A transaction
 // that is not split has one line, whose Split is empty.
 func (e Entry) Of(fits func(Line) bool) (Entry, bool, error) {
+	if len(e.Lines) == 1 {
+		line := e.Lines[0]
+		if !fits(line) {
+			return Entry{Kind: e.Kind, Own: money.Zero(e.Own.Currency), Value: money.Zero(e.Value.Currency), NoRate: e.NoRate}, false, nil
+		}
+		if line.Own == e.Own && ((e.NoRate && e.Value.IsZero()) || (!e.NoRate && line.Value == e.Value)) {
+			return e, true, nil
+		}
+	}
 	part := e
 	part.Lines = nil
 	part.Own, part.Value = money.Zero(e.Own.Currency), money.Zero(e.Value.Currency)
@@ -179,6 +269,9 @@ func (e Entry) Of(fits func(Line) bool) (Entry, bool, error) {
 	for _, line := range e.Lines {
 		if !fits(line) {
 			continue
+		}
+		if part.Lines == nil {
+			part.Lines = make([]Line, 0, len(e.Lines))
 		}
 		part.Lines = append(part.Lines, line)
 		if part.Own, err = part.Own.Add(line.Own); err != nil {

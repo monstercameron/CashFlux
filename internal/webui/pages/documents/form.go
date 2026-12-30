@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -20,8 +21,12 @@ import (
 
 // form changes a line or adds one. Leaving a line out is its way to go away.
 func (r *review) form(ctx context.Context, now documents.Review, line documents.Line, close func()) h.Node {
+	charged := line.Amount
+	if charged != nil && charged.Currency != now.Currency {
+		charged = nil // The file does not say what it was in the currency of the account, so nothing is proposed.
+	}
 	o := design.EditorOpts[documents.LineEdit]{
-		Initial: documents.LineEdit{ID: line.ID, Day: line.Day, Text: line.Text, Amount: line.Amount, CategoryID: line.CategoryID, FromAccountID: line.FromAccountID},
+		Initial: documents.LineEdit{ID: line.ID, Day: line.Day, Text: line.Text, Amount: charged, CategoryID: line.CategoryID, FromAccountID: line.FromAccountID, AsIncome: asIncome(now, line)}, Stored: true,
 		Fields: func(model *validate.TypedForm[documents.LineEdit]) []widgets.FormField[documents.LineEdit] {
 			return fields(model, now)
 		},
@@ -57,12 +62,23 @@ func fields(model *validate.TypedForm[documents.LineEdit], now documents.Review)
 			func(e documents.LineEdit) string { return e.Text }, func(e *documents.LineEdit, v string) { e.Text = v }),
 		design.AmountInput(model, widgets.Field{Name: "amount", Label: kit.Msg("web.documents.form.amount"), Help: kit.Msg("web.documents.form.amountHelp"), Required: true},
 			func(e documents.LineEdit) *money.Money { return e.Amount }, func(e *documents.LineEdit, v *money.Money) { e.Amount = v }, currencyOf[documents.LineEdit](now)),
-		pick("category", now.Categories, func(e documents.LineEdit) string { return e.CategoryID }, func(e *documents.LineEdit, v string) { e.CategoryID = v }),
+		pick("category", now.Categories, func(e documents.LineEdit) string { return e.CategoryID }, func(e *documents.LineEdit, v string) {
+			e.CategoryID, e.AsIncome = v, false // what somebody said about the category before
+		}),
+		design.SwitchInput(model, widgets.Field{
+			Name: "moneyBack", Label: kit.Msg("web.documents.form.moneyBack"), Help: kit.Msg("web.documents.form.moneyBackHelp"),
+			Hidden: func(t *rx.Track, _ func(string) string) bool { return !now.MoneyBack(model.Value(t)) },
+		}, func(e documents.LineEdit) bool { return !e.AsIncome }, func(e *documents.LineEdit, v bool) { e.AsIncome = !v }),
 	}
 	if now.Sums.Owed { // only a debt is paid from another account
-		out = append(out, pick("from", now.Accounts, func(e documents.LineEdit) string { return e.FromAccountID }, func(e *documents.LineEdit, v string) { e.FromAccountID = v }))
+		out = append(out, pick("from", now.OtherAccounts, func(e documents.LineEdit) string { return e.FromAccountID }, func(e *documents.LineEdit, v string) { e.FromAccountID = v }))
 	}
 	return out
+}
+
+// asIncome reports whether somebody said that a line is income although its category is for spending.
+func asIncome(now documents.Review, line documents.Line) bool {
+	return !line.MoneyBack && now.MoneyBack(documents.LineEdit{Amount: line.Amount, CategoryID: line.CategoryID, FromAccountID: line.FromAccountID})
 }
 
 func currencyOf[T any](now documents.Review) func(T) string {
@@ -79,7 +95,7 @@ func (r *review) statement(ctx context.Context, now documents.Review, close func
 		initial = balances{now.Check.Start, now.Check.End}
 	}
 	return design.Editor(ctx, design.EditorOpts[balances]{
-		Initial: initial, Close: close, SaveLabel: kit.Msg("web.documents.check.save"), Saved: kit.Msg("web.documents.did.answer"),
+		Initial: initial, Stored: now.Check != nil, Close: close, SaveLabel: kit.Msg("web.documents.check.save"), Saved: kit.Msg("web.documents.did.answer"),
 		Fields: func(model *validate.TypedForm[balances]) []widgets.FormField[balances] {
 			return []widgets.FormField[balances]{
 				design.AmountInput(model, widgets.Field{Name: "start", Label: kit.Msg("web.documents.check.start")},

@@ -5,23 +5,22 @@ package accounts
 import (
 	"context"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountedit"
 	"github.com/monstercameron/CashFlux/internal/accountflow"
 	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/accountview"
+	"github.com/monstercameron/CashFlux/internal/carduse"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
-	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
-	"github.com/monstercameron/CashFlux/internal/sweep"
 	"github.com/monstercameron/CashFlux/internal/transfer"
+	"github.com/monstercameron/CashFlux/internal/waiting"
 )
 
 // soonest is how many coming payments of an account are listed.
@@ -33,33 +32,44 @@ type Details struct {
 	Row
 	// Debt is set when the account is money owed.
 	Debt bool
-	Form Form
+	// Standing says in what sense the account holds its amount, or nil when that is not known.
+	Standing *Standing
+	Form     Form
 	// Concerns are what needs attention in this account, worst first.
 	Concerns []Concern
 
 	Archived bool
-	// CanMatch, CanTransfer and CanRemove say what the person can do besides editing, for which
-	// there is Form.CanEdit.
+	// CanMatch and CanTransfer say what the person can do besides editing, for which there is Form.CanEdit.
 	CanMatch    bool
 	CanTransfer bool
-	CanRemove   bool
+	// IsMember is set for somebody of the household. Only they can have an account of their own to start with.
+	IsMember bool
 	// Mine and Everyones say whether new transactions of the person and of the household start on
 	// this account.
 	Mine      bool
 	Everyones bool
 
-	// Past is the balance at the end of each day up to today, the last one. Ahead starts today and
-	// is what is expected of a cash account, or empty when nothing is known.
+	// Past is the balance at the end of each day up to today, the last one. Ahead goes on from there with
+	// what is expected of a cash account. It is empty when nothing is known, and starts today without a Past.
 	Past  []DayBalance
 	Ahead []DayBalance
 	// Low is the lowest day ahead, or nil when the balance never goes below that of today.
 	Low *LowPoint
+	// AheadMissing are the currencies of payments that Ahead and Low leave out, because they have no exchange rate.
+	AheadMissing []string
 	// In and Out are the money that came in and went out this month, without transfers. For
 	// property and investments Change is what they gained since the end of last month, nil when their
 	// records began later.
 	In     money.Money
 	Out    money.Money
 	Change *money.Money
+	// Brought and Took are what transfers brought and took this month, and LeftOut is how many entries are left out
+	// of reports. None of it is in In and Out.
+	Brought, Took money.Money
+	LeftOut       int
+	// Corrected is what corrections made of the balance this month: below zero they left less in the account, or more
+	// to pay on a debt.
+	Corrected money.Money
 	// LimitUsed is how much of the credit limit is used, in percent, or nil without a limit.
 	LimitUsed *int
 	// Matched is the day through which the account was matched with statements, or zero.
@@ -70,6 +80,54 @@ type Details struct {
 	Aside     []Aside
 	Documents []DocumentRow
 }
+
+// Ways says in which directions money went.
+type Ways string
+
+// The directions.
+const (
+	NoWay    Ways = ""
+	InOnly   Ways = "in"
+	OutOnly  Ways = "out"
+	BothWays Ways = "both"
+)
+
+func waysOf(in, out money.Money) Ways {
+	switch {
+	case in.IsZero() && out.IsZero():
+		return NoWay
+	case out.IsZero():
+		return InOnly
+	case in.IsZero():
+		return OutOnly
+	}
+	return BothWays
+}
+
+// Flow says whether money came in or went out this month, besides transfers.
+func (d Details) Flow() Ways { return waysOf(d.In, d.Out) }
+
+// Transfers says whether transfers brought or took money this month.
+func (d Details) Transfers() Ways { return waysOf(d.Brought, d.Took) }
+
+// Standing is what an account comes to in the words of a person. Kind says which side of zero is meant, so
+// Amount is never below it.
+type Standing struct {
+	Kind   StandingKind
+	Amount money.Money
+}
+
+// StandingKind is the sense in which an account holds an amount.
+type StandingKind string
+
+// What an account can come to. A thing with a value is worth something, and a debt paid too far is in favor.
+const (
+	Holds     StandingKind = "holds"
+	Worth     StandingKind = "worth"
+	Owes      StandingKind = "owes"
+	InFavor   StandingKind = "favor"
+	BelowZero StandingKind = "overdrawn"
+)
 
 // DayBalance is a balance at the end of a day.
 type DayBalance struct {
@@ -88,10 +146,12 @@ type Coming struct {
 	Name   string
 	Day    time.Time
 	Amount money.Money
+	// Late is set when the day is past. The payment is still expected, because it has not come.
+	Late bool
 }
 
-// Aside is money set aside in an account for a goal, or for the purpose in Name when there is no
-// GoalID. NoRate is set when Amount is in another currency and no exchange rate exists to convert it
+// Aside is money set aside in an account for a goal. Without a GoalID it is a transfer to the account that waits to be
+// made, for the purpose in Name if it has one: no goal has set it aside. NoRate is set when Amount is in another currency and no exchange rate exists to convert it
 // to the account's currency.
 type Aside struct {
 	GoalID string
@@ -100,93 +160,46 @@ type Aside struct {
 	NoRate bool
 }
 
-func (s service) Details(ctx context.Context, accountID string, days int) (Details, error) {
+func (s service) Details(ctx context.Context, accountID string, months int) (Details, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Details, error) {
 		account, err := kernel.Require(r, kernel.Accounts, accountID)
 		if err != nil {
 			return Details{}, err
 		}
-		b, own, err := readDetailsBooks(r, s.k.Now(), s.k.Today(), account)
+		if account, err = kernelread.KnownSince(r, account); err != nil {
+			return Details{}, err
+		}
+		b, err := readPageBooks(r, s.k.Now(), s.k.Today())
 		if err != nil {
 			return Details{}, err
 		}
-		out, err := b.details(account, own, days)
+		if b.cachedOutlooks = map[string]outlook{}; transfer.CanSend(account) {
+			if b.cachedOutlooks, err = readOutlooks(r, s.k.Now(), s.k.Today()); err != nil {
+				return Details{}, err
+			}
+		}
+		own, err := readOwnEntries(r, account.ID)
+		if err != nil {
+			return Details{}, err
+		}
+		out, err := b.details(account, own, months)
 		if err != nil {
 			return Details{}, err
 		}
 		if out.Form, err = detailsForm(r, b, account, s.k.Allows(kernel.EditRecords)); err != nil {
 			return Details{}, err
 		}
+		out.Concerns = toldTo(out.Concerns, out.Form.CanEdit)
 		free := out.Form.CanEdit && !account.Archived
-		out.CanMatch = free && account.Type.IsReconcilable() && !account.Type.IsValuation()
+		out.CanMatch = free && account.Type.IsReconcilable() && (!account.Type.IsValuation() || account.IsLiability())
 		out.CanTransfer = free && transfer.CanReceive(account) && b.canTransfer()
-		out.CanRemove = out.Form.CanEdit && !used(b.transactions, accountID)
 		for _, m := range b.members {
 			if m.ID == s.k.Actor().MemberID {
-				out.Mine = m.Prefs.DefaultAccountID == accountID
+				out.IsMember, out.Mine = true, m.Prefs.DefaultAccountID == accountID
 			}
 		}
 		return out, nil
 	})
-}
-
-// readDetailsBooks loads only what one account's drawer needs: skipping AccountGroups,
-// all-account balances, full institution listings, dues for non-cash accounts, and sweep
-// suggestions when no rule targets this account.
-func readDetailsBooks(r kernel.Reader, now, today time.Time, account domain.Account) (*books, []domain.Transaction, error) {
-	b := &books{r: r, now: now, today: today, stored: map[string]money.Money{}, banks: map[string]domain.Institution{}}
-	settings, err := kernel.Settings(r)
-	if err != nil {
-		return nil, nil, err
-	}
-	b.windows = kernelread.FreshnessWindows(settings)
-	if b.holdings, err = readHoldings(r, b.today); err != nil {
-		return nil, nil, err
-	}
-	var own []domain.Transaction
-	for _, t := range b.transactions {
-		if t.AccountID == account.ID {
-			own = append(own, t)
-		}
-	}
-	if bal, err := ledger.BalanceThrough(account, own, b.today); err == nil {
-		b.stored[account.ID] = bal
-		if reserved, rErr := sweep.Reserved(account, b.goals, b.earmarks, b.rates); rErr == nil {
-			b.holdings.known[account.ID] = holding{balance: bal.Amount, reserved: reserved.Amount}
-		}
-	}
-	for _, a := range b.accounts {
-		if a.Archived {
-			b.away = append(b.away, a)
-		} else {
-			b.inUse = append(b.inUse, a)
-		}
-	}
-	if err := load(r, kernel.Members, &b.members); err != nil {
-		return nil, nil, err
-	}
-	if account.InstitutionID != "" {
-		if bank, ok, err := kernel.Get(r, kernel.Institutions, account.InstitutionID); err != nil {
-			return nil, nil, err
-		} else if ok {
-			b.banks[bank.ID] = bank
-		}
-	}
-	if !account.Archived && transfer.CanSend(account) {
-		if b.dues, err = dues.Read(r, now); err != nil {
-			return nil, nil, err
-		}
-	}
-	if !account.Archived {
-		rules, err := kernel.List(r, kernel.SweepRules)
-		if err != nil {
-			return nil, nil, err
-		}
-		if slices.ContainsFunc(rules, func(rule domain.SweepRule) bool { return rule.SourceAccountID == account.ID }) {
-			b.sweeps = suggest(rules, b.holdings, b.today)
-		}
-	}
-	return b, own, nil
 }
 
 // detailsForm populates the subset of Form that Details displays and callers check
@@ -202,70 +215,46 @@ func detailsForm(r kernel.Reader, b *books, account domain.Account, canEdit bool
 	if err != nil {
 		return Form{}, err
 	}
-	opened, err := startOf(account)
-	if err != nil {
-		return Form{}, err
-	}
+	opened := startOf(account)
 	out := Form{
+		Today:   b.today,
 		CanEdit: canEdit,
-		Owners:  make([]Owner, 0, len(b.members)+1),
+		Owners:  owners(b.members),
 		Edit: Edit{
 			Stamp: stamp,
-			Draft: Draft{ID: account.ID, Details: accountedit.DetailsOf(account), Custom: account.Custom},
+			Draft: Draft{ID: account.ID, Details: accountedit.DetailsOfOn(account, b.today), Custom: account.Custom},
 		},
 		Opened: opened,
 	}
 	if out.Currency == "" {
 		out.Currency = accountedit.BaseCurrencyOrDefault(settings.BaseCurrency)
 	}
-	out.Owners = append(out.Owners, Owner{ID: domain.GroupOwnerID})
-	for _, m := range b.members {
-		out.Owners = append(out.Owners, Owner{ID: m.ID, Name: m.Name})
-	}
-	if bank, ok := b.banks[account.InstitutionID]; ok {
-		out.Institutions = []InstitutionDraft{{
-			ID: bank.ID, Name: bank.CleanName(), Color: bank.Color,
-			SupportPhone: strings.TrimSpace(bank.SupportPhone), SupportURL: bank.SupportURL, Note: bank.Note,
-		}}
+	pointBank(b.banks, &out.Details, account)
+	if bank := b.banks.Of(account); bank.ID != "" {
+		out.Institutions = []InstitutionDraft{draftOf(bank)}
 	}
 	out.Fields, err = ownFields(r)
 	return out, err
 }
 
-func (b *books) rowWithoutPast(account domain.Account, concerns []Concern) Row {
-	row := Row{
-		AccountID: account.ID, Name: account.Name, Type: account.Type, Kind: accountkind.Of(account, b.today), Bank: b.bank(account),
-		Owner: b.owner(account), LeftOut: !account.Archived && !accountkind.Counts(account), Checked: b.checked(account), Old: !account.Archived && b.old(account),
-	}
-	if amount, ok := b.stated(account); ok {
-		row.Amount = &amount
-		row.InFavor = account.IsLiability() && amount.IsPositive()
-		if converted, ok := b.inBase(amount); ok && amount.Currency != b.rates.Base {
-			row.InBase = &converted
-		}
-	}
-	for _, c := range concerns {
-		if c.AccountID == account.ID && c.Kind.aboutBalance() {
-			row.Worst = c.Kind
-			break
-		}
-	}
-	return row
-}
-
-func (b *books) details(account domain.Account, own []domain.Transaction, days int) (Details, error) {
+func (b *books) details(account domain.Account, own []domain.Transaction, months int) (Details, error) {
 	out := Details{Archived: account.Archived, Debt: account.IsLiability()}
 	var err error
 	if !account.Archived {
 		if out.Concerns, err = b.concerns([]domain.Account{account}); err != nil {
 			return Details{}, err
 		}
+	} else if c, ok := b.strays[account.ID]; ok {
+		out.Concerns = []Concern{c}
 	}
-	out.Row = b.rowWithoutPast(account, out.Concerns)
+	out.Row = b.row(account, out.Concerns)
 	if out.Debt {
 		if out.Row, err = owed(out.Row); err != nil {
 			return Details{}, err
 		}
+	}
+	if out.Standing, err = standing(out.Row, out.Debt); err != nil {
+		return Details{}, err
 	}
 	settings, err := kernel.Settings(b.r)
 	if err != nil {
@@ -276,37 +265,58 @@ func (b *books) details(account domain.Account, own []domain.Transaction, days i
 		out.Matched = through
 	}
 	if out.Row.Amount != nil {
-		if err := b.course(account, own, days, &out); err != nil {
+		if err := b.course(account, own, months, &out); err != nil {
 			return Details{}, err
 		}
 	}
 	if limit := account.CreditLimit; out.Debt && out.Row.Amount != nil && limit.Currency == account.Currency {
-		if percent, ok := ledger.Utilization(max(0, out.Row.Amount.Amount), limit.Amount); ok {
+		if percent, ok, err := carduse.Percent(max(0, out.Row.Amount.Amount), limit.Amount); err != nil {
+			return Details{}, err
+		} else if ok {
 			out.LimitUsed = &percent
 		}
 	}
 	if err := b.month(account, own, &out); err != nil {
 		return Details{}, err
 	}
-	out.Aside = b.aside(account)
-	out.Documents, err = documentRows(b.r, account)
+	out.Aside = slices.Clone(b.asideIn(account))
+	out.Documents, err = documentRows(b.r, account, b.now)
 	return out, err
 }
 
-// course fills in how the balance came about and where it goes.
-func (b *books) course(account domain.Account, own []domain.Transaction, days int, out *Details) error {
-	history := accountview.PrepareHistory(account, own)
-	if days <= 0 {
-		days = 1
-		for _, t := range own {
-			if !t.Date.After(b.today) {
-				days = max(days, dateutil.DaysBetween(t.Date, b.today)+1)
-			}
-		}
+// standing reads the amount of an account, which is above zero for what is owed.
+func standing(row Row, debt bool) (*Standing, error) {
+	if row.Amount == nil {
+		return nil, nil
 	}
+	amount, err := row.Amount.AbsChecked()
+	if err != nil {
+		return nil, err
+	}
+	out := &Standing{Kind: Holds, Amount: amount}
+	switch below := row.Amount.IsNegative(); {
+	case below && debt:
+		out.Kind = InFavor
+	case below:
+		out.Kind = BelowZero
+	case debt:
+		out.Kind = Owes
+	case row.Kind == accountkind.Property:
+		out.Kind = Worth
+	}
+	return out, nil
+}
+
+// course fills in how the balance came about and where it goes. Six months begin on the day of the same number six
+// months ago, or on the last day of a shorter month, and without months it is everything since the account is known.
+func (b *books) course(account domain.Account, own []domain.Transaction, months int, out *Details) error {
+	history := accountview.PrepareHistory(account, own)
 	if !history.Overflowed() {
-		began := ledger.Begins([]domain.Account{account}, own, b.now)
-		days = min(days, dateutil.DaysBetween(began, b.today)+1)
+		first := ledger.Begins([]domain.Account{account}, own, b.now)
+		if from := dateutil.AddMonthsClamped(b.today, -months); months > 0 && from.After(first) {
+			first = from
+		}
+		days := dateutil.DaysBetween(first, b.today) + 1
 		for i, minor := range history.Series(b.today, days) {
 			amount, err := b.listed(account, minor)
 			if err != nil {
@@ -315,29 +325,9 @@ func (b *books) course(account domain.Account, own []domain.Transaction, days in
 			out.Past = append(out.Past, DayBalance{Day: b.today.AddDate(0, 0, i+1-days), Amount: amount})
 		}
 	}
-	if !transfer.CanSend(account) {
-		return nil
-	}
-	expected, known, err := b.ahead(account, expectDays)
-	if err != nil || !known {
-		return err
-	}
-	for _, day := range expected.Days {
-		out.Ahead = append(out.Ahead, DayBalance(day))
-	}
-	if start, err := expected.Low.Amount.Cmp(expected.Days[0].Amount); err != nil {
-		return err
-	} else if start < 0 {
-		out.Low = &LowPoint{DayBalance: DayBalance(expected.Low), Cause: expected.Largest(expected.Low.Day)}
-	}
-	for _, d := range expected.Events[:min(soonest, len(expected.Events))] {
-		coming := Coming{Name: d.Name, Day: d.Day, Amount: d.Amount}
-		if d.Value != nil {
-			coming.Amount = *d.Value
-		}
-		out.Soon = append(out.Soon, coming)
-	}
-	return nil
+	ahead := b.outlookOf(account)
+	ahead.tell(out)
+	return ahead.err
 }
 
 // month fills in what happened since the end of last month.
@@ -348,11 +338,14 @@ func (b *books) month(account domain.Account, own []domain.Transaction, out *Det
 	if err != nil {
 		return err
 	}
-	out.In, out.Out = flow.In, flow.Out
+	out.In, out.Out, out.Brought, out.Took, out.LeftOut, out.Corrected = flow.In, flow.Out, flow.Brought, flow.Took, flow.LeftOut, flow.Corrected
 	if account.InflowSign() < 0 {
-		out.In, out.Out = flow.Out, flow.In
+		out.In, out.Out, out.Brought, out.Took = flow.Out, flow.In, flow.Took, flow.Brought
+		if out.Corrected, err = flow.Corrected.NegChecked(); err != nil {
+			return err
+		}
 	}
-	if !account.Type.IsValuation() && out.Kind != accountkind.Invested {
+	if account.IsLiability() || !account.Type.IsValuation() {
 		return nil
 	}
 	if ledger.Begins([]domain.Account{account}, own, b.now).After(first) {
@@ -377,9 +370,13 @@ func (b *books) month(account domain.Account, own []domain.Transaction, out *Det
 	return nil
 }
 
-// aside lists what is set aside in an account. Amounts in another currency are kept as they are
+// aside lists what is set aside in an account, also for finished goals that still hold money, as Goals does, and the
+// transfers to it that wait. Amounts in another currency are kept as they are
 // and marked NoRate when there is no exchange rate to convert them.
-func (b *books) aside(account domain.Account) []Aside {
+func (b *books) asideIn(account domain.Account) []Aside {
+	if b.cachedAside != nil {
+		return b.cachedAside[account.ID]
+	}
 	here := func(amount money.Money) (money.Money, bool) {
 		if amount.Currency == "" || amount.Currency == account.Currency {
 			return amount, false
@@ -392,19 +389,22 @@ func (b *books) aside(account domain.Account) []Aside {
 	var out []Aside
 	for _, goal := range b.goals {
 		for _, a := range goal.Allocations {
-			if a.AccountID == account.ID && !a.Amount.IsZero() && !goal.Archived {
+			if a.AccountID == account.ID && !a.Amount.IsZero() {
 				converted, noRate := here(a.Amount)
 				out = append(out, Aside{GoalID: goal.ID, Name: goal.Name, Amount: converted, NoRate: noRate})
 			}
 		}
 	}
 	for _, e := range b.earmarks {
-		if e.DestinationID != account.ID || e.Amount.IsZero() {
+		if e.DestinationID != account.ID {
 			continue
 		}
-		amount := e.Amount
-		if amount.Currency == "" {
-			amount.Currency = e.Currency
+		amount := waiting.Amount(e)
+		if e.Arrives != nil {
+			amount = *e.Arrives
+		}
+		if amount.IsZero() {
+			continue
 		}
 		converted, noRate := here(amount)
 		out = append(out, Aside{Name: e.Note, Amount: converted, NoRate: noRate})

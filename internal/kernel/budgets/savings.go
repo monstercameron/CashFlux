@@ -5,15 +5,20 @@ package budgets
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/settings"
 )
 
 func (s service) SetMethod(ctx context.Context, method Method) (kernel.Receipt, error) {
@@ -35,24 +40,46 @@ func (s service) SetMethod(ctx context.Context, method Method) (kernel.Receipt, 
 		if err := kernel.PutSettings(tx, household); err != nil {
 			return err
 		}
-		return startEnvelopes(tx, before, budgeting.Methodology(method))
+		return s.changeEnvelopes(tx, before, budgeting.Methodology(method))
 	})
 }
 
-// startEnvelopes starts the budgets that a change of the household's method turns into envelopes with the
-// money of their period, so that what was left or overspent long ago does not come back.
-func startEnvelopes(tx *kernel.Tx, before calendar, method budgeting.Methodology) error {
-	all, err := kernel.List(tx, kernel.Budgets)
+// changeEnvelopes starts the budgets that a change of the household's method turns into envelopes with the
+// money of their period, so that what was left or overspent long ago does not come back. Those that are none any more keep
+// what they had in the periods before, including budgets already removed so past months never shift.
+func (s service) changeEnvelopes(tx *kernel.Tx, before calendar, method budgeting.Methodology) error {
+	all, err := kernelread.BudgetsWithRemoved(tx)
 	if err != nil {
 		return err
 	}
 	now := before
 	now.method = method
+	month := dateutil.MonthStart(dateutil.DayStart(before.day))
 	for _, b := range all {
-		if before.carries(b) || !now.carries(b) {
+		if budgeting.Unusable(b) != nil {
 			continue
 		}
-		if b, err = now.startCarry(b.WithBaseCurrency(before.base), false); err != nil {
+		carried := before.carries(b)
+		if carried == now.carries(b) {
+			continue
+		}
+		if !b.EndedOn.IsZero() {
+			if !carried || hasStopForMonth(b, dateutil.DayStart(b.EndedOn)) {
+				continue
+			}
+			b = b.WithBaseCurrency(before.base)
+			stopDay := now.of(b).day
+			if ended := dateutil.DayStart(b.EndedOn); ended.Before(month) {
+				stopDay = ended
+			}
+			b = budgeting.StopCarry(b, b, stopDay, now.weekStart, now.payday)
+			if err := kernel.Put(tx, kernel.Budgets, b); err != nil {
+				return err
+			}
+			continue
+		}
+		b = b.WithBaseCurrency(before.base)
+		if b, err = now.changeCarry(b, b, carried); err != nil {
 			return err
 		}
 		if err := kernel.Put(tx, kernel.Budgets, b); err != nil {
@@ -75,7 +102,7 @@ func (s service) SetFlexAmount(ctx context.Context, change FlexAmount) (kernel.R
 		if err != nil {
 			return err
 		}
-		plan, err := flexPlan(tx, household)
+		plan, err := kernelread.FlexPlan(tx, household)
 		if err != nil {
 			return err
 		}
@@ -97,21 +124,13 @@ func (s service) SetFlexAmount(ctx context.Context, change FlexAmount) (kernel.R
 	})
 }
 
-func flexPlan(r kernel.Reader, household settings.Settings) (budgeting.FlexPlan, error) {
-	raw, _, err := kernel.Value(r, kernel.Values, budgeting.FlexPlanKey)
-	if err != nil {
-		return budgeting.FlexPlan{}, err
-	}
-	return budgeting.ReadFlexPlan(raw, money.New(household.FlexBudget, household.BaseCurrency))
-}
-
 // checkAmount accepts zero and more in the given currency, up to money.MaxMinor.
 func checkAmount(amount money.Money, currency string) error {
 	var problems kernel.Problems
 	if amount.Currency != currency {
 		problems.Add("amount", ProblemCurrency, currency)
 	} else if amount.IsNegative() {
-		problems.Add("amount", ProblemAmount)
+		problems.Add("amount", ProblemAmountOrZero)
 	} else if amount.ExceedsMax() {
 		problems.Add("amount", ProblemTooLarge)
 	}
@@ -184,7 +203,12 @@ func (s service) SpreadSavings(ctx context.Context, spread Spread) (kernel.Recei
 		}
 		var accounts []domain.Account
 		var refused string
+		seenIDs := make(map[string]bool, len(spread.Accounts))
 		for _, seen := range spread.Accounts {
+			if seenIDs[seen.AccountID] {
+				return kernel.ErrInvalid
+			}
+			seenIDs[seen.AccountID] = true
 			account, err := savingsAccount(tx, seen.AccountID)
 			if err != nil {
 				return err
@@ -213,18 +237,44 @@ func (s service) SpreadSavings(ctx context.Context, spread Spread) (kernel.Recei
 }
 
 func (in calendar) spread(tx *kernel.Tx, amount money.Money, accounts []domain.Account) error {
-	shares, err := money.Allocate(amount.Amount, slices.Repeat([]int64{1}, len(accounts)))
-	if err != nil {
-		return err
-	}
-	for i, account := range accounts {
-		share, err := in.rates.Convert(money.New(shares[i], amount.Currency), account.Currency)
+	for len(accounts) > 0 {
+		shares, err := money.Allocate(amount.Amount, slices.Repeat([]int64{1}, len(accounts)))
 		if err != nil {
-			if errors.Is(err, money.ErrOverflow) {
-				return tooLarge()
-			}
 			return err
 		}
+		converted := make([]money.Money, len(accounts))
+		var kept, dropped []domain.Account
+		for i, account := range accounts {
+			share, err := convertFloor(in.rates, money.New(shares[i], amount.Currency), account.Currency)
+			if err != nil {
+				if errors.Is(err, money.ErrOverflow) {
+					return tooLarge()
+				}
+				return err
+			}
+			if !share.IsPositive() {
+				dropped = append(dropped, account)
+				continue
+			}
+			converted[i] = share
+			kept = append(kept, account)
+		}
+		if len(dropped) == 0 {
+			return writeSpread(tx, accounts, converted)
+		}
+		for _, account := range dropped {
+			tx.Notify(NoticeTooSmall, account.Name, account.Currency)
+		}
+		accounts = kept
+	}
+	var problems kernel.Problems
+	problems.Add("amount", ProblemTooSmall)
+	return problems.Err()
+}
+
+func writeSpread(tx *kernel.Tx, accounts []domain.Account, shares []money.Money) error {
+	for i, account := range accounts {
+		share := shares[i]
 		total, err := money.Add(account.MonthlySavings.Amount, share.Amount)
 		if err != nil {
 			return tooLarge()
@@ -241,9 +291,47 @@ func (in calendar) spread(tx *kernel.Tx, amount money.Money, accounts []domain.A
 	return nil
 }
 
+// convertFloor converts amount (in rates.Base) to toCurrency, rounding toward zero so
+// the converted share is never worth more than the base share requested.
+func convertFloor(rates currency.Rates, amount money.Money, toCurrency string) (money.Money, error) {
+	to := strings.ToUpper(strings.TrimSpace(toCurrency))
+	from := strings.ToUpper(strings.TrimSpace(amount.Currency))
+	if from == to {
+		return money.New(amount.Amount, to), nil
+	}
+	toRate, ok := rates.Rates[to]
+	if !ok {
+		return money.Money{}, fmt.Errorf("%w: %s", currency.ErrUnknownRate, to)
+	}
+	if toRate.Sign() <= 0 {
+		return money.Money{}, fmt.Errorf("%w: %s", currency.ErrInvalidRate, to)
+	}
+	one, err := money.NewRate(1, 1)
+	if err != nil {
+		return money.Money{}, err
+	}
+	rate, err := one.Div(toRate)
+	if err != nil {
+		return money.Money{}, err
+	}
+	toWhole, fromWhole := rates.TwoDecimals.Whole(to), rates.TwoDecimals.Whole(from)
+	if toWhole != fromWhole {
+		units, err := money.NewRate(toWhole, fromWhole)
+		if err != nil {
+			return money.Money{}, err
+		}
+		rate = rate.Mul(units)
+	}
+	converted, err := rate.Of(amount.Amount, money.RoundTowardZero)
+	if err != nil {
+		return money.Money{}, err
+	}
+	return money.New(converted, to), nil
+}
+
 func (s service) MatchGoal(ctx context.Context, goalID string, amount money.Money) (kernel.Receipt, error) {
 	return s.do(ctx, "budgets.matchGoal", func(tx *kernel.Tx) error {
-		goal, err := kernel.Require(tx, kernel.Goals, goalID)
+		goal, err := goalbook.Require(tx, goalID, tx.Today())
 		if err != nil {
 			return err
 		}
@@ -256,6 +344,6 @@ func (s service) MatchGoal(ctx context.Context, goalID string, amount money.Mone
 			return err
 		}
 		goal.MonthlyContribution = amount
-		return kernel.Put(tx, kernel.Goals, goal)
+		return goalbook.Put(tx, goal)
 	})
 }

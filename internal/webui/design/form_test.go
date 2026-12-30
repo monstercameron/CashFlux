@@ -197,6 +197,73 @@ func TestAmountFollowsItsCurrency(t *testing.T) {
 	s.Fill("Amount", "13")
 	s.Press("button", "Save")
 	s.WaitFor("the form to close", store.done)
+	store = &saver{}
+	s = edit(t, store, record{Currency: "JPY"})
+	s.Fill("Amount", "12.50")
+	s.Field("Amount").Change("12.50") // the field is left
+	s.WaitFor("what is wrong with it in yen", func() bool { return strings.Contains(s.Text(), "Use a whole number") })
+	s.Fill("Currency", "USD")
+	if strings.Contains(s.Text(), "Use a whole number") {
+		t.Error("an amount that is right in dollars keeps the error it had in yen")
+	}
+	s.Press("button", "Save")
+	s.WaitFor("the form to close", store.done)
+	if got := store.last(t).Amount; *got != money.New(1250, "USD") {
+		t.Errorf("$12.50 became %v", got)
+	}
+}
+
+// An amount that was typed for one account is not one of the same number in the money of another account.
+func TestAnAmountIsNotRelabelledForAnotherAccount(t *testing.T) {
+	type entry struct {
+		Account string
+		Amount  *money.Money
+	}
+	saved := make(chan entry, 2) // saving has a goroutine of its own
+	codes := map[string]string{"checking": "USD", "savings": "USD", "berlin": "EUR", "tokyo": "JPY"}
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Editor(ctx, design.EditorOpts[entry]{
+			Close: func() {}, Save: func(_ context.Context, e entry) (kernel.Receipt, error) {
+				saved <- e
+				return kernel.Receipt{}, nil
+			},
+			Fields: func(m *validate.TypedForm[entry]) []widgets.FormField[entry] {
+				return []widgets.FormField[entry]{
+					design.TextInput(m, widgets.Field{Name: "account", Label: kit.Lit("Account")}, func(e entry) string { return e.Account }, func(e *entry, v string) { e.Account = v }),
+					design.AccountAmountInput(m, widgets.Field{Name: "amount", Label: kit.Lit("Amount"), Required: true},
+						func(e entry) *money.Money { return e.Amount }, func(e *entry, v *money.Money) { e.Amount = v }, func(e entry) string { return codes[e.Account] }),
+				}
+			},
+		})
+	})
+	const why, whole = "This account keeps its money in €.", "Use a whole number"
+	s.Fill("Account", "checking")
+	s.Fill("Amount", "57.01")
+	s.Fill("Account", "savings")
+	if got := s.Field("Amount").Value(); got != "57.01" || strings.Contains(s.Text(), why) {
+		t.Errorf("another account in dollars made it %q", got)
+	}
+	s.Fill("Account", "berlin")
+	s.WaitFor("the reason", func() bool { return strings.Contains(s.Text(), why) })
+	if got := s.Field("Amount").Value(); got != "" {
+		t.Errorf("$57.01 became €%s", got)
+	}
+	s.Fill("Account", "tokyo")
+	s.Fill("Amount", "10.50")
+	s.Field("Amount").Change("10.50") // the field is left
+	s.WaitFor("what is wrong with it in yen", func() bool { return strings.Contains(s.Text(), whole) })
+	s.Fill("Account", "berlin")
+	s.WaitFor("the reason instead", func() bool { return strings.Contains(s.Text(), why) && !strings.Contains(s.Text(), whole) })
+	s.Press("button", "Save changes")
+	s.Fill("Amount", "52.60")
+	if strings.Contains(s.Text(), why) {
+		t.Error("the reason stays after an amount is typed")
+	}
+	s.Press("button", "Save changes")
+	s.WaitFor("it to be saved", func() bool { return len(saved) > 0 })
+	if got := <-saved; *got.Amount != money.New(5260, "EUR") || len(saved) != 0 {
+		t.Errorf("saved %v, and %d more", got.Amount, len(saved))
+	}
 }
 
 // A refused field that is folded away has to come into view, and get the caret.
@@ -211,7 +278,7 @@ func TestFoldOpensForWhatMatters(t *testing.T) {
 	s.WaitFor("the fold to open", func() bool { return !folded() })
 	s.WaitFor("the refused field", func() bool { return len(s.QueryAll(`[aria-invalid="true"]`)) == 1 })
 	s.WaitFor("the caret", func() bool { id, _ := s.Field("Limit").Attr("id"); return s.FocusedID() == id })
-	s.Fill("Limit", "1,5")
+	s.Fill("Limit", "1,5,0")
 	s.Press("button", "More choices")
 	if folded() {
 		t.Error("an amount that cannot be read was hidden")
@@ -236,12 +303,30 @@ func TestRefusalEndsWithAnyChange(t *testing.T) {
 
 func TestRefusedNumbersAreExplainedOnLeaving(t *testing.T) {
 	s := edit(t, &saver{}, record{Currency: "USD"})
-	s.Fill("Amount", "1.234,50")
+	s.Fill("Amount", "12.34,50")
 	s.Field("Amount").Change(s.Field("Amount").Value())
-	s.WaitFor("the reason", func() bool { return strings.Contains(s.Text(), "Use commas between thousands") })
+	s.WaitFor("the reason", func() bool { return strings.Contains(s.Text(), "This could be more than one number") })
 	s.Fill("Amount", "1234.5")
 	s.Field("Amount").Change(s.Field("Amount").Value())
 	s.WaitFor("the amount in full", func() bool { return s.Field("Amount").Value() == "1,234.50" })
+}
+
+// Nothing with a comma is saved before the field has said how it reads it.
+func TestAFieldSaysHowItReadsAComma(t *testing.T) {
+	store := &saver{}
+	s := edit(t, store, record{Currency: "USD"})
+	s.Fill("Amount", "1,250")
+	s.WaitFor("the amount", func() bool { return s.Field("Amount").Value() == "1,250" })
+	if strings.Contains(s.Text(), "Read as") {
+		t.Error("an amount as the app writes it needs no word")
+	}
+	s.Fill("Amount", "12,50")
+	s.WaitFor("how it is read", func() bool { return strings.Contains(s.Text(), "Read as 12.50") })
+	s.Field("Amount").Change("12,50")
+	s.WaitFor("the amount as the app writes it", func() bool { return s.Field("Amount").Value() == "12.50" })
+	s.WaitFor("the word to go", func() bool { return !strings.Contains(s.Text(), "Read as") })
+	s.Press("button", "Save")
+	s.WaitFor("the form to close", store.done)
 }
 
 func TestPickInputDependsOnTheForm(t *testing.T) {
@@ -342,5 +427,19 @@ func TestNumberInputNeverLeaksErrUnread(t *testing.T) {
 	})
 	if strings.Contains(s.Text(), "the number cannot be read") {
 		t.Fatalf("raw errUnread leaked into UI: %q", s.Text())
+	}
+}
+
+func TestAChoiceThatAlwaysHasAValueOffersNoEmptyLine(t *testing.T) {
+	same := func(a, b record) bool { return reflect.DeepEqual(a, b) }
+	chosen := func(names ...string) widgets.Field {
+		m := validate.NewTypedFormEqual(context.Background(), record{Kind: "cash"}, same)
+		return design.ChosenInput(m, field("kind", "Kind"), func(r record) string { return r.Kind }, func(r *record, v string) { r.Kind = v }, options(names...)).Field
+	}
+	if few := chosen("Cash", "Card", "Loan", "Car"); few.Kind != widgets.FieldRadio || len(few.Options) != 4 {
+		t.Errorf("four choices are no buttons: %v with %d options", few.Kind, len(few.Options))
+	}
+	if many := chosen("Cash", "Card", "Loan", "Car", "House"); many.Kind != widgets.FieldSelect || len(many.Options) != 5 || !many.Placeholder.Zero() {
+		t.Errorf("five choices are no list without an empty line: %v with %d options", many.Kind, len(many.Options))
 	}
 }

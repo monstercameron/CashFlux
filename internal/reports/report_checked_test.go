@@ -76,7 +76,7 @@ func TestExplicitReportLedgersDoNotApplyGlobalRefundsTwice(t *testing.T) {
 		{ID: "return", Date: end, Amount: money.New(25, "USD")},
 	}
 	links := []domain.TxnLink{{Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"purchase", "return"}}}
-	prepared := budgeting.NewNettedLedger(raw, links)
+	prepared := budgeting.NewNettedLedgerWithLater(raw, links)
 	flows, err := IncomeExpenseSeriesFromLedger(prepared, []time.Time{start, end}, rates)
 	if err != nil || len(flows) != 1 || flows[0].Expense != 75 {
 		t.Fatalf("flow=%+v err=%v", flows, err)

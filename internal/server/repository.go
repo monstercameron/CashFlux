@@ -111,16 +111,18 @@ type Subscription struct {
 
 // AccountExport is the self-serve server-side data bundle for a user.
 type AccountExport struct {
-	ExportedAt      time.Time     `json:"exportedAt"`
-	User            User          `json:"user"`
-	Workspaces      []Workspace   `json:"workspaces"`
-	Snapshots       []Snapshot    `json:"snapshots"`
-	Blobs           []Blob        `json:"blobs"`
-	Usage           []Usage       `json:"usage"`
-	Subscription    *Subscription `json:"subscription,omitempty"`
-	AIKeyProviders  []string      `json:"aiKeyProviders"`
-	AuditEvents     []AuditEvent  `json:"auditEvents"`
-	RefreshSessions int           `json:"refreshSessions"`
+	ExportedAt time.Time   `json:"exportedAt"`
+	User       User        `json:"user"`
+	Workspaces []Workspace `json:"workspaces"`
+	Snapshots  []Snapshot  `json:"snapshots"`
+	// Sealed are the households that the present app syncs. Snapshots are those of the app before it.
+	Sealed          []SealedWorkspace `json:"sealed"`
+	Blobs           []Blob            `json:"blobs"`
+	Usage           []Usage           `json:"usage"`
+	Subscription    *Subscription     `json:"subscription,omitempty"`
+	AIKeyProviders  []string          `json:"aiKeyProviders"`
+	AuditEvents     []AuditEvent      `json:"auditEvents"`
+	RefreshSessions int               `json:"refreshSessions"`
 }
 
 // AuditEvent is a security-relevant, append-only backend event.
@@ -195,6 +197,9 @@ func (s *Store) ExportAccount(userID string, exportedAt time.Time) (AccountExpor
 		return AccountExport{}, false, err
 	}
 	if out.Snapshots, err = s.exportSnapshots(userID); err != nil {
+		return AccountExport{}, false, err
+	}
+	if out.Sealed, err = s.exportSealed(userID); err != nil {
 		return AccountExport{}, false, err
 	}
 	if out.Blobs, err = s.exportBlobs(userID); err != nil {
@@ -310,6 +315,8 @@ type RefreshSession struct {
 	RevokedAt       time.Time
 	SuccessorJTI    string
 	RotationBinding string
+	// ArrivedAt is when a device first showed that it has this credential, or zero.
+	ArrivedAt time.Time
 }
 
 type RefreshSessionFamily struct {
@@ -333,7 +340,16 @@ func (s *Store) PutRefreshSession(session RefreshSession) error {
 		return fmt.Errorf("server store: refresh session jti, family, user, hash, and expiry are required")
 	}
 	defer s.observeDB("PutRefreshSession", time.Now())
-	_, err := s.db.Exec(`
+	return insertRefreshSession(s.db, session)
+}
+
+// execer is the database, or a transaction in it.
+type execer interface {
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
+func insertRefreshSession(db execer, session RefreshSession) error {
+	_, err := db.Exec(`
 INSERT INTO refresh_tokens(jti, family_id, user_id, token_hash, device_label, expires_at, used_at, revoked_at)
 VALUES(?, ?, ?, ?, ?, ?, '', '')`,
 		session.JTI, session.FamilyID, session.UserID, session.TokenHash, session.DeviceLabel, formatTime(session.ExpiresAt.UTC()))
@@ -433,9 +449,9 @@ WHERE jti = ? AND token_hash = ? AND used_at = '' AND revoked_at = '' AND expire
 // GetRefreshSession returns one refresh session by JTI.
 func (s *Store) GetRefreshSession(jti string) (RefreshSession, bool, error) {
 	var session RefreshSession
-	var expiresAt, usedAt, revokedAt string
-	err := s.db.QueryRow(`SELECT jti, family_id, user_id, token_hash, device_label, expires_at, used_at, revoked_at, successor_jti, rotation_binding FROM refresh_tokens WHERE jti = ?`, jti).
-		Scan(&session.JTI, &session.FamilyID, &session.UserID, &session.TokenHash, &session.DeviceLabel, &expiresAt, &usedAt, &revokedAt, &session.SuccessorJTI, &session.RotationBinding)
+	var expiresAt, usedAt, revokedAt, arrivedAt string
+	err := s.db.QueryRow(`SELECT jti, family_id, user_id, token_hash, device_label, expires_at, used_at, revoked_at, successor_jti, rotation_binding, arrived_at FROM refresh_tokens WHERE jti = ?`, jti).
+		Scan(&session.JTI, &session.FamilyID, &session.UserID, &session.TokenHash, &session.DeviceLabel, &expiresAt, &usedAt, &revokedAt, &session.SuccessorJTI, &session.RotationBinding, &arrivedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return RefreshSession{}, false, nil
 	}
@@ -457,6 +473,12 @@ func (s *Store) GetRefreshSession(jti string) (RefreshSession, bool, error) {
 		session.RevokedAt, parseErr = parseTime(revokedAt)
 		if parseErr != nil {
 			return RefreshSession{}, false, fmt.Errorf("server store: parse refresh revoked time: %w", parseErr)
+		}
+	}
+	if arrivedAt != "" {
+		session.ArrivedAt, parseErr = parseTime(arrivedAt)
+		if parseErr != nil {
+			return RefreshSession{}, false, fmt.Errorf("server store: parse refresh arrival time: %w", parseErr)
 		}
 	}
 	return session, true, nil
@@ -487,6 +509,11 @@ WHERE user_id = ? AND route = ? AND key = ?`, userID, route, key).
 	return out, true, nil
 }
 
+// rememberAnswers is how long the answer to a request is kept for a retry of the same request. An app that has
+// heard nothing tries again within moments, and nobody waits a week for a sign-in.
+const rememberAnswers = 7 * 24 * time.Hour
+
+// PutIdempotencyResult keeps the answer to a request for a retry, and forgets those that are too old for one.
 func (s *Store) PutIdempotencyResult(result IdempotencyResult) error {
 	if strings.TrimSpace(result.UserID) == "" || strings.TrimSpace(result.Route) == "" ||
 		strings.TrimSpace(result.Key) == "" || strings.TrimSpace(result.RequestHash) == "" || len(result.ResponseBody) == 0 {
@@ -496,12 +523,19 @@ func (s *Store) PutIdempotencyResult(result IdempotencyResult) error {
 		result.CreatedAt = time.Now().UTC()
 	}
 	defer s.observeDB("PutIdempotencyResult", time.Now())
-	if _, err := s.db.Exec(`
+	return insertIdempotencyResult(s.db, result)
+}
+
+func insertIdempotencyResult(db execer, result IdempotencyResult) error {
+	if _, err := db.Exec(`
 INSERT INTO idempotency_keys(user_id, route, key, request_hash, response_body, created_at)
 VALUES(?, ?, ?, ?, ?, ?)
 ON CONFLICT(user_id, route, key) DO NOTHING`,
 		result.UserID, result.Route, result.Key, result.RequestHash, result.ResponseBody, formatTime(result.CreatedAt.UTC())); err != nil {
 		return fmt.Errorf("server store: put idempotency result: %w", err)
+	}
+	if _, err := db.Exec(`DELETE FROM idempotency_keys WHERE created_at < ?`, formatTime(result.CreatedAt.Add(-rememberAnswers))); err != nil {
+		return fmt.Errorf("server store: forget old idempotency results: %w", err)
 	}
 	return nil
 }

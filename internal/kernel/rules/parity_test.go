@@ -278,6 +278,7 @@ func TestRulesParityMatchesOriginal(t *testing.T) {
 		if hasOrphan {
 			f.Broken("parity test includes orphan transfer records", integrity.CheckTransferOrphan)
 		}
+		f.Broken("parity test includes legacy categorized transfers and splits", integrity.CheckTransferExtras, integrity.CheckSplitCategory)
 		_ = currencies
 		kerneltest.Seed(t, f, kernel.Transactions, txns...)
 

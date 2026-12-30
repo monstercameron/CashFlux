@@ -71,7 +71,7 @@ func withUnit(ctx context.Context, before, number string, after kit.Text) string
 
 // pickedText is the name of the chosen option, as soon as the options are there.
 func pickedText(ctx context.Context, value string, options func(context.Context) ([]kit.Option, error)) h.Node {
-	found := rx.NewResource(ctx, options)
+	found := reoffered(ctx, options)
 	return h.Text(func(t *rx.Track) string {
 		all, loaded := found.Data(t)
 		if !loaded && found.Err(t) == nil {

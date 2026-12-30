@@ -11,7 +11,6 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -43,13 +42,23 @@ type Opening struct {
 	// Pending marks an answer still being worked out so opening temporarily reserves space for a
 	// typical settled answer. Once false, the reservation is removed so short answers leave no hole.
 	Pending bool
+	// Notes is how many lines of smaller text usually follow the first sentence. Pending keeps room for
+	// them as well, so that the filters below the answer of a wide page stay where they are.
+	Notes int
+	// Subject names what the answer is about, without its month. When it changes,
+	// answerRoom forgets the height held from the previous answer.
+	Subject string
 }
 
 const (
-	maxAttention      = 3
-	leadFontSize      = "clamp(1.5rem, 1.1rem + 1.8vw, 2.25rem)"
-	leadLineHeight    = "1.25"
-	leadPendingHeight = "calc(2 * " + leadLineHeight + " * " + leadFontSize + " + var(--fw-space-md) + var(--fw-space-lg))"
+	maxAttention          = 3
+	leadFontSize          = "clamp(1.5rem, 1.1rem + 1.8vw, 2.25rem)"
+	leadLineHeight        = "1.25"
+	leadHeadPendingHeight = "calc(2 * " + leadLineHeight + " * " + leadFontSize + ")"
+	leadPendingHeight     = "calc(2 * " + leadLineHeight + " * " + leadFontSize + " + var(--notes, var(--fw-space-md) + var(--fw-space-lg)))"
+	// On a phone the first sentence takes three lines and usually stands alone.
+	leadPhonePendingHeight = "calc(3 * " + leadLineHeight + " * " + leadFontSize + " + var(--notes, 0px))"
+	phoneLead              = "(max-width: 30rem)"
 	// leadControlOffset centres one control-high tool against the first line of the opening answer.
 	leadControlOffset = "max(0px, (" + leadLineHeight + " * " + leadFontSize + " - var(--fw-control-icon)) / 2)"
 )
@@ -57,12 +66,13 @@ const (
 var (
 	openingStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-md)"),
-			css.AttrSel(`[data-pending="true"]`, css.Decls("min-block-size: "+leadPendingHeight+"; align-content: start")))
+			css.AttrSel(`[data-pending="true"]`, css.Decls("min-block-size: "+leadPendingHeight+"; align-content: start"),
+				css.Media(phoneLead, css.Decls("min-block-size: "+leadPhonePendingHeight))))
 	}}
 	// leadGroupStyle holds the opening answer and its quiet links as one top-left block on desktop.
 	leadGroupStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-sm); align-content: start"),
-			css.AttrSel(`[data-pending="true"]`, css.Decls("min-block-size: "+leadPendingHeight)))
+			css.AttrSel(`[data-pending="true"]`, css.Decls("min-block-size: calc("+leadHeadPendingHeight+" + var(--notes, 0px))")))
 	}}
 	answerStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; gap: var(--fw-space-sm); border-radius: var(--fw-radius-sm)"), ds.FocusRing)
@@ -115,6 +125,17 @@ func pendingAttr(now rx.Getter[Opening]) h.Item {
 	return h.BindAttr("data-pending", func(t *rx.Track) string { return strconv.FormatBool(now(t).Pending) })
 }
 
+// notesRoom is the height of the smaller text below the first sentence, with the gap above it. Without
+// Notes it has no value, and each style has a room of its own for that.
+func notesRoom(now rx.Getter[Opening]) h.Item {
+	return css.BindProp("--notes", func(t *rx.Track) string {
+		if lines := now(t).Notes; lines > 0 {
+			return fmt.Sprintf("calc(var(--fw-space-sm) + %d * var(--fw-text-lg) * var(--fw-leading-normal))", lines)
+		}
+		return "initial"
+	})
+}
+
 func openingAnswer(ctx context.Context, now rx.Getter[Opening]) h.Node {
 	return h.If(func(t *rx.Track) bool { return len(now(t).Answer) > 0 }, func(ctx context.Context) h.Node {
 		return answer(ctx, func(t *rx.Track) []Sentence { return now(t).Answer })
@@ -129,11 +150,17 @@ func openingLinks(ctx context.Context, now rx.Getter[Opening]) h.Node {
 
 // openingHeadLead draws only the opening answer (or loading reservation) for the top row of a
 // unified desktop header; links sit in the sub-row beside the scope filter.
-func openingHeadLead(ctx context.Context, now rx.Getter[Opening], extra ...h.Item) h.Node {
-	return h.If(func(t *rx.Track) bool { return len(now(t).Answer) > 0 || now(t).Pending }, func(ctx context.Context) h.Node {
-		items := append([]h.Item{leadGroupStyle.Sheet(), h.Data("lead", ""), pendingAttr(now)}, extra...)
+func openingHeadLead(ctx context.Context, now rx.Getter[Opening], room rx.Getter[float64], extra ...h.Item) h.Node {
+	return h.If(leadShown(now, room), func(ctx context.Context) h.Node {
+		items := append([]h.Item{leadGroupStyle.Sheet(), h.Data("lead", ""), pendingAttr(now), notesRoom(now)}, extra...)
 		return h.Div(append(items, openingAnswer(ctx, now))...)
 	})
+}
+
+// leadShown says whether the part of the answer is there. It stays while it keeps room, also in the moment in which a
+// page has no answer between two.
+func leadShown(now rx.Getter[Opening], room rx.Getter[float64]) rx.Getter[bool] {
+	return func(t *rx.Track) bool { return len(now(t).Answer) > 0 || now(t).Pending || room(t) > 0 }
 }
 
 // openingAttention draws only the attention list below a unified desktop page header.
@@ -153,6 +180,16 @@ func openingAttention(ctx context.Context, now rx.Getter[Opening]) h.Node {
 	})
 }
 
+// memoOpening caches the Opening value across the parts that read it (lead, pending, links,
+// attention) so a page's Opening getter runs once per change instead of once per sub-binding.
+func memoOpening(ctx context.Context, get rx.Getter[*Opening]) rx.Getter[*Opening] {
+	language := Tongue(ctx)
+	return rx.NewMemoEqual(ctx, func(a, b *Opening) bool { return a == b }, func(t *rx.Track) *Opening {
+		language(t)
+		return get(t)
+	}).Get
+}
+
 // opening draws the parts there are. Each is drawn again only when it changes, so that a change
 // elsewhere does not take the focus from its buttons.
 func opening(ctx context.Context, get rx.Getter[*Opening]) h.Node {
@@ -161,7 +198,7 @@ func opening(ctx context.Context, get rx.Getter[*Opening]) h.Node {
 		o := now(t)
 		return hasLead(o) || len(o.Attention) > 0
 	}, func(ctx context.Context) h.Node {
-		return h.Div(openingStyle.Sheet(), pendingAttr(now),
+		return h.Div(openingStyle.Sheet(), pendingAttr(now), notesRoom(now),
 			openingAnswer(ctx, now),
 			openingLinks(ctx, now),
 			openingAttention(ctx, now))
@@ -171,7 +208,7 @@ func opening(ctx context.Context, get rx.Getter[*Opening]) h.Node {
 // answer is read out when it changes. The first one is not: the person has just come to the page
 // and is reading it.
 func answer(ctx context.Context, sentences rx.Getter[[]Sentence]) h.Node {
-	live, language := rx.New("off"), i18n.Locale(ctx)
+	live, language := rx.New("off"), Tongue(ctx)
 	rx.AfterCommit(ctx, func() { live.Set("polite") })
 	return h.Div(answerStyle.Sheet(), h.ID(kit.Common{}.ElementID(ctx, "answer")), h.TabIndex(-1), h.Data("answer", ""), h.Aria("atomic", "true"), h.BindAttr("aria-live", live.Get),
 		h.Key(func(t *rx.Track) string { return language(t) + fmt.Sprint(sentences(t)) }, func(ctx context.Context, _ string) h.Node {
@@ -230,7 +267,7 @@ func textLink(ctx context.Context, action rx.Getter[widgets.Action]) h.Node {
 		if first.Disabled != nil {
 			items = append(items, h.BindBoolAttr("disabled", isDisabled))
 		}
-		return h.Button(append(items, h.Type("button"))...)
+		return h.Button(append(items, h.Type("button"), h.Data("text-link", ""))...)
 	}
 	if first.Disabled != nil {
 		items = append(items, h.BindAttr("aria-disabled", said(isDisabled)), h.BindAttr("tabindex", func(t *rx.Track) string {
@@ -267,7 +304,7 @@ func (s Sentence) linked(ctx context.Context) h.Item {
 
 // attention is one line: what is the matter, and at its end the button that settles it, if there is one.
 func attention(ctx context.Context, item rx.Read[Attention]) h.Node {
-	first, language := item.Peek(), i18n.Locale(ctx)
+	first, language := item.Peek(), Tongue(ctx)
 	line := []h.Item{attentionLineStyle.Sheet(), h.ID(first.ID), h.Attr("data-tone", string(first.Tone)),
 		h.Span(attentionMarkStyle.Sheet(), h.Attr("data-tone", string(first.Tone)), IconWarning.Draw(ctx)),
 		h.Span(attentionTextStyle.Sheet(), h.Key(func(t *rx.Track) string { return language(t) + fmt.Sprint(item.Get(t).Text) }, func(ctx context.Context, _ string) h.Node {
@@ -289,7 +326,7 @@ func attention(ctx context.Context, item rx.Read[Attention]) h.Node {
 		}
 	}
 	if first.ActionLabel.Zero() {
-		return h.Div(append(line, h.Div(attentionActionStyle.Sheet(), smallButton(ctx, action)))...)
+		return h.Div(append(line, h.Div(attentionActionStyle.Sheet(), onScreen(), smallButton(ctx, action)))...)
 	}
 	btn := kit.ButtonOpts{
 		Common: kit.Common{ID: action.ID, Size: kit.SizeSm, Disabled: action.Disabled, Attrs: action.Attrs},
@@ -301,5 +338,5 @@ func attention(ctx context.Context, item rx.Read[Attention]) h.Node {
 		}
 		return item.Get(t).Action.Label.Getter(ctx)(t)
 	})
-	return h.Div(append(line, h.Div(attentionActionStyle.Sheet(), Button(ctx, btn)))...)
+	return h.Div(append(line, h.Div(attentionActionStyle.Sheet(), onScreen(), Button(ctx, btn)))...)
 }

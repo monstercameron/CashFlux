@@ -5,7 +5,6 @@ package fixplan
 import (
 	"context"
 	"strconv"
-	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -34,7 +33,13 @@ func evidence(step rx.Getter[fixplan.Step], canEdit bool) part {
 				h.If(func(t *rx.Track) bool { return unrated(step(t)) > 0 }, prose("web.fixplan.debts.unsure")))
 		case s.Kind == fixplan.Deductibles && s.Savings != nil:
 			return h.P(ds.Prose, h.Text(func(t *rx.Track) string {
-				return i18n.T(ctx, "web.fixplan.ask.cash", i18n.Str("amount", design.AmountText(newest(step(t).Savings).Cash.Amount)))
+				cash := newest(step(t).Savings).Cash
+				if len(cash.Missing) > 0 {
+					return i18n.T(ctx, "web.fixplan.ask.cash.missing",
+						i18n.Str("amount", design.AmountText(cash.Amount)),
+						i18n.Str("currencies", design.Listed(ctx, cash.Missing)))
+				}
+				return i18n.T(ctx, "web.fixplan.ask.cash", i18n.Str("amount", design.AmountText(cash.Amount)))
 			}))
 		case s.Savings != nil:
 			return savings(ctx, func(t *rx.Track) fixplan.Savings { return newest(step(t).Savings) }, s.Kind)
@@ -99,7 +104,7 @@ func debts(ctx context.Context, all rx.Getter[[]fixplan.Debt], canEdit bool) h.N
 		}}),
 		h.If(func(t *rx.Track) bool { return rest(t) > 0 }, func(ctx context.Context) h.Node {
 			label := kit.Fn(func(t *rx.Track) string {
-				return i18n.Plural(ctx, "web.fixplan.debts.more", float64(rest(t)), i18n.Int("count", rest(t)))
+				return i18n.Plural(ctx, "web.fixplan.debts.more", float64(rest(t)), design.Count("count", rest(t)))
 			})
 			return h.Div(design.Button(ctx, kit.ButtonOpts{Label: label, Variant: kit.Ghost, OnClick: func() { open.Set(true) }}))
 		}),
@@ -108,15 +113,16 @@ func debts(ctx context.Context, all rx.Getter[[]fixplan.Debt], canEdit bool) h.N
 
 func debtRow(ctx context.Context, debt fixplan.Debt, canEdit bool) design.Row {
 	row := design.Row{ID: debt.AccountID, Title: debt.Name, Href: "/debt?open=" + escape(debt.AccountID), Total: &kernel.Total{Amount: debt.Owed}}
-	act := widgets.Action{ID: "pay", Label: kit.Msg("web.fixplan.debts.pay"), Variant: kit.Outline, Href: accounts("to", debt.AccountID) + "&open=transfer"}
-	actLabel := kit.Msg("web.fixplan.debts.pay.for", i18n.Str("account", debt.Name))
+	act := widgets.Action{ID: "pay", Label: kit.Msg("web.fixplan.debts.pay"), Variant: kit.Outline, Href: design.MoveTo(debt.AccountID, money.Money{})}
+	actLabel := kit.Msg("web.fixplan.debts.pay.for", design.Named("account", debt.Name))
 	switch {
 	case debt.Overdrawn:
+		act.Href = design.MoveTo(debt.AccountID, debt.Owed)
 		row.Href, row.Facts = accounts("open", debt.AccountID), []design.Fact{{Text: i18n.T(ctx, "web.fixplan.debts.overdrawn"), Tone: design.Bad}}
 	case debt.Rate == nil:
 		row.Facts = []design.Fact{{Text: i18n.T(ctx, "web.fixplan.debts.noRate"), Tone: design.Watch}}
 		act = widgets.Action{ID: "rate", Label: kit.Msg("web.fixplan.do.rate"), Variant: kit.Outline, Href: accounts("edit", debt.AccountID)}
-		actLabel = kit.Msg("web.fixplan.do.rate.for", i18n.Str("account", debt.Name))
+		actLabel = kit.Msg("web.fixplan.do.rate.for", design.Named("account", debt.Name))
 	default:
 		row.Facts = []design.Fact{{Text: i18n.T(ctx, "web.fixplan.debts.rate", i18n.Str("rate", design.RateText(*debt.Rate)))}}
 	}
@@ -166,7 +172,7 @@ func have(ctx context.Context, s fixplan.Savings) string {
 		return i18n.T(ctx, "web.fixplan.have.missing",
 			i18n.Str("cash", design.AmountText(s.Cash.Amount)),
 			i18n.Str("target", design.AmountText(newest(s.Target))),
-			i18n.Str("currencies", strings.Join(s.Cash.Missing, i18n.T(ctx, "web.fixplan.sep"))))
+			i18n.Str("currencies", design.Listed(ctx, s.Cash.Missing)))
 	}
 	return i18n.T(ctx, "web.fixplan.have", i18n.Str("cash", design.AmountText(s.Cash.Amount)), i18n.Str("target", design.AmountText(newest(s.Target))))
 }

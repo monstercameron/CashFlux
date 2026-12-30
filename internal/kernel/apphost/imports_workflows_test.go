@@ -3,6 +3,7 @@
 package apphost
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"testing"
@@ -62,9 +63,9 @@ func TestAnImportThatIsAddedAgainStartsItsWorkflowsAgain(t *testing.T) {
 	}
 }
 
-// In the sample household, wf-flag-big tags imported entries over 200.00 with needs-review.
-// Importing 4 lines with a 1,250.00 deposit leaves Changed 0 and takes back without asking (#866).
-func TestSampleHouseholdDepositFlaggedByWorkflowIsNoChange(t *testing.T) {
+// In the sample household, wf-flag-big tags an imported purchase over 200.00 with needs-review, and
+// leaves a deposit alone. Neither counts as a change, so taking the import back asks nothing (#866).
+func TestSampleHouseholdPurchaseFlaggedByWorkflowIsNoChange(t *testing.T) {
 	_, host := emptyHost(t)
 	if _, err := host.Setup.LoadSample(t.Context()); err != nil {
 		t.Fatal(err)
@@ -81,7 +82,7 @@ func TestSampleHouseholdDepositFlaggedByWorkflowIsNoChange(t *testing.T) {
 	}
 	checkingID := accounts[at].ID
 	day := host.Kernel.Now().UTC().Format("01/02/2006")
-	csv := fmt.Sprintf("Date,Description,Amount\n%s,CLIENT DEPOSIT,1250.00\n%s,CORNER MARKET,-18.00\n%s,BAKERY,-6.50\n%s,BUS FARE,-2.75\n", day, day, day, day)
+	csv := fmt.Sprintf("Date,Description,Amount\n%s,CLIENT DEPOSIT,1250.00\n%s,CORNER MARKET,-318.00\n%s,BAKERY,-6.50\n%s,BUS FARE,-2.75\n", day, day, day, day)
 	before, err := kernel.Query(t.Context(), host.Kernel, func(r kernel.Reader) (int, error) {
 		rows, err := kernel.List(r, kernel.Transactions)
 		return len(rows), err
@@ -108,11 +109,13 @@ func TestSampleHouseholdDepositFlaggedByWorkflowIsNoChange(t *testing.T) {
 	if len(rows) != before+4 {
 		t.Fatalf("got %d transactions, want %d", len(rows), before+4)
 	}
-	flagged := slices.ContainsFunc(rows, func(row domain.Transaction) bool {
-		return row.SourceDocID == "deposit-import" && row.Amount.Amount == 1250_00 && slices.Contains(row.Tags, workflow.ReviewTag)
-	})
-	if !flagged {
-		t.Fatal("wf-flag-big did not tag the 1,250.00 deposit with needs-review")
+	for _, row := range rows {
+		if row.SourceDocID != "deposit-import" {
+			continue
+		}
+		if flagged, want := slices.Contains(row.Tags, workflow.ReviewTag), row.Amount.Amount == -318_00; flagged != want {
+			t.Errorf("wf-flag-big flagged the entry of %d: %t, want %t", row.Amount.Amount, flagged, want)
+		}
 	}
 	details, err := host.Documents.Details(t.Context(), "deposit-import")
 	if err != nil {
@@ -265,11 +268,16 @@ func TestRepeatingCoverOnAnImportIsNoChange(t *testing.T) {
 	}
 }
 
-func recordChangesOf(receipts ...kernel.Receipt) []store.RecordChange {
+func recordChangesOf(d *syncedDevice, receipts ...kernel.Receipt) []store.RecordChange {
 	var out []store.RecordChange
 	for _, r := range receipts {
 		for _, c := range r.Changes {
 			out = append(out, store.RecordChange{Table: c.Table, ID: c.ID, Before: c.Before, After: c.After})
+		}
+		if r.EntryID != "" && d != nil {
+			if row, _, err := d.app.Store().GetRecord(context.Background(), kernel.History.Table(), r.EntryID); err == nil && row.Data != nil {
+				out = append(out, store.RecordChange{Table: kernel.History.Table(), ID: r.EntryID, After: row.Data})
+			}
 		}
 	}
 	return out
@@ -294,7 +302,7 @@ func addDepositImport(t *testing.T, d *syncedDevice, id string) []store.RecordCh
 	if err != nil {
 		t.Fatal(err)
 	}
-	return recordChangesOf(readRec.Receipt, addRec)
+	return recordChangesOf(d, readRec.Receipt, addRec)
 }
 
 // Combining datasets on sync keeps the post-automation print next to its transaction, so an
@@ -333,7 +341,7 @@ func TestCombiningAnAutomationTouchedImportOnSyncIsNoChange(t *testing.T) {
 			t.Fatal(err)
 		}
 		reconciled := syncengine.ReconcileBatches(localPending, false, []syncengine.ChangeBatch{{
-			Kind: syncengine.BatchKindRecords, Changes: recordChangesOf(otherRec),
+			Kind: syncengine.BatchKindRecords, Changes: recordChangesOf(there, otherRec),
 		}})
 		for name, pending := range map[string][]store.RecordChange{"change by change": localPending, "as wholes": nil} {
 			merged, _, err := syncengine.MergeDatasets(deviceFile(t, here), deviceFile(t, there), pending, reconciled.CollidingKeys, syncengine.PreferLocal)
@@ -381,7 +389,7 @@ func TestCombiningAnAutomationTouchedImportOnSyncIsNoChange(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		remotePending := append(recordChangesOf(disableRec), addDepositImport(t, there, "first")...)
+		remotePending := append(recordChangesOf(there, disableRec), addDepositImport(t, there, "first")...)
 		reconciled := syncengine.ReconcileBatches(localPending, false, []syncengine.ChangeBatch{{
 			Kind: syncengine.BatchKindRecords, Changes: remotePending,
 		}})

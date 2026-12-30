@@ -84,6 +84,7 @@ func paritySeedPlan(t *testing.T) (baseSeed uint64, count int) {
 // kernel across balances, net worth, income & spending, budgets with rollover, goals, debt payoff,
 // bills due, reports, investments, tax, and conversions.
 func TestOldAppVsKernelParity(t *testing.T) {
+	t.Parallel()
 	dumpAll := os.Getenv("CASHFLUX_PARITY_DUMP") != ""
 	households := []parityHousehold{paritySampleHousehold()}
 	households = append(households, parityHardHouseholds()...)

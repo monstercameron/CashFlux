@@ -15,10 +15,13 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// opening says when the debts are gone, then what to pay until then. Only a debt that grows is worth
-// a word before the plan. The other concerns are said on the row of their debt.
+// opening says when the debts are gone, then what to pay until then. Only a payment that is late and a debt that
+// grows are worth a word before the plan. The other concerns are said on the row of their debt.
 func opening(ctx context.Context, page debt.Page) *design.Opening {
 	out := &design.Opening{Answer: answer(ctx, page)}
+	for _, late := range page.Late {
+		out.Attention = append(out.Attention, design.LateAttention(ctx, latePayment(late), page.Today, page.CanEdit, ""))
+	}
 	if page.CanEdit {
 		for _, concern := range page.Concerns {
 			if concern.Kind == debt.Grows {
@@ -27,6 +30,10 @@ func opening(ctx context.Context, page debt.Page) *design.Opening {
 		}
 	}
 	return out
+}
+
+func latePayment(late debt.Late) design.LatePayment {
+	return design.LatePayment{BillID: late.BillID, ToDebt: late.ToDebt, Name: late.Name, Day: late.Day, Amount: late.Amount}
 }
 
 func answer(ctx context.Context, page debt.Page) []design.Sentence {
@@ -67,15 +74,19 @@ func answer(ctx context.Context, page debt.Page) []design.Sentence {
 	return nil
 }
 
-// payment names the next payment, to be made by its day. Without one it is due some time this month.
+// payment names the next payment, to be made by its day, which can have passed. Without one it is due some time
+// this month.
 func payment(ctx context.Context, key string, page debt.Page) design.Sentence {
 	next := page.Answer.Next
-	parts := []design.Part{design.Word("amount", design.AmountText(next.Amount)), design.Word("debt", next.Name)}
+	parts := []design.Part{design.Word("amount", design.AmountText(next.ToPay())), design.Word("debt", next.Name)}
 	if next.Day.IsZero() {
 		return design.Say(key+".month", parts...)
 	}
 	if next.Day.Equal(page.Today) {
 		return design.Say(key+".today", parts...)
+	}
+	if next.Passed(page.Today) {
+		key += ".passed"
 	}
 	return design.Say(key, append(parts, design.Word("day", design.Day(ctx, next.Day, page.Today)))...)
 }
@@ -106,11 +117,11 @@ func moreText(ctx context.Context, more *debt.Handover) string {
 	month := i18n.Str("month", design.Month(more.From))
 	switch of := more.Of; len(of) {
 	case 1:
-		return i18n.T(ctx, "web.debt.row.more", month, i18n.Str("debt", of[0]))
+		return i18n.T(ctx, "web.debt.row.more", month, design.Named("debt", of[0]))
 	case 2:
-		return i18n.T(ctx, "web.debt.row.more.two", month, i18n.Str("debt", of[0]), i18n.Str("other", of[1]))
+		return design.Joined(i18n.T(ctx, "web.debt.row.more.two", month, design.Named("debt", of[0]), design.Named("other", of[1])), of[1])
 	}
-	return i18n.Plural(ctx, "web.debt.row.more.many", float64(len(more.Of)), month, i18n.Int("count", len(more.Of)))
+	return i18n.Plural(ctx, "web.debt.row.more.many", float64(len(more.Of)), month, design.Count("count", len(more.Of)))
 }
 
 // attention is one concern with the way to settle it. more is given in the drawer of the debt only: at
@@ -148,8 +159,8 @@ func attention(ctx context.Context, c debt.Concern, more *debt.Handover, prefix 
 
 // span writes a length of time: "4 years and 3 months".
 func span(ctx context.Context, s debt.Span) string {
-	years := i18n.Plural(ctx, "web.debt.span.years", float64(s.Years), i18n.Int("count", s.Years))
-	months := i18n.Plural(ctx, "web.debt.span.months", float64(s.Months), i18n.Int("count", s.Months))
+	years := i18n.Plural(ctx, "web.debt.span.years", float64(s.Years), design.Count("count", s.Years))
+	months := i18n.Plural(ctx, "web.debt.span.months", float64(s.Months), design.Count("count", s.Months))
 	switch {
 	case s.Years == 0:
 		return months

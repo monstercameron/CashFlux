@@ -4,13 +4,19 @@ name: Page races
 # two threads, so once a day they run here on all processors. In that job only a data race fails. The
 # other jobs run the tests in another order and those for js/wasm. Nothing waits for this run.
 #
-# GitHub starts scheduled runs only from the default branch. Until the port is there, the first push
-# of a day to its branch starts the run.
+# A scheduled run tests the default branch. On the branch that is worked on, the first push
+# of a day starts a run. When it fails, the next push tests again, until one run of the day has passed:
+# otherwise the short green runs of the pushes after it would hide what is wrong.
 on:
   schedule:
     - cron: "17 3 * * *"
   push:
-    branches: ["feature/v2", "feature/close-issues"]
+    branches: ["speed-pages"]
+
+# Many pushes in a row leave one run waiting, not one for each of them.
+concurrency:
+  group: page-races-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -18,7 +24,7 @@ permissions:
 
 jobs:
   due:
-    name: First run today
+    name: Not passed yet today
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -29,16 +35,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           runs=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/page-races.yml/runs" \
-            -f "created=>=$(date -u +%F)" -f branch="$GITHUB_REF_NAME" \
+            -f "created=>=$(date -u +%F)" -f branch="$GITHUB_REF_NAME" -f status=success \
             --jq "[.workflow_runs[] | select(.run_number < $GITHUB_RUN_NUMBER)] | length")
           echo "runs=$runs" >> "$GITHUB_OUTPUT"
 
+  # The tests of the whole app take about forty minutes for one round with the race detector, and each has
+  # three, so they are dealt out by name. The first job has the packages of the pages.
   races:
-    name: Data races
+    name: Data races, ${{ matrix.part }}
     needs: due
     if: needs.due.outputs.runs == '0'
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        part: ["pages", "1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -56,15 +69,40 @@ jobs:
         run: |
           grep -qP '^\toneThread\(\)$' internal/webui/webuitest/webuitest.go
           sed -i '/^\toneThread()$/d' internal/webui/webuitest/webuitest.go
+      - name: Choose the tests of this part
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          if [ "$PART" = pages ]; then
+            go list ./internal/webui/... | grep -v '/internal/webui$' > packages.txt
+            echo . > tests.txt
+          else
+            echo ./internal/webui > packages.txt
+            go test -race -list . ./internal/webui > all.txt
+            grep -E '^(Test|Example|Fuzz)' all.txt | awk -v n="${PART%/*}" -v of="${PART#*/}" 'NR % of == n - 1' | paste -sd'|' | sed 's/.*/^(&)$/' > tests.txt
+            [ "$(wc -c < tests.txt)" -gt 6 ]
+          fi
+          cat packages.txt tests.txt
       - name: Build the tests
-        run: go test -race -count=1 -run '^$' ./internal/webui/...
+        run: xargs go test -race -count=1 -run '^$' < packages.txt
       - name: Look for data races
         run: |
-          go test -race -count=3 -shuffle=on -timeout 40m ./internal/webui/... > races.txt 2>&1 || true
+          # Three rounds in three processes, so that each gives back its memory: one part of internal/webui
+          # used up the machine in one process, and its runner was lost without a word.
+          for round in 1 2 3; do
+            xargs go test -race -count=1 -shuffle=on -timeout 25m -run "$(cat tests.txt)" < packages.txt >> races.txt 2>&1 || true
+            free -m | awk -v round="$round" '/^Mem/ {print "round " round ": " $7 " MB free"}'
+          done
           races=$(grep -c 'WARNING: DATA RACE' races.txt || true)
           echo "$races data races" | tee -a "$GITHUB_STEP_SUMMARY"
           grep -A60 'WARNING: DATA RACE' races.txt | head -600 || true
-          [ "$races" = 0 ]
+          # A package that was stopped has not shown that it has no race.
+          stopped=$(grep -cE '^(panic: test timed out|signal: killed|fatal error: )' races.txt || true)
+          grep -E '^(panic: test timed out|signal: killed|fatal error: |FAIL)' races.txt | head -40 || true
+          # Tests may fail here for want of the limit above; the gates judge them. The names say which, and why.
+          grep -E -A6 '^ *--- FAIL' races.txt | cut -c1-300 | head -200 || true
+          echo "$stopped packages stopped before their end" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$races" = 0 ] && [ "$stopped" = 0 ]
 
   # Each package once with its tests in another order. The seed stands above the tests of a package.
   order:

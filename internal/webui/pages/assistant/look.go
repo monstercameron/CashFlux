@@ -81,7 +81,7 @@ func (p *page) goTo(word, id string) {
 // closePanel closes what is open beside the page and leaves the rest as it is.
 func (p *page) closePanel() {
 	if at := p.panel(rx.Untracked()); at.word != "" {
-		p.goTo(at.word, "")
+		design.CloseDrawer(p.rc, at.word)
 	}
 }
 
@@ -99,14 +99,37 @@ var fixes = map[assistant.Fix]struct{ label, path, word string }{
 	assistant.FixSort:    {"web.assistant.look.sort", "/transactions", "category"},
 }
 
+// toLookAt returns a finding for somebody who may only look: a bill to pay is a bill to see, and what else
+// only a change settles has no button.
+func toLookAt(f assistant.Finding) assistant.Finding {
+	switch f.Fix {
+	case assistant.FixPay:
+		f.Fix = assistant.FixBill
+	case assistant.FixConfirm, assistant.FixSort:
+		f.Fix = assistant.FixNothing
+	}
+	return f
+}
+
 // fixHref leads to where a finding is settled, or nowhere.
 func fixHref(f assistant.Finding) string {
 	fix, known := fixes[f.Fix]
 	switch {
 	case !known || len(f.Each) > 0:
 		return ""
+	case f.Fix == assistant.FixPay:
+		query := url.Values{fix.word: {f.RecordID}}
+		if !f.Says.Day.IsZero() {
+			query.Set("due", f.Says.Day.Format(time.DateOnly))
+		}
+		return fix.path + "?" + query.Encode()
 	case f.Fix == assistant.FixSort:
-		return to(fix.path, fix.word, "none")
+		query := url.Values{fix.word: {"none"}}
+		if !f.Says.Day.IsZero() && !f.Says.Until.IsZero() {
+			query.Set("from", f.Says.Day.Format(time.DateOnly))
+			query.Set("to", f.Says.Until.Format(time.DateOnly))
+		}
+		return fix.path + "?" + query.Encode()
 	}
 	return to(fix.path, fix.word, f.RecordID)
 }
@@ -135,8 +158,12 @@ func figureHref(f assistant.Figure) string {
 		query.Set(word, f.ID)
 	}
 	if !f.From.IsZero() && f.Says.Kind != assistant.FigurePayment { // the payment itself opens
-		query.Set("from", f.From.Format(time.DateOnly))
-		query.Set("to", f.To.Format(time.DateOnly))
+		if f.Owner == assistant.OfBudgets {
+			query.Set("month", f.From.Format("2006-01"))
+		} else {
+			query.Set("from", f.From.Format(time.DateOnly))
+			query.Set("to", f.To.Format(time.DateOnly))
+		}
 	}
 	if path := places[f.Owner].path; len(query) > 0 {
 		return path + "?" + query.Encode()

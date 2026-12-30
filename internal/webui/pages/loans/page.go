@@ -12,7 +12,6 @@ import (
 	"net/url"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
@@ -35,10 +34,15 @@ const (
 
 // view is the view while it is open.
 type view struct {
-	area loans.API
-	rc   *router.Context
-	data *design.Data[loans.Page]
-	lift bool
+	area        loans.API
+	rc          *router.Context
+	data        *design.Data[loans.Page]
+	lift        bool
+	allRef      *h.ElRef
+	listRef     *h.ElRef
+	focusTarget *rx.Signal[string]
+	prevAccount string
+	leaveID     string
 }
 
 // View returns the loans, for the Debt page to put below its head. It has its own answer, and draws
@@ -53,9 +57,47 @@ func ViewWith(ctx context.Context, rc *router.Context, area loans.API, onOpening
 	asked := func(t *rx.Track) loans.View {
 		return loans.View{MemberID: rc.Query(t, design.MemberKey), AccountID: rc.Query(t, accountKey), Extra: rc.Query(t, extraKey)}
 	}
-	v := &view{area: area, rc: rc, data: design.ReadBy(ctx, asked, area.Page), lift: onOpening != nil}
+	v := &view{area: area, rc: rc, data: design.ReadBy(ctx, asked, area.Page), lift: onOpening != nil, allRef: &h.ElRef{}, listRef: &h.ElRef{}, focusTarget: rx.New("")}
+	v.prevAccount = rc.PeekQuery(accountKey)
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		p, ok := v.data.Get(t)
+		now := rc.Query(t, accountKey)
+		prev := v.prevAccount
+		v.prevAccount = now
+		if now != "" && prev == "" && now != prev {
+			v.focusTarget.Set("all")
+		} else if now == "" && v.leaveID != "" && ok && p.Loan == nil {
+			v.focusTarget.Set("row:" + v.leaveID)
+			v.leaveID = ""
+		}
+		target := v.focusTarget.Get(t)
+		if target == "" || !ok {
+			return
+		}
+		rx.AfterCommit(ctx, func() {
+			if v.focusTarget.Peek() != target {
+				return
+			}
+			if target == "all" {
+				if p, ok := v.data.Get(rx.Untracked()); !ok || p.Loan == nil {
+					return
+				}
+				v.allRef.Focus()
+				v.focusTarget.Set("")
+				return
+			}
+			want := target[len("row:"):]
+			for _, el := range v.listRef.FindAll(`[data-control="title"]`) {
+				if row := el.Closest("[data-row]"); row != nil && row.Data("row") == want {
+					el.Focus()
+					v.focusTarget.Set("")
+					return
+				}
+			}
+		})
+	})
 	if onOpening != nil {
-		language := i18n.Locale(ctx)
+		language := design.Tongue(ctx)
 		rx.WatchSync(ctx, func(t *rx.Track) {
 			_ = language(t)
 			p, ok := v.data.Get(t)
@@ -65,7 +107,6 @@ func ViewWith(ctx context.Context, rc *router.Context, area loans.API, onOpening
 			}
 			onOpening(v.opening(ctx, p))
 		})
-		rx.OnCleanup(ctx, func() { onOpening(nil) })
 	}
 	return h.Fragment(
 		design.Load(ctx, design.LoadOpts[loans.Page]{Data: v.data, Lines: 6, View: v.body}),
@@ -149,10 +190,21 @@ func stack(ctx context.Context, items ...func(context.Context) h.Node) h.Node {
 
 // nothing says that there are no loans, or none of the member the page is limited to.
 func (v *view) nothing(ctx context.Context, page rx.Getter[loans.Page]) h.Node {
-	return h.Key(func(t *rx.Track) string { return page(t).Member }, func(ctx context.Context, member string) h.Node {
-		if member != "" {
+	type emptyKey struct {
+		member string
+		shared bool
+	}
+	return h.Key(func(t *rx.Track) emptyKey {
+		p := page(t)
+		return emptyKey{member: p.Member, shared: p.SharedOnly}
+	}, func(ctx context.Context, k emptyKey) h.Node {
+		if k.shared || k.member != "" {
+			title := kit.Msg("web.loans.empty.shared")
+			if !k.shared {
+				title = kit.Msg("web.loans.empty.member", design.Named("member", k.member))
+			}
 			return design.EmptyState(ctx, widgets.EmptyOpts{
-				Title: kit.Msg("web.loans.empty.member", i18n.Str("member", member)), Text: kit.Msg("web.loans.empty.member.text"), HeadingLevel: 2,
+				Title: title, Text: kit.Msg("web.loans.empty.member.text"), HeadingLevel: 2,
 				Actions: []widgets.Action{{ID: "everyone", Label: kit.Msg("web.loans.empty.everyone"), Variant: kit.Secondary, OnClick: func() { v.rc.SetQuery(design.MemberKey, "") }}},
 			})
 		}
@@ -172,6 +224,7 @@ func confirmBalance(id string) string { return "/accounts?confirm=" + url.QueryE
 
 // leave goes back to the list. An extra amount belongs to the loan it was tried on.
 func (v *view) leave() {
+	v.leaveID = v.rc.PeekQuery(accountKey)
 	v.rc.SetQuery(extraKey, "", router.WithReplace())
 	v.rc.SetQuery(accountKey, "")
 }
@@ -180,7 +233,7 @@ func (v *view) leave() {
 // leaves the loan instead of walking through every amount.
 func (v *view) try(amount string) {
 	if amount != v.rc.PeekQuery(extraKey) {
-		v.rc.SetQuery(extraKey, amount, router.WithReplace(), router.WithScroll(false))
+		design.SetWord(v.rc, extraKey, amount)
 	}
 }
 

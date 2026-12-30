@@ -39,7 +39,7 @@ func TestBC5B2SavingPaceTreatsAheadOfTargetAsOnTrack(t *testing.T) {
 		Spent:  usd(40000), Limit: usd(50000), Remaining: usd(10000),
 	}
 	zero := money.Zero("USD")
-	pace := ProjectBudgetPace(status, zero, zero, start, end, now)
+	pace := ProjectBudgetPace(status, zero, zero, 1, start, end, now)
 	if !pace.OnTrack || pace.OverBy.Amount != 0 {
 		t.Fatalf("saving pace = %+v; being ahead of a target is not overspending", pace)
 	}

@@ -43,10 +43,14 @@ func startText(ctx context.Context, start workflows.Start) string {
 }
 
 // flowSteps is a workflow from its start to its last action, as one path to read down.
-func flowSteps(ctx context.Context, draft workflows.Draft, names map[string]string, compared *workflows.Compared) h.Node {
+func flowSteps(ctx context.Context, draft workflows.Draft, names map[string]string, compared *workflows.Compared, currency string) h.Node {
 	steps := []widgets.FlowStep{{Kind: widgets.FlowStart, Label: kit.Lit(startText(ctx, draft.Start))}}
 	if only := onlyText(ctx, draft, compared); only != "" {
-		steps = append(steps, widgets.FlowStep{Kind: widgets.FlowCondition, Label: kit.Lit(only)})
+		step := widgets.FlowStep{Kind: widgets.FlowCondition, Label: kit.Lit(only)}
+		if draft.Formula != "" { // its numbers do not say it
+			step.Detail = kit.Msg("web.studio.flow.only.in", i18n.Str("currency", currency))
+		}
+		steps = append(steps, step)
 	}
 	for _, action := range draft.Actions {
 		label := previewTokens(ctx, actionText(ctx, action, names))
@@ -139,23 +143,23 @@ func actionText(ctx context.Context, action workflows.Action, names map[string]s
 	key := "web.studio.flow.do." + string(action.Kind)
 	switch action.Kind {
 	case workflows.ActionCreateTask:
-		return i18n.T(ctx, key, i18n.Str("title", action.Title))
+		return i18n.T(ctx, key, design.Named("title", action.Title))
 	case workflows.ActionNotify, workflows.ActionAgentRun:
 		return i18n.T(ctx, key, i18n.Str("text", action.Text))
 	case workflows.ActionSetCategory:
-		return i18n.T(ctx, key, i18n.Str("category", name(action.CategoryID)))
+		return i18n.T(ctx, key, design.Named("category", name(action.CategoryID)))
 	case workflows.ActionAddTag:
-		return i18n.T(ctx, key, i18n.Str("tag", action.Tag))
+		return i18n.T(ctx, key, design.Named("tag", action.Tag))
 	case workflows.ActionRoundUp:
 		if action.FromAccountID == "" || action.ToAccountID == "" {
 			return i18n.T(ctx, key+".open", i18n.Int("step", action.Step))
 		}
-		return i18n.T(ctx, key, i18n.Int("step", action.Step), i18n.Str("from", name(action.FromAccountID)), i18n.Str("to", name(action.ToAccountID)))
+		return i18n.T(ctx, key, i18n.Int("step", action.Step), design.Named("from", name(action.FromAccountID)), design.Named("to", name(action.ToAccountID)))
 	case workflows.ActionTransfer, workflows.ActionSpareMoney:
 		if action.Amount == nil {
 			return i18n.T(ctx, key+".gone")
 		}
-		return i18n.T(ctx, key, i18n.Str("amount", design.AmountText(*action.Amount)), i18n.Str("from", name(action.FromAccountID)), i18n.Str("to", name(action.ToAccountID)))
+		return i18n.T(ctx, key, i18n.Str("amount", design.AmountText(*action.Amount)), design.Named("from", name(action.FromAccountID)), design.Named("to", name(action.ToAccountID)))
 	}
 	return i18n.T(ctx, key)
 }
@@ -164,12 +168,12 @@ func actionText(ctx context.Context, action workflows.Action, names map[string]s
 // like any other transfer.
 func effectText(ctx context.Context, effect workflows.Effect) string {
 	action := effect.Action
-	if action.Kind == workflows.ActionApplyRules && effect.Count > 0 {
-		key := "web.studio.flow.do.applyRules.done"
+	if (action.Kind == workflows.ActionApplyRules || action.Kind == workflows.ActionPostRecurring) && effect.Count > 0 {
+		key := "web.studio.flow.do." + string(action.Kind) + ".done"
 		if effect.State == workflows.Would {
-			key = "web.studio.flow.do.applyRules.would"
+			key = "web.studio.flow.do." + string(action.Kind) + ".would"
 		}
-		return i18n.Plural(ctx, key, float64(effect.Count), i18n.Int("count", effect.Count))
+		return design.Plural(ctx, key, effect.Count)
 	}
 	worked := action.Kind == workflows.ActionRoundUp || action.Kind == workflows.ActionSpareMoney
 	if moved := effect.State == workflows.Would || effect.State == workflows.Done; worked && moved && action.Amount != nil {
@@ -201,15 +205,15 @@ func runText(ctx context.Context, run workflows.Run) string {
 		}
 	}
 	if updated > 0 {
-		parts = append(parts, i18n.Plural(ctx, "web.studio.flow.run.updated", float64(updated), i18n.Int("count", updated)))
+		parts = append(parts, design.Plural(ctx, "web.studio.flow.run.updated", updated))
 	}
 	if run.Done > 0 || run.Skipped == 0 {
 		if updated == 0 || run.Done > 1 {
-			parts = append(parts, i18n.Plural(ctx, "web.studio.flow.run.done", float64(run.Done), i18n.Int("count", run.Done)))
+			parts = append(parts, design.Plural(ctx, "web.studio.flow.run.done", run.Done))
 		}
 	}
 	if run.Skipped > 0 {
-		parts = append(parts, i18n.Plural(ctx, "web.studio.flow.run.skipped", float64(run.Skipped), i18n.Int("count", run.Skipped)))
+		parts = append(parts, design.Plural(ctx, "web.studio.flow.run.skipped", run.Skipped))
 	}
 	return strings.Join(parts, " ")
 }
@@ -240,7 +244,7 @@ func runRow(ctx context.Context, run workflows.Run, today time.Time) design.Row 
 }
 
 func transactionText(ctx context.Context, about workflows.Transaction) string {
-	return i18n.T(ctx, "web.studio.flow.about", i18n.Str("payee", about.Payee), i18n.Str("amount", design.AmountText(about.Amount)))
+	return i18n.T(ctx, "web.studio.flow.about", design.Named("payee", about.Payee), i18n.Str("amount", design.AmountText(about.Amount)))
 }
 
 // runBody is everything a run did or would do, one action after the other, with why one was left out.

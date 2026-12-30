@@ -218,6 +218,10 @@ type Category struct {
 	Own   *kernel.Total
 	// Count is the number of transactions Total is made of, a split once.
 	Count int
+	// AllBack reports that Activity is Active with Count 0 because own-side spending or income in
+	// the last 12 months was fully offset by linked refunds, not only excluded, transfer, zero, or
+	// opposite-kind entries.
+	AllBack bool
 	// LastUsed is the day of the latest transaction up to today, transfers included, however long
 	// ago. It is the zero time when there never was one.
 	LastUsed time.Time
@@ -268,6 +272,17 @@ const (
 	Income   Kind = "income"
 )
 
+// Need says whether a spending category is a need or a want in a 50/30/20 plan.
+// NeedAuto lets CashFlux decide from bills and fixed/non-monthly categories.
+type Need string
+
+// The need/want choices.
+const (
+	NeedAuto Need = ""
+	NeedNeed Need = "need"
+	NeedWant Need = "want"
+)
+
 // Activity is how a category was used.
 type Activity string
 
@@ -301,6 +316,10 @@ type Details struct {
 	CanEdit      bool
 	// PartOf is the category it is in, or nil.
 	PartOf *Choice
+	// Other is what went the other way in this category and its subcategories in the last 12 months
+	// (income in a spending category, or spending in an income category), matching Transactions. Nil
+	// when there is none.
+	Other *kernel.Total
 	// Uses is what names the category itself, apart from transactions, in the order of the kinds
 	// below, then by name.
 	Uses []Use
@@ -330,18 +349,19 @@ type UseKind string
 // along or go with the category without a word. The history and the runs of a workflow stay as they
 // are, because they say what happened.
 const (
-	UsedByBudget     UseKind = "budget"
-	UsedByGoal       UseKind = "goal"
-	UsedByBill       UseKind = "bill"
-	UsedByRules      UseKind = "rules"
-	UsedByFavorite   UseKind = "favorite"
-	UsedByWorkflow   UseKind = "workflow"
-	UsedByFilter     UseKind = "filter"
-	UsedByTile       UseKind = "tile"
-	UsedByIncome     UseKind = "income"
-	UsedByTaxes      UseKind = "taxes" // the income of an estimate on Reports
-	UsedByEssentials UseKind = "essentials"
-	UsedByIgnored    UseKind = "ignored"
+	UsedByBudget       UseKind = "budget"
+	UsedByGoal         UseKind = "goal"
+	UsedByBill         UseKind = "bill"
+	UsedByRules        UseKind = "rules"
+	UsedByFavorite     UseKind = "favorite"
+	UsedByWorkflow     UseKind = "workflow"
+	UsedByFilter       UseKind = "filter"
+	UsedByTile         UseKind = "tile"
+	UsedByIncome       UseKind = "income"
+	UsedByTaxes        UseKind = "taxes" // the income of an estimate on Reports
+	UsedByEssentials   UseKind = "essentials"
+	UsedByIgnored      UseKind = "ignored"
+	UsedByTransactions UseKind = "transactions"
 )
 
 // Tax is what a category means for taxes.
@@ -378,13 +398,16 @@ type Draft struct {
 	TaxLine string
 	// Icon is the chosen glyph name from the fixed list, or empty to choose automatically.
 	Icon string
+	// Need marks a spending category as a need or a want for 50/30/20 planning, or NeedAuto to let
+	// bills and fixed/non-monthly classes decide. Saved as NeedAuto for income.
+	Need Need
 }
 
 // Form is what the form shows.
 type Form struct {
 	Draft   Draft
 	CanEdit bool
-	// CanAsk is true when an AI service is set up to propose a glyph.
+	// CanAsk is true when an AI service can propose a glyph: one is set up, and nobody chose a glyph.
 	CanAsk bool
 	// Glyphs are the valid glyph names in display order.
 	Glyphs []string
@@ -431,13 +454,30 @@ type Choice struct {
 type EditEffects struct {
 	// Along are the names of the categories in it that get the new kind too.
 	Along []string
-	Tax   TaxShift
+	// Double are the budgets that count the same spending after the move and did not before.
+	Double []string
+	// Earlier are the running budgets whose finished months change after the move.
+	Earlier []EarlierBudget
+	Tax     TaxShift
+}
+
+// EarlierBudget is a running budget whose spending in a finished month changes after a move or merge.
+type EarlierBudget struct {
+	Name   string
+	Month  time.Time // first day of the latest finished month that changes
+	Before money.Money
+	After  money.Money
+	// Missing lists currencies without an exchange rate when the amounts cannot be compared.
+	Missing []string
 }
 
 // TaxShift is by how much the deductible spending from January 1 to today changes. At most one of
 // them is set, and only when it is not zero.
 type TaxShift struct {
-	Adds, Drops *kernel.Total
+	Adds, Drops *money.Money
+	// Missing are the currencies without an exchange rate in the spending that changes sides. Then the amount is not
+	// known, not even whether it goes up or down, and neither of the two is set.
+	Missing []string
 }
 
 // Merge is a category that goes and the one that takes over.
@@ -490,6 +530,8 @@ type Effects struct {
 	Others []Use
 	// Double are the budgets that count the same spending afterwards and did not before.
 	Double []string
+	// Earlier are the running budgets whose finished months change after the merge.
+	Earlier []EarlierBudget
 	// Twins are the names that then stand twice in the category that takes over.
 	Twins []string
 	// TakesPlace reports that Into was inside the category that goes and moves to where it was.
@@ -531,14 +573,17 @@ type Repaired struct {
 
 // The problems the commands report. The fields are "name", "kind", "partOf", "taxLine" and "into".
 const (
-	ProblemName        = "categories.problem.name"
-	ProblemNameTaken   = "categories.problem.nameTaken" // with the name
-	ProblemKind        = "categories.problem.kind"
-	ProblemKindBudget  = "categories.problem.kindBudget" // with the name of the budget
-	ProblemPart        = "categories.problem.part"
-	ProblemTaxLine     = "categories.problem.taxLine"
-	ProblemInto        = "categories.problem.into"
-	ProblemIntoName    = "categories.problem.intoName"    // with the name; comes as a NameInUseError
-	ProblemIntoSeveral = "categories.problem.intoSeveral" // with the name
-	ProblemUsed        = "categories.problem.used"        // with the name of the category
+	ProblemName         = "categories.problem.name"
+	ProblemNameTaken    = "categories.problem.nameTaken" // with the name
+	ProblemKind         = "categories.problem.kind"
+	ProblemKindBudget   = "categories.problem.kindBudget" // with the name of the budget
+	ProblemKindExpenses = "categories.problem.kindExpenses"
+	ProblemKindUsed     = "categories.problem.kindUsed" // with the name of the bill or goal that spends from it
+	ProblemKindIncome   = "categories.problem.kindIncome"
+	ProblemPart         = "categories.problem.part"
+	ProblemTaxLine      = "categories.problem.taxLine"
+	ProblemInto         = "categories.problem.into"
+	ProblemIntoName     = "categories.problem.intoName"    // with the name; comes as a NameInUseError
+	ProblemIntoSeveral  = "categories.problem.intoSeveral" // with the name
+	ProblemUsed         = "categories.problem.used"        // with the name of the category
 )

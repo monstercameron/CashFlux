@@ -343,7 +343,7 @@ func TestNewCallsAuthMatrixLimitsOriginsAndLogs(t *testing.T) {
 
 	wk, krBlob := testKeyringBlob(t, "dev-auth")
 	defer wk.Destroy()
-	activeTok := mintTestSession(t, cfg, "k-active", time.Minute)
+	activeTok := signedInAs(t, cfg, st, "k-active", time.Minute)
 	activeClient := syncrpc.NewClient(srv.URL, func() string { return activeTok })
 	ctx := context.Background()
 	if _, err := activeClient.AppendChanges(ctx, backendrpc.AppendChangesRequest{
@@ -378,10 +378,10 @@ func TestNewCallsAuthMatrixLimitsOriginsAndLogs(t *testing.T) {
 		want  [6]error
 	}{
 		{"unauthenticated", "", [6]error{syncrpc.ErrUnauthenticated, syncrpc.ErrUnauthenticated, syncrpc.ErrUnauthenticated, syncrpc.ErrUnauthenticated, syncrpc.ErrUnauthenticated, syncrpc.ErrUnauthenticated}},
-		{"not entitled", mintTestSession(t, cfg, "k-unpaid", time.Minute), [6]error{syncrpc.ErrForbidden, syncrpc.ErrForbidden, syncrpc.ErrForbidden, syncrpc.ErrForbidden, syncrpc.ErrForbidden, syncrpc.ErrForbidden}},
+		{"not entitled", signedInAs(t, cfg, st, "k-unpaid", time.Minute), [6]error{syncrpc.ErrForbidden, syncrpc.ErrForbidden, syncrpc.ErrForbidden, syncrpc.ErrForbidden, syncrpc.ErrForbidden, syncrpc.ErrForbidden}},
 		// Viewer is read-only for workspace writes/delete; GetKeyring returns NotFound (no workspace row for viewer).
 		// Note: CreatePairing/ClaimPairing are currently allowed for viewer (reported in security observations).
-		{"viewer", mintTestSession(t, cfg, "k-viewer", time.Minute), [6]error{context.DeadlineExceeded, syncrpc.ErrNotFound, syncrpc.ErrForbidden, syncrpc.ErrForbidden, nil, nil}},
+		{"viewer", signedInAs(t, cfg, st, "k-viewer", time.Minute), [6]error{context.DeadlineExceeded, syncrpc.ErrNotFound, syncrpc.ErrForbidden, syncrpc.ErrForbidden, nil, nil}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

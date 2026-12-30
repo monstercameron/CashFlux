@@ -9,10 +9,14 @@
 //	node tools/webpreview/check-speed.mjs /notifications /todo
 //	node tools/webpreview/check-speed.mjs --enforced --app speed-app --out speed-results
 //	node tools/webpreview/check-speed.mjs --all --txns 5000 --runs 3 --cycles 10
+//	node tools/webpreview/check-speed.mjs --all --pages "accounts todo"
+//
+// --pages takes all addresses in one argument, also as Git Bash on Windows changes them (pagelist.mjs).
+// Pages that are named come before --all.
 //
 // Measures:
 //   download   KB transferred (encodedDataLength) when navigating to the page after app boot
-//   open       ms from navigation until settled (no aria-busy, 500ms quiet), 4x CPU + Fast 4G
+//   open       ms from navigation until settled (nothing busy in or near the window, 500ms quiet), 4x CPU + Fast 4G
 //   tap        ms from tapping the first safe control on the page to next paint (Event Timing / rAF)
 //   pause      ms longest main-thread longtask while opening
 //   holds      MB extra live heap while open, after double runtime.GC()
@@ -26,6 +30,7 @@ import { createRequire } from "node:module";
 import { cpus, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
+import { pagesFrom } from "./pagelist.mjs";
 import { build, middle, serve, shown } from "./speed.mjs";
 
 const limitsPath = "tools/webpreview/limits.json";
@@ -68,11 +73,12 @@ for (let i = 0; i < args.length; i++) {
   else if (a === "--shard") opts.shard = args[++i];
   else if (a === "--mode") opts.mode = args[++i];
   else if (a === "--all") opts.all = true;
+  else if (a === "--pages") opts.pages.push(...pagesFrom(args[++i]));
   else if (a === "--enforced") opts.enforced = true;
   else if (a === "--fail") opts.fail = true;
   else if (a === "--list-enforced") opts.listEnforced = true;
   else if (a === "--help" || a === "-h") {
-    console.log("usage: node tools/webpreview/check-speed.mjs [paths...] [--all|--enforced|--list-enforced] [--shard i/n] [--mode all|timing|memory] [--household many|sample] [--txns N] [--runs N] [--cycles N] [--cpu N] [--network fast4g|none] [--app dir] [--out dir] [--fail]");
+    console.log("usage: node tools/webpreview/check-speed.mjs [paths...] [--pages \"paths\"] [--all|--enforced|--list-enforced] [--shard i/n] [--mode all|timing|memory] [--household many|sample] [--txns N] [--runs N] [--cycles N] [--cpu N] [--network fast4g|none] [--app dir] [--out dir] [--fail]");
     process.exit(0);
   } else if (a.startsWith("/")) {
     opts.pages.push(a);
@@ -119,6 +125,9 @@ if (opts.shard) {
   addresses = addresses.filter((_, i) => i % total === index);
   if (!addresses.length) {
     console.log(`Shard ${opts.shard} has no pages assigned; skipping.`);
+    // The summary tells a shard without work from one that failed by this file.
+    mkdirSync(opts.out, { recursive: true });
+    writeFileSync(join(opts.out, "numbers.json"), JSON.stringify({ opts, asked: [] }, null, 2));
     process.exit(0);
   }
 }
@@ -183,17 +192,27 @@ const inPage = () => {
     history.pushState({}, "", address);
     dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
   };
+  // A section further down than NearMargin (internal/stopgap/near.go) loads once somebody scrolls to
+  // it, so the page is ready although that section still says it is busy.
+  w.busy = () => [...document.querySelectorAll('main [aria-busy="true"]')].some((e) => {
+    const r = e.getBoundingClientRect();
+    return r.bottom > -300 && r.top < innerHeight + 300;
+  });
   w.calm = () => {
     w.long.push(...long.takeRecords());
     const mine = w.long.filter((l) => l.startTime + l.duration > w.start);
     const end = Math.max(w.last, ...mine.map((l) => l.startTime + l.duration));
-    if (!w.last || performance.now() - end < 500 || document.querySelector('main [aria-busy="true"]')) return null;
+    if (!w.last || performance.now() - end < 500 || w.busy()) return null;
     return {
       time: end - w.start,
       pause: Math.max(0, ...mine.map((l) => l.duration)),
       title: document.querySelector("h1")?.textContent ?? "",
     };
   };
+  // asked are the questions to the kernel that tools/webpreview/speed/questions.go times, each with how long it took
+  // and when it began.
+  w.asked = () => (window.speedCalls ?? []).filter((c) => c.start >= w.start)
+    .map((c) => `${c.name} ${Math.round(c.time)} at ${Math.round(c.start - w.start)}`).join(", ");
   w.choose = () => {
     const stays = (e) => !e.href || new URL(e.href).pathname === location.pathname;
     const seen = (e) => {
@@ -369,11 +388,13 @@ const calibrate = async (page, cdp, label, run, prevRate = 0, prevRawMs = 0) => 
   return entry;
 };
 
-const flush = () => {
+// flush writes what is known so far. "asked" are the pages this shard has to measure, so that the
+// summary can name those it did not get to.
+const flush = (verdict = {}) => {
   writeFileSync(
     join(opts.out, "numbers.json"),
     JSON.stringify(
-      { opts, cpuModel, refTargetMs: opts.refTarget, calibrations, wasmBytes: wasmBytes.length, browserVersion, timingRows, memoryRows, errors },
+      { opts, asked: addresses, cpuModel, refTargetMs: opts.refTarget, calibrations, wasmBytes: wasmBytes.length, browserVersion, timingRows, memoryRows, ...verdict, errors },
       null,
       2,
     ),
@@ -418,6 +439,7 @@ try {
             row.open = opened.time;
             row.pause = opened.pause;
             row.download = addedBytes / 1024;
+            row.asked = await page.evaluate(() => window.speedCheck.asked());
             if (opened.title === "This page does not exist") {
               throw new Error("page rendered not-found");
             }
@@ -432,6 +454,7 @@ try {
               }
               await page.keyboard.press("Escape").catch(() => {});
             }
+            if (row.asked) console.log(`[timing run ${run + 1}/${opts.runs}] ${address} asks the kernel: ${row.asked} (ms)`);
             console.log(`[timing run ${run + 1}/${opts.runs}] ${address}: open=${row.open.toFixed(0)}ms pause=${row.pause.toFixed(0)}ms tap=${row.tap?.toFixed(0) ?? "-"}ms cpu=${shortCPU(cpuModel)} rate=${cal.rate}x ref=${cal.rawMs}/${cal.throttledMs}ms`);
           } catch (e) {
             row.wrong = String(e).split("\n")[0].slice(0, 160);
@@ -546,9 +569,6 @@ const report = [
 ].join("\n");
 
 say(report);
-writeFileSync(
-  join(opts.out, "numbers.json"),
-  JSON.stringify({ opts, cpuModel, refTargetMs: opts.refTarget, calibrations, wasmBytes: wasmBytes.length, browserVersion, timingRows, memoryRows, over, warnings, errors }, null, 2),
-);
+flush({ over, warnings });
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, report + "\n");
 if (failed || errors.length || over.length) process.exitCode = 1;

@@ -10,13 +10,13 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
 	"github.com/monstercameron/CashFlux/internal/kernel/health"
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/kernel/planning"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/notify"
 )
 
 // plansThatSay answers every question about a price with the same words.
@@ -71,11 +71,12 @@ func TestEveryAnswerOfPlanningIsPassedOn(t *testing.T) {
 	}
 }
 
-// The chat of the current app suggests these questions when there is no AI service.
+// The app has suggested these questions where there is no AI service.
 func TestSuggestionsWithoutAServiceAreAnswered(t *testing.T) {
 	_, h := assistedHost(t, true, &aiService{state: assistant.NoService})
-	for _, key := range []string{"insights.keylessQ1", "insights.keylessQ2", "insights.keylessQ3", "insights.keylessQ4"} {
-		question := i18n.Source(key)
+	for _, question := range []string{
+		"What's my net worth?", "What bills are due soon?", "How are my savings goals doing?", "What's my financial health score?",
+	} {
 		if says, err := h.Assistant.Answer(t.Context(), question); err != nil || says[0].Kind == assistant.CannotSay {
 			t.Errorf("%q: %+v, %v", question, says, err)
 		}
@@ -153,10 +154,10 @@ func TestAChangeThatNoLongerFitsIsRefused(t *testing.T) {
 	}
 }
 
-// What a helper finds is told in the notifications by its number alone.
+// What a helper finds is told in the notifications by its number alone, so the note leads to the findings.
 func TestWhatAHelperFindsIsTold(t *testing.T) {
 	_, h := assistedHost(t, false, &aiService{state: assistant.Ready})
-	for id, count := range map[string]int{"first": 1, "second": 3} {
+	for id, count := range map[string]int{notify.FindingsNote + "first": 1, notify.FindingsNote + "second": 3} {
 		if err := assistantOutside(h.Kernel, nil).Tell(t.Context(), id, count, assistant.Fact{}); err != nil {
 			t.Fatal(err)
 		}
@@ -168,7 +169,7 @@ func TestWhatAHelperFindsIsTold(t *testing.T) {
 	told := map[string]bool{}
 	for _, entry := range page.Entries {
 		for _, alert := range entry.Alerts {
-			told[alert.Title.String()] = true
+			told[alert.Title.String()] = alert.Link == "/assistant?view=insights"
 		}
 	}
 	if !told["Something new looks unusual"] || !told["3 new things look unusual"] {

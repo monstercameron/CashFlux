@@ -223,14 +223,15 @@ func (s *edgeServer) handleRPC(method string, body []byte) (int, []byte, error) 
 }
 
 type edgeTab struct {
-	mu    sync.Mutex
-	srv   *edgeServer
-	state connection.State
-	who   connection.Who
+	connection.Tab // for what the tests do not need
+	mu             sync.Mutex
+	srv            *edgeServer
+	state          connection.State
+	who            connection.Who
 }
 
 func newEdgeTab(srv *edgeServer) *edgeTab {
-	return &edgeTab{srv: srv, state: connection.State{Kind: connection.SignedOut}}
+	return &edgeTab{Tab: connection.NewTab(connection.Ports{}), srv: srv, state: connection.State{Kind: connection.SignedOut}}
 }
 
 func (t *edgeTab) Start(context.Context) error { return nil }
@@ -296,27 +297,27 @@ func (t *edgeTab) Find(_ context.Context, address string, _ bool) (connection.Se
 	return srv, nil
 }
 
-func (t *edgeTab) SignIn(_ context.Context, srv connection.Server, way connection.Way) (connection.Entry, error) {
+func (t *edgeTab) SignIn(_ context.Context, srv connection.Server, way connection.Way) (connection.State, error) {
 	t.srv.mu.Lock()
 	defer t.srv.mu.Unlock()
 	if t.srv.offline {
-		return connection.Entry{}, edgeProblem("password", connection.ProblemUnreachable)
+		return connection.State{}, edgeProblem("password", connection.ProblemUnreachable)
 	}
 	if t.srv.signInErr != nil {
-		return connection.Entry{}, t.srv.signInErr
+		return connection.State{}, t.srv.signInErr
 	}
 	if way.Kind == connection.WithNewAccount {
 		if _, exists := t.srv.accounts[way.Name]; exists {
-			return connection.Entry{}, edgeProblem("name", connection.ProblemTaken)
+			return connection.State{}, edgeProblem("name", connection.ProblemTaken)
 		}
 		if len(way.Password) < 12 {
-			return connection.Entry{}, edgeProblem("password", connection.ProblemPassword)
+			return connection.State{}, edgeProblem("password", connection.ProblemPassword)
 		}
 		t.srv.accounts[way.Name] = way.Password
 	} else {
 		want, ok := t.srv.accounts[way.Name]
 		if !ok || want != way.Password {
-			return connection.Entry{}, edgeProblem("password", connection.ProblemRefused)
+			return connection.State{}, edgeProblem("password", connection.ProblemRefused)
 		}
 	}
 	t.mu.Lock()
@@ -329,7 +330,7 @@ func (t *edgeTab) SignIn(_ context.Context, srv connection.Server, way connectio
 	t.who = connection.Who{Server: srv.ID, Account: "acct-" + way.Name, SignIn: "sign-" + way.Name}
 	st := t.state
 	t.mu.Unlock()
-	return connection.Entry{State: st}, nil
+	return st, nil
 }
 
 func (t *edgeTab) SignOut(context.Context) (connection.Exit, error) {
@@ -386,14 +387,14 @@ func (t *edgeTab) SignOutDevice(_ context.Context, id string) error {
 	return kernel.ErrNotFound
 }
 
-func (t *edgeTab) SetPassword(_ context.Context, draft connection.PasswordDraft) (connection.Entry, error) {
+func (t *edgeTab) SetPassword(_ context.Context, draft connection.PasswordDraft) (connection.State, error) {
 	t.srv.mu.Lock()
 	defer t.srv.mu.Unlock()
 	if t.srv.offline {
-		return connection.Entry{}, edgeProblem("", connection.ProblemUnreachable)
+		return connection.State{}, edgeProblem("", connection.ProblemUnreachable)
 	}
 	if t.srv.setPassErr != nil {
-		return connection.Entry{}, t.srv.setPassErr
+		return connection.State{}, t.srv.setPassErr
 	}
 	t.mu.Lock()
 	name := t.state.Account.Name
@@ -401,13 +402,13 @@ func (t *edgeTab) SetPassword(_ context.Context, draft connection.PasswordDraft)
 	who := t.who
 	t.mu.Unlock()
 	if who == (connection.Who{}) {
-		return connection.Entry{}, errors.New("signed out")
+		return connection.State{}, errors.New("signed out")
 	}
 	if t.srv.accounts[name] != draft.Old {
-		return connection.Entry{}, edgeProblem("old", connection.ProblemRefused)
+		return connection.State{}, edgeProblem("old", connection.ProblemRefused)
 	}
 	t.srv.accounts[name] = draft.New
-	return connection.Entry{State: st}, nil
+	return st, nil
 }
 
 func edgePackFile(about, file []byte) []byte {
@@ -592,7 +593,7 @@ func edgeAccount(id, name string, cents int64) domain.Account {
 
 func newEdgeRig(t *testing.T, srv *edgeServer, cents int64, deviceID string) *edgeRig {
 	t.Helper()
-	app, err := appstate.New(io.Discard, false)
+	app, err := newTestApp(io.Discard, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -698,7 +699,7 @@ func TestSyncEdgeNotConfigured(t *testing.T) {
 		if err := r.api.StopSync(ctx); err != nil {
 			t.Fatalf("StopSync unconfigured: %v", err)
 		}
-		if err := r.api.SignOut(ctx); err != nil {
+		if _, err := r.api.SignOut(ctx); err != nil {
 			t.Fatalf("SignOut unconfigured: %v", err)
 		}
 		if r.srv.callCount() != 0 {
@@ -768,7 +769,7 @@ func TestSyncEdgeSignedOut(t *testing.T) {
 		if err := r.api.StopSync(ctx); err != nil {
 			t.Fatalf("StopSync signed out: %v", err)
 		}
-		if err := r.api.SignOut(ctx); err != nil {
+		if _, err := r.api.SignOut(ctx); err != nil {
 			t.Fatalf("SignOut signed out: %v", err)
 		}
 	})
@@ -887,7 +888,7 @@ func TestSyncEdgeOffline(t *testing.T) {
 	if err := r.api.StopSync(ctx); err != nil || r.syncer.Syncing() {
 		t.Fatalf("offline StopSync = %v, syncing=%v", err, r.syncer.Syncing())
 	}
-	if err := r.api.SignOut(ctx); err == nil {
+	if _, err := r.api.SignOut(ctx); err == nil {
 		t.Fatal("offline SignOut swallowed server error")
 	}
 }
@@ -962,7 +963,7 @@ func TestSyncEdgeViewer(t *testing.T) {
 		}
 
 		// Viewer CAN sign out on this device.
-		if err := r2.api.SignOut(ctx); err != nil {
+		if _, err := r2.api.SignOut(ctx); err != nil {
 			t.Fatalf("viewer SignOut: %v", err)
 		}
 		if r2.syncer.Syncing() {
@@ -1163,7 +1164,7 @@ func TestSyncEdgeFailureHalfWay(t *testing.T) {
 		if err := r.api.StopSync(ctx); err == nil || !r.syncer.Syncing() {
 			t.Fatalf("StopSync drawer failure = %v, syncing=%v", err, r.syncer.Syncing())
 		}
-		if err := r.api.SignOut(ctx); err == nil {
+		if _, err := r.api.SignOut(ctx); err == nil {
 			t.Fatal("SignOut succeeded despite drawer error")
 		}
 		r.srv.resetCalls()

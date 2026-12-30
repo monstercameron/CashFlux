@@ -120,8 +120,8 @@ func dotted(word string) string {
 }
 
 func changedFields(now rx.Getter[activity.Details]) func(context.Context) h.Node {
-	return func(context.Context) h.Node {
-		return h.Key(func(t *rx.Track) string { d := now(t); return fmt.Sprint(d.Fields, d.OtherFields) }, func(ctx context.Context, _ string) h.Node {
+	return func(ctx context.Context) h.Node {
+		return design.Rewritten(ctx, func(t *rx.Track) string { d := now(t); return fmt.Sprint(d.Fields, d.OtherFields) }, func(ctx context.Context) h.Node {
 			d := now(rx.Untracked())
 			write := func(now, before string) string {
 				return i18n.T(ctx, "web.activity.open.was", i18n.Str("value", now), i18n.Str("before", before))

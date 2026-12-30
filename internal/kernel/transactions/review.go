@@ -13,7 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
 
-var tiers = []TierKind{TierSure, TierUnsure, TierOpen, TierTransfer, TierBroken}
+var tiers = []TierKind{TierSure, TierUnsure, TierCheck, TierOpen, TierTransfer, TierBroken}
 
 // pile is what waits of one payee for the same reason, the newest first.
 type pile struct {
@@ -74,7 +74,9 @@ func (b *books) placeOrder(piles map[TierKind][]*pile) []string {
 		})
 		for _, p := range sorted {
 			for _, h := range p.hits {
-				order = append(order, h.ID)
+				if h.TakesCategory() { // a transfer without its other side has its own drawer
+					order = append(order, h.ID)
+				}
 			}
 		}
 	}
@@ -94,7 +96,11 @@ func (b *books) pileOf(tier TierKind, t domain.Transaction) (pile, error) {
 		}
 		key = append(key, p.suggested.CategoryID)
 	case TierTransfer:
-		other := b.unlinked().Maybe[t.ID]
+		unlinked, err := b.unlinked()
+		if err != nil {
+			return pile{}, err
+		}
+		other := unlinked.Maybe[t.ID]
 		p.account = b.account[other.AccountID].Name
 		key = append(key, other.AccountID)
 	case TierBroken:
@@ -102,7 +108,17 @@ func (b *books) pileOf(tier TierKind, t domain.Transaction) (pile, error) {
 			p.payee, p.account = "", b.account[t.TransferAccountID].Name
 		}
 	default:
-		key = append(key, string(flowOf(t)))
+		cat := b.categoryInUse(t.CategoryID)
+		key = append(key, string(flowOf(t)), cat)
+		if cat != "" && !t.HasSplits() {
+			times, err := b.times(t)
+			if err != nil {
+				return pile{}, err
+			}
+			if times >= 2 {
+				key = append(key, t.ID)
+			}
+		}
 	}
 	if p.payee == "" || tier == TierBroken {
 		key = append(key, t.ID)
@@ -141,9 +157,6 @@ func (b *books) review(view View, canEdit bool) (Review, error) {
 			flat = append(flat, ReviewRow{Merchant: m, Tier: kind})
 			out.SeveralPayments = out.SeveralPayments || len(m.Transactions) > 1
 			out.Members = out.Members || m.ForOthers
-			if out.FirstID == "" {
-				out.FirstID = p.hits[0].ID
-			}
 		}
 		if tier.Count == 0 {
 			continue
@@ -222,11 +235,12 @@ func reviewSortText(r ReviewRow, by Sort) string {
 		if r.Suggested != nil {
 			return r.Suggested.Category
 		}
+		return r.Category
 	case SortAccount:
 		return strings.Join(r.Accounts, ", ")
 	case SortMember:
 		if r.ForOthers {
-			return strings.Join(r.Members, ", ")
+			return memberSortKey(r.Members, r.ForHousehold)
 		}
 	}
 	return ""
@@ -253,18 +267,35 @@ func (b *books) merchant(kind TierKind, p *pile) (Merchant, error) {
 		return Merchant{}, err
 	}
 	loose, excess, err := unevenBy(rows[0])
-	accounts, members, forOthers := b.merchantPeople(rows)
+	if err != nil {
+		return Merchant{}, err
+	}
+	var category string
+	var byItself bool
+	var times int
+	if kind == TierCheck && !rows[0].HasSplits() && !rows[0].IsTransfer() {
+		if catID := b.categoryInUse(rows[0].CategoryID); catID != "" {
+			category = b.category[catID].Name
+			byItself = slices.ContainsFunc(rows, b.byItself)
+			if times, err = b.times(rows[0]); err != nil {
+				return Merchant{}, err
+			}
+		}
+	}
+	canAccept := kind == TierTransfer || (kind == TierCheck && !slices.ContainsFunc(rows, b.lacksCategory))
+	accounts, members, forOthers, forHousehold := b.merchantPeople(rows)
 	return Merchant{
 		ID: p.id, Payee: p.payee, Transactions: refs, Suggested: p.suggested, Account: p.account, Total: total,
+		Category: category, ByItself: byItself, Times: times, CanAccept: canAccept,
 		From: dateutil.CalendarDayUTC(rows[len(rows)-1].Date), To: dateutil.CalendarDayUTC(rows[0].Date),
 		Unpaired: kind == TierBroken && rows[0].IsTransfer(), Unbalanced: kind == TierBroken && rows[0].HasSplits() && !rows[0].SplitsReconcile(),
 		Unfiled: kind == TierBroken && rows[0].HasSplits() && b.lacksCategory(rows[0]),
-		Loose:   loose, Excess: excess, Accounts: accounts, Members: members, ForOthers: forOthers,
-	}, err
+		Loose:   loose, Excess: excess, Accounts: accounts, Members: members, ForOthers: forOthers, ForHousehold: forHousehold,
+	}, nil
 }
 
 // merchantPeople returns the sorted unique account names and member names for a shop's waiting rows.
-func (b *books) merchantPeople(rows []domain.Transaction) (accounts, members []string, forOthers bool) {
+func (b *books) merchantPeople(rows []domain.Transaction) (accounts, members []string, forOthers, forHousehold bool) {
 	seenAcct, seenMember := map[string]bool{}, map[string]bool{}
 	for _, t := range rows {
 		if name := b.account[t.AccountID].Name; name != "" && !seenAcct[name] {
@@ -273,6 +304,9 @@ func (b *books) merchantPeople(rows []domain.Transaction) (accounts, members []s
 		}
 		if b.forOthers(t) {
 			forOthers = true
+			if slices.Contains(t.Owners(), domain.GroupOwnerID) {
+				forHousehold = true
+			}
 			for _, name := range b.namesOf(t.Owners()) {
 				if name != "" && !seenMember[name] {
 					seenMember[name] = true
@@ -286,7 +320,7 @@ func (b *books) merchantPeople(rows []domain.Transaction) (accounts, members []s
 	}
 	slices.SortFunc(accounts, byName)
 	slices.SortFunc(members, byName)
-	return accounts, members, forOthers
+	return accounts, members, forOthers, forHousehold
 }
 
 // booked adds up amounts as they were booked, whatever they count as.

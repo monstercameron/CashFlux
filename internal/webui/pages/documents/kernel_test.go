@@ -169,6 +169,23 @@ func TestAFileWithTwoAccountsSaysSo(t *testing.T) {
 	shows(s, "This file has 1 more account. It waits in the list of imports.")
 }
 
+// What of a file was not read is said before it is added, and afterwards with its lines.
+func TestTheReviewSaysWhatWasNotRead(t *testing.T) {
+	f := household(t)
+	area := documents.New(f.Kernel)
+	text := "Opening,07/01/2026,500.00\nDate,Description,Amount\n2026-07-04,Corner Market,-42.10\n"
+	if _, err := area.Read(t.Context(), "july", documents.File{Name: "July.csv", Data: []byte(text), AccountID: "checking"}); err != nil {
+		t.Fatal(err)
+	}
+	const says = "Lines above the names of the columns that were not read: 1. The first one is “Opening,07/01/2026,500.00”."
+	s := f.Open(t, "/documents", "/documents?review=july", page.Page(area), page.Copy)
+	shows(s, says)
+	s.Press("button", "Add 1 transaction")
+	shows(s, "1 transaction added")
+	s = f.Open(t, "/documents", "/documents?open=july", page.Page(area), page.Copy)
+	shows(s, "Not read from this file", says)
+}
+
 // worker is a service that reads every file as the same statement.
 type worker struct {
 	answer string
@@ -420,5 +437,37 @@ func TestSmartModeAlreadyImportedFinishedFileOpensDetails(t *testing.T) {
 	hides(s, "Read with Smart+")
 	if len(w.jobs) != 0 {
 		t.Fatalf("sent %d jobs for already-finished file", len(w.jobs))
+	}
+}
+
+// The menu of a receipt offers the accounts in its currency. When there is none, a sentence says so instead of an empty
+// menu.
+func TestPaidFromOffersAccountsInTheCurrencyOfTheReceipt(t *testing.T) {
+	f := household(t)
+	area := documents.New(f.Kernel)
+	for id, sign := range map[string]string{"dollars": "$", "pounds": "£"} {
+		text := "CORNER MARKET\n2026-07-08\nMilk " + sign + "2.49\nBread " + sign + "3.20\nTotal " + sign + "5.69\n"
+		if _, err := area.Read(t.Context(), id, documents.File{Name: id + ".txt", Data: []byte(text)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	none := "It was paid in GBP, and you have no account in GBP."
+	for id, offered := range map[string]bool{"dollars": true, "pounds": false} {
+		s := f.Open(t, "/documents", "/documents?review="+id, page.Page(area), page.Copy)
+		s.Press("button", "Next question")
+		if shows(s, "Wait for the bank"); offered {
+			hides(s, "you have no account in")
+			for _, button := range s.QueryAll("button") {
+				if strings.HasPrefix(button.Text(), "More") {
+					button.Click()
+				}
+			}
+			shows(s, "Paid from")
+			s.Press("menuitem", "Checking")
+			shows(s, "Add receipt")
+		} else {
+			shows(s, none)
+			hides(s, "Paid from")
+		}
 	}
 }

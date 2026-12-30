@@ -215,9 +215,9 @@ func TestALongPileIsShortened(t *testing.T) {
 	}
 	s := open(t, app, api, "/notifications")
 	s.WaitFor("the answer to count all of them", has(s, "41 things need you now."))
-	s.WaitFor("the others to be counted", has(s, "35 more"))
+	s.WaitFor("the others to be counted", has(s, "Show 35 more"))
 	s.WaitFor("what is worth a look to stay in sight", has(s, "Checking is running low"))
-	s.Press("button", "35 more")
+	s.Press("button", "Show 35 more")
 	s.WaitFor("all of them", func() bool { return len(s.QueryAll(`[data-group="critical"] li`)) == 41 })
 }
 
@@ -335,3 +335,70 @@ func (c customAPI) Page(_ context.Context, lens notifications.Lens) (notificatio
 }
 
 func (c customAPI) Wins(context.Context) ([]notifications.Win, error) { return c.wins, nil }
+
+// TestOpeningInsideActiveTabPanel pins R7-13-2: Now / History tabs sit above the opening answer so
+// opening the page or switching tabs never shifts the tab strip.
+func TestOpeningInsideActiveTabPanel(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/notifications")
+	s.WaitFor("the answer", has(s, "1 thing needs you now."))
+	if len(s.QueryAll(`[role="tablist"]`)) != 1 {
+		t.Fatalf("expected 1 tablist, got %d", len(s.QueryAll(`[role="tablist"]`)))
+	}
+	if len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-answer]`)) != 1 {
+		t.Fatal("expected notifications opening answer inside active tabpanel")
+	}
+}
+
+func TestAlertDrawerMarksRecordView(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/notifications")
+	s.WaitFor("the answer", has(s, "1 thing needs you now."))
+	s.Press("link", "Pay Rent")
+	s.WaitFor("alert drawer", func() bool { return len(s.QueryAll(`[role="dialog"]`)) == 1 })
+	if len(s.QueryAll(`[role="dialog"] [data-record]`)) != 1 {
+		t.Fatal("alert drawer missing [data-record]; startInForm skips the alert text and focuses the bottom action button")
+	}
+}
+
+func TestDebtBillAlertLinksToTransferForm(t *testing.T) {
+	app, api := household(t)
+	today := app.Today()
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts, domain.Account{
+		ID: "acct-familyloan", Name: "Loan from Priya's parents", Type: domain.TypeLoan, Class: domain.ClassLiability,
+		OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Currency: "USD",
+		OpeningBalance: usd(-5000_00), MinPayment: usd(200_00), DueDayOfMonth: today.Day(),
+	})
+	s := open(t, app, api, "/notifications")
+	s.WaitFor("loan due alert", has(s, "Pay Loan from Priya's parents"))
+	leadsTo(t, s, "Move money: Pay Loan from Priya's parents", "/accounts?open=transfer&to=acct-familyloan&amount=200.00")
+}
+
+// The button moves what is missing: into the account that cannot pay, and to the card that is over its limit.
+func TestAccountsThatLackMoneyGetIt(t *testing.T) {
+	app, api := household(t)
+	today := app.Today()
+	kerneltest.Seed(t, app.Fixture, kernel.Recurring,
+		domain.Recurring{ID: "gas", Label: "Gas", AccountID: "checking", Amount: usd(-80_00), Cadence: domain.CadenceMonthly, NextDue: today.AddDate(0, 0, 3)})
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts, domain.Account{ID: "visa", Name: "Visa", Type: domain.TypeCreditCard, Class: domain.ClassLiability,
+		LiabilitySign: domain.LiabilityNegativeOwed, Currency: "USD", OpeningBalance: usd(-525_00), CreditLimit: usd(500_00), BalanceAsOf: today})
+	s := open(t, app, api, "/notifications")
+	s.WaitFor("the shortage", has(s, "Not enough for what has to be paid in 3 days"))
+	leadsTo(t, s, "Move money: Checking may be short by $30.00", "/accounts?open=transfer&to=checking&amount=30.00")
+	leadsTo(t, s, "Move money: Visa is $25.00 over its limit", "/accounts?open=transfer&to=visa&amount=25.00")
+	if strings.Contains(s.Text(), "running low") {
+		t.Error("Checking is said to run low as well")
+	}
+}
+
+// TestAMissingRateIsAdded pins that the alert about a currency without an exchange rate offers to add it.
+func TestAMissingRateIsAdded(t *testing.T) {
+	app, api := household(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts,
+		domain.Account{ID: "madrid", Name: "Madrid", Type: domain.TypeSavings, Class: domain.ClassAsset, Currency: "EUR", OpeningBalance: money.New(500000, "EUR"), BalanceAsOf: app.Today()})
+	s := open(t, app, api, "/notifications")
+	s.WaitFor("the button", has(s, "Add rate"))
+	if got := len(s.QueryAll(`a[href="/settings?view=currencies"]`)); got != 1 {
+		t.Errorf("%d buttons lead to the rates, want 1", got)
+	}
+}

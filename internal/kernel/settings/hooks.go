@@ -8,4 +8,8 @@ import "github.com/monstercameron/CashFlux/internal/kernel"
 func Reactions() []kernel.Hook { return nil }
 
 // Invariants returns the rules every command must leave intact.
-func Invariants() []kernel.Hook { return nil }
+func Invariants() []kernel.Hook {
+	return []kernel.Hook{
+		kernel.KeepOnUndo("settings.fields", []string{kernel.CustomFields.Table()}, twoFields, keepFields),
+	}
+}

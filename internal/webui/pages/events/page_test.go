@@ -5,6 +5,8 @@
 package events_test
 
 import (
+	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -38,8 +40,12 @@ func open(t *testing.T, app *webuitest.App, api events.API, address string) *web
 	return app.Open(t, "/events", address, page.Page(api), page.Copy)
 }
 
-func has(s *webuitest.Screen, text string) func() bool {
-	return func() bool { return strings.Contains(s.Text(), text) }
+// has reports whether the page shows all of these texts.
+func has(s *webuitest.Screen, texts ...string) func() bool {
+	return func() bool {
+		shown := s.Text()
+		return !slices.ContainsFunc(texts, func(text string) bool { return !strings.Contains(shown, text) })
+	}
 }
 
 func TestAnswerAndRows(t *testing.T) {
@@ -64,10 +70,10 @@ func TestEmptyThenAdd(t *testing.T) {
 	s := open(t, app, api, "/events")
 	s.WaitFor("the empty page", has(s, "Find out what a trip or a project costs"))
 	s.Press("button", "Add event")
-	s.Press("button", "Save event")
+	s.PressInDrawer("Add event")
 	s.WaitFor("the missing name", func() bool { return len(s.QueryAll(`[aria-invalid="true"]`)) == 1 })
 	s.Fill("Name", "Wedding")
-	s.Press("button", "Save event")
+	s.PressInDrawer("Add event")
 	s.WaitFor("the new event", has(s, "Wedding has cost $0 so far."))
 	s.WaitFor("the message", has(s, "Event added"))
 	s.Press("button", "Undo")
@@ -78,17 +84,17 @@ func TestEditAndRemove(t *testing.T) {
 	app, api := household(t)
 	s := open(t, app, api, "/events?open=trip")
 	s.Fill("Last day", app.Today().AddDate(0, 0, -5).Format(time.DateOnly))
-	s.Press("button", "Save event")
+	s.Press("button", "Save changes")
 	s.WaitFor("the refused day", func() bool { return len(s.QueryAll(`[aria-invalid="true"]`)) == 1 })
 	s.Fill("Last day", app.Today().Format(time.DateOnly))
 	s.Fill("Name", "Lisbon")
-	s.Press("button", "Save event")
+	s.Press("button", "Save changes")
 	s.WaitFor("the new name", has(s, "Lisbon has cost $125.50 so far."))
-	s.WaitFor("the form to close", func() bool { return !strings.Contains(s.Text(), "Remove event") })
+	s.WaitFor("the form to close", func() bool { return !strings.Contains(s.Text(), "Delete event") })
 	s.Press("button", "Edit Lisbon")
-	s.Press("button", "Remove event")
+	s.Press("button", "Delete event")
 	s.WaitFor("the event to go", has(s, "Find out what a trip or a project costs"))
-	s.WaitFor("the message", has(s, "Event removed")) // the one before it offers Undo as well
+	s.WaitFor("the message", has(s, "Event deleted")) // the one before it offers Undo as well
 	s.Press("button", "Undo")
 	s.WaitFor("the event to return", has(s, "Lisbon has cost $125.50 so far."))
 }
@@ -102,14 +108,16 @@ func TestSomebodyElseChangedIt(t *testing.T) {
 	if _, err := api.Edit(t.Context(), events.Edit{Draft: row.Draft, Stamp: row.Stamp}); err != nil {
 		t.Fatal(err)
 	}
-	s.Press("button", "Save event")
-	s.WaitFor("the explanation", func() bool { return len(s.QueryAll(`[role="alert"]`)) > 0 })
+	s.Press("button", "Save changes")
+	s.WaitFor("the question", has(s, "Someone changed this while you were editing", "Use mine", "Use theirs"))
 	if got := s.Field("Name").Value(); got != "Lisbon" {
 		t.Errorf("the form lost what was typed: %q", got)
 	}
 	if got := first(t, api).Name; got != "Porto" {
 		t.Errorf("the other change was overwritten: %q", got)
 	}
+	s.Press("button", "Use mine")
+	s.WaitFor("my name", func() bool { return first(t, api).Name == "Lisbon" })
 }
 
 func first(t *testing.T, api events.API) events.Row {
@@ -174,4 +182,39 @@ func TestRowActionLabelsIncludeEventName(t *testing.T) {
 	if s.Find("button", "Edit Portugal") == nil {
 		t.Error("Edit button missing record-specific aria-label")
 	}
+}
+
+type slowCourseAPI struct {
+	events.API
+	gate chan struct{}
+}
+
+func (s slowCourseAPI) Course(ctx context.Context, id string) (events.Course, error) {
+	select {
+	case <-s.gate:
+	case <-ctx.Done():
+		return events.Course{}, ctx.Err()
+	}
+	return s.API.Course(ctx, id)
+}
+
+// TestCourseShowpieceKeepsRoomWhileLoading pins R7-13-2: the Events course picture mounts as soon
+// as an event with payments is known so row controls below it do not jump down when Course finishes.
+func TestCourseShowpieceKeepsRoomWhileLoading(t *testing.T) {
+	app, api := household(t)
+	slow := slowCourseAPI{API: api, gate: make(chan struct{})}
+	s := open(t, app, slow, "/events")
+	s.WaitFor("the row", has(s, "1 payment"))
+	if len(s.QueryAll(`[data-showpiece="course"]`)) != 1 {
+		close(slow.gate)
+		t.Fatalf("course showpiece not mounted while Course is loading")
+	}
+	if len(s.QueryAll(`[data-showpiece="course"] [aria-busy="true"]`)) != 1 {
+		close(slow.gate)
+		t.Fatalf("course showpiece missing aria-busy while Course is loading")
+	}
+	close(slow.gate)
+	s.WaitFor("course settled", func() bool {
+		return len(s.QueryAll(`[data-showpiece="course"] [aria-busy="true"]`)) == 0
+	})
 }

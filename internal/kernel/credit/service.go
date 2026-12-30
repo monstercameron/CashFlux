@@ -6,17 +6,24 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/carduse"
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/repay"
+	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
-const pastMonths = 12
+const (
+	pastMonths = 12
+	sharedOnly = "none" // the member of a view that shows only what is shared
+)
 
 type service struct{ k *kernel.Kernel }
 
@@ -31,9 +38,11 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		if err != nil {
 			return Page{}, err
 		}
-		out := Page{Today: debts.Today, CanEdit: s.k.Allows(kernel.EditRecords)}
-		out.CanPay = out.CanEdit
-		if view.MemberID != "" {
+		out := Page{Today: debts.Today, CanEdit: s.k.Allows(kernel.EditRecords), SharedOnly: view.MemberID == sharedOnly}
+		out.CanPay = out.CanEdit && slices.ContainsFunc(debts.InUse, func(a domain.Account) bool {
+			return !a.IsLiability() && transfer.CanReceive(a)
+		})
+		if view.MemberID != "" && view.MemberID != sharedOnly {
 			member, err := kernel.Require(r, kernel.Members, view.MemberID)
 			if err != nil {
 				return Page{}, err
@@ -44,20 +53,37 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		if err != nil || len(cards) == 0 {
 			return out, err
 		}
+		late, err := debts.Late()
+		if err != nil {
+			return Page{}, err
+		}
 		for i := range cards {
+			if err := kernel.Turn(r); err != nil {
+				return Page{}, err
+			}
 			if err := cards[i].due(debts); err != nil {
 				return Page{}, err
 			}
+			cards[i].Late = kernelread.LateOn(late, cards[i].AccountID)
 			out.Cards = append(out.Cards, cards[i].Card)
 		}
+		out.Late = slices.DeleteFunc(late, func(l Late) bool {
+			return !slices.ContainsFunc(cards, func(c card) bool { return c.AccountID == l.DebtID })
+		})
 		if out.Answer, err = answer(debts, cards); err != nil {
 			return Page{}, err
 		}
-		if err := payments(debts, cards, &out); err != nil {
+		if err := kernel.Turn(r); err != nil {
 			return Page{}, err
 		}
-		out.Concerns = slices.Concat(overLimit(cards), out.Concerns)
+		if err := payments(debts, cards, &out.Payments); err != nil {
+			return Page{}, err
+		}
+		out.Concerns = overLimit(cards)
 		if out.Answer.Case != Unknown {
+			if err := kernel.Turn(r); err != nil {
+				return Page{}, err
+			}
 			out.History, err = history(debts, cards)
 		}
 		return out, err
@@ -70,15 +96,15 @@ type card struct {
 	account domain.Account
 	// counted says that the card has a balance, a limit and an exchange rate. The amounts below are in
 	// the base currency and only there then.
-	counted                  bool
-	owed, limit, pay, excess int64
+	counted            bool
+	limit, pay, excess int64
 }
 
 // read returns the cards of a view in the order of the page.
 func read(debts *kernelread.Debts, memberID string) ([]card, error) {
 	var out []card
 	for _, account := range debts.InUse {
-		if account.Type != domain.TypeCreditCard || memberID != "" && account.OwnerID != memberID && !account.IsShared() {
+		if account.Type != domain.TypeCreditCard || !account.InViewOf(memberID) {
 			continue
 		}
 		c, err := one(debts, account)
@@ -119,7 +145,7 @@ func one(debts *kernelread.Debts, account domain.Account) (card, error) {
 		return card{}, err
 	}
 	c.Owed, c.Favor, c.Limit, c.Excess, c.Pay = amount(owed), amount(max(0, stated)), amount(0), amount(0), amount(0)
-	if !account.CreditLimit.IsPositive() {
+	if !account.CreditLimit.IsPositive() || account.CreditLimit.Currency == "" {
 		c.State = NoLimit
 		return c, nil
 	}
@@ -135,10 +161,9 @@ func one(debts *kernelread.Debts, account domain.Account) (card, error) {
 	if c.State == NoRate {
 		return c, nil
 	}
-	if c.Limit, err = debts.Rates.Convert(account.CreditLimit, account.Currency); err != nil {
+	if c.Limit, err = carduse.LimitIn(debts.Rates, account.CreditLimit, account.Currency); err != nil {
 		return card{}, err
 	}
-	c.Limit.Amount = max(1, c.Limit.Amount) // converted, a small limit may round to nothing
 	c.Excess.Amount, c.Pay.Amount = carduse.Excess(owed, c.Limit.Amount), carduse.Pay(owed, c.Limit.Amount)
 	if c.Percent, _, err = carduse.Percent(owed, c.Limit.Amount); err != nil {
 		return card{}, err
@@ -159,7 +184,7 @@ func one(debts *kernelread.Debts, account domain.Account) (card, error) {
 	for _, part := range []struct {
 		from money.Money
 		to   *int64
-	}{{c.Owed, &c.owed}, {c.Limit, &c.limit}, {c.Pay, &c.pay}, {c.Excess, &c.excess}} {
+	}{{c.Limit, &c.limit}, {c.Pay, &c.pay}, {c.Excess, &c.excess}} {
 		converted, err := debts.Rates.ToBase(part.from)
 		if err != nil {
 			return card{}, err
@@ -169,41 +194,93 @@ func one(debts *kernelread.Debts, account domain.Account) (card, error) {
 	return c, nil
 }
 
+// movedOn is from how many months before this one a due date can have been moved to a day that is to come.
+const movedOn = 3
+
+// payment is one that a card asks for.
+type payment struct {
+	// due is the due date of the card, and day the one it has now: a bill can have been moved.
+	due, day time.Time
+	left     money.Money
+	done     bool
+}
+
+// next returns the first payment that is still to come, or that a bill of this month has open. One of an
+// earlier month can be to come as well, when somebody moved it.
+func (c *card) next(debts *kernelread.Debts) (payment, error) {
+	month := dateutil.MonthStart(debts.Today)
+	due := bills.NextDue(c.account.DueDayOfMonth, dateutil.AddMonths(month, -movedOn))
+	var terms repay.Terms
+	readTerms := false
+	for {
+		day, left, kept, err := debts.PaymentIn(c.account, due)
+		if err != nil {
+			return payment{}, err
+		}
+		done, err := debts.Done(c.account, due)
+		if err != nil {
+			return payment{}, err
+		}
+		done = done && !left.IsPositive() // a debt that is gone with the first of two bills has nothing left for the second
+		toCome := !day.Before(debts.Today)
+		stands := toCome || kept && !done
+		if !stands && !done && c.account.MinPayment.IsPositive() && c.State != Unbalanced {
+			// Without a recurring bill, keep a past due date whenever Debt Plan and Bills still list it as open
+			// (either waiting in the grace window or late). Cards with no payment history stay on the next month.
+			if !readTerms {
+				if terms, err = debts.Terms(c.account); err != nil {
+					return payment{}, err
+				}
+				readTerms = true
+			}
+			stands = slices.ContainsFunc(terms.Lines, func(l repay.Line) bool { return l.Day.Equal(day) })
+		}
+		if stands {
+			return payment{due: due, day: day, left: left, done: done}, nil
+		}
+		due = bills.NextDue(c.account.DueDayOfMonth, due.AddDate(0, 0, 1))
+	}
+}
+
 // due fills in what is to be paid next. A balance that is not known may still be owed.
 func (c *card) due(debts *kernelread.Debts) error {
 	if c.account.DueDayOfMonth <= 0 {
 		return nil
 	}
-	next := bills.NextDue(c.account.DueDayOfMonth, debts.Today)
-	done, err := debts.Done(c.account, next)
+	next, err := c.next(debts)
 	if err != nil {
 		return err
 	}
-	if done && c.State != Unbalanced && !c.Owed.IsPositive() {
+	if next.done && c.State != Unbalanced && !c.Owed.IsPositive() {
 		return nil
 	}
-	c.Due, c.DuePaid = next, done
+	c.Due, c.DuePaid = next.day, next.done
 	payments, err := debts.Payments(c.account)
 	if err != nil {
 		return err
 	}
-	if done {
-		if c.PaidOn, err = payments.PaidOn(c.Due); err != nil {
-			return err
-		}
+	if next.done {
+		c.PaidOn, err = payments.PaidOn(next.due)
 	} else {
-		found, err := payments.On(c.Due)
-		if err != nil {
-			return err
-		}
+		var found repay.Due
+		found, err = payments.On(next.due)
 		c.DueUnsure = credits(c.account, found.Unsure)
 	}
-	if !c.account.MinPayment.IsPositive() {
-		return nil
+	if err != nil || !c.account.MinPayment.IsPositive() {
+		if err == nil && c.Owed.IsPositive() {
+			c.MissingMinimum = true
+		}
+		return err
 	}
-	least, err := debts.Rest(c.account, c.Due)
+	least := next.left
+	if next.done { // It says what was asked for.
+		least = c.account.PaymentOn(next.due)
+		if c.Owed.IsPositive() && c.Owed.Amount < least.Amount {
+			least = c.Owed
+		}
+	}
 	c.DueLeast = &least
-	return err
+	return nil
 }
 
 // sum adds up a part of the cards that are counted.
@@ -234,7 +311,7 @@ func answer(debts *kernelread.Debts, cards []card) (Answer, error) {
 		}
 		owing = owing || c.Owed.IsPositive()
 		missing := c.Missing
-		if len(missing) == 0 && !debts.Rates.Has(c.account.Currency) {
+		if len(missing) == 0 && !debts.Rates.Has(c.account.Currency) && !(c.Owed.IsZero() && c.Limit.IsZero()) {
 			missing = []string{c.account.Currency}
 		}
 		out.Missing = append(out.Missing, missing...)
@@ -271,25 +348,51 @@ func answer(debts *kernelread.Debts, cards []card) (Answer, error) {
 		out.Case = Nothing
 		return out, nil
 	}
-	owed, err := sum(cards, func(c card) int64 { return c.owed })
-	if err != nil {
-		return Answer{}, err
+	used := carduse.Total{Rates: debts.Rates}
+	for _, c := range cards {
+		if !c.counted {
+			continue
+		}
+		if _, err := used.Add(c.Owed, c.account.CreditLimit); err != nil {
+			return Answer{}, err
+		}
 	}
-	limit, err := sum(cards, func(c card) int64 { return c.limit })
-	if err != nil {
-		return Answer{}, err
-	}
-	if out.Percent, _, err = carduse.Percent(owed, limit); err != nil {
+	var err error
+	if out.Percent, _, err = used.Percent(); err != nil {
 		return Answer{}, err
 	}
 	if out.Above == 0 {
-		// Amounts that were rounded to the base currency may add up to a hair more than the target.
-		out.Case, out.Percent = Low, min(out.Percent, carduse.Target)
+		out.Case = Low
 		return out, nil
 	}
 	out.Case = High
 	out.Pay.Amount.Amount, err = sum(cards, func(c card) int64 { return c.pay })
+	if err == nil && out.Pay.Amount.Amount == 0 {
+		out.Pay.Amount, err = exactPay(debts.Rates, cards)
+	}
 	return out, err
+}
+
+// exactPay is what brings every card that is above its target back to it, in the household's currency and
+// rounded up: in a weak currency that of each card may round to nothing.
+func exactPay(rates currency.Rates, cards []card) (money.Money, error) {
+	var total money.Rate
+	for _, c := range cards {
+		if !c.counted || !c.Pay.IsPositive() {
+			continue
+		}
+		unit, err := rates.Worth(c.Pay.Currency, rates.Base)
+		if err != nil {
+			return money.Money{}, err
+		}
+		pay, err := money.NewRate(c.Pay.Amount, 1)
+		if err != nil {
+			return money.Money{}, err
+		}
+		total = total.Add(unit.Mul(pay))
+	}
+	pay, err := total.Of(1, money.RoundCeiling)
+	return money.New(pay, rates.Base), err
 }
 
 // overLimit are the cards above their limit, the furthest above first and those without an exchange
@@ -304,14 +407,13 @@ func overLimit(cards []card) []Concern {
 	slices.SortStableFunc(over, func(x, y card) int { return cmp.Compare(y.excess, x.excess) })
 	var out []Concern
 	for _, c := range over {
-		out = append(out, Concern{Kind: OverLimit, AccountID: c.AccountID, Name: c.Name, Amount: c.Excess, Limit: c.Limit, Pay: c.Pay})
+		out = append(out, Concern{Kind: OverLimit, AccountID: c.AccountID, Name: c.Name, Amount: c.Excess, Limit: c.Limit})
 	}
 	return out
 }
 
-// payments fills in how the cards were paid, and the concerns that follow from it.
-func payments(debts *kernelread.Debts, cards []card, page *Page) error {
-	out := &page.Payments
+// payments fills in how the cards were paid.
+func payments(debts *kernelread.Debts, cards []card, out *Payments) error {
 	for _, c := range cards {
 		of, err := debts.Payments(c.account)
 		if err != nil {
@@ -322,14 +424,7 @@ func payments(debts *kernelread.Debts, cards []card, page *Page) error {
 			return err
 		}
 		line := CardPayments{AccountID: c.AccountID, Name: c.Name, HasDay: c.account.DueDayOfMonth > 0}
-		latest := repay.Unjudged
 		for i, due := range past {
-			if latest == repay.Unjudged {
-				latest = due.Verdict
-				if (latest == repay.Missed || latest == repay.Waiting) && c.Owed.IsPositive() {
-					page.Concerns = append(page.Concerns, Concern{Kind: Unpaid, AccountID: c.AccountID, Name: c.Name, Amount: c.Owed, Day: due.Day})
-				}
-			}
 			if line.add(c.account, due) {
 				out.Months = max(out.Months, i+1)
 			}
@@ -337,9 +432,6 @@ func payments(debts *kernelread.Debts, cards []card, page *Page) error {
 		out.Paid, out.Judged, out.Unsure = out.Paid+line.Paid, out.Judged+line.Judged, out.Unsure+len(line.Unsure)
 		out.Cards = append(out.Cards, line)
 	}
-	slices.SortStableFunc(page.Concerns, func(x, y Concern) int {
-		return cmp.Or(y.Day.Compare(x.Day), cmp.Compare(x.Name, y.Name))
-	})
 	return nil
 }
 
@@ -404,7 +496,11 @@ func history(debts *kernelread.Debts, cards []card) (History, error) {
 	}
 	switch {
 	case out.Change.IsNegative():
-		out.Way, out.Change = Less, out.Change.Neg()
+		neg, err := out.Change.NegChecked()
+		if err != nil {
+			return History{}, err
+		}
+		out.Way, out.Change = Less, neg
 	case out.Change.IsPositive():
 		out.Way = More
 	}

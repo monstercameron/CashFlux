@@ -24,9 +24,10 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/carduse"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/ledger"
 )
 
 // Disclaimer must be surfaced in every user-facing credit-health presentation.
@@ -253,9 +254,9 @@ type Inputs struct {
 	// Accounts is the full account list; only TypeCreditCard accounts are used.
 	Accounts []domain.Account
 
-	// Balances maps accountID → current balance in minor units. A negative value
-	// means money is owed (typical for credit cards). If nil or a card is absent,
-	// the balance is treated as zero.
+	// Balances maps accountID → balance at the end of today in minor units, stored
+	// the way the account stores what is owed. What is entered for a later day is
+	// not in it. If nil or a card is absent, the balance is treated as zero.
 	Balances map[string]int64
 
 	// Transactions are all household transactions, used for the on-time payment proxy.
@@ -499,7 +500,7 @@ func Evaluate(in Inputs) Result {
 	cardUtils, agg := computeUtilization(cards, in.Balances)
 
 	// --- On-time payment proxy ---
-	onTimeScore := onTimeScore(cards, in)
+	onTimeScore := onTimeScore(cards, in, currency.Rates{})
 
 	// --- Account-age proxy ---
 	ageScore := computeAge(cards, in.Transactions, in.Now)
@@ -544,8 +545,12 @@ func computeUtilization(cards []domain.Account, balances map[string]int64) ([]Ca
 			LimitMinor:   limit,
 		}
 
-		pct, ok := ledger.Utilization(bal, limit)
-		if !ok {
+		owed := bal
+		if owed < 0 {
+			owed = -owed
+		}
+		pct, ok, err := carduse.Percent(owed, limit)
+		if !ok || err != nil {
 			cu.UtilPct = -1
 			cu.Band = BandUtilNoData
 			missing++
@@ -554,10 +559,6 @@ func computeUtilization(cards []domain.Account, balances map[string]int64) ([]Ca
 			cu.Band = utilBandFor(pct)
 
 			// Target amounts: how much to pay to reach 30 % / 10 %.
-			owed := bal
-			if owed < 0 {
-				owed = -owed
-			}
 			if limit > 0 {
 				thresh30 := limit * 30 / 100
 				if owed > thresh30 {
@@ -581,8 +582,8 @@ func computeUtilization(cards []domain.Account, balances map[string]int64) ([]Ca
 		TotalLimitMinor:   totalLimit,
 		CardsMissingLimit: missing,
 	}
-	aggPct, ok := ledger.Utilization(totalBal, totalLimit)
-	if !ok {
+	aggPct, ok, err := carduse.Percent(totalBal, totalLimit)
+	if !ok || err != nil {
 		agg.UtilPct = -1
 		agg.Band = BandUtilNoData
 	} else {
@@ -614,7 +615,7 @@ func computeAge(cards []domain.Account, rows []domain.Transaction, now time.Time
 	}
 	totalMonths, count := 0, 0
 	for _, a := range cards {
-		note(a.ID, a.BalanceAsOf)
+		note(a.ID, a.KnownFrom())
 		note(a.ID, a.OriginationDate)
 		since, ok := oldest[a.ID]
 		if !ok {

@@ -43,19 +43,27 @@ func TestRecordAndPopContribution(t *testing.T) {
 	}
 }
 
+// The latest month keeps all its entries, and earlier ones are added up as soon as there are many.
 func TestRecordContributionCap(t *testing.T) {
 	var g Goal
-	for i := 0; i < MaxGoalContributions+10; i++ {
-		g = g.RecordContribution(contrib(int64(i), ""))
+	entry := func(month time.Month, amount int64) GoalContribution {
+		c := contrib(amount, "")
+		c.At = time.Date(2026, month, 3, 0, 0, 0, 0, time.UTC)
+		return c
 	}
-	if len(g.Contributions) != MaxGoalContributions {
-		t.Fatalf("len = %d, want cap %d", len(g.Contributions), MaxGoalContributions)
+	for i := range MaxGoalContributions {
+		g = g.RecordContribution(entry(5, int64(i)))
 	}
-	// The oldest 10 were dropped; the newest is the last recorded.
-	if got := g.Contributions[len(g.Contributions)-1].Amount.Amount; got != int64(MaxGoalContributions+9) {
-		t.Errorf("newest = %d, want %d", got, MaxGoalContributions+9)
+	for i := range MaxGoalContributions + 10 {
+		g = g.RecordContribution(entry(6, int64(1000+i)))
 	}
-	if got := g.Contributions[0].Amount.Amount; got != 10 {
-		t.Errorf("oldest kept = %d, want 10", got)
+	if len(g.Contributions) != MaxGoalContributions+10 || g.Contributions[0].Amount.Amount != 1000 {
+		t.Errorf("%d entries, the first is %v", len(g.Contributions), g.Contributions[0].Amount)
+	}
+	if len(g.ContributionHistory) != 1 || g.ContributionHistory[0].Count != MaxGoalContributions || g.ContributionHistory[0].Amount.Amount != 49*25 {
+		t.Errorf("May is %+v", g.ContributionHistory)
+	}
+	if g = g.RecordContribution(entry(7, 1)); len(g.Contributions) != MaxGoalContributions || len(g.ContributionHistory) != 2 {
+		t.Errorf("in July %d entries and %+v", len(g.Contributions), g.ContributionHistory)
 	}
 }

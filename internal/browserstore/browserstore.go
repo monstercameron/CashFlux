@@ -15,6 +15,8 @@
 package browserstore
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -23,6 +25,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/atrest"
+	"github.com/monstercameron/CashFlux/internal/idbwait"
 )
 
 const (
@@ -35,13 +38,15 @@ const (
 )
 
 var (
-	idbName = "cashflux-kv"
-	mu      sync.Mutex
-	cache   = map[string]string{}
-	pending = map[string]int{}
-	db      js.Value
-	ready   bool
-	durable bool
+	idbName   = "cashflux-kv"
+	mu        sync.Mutex
+	cache     = map[string]string{}
+	pending   = map[string]int{}
+	db        js.Value
+	dbClosed  bool
+	dbOnClose js.Func
+	ready     bool
+	durable   bool
 )
 
 var openWaitLimit = 30 * time.Second
@@ -69,63 +74,115 @@ func Init() {
 	// Start listening before the load, so a write another tab makes while this
 	// one is still opening IndexedDB is not missed.
 	StartCrossTab()
-	idb := js.Global().Get("indexedDB")
-	if !idb.Truthy() {
+	ctx, cancel := context.WithTimeout(context.Background(), openWaitLimit)
+	defer cancel()
+	opened, openErr := idbwait.Open(ctx, idbName, 1, idbStoreName)
+	switch {
+	case errors.Is(openErr, idbwait.ErrUnavailable), errors.Is(openErr, idbwait.ErrOpenFailed):
+		durable = false
+		mirrorLocalStorage()
+		return
+	case errors.Is(openErr, idbwait.ErrOpenThrown):
+		mu.Lock()
+		secureInitErr = openErr
+		mu.Unlock()
+		durable = false
+		mirrorLocalStorage()
+		slog.Error("protected storage refused by browser", "error", openErr)
+		return
+	case openErr != nil:
+		mu.Lock()
+		secureInitErr = fmt.Errorf("IndexedDB open/load did not finish within %s: %w", openWaitLimit, openErr)
+		mu.Unlock()
+		durable = false
+		slog.Error("protected storage boot paused; saved records were kept", "error", secureInitErr)
+		return
+	}
+	// Guard: if the expected object store is absent (or inspecting it throws), fall back
+	// to the localStorage mirror rather than transacting against a broken DB.
+	hasStore := false
+	func() {
+		defer func() { _ = recover() }()
+		hasStore = opened.Truthy() && opened.Get("objectStoreNames").Call("contains", idbStoreName).Bool()
+	}()
+	if !hasStore {
+		func() { defer func() { _ = recover() }(); opened.Call("close") }()
+		db = js.Value{}
 		durable = false
 		mirrorLocalStorage()
 		return
 	}
-	done := make(chan struct{})
-	var once sync.Once
-	finish := func() { once.Do(func() { close(done) }) }
+	mu.Lock()
+	attachDBLocked(opened)
+	durable = true
+	mu.Unlock()
+}
 
-	req := idb.Call("open", idbName, 1)
-	req.Set("onupgradeneeded", js.FuncOf(func(js.Value, []js.Value) any {
-		d := req.Get("result")
-		if !d.Get("objectStoreNames").Call("contains", idbStoreName).Bool() {
-			d.Call("createObjectStore", idbStoreName)
-		}
-		return nil
-	}))
-	req.Set("onerror", js.FuncOf(func(js.Value, []js.Value) any {
-		durable = false
-		mirrorLocalStorage()
-		finish()
-		return nil
-	}))
-	req.Set("onsuccess", js.FuncOf(func(js.Value, []js.Value) any {
-		// Any failure here (e.g. a missing object store from an older DB) must fall
-		// back to the localStorage mirror, never crash the app.
-		defer func() {
-			if r := recover(); r != nil {
-				db = js.Value{}
-				durable = false
-				mirrorLocalStorage()
-				finish()
-			}
-		}()
-		db = req.Get("result")
-		// Guard: if the expected object store is absent, don't transact (would throw).
-		if !db.Get("objectStoreNames").Call("contains", idbStoreName).Bool() {
-			db = js.Value{}
-			durable = false
-			mirrorLocalStorage()
-			finish()
-			return nil
-		}
-		durable = true
-		// Secure initialization reads only active values. getAll here would
-		// clone every recovery blob before hydration even starts.
-		finish()
-		return nil
-	}))
-	select {
-	case <-done:
-	case <-time.After(openWaitLimit):
-		secureInitErr = fmt.Errorf("IndexedDB open/load did not finish within %s", openWaitLimit)
-		durable = false
-		slog.Error("protected storage boot paused; saved records were kept", "error", secureInitErr)
+// attachDBLocked installs opened as the active IndexedDB handle and tracks browser-initiated
+// unexpected closes (such as clearing site data while the tab stays open). Caller holds mu.
+func attachDBLocked(opened js.Value) {
+	if dbOnClose.Truthy() {
+		dbOnClose.Release()
+		dbOnClose = js.Func{}
 	}
+	db = opened
+	dbClosed = false
+	if !opened.Truthy() {
+		return
+	}
+	onClose := js.FuncOf(func(js.Value, []js.Value) any {
+		mu.Lock()
+		if db.Equal(opened) {
+			dbClosed = true
+		}
+		mu.Unlock()
+		return nil
+	})
+	dbOnClose = onClose
+	func() {
+		defer func() { _ = recover() }()
+		opened.Set("onclose", onClose)
+	}()
+}
+
+// reopenDB opens a fresh IndexedDB handle after the browser unexpectedly closed the previous one
+// (for example when the person cleared site data while CashFlux stayed open).
+func reopenDB(ctx context.Context) (js.Value, error) {
+	mu.Lock()
+	canReopen := durable && secureInitErr == nil
+	old := db
+	mu.Unlock()
+	if !canReopen {
+		if secureInitErr != nil {
+			return js.Value{}, secureInitErr
+		}
+		return js.Value{}, errors.New("IndexedDB is unavailable; write was not persisted")
+	}
+	openCtx, cancel := context.WithTimeout(ctx, openWaitLimit)
+	defer cancel()
+	opened, openErr := idbwait.Open(openCtx, idbName, 1, idbStoreName)
+	if openErr != nil {
+		return js.Value{}, openErr
+	}
+	hasStore := false
+	func() {
+		defer func() { _ = recover() }()
+		hasStore = opened.Truthy() && opened.Get("objectStoreNames").Call("contains", idbStoreName).Bool()
+	}()
+	if !hasStore {
+		func() { defer func() { _ = recover() }(); opened.Call("close") }()
+		return js.Value{}, errors.New("IndexedDB object store is unavailable after reopen")
+	}
+	mu.Lock()
+	// Avoid clobbering a concurrent reopen that already replaced old.
+	if db.Equal(old) || dbClosed || !db.Truthy() {
+		attachDBLocked(opened)
+	} else {
+		func() { defer func() { _ = recover() }(); opened.Call("close") }()
+	}
+	cur := db
+	mu.Unlock()
+	return cur, nil
 }
 
 // Durable reports whether IndexedDB is available as the persistence backend.
@@ -139,6 +196,7 @@ func mirrorLocalStorage() {
 	if idbName != "cashflux-kv" {
 		return
 	}
+	defer func() { _ = recover() }()
 	ls := js.Global().Get("localStorage")
 	if !ls.Truthy() {
 		return
@@ -235,56 +293,8 @@ func RemoveDurable(key string, done func(error)) {
 	RemoveSecure(key, done)
 }
 
-func openReadwriteTransaction() (tx js.Value, err error) {
-	defer func() {
-		if recovered := recover(); recovered != nil {
-			err = jsPanicError("open IndexedDB transaction", recovered)
-		}
-	}()
-	options := js.Global().Get("Object").New()
-	options.Set("durability", "strict")
-	tx = db.Call("transaction", idbStoreName, "readwrite", options)
-	return tx, nil
-}
-
-func transactionFailure(tx js.Value, event string) error {
-	if tx.Truthy() {
-		errValue := tx.Get("error")
-		if errValue.Truthy() {
-			name := errValue.Get("name")
-			if name.Type() == js.TypeString && name.String() != "" {
-				return fmt.Errorf("IndexedDB transaction %s: %s", event, name.String())
-			}
-		}
-	}
-	return fmt.Errorf("IndexedDB transaction %s", event)
-}
-
 func jsPanicError(context string, recovered any) error {
-	name := jsExceptionName(recovered)
-	if name == "" {
-		return fmt.Errorf("%s: %v", context, recovered)
-	}
-	return fmt.Errorf("%s: %s", context, name)
-}
-
-func jsExceptionName(recovered any) string {
-	var value js.Value
-	switch v := recovered.(type) {
-	case js.Error:
-		value = v.Value
-	case js.Value:
-		value = v
-	default:
-		return ""
-	}
-	if value.Truthy() {
-		name := value.Get("name")
-		if name.Type() == js.TypeString {
-			return name.String()
-		}
-	}
-	return ""
+	return fmt.Errorf("%s: %s", context, idbwait.PanicReason(recovered))
 }
 
 // Remove deletes a key from the cache and IndexedDB.

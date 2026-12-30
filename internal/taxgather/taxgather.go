@@ -105,7 +105,7 @@ func gatherLedger(all budgeting.NettedLedger, cats []domain.Category, year int, 
 	s := Summary{Year: year}
 	totals := map[string]int64{}
 	for _, t := range all {
-		if !t.IsExpense() || !t.CountsInReports() || !dateutil.InRange(t.Date, start, end) {
+		if (!t.IsExpense() && !t.IsMoneyBack()) || !t.CountsInReports() || !dateutil.InRange(t.Date, start, end) {
 			continue
 		}
 		rows, err := reports.SpendingByCategoryChecked(budgeting.NettedLedger{t}, start, end, rates)
@@ -147,15 +147,19 @@ func gatherLedger(all budgeting.NettedLedger, cats []domain.Category, year int, 
 				}
 			}
 		}
-		if donation > 0 {
-			s.Charitable.Count++
+		if donation != 0 {
+			if donation > 0 {
+				s.Charitable.Count++
+			}
 			s.Charitable.Total, err = money.Add(s.Charitable.Total, donation)
 			if err != nil {
 				return Summary{}, fmt.Errorf("charitable total: %w", err)
 			}
 		}
-		if interest > 0 {
-			s.InterestPaid.Count++
+		if interest != 0 {
+			if interest > 0 {
+				s.InterestPaid.Count++
+			}
 			s.InterestPaid.Total, err = money.Add(s.InterestPaid.Total, interest)
 			if err != nil {
 				return Summary{}, fmt.Errorf("interest total: %w", err)

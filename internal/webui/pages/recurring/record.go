@@ -4,8 +4,6 @@ package recurring
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 	"net/url"
 	"time"
 
@@ -16,36 +14,18 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// subject shows one item, or the minimum payment of a debt, until somebody deletes it.
-func (p *page) subject(ctx context.Context, at panel) h.Node {
-	last := p.opened.Peek()
-	return h.Key(func(t *rx.Track) string {
-		// While another drawer loads, this one stays as it is.
-		if now, ok := p.opened.Get(t); ok && now.panel == at {
-			text, _ := json.Marshal(now.detail)
-			return fmt.Sprint(now.err != nil, p.now(t).CanEdit, string(text))
-		}
-		return ""
-	}, func(ctx context.Context, _ string) h.Node {
-		if now := p.opened.Peek(); now.panel == at {
-			last = now
-		}
-		switch d := last.detail; {
-		case last.err != nil:
-			return design.Gone(ctx, p.close)
-		case d.Minimum:
-			return p.minimum(ctx, d)
-		default:
-			return p.one(ctx, d)
-		}
-	})
+// subject shows one item, or the minimum payment of a debt.
+func (p *page) subject(ctx context.Context, d recurring.Detail) h.Node {
+	if d.Minimum {
+		return p.minimum(ctx, d)
+	}
+	return p.one(ctx, d)
 }
 
 // one is an item with what can be done with it.
@@ -54,14 +34,16 @@ func (p *page) one(ctx context.Context, d recurring.Detail) h.Node {
 	o := design.RecordOpts{
 		Answer: rx.Const(standing(ctx, s, d)),
 		Sections: []design.Section{
-			{Title: kit.Msg("web.recurring.item.ahead"), When: rx.Const(len(d.Ahead) > 0), Body: func(ctx context.Context) h.Node { return coming(ctx, s, d) }},
+			{Title: kit.Msg("web.recurring.item.ahead"), When: rx.Const(len(d.Coming()) > 0), Body: func(ctx context.Context) h.Node { return coming(ctx, s, d) }},
 			{Title: kit.Msg("web.recurring.item.past"), When: rx.Const(len(d.Past) > 0), Body: func(ctx context.Context) h.Node { return p.past(ctx, s, d) }},
 			{Title: kit.Msg("web.recurring.item.details"), Body: func(ctx context.Context) h.Node {
 				return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Inline: true, Items: details(ctx, s, d)})
 			}},
 		},
 		Attention: rx.Const(p.noticedOn(ctx, s, d)),
-		Actions:   []widgets.Action{{ID: "payments", Label: kit.Msg("web.recurring.do.transactions"), Href: transactionsOf(d)}},
+	}
+	if d.Payments > 0 {
+		o.Actions = append(o.Actions, widgets.Action{ID: "payments", Label: kit.Msg("web.recurring.do.transactions"), Href: transactionsOf(d)})
 	}
 	if s.CanEdit {
 		if d.Bill != nil && d.Bill.Way != "" && d.InUse() {
@@ -74,13 +56,9 @@ func (p *page) one(ctx context.Context, d recurring.Detail) h.Node {
 	return design.Record(ctx, o)
 }
 
-// transactionsOf is the list of everything that was paid to or by this name.
+// transactionsOf is the list of payments joined to this bill by link, booking or match.
 func transactionsOf(d recurring.Detail) string {
-	words := url.Values{design.SearchKey: {d.Name}, "months": {"all"}}
-	if d.AccountID != "" {
-		words.Set(accountKey, d.AccountID)
-	}
-	return "/transactions?" + words.Encode()
+	return "/transactions?" + url.Values{"bill": {d.ID}, "months": {"all"}}.Encode()
 }
 
 func (p *page) noticedOn(ctx context.Context, s sheet, d recurring.Detail) []design.Attention {
@@ -89,22 +67,45 @@ func (p *page) noticedOn(ctx context.Context, s sheet, d recurring.Detail) []des
 		out = append(out, design.Attention{ID: id, Tone: design.Watch, Text: text, Action: widgets.Action{ID: id + "-review", Label: kit.Msg("web.recurring.act.review"), Href: href}})
 	}
 	if d.Charging != nil {
-		add("charging", design.Say("web.recurring.need.charging", design.Word("name", d.Name), design.Word("amount", design.AmountText(d.Charging.Total.Amount)),
-			design.Word("day", onDay(ctx, d.Charging.CancelledOn, s.Today))), panel{openVerb, checkID}.href())
+		add("charging", chargingSentence(ctx, d.Name, d.Charging.Total, d.Charging.CancelledOn, s.Today), p.href(panel{openVerb, checkID}))
 	}
 	if d.Price != nil {
-		add("price", design.Say("web.recurring.item.dearer", design.Word("new", design.AmountText(d.Price.New)), design.Word("old", design.AmountText(d.Price.Old))), panel{priceVerb, d.ID}.href())
+		add("price", design.Say("web.recurring.item.dearer", design.Word("new", design.AmountText(d.Price.New)), design.Word("old", design.AmountText(d.Price.Old))), p.href(panel{priceVerb, d.ID}))
+	}
+	if d.PaidMore != nil && s.CanEdit {
+		out = append(out, p.paidMore(d, *d.PaidMore))
 	}
 	if d.Stopped != nil {
-		add("stopped", design.Say("web.recurring.item.stopped", design.Word("day", design.Day(ctx, d.Stopped.Last, s.Today))), panel{openVerb, checkID}.href())
+		add("stopped", design.Say("web.recurring.item.stopped", design.Word("day", design.Day(ctx, d.Stopped.Last, s.Today))), p.href(panel{openVerb, checkID}))
+	}
+	if d.CardOffer != nil {
+		add("card-offer", design.Say("web.recurring.item.cardOffer", design.Word("card", d.CardOffer.Card)), p.href(panel{openVerb, checkID}))
 	}
 	return out
+}
+
+// paidMore says that the last payment was more than expected, and makes it the expected amount.
+func (p *page) paidMore(d recurring.Detail, price money.Money) design.Attention {
+	use := func() {
+		p.do.Run(design.RunOpts{
+			Do: func(ctx context.Context) (kernel.Receipt, error) {
+				return p.area.AcceptPrice(ctx, recurring.PriceChange{ID: d.ID, Price: price})
+			},
+			Done: kit.Msg("web.recurring.price.used"),
+		})
+	}
+	return design.Attention{
+		ID: "last-paid-higher", Tone: design.Watch,
+		Text: design.Say("web.recurring.item.lastPaid", design.Word("new", design.AmountText(price)), design.Word("old", size(d.Amount))),
+		Action: widgets.Action{ID: "use-last-paid", Label: kit.Msg("web.recurring.pay.useFromNow", i18n.Str("amount", design.AmountText(price))),
+			OnClick: use},
+	}
 }
 
 func standing(ctx context.Context, s sheet, d recurring.Detail) []design.Sentence {
 	out := []design.Sentence{design.Say("web.recurring.item.says", design.Word("name", d.Name),
 		design.Figure("amount", size(d.Amount), design.Plain), design.Word("often", often(ctx, string(d.Cadence), true)))}
-	day := func(when time.Time) design.Part { return design.Word("day", onDay(ctx, when, s.Today)) }
+	day := func(when time.Time) design.Part { return design.Word("day", design.OnDay(ctx, when, s.Today)) }
 	switch {
 	case !d.CancelledOn.IsZero():
 		out = append(out, design.Say("web.recurring.item.cancelled", day(d.CancelledOn)))
@@ -113,8 +114,10 @@ func standing(ctx context.Context, s sheet, d recurring.Detail) []design.Sentenc
 		}
 	case d.Paused:
 		out = append(out, design.Say("web.recurring.item.paused"))
+	case d.Waits != "":
+		out = append(out, design.Say("web.recurring.item.waits."+string(d.Waits), design.Word("debt", d.Debt)))
 	case d.Bill == nil:
-	case d.Bill.State == recurring.Overdue:
+	case d.Bill.State == recurring.Overdue || d.Bill.Day.Before(s.Today):
 		out = append(out, design.Say("web.recurring.item.late", day(d.Bill.Day)))
 	case d.Kind == recurring.Income:
 		out = append(out, design.Say("web.recurring.item.comes", day(d.Bill.Day)))
@@ -131,13 +134,17 @@ func dayRow(ctx context.Context, s sheet, due recurring.Due) design.Row {
 	if !due.MovedFrom.IsZero() {
 		out.Facts = append(out.Facts, movedFact(ctx, s.Today, due))
 	}
+	if due.Missed > 0 {
+		out.Facts = append(out.Facts, design.Fact{Text: design.Plural(ctx, "web.recurring.fact.missed", due.Missed), Tone: design.Watch})
+	}
 	return out
 }
 
-// coming are the next due dates. The first one has its button at the top of the drawer.
+// coming are the next due dates, after the one that is late. The first one has its button at the top of the drawer.
 func coming(ctx context.Context, s sheet, d recurring.Detail) h.Node {
-	rows := make([]design.Row, len(d.Ahead))
-	for i, due := range d.Ahead {
+	open := d.Coming()
+	rows := make([]design.Row, len(open))
+	for i, due := range open {
 		rows[i] = dayRow(ctx, s, due)
 	}
 	return design.Rows(ctx, design.RowsOpts{Plain: true, Label: kit.Msg("web.recurring.item.ahead"), Rows: rx.Const(rows)})
@@ -158,7 +165,9 @@ func (p *page) past(ctx context.Context, s sheet, d recurring.Detail) h.Node {
 			row.Href = transaction(id)
 			if s.CanEdit && due.Matched {
 				row.Menu = []widgets.MenuEntry{{ID: "unmatch", Label: kit.Msg("web.recurring.do.unmatch"), OnSelect: func() {
-					p.run(ctx, "web.recurring.did.unmatched", d.Name, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Unmatch(ctx, id) })
+					p.run(ctx, "unmatch:"+id+":"+keyOf(due), "web.recurring.did.unmatched", d.Name, func(ctx context.Context) (kernel.Receipt, error) {
+						return p.area.Unmatch(ctx, recurring.Match{TransactionID: id, ItemID: due.ItemID, Due: due.Named()})
+					})
 				}}}
 			}
 		}
@@ -194,7 +203,9 @@ func details(ctx context.Context, s sheet, item recurring.Detail) []widgets.Desc
 	} else {
 		add("category", item.Category)
 	}
-	link("budget", item.Budget, "/budgets", item.BudgetID)
+	for _, budget := range item.Budgets {
+		link("budget", budget.Name, "/budgets", budget.ID)
+	}
 	link("debt", item.Debt, "/debt", item.DebtID)
 	add("company", item.Provider)
 	link("goal", item.Goal, "/goals", item.GoalID)
@@ -210,7 +221,7 @@ func details(ctx context.Context, s sheet, item recurring.Detail) []widgets.Desc
 		add("share", i18n.T(ctx, key, i18n.Int("percent", item.Percent)))
 	}
 	if !item.Since.IsZero() {
-		add("since", design.DayAlone(ctx, item.Since, s.Today))
+		add("since", design.DayStarts(ctx, item.Since, s.Today))
 	}
 	if item.Lowest != nil && !income {
 		add("lowest", design.AmountText(*item.Lowest))
@@ -245,14 +256,14 @@ func (p *page) itemMenu(ctx context.Context, item recurring.Detail) []widgets.Me
 		add("cancel", func() { p.cancel(ctx, item.Name) })
 	case item.Kind == recurring.Commitment:
 		add("subscription", func() {
-			p.run(ctx, "web.recurring.did.subscription", item.Name, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Confirm(ctx, item.Name) })
+			p.run(ctx, "confirm:"+item.Name, "web.recurring.did.subscription", item.Name, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Confirm(ctx, item.Name) })
 		})
 	}
 	if item.Kind != recurring.Income {
 		add("call", func() { p.rc.Navigate(todo(ctx, "web.recurring.todo.call", item.Name)) })
 	}
 	add("remove", func() {
-		p.run(ctx, "web.recurring.did.removed", item.Name, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Remove(ctx, item.ID) })
+		p.run(ctx, "remove:"+item.ID, "web.recurring.did.removed", item.Name, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Remove(ctx, item.ID) })
 		p.close()
 	})
 	return out
@@ -262,12 +273,12 @@ func (p *page) itemMenu(ctx context.Context, item recurring.Detail) []widgets.Me
 func (p *page) minimum(ctx context.Context, d recurring.Detail) h.Node {
 	s := p.data.Peek()
 	o := design.RecordOpts{
-		Sections: []design.Section{{Title: kit.Msg("web.recurring.item.ahead"), When: rx.Const(len(d.Ahead) > 0),
+		Sections: []design.Section{{Title: kit.Msg("web.recurring.item.ahead"), When: rx.Const(len(d.Coming()) > 0),
 			Body: func(ctx context.Context) h.Node { return coming(ctx, s, d) }}},
 		Actions: []widgets.Action{{ID: "account", Label: kit.Msg("web.recurring.item.openAccount"), Href: "/accounts?" + url.Values{design.OpenKey: {d.ID}}.Encode()}},
 	}
 	if due := d.Bill; due != nil {
-		o.Answer = rx.Const([]design.Sentence{design.Say("web.recurring.item.minimum", design.Figure("amount", size(due.Amount), design.Plain),
+		o.Answer = rx.Const([]design.Sentence{design.Say(design.Passed("web.recurring.item.minimum", due.Day, s.Today), design.Figure("amount", size(due.Amount), design.Plain),
 			design.Word("debt", due.Name), design.Word("day", design.Day(ctx, due.Day, s.Today)))})
 		if s.CanEdit {
 			main := p.payAction(ctx, *due)
@@ -276,15 +287,4 @@ func (p *page) minimum(ctx context.Context, d recurring.Detail) h.Node {
 		}
 	}
 	return design.Record(ctx, o)
-}
-
-// transferTo is the form that moves money to a debt, with an optional prefilled amount.
-func transferTo(debtID string, amount ...money.Money) string {
-	values := url.Values{design.OpenKey: {"transfer"}, "to": {debtID}}
-	if len(amount) > 0 {
-		if abs := amount[0].Abs(); abs.IsPositive() {
-			values.Set("amount", money.FormatMinor(abs.Amount, currency.Decimals(abs.Currency)))
-		}
-	}
-	return "/accounts?" + values.Encode()
 }

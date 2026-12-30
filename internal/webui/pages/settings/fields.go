@@ -27,21 +27,23 @@ func (p *page) fields(ctx context.Context) h.Node {
 		main:     &add, mainWhen: design.Field(data, func(f settings.Fields) bool { return f.CanEdit && len(f.Groups) > 0 }),
 	}
 	return h.Fragment(
-		top.draw(ctx, design.Load(ctx, design.LoadOpts[settings.Fields]{
-			Data: data, Lines: 4, Empty: func(f settings.Fields) bool { return f.CanEdit && len(f.Groups) == 0 },
-			EmptyView: &widgets.EmptyOpts{
-				Title: kit.Msg("web.settings.field.empty"), Text: kit.Msg("web.settings.field.empty.text"), HeadingLevel: 3,
-				Actions: []widgets.Action{add},
-			},
-			View: fieldList,
-		})),
-		p.drawer(ctx, data.Ready, func(id string) kit.Text {
+		p.belowTitle(func(ctx context.Context) h.Node {
+			return top.draw(ctx, design.Load(ctx, design.LoadOpts[settings.Fields]{
+				Data: data, Lines: 4, Empty: func(f settings.Fields) bool { return f.CanEdit && len(f.Groups) == 0 },
+				EmptyView: &widgets.EmptyOpts{
+					Title: kit.Msg("web.settings.field.empty"), Text: kit.Msg("web.settings.field.empty.text"), HeadingLevel: topicHeadingLevel(ctx),
+					Actions: []widgets.Action{add},
+				},
+				View: fieldList,
+			}))
+		}),
+		drawerOf(ctx, p, data, func(id string) kit.Text {
 			if id == design.OpenNew {
 				return kit.Msg("web.settings.field.add")
 			}
 			return kit.Msg("web.settings.field.edit")
-		}, func(ctx context.Context, id string, close func()) h.Node {
-			return p.fieldForm(ctx, data.Peek(), id, close)
+		}, nil, func(ctx context.Context, now settings.Fields, id string, close func()) h.Node {
+			return p.fieldForm(ctx, now, id, close)
 		}),
 	)
 }
@@ -70,11 +72,11 @@ func fieldList(ctx context.Context, now rx.Getter[settings.Fields]) h.Node {
 
 func (p *page) fieldForm(ctx context.Context, now settings.Fields, id string, close func()) h.Node {
 	if !now.CanEdit {
-		return design.Gone(ctx, close)
+		return viewOnlyDrawer(ctx, close)
 	}
 	o := design.EditorOpts[settings.FieldDraft]{
 		Initial: settings.FieldDraft{ID: kernel.NewID(), For: "transaction", Kind: settings.FieldText}, Close: close,
-		SaveLabel: kit.Msg("web.settings.field.save"), Saved: kit.Msg("web.settings.field.added"),
+		SaveLabel: kit.Msg("web.settings.field.add"), Saved: kit.Msg("web.settings.field.added"),
 		Fields: func(model *validate.TypedForm[settings.FieldDraft]) []widgets.FormField[settings.FieldDraft] {
 			return fieldFields(model, now, id == design.OpenNew)
 		},
@@ -90,7 +92,7 @@ func (p *page) fieldForm(ctx context.Context, now settings.Fields, id string, cl
 			if field.ID != id {
 				continue
 			}
-			o.Initial, o.Saved = field.FieldDraft, kit.Msg("web.settings.field.saved")
+			o.Initial, o.Stored, o.SaveLabel = field.FieldDraft, true, kit.Text{}
 			o.Save = func(ctx context.Context, draft settings.FieldDraft) (kernel.Receipt, error) {
 				return p.then(p.area.EditField(ctx, settings.FieldEdit{FieldDraft: draft, Stamp: field.Stamp}))
 			}
@@ -114,10 +116,10 @@ func fieldFields(model *validate.TypedForm[settings.FieldDraft], now settings.Fi
 	return []widgets.FormField[settings.FieldDraft]{
 		design.TextInput(model, widgets.Field{Name: "name", Label: kit.Msg("web.settings.field.name"), Required: true},
 			func(d settings.FieldDraft) string { return d.Name }, func(d *settings.FieldDraft, v string) { d.Name = v }),
-		alwaysChoiceInput(model, widgets.Field{Name: "for", Label: kit.Msg("web.settings.field.for"), Disabled: fixed},
+		design.ChosenInput(model, widgets.Field{Name: "for", Label: kit.Msg("web.settings.field.for"), Disabled: fixed},
 			func(d settings.FieldDraft) string { return d.For }, func(d *settings.FieldDraft, v string) { d.For = v },
 			options("web.settings.record.", now.Records...)),
-		alwaysChoiceInput(model, widgets.Field{Name: "kind", Label: kit.Msg("web.settings.field.kind"), Disabled: fixed},
+		design.ChosenInput(model, widgets.Field{Name: "kind", Label: kit.Msg("web.settings.field.kind"), Disabled: fixed},
 			func(d settings.FieldDraft) string { return string(d.Kind) }, func(d *settings.FieldDraft, v string) { d.Kind = settings.FieldKind(v) }, kinds),
 		design.TextInput(model, widgets.Field{
 			Name: "choices", Kind: widgets.FieldTextarea, Label: kit.Msg("web.settings.field.choices"), Help: kit.Msg("web.settings.field.choices.help"),

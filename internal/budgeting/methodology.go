@@ -81,21 +81,3 @@ type MethodImpact struct {
 
 // Total is how many budgets were considered.
 func (i MethodImpact) Total() int { return i.Following + i.Overriding }
-
-// MethodChangeImpact splits budgets into those that follow the household method
-// and those that override it. An unknown or empty per-budget value counts as
-// following, matching ParseMethodology's rule that anything unrecognised behaves
-// as the default rather than as a private setting.
-func MethodChangeImpact(budgets []domain.Budget) MethodImpact {
-	out := MethodImpact{Overrides: map[Methodology]int{}}
-	for _, b := range budgets {
-		m := Methodology(b.Methodology)
-		if m == "" || !m.Valid() {
-			out.Following++
-			continue
-		}
-		out.Overriding++
-		out.Overrides[m]++
-	}
-	return out
-}

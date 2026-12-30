@@ -21,10 +21,14 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// pricing is one time of going through the prices, with the broker at hand. Which lines there are and
-// their order are fixed when the drawer opens, so that nothing moves under the thumb.
+// pricing is one time of going through the prices, with the broker at hand. A line keeps its place while
+// others get saved, so that nothing moves under the thumb.
 type pricing struct {
-	page        *page
+	page *page
+	// ctx outlives a drawing, and all are the lines by the id of their security, with what is typed in them.
+	ctx context.Context
+	all map[string]*priceLine
+
 	day         *rx.Signal[string] // that of all prices typed here
 	dayRaw      *rx.Signal[string] // preserves in-progress or out-of-range typed input
 	dayErr      *rx.Signal[kit.Text]
@@ -35,36 +39,62 @@ type pricing struct {
 }
 
 // prices asks for the prices of everything held, or for that of one holding.
-func (p *page) prices(ctx context.Context, all investments.Prices, holdingID string) h.Node {
-	initial := all.Today.Format(time.DateOnly)
-	r := &pricing{page: p, day: rx.New(initial), dayRaw: rx.New(initial), dayErr: rx.NewEqual(kit.Text{}, nil), do: design.NewCommand(ctx)}
+func (p *page) prices(ctx context.Context, holdingID string) h.Node {
+	open := p.follow(ctx)
+	now := func(t *rx.Track) investments.Prices { return *open(t).prices }
+	initial := now(rx.Untracked()).Today.Format(time.DateOnly)
+	r := &pricing{page: p, ctx: ctx, all: map[string]*priceLine{}, day: rx.New(initial), dayRaw: rx.New(initial), dayErr: rx.NewEqual(kit.Text{}, nil), do: design.NewCommand(ctx)}
 	rx.WatchSync(ctx, func(t *rx.Track) {
-		raw := strings.TrimSpace(r.dayRaw.Get(t))
+		raw, today := strings.TrimSpace(r.dayRaw.Get(t)), now(t).Today
 		r.day.Get(t)
-		if day, err := time.Parse(time.DateOnly, raw); err == nil && !all.Today.IsZero() && day.After(all.Today) {
+		if day, err := time.Parse(time.DateOnly, raw); err == nil && !today.IsZero() && day.After(today) {
 			r.dayErr.Set(kit.Msg("web.investments.prices.day.future"))
 			return
 		}
 		r.dayErr.Set(kit.Text{})
 	})
+	return design.Anew(ctx, now, sameQuotes, func(ctx context.Context, all investments.Prices) h.Node {
+		r.arrange(all, holdingID)
+		return r.draw(ctx, all.Today)
+	})
+}
+
+// sameQuotes reports that the same securities are held. Everything else on a line keeps up by itself.
+func sameQuotes(a, b investments.Prices) bool {
+	return a.Today.Equal(b.Today) && slices.EqualFunc(a.Rows, b.Rows, func(a, b investments.Quote) bool {
+		return a.SecurityID == b.SecurityID && a.Name == b.Name && a.Ticker == b.Ticker && a.Currency == b.Currency && slices.Equal(a.HoldingIDs, b.HoldingIDs)
+	})
+}
+
+// arrange puts the lines in their order. One that waited when it was first there stays among the old ones.
+func (r *pricing) arrange(all investments.Prices, holdingID string) {
+	r.old, r.lately = nil, nil
 	for _, quote := range all.Rows {
 		if holdingID != "" && !slices.Contains(quote.HoldingIDs, holdingID) {
 			continue
 		}
-		line := newPriceLine(ctx, r, quote)
-		if quote.Old || quote.Price == nil || holdingID != "" {
+		line := r.all[quote.SecurityID]
+		if line == nil || line.currency != quote.Currency { // what is typed means nothing in another currency
+			line = newPriceLine(r.ctx, r, quote)
+			line.old = quote.Old || quote.Price == nil || holdingID != ""
+			r.all[line.id] = line
+		}
+		if line.old {
 			r.old = append(r.old, line)
 		} else {
 			r.lately = append(r.lately, line)
 		}
 	}
+}
+
+func (r *pricing) draw(ctx context.Context, today time.Time) h.Node {
 	if len(r.old)+len(r.lately) == 0 {
-		return design.Gone(ctx, p.close)
+		return design.Gone(ctx, r.page.close)
 	}
 	items := []func(context.Context) h.Node{func(ctx context.Context) h.Node {
 		return kit.DateField(ctx, kit.DateFieldOpts{
 			Common: kit.Common{ID: "prices-day", Attrs: []h.Item{h.Ref(&r.dayRef)}},
-			Label:  kit.Msg("web.investments.prices.day"), Value: r.day, RawValue: r.dayRaw, Max: initial, Required: true,
+			Label:  kit.Msg("web.investments.prices.day"), Value: r.day, RawValue: r.dayRaw, Max: today.Format(time.DateOnly), Required: true,
 			Invalid: func(t *rx.Track) bool { return !r.dayErr.Get(t).Zero() },
 			Error:   kit.Fn(func(t *rx.Track) string { return r.dayErr.Get(t).Getter(ctx)(t) }),
 		})
@@ -82,7 +112,7 @@ func (p *page) prices(ctx context.Context, all investments.Prices, holdingID str
 func (r *pricing) newer(ctx context.Context) h.Node {
 	return kit.Disclosure(ctx, kit.DisclosureOpts{
 		Common: kit.Common{ID: "newer"}, Quiet: true, Open: len(r.old) == 0,
-		Summary: kit.Lit(plural(ctx, "web.investments.prices.new", len(r.lately))),
+		Summary: kit.Lit(design.Plural(ctx, "web.investments.prices.new", len(r.lately))),
 		Body: func(ctx context.Context) h.Node {
 			items := make([]func(context.Context) h.Node, len(r.lately))
 			for i, line := range r.lately {
@@ -111,8 +141,10 @@ func (r *pricing) behind(ctx context.Context) h.Node {
 	}, func(ctx context.Context, _ string) h.Node {
 		var alerts []func(context.Context) h.Node
 		for _, item := range attention(ctx, investments.Page{CanEdit: true, Behind: r.current(rx.Untracked()).Behind}) {
+			action := item.Action
+			action.Variant = kit.Secondary // the page has its main button, and there may be several of these
 			alerts = append(alerts, func(ctx context.Context) h.Node {
-				return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneWarning, Text: kit.Lit(item.Text.String(ctx)), Actions: []widgets.Action{item.Action}})
+				return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneWarning, Text: kit.Lit(item.Text.String(ctx)), Actions: []widgets.Action{action}})
 			})
 		}
 		return widgets.Stack(ctx, widgets.StackOpts{Items: alerts, Gap: widgets.GapSM})
@@ -183,7 +215,7 @@ func (r *pricing) confirm(ctx context.Context, do *design.Command, lines []*pric
 		Do: func(ctx context.Context) (kernel.Receipt, error) {
 			return r.page.area.ConfirmPrices(ctx, day, ids...)
 		},
-		Done: kit.Lit(plural(ctx, "web.investments.prices.confirmed", len(ids))),
+		Done: kit.Lit(design.Plural(ctx, "web.investments.prices.confirmed", len(ids))),
 		Then: func(kernel.Receipt) {
 			for _, line := range lines {
 				line.saved.Set(true)
@@ -216,6 +248,9 @@ type priceLine struct {
 	round *pricing
 	id    string
 	field *priceField
+	// old says that the price waited when the line was first there. currency is that of what is typed.
+	old      bool
+	currency string
 	// seen is the price on the screen when the person began to type. The kernel refuses to replace
 	// another one.
 	seen  *rx.Signal[*investments.Price]
@@ -225,7 +260,7 @@ type priceLine struct {
 
 func newPriceLine(ctx context.Context, r *pricing, quote investments.Quote) *priceLine {
 	return &priceLine{
-		round: r, id: quote.SecurityID, field: newPriceField(ctx), seen: rx.NewEqual(quote.Price, samePrice), saved: rx.New(false), do: design.NewCommand(ctx),
+		round: r, id: quote.SecurityID, currency: quote.Currency, field: newPriceField(ctx), seen: rx.NewEqual(quote.Price, samePrice), saved: rx.New(false), do: design.NewCommand(ctx),
 	}
 }
 

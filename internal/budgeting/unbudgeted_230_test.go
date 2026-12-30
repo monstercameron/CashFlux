@@ -11,7 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-func TestUnbudgetedCutoffEndExcludesFuturePurchasesInCurrentMonth230(t *testing.T) {
+func TestCountedUntilExcludesFuturePurchasesInCurrentMonth230(t *testing.T) {
 	decStart := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	decEnd := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
 	dec5 := time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
@@ -24,7 +24,7 @@ func TestUnbudgetedCutoffEndExcludesFuturePurchasesInCurrentMonth230(t *testing.
 	rates := currency.Rates{Base: "USD"}
 
 	// On Dec 5, the Dec 6 $420 purchase must NOT be counted as spent unbudgeted.
-	u5, err := ComputeUnbudgeted(nil, nil, txns, decStart, UnbudgetedCutoffEnd(decStart, decEnd, dec5), rates)
+	u5, err := ComputeUnbudgeted(nil, nil, txns, decStart, CountedUntil(decStart, decEnd, dec5), rates)
 	if err != nil {
 		t.Fatalf("ComputeUnbudgeted(dec5): %v", err)
 	}
@@ -33,7 +33,7 @@ func TestUnbudgetedCutoffEndExcludesFuturePurchasesInCurrentMonth230(t *testing.
 	}
 
 	// On Dec 6, the Dec 6 $420 purchase IS included.
-	u6, err := ComputeUnbudgeted(nil, nil, txns, decStart, UnbudgetedCutoffEnd(decStart, decEnd, dec6), rates)
+	u6, err := ComputeUnbudgeted(nil, nil, txns, decStart, CountedUntil(decStart, decEnd, dec6), rates)
 	if err != nil {
 		t.Fatalf("ComputeUnbudgeted(dec6): %v", err)
 	}
@@ -43,7 +43,7 @@ func TestUnbudgetedCutoffEndExcludesFuturePurchasesInCurrentMonth230(t *testing.
 
 	// Past month returns full end unchanged.
 	novStart := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
-	if got := UnbudgetedCutoffEnd(novStart, decStart, dec5); !got.Equal(decStart) {
+	if got := CountedUntil(novStart, decStart, dec5); !got.Equal(decStart) {
 		t.Fatalf("past month cutoff = %v, want %v", got, decStart)
 	}
 }

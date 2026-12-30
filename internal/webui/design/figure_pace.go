@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/web/graphics"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
 
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -149,10 +150,11 @@ var (
 				css.Media("(hover: hover)", css.Hover(css.Decls("background: var(--fw-surface-alt); box-shadow: 0 0 0 var(--fw-space-2xs) var(--fw-surface-alt)")))),
 			css.Container(wideBars, css.Decls(ofAllBars+"; align-items: center; padding-block: var(--fw-space-xs)"),
 				css.AttrSel(`[data-whole="true"]`, css.Decls("padding-block: 0 var(--fw-space-xs)"))),
+			css.Container(narrowList, css.Decls("grid-template-columns: minmax(0, 1fr)")),
 			css.Container(slimList, css.Decls("grid-template-columns: minmax(0, 1fr)")), ds.FocusRing)
 	}}
 	paceName = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: grid; gap: var(--fw-space-3xs, 0.125rem); min-width: 0; overflow-wrap: anywhere"))
+		return css.Style(css.Decls("display: grid; gap: var(--fw-space-3xs, 0.125rem); min-width: 0; word-break: normal; overflow-wrap: break-word"))
 	}}
 	// A name of two lines stays beside its glyph.
 	paceNamed = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("display: flex; align-items: start")) }}
@@ -169,6 +171,7 @@ var (
 	paceSays = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(append(toneRules(), css.Decls("font-variant-numeric: tabular-nums lining-nums; text-align: end; white-space: nowrap; color: var(--fw-fg-soft)"),
 			css.AttrSel(`[data-tone="bad"]`, css.Decls("font-weight: var(--fw-weight-semibold)")), css.Container(wideBars, css.Decls("order: 3")),
+			css.Container(narrowList, css.Decls("text-align: start; white-space: normal")),
 			css.Container(slimList, css.Decls("text-align: start; white-space: normal")))...)
 	}}
 	// The rows touch each other, so that the marks of today make one line down the picture.
@@ -240,9 +243,9 @@ func commonDay(bars []PaceBar) int {
 // today names the marks.
 func (p *pace) today(ctx context.Context) h.Node {
 	same := func(t *rx.Track) int { return commonDay(p.bars(t)) }
-	return h.If(func(t *rx.Track) bool { return same(t) > 0 }, func(context.Context) h.Node {
+	return h.If(func(t *rx.Track) bool { return same(t) > 0 }, func(ctx context.Context) h.Node {
 		return h.Div(paceHead.Sheet(), h.Aria("hidden", "true"), h.Div(paceHeadLane.Sheet(),
-			h.Span(paceTodayText.Sheet(), css.BindProp("--today", func(t *rx.Track) string { return percent(float64(same(t)) / 100 / p.full(t)) }), h.T(i18n.T(ctx, "web.picture.today")))))
+			h.Span(paceTodayText.Sheet(), css.BindProp("--today", func(t *rx.Track) string { return percent(float64(same(t)) / 100 / p.full(t)) }), kit.Msg("web.picture.today").Node(ctx))))
 	})
 }
 
@@ -278,7 +281,7 @@ func (p *pace) bar(ctx context.Context, s *stage, item rx.Read[PaceBar]) h.Node 
 	sign := signBefore(ctx, func(t *rx.Track) string { return item.Get(t).Sign })
 	notes := h.ForSlice(func(t *rx.Track) []string { return noteLines(item.Get(t).Note) }, func(line string) string { return line }, func(a, b string) bool { return a == b },
 		func(_ context.Context, line rx.Read[string], _ rx.Read[int]) h.Node {
-			return h.Span(paceNote.Sheet(), h.Text(line.Get))
+			return h.Span(paceNote.Sheet(), h.Span(ds.SrOnly, h.T(", ")), h.Text(line.Get))
 		})
 	items := []h.Item{paceRow.Sheet(),
 		h.Span(paceName.Sheet(), h.Span(paceNamed.Sheet(), sign, title), h.T(" "),
@@ -294,7 +297,7 @@ func (p *pace) bar(ctx context.Context, s *stage, item rx.Read[PaceBar]) h.Node 
 		return h.Div(items...)
 	}
 	id := item.Peek().ID
-	return h.Button(append(items, h.Type("button"), h.OnClick(func(h.Event) { s.choose(id) }))...)
+	return h.Button(append(items, h.Type("button"), keepOnPaper(), h.OnClick(func(h.Event) { s.choose(id) }))...)
 }
 
 // pour is money that has just gone from one limit to another.

@@ -60,6 +60,11 @@ type Options struct {
 	Observers []kernel.Observer
 	Sync      settings.Sync
 	Lock      settings.Lock
+	// Called is the name of this device on the server, or empty when it is not known. Nil means the same.
+	Called func() string
+	// Files keeps the contents of files outside the records. Backups and exports take them from here. Nil
+	// means that nothing is kept outside.
+	Files kernel.Files
 	// AI reaches the AI service.
 	AI AIService
 	// Outside asks for messages outside CashFlux. Nil means that the device cannot show any.
@@ -70,8 +75,6 @@ type Options struct {
 	// Update looks for a newer version, and Version is the one in use.
 	Update  func(ctx context.Context) (string, error)
 	Version string
-	// Texts are the app's texts for somebody who translates them.
-	Texts func() ([]byte, error)
 	// Leave deletes what the app keeps outside the Drawer, such as files, and returns the address where
 	// it goes on. Nil leads to the start.
 	Leave func(ctx context.Context) (string, error)
@@ -109,6 +112,8 @@ type Device struct {
 	guard settings.Guard
 	// turned says that the running command has put another household in place of the open one.
 	turned bool
+	// began is the place among the changes at which the running command began to read.
+	began uint64
 }
 
 var _ settings.Host = (*Device)(nil)
@@ -264,11 +269,15 @@ func (d *Device) books() (workspace.Registry, error) {
 	return out, nil
 }
 
+// doTries is how often a command begins again because somebody changed the household that it was about to
+// put another one in place of.
+const doTries = 5
+
 // do runs a command alone and then tells the observers.
 func (d *Device) do(ctx context.Context, name string, command func() error) error {
 	d.mu.Lock()
 	d.turned = false
-	err := command()
+	err := d.attempt(command)
 	whole := d.turned
 	d.mu.Unlock()
 	if err != nil {
@@ -276,6 +285,21 @@ func (d *Device) do(ctx context.Context, name string, command func() error) erro
 	}
 	d.tell(ctx, kernel.Receipt{Command: "device." + name, At: d.app.ClockNow(), Whole: whole})
 	return nil
+}
+
+// attempt runs a command. It begins again when enter finds that the household has changed since, so that
+// what was entered meanwhile is in the copy or the workspace that the command keeps.
+func (d *Device) attempt(command func() error) error {
+	for range doTries {
+		var err error
+		if d.began, err = d.app.Store().ChangeCursor(); err != nil {
+			return fmt.Errorf("read the household: %w", err)
+		}
+		if err = command(); !errors.Is(err, store.ErrStaleCommit) {
+			return err
+		}
+	}
+	return kernel.ErrConflict
 }
 
 // ask runs a query alone.

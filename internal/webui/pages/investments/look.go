@@ -74,12 +74,6 @@ func (p *page) is(key, value string) rx.Getter[bool] {
 	return func(t *rx.Track) bool { return p.rc.Query(t, key) == value }
 }
 
-// put changes what the page shows. The new address takes the place of the one before, so that Back
-// leaves the page instead of walking through every change.
-func (p *page) put(key, value string) {
-	p.rc.SetQuery(key, value, router.WithReplace(), router.WithScroll(false))
-}
-
 // scope chooses whose investments, or which, the page is about. It is one list, because a person
 // looks at one of these at a time.
 func (p *page) scope(ctx context.Context) h.Node {
@@ -144,11 +138,11 @@ func (p *page) choose(word string) {
 	key, id, _ := strings.Cut(word, ":")
 	for _, other := range []string{accountKey, groupKey, design.MemberKey} {
 		if other != key && p.rc.Query(rx.Untracked(), other) != "" {
-			p.put(other, "")
+			design.SetWord(p.rc, other, "")
 		}
 	}
 	if key != "" {
-		p.put(key, id)
+		design.SetWord(p.rc, key, id)
 	}
 }
 
@@ -162,7 +156,7 @@ func (p *page) months(ctx context.Context) h.Node {
 		word := monthsWord(months)
 		options = append(options, kit.Option{Value: word, Label: kit.Msg("web.investments.months." + word)})
 	}
-	choose := func(word string) { p.put(monthsKey, word) }
+	choose := func(word string) { design.SetWord(p.rc, monthsKey, word) }
 	return h.IfElse(p.phone, func(ctx context.Context) h.Node {
 		return kit.Select(ctx, kit.SelectOpts{
 			Common: kit.Common{ID: "months", Size: kit.SizeSm, AriaLabel: kit.Msg("web.investments.months")}, Value: chosen, Options: options, OnChange: choose,
@@ -197,7 +191,7 @@ func (p *page) segmented(ctx context.Context, key, label string, ways ...way) h.
 	}
 	return design.Segmented(ctx, kit.SegmentedOpts{
 		Common: kit.Common{ID: key, Size: kit.SizeSm}, Label: kit.Msg(label), Value: chosen, Options: options,
-		OnChange: func(word string) { p.put(key, word) },
+		OnChange: func(word string) { design.SetWord(p.rc, key, word) },
 	})
 }
 

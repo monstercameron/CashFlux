@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -360,4 +361,42 @@ func users(search string, limit, offset int) string {
 		q.Set("q", search)
 	}
 	return "/v1/admin/users?" + q.Encode()
+}
+
+// silent is a server that takes a question and says nothing until nobody waits any more.
+type silent struct {
+	*server
+	to string
+}
+
+func (s silent) Get(ctx context.Context, on admin.Connection, path string) (int, []byte, error) {
+	if path != s.to {
+		return s.server.Get(ctx, on, path)
+	}
+	<-ctx.Done()
+	return 0, nil, ctx.Err()
+}
+
+// The page stood on its gray lines for as long as such a server liked.
+func TestAServerThatNeverAnswers(t *testing.T) {
+	f := kerneltest.New(t)
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		_, err := admin.New(f.Kernel, silent{newServer(), overview}).Overview(t.Context())
+		if got := problemOf(t, err).Code; got != admin.ProblemUnreachable {
+			t.Errorf("it says %q", got)
+		}
+		if waited := time.Since(start); waited != 15*time.Second {
+			t.Errorf("it waited %v", waited)
+		}
+		// The rest counts when only the question about waiting devices has no answer.
+		if out := look(t, admin.New(f.Kernel, silent{newServer(), waiting})); out.Users != 7 || out.Waiting != nil {
+			t.Errorf("overview = %+v", out)
+		}
+		left, leave := context.WithCancel(t.Context())
+		leave()
+		if _, err := admin.New(f.Kernel, silent{newServer(), overview}).Overview(left); !errors.Is(err, context.Canceled) {
+			t.Errorf("whoever left gets %v", err)
+		}
+	})
 }

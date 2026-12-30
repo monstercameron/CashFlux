@@ -33,12 +33,20 @@ func TestSpanishRangeAndDaysArticles(t *testing.T) {
 	to := time.Date(2026, time.November, 30, 0, 0, 0, 0, time.UTC)
 
 	gotSpent := said(ctx, assistant.Fact{Kind: assistant.SaySpent, Name: "Comida", Amount: money.New(10000, "USD"), Day: from, Until: to}, today)
-	if !strings.Contains(gotSpent, "desde el 1 nov hasta el 30 nov") {
-		t.Errorf("SaySpent = %q, want 'desde el 1 nov hasta el 30 nov'", gotSpent)
+	if !strings.Contains(gotSpent, "desde el\u00a01\u00a0nov hasta el\u00a030\u00a0nov") {
+		t.Errorf("SaySpent = %q, want 'desde el\\u00a01\\u00a0nov hasta el\\u00a030\\u00a0nov'", gotSpent)
 	}
 	gotToday := said(ctx, assistant.Fact{Kind: assistant.SayOutOf, Amount: money.New(20000, "USD"), Day: from, Until: today}, today)
-	if !strings.Contains(gotToday, "desde el 1 nov hasta hoy") || strings.Contains(gotToday, "al hoy") {
-		t.Errorf("SayOutOf(today) = %q, want 'desde el 1 nov hasta hoy'", gotToday)
+	if !strings.Contains(gotToday, "desde el\u00a01\u00a0nov hasta hoy") || strings.Contains(gotToday, "al hoy") {
+		t.Errorf("SayOutOf(today) = %q, want 'desde el\\u00a01\\u00a0nov hasta hoy'", gotToday)
+	}
+	moved := assistant.Fact{Kind: assistant.ChangeTransfer, Name: "A", Other: "Viajes", Amount: money.New(5000, "USD"), Than: money.New(4000, "EUR"), Day: today}
+	if got := said(ctx, moved, today); !strings.Contains(got, "Moverlo a Viajes") || !strings.Contains(got, "40") || !strings.Contains(got, "Allí llegan") {
+		t.Errorf("a transfer into euros: %q", got)
+	}
+	moved.Than = money.Money{}
+	if got := said(ctx, moved, today); strings.Contains(got, "llegan") {
+		t.Errorf("a transfer in one currency: %q", got)
 	}
 	gotWhy := i18n.T(ctx, "web.assistant.days",
 		i18n.Str("from", design.DayAlone(ctx, from, today)),

@@ -86,6 +86,7 @@ const ProblemRoundUpGoal
 const ProblemRoundUpTwice
 const ProblemSame
 const ProblemTarget
+const ProblemTooLarge
 const ProblemTooMuch
 const ProblemUsed
 const ProposalFree
@@ -107,6 +108,8 @@ const ReadsShort
 const ReadsStreak
 const ReadsToGo
 const ReadsUntil
+const RuleOnePayer
+const RuleRoundUpOnce
 const Same
 const Shared
 const Sooner
@@ -115,6 +118,7 @@ const TrackGroup
 const Unknown
 const Weekly
 const Yearly
+func Forget(tx *kernel.Tx, goalID string) error
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func NewOld(k *kernel.Kernel) OldAPI
@@ -336,6 +340,9 @@ Bill*Choice
 Left, Over*money.Money
 // Free is what is left of a month for a goal that is behind: of the month Reading is about.
 Free*money.Money
+// Extra is what a debt goal asks for each month on top of what bills already pay toward the debt,
+// or nil when there are no bills or no extra amount.
+Extra*money.Money
 // PausedUntil is zero when it is not paused, FinishedOn when it is not finished or not known.
 PausedUntil, FinishedOntime.Time
 // Concern is its own ConcernLate or ConcernBehind, or nil.
@@ -416,15 +423,18 @@ Free, Balancemoney.Money
 // there for one while nobody has said so, in the four cases about this month. Nothing is set aside for
 // them.
 Debtskernel.Total
-// Spendable is what Home says can be spent, in the four cases about this month: Free less what all
-// goals of the household still ask for, whoever they belong to, and never below zero. A page that names
+// Spendable is what Home says can be spent for the same member, in the four cases about this month: Free
+// less what all goals of the view still ask for, and never below zero. A page that names
 // Free says that the goals are not taken off yet, or people take the two for one figure.
 Spendablemoney.Money
-// Member is the name of the member of the view; empty for everyone and for Household.
+// Member is the name of the member of the view; empty for everyone, for Household and in a view of one
+// account, where the goals of everybody count.
 Memberstring
 // Account is the name of the account of the view.
 Accountstring
 Done, Countint
+// Behind is how many money goals in the view are late or behind.
+Behindint
 }
 type Ordered struct {
 GoalID, Goalstring
@@ -442,8 +452,9 @@ Wastime.Time
 type Outcome struct {
 KindOutcomeKind
 // Monthly is the part a month of a draft with a target and a day, or nil. Flat is what it would be
-// without the growth of the draft, or nil when that names none.
-Monthly, Flat*money.Money
+// without the growth of the draft, or nil when that names none. Total is the combined monthly
+// payment tried when OutcomeAsk.Extra was set.
+Monthly, Flat, Total*money.Money
 // GrowthRisky means that a draft names growth and has a day less than three years from today. What
 // grows can also lose, and over so short a time it may not come back. The draft is as good as any.
 GrowthRiskybool
@@ -463,8 +474,14 @@ type OutcomeAsk struct {
 // Draft is a form as it stands, also for a goal that is there already.
 Draft*Draft
 // GoalID is an active goal, tried with an amount a month, in its currency, or with a pause.
+// Extra is an amount a month on top of what bills already pay toward a debt goal; when set,
+// Outcome adds the goal's monthly bills to Extra and returns the combined amount in Outcome.Total.
 GoalIDstring
 Monthly*money.Money
+Extra*money.Money
+// ToSave refuses the Monthly that SetPlan refuses, which is nothing a month. Without it nothing is an answer
+// like any other: the goal is never reached.
+ToSavebool
 // PausedUntil is the first day it asks for money again.
 PausedUntiltime.Time
 }
@@ -480,7 +497,7 @@ CanSetAsidebool
 HasFinishedbool
 // CanOrder reports two active goals or more, in any view.
 CanOrderbool
-// Members are those who own a goal, by name. A shared goal adds nobody.
+// Members are the members of the household, by name, also those without a goal of their own.
 Members[]Choice
 // Opening is nil when the view has no goal that is not finished.
 Opening*Opening
@@ -530,7 +547,7 @@ Amountmoney.Money
 }
 type Proposal struct {
 CaseProposalCase
-// Free is what is free in the whole household, Lacking what the goals need beyond it, and Total
+// Free is what is free for the members asked for, as on Home, Lacking what the goals need beyond it, and Total
 // what the plan sets aside, round-ups included.
 Free, Lacking, Totalkernel.Total
 // Debts is the part of what the goals need that goes to a debt, as in Opening.Debts. Lacking counts it
@@ -645,9 +662,11 @@ Flat*money.Money
 // Order and Trial mean the same by it.
 Finishtime.Time
 // Stops are the monthly amounts Trial offers, in order, and Now is the index of today's part.
-// Nil when nothing can be tried.
+// NowOutcome is the outcome of today's part (matching Trial.Stops[Trial.Now].Outcome) so the
+// page can show the settled trial wording before Trial loads. Stops is nil when nothing can be tried.
 Stops[]money.Money
 Nowint
+NowOutcomeOutcome
 // Percent is how much of the target is reached, rounded down, from 0 to 100.
 Percentint
 // Expected is where a goal about money with a day should be today to get there in equal steps
@@ -728,8 +747,8 @@ Stops[]Stop
 Nowint
 }
 type View struct {
-// MemberID keeps the goals of one member, without the shared ones, or with Household only the
-// shared ones. What is free always counts the goals of everybody.
+// MemberID keeps what is in the view of one member, as on Home: their goals and the shared ones, and
+// their money and that of the household. With Household it keeps only the shared goals, and all money.
 MemberIDstring
 // AccountID keeps the goals that have money set aside in an account.
 AccountIDstring

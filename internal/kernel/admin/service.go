@@ -17,6 +17,9 @@ const keepFor = 30 * time.Second
 // askAgain is how long to wait after a try before it is worth asking who may look once more.
 const askAgain = 5 * time.Minute
 
+// patience is how long the server may take for one answer. After that it does not answer.
+const patience = 15 * time.Second
+
 // Server reaches the server the app is connected to.
 type Server interface {
 	// Connection says where the server is and who is signed in to it now.
@@ -146,7 +149,9 @@ func (s *service) ask(ctx context.Context, on Connection, path string) (said ans
 	if fresh {
 		return old, true, nil
 	}
-	status, body, err := s.server.Get(ctx, on, path)
+	waits, stop := context.WithTimeout(ctx, patience)
+	defer stop()
+	status, body, err := s.server.Get(waits, on, path)
 	if ctx.Err() != nil {
 		return answer{}, true, ctx.Err()
 	}

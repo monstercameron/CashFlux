@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
 )
 
 var stageRoom = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("height: var(--stage-h)")) }}
@@ -33,7 +34,7 @@ type StageOptions struct {
 // opening a long page or board does not form one uninterrupted main-thread block. Callers pass a
 // positive heightPx to Wrap to keep a fixed-height placeholder while waiting (preventing layout
 // jumps and preserving scrollHeight), or 0 where no height can be reserved (Stacked/Beside).
-// Disabled on native builds (!js || !wasm) unless explicitly enabled in StageOptions.
+// Disabled on native builds (!js || !wasm) unless explicitly enabled in StageOptions or by Runtime.InSteps.
 type Stage struct {
 	ctx     context.Context
 	enabled bool
@@ -45,14 +46,14 @@ type Stage struct {
 
 	mu      sync.Mutex
 	maxSeen int
-	timer   *time.Timer
+	pacer   pacer
 }
 
 // NewStage creates a Stage bound to ctx. Any scheduled yield is cancelled when ctx finishes.
 // When the URL has a #hash fragment and Enabled is unset, staging is skipped and the target is
 // scrolled into view after commit.
 func NewStage(ctx context.Context, opts StageOptions) *Stage {
-	enabled := defaultStageEnabled
+	enabled := defaultStageEnabled || drawsInSteps(ctx)
 	if opts.Enabled != nil {
 		enabled = *opts.Enabled
 	} else if hasURLHash() {
@@ -77,12 +78,28 @@ func NewStage(ctx context.Context, opts StageOptions) *Stage {
 	}
 	if enabled && ctx != nil {
 		context.AfterFunc(ctx, s.stop)
+		onReturn(ctx, func() { s.ExpandAll() })
 	}
 	return s
 }
 
-// Enabled reports whether this stage defers items past Initial.
-func (s *Stage) Enabled() bool { return s.enabled }
+// drawsInSteps reports Runtime.InSteps.
+func drawsInSteps(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	rt, ok := rx.Use(ctx, runtimeKey)
+	return ok && rt.InSteps
+}
+
+// MountFolded is when the body of a closed disclosure is mounted: in a browser once somebody opens it, so that
+// opening the page does not wait for what nobody sees.
+func MountFolded(ctx context.Context) kit.DisclosureMount {
+	if defaultStageEnabled || drawsInSteps(ctx) {
+		return kit.DisclosureLazyOnce
+	}
+	return kit.DisclosureEager
+}
 
 // Ready returns a reactive getter reporting whether the item at index should mount.
 // Registering index ensures the stage schedules macrotask yields until index is mounted.
@@ -153,15 +170,17 @@ func (s *Stage) Listeners() h.Item {
 	if !s.enabled {
 		return h.Group()
 	}
-	return h.Group(
-		h.OnWindow("beforeprint", func(h.Event) { s.ExpandAll() }),
-		h.OnWindow("hashchange", func(h.Event) { s.ExpandAll() }),
-		h.OnWindow("keydown", func(e h.Event) {
-			if (e.CtrlKey() || e.MetaKey()) && !e.AltKey() && (e.Key() == "f" || e.Key() == "F") {
-				s.ExpandAll()
-			}
-		}),
-	)
+	return h.If(func(t *rx.Track) bool { return !s.all.Get(t) }, func(context.Context) h.Node {
+		return h.Span(h.Attr("hidden", ""),
+			h.OnWindow("beforeprint", func(h.Event) { s.ExpandAll() }),
+			h.OnWindow("hashchange", func(h.Event) { s.ExpandAll() }),
+			h.OnWindow("keydown", func(e h.Event) {
+				if (e.CtrlKey() || e.MetaKey()) && !e.AltKey() && (e.Key() == "f" || e.Key() == "F") {
+					s.ExpandAll()
+				}
+			}),
+		)
+	})
 }
 
 func (s *Stage) finish() {
@@ -173,27 +192,14 @@ func (s *Stage) finish() {
 }
 
 func (s *Stage) schedule() {
-	if s.delay <= 0 {
+	if s.delay <= 0 || s.all.Peek() {
 		return
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.timer != nil || s.all.Peek() || (s.ctx != nil && s.ctx.Err() != nil) {
-		return
+	ctx := s.ctx
+	if ctx == nil {
+		ctx = context.Background()
 	}
-	s.timer = time.AfterFunc(s.delay, func() {
-		s.mu.Lock()
-		s.timer = nil
-		s.mu.Unlock()
-		s.Step()
-	})
+	s.pacer.after(ctx, s.delay, func() { s.Step() })
 }
 
-func (s *Stage) stop() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.timer != nil {
-		s.timer.Stop()
-		s.timer = nil
-	}
-}
+func (s *Stage) stop() { s.pacer.stop() }

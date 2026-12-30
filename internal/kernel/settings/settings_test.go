@@ -8,6 +8,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -31,7 +32,8 @@ type host struct {
 	settings.Host
 	mode     settings.AIMode
 	sync     settings.SyncState
-	fails    string // the name of the query that fails
+	calm     []settings.Finding // found besides
+	fails    string             // the name of the query that fails
 	answer   string
 	question string
 	refusal  error
@@ -83,7 +85,7 @@ func (h *host) Ask(_ context.Context, question string) (string, error) {
 // account in francs.
 func household(t *testing.T) (*kerneltest.Fixture, settings.API, *host) {
 	t.Helper()
-	f := kerneltest.New(t)
+	f := kerneltest.New(t, func(c *kernel.Config) { c.Invariants = settings.Invariants() })
 	account := func(id, currency string, opening int64) domain.Account {
 		return domain.Account{ID: id, Name: id, Currency: currency, Class: domain.ClassAsset, Type: domain.TypeChecking, OpeningBalance: money.New(opening, currency)}
 	}
@@ -166,7 +168,7 @@ type step func(t *testing.T, api settings.API) func(context.Context) (kernel.Rec
 // commands are all commands on the household's settings, each with an input that changes something.
 var commands = map[string]step{
 	"SetRate": func(t *testing.T, api settings.API) func(context.Context) (kernel.Receipt, error) {
-		edit := settings.RateEdit{RateDraft: settings.RateDraft{Code: "jpy", Worth: "0,0066", Day: today}, Stamp: rateOf(t, api, "JPY").Stamp}
+		edit := settings.RateEdit{RateDraft: settings.RateDraft{Code: "jpy", Worth: "0.0066", Day: today}, Stamp: rateOf(t, api, "JPY").Stamp}
 		return func(ctx context.Context) (kernel.Receipt, error) { return api.SetRate(ctx, edit) }
 	},
 	"RemoveRate": func(t *testing.T, api settings.API) func(context.Context) (kernel.Receipt, error) {
@@ -310,7 +312,7 @@ func TestNoCommandTouchesOtherPreferences(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	const want = `"{\"accent\":\"#3f7fc4\",\"compact\":false,\"dateStyle\":\"iso\",\"later\":{\"a\":1},\"monthlyIncomeMinor\":400000,\"motion\":\"off\",\"payCycleAnchor\":\"2026-03-13\",\"scale\":120,\"serverToken\":\"secret\",\"weekStart\":\"monday\"}"`
+	const want = `"{\"dateStyle\":\"iso\",\"later\":{\"a\":1},\"monthlyIncomeMinor\":400000,\"payCycleAnchor\":\"2026-03-13\",\"serverToken\":\"secret\",\"weekStart\":\"monday\"}"`
 	if got := f.Store.Dump()["settingskv"]["cashflux:prefs"]; got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
@@ -375,7 +377,24 @@ func TestWithoutAHostThereIsNoArea(t *testing.T) {
 	if settings.NewWithHost(f.Kernel, nil) != nil || settings.New(f.Kernel) != nil {
 		t.Error("the page would take this for real answers")
 	}
-	if len(settings.Reactions())+len(settings.Invariants()) != 0 {
+	if len(settings.Reactions()) != 0 {
 		t.Error("hooks are not tested here")
+	}
+}
+
+func TestSetAITextRejectsOverlongInstructionsAndInvisibleText(t *testing.T) {
+	_, api, _ := household(t)
+	_, err := api.SetAIText(t.Context(), settings.AIText{Instructions: strings.Repeat("z", domain.LongestText+1)})
+	expect(t, "overlong instructions", err, "instructions: "+settings.ProblemTooLong)
+
+	if _, err := api.SetAIText(t.Context(), settings.AIText{Instructions: "\u200b\u202e", Facts: []string{"\u200b", " ok\u200btext "}}); err != nil {
+		t.Fatalf("SetAIText invisible: %v", err)
+	}
+	got := must(t, api.Service).Text
+	if got.Instructions != "" {
+		t.Errorf("Instructions = %q, want empty", got.Instructions)
+	}
+	if !reflect.DeepEqual(got.Facts, []string{"oktext"}) {
+		t.Errorf("Facts = %q, want [oktext]", got.Facts)
 	}
 }

@@ -102,7 +102,7 @@ func TestSOLB1ProjectionCommitmentsAndFuture(t *testing.T) {
 			in.Period.Now = mustDate(tc.now)
 			b := cmtBudget(domain.PeriodMonthly, tc.limit)
 			if tc.spent > 0 {
-				in.Transactions = []domain.Transaction{cmtTxn(-tc.spent, in.Period.Anchor.AddDate(0, 0, 1))}
+				in.Transactions = []domain.Transaction{cmtTxn(-tc.spent/2, in.Period.Anchor.AddDate(0, 0, 1)), cmtTxn(-tc.spent/2, in.Period.Anchor.AddDate(0, 0, 2))}
 			}
 			if tc.charge > 0 {
 				in.Recurring = []domain.Recurring{cmtRec("streaming", -tc.charge, domain.CadenceMonthly, in.Period.Anchor.AddDate(0, 0, 20), false)}
@@ -261,7 +261,8 @@ func TestSOLB1RolloverUsesTheSameSmoothedSpendAsTheRow(t *testing.T) {
 	in.Recurring = []domain.Recurring{cmtRec("annual", -60000, domain.CadenceYearly, mustDate("2026-05-15"), true)}
 	in.Transactions = []domain.Transaction{cmtTxn(-60000, mustDate("2026-05-15"))}
 	got := EvaluateViewBudget(b, in)
-	if !got.Valid || got.Carry.Amount != 10000 || got.Status.Limit.Amount != 20000 || got.Prior.Spent.Amount != 0 || got.Rollover.Prior[0].Spend.Amount != 0 {
+	// $100 less the $50 of the $600 that May puts aside.
+	if !got.Valid || got.Carry.Amount != 5000 || got.Status.Limit.Amount != 15000 || got.Prior.Spent.Amount != 0 || got.Rollover.Prior[0].Spend.Amount != 0 {
 		t.Fatalf("smoothing/carry disagreement: %+v", got)
 	}
 }
@@ -285,7 +286,7 @@ func TestSOLB1SmoothingUsesCheckedFXAmounts(t *testing.T) {
 			if tc.rate > 0 {
 				rates.Rates = currency.Quotes(map[string]float64{"EUR": tc.rate})
 			}
-			got, items, err := SmoothingLandingItemsWithRates(b, []domain.Recurring{r}, []domain.Transaction{txn}, mustDate("2026-06-01"), mustDate("2026-07-01"), rates)
+			got, items, err := SmoothingLandingItemsWithRates(b, []domain.Recurring{r}, []domain.Transaction{txn}, nil, mustDate("2026-06-01"), mustDate("2026-07-01"), rates)
 			if (err != nil) != tc.fail || got != tc.want {
 				t.Fatalf("offset=%d items=%v err=%v", got, items, err)
 			}

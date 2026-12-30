@@ -232,6 +232,37 @@ func TestValidateBudget(t *testing.T) {
 	}
 }
 
+func TestValidateTheWeeksOfABudget(t *testing.T) {
+	budget := func(day string, first time.Weekday) domain.Budget {
+		return domain.Budget{Name: "Food", OwnerID: "g", CategoryID: "c", Scope: domain.ScopeShared, Period: domain.PeriodWeekly, Limit: usd(50000), GridHistory: map[string]domain.BudgetGrid{day: {WeekStart: first}}}
+	}
+	if is := ValidateBudget(budget("2026-04-05", time.Saturday)); !is.OK() {
+		t.Errorf("good weeks are refused: %v", is)
+	}
+	for _, bad := range []domain.Budget{budget("April 5", time.Sunday), budget("2026-04-05", 7), budget("2026-04-05", -1)} {
+		if !hasField(ValidateBudget(bad), "gridHistory") {
+			t.Errorf("%v is accepted", bad.GridHistory)
+		}
+	}
+}
+
+func TestValidateWhatABudgetCarried(t *testing.T) {
+	budget := func(until string, since time.Time, periods int) domain.Budget {
+		return domain.Budget{Name: "Food", OwnerID: "g", CategoryID: "c", Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Limit: usd(50000), CarriedUntil: map[string]domain.CarriedOver{until: {Since: since, CapPeriods: periods}}}
+	}
+	april := time.Date(2026, time.April, 1, 0, 0, 0, 0, time.UTC)
+	for _, good := range []domain.Budget{budget("2026-05-01", april, 2), budget("2026-05-01", time.Time{}, 0)} {
+		if is := ValidateBudget(good); !is.OK() {
+			t.Errorf("%v is refused: %v", good.CarriedUntil, is)
+		}
+	}
+	for _, bad := range []domain.Budget{budget("May", april, 0), budget("2026-04-01", april, 0), budget("2026-05-01", april, -1)} {
+		if !hasField(ValidateBudget(bad), "carriedUntil") {
+			t.Errorf("%v is accepted", bad.CarriedUntil)
+		}
+	}
+}
+
 func TestValidateGoal(t *testing.T) {
 	good := domain.Goal{Name: "Trip", OwnerID: "m1", Scope: domain.ScopeIndividual, TargetAmount: usd(100000), CurrentAmount: usd(0)}
 	if is := ValidateGoal(good); !is.OK() {

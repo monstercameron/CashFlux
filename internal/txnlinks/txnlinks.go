@@ -16,10 +16,13 @@
 package txnlinks
 
 import (
+	"fmt"
 	"math"
 	"math/big"
+	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -120,9 +123,10 @@ func Reconcile(sum, enteredTotal money.Money) (remainder money.Money, balanced b
 }
 
 // RefundNet returns the amount a refund pair nets in the ORIGINAL purchase's
-// period, as a positive magnitude in the original's currency. A non-zero
-// link.Amount is the explicit (partial) netted amount; zero means "full" — net
-// the refund transaction's own amount. The result is capped at both the original
+// period, as a positive magnitude in the original's currency, for a link that is the
+// only one. For what is on a page see Refunds. A non-zero link.Amount is the
+// (partial) amount that a person typed; zero means "full" — net the refund
+// transaction's own amount. The result is capped at both the original
 // purchase's magnitude and the refund's magnitude so a refund can never flip the
 // purchase into income or the refund negative. Non-expense originals and
 // non-income refunds net zero.
@@ -148,7 +152,7 @@ func RefundNet(link domain.TxnLink, original, refund domain.Transaction) money.M
 	return money.New(n, cur)
 }
 
-// NetAdjustments returns the per-transaction read-model adjustment for refund
+// NetAdjustmentsAsOf returns the per-transaction read-model adjustment for refund
 // pairs: a signed amount to ADD to a transaction's own amount so budgets and
 // reports see the refund netted in the ORIGINAL purchase's month, while the
 // ledger atoms stay untouched (single-source rule).
@@ -158,70 +162,57 @@ func RefundNet(link domain.TxnLink, original, refund domain.Transaction) money.M
 // refund transaction (positive) gains -net (it zeroes out in its month, so no
 // phantom income and no phantom negative). Cumulative netting per original and
 // per refund is capped so multiple links can never flip a purchase into income
-// or a refund negative. Order-group links contribute nothing: grouping is
+// or a refund negative: see Refunds. Order-group links contribute nothing: grouping is
 // presentation only and changes no totals.
 //
+// A link where either transaction is excluded from reports or is a balance
+// checkpoint is skipped so a hidden refund never lowers a purchase and a hidden
+// purchase never swallows a counted refund.
+//
 // The map only contains transactions that are actually adjusted. Callers apply
-// it via NetTransactions (or read it directly for explainability).
-func NetAdjustments(txns []domain.Transaction, links []domain.TxnLink) map[string]money.Money {
-	byID := make(map[string]domain.Transaction, len(txns))
-	for _, t := range txns {
-		byID[t.ID] = t
+// it via NetTransactionsAsOf (or read it directly for explainability).
+//
+// It is evaluated on a calendar day: a linked refund lowers its purchase once the
+// day of both has come. Until then the one that is there counts by itself, so that
+// its money is not missing everywhere. The zero day counts all of them.
+func NetAdjustmentsAsOf(txns []domain.Transaction, links []domain.TxnLink, today time.Time) map[string]money.Money {
+	if !today.IsZero() {
+		today = dateutil.CalendarDayUTC(today)
 	}
 	out := map[string]money.Money{}
-	origUsed := map[string]int64{}
-	refUsed := map[string]int64{}
-	for _, l := range links {
-		if l.Kind != domain.TxnLinkRefundPair || len(l.TxnIDs) != 2 {
+	for _, r := range refunds(indexed(txns), links, refundPairCounts) {
+		// One that has not come yet keeps its part of the purchase, so that those of today do not change on its day.
+		if !today.IsZero() && (dateutil.CalendarDayUTC(r.Purchase.Date).After(today) || dateutil.CalendarDayUTC(r.Refund.Date).After(today)) {
 			continue
 		}
-		original, ok := byID[l.TxnIDs[0]]
-		if !ok {
-			continue
-		}
-		refund, ok := byID[l.TxnIDs[1]]
-		if !ok {
-			continue
-		}
-		// A malformed or legacy cross-currency pair has no safe implicit FX
-		// policy. Ignore it rather than adding minor units from different
-		// currencies to either transaction.
-		if !sameCurrency(original.Amount.Currency, refund.Amount.Currency) {
-			continue
-		}
-		net := RefundNet(l, original, refund)
-		if net.Amount == 0 {
-			continue
-		}
-		remOrig := abs(original.Amount.Amount) - origUsed[original.ID]
-		remRef := abs(refund.Amount.Amount) - refUsed[refund.ID]
-		amt := net.Amount
-		if amt > remOrig {
-			amt = remOrig
-		}
-		if amt > remRef {
-			amt = remRef
-		}
-		if amt <= 0 {
-			continue
-		}
-		origUsed[original.ID] += amt
-		refUsed[refund.ID] += amt
-		out[original.ID] = addMinor(out[original.ID], amt, net.Currency)
-		out[refund.ID] = addMinor(out[refund.ID], -amt, refund.Amount.Currency)
+		out[r.Purchase.ID] = addMinor(out[r.Purchase.ID], r.Net.Amount, r.Net.Currency)
+		out[r.Refund.ID] = addMinor(out[r.Refund.ID], -r.Net.Amount, r.Refund.Amount.Currency)
 	}
 	return out
 }
 
-// NetTransactions returns a copy of txns with refund-pair netting folded into
+// refundPairCounts reports whether a refund link takes effect at all: neither side may be excluded from reports or a
+// balance checkpoint.
+func refundPairCounts(original, refund domain.Transaction) bool {
+	return original.CountsInReports() && !original.IsBalanceCheckpoint() && refund.CountsInReports() && !refund.IsBalanceCheckpoint()
+}
+
+// RefundHolds reports whether two linked entries go opposite ways, as a purchase and the money back for it do.
+func RefundHolds(purchase, refund domain.Transaction) bool {
+	return purchase.Amount.IsNegative() && refund.Amount.IsPositive()
+}
+
+// NetTransactionsAsOf returns a copy of txns with refund-pair netting folded into
 // each affected transaction's amount (and proportionally into its Splits when
 // present so Σ(Splits) == Amount holds), for read-model consumers (budgets and
 // reports). The input slice and its transactions are never mutated. This is the
 // single adapter both budgeting/netting.go and reports/netting.go call.
-func NetTransactions(txns []domain.Transaction, links []domain.TxnLink) []domain.Transaction {
+//
+// Linked refunds dated after today are not folded in. The zero day counts all of them.
+func NetTransactionsAsOf(txns []domain.Transaction, links []domain.TxnLink, today time.Time) []domain.Transaction {
 	out := make([]domain.Transaction, len(txns))
 	copy(out, txns)
-	adj := NetAdjustments(txns, links)
+	adj := NetAdjustmentsAsOf(txns, links, today)
 	if len(adj) == 0 {
 		return out
 	}
@@ -232,11 +223,42 @@ func NetTransactions(txns []domain.Transaction, links []domain.TxnLink) []domain
 		}
 		origAmt := out[i].Amount.Amount
 		out[i].Amount = addMinor(out[i].Amount, a.Amount, out[i].Amount.Currency)
+		if a.IsNegative() {
+			out[i].MoneyBack = false
+		}
 		if len(out[i].Splits) > 0 {
 			out[i].Splits = scaleSplits(out[i].Splits, origAmt, out[i].Amount.Amount)
 		}
 	}
 	return out
+}
+
+// WithAmount returns an entry with another amount. A split stays, and its lines share the new amount in the
+// proportions that they had, to the cent, as money.Allocate does it. Whatever gives an entry that is stored a new
+// amount goes by this. When the lines came to nothing, nobody knows their proportions any more, and they get equal
+// parts.
+func WithAmount(t domain.Transaction, amount money.Money) (domain.Transaction, error) {
+	t.Amount = amount
+	if !t.HasSplits() {
+		return t, nil
+	}
+	total, err := domain.SplitsTotalChecked(t.Splits)
+	if err != nil {
+		return t, fmt.Errorf("txnlinks: the lines of a split: %w", err)
+	}
+	if total.Amount != 0 || amount.Amount == 0 {
+		t.Splits = scaleSplits(t.Splits, total.Amount, amount.Amount)
+		return t, nil
+	}
+	parts, err := money.Allocate(amount.Amount, slices.Repeat([]int64{1}, len(t.Splits)))
+	if err != nil {
+		return t, fmt.Errorf("txnlinks: divide a split: %w", err)
+	}
+	t.Splits = slices.Clone(t.Splits)
+	for i, part := range parts {
+		t.Splits[i].Amount = money.New(part, amount.Currency)
+	}
+	return t, nil
 }
 
 // ScaleSplits scales a transaction's split lines proportionally from oldTotal to
@@ -312,41 +334,14 @@ func RemainingRefundable(orig domain.Transaction, txns []domain.Transaction, lin
 	if !orig.IsExpense() {
 		return 0, 0
 	}
-	byID := make(map[string]domain.Transaction, len(txns)+1)
-	for _, t := range txns {
-		byID[t.ID] = t
-	}
+	byID := indexed(txns)
 	byID[orig.ID] = orig
-	origUsed := map[string]int64{}
-	refUsed := map[string]int64{}
-	for _, l := range links {
-		if l.Kind != domain.TxnLinkRefundPair || len(l.TxnIDs) != 2 {
-			continue
+	for _, r := range Refunds(byID, links) {
+		if r.Purchase.ID == orig.ID {
+			refundedMinor += r.Net.Amount
 		}
-		original, ok1 := byID[l.TxnIDs[0]]
-		if !ok1 {
-			continue
-		}
-		ref, ok2 := byID[l.TxnIDs[1]]
-		if !ok2 || !sameCurrency(original.Amount.Currency, ref.Amount.Currency) {
-			continue
-		}
-		net := RefundNet(l, original, ref).Amount
-		if net == 0 {
-			continue
-		}
-		remOrig := abs(original.Amount.Amount) - origUsed[original.ID]
-		remRef := abs(ref.Amount.Amount) - refUsed[ref.ID]
-		amt := min(net, min(remOrig, remRef))
-		if amt <= 0 {
-			continue
-		}
-		origUsed[original.ID] += amt
-		refUsed[ref.ID] += amt
 	}
-	refundedMinor = origUsed[orig.ID]
-	origAmt := abs(orig.Amount.Amount)
-	return refundedMinor, origAmt - refundedMinor
+	return refundedMinor, abs(orig.Amount.Amount) - refundedMinor
 }
 
 // RefundCandidates returns prior purchases a positive refund transaction could
@@ -361,41 +356,22 @@ func RefundCandidates(refund domain.Transaction, txns []domain.Transaction, link
 	if !refund.IsIncome() {
 		return nil
 	}
-	byID := make(map[string]domain.Transaction, len(txns))
-	for _, t := range txns {
-		byID[t.ID] = t
-	}
+	byID := indexed(txns)
 	refundedByOrig := map[string]int64{}
-	refUsed := map[string]int64{}
+	for _, r := range Refunds(byID, links) {
+		refundedByOrig[r.Purchase.ID] += r.Net.Amount
+	}
 	linkedRefunds := map[string]bool{}
 	for _, l := range links {
 		if l.Kind != domain.TxnLinkRefundPair || len(l.TxnIDs) != 2 {
 			continue
 		}
 		linkedRefunds[l.TxnIDs[1]] = true
-		orig, ok1 := byID[l.TxnIDs[0]]
-		if !ok1 {
-			continue
-		}
-		ref, ok2 := byID[l.TxnIDs[1]]
-		if !ok2 {
+		if _, ok := byID[l.TxnIDs[1]]; !ok {
 			// When the paired refund row isn't present, conservatively
 			// treat the original as fully refunded so we never over-pair.
-			refundedByOrig[orig.ID] = abs(orig.Amount.Amount)
-			continue
+			refundedByOrig[l.TxnIDs[0]] = abs(byID[l.TxnIDs[0]].Amount.Amount)
 		}
-		if !sameCurrency(orig.Amount.Currency, ref.Amount.Currency) {
-			continue
-		}
-		net := RefundNet(l, orig, ref).Amount
-		remOrig := abs(orig.Amount.Amount) - refundedByOrig[orig.ID]
-		remRef := abs(ref.Amount.Amount) - refUsed[ref.ID]
-		amt := min(net, min(remOrig, remRef))
-		if amt <= 0 {
-			continue
-		}
-		refundedByOrig[orig.ID] += amt
-		refUsed[ref.ID] += amt
 	}
 	if linkedRefunds[refund.ID] {
 		return nil

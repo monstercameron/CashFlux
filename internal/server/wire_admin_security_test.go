@@ -29,14 +29,8 @@ func TestAdminWireOwnerLastOwnerAndSelfGuards(t *testing.T) {
 	listed := createAdminSessionUser(t, st, "listed", operatorPassword, RoleMember)
 	member := createAdminSessionUser(t, st, "member", operatorPassword, RoleMember)
 	now := time.Now().UTC()
-	ownerTok, err := issueSessionToken(cfg, owner.ID, "access", time.Hour, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	listedTok, err := issueSessionToken(cfg, listed.ID, "access", time.Hour, now)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ownerTok := signedInAs(t, cfg, st, owner.ID, time.Hour)
+	listedTok := signedInAs(t, cfg, st, listed.ID, time.Hour)
 	ownerClient := adminrpc.NewClient(srv.URL, func() string { return ownerTok })
 	listedClient := adminrpc.NewClient(srv.URL, func() string { return listedTok })
 	ctx := context.Background()
@@ -89,6 +83,7 @@ func TestAdminWireOwnerLastOwnerAndSelfGuards(t *testing.T) {
 			t.Fatalf("static suspend last owner %v = %v, want it done", suspended, err)
 		}
 	}
+	ownerTok = signedInAs(t, cfg, st, owner.ID, time.Hour) // the suspension has ended the sign-in before
 
 	// Non-provisional account cannot be deleted via DeleteProvisionalUser.
 	if _, err := ownerClient.DeleteProvisionalUser(ctx, member.ID); !errors.Is(err, adminrpc.ErrPreconditionFailed) {
@@ -136,10 +131,7 @@ func TestAdminWireAuditSingleEntryAndDenial(t *testing.T) {
 	}
 	_, srv, st, _ := newAuthWireTestServer(t, cfg, timing{})
 	member := createAdminSessionUser(t, st, "member", operatorPassword, RoleMember)
-	memberTok, err := issueSessionToken(cfg, member.ID, "access", time.Hour, time.Now().UTC())
-	if err != nil {
-		t.Fatal(err)
-	}
+	memberTok := signedInAs(t, cfg, st, member.ID, time.Hour)
 	staticClient := adminrpc.NewClient(srv.URL, func() string { return cfg.Token })
 	memberClient := adminrpc.NewClient(srv.URL, func() string { return memberTok })
 	ctx := context.Background()
@@ -178,6 +170,7 @@ func TestAdminWireAuditSingleEntryAndDenial(t *testing.T) {
 	}
 
 	// Non-admin bearer receives only their own audit events.
+	memberTok = signedInAs(t, cfg, st, member.ID, time.Hour) // the suspension has ended the sign-in before
 	own, err := memberClient.ListAuditEvents(ctx, adminrpc.ListAuditEventsRequest{Limit: 50})
 	if err != nil {
 		t.Fatal(err)

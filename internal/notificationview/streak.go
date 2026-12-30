@@ -9,29 +9,31 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
-// NoSpendStreak counts completed days without an expense, ending yesterday and
-// bounded by maximum and by the first transaction: days before a household started
-// recording say nothing. Today and transfers do not interrupt the streak. Dates
-// retain the transaction's own calendar day, matching the ledger's date labels.
-func NoSpendStreak(txns []domain.Transaction, now time.Time, maximum int) int {
-	spendDays := make(map[string]bool)
-	first := now
-	for _, txn := range txns {
-		if txn.Date.Before(first) {
-			first = txn.Date
+// NoSpendStreak returns the first of the completed days without a counting expense that end yesterday, and
+// how many there are, at most maximum. They are bounded by the first transaction on or before today: days before a
+// household started recording say nothing. Today, future entries, transfers, balance
+// corrections, report-excluded entries and fully refunded purchases do not interrupt the
+// streak. Dates retain the transaction's own calendar day, matching the ledger's date labels.
+func NoSpendStreak(txns []domain.Transaction, now time.Time, maximum int) (since time.Time, days int) {
+	today, first := dateutil.CalendarDayUTC(now), time.Time{}
+	for i := range txns {
+		txn := &txns[i]
+		day := dateutil.CalendarDayUTC(txn.Date)
+		if day.After(today) {
+			continue
 		}
-		if txn.IsExpense() {
-			spendDays[txn.Date.Format("2006-01-02")] = true
+		if first.IsZero() || day.Before(first) {
+			first = day
+		}
+		if day.Before(today) && !day.Before(since) && txn.CountsInReports() && !txn.IsBalanceCheckpoint() && txn.IsExpense() {
+			since = day.AddDate(0, 0, 1)
 		}
 	}
-	maximum = min(maximum, dateutil.DaysBetween(first, now))
-	for i := 1; i <= maximum; i++ {
-		if spendDays[now.AddDate(0, 0, -i).Format("2006-01-02")] {
-			return i - 1
-		}
+	if first.IsZero() {
+		return since, 0
 	}
-	if maximum < 0 {
-		return 0
+	if since.IsZero() {
+		since = first
 	}
-	return maximum
+	return since, max(0, min(maximum, dateutil.DaysBetween(since, today)))
 }

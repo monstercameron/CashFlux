@@ -33,7 +33,7 @@ type dividend struct {
 
 // income records what a holding paid out. It is the only form here that changes a balance, and says so.
 func (p *page) income(ctx context.Context, held investments.Holding) h.Node {
-	name := i18n.Str("name", held.Name)
+	name := design.Named("name", held.Name)
 	code := held.Paid.Year.Currency // a dividend is paid into the account
 	about := design.Say("web.investments.income.says", design.Word("account", held.Account))
 	options := make([]kit.Option, len(held.Paid.Categories))
@@ -77,10 +77,11 @@ func explained(ctx context.Context, about design.Sentence, form func(context.Con
 	}})
 }
 
-// moneyOf is the currency a holding is in, which can be another one than that of its account. Without a
-// cost or a price nothing says so, and it is that of the account.
+// moneyOf is the currency a holding is in, which can be another one than that of its account.
 func moneyOf(held investments.Holding) string {
 	switch {
+	case held.Currency != "":
+		return held.Currency
 	case held.Cost != nil:
 		return held.Cost.Currency
 	case held.Price != nil:
@@ -93,7 +94,7 @@ func moneyOf(held investments.Holding) string {
 func (p *page) targets(ctx context.Context) h.Node {
 	mix := p.data.Peek().Mix
 	o := design.EditorOpts[[]investments.Target]{
-		Initial: mix.Targets, Close: p.close,
+		Initial: mix.Targets, Stored: true, Close: p.close,
 		SaveLabel: kit.Msg("web.investments.targets.save"), Saved: kit.Msg("web.investments.targets.saved"),
 		Save: func(ctx context.Context, targets []investments.Target) (kernel.Receipt, error) {
 			return p.area.SetTargets(ctx, targets)
@@ -123,7 +124,7 @@ func validateTargetPercent(text string, _ func(string) string) kit.Text {
 		return kit.Text{}
 	}
 	cleaned := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(text), "%"))
-	if minor, err := money.ParseMinor(cleaned, 2); err == nil && (minor < 0 || minor > 10000) {
+	if minor, err := money.ParseMinor(cleaned, 2); err == nil && (minor < 0 || minor > investments.WholePercent) {
 		return kit.Msg("web.investments.targets.percentRange")
 	}
 	return kit.Text{}

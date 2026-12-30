@@ -7,19 +7,18 @@ package saving
 
 import (
 	"cmp"
-	"errors"
 	"slices"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/cashflow"
-	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
-	"github.com/monstercameron/CashFlux/internal/ledger"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/safespend"
 	"github.com/monstercameron/CashFlux/internal/waiting"
@@ -34,8 +33,8 @@ type Book struct {
 	dues.Book
 	// All are all goals, in the order the household gives to them.
 	All []domain.Goal
-	// decided are transfers that somebody decided on and still has to make.
-	decided []domain.Earmark
+	// Waiting are the transfers that somebody decided on and still has to make.
+	Waiting []domain.Earmark
 	// Goals are the ones about money, worked out, in the same order. One that pays off a debt has what was
 	// paid off, and nothing set aside; see safespend.Household.Saving. All has it as it is saved.
 	Goals []goalplan.Goal
@@ -46,15 +45,20 @@ type Book struct {
 	Left  *money.Money
 
 	netted budgeting.NettedLedger
-	// usual holds the negative transactions within the whole months of Month when Month.Known().
-	usual     []domain.Transaction
-	usualRead bool
+	// usual holds the transactions within the whole months of Month when Month.Known().
+	usual []domain.Transaction
+	// moved is what the months of Month together paid on each debt for another one: see movedBills.
+	moved map[string]int64
 	// balances are those of today, and leaving is what goes out of each account by the end of the month.
 	balances, leaving map[string]money.Money
 	free              map[string]Account
 	// owed are the bills until the end of the month, and asks are the debts that goals look like.
 	owed safespend.Owed
-	asks map[string]domain.Account
+	// entered are the bills whose payment is entered for a later day.
+	entered []bills.Bill
+	asks    map[string]domain.Account
+	// categories are the names of the categories, by id.
+	categories map[string]string
 }
 
 // Account is an account that can hold money for goals.
@@ -68,22 +72,52 @@ type Account struct {
 
 // Read loads the book. now is the kernel's clock.
 func Read(r kernel.Reader, now time.Time) (Book, error) {
-	list, err := dues.Read(r, now)
+	debts, err := kernelread.ReadDebts(r, now)
+	if err != nil {
+		return Book{}, err
+	}
+	return ReadFrom(r, now, debts)
+}
+
+// ReadShared is Read for a caller that loaded accounts, transactions and items already.
+func ReadShared(r kernel.Reader, now time.Time, accounts []domain.Account, transactions []domain.Transaction, items []domain.Recurring) (Book, error) {
+	debts, err := kernelread.ReadDebtsShared(r, now, accounts, transactions, items)
+	if err != nil {
+		return Book{}, err
+	}
+	return ReadFrom(r, now, debts)
+}
+
+// ReadFrom is Read for a caller that has the debts already.
+func ReadFrom(r kernel.Reader, now time.Time, debts *kernelread.Debts) (Book, error) {
+	list, err := dues.ReadFromDebts(r, now, debts)
 	if err != nil {
 		return Book{}, err
 	}
 	b := Book{Book: list, free: map[string]Account{}}
-	if b.All, err = kernel.List(r, kernel.Goals); err != nil {
+	if b.All, err = goalbook.All(r, b.Today); err != nil {
 		return b, err
 	}
-	if b.decided, err = kernel.List(r, kernel.Earmarks); err != nil {
+	decided, err := kernel.List(r, kernel.Earmarks)
+	if err != nil {
+		return b, err
+	}
+	if b.Waiting, err = waiting.Open(decided, b.Accounts, b.Transactions, b.Rates, b.Today); err != nil {
 		return b, err
 	}
 	links, err := kernel.List(r, kernel.TxnLinks)
 	if err != nil {
 		return b, err
 	}
-	return b, b.work(links)
+	categories, err := kernel.List(r, kernel.Categories)
+	if err != nil {
+		return b, err
+	}
+	b.categories = make(map[string]string, len(categories))
+	for _, c := range categories {
+		b.categories[c.ID] = c.Name
+	}
+	return b, b.work(r, links, debts)
 }
 
 // With returns the book as it would be with other goals. Accounts and the usual month stay.
@@ -127,29 +161,40 @@ func (b Book) WithContribution(goalID string, monthly money.Money) (Book, bool, 
 	return b, true, nil
 }
 
-func (b *Book) work(links []domain.TxnLink) error {
-	var err error
-	b.netted = budgeting.NewNettedLedger(b.Transactions, links)
-	if b.Month, err = cashflow.Typical(b.netted, b.Accounts, b.Rates, b.Today, usualMonths); err != nil {
+func (b *Book) work(r kernel.Reader, links []domain.TxnLink, debts *kernelread.Debts) error {
+	onCards, err := kernelread.OnCards(r, debts.Given)
+	if err != nil {
+		return err
+	}
+	b.netted = budgeting.NewNettedLedgerAsOf(b.Transactions, b.Today, links)
+	if b.Month, err = cashflow.Typical(b.netted, b.Accounts, b.Rates, b.Today, usualMonths, onCards); err != nil {
 		return err
 	}
 	if b.Month.Known() {
-		b.usual = b.computeUsuallyRows()
-		b.usualRead = true
+		b.usual = b.usuallyRows()
+		if b.moved, err = b.movedBills(debts.Given); err != nil {
+			return err
+		}
+	}
+	if err := kernel.Turn(r); err != nil {
+		return err
 	}
 	if b.leaving, err = b.going(); err != nil {
 		return err
 	}
-	if b.balances, err = ledger.BalancesThrough(b.Accounts, b.Transactions, b.Today); err != nil {
+	if err := kernel.Turn(r); err != nil {
+		return err
+	}
+	if b.balances, err = debts.Balances(); err != nil {
 		return err
 	}
 	b.SetBalances(b.balances)
-	bills := safespend.Household{Accounts: b.Accounts, Recurring: b.Items, Settled: b.Settled, Rest: b.Rest, Today: b.Today}
-	if b.owed, err = bills.Owed(); err != nil {
+	b.entered = debts.Entered()
+	owing := safespend.Household{Accounts: b.Accounts, Recurring: b.Items, Settled: b.Settled, Rest: b.RestOnItsDay, Behind: b.Behind, Entered: b.entered, Rates: b.Rates, Today: b.Today}
+	if b.owed, err = owing.Owed(); err != nil {
 		return err
 	}
-	bills.Rates = b.Rates
-	if b.owed.Each, err = bills.EachMonth(); err != nil {
+	if b.owed.Each, err = owing.EachMonth(); err != nil {
 		return err
 	}
 	return b.goals()
@@ -157,9 +202,12 @@ func (b *Book) work(links []domain.TxnLink) error {
 
 // saves works out goals about money in this household.
 func (b Book) saves(goals []domain.Goal) ([]goalplan.Goal, error) {
-	return safespend.Household{Accounts: b.Accounts, Transactions: b.Transactions, Goals: goals, Earmarks: b.decided,
-		Rates: b.Rates, Today: b.Today, Balances: b.balances}.Saving(b.owed)
+	return safespend.Household{Accounts: b.Accounts, Transactions: b.Transactions, Goals: goals, Waiting: b.Waiting,
+		Charges: b.Payable().Charges, Categories: b.categories, Rates: b.Rates, Today: b.Today, Balances: b.balances}.Saving(b.owed)
 }
+
+// EnteredBills are the bills whose payment is entered for a later day, each on that day.
+func (b *Book) EnteredBills() []bills.Bill { return b.entered }
 
 // goals works out what depends on the goals.
 func (b *Book) goals() error {
@@ -195,71 +243,27 @@ func (b *Book) goals() error {
 	return nil
 }
 
-// going adds up what the household's list of dues takes out of each account until the end of the
-// month, with what is overdue, and what the transfers take that were decided on Allocate. A transfer
-// that pays a debt pays the bill for it too, so that is counted once. A due in a currency without a
-// rate is not known in the currency of the account; nobody can say then what is free, so it counts as
-// everything there is.
+// going is what dues.Book.LeavingThisMonth takes out of each account. A due in a currency without a rate is not
+// known in the currency of the account; nobody can say then what is free, so it counts as everything there is.
 func (b *Book) going() (map[string]money.Money, error) {
-	all, err := b.Ahead(dateutil.MonthStart(b.Today).AddDate(0, 1, -1))
+	leaves, err := b.LeavingThisMonth(b.Waiting)
 	if err != nil {
 		return nil, err
 	}
-	out, forDebt := map[string]money.Money{}, map[[2]string]money.Money{}
-	for _, a := range b.Accounts {
-		out[a.ID] = money.Zero(a.Currency)
-	}
-	for _, due := range all {
-		account, ok := b.Account(due.AccountID)
-		if !ok || !due.Amount.IsNegative() {
-			continue
+	out := make(map[string]money.Money, len(leaves))
+	for id, l := range leaves {
+		if len(l.Missing) > 0 {
+			l.Dues.Amount = unknown
 		}
-		amount, err := due.Amount.NegChecked()
-		if err != nil {
-			return nil, err
-		}
-		amount, err = b.Rates.Convert(amount, account.Currency)
-		if noRate(err) {
-			amount = money.New(unknown, account.Currency)
-		} else if err != nil {
-			return nil, err
-		}
-		if out[account.ID], err = out[account.ID].Add(amount); err != nil {
-			return nil, err
-		}
-		if due.DebtID == "" {
-			continue
-		}
-		way := [2]string{account.ID, due.DebtID}
-		if forDebt[way].Currency == "" {
-			forDebt[way] = money.Zero(account.Currency)
-		}
-		if forDebt[way], err = forDebt[way].Add(amount); err != nil {
-			return nil, err
-		}
-	}
-	decided, err := waiting.Leaving(b.decided, func(fromID, toID string) money.Money { return forDebt[[2]string{fromID, toID}] })
-	if err != nil {
-		return nil, err
-	}
-	for id, amount := range decided {
-		so, ok := out[id]
-		if !ok {
-			continue // The account is gone.
-		}
-		if out[id], err = so.Add(amount); err != nil {
+		if out[id], err = l.Total(); err != nil {
 			return nil, err
 		}
 	}
 	return out, nil
 }
 
-// unknown is more than any account holds, and small enough that a year of dues adds up.
+// unknown is more than any account holds, and small enough that a year of decisions adds up.
 const unknown = int64(1) << 52
-
-func noRate(err error) bool {
-	return errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
-}
 
 // Goal returns a goal about money by its id.
 func (b Book) Goal(id string) (goalplan.Goal, bool) {
@@ -283,12 +287,12 @@ func (b Book) Holders() []Account {
 	return out
 }
 
-// FreeForGoals returns two figures that are never below zero. spendable is what Home says can be spent:
+// FreeForGoals returns two figures for a view that are never below zero. spendable is what Home says can be spent:
 // what the goals still ask for this month is taken off already. free is the same before that is taken off,
 // so it is what can still be set aside for goals. It can be less than the Free of all accounts together,
 // because a bill can be due that names none of them.
-func (b Book) FreeForGoals() (free, spendable kernel.Total, err error) {
-	spend, err := b.ToSpend(View{})
+func (b Book) FreeForGoals(view View) (free, spendable kernel.Total, err error) {
+	spend, err := b.ToSpend(view)
 	if err != nil {
 		return free, spendable, err
 	}

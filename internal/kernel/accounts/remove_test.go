@@ -30,6 +30,28 @@ func TestRemoveRefusesAnAccountInUse(t *testing.T) {
 	}
 }
 
+// A sale stays in the account where it took place, so deleting that account would change the taxes of
+// a past year. Once the sale is gone the account can go.
+func TestRemoveKeepsAnAccountInWhichSomethingWasSold(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Accounts, asset("broker", "Broker", domain.TypeInvestment), asset("other", "Other", domain.TypeInvestment))
+	kerneltest.Seed(t, f, kernel.RealizedSales, domain.RealizedSale{ID: "sale", AccountID: "broker"})
+	before := f.Store.Dump()
+	_, err := api.Remove(t.Context(), "broker")
+	wantProblems(t, err, accounts.ProblemHasSales)
+	if !reflect.DeepEqual(before, f.Store.Dump()) {
+		t.Error("a refused removal changed the dataset")
+	}
+	if _, err := api.Remove(t.Context(), "other"); err != nil {
+		t.Errorf("an account without a sale: %v", err)
+	}
+	if _, err := api.SetArchived(t.Context(), "broker", true); err != nil {
+		t.Fatal(err)
+	}
+	_, err = api.Remove(t.Context(), "broker")
+	wantProblems(t, err, accounts.ProblemHasSales)
+}
+
 // seedReferences adds one record of every kind that can point at an account, once for the unused
 // account and once for another one.
 func seedReferences(t *testing.T, f *kerneltest.Fixture) {
@@ -51,8 +73,7 @@ func seedReferences(t *testing.T, f *kerneltest.Fixture) {
 		kerneltest.Seed(t, f, kernel.SweepRules,
 			domain.SweepRule{ID: id, SourceAccountID: id}, domain.SweepRule{ID: id + "-to", DestAccountID: id})
 		kerneltest.Seed(t, f, kernel.Holdings, domain.Holding{ID: id, AccountID: id})
-		kerneltest.Seed(t, f, kernel.RealizedSales, domain.RealizedSale{ID: id, AccountID: id})
-		kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{ID: id, AccountID: id})
+		kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{ID: id, AccountID: id}, domain.Recurring{ID: "pays-" + id, AccountID: "checking", PaysAccountID: id})
 		kerneltest.Seed(t, f, kernel.BalanceSnapshots, domain.BalanceSnapshot{ID: id, AccountID: id})
 		kerneltest.Seed(t, f, kernel.Earmarks, domain.Earmark{ID: id, DestinationID: id})
 		kerneltest.Seed(t, f, kernel.Documents, domain.Document{ID: id, AccountID: id})
@@ -63,6 +84,7 @@ func seedReferences(t *testing.T, f *kerneltest.Fixture) {
 	}
 	kerneltest.Seed(t, f, kernel.Goals,
 		domain.Goal{ID: "g", TargetAmount: usd(500_00), AccountID: "spare", AccountIDs: []string{"savings", "spare"}, Allocations: []domain.GoalAllocation{{AccountID: "spare"}, {AccountID: "savings"}}},
+		domain.Goal{ID: "among", TargetAmount: usd(500_00), AccountIDs: []string{"savings", "spare"}},
 		domain.Goal{ID: "other", TargetAmount: usd(500_00), AccountID: "savings"})
 	kerneltest.Seed(t, f, kernel.AccountGroups, domain.AccountGroup{ID: "g", Name: "G", AccountIDs: []string{"spare", "savings"}})
 	f.Store.Write(t, "appkv", reconcile.DraftKey("spare"), "12.00|2026-03-01")
@@ -92,8 +114,8 @@ func TestRemoveLeavesNothingPointingAtTheAccount(t *testing.T) {
 	for name, there := range map[string]bool{
 		"debt payment": exists(t, f, kernel.DebtPayments, "savings"), "payee rule": exists(t, f, kernel.DebtPayeeRules, "savings-from"),
 		"sweep": exists(t, f, kernel.SweepRules, "savings-to"), "holding": exists(t, f, kernel.Holdings, "savings"),
-		"sale": exists(t, f, kernel.RealizedSales, "savings"), "recurring": exists(t, f, kernel.Recurring, "savings"),
-		"history": exists(t, f, kernel.BalanceSnapshots, "savings"), "earmark": exists(t, f, kernel.Earmarks, "savings"),
+		"recurring": exists(t, f, kernel.Recurring, "savings"),
+		"history":   exists(t, f, kernel.BalanceSnapshots, "savings"), "earmark": exists(t, f, kernel.Earmarks, "savings"),
 		"document": exists(t, f, kernel.Documents, "spare"), "task": exists(t, f, kernel.Tasks, "spare"),
 		"other reminder": exists(t, f, kernel.Tasks, "savings-renew"), "shared file": exists(t, f, kernel.Artifacts, "shared-file"),
 	} {
@@ -104,12 +126,135 @@ func TestRemoveLeavesNothingPointingAtTheAccount(t *testing.T) {
 	if exists(t, f, kernel.Tasks, "spare-renew") || exists(t, f, kernel.Artifacts, "own-file") {
 		t.Error("the renewal reminder or the account's own file is still there")
 	}
+	if unlinked, linked := record(t, f, kernel.Recurring, "pays-spare"), record(t, f, kernel.Recurring, "pays-savings"); unlinked.PaysAccountID != "" || linked.PaysAccountID != "savings" {
+		t.Errorf("the bills pay %q and %q", unlinked.PaysAccountID, linked.PaysAccountID)
+	}
 	goal := record(t, f, kernel.Goals, "g")
 	if goal.AccountID != "" || !reflect.DeepEqual(goal.AccountIDs, []string{"savings"}) || len(goal.Allocations) != 1 {
 		t.Errorf("the goal became %+v", goal)
 	}
+	if among := record(t, f, kernel.Goals, "among"); !reflect.DeepEqual(among.AccountIDs, []string{"savings"}) {
+		t.Errorf("a goal that also saves in the account became %+v", among)
+	}
+	if off, on := record(t, f, kernel.Documents, "spare"), record(t, f, kernel.Documents, "savings"); off.AccountID != "" || on.AccountID != "savings" {
+		t.Errorf("the documents are of %q and %q", off.AccountID, on.AccountID)
+	}
 	if got := record(t, f, kernel.Members, "ben").Prefs.DefaultAccountID; got != "savings" {
 		t.Errorf("another member's default became %q", got)
+	}
+}
+
+// Only "Account deleted" was said, although a bill does not remind any more and a goal has less than before.
+func TestRemoveSaysWhatElseIsGone(t *testing.T) {
+	rent, wage := domain.Recurring{ID: "rent", Label: "Rent", AccountID: "pot"}, domain.Recurring{ID: "wage", Label: "Wage", AccountID: "pot"}
+	aside := func(id, account string) domain.Goal {
+		return domain.Goal{ID: id, Name: id, TargetAmount: usd(900_00), Allocations: []domain.GoalAllocation{{AccountID: account, Amount: usd(400_00)}}}
+	}
+	for name, c := range map[string]struct {
+		repeats []domain.Recurring
+		goals   []domain.Goal
+		want    []kernel.Notice
+	}{
+		"nothing": {[]domain.Recurring{{ID: "other", Label: "Other", AccountID: "checking"}}, []domain.Goal{aside("Car", "savings")}, nil},
+		"one of each": {[]domain.Recurring{rent}, []domain.Goal{aside("Trip", "pot")}, []kernel.Notice{
+			{Code: accounts.NoticeRepeatGone}, {Code: accounts.NoticeAsideGone, Args: []any{usd(400_00), "Trip"}}}},
+		"several": {[]domain.Recurring{rent, wage}, []domain.Goal{aside("Boat", "pot"), aside("Trip", "pot")}, []kernel.Notice{
+			{Code: accounts.NoticeRepeatsGone, Args: []any{2}}, {Code: accounts.NoticeAsidesGone, Args: []any{2}}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, api := household(t)
+			pot := asset("pot", "Pot", domain.TypeSavings)
+			pot.OpeningBalance = usd(1_000_00)
+			kerneltest.Seed(t, f, kernel.Accounts, pot)
+			kerneltest.Seed(t, f, kernel.Recurring, c.repeats...)
+			kerneltest.Seed(t, f, kernel.Goals, c.goals...)
+			receipt, err := api.Remove(t.Context(), "pot")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(receipt.Notices, c.want) {
+				t.Errorf("it says %v, want %v", receipt.Notices, c.want)
+			}
+		})
+	}
+}
+
+// The files of an account went with it, and rules and workflows that used it stopped, without a word.
+func TestRemoveSaysThatDocumentsAndWorkflowsAreGone(t *testing.T) {
+	transfer := workflow.Action{Kind: workflow.ActionTransfer, TransferFromAccountID: "checking", TransferToAccountID: "pot"}
+	filed := rules.Rule{ID: "filed", SetCategoryID: "food", Conditions: []rules.RuleCondition{{Field: rules.ConditionFieldAccount, Op: rules.ConditionOpIs, Value: "pot"}}}
+	for name, c := range map[string]struct {
+		files     []string
+		rules     []rules.Rule
+		workflows []workflow.Workflow
+		want      []kernel.Notice
+	}{
+		"nothing": {nil, []rules.Rule{{ID: "coffee", Match: "coffee", SetCategoryID: "food"}}, []workflow.Workflow{{ID: "other", Actions: []workflow.Action{{Kind: workflow.ActionNotify}}}}, nil},
+		"one of each": {[]string{"terms"}, []rules.Rule{filed}, nil, []kernel.Notice{
+			{Code: accounts.NoticeAutomationGone}, {Code: accounts.NoticeFileGone}}},
+		"several": {[]string{"terms", "card"}, []rules.Rule{filed}, []workflow.Workflow{{ID: "save", Enabled: true, Actions: []workflow.Action{transfer}}}, []kernel.Notice{
+			{Code: accounts.NoticeAutomationsGone, Args: []any{2}}, {Code: accounts.NoticeFilesGone, Args: []any{2}}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, api := household(t)
+			pot := asset("pot", "Pot", domain.TypeSavings)
+			for _, id := range c.files {
+				pot.DocRefs = append(pot.DocRefs, domain.AccountDocRef{ArtifactID: id, Label: id})
+				kerneltest.Seed(t, f, kernel.Artifacts, domain.Artifact{ID: id, Name: id})
+			}
+			kerneltest.Seed(t, f, kernel.Accounts, pot)
+			kerneltest.Seed(t, f, kernel.Rules, c.rules...)
+			kerneltest.Seed(t, f, kernel.Workflows, c.workflows...)
+			receipt, err := api.Remove(t.Context(), "pot")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(receipt.Notices, c.want) {
+				t.Errorf("it says %v, want %v", receipt.Notices, c.want)
+			}
+		})
+	}
+}
+
+// Shares that somebody had entered one by one went with their account, and nobody said so.
+func TestRemoveSaysThatInvestmentsAreGone(t *testing.T) {
+	shares := func(id, account string) domain.Holding { return domain.Holding{ID: id, AccountID: account, Name: id} }
+	for name, c := range map[string]struct {
+		holdings []domain.Holding
+		want     []kernel.Notice
+	}{
+		"in another account": {[]domain.Holding{shares("a", "savings")}, nil},
+		"one":                {[]domain.Holding{shares("a", "pot"), shares("b", "savings")}, []kernel.Notice{{Code: accounts.NoticeHoldingGone}}},
+		"several":            {[]domain.Holding{shares("a", "pot"), shares("b", "pot")}, []kernel.Notice{{Code: accounts.NoticeHoldingsGone, Args: []any{2}}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, api := household(t)
+			kerneltest.Seed(t, f, kernel.Accounts, asset("pot", "Pot", domain.TypeInvestment))
+			kerneltest.Seed(t, f, kernel.Holdings, c.holdings...)
+			receipt, err := api.Remove(t.Context(), "pot")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(receipt.Notices, c.want) {
+				t.Errorf("it says %v, want %v", receipt.Notices, c.want)
+			}
+		})
+	}
+}
+
+func TestUndoingARemovalGivesTheLinksBack(t *testing.T) {
+	f, api := household(t)
+	seedReferences(t, f)
+	before := f.Store.Dump()["recurring"]
+	receipt, err := api.Remove(t.Context(), "spare")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Kernel.Undo(t.Context(), receipt); err != nil {
+		t.Fatal(err)
+	}
+	if after := f.Store.Dump()["recurring"]; !reflect.DeepEqual(before, after) {
+		t.Errorf("the bills were %v and are %v", before, after)
 	}
 }
 
@@ -155,10 +300,11 @@ func TestRemoveTakesTheAccountOutOfRules(t *testing.T) {
 func TestRemoveTakesTheAccountOutOfWorkflows(t *testing.T) {
 	f, api := household(t)
 	move := workflow.Action{Kind: workflow.ActionTransfer, TransferFromAccountID: "checking", TransferToAccountID: "spare"}
+	back := workflow.Action{Kind: workflow.ActionTransfer, TransferFromAccountID: "spare", TransferToAccountID: "checking"}
 	note := workflow.Action{Kind: workflow.ActionNotify}
 	kerneltest.Seed(t, f, kernel.Workflows,
 		workflow.Workflow{ID: "only", Enabled: true, Actions: []workflow.Action{move}},
-		workflow.Workflow{ID: "both", Enabled: true, Actions: []workflow.Action{note, move}},
+		workflow.Workflow{ID: "both", Enabled: true, Actions: []workflow.Action{note, move, back}},
 		workflow.Workflow{ID: "neither", Enabled: true, Actions: []workflow.Action{note}},
 	)
 	if _, err := api.Remove(t.Context(), "spare"); err != nil {

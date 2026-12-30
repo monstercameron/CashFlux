@@ -164,7 +164,7 @@ func TestSetPasswordEvictsEveryOtherSession(t *testing.T) {
 	}
 }
 
-// Recovery already revoked every prior session (RotateLocalRecovery does it in
+// Recovery already revoked every prior session (changeCredentials does it in
 // the credential-swap transaction). Pinned here alongside the SetPassword case
 // so the two halves of "a credential change evicts everyone else" cannot drift
 // apart — only SetPassword was missing it.

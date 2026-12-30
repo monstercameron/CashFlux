@@ -6,12 +6,17 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/monstercameron/CashFlux/internal/counted"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/payeealias"
 )
 
@@ -27,6 +32,9 @@ const (
 // books is what the area reads. taken and left are by event, then by transaction.
 type books struct {
 	r            kernel.Reader
+	today        time.Time
+	rates        currency.Rates
+	counter      counted.Counter
 	transactions []domain.Transaction
 	byID         map[string]domain.Transaction
 	events       map[string]domain.Event
@@ -37,9 +45,13 @@ type books struct {
 	names        *payeealias.Resolver
 }
 
-func readBooks(r kernel.Reader) (*books, error) {
-	b := &books{r: r}
-	var err error
+func readBooks(r kernel.Reader, today time.Time) (*books, error) {
+	b := &books{r: r, today: dateutil.CalendarDayUTC(today)}
+	household, err := kernel.Settings(r)
+	if err != nil {
+		return nil, err
+	}
+	b.rates = household.RatesIn(household.BaseCurrency)
 	if b.transactions, err = kernel.List(r, kernel.Transactions); err != nil {
 		return nil, err
 	}
@@ -60,12 +72,40 @@ func readBooks(r kernel.Reader) (*books, error) {
 		return nil, err
 	}
 	b.taken, b.left = members(b.links, domain.TxnLinkEventTxn), members(b.links, domain.TxnLinkNotInEvent)
+	b.counter = kernelread.Counter(b.transactions, b.links, b.rates, b.today)
 	aliases, err := kernel.List(r, kernel.PayeeAliases)
 	if err != nil {
 		return nil, err
 	}
 	b.names = payeealias.NewResolver(aliases)
 	return b, nil
+}
+
+func isLater(t domain.Transaction, today time.Time) bool {
+	return dateutil.CalendarDayUTC(t.Date).After(today)
+}
+
+func isLeftOut(t domain.Transaction, today time.Time) bool {
+	return !isLater(t, today) && t.ExcludeFromReports && !t.IsBalanceCheckpoint()
+}
+
+// countedAmount returns what t counts for in an event on today, or counts=false when it is a
+// transfer, dated after today, left out of reports, or a balance correction.
+func countedAmount(counter counted.Counter, t domain.Transaction, today time.Time) (amount money.Money, counts bool, err error) {
+	if t.IsTransfer() || isLater(t, today) {
+		return money.Money{}, false, nil
+	}
+	entry, err := counter.Count(t)
+	if err != nil {
+		return money.Money{}, false, err
+	}
+	if entry.Kind != counted.Spent && entry.Kind != counted.Income {
+		return money.Money{}, false, nil
+	}
+	if entry.NoRate {
+		return entry.Own, true, nil
+	}
+	return entry.Value, true, nil
 }
 
 // members returns the transactions that links of a kind tie to every event.
@@ -110,7 +150,7 @@ func (b *books) placeOf(event domain.Event, t domain.Transaction) (Place, bool) 
 	case b.left[event.ID][t.ID]:
 		return Left, event.Covers(t.Date)
 	}
-	return Proposed, !t.IsBalanceCheckpoint() && b.categories[t.CategoryID].Kind != domain.KindIncome && event.Covers(t.Date)
+	return Proposed, !t.OnlyCorrects() && b.categories[t.CategoryID].Kind != domain.KindIncome && event.Covers(t.Date)
 }
 
 // proposed counts the payments that wait for an answer.
@@ -127,7 +167,7 @@ func (b *books) proposed(event domain.Event) int {
 // why says what speaks for a payment, the strongest reason first.
 func (b *books) why(words []string, t domain.Transaction) Why {
 	switch {
-	case shares(words, b.payee(t)+" "+t.Payee+" "+t.Desc+" "+strings.Join(t.Tags, " ")):
+	case shares(words, b.payee(t)+" "+t.Payee+" "+t.Desc+" "+strings.Join(domain.PersonTags(t.Tags), " ")):
 		return WhyName
 	case shares(words, b.categories[t.CategoryID].Name):
 		return WhyCategory

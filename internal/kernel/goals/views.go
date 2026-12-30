@@ -11,8 +11,8 @@ import (
 
 // View says which goals a page is about. The filters add up.
 type View struct {
-	// MemberID keeps the goals of one member, without the shared ones, or with Household only the
-	// shared ones. What is free always counts the goals of everybody.
+	// MemberID keeps what is in the view of one member, as on Home: their goals and the shared ones, and
+	// their money and that of the household. With Household it keeps only the shared goals, and all money.
 	MemberID string
 	// AccountID keeps the goals that have money set aside in an account.
 	AccountID string
@@ -36,7 +36,7 @@ type Page struct {
 	HasFinished bool
 	// CanOrder reports two active goals or more, in any view.
 	CanOrder bool
-	// Members are those who own a goal, by name. A shared goal adds nobody.
+	// Members are the members of the household, by name, also those without a goal of their own.
 	Members []Choice
 	// Opening is nil when the view has no goal that is not finished.
 	Opening *Opening
@@ -80,9 +80,9 @@ const (
 	// in Open and Partly nothing counts in Amount that goes to a debt; that is Debts. Amount is zero when
 	// only debts ask for money.
 	Done Case = "done"
-	// Lacking means that the goals still need more this month than is free in all accounts, with what
+	// Lacking means that the goals still need more this month than is free, with what
 	// they ask for a debt. Amount is the difference, as in Proposal.Lacking. In this case and the next two
-	// Free is what is free in the whole household, as in Proposal.Free, in its currency; Amount.Missing
+	// Free is what is free for the view, as in Proposal.Free, in the household's currency; Amount.Missing
 	// names what it leaves out.
 	Lacking Case = "lacking"
 	// Open means that nothing was set aside yet this month. Amount is what the goals still need.
@@ -100,15 +100,18 @@ type Opening struct {
 	// there for one while nobody has said so, in the four cases about this month. Nothing is set aside for
 	// them.
 	Debts kernel.Total
-	// Spendable is what Home says can be spent, in the four cases about this month: Free less what all
-	// goals of the household still ask for, whoever they belong to, and never below zero. A page that names
+	// Spendable is what Home says can be spent for the same member, in the four cases about this month: Free
+	// less what all goals of the view still ask for, and never below zero. A page that names
 	// Free says that the goals are not taken off yet, or people take the two for one figure.
 	Spendable money.Money
-	// Member is the name of the member of the view; empty for everyone and for Household.
+	// Member is the name of the member of the view; empty for everyone, for Household and in a view of one
+	// account, where the goals of everybody count.
 	Member string
 	// Account is the name of the account of the view.
 	Account     string
 	Done, Count int
+	// Behind is how many money goals in the view are late or behind.
+	Behind int
 }
 
 // ConcernKind says what is wrong, worst first in the order of the constants.
@@ -288,9 +291,11 @@ type Row struct {
 	// Order and Trial mean the same by it.
 	Finish time.Time
 	// Stops are the monthly amounts Trial offers, in order, and Now is the index of today's part.
-	// Nil when nothing can be tried.
-	Stops []money.Money
-	Now   int
+	// NowOutcome is the outcome of today's part (matching Trial.Stops[Trial.Now].Outcome) so the
+	// page can show the settled trial wording before Trial loads. Stops is nil when nothing can be tried.
+	Stops      []money.Money
+	Now        int
+	NowOutcome Outcome
 	// Percent is how much of the target is reached, rounded down, from 0 to 100.
 	Percent int
 	// Expected is where a goal about money with a day should be today to get there in equal steps
@@ -325,6 +330,9 @@ type Goal struct {
 	Left, Over *money.Money
 	// Free is what is left of a month for a goal that is behind: of the month Reading is about.
 	Free *money.Money
+	// Extra is what a debt goal asks for each month on top of what bills already pay toward the debt,
+	// or nil when there are no bills or no extra amount.
+	Extra *money.Money
 	// PausedUntil is zero when it is not paused, FinishedOn when it is not finished or not known.
 	PausedUntil, FinishedOn time.Time
 	// Concern is its own ConcernLate or ConcernBehind, or nil.
@@ -414,7 +422,7 @@ const (
 	EntryRoundUp EntryKind = "roundUp"
 	EntryOut     EntryKind = "out"
 	// EntrySpent is a purchase in the goal's category, and EntryBack what came back when it was
-	// deleted or changed.
+	// deleted, changed or refunded.
 	EntrySpent EntryKind = "spent"
 	EntryBack  EntryKind = "back"
 	// EntryBefore is what older versions wrote down as saved, and for a goal that pays off a debt what was

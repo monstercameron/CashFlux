@@ -5,6 +5,7 @@ package allocate
 import (
 	"context"
 	"slices"
+	"sync"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -13,7 +14,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel/allocation"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -24,12 +24,44 @@ import (
 // while previewStops renders the exact same slider geometry from Plan on frame 1 so nothing jumps.
 type trial struct {
 	// of is the place that is chosen: the one in the address, or the first that gets something.
-	of           rx.Getter[string]
-	armed        *rx.Signal[bool]
-	data         *design.Data[tried]
-	stop         *rx.Signal[float64]
-	pendingStep  int
-	pendingPlace string
+	of      rx.Getter[string]
+	armed   *rx.Signal[bool]
+	data    *design.Data[tried]
+	stop    *rx.Signal[float64]
+	pending pendingStep
+}
+
+// pendingStep holds the taps on more and less until the stops of their place are there. A tap and
+// the answer come from different goroutines, so whichever is second takes the taps, once.
+type pendingStep struct {
+	mu    sync.Mutex
+	by    int
+	place string
+}
+
+func (w *pendingStep) add(place string, by int) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.by += by
+	w.place = place
+}
+
+// take returns the taps that wait for a place and forgets them. Taps for another place stay.
+func (w *pendingStep) take(place string) int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.place != "" && w.place != place {
+		return 0
+	}
+	by := w.by
+	w.by, w.place = 0, ""
+	return by
+}
+
+func (w *pendingStep) clear() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.by, w.place = 0, ""
 }
 
 // tryAsk is what a trial depends on: the split without the amount of its own place, so that letting
@@ -51,7 +83,7 @@ func (p *page) tries(ctx context.Context) *trial {
 		if asked := p.rc.Query(t, tryKey); s.find(asked) != nil {
 			return asked
 		}
-		if places := takers(s.Plan); len(places) > 0 {
+		if places := s.Takers(); len(places) > 0 {
 			return places[0].ID
 		}
 		return ""
@@ -78,9 +110,7 @@ func (p *page) tries(ctx context.Context) *trial {
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		now, ok := tr.loaded(t)
 		if ok {
-			if tr.pendingStep != 0 && (tr.pendingPlace == "" || tr.pendingPlace == now.PlaceID) {
-				step := tr.pendingStep
-				tr.pendingStep, tr.pendingPlace = 0, ""
+			if step := tr.pending.take(now.PlaceID); step != 0 {
 				tr.stop.Set(float64(min(max(now.Now+step, 0), len(now.Stops)-1)))
 				rx.After(ctx, 0, p.settle)
 				return
@@ -114,21 +144,13 @@ func (tr *trial) arm() {
 	}
 }
 
-func unitOf(code string) int64 {
-	one := int64(1)
-	for range currency.Decimals(code) {
-		one *= 10
-	}
-	return one
-}
-
 // previewStops delegates to allocation.Plan.Stops so the slider renders at its final size and
 // value on frame 1 without duplicating the kernel's stop-list math.
 func previewStops(s sheet, id string) ([]money.Money, int) {
 	if s.Amount == nil || id == "" {
 		return nil, -1
 	}
-	return s.Plan.Stops(id, s.ask.Fixed, unitOf(s.Amount.Currency))
+	return s.Plan.Stops(id, s.ask.Fixed)
 }
 
 // stopList returns the authoritative Trial stops once loaded, otherwise previewStops from Plan.
@@ -173,10 +195,15 @@ func (tr *trial) trying(t *rx.Track) (allocation.Stop, bool) {
 func (p *page) step(by int) {
 	now, ok := p.trial.loaded(rx.Untracked())
 	if !ok {
-		p.trial.pendingStep += by
-		p.trial.pendingPlace = p.trial.of(rx.Untracked())
+		p.trial.pending.add(p.trial.of(rx.Untracked()), by)
 		p.trial.arm()
-		return
+		// The stops may have arrived just before the step was queued. Nobody else would take it then.
+		if now, ok = p.trial.loaded(rx.Untracked()); !ok {
+			return
+		}
+		if by = p.trial.pending.take(now.PlaceID); by == 0 {
+			return
+		}
 	}
 	p.trial.stop.Set(float64(min(max(int(p.trial.stop.Peek())+by, 0), len(now.Stops)-1)))
 	p.settle()
@@ -191,7 +218,7 @@ func (p *page) settle() {
 		return
 	}
 	i := min(max(int(p.trial.stop.Peek()), 0), len(list)-1)
-	p.trial.pendingStep, p.trial.pendingPlace = 0, ""
+	p.trial.pending.clear()
 	var amount *money.Money
 	if i != nowIdx {
 		chosen := list[i]
@@ -240,8 +267,8 @@ func (p *page) slider(ctx context.Context, id string, stops int) h.Node {
 	}
 	return design.WhatIf(ctx, design.WhatIfOpts{
 		ID: "part", Label: kit.Fn(func(t *rx.Track) string { return place(t).Name }), Value: p.trial.stop, Stops: stops,
-		Format: func(i int) string {
-			_, list, _ := p.stopList(rx.Untracked())
+		Format: func(t *rx.Track, i int) string {
+			_, list, _ := p.stopList(t)
 			if len(list) == 0 {
 				return ""
 			}
@@ -263,25 +290,29 @@ func (p *page) slider(ctx context.Context, id string, stops int) h.Node {
 
 // amountActions move the amount by one stop, for whoever does not drag, and lead away from it.
 func (p *page) amountActions(ctx context.Context, id string) h.Node {
-	name := p.data.Peek().find(id)
-	if name == nil {
-		return h.Fragment()
+	name := ""
+	named := func(key string) kit.Text {
+		return kit.Fn(func(t *rx.Track) string {
+			if now, _ := p.data.Get(t); now.find(id) != nil {
+				name = now.find(id).Name
+			}
+			return i18n.T(ctx, key, design.Named("place", name))
+		})
 	}
 	at := func(t *rx.Track) (stop, last int) {
 		_, list, _ := p.stopList(t)
 		return int(p.trial.stop.Get(t)), len(list) - 1
 	}
-	word := i18n.Str("place", name.Name)
 	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
 			return design.Button(ctx, kit.ButtonOpts{
-				Common: kit.Common{ID: "part-less", AriaLabel: kit.Msg("web.allocate.part.less", word), Disabled: func(t *rx.Track) bool { stop, _ := at(t); return stop <= 0 }},
+				Common: kit.Common{ID: "part-less", AriaLabel: named("web.allocate.part.less"), Disabled: func(t *rx.Track) bool { stop, _ := at(t); return stop <= 0 }},
 				Icon:   "−", IconOnly: true, Variant: kit.Outline, OnClick: func() { p.step(-1) },
 			})
 		},
 		func(ctx context.Context) h.Node {
 			return design.Button(ctx, kit.ButtonOpts{
-				Common: kit.Common{ID: "part-more", AriaLabel: kit.Msg("web.allocate.part.more", word), Disabled: func(t *rx.Track) bool { stop, last := at(t); return stop >= last }},
+				Common: kit.Common{ID: "part-more", AriaLabel: named("web.allocate.part.more"), Disabled: func(t *rx.Track) bool { stop, last := at(t); return stop >= last }},
 				Icon:   "+", IconOnly: true, Variant: kit.Outline, OnClick: func() { p.step(1) },
 			})
 		},

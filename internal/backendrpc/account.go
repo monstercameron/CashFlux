@@ -70,6 +70,17 @@ type ExportSnapshot struct {
 	UpdatedAt   time.Time
 }
 
+// ExportSealedWorkspace says what the server keeps of a household that devices sync sealed: how much it
+// is and when it came. The server cannot read the records, and Note says how to take them along.
+type ExportSealedWorkspace struct {
+	WorkspaceID  string    `json:"workspaceId"`
+	Changes      int64     `json:"changes"`
+	Bytes        int64     `json:"bytes"`
+	LastReceived time.Time `json:"lastReceived,omitzero"`
+	Deleted      bool      `json:"deleted"`
+	Note         string    `json:"note"`
+}
+
 // ExportBlob mirrors the JSON shape of server.Blob inside AccountExport.
 type ExportBlob struct {
 	Hash      string
@@ -120,16 +131,17 @@ type ExportAuditEvent struct {
 // ExportAccountResponse mirrors server.AccountExport without password, token,
 // or recovery hashes.
 type ExportAccountResponse struct {
-	ExportedAt      time.Time           `json:"exportedAt"`
-	User            ExportUser          `json:"user"`
-	Workspaces      []ExportWorkspace   `json:"workspaces"`
-	Snapshots       []ExportSnapshot    `json:"snapshots"`
-	Blobs           []ExportBlob        `json:"blobs"`
-	Usage           []ExportUsage       `json:"usage"`
-	Subscription    *ExportSubscription `json:"subscription,omitempty"`
-	AIKeyProviders  []string            `json:"aiKeyProviders"`
-	AuditEvents     []ExportAuditEvent  `json:"auditEvents"`
-	RefreshSessions int                 `json:"refreshSessions"`
+	ExportedAt      time.Time               `json:"exportedAt"`
+	User            ExportUser              `json:"user"`
+	Workspaces      []ExportWorkspace       `json:"workspaces"`
+	Snapshots       []ExportSnapshot        `json:"snapshots"`
+	Sealed          []ExportSealedWorkspace `json:"sealed"`
+	Blobs           []ExportBlob            `json:"blobs"`
+	Usage           []ExportUsage           `json:"usage"`
+	Subscription    *ExportSubscription     `json:"subscription,omitempty"`
+	AIKeyProviders  []string                `json:"aiKeyProviders"`
+	AuditEvents     []ExportAuditEvent      `json:"auditEvents"`
+	RefreshSessions int                     `json:"refreshSessions"`
 }
 
 // DeleteOwnAccountRequest asks to permanently delete the caller's own account.

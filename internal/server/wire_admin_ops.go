@@ -54,6 +54,9 @@ func migrationRefusalOpError(err error) *adminOpError {
 	case errors.Is(err, ErrMigrationTargetUnlocked):
 		return newAdminOpErr(ErrorReasonFailedPrecondition,
 			"suspend the target account first — it must be locked while its data changes hands")
+	case errors.Is(err, ErrMigrationSealedUnsupported):
+		return newAdminOpErr(ErrorReasonFailedPrecondition,
+			"sealed workspaces cannot be replaced, merged, or rolled back on the server")
 	default:
 		return newAdminOpErr(ErrorReasonInternal, "migration failed")
 	}

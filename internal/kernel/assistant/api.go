@@ -44,6 +44,8 @@ import (
 const (
 	// ProblemQuestion: the question has no words.
 	ProblemQuestion = "assistant.problem.question"
+	// ProblemLong means that a question has more letters than its value.
+	ProblemLong = "assistant.problem.long"
 	// ProblemTitle: the title has no words.
 	ProblemTitle = "assistant.problem.title"
 	// ProblemTitleLong: the title is longer than 120 characters.
@@ -161,6 +163,9 @@ type API interface {
 	// others with Daily, Weekly or Monthly. The first run is at the beginning of the next day, week or
 	// month. It is refused with ProblemShare too while the helper is Moved.
 	SetHelper(ctx context.Context, id string, often Often) (kernel.Receipt, error)
+	// SwitchOn is Allow and SetHelper in one change, so that nothing stays allowed after its Undo, or when the
+	// helper cannot be switched on.
+	SwitchOn(ctx context.Context, id string, share Share, often Often) (kernel.Receipt, error)
 	// SetDigest sets how often new findings make a notification. It needs no particular access,
 	// and it belongs to the member.
 	SetDigest(ctx context.Context, often Often) (kernel.Receipt, error)
@@ -346,12 +351,14 @@ type Question struct {
 
 // The records and pages a question can be about.
 const (
-	AboutBudget  = "budget"
-	AboutFinding = "finding"
-	AboutCredit  = "credit"
-	AboutRules   = "rules"
-	AboutHealth  = "health"
-	AboutReport  = "report"
+	AboutBudget   = "budget"
+	AboutGoal     = "goal"
+	AboutFinding  = "finding"
+	AboutCredit   = "credit"
+	AboutRules    = "rules"
+	AboutHealth   = "health"
+	AboutReport   = "report"
+	AboutAllocate = "allocate"
 )
 
 // Asked is the outcome of Ask.
@@ -359,8 +366,9 @@ type Asked struct {
 	kernel.Receipt
 	// Needs is what the service would have to see for an answer, Nothing when the device had one.
 	Needs Share
-	// Agreed is set when the conversation already allows that much for the service of the settings,
-	// and that is Ready, so that Send can follow without asking the person again.
+	// Agreed is set when the conversation already allows that much for the service of the settings, when every
+	// kind of data that would go along was named before, and the service is Ready, so that Send can follow
+	// without asking the person again.
 	Agreed bool
 }
 
@@ -436,7 +444,8 @@ type Sending struct {
 	MessageID string
 	// Share is kept for the conversation and this service, until it is changed.
 	Share Share
-	// Stamp is the one of the Preview. For a conversation that has Agreed it may be empty.
+	// Stamp is the one of the Preview. For a conversation that has Agreed it may be empty, unless a kind of data goes
+	// along that no preview has named, such as credit limits. Then it is refused with kernel.ErrConflict.
 	Stamp kernel.Stamp
 }
 

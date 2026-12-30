@@ -74,7 +74,7 @@ func Prepare(in Input) *Prepared {
 			desc:   categorytree.DescendantsOfAll(in.Categories, b.TrackedCategoryIDs()),
 		})
 	}
-	p.upcoming = bills.UpcomingAll(in.Accounts, in.Recurring, in.Now)
+	p.upcoming = bills.UpcomingAll(in.Accounts, in.Recurring, in.Now, in.Rates)
 	return p
 }
 
@@ -128,7 +128,7 @@ func (p *Prepared) Fit(bill bills.Bill) Fact {
 		fact.Err = fmt.Errorf("bill-fit base currency is unavailable")
 		return fact
 	}
-	start, end := budgeting.PeriodRange(matched.budget.Period, bill.DueDate, p.input.WeekStart)
+	start, end := budgeting.RangeOn(matched.budget, bill.DueDate, p.input.WeekStart, time.Time{})
 	spent, err := budgeting.Spent(matched.budget, p.input.Ledger, start, end, p.input.Rates)
 	if err != nil {
 		fact.Err = fmt.Errorf("calculate budget spend: %w", err)

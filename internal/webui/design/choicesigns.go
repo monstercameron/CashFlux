@@ -19,6 +19,8 @@ import (
 
 // The pictures of ways to look at something, where Widgets has no glyph.
 var (
+	// One arrow goes out while the other comes in: money that goes from one place to another.
+	picMove = &picture{"move", []signPart{{path: goesOut, move: away("translateX(3px)", signBrisk, signNow)}, {path: comesIn, move: away("translateX(-3px)", signBrisk, afterStep)}}}
 	// The lines are written one after the other.
 	picList = &picture{"list", []signPart{{path: "M4 6.5v.1M4 12v.1M4 17.5v.1"}, {path: "M8 6.5h12", move: drawn(signNow)}, {path: "M8 12h12", move: drawn(afterStep)}, {path: "M8 17.5h12", move: drawn(afterBeat)}}}
 	// The columns grow down.
@@ -32,6 +34,13 @@ var (
 	picYear = &picture{"year", []signPart{{path: "M4 4.5h16v15.5H4z"}, {path: "M8 9v.1M12 9v.1M16 9v.1", move: drawn(signNow)}, {path: "M8 12.5v.1M12 12.5v.1M16 12.5v.1", x: 12, y: 12.5, move: popped(afterStep)}, {path: "M8 16v.1M12 16v.1M16 16v.1", x: 12, y: 16, move: popped(afterBeat)}}}
 	// The picture on the screen comes on.
 	picDevice = &picture{"device", []signPart{{path: "M3.5 5h17v11h-17zM9 20h6M12 16v4"}, {path: "m9 10.5 2 2 4-4", move: drawn(signNow)}}}
+
+	// The tick comes into the shield.
+	picShield = &picture{"shield", []signPart{{path: "M12 3.5 19 6v5.5c0 4.4-3 7.4-7 9-4-1.6-7-4.6-7-9V6z"}, {path: "m9 11.5 2.2 2.2 3.8-3.9", move: drawn(signNow)}}}
+	// The pin lands on its place.
+	picTrip = &picture{"trip", []signPart{{path: "M12 20.5c-4-4.4-6-7.3-6-10.2a6 6 0 0 1 12 0c0 2.9-2 5.8-6 10.2zM12 8.1a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4z", x: 12, y: 12, move: away("translateY(-3px)", signBrisk, signNow)}}}
+	// Struck out: the question does not count.
+	picBeside = &picture{"beside", []signPart{{path: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z"}, {path: "m6.4 6.4 11.2 11.2", move: drawn(signNow)}}}
 
 	picMinus = &picture{"minus", []signPart{{path: "M5 12h14", x: 12, y: 12, move: away("scale(0.7, 1)", signBrisk, signNow)}}}
 	picUp    = &picture{"up", []signPart{{path: "M12 19V5M6 11l6-6 6 6", move: away("translateY(-3px)", signBrisk, signNow)}}}
@@ -66,7 +75,7 @@ var choiceSigns = []labelSign{
 	{sign{glyph: glyph.Contrast}, map[string][]string{"en": {"high contrast"}, "es": {"alto contraste"}}},
 	{sign{picture: picDevice}, map[string][]string{"en": {"as your device"}, "es": {"como tu dispositivo"}}},
 	{sign{picture: picLamp}, map[string][]string{"en": {"insights"}, "es": {"observaciones"}}},
-	{sign{glyph: glyph.Refresh}, map[string][]string{"en": {"automations"}, "es": {"automatizaciones"}}},
+	{sign{glyph: glyph.Refresh}, map[string][]string{"en": {"automations", "workflows"}, "es": {"automatizaciones"}}},
 	{sign{picture: picPlan}, map[string][]string{"en": {"plan"}, "es": {"plan"}}},
 	{sign{picture: picDebt}, map[string][]string{"en": {"cards"}, "es": {"tarjetas"}}},
 	{sign{picture: picHousehold}, map[string][]string{"en": {"people"}, "es": {"personas"}}},
@@ -83,7 +92,7 @@ func choiceSign(label string) *sign {
 }
 
 var choiceSignStyle = ds.Lazy{Build: func() css.Sheet {
-	return css.Style(css.Decls("display: inline-flex; flex: none"))
+	return css.Style(css.Decls("display: inline-flex; align-items: center; justify-content: center; vertical-align: -0.2em; flex: none"))
 }}
 
 // choiceMarks draws a sign for each of these labels, or none at all. Signs help to tell choices apart, so
@@ -118,6 +127,8 @@ func choiceRules() []css.GlobalRule {
 	return []css.GlobalRule{
 		// The place Widgets has for a sign is a line of text, on which a picture would stand too high.
 		css.Global(css.LayerWhen, "span:has(> [data-choice-sign])", css.Decls("display: flex")),
+		// Center all category icons (both static SVG paths and wrapped picture signs) evenly inside pickers and rows.
+		css.Global(css.LayerWhen, "span:has(> [data-category-sign])", css.Decls("display: inline-flex; align-items: center; justify-content: center")),
 		// On the baseline the line would keep room for the tails of letters below, and the words stand too high.
 		css.Global(css.LayerWhen, "button > span:has(> span > [data-choice-sign])", css.Decls("vertical-align: top")),
 		css.GlobalMedia(css.LayerWhen, ds.BelowMD, long+", span:has(> "+long+")", css.Decls("display: none")),

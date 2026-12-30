@@ -3,8 +3,6 @@
 package kernelread
 
 import (
-	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -18,9 +16,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/figures"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/smart"
 	"github.com/monstercameron/CashFlux/internal/smartai"
-	"github.com/monstercameron/CashFlux/internal/smartengine"
 )
 
 // Where the pages keep what figures refer to.
@@ -68,8 +66,14 @@ func RecordsWithOwn(r kernel.Reader, now time.Time) (figures.Records, map[string
 	}
 	start, end := dateutil.MonthRange(now)
 	data := engineenv.Data{Now: now, HouseholdMethod: budgeting.ParseMethodology(household.BudgetMethodology), Rates: Rates(household), PeriodStart: start, PeriodEnd: end, IdleBenchmarkAPRPercent: p.IdleCashBenchmarkAPR}.WithPreferences(p)
+	if data.Everyday, err = FlexPlan(r, household); err != nil {
+		return out, nil, nil, err
+	}
 	debts, err := ReadDebts(r, now)
 	if err != nil {
+		return out, nil, nil, err
+	}
+	if err := kernel.Turn(r); err != nil {
 		return out, nil, nil, err
 	}
 	payable := debts.Payable()
@@ -78,11 +82,11 @@ func RecordsWithOwn(r kernel.Reader, now time.Time) (figures.Records, map[string
 	var events []domain.Event
 	for _, load := range []func() error{
 		into(r, kernel.Members, &data.Members),
-		into(r, kernel.Budgets, &data.Budgets),
-		into(r, kernel.Goals, &data.Goals),
+		func() (err error) { data.Budgets, err = LiveBudgets(r); return err },
 		into(r, kernel.Earmarks, &data.Earmarks),
 		into(r, kernel.Tasks, &data.Tasks),
 		into(r, kernel.Categories, &data.Categories),
+		into(r, kernel.PayeeAliases, &data.PayeeAliases),
 		into(r, kernel.CustomFields, &data.CustomDefs),
 		into(r, kernel.Molecules, &data.Molecules),
 		into(r, kernel.Plans, &data.Plans),
@@ -94,27 +98,43 @@ func RecordsWithOwn(r kernel.Reader, now time.Time) (figures.Records, map[string
 			return out, nil, nil, err
 		}
 	}
+	if data.Goals, err = goalbook.All(r, dateutil.CalendarDayUTC(now)); err != nil {
+		return out, nil, nil, err
+	}
 	if data.Goals, err = goalplan.WithDebts(data.Goals, data.Accounts, nil, data.Transactions, data.Rates, now); err != nil {
 		return out, nil, nil, err
 	}
-	data.Settled, data.Rest, data.Behind = payable.Settled, payable.Rest, payable.Behind
-	data.Dealt, data.Refunds = payable.Dealt, payable.Refunds
+	data.Settled, data.Rest, data.Behind, data.Charges, data.Entered = payable.Settled, payable.Rest, payable.Behind, payable.Charges, debts.Entered()
+	data.Dealt, data.Refunds, data.Given = payable.Dealt, payable.Refunds, debts.Given
 	if data.Keep, err = AmountToKeep(r, data.Rates); err != nil {
 		return out, nil, nil, err
 	}
 	if err := configured(r, &data, p.PayCycleAnchor); err != nil {
 		return out, nil, nil, err
 	}
-	for _, group := range groups {
-		data.Groups = append(data.Groups, engineenv.AccountGroupDef{Name: group.Name, VarName: group.VarName, AccountIDs: group.AccountIDs})
+	data.Groups = groupsOf(groups)
+	data.Events = eventsOf(events, func(id string) []string { return tagged(out.Links, id) })
+	data.Links = out.Links
+	if data.BudgetBills, err = RecurringWithRemoved(r); err != nil {
+		return out, nil, nil, err
 	}
-	for _, event := range events {
-		data.Events = append(data.Events, engineenv.EventDef{Name: event.Name, TxnIDs: tagged(out.Links, event.ID)})
+	if data.Matched, err = SpreadMatches(r, out.Links, data.BudgetBills); err != nil {
+		return out, nil, nil, err
 	}
-	data.Ledger = budgeting.NewNettedLedger(data.Transactions, out.Links)
+	data.Ledger = budgeting.WithAccountOwners(budgeting.NewNettedLedgerAsOf(data.Transactions, now, out.Links), data.Accounts)
 	out.Data = data
+	if err := kernel.Turn(r); err != nil {
+		return out, nil, nil, err
+	}
 	builtIn := figures.Described(data)
+	calls := figures.NewCalls(figures.RecordsOf(data))
+	for i, m := range data.Molecules {
+		out.Data.Molecules[i].Formula = calls.Shown(m.Formula)
+	}
 	own, err := OwnFigures(r, builtIn)
+	for i := range own {
+		own[i].Formula = calls.Shown(own[i].Formula)
+	}
 	for _, figure := range own {
 		out.Own = append(out.Own, figures.Definition{Name: figure.Name, Formula: figure.Formula})
 	}
@@ -191,7 +211,10 @@ func FlowRecords(r kernel.Reader, now time.Time, exprs ...string) (records figur
 		PeriodStart:     start,
 		PeriodEnd:       end,
 	}
-	if records.Data.Accounts, err = kernel.List(r, kernel.Accounts); err != nil {
+	if records.Data.Everyday, err = FlexPlan(r, household); err != nil {
+		return records, false, err
+	}
+	if records.Data.Accounts, err = Accounts(r); err != nil {
 		return records, false, err
 	}
 	if records.Data.Transactions, err = kernel.List(r, kernel.Transactions); err != nil {
@@ -247,7 +270,7 @@ func configured(r kernel.Reader, data *engineenv.Data, payCycle string) error {
 	}
 	for _, code := range smart.Migrate(counted).EnabledCodes() {
 		switch {
-		case smartengine.HasEngine(code):
+		case smart.HasRule(code):
 			data.Smart.FreeOn++
 		case smartai.Implemented(code):
 			data.Smart.AIOn++
@@ -266,11 +289,7 @@ func orStandard(set, standard int) int {
 
 // billPlan adds the paydays and what comes in on each.
 func billPlan(r kernel.Reader, data *engineenv.Data, payCycle string) error {
-	raw, _, err := kernel.Value(r, kernel.Values, bills.PlanKey)
-	if err != nil {
-		return err
-	}
-	plan, err := bills.ParsePlan(raw)
+	plan, err := kernel.SavedBy(r, kernel.Values, bills.PlanKey, bills.ParsePlan)
 	if err != nil {
 		return err
 	}
@@ -285,14 +304,8 @@ func billPlan(r kernel.Reader, data *engineenv.Data, payCycle string) error {
 	return nil
 }
 
-// decodeValue reads a stored setting. One that was never set leaves to as it is.
+// decodeValue reads a stored setting. One that was never set, or that nobody can read, leaves to as it is.
 func decodeValue(r kernel.Reader, space kernel.Keyspace, key string, to any) error {
-	raw, _, err := kernel.Value(r, space, key)
-	if err != nil || strings.TrimSpace(raw) == "" {
-		return err
-	}
-	if err := json.Unmarshal([]byte(raw), to); err != nil {
-		return fmt.Errorf("read %s: %w", key, err)
-	}
-	return nil
+	_, err := kernel.ReadSaved(r, space, key, to)
+	return err
 }

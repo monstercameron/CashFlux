@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -50,6 +51,7 @@ func TestPurchase(t *testing.T) {
 		by            time.Time
 		stuck         Stuck
 		sum           string
+		sooner        *Sooner
 	}{
 		"no price":              {in: 3000, out: 2000, try: PurchaseTry{Price: "-4"}, state: PurchaseNoPrice},
 		"now":                   {in: 3000, out: 2000, try: PurchaseTry{Price: "1500"}, state: PurchaseFits, sum: "free 4000 price -1500 left 2500 "},
@@ -63,6 +65,8 @@ func TestPurchase(t *testing.T) {
 		"a castle":              {in: 3000, out: 2000, try: PurchaseTry{Price: "9000000"}, state: PurchaseNever, stuck: StuckLong, sum: "free 4000 price -9000000 missing 8996000 "},
 		"overspending":          {in: 3000, out: 3100, try: PurchaseTry{Price: "4500"}, state: PurchaseNever, stuck: StuckOverspent, sum: "free 700 price -4500 missing 3800 "},
 		"even":                  {in: 3000, out: 3000, try: PurchaseTry{Price: "4500"}, state: PurchaseNever, stuck: StuckEven, sum: "free 1000 price -4500 missing 3500 "},
+		"now and not in June":   {in: 3000, out: 3100, try: PurchaseTry{Price: "600", Month: day(6, 1)}, state: PurchaseNever, stuck: StuckOverspent, sum: "free 700 usual -300 have 400 price -600 missing 200 ", sooner: &Sooner{Left: usd(10000)}},
+		"neither now nor later": {in: 3000, out: 3100, try: PurchaseTry{Price: "800", Month: day(6, 1)}, state: PurchaseNever, stuck: StuckOverspent, sum: "free 700 usual -300 have 400 price -800 missing 400 "},
 		"goals first":           {in: 3000, out: 2000, goals: []domain.Goal{far}, try: PurchaseTry{Price: "4500"}, state: PurchaseNever, stuck: StuckGoals},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -78,6 +82,9 @@ func TestPurchase(t *testing.T) {
 			}
 			if !got.Until.Equal(day(3, 31)) || len(got.Months) != 24 || !got.Months[0].Equal(day(4, 1)) || got.Pace == nil || got.Pace.Kept != usd((c.in-c.out)*100) || len(got.Pace.Months) != 3 {
 				t.Errorf("%+v", got)
+			}
+			if !reflect.DeepEqual(got.Sooner, c.sooner) {
+				t.Errorf("sooner it is %+v, want %+v", got.Sooner, c.sooner)
 			}
 			if (got.Pace.Goals != nil) != (c.goals != nil) {
 				t.Errorf("goals ask for %v", got.Pace.Goals)

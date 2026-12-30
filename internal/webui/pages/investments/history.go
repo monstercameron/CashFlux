@@ -170,7 +170,7 @@ func compared(ctx context.Context, p investments.Page) design.Sentence {
 	return design.Say(key, index, design.Word("until", design.Day(ctx, p.Index.Until, p.Today)), design.Word("amount", whole(p.Index.Worth)), design.Word("gap", whole(p.Index.Gap)))
 }
 
-// legend says how to read the picture. The rest is in "How it adds up". A loss here beside a gain at
+// legend says how to read the picture. The rest is in "How this adds up". A loss here beside a gain at
 // the top looks wrong until somebody says that the two count from different days.
 func legend(ctx context.Context, s story) []design.Sentence {
 	switch {
@@ -180,16 +180,11 @@ func legend(ctx context.Context, s story) []design.Sentence {
 		return []design.Sentence{design.Say("web.investments.did.short.index", design.Word("index", s.IndexName))}
 	}
 	out := []design.Sentence{design.Say("web.investments.did.short")}
-	top, here := s.Opening, s.Result.Earned
-	key := ""
-	switch {
-	case s.allTime || len(top.Worth.Missing) > 0:
-	case top.Way == investments.Up && here.IsNegative():
-		key = "web.investments.did.longer.up"
-	case top.Way == investments.Down && here.IsPositive():
-		key = "web.investments.did.longer.down"
-	}
-	if key != "" {
+	if top := s.Opening; !s.allTime && top.Against(s.Result.Earned) {
+		key := "web.investments.did.longer.up"
+		if top.Way == investments.Down {
+			key = "web.investments.did.longer.down"
+		}
 		out = append(out, design.Say(key, design.Word("amount", whole(top.Gain.Amount)), design.Word("day", design.Day(ctx, s.From, s.Today))))
 	}
 	return out

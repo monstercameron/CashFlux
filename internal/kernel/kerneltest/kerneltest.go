@@ -7,8 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
-	"path"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -215,10 +213,12 @@ type Fixture struct {
 
 	broken map[integrity.Check]string
 	unread string
-	area   string
 }
 
 // New returns a Fixture for the household's owner at Now. Options add hooks and observers.
+//
+// What a command refuses or tells is read as a person would, and a sentence that nobody can read fails the test, also
+// when that compares codes only: see Sentences.
 //
 // When the test ends the books of the household are checked, as docs/adr/0002-money.md asks, and what
 // does not tie out fails the test, whatever it was looking for. What a household can bring about by
@@ -232,15 +232,12 @@ func New(tb testing.TB, options ...func(*kernel.Config)) *Fixture {
 	for _, option := range options {
 		option(&cfg)
 	}
+	readAll(tb, &cfg)
 	k, err := kernel.New(cfg)
 	if err != nil {
 		tb.Fatalf("new kernel: %v", err)
 	}
 	f.Kernel = k
-	if _, file, _, ok := runtime.Caller(1); ok {
-		folder := path.Dir(file)
-		f.area = path.Join(path.Base(path.Dir(folder)), path.Base(folder))
-	}
 	tb.Cleanup(func() { f.checkBooks(tb) })
 	return f
 }
@@ -269,16 +266,13 @@ var waiting = map[string]bool{
 	"TestChecksGoBankByBank":    true, // accounts/page_test.go
 }
 
-// waitingAreas are the folders in which every test waits like that.
-var waitingAreas = map[string]bool{}
-
 func (f *Fixture) checkBooks(tb testing.TB) {
 	tb.Helper()
 	if tb.Skipped() {
 		return
 	}
 	report := tb.Errorf
-	if name, _, _ := strings.Cut(tb.Name(), "/"); waiting[name] || waitingAreas[f.area] {
+	if name, _, _ := strings.Cut(tb.Name(), "/"); waiting[name] {
 		report = tb.Logf
 	}
 	// The context of the test has ended.

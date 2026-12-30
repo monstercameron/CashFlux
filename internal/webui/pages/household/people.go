@@ -6,7 +6,6 @@ import (
 	"context"
 	"net/url"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -27,7 +26,7 @@ func name(ctx context.Context, who household.Who) string {
 	case who.Name == "":
 		return i18n.T(ctx, "web.household.leftUnnamed")
 	case who.Left:
-		return i18n.T(ctx, "web.household.left", i18n.Str("name", who.Name))
+		return i18n.T(ctx, "web.household.left", design.Named("name", who.Name))
 	}
 	return who.Name
 }
@@ -65,7 +64,7 @@ func personRow(ctx context.Context, person household.Person, showRole bool) desi
 		row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.household.role."+string(person.Role))})
 	}
 	if person.Default {
-		row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.household.default", i18n.Str("name", person.Name))})
+		row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.household.default", design.Named("name", person.Name))})
 	}
 	return row
 }
@@ -89,7 +88,7 @@ func month(ctx context.Context, flow household.Flow) string {
 	if len(missing) == 0 {
 		return text
 	}
-	currencies := i18n.Str("currencies", strings.Join(slices.Compact(slices.Sorted(slices.Values(missing))), i18n.T(ctx, "web.household.sep")))
+	currencies := i18n.Str("currencies", design.Listed(ctx, design.Together(missing)))
 	if text == "" {
 		return i18n.T(ctx, "web.household.month.missing", currencies)
 	}
@@ -99,7 +98,7 @@ func month(ctx context.Context, flow household.Flow) string {
 func unassigned(ctx context.Context, u household.Unassigned) design.Group {
 	href := url.Values{"member": {"none"}, "from": {u.From.Format(time.DateOnly)}, "to": {u.To.Format(time.DateOnly)}}
 	return design.Group{ID: "nobody", Title: i18n.T(ctx, "web.household.nobody"), Note: i18n.T(ctx, "web.household.nobody.note"), Rows: []design.Row{{
-		ID: "unassigned", Title: i18n.Plural(ctx, "web.household.nobody.count", float64(u.Count), i18n.Int("count", u.Count)), Note: month(ctx, u.Flow),
+		ID: "unassigned", Title: i18n.Plural(ctx, "web.household.nobody.count", float64(u.Count), design.Count("count", u.Count)), Note: month(ctx, u.Flow),
 		Actions: []widgets.Action{{ID: "choose", Label: kit.Msg("web.household.nobody.choose"), Variant: kit.Ghost, Href: "/transactions?" + href.Encode()}},
 	}}}
 }

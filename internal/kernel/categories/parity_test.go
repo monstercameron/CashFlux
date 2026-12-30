@@ -147,7 +147,7 @@ func oldTotal(f *figures, id string) (*sum, error) {
 }
 
 func oldPage(b *books, ask View) (Page, error) {
-	book, base, err := b.lookback()
+	book, base, err := b.lookback(lookback.Asked{})
 	if err != nil {
 		return Page{}, err
 	}
@@ -368,6 +368,7 @@ func TestCategoriesParityMatchesOriginal(t *testing.T) {
 		if hasUneven {
 			f.Broken("parity test includes uneven split records", integrity.CheckSplitSum)
 		}
+		f.Broken("parity test includes arbitrary legacy category shapes", integrity.CheckTransferExtras, integrity.CheckSplitCategory, integrity.CheckCategoryDirection)
 		kerneltest.Seed(t, f, kernel.Transactions, txns...)
 
 		api := New(f.Kernel)

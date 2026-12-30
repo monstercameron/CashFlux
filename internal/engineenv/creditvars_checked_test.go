@@ -127,7 +127,8 @@ func TestCreditVarsCheckedRejectsWrongBalanceCurrencyWithoutTolerantFallback(t *
 	d := creditTestData(now)
 	d.Accounts = d.Accounts[:1]
 	out := map[string]float64{}
-	addCreditVars(out, d, func(x int64) float64 { return float64(x) / 100 }, func(int64, string) int64 { t.Fatal("tolerant FX converter called"); return 0 }, map[string]money.Money{d.Accounts[0].ID: money.New(-80000, "EUR")})
+	inputs := creditInputs(d, map[string]money.Money{d.Accounts[0].ID: money.New(-80000, "EUR")})
+	addCreditVars(out, credithealth.EvaluateWithRates(inputs, d.Rates), func(x int64) float64 { return float64(x) / 100 })
 	for _, name := range []string{"credit_util_score", "credit_pay_to_30", "credit_pay_to_10"} {
 		if _, ok := out[name]; ok {
 			t.Errorf("wrong native balance currency fabricated %s", name)

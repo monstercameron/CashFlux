@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/reports"
@@ -115,7 +116,7 @@ func TestEveryAnswer(t *testing.T) {
 		"missing rate": {func(p *reports.Page) { p.Answer.Because, p.Out.Missing = reports.LeavesOut, []string{"CHF"} },
 			"That leaves out amounts in CHF, which have no exchange rate."},
 		"no rates": {func(p *reports.Page) { p.Answer.Case, p.Out.Missing = reports.NoRates, []string{"CHF", "JPY"} },
-			"Add an exchange rate for CHF, JPY to see what you spent."},
+			"Add an exchange rate for CHF and JPY to see what you spent."},
 		"nothing": {func(p *reports.Page) { p.Answer.Case, p.Answer.Because = reports.NothingSpent, "" }, "You spent nothing in December so far."},
 		"alone in a finished month last year": {func(p *reports.Page) {
 			p.Answer.Case, p.Before, p.Against = reports.Alone, nil, reports.Nothing
@@ -129,6 +130,10 @@ func TestEveryAnswer(t *testing.T) {
 			p.Span = reports.Span{Time: reports.Time{Kind: reports.Days}, From: on(12, 1), To: on(12, 7), Days: 7}
 			p.Before = &reports.Span{Time: p.Span.Time, From: on(11, 24), To: on(11, 30), Days: 7}
 		}, "You spent $2,140 from Dec 1 to Dec 7, $180 less than in the 7 days before."},
+		"the days of this month": {func(p *reports.Page) {
+			p.Span = reports.Span{Time: reports.Time{Kind: reports.Days}, From: on(12, 1), To: on(12, 18), Days: 18}
+			p.Before = &reports.Span{Time: p.Span.Time, From: on(11, 1), To: on(11, 18), Days: 18}
+		}, "You spent $2,140 from Dec 1 to Dec 18, $180 less than in the days from Nov 1 to Nov 18."},
 		"all time": {func(p *reports.Page) {
 			p.Span.Time, p.Before, p.Answer.Case = reports.Time{Kind: reports.AllDays}, nil, reports.Alone
 		}, "You spent $2,140 since Dec 1."},
@@ -243,6 +248,41 @@ func TestLineDrawer(t *testing.T) {
 	}
 }
 
+// A line that is opened says what is not in its sum, in its sentence, its parts and its payments.
+func TestLineDrawerWithoutAnExchangeRate(t *testing.T) {
+	const add, leaves = "Add rate for CHF", "That leaves out amounts in CHF, which have no exchange rate."
+	const not = "Not in the total, because CHF has no exchange rate"
+	app := household(t)
+	split := paid("lodge", on(8, 3), "Alpine Lodge", "", "francs", -900_00)
+	split.Splits = []domain.CategorySplit{{CategoryID: "travel", Amount: money.New(-700_00, "CHF")}, {CategoryID: "toys", Amount: money.New(-200_00, "CHF")}}
+	kerneltest.Seed(t, app.Fixture, kernel.Categories, category("toys", "Toys", domain.ClassFlex))
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions, split, paid("lesson", on(8, 4), "Ski School", "freelance", "francs", 300_00))
+
+	s := at(t, app, "/reports?open=travel")
+	sees(t, s, "on this", leaves, "Month by month", "Shops", "In CHF, no exchange rate", "Alpine Lodge", "Part of CHF", not, add)
+	linksTo(t, s, add, "/settings?view=currencies")
+	if n := strings.Count(s.Text(), leaves); n != 2 {
+		t.Errorf("the page and the line say %d times what they leave out", n)
+	}
+
+	s = at(t, app, "/reports?open=toys")
+	sees(t, s, "Add an exchange rate for CHF to see what this comes to.", "Payments", "Alpine Lodge", not, add)
+	lacks(t, s, "You spent $0", "Month by month")
+
+	sees(t, at(t, app, "/reports?open=in:freelance"), "came in from this", leaves, "Ski School", not)
+
+	// Only what it is compared with has such an amount.
+	s = at(t, app, "/reports?month=2026-09&open=travel")
+	sees(t, s, "Nothing in the time shown.")
+	s = at(t, app, "/reports?year=2025&open=travel")
+	lacks(t, s, not)
+
+	s = at(t, app, "/reports?into=travel")
+	sees(t, s, "for Travel went to. Without CHF, which has no exchange rate")
+	s = at(t, app, "/reports?into=toys")
+	sees(t, s, "that came in")
+}
+
 func TestStepDrawer(t *testing.T) {
 	s := real(t, "/reports?open=2026-11")
 	sees(t, s, "November", "You kept", "Came in", "Largest categories")
@@ -298,6 +338,12 @@ func TestSavedReports(t *testing.T) {
 		p, err := reports.New(app.Kernel).Page(t.Context(), reports.View{Time: reports.Time{Kind: reports.Months, Months: 6}, MemberIDs: []string{"ben"}})
 		return err == nil && p.ActiveViewID != "" && len(p.Views) == 1
 	})
+	s.Field("Person").Change("nora")
+	s.WaitFor("save button returns", func() bool { return strings.Contains(s.Text(), "Save this view") })
+	s.Press("button", "Save this view")
+	s.Fill("Name", "what ben spends")
+	s.Press("button", "Save")
+	s.WaitFor("replaced toast", func() bool { return strings.Contains(s.Text(), "View what ben spends replaced") })
 }
 
 func TestReportsFeesLineNoUnfilteredLinkAndUnknownMemberNoEmptyChip(t *testing.T) {

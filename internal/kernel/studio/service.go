@@ -56,8 +56,10 @@ func ask[T any](ctx context.Context, s service, memberID string, answer func(*mo
 
 // Reactions returns the consequences this area adds to other areas' commands.
 func Reactions() []kernel.Hook {
-	return []kernel.Hook{{Name: "studio.keepTaken", Tables: []string{kernel.Placements.Table()}, Run: made.KeepTaken}}
+	return []kernel.Hook{{Name: "studio.keepTaken", Tables: []string{kernel.Placements.Table()}, Run: made.KeepTaken}, made.KeepNames()}
 }
 
 // Invariants returns the rules every command must leave intact.
-func Invariants() []kernel.Hook { return nil }
+func Invariants() []kernel.Hook {
+	return []kernel.Hook{kernel.KeepOnUndo("studio.keepFigures", []string{kernel.Molecules.Table()}, keepFigures)}
+}

@@ -3,7 +3,7 @@ SPDX-License-Identifier: MIT
 
 Transaction splits and linked refund netting in exact integer minor units.
 Go: internal/split (ByWeights, ByPercents, Reconcile), internal/txnlinks (RefundNet,
-NetAdjustments, NetTransactions, ScaleSplits, RemainingRefundable).
+NetAdjustmentsAsOf, NetTransactionsAsOf, ScaleSplits, RemainingRefundable).
 -/
 import CashFlux.Allocation
 
@@ -293,7 +293,7 @@ def refundNet (original refund explicit : Int) : Int :=
   else 0
 
 /-- Cumulative refunded minor units applied to one original transaction across a sequence of
-`(refundAmount, explicitCap)` links (`txnlinks.NetAdjustments` / `txnlinks.RemainingRefundable`). -/
+`(refundAmount, explicitCap)` links (`txnlinks.NetAdjustmentsAsOf` / `txnlinks.RemainingRefundable`). -/
 def refundedFrom (original used : Int) : List (Int × Int) → Int
   | [] => used
   | (refund, explicit) :: rest =>
@@ -310,7 +310,7 @@ def totalRefunded (original : Int) (links : List (Int × Int)) : Int :=
 def netSpend (original : Int) (links : List (Int × Int)) : Int :=
   if original < 0 then -original - totalRefunded original links else 0
 
-/-- Signed transaction amount after linked refunds are folded in (`txnlinks.NetTransactions`). -/
+/-- Signed transaction amount after linked refunds are folded in (`txnlinks.NetTransactionsAsOf`). -/
 def netOriginal (original : Int) (links : List (Int × Int)) : Int :=
   original + totalRefunded original links
 
@@ -331,6 +331,25 @@ theorem refundNet_bounds (original refund explicit : Int) :
     split <;>
       refine ⟨by omega, by intro _; omega, by intro _; omega, by intro h; cases h <;> omega⟩
   · refine ⟨by omega, by intro h; omega, by intro h; omega, by intro _; rfl⟩
+
+/-- **A refund follows its payments.** A link without an amount of its own takes the smaller of the two
+payments off the purchase, whatever they are corrected to. -/
+theorem refundNet_worked_out (original refund : Int) (h : original < 0) (hr : 0 < refund) :
+    refundNet original refund 0 = min refund (-original) := by
+  unfold refundNet
+  simp [h, hr]
+
+/-- **An amount that was only worked out can be forgotten** (`txnlinks.WorkedOut`). A link that kept the smaller of
+the refund and the room that earlier refunds had left takes the same without it. -/
+theorem forget_worked_out (original refund room : Int) (h : original < 0) (hr : 0 < refund)
+    (hroom : 0 < room) (hle : room ≤ -original) :
+    min (refundNet original refund (min refund room)) room =
+      min (refundNet original refund 0) room := by
+  rw [refundNet_worked_out original refund h hr]
+  unfold refundNet
+  rw [ite_eq_left ⟨h, hr⟩]
+  simp only
+  split <;> omega
 
 theorem refundedFrom_bounds (original : Int) (links : List (Int × Int)) :
     ∀ used, 0 ≤ used → (original < 0 → used ≤ -original) → (0 ≤ original → used = 0) →

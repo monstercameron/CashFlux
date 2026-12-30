@@ -198,7 +198,7 @@ func (p *home) pinnedTile(ctx context.Context, id, viewID string) design.Tile {
 					}
 				}
 				return h.Fragment(
-					line(ctx, says(func(found transactions.Answer) *design.Sentence { return daysOf(ctx, found, p.data.Peek().Today) })),
+					line(ctx, says(func(found transactions.Answer) *design.Sentence { return daysOf(ctx, found, design.Today(ctx)) })),
 					line(ctx, says(func(found transactions.Answer) *design.Sentence { return besides(ctx, found) })))
 			}})
 		},

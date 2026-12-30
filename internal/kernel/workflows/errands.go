@@ -79,21 +79,16 @@ func (s service) Begin(ctx context.Context, errand Errand) (kernel.Receipt, erro
 		if _, begun, err := kernel.Value(tx, kernel.Values, key); err != nil || begun {
 			return cmp.Or(err, kernel.ErrConflict)
 		}
-		if errand.Kind = run.Effects[errand.Place].Kind; errand.Kind != workflow.ActionFlagBudgetOver {
+		if run.Effects[errand.Place].Kind == workflow.ActionAgentRun {
 			return kernel.SetValue(tx, kernel.Values, key, errandBegun)
 		}
-		// The to-dos of the budgets are this area's own work, so it is done in the same step.
-		effect := workflow.Effect{Kind: errand.Kind}
-		flag, err := newEngine(tx).flagBudgets(&effect, run.ID)
-		if err != nil {
+		// An earlier version left other work as errands too. All of it is done in this step, as in a run of today.
+		e := newEngine(tx, s.book)
+		run.Effects = slices.Clone(run.Effects)
+		if err := e.effect(run, errand.Place, occasion{event: run.Event, causes: run.CauseIDs}); err != nil {
 			return err
 		}
-		if flag != nil {
-			if err := flag(); err != nil {
-				return err
-			}
-		}
-		return kernel.SetValue(tx, kernel.Values, key, cmp.Or(effect.Problem, errandDone))
+		return kernel.SetValue(tx, kernel.Values, key, cmp.Or(run.Effects[errand.Place].Problem, errandDone))
 	})
 }
 
@@ -123,7 +118,7 @@ func errandState(r kernel.Reader, run workflow.Run, place int, now time.Time) (w
 		return workflow.EffectWaiting, "", nil
 	case state == errandDone:
 		return workflow.EffectDone, "", nil
-	case state == ProblemNoneOver:
+	case state == ProblemNoneOver, state == ProblemAlreadySo:
 		return workflow.EffectSkipped, state, nil
 	case state != errandBegun:
 		return workflow.EffectFailed, state, nil

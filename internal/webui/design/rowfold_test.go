@@ -168,3 +168,11 @@ func TestRowBodyIsOneRecord(t *testing.T) {
 	}
 	s.Find("button", "Move money")
 }
+
+func TestFoldArrowIsHiddenOnPrint(t *testing.T) {
+	l := drawTree(t, categories()...)
+	arrow := l.Find("button", "Subcategories of Food")
+	if len(l.QueryAll(`[data-screen]`)) == 0 {
+		t.Fatalf("fold arrow wrapper must carry data-screen so print hides it; arrow=%s", arrow.Text())
+	}
+}

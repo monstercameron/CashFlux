@@ -81,7 +81,9 @@ func tableColumns(now shape) []design.RecordColumn {
 	}
 	payee, category, amount := column(transactions.SortPayee, 0), column(transactions.SortCategory, categoryFact), column(transactions.SortAmount, 0)
 	payee.Part, category.Buttons, amount.Part = design.NamePart, true, design.FigurePart
-	out := []design.RecordColumn{column(transactions.SortDay, dayFact), payee, category}
+	day := column(transactions.SortDay, dayFact)
+	day.Short = true
+	out := []design.RecordColumn{day, payee, category}
 	if !now.oneAccount {
 		out = append(out, column(transactions.SortAccount, accountFact))
 	}
@@ -97,31 +99,34 @@ func tableColumns(now shape) []design.RecordColumn {
 
 // refile is where the category of a row is changed: the parts of a split, or the drawer to choose one. A
 // transfer has none.
-func (p *ledger) refile(row transactions.Row) string {
+func (p *ledger) refile(row transactions.Row, links rowLinkers) string {
 	switch {
 	case row.Parts > 0:
-		return p.addressWith(panel{splitVerb, row.ID})
+		return links.split.of(row.ID)
 	case payment(row) && row.Category != "":
-		return p.addressWith(panel{fileVerb, row.ID})
+		return links.file.of(row.ID)
 	}
 	return ""
 }
 
 // tableFacts are the facts of a row under the headings of the table, which say what each of them is.
-func (p *ledger) tableFacts(ctx context.Context, s sheet, row transactions.Row) []design.Fact {
+func (p *ledger) tableFacts(ctx context.Context, s sheet, row transactions.Row, links rowLinkers) []design.Fact {
 	out := make([]design.Fact, balanceFact+1)
-	out[dayFact].Text = capital(design.DayAlone(ctx, row.Day, s.Today))
+	out[dayFact].Text = design.DayStarts(ctx, row.Day, s.Today)
 	out[categoryFact].Text, out[accountFact].Text = categoryOf(ctx, row), row.Account
 	out[categoryFact].Sign = iconOf(row)
+	if row.Suggested != nil && needsCategory(row) {
+		out[categoryFact].Paper = i18n.T(ctx, "web.transactions.suggested", design.Named("category", row.Suggested.Category))
+	}
 	if s.CanEdit {
-		out[categoryFact].Href = p.refile(row)
-		out[categoryFact].Label = i18n.T(ctx, "web.transactions.refile", i18n.Str("category", out[categoryFact].Text), i18n.Str("payee", titleOf(ctx, row)))
+		out[categoryFact].Href = p.refile(row, links)
+		out[categoryFact].Label = i18n.T(ctx, "web.transactions.refile", design.Named("category", out[categoryFact].Text), design.Named("payee", titleOf(ctx, row)))
 	}
 	if row.ForOthers {
-		out[memberFact].Text = listOf(ctx, row.Members)
+		out[memberFact].Text = ownersText(ctx, row.Members, row.ForHousehold, false)
 	}
 	if row.Balance != nil {
-		out[balanceFact].Text = design.AmountText(*row.Balance)
+		out[balanceFact].Text = design.FullAmount(*row.Balance)
 	}
 	return out
 }

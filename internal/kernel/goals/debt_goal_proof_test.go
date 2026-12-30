@@ -52,7 +52,8 @@ func TestPartialDebtGoalTargetDateAgreesWithFinishMonth(t *testing.T) {
 	row := rowOf(t, area, "partial")
 	rate, err := goalplan.DebtMonthlyRate(apr)
 	ok(t, err)
-	wantAsk, err := goalplan.LeastDebt(20000_00, 5000_00, 12, rate)
+	const first = 400_00 // a month of interest is booked with the payment of March
+	wantAsk, err := goalplan.LeastDebt(20000_00+first, 5000_00+first, 12, rate)
 	ok(t, err)
 	if row.Monthly == nil || row.Monthly.Amount != wantAsk {
 		t.Fatalf("partial debt monthly = %v, want %d", row.Monthly, wantAsk)
@@ -118,7 +119,8 @@ func TestHighAPRDebtGoalAskMatchesFinishMonthToTheCent(t *testing.T) {
 	row := rowOf(t, area, "payoff")
 	rate, err := goalplan.DebtMonthlyRate(apr)
 	ok(t, err)
-	wantAsk, err := goalplan.LeastDebt(10000_00, 10000_00, 24, rate)
+	const first = 250_00 // a month of interest is booked with the payment of March
+	wantAsk, err := goalplan.LeastDebt(10000_00+first, 10000_00+first, 24, rate)
 	ok(t, err)
 	if row.Monthly == nil || row.Monthly.Amount != wantAsk {
 		t.Fatalf("monthly = %v, want LeastDebt %d", row.Monthly, wantAsk)

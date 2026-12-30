@@ -6,6 +6,7 @@ package budgets_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -64,6 +65,8 @@ func household(t *testing.T) (*webuitest.App, budgets.API) {
 		}
 		kerneltest.Seed(t, f, kernel.Transactions, pay("pay", "salary", 2, 420000), pay("rent", "home", 1, -120000), pay("food", "food", 5, -food),
 			pay("hair", "hair", 9, -4500), pay("odd", "", 10, -1234), pay("fuel", "car", 11, -5000))
+		// Bills links the rent as soon as it is paid, and Budgets asks it what is open. Bills is not here.
+		kerneltest.Seed(t, f, kernel.TxnLinks, domain.BillLink("rent", date(month, 1), fmt.Sprint("rent", i), kerneltest.Now))
 	}
 	return app, budgets.New(app.Kernel)
 }
@@ -126,7 +129,8 @@ func TestPlanComparesWithIncome(t *testing.T) {
 	s := open(t, app, api, "/budgets")
 	s.WaitFor("the plan", has(s, "$2,150 of your income is not planned yet.", "Decide what gets it", "Your plan", "$1,800.00", "$250.00", "$4,200.00"))
 	s.WaitFor("what no budget counts", has(s, "No budget counts this", "$107.34", "Haircuts", "Car", "Without a category"))
-	if href, _ := s.Find("link", "Sort them").Attr("href"); href != "/transactions?category=none" {
+	// Report R7-specialist-9-5: "Sort them" carries the viewed month so Transactions opens the same month.
+	if href, _ := s.Find("link", "Sort them").Attr("href"); href != "/transactions?category=none&month=2026-03" {
 		t.Errorf("sorting leads to %q", href)
 	}
 	// It reads from what comes in to what is left of it.
@@ -216,7 +220,7 @@ func TestAPlanOverTheIncomeSaysSo(t *testing.T) {
 func TestSavingAccounts(t *testing.T) {
 	app, api := household(t)
 	s := open(t, app, api, "/budgets?open=saving")
-	s.WaitFor("the goal behind the account", has(s, "You put aside $250 a month.", "For Emergency fund"))
+	s.WaitFor("the goal behind the account", has(s, "You set aside $250 a month.", "For Emergency fund"))
 	fillSaving(s, "Rainy day (USD)", "300")
 	leaveSaving(s, "Rainy day (USD)")
 	s.WaitFor("the message", has(s, "Rainy day gets $300 a month"))
@@ -381,4 +385,115 @@ func TestMissingRateIsNamed(t *testing.T) {
 	}
 	s.Press("button", "Saving accounts")
 	s.WaitFor("each account in its own currency", func() bool { return s.Find("textbox", "Swiss savings (CHF)").Value() == "100.00" })
+}
+
+// R7B-6-9: unbudgeted category rows give each "Make a budget" button a distinct accessible name
+// naming its category.
+func TestUntrackedRowActionsHaveDistinctAccessibleNames(t *testing.T) {
+	app, api := household(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "car-spend", Date: date(time.March, 6), CategoryID: "car", AccountID: "checking", Amount: usd(-4500)})
+	s := open(t, app, api, "/budgets")
+	s.WaitFor("untracked categories", has(s, "Haircuts", "Car"))
+	seen := map[string]bool{}
+	for _, el := range s.QueryAll("a, button") {
+		if strings.TrimSpace(el.Text()) == "Make a budget" {
+			label, _ := el.Attr("aria-label")
+			if label == "" {
+				t.Errorf("Make a budget control missing distinct aria-label")
+			}
+			seen[label] = true
+		}
+	}
+	for _, want := range []string{"Make a budget: Haircuts", "Make a budget: Car"} {
+		if !seen[want] {
+			t.Errorf("missing accessible name %q among %v", want, seen)
+		}
+	}
+}
+
+// Typing 0 into a saving account that already saves $0 must not show a saved toast with Undo.
+func TestSavingAccountZeroUnchangedShowsNoToast(t *testing.T) {
+	app, api := household(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts,
+		domain.Account{ID: "roth", Name: "Roth IRA", Type: domain.TypeSavings, Class: domain.ClassAsset, Currency: "USD", OwnerID: budgets.Shared})
+	s := open(t, app, api, "/budgets?open=saving")
+	s.WaitFor("roth field", func() bool { return s.Find("textbox", "Roth IRA (USD)").Exists() })
+	field := s.Find("textbox", "Roth IRA (USD)")
+	field.Input("0")
+	s.User.Tab()
+	s.Flush()
+	if strings.Contains(s.Text(), "gets $0 a month") {
+		t.Errorf("unchanged $0 saving showed a toast: %s", s.Text())
+	}
+}
+
+// slow answers only once it may, and with err when that is set.
+type slow struct {
+	budgets.API
+	gate chan struct{}
+	err  error
+}
+
+func (s slow) Page(ctx context.Context, view budgets.View) (budgets.Page, error) {
+	select {
+	case <-s.gate:
+	case <-ctx.Done():
+		return budgets.Page{}, ctx.Err()
+	}
+	if s.err != nil {
+		return budgets.Page{}, s.err
+	}
+	return s.API.Page(ctx, view)
+}
+
+// The months to step through stand below the answer of a wide page. They stay where they are when it
+// comes, because its room is kept from the beginning.
+func TestTheAnswerHasItsRoomBeforeItComes(t *testing.T) {
+	app, api := household(t)
+	gate := make(chan struct{})
+	s := open(t, app, slow{API: api, gate: gate}, "/budgets")
+	if got := len(s.QueryAll(`[data-pending="true"]`)); got != 1 {
+		t.Errorf("%d answers keep their room while the page is read, want 1", got)
+	}
+	close(gate)
+	s.WaitFor("the answer", has(s, "You have $428 left to spend until"))
+	if got := len(s.QueryAll(`[data-pending="true"]`)); got != 0 {
+		t.Errorf("%d answers still keep their room", got)
+	}
+}
+
+// The room goes when no answer will come, or the reason would stand below a hole.
+func TestAFailedPlanKeepsNoRoomForAnAnswer(t *testing.T) {
+	app, api := household(t)
+	gate := make(chan struct{})
+	close(gate)
+	s := open(t, app, slow{API: api, gate: gate, err: errors.New("disk")}, "/budgets")
+	s.WaitFor("the reason", has(s, "Try again"))
+	if got := len(s.QueryAll(`[data-pending="true"]`)); got != 0 {
+		t.Errorf("%d answers still keep their room", got)
+	}
+	if got := len(s.QueryAll(`[data-answer]`)); got != 0 {
+		t.Errorf("failed load rendered %d answer elements: %s", got, s.Text())
+	}
+}
+
+// With one amount for everything there is no budget to add. The first steps, Help and the search all lead to the
+// form for a new budget, and it is the everyday amount that opens there.
+func TestAskingForABudgetOpensTheEverydayAmount(t *testing.T) {
+	app, api := household(t)
+	if _, err := api.SetMethod(t.Context(), budgets.Flex); err != nil {
+		t.Fatal(err)
+	}
+	s := open(t, app, api, "/budgets?open=new")
+	s.WaitFor("the everyday amount", has(s, "Save amount", "Leave it empty to set no amount."))
+	if strings.Contains(s.Text(), "Add budget") {
+		t.Error("a budget is offered that would not count")
+	}
+	app.Identity.Become(domain.RoleViewer)
+	s = open(t, app, api, "/budgets?open=new")
+	s.WaitFor("the page", has(s, "Everyday spending"))
+	if !closed(s)() {
+		t.Error("a form opened for somebody who may only look")
+	}
 }

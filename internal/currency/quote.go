@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"unicode"
 
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -15,24 +14,40 @@ import (
 // beyond every real currency, so what is longer is a slip of the hand.
 const quoteDigits = 12
 
+// smallest and largest are the ends of what ParseQuote reads. Every real rate is far within them.
+var smallest, largest = mustRate("1e-12"), mustRate("1e12")
+
+func mustRate(text string) money.Rate {
+	rate, err := money.ParseRate(text)
+	if err != nil {
+		panic(err)
+	}
+	return rate
+}
+
+// Likely reports whether a stored rate can be one: it is none that nobody could have typed, such as the 1e15 or the
+// -1 of a damaged file, with which amounts would not add up any more. Zero is how earlier versions stored that there
+// is no rate.
+func Likely(rate money.Rate) bool {
+	return rate.Sign() == 0 || rate.Cmp(smallest) >= 0 && rate.Cmp(largest) < 0
+}
+
 // ErrNotAQuote is returned by ParseQuote for a text that is no rate.
 var ErrNotAQuote = errors.New("currency: a rate is a number above zero with at most 12 digits before and 12 after the decimals")
 
-// ParseQuote reads a rate as a person types it, exactly: "1.08" and "1,08" are 108/100. Spaces are
-// ignored. Zero, a number below zero, one with two separators, whose meaning would be a guess, and
-// one that is longer than any real rate are refused.
+// ParseQuote reads a rate as a person types it, exactly, by the rules of every amount field
+// (money.Ungroup): a point before the decimals, and commas between thousands. "1.08" is 108/100, and
+// "1,08" is refused as it is for an amount. A single comma before three digits, as in "1,234", is
+// refused too: a rate has many decimals, so it could just as well be 1.234, a thousand times less.
+// Zero, a number below zero and one that is longer than any real rate are refused.
 func ParseQuote(text string) (money.Rate, error) {
-	typed := strings.Map(func(r rune) rune {
-		switch {
-		case unicode.IsSpace(r):
-			return -1
-		case r == ',':
-			return '.'
-		}
-		return r
-	}, text)
 	wrong := fmt.Errorf("%w: %.40q", ErrNotAQuote, text)
-	whole, decimals, _ := strings.Cut(typed, ".")
+	typed := strings.TrimSpace(text)
+	plain, err := money.Ungroup(typed)
+	if err != nil || strings.Count(typed, ",") == 1 && !strings.Contains(typed, ".") {
+		return money.Rate{}, wrong
+	}
+	whole, decimals, _ := strings.Cut(plain, ".")
 	if whole+decimals == "" || strings.Trim(whole+decimals, "0123456789") != "" {
 		return money.Rate{}, wrong
 	}
@@ -44,14 +59,6 @@ func ParseQuote(text string) (money.Rate, error) {
 		return money.Rate{}, wrong
 	}
 	return rate, nil
-}
-
-// ReadQuote is ParseQuote that also says when the person may have meant another number: in "1,234" the
-// comma could stand between thousands. It is read as 1.234 all the same.
-func ReadQuote(text string) (rate money.Rate, unsure bool, err error) {
-	rate, err = ParseQuote(text)
-	whole, decimals, comma := strings.Cut(strings.TrimSpace(text), ",")
-	return rate, err == nil && comma && len(decimals) == 3 && strings.Trim(whole, "0") != "", err
 }
 
 // Quotes reads a table of rates written as numbers in the source code, such as that of the example

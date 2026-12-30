@@ -42,6 +42,12 @@ func TestQuickAdd(t *testing.T) {
 	if got := s.Field("Day").Value(); got != "2026-03-20" {
 		t.Errorf("the form starts on %q", got)
 	}
+	// The line is saved nowhere yet. Nobody answers the question here, so the form stays.
+	s.User.Press(s.Field("What needs doing"), "Escape")
+	s.Flush()
+	if closed(s)() {
+		t.Error("Escape closed the form and lost the line")
+	}
 }
 
 func TestQuickAddEmptyShowsMessage(t *testing.T) {
@@ -118,6 +124,31 @@ func TestRecordOfAStep(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.WaitFor("the news", has(s, "This no longer exists"))
+}
+
+// Old data has two to-dos that are steps of each other. Both are on the list, and a person can take them apart.
+func TestTakingACircleApart(t *testing.T) {
+	app, api := household(t, task("Hen", step("egg")), task("Egg", step("hen")), task("Plain"))
+	s := open(t, app, api, "/todo?open=hen")
+	s.WaitFor("what it is a step of", has(s, "Step ofEgg"))
+	more := func() {
+		for _, menu := range s.QueryAll(`[role="dialog"] [data-menu]`) {
+			s.User.Click(menu)
+		}
+	}
+	more()
+	s.Press("menuitem", "Make it a to-do of its own")
+	s.WaitFor("the message", has(s, "It is a to-do of its own now"))
+	s.WaitFor("it to be on its own", lacks(s, "Step ofEgg"))
+	s.Press("button", "Undo")
+	s.WaitFor("the circle to be back", has(s, "Step ofEgg"))
+
+	s = open(t, app, api, "/todo?open=plain")
+	s.WaitFor("the answer", has(s, "It has no day."))
+	more()
+	if strings.Contains(s.Text(), "Make it a to-do of its own") {
+		t.Error("one that is no step is offered to be one no more")
+	}
 }
 
 func TestViewersReadTheRecord(t *testing.T) {

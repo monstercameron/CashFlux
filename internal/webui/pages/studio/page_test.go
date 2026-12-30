@@ -32,8 +32,12 @@ func open(t *testing.T, area studio.API, address string) *webuitest.Screen {
 	return webuitest.New(t).Open(t, "/studio", address, page.Page(page.Areas{Made: area, Pages: &somePages{}}), page.Copy)
 }
 
-func has(s *webuitest.Screen, text string) func() bool {
-	return func() bool { return strings.Contains(s.Text(), text) }
+// has reports whether the page shows all of these texts.
+func has(s *webuitest.Screen, texts ...string) func() bool {
+	return func() bool {
+		shown := s.Text()
+		return !slices.ContainsFunc(texts, func(text string) bool { return !strings.Contains(shown, text) })
+	}
 }
 
 func invalid(s *webuitest.Screen) func() bool {
@@ -411,5 +415,15 @@ func TestWallListSwitchKeepsControlMountedAndUnknownViewClamps(t *testing.T) {
 	}
 	if len(seen) < 2 {
 		t.Errorf("expected multiple distinct fix-edit-* attention buttons, got %v", seen)
+	}
+}
+
+// TestOpeningInsideActiveTabPanel pins R7-13-1 and R7-13-2: Studio places its tabs via PageOpts.Tabs
+// so switching tabs keeps the tab strip still.
+func TestOpeningInsideActiveTabPanel(t *testing.T) {
+	s := open(t, page.Example(), "/studio")
+	s.WaitFor("tiles answer", has(s, "You have made 13 tiles."))
+	if len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-answer]`)) != 1 || len(s.QueryAll("header[data-opening-head]")) != 0 {
+		t.Fatal("expected studio opening answer inside active tabpanel")
 	}
 }

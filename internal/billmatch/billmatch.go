@@ -21,9 +21,9 @@
 //     by at most one transaction (1:1).
 //
 // AutoMatches returns only the UNAMBIGUOUS 1:1 pairs (exactly one candidate txn
-// for an occurrence and that txn's only candidate occurrence is this one), so the
-// appstate auto-match hook never guesses; ambiguous occurrences are left for a
-// manual match.
+// for an occurrence and that txn's only candidate occurrence is this one). Assign
+// adds the payments that came late or early: one with the name of the bill pays the
+// oldest occurrence that is open. What is left is for a person.
 package billmatch
 
 import (
@@ -60,6 +60,14 @@ type Occurrence struct {
 	Currency     string
 	// NotTxnIDs are transactions somebody said are not the payment.
 	NotTxnIDs []string
+	// State is what is known about it already. Only Assign looks at it.
+	State State
+	// Apart is true for the bill of a debt: which due date its payments are for is up to the debt, so only a
+	// payment close to its day is matched here.
+	Apart bool
+	// DebtID is the loan or card that the bill pays, if any. What is charged on it never pays the bill, and
+	// neither do the interest and fees of another debt.
+	DebtID string
 }
 
 // day is when the payment is expected.
@@ -75,11 +83,18 @@ func (o Occurrence) day() time.Time {
 // Payee is the resolved display name.
 type Txn struct {
 	ID          string
+	AccountID   string // where it is entered
 	Date        time.Time
 	Payee       string
 	CategoryID  string
 	AmountMinor int64
 	Currency    string
+	// Transfer is true for money that went to another account of the household, and Pays has the bills that it
+	// can pay. Its name and category alone say nothing.
+	Transfer bool
+	Pays     []string
+	// Charge is true for interest and fees that are booked on a debt.
+	Charge bool
 }
 
 // Match is a decided pairing of one occurrence and the transaction that settled
@@ -125,6 +140,11 @@ func tolerance(expectedMinor int64) int64 {
 	return tol
 }
 
+// CloseAmount reports whether an amount can be a payment of what was expected. The signs do not matter.
+func CloseAmount(expectedMinor, paidMinor int64) bool {
+	return absDiff(magnitude(paidMinor), magnitude(expectedMinor)) <= tolerance(expectedMinor)
+}
+
 // day canonicalizes a time to its UTC calendar day so mixed-zone due dates and
 // transaction dates compare as "same day".
 func day(t time.Time) time.Time {
@@ -144,6 +164,11 @@ func absDaysBetween(a, b time.Time) int64 {
 	// Days since Unix epoch using int64 seconds avoids time.Duration's ~292y cap.
 	return (da.Unix() - db.Unix()) / 86400
 }
+
+// PayeeMatch reports whether two resolved payee names refer to the same merchant
+// (case-insensitive exact match, or substring either direction when the shorter
+// name is at least 3 characters).
+func PayeeMatch(a, b string) bool { return payeeMatch(a, b) }
 
 // payeeMatch reports whether two resolved payee names refer to the same merchant
 // (case-insensitive exact match, or substring either direction when the shorter
@@ -169,10 +194,13 @@ func payeeMatch(a, b string) bool {
 	return strings.Contains(a, b) || strings.Contains(b, a)
 }
 
-// isCandidate reports whether txn could settle occ: outflow transaction (negative
-// amount), same normalized currency, amount within tolerance, date within the
-// window, and identity established by payee OR category.
-func isCandidate(occ Occurrence, t Txn) bool {
+// fits reports whether a payment is what an occurrence asks for, whatever its day and name: outflow transaction
+// (negative amount), no charge on a debt when the bill pays one, same normalized currency, amount
+// within tolerance, and not refused by somebody.
+func fits(occ Occurrence, t Txn) bool {
+	if occ.DebtID != "" && (occ.DebtID == t.AccountID || t.Charge) {
+		return false
+	}
 	if t.AmountMinor >= 0 || occ.AmountMinor == 0 || slices.Contains(occ.NotTxnIDs, t.ID) {
 		return false
 	}
@@ -180,11 +208,20 @@ func isCandidate(occ Occurrence, t Txn) bool {
 	if oc != "" && tc != "" && !strings.EqualFold(oc, tc) {
 		return false
 	}
-	if absDiff(magnitude(t.AmountMinor), magnitude(occ.AmountMinor)) > tolerance(occ.AmountMinor) {
+	return CloseAmount(occ.AmountMinor, t.AmountMinor)
+}
+
+// isCandidate reports whether txn could settle occ: it fits, its date is within the
+// window, and identity is established by payee OR category.
+func isCandidate(occ Occurrence, t Txn) bool {
+	if !fits(occ, t) {
 		return false
 	}
 	if absDaysBetween(t.Date, occ.day()) > DateWindowDays {
 		return false
+	}
+	if t.Transfer {
+		return slices.Contains(t.Pays, occ.RecurringID)
 	}
 	identity := payeeMatch(occ.Payee, t.Payee) ||
 		(occ.CategoryID != "" && occ.CategoryID == t.CategoryID)
@@ -238,6 +275,7 @@ func AutoMatches(occs []Occurrence, txns []Txn, alreadyMatched map[string]string
 	}
 
 	// Build the candidate lists for the still-open occurrences.
+	refused := refusedFor(occs)
 	type occCands struct {
 		occ   Occurrence
 		cands []Txn
@@ -247,7 +285,9 @@ func AutoMatches(occs []Occurrence, txns []Txn, alreadyMatched map[string]string
 		if _, done := alreadyMatched[Key(occ.RecurringID, occ.DueDate)]; done {
 			continue
 		}
-		cands := Candidates(occ, txns, consumed)
+		cands := slices.DeleteFunc(Candidates(occ, txns, consumed), func(c Txn) bool {
+			return refused[occ.RecurringID][c.ID]
+		})
 		if len(cands) > 0 {
 			open = append(open, occCands{occ: occ, cands: cands})
 		}
@@ -275,16 +315,8 @@ func AutoMatches(occs []Occurrence, txns []Txn, alreadyMatched map[string]string
 			continue // txn contended by multiple occurrences — ambiguous
 		}
 		used[t.ID] = true
-		exp := magnitude(oc.occ.AmountMinor)
-		act := magnitude(t.AmountMinor)
-		out = append(out, Match{
-			RecurringID:   oc.occ.RecurringID,
-			DueDate:       day(oc.occ.DueDate),
-			TxnID:         t.ID,
-			ExpectedMinor: exp,
-			ActualMinor:   act,
-			VarianceMinor: act - exp,
-		})
+		out = append(out, pair(oc.occ, t))
+
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if !out[i].DueDate.Equal(out[j].DueDate) {
@@ -293,6 +325,13 @@ func AutoMatches(occs []Occurrence, txns []Txn, alreadyMatched map[string]string
 		return out[i].RecurringID < out[j].RecurringID
 	})
 	return out
+}
+
+// pair is the match of an occurrence with its payment.
+func pair(o Occurrence, t Txn) Match {
+	expected, actual := magnitude(o.AmountMinor), magnitude(t.AmountMinor)
+	return Match{RecurringID: o.RecurringID, DueDate: day(o.DueDate), TxnID: t.ID,
+		ExpectedMinor: expected, ActualMinor: actual, VarianceMinor: actual - expected}
 }
 
 // Key returns the stable occurrence key (RecurringID|YYYY-MM-DD), matching

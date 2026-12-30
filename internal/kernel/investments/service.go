@@ -150,8 +150,8 @@ func (s service) Import(ctx context.Context, file Import) (kernel.Receipt, error
 	return s.do(ctx, "import", func(p plan) error { return p.importFile(file) })
 }
 
-func (s service) SetCurrency(ctx context.Context, accountID, currency string) (kernel.Receipt, error) {
-	return s.do(ctx, "set-currency", func(p plan) error { return p.setCurrency(accountID, currency) })
+func (s service) SetCurrency(ctx context.Context, accountID string, answer Answer) (kernel.Receipt, error) {
+	return s.do(ctx, "set-currency", func(p plan) error { return p.setCurrency(accountID, answer) })
 }
 
 func (s service) SetTargets(ctx context.Context, targets []Target) (kernel.Receipt, error) {

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -52,8 +53,9 @@ type Details struct {
 	LockUntil      time.Time
 }
 
-// DetailsOf returns what the form for an account starts with.
-func DetailsOf(a domain.Account) Details {
+// DetailsOfOn returns what the form for an account starts with on today, reading the effective
+// interest rate on today rather than a future dated rate change.
+func DetailsOfOn(a domain.Account, today time.Time) Details {
 	d := Details{
 		Name: a.Name, Type: a.Type, OwnerID: a.OwnerID, Currency: a.Currency, Opening: a.OpeningBalance,
 		CountsAsDebt: CountsAsDebt(a.Type, a.Class), Institution: a.Institution, InstitutionID: a.InstitutionID,
@@ -66,7 +68,7 @@ func DetailsOf(a domain.Account) Details {
 	if len(a.OwnershipShares) > 0 {
 		d.Shares = sharesOf(a.OwnershipShares, nil)
 	}
-	if rate, known := a.RateAPR(); known {
+	if rate, known := a.RateAPROn(today); known {
 		d.APR = &rate
 	}
 	return d
@@ -214,8 +216,8 @@ func (d Details) Account(base domain.Account, memberIDs []string) (domain.Accoun
 	if a.RevalueDays = d.RevalueDays; d.RevalueDays < 0 || d.RevalueDays > maxRevalueDays {
 		add(FieldRevalueDays, Range)
 	}
-	d.writeInstitution(&a)
-	d.writeDebt(&a, add)
+	d.writeInstitution(&a, base)
+	d.writeDebt(&a, base, add)
 	d.writeAsset(&a, add)
 
 	if is, ok := d.writeShares(&a, base, memberIDs); !ok {
@@ -224,26 +226,39 @@ func (d Details) Account(base domain.Account, memberIDs []string) (domain.Accoun
 	return a, issues
 }
 
-// writeInstitution names where the account is held. A lender stands in for a missing institution.
-func (d Details) writeInstitution(a *domain.Account) {
+// writeInstitution names where the account is held. A lender that is entered stands in for a missing institution.
+// One that was there before does not: whoever changes a rate has said nothing about the bank.
+func (d Details) writeInstitution(a *domain.Account, base domain.Account) {
 	a.InstitutionID = strings.TrimSpace(d.InstitutionID)
 	a.Institution = strings.TrimSpace(d.Institution)
 	if a.InstitutionID != "" {
 		return
 	}
-	if a.Institution == "" && a.Class == domain.ClassLiability {
-		a.Institution = strings.TrimSpace(d.Lender)
+	if lender := strings.TrimSpace(d.Lender); a.Institution == "" && a.Class == domain.ClassLiability && lender != strings.TrimSpace(base.Lender) {
+		a.Institution = lender
 	}
 	a.Institution = titleCase(a.Institution)
 }
 
-// writeDebt writes the figures of a debt, or clears them on an asset.
-func (d Details) writeDebt(a *domain.Account, add func(Field, Reason)) {
-	*a = a.WithoutRateAPR()
+// writeDebt writes the figures of a debt, or clears them on an asset. Payments that base had before stay as
+// long as it is the same kind of debt in the same currency.
+func (d Details) writeDebt(a *domain.Account, base domain.Account, add func(Field, Reason)) {
+	*a = a.WithCorrectedRate(nil)
 	a.CreditLimit, a.MinPayment = money.Money{}, money.Money{}
 	a.DueDayOfMonth, a.StatementDay, a.Lender = 0, 0, ""
 	if a.Class != domain.ClassLiability {
+		a.LiabilitySign = ""
+		a.PaymentIncludes, a.PastPayments, a.PastConfirmed = nil, nil, nil
+		a.TermMonths, a.OriginationDate = 0, time.Time{}
+		a.IncludeInPayoff = nil
 		return
+	}
+	if !a.IsInstallment() {
+		a.PaymentIncludes = nil
+		a.TermMonths, a.OriginationDate = 0, time.Time{}
+	}
+	if !a.SameDebt(base) {
+		a.PastPayments, a.PastConfirmed = nil, nil
 	}
 	positive := func(field Field, value money.Money) money.Money {
 		value, ok := inCurrency(value, a.Currency)
@@ -258,10 +273,19 @@ func (d Details) writeDebt(a *domain.Account, add func(Field, Reason)) {
 		return money.Money{}
 	}
 	a.CreditLimit = positive(FieldCreditLimit, d.CreditLimit)
+	if accountkind.OfType(a.Type) != accountkind.Cards {
+		a.CreditLimit = money.Money{}
+	}
 	a.MinPayment = positive(FieldMinPayment, d.MinPayment)
+	if a.PaymentIncludes != nil && a.PaymentIncludes.Currency != a.Currency {
+		a.PaymentIncludes = nil
+	}
+	if a.PaymentIncludes != nil && a.PaymentIncludes.IsPositive() && a.MinPayment.Amount <= a.PaymentIncludes.Amount {
+		add(FieldMinPayment, Invalid)
+	}
 	if d.APR != nil {
 		if within(*d.APR, 0, maxRatePercent) {
-			*a = a.WithRateAPR(*d.APR)
+			*a = a.WithCorrectedRate(d.APR)
 		} else {
 			add(FieldAPR, Range)
 		}
@@ -281,6 +305,7 @@ func (d Details) writeAsset(a *domain.Account, add func(Field, Reason)) {
 	a.LiquidityScore, a.StabilityScore = 0, 0
 	a.LockUntil = time.Time{}
 	if a.Class == domain.ClassLiability {
+		a.MonthlySavings = money.Money{}
 		return
 	}
 	if a.ExpectedReturnAPR = d.ExpectedReturn; !within(d.ExpectedReturn, minReturnPercent, maxRatePercent) {
@@ -295,7 +320,9 @@ func (d Details) writeAsset(a *domain.Account, add func(Field, Reason)) {
 	if a.StabilityScore = d.Stability; d.Stability < 0 || d.Stability > maxScore {
 		add(FieldStability, Range)
 	}
-	a.LockUntil = d.LockUntil
+	if IsLockable(a.Type) {
+		a.LockUntil = d.LockUntil
+	}
 }
 
 // writeShares writes who owns how much. ok is false when the split does not add up.

@@ -111,9 +111,9 @@ func (p *page) pinForm(ctx context.Context, person household.PersonDetails) h.No
 	o := design.EditorOpts[pins]{
 		Close: p.close, SaveLabel: kit.Msg("web.household.pin.save"),
 		Fields: func(m *validate.TypedForm[pins]) []widgets.FormField[pins] {
-			model = m
 			return pinFields(m, person)
 		},
+		Shown: func(m *validate.TypedForm[pins], _ []widgets.FormField[pins]) { model = m },
 		Save: func(ctx context.Context, f pins) (kernel.Receipt, error) {
 			return done(p.area.SetPIN(ctx, person.ID, f.present, f.next), "web.household.pin.saved")
 		},
@@ -148,7 +148,7 @@ func (p *page) pinForm(ctx context.Context, person household.PersonDetails) h.No
 func pinFields(m *validate.TypedForm[pins], person household.PersonDetails) []widgets.FormField[pins] {
 	next := design.TextInput(m, widgets.Field{
 		Name: "pin", Kind: widgets.FieldPassword, Label: kit.Msg("web.household.pin.new"), Autocomplete: "new-password", Required: true,
-		Help: kit.Msg("web.household.pin.about", i18n.Str("name", person.Name)),
+		Help: kit.Msg("web.household.pin.about", design.Named("name", person.Name)),
 	}, func(f pins) string { return f.next }, func(f *pins, v string) { f.next = v })
 	if !person.AsksPIN {
 		return []widgets.FormField[pins]{next}

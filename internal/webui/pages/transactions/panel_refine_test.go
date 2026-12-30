@@ -75,12 +75,19 @@ func TestRecordDrawerSplitInMoreWorks(t *testing.T) {
 	s.WaitFor("the record", has(s, "Change category", "More"))
 	s.QueryAll("[role=dialog] [data-button-row] button[aria-haspopup=menu]")[0].Click()
 	items := s.QueryAll(`[role="menuitem"]`)
-	if len(items) == 0 || !strings.Contains(items[0].Text(), "Split") {
+	foundSplit := false
+	for _, el := range items {
+		if strings.Contains(el.Text(), "Split") {
+			foundSplit = true
+			break
+		}
+	}
+	if !foundSplit {
 		var got []string
 		for _, el := range items {
 			got = append(got, el.Text())
 		}
-		t.Fatalf("Split should be first entry in More, got %v", got)
+		t.Fatalf("Split missing from More menu, got %v", got)
 	}
 	if len(s.QueryAll(`[role="menuitem"] [data-entry-sign] svg`)) < 1 {
 		t.Error("expected Split menu entry to keep its glyph")

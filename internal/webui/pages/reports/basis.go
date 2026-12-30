@@ -15,26 +15,30 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/reports"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/stopgap"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // basis says how the figures of the page are worked out: from what, without what, against what.
 func basis(ctx context.Context, page rx.Getter[reports.Page], close func()) h.Node {
+	// The drawer opens with the figures at its top. What is further down follows once they are in sight.
+	opened := rx.New(false)
+	stopgap.AfterFirstPaint(ctx, func() { opened.Set(true) })
 	return design.Record(ctx, design.RecordOpts{
 		Answer: func(t *rx.Track) []design.Sentence { return counted(ctx, page(t)) },
 		Sections: []design.Section{
 			{Title: kit.Msg("web.reports.inOut"), Body: func(ctx context.Context) h.Node { return balance(ctx, page) }},
 			{
-				Title: kit.Msg("web.reports.basis.parts"), When: func(t *rx.Track) bool { return dividesKept(ctx, page(t)) },
+				Title: kit.Msg("web.reports.basis.parts"), When: func(t *rx.Track) bool { return opened.Get(t) && dividesKept(ctx, page(t)) },
 				Body: func(ctx context.Context) h.Node { return whereKept(ctx, page) },
 			},
 			{
-				Title: kit.Msg("web.reports.basis.left"), When: func(t *rx.Track) bool { return len(notCounted(ctx, page(t))) > 0 },
+				Title: kit.Msg("web.reports.basis.left"), When: func(t *rx.Track) bool { return opened.Get(t) && len(notCounted(ctx, page(t))) > 0 },
 				Body: func(ctx context.Context) h.Node {
 					return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.reports.basis.left"), Plain: true, Rows: func(t *rx.Track) []design.Row { return notCounted(ctx, page(t)) }})
 				},
 			},
-			{Title: kit.Msg("web.reports.basis.how"), Body: func(ctx context.Context) h.Node {
+			{Title: kit.Msg("web.reports.basis.how"), When: opened.Get, Body: func(ctx context.Context) h.Node {
 				return says(func(t *rx.Track) []design.Sentence { return howCounted(ctx, page(t)) })
 			}},
 		},
@@ -57,7 +61,7 @@ func whereKept(ctx context.Context, page rx.Getter[reports.Page]) h.Node {
 		}),
 		says(func(t *rx.Track) []design.Sentence {
 			if parts := page(t).Parts; parts != nil && len(parts.Missing) > 0 {
-				return []design.Sentence{design.SayCount("web.reports.basis.unplaced", len(parts.Missing), design.Word("currencies", currencies(ctx, parts.Missing)))}
+				return []design.Sentence{design.SayCount("web.reports.basis.unplaced", len(parts.Missing), design.Word("currencies", design.Listed(ctx, parts.Missing)))}
 			}
 			return nil
 		}),
@@ -97,16 +101,16 @@ func notCounted(ctx context.Context, p reports.Page) []design.Row {
 	b := p.Basis
 	var rows []design.Row
 	if b.Transfers > 0 {
-		rows = append(rows, design.Row{ID: "transfers", Title: plural(ctx, "web.reports.basis.transfers", b.Transfers)})
+		rows = append(rows, design.Row{ID: "transfers", Title: design.Plural(ctx, "web.reports.basis.transfers", b.Transfers)})
 	}
 	if b.LeftOut > 0 {
-		rows = append(rows, design.Row{ID: "leftOut", Title: plural(ctx, "web.reports.basis.leftOut", b.LeftOut), Total: &b.LeftOutAmount})
+		rows = append(rows, design.Row{ID: "leftOut", Title: design.Plural(ctx, "web.reports.basis.leftOut", b.LeftOut), Total: &b.LeftOutAmount})
 	}
 	if b.Corrected > 0 {
-		rows = append(rows, design.Row{ID: "corrected", Title: plural(ctx, "web.reports.basis.corrected", b.Corrected), Total: &b.CorrectedAmount, Signed: true})
+		rows = append(rows, design.Row{ID: "corrected", Title: design.Plural(ctx, "web.reports.basis.corrected", b.Corrected), Total: &b.CorrectedAmount, Signed: true})
 	}
 	if b.Later > 0 {
-		rows = append(rows, design.Row{ID: "later", Title: plural(ctx, "web.reports.basis.later", b.Later)})
+		rows = append(rows, design.Row{ID: "later", Title: design.Plural(ctx, "web.reports.basis.later", b.Later)})
 	}
 	return rows
 }
@@ -125,9 +129,9 @@ func howCounted(ctx context.Context, p reports.Page) []design.Sentence {
 	if p.Before != nil {
 		out = append(out, design.Say("web.reports.basis.against", days(*p.Before)))
 	}
-	out = append(out, design.Say("web.reports.basis.returned"))
+	out = append(out, design.Say("web.reports.basis.returned"), design.Say("web.reports.basis.percent"))
 	if len(p.Basis.Converted) > 0 {
-		out = append(out, design.Say("web.reports.basis.converted", design.Word("currencies", currencies(ctx, p.Basis.Converted))))
+		out = append(out, design.Say("web.reports.basis.converted", design.Word("currencies", design.Listed(ctx, p.Basis.Converted))))
 	}
 	return append(out, checked)
 }

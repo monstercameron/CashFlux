@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/figures"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -22,8 +23,10 @@ const (
 // cell is one column of a row: words, a value or a day. All are empty when the row has nothing there.
 type cell struct {
 	words string
-	value *figures.Value
-	day   time.Time
+	// unnamed is the id of a record that a page has to name.
+	unnamed string
+	value   *figures.Value
+	day     time.Time
 	// lacks is the currency whose exchange rate the value would need.
 	lacks string
 }
@@ -59,7 +62,7 @@ func column(name string, kind ColumnKind) Column {
 func (r result) column(field, name string) (Column, error) {
 	at := slices.IndexFunc(r.columns, func(c Column) bool { return c.Name == name })
 	if at < 0 {
-		return Column{}, badStep(field, ProblemColumn, name)
+		return Column{}, badStep(field, ProblemColumn)
 	}
 	return r.columns[at], nil
 }
@@ -80,6 +83,9 @@ func (m *moment) cell(r record, column string) cell {
 	}
 	switch column {
 	case "name":
+		if r.ID == budgeting.EverydayID && r.Title == "" {
+			return cell{unnamed: r.ID}
+		}
 		return cell{words: r.Title}
 	case "category":
 		return cell{words: r.category}
@@ -110,33 +116,77 @@ func (m *moment) cell(r record, column string) cell {
 }
 
 // only returns the part of a transaction whose lines fit, which is all of it when it is not split. It is
-// false when none does.
+// false when none does. Where some lines are left out, all that is said, added up and sorted is the part.
 func (r record) only(fits func(part) bool) (record, bool, error) {
 	if len(r.parts) == 0 {
 		return r, fits(part{category: r.category}), nil
 	}
-	out := r
-	out.parts, out.size, out.signed = nil, nil, nil
-	for _, line := range r.parts {
-		if !fits(line) {
-			continue
-		}
-		if len(out.parts) == 0 {
-			out.category, out.size, out.signed = line.category, line.size, line.signed
-		} else if line.size != nil && out.size != nil {
-			size, err := out.size.Add(*line.size)
-			if err != nil {
-				return record{}, false, err
-			}
-			signed, err := out.signed.Add(*line.signed)
-			if err != nil {
-				return record{}, false, err
-			}
-			out.size, out.signed = &size, &signed
-		}
-		out.parts = append(out.parts, line)
+	left := slices.DeleteFunc(slices.Clone(r.parts), func(p part) bool { return !fits(p) })
+	if len(left) == 0 {
+		return record{}, false, nil
 	}
-	return out, len(out.parts) > 0, nil
+	if len(left) == len(r.parts) {
+		return r, true, nil
+	}
+	out := r
+	out.parts = left
+	if out.Whole == nil {
+		out.Whole = r.Amount
+	}
+	var err error
+	if out.Amount, err = sumOf(left, func(p part) *money.Money { return &p.booked }); err != nil {
+		return record{}, false, err
+	}
+	if out.size, err = sumOf(left, func(p part) *money.Money { return p.size }); err != nil {
+		return record{}, false, err
+	}
+	if out.signed, err = sumOf(left, func(p part) *money.Money { return p.signed }); err != nil {
+		return record{}, false, err
+	}
+	out.height = nil
+	if out.signed != nil {
+		height, err := out.signed.AbsChecked()
+		if err != nil {
+			return record{}, false, err
+		}
+		out.height = &height
+	}
+	if out.category, err = largestPart(left); err != nil {
+		return record{}, false, err
+	}
+	out.About = out.category
+	return out, true, nil
+}
+
+// sumOf adds up an amount of parts. It is nil when they have none, because an exchange rate is missing.
+func sumOf(parts []part, of func(part) *money.Money) (*money.Money, error) {
+	first := of(parts[0])
+	if first == nil {
+		return nil, nil
+	}
+	sum := *first
+	for _, p := range parts[1:] {
+		var err error
+		if sum, err = sum.Add(*of(p)); err != nil {
+			return nil, err
+		}
+	}
+	return &sum, nil
+}
+
+// largestPart returns the category of the largest part, of equal ones the first.
+func largestPart(parts []part) (string, error) {
+	id, most := "", int64(-1)
+	for _, p := range parts {
+		size, err := p.booked.AbsChecked()
+		if err != nil {
+			return "", err
+		}
+		if size.Amount > most {
+			id, most = p.category, size.Amount
+		}
+	}
+	return id, nil
 }
 
 // split returns a transaction as one row for each category in it.
@@ -223,7 +273,7 @@ func passing(column Column, test Test, value string) (func(cell) bool, error) {
 		}
 		return func(c cell) bool { return c.value != nil && holds(test, c.value.Compare(want)) }, nil
 	}
-	return nil, badStep("test", ProblemColumn, column.Name)
+	return nil, badStep("test", ProblemColumn)
 }
 
 // passingDay compares days with a day like 2026-12-24 or with a whole month like 2026-12.
@@ -350,7 +400,7 @@ func (m *moment) addUp(in result, s Step) (result, error) {
 			return result{}, err
 		}
 		if counted.Kind != OfAmounts && counted.Kind != OfNumbers {
-			return result{}, badStep("column", ProblemColumn, s.Column)
+			return result{}, badStep("column", ProblemColumn)
 		}
 	default:
 		return result{}, errWaiting
@@ -384,7 +434,7 @@ func (m *moment) groups(in result, s Step, counted Column, nothing figures.Value
 		return result{}, err
 	}
 	if by.Kind != OfWords && by.Kind != OfDays {
-		return result{}, badStep("by", ProblemColumn, s.By)
+		return result{}, badStep("by", ProblemColumn)
 	}
 	keys, sums := map[string]cell{}, map[string]*tally{}
 	var order []string
@@ -397,7 +447,7 @@ func (m *moment) groups(in result, s Step, counted Column, nothing figures.Value
 		}
 		for _, row := range rows {
 			key := m.cell(row, s.By)
-			id := key.words
+			id := cmp.Or(key.words, key.unnamed)
 			if by.Kind == OfDays {
 				if key.day.IsZero() {
 					continue
@@ -430,7 +480,7 @@ func (m *moment) groups(in result, s Step, counted Column, nothing figures.Value
 		out.rows = append(out.rows, row)
 	}
 	slices.SortStableFunc(out.rows, func(a, b record) int {
-		return cmp.Or(a.Day.Compare(b.Day), b.value.Compare(*a.value))
+		return cmp.Or(a.Day.Compare(b.Day), b.value.Size().Compare(a.value.Size()), b.value.Compare(*a.value))
 	})
 	return out, nil
 }

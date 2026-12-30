@@ -4,6 +4,7 @@ package accounts_test
 
 import (
 	"errors"
+	"math"
 	"reflect"
 	"slices"
 	"testing"
@@ -38,6 +39,7 @@ func problemCodes(t *testing.T, err error) []string {
 	}
 	var codes []string
 	for _, p := range invalid.Problems {
+		readable(t, p)
 		codes = append(codes, p.Field+"="+p.Code)
 	}
 	return codes
@@ -144,13 +146,18 @@ func TestAccountFormRefusesWhatCannotBeRight(t *testing.T) {
 	}{
 		"nothing filled in": {func(d *accounts.Draft) { d.Details = accountedit.Details{}; d.OwnerID = "ana" },
 			[]string{"name=accounts.problem.missing", "currency=accounts.problem.missing", "type=accounts.problem.unusable"}},
-		"unknown owner": {func(d *accounts.Draft) { d.OwnerID = "bob" }, []string{"owner=accounts.problem.unusable"}},
-		"no owner":      {func(d *accounts.Draft) { d.OwnerID = "" }, []string{"ownerId=accounts.problem.unusable"}},
-		"name in use":   {func(d *accounts.Draft) { d.Name = "Savings" }, []string{"var-name=accounts.problem.handleTaken"}},
+		"unknown owner":       {func(d *accounts.Draft) { d.OwnerID = "bob" }, []string{"owner=accounts.problem.unusable"}},
+		"no owner":            {func(d *accounts.Draft) { d.OwnerID = "" }, []string{"ownerId=accounts.problem.unusable"}},
+		"name in use":         {func(d *accounts.Draft) { d.Name = "Savings" }, []string{"name=accounts.problem.nameTaken"}},
+		"formula name in use": {func(d *accounts.Draft) { d.VarName = "savings" }, []string{"var-name=accounts.problem.handleTaken"}},
+		"owes too much to count": {func(d *accounts.Draft) {
+			d.Type, d.Opening, d.Start = domain.TypeLoan, money.Money{}, &accounts.Start{Amount: usd(math.MinInt64), Owed: true}
+		}, []string{"opening=accounts.problem.tooLarge"}},
 		"other currency": {func(d *accounts.Draft) { d.Opening = money.New(1, "EUR") },
 			[]string{"opening=accounts.problem.unusable"}},
 		"score":        {func(d *accounts.Draft) { d.Liquidity = 101 }, []string{"liquidity=accounts.problem.range"}},
-		"due day":      {func(d *accounts.Draft) { d.Type, d.DueDay = domain.TypeLoan, 32 }, []string{"due-day=accounts.problem.range"}},
+		"due day":      {func(d *accounts.Draft) { d.Type, d.DueDay = domain.TypeLoan, 32 }, []string{"due-day=accounts.problem.dayOfMonth"}},
+		"statement":    {func(d *accounts.Draft) { d.Type, d.StatementDay = domain.TypeCreditCard, -1 }, []string{"statement-day=accounts.problem.dayOfMonth"}},
 		"credit limit": {func(d *accounts.Draft) { d.Type, d.CreditLimit = domain.TypeLoan, usd(-1) }, []string{"credit-limit=accounts.problem.negative"}},
 		"custom field": {func(d *accounts.Draft) { d.Custom = nil }, []string{"custom.branch=accounts.problem.custom"}},
 	} {
@@ -272,6 +279,24 @@ func TestEditKeepsRecordedAmountsMeaningful(t *testing.T) {
 	}
 	if got := record(t, f, kernel.Accounts, "card").LiabilitySign; got != domain.LiabilityPositiveOwed {
 		t.Fatalf("sign = %q, want it kept", got)
+	}
+
+	// An account with realized sales cannot change between taxed and tax-free (retirement).
+	kerneltest.Seed(t, f, kernel.Accounts,
+		asset("broker", "Broker", domain.TypeInvestment),
+		asset("roth", "Roth", domain.TypeRetirement),
+	)
+	kerneltest.Seed(t, f, kernel.RealizedSales,
+		domain.RealizedSale{ID: "s-broker", AccountID: "broker"},
+		domain.RealizedSale{ID: "s-roth", AccountID: "roth"},
+	)
+	for id, next := range map[string]domain.AccountType{"broker": domain.TypeRetirement, "roth": domain.TypeInvestment} {
+		ch := edit(t, api, id)
+		ch.Type = next
+		_, err := api.Edit(t.Context(), ch)
+		if got := problemCodes(t, err); !reflect.DeepEqual(got, []string{"type=accounts.problem.taxKindFixed"}) {
+			t.Fatalf("%s -> %s: problems = %v", id, next, got)
+		}
 	}
 }
 
@@ -412,32 +437,67 @@ func TestFormOffersWhatCanBeChosen(t *testing.T) {
 	}
 }
 
-func TestSetInstitutionLinksTheDirectoryOrKeepsTheText(t *testing.T) {
+// An account that is changed into a debt is stored like a new debt, so that a purchase raises what is owed
+// and money sent to it lowers it, with the two sides of a transfer in opposite directions. One that is no
+// debt after all starts with what was missing.
+func TestAnEditGivesADebtTheSignOfANewOne(t *testing.T) {
 	f, api := household(t)
-	kerneltest.Seed(t, f, kernel.Institutions,
-		domain.Institution{ID: "b2", Name: "City Bank"}, domain.Institution{ID: "b1", Name: "city bank"})
-	for _, tt := range []struct{ typed, linked, text, shown string }{
-		{" CITY BANK ", "b1", "", "city bank"},
-		{"credit union", "", domain.NormalizeInstitution("credit union"), domain.NormalizeInstitution("credit union")},
-		{"", "", "", ""},
-	} {
-		chosen, err := api.SetInstitution(t.Context(), "checking", tt.typed)
+	kerneltest.Seed(t, f, kernel.Accounts,
+		domain.Account{ID: "was-cash", Name: "Was cash", OwnerID: "ana", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: usd(300_00)},
+		domain.Account{ID: "old-debt", Name: "Old debt", OwnerID: "ana", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD", OpeningBalance: usd(300_00), LiabilitySign: domain.LiabilityPositiveOwed})
+	turn := func(id string, kind domain.AccountType) domain.Account {
+		t.Helper()
+		before := f.Store.Dump()
+		change := edit(t, api, id)
+		change.Type = kind
+		receipt, err := api.Edit(t.Context(), change)
 		if err != nil {
 			t.Fatal(err)
 		}
-		got := record(t, f, kernel.Accounts, "checking")
-		if got.InstitutionID != tt.linked || got.Institution != tt.text || chosen.Name != tt.shown {
-			t.Errorf("%q: linked %q, text %q, shown %q", tt.typed, got.InstitutionID, got.Institution, chosen.Name)
+		changed := record(t, f, kernel.Accounts, id)
+		undone, err := f.Kernel.Undo(t.Context(), receipt)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if again, err := api.SetInstitution(t.Context(), "checking", tt.typed); err != nil || again.Changed() {
-			t.Errorf("%q: a second submit: %v, changed %v", tt.typed, err, again.Changed())
+		if !reflect.DeepEqual(f.Store.Dump(), before) {
+			t.Fatal("undo did not bring the account back")
+		}
+		if _, err := f.Kernel.Undo(t.Context(), undone); err != nil {
+			t.Fatal(err)
+		}
+		return changed
+	}
+	if got := turn("was-cash", domain.TypeLoan); got.LiabilitySign != domain.LiabilityNegativeOwed || got.OpeningBalance != usd(-300_00) {
+		t.Fatalf("a debt with %q and %v", got.LiabilitySign, got.OpeningBalance)
+	}
+	if got := turn("old-debt", domain.TypeChecking); got.LiabilitySign != "" || got.OpeningBalance != usd(-300_00) {
+		t.Fatalf("no debt with %q and %v", got.LiabilitySign, got.OpeningBalance)
+	}
+	receipt, err := api.Transfer(t.Context(), accounts.Transfer{ID: "pay", FromAccountID: "checking", ToAccountID: "was-cash", Amount: usd(50_00), Day: day(4)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sides := make(map[string]money.Money)
+	for _, change := range receipt.Changes {
+		if change.Table == kernel.Transactions.Table() {
+			row := record(t, f, kernel.Transactions, change.ID)
+			sides[row.AccountID] = row.Amount
 		}
 	}
-	if _, err := api.SetInstitution(t.Context(), "gone", "x"); !errors.Is(err, kernel.ErrNotFound) {
-		t.Errorf("unknown account: %v", err)
+	if want := map[string]money.Money{"checking": usd(-50_00), "was-cash": usd(50_00)}; !reflect.DeepEqual(sides, want) {
+		t.Fatalf("the sides are %v, want %v", sides, want)
 	}
-	f.Identity.Become(domain.RoleViewer)
-	if _, err := api.SetInstitution(t.Context(), "checking", "x"); !errors.Is(err, kernel.ErrForbidden) {
-		t.Errorf("viewer: %v", err)
+}
+
+// A debt of nothing opens as money that is owed, and an account with nothing in it does not.
+func TestAnEmptyDebtOpensAsOwed(t *testing.T) {
+	f, api := household(t)
+	card, spare := record(t, f, kernel.Accounts, "card"), record(t, f, kernel.Accounts, "spare")
+	card.OpeningBalance, spare.OpeningBalance = usd(0), usd(0)
+	kerneltest.Seed(t, f, kernel.Accounts, card, spare)
+	for id, owed := range map[string]bool{"card": true, "spare": false} {
+		if form, err := api.Form(t.Context(), id); err != nil || form.Opened != (accounts.Start{Amount: usd(0), Owed: owed}) {
+			t.Errorf("%s opens with %+v, %v", id, form.Opened, err)
+		}
 	}
 }

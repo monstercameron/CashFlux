@@ -15,6 +15,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/activity"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -66,7 +67,7 @@ func direction(plan activity.Plan) string {
 // words is a message about the change and all that go with it. key has a place for the direction.
 func words(ctx context.Context, key string, plan activity.Plan) string {
 	count := 1 + len(plan.Also)
-	return i18n.Plural(ctx, fmt.Sprintf(key, direction(plan)), float64(count), i18n.Int("count", count))
+	return design.Plural(ctx, fmt.Sprintf(key, direction(plan)), count)
 }
 
 // run does what the drawer shows. When that is no longer how it would go, the kernel refuses and
@@ -89,7 +90,6 @@ func (p *history) run(ctx context.Context, plan activity.Plan) {
 // outcome says what will happen to the record, what goes with it and what to look at afterwards, or
 // why it cannot be done.
 func (p *history) outcome(ctx context.Context, t *rx.Track, plan activity.Plan) []design.Sentence {
-	name := design.Word("name", subject(ctx, plan.Change))
 	if plan.Blocked != activity.NotBlocked {
 		return refusal(ctx, plan)
 	}
@@ -101,7 +101,7 @@ func (p *history) outcome(ctx context.Context, t *rx.Track, plan activity.Plan) 
 	if plan.PutsBack && plan.Effect == activity.Removed {
 		effectKey = "web.activity.back.effect.removed"
 	}
-	out = append(out, design.SayCount(effectKey, plan.Change.Records, name))
+	out = append(out, design.SayCount(effectKey, plan.Change.Records, design.Word("name", subject(ctx, plan.Change))))
 	if also := len(plan.Also); also > 0 {
 		out = append(out, design.SayCount("web.activity."+direction(plan)+".also", also))
 	}
@@ -120,6 +120,8 @@ func refusal(ctx context.Context, plan activity.Plan) []design.Sentence {
 	switch {
 	case plan.Blocked == activity.Unavailable:
 		return stays(ctx, plan.Change)
+	case plan.Blocked == activity.BreaksRule:
+		return []design.Sentence{design.Say("web.activity.blocked.rule"), design.Written(design.Word("why", design.Use(ctx).Problem(&kernel.InvalidError{Problems: []kernel.Problem{plan.Broken}})))}
 	case plan.BlockedBy == "":
 		return []design.Sentence{design.Say("web.activity.blocked." + string(plan.Blocked) + ".unnamed")}
 	}
@@ -127,8 +129,8 @@ func refusal(ctx context.Context, plan activity.Plan) []design.Sentence {
 }
 
 func plannedFields(plan rx.Getter[activity.Plan]) func(context.Context) h.Node {
-	return func(context.Context) h.Node {
-		return h.Key(func(t *rx.Track) string { return fmt.Sprint(plan(t).Fields) }, func(ctx context.Context, _ string) h.Node {
+	return func(ctx context.Context) h.Node {
+		return design.Rewritten(ctx, func(t *rx.Track) string { return fmt.Sprint(plan(t).Fields) }, func(ctx context.Context) h.Node {
 			shown := plan(rx.Untracked())
 			write := func(now, before string) string {
 				return i18n.T(ctx, "web.activity.undo.now", i18n.Str("value", before), i18n.Str("now", now))
@@ -149,16 +151,38 @@ func balances(ctx context.Context, plan activity.Plan) []design.Row {
 	var out []design.Row
 	for _, b := range plan.Balances {
 		row := design.Row{ID: b.AccountID, Title: b.Account}
-		now, after := i18n.Str("amount", design.AmountText(b.Now)), i18n.Str("amount", design.AmountText(b.After))
-		if b.Owed {
-			row.Reading, row.Detail = i18n.T(ctx, "web.activity.undo.owe", after), i18n.T(ctx, "web.activity.undo.oweNow", now)
-		} else {
-			row.Total, row.Detail = &kernel.Total{Amount: b.After}, i18n.T(ctx, "web.activity.undo.balanceNow", now)
-		}
+		row.Reading, row.Total = afterBalance(ctx, b.AfterSide(), b.After)
+		row.Detail = nowBalance(ctx, b.NowSide(), b.Now)
 		out = append(out, row)
 	}
 	for _, account := range plan.Unknown {
 		out = append(out, design.Row{ID: "unknown " + account, Title: account, Detail: i18n.T(ctx, "web.activity.undo.unknown")})
 	}
 	return out
+}
+
+func afterBalance(ctx context.Context, side activity.DebtSide, amount money.Money) (string, *kernel.Total) {
+	switch side {
+	case activity.SideOwed:
+		return i18n.T(ctx, "web.activity.undo.owe", i18n.Str("amount", design.AmountText(amount.Abs()))), nil
+	case activity.SideFavor:
+		return i18n.T(ctx, "web.activity.undo.favor", i18n.Str("amount", design.AmountText(amount.Abs()))), nil
+	case activity.SideZero:
+		return "", &kernel.Total{Amount: amount.Abs()}
+	default:
+		return "", &kernel.Total{Amount: amount}
+	}
+}
+
+func nowBalance(ctx context.Context, side activity.DebtSide, amount money.Money) string {
+	switch side {
+	case activity.SideOwed:
+		return i18n.T(ctx, "web.activity.undo.oweNow", i18n.Str("amount", design.AmountText(amount.Abs())))
+	case activity.SideFavor:
+		return i18n.T(ctx, "web.activity.undo.favorNow", i18n.Str("amount", design.AmountText(amount.Abs())))
+	case activity.SideZero:
+		return i18n.T(ctx, "web.activity.undo.balanceNow", i18n.Str("amount", design.AmountText(amount.Abs())))
+	default:
+		return i18n.T(ctx, "web.activity.undo.balanceNow", i18n.Str("amount", design.AmountText(amount)))
+	}
 }

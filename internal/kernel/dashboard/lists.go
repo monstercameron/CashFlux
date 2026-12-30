@@ -6,16 +6,14 @@ import (
 	"cmp"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/accountview"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
-	"github.com/monstercameron/CashFlux/internal/categorytree"
-	"github.com/monstercameron/CashFlux/internal/dashboardview"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/tasksort"
@@ -29,14 +27,15 @@ func firstOf[T any](rows []T, limit int) []T {
 	return rows
 }
 
-// accountList returns the balances of the accounts in view.
+// accountList returns the balances of the accounts in view, in the order of the page of accounts, so that the tile has
+// room for the ones that hold most.
 func (f *facts) accountList(cleared bool, limit int) (*Accounts, error) {
 	balances, err := f.balances(cleared)
 	if err != nil {
 		return nil, err
 	}
-	out := &Accounts{Total: len(f.accounts)}
-	for _, account := range firstOf(f.accounts, limit) {
+	rows := make([]AccountRow, 0, len(f.accounts))
+	for _, account := range f.accounts {
 		amount := balances[account.ID]
 		// A debt is stored negative or as the amount owed. An overpaid one is money owned.
 		if account.InflowSign() < 0 {
@@ -44,9 +43,12 @@ func (f *facts) accountList(cleared bool, limit int) (*Accounts, error) {
 				return nil, err
 			}
 		}
-		out.Rows = append(out.Rows, AccountRow{ID: account.ID, Name: account.Name, Balance: amount})
+		rows = append(rows, AccountRow{ID: account.ID, Name: account.Name, Balance: amount})
 	}
-	return out, nil
+	slices.SortFunc(rows, func(a, b AccountRow) int {
+		return cmp.Or(f.rates.HighestFirst(a.Balance, b.Balance), cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.ID, b.ID))
+	})
+	return &Accounts{Rows: firstOf(rows, limit), Total: len(rows)}, nil
 }
 
 // budgetStatuses measures every budget over the period of its own that holds the given days, as
@@ -56,18 +58,25 @@ func (f *facts) budgetStatuses(start, end time.Time) (statuses []budgeting.Statu
 	if isToday && f.todayBudgetsDone {
 		return slices.Clone(f.todayBudgets), slices.Clone(f.todayUnavailable)
 	}
-	input := budgeting.ViewInput{
-		Ledger:       &f.everything,
-		Period:       budgeting.ResolveViewPeriod(start, end, f.now, f.prefs.WeekStartWeekday(), f.prefs.PayAnchor()),
-		Transactions: f.everything, Categories: f.categories, Recurring: f.recurring,
-		Rates: f.rates, Base: f.rates.Base, PoolRollover: f.prefs.BudgetRolloverLeftover, HouseholdMethod: f.method,
+	standings := make(map[string]budgeting.Standing)
+	input := f.budgetInput(start, end)
+	if everyday, ok := input.EverydayBudget(); ok {
+		if everyday.Valid {
+			statuses = append(statuses, everyday.Status)
+			st, _ := budgeting.ViewStanding(everyday, f.today)
+			standings[everyday.Status.Budget.ID] = st
+		} else {
+			unavailable = append(unavailable, budgeting.EverydayID)
+		}
 	}
-	for _, budget := range f.budgets {
+	ratedBills, _ := budgeting.RatedRecurring(input.Recurring, input.Rates)
+	for _, budget := range budgeting.OneByOne(f.budgets, f.method) {
 		own, begun := input, false
 		if own.Period, begun = input.Period.For(budget, monthAfter(end)); !begun {
 			continue
 		}
-		view := budgeting.EvaluateViewBudget(budget, own)
+		own.Recurring = ratedBills
+		view := budgeting.EvaluateViewBudget(budgeting.WithDirectionOf(budget, own.Period.Anchor), own)
 		if view.Status.Budget.Name == "" {
 			view.Status.Budget.Name = f.categoryName(budget.CategoryID)
 		}
@@ -75,12 +84,25 @@ func (f *facts) budgetStatuses(start, end time.Time) (statuses []budgeting.Statu
 			unavailable = append(unavailable, view.Status.Budget.Name)
 			continue
 		}
-		statuses = append(statuses, view.Status)
+		status := view.Status.Stands()
+		statuses = append(statuses, status)
+		st, _ := budgeting.ViewStanding(view, f.today)
+		standings[status.Budget.ID] = st
 	}
 	if isToday {
-		f.todayBudgets, f.todayUnavailable, f.todayBudgetsDone = slices.Clone(statuses), slices.Clone(unavailable), true
+		f.todayBudgets, f.todayStandings, f.todayUnavailable, f.todayBudgetsDone = slices.Clone(statuses), standings, slices.Clone(unavailable), true
 	}
 	return statuses, unavailable
+}
+
+// budgetInput is what budgets are measured with over the period that holds the given days.
+func (f *facts) budgetInput(start, end time.Time) budgeting.ViewInput {
+	return budgeting.ViewInput{
+		Ledger:       &f.everything,
+		Period:       budgeting.ResolveViewPeriod(start, end, f.now, f.prefs.WeekStartWeekday(), f.prefs.PayAnchor()),
+		Transactions: f.everything, Accounts: f.household, Categories: f.categories, Recurring: f.budgetRecurring,
+		Rates: f.rates, Base: f.rates.Base, PoolRollover: f.prefs.BudgetRolloverLeftover, HouseholdMethod: f.method, Everyday: f.everyday, StillDue: f.billsDue.StillDue, Asks: f.billsDue.Asks, Given: f.billsDue.Given, Matched: f.matched, Followed: &f.followed,
+	}
 }
 
 // monthAfter returns the first day after the month of the last day before end.
@@ -108,27 +130,68 @@ func budgetRow(status budgeting.Status) (BudgetRow, error) {
 	return row, nil
 }
 
+// homeState maps a spending budget's standing onto the three Home display states so that rows,
+// sorting, and needs agree with Budgets. Saving budgets keep their own state.
+func homeState(saving bool, state budgeting.State, standing budgeting.Standing) budgeting.State {
+	if saving {
+		return state
+	}
+	switch {
+	case standing == budgeting.OverLimit || state == budgeting.StateOver:
+		return budgeting.StateOver
+	case budgeting.NeedsLook(standing):
+		return budgeting.StateNear
+	default:
+		return budgeting.StateOK
+	}
+}
+
 // budgetList returns the budgets today, worst first.
 func (f *facts) budgetList(atRisk bool, limit int) (*Budgets, error) {
 	statuses, unavailable := f.budgetStatuses(f.today, f.end)
-	budgeting.SortViewStatuses(statuses, nil)
-	// To save too little is not to spend too much, so what is overspent goes before it.
-	slices.SortStableFunc(statuses, func(a, b budgeting.Status) int { return overspent(b) - overspent(a) })
-	out := &Budgets{Total: len(statuses) + len(unavailable), Unavailable: unavailable, Missing: f.budgetsWithoutRate()}
+	for i := range statuses {
+		statuses[i].State = homeState(statuses[i].Budget.IsSaving(), statuses[i].State, f.todayStandings[statuses[i].Budget.ID])
+	}
+	budgeting.SortViewStatuses(statuses, nil, f.rates)
+	// To save too little is not to spend too much, so what is overspent goes before it, and
+	// budgets needing a look follow Budgets' severity order.
+	lookRank := func(s budgeting.Status) int {
+		if s.Budget.IsSaving() {
+			return len(budgeting.NeedLook)
+		}
+		if i := slices.Index(budgeting.NeedLook, f.todayStandings[s.Budget.ID]); i >= 0 {
+			return i
+		}
+		return len(budgeting.NeedLook) + 1
+	}
+	slices.SortStableFunc(statuses, func(a, b budgeting.Status) int {
+		if diff := overspent(b) - overspent(a); diff != 0 {
+			return diff
+		}
+		if a.State == budgeting.StateNear && b.State == budgeting.StateNear {
+			return cmp.Compare(lookRank(a), lookRank(b))
+		}
+		return 0
+	})
+	out := &Budgets{Total: len(statuses) + len(unavailable), Unavailable: unavailable, Missing: f.budgetsWithoutRate(), Everyday: f.method == budgeting.MethodFlex}
 	members, err := kernel.List(f.r, kernel.Members)
 	if err != nil {
 		return nil, err
 	}
 	for _, status := range statuses {
 		saving := status.Budget.IsSaving()
+		standing := f.todayStandings[status.Budget.ID]
 		switch {
-		case overspent(status) == 1:
+		case overspent(status) == 1 || !saving && standing == budgeting.OverLimit:
 			out.Over++
 		case saving && status.State == budgeting.StateOver:
 			out.Behind++
-		case !saving && status.State == budgeting.StateNear:
-			out.Near++
-		default: // a budget for saving that has nearly got its money is on track
+		case !saving && budgeting.NeedsLook(standing):
+			out.Look++
+			if standing == budgeting.NearlyUsed {
+				out.Near++
+			}
+		default: // a budget for saving that has nearly got its money, and used-up or covered spending budgets, are on track
 			out.Fine++
 			if atRisk {
 				continue
@@ -159,54 +222,40 @@ func overspent(status budgeting.Status) int {
 	return 0
 }
 
-// budgetsWithoutRate lists the currencies without an exchange rate that keep begun budgets from
-// being worked out, checking both budget limits and counted transactions.
+// budgetsWithoutRate lists the currencies without an exchange rate that keep the budgets of today from being
+// worked out.
 func (f *facts) budgetsWithoutRate() []string {
-	missing := map[string]bool{}
-	period := budgeting.ResolveViewPeriod(f.today, f.end, f.now, f.prefs.WeekStartWeekday(), f.prefs.PayAnchor())
-	after := monthAfter(f.end)
-	for _, budget := range f.budgets {
-		own, begun := period.For(budget, after)
-		if !begun {
-			continue
-		}
-		if code := budget.Limit.Currency; code != "" && !f.rates.Has(code) {
-			missing[code] = true
-		}
-		covers := categorytree.DescendantsOfAll(f.categories, budget.TrackedCategoryIDs())
-		start, end := budgeting.PeriodRangeAnchored(budget.Period, own.Anchor, own.WeekStart, own.PayCycleAnchor)
-		for _, txn := range f.everything {
-			if txn.Date.Before(start) || !txn.Date.Before(end) {
-				continue
-			}
-			if !budget.TracksCategory(txn.CategoryID) && !covers[txn.CategoryID] {
-				continue
-			}
-			if code := txn.Amount.Currency; code != "" && !f.rates.Has(code) {
-				missing[code] = true
-			}
-		}
+	f.budgetStatuses(f.today, f.end)
+	if len(f.todayUnavailable) == 0 && f.method != budgeting.MethodFlex {
+		return nil
 	}
-	return slices.Sorted(maps.Keys(missing))
+	if !f.noRateDone {
+		f.noRate, f.noRateDone = f.budgetInput(f.today, f.end).Lacking(f.budgets, monthAfter(f.end)), true
+	}
+	return f.noRate
 }
 
 // recent returns the latest transactions up to today, newest first.
 func (f *facts) recent(limit int) []RecentRow {
-	accounts := map[string]string{}
+	accounts := make(map[string]domain.Account, len(f.household))
 	for _, account := range f.household {
-		accounts[account.ID] = account.Name
+		accounts[account.ID] = account
 	}
 	rows := []RecentRow{}
 	for _, txn := range f.latest(limit) {
+		acct := accounts[txn.AccountID]
 		category := txn.CategoryID
 		var largest int64
 		for _, split := range txn.Splits {
+			if f.memberID != "" && !txn.LineBelongsTo(split, acct, f.memberID) {
+				continue
+			}
 			if size := split.Amount.Abs().Amount; size > largest {
 				category, largest = split.CategoryID, size
 			}
 		}
 		row := RecentRow{
-			ID: txn.ID, Name: txn.Payee, Category: f.categoryName(category), Account: accounts[txn.AccountID],
+			ID: txn.ID, Name: txn.Payee, Category: f.categoryName(category), Account: acct.Name,
 			Day: txn.Date, Amount: txn.Amount, Transfer: txn.IsTransfer(),
 		}
 		if row.Name == "" {
@@ -290,35 +339,51 @@ func (f *facts) taskList(limit int) *Tasks {
 }
 
 // goalList returns the goals in use, soonest first, then those without a day, then reached ones.
-func (f *facts) goalList(limit int) *Goals {
+// Pace, standing, reached, percent and missing currencies come from saving.Book.GoalStatuses, the
+// same function the Goals page uses.
+func (f *facts) goalList(limit int) (*Goals, error) {
+	book, err := f.savings()
+	if err != nil {
+		return nil, err
+	}
+	statuses, err := book.GoalStatuses(f.tasks)
+	if err != nil {
+		return nil, err
+	}
+	want := make(map[string]bool, len(f.goals))
+	for _, g := range f.goals {
+		if !g.Archived {
+			want[g.ID] = true
+		}
+	}
 	out := &Goals{}
 	missingCodes := map[string]bool{}
-	for _, goal := range dashboardview.DeriveGoals(f.goals, f.tasks, f.rates, f.today).Rows {
-		e := goal.Evaluation
-		saved, pct := e.Coverage.Saved, e.Progress.Percent
-		if goal.Goal.IsFinancial() {
-			saved, pct = e.Coverage.Covered, e.Coverage.CoveragePercent
+	for _, st := range statuses {
+		if !want[st.Goal.ID] {
+			continue
 		}
 		row := GoalRow{
-			ID: goal.Goal.ID, Name: goal.Goal.Name, Financial: goal.Goal.IsFinancial(),
-			Saved: saved, Target: goal.Goal.TargetAmount, Percent: pct,
-			Month: goal.Goal.TargetDate, Reached: e.State == goals.StateCompleted, Unknown: e.Err != nil,
+			ID: st.Goal.ID, Name: st.Goal.Name, Financial: st.Goal.IsFinancial(),
+			Saved: st.Have, Target: st.Target, Percent: st.Percent,
+			Month:   st.Goal.TargetDate,
+			Reached: st.Standing == saving.StandingReached,
+			Unknown: st.Standing == saving.StandingUnknown,
+			Paused:  st.Standing == saving.StandingPaused,
+		}
+		var counts bool
+		if counts, row.OnTrack = st.Standing.Pace(); counts {
+			out.Counted++
+		}
+		if row.OnTrack {
+			out.OnTrack++
+		}
+		if row.Paused {
+			out.Paused++
 		}
 		if row.Unknown {
 			out.Unknown = append(out.Unknown, row.Name)
-			if code := goal.Goal.TargetAmount.Currency; code != "" && !f.rates.Has(code) {
+			for _, code := range st.Missing {
 				missingCodes[code] = true
-			}
-			for _, alloc := range goal.Goal.Allocations {
-				if code := alloc.Amount.Currency; code != "" && !f.rates.Has(code) {
-					missingCodes[code] = true
-				}
-			}
-		} else {
-			out.Counted++
-			row.OnTrack = e.State != goals.StateMissed && e.Pace != goals.PaceDueSoon
-			if row.OnTrack {
-				out.OnTrack++
 			}
 		}
 		out.Rows = append(out.Rows, row)
@@ -328,7 +393,7 @@ func (f *facts) goalList(limit int) *Goals {
 		return cmp.Or(yesLast(a.Reached, b.Reached), yesLast(a.Month.IsZero(), b.Month.IsZero()), a.Month.Compare(b.Month))
 	})
 	out.Total, out.Rows = len(out.Rows), firstOf(out.Rows, limit)
-	return out
+	return out, nil
 }
 
 // yesLast orders false before true.
@@ -342,54 +407,55 @@ func yesLast(a, b bool) int {
 	return 1
 }
 
-// forecast adds up the cash that is free to use, now and after planned payments. Transactions that
-// are already entered for a later day count from that day.
+// forecast returns the cash forecast now and in 30, 60 and 90 days from dues.Book.ForecastFor,
+// the same function Planning uses, so Home and Planning agree on bills without an account,
+// debt minimum payments, and missing exchange rates.
 func (f *facts) forecast() (*Forecast, error) {
-	planned := accountview.PrepareProjectionInputs(f.recurring)
-	spend, err := f.toSpend()
+	accounts := f.cashAccounts()
+	out := &Forecast{
+		Accounts: len(accounts),
+		Today:    kernel.Total{Amount: money.Zero(f.rates.Base)},
+		In30:     kernel.Total{Amount: money.Zero(f.rates.Base)},
+		In60:     kernel.Total{Amount: money.Zero(f.rates.Base)},
+		In90:     kernel.Total{Amount: money.Zero(f.rates.Base)},
+	}
+	if len(accounts) == 0 {
+		return out, nil
+	}
+	book, err := f.savings()
 	if err != nil {
 		return nil, err
 	}
-	want := make(map[string]int, len(spend.Accounts))
-	for i, a := range spend.Accounts {
-		want[a.ID] = i
+	fc, err := book.ForecastFor(f.today.AddDate(0, 0, 90), f.inView())
+	if err != nil {
+		return nil, err
 	}
-	byAcct := make([][]domain.Transaction, len(spend.Accounts))
-	for _, t := range f.all {
-		if i, ok := want[t.AccountID]; ok {
-			byAcct[i] = append(byAcct[i], t)
-		}
+	today, err := fc.Start.Amount.Sub(fc.Overdrawn.Amount)
+	if err != nil {
+		return nil, err
 	}
-	after := func(days int) (kernel.Total, error) {
-		sum, err := kernel.NewSummer(f.r)
-		if err != nil {
-			return kernel.Total{}, err
-		}
-		for i, account := range spend.Accounts {
-			balance, err := ledger.BalanceThrough(account, byAcct[i], f.today.AddDate(0, 0, days))
-			if err != nil {
-				return kernel.Total{}, err
-			}
-			projection, err := planned.ProjectFor(account, balance, f.today, days)
-			if err != nil {
-				return kernel.Total{}, err
-			}
-			if err := sum.Add(money.New(projection.End, balance.Currency)); err != nil {
-				return kernel.Total{}, err
-			}
-		}
-		return sum.Total(), nil
+	out.Known = fc.Known
+	out.Today = kernel.Total{Amount: today, Missing: union(fc.Start.Missing, fc.Overdrawn.Missing)}
+	if !fc.Known {
+		out.In30, out.In60, out.In90 = out.Today, out.Today, out.Today
+		return out, nil
 	}
-	out := &Forecast{Accounts: len(spend.Accounts)}
+	events := fc.Events
+	var missing []string
 	for _, step := range []struct {
 		days  int
 		total *kernel.Total
-	}{{0, &out.Today}, {30, &out.In30}, {60, &out.In60}, {90, &out.In90}} {
-		total, err := after(step.days)
-		if err != nil {
-			return nil, err
+	}{{30, &out.In30}, {60, &out.In60}, {90, &out.In90}} {
+		until := f.today.AddDate(0, 0, step.days)
+		for ; len(events) > 0 && !events[0].Day.After(until); events = events[1:] {
+			if events[0].Value == nil {
+				missing = append(missing, events[0].Amount.Currency)
+			}
 		}
-		*step.total = total
+		*step.total = kernel.Total{
+			Amount:  fc.Days[step.days].Amount,
+			Missing: union(out.Today.Missing, missing),
+		}
 	}
 	return out, nil
 }

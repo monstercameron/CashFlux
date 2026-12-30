@@ -79,8 +79,8 @@ func TestPaymentsToADebtThatCannotBeCounted(t *testing.T) {
 	h = owingCar(0)
 	h.Goals[0].TargetAmount = money.New(math.MaxInt64, "EUR")
 	h.Goals[0].MonthlyContribution = usd(1)
-	if _, err := h.Saving(Owed{}); err == nil {
-		t.Error("a monthly amount in another currency was taken")
+	if all, err := h.Saving(Owed{}); err != nil || all[0].Part != nil && all[0].Part.Currency != "EUR" {
+		t.Errorf("a monthly amount in another currency was taken: %+v, %v", all, err)
 	}
 }
 

@@ -8,10 +8,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/smart"
 )
 
-func init() {
-	register("SMART-A9", a9FeeBleed)
-}
-
 // Fee-bleed tunables. A "fee-like" debit is small and recurring; an account is
 // "otherwise dormant" when its only activity over the lookback is such fees — no
 // deposits, no meaningful spending, no transfers.
@@ -27,13 +23,6 @@ const (
 // forgot about. It offers a one-tap close-it task so the account can be shut and
 // the fee stopped. The dismissal key encodes the account, so closing one dormant
 // account never suppresses the flag on another.
-//
-// One-tap paths: the create-task action below opens a close-it task via the
-// existing ActionCreateTask wiring. TODO(AC14-wire): a direct "archive account"
-// one-tap and attaching a domain.TaskResolve rule so XC8 auto-closes the task
-// when the balance zeroes both require changes in internal/screens/smart_adapter.go
-// (a forbidden file this agent must not edit) — a new smart.ActionKind and the
-// resolve-rule payload need adding there. Reported as deferred.
 func a9FeeBleed(in Input) []smart.Insight {
 	cutoff := dateutil.AddMonths(in.Now, -feeBleedMonths)
 	base := in.Base

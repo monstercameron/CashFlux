@@ -55,6 +55,11 @@ func TestBoundedCountingMatchesFullLookback(t *testing.T) {
 		// Transfer between accounts.
 		{ID: "xfer-out", AccountID: "chk-ana", TransferAccountID: "arch-ana", TransferGroupID: "g1", Date: today, Amount: usd(-1_200), Source: domain.TxnSourceManual},
 		{ID: "xfer-in", AccountID: "arch-ana", TransferAccountID: "chk-ana", TransferGroupID: "g1", Date: today, Amount: usd(1_200), Source: domain.TxnSourceManual},
+		// Unassigned payments on solo active and archived accounts belong to the account's sole owner.
+		{ID: "solo-unassigned-now", AccountID: "chk-ana", Date: today, Amount: usd(-2_500), Source: domain.TxnSourceManual},
+		{ID: "arch-unassigned-last", AccountID: "arch-ana", Date: lastPeriod.From.AddDate(0, 0, 2), Amount: usd(-1_100), Source: domain.TxnSourceManual},
+		// Unassigned payment on co-owned account stays unassigned (household).
+		{ID: "coowned-unassigned-now", AccountID: "chk-gbp", Date: today, Amount: money.New(-400, "GBP"), Source: domain.TxnSourceManual},
 		// Unassigned (unknown member) in last month.
 		{ID: "unassigned-now", AccountID: "chk-ana", MemberID: "ghost", Date: today, Amount: usd(-800), Source: domain.TxnSourceManual},
 		// Future date (must be ignored in flows/course).
@@ -72,8 +77,12 @@ func TestBoundedCountingMatchesFullLookback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	acctsByID := make(map[string]domain.Account, len(accounts))
+	for _, a := range accounts {
+		acctsByID[a.ID] = a
+	}
 	known := map[string]bool{"ana": true, "ben": true, "cleo": true}
-	peopleBy := lookback.ByPerson(nil)
+	peopleBy := lookback.ByPerson(acctsByID, nil)
 	by := func(txn domain.Transaction, line counted.Line) []lookback.Part {
 		parts := slices.Clone(peopleBy(txn, line))
 		for i := range parts {

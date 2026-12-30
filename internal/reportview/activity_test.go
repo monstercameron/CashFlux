@@ -37,7 +37,7 @@ func TestActivityMatchesIndependentReportFunctionsUnderScope(t *testing.T) {
 	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2, "GBP": 1.5})}
 	links := []domain.TxnLink{{ID: "pair", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"purchase", "refund"}, Amount: money.New(2000, "EUR")}}
 	bounds := []time.Time{day(time.June, 1), day(time.July, 1), day(time.August, 1)}
-	series := BuildSeries(accounts, txns, budgeting.NewNettedLedger(txns, links), scope.ReportScope{AccountIDs: []string{"mine", "foreign"}}, bounds, rates)
+	series := BuildSeries(accounts, txns, budgeting.NewNettedLedgerWithLater(txns, links), scope.ReportScope{AccountIDs: []string{"mine", "foreign"}}, bounds, rates)
 	in := ActivityInput{Series: series, Bounds: bounds, PriorStart: day(time.May, 1), PriorEnd: day(time.June, 1), Rates: rates, HouseholdAccounts: accounts, Now: day(time.July, 20)}
 	got, err := BuildActivity(in)
 	if err != nil {

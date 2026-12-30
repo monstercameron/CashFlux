@@ -295,6 +295,11 @@ func (s *Store) appendBlobChanges(ctx context.Context, userID, workspaceID strin
 			}
 		}
 	}
+	if unseen, sErr := unseenSeal(ctx, conn, userID, workspaceID, expectedHead, baseSeq); sErr != nil {
+		return nil, 0, "", nil, sErr
+	} else if unseen {
+		stale = true
+	}
 	seqs = make([]int64, len(changes))
 	seqHashes = make([]string, len(changes))
 	advanced := false
@@ -337,6 +342,7 @@ func (s *Store) appendBlobChanges(ctx context.Context, userID, workspaceID strin
 }
 
 var errHeadChanged = fmt.Errorf("workspace head changed")
+var errSealedAnew = fmt.Errorf("workspace has been sealed with another passcode")
 var errWorkspaceDeleted = fmt.Errorf("workspace has been deleted")
 
 func (s *Store) listBlobChanges(ctx context.Context, userID, workspaceID string, since int64, limit int) ([]storedChange, int64, string, string, bool, error) {
@@ -523,13 +529,48 @@ func (s *Store) putBlobKeyring(ctx context.Context, userID, workspaceID string, 
 	return next, true, nil
 }
 
+// deleteBlobWorkspace deletes everything that a workspace has here. What stays is its number and that it is
+// deleted, so that the other devices hear of it and cannot send it again.
 func (s *Store) deleteBlobWorkspace(ctx context.Context, userID, workspaceID string, now time.Time) (bool, error) {
-	res, err := s.db.ExecContext(ctx, `UPDATE ws_head SET deleted_at=? WHERE user_id=? AND workspace_id=? AND deleted_at=''`, formatSortableTime(now), userID, workspaceID)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, fmt.Errorf("blob sync: begin delete workspace: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(ctx, `UPDATE ws_head SET deleted_at=? WHERE user_id=? AND workspace_id=? AND deleted_at=''`, formatSortableTime(now), userID, workspaceID)
 	if err != nil {
 		return false, fmt.Errorf("blob sync: tombstone workspace: %w", err)
 	}
 	n, err := res.RowsAffected()
-	return n > 0, err
+	if err != nil || n == 0 {
+		return false, err
+	}
+	for _, table := range sealedContent {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE user_id=? AND workspace_id=?`, userID, workspaceID); err != nil {
+			return false, fmt.Errorf("blob sync: delete %s of workspace: %w", table, err)
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE workspaces SET label=X'' WHERE user_id=? AND id=?`, userID, workspaceID); err != nil {
+		return false, fmt.Errorf("blob sync: delete the name of workspace: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("blob sync: commit delete workspace: %w", err)
+	}
+	return true, nil
+}
+
+// sealedContent are the tables with what devices have sent of a workspace.
+var sealedContent = []string{"change_log", "change_hash", "ws_snapshot", "keyring"}
+
+// migrateTo26 deletes what is still there of workspaces that were deleted before that deleted their contents.
+func (s *Store) migrateTo26() error {
+	for _, table := range sealedContent {
+		if _, err := s.db.Exec(`DELETE FROM ` + table + ` WHERE EXISTS (SELECT 1 FROM ws_head h
+  WHERE h.user_id=` + table + `.user_id AND h.workspace_id=` + table + `.workspace_id AND h.deleted_at<>'')`); err != nil {
+			return fmt.Errorf("server store: migrate v26 %s: %w", table, err)
+		}
+	}
+	return nil
 }
 
 func (s *Store) sweepPairingRelay(ctx context.Context, now time.Time) error {

@@ -121,16 +121,19 @@ func TestBreakEvenHoldingPeriodBoundaries(t *testing.T) {
 func TestLossDeductionCapAndCarryforwardBoundaries(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
+		separate  bool
 		short     int64
 		long      int64
 		wantNow   *int64
 		wantLater *int64
 	}{
-		{"below cap", -299_999, 0, some(int64(299_999)), some(int64(0))},
-		{"exact cap", -300_000, 0, some(int64(300_000)), some(int64(0))},
-		{"one cent above cap", 0, -300_001, some(int64(300_000)), some(int64(1))},
-		{"mixed gain and loss exceeding cap", 100_000, -600_000, some(int64(300_000)), some(int64(200_000))},
-		{"exact break-even net", 250_000, -250_000, nil, nil},
+		{"below cap", false, -299_999, 0, some(int64(299_999)), some(int64(0))},
+		{"exact cap", false, -300_000, 0, some(int64(300_000)), some(int64(0))},
+		{"one cent above cap", false, 0, -300_001, some(int64(300_000)), some(int64(1))},
+		{"mixed gain and loss exceeding cap", false, 100_000, -600_000, some(int64(300_000)), some(int64(200_000))},
+		{"exact cap of a separate return", true, -150_000, 0, some(int64(150_000)), some(int64(0))},
+		{"one cent above the cap of a separate return", true, 0, -150_001, some(int64(150_000)), some(int64(1))},
+		{"exact break-even net", false, 250_000, -250_000, nil, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f, api := household(t)
@@ -139,6 +142,11 @@ func TestLossDeductionCapAndCarryforwardBoundaries(t *testing.T) {
 				ShortTermGainMinor: tc.short, LongTermGainMinor: tc.long, GainMinor: tc.short + tc.long,
 				SaleDetails: domain.SaleDetails{Currency: "USD"},
 			})
+			entered := tax(t, api, 2026)
+			entered.Draft.Separate = tc.separate
+			if _, err := api.EditTax(t.Context(), reports.TaxEdit{TaxDraft: entered.Draft, Stamp: entered.Stamp}); err != nil {
+				t.Fatal(err)
+			}
 			s := tax(t, api, 2026).Sales
 			if s == nil {
 				t.Fatal("expected sales")

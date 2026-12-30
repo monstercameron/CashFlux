@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/cashflow"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/counted"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -20,6 +21,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/lookback"
@@ -45,6 +47,13 @@ type books struct {
 	historyRead bool
 	history     []auditlog.Entry
 	trail       auditlog.Trail
+	firstLoaded bool
+	firstDay    time.Time
+	hasFirst    bool
+	spentFrom   time.Time
+	spentTo     time.Time
+	troubles    *[]dues.Trouble // read once by troubled
+	unmeasured  []string        // the currencies for whose want of a rate largeWith or moved left something out
 }
 
 func readBooks(r kernel.Reader, now time.Time) (*books, error) {
@@ -64,7 +73,7 @@ func readPageBooks(r kernel.Reader, now time.Time) (*books, error) {
 	if err != nil {
 		return nil, err
 	}
-	goals, err := kernel.List(r, kernel.Goals)
+	goals, err := goalbook.All(r, d.Today)
 	if err != nil {
 		return nil, err
 	}
@@ -97,6 +106,14 @@ func readStarterBooks(r kernel.Reader, now time.Time) (*books, error) {
 	return b, nil
 }
 
+// talkBooks are the books of a conversation: the moment and the reader, without the household's records.
+// Only what looks into those can be asked of them: a message, how its proposal stands, and the service.
+func talkBooks(r kernel.Reader, now time.Time) *books {
+	b := &books{r: r, now: now}
+	b.Today = dateutil.DayStart(now)
+	return b
+}
+
 func finishBooks(b *books, asked lookback.Asked) (*books, error) {
 	var err error
 	if b.links, err = kernel.List(b.r, kernel.TxnLinks); err != nil {
@@ -108,7 +125,7 @@ func finishBooks(b *books, asked lookback.Asked) (*books, error) {
 	if b.categories, err = kernel.List(b.r, kernel.Categories); err != nil {
 		return nil, err
 	}
-	if b.budgets, err = kernel.List(b.r, kernel.Budgets); err != nil {
+	if b.budgets, err = kernelread.LiveBudgets(b.r); err != nil {
 		return nil, err
 	}
 	for _, c := range b.categories {
@@ -119,20 +136,103 @@ func finishBooks(b *books, asked lookback.Asked) (*books, error) {
 	return b, err
 }
 
+// readInsightsBooks loads only what assistant.Insights needs (Settings, Transactions, TxnLinks,
+// Categories, and a 4-month lookback window plus the earliest transaction day), skipping
+// saving.Read's goals, earmarks, dues, balances, and full 10-year lookback construction.
+func readInsightsBooks(r kernel.Reader, now time.Time) (*books, bool, error) {
+	hasAccounts, err := kernel.HasAny(r, kernel.Accounts)
+	if err != nil {
+		return nil, false, err
+	}
+	settings, err := kernel.Settings(r)
+	if err != nil {
+		return nil, false, err
+	}
+	txns, err := kernel.List(r, kernel.Transactions)
+	if err != nil {
+		return nil, false, err
+	}
+	links, err := kernel.List(r, kernel.TxnLinks)
+	if err != nil {
+		return nil, false, err
+	}
+	categories, err := kernel.List(r, kernel.Categories)
+	if err != nil {
+		return nil, false, err
+	}
+	today := dateutil.DayStart(now)
+	b := &books{
+		r:          r,
+		now:        now,
+		links:      links,
+		categories: categories,
+		names:      make(map[string]string, len(categories)),
+	}
+	b.Today = today
+	b.Rates = kernelread.Rates(settings)
+	b.Transactions = txns
+	for _, c := range categories {
+		b.names[c.ID] = c.Name
+	}
+	b.firstDay, b.hasFirst, b.firstLoaded = earliestDay(txns, today)
+	from := dateutil.AddMonths(dateutil.MonthStart(today), -usualMonths).AddDate(0, 0, -paydayDays)
+	b.spentFrom, b.spentTo = from, today
+	if b.spent, err = lookback.New(txns, links, b.Rates, today, lookback.Asked{From: from, To: today}); err != nil {
+		return nil, false, err
+	}
+	return b, !hasAccounts, nil
+}
+
+func earliestDay(txns []domain.Transaction, today time.Time) (time.Time, bool, bool) {
+	var first, near time.Time
+	for i := range txns {
+		t := &txns[i]
+		if !near.IsZero() && !t.Date.Before(near) {
+			continue
+		}
+		if day := dateutil.CalendarDayUTC(t.Date); near.IsZero() || day.Before(first) {
+			first, near = day, day.AddDate(0, 0, 2)
+		}
+	}
+	return first, !near.IsZero() && !first.After(today), true
+}
+
+func (b *books) first() (time.Time, bool) {
+	if b.firstLoaded {
+		return b.firstDay, b.hasFirst
+	}
+	return b.spent.First()
+}
+
+// recorded reports whether the household wrote down everything from a day on. Days before that say nothing about
+// what is usual, and nothing is compared with them.
+func (b *books) recorded(from time.Time) bool {
+	first, any := b.first()
+	return any && cashflow.HasWhole(from, first)
+}
+
 // spentOn returns what was spent on a category and the ones below it, on everything without one.
 func (b *books) spentOn(categoryID string, days lookback.Period) (kernel.Total, int, error) {
 	if categoryID == "" {
 		flow, err := b.spent.Flow(days)
-		return kernel.Total{Amount: flow.Out.Amount, Missing: flow.Out.NoRate}, flow.Out.Count, err
+		return kernel.Total{Amount: flow.Out.Amount, Missing: flow.Out.NoRate}, flow.Out.Entries, err
 	}
 	inside := categorytree.Descendants(b.categories, categoryID)
 	inside[categoryID] = true
-	asked, err := kernelread.Lookback(b.r, b.Today, lookback.Asked{Line: inCategories(inside)})
+	var (
+		asked *lookback.Book
+		err   error
+	)
+	if b.spentFrom.IsZero() || (!days.From.Before(b.spentFrom) && !days.To.After(b.spentTo)) {
+		asked, err = b.spent.Of(lookback.Asked{From: days.From, To: days.To, Line: inCategories(inside)})
+	} else {
+		asked, err = lookback.New(b.Transactions, b.links, b.Rates, b.Today, lookback.Asked{From: days.From, To: days.To, Line: inCategories(inside)})
+	}
 	if err != nil {
 		return kernel.Total{}, 0, err
 	}
 	flow, err := asked.Flow(days)
-	return kernel.Total{Amount: flow.Out.Amount, Missing: flow.Out.NoRate}, flow.Out.Count, err
+	return kernel.Total{Amount: flow.Out.Amount, Missing: flow.Out.NoRate}, flow.Out.Entries, err
 }
 
 func inCategories(ids map[string]bool) func(domain.Transaction, counted.Line) bool {
@@ -147,12 +247,16 @@ func (b *books) worth() (kernel.Total, error) {
 
 // sheet is worth with what it is made of.
 func (b *books) sheet() (total kernel.Total, parts Fact, err error) {
-	rated, missing := ledger.Convertible(b.Accounts, b.Rates)
+	rated := ledger.Convertible(b.Accounts, b.Rates)
+	miss, err := balancesheet.MissingThrough(b.Accounts, b.Transactions, b.Today, b.Rates)
+	if err != nil {
+		return total, parts, err
+	}
 	points, err := balancesheet.Series(rated, b.Transactions, []time.Time{b.Today.AddDate(0, 0, 1)}, b.Rates)
 	if err != nil {
 		return total, parts, err
 	}
-	return kernel.Total{Amount: money.New(points[0].NetMinor, b.Rates.Base), Missing: missing},
+	return kernel.Total{Amount: money.New(points[0].NetMinor, b.Rates.Base), Missing: miss.Net},
 		Fact{Kind: SayMadeOf, Amount: money.New(points[0].AssetsMinor, b.Rates.Base), Than: money.New(points[0].LiabilitiesMinor, b.Rates.Base)}, nil
 }
 
@@ -168,7 +272,7 @@ func (b *books) stated(account domain.Account) (money.Money, error) {
 // hasBillsUntil reports whether any bill (open, overdue, or behind debt minimum) is due up to day,
 // without running dues.Book.Ahead's incomes, entered future transactions, or totals.
 func (b *books) hasBillsUntil(day time.Time) (bool, error) {
-	open, err := bills.Outstanding(b.Accounts, b.Items, b.Settled, b.Today, day)
+	open, err := bills.Outstanding(b.Accounts, b.Items, b.Settled, b.Today, day, b.Rates)
 	if err != nil {
 		return false, err
 	}

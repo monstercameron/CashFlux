@@ -7,12 +7,14 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -42,13 +44,14 @@ func (s service) AnswerDebt(ctx context.Context, goalID, accountID string, yes b
 			}
 			if goal.AccountID == debt.ID {
 				goal.AccountID = ""
+				goal.DebtStart = nil
 			}
 			return goal, nil
 		}
 		if err := notOfABill(goal); err != nil {
 			return goal, err
 		}
-		if err := untaken(tx, debt, goal.ID); err != nil {
+		if err := untaken(tx, debt, goal.ID, tx.Today()); err != nil {
 			return goal, err
 		}
 		if out.Amount, err = freed(tx, goal); err != nil {
@@ -56,6 +59,9 @@ func (s service) AnswerDebt(ctx context.Context, goalID, accountID string, yes b
 		}
 		goal = release(goal, tx)
 		goal.AccountID = debt.ID
+		if goal.DebtStart, err = debtStart(tx, tx, debt); err != nil {
+			return goal, err
+		}
 		goal.NotDebts = slices.DeleteFunc(slices.Clone(goal.NotDebts), func(id string) bool { return id == debt.ID })
 		return goal, nil
 	})
@@ -104,45 +110,102 @@ func saves(r kernel.Reader, goal domain.Goal) error {
 }
 
 // untaken refuses a debt that another goal pays off, because one payment would count for both.
-func untaken(r kernel.Reader, debt domain.Account, goalID string) error {
-	all, err := kernel.List(r, kernel.Goals)
+func untaken(r kernel.Reader, debt domain.Account, goalID string, day time.Time) error {
+	all, err := goalbook.All(r, day)
 	if err != nil {
 		return err
 	}
-	for _, other := range all {
-		if _, pays := goalplan.DebtOf(other, []domain.Account{debt}); pays && other.ID != goalID {
+	for _, other := range payers(debt, all) {
+		if other.ID != goalID {
 			return problem("account", ProblemDebtTaken, debt.Name, other.Name)
 		}
 	}
 	return nil
 }
 
-// paid returns a goal with what was paid off, where it pays off a debt, and any other as it is.
-func paid(r kernel.Reader, k today, goal domain.Goal) (domain.Goal, error) {
+// payers are the goals that pay off a debt. There is one at most, also after a goal is reopened or comes
+// back, and after an account becomes a debt.
+func payers(debt domain.Account, goals []domain.Goal) (out []domain.Goal) {
+	for _, goal := range goals {
+		if _, pays := goalplan.DebtOf(goal, []domain.Account{debt}); pays {
+			out = append(out, goal)
+		}
+	}
+	return out
+}
+
+// onePayer finds the debts that two goals pay off.
+func onePayer(r kernel.Reader, _ kernel.Touched) ([]kernel.Breach, error) {
+	accounts, err := kernel.List(r, kernel.Accounts)
+	if err != nil {
+		return nil, err
+	}
+	goals, err := kernel.List(r, kernel.Goals)
+	if err != nil {
+		return nil, err
+	}
+	var out []kernel.Breach
+	for _, debt := range accounts {
+		pay := payers(debt, goals)
+		for i, one := range pay {
+			for _, other := range pay[i+1:] {
+				out = append(out, kernel.Breach{
+					Problem: kernel.Problem{Field: "account", Code: RuleOnePayer, Args: []any{one.Name, other.Name, debt.Name}},
+					Records: []kernel.RecordRef{kernel.RefOf(kernel.Goals, one.ID), kernel.RefOf(kernel.Goals, other.ID), kernel.RefOf(kernel.Accounts, debt.ID)},
+				})
+			}
+		}
+	}
+	return out, nil
+}
+
+// paidAmount returns what was paid off on a debt goal in its own currency (or zero when no exchange
+// rate exists), and leaves non-debt goals' CurrentAmount unchanged.
+func paidAmount(r kernel.Reader, k today, goal domain.Goal) (money.Money, error) {
 	debt, pays, err := debtOf(r, goal)
 	if err != nil || !pays {
-		return goal, err
+		return goal.CurrentAmount, err
 	}
 	household, err := kernel.Settings(r)
 	if err != nil {
-		return goal, err
+		return money.Money{}, err
 	}
 	transactions, err := kernel.List(r, kernel.Transactions)
 	if err != nil {
-		return goal, err
+		return money.Money{}, err
 	}
 	worked, err := goalplan.WithDebts([]domain.Goal{goal}, []domain.Account{debt}, nil, transactions, kernelread.Rates(household), k.Today())
 	if err != nil {
-		return goal, err
+		return money.Money{}, err
 	}
-	return worked[0], nil
+	amount, _ := goalplan.PaidAmount(worked[0])
+	return amount, nil
 }
 
 // keepsPaid writes down what was paid off for a goal that is put away: from then on the debt goes its own way.
 func keepsPaid(tx *kernel.Tx, goal domain.Goal) (domain.Goal, error) {
-	worked, err := paid(tx, tx, goal)
-	goal.CurrentAmount = worked.CurrentAmount
-	return goal, err
+	amount, err := paidAmount(tx, tx, goal)
+	if err != nil {
+		return goal, err
+	}
+	goal.CurrentAmount = amount
+	return goal, nil
+}
+
+// debtStart records that a goal begins now to pay off a debt, so that payments made after this count also on
+// the same day.
+func debtStart(r kernel.Reader, k today, debt domain.Account) (*domain.GoalDebtStart, error) {
+	all, err := kernel.List(r, kernel.Transactions)
+	if err != nil {
+		return nil, err
+	}
+	out := &domain.GoalDebtStart{At: k.Today()}
+	for _, t := range all {
+		if t.AccountID == debt.ID && dateutil.CalendarDayUTC(t.Date).Equal(out.At) {
+			out.Before = append(out.Before, t.ID)
+		}
+	}
+	return out, nil
 }
 
 // leaves writes down what a goal has that no longer pays off the debt it did. What was paid off is spent,
@@ -155,15 +218,18 @@ func leaves(tx *kernel.Tx, goal, before domain.Goal) (domain.Goal, error) {
 	if _, does, err := debtOf(tx, goal); err != nil || does {
 		return goal, err
 	}
-	worked, err := paid(tx, tx, before)
-	return parted(goal, worked.CurrentAmount), err
+	amount, err := paidAmount(tx, tx, before)
+	goal.DebtStart = nil
+	return parted(goal, amount), err
 }
 
 func parted(goal domain.Goal, paid money.Money) domain.Goal {
-	goal.CurrentAmount = paid
-	if goal.AccountID != "" {
-		goal.CurrentAmount = money.Zero(goalCurrency(goal))
+	code := goalCurrency(goal)
+	if goal.AccountID != "" || paid.Currency != code {
+		goal.CurrentAmount = money.Zero(code)
+		return goal
 	}
+	goal.CurrentAmount = paid
 	return goal
 }
 

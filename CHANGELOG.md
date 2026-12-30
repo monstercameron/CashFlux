@@ -7,6 +7,77 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Settings: harden app-lock lockout against clock rollbacks and unwritable storage, clamp auto-lock idle timers on backward clock steps, run `PRAGMA quick_check` on SQLite imports, reject hostile `look.json` scale/contrast values and negative `schemaVersion`, enforce view-only rights across Settings device actions and Sync/Checks/Currencies UI, handle concurrent base-currency changes and FX rate deletions cleanly in sync Combine, show backup restore dates in local time, localize Spanish restore contractions and default browser sync labels, fix full-width Settings/Help print layout and topic action alignment, eliminate post-save Currencies stall and conflict-resolve empty-state flash, and speed up 50k-transaction Settings queries.
+- Budgets, Categories, Bills, Debt/Loans/Credit & Goals: complete multi-pass audits and repairs across carry-over release/restart, spread-bill matching and landings, historical bill-version currency checks, multi-device category merge/delete sync, payee-first paycheck matching and debt set-aside goal reconciliation, overdue card dates, print row facts, duplicate-key guards, and preserving allocated set-aside goals when smoothed bills are cancelled.
+- Budgets: when a bill stops, its budget says how much of the money put aside is free again, or how much of what was paid ahead counts as spent.
+- Before a category is moved or merged, the form says which earlier months of a budget change and whether two budgets then count the same spending.
+- Purchases that are entered after the rest of a month went to a goal are named on that month, with both amounts.
+- A budget without a start day for its carry-over says why only this month counts and lets you choose a day.
+- The proof of loan interest knows a payment that was made in two parts around a confirmed balance, and is compared with the app in 204 cases.
+- "Move money" to a loan says how much interest and how much for taxes and insurance is booked with the payment.
+- The rule for loan interest is compared with its Lean proof in 257 cases and with a second, independent calculation for 500 random loans.
+- Lean proofs for the order of payments within a day, one month of loan interest per month, and the end of a workflow in the days ahead, compared with the app in 352 cases.
+- The question about different changes says when a backup was put back, and on which device.
+- Settings, Sync says what whoever runs the server can see, and what not.
+- Sync asks for a passcode of at least 12 characters. Whoever syncs with a shorter one is led to a longer one, and the server's copy is written again with it.
+- An account that holds transactions in two currencies says so, and can be separated by currency, with Undo.
+- The bill form says when a small bill comes on top of what the card or loan asks for each month.
+- Activity says how much was set aside for a goal.
+- A loss that is larger than the limit goes over to the next tax year, short-term and long-term apart.
+- "I forgot my password": choose another one with the recovery code. The form says first what changes and what does not.
+- The recovery code of a new account or password is shown until it is saved, with buttons to copy it and to save it as a file.
+- Insights names overdrawn accounts first, and cards over their limit.
+- Notifications tells you when an account cannot pay what is coming and when a card is over its limit, each with its switch in Settings.
+- Budgets says when a bill counts without the interest that is already spent.
+- Bills, Home and Notifications say in one quiet line that expected pay never arrived. "It has arrived" and "It did not come" answer it.
+- "Twice a month" keeps two days of your own choice, such as the 10th and 25th, or the 15th and the last day (#923).
+- In Spanish, quick add understands Spanish days and words, such as "ayer" and "4 de marzo".
+- In Spanish, amounts can be typed with a comma before the decimals: 12,50 or 1.234,56.
+- Sync: the notice after a choice names a conversation, the place of a tile and a saved insight that go.
+- Sync: when a choice drops an imported file, each payment that goes with it is named.
+- Proofs for changed weeks and paydays of budgets, days in bank files, typed days, the amount offered for a found payment, and the direction of money by the balances of a file.
+- Transactions says in one quiet line how many older transactions CashFlux sorted by itself, and lists them.
+- When the bank takes back a payment that is already in your books, the review of the import names it and offers to take it out. Undo brings it back with its bill, its parts and the other side of its transfer.
+- The review of an import says how much comes in and how much goes out.
+- A step can be made a to-do of its own from its menu.
+- Net worth can show one person.
+- An import says what it could not read, such as a sheet without payments or a scanned page.
+- A bill says which loan or card it pays ("Pays off"). A loan's bill with another amount than the minimum lowers the loan everywhere, and is counted once.
+- Proofs for a year of returns, the card score, the change of net worth, what goals pay on a debt, round-ups, who owes whom and the repair of old debts.
+- Proofs for the figures of Home, Transactions, moving bills, Planning, Investments, Accounts, Goals, Bills, Health and Allocate, each tied to the real functions by recorded numbers.
+- Random tests for loans with changing rates, budgets through months of changes, money back, time zones, and answers that must not share data.
+- Models of saving in several windows (a failed read is tried again quietly) and of undoing a transfer between currencies.
+- Tests with random but repeatable data for kept answers, Undo, loans, bills and retirement.
+- When no purchase fits money that came back, the drawer offers "Mark as money back", with Undo; several payments can be marked at once (#922).
+- Mark a payment that comes in as "Money back", so that it lowers spending in its category instead of counting as income (#922).
+- Proofs in Lean for covering, raising, releasing, the year plan and the reasons for overspending (32 theorems, 535 checked rows).
+- A test that lets three devices change the same household at random and checks every total after each step, and rules in the model of syncing for the faults it found.
+- Proofs for investments, net worth, accounts and Home: money you pay in never shows as growth, what you own less what you owe is your net worth, and every currency without an exchange rate is named.
+- Proofs for splits, shared costs, settling up, receipts, report lists and the estimated tax: parts always add up to the whole, everybody is even after settling up, and a report never leaves out an amount without naming its currency.
+- Proofs for loan schedules, payment days, booked interest, the credit page and matching with a statement.
+- Proofs for how money is shared between goals and in Allocate, and for the retirement estimate: nobody's share is more than its limit, nothing is lost or invented, and money is only left over when every place is full.
+- Proofs that every amount the app writes is read back as the same amount, in all currencies and up to the largest numbers, and that money in and money out never swap.
+- Budget proofs are also compared with households in yen and in dinars.
+- Specifications for kept answers (never older than what they are made from) and for what budgets carry into the next month.
+- Proofs for "You can spend", the forecast, bills, subscriptions, due dates and the emergency fund.
+- Proofs for the Debt page: taxes and insurance never count as paid ahead, one more cent paid never lowers what other debts get, a debt in another currency ends at zero, and a missing exchange rate is always named.
+- The opening screen, and what it says when the app cannot start, use the chosen language or that of the browser.
+- Activity says when lists of two devices were combined.
+- Before "Combine both", the app lists what that would drop. Afterwards it says what was kept and dropped, and the other device names what it lost and where the copy is.
+- Studio offers "Count spending only" for a saved workflow that flags income as a large payment.
+- Changing the interest rate of a loan on Accounts asks whether the old rate was wrong or the rate changed, from which day, and shows what that does to what you owe, as on Loans.
+- Your plan asks for the money your goals need this month.
+- A budget page before your first budget says when your budgets start, and lets you open that month or start them now.
+- How you budget offers the pay you entered as your monthly income, and names a currency it leaves out for want of an exchange rate.
+- Each category can be marked as a need or a want, in the plan and in the category form. The starter essentials are needs.
+- Transactions can show the payments of one bill, by link, booking or match, also when the bank writes another name. The bill's page links to it, and saved views keep it.
+- After paying a different amount for a bill, "Use $62 from now on" changes what the bill expects, in one step that can be undone.
+- Added Lean proofs with test numbers for "Plan everything": what is left to plan (`BudgetsTotals`), all budgets as one (`BudgetsWhole`), the proposed plan (`BudgetsProposal`), and moving the leftover and closing a month with an exact undo (`BudgetsClosing`), with 655 test numbers in all.
+- Added Lean proofs with test numbers for the health score and credit standing (`HealthScoreModel`), interest that was really paid and cash that earns nothing (`YieldChecks`) and projections (`Projections`), and made three older proofs say more: what was kept, changing the main currency, and combining debts into a loan (`Kept`, `MainCurrency`, `Debt`).
+- Added Lean proofs with test numbers for budgets, above all for giving every dollar a job (`BudgetCore`), sharing a payday between goals (`Waterfall`), how old the money is that gets spent (`AgeOfMoney`) and splitting an amount between members (`MemberSplit`).
+- Added Lean proofs with test numbers for where the money of a period went (`Lookback`), eleven calculations of the reports (`ReportsCore`), gains from sales in several currencies (`CapGainsGather`) and what subscriptions cost (`Subscriptions`).
+- Added Lean proofs with test numbers for account balances, period totals, ratios, splits and net worth per owner (`LedgerCore`), balances that start from a statement (`Checkpoints`), and net worth changes with the weeks, months, quarters and years they are counted in (`NetWorthChange`).
+- Added Lean proofs with test numbers for all six ways to round and `money.CeilDiv`, conversion between any two currencies, splitting a loan or card payment, funding a card payment from envelopes, and how long cash lasts (`RoundingModes`, `CurrencyConvert`, `DebtPay`, `CardPayment`, `Runway`). Go is tested against 11,957 results of the proved models.
 - Added 11 new Lean 4 proof modules (`ReportView.lean`, `BillSched.lean`, `EmergencyFund.lean`, `DebtPlan.lean`, `Events.lean`, `FixPlan.lean`, `Smoothing.lean`, `RoundUps.lean`, `ScheduleC.lean`, `Inflation.lean`, `PriceCreep.lean` — 48/48 Lean modules, 99/99 `lake build` jobs green with 11/11 byte-exact `.tsv` vector suites) and linked the final 2 unlinked TLA+ specs (`formal/offline/Update.tla` → `internal/webui/update/update_model_test.go`, `formal/saved/Before.tla` → `internal/keep/before_model_test.go` — 41/41 TLA+ specs tied to Go model-walking tests) (Wave 3B).
 - Added formal Lean 4 proofs (`Bounds.lean`, `Splits.lean`), extended Lean proofs (`Accounts.lean`, `Budgets.lean`, `DebtGoal.lean`, `GoalAsk.lean`, `Investments.lean`, `Loans.lean`, `Recurring.lean`, `Tax.lean` — 37/37 Lean modules, 77/77 `lake build` jobs green with 31/31 byte-exact `.tsv` vector suites), added 5 new TLA+ specifications (`formal/budgets/Budgets.tla`, `formal/transactions/TransferFX.tla`, `formal/household-sync/HouseholdSync.tla`, `formal/sync/KeyRotation.tla`, `formal/workflows/TwoDeviceUndo.tla`) and strengthened `LoanInterest.tla` and `Proposal.tla` (`DecidedOnce` + single-guard `CheckOpen`, 41/41 TLA+ specs with 57 good + 215 single-guard broken configs TLC-verified), added explicit Go model-walking tests across `accounts`, `assistant`, `budgets`, `household`, `loans`, `notifications`, `recurring`, `setup`, `syncengine`, `transactions`, `websync`, and `workflows`, and hardened `tools/kernelgate` (line-anchored TLC invariant checks, comma-formatted state counts >999, orphan `.tsv` vector detection, and `proofs.yml` on `main`).
 - Added time-saving cross-links, prefilled deep links, and 4 quick-win product features from Specialist 9 (Pass R4-D): prefilled `&amount=<shortfall>` on overdrawn/over-limit/bill-shortfall Move/Pay alerts (`accounts/answer.go`, `dashboard/needs.go`, `recurring/{record,answer,commands}.go`, `notifications/button.go`); added Notifications `"Back up now"` button (`/settings?view=data&open=backup`, `notify/routes.go`, `notifications/button.go`); made Transaction drawer Category, split line categories, Person (`Details.MemberIDs` in `docs/adr/kernel-api/transactions.txt`), and Tags clickable links (`transactions/{read,sections}.go`); made Budget drawer `"Where it went"` shops, `"Earlier periods"`, and `"Counts"` categories (`Why.CountIDs` in `docs/adr/kernel-api/budgets.txt`) clickable links (`budgets/{budget,about}.go`); linked Bill drawer Category (`recurring/record.go`), Notifications Wins (`GoalID` and `Month`, `notifications/wins.go`), Week in Review report range (`notifications/button.go`), Home `"1 late bill"` / `"Still to set aside"` / unlinked goals / card debt / biggest mover (`Month.MoverID` in `docs/adr/kernel-api/dashboard.txt`, `dashboard/{cash,tiles_figures}.go`), and Planning Purchase `"Make it a goal"` target month (`&by=YYYY-MM`, `planning/purchase.go`, `goals/{look,form}.go`); added `"Split with the household"` and `"Make this a bill"` transaction menu actions with query prefill (`household/{drawer,cost}.go`, `recurring/{look,form}.go`, `transactions/read.go`), one-tap `"Set to your usual ({amount})"` with Undo in Budget drawers (`budgets/budget.go`), and direct `"Done"` to-do completion with Undo in Notifications (`notifications/`, `internal/webui/pages.go`) with full EN+ES parity and unit tests.
@@ -14,10 +85,1172 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- Categories: the rows for money received in spending categories and money spent from income categories open exactly those transactions, and a category's details show both sides.
+- Categories: before a merge the form lists what follows along: budgets, rules, subcategories, other uses, and names that would then be there twice. The Edit form says beforehand when subcategories change their kind or the tax setting changes.
+- Yearly and other rare bills that are put aside for month by month follow one rule: what a bill counts over its life is what was paid, and a later change to the bill leaves the months that are over as they were.
+- Budgets answers its questions with far less work: closing a month with 50,000 entries takes 43 ms instead of 290 outside the browser.
+- Budgets: a deleted budget stays in the months that are over; "Delete with its history" stands beside it.
+- Budgets: until a yearly bill is due for the first time, its whole amount is shared over the months that are left; after that a twelfth is put aside each month.
+- Transactions: sorted by For, the household always stands first.
+- **Phone:** whoever may only look has no "Add" in the bar at the bottom (`0b4b723a0`).
+- **Transactions:** after editing an entry from its drawer you are back at the entry (`66b031b88`); a balance correction no longer offers what makes no sense for it (`90faa4790`); clearer words in many places, English and Spanish (`70d81ca84`).
+- **Debts, speed:** finding which transfers went to a debt looks at each entry once (`053a7b6a9`).
+- **Proof of what an event costs:** it covers days, entries left out, corrections and linked refunds, and is compared with the code in 496 households (`2eac20c1a`).
+- **Transactions and others:** which bank an account belongs to and what counts in an event are one function each, asked by every page (`41bbe9bf4`, `7e857d4b5`); a save copies a third less memory with 50,000 entries (`37824ba27`).
+- **Transactions, speed:** grouping a long list by shop, category or account is as fast as before (`3937587a2`), and so are the payments of a debt's bill (`75932aa3e`).
+- **Transactions:** entries without a day stand last, under "No date" (`cc67e7d6b`).
+- **Saved views:** saving under a name that is taken says "View ... replaced", in Transactions, Reports and To-do (`1f76977c9`).
+- **Transactions:** the same template is not saved twice (`8a5945304`).
+- **Speed:** saving an entry in a household with 50,000 entries takes half the time and a quarter of the memory in the step that compares balances (`804ecd0b7`).
+- **Debts paid ahead:** what is paid beyond a debt is "in your favor" everywhere, no longer "holds", "paid on top", "paid too much" or "in credit": Transactions and Home (`31aff33f4`), Debt and Cards (`e55af9c98`), Net worth (`1d8977afe`), the notice about a settled debt (`6d53ae9f0`), Activity (`14f701b7f`) and Imports (`aed0701c2`).
+- **Speed:** the check after each save copies the ledger 5.6 times, before 5.8, and Accounts computes its page 17% faster than at `09826dff9` (`3b08e1c74`).
+- What the app keeps of a loan's plan lives only as long as one question, and is compared with every field of the loan before it is used again.
+- The three stores in the browser share one way to open the database and to wait for a saved change.
+- The app answers a tap sooner, and pauses more often while it works out a large household, so that it stays usable meanwhile.
+- Records are read straight from the database. Ten thousand transactions take half the time and half the memory to read.
+- "Update balance" says what an account holds now and when it was last confirmed as two things.
+- When finishing a statement or adding a correction will change today's balance, the form says so first, with the amount afterwards and the reason.
+- Accounts: opening one account after another, ticking a statement and typing a transfer no longer read all transactions each time.
+- Accounts: a missing exchange rate is explained once, finishing a statement says what stayed unexplained, a correction of this month is named, and people who may only look are not asked to do anything.
+- Accounts opens faster with many accounts and payments, and the form for a transfer opens from what the page already knows.
+- The encrypted name of a household always takes the same room.
+- A refund link follows its two payments, unless somebody typed the amount.
+- The expected balance of an account and what is free for goals count what workflows and the monthly round-up will move.
+- Spare money waits for what is still to come: bills, card payments and planned transfers of the next 90 days stay in the account, and the suggestion says how much.
+- The check for data races deals the tests of the whole app out over eight jobs.
+- Budgets opens much faster with years of entries.
+- Accounts and Loans ask about a changed yearly rate in the same way and with the same words.
+- Accounts: matching a statement shows 100 transactions at a time and stays quick with thousands.
+- Everybody chooses their own default account, also people who can only look.
+- Accounts: forms end in "Add account" or "Save changes", and what is gone for good is "deleted".
+- Accounts: "Bank" and "My groups" are offered only when they give at least two groups, and "Other" comes last.
+- Accounts: the history of an account is 6 months, 12 months or all of it.
+- Accounts: the drawer of an account starts with its answer, "Edit" is a button, and "Add account" stands beside "Update balances".
+- Saving an entry no longer waits on accounts with many balances for single days.
+- Several currencies in a sentence are listed as "MXN and THB".
+- Transactions has a receipt as its sign. The two arrows only mean "Move money" now.
+- The same thing has the same words on every page: "Show 3 more", "How this adds up", "late", "confirmed", "Delete" and "Save changes".
+- Accounts: a house is asked what it is worth and is no account for new transactions; "I owe this money" stands below "Other"; the dotted part of a balance is explained.
+- Accounts: the search finds archived accounts; they are offered only when there are any and say what they are; groups without accounts stay in the list.
+- A new password has 12 to 72 characters. Letters with accents, other alphabets and emoji take the room of two or more.
+- One agent for taste stays through all page rounds and keeps the pages consistent with each other.
+- "Move money" fills in the amount for an overdrawn account on Debt and Fix my finances too.
+- Activity names the bill that was marked as paid or left out, and the search and the filter for bills find it.
+- Audit rounds look at one page at a time, and stay on it until a whole pass by new agents finds nothing.
+- Workflows opens at once when nothing changed since the last visit.
+- Accounts, To-do, Allocate, Budgets, Bills and Transactions answer a tap while they are still being drawn.
+- Home, Accounts, Budgets, Goals, Debt, Allocate, Planning, the Assistant and the alerts need about half the work they needed this morning in a household with many payments.
+- The program is about 3 MB smaller (about 420 KB of the download): the texts and the detectors of the old app are no longer in it.
+- Calculations for budgets, safe spending, saving, notifications and the import of CSV files are split into small named steps, and helpers that pages had copied stand in one place. Their results are the same.
+- Amounts can be typed with a comma before the decimals in every language, and the field says how it reads them.
+- Decisions on Home, Notifications, Bills, Goals, Allocate, Budgets, Debt, Loans, Planning, Reports, Accounts and Investments are made in the kernel. Nothing looks different.
+- Calculations for bills, budgets, credit health, goals, pay plans, unusual payments and what changed are written in small named steps. Their results are the same.
+- The example of an exchange rate fits the currency, such as "In JPY, such as 150" for a dollar.
+- In Settings, the group with Look, Alerts and AI is called "The app".
+- The page tests share one copy of the app's texts, and the daily run for data races is repeated until it has passed.
+- The kernel adds the taxes to the next loan payment, and names the fast ways to open a page.
+- Money that comes in under a category for spending counts as money back, unless you switch that off.
+- The tests on GitHub have half an hour for each package.
+- The assistant is asked to write days in your date style.
+- The menu has clearer groups. "Set up" is now "Organize" (Imports, Categories, Rules, Files, Activity) and "Settings & help" (Studio, Settings, Help, About), and "Fix my finances" stands under "Plan". The pages of a group hang on a line in its color, below a heading that stands out.
+- The assistant names the exchange rate it needs when some payments could not be checked.
+- A monthly round-up names the months it left out while the app was closed.
+- A purchase that fits today and not later says so.
+- Adding all payments of a long trip or purchase to one event, and undoing that, is about ten times faster.
+- An exchange rate takes a point before its decimals, like every amount. "1,08" and "1 234.5" are refused.
+- Choosing an account in another currency empties the amount and says why.
+- A link from one person's figures to a page about the whole household says so.
+- The app takes about 16 MB more memory, so that it pauses half as often to clean up.
+- On a phone, the page controls of a long list, later days, and the sum and tiles of Home are drawn when somebody scrolls close to them, or after a moment of rest.
+- Transactions and Home open faster on a phone: 0.69 to 0.80 s and 0.77 to 0.84 s in the page speed check, before 0.93 and 0.90 s.
+- The year view of budgets counts a yearly bill by its monthly parts.
+- The tests of the pages' timers and of the focus share their values safely between goroutines.
+- The browser tests wait until a page has its content, by the sign that the new app gives.
+- Settings, Help and About say that the rows of a table file are synced with its record, and About says what the server sees: devices, sizes and times, no names of households.
+- Files that an early version stored on a device are stored the way new ones are, soon after the app opens.
+- Open pages no longer load again when only an alert changed.
+- A tap on a payment, an account, a menu or "things to look at" is answered at once, also while a long list is still being drawn.
+- Files that are on another device are told in a calm line, in Files, in the record check and on the Settings card. Only files that were lost or damaged on this device are marked in red.
+- Settings, Plans, About, Help and the emergency document say that files stay on the device where they were added.
+- After a restore, files move out of the household's records into the store for files, one by one and checked. Households that were restored earlier get the same when they are opened.
+- Saving a payment and looking for alerts afterwards take about a third and half less memory.
+- Going back and forth between Home and other pages no longer works everything out again.
+- The form to add a payment opens faster, and so does "All days" in Transactions and Reports.
+- Pages stay responsive while they work out their figures, above all Allocate, Goals, Debt payoff, Health, Reports and Recurring.
+- A budget always begins on the first day of a period. Older ones are moved there.
+- Backups of the server can be read by their owner only.
+- Answers the server keeps for a repeated sign-in are stored sealed, and device names and retry keys have a longest length.
+- The server takes files only when they are sealed, by every way of sending them, and keeps neither their name nor their kind.
+- A budget that is nearly used up by bills paid by transfer is no longer asked by itself to cover another one.
+- Plans for the year ahead start with the one that runs out first, and Events starts with what is going on now.
+- An account's details put a warning, such as an overdrawn account, above the buttons.
+- Home shows the forecast before "How this adds up" on a phone too, as on a computer.
+- The day a bill is next due after a payment is worked out in one place, also at the end of a month.
+- A budget that starts in the middle of a period counts that period in part: the amount from its first day on, and only what was spent from that day. Budgets, Home, Reports, the year plan, closing a month and the assistant all show the same figures.
+- Transactions and Studio open faster on a phone. With 3,000 transactions every page now opens in under a second on the phone that we measure with.
+- Combining two devices with a long history is much faster.
+- The proof that two halves of a period have the same due dates as the whole holds for every rhythm, without assumptions about the calendar.
+- The proof gate refuses a broken configuration that does not say which rule must fail, and test numbers that are pasted instead of read.
+- Assistant opens in less than a second with 3,000 transactions, and Studio and Transactions answer faster.
+- A record that takes long to open shows placeholder lines instead of an empty drawer.
+- Pages, tabs and drawers no longer move while they load.
+- Another language applies at once to every open page, and a half-filled form keeps what was typed.
+- Sliders, meters and progress bars write their numbers in the same letters as the rest of the page.
+- The button of an empty page stands on the left below its title, at the same height on every page.
+- Dates and negative amounts stay together on one line, also inside sentences.
+- Safety copies are kept for each household and each conflict, so one never pushes out another.
+- The same change on two devices is no longer a conflict, and alerts, saved views, templates and dismissed suggestions of both are kept.
+- Each change merges as a whole when two devices disagree: a payment with its paid mark, a transfer with both sides, a budget move with both budgets.
+- The setup, testing and contributing guides describe the new app.
+- "Delete unused categories" starts with nothing ticked and asks you to pick at least one.
+- "Check the records" links to the record itself, and Accounts says when a member's total includes the accounts you share.
+- Amounts in the messages of workflows have their currency, as in "$1,234.50".
+- The "Look at large payments" workflow only looks at money going out.
+- Extra payments to a debt goal are planned above bills, and its payoff month agrees with the Debt page.
+- An empty plan offers "Add budget".
+- "Decide what gets it" opens the plan of the month it talks about, and to-do links from a budget keep the budget, month and member.
+- Debt and Loans say that another amount is paid every month, and Debt points to Allocate for paying once. Goals says in one sentence that this month is done, how many goals are still behind and how much is free.
+- An account can keep its rates by day. Interest, payoff plans, Debt, Allocate, Home, the health score and forecasts use the rate that applies on the day. Older files load unchanged.
+- Matching payments to bills looks only at the days around the open bills.
+- The "Transactions" button of a bill opens the payments joined to it, whatever the bank calls the payee, and is left out when there are none.
+- Looking for alerts copies far less of the payments.
+- The browser tab, the installed app and the home screen show the dial with the red needle, like the app itself, in place of the old green "C".
+- The daily check for data races keeps one waiting run on GitHub instead of one for every push.
+- Transactions opens with less work: the month above the list is kept until a record it depends on changes, the menu of a payment is built when it is opened, and rows, filters and small charts draw only what they show. Bills & recurring looks up the names for its filters only when the filters are opened or used (`kernel/{transactions,recurring}`, `webui/design`, `webui/pages/{transactions,recurring}`).
+- A drawer shows itself and its title at once and its contents right after, on every page. A form looks up its hints and a file loads its picture only then, too (`webui/design`).
+- Filing earlier payments in Rules, and opening a file in Artifacts, no longer read every payment again, and Home draws its chart and its tiles one after the other instead of all in one go (`kernel/{rules,artifacts,dashboard}`, `pages/{rules,dashboard}`).
+- Long lists are complete sooner: the rows below the first screenful come three at a time, with a turn of the browser between them instead of a fixed wait for every row (`webui/design`).
+- Financial health, Debt payoff and Allocate keep what they worked out until a record it depends on changes, so trying another amount or order no longer reads every payment again. Debts that can never be paid off are recognised at once instead of after 1,200 months (`kernel/health`, `kernel/debt`, `kernel/allocation`, `payoff`, `healthscore`, `kernelread/fixstep`).
+- To-do looks at the payments behind its suggestions only where the suggestions show, keeps them until the records change, and opening a to-do looks up only what that one refers to. Folding a group no longer builds its rows again (`kernel/tasks`, `pages/todo`).
+- Transactions no longer copies every payment to open the page, the days above the list or one payment, and keeps what it learned about payees until a payment, a category or a name changes (`kernel/transactions`, `kernelread.HabitBook`, `pages/transactions`).
+- What the Assistant finds unusual is worked out once and kept until a record, the member or the day changes. The search for unusual spending, open bills, conversion between currencies and monthly growth do the same exact sums with less work (`kernel/assistant/findings_cache.go`, `unusual`, `bills`, `currency`, `counted`, `money.Rate.Of`, `dateutil`).
+- Bills & recurring shows its answer first and looks for new repeating payments afterwards, and that search does much less work (`recurdiscover`, `recurringreview`, `smartengine/pricecreep.go`, `repay`, `kernelread/dues`, `pages/recurring/page.go`). Tests compare what it finds with the old search on random households.
+- Made pages open sooner in households with many transactions. Parts of a page that need the same records or the same answer read and work it out once and share it (`kernel/{cache,derived,reader,view}.go`, `store/cursor.go`). Transactions, Duplicates, Rules, Categories, the Assistant, Home, Goals, Reports, Studio and Accounts copy and count only what they show. Tests compare every figure with the old way.
+- Opening an account and Home read the debts and what is due once instead of twice (`accounts/details.go`, `dashboard/spendable.go`, `kernelread/saving.ReadShared`), with tests that the figures stay the same.
 - Extended `repay.Household.Remembering()` to also memoize computed debt payment moves per `(accountID, reconcile.Convention)` while recomputing fresh owed balances per call, cutting `accounts.details` and `planning.cash` latency and memory further (Pass R5-C, `internal/repay/{due,household,household_parity_test}.go`).
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Formulas, Studio, the news about kept budgets and monthly covers count bills as Budgets does.
+- Budgets: a bill that is paid far ahead stays paid when its category changes later, and a loan payment booked for a bill counts when putting money aside is switched off.
+- Lists keep their columns in line when only some rows have a menu, long names wrap on phones, page titles stay readable with large text, and printed lists no longer show the fold arrows.
+- Categories: adding a subcategory unfolds its main category, the focus lands on the right row after adding, merging and deleting, and a search no longer flashes subcategories while it loads.
+- Categories: Back closes the details instead of opening the Edit form again, and Cancel leads back to where the form was opened. When somebody else changed the category at the same time, the form offers "Use mine" and "Use theirs".
+- Two devices end with the same books after one of them merged two categories.
+- A category whose purchases all came back says so instead of "in 0 transactions", and "Without a category" counts what its list shows.
+- Automations that ask for a category or an account by its name follow when it is renamed or merged.
+- Deleting a category leaves the months that are over as they were, also in budgets and for bills that were removed.
+- Merging categories takes no money from any goal.
+- Small things in the forms of Budgets: the right field is marked, all missing fields at once, no old amount on "Move money", and a target day that is over is named.
+- High contrast tells healthy bars from warnings, and amounts over the limit can be read in the year.
+- A category that was deleted meanwhile never shows as an internal code, and does not mark the name of the budget as wrong.
+- A form on Budgets keeps what you typed when the person is changed to somebody who may only look, and says why it cannot be saved.
+- A budget that is nearly used up or heading over says so in words in its drawer and with one amount for everything.
+- The table in Reports sorts amounts as numbers and keeps In, Out and Kept at their place.
+- The cross and Escape of a form lead back to the record it was opened from, as Cancel does, and Back does not open it again.
+- "Finish month" says why what is left cannot go to a goal when your records begin in the middle of that month.
+- A bill remembers the day on which it was paused, so a paused bill of a loan gets no later payments.
+- A budget that cannot be read can be repaired in its form and no longer stops changes for the whole household.
+- An older budget without a start for its carry-over names the right period and offers a day that keeps the money; days to come are refused.
+- Interest of a debt is not listed under "No budget counts this" while its payment is still held back.
+- Purchases entered after a leftover was moved are named also when another budget had overspent, and a new exchange rate is no longer taken for spending.
+- Home and Notifications say of a budget what Budgets says: over, needs a look or fine.
+- Marking a budget as saving, or changing how often it starts again, leaves the months that are over alone.
+- Deleting a budget takes back the money that it gave to others or got from them this month.
+- Money that a budget carried over is free to plan again when the budget is deleted, when Envelopes is left or when carrying over is switched off. Deleting a budget with its history says how much goes with it.
+- Removing a bill or a budget and merging a category can be undone from Activity, and after a removal two devices end with the same books.
+- A removed bill or budget no longer appears in search, formulas, choices and saved views, and Activity calls it a removal.
+- Health counts a stopped bill in the months in which it ran, as Budgets does.
+- Deleting an account no longer changes the months in which its bills were paid or put aside.
+- A payment to a loan or a card counts for the bills that there were on its day. A cancelled or removed bill gets no later payments, and its past months stay.
+- Budgets refuses a carry-over limit of 0 in plain words, and one unreadable budget no longer closes the page: Settings names it.
+- A bill of last month without an exchange rate leaves "Spent last month" empty and names the currency.
+- On the last day of a month Budgets names the bills that are still unpaid today, and a year without any exchange rate names the currencies instead of saying $0.
+- The drawer of a budget, its form and "Plan the month" offer the same usual amount.
+- Home and Budgets judge a budget by one rule: one that is short for its bills or heading over needs a look on both.
+- Interest, fees, taxes and insurance that a loan payment in a budget covers no longer stand under "No budget counts this".
+- Home, Goals and Allocate no longer count a bill of a debt that money paid on top covers once the app has booked the one before it.
+- Bills asks for what is really left of a loan when an earlier payment is late.
+- A changed interest rate reaches payments that were made after their due date.
+- Interest of a loan is charged once for each due date, also after a payment was undone, put back or became the first one for its due date.
+- Loans: interest stays right after a due date was moved or handed back, after a changed rate and after Undo.
+- Home and Budgets say the same about which budgets need a look, and there is one "usual" amount.
+- Budgets: interest that a budget counts with its loan is not named as money outside the budgets.
+- Forms: a category that was deleted meanwhile never becomes a new one named after its id.
+- Budgets: a warning is said in words, not only by a colour; amounts are read out apart; nothing jumps while the page loads.
+- Budgets: Back after a form does not open it again; sorting categories and the goal for the leftover can be undone; rights follow the person at once.
+- Everywhere: rows and heads that are buttons are on paper again (nine pages), and [ and ] turn no month behind an open form.
+- Budgets: the year table sorts by amount and keeps its totals in place.
+- Budgets: another category or account for a bill leaves the months before as they were.
+- Budgets: a bill that was paid and then stopped no longer makes its budget "heading over".
+- Budgets: cancelling, pausing or removing a bill changes no month that is over. Before, the payments of a car loan disappeared from all of them and an envelope got its money back.
+- Budgets: what a budget has each day leaves out the bills that are still to be paid, and says so.
+- Budgets: a bill added today puts nothing aside in months before it was there.
+- Budgets: another price for such a bill changes no month that is over.
+- Budgets: a yearly bill that is spread over the months counts once, also when it is paid for another amount or in another month than it is due. Only what is more than the bill asked for counts as spent.
+- Transactions: the arrows for the year stay where they are when the answer above them gets shorter.
+- Transactions: "Next year" from 2025 shows the year 2026, not December 2026.
+- Everywhere: pressing the words beside a radio button or a check box chooses it again, not only the small circle.
+- Transactions: Review says "None yet" only where a category is missing.
+- Transactions: Filters names the month, year or days that are at work instead of "This month".
+- Transactions: "Next month" and "Previous month" into the current month on a bill, event, import or Review show that month, not all dates.
+- Loans: the next payment of such a loan shows its interest again, and a due date that was missed is charged also when the payment after it had no interest of its own.
+- Loans: paying a loan no longer takes away or changes the interest of earlier late payments that an older version booked.
+- **Transactions, look:** no empty strip above the month after Review (`a32e18727`); one month switch above the calendar (`0e4b9cea6`); "More" of an entry has four groups (`a031c4b52`); a purchase that a goal paid by its category names the goal (`0bf142faf`).
+- **Shops from a bank file** keep their own spelling, "McDonald's" and not "Mcdonald's"; names all in capitals are still made readable (`048004a5b`).
+- **Transactions, refund in another currency:** the form has the "Money back" switch that the drawer asks for (`a290fc099`).
+- **Own fields:** old text in a number field no longer keeps a record from being saved (`f1bd16662`). **Tags:** adding a tag that the app keeps for itself changes nothing (`a732a248a`). **Home:** a pinned view whose entries all count later says "It is" or "They are" (`8cb959853`).
+- **Transactions, Review:** it becomes a list as soon as its table does not fit (`3495d63f4`); it names the household and says "None yet" on paper (`a7a9633ab`, `6d3c7d3df`).
+- **Transactions, filters:** on a bill or an event with "This month" the arrows change the list too, not only the heading (`596ecf9f9`).
+- **Loans and cards, "Mark as paid":** marking a bill on the very day a later payment came in frees that payment, as on any other day (`f868f5473`, for cards `68088ffd7`).
+- **Filters:** while an amount cannot be used the button does not count with the old one (`f3a18e82f`).
+- **Two devices:** a refund link that no longer holds after both were changed goes away on both, as it does on one (`87907ab2d`).
+- **Transactions, after somebody left:** an entry they shared says "Alex and the household", and the form can take the household off (`8c3d3a0c4`).
+- **Transactions, own fields:** an entry whose field has a choice that was removed takes other changes again (`1bc3730d6`).
+- **Tags of the app itself:** `needs-review` and the like are neither shown nor offered in Reports, Studio, Workflows, Duplicates and Events (`13c84688d`, `51b3358e9`, `c7c537f06`); typed by a person they are left out and the page says so (`eb7f29eaa`).
+- **Transactions, look:** long names no longer break short ones on a small laptop (`8d524369b`); "More" stays on the line of the last button on a phone (`6e5386b35`); no file picker and no messages on paper (`f9e9f797d`); a matched entry names the date of the statement (`77856e576`).
+- **Transactions, Review:** on a phone an entry with a category stands under "To check" and not under "No suggestion" (`02b392b71`); "One at a time" goes on past a transfer without its other side (`4a9f23c88`); pressing Delete right after a suggestion is not lost (`2b0caa65d`).
+- **Transactions, filters:** a tag with a comma finds its entries (`46d3fa5a4`), and a workflow cuts tags at commas like every form (`163767ebb`); with a bill, an event, an import or Review the time says "All dates", and "This month" can be chosen (`141d47c12`).
+- **Transactions, usual price:** a purchase is compared with what earlier ones cost before anything was returned (`da93633e9`).
+- **Transactions, bills:** a payment taken off a bill stays off all dates of that bill until somebody links it by hand (`07239a853`).
+- **Loans, interest:** the interest of one payment no longer disappears when the next one is entered or booked, and an Undo of a second booking leaves the interest that was there (`9aa1d3690`, `ba87af15d`).
+- **Transactions, look:** a page that did not load no longer says "0 transactions match" (`091b1184e`); one entry alone is "it", not "1 of them" (`e4e93157a`); the printed Review names the categories (`d87ba7e5d`) and the printed heads have no arrows (`9dcbc657e`); Spanish gender (`2cab8b57b`).
+- **Transactions, budget with a yearly bill:** a charge that comes after the bill was cancelled is no longer called "paid from what you had set aside"; Budgets already said so.
+- **Transactions, saved views:** a link to a view of a person who left and then an empty Review no longer stops the page (`cb8ac2048`); names written from right to left stand right in "View replaced" (`352e341c5`).
+- **Transactions, refund in another currency:** the drawers of the purchase and of the refund say why it is not taken off, instead of $0.00 (`2f8c51646`).
+- **Transactions, chosen entries:** the sum names all of the chosen ones when none counts, and does not say "does not count" when only an exchange rate is missing (`b1613a8f0`).
+- **Bills and Transactions:** both ask one function which payments belong to a debt's bill, so a bill paid by transfers or by one linked expense shows them in both places (`e5e4a0be9`, `cb41bceeb`).
+- **Transactions, answers:** the answer of a budget or an event counts only the entries that make up its amount, and names every reason why others are not counted (`26693f8fa`); without an exchange rate for the spending it says what came back instead of "more came back than you spent", on Home too (`690bfe9c8`, `1e5fd433d`); an account in a currency without a rate no longer says that its own currency is left out (`b507a5640`).
+- **Spanish:** gender, words for transfers and links, and days without an article on Transactions (`58e47714e`, `3230321e6`).
+- **Transactions, look:** a long name breaks and leaves the amounts on the screen (`b88d17436`); "Balance after it" has cents everywhere and says a debt in words on a phone (`53eccfc7d`); the days of the small month stay on one line (`6874907ee`); the printed list has its heads and no buttons (`28b2ef429`, `3671288ee`); tags of the program itself are not shown (`f6ce01422`); names written from right to left stand right (`651aec3f7`).
+- **Transactions, form:** income categories can be chosen after the app proposed "Money back" (`20a7de03e`); the help for a split by percent speaks of percent (`cdc401547`).
+- **Transactions, Review:** an entry that has a category shows it, why it waits, and "Looks right" (`48925bb03`); a second press on the same button is not read as a failure (`3a08703cf`); a transfer opens no form for a category or a split (`185fb3d86`); somebody who may only look sees the categories (`6a432d4bf`).
+- **Debt:** the way out of a debt keeps moved and overdue dates (`e76fba32c`, `a7e6d7aef`).
+- **Bills:** "Mark as paid" changes nothing when the bill was paid on time, and frees a later payment that stood in for it (`89d9e8225`); a bill that books itself is no longer stuck at a debt of zero (`ff25a1317`).
+- **Loans:** taxes and insurance follow the due dates as the interest does, so paying January early and again in January books them once (`b9cead478`); the same for two payments on one day (`328b6907b`), for a bill that is moved or marked (`b101cdb20`, `8156cbd25`, `b4456ea31`), after deleting the first payment (`7526e881c`) and after an Undo (`ea5ce47fd`).
+- **Home:** a saved view of one account says "The account is overdrawn by $80" and "It is worth $290", as Transactions does; since `2838ff6bd` it would have said that an overdrawn account holds the money.
+- **Transactions, one account:** "is overdrawn by", "is worth" and "You owe $0 on", as Accounts says it (`2838ff6bd`).
+- **Transactions, answers:** what a number counts is what "Show all" opens, for a shop (`1a88c4254`), a category and an account (`f72cc249d`); "of them", not "more", for entries that are in the count already (`2a6c286e2`); a budget says what of it was paid from money put aside (`6d54b6f7b`); the sum of chosen entries says how many do not count (`399d74432`); a missing exchange rate is never read as "nothing" (`727689be2`, `0ba42d526`); an account in its own currency gives no alarm about rates (`fe6036987`); one entry in a wrong currency does not close the page (`e487db6f8`); a damaged split counts once (`0d74f0275`).
+- **Formulas and workflows:** the figures of an event are those of Events and Transactions: refunds, left-out and later entries count the same (`b48fb7f55`).
+- **Transactions, saved views:** one that cannot be read no longer closes the page (`a626d4367`), one exactly at its limit is not over it (`10c14fe46`), and one of somebody who left says that it shows everyone's (`7da285439`).
+- **Transactions, filters:** a bill as filter shows the payments that Bills shows, transfers to its debt too, also from before a change of its price (`ef29c0a5d`); a budget as filter knows matches on other days and the days of the calendar (`8c89eb669`); banks that are only typed on an account can be chosen (`bd3bc3608`); a card counts all money that came in although an old link names the transfer (`5d698dae6`); amounts below zero are refused and From above To is said (`79825131a`); entries that an amount cannot be compared with are mentioned (`796474cbb`).
+- **Transactions:** a form that was opened before the other half of a transfer, its event or its refund changed says so and no longer writes the older value back (`6e118af0e`).
+- **Transactions, forms:** an entry in an archived account can be corrected (`250ae0014`); a split with a part of somebody who left can be saved, the part belongs to "The household" (`22b6e292e`); a tag keeps its comma (`a97b291da`); "Arrives as" refuses amounts beyond the limit (`234503032`); after "Move money" no empty form is open (`e0991dc3c`); the line for adding quickly reads well without a payee (`70b3ac9df`); names that show nothing count as empty (`adeb96fe1`).
+- **Events:** the cost of an event is what Transactions counts: a linked refund lowers it even when the refund has no event, what is left out of reports does not count, and what is dated ahead counts from its day on; the page says so (`3e9a58f58`).
+- **Accounts:** the scale of a debt's chart has bare amounts (`17da24966`); a correction is said as "Adds a correction: you owe $200 more" (`e7021997b`); "Update balances" without accounts shows how to begin (`f79dcf60f`); "The bank's details are deleted" when its accounts keep the name (`e0b6d73fc`).
+- **Accounts:** a yearly rate may be typed with a percent sign, such as 24.99%, and the example in the message reads 1234.50, no longer 1234.500000 (`1a2db0c75`).
+- **Accounts:** an archived investment account no longer offers "Holdings" (`10ee4ecbd`) and an archived debt no longer offers "See how to pay it off" (`7bc730d70`); both led to "This no longer exists".
+- **CSV export:** an entry without a day leaves the date empty; the file said 0001-01-01, which the import refuses since `f072535a4`.
+- **Changing several at once:** closing the panel no longer stops the change halfway in Documents, Artifacts, To-do and Transactions (`ba6744cc2`).
+- **Sync:** joining loan entries from two devices picks the category of an expense, never of an income, and knows the bills of each device (`8e98557b3`).
+- **Bills:** "Mark as paid" on a bill that only a late payment stood in for frees that payment for the next bill again (`e31a0869e`).
+- **Loans:** a loan with older interest entries no longer gets the same interest twice when you use the estimate (`ad8a6eb7e`), and one payment for a missed month and the next month is split rightly between interest and paying ahead (`aa1ad18f2`).
+- **Accounts:** someone who may only look no longer leaves a safety copy behind when "Settle this debt" is refused (`cf88e3287`).
+- **CSV import:** an active account is found although an archived one has the same name, a refusal names the line and says what to do (`11c70b08e`), and the date 0001-01-01 is refused (`f072535a4`).
+- **Storage:** when the browser clears its stored data while the app is open, the app opens its storage again and "Save it here again" works, for attached documents too (`28c8ea685`, `000f9ece7`).
+- **Loans:** moving a payment back to a month whose interest was already moved no longer charges that interest twice, and Undo puts the month back as it was (`f8c3be098`).
+- **Charts:** the table under "Show the numbers" can be scrolled with the keyboard (`b3c38887a`).
+- **Accounts, debts paid ahead:** "you owe" and "in your favor" replace the last bare minus signs in "Update balances" (`9d9ea0bc4`), "How the balance adds up" (`a79da3334`), "Add correction" (`5c78cf448`), "Settle an old debt" (`3cd52a182`) and the chart "Balance over time" (`721245349`).
+- **Accounts:** pasting a minus on a debt form says to leave it out, because "You owe" or "In your favor" says it already (`6bd21f01e`); "Match with a statement" starts on the side the debt is on today (`c9a711566`); "Move money" and "Spare money" say debts in words (`23e577854`); a new loan asks for its bank once, not for a lender as well (`52dccc73c`).
+- A debt of the kind "Other" can be matched with a statement from its menu and shows the money in and out of the month, as other debts do.
+- The day a balance was confirmed or a bill was settled is the day where the person lives, on every computer.
+- Two payments of a debt on one day share the interest to the exact cent, and what is planned in another currency uses the rate of today.
+- Marking the bill of a loan as paid or skipped books the interest of its due date again when that moves.
+- The interest a payment form shows is the interest that is booked, also for a payment made early for a later month, a second payment on a day, and one that completes a missed month. They differed since the faster calculation of this night.
+- A save in the browser that is given up late no longer can stop the app.
+- Putting spare money away goes on when the drawer is closed in the middle of it.
+- Past statements of a debt say "You owe" or "In your favor" and have no minus.
+- "Update balance" for an earlier day says that the card stood in your favor then.
+- "Move money" says in words what a debt becomes when it is or gets into credit: what you owe, and what is in your favor. It showed amounts with a minus.
+- "Locked until" is asked only for accounts that can be locked. For a checking account the day was taken and then forgotten.
+- An account with a damaged currency can be repaired also when it has entries.
+- An account opens quickly although a damaged backup holds a day in the year 0 or 9999.
+- Files with a day in the year 0 or 9999, or with an amount too large to keep, are refused with a reason.
+- A CSV file that names an account of which there are two is refused with a reason. Its entries went to one of them without a word.
+- Interest or taxes of a loan that were moved to another account are never charged twice or left out when they are moved back, when the payment moves, or when an older device syncs.
+- News from the other devices keeps coming after a sign-in runs out while the network is away for a moment. The app had stopped listening for good.
+- Two pages that read the debts of a household at the same moment no longer can stop the app.
+- An error in the middle of saving in the browser takes the whole save back. One part of it could stay saved although the app said that nothing was.
+- A matched statement that is opened again because the account was changed says so. It blamed one of its entries.
+- Changing a card to another kind of debt keeps the questions about the debt and forgets the credit limit.
+- Matching a card that was paid in full offers to tick all entries, also when the balance was zero before and after, and says so when open entries are left.
+- Matching an account with a damaged starting balance says what to correct.
+- An account whose currency was lost can be repaired under "Edit account".
+- A balance confirmed at the very second of midnight in world time stays on the day of the person, and not on tomorrow.
+- A damaged bill or smallest payment with an extreme amount no longer stops Accounts from opening.
+- A damaged payment without a date no longer makes a loan charge two months of interest at once.
+- A payment on a loan is possible, and overwrites nothing, when the interest or the taxes of a month were moved to another account.
+- A negative amount pasted from a bank while "You owe" or "In your favor" is chosen is refused with a reason. It turned a debt of $500 into $500 in your favor without a word.
+- Letting go of a list while it comes to rest no longer can stop the app with an error.
+- A payment that completes a part paid before the balance of a loan was confirmed carries the interest of that month. It was charged nothing.
+- Home, Goals, Net worth and Accounts open at least as fast as before loan interest followed the due dates. For some hours they needed up to twice as long.
+- The Spanish text in the menu's page search fits on a small laptop screen.
+- A printed page has its title above the content, not across it.
+- The striped bars of unconfirmed amounts are shown in Firefox on a wide screen. They were an empty gap.
+- Open entries that are not ticked in a match are called transactions, because income can be among them.
+- Matching with a statement says what the balance will be after a correction only where the correction is offered.
+- A card in credit says "in your favor" when its balance is updated or matched, not that you owe less.
+- Matching a statement again for the same last day shows its own days again, not an empty time.
+- Interest that was booked for two months at once before the change to due dates stays as it is, also when an older payment is entered later.
+- Confirming the balance of a loan on the day its payment is due keeps the interest of that day. It was taken away, or never charged for a loan added on such a day.
+- A form that refuses to be sent, because something is missing or it is busy, is never held for good.
+- Documents that stand twice on an account and banks with the same key no longer keep a drawer from opening.
+- Amounts beyond counting cannot turn a balance around when a statement is matched again.
+- Starting no longer waits without end when the download of the app stalls, and a start that was given up writes nothing afterwards.
+- "Undo" disappears from a message when the person loses the right to edit.
+- When somebody else changed the balance of an earlier day meanwhile, the form shows the balance of that day, not of today.
+- The statements of an archived account cannot be changed any more, also not by an old window.
+- PDF files of scanners and banks that begin with a few extra signs are accepted.
+- A full disk while attaching a document no longer stops the app; it says that the file was not saved.
+- At the width of a tablet the bar at the top stays on one line in Spanish, on every page.
+- Adding a correction for a statement of a loan says when it changes the interest of later months, as "Update balance" does.
+- With two rules for spare money on one account, the second suggestion says that it starts after the first.
+- "Look through transactions" of a statement for a day that is matched already no longer opens an empty time from tomorrow to today.
+- The last step of matching with a statement gives the true reason when it changes today's balance.
+- The preview of changes to an account knows its bills, and two planned payments of the same day are never taken for one.
+- Debt shows one month of interest beside one month's payment for a card that is paid ahead.
+- A loan payment made before the end of the month no longer costs a second month of interest later. Each due date costs one month, at the rate of that day, whoever pays it when.
+- "Save" is locked in the moment a form is sent, so new data arriving at the same time cannot take the form away.
+- When the browser's storage answers only after the app stopped waiting, nothing half-done stays: a save that came through late is not called failed, and files of another open window are not cleared away.
+- In Spanish, the kind of one single account is "Otra" instead of "Otras".
+- On paper, Accounts and the other pages leave out search, filters, buttons and the ring around the heading.
+- Who may only look reads once, not twice, by how much an account is overdrawn.
+- Saving a second time no longer turns the "Undo" message of the first save into a warning.
+- A statement for a day before one that is already matched shows the right period and the right balance to start from.
+- The preview of "Update balance" and of a statement for a loan includes the interest of later months that changes with it.
+- Matching a statement that agrees with the balance you gave for its day keeps that balance. Before, finishing could move today's balance ($500 became $800) without a word.
+- An entry in another currency, which a statement leaves out, can no longer be ticked for it.
+- Names with signs that turn the direction of writing leave the amounts beside them alone.
+- An account whose name is only spaces is shown as "Account without a name".
+- Totals beyond what can be counted say so, instead of "Please try again".
+- What the browser fills in by itself is accepted in every form, also when it sends no typing.
+- The app no longer waits without end at "Opening your books" when the browser's storage or another window does not answer, and no longer stops when the browser refuses its storage at once.
+- Files are attached only when their beginning is that of a PDF or a picture. A program that is called .pdf is refused.
+- Two rules for spare money on the same account are one message with the whole amount. The page showed only the last, smaller amount.
+- Accounts: when a statement is finished or taken back on another device, the open drawer asks for the statement again instead of showing an empty sentence.
+- Opening the same form again right after saving, such as "Add account" twice in a row, starts with a fresh form instead of the one just saved.
+- Accounts: changing the currency of a new account before importing transactions keeps the balance you typed for today.
+- Accounts: long names keep to three lines, the last label of a chart keeps off the line, and the day of a balance is called "Day".
+- Printing shows the bars of a picture, and an open account or form prints whole.
+- "Your latest changes are not saved" no longer appears when you leave a page just after opening the app.
+- Pressing Enter twice, holding it, or tapping twice no longer confirms, unticks or opens something you have not seen.
+- Undo in a message asks for the same right as Undo in Activity when somebody else has taken over the device.
+- Accounts: an account of a kind that this version does not know says "Other" instead of the key of a text.
+- Accounts: a deleted group that is brought back leaves an account in the group where it was put since.
+- An invisible mark in a copied name no longer turns the amount beside it around.
+- Accounts: matching an account with a statement leaves out entries in another currency, as every balance does.
+- A transfer to a card entered for a later day is no longer taken off beside the whole bill in Bills, Planning and Home.
+- Accounts: the days ahead show what will really happen. A transfer to a card or loan pays the bill it will be counted for, with interest, in the order in which the app books, and workflows stop when the debt is paid off.
+- The monthly bill of a card stays in the list when a yearly one is due in the same month.
+- The bills of a card with little left on it add up to what is owed, and a yearly one asks for no more than is left.
+- The last payment of a card before a new bill for it begins is counted for its own month, not for the new bill.
+- Accounts: deleting an account says that its documents and investments are deleted too, and that rules or workflows used it.
+- Accounts: a balance typed under "Confirmed lately" is not lost without a question.
+- Accounts: a payment made before the statement closes no longer marks the next bill of a card as paid.
+- Accounts: what you type as the balance of a new account stays right when you import older payments afterwards.
+- Two parts of the app no longer write to the search window at once.
+- Accounts: Spanish says that an account "queda fuera de los totales".
+- Headings and links are no longer indented on the narrowest phones.
+- Accounts: the details of an account keep the lines of a note.
+- Accounts: "Settle an old debt" opens at its question.
+- Long names, long words and long menu entries stay on the screen of a phone.
+- Accounts: "Show 100 more" of a match keeps the keyboard in the list.
+- Accounts: pressing Enter twice in Spare money no longer deletes the rule.
+- Accounts: "All" shows the whole past of an account that has no entries.
+- Studio: the cleared balance of an account stops at today, like its balance.
+- Accounts: the lowest point ahead counts bills that are late or due today.
+- Accounts: the expected balance counts a planned transfer to a card against its weekly, two-weekly and half-monthly bills too.
+- Accounts: a balance you entered in another currency stays as it was until you separate the account by currency.
+- Accounts: a damaged starting balance in another currency can be corrected in "Edit account".
+- Accounts: "Separate by currency" reads "usd" as USD, and works for an account with the longest name.
+- An account that one device changed to another currency and deleted, while another device used it, comes back with the right balance.
+- Accounts: an interest rate can be typed with a comma.
+- Accounts: a document attached in the evening gets the right day.
+- Accounts: what a statement lacks is looked for in the days of the statement.
+- A form that another page opened leads back to that page after Save, Cancel or Escape.
+- Accounts: a bank whose name was typed on an account is in the list of banks, and a bank added with the same name joins it.
+- Accounts: money moved for a later day says when it moves.
+- Accounts: deleting an account says that its bills and what goals had in it are gone too.
+- Accounts: an overdrawn account can be covered from an account in another currency, and the form proposes how much has to leave it.
+- Accounts: changing a debt no longer makes its lender its bank.
+- Accounts: "Still right" for an earlier day no longer confirms the balance of today.
+- The notice at the top of a topic in Settings can be read again.
+- A new subcategory is of one kind with its category, also when another device turned that one.
+- What is left over of an earlier save no longer raises the question about missing changes.
+- Undo brings the estimated interest of a loan back exactly.
+- Documents reads the list of payments that CashFlux saves without questions.
+- Undo of a move of leftover money on Activity opens the month again.
+- A damaged record in what is saved is noticed and asked about.
+- An unanswered sync question no longer stays on the device after signing out or Erase.
+- Deleting a household on the server deletes everything of it there.
+- A record that is gone "may have been deleted on another device".
+- Accounts: a percent sign is said once, an overdrawn account no longer "holds" a negative amount, and days begin with a capital.
+- "More" stays beside the last button of a drawer on wide screens too.
+- The drawer of an old debt asks what the page asks about it.
+- Matching a statement shows boxes to tick and says what to tick, and "Next" no longer looks like the end.
+- A transfer that was decided on Allocate and entered for a later day counts once.
+- The Undo in a message takes back what Activity can take back, and is not offered when it would be refused.
+- An account that is expected to run short no longer suggests spare money, and somebody else's overdrawn account no longer hides yours.
+- The summary of the page speed check names pages without figures, and a shard that measured nothing turns red.
+- Whoever asks for something while the renewal of a sign-in hangs is told that the server does not answer.
+- A refused answer about an old debt points at the other answer, in English and in Spanish.
+- The picture of Accounts says a share once. People who can only look read that there are no groups or banks.
+- On a phone "More" no longer has a line for itself in a drawer.
+- After "Edit" an account opens again as it was, with "12 months" still chosen, and one press of Back leads to the page.
+- A bill paid in the app more than a year late no longer closes another one too.
+- Bills of a debt that nobody paid for more than two years are recognised when they are paid.
+- A view of several months agrees with the periods of a budget by the week, two weeks or half month.
+- A charge that the bank gives back after it was paid is taken into account with the next payment, and Budgets says so.
+- Money paid to a card beyond its bills pays for purchases first and no longer covers interest as well.
+- Interest and fees on a loan or card count once in a budget, however late they are paid, also after years on hold.
+- A budget of the flex method no longer rounds twice when only a part of its month counts.
+- A wrong old password is called that when you change your password.
+- "None" is said in words on Budgets, and not as "All 0 transactions".
+- 120 refusals now say what to do, in English and Spanish.
+- Refusals and notices no longer show "%s", "%!(EXTRA …)", a code or an empty name (Budgets, Studio, Activity, Sync, Workflows).
+- Transactions, Household: a date in your own fields is written like every other date.
+- Accounts: debts are in the order of their names, whatever letter case.
+- Accounts: a group that names an account that is gone can be saved.
+- Accounts: a yearly rate is written like every other, with a real minus and at most four decimals.
+- Accounts: a spare-money rule with an unknown cadence says that it is monthly.
+- Accounts: a rule or a transfer can be filled in for an account whose balance cannot be worked out.
+- Accounts: who may only look is told of a fourth concern.
+- Accounts: with a member chosen, cash in the other accounts is no longer called that member's.
+- Budgets names a missing exchange rate only in months that need it, and the same at the end of a month as in the next.
+- Money cannot be added to a budget for a day before it begins.
+- A month allows the same amount in Budgets and in Year. The year names what rounding leaves over.
+- Turning carry-over off, or changing for how long money is kept, no longer changes finished months.
+- A budget of one person that counts a tag has their part of a split payment.
+- The transactions of a budget add up to what Budgets says was spent.
+- Finishing a month repeats added money in the month that follows, not in the one that ended.
+- A late bill of a loan with several bills counts in its own budget.
+- Health counts two bills of one loan in the budget of each, once.
+- Studio no longer adds a budget without an exchange rate as if it were in the main currency.
+- On the first of a month, weekly and two-weekly budgets show the running week east of Greenwich too.
+- A statement that was not matched yet goes with its account, and Undo brings both back.
+- A damaged balance no longer locks its account.
+- "Update balance" says when an account was archived, and can restore it.
+- An amount typed in "Update balances" stays when another device changes the account.
+- A payment or statement day of 0 is refused in plain words.
+- An account is in one group after two devices each put it into one.
+- When two devices use one account in two currencies before they sync, each currency gets its own account. Nothing is dropped or converted.
+- Accounts: a sum with a house in it is no longer called money that accounts "hold".
+- Accounts: the picture's heading and the chosen account are the same.
+- Accounts: Save and Cancel lead back to the account the form was opened from.
+- A view of several months counts the same for a loan as its months do.
+- Budgets by the week, two weeks or quarter compare interest with the payment of its own month.
+- Interest, fees, taxes and insurance of a loan no longer count twice in a budget when an extra bill comes on top of its payment.
+- What is left for goals is right when a card was bought with and also paid another debt, including what another card asks for itself.
+- Interest and fees on a card count in the month in which they were charged, so uneven interest no longer makes a usual month look cheaper on Goals, Planning, Health and Net worth.
+- The largest debt comes first, Home shows the accounts that hold the most, and equal accounts have the same order on Accounts and Net worth.
+- Credit, Loans and Debt no longer ask for an exchange rate when nothing is owed.
+- A transfer too small for the other currency asks for what arrived.
+- An account that will run short is no longer asked to give away spare money.
+- The expected balance of an account names the currencies it leaves out.
+- A correction that an earlier version filed as income no longer blocks new entries.
+- A balance entered for today stays right when a payment from before is deleted, corrected or moved to another day.
+- Undo of a budget change on Activity also brings back until when it carried over.
+- A category keeps its kind when another device used it.
+- A dropped change to several payments names all of them.
+- Money back has its category right after a sync.
+- After several Undos on one record, everything can be put back.
+- What a device with a fast clock did can be undone and put back on Activity.
+- The app asks before it opens a household in which saved changes are missing, says how many, and offers a recovery copy.
+- A matched statement is open again on every device when another device changed or removed one of its payments, and Settings says why.
+- An answer to a sync question is saved whole or not at all.
+- When an account that one device removed is kept, goals, bills, rules, workflows, to-dos and statements keep everybody's changes.
+- Old transfers stay whole when two whole copies are combined.
+- A household put back from a backup reaches the other devices, and what they had stays recoverable.
+- A backup with a rate, a share or an amount beyond every sum is refused.
+- Statements, rules, banks, bills and groups that are gone or impossible are refused before anything is saved.
+- A day, a year or a rate that cannot be read is refused in plain words, at its own field.
+- A balance typed in "Update balances" is no longer lost without a question when the drawer closes.
+- A damaged list of balances for single days no longer gives wrong balances or stops new entries.
+- An account keeps its right balance when one device changes its currency or kind while another records something on it. What was owned could become a debt before.
+- A saved sign-in says why it needs a passcode first.
+- With a contrast theme no button is cut off at the edge of a drawer.
+- Lists and drawers have one main button at most.
+- "Ask your browser to keep your household?" waits for the next page and moves nothing under the finger.
+- A name in Hebrew or Arabic no longer turns the amount beside it around, on any page.
+- An address with a mistyped year shows the page's usual time instead of an error.
+- Names from files, joined households, the Assistant and the clipboard have no hidden characters or line breaks any more, so the same name is the same name. A bank's file with a few stray characters of that kind is read instead of refused.
+- A saved household that was emptied by something else is reported as damaged, or comes back from its backup. It no longer opens as an empty one that the next save would keep.
+- Money back for a purchase with a later date is no longer missing until that date.
+- The review asks about a transfer between two currencies when its two sides come in two files.
+- "Add correction" while matching a statement no longer counts as spending or income, unless you give it a category.
+- Undoing "Take back" for an import and doing it again leaves everything exactly as it was.
+- The CSV file of Transactions has both sides of each transfer.
+- When a pending payment settles with another amount, the review asks whether it is the same payment.
+- Forms show the right new balance when you had set the balance of a later day.
+- Undoing "Set balance" restores exactly what was there before.
+- Setting the balance for one day no longer removes the balances you set for other days.
+- Undoing an import on the Activity page no longer leaves half of a transfer.
+- Accounts: viewers get no work that they cannot do, and with a member chosen the page does not say "you".
+- Accounts: correcting an earlier day says what CashFlux had then, and a statement with nothing left to tick is worded right.
+- Accounts: "Delete account" says why it cannot, and refusals no longer end in signs that nobody can read.
+- Accounts: the rule for spare money offers only accounts that work, and an overdrawn account comes first.
+- Interest, fees and purchases on a card are no longer taken for the payment of a card bill.
+- What is left for goals, and what a month costs on Planning, Health and Net worth, include a card's own payment also when several are paid at once.
+- A card bill that CashFlux records by itself is no longer counted as paid by money sent before.
+- A small bill beside a card's own payment counts once in Budgets, and only when it is paid itself, also when the card has interest.
+- Studio: the steps of a tile count what the tile shows, not a late answer to an older question.
+- Transactions: an amount to filter by is read in the present main currency, also right after that changed.
+- Reports: an open month counts a currency as soon as it has an exchange rate.
+- Reports: a month that comes back with an Undo is there again in the open drawer.
+- A form that is still opening leaves the caret in the field where somebody already types.
+- A tap on an empty spot of a form no longer moves the caret to the first field.
+- A second account with the same name is told so in plain words. Old links to the Assistant and to saved views open the page.
+- Bills and goals that are gone, currencies that do not exist and impossible rates, times and amounts are refused with a reason.
+- Settings and the Assistant agree on the monthly limit for AI.
+- The full report shows money that came in without an exchange rate in its own row.
+- Balances leave out a transaction in another currency than its account instead of adding it as if it were in the same one.
+- One wrong record, exchange rate or saved choice no longer closes a page. The app leaves it out, says which one it is, and offers to start that choice afresh.
+- With a contrast theme the sign of Cancel is visible and "More choices" has no broken frame.
+- Drawers have one main button: Edit, Clear and several spare-money moves are quiet.
+- Accounts: clearer texts for moving money without accounts, for the sums under a statement, and in Spanish for several accounts.
+- Accounts: groups have distinct names for a screen reader, and matching has no empty list box.
+- Accounts: names in Hebrew and Arabic no longer turn the amount beside them around.
+- Accounts: long group titles, small debts in the picture and the amount field of a transfer are drawn correctly.
+- The Assistant asks again before it sends a kind of data that no consent named, such as credit limits or rules.
+- Insights judge whether a balance moved enough by its worth in the main currency.
+- Starting over from the sample counts only what a person added.
+- The next to-do of a series has the steps, open again, and the values of the own fields.
+- Activity counts one finished to-do of a series and one transfer once, and names the first exchange rate.
+- Taking back "Goal added" and the like in Activity leaves no to-do that points at nothing.
+- A tile, figure, page, workflow, to-do or budget cover about a goal, event, bill, budget, account, group or plan stays with it when another one gets the same name, and says when it is gone.
+- Every step of a workflow, and every later workflow, sees what the steps before it filed. Trying a workflow names a missing exchange rate as its run does.
+- "Last seen" of a device is in local time.
+- Why the server's copy could not be deleted stands beside "Delete copy" and no longer covers it.
+- Settings no longer says "Only on this device" above "All records are synced."
+- A password change whose answer was lost is finished when the person saves again.
+- A new password, the end of the other sign-ins and the new recovery code are saved together or not at all.
+- A password that is too long is refused in words.
+- A sign-in that is ended counts no longer from the next request on.
+- Health, Credit and Studio show the same share of the card limits, also for cards in weak currencies and above 100 %.
+- "Card limits in use" on Health counts credit cards only.
+- A small monthly bill in another currency no longer counts as the payment of a card.
+- Shares bought on the last day of February are long-term from March 1 of the next year.
+- A fund with a yearly fee and no price is named instead of left out.
+- Studio shows the same health score as Health when an exchange rate is missing, and names the currency.
+- A separate tax return counts at most $1,500 of a loss, not $3,000.
+- Taking back a sale leaves an unknown cost unknown instead of turning it into $0.
+- The Assistant no longer takes a confirmed balance for activity on a quiet account.
+- Confirming a balance no longer changes the past of an account: gains, Net worth and the first day stay as they were.
+- Goals, Planning, Health and Net worth: several card bills in one payment, and bills paid by way of a card, count in what a month costs, so no more is shown as left than the cash has.
+- Debt: paying what is open no longer moves the end of the plan. The plan goes by calendar months.
+- Bills: a card without a saved due day goes by the day of its bill.
+- Budgets: a card bill that is paid with another card counts once, when money leaves for that card, also when both happen on the same day.
+- Budgets: every bill of a card counts exactly once, in the month in which it is paid, also when two are paid at once or one is paid ahead.
+- A payment that is moved to another day keeps its amount when the price has changed since.
+- The alert of a late bill is back right after its payment is undone.
+- "Pay" on a card over its limit fills in what is over the limit, on Credit as on Home.
+- "Move money" does not propose an account that the move would overdraw.
+- Nothing "is due" any more on a day that is over, in English and Spanish.
+- A late payment on a debt reads "$320 on Priya's Student Loan was due Dec 5."
+- The Assistant names a bill that lies ahead as the next one, understands "Which bills are late?", and says that an account is overdrawn instead of owed.
+- Planning no longer calls a payment overdue that may still be booked.
+- Credit calls a card payment late only when Bills does, and names what is left to pay.
+- The assistant's proposals accept amounts such as "12,50" and "1.234,56".
+- Signing out says when this device could not delete the sign-in.
+- Deleting the copy on the server says after 15 seconds when there is no answer.
+- Questions to the server no longer wait up to a minute for a renewal that hangs.
+- A sign-in survives a renewal whose answer was late or lost.
+- A device whose sign-in has ended while sync is on can sign in again.
+- Spanish: the messages that the browser keeps nothing, and that another window saved meanwhile, are in Spanish.
+- Documents: "Paid from" offers only accounts in the currency of the receipt, and says so when there is none.
+- Planning, Retirement: the answer about one year is no longer shown for a moment when the field already says another.
+- Sync: a conversation that somebody had removed before is no longer said to have gone by a choice.
+- Sync: after a choice between two copies, the other devices also hear that the place of a tile went by it.
+- Short buttons are wide enough for a finger, and names in drawers stay whole with large text.
+- Files, To-do and Studio tell a screen reader when a search finds nothing.
+- Escape leads back to the row of a record that was opened by its address.
+- Fields, table buttons and long panels come wholly into sight with the keyboard, also with large text.
+- A balance that was confirmed stays where it is in Update balances.
+- Add holding and Import on Investments lead to adding an account when there is none.
+- The keyboard focus stays on the page when a press takes its button along, and is at the top when another page comes.
+- The person's name in the top bar moves no other button.
+- Studio: tiles, workflows and the form for a new chart hold still.
+- In an empty household, the first steps stay on the screen while the example is worked out.
+- What CashFlux sorts by itself no longer pushes the open list down.
+- Giving a payment a category no longer scrolls the page away.
+- Answering an import question leaves it in place, so a double tap no longer answers the next one.
+- Reports keeps its lists and chart in place while you change the order.
+- On a phone, Save stays where it is when a message disappears.
+- The month switch and Budgets' Month/Year stay under the pointer.
+- Settings, Insights, Studio, Workflows and Figures open without pushing down what you are reading.
+- Back returns to the place you were at within about a tenth of a second.
+- The opening words no longer change their typeface on a slow network.
+- Allocate leaves an amount alone while it is being typed.
+- A message has a strip of its own, and no button sticks out from under it.
+- A form says what it waits for, instead of "Saving takes longer than usual".
+- Signing out, changing the password and stopping sync no longer wait for a sync that hangs, and signing out says whether the server heard it.
+- Signing in, creating an account and joining a household say after 15 seconds that the server has not answered, and trying again is harmless.
+- A merge of categories names the currency without an exchange rate when it changes the tax-deductible spending.
+- Settings offers only languages that the app can speak, and refuses a file of texts instead of saying "Texts added".
+- A new category no longer offers a suggestion that can only fail.
+- "Suggest with Smart+" in a category first says what is sent, to whom and for how much, and sends only after a yes.
+- How long the cash lasts is not shown, or used in a workflow, while cash or spending has no exchange rate.
+- Debt and Loans say when a payment is late, also on the row and in the drawer.
+- Fix my finances names overdrawn accounts and late bills before the first step.
+- Budgets no longer says that money is left to spend while the accounts are short, or everything is needed for bills, goals or the amount to keep. It names the same amount as Home.
+- When a file does not say whether an amount came in or went out, both answers are equal buttons.
+- A paused goal for a debt asks for the interest that is charged during the pause.
+- What a bank gives back on a card or loan no longer looks like money left for goals.
+- A budget by the week counts interest and its bill once when they fall into different weeks, and a card payment also when it is made in another week than the bill is due.
+- A late fee or another charge on a card leaves the money once, with the bill that pays it.
+- Interest of this month that nobody has entered yet counts on every page, so Debt, Goals, Budgets and Planning name the same last month.
+- A shortage that was dismissed in Insights does not come back every day while a bill is late.
+- The alert about an overdrawn account says by how much.
+- Bills and Insights also warn about accounts that are locked or left out of net worth, and Accounts about any account below zero.
+- Accounts says the same amount is set aside for goals as Goals. Transfers that wait are named as such.
+- Sync: every device hears which conversation lost messages by a choice on another one.
+- Budgets: "Move money" and "Change all amounts" keep what they say when two changes arrive right after each other.
+- Imports: a statement in another currency is not compared with the balance of the account.
+- Imports: an amount with three decimals, such as dinars, no longer changes how the rest of the file is read.
+- Imports: money in another currency keeps its own currency and decimals in the review, and no sum mixes two currencies.
+- Repairing categories counts each repair once.
+- The alert about a missing exchange rate has a button to add it.
+- A file shared with the app is kept when you leave the page while it is being read.
+- The question about the direction of an amount in an import is right in Spanish.
+- Debt no longer charges a card's interest a second time once it is entered.
+- The interest of a card or loan with a bill leaves the money once: in everyday spending, in budgets and in what is left for goals.
+- Interest that is entered on a card is part of what its goal gets a month, as on a loan.
+- A text file with broken letters is read as text.
+- An own field for a number refuses what is no number. The days until a balance is old have an upper limit, a question to the Assistant has at most 20,000 letters, and a very high limit for the AI no longer closes the page.
+- A bill with a mistyped year no longer stops the app.
+- A budget in an impossible year no longer stops the Budgets page or fills the memory.
+- A name that nobody can see, and a name or note of more than 100,000 letters, is refused.
+- Prices, amounts to keep, receipts and orders above the largest amount are refused.
+- A mistyped year is refused everywhere, and in a typed line its words stay in the title.
+- A file of nothing but brackets, or with one endless text, is refused and no longer ends the app.
+- A backup that contradicts itself is refused before it replaces anything.
+- A connection that says nothing no longer stops the search for new versions until the app is reloaded.
+- Setting up sync says after 15 seconds that there was no answer at an address.
+- Server admin says after 15 seconds that a server does not answer, instead of loading for ever.
+- Leaving a report while the print window opens no longer leaves an error behind.
+- Of two overdrawn accounts in different currencies, Bills names the one first that lacks more money, not the one with the larger number.
+- The drawer of a late bill begins with the late payment.
+- Goals and Accounts name the account first that lacks the most for goals.
+- Insights begins with an account that will run short.
+- Of several budgets that are over, the one with the largest amount stands first everywhere.
+- Home says when an account will not be able to pay a bill in the coming days and when a card is over its limit.
+- Allocate covers an overdraft once, also while the transfer for it is waiting, and says that the overdraft is why the account comes first. It no longer promises interest on money that only brings an account back to zero.
+- The calendar no longer offers to book pay that already came in as an ordinary transaction.
+- Two budgets of one category that both carry over keep a figure of their own.
+- Finish a month hands on exactly what Budgets says is left, before and after an overspent budget is covered. A purchase in two budgets counts once.
+- The name of the Tongan currency is written in one typeface.
+- Buttons and menu entries have the same sign in English and in Spanish.
+- The top bar of a phone has the colour of the chosen look, not only that of the device.
+- Downloaded tables show accents, currency signs and minus signs correctly in a spreadsheet.
+- Spanish says states as states: "Pendiente", not "Abrir".
+- On a phone, the first day of a month has a bar of its own, and values stay below each other.
+- The menu shows the page you are on when CashFlux opens, and nothing shows through beside its search.
+- The message after a large change is lower and leaves the buttons free.
+- An amount field drops the error of the old currency when the account changes.
+- A line typed into quick add is no longer lost when the form with more details is closed; CashFlux asks first.
+- Reports also know the Spanish words for interest.
+- Budgets says what was changed for one time only, next to a plan for all the income.
+- "Can we afford it?" and Goals count the interest of a card once when a goal pays the card off.
+- Goals names the same last month for a loan as Budgets once this month's bill is paid.
+- Two bills joined to the two sides of one transfer no longer raise a warning.
+- "next friday" is the Friday of the week after this one, by the first day of your week.
+- Pay on the 15th and the last day is found as twice a month, and no longer as every two weeks.
+- When a statement has amounts without a sign, the oldest line is asked about and not guessed.
+- A printed statement that writes the day first gets its own year.
+- Duplicates opens at its top. Search finds "Start over or erase".
+- Imports names no AI service while there is none.
+- "Take this import back" says what there is to take back, or why it cannot be.
+- Somebody who may only look is no longer led to forms they cannot use, and a link to an event shows them its payments.
+- The lines of the full report open what is behind them.
+- "How this adds up" in Help opens Home, where it stands.
+- "Open transactions" under a tile for one category or tag shows exactly those; figures about cash lead to Accounts, parts of net worth to Net worth.
+- On Home, "Reports" and the category that changed most open the report on this month.
+- A part of the spending chart on Home opens exactly the transactions it counts, also those without a category.
+- Back returns to the same place on Home and on your own pages.
+- Spanish: everyday spending is no longer called daily spending, missing sentences are back, and plurals, figures and joined names are right.
+- Several currencies without an exchange rate are no longer spoken of as one.
+- A tile no longer disappears from beside its settings in Studio.
+- Open drawers, and the question before leaving, change to the new language at once.
+- 3/4 is read as the day that the app itself writes that way.
+- What you are typing stays when something changes in another window or the language changes.
+- Server: answers kept for a retried request are forgotten after a week.
+- Documents: undoing an import in Activity leaves what a later file has too.
+- Sync: an Undo of a merge that is done again after a sync makes no goal pay again.
+- Sync: an old booking of a bill that another device made too is in the history once.
+- Sync: a bill payment that stays after a choice has its entry in Activity.
+- Sync: an Undo and the payment that it undoes stay or go together.
+- Sync: a tile that two pages have stays on both when whole copies are combined.
+- Sync: a conversation with the assistant that went on on two devices keeps every message, and nobody is asked.
+- Sync: transfers that CashFlux made in different weeks or months on two devices all stay; of two for the same time one stays, and the other is named.
+- Search finds workflows, taxes, retirement, envelopes, savings and currency.
+- The Assistant says which helpers send data by themselves, and to whom.
+- Activity says which setting was changed.
+- "New things look unusual" opens what was found.
+- With One amount, nothing speaks of budgets that do not count.
+- Finishing a month says that envelopes keep what is left.
+- Net worth no longer calls what your accounts took in "what you kept".
+- Budgets says that income is late also when no cut is enough.
+- A plan says what a month cost only when the records have that month.
+- Move money offers the next period only where that works.
+- A split of shares can be undone in Activity.
+- Paying a loan in two parts on top of its regular payment no longer books taxes and insurance twice.
+- A day typed with its month, such as "the 15th of april", is in that month. A day that the month does not have, such as "june 31st", is no longer taken for one of another month.
+- A loan's due date after the last confirmed balance stays open until it is paid, on every page and for its taxes. Confirming the balance settles the ones before it, and no longer makes the next one look paid.
+- A repeating cover is not done twice when the weeks and the rhythm of a budget change.
+- "Move money" says again why a cent stays, ticks the budget that gives, and takes nothing from one that is not ticked.
+- "All budgets" counts carried-in money as limits and moves do.
+- A payment brought back by Undo gets the interest of a rate entered since.
+- The lender's own charge for one month takes the place of that month only, in whichever order it and the payment are entered.
+- A month in which nothing was paid on a loan costs the rate of that month.
+- A pause that ends this month leaves this month's part to come, on Home, Goals, Budgets and Planning.
+- Budgets and Planning say the same about a goal's months ahead, with the bill first in the last month and with interest; after the bill is paid, later months no longer ask twice.
+- "Can we afford it?" and what is left for goals count a loan's interest, taxes and insurance once when a goal pays it off.
+- In a month's plan, a refused amount leaves the newest plan on the page.
+- The button for an account's currency says the account's present name.
+- An alert that is no longer there has a title in words.
+- The export of an account names the households synced by the present app (#926).
+- The list for a spreadsheet in Settings names accounts and categories.
+- Joining a household that names no main currency writes the currency of its amounts down at once.
+- In households from older versions, an account without a currency has its balance again.
+- A window that cannot save no longer says "Changes saved": it says that the change is only in this window, and keeps Undo.
+- Joining two households says before and after which settings are not taken over: first that round-ups, the monthly move of spare money and similar stop and where to set them up again, then the others by name.
+- An older bank file no longer books a pending payment without a word when a newer file already said that the bank called it off: the review asks.
+- The emergency pack shows the balances of today, a minus for money owed, and no balance where none is known.
+- What you enter while a backup, a copy, the sample or another workspace opens is kept.
+- Money that comes in under a category for spending is money back, also when a rule, a workflow, the review or a bank file puts it there. The review of an import shows it, and you can say that it is income.
+- Setup proposes an everyday account for paying a bill, never a card when there is a cash account.
+- The form of a bill offers and names every four weeks and twice a year.
+- A payment is connected with its bill at once, also right after an older due date is skipped or marked as paid. Before, a paid bill could be asked for until the next day, and "You can spend" was too low.
+- Assistant: it no longer proposes a move into a house or car, money for a goal that pays off a debt or has no exchange rate, an amount above the limit, or a payment that needs a field only you can fill in.
+- Insights and Reports: spending without a category is named when it changed the most, as on Home, and the usual amount of a category is rounded like every other amount.
+- Investments: a sale from before a split of shares can no longer be taken back, because too few shares came back.
+- Studio: figures that look further back than last month, such as what you spent at your largest shop in 90 days, count all their payments. "Spent last month by this day" is compared with the same days of the month before.
+- Matching with a statement confirms the balance of its last day; "Finish anyway" with an unexplained difference confirms nothing.
+- Limits of workflows are in the main currency, and a payment without an exchange rate is reported as not compared.
+- "Move money" says what a budget still lacks when you move less than it needs. "Set aside too much" is never more than what is there, and is not said of a debt.
+- Tiles and lists about a person, a category, a label or a field show and sort by their part of a divided payment, and money back is no longer counted as an expense.
+- An open drawer, form or step shows what the books say now, and keeps what you typed. When somebody else changed the same thing, it asks which version to keep.
+- Duplicates finds a payment that one device typed and the other one read from a file, also with another name.
+- Deleted taxes and insurance of a loan stay deleted when two devices sync, and goals and loans are right after "Combine both", also after an Undo and with money back of the same day.
+- A bill that CashFlux booked by itself is no longer there twice when somebody enters its payment on another device. Settings says which bills this was.
+- Loans and goals for a debt: taxes that a late payment books ahead belong to the next month, a payment moved to a day that has interest gets it, and a goal after a pause counts the taxes of every missed due date.
+- A dismissed reminder to back up stays away for a whole week or month.
+- The steps of a workflow see what the steps before them did, also in the preview and when it is run by hand. If one step fails, none is kept.
+- "When a bill is due" no longer misses a bill that came while the app was closed: it runs once for every due date. "When a goal is reached" runs once for each goal, and "When a budget is over its limit" goes by the day of the payment.
+- With sync on, workflows, spare money and round-ups wait until the bills of the day are booked, so no money is moved that a bill needs.
+- A month, quarter or year that is still running is compared with the same days before it on every page: Studio, Reports, Home and the assistant.
+- "Move money" says the same amount left in a budget as the Budgets page, and money that moves changes "All budgets" exactly as the limits do.
+- A new amount for a budget keeps what was added to a later week after a change of rhythm.
+- Another first day of the week or another payday counts from the running period on. Finished months keep their days, amounts, rhythm and what they carried over, also when two households are joined or two devices meet.
+- After a change of the language, an open page no longer keeps some words in the old one (#928).
+- Alerts have their days and words in the language and style of whoever reads them, also outside the app.
+- "Date style" now changes how every day is written, for the household or for one person, at once in every open window (#927). Date fields keep the browser's own format.
+- A list of holdings shows every detail that it changes, and "Cash" or "Margin" under "Type" no longer turns shares into cash.
+- Saving a transfer changes on the other side only what you changed; its day, note, people and "left out of reports" stay.
+- Studio: a figure of a finished month counts a refund that came later, as Reports does, and the figures for the time before cover the whole month before.
+- "Page 1 of 1" and days alone in a PDF are no payments and no question.
+- A fee in a column of its own is part of what left the account.
+- A payment that the bank declined, reverted or cancelled is left out of an import, with the bank's word, and can still be added.
+- A bank file says itself which way its money went: two columns with any habit of signs, words such as "Af" and "Bij", a sign, or a section such as "Deposits". Balances in the file prove it, and the app asks about each word that it does not know.
+- Activity says the right balance of a loan before an older payment is undone. It left out the interest that is booked again.
+- A page that moves to another group of the menu stays in a menu that somebody arranged, hidden or a favorite as before. It would have been missing.
+- Two devices that book the same bills on different days, around midnight or in two time zones, no longer ask a question, and no booking is lost.
+- A tile in Studio no longer stays at "There is no value to show right now" when the day changed or something else was saved while it was worked out.
+- What a goal asks for each month pays a loan off by its day, with interest, taxes and insurance.
+- A last payment that was moved no longer hides the due dates before it.
+- The last payment that the app books is never more than what is owed.
+- Credit says that a card is paid only when all of its bills are.
+- Debt shows a loan in another currency exactly as Loans does.
+- Taxes and insurance are booked for the due date that a payment pays.
+- Undo from Activity leaves the interest, taxes and insurance of a household that never made the change.
+- A changed interest rate also counts for payments that were made at 0 %, and the form says how many months change.
+- A bill that is meant to be the payment of a debt is not counted beside it when an exchange rate moves.
+- When a payment is behind, Loans, Debt and the plan start with it, as Bills and Home do.
+- Each due date of a debt asks for its own amount, and together they ask for no more than pays it off.
+- A transfer to a debt pays its oldest open due dates, whatever bills it has, and every page says the same about it.
+- Dates in older alerts are shown in your language.
+- The retirement form marks the field that is too large.
+- With very many alerts, a check with nothing new no longer saves and syncs, and what you did with an alert is remembered when newer ones take its place.
+- An alert that you dismissed, read or put off stays that way when an Undo brings its reason back. A new amount or due date is a new alert.
+- A win is announced once, when something is reached for the first time. Renaming a goal does not announce it again.
+- Setting up the first account, pay or bill, and switching the assistant on, are undone in one step.
+- Undoing a workflow takes back everything it did, also the payments it booked, and a run that fails leaves nothing behind.
+- Bank files added on two devices before they sync: every payment that is there twice is offered in Duplicates, also transfers that each bank dates differently. The sync no longer asks about them, no import is lost, and a joined payment stays when one of its files is taken back.
+- Undo works again after two budgets for the same spending came to have the same rhythm.
+- Changing how often a budget repeats and changing it back leaves everything as it was.
+- "Give out at most" always holds in a plan, also when one budget takes the rest and the income is not known or a rate is missing.
+- "Carry over at most N periods" counts whole periods, so no money is lost when a budget starts to repeat in another rhythm.
+- A new rhythm for a budget, chosen on the page of a coming month, no longer changes months that are over.
+- A payment that is matched to two due dates of one bill can be opened again.
+- "Not this payment" on a bill takes the payment off that due date only, also when it was matched to several.
+- A language that you undo while it is still loading no longer comes back.
+- Undoing a new look from Activity brings back everything: colour, text size, spacing and movement too. A look file and starting your own household keep all of it as well.
+- After somebody leaves the household, their records go to the same person on every device.
+- Money taken out of a goal long ago is named when another device's choice drops it.
+- A goal brought back by Undo still gets a refund that is on its way.
+- Loan interest and goal money are right after a sync, also after an Undo.
+- Two devices that pay the same loan or use the same goal no longer have to choose, and no payment is lost.
+- Filing a payment with "always" no longer adds the same rule twice.
+- The assistant no longer suggests a rule that is there already, and merges only the entries that Duplicates suggests.
+- A goal does not pay for a purchase again after two households were joined.
+- Joining two households keeps every record of both, also when two of them had the same id, takes over no preferences, and leaves every amount in its currency.
+- The currency of an account can no longer be changed while a workflow, a rule or anything else counts in it.
+- A decided transfer into an account with another currency counts as done when the decided amount has left.
+- An account or field that shares its name in formulas with another one can be edited again.
+- To-dos that are steps of each other can be taken apart, and removing one can be undone.
+- Activity can bring back an old payment that today's forms would refuse. When it can't undo something, it says what would be wrong.
+- Two old payments for one bill no longer stop you from adding or editing other payments, and are not counted twice.
+- "Count this as well" keeps the amount of a budget, also in its first or shortened period.
+- How fast net worth grows is measured in days, so a short month no longer changes it.
+- The month in which the records began no longer counts as a usual month in suggestions, averages and goals.
+- With the flex method, Studio, cover formulas and Home speak of the everyday amount instead of single budgets, and a leftover that was skipped or moved is not offered again.
+- A bill that is paid late pays the oldest due date that is open, in Bills, Budgets, Home and Planning alike, and a budget holds back exactly what Bills still asks for.
+- A budget that starts again in another rhythm keeps the amounts and the periods of the time before, on every page.
+- A page that is closed while it works something out never leaves half an answer for the next one.
+- Debt always shows its answer and the button to pay.
+- The note of a recorded payment and the title of a to-do keep the full date.
+- An account names what transfers brought and took, instead of "No money in or out this month".
+- Pages that stay open follow a new day, a new month and a new year, also after the computer slept.
+- Quick add books the currency, the sign and the amount that was typed, or asks. The search, exchange rates, pasted lines and the assistant read amounts the same way.
+- Bills finds every budget that counts a bill, also a shared one for a bill from somebody's own account.
+- Budgets of one person shows only what came in for them and what they spent without a budget.
+- Home and Goals say the same about one person, and everybody can be chosen, also with nothing of their own.
+- A yearly bill counts as spent in a budget that put nothing aside for it.
+- A budget of one person no longer holds money back for the bills of somebody else, this month and in the year.
+- If your main currency was changed before CashFlux kept the currency of older amounts, you can now say what they were in, whatever the currency, and see the result of each answer before you choose.
+- Cash in an investment account no longer lands in your bank account when one file has both.
+- All sheets of an Excel file are imported, each as an import of its own, and dates from Excel for the Mac are right.
+- Taking an import back leaves payments that another file has, and gives your own payments their refunds, orders and bills again.
+- A payment is no longer booked again when your bank's other file (CSV, OFX, Excel or PDF) has it too, also when you moved or renamed it. Duplicates finds the ones that were booked twice before.
+- After a split of shares, a broker's list keeps the day and the cost of every purchase.
+- Selling or removing a holding with a dividend, and a person leaving with settled costs, can be undone and put back.
+- Changing the main currency no longer takes the value, cost and gain of older holdings and sales away, or counts them in another currency.
+- Correcting an old card keeps its orders, refunds and other links, and can be undone.
+- An old card with spending filed under income is corrected again, and CashFlux says which entry needs another category.
+- Undoing a finished statement from Activity brings back what you had typed, and undoing a reopened one no longer leaves it as unfinished.
+- An alert for somebody who left is theirs again when their removal is undone.
+- Old preferences that name something that is gone mean the same on every page.
+- When you bring a removed record back from Activity, saved views, filters and alerts name it again.
+- A month in which nothing came for a card counts as missed again in the credit estimate.
+- The lines of a split follow when the app gives an entry a new amount.
+- A bill that was paid early stays in the lists of Bills.
+- A small extra bill no longer replaces the payment that follows from the term of a loan.
+- Pay and Mark as paid book nothing for a due date that a transfer already paid.
+- A debt that owes nothing has nothing due, and nothing is booked to it by itself.
+- Once a due date is paid, what comes next counts for the next one.
+- A bill that was paid stays paid when the exchange rate or its amount changes later.
+- Loans and Debt show the next payment as it will be booked, and after a part only what is left. The Pay button of Debt fills in taxes and insurance too.
+- Taxes and insurance are booked once for each due date, also when a payment comes in parts or is corrected later.
+- A new amount for the taxes and insurance of a loan counts from the next payment on. Booked entries stay as they are.
+- Categories that were part of each other in old books are shown again.
+- One goal pays off a debt, also after a finished goal is reopened.
+- Undoing an older loan payment or rate leaves the right interest and taxes in every later month.
+- Undoing an older change opens a matched statement again when it no longer adds up, and putting it back closes it.
+- Undoing an older change from Activity no longer leaves books that a form would refuse. The page says what stands in the way.
+- A saved view of an account that is gone shows nothing, instead of everybody's money.
+- A rounding-up or leftover rule goes off when its last account, goal or budget is removed, instead of applying to all of them.
+- When a person, account, category, goal, budget, bill, event, bank or group is removed, alerts, rules, filters and saved views let go of it at once or pass to whoever takes over.
+- Rounding up can be on in Goals or in Workflows, not in both, so no purchase is rounded up twice. An Undo keeps to that too.
+- A transfer that was there before you decided to move money no longer counts as that move, and a decision that is done stays done when you make another.
+- Deleting a purchase that a goal paid for can be undone and done again.
+- A new exchange rate no longer changes what a purchase of an earlier day took from a goal.
+- Budgets asks for sinking funds what Goals says, and names currencies without an exchange rate.
+- When a purchase was paid from a goal and you link its refund, the goal gets its money back, on the day of the refund and never more than the purchase took. Take the link off, and the purchase uses it again.
+- What a goal holds no longer depends on when something else was saved. Purchases that were entered ahead use set-aside money in the order of their days, and money you set aside afterwards is kept.
+- Home counts a paused goal neither as on track nor as behind, and Goals no longer calls a goal paused that is reached.
+- Low balance alerts are only about cash that counts, and all pages ask for the same exchange rates.
+- Studio and the assistant say the same about a goal as Goals, also when an exchange rate is missing.
+- An alert goes away or changes when its payment is refunded, edited or deleted.
+- A bill for somebody's own debt shows only for that person and for the household.
+- A refund linked to a purchase counts from its own day on, not before.
+- The forecast counts what a transfer between currencies changes, and says when it lacks an exchange rate.
+- A budget alert goes away once the budget is in order, also while a currency has no rate.
+- Removing a goal switches off the rule that moves leftover money to it.
+- "Why" compares a budget with the same earlier months as the page.
+- With Flex, a fixed bill that you paid a month early is ticked off.
+- "Your income is late" goes away once you have made the change it suggests.
+- A new amount for a weekly or two-weekly budget no longer changes the month before.
+- Budgets no longer asks again for money that a budget or your planned saving already sets aside for a goal, and a month ahead shows what goals ask for in that month.
+- Budgets counts a debt once in the year: a goal to pay it off adds only what it asks for beyond the bill.
+- An account no longer lists waiting transfers that are done.
+- Lists in Studio add up refunds as money back, not as spending.
+- Sales in an archived account stay in Investments.
+- An account in which you sold investments can no longer be deleted, so the tax figures of past years stay. You can archive it.
+- Fees, taxes and events in Reports say which currencies they leave out.
+- A line you open in Reports shows the payments that have no exchange rate, and names their currencies beside the total.
+- A budget without figures names only the currencies it really misses.
+- CashFlux asks for an exchange rate only where a figure needs it. Empty accounts no longer ask for one.
+- A low balance in a shared account is an alert for everyone.
+- Home shows a member the recent payments that are theirs, not everything from their accounts.
+- Household counts a payment from somebody's own account as theirs, like every other page.
+- Editing a card no longer forgets its past payments, and an account that is no loan any more keeps no terms of one.
+- How much of a card's limit is used is rounded the same way on every page.
+- What a merge of duplicates announces for a loan includes the interest and taxes that change with it.
+- A goal to pay off a debt counts the payments made after it began, not a corrected opening amount or an older payment entered late.
+- The bills and goals of an archived debt wait until it is back, everywhere.
+- An overdue payment of a debt is counted once, also beside a goal or a waiting transfer for the same debt and in other currencies.
+- The cash forecast shows what a transfer between two currencies costs, and names the rate that is missing.
+- Refunds dated ahead no longer change today's round-ups, savings for retirement and monthly costs.
+- An alert about a payment or a budget goes when its reason is gone.
+- A missing exchange rate is only asked for when a figure on the page needs it.
+- Home shows the payments of one person by the same rule as Transactions, and no bill for somebody else's debt.
+- A line that is opened in Reports shows the payments without an exchange rate as well.
+- The method with one everyday amount is judged by that amount on Home, Health and in alerts too.
+- An account that two people own in parts is in the view of both.
+- Household says whose spending it is by whose account it is, as Reports and Home do.
+- Sums in Studio's steps count money back as less spending instead of more.
+- Sales of an archived account stay in Investments, and settled waiting transfers leave the list of an account.
+- Moving a holding to another account leaves its past sales, and the taxes of past years, where they were.
+- Joining two copies of a household keeps own figures and the layout of pages.
+- Several changes to one record that are approved together in the assistant are saved as one step instead of failing.
+- Activity says the same about what was undone, by whom and on which day, however long the history is and in every time zone.
+- A waiting transfer to or from an archived account counts nowhere until the account is back, and a transfer dated ahead no longer settles one early.
+- Undo and Redo leave every record exactly as it was. Nothing the app does by itself follows them any more: no booked bills, alerts or errands.
+- Undo and sync keep what was owed when a goal to pay off a debt began.
+- Interest on a loan no longer takes over a category for income from an entry somebody turned into money coming in.
+- A category that bills or goals spend from can no longer become an income category, and a bill cannot be filed in one.
+- A bill that is overdue and pays a debt still says which debt.
+- Reports opens again when a category had more money back than spending and another came to nothing.
+- An account that becomes a debt keeps its balance with the sign of a debt.
+- Alerts about large, unusual and incoming payments and the days without spending look at the same counted payments as the reports.
+- The wins count net worth as of today, and a saving budget is kept when enough was saved, not when little was.
+- Home, Goals and the wins say the same about each goal: on track, behind, reached and how far along.
+- Money set aside for a purchase is used on the day of the purchase, not when it is entered ahead, and not by payments left out of reports.
+- Home's cash forecast for 30, 60 and 90 days is the one Planning shows, with the payments of debts and bills that name no account.
+- Net worth names the currencies without a rate beside the months that cash lasts.
+- "Owed on cards" counts credit lines on Home too, and cash in Studio leaves out locked savings.
+- Studio's figures for reports and the assistant are those of the pages, also with money back.
+- Money back is no payment: it no longer changes the number of payments, the typical payment or the days without spending.
+- What one person spent is the same on Home, Reports, Transactions, Studio and in their own budgets.
+- A linked refund that is dated ahead lowers the purchase only from its day on, and one that is left out of reports lowers nothing.
+- Health counts the bill of a debt that has no smallest payment.
+- A bill due on the 31st stays on the 31st when its amount changes.
+- A payment from before a bill was added no longer lowers its first payment.
+- One late payment pays one bill, also after the bill gets a new amount or date.
+- Raising a loan payment keeps the taxes and insurance of earlier months.
+- Paying a loan before its month begins no longer loses a month of interest, taxes or insurance.
+- A full loan payment counts as the whole payment, not as a part.
+- A linked bill stays open until its own amount is paid, not just the lender's minimum.
+- What is left of a bill is right when the bill and the debt are in different currencies.
+- Paying the rest of a bill no longer makes the bill smaller for good.
+- Budgets, Health, Notifications and the assistant agree on whether a budget was kept, with money set aside for later bills counted.
+- Payments dated ahead are not carried over in budgets and do not count until their day.
+- Budgets opens with savings in several currencies, and names a currency without a rate.
+- A bill paid in parts no longer frees the rest of its money in a budget or adds leftover.
+- The list of saved values names the note about where a device's files are, so that it is never recorded or synced as a change.
+- Tax-deductible payments inside a retirement account no longer count as deductible.
+- Money back no longer ends up under income after merging copies, filing by a rule, changing a category to income, opening a copy or syncing. The app says when a payment needs another category.
+- Scrolling to the end of a long list right after opening it no longer shows empty room.
+- Sync no longer takes along the contents of files from a restore, or removes them on another device.
+- A file that is on another device says where it can be opened, instead of being called missing.
+- Leaving Documents while the browser still looked for shared files no longer causes an error in the console.
+- Counts such as "2,000 new transactions" have a thousands separator everywhere.
+- The sample's "Flag large purchases" no longer flags money that comes in.
+- What you pay to a card beyond what you bought with it counts in a usual month, on Planning, Health, Net worth, Allocate, Fix my finances, Goals and in Studio. Paying off an old card made a purchase look easier than it was.
+- Cover formulas know every figure that Studio knows.
+- Money back counts in the month of a yearly bill.
+- Everyday spending leaves out payments dated after today.
+- A bill that you enter ahead stays "still to pay" until its day.
+- Goals in "Your plan" no longer ask for too little when planned saving has arrived, and the row says when it waits.
+- A budget is no longer "about to go over" because of a single payment, such as rent.
+- The report of a repaired debt counts a purchase with money back as every page does.
+- The question about an old debt shows the same balance as Accounts, without entries that are dated ahead.
+- Loans and Debt no longer show this month's interest twice after a loan was paid early.
+- The tabs of Studio, the first goals and "Does not apply" have their signs.
+- Empty pages begin at the same height, and fields and filters are no longer as wide as the page.
+- Large amounts and long names no longer lie on each other on Net worth and Household.
+- Changing the language changes every label at once.
+- Buttons in lists say which entry they belong to when a screen reader reads them.
+- Cancelling a new entry and pressing Back no longer opens the empty form again.
+- Forms take the first keys you type, and the focus is always on something you can see.
+- With large text on a phone, words, amounts and buttons stay whole.
+- Long names no longer push the amounts of the Transactions table off the page.
+- Home, Assistant, Transactions and Duplicates count possible duplicates the same way when a bill was cancelled.
+- Studio says in better words where a figure is still in use.
+- The sentence at the top of Settings no longer moves the page when it comes, and Settings shows no empty space when it cannot be read.
+- Merging two categories says beforehand when two budgets would then count the same spending, and when the tax mark changes.
+- CashFlux no longer says that your changes are not saved, or that another window is in the way, only because you left a page.
+- Backups and exports now hold the contents of the files you added. Save a new backup if you have added files. (#925)
+- Allocate suggests an amount that raises no other warning, and no longer says that bills need money that stays in your savings.
+- Two goals that pay the same debt no longer plan for it twice.
+- A card that was overpaid no longer counts as debt in the credit figures, and a payment dated ahead no longer looks like a missed one.
+- A goal with more than 50 entries no longer asks again for money that is already set aside, and keeps entries in other currencies.
+- Move money says when a second account is missing.
+- "1 late bill" on Home always leads to the payment that is late.
+- A split payment marked as money back no longer lowers spending under Salary. Taking the mark off brings its categories back.
+- Paying a part of what is due on a loan or card keeps the rest on the list of bills, and the form says how much is left.
+- Help: shortcut keys have their Spanish names, "Espacio" and "Mayús".
+- The search row keeps its height on narrow pages.
+- Events: no question about unsaved changes when nothing was changed.
+- A renamed person or menu group shows the new name at once, and the keyboard stays in the menu drawer when it changes what it shows.
+- The page that erases the device speaks Spanish.
+- Settings: the keyboard stays on the page after the lock is set or turned off, and the date example is in the language of the app.
+- Leftover of weekly, quarterly and yearly budgets counts once.
+- The year follows a weekly amount that changes within a month, and leaves out payments dated after today.
+- The year, the bars, automations and cover formulas count bills paid by transfer.
+- "Start now" keeps the amount of a budget that you changed before it began.
+- Leftover that you move to a goal is never money that is promised elsewhere.
+- Money that a budget sets aside for a yearly bill is no longer offered again as left over.
+- Correcting a rate of 0% brings the booked interest back.
+- The date on which a loan or a debt goal ends counts with an interest rate that begins later, and the pages say when it begins.
+- A form that could not be saved after its drawer was closed says so.
+- Turning a payment that is already on a loan into a transfer books its interest.
+- Paying a loan's bill with another amount, or from an account in another currency, lowers the loan.
+- The preview of a payment to a loan includes the interest and escrow that saving books.
+- Buttons on Workflows, in the goal photo drawer, when sending a document and when settling a debt show their signs.
+- "Only once? See Allocate" on Debt is a link in words, in line with its field.
+- Reports keeps "Filters" on the line of the time.
+- Home warns about coming bills when an exchange rate is missing.
+- "Lowest cash in 60 days", which formulas can use, leaves out bills that are paid and counts those that are late.
+- A bill made from a payment keeps its next due date. Weekly and daily bills used to lose it.
+- Home no longer takes a bill off the coming months' cash twice when it was paid early, and a bill in another currency no longer empties that tile.
+- Planning: a retirement plan too large to work out is refused before it is saved, and the likely range leaves out what cannot be worked out.
+- Reports: the Deductions file names spending without an exchange rate, and a full payment of money back is not called a part.
+- Credit: the used share comes from exact amounts, and "pay $0.00" is gone.
+- Investments: a holding without a cost or price asks in its own currency.
+- Assistant: a proposed move between currencies says what arrives, and a change that could not be made is no longer proposed.
+- Assistant: an amount in another currency is no longer read as your own.
+- Assistant: things with a common word as their name (Van, Bills, Subscriptions, May) are understood, in English and Spanish.
+- Taxes: sales, dividends and interest inside a retirement account no longer count as taxable.
+- Bills paid by transfer, such as a car loan, now count everywhere a budget is judged: Health, notifications, to-do suggestions, Studio, cover formulas, the assistant and automations that flag budgets.
+- Budgets, Transactions and Household leave no empty space above the reason when they cannot be read.
+- Studio and custom pages keep room for their tiles, and a tile shows its name at once instead of "Untitled tile".
+- Nothing jumps any more when filters open on Transactions, when late rows arrive on Activity, or when the head of a page fills in.
+- Pages get their own copies of own fields, tags and categories, so no page can change what another one reads.
+- An export, the preview of a change and a typed line report a read that failed instead of leaving something out.
+- Taxes refuses amounts that are too large and marks the field that is wrong; paying more on a loan refuses amounts below zero.
+- A price that went up is no longer offered to a budget that only tracks.
+- Before you change or delete a transfer, the preview also counts its other half when that is checked against a statement.
+- Proposals for goals share out the last cent, and the proof now says so.
+- The used part of a credit card is right when its limit is very small in the household's currency.
+- The forecast on Home and what is short on Allocate count overdrawn accounts.
+- The bar of a budget counts bills paid by transfer, so a budget that is over no longer shows a bar at 15 percent, and Home counts the same budgets as over.
+- Urgent alerts come first in the history of notifications when several arrived at the same moment.
+- A typed number with a space in the wrong place, such as "1,2 34", is refused instead of being read as another number.
+- Pages show the right days at once after the clock's time zone changes, for example when you travel.
+- When you change a loan's rate and its balance together, the preview shows exactly what saving will do.
+- A loan without a rate that gets one from a certain day on has no interest before that day.
+- Insights and Automations in the Assistant, and Workflows and Pages in Studio, no longer flash "nothing here" when you open them, and stay as they were when you come back.
+- The note about the sample household no longer arrives late and pushes the buttons on Home down.
+- The tabs of Debt and Household stay in place when a page opens and when you change tabs.
+- The server no longer calls a suspended account active when the app asks about its plan.
+- Suggestions to adjust a budget use steps that fit the currency, such as whole yen.
+- Spreading savings over accounts in other currencies never adds more than was asked, and says so when a share is too small to add.
+- "Why is this over?" names bills paid by transfer when they are the reason.
+- Raising, lowering or covering a budget with a limit on what carries over gives the amount the preview showed, and leaves what carries into next month alone.
+- Links from Files to Studio tiles, from Investments to a new account, from Help to Settings, and from debt alerts to Move money open the right place.
+- A link to a day opens the calendar on that day's month, and the assistant's budget links open the month they speak of.
+- Links that open a bill payment carry its due date, so going Back cannot pay the next one by mistake.
+- Transactions offers "Make it a transfer" only when there is another account to transfer to, and a missing account is marked on its own field.
+- Saving a month's plan counts each changed budget once.
+- Budgets shows how much of a budget was paid by transfer, on its bar and in its details.
+- Setup names bills that are due in the seven days after the period ends, as Home does.
+- Spanish names for a backup, for "Copias y archivos" and for "Combinar los dos" are the same everywhere, and open currency drawers change with the language.
+- Settling a sync conflict says "1 change" and "2 changes" correctly in English and Spanish.
+- A budget that starts in a later month says so with a proper date in Spanish, does not say "on tomorrow" on 31 December, and changes with the language.
+- Spending outside of budgets counts a category that got more back than was spent, and the calendar no longer shows money back as income (#922).
+- Setting up sync puts the cursor into the next step, and the sync conflict drawer shows no empty heading and keeps the keyboard's place when the list is opened.
+- An alert opens at its beginning for keyboard and screen readers, not at its last button.
+- Changing a loan opens its form at once, so that Space no longer closes it and the first letters are not lost; each "Update balance" button names its loan for screen readers.
+- The bar of the browser and of the installed app has the colour of the page in light mode too.
+- Released versions include the old-style icon file that Safari and older browsers ask for, also without a network.
+- "Hide" has a crossed-out eye, so it no longer looks like "Show", and Imports has the same arrow as the button that brings in a file.
+- The button that downloads a household that cannot be opened says that the file holds everything, including connection details, and is for you only.
+- A look that is brought in from a file is checked before it is stored.
+- When saving takes longer than ten seconds, the drawer says so and can be closed; the saving goes on, and a late answer no longer closes another record's drawer (#856).
+- The assistant counts bills paid by transfer, so it says the same amount left as the Budgets page.
+- Spreading savings refuses the same account twice instead of adding only half.
+- The year plan leaves out months before a budget starts and counts a start in the middle of a month in part.
+- Covering into a budget that only tracks no longer makes the money vanish from the plan.
+- Budgets that only track spending are treated the same everywhere: they have no plan, are never "over", and cannot give or get money when you cover, raise or copy amounts.
+- Tiles that compare with an earlier time or reach back over a month with 31 days count all days again.
+- Studio shows the category names in lists of transactions from the start. For a moment they were missing.
+- A card or loan payment that comes late counts for one due date only. It used to pay the missed day and the next one, so nothing was set aside for the next one and "Safe to spend" was too high by a whole payment.
+- Retirement no longer says that you have what it takes while the same page says the money runs out. What you need is now the larger of a year's spending divided by 4% and what lasts all 40 years with your own growth and price rise, and the page says which one it is.
+- A copy of your data that the screen points to is no longer pushed out by newer copies, and what a choice did is still shown when you made it offline.
+- After two devices made the same change, it can still be undone, and an account that stays because the other device used it says so.
+- Before you combine two devices, the app names exactly what would be left out, and the other device names the same afterwards. It no longer warns about changes that were not lost.
+- "Combine both" keeps every change whole, also when the same change was made, undone and made again, when a third device still holds a change that was left out, and when a bill was marked as paid without a payment.
+- The loan page no longer says that a balance looks wrong after an extra payment in a month whose balance was already confirmed.
+- When nothing is free for goals, the app no longer proposes a small amount for a goal in a currency such as the Vietnamese dong.
+- An exchange rate typed as "1,234" is no longer read as 1.234 without a word. The comma could mean either, so the app asks for the rate again.
+- "0,125" is no longer read as 125 in amount, percent, share and rate fields, on Debt, Loans and Allocate, or in imported lists of holdings. The app asks for the number again and shows how to write it.
+- Amounts copied from the app are understood in imported files too, with the app's own minus sign.
+- Bank files in dinars and other currencies with three decimals are read right when they have spaces or apostrophes between thousands. "-50,250" could be read as fifty thousand instead of fifty.
+- The percentage of a price rise is rounded exactly: from $40.00 to $63.00 is 58%, not 57%.
+- Spanish says "movimientos" and "recuadros" everywhere.
+- Planning next month starts in its first field.
+- Closing a message with its button or Escape returns the keyboard to where it was, and so do a saved conversation, a tile being made, the full report and a drawer opened from another page.
+- Back returns to the same place in a long list, also when the list loads slowly.
+- What is typed right after pressing N goes into the new form, and Space no longer closes it.
+- A negative amount copied from the app can be pasted into an amount field.
+- "Not sure", "Debts" and the Assistant's Ask, Send and Stop have their signs.
+- A long page title in the top bar is no longer cut off at its last letter.
+- In "What if" the keyboard reaches the slider before its result.
+- Words in pictures no longer break in the middle, and labels in the debt and household pictures no longer overlap on a tablet.
+- The menu of a row stays above the headings of the list.
+- On a phone the total of a group no longer covers its note, and a row without an amount keeps its menu beside the title.
+- A choice that another device overtakes no longer brings back what was deleted.
+- A conflict stored by an earlier version keeps the work done since then.
+- Automatic work on two devices, or a history that was cleared, no longer makes "Combine both" drop unrelated changes.
+- A bill is marked as paid on every device only when its payment is there.
+- The drawer of an account no longer offers the same button twice.
+- An amount on Accounts that is too large says so.
+- People who may only look are told so when they open the address of a form in Categories, Rules or Settings.
+- Studio no longer loads forever beside "This no longer exists", and its "Add rate" opens the currencies on a phone too.
+- Files says at once when a file is damaged, says when a missing file is back, and keeps the keyboard focus in the drawer after saving.
+- A bill you make from a payment keeps that payment, also when you give the bill another name.
+- People who may only look are not offered "Set aside".
+- Budgets that only track give no pace alerts.
+- A plan that cannot be saved shows why next to the field, and an amount that is too large says so.
+- Raising a budget without taking the money from somewhere no longer counts as income of the next month.
+- Closing a month counts every budget week that ends in it.
+- The plan and the Budgets page agree to the cent when a weekly or two-weekly budget starts or changes during a month.
+- Saving budgets and budgets that only track no longer add to what is left over.
+- A bill paid by transfer no longer counts as money left over. The headline and "What you usually spend" name such bills too.
+- Investments no longer says a part is more than you want when it is less. Spanish categories for gains and returns count as returns.
+- Insights says when months cannot be compared for want of an exchange rate, and the link of "payments have no category" opens exactly the payments it counted.
+- Allocate no longer offers "Share out" when all of it would stay where it is, and names the step that Fix my finances is on.
+- The assistant works out "six $300 bikes" as $1,800, asks when a price may repeat, no longer reads "how much do you owe me" as your debts, and says how much cash there is when every account is overdrawn. What you can spend is broken down with overdrawn accounts as their own line.
+- "Ask the assistant" on Allocate and on a goal opens with a question that works, in both languages, and an error is shown instead of nothing.
+- Fix my finances names the currencies that a cash total leaves out because they have no exchange rate.
+- Debt no longer suggests hundreds too little for the next debt after a full mortgage payment that includes taxes and insurance.
+- The account and budget links on a person's page in Household say how many are theirs and how many are shared, which is what the pages they open show.
+- The To-do list no longer gets narrower a moment after it opens on a wide window.
+- "Make this a bill" goes away once the bill exists and comes back when it is deleted. "Booked by a bill" no longer shows for a bill that is gone.
+- An open transaction updates when an earlier payment to the same shop changes, and linking a refund updates the calendar and the list right away.
+- Calendars start the week on Saturday when you chose that, on Transactions, Bills and To-do. Week totals and the days of the months before and after show their figures instead of "Nothing".
+- Merging copies of a payment keeps the household split with the copy that stays. A payment that two devices each split before they synced can still be put right.
+- A payment can be shared with the household only once. It shows its split under "Belongs to" and offers "Show household split"; before, doing it twice turned a debt around. A payment from a joint account no longer guesses who paid. Changing or deleting the payment says what happens to the shared cost, and Undo puts both back.
+- Two devices that each turn down the card offered for a bill both keep their answer, and the history records it.
+- A new interest rate on a loan no longer rewrites the months that are already booked. The app asks whether the old rate was wrong or the rate changed, and from which day, and shows before saving how many booked months change and what that does to what you owe.
+- Interest on a loan that you corrected from a statement stays as you wrote it. Before, saving the correction, a later payment or any edit of a payment put the app's estimate back, and Undo then failed. You can still ask for the estimate again.
+- "left after these 3" on Bills counts only the bills that come off.
+- Bills says first when an account it pays from is overdrawn or runs short, also when three payments are late.
+- **Back after "Record payment" shows the bill,** not the same form for next month, where one more press booked a second payment.
+- **A bill paid by credit card keeps its card.** "Paid from" offers cards, so such a bill no longer comes off your cash a second time. For a bill that lost its card in this way, Bills offers the card its payments were made with, once, and changes nothing by itself.
+- Notifications outside the app carry its icon, and a one-colour badge on Android.
+- The signs of every currency (₹ ₩ ₪ ₫ ₦ ₱ ₺ ₴ ฿) and the app's own arrows come from the app's fonts. The two small files are only loaded when a sign is needed.
+- Notifications lists an overdrawn account and late bills before late to-dos.
+- Home shows what needs you now above the chart at every width, late payments as one entry in their place, and no longer says that your bills are covered while some are late.
+- Home names what is due in the week after the month ends ("Rent of $900 is due Friday") when nothing is certain to pay for it before.
+- **"You can spend" takes an overdrawn account off.** It has a line of its own, "Overdrawn accounts", because that money has to be found first. Home's answer and the chart beside it now agree, and Goals, Allocate, Planning, the assistant and `safe_to_spend` follow.
+- **"Your latest changes are not saved" is only said when that is so.** When the browser did not hand out what is saved for a moment, a window with nothing unsaved gave this alarm, and then went on without looking again at what another window had saved. Now it looks again by itself until it knows, and says nothing meanwhile.
+- **Taxes in January.** Until the last payment for a year is due on January 15, the Taxes page and its downloads open on that year instead of the new one, and the page says which year it shows and when its last payment is due. A year that somebody chose stays chosen.
+- **Home gives the browser its turns while it works itself out.** Two long reads at once used to take turns without ever letting the browser in, so the page could stand still until both were done.
+- Fixed "Plan everything" planning with only the leftover when the chosen income categories are deleted. It holds the amount back like the Budgets page does (`kernel/budgets/proposal.go`).
+- Fixed a savings budget that only tracks counting as money set aside, which made "left to plan" too small (`kernel/budgets/totals.go`).
+- Fixed "left to plan" leaving out money from the month before without a word when it has no exchange rate. The amount is held back and the currency is named (`kernel/budgets/totals.go`).
+- Fixed the nightly "Page races" run, which failed three nights in a row: the example data of the Studio and Setup tests is read under a lock, and the browser test for damaged files asks for them the way the page does (`webui/pages/{studio,setup}`, `keep/browserdisk`).
+- Fixed net worth from statement balances counting a debt that is stored as a negative amount as something owned (`checkpoints.NetWorthMinorAt`). No page uses this function yet, so nobody saw a wrong figure.
+- Fixed the days that cash lasts, which could be one day too low in Studio because of `float64` (`runway.DaysAtBurn`, #921).
+- Fixed the statement period of a card due on the 29th, 30th or 31st, which left out days around a short month (`cardpayment.StatementPeriod`).
+- Fixed pages that stood still while they read or drew something long: the pauses meant for the browser never reached it, so nothing was drawn and no tap was answered until all of it was done (`kernel/yield_wasm.go`, `webui/design/{pacer,load,rowmount,stage}.go`).
+- Fixed the page speed check never finishing on Reports: it waited for sections that load only once somebody scrolls to them (`tools/webpreview/check-speed.mjs`, `tools/webpreview/pages/all-pages.mjs`).
+- Fixed Retirement in Planning showing a year that was given up: when somebody pressed "Back to saved", or Undo after saving, while the page still worked on the tried year, the late answer brought it back (`pages/planning/retirement.go`, `TestALateAnswerDoesNotBringTheTriedYearBack`).
+- Fixed a tap on "more" or "less" in Allocate that could be lost when the amounts of the place arrived in the same moment. The taps that wait are now kept behind a lock and taken exactly once, which also ends the data race that failed the kernel gates (`pages/allocate/trial.go`).
+- Fixed the Round 6 findings: the emergency document showed balances 100 times too large and only in English; "Start with your own" kept the activity of the example household; "Make this a bill" was offered on payments a bill had booked; charts jumped under the pointer; focus was lost on Reports, Studio and after Undo. Urgent things now come before charts on Home (phone), Bills, Accounts, Credit, Insights, Duplicates, Events, Investments and Studio. All 155 currencies, the ready-made to-do lists and the first categories are in Spanish. Removed the links to the retired server console.
+- Fixed what kept CI on `main` red: explained three safe conversions to the security scan (`pricecreep/detect.go`, `emergencyfund/emergencyfund.go`), brought `kernel/planning` back to 90% coverage, set `data-app-ready` and `data-route` on the page (`webui/shell`) and moved the `@prod` browser gate to the new app (6 of 6 pass). The production updater stamps the browser build and no longer asks for the retired console and portal. A sealed workspace is now refused with its reason instead of "migration failed". Kernel gates also run on `main`.
 - Fixed 30+ arithmetic, overflow, rounding, currency, scheduling, and concurrency bugs uncovered across Wave 3B's 13 formal-proof slices: multi-window version-switch race in `internal/webui/update/update.go`; 4 overflow/underflow/adherence bugs in `internal/reportview/{budgets,rows,position}.go`; 6 scheduling/canonicalization/zero-date bugs in `internal/billsched/billsched.go`; 2 `int64` overflow bugs in `internal/emergencyfund/{emergencyfund,derive}.go`; 3 tiny-FX/currency-mismatch/non-finite-APR bugs in `internal/debtplan/owed.go`; negative-APR unrated ranking bug in `internal/kernelread/fixstep/debts.go`; 2 cycle-boundary overflow and mixed-TZ bugs in `internal/smoothing/smoothing.go`; 6 `MinInt64`/checkpoint/mixed-currency/overflow/dedup bugs in `internal/roundups/{roundups,rule}.go`; 6 Schedule C / cross-window refund phantom-income / CSV-formula bugs in `internal/schedulec/` and `internal/taxgather/`; sub-year deflation precision-loss & negative-year bugs in `internal/inflation/inflation.go`; 3 overflow/negative-rounding bugs in `internal/pricecreep/`; deterministic daily summation and overflow error handling in `internal/kernel/events/{course,plan}.go`; and completed the `money.MaxMinor` sweep across `internal/kernel/budgets/{amounts,savings,forms}.go` and `internal/kernel/goals/life.go`.
 - Fixed 4 Critical money defects and 15+ domain/sync/arithmetic bugs uncovered by Specialist 15's formal proof audit (Wave 3, 16 Gemini Neon slices): charged part-balance debt goals interest on full debt principal, returned unreached (`Reached=false`) instead of fake finish dates on non-amortizing/overflowing debts, aligned `goalplan.LeastDebt` to `goalplan.Paths` to the cent, and switched `GoalAsk.lean` / `goal-ask.tsv` to ADR 0002's 12th-root growth (`internal/goalplan/`, `internal/safespend/debts.go`, updating hand-verified `allocation`/`apphost` loan figures); tracked `PaidByTransfer` in `internal/budgeting/{committed,view,transfer}.go`, `kernel/budgets/{calendar,covers,whole}.go`, and `internal/monthclose/` with tightened word-boundary/account-class matching so transfer-paid bills never re-free budget money; recalculated forward loan interest & escrow in `internal/kernel/loans/{booking,hooks}.go` when earlier payments are removed, backdated, or edited; enforced `money.MaxMinor` (`$1T`) across `accounts`, `allocation`, `budgets/proposal`, `documents`, `events`, `goals`, `investments`, `loans` (`loans.ProblemTooLarge`, `docs/adr/kernel-api/loans.txt`), `planning`, `settings`, and `workflows`; fixed `internal/transfer/transfer.go` (zero-arriving FX refusal, overflow vs `ErrNoRate`, normalized currencies), `internal/split` & `internal/txnlinks` (6 overflow/negative/mixed-sign scaling/refund-cap bugs), `internal/kernel/dashboard/cashline.go` (`cashBefore` overdrawn-account continuity), `internal/holdings` & `internal/kernel/investments/history.go` (`Category.InvestmentReturn` loss-as-fee fix & zero-date `HeldLong` guard), `internal/websync` (4 `WORKSPACE_DELETED` Watch/timer/offline-clobber bugs), and missing `assistant.fact.figure.debt` in `internal/i18n/en_assistantkernel.go`.
 - Fixed remaining `main` CI/release build failures, sync/server edge cases, and coverage gaps from Specialist 10 (Pass R5-C): synced light `Quiet` colour in `kernel/settings/appearance.go` to `#45584e` (`internal/webui/shell` PASS), cleaned stale deleted-v1 test paths in `internal/ai`, `internal/mainmoney`, and `internal/screenlint`, added `//go:build !js || !wasm` on `internal/webui/languages_test.go`, and updated `.github/workflows/{ci,kernel-gates,page-races}.yml`, `Dockerfile.server`, `deploy/{production/update,release-server.example}.sh`, `e2e/global-setup.mjs`, `desktop/package.json`, `scripts/dev.ps1`, and `tools/wasm-test.sh` to build `./cmd/cashflux-web` / `./internal/webui` (`S10-B1`/`B2`); refused sealed workspaces in `server.rollbackWorkspaceSnapshot` (`S10-B3`), offered `"Turn off sync"` instead of `"Try again"` on deleted households in Settings (`S10-B4`), propagated initial `ExportRedactedJSON` failures in `syncengine` (`S10-B5`), added unit tests for `kernelgate` `apphost`/`ParseFloat` rules, `budgets.Whole.Standing`/`By` (raising `internal/kernel/budgets` to 90.0%), `recurring.Stretch.ByHand`, and `NaN`/`Inf` rejection on `APY`/`ExpectedReturnAPR` in `internal/validate` (`S10-B6`), and replaced the flaky 100ms wall-clock assertion in `TestAuditIndexResumeAndChunkBudget100k`.
@@ -65,6 +1298,15 @@ and every commit updates this file under `Unreleased`.
 - Guarded `cmd/cashflux-web/updates.go` `ask()` against missing host-page JS globals (`hasStarted`/`canAsk`) so `fw dev` no longer crashes the WASM runtime on startup (`cmd/cashflux-web/updates.go`).
 
 ### Removed
+- 105 functions of the old budget screens that nothing called any more, with their tests.
+- The old assistant's figures and the old dashboard's goals tile, which nothing used.
+- The unused helper file `services-worker.js` of the old app.
+- The proof of a figure about how old your money is, which the new app does not show.
+- Proofs of report, round-up and tax calculations that the new app does not use.
+- The proof of an old way to share out debt payments that the new app does not use.
+- The proof of a payday calculation that the new app does not use.
+- The specification of a key change that the app does not have.
+- Proofs of calculations that the new app does not use.
 - Removed legacy `GoWebComponents/v8` and `GoGRPCBridge` dependencies (along with `gorilla/websocket`, `fxamacker/cbor/v2`, and `x448/float16`) and everything depending on them: the legacy v1 UI (`main.go`, `cmd/cashflux-admin`, `cmd/cashflux-portal`, `internal/{app,screens,ui,uistate,accountpicker,widgetrender}`, `.deferred/L29`) and the legacy `/grpc` WebSocket tunnel (`cmd/cashflux-services`, `cmd/cashflux-loadgen`, `internal/{syncbridge,loadgen}`, `pkg/embed`, `internal/server/grpcbridge.go`). Real-server tests in `internal/server`, `internal/serverlink`, `internal/adminclient`, and `internal/websync` now run purely over `GoWebFrameWire`.
 
 ### Changed

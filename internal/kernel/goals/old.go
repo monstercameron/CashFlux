@@ -9,6 +9,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -47,7 +48,7 @@ func (s service) Save(ctx context.Context, aside SetAside) (Saved, error) {
 		if err != nil {
 			return err
 		}
-		saved.Reached = reached(after, rates) && !reached(before, rates)
+		saved.Reached = reached(after, rates, tx.Now()) && !reached(before, rates, tx.Now())
 		saved.Milestone = milestone(before, after, rates)
 		return nil
 	})
@@ -62,7 +63,7 @@ func (s service) TakeBackLast(ctx context.Context, goalID string) (TakenBack, er
 	var out TakenBack
 	receipt, err := s.do(ctx, "goals.take-back", func(tx *kernel.Tx) error {
 		out = TakenBack{}
-		goal, err := kernel.Require(tx, kernel.Goals, goalID)
+		goal, err := goalbook.Require(tx, goalID, tx.Today())
 		if err != nil {
 			return err
 		}

@@ -3,6 +3,7 @@
 package budgets_test
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -12,12 +13,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
-
-func TestBudgetsHooksAreEmpty(t *testing.T) {
-	if len(budgets.Reactions()) != 0 || len(budgets.Invariants()) != 0 {
-		t.Fatalf("expected no hooks, got reactions=%d invariants=%d", len(budgets.Reactions()), len(budgets.Invariants()))
-	}
-}
 
 func TestWholeWithSinkingFundsAndWeeklyCarry(t *testing.T) {
 	weekly := limit("week", 5000)
@@ -43,7 +38,7 @@ func TestWholeWithSinkingFundsAndWeeklyCarry(t *testing.T) {
 	kerneltest.Seed(t, f, kernel.Transactions,
 		spend("w1", "week", date(2, 20), 2000),
 		spend("w2", "week", date(3, 17), 6000),
-		spend("f1", "food", date(3, 17), 18000),
+		spend("f1", "food", date(3, 16), 8000), spend("f2", "food", date(3, 17), 10000),
 	)
 	kerneltest.Seed(t, f, kernel.Recurring,
 		due("food", date(3, 25), 5000),
@@ -153,6 +148,12 @@ func TestSpreadSavingsValidationAndSplit(t *testing.T) {
 	}); err == nil {
 		t.Fatal("expected unrated-only SpreadSavings to fail")
 	}
+	if _, err := api.SpreadSavings(t.Context(), budgets.Spread{
+		Amount:   usd(1000),
+		Accounts: []budgets.MonthlySavings{{AccountID: "sav1", Amount: usd(500)}, {AccountID: "sav1", Amount: usd(500)}},
+	}); err == nil {
+		t.Fatal("expected duplicate account in SpreadSavings to fail instead of losing half the spread")
+	}
 	kerneltest.Seed(t, f, kernel.Goals,
 		domain.Goal{ID: "g-fin", Name: "Car", OwnerID: budgets.Shared, Scope: domain.ScopeShared, TargetAmount: usd(50000)},
 		domain.Goal{ID: "g-habit", Name: "Run", OwnerID: budgets.Shared, Scope: domain.ScopeShared, Kind: domain.GoalKindHabit, HabitTarget: 10},
@@ -169,13 +170,15 @@ func TestYearListsUnratedAheadCurrencies(t *testing.T) {
 	f, api := small(t, limit("food", 10000))
 	kerneltest.Seed(t, f, kernel.Recurring,
 		domain.Recurring{
-			ID: "b-pln", Label: "Warsaw", AccountID: "checking",
+			ID: "b-pln", Label: "Warsaw", AccountID: "checking", CategoryID: "food",
 			Amount: money.New(-5000, "PLN"), Cadence: domain.CadenceMonthly, NextDue: date(4, 1),
 		},
+		// No budget counts this one, so the year needs no rate for it.
+		domain.Recurring{ID: "b-huf", Label: "Budapest", AccountID: "checking", Amount: money.New(-5000, "HUF"), Cadence: domain.CadenceMonthly, NextDue: date(4, 1)},
 	)
 	kerneltest.Seed(t, f, kernel.Goals,
 		domain.Goal{
-			ID: "g-chf", Name: "Alps", OwnerID: budgets.Shared, Scope: domain.ScopeShared,
+			ID: "g-chf", Name: "Alps", CategoryID: "food", OwnerID: budgets.Shared, Scope: domain.ScopeShared,
 			TargetAmount: money.New(20000, "CHF"), TargetDate: date(10, 1),
 		},
 	)
@@ -183,7 +186,7 @@ func TestYearListsUnratedAheadCurrencies(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Year: %v", err)
 	}
-	if len(got.Missing) != 2 {
+	if !slices.Equal(got.Missing, []string{"CHF", "PLN"}) {
 		t.Fatalf("Year.Missing = %v, want [CHF PLN]", got.Missing)
 	}
 }
@@ -214,7 +217,7 @@ func TestWholeStandingAndBy(t *testing.T) {
 		{
 			name:         "projected over sets Whole.Standing to HeadingOver",
 			budgets:      []domain.Budget{limit("food", 10000)},
-			txns:         []domain.Transaction{spend("f1", "food", date(3, 17), 7000)},
+			txns:         []domain.Transaction{spend("f1", "food", date(3, 16), 3000), spend("f2", "food", date(3, 17), 4000)},
 			wantStanding: budgets.HeadingOver,
 			wantBy:       2098,
 		},
@@ -243,6 +246,7 @@ func TestWholeStandingAndBy(t *testing.T) {
 			if len(tc.recurring) > 0 {
 				kerneltest.Seed(t, f, kernel.Recurring, tc.recurring...)
 			}
+			billsPaid(t, f)
 			p := page(t, api, monthView(time.March, ""))
 			if p.Whole == nil {
 				t.Fatal("expected Whole summary")
@@ -255,5 +259,34 @@ func TestWholeStandingAndBy(t *testing.T) {
 				t.Errorf("Whole.By = %d, want %d", p.Whole.By.Amount, tc.wantBy)
 			}
 		})
+	}
+}
+
+// Report R7-squad-2-7: A budget that only tracks has no limit, so it must have
+// no pace overage, no concern, and standing "fine".
+func TestTrackingOnlyBudgetHasNoPaceOrAlert(t *testing.T) {
+	watch := limit("gym", 10000)
+	watch.Name = "Watch gym"
+	watch.TrackingOnly = true
+	f, api := small(t, watch)
+	kerneltest.Seed(t, f, kernel.Transactions, spend("g1", "gym", date(time.March, 10), 5000))
+	p := page(t, api, monthView(time.March, ""))
+	if len(p.Budgets) != 1 {
+		t.Fatalf("got %d budgets, want 1", len(p.Budgets))
+	}
+	line := p.Budgets[0]
+	if line.Standing != budgets.Fine {
+		t.Errorf("Watch gym standing = %q, want %q", line.Standing, budgets.Fine)
+	}
+	if !line.ProjectedOver.IsZero() {
+		t.Errorf("Watch gym ProjectedOver = %v, want $0", line.ProjectedOver)
+	}
+	if line.Group() == budgets.NeedsLook {
+		t.Errorf("Watch gym Group = %q, must not need a look", line.Group())
+	}
+	for _, c := range p.Concerns {
+		if c.BudgetID == "gym" {
+			t.Errorf("Watch gym produced concern %+v, want none", c)
+		}
 	}
 }

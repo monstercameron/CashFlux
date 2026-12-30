@@ -63,6 +63,9 @@ type page struct {
 	run    *design.Command
 	app    *design.Runtime
 	phone  rx.Getter[bool]
+	// undeleted says why the copy on the server is still there, until the next command. It belongs to the
+	// page, because sync is off while the server is asked, and its section is drawn anew after that.
+	undeleted *rx.Signal[string]
 }
 
 // Page returns the page on the settings area.
@@ -71,7 +74,7 @@ func Page(area settings.API) router.PageFunc { return PageWith(area, Device{}) }
 // PageWith returns the page on the settings area with live browser status.
 func PageWith(area settings.API, dev Device) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		p := &page{area: area, device: dev, rc: rc, run: design.NewCommand(ctx), app: design.Use(ctx), phone: observers.MatchMedia(ctx, ds.BelowMD)}
+		p := &page{area: area, device: dev, rc: rc, run: design.NewCommand(ctx), app: design.Use(ctx), phone: observers.MatchMedia(ctx, ds.BelowMD), undeleted: rx.New("")}
 		// The sections do not wait for this: people come here when something is broken.
 		data := design.Read(ctx, area.Page)
 		missing := design.Read(ctx, p.missing)
@@ -79,11 +82,15 @@ func PageWith(area settings.API, dev Device) router.PageFunc {
 			Title: kit.Msg("web.settings.title"),
 			Opening: func(t *rx.Track) *design.Opening {
 				now, ok := data.Get(t)
-				gone, asked := missing.Get(t)
-				if !ok || !asked {
-					return nil
+				if !ok {
+					// When it cannot be read, no answer will come, and the reason would stand below a hole.
+					return &design.Opening{Pending: data.Err(t) == nil}
 				}
-				return &design.Opening{Answer: p.answer(ctx, now), Attention: attention(now, gone)}
+				out := &design.Opening{Answer: p.answer(ctx, now)}
+				if gone, asked := missing.Get(t); asked {
+					out.Attention = attention(now, gone, rc.Query(t, viewKey))
+				}
+				return out
 			},
 			Topics: &design.TopicsOpts{
 				Label: kit.Msg("web.settings.title"), Groups: p.topics(ctx, data, missing),
@@ -124,12 +131,10 @@ func (p *page) topics(ctx context.Context, data *design.Data[settings.Page], mis
 			topic(currencies, "all", p.currencies), topic(calendar, "all", p.calendar), topic(fields, "all", p.fields),
 		}},
 		{Title: kit.Msg("web.settings.group.you"), Topics: []design.Topic{
-			topic(appearance, "all", func(ctx context.Context) h.Node {
-				return h.Fragment(p.mode(ctx), p.singleKeys(ctx), orNotYet(appearance, missing, p.appearance)(ctx))
-			}), topic(alerts, "all", p.alerts), perhaps(service, "device", p.service),
+			topic(appearance, "all", func(ctx context.Context) h.Node { return p.lookTopic(ctx, missing) }), topic(alerts, "all", p.alerts), perhaps(service, "device", p.service),
 		}},
 		{Title: kit.Msg("web.settings.group.data"), Topics: []design.Topic{
-			perhaps(files, "device", p.files), perhaps(cloud, "device", p.cloud), perhaps(vault, "device", p.vault),
+			perhaps(files, "device", p.files), perhaps(cloud, "cloud", p.cloud), perhaps(vault, "device", p.vault),
 			perhaps(workspaces, "device", p.workspaces), perhaps(erase, "device", p.erase),
 		}},
 		{Topics: []design.Topic{{

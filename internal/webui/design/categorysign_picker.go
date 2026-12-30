@@ -7,7 +7,6 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -27,6 +26,9 @@ var (
 	glyphLegendStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("padding: 0; font-size: var(--fw-text-md); font-weight: var(--fw-weight-medium); color: var(--fw-fg)"))
 	}}
+	glyphHelpStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("margin: 0; font-size: var(--fw-text-sm); color: var(--fw-muted)"))
+	}}
 	glyphGridStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--fw-touch-target), 1fr)); gap: var(--fw-space-xs)"))
 	}}
@@ -42,6 +44,7 @@ var (
 // GlyphGridOpts configures GlyphGrid.
 type GlyphGridOpts struct {
 	Label   kit.Text
+	Help    kit.Text
 	Options []GlyphOption
 	Value   rx.Getter[string]
 	Choose  func(name string)
@@ -70,6 +73,9 @@ func GlyphGrid(ctx context.Context, o GlyphGridOpts) h.Node {
 		}))
 	}
 	parts := []h.Item{glyphFieldStyle.Sheet(), h.Legend(glyphLegendStyle.Sheet(), o.Label.Node(ctx))}
+	if !o.Help.Zero() {
+		parts = append(parts, h.P(glyphHelpStyle.Sheet(), o.Help.Node(ctx)))
+	}
 	if o.Actions != nil {
 		parts = append(parts, o.Actions(ctx))
 	}
@@ -81,7 +87,7 @@ func GlyphGrid(ctx context.Context, o GlyphGridOpts) h.Node {
 // on its border just like design.Smart.
 func GlyphProposalBadge(ctx context.Context, oldName, newName string) h.Node {
 	return h.Span(glyphProposalStyle.Sheet(), smartStyle.Sheet(),
-		h.Attr("title", i18n.T(ctx, "web.smart")), h.Data("smart", "true"),
+		kit.Msg("web.smart").Attr(ctx, "title"), h.Data("smart", "true"),
 		CategorySign(ctx, oldName),
 		h.Span(h.Aria("hidden", "true"), h.T("→")),
 		CategorySign(ctx, newName))

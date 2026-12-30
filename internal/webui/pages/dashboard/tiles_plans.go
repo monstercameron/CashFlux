@@ -4,7 +4,6 @@ package dashboard
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -16,19 +15,19 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-func (p *home) tasksTile(context.Context) design.Tile {
+func (p *home) tasksTile(ctx context.Context) design.Tile {
 	tasks := figures(p, func(tiles dashboard.Tiles) *dashboard.Tasks { return tiles.Tasks })
 	return design.Tile{
-		Title: kit.Msg("web.dashboard.todo.title"), Link: p.leadsTo("web.dashboard.todo.all", "/todo"),
+		Title: kit.Msg("web.dashboard.todo.title"), Link: p.leadsTo(ctx, "web.dashboard.todo.all", "/todo"),
 		Empty: p.empty(emptyTile{
 			when: func(s sheet) bool { return s.Tiles.Tasks != nil && s.Tiles.Tasks.Open == 0 }, text: always("web.dashboard.todo.none"),
 			add: "web.dashboard.todo.add", href: "/todo?open=new",
 		}),
 		Says: func(t *rx.Track) *design.Sentence {
 			open, late := tasks(t).Open, tasks(t).Late
-			says := design.SayCount("web.dashboard.todo.open", open, design.Figure("open", strconv.Itoa(open), design.Plain))
+			says := design.SayCount("web.dashboard.todo.open", open, design.Figure("open", design.CountText(open), design.Plain))
 			if late > 0 {
-				says = design.Say("web.dashboard.todo.late", design.Figure("late", strconv.Itoa(late), design.Bad), design.Word("open", strconv.Itoa(open)))
+				says = design.SayCount("web.dashboard.todo.late", late, design.Figure("late", design.CountText(late), design.Bad), design.Word("open", design.CountText(open)))
 			}
 			return &says
 		},
@@ -52,7 +51,7 @@ func (p *home) taskRows(ctx context.Context, s sheet) []design.Row {
 		}
 		if s.CanEdit && p.others.Tasks != nil {
 			rows[i].Tick = &design.Tick{
-				Label: i18n.T(ctx, "web.dashboard.todo.tick", i18n.Str("task", task.Title)),
+				Label: i18n.T(ctx, "web.dashboard.todo.tick", design.Named("task", task.Title)),
 				Set:   func(bool) { p.completeTask(task.ID) },
 			}
 		}
@@ -80,7 +79,11 @@ func (p *home) goalsTile(ctx context.Context) design.Tile {
 				says := design.SayCount("web.dashboard.goals.noneCounted", len(g.Unknown))
 				return &says
 			}
-			says := design.SayCount("web.dashboard.goals.says", g.Counted, design.Figure("good", strconv.Itoa(g.OnTrack), design.Plain))
+			if g.Counted == 0 && g.Paused > 0 {
+				says := design.SayCount("web.dashboard.goals.allPaused", g.Paused)
+				return &says
+			}
+			says := design.SayCount("web.dashboard.goals.says", g.Counted, design.Figure("good", design.CountText(g.OnTrack), design.Plain))
 			return &says
 		},
 		Body: func(ctx context.Context) h.Node {
@@ -94,12 +97,12 @@ func sayGoalsExcluded(ctx context.Context, g dashboard.Goals) *design.Sentence {
 	if len(g.Unknown) == 0 {
 		return nil
 	}
-	names := design.Word("goals", joined(ctx, g.Unknown))
+	names := design.Word("goals", design.Listed(ctx, g.Unknown))
 	if len(g.UnknownCurrencies) == 0 {
 		says := design.SayCount("web.dashboard.goals.excludedNoCur", len(g.Unknown), names)
 		return &says
 	}
-	says := design.SayCount("web.dashboard.goals.excluded", len(g.Unknown), names, design.Word("currencies", joined(ctx, g.UnknownCurrencies)))
+	says := design.SayCount("web.dashboard.goals.excluded", len(g.Unknown), names, design.Word("currencies", design.Listed(ctx, g.UnknownCurrencies)))
 	return &says
 }
 
@@ -118,6 +121,9 @@ func goalRows(ctx context.Context, s sheet) []design.Row {
 		row.Meter, row.Reading = &design.Meter{Percent: goal.Percent}, i18n.T(ctx, "web.dashboard.percent", i18n.Int("percent", goal.Percent))
 		if goal.Reached {
 			row.Reading, row.Tone, row.Meter.Tone = i18n.T(ctx, "web.dashboard.goals.reached"), design.Good, design.Good
+		}
+		if goal.Paused {
+			row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.dashboard.goals.paused")})
 		}
 		if goal.Financial {
 			row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.dashboard.goals.of",

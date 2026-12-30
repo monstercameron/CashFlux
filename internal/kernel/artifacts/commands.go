@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/fileuse"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 )
 
 func (s *service) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
@@ -186,11 +187,11 @@ func (b *book) onTarget(tx *kernel.Tx, target Target, transaction func(*domain.T
 		if err != nil {
 			return err
 		}
-		of, _, err := kernel.Get(tx, kernel.Accounts, t.AccountID)
+		of, ok, err := kernel.Get(tx, kernel.Accounts, t.AccountID)
 		if err != nil {
 			return err
 		}
-		if !fileuse.Shown(of.OwnerID, b.memberID) {
+		if ok && !of.InViewOf(b.memberID) {
 			return hidden
 		}
 		transaction(&t)
@@ -200,7 +201,7 @@ func (b *book) onTarget(tx *kernel.Tx, target Target, transaction func(*domain.T
 		if err != nil {
 			return err
 		}
-		if !fileuse.Shown(a.OwnerID, b.memberID) {
+		if !a.InViewOf(b.memberID) {
 			return hidden
 		}
 		account(&a)
@@ -272,13 +273,13 @@ func holds(use fileuse.Use) bool {
 }
 
 func removePhoto(tx *kernel.Tx, goalID string) error {
-	goal, err := kernel.Require(tx, kernel.Goals, goalID)
+	goal, err := goalbook.Require(tx, goalID, tx.Today())
 	if err != nil {
 		return err
 	}
 	goal.GoalImageArtifactID = ""
 	goal.GoalImageText = ""
-	return kernel.Put(tx, kernel.Goals, goal)
+	return goalbook.Put(tx, goal)
 }
 
 // takeOff takes a file off a transaction or an account.
@@ -303,4 +304,29 @@ func inUse(file domain.Artifact, shown []fileuse.Use) error {
 		return refuse("", ProblemInUseUnnamed, name)
 	}
 	return refuse("", ProblemInUse, name, shown[0].Name)
+}
+
+// Forget takes a file that is gone off the transactions, accounts and goals that have it. Sync uses it when
+// the other device put a file somewhere that this one deleted. A tile, a page or an import that names the
+// file stays as it is: without the file there is nothing left of it that could be put in order.
+func Forget(tx *kernel.Tx, fileID string) error {
+	uses, err := fileuse.Of(tx, tx.Now())
+	if err != nil {
+		return err
+	}
+	b := &book{}
+	for _, use := range uses[fileID] {
+		switch use.Kind {
+		case fileuse.Transaction:
+			err = b.takeOff(tx, fileID, Target{Kind: ForTransaction, RecordID: use.RecordID})
+		case fileuse.Account:
+			err = b.takeOff(tx, fileID, Target{Kind: ForAccount, RecordID: use.RecordID})
+		case fileuse.Goal:
+			err = removePhoto(tx, use.RecordID)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }

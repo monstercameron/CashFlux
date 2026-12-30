@@ -5,6 +5,7 @@ package categories
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -17,7 +18,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-func nameArg(name string) i18n.Arg { return i18n.Str("name", name) }
+func nameArg(name string) i18n.Arg { return design.Named("name", name) }
 
 // category is one category to read: what went to it, what is in it, what uses it and its taxes.
 func (p *page) category(ctx context.Context) h.Node {
@@ -39,7 +40,7 @@ func (p *page) category(ctx context.Context) h.Node {
 			Sections: p.sections(ctx, now),
 		}
 		if can.canEdit {
-			o.Main = &widgets.Action{ID: "edit", Label: kit.Msg("web.categories.do.edit"), Href: panel{verb: editVerb, id: d.ID}.href()}
+			o.Main = &widgets.Action{ID: "edit", Label: kit.Msg("web.categories.do.edit"), OnClick: func() { p.open(panel{verb: editVerb, id: d.ID}) }}
 			o.More = p.rarer(ctx, func() categories.Category { return now(rx.Untracked()).Category }, can.budget)
 		}
 		return design.Record(ctx, o)
@@ -63,28 +64,45 @@ func (p *page) rarer(ctx context.Context, now func() categories.Category, budget
 
 // went says what a category stands for in the last 12 months.
 func went(ctx context.Context, d categories.Details) []design.Sentence {
-	name, amount := design.Word("name", d.Name), design.Figure("amount", design.FullAmount(d.Total.Amount), design.Plain)
+	name, amount := design.Word("name", d.Name), design.Figure("amount", design.AmountText(d.Total.Amount), design.Plain)
 	var out []design.Sentence
 	switch {
 	case d.Activity == categories.Untouched:
-		return []design.Sentence{design.Say("web.categories.one.never", name)}
+		out = append(out, design.Say("web.categories.one.never", name))
 	case d.Activity == categories.Dormant:
-		return []design.Sentence{design.Say("web.categories.one.last", name, design.Word("month", design.Month(d.LastUsed)))}
+		out = append(out, design.Say("web.categories.one.last", name, design.Word("month", design.Month(d.LastUsed))))
 	case unknown(d.Total): // the last sentence says why there is no amount
 	case d.Activity == categories.CameBack && d.Kind == categories.Income:
 		out = append(out, design.Say("web.categories.one.gave", amount, name))
 	case d.Activity == categories.CameBack:
 		out = append(out, design.Say("web.categories.one.back", amount, name))
+	case d.Count == 0 && d.AllBack && d.Kind == categories.Income:
+		out = append(out, design.Say("web.categories.one.allGave", name))
+	case d.Count == 0 && d.AllBack:
+		out = append(out, design.Say("web.categories.one.allBack", name))
+	case d.Count == 0:
+		out = append(out, design.Say("web.categories.one.noneCounted", name))
 	case d.Kind == categories.Income:
-		out = append(out, design.SayCount("web.categories.one.earned", d.Count, amount, name))
+		out = append(out, design.Say("web.categories.one.earned", amount, name))
 	default:
-		out = append(out, design.SayCount("web.categories.one.spent", d.Count, amount, name))
+		out = append(out, design.Say("web.categories.one.spent", amount, name))
 	}
 	if d.Own != nil && !unknown(*d.Own) {
-		out = append(out, design.Say("web.categories.one.own", design.Word("amount", design.FullAmount(d.Own.Amount)), name))
+		out = append(out, design.Say("web.categories.one.own", design.Word("amount", design.AmountText(d.Own.Amount)), name))
 	}
-	if !d.Total.Complete() {
-		out = append(out, design.Say("web.categories.answer.rate", design.Word("currencies", listed(ctx, d.Total.Missing))))
+	if d.Other != nil && !unknown(*d.Other) && !d.Other.Amount.IsZero() {
+		key := "web.categories.one.otherIn"
+		if d.Kind == categories.Income {
+			key = "web.categories.one.otherOut"
+		}
+		out = append(out, design.Say(key, design.Word("amount", design.AmountText(d.Other.Amount))))
+	}
+	missing := d.Total.Missing
+	if d.Other != nil && !d.Other.Complete() {
+		missing = slices.Compact(slices.Sorted(slices.Values(slices.Concat(missing, d.Other.Missing))))
+	}
+	if len(missing) > 0 {
+		out = append(out, design.Say("web.categories.answer.rate", design.Word("currencies", design.Listed(ctx, missing))))
 	}
 	return out
 }
@@ -103,7 +121,7 @@ func (p *page) sections(ctx context.Context, now rx.Getter[categories.Details]) 
 		list("web.categories.one.in", func(d categories.Details) []design.Row {
 			out := make([]design.Row, len(d.In))
 			for i, c := range d.In {
-				out[i] = p.row(ctx, showing{canEdit: d.CanEdit}, c)
+				out[i] = p.row(ctx, showing{canEdit: d.CanEdit, all: true}, c)
 			}
 			return out
 		}),
@@ -126,7 +144,7 @@ func uses(ctx context.Context, d categories.Details) []design.Row {
 		row := design.Row{ID: string(use.Kind) + use.ID, Title: use.Name, Detail: i18n.T(ctx, "web.categories.use."+string(use.Kind))}
 		switch {
 		case use.Kind == categories.UsedByRules:
-			row.Title = i18n.Plural(ctx, "web.categories.use.rules", float64(use.Count), i18n.Int("count", use.Count))
+			row.Title = design.Plural(ctx, "web.categories.use.rules", use.Count)
 			row.Detail, row.Href = "", pageOf("/rules", "category", d.ID)
 		case use.Kind == categories.UsedByWorkflow && use.ID != "":
 			row.Href = pageOf("/studio", "view", "workflows", design.OpenKey, use.ID)

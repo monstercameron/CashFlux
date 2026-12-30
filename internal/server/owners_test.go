@@ -57,7 +57,7 @@ func TestOnlyOwnersChangeOwners(t *testing.T) {
 				if who == "the server's token" {
 					w = adminReq(t, h, test.method, test.path, cfg.Token, test.body)
 				} else {
-					w = operatorRequest(t, cfg, h, "local:"+who, test.method, test.path, test.body)
+					w = operatorRequest(t, cfg, store, h, "local:"+who, test.method, test.path, test.body)
 				}
 				want := http.StatusOK
 				if who == "listed" {
@@ -81,8 +81,8 @@ func TestOnlyOwnersChangeOwners(t *testing.T) {
 		{"delete", del, users + "/local:member", ""},
 	} {
 		t.Run("a listed admin: "+test.name, func(t *testing.T) {
-			h, cfg, _ := operatorServer(t)
-			if w := operatorRequest(t, cfg, h, "local:listed", test.method, test.path, test.body); w.Code != http.StatusOK {
+			h, cfg, store := operatorServer(t)
+			if w := operatorRequest(t, cfg, store, h, "local:listed", test.method, test.path, test.body); w.Code != http.StatusOK {
 				t.Errorf("got %d %s", w.Code, w.Body)
 			}
 		})
@@ -151,7 +151,7 @@ func TestTwoOwnersAtOnceLeaveOne(t *testing.T) {
 			var wait sync.WaitGroup
 			for _, pair := range [][2]string{{"local:cam", "local:other"}, {"local:other", "local:cam"}} {
 				wait.Go(func() {
-					operatorRequest(t, cfg, h, pair[0], test.method, "/v1/admin/users/"+pair[1]+test.suffix, test.body)
+					operatorRequest(t, cfg, store, h, pair[0], test.method, "/v1/admin/users/"+pair[1]+test.suffix, test.body)
 				})
 			}
 			wait.Wait()
@@ -178,10 +178,10 @@ func TestAListedAdminMakesTheFirstOwner(t *testing.T) {
 			createAdminSessionUser(t, store, "third", operatorPassword, RoleMember)
 			cfg := Config{AuthMode: "oauth", SessionKey: "admin-session-test-key", AdminUserIDs: []string{"local:listed"}, Metrics: NewMetrics()}
 			h := NewMux(cfg, store)
-			if w := operatorRequest(t, cfg, h, "local:member", test.method, test.path, test.body); w.Code != http.StatusForbidden {
+			if w := operatorRequest(t, cfg, store, h, "local:member", test.method, test.path, test.body); w.Code != http.StatusForbidden {
 				t.Errorf("a plain account: %d %s", w.Code, w.Body)
 			}
-			if w := operatorRequest(t, cfg, h, "local:listed", test.method, test.path, test.body); w.Code != http.StatusOK {
+			if w := operatorRequest(t, cfg, store, h, "local:listed", test.method, test.path, test.body); w.Code != http.StatusOK {
 				t.Fatalf("the first owner: %d %s", w.Code, w.Body)
 			}
 			if role, err := store.UserRole(test.owner); err != nil || role != RoleOwner {
@@ -191,7 +191,7 @@ func TestAListedAdminMakesTheFirstOwner(t *testing.T) {
 			if test.owner == "local:listed" {
 				want = http.StatusOK // who is an owner now
 			}
-			if w := operatorRequest(t, cfg, h, "local:listed", http.MethodPatch, "/v1/admin/users/local:third", `{"role":"owner"}`); w.Code != want {
+			if w := operatorRequest(t, cfg, store, h, "local:listed", http.MethodPatch, "/v1/admin/users/local:third", `{"role":"owner"}`); w.Code != want {
 				t.Errorf("the second owner: %d %s, want %d", w.Code, w.Body, want)
 			}
 		})
@@ -212,7 +212,7 @@ func TestTheLastOwnerDeletesTheirAccountLast(t *testing.T) {
 		{"viewer", http.StatusNoContent},
 		{"cam", http.StatusNoContent},
 	} {
-		if w := operatorRequest(t, cfg, h, "local:"+step.who, http.MethodDelete, "/v1/account", ""); w.Code != step.want {
+		if w := operatorRequest(t, cfg, store, h, "local:"+step.who, http.MethodDelete, "/v1/account", ""); w.Code != step.want {
 			t.Errorf("%s: got %d %s, want %d", step.who, w.Code, w.Body, step.want)
 		}
 	}

@@ -48,8 +48,20 @@ type Options struct {
 	Reload func()
 	// Lasting offers once to ask the browser to keep the household. Nil means that this is never offered.
 	Lasting *Lasting
+	// NewCode says that there is a recovery code of the account that nobody has saved yet. It can come late, when the
+	// person is on any page.
+	NewCode rx.Getter[bool]
 	// Switched shows once on the first start after switching from the earlier CashFlux.
 	Switched *Switched
+}
+
+// CannotSave reports whether the window cannot save at the moment, for the messages after a change. It is
+// nil for an app that saves nothing by itself.
+func (o *Options) CannotSave() rx.Getter[bool] {
+	if o == nil || o.Status == nil {
+		return nil
+	}
+	return func(t *rx.Track) bool { return o.Status(t).State != settings.SavingQuiet }
 }
 
 // Switched is the one-time notice shown on the first start after switching from the earlier CashFlux.
@@ -64,7 +76,7 @@ type Switched struct {
 // Lasting is the offer to ask the browser to keep the household when the device runs low on space.
 type Lasting struct {
 	// Offer says when. A good moment is when the person's first change is saved: then there is something
-	// to keep.
+	// to keep. It is shown from the next page on, so that nothing moves under the person's hands.
 	Offer rx.Getter[bool]
 	// Ask asks the browser, and Later notes that the person does not want that. Both end the offer.
 	Ask   func(ctx context.Context) (settings.Permission, error)
@@ -75,7 +87,18 @@ type Lasting struct {
 // message is there in place of the whole frame: the pages would show an empty household, and what
 // somebody entered in it, also by a shortcut or the Add button, would go when the real one opens.
 func Frame(o Options, frame router.LayoutFunc) router.LayoutFunc {
+	offered, at := rx.New(false), ""
 	return func(ctx context.Context, rc *router.Context, outlet h.Node) h.Node {
+		if o.Lasting != nil {
+			// The offer falls due with the first change, in the middle of somebody's work, and pushed the page
+			// down by a third of a phone. It waits for the next page, which begins with it.
+			rx.WatchSync(ctx, func(t *rx.Track) {
+				if path := rc.Location(t).Path; path != at {
+					offered.Set(at != "" && o.Lasting.Offer(rx.Untracked()))
+					at = path
+				}
+			})
+		}
 		s := &saving{Options: o, ctx: ctx, busy: rx.New(""), asking: rx.New(false)}
 		unopened := func(t *rx.Track) bool { return o.Status(t).State == settings.SavingUnopened }
 		message := h.Key(func(t *rx.Track) shown { return show(o.Status(t)) }, func(ctx context.Context, now shown) h.Node {
@@ -96,10 +119,23 @@ func Frame(o Options, frame router.LayoutFunc) router.LayoutFunc {
 		return h.Fragment(
 			h.If(unopened, s.alone),
 			h.If(func(t *rx.Track) bool { return !unopened(t) }, func(ctx context.Context) h.Node {
-				return frame(ctx, rc, h.Fragment(message, s.switched(), s.lasting(), outlet))
+				return frame(ctx, rc, h.Fragment(message, s.newCode(), s.switched(), s.lasting(offered.Get), outlet))
 			}),
 		)
 	}
+}
+
+// newCode leads to the recovery code, which is gone once the app is closed.
+func (s *saving) newCode() h.Node {
+	if s.NewCode == nil {
+		return h.Fragment()
+	}
+	return h.If(s.NewCode, func(ctx context.Context) h.Node {
+		return above(design.Notice(ctx, widgets.AlertOpts{
+			Common: kit.Common{ID: "new-code"}, Tone: widgets.ToneWarning, Title: kit.Msg("web.saving.code"), Text: kit.Msg("web.saving.code.text"),
+			Actions: []widgets.Action{{ID: "show-code", Label: kit.Msg("web.saving.code.show"), Href: "/settings?view=cloud&open=recovery", Variant: kit.Primary}},
+		}))
+	})
 }
 
 // switched is shown once after switching from the earlier CashFlux, while nothing more urgent is shown.
@@ -128,8 +164,8 @@ func (s *saving) switched() h.Node {
 	})
 }
 
-// lasting is shown while there is nothing more urgent to say.
-func (s *saving) lasting() h.Node {
+// lasting is shown while there is nothing more urgent to say. offered says that it was due when this page was opened.
+func (s *saving) lasting(offered rx.Getter[bool]) h.Node {
 	if s.Lasting == nil {
 		return h.Fragment()
 	}
@@ -137,7 +173,7 @@ func (s *saving) lasting() h.Node {
 		if s.Switched != nil && s.Switched.Offer(t) {
 			return false
 		}
-		return s.Lasting.Offer(t) && s.Status(t).State == settings.SavingQuiet
+		return offered(t) && s.Lasting.Offer(t) && s.Status(t).State == settings.SavingQuiet
 	}
 	return h.If(due, func(ctx context.Context) h.Node {
 		return above(design.Notice(ctx, widgets.AlertOpts{
@@ -336,26 +372,31 @@ func (s *saving) reload(trouble settings.Trouble) []widgets.Action {
 }
 
 func (s *saving) changes(ctx context.Context, t *rx.Track, key string) string {
-	n := s.Status(t).Unsaved
-	return i18n.Plural(ctx, key, float64(n), i18n.Int("count", n))
+	return design.Plural(ctx, key, s.Status(t).Unsaved)
 }
 
 func (s *saving) unopened(ctx context.Context, trouble settings.Trouble) h.Node {
 	if trouble == settings.TroubleNewer || trouble == settings.TroubleServer {
 		about := never(trouble)
 		return design.Notice(ctx, widgets.AlertOpts{
-			Common: kit.Common{ID: "saving"}, Tone: widgets.ToneWarning, Live: true, Title: kit.Msg(about), Text: kit.Msg(about + ".text"),
+			Common: kit.Common{ID: "saving"}, Tone: widgets.ToneWarning, Live: true, Title: kit.Msg(about),
+			Text:    kit.Lit(i18n.T(ctx, about+".text") + " " + i18n.T(ctx, "web.saving.rescue.note")),
 			Actions: append(s.reload(trouble), s.action("file", "web.saving.newer.file", kit.Secondary, s.rescue)),
 		})
 	}
+	if trouble == settings.TroubleMissing {
+		return s.missing(ctx)
+	}
 	why, actions := "web.saving.unopened.unread", []widgets.Action{s.action("try", "web.saving.try", kit.Primary, s.try)}
+	hasRescue := false
 	switch trouble {
 	case settings.TroubleDamaged:
-		why = "web.saving.unopened.damaged"
+		why, hasRescue = "web.saving.unopened.damaged", true
 		again := s.action("new", "web.saving.unopened.new", kit.Secondary, s.startOver)
 		again.OnClick = func() { s.asking.Set(true) }
 		actions = append(actions, s.action("file", "web.saving.unopened.file", kit.Secondary, s.rescue), again)
 	case settings.TroubleUnusable, settings.TroubleOwner:
+		hasRescue = true
 		if why = "web.saving.unopened.unusable"; trouble == settings.TroubleOwner {
 			why = "web.saving.unopened.owner"
 		}
@@ -365,10 +406,14 @@ func (s *saving) unopened(ctx context.Context, trouble settings.Trouble) h.Node 
 	case settings.TroublePending:
 		why = "web.saving.unopened.pending"
 	}
+	text := i18n.T(ctx, why) + " " + i18n.T(ctx, "web.saving.unopened.kept")
+	if hasRescue {
+		text += " " + i18n.T(ctx, "web.saving.rescue.note")
+	}
 	return h.Fragment(
 		design.Notice(ctx, widgets.AlertOpts{
 			Common: kit.Common{ID: "saving"}, Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.saving.unopened"),
-			Text:    kit.Lit(i18n.T(ctx, why) + " " + i18n.T(ctx, "web.saving.unopened.kept")),
+			Text:    kit.Lit(text),
 			Actions: actions,
 		}),
 		widgets.Dialog(ctx, widgets.DialogOpts{Alert: true, SurfaceOpts: widgets.SurfaceOpts{
@@ -379,6 +424,28 @@ func (s *saving) unopened(ctx context.Context, trouble settings.Trouble) h.Node 
 			}),
 		}}),
 	)
+}
+
+// missing asks what to do with a household in which saved changes cannot be read any more.
+func (s *saving) missing(ctx context.Context) h.Node {
+	return design.Notice(ctx, widgets.AlertOpts{
+		Common: kit.Common{ID: "saving"}, Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.saving.missing"),
+		Text: kit.Fn(func(t *rx.Track) string {
+			now, says := s.Status(t), []string{i18n.T(ctx, "web.saving.missing.unknown")}
+			if now.Missing > 0 {
+				says[0] = design.Plural(ctx, "web.saving.missing.text", now.Missing)
+			}
+			if !now.Until.IsZero() {
+				says = append(says, i18n.T(ctx, "web.saving.missing.until", i18n.Str("day", design.DayStored(now.Until.Local()))))
+			}
+			return strings.Join(append(says, i18n.T(ctx, "web.saving.missing.choose"), i18n.T(ctx, "web.saving.unopened.kept"), i18n.T(ctx, "web.saving.rescue.note")), " ")
+		}),
+		Actions: []widgets.Action{
+			s.action("file", "web.saving.newer.file", kit.Primary, s.rescue),
+			s.action("rest", "web.saving.missing.open", kit.Secondary, s.openRest),
+			s.action("try", "web.saving.try", kit.Ghost, s.try),
+		},
+	})
 }
 
 // action is a button that shows that it works, and keeps the others from being pressed meanwhile.
@@ -445,6 +512,12 @@ func (s *saving) openSaved(sure bool) func(context.Context) {
 
 func (s *saving) startOver(ctx context.Context) {
 	if err := s.Saving.StartOver(ctx); err != nil {
+		say(ctx, widgets.ToneDanger, kit.Msg("web.saving.open.failed"))
+	}
+}
+
+func (s *saving) openRest(ctx context.Context) {
+	if err := s.Saving.OpenRest(ctx); err != nil {
 		say(ctx, widgets.ToneDanger, kit.Msg("web.saving.open.failed"))
 	}
 }

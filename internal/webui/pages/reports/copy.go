@@ -3,21 +3,13 @@
 package reports
 
 import (
-	"maps"
-
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // Copy is the wording of the page.
-var Copy = i18n.Catalog{Messages: merged(copyPage, copyAnswers, copyLists, copyDrawers, copyTaxes, copyFiles, copyPaper), Plurals: copyPlurals}
-
-func merged(parts ...map[string]string) map[string]string {
-	all := map[string]string{}
-	for _, part := range parts {
-		maps.Copy(all, part)
-	}
-	return all
-}
+var Copy = i18n.Catalog{Messages: design.JoinTexts(copyPage, copyAnswers, copyLists, copyDrawers, copyTaxes, copyFiles, copyPaper), Plurals: copyPlurals}
 
 var copyPage = map[string]string{
 	"web.reports.title":       "Reports",
@@ -90,11 +82,12 @@ var copyAnswers = map[string]string{
 	"web.reports.answer.noRates":  "Add an exchange rate for {currencies} to see what you spent.",
 	"web.reports.because.missing": "That leaves out amounts in {currencies}, which have no exchange rate.",
 
-	"web.reports.because.noIncome": "Nothing came in.",
-	"web.reports.because.over":     "That is {amount} more than came in.",
-	"web.reports.because.grew":     "{name} grew the most: {amount} more.",
-	"web.reports.because.fell":     "{name} fell the most: {amount} less.",
-	"web.reports.because.largest":  "Most of it went to {name}: {amount}.",
+	"web.reports.because.noIncome":     "Nothing came in.",
+	"web.reports.because.over":         "That is {amount} more than came in.",
+	"web.reports.because.grew":         "{name} grew the most: {amount} more.",
+	"web.reports.because.fell":         "{name} fell the most: {amount} less.",
+	"web.reports.because.largest":      "Most of it went to {name}: {amount}.",
+	"web.reports.because.largest.none": "Most of it has no category: {amount}.",
 
 	"web.reports.when.in":    "in {name}",
 	"web.reports.when.soFar": "in {name} so far",
@@ -104,6 +97,7 @@ var copyAnswers = map[string]string{
 	"web.reports.than.in":    "in {name}",
 	"web.reports.than.byDay": "by this day in {name}",
 	"web.reports.than.year":  "a year before",
+	"web.reports.than.dates": "in the days from {from} to {to}",
 
 	"web.reports.basis":                  "How this is worked out",
 	"web.reports.all":                    "Show all time",
@@ -118,7 +112,6 @@ var copyLists = map[string]string{
 	"web.reports.came":          "Where it came from",
 	"web.reports.inAll":         "{amount} in all",
 	"web.reports.inAll.missing": "{total}. {missing}",
-	"web.reports.sep":           ", ",
 	"web.reports.pair":          "{first}, {second}",
 	"web.reports.by":            "Show by",
 	"web.reports.by.category":   "Category",
@@ -146,6 +139,7 @@ var copyLists = map[string]string{
 
 	"web.reports.line.severalTags": "Several tags",
 	"web.reports.line.noRate":      "In {currency}, no exchange rate",
+	"web.reports.line.noRateIn":    "Came in as {currency}, no exchange rate",
 	"web.reports.line.others":      "Everything else",
 	"web.reports.line.flex":        "Everyday",
 	"web.reports.line.fixed":       "Bills",
@@ -171,13 +165,14 @@ var copyLists = map[string]string{
 }
 
 var copyDrawers = map[string]string{
-	"web.reports.row.more":   "You spent {amount} on this, {change} more than {than}.",
-	"web.reports.row.less":   "You spent {amount} on this, {change} less than {than}.",
-	"web.reports.row.same":   "You spent {amount} on this, about the same as {than}.",
-	"web.reports.row.new":    "You spent {amount} on this {when}, and nothing {than}.",
-	"web.reports.row.only":   "You spent {amount} on this {when}.",
-	"web.reports.row.income": "{amount} came in from this {when}.",
-	"web.reports.nothing":    "Nothing in the time shown.",
+	"web.reports.row.more":    "You spent {amount} on this, {change} more than {than}.",
+	"web.reports.row.less":    "You spent {amount} on this, {change} less than {than}.",
+	"web.reports.row.same":    "You spent {amount} on this, about the same as {than}.",
+	"web.reports.row.new":     "You spent {amount} on this {when}, and nothing {than}.",
+	"web.reports.row.only":    "You spent {amount} on this {when}.",
+	"web.reports.row.income":  "{amount} came in from this {when}.",
+	"web.reports.row.noRates": "Add an exchange rate for {currencies} to see what this comes to.",
+	"web.reports.nothing":     "Nothing in the time shown.",
 
 	"web.reports.transactions":    "Transactions",
 	"web.reports.budget":          "Open budget",
@@ -187,6 +182,7 @@ var copyDrawers = map[string]string{
 	"web.reports.payments":        "Payments",
 	"web.reports.morePayments":    "Show more payments",
 	"web.reports.partOf":          "Part of {whole}",
+	"web.reports.notInTotal":      "Not in the total, because {currency} has no exchange rate",
 	"web.reports.returned":        "{amount} of {whole} came back",
 	"web.reports.parts":           "What it is made of",
 	"web.reports.parts.shops":     "Shops",
@@ -226,6 +222,7 @@ var copyDrawers = map[string]string{
 	"web.reports.basis.left":      "Not counted",
 	"web.reports.basis.how":       "How it is counted",
 	"web.reports.basis.from":      "The figures are from {days}.",
+	"web.reports.basis.percent":   "Percentages are rounded so that each list comes to 100. The same amount can have a point more or less in another list.",
 	"web.reports.basis.returned":  "Money back is taken off its purchase, on the day of the purchase.",
 	"web.reports.basis.against":   "They are compared with {days}.",
 	"web.reports.basis.converted": "Amounts in {currencies} are converted at the rates you saved.",
@@ -234,6 +231,10 @@ var copyDrawers = map[string]string{
 }
 
 var copyPlurals = map[string]i18n.PluralForms{
+	"web.reports.tax.before.unknown": {
+		One:   "What {count} sale of earlier years brought is not known, so the loss can be another one.",
+		Other: "What {count} sales of earlier years brought is not known, so the loss can be another one.",
+	},
 	"web.reports.when.months":     {One: "in the last month", Other: "in the last {count} months"},
 	"web.reports.than.days":       {One: "the day before", Other: "in the {count} days before"},
 	"web.reports.filter.matches":  {One: "Show {count} transaction", Other: "Show {count} transactions"},

@@ -5,7 +5,6 @@ package health
 import (
 	"context"
 	"strconv"
-	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 
@@ -68,7 +67,7 @@ func links(ctx context.Context, p health.Page) []widgets.Action {
 		{ID: "how", Label: kit.Msg("web.health.how"), Href: openAddress(openScore)},
 	}
 	if len(p.Missing) > 0 && p.CanEdit {
-		out = append(out, widgets.Action{ID: "rate", Label: kit.Msg("web.health.rate", i18n.Str("currencies", strings.Join(p.Missing, i18n.T(ctx, "web.health.sep")))), Href: currencyRates})
+		out = append(out, widgets.Action{ID: "rate", Label: kit.Msg("web.health.rate", i18n.Str("currencies", design.Listed(ctx, p.Missing))), Href: currencyRates})
 	}
 	return out
 }

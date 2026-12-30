@@ -174,3 +174,30 @@ func TestReasonString(t *testing.T) {
 		}
 	}
 }
+
+func TestExplain_LargeAmountsDoNotOverflow(t *testing.T) {
+	// 10 transactions at MaxMinor (1e14) = 1e15 minor units: 1e15 * 10000 overflows int64.
+	const big int64 = 1_000_000_000_000_000
+	for _, limit := range []int64{big / 2, big - 1} {
+		got, ok := Explain(Input{
+			LimitMinor:     limit,
+			SpentMinor:     big,
+			TopDriverMinor: big,
+			Count:          10,
+		})
+		if !ok || got.Reason != ReasonOneCharge || got.TopDriverShareBP != bpScale {
+			t.Fatalf("one-charge large (limit=%d) = (%+v, %v), want ReasonOneCharge / 10000bp", limit, got, ok)
+		}
+	}
+	got, ok := Explain(Input{
+		LimitMinor:      big,
+		SpentMinor:      big + big/2,
+		TopDriverMinor:  big / 10,
+		Count:           1,
+		PriorSpentMinor: big,
+		PriorCount:      1,
+	})
+	if !ok || got.Reason != ReasonPricier {
+		t.Fatalf("pricier large = (%+v, %v), want ReasonPricier", got, ok)
+	}
+}

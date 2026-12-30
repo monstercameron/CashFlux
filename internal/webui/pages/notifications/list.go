@@ -127,7 +127,7 @@ func (p *page) alerts(ctx context.Context) h.Node {
 func nobody(ctx context.Context, name string) h.Node {
 	o := widgets.EmptyOpts{Title: kit.Msg("web.notifications.empty.title"), Text: kit.Msg("web.notifications.empty.text"), HeadingLevel: 2}
 	if name != "" {
-		o.Title, o.Text = kit.Lit(i18n.T(ctx, "web.notifications.empty.member", i18n.Str("name", name))), kit.Text{}
+		o.Title, o.Text = kit.Lit(i18n.T(ctx, "web.notifications.empty.member", design.Named("name", name))), kit.Text{}
 		o.Actions = []widgets.Action{{ID: "everyone", Label: kit.Msg("web.notifications.empty.everyone"), Variant: kit.Secondary, Href: "/notifications"}}
 	}
 	return design.EmptyState(ctx, o)
@@ -153,34 +153,34 @@ func (p *page) groups(ctx context.Context, b board) []design.Group {
 
 func (p *page) row(ctx context.Context, b board, e entry) design.Row {
 	first := e.alerts[0]
-	out := design.Row{ID: e.id, Href: openAddress(e.id), Title: say(ctx, first.Title), Detail: say(ctx, first.Body), Menu: p.menu(ctx, e)}
+	out := design.Row{ID: e.id, Href: openAddress(e.id), Title: design.Kept(ctx, first.Title), Detail: design.Kept(ctx, first.Body), Menu: p.menu(ctx, e)}
 	if len(e.alerts) > 1 {
 		out.Title, out.Detail = several(ctx, e), ""
 		show := kit.Msg("web.notifications.do.show")
 		out.Actions = []widgets.Action{{ID: "show", Label: show, Variant: kit.Secondary, Href: out.Href}}
-		out.ActionLabels = []kit.Text{kit.Msg("web.notifications.do.of", i18n.Str("action", show.Resolve(ctx)), i18n.Str("title", out.Title))}
+		out.ActionLabels = []kit.Text{kit.Msg("web.notifications.do.of", i18n.Str("action", show.Resolve(ctx)), design.Named("title", out.Title))}
 		return out
 	}
 	if name := b.memberName(first.MemberID); name != "" && len(b.urgent.Members) > 1 {
-		out.Facts = []design.Fact{{Text: i18n.T(ctx, "web.notifications.fact.for", i18n.Str("name", name))}}
+		out.Facts = []design.Fact{{Text: i18n.T(ctx, "web.notifications.fact.for", design.Named("name", name))}}
 	}
 	if done, ok := p.doneButton(first, nothing); ok {
 		out.Actions = append(out.Actions, done)
-		out.ActionLabels = append(out.ActionLabels, kit.Msg("web.notifications.do.of", i18n.Str("action", done.Label.Resolve(ctx)), i18n.Str("title", out.Title)))
+		out.ActionLabels = append(out.ActionLabels, kit.Msg("web.notifications.do.of", i18n.Str("action", done.Label.Resolve(ctx)), design.Named("title", out.Title)))
 	}
 	if settle, ok := p.button(first); ok {
 		if len(out.Actions) > 0 {
 			settle.Variant = kit.Ghost
 		}
 		out.Actions = append(out.Actions, settle)
-		out.ActionLabels = append(out.ActionLabels, kit.Msg("web.notifications.do.of", i18n.Str("action", settle.Label.Resolve(ctx)), i18n.Str("title", out.Title)))
+		out.ActionLabels = append(out.ActionLabels, kit.Msg("web.notifications.do.of", i18n.Str("action", settle.Label.Resolve(ctx)), design.Named("title", out.Title)))
 	}
 	return out
 }
 
 // several is the title of a row for more than one alert.
 func several(ctx context.Context, e entry) string {
-	return i18n.Plural(ctx, "web.notifications.many."+kindOf(e.alerts[0]), float64(len(e.alerts)), i18n.Int("count", len(e.alerts)))
+	return design.Plural(ctx, "web.notifications.many."+words[e.alerts[0].Kind], len(e.alerts))
 }
 
 func levelText(severity notifications.Severity) string {

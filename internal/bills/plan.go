@@ -12,6 +12,10 @@ import (
 // PlanKey is where a Plan is stored.
 const PlanKey = "cashflux:bills:smartconfig"
 
+// CardDeclinedKey is where the bills are remembered whose offered card a person declined: a JSON
+// list of their ids. Two devices that decline different offers both keep theirs.
+const CardDeclinedKey = "cashflux:bills:card-declined"
+
 // Plan is how the household wants bills spread over its paydays.
 type Plan struct {
 	Enabled      bool   `json:"enabled"`

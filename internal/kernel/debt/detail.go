@@ -22,9 +22,13 @@ func (b *books) detail(accountID string, view View) (Detail, error) {
 	}
 	account := b.InUse[at]
 	out.CanPlan = b.canEdit && isDebt(account) && !account.ExcludeFromNetWorth
-	out.IsLoan, out.IsCard, out.HasBill = account.IsInstallment(), account.Type == domain.TypeCreditCard, b.HasBill(account)
+	out.CanPay = b.canPay()
+	if !isDebt(account) {
+		out.CanPay = b.canMove()
+	}
+	out.IsLoan, out.IsCard, out.HasBill = account.IsInstallment(), account.Type == domain.TypeCreditCard, b.hasBill(account)
 	out.Interest, out.NextInterest, out.Favor = money.Zero(account.Currency), money.Zero(account.Currency), money.Zero(account.Currency)
-	if account.MinPayment.IsPositive() {
+	if account.MinPayment.IsPositive() && account.MinPayment.Currency == account.Currency {
 		net, err := money.Sub(account.MinPayment.Amount, kernelread.Includes(account))
 		if err != nil {
 			return Detail{}, err
@@ -64,7 +68,11 @@ func (b *books) detail(accountID string, view View) (Detail, error) {
 	}
 	rows := now.rows[accountID]
 	if _, month := b.next(debt, now); month > 0 {
-		out.NextInterest.Amount = min(rows[month-1].Interest, rows[month-1].Paid)
+		interest := rows[month-1].Interest
+		if month == 1 {
+			interest = opened(debt, rows[0])[0].Interest
+		}
+		out.NextInterest.Amount = max(0, min(interest, out.Next.Amount.Amount))
 	}
 	if !now.ends {
 		out.State = Endless
@@ -76,7 +84,7 @@ func (b *books) detail(accountID string, view View) (Detail, error) {
 			return Detail{}, err
 		}
 	}
-	out.Years, err = years(rows, clockOf(debt), account.Currency)
+	out.Years, err = years(rows, debt, clockOf(debt), account.Currency)
 	return out, err
 }
 
@@ -91,15 +99,25 @@ func (b *books) settled(account domain.Account, out Detail) (Detail, error) {
 	out.Row, out.State = row, PaidOff
 	if stated > 0 {
 		out.State, out.Favor.Amount = InFavor, stated
+	} else if repay.StartsLater(account, b.Today) && !b.hasRows(account.ID) {
+		out.State = NotStarted
 	}
 	return out, nil
 }
 
 // years groups payments by calendar year.
-func years(rows []payoff.DebtMonth, when clock, code string) ([]Year, error) {
+func years(rows []payoff.DebtMonth, debt kernelread.PlannedDebt, when clock, code string) ([]Year, error) {
 	var out []Year
+	var parts []repay.DuePart // the due dates that are open now have each their own
 	for i, row := range rows {
-		day := when.at(i + 1)
+		if i == 0 && len(debt.Terms.Lines) > 1 {
+			parts = opened(debt, row)
+			continue
+		}
+		parts = append(parts, repay.DuePart{Day: when.at(i + 1), Paid: row.Paid, Interest: row.Interest, Left: row.Left})
+	}
+	for _, row := range parts {
+		day := row.Day
 		if len(out) == 0 || out[len(out)-1].Year != day.Year() {
 			out = append(out, Year{Year: day.Year(), Paid: money.Zero(code), Interest: money.Zero(code)})
 		}

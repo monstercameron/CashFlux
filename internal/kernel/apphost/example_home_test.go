@@ -174,7 +174,7 @@ func writeHome(out *bytes.Buffer, page dashboard.Page) {
 	for _, part := range tiles.Breakdown.Slices {
 		line("  %q %v %d%%", part.Name, part.Amount, part.Percent)
 	}
-	line("budgets: %d, %d over, %d behind, %d near, %d fine", tiles.Budgets.Total, tiles.Budgets.Over, tiles.Budgets.Behind, tiles.Budgets.Near, tiles.Budgets.Fine)
+	line("budgets: %d, %d over, %d behind, %d look, %d near, %d fine", tiles.Budgets.Total, tiles.Budgets.Over, tiles.Budgets.Behind, tiles.Budgets.Look, tiles.Budgets.Near, tiles.Budgets.Fine)
 	for _, budget := range tiles.Budgets.Rows {
 		line("  %s: %s, %v of %v, %d%%", budget.Name, budget.State, budget.Spent, budget.Limit, budget.Percent)
 	}
@@ -182,7 +182,7 @@ func writeHome(out *bytes.Buffer, page dashboard.Page) {
 	for _, bill := range tiles.Bills.Rows {
 		line("  %s %s %v", day(bill.Due), bill.Name, bill.Amount)
 	}
-	line("goals: %d, %d on track", tiles.Goals.Total, tiles.Goals.OnTrack)
+	line("goals: %d, %d of %d on track, %d paused", tiles.Goals.Total, tiles.Goals.OnTrack, tiles.Goals.Counted, tiles.Goals.Paused)
 	for _, goal := range tiles.Goals.Rows {
 		line("  %s: %v of %v, %d%%, %s, on track %t", goal.Name, goal.Saved, goal.Target, goal.Percent, day(goal.Month), goal.OnTrack)
 	}

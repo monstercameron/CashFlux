@@ -30,14 +30,13 @@ func (p *todo) form(ctx context.Context, open record) h.Node {
 	before, save := p.editing(ctx, open.Details)
 	var removed tasks.Outcome
 	return design.Editor(ctx, design.EditorOpts[tasks.Fields]{
-		Initial: before, Fields: p.fields(ctx, before), Close: p.close, Save: save,
-		SaveLabel: kit.Msg("web.todo.form.save"), Saved: kit.Msg("web.todo.did.saved"),
+		Initial: before, Fields: p.fields(ctx, before, open.members), Close: p.close, Save: save,
 		Reload: func(ctx context.Context) (tasks.Fields, func(context.Context, tasks.Fields) (kernel.Receipt, error), error) {
 			newest, err := p.area.Open(ctx, id)
 			fields, save := p.editing(ctx, newest)
 			return fields, save, err
 		},
-		RemoveLabel: kit.Msg("web.todo.do.delete"), Removed: kit.Fn(func(*rx.Track) string { return plural(ctx, "web.todo.did.deleted", removed.Tasks) }),
+		RemoveLabel: kit.Msg("web.todo.do.delete"), Removed: kit.Fn(func(*rx.Track) string { return design.Plural(ctx, "web.todo.did.deleted", removed.Tasks) }),
 		Remove: func(ctx context.Context) (receipt kernel.Receipt, err error) {
 			removed, err = p.area.Remove(ctx, id)
 			return removed.Receipt, err
@@ -75,9 +74,9 @@ func (p *todo) adding(ctx context.Context, open record) h.Node {
 		draft.Title, draft.Notes = p.rc.PeekQuery(titleKey), p.rc.PeekQuery(noteKey)
 	}
 	if open.reading.Fields.Title != "" {
-		draft.Fields = understood(draft.Fields, open.reading)
+		draft.Fields, o.Brought = understood(draft.Fields, open.reading), true
 	}
-	o.Initial, o.Fields = draft.Fields, p.fields(ctx, draft.Fields)
+	o.Initial, o.Fields = draft.Fields, p.fields(ctx, draft.Fields, open.members)
 	return design.Editor(ctx, o)
 }
 
@@ -102,7 +101,7 @@ func (p *todo) start(parentID string) tasks.Fields {
 	return out
 }
 
-func (p *todo) fields(ctx context.Context, before tasks.Fields) func(*validate.TypedForm[tasks.Fields]) []widgets.FormField[tasks.Fields] {
+func (p *todo) fields(ctx context.Context, before tasks.Fields, members []tasks.Target) func(*validate.TypedForm[tasks.Fields]) []widgets.FormField[tasks.Fields] {
 	noDay := func(_ *rx.Track, value func(string) string) bool { return value("due") == "" }
 	return func(m *validate.TypedForm[tasks.Fields]) []widgets.FormField[tasks.Fields] {
 		out := []widgets.FormField[tasks.Fields]{
@@ -112,7 +111,7 @@ func (p *todo) fields(ctx context.Context, before tasks.Fields) func(*validate.T
 				func(f tasks.Fields) time.Time { return f.Due }, func(f *tasks.Fields, v time.Time) { f.Due = v }),
 			design.ChoiceInput(m, widgets.Field{Name: "repeat", Label: kit.Msg("web.todo.form.repeat"), Hidden: noDay},
 				func(f tasks.Fields) string { return string(f.Repeat) }, func(f *tasks.Fields, v string) { f.Repeat = tasks.Repeat(v) }, repeats(before.Repeat)),
-			alwaysChoiceInput(m, widgets.Field{Name: "remindDays", Label: kit.Msg("web.todo.form.remind"), Hidden: noDay},
+			design.ChosenInput(m, widgets.Field{Name: "remindDays", Label: kit.Msg("web.todo.form.remind"), Hidden: noDay},
 				func(f tasks.Fields) string { return strconv.Itoa(f.RemindDays) },
 				func(f *tasks.Fields, v string) {
 					if v == "" {
@@ -122,7 +121,7 @@ func (p *todo) fields(ctx context.Context, before tasks.Fields) func(*validate.T
 					}
 				}, reminders(ctx, before.RemindDays)),
 		}
-		if people := p.people(before.MemberID); len(people) > 2 {
+		if people := assignees(members, before.MemberID); len(people) > 2 {
 			out = append(out, design.ChoiceInput(m, widgets.Field{Name: "memberId", Label: kit.Msg("web.todo.form.for")},
 				func(f tasks.Fields) string { return f.MemberID }, func(f *tasks.Fields, v string) { f.MemberID = v }, people))
 		}
@@ -153,21 +152,11 @@ func (p *todo) about(m *validate.TypedForm[tasks.Fields], before tasks.Fields) [
 		return slices.Contains([]string{"", string(tasks.Unlinked), string(tasks.ToReview)}, value("linkKind"))
 	}
 	return []widgets.FormField[tasks.Fields]{
-		alwaysChoiceInput(m, widgets.Field{Name: "linkKind", Label: kit.Msg("web.todo.about")},
+		design.ChosenInput(m, widgets.Field{Name: "linkKind", Label: kit.Msg("web.todo.about")},
 			func(f tasks.Fields) string { return string(f.LinkKind) }, choose, options),
 		design.PickInput(m, widgets.Field{Name: "linkId", Label: kit.Msg("web.todo.form.which"), Hidden: noRecord},
 			func(f tasks.Fields) string { return f.LinkID }, func(f *tasks.Fields, v string) { f.LinkID = v }, p.targets),
 	}
-}
-
-// alwaysChoiceInput renders radios for up to four options and a dropdown with no empty placeholder
-// for five or more.
-func alwaysChoiceInput(m *validate.TypedForm[tasks.Fields], field widgets.Field, get func(tasks.Fields) string, set func(*tasks.Fields, string), opts []kit.Option) widgets.FormField[tasks.Fields] {
-	if len(opts) <= 4 {
-		return design.ChoiceInput(m, field, get, set, opts)
-	}
-	field.Kind, field.Options = widgets.FieldSelect, opts
-	return design.TextInput(m, field, get, set)
 }
 
 func (p *todo) targets(ctx context.Context, f tasks.Fields) ([]kit.Option, error) {
@@ -179,8 +168,8 @@ func (p *todo) targets(ctx context.Context, f tasks.Fields) ([]kit.Option, error
 	for i, target := range found {
 		label := kit.Lit(target.Name)
 		if !target.Date.IsZero() {
-			label = kit.Msg("web.todo.form.payment", i18n.Str("name", target.Name),
-				i18n.Str("day", design.Day(ctx, target.Date, p.data.Peek().Today)), i18n.Str("amount", design.AmountText(target.Amount)))
+			label = kit.Msg("web.todo.form.payment", design.Named("name", target.Name),
+				i18n.Str("day", design.Day(ctx, target.Date, design.Today(ctx))), i18n.Str("amount", design.AmountText(target.Amount)))
 		}
 		out[i] = kit.Option{Value: target.ID, Label: label}
 	}
@@ -217,7 +206,7 @@ func reminder(ctx context.Context, before int) string {
 	if before == 0 {
 		return i18n.T(ctx, "web.todo.remind.day")
 	}
-	return plural(ctx, "web.todo.remind.before", before)
+	return design.Plural(ctx, "web.todo.remind.before", before)
 }
 
 func levelOptions() []kit.Option {
@@ -228,10 +217,10 @@ func levelOptions() []kit.Option {
 	return out
 }
 
-// people are nobody, the members, and whoever has left and still has this to-do.
-func (p *todo) people(now string) []kit.Option {
+// assignees are nobody, the members, and whoever has left and still has this to-do.
+func assignees(members []tasks.Target, now string) []kit.Option {
 	out := []kit.Option{{Label: kit.Msg("web.todo.form.nobody")}}
-	for _, member := range p.data.Peek().Members {
+	for _, member := range members {
 		out = append(out, kit.Option{Value: member.ID, Label: kit.Lit(member.Name)})
 	}
 	if !slices.ContainsFunc(out, func(o kit.Option) bool { return o.Value == now }) {

@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dedupe"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 )
 
 // plan is what merging the ticked entries of a group does. The page shows it and Merge writes it, so
@@ -47,7 +48,11 @@ func (b *books) plan(ticked []dedupe.Entry, right map[Field]string) (*plan, erro
 	if p.names, err = readNames(b.r); err != nil {
 		return nil, err
 	}
-	if p.links, err = kernel.List(b.r, kernel.TxnLinks); err != nil {
+	links, err := kernel.List(b.r, kernel.TxnLinks)
+	if err != nil {
+		return nil, err
+	}
+	if p.links, _, err = kernelread.WorkedOutRefunds(b.r, links); err != nil {
 		return nil, err
 	}
 	if p.debts, err = kernel.List(b.r, kernel.DebtPayments); err != nil {
@@ -171,6 +176,9 @@ func (p *plan) merge() {
 				}
 			}
 		}
+		if side.row.IsTransfer() {
+			side.row.ClearTransferExtras()
+		}
 		if row.ID == about.ID {
 			p.merged = side
 		}
@@ -273,6 +281,9 @@ func gather(to *domain.Transaction, from domain.Transaction) {
 	}
 	if to.DebtMark == nil {
 		to.DebtMark = from.DebtMark
+	}
+	if !to.IsTransfer() && !to.IsBalanceCheckpoint() && to.Amount.IsPositive() {
+		to.MoneyBack = to.MoneyBack || from.MoneyBack
 	}
 }
 

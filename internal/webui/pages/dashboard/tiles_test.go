@@ -64,6 +64,7 @@ func TestTiles(t *testing.T) {
 	}
 	leads(t, s, "Went out", "/transactions?flow=out&from=2026-03-01&to=2026-03-18")
 	leads(t, s, "Trader Joe’s", "/transactions?open=shop")
+	leads(t, s, "Reports", "/reports?month=2026-03")
 }
 
 func TestTilesToAdd(t *testing.T) {
@@ -155,6 +156,22 @@ func TestGoalsTileExcludesUnratedFromDenominator(t *testing.T) {
 	s := h.open(t, "/")
 	s.WaitFor("counted denominator", has(s, "1 of 1 goal is on track."))
 	s.WaitFor("excluded note", has(s, "Not counted: Trip to Kyoto, which needs an exchange rate for JPY."))
+}
+
+func TestGoalsTileLeavesPausedGoalsOut(t *testing.T) {
+	h := household(t)
+	if _, err := h.api.SetHidden(t.Context(), []string{dashboard.TileGoals}, false); err != nil {
+		t.Fatal(err)
+	}
+	paused := trip(70000)
+	paused.PausedUntil = on(12, 1)
+	kerneltest.Seed(t, h.Fixture, kernel.Goals, paused)
+	s := h.open(t, "/")
+	s.WaitFor("a paused goal is not on track", has(s, "1 goal is paused."))
+	s.WaitFor("its row says so", has(s, "Paused"))
+	if has(s, "of 1 goal is on track.")() {
+		t.Error("a paused goal is counted as on track")
+	}
 }
 
 func TestBudgetsTilePartialOnTrackAndMissingTxnCurrency(t *testing.T) {

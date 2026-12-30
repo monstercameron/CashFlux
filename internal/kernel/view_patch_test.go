@@ -27,7 +27,9 @@ type patchStorage struct {
 }
 
 func (s *patchStorage) List(ctx context.Context, at kernel.Version, table string) ([]kernel.Record, error) {
-	s.lists.Add(1)
+	if table == kernel.Transactions.Table() { // a command reads the history once as well
+		s.lists.Add(1)
+	}
 	return s.Store.List(ctx, at, table)
 }
 

@@ -5,6 +5,7 @@ package debt
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -22,12 +23,8 @@ const colours = 8
 // bands lays the debt that is gone last at the bottom, so that the others melt away from above.
 // Each keeps its colour whatever is tried. A dotted line shows how it goes without the extra.
 func (p *plan) bands(ctx context.Context, now rx.Getter[debt.Plan], shown rx.Getter[debt.Stop]) design.Picture {
-	inks := map[string]design.Ink{}
-	for i, planned := range p.frame.Peek().Planned {
-		inks[planned.AccountID] = design.Ink(i%colours + 1)
-	}
 	return design.BandsPicture(design.BandsOpts{
-		Today: p.data.Peek().Today, LineName: kit.Msg("web.debt.road.all"), Line: func(t *rx.Track) []design.DayAmount { return whole(shown(t).Road) },
+		Today: func(t *rx.Track) time.Time { page, _ := p.data.Get(t); return page.Today }, LineName: kit.Msg("web.debt.road.all"), Line: func(t *rx.Track) []design.DayAmount { return whole(shown(t).Road) },
 		OtherName: kit.Msg("web.debt.road.without"),
 		Other: func(t *rx.Track) []design.DayAmount {
 			if stops := now(t).Stops; len(stops) > 0 && !shown(t).Extra.IsZero() {
@@ -36,6 +33,11 @@ func (p *plan) bands(ctx context.Context, now rx.Getter[debt.Plan], shown rx.Get
 			return nil
 		},
 		Bands: func(t *rx.Track) []design.TimeBand {
+			frame, _ := p.frame.Get(t)
+			inks := map[string]design.Ink{}
+			for i, planned := range frame.Planned {
+				inks[planned.AccountID] = design.Ink(i%colours + 1)
+			}
 			debts := shown(t).Road.Debts
 			out := make([]design.TimeBand, len(debts))
 			for i, d := range debts {
@@ -70,9 +72,9 @@ func ends(ctx context.Context, stop debt.Stop) []design.LineMark {
 		if d.Done.IsZero() || at < 0 {
 			continue
 		}
-		mark := design.LineMark{Day: stop.Road.Days[at], Text: i18n.T(ctx, "web.debt.road.gone", i18n.Str("debt", d.Name)), Tone: design.Good}
+		mark := design.LineMark{Day: stop.Road.Days[at], Text: i18n.T(ctx, "web.debt.road.gone", design.Named("debt", d.Name)), Tone: design.Good}
 		if gone[at]++; gone[at] > 1 {
-			mark.Text, out = i18n.Plural(ctx, "web.debt.road.several", float64(gone[at]), i18n.Int("count", gone[at])), out[:len(out)-1]
+			mark.Text, out = design.Plural(ctx, "web.debt.road.several", gone[at]), out[:len(out)-1]
 		}
 		if i == len(stop.Road.Debts)-1 {
 			mark.Text = i18n.T(ctx, "web.debt.row.done", i18n.Str("month", design.Month(stop.Done)))

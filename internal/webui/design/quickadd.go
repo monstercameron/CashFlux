@@ -37,6 +37,8 @@ type QuickAddOpts struct {
 	Details func(line string)
 	// Empty, when set, is shown when submitting an empty line.
 	Empty kit.Text
+	// Beside is for a field in a drawer that has a main button already.
+	Beside bool
 }
 
 var quickAddStyle = ds.Lazy{Build: func() css.Sheet {
@@ -67,6 +69,10 @@ func QuickAdd(ctx context.Context, o QuickAddOpts) h.Node {
 		QuickAddOpts: o, ctx: ctx, runtime: Use(ctx), command: NewCommand(ctx), id: kernel.NewID(),
 		line: rx.New(""), busy: rx.New(false), wrong: rx.New(""), field: &h.ElRef{},
 	}
+	look := kit.Primary
+	if o.Beside {
+		look = kit.Secondary
+	}
 	return h.Form(quickAddStyle.Sheet(), h.Attr("novalidate", ""),
 		h.OnSubmit(func(h.Event) { q.add(false) }, h.Prevent()),
 		SingleKeyShortcut(ctx, "n", func(h.Event) { q.field.Focus() }, h.SkipEditable()),
@@ -76,7 +82,7 @@ func QuickAdd(ctx context.Context, o QuickAddOpts) h.Node {
 				Value: q.line, Autocomplete: "off", OnInput: func(string) { q.wrong.Set("") },
 				Invalid: func(t *rx.Track) bool { return q.wrong.Get(t) != "" }, Error: kit.Fn(q.wrong.Get),
 			}),
-			Button(ctx, kit.ButtonOpts{Label: kit.Msg("web.add"), Type: kit.TypeSubmit, Busy: q.busy.Get}),
+			Button(ctx, kit.ButtonOpts{Label: kit.Msg("web.add"), Type: kit.TypeSubmit, Busy: q.busy.Get, Variant: look}),
 		),
 		h.If(func(t *rx.Track) bool { return q.text(t) != "" && (o.Reads != nil || o.Details != nil) }, q.reading),
 	)
@@ -92,6 +98,7 @@ func (q *quickAdd) reading(ctx context.Context) h.Node {
 		rest := rx.Debounce(ctx, restBeforeReading, func() { rested.Set(q.text(rx.Untracked())) })
 		rx.WatchSync(ctx, func(t *rx.Track) { q.text(t); rest() })
 		read := rx.NewResourceSource(ctx, rested.Get, q.Reads, rx.WithKeepPrevious[string]())
+		Loading(ctx, read.IsLoading)
 		rx.WatchSync(ctx, func(t *rx.Track) {
 			// A line that cannot be read is still a line that can be added.
 			if text, ok := read.Data(t); ok {

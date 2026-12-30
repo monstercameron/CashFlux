@@ -5,8 +5,6 @@ package transactions
 import (
 	"cmp"
 	"context"
-	"errors"
-	"fmt"
 	"net/url"
 	"time"
 
@@ -24,72 +22,15 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// following shows the open transaction and keeps up with its changes, until somebody deletes it.
-// While the drawer closes it still shows the transaction.
+// following shows the open transaction and keeps up with its changes. While the drawer closes it still
+// shows the transaction.
 func (p *ledger) following(ctx context.Context, first record) h.Node {
-	now, gone := rx.NewEqual(first, func(_, _ record) bool { return false }), rx.New(false)
-	rx.WatchSync(ctx, func(t *rx.Track) {
-		loaded, _ := p.opened.Get(t)
-		switch {
-		case loaded.panel != first.panel:
-		case loaded.err == nil:
-			now.Set(loaded)
-			gone.Set(false)
-		default:
-			gone.Set(errors.Is(loaded.err, kernel.ErrNotFound))
-		}
-	})
-	shown := func(t *rx.Track) transactions.Details { return now.Get(t).Details }
-	return h.IfElse(gone.Get, func(ctx context.Context) h.Node { return design.Gone(ctx, p.close) }, func(ctx context.Context) h.Node {
-		// What can be done depends on what it is: a transfer has other buttons than a payment.
-		return h.Key(func(t *rx.Track) string {
-			return detailsKey(shown(t))
-		}, func(ctx context.Context, _ string) h.Node { return p.reading(ctx, shown) })
-	})
-}
-
-func moneyKey(m *money.Money) (bool, money.Money) {
-	if m == nil {
-		return false, money.Money{}
-	}
-	return true, *m
-}
-
-// detailsKey formats a transaction's read-drawer state using value semantics so
-// freshly allocated pointer fields on an unchanged re-read keep the same key.
-func detailsKey(d transactions.Details) string {
-	row := d.Row
-	hasOf, of := moneyKey(row.Of)
-	hasBack, back := moneyKey(row.Back)
-	hasLoose, loose := moneyKey(row.Loose)
-	hasExcess, excess := moneyKey(row.Excess)
-	hasBal, bal := moneyKey(row.Balance)
-	hasSug := row.Suggested != nil
-	var sug transactions.Suggestion
-	if hasSug {
-		sug = *row.Suggested
-	}
-	row.Of, row.Back, row.Loose, row.Excess, row.Balance, row.Suggested = nil, nil, nil, nil, nil, nil
-
-	belongs := make([]struct {
-		transactions.Belongs
-		hasAmount bool
-		amount    money.Money
-	}, len(d.Belongs))
-	for i, b := range d.Belongs {
-		hasAmt, amt := moneyKey(b.Amount)
-		b.Amount = nil
-		belongs[i].Belongs, belongs[i].hasAmount, belongs[i].amount = b, hasAmt, amt
-	}
-
-	hasUsual := d.Usual != nil
-	var usual transactions.Usual
-	if hasUsual {
-		usual = *d.Usual
-	}
-
-	return fmt.Sprint(row, hasOf, of, hasBack, back, hasLoose, loose, hasExcess, excess, hasBal, bal, hasSug, sug,
-		d.Note, d.Tags, belongs, d.Receipts, d.Lines, d.Unpaired, d.CanTransfer, hasUsual, usual, d.Similar != nil && d.Similar.ByShop)
+	now := p.opened.Follow(ctx, func(r record) bool { return r.panel == first.panel && r.err == nil })
+	shown := func(t *rx.Track) transactions.Details { return now(t).Details }
+	// What can be done depends on what it is: a transfer has other buttons than a payment.
+	return design.Rewritten(ctx, func(t *rx.Track) string {
+		return detailsKey(shown(t))
+	}, func(ctx context.Context) h.Node { return p.reading(ctx, shown) })
 }
 
 func (p *ledger) reading(ctx context.Context, now rx.Getter[transactions.Details]) h.Node {
@@ -129,38 +70,35 @@ func (p *ledger) reading(ctx context.Context, now rx.Getter[transactions.Details
 	return design.Record(ctx, o)
 }
 
-// onDay writes a day for the middle of a sentence: "yesterday", "on Friday", "on Dec 5".
-func onDay(ctx context.Context, day, today time.Time) string {
-	text := design.Day(ctx, day, today)
-	if day.Sub(today).Abs() <= 24*time.Hour {
-		return text
-	}
-	return i18n.T(ctx, "web.transactions.on", i18n.Str("day", text))
-}
-
 // standing says what happened, in one sentence, and what came back of it.
 func (p *ledger) standing(ctx context.Context, d transactions.Details) []design.Sentence {
 	amount := design.Figure("amount", design.AmountText(d.Amount.Abs()), design.Plain)
-	day := design.Word("day", onDay(ctx, d.Day, d.Today))
+	day := design.Word("day", design.OnDay(ctx, d.Day, d.Today))
 	payee, account := design.Word("payee", titleOf(ctx, d.Row)), design.Word("account", d.Account)
+	when := ""
+	if d.Day.After(d.Today) {
+		when = ".ahead" // it has not happened yet
+	}
 	var out []design.Sentence
 	switch {
 	case d.Flow == transactions.Moved && arrived(d):
-		out = append(out, design.Say("web.transactions.is.moved", amount, design.Word("account", d.Other), design.Word("other", d.Account), day))
+		out = append(out, design.Say("web.transactions.is.moved"+when, amount, design.Word("account", d.Other), design.Word("other", d.Account), day))
 	case d.Flow == transactions.Moved && d.Other != "":
-		out = append(out, design.Say("web.transactions.is.moved", amount, account, design.Word("other", d.Other), day))
+		out = append(out, design.Say("web.transactions.is.moved"+when, amount, account, design.Word("other", d.Other), day))
 	case d.Flow == transactions.Moved:
 		out = append(out, design.Say("web.transactions.is.unmatched", amount, account, day))
 	case d.Flow == transactions.Correction:
 		out = append(out, design.Say("web.transactions.is.correction", amount, account, day))
 	case d.Flow == transactions.In:
 		amount.Tone = design.Good
-		out = append(out, design.Say("web.transactions.is.in", amount, payee, day))
+		out = append(out, design.Say("web.transactions.is.in"+when, amount, payee, day))
 	default:
-		out = append(out, design.Say("web.transactions.is.out", amount, payee, day))
+		out = append(out, design.Say("web.transactions.is.out"+when, amount, payee, day))
 	}
 	if d.Back != nil {
 		out = append(out, design.Say("web.transactions.is.back."+string(d.Flow), design.Figure("back", design.AmountText(*d.Back), design.Good)))
+	} else if d.MoneyBack {
+		out = append(out, design.Say("web.transactions.is.moneyBack"))
 	}
 	if d.LeftOut {
 		out = append(out, design.Say("web.transactions.is.left"))
@@ -197,101 +135,117 @@ func (p *ledger) troubles(d transactions.Details) []design.Attention {
 	return out
 }
 
-// rarely are the things people seldom do with a transaction. When Split does not fit beside Edit
-// and Change category, it stands first in this menu.
+// rarely are the things people seldom do with a transaction, divided into four groups: filing,
+// shape, reuse, and record. Empty groups draw no separator.
 func (p *ledger) rarely(ctx context.Context, d transactions.Details, includeSplit bool) []widgets.MenuEntry {
 	entry := func(id string, do func()) widgets.MenuEntry {
 		return widgets.MenuEntry{ID: id, Label: kit.Msg("web.transactions.do." + id), OnSelect: do}
 	}
 	leave := func(id, href string) widgets.MenuEntry { return entry(id, func() { p.rc.Navigate(href) }) }
 	at := url.QueryEscape(d.ID)
-	var out []widgets.MenuEntry
-	if includeSplit {
-		out = append(out, entry("split", func() { p.open(panel{splitVerb, d.ID}) }))
-	}
+	var filing, shape, reuse []widgets.MenuEntry
 	if d.CanAccept {
-		out = append(out, entry("right", func() { p.accept(ctx, d.Ref) }))
+		filing = append(filing, entry("right", func() { p.accept(ctx, d.Ref) }))
 	}
 	if d.CanUnfile {
-		out = append(out, entry("unfile", func() {
-			p.queue(i18n.T(ctx, "web.transactions.did.unfile"), func(ctx context.Context) (kernel.Receipt, error) {
+		filing = append(filing, entry("unfile", func() {
+			p.queueRefs("unfile", i18n.T(ctx, "web.transactions.did.unfile"), []transactions.Ref{d.Ref}, func(ctx context.Context) (kernel.Receipt, error) {
 				return p.area.Unfile(ctx, []transactions.Ref{d.Ref})
 			})
 		}))
 	}
+	if d.CanCategorize {
+		filing = append(filing, leave("rule", "/rules?open=new&transaction="+at))
+	}
+	if includeSplit {
+		shape = append(shape, entry("split", func() { p.open(panel{splitVerb, d.ID}) }))
+	}
+	if shared := sharedCostID(d); shared != "" {
+		shape = append(shape, leave("viewShared", "/household?open="+url.QueryEscape(shared)))
+	} else if d.Row.Amount.IsNegative() && d.Flow != transactions.Correction {
+		shape = append(shape, entry("splitHousehold", func() { p.rc.Navigate(splitHouseholdHref(ctx, d)) }))
+	}
 	switch {
 	case d.CanTransfer:
-		out = append(out, entry("transfer", func() { p.open(panel{transferVerb, d.ID}) }))
+		shape = append(shape, entry("transfer", func() { p.open(panel{transferVerb, d.ID}) }))
 	case d.CanEndTransfer:
-		out = append(out, entry("payment", func() {
+		shape = append(shape, entry("payment", func() {
 			p.run(ctx, "web.transactions.did.payment", func(ctx context.Context) (kernel.Receipt, error) { return p.area.EndTransfer(ctx, d.Ref) })
 		}))
 	}
-	out = append(out, entry("link", func() { p.open(panel{linkVerb, d.ID}) }),
-		widgets.MenuEntry{ID: "leave", Label: kit.Msg("web.transactions.do.leave"), Checked: rx.Const(d.LeftOut), OnSelect: func() { p.leaveOut(ctx, d.Ref, !d.LeftOut) }})
-	if d.CanCategorize {
-		out = append(out, leave("rule", "/rules?open=new&transaction="+at))
+	shape = append(shape, entry("link", func() { p.open(panel{linkVerb, d.ID}) }))
+	if d.Flow == transactions.In && d.Back == nil {
+		shape = append(shape, widgets.MenuEntry{
+			ID: "money-back", Label: kit.Msg("web.transactions.do.moneyBack"), Checked: rx.Const(d.MoneyBack),
+			OnSelect: func() { p.setMoneyBack(ctx, d.Ref, !d.MoneyBack) },
+		})
+	}
+	if d.Flow != transactions.Correction {
+		shape = append(shape, widgets.MenuEntry{ID: "leave", Label: kit.Msg("web.transactions.do.leave"), Checked: rx.Const(d.LeftOut), OnSelect: func() { p.leaveOut(ctx, d.Ref, !d.LeftOut) }})
+		if payment(d.Row) && !hasBillLink(d) {
+			reuse = append(reuse, entry("makeBill", func() { p.rc.Navigate(makeBillHref(ctx, d)) }))
+		}
+		if d.CanMakeTemplate {
+			reuse = append(reuse, entry("template", func() {
+				id := kernel.NewID()
+				p.run(ctx, "web.transactions.did.template", func(ctx context.Context) (kernel.Receipt, error) { return p.area.SaveTemplate(ctx, id, d.ID) })
+			}))
+		}
 	}
 	if d.BankText != "" {
-		out = append(out, leave("rename", "/rules?view=names&open=new&text="+url.QueryEscape(d.BankText)))
+		reuse = append(reuse, entry("rename", func() { p.rc.Navigate("/rules?view=names&open=new&text=" + url.QueryEscape(d.BankText)) }))
 	}
-	out = append(out, leave("todo", "/todo?open=new&transaction="+at))
-	if d.Row.Amount.IsNegative() {
-		out = append(out, leave("splitHousehold", splitHouseholdHref(ctx, d)))
+	reuse = append(reuse, leave("todo", "/todo?open=new&transaction="+at))
+	record := []widgets.MenuEntry{leave("history", "/activity?transaction="+at), entry("delete", func() { p.removeOpen(ctx, d.Ref) })}
+	var out []widgets.MenuEntry
+	for _, group := range [][]widgets.MenuEntry{filing, shape, reuse, record} {
+		if len(group) == 0 {
+			continue
+		}
+		if len(out) > 0 {
+			out = append(out, widgets.MenuEntry{Separator: true})
+		}
+		out = append(out, group...)
 	}
-	if payment(d.Row) && !hasBillLink(d) {
-		out = append(out, leave("makeBill", makeBillHref(ctx, d)))
+	return out
+}
+
+func sharedCostID(d transactions.Details) string {
+	for _, b := range d.Belongs {
+		if b.Kind == transactions.LinkShared && b.RecordID != "" {
+			return b.RecordID
+		}
 	}
-	if d.CanMakeTemplate {
-		out = append(out, entry("template", func() {
-			id := kernel.NewID()
-			p.run(ctx, "web.transactions.did.template", func(ctx context.Context) (kernel.Receipt, error) { return p.area.SaveTemplate(ctx, id, d.ID) })
-		}))
-	}
-	return append(out, leave("history", "/activity?transaction="+at),
-		widgets.MenuEntry{Separator: true}, entry("delete", func() { p.removeOpen(ctx, d.Ref) }))
+	return ""
 }
 
 func splitHouseholdHref(ctx context.Context, d transactions.Details) string {
 	abs := d.Amount.Abs()
 	values := url.Values{
-		"view":     {"split"},
-		"open":     {design.OpenNew},
-		"title":    {titleOf(ctx, d.Row)},
-		"amount":   {money.FormatMinor(abs.Amount, currency.Decimals(abs.Currency))},
-		"currency": {abs.Currency},
-		"day":      {d.Day.Format(time.DateOnly)},
+		"view":        {"split"},
+		"open":        {design.OpenNew},
+		"transaction": {d.ID},
+		"title":       {titleOf(ctx, d.Row)},
+		"amount":      {money.FormatMinor(abs.Amount, currency.Decimals(abs.Currency))},
+		"currency":    {abs.Currency},
+		"day":         {d.Day.Format(time.DateOnly)},
 	}
-	if len(d.MemberIDs) == 1 && d.MemberIDs[0] != "" {
-		values.Set("payer", d.MemberIDs[0])
+	if d.AccountOwnerID != "" {
+		values.Set("payer", d.AccountOwnerID)
 	}
 	return "/household?" + values.Encode()
 }
 
 func hasBillLink(d transactions.Details) bool {
+	if d.HasBill {
+		return true
+	}
 	for _, b := range d.Belongs {
 		if b.Kind == transactions.LinkBill {
 			return true
 		}
 	}
 	return false
-}
-
-// nextDueAfter advances a payment day by whole months (clamping to month end) until it is strictly
-// after today, so turning a past charge into a bill never creates a late bill.
-func nextDueAfter(day, today time.Time) time.Time {
-	today = time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC)
-	if day.IsZero() {
-		return today.AddDate(0, 0, 1)
-	}
-	day = time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, time.UTC)
-	next := day
-	for months := 1; !next.After(today); months++ {
-		first := time.Date(day.Year(), day.Month()+time.Month(months), 1, 0, 0, 0, 0, time.UTC)
-		last := first.AddDate(0, 1, -1).Day()
-		next = first.AddDate(0, 0, min(day.Day(), last)-1)
-	}
-	return next
 }
 
 func makeBillHref(ctx context.Context, d transactions.Details) string {
@@ -305,8 +259,11 @@ func makeBillHref(ctx context.Context, d transactions.Details) string {
 		"startTitle":    {titleOf(ctx, d.Row)},
 		"startAmount":   {money.FormatMinor(abs.Amount, currency.Decimals(abs.Currency))},
 		"startCurrency": {abs.Currency},
-		"startDay":      {nextDueAfter(d.Day, d.Today).Format(time.DateOnly)},
 		"startWay":      {way},
+		"startPaidWith": {d.ID},
+	}
+	if !d.NextBillDay.IsZero() {
+		values.Set("startDay", d.NextBillDay.Format(time.DateOnly))
 	}
 	if d.AccountID != "" {
 		values.Set("startAccount", d.AccountID)
@@ -344,21 +301,24 @@ func details(ctx context.Context, d transactions.Details) []design.FactItem {
 		add("d.itself", i18n.T(ctx, "web.transactions.d.itself.show"))
 	}
 	link("account", d.Account, "/accounts?open="+url.QueryEscape(d.AccountID))
-	if len(d.Members) > 0 {
-		values := make([]design.FactValue, len(d.Members))
+	if len(d.Members) > 0 || d.ForHousehold {
+		values := make([]design.FactValue, 0, len(d.Members)+1)
 		for i, name := range d.Members {
 			val := design.FactValue{Text: name}
 			if i < len(d.MemberIDs) && d.MemberIDs[i] != "" {
 				val.Href = "/transactions?member=" + url.QueryEscape(d.MemberIDs[i]) + "&months=all"
 			}
-			values[i] = val
+			values = append(values, val)
+		}
+		if d.ForHousehold {
+			values = append(values, design.FactValue{Text: i18n.T(ctx, "web.transactions.member.household")})
 		}
 		out = append(out, design.FactItem{Term: kit.Msg("web.transactions.member"), Values: values})
 	}
 	if len(d.Tags) > 0 {
 		values := make([]design.FactValue, len(d.Tags))
 		for i, tag := range d.Tags {
-			values[i] = design.FactValue{Text: tag, Href: "/transactions?tag=" + url.QueryEscape(tag) + "&months=all"}
+			values[i] = design.FactValue{Text: tag, Href: "/transactions?tag=" + url.QueryEscape(design.JoinWord([]string{tag})) + "&months=all"}
 		}
 		out = append(out, design.FactItem{Term: kit.Msg("web.transactions.form.tags"), Values: values})
 	}
@@ -377,11 +337,11 @@ func details(ctx context.Context, d transactions.Details) []design.FactItem {
 		add("form.cleared", i18n.T(ctx, "web.transactions.yes"))
 	}
 	if !d.MatchedOn.IsZero() {
-		add("d.statement", i18n.T(ctx, "web.transactions.d.matched", i18n.Str("day", design.Day(ctx, d.MatchedOn, d.Today))))
+		add("d.statement", i18n.T(ctx, "web.transactions.d.matched", i18n.Str("day", design.DaySaid(d.MatchedOn, design.DayFull))))
 	}
 	for _, field := range d.Fields {
-		if value, ok := d.Custom[field.Key]; ok {
-			out = append(out, design.FactItem{Term: kit.Lit(field.Label), Value: ownValue(ctx, value)})
+		if value := design.OwnValue(ctx, string(field.Type), d.Custom[field.Key], d.Today); value != "" {
+			out = append(out, design.FactItem{Term: kit.Lit(field.Label), Value: value})
 		}
 	}
 	return out
@@ -390,6 +350,8 @@ func details(ctx context.Context, d transactions.Details) []design.FactItem {
 // sourceSays is how a transaction got here: by hand, from which kind of file, and whether Smart+ read it.
 func sourceSays(ctx context.Context, d transactions.Details) string {
 	switch {
+	case d.Flow == transactions.Correction:
+		return i18n.T(ctx, "web.transactions.d.correction")
 	case d.Source == transactions.SourceManual && d.ImportID != "":
 		return i18n.T(ctx, "web.transactions.d.missing")
 	case d.ImportID != "" && d.ReadBy != "":
@@ -397,7 +359,7 @@ func sourceSays(ctx context.Context, d transactions.Details) string {
 	case d.ImportID != "":
 		return i18n.T(ctx, "web.transactions.d.form."+string(cmp.Or(d.ImportForm, "file")))
 	case d.AgreedBy != "": // The assistant only proposes. Who said yes is what people want to know later.
-		return i18n.T(ctx, "web.transactions.d.agreed", i18n.Str("name", d.AgreedBy))
+		return i18n.T(ctx, "web.transactions.d.agreed", design.Named("name", d.AgreedBy))
 	case d.Source != "":
 		return i18n.T(ctx, "web.transactions.source."+string(d.Source))
 	}

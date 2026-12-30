@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"sync/atomic"
 	"time"
@@ -95,8 +96,13 @@ func deleteRow(s *SQLiteStore, table, id string) (bool, error) {
 	return n > 0, err
 }
 
-func queryRows[T any](db *sql.DB, query string, args ...any) ([]T, error) {
-	rows, err := db.Query(query, args...)
+// querier is a database or the connection of one that is held.
+type querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+func queryRows[T any](db querier, query string, args ...any) ([]T, error) {
+	rows, err := db.QueryContext(context.Background(), query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -123,8 +129,42 @@ func (s *SQLiteStore) GetMember(id string) (domain.Member, bool, error) {
 	return getJSON[domain.Member](s.db, "members", id)
 }
 func (s *SQLiteStore) DeleteMember(id string) (bool, error) { return deleteRow(s, "members", id) }
+
+// ListMembers returns the members ordered by id. Who is using the app is asked before every command
+// and for every answer that is kept, so they are read again only after something was written.
 func (s *SQLiteStore) ListMembers() ([]domain.Member, error) {
-	return loadRows[domain.Member](s.db, "members")
+	var out []domain.Member
+	err := s.reading(context.Background(), func(conn *sql.Conn, _ uint64) (err error) {
+		if s.known.members == nil {
+			read, err := queryRows[domain.Member](conn, "SELECT data FROM members ORDER BY id")
+			if err != nil {
+				return err
+			}
+			s.known.members = &read
+		}
+		out, err = copyMembers(*s.known.members)
+		return err
+	})
+	return out, err
+}
+
+// copyMembers returns members that the caller may change.
+func copyMembers(members []domain.Member) ([]domain.Member, error) {
+	out := slices.Clone(members)
+	for i := range out {
+		if out[i].Custom == nil {
+			continue
+		}
+		raw, err := json.Marshal(out[i].Custom)
+		if err != nil {
+			return nil, fmt.Errorf("store: copy member: %w", err)
+		}
+		out[i].Custom = nil
+		if err := json.Unmarshal(raw, &out[i].Custom); err != nil {
+			return nil, fmt.Errorf("store: copy member: %w", err)
+		}
+	}
+	return out, nil
 }
 
 // --- Accounts ---
@@ -245,7 +285,7 @@ func (s *SQLiteStore) PutBudget(b domain.Budget) error {
 		if err != nil {
 			return fmt.Errorf("store: resolve budget currency: %w", err)
 		}
-		b = b.WithBaseCurrency(settings.BaseCurrency)
+		b = b.WithBaseCurrency(settings.RatesIn(settings.BaseCurrency).First())
 	}
 	return putJSON(s, "budgets", b.ID, b)
 }

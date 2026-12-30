@@ -39,10 +39,48 @@ func (l look) strip() (view transactions.View, chosen time.Time, there bool) {
 	return view, time.Time{}, false
 }
 
+// hasStrip reports whether the strip is shown for l and which single day is chosen, without parsing
+// the query string in the default unfiltered month view.
+func (l look) hasStrip() (chosen time.Time, there bool) {
+	if l.layout != listing {
+		return time.Time{}, false
+	}
+	if l.words == "" {
+		return time.Time{}, true
+	}
+	_, day, ok := l.strip()
+	return day, ok
+}
+
+// stripInPage reports whether the month strip for asked is returned alongside Page in one query.
+func (p *ledger) stripInPage(asked look) bool {
+	if p.opener == nil || asked.layout != listing {
+		return false
+	}
+	if asked.words == "" {
+		return true
+	}
+	words := asked.values()
+	if words.Get(savedKey) != "" || words.Get(minKey)+words.Get(maxKey) != "" {
+		return false
+	}
+	view := asked.view()
+	if view.Search != "" {
+		return false
+	}
+	return view.Time.Kind == transactions.ThisMonth || view.Time.Kind == transactions.Month
+}
+
 // stripAsked returns a stable cache key for the month strip (independent of which single day is
-// chosen inside that month), or "" when no strip is shown.
+// chosen inside that month), or "" when no separate strip query is needed.
 func (p *ledger) stripAsked(t *rx.Track) string {
 	asked := p.look(t)
+	if asked.layout != listing || p.stripInPage(asked) {
+		return ""
+	}
+	if asked.words == "" {
+		return "0001-01|"
+	}
 	month, _, there := asked.strip()
 	if !there {
 		return ""
@@ -89,17 +127,26 @@ func (p *ledger) readStrip(ctx context.Context, key string) (transactions.Calend
 	return p.area.Calendar(ctx, month)
 }
 
+// stripCalendar returns the current month strip from Page when bundled, else from stripData.
+func (p *ledger) stripCalendar(t *rx.Track, s rx.Getter[sheet]) (transactions.Calendar, bool) {
+	if cur := s(t); cur.hasStrip {
+		return cur.calendar, true
+	}
+	return p.stripData.Get(t)
+}
+
 // stripOf draws what was spent on each day. A press on a day shows only that day, and a press on it
 // again the whole month.
 func (p *ledger) stripOf(ctx context.Context, s rx.Getter[sheet]) h.Node {
-	chosen := func(t *rx.Track) time.Time { _, day, _ := s(t).look.strip(); return day }
+	// Each cell of the strip asks which day is chosen.
+	chosen := rx.NewMemo(ctx, func(t *rx.Track) time.Time { day, _ := s(t).look.hasStrip(); return day }).Get
 	there := func(t *rx.Track) bool {
-		_, _, there := s(t).look.strip()
+		_, there := s(t).look.hasStrip()
 		if !there {
 			return false
 		}
-		cal, ok := p.stripData.Get(t)
-		return ok && len(cal.Days) > 0
+		cal, ok := p.stripCalendar(t, s)
+		return ok && len(monthDays(cal)) > 0
 	}
 	again := func(t *rx.Track) bool {
 		day, at := chosen(t), p.pointed.Get(t)
@@ -107,13 +154,14 @@ func (p *ledger) stripOf(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	}
 	return h.If(there, func(ctx context.Context) h.Node {
 		days := rx.NewMemoEqual(ctx, slices.Equal[[]design.StripDay], func(t *rx.Track) []design.StripDay {
-			c, _ := p.stripData.Get(t)
-			return inked(ctx, c.Days)
+			c, _ := p.stripCalendar(t, s)
+			return inked(ctx, monthDays(c))
 		}).Get
+		ws := p.stripWeekStart(s)
 		return design.Showpiece(ctx, design.ShowpieceOpts{
 			ID: "days", Title: kit.Msg("web.transactions.strip"), Pointed: p.pointed, Slim: true,
 			Picture: design.StripPicture(design.StripOpts{
-				Month: func(t *rx.Track) time.Time { c, _ := p.stripData.Get(t); return c.Month }, Monday: p.stripData.Peek().Monday,
+				Month: func(t *rx.Track) time.Time { c, _ := p.stripCalendar(t, s); return c.Month }, WeekStart: &ws,
 				Days: days, Today: p.today, Chosen: chosen,
 			}),
 			Choose: func(id string) {
@@ -139,6 +187,26 @@ func (p *ledger) stripOf(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	})
 }
 
+func (p *ledger) stripWeekStart(s rx.Getter[sheet]) time.Weekday {
+	if cur := s(rx.Untracked()); cur.hasStrip {
+		return cur.calendar.WeekStart
+	}
+	return p.stripData.Peek().WeekStart
+}
+
+func monthDays(c transactions.Calendar) []transactions.DaySum {
+	if c.Month.IsZero() {
+		return c.Days
+	}
+	var out []transactions.DaySum
+	for _, d := range c.Days {
+		if d.Day.Year() == c.Month.Year() && d.Day.Month() == c.Month.Month() {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
 func stripTargetDay(pointed string, days []design.StripDay) time.Time {
 	if day := design.DayOfPart(pointed); !day.IsZero() {
 		return day
@@ -154,20 +222,24 @@ func stripTargetDay(pointed string, days []design.StripDay) time.Time {
 func inked(ctx context.Context, days []transactions.DaySum) []design.StripDay {
 	out := make([]design.StripDay, len(days))
 	counts := make(map[int]string)
+	sep := ""
 	for i, day := range days {
 		countText, ok := counts[day.Count]
 		if !ok {
-			countText = plural(ctx, "web.transactions.strip.count", day.Count)
+			countText = design.Plural(ctx, "web.transactions.strip.count", day.Count)
 			counts[day.Count] = countText
 		}
 		note := []string{countText}
 		if day.In.Amount.IsPositive() {
 			note = append(note, i18n.T(ctx, "web.transactions.strip.in", i18n.Str("amount", design.AmountText(day.In.Amount))))
 		}
+		if day.Back.Amount.IsPositive() {
+			note = append(note, i18n.T(ctx, "web.transactions.sum.back", i18n.Str("amount", design.AmountText(day.Back.Amount))))
+		}
 		out[i] = design.StripDay{Day: day.Day, Amount: day.Spent.Amount}
 		var missing []string
 		if !day.Spent.Complete() && day.Spent.Amount.IsZero() {
-			out[i].Open = i18n.T(ctx, "web.transactions.strip.noRate", i18n.Str("currencies", strings.Join(day.Spent.Missing, ", ")))
+			out[i].Open = i18n.T(ctx, "web.transactions.strip.noRate", i18n.Str("currencies", design.Listed(ctx, day.Spent.Missing)))
 		} else {
 			missing = append(missing, day.Spent.Missing...)
 		}
@@ -183,9 +255,16 @@ func inked(ctx context.Context, days []transactions.DaySum) []design.StripDay {
 		}
 		if len(missing) > 0 {
 			slices.Sort(missing)
-			note = append(note, i18n.T(ctx, "web.transactions.strip.without", i18n.Str("currencies", strings.Join(missing, ", "))))
+			note = append(note, i18n.T(ctx, "web.transactions.strip.without", i18n.Str("currencies", design.Listed(ctx, missing))))
 		}
-		out[i].Note = strings.Join(note, i18n.T(ctx, "web.transactions.sep"))
+		if len(note) == 1 {
+			out[i].Note = note[0]
+		} else {
+			if sep == "" {
+				sep = i18n.T(ctx, "web.transactions.sep")
+			}
+			out[i].Note = strings.Join(note, sep)
+		}
 	}
 	return out
 }

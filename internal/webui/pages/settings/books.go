@@ -27,14 +27,16 @@ func (p *page) workspaces(ctx context.Context) h.Node {
 	data := design.Read(ctx, p.area.Books)
 	top := section{main: &widgets.Action{ID: "add", Label: kit.Msg("web.settings.book.add"), OnClick: p.open(design.OpenNew)}}
 	return h.Fragment(
-		h.P(ds.Prose, kit.Msg("web.settings.book.text").Node(ctx)),
-		top.draw(ctx, design.Load(ctx, design.LoadOpts[settings.Books]{Data: data, Lines: 3, View: p.books})),
-		p.drawer(ctx, data.Ready, func(id string) kit.Text {
+		top.draw(ctx, h.Fragment(
+			h.P(ds.Prose, kit.Msg("web.settings.book.text").Node(ctx)),
+			design.Load(ctx, design.LoadOpts[settings.Books]{Data: data, Lines: 3, View: p.books}),
+		)),
+		drawerOf(ctx, p, data, func(id string) kit.Text {
 			if id == design.OpenNew {
 				return kit.Msg("web.settings.book.add")
 			}
 			return kit.Msg("web.settings.book.rename")
-		}, func(ctx context.Context, id string, close func()) h.Node {
+		}, nil, func(ctx context.Context, now settings.Books, id string, close func()) h.Node {
 			q := question[nameDraft]{
 				fields: bookName, save: kit.Msg("web.settings.book.make"), done: kit.Msg("web.settings.book.added"), close: close,
 				do: func(ctx context.Context, draft nameDraft) error {
@@ -42,7 +44,7 @@ func (p *page) workspaces(ctx context.Context) h.Node {
 				},
 			}
 			if id != design.OpenNew {
-				all := data.Peek().List
+				all := now.List
 				i := slices.IndexFunc(all, func(b settings.Book) bool { return b.ID == id })
 				if i < 0 {
 					return design.Gone(ctx, close)
@@ -109,10 +111,10 @@ func (p *page) bookRow(ctx context.Context, book settings.Book) design.Row {
 		return row
 	}
 	row.Actions = []widgets.Action{button("open-"+book.ID, "web.settings.book.switch", func() {
-		p.act(kit.Msg("web.settings.book.switched", i18n.Str("name", book.Name)), func(ctx context.Context) error { return p.area.OpenBook(ctx, book.ID) }, nil)
+		p.act(kit.Msg("web.settings.book.switched", design.Named("name", book.Name)), func(ctx context.Context) error { return p.area.OpenBook(ctx, book.ID) }, nil)
 	})}
 	row.Menu = append(row.Menu, widgets.MenuEntry{ID: "remove", Label: kit.Msg("web.settings.book.remove"), Tone: widgets.ToneDanger, OnSelect: func() {
-		p.act(kit.Msg("web.settings.book.removed", i18n.Str("name", book.Name)), func(ctx context.Context) error {
+		p.act(kit.Msg("web.settings.book.removed", design.Named("name", book.Name)), func(ctx context.Context) error {
 			_, err := p.area.RemoveBook(ctx, book.ID)
 			return err
 		}, nil)

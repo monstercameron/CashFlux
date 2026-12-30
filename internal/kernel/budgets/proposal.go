@@ -10,9 +10,11 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -33,7 +35,8 @@ const (
 // PlanPart is what a budget is for in a split plan.
 type PlanPart string
 
-// The parts. A need has a bill, or a category that is Fixed or NonMonthly.
+// The parts. An explicit Need/Want mark on a category wins; otherwise a need has a bill, or a
+// category that is Fixed or NonMonthly.
 const (
 	Needs  PlanPart = "needs"
 	Wants  PlanPart = "wants"
@@ -48,6 +51,9 @@ type PlanAsk struct {
 	Start    PlanStart
 	// Kept are the amounts a person decided, by the ID of the row, in the budget's own period.
 	Kept map[string]money.Money
+	// Parts overrides whether spending rows are Needs or Wants in this proposal, by row ID.
+	// Saving the resulting Plan persists changed Need/Want marks onto the underlying categories.
+	Parts map[string]PlanPart
 	// IncludeIDs are the ids of the categories without a budget that get one. Nil lets the kernel
 	// choose: all of them when there is no budget yet, otherwise none.
 	IncludeIDs []string
@@ -70,7 +76,8 @@ type Proposal struct {
 	Rows []ProposalRow
 	// Total is what the plan gives out, saving accounts included, and Accounts their part of it.
 	Total, Accounts kernel.Total
-	// Fixed is the part of Total that Max cannot change.
+	// Fixed is the part of Total that Max cannot change. That includes the days of a week that began in the
+	// month before.
 	Fixed kernel.Total
 	// NoRoom reports that Fixed is more than Max already. The other amounts are then not changed.
 	NoRoom bool
@@ -97,7 +104,8 @@ type ProposalRow struct {
 	Running bool
 	// CanTakeRest reports that PlanAsk.RestID can name the row, and TakesRest that it got what is left.
 	CanTakeRest, TakesRest bool
-	// Spent is what was spent in Proposal.SpentIn; nil without an exchange rate. Current is the
+	// Spent is what was spent in Proposal.SpentIn; nil without an exchange rate, or when the records do not
+	// have that month from its first day on. Current is the
 	// amount as it is, zero for a new budget, and Amount the proposed one, both for one period.
 	Spent           *money.Money
 	Current, Amount money.Money
@@ -114,14 +122,19 @@ type planner struct {
 	month time.Time
 	// accounts is what savings accounts get in the month.
 	accounts kernel.Total
+	// lastMonth is what is on record for the month of spentIn.
+	lastMonth budgeting.NettedLedger
 }
 
 // planRow is a row with the record behind it.
 type planRow struct {
 	ProposalRow
-	budget domain.Budget
-	stamp  kernel.Stamp
-	usual  *money.Money
+	budget    domain.Budget
+	stamp     kernel.Stamp
+	usual     *money.Money
+	savedBase money.Money
+	settled   int64 // see planner.settledOf
+	basePart  PlanPart
 }
 
 func (s service) Proposal(ctx context.Context, ask PlanAsk) (Proposal, error) {
@@ -170,17 +183,7 @@ func (p *planner) spentIn() time.Time {
 
 // load lists the budgets of the view and the categories without one.
 func (p *planner) load(r kernel.Reader) error {
-	bills := make(map[string]bool)
-	for _, bill := range p.figures.Recurring {
-		if bill.Active() && bill.Amount.IsNegative() {
-			bills[bill.CategoryID] = true
-		}
-	}
-	for _, c := range p.figures.Categories {
-		if c.CategoryClass == domain.ClassFixed || c.CategoryClass == domain.ClassNonMonthly {
-			bills[c.ID] = true
-		}
-	}
+	needs := p.needIndex()
 	var problems kernel.Problems
 	covered := make(map[string]bool)
 	for _, v := range p.views {
@@ -197,17 +200,17 @@ func (p *planner) load(r kernel.Reader) error {
 		if err != nil {
 			return err
 		}
-		row := planRow{budget: b, stamp: stamp, ProposalRow: ProposalRow{ID: b.ID, Name: b.Name, Included: true, Period: Period(b.Period)}}
-		start, end := budgeting.PeriodRangeAnchored(b.Period, p.month, p.weekStart, p.payday)
-		if row.Current, err = budgeting.BudgetBaseAt(b, start); err != nil {
+		row := planRow{budget: b, stamp: stamp, savedBase: v.Status.Base, ProposalRow: ProposalRow{ID: b.ID, Name: b.Name, Included: true, Period: Period(budgeting.RhythmOn(b, p.changesFrom(b)))}}
+		start, end := budgeting.RangeOn(b, p.changesFrom(b), p.weekStart, p.payday)
+		if row.Current, err = latestBaseInMonth(b, p.month, p.weekStart, p.payday); err != nil {
 			return err
 		}
 		row.Running = start.Before(p.month) && end.After(p.to)
-		if err := p.add(row, bills, v.Covers, &problems); err != nil {
+		if err := p.add(row, needs, v.Covers, &problems); err != nil {
 			return err
 		}
 	}
-	all, err := kernel.List(r, kernel.Budgets)
+	all, err := kernelread.LiveBudgets(r)
 	if err != nil {
 		return err
 	}
@@ -222,7 +225,7 @@ func (p *planner) load(r kernel.Reader) error {
 		row.Included = c.ID == p.ask.RestID || slices.Contains(p.ask.IncludeIDs, c.ID) || p.ask.IncludeIDs == nil && budgets == 0
 		covers := categorytree.DescendantsOfAll(p.figures.Categories, []string{c.ID})
 		before := len(p.rows)
-		if err := p.add(row, bills, covers, &problems); err != nil {
+		if err := p.add(row, needs, covers, &problems); err != nil {
 			return err
 		}
 		if last := p.rows[before]; last.usual == nil && !last.Kept {
@@ -267,29 +270,51 @@ func (p *planner) withoutBudget(covered map[string]bool, all []domain.Budget) ([
 }
 
 // add completes a row and puts it on the list.
-func (p *planner) add(row planRow, bills, covers map[string]bool, problems *kernel.Problems) error {
+func (p *planner) add(row planRow, needs needInfo, covers map[string]bool, problems *kernel.Problems) error {
 	code := row.budget.Limit.Currency
 	if !p.rated(code) {
 		row.Missing = []string{code}
 	}
-	row.Part = Wants
-	if row.budget.IsSaving() {
-		row.Part = Saving
-	}
-	for id := range covers {
-		if row.Part == Wants && bills[id] {
-			row.Part = Needs
-		}
+	row.basePart = needs.basePart(row.budget, covers)
+	row.Part = row.basePart
+	if override, ok := p.ask.Parts[row.ID]; ok && row.Part != Saving && (override == Needs || override == Wants) {
+		row.Part = override
 	}
 	var err error
 	if row.usual, err = p.usual(row.budget, p.figures); err != nil {
 		return err
 	}
-	from := p.spentIn()
-	spent, err := budgeting.SpentRollup(row.budget, *p.figures.Ledger, from, dateutil.AddMonths(from, 1), p.rates, covers)
-	if err == nil {
-		row.Spent = &spent
-	} else if !isRateErr(err) {
+	from := p.spentIn() // a complete month, so nothing in it is dated after today
+	to := dateutil.AddMonths(from, 1)
+	if p.lastMonth == nil {
+		p.lastMonth = budgeting.NettedLedger(booked(*p.figures.Ledger, from, to))
+	}
+	spent, err := budgeting.SpentRollup(row.budget, p.lastMonth, from, to, p.rates, covers)
+	if err == nil && p.recorded(from) {
+		complete := true
+		if !row.budget.IsSaving() && !row.budget.TrackingOnly {
+			cb := row.budget
+			cb.CategoryIDs = budgeting.ScopeOf(row.budget, covers).CategoryIDs
+			allBills := slices.Concat(p.figures.Recurring, p.unratedBills)
+			also, alsoErr := budgeting.AlsoGone(cb, allBills, p.lastMonth, p.figures.Known(), from, to, p.now, spent.Currency, p.rates)
+			switch {
+			case currency.NoRate(alsoErr):
+				complete = false
+				row.Missing = p.missing(append(row.Missing, noRateIn(alsoErr)...))
+			case alsoErr != nil:
+				return alsoErr
+			default:
+				if spent, err = spent.Add(also); err != nil {
+					return err
+				}
+			}
+		}
+		if complete {
+			row.Spent = &spent
+		}
+	} else if currency.NoRate(err) {
+		row.Missing = p.missing(append(row.Missing, noRateIn(err)...))
+	} else if err != nil {
 		return err
 	}
 	row.Amount = row.Current
@@ -303,7 +328,10 @@ func (p *planner) add(row planRow, bills, covers map[string]bool, problems *kern
 		}
 		row.Kept, row.Amount = true, kept
 	}
-	row.CanTakeRest = !row.Running && len(row.Missing) == 0 && row.Period == Monthly && code == p.base
+	if row.settled, err = p.settledOf(row); err != nil {
+		return err
+	}
+	row.CanTakeRest = !row.Running && len(row.Missing) == 0 && budgeting.MonthlyIn(row.budget, p.month) && code == p.base && budgeting.ActiveOn(row.budget, p.month)
 	p.rows = append(p.rows, row)
 	return nil
 }
@@ -311,34 +339,63 @@ func (p *planner) add(row planRow, bills, covers map[string]bool, problems *kern
 // free reports whether a start and a maximum may change a row.
 func (r planRow) free() bool { return r.Included && !r.Kept && !r.Running && len(r.Missing) == 0 }
 
-// perMonth returns what an amount of a budget comes to in a month, as Page adds it up.
-func (p *planner) perMonth(b domain.Budget, amount money.Money) (int64, error) {
-	monthly, err := budgeting.PeriodEquivalent(amount, b.Period, domain.PeriodMonthly)
-	if err != nil {
-		return 0, err
-	}
-	monthly, err = p.rates.Convert(monthly, p.base)
-	return monthly.Amount, err
-}
-
-// within returns the highest amount of a budget that is no more than a monthly one in the base
-// currency.
-func (p *planner) within(b domain.Budget, monthly int64) (money.Money, error) {
+// within returns the highest amount of a budget that adds no more than monthly, in the base currency, to what
+// is settled in the month. It accounts for cadence, exchange rate, and a budget or an amount that only begins
+// within the month.
+func (p *planner) within(row planRow, monthly int64) (money.Money, error) {
+	b := row.budget
 	out := money.Zero(b.Limit.Currency)
+	if monthly <= 0 {
+		return out, nil
+	}
 	own, err := p.rates.Convert(money.New(monthly, p.base), b.Limit.Currency)
 	if err != nil {
 		return out, err
 	}
-	if own, err = budgeting.PeriodEquivalent(own, domain.PeriodMonthly, b.Period); err != nil {
+	if own, err = budgeting.PeriodEquivalent(own, domain.PeriodMonthly, budgeting.RhythmOn(b, p.changesFrom(b))); err != nil {
 		return out, err
 	}
-	// Both steps rounded to the nearest unit, so the amount can be a few units too high.
-	for ; own.IsPositive(); own.Amount-- {
-		if got, err := p.perMonth(b, own); err != nil || got <= monthly {
-			return own, err
+	activeStart, active := budgeting.ActiveRange(b, p.month, p.to)
+	if from := p.amountStart(b); !row.New && from.After(activeStart) {
+		activeStart = from
+	}
+	if active && activeStart.After(p.month) {
+		monthDays := int64(dateutil.DaysBetween(p.month, p.to))
+		activeDays := int64(dateutil.DaysBetween(activeStart, p.to))
+		if activeDays > 0 && monthDays > activeDays {
+			if scaled, err := money.MulDiv(own.Amount, monthDays, activeDays, money.RoundHalfAwayFromZero); err == nil && scaled <= money.MaxMinor {
+				own.Amount = scaled
+			} else {
+				own.Amount = money.MaxMinor
+			}
 		}
 	}
-	return out, nil
+	most, err := money.Add(monthly, row.settled)
+	if err != nil {
+		return out, err
+	}
+	got, err := p.rowMonthlyWith(row, own)
+	if err != nil {
+		return out, err
+	}
+	if got <= most {
+		return own, nil
+	}
+	// Binary search [0, own) for the largest amount whose monthly contribution is <= most.
+	lo, hi := int64(0), own.Amount
+	for lo+1 < hi {
+		mid := lo + (hi-lo)/2
+		mGot, err := p.rowMonthlyWith(row, money.New(mid, own.Currency))
+		if err != nil {
+			return out, err
+		}
+		if mGot <= most {
+			lo = mid
+		} else {
+			hi = mid
+		}
+	}
+	return money.New(lo, own.Currency), nil
 }
 
 // share gives a monthly total in the base currency to rows by weight. Together they get the total to
@@ -353,18 +410,18 @@ func (p *planner) share(total int64, rows []*planRow, weights []int64, shrink bo
 	var exactWeights []int64
 	var used, weight int64
 	for i, row := range rows {
-		if row.budget.Period == domain.PeriodMonthly && row.budget.Limit.Currency == p.base {
+		if budgeting.MonthlyIn(row.budget, p.month) && row.budget.Limit.Currency == p.base && budgeting.ActiveOn(row.budget, p.month) {
 			exact, exactWeights, weight = append(exact, row), append(exactWeights, weights[i]), weight+weights[i]
 			continue
 		}
-		if row.Amount, err = p.within(row.budget, parts[i]); err != nil {
+		if row.Amount, err = p.within(*row, parts[i]); err != nil {
 			return err
 		}
-		monthly, err := p.perMonth(row.budget, row.Amount)
+		monthly, err := p.rowMonthly(*row)
 		if err != nil {
 			return err
 		}
-		used += monthly
+		used += monthly - row.settled
 	}
 	switch {
 	case weight == 0:
@@ -381,6 +438,11 @@ func (p *planner) share(total int64, rows []*planRow, weights []int64, shrink bo
 		row.Amount = money.New(parts[i], p.base)
 	}
 	return nil
+}
+
+// incomeKnown reports whether the household's income basis is usable (matches totals.go:unassigned).
+func (p *planner) incomeKnown() bool {
+	return len(p.page.IncomeCategoriesGone) == 0 || !p.page.Income.Amount.IsZero()
 }
 
 // start gives the rows the amounts the plan starts with, and makes them fit.
@@ -401,7 +463,7 @@ func (p *planner) start() error {
 	if err != nil {
 		return err
 	}
-	if p.ask.Start == StartSplit && p.page.Income.Complete() && p.page.CarriedIn.Complete() && income.IsPositive() {
+	if p.ask.Start == StartSplit && p.incomeKnown() && p.page.Income.Complete() && p.page.CarriedIn.Complete() && income.IsPositive() {
 		return p.split(income.Amount)
 	}
 	return nil
@@ -427,7 +489,7 @@ func (p *planner) split(income int64) error {
 			if row.Part != part || !row.Included || len(row.Missing) > 0 {
 				continue
 			}
-			monthly, err := p.perMonth(row.budget, row.Amount)
+			monthly, err := p.rowMonthly(*row)
 			if err != nil {
 				return err
 			}
@@ -435,6 +497,8 @@ func (p *planner) split(income int64) error {
 				target -= monthly
 				continue
 			}
+			target -= row.settled
+			monthly -= row.settled
 			rows, weights, even = append(rows, row), append(weights, monthly), even && monthly == 0
 		}
 		if len(rows) == 0 {
@@ -450,140 +514,4 @@ func (p *planner) split(income int64) error {
 		}
 	}
 	return nil
-}
-
-// giveRest gives a row what the others leave of the income, or of the maximum when that is less. Without
-// knowing both the income and what the others get, it keeps its amount.
-func (p *planner) giveRest(row *planRow, income kernel.Total, others int64, known bool) error {
-	if !known || !income.Complete() || !income.Amount.IsPositive() {
-		return nil
-	}
-	may := income.Amount.Amount
-	if p.ask.Max != nil {
-		may = min(may, p.ask.Max.Amount)
-	}
-	rest, err := budgeting.Rest(may, others)
-	row.Amount, row.TakesRest = money.New(rest, p.base), true
-	return err
-}
-
-// propose makes the plan fit and adds it up.
-func (p *planner) propose(r kernel.Reader) (Proposal, error) {
-	fail := func(err error) (Proposal, error) { return Proposal{}, err }
-	out := Proposal{Month: p.month, SpentIn: p.spentIn(), Accounts: p.accounts, Plan: Plan{Day: p.month}}
-	var err error
-	if out.Income, err = join(p.page.Income, p.page.CarriedIn); err != nil {
-		return fail(err)
-	}
-	fixed, free := p.accounts.Amount.Amount, int64(0)
-	var last *planRow // It gets the rest.
-	missing := slices.Clone(p.accounts.Missing)
-	var rows []*planRow
-	var weights []int64
-	for i := range p.rows {
-		row := &p.rows[i]
-		if !row.Included {
-			continue
-		}
-		if len(row.Missing) > 0 {
-			missing = append(missing, row.Missing...)
-			continue
-		}
-		if row.ID == p.ask.RestID && row.CanTakeRest && !row.Kept {
-			last = row
-			continue
-		}
-		monthly, err := p.perMonth(row.budget, row.Amount)
-		if err != nil {
-			return fail(err)
-		}
-		to := &fixed
-		if row.free() {
-			to, rows, weights = &free, append(rows, row), append(weights, monthly)
-		}
-		if *to, err = money.Add(*to, monthly); err != nil {
-			return fail(err)
-		}
-	}
-	total, err := money.Add(fixed, free)
-	if err != nil {
-		return fail(err)
-	}
-	if limit := p.ask.Max; limit != nil {
-		if total, err = p.applyMax(limit, fixed, total, rows, weights, &out); err != nil {
-			return fail(err)
-		}
-	}
-	missing = p.missing(missing)
-	if last != nil {
-		if err := p.giveRest(last, out.Income, total, len(missing) == 0); err != nil {
-			return fail(err)
-		}
-		if total, err = money.Add(total, last.Amount.Amount); err != nil {
-			return fail(err)
-		}
-	}
-	out.Total = kernel.Total{Amount: money.New(total, p.base), Missing: missing}
-	out.Fixed = kernel.Total{Amount: money.New(fixed, p.base), Missing: missing}
-	if out.Income.Amount.IsPositive() && out.Income.Complete() && out.Total.Complete() {
-		rest, err := out.Income.Amount.Sub(out.Total.Amount)
-		if err != nil {
-			return fail(err)
-		}
-		out.Unassigned = &rest
-	}
-	p.write(&out)
-	return out, nil
-}
-
-// applyMax enforces an explicit plan ceiling and shrinks flexible rows to fit.
-func (p *planner) applyMax(limit *money.Money, fixed, total int64, rows []*planRow, weights []int64, out *Proposal) (int64, error) {
-	if err := checkAmount(*limit, p.base); err != nil {
-		return 0, err
-	}
-	if limit.ExceedsMax() {
-		var problems kernel.Problems
-		problems.Add("amount", ProblemTooLarge)
-		return 0, problems.Err()
-	}
-	out.NoRoom = fixed > limit.Amount
-	if !out.NoRoom && total > limit.Amount {
-		if err := p.share(limit.Amount-fixed, rows, weights, true); err != nil {
-			return 0, err
-		}
-		shrunk, err := p.monthlyOf(rows)
-		if err != nil {
-			return 0, err
-		}
-		total = fixed + shrunk // Not more than the maximum.
-	}
-	return total, nil
-}
-
-// monthlyOf adds up what rows take in a month.
-func (p *planner) monthlyOf(rows []*planRow) (int64, error) {
-	total := int64(0)
-	for _, row := range rows {
-		monthly, err := p.perMonth(row.budget, row.Amount)
-		if err != nil {
-			return 0, err
-		}
-		if total, err = money.Add(total, monthly); err != nil {
-			return 0, err
-		}
-	}
-	return total, nil
-}
-
-// write puts the rows into the proposal, and what saving them changes into its plan.
-func (p *planner) write(out *Proposal) {
-	for _, row := range p.rows {
-		out.Rows = append(out.Rows, row.ProposalRow)
-		switch {
-		case !row.New && row.Amount != row.Current:
-			out.Plan.Changes = append(out.Plan.Changes, Change{ID: row.ID, Stamp: row.stamp, Amount: row.Amount})
-		case row.New && row.Included && row.Amount.IsPositive():
-			out.Plan.New = append(out.Plan.New, Draft{ID: kernel.NewID(), Name: row.Name, OwnerID: Shared, CategoryIDs: []string{row.ID}, Period: Monthly, Amount: row.Amount})
-		}
-	}
 }

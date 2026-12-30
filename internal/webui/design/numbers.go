@@ -4,7 +4,6 @@ package design
 
 import (
 	"errors"
-	"math"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -15,84 +14,97 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// readAmount reads an amount a person typed or pasted into minor units of a currency: "1,234.5",
-// "$1234.50", "−12" or a sum such as "12+8.50" or "20 - 3.50". What could mean two amounts is
-// refused with a reason, never guessed at. A minus sign without spaces is no sum, because a pasted
-// date has those too.
+// readAmount reads an amount a person typed or pasted into minor units of a currency, as the kernel reads
+// one: "1,234.5", "$1234.50", "12,50", "−12" or a sum such as "12+8.50". What could mean two amounts is refused
+// with a reason, never guessed at.
 func readAmount(text, code string) (int64, kit.Text) {
-	text = strings.ReplaceAll(strings.ReplaceAll(text, "\u2212", "-"), " - ", "+-")
-	terms := strings.Split(strings.TrimPrefix(strings.TrimSpace(text), "+"), "+")
-	var total int64
-	for _, term := range terms {
-		amount, wrong := readTerm(term, code)
-		if !wrong.Zero() {
-			return 0, wrong
-		}
-		if amount > 0 && total > math.MaxInt64-amount || amount < 0 && total < math.MinInt64-amount {
-			return 0, kit.Msg("web.form.tooLarge")
-		}
-		total += amount
+	text, err := typed(text, currency.Decimals(code))
+	if err != nil {
+		return 0, refused(err, currency.Decimals(code))
 	}
-	return total, kit.Text{}
+	amount, err := currency.Shown().ReadTyped(text, code)
+	return amount, refused(err, currency.Decimals(code))
 }
 
-func readTerm(text, code string) (int64, kit.Text) {
-	text, negative := strings.CutPrefix(strings.TrimSpace(text), "-")
-	text = strings.TrimSpace(text)
-	symbol := currency.Symbol(code)
-	// People type "$" for Canadian dollars too, although they are written "CA$".
-	mark := strings.TrimLeft(symbol, "ABCDEFGHIJKLMNOPQRSTUVWXYZ")
-	for _, sign := range []string{symbol, code, mark} {
-		if rest, found := strings.CutPrefix(text, sign); found && sign != "" {
-			text = strings.TrimSpace(rest)
-			break
-		}
+// typed writes what a person typed the way it is read. The keypad of a phone can have a comma and no point, also
+// with the app in English, so "12,50" and "1.234,56" are read as the one amount that they can mean. The field then
+// shows it as the app writes it. Where a number can have more than two decimals, "1,234" can mean two. In English
+// that is a thousand, as the app writes one, and commaNote says so. In Spanish it is refused.
+func typed(text string, decimals int) (string, error) {
+	pointed, err := money.PointDecimals(text, decimals)
+	if err != nil && Language() != "es" {
+		return text, nil
 	}
-	if negative {
-		text = "-" + text
+	return pointed, err
+}
+
+// commaNote says how a text is read whose comma somebody could have meant otherwise, before it is saved, or
+// nothing. as is that number as the app writes it.
+func commaNote(text, as string, decimals int) kit.Text {
+	pointed, err := money.PointDecimals(text, decimals)
+	if err == nil && pointed == text {
+		return kit.Text{}
 	}
-	return readDecimal(text, currency.Decimals(code))
+	text = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(text), "%"))
+	if whole, fraction, _ := strings.Cut(text, ","); err == nil || strings.Trim(whole+fraction, "0123456789") != "" {
+		return kit.Msg("web.form.reads", i18n.Str("number", as))
+	}
+	// With a zero before it 1,234 can only be decimals.
+	return kit.Msg("web.form.readsThousand", i18n.Str("number", as), Named("other", strings.Replace(text, ",", ".", 1)), i18n.Str("way", "0"+text))
+}
+
+// writeDecimal writes a number that can have places decimals as readDecimal reads it: without the zeros at
+// its end. "1,234" would be unclear in Spanish when it can have more than two, so it is written as 1234.
+func writeDecimal(value int64, places int) string {
+	text := money.FormatMinor(value, places)
+	if places <= 2 || Language() != "es" {
+		text = money.Group(text)
+	}
+	if places > 0 {
+		text = strings.TrimSuffix(strings.TrimRight(text, "0"), ".")
+	}
+	return text
 }
 
 func writeAmount(amount int64, code string) string {
 	return money.Group(money.FormatMinor(amount, currency.Decimals(code)))
 }
 
-// readDecimal reads a number with a point before its decimals and commas, if any, between
-// thousands. "1,5" and "1.234,50" are refused: elsewhere the two signs trade places.
+// readDecimal reads a number as typed describes.
 func readDecimal(text string, decimals int) (int64, kit.Text) {
-	whole, fraction, _ := strings.Cut(text, ".")
-	groups := strings.Split(whole, ",")
-	first := strings.TrimLeft(groups[0], "+-")
-	misplaced := strings.Contains(fraction, ",") || len(groups) > 1 && (first == "" || len(first) > 3)
-	for _, group := range groups[1:] {
-		misplaced = misplaced || len(group) != 3
+	text, err := typed(text, decimals)
+	if err != nil {
+		return 0, refused(err, decimals)
 	}
-	if misplaced {
-		return 0, kit.Msg("web.form.commas", example(decimals))
-	}
-	plain := strings.Join(groups, "")
-	if fraction != "" {
-		plain += "." + fraction
-	}
-	value, err := money.ParseMinor(plain, decimals)
-	switch {
-	case err == nil:
-		return value, kit.Text{}
-	case errors.Is(err, money.ErrOverflow):
-		return 0, kit.Msg("web.form.tooLarge")
-	case strings.Trim(whole+fraction, "+-,0123456789") != "" || len(fraction) <= decimals:
-		return 0, kit.Msg("web.form.number", example(decimals))
-	case decimals == 0:
-		return 0, kit.Msg("web.form.whole")
-	}
-	return 0, kit.Msg("web.form.decimals", i18n.Int("count", decimals))
+	value, err := money.ReadTyped(text, decimals)
+	return value, refused(err, decimals)
 }
 
-// example is a number written the way readDecimal reads it, for its messages.
+// refused says why a number cannot be used, or nothing without an error.
+func refused(err error, decimals int) kit.Text {
+	switch {
+	case err == nil:
+		return kit.Text{}
+	case errors.Is(err, money.ErrSeparators):
+		return kit.Msg("web.form.commas", example(decimals))
+	case errors.Is(err, money.ErrOverflow):
+		return kit.Msg("web.form.tooLarge")
+	case !errors.Is(err, money.ErrTooPrecise):
+		return kit.Msg("web.form.number", example(decimals))
+	case decimals == 0:
+		return kit.Msg("web.form.whole")
+	}
+	return kit.Msg("web.form.decimals", i18n.Int("count", decimals))
+}
+
+// example is a number written the way readDecimal reads it, for its messages. High-precision fields
+// (rates and shares) cap trailing zeros at two so error messages read "1234.50", not "1234.500000".
 func example(decimals int) i18n.Arg {
-	text := "1,234"
+	text := "1234"
 	if decimals > 0 {
+		if decimals > 2 {
+			decimals = 2
+		}
 		text += "." + ("5" + strings.Repeat("0", decimals))[:decimals]
 	}
 	return i18n.Str("example", text)

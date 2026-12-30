@@ -68,6 +68,17 @@ func (s service) AddCategories(ctx context.Context, picked []Starter) (kernel.Re
 	}})
 }
 
+// starterNeeds are the starter category keys that represent essential needs in a 50/30/20 plan,
+// independent of CategoryClass so "One amount" (Flex) is unchanged.
+var starterNeeds = map[string]bool{
+	"housing":   true,
+	"utilities": true,
+	"groceries": true,
+	"transport": true,
+	"insurance": true,
+	"health":    true,
+}
+
 // picksOf returns the categories somebody picked, or what is wrong with them.
 func picksOf(picked []Starter) ([]domain.Category, error) {
 	var problems kernel.Problems
@@ -91,7 +102,11 @@ func picksOf(picked []Starter) ([]domain.Category, error) {
 		if starters[at].Income {
 			kind = domain.KindIncome
 		}
-		out = append(out, domain.Category{ID: id, Name: name, Kind: kind})
+		need := domain.NeedUnset
+		if kind == domain.KindExpense && starterNeeds[p.Key] {
+			need = domain.NeedNeed
+		}
+		out = append(out, domain.Category{ID: id, Name: name, Kind: kind, Need: need})
 	}
 	return out, problems.Err()
 }

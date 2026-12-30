@@ -45,13 +45,13 @@ type HeroSummary struct {
 	TrackedSpent    int64
 	UnbudgetedSpent int64
 	Plan            int64
-	Remaining    int64 // Plan - Spent (negative when over plan)
-	OverPlan     bool  // true when Spent > Plan && Plan > 0
-	UsedPct      int   // HeadlineUsedPercent(Spent, Plan) — uncapped for display (#116)
-	ElapsedPct   int   // 0..100 elapsed percentage of the viewed period
-	Tone         HeroTone
-	Historical   bool
-	FuturePeriod bool
+	Remaining       int64 // Plan - Spent (negative when over plan)
+	OverPlan        bool  // true when Spent > Plan && Plan > 0
+	UsedPct         int   // HeadlineUsedPercent(Spent, Plan) — uncapped for display (#116)
+	ElapsedPct      int   // 0..100 elapsed percentage of the viewed period
+	Tone            HeroTone
+	Historical      bool
+	FuturePeriod    bool
 }
 
 // BuildHeroSummary computes the glanceable Budgets hero model from the evaluated
@@ -134,20 +134,6 @@ func BuildHeroSummaryWithUnbudgeted(statuses []budgeting.Status, trackedSpent, u
 		s.Tone = HeroTonePositive
 	}
 	return s
-}
-
-// NormalizeHealthFilter maps raw atom strings to one of the known HealthFilter values.
-func NormalizeHealthFilter(raw string) HealthFilter {
-	switch HealthFilter(raw) {
-	case FilterNeedsAttention:
-		return FilterNeedsAttention
-	case FilterOver:
-		return FilterOver
-	case FilterOnTrack:
-		return FilterOnTrack
-	default:
-		return FilterAll
-	}
 }
 
 // MatchesHealthFilter reports whether a budget status satisfies the chosen

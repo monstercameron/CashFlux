@@ -4,7 +4,6 @@ package health
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 
@@ -23,7 +22,7 @@ func keptKey(prefix string) keyed {
 
 // keptSays names the loan payments that are transfers, because they are not in what is kept.
 func keptSays(p health.Page) string {
-	if k := have(p.Kept); k.Case == health.Keeps && k.Loans != nil {
+	if k := have(p.Kept); k.Case == health.Keeps && k.Debts != nil {
 		return "web.health.kept.says.keeps.loans"
 	}
 	return keptKey("web.health.kept.says.")(p)
@@ -35,8 +34,8 @@ func keptWords(ctx context.Context, p health.Page) []design.Part {
 		design.Figure("amount", whole(k.Left), design.Plain), design.Figure("percent", design.Percent(k.Percent), design.Plain), design.Figure("out", whole(k.Out), design.Plain),
 		design.Word("period", period(ctx, p)),
 	}
-	if k.Loans != nil {
-		out = append(out, design.Figure("loans", whole(*k.Loans), design.Plain))
+	if k.Debts != nil {
+		out = append(out, design.Figure("loans", whole(*k.Debts), design.Plain))
 	}
 	return out
 }
@@ -47,15 +46,15 @@ func keptWorked(ctx context.Context, p health.Page) []line {
 		left = "web.health.kept.over"
 	}
 	out := []line{amountLine(ctx, "web.health.kept.in", k.In), amountLine(ctx, "web.health.kept.out", k.Out), amountLine(ctx, left, k.Left)}
-	if k.Loans != nil {
-		out = append(out, amountLine(ctx, "web.health.kept.loans", *k.Loans))
+	if k.Debts != nil {
+		out = append(out, amountLine(ctx, "web.health.kept.loans", *k.Debts))
 	}
 	return out
 }
 
 func keptNotes(ctx context.Context, p health.Page) []string {
 	out := []string{average(ctx, p)}
-	if have(p.Kept).Loans != nil {
+	if have(p.Kept).Debts != nil {
 		out = append(out, i18n.T(ctx, "web.health.kept.transfers"))
 	}
 	if bills := have(p.Kept).Bills.Amount; !bills.IsZero() {
@@ -129,13 +128,13 @@ func debtRows(ctx context.Context, p health.Page) []design.Row {
 func countBudgets(key string) func(context.Context, health.Page) design.Sentence {
 	return func(_ context.Context, p health.Page) design.Sentence {
 		b := have(p.Budgets)
-		return design.SayCount(key, b.Count, design.Figure("kept", strconv.Itoa(b.Kept), design.Plain), design.Figure("over", strconv.Itoa(len(b.Over)), design.Plain))
+		return design.SayCount(key, b.Count, design.Figure("kept", design.CountText(b.Kept), design.Plain), design.Figure("over", design.CountText(len(b.Over)), design.Plain))
 	}
 }
 
 func budgetsOver(ctx context.Context, p health.Page) string {
 	if over := len(have(p.Budgets).Over); over > 0 {
-		return plural(ctx, "web.health.budgets.is.over", over)
+		return design.Plural(ctx, "web.health.budgets.is.over", over)
 	}
 	return i18n.T(ctx, "web.health.budgets.is.none")
 }
@@ -152,7 +151,7 @@ func budgetsOf(p health.Page, id string) string {
 func overRows(ctx context.Context, p health.Page) []design.Row {
 	var rows []design.Row
 	for _, b := range have(p.Budgets).Over {
-		rows = append(rows, design.Row{ID: b.ID, Title: b.Name, Href: budgetsOf(p, b.ID), Tone: design.Bad,
+		rows = append(rows, design.Row{ID: b.ID, Title: design.BudgetName(ctx, b.ID, b.Name), Href: budgetsOf(p, b.ID), Tone: design.Bad,
 			Reading: i18n.T(ctx, "web.health.budgets.overBy", i18n.Str("amount", design.AmountText(b.Amount)))})
 	}
 	return rows
@@ -218,7 +217,7 @@ func average(ctx context.Context, p health.Page) string {
 	if len(p.Months) == 1 {
 		return i18n.T(ctx, "web.health.part.one", i18n.Str("month", design.Month(p.Months[0].From)))
 	}
-	return plural(ctx, "web.health.part.average", len(p.Months))
+	return design.Plural(ctx, "web.health.part.average", len(p.Months))
 }
 
 func link(id, address string) widgets.Action {

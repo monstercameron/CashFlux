@@ -64,9 +64,12 @@ func (p *plan) now(ctx context.Context, page rx.Getter[fixplan.Page]) h.Node {
 		}
 		return s
 	}, func(ctx context.Context, s shape) h.Node {
-		title, over := kit.Lit(stepTitle(ctx, step(rx.Untracked()))), kit.Msg("web.fixplan.is.now")
+		language := design.Tongue(ctx)
+		title := kit.Fn(func(t *rx.Track) string { language(t); return stepTitle(ctx, step(t)) })
+		over := kit.Msg("web.fixplan.is.now")
 		if s.state == fixplan.Ask {
-			title, over = kit.Msg("web.fixplan.ask."+string(s.kind)), kit.Lit(question(ctx, s.asks, s.of))
+			title = kit.Msg("web.fixplan.ask." + string(s.kind))
+			over = kit.Fn(func(t *rx.Track) string { language(t); return question(ctx, s.asks, s.of) })
 		}
 		return design.Panel(ctx, widgets.PanelOpts{
 			Common: kit.Common{ID: "step", Size: kit.SizeLg, Attrs: []h.Item{h.TabIndex(-1), h.OnMount(p.follow(ctx))}},
@@ -92,7 +95,7 @@ func question(ctx context.Context, number, of int) string {
 	if of < 2 {
 		return i18n.T(ctx, "web.fixplan.is.ask")
 	}
-	return i18n.T(ctx, "web.fixplan.is.askOf", i18n.Int("number", number), i18n.Int("count", of))
+	return i18n.T(ctx, "web.fixplan.is.askOf", i18n.Int("number", number), design.Count("count", of))
 }
 
 // follow gives the focus to a step that came because of an answer, and keeps the path above it in

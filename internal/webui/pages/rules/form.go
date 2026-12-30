@@ -32,10 +32,12 @@ func draftOf(form rules.Form) draft {
 // filledIn is the rule the form describes.
 func (d draft) filledIn() rules.Draft {
 	out := d.Draft
-	out.Tags = nil
-	for _, tag := range strings.Split(d.TagLine, ",") {
-		if tag = strings.TrimSpace(tag); tag != "" {
-			out.Tags = append(out.Tags, tag)
+	if d.TagLine != strings.Join(out.Tags, ", ") { // else nobody touched them, and one can have a comma
+		out.Tags = nil
+		for _, tag := range strings.Split(d.TagLine, ",") {
+			if tag = strings.TrimSpace(tag); tag != "" {
+				out.Tags = append(out.Tags, tag)
+			}
 		}
 	}
 	return out
@@ -62,8 +64,8 @@ func (p *page) editing(ctx context.Context, form rules.Form) h.Node {
 			newest, err := p.area.Form(ctx, rules.Seed{RuleID: id})
 			return draftOf(newest), save, err
 		},
-		Says: tryOut.rule, SaveLabel: kit.Msg("web.rules.form.save"), Saved: kit.Msg("web.rules.did.save"),
-		Close: func() { p.open(panel{verb: openVerb, id: id}) },
+		Says:  tryOut.rule,
+		Close: design.LeaveForm(ctx, func() { p.open(panel{verb: openVerb, id: id}) }),
 	})
 }
 
@@ -118,7 +120,7 @@ func (f ruleForm) limits(ctx context.Context, m *validate.TypedForm[draft]) inpu
 		for i, code := range f.Currencies {
 			currencies[i] = kit.Option{Value: code, Label: kit.Lit(code)}
 		}
-		out = append(out, alwaysChoiceInput(m, field("currency"), in, func(d *draft, v string) { d.Currency = v }, currencies))
+		out = append(out, design.ChosenInput(m, field("currency"), in, func(d *draft, v string) { d.Currency = v }, currencies))
 	}
 	out = append(out,
 		design.PickInput(m, field("account"),
@@ -160,16 +162,6 @@ func (f ruleForm) effects(ctx context.Context, m *validate.TypedForm[draft]) inp
 			func(d draft) bool { return d.Reviewed }, func(d *draft, v bool) { d.Reviewed = v }),
 		design.SwitchInput(m, field("leaveOut"),
 			func(d draft) bool { return d.LeaveOut }, func(d *draft, v bool) { d.LeaveOut = v }))
-}
-
-// alwaysChoiceInput renders radios for up to four options and a select without an empty
-// placeholder for five or more, because a currency is always selected.
-func alwaysChoiceInput[T any](m *validate.TypedForm[T], field widgets.Field, get func(T) string, set func(*T, string), opts []kit.Option) widgets.FormField[T] {
-	if len(opts) <= 4 {
-		return design.ChoiceInput(m, field, get, set, opts)
-	}
-	field.Kind, field.Options = widgets.FieldSelect, opts
-	return design.TextInput(m, field, get, set)
 }
 
 // records offers records to search in.

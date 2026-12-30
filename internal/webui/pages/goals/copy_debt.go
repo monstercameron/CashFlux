@@ -23,9 +23,9 @@ var debtCopy = i18n.Catalog{Messages: map[string]string{
 	"web.goals.answer.debts":            "Paying off debts takes another {debts}.",
 	"web.goals.answer.debts.counted":    "This counts {debts} for paying off debts.",
 	"web.goals.answer.doneDebts":        "This month is done: you have set aside {amount}.",
-	"web.goals.answer.doneDebts.member": "This month is done for {member}'s goals: {amount} is set aside.",
+	"web.goals.answer.doneDebts.member": "This month is done for {member} and the household: {amount} is set aside.",
 	"web.goals.answer.onlyDebts":        "Your goals ask for {debts} this month, to pay off debts.",
-	"web.goals.answer.onlyDebts.member": "{member}'s goals ask for {debts} this month, to pay off debts.",
+	"web.goals.answer.onlyDebts.member": "The goals of {member} and the household ask for {debts} this month, to pay off debts.",
 
 	"web.goals.month.nothing.debts": "There is nothing more to set aside this month. You can still add more.",
 	"web.goals.month.debts":         "Paying off debts takes {debts} this month.",

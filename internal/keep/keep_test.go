@@ -38,12 +38,20 @@ type disk struct {
 	fails   error  // of the next writes
 	unread  error  // of all reads
 	during  func() // runs once inside the next write, before it compares
+	reading func() // runs once inside the next read
 	writes  int
 }
 
 func newDisk() *disk { return &disk{values: map[string]string{}, damaged: map[string]bool{}} }
 
-func (d *disk) Read(_ context.Context, names, prefixes []string) (keep.Contents, error) {
+func (d *disk) Read(ctx context.Context, names, prefixes []string) (keep.Contents, error) {
+	if run := d.reading; run != nil {
+		d.reading = nil
+		run()
+	}
+	if err := ctx.Err(); err != nil {
+		return keep.Contents{}, err
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	out := keep.Contents{Values: map[string]string{}, Errors: map[string]error{}, Source: maps.Clone(d.values)}
@@ -192,6 +200,15 @@ func open(t *testing.T, d *disk) *window {
 	w := closed(t, d)
 	ok(t, w.open(t))
 	return w
+}
+
+// decided goes on after an Open that asked, because err says that saved changes are missing.
+func (w *window) decided(t *testing.T, err error) {
+	t.Helper()
+	if !errors.Is(err, keep.ErrMissing) {
+		t.Fatalf("Open = %v, want that something is missing", err)
+	}
+	ok(t, w.OpenRest(t.Context()))
 }
 
 // change adds an event, as a command does.
@@ -457,11 +474,38 @@ func TestReadingTheOtherWindowFails(t *testing.T) {
 	if err := two.Elsewhere(t.Context()); !errors.Is(err, errDamaged) {
 		t.Fatal(err)
 	}
-	two.is(t, settings.SavingStatus{State: settings.SavingFails, Trouble: settings.TroubleUnread, Copied: true})
+	// Nothing of this window is unsaved, so it says nothing, and looks again by itself.
+	two.is(t, settings.SavingStatus{Copied: true})
+	two.clock.ring(t)
+	two.is(t, settings.SavingStatus{Copied: true})
 	d.unread = nil
-	two.clock.ring(t) // nothing to save here
-	ok(t, two.Elsewhere(t.Context()))
+	two.clock.ring(t)
 	two.shows(t, "one")
+	if two.clock.planned != nil {
+		t.Error("it looks again after it has seen everything")
+	}
+	for _, status := range two.told {
+		if status.State != settings.SavingQuiet {
+			t.Errorf("it told %+v", status)
+		}
+	}
+}
+
+func TestReadingTheOtherWindowFailsWithUnsavedChanges(t *testing.T) {
+	d := newDisk()
+	one, two := open(t, d), open(t, d)
+	one.change(t, "one")
+	one.clock.ring(t)
+	two.change(t, "two")
+	d.unread = errDamaged
+	if err := two.Elsewhere(t.Context()); !errors.Is(err, errDamaged) {
+		t.Fatal(err)
+	}
+	two.is(t, settings.SavingStatus{State: settings.SavingFails, Trouble: settings.TroubleUnread, Unsaved: 1})
+	d.unread = nil
+	two.clock.ring(t)
+	two.is(t, settings.SavingStatus{State: settings.SavingStopped, Unsaved: 1})
+	d.holds(t, "one") // the person decides what happens to "two"
 }
 
 func TestWhatCannotBeOpenedIsNotOverwritten(t *testing.T) {
@@ -586,7 +630,8 @@ func TestAnEarlierPasscode(t *testing.T) {
 	}
 }
 
-// The current app writes changes one after the other beside the checkpoint. One of them is damaged.
+// The current app writes changes one after the other beside the checkpoint. A damaged one is left over from before, and
+// the last save is there: nobody is asked about it.
 func TestADamagedJournalIsRepaired(t *testing.T) {
 	d := newDisk()
 	w := open(t, d)
@@ -594,7 +639,8 @@ func TestADamagedJournalIsRepaired(t *testing.T) {
 	w.clock.ring(t)
 	stray := saved.WorkspacePrefix(saved.DefaultWorkspace) + "old:batch"
 	d.values[stray], d.damaged[stray] = "x", true
-	w = open(t, d)
+	w = closed(t, d)
+	ok(t, w.open(t))
 	w.shows(t, "one")
 	if _, there := d.values[stray]; there {
 		t.Error("the damaged record is found again at every start")
@@ -606,11 +652,11 @@ func TestADamagedJournalIsRepaired(t *testing.T) {
 	w.clock.ring(t)
 	d.holds(t, "one two")
 
-	// While it is being repaired, another window writes.
+	// While it is being repaired, another window writes, and that one cannot be read: now something is missing.
 	d.values[stray], d.damaged[stray] = "x", true
 	other := closed(t, d)
 	d.during = func() { d.values[saved.GenerationKey] = "elsewhere" }
-	ok(t, other.open(t))
+	other.decided(t, other.open(t))
 	other.shows(t, "one two")
 }
 
@@ -833,5 +879,31 @@ func TestTheAppHearsThatAChangeIsSaved(t *testing.T) {
 	ok(t, w.Save(t.Context()))
 	if w.heard != 1 {
 		t.Errorf("it heard %d times", w.heard)
+	}
+}
+
+// The app looks and saves on behalf of a page. When the person leaves that page meanwhile, nothing is wrong
+// with the storage: nobody hears of trouble, and what was begun is done.
+func TestLeavingThePageIsNoTrouble(t *testing.T) {
+	for name, act := range map[string]func(*window, context.Context) error{
+		"look": func(w *window, ctx context.Context) error { return w.Elsewhere(ctx) },
+		"save": func(w *window, ctx context.Context) error { return w.Save(ctx) },
+		"alone": func(w *window, ctx context.Context) error {
+			return w.Alone(ctx, func() error { return nil })
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDisk()
+			w := open(t, d)
+			w.change(t, "one")
+			ctx, leave := context.WithCancel(t.Context())
+			d.reading, d.during = leave, leave
+			ok(t, act(w, ctx))
+			if got := w.Status(); got.State != settings.SavingQuiet || got.Trouble != "" {
+				t.Errorf("the person hears %+v", got)
+			}
+			ok(t, w.Save(t.Context()))
+			d.holds(t, "one")
+		})
 	}
 }

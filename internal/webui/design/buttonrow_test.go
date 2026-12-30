@@ -136,3 +136,36 @@ func TestStickyBarCoversDrawerBottomRing(t *testing.T) {
 		}
 	}
 }
+
+func TestWithMoreStaysOnOneLine(t *testing.T) {
+	mux := router.New()
+	mux.Handle("/t", func(ctx context.Context, _ *router.Context) h.Node {
+		return design.Record(ctx, design.RecordOpts{
+			Main:    &widgets.Action{ID: "edit", Label: kit.Lit("Edit")},
+			Actions: []widgets.Action{{ID: "cat", Label: kit.Lit("Change category")}},
+			More:    []widgets.MenuEntry{{ID: "dup", Label: kit.Lit("Duplicate")}},
+		})
+	})
+	page := testkit.RenderSSR(t, app.New(mux, app.WithGlobalCSS(design.GlobalCSS(design.Theme())...)), "/t")
+	got := strings.ReplaceAll(page.CSS, " ", "")
+	for _, want := range []string{
+		"flex-wrap:nowrap",
+		"[data-button-row]>[data-with-more]",
+		"flex:10auto",
+		"max-inline-size:100%",
+		`[data-with-more][aria-haspopup="menu"]`,
+		`[data-with-more][aria-haspopup="menu"]>*`,
+		`[data-actions][aria-haspopup="menu"]`,
+		`[data-actions][aria-haspopup="menu"]>*`,
+		"white-space:nowrap",
+		"flex:none",
+		"inline-size:max-content",
+		"min-inline-size:max-content",
+		"overflow-wrap:normal",
+		"word-break:normal",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("withMore CSS missing %q", want)
+		}
+	}
+}

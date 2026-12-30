@@ -12,8 +12,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dedupe"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
-	"github.com/monstercameron/CashFlux/internal/txnlinks"
 )
 
 func (s service) Compare(ctx context.Context, transactionID string, tickedIDs []string) (Comparison, error) {
@@ -38,7 +38,7 @@ func (s service) Compare(ctx context.Context, transactionID string, tickedIDs []
 			return Comparison{}, err
 		}
 		out.Lines = everyone.lines()
-		ticked := suggested(copies.Entries)
+		ticked := copies.Suggested()
 		if tickedIDs != nil {
 			ticked = pick(copies.Entries, tickedIDs)
 		}
@@ -83,27 +83,6 @@ func (b *books) copyOf(entry Entry, e dedupe.Entry) Copy {
 	return out
 }
 
-// suggested are the entries that are ticked at first. Of three or more, one of each origin: a file does
-// not list a payment twice, so further ones from it are probably payments of their own.
-func suggested(entries []dedupe.Entry) []dedupe.Entry {
-	if len(entries) < 3 {
-		return entries
-	}
-	seen := map[string]bool{}
-	var out []dedupe.Entry
-	for _, e := range entries {
-		origin := cmp.Or(e.From.SourceDocID, "by "+string(e.From.Source))
-		if !seen[origin] {
-			seen[origin] = true
-			out = append(out, e)
-		}
-	}
-	if len(out) < 2 {
-		return entries
-	}
-	return out
-}
-
 func (p *plan) idsOf(o option) []string {
 	ids := make([]string, len(o))
 	for i, at := range o {
@@ -138,7 +117,7 @@ func (p *plan) kept() ([]Carried, error) {
 		}
 	}
 	out = append(out, p.some(CarriedNote, false, func(t domain.Transaction) []string { return []string{t.Note} })...)
-	out = append(out, p.some(CarriedTag, false, func(t domain.Transaction) []string { return t.Tags })...)
+	out = append(out, p.some(CarriedTag, false, func(t domain.Transaction) []string { return domain.PersonTags(t.Tags) })...)
 	for i, e := range p.ticked {
 		have := map[string]bool{}
 		for _, row := range e.Rows() {
@@ -243,15 +222,11 @@ func (p *plan) refund(link domain.TxnLink, add func(string, []string, Carried)) 
 	if len(link.TxnIDs) != 2 || !p.involved(link.TxnIDs) {
 		return nil
 	}
-	purchase, bought, err := kernel.Get(p.b.r, kernel.Transactions, link.TxnIDs[0])
-	if err != nil {
+	back, err := kernelread.RefundBack(p.b.r, link, p.links)
+	if err != nil || back.Currency == "" { // one of the payments is not there
 		return err
 	}
-	back, came, err := kernel.Get(p.b.r, kernel.Transactions, link.TxnIDs[1])
-	if err != nil || !bought || !came {
-		return err
-	}
-	add(link.ID, link.TxnIDs, Carried{Kind: CarriedRefund, Amount: txnlinks.RefundNet(link, purchase, back)})
+	add(link.ID, link.TxnIDs, Carried{Kind: CarriedRefund, Amount: back})
 	return nil
 }
 

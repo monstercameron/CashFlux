@@ -21,7 +21,7 @@ test.describe("all-routes smoke", { tag: "@prod" }, () => {
 
   test("light theme recolors every sampled route without error", async ({ app, errors }) => {
     await setTheme(app, "light");
-    for (const route of ["/", "/transactions", "/reports", "/settings", "/subscriptions", "/p/priya-business"]) {
+    for (const route of ["/", "/transactions", "/reports", "/settings", "/recurring", "/p/priya-business"]) {
       await nav(app, route);
       await expect
         .poll(() => app.evaluate(() => document.documentElement.getAttribute("data-theme")))

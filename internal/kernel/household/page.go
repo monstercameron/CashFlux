@@ -86,7 +86,7 @@ func (f *facts) open(id string) (Details, error) {
 		case d.Kind == Payment:
 			return Details{Payment: &d.Entry}, nil
 		default:
-			return Details{Cost: &CostDetails{Entry: d.Entry, Unclear: d.unclear, Parts: f.everyones(d)}}, nil
+			return Details{Cost: &CostDetails{Entry: d.Entry, TransactionID: d.transactionID, Unclear: d.unclear, Parts: f.everyones(d)}}, nil
 		}
 	}
 	return Details{}, kernel.ErrNotFound
@@ -136,6 +136,9 @@ func (f *facts) details(m domain.Member) (PersonDetails, error) {
 		return PersonDetails{}, err
 	}
 	out.Accounts, out.Budgets, out.Goals, out.Tasks = theirs.inUse()
+	if out.SharedAccounts, out.SharedBudgets, err = f.sharedInUse(m.ID); err != nil {
+		return PersonDetails{}, err
+	}
 	out.Fields, err = ownFields(f.r)
 	return out, err
 }

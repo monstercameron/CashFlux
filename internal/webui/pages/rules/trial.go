@@ -6,7 +6,6 @@ import (
 	"context"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -41,9 +40,7 @@ func (p *page) trial() trial { return trial{p, rx.New(&tried{})} }
 
 // remember keeps a result, unless a newer one has been asked for.
 func (t trial) remember(ctx context.Context, now tried) {
-	if ctx.Err() == nil {
-		t.newest.Set(&now)
-	}
+	design.WhenHeard(ctx, func() { t.newest.Set(&now) })
 }
 
 // triedField lists the transactions of the trial at the end of a form.
@@ -105,8 +102,8 @@ func moves(ctx context.Context, change rules.Changed) string {
 	case to.ID == "" && to.Name == "":
 		return ""
 	case from.ID == "" || from.Gone:
-		return say(ctx, "tried.into", i18n.Str("category", to.Name))
+		return say(ctx, "tried.into", design.Named("category", to.Name))
 	default:
-		return say(ctx, "tried.moves", i18n.Str("from", from.Name), i18n.Str("to", to.Name))
+		return say(ctx, "tried.moves", design.Named("from", from.Name), design.Named("to", to.Name))
 	}
 }

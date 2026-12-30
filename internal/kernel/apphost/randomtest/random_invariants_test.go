@@ -262,14 +262,11 @@ func snapshotAccountBalances(ctx context.Context, k *kernel.Kernel, today time.T
 	return out, got.txns, nil
 }
 
-// checkBalancesAndTransfers verifies:
-//  1. internal/integrity.Run produces zero warning-severity findings.
-//  2. Every account's reported Accounts.Balance equals opening + sum(entries <= today).
-//  3. Every transaction matches its account's currency and belongs to an existing account.
-//  4. Every transfer group has exactly 2 legs on 2 distinct accounts, pointing at each other,
-//     going in opposite directions, and summing to 0 when in the same currency.
-func checkBalancesAndTransfers(ctx context.Context, h *apphost.Host, today time.Time) error {
-	books, err := kernel.Query(ctx, h.Kernel, func(r kernel.Reader) (integrity.Input, error) {
+// checkIntegrity runs internal/integrity.Run over the whole household and fails on any
+// warning-severity finding (including transfer-extras, split-category, category-direction,
+// and money-back-category).
+func checkIntegrity(ctx context.Context, k *kernel.Kernel, today time.Time) error {
+	books, err := kernel.Query(ctx, k, func(r kernel.Reader) (integrity.Input, error) {
 		return kernelread.Books(r, today)
 	})
 	if err != nil {
@@ -279,6 +276,19 @@ func checkBalancesAndTransfers(ctx context.Context, h *apphost.Host, today time.
 		if finding.Severity == integrity.SevWarning {
 			return fmt.Errorf("integrity warning: %v", finding)
 		}
+	}
+	return nil
+}
+
+// checkBalancesAndTransfers verifies:
+//  1. internal/integrity.Run produces zero warning-severity findings.
+//  2. Every account's reported Accounts.Balance equals opening + sum(entries <= today).
+//  3. Every transaction matches its account's currency and belongs to an existing account.
+//  4. Every transfer group has exactly 2 legs on 2 distinct accounts, pointing at each other,
+//     going in opposite directions, and summing to 0 when in the same currency.
+func checkBalancesAndTransfers(ctx context.Context, h *apphost.Host, today time.Time) error {
+	if err := checkIntegrity(ctx, h.Kernel, today); err != nil {
+		return err
 	}
 
 	bals, txns, err := snapshotAccountBalances(ctx, h.Kernel, today)
@@ -425,6 +435,9 @@ func checkMoneyConservation(
 		delta int64
 	}
 	var transferDeltas []txDelta
+	// A day before the last month of a loan changes the interest that was booked since. It is no part of
+	// the transfer, and what it does to the balance is compared with the receipt like all the rest.
+	interest := func(id string) bool { return strings.HasPrefix(id, "loan-interest-") }
 	for _, ch := range receipt.Changes {
 		switch ch.Table {
 		case "accounts":
@@ -450,7 +463,7 @@ func checkMoneyConservation(
 				expected[oldT.AccountID] -= oldT.Amount.Amount
 				if oldT.TransferGroupID != "" {
 					transferDeltas = append(transferDeltas, txDelta{group: oldT.TransferGroupID, cur: oldT.Amount.Currency, delta: -oldT.Amount.Amount})
-				} else {
+				} else if !interest(oldT.ID) {
 					nonTransferDelta[oldT.AccountID] -= oldT.Amount.Amount
 				}
 			}
@@ -461,7 +474,7 @@ func checkMoneyConservation(
 				expected[newT.AccountID] += newT.Amount.Amount
 				if newT.TransferGroupID != "" {
 					transferDeltas = append(transferDeltas, txDelta{group: newT.TransferGroupID, cur: newT.Amount.Currency, delta: newT.Amount.Amount})
-				} else {
+				} else if !interest(newT.ID) {
 					nonTransferDelta[newT.AccountID] += newT.Amount.Amount
 				}
 			}
@@ -539,7 +552,7 @@ func checkSaveLoadRoundTrip(ctx context.Context, app *appstate.App, h *apphost.H
 	if err != nil {
 		return fmt.Errorf("save/load: dump json app: %w", err)
 	}
-	if diff := diffStorageNormalized(origDump, jsonDump); diff != "" {
+	if diff := diffStorageNormalized(origDump, jsonDump, true); diff != "" {
 		return fmt.Errorf("save/load (JSON): loaded household differs from saved:\n%s", diff)
 	}
 	jsonHome, err := jsonHost.Dashboard.Page(ctx, dashboard.View{})
@@ -579,7 +592,7 @@ func checkSaveLoadRoundTrip(ctx context.Context, app *appstate.App, h *apphost.H
 	if err != nil {
 		return fmt.Errorf("save/load: dump sqlite app: %w", err)
 	}
-	if diff := diffStorageNormalized(origDump, sqlDump); diff != "" {
+	if diff := diffStorageNormalized(origDump, sqlDump, true); diff != "" {
 		return fmt.Errorf("save/load (SQLite): loaded household differs from saved:\n%s", diff)
 	}
 	sqlHome, err := sqlHost.Dashboard.Page(ctx, dashboard.View{})
@@ -594,8 +607,9 @@ func checkSaveLoadRoundTrip(ctx context.Context, app *appstate.App, h *apphost.H
 
 // diffStorageNormalized compares two storage snapshots by canonicalized JSON per record
 // (ignoring insignificant JSON whitespace differences across export/import, while catching
-// any dropped/altered record, table, or field).
-func diffStorageNormalized(a, b storageSnapshot) string {
+// any dropped/altered record, table, or field). When omitDevice is true (JSON backup round-trip),
+// device-local keys excluded by appstate.OfDevice are skipped.
+func diffStorageNormalized(a, b storageSnapshot, omitDevice bool) string {
 	if bytes.Equal(a.raw, b.raw) {
 		return ""
 	}
@@ -607,6 +621,9 @@ func diffStorageNormalized(a, b storageSnapshot) string {
 			}
 			m := make(map[string]string, len(td.records))
 			for _, r := range td.records {
+				if omitDevice && (td.name == "appkv" || td.name == "settingskv") && appstate.OfDevice(r.ID) {
+					continue
+				}
 				val := canonicalJSON(r.Data)
 				// A brand-new empty DB has no settings[app] row until SQLiteStore.Load inserts
 				// the zero-value settings struct ({"baseCurrency":""}); both decode identically.
@@ -681,6 +698,35 @@ func canonicalJSON(raw []byte) string {
 		return string(raw)
 	}
 	return string(b)
+}
+
+// checkMoneyBack reports a payment that is money back and has a category for income, whole or in its split.
+func checkMoneyBack(ctx context.Context, k *kernel.Kernel) error {
+	_, err := kernel.Query(ctx, k, func(r kernel.Reader) (struct{}, error) {
+		list, err := kernel.List(r, kernel.Categories)
+		if err != nil {
+			return struct{}{}, err
+		}
+		income := map[string]bool{}
+		for _, c := range list {
+			income[c.ID] = c.Kind == domain.KindIncome
+		}
+		payments, err := kernel.List(r, kernel.Transactions)
+		if err != nil {
+			return struct{}{}, err
+		}
+		for _, t := range payments {
+			filed := []string{t.CategoryID}
+			for _, line := range t.Splits {
+				filed = append(filed, line.CategoryID)
+			}
+			if t.IsMoneyBack() && slices.ContainsFunc(filed, func(id string) bool { return income[id] }) {
+				return struct{}{}, fmt.Errorf("%s is money back under a category for income: %q", t.ID, filed)
+			}
+		}
+		return struct{}{}, nil
+	})
+	return err
 }
 
 // checkCrossPageAgreement verifies that every page that displays the same figure agrees with Home
@@ -759,21 +805,32 @@ func checkCrossPageAgreement(ctx context.Context, h *apphost.Host, today time.Ti
 		for _, line := range budPage.Budgets {
 			budLines[line.ID] = line
 		}
-		if home.Tiles.Budgets != nil {
+		if home.Tiles.Budgets != nil && budPage.Pool != nil {
+			if err := sameEveryday(home.Tiles.Budgets, budPage.Pool); err != nil {
+				return fmt.Errorf("cross-page (%q): %w", member, err)
+			}
+		}
+		if home.Tiles.Budgets != nil && budPage.Pool == nil {
 			if home.Tiles.Budgets.Total != len(budLines) {
 				return fmt.Errorf("cross-page (%q): budget count Home=%d, Budgets=%d", member, home.Tiles.Budgets.Total, len(budLines))
 			}
-			words := map[budgets.State]string{budgets.OnTrack: "ok"}
 			for _, row := range home.Tiles.Budgets.Rows {
 				line, ok := budLines[row.ID]
 				if !ok {
 					return fmt.Errorf("cross-page (%q): budget %s on Home missing from Budgets.Page", member, row.ID)
 				}
-				if row.Spent != line.Spent || row.Limit != line.Limit {
-					return fmt.Errorf("cross-page (%q): budget %s Home=(spent %v, limit %v), Budgets=(spent %v, limit %v)",
-						member, row.ID, row.Spent, row.Limit, line.Spent, line.Limit)
+				// Home has room for one figure, so it counts bills paid by transfer in what is spent. Budgets names them apart.
+				spent := line.Spent
+				if !line.Saving && line.PaidByTransfer.IsPositive() {
+					if spent, err = spent.Add(line.PaidByTransfer); err != nil {
+						return fmt.Errorf("cross-page (%q): budget %s: %w", member, row.ID, err)
+					}
 				}
-				wantState := cmp.Or(words[line.State], string(line.State))
+				if row.Spent != spent || row.Limit != line.Limit {
+					return fmt.Errorf("cross-page (%q): budget %s Home=(spent %v, limit %v), Budgets=(spent and paid by transfer %v, limit %v)",
+						member, row.ID, row.Spent, row.Limit, spent, line.Limit)
+				}
+				wantState := homeWord(line)
 				if string(row.State) != wantState || row.Percent != line.Percent {
 					return fmt.Errorf("cross-page (%q): budget %s state Home=(%s %d%%), Budgets=(%s %d%%)",
 						member, row.ID, row.State, row.Percent, wantState, line.Percent)
@@ -886,6 +943,18 @@ func checkCrossPageAgreement(ctx context.Context, h *apphost.Host, today time.Ti
 			}
 		}
 
+		// Transactions says the same of this month as Reports.
+		month, err := h.Transactions.Page(ctx, transactions.View{Time: transactions.Time{Kind: transactions.ThisMonth}})
+		if err != nil {
+			return fmt.Errorf("cross-page: Transactions.Page this month: %w", err)
+		}
+		if !repPage.Empty {
+			spent := month.Answer.Spent.Amount.Amount - month.Answer.Back.Amount.Amount
+			if month.Answer.In.Amount.Amount != repPage.In.Amount.Amount || spent != repPage.Out.Amount.Amount {
+				return fmt.Errorf("cross-page: this month Transactions=(in %v, spent %d), Reports=(in %v, out %v)", month.Answer.In.Amount, spent, repPage.In.Amount, repPage.Out.Amount)
+			}
+		}
+
 		// 6. Recurring vs Home Bills & Forecast Start.
 		var recPage recurring.Page
 		var recLoaded bool
@@ -895,10 +964,17 @@ func checkCrossPageAgreement(ctx context.Context, h *apphost.Host, today time.Ti
 				return fmt.Errorf("cross-page: Recurring.Page: %w", err)
 			}
 			recLoaded = true
-			due := map[string]money.Money{}
+			due, entered := map[string]money.Money{}, map[string]int{}
 			addDue := func(d recurring.Due) {
 				if d.BillID != "" {
 					due[d.BillID+day(d.Day)] = d.Amount
+				}
+				// One line stands for a bill whose payment is entered for a later day: the payment, on its own
+				// day. It names the bill only when the due date is among the days shown.
+				if d.State == recurring.Entered && d.ItemID != "" {
+					due["recurring:"+d.ItemID+day(d.Day)] = d.Amount
+				} else if d.State == recurring.Entered {
+					entered[day(d.Day)+d.Amount.Abs().String()]++
 				}
 			}
 			for _, open := range recPage.Agenda.Dues {
@@ -914,6 +990,10 @@ func checkCrossPageAgreement(ctx context.Context, h *apphost.Host, today time.Ti
 			}
 			for _, bill := range home.Tiles.Bills.Rows {
 				key := bill.ID + day(bill.Due)
+				if same := day(bill.Due) + bill.Amount.Abs().String(); due[key].IsZero() && entered[same] > 0 {
+					entered[same]--
+					continue
+				}
 				if want, ok := due[key]; !ok || bill.Amount.Abs() != want.Abs() {
 					return fmt.Errorf("cross-page: bill %s on %s Home=%v, Recurring=%v (present=%v)", bill.ID, day(bill.Due), bill.Amount.Abs(), want.Abs(), ok)
 				}
@@ -1120,4 +1200,35 @@ func clampMinor(v int64) int64 {
 		return -limit
 	}
 	return v
+}
+
+// homeStates are Home's words for the standings of a budget for spending that Budgets lists under "needs a look".
+var homeStates = map[budgets.Standing]string{
+	budgets.OverLimit: "over", budgets.ShortForBills: "near", budgets.HeadingOver: "near", budgets.NearlyUsed: "near",
+}
+
+// homeWord is what Home calls the standing of a line.
+func homeWord(line budgets.Line) string {
+	if line.Saving || line.Standing == budgets.Unknown {
+		return cmp.Or(map[budgets.State]string{budgets.OnTrack: "ok"}[line.State], string(line.State))
+	}
+	return cmp.Or(homeStates[line.Standing], "ok")
+}
+
+// sameEveryday holds what Home says with the flex method against Budgets: the everyday amount is the only budget.
+func sameEveryday(home *dashboard.Budgets, pool *budgets.Pool) error {
+	want := 0
+	if pool.NoRate != "" || pool.Target.IsPositive() {
+		want = 1
+	}
+	if !home.Everyday || home.Total != want {
+		return fmt.Errorf("with flex Home counts %d budgets (everyday %v), want %d for %+v", home.Total, home.Everyday, want, pool)
+	}
+	for _, row := range home.Rows {
+		if row.ID != budgets.EverydayID || row.Spent != pool.Spent || row.Limit != pool.Target || row.Percent != pool.Percent ||
+			string(row.State) != cmp.Or(homeStates[pool.Standing], "ok") {
+			return fmt.Errorf("everyday amount Home=%+v, Budgets=%+v", row, pool)
+		}
+	}
+	return nil
 }

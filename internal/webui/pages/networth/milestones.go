@@ -43,7 +43,7 @@ func ahead(ctx context.Context, next *networth.Next) string {
 	if next == nil {
 		return ""
 	}
-	return plural(ctx, "web.networth.next", next.Months, i18n.Str("amount", whole(next.Amount)))
+	return design.Plural(ctx, "web.networth.next", next.Months, i18n.Str("amount", whole(next.Amount)))
 }
 
 func milestoneRows(ctx context.Context, list []networth.Milestone) []design.Row {
@@ -55,7 +55,7 @@ func milestoneRows(ctx context.Context, list []networth.Milestone) []design.Row 
 			Title: i18n.T(ctx, "web.networth.mile."+string(m.Kind), amount, before), Detail: design.Month(m.Day),
 		}
 		if m.Months > 0 {
-			rows[i].Detail = plural(ctx, "web.networth.mile.after", m.Months, i18n.Str("month", design.Month(m.Day)), before)
+			rows[i].Detail = design.Plural(ctx, "web.networth.mile.after", m.Months, i18n.Str("month", design.Month(m.Day)), before)
 		}
 	}
 	return rows
@@ -65,7 +65,7 @@ func milestoneRows(ctx context.Context, list []networth.Milestone) []design.Row 
 func pace(ctx context.Context, p networth.Page) string {
 	switch {
 	case p.Next != nil:
-		return plural(ctx, "web.networth.mile.pace", p.Next.Average, i18n.Str("amount", whole(p.Next.PerMonth)))
+		return design.Plural(ctx, "web.networth.mile.pace", p.Next.Average, i18n.Str("amount", whole(p.Next.PerMonth)))
 	case p.Stalled:
 		return i18n.T(ctx, "web.networth.mile.stalled")
 	}

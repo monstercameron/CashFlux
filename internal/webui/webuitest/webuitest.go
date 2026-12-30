@@ -18,10 +18,10 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/testkit"
 
-	copytext "github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernelcopy"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -32,8 +32,12 @@ const patience = 10 * time.Second
 type App struct {
 	*kerneltest.Fixture
 	commits *design.Commits
+	// CannotSave is design.Runtime.CannotSave.
+	CannotSave rx.Getter[bool]
 	// Visit is wired into design.Runtime.Visit for tests that verify visit-on-mount flows.
 	Visit func(context.Context, func(context.Context) (kernel.Receipt, error)) (kernel.Receipt, error)
+	// InSteps is design.Runtime.InSteps: the page draws only its first part until Rest is called.
+	InSteps bool
 }
 
 // oneThread runs page tests on one processor, because a browser has one thread. On several, an answer
@@ -62,6 +66,9 @@ func New(tb testing.TB) *App {
 func (a *App) Tell(ctx context.Context, command string) {
 	a.commits.Committed(ctx, kernel.Receipt{Command: command})
 }
+
+// NewDay tells the open pages that a new day may have begun, as the app does when it looks at the clock.
+func (a *App) NewDay() { a.commits.NewDay() }
 
 // rest waits until answers that were on their way have ended, so that none is still drawn when the
 // test is over. before is how much ran before the page was opened.
@@ -95,30 +102,65 @@ type Screen struct {
 	*testkit.TestDOM
 	User *testkit.UserEvent
 	tb   testing.TB
+	rt   *rx.Runtime
 }
+
+// plainText removes invisible line-break joiners (U+2060) and turns non-breaking spaces (U+00A0)
+// into ordinary spaces so page tests read screen text the way a person does.
+var plainText = strings.NewReplacer("\u2060", "", "\u00a0", " ")
+
+// PlainText normalizes invisible line-break characters (U+2060 and U+00A0) for readable assertions.
+func PlainText(text string) string { return plainText.Replace(text) }
+
+// Text returns the page's visible text with invisible line-break characters normalized.
+func (s *Screen) Text() string { return PlainText(s.TestDOM.Text()) }
 
 // Open opens a page at address, which may have a query. path is where the page lives.
 func (a *App) Open(tb testing.TB, path, address string, page router.PageFunc, copy i18n.Catalog) *Screen {
+	tb.Helper()
+	return a.open(tb, address, copy, func(mux *router.Mux, frame router.LayoutFunc) {
+		mux.Layout(frame, func(mux *router.Mux) { mux.Handle(path, page) })
+	})
+}
+
+// OpenAmong is Open with several pages by their paths, for what leads from one to another. As in the app, what stands
+// around the page is kept while one page takes the place of another.
+func (a *App) OpenAmong(tb testing.TB, pages map[string]router.PageFunc, address string, copy i18n.Catalog) *Screen {
+	tb.Helper()
+	return a.open(tb, address, copy, func(mux *router.Mux, frame router.LayoutFunc) {
+		mux.Handle("/{rest...}", func(ctx context.Context, rc *router.Context) h.Node {
+			var all []h.Item
+			for path, page := range pages {
+				all = append(all, h.If(func(t *rx.Track) bool { return rc.Path(t) == path }, func(ctx context.Context) h.Node { return page(ctx, rc) }))
+			}
+			return frame(ctx, rc, h.Div(all...))
+		}, router.KeepAlive())
+	})
+}
+
+func (a *App) open(tb testing.TB, address string, copy i18n.Catalog, mount func(*router.Mux, router.LayoutFunc)) *Screen {
 	tb.Helper()
 	// CashFlux starts in the browser, and testkit can only mount an app over what a server rendered.
 	// So the server renders nothing (monstercameron/GoWebFrameWerks#211).
 	started := rx.New(false)
 	mux := router.New()
-	mux.Layout(func(ctx context.Context, _ *router.Context, outlet h.Node) h.Node {
+	mount(mux, func(ctx context.Context, rc *router.Context, outlet h.Node) h.Node {
+		design.FollowAddress(ctx, rc)
 		return h.Div(h.If(started.Get, func(ctx context.Context) h.Node {
 			return h.Div(outlet, design.Messages(ctx))
 		}), h.Div(h.ID("modal-root")))
-	}, func(mux *router.Mux) { mux.Handle(path, page) })
-	words := copytext.DefaultBundle()
-	translate := func(key string, args ...any) string { return words.T(copytext.English, key, args...) }
+	})
+	translate := kerneltext.Say
+	var rt *rx.Runtime
 	ui := app.New(mux,
 		app.WithI18n(i18n.Config{DefaultLocale: "en", Supported: []string{"en"}, Bundle: design.Bundle(copy)}),
 		app.WithSetup(func(ctx context.Context) context.Context {
+			rt, _ = rx.RuntimeFromContext(ctx)
 			return design.Provide(ctx, &design.Runtime{
-				Kernel: a.Kernel, Commits: a.commits.Version(),
+				Kernel: a.Kernel, Commits: a.commits.Version(), Alerts: a.commits.Alerts(), Days: a.commits.Days(),
 				Problem: func(err error) string { return kernelcopy.Problem(err, translate) },
 				Notices: func(notices []kernel.Notice) string { return kernelcopy.Notices(notices, translate) },
-				Visit:   a.Visit,
+				Visit:   a.Visit, CannotSave: a.CannotSave, InSteps: a.InSteps,
 			})
 		}),
 	)
@@ -129,7 +171,13 @@ func (a *App) Open(tb testing.TB, path, address string, page router.PageFunc, co
 	dom := env.HydrateSSR(address)
 	started.Set(true)
 	env.Flush()
-	return &Screen{TestDOM: dom, User: testkit.NewUser(env), tb: tb}
+	return &Screen{TestDOM: dom, User: testkit.NewUser(env), tb: tb, rt: rt}
+}
+
+// Rest lets a page that is drawn in steps draw all the rest, as it does when somebody prints it.
+func (s *Screen) Rest() {
+	s.DispatchWindowEventData("beforeprint", testkit.EventData{})
+	s.Flush()
 }
 
 // Find waits for a control or text by its role and name.
@@ -142,14 +190,58 @@ func (s *Screen) Find(role, name string) *testkit.TestEl {
 // saved a form takes no press, and that lasts a moment longer than the message about it.
 func (s *Screen) Press(role, name string) {
 	s.tb.Helper()
-	var control *testkit.TestEl
-	s.WaitFor("the "+role+" "+name+" to take a press", func() bool {
-		control = s.Find(role, name)
-		busy, _ := control.Attr("aria-busy")
-		_, disabled := control.Attr("disabled")
+	ready := func(el *testkit.TestEl) bool {
+		if el == nil || !el.Exists() {
+			return false
+		}
+		busy, _ := el.Attr("aria-busy")
+		_, disabled := el.Attr("disabled")
 		return busy != "true" && !disabled
-	})
-	s.User.Click(control)
+	}
+	for {
+		s.WaitFor("the "+role+" "+name+" to take a press", func() bool {
+			return ready(s.ByRole(role, name))
+		})
+		// It may have been drawn anew since. The press itself is not in a Batch: a form that answers before the end of
+		// one keeps the message of the last time (GoWebFrameWidgets, form.go).
+		s.Flush()
+		if control := s.ByRole(role, name); ready(control) {
+			s.User.Click(control)
+			return
+		}
+	}
+}
+
+// PressInDrawer presses the button of the drawer with this name. The page behind it often has one with the same
+// name: "Add event" opens the form, and "Add event" is what the form ends in.
+func (s *Screen) PressInDrawer(name string) {
+	s.tb.Helper()
+	find := func() *testkit.TestEl {
+		for _, button := range s.QueryAll(`[role="dialog"] button`) {
+			busy, _ := button.Attr("aria-busy")
+			_, disabled := button.Attr("disabled")
+			label := strings.TrimSpace(strings.TrimSuffix(button.Text(), "▾"))
+			if label == name && busy != "true" && !disabled {
+				if id, ok := button.Attr("id"); ok && id != "" {
+					if byID := s.QueryAll(`[id="` + id + `"]`); len(byID) == 1 {
+						return byID[0]
+					}
+				}
+				return button
+			}
+		}
+		return nil
+	}
+	for {
+		s.WaitFor("the button "+name+" of the drawer to take a press", func() bool {
+			return find() != nil
+		})
+		s.Flush()
+		if control := find(); control != nil {
+			s.User.Click(control)
+			return
+		}
+	}
 }
 
 // Field waits for the field with this label.
@@ -157,17 +249,7 @@ func (s *Screen) Field(label string) *testkit.TestEl {
 	s.tb.Helper()
 	var field *testkit.TestEl
 	find := func() bool {
-		field = nil
-		for _, l := range s.QueryAll("label") {
-			// A required field says so after its name.
-			if name, _, _ := strings.Cut(l.Text(), " *"); strings.TrimSpace(name) != label {
-				continue
-			}
-			id, _ := l.Attr("for")
-			if found := s.QueryAll(`[id="` + id + `"]`); id != "" && len(found) > 0 {
-				field = found[0] // a drawer comes after the page behind it
-			}
-		}
+		field = s.fieldNow(label)
 		return field != nil
 	}
 	s.WaitFor("the field "+label, find)
@@ -181,13 +263,41 @@ func (s *Screen) Field(label string) *testkit.TestEl {
 // loses them too.
 func (s *Screen) Fill(label, text string) {
 	s.tb.Helper()
-	field := s.Field(label)
-	s.User.Clear(field)
-	s.User.Type(field, text)
+	s.Field(label)
+	s.rt.Batch(func() {
+		s.Flush()
+		if f := s.fieldNow(label); f != nil {
+			s.User.Clear(f)
+		}
+	})
+	s.Field(label)
+	s.rt.Batch(func() {
+		s.Flush()
+		if f := s.fieldNow(label); f != nil {
+			s.User.Type(f, text)
+		}
+	})
 	s.Flush()
 	if now := s.Field(label).Value(); lost(text, now) {
 		s.tb.Fatalf("letters were lost: %q became %q in the field %s", text, now, label)
 	}
+}
+
+func (s *Screen) fieldNow(label string) *testkit.TestEl {
+	var field *testkit.TestEl
+	for _, l := range s.QueryAll("label") {
+		if name, _, _ := strings.Cut(l.Text(), " *"); strings.TrimSpace(name) != label {
+			continue
+		}
+		id, _ := l.Attr("for")
+		if id == "" {
+			continue
+		}
+		if found := s.QueryAll(`[id="` + id + `"]`); len(found) > 0 {
+			field = found[0]
+		}
+	}
+	return field
 }
 
 // lost reports whether a field has only some of the letters that were typed, in the same order. A

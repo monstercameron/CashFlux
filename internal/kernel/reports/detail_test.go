@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/csvsafe"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -21,7 +22,9 @@ func detail(t *testing.T, api reports.API, view reports.View, lineID string) rep
 	d := must[reports.Detail](t)(api.Line(t.Context(), view, lineID, 9))
 	parts, points := int64(0), int64(0)
 	for _, part := range d.Parts {
-		parts += part.Amount.Amount
+		if part.Kind != reports.NoRate {
+			parts += part.Amount.Amount
+		}
 	}
 	for _, point := range d.Points {
 		points += point.Amount.Amount
@@ -49,7 +52,9 @@ func TestEveryLineCanBeOpened(t *testing.T) {
 			}
 			sum := int64(0)
 			for _, payment := range d.Payments {
-				sum += payment.Counted.Amount
+				if !payment.NoRate {
+					sum += payment.Counted.Amount
+				}
 			}
 			if sum != line.Amount.Amount || d.Count != len(d.Payments) {
 				t.Errorf("by %q: %d payments of %s come to %d", by, d.Count, line.ID, sum)
@@ -78,7 +83,7 @@ func TestCategoryDetail(t *testing.T) {
 	if mart.Name != "Mega Mart" || mart.Counted != usd(3000) || *mart.Whole != usd(5000) {
 		t.Errorf("mart: %+v", mart)
 	}
-	if d := detail(t, api, march, "snacks"); d.PartsBy != reports.Shops || text(d.Parts) != "Mega Mart 30.00 100% new 30.00\n" || d.BudgetID != "" || *d.Line.Percent != 3 {
+	if d := detail(t, api, march, "snacks"); d.PartsBy != reports.Shops || text(d.Parts) != "Mega Mart 30.00 100% new 30.00\n" || d.BudgetID != "b1" || *d.Line.Percent != 3 {
 		t.Errorf("snacks: %+v", d)
 	}
 	none := detail(t, api, march, reports.None)
@@ -210,7 +215,11 @@ func file(t *testing.T, api reports.API, view reports.View, request reports.File
 	if out.MIME != "text/csv" || !strings.HasPrefix(out.Name, string(request.Kind)+"-2026-") || !strings.HasSuffix(out.Name, ".csv") {
 		t.Errorf("file: %s, %s", out.Name, out.MIME)
 	}
-	return string(out.Data)
+	table, marked := strings.CutPrefix(string(out.Data), csvsafe.Mark)
+	if !marked {
+		t.Errorf("%s does not say which letters it has", out.Name)
+	}
+	return table
 }
 
 func TestFiles(t *testing.T) {
@@ -288,5 +297,38 @@ func TestFilesSayWhatTheyAreComparedWith(t *testing.T) {
 	before := page(t, api, view).Before
 	if got := before.From.Format(time.DateOnly) + "/" + before.To.Format(time.DateOnly); !strings.HasSuffix(days, ","+got) {
 		t.Errorf("the page is compared with %s", got)
+	}
+}
+
+func TestUnlinkedMoneyBackIsNotMarkedAsPartial(t *testing.T) {
+	f, api := household(t)
+	fullBack := paid("full-back", on(3, 17), 10000, "food")
+	fullBack.MoneyBack = true
+	splitBack := paid("split-back", on(3, 16), 5000, "")
+	splitBack.MoneyBack = true
+	splitBack.Splits = []domain.CategorySplit{
+		{CategoryID: "food", Amount: usd(2000)},
+		{CategoryID: "office", Amount: usd(3000)},
+	}
+	kerneltest.Seed(t, f, kernel.Transactions, fullBack, splitBack)
+
+	d := detail(t, api, march, "food")
+	byID := map[string]reports.Payment{}
+	for _, p := range d.Payments {
+		byID[p.TransactionID] = p
+	}
+	gotFull, ok := byID["full-back"]
+	if !ok {
+		t.Fatalf("full-back missing from food payments: %+v", d.Payments)
+	}
+	if gotFull.Counted != usd(-10000) || gotFull.Whole != nil || gotFull.Returned != nil {
+		t.Errorf("full unlinked money-back: got %+v, want Counted=-$100 and Whole=nil", gotFull)
+	}
+	gotSplit, ok := byID["split-back"]
+	if !ok {
+		t.Fatalf("split-back missing from food payments: %+v", d.Payments)
+	}
+	if gotSplit.Counted != usd(-2000) || gotSplit.Whole == nil || *gotSplit.Whole != usd(5000) {
+		t.Errorf("split unlinked money-back: got %+v, want Counted=-$20 and Whole=$50", gotSplit)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -14,7 +15,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernelread/rounding"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/roundups"
 	"github.com/monstercameron/CashFlux/internal/settings"
 )
 
@@ -95,6 +98,29 @@ func TestMonthlyRoundUpTakesTheWholeLastMonth(t *testing.T) {
 	}
 }
 
+// Goals can round up too. While both are on, nothing is moved twice: the month waits, and is not taken for done.
+func TestTheMonthWaitsWhileGoalsRoundUp(t *testing.T) {
+	f, api := automatic(t, monthly+"}")
+	kerneltest.Seed(t, f, kernel.Goals, domain.Goal{ID: "trip", Name: "Trip", TargetAmount: usd(1_000_00)})
+	rule := func(on bool) {
+		t.Helper()
+		if _, err := f.Kernel.Do(t.Context(), kernel.Command{Name: "test.rule", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+			return rounding.Save(tx, roundups.Rule{Enabled: on, TargetGoalID: "trip"}.Starting(day(1)))
+		}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rule(true)
+	before := preferences(t, f)
+	if got, err := api.RunMonthlyRoundUp(t.Context(), ""); err != nil || got.Changed() || preferences(t, f) != before {
+		t.Errorf("with both on: %+v, %v", got, err)
+	}
+	rule(false)
+	if _, err := api.RunMonthlyRoundUp(t.Context(), ""); err != nil || !strings.Contains(preferences(t, f), `"roundUpLastPeriod":"2026-03"`) {
+		t.Errorf("on its own again: %s, %v", preferences(t, f), err)
+	}
+}
+
 func TestMonthlyTransferSaysWhyItDidNotRun(t *testing.T) {
 	euro := asset("euro", "Euro", domain.TypeChecking)
 	euro.Currency, euro.OpeningBalance = "EUR", money.New(90_00, "EUR")
@@ -102,7 +128,6 @@ func TestMonthlyTransferSaysWhyItDidNotRun(t *testing.T) {
 	broken.OpeningBalance = money.New(5_00, "EUR")
 	noBalance := "nobody can say what is in an account whose balance is in another currency"
 	for name, c := range map[string]struct{ from, to, want string }{
-		"an account is gone": {"gone", "savings", accounts.ProblemAutomaticAccount},
 		"an account is away": {"checking", "old", accounts.ProblemAutomaticAccount},
 		"a card":             {"card", "savings", accounts.ProblemAutomaticAccount},
 		"no exchange rate":   {"euro", "savings", accounts.ProblemAutomaticRate},
@@ -116,6 +141,11 @@ func TestMonthlyTransferSaysWhyItDidNotRun(t *testing.T) {
 			_, err := api.RunMonthlySweep(t.Context(), "")
 			wantProblems(t, err, c.want)
 		})
+	}
+	// Without its account the rule is off, as on every page.
+	_, off := automatic(t, `{"sweepEnabled":true,"sweepFromAccountId":"gone","sweepToAccountId":"savings"}`)
+	if moved, err := off.RunMonthlySweep(t.Context(), ""); err != nil || moved.Changed() {
+		t.Errorf("an account is gone: %+v, %v", moved, err)
 	}
 	f, api := automatic(t, "{")
 	if _, err := api.RunMonthlySweep(t.Context(), ""); err == nil {
@@ -200,5 +230,26 @@ func TestARoundUpWithoutASizeGoesToAWholeUnit(t *testing.T) {
 		if moved, err := api.RunMonthlyRoundUp(t.Context(), ""); err != nil || moved.Amount != money.New(tt.want, tt.code) {
 			t.Errorf("%s with units %v: moved %v, %v, want %d", tt.code, tt.units, moved.Amount, err, tt.want)
 		}
+	}
+}
+
+// A round-up moves the change of last month only. What the months before it had is told, and stays known until the next
+// one, also on another day of the same month.
+func TestMonthsThatARoundUpLeftOutAreKept(t *testing.T) {
+	f, api := automatic(t, strings.Replace(monthly, `"roundUpEnabled":true`, `"roundUpEnabled":true,"roundUpLastPeriod":"2026-03"`, 1)+"}")
+	for id, date := range map[string]time.Time{"march": day(31), "april": day(32), "may": day(62)} {
+		kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: id, AccountID: "checking", Date: date, Amount: usd(-3_25), Desc: "Shop"})
+	}
+	f.Clock.Set(kerneltest.Now.AddDate(0, 2, 0))
+	moved, err := api.RunMonthlyRoundUp(t.Context(), "")
+	if err != nil || len(moved.LeftOut) != 1 || !moved.LeftOut[0].Equal(day(1)) {
+		t.Fatalf("left out %v, %v, want March", moved.LeftOut, err)
+	}
+	if kept := preferences(t, f); !strings.Contains(kept, `"roundUpLeftOut":"2026-03"`) {
+		t.Errorf("preferences %s", kept)
+	}
+	f.Clock.Set(kerneltest.Now.AddDate(0, 3, 0))
+	if _, err := api.RunMonthlyRoundUp(t.Context(), ""); err != nil || strings.Contains(preferences(t, f), "2026-03") {
+		t.Errorf("a month later it is still told: %s, %v", preferences(t, f), err)
 	}
 }

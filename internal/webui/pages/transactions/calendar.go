@@ -5,7 +5,6 @@ package transactions
 import (
 	"context"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/a11y"
@@ -70,17 +69,15 @@ func (p *ledger) follow(ctx context.Context, s rx.Getter[sheet], sel *daySelecti
 // month is the calendar.
 func (p *ledger) month(ctx context.Context, s rx.Getter[sheet], sel *daySelection) h.Node {
 	shown, chosen := p.follow(ctx, s, sel)
-	now := s(rx.Untracked())
-	today, _ := a11y.ParseISO(now.Today.Format(time.DateOnly))
 	count := func(t *rx.Track, date a11y.CalendarDate) int { return sumOn(s(t).calendar.Days, date.ISO()).Count }
 	isChosen := func(t *rx.Track, date a11y.CalendarDate) bool { return daySet(p.look(t).days())[date.ISO()] }
 	// Capture runs before the gridcell's own Enter/Space handler calls OnChange.
 	note := func(e h.Event) {
 		sel.setModifiers(pressModifiers{ctrl: e.CtrlKey() || e.MetaKey(), shift: e.ShiftKey()})
 	}
-	cal := widgets.Calendar(ctx, widgets.CalendarOpts{
-		Common: kit.Common{ID: "month", AriaLabel: kit.Msg("web.transactions.cal.label")}, Value: chosen, Month: shown, Today: &today,
-		Monday: now.calendar.Monday,
+	o := widgets.CalendarOpts{
+		Common: kit.Common{ID: "month", AriaLabel: kit.Msg("web.transactions.cal.label")}, Value: chosen, Month: shown,
+		WeekStart: new(s(rx.Untracked()).calendar.WeekStart),
 		OnChange: func(iso string) {
 			day, err := time.Parse(time.DateOnly, iso)
 			if err != nil {
@@ -100,9 +97,9 @@ func (p *ledger) month(ctx context.Context, s rx.Getter[sheet], sel *daySelectio
 			day := sumOn(s(t).calendar.Days, date.ISO())
 			label := i18n.T(ctx, "web.transactions.cal.quiet")
 			if day.Count > 0 {
-				label = plural(ctx, "web.transactions.cal.sum", day.Count, i18n.Str("amount", design.FullAmount(day.Total.Amount)))
+				label = design.Plural(ctx, "web.transactions.cal.sum", day.Count, i18n.Str("amount", design.FullAmount(day.Total.Amount)))
 				if len(day.Total.Missing) > 0 {
-					label += ", " + i18n.T(ctx, "web.total.missing", i18n.Str("currencies", strings.Join(day.Total.Missing, ", ")))
+					label += ", " + i18n.T(ctx, "web.total.missing", i18n.Str("currencies", design.Listed(ctx, day.Total.Missing)))
 				}
 			}
 			if isChosen(t, date) {
@@ -122,29 +119,45 @@ func (p *ledger) month(ctx context.Context, s rx.Getter[sheet], sel *daySelectio
 			)
 		},
 		WeekContent: func(ctx context.Context, first a11y.CalendarDate) h.Node {
-			return h.Text(func(t *rx.Track) string {
-				week := sumOn(s(t).calendar.Weeks, first.ISO())
-				if week.Count == 0 {
-					return i18n.T(ctx, "web.transactions.cal.quiet")
-				}
-				amount := design.Whole(week.Total.Amount)
-				if len(week.Total.Missing) > 0 {
-					amount += " " + i18n.T(ctx, "web.transactions.strip.without", i18n.Str("currencies", strings.Join(week.Total.Missing, ", ")))
-				}
-				if !p.phone(t) {
-					return amount // the column is called Week
-				}
-				return i18n.T(ctx, "web.transactions.cal.week", i18n.Str("amount", amount))
-			})
+			return h.Text(func(t *rx.Track) string { return weekText(ctx, sumOn(s(t).calendar.Weeks, first.ISO()), p.phone(t)) })
 		},
+	}
+	cal := design.ByDay(func(t *rx.Track) time.Time { return s(t).Today }, func(ctx context.Context, today time.Time) h.Node {
+		o := o
+		date, _ := a11y.ParseISO(today.Format(time.DateOnly))
+		o.Today = &date
+		return widgets.Calendar(ctx, o)
 	})
 	return h.Div(
 		h.Data(design.CalendarDaysAttr, "true"),
+		h.BindAttr("data-"+design.CalendarNoHeadAttr, func(t *rx.Track) string {
+			cur := s(t)
+			kind := cur.look.view().Time.Kind
+			if !cur.Empty && (kind == transactions.ThisMonth || kind == transactions.Month) {
+				return "true"
+			}
+			return ""
+		}),
 		h.On("pointerdown", note, h.Capture()),
 		h.On("keydown", note, h.Capture()),
 		cal,
 		h.P(h.Data(design.CalendarHelpAttr, "true"), kit.Msg("web.transactions.cal.hint").Node(ctx)),
 	)
+}
+
+// weekText says what a week came to. Its column is called Week, so only a phone names it again.
+func weekText(ctx context.Context, week transactions.DaySum, phone bool) string {
+	if week.Count == 0 {
+		return i18n.T(ctx, "web.transactions.cal.quiet")
+	}
+	amount := design.Whole(week.Total.Amount)
+	if len(week.Total.Missing) > 0 {
+		amount += " " + i18n.T(ctx, "web.transactions.strip.without", i18n.Str("currencies", design.Listed(ctx, week.Total.Missing)))
+	}
+	if !phone {
+		return amount
+	}
+	return i18n.T(ctx, "web.transactions.cal.week", i18n.Str("amount", amount))
 }
 
 // sumOn is what the day came to, or the week that begins with it; empty without a transaction.
@@ -208,9 +221,9 @@ func (p *ledger) dayList(ctx context.Context, s rx.Getter[sheet], sel *daySelect
 			})
 		case !now.many:
 			day := days[0]
-			title := i18n.T(ctx, "web.transactions.cal.day", i18n.Str("day", design.Day(ctx, day, s(rx.Untracked()).Today)))
+			title := i18n.T(ctx, "web.transactions.cal.day", i18n.Str("day", design.DayStarts(ctx, day, s(rx.Untracked()).Today)))
 			return design.Rows(ctx, design.RowsOpts{
-				Title: kit.Lit(capital(title)),
+				Title: kit.Lit(title),
 				Total: func(t *rx.Track) *kernel.Total {
 					total := s(t).calendar.ChosenTotal
 					return &total
@@ -256,7 +269,7 @@ func (p *ledger) dayGroups(ctx context.Context, s sheet) []design.Group {
 		}
 		out = append(out, design.Group{
 			ID:    iso,
-			Title: capital(design.DayAlone(ctx, sums[i].Day, s.Today)),
+			Title: design.DayStarts(ctx, sums[i].Day, s.Today),
 			Total: &sums[i].Total,
 			Rows:  p.rows(ctx, s, rows),
 		})

@@ -15,17 +15,16 @@ import (
 type part struct {
 	kind FactorKind
 	key  string
-	of   func(healthscore.Measures) healthscore.Measure
 }
 
 // parts are in the order of the FactorKind constants, which is also that of healthscore.
 var parts = []part{
-	{KeptFactor, "savings", func(m healthscore.Measures) healthscore.Measure { return m.Kept }},
-	{ReserveFactor, "emergency", func(m healthscore.Measures) healthscore.Measure { return m.Reserve }},
-	{PaymentsFactor, "debt", func(m healthscore.Measures) healthscore.Measure { return m.Payments }},
-	{BudgetsFactor, "budget", func(m healthscore.Measures) healthscore.Measure { return m.Budgets }},
-	{CardsFactor, "utilization", func(m healthscore.Measures) healthscore.Measure { return m.Cards }},
-	{WorthFactor, "nw-trend", func(m healthscore.Measures) healthscore.Measure { return m.Worth }},
+	{KeptFactor, "savings"},
+	{ReserveFactor, "emergency"},
+	{PaymentsFactor, "debt"},
+	{BudgetsFactor, "budget"},
+	{CardsFactor, "utilization"},
+	{WorthFactor, "nw-trend"},
 }
 
 var reasons = map[healthscore.Reason]Reason{
@@ -40,13 +39,13 @@ func isKept(f Factor) bool { return f.Kind == KeptFactor }
 // judge fills in the score, its factors and what does not count.
 func (h *household) judge(page *Page) {
 	for _, part := range parts {
-		h.add(part.kind, part.of(h.now).Missing)
+		h.add(part.kind, h.now.Of(part.key).Missing)
 	}
 	result := healthscore.Evaluate(h.now.Inputs(true))
 	shares, deducted := healthscore.Points(result)
 	page.Bands = bands()
 	for i, part := range parts {
-		measure := part.of(h.now)
+		measure := h.now.Of(part.key)
 		if measure.Why != "" {
 			page.NotCounted = append(page.NotCounted, h.notCounted(part.kind, measure))
 			continue
@@ -156,13 +155,13 @@ func (h *household) explain(page *Page) error {
 func (h *household) kept() (*Kept, error) {
 	month := h.now.Typical
 	out := &Kept{Case: Keeps, In: month.Income, Out: month.Spending, Left: h.now.Left, Short: short(h.now.Kept)}
-	// The payments of loans are the only thing that Cost has and Spending has not.
-	loans, err := month.Cost.Sub(month.Spending)
+	// What pays off debts is the only thing that Cost has and Spending has not.
+	debts, err := month.Cost.Sub(month.Spending)
 	if err != nil {
 		return nil, err
 	}
-	if loans.IsPositive() {
-		out.Loans = &loans
+	if debts.IsPositive() {
+		out.Debts = &debts
 	}
 	switch {
 	case month.Income.IsZero():

@@ -58,7 +58,15 @@ func refFind(b Books) ([]Copies, error) {
 	for _, g := range same {
 		f.take(g, "", false)
 	}
-	rules := [][]pair{f.payeeDays(), f.billDays(), f.transfers(), f.transferAndFile()}
+	transfers, err := f.transfers()
+	if err != nil {
+		return nil, err
+	}
+	transferAndFile, err := f.transferAndFile()
+	if err != nil {
+		return nil, err
+	}
+	rules := [][]pair{f.payeeDays(), f.billDays(), transfers, transferAndFile}
 	if err := f.takePairs(rules, false); err != nil {
 		return nil, err
 	}

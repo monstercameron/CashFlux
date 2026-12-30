@@ -5,6 +5,7 @@ package design
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"reflect"
 
@@ -22,12 +23,17 @@ import (
 type WorksheetOpts[T any] struct {
 	// Title stands over it as a heading. Leave it out in a drawer, which has one.
 	Title kit.Text
+	// OnPage says that the sheet stands on a page and not in a drawer. Its fields then keep the width of a
+	// form instead of taking the whole line.
+	OnPage bool
 	// Start is what the fields hold at first, for example from the address.
 	Start T
 	// Fields returns the fields of a draft.
 	Fields func(*validate.TypedForm[T]) []widgets.FormField[T]
+	// Shown is given the draft that is drawn, once. Fields is also asked for others.
+	Shown func(*validate.TypedForm[T])
 	// Result says what the draft comes to, above the fields. It is worked out at once and again
-	// when the fields have rested, and left out while it fails.
+	// when the fields have rested, and left out while it fails. What it changes besides goes through WhenHeard.
 	Result func(context.Context, T) ([]Sentence, error)
 	// Notes are quiet lines under the result, already in words.
 	Notes func(context.Context, T) []string
@@ -53,7 +59,7 @@ type tried struct {
 }
 
 // Worksheet is a form for trying something out: its result follows the fields, and nothing is
-// saved unless Save says how.
+// saved unless Save says how. What its fields offer can change while it is open: then it belongs into Anew.
 func Worksheet[T any](ctx context.Context, o WorksheetOpts[T]) h.Node {
 	if o.Save == nil {
 		return worksheet(ctx, o, o.Start, func() {})
@@ -74,17 +80,24 @@ func worksheet[T any](ctx context.Context, o WorksheetOpts[T], start T, again fu
 	command := NewCommand(ctx)
 	problems := rx.NewEqual(map[string]string{}, maps.Equal)
 	fields := o.Fields(model)
+	if o.Shown != nil {
+		o.Shown(model)
+	}
 	plain := plainFields(fields)
+	area, entered := &h.ElRef{}, typedIn(ctx, fmt.Sprintf("sheet %T", start))
+	entered.fill(ctx, area, plain)
+	rx.AfterCommit(ctx, entered.refocus)
+	keptIn(ctx).hold(ctx, command.IsBusy)
 	unread := func(t *rx.Track) bool { return unreadDraft(plain, t) }
 	answer := askAbout(ctx, func(t *rx.Track) { form.changed(t); unread(t) }, func(ctx context.Context) (tried, error) {
 		return evaluateWorksheet(ctx, o, model, command, problems, unread)
 	})
-	items := []h.Item{openingStyle.Sheet()}
+	items := []h.Item{openingStyle.Sheet(), h.Ref(area)}
 	if !o.Title.Zero() {
 		items = append(items, h.H2(sectionTitleStyle.Sheet(), o.Title.Node(ctx)))
 	}
 	if o.Result != nil {
-		items = append(items, says(recordAnswerStyle.Sheet(), func(t *rx.Track) []Sentence {
+		items = append(items, says(ctx, recordAnswerStyle.Sheet(), func(t *rx.Track) []Sentence {
 			if unread(t) {
 				return nil
 			}
@@ -100,7 +113,10 @@ func worksheet[T any](ctx context.Context, o WorksheetOpts[T], start T, again fu
 		}, func(note string) string { return note }, func(a, b string) bool { return a == b },
 			func(_ context.Context, note rx.Read[string], _ rx.Read[int]) h.Node {
 				return h.P(noteStyle.Sheet(), h.Text(note.Get))
-			}))
+			}),
+		entered.meanwhile(ctx, func() []plainField {
+			return plainFields(o.Fields(validate.NewTypedFormEqual(context.Background(), start, same)))
+		}))
 
 	for i, field := range fields {
 		name := field.Name
@@ -110,7 +126,11 @@ func worksheet[T any](ctx context.Context, o WorksheetOpts[T], start T, again fu
 			}
 			return kit.Text{}
 		}
-		items = append(items, checkedField(ctx, "try-"+name, plain[i], command.IsBusy, wrong))
+		input := checkedField(ctx, "try-"+name, plain[i], command.IsBusy, wrong)
+		if o.OnPage {
+			input = inFormWidth(input)
+		}
+		items = append(items, input)
 	}
 	if o.Link != nil {
 		link := *o.Link
@@ -126,11 +146,9 @@ func worksheet[T any](ctx context.Context, o WorksheetOpts[T], start T, again fu
 func evaluateWorksheet[T any](ctx context.Context, o WorksheetOpts[T], model *validate.TypedForm[T], command *Command, problems *rx.Signal[map[string]string], unread rx.Getter[bool]) (tried, error) {
 	if unread(rx.Untracked()) {
 		if o.OnUnread != nil {
-			o.OnUnread()
+			WhenHeard(ctx, o.OnUnread)
 		}
-		if ctx.Err() == nil {
-			problems.Set(nil)
-		}
+		WhenHeard(ctx, func() { problems.Set(nil) })
 		return tried{}, nil
 	}
 	draft := model.Peek()
@@ -145,14 +163,13 @@ func evaluateWorksheet[T any](ctx context.Context, o WorksheetOpts[T], model *va
 	if o.Notes != nil && err == nil {
 		out.notes = o.Notes(ctx, draft)
 	}
-	if ctx.Err() == nil {
-		var invalid *kernel.InvalidError
-		switch {
-		case errors.As(err, &invalid):
-			problems.Set(command.fieldErrors(invalid).(fieldErrors).byField)
-		case err == nil:
-			problems.Set(nil)
-		}
+	var invalid *kernel.InvalidError
+	switch {
+	case errors.As(err, &invalid):
+		wrong := command.fieldErrors(invalid).(fieldErrors).byField
+		WhenHeard(ctx, func() { problems.Set(wrong) })
+	case err == nil:
+		WhenHeard(ctx, func() { problems.Set(nil) })
 	}
 	return out, err
 }

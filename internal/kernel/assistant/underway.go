@@ -18,8 +18,14 @@ import (
 type running struct {
 	mu  sync.Mutex
 	all map[*underWay]struct{}
-	// shown is the service that the last preview of a helper named, by the id of the helper.
-	shown map[string]string
+	// shown is what the last preview of a conversation or a helper named, by its id.
+	shown map[string]preview
+}
+
+// preview is what a person saw named: the service, and the kinds of data.
+type preview struct {
+	service string
+	kinds   []string
 }
 
 // underWay is one request: for which conversation, of which helper if it is one, and what it sends.
@@ -66,14 +72,14 @@ func (r *running) withdraw(id string, share Share) {
 	}
 }
 
-// show notes which service a preview of a helper named.
-func (r *running) show(id, service string) {
+// show notes what a preview of a conversation or a helper named.
+func (r *running) show(id, service string, sends []Item) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.shown == nil {
-		r.shown = map[string]string{}
+		r.shown = map[string]preview{}
 	}
-	r.shown[id] = service
+	r.shown[id] = preview{service, kindsOf(sends)}
 }
 
 // showed reports whether the last preview of a helper named this service, or there was none.
@@ -81,7 +87,29 @@ func (r *running) showed(id, service string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	last, ok := r.shown[id]
-	return !ok || last == service
+	return !ok || last.service == service
+}
+
+// told returns the kinds of data that the last preview named for this service.
+func (r *running) told(id, service string) []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if last := r.shown[id]; last.service == service {
+		return last.kinds
+	}
+	return nil
+}
+
+// kindsOf are the kinds of data that a consent has to name. The question and the conversation it stands in are what the
+// person sees anyway.
+func kindsOf(sends []Item) []string {
+	var out []string
+	for _, item := range sends {
+		if item.Kind != ItemQuestion && item.Kind != ItemTalk {
+			out = append(out, string(item.Kind))
+		}
+	}
+	return out
 }
 
 // allowed is what a service may see of a conversation. What was agreed for another one, or without naming one,

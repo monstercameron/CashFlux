@@ -13,6 +13,9 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
 
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
@@ -32,7 +35,7 @@ func TestPeriodStepsThroughTheAddress(t *testing.T) {
 	today := rx.Const(time.Date(2026, time.March, 14, 0, 0, 0, 0, time.UTC))
 	for _, c := range []struct {
 		name, start    string
-		years          bool
+		years, written bool
 		shows, press   string
 		then, thenAddr string
 	}{
@@ -41,10 +44,12 @@ func TestPeriodStepsThroughTheAddress(t *testing.T) {
 		{name: "over the end of a year", start: "?month=2026-12", shows: "December 2026", press: "Next month", then: "January 2027", thenAddr: "month=2027-01"},
 		{name: "an unreadable month", start: "?month=soon", shows: "March 2026", press: "Next month", then: "April 2026", thenAddr: "month=2026-04"},
 		{name: "years", years: true, start: "?year=2024", shows: "2024", press: "Previous year", then: "2023", thenAddr: "year=2023"},
+		{name: "back to the current year", years: true, start: "?year=2025", shows: "2025", press: "Next year", then: "2026"},
+		{name: "the current year is written", years: true, written: true, start: "?year=2025", shows: "2025", press: "Next year", then: "2026", thenAddr: "year=2026"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s := open(t, c.start, func(ctx context.Context, rc *router.Context) h.Node {
-				return design.Period(ctx, rc, design.PeriodOpts{Today: today, Years: c.years})
+				return design.Period(ctx, rc, design.PeriodOpts{Today: today, Years: c.years, AlwaysWritten: c.written})
 			})
 			s.Find("button", c.press)
 			if got := s.QueryAll("[aria-live]")[0].Text(); got != c.shows {
@@ -69,6 +74,10 @@ func TestPeriodDaysIncludeBothEnds(t *testing.T) {
 		{"", false, "2028-02-01", "2028-02-29"},
 		{"?month=2027-02", false, "2027-02-01", "2027-02-28"},
 		{"", true, "2028-01-01", "2028-12-31"},
+		{"?month=0001-01", false, "2028-02-01", "2028-02-29"},
+		{"?month=1899-12", false, "2028-02-01", "2028-02-29"},
+		{"?month=2200-12", false, "2200-12-01", "2200-12-31"},
+		{"?year=2201", true, "2028-01-01", "2028-12-31"},
 	} {
 		s := open(t, c.address, func(ctx context.Context, rc *router.Context) h.Node {
 			days := design.PeriodDays(rc, design.PeriodOpts{Today: today, Years: c.years})
@@ -106,4 +115,32 @@ func TestMemberFilter(t *testing.T) {
 		s := open(t, "?member=caro", draw(ana))
 		s.WaitFor("the address", func() bool { return len(s.QueryAll("#address")) == 1 && address(s) == "" })
 	})
+}
+
+// TestPeriodKeysIgnoredWhileAnyDrawerIsOpen pins budgets-1 look F2: [ and ] must do nothing while
+// any design.Drawer is open, not only when ?open= is set.
+func TestPeriodKeysIgnoredWhileAnyDrawerIsOpen(t *testing.T) {
+	today := rx.Const(time.Date(2026, time.March, 14, 0, 0, 0, 0, time.UTC))
+	s := open(t, "?edit=food", func(ctx context.Context, rc *router.Context) h.Node {
+		return h.Div(
+			design.Period(ctx, rc, design.PeriodOpts{Today: today}),
+			design.Drawer(ctx, design.DrawerOpts{
+				Key: func(t *rx.Track) string {
+					if v := rc.Query(t, "edit"); v != "" {
+						return "edit=" + v
+					}
+					return ""
+				},
+				Close: func() { rc.SetQuery("edit", "") },
+				Title: func(string) kit.Text { return kit.Lit("Edit") },
+				Body:  func(context.Context, string, func()) h.Node { return h.P(h.T("Form")) },
+			}),
+		)
+	})
+	s.WaitFor("drawer open", func() bool { return len(s.QueryAll(`[role="dialog"]`)) == 1 })
+	s.DispatchDocumentEventData("keydown", testkit.EventData{Key: "["})
+	s.Rest()
+	if got := s.Router().PeekQuery("month"); got != "" {
+		t.Errorf("pressing [ while ?edit=food drawer is open changed month to %q, want empty", got)
+	}
 }

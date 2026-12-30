@@ -39,13 +39,13 @@ func TestBL3WaitsFiveDaysAndIgnoresPurchasesRefundsAndCorrections(t *testing.T) 
 		txns      []domain.Transaction
 		wantAlert bool
 	}{
-		"purchase after due does not silence missed bill":   {[]domain.Transaction{buy, purchaseAfterDue}, true},
+		"purchase after due does not silence missed bill":    {[]domain.Transaction{buy, purchaseAfterDue}, true},
 		"refund from prior merchant does not silence missed": {[]domain.Transaction{buy, refund}, true},
-		"balance checkpoint does not silence missed":        {[]domain.Transaction{buy, checkpoint}, true},
-		"reconcile adjustment does not silence missed":      {[]domain.Transaction{buy, adjust}, true},
-		"bill linked payment settles due date":              {[]domain.Transaction{buy, billLinked}, false},
-		"transfer before due date settles due date":         {[]domain.Transaction{buy, transferEarly}, false},
-		"unexplained credit is not alerted as missed":       {[]domain.Transaction{buy, unexplained}, false},
+		"balance checkpoint does not silence missed":         {[]domain.Transaction{buy, checkpoint}, true},
+		"reconcile adjustment does not silence missed":       {[]domain.Transaction{buy, adjust}, true},
+		"bill linked payment settles due date":               {[]domain.Transaction{buy, billLinked}, false},
+		"transfer before due date settles due date":          {[]domain.Transaction{buy, transferEarly}, false},
+		"unexplained credit is not alerted as missed":        {[]domain.Transaction{buy, unexplained}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			in := baseInput()
@@ -75,9 +75,9 @@ func TestBL4AndBL15IgnorePurchasesRefundsAndAdjustments(t *testing.T) {
 	unexplained := domain.Transaction{ID: "mystery", AccountID: "card", Date: day(time.June, 6), Payee: "Unknown Sender", Amount: usd(50_00)}
 
 	for name, txns := range map[string][]domain.Transaction{
-		"purchase":   {buy, purchaseNearDue, purchaseMay},
-		"refund":     {buy, refundNearDue, purchaseMay},
-		"adjustment": {buy, adjust, purchaseMay},
+		"purchase":    {buy, purchaseNearDue, purchaseMay},
+		"refund":      {buy, refundNearDue, purchaseMay},
+		"adjustment":  {buy, adjust, purchaseMay},
 		"unexplained": {buy, unexplained, purchaseMay},
 	} {
 		t.Run(name, func(t *testing.T) {

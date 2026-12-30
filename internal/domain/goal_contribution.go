@@ -7,39 +7,44 @@ import (
 	"sort"
 )
 
-// RecordContributionChecked appends a contribution and rolls aged-out entries
-// into checked monthly amount/count totals. It returns the original goal on any
+// RecordContributionChecked appends a contribution. When there are more than MaxGoalContributions, the
+// oldest ones are added up by month in ContributionHistory, but only as far as nobody asks about a single
+// one any more: those of the latest month stay, because what a goal still asks for this month is counted
+// from them, and so do opening amounts and entries without a day. It returns the original goal on any
 // arithmetic failure, without modifying its detailed log or monthly history.
-// The historical policy of skipping a conflicting monthly currency is retained.
 func (g Goal) RecordContributionChecked(c GoalContribution) (Goal, error) {
 	original := g
-	g.Contributions = append(append([]GoalContribution(nil), g.Contributions...), c)
-	if len(g.Contributions) <= MaxGoalContributions {
-		return g, nil
+	all := append(append([]GoalContribution(nil), g.Contributions...), c)
+	g.Contributions = all
+	latest := ""
+	for _, entry := range all {
+		latest = max(latest, entry.At.Format(monthKey))
 	}
-	drop := g.Contributions[:len(g.Contributions)-MaxGoalContributions]
-	g.Contributions = g.Contributions[len(g.Contributions)-MaxGoalContributions:]
-	for _, aged := range drop {
+	for i := 0; i < len(g.Contributions)-1 && len(g.Contributions) > MaxGoalContributions; {
+		entry := g.Contributions[i]
+		if entry.Opening || entry.At.IsZero() || entry.At.Format(monthKey) == latest {
+			i++
+			continue
+		}
 		var err error
-		g, err = g.rollUpContributionChecked(aged)
-		if err != nil {
+		if g, err = g.rollUpContributionChecked(entry); err != nil {
 			return original, err
 		}
+		g.Contributions = append(append([]GoalContribution(nil), g.Contributions[:i]...), g.Contributions[i+1:]...)
 	}
 	return g, nil
 }
 
+// monthKey is how a month is written in GoalMonthTotal.
+const monthKey = "2006-01"
+
+// rollUpContributionChecked adds an entry to the total of its month in its currency.
 func (g Goal) rollUpContributionChecked(c GoalContribution) (Goal, error) {
-	key := c.At.Format("2006-01")
+	key := c.At.Format(monthKey)
 	hist := append([]GoalMonthTotal(nil), g.ContributionHistory...)
 	for i, h := range hist {
-		if h.Month != key {
+		if h.Month != key || h.Amount.Currency != c.Amount.Currency {
 			continue
-		}
-		// Preserve the existing skip contract rather than adding different
-		// currencies or silently replacing the month's currency.
-		if h.Amount.Currency != c.Amount.Currency {
-			return g, nil
 		}
 		total, err := h.Amount.Add(c.Amount)
 		if err != nil {
@@ -54,7 +59,7 @@ func (g Goal) rollUpContributionChecked(c GoalContribution) (Goal, error) {
 		return g, nil
 	}
 	hist = append(hist, GoalMonthTotal{Month: key, Amount: c.Amount, Count: 1})
-	sort.Slice(hist, func(i, j int) bool { return hist[i].Month < hist[j].Month })
+	sort.SliceStable(hist, func(i, j int) bool { return hist[i].Month < hist[j].Month })
 	if len(hist) > ContributionHistoryCap {
 		hist = hist[len(hist)-ContributionHistoryCap:]
 	}

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/monstercameron/CashFlux/internal/artifacts"
 	"github.com/monstercameron/CashFlux/internal/atrest"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/store"
@@ -16,10 +17,11 @@ import (
 )
 
 // ownNames are saved values that belong to this device, besides those that should not be saved at all.
-var ownNames = []string{"cashflux:credvault", "cashflux:member-pins", "cashflux:applock"}
+var ownNames = []string{"cashflux:credvault", "cashflux:member-pins", "cashflux:applock", "cashflux:notify:lastSeen", artifacts.PlacesKey}
 
-// ownGroups are the beginnings of such names: what was remembered for signing in and the passkeys.
-var ownGroups = []string{"cashflux:cred:", "cashflux:webauthn-"}
+// ownGroups are the beginnings of such names: what was remembered for signing in, the passkeys,
+// and when this device was last opened.
+var ownGroups = []string{"cashflux:cred:", "cashflux:webauthn-", "cashflux:visit:"}
 
 // OwnNames returns the exact saved-value keys that belong to this device, besides those marked ShouldNotPersist.
 func OwnNames() []string { return slices.Clone(ownNames) }
@@ -75,6 +77,7 @@ func KeepOwn(ds *store.Dataset, here store.Dataset) {
 	ds.SettingsKV = withPreferences(ds.SettingsKV, prefs.WithConnectionOf(ds.SettingsKV[prefs.StorageKey], own))
 	theme.CheckSaved(ds.KV)
 	theme.CheckSaved(ds.SettingsKV)
+	KeepContents(ds, here.Artifacts)
 }
 
 // withOwn returns values with those of the device as they are in here, in place of what values has.

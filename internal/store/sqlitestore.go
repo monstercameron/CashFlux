@@ -3,6 +3,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -34,6 +35,8 @@ type SQLiteStore struct {
 	auditIndexChecked    bool
 	setupMu              sync.Mutex // guards the three Ready fields after NewMemory
 	unitsFollower        atomic.Pointer[func(currency.Units)]
+	known                knownCursor   // guarded by holding the connection, see reading
+	page                 pageStatement // likewise
 
 	commitsMu sync.Mutex
 	commits   []commitRange // of CommitAt, oldest first, until PruneChanges
@@ -136,7 +139,9 @@ func NewMemory() (*SQLiteStore, error) {
 }
 
 // Close releases the database.
-func (s *SQLiteStore) Close() error { return s.db.Close() }
+func (s *SQLiteStore) Close() error {
+	return errors.Join(s.forgetPage(), s.db.Close())
+}
 
 // CheckReady performs a minimal database read so revision-cached callers can
 // distinguish a live but unchanged store from a closed or otherwise unavailable
@@ -227,7 +232,7 @@ func normalized(ds Dataset) (Dataset, error) {
 	if err != nil {
 		return Dataset{}, err
 	}
-	return nameRecurring(backfillBudgetCurrencies(backfillLegacyTransferGroups(ds))), nil
+	return nameRecurring(nameCurrencies(backfillLegacyTransferGroups(ds))), nil
 }
 
 // LoadPrepared persists a dataset returned by PrepareDataset without repeating
@@ -256,7 +261,7 @@ func (s *SQLiteStore) loadPreparedRowsAt(ds Dataset, atCursor bool, base uint64)
 	defer func() { _ = tx.Rollback() }()
 	// The triggers journal every write to every table, so a journal that never moved proves that
 	// there is nothing to clear.
-	cursor, err := changeCursor(tx)
+	cursor, err := changeCursor(context.Background(), tx)
 	if err != nil {
 		return 0, err
 	}
@@ -266,7 +271,7 @@ func (s *SQLiteStore) loadPreparedRowsAt(ds Dataset, atCursor bool, base uint64)
 	if err := s.writeDatasetRows(tx, ds, cursor == 0); err != nil {
 		return 0, err
 	}
-	after, err := changeCursor(tx)
+	after, err := changeCursor(context.Background(), tx)
 	if err != nil {
 		return 0, err
 	}

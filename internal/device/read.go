@@ -16,27 +16,32 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/backup"
 	"github.com/monstercameron/CashFlux/internal/cryptobox"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/docfile"
+	"github.com/monstercameron/CashFlux/internal/jsondepth"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/plainname"
 	"github.com/monstercameron/CashFlux/internal/store"
+	"github.com/monstercameron/CashFlux/internal/textdecode"
+	"github.com/monstercameron/CashFlux/internal/theme"
 	"github.com/monstercameron/CashFlux/internal/workspace"
 )
 
 const (
 	// largest is the largest file that is read. The browser needs several times its size. Earlier
 	// versions read 100 times 1024 times 1024 bytes, and what they read stays readable.
-	largest      = 105 * docfile.MB
-	languagesKey = "cashflux:languages"
+	largest = 105 * docfile.MB
 )
 
 // incoming is a file that was read. Its datasets hold nothing that belongs to a device.
 type incoming struct {
 	settings.Incoming
+	madeAt time.Time // exact UTC instant for Restored.Made so TZ conversion never shifts a plain day
 	books  []incomingBook
 	openID string // the workspace that was open when the backup was made
 	look   lookFile
-	texts  map[string]map[string]string
 }
 
 type incomingBook struct {
@@ -53,6 +58,8 @@ func (d *Device) Read(_ context.Context, _ string, data []byte, passphrase strin
 			return settings.Incoming{}, err
 		}
 		in.ID = newID()
+		in.madeAt = in.Made
+		in.Made = dateutil.RecordedDay(in.Made, d.app.ClockNow())
 		books, err := d.books()
 		if err != nil {
 			return settings.Incoming{}, err
@@ -124,7 +131,7 @@ func read(data []byte, passphrase string) (incoming, error) {
 		if err != nil {
 			return incoming{}, refusal(databaseVersion(data), err)
 		}
-		return household(ds), nil
+		return household(ds)
 	}
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
 	switch text := bytes.TrimSpace(data); {
@@ -175,8 +182,26 @@ func datasetVersion(raw []byte) int {
 	return probe.SchemaVersion
 }
 
-func household(ds store.Dataset) incoming {
-	return incoming{Incoming: settings.Incoming{Kind: settings.IncomingHousehold}, books: []incomingBook{{ds: portable(ds)}}}
+func household(ds store.Dataset) (incoming, error) {
+	ds, err := fromOutside(ds)
+	return incoming{Incoming: settings.Incoming{Kind: settings.IncomingHousehold}, books: []incomingBook{{ds: ds}}}, err
+}
+
+// fromOutside returns a dataset of a file without what belongs to a device. An old file can leave out that an
+// account begins with nothing, which is nothing in the currency of the account. A file that somebody changed by
+// hand can contradict itself. It is refused before it replaces anything, because hardly a page would open.
+func fromOutside(ds store.Dataset) (store.Dataset, error) {
+	ds.Accounts = slices.Clone(ds.Accounts)
+	for i, account := range ds.Accounts {
+		if account.OpeningBalance == (money.Money{}) {
+			ds.Accounts[i].OpeningBalance.Currency = account.Currency
+		}
+	}
+	if ds.Sound() != nil {
+		return store.Dataset{}, invalid("", settings.ProblemDamaged)
+	}
+	plainname.In(&ds)
+	return portable(ds), nil
 }
 
 // payments reports whether text looks like a list of payments from a bank.
@@ -187,7 +212,7 @@ func payments(text []byte) bool {
 			start = start[:len(start)-1]
 		}
 	}
-	if !utf8.Valid(start) || bytes.ContainsRune(start, 0) {
+	if _, isText := textdecode.WithoutNUL(string(start)); !isText || !utf8.Valid(start) {
 		return false
 	}
 	upper := bytes.ToUpper(start)
@@ -200,7 +225,7 @@ func payments(text []byte) bool {
 
 func readJSON(text []byte) (incoming, error) {
 	var parts map[string]json.RawMessage
-	if json.Unmarshal(text, &parts) != nil {
+	if jsondepth.Exceeds(text) || json.Unmarshal(text, &parts) != nil {
 		return incoming{}, invalid("", settings.ProblemDamaged)
 	}
 	has := func(name string) bool { _, ok := parts[name]; return ok }
@@ -211,11 +236,14 @@ func readJSON(text []byte) (incoming, error) {
 		return readBook(text)
 	case has("cashfluxLook"):
 		var look lookFile
-		if json.Unmarshal(text, &look) != nil {
+		if json.Unmarshal(text, &look) != nil || look.CashFluxLook < 1 {
 			return incoming{}, invalid("", settings.ProblemDamaged)
 		}
 		if look.CashFluxLook > 1 {
 			return incoming{}, invalid("", settings.ProblemNewer)
+		}
+		if _, _, err := parseLookFile(look, func(string) string { return "" }); err != nil {
+			return incoming{}, err
 		}
 		return incoming{Incoming: settings.Incoming{Kind: settings.IncomingLook}, look: look}, nil
 	case has("accounts") && has("transactions"), has("schemaVersion"):
@@ -223,24 +251,9 @@ func readJSON(text []byte) (incoming, error) {
 		if err != nil {
 			return incoming{}, refusal(datasetVersion(text), err)
 		}
-		return household(ds), nil
-	}
-	texts := make(map[string]map[string]string)
-	if len(parts) > 0 && json.Unmarshal(text, &texts) == nil && languages(texts) {
-		return incoming{Incoming: settings.Incoming{Kind: settings.IncomingTexts}, texts: texts}, nil
+		return household(ds)
 	}
 	return incoming{}, invalid("", settings.ProblemUnknown)
-}
-
-// languages reports whether every name can be the short one of a language, such as "de" or "pt-BR".
-func languages(texts map[string]map[string]string) bool {
-	for name, all := range texts {
-		short, _, _ := strings.Cut(name, "-")
-		if len(short) < 2 || len(short) > 3 || len(name) > 11 || len(all) == 0 || strings.ToLower(short) != short {
-			return false
-		}
-	}
-	return true
 }
 
 func readBackup(text []byte) (incoming, error) {
@@ -263,11 +276,17 @@ func readBackup(text []byte) (incoming, error) {
 		if err != nil {
 			return incoming{}, refusal(datasetVersion([]byte(raw)), err)
 		}
-		ds = portable(withLook(ds, envelope.Appearance))
+		ds = withLook(ds, envelope.Appearance)
 		if len(registry.Workspaces) == 0 { // from before there were workspaces
-			return household(ds), nil
+			return household(ds)
 		}
-		out.books = append(out.books, incomingBook{Workspace: registry.Workspaces[i], ds: ds})
+		if ds, err = fromOutside(ds); err != nil {
+			return incoming{}, err
+		}
+		book := registry.Workspaces[i]
+		book.Name = sanitizeBookName(book.Name)
+		book.Color = sanitizeBookColor(book.Color)
+		out.books = append(out.books, incomingBook{Workspace: book, ds: ds})
 	}
 	out.Kind, out.Made, out.openID = settings.IncomingBackup, madeOn(out.books), registry.ActiveID
 	return out, nil
@@ -314,14 +333,13 @@ func readBook(text []byte) (incoming, error) {
 	if err != nil {
 		return incoming{}, refusal(datasetVersion(raw), err)
 	}
-	ds = portable(withLook(ds, backup.Appearance{Prefs: file.Bundle[prefsKey]}))
-	name := strings.TrimSpace(file.Name)
-	if name == "" {
-		name = "Workspace"
+	if ds, err = fromOutside(withLook(ds, backup.Appearance{Prefs: file.Bundle[prefsKey]})); err != nil {
+		return incoming{}, err
 	}
+	name := sanitizeBookName(file.Name)
 	return incoming{
 		Incoming: settings.Incoming{Kind: settings.IncomingWorkspace},
-		books:    []incomingBook{{Workspace: workspace.Workspace{ID: newID(), Name: name, Color: file.Color}, ds: ds}},
+		books:    []incomingBook{{Workspace: workspace.Workspace{ID: newID(), Name: name, Color: sanitizeBookColor(file.Color)}, ds: ds}},
 	}, nil
 }
 
@@ -339,8 +357,6 @@ func (d *Device) Accept(ctx context.Context, incomingID string) (*settings.Copy,
 			return invalid("", settings.ProblemUnknown)
 		case settings.IncomingLook:
 			err = d.takeLook(in.look)
-		case settings.IncomingTexts:
-			err = d.takeTexts(in.texts)
 		default:
 			kept, err = d.take(in)
 		}
@@ -352,35 +368,30 @@ func (d *Device) Accept(ctx context.Context, incomingID string) (*settings.Copy,
 	return kept, err
 }
 
-func (d *Device) takeLook(look lookFile) error {
-	for name, part := range map[string]json.RawMessage{lookKey: look.Look, themeKey: look.Theme} {
-		var err error
-		if len(part) == 0 || string(part) == "null" {
-			err = d.app.DeleteSettingKV(name)
-		} else {
-			err = d.app.SetSettingKV(name, string(part))
-		}
-		if err != nil {
-			return err
-		}
+func parseLookFile(file lookFile, value func(string) string) (string, json.RawMessage, error) {
+	values := map[string]string{theme.ThemeKey: string(file.Theme)}
+	if values[theme.ThemeKey] == "null" {
+		values[theme.ThemeKey] = ""
 	}
-	return nil
+	theme.CheckSaved(values)
+	look, err := settings.LookFromFile(string(file.Look), values[theme.ThemeKey], value)
+	return values[theme.ThemeKey], look, err
 }
 
-func (d *Device) takeTexts(texts map[string]map[string]string) error {
-	all := make(map[string]map[string]string)
-	if raw, ok := d.app.GetSettingKV(languagesKey); ok && json.Unmarshal([]byte(raw), &all) != nil {
-		all = make(map[string]map[string]string)
+func (d *Device) takeLook(file lookFile) error {
+	themeRaw, look, err := parseLookFile(file, d.setting)
+	if err != nil {
+		return err
 	}
-	for language, words := range texts {
-		if all[language] == nil {
-			all[language] = make(map[string]string)
-		}
-		for name, text := range words {
-			all[language][name] = text
-		}
+	if themeRaw == "" {
+		err = d.app.DeleteSettingKV(themeKey)
+	} else {
+		err = d.app.SetSettingKV(themeKey, themeRaw)
 	}
-	return d.app.SetSettingKV(languagesKey, encode(all))
+	if err != nil {
+		return err
+	}
+	return d.app.SetSettingKV(lookKey, string(look))
 }
 
 // take puts the households of a file in place. A copy of each one that is replaced is kept, and the
@@ -404,11 +415,6 @@ func (d *Device) take(in *incoming) (*settings.Copy, error) {
 	}
 	values, keep := make(map[string]string), keeping{d: d, why: settings.CopyReplace}
 	leaving := openID != books.ActiveID
-	if leaving {
-		if err := d.leave(books.ActiveID, here, values); err != nil {
-			return nil, err
-		}
-	}
 	for _, book := range in.books {
 		if !books.Has(book.ID) {
 			if err := d.comesBack(book.ID, book.ds, settings.ProblemFileMembers); err != nil {
@@ -420,9 +426,17 @@ func (d *Device) take(in *incoming) (*settings.Copy, error) {
 			}
 			continue
 		}
+		book.ds = d.restored(book.ds, in.madeAt)
 		if err := d.replace(&keep, books, book, values); err != nil {
 			return nil, err
 		}
+	}
+	if leaving {
+		release, err := d.leave(books.ActiveID, here, values)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
 	}
 	books = books.SetActive(openID)
 	values[booksKey] = encode(books)
@@ -432,7 +446,11 @@ func (d *Device) take(in *incoming) (*settings.Copy, error) {
 	if next, ok := in.find(openID); ok {
 		values[bookPrefix+openID] = ""
 		// It opens as a new workspace does: with the key and the connection of the one that is open now.
-		err = d.enter(adopt(next.ds, here), values)
+		replaced := openID
+		if leaving {
+			replaced = "" // it is new, or replace has noted it
+		}
+		err = d.enter(replaced, d.restored(adopt(next.ds, here), in.madeAt), values)
 	} else if err = d.save(values); err == nil {
 		clear(d.sizes)
 	}
@@ -459,12 +477,7 @@ func (d *Device) replace(keep *keeping, books workspace.Registry, book incomingB
 	if open {
 		return nil // enter puts it in place
 	}
-	bundle, err := d.bundle(book.ID)
-	if err != nil {
-		return err
-	}
-	values[bookPrefix+book.ID] = bundled(bundle, adopt(book.ds, before))
-	return nil
+	return d.stage(book.ID, book.ds, before, values)
 }
 
 func (in *incoming) find(bookID string) (incomingBook, bool) {

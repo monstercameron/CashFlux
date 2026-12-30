@@ -33,7 +33,7 @@ func (p *page) stands(ctx context.Context, g goals.Goal) []design.Sentence {
 	var out []design.Sentence
 	switch {
 	case g.Standing == goals.Unknown:
-		return []design.Sentence{design.Say("web.goals.row.rate", design.Word("currencies", strings.Join(g.Missing, i18n.T(ctx, "web.goals.sep"))))}
+		return []design.Sentence{design.Say("web.goals.row.rate", design.Word("currencies", design.Listed(ctx, g.Missing)))}
 	case g.Pays != nil:
 		out = append(out, say("paid"))
 	case g.Measure == goals.Money:
@@ -99,8 +99,11 @@ func next(g goals.Goal) string {
 		}
 		return "reached"
 	case goals.Paused:
-		if g.Monthly == nil {
+		switch {
+		case g.Monthly == nil:
 			return "pausedOnly"
+		case g.Pays != nil:
+			return "pausedDebt" // interest and payments of the pause can change it
 		}
 		return "paused"
 	case goals.Late, goals.Behind:
@@ -151,21 +154,14 @@ func (p *page) sections(ctx context.Context, now rx.Getter[goals.Goal]) []design
 		}, func(ctx context.Context) h.Node { return p.trying(ctx, now) }),
 		section("steps", func(g goals.Goal) bool { return len(g.Steps) > 0 || g.OpenSteps > 0 }, func(ctx context.Context) h.Node { return steps(ctx, now, id) }),
 		titled(wording(ctx, now, "web.goals.log"), func(g goals.Goal) bool { return len(g.Entries) > 0 }, func(ctx context.Context) h.Node { return p.log(ctx, now) }),
-		section("details", func(g goals.Goal) bool { return len(detailsOf(ctx, g)) > 0 }, func(ctx context.Context) h.Node { return details(now) }),
+		section("details", func(g goals.Goal) bool { return len(detailsOf(ctx, g)) > 0 }, func(ctx context.Context) h.Node { return details(ctx, now) }),
 	}
 }
 
 // trend draws how the goal grew and how it goes on, titled with where that leads.
 func trend(ctx context.Context, now rx.Getter[goals.Goal]) h.Node {
 	points := func(pick func(goals.Goal) []goals.DayAmount) rx.Getter[[]design.DayAmount] {
-		return func(t *rx.Track) []design.DayAmount {
-			from := pick(now(t))
-			out := make([]design.DayAmount, len(from))
-			for i, point := range from {
-				out[i] = design.DayAmount(point)
-			}
-			return out
-		}
+		return func(t *rx.Track) []design.DayAmount { return design.DayAmounts(pick(now(t))) }
 	}
 	return design.Trend(ctx, design.TrendOpts{
 		Title: kit.Fn(func(t *rx.Track) string {
@@ -226,7 +222,7 @@ func steps(ctx context.Context, now rx.Getter[goals.Goal], id string) h.Node {
 				if n == 0 {
 					return i18n.T(ctx, "web.goals.steps.all")
 				}
-				return i18n.Plural(ctx, "web.goals.steps.open", float64(n), i18n.Int("count", n))
+				return i18n.Plural(ctx, "web.goals.steps.open", float64(n), design.Count("count", n))
 			})})
 		},
 	}})
@@ -272,8 +268,11 @@ func (p *page) entry(ctx context.Context, g goals.Goal, entry goals.Entry) desig
 	return out
 }
 
-func details(now rx.Getter[goals.Goal]) h.Node {
-	return h.Key(func(t *rx.Track) string { g := now(t); return string(g.Form.Stamp) + g.Owner + g.Account + g.Category }, func(ctx context.Context, _ string) h.Node {
+func details(ctx context.Context, now rx.Getter[goals.Goal]) h.Node {
+	return design.Rewritten(ctx, func(t *rx.Track) string {
+		g := now(t)
+		return string(g.Form.Stamp) + g.Owner + g.Account + g.Category + g.Today.Format(time.DateOnly)
+	}, func(ctx context.Context) h.Node {
 		return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Items: detailsOf(ctx, now(rx.Untracked())), Inline: true})
 	})
 }
@@ -301,7 +300,7 @@ func detailsOf(ctx context.Context, g goals.Goal) []widgets.Description {
 	}
 	add("budgets", strings.Join(names, i18n.T(ctx, "web.goals.sep")))
 	if g.Months > 0 {
-		add("months", i18n.Plural(ctx, "web.goals.log.months", float64(g.Months), i18n.Int("done", g.MonthsMet), i18n.Int("count", g.Months)))
+		add("months", i18n.Plural(ctx, "web.goals.log.months", float64(g.Months), design.Count("done", g.MonthsMet), design.Count("count", g.Months)))
 	}
 	add("note", g.Form.Note)
 	return out

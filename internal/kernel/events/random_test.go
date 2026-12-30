@@ -56,7 +56,12 @@ func TestAnyEventAddsUp(t *testing.T) {
 		var all []booked
 		for i := range 30 {
 			currency, on := []string{"USD", "EUR", "JPY"}[roll(3)], 1+roll(20)
-			one := domain.Transaction{ID: fmt.Sprint("t", i), AccountID: currency, CategoryID: []string{"", "fun", "salary"}[roll(3)], Amount: money.New(int64(4*(roll(5_000)-4_000)), currency)}
+			amt := int64(4 * (roll(5_000) - 4_000))
+			cat := []string{"", "fun"}[roll(2)]
+			if amt > 0 {
+				cat = []string{"", "fun", "salary"}[roll(3)]
+			}
+			one := domain.Transaction{ID: fmt.Sprint("t", i), AccountID: currency, CategoryID: cat, Amount: money.New(amt, currency)}
 			// Midnight in UTC is how days are kept; an import can bring the hour and the zone of the bank.
 			one.Date = time.Date(2026, time.March, on, roll(24), roll(60), 0, 0, zones[roll(3)])
 			kerneltest.Seed(t, f, kernel.Transactions, one)
@@ -66,13 +71,17 @@ func TestAnyEventAddsUp(t *testing.T) {
 			first := 1 + roll(20)
 			last := first + roll(21-first)
 			draft := events.Draft{ID: fmt.Sprint("e", i), Name: "Trip", FirstDay: day(first), LastDay: day(last)}
-			sum, count, missing := new(big.Rat), 0, []string(nil)
+			sum, count, later, missing := new(big.Rat), 0, 0, []string(nil)
 			for _, one := range all {
 				if !one.counts || one.day < first || one.day > last {
 					continue
 				}
 				if count++; one.day == first || one.day == last {
 					edges++
+				}
+				if one.day > 18 { // dated after today (2026-03-18), so tagged but not counted yet
+					later++
+					continue
 				}
 				switch one.amount.Currency {
 				case "USD":
@@ -97,8 +106,8 @@ func TestAnyEventAddsUp(t *testing.T) {
 			}
 			got := page(t, api).Events
 			at := slices.IndexFunc(got, func(row events.Row) bool { return row.ID == draft.ID })
-			if net := got[at].Net; got[at].Transactions != count || new(big.Rat).SetInt64(net.Amount.Amount).Cmp(sum) != 0 || !slices.Equal(net.Missing, missing) {
-				t.Errorf("seed %d: from %d to %d are %+v, not %s of %d without %v", seed, first, last, got[at], sum, count, missing)
+			if net := got[at].Net; got[at].Transactions != count || got[at].Later != later || new(big.Rat).SetInt64(net.Amount.Amount).Cmp(sum) != 0 || !slices.Equal(net.Missing, missing) {
+				t.Errorf("seed %d: from %d to %d are %+v, not %s of %d (%d later) without %v", seed, first, last, got[at], sum, count, later, missing)
 			}
 		}
 		before := f.Store.Dump()["transactions"]

@@ -52,10 +52,22 @@ func Move(raw []byte, from, to string, resolve Resolve) ([]byte, error) {
 	return w.all(raw)
 }
 
+// PinFilter rewrites "cat:<fromName>" (case-insensitive) filter fields to "cat:<id>" so renaming a
+// category never leaves chart filters stale.
+func PinFilter(raw []byte, fromName, id string) ([]byte, error) {
+	if fromName == "" || id == "" {
+		return raw, nil
+	}
+	w := walker{pinName: fromName, pinID: id}
+	return w.all(raw)
+}
+
 type walker struct {
 	resolve Resolve
 	// become says what an id is replaced with.
 	become  func(id string) string
+	pinName string
+	pinID   string
 	changed bool
 }
 
@@ -99,7 +111,7 @@ func (w *walker) walk(value any, ids bool) any {
 		}
 		return v
 	case []any:
-		if ids && !slices.ContainsFunc(v, func(x any) bool { _, text := x.(string); return !text }) {
+		if w.pinName == "" && ids && !slices.ContainsFunc(v, func(x any) bool { _, text := x.(string); return !text }) {
 			return w.list(v)
 		}
 		for i := range v {
@@ -107,7 +119,7 @@ func (w *walker) walk(value any, ids bool) any {
 		}
 		return v
 	case string:
-		if !ids {
+		if w.pinName != "" || !ids {
 			return w.inside(v)
 		}
 		parts := strings.Split(v, ",")
@@ -156,6 +168,13 @@ func (w *walker) filter(text string) string {
 	if !ok {
 		return text
 	}
+	if w.pinName != "" {
+		if !strings.EqualFold(named, w.pinName) || named == w.pinID {
+			return text
+		}
+		w.changed = true
+		return filterPrefix + w.pinID
+	}
 	id := w.resolve(named)
 	next := w.become(id)
 	switch next {
@@ -174,7 +193,7 @@ func (w *walker) inside(text string) string {
 	if !strings.HasPrefix(text, "{") && !strings.HasPrefix(text, "[") {
 		return text
 	}
-	inner := walker{resolve: w.resolve, become: w.become}
+	inner := walker{resolve: w.resolve, become: w.become, pinName: w.pinName, pinID: w.pinID}
 	next, err := inner.all([]byte(text))
 	if err != nil || !inner.changed {
 		return text // a text that only looks like JSON has no ids

@@ -92,9 +92,11 @@ Keeps the synced snapshot small even with images/datasets.
 - Client computes `sha256` of artifact bytes; the dataset stores
   `{id, hash, mime, size, name}` only (no `Bytes`).
 - `PUT  /v1/blobs/:hash?workspaceId=:id` (idempotent; skips if hash exists) → verifies the bytes hash
-  to `:hash`, enforces `CASHFLUX_SERVER_BLOB_MAX_BYTES`, stores by hash, and links it to an owned workspace.
-- `GET  /v1/blobs/:hash?workspaceId=:id` → bytes (cacheable, immutable) only when that workspace links the blob.
-- `HEAD /v1/blobs/:hash?workspaceId=:id` → existence and metadata only when that workspace links the blob.
+  to `:hash`, requires a sealed `cryptobox` envelope (same rule as Wire `BlobService.UploadBlob`),
+  enforces `CASHFLUX_SERVER_BLOB_MAX_BYTES`, stores opaque `application/octet-stream` bytes with no
+  file name or content kind, and links the blob to an owned workspace.
+- `GET  /v1/blobs/:hash?workspaceId=:id` → bytes (cacheable, immutable) only when that workspace links the blob (continues serving already-stored blobs).
+- `HEAD /v1/blobs/:hash?workspaceId=:id` → existence and metadata only when that workspace links the blob (continues serving already-stored blobs).
 - Sync transfers only the small dataset; blobs upload on save and download on demand,
   deduped by hash across workspaces. Refcount via `workspace_blobs`; GC unreferenced.
 

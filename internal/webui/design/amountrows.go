@@ -28,6 +28,9 @@ type AmountRow struct {
 	Amount   *money.Money // nil is an empty field
 	// Worked marks an amount that follows from the others: it is there to read, not to change.
 	Worked bool
+	// Tag is an optional short button label shown in the row (for example "Need" or "Want");
+	// clicking it calls AmountRowsOpts.OnTag(row.ID). TagLabel overrides the accessible label.
+	Tag, TagLabel string
 }
 
 // AmountRowsOpts parameterises AmountRows.
@@ -42,6 +45,8 @@ type AmountRowsOpts struct {
 	// OnChange gets an amount as it is typed, or nil. What cannot be read is not passed on; the
 	// field says why.
 	OnChange func(id string, amount *money.Money)
+	// OnTag is called when a row's Tag button is pressed.
+	OnTag func(id string)
 }
 
 var (
@@ -59,6 +64,9 @@ var (
 	}}
 	workedStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("margin: 0; text-align: end; font-weight: var(--fw-weight-semibold); font-variant-numeric: tabular-nums"))
+	}}
+	amountRowHeadStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("display: flex; align-items: center; flex-wrap: wrap; gap: var(--fw-space-xs)"))
 	}}
 	amountRowNoteStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("margin: 0; color: var(--fw-muted)"),
@@ -104,8 +112,29 @@ func amountRow(ctx context.Context, o AmountRowsOpts, row rx.Read[AmountRow]) h.
 				h.Text(func(t *rx.Track) string { return text(row.Get(t)) }))
 		})
 	}
-	return h.Li(amountRowStyle.Sheet(),
-		h.Div(h.Strong(h.Text(func(t *rx.Track) string { return row.Get(t).Title })),
+	return h.Li(amountRowStyle.Sheet(), nameBeside,
+		h.Div(
+			h.Div(amountRowHeadStyle.Sheet(),
+				h.Strong(h.Text(func(t *rx.Track) string { return row.Get(t).Title })),
+				h.If(func(t *rx.Track) bool { return o.OnTag != nil && row.Get(t).Tag != "" }, func(ctx context.Context) h.Node {
+					return Button(ctx, kit.ButtonOpts{
+						Common: kit.Common{
+							ID:   "tag-" + row.Peek().ID,
+							Size: kit.SizeSm,
+							Attrs: []h.Item{h.BindAttr("aria-label", func(t *rx.Track) string {
+								r := row.Get(t)
+								if r.TagLabel != "" {
+									return r.TagLabel
+								}
+								return r.Tag
+							})},
+						},
+						Label:   kit.Fn(func(t *rx.Track) string { return row.Get(t).Tag }),
+						Variant: kit.Ghost,
+						OnClick: func() { o.OnTag(row.Peek().ID) },
+					})
+				}),
+			),
 			line(noteStyle.Sheet(), func(r AmountRow) string { return r.Detail }),
 			h.Div(h.Aria("live", "polite"), line(amountRowNoteStyle.Sheet(), func(r AmountRow) string { return r.Note }))),
 		h.IfElse(func(t *rx.Track) bool { return row.Get(t).Worked },

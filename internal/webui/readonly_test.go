@@ -160,7 +160,7 @@ func TestMountingPagesWritesNothing(t *testing.T) {
 	for _, p := range all {
 		catalogs = append(catalogs, p.copy)
 	}
-	bundle, translate := design.Bundle(catalogs...), translated(func(key string, _ ...any) string { return key })
+	bundle, translate := design.Bundle(catalogs...), Translated(func(key string, _ ...any) string { return key })
 	frame := shell.Frame(shell.Areas{Household: host.Household, Pages: host.Pages, Settings: host.Settings, Menu: host.Menu, Notifications: host.Notifications, Search: host.Search})
 
 	var targets []struct {

@@ -4,6 +4,7 @@ package transactions
 
 import (
 	"context"
+	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/app"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -28,30 +29,94 @@ func (p *ledger) queue(done string, do command) {
 	p.do.Queue(design.RunOpts{Do: do, Done: kit.Lit(done)})
 }
 
+const (
+	refRunning uint8 = 1
+	refDone    uint8 = 2
+)
+
+// press is one action (including the category id when filing) pressed on one stamped entry.
+type press struct {
+	action string
+	ref    transactions.Ref
+}
+
+func (p *ledger) claimRefs(action string, refs []transactions.Ref) bool {
+	if len(refs) == 0 {
+		return true
+	}
+	p.inFlightMu.Lock()
+	defer p.inFlightMu.Unlock()
+	if p.inFlight == nil {
+		p.inFlight = make(map[press]uint8, len(refs))
+	}
+	if !slices.ContainsFunc(refs, func(r transactions.Ref) bool { return p.inFlight[press{action, r}] == 0 }) {
+		return false
+	}
+	for _, r := range refs {
+		p.inFlight[press{action, r}] = refRunning
+	}
+	return true
+}
+
+func (p *ledger) finishRefs(action string, refs []transactions.Ref, err error) {
+	p.inFlightMu.Lock()
+	defer p.inFlightMu.Unlock()
+	for _, r := range refs {
+		if err != nil {
+			delete(p.inFlight, press{action, r})
+		} else if p.inFlight[press{action, r}] == refRunning {
+			p.inFlight[press{action, r}] = refDone
+		}
+	}
+}
+
+func (p *ledger) clearDoneRefs() {
+	p.inFlightMu.Lock()
+	defer p.inFlightMu.Unlock()
+	for k, state := range p.inFlight {
+		if state == refDone {
+			delete(p.inFlight, k)
+		}
+	}
+}
+
+// queueRefs runs a command after earlier ones, dropping a repeat press of the same action whose
+// refs are all already on their way so a double click does not send the same stale stamps twice.
+func (p *ledger) queueRefs(action, done string, refs []transactions.Ref, do command) {
+	if !p.claimRefs(action, refs) {
+		return
+	}
+	p.queue(done, func(ctx context.Context) (kernel.Receipt, error) {
+		rec, err := do(ctx)
+		p.finishRefs(action, refs, err)
+		return rec, err
+	})
+}
+
 // file uses a suggested category.
 func (p *ledger) file(ctx context.Context, use transactions.Suggestion, refs ...transactions.Ref) {
-	p.queue(filed(ctx, use.Category, len(refs)), func(ctx context.Context) (kernel.Receipt, error) {
+	p.queueRefs("file:"+use.CategoryID, filed(ctx, use.Category, len(refs)), refs, func(ctx context.Context) (kernel.Receipt, error) {
 		return p.area.Categorize(ctx, transactions.Categorized{Transactions: refs, CategoryID: use.CategoryID})
 	})
 }
 
 func filed(ctx context.Context, category string, count int) string {
-	return plural(ctx, "web.transactions.did.category", count, i18n.Str("category", category))
+	return design.Plural(ctx, "web.transactions.did.category", count, design.Named("category", category))
 }
 
 func (p *ledger) accept(ctx context.Context, refs ...transactions.Ref) {
-	p.queue(i18n.T(ctx, "web.transactions.did.right"), func(ctx context.Context) (kernel.Receipt, error) { return p.area.Accept(ctx, refs) })
+	p.queueRefs("accept", i18n.T(ctx, "web.transactions.did.right"), refs, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Accept(ctx, refs) })
 }
 
 func (p *ledger) remove(ctx context.Context, refs ...transactions.Ref) {
-	p.queue(plural(ctx, "web.transactions.did.delete", len(refs)), func(ctx context.Context) (kernel.Receipt, error) { return p.area.Remove(ctx, refs) })
+	p.queueRefs("remove", design.Plural(ctx, "web.transactions.did.delete", len(refs)), refs, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Remove(ctx, refs) })
 }
 
 // removeOpen deletes the transaction in the drawer and closes that.
 func (p *ledger) removeOpen(ctx context.Context, ref transactions.Ref) {
 	p.do.Run(design.RunOpts{
 		Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.Remove(ctx, []transactions.Ref{ref}) },
-		Done: kit.Lit(plural(ctx, "web.transactions.did.delete", 1)), Then: func(kernel.Receipt) { p.close() },
+		Done: kit.Lit(design.Plural(ctx, "web.transactions.did.delete", 1)), Then: func(kernel.Receipt) { p.close() },
 	})
 }
 
@@ -61,6 +126,14 @@ func (p *ledger) leaveOut(ctx context.Context, ref transactions.Ref, leftOut boo
 		done = "web.transactions.did.leave"
 	}
 	p.run(ctx, done, func(ctx context.Context) (kernel.Receipt, error) { return p.area.SetLeftOut(ctx, ref, leftOut) })
+}
+
+func (p *ledger) setMoneyBack(ctx context.Context, ref transactions.Ref, moneyBack bool) {
+	done := "web.transactions.did.notMoneyBack"
+	if moneyBack {
+		done = "web.transactions.did.moneyBack"
+	}
+	p.run(ctx, done, func(ctx context.Context) (kernel.Receipt, error) { return p.area.SetMoneyBack(ctx, ref, moneyBack) })
 }
 
 // refs are the transactions with these ids: as they are on screen, so that a change somebody else
@@ -105,12 +178,36 @@ func (p *ledger) keys() map[string]func(id string) {
 		return nil
 	}
 	return map[string]func(string){
-		"c": func(id string) { p.open(panel{fileVerb, id}) },
+		"c": func(id string) {
+			row, ok := p.rowByID(id)
+			if !ok {
+				return
+			}
+			switch {
+			case row.Parts > 0:
+				p.open(panel{splitVerb, id})
+			case row.CanCategorize:
+				p.open(panel{fileVerb, id})
+			case row.Flow == transactions.Moved && row.Other == "":
+				p.open(panel{transferVerb, id})
+			}
+		},
 		"e": func(id string) { p.open(panel{editVerb, id}) },
 		"r": func(id string) {
 			p.do.Queue(design.RunOpts{Do: p.on([]string{id}, p.area.Accept), Done: kit.Msg("web.transactions.did.right")})
 		},
 	}
+}
+
+func (p *ledger) rowByID(id string) (transactions.Row, bool) {
+	for _, group := range p.data.Peek().Groups {
+		for _, row := range group.Rows {
+			if row.ID == id {
+				return row, true
+			}
+		}
+	}
+	return transactions.Row{}, false
 }
 
 // export hands transactions to the browser as a file: these, or all that match.
@@ -154,7 +251,7 @@ func listed(s sheet) []string {
 func (p *ledger) bulk(ctx context.Context) []design.BulkAction {
 	run := func(done string, do func(context.Context, []transactions.Ref) (kernel.Receipt, error)) func([]string) error {
 		return func(ids []string) error {
-			return p.do.Submit(ctx, design.RunOpts{Do: p.on(ids, do), Done: kit.Lit(plural(ctx, done, len(ids)))})
+			return p.do.Submit(ctx, design.RunOpts{Do: p.on(ids, do), Done: kit.Lit(design.Plural(ctx, done, len(ids)))})
 		}
 	}
 	return []design.BulkAction{

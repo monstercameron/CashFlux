@@ -16,6 +16,9 @@ const Dormant
 const From
 const Income
 const Into
+const NeedAuto
+const NeedNeed
+const NeedWant
 const NoCategories
 const OwnKey
 const PartOf
@@ -31,6 +34,9 @@ const ProblemIntoSeveral
 const ProblemKey
 const ProblemKind
 const ProblemKindBudget
+const ProblemKindExpenses
+const ProblemKindIncome
+const ProblemKindUsed
 const ProblemLimit
 const ProblemName
 const ProblemNameTaken
@@ -41,6 +47,12 @@ const ProblemService
 const ProblemSettings
 const ProblemTaxLine
 const ProblemUsed
+const RuleCircle
+const RuleIncomes
+const RuleKind
+const RuleName
+const RuleSpends
+const RuleSpent
 const Server
 const SomeWithout
 const Spending
@@ -57,14 +69,20 @@ const UsedByIncome
 const UsedByRules
 const UsedByTaxes
 const UsedByTile
+const UsedByTransactions
 const UsedByWorkflow
 const Waiting
 func (e *NameInUseError) Error() string
 func (e *NameInUseError) Unwrap() error
+func Forget(tx *kernel.Tx, id, to, parent string) error
+func ForgetNamed(tx *kernel.Tx, id, to, parent, name string) error
 func Invariants() []kernel.Hook
+func KeepKinds(tx *kernel.Tx, before []domain.Category) error
+func Misplaced(all []domain.Category) []domain.Category
 func New(k *kernel.Kernel) API
 func NewWithDesk(k *kernel.Kernel, desk *aidesk.Desk) API
 func Reactions() []kernel.Hook
+func RepairTree(tx *kernel.Tx) error
 type API interface {
 // Page returns the categories as a list to look through.
 Page(ctx context.Context, view View) (Page, error)
@@ -161,6 +179,10 @@ Totalkernel.Total
 Own*kernel.Total
 // Count is the number of transactions Total is made of, a split once.
 Countint
+// AllBack reports that Activity is Active with Count 0 because own-side spending or income in
+// the last 12 months was fully offset by linked refunds, not only excluded, transfer, zero, or
+// opposite-kind entries.
+AllBackbool
 // LastUsed is the day of the latest transaction up to today, transfers included, however long
 // ago. It is the zero time when there never was one.
 LastUsedtime.Time
@@ -206,6 +228,10 @@ Since, Todaytime.Time
 CanEditbool
 // PartOf is the category it is in, or nil.
 PartOf*Choice
+// Other is what went the other way in this category and its subcategories in the last 12 months
+// (income in a spending category, or spending in an income category), matching Transactions. Nil
+// when there is none.
+Other*kernel.Total
 // Uses is what names the category itself, apart from transactions, in the order of the kinds
 // below, then by name.
 Uses[]Use
@@ -230,10 +256,25 @@ Deductiblebool
 TaxLinestring
 // Icon is the chosen glyph name from the fixed list, or empty to choose automatically.
 Iconstring
+// Need marks a spending category as a need or a want for 50/30/20 planning, or NeedAuto to let
+// bills and fixed/non-monthly classes decide. Saved as NeedAuto for income.
+NeedNeed
+}
+type EarlierBudget struct {
+Namestring
+Monthtime.Time// first day of the latest finished month that changes
+Beforemoney.Money
+Aftermoney.Money
+// Missing lists currencies without an exchange rate when the amounts cannot be compared.
+Missing[]string
 }
 type EditEffects struct {
 // Along are the names of the categories in it that get the new kind too.
 Along[]string
+// Double are the budgets that count the same spending after the move and did not before.
+Double[]string
+// Earlier are the running budgets whose finished months change after the move.
+Earlier[]EarlierBudget
 TaxTaxShift
 }
 type Effects struct {
@@ -251,6 +292,8 @@ Children[]string
 Others[]Use
 // Double are the budgets that count the same spending afterwards and did not before.
 Double[]string
+// Earlier are the running budgets whose finished months change after the merge.
+Earlier[]EarlierBudget
 // Twins are the names that then stand twice in the category that takes over.
 Twins[]string
 // TakesPlace reports that Into was inside the category that goes and moves to where it was.
@@ -260,7 +303,7 @@ TaxTaxShift
 type Form struct {
 DraftDraft
 CanEditbool
-// CanAsk is true when an AI service is set up to propose a glyph.
+// CanAsk is true when an AI service can propose a glyph: one is set up, and nobody chose a glyph.
 CanAskbool
 // Glyphs are the valid glyph names in display order.
 Glyphs[]string
@@ -311,6 +354,7 @@ type NameInUseError struct {
 // By is the category that has the name, to be offered instead.
 By Choice
 }
+type Need string
 type Offer struct {
 AgreedAgreed
 Servicestring
@@ -404,7 +448,10 @@ Keystring
 Numberstring
 }
 type TaxShift struct {
-Adds, Drops *kernel.Total
+Adds, Drops*money.Money
+// Missing are the currencies without an exchange rate in the spending that changes sides. Then the amount is not
+// known, not even whether it goes up or down, and neither of the two is set.
+Missing[]string
 }
 type Through = aidesk.Through
 type Twin struct {

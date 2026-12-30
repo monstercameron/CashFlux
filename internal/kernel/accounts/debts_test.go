@@ -4,10 +4,12 @@ package accounts_test
 
 import (
 	"errors"
+	"maps"
 	"math"
 	"reflect"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -118,6 +120,24 @@ func TestAPersonChoosesHowToReadADebt(t *testing.T) {
 }
 
 // What cannot be converted is listed with the reason, and those with a question come first.
+// A name with a small first letter came after every other.
+func TestDebtsAreInTheOrderOfTheirNames(t *testing.T) {
+	f, api := oldDebts(t)
+	for _, name := range []string{"bank loan", "Zebra card"} {
+		seeded := debt(name, name, domain.TypeCreditCard, domain.LiabilityPositiveOwed)
+		seeded.OpeningBalance = usd(1_00)
+		kerneltest.Seed(t, f, kernel.Accounts, seeded)
+	}
+	got, err := api.DebtRepairs(t.Context(), accounts.DebtQuery{Scope: accounts.AllDebts})
+	var names []string
+	for _, row := range got.Rows {
+		names = append(names, row.Account)
+	}
+	if want := []string{"A loan", "bank loan", "Card", "Zebra card"}; err != nil || !slices.Equal(names, want) { // the first one asks
+		t.Errorf("%q, want %q, %v", names, want, err)
+	}
+}
+
 func TestDebtsWithQuestions(t *testing.T) {
 	f, api := oldDebts(t)
 	kerneltest.Seed(t, f, kernel.Transactions,
@@ -231,10 +251,112 @@ func TestRepairDebtKeepsThePromises(t *testing.T) {
 	}
 	// The app would convert again at the next change, so the way back is the copy.
 	after := f.Store.Dump()
-	if _, err := f.Kernel.Undo(t.Context(), receipt); !slices.Equal(problemCodes(t, err), []string{"=" + accounts.ProblemDebtFinal}) || !reflect.DeepEqual(f.Store.Dump(), after) {
-		t.Errorf("undo: %v, or it changed something", err)
+	undone, err := f.Kernel.Undo(t.Context(), receipt)
+	if got := withoutHistory(f.Store.Dump()); err != nil || !reflect.DeepEqual(got, withoutHistory(before)) {
+		t.Fatalf("undo: %v, or it is not exact", err)
 	}
-	if _, err := f.Kernel.Reverse(t.Context(), receipt.EntryID, func(*kernel.Tx, kernel.Reversal) error { return nil }); !slices.Equal(problemCodes(t, err), []string{"=" + accounts.ProblemDebtFinal}) || !reflect.DeepEqual(f.Store.Dump(), after) {
-		t.Errorf("undo from the history: %v, or it changed something", err)
+	// What somebody took back stays so until a person asks for it again.
+	if row := repairs(t, api)["card"]; row.State != accounts.DebtLeft || row.After != usd(-1062_00) {
+		t.Errorf("after the undo: %+v", row)
+	}
+	if _, err := f.Kernel.Undo(t.Context(), undone); err != nil || !reflect.DeepEqual(withoutHistory(f.Store.Dump()), withoutHistory(after)) {
+		t.Errorf("redo: %v, or it is not exact", err)
+	}
+	if row := repairs(t, api)["card"]; row.State != accounts.DebtDone {
+		t.Errorf("after the redo: %+v", row)
+	}
+	if _, err := f.Kernel.Reverse(t.Context(), receipt.EntryID, agreed); err != nil || record(t, f, kernel.Accounts, "card").DebtRepair != nil {
+		t.Errorf("undo from the history: %v", err)
+	}
+	if _, err := repair(); err != nil || repairs(t, api)["card"].State != accounts.DebtDone {
+		t.Errorf("asked for again: %v", err)
+	}
+}
+
+// withoutHistory leaves out what every command adds to.
+func withoutHistory(dump map[string]map[string]string) map[string]map[string]string {
+	out := maps.Clone(dump)
+	delete(out, kernel.History.Table())
+	return out
+}
+
+// An entry from after the conversion has the one sign. While it is there the debt does not go back to the old
+// one, and without it the conversion can still be undone.
+func TestAnUndoOfTheConversionWithLaterEntries(t *testing.T) {
+	f, api := oldCard(t, expense("shop", 3, 50_00))
+	kerneltest.Seed(t, f, kernel.BalanceSnapshots, domain.BalanceSnapshot{ID: "start", AccountID: "card", BalanceMinor: 1000_00, Currency: "USD", AsOf: day(1)},
+		domain.BalanceSnapshot{ID: "elsewhere", AccountID: "card2", BalanceMinor: -1_00, Currency: "USD", AsOf: day(1)})
+	receipt, err := api.RepairDebt(t.Context(), "card", accounts.DebtRepair{Copy: "c"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, add := range map[string]func(tx *kernel.Tx) error{
+		"an entry": func(tx *kernel.Tx) error {
+			return kernel.Create(tx, kernel.Transactions, domain.Transaction{ID: "new", AccountID: "card", Date: day(9), Desc: "Shop", Amount: usd(-9_00)})
+		},
+		"a balance": func(tx *kernel.Tx) error {
+			return kernel.Create(tx, kernel.BalanceSnapshots, domain.BalanceSnapshot{ID: "later", AccountID: "card", BalanceMinor: -1, AsOf: day(9)})
+		},
+	} {
+		f.Clock.Set(f.Clock.Now().Add(time.Hour))
+		added, err := f.Kernel.Do(t.Context(), kernel.Command{Name: "test.add", Needs: kernel.EditRecords, Plan: add})
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := f.Store.Dump()
+		if _, err := f.Kernel.Reverse(t.Context(), receipt.EntryID, agreed); !slices.Equal(problemCodes(t, err), []string{"=" + accounts.ProblemDebtBooked}) || !reflect.DeepEqual(f.Store.Dump(), before) {
+			t.Errorf("with %s: %v", name, err)
+		}
+		if _, err := f.Kernel.Undo(t.Context(), added); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.Kernel.Reverse(t.Context(), receipt.EntryID, agreed); err != nil {
+		t.Errorf("without them: %v", err)
+	}
+}
+
+// An entry that came in after the conversion still has the old sign, so the debt can go back to it, also when somebody
+// has given that entry another name meanwhile.
+func TestAConversionCanBeUndoneWithAnEntryThatIsNotConverted(t *testing.T) {
+	f, api := oldCard(t, expense("shop", 3, 50_00))
+	receipt, err := api.RepairDebt(t.Context(), "card", accounts.DebtRepair{Copy: "c"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Clock.Set(f.Clock.Now().Add(time.Hour))
+	kerneltest.Seed(t, f, kernel.Transactions, expense("late", 5, 7_00))
+	if _, err := change(t, f, "late", func(t *domain.Transaction) { t.Desc = "Bakery" }); err != nil {
+		t.Fatal(err)
+	}
+	if err := back(t, f, receipt.EntryID); err != nil {
+		t.Fatal(err)
+	}
+	if card := record(t, f, kernel.Accounts, "card"); card.DebtRepair != nil || card.LiabilitySign != domain.LiabilityPositiveOwed {
+		t.Errorf("the card is %+v", card)
+	}
+}
+
+// RepairDebt only drops an income category from entries that turned from positive into spending;
+// entries that stay positive keep their income category.
+func TestRepairDebtUnfilesOnlyEntriesTurnedIntoSpending(t *testing.T) {
+	f, api := oldDebts(t)
+	kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "pay", Name: "Income", Kind: domain.KindIncome})
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "kept-pos", AccountID: "card", Date: day(4), Desc: "Refund", Amount: usd(20_00), CategoryID: "pay", Source: domain.TxnSourceImported},
+		domain.Transaction{ID: "flipped", AccountID: "card", Date: day(5), Desc: "Tickets", Amount: usd(15_00), CategoryID: "pay", Source: domain.TxnSourceScanned},
+	)
+	receipt, err := api.RepairDebt(t.Context(), "card", accounts.DebtRepair{Copy: "c", Reading: accounts.DebtAsTyped})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(receipt.Notices) != 1 || receipt.Notices[0].Code != accounts.NoticeDebtUnfiled {
+		t.Errorf("notices = %+v, want one %s", receipt.Notices, accounts.NoticeDebtUnfiled)
+	}
+	if got := record(t, f, kernel.Transactions, "kept-pos").CategoryID; got != "pay" {
+		t.Errorf("entry kept positive lost category: %q", got)
+	}
+	if got := record(t, f, kernel.Transactions, "flipped").CategoryID; got != "" {
+		t.Errorf("entry flipped to spending kept income category: %q", got)
 	}
 }

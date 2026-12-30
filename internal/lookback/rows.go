@@ -19,6 +19,8 @@ import (
 type Part struct {
 	Key    string
 	Weight int64
+	// Out says that nobody asked for this share: it is in no row, with an exchange rate or without.
+	Out bool
 }
 
 // By says which rows a line of a transaction belongs to.
@@ -42,6 +44,17 @@ func ByTransaction() By {
 	return Whole(func(t domain.Transaction, _ counted.Line) string { return t.ID })
 }
 
+// ByShop gives every payee a row, resolved by resolve (or raw when nil), lower-cased.
+func ByShop(resolve func(string) string) By {
+	return Whole(func(t domain.Transaction, _ counted.Line) string {
+		raw := cmp.Or(strings.TrimSpace(t.Payee), strings.TrimSpace(t.Desc))
+		if resolve != nil {
+			raw = resolve(raw)
+		}
+		return strings.ToLower(strings.TrimSpace(raw))
+	})
+}
+
 // SeveralTags is the key of transactions with more than one tag. They would count twice under each
 // of their tags. A tag cannot contain a line break.
 const SeveralTags = "\n"
@@ -50,7 +63,7 @@ const SeveralTags = "\n"
 func ByTag() By {
 	return Whole(func(t domain.Transaction, _ counted.Line) string {
 		var tag string
-		for _, next := range t.Tags {
+		for _, next := range domain.PersonTags(t.Tags) {
 			next = strings.TrimSpace(next)
 			switch {
 			case next == "" || strings.EqualFold(next, tag):
@@ -65,19 +78,21 @@ func ByTag() By {
 }
 
 // ByPerson gives every person a row. A line belongs to the person named on it, else to the people
-// of the transaction. weights says how several people share, nil means in equal parts. Without a
-// person the key is empty.
-func ByPerson(weights func(domain.Transaction) map[string]int64) By {
+// of the transaction, else to the sole owner of its account, matching
+// domain.Transaction.EffectiveLineOwners. accounts is required so unassigned payments on a solo
+// account belong to that account's owner. weights says how several people share; nil means in
+// equal parts. Without a person the key is empty.
+func ByPerson(accounts map[string]domain.Account, weights func(domain.Transaction) map[string]int64) By {
 	return func(t domain.Transaction, line counted.Line) []Part {
-		if line.Split.MemberID != "" {
-			return []Part{{Key: line.Split.MemberID, Weight: 1}}
-		}
-		owners := slices.Sorted(slices.Values(t.Owners()))
+		owners := slices.Sorted(slices.Values(t.EffectiveLineOwners(line.Split, accounts[t.AccountID])))
 		if len(owners) == 0 {
 			return []Part{{Weight: 1}}
 		}
+		if len(owners) == 1 {
+			return []Part{{Key: owners[0], Weight: 1}}
+		}
 		var agreed map[string]int64
-		if weights != nil && len(owners) > 1 {
+		if weights != nil {
 			agreed = weights(t)
 		}
 		out := make([]Part, 0, len(owners))
@@ -103,12 +118,12 @@ type Row struct {
 	// for it. Amount is in that currency then, and Key is empty.
 	NoRate string
 	Amount money.Money
-	// Count is the number of transactions in the row.
+	// Count is the number of transactions in the row, money back too.
 	Count int
 }
 
-// Rows splits the total of one side of p. The rows without NoRate add up to it. The largest is
-// first, those without an exchange rate are last.
+// Rows splits the total of one side of p. The rows without NoRate add up to it, less what is Out. The
+// largest is first. What has no exchange rate comes last, in one row for each currency.
 func (b *Book) Rows(p Period, side Side, by By) ([]Row, error) {
 	rows := map[rowID]*Row{}
 	err := b.Visit(p, side, func(entry Entry) error {
@@ -147,21 +162,52 @@ func (b *Book) Rows(p Period, side Side, by By) ([]Row, error) {
 
 type rowID struct{ key, noRate string }
 
-// share hands the amounts of an entry to the rows they belong to.
-func (e Entry) share(by By, add func(rowID, money.Money) error) error {
-	if e.NoRate {
-		amount, err := e.OwnAmount()
-		if err != nil {
-			return err
+// Share returns what the rows of by get of an entry together, and false when all of it is Out. It is in
+// the household's currency, or in that of the transaction when there is no exchange rate for it.
+func (e Entry) Share(by By) (sum money.Money, some bool, err error) {
+	err = e.share(by, func(_ rowID, amount money.Money) (err error) {
+		if !some {
+			sum, some = amount, true
+			return nil
 		}
-		return add(rowID{noRate: amount.Currency}, amount)
+		sum, err = sum.Add(amount)
+		return err
+	})
+	if err != nil {
+		return money.Money{}, false, fmt.Errorf("lookback: share: %w", err)
+	}
+	return sum, some, nil
+}
+
+// share hands the amounts of an entry to the rows they belong to. It is the one place that decides
+// whether an amount belongs to a row, so that what has no exchange rate cannot get lost on the way.
+func (e Entry) share(by By, add func(rowID, money.Money) error) error {
+	put := func(part Part, amount money.Money) error {
+		switch {
+		case part.Out:
+			return nil
+		case e.NoRate:
+			return add(rowID{noRate: amount.Currency}, amount)
+		}
+		return add(rowID{key: part.Key}, amount)
 	}
 	for _, line := range e.Lines {
-		amount, err := e.onSide(line.Value)
+		value := line.Value
+		if e.NoRate {
+			value = line.Own
+		}
+		amount, err := onSide(e.Kind, value)
 		if err != nil {
 			return err
 		}
 		parts := by(e.Transaction, line)
+		if len(parts) == 1 && parts[0].Weight > 0 {
+			// Nearly every line goes to one row, and all of an amount needs no dividing.
+			if err := put(parts[0], amount); err != nil {
+				return err
+			}
+			continue
+		}
 		weights := make([]int64, len(parts))
 		for i, part := range parts {
 			weights[i] = part.Weight
@@ -171,7 +217,7 @@ func (e Entry) share(by By, add func(rowID, money.Money) error) error {
 			return err
 		}
 		for i, share := range shares {
-			if err := add(rowID{key: parts[i].Key}, money.New(share, amount.Currency)); err != nil {
+			if err := put(parts[i], money.New(share, amount.Currency)); err != nil {
 				return err
 			}
 		}
@@ -282,6 +328,18 @@ func MostChanged(changes []Change, fell bool) (Change, bool) {
 		}
 	}
 	return best, found
+}
+
+// Moved returns the row that changed most, up or down, and false when none did. Of two that changed alike it
+// is the first. Rows without an exchange rate are not considered.
+func Moved(changes []Change) (Change, bool) {
+	var best Change
+	for _, change := range changes {
+		if change.NoRate == "" && size(change.Change.Amount) > size(best.Change.Amount) {
+			best = change
+		}
+	}
+	return best, !best.Change.IsZero()
 }
 
 // SortByChange puts the rows that changed most first, up or down, and those without an exchange rate

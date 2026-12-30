@@ -110,7 +110,7 @@ const searchPause = 300 * time.Millisecond
 
 // newQuestion is the box that begins a conversation, with the line that says what leaves the device.
 func (p *page) newQuestion(ctx context.Context) h.Node {
-	return widgets.Conversation(ctx, p.box(ctx, "web.assistant.ask"))
+	return design.Conversation(ctx, p.box(ctx, "web.assistant.ask"))
 }
 
 // box is the question box of the start and of a conversation.
@@ -146,7 +146,7 @@ func (p *page) shareText(ctx context.Context, t *rx.Track) string {
 	if now.Moved {
 		share = "moved"
 	}
-	return i18n.T(ctx, "web.assistant.share."+share, i18n.Str("service", now.Service.Name))
+	return i18n.T(ctx, "web.assistant.share."+share, design.Named("service", now.Service.Name))
 }
 
 // emptyView is what the page shows before there is anything to ask about.

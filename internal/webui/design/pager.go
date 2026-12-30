@@ -41,35 +41,39 @@ type PagerOpts struct {
 // records a page has. It is there while the list is longer than its smallest page.
 func Pager(ctx context.Context, o PagerOpts) h.Node {
 	return h.If(func(t *rx.Track) bool { return o.Shown(t).Count > o.Sizes[0] }, func(ctx context.Context) h.Node {
-		page := rx.New(1)
-		rx.WatchSync(ctx, func(t *rx.Track) { page.Set(o.Shown(t).page()) })
-		turned := func(do func(int)) func(int) {
-			return func(n int) {
-				do(n)
-				if o.List != nil && o.List.BoundingRect().Top < 0 {
-					o.List.ScrollIntoView(h.ScrollOpts{Block: "start"})
-				}
-			}
-		}
-		return h.Div(pagerStyle.Sheet(),
-			h.Span(ds.Muted, h.Aria("live", "polite"), h.Text(func(t *rx.Track) string { return pagerSays(ctx, o.Shown(t)) })),
-			h.If(func(t *rx.Track) bool { return o.Shown(t).pages() > 1 }, func(ctx context.Context) h.Node {
-				return h.Key(observers.MatchMedia(ctx, ds.BelowMD), func(ctx context.Context, narrow bool) h.Node {
-					return widgets.Pagination(ctx, widgets.PaginationOpts{
-						Page: page, PagesFn: func(t *rx.Track) int { return o.Shown(t).pages() }, Compact: narrow, OnChange: turned(o.OnPage),
-					})
-				})
-			}),
-			pageSize(ctx, o, turned(o.OnSize)))
+		return atRest(ctx, pagerRoom.Sheet(), func(ctx context.Context) h.Node { return pageControls(ctx, o) })
 	})
 }
 
+func pageControls(ctx context.Context, o PagerOpts) h.Node {
+	page := rx.New(1)
+	rx.WatchSync(ctx, func(t *rx.Track) { page.Set(o.Shown(t).page()) })
+	turned := func(do func(int)) func(int) {
+		return func(n int) {
+			do(n)
+			if o.List != nil && o.List.BoundingRect().Top < 0 {
+				o.List.ScrollIntoView(h.ScrollOpts{Block: "start"})
+			}
+		}
+	}
+	return h.Div(pagerStyle.Sheet(), onScreen(),
+		h.Span(ds.Muted, h.Aria("live", "polite"), h.Text(func(t *rx.Track) string { Tongue(ctx)(t); return pagerSays(ctx, o.Shown(t)) })),
+		h.If(func(t *rx.Track) bool { return o.Shown(t).pages() > 1 }, func(ctx context.Context) h.Node {
+			return h.Key(observers.MatchMedia(ctx, ds.BelowMD), func(ctx context.Context, narrow bool) h.Node {
+				return widgets.Pagination(ctx, widgets.PaginationOpts{
+					Page: page, PagesFn: func(t *rx.Track) int { return o.Shown(t).pages() }, Compact: narrow, OnChange: turned(o.OnPage),
+				})
+			})
+		}),
+		pageSize(ctx, o, turned(o.OnSize)))
+}
+
 func pagerSays(ctx context.Context, now PageShown) string {
-	return i18n.T(ctx, "web.pager.shown", i18n.Int("first", now.Skipped+1), i18n.Int("last", min(now.Skipped+now.Size, now.Count)), i18n.Int("count", now.Count))
+	return i18n.T(ctx, "web.pager.shown", Count("first", now.Skipped+1), Count("last", min(now.Skipped+now.Size, now.Count)), Count("count", now.Count))
 }
 
 func pageSize(ctx context.Context, o PagerOpts, choose func(int)) h.Node {
-	name := func(size int) kit.Text { return kit.Msg("web.pager.size", i18n.Int("count", size)) }
+	name := func(size int) kit.Text { return kit.Msg("web.pager.size", Count("count", size)) }
 	var entries []widgets.MenuEntry
 	for _, size := range o.Sizes {
 		entries = append(entries, widgets.MenuEntry{
@@ -82,6 +86,13 @@ func pageSize(ctx context.Context, o PagerOpts, choose func(int)) h.Node {
 		Label: kit.Fn(func(t *rx.Track) string { return name(o.Shown(t).Size).Getter(ctx)(t) }),
 	})
 }
+
+// pagerRoom is as high as the pager: one line, or two on a phone.
+var pagerRoom = ds.Lazy{Build: func() css.Sheet {
+	return css.Style(css.Decls("--line: var(--fw-control-icon); height: var(--line)"),
+		css.Media(ds.Coarse, css.Decls("--line: max(var(--fw-control-icon), var(--fw-touch-target))")),
+		css.Media(ds.BelowMD, css.Decls("height: calc(2 * var(--line) + var(--fw-space-xs))")))
+}}
 
 var pagerStyle = ds.Lazy{Build: func() css.Sheet {
 	return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--fw-space-xs) var(--fw-space-md); font-size: var(--fw-text-md); font-variant-numeric: tabular-nums"))

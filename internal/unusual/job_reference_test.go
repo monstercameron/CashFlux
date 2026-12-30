@@ -437,3 +437,34 @@ func compact(values []string) []string {
 	}
 	return out
 }
+
+func mad(values []int64, center int64) int64 {
+	diffs := make([]int64, len(values))
+	for i, v := range values {
+		if v >= center {
+			diffs[i] = v - center
+		} else {
+			diffs[i] = center - v
+		}
+	}
+	return sortedMedian(diffs)
+}
+
+func maxInt64(a, b int64) int64 {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+func recurringAmountExpected(candidate charge, recurring domain.Recurring, in Input) bool {
+	expected, ok := baseMinor(recurring.Amount, in)
+	if !ok || expected == 0 {
+		return true
+	}
+	delta := candidate.minor - expected
+	if delta < 0 {
+		delta = -delta
+	}
+	return delta <= maxInt64(mulRatio(expected, 10, 100), 200)
+}

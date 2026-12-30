@@ -4,18 +4,6 @@ package i18n
 
 // loanKeys are what the kernel area loans reports, and what the Loans screen says about it.
 var loanKeys = Catalog{
-	// What is booked next to a payment. Name of the loan, then the amount.
-	"loans.notice.interest": "Part of what you paid on %s is interest, about %s. It is booked as an entry of its own.",
-	"loans.notice.included": "Part of what you paid on %s is for taxes and insurance, about %s. It is booked as an entry of its own.",
-
-	"loans.problem.rate":     "Enter a rate from 0% to 100%.",
-	"loans.problem.payment":  "Enter a payment above zero.",
-	"loans.problem.includes": "Taxes and insurance have to be less than the payment.",
-	"loans.problem.currency": "Enter this amount in %s, the currency of the loan.",
-	"loans.problem.dueDay":   "Enter a day from 1 to 31.",
-	"loans.problem.count":    "Enter from 1 to 1,200 payments.",
-	"loans.problem.tooLarge": "That amount is too large. Enter a smaller amount.",
-
 	"loans.needsRate":        "Add the interest rate of this loan to see when it is paid off.",
 	"loans.needsPayment":     "Add what you pay each month to see when this loan is paid off.",
 	"loans.neverEnds":        "At %s a month this loan is never paid off. The interest alone is %s a month.",

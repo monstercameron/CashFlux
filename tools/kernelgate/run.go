@@ -24,8 +24,8 @@ import (
 const minCoverage = 90.0
 
 // patience is how long the tests of one package may take. Those of apphost go through whole households
-// and need about 10 minutes, the default of go test, on a slow machine with the race detector.
-const patience = "-timeout=20m"
+// and need more than 40 minutes on a slow machine with the race detector.
+const patience = "-timeout=60m"
 
 func command(dir string, env []string, name string, args ...string) (string, error) {
 	cmd := exec.Command(name, args...)
@@ -59,21 +59,36 @@ func isFailLine(line string) bool {
 }
 
 // failure returns the part of a test run that says what went wrong: a data race from its start,
-// because its cause stands first, and otherwise all failing test/package lines first followed by
-// the remaining non-passing lines (cut to start and end when long).
+// because its cause stands first, with all other failing lines after it, and otherwise all failing
+// test/package lines first, then what those tests said, then the other lines (cut to start and end
+// when long).
 func failure(out string) []string {
 	if i := strings.Index(out, "WARNING: DATA RACE"); i >= 0 {
 		race := strings.Split(strings.ReplaceAll(out[i:], "\r\n", "\n"), "\n")
-		return append(race[:min(len(race), 80)], tail(out, 15)...)
+		race = race[:min(len(race), 80):min(len(race), 80)]
+		for _, line := range tail(out, math.MaxInt) {
+			if isFailLine(line) && !slices.Contains(race, line) {
+				race = append(race, line)
+			}
+		}
+		return append(race, tail(out, 15)...)
 	}
-	var lines, fails, rest []string
+	var lines, fails, said, rest []string
+	more := 0 // lines that still belong to what a test said
 	for _, line := range tail(out, math.MaxInt) {
 		if strings.HasPrefix(line, "ok  \t") || strings.HasPrefix(line, "?   \t") || strings.HasSuffix(line, "\t\tcoverage: 0.0% of statements") {
 			continue
 		}
 		lines = append(lines, line)
 		if isFailLine(line) {
-			fails = append(fails, line)
+			fails, more = append(fails, line), 0
+			continue
+		}
+		if testSays.MatchString(line) {
+			more = 8
+		}
+		if more > 0 && len(said) < 200 {
+			said, more = append(said, line), more-1
 		} else {
 			rest = append(rest, line)
 		}
@@ -84,8 +99,11 @@ func failure(out string) []string {
 	if len(rest) > 160 {
 		rest = append(append(rest[:100:100], "..."), rest[len(rest)-60:]...)
 	}
-	return append(fails, rest...)
+	return append(append(fails, said...), rest...)
 }
+
+// testSays is the first line of what a test printed.
+var testSays = regexp.MustCompile(`^\s+\w+_test\.go:\d+: `)
 
 func checkVet(bool) (string, []string) {
 	packages, err := goPackages()
@@ -301,11 +319,12 @@ func changedPackages(packages []string) ([]string, error) {
 var sourceTests = map[string]string{
 	"./internal/ai":                "TestNobodyElseKnowsTheAddress",
 	"./internal/atrest":            "TestNoRawSensitiveStorageWrites",
-	"./internal/i18n":              "TestEveryReasonAgainstAnUndoHasWording|TestKernelCodesHaveWording|TestCodesOfPlanningAreasHaveWording",
+	"./internal/kerneltext":        "TestEveryReasonAgainstAnUndoHasWording|TestKernelCodesHaveWording|TestTheAppHasNoTextsOfTheOldOne",
 	"./internal/kernel/apphost":    "TestOnlyWholeHouseholdsKeepReactionsOut",
 	"./internal/kernelread/dues":   "TestOnlyTheListReadsStoredItems",
 	"./internal/mainmoney":         "TestEveryAmountIsConvertedOrLeftOnPurpose",
 	"./internal/webui/pages/admin": "TestNoExampleServerForUsers",
+	"./internal/webui/wordcheck":   "TestTheKernelGivesEveryTextItsValues|TestThePagesGiveEveryTextItsValues",
 }
 
 // affected returns what a commit since -since can break: the packages it changed and those that import
@@ -340,8 +359,6 @@ func affected(gated []string) (packages, others []string, err error) {
 }
 
 func checkTests(bool) (string, []string) {
-	profile := filepath.Join(os.TempDir(), fmt.Sprintf("kernelgate-%d.out", os.Getpid()))
-	defer os.Remove(profile)
 	packages, err := goPackages()
 	if err != nil {
 		return "", []string{err.Error()}
@@ -363,25 +380,29 @@ func checkTests(bool) (string, []string) {
 			return "", failure(out)
 		}
 	}
+	if part != "" {
+		return checkPart(packages)
+	}
 	kernelPackages := slices.DeleteFunc(slices.Clone(packages), func(p string) bool { return !strings.HasPrefix(p, "./"+kernelDir) })
-	// The race detector is not available on Windows for ARM; CI runs it.
-	args := []string{"test", "-count=1", "-shuffle=on", patience}
-	covers := !web && len(kernelPackages) > 0
+	args, race := testArgs()
+	covers, profile := !web && len(kernelPackages) > 0, ""
 	if covers {
-		args = append(args, "-coverpkg="+strings.Join(kernelPackages, ","), "-coverprofile="+profile)
+		args = append(args, "-coverpkg="+strings.Join(kernelPackages, ","))
+		profile = filepath.Join(os.TempDir(), fmt.Sprintf("kernelgate-%d.out", os.Getpid()))
 	}
-	race := "no race detector here"
-	if runtime.GOOS != "windows" || runtime.GOARCH != "arm64" {
-		args, race = append(args, "-race"), "race detector on"
-	}
-	out, err := build(nil, append(args, packages...)...)
-	if err != nil {
-		return "", failure(out)
+	profiles, problems := runTests(args, packages, profile)
+	defer func() {
+		for _, one := range profiles {
+			os.Remove(one)
+		}
+	}()
+	if len(problems) > 0 {
+		return "", problems
 	}
 	if !covers {
 		return fmt.Sprintf("%d packages of the interface, %s", len(packages), race), nil
 	}
-	coverage, err := packageCoverage(profile)
+	coverage, err := packageCoverage(profiles...)
 	if err != nil {
 		return "", []string{err.Error()}
 	}
@@ -395,12 +416,11 @@ func checkTests(bool) (string, []string) {
 			if err != nil {
 				return "", failure(out)
 			}
-			if coverage, err = packageCoverage(profile, more); err != nil {
+			if coverage, err = packageCoverage(append(profiles, more)...); err != nil {
 				return "", []string{err.Error()}
 			}
 		}
 	}
-	var problems []string
 	for _, name := range tooLow(coverage) {
 		problems = append(problems, fmt.Sprintf("%s: %.1f%% covered, the minimum is %.0f%%", name, coverage[name], minCoverage))
 	}
@@ -411,6 +431,66 @@ func checkTests(bool) (string, []string) {
 		}
 	}
 	return fmt.Sprintf("%d packages covered, lowest %.1f%%, %s", len(coverage), lowest, race), problems
+}
+
+// testArgs are the arguments of every test run, and a word on the race detector, which is not
+// available on Windows for ARM; CI runs it.
+func testArgs() ([]string, string) {
+	args := []string{"test", "-count=1", "-shuffle=on", patience}
+	if runtime.GOOS == "windows" && runtime.GOARCH == "arm64" {
+		return args, "no race detector here"
+	}
+	return append(args, "-race"), "race detector on"
+}
+
+// checkPart runs one part of the tests of the interface or of the logic, as -part says. The tests of the
+// whole app and those of whole households run one after the other, so they are dealt out by name. Those of the
+// other packages of the interface are in the first part; those of the logic run with -logic alone.
+func checkPart(packages []string) (string, []string) {
+	var number, parts int
+	if _, err := fmt.Sscanf(part, "%d/%d", &number, &parts); err != nil || number < 1 || number > parts || web == logic {
+		return "", []string{"-part takes a number like 2/4 and needs -web or -logic"}
+	}
+	whole, what := "./"+webDir, "the whole app"
+	if logic {
+		whole, what = wide, "whole households"
+	}
+	args, race := testArgs()
+	if web && number == 1 {
+		others := slices.DeleteFunc(slices.Clone(packages), func(p string) bool { return p == whole })
+		if out, err := build(nil, append(slices.Clone(args), others...)...); err != nil {
+			return "", failure(out)
+		}
+	}
+	list, err := build(nil, "test", "-list", ".", whole)
+	if err != nil {
+		return "", tail(list, 20)
+	}
+	mine := dealt(list, number, parts)
+	if len(mine) == 0 {
+		return "", []string{"no test is in part " + part}
+	}
+	if out, err := build(nil, append(args, "-run", "^("+strings.Join(mine, "|")+")$", whole)...); err != nil {
+		return "", failure(out)
+	}
+	return fmt.Sprintf("part %s, %d tests of %s, %s", part, len(mine), what, race), nil
+}
+
+// dealt returns the tests of one part from the answer of go test -list. Every test is in exactly one.
+func dealt(list string, number, parts int) []string {
+	var mine []string
+	i := 0
+	for line := range strings.Lines(list) {
+		name := strings.TrimSpace(line)
+		if !strings.HasPrefix(name, "Test") && !strings.HasPrefix(name, "Example") && !strings.HasPrefix(name, "Fuzz") {
+			continue
+		}
+		if i%parts == number-1 {
+			mine = append(mine, name)
+		}
+		i++
+	}
+	return mine
 }
 
 // elsewhere reports a package whose coverage this run cannot judge. With -area and -since the core
@@ -672,41 +752,59 @@ func parseTLAConfig(content string) tlaConfig {
 }
 
 func checkBrokenViolation(name string, cfg tlaConfig, v tlcViolation) string {
-	if len(cfg.expected) > 0 {
-		if v.name != "" {
-			if !slices.Contains(cfg.expected, v.name) {
-				return fmt.Sprintf("%s: violated %s %q, expected %s", name, v.kind, v.name, strings.Join(cfg.expected, " or "))
-			}
+	if len(cfg.expected) == 0 {
+		return name + `: broken config must declare '\* EXPECT: <Rule>'`
+	}
+	for _, want := range cfg.expected {
+		if !slices.Contains(cfg.invariants, want) && !slices.Contains(cfg.properties, want) {
+			return fmt.Sprintf("%s: EXPECT %q is not declared under INVARIANT or PROPERTY", name, want)
+		}
+	}
+	if v.name != "" {
+		if !slices.Contains(cfg.expected, v.name) {
+			return fmt.Sprintf("%s: violated %s %q, expected %s", name, v.kind, v.name, strings.Join(cfg.expected, " or "))
+		}
+		return ""
+	}
+	for _, want := range cfg.expected {
+		if slices.Contains(cfg.properties, want) {
 			return ""
 		}
+	}
+	return fmt.Sprintf("%s: violated temporal property, expected %s", name, strings.Join(cfg.expected, " or "))
+}
+
+// brokenConfigExpectProblems checks that every *.broken.cfg under formalDir declares at least
+// one \* EXPECT: <Rule> annotation naming an INVARIANT or PROPERTY declared in that config.
+func brokenConfigExpectProblems(formalDir string, honorArea bool) []string {
+	configs, err := filepath.Glob(filepath.Join(filepath.FromSlash(formalDir), "*", "*.broken.cfg"))
+	if err != nil {
+		return []string{err.Error()}
+	}
+	slices.Sort(configs)
+	var problems []string
+	for _, config := range configs {
+		if honorArea && left(filepath.ToSlash(filepath.Dir(config))) {
+			continue
+		}
+		raw, err := os.ReadFile(config)
+		if err != nil {
+			problems = append(problems, err.Error())
+			continue
+		}
+		cfg := parseTLAConfig(string(raw))
+		rel := filepath.ToSlash(config)
+		if len(cfg.expected) == 0 {
+			problems = append(problems, rel+`: broken config must declare '\* EXPECT: <Rule>'`)
+			continue
+		}
 		for _, want := range cfg.expected {
-			if slices.Contains(cfg.properties, want) {
-				return ""
+			if !slices.Contains(cfg.invariants, want) && !slices.Contains(cfg.properties, want) {
+				problems = append(problems, fmt.Sprintf("%s: EXPECT %q is not declared under INVARIANT or PROPERTY", rel, want))
 			}
 		}
-		return fmt.Sprintf("%s: violated temporal property, expected %s", name, strings.Join(cfg.expected, " or "))
 	}
-	if len(cfg.invariants) == 0 && len(cfg.properties) == 0 {
-		return name + ": broken config declares no INVARIANT or PROPERTY"
-	}
-	switch v.kind {
-	case "invariant":
-		if !slices.Contains(cfg.invariants, v.name) {
-			return fmt.Sprintf("%s: violated invariant %q, which is not declared in the config", name, v.name)
-		}
-		if v.name == "TypeOK" && len(cfg.invariants) > 1 {
-			return fmt.Sprintf("%s: violated TypeOK instead of a safety invariant (add '\\* EXPECT: TypeOK' if intentional)", name)
-		}
-	case "action property", "property":
-		if !slices.Contains(cfg.properties, v.name) {
-			return fmt.Sprintf("%s: violated %s %q, which is not declared in the config", name, v.kind, v.name)
-		}
-	case "temporal property":
-		if len(cfg.properties) == 0 {
-			return name + ": violated temporal property, but the config declares no PROPERTY"
-		}
-	}
-	return ""
+	return problems
 }
 
 func evaluateTLC(name, spec string, cfg tlaConfig, out string, runErr error) (result, problem string) {
@@ -815,7 +913,7 @@ func checkLean(update bool) (string, []string) {
 		theorems += bytes.Count(text, []byte("\ntheorem "))
 	}
 	if out, err := command(leanDir, nil, lake, build...); err != nil || strings.Contains(out, "warning:") {
-		return "", append(problems, tail(out, 40)...)
+		return "", append(append(problems, leanWarnings(out)...), tail(out, 40)...)
 	}
 	target := "vectors"
 	if !update {
@@ -838,6 +936,19 @@ func checkLean(update bool) (string, []string) {
 		problems = append(problems, orphanVectors(filepath.Join(filepath.FromSlash(leanDir), "generate"), vectorsDir)...)
 	}
 	return fmt.Sprintf("%d theorems, test numbers current", theorems), problems
+}
+
+// leanWarnings returns the lines of a build that say what is wrong, each with the line after it. They stand
+// where the file was built, which can be far from the end.
+func leanWarnings(out string) []string {
+	var found []string
+	lines := tail(out, math.MaxInt)
+	for i, line := range lines {
+		if strings.Contains(line, "warning:") || strings.Contains(line, "error:") {
+			found = append(found, lines[i:min(i+2, len(lines))]...)
+		}
+	}
+	return found[:min(len(found), 40)]
 }
 
 // leanBase are the Lean files that belong to no area.

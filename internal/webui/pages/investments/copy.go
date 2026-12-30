@@ -3,21 +3,13 @@
 package investments
 
 import (
-	"maps"
-
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // Copy is the wording of the page: here the page itself, in copy_records.go and copy_forms.go the drawers.
-var Copy = i18n.Catalog{Messages: joined(pageWords, recordWords, formWords), Plurals: joined(pagePlurals, formPlurals)}
-
-func joined[V any](parts ...map[string]V) map[string]V {
-	out := map[string]V{}
-	for _, part := range parts {
-		maps.Copy(out, part)
-	}
-	return out
-}
+var Copy = i18n.Catalog{Messages: design.JoinTexts(pageWords, recordWords, formWords), Plurals: design.JoinTexts(pagePlurals, formPlurals)}
 
 var pageWords = map[string]string{
 	"web.investments.title":           "Investments",
@@ -28,6 +20,7 @@ var pageWords = map[string]string{
 	"web.investments.index":           "Compare with an index",
 	"web.investments.empty.title":     "See how your investments are doing",
 	"web.investments.empty.text":      "Add the account your shares, funds or coins are in. Then add what it holds, or import it from your broker.",
+	"web.investments.account.title":   "Add an account first",
 	"web.investments.empty.add":       "Add account",
 	"web.investments.show":            "Show",
 	"web.investments.show.which":      "Choose what to show",
@@ -47,6 +40,7 @@ var pageWords = map[string]string{
 	"web.investments.answer.partial":   "That leaves out amounts in {currencies}, which have no exchange rate.",
 	"web.investments.answer.noRate":    "Add an exchange rate for {currencies} to see what your investments are worth.",
 	"web.investments.answer.noneCount": "None of these accounts count in your totals.",
+	"web.investments.answer.noneOwned": "{name} has no investments of their own.",
 
 	"web.investments.rate":             "Add rate for {currencies}",
 	"web.investments.sep":              ", ",
@@ -54,6 +48,7 @@ var pageWords = map[string]string{
 	"web.investments.behind.update":    "Update balance",
 	"web.investments.behind.updateOf":  "Update balance for {account}",
 	"web.investments.unclear.answerOf": "Choose currency for {account}",
+	"web.investments.wrong.lookAt":     "Look at {name}",
 
 	"web.investments.months":               "Time shown",
 	"web.investments.months.1":             "1 month",
@@ -105,7 +100,7 @@ var pageWords = map[string]string{
 	"web.investments.did.index.none":       "{index} has no values for the time shown",
 	"web.investments.did.index.add":        "Add days and values that cover it.",
 
-	"web.investments.sum":                    "How it adds up",
+	"web.investments.sum":                    "How this adds up",
 	"web.investments.sum.start":              "On {day}",
 	"web.investments.sum.in":                 "Paid in",
 	"web.investments.sum.out":                "Taken out",
@@ -183,6 +178,7 @@ var pageWords = map[string]string{
 
 var pagePlurals = map[string]i18n.PluralForms{
 	"web.investments.answer.unknown":  {One: "That leaves out {count} holding whose cost or price is missing.", Other: "That leaves out {count} holdings whose cost or price is missing."},
+	"web.investments.wrong.more":      {One: "{name} and {count} other holding have numbers that cannot be right, so they count in no total here.", Other: "{name} and {count} other holdings have numbers that cannot be right, so they count in no total here."},
 	"web.investments.answer.earned":   {One: "In the last month they earned {amount}.", Other: "In the last {count} months they earned {amount}."},
 	"web.investments.answer.lost":     {One: "In the last month they lost {amount}.", Other: "In the last {count} months they lost {amount}."},
 	"web.investments.old.all":         {One: "The price needs a look", Other: "All {count} prices need a look"},
@@ -197,7 +193,11 @@ var pagePlurals = map[string]i18n.PluralForms{
 	"web.investments.check":           {One: "{count} balance needs confirming", Other: "{count} balances need confirming"},
 	"web.investments.mix.over":        {One: "{points} point more than you want, about {amount}", Other: "{points} points more than you want, about {amount}"},
 	"web.investments.mix.under":       {One: "{points} point less than you want, about {amount}", Other: "{points} points less than you want, about {amount}"},
-	"web.investments.fees.missing":    {One: "{count} holding has no fee entered.", Other: "{count} holdings have no fee entered."},
-	"web.investments.sold.unknown":    {One: "{count} without a known cost is not in the sum", Other: "{count} without a known cost are not in the sum"},
-	"web.investments.cash.unpriced":   {One: "Also includes {count} holding with no value yet", Other: "Also includes {count} holdings with no value yet"},
+	"web.investments.fees.unpriced": {
+		One:   "{count} holding has a fee and no price, so nobody knows what it takes.",
+		Other: "{count} holdings have a fee and no price, so nobody knows what they take.",
+	},
+	"web.investments.fees.missing":  {One: "{count} holding has no fee entered.", Other: "{count} holdings have no fee entered."},
+	"web.investments.sold.unknown":  {One: "{count} without a known cost is not in the sum", Other: "{count} without a known cost are not in the sum"},
+	"web.investments.cash.unpriced": {One: "Also includes {count} holding with no value yet", Other: "Also includes {count} holdings with no value yet"},
 }

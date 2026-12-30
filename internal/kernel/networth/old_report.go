@@ -41,7 +41,9 @@ func (f *facts) oldReport() (OldPage, error) {
 		return OldPage{}, err
 	}
 	out.Pace = balancesheet.BuildPace(out.Points)
-	f.totals(&out)
+	if err := f.totals(&out); err != nil {
+		return OldPage{}, err
+	}
 	listed, err := f.listed(out.Bridge)
 	if err != nil {
 		return OldPage{}, err
@@ -116,19 +118,24 @@ func cause(b attribution.Bridge) (*OldCause, error) {
 }
 
 // totals fills in the headline from the last point of the history, and what it leaves out.
-func (f *facts) totals(out *OldPage) {
-	_, missing := ledger.Convertible(f.accounts, f.rates)
+func (f *facts) totals(out *OldPage) error {
+	miss, err := balancesheet.MissingThrough(f.accounts, f.transactions, f.today, f.rates)
+	if err != nil {
+		return err
+	}
 	now := out.Points[len(out.Points)-1]
-	total := func(amount int64) kernel.Total { return kernel.Total{Amount: f.base(amount), Missing: missing} }
-	out.Net, out.Assets, out.Debts = total(now.NetMinor), total(now.AssetsMinor), total(now.LiabilitiesMinor)
+	out.Net = kernel.Total{Amount: f.base(now.NetMinor), Missing: miss.Net}
+	out.Assets = kernel.Total{Amount: f.base(now.AssetsMinor), Missing: miss.Own}
+	out.Debts = kernel.Total{Amount: f.base(now.LiabilitiesMinor), Missing: miss.Owe}
 	for _, account := range f.accounts {
 		switch {
 		case !account.CountsInNetWorth():
 			out.ByChoice = append(out.ByChoice, account.Name)
-		case !f.rates.Has(account.Currency):
+		case slices.Contains(miss.Accounts, account.ID):
 			out.NoRate = append(out.NoRate, account.Name)
 		}
 	}
+	return nil
 }
 
 // listed describes every account in use.
@@ -228,7 +235,7 @@ func oldMovers(listed []OldAccount) []OldAccount {
 
 // assess works out what the balance sheet says about the household, and how far to trust it.
 func (f *facts) assess(out *OldPage, now balancesheet.Point) error {
-	spending, err := cashflow.Typical(budgeting.NewNettedLedger(f.transactions, f.links), f.accounts, f.rates, f.today, typicalMonths)
+	spending, err := cashflow.Typical(budgeting.NewNettedLedgerAsOf(f.transactions, f.today, f.links), f.accounts, f.rates, f.today, typicalMonths, f.onCards)
 	if err != nil {
 		return err
 	}
@@ -237,7 +244,7 @@ func (f *facts) assess(out *OldPage, now balancesheet.Point) error {
 	out.Cash = f.base(cash)
 	out.Health = balancesheet.Assess(now.AssetsMinor, now.LiabilitiesMinor, cash, spending.Cost.Amount)
 
-	counted, _ := ledger.Convertible(f.accounts, f.rates)
+	counted := ledger.Convertible(f.accounts, f.rates)
 	in := balancesheet.QualityInput{
 		Accounts: counted, Contributions: map[string]int64{}, Stated: map[string]bool{},
 		Base: f.rates.Base, Now: f.now,

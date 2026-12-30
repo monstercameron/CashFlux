@@ -67,7 +67,7 @@ type shape struct {
 func (p *ledger) evidence(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	now := func(t *rx.Track) shape {
 		s := s(t)
-		out := shape{found: s.found(), layout: s.look.layout, by: s.look.view().By, table: s.look.table()}
+		out := shape{found: s.found(), layout: s.look.layout, by: s.look.by, table: s.look.table()}
 		if out.table {
 			out.by, out.forSome, out.balances, out.edits, out.oneAccount = "", s.forSome, s.Balances, s.CanEdit, s.aboutAccount()
 		} else if s.look.reviewTable() {
@@ -76,13 +76,17 @@ func (p *ledger) evidence(ctx context.Context, s rx.Getter[sheet]) h.Node {
 		return out
 	}
 	return h.IfElse(func(t *rx.Track) bool { return s(t).found() == nothingYet }, p.empty, func(ctx context.Context) h.Node {
-		return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+		// The browser gets a turn before the list, so that a tap does not wait for the tools and the list.
+		stage := design.NewStage(ctx, design.StageOptions{Initial: 1})
+		return h.Fragment(stage.Listeners(), widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 			func(ctx context.Context) h.Node { return p.tools(ctx, s) },
 			func(ctx context.Context) h.Node { return p.stripOf(ctx, s) },
-			func(context.Context) h.Node {
-				return h.Key(now, func(ctx context.Context, now shape) h.Node { return p.shown(ctx, now, s) })
+			func(ctx context.Context) h.Node {
+				return stage.Wrap(ctx, 1, 0, func(context.Context) h.Node {
+					return h.Key(now, func(ctx context.Context, now shape) h.Node { return p.shown(ctx, now, s) })
+				})
 			},
-		}})
+		}}))
 	})
 }
 
@@ -102,10 +106,16 @@ func (p *ledger) shown(ctx context.Context, now shape, s rx.Getter[sheet]) h.Nod
 	}
 	o := design.RowsOpts{
 		Label: kit.Msg("web.transactions.title"), Abreast: true, Selection: p.chosen, Keys: p.keys(), Pointed: p.pointed,
-		Groups: func(t *rx.Track) []design.Group { return p.groups(ctx, s(t), p.unfolded.Get(t)) },
 	}
+	base := rx.NewMemo(ctx, func(t *rx.Track) *[]design.Group {
+		g := p.baseGroups(ctx, s(t))
+		return &g
+	})
 	if grouped(now.by) {
 		o.OnFold = p.fold
+		o.Groups = func(t *rx.Track) []design.Group { return applyUnfolded(*base.Get(t), p.unfolded.Get(t)) }
+	} else {
+		o.Groups = func(t *rx.Track) []design.Group { return *base.Get(t) }
 	}
 	top := &h.ElRef{}
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
@@ -131,24 +141,37 @@ func grouped(by transactions.By) bool {
 	return by == transactions.ByCategory || by == transactions.ByShop || by == transactions.ByAccount
 }
 
-// groups are the days, or the categories, shops or accounts.
-func (p *ledger) groups(ctx context.Context, s sheet, unfolded []string) []design.Group {
-	by := s.look.view().By
+// baseGroups are the days, or the categories, shops or accounts, built once per sheet.
+func (p *ledger) baseGroups(ctx context.Context, s sheet) []design.Group {
+	by := s.look.by
+	links := p.rowLinkers(s.look.table())
+	days := &dayCache{}
 	out := make([]design.Group, len(s.Groups))
 	for i, group := range s.Groups {
-		shown := design.Group{ID: group.ID, Title: groupTitle(ctx, group, s), Rows: p.rows(ctx, s, group.Rows)}
+		shown := design.Group{ID: group.ID, Title: groupTitle(ctx, group, s), Rows: p.rowsWith(ctx, s, group.Rows, links, days)}
 		if grouped(by) {
 			shown.Count = group.Count
 			if apart[group.ID] == "" { // transfers and corrections count as nothing
 				shown.Total = &s.Groups[i].Total
 			}
 			// The largest stands open until a person chooses.
-			shown.Folded = !slices.Contains(unfolded, group.ID) && (unfolded != nil || i > 0)
+			shown.Folded = i > 0
 			if group.Left > 0 {
-				shown.More = p.whole(by, group)
+				shown.More = p.whole(ctx, by, group, s)
 			}
 		}
 		out[i] = shown
+	}
+	return out
+}
+
+func applyUnfolded(base []design.Group, unfolded []string) []design.Group {
+	if unfolded == nil {
+		return base
+	}
+	out := slices.Clone(base)
+	for i := range out {
+		out[i].Folded = !slices.Contains(unfolded, out[i].ID)
 	}
 	return out
 }
@@ -161,7 +184,7 @@ func groupTitle(ctx context.Context, group transactions.Group, s sheet) string {
 	case apart[group.ID] != "":
 		return i18n.T(ctx, "web.transactions.flow."+string(apart[group.ID]))
 	case !group.Day.IsZero():
-		return capital(design.DayAlone(ctx, group.Day, s.Today))
+		return design.DayStarts(ctx, group.Day, s.Today)
 	case group.Name != "":
 		return group.Name
 	case group.ID == transactions.GroupLater:
@@ -171,8 +194,10 @@ func groupTitle(ctx context.Context, group transactions.Group, s sheet) string {
 		return i18n.T(ctx, "web.transactions.sorted."+sortWord(view.Sort, view.Down))
 	case group.ID == transactions.GroupAll:
 		return i18n.T(ctx, "web.transactions.by.amount")
-	case s.look.view().By == transactions.ByShop:
+	case s.look.by == transactions.ByShop:
 		return i18n.T(ctx, "web.transactions.unnamed")
+	case s.look.by == transactions.ByDay:
+		return i18n.T(ctx, "web.transactions.group.noDay")
 	}
 	return i18n.T(ctx, "web.transactions.category.none")
 }
@@ -187,7 +212,7 @@ func capital(text string) string {
 }
 
 // whole shows all of a group, by the filter that means the same.
-func (p *ledger) whole(by transactions.By, group transactions.Group) *widgets.Action {
+func (p *ledger) whole(ctx context.Context, by transactions.By, group transactions.Group, s sheet) *widgets.Action {
 	key := map[transactions.By]string{transactions.ByCategory: categoryKey, transactions.ByShop: shopKey, transactions.ByAccount: accountKey}[by]
 	value := group.ID
 	switch {
@@ -196,8 +221,12 @@ func (p *ledger) whole(by transactions.By, group transactions.Group) *widgets.Ac
 	case by == transactions.ByShop && group.Name == "":
 		return nil
 	}
+	label := kit.Msg("web.transactions.group.all", design.Count("count", group.Count))
+	if group.OpenCount != group.Count {
+		label = kit.Msg("web.transactions.group.everything", design.Named("name", groupTitle(ctx, group, s)))
+	}
 	return &widgets.Action{
-		ID: "all", Label: kit.Msg("web.transactions.group.all", i18n.Int("count", group.Count)), Variant: kit.Ghost,
+		ID: "all", Label: label, Variant: kit.Ghost,
 		OnClick: func() { p.show(map[string]string{key: value, byKey: ""}) },
 	}
 }
@@ -231,7 +260,11 @@ func (p *ledger) pager(ctx context.Context, s rx.Getter[sheet], top *h.ElRef) h.
 // is not what somebody asked for.
 func (p *ledger) fromTheFirstPage(ctx context.Context) {
 	list := func(t *rx.Track) (rest, page string) {
-		words := p.look(t).values()
+		now := p.look(t)
+		if !strings.Contains(now.words, pageKey+"=") {
+			return now.words, ""
+		}
+		words := now.values()
 		page = words.Get(pageKey)
 		words.Del(pageKey)
 		return words.Encode(), page
@@ -255,7 +288,7 @@ func (p *ledger) elsewhere(ctx context.Context, s rx.Getter[sheet]) h.Node {
 
 func (p *ledger) everywhere(ctx context.Context, s rx.Getter[sheet]) kit.Text {
 	return kit.Fn(func(t *rx.Track) string {
-		return i18n.T(ctx, "web.transactions.everywhere", i18n.Int("count", s(t).Elsewhere))
+		return i18n.T(ctx, "web.transactions.everywhere", design.Count("count", s(t).Elsewhere))
 	})
 }
 
@@ -269,6 +302,13 @@ func (p *ledger) allDates() {
 func (p *ledger) review() {
 	words := without(append(timeKeys, viewKey, byKey, dayKey, pageKey)...)
 	words[reviewKey] = string(transactions.AllWaiting)
+	p.show(words)
+}
+
+// sorted lists what the app has given a category by itself, for the same account and person.
+func (p *ledger) sorted() {
+	words := without(append(timeKeys, viewKey, byKey, dayKey, pageKey)...)
+	words[monthsKey], words[stateKey] = allMonths, string(transactions.Sorted)
 	p.show(words)
 }
 
@@ -289,8 +329,4 @@ func (p *ledger) show(words map[string]string) {
 		}
 	}
 	p.rc.Navigate(strings.TrimSuffix(at.Path+"?"+query.Encode(), "?"), router.WithReplace(), router.WithScroll(false))
-}
-
-func plural(ctx context.Context, key string, n int, args ...i18n.Arg) string {
-	return i18n.Plural(ctx, key, float64(n), append(args, i18n.Int("count", n))...)
 }

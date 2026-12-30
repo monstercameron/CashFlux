@@ -2,7 +2,10 @@
 
 package extract
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestParseRowsArray(t *testing.T) {
 	in := `[{"date":"2026-06-01","description":"Coffee","amount":-4.5,"category":"Food"},
@@ -72,5 +75,12 @@ func TestParseRowsBadJSON(t *testing.T) {
 	}
 	if _, err := ParseRows(`{"foo":1}`); err == nil {
 		t.Error("expected an error when no list key is present")
+	}
+}
+
+// A reply of nothing but brackets ended the app in the browser.
+func TestAReplyOfBracketsIsNoList(t *testing.T) {
+	if rows, err := ParseRows(strings.Repeat("[", 20_000)); err == nil {
+		t.Errorf("read %v", rows)
 	}
 }

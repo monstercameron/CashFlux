@@ -32,7 +32,7 @@ func choicesPart(ctx context.Context, _ *router.Context) h.Node {
 				return kit.Disclosure(ctx, kit.DisclosureOpts{Common: kit.Common{ID: "quiet"}, Summary: kit.Lit("Show the numbers"), Quiet: true, Body: words("The numbers.")})
 			},
 			func(ctx context.Context) h.Node {
-				return design.Panel(ctx, widgets.PanelOpts{Common: kit.Common{ID: "sum"}, Title: kit.Lit("How it adds up"), HeadingLevel: 2, Collapsible: true, Open: rx.New(false), Body: words("What it adds up from.")})
+				return design.Panel(ctx, widgets.PanelOpts{Common: kit.Common{ID: "sum"}, Title: kit.Lit("How this adds up"), HeadingLevel: 2, Collapsible: true, Open: rx.New(false), Body: words("What it adds up from.")})
 			},
 			func(ctx context.Context) h.Node {
 				// Twelve months, so that large letters have to leave some of the names out.

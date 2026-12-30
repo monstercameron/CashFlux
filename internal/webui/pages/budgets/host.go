@@ -6,7 +6,6 @@ import (
 	"context"
 	"slices"
 
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
 
@@ -50,7 +49,7 @@ func (f budgetForm) hosted(m *validate.TypedForm[draft], fields []widgets.FormFi
 	for _, line := range f.hosts {
 		label := kit.Lit(line.Name)
 		if line.OwnerName != "" {
-			label = kit.Msg("web.budgets.form.inOf", i18n.Str("budget", line.Name), i18n.Str("owner", line.OwnerName))
+			label = kit.Msg("web.budgets.form.inOf", design.Named("budget", line.Name), design.Named("owner", line.OwnerName))
 		}
 		all = append(all, kit.Option{Value: line.ID, Label: label})
 	}
@@ -66,10 +65,10 @@ func (f budgetForm) joins(line budgets.Line) []design.Sentence {
 			name = choice.Name
 		}
 	}
-	return []design.Sentence{design.Say("web.budgets.form.joins", design.Word("budget", line.Name), design.Word("category", name), design.Word("amount", design.AmountText(line.Base)))}
+	return []design.Sentence{design.Say("web.budgets.form.joins", design.Word("budget", line.Name), design.Word("category", name))}
 }
 
 // join lets a budget count one more category. Its amount stays what it is.
 func (p *plan) join(ctx context.Context, line budgets.Line, category string) (kernel.Receipt, error) {
-	return p.area.SavePlan(ctx, budgets.Plan{Day: line.From, Changes: []budgets.Change{{ID: line.ID, Stamp: line.Stamp, Amount: line.Base, AlsoCountIDs: []string{category}}}})
+	return p.area.SavePlan(ctx, budgets.Plan{Day: line.From, Changes: []budgets.Change{{ID: line.ID, Stamp: line.Stamp, AlsoCountIDs: []string{category}}}})
 }

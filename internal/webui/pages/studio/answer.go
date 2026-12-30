@@ -5,7 +5,6 @@ package studio
 import (
 	"context"
 	"slices"
-	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -41,12 +40,9 @@ func needsOf(made studio.Page, view string) []studio.Trouble {
 func needID(id string) string { return "need-" + id }
 
 // opening says what can be made in the view, and how much there is already. When something no longer
-// works, that comes first.
+// works, that comes first. What can be made is said before the tiles are read, so that nothing moves then.
 func (p *page) opening(ctx context.Context, t *rx.Track) *design.Opening {
-	made, ok := p.tiles.Get(t)
-	if !ok {
-		return nil
-	}
+	made, read := p.tiles.Get(t)
 	view := p.at(t).view
 	wrong := needsOf(made, view)
 	out := &design.Opening{Answer: []design.Sentence{design.Say("web.studio.answer.can." + view)}}
@@ -61,6 +57,7 @@ func (p *page) opening(ctx context.Context, t *rx.Track) *design.Opening {
 	}
 	switch view {
 	case tilesView:
+		out.Pending, out.Notes = !read && p.tiles.Err(t) == nil, 1
 		out.Answer = append(out.Answer, tilesAnswer(made)...)
 	case figuresView:
 		out.Answer = append(out.Answer, design.Say("web.studio.answer.counts"))
@@ -68,19 +65,18 @@ func (p *page) opening(ctx context.Context, t *rx.Track) *design.Opening {
 			out.Answer = append(out.Answer, design.SayCount("web.studio.answer.figures", made.OwnFigures))
 		}
 	case pagesView:
-		if own := p.pagesNow(t); own > 0 {
-			out.Answer = append(out.Answer, design.SayCount("web.studio.answer.pages", own))
+		if p.own != nil {
+			res, ok := p.own.Get(t)
+			if !ok || !res.loaded {
+				if p.own.Err(t) == nil {
+					out.Pending = true
+				}
+			} else if len(res.list.Pages) > 0 {
+				out.Answer = append(out.Answer, design.SayCount("web.studio.answer.pages", len(res.list.Pages)))
+			}
 		}
 	}
 	return out
-}
-
-func (p *page) pagesNow(t *rx.Track) int {
-	if p.own == nil {
-		return 0
-	}
-	own, _ := p.own.Get(t)
-	return len(own.Pages)
 }
 
 func tilesAnswer(made studio.Page) []design.Sentence {
@@ -104,17 +100,21 @@ func (p *page) need(ctx context.Context, trouble studio.Trouble, canEdit bool) d
 	case isDamaged(&trouble):
 		if canEdit {
 			out.Action = widgets.Action{ID: "delete-" + trouble.ID, Label: kit.Msg("web.studio.delete"), OnClick: func() { p.removeTile(trouble.ID) }}
-			out.ActionLabel = kit.Msg("web.studio.for", i18n.Str("act", i18n.T(ctx, "web.studio.delete")), i18n.Str("name", trouble.Title))
+			out.ActionLabel = kit.Msg("web.studio.for", i18n.Str("act", i18n.T(ctx, "web.studio.delete")), design.Named("name", trouble.Title))
 		}
-	case trouble.Kind == studio.NoRate:
-		out.Action = widgets.Action{ID: "rate-" + trouble.ID, Label: kit.Msg("web.studio.act.rate"), Href: "/settings?view=currency"}
-		out.ActionLabel = kit.Msg("web.studio.for", i18n.Str("act", i18n.T(ctx, "web.studio.act.rate")), i18n.Str("name", trouble.Title))
+	case trouble.Kind == studio.NoRate && canEdit:
+		out.Action = widgets.Action{ID: "rate-" + trouble.ID, Label: kit.Msg("web.studio.act.rate"), Href: "/settings?view=currencies"}
+		out.ActionLabel = kit.Msg("web.studio.for", i18n.Str("act", i18n.T(ctx, "web.studio.act.rate")), design.Named("name", trouble.Title))
 	case !canEdit:
-		out.Action = widgets.Action{ID: "look-" + trouble.ID, Label: kit.Msg("web.studio.act.look"), Href: mend(trouble)}
-		out.ActionLabel = kit.Msg("web.studio.for", i18n.Str("act", i18n.T(ctx, "web.studio.act.look")), i18n.Str("name", trouble.Title))
+		href := mend(trouble)
+		if trouble.Figure {
+			href = showFigure(trouble.ID).href() // its form is refused to somebody who may only look
+		}
+		out.Action = widgets.Action{ID: "look-" + trouble.ID, Label: kit.Msg("web.studio.act.look"), Href: href}
+		out.ActionLabel = kit.Msg("web.studio.for", i18n.Str("act", i18n.T(ctx, "web.studio.act.look")), design.Named("name", trouble.Title))
 	default:
 		out.Action = widgets.Action{ID: "fix-edit-" + trouble.ID, Label: kit.Msg("web.studio.act.edit"), Href: mend(trouble)}
-		out.ActionLabel = kit.Msg("web.studio.for", i18n.Str("act", i18n.T(ctx, "web.studio.act.edit")), i18n.Str("name", trouble.Title))
+		out.ActionLabel = kit.Msg("web.studio.for", i18n.Str("act", i18n.T(ctx, "web.studio.act.edit")), design.Named("name", trouble.Title))
 	}
 	return out
 }
@@ -141,7 +141,7 @@ func troubleText(ctx context.Context, trouble studio.Trouble) design.Sentence {
 	case studio.Damaged:
 		return design.Say("web.studio.need.damaged", name, design.Word("why", problemText(ctx, trouble.Problem)))
 	case studio.NoRate:
-		return design.Say("web.studio.need.rate", name, design.Word("currencies", strings.Join(trouble.Currencies, i18n.T(ctx, "web.studio.sep"))))
+		return design.Say("web.studio.need.rate", name, design.Word("currencies", design.Listed(ctx, trouble.Currencies)))
 	}
 	return design.Say("web.studio.need.formula", name, design.Word("why", problemText(ctx, trouble.Problem)))
 }

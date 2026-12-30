@@ -56,9 +56,10 @@ func symbolOf(code string) string {
 }
 
 // withMinus writes money going out with a minus sign, where accountants use brackets.
+// A word joiner (U+2060) keeps the sign attached to the currency symbol and digits across line wraps.
 func withMinus(text string) string {
 	if inside, negative := strings.CutPrefix(text, "("); negative {
-		return "\u2212" + strings.TrimSuffix(inside, ")")
+		return "\u2212\u2060" + strings.TrimSuffix(inside, ")")
 	}
 	return text
 }
@@ -116,5 +117,5 @@ func Total(ctx context.Context, total kernel.Total, o AmountOpts) h.Node {
 		return Amount(ctx, o)
 	}
 	return h.Span(Amount(ctx, o), h.T(" "), h.Small(noteStyle.Sheet(),
-		kit.Msg("web.total.missing", i18n.Str("currencies", strings.Join(total.Missing, ", "))).Node(ctx)))
+		kit.Msg("web.total.missing", i18n.Str("currencies", Listed(ctx, total.Missing))).Node(ctx)))
 }

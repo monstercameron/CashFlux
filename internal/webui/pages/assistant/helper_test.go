@@ -39,6 +39,14 @@ func (w *told) SetHelper(ctx context.Context, id string, often assistant.Often) 
 	return w.API.SetHelper(ctx, id, often)
 }
 
+func (w *told) SwitchOn(ctx context.Context, id string, share assistant.Share, often assistant.Often) (kernel.Receipt, error) {
+	w.note("allow and set", id, string(share), string(often))
+	if w.stuck != nil {
+		return kernel.Receipt{}, w.stuck
+	}
+	return w.API.SwitchOn(ctx, id, share, often)
+}
+
 func (w *told) note(words ...string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -55,8 +63,8 @@ func (w *told) was(t *testing.T, want ...string) {
 	}
 }
 
-// Nothing is allowed before the button is pressed. Then the helper may see the data, and is switched
-// on after that. Switching it off keeps what it may see.
+// Nothing is allowed before the button is pressed. Then the helper may see the data and is switched on,
+// in one change with one Undo. Switching it off keeps what it may see.
 func TestSwitchingAHelper(t *testing.T) {
 	api := &told{API: page.Example()}
 	s := open(t, api, "/assistant?view=automations")
@@ -67,7 +75,7 @@ func TestSwitchingAHelper(t *testing.T) {
 	s.WaitFor("it to be on", isOn(s, "Look back at the week"))
 	s.Press("switch", "Look back at the week")
 	s.WaitFor("it to be off", func() bool { return !isOn(s, "Look back at the week")() })
-	api.was(t, "allow week totals", "set week monthly", "set week never")
+	api.was(t, "allow and set week totals monthly", "set week never")
 }
 
 // A helper that belongs to a workflow runs when that does.
@@ -76,11 +84,10 @@ func TestHelperOfAWorkflow(t *testing.T) {
 	s := open(t, api, "/assistant?view=automations&send=workflow")
 	s.Press("button", "Allow and switch on")
 	s.WaitFor("it to be on", isOn(s, "Ask what to cook from what is left"))
-	api.was(t, "allow workflow totals", "set workflow "+string(assistant.WithWorkflow))
+	api.was(t, "allow and set workflow totals "+string(assistant.WithWorkflow))
 }
 
-// Allowing what a helper may see does not switch it on. When that fails the choice stays open, and the
-// switch says off.
+// When a helper cannot be switched on the choice stays open, and the switch says off.
 func TestAHelperThatCannotBeSwitchedOn(t *testing.T) {
 	api := &told{API: page.Example(), stuck: errors.New("disk")}
 	s := open(t, api, "/assistant?view=automations&send=week")
@@ -89,7 +96,7 @@ func TestAHelperThatCannotBeSwitchedOn(t *testing.T) {
 		api.mu.Lock()
 		defer api.mu.Unlock()
 		busy, _ := s.Find("button", "Allow and switch on").Attr("aria-busy")
-		return len(api.done) == 2 && busy != "true"
+		return len(api.done) == 1 && busy != "true"
 	})
 	if isOn(s, "Look back at the week")() {
 		t.Error("the switch says that the helper is on")

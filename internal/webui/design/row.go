@@ -4,10 +4,8 @@ package design
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/a11y"
 	"github.com/monstercameron/GoWebFrameWerks/css"
@@ -31,27 +29,23 @@ func drawRow(ctx context.Context, o RowsOpts, item rx.Read[Row], tree rx.Getter[
 	selection := o.Selection
 	row, id := item.Peek(), a11y.UseID(ctx, "row")
 	var parts []h.Item
-	left := func(ctx context.Context) h.Node {
-		if row.Tick == nil {
-			other := func(context.Context) h.Node { return h.Fragment() }
-			if row.Picture != nil {
-				other = func(context.Context) h.Node { return rowPicture(item) }
-			}
-			return h.IfElse(tree, func(ctx context.Context) h.Node { return rowArrow(ctx, o, item) }, other)
-		}
-		return h.Div(tickStyle.Sheet(), tick(ctx, item))
-	}
+	left := func(ctx context.Context) h.Node { return rowLeft(ctx, o, item, row, tree) }
 	title := func(ctx context.Context) h.Node { return h.Fragment(rowTitle(ctx, o, item, id), briefDetail(item)) }
-	sign := signBefore(ctx, func(t *rx.Track) string { return item.Get(t).Sign })
+	var sign h.Item = h.Fragment()
+	if row.Sign != "" {
+		sign = signBefore(ctx, func(t *rx.Track) string { return item.Get(t).Sign })
+	}
 	titlePlace := h.Group()
 	if o.Abreast {
 		titlePlace = css.BindProp("--title-end", func(t *rx.Track) string { return strconv.Itoa(titleEnd(item.Get(t))) })
 	}
+	figure := row.Reading != "" || row.Total != nil
+	besideIt := h.Data("figure", strconv.FormatBool(row.figureMoves()))
 	if selection == nil {
-		parts = append(parts, left(ctx), h.Div(rowTitleStyle.Sheet(), titlePlace, sign, title(ctx)))
+		parts = append(parts, left(ctx), h.Div(rowTitleStyle.Sheet(), titlePlace, besideIt, sign, title(ctx)))
 	} else {
 		parts = append(parts, h.IfElse(selection.active, func(ctx context.Context) h.Node { return selection.rowBox(ctx, item, id) }, left),
-			h.Div(rowTitleStyle.Sheet(), titlePlace, sign, h.IfElse(selection.active, func(context.Context) h.Node { return rowLabel(item, id) }, title)))
+			h.Div(rowTitleStyle.Sheet(), titlePlace, besideIt, sign, h.IfElse(selection.active, func(context.Context) h.Node { return rowLabel(item, id) }, title)))
 	}
 	details := rowDetails(ctx, item, o.Abreast)
 	lines, below := len(details), h.Fragment()
@@ -74,15 +68,13 @@ func drawRow(ctx context.Context, o RowsOpts, item rx.Read[Row], tree rx.Getter[
 		parts = append(parts, h.Div(rowMeterStyle.Sheet(), meter(func(t *rx.Track) Meter { return newest(item.Get(t).Meter) }, id+"-meter", id)))
 	}
 	if row.Meter == nil && len(row.Shares) > 0 {
-		parts = append(parts, h.Div(rowMeterStyle.Sheet(), shareBar(item)))
+		parts = append(parts, h.Div(rowMeterStyle.Sheet(), shareBar(ctx, item)))
 	}
 	if row.hasCourse() {
 		parts = append(parts, courseLine(item))
 	}
-	figure := row.Reading != "" || row.Total != nil
-	besideIt := h.Data("figure", strconv.FormatBool(figure))
 	if figure {
-		parts = append(parts, h.Div(rowEndStyle.Sheet(), rowEnd(ctx, item)))
+		parts = append(parts, h.Div(rowEndStyle.Sheet(), h.Data("moves", strconv.FormatBool(row.figureMoves())), rowEnd(ctx, item)))
 	}
 	if len(row.Actions) > 0 {
 		last := row.Actions[min(maxActions, len(row.Actions))-1]
@@ -90,20 +82,41 @@ func drawRow(ctx context.Context, o RowsOpts, item rx.Read[Row], tree rx.Getter[
 		if row.short() && !abreast && lines == 0 {
 			underTitle = h.Data("under-title", "true")
 		}
-		buttons := h.Div(rowActionsStyle.Sheet(), bare(last), besideIt, underTitle, inFactPlace(o, item), h.Data("compact", strconv.FormatBool(row.compact)), h.Data("brief", strconv.FormatBool(row.Brief)), h.Role("group"), nameText(ctx, item, "web.row.actions").Attr(ctx, "aria-label"), rowActions(ctx, item))
+		buttons := h.Div(rowActionsStyle.Sheet(), onScreen(), bare(last), besideIt, underTitle, inFactPlace(o, item), h.Data("compact", strconv.FormatBool(row.compact)), h.Data("brief", strconv.FormatBool(row.Brief)), h.Role("group"), nameText(ctx, item, "web.row.actions").Attr(ctx, "aria-label"), rowActions(ctx, item))
 		if short {
 			buttons = h.Div(shortLineStyle.Sheet(), h.Data("abreast", strconv.FormatBool(abreast)), below, buttons)
 		}
 		parts = append(parts, buttons)
 	}
 	if row.Switch != nil {
-		parts = append(parts, h.Div(rowActionsStyle.Sheet(), h.Data("compact", "true"), besideIt, inFactPlace(o, item), rowSwitch(ctx, item)))
+		parts = append(parts, h.Div(rowActionsStyle.Sheet(), onScreen(), h.Data("compact", "true"), besideIt, inFactPlace(o, item), rowSwitch(ctx, item)))
 	}
 	if len(row.Menu) > 0 {
-		parts = append(parts, h.Div(rowMenuStyle.Sheet(), layered(), besideIt, h.Data(controlKey, menuControl), rowMenu(ctx, item, onMenu)))
+		parts = append(parts, h.Div(rowMenuStyle.Sheet(), onScreen(), layered(), besideIt, h.Data(controlKey, menuControl), rowMenu(ctx, item, onMenu)))
 	}
 	return h.Fragment(parts...)
 }
+
+// rowLeft draws the leading control of a row: its tick box, fold arrow, or picture.
+func rowLeft(ctx context.Context, o RowsOpts, item rx.Read[Row], row Row, tree rx.Getter[bool]) h.Node {
+	if row.Tick != nil {
+		return h.Div(tickStyle.Sheet(), tick(ctx, item))
+	}
+	if o.OnFold == nil {
+		if row.Picture != nil {
+			return rowPicture(item)
+		}
+		return h.Fragment()
+	}
+	other := func(context.Context) h.Node { return h.Fragment() }
+	if row.Picture != nil {
+		other = func(context.Context) h.Node { return rowPicture(item) }
+	}
+	return h.IfElse(tree, func(ctx context.Context) h.Node { return rowArrow(ctx, o, item) }, other)
+}
+
+// figureMoves reports that what stands at the edge gets a line of its own in a narrow list.
+func (r Row) figureMoves() bool { return r.Total != nil || r.Reading != "" && !r.BriefReading }
 
 // short reports that nothing but a line of details is between the title and the buttons, so that in a
 // narrow list they can share a line.
@@ -137,7 +150,11 @@ func rowDetails(ctx context.Context, item rx.Read[Row], abreast bool) []h.Item {
 		lines = append(lines, facts(ctx, item))
 	}
 	if row.Reading == "" && row.Total != nil && len(row.Total.Missing) > 0 {
-		lines = append(lines, h.Span(factStyle.Sheet(), rowText(item, func(r Row) string { return missingText(ctx, r.Total) })))
+		tongue := Tongue(ctx)
+		lines = append(lines, h.Span(factStyle.Sheet(), h.Text(func(t *rx.Track) string {
+			tongue(t)
+			return missingText(ctx, item.Get(t).Total)
+		})))
 	}
 	if row.Note != "" {
 		lines = append(lines, h.Span(factStyle.Sheet(), toneAttr(func(t *rx.Track) Tone { return item.Get(t).NoteTone }),
@@ -159,24 +176,39 @@ func rowText(item rx.Read[Row], pick func(Row) string) h.Node {
 }
 
 func facts(ctx context.Context, item rx.Read[Row]) h.Node {
-	line := []h.Item{factsStyle.Sheet()}
-	for i := range item.Peek().Facts {
+	peek := item.Peek().Facts
+	line := make([]h.Item, 1, 1+len(peek))
+	line[0] = factsStyle.Sheet()
+	for i, f := range peek {
 		fact := func(t *rx.Track) Fact { return at(item.Get(t).Facts, i) }
-		line = append(line, h.Span(factStyle.Sheet(), h.BindAttr("data-none", func(t *rx.Track) string { return boolText(fact(t).Text == "") }), toneAttr(func(t *rx.Track) Tone { return fact(t).Tone }), factSign(ctx, fact), h.Text(func(t *rx.Track) string { return fact(t).Text })))
+		var sign h.Item = h.Fragment()
+		if f.Sign != "" {
+			sign = factSign(ctx, fact)
+		}
+		line = append(line, h.Span(factStyle.Sheet(), h.BindAttr("data-none", func(t *rx.Track) string { return boolText(fact(t).Text == "") }), toneAttr(func(t *rx.Track) Tone { return fact(t).Tone }), sign, h.Text(func(t *rx.Track) string { return fact(t).Text })))
 	}
 	return h.Div(line...)
 }
 
 func missingText(ctx context.Context, total *kernel.Total) string {
 	missing := newest(total).Missing
-	return i18n.Plural(ctx, "web.row.missing", float64(len(missing)), i18n.Str("currencies", strings.Join(missing, ", ")))
+	return i18n.Plural(ctx, "web.row.missing", float64(len(missing)), i18n.Str("currencies", Listed(ctx, missing)))
+}
+
+type endKey struct {
+	reading  string
+	tone     Tone
+	signed   bool
+	minor    int64
+	currency string
 }
 
 func rowEnd(ctx context.Context, item rx.Read[Row]) h.Node {
-	return h.Key(func(t *rx.Track) string {
+	return h.Key(func(t *rx.Track) endKey {
 		r := item.Get(t)
-		return fmt.Sprint(r.Reading, r.Tone, r.Signed, FullAmount(newest(r.Total).Amount))
-	}, func(ctx context.Context, _ string) h.Node {
+		m := newest(r.Total).Amount
+		return endKey{reading: r.Reading, tone: r.Tone, signed: r.Signed, minor: m.Amount, currency: m.Currency}
+	}, func(ctx context.Context, _ endKey) h.Node {
 		row := item.Peek()
 		if row.Reading != "" {
 			return h.Span(toneText.Sheet(), h.Attr("data-tone", string(row.Tone)), h.T(row.Reading))
@@ -216,9 +248,8 @@ func rowActions(ctx context.Context, item rx.Read[Row]) h.Node {
 				return at(item.Get(t).Actions, i).Label.Getter(ctx)(t)
 			})
 		}
-		if o.IconOnly = peek.compact && first.Leading != nil; o.IconOnly {
-			o.Attrs = append(o.Attrs, fingerTarget.Sheet())
-		}
+		o.IconOnly = peek.compact && first.Leading != nil
+		o.Attrs = append(o.Attrs, fingerTarget.Sheet()) // a word can be as short as "Up"
 		buttons = append(buttons, Button(ctx, o))
 	}
 	return h.Fragment(buttons...)
@@ -252,10 +283,11 @@ func actionOpts(ctx context.Context, first widgets.Action, now rx.Getter[widgets
 
 func rowMenu(ctx context.Context, item rx.Read[Row], onOpen func(open bool)) h.Node {
 	label := kit.Fn(func(t *rx.Track) string {
+		Tongue(ctx)(t)
 		if own := item.Get(t).MenuLabel; !own.Zero() {
 			return own.Getter(ctx)(t)
 		}
-		return i18n.T(ctx, "web.row.more", i18n.Str("name", item.Get(t).Title))
+		return i18n.T(ctx, "web.row.more", Named("name", item.Get(t).Title))
 	})
 	return dotsLazy(ctx, widgets.MenuOpts{
 		Common: kit.Common{AriaLabel: label},
@@ -277,28 +309,53 @@ func dots(ctx context.Context, o widgets.MenuOpts) h.Node {
 }
 
 func dotsLazy(ctx context.Context, o widgets.MenuOpts, buildItems func(context.Context) []widgets.MenuEntry) h.Node {
-	o.Size, o.Attrs = kit.SizeSm, []h.Item{rowMenuButton.Sheet()}
+	o.Size, o.Attrs = kit.SizeSm, []h.Item{wideForFingers()}
 	o.IconOnly, o.Leading, o.Variant, o.Placement = true, IconDots.Draw, kit.Ghost, a11y.BottomEnd
 	return lazyMenu(ctx, o, buildItems, stopgap.OpenMenuSupported)
 }
 
 // nameText is a message with the name of the record in it.
 func nameText(ctx context.Context, item rx.Read[Row], key string) kit.Text {
-	return kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, key, i18n.Str("name", item.Get(t).Title)) })
+	return kit.Fn(func(t *rx.Track) string {
+		Tongue(ctx)(t)
+		return i18n.T(ctx, key, Named("name", item.Get(t).Title))
+	})
 }
 
-// shapeOf says which parts a row has. A row is drawn again when it changes.
+// shapeOf says which parts a row has. A row is drawn again when it changes. It is asked for every row
+// after every change of the list, so it is put together without fmt.
 func shapeOf(r Row) string {
 	missing := r.Total != nil && len(r.Total.Missing) > 0
-	shape := fmt.Sprint(r.Brief, r.Href != "", r.Tick != nil, r.Picture != nil, r.Detail != "", len(r.Facts), missing, r.Note != "", r.Total != nil, r.Reading != "", r.Meter != nil, len(r.Shares) > 0, r.hasCourse(), r.Switch != nil, len(r.Rows) > 0, len(r.ActionLabels))
-	for _, a := range r.Actions {
-		shape += " " + actionShape(a)
+	shape := make([]byte, 0, 128)
+	for _, there := range [...]bool{r.Brief, r.Href != "", r.Tick != nil, r.Sign != "", r.Picture != nil, r.Detail != "", missing, r.Note != "", r.Total != nil,
+		r.Reading != "", r.Meter != nil, len(r.Shares) > 0, r.hasCourse(), r.Switch != nil, len(r.Rows) > 0} {
+		shape = appendBit(shape, there)
 	}
-	return shape + entriesShape(r.Menu)
+	shape = strconv.AppendInt(append(shape, ' '), int64(len(r.Facts)), 10)
+	for _, f := range r.Facts {
+		shape = appendBit(shape, f.Sign != "")
+	}
+	shape = strconv.AppendInt(append(shape, ' '), int64(len(r.ActionLabels)), 10)
+	for _, a := range r.Actions {
+		shape = appendAction(append(shape, ' '), a)
+	}
+	return string(appendEntries(shape, r.Menu))
 }
 
-func actionShape(a widgets.Action) string {
-	return fmt.Sprintf("%s %s %d %t %t", a.ID, a.Href, a.Variant, a.Disabled != nil, a.Busy != nil)
+func appendBit(to []byte, on bool) []byte {
+	if on {
+		return append(to, '1')
+	}
+	return append(to, '0')
+}
+
+func actionShape(a widgets.Action) string { return string(appendAction(nil, a)) }
+
+func appendAction(to []byte, a widgets.Action) []byte {
+	to = strconv.AppendQuote(to, a.ID)
+	to = strconv.AppendQuote(to, a.Href)
+	to = strconv.AppendInt(to, int64(a.Variant), 10)
+	return appendBit(appendBit(append(to, ' '), a.Disabled != nil), a.Busy != nil)
 }
 
 // newest reads a part that may be gone: its texts follow the data until the row is drawn again.

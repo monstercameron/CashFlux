@@ -42,8 +42,8 @@ type API interface {
 	// with ProblemAmount, ProblemFrom, ProblemFree, ProblemFixed or ProblemNothing.
 	Share(ctx context.Context, share Share) (kernel.Receipt, error)
 	// Transferred takes a transfer off the list because it was made. It adds no transaction. A
-	// transfer to the same place, dated on or after Waiting.Since, does the same by itself when it is
-	// added: for the one with exactly its amount in Waiting.Arrives, or else for the oldest ones as
+	// transfer to the same place that is added later, dated on or after Waiting.Since, does the same by
+	// itself: for the one with exactly its amount in Waiting.Arrives, or else for the oldest ones as
 	// long as its money lasts.
 	Transferred(ctx context.Context, id string, stamp kernel.Stamp) (kernel.Receipt, error)
 	// Forget takes a transfer off the list because it will not be made. The money is free again.
@@ -118,6 +118,8 @@ type Plan struct {
 	Sources []Source
 	// Amount is what is shared out; nil when the Ask had none.
 	Amount *money.Money
+	// Whole is how many of the smallest units make one whole unit of Amount in this household; zero without Amount.
+	Whole int64
 	// Available is what the page offers to fill in, in the currency of the source: Spendable, or
 	// Source.Free when that is less.
 	Available money.Money
@@ -210,6 +212,9 @@ type Step struct {
 	// Ask says that nobody knows yet whether the step is done, because its question has no answer. No
 	// place is InPlan then, and the page can offer to answer it.
 	Ask bool
+	// OpenQuestion is the fixplan.StepKind of an earlier open question in Fix my finances that
+	// could still come before Kind (such as deductibles while unanswered), empty when none does.
+	OpenQuestion string
 }
 
 // Choice is somebody to filter by.
@@ -253,9 +258,14 @@ type Concern struct {
 	Amount money.Money
 	// Until is the last day that counts, for ConcernSpoken.
 	Until time.Time
-	// Use is the largest amount without this concern, in the currency of the source. Nil when there
-	// is none above zero, and for ConcernGoals.
+	// Savings is the part of Amount that only moves to the household's own savings, for ConcernSpoken. It
+	// is more than can be spent, but nobody else needs it. Nil when that is nothing.
+	Savings *money.Money
+	// Use is the largest amount without any concern but ConcernGoals, in the currency of the source, or,
+	// when there is none, the largest without this one. Nil when that is nothing, and for ConcernGoals.
 	Use *money.Money
+	// Anew says that Use is split by the rules alone, without the amounts in Ask.Fixed.
+	Anew bool
 }
 
 // ConcernKind is why somebody may want to think again. The first that applies is returned.
@@ -266,8 +276,8 @@ const (
 	// ConcernShort means that Amount more was asked for than Source.Free. Only this one keeps
 	// people from sharing out.
 	ConcernShort ConcernKind = "short"
-	// ConcernSpoken means that bills and goals need Amount of it until Until: it is more than Home
-	// says the household can spend. What goals get in the split of their part of this month is not
+	// ConcernSpoken means that bills and goals need Amount of it until Until, less Savings: it is more than
+	// Home says the household can spend. What goals get in the split of their part of this month is not
 	// counted, because Home has taken that off already.
 	ConcernSpoken ConcernKind = "spoken"
 	// ConcernGoals means that goals still need Amount as their part of this month, and that the amount
@@ -301,6 +311,10 @@ type Place struct {
 	// Lacks is what a debt still owes or a goal still needs, in the currency of the place. It counts
 	// what is set aside and what waits to be transferred. Nil for accounts.
 	Lacks *money.Money
+	// Overdrawn is what an account that holds money lacks to be at zero, in its currency, after the
+	// transfers to it that are waiting. Nil for one that lacks nothing. It is why the account comes first when
+	// it is InPlan, and that part of Gets earns nothing.
+	Overdrawn *money.Money
 	// Goals are the active goals that pay off this debt, in the order of the household's goals.
 	Goals []Choice
 	// Monthly is a goal's part of a month, as Goals has it, and Day the last day it has. Nil and

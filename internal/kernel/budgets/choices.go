@@ -5,7 +5,6 @@ package budgets
 import (
 	"cmp"
 	"context"
-	"errors"
 	"maps"
 	"slices"
 	"time"
@@ -96,7 +95,7 @@ func (s service) Choices(ctx context.Context) (Choices, error) {
 			return Choices{}, err
 		}
 		for _, t := range transactions {
-			out.Tags = append(out.Tags, t.Tags...)
+			out.Tags = append(out.Tags, domain.PersonTags(t.Tags)...)
 		}
 		for _, b := range in.budgets {
 			out.Tags = append(out.Tags, b.TrackedTags...)
@@ -142,9 +141,10 @@ func (c calendar) usual(b domain.Budget, figures budgeting.ViewInput) (*money.Mo
 	}
 	amount, err := budgeting.UsualSpend(b, *figures.Ledger, budgeting.QuickFillInput{
 		Now: complete, WeekStart: c.weekStart, PayAnchor: c.payday, Rates: c.rates,
-		Covers: categorytree.DescendantsOfAll(figures.Categories, b.TrackedCategoryIDs()),
+		Covers:    categorytree.DescendantsOfAll(figures.Categories, b.TrackedCategoryIDs()),
+		Recurring: figures.Recurring, Accounts: figures.Accounts, Categories: figures.Categories, Given: figures.Given, Matched: figures.Matched,
 	})
-	if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) || err == nil && !amount.IsPositive() {
+	if currency.NoRate(err) || err == nil && !amount.IsPositive() {
 		return nil, nil
 	}
 	return &amount, err

@@ -18,7 +18,7 @@ import (
 
 func TestMakeBillStartCurrencyWithoutMatchingAccountLeavesAmountEmpty(t *testing.T) {
 	app := household(t, 2_380_00, bills()...)
-	href := "/recurring?open=new&startTitle=Berlin+Gym&startAmount=85.00&startCurrency=EUR&startDay=2027-01-11&startWay=out"
+	href := "/recurring?open=new&startTitle=Berlin+Gym&startAmount=85.00&startCurrency=EUR&startDay=2027-01-11&startWay=out&startPaidWith=t1"
 	s := open(t, app, href)
 	s.WaitFor("form open", func() bool { return s.Field("Name").Value() == "Berlin Gym" })
 	if val := s.Field("Amount").Value(); val != "" {
@@ -28,7 +28,7 @@ func TestMakeBillStartCurrencyWithoutMatchingAccountLeavesAmountEmpty(t *testing
 	s.Press("button", "Cancel")
 	s.Flush()
 	q := s.Router().Location(rx.Untracked()).RawQuery
-	for _, key := range []string{"startTitle", "startAmount", "startCurrency", "startDay", "startWay", "startAccount", "startCategory"} {
+	for _, key := range []string{"startTitle", "startAmount", "startCurrency", "startDay", "startWay", "startAccount", "startCategory", "startPaidWith"} {
 		if strings.Contains(q, key) {
 			t.Errorf("closing drawer left %q in query: %q", key, q)
 		}

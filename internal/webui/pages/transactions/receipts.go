@@ -58,10 +58,10 @@ func (p *ledger) receipts(ctx context.Context, d transactions.Details) h.Node {
 			},
 		}
 		if len(d.Receipts) == 0 {
-			parts = append(parts, design.PickFilesQuiet(ctx, opts))
-		} else {
-			parts = append(parts, design.PickFiles(ctx, opts))
+			// Return the screen-only picker directly so print hides the empty Receipts section heading too.
+			return design.PickFilesQuiet(ctx, opts)
 		}
+		parts = append(parts, design.PickFiles(ctx, opts))
 	}
 	return h.Div(parts...)
 }

@@ -35,11 +35,13 @@ const (
 	StartCategory      FactKind = "start.category"      // what was spent on Name last month
 	StartSubscriptions FactKind = "start.subscriptions" // what the subscriptions cost
 	StartBudget        FactKind = "start.budget"        // how to keep to the budget Name
+	StartGoal          FactKind = "start.goal"          // how to reach the goal Name
 	StartFinding       FactKind = "start.finding"       // what to do about the finding about Name
 	StartCredit        FactKind = "start.credit"
 	StartRules         FactKind = "start.rules"
 	StartHealth        FactKind = "start.health"
 	StartReport        FactKind = "start.report"
+	StartAllocate      FactKind = "start.allocate"
 )
 
 // What looks unusual. Each kind is also a check that can be switched off. With Count above 1 and no
@@ -64,6 +66,10 @@ const (
 	FoundOldBalance FactKind = "found.balance"
 	// FoundShort: on Day the account Name is expected to be Amount below zero.
 	FoundShort FactKind = "found.short"
+	// FoundOverdrawn: the account Name is Amount below zero on Day, today.
+	FoundOverdrawn FactKind = "found.overdrawn"
+	// FoundOverLimit: the card Name owes Amount more than its limit on Day, today.
+	FoundOverLimit FactKind = "found.limit"
 	// FoundUnsorted: Count payments, Amount together, have no category.
 	FoundUnsorted FactKind = "found.unsorted"
 )
@@ -85,8 +91,10 @@ const (
 	// SayMadeOf follows them: the household owns Amount and owes Than.
 	SayMadeOf FactKind = "say.madeOf"
 	// SayAccount: the account Name holds Amount in its own currency. SayDebt: Amount is owed on it.
-	SayAccount FactKind = "say.account"
-	SayDebt    FactKind = "say.debt"
+	// SayOverdrawn: it is one for cash and Amount below zero.
+	SayAccount   FactKind = "say.account"
+	SayDebt      FactKind = "say.debt"
+	SayOverdrawn FactKind = "say.overdrawn"
 	// SaySpent: Amount was spent on Name, on everything without a Name, from Day to Until. Refunds
 	// lower it, transfers and later days do not count. SaySpentNothing: nothing was.
 	SaySpent        FactKind = "say.spent"
@@ -112,13 +120,16 @@ const (
 	SayHealth   FactKind = "say.health"
 	SayNoHealth FactKind = "say.noHealth"
 	// SayBills: Count bills, Amount together, are due until Until. SayNoBills: none is. SayBill: the
-	// next one is Name, Amount, on Day.
-	SayBills   FactKind = "say.bills"
-	SayNoBills FactKind = "say.noBills"
-	SayBill    FactKind = "say.bill"
+	// next one is Name, Amount, on Day. SayBillSince: no other follows Name, Amount, which was due on Day
+	// and may still be booked.
+	SayBills     FactKind = "say.bills"
+	SayNoBills   FactKind = "say.noBills"
+	SayBill      FactKind = "say.bill"
+	SayBillSince FactKind = "say.billSince"
 	// SayLate: Count bills are late, Amount together. The oldest is Name, and was due on Day.
 	SayLate FactKind = "say.late"
-	// SayBudget: Amount is left of the budget Name until Until. SayBudgetOver: it is over by Amount.
+	// SayBudget: Amount is left of the budget Name until Until. The everyday amount of the flex method has no
+	// Name, and budgets.EverydayID as its Other, here and in FigureBudget and SayUnknown. SayBudgetOver: it is over by Amount.
 	SayBudget     FactKind = "say.budget"
 	SayBudgetOver FactKind = "say.budgetOver"
 	// SayBudgetShort: Amount is still to be set aside for the budget Name, which is one for saving, until
@@ -146,12 +157,15 @@ const (
 	// SayAfford: Amount can be paid in the month of Day, now when that is zero, and Than is still there
 	// to spend after it, as on Planning. SayNotAfford: Than is missing. Until is the last day of this
 	// month, for which the figures on what there is now hold. SayAffordBy: Amount fits in the month of
-	// Day for the first time. SayNoPace: nothing can be said about later months before Day, because there
+	// Day for the first time. SayAffordSooner: Amount fits in the month of Day, now when that is zero, with
+	// Than left, and not in the later month asked for. SayNoPace: nothing can be said about later months before Day, because there
 	// is no usual month yet.
-	SayAfford    FactKind = "say.afford"
-	SayNotAfford FactKind = "say.notAfford"
-	SayAffordBy  FactKind = "say.affordBy"
-	SayNoPace    FactKind = "say.noPace"
+	SayAfford       FactKind = "say.afford"
+	SayNotAfford    FactKind = "say.notAfford"
+	SayAffordBy     FactKind = "say.affordBy"
+	SayAffordAsk    FactKind = "say.affordAsk"
+	SayAffordSooner FactKind = "say.affordSooner"
+	SayNoPace       FactKind = "say.noPace"
 	// SayFindings: Count things look unusual. SayTasks: Count to-dos are open.
 	SayFindings FactKind = "say.findings"
 	SayTasks    FactKind = "say.tasks"
@@ -159,6 +173,8 @@ const (
 	// figure cannot be worked out at all because of them.
 	SayMissing FactKind = "say.missing"
 	SayUnknown FactKind = "say.unknown"
+	// SayUnchecked: some payments could not be checked, for want of an exchange rate for Currencies.
+	SayUnchecked FactKind = "say.unchecked"
 	// CannotSay: the device has no answer to this question.
 	CannotSay FactKind = "say.cannot"
 )
@@ -178,7 +194,8 @@ const (
 	ChangeMerge FactKind = "change.merge"
 	// ChangeRule puts payments whose shop contains Name into the category Other from now on.
 	ChangeRule FactKind = "change.rule"
-	// ChangeTransfer moves Amount from the own account Name to the own account Other on Day.
+	// ChangeTransfer moves Amount from the own account Name to the own account Other on Day. Than is what
+	// arrives there at the saved exchange rate, when that account is in another currency.
 	ChangeTransfer FactKind = "change.transfer"
 	// ChangeBalance sets the balance of the account Name from Than to Amount.
 	ChangeBalance FactKind = "change.balance"
@@ -188,22 +205,23 @@ const (
 
 // Figures behind an answer that no answer above says the same way.
 const (
-	FigureSpent   FactKind = "figure.spent"   // spending on Name, on everything without one
-	FigureIncome  FactKind = "figure.income"  // income
-	FigureCash    FactKind = "figure.cash"    // cash and savings
-	FigureBills   FactKind = "figure.bills"   // Count bills
-	FigureLate    FactKind = "figure.late"    // Count bills that are late
-	FigureAside   FactKind = "figure.aside"   // what is set aside for goals
-	FigureGoals   FactKind = "figure.goals"   // what goals ask for this month
-	FigurePlanned FactKind = "figure.planned" // what was shared out and still has to be transferred
-	FigureKept    FactKind = "figure.kept"    // what the household wants to have at all times
-	FigureAfter   FactKind = "figure.after"   // what there is to spend after paying Amount
-	FigureWorth   FactKind = "figure.worth"   // net worth
-	FigureDebt    FactKind = "figure.debt"    // total debt owed
-	FigureAccount FactKind = "figure.account" // the balance of the account Name
-	FigureBudget  FactKind = "figure.budget"  // what is left of the budget Name
-	FigureGoal    FactKind = "figure.goal"    // what the goal or the savings budget Name has
-	FigurePayment FactKind = "figure.payment" // the payment to Name on Day
+	FigureSpent     FactKind = "figure.spent"     // spending on Name, on everything without one
+	FigureIncome    FactKind = "figure.income"    // income
+	FigureCash      FactKind = "figure.cash"      // cash and savings
+	FigureOverdrawn FactKind = "figure.overdrawn" // Count overdrawn accounts
+	FigureBills     FactKind = "figure.bills"     // Count bills
+	FigureLate      FactKind = "figure.late"      // Count bills that are late
+	FigureAside     FactKind = "figure.aside"     // what is set aside for goals
+	FigureGoals     FactKind = "figure.goals"     // what goals ask for this month
+	FigurePlanned   FactKind = "figure.planned"   // what was shared out and still has to be transferred
+	FigureKept      FactKind = "figure.kept"      // what the household wants to have at all times
+	FigureAfter     FactKind = "figure.after"     // what there is to spend after paying Amount
+	FigureWorth     FactKind = "figure.worth"     // net worth
+	FigureDebt      FactKind = "figure.debt"      // total debt owed
+	FigureAccount   FactKind = "figure.account"   // the balance of the account Name
+	FigureBudget    FactKind = "figure.budget"    // what is left of the budget Name
+	FigureGoal      FactKind = "figure.goal"      // what the goal or the savings budget Name has
+	FigurePayment   FactKind = "figure.payment"   // the payment to Name on Day
 	// FigureSubscriptions: what Count subscriptions cost a month.
 	FigureSubscriptions FactKind = "figure.subscriptions"
 )

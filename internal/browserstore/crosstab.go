@@ -105,7 +105,7 @@ func StartCrossTab() {
 			// js.Func callback: on GOOS=js/wasm the runtime is single-threaded
 			// and cooperatively scheduled, so blocking here would stop the event
 			// loop that has to deliver the IndexedDB callback Reload is waiting
-			// for — the same deadlock internal/app/tokenlock.go documents.
+			// for.
 			go func() {
 				Reload(k)
 				mu.Lock()

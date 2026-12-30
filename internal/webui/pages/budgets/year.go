@@ -4,6 +4,7 @@ package budgets
 
 import (
 	"context"
+	"strconv"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -32,11 +33,15 @@ const (
 
 const monthLayout = "2006-01"
 
-func (p *plan) yearly(t *rx.Track) bool { return p.rc.Query(t, viewKey) == yearView }
+// yearly reports that the page shows a year. A year has the budgets month by month, so with one amount for
+// everything there is none.
+func (p *plan) yearly(t *rx.Track) bool {
+	return p.rc.Query(t, viewKey) == yearView && !p.oneAmount(t)
+}
 
 func (p *plan) years() design.PeriodOpts {
 	opts := p.period()
-	opts.Years = true
+	opts.Years, opts.AsWideAsMonths = true, true
 	return opts
 }
 
@@ -80,18 +85,39 @@ func yearAnswer(ctx context.Context, year budgets.Year) *design.Opening {
 	if len(year.Budgets) == 0 {
 		return nil
 	}
-	out := &design.Opening{Answer: []design.Sentence{design.Say("web.budgets.year.answer", design.Word("year", yearName(year)),
+	if missing := allUnratedYear(year); len(missing) > 0 {
+		return &design.Opening{Subject: "year", Answer: []design.Sentence{
+			design.Say("web.budgets.answer.unknown", design.Word("currencies", design.Listed(ctx, missing))),
+		}}
+	}
+	out := &design.Opening{Subject: "year", Answer: []design.Sentence{design.Say("web.budgets.year.answer", design.Word("year", yearName(year)),
 		design.Word("planned", design.AmountText(year.Planned)), design.Figure("spent", design.AmountText(year.Spent), design.Plain))}}
 	if len(year.LeftOut) > 0 {
-		out.Answer = append(out.Answer, design.Say("web.budgets.year.left", design.Word("budgets", joinWords(ctx, year.LeftOut))))
+		out.Answer = append(out.Answer, design.Say("web.budgets.year.left", design.Word("budgets", design.Listed(ctx, year.LeftOut))))
 	}
 	if len(year.Missing) > 0 {
-		out.Answer = append(out.Answer, design.Say("web.budgets.year.missing", design.Word("currencies", joinWords(ctx, year.Missing))))
+		out.Answer = append(out.Answer, design.Say("web.budgets.year.missing", design.Word("currencies", design.Listed(ctx, year.Missing))))
 	}
 	return out
 }
 
 func yearName(year budgets.Year) string { return monthOf(year, 0).Format("2006") }
+
+// allUnratedYear returns the sorted missing currencies when every budget in the year lacks an
+// exchange rate, or nil when at least one budget has figures.
+func allUnratedYear(year budgets.Year) []string {
+	if len(year.Budgets) == 0 {
+		return nil
+	}
+	var codes []string
+	for _, line := range year.Budgets {
+		if len(line.Missing) == 0 {
+			return nil
+		}
+		codes = append(codes, line.Missing...)
+	}
+	return design.Together(year.Missing, codes)
+}
 
 func monthOf(year budgets.Year, i int) time.Time {
 	return time.Date(year.Year, time.Month(i+1), 1, 0, 0, 0, 0, time.UTC)
@@ -108,8 +134,9 @@ func (p *plan) year(ctx context.Context) h.Node {
 func (p *plan) matrix(ctx context.Context, year rx.Getter[budgets.Year]) h.Node {
 	rows := rx.NewEqual([]widgets.MatrixRow(nil), nil)
 	rx.WatchSync(ctx, func(t *rx.Track) { rows.Set(yearRows(ctx, year(t))) })
-	return h.Key(func(t *rx.Track) int { return year(t).Year }, func(ctx context.Context, _ int) h.Node {
-		now, today := year(rx.Untracked()), p.kernel.Today()
+	// The months are drawn once for a year, with a mark on this one, so another month draws them anew.
+	return h.Key(func(t *rx.Track) string { return strconv.Itoa(year(t).Year) + p.today(t).Format(monthLayout) }, func(ctx context.Context, _ string) h.Node {
+		now, today := year(rx.Untracked()), p.today(rx.Untracked())
 		months := make([]widgets.MatrixPeriod, len(now.Months))
 		shown := monthOf(now, 0)
 		for i := range months {
@@ -118,14 +145,14 @@ func (p *plan) matrix(ctx context.Context, year rx.Getter[budgets.Year]) h.Node 
 			if current {
 				shown = month
 			}
-			months[i] = widgets.MatrixPeriod{ID: month.Format(monthLayout), Label: kit.Lit(design.ShortMonth(month)), Current: current}
+			months[i] = widgets.MatrixPeriod{ID: month.Format(monthLayout), Label: design.LiveText(ctx, func() string { return design.ShortMonth(month) }), Current: current}
 		}
 		return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 			func(ctx context.Context) h.Node {
 				return design.FullMatrix(ctx, func(ctx context.Context) h.Node {
 					return widgets.MatrixTable(ctx, widgets.MatrixTableOpts{
 						Common: kit.Common{ID: "year"}, Label: kit.Msg("web.budgets.year.title", i18n.Str("year", yearName(now))), Rows: rows, Periods: months,
-						ActivePeriod: rx.New(shown.Format(monthLayout)), OnActivate: p.fromYear,
+						SortByValue: true, ActivePeriod: rx.New(shown.Format(monthLayout)), OnActivate: p.fromYear,
 					})
 				})
 			},
@@ -162,11 +189,16 @@ func yearRows(ctx context.Context, year budgets.Year) []widgets.MatrixRow {
 		}
 		out = append(out, row(line.ID, kit.Lit(line.Name), line.Months))
 	}
-	out = append(out, row(totalRow, kit.Msg("web.budgets.year.total"), year.Months))
-	expected, any := widgets.MatrixRow{ID: expectedRow, Label: kit.Msg("web.budgets.year.expected"), Cells: make([]widgets.MatrixCell, len(year.Months))}, false
+	if len(allUnratedYear(year)) > 0 {
+		return out
+	}
+	total := row(totalRow, kit.Msg("web.budgets.year.total"), year.Months)
+	total.Total = true
+	out = append(out, total)
+	expected, any := widgets.MatrixRow{ID: expectedRow, Label: kit.Msg("web.budgets.year.expected"), Total: true, Cells: make([]widgets.MatrixCell, len(year.Months))}, false
 	for i, month := range year.Months {
 		if i >= year.Ahead && !month.Expected.IsZero() {
-			expected.Cells[i], any = widgets.MatrixCell{Text: design.Whole(month.Expected)}, true
+			expected.Cells[i], any = widgets.MatrixCell{Text: design.Whole(month.Expected), Sort: month.Expected.Amount}, true
 		}
 	}
 	if any {
@@ -178,9 +210,9 @@ func yearRows(ctx context.Context, year budgets.Year) []widgets.MatrixRow {
 // yearCell is what was spent in a month, and by how much it was over. A month ahead shows its plan.
 func yearCell(ctx context.Context, month budgets.Month, ahead bool) widgets.MatrixCell {
 	if ahead {
-		return widgets.MatrixCell{Text: design.Whole(month.Planned)}
+		return widgets.MatrixCell{Text: design.Whole(month.Planned), Sort: month.Planned.Amount}
 	}
-	cell := widgets.MatrixCell{Text: design.Whole(month.Spent)}
+	cell := widgets.MatrixCell{Text: design.Whole(month.Spent), Sort: month.Spent.Amount}
 	if month.Over {
 		cell.Tone, cell.Detail = widgets.ToneDanger, i18n.T(ctx, "web.budgets.row.over", i18n.Str("amount", design.Whole(month.By)))
 	}

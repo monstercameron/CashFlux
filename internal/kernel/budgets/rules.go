@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 )
@@ -27,6 +28,9 @@ type Rules struct {
 	PoolLeftover bool
 	// Sources are the categories income can come from.
 	Sources []Choice
+	// SuggestedPay is what the active paychecks come to in a month. It names the currencies of those
+	// that it leaves out for want of an exchange rate, and is zero without any.
+	SuggestedPay kernel.Total
 }
 
 // Income says what income a plan counts on. Only what belongs to its Kind is used and saved; the
@@ -55,7 +59,7 @@ type CategoryClass struct {
 
 func (s service) Rules(ctx context.Context) (Rules, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Rules, error) {
-		p, err := preferences(r)
+		p, err := kernelread.Preferences(r)
 		if err != nil {
 			return Rules{}, err
 		}
@@ -81,8 +85,33 @@ func (s service) Rules(ctx context.Context) (Rules, error) {
 			}
 		}
 		slices.SortFunc(out.Sources, byName)
-		return out, nil
+		out.SuggestedPay, err = suggestedPay(r)
+		return out, err
 	})
+}
+
+func suggestedPay(r kernel.Reader) (kernel.Total, error) {
+	items, err := kernelread.Recurring(r)
+	if err != nil {
+		return kernel.Total{}, err
+	}
+	sum, err := kernel.NewSummer(r)
+	if err != nil {
+		return kernel.Total{}, err
+	}
+	for _, item := range items {
+		if !item.Active() || !item.Amount.IsPositive() {
+			continue
+		}
+		monthly, err := item.Amount.MulDiv(item.Cadence.TimesAYear(), 12, money.RoundHalfAwayFromZero)
+		if err != nil {
+			return kernel.Total{}, err
+		}
+		if err := sum.Add(monthly); err != nil {
+			return kernel.Total{}, err
+		}
+	}
+	return sum.Total(), nil
 }
 
 func byName(a, b Choice) int { return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID)) }
@@ -105,11 +134,13 @@ func (s service) SetIncome(ctx context.Context, income Income) (kernel.Receipt, 
 		case AllIncome:
 		case FixedIncome:
 			fields["monthlyIncomeMinor"] = income.Fixed.Amount
-			if err := checkAmount(income.Fixed, household.BaseCurrency); err != nil {
-				return err
-			}
-			if income.Fixed.IsZero() {
+			switch {
+			case income.Fixed.Currency != household.BaseCurrency:
+				problems.Add("amount", ProblemCurrency, household.BaseCurrency)
+			case !income.Fixed.IsPositive():
 				problems.Add("amount", ProblemAmount)
+			case income.Fixed.ExceedsMax():
+				problems.Add("amount", ProblemTooLarge)
 			}
 		case Paychecks:
 			fields["budgetPaycheckMinMinor"] = income.AtLeast.Amount
@@ -119,7 +150,7 @@ func (s service) SetIncome(ctx context.Context, income Income) (kernel.Receipt, 
 		case IncomeFrom:
 			fields["budgetIncomeCategoryIds"] = income.CategoryIDs
 			if len(income.CategoryIDs) == 0 {
-				problems.Add("categories", ProblemCategory)
+				problems.Add("categories", ProblemIncomeCategory)
 			}
 			for _, id := range income.CategoryIDs {
 				category, err := kernel.Require(tx, kernel.Categories, id)
@@ -127,7 +158,7 @@ func (s service) SetIncome(ctx context.Context, income Income) (kernel.Receipt, 
 					return err
 				}
 				if category.Kind != domain.KindIncome {
-					problems.Add("categories", ProblemCategory)
+					problems.Add("categories", ProblemIncomeCategory)
 				}
 			}
 		default:
@@ -142,7 +173,7 @@ func (s service) SetIncome(ctx context.Context, income Income) (kernel.Receipt, 
 
 func (s service) RemoveIncome(ctx context.Context) (kernel.Receipt, error) {
 	return s.do(ctx, "budgets.removeIncome", func(tx *kernel.Tx) error {
-		p, err := preferences(tx)
+		p, err := kernelread.Preferences(tx)
 		if err != nil || p.MonthlyIncomeMinor == 0 {
 			return err
 		}
@@ -224,18 +255,10 @@ func sortClasses(expense []domain.Category, byID map[string]domain.Category) []C
 	return out
 }
 
-func preferences(r kernel.Reader) (prefs.Prefs, error) {
-	raw, _, err := kernel.Value(r, kernel.SettingValues, prefs.StorageKey)
-	if err != nil {
-		return prefs.Prefs{}, err
-	}
-	return prefs.Parse(raw)
-}
-
 // setPreferences changes single preferences and leaves all others as they are, those that this
 // version does not know included. One that becomes nil is taken out.
 func setPreferences(tx *kernel.Tx, changes map[string]any) error {
-	raw, _, err := kernel.Value(tx, kernel.SettingValues, prefs.StorageKey)
+	raw, _, err := kernel.Stored(tx, kernel.SettingValues, prefs.StorageKey)
 	if err != nil {
 		return err
 	}

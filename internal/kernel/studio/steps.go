@@ -312,7 +312,7 @@ func (r *run) takeChart(c ChartOf) (result, error) {
 func (r *run) rows(i int) (result, error) {
 	in, err := r.source(i, 0)
 	if err == nil && !in.table {
-		err = badStep("from", ProblemColumn, r.steps[i].Column)
+		err = badStep("from", ProblemColumn)
 	}
 	return in, err
 }
@@ -373,7 +373,7 @@ func (r *run) figure(i int, v figures.Value) (*Shown, error) {
 		one.Label = r.m.label(source)
 	}
 	if line.Compare {
-		then, err := r.m.run(Draft{Steps: r.steps}, before(r.p))
+		then, err := r.m.run(Draft{Steps: r.steps}, r.p.Before(r.m.today))
 		if err != nil {
 			return nil, err
 		}

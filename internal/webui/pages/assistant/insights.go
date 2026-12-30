@@ -4,6 +4,7 @@ package assistant
 
 import (
 	"context"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -23,24 +24,26 @@ func (p *page) noticed(ctx context.Context) h.Node {
 		Data: p.insights, Lines: 8,
 		Empty: func(v assistant.Insights) bool { return v.Empty }, EmptyView: emptyView(),
 		View: func(ctx context.Context, now rx.Getter[assistant.Insights]) h.Node {
-			pointed := rx.New("")
-			// Each has a list of its own, so that the amounts of one do not push in those of another.
-			list := func(label string, group func(context.Context, *rx.Track, assistant.Insights) design.Group) func(context.Context) h.Node {
-				return func(ctx context.Context) h.Node {
-					return design.Rows(ctx, design.RowsOpts{Label: kit.Msg(label), Limit: few, OnFold: p.fold, Pointed: pointed, Groups: func(t *rx.Track) []design.Group {
-						v := now(t)
-						if v.Today.IsZero() { // not asked for yet
-							return nil
-						}
-						return []design.Group{group(ctx, t, v)}
-					}})
+			return h.IfElse(func(t *rx.Track) bool { return !now(t).Today.IsZero() }, func(ctx context.Context) h.Node {
+				pointed := rx.New("")
+				// Each has a list of its own, so that the amounts of one do not push in those of another.
+				list := func(label string, group func(context.Context, *rx.Track, assistant.Insights) design.Group) func(context.Context) h.Node {
+					return func(ctx context.Context) h.Node {
+						return design.Rows(ctx, design.RowsOpts{Label: kit.Msg(label), Limit: few, OnFold: p.fold, Pointed: pointed, Groups: func(t *rx.Track) []design.Group {
+							return []design.Group{group(ctx, t, now(t))}
+						}})
+					}
 				}
-			}
-			return design.Stacked(ctx, func(ctx context.Context) h.Node { return p.usualPicture(ctx, now, pointed) },
-				list("web.assistant.look", p.findings), list("web.assistant.changed", p.shifts),
-				func(ctx context.Context) h.Node {
-					return h.If(func(t *rx.Track) bool { return len(now(t).Habits) > 0 }, list("web.assistant.habits", p.habits))
-				})
+				return design.Stacked(ctx,
+					list("web.assistant.look", p.findings),
+					func(ctx context.Context) h.Node { return p.usualPicture(ctx, now, pointed) },
+					list("web.assistant.changed", p.shifts),
+					func(ctx context.Context) h.Node {
+						return h.If(func(t *rx.Track) bool { return len(now(t).Habits) > 0 }, list("web.assistant.habits", p.habits))
+					})
+			}, func(ctx context.Context) h.Node {
+				return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: 8})
+			})
 		},
 	})
 }
@@ -51,10 +54,13 @@ func (p *page) findings(ctx context.Context, t *rx.Track, v assistant.Insights) 
 	if len(v.Findings) == 0 {
 		out.Note = i18n.T(ctx, "web.assistant.look.none")
 	}
+	if len(v.Unchecked) > 0 {
+		out.Note = strings.TrimSpace(out.Note + " " + said(ctx, assistant.Fact{Kind: assistant.SayUnchecked, Currencies: v.Unchecked}, v.Today))
+	}
 	for _, finding := range v.Findings {
 		row := p.finding(ctx, finding, v)
 		if len(finding.Each) > 0 {
-			row.Folded, row.FoldLabel = p.folded(t, finding.ID, true), i18n.T(ctx, "web.assistant.look.each", i18n.Str("finding", row.Title))
+			row.Folded, row.FoldLabel = p.folded(t, finding.ID, true), i18n.T(ctx, "web.assistant.look.each", design.Named("finding", row.Title))
 			for _, each := range finding.Each {
 				row.Rows = append(row.Rows, p.finding(ctx, each, v))
 			}
@@ -69,14 +75,17 @@ func (p *page) finding(ctx context.Context, f assistant.Finding, v assistant.Ins
 	if len(f.Each) > 0 {
 		return row // what is below it has the buttons
 	}
+	if !v.CanEdit {
+		f = toLookAt(f)
+	}
 	if fix, known := fixes[f.Fix]; known {
 		row.Actions = append(row.Actions, widgets.Action{ID: "fix", Label: kit.Msg(fix.label), Variant: kit.Outline, Href: fixHref(f)})
-		row.ActionLabels = append(row.ActionLabels, kit.Msg("web.assistant.look.action.for", i18n.Str("action", i18n.T(ctx, fix.label)), i18n.Str("finding", row.Title)))
+		row.ActionLabels = append(row.ActionLabels, kit.Msg("web.assistant.look.action.for", i18n.Str("action", i18n.T(ctx, fix.label)), design.Named("finding", row.Title)))
 	}
 	row.Actions = append(row.Actions, widgets.Action{
 		ID: "ask", Label: kit.Msg("web.assistant.ask"), Variant: kit.Ghost, Href: to("/assistant", aboutKey, assistant.AboutFinding+":"+f.ID),
 	})
-	row.ActionLabels = append(row.ActionLabels, kit.Msg("web.assistant.ask.for", i18n.Str("finding", row.Title)))
+	row.ActionLabels = append(row.ActionLabels, kit.Msg("web.assistant.ask.for", design.Named("finding", row.Title)))
 	if v.CanEdit {
 		row.Menu = []widgets.MenuEntry{{ID: "dismiss", Label: kit.Msg("web.assistant.look.dismiss")}}
 		row.OnMenu = func(string) {
@@ -92,7 +101,7 @@ func (p *page) shifts(ctx context.Context, t *rx.Track, v assistant.Insights) de
 	for i, s := range v.Shifts {
 		detail := i18n.T(ctx, "web.assistant.changed."+string(s.Compared), i18n.Str("amount", design.AmountText(s.Difference)))
 		if s.Purchases > 0 {
-			detail += " " + count(ctx, "web.assistant.changed.by", s.Purchases)
+			detail += " " + design.Plural(ctx, "web.assistant.changed.by", s.Purchases)
 		}
 		row := design.Row{ID: s.ID, Part: s.ID, Title: s.Name, Detail: detail, Total: &v.Shifts[i].Spent, Href: shiftHref(s)}
 		if v.CanEdit {

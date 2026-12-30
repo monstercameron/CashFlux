@@ -235,3 +235,24 @@ func TestClosingDrawerWhileSavingIsHarmless(t *testing.T) {
 		s.WaitFor("drawer to close after command", func() bool { return rc.PeekQuery(design.OpenKey) == "" })
 	})
 }
+
+// A form that starts with what somebody typed elsewhere has something to lose as it opens, and nothing
+// more once it is saved.
+func TestWhatWasTypedElsewhereIsUnsaved(t *testing.T) {
+	var app *design.Runtime
+	store := &saver{}
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		app = design.Use(ctx)
+		return design.Editor(ctx, design.EditorOpts[record]{
+			Initial: savings(), Brought: true, Fields: recordFields, Save: store.save, SaveLabel: kit.Lit("Save"), Saved: kit.Lit("Saved"), Close: store.close,
+		})
+	})
+	if !app.Unsaved() {
+		t.Error("nothing counts as unsaved when the form opens")
+	}
+	s.Press("button", "Save")
+	s.WaitFor("the form to close", store.done)
+	if app.Unsaved() {
+		t.Error("it still counts as unsaved after saving")
+	}
+}

@@ -5,6 +5,7 @@ package connection
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -21,9 +22,9 @@ func TestANewPasswordKeepsThisDeviceSignedIn(t *testing.T) {
 		w.news()
 		first := w.rec
 		w.now = w.now.Add(time.Hour) // the short credential ran out, so it takes two tries
-		entry, err := w.tabs[0].SetPassword(t.Context(), newPassword)
-		if err != nil || entry.RecoveryCode != "new recovery" || entry.State.Kind != SignedIn {
-			t.Fatalf("%s: %+v, %v", kind, entry, err)
+		state, err := w.tabs[0].SetPassword(t.Context(), newPassword)
+		if err != nil || w.tabs[0].Recovery().Code.Open() != "new recovery" || state.Kind != SignedIn {
+			t.Fatalf("%s: %+v, %v", kind, state, err)
 		}
 		if !server.sessions[first.Device].over || w.rec.Device == first.Device || w.rec.SignIn != first.SignIn {
 			t.Errorf("%s: the record is %+v", kind, w.rec)
@@ -74,8 +75,8 @@ func TestANewPasswordIsRefused(t *testing.T) {
 	}
 	named := newPassword
 	named.Name = "ana"
-	if entry, err := nameless.SetPassword(t.Context(), named); err != nil || entry.State.Account.Name != "ana" || w.rec.Account.Name != "ana" {
-		t.Errorf("with a name: %+v, %v", entry, err)
+	if state, err := nameless.SetPassword(t.Context(), named); err != nil || state.Account.Name != "ana" || w.rec.Account.Name != "ana" {
+		t.Errorf("with a name: %+v, %v", state, err)
 	}
 
 	typed := newWorld(t, 1)
@@ -123,9 +124,9 @@ func TestTheRecoveryCodeIsNeverLost(t *testing.T) {
 			w.signedIn(w.tabs[0], "one.example", ana)
 			w.news()
 			c.prepare(w)
-			entry, err := w.tabs[0].SetPassword(t.Context(), newPassword)
-			if err != nil || entry.RecoveryCode != "new recovery" || entry.State.Kind != c.want {
-				w.fail("%+v, %v", entry, err)
+			state, err := w.tabs[0].SetPassword(t.Context(), newPassword)
+			if err != nil || w.tabs[0].Recovery().Code.Open() != "new recovery" || state.Kind != c.want {
+				w.fail("%+v, %v", state, err)
 			}
 			if got, err := ask(t, w.tabs[0], "/x"); (err == nil && got == "200 for ana") != (c.want == SignedIn) {
 				w.fail("asked: %q, %v", got, err)
@@ -142,16 +143,63 @@ func TestTheRecoveryCodeIsNeverLost(t *testing.T) {
 	}
 }
 
-// The account of a new sign-in is there even when this device cannot keep the sign-in.
-func TestANewAccountGivesItsRecoveryCodeBesideAnError(t *testing.T) {
-	w := newWorld(t, 1)
-	server, err := w.tabs[0].Find(t.Context(), "one.example", false)
-	if err != nil {
-		t.Fatal(err)
+// A sign-in that ended elsewhere stays ended: the new password opens nothing, or it is by chance the one of somebody
+// else, whose account this device must not get.
+func TestANewPasswordOpensNoOtherAccount(t *testing.T) {
+	for name, draft := range map[string]PasswordDraft{
+		"nobody has it": newPassword,
+		"bo has it":     {Name: "bo", Old: "right", New: "the password of bo"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, 1)
+			w.signedIn(w.tabs[0], "one.example", ana)
+			server := w.servers["https://one.example"]
+			server.changePassword("bo", "the password of bo")
+			for _, se := range server.sessions {
+				se.over = true
+			}
+			if _, err := w.tabs[0].SetPassword(t.Context(), draft); !errors.Is(err, ErrExpired) {
+				t.Errorf("got %v", err)
+			}
+			w.kinds(Expired)
+			if n := server.going("bo"); n != 0 || server.password("ana") != "right" {
+				t.Errorf("%d sign-ins of bo go on, and the password of ana is %q", n, server.password("ana"))
+			}
+		})
 	}
-	w.unsaved = true
-	entry, err := w.tabs[0].SignIn(t.Context(), server, Way{Kind: WithNewAccount, Name: "cy", Password: "long enough for it"})
-	if !problem(err, "", ProblemNotSaved) || entry.RecoveryCode != "recovery" {
-		w.fail("%+v, %v", entry, err)
+}
+
+// A server looks at 72 bytes. A longer password is refused before it is sent, also when it has few letters, and one
+// that the server refuses for its length says so too.
+func TestALongPasswordIsRefused(t *testing.T) {
+	full := strings.Repeat("ñ", 36) // 36 letters, 72 bytes
+	w := newWorld(t, 1)
+	s := w.tabs[0]
+	for kind, field := range map[WayKind]string{WithNewAccount: "password", WithRecovery: "password"} {
+		if err := w.signIn(s, "one.example", Way{Kind: kind, Name: "cy", Code: "code", Password: full + "x"}); !problem(err, field, ProblemPasswordLong) {
+			t.Errorf("%s: %v", kind, err)
+		}
+	}
+	if err := w.signIn(s, "one.example", Way{Kind: WithPassword, Name: "ana", Password: full + "x"}); !problem(err, "password", ProblemRefused) {
+		t.Errorf("signing in with a long password: %v", err)
+	}
+	w.signedIn(s, "one.example", ana)
+	if _, err := s.SetPassword(t.Context(), PasswordDraft{Old: "right", New: full + "x"}); !problem(err, "new", ProblemPasswordLong) {
+		t.Errorf("a new password: %v", err)
+	}
+	if _, err := s.SetPassword(t.Context(), PasswordDraft{Old: "right", New: full}); err != nil {
+		t.Errorf("a new password of 72 bytes: %v", err)
+	}
+	w.between = func(what string) error {
+		if what == "asking" {
+			return ErrPasswordLong
+		}
+		return nil
+	}
+	if _, err := s.SetPassword(t.Context(), PasswordDraft{Old: full, New: "long enough for it"}); !problem(err, "new", ProblemPasswordLong) || s.Now().Kind != SignedIn {
+		t.Errorf("a server that takes less: %v", err)
+	}
+	if err := whyNot(t.Context(), ErrPasswordLong, WithRecovery); !problem(err, "password", ProblemPasswordLong) {
+		t.Errorf("a reset at a server that takes less: %v", err)
 	}
 }

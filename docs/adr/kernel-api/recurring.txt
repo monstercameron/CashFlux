@@ -1,5 +1,6 @@
 The exported API of internal/kernel/recurring. Written by: go run ./tools/kernelgate -update
 
+const AccountOverdrawn
 const AccountShort
 const BelowKeep
 const Calm
@@ -16,10 +17,13 @@ const DebtPayment
 const Entered
 const EveryFourWeeks
 const Income
+const LastDayOfMonth
 const Likely
 const NoBudget
+const Nothing
 const NoticeNotPosted
 const NoticeQuestionDone
+const NoticeUnmatched
 const Open
 const Overdue
 const Paused
@@ -34,18 +38,24 @@ const ProblemCadence
 const ProblemCannotMove
 const ProblemCategory
 const ProblemCurrency
+const ProblemDebt
+const ProblemDirection
 const ProblemItemCurrency
 const ProblemMatched
+const ProblemMonthDays
 const ProblemMoveDay
 const ProblemName
 const ProblemNeedsAccount
 const ProblemNoDate
 const ProblemNotDue
 const ProblemNotNext
+const ProblemNotThatDay
 const ProblemPaused
 const ProblemRange
 const ProblemRate
 const ProblemTooLarge
+const RuleMatch
+const RulePaysTwo
 const RunsOut
 const Settled
 const Skipped
@@ -59,9 +69,24 @@ const TwiceAYear
 const Unconfirmed
 const Unlikely
 const Waiting
+const WaitsArchived
+const WaitsEnds
+const WaitsPaidOff
+func (c Choices) Beside(d Draft) (money.Money, bool)
+func (d Detail) Coming() []Due
+func (d Due) NewPrice(paid money.Money) bool
+func (f Forecast) Income() *Due
+func (f Forecast) KnownDays() []Balance
+func (f Forecast) Opens() money.Money
+func (f Forecast) StopsAt() *Due
 func (f Found) Charge(id string) Charge
 func (i Item) InUse() bool
+func BookDue(tx *kernel.Tx) (int, error)
+func Forget(tx *kernel.Tx, gone map[string]string) error
+func ForgetPayments(tx *kernel.Tx, payments map[string]bool) error
 func Invariants() []kernel.Hook
+func MonthDaysAround(day int) MonthDays
+func MonthDaysOf(one, other int) (MonthDays, bool)
 func New(k *kernel.Kernel) API
 func Reactions() []kernel.Hook
 type API interface {
@@ -122,9 +147,10 @@ PostDue(ctx context.Context) (Posted, error)
 // Match looks for transactions that pay a due date, as it happens after every command that
 // changes transactions.
 Match(ctx context.Context) (kernel.Receipt, error)
-// Unmatch says that a transaction is not the payment of the bill it was matched to. The due
-// date is open again and the two are not matched a second time.
-Unmatch(ctx context.Context, transactionID string) (kernel.Receipt, error)
+// Unmatch says that a transaction is not the payment of the bill it was matched to: of one due date when
+// Match has a day, else of all that it was matched to, and the receipt says how many. They are open again
+// and not matched a second time.
+Unmatch(ctx context.Context, match Match) (kernel.Receipt, error)
 
 // AcceptPrice makes a new price the expected amount, and optionally raises a budget by the
 // difference.
@@ -149,6 +175,11 @@ Uncancel(ctx context.Context, name string) (kernel.Receipt, error)
 Ignore(ctx context.Context, name string) (kernel.Receipt, error)
 // Unignore takes that back.
 Unignore(ctx context.Context, name string) (kernel.Receipt, error)
+
+// UseCard sets the account of a bill without one to the card that made its payments.
+UseCard(ctx context.Context, itemID, cardID string) (kernel.Receipt, error)
+// DismissCardOffer stops offering a card for a bill without an account.
+DismissCardOffer(ctx context.Context, itemID string) (kernel.Receipt, error)
 }
 type Agenda struct {
 // From and To are both included.
@@ -174,6 +205,11 @@ type Bill struct {
 IDstring
 Duetime.Time
 }
+type CardOffer struct {
+ItemID, Namestring
+CardID, Cardstring
+Countint
+}
 type Case string
 type Certainty string
 type Charge struct {
@@ -184,6 +220,10 @@ Namestring
 Amountmoney.Money
 Cadencedomain.RecurringCadence
 LastSeentime.Time
+// Day is the day of the month it usually falls on, when it comes monthly or more rarely, and MonthDays
+// are its two days when it comes twice a month.
+Dayint
+MonthDaysdomain.MonthDays
 AccountIDstring
 // TransactionIDs are the charges it was detected from.
 TransactionIDs[]string
@@ -192,9 +232,13 @@ type Choice struct{ ID, Name, Currency string }
 type Choices struct {
 // Accounts are those that one can pay from.
 Accounts, Categories, Budgets[]Choice
+// Debts are the loans and cards that a bill can pay.
+Debts[]Choice
 // Companies are those of the items.
 Companies[]string
 Basestring
+
+besidebeside
 }
 type Detail struct {
 Item
@@ -204,13 +248,19 @@ Bill*Due
 Ahead, Past[]Due
 // Movable says on which days its next payment can be put; nil when it cannot be moved.
 Movable*Movable
-// Price, Stopped and Charging are what the app noticed about it.
+// Price, Stopped, Charging and CardOffer are what the app noticed about it.
 Price*PriceRise
 Stopped*Stopped
 Charging*StillCharging
+CardOffer*CardOffer
+// PaidMore is what was paid the last time when that was more than expected, above zero and in the currency of the
+// item, so that it can become the expected amount. It is nil when Price already says that the item costs more.
+PaidMore*money.Money
 // Since is the day of the first payment known in the last four years, and Lowest the lowest of them.
 Sincetime.Time
 Lowest*money.Money
+// Payments is how many transactions are joined to the item by link, booking or match.
+Paymentsint
 // GoalID is the goal that saves for it.
 GoalID, Goalstring
 }
@@ -223,8 +273,16 @@ Amountmoney.Money
 Cadencedomain.RecurringCadence
 // NextDue is zero for today.
 NextDuetime.Time
+// MonthDays are the two days of an item that comes twice a month. Form fills them in. Empty stands for
+// the day of NextDue and the one half a month away: the 1st and the 15th, or the 10th and the 25th.
+MonthDaysdomain.MonthDays
 AccountIDstring
 CategoryIDstring
+// PaysAccountID is the loan or card that a bill pays, whatever its amount, and PaysNoDebt says that it
+// pays none. Form fills in the debt that the bill is taken to pay when nobody has said, and saving
+// keeps it. Income has neither.
+PaysAccountIDstring
+PaysNoDebtbool
 // PostsItself books the item on its due date. It needs an account.
 PostsItselfbool
 // PaidByBiller means that the biller collects the money, so nobody has to pay by hand.
@@ -234,6 +292,9 @@ SetAsidebool
 // Service lists the item on the accounts page as a service of Provider.
 Servicebool
 Providerstring
+// PaidWith is the transaction that a new bill was made from, if any. It belongs to the bill from
+// the start, whatever the bill is called.
+PaidWithstring
 }
 type Due struct {
 dues.Due
@@ -257,6 +318,8 @@ Over*money.Money
 // Matched is set when the payment is a transaction that was matched to the due date, which Unmatch
 // takes apart. One that Pay booked is not: deleting the transaction makes the date due again.
 Matchedbool
+// Movable is set when this due date is the item's next open payment and can be moved or skipped.
+Movablebool
 }
 type DueState = dues.State
 type Forecast struct {
@@ -300,6 +363,8 @@ Cadencedomain.RecurringCadence
 // Day is the day of the month it usually falls on, or of the week with Monday as 1 for weekly
 // rhythms. By is the latest it usually comes; it equals Day when it never comes late.
 Day, Byint
+// MonthDays are the two days of what comes twice a month, empty for the 1st and the 15th.
+MonthDaysdomain.MonthDays
 Countint
 First, Lasttime.Time
 AccountID, Accountstring
@@ -313,7 +378,7 @@ KindKind
 Amountmoney.Money
 Cadencedomain.RecurringCadence
 // NextDue is the first due date that is not dealt with. It is in the past only when somebody has to
-// act on it, and zero when the item was cancelled before.
+// act on it, and zero when the item was cancelled before or has nothing more to pay (Waits).
 NextDuetime.Time
 // Month and Year are what the item comes to in the household's currency, with the sign of
 // Amount. Year is rounded once and Month is a twelfth of it. Both are nil without an exchange
@@ -327,12 +392,15 @@ Risenint
 
 AccountID, Accountstring
 CategoryID, Categorystring
-BudgetID, Budgetstring
+// Budgets are those that count the item, the one that fits it best first.
+Budgets[]Choice
 // DebtID is the account that the item pays off.
 DebtID, Debtstring
 Providerstring
 
 Paused, PostsItself, PaidByBiller, SetAsidebool
+// Waits says why nothing is due although the item is in use. It counts in no total then.
+WaitsWait
 // Minimum is set on the minimum payment of a debt that no item pays. Its ID is the debt, and it is
 // changed there.
 Minimumbool
@@ -358,6 +426,8 @@ Day, Newtime.Time
 // Gain is by how much the lowest balance would be higher.
 Gainmoney.Money
 }
+type Match = billmatches.Match
+type MonthDays = domain.MonthDays
 type Movable struct{ Due, From, To time.Time }
 type Moved struct {
 Daytime.Time
@@ -401,6 +471,7 @@ type Page struct {
 Todaytime.Time
 Basestring
 CanEditbool
+CanTransferbool
 // Opening answers whether the money reaches, for the whole household.
 OpeningOpening
 // Needs is what somebody should look at now, the worst first.
@@ -423,6 +494,10 @@ Kinds[]KindTotal
 // Overdue are the bills nobody has paid, one line for each: an item that is behind shows its
 // first open due date.
 Overdue[]Due
+// Absent is the income that was due and has not come in, one line for each due date, the earliest first, and
+// AbsentTotal what it comes to: see dues.Book.Absent. Skip says that one did not come.
+Absent[]Due
+AbsentTotalkernel.Total
 // ToPost counts the due dates that PostDue would book.
 ToPostint
 ForecastForecast
@@ -448,6 +523,8 @@ AccountIDstring
 // Note goes on the transaction when it is booked on another day than it is due, to say which due
 // date it is for.
 Notestring
+// UseAmount makes Amount the expected amount of the item from now on.
+UseAmountbool
 }
 type Posted struct {
 kernel.Receipt
@@ -495,6 +572,8 @@ Prices[]PriceRise
 Charging[]StillCharging
 // Stopped are items without a payment for at least two periods.
 Stopped[]Stopped
+// CardOffers are bills without an account whose payments were all made with one card.
+CardOffers[]CardOffer
 }
 type Rhythm string
 type Seen struct {
@@ -550,3 +629,4 @@ SkipGroupsbool
 // SkipAgenda leaves Agenda empty when the caller only renders Ahead or All.
 SkipAgendabool
 }
+type Wait = dues.Wait

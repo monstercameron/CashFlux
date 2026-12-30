@@ -3,22 +3,13 @@
 package debt
 
 import (
-	"maps"
-
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // Copy is the wording of the page.
-var Copy = merged(pageCopy, drawerCopy)
-
-func merged(parts ...i18n.Catalog) i18n.Catalog {
-	out := i18n.Catalog{Messages: map[string]string{}, Plurals: map[string]i18n.PluralForms{}}
-	for _, part := range parts {
-		maps.Copy(out.Messages, part.Messages)
-		maps.Copy(out.Plurals, part.Plurals)
-	}
-	return out
-}
+var Copy = design.JoinCopy(pageCopy, drawerCopy)
 
 var pageCopy = i18n.Catalog{
 	Messages: map[string]string{
@@ -36,12 +27,15 @@ var pageCopy = i18n.Catalog{
 		"web.debt.answer.pay":                "Next, pay {amount} on {debt} by {day}, and the minimum on the others.",
 		"web.debt.answer.pay.month":          "Next, pay {amount} on {debt} this month, and the minimum on the others.",
 		"web.debt.answer.pay.today":          "Next, pay {amount} on {debt} today, and the minimum on the others.",
+		"web.debt.answer.pay.passed":         "Next, pay {amount} on {debt}, due since {day}, and the minimum on the others.",
 		"web.debt.answer.payOff":             "Next, pay {amount} on {debt} by {day}. That pays it off.",
 		"web.debt.answer.payOff.month":       "Next, pay {amount} on {debt} this month. That pays it off.",
 		"web.debt.answer.payOff.today":       "Next, pay {amount} on {debt} today. That pays it off.",
+		"web.debt.answer.payOff.passed":      "Next, pay {amount} on {debt}, due since {day}. That pays it off.",
 		"web.debt.answer.one":                "Next, pay {amount} by {day}.",
 		"web.debt.answer.one.month":          "Next, pay {amount} this month.",
 		"web.debt.answer.one.today":          "Next, pay {amount} today.",
+		"web.debt.answer.one.passed":         "Next, pay {amount}, due since {day}.",
 		"web.debt.answer.end.one":            "{debt} is paid off in {month}.",
 		"web.debt.answer.keep":               "Keep paying {monthly} a month. When a debt is gone, its payment goes to the next one.",
 		"web.debt.answer.keep.one":           "Keep paying {monthly} a month.",
@@ -91,7 +85,8 @@ var pageCopy = i18n.Catalog{
 		"web.debt.more.rescues":  "With {extra} extra a month you are done in {month}. Without it you never are.",
 		"web.debt.more.still":    "Even with {extra} extra a month your debts are never paid off.",
 		"web.debt.more.slider":   "Extra a month, on top of {minimums}",
-		"web.debt.more.other":    "Another amount ({currency})",
+		"web.debt.more.other":    "Another amount a month ({currency})",
+		"web.debt.more.once":     "Only once? See Allocate",
 		"web.debt.more.wrong":    "Enter an amount of zero or more, such as 75 or 51.67.",
 		"web.debt.more.such":     "Such as 75",
 		"web.debt.interest":      "{interest} of the next {monthly} is interest.",
@@ -105,30 +100,32 @@ var pageCopy = i18n.Catalog{
 		"web.debt.kept":          "Plan saved",
 		"web.debt.back":          "Back to your plan",
 
-		"web.debt.list":          "Pay in this order",
-		"web.debt.list.try":      "In this order, with {extra} extra",
-		"web.debt.in":            "In your plan",
-		"web.debt.out":           "Not in the plan",
-		"web.debt.row.pay":       "Pay {amount} by {day}",
-		"web.debt.row.pay.month": "Pay {amount} this month",
-		"web.debt.row.pay.today": "Pay {amount} today",
-		"web.debt.row.done":      "Done in {month}",
-		"web.debt.row.more":      "Gets more from {month}, when {debt} is gone",
-		"web.debt.row.more.two":  "Gets more from {month}, when {debt} and {other} are gone",
-		"web.debt.row.wrong":     "You owe about {amount} more than this",
-		"web.debt.row.rate":      "{rate} a year",
-		"web.debt.row.free":      "No interest",
-		"web.debt.why.mortgage":  "Mortgages start outside the plan",
-		"web.debt.why.chosen":    "You left it out",
-		"web.debt.why.rate":      "Interest rate missing",
-		"web.debt.why.minimum":   "Minimum payment missing",
-		"web.debt.why.both":      "Rate and minimum payment missing",
-		"web.debt.why.exchange":  "No exchange rate for {currency}",
-		"web.debt.why.overdrawn": "Overdrawn",
-		"web.debt.why.leftOut":   "Not in your totals",
-		"web.debt.why.damaged":   "The balance cannot be worked out",
-		"web.debt.put":           "Add to plan",
-		"web.debt.put.done":      "{debt} is in your plan",
+		"web.debt.list":           "Pay in this order",
+		"web.debt.list.try":       "In this order, with {extra} extra",
+		"web.debt.in":             "In your plan",
+		"web.debt.out":            "Not in the plan",
+		"web.debt.row.pay":        "Pay {amount} by {day}",
+		"web.debt.row.pay.month":  "Pay {amount} this month",
+		"web.debt.row.pay.today":  "Pay {amount} today",
+		"web.debt.row.pay.passed": "Pay {amount}, due since {day}",
+		"web.debt.row.done":       "Done in {month}",
+		"web.debt.row.more":       "Gets more from {month}, when {debt} is gone",
+		"web.debt.row.more.two":   "Gets more from {month}, when {debt} and {other} are gone",
+		"web.debt.row.wrong":      "You owe about {amount} more than this",
+		"web.debt.row.nextRate":   "{rate} starting {day}",
+		"web.debt.row.rate":       "{rate} a year",
+		"web.debt.row.free":       "No interest",
+		"web.debt.why.mortgage":   "Mortgages start outside the plan",
+		"web.debt.why.chosen":     "You left it out",
+		"web.debt.why.rate":       "Interest rate missing",
+		"web.debt.why.minimum":    "Minimum payment missing",
+		"web.debt.why.both":       "Rate and minimum payment missing",
+		"web.debt.why.exchange":   "No exchange rate for {currency}",
+		"web.debt.why.overdrawn":  "Overdrawn",
+		"web.debt.why.leftOut":    "Not in your totals",
+		"web.debt.why.damaged":    "The balance cannot be worked out",
+		"web.debt.put":            "Add to plan",
+		"web.debt.put.done":       "{debt} is in your plan",
 
 		"web.debt.take":      "Take out of plan",
 		"web.debt.take.done": "{debt} is out of your plan",

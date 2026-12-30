@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -40,7 +41,7 @@ func TestOutstanding(t *testing.T) {
 	settled := func(id string, due time.Time) (bool, error) {
 		return done[id+"|"+due.Format("2")], nil
 	}
-	got, err := Outstanding(accounts, recurring, settled, day(18), day(28))
+	got, err := Outstanding(accounts, recurring, settled, day(18), day(28), currency.Rates{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +62,7 @@ func TestOutstanding(t *testing.T) {
 	}
 	broken := errors.New("unreadable")
 	for _, from := range []int{18, 1} {
-		if _, err := Outstanding(accounts, recurring, func(string, time.Time) (bool, error) { return false, broken }, day(from), day(28)); !errors.Is(err, broken) {
+		if _, err := Outstanding(accounts, recurring, func(string, time.Time) (bool, error) { return false, broken }, day(from), day(28), currency.Rates{}); !errors.Is(err, broken) {
 			t.Errorf("from the %d: %v", from, err)
 		}
 	}
@@ -85,5 +86,52 @@ func TestWithBehind(t *testing.T) {
 	broken := errors.New("unreadable")
 	if _, err := WithBehind(list, accounts, func([]domain.Account) ([]Bill, error) { return nil, broken }); !errors.Is(err, broken) {
 		t.Error(err)
+	}
+}
+
+func TestOutstandingOverdueDebtKeepsIdentity(t *testing.T) {
+	day := func(d int) time.Time { return time.Date(2026, time.March, d, 0, 0, 0, 0, time.UTC) }
+	accounts := []domain.Account{
+		{ID: "loan", Name: "Auto Loan", Class: domain.ClassLiability, Currency: "USD", DueDayOfMonth: 10, MinPayment: money.New(500_00, "USD")},
+		{ID: "loan2", Name: "Student Loan", Class: domain.ClassLiability, Currency: "USD", DueDayOfMonth: 10, MinPayment: money.New(500_00, "USD")},
+		{ID: "card", Name: "Store Card", Class: domain.ClassLiability, Currency: "USD", DueDayOfMonth: 8, MinPayment: money.New(120_00, "USD")},
+	}
+	recurring := []domain.Recurring{
+		{ID: "bill-loan", Label: "Auto Loan", Amount: money.New(-500_00, "USD"), Cadence: domain.CadenceMonthly, NextDue: day(10), PaysAccountID: "loan"},
+		{ID: "bill-extra", Label: "Extra Student", Amount: money.New(-50_00, "USD"), Cadence: domain.CadenceMonthly, NextDue: day(9), PaysAccountID: "loan2"},
+		{ID: "bill-card", Label: "Monthly bill", Amount: money.New(-120_00, "USD"), Cadence: domain.CadenceMonthly, NextDue: day(8)},
+	}
+	never := func(string, time.Time) (bool, error) { return false, nil }
+	got, err := Outstanding(accounts, recurring, never, day(12), day(31), currency.Rates{Base: "USD"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]Bill{}
+	for _, b := range got {
+		if b.DaysUntil < 0 {
+			byID[b.AccountID] = b
+		}
+	}
+	if b := byID["recurring:bill-loan"]; b.TransferAccountID != "loan" || b.AnchorAccountID != "loan" {
+		t.Errorf("overdue linked stand-in lost debt identity: %+v", b)
+	}
+	if b := byID["recurring:bill-extra"]; b.TransferAccountID != "loan2" || b.AnchorAccountID != "" {
+		t.Errorf("overdue extra bill identity mismatch: %+v", b)
+	}
+	if b := byID["recurring:bill-card"]; b.AnchorAccountID != "card" {
+		t.Errorf("overdue unlinked matching bill lost anchor: %+v", b)
+	}
+	// Marking the debt statement settled settles the overdue stand-in too.
+	markedLoan := func(id string, due time.Time) (bool, error) {
+		return id == "loan" && due.Equal(day(10)), nil
+	}
+	got2, err := Outstanding(accounts, recurring[:1], markedLoan, day(12), day(31), currency.Rates{Base: "USD"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range got2 {
+		if b.AccountID == "recurring:bill-loan" && b.DaysUntil < 0 {
+			t.Errorf("overdue stand-in stayed open after debt anchor was marked settled: %+v", b)
+		}
 	}
 }

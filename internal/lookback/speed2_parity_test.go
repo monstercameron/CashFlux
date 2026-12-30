@@ -26,8 +26,17 @@ func refEntries(b *Book, p Period, side Side) []Entry {
 	var out []Entry
 	for _, entry := range b.days(p.Until(b.today)) {
 		if entry.Kind == kind && (!entry.Own.IsZero() || !entry.Value.IsZero()) {
-			out = append(out, entry)
+			out = append(out, entry.entry())
 		}
+	}
+	return out
+}
+
+// counts is what entries count for, without their transactions.
+func counts(entries []Entry) []counted.Entry {
+	out := make([]counted.Entry, len(entries))
+	for i := range entries {
+		out[i] = entries[i].Entry
 	}
 	return out
 }
@@ -35,16 +44,16 @@ func refEntries(b *Book, p Period, side Side) []Entry {
 func refFlow(b *Book, p Period) (Flow, error) {
 	var out Flow
 	var err error
-	if out.In, err = b.sum(refEntries(b, p, In)); err != nil {
+	if out.In, err = b.sum(counts(refEntries(b, p, In))); err != nil {
 		return Flow{}, err
 	}
-	if out.Out, err = b.sum(refEntries(b, p, Out)); err != nil {
+	if out.Out, err = b.sum(counts(refEntries(b, p, Out))); err != nil {
 		return Flow{}, err
 	}
 	if out.Kept.Amount, err = out.In.Amount.Sub(out.Out.Amount); err != nil {
 		return Flow{}, fmt.Errorf("lookback: kept: %w", err)
 	}
-	out.Kept.Count = out.In.Count + out.Out.Count
+	out.Kept.Count, out.Kept.Entries = out.In.Count+out.Out.Count, out.In.Entries+out.Out.Entries
 	out.Kept.NoRate = union(out.In.NoRate, out.Out.NoRate)
 	return out, nil
 }
@@ -82,8 +91,8 @@ func refRows(b *Book, p Period, side Side, by By) ([]Row, error) {
 }
 
 func refHabits(b *Book, p Period, first time.Time) (Habits, error) {
-	entries := refEntries(b, p, Out)
-	total, err := b.sum(entries)
+	entries := slices.DeleteFunc(refEntries(b, p, Out), func(e Entry) bool { return !e.IsPayment() })
+	total, err := b.sum(counts(entries))
 	if err != nil {
 		return Habits{}, err
 	}
@@ -177,7 +186,7 @@ func TestVisitParityWithReference(t *testing.T) {
 		{"cat", ByCategory(func(id string) string { return id })},
 		{"txn", ByTransaction()},
 		{"tag", ByTag()},
-		{"person", ByPerson(nil)},
+		{"person", ByPerson(nil, nil)},
 	}
 	for _, tc := range periods {
 		t.Run(tc.name, func(t *testing.T) {
@@ -228,4 +237,35 @@ func TestVisitParityWithReference(t *testing.T) {
 		})
 	}
 	_ = maps.Keys[map[string]bool]
+}
+
+// TestRowsDoNotDivideWhatGoesToOneRow counts what a payment costs that belongs to one row, as nearly all
+// do. Reports asks for such rows several times, over every payment of the time shown.
+func TestRowsDoNotDivideWhatGoesToOneRow(t *testing.T) {
+	today := time.Date(2026, 6, 15, 0, 0, 0, 0, time.UTC)
+	const payments = 2000
+	txns := make([]domain.Transaction, payments)
+	var total int64
+	for i := range txns {
+		total += int64(100 + i)
+		txns[i] = domain.Transaction{ID: fmt.Sprint(i), AccountID: "chk", Date: today.AddDate(0, 0, -i%28), Amount: money.New(-int64(100+i), "USD"), CategoryID: "food"}
+	}
+	book, err := New(txns, nil, currency.Rates{Base: "USD"}, today, Asked{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := Period{From: today.AddDate(0, 0, -30), To: today}
+	by := ByCategory(func(id string) string { return id })
+	var rows []Row
+	allocs := testing.AllocsPerRun(3, func() {
+		if rows, err = book.Rows(p, Out, by); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if len(rows) != 1 || rows[0].Amount.Amount != total || rows[0].Count != payments {
+		t.Fatalf("got %+v, want one row of %d", rows, total)
+	}
+	if allocs > payments*3/2 {
+		t.Errorf("%.0f allocations for %d payments, want at most one for each and a few more", allocs, payments)
+	}
 }

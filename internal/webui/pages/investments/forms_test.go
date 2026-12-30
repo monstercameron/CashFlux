@@ -26,14 +26,30 @@ func lacks(s *webuitest.Screen, text string) func() bool {
 func TestAddingAHolding(t *testing.T) {
 	s := at(t, "/investments?open=new&account=broker")
 	s.Fill("How many", "0.00012")
-	press(s, inDrawer, "Save holding")
+	press(s, inDrawer, "Add holding")
 	s.WaitFor("the refusal", func() bool { return len(s.QueryAll(`[role="dialog"] [role="alert"]`)) > 0 })
 	s.Fill("Name", "Tiny Fund")
 	s.Fill("What you paid in all", "7.50")
 	s.Fill("Price of one", "95000.125")
-	press(s, inDrawer, "Save holding")
+	press(s, inDrawer, "Add holding")
 	s.WaitFor("the drawer to close", closed(s))
 	sees(t, s, "Tiny Fund", "0.00012", "at $95,000.125", "as of today", "$11.40")
+}
+
+// A holding belongs to an account. Without one the forms could never be saved, so the way to an account
+// stands in their place.
+func TestAHoldingNeedsAnAccount(t *testing.T) {
+	for _, address := range []string{"/investments?open=new", "/investments?open=import"} {
+		app := webuitest.New(t)
+		s := app.Open(t, "/investments", address, page.Page(investments.New(app.Kernel)), page.Copy)
+		sees(t, s, "Add an account first")
+		if n := len(s.QueryAll(`[role="dialog"] form`)); n > 0 {
+			t.Errorf("%s: %d forms nobody can save", address, n)
+		}
+		if n := len(s.QueryAll(`[role="dialog"] a[href="/accounts?open=new&kind=investment"]`)); n != 1 {
+			t.Errorf("%s: %d ways to an account, want 1", address, n)
+		}
+	}
 }
 
 func TestEditingAHolding(t *testing.T) {
@@ -42,7 +58,7 @@ func TestEditingAHolding(t *testing.T) {
 		t.Errorf("the form opens with %q", got)
 	}
 	s.Fill("How many", "7.5")
-	press(s, inDrawer, "Save holding")
+	press(s, inDrawer, "Save changes")
 	sees(t, s, "Tesla", "Update price")
 	s.WaitFor("the doubt to go", lacks(s, "but the purchases add up to"))
 }
@@ -63,7 +79,7 @@ func TestEditingAPurchase(t *testing.T) {
 	}
 	s.Fill("How many", "9")
 	sees(t, s, "You will hold 20.6 for which you paid")
-	press(s, inDrawer, "Save purchase")
+	press(s, inDrawer, "Save changes")
 	sees(t, s, "9 bought")
 
 	s = at(t, "/investments?open=vti&purchase=gone")
@@ -171,6 +187,24 @@ func TestImporting(t *testing.T) {
 	sees(t, s, "Bond Market Fund", "24.6", "at $296.10")
 }
 
+// Twice the shares at the same cost look like a split. The page asks, and shows what comes of the answer.
+func TestImportingAfterASplit(t *testing.T) {
+	s := at(t, "/investments?open=import")
+	s.Fill("Or paste the table here", "Symbol,Description,Quantity,Last price,Cost basis\nVTI,Vanguard Total Market,39.2,146.75,\"4,420.00\"")
+	press(s, inDrawer, "Check the file")
+	sees(t, s, "19.6 held becomes 39.2 held", "That is what a split of shares looks like: every purchase keeps its day and its cost.")
+	hides(t, s, "$4,420 paid becomes")
+	s.Press("switch", "The shares of Vanguard Total Market were split")
+	s.WaitFor("the answer", func() bool {
+		on, _ := s.Find("switch", "The shares of Vanguard Total Market were split").Attr("aria-checked")
+		return on == "false"
+	})
+	s.Press("switch", "The shares of Vanguard Total Market were split")
+	press(s, inDrawer, "Import 1 holding")
+	s.WaitFor("the drawer to close", closed(s))
+	sees(t, s, "39.2", "at $146.75")
+}
+
 // A column nobody can be sure about is asked for, and nothing is guessed.
 func TestImportingAnUnsureColumn(t *testing.T) {
 	s := at(t, "/investments?open=import")
@@ -198,14 +232,29 @@ func (failing) Form(context.Context, string) (investments.Form, error) {
 // Nobody guesses a currency: until somebody says it, the holding has no value and can only be deleted.
 func TestSayingTheCurrency(t *testing.T) {
 	s := at(t, "/investments?open=older")
-	sees(t, s, "Say which currency this is in, then you see what it is worth.", "Currency not known", "Depot Frankfurt has older entries that do not say whether they are in USD or EUR.")
+	sees(t, s, "Say which currency this is in, then you see what it is worth.", "Currency not known", "Depot Frankfurt has older entries that do not say their currency.")
 	hides(t, s, "Buy", "You paid for one")
 	press(s, inDrawer, "Say the currency")
-	s.Press("radio", "EUR")
+	sees(t, s, "Each answer shows what the amounts are with it.", "US Dollar (USD): cost $60.00, value $72.00")
+	s.Press("radio", "Euro (EUR): cost €60.00, value €72.00")
 	press(s, inDrawer, "Save currency")
 	s.WaitFor("the drawer to close", closed(s))
 	s.WaitFor("the question to go", lacks(s, "Currency not known"))
 	sees(t, s, "at €24.00", "as of Dec 18", "€72.00")
+}
+
+// Any other currency can be chosen as well, and says what it would make of the amounts: six thousand cents are 60 yen.
+func TestSayingAnotherCurrency(t *testing.T) {
+	s := at(t, "/investments?currency=euro")
+	s.Press("radio", "Another currency")
+	s.User.Press(s.Field("Which currency"), "ArrowDown")
+	s.WaitFor("the list", func() bool { return len(s.QueryAll(`[role="option"]`)) > 0 })
+	const yen = "Japanese Yen (JPY): cost ¥60, value ¥72"
+	s.Fill("Which currency", yen)
+	s.User.Tab()
+	s.WaitFor("the yen", func() bool { return s.Field("Which currency").Value() == yen })
+	press(s, inDrawer, "Save currency")
+	s.WaitFor("the question to go", lacks(s, "Currency not known"))
 }
 
 // contested is an area in which somebody else has just changed the purchase that is being edited.
@@ -238,7 +287,7 @@ func TestAPurchaseThatChangedMeanwhile(t *testing.T) {
 	}}}
 	s := open(t, area, "/investments?open=vti&purchase=first")
 	s.Fill("Note", "Mine")
-	press(s, inDrawer, "Save purchase")
+	press(s, inDrawer, "Save changes")
 	sees(t, s, "Somebody else's note")
 	s.Press("button", "Use mine")
 	s.WaitFor("the second save", func() bool {
@@ -261,26 +310,25 @@ func TestMovingAHolding(t *testing.T) {
 	// Choosing another currency is refused in the preview and on save.
 	s.Press("radio", "Depot Frankfurt (EUR)")
 	sees(t, s, "Choose an account in USD. Moving a holding converts nothing.")
-	press(s, inDrawer, "Save holding")
+	press(s, inDrawer, "Save changes")
 	s.WaitFor("the refusal", func() bool {
 		return strings.Contains(s.Text(), "Choose an account in USD. Moving a holding converts nothing.") &&
 			len(s.QueryAll(`[role="dialog"] [role="alert"]`)) > 0
 	})
 
-	// Choosing a same-currency account previews balances, sales, before/after worth and Behind.
+	// Choosing a same-currency account previews balances, before/after worth and Behind, and explains that past sales stay put.
 	s.Press("radio", "Fidelity 401(k)")
 	sees(t, s,
-		"Moving this changes no balances and books nothing. Past dividends stay in Brokerage.",
-		"1 recorded sale moves with it.",
+		"Moving this changes no balances and books nothing. Past sales and dividends stay in Brokerage.",
 		"Brokerage: holdings from $10,544.90 (1 without a value) to $5,379.30 (1 without a value). Balance $11,500.",
 		"Fidelity 401(k): holdings from $16,999.12 to $22,164.72. Balance $17,800.",
 		"Fidelity 401(k) says $17,800, but its holdings would be worth $22,164.72.",
 	)
-	press(s, inDrawer, "Save holding")
+	press(s, inDrawer, "Save changes")
 	sees(t, s, "Vanguard Total Market", "Update price", "Fidelity 401(k)")
 
-	// Verify the sale moved too, account balances did not change, and Undo restores both holding and sale.
-	if sale, err := api.Sale(t.Context(), "sale-vti"); err != nil || sale.AccountID != "k401" {
+	// Verify the sale stayed in Brokerage, account balances did not change, and Undo restores the holding.
+	if sale, err := api.Sale(t.Context(), "sale-vti"); err != nil || sale.AccountID != "broker" {
 		t.Fatalf("sale after move: %+v, %v", sale, err)
 	}
 	if pg, err := api.Page(t.Context(), investments.View{Months: 12}); err != nil {
@@ -325,9 +373,9 @@ func TestEditingFeeEnterChangeAndEmpty(t *testing.T) {
 	app, api := household(t)
 	// Employee stock plan is unsorted with no fee/industry/region, so More starts closed.
 	s := app.Open(t, "/investments", "/investments?edit=plan", page.Page(api), page.Copy)
-	press(s, inDrawer, "More")
+	press(s, inDrawer, "More choices")
 	s.Fill("Yearly fee (%)", "0.015")
-	press(s, inDrawer, "Save holding")
+	press(s, inDrawer, "Save changes")
 	sees(t, s, "Employee stock plan", "0.015%")
 	if h, err := api.Holding(t.Context(), "plan"); err != nil || h.Details.Fee == nil || *h.Details.Fee != 1_500_000 {
 		t.Fatalf("after entering 0.015%%: %+v, %v", h.Details.Fee, err)
@@ -338,7 +386,7 @@ func TestEditingFeeEnterChangeAndEmpty(t *testing.T) {
 		t.Fatalf("fee field opened with %q, want 0.015", got)
 	}
 	s.Fill("Yearly fee (%)", "0")
-	press(s, inDrawer, "Save holding")
+	press(s, inDrawer, "Save changes")
 	sees(t, s, "Employee stock plan", "0%")
 	if h, err := api.Holding(t.Context(), "plan"); err != nil || h.Details.Fee == nil || *h.Details.Fee != 0 {
 		t.Fatalf("after changing to 0%%: %+v, %v", h.Details.Fee, err)
@@ -349,7 +397,7 @@ func TestEditingFeeEnterChangeAndEmpty(t *testing.T) {
 		t.Fatalf("fee field opened with %q, want 0", got)
 	}
 	s.Fill("Yearly fee (%)", "")
-	press(s, inDrawer, "Save holding")
+	press(s, inDrawer, "Save changes")
 	sees(t, s, "Employee stock plan", "Update price")
 	if h, err := api.Holding(t.Context(), "plan"); err != nil || h.Details.Fee != nil {
 		t.Fatalf("after emptying fee: %+v, %v", h.Details.Fee, err)
@@ -407,4 +455,42 @@ func TestPricesDateValidationAttachesToDateField(t *testing.T) {
 	s.Fill("Prices of", "2099-01-01")
 	s.Press("button", "Save the price of Vanguard Total Market")
 	sees(t, s, "Enter today or an earlier date.")
+}
+
+func TestForeignCurrencyHoldingUsesHoldingCurrency(t *testing.T) {
+	app := webuitest.New(t)
+	app.Clock.Set(time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC))
+	f := app.Fixture
+	kerneltest.Seed(t, f, kernel.Accounts,
+		domain.Account{ID: "broker", Name: "Brokerage", OwnerID: domain.GroupOwnerID, Class: domain.ClassAsset, Type: domain.TypeInvestment, Currency: "USD", OpeningBalance: usd(500000), BalanceAsOf: day(2026, 1, 1)},
+	)
+	kerneltest.Seed(t, f, kernel.Holdings,
+		domain.Holding{ID: "euro-nocost", AccountID: "broker", Name: "Euro Priced", Currency: "EUR", Shares: 10, CurrentPriceMinorPerShare: 2500},
+		domain.Holding{ID: "euro-bare", AccountID: "broker", Name: "Euro Bare", Currency: "EUR", Shares: 10},
+	)
+	api := investments.New(app.Kernel)
+
+	// Editing a foreign-currency holding without a recorded cost must enter Paid in the holding's currency.
+	s := app.Open(t, "/investments", "/investments?edit=euro-nocost", page.Page(api), page.Copy)
+	s.Fill("What you paid in all", "200")
+	press(s, inDrawer, "Save changes")
+	sees(t, s, "Euro Priced", "€200.00")
+	if h, err := api.Holding(t.Context(), "euro-nocost"); err != nil || h.Cost == nil || h.Cost.Currency != "EUR" || h.Cost.Amount != 20000 {
+		t.Fatalf("after edit: cost=%+v, err=%v", h.Cost, err)
+	}
+
+	// Buying and selling a foreign-currency holding without cost or price must use the holding's currency.
+	s = app.Open(t, "/investments", "/investments?buy=euro-bare", page.Page(api), page.Copy)
+	s.Fill("How many", "5")
+	s.Fill("What you paid in all", "500")
+	sees(t, s, "You will hold 15.")
+	press(s, inDrawer, "Add purchase")
+	sees(t, s, "5 bought", "€500.00")
+
+	s = app.Open(t, "/investments", "/investments?sell=euro-bare", page.Page(api), page.Copy)
+	s.Fill("How many", "4")
+	s.Fill("What you received", "400")
+	sees(t, s, "You keep 11.")
+	press(s, inDrawer, "Sell")
+	sees(t, s, "Update price", "11")
 }

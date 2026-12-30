@@ -117,6 +117,10 @@ func (s *Sync) NotifyHidden() {
 // after a sign-in change reported by connection.Tab (for example from another tab).
 // When sign-in is confirmed and saved changes wait, it schedules an immediate sync.
 func (s *Sync) NotifyAuthChanged() {
+	s.tellRecovery(s.bgCtx)
+	if err := s.lateSignIn(s.bgCtx); err != nil {
+		s.o.Log.Warn("websync: a late sign-in could not be taken over", "err", err)
+	}
 	s.mu.Lock()
 	unlocking := s.unlocking > 0
 	s.mu.Unlock()
@@ -472,10 +476,10 @@ func (s *Sync) handleListenFailure(
 				return 0, true
 			}
 			if checkErr == nil {
-				if st.Kind != connection.SignedIn {
+				if st.Kind != connection.SignedIn && st.Kind != connection.Unreachable {
 					return 0, true
 				}
-				if *authRefusals == 1 {
+				if st.Kind == connection.SignedIn && *authRefusals == 1 {
 					return 0, false
 				}
 			}

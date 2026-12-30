@@ -55,3 +55,22 @@ func TestAccountVarBasesCollision(t *testing.T) {
 		t.Errorf("collision handling wrong: %+v", bases)
 	}
 }
+
+// A line of the statement can be ticked with a later day on it. The account has it on that day, not today.
+func TestTheClearedBalanceStopsAtToday(t *testing.T) {
+	now := time.Date(2026, 7, 15, 12, 0, 0, 0, time.UTC)
+	usd := func(minor int64) money.Money { return money.New(minor, "USD") }
+	vars := Vars(Data{
+		Accounts: []domain.Account{{ID: "a1", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: usd(100000)}},
+		Transactions: []domain.Transaction{
+			{ID: "t1", AccountID: "a1", Date: now, Amount: usd(20000), Cleared: true},
+			{ID: "t2", AccountID: "a1", Date: now.AddDate(0, 0, 1), Amount: usd(-7000), Cleared: true},
+		},
+		Rates: currency.Rates{Base: "USD"}, Now: now,
+	})
+	for _, name := range []string{"account_checking_balance", "account_checking_cleared"} {
+		if vars[name] != 1200 {
+			t.Errorf("%s = %v, want 1200: the 70 are for tomorrow", name, vars[name])
+		}
+	}
+}

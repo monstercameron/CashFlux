@@ -12,16 +12,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/subscriptions"
 )
 
-func init() {
-	register("SMART-P1", p1DiscoverRecurring)
-	register("SMART-P4", p4Affordability)
-	register("SMART-P5", p5GoalOverlay)
-	register("SMART-P6", p6ConfidenceBand)
-	register("SMART-P8", p8ExtraDebt)
-	register("SMART-P9", p9BreakEven)
-	register("SMART-P10", p10BillShock)
-}
-
 // SMART-P5 — Goal-aware forecast overlay. Shows how much funding the active
 // goals consumes each month and the net that's left after — reconciling the
 // forecast with the goals in one figure.

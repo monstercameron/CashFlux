@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 
@@ -48,5 +49,25 @@ func TestCustomTilesBatchesAllPlacedIDsOnce(t *testing.T) {
 	}
 	if got, _ := seenIDs.Load().(string); got != "kept,share,orders,business,months,note" {
 		t.Fatalf("CustomTiles ids = %q, want %q", got, "kept,share,orders,business,months,note")
+	}
+}
+
+// A tile is called by its name while its figures are still being read, and keeps room for them.
+func TestWaitingTilesHaveTheirNames(t *testing.T) {
+	waiting := rx.New(true)
+	cmds := page.Commands{CustomTiles: func(context.Context, rx.Getter[[]string]) func(context.Context, string) design.Tile {
+		return func(context.Context, string) design.Tile {
+			return design.Tile{Title: kit.Lit("Untitled tile"), Waiting: waiting.Get, Body: func(context.Context) h.Node { return h.P(h.T("figures")) }}
+		}
+	}}
+	s := webuitest.New(t).Open(t, "/p/{slug}", "/p/side-hustle", page.New(page.Example(), cmds), page.Copy)
+	s.WaitFor("the board", func() bool { return len(s.QueryAll("[data-tile]")) == 6 })
+	if strings.Contains(s.Text(), "Untitled tile") {
+		t.Errorf("a waiting tile is called untitled: %s", s.Text())
+	}
+	for _, body := range s.QueryAll("[data-short]") {
+		if room, _ := body.CSSVar("--waiting-room"); room != "2lh" && room != "15lh" {
+			t.Errorf("a waiting tile keeps %q", room)
+		}
 	}
 }

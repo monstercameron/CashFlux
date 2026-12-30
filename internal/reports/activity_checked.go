@@ -40,7 +40,7 @@ func ValidateActivityAmounts(all budgeting.NettedLedger, start, end time.Time, r
 			return err
 		}
 		parts := whole.Amount
-		if splitIncome && txn.IsIncome() && txn.HasSplits() {
+		if splitIncome && txn.IsIncome() && !txn.IsMoneyBack() && txn.HasSplits() {
 			parts = 0
 			for _, line := range txn.Splits {
 				if txn.IsExpense() && line.Amount.Amount >= 0 {
@@ -66,7 +66,7 @@ func ValidateActivityAmounts(all budgeting.NettedLedger, start, end time.Time, r
 				parts = whole.Amount
 			}
 		}
-		if txn.IsIncome() {
+		if txn.IsIncome() && !txn.IsMoneyBack() {
 			incomeParts, err = money.Add(incomeParts, parts)
 		} else {
 			expenseParts, err = money.Add(expenseParts, parts)

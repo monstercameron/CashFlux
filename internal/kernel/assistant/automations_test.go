@@ -29,6 +29,35 @@ func (h *home) helper(t *testing.T, id string) Helper {
 	return all[at]
 }
 
+// TestSwitchingAHelperOnIsOneChange fails when the consent stays after an Undo, or when a helper that cannot be
+// switched on may send something all the same.
+func TestSwitchingAHelperOnIsOneChange(t *testing.T) {
+	h := household(t)
+	week := string(HelperWeek)
+	was := h.helper(t, week)
+	_, err := h.SwitchOn(t.Context(), week, Totals, WithWorkflow)
+	isError(t, err, kernel.ErrInvalid)
+	_, err = h.SwitchOn(t.Context(), week, Totals, Never)
+	isError(t, err, kernel.ErrInvalid)
+	_, err = h.SwitchOn(t.Context(), string(HelperBills), Totals, Monthly) // it needs more than that
+	refused(t, err, ProblemShare)
+	if got := h.helper(t, week); got.Share != was.Share || h.helper(t, string(HelperBills)).Share != Nothing {
+		t.Errorf("what was refused is allowed: %+v", got)
+	}
+	receipt := must(h.SwitchOn(t.Context(), week, Totals, Weekly))(t)
+	if got := h.helper(t, week); got.Share != Totals || got.Often != Weekly {
+		t.Errorf("it is %+v", got)
+	}
+	back := must(h.Undo(t.Context(), receipt))(t)
+	if got := h.helper(t, week); got.Share != was.Share || got.Often != was.Often {
+		t.Errorf("after the Undo it is %+v, and was %+v", got, was)
+	}
+	must(h.Undo(t.Context(), back))(t)
+	if got := h.helper(t, week); got.Share != Totals || got.Often != Weekly {
+		t.Errorf("after the Redo it is %+v", got)
+	}
+}
+
 // A helper sends nothing until somebody said what and how often.
 func TestHelpersNeedConsent(t *testing.T) {
 	h := household(t)

@@ -1,0 +1,2 @@
+go test fuzz v1
+string("Order,,PriCe\n0,,1000000000010")

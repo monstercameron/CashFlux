@@ -3,15 +3,17 @@
 package categories
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
-	"github.com/monstercameron/CashFlux/internal/catname"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/caticon"
+	"github.com/monstercameron/CashFlux/internal/plainname"
 	"github.com/monstercameron/CashFlux/internal/schedulec"
 )
 
@@ -35,13 +37,15 @@ func (s service) Form(ctx context.Context, id, partOfID string) (Form, error) {
 		out.Draft = Draft{
 			ID: id, Stamp: stamp, Name: c.Name, Kind: kindOf(c), PartOfID: b.parent[id],
 			Deductible: deducts(c), TaxLine: string(c.TaxLine), Icon: caticon.Clean(c.Icon),
+			Need: needOf(c),
 		}
 		return out, err
 	})
 	if err != nil {
 		return Form{}, err
 	}
-	out.CanAsk = s.canAsk(ctx)
+	// Nothing is proposed for a category that is not there yet, or whose glyph somebody chose.
+	out.CanAsk = id != "" && out.Draft.Icon == "" && s.canAsk(ctx)
 	return out, nil
 }
 
@@ -60,13 +64,26 @@ func (s service) TryEdit(ctx context.Context, draft Draft) (EditEffects, error) 
 			out.Along = append(out.Along, c.Name)
 		}
 		var err error
-		out.Tax, err = b.shift(before, after)
-		return out, err
+		if out.Tax, err = b.shift(before, after); err != nil {
+			return EditEffects{}, err
+		}
+		afterCats := b.afterEdit(old, draft)
+		sameBudget := func(bud domain.Budget) (domain.Budget, error) { return bud, nil }
+		if out.Double, err = doubleBudgets(b, afterCats, sameBudget); err != nil {
+			return EditEffects{}, err
+		}
+		if out.Earlier, err = earlierBudgets(b, afterCats, nil, nil, sameBudget); err != nil {
+			return EditEffects{}, err
+		}
+		return out, nil
 	})
 }
 
 func (s service) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
 	return s.change(ctx, "add", func(tx *kernel.Tx, b *books) error {
+		if strings.TrimSpace(draft.ID) == "" || !utf8.ValidString(draft.ID) {
+			return refuse("id", ProblemName)
+		}
 		if err := b.check(draft, nil); err != nil {
 			return err
 		}
@@ -83,10 +100,17 @@ func (s service) Edit(ctx context.Context, draft Draft) (kernel.Receipt, error) 
 		if err := b.check(draft, &old); err != nil {
 			return err
 		}
-		for _, c := range append(b.along(old, draft.Kind), filled(old, draft)) {
+		next := filled(old, draft)
+		for _, c := range append(b.along(old, draft.Kind), next) {
 			if err := kernel.Put(tx, kernel.Categories, c); err != nil {
 				return err
 			}
+		}
+		if old.Name != next.Name && uniqueCategoryName(b.all, old.Name) {
+			if err := renameWorkflowCategoryConditions(tx, old.Name, next.Name); err != nil {
+				return err
+			}
+			return pinTileCategoryFilters(tx, old.Name, old.ID)
 		}
 		return nil
 	})
@@ -95,19 +119,31 @@ func (s service) Edit(ctx context.Context, draft Draft) (kernel.Receipt, error) 
 // deducts reports whether what is spent in a category is deductible.
 func deducts(c domain.Category) bool { return c.Deductible && kindOf(c) == Spending }
 
+// needOf returns the category's explicit need/want mark, or NeedAuto for income or unknown values.
+func needOf(c domain.Category) Need {
+	if kindOf(c) != Spending {
+		return NeedAuto
+	}
+	if c.Need == domain.NeedNeed || c.Need == domain.NeedWant {
+		return Need(c.Need)
+	}
+	return NeedAuto
+}
+
 // filled returns a category with what the form says. What the form does not show stays.
 func filled(c domain.Category, draft Draft) domain.Category {
-	c.Name, c.ParentID = strings.TrimSpace(draft.Name), draft.PartOfID
+	c.Name, c.ParentID = plainname.Clean(strings.TrimSpace(draft.Name)), draft.PartOfID
 	c.Deductible, c.TaxLine, c.Icon = draft.Deductible, domain.TaxLine(draft.TaxLine), draft.Icon
+	c.Need = domain.CategoryNeed(draft.Need)
 	return turned(c, draft.Kind)
 }
 
-// turned gives a category a kind. Income has no marks for taxes, and only deductible spending has a
-// line on the form.
+// turned gives a category a kind. Income has no marks for taxes or 50/30/20 needs, and only
+// deductible spending has a line on the form.
 func turned(c domain.Category, kind Kind) domain.Category {
 	c.Kind = domain.KindExpense
 	if kind == Income {
-		c.Kind, c.Deductible = domain.KindIncome, false
+		c.Kind, c.Deductible, c.Need = domain.KindIncome, false, domain.NeedUnset
 	}
 	if !c.Deductible {
 		c.TaxLine = ""
@@ -135,7 +171,8 @@ const (
 // check returns what keeps a draft from being saved. old is nil for a new category.
 func (b *books) check(draft Draft, old *domain.Category) error {
 	var problems kernel.Problems
-	name := strings.TrimSpace(draft.Name)
+	validUTF8 := utf8.ValidString(draft.Name)
+	name := plainname.Clean(strings.TrimSpace(draft.Name))
 	above, there := b.byID[draft.PartOfID]
 	switch {
 	case draft.Kind != Spending && draft.Kind != Income:
@@ -143,20 +180,37 @@ func (b *books) check(draft Draft, old *domain.Category) error {
 	case there && kindOf(above) != draft.Kind:
 		problems.Add("kind", ProblemKind)
 	case old != nil && kindOf(*old) != draft.Kind:
-		budget, err := b.countedBy(b.within(old.ID))
+		ids := b.within(old.ID)
+		budget, err := b.countedBy(ids)
 		if err != nil {
 			return err
 		}
-		if budget != "" {
+		spends, source, err := b.reliesOn(ids)
+		switch {
+		case err != nil:
+			return err
+		case budget != "":
 			problems.Add("kind", ProblemKindBudget, budget)
+		case draft.Kind == Income && b.hasExpenses(ids):
+			problems.Add("kind", ProblemKindExpenses)
+		case draft.Kind == Income && spends != "":
+			problems.Add("kind", ProblemKindUsed, spends)
+		case draft.Kind == Spending && source:
+			problems.Add("kind", ProblemKindIncome)
 		}
 	}
-	if draft.PartOfID != "" && (!there || draft.PartOfID == draft.ID || old != nil && slices.Contains(b.within(old.ID), draft.PartOfID)) {
+	partOf := func(id string) string {
+		if id == draft.ID {
+			return draft.PartOfID
+		}
+		return b.byID[id].ParentID
+	}
+	if draft.PartOfID != "" && (!there || kernel.Ring(draft.ID, partOf) != nil) {
 		problems.Add("partOf", ProblemPart)
 	}
 	moved := old == nil || old.Name != name || b.parent[old.ID] != draft.PartOfID
 	switch {
-	case name == "":
+	case !validUTF8 || name == "":
 		problems.Add("name", ProblemName)
 	case utf8.RuneCountInString(name) > maxNameLen:
 		problems.Add("name", problemNameTooLong, maxNameLen)
@@ -170,19 +224,22 @@ func (b *books) check(draft Draft, old *domain.Category) error {
 	if draft.Icon != "" && !caticon.Valid(draft.Icon) {
 		problems.Add("icon", ProblemIcon)
 	}
+	if !domain.CategoryNeed(draft.Need).Valid() {
+		problems.Add("need", ProblemKind)
+	}
 	return problems.Err()
 }
 
 // taken reports whether another category in the same place has a name. except are not counted.
 func (b *books) taken(name, place string, except ...string) bool {
 	return slices.ContainsFunc(b.in[place], func(id string) bool {
-		return !slices.Contains(except, id) && catname.EqualNames(b.byID[id].Name, name)
+		return !slices.Contains(except, id) && sameName(b.byID[id], domain.Category{Name: name})
 	})
 }
 
 // countedBy returns the name of the first budget that counts one of the categories, or nothing.
 func (b *books) countedBy(ids []string) (string, error) {
-	budgets, err := kernel.List(b.r, kernel.Budgets)
+	budgets, err := kernelread.LiveBudgets(b.r)
 	if err != nil {
 		return "", err
 	}
@@ -193,4 +250,45 @@ func (b *books) countedBy(ids []string) (string, error) {
 		}
 	}
 	return "", nil
+}
+
+// reliesOn returns the name of the first bill or goal that spends from one of the categories, and whether
+// the budgets or the tax estimate take one of them for income.
+func (b *books) reliesOn(ids []string) (spends string, source bool, err error) {
+	bills, err := kernelread.Recurring(b.r)
+	if err != nil {
+		return "", false, err
+	}
+	for _, bill := range bills {
+		if spends == "" && slices.Contains(ids, bill.CategoryID) && billSpends(bill) {
+			spends = bill.Label
+		}
+	}
+	uses, err := b.uses()
+	if err != nil {
+		return "", false, err
+	}
+	for _, id := range ids {
+		for _, use := range uses[id] {
+			switch use.Kind {
+			case UsedByGoal:
+				spends = cmp.Or(spends, use.Name)
+			case UsedByIncome, UsedByTaxes:
+				source = true
+			}
+		}
+	}
+	return spends, source, nil
+}
+
+// hasExpenses reports whether any outgoing non-transfer transaction uses one of ids directly or
+// in a split line, which prevents turning those categories into income categories.
+func (b *books) hasExpenses(ids []string) bool {
+	in := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		in[id] = true
+	}
+	return slices.ContainsFunc(b.transactions, func(t domain.Transaction) bool {
+		return spends(t, func(id string) bool { return in[id] })
+	})
 }

@@ -138,7 +138,12 @@ func (s *SQLiteStore) installTableCapture(table recordTable) error {
 // ChangeCursor returns this store's committed high-water sequence. Unlike Rev,
 // it is local to this store and includes every SQL mutation and batch receipt.
 func (s *SQLiteStore) ChangeCursor() (uint64, error) {
-	return changeCursor(s.db)
+	var at uint64
+	err := s.reading(context.Background(), func(_ *sql.Conn, cursor uint64) error {
+		at = cursor
+		return nil
+	})
+	return at, err
 }
 
 // ChangesSince returns every change after the given place, oldest first, and the place up to which it
@@ -435,7 +440,7 @@ func (s *SQLiteStore) commitChanges(ctx context.Context, changes []RecordChange,
 	}
 	defer func() { _ = tx.Rollback() }()
 	if options.atCursor {
-		current, err := changeCursor(tx)
+		current, err := changeCursor(ctx, tx)
 		if err != nil {
 			return 0, err
 		}
@@ -569,7 +574,7 @@ func (s *SQLiteStore) commitChanges(ctx context.Context, changes []RecordChange,
 	if err := keepTwo(tx, first); err != nil {
 		return 0, err
 	}
-	cursor, err := changeCursor(tx)
+	cursor, err := changeCursor(ctx, tx)
 	if err != nil {
 		return 0, err
 	}

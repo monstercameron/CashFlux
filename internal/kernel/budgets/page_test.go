@@ -74,6 +74,7 @@ func lived(t *testing.T) (*kerneltest.Fixture, budgets.API) {
 			spend("eat"+n, "dining", date(month, 12), 14000), spend("fuel"+n, "car", date(month, 14), 5000), spend("odd"+n, "", date(month, 17), 1234))
 	}
 	kerneltest.Seed(t, f, kernel.Transactions, transactions...)
+	billsPaid(t, f)
 	return f, budgets.New(f.Kernel)
 }
 
@@ -395,8 +396,8 @@ func TestPageCountsSinkingFundsAndSetAsides(t *testing.T) {
 	}
 	want := []budgets.Bill{
 		{RecurringID: "water", Name: "Water", Amount: usd(4500), Due: date(time.March, 25)},
-		{RecurringID: "insurance", Name: "insurance", Amount: usd(1000), Due: date(time.October, 1), SetAside: true},
-		{RecurringID: "dues", Name: "dues", Amount: money.New(1000, "GBP"), Due: date(time.October, 1), SetAside: true},
+		{RecurringID: "insurance", Name: "insurance", Amount: usd(1000), Due: date(time.October, 1), SetAside: true, Whole: usd(12000)},
+		{RecurringID: "dues", Name: "dues", Amount: money.New(1000, "GBP"), Due: date(time.October, 1), SetAside: true, Whole: money.New(12000, "GBP")},
 	}
 	bills := line(t, p, "home").Bills
 	slices.SortFunc(bills, func(a, b budgets.Bill) int { return -strings.Compare(a.RecurringID, b.RecurringID) })
@@ -422,8 +423,8 @@ func TestPageCannotBeReadFromBrokenRecords(t *testing.T) {
 	}
 	f, api := lived(t)
 	savePrefs(t, f, "{")
-	if _, err := api.Page(t.Context(), budgets.View{}); err == nil {
-		t.Error("broken preferences were ignored")
+	if _, err := api.Page(t.Context(), budgets.View{}); err != nil {
+		t.Errorf("broken preferences close the page: %v", err)
 	}
 }
 
@@ -483,8 +484,9 @@ func TestYear(t *testing.T) {
 			t.Errorf("month %d: the budgets plan %d, the total is %v", m+1, rows, month.Planned)
 		}
 	}
-	if planned != year.Planned.Amount || spent != year.Spent.Amount {
-		t.Errorf("months add up to %d and %d, the year to %v and %v", planned, spent, year.Planned, year.Spent)
+	// Forty euros a week are $346.67 a month. Twelve of those are $0.04 more than the $4,160.00 of the year.
+	if planned+year.Rest.Amount != year.Planned.Amount || year.Rest != usd(-4) || spent != year.Spent.Amount {
+		t.Errorf("months add up to %d and %d and the rest is %v, the year to %v and %v", planned, spent, year.Rest, year.Planned, year.Spent)
 	}
 	if got := year.Months[3].Expected; got != usd(124500) {
 		t.Errorf("April expects %v, want rent and water", got)

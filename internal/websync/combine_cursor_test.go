@@ -56,7 +56,7 @@ func TestCombineRealDeviceCopiesHoldBothSidesAndRestore(t *testing.T) {
 	wsID := r1.srv.onlyWorkspaceID(t)
 
 	// Device 2 uses a REAL *device.Device as Options.Copies.
-	app2, err := appstate.New(io.Discard, false)
+	app2, err := newTestApp(io.Discard, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +168,7 @@ func TestCombineRefusesWhenCopiesStoreIsNil(t *testing.T) {
 	r1.startSync(t, "")
 	wsID := r1.srv.onlyWorkspaceID(t)
 
-	app2, err := appstate.New(io.Discard, false)
+	app2, err := newTestApp(io.Discard, false)
 	if err != nil {
 		t.Fatal(err)
 	}

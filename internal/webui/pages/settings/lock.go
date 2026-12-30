@@ -30,6 +30,8 @@ const (
 
 func (p *page) vault(ctx context.Context) h.Node {
 	data := design.Read(ctx, p.area.LockStatus)
+	place := &h.ElRef{}
+	p.leadToLock(ctx, data, place)
 	top := section{
 		opening: func(t *rx.Track) *design.Opening {
 			now, ok := data.Get(t)
@@ -41,7 +43,7 @@ func (p *page) vault(ctx context.Context) h.Node {
 			case now.Paused:
 				return &design.Opening{Answer: []design.Sentence{design.Say("web.settings.lock.paused")}}
 			}
-			return &design.Opening{Answer: []design.Sentence{design.Say("web.settings.lock.none"), design.Say("web.settings.lock.text")}}
+			return &design.Opening{Answer: []design.Sentence{design.Say("web.settings.lock.none")}}
 		},
 		main: &widgets.Action{
 			ID: "set-lock",
@@ -55,16 +57,18 @@ func (p *page) vault(ctx context.Context) h.Node {
 		},
 		mainWhen: func(t *rx.Track) bool { now, ok := data.Get(t); return ok && !now.On },
 	}
+	open := func(t *rx.Track) string {
+		if id := p.rc.Query(t, accountKey); id != "" {
+			return accountPrefix + id
+		}
+		return p.rc.Query(t, design.OpenKey)
+	}
 	return h.Fragment(
+		h.Span(h.Attr("hidden", ""), h.Ref(place)),
 		top.draw(ctx, design.Load(ctx, design.LoadOpts[settings.LockStatus]{Data: data, Lines: 5, View: p.lockParts})),
 		design.Drawer(ctx, design.DrawerOpts{
-			Key: func(t *rx.Track) string {
-				if id := p.rc.Query(t, accountKey); id != "" {
-					return accountPrefix + id
-				}
-				return p.rc.Query(t, design.OpenKey)
-			},
-			Ready: data.Ready, Close: func() { p.rc.Navigate(at(vault, "")) },
+			Key:   open,
+			Ready: data.Ready, Close: func() { design.CloseDrawer(p.rc, design.OpenKey, accountKey) },
 			Title: func(id string) kit.Text {
 				if strings.HasPrefix(id, accountPrefix) {
 					return kit.Msg("web.settings.signIn")
@@ -72,16 +76,56 @@ func (p *page) vault(ctx context.Context) h.Node {
 				if strings.HasPrefix(id, afterPrefix) {
 					return kit.Msg("web.settings.lock.after.title")
 				}
-				if id == lockDrawer && data.Peek().Paused {
-					return kit.Msg("web.settings.lock.paused.set")
-				}
-				return kit.Msg("web.settings.lock." + id + ".title")
+				return kit.Fn(func(t *rx.Track) string {
+					switch id {
+					case lockDrawer:
+						if now, _ := data.Get(t); now.Paused {
+							return i18n.T(ctx, "web.settings.lock.paused.set")
+						}
+						return i18n.T(ctx, "web.settings.lock."+id+".title")
+					case passcodeDrawer, unlockDrawer:
+						return i18n.T(ctx, "web.settings.lock."+id+".title")
+					}
+					return title(vault).Getter(ctx)(t)
+				})
 			},
 			Body: func(ctx context.Context, id string, close func()) h.Node {
-				return p.lockDrawers(ctx, data.Peek(), id, close)
+				now := data.Follow(ctx, func(settings.LockStatus) bool { return open(rx.Untracked()) == id })
+				return design.Anew(ctx, now, nil, func(ctx context.Context, now settings.LockStatus) h.Node { return p.lockDrawers(ctx, now, id, close) })
 			},
 		}),
 	)
+}
+
+// leadToLock moves the focus to the title of the section once the lock was set or turned off. The drawer
+// gives it back to the button that opened it, and that one leaves when the page has read again.
+func (p *page) leadToLock(ctx context.Context, data *design.Data[settings.LockStatus], place *h.ElRef) {
+	type state struct{ on, paused bool }
+	var before *state
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		status, ok := data.Get(t)
+		open := p.rc.Query(t, design.OpenKey) != ""
+		now := state{status.On, status.Paused}
+		switch {
+		case !ok || before != nil && (open || *before == now):
+			return
+		case before == nil:
+			before = &now
+			return
+		}
+		before = &now
+		rx.After(ctx, 0, func() { // the drawer leaves first
+			if place.Closest("body").Find(":focus").IsConnected() {
+				return
+			}
+			for _, title := range []string{"[data-topic-title]", "h1"} { // a phone has only the latter
+				if el := place.Closest("[data-page]").Find(title); el.IsConnected() {
+					el.Focus()
+					return
+				}
+			}
+		})
+	})
 }
 
 func (p *page) lockDrawers(ctx context.Context, now settings.LockStatus, id string, close func()) h.Node {
@@ -142,7 +186,7 @@ func (p *page) passcodeForm(ctx context.Context, now settings.LockStatus, close 
 	if !now.Paused || (!now.ClosedSignIns && !now.ClosedAIKey) {
 		return p.passcodeEntry(ctx, now, close, stays)
 	}
-	forgot := rx.New(false)
+	forgot := design.Remembered(ctx, "forgot", func() *rx.Signal[bool] { return rx.New(false) })
 	return h.Key(forgot.Get, func(ctx context.Context, gaveUp bool) h.Node {
 		if gaveUp {
 			return p.forgotPasscode(ctx, now, func() { forgot.Set(false) }, close)
@@ -160,7 +204,16 @@ func (p *page) passcodeForm(ctx context.Context, now settings.LockStatus, close 
 }
 
 func (p *page) passcodeEntry(ctx context.Context, now settings.LockStatus, close func(), stays bool) h.Node {
-	text := []kit.Text{kit.Msg("web.settings.lock.text")}
+	text, help := []kit.Text{kit.Msg("web.settings.lock.text")}, "web.settings.lock.new.help"
+	if stays || now.Syncing {
+		help += ".sync"
+	}
+	switch {
+	case stays:
+		text = append(text, kit.Msg("web.settings.lock.for.sync"))
+	case now.Syncing:
+		text = append(text, kit.Msg("web.settings.lock.for.syncing"))
+	}
 	if now.Paused && now.NeedsOld {
 		text = append(text, kit.Msg(pausedOldKey(now)))
 	}
@@ -168,12 +221,12 @@ func (p *page) passcodeEntry(ctx context.Context, now settings.LockStatus, close
 		text: text,
 		save: kit.Msg("web.settings.lock.save"), done: kit.Msg("web.settings.lock.saved"), close: close, stays: stays,
 		do: func(ctx context.Context, d passcodeDraft) error {
-			return p.area.SetPasscode(ctx, settings.PasscodeDraft{Old: d.Old, New: d.New})
+			return p.area.SetPasscode(ctx, settings.PasscodeDraft{Old: d.Old, New: d.New, ForSync: stays})
 		},
 		fields: func(model *validate.TypedForm[passcodeDraft]) []widgets.FormField[passcodeDraft] {
 			again := widgets.Field{Name: "again", Kind: widgets.FieldPassword, Label: kit.Msg("web.settings.again"), Autocomplete: "new-password", Validate: sameAs("new")}
 			out := []widgets.FormField[passcodeDraft]{
-				secretInput(model, "new", "web.settings.lock.new", "web.settings.lock.new.help", "new-password", func(d passcodeDraft) string { return d.New }, func(d *passcodeDraft, v string) { d.New = v }),
+				secretInput(model, "new", "web.settings.lock.new", help, "new-password", func(d passcodeDraft) string { return d.New }, func(d *passcodeDraft, v string) { d.New = v }),
 				design.TextInput(model, again, func(d passcodeDraft) string { return d.Again }, func(d *passcodeDraft, v string) { d.Again = v }),
 			}
 			if now.NeedsOld {
@@ -188,7 +241,8 @@ func (p *page) passcodeEntry(ctx context.Context, now settings.LockStatus, close
 // forgotPasscode lets a person turn a paused lock back on when they forgot the old passcode, after
 // naming what is deleted and asking a second time.
 func (p *page) forgotPasscode(ctx context.Context, now settings.LockStatus, back, close func()) h.Node {
-	confirm, pending := rx.New(false), rx.New("")
+	confirm := design.Remembered(ctx, "confirm", func() *rx.Signal[bool] { return rx.New(false) })
+	pending := design.Remembered(ctx, "pending", func() *rx.Signal[string] { return rx.New("") })
 	warning := kit.Msg(forgotTextKey(now))
 	return h.Fragment(
 		widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: []func(context.Context) h.Node{
@@ -198,9 +252,9 @@ func (p *page) forgotPasscode(ctx context.Context, now settings.LockStatus, back
 					SaveLabel: kit.Msg("web.settings.lock.forgot.continue"),
 					GiveUp:    back, GiveUpLabel: kit.Msg("web.settings.lock.forgot.back"),
 					Save: func(_ context.Context, d passcodeDraft) (kernel.Receipt, error) {
-						if len(d.New) < 4 {
+						if problem, args := settings.PasscodeProblem(d.New, now.Syncing); problem != "" {
 							var problems kernel.Problems
-							problems.Add("new", settings.ProblemWeak)
+							problems.Add("new", problem, args...)
 							return kernel.Receipt{}, problems.Err()
 						}
 						pending.Set(d.New)
@@ -284,10 +338,11 @@ func codeField(model *validate.TypedForm[codeDraft]) []widgets.FormField[codeDra
 // removeLock names everything that goes with the lock.
 func (p *page) removeLock(ctx context.Context, now settings.LockStatus, close func()) h.Node {
 	text := []kit.Text{kit.Msg("web.settings.lock.off.text")}
+	total := len(now.SignIns) + now.OtherSignIns
 	switch {
-	case len(now.SignIns) > 0:
-		text = append(text, kit.Lit(message(ctx, "lock.goes", len(now.SignIns))))
-	case now.ClosedSignIns:
+	case total > 0:
+		text = append(text, kit.Lit(message(ctx, "lock.goes", total)))
+	case now.ClosedSignIns || now.SignInsUnread:
 		text = append(text, kit.Msg("web.settings.lock.paused.goes"))
 	}
 	if now.Syncing {
@@ -316,7 +371,7 @@ func (p *page) signIn(ctx context.Context, now settings.LockStatus, account stri
 func (p *page) signInForm(ctx context.Context, saved settings.SavedSignIn, close func()) h.Node {
 	forms := []func(context.Context) h.Node{func(ctx context.Context) h.Node {
 		return ask(ctx, p, question[settings.SignInOfDraft]{
-			text:    []kit.Text{kit.Msg("web.settings.signIn.for", i18n.Str("account", saved.Account)), kit.Msg("web.settings.signIn.note")},
+			text:    []kit.Text{kit.Msg("web.settings.signIn.for", design.Named("account", saved.Account)), kit.Msg("web.settings.signIn.note")},
 			initial: settings.SignInOfDraft{AccountID: saved.AccountID, User: saved.User, Address: saved.Address, Note: saved.Note},
 			save:    kit.Msg("web.settings.signIn.save"), done: kit.Msg("web.settings.signIn.saved"), do: p.area.SaveSignIn, close: close,
 			fields: func(model *validate.TypedForm[settings.SignInOfDraft]) []widgets.FormField[settings.SignInOfDraft] {
@@ -332,7 +387,10 @@ func (p *page) signInForm(ctx context.Context, saved settings.SavedSignIn, close
 					return p.area.CopyPassword(ctx, saved.AccountID, d.Passcode)
 				},
 			})
-		}, func(ctx context.Context) h.Node {
+		})
+	}
+	if saved.HasPassword || saved.User != "" || saved.Address != "" || saved.Note != "" {
+		forms = append(forms, func(ctx context.Context) h.Node {
 			return design.Button(ctx, kit.ButtonOpts{Label: kit.Msg("web.settings.signIn.remove"), Variant: kit.Ghost, OnClick: func() {
 				p.act(kit.Msg("web.settings.signIn.removed"), func(ctx context.Context) error { return p.area.RemoveSignIn(ctx, saved.AccountID) }, close)
 			}})

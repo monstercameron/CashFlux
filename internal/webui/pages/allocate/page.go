@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
@@ -189,15 +190,10 @@ func (s sheet) source(id string) *allocation.Source {
 }
 
 // parse reads an amount above zero. Commas may stand between thousands and nowhere else, so that
-// "1,50" is not taken for 150.
+// "1,50" is not taken for 150, nor "0,125" for 125.
 func parse(text, code string) (money.Money, bool) {
-	text = strings.TrimSpace(text)
-	plain := strings.ReplaceAll(text, ",", "")
-	if plain != text && money.Group(plain) != text {
-		return money.Money{}, false
-	}
-	minor, err := money.ParseMinor(plain, currency.Decimals(code))
-	return money.New(minor, code), err == nil && minor > 0
+	amount, ok := design.PlainAmount(text, code)
+	return amount, ok && amount.IsPositive()
 }
 
 // written is an amount as the address holds it.
@@ -272,9 +268,15 @@ func (p *page) view(ctx context.Context, now rx.Getter[sheet], dock design.DockO
 	part := func(draw drawing) func(context.Context) h.Node {
 		return func(ctx context.Context) h.Node { return draw(ctx, now) }
 	}
-	return design.Beside(ctx,
-		stack(part(p.question), part(p.picture), func(ctx context.Context) h.Node { return p.share(ctx, now, dock) }, part(p.debtQuestion), part(p.places), part(whenAllOut(true, p.leftOut))),
-		stack(part(p.waiting), part(whenAllOut(false, p.leftOut)), part(p.rules)))
+	// The question, the picture and the button come first. The browser gets a turn before each of the
+	// others, so that a tap does not wait until all of them are drawn.
+	stage := design.NewStage(ctx, design.StageOptions{Initial: 1})
+	later := func(at int, draw drawing) func(context.Context) h.Node {
+		return func(ctx context.Context) h.Node { return stage.Wrap(ctx, at, 0, part(draw)) }
+	}
+	return h.Fragment(stage.Listeners(), design.Beside(ctx,
+		stack(part(p.question), part(p.picture), func(ctx context.Context) h.Node { return p.share(ctx, now, dock) }, part(p.debtQuestion), later(1, p.places), later(1, whenAllOut(true, p.leftOut))),
+		stack(later(2, p.waiting), later(2, whenAllOut(false, p.leftOut)), later(3, p.rules))))
 }
 
 // drawer shows what the address opens: the rules or a place. A member who may only look sees the page
@@ -313,14 +315,17 @@ func (p *page) drawerTitle(ctx context.Context, word string) kit.Text {
 	case openPoints:
 		return kit.Msg("web.allocate.points")
 	}
-	if place := p.data.Peek().find(word); place != nil {
-		return kit.Lit(place.Name)
-	}
-	return kit.Msg("web.allocate.list")
+	name := i18n.T(ctx, "web.allocate.list")
+	return kit.Fn(func(t *rx.Track) string {
+		if now, _ := p.data.Get(t); now.find(word) != nil {
+			name = now.find(word).Name // it keeps its name while the drawer slides out
+		}
+		return name
+	})
 }
 
 func (p *page) open(word string) { p.rc.SetQuery(design.OpenKey, word, router.WithScroll(false)) }
-func (p *page) close()           { p.rc.SetQuery(design.OpenKey, "", router.WithScroll(false)) }
+func (p *page) close()           { design.CloseDrawer(p.rc) }
 
 // run carries out a command that says what it did.
 func (p *page) run(done kit.Text, then func(), do func(context.Context) (kernel.Receipt, error)) {

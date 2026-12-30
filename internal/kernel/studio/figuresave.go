@@ -108,13 +108,12 @@ func (s service) RemoveFigure(ctx context.Context, name string) (kernel.Receipt,
 		if _, err := m.ownFigure(name); err != nil {
 			return err
 		}
-		uses, err := m.uses()
+		used, err := m.usedBeside(name)
 		if err != nil {
 			return err
 		}
-		others := slices.DeleteFunc(slices.Clone(uses[name]), func(use Use) bool { return use.Kind == InFigure && use.ID == name })
-		if len(others) > 0 {
-			return refuse("", ProblemUsed, len(others))
+		if len(used) > 0 {
+			return refuse("", ProblemUsed, len(used))
 		}
 		if err := made.SettleFigures(tx, m.builtIn); err != nil {
 			return err
@@ -122,6 +121,13 @@ func (s service) RemoveFigure(ctx context.Context, name string) (kernel.Receipt,
 		_, err = kernel.Delete(tx, kernel.Molecules, name)
 		return err
 	})
+}
+
+// usedBeside returns the places other than itself where a figure stands.
+func (m *moment) usedBeside(name string) ([]Use, error) {
+	uses, err := m.uses()
+	others := slices.DeleteFunc(slices.Clone(uses[name]), func(use Use) bool { return use.Kind == InFigure && use.ID == name })
+	return others, err
 }
 
 // ownFigure returns a figure of the household's own, or why a command cannot change the one with a name.

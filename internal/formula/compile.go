@@ -9,7 +9,6 @@ import "fmt"
 // Eval per render — skipping tokenize+parse each time. A Program is immutable
 // and safe for concurrent use.
 type Program struct {
-	src string
 	ast Node
 }
 
@@ -19,11 +18,8 @@ func Compile(input string) (*Program, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Program{src: input, ast: ast}, nil
+	return &Program{ast: ast}, nil
 }
-
-// Source returns the expression text the Program was compiled from.
-func (p *Program) Source() string { return p.src }
 
 // Eval evaluates the compiled formula against env, with the same result
 // contract as the package-level Eval (scalar Value, finite numbers only).

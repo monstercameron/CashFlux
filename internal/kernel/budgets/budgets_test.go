@@ -178,6 +178,9 @@ func TestDraftProblems(t *testing.T) {
 			if !reflect.DeepEqual(codes(err), test.want) || (err == nil) != (test.want == nil) {
 				t.Errorf("got %v, want %v", err, test.want)
 			}
+			if said := kerneltest.Sentences(t, err); name == "no currency" && !reflect.DeepEqual(said, []string{"Enter the amount in USD."}) {
+				t.Errorf("says %q", said)
+			}
 			if err != nil && !reflect.DeepEqual(before, f.Store.Dump()) {
 				t.Error("a rejected budget was saved")
 			}
@@ -261,7 +264,7 @@ func TestEditPeriodKeepsMovedMoney(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := stored(t, f, "dining-budget")
-	if b.PeriodBoosts["2026-01-01"] != 6000 || b.Period != domain.PeriodQuarterly || b.LimitHistory["2026-01-01"] != 60000 {
+	if b.PeriodBoosts["2026-03-01"] != 6000 || b.Period != domain.PeriodQuarterly || b.LimitHistory["2026-03-01"] != 60000 {
 		t.Errorf("got %+v", b)
 	}
 	for name, change := range map[string]func(*budgets.Form){
@@ -364,8 +367,9 @@ func TestFormsUseTheHouseholdsCalendarAndCurrency(t *testing.T) {
 		t.Fatalf("got %d forms, %v", len(forms), err)
 	}
 	f.Store.Write(t, "settingskv", "cashflux:prefs", "{")
-	if _, err := api.Forms(t.Context(), time.Time{}); err == nil {
-		t.Error("unreadable preferences were ignored")
+	// The forms open with the usual calendar. The app names the preferences, and saving stops.
+	if forms, err := api.Forms(t.Context(), time.Time{}); err != nil || len(forms) != 4 {
+		t.Errorf("unreadable preferences close the forms: %d, %v", len(forms), err)
 	}
 }
 

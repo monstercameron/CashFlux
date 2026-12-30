@@ -239,7 +239,7 @@ func TestWhatWasUndoneIsNotForgotten(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := api.Unmatch(t.Context(), "bank"); err != nil {
+	if _, err := api.Unmatch(t.Context(), Match{TransactionID: "bank"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.Undo(t.Context(), marked); err != nil {

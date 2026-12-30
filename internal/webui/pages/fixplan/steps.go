@@ -34,9 +34,9 @@ func (p *plan) path(ctx context.Context, page rx.Getter[fixplan.Page]) h.Node {
 		Title: kit.Fn(func(t *rx.Track) string {
 			now := page(t)
 			if now.Done == 0 {
-				return i18n.T(ctx, "web.fixplan.path.all", i18n.Int("steps", len(now.Steps)))
+				return i18n.T(ctx, "web.fixplan.path.all", design.Count("steps", len(now.Steps)))
 			}
-			return i18n.Plural(ctx, "web.fixplan.path.done", float64(now.Done), i18n.Int("count", now.Done), i18n.Int("steps", len(now.Steps)))
+			return design.Plural(ctx, "web.fixplan.path.done", now.Done, design.Count("steps", len(now.Steps)))
 		}),
 		Picture: design.PathPicture(func(t *rx.Track) []design.PathStop { return stops(ctx, page(t)) }, func(t *rx.Track) string { return here(page(t)) }),
 		Choose:  func(id string) { p.rc.SetQuery(design.OpenKey, id, router.WithScroll(false)) }, ChooseLabel: kit.Msg("web.fixplan.path.open"),
@@ -75,7 +75,7 @@ func note(ctx context.Context, p fixplan.Page, i int) string {
 	step, without := p.Steps[i], unrated(p.Steps[i])
 	parts := []string{turn(ctx, p, i), detail(ctx, step, p, len(step.Debts)-without)}
 	if without > 0 {
-		parts = append(parts, i18n.Plural(ctx, "web.fixplan.debts.without", float64(without), i18n.Int("count", without)))
+		parts = append(parts, design.Plural(ctx, "web.fixplan.debts.without", without))
 	}
 	return strings.Join(slices.DeleteFunc(parts, func(part string) bool { return part == "" }), ". ")
 }
@@ -107,8 +107,13 @@ func detail(ctx context.Context, step fixplan.Step, p fixplan.Page, known int) s
 	case step.Answer == fixplan.Yes:
 		return i18n.T(ctx, "web.fixplan.said", i18n.Str("day", design.Day(ctx, step.Answered, p.Today)))
 	case known > 0:
-		return i18n.Plural(ctx, "web.fixplan.debts.count", float64(known), i18n.Int("count", known))
+		return design.Plural(ctx, "web.fixplan.debts.count", known)
 	case step.Kind == fixplan.Reserve && s.Tenths > 0:
+		if len(s.Cash.Missing) > 0 {
+			return i18n.T(ctx, "web.fixplan.lasts.missing",
+				i18n.Str("months", design.Months(ctx, s.Tenths)),
+				i18n.Str("currencies", design.Listed(ctx, s.Cash.Missing)))
+		}
 		return i18n.T(ctx, "web.fixplan.lasts", i18n.Str("months", design.Months(ctx, s.Tenths)))
 	case s.Target != nil:
 		return have(ctx, s)

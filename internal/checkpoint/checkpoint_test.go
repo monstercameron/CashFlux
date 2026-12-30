@@ -146,3 +146,91 @@ func TestSameDay(t *testing.T) {
 		})
 	}
 }
+
+func TestConflictCopiesReplaceInPlaceAndNeverPushOutEarlierCopies(t *testing.T) {
+	now := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
+	index := []Checkpoint{
+		{ID: "daily-1", At: now, Label: "sync", Size: 100},
+		{ID: "bulk-1", At: now, Label: "bulk", Size: 100},
+		{ID: "bulk-2", At: now, Label: "bulk", Size: 100},
+	}
+
+	for try := 1; try <= 5; try++ {
+		cID := "c-" + string(rune('0'+try))
+		sID := "s-" + string(rune('0'+try))
+		var droppedC, droppedS []Checkpoint
+		index, droppedC = Push(index, Checkpoint{ID: cID, At: now, Label: "conflict", Size: 120}, MaxEntries)
+		index, droppedS = Push(index, Checkpoint{ID: sID, At: now, Label: "server", Size: 130}, MaxEntries)
+		if try == 1 {
+			if len(droppedC) != 0 || len(droppedS) != 0 {
+				t.Fatalf("try 1 unexpectedly dropped %+v / %+v", droppedC, droppedS)
+			}
+		} else {
+			prevC := "c-" + string(rune('0'+try-1))
+			prevS := "s-" + string(rune('0'+try-1))
+			if !eq(ids(droppedC), []string{prevC}) || !eq(ids(droppedS), []string{prevS}) {
+				t.Fatalf("try %d dropped = (%v, %v), want ([%s], [%s])", try, ids(droppedC), ids(droppedS), prevC, prevS)
+			}
+		}
+		if len(index) != 5 {
+			t.Fatalf("try %d len(index) = %d, want 5", try, len(index))
+		}
+		for _, keep := range []string{"daily-1", "bulk-1", "bulk-2", cID, sID} {
+			if _, ok := Find(index, keep); !ok {
+				t.Fatalf("try %d missing %s in %v", try, keep, ids(index))
+			}
+		}
+	}
+}
+
+func TestConflictCopiesWithDistinctSlotsCoexist(t *testing.T) {
+	now := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
+	var index []Checkpoint
+	index, _ = Push(index, Checkpoint{ID: "daily", At: now, Label: "sync", Size: 100}, MaxEntries)
+	index, _ = Push(index, Checkpoint{ID: "c1-a", At: now, Label: "conflict", Slot: "conflict:c1", Size: 100}, MaxEntries)
+	index, _ = Push(index, Checkpoint{ID: "s1-a", At: now, Label: "server", Slot: "server:c1", Size: 100}, MaxEntries)
+
+	// Retry of c1 replaces only c1 in place.
+	var dropped []Checkpoint
+	index, dropped = Push(index, Checkpoint{ID: "c1-b", At: now, Label: "conflict", Slot: "conflict:c1", Size: 100}, MaxEntries)
+	if !eq(ids(dropped), []string{"c1-a"}) {
+		t.Fatalf("retry dropped = %v, want [c1-a]", ids(dropped))
+	}
+	index, dropped = Push(index, Checkpoint{ID: "s1-b", At: now, Label: "server", Slot: "server:c1", Size: 100}, MaxEntries)
+	if !eq(ids(dropped), []string{"s1-a"}) {
+		t.Fatalf("retry dropped = %v, want [s1-a]", ids(dropped))
+	}
+
+	// A second conflict c2 keeps c1 and daily intact (total 5).
+	index, dropped = Push(index, Checkpoint{ID: "c2", At: now, Label: "conflict", Slot: "conflict:c2", Size: 100}, MaxEntries)
+	if len(dropped) != 0 {
+		t.Fatalf("distinct conflict c2 dropped = %v, want none", ids(dropped))
+	}
+	index, dropped = Push(index, Checkpoint{ID: "s2", At: now, Label: "server", Slot: "server:c2", Size: 100}, MaxEntries)
+	if len(dropped) != 0 {
+		t.Fatalf("distinct conflict s2 dropped = %v, want none", ids(dropped))
+	}
+	if !eq(ids(index), []string{"daily", "c1-b", "s1-b", "c2", "s2"}) {
+		t.Fatalf("kept = %v, want [daily c1-b s1-b c2 s2]", ids(index))
+	}
+}
+
+func TestThirdConflictDoesNotEvictEarlierSafetyCopy(t *testing.T) {
+	now := time.Date(2026, 12, 27, 9, 0, 0, 0, time.UTC)
+	var index []Checkpoint
+	index, _ = Push(index, Checkpoint{ID: "replaced-1", At: now, Label: "replaced", Size: 100}, MaxEntries)
+
+	for i := range 6 {
+		slotC := "conflict:c" + string(rune('0'+i))
+		slotS := "server:c" + string(rune('0'+i))
+		index, _ = Push(index, Checkpoint{ID: slotC, At: now.Add(time.Duration(i+1) * time.Minute), Label: "conflict", Slot: slotC, Size: 100}, MaxEntries)
+		index, _ = Push(index, Checkpoint{ID: slotS, At: now.Add(time.Duration(i+1) * time.Minute), Label: "server", Slot: slotS, Size: 100}, MaxEntries)
+	}
+
+	if _, ok := Find(index, "replaced-1"); !ok {
+		t.Fatalf("earlier replaced safety copy was evicted after 6 conflicts: kept=%v", ids(index))
+	}
+	if len(index) != MaxEntries {
+		t.Fatalf("len(index) = %d, want %d (kept=%v)", len(index), MaxEntries, ids(index))
+	}
+}

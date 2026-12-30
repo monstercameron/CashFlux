@@ -21,7 +21,7 @@ func (s service) Choosing(ctx context.Context, eventID string) (Choosing, error)
 		if err != nil {
 			return Choosing{}, err
 		}
-		b, err := readBooks(r)
+		b, err := readBooks(r, today)
 		if err != nil {
 			return Choosing{}, err
 		}
@@ -40,8 +40,9 @@ func (s service) Choosing(ctx context.Context, eventID string) (Choosing, error)
 			if err != nil {
 				return Choosing{}, err
 			}
+			later := isLater(t, b.today)
 			payment := Payment{Ref: ref, Events: others, Day: dateutil.DayStart(t.Date), Payee: b.payee(t), Category: b.categories[t.CategoryID].Name,
-				Account: b.accounts[t.AccountID].Name, Amount: t.Amount, Place: place}
+				Account: b.accounts[t.AccountID].Name, Amount: t.Amount, LeftOut: isLeftOut(t, b.today), Later: later, Place: place}
 			if place == Proposed {
 				payment.Why = b.why(words, t)
 				payment.Suggested = suggested(event, payment.Why)
@@ -60,7 +61,7 @@ func (s service) Choose(ctx context.Context, choice Choice) (Tagged, error) {
 		if err != nil {
 			return outcome{}, err
 		}
-		b, err := readBooks(tx)
+		b, err := readBooks(tx, tx.Now())
 		if err != nil {
 			return outcome{}, err
 		}
@@ -96,7 +97,7 @@ func (s service) SetTagged(ctx context.Context, eventID, transactionID string, t
 		if _, err := kernel.Require(tx, kernel.Events, eventID); err != nil {
 			return err
 		}
-		b, err := readBooks(tx)
+		b, err := readBooks(tx, tx.Now())
 		if err != nil {
 			return err
 		}
@@ -109,8 +110,9 @@ func (s service) SetTagged(ctx context.Context, eventID, transactionID string, t
 }
 
 func (s service) Cost(ctx context.Context, transactionIDs []string) (kernel.Total, error) {
+	today := s.k.Today()
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (kernel.Total, error) {
-		b, err := readBooks(r)
+		b, err := readBooks(r, today)
 		if err != nil {
 			return kernel.Total{}, err
 		}
@@ -118,7 +120,7 @@ func (s service) Cost(ctx context.Context, transactionIDs []string) (kernel.Tota
 		for _, id := range transactionIDs {
 			chosen[id] = true
 		}
-		_, net, err := b.sum(chosen)
+		_, _, _, net, err := b.sum(chosen)
 		return net, err
 	})
 }

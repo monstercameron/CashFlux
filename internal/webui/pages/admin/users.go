@@ -161,12 +161,12 @@ func row(ctx context.Context, user admin.User, today time.Time) design.Row {
 		add(i18n.T(ctx, "web.admin.role.viewer"))
 	}
 	if user.Plan == admin.PlanOther {
-		add(i18n.T(ctx, "web.admin.plan.other", i18n.Str("name", user.PlanName)))
+		add(i18n.T(ctx, "web.admin.plan.other", design.Named("name", user.PlanName)))
 	} else if key, known := plans[user.Plan]; known {
 		add(i18n.T(ctx, key))
 	}
 	if user.Devices != nil {
-		add(i18n.Plural(ctx, "web.admin.devices", float64(*user.Devices), i18n.Int("count", *user.Devices)))
+		add(design.Plural(ctx, "web.admin.devices", *user.Devices))
 	}
 	if !user.Joined.IsZero() {
 		add(i18n.T(ctx, "web.admin.joined", i18n.Str("day", design.Day(ctx, user.Joined, today))))

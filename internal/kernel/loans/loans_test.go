@@ -4,6 +4,7 @@ package loans_test
 
 import (
 	"errors"
+	"math"
 	"reflect"
 	"slices"
 	"testing"
@@ -135,7 +136,7 @@ func TestAnExtraAmount(t *testing.T) {
 		t.Error("the same amount has two pictures")
 	}
 	// $16,200.00 at 7.4 % cost $99.90 in the first month. The extra amount does not change this.
-	want := loans.Month{Day: on(7, 5), Payment: usd(620_00), Interest: usd(99_90), Principal: usd(520_10), Left: usd(15679_90)}
+	want := loans.Month{Day: on(7, 5), Payment: usd(620_00), Includes: usd(0), Interest: usd(99_90), Principal: usd(520_10), Left: usd(15679_90)}
 	if got.Next == nil || *got.Next != want || *got.Next != *plain.Next {
 		t.Errorf("next %+v, want %+v", got.Next, want)
 	}
@@ -201,7 +202,7 @@ func TestTheNextPaymentOfALoanThatNeverEnds(t *testing.T) {
 	for payment, left := range map[int64]int64{99_90: 16200_00, 90_00: 16209_90} {
 		_, api := service(t, with(carLoan(), func(a *domain.Account) { a.MinPayment = usd(payment) }))
 		got := page(t, api, loans.View{}).Loan
-		want := loans.Month{Day: on(7, 5), Payment: usd(payment), Interest: usd(99_90), Principal: usd(payment - 99_90), Left: usd(left)}
+		want := loans.Month{Day: on(7, 5), Payment: usd(payment), Includes: usd(0), Interest: usd(99_90), Principal: usd(payment - 99_90), Left: usd(left)}
 		if got.State != loans.NeverEnds || got.Next == nil || *got.Next != want {
 			t.Errorf("%s: %+v, want %+v", got.State, got.Next, want)
 		}
@@ -228,6 +229,9 @@ func TestAPartOfThePaymentIsTaxes(t *testing.T) {
 	house := with(published(), func(a *domain.Account) { a.MinPayment, a.PaymentIncludes = usd(967_91), ptr(usd(206_13)) })
 	_, api := service(t, house)
 	got := page(t, api, loans.View{}).Loan
+	if got.Next.ToPay() != usd(967_91) {
+		t.Errorf("all of the next payment is %v, want $967.91", got.Next.ToPay())
+	}
 	if got.Payment != usd(967_91) || got.Stops[1].Pays.Amount != 967_91+got.Stops[1].Extra.Amount || got.Years[0].Months[0].Payment != usd(761_78) || *got.Facts.Includes != usd(206_13) || got.Facts.WorkedOut {
 		t.Errorf("%+v", got)
 	}
@@ -378,12 +382,21 @@ func TestABalanceThatIsTooLow(t *testing.T) {
 	if got := page(t, api, loans.View{}); len(got.Concerns) != 0 {
 		t.Errorf("after the balance was confirmed: %+v", got.Concerns)
 	}
+	// An extra payment later in the same month as an already-confirmed payment must not raise a
+	// false WrongBalance concern on Loans, matching bookShares's once-per-month booking rule.
+	f2, api2 := service(t, with(carLoan(), func(a *domain.Account) { a.BalanceAsOf = on(5, 15) }))
+	f2.Clock.Set(time.Date(2026, 5, 25, 12, 0, 0, 0, time.UTC))
+	kerneltest.Seed(t, f2, kernel.Transactions, pays("pMay1", "car", on(5, 5), 620_00)...)
+	change(t, f2, pays("pMay2", "car", on(5, 20), 100_00))
+	if got := page(t, api2, loans.View{}); len(got.Concerns) != 0 {
+		t.Errorf("extra payment in an already-confirmed month raised false concern: %+v", got.Concerns)
+	}
 }
 
 func TestABalanceThatIsNotKnown(t *testing.T) {
 	f, api := service(t, carLoan())
-	f.Broken("an amount in another currency than its account", integrity.CheckCurrencyMismatch)
-	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "x", AccountID: "car", Date: on(5, 1), Amount: money.New(-5, "EUR")})
+	f.Broken("a sum that is larger than any number", integrity.CheckBalance)
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "x", AccountID: "car", Date: on(5, 1), Amount: usd(-math.MaxInt64)})
 	got := page(t, api, loans.View{})
 	if !reflect.DeepEqual(got.Answer, loans.Answer{Case: loans.Unknown, Loan: "Car loan"}) || got.Loan.Owed != nil || got.Loan.State != loans.Unknown || !got.Owed.Amount.IsZero() || len(got.Loans) != 1 {
 		t.Errorf("%+v", got)
@@ -398,7 +411,7 @@ func TestTheForm(t *testing.T) {
 	f, api := service(t, full, with(carLoan(), func(a *domain.Account) { a.Archived = true }))
 	kerneltest.Seed(t, f, kernel.Institutions, bank)
 	got, err := api.Form(t.Context(), "house")
-	want := loans.Form{Name: "House", Currency: "USD", Mortgage: true, CanEdit: true, Edit: loans.Edit{Stamp: got.Stamp, Terms: loans.Terms{AccountID: "house",
+	want := loans.Form{Name: "House", Currency: "USD", Today: on(6, 20), Mortgage: true, CanEdit: true, Edit: loans.Edit{Stamp: got.Stamp, Terms: loans.Terms{AccountID: "house",
 		Rate: percent(t, 3.875), Payment: ptr(usd(967_91)), Includes: ptr(usd(206_13)), DueDay: ptr(1), First: on(7, 1), Count: ptr(360)}}}
 	if err != nil || got.Stamp == "" || !reflect.DeepEqual(got, want) {
 		t.Errorf("%+v, %v", got, err)

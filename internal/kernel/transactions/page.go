@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/counted"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -40,40 +42,57 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 }
 
 func (b *books) page(view View, canEdit bool) (Page, error) {
+	return b.pageOpts(view, canEdit, false)
+}
+
+func (b *books) pageOpts(view View, canEdit, skipChoices bool) (Page, error) {
 	f, err := b.filterOf(view)
 	if err != nil {
 		return Page{}, err
 	}
-	hits, err := f.find(f.days.has)
+	var elsewhereFn func(time.Time) bool
+	if f.text != "" && (!f.days.from.IsZero() || !f.days.to.IsZero()) {
+		elsewhereFn = func(t time.Time) bool { return !f.days.has(t) }
+	}
+	hits, _, elsewhere, err := f.findBuckets(f.days.has, nil, elsewhereFn)
 	if err != nil {
 		return Page{}, err
 	}
+	return b.buildPage(f, hits, elsewhere, canEdit, skipChoices)
+}
+
+func (b *books) buildPage(f *filter, hits []hit, elsewhere int, canEdit, skipChoices bool) (Page, error) {
+	var err error
 	out := Page{Today: b.today, From: f.days.from, To: f.days.to, Currency: b.rates.Base, CanEdit: canEdit,
-		Members: len(b.members) > 1, Empty: len(b.all) == 0, Count: len(hits)}
+		Members: len(b.members) > 1, Empty: b.empty, Count: len(hits), Elsewhere: elsewhere}
 	if out.Answer, err = f.answer(hits); err != nil {
 		return Page{}, err
 	}
 	if err := f.list(&out, hits); err != nil {
 		return Page{}, err
 	}
-	if f.text != "" {
-		elsewhere, err := f.find(func(t time.Time) bool { return !f.days.has(t) })
-		if err != nil {
-			return Page{}, err
-		}
-		out.Elsewhere = len(elsewhere)
-	}
 	if out.About, err = f.about(); err != nil {
 		return Page{}, err
 	}
-	if out.Choices, err = b.choices(); err != nil {
+	if !skipChoices {
+		if out.Choices, err = b.choices(); err != nil {
+			return Page{}, err
+		}
+	}
+	if err := kernel.Turn(b.r); err != nil {
 		return Page{}, err
 	}
 	if out.Views, out.ActiveViewID, err = f.savedViews(); err != nil {
 		return Page{}, err
 	}
 	if f.text == "" {
-		out.Concerns, err = f.concerns(hits, out.Views)
+		if out.Concerns, err = f.concerns(hits, out.Views); err != nil {
+			return Page{}, err
+		}
+		out.Sorted, err = f.countSorted()
+	}
+	if f.uncompared > 0 {
+		out.Concerns = append(out.Concerns, Concern{Kind: ConcernUncompared, Count: f.uncompared, Missing: f.uncomparedMissing})
 	}
 	return out, err
 }
@@ -95,6 +114,7 @@ func (f *filter) list(out *Page, hits []hit) error {
 				return err
 			}
 			out.Balances = held != nil
+			out.DebtBalances = out.Balances && account.IsLiability()
 		}
 	}
 	paged := f.view.Table || f.view.By == ByDay || f.view.By == ByAmount
@@ -102,6 +122,7 @@ func (f *filter) list(out *Page, hits []hit) error {
 		out.Skipped = skipped(f.view.Skip, limit, len(hits))
 	}
 	at := 0
+	var open map[string]int // how many each group shows when it is opened, once one has more than fit
 	out.IDs = make([]string, 0, len(hits))
 	// Prefetch stamps for visible rows in one batched query instead of one SQLite read per row.
 	if err := f.b.prefetchRefs(visibleRowIDs(groups, paged, out.Skipped, limit)); err != nil {
@@ -141,6 +162,14 @@ func (f *filter) list(out *Page, hits []hit) error {
 			group.Rows = append(group.Rows, row)
 		}
 		if len(group.Rows) > 0 {
+			if group.Left > 0 && !paged {
+				if open == nil {
+					if open, err = f.openCounts(hits, groups); err != nil {
+						return err
+					}
+				}
+				group.OpenCount = open[g.id]
+			}
 			out.Groups = append(out.Groups, group)
 		}
 	}
@@ -249,10 +278,11 @@ func (b *books) perCategory(h hit) []hit {
 	at := map[string]int{}
 	var out []hit
 	for _, line := range h.entry.Lines {
-		i, ok := at[line.CategoryID]
+		key := b.categoryInUse(line.CategoryID)
+		i, ok := at[key]
 		if !ok {
 			i = len(out)
-			at[line.CategoryID] = i
+			at[key] = i
 			part := h
 			part.entry.Lines = nil
 			part.entry.Own, part.entry.Value = money.Zero(h.entry.Own.Currency), money.Zero(h.entry.Value.Currency)
@@ -273,22 +303,23 @@ func (b *books) perCategory(h hit) []hit {
 	return out
 }
 
+// byDay makes a group of what is still to come and one of every other day. The hits have the newest first,
+// so each group is a stretch of them and nothing is copied.
 func (f *filter) byDay(hits []hit) []bunch {
-	var later []hit
 	var out []bunch
-	for _, h := range hits {
-		if f.b.later(h.Transaction) {
-			later = append(later, h)
-			continue
+	for start := 0; start < len(hits); {
+		group := bunch{id: GroupLater}
+		here, later := dateutil.CalendarDayUTC(hits[start].Date), f.b.later(hits[start].Transaction)
+		if !later {
+			group.id, group.day = dateutil.FormatDate(here), here
 		}
-		on := dateutil.CalendarDayUTC(h.Date)
-		if len(out) == 0 || !out[len(out)-1].day.Equal(on) {
-			out = append(out, bunch{id: dateutil.FormatDate(on), day: on})
+		end := start + 1
+		for end < len(hits) && f.b.later(hits[end].Transaction) == later && (later || dateutil.CalendarDayUTC(hits[end].Date).Equal(here)) {
+			end++
 		}
-		out[len(out)-1].hits = append(out[len(out)-1].hits, h)
-	}
-	if len(later) > 0 {
-		out = slices.Insert(out, 0, bunch{id: GroupLater, hits: later})
+		group.hits = hits[start:end:end]
+		out = append(out, group)
+		start = end
 	}
 	return out
 }
@@ -329,14 +360,14 @@ func (f *filter) largest(hits []hit, parts func(hit) []hit, key func(hit) (id, n
 // bySize puts the largest amount first. What has no exchange rate cannot be compared and comes last.
 func (f *filter) bySize(hits []hit) []hit {
 	type sized struct {
-		hit
+		hit   *hit // as in sorted
 		size  int64
 		known bool
 	}
 	all := make([]sized, len(hits))
 	for i, h := range hits {
 		size, known, err := f.b.size(h)
-		all[i] = sized{h, size, known && err == nil}
+		all[i] = sized{&hits[i], size, known && err == nil}
 	}
 	slices.SortStableFunc(all, func(x, y sized) int {
 		if x.known != y.known {
@@ -349,23 +380,43 @@ func (f *filter) bySize(hits []hit) []hit {
 	})
 	out := make([]hit, len(all))
 	for i, s := range all {
-		out[i] = s.hit
+		out[i] = *s.hit
 	}
 	return out
 }
 
 // whyWaiting counts what Review has for a filter, by its tiers.
 func (b *books) whyWaiting(review *filter) (Concern, error) {
+	if err := b.readPutOff(); err != nil {
+		return Concern{}, err
+	}
 	count := map[TierKind]int{}
-	for _, t := range b.all {
-		if !review.fits(t) || !review.anyLine(t) {
-			continue
+	seen := 0
+	if err := b.eachTxn(func(t *domain.Transaction) error {
+		seen++
+		if seen&511 == 0 {
+			if err := kernel.Turn(b.r); err != nil {
+				return err
+			}
 		}
-		tier, err := b.tier(t)
+		if b.settled(t) || !review.anyLine(*t) {
+			return nil
+		}
+		fits, err := review.fits(*t)
 		if err != nil {
-			return Concern{}, err
+			return err
+		}
+		if !fits {
+			return nil
+		}
+		tier, err := b.tier(*t)
+		if err != nil {
+			return err
 		}
 		count[tier]++
+		return nil
+	}); err != nil {
+		return Concern{}, err
 	}
 	out := Concern{Kind: ConcernWaiting}
 	for _, tier := range tiers {
@@ -386,18 +437,23 @@ func (f *filter) concerns(hits []hit, views []SavedView) ([]Concern, error) {
 	}
 	var waiting Concern
 	if len(f.view.AccountIDs) == 0 && len(f.view.MemberIDs) == 0 {
-		if b.asides == nil {
-			if b.asides, err = readAsides(b.r); err != nil {
-				return nil, err
-			}
+		if err := b.readPutOff(); err != nil {
+			return nil, err
 		}
 		if len(b.asides) == 0 {
 			waiting, err = kernel.Cached(b.r, "transactions.waiting", b.today.Format(time.DateOnly), waitingDeps, cloneConcern, func() (Concern, error) {
-				review, err := b.filterOf(View{Time: Time{Kind: AllDays}})
+				own, err := readBooks(b.r, b.now)
 				if err != nil {
 					return Concern{}, err
 				}
-				return b.whyWaiting(review)
+				// Share the already-warm payee resolution maps for this snapshot so habitsOf and
+				// whyWaiting do not re-run payeeclean regexes for payees resolved earlier in Page.
+				own.shown, own.lower = b.shown, b.lower
+				review, err := own.filterOf(View{Time: Time{Kind: AllDays}})
+				if err != nil {
+					return Concern{}, err
+				}
+				return own.whyWaiting(review)
 			})
 			if err != nil {
 				return nil, err
@@ -423,6 +479,9 @@ func (f *filter) concerns(hits []hit, views []SavedView) ([]Concern, error) {
 	if waiting.Count > 0 {
 		out = append(out, waiting)
 	}
+	if err := kernel.Turn(b.r); err != nil {
+		return nil, err
+	}
 	copies, err := b.twice()
 	if err != nil {
 		return nil, err
@@ -430,17 +489,42 @@ func (f *filter) concerns(hits []hit, views []SavedView) ([]Concern, error) {
 	if copies > 0 {
 		out = append(out, Concern{Kind: ConcernTwice, Count: copies})
 	}
-	missing, n := map[string]bool{}, 0
-	for _, h := range hits {
-		if h.entry.NoRate {
-			missing[h.Amount.Currency] = true
-			n++
+	if f.only() != AboutAccount {
+		missing, n := map[string]bool{}, 0
+		for _, h := range hits {
+			if h.entry.NoRate && !b.later(h.Transaction) && h.entry.Kind != counted.Nothing {
+				missing[h.Amount.Currency] = true
+				n++
+			}
+		}
+		if n > 0 {
+			out = append(out, Concern{Kind: ConcernNoRate, Count: n, Missing: slices.Sorted(maps.Keys(missing))})
 		}
 	}
-	if n > 0 {
-		out = append(out, Concern{Kind: ConcernNoRate, Count: n, Missing: slices.Sorted(maps.Keys(missing))})
-	}
 	return out, nil
+}
+
+// countSorted counts what Page.Sorted says.
+func (f *filter) countSorted() (int, error) {
+	if f.view.State == Sorted {
+		return 0, nil
+	}
+	same, err := f.b.filterOf(View{Time: Time{Kind: AllDays}, AccountIDs: f.view.AccountIDs, MemberIDs: f.view.MemberIDs, State: Sorted})
+	if err != nil {
+		return 0, err
+	}
+	count := 0
+	err = f.b.eachTxn(func(t *domain.Transaction) error {
+		if t.Filing != domain.FiledByApp || !same.anyLine(*t) { // nearly all of them have no such mark
+			return nil
+		}
+		fits, err := same.fits(*t)
+		if fits {
+			count++
+		}
+		return err
+	})
+	return count, err
 }
 
 // anyLine reports whether a transaction is for one of the people asked for.
@@ -463,6 +547,18 @@ func (f *filter) about() (*About, error) {
 		out.Name = f.b.account[out.ID].Name
 	case AboutBudget:
 		out.ID, out.Name = f.budget.ID, f.budget.Name
+	case AboutBill:
+		billID := f.view.BillID
+		if id, ok := bills.RecurringIDFromAccount(billID); ok {
+			billID = id
+		}
+		bill, _, err := kernel.Get(f.b.r, kernel.Recurring, billID)
+		if err != nil {
+			return nil, err
+		}
+		if bill.RemovedOn.IsZero() {
+			out.ID, out.Name = bill.ID, bill.Label
+		}
 	case AboutEvent:
 		event, _, err := kernel.Get(f.b.r, kernel.Events, f.view.EventID)
 		if err != nil {
@@ -474,72 +570,4 @@ func (f *filter) about() (*About, error) {
 		return nil, nil
 	}
 	return &out, nil
-}
-
-// choices returns what the filters can offer: what transactions of the household use.
-func (b *books) choices() (Choices, error) {
-	return kernel.Cached(b.r, "transactions.choices", "", choicesDeps, cloneChoices, b.choicesUncached)
-}
-
-func (b *books) choicesUncached() (Choices, error) {
-	var out Choices
-	used, banks, kinds := map[string]bool{}, map[string]bool{}, map[domain.AccountType]bool{}
-	categories, sources := map[string]bool{}, map[domain.TxnSource]bool{}
-	for _, t := range b.all {
-		used[t.AccountID] = true
-		for _, line := range t.Splits {
-			categories[line.CategoryID] = true
-		}
-		if !t.HasSplits() {
-			categories[t.CategoryID] = true
-		}
-		if t.Source != "" {
-			sources[t.Source] = true
-		}
-		out.Uneven = out.Uneven || uneven(t)
-	}
-	for _, a := range b.accounts {
-		if used[a.ID] {
-			out.Accounts = append(out.Accounts, Choice{a.ID, a.Name})
-			banks[a.InstitutionID], kinds[a.Type] = true, true
-		}
-	}
-	for _, c := range b.categories { // a parent is offered for what is in its sub-categories
-		if categories[c.ID] && c.ParentID != "" {
-			categories[c.ParentID] = true
-		}
-	}
-	out.Categories = slices.DeleteFunc(b.tree(), func(c Choice) bool { return !categories[c.ID] })
-	out.Members, out.Tags = b.memberChoices(), b.tags()
-	out.Kinds, out.Sources = slices.Sorted(maps.Keys(kinds)), slices.Sorted(maps.Keys(sources))
-	institutions, err := kernel.List(b.r, kernel.Institutions)
-	if err != nil {
-		return Choices{}, err
-	}
-	for _, bank := range byName(institutions, func(i domain.Institution) (string, string) { return i.Name, i.ID }) {
-		if banks[bank.ID] {
-			out.Banks = append(out.Banks, Choice{bank.ID, bank.Name})
-		}
-	}
-	budgets, err := kernel.List(b.r, kernel.Budgets)
-	if err != nil {
-		return Choices{}, err
-	}
-	for _, budget := range byName(budgets, func(v domain.Budget) (string, string) { return v.Name, v.ID }) {
-		out.Budgets = append(out.Budgets, Choice{budget.ID, budget.Name})
-	}
-	out.Events, err = b.events()
-	return out, err
-}
-
-func (b *books) events() ([]Choice, error) {
-	events, err := kernel.List(b.r, kernel.Events)
-	if err != nil {
-		return nil, err
-	}
-	var out []Choice
-	for _, e := range byName(events, func(v domain.Event) (string, string) { return v.Name, v.ID }) {
-		out = append(out, Choice{e.ID, e.Name})
-	}
-	return out, nil
 }

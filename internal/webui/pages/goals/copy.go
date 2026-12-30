@@ -3,22 +3,13 @@
 package goals
 
 import (
-	"maps"
-
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // Copy is the wording of the page.
-var Copy = merged(pageCopy, answerCopy, listCopy, placeCopy, goalCopy, sectionCopy, waysCopy, debtCopy, asideCopy, formCopy, changeCopy, photoCopy)
-
-func merged(parts ...i18n.Catalog) i18n.Catalog {
-	out := i18n.Catalog{Messages: map[string]string{}, Plurals: map[string]i18n.PluralForms{}}
-	for _, part := range parts {
-		maps.Copy(out.Messages, part.Messages)
-		maps.Copy(out.Plurals, part.Plurals)
-	}
-	return out
-}
+var Copy = design.JoinCopy(pageCopy, answerCopy, listCopy, placeCopy, goalCopy, sectionCopy, waysCopy, debtCopy, asideCopy, formCopy, changeCopy, photoCopy)
 
 var pageCopy = i18n.Catalog{Messages: map[string]string{
 	"web.goals.title":          "Goals",
@@ -42,7 +33,7 @@ var pageCopy = i18n.Catalog{Messages: map[string]string{
 	"web.goals.empty.title":   "What are you saving for?",
 	"web.goals.empty.text":    "Say how much you need and by when. CashFlux tells you what to set aside each month.",
 	"web.goals.empty.look":    "There are no goals yet",
-	"web.goals.empty.member":  "{name} has no goals",
+	"web.goals.empty.member":  "{name} and the household have no goals",
 	"web.goals.empty.shared":  "No goal belongs to the whole household",
 	"web.goals.empty.account": "No goal has money in this account",
 	"web.goals.empty.places":  "No goal has money set aside yet",
@@ -61,41 +52,56 @@ var pageCopy = i18n.Catalog{Messages: map[string]string{
 var answerCopy = i18n.Catalog{
 	Messages: map[string]string{
 		"web.goals.answer.open":           "Set aside {amount} this month. After all goals, you can spend {spendable}.",
-		"web.goals.answer.open.member":    "Set aside {amount} this month for {member}'s goals. After all goals, you can spend {spendable}.",
+		"web.goals.answer.open.member":    "Set aside {amount} this month for {member} and the household. After these goals, {member} can spend {spendable}.",
 		"web.goals.answer.partly":         "Set aside {amount} more this month. After all goals, you can spend {spendable}.",
-		"web.goals.answer.partly.member":  "Set aside {amount} more this month for {member}'s goals. After all goals, you can spend {spendable}.",
+		"web.goals.answer.partly.member":  "Set aside {amount} more this month for {member} and the household. After these goals, {member} can spend {spendable}.",
 		"web.goals.answer.done":           "This month is done: you have set aside {amount}.",
-		"web.goals.answer.done.member":    "This month is done for {member}'s goals: {amount} is set aside.",
+		"web.goals.answer.done.member":    "This month is done for {member} and the household: {amount} is set aside.",
 		"web.goals.answer.lacking":        "Your goals need {amount} more this month than the {free} that is left after bills.",
-		"web.goals.answer.lacking.member": "{member}'s goals need {amount} more this month than the {free} that is left after bills.",
+		"web.goals.answer.lacking.member": "The goals of {member} and the household need {amount} more this month than the {free} that is left after bills.",
 		"web.goals.answer.noPlan":         "You have set aside {amount} of the {target} your goals need.",
-		"web.goals.answer.noPlan.member":  "{member} has set aside {amount} of {target}.",
-		"web.goals.answer.paused":         "All your goals are paused.",
-		"web.goals.answer.paused.member":  "All of {member}'s goals are paused.",
+		"web.goals.answer.noPlan.member":  "The goals of {member} and the household have {amount} of the {target} they need.",
+		"web.goals.answer.paused":         "All your goals that are not reached yet are paused.",
+		"web.goals.answer.paused.member":  "All goals of {member} and the household that are not reached yet are paused.",
 		"web.goals.answer.reached":        "All your goals are reached.",
-		"web.goals.answer.reached.member": "All of {member}'s goals are reached.",
+		"web.goals.answer.reached.member": "All goals of {member} and the household are reached.",
 
-		"web.goals.answer.account":            "Your goals have set aside {amount} in {account}, and {free} is free.",
-		"web.goals.answer.account.member":     "{member}'s goals have set aside {amount} in {account}, and {free} is free.",
-		"web.goals.answer.accountOver":        "Your goals have set aside {amount} in {account}, which holds {balance}.",
-		"web.goals.answer.accountOver.member": "{member}'s goals have set aside {amount} in {account}, which holds {balance}.",
-		"web.goals.answer.partial":            "That leaves out amounts in {currencies}, which have no exchange rate.",
-		"web.goals.answer.noRate":             "Add an exchange rate for {currencies} to see what your goals need.",
+		"web.goals.answer.account":     "Your goals have set aside {amount} in {account}, and {free} is free.",
+		"web.goals.answer.accountOver": "Your goals have set aside {amount} in {account}, which holds {balance}.",
+		"web.goals.answer.partial":     "That leaves out amounts in {currencies}, which have no exchange rate.",
+		"web.goals.answer.noRate":      "Add an exchange rate for {currencies} to see what your goals need.",
 
 		"web.goals.need.late":       "{goal} was meant for {day} and is {amount} short.",
 		"web.goals.need.overbooked": "Your goals have set aside {amount} in {account}, which holds {free}.",
 		"web.goals.need.behind":     "{goal} needs {amount} a month. After usual bills, spending, and debt payments, a typical future month only leaves {free}.",
 
-		"web.goals.act.move":   "Move to {day}",
-		"web.goals.act.moved":  "{goal} moved to {day}",
-		"web.goals.act.day":    "Choose a new day",
-		"web.goals.act.right":  "Put it right",
-		"web.goals.act.order":  "Change the order",
-		"web.goals.act.change": "Change goal",
-		"web.goals.act.rate":   "Add rate",
-		"web.goals.act.bill":   "See the bill",
+		"web.goals.act.allocate": "Share out free money",
+		"web.goals.act.move":     "Move to {day}",
+		"web.goals.act.moved":    "{goal} moved to {day}",
+		"web.goals.act.day":      "Choose a new day",
+		"web.goals.act.right":    "Put it right",
+		"web.goals.act.order":    "Change the order",
+		"web.goals.act.change":   "Change goal",
+		"web.goals.act.rate":     "Add rate",
+		"web.goals.act.bill":     "See the bill",
 	},
 	Plurals: map[string]i18n.PluralForms{
+		"web.goals.answer.doneBehind": {
+			One:   "This month's {amount} is set aside, but {count} goal is still behind.",
+			Other: "This month's {amount} is set aside, but {count} goals are still behind.",
+		},
+		"web.goals.answer.doneBehind.member": {
+			One:   "This month's {amount} is set aside for {member} and the household, but {count} goal is still behind.",
+			Other: "This month's {amount} is set aside for {member} and the household, but {count} goals are still behind.",
+		},
+		"web.goals.answer.doneBehind.free": {
+			One:   "This month's {amount} is set aside, but {count} goal is still behind, and {spendable} is free.",
+			Other: "This month's {amount} is set aside, but {count} goals are still behind, and {spendable} is free.",
+		},
+		"web.goals.answer.doneBehind.free.member": {
+			One:   "This month's {amount} is set aside for {member} and the household, but {count} goal is still behind, and {spendable} is free.",
+			Other: "This month's {amount} is set aside for {member} and the household, but {count} goals are still behind, and {spendable} is free.",
+		},
 		"web.goals.answer.others": {One: "{done} of {count} goal is done.", Other: "{done} of {count} goals are done."},
 		"web.goals.need.shared": {
 			One:   "{count} goal needs more than the {free} left in a typical future month after bills, spending, and debt payments.",

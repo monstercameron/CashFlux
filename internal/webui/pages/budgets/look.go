@@ -28,7 +28,7 @@ var verbs = []string{coverVerb, editVerb, openVerb}
 // The words of ?open= that are not the id of a budget.
 const (
 	savingID   = "saving"
-	everydayID = "everyday"
+	everydayID = budgets.EverydayID
 	planID     = "plan"
 	closeID    = "close"
 	adjustID   = "adjust"
@@ -103,7 +103,7 @@ func panelIn(word func(string) string) panel {
 }
 
 func (p *plan) period() design.PeriodOpts {
-	return design.PeriodOpts{Today: func(*rx.Track) time.Time { return p.kernel.Today() }}
+	return design.PeriodOpts{Today: p.today}
 }
 
 // view is what the address asks the kernel for.
@@ -122,12 +122,17 @@ type asked struct {
 
 func (p *plan) asked(t *rx.Track) asked {
 	view := p.view(t)
-	day, today := view.From, p.kernel.Today()
+	day, today := view.From, p.today(t)
 	if !today.Before(view.From) && !today.After(view.To) {
 		day = today
 	}
 	out := asked{panel: panelIn(func(word string) string { return p.rc.Query(t, word) }), day: day, member: view.MemberID}
 	page, _ := p.data.Get(t)
+	if page.Pool != nil && out.panel.adds() && p.canEdit() {
+		// With one amount for everything there is no budget to add. Whoever asks for one, such as the first steps,
+		// gets to the amount.
+		out.panel = panel{verb: openVerb, id: everydayID}
+	}
 	for _, line := range page.Budgets {
 		if line.ID == out.panel.id && (out.day.Before(line.From) || out.day.After(line.To)) {
 			out.day = line.From
@@ -136,13 +141,58 @@ func (p *plan) asked(t *rx.Track) asked {
 	return out
 }
 
+// drawerKind says whether an address has a reading drawer open (a budget, Finish month, or How you budget)
+// or a form.
+func drawerKind(words url.Values) design.DrawerKind {
+	switch at := panelIn(words.Get); {
+	case !at.open():
+		return design.NoDrawer
+	case at.verb == openVerb && (!at.changes() || at.id == closeID || at.id == rulesID):
+		return design.ReadingDrawer
+	}
+	return design.FormDrawer
+}
+
 // open shows a drawer in place of the one that is open.
 func (p *plan) open(at panel) { p.leave(at.words()) }
 
-func (p *plan) close() { p.leave(nil) }
+// back leaves a form for the drawer it was opened from, or for the page.
+func (p *plan) back() {
+	if p.wayBack == nil || !p.wayBack.Go() {
+		p.close()
+	}
+}
+
+// backTo is back for the forms of one budget. Another page can open those, and then they lead to the budget.
+func (p *plan) backTo(id string) func() {
+	return func() {
+		if p.wayBack == nil || !p.wayBack.Go() {
+			p.leave(panel{verb: openVerb, id: id}.words(), router.WithReplace())
+		}
+	}
+}
+
+func (p *plan) close() {
+	from := p.planFrom
+	p.planFrom = ""
+	if at := p.asked(rx.Untracked()).panel; at.verb == openVerb && at.id == planID && from != "" {
+		if u, err := url.Parse(from); err == nil && drawerKind(u.Query()) == design.NoDrawer {
+			p.rc.Back()
+			return
+		} else if err == nil {
+			q := u.Query()
+			for _, key := range append([]string{categoryKey, startKey, byKey}, verbs...) {
+				q.Del(key)
+			}
+			p.rc.Navigate(strings.TrimSuffix(u.Path+"?"+q.Encode(), "?"), router.WithReplace(), router.WithScroll(false))
+			return
+		}
+	}
+	design.CloseDrawer(p.rc, append([]string{categoryKey, startKey, byKey}, verbs...)...)
+}
 
 // leave takes the words of the present drawer out of the address and puts others in.
-func (p *plan) leave(words url.Values) {
+func (p *plan) leave(words url.Values, how ...router.NavOption) {
 	at := p.rc.Location(rx.Untracked())
 	query, _ := url.ParseQuery(at.RawQuery)
 	for _, key := range append([]string{categoryKey, startKey, byKey}, verbs...) {
@@ -151,11 +201,14 @@ func (p *plan) leave(words url.Values) {
 	for key, values := range words {
 		query[key] = values
 	}
-	p.rc.Navigate(strings.TrimSuffix(at.Path+"?"+query.Encode(), "?"), router.WithScroll(false))
+	opts := append([]router.NavOption{router.WithScroll(false)}, how...)
+	p.rc.Navigate(strings.TrimSuffix(at.Path+"?"+query.Encode(), "?"), opts...)
 }
 
 // planFor opens the plan of another month.
 func (p *plan) planFor(month time.Time) {
+	at := p.rc.Location(rx.Untracked())
+	p.planFrom = strings.TrimSuffix(at.Path+"?"+at.RawQuery, "?")
 	p.rc.Navigate(p.elsewhere("month", month.Format("2006-01"), openVerb, planID), router.WithScroll(false))
 }
 

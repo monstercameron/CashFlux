@@ -8,11 +8,16 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/pages"
 	"github.com/monstercameron/CashFlux/internal/kernel/studio"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/studio"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
@@ -56,8 +61,8 @@ func TestFailingSavesSaySo(t *testing.T) {
 		if got := s.Field("Name").Value(); got != "Garden" {
 			t.Errorf("typed name was %q, want Garden", got)
 		}
-		if len(made.added) != 0 {
-			t.Errorf("unexpected added pages: %+v", made.added)
+		if len(made.added.list()) != 0 {
+			t.Errorf("unexpected added pages: %+v", made.added.list())
 		}
 	})
 
@@ -94,4 +99,69 @@ func TestFailingSavesSaySo(t *testing.T) {
 			t.Errorf("typed title was %q, want Dinners", got)
 		}
 	})
+}
+
+func TestMissingTileLeavesCanvasNotBusy(t *testing.T) {
+	s := open(t, page.Example(), "/studio?edit=no-such-tile")
+	s.WaitFor("the gone message", has(s, "This no longer exists"))
+	s.Flush()
+	if busy := s.QueryAll(`[aria-busy="true"]`); len(busy) != 0 {
+		t.Fatalf("missing tile left %d busy element(s) on the page", len(busy))
+	}
+}
+
+// slowReading is a studio whose second reading of a form ends after the third, without an answer.
+type slowReading struct {
+	studio.API
+	forms       atomic.Int32
+	commits     *rx.Signal[uint64]
+	begun, goOn chan struct{}
+}
+
+func (r *slowReading) Form(ctx context.Context, seed studio.Seed) (studio.Form, error) {
+	switch r.forms.Add(1) {
+	case 1:
+		r.commits = design.Use(ctx).Commits
+	case 2:
+		close(r.begun)
+		<-r.goOn
+		return studio.Form{}, context.Canceled
+	}
+	return r.API.Form(ctx, seed)
+}
+
+// The tile stays beside its settings when the books change twice in a row, as they do with another language: the
+// first of the two readings is overtaken, and that it ends without an answer means nothing.
+func TestAnOvertakenReadingLeavesTheTile(t *testing.T) {
+	made := &slowReading{API: page.Example(), begun: make(chan struct{}), goOn: make(chan struct{})}
+	s := open(t, made, "/studio?edit=eating-out")
+	const shows = "for 9 more days"
+	s.WaitFor("the tile", has(s, shows))
+	again := func() { made.commits.Update(func(n uint64) uint64 { return n + 1 }) }
+	again()
+	<-made.begun
+	again()
+	s.WaitFor("the newer reading", func() bool { return made.forms.Load() == 3 && len(s.QueryAll(`[aria-busy="true"]`)) == 0 })
+	time.Sleep(50 * time.Millisecond) // the newer one is through
+	close(made.goOn)
+	for end := time.Now().Add(300 * time.Millisecond); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		s.Flush()
+		if !strings.Contains(s.Text(), shows) {
+			t.Fatal("the tile is gone from beside its settings")
+		}
+	}
+}
+
+func TestMissingRateButtonOpensCurrenciesSettings(t *testing.T) {
+	s := open(t, page.Example(), "/studio")
+	s.WaitFor("missing rate action", has(s, "Trip money needs an exchange rate for CHF."))
+	if links := s.QueryAll(`a[href="/settings?view=currencies"]`); len(links) != 1 {
+		var hrefs []string
+		for _, a := range s.QueryAll("a[href]") {
+			if href, ok := a.Attr("href"); ok && strings.Contains(href, "/settings") {
+				hrefs = append(hrefs, href)
+			}
+		}
+		t.Fatalf("expected 1 link to /settings?view=currencies, got %d (settings hrefs: %v)", len(links), hrefs)
+	}
 }

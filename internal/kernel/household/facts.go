@@ -38,21 +38,20 @@ type facts struct {
 	left map[string]string
 	// deals are the costs and payments, newest first.
 	deals []deal
-	// txns and links are read once per request so worths, counting, and details share them.
-	txns      []domain.Transaction
-	txnsRead  bool
-	links     []domain.TxnLink
-	linksRead bool
-	// book is that of counting. It holds entries in [bookFrom, bookTo] when non-zero, otherwise all.
-	book     *lookback.Book
-	bookFrom time.Time
-	bookTo   time.Time
+	// The accounts, transactions and links are read once, by whoever asks first.
+	accts kept[domain.Account]
+	txns  kept[domain.Transaction]
+	links kept[domain.TxnLink]
+	// book has the entries of the days in counted, see counting.
+	book    *lookback.Book
+	counted lookback.Period
 }
 
 // deal is a cost or a payment as it is saved.
 type deal struct {
 	Entry
-	created time.Time
+	transactionID string
+	created       time.Time
 	// parts are what everyone bears, one for each person. A deal that is unclear has none.
 	parts   []settle.Part
 	unclear bool
@@ -82,26 +81,26 @@ func (f *facts) setPeople(members []domain.Member) {
 	}
 }
 
-func (f *facts) transactions() ([]domain.Transaction, error) {
-	if !f.txnsRead {
-		var err error
-		if f.txns, err = kernel.List(f.r, kernel.Transactions); err != nil {
-			return nil, err
-		}
-		f.txnsRead = true
-	}
-	return f.txns, nil
+// kept is a collection that is read once.
+type kept[T any] struct {
+	list []T
+	read bool
 }
 
-func (f *facts) txnLinks() ([]domain.TxnLink, error) {
-	if !f.linksRead {
-		var err error
-		if f.links, err = kernel.List(f.r, kernel.TxnLinks); err != nil {
-			return nil, err
-		}
-		f.linksRead = true
+func (k *kept[T]) from(r kernel.Reader, c kernel.Collection[T]) ([]T, error) {
+	if k.read {
+		return k.list, nil
 	}
-	return f.links, nil
+	var err error
+	k.list, err = kernel.List(r, c)
+	k.read = err == nil
+	return k.list, err
+}
+
+func (f *facts) accounts() ([]domain.Account, error) { return f.accts.from(f.r, kernel.Accounts) }
+
+func (f *facts) transactions() ([]domain.Transaction, error) {
+	return f.txns.from(f.r, kernel.Transactions)
 }
 
 func (f *facts) has(personID string) bool { _, ok := f.place[personID]; return ok }
@@ -176,7 +175,7 @@ func (f *facts) byPlace(a, b string) int {
 }
 
 func (f *facts) cost(c domain.SharedExpense) deal {
-	out := deal{created: c.CreatedAt, Entry: Entry{ID: c.ID, Kind: Cost, Day: dateutil.DayStart(c.Date), From: f.who(c.PayerID), What: c.Desc}}
+	out := deal{transactionID: c.TransactionID, created: c.CreatedAt, Entry: Entry{ID: c.ID, Kind: Cost, Day: dateutil.DayStart(c.Date), From: f.who(c.PayerID), What: c.Desc}}
 	if c.Date.IsZero() {
 		out.Day = time.Time{}
 	}

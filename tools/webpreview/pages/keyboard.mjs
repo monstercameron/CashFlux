@@ -119,7 +119,10 @@ const here = (page) => page.evaluate(() => {
 
   const r = e.getBoundingClientRect();
   const isMine = (hit) => !!hit && (e.contains(hit) || hit.contains(e) || hit.closest("label")?.control === e);
-  const spots = [[0.5, 0.5], [0.1, 0.5], [0.9, 0.5], [0.5, 0.1], [0.5, 0.9]].map(([x, y]) => document.elementFromPoint(r.x + r.width * x, r.y + r.height * y));
+  // Of a panel that is taller than the window only the part in the window can be seen, and it has to be its beginning.
+  const tall = r.height > innerHeight;
+  const spots = tall ? [r.top > 0 ? document.elementFromPoint(r.x + r.width / 2, r.top + 4) : null]
+    : [[0.5, 0.5], [0.1, 0.5], [0.9, 0.5], [0.5, 0.1], [0.5, 0.9]].map(([x, y]) => document.elementFromPoint(r.x + r.width * x, r.y + r.height * y));
   const seen = spots.some(isMine);
 
   const inHeader = !!e.closest('header[data-sticky="true"]') || (e.tagName === "H1" && getComputedStyle(e).position === "fixed");
@@ -132,7 +135,11 @@ const here = (page) => page.evaluate(() => {
   let covered = "";
   const hdr = document.querySelector('header[data-sticky="true"]');
   const hr = hdr?.getBoundingClientRect();
-  const fitsWindow = r.height < innerHeight - (hr?.bottom ?? 0);
+  // The bar with the pages at the bottom of a phone takes room as well: a picture that is taller than what is left
+  // cannot be seen whole.
+  const bars = [...document.querySelectorAll("nav")].filter((n) => getComputedStyle(n).position === "fixed" && n.getBoundingClientRect().bottom >= innerHeight - 1 && n.getBoundingClientRect().width > innerWidth / 2);
+  const foot = Math.min(innerHeight, ...bars.map((n) => n.getBoundingClientRect().top));
+  const fitsWindow = r.height < foot - (hr?.bottom ?? 0);
   if (!inHeader && !dialog && fitsWindow) {
     const ix = Math.min(2, r.width / 4);
     const iy = Math.min(2, r.height / 4);
@@ -308,6 +315,62 @@ const worker = async () => {
 };
 await Promise.all([1, 2].map(worker));
 console.log(said.join("\n"));
+
+// A drawer reached directly via ?open=<id> (as from another page) must return focus to that row on Escape (R7-specialist-6-4).
+if (!onlyArg || pages.includes("/accounts")) {
+  const page = await context.newPage();
+  const wrong = [];
+  try {
+    await visit(page, "/accounts");
+    const first = await page.evaluate(() => {
+      const title = document.querySelector('main [data-row] [data-control="title"]');
+      const row = title?.closest("[data-row]"); // the parts of the page have a data-row too, which says "false"
+      return row && title ? { id: row.dataset.row, title: title.innerText.trim().slice(0, 50) } : null;
+    });
+    if (first) {
+      await visit(page, `/accounts?open=${encodeURIComponent(first.id)}`);
+      await page.keyboard.press("Escape");
+      await page.waitForFunction((id) => document.activeElement?.closest("[data-row]")?.dataset.row === id, first.id, { timeout: 5000 }).catch(() => {});
+      const back = await page.evaluate(() => {
+        const e = document.activeElement;
+        return {
+          row: e?.closest("[data-row]")?.dataset.row ?? "",
+          says: e === document.body ? "nothing" : (e?.innerText || e?.id || "").trim().slice(0, 50),
+        };
+      });
+      if (back.row !== first.id) {
+        wrong.push(`after Escape on /accounts?open=${first.id}, focus landed on "${back.says}" (row "${back.row}"), want "${first.title}" (row "${first.id}")`);
+      }
+    }
+  } catch (e) { wrong.push(String(e).split("\n")[0]); }
+  failed += wrong.length;
+  console.log(`${wrong.length ? "FAIL" : "ok  "} /accounts?open=<id> returns focus to row on Escape`);
+  for (const msg of wrong) console.log(`       ${msg}`);
+  await page.close();
+}
+
+// A press that takes its own button along leaves the focus on something, and in the drawer when that was open.
+for (const [address, name, inDrawer] of [["/recurring", /^Mark as paid/, false], ["/accounts?open=confirm", /is still right$/, true], ["/debt?view=loans", /^See the first one/, false]]) {
+  if (onlyArg && !pages.includes(address.split("?open")[0])) continue;
+  const page = await context.newPage();
+  let wrong = "";
+  try {
+    await visit(page, address);
+    const button = page.locator(inDrawer ? "[role=dialog]" : "main").getByRole("button", { name }).first();
+    await button.focus();
+    await button.evaluate((e) => { window.pressed = e; });
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => !window.pressed.isConnected, null, { timeout: 20000 });
+    await page.waitForFunction((inDrawer) => {
+      const e = document.activeElement;
+      return e && e !== document.body && (!inDrawer || e.closest("[role=dialog]"));
+    }, inDrawer, { timeout: 5000 }).catch(() => { wrong = "the focus is on nothing after the button was pressed and went"; });
+  } catch (e) { wrong = String(e).split("\n")[0]; }
+  if (wrong) failed++;
+  console.log(`${wrong ? "FAIL" : "ok  "} ${address}, ${name.source}${wrong ? `: ${wrong}` : ""}`);
+  await page.close();
+}
+
 await context.close();
 await browser.close();
 process.exit(failed ? 1 : 0);

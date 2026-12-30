@@ -29,7 +29,18 @@ type directory struct {
 func (p *page) directory(ctx context.Context, d directory) h.Node {
 	copied := "web.accounts." + d.word
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
-		func(context.Context) h.Node { return quiet(kit.Msg(copied + ".text").Getter(ctx)) },
+		func(context.Context) h.Node {
+			asks, none := kit.Msg(copied+".text").Getter(ctx), kit.Msg(copied+".empty").Getter(ctx)
+			return quiet(func(t *rx.Track) string {
+				switch {
+				case d.canEdit(t):
+					return asks(t)
+				case len(d.rows(t)) == 0:
+					return none(t)
+				}
+				return "" // the list speaks for itself, and who can only look is asked for nothing
+			})
+		},
 		func(context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return len(d.rows(t)) > 0 }, func(ctx context.Context) h.Node {
 				return design.Rows(ctx, design.RowsOpts{Label: drawerLabel(d.listID), Plain: true, Rows: d.rows})
@@ -48,37 +59,34 @@ func (p *page) directory(ctx context.Context, d directory) h.Node {
 
 func drawerLabel(id string) kit.Text { return kit.Msg("web.accounts." + titles[id]) }
 
-// named is one line of a directory: a name, and how many accounts belong to it.
-func (p *page) named(ctx context.Context, listID, id, name string, held int, canEdit bool) design.Row {
-	row := design.Row{ID: id, Title: name, Facts: []design.Fact{{Text: i18n.Plural(ctx, "web.accounts.entry.accounts", float64(held), i18n.Int("count", held))}}}
+// named is one line of a directory: a name, how many accounts belong to it, and how many of them are archived.
+func (p *page) named(ctx context.Context, listID, id, name string, held, archived int, canEdit bool) design.Row {
+	row := design.Row{ID: id, Title: name, Facts: []design.Fact{{Text: i18n.T(ctx, "web.accounts.entry.none")}}}
+	if held > 0 {
+		row.Facts[0].Text = design.Plural(ctx, "web.accounts.entry.accounts", held)
+	}
+	if archived > 0 {
+		row.Facts = append(row.Facts, design.Fact{Text: design.Plural(ctx, "web.accounts.entry.archived", archived)})
+	}
 	if canEdit {
 		at := panel{verb: openVerb, id: listID, sub: id}
 		row.Href = at.href()
-		row.Actions = []widgets.Action{p.inPlace(at, widgets.Action{ID: "edit", Label: kit.Msg("web.accounts.entry.edit")})}
-		row.ActionLabels = []kit.Text{kit.Msg("web.accounts.entry.editOf", i18n.Str("name", name))}
+		row.Actions = []widgets.Action{p.inPlace(at, widgets.Action{ID: "edit", Label: kit.Msg("web.accounts.entry.edit"), Variant: kit.Ghost})}
+		row.ActionLabels = []kit.Text{kit.Msg("web.accounts.entry.editOf", design.Named("name", name))}
 	}
 	return row
 }
 
-func (p *page) canEdit(t *rx.Track) bool {
-	s, _ := p.data.Get(t)
-	return s.CanEdit
-}
-
 func (p *page) groupList(ctx context.Context) h.Node {
 	open := p.follow(ctx)
-	return p.directory(ctx, directory{word: "group", listID: groupsID, canEdit: p.canEdit, rows: func(t *rx.Track) []design.Row {
+	return p.directory(ctx, directory{word: "group", listID: groupsID, canEdit: func(t *rx.Track) bool { return open(t).groups.CanEdit }, rows: func(t *rx.Track) []design.Row {
 		var out []design.Row
-		for _, group := range open(t).groups {
-			out = append(out, p.named(ctx, groupsID, group.ID, group.Name, len(group.Rows), p.canEdit(t)))
+		groups := open(t).groups
+		for _, group := range groups.Rows {
+			out = append(out, p.named(ctx, groupsID, group.ID, group.Name, group.Accounts, group.Archived, groups.CanEdit))
 		}
 		return out
 	}})
-}
-
-// back returns from a form to the list or the record it was opened from.
-func (p *page) back(id string) func() {
-	return func() { p.open(panel{verb: openVerb, id: id}) }
 }
 
 func (p *page) groupForm(ctx context.Context, form accounts.GroupForm) h.Node {
@@ -87,16 +95,24 @@ func (p *page) groupForm(ctx context.Context, form accounts.GroupForm) h.Node {
 		form.ID = kernel.NewID()
 	}
 	o := design.EditorOpts[accounts.GroupDraft]{
-		Initial: form.GroupDraft, Fields: groupFields(ctx, form.Choices), Close: p.back(groupsID),
-		SaveLabel: kit.Msg("web.accounts.group.save"), Saved: kit.Msg("web.accounts.group.saved"),
-		Save: p.area.AddGroup,
+		Initial: form.GroupDraft, Fields: groupFields(ctx, form.Choices), Close: p.back,
+		Save: p.area.AddGroup, SaveLabel: kit.Msg("web.accounts.group.add"), Saved: kit.Msg("web.accounts.group.added"),
 	}
 	if !adds {
-		o.Save = p.saveGroup(form)
-		o.RemoveLabel, o.Removed = kit.Msg("web.accounts.group.remove"), kit.Msg("web.accounts.group.removed")
+		o.Stored, o.Save, o.SaveLabel = true, p.saveGroup(form), kit.Text{}
+		o.RemoveLabel, o.Removed = kit.Msg("web.accounts.group.remove"), removed("group", len(form.AccountIDs)+form.Archived)
 		o.Remove = func(ctx context.Context) (kernel.Receipt, error) { return p.area.RemoveGroup(ctx, form.ID) }
 	}
 	return design.Editor(ctx, o)
+}
+
+// removed says that a group or a bank is gone, and that its accounts are not, when it had any.
+func removed(word string, accounts int) kit.Text {
+	key := "web.accounts." + word + ".removed"
+	if accounts == 0 {
+		key += ".empty"
+	}
+	return kit.Msg(key)
 }
 
 func (p *page) saveGroup(form accounts.GroupForm) func(context.Context, accounts.GroupDraft) (kernel.Receipt, error) {
@@ -108,9 +124,10 @@ func (p *page) saveGroup(form accounts.GroupForm) func(context.Context, accounts
 func groupFields(ctx context.Context, choices []accounts.GroupChoice) func(*validate.TypedForm[accounts.GroupDraft]) []widgets.FormField[accounts.GroupDraft] {
 	options := make([]kit.Option, len(choices))
 	for i, choice := range choices {
-		options[i] = kit.Option{Value: choice.AccountID, Label: kit.Lit(choice.Name)}
+		name := accountName(ctx, choice.Name)
+		options[i] = kit.Option{Value: choice.AccountID, Label: kit.Lit(name)}
 		if choice.OtherGroup != "" {
-			options[i].Label = kit.Lit(i18n.T(ctx, "web.accounts.group.elsewhere", i18n.Str("account", choice.Name), i18n.Str("group", choice.OtherGroup)))
+			options[i].Label = kit.Lit(i18n.T(ctx, "web.accounts.group.elsewhere", design.Named("account", name), design.Named("group", choice.OtherGroup)))
 		}
 	}
 	return func(m *validate.TypedForm[accounts.GroupDraft]) []widgets.FormField[accounts.GroupDraft] {

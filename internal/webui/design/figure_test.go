@@ -171,7 +171,7 @@ func TestReasonsAddUpAndCanBeOpened(t *testing.T) {
 			t.Errorf("%q is missing in %q", want, s.Text())
 		}
 	}
-	s.Press("button", "The home −$200.00")
+	s.Press("button", "The home \u2212\u2060$200.00")
 	if opened != "home" || len(s.QueryAll("li button")) != 2 {
 		t.Errorf("opened %q; %d buttons", opened, len(s.QueryAll("li button")))
 	}

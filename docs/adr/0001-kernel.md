@@ -36,11 +36,13 @@ Read `internal/kernel/doc.go` first. In short:
 
 **Writes.** `Kernel.Do` runs a `Command`: a name (`"accounts.archive"`), the access it needs, and a plan. The plan reads and stages records on a `Tx`. Then the registered reactions and invariants run. Then everything is committed in one step, only if the data is still at the version that was read. Otherwise the plan runs again.
 
-**Reactions and invariants** are `kernel.Hook`s. A consequence that must happen together with a change (a transaction draws down a fund) is a reaction in the area that owns the consequence. A rule that must always hold (the two sides of a transfer cancel out) is an invariant. Neither is called by hand.
+**Reactions and invariants** are `kernel.Hook`s. A consequence that must happen together with a change (a transaction draws down a fund) is a reaction in the area that owns the consequence. A rule that must always hold (the two sides of a transfer cancel out) is an invariant. Neither is called by hand. An Undo or a Redo runs the invariants but no reactions, because it brings back what they wrote. A reaction with `Mends` runs then as well, for what later records depend on, such as the interest of a loan or a matched statement.
 
 **Observers** hear about a commit afterwards. Network calls, notifications and saving to disk go there.
 
-**Undo** comes with every command: pass the `Receipt` to `Kernel.Undo`. It refuses if any of the records changed since.
+**Undo** comes with every command: pass the `Receipt` to `Kernel.Undo`. It takes a change back while its receipt has the last word, and otherwise whenever Activity would take back that change and no other. In every other case it refuses and changes nothing (`formal/activity/HistoryFollows.tla`).
+
+**Sync** does not go through the commands. A rule that a command keeps on one device therefore needs a repair after a sync, in the same function, that comes to the same on every device.
 
 ## Rules for an area
 
@@ -85,7 +87,7 @@ A day is midnight UTC of the household's calendar date, as `Kernel.Today` return
 | Arithmetic: rounding, splitting, interest, schedules, totals | Lean 4 | `formal/lean/CashFlux/*.lean` |
 | Everything else | Go tests | beside the code |
 
-- **TLA+** is required where a sequence matters: a record moves through states, a command depends on an earlier one, or two devices can act at once. Next to `X.cfg` put an `X.<guard>.broken.cfg` for each guard, which switches it off and must fail. A specification that cannot fail says nothing.
+- **TLA+** is required where a sequence matters: a record moves through states, a command depends on an earlier one, or two devices can act at once. Next to `X.cfg` put an `X.<guard>.broken.cfg` for each guard, which switches it off and must fail. A specification that cannot fail says nothing. An area can have more than one: `formal/artifacts` has `Files.tla` for adding and tidying up files, `MoveOut.tla` for moving their contents out of the records after a restore, and `Older.tla` for storing older files the way new ones are stored.
 - **Lean** is required for every formula that produces money. State what a person would be upset about if it were false (*the parts add up*, *the balance reaches zero and never goes below*). `sorry`, `axiom` and `native_decide` are rejected. A file in `formal/lean/generate` then writes inputs and results from the proved definitions, and a Go test compares the Go code with them. That step is what ties the proof to the program, so do not skip it.
 - **Go tests** for each command: it works; bad input is rejected with the right codes; a viewer is refused; a second submit changes nothing; an outdated stamp is refused; a failed commit leaves the data untouched (`Store.Dump` before and after); undo restores it. Use `kerneltest`, whose clock is set late in the evening west of UTC on purpose.
 - A defect gets a test that fails without the fix.
@@ -96,6 +98,8 @@ A day is midnight UTC of the household's calendar date, as `Kernel.Today` return
 go run ./tools/kernelgate          every gate, including TLA+ and Lean
 go run ./tools/kernelgate -area x  only the core and area x, while others have unfinished work in the tree
 go run ./tools/kernelgate -quick   everything except TLA+ and Lean (what CI runs on commits, trains and the port branch)
+go run ./tools/kernelgate -quick -logic     the same without the tests of the interface, which CI runs beside it
+go run ./tools/kernelgate -web -part 2/4    the interface alone, here the second of four parts of its tests
 go run ./tools/kernelgate -proofs  only TLA+ and Lean (what proofs.yml runs nightly on port/proofs and on demand)
 go run ./tools/kernelgate -update  after a deliberate API change
 go run ./tools/kernelgate -listing only rewrites the API listings and the screens budget; enough before a commit, since CI checks it

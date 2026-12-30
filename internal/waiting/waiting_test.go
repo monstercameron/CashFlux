@@ -32,6 +32,15 @@ func older(id, to string, amount int64, day int) domain.Earmark {
 	return domain.Earmark{ID: id, DestinationID: to, Amount: usd(amount), Currency: "USD", CreatedAt: on(day)}
 }
 
+// coming are transfers of which only the side that brings the money is known.
+func coming(all ...domain.Transaction) []waiting.Move {
+	var out []waiting.Move
+	for _, t := range all {
+		out = append(out, waiting.Move{In: t})
+	}
+	return out
+}
+
 func none(string) money.Money { return money.Money{} }
 
 func same(t *testing.T, what string, got, want any) {
@@ -108,7 +117,7 @@ func TestTransfersMakeEntriesTrue(t *testing.T) {
 		return domain.Transaction{AccountID: to, TransferAccountID: "checking", Amount: usd(amount), Date: on(day)}
 	}
 	newer := []domain.Earmark{entry("big", "checking", "card", 9000, 5), entry("small", "checking", "card", 5000, 3)}
-	if got, err := waiting.Made(newer, []domain.Transaction{moves("card", -9000, 6)}, account, rates); err != nil || !reflect.DeepEqual(got, []string{"big"}) {
+	if got, err := waiting.Made(newer, coming(moves("card", -9000, 6)), account, rates); err != nil || !reflect.DeepEqual(got, []string{"big"}) {
 		t.Errorf("a transfer of just as much: got %v, %v", got, err)
 	}
 	all := []domain.Earmark{entry("new", "checking", "card", 5000, 5), entry("old", "checking", "card", 9000, 3), entry("fund", "checking", "fund", 100, 3), older("chf", "depot", 1, 1)}
@@ -131,7 +140,7 @@ func TestTransfersMakeEntriesTrue(t *testing.T) {
 		"nobody knows how much":      {[]domain.Transaction{{AccountID: "depot", TransferAccountID: "checking", Amount: money.New(99, "CHF"), Date: on(9)}}, nil},
 		"the same day":               {[]domain.Transaction{moves("fund", 100, 3)}, []string{"fund"}},
 	} {
-		got, err := waiting.Made(all, tt.added, account, rates)
+		got, err := waiting.Made(all, coming(tt.added...), account, rates)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -153,7 +162,145 @@ func TestAmountsBeyondCountingAreAnError(t *testing.T) {
 	account := func(string) (domain.Account, bool) {
 		return domain.Account{Currency: "USD", Class: domain.ClassLiability, LiabilitySign: domain.LiabilityPositiveOwed}, true
 	}
-	if _, err := waiting.Made(all, []domain.Transaction{{AccountID: "card", TransferAccountID: "checking", Amount: usd(math.MinInt64), Date: on(3)}}, account, rates); err == nil {
+	if _, err := waiting.Made(all, coming(domain.Transaction{AccountID: "card", TransferAccountID: "checking", Amount: usd(math.MinInt64), Date: on(3)}), account, rates); err == nil {
 		t.Error("an amount without an opposite was compared")
+	}
+}
+
+func TestCountsSkipsArchivedEndpointsAndReturnsWhenUnarchived(t *testing.T) {
+	accounts := []domain.Account{
+		{ID: "checking", Currency: "USD"},
+		{ID: "savings", Currency: "USD", Archived: true},
+		{ID: "card", Currency: "USD", Class: domain.ClassLiability, LiabilitySign: domain.LiabilityPositiveOwed},
+		{ID: "old", Currency: "USD", Archived: true},
+	}
+	byID := map[string]domain.Account{}
+	for _, a := range accounts {
+		byID[a.ID] = a
+	}
+	lookup := func(id string) (domain.Account, bool) { a, ok := byID[id]; return a, ok }
+
+	all := []domain.Earmark{
+		entry("active", "checking", "card", 5000, 1),
+		entry("to-archived", "checking", "savings", 2000, 1),
+		entry("from-archived", "old", "card", 3000, 1),
+		older("legacy-archived", "savings", 1000, 1),
+		older("legacy-unknown", "gone", 1000, 1),
+	}
+	got := waiting.Active(all, accounts)
+	want := []domain.Earmark{all[0], all[4]}
+	same(t, "active earmarks", got, want)
+
+	// A transfer into card must not consume the dormant earmark from the archived account.
+	made, err := waiting.Made([]domain.Earmark{entry("from-archived", "old", "card", 3000, 1)},
+		coming(domain.Transaction{AccountID: "card", TransferAccountID: "checking", Amount: usd(-3000), Date: on(2)}), lookup, rates)
+	if err != nil || len(made) != 0 {
+		t.Errorf("Made matched archived source earmark: %v, %v", made, err)
+	}
+
+	// Unarchiving brings the transfer back.
+	accounts[1].Archived = false
+	gotBack := waiting.Active(all, accounts)
+	wantBack := []domain.Earmark{all[0], all[1], all[3], all[4]}
+	same(t, "after unarchive", gotBack, wantBack)
+}
+
+func TestOpenSettlesFromTransferDayOnAndReturnsWhenRemoved(t *testing.T) {
+	accounts := []domain.Account{
+		{ID: "checking", Currency: "USD"},
+		{ID: "card", Currency: "USD", Class: domain.ClassLiability, LiabilitySign: domain.LiabilityNegativeOwed},
+	}
+	all := []domain.Earmark{entry("e1", "checking", "card", 500_00, 15)}
+	future := []domain.Transaction{
+		{ID: "t-in", AccountID: "card", TransferAccountID: "checking", Amount: usd(500_00), Date: on(25)},
+	}
+	// On March 15, the March 25 transfer has not arrived yet: earmark stays open.
+	open15, err := waiting.Open(all, accounts, future, rates, on(15))
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, "before transfer day", open15, all)
+
+	// On March 25 (no write needed), the transfer settles the earmark.
+	open25, err := waiting.Open(all, accounts, future, rates, on(25))
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, "on transfer day", open25, []domain.Earmark{})
+
+	// Ending or removing the transfer brings the earmark back.
+	ended := []domain.Transaction{
+		{ID: "t-in", AccountID: "card", TransferAccountID: "", Amount: usd(500_00), Date: on(25)},
+	}
+	openEnded, err := waiting.Open(all, accounts, ended, rates, on(25))
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, "after transfer ended", openEnded, all)
+}
+
+func TestWhatWasThereAlreadyCarriesNothingOut(t *testing.T) {
+	place := domain.Account{ID: "card", Currency: "USD", Class: domain.ClassLiability, LiabilitySign: domain.LiabilityPositiveOwed}
+	pays := func(id string, amount int64, day int) domain.Transaction {
+		return domain.Transaction{ID: id, AccountID: "card", TransferAccountID: "checking", Amount: usd(amount), Date: on(day)}
+	}
+	alone, elsewhere := pays("alone", -100, 15), pays("elsewhere", -100, 15)
+	alone.TransferAccountID, elsewhere.AccountID = "", "loan"
+	known := waiting.Known(place, nil, []domain.Transaction{pays("today", -200, 15), pays("before", -200, 1), pays("ahead", -200, 16),
+		pays("bought", 300, 15), pays("nothing", 0, 15), alone, elsewhere}, rates, on(15).Add(20*time.Hour))
+	same(t, "known", known, []string{"alone", "before", "today"})
+	same(t, "known a month later", waiting.Known(place, nil, []domain.Transaction{pays("long ago", -200, 1)}, rates, on(1).AddDate(0, 0, 32)), []string(nil))
+
+	account := func(id string) (domain.Account, bool) {
+		return map[string]domain.Account{"card": place, "checking": {ID: "checking", Currency: "USD"}}[id], true
+	}
+	decided := entry("e", "checking", "card", 200, 15)
+	decided.KnownTxnIDs = known
+	moved := pays("before", -200, 17) // the date was corrected
+	for name, tt := range map[string]struct {
+		transfer domain.Transaction
+		want     []string
+	}{
+		"one that was there":          {pays("today", -200, 15), nil},
+		"one that was there, later":   {moved, nil},
+		"one that came the same day":  {pays("new", -200, 15), []string{"e"}},
+		"one that was dated ahead":    {pays("ahead", -200, 16), []string{"e"}},
+		"a new one of the day before": {pays("new", -200, 14), nil},
+	} {
+		got, err := waiting.Made([]domain.Earmark{decided}, coming(tt.transfer), account, rates)
+		if err != nil {
+			t.Fatal(err)
+		}
+		same(t, name, got, tt.want)
+	}
+}
+
+func TestOneInAnotherCurrencyThanItsAccountDoesNotCount(t *testing.T) {
+	accounts := []domain.Account{{ID: "dollars", Currency: "USD"}, {ID: "euros", Currency: "EUR"}}
+	euros, dollars := money.New(90, "EUR"), money.New(100, "USD")
+	for name, c := range map[string]struct {
+		e    domain.Earmark
+		want bool
+	}{
+		"as it is made":       {domain.Earmark{FromID: "dollars", DestinationID: "euros", Amount: dollars, Arrives: &euros}, true},
+		"of an earlier app":   {domain.Earmark{DestinationID: "euros", Amount: dollars}, true},
+		"of an even earlier":  {domain.Earmark{FromID: "dollars", DestinationID: "euros", Amount: money.Money{Amount: 5}, Currency: "USD"}, true},
+		"an account is gone":  {domain.Earmark{FromID: "x", DestinationID: "y", Amount: dollars, Arrives: &euros}, true},
+		"the amount is wrong": {domain.Earmark{FromID: "dollars", DestinationID: "euros", Amount: euros, Arrives: &euros}, false},
+	} {
+		if got := len(waiting.Active([]domain.Earmark{c.e}, accounts)) == 1; got != c.want {
+			t.Errorf("%s: counts = %v", name, got)
+		}
+	}
+}
+
+// Two entries for one place that say different currencies are two amounts, and no reason to know nothing.
+func TestMoneyForOnePlaceInTwoCurrencies(t *testing.T) {
+	euros := money.New(90, "EUR")
+	all := []domain.Earmark{{ID: "a", FromID: "cash", DestinationID: "fund", Amount: usd(100)}, {ID: "b", FromID: "cash", DestinationID: "fund", Amount: usd(100), Arrives: &euros},
+		{ID: "c", FromID: "other", DestinationID: "fund", Amount: usd(50)}}
+	got, err := waiting.TakenOff(all, func(id string) bool { return id != "fund" }, func(string) money.Money { return usd(30) })
+	if err != nil || !reflect.DeepEqual(got, []money.Money{usd(120), euros}) {
+		t.Errorf("got %v, %v", got, err)
 	}
 }

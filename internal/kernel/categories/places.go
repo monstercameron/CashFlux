@@ -4,6 +4,7 @@ package categories
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -13,7 +14,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/learntally"
+	"github.com/monstercameron/CashFlux/internal/moneyback"
 	"github.com/monstercameron/CashFlux/internal/rules"
 	"github.com/monstercameron/CashFlux/internal/savedtxnview"
 	"github.com/monstercameron/CashFlux/internal/txntemplate"
@@ -35,6 +38,15 @@ const (
 // write saves one thing that names another category now.
 type write func(*kernel.Tx) error
 
+func save(tx *kernel.Tx, writes []write) error {
+	for _, write := range writes {
+		if err := write(tx); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // place is where ids of categories are stored. Uses, Merge, Remove and what a merge says beforehand
 // all go through the same list, so that they cannot disagree about what names a category (#646).
 type place interface {
@@ -47,14 +59,14 @@ type place interface {
 
 // places are the uses of a category in the order they are listed.
 var places = []place{
-	records[domain.Budget]{UsedByBudget, kernel.Budgets, func(v domain.Budget) (string, string) { return v.ID, v.Name }},
-	records[domain.Goal]{UsedByGoal, kernel.Goals, func(v domain.Goal) (string, string) { return v.ID, v.Name }},
-	records[domain.Recurring]{UsedByBill, kernel.Recurring, func(v domain.Recurring) (string, string) { return v.ID, v.Label }},
+	budgetRecords{records[domain.Budget]{UsedByBudget, kernel.Budgets, func(v domain.Budget) (string, string) { return v.ID, v.Name }}},
+	goalRecords{records[domain.Goal]{UsedByGoal, kernel.Goals, func(v domain.Goal) (string, string) { return v.ID, v.Name }}},
+	billRecords{records[domain.Recurring]{UsedByBill, kernel.Recurring, func(v domain.Recurring) (string, string) { return v.ID, v.Label }}},
 	records[rules.Rule]{UsedByRules, kernel.Rules, func(rules.Rule) (string, string) { return "", "" }},
 	value{UsedByFavorite, kernel.Values, txntemplate.Key, favorites},
-	records[workflow.Workflow]{UsedByWorkflow, kernel.Workflows, func(v workflow.Workflow) (string, string) { return v.ID, v.Name }},
+	workflowRecords{records[workflow.Workflow]{UsedByWorkflow, kernel.Workflows, func(v workflow.Workflow) (string, string) { return v.ID, v.Name }}},
 	value{UsedByFilter, kernel.SettingValues, viewsKey, savedFilters},
-	records[domain.Placement]{UsedByTile, kernel.Placements, func(v domain.Placement) (string, string) { return v.ID, v.Spec.Title }},
+	tiles{records[domain.Placement]{UsedByTile, kernel.Placements, func(v domain.Placement) (string, string) { return v.ID, v.Spec.Title }}},
 	widgets{},
 	value{UsedByIncome, kernel.SettingValues, kernelread.PreferencesKey, nil},
 	value{UsedByTaxes, kernel.SettingValues, taxKey, nil},
@@ -63,9 +75,14 @@ var places = []place{
 }
 
 // followers move along with a merge and lose the id when its category is deleted, and nobody has to
-// be told: what the app has learned about payees, the filter that was last open, and imports with
-// what they need to be taken back.
-var followers = []place{learned{}, value{"", kernel.Values, filterKey, nil}, imports{}}
+// be told: what the app has learned about payees, the filter that was last open, imports with what they need
+// to be taken back, and the categories that money back gets again without its mark.
+var followers = []place{learned{}, value{"", kernel.Values, filterKey, nil}, imports{}, takenOff{}}
+
+// unlisted is a place that is not among the uses of a category.
+type unlisted struct{}
+
+func (unlisted) uses(*books, func([]string, Use)) error { return nil }
 
 func (b *books) resolve(idOrName string) string {
 	if b.exists(idOrName) {
@@ -76,14 +93,47 @@ func (b *books) resolve(idOrName string) string {
 			return c.ID
 		}
 	}
+	if b.fromID != "" && b.fromName != "" && strings.EqualFold(b.fromName, idOrName) {
+		return b.fromID
+	}
 	return idOrName
 }
 
-// uses returns what names each category, in the order of places and then by name.
+// usesDeps are the tables with something that can name a category, and the categories themselves: some
+// places name one by its name.
+var usesDeps = []string{
+	kernel.Categories.Table(), kernel.Budgets.Table(), kernel.Goals.Table(), kernel.Recurring.Table(), kernel.Rules.Table(),
+	kernel.Workflows.Table(), kernel.Placements.Table(), kernel.CustomPages.Table(), kernel.Values.Table(), kernel.SettingValues.Table(),
+}
+
+// uses returns what names each category, in the order of places and then by name. The page and every
+// category that is opened ask for it, so it is kept until something it depends on changes.
 func (b *books) uses() (map[string][]Use, error) {
 	if b.known != nil {
 		return b.known, nil
 	}
+	var err error
+	b.known, err = kernel.Cached(b.r, "categories.uses", "", usesDeps, cloneUses, func() (map[string][]Use, error) {
+		own := &books{r: b.r}
+		all, err := kernel.List(b.r, kernel.Categories)
+		if err != nil {
+			return nil, err
+		}
+		own.nest(all)
+		return own.readUses()
+	})
+	return b.known, err
+}
+
+func cloneUses(in map[string][]Use) map[string][]Use {
+	out := make(map[string][]Use, len(in))
+	for id, list := range in {
+		out[id] = slices.Clone(list)
+	}
+	return out
+}
+
+func (b *books) readUses() (map[string][]Use, error) {
 	out := map[string][]Use{}
 	for _, p := range places {
 		here := map[string][]Use{}
@@ -102,7 +152,6 @@ func (b *books) uses() (map[string][]Use, error) {
 			out[id] = append(out[id], list...)
 		}
 	}
-	b.known = out
 	return out, nil
 }
 
@@ -121,21 +170,36 @@ func (b *books) moves(from, to string) ([]write, error) {
 
 func (b *books) moveRows(from, to string) []write {
 	var out []write
-	for _, t := range b.transactions {
+	target, hasTarget := b.byID[to]
+	for i, t := range b.transactions {
 		if !slices.Contains(named(t), from) {
 			continue
 		}
-		if t.CategoryID == from {
-			t.CategoryID = to
-		}
-		// Two lines of one category stay two: each can be for another person.
-		t.Splits = slices.Clone(t.Splits)
-		for i := range t.Splits {
-			if t.Splits[i].CategoryID == from {
-				t.Splits[i].CategoryID = to
+		if t.IsTransfer() {
+			t.ClearTransferExtras()
+		} else {
+			if t.CategoryID == from {
+				if t.HasSplits() || (to != "" && hasTarget && !t.CategoryFits(target.Kind)) {
+					t.CategoryID = ""
+				} else {
+					t.CategoryID = to
+				}
+			}
+			// Two lines of one category stay two: each can be for another person.
+			t.Splits = slices.Clone(t.Splits)
+			for j := range t.Splits {
+				if t.Splits[j].CategoryID == from {
+					if to != "" && hasTarget && !t.CategoryFits(target.Kind) {
+						t.Splits[j].CategoryID = ""
+					} else {
+						t.Splits[j].CategoryID = to
+					}
+				}
 			}
 		}
-		out = append(out, func(tx *kernel.Tx) error { return kernel.Put(tx, kernel.Transactions, t) })
+		b.transactions[i] = t
+		movedTx := t
+		out = append(out, func(tx *kernel.Tx) error { return kernel.Put(tx, kernel.Transactions, movedTx) })
 	}
 	return out
 }
@@ -168,6 +232,10 @@ func (p records[T]) moves(b *books, from, to string) ([]write, error) {
 	if err != nil {
 		return nil, err
 	}
+	return movesOf(b, all, from, to, func(tx *kernel.Tx, next T) error { return kernel.Put(tx, p.from, next) })
+}
+
+func movesOf[T any](b *books, all []T, from, to string, put func(*kernel.Tx, T) error) ([]write, error) {
 	var out []write
 	for _, v := range all {
 		next, changed, err := moved(b, v, from, to)
@@ -175,10 +243,128 @@ func (p records[T]) moves(b *books, from, to string) ([]write, error) {
 			return nil, err
 		}
 		if changed {
+			out = append(out, func(tx *kernel.Tx) error { return put(tx, next) })
+		}
+	}
+	return out, nil
+}
+
+// billRecords hides soft-removed bills from category usage and leaves them alone when a category is
+// deleted without a replacement so past-month budget figures stay intact. On a merge they move with
+// the category so the merged budget keeps its past months.
+type billRecords struct{ records[domain.Recurring] }
+
+func (p billRecords) uses(b *books, add func([]string, Use)) error {
+	all, err := kernel.List(b.r, p.from)
+	if err != nil {
+		return err
+	}
+	for _, v := range all {
+		if !v.RemovedOn.IsZero() {
+			continue
+		}
+		ids, err := idsOf(b, v)
+		if err != nil {
+			return err
+		}
+		id, name := p.name(v)
+		add(ids, Use{Kind: p.kind, ID: id, Name: name, Count: 1})
+	}
+	return nil
+}
+
+func (p billRecords) moves(b *books, from, to string) ([]write, error) {
+	all, err := kernel.List(b.r, p.from)
+	if err != nil {
+		return nil, err
+	}
+	if to != "" {
+		return movesOf(b, all, from, to, func(tx *kernel.Tx, next domain.Recurring) error { return kernel.Put(tx, p.from, next) })
+	}
+	parent, err := survivingParent(b, from)
+	if err != nil {
+		return nil, err
+	}
+	if parent != "" {
+		if kept, err := budgetTracksDirectly(b, from); err != nil {
+			return nil, err
+		} else if kept {
+			parent = ""
+		}
+	}
+	var out []write
+	for _, v := range all {
+		if v.RemovedOn.IsZero() {
+			next, changed, err := moved(b, v, from, "")
+			if err != nil {
+				return nil, err
+			}
+			if changed {
+				out = append(out, func(tx *kernel.Tx) error { return kernel.Put(tx, p.from, next) })
+			}
+			continue
+		}
+		if parent == "" {
+			continue
+		}
+		if next, changed := moveRemovedBillCategory(v, from, parent); changed {
 			out = append(out, func(tx *kernel.Tx) error { return kernel.Put(tx, p.from, next) })
 		}
 	}
 	return out, nil
+}
+
+// goalRecords are goals, which are changed through goalbook.
+type goalRecords struct{ records[domain.Goal] }
+
+func (p goalRecords) moves(b *books, from, to string) ([]write, error) {
+	all, err := goalbook.All(b.r, b.today)
+	if err != nil {
+		return nil, err
+	}
+	return movesOf(b, all, from, to, goalbook.Put)
+}
+
+// tiles are the tiles of the boards. The history records what somebody made and leaves out the others, so an Undo
+// from Activity could not bring their category back. Those keep the id, and count for the category that it
+// stands for now.
+type tiles struct{ records[domain.Placement] }
+
+func recordedTile(v domain.Placement) bool {
+	return kernel.InHistory(kernel.Placements.Table(), v.Surface+"/"+v.ID)
+}
+
+func (p tiles) uses(b *books, add func([]string, Use)) error {
+	all, err := kernel.List(b.r, p.from)
+	if err != nil {
+		return err
+	}
+	for _, v := range all {
+		ids, err := idsOf(b, v)
+		if err != nil {
+			return err
+		}
+		if !recordedTile(v) {
+			for i, id := range ids {
+				if ids[i], err = kernel.Successor(b.r, kernel.Categories.Table(), id); err != nil {
+					return err
+				}
+			}
+			ids = slices.DeleteFunc(ids, func(id string) bool { return id == "" })
+		}
+		id, name := p.name(v)
+		add(ids, Use{Kind: p.kind, ID: id, Name: name, Count: 1})
+	}
+	return nil
+}
+
+func (p tiles) moves(b *books, from, to string) ([]write, error) {
+	all, err := kernel.List(b.r, p.from)
+	if err != nil {
+		return nil, err
+	}
+	all = slices.DeleteFunc(all, func(v domain.Placement) bool { return !recordedTile(v) })
+	return movesOf(b, all, from, to, func(tx *kernel.Tx, next domain.Placement) error { return kernel.Put(tx, p.from, next) })
 }
 
 func idsOf(b *books, value any) ([]string, error) {
@@ -241,42 +427,50 @@ type value struct {
 	each  func(b *books, raw string, add func([]string, Use)) error
 }
 
+// uses reads the ids as they are stored, to find those that are missing. One that went into another category
+// counts for that one, as every page reads it.
 func (p value) uses(b *books, add func([]string, Use)) error {
-	raw, _, err := kernel.Value(b.r, p.space, p.name)
+	raw, _, err := kernel.Stored(b.r, p.space, p.name)
 	if err != nil || raw == "" {
 		return err
 	}
+	var failed error
+	now := func(ids []string, use Use) {
+		ids = slices.Clone(ids)
+		for i, id := range ids {
+			next, err := kernel.Successor(b.r, kernel.Categories.Table(), id)
+			failed = cmp.Or(failed, err)
+			ids[i] = cmp.Or(next, id)
+		}
+		slices.Sort(ids)
+		add(slices.Compact(ids), use)
+	}
 	if p.each != nil {
-		return p.each(b, raw, add)
+		return cmp.Or(p.each(b, raw, now), failed)
 	}
 	ids, err := categoryids.In([]byte(raw), b.resolve)
 	if err != nil {
-		return fmt.Errorf("categories: %s: %w", p.name, err)
+		return cmp.Or(kernel.MayGuess(b.r, p.name), failed)
 	}
-	add(ids, Use{Kind: p.kind, Count: 1})
-	return nil
+	now(ids, Use{Kind: p.kind, Count: 1})
+	return failed
 }
 
 func (p value) moves(b *books, from, to string) ([]write, error) {
-	raw, _, err := kernel.Value(b.r, p.space, p.name)
+	raw, _, err := kernel.Stored(b.r, p.space, p.name)
 	if err != nil || raw == "" {
 		return nil, err
 	}
-	next, err := categoryids.Move([]byte(raw), from, to, b.resolve)
-	if err != nil {
-		return nil, fmt.Errorf("categories: %s: %w", p.name, err)
+	next, err := kernel.Passed(p.space, p.name, raw, kernel.Categories.Table(), from, to)
+	if err != nil || next == raw {
+		return nil, err
 	}
-	if string(next) == raw {
-		return nil, nil
-	}
-	return []write{func(tx *kernel.Tx) error { return kernel.SetValue(tx, p.space, p.name, string(next)) }}, nil
+	return []write{func(tx *kernel.Tx) error { return kernel.SetValue(tx, p.space, p.name, next) }}, nil
 }
 
 func favorites(b *books, raw string, add func([]string, Use)) error {
 	var saved txntemplate.Store
-	if err := json.Unmarshal([]byte(raw), &saved); err != nil {
-		return fmt.Errorf("categories: read the favorites: %w", err)
-	}
+	_ = json.Unmarshal([]byte(raw), &saved) // favorites that nobody can read have no categories
 	for _, t := range saved.Items {
 		if t.CategoryID != "" {
 			add([]string{t.CategoryID}, Use{Kind: UsedByFavorite, ID: t.ID, Name: t.Name, Count: 1})
@@ -287,9 +481,7 @@ func favorites(b *books, raw string, add func([]string, Use)) error {
 
 func savedFilters(b *books, raw string, add func([]string, Use)) error {
 	var kept map[string]string
-	if err := json.Unmarshal([]byte(raw), &kept); err != nil {
-		return fmt.Errorf("categories: read the saved filters: %w", err)
-	}
+	_ = json.Unmarshal([]byte(raw), &kept) // and neither have such filters
 	for _, v := range savedtxnview.List(kept) {
 		ids, err := idsOf(b, v)
 		if err != nil {
@@ -301,18 +493,12 @@ func savedFilters(b *books, raw string, add func([]string, Use)) error {
 }
 
 // learned is how often a payee was filed where, from which the app suggests a category.
-type learned struct{}
-
-func (learned) uses(*books, func([]string, Use)) error { return nil }
+type learned struct{ unlisted }
 
 func (learned) moves(b *books, from, to string) ([]write, error) {
-	raw, _, err := kernel.Value(b.r, kernel.SettingValues, tallyKey)
-	if err != nil || raw == "" {
+	tally, _, err := kernel.Saved[learntally.Tally](b.r, kernel.SettingValues, tallyKey)
+	if err != nil {
 		return nil, err
-	}
-	var tally learntally.Tally
-	if err := json.Unmarshal([]byte(raw), &tally); err != nil {
-		return nil, fmt.Errorf("categories: read what was learned: %w", err)
 	}
 	changed := false
 	for _, times := range tally {
@@ -338,9 +524,7 @@ func (learned) moves(b *books, from, to string) ([]write, error) {
 
 // imports are the lines of files, with the category a person chose, and what a payment was filed in
 // before an import changed it.
-type imports struct{}
-
-func (imports) uses(*books, func([]string, Use)) error { return nil }
+type imports struct{ unlisted }
 
 func (imports) moves(b *books, from, to string) ([]write, error) {
 	documents, err := kernel.List(b.r, kernel.Documents)
@@ -355,6 +539,36 @@ func (imports) moves(b *books, from, to string) ([]write, error) {
 				return nil, err
 			}
 			out = append(out, writes...)
+		}
+	}
+	return out, nil
+}
+
+// takenOff are the income categories that payments had before they were marked as money back.
+type takenOff struct{ unlisted }
+
+func (takenOff) moves(b *books, from, to string) ([]write, error) {
+	var out []write
+	for _, t := range b.transactions {
+		if !t.IsMoneyBack() {
+			continue
+		}
+		key := moneyback.Key(t.ID)
+		raw, _, err := kernel.Value(b.r, kernel.Values, key)
+		if err != nil {
+			return nil, err
+		}
+		was, err := moneyback.Read(raw)
+		if err != nil {
+			return nil, err
+		}
+		next := was.Move(from, to).String()
+		switch next {
+		case raw:
+		case "":
+			out = append(out, func(tx *kernel.Tx) error { return kernel.ClearValue(tx, kernel.Values, key) })
+		default:
+			out = append(out, func(tx *kernel.Tx) error { return kernel.SetValue(tx, kernel.Values, key, next) })
 		}
 	}
 	return out, nil

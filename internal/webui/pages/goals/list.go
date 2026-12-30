@@ -6,8 +6,6 @@ import (
 	"context"
 	"maps"
 	"slices"
-	"strconv"
-	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -155,7 +153,7 @@ func (p *page) checkIn(id string) {
 func progress(ctx context.Context, s goals.Page, row goals.Row) string {
 	switch {
 	case row.Standing == goals.Unknown:
-		return i18n.T(ctx, "web.goals.row.rate", with("currencies", strings.Join(row.Missing, i18n.T(ctx, "web.goals.sep"))))
+		return i18n.T(ctx, "web.goals.row.rate", with("currencies", design.Listed(ctx, row.Missing)))
 	case row.Measure == goals.Once:
 		if row.Day.IsZero() {
 			return ""
@@ -166,7 +164,7 @@ func progress(ctx context.Context, s goals.Page, row goals.Row) string {
 		if !row.Day.IsZero() {
 			key += ".day"
 		}
-		return i18n.Plural(ctx, key, float64(row.Count), i18n.Int("done", row.Done), i18n.Int("count", row.Count), with("day", design.Day(ctx, row.Day, s.Today)))
+		return design.Plural(ctx, key, row.Count, design.Count("done", row.Done), with("day", design.Day(ctx, row.Day, s.Today)))
 	case row.Day.IsZero() || row.Standing == goals.Reached || row.Standing == goals.Finished:
 		return i18n.T(ctx, "web.goals.row.of", with("amount", textOf(row.Have)), with("target", textOf(row.Target)))
 	}
@@ -181,15 +179,15 @@ func reading(ctx context.Context, s goals.Page, row goals.Row) string {
 	case r.Kind == goals.ReadsOpen, r.Kind == goals.ReadsFinished && r.Day.IsZero():
 		return ""
 	case r.Kind == goals.ReadsStreak:
-		return i18n.T(ctx, key, i18n.Int("count", r.Count))
+		return i18n.T(ctx, key, design.Count("count", r.Count))
 	}
 	return i18n.T(ctx, key, with("amount", design.AmountText(r.Amount)), with("day", design.Day(ctx, r.Day, s.Today)))
 }
 
 // with is a value in a message.
-func with(name, text string) i18n.Arg { return i18n.Str(name, text) }
+func with(name, text string) i18n.Arg { return design.Named(name, text) }
 
-func count(name string, n int) design.Part { return design.Word(name, strconv.Itoa(n)) }
+func count(name string, n int) design.Part { return design.Word(name, design.CountText(n)) }
 
 // run changes something at once and offers to take it back.
 func (p *page) run(do func(context.Context) (kernel.Receipt, error), done kit.Text) {

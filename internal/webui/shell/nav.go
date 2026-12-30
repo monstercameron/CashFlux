@@ -33,7 +33,9 @@ var Copy = withFind(withMenu(i18n.Catalog{Messages: map[string]string{
 	"web.nav.daily":        "Every day",
 	"web.nav.plan.group":   "Plan",
 	"web.nav.understand":   "Understand",
+	"web.nav.organize":     "Organize",
 	"web.nav.setup":        "Set up",
+	"web.nav.setup.group":  "Settings & help",
 	"web.nav.dashboard":    "Home",
 	"web.nav.transactions": "Transactions",
 	// The bottom bar of a phone has room for eight or nine letters.
@@ -113,11 +115,7 @@ var (
 	baseNavGroups = sync.OnceValue(func() []design.MenuGroup {
 		out := make([]design.MenuGroup, len(groups))
 		for i, group := range groups {
-			label := "web.nav." + group.ID
-			if group.ID == "plan" {
-				label += ".group" // "plan" is also the id of the Fix my finances page
-			}
-			out[i].ID, out[i].Label = group.ID, kit.Msg(label)
+			out[i].ID, out[i].Label = group.ID, groupLabel(group.ID)
 			out[i].Items = make([]design.MenuItem, len(group.Entries))
 			for j, d := range group.Entries {
 				out[i].Items[j] = design.MenuItem{NavItem: widgets.NavItem{ID: d.ID, Label: kit.Msg("web.nav." + d.ID), Href: d.Address, Leading: design.Sign(d.Address)}}
@@ -127,16 +125,24 @@ var (
 	})
 )
 
-// withOwn puts the pages people made themselves before the ones that set up the app. Without any
-// there is no such group.
+// groupLabel is the name of a group of CashFlux. Two groups share their ID with a page of another name: "plan"
+// is Fix my finances, and "setup" is the first start.
+func groupLabel(id string) kit.Text {
+	if id == "plan" || id == "setup" {
+		id += ".group"
+	}
+	return kit.Msg("web.nav." + id)
+}
+
+// withOwn puts the pages people made themselves into their group.
 func withOwn(groups []design.MenuGroup, list pages.List, onPick func()) []design.MenuGroup {
-	own := design.MenuGroup{ID: "own", Label: kit.Msg("web.nav.own")}
+	own := &groups[slices.IndexFunc(groups, func(g design.MenuGroup) bool { return g.ID == string(design.AreaOwn) })]
 	for _, page := range list.Pages {
 		if !page.Hidden {
 			own.Items = append(own.Items, design.MenuItem{NavItem: widgets.NavItem{ID: "own-" + page.ID, Label: kit.Lit(page.Name), Href: "/p/" + page.Slug, Leading: ownSign, OnClick: onPick}})
 		}
 	}
-	return slices.Insert(groups, len(groups)-1, own)
+	return groups
 }
 
 func navGroups(onPick func()) []design.MenuGroup {

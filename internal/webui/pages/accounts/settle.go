@@ -7,7 +7,6 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
-	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -23,7 +22,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// Copies keeps the household as it is before a debt is settled, because settling has no undo.
+// Copies keeps the household as it is before a debt is settled, for when an Undo is no longer possible.
 type Copies interface {
 	// KeepCopy returns kernel.ErrConflict when the household changed while it was copied.
 	KeepCopy(ctx context.Context, why settings.CopyWhy) (settings.Copy, error)
@@ -38,14 +37,6 @@ type Device struct {
 
 func (d Device) unsynced() bool { return d.Unsynced != nil && d.Unsynced() }
 
-// waiting are the debts that need a person (#530). The others are corrected without one.
-func waiting(all accounts.DebtRepairs) []accounts.DebtRepairRow {
-	pick := func(state accounts.DebtState) []accounts.DebtRepairRow {
-		return slices.DeleteFunc(slices.Clone(all.Rows), func(row accounts.DebtRepairRow) bool { return row.State != state })
-	}
-	return append(pick(accounts.DebtAsks), pick(accounts.DebtWaits)...)
-}
-
 // debtNeed asks about the debts that wait for a person, or returns nil when there are none. It leads to
 // the first, and when that is settled it asks about the next.
 func debtNeed(ctx context.Context, debts []accounts.DebtRepairRow, canEdit bool) *design.Attention {
@@ -55,18 +46,21 @@ func debtNeed(ctx context.Context, debts []accounts.DebtRepairRow, canEdit bool)
 	first := debts[0]
 	same := slices.DeleteFunc(slices.Clone(debts), func(row accounts.DebtRepairRow) bool { return row.State != first.State })
 	key := "web.accounts.need.settle"
-	if first.State == accounts.DebtWaits {
+	switch first.State {
+	case accounts.DebtWaits:
 		key = "web.accounts.need.settleLater"
+	case accounts.DebtLeft:
+		key = "web.accounts.need.settleLeft"
 	}
 	out := &design.Attention{ID: "need-settle", Tone: design.Watch}
 	if len(same) > maxNamed {
-		out.Text = design.SayCount(key+".count", len(same), design.Word("count", strconv.Itoa(len(same))))
+		out.Text = design.SayCount(key+".count", len(same), design.Word("count", design.CountText(len(same))))
 	} else {
 		names := make([]string, len(same))
 		for i, row := range same {
-			names[i] = row.Account
+			names[i] = accountName(ctx, row.Account)
 		}
-		out.Text = design.SayCount(key, len(same), design.Word("accounts", listed(ctx, names)))
+		out.Text = design.SayCount(key, len(same), design.Word("accounts", design.Listed(ctx, names)))
 	}
 	label := "web.accounts.act.settle"
 	if !canEdit {
@@ -89,7 +83,7 @@ func (p *page) question(ctx context.Context, accountID string) (debtQuestion, er
 	if err != nil {
 		return debtQuestion{}, err
 	}
-	debts := waiting(all)
+	debts := all.Waiting()
 	i := slices.IndexFunc(debts, func(row accounts.DebtRepairRow) bool { return row.AccountID == accountID })
 	if i < 0 {
 		return debtQuestion{}, kernel.ErrNotFound
@@ -97,32 +91,33 @@ func (p *page) question(ctx context.Context, accountID string) (debtQuestion, er
 	return debtQuestion{debts[i], all.CanEdit, unsynced}, nil
 }
 
-// way is an answer, and the balance it leads to.
+// way is an answer, and the part of the copy keys that belongs to it.
 type way struct {
-	// word is the part of the copy keys that belongs to the answer.
-	word    string
-	reading accounts.DebtReading
-	balance money.Money
+	accounts.DebtAnswer
+	word string
 }
 
 func (q debtQuestion) ways() []way {
-	var out []way
-	if q.Shown != nil {
-		word := "shown"
-		if !q.On.IsZero() {
-			// The entry came after the correction, or is doubted since. By now it counts the other way.
-			word = "before"
-		}
-		out = append(out, way{word, accounts.DebtAsShown, *q.Shown})
-	}
-	if q.Typed != nil {
-		word := "typed"
-		if q.State == accounts.DebtWaits {
-			word = "alone"
-		}
-		out = append(out, way{word, accounts.DebtAsTyped, *q.Typed})
+	answers := q.Answers()
+	out := make([]way, len(answers))
+	for i, answer := range answers {
+		out[i] = way{answer, q.word(answer.Reading)}
 	}
 	return out
+}
+
+func (q debtQuestion) word(reading accounts.DebtReading) string {
+	switch {
+	case reading == accounts.DebtUndecided:
+		return "left"
+	case reading == accounts.DebtAsShown && !q.On.IsZero():
+		return "before" // the entry came after the correction, or is doubted since: by now it counts the other way
+	case reading == accounts.DebtAsShown:
+		return "shown"
+	case q.State == accounts.DebtWaits:
+		return "alone"
+	}
+	return "typed"
 }
 
 // settling is the drawer in which a person says how the entries of a debt were meant.
@@ -144,26 +139,30 @@ type choice struct {
 func (p *page) settling(ctx context.Context) h.Node {
 	open := p.follow(ctx)
 	s := &settling{page: p, now: func(t *rx.Track) debtQuestion { return open(t).question }, asking: rx.New(false), chosen: rx.New(choice{})}
-	return h.Fragment(widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: []func(context.Context) h.Node{
+	// It is there to be read first, so it opens at its top and not at its first link.
+	return h.Fragment(h.Div(h.Data("record", ""), widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node { return quiet(func(t *rx.Track) string { return s.now(t).why(ctx) }) },
 		s.entries,
 		s.purchases,
 		s.answers,
 		s.elsewhere,
-	}}), s.confirm(ctx))
+	}})), s.confirm(ctx))
 }
 
 // why says why there is a question. When no answer is possible yet, the kernel's own words say what
 // has to be put right first.
 func (q debtQuestion) why(ctx context.Context) string {
-	account := i18n.Str("account", q.Account)
+	name := accountName(ctx, q.Account)
+	account := design.Named("account", name)
 	switch {
 	case q.State == accounts.DebtWaits || len(q.ways()) == 0:
 		problem := kernel.Problem{Code: q.Question}
 		if q.Question == accounts.ProblemDebtStatement {
-			problem.Args = []any{q.Account, q.Statement}
+			problem.Args = []any{name, q.Statement}
 		}
 		return design.Use(ctx).Problem(&kernel.InvalidError{Problems: []kernel.Problem{problem}})
+	case q.State == accounts.DebtLeft:
+		return i18n.T(ctx, "web.accounts.settle.why.left", account)
 	case len(q.Open) == 0:
 		return i18n.T(ctx, "web.accounts.settle.why.checked", account)
 	}
@@ -208,19 +207,13 @@ func (s *settling) list(title string, pick func(debtQuestion) []accounts.Stateme
 }
 
 func (s *settling) entry(ctx context.Context, entry accounts.StatementRow) design.Row {
-	name, written := entry.Payee, "web.accounts.settle.in"
-	if name == "" {
-		name = entry.Description
-	}
-	if name == "" {
-		name = i18n.T(ctx, "web.accounts.match.unnamed")
-	}
-	if entry.Amount.IsNegative() {
+	written := "web.accounts.settle.in"
+	if entry.TakesOut() {
 		written = "web.accounts.settle.out"
 	}
 	return design.Row{
-		ID: entry.ID, Title: name, Href: pageOf("/transactions", design.OpenKey, entry.ID), Total: &kernel.Total{Amount: entry.Amount.Abs()},
-		Facts: []design.Fact{{Text: design.Day(ctx, entry.Day, s.page.today())}, {Text: i18n.T(ctx, written)}},
+		ID: entry.ID, Title: nameOf(ctx, entry), Href: pageOf("/transactions", design.OpenKey, entry.ID), Total: &kernel.Total{Amount: absMoney(entry.Amount)},
+		Facts: []design.Fact{{Text: design.DayStarts(ctx, entry.Day, s.page.today())}, {Text: i18n.T(ctx, written)}},
 	}
 }
 
@@ -228,11 +221,15 @@ func (s *settling) entry(ctx context.Context, entry accounts.StatementRow) desig
 type debtShape struct {
 	shown, typed, before money.Money
 	hasShown, hasTyped   bool
-	edit, late, wait     bool
+	edit, late           bool
+	state                accounts.DebtState
 }
 
 func (q debtQuestion) shape() debtShape {
-	out := debtShape{before: q.Before, edit: q.edit, late: !q.On.IsZero(), wait: q.State == accounts.DebtWaits}
+	out := debtShape{before: q.Before, edit: q.edit, late: !q.On.IsZero(), state: q.State}
+	if q.State == accounts.DebtLeft {
+		out.typed = q.After
+	}
 	if q.Shown != nil {
 		out.shown, out.hasShown = *q.Shown, true
 	}
@@ -273,9 +270,9 @@ func (s *settling) answer(q debtQuestion, w way) func(context.Context) h.Node {
 		items := []func(context.Context) h.Node{func(ctx context.Context) h.Node { return quiet(rx.Const(q.effect(ctx, w))) }}
 		if q.edit {
 			items = append(items, func(ctx context.Context) h.Node {
-				return h.Div(kit.Button(ctx, kit.ButtonOpts{
+				return h.Div(design.Button(ctx, kit.ButtonOpts{
 					Common: kit.Common{ID: "settle-" + w.word, Disabled: s.page.do.IsBusy}, Variant: kit.Outline,
-					Label: kit.Msg("web.accounts.settle."+w.word+".use", i18n.Str("balance", owed(ctx, w.balance))),
+					Label: kit.Msg("web.accounts.settle."+w.word+".use", i18n.Str("balance", owed(ctx, w.Balance))),
 					OnClick: func() {
 						s.chosen.Set(choice{way: w, id: q.AccountID, account: q.Account, before: q.Before, unsynced: q.unsynced})
 						s.asking.Set(true)
@@ -291,25 +288,13 @@ func (s *settling) answer(q debtQuestion, w way) func(context.Context) h.Node {
 func (q debtQuestion) effect(ctx context.Context, w way) string {
 	key := "web.accounts.settle.becomes"
 	switch {
-	case w.balance == q.Before:
+	case w.Stays:
 		key = "web.accounts.settle.stays"
 	case w.word == "shown":
 		key = "web.accounts.settle.certain" // the entries in question change nothing, others do
 	}
 	return i18n.T(ctx, "web.accounts.settle."+w.word) + " " +
-		i18n.T(ctx, key, i18n.Str("before", owed(ctx, q.Before)), i18n.Str("after", owed(ctx, w.balance)))
-}
-
-// owed writes the balance of a debt without a minus: "$495 owed".
-func owed(ctx context.Context, balance money.Money) string {
-	key := "web.accounts.settle.owed"
-	switch {
-	case balance.IsZero():
-		key = "web.accounts.settle.nothing"
-	case balance.IsPositive():
-		key = "web.accounts.settle.credit"
-	}
-	return i18n.T(ctx, key, i18n.Str("amount", design.AmountText(balance.Abs())))
+		i18n.T(ctx, key, i18n.Str("before", owed(ctx, q.Before)), i18n.Str("after", owed(ctx, w.Balance)))
 }
 
 // elsewhere leads to what has to be put right first, when no answer is possible.
@@ -329,23 +314,22 @@ func (s *settling) elsewhere(ctx context.Context) h.Node {
 		case code == accounts.ProblemDebtStatement && q.edit:
 			action = s.page.inPlace(panel{verb: matchVerb, id: q.AccountID}, widgets.Action{ID: "statements", Label: kit.Msg("web.accounts.settle.statements")})
 		}
-		return h.Div(kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "settle-" + action.ID}, Label: action.Label, Href: action.Href, OnClick: action.OnClick, Variant: kit.Outline}))
+		return h.Div(design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "settle-" + action.ID}, Label: action.Label, Href: action.Href, OnClick: action.OnClick, Variant: kit.Outline}))
 	})
 }
 
-// confirm asks once more, because nothing takes the answer back but the copy.
+// confirm asks once more, because after the next entry on the debt nothing takes the answer back but the copy.
 func (s *settling) confirm(ctx context.Context) h.Node {
 	return widgets.Dialog(ctx, widgets.DialogOpts{Alert: true, SurfaceOpts: widgets.SurfaceOpts{
 		Common: kit.Common{ID: "settle"}, Open: s.asking, Dismissible: true,
-		// The title says that it is final, because with large letters the text can be out of sight at first.
 		Title: kit.Msg("web.accounts.settle.sure"),
 		Text: kit.Fn(func(t *rx.Track) string {
 			c, key := s.chosen.Get(t), "web.accounts.settle.sure.becomes"
-			if c.balance == c.before {
+			if c.Stays {
 				key = "web.accounts.settle.sure.stays"
 			}
-			return i18n.T(ctx, key, i18n.Str("account", c.account), i18n.Str("before", owed(ctx, c.before)), i18n.Str("after", owed(ctx, c.balance))) +
-				" " + i18n.T(ctx, "web.accounts.settle.sure.final")
+			return i18n.T(ctx, key, design.Named("account", accountName(ctx, c.account)), i18n.Str("before", owed(ctx, c.before)), i18n.Str("after", owed(ctx, c.Balance))) +
+				" " + i18n.T(ctx, "web.accounts.settle.sure.more")
 		}),
 		Actions: []widgets.Action{
 			{ID: "cancel", Label: kit.Msg("web.cancel"), Variant: kit.Ghost},
@@ -358,10 +342,10 @@ func (s *settling) settle(ctx context.Context) {
 	c := s.chosen.Peek()
 	s.page.do.Run(design.RunOpts{
 		Do:   func(ctx context.Context) (kernel.Receipt, error) { return s.page.settle(ctx, c) },
-		Done: kit.Msg("web.accounts.settle.done", i18n.Str("account", c.account), i18n.Str("after", owed(ctx, c.balance))),
+		Done: kit.Msg("web.accounts.settle.done", design.Named("account", accountName(ctx, c.account)), i18n.Str("after", owed(ctx, c.Balance))),
 		Then: func(kernel.Receipt) {
 			s.page.settledID.Set(c.id)
-			s.page.close()
+			s.page.back()
 		},
 	})
 }
@@ -386,10 +370,16 @@ func (p *page) leadToAnswer(ctx context.Context) {
 
 // settle keeps a copy and then gives the debt the sign every other account has. Without a copy nothing
 // changes. It is settings.CopyDebts also for an entry that came late: the app drops settings.CopyLateDebts
-// for the next one it makes by itself, and this copy is the only way to change one's mind. The copy stays
+// for the next one it makes by itself, and with later entries this copy is the only way to change one's mind. The copy stays
 // when the change is refused, because it can have taken the place of an earlier one that is the same.
 func (p *page) settle(ctx context.Context, c choice) (kernel.Receipt, error) {
 	noCopy := &kernel.InvalidError{Problems: []kernel.Problem{{Field: "copy", Code: accounts.ProblemNoCopy}}}
+	if all, err := p.area.DebtRepairs(ctx, accounts.DebtQuery{Scope: accounts.OpenDebts, Unsynced: c.unsynced}); err != nil {
+		return kernel.Receipt{}, err
+	} else if !all.CanEdit {
+		// Let RepairDebt return the exact kernel refusal without creating a safety copy first.
+		return p.area.RepairDebt(ctx, c.id, accounts.DebtRepair{Reading: c.Reading, Expected: &c.Expected, Unsynced: c.unsynced})
+	}
 	if p.device.Copies == nil {
 		return kernel.Receipt{}, noCopy
 	}
@@ -401,12 +391,12 @@ func (p *page) settle(ctx context.Context, c choice) (kernel.Receipt, error) {
 		slog.ErrorContext(ctx, "no copy, so the debt was not settled", "err", err)
 		return kernel.Receipt{}, noCopy
 	}
-	return p.area.RepairDebt(ctx, c.id, accounts.DebtRepair{Copy: kept.ID, Reading: c.reading, Expected: &c.balance, Unsynced: c.unsynced})
+	return p.area.RepairDebt(ctx, c.id, accounts.DebtRepair{Copy: kept.ID, Reading: c.Reading, Expected: &c.Expected, Unsynced: c.unsynced})
 }
 
 // settled is shown for a debt nobody has to decide about, such as one that was settled on another device.
 func (p *page) settled(ctx context.Context) h.Node {
-	return widgets.EmptyState(ctx, widgets.EmptyOpts{
+	return design.EmptyState(ctx, widgets.EmptyOpts{
 		Compact: true, HeadingLevel: 3, Title: kit.Msg("web.accounts.settle.none"), Text: kit.Msg("web.accounts.settle.none.text"),
 		Actions: []widgets.Action{{ID: "close", Label: kit.Msg("web.gone.close"), Variant: kit.Secondary, OnClick: p.close}},
 	})

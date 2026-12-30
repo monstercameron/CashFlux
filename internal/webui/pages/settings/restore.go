@@ -5,7 +5,6 @@ package settings
 import (
 	"context"
 	"slices"
-	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -86,8 +85,8 @@ type passphraseDraft struct{ Passphrase string }
 
 func (p *page) passphrase(ctx context.Context, r *restoring, close func()) h.Node {
 	return ask(ctx, p, question[passphraseDraft]{
-		text: []kit.Text{kit.Msg("web.settings.restore.encrypted", i18n.Str("name", r.name))},
-		save: kit.Msg("web.settings.restore.open"), close: close, stays: true,
+		text: []kit.Text{kit.Msg("web.settings.restore.encrypted", design.Named("name", r.name))},
+		save: kit.Msg("web.settings.restore.open"), slow: kit.Msg("web.editor.slow.read"), close: close, stays: true,
 		do: func(ctx context.Context, draft passphraseDraft) (err error) {
 			if r.in, err = p.area.Read(ctx, r.name, r.data, draft.Passphrase); err == nil {
 				r.step.Set(decideStep)
@@ -151,21 +150,12 @@ func incomingSays(ctx context.Context, in settings.Incoming) []design.Sentence {
 		names[i] = compared.Workspace
 	}
 	if len(names) > 0 {
-		out = append(out, design.Say("web.settings.restore.replaces", design.Figure("names", list(ctx, names), design.Plain)), design.Say("web.settings.restore.copy"))
+		out = append(out, design.Say("web.settings.restore.replaces", design.Figure("names", design.Listed(ctx, names), design.Plain)), design.Say("web.settings.restore.copy"))
 	}
 	if len(in.Added) > 0 {
-		out = append(out, design.Say("web.settings.restore.adds", design.Word("names", list(ctx, in.Added))))
+		out = append(out, design.Say("web.settings.restore.adds", design.Word("names", design.Listed(ctx, in.Added))))
 	}
 	return out
-}
-
-// list writes names in a sentence: "Home, Business and Boat".
-func list(ctx context.Context, names []string) string {
-	if len(names) < 2 {
-		return strings.Join(names, "")
-	}
-	last := len(names) - 1
-	return i18n.T(ctx, "web.settings.and", i18n.Str("some", strings.Join(names[:last], i18n.T(ctx, "web.settings.sep"))), i18n.Str("last", names[last]))
 }
 
 // comparisonRows has a line for each number, now and after. What gets less is said in words.
@@ -188,7 +178,7 @@ func comparisonRows(ctx context.Context, c settings.Comparison) []design.Row {
 	if c.Earlier {
 		day := func(name string, at string) i18n.Arg { return i18n.Str(name, at) }
 		rows[0].Facts = []design.Fact{{Tone: design.Bad, Text: i18n.T(ctx, "web.settings.restore.newest",
-			day("after", design.DaySaid(c.NewestAfter, design.DayFull)), day("now", design.DaySaid(c.NewestNow, design.DayFull)))}}
+			day("after", design.DateText(c.NewestAfter, design.DayFull)), day("now", design.DateText(c.NewestNow, design.DayFull)))}}
 	}
 	// Nothing to compare is nothing to read.
 	return slices.DeleteFunc(rows, func(r design.Row) bool {

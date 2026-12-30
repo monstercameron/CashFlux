@@ -27,15 +27,15 @@ func TestStoppedUsesLatestCyclePerCommitment(t *testing.T) {
 		{CommitmentID: "paycheck", Evidence: recurdiscover.Evidence{Cadence: recurdiscover.CadenceBiweekly, LastSeen: time.Date(2025, time.July, 1, 0, 0, 0, 0, time.UTC)}},
 		{CommitmentID: "paycheck", Evidence: recurdiscover.Evidence{Cadence: recurdiscover.CadenceBiweekly, LastSeen: day(3, 13)}},
 	}
-	if got := b.stopped(cycles); len(got) != 0 {
-		t.Fatalf("active paycheck falsely reported stopped from historical cluster: %+v", got)
+	if got, err := b.stopped(cycles); err != nil || len(got) != 0 {
+		t.Fatalf("active paycheck falsely reported stopped from historical cluster: %+v, %v", got, err)
 	}
 	stale := []recurdiscover.CommitmentCycle{
 		{CommitmentID: "paycheck", Evidence: recurdiscover.Evidence{Cadence: recurdiscover.CadenceBiweekly, LastSeen: day(1, 16)}},
 		{CommitmentID: "paycheck", Evidence: recurdiscover.Evidence{Cadence: recurdiscover.CadenceBiweekly, LastSeen: day(1, 2)}},
 	}
-	got := b.stopped(stale)
-	if len(got) != 1 || !got[0].Last.Equal(day(1, 16)) {
+	got, err := b.stopped(stale)
+	if err != nil || len(got) != 1 || !got[0].Last.Equal(day(1, 16)) {
 		t.Fatalf("expected single stopped entry using latest LastSeen 2026-01-16, got %+v", got)
 	}
 }

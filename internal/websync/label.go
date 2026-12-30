@@ -3,6 +3,7 @@
 package websync
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -12,11 +13,16 @@ import (
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/conflictcheckpoint"
 	"github.com/monstercameron/CashFlux/internal/kernel/connection"
-	"github.com/monstercameron/CashFlux/internal/serverlink"
+	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/syncengine"
 	"github.com/monstercameron/CashFlux/internal/syncrpc"
 )
 
 const defaultHouseholdName = "Household"
+
+// mostOfName is how many characters a household can get as its name, as in internal/device. Those of files and of
+// earlier versions can be longer, and up to some thousands the server takes them.
+const mostOfName = 100
 
 type sealedLabelPayload struct {
 	Name string `json:"name"`
@@ -39,7 +45,11 @@ func (s *Sync) clearLabelCacheLocked() {
 	s.householdsFailed = false
 }
 
-func (s *Sync) sealLabel(ctx context.Context, name string) ([]byte, error) {
+// labelStep is the room that the name of a household takes on the server, short or not. Only a name that needs more
+// takes twice as much.
+const labelStep = 1 << 10
+
+func (s *Sync) sealLabel(ctx context.Context, name string, box syncengine.Cipher) ([]byte, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		name = defaultHouseholdName
@@ -48,12 +58,15 @@ func (s *Sync) sealLabel(ctx context.Context, name string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	sealed, err := (passcodeCipher{s: s}).Encrypt(ctx, raw)
+	if over := len(raw) % labelStep; over > 0 {
+		raw = append(raw, bytes.Repeat([]byte{' '}, labelStep-over)...) // which JSON passes over
+	}
+	sealed, err := box.Encrypt(ctx, raw)
 	if err != nil {
 		return nil, err
 	}
 	if len(sealed) > int(syncrpc.MaxWorkspaceLabelBytes) {
-		return nil, invalid("", "settings.problem.tooLong")
+		return nil, invalid("", settings.ProblemTooLong, mostOfName)
 	}
 	return sealed, nil
 }
@@ -78,6 +91,9 @@ func (s *Sync) openLabel(ctx context.Context, ws backendrpc.SealedWorkspace) (na
 	s.mu.Unlock()
 
 	plain, err := (passcodeCipher{s: s}).Decrypt(ctx, ws.Label)
+	if err != nil && s.serverCode() != "" { // another household of the account can have this device's passcode
+		plain, err = (ownCipher{s: s}).Decrypt(ctx, ws.Label)
+	}
 	entry := labelCacheEntry{}
 	if err == nil {
 		var payload sealedLabelPayload
@@ -102,16 +118,23 @@ func (s *Sync) openLabel(ctx context.Context, ws backendrpc.SealedWorkspace) (na
 
 func (s *Sync) putSealedWorkspace(ctx context.Context, wsID, devID, name string) error {
 	who := s.o.Tab.Who()
-	label, err := s.sealLabel(ctx, name)
+	label, err := s.sealLabel(ctx, name, passcodeCipher{s: s})
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	scope := conflictcheckpoint.Scope{ServerID: s.persisted.Server.ID, AccountID: s.persisted.AccountID, WorkspaceID: wsID}
+	s.mu.Unlock()
+	cursor, err := (drawerStore{drawer: s.o.Drawer}).LoadCursor(scope)
 	if err != nil {
 		return err
 	}
 	var out backendrpc.PutSealedWorkspaceResponse
-	calls := serverlink.Calls{Door: s.o.Tab}
-	return calls.Invoke(ctx, who, backendrpc.MethodBlobSyncPutWorkspace, backendrpc.PutSealedWorkspaceRequest{
+	return s.question(ctx, who, backendrpc.MethodBlobSyncPutWorkspace, backendrpc.PutSealedWorkspaceRequest{
 		ID:       wsID,
 		DeviceID: devID,
 		Label:    label,
+		Seen:     cursor.AppliedSeq,
 	}, &out)
 }
 
@@ -167,8 +190,7 @@ func (s *Sync) syncLabelIfNeeded(ctx context.Context, scope conflictcheckpoint.S
 		return
 	}
 	var resp backendrpc.ListSealedWorkspacesResponse
-	calls := serverlink.Calls{Door: s.o.Tab}
-	if err := calls.Invoke(ctx, who, backendrpc.MethodBlobSyncListWorkspaces, backendrpc.ListSealedWorkspacesRequest{}, &resp); err != nil {
+	if err := s.question(ctx, who, backendrpc.MethodBlobSyncListWorkspaces, backendrpc.ListSealedWorkspacesRequest{}, &resp); err != nil {
 		return
 	}
 

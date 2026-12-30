@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-package txnclassify
+package txnclassify_test
 
 import (
 	"strings"
@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reports"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
 func statementBounds() (time.Time, time.Time) {
@@ -26,10 +27,10 @@ func statementBounds() (time.Time, time.Time) {
 // repair itself is deliberately tested separately below.
 func classifyImportedStatement(t *testing.T) []domain.Transaction {
 	t.Helper()
-	accounts := statementAccounts()
-	classified := make([]domain.Transaction, 0, len(statementTxns()))
-	for _, original := range statementTxns() {
-		counterparty := counterpartyFor(original.Desc, original.AccountID)
+	accounts := txnclassify.StatementAccounts()
+	classified := make([]domain.Transaction, 0, len(txnclassify.StatementTxns()))
+	for _, original := range txnclassify.StatementTxns() {
+		counterparty := txnclassify.CounterpartyFor(original.Desc, original.AccountID)
 		if counterparty == "" {
 			t.Fatalf("no counterparty parsed from %q", original.Desc)
 		}
@@ -37,14 +38,14 @@ func classifyImportedStatement(t *testing.T) []domain.Transaction {
 			// This is not an account-repair operation. It keeps the row in the
 			// classifier scenario while preserving the fact that Apply never
 			// moves a transaction between accounts.
-			counterparty = acctSavings
+			counterparty = txnclassify.AcctSavings
 		}
 		counterpartyAccount, ok := domain.AccountByID(accounts, counterparty)
 		if !ok {
 			t.Fatalf("counterparty %q not found for %q", counterparty, original.Desc)
 		}
 		claimDebt := counterpartyAccount.Class == domain.ClassLiability
-		classifiedTxn, err := Apply(original, counterparty, claimDebt, accounts)
+		classifiedTxn, err := txnclassify.Apply(original, counterparty, claimDebt, accounts)
 		if err != nil {
 			t.Fatalf("Apply(%q): %v", original.Desc, err)
 		}
@@ -61,7 +62,7 @@ func classifyImportedStatement(t *testing.T) []domain.Transaction {
 func TestStatementSurfacesDropPhantomCashflowAfterReview(t *testing.T) {
 	rates := currency.Rates{Base: "USD"}
 	start, end := statementBounds()
-	original := statementTxns()
+	original := txnclassify.StatementTxns()
 	if len(original) != 40 {
 		t.Fatalf("fixture has %d rows, want 40", len(original))
 	}
@@ -123,24 +124,24 @@ func TestStatementSurfacesDropPhantomCashflowAfterReview(t *testing.T) {
 // excluded from cashflow/spending, but retain BillAccountID for debt surfaces.
 func TestStatementDebtRowsKeepTheirPaymentMeaning(t *testing.T) {
 	classified := classifyImportedStatement(t)
-	accounts := statementAccounts()
+	accounts := txnclassify.StatementAccounts()
 	var cardPayments, loanPayments int64
 	var cardRows, loanRows int
 	for _, txn := range classified {
 		switch txn.TransferAccountID {
-		case acct1677:
+		case txnclassify.Acct1677:
 			cardRows++
 			cardPayments += -txn.Amount.Amount
-			if txn.BillAccountID != acct1677 || KindOf(txn, accounts) != KindDebt {
+			if txn.BillAccountID != txnclassify.Acct1677 || txnclassify.KindOf(txn, accounts) != txnclassify.KindDebt {
 				t.Errorf("%q: card transfer lost its debt-payment meaning: bill=%q kind=%q",
-					txn.Desc, txn.BillAccountID, KindOf(txn, accounts))
+					txn.Desc, txn.BillAccountID, txnclassify.KindOf(txn, accounts))
 			}
-		case acct1958:
+		case txnclassify.Acct1958:
 			loanRows++
 			loanPayments += -txn.Amount.Amount
-			if txn.BillAccountID != acct1958 || KindOf(txn, accounts) != KindDebt {
+			if txn.BillAccountID != txnclassify.Acct1958 || txnclassify.KindOf(txn, accounts) != txnclassify.KindDebt {
 				t.Errorf("%q: loan transfer lost its debt-payment meaning: bill=%q kind=%q",
-					txn.Desc, txn.BillAccountID, KindOf(txn, accounts))
+					txn.Desc, txn.BillAccountID, txnclassify.KindOf(txn, accounts))
 			}
 		}
 	}
@@ -158,7 +159,7 @@ func TestStatementDebtRowsKeepTheirPaymentMeaning(t *testing.T) {
 // $2,950.00. Classification must not silently move their AccountID or invent a
 // counterpart transaction; a later account-repair workflow must handle that.
 func TestStatementMisfiledLegsStayVisibleForAccountRepair(t *testing.T) {
-	original := statementTxns()
+	original := txnclassify.StatementTxns()
 	classified := classifyImportedStatement(t)
 	if len(classified) != len(original) {
 		t.Fatalf("classification created/deleted rows: %d -> %d", len(original), len(classified))
@@ -167,7 +168,7 @@ func TestStatementMisfiledLegsStayVisibleForAccountRepair(t *testing.T) {
 	var misfiled int
 	var checkingNet int64
 	for i, originalTxn := range original {
-		if originalTxn.AccountID != acctChecking || !strings.Contains(originalTxn.Desc, "8945") {
+		if originalTxn.AccountID != txnclassify.AcctChecking || !strings.Contains(originalTxn.Desc, "8945") {
 			continue
 		}
 		misfiled++

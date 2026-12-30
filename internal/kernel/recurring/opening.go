@@ -25,8 +25,10 @@ func (b records) opening(f dues.Forecast) (Opening, error) {
 	slices.Sort(out.Missing)
 	out.Missing = slices.Compact(out.Missing)
 	switch {
-	case len(b.CashAccounts()) == 0:
-		out.Case = CaseNoCash
+	case !f.Known:
+		out.Case, out.Missing = CaseNoCash, slices.Concat(f.Start.Missing, f.Overdrawn.Missing)
+		slices.Sort(out.Missing)
+		out.Missing = slices.Compact(out.Missing)
 	case f.Tight == RunsOut:
 		out.Case = CaseRunsOut
 		short := f.Days[slices.IndexFunc(f.Days, func(d Balance) bool { return d.Amount.IsNegative() })]
@@ -45,21 +47,24 @@ func (b records) opening(f dues.Forecast) (Opening, error) {
 	return out, nil
 }
 
-// needs lists the accounts that run short, the soonest first, and then what still charges although it
-// was cancelled.
+// needs lists overdrawn accounts that pay a bill (largest overdraft first), then accounts that run
+// short (soonest first), and then what still charges although it was cancelled.
 func (b records) needs(r kernel.Reader) ([]Need, error) {
-	var out []Need
-	for _, account := range b.CashAccounts() {
-		short, found, err := b.RunsShort(account.ID, b.Today.AddDate(0, 0, warnDays))
-		if err != nil {
-			return nil, err
-		}
-		if found {
-			out = append(out, Need{Kind: AccountShort, ID: short.AccountID, Name: short.Account, Cause: short.Cause,
-				Amount: kernel.Total{Amount: short.Amount}, Day: short.Day})
-		}
+	troubles, err := b.Troubles(b.Today.AddDate(0, 0, warnDays))
+	if err != nil {
+		return nil, err
 	}
-	slices.SortStableFunc(out, func(a, b Need) int { return a.Day.Compare(b.Day) })
+	var out []Need
+	for _, t := range troubles {
+		need := Need{Kind: AccountShort, ID: t.Account.ID, Name: t.Account.Name, Cause: t.Cause, Amount: kernel.Total{Amount: t.Amount}, Day: t.Day}
+		switch {
+		case t.Kind == dues.OverLimit, t.Kind == dues.Overdrawn && !t.Pays: // no bill of this page
+			continue
+		case t.Kind == dues.Overdrawn:
+			need.Kind = AccountOverdrawn
+		}
+		out = append(out, need)
+	}
 	cancelled, err := kernel.List(r, kernel.Cancellations)
 	if err != nil {
 		return nil, err

@@ -64,7 +64,7 @@ func (p *page) figureList(ctx context.Context) h.Node {
 					}
 					return h.IfElse(func(t *rx.Track) bool { return len(groups(t)) == 0 },
 						func(ctx context.Context) h.Node {
-							return design.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.studio.figures.none"), HeadingLevel: 2, Compact: true})
+							return design.NothingFound(ctx, widgets.EmptyOpts{Title: kit.Msg("web.studio.figures.none"), HeadingLevel: 2, Compact: true})
 						},
 						func(ctx context.Context) h.Node {
 							return design.Rows(ctx, design.RowsOpts{
@@ -146,7 +146,7 @@ func figureRows(ctx context.Context, figures []studio.FigureRow, search string) 
 		case len(figure.Missing) > 0:
 			row.Note = withoutText(ctx, figure.Missing)
 		case figure.Uses > 0:
-			row.Note = i18n.Plural(ctx, "web.studio.figure.uses", float64(figure.Uses), i18n.Int("count", figure.Uses))
+			row.Note = design.Plural(ctx, "web.studio.figure.uses", figure.Uses)
 		}
 		rows[i] = row
 	}
@@ -188,20 +188,24 @@ func (p *page) read(name string) func(context.Context) (opened, error) {
 }
 
 // figure is one figure in the drawer: what it is now, how it is worked out and what uses it.
-func (p *page) figure(ctx context.Context, name string) h.Node {
-	data := design.Read(ctx, p.read(name))
-	return design.Load(ctx, design.LoadOpts[opened]{Data: data, Lines: 6, View: func(ctx context.Context, now rx.Getter[opened]) h.Node {
-		return h.Key(func(t *rx.Track) bool { return now(t).missing }, func(ctx context.Context, missing bool) h.Node {
-			if missing {
+func (p *page) figure(ctx context.Context, asked address) h.Node {
+	data := design.Read(ctx, p.read(asked.open))
+	return design.Load(ctx, design.LoadOpts[opened]{Data: data, Lines: 6, View: func(ctx context.Context, _ rx.Getter[opened]) h.Node {
+		now := follow(ctx, p, data, asked)
+		// The rest follows by itself.
+		alike := func(a, b opened) bool {
+			return a.missing == b.missing && a.CanEdit == b.CanEdit && a.Name == b.Name && a.Own == b.Own
+		}
+		return design.Anew(ctx, now, alike, func(ctx context.Context, first opened) h.Node {
+			if first.missing {
 				return design.Gone(ctx, p.close)
 			}
-			return p.figureRecord(ctx, now)
+			return p.figureRecord(ctx, first, now)
 		})
 	}})
 }
 
-func (p *page) figureRecord(ctx context.Context, now rx.Getter[opened]) h.Node {
-	first := now(rx.Untracked())
+func (p *page) figureRecord(ctx context.Context, first opened, now rx.Getter[opened]) h.Node {
 	shown := design.RecordOpts{Answer: func(t *rx.Track) []design.Sentence { return figureAnswer(ctx, now(t).FigureRow) }}
 	if first.CanEdit {
 		shown.Main = &widgets.Action{ID: "tile", Label: kit.Msg("web.studio.figure.tile"), Href: address{edit: design.OpenNew, figure: first.Name}.href()}
@@ -281,14 +285,14 @@ func (p *page) useRows(ctx context.Context, now rx.Getter[opened]) h.Node {
 		return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.studio.figure.used"), Plain: true, Rows: func(t *rx.Track) []design.Row {
 			var rows []design.Row
 			for _, use := range now(t).Used {
-				rows = append(rows, design.Row{ID: string(use.Kind) + use.ID, Title: use.Title, Href: p.useHref(use), Detail: i18n.T(ctx, "web.studio.use."+string(use.Kind))})
+				rows = append(rows, design.Row{ID: string(use.Kind) + use.ID, Title: use.Title, Href: p.useHref(t, use), Detail: i18n.T(ctx, "web.studio.use."+string(use.Kind))})
 			}
 			return rows
 		}})
 	}, func(ctx context.Context) h.Node { return h.P(ds.Muted, kit.Msg("web.studio.figure.unused").Node(ctx)) })
 }
 
-func (p *page) useHref(use studio.Use) string {
+func (p *page) useHref(t *rx.Track, use studio.Use) string {
 	switch use.Kind {
 	case studio.InTile:
 		return changeTile(use.ID).href()
@@ -302,7 +306,8 @@ func (p *page) useHref(use studio.Use) string {
 		if p.own == nil {
 			return ""
 		}
-		for _, one := range p.own.Peek().Pages {
+		own, _ := p.own.Get(t)
+		for _, one := range own.list.Pages {
 			if one.ID == use.ID {
 				return pageHref(one.Slug)
 			}

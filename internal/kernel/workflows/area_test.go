@@ -23,7 +23,7 @@ import (
 func members(t *testing.T, flows ...workflow.Workflow) (*kerneltest.Fixture, workflows.API) {
 	t.Helper()
 	f, _ := household(t, flows...)
-	return f, workflows.New(f.Kernel)
+	return f, workflows.New(f.Kernel, alone)
 }
 
 func short(code string) string { return strings.TrimPrefix(code, "workflows.problem.") }
@@ -90,10 +90,10 @@ func TestReadyWorkflowsSayWhatTheyWouldDo(t *testing.T) {
 	}
 	want := map[string][]string{
 		workflows.RoundUpID: {"failed transferFrom"},
-		"subscription-price-change": {"createTask|would|Check the price change at Stream|This charge was 600; this merchant normally bills 10. " +
+		"subscription-price-change": {"createTask|would|Check the price change at Stream|This charge was $600; this merchant normally bills $10. " +
 			"Worth confirming whether the plan changed, and whether it is still worth it."},
 		"overdue-bill-task":      {"createTask|would|Pay the bill that is due|A bill reached its due date. Pay it, then mark this done."},
-		"big-charge-review":      {"flagReview|would|needs-review", "notify|would|Flagged a 600 charge from Stream for review."},
+		"big-charge-review":      {"flagReview|would|needs-review", "notify|would|Flagged a $600 charge from Stream for review."},
 		"monthly-reconciliation": {"applyRules|skipped|alreadySo", "createTask|would|Reconcile last month|Match every account's balance to its statement, clear what has settled, and check that nothing is left uncategorized."},
 		"quarterly-account-update": {"createTask|would|Update the accounts that do not sync|Refresh balances for anything the app cannot see automatically — retirement, " +
 			"property, loans — so net worth is telling the truth."},
@@ -137,7 +137,7 @@ func TestReadyWorkflowsSayWhatTheyWouldDo(t *testing.T) {
 			t.Errorf("%s: got %+v\nwant %+v", id, got, draft)
 		}
 	}
-	if ran := must[workflows.OldRan](t)(workflows.NewOld(f.Kernel).RunDue(t.Context())); len(ran.Runs) != 0 {
+	if ran := must[workflows.OldRan](t)(workflows.NewOld(f.Kernel, alone).RunDue(t.Context())); len(ran.Runs) != 0 {
 		t.Errorf("a new one ran at once: %+v", ran.Runs)
 	}
 }
@@ -293,7 +293,7 @@ func TestTryingAWorkflow(t *testing.T) {
 	try("without a transaction", added, "no match noTransactions")
 	shop, leg := purchase("1", "Shop", -5), purchase("2", "Move", -5)
 	cinema := purchase("3", "Cinema", -5)
-	shop.Date, leg.TransferAccountID, cinema.Date = day(time.March, 2), "savings", day(time.March, 1)
+	shop.Date, leg.TransferAccountID, leg.CategoryID, cinema.Date = day(time.March, 2), "savings", "", day(time.March, 1)
 	other := leg
 	other.ID, other.AccountID, other.TransferAccountID, other.Amount = "4", "savings", "checking", usd(5)
 	kerneltest.Seed(t, f, kernel.Transactions, shop, leg, other, cinema)
@@ -517,4 +517,99 @@ func TestAViewerCanReadWorkflows(t *testing.T) {
 	if !reflect.DeepEqual(before, f.Store.Dump()) {
 		t.Error("a viewer changed something")
 	}
+}
+
+func TestBigChargePresetSkipsIncomeAndSavedWorkflowGetsOffer(t *testing.T) {
+	f, api := members(t)
+	bonus := purchase("bonus", "R7 Bonus", 250000)
+	kerneltest.Seed(t, f, kernel.Transactions, bonus)
+	// The ready preset only looks at money going out, so $2,500 income does not match.
+	draft := formOf(t, api, workflows.Seed{ReadyID: "big-charge-review"}).Draft
+	draft.Name = "Look at large payments"
+	run := must[workflows.Run](t)(api.Try(t.Context(), draft))
+	if run.Matched {
+		t.Fatalf("big-charge-review matched +$2,500 income: %+v", run)
+	}
+	// A workflow already saved with txn_abs > 500 is not mutated, but Details offers the spending-only clause.
+	saved := workflow.Workflow{
+		ID: "old-big", Name: "Old large charges", Enabled: true,
+		Trigger:   workflow.Trigger{Kind: workflow.TriggerTxnAdded},
+		Condition: "txn_abs > 500",
+		Actions: []workflow.Action{
+			{Kind: workflow.ActionFlagReview},
+			{Kind: workflow.ActionNotify, Message: "Flagged a {{txn_abs}} charge from {{txn_payee}} for review."},
+		},
+	}
+	kerneltest.Seed(t, f, kernel.Workflows, saved)
+	before := f.Store.Dump()
+	det := detailsOf(t, api, "old-big")
+	if !reflect.DeepEqual(before, f.Store.Dump()) {
+		t.Fatal("reading Details mutated the saved workflow")
+	}
+	if det.OnlyOutgoing == nil || det.OnlyOutgoing.Name != "txn_amount" || det.OnlyOutgoing.Is != workflows.Less ||
+		det.OnlyOutgoing.Amount == nil || *det.OnlyOutgoing.Amount != usd(-50000) {
+		t.Fatalf("OnlyOutgoing = %+v, want txn_amount < -$500", det.OnlyOutgoing)
+	}
+	if det.Stamp == "" {
+		t.Fatal("Details.Stamp is empty")
+	}
+	updated := det.Draft
+	updated.Only, updated.Formula = det.OnlyOutgoing, ""
+	rec := must[kernel.Receipt](t)(api.Edit(t.Context(), workflows.Edit{Draft: updated, Stamp: det.Stamp}))
+	after := detailsOf(t, api, "old-big")
+	if after.OnlyOutgoing != nil {
+		t.Fatalf("OnlyOutgoing still offered after switch: %+v", after.OnlyOutgoing)
+	}
+	if after.Now.Matched {
+		t.Fatalf("switched workflow still matched +$2,500 income: %+v", after.Now)
+	}
+	if _, err := f.Kernel.Undo(t.Context(), rec); err != nil {
+		t.Fatalf("undo: %v", err)
+	}
+	if got := detailsOf(t, api, "old-big"); got.OnlyOutgoing == nil {
+		t.Fatal("undo did not restore the original txn_abs condition")
+	}
+}
+
+func TestWorkflowMessagesFormatAmountsWithCurrencyInBothLanguages(t *testing.T) {
+	f, api := members(t)
+	piano := purchase("piano", "R7 Piano shop", -123450)
+	kerneltest.Seed(t, f, kernel.Transactions, piano)
+
+	for lang, msg := range map[string]struct {
+		template, want string
+	}{
+		"English": {"Flagged a {{txn_abs}} charge from {{txn_payee}} for review.", "Flagged a $1,234.50 charge from R7 Piano shop for review."},
+		"Spanish": {"Se marcó para revisión un cargo de {{txn_abs}} de {{txn_payee}}.", "Se marcó para revisión un cargo de $1,234.50 de R7 Piano shop."},
+	} {
+		t.Run(lang, func(t *testing.T) {
+			draft := formOf(t, api, workflows.Seed{ReadyID: "big-charge-review"}).Draft
+			draft.Name = "Large payments"
+			draft.Actions[1].Text = msg.template
+			run := must[workflows.Run](t)(api.Try(t.Context(), draft))
+			if !run.Matched || len(run.Effects) < 2 {
+				t.Fatalf("unexpected run: %+v", run)
+			}
+			if got := run.Effects[1].Action.Text; got != msg.want {
+				t.Fatalf("got %q, want %q", got, msg.want)
+			}
+		})
+	}
+
+	// Non-USD transactions use their own currency and decimal places (e.g. EUR, JPY).
+	t.Run("EUR and JPY", func(t *testing.T) {
+		f2, api2 := members(t)
+		eurAcct := domain.Account{ID: "eur-card", Name: "Euro Card", OwnerID: domain.GroupOwnerID, Type: domain.TypeCreditCard, Class: domain.ClassLiability, Currency: "EUR"}
+		kerneltest.Seed(t, f2, kernel.Accounts, eurAcct)
+		kerneltest.Seed(t, f2, kernel.Transactions, domain.Transaction{
+			ID: "euro-piano", AccountID: "eur-card", Date: day(time.March, 10), Payee: "R7 Piano shop", Amount: money.New(-123450, "EUR"),
+		})
+		draft := formOf(t, api2, workflows.Seed{ReadyID: "big-charge-review"}).Draft
+		draft.Name = "Large payments"
+		draft.Actions[1].Text = "Se marcó para revisión un cargo de {{txn_abs}} de {{txn_payee}}."
+		run := must[workflows.Run](t)(api2.Try(t.Context(), draft))
+		if got, want := run.Effects[1].Action.Text, "Se marcó para revisión un cargo de €1,234.50 de R7 Piano shop."; got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	})
 }

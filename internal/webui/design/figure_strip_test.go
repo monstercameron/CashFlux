@@ -5,6 +5,7 @@
 package design_test
 
 import (
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -90,5 +91,35 @@ func TestStripCountsWhatHappenedInSomeWeeks(t *testing.T) {
 	cells := s.QueryAll("[data-day]")
 	if len(cells) != 28 || cells[0].Text() != "25" || cells[6].Text() != "Dec" {
 		t.Errorf("%d days", len(cells))
+	}
+}
+
+func TestStripMemoizesPerMonthReadsAcrossCells(t *testing.T) {
+	chosenSig := rx.New(time.Time{})
+	todaySig := rx.New(onDay(22, 0).Day)
+	var chosenCalls, todayCalls atomic.Int32
+	pic := design.StripPicture(design.StripOpts{
+		Month:  rx.Const(onDay(1, 0).Day),
+		Today:  func(t *rx.Track) time.Time { todayCalls.Add(1); return todaySig.Get(t) },
+		Chosen: func(t *rx.Track) time.Time { chosenCalls.Add(1); return chosenSig.Get(t) },
+		Days: rx.Const([]design.StripDay{
+			{Day: onDay(3, 0).Day, Amount: money.New(4000, "USD")},
+		}),
+	})
+	s := showpiece(t, design.ShowpieceOpts{Picture: pic})
+	if len(s.QueryAll("[data-day]")) != 31 {
+		t.Fatalf("expected 31 day cells")
+	}
+	chosenCalls.Store(0)
+	todayCalls.Store(0)
+	chosenSig.Set(onDay(3, 0).Day)
+	todaySig.Set(onDay(25, 0).Day)
+	s.WaitFor("chosen day", func() bool { return len(s.QueryAll(`[data-chosen="true"]`)) == 1 })
+	if got := todayCalls.Load(); got != 1 {
+		t.Errorf("Today getter ran %d times for 31 cells, want 1", got)
+	}
+	// Chosen is read once by draw's memo and once by stage.rest (at most 2, not 31).
+	if got := chosenCalls.Load(); got > 2 {
+		t.Errorf("Chosen getter ran %d times for 31 cells, want <= 2", got)
 	}
 }

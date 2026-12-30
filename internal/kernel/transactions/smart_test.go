@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
@@ -28,8 +29,9 @@ type sorter struct {
 	during func()
 }
 
-func (s *sorter) Terms(context.Context, aidesk.Job) (aidesk.Terms, error) {
-	return aidesk.Terms{To: "sorter", Standing: !s.off, AtMost: s.most, Priced: true}, nil
+// Terms stand for categories only, as those of the real service do.
+func (s *sorter) Terms(_ context.Context, job aidesk.Job) (aidesk.Terms, error) {
+	return aidesk.Terms{To: "sorter", Standing: !s.off && job.Kind == aidesk.KindCategories, AtMost: s.most, Priced: true}, nil
 }
 
 func (s *sorter) Send(_ context.Context, job aidesk.Job) (aidesk.Reply, error) {
@@ -131,4 +133,28 @@ func TestAskSmartStaysQuiet(t *testing.T) {
 		return kernel.PutSettings(tx, now)
 	}}))
 	same(t, "over the limit", []int{asks(t, api), len(s.asked)}, []int{0, 2})
+}
+
+func TestAskSmartRefusesViewer(t *testing.T) {
+	f, _ := household(t)
+	s := &sorter{knows: map[string]string{"XJ99": "Fun"}, most: 10_000}
+	api := transactions.NewWithDesk(f.Kernel, aidesk.New(f.Kernel, s))
+	f.Identity.Become(domain.RoleViewer)
+	same(t, "viewer asks nothing", []int{asks(t, api), len(s.asked)}, []int{0, 0})
+}
+
+func BenchmarkAskSmartUnavailable(b *testing.B) {
+	f, _ := household(b, func(c *kernel.Config) { c.VerifyReads = false; c.Reactions = nil })
+	f.Broken("some splits miss a cent on purpose", integrity.CheckSplitSum)
+	all, links := transactions.TenYears(3000)
+	kerneltest.Seed(b, f, kernel.Transactions, all...)
+	kerneltest.Seed(b, f, kernel.TxnLinks, links...)
+	api := transactions.New(f.Kernel)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		if n, err := api.AskSmart(b.Context()); err != nil || n != 0 {
+			b.Fatalf("AskSmart = %d, %v", n, err)
+		}
+	}
 }

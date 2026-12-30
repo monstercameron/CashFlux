@@ -86,6 +86,14 @@ and the 1 minute poll remains as a safety net. With step 4:
   enforces same-origin and CSRF checks on every call (reads included), verifies operator authority (including refusing
   non-operators on `ListAuditEvents` and clearing cookies), enforces the procedure's body limit before reading, and
   forwards a bearer-authenticated clone with `Cookie` removed to the same admin Wire handler.
+- **Another passcode (`ResealWorkspace` on `internal/syncrpc`)** puts a household that a device has sealed with another
+  passcode in the place of everything the server has of it, in one transaction. The changes that are handed in keep their
+  numbers, ids and hashes, so other devices read on where they were; earlier changes, all copies, the keys and the name go.
+  A mark at the end of the log is the first change that needs the new passcode. From then on the server takes changes and
+  names only from devices that have read the mark (`baseSeq`, `expectedHead` or `seen`). It answers `stale` without changing
+  anything when there is more in the log than the device has read. The sequence is in `formal/sync/Reseal.tla`.
+- **Deleting (`DeleteWorkspace`)** deletes the contents and the name. The number of the last change and the time stay, so
+  that other devices hear of it and do not send the household again.
 - **Workspace labels (`ListWorkspaces` / `PutWorkspace` on `internal/syncrpc`)** carry the workspace id, version, server
   update time, device id, and a sealed `internal/cryptobox` envelope (checked with `cryptobox.IsSealed`, at most 4 KiB).
   `PutWorkspace` has no `deleted` field and refuses with `FailedPrecondition` if the workspace is deleted in either
@@ -101,6 +109,41 @@ and the 1 minute poll remains as a safety net. With step 4:
 
 The older `/grpc` calls and legacy rows without a sealed label still carry names and colours of workspaces, and the
 older `/grpc` calls do not check that data is sealed. Only the client sees to it there.
+
+## When an old credential counts again
+
+Each renewal of a sign-in replaces its credential, and an old one that comes back ends the whole sign-in, because two
+people may have it. The answer to a renewal can be lost, though, or come when the device has long given up. The device
+then has nothing but the old credential. Ten seconds of patience, as before, signed it out. The rule now:
+
+- **An old credential counts until the server has heard from its successor.** The access token names the credential that
+  it was given with, and the first request with it is the proof. The app sends that request at once, but only after it
+  has saved the new credential, so that closing the app in between loses nothing.
+- **After that it counts for ten seconds more**, for two tabs that asked at once, and then ends the sign-in.
+- **A thief gains nothing.** A credential whose successor arrived is worth as little as before. One whose successor never
+  arrived is still the credential of the device: whoever stole it gets the one successor there is, and never a second
+  one beside it. As soon as they use that, the next renewal of the device brings an old credential and ends the sign-in
+  for both. It also needs the binding of the device, and lives no longer than its own thirty days.
+
+`internal/server/refresh_reuse.go` has the rule, and `formal/connection/SignIn.tla` its model (`CheckArrived`,
+`CheckSaved`). Not covered: a request that a proxy holds back and delivers after the device has renewed again, a device
+that cannot save the new credential and is closed, and the operator console, which sends no binding.
+
+## When somebody forgets the password
+
+A new account and each new password come with a recovery code. The server keeps only a hash of it, so it is shown once,
+and the app holds it in the memory of the tab until the person says that it is saved.
+
+- **With the code somebody chooses another password.** The server then ends every sign-in of the account and makes a new
+  code. An access token of an ended sign-in counts no longer from then on, whatever is left of its 15 minutes:
+  `internal/server/open_sign_in.go` looks at the stored sign-in with each request, and a stream that is open asks again
+  before every message and every 15 seconds.
+- **It opens the account and not the household.** The household is closed with the passcode of the devices, which the
+  server never gets. A new device needs that passcode too, and nobody can recover it. So a reset makes nothing
+  unreadable, deletes nothing, and lets the server read nothing that it could not read before.
+- **The answer does not tell whether a name has an account.** A wrong name and a wrong code are refused alike.
+- **An answer that is lost can be asked for again.** The app sends the same key with the same question, and gets the same
+  sign-in and the same new code.
 
 ## Why not Wire's tunnel
 

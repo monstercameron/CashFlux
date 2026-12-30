@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -82,7 +84,11 @@ func (d *Device) saveChanges(ctx context.Context) (done, wrote bool, err error) 
 	if err != nil {
 		return false, false, fmt.Errorf("save the household: %w", err)
 	}
-	if changes = store.CoalesceChanges(changes); len(changes) > 0 {
+	changes = store.CoalesceChanges(changes)
+	if slices.ContainsFunc(changes, tookContentsOut) {
+		return false, false, nil // beside the household, the change would hold the contents once more
+	}
+	if len(changes) > 0 {
 		values := map[string]string{}
 		if d.options.KeepUnsent != nil {
 			if outbound := appstate.ChangesForOthers(changes); len(outbound) > 0 {
@@ -200,7 +206,7 @@ func (d *Device) ExportForSync(expectedBookID string) ([]byte, error) {
 	if expectedBookID != "" && books.ActiveID != expectedBookID {
 		return nil, ErrBookChanged
 	}
-	return d.app.ExportJSON()
+	return d.app.ExportJSONForOthers()
 }
 
 // ApplySync applies received remote changes to expectedBookID and saves the resulting household
@@ -211,7 +217,7 @@ func (d *Device) ApplySync(ctx context.Context, expectedBookID string, checkWait
 	if apply == nil {
 		return errors.New("device: nobody applies the sync")
 	}
-	_, err := d.applySync(ctx, expectedBookID, checkWaiting, apply, nil, nil)
+	_, err := d.applySync(ctx, expectedBookID, checkWaiting, apply, nil, nil, nil)
 	return err
 }
 
@@ -223,21 +229,22 @@ func (d *Device) ApplySyncAt(ctx context.Context, expectedBookID string, checkWa
 	if apply == nil {
 		return errors.New("device: nobody applies the sync")
 	}
-	_, err := d.applySync(ctx, expectedBookID, checkWaiting, nil, apply, nil)
+	_, err := d.applySync(ctx, expectedBookID, checkWaiting, nil, apply, nil, nil)
 	return err
 }
 
 // ApplySyncSnapshotAt is ApplySyncAt for an incoming whole copy. When snapshotJSON would remove
 // or turn back records in the open household, a CopyReplaced safety copy is written in the same
-// atomic drawer save and the count of affected entries is returned.
-func (d *Device) ApplySyncSnapshotAt(ctx context.Context, expectedBookID string, checkWaiting func() bool, snapshotJSON []byte, apply func(base uint64) (uint64, error)) (int, error) {
+// atomic drawer save and the count of affected entries is returned. with is what sync saves about the copy;
+// it is in the same save, so that a close never leaves one of them without the other.
+func (d *Device) ApplySyncSnapshotAt(ctx context.Context, expectedBookID string, checkWaiting func() bool, snapshotJSON []byte, with map[string]string, apply func(base uint64) (uint64, error)) (int, error) {
 	if apply == nil {
 		return 0, errors.New("device: nobody applies the sync")
 	}
-	return d.applySync(ctx, expectedBookID, checkWaiting, nil, apply, snapshotJSON)
+	return d.applySync(ctx, expectedBookID, checkWaiting, nil, apply, snapshotJSON, with)
 }
 
-func (d *Device) applySync(ctx context.Context, expectedBookID string, checkWaiting func() bool, apply func() error, applyAt func(base uint64) (uint64, error), snapshotJSON []byte) (int, error) {
+func (d *Device) applySync(ctx context.Context, expectedBookID string, checkWaiting func() bool, apply func() error, applyAt func(base uint64) (uint64, error), snapshotJSON []byte, with map[string]string) (int, error) {
 	d.mu.Lock()
 	books, err := d.books()
 	if err != nil {
@@ -331,6 +338,7 @@ func (d *Device) applySync(ctx context.Context, expectedBookID string, checkWait
 		return 0, fmt.Errorf("export received household: %w", err)
 	}
 	values := map[string]string{datasetKey: string(raw)}
+	maps.Copy(values, with)
 	if replaced > 0 {
 		open, _ := books.Active()
 		if err := d.stageReplacedSyncCopy(open, beforeDS, replaced, values); err != nil {

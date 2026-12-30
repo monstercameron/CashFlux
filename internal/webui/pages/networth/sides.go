@@ -19,13 +19,13 @@ import (
 )
 
 func (w *worth) own(ctx context.Context, page rx.Getter[networth.Page]) h.Node {
-	return w.side(ctx, "own", design.OwnedInk, widgets.Action{ID: "accounts", Label: kit.Msg("web.networth.accounts"), Href: accountsPage},
+	return w.side(ctx, "own", design.OwnedInk, widgets.Action{ID: "accounts", Label: kit.Msg("web.networth.accounts"), Href: w.theirs(accountsPage)},
 		func(t *rx.Track) []design.Sentence { return owned(ctx, page(t)) },
 		func(t *rx.Track) []networth.Part { return page(t).Own.Parts })
 }
 
 func (w *worth) owe(ctx context.Context, page rx.Getter[networth.Page]) h.Node {
-	return w.side(ctx, "owe", design.OwedInk, widgets.Action{ID: "debts", Label: kit.Msg("web.networth.debts"), Href: "/debt"},
+	return w.side(ctx, "owe", design.OwedInk, w.debts(),
 		func(t *rx.Track) []design.Sentence { return owed(ctx, page(t)) },
 		func(t *rx.Track) []networth.Part { return page(t).Owe.Parts })
 }
@@ -76,7 +76,7 @@ func owned(ctx context.Context, p networth.Page) []design.Sentence {
 		key = "web.networth.own.month"
 	}
 	out = append(out, design.Say(key, design.Word("months", tenths(p.Reserve.Tenths))))
-	if missing := p.Reserve.Spending.Missing; len(missing) > 0 {
+	if missing := p.Reserve.Missing; len(missing) > 0 {
 		out = append(out, design.Say("web.networth.own.missing", currencies(ctx, missing)))
 	}
 	return out

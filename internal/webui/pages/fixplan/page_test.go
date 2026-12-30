@@ -61,12 +61,12 @@ func TestNameTheFirstDebt(t *testing.T) {
 	s.WaitFor("the present step", has(s, "Step 3 of 9Pay off expensive debtOpen. Now. 6 debts. 1 without an interest rate"))
 	s.WaitFor("how far the plan is", has(s, "2 of 9 steps are done"))
 	said := along(s)
-	for _, want := range []string{"Done. You said so Dec 3", "Cannot be judged yet. Lasts 1.3 months", "Open. 2 debts"} {
+	for _, want := range []string{"Done. You said so Dec\u00a03", "Cannot be judged yet. Lasts 1.3 months", "Open. 2 debts"} {
 		if !strings.Contains(said, want) {
 			t.Errorf("%q is not on the path:\n%s", want, said)
 		}
 	}
-	link(t, s, "Northwind Home and Garden store card was last checked Nov 17", "/accounts?confirm=store")
+	link(t, s, "Northwind Home and Garden store card was last confirmed Nov 17", "/accounts?confirm=store")
 	link(t, s, "Plan the payoff", "/debt")
 	if has(s, "Line of credit")() && has(s, "Money from an aunt")() {
 		t.Error("all debts are shown at once")
@@ -88,7 +88,7 @@ func TestSentences(t *testing.T) {
 		return fixplan.Step{Kind: fixplan.Reserve, Number: 1, State: fixplan.Unknown, Lack: &l}
 	}
 	for want, api := range map[string]fixplan.API{
-		"Bring Everyday Checking back above zero first. It is $86 overdrawn.": only(fixplan.Step{Kind: fixplan.ExpensiveDebt, State: fixplan.ToDo, Debts: debt}),
+		"Bring Everyday Checking back above zero first. It is overdrawn by $86.": only(fixplan.Step{Kind: fixplan.ExpensiveDebt, State: fixplan.ToDo, Debts: debt}),
 		"Pay off Loan first. You owe $5 on it.": only(fixplan.Step{Kind: fixplan.AllDebts, State: fixplan.ToDo,
 			Debts: []fixplan.Debt{{AccountID: "a", Name: "Loan", Owed: usd(5_00)}}}),
 		"Save $580 more first. That gives you $1,000 for surprises.": only(fixplan.Step{Kind: fixplan.Starter, State: fixplan.ToDo,
@@ -97,7 +97,7 @@ func TestSentences(t *testing.T) {
 		"Get all of your employer's money first. It is part of your pay.":                   only(fixplan.Step{Kind: fixplan.Match, State: fixplan.ToDo, Answer: fixplan.No}),
 		"Answer 1 question to see what comes first.":                                        only(fixplan.Step{Kind: fixplan.Match, State: fixplan.Ask}),
 		"Add the interest rate of Visa to see what comes next.":                             only(lack(fixplan.Lack{Kind: fixplan.InterestRate, AccountID: "visa", Name: "Visa"})),
-		"Add an exchange rate for CHF, EUR to see what comes next.":                         only(lack(fixplan.Lack{Kind: fixplan.ExchangeRate, Currencies: []string{"CHF", "EUR"}})),
+		"Add an exchange rate for CHF and EUR to see what comes next.":                      only(lack(fixplan.Lack{Kind: fixplan.ExchangeRate, Currencies: []string{"CHF", "EUR"}})),
 		"The next step needs one whole month of your spending. You can see it from Jan 1":   only(lack(fixplan.Lack{Kind: fixplan.Month, From: first})),
 		"The balance of Visa cannot be worked out":                                          only(lack(fixplan.Lack{Kind: fixplan.Balance, AccountID: "visa", Name: "Visa"})),
 		"Add what you spend to see what comes next.":                                        only(lack(fixplan.Lack{Kind: fixplan.Spending})),
@@ -220,7 +220,7 @@ func TestHaveShowsMissingAndWhereShowsOverdrawn(t *testing.T) {
 		Kind: fixplan.ExpensiveDebt, State: fixplan.ToDo,
 		Debts: []fixplan.Debt{{AccountID: "chk", Name: "Checking", Owed: usd(86_00), Overdrawn: true}},
 	}), "/plan?open=debt")
-	s.WaitFor("overdrawn wording in drawer", has(s, "Bring Checking back above zero first. It is $86 overdrawn."))
+	s.WaitFor("overdrawn wording in drawer", has(s, "Bring Checking back above zero first. It is overdrawn by $86."))
 }
 
 func TestUnknownOpenDrawerTitle(t *testing.T) {
@@ -229,4 +229,43 @@ func TestUnknownOpenDrawerTitle(t *testing.T) {
 	if dlg := s.QueryAll(`[role="dialog"]`); len(dlg) == 1 && strings.Contains(dlg[0].Text(), "Plans") {
 		t.Errorf("unknown drawer should not use Plans title: %s", dlg[0].Text())
 	}
+}
+
+func TestCashMissingCurrenciesShown(t *testing.T) {
+	usd := func(cents int64) money.Money { return money.New(cents, "USD") }
+	cash := kernel.Total{Amount: usd(42735_54), Missing: []string{"CHF"}}
+
+	// 1. Deductibles step on /plan and /plan?open=deductibles.
+	s := open(t, with(func(p *fixplan.Page) {
+		p.Now = 0
+		p.Steps[0].Savings = &fixplan.Savings{Cash: cash}
+	}), "/plan")
+	s.WaitFor("deductibles cash names CHF", has(s, "$42,735.54 in cash and savings (without CHF)"))
+
+	s = open(t, with(func(p *fixplan.Page) {
+		p.Steps[0].Savings = &fixplan.Savings{Cash: cash}
+	}), "/plan?open=deductibles")
+	s.WaitFor("deductibles drawer names CHF", has(s, "$42,735.54 in cash and savings (without CHF)"))
+
+	// 2. where() case with Short != nil && Target != nil, plus path Lasts note.
+	target, short := usd(50000_00), usd(7264_46)
+	s = open(t, with(func(p *fixplan.Page) {
+		p.Now = 3
+		p.Steps[3] = fixplan.Step{
+			Kind: fixplan.Reserve, Number: 4, State: fixplan.ToDo,
+			Savings: &fixplan.Savings{Cash: cash, Target: &target, Short: &short, Percent: 85, Tenths: 25},
+		}
+	}), "/plan?open=reserve")
+	s.WaitFor("where short case names CHF", has(s, "You have $42,735.54 in cash and savings (without CHF)."))
+	s.WaitFor("path lasts note names CHF", has(s, "Lasts 2.5 months (without CHF)"))
+
+	// 3. where() case with Short == nil (enough cash already, CHF still unpriced).
+	doneTarget := usd(15000_00)
+	s = open(t, with(func(p *fixplan.Page) {
+		p.Steps[3] = fixplan.Step{
+			Kind: fixplan.Reserve, Number: 4, State: fixplan.Done,
+			Savings: &fixplan.Savings{Cash: cash, Month: usd(5000_00), Target: &doneTarget, Percent: 100, Tenths: 85},
+		}
+	}), "/plan?open=reserve")
+	s.WaitFor("where enough case names CHF", has(s, "You have $42,735.54 in cash and savings (without CHF)."))
 }

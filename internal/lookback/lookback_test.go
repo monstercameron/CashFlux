@@ -77,6 +77,35 @@ func TestThePeriodBefore(t *testing.T) {
 	}
 }
 
+// The one rule for what a time is compared with, on every page.
+func TestWhatATimeIsComparedWith(t *testing.T) {
+	for _, c := range []struct {
+		name, today string
+		of, want    Period
+	}{
+		{"a month that is over", "2026-12-22", span("2026-06-01", "2026-06-30"), span("2026-05-01", "2026-05-31")},
+		{"a quarter that is over", "2026-12-22", span("2026-04-01", "2026-06-30"), span("2026-01-01", "2026-03-31")},
+		{"a year that is over", "2026-12-22", Year(2025), Year(2024)},
+		{"a month that runs", "2026-12-28", Month(on("2026-12-28")), span("2026-11-01", "2026-11-28")},
+		{"its days up to today", "2026-12-28", span("2026-12-01", "2026-12-28"), span("2026-11-01", "2026-11-28")},
+		{"the first day of a month", "2026-12-01", Month(on("2026-12-01")), span("2026-11-01", "2026-11-01")},
+		{"a day that February does not have", "2026-03-31", Month(on("2026-03-31")), span("2026-02-01", "2026-02-28")},
+		{"the last day of February", "2026-02-28", Month(on("2026-02-28")), span("2026-01-01", "2026-01-28")},
+		{"February when it is over", "2026-03-01", Month(on("2026-02-28")), span("2026-01-01", "2026-01-31")},
+		{"February 29", "2028-02-29", Month(on("2028-02-29")), span("2028-01-01", "2028-01-29")},
+		{"the year of February 29", "2028-02-29", Year(2028), span("2027-01-01", "2027-02-28")},
+		{"a quarter that runs", "2026-05-31", span("2026-04-01", "2026-06-30"), span("2026-01-01", "2026-02-28")},
+		{"a year that runs", "2026-03-10", Year(2026), span("2025-01-01", "2025-03-10")},
+		{"a month that is still to come", "2026-12-22", span("2027-02-01", "2027-02-28"), span("2027-01-01", "2027-01-31")},
+		{"other days", "2026-12-22", span("2026-12-01", "2026-12-07"), span("2026-11-24", "2026-11-30")},
+		{"days that end today", "2026-12-22", span("2026-12-16", "2026-12-22"), span("2026-12-09", "2026-12-15")},
+	} {
+		if got := c.of.Before(on(c.today)); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
 func TestStepsCoverEveryDayOnce(t *testing.T) {
 	random := rand.New(rand.NewSource(1))
 	for range 2000 {
@@ -158,7 +187,7 @@ func TestFlowCountsWhatWasSpentAndEarned(t *testing.T) {
 		t.Errorf("missing rates %+v", flow)
 	}
 	scope := must[Scope](t)(b.Scope(december))
-	want := Scope{Counted: 5, Accounts: 1, Transfers: 1, LeftOut: 1, LeftOutSum: Sum{Amount: usd(31000), Count: 1}, CorrectedSum: Sum{Amount: usd(0)}, Later: 1, Converted: []string{"EUR"}}
+	want := Scope{Counted: 5, Accounts: 1, Transfers: 1, LeftOut: 1, LeftOutSum: Sum{Amount: usd(31000), Count: 1, Entries: 1}, CorrectedSum: Sum{Amount: usd(0)}, Later: 1, Converted: []string{"EUR"}}
 	if !reflect.DeepEqual(scope, want) {
 		t.Errorf("scope %+v, want %+v", scope, want)
 	}
@@ -214,7 +243,9 @@ func TestOnlyTheLinesAskedFor(t *testing.T) {
 	shop.Splits = []domain.CategorySplit{{CategoryID: "food", Amount: usd(-15000)}, {CategoryID: "toys", Amount: usd(-6040), MemberID: "sam"}}
 	b := book(t, Asked{
 		Account: func(id string) bool { return id == "checking" },
-		Line:    func(t domain.Transaction, line counted.Line) bool { return t.SplitLineHasOwner(line.Split, "sam") },
+		Line: func(t domain.Transaction, line counted.Line) bool {
+			return t.LineBelongsTo(line.Split, domain.Account{}, "sam")
+		},
 	}, nil, shop, payment("other", "2026-12-03", -100, "food"))
 	december := Month(on("2026-12-22"))
 	if flow := must[Flow](t)(b.Flow(december)); flow.Out.Amount != usd(6040) {
@@ -234,6 +265,12 @@ func TestTags(t *testing.T) {
 }
 
 func TestPeople(t *testing.T) {
+	accts := map[string]domain.Account{
+		"solo":     {ID: "solo", OwnerID: "sam", Scope: domain.ScopeIndividual},
+		"archived": {ID: "archived", OwnerID: "sam", Scope: domain.ScopeIndividual, Archived: true},
+		"shared":   {ID: "shared", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared},
+		"coowned":  {ID: "coowned", OwnerID: "sam", OwnershipShares: map[string]int{"sam": 60, "alex": 40}},
+	}
 	both := domain.Transaction{MemberIDs: []string{"sam", "alex"}}
 	agreed := func(domain.Transaction) map[string]int64 { return map[string]int64{"alex": 70, "sam": 30} }
 	for _, c := range []struct {
@@ -243,13 +280,17 @@ func TestPeople(t *testing.T) {
 		weights func(domain.Transaction) map[string]int64
 		want    []Part
 	}{
-		{"nobody", domain.Transaction{}, counted.Line{}, agreed, []Part{{"", 1}}},
-		{"equal", both, counted.Line{}, nil, []Part{{"alex", 1}, {"sam", 1}}},
-		{"agreed", both, counted.Line{}, agreed, []Part{{"alex", 70}, {"sam", 30}}},
-		{"nothing agreed", both, counted.Line{}, func(domain.Transaction) map[string]int64 { return nil }, []Part{{"alex", 1}, {"sam", 1}}},
-		{"named on the line", both, counted.Line{Split: domain.CategorySplit{MemberID: "kim"}}, agreed, []Part{{"kim", 1}}},
+		{"nobody", domain.Transaction{AccountID: "shared"}, counted.Line{}, agreed, []Part{{Key: "", Weight: 1}}},
+		{"co-owned unassigned", domain.Transaction{AccountID: "coowned"}, counted.Line{}, agreed, []Part{{Key: "", Weight: 1}}},
+		{"solo account", domain.Transaction{AccountID: "solo"}, counted.Line{}, agreed, []Part{{Key: "sam", Weight: 1}}},
+		{"archived solo account", domain.Transaction{AccountID: "archived"}, counted.Line{}, agreed, []Part{{Key: "sam", Weight: 1}}},
+		{"explicit overrides solo", domain.Transaction{AccountID: "solo", MemberIDs: []string{"alex"}}, counted.Line{}, agreed, []Part{{Key: "alex", Weight: 1}}},
+		{"equal", both, counted.Line{}, nil, []Part{{Key: "alex", Weight: 1}, {Key: "sam", Weight: 1}}},
+		{"agreed", both, counted.Line{}, agreed, []Part{{Key: "alex", Weight: 70}, {Key: "sam", Weight: 30}}},
+		{"nothing agreed", both, counted.Line{}, func(domain.Transaction) map[string]int64 { return nil }, []Part{{Key: "alex", Weight: 1}, {Key: "sam", Weight: 1}}},
+		{"named on the line", both, counted.Line{Split: domain.CategorySplit{MemberID: "kim"}}, agreed, []Part{{Key: "kim", Weight: 1}}},
 	} {
-		if got := ByPerson(c.weights)(c.t, c.line); !slices.Equal(got, c.want) {
+		if got := ByPerson(accts, c.weights)(c.t, c.line); !slices.Equal(got, c.want) {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
@@ -287,7 +328,7 @@ func TestRowsAddUp(t *testing.T) {
 			if side == In {
 				total = flow.In
 			}
-			for name, by := range map[string]By{"category": own, "transaction": ByTransaction(), "tag": ByTag(), "person": ByPerson(nil)} {
+			for name, by := range map[string]By{"category": own, "transaction": ByTransaction(), "tag": ByTag(), "person": ByPerson(nil, nil)} {
 				rows := must[[]Row](t)(b.Rows(p, side, by))
 				if !slices.Equal(Currencies(rows), total.NoRate) && len(total.NoRate) > 0 {
 					t.Fatalf("round %d, %s: without a rate %v, want %v", round, name, Currencies(rows), total.NoRate)
@@ -305,6 +346,50 @@ func TestRowsAddUp(t *testing.T) {
 			}
 		}
 		checkHundred(t, b, p)
+	}
+}
+
+// What nobody asked for is in no row, with an exchange rate or without, and Share is what the rows of
+// an entry come to.
+func TestOnlyWhatIsAskedForIsInARow(t *testing.T) {
+	split := payment("split", "2026-12-03", -900, "")
+	split.Splits = []domain.CategorySplit{{CategoryID: "food", Amount: usd(-600)}, {CategoryID: "toys", Amount: usd(-300)}}
+	francs := payment("francs", "2026-12-04", -701, "")
+	francs.MemberIDs = []string{"alex", "sam"}
+	francs.Amount.Currency = "CHF"
+	francs.Splits = []domain.CategorySplit{{CategoryID: "food", Amount: money.New(-501, "CHF")}, {CategoryID: "toys", Amount: money.New(-200, "CHF")}}
+	b := book(t, Asked{}, nil, split, francs, payment("toys", "2026-12-05", -50, "toys"))
+	food := func(t domain.Transaction, line counted.Line) []Part {
+		return []Part{{Key: t.ID, Weight: 1, Out: line.CategoryID != "food"}}
+	}
+	rows := must[[]Row](t)(b.Rows(Month(on("2026-12-22")), Out, food))
+	if want := []Row{{Key: "split", Amount: usd(600), Count: 1}, {NoRate: "CHF", Amount: money.New(501, "CHF"), Count: 1}}; !slices.Equal(rows, want) {
+		t.Errorf("food: %+v", rows)
+	}
+	alex := func(t domain.Transaction, line counted.Line) []Part {
+		parts := ByPerson(nil, nil)(t, line)
+		for i, part := range parts {
+			parts[i].Out = part.Key != "alex"
+		}
+		return parts
+	}
+	for i, want := range []struct {
+		food, alex money.Money
+		has        [2]bool
+	}{
+		{usd(600), money.Money{}, [2]bool{true, false}},
+		{money.New(501, "CHF"), money.New(351, "CHF"), [2]bool{true, true}},
+		{money.Money{}, money.Money{}, [2]bool{false, false}},
+	} {
+		entry := b.Entries(Month(on("2026-12-22")), Out)[i]
+		for j, ask := range []struct {
+			by   By
+			want money.Money
+		}{{food, want.food}, {alex, want.alex}} {
+			if got, some, err := entry.Share(ask.by); err != nil || got != ask.want || some != want.has[j] {
+				t.Errorf("%s: %v, %v, %v, want %v", entry.Transaction.ID, got, some, err, ask.want)
+			}
+		}
 	}
 }
 
@@ -371,6 +456,12 @@ func TestChanges(t *testing.T) {
 	if fell, ok := MostChanged(changes, true); !ok || fell.Key != "gone" || fell.Change != usd(-700) || fell.Amount != usd(0) {
 		t.Errorf("fell %+v", fell)
 	}
+	if moved, ok := Moved(changes); !ok || moved.Key != "gone" {
+		t.Errorf("moved %+v", moved)
+	}
+	if moved, ok := Moved([]Change{{Row: Row{Key: "yen", NoRate: "JPY"}, Change: usd(900)}, {Row: Row{Key: "same"}, Change: usd(0)}}); ok {
+		t.Errorf("a row that cannot be compared, or did not change, moved: %+v", moved)
+	}
 	SortByChange(changes)
 	var keys []string
 	for _, change := range changes {
@@ -400,8 +491,8 @@ func TestACorrectedBalanceIsNotLeftOutBySomebody(t *testing.T) {
 		correction("before", "2026-11-30", usd(100)), correction("later", "2026-12-23", usd(100)))
 	december := Month(on("2026-12-22"))
 	scope := must[Scope](t)(b.Scope(december))
-	want := Scope{LeftOut: 1, LeftOutSum: Sum{Amount: usd(900), Count: 1}, Later: 1,
-		Corrected: 3, CorrectedSum: Sum{Amount: usd(-7000), Count: 3, NoRate: []string{"CHF"}}}
+	want := Scope{LeftOut: 1, LeftOutSum: Sum{Amount: usd(900), Count: 1, Entries: 1}, Later: 1,
+		Corrected: 3, CorrectedSum: Sum{Amount: usd(-7000), Count: 3, Entries: 3, NoRate: []string{"CHF"}}}
 	if !reflect.DeepEqual(scope, want) {
 		t.Errorf("scope %+v, want %+v", scope, want)
 	}

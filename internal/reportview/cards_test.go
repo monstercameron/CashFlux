@@ -79,7 +79,7 @@ func TestCardsOwedAtEachMonthsEnd(t *testing.T) {
 
 func TestCardsOwedRefusesWhatItCannotAdd(t *testing.T) {
 	bounds := []time.Time{day(time.June, 1), day(time.July, 1)}
-	big, wrong := creditCard("a", "USD", -math.MaxInt64, 0), creditCard("b", "USD", -100, 0)
+	big, fine := creditCard("a", "USD", -math.MaxInt64, 0), creditCard("b", "USD", -100, 0)
 	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	for name, accounts := range map[string][]domain.Account{
 		"sum":        {big, creditCard("c", "USD", -1, 0)},
@@ -91,8 +91,8 @@ func TestCardsOwedRefusesWhatItCannotAdd(t *testing.T) {
 		}
 	}
 	other := []domain.Transaction{{AccountID: "b", Date: day(time.June, 2), Amount: money.New(-1, "EUR")}}
-	if got := BuildSeries([]domain.Account{wrong}, other, nil, scope.ReportScope{}, bounds, rates); got.CardsError == nil || got.CardsOwed != nil {
-		t.Errorf("entry in another currency: %v, %v", got.CardsOwed, got.CardsError)
+	if got := BuildSeries([]domain.Account{fine}, other, nil, scope.ReportScope{}, bounds, rates); got.CardsError != nil || !slices.Equal(got.CardsOwed, []int64{100}) {
+		t.Errorf("without an entry in another currency: %v, %v", got.CardsOwed, got.CardsError)
 	}
 }
 

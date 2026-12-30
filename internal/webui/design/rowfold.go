@@ -4,7 +4,6 @@ package design
 
 import (
 	"context"
-	"slices"
 	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -30,30 +29,25 @@ func flatten(o RowsOpts, rows []Row, all bool) []Row {
 	return out
 }
 
-// branches reports that a list has rows below rows, so that every title leaves room for the arrow.
-func branches(o RowsOpts, rows []Row) bool {
-	return o.OnFold != nil && slices.ContainsFunc(rows, func(r Row) bool { return len(r.Rows) > 0 })
-}
-
 // rowsBelow are the rows inside a row, as a list of their own.
 func rowsBelow(o RowsOpts, item rx.Read[rowEntry]) h.Node {
-	return h.If(func(t *rx.Track) bool { r := item.Get(t).row; return len(r.Rows) > 0 && !hidesRows(o, r) }, func(context.Context) h.Node {
-		entries := func(t *rx.Track) []rowEntry {
+	return h.If(func(t *rx.Track) bool { r := item.Get(t).row; return len(r.Rows) > 0 && !hidesRows(o, r) }, func(ctx context.Context) h.Node {
+		entries := memoEntries(ctx, func(t *rx.Track) []rowEntry {
 			cur := item.Get(t)
 			return wrapEntries(cur.row.Rows, cur.rev)
-		}
+		}).Get
 		full := func(t *rx.Track) int { return len(item.Get(t).row.Rows) }
 		return h.Ul(rowsStyle.Sheet(), rowsBelowStyle.Sheet(), h.BindAttr("aria-label", func(t *rx.Track) string { return item.Get(t).row.Title }),
-			rowItems(o, entries, full))
+			rowItems(ctx, o, entries, full))
 	})
 }
 
 // rowArrow opens and closes the rows below a row. A row without any keeps the place free.
 func rowArrow(ctx context.Context, o RowsOpts, item rx.Read[Row]) h.Node {
 	if len(item.Peek().Rows) == 0 {
-		return h.Div(tickStyle.Sheet(), rowArrowSpace.Sheet())
+		return h.Div(tickStyle.Sheet(), rowArrowSpace.Sheet(), onScreen())
 	}
-	return h.Div(tickStyle.Sheet(), Button(ctx, kit.ButtonOpts{
+	return h.Div(tickStyle.Sheet(), onScreen(), Button(ctx, kit.ButtonOpts{
 		Common: kit.Common{Size: kit.SizeSm, AriaLabel: rowLabelText(item, func(r Row) string { return r.FoldLabel }), Attrs: []h.Item{
 			rowArrowStyle.Sheet(), h.Data(controlKey, "fold"),
 			h.BindAttr("aria-expanded", func(t *rx.Track) string { return strconv.FormatBool(!item.Get(t).Folded) }),

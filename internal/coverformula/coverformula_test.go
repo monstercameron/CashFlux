@@ -69,3 +69,23 @@ func TestEvalInBudget(t *testing.T) {
 		t.Error("expected a parse error for a malformed formula")
 	}
 }
+
+// What a budget is over by includes its bills that were paid by transfer, so a cover that moves the
+// overspend moves all of it.
+func TestOverspendCountsBillsPaidByTransfer(t *testing.T) {
+	now := time.Date(2026, 7, 15, 0, 0, 0, 0, time.UTC)
+	c := Context{
+		Rates: currency.Rates{Base: "USD"}, Now: now, Categories: []domain.Category{{ID: "car"}},
+		Accounts:  []domain.Account{{ID: "bank", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD"}, {ID: "loan", Type: domain.TypeLoan, Class: domain.ClassLiability, Currency: "USD"}},
+		Recurring: []domain.Recurring{{ID: "loan", Label: "Car loan", Amount: money.New(-9000, "USD"), Cadence: domain.CadenceMonthly, NextDue: now, AccountID: "bank", CategoryID: "car"}},
+		Txns: []domain.Transaction{{ID: "gas", AccountID: "bank", CategoryID: "car", Date: now, Amount: money.New(-2000, "USD")},
+			{ID: "out", AccountID: "bank", TransferAccountID: "loan", Desc: "Car loan", Date: now, Amount: money.New(-9000, "USD")},
+			{ID: "in", AccountID: "loan", TransferAccountID: "bank", Desc: "Car loan", Date: now, Amount: money.New(9000, "USD")}},
+	}
+	b := domain.Budget{ID: "car", CategoryID: "car", Period: domain.PeriodMonthly, Limit: money.New(10000, "USD")}
+	for expr, want := range map[string]int64{"overspend": 1000, "spent": 11000, "limit": 10000} {
+		if got, err := c.AmountMinor(expr, b); err != nil || got != want {
+			t.Errorf("%s = %d, %v, want %d", expr, got, err, want)
+		}
+	}
+}

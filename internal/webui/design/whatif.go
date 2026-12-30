@@ -24,8 +24,8 @@ type WhatIfOpts struct {
 	Stops int
 	// Marks name stops above the slider: "Today", "Good". Their Value is counted like Value.
 	Marks []kit.SliderMark
-	// Format writes a stop: "$150.00".
-	Format func(stop int) string
+	// Format writes a stop: "$150.00". It is written again when what it is made of changes.
+	Format func(t *rx.Track, stop int) string
 	// Says is what this stop comes to, in one sentence: "Debt free in March 2029, and $1,204.00
 	// less interest."
 	Says rx.Getter[[]Sentence]
@@ -41,16 +41,16 @@ var (
 	// In a triesStyle the sentence and the slider are cells of that.
 	triesStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("--what-if: contents; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-sm) var(--fw-space-lg); align-items: end"),
-			css.Container("(min-width: 44rem)", css.Decls("--what-if-says: 0; --what-if-slider: 1 / -1; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr)")))
+			css.Container("(min-width: 44rem)", css.Decls("--what-if-says: 0; --what-if-slider: 1 / -1; --what-if-slider-order: 2; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr)")))
 	}}
 	whatIfSlider = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("grid-column: var(--what-if-slider, auto); min-width: 0"))
+		return css.Style(css.Decls("order: var(--what-if-slider-order, 0); grid-column: var(--what-if-slider, auto); min-width: 0"))
 	}}
-	// The sentence stands behind the slider, also on a phone: a longer one above it would push the slider
-	// away from under the finger. It has room for three lines there, and for two on a wide sheet, so that
-	// what follows does not move either.
+	// The sentence stands behind the slider in DOM and visually on a phone: a longer one above it would
+	// push the slider away from under the finger. It has room for three lines there, and for two on a wide
+	// sheet, so that what follows does not move either.
 	whatIfSays = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("order: var(--what-if-says, 2); min-height: 4.5em; margin: 0; text-wrap: pretty"),
+		return css.Style(css.Decls("order: var(--what-if-says, 0); min-height: 4.5em; margin: 0; text-wrap: pretty"),
 			css.Container("(min-width: 44rem)", css.Decls("min-height: 3em; align-content: center")))
 	}}
 )
@@ -58,18 +58,46 @@ var (
 // WhatIf is a slider to try something out with, and the sentence that says what it comes to. It is
 // the Control of a Showpiece, whose drawing follows the slider. Nothing is saved.
 func WhatIf(ctx context.Context, o WhatIfOpts) h.Node {
+	language := Tongue(ctx)
 	heard := rx.New("")
 	first := true
+	lastLocale, lastText := "", ""
 	rx.WatchSync(ctx, func(t *rx.Track) {
+		loc := language(t)
 		text := spoken(ctx, o.Says(t))
 		if first {
 			first = false
+			lastLocale, lastText = loc, text
 			return
 		}
+		if loc != lastLocale {
+			lastLocale, lastText = loc, text
+			if heard.Peek() != "" {
+				heard.Set(text)
+			}
+			return
+		}
+		if text == lastText {
+			return
+		}
+		lastText = text
 		heard.Set(text)
 	})
+	at := o.stands(ctx)
 	return h.Div(whatIfStyle.Sheet(),
-		h.Div(whatIfSays.Sheet(), h.Key(func(t *rx.Track) string { return spoken(ctx, o.Says(t)) }, func(ctx context.Context, _ string) h.Node {
+		h.Div(whatIfSlider.Sheet(), h.Key(language, func(ctx context.Context, _ string) h.Node {
+			return kit.Slider(ctx, kit.SliderOpts{
+				Common: kit.Common{ID: o.ID}, Label: o.Label, Value: at, Max: float64(max(o.Stops-1, 1)), Step: 1, Marks: o.Marks,
+				Format: func(v float64) string { return o.Format(rx.Untracked(), o.stop(v)) },
+				OnChange: func(v float64) {
+					heard.Set(spoken(ctx, o.Says(rx.Untracked())))
+					if o.Settled != nil {
+						o.Settled(int(v))
+					}
+				},
+			})
+		})),
+		h.Div(whatIfSays.Sheet(), h.Key(func(t *rx.Track) string { return language(t) + spoken(ctx, o.Says(t)) }, func(ctx context.Context, _ string) h.Node {
 			var parts []h.Item
 			for _, s := range o.Says(rx.Untracked()) {
 				parts = append(parts, s.Nodes(ctx), h.T(" "))
@@ -77,17 +105,26 @@ func WhatIf(ctx context.Context, o WhatIfOpts) h.Node {
 			return h.Fragment(parts...)
 		})),
 		// While it is dragged only the slider speaks. The sentence is read out when it rests.
-		h.Span(ds.SrOnly, h.Aria("live", "polite"), h.Text(heard.Get)),
-		h.Div(whatIfSlider.Sheet(), kit.Slider(ctx, kit.SliderOpts{
-			Common: kit.Common{ID: o.ID}, Label: o.Label, Value: o.Value, Max: float64(max(o.Stops-1, 1)), Step: 1, Marks: o.Marks,
-			Format: func(v float64) string { return o.Format(min(max(int(v), 0), o.Stops-1)) },
-			OnChange: func(v float64) {
-				heard.Set(spoken(ctx, o.Says(rx.Untracked())))
-				if o.Settled != nil {
-					o.Settled(int(v))
-				}
-			},
-		})))
+		h.Span(ds.SrOnly, h.Aria("live", "polite"), h.Text(heard.Get)))
+}
+
+func (o WhatIfOpts) stop(value float64) int { return min(max(int(value), 0), o.Stops-1) }
+
+// stands is Value for the slider, which writes a stop only when it moves. This one also moves, to where it
+// stands, when the words for the stop have changed.
+func (o WhatIfOpts) stands(ctx context.Context) *rx.Signal[float64] {
+	at := rx.NewEqual(o.Value.Peek(), nil)
+	last := o.Format(rx.Untracked(), o.stop(at.Peek()))
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		value := o.Value.Get(t)
+		text := o.Format(t, o.stop(value))
+		if value != at.Peek() || text != last {
+			last = text
+			at.Set(value)
+		}
+	})
+	rx.WatchSync(ctx, func(t *rx.Track) { o.Value.Set(at.Get(t)) })
+	return at
 }
 
 // Tries is a choice of what to try out, such as which debt, with the WhatIf for it. On a wide sheet the

@@ -29,6 +29,7 @@ type purchases map[string][]move
 func bought(account domain.Account, rows []domain.Transaction) purchases {
 	out := purchases{}
 	convention := reconcile.ConventionFor(account)
+	names := map[string]string{} // most shops come back many times
 	for i := range rows {
 		row := &rows[i]
 		if row.AccountID != account.ID || row.IsTransfer() || corrects(*row) {
@@ -38,7 +39,13 @@ func bought(account domain.Account, rows []domain.Transaction) purchases {
 		if in >= 0 {
 			continue
 		}
-		if from := payee(*row); from != "" {
+		text := name(*row)
+		from, known := names[text]
+		if !known {
+			from = plain(text)
+			names[text] = from
+		}
+		if from != "" {
 			out[from] = append(out[from], move{day: dateutil.CalendarDayUTC(row.Date), in: in})
 		}
 	}
@@ -67,8 +74,10 @@ func name(row domain.Transaction) string {
 
 // payee is the name without what a bank adds to it, to compare it with others.
 func payee(row domain.Transaction) string {
-	return strings.ToLower(payeealias.Normalize(name(row)))
+	return plain(name(row))
 }
+
+func plain(name string) string { return strings.ToLower(payeealias.Normalize(name)) }
 
 // Refunds returns the ids of the entries that somebody linked to a purchase as its refund.
 func Refunds(links []domain.TxnLink) map[string]bool {

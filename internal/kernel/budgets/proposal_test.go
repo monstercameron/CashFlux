@@ -116,7 +116,7 @@ func TestProposal(t *testing.T) {
 	}{
 		"another currency":    {budgets.PlanAsk{Kept: map[string]money.Money{"food": money.New(5, "EUR")}}, budgets.ProblemCurrency},
 		"less than nothing":   {budgets.PlanAsk{Kept: map[string]money.Money{"food": usd(-5)}}, budgets.ProblemAmount},
-		"a maximum below 0":   {budgets.PlanAsk{Max: ptr(usd(-1))}, budgets.ProblemAmount},
+		"a maximum below 0":   {budgets.PlanAsk{Max: ptr(usd(-1))}, budgets.ProblemAmountOrZero},
 		"a maximum in euros":  {budgets.PlanAsk{Max: ptr(money.New(1, "EUR"))}, budgets.ProblemCurrency},
 		"a new budget's euro": {budgets.PlanAsk{Kept: map[string]money.Money{"pets": money.New(5, "EUR")}}, budgets.ProblemCurrency},
 	} {
@@ -248,4 +248,190 @@ func TestAProposalGivesTheRestAway(t *testing.T) {
 	if got := propose(t, api, budgets.PlanAsk{Day: april, RestID: "fun-budget"}); got.Rows[1].TakesRest || got.Total.Amount != usd(70000) || !got.Rows[1].CanTakeRest {
 		t.Errorf("without income: %+v", got)
 	}
+	// Then the row for it is like any other, so the maximum holds for it too, and all of them shrink alike.
+	most := usd(35000)
+	plain, rest := propose(t, api, budgets.PlanAsk{Day: april, Max: &most}), propose(t, api, budgets.PlanAsk{Day: april, Max: &most, RestID: "fun-budget"})
+	if rest.Total.Amount != most || rest.NoRoom || !reflect.DeepEqual(rest.Rows, plain.Rows) {
+		t.Errorf("without income and with a maximum of %v: %+v\nand without a budget for the rest: %+v", most, rest, plain)
+	}
+}
+
+// Report R7-squad-2-2: The plan drawer and Budgets page must count weekly,
+// biweekly, semimonthly, monthly, quarterly and yearly budgets identically when
+// a budget begins or changes before, during, or after the planned month.
+func TestProposalMatchesPageAcrossPeriodsAndMidMonthChanges(t *testing.T) {
+	dec := budgets.View{From: time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC), To: time.Date(2026, time.December, 31, 0, 0, 0, 0, time.UTC)}
+	jan := budgets.View{From: time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC), To: time.Date(2027, time.January, 31, 0, 0, 0, 0, time.UTC)}
+
+	t.Run("steps B: new weekly budget begun mid-month matches page in Dec and Jan and undoes cleanly", func(t *testing.T) {
+		f := kerneltest.New(t)
+		f.Clock.Set(time.Date(2026, time.December, 27, 12, 0, 0, 0, time.UTC))
+		api := budgets.New(f.Kernel)
+		kerneltest.Seed(t, f, kernel.Categories,
+			domain.Category{ID: "rent", Name: "Rent", Kind: domain.KindExpense},
+			domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense},
+			domain.Category{ID: "coffee", Name: "Coffee", Kind: domain.KindExpense},
+		)
+		kerneltest.Seed(t, f, kernel.Budgets,
+			domain.Budget{ID: "rent", Name: "Rent", CategoryID: "rent", OwnerID: budgets.Shared, Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Limit: usd(120000)},
+			domain.Budget{ID: "food", Name: "Food", CategoryID: "food", OwnerID: budgets.Shared, Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Limit: usd(60000)},
+		)
+		savePrefs(t, f, `{"budgetIncomeMode":"fixed","monthlyIncomeMinor":300000}`)
+		if _, err := api.Add(t.Context(), budgets.Draft{
+			ID: "coffee", Name: "Coffee", OwnerID: budgets.Shared, CategoryIDs: []string{"coffee"},
+			Period: budgets.Weekly, Amount: usd(2500), Day: time.Date(2026, time.December, 27, 0, 0, 0, 0, time.UTC),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		before := page(t, api, dec)
+		// Coffee ($25/wk = $108.33/mo) starts Dec 27 (5 of 31 days -> $17.47), plus Rent $1,200 + Food $600 = $1,817.47.
+		if before.Planned.Amount != usd(181747) {
+			t.Fatalf("before Planned = %v, want $1,817.47", before.Planned.Amount)
+		}
+		prop := propose(t, api, budgets.PlanAsk{Day: dec.From, Start: budgets.StartNow, RestID: "food"})
+		coffeeRow := prop.Rows[slices.IndexFunc(prop.Rows, func(r budgets.ProposalRow) bool { return r.ID == "coffee" })]
+		if coffeeRow.Current != usd(2500) {
+			t.Errorf("drawer Coffee Current = %v, want $25.00 (not $0)", coffeeRow.Current)
+		}
+		if prop.Total.Amount != usd(300000) || prop.Unassigned == nil || *prop.Unassigned != usd(0) {
+			t.Fatalf("proposal Total=%v Unassigned=%v, want $3,000 / $0", prop.Total.Amount, prop.Unassigned)
+		}
+		rec, err := api.SavePlan(t.Context(), prop.Plan)
+		if err != nil {
+			t.Fatal(err)
+		}
+		afterDec := page(t, api, dec)
+		if afterDec.Unassigned == nil || *afterDec.Unassigned != usd(0) || afterDec.Planned.Amount != usd(300000) {
+			t.Errorf("December after save: Planned=%v Unassigned=%v, want $3,000 / $0", afterDec.Planned.Amount, afterDec.Unassigned)
+		}
+		// In January, Coffee runs all 31 days ($108.33 instead of Dec's prorated $17.47 -> +$90.86).
+		afterJan := page(t, api, jan)
+		if afterJan.Unassigned == nil || *afterJan.Unassigned != usd(-9086) || afterJan.Planned.Amount != usd(309086) {
+			t.Errorf("January after save: Planned=%v Unassigned=%v, want $3,090.86 / -$90.86", afterJan.Planned.Amount, afterJan.Unassigned)
+		}
+		if _, err := f.Undo(t.Context(), rec); err != nil {
+			t.Fatal(err)
+		}
+		undone := page(t, api, dec)
+		if undone.Planned.Amount != before.Planned.Amount || !reflect.DeepEqual(undone.Unassigned, before.Unassigned) {
+			t.Errorf("after undo: Planned=%v Unassigned=%v, want %v / %v", undone.Planned.Amount, undone.Unassigned, before.Planned.Amount, before.Unassigned)
+		}
+	})
+
+	t.Run("all period kinds with change before, in, and after month plus revert and undo", func(t *testing.T) {
+		periods := []domain.Period{
+			domain.PeriodWeekly,
+			domain.PeriodBiweekly,
+			domain.PeriodSemimonthly,
+			domain.PeriodMonthly,
+			domain.PeriodQuarterly,
+			domain.PeriodYearly,
+		}
+		changes := []struct {
+			name string
+			day  time.Time
+		}{
+			{"before-month", time.Date(2026, time.November, 15, 0, 0, 0, 0, time.UTC)},
+			{"in-month", time.Date(2026, time.December, 27, 0, 0, 0, 0, time.UTC)},
+			{"after-month", time.Date(2027, time.January, 15, 0, 0, 0, 0, time.UTC)},
+		}
+		for _, per := range periods {
+			for _, ch := range changes {
+				t.Run(string(per)+"/"+ch.name, func(t *testing.T) {
+					f := kerneltest.New(t)
+					f.Clock.Set(time.Date(2026, time.December, 27, 12, 0, 0, 0, time.UTC))
+					api := budgets.New(f.Kernel)
+					kerneltest.Seed(t, f, kernel.Categories,
+						domain.Category{ID: "ent", Name: "Entertainment", Kind: domain.KindExpense},
+						domain.Category{ID: "extras", Name: "Everyday extras", Kind: domain.KindExpense},
+					)
+					kerneltest.Seed(t, f, kernel.Budgets,
+						domain.Budget{
+							ID: "ent", Name: "Entertainment", CategoryID: "ent", OwnerID: budgets.Shared, Scope: domain.ScopeShared,
+							Period: per, Limit: usd(2500),
+							EffectiveFrom: time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC),
+							LimitHistory:  map[string]int64{"2026-01-01": 2500},
+						},
+						domain.Budget{
+							ID: "extras", Name: "Everyday extras", CategoryID: "extras", OwnerID: budgets.Shared, Scope: domain.ScopeShared,
+							Period: domain.PeriodMonthly, Limit: usd(100000),
+							EffectiveFrom: time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC),
+						},
+					)
+					savePrefs(t, f, `{"budgetIncomeMode":"fixed","monthlyIncomeMinor":706300}`)
+					// Edit Entertainment from $25 to $100 on ch.day.
+					form, err := api.Form(t.Context(), "ent", ch.day)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if _, err := api.Edit(t.Context(), budgets.Edit{
+						Stamp: form.Stamp,
+						Draft: budgets.Draft{
+							ID: "ent", Name: "Entertainment", OwnerID: budgets.Shared, CategoryIDs: []string{"ent"},
+							Period: budgets.Period(per), Amount: usd(10000), Day: ch.day,
+						},
+					}); err != nil {
+						t.Fatal(err)
+					}
+
+					before := page(t, api, dec)
+					// 1) Open plan with StartNow, give rest to extras, save: Page must match Proposal with $0 unassigned.
+					prop := propose(t, api, budgets.PlanAsk{Day: dec.From, Start: budgets.StartNow, RestID: "extras"})
+					entRow := prop.Rows[slices.IndexFunc(prop.Rows, func(r budgets.ProposalRow) bool { return r.ID == "ent" })]
+					wantCurrent := usd(10000)
+					if ch.name == "after-month" {
+						wantCurrent = usd(2500)
+					}
+					if entRow.Current != wantCurrent {
+						t.Errorf("Current = %v, want %v", entRow.Current, wantCurrent)
+					}
+					if prop.Unassigned == nil || *prop.Unassigned != usd(0) {
+						t.Fatalf("Proposal Unassigned = %v, want $0", prop.Unassigned)
+					}
+					rec, err := api.SavePlan(t.Context(), prop.Plan)
+					if err != nil {
+						t.Fatal(err)
+					}
+					after := page(t, api, dec)
+					if after.Unassigned == nil || *after.Unassigned != usd(0) {
+						t.Errorf("Page Unassigned after save = %v, want $0 (Planned=%v Proposal.Total=%v)", after.Unassigned, after.Planned.Amount, prop.Total.Amount)
+					}
+					if after.Planned.Amount != prop.Total.Amount {
+						t.Errorf("Page Planned = %v, Proposal Total = %v", after.Planned.Amount, prop.Total.Amount)
+					}
+					// Undo must restore exact prior page.
+					if _, err := f.Undo(t.Context(), rec); err != nil {
+						t.Fatal(err)
+					}
+					undone := page(t, api, dec)
+					if undone.Planned.Amount != before.Planned.Amount || !reflect.DeepEqual(undone.Unassigned, before.Unassigned) {
+						t.Errorf("after undo: Planned=%v Unassigned=%v, want %v / %v", undone.Planned.Amount, undone.Unassigned, before.Planned.Amount, before.Unassigned)
+					}
+
+					// 2) For mid-month change, also test changing Entertainment BACK to $25 in the plan drawer.
+					if ch.name == "in-month" && (per == domain.PeriodWeekly || per == domain.PeriodBiweekly || per == domain.PeriodSemimonthly) {
+						propBack := propose(t, api, budgets.PlanAsk{
+							Day: dec.From, Start: budgets.StartNow,
+							Kept:   map[string]money.Money{"ent": usd(2500)},
+							RestID: "extras",
+						})
+						if propBack.Unassigned == nil || *propBack.Unassigned != usd(0) {
+							t.Fatalf("revert Proposal Unassigned = %v, want $0", propBack.Unassigned)
+						}
+						recBack, err := api.SavePlan(t.Context(), propBack.Plan)
+						if err != nil {
+							t.Fatal(err)
+						}
+						afterBack := page(t, api, dec)
+						if afterBack.Unassigned == nil || *afterBack.Unassigned != usd(0) || afterBack.Planned.Amount != propBack.Total.Amount {
+							t.Errorf("after revert save: Planned=%v Unassigned=%v, want %v / $0", afterBack.Planned.Amount, afterBack.Unassigned, propBack.Total.Amount)
+						}
+						if _, err := f.Undo(t.Context(), recBack); err != nil {
+							t.Fatal(err)
+						}
+					}
+				})
+			}
+		}
+	})
 }

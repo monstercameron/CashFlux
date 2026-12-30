@@ -6,6 +6,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -50,6 +51,7 @@ type arranged struct {
 	view    *rx.Signal[string]
 	open    *rx.Signal[bool]
 	mounted *rx.Signal[bool]
+	back    wayBack
 }
 
 // newArranged returns nil without the area. The menu is then as CashFlux has it.
@@ -58,6 +60,18 @@ func newArranged(ctx context.Context, area menu.API, look *design.Data[chosen]) 
 		return nil
 	}
 	return &arranged{area: area, data: design.ReadNow(ctx, area.Menu), look: look, command: design.NewCommand(ctx), view: rx.New(listing), open: rx.New(false), mounted: rx.New(false)}
+}
+
+// wayBack leads the keyboard on when a drawer shows its list again. The button that was pressed went with
+// the form, and the drawer itself only gives the focus out when it opens.
+type wayBack struct{ asked atomic.Bool }
+
+func (w *wayBack) leads(ctx context.Context, to string) h.Item {
+	return h.OnMount(func(_ context.Context, list *h.ElRef) {
+		if w.asked.Swap(false) {
+			rx.After(ctx, 0, func() { list.Find(to).Focus() })
+		}
+	})
 }
 
 func (a *arranged) show(view string) {
@@ -125,13 +139,10 @@ func (a *arranged) groups(t *rx.Track, onPick func()) []design.MenuGroup {
 func joined(group, entry string) string { return group + "." + entry }
 
 func groupName(g menu.Group) kit.Text {
-	switch {
-	case g.Own:
+	if g.Own {
 		return kit.Lit(g.Name)
-	case g.ID == "plan":
-		return kit.Msg("web.nav.plan.group") // "plan" is also the id of the Fix my finances page
 	}
-	return kit.Msg("web.nav." + g.ID)
+	return groupLabel(g.ID)
 }
 
 func entryName(e menu.Entry) kit.Text {
@@ -315,10 +326,12 @@ func (a *arranged) drawer(ctx context.Context) h.Node {
 	if a == nil {
 		return h.Fragment()
 	}
+	language := design.Tongue(ctx)
 	return h.If(a.mounted.Get, func(ctx context.Context) h.Node {
 		return widgets.Drawer(ctx, widgets.DrawerOpts{Edge: widgets.EdgeEnd, NarrowEdge: widgets.EdgeBottom, Height: widgets.SheetHeightTall, SurfaceOpts: widgets.SurfaceOpts{
 			Common: kit.Common{ID: "menu-drawer"}, Open: a.open, Dismissible: true, CloseOnOutside: true,
 			Title: kit.Fn(func(t *rx.Track) string {
+				language(t)
 				switch a.view.Get(t) {
 				case listing:
 					return i18n.T(ctx, "web.menu.title")
@@ -332,7 +345,7 @@ func (a *arranged) drawer(ctx context.Context) h.Node {
 					if view == listing {
 						return a.list(ctx)
 					}
-					return a.form(ctx, view)
+					return h.Div(design.StartInForm(ctx), a.form(ctx, view))
 				})
 			},
 		}})
@@ -340,7 +353,9 @@ func (a *arranged) drawer(ctx context.Context) h.Node {
 }
 
 func (a *arranged) parts(ctx context.Context) rx.Getter[[]design.MenuPart] {
+	language := design.Tongue(ctx)
 	return func(t *rx.Track) []design.MenuPart {
+		language(t)
 		m, _ := a.now(t)
 		var out []design.MenuPart
 		for _, g := range m.Groups {
@@ -383,7 +398,7 @@ func (a *arranged) list(ctx context.Context) h.Node {
 		})
 	}
 	return h.IfElse(can, func(ctx context.Context) h.Node {
-		return h.Div(arrangedStyle.Sheet(), h.P(peopleNoteStyle.Sheet(), kit.Msg("web.menu.text").Node(ctx)),
+		return h.Div(a.back.leads(ctx, "#menu-new"), arrangedStyle.Sheet(), h.P(peopleNoteStyle.Sheet(), kit.Msg("web.menu.text").Node(ctx)),
 			design.MenuRows(ctx, design.MenuRowsOpts{
 				Parts: a.parts(ctx),
 				Show:  func(group, entry string, shown bool) { a.hide(menu.Place{Group: group, Entry: entry}, !shown) },

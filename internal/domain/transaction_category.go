@@ -24,7 +24,7 @@ func (t Transaction) NeedsCategory(exists func(categoryID string) bool) bool {
 	if t.IsTransfer() || t.CorrectsBalance() {
 		return false
 	}
-	if t.HasSplits() {
+	if t.HasSplits() && t.SplitsReconcile() {
 		return slices.ContainsFunc(t.Splits, func(s CategorySplit) bool { return !exists(s.CategoryID) })
 	}
 	return !exists(t.CategoryID)
@@ -38,4 +38,10 @@ const AdjustmentPrefix = "reconcile-adjust-"
 // the account was made to match its statement. Nobody is asked for its category.
 func (t Transaction) CorrectsBalance() bool {
 	return t.IsBalanceCheckpoint() || strings.HasPrefix(t.ID, AdjustmentPrefix)
+}
+
+// OnlyCorrects reports whether a transaction corrects a balance and is no spending and no income. The entry that makes
+// an account match its statement is that until somebody says what it was: with a category, or as money back.
+func (t Transaction) OnlyCorrects() bool {
+	return t.IsBalanceCheckpoint() || t.CorrectsBalance() && t.CategoryID == "" && !t.HasSplits() && !t.MoneyBack && !t.IsTransfer()
 }

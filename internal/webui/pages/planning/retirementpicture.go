@@ -31,7 +31,7 @@ func savings(value rx.Getter[planning.Retirement], control func(context.Context)
 				Mark:      func(t *rx.Track) *design.LineMark { return stopMark(ctx, value(t)) },
 				Other: func(t *rx.Track) []design.DayAmount {
 					if lower := value(t).Lower; lower != nil {
-						return days(lower.Years)
+						return design.DayAmounts(lower.Years)
 					}
 					return nil
 				},

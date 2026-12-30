@@ -5,7 +5,9 @@ package networth
 import (
 	"cmp"
 	"slices"
+	"time"
 
+	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/ledger"
@@ -18,17 +20,21 @@ const mostMarks = 3
 // between explains a stretch the way page explains its window.
 func (f *facts) between(s Stretch) (Change, error) {
 	out := Change{From: dateutil.CalendarDayUTC(s.From), To: dateutil.CalendarDayUTC(s.To)}
-	counted, missing := ledger.Convertible(f.accounts, f.rates)
+	counted := ledger.Convertible(f.accounts, f.rates)
 	if out.From.Before(ledger.Begins(counted, f.transactions, f.now)) || !out.From.Before(out.To) || out.To.After(f.today) {
 		return Change{}, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "stretch", Code: ProblemStretch}}}
 	}
-	bridge, listed, err := f.compare(out.From, out.To)
+	bridge, listed, _, err := f.compare(out.From, out.To)
 	if err != nil {
 		return Change{}, err
 	}
 	out.LastDay = f.lastDay(out.To)
 	out.Start, out.End = f.base(bridge.StartMinor), f.base(bridge.EndMinor)
-	out.Missing = missing
+	miss, err := balancesheet.MissingOver(f.accounts, f.transactions, []time.Time{out.From, out.LastDay.AddDate(0, 0, 1)}, f.rates)
+	if err != nil {
+		return Change{}, err
+	}
+	out.Missing = miss.Net
 	change, err := out.End.Sub(out.Start)
 	if err != nil {
 		return Change{}, err

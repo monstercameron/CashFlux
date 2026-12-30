@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,6 +29,7 @@ import (
 // fake is the example whose commands also commit something real, so that a test can undo them. It
 // remembers what it was asked to do.
 type fake struct {
+	ask atomic.Value
 	allocation.API
 	events events.API
 
@@ -44,7 +46,14 @@ func newFake(app *webuitest.App) *fake {
 	return &fake{API: page.MadeUp(), events: events.New(app.Kernel)}
 }
 
+// lastAsk is what the page asked for last.
+func (f *fake) lastAsk() allocation.Ask {
+	ask, _ := f.ask.Load().(allocation.Ask)
+	return ask
+}
+
 func (f *fake) Plan(ctx context.Context, ask allocation.Ask) (allocation.Plan, error) {
+	f.ask.Store(ask)
 	plan, err := f.API.Plan(ctx, ask)
 	plan.Places = slices.Clone(plan.Places)
 	f.mu.Lock()
@@ -99,6 +108,15 @@ func (f *fake) SetRules(ctx context.Context, rules allocation.Rules) (kernel.Rec
 	f.rules = append(f.rules, rules)
 	f.mu.Unlock()
 	return f.command(ctx, "rules", func() (kernel.Receipt, error) { return f.API.SetRules(ctx, rules) })
+}
+
+// Rules has the mixes that somebody saved, as those of the kernel have.
+func (f *fake) Rules(ctx context.Context) (allocation.RulesForm, error) {
+	form, err := f.API.Rules(ctx)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	form.Mixes = append(slices.Clone(form.Mixes), f.mixes...)
+	return form, err
 }
 
 func (f *fake) AddMix(ctx context.Context, mix allocation.Mix) (kernel.Receipt, error) {
@@ -173,7 +191,7 @@ func TestAnswers(t *testing.T) {
 		"none":               {allocation.Opening{Case: allocation.CaseNone}, 500_00, "Nothing needs the $500 right now. Leave it where it is."},
 		"all left out":       {allocation.Opening{Case: allocation.CaseLeftOut}, 0, "You left out every place."},
 		"all left out rates": {allocation.Opening{Case: allocation.CaseLeftOut, Missing: []string{"JPY"}}, 0, "No place can be used right now because exchange rates are missing."},
-		"no exchange rate":   {allocation.Opening{Case: allocation.CaseNext, First: &debt, Missing: []string{"CHF", "SEK"}}, 0, "Places in CHF, SEK are left out for want of an exchange rate."},
+		"no exchange rate":   {allocation.Opening{Case: allocation.CaseNext, First: &debt, Missing: []string{"CHF", "SEK"}}, 0, "Places in CHF and SEK are left out for want of an exchange rate."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			app := webuitest.New(t)
@@ -197,7 +215,11 @@ func TestConcerns(t *testing.T) {
 	}{
 		"short":  {allocation.Concern{Kind: allocation.ConcernShort, Amount: usd(120_00), Use: pointer(usd(380_00))}, "Everyday Checking has $1,980 free, $120 less than that.", "Use $380"},
 		"spoken": {allocation.Concern{Kind: allocation.ConcernSpoken, Amount: usd(140_00), Until: time.Date(2025, 12, 31, 0, 0, 0, 0, time.UTC), Use: pointer(usd(360_00))}, "Bills and goals need $140 of this by Dec 31.", "Use $360"},
-		"keep":   {allocation.Concern{Kind: allocation.ConcernKeep, Amount: usd(410_00), Use: pointer(usd(410_00))}, "You want to keep $500 in cash. After bills and goals this would leave $410.", "Use $410"},
+		"savings": {allocation.Concern{Kind: allocation.ConcernSpoken, Amount: usd(140_00), Savings: pointer(usd(140_00)), Until: time.Date(2025, 12, 31, 0, 0, 0, 0, time.UTC), Use: pointer(usd(360_00))},
+			"$140 of this is set aside to be moved to savings. It stays yours, but it is more than you can spend until Dec 31.", "Use $360"},
+		"both": {allocation.Concern{Kind: allocation.ConcernSpoken, Amount: usd(140_00), Savings: pointer(usd(40_00)), Until: time.Date(2025, 12, 31, 0, 0, 0, 0, time.UTC), Use: pointer(usd(360_00))},
+			"Bills and goals need $100 of this by Dec 31. Another $40 is set aside to be moved to savings.", "Use $360"},
+		"keep": {allocation.Concern{Kind: allocation.ConcernKeep, Amount: usd(410_00), Use: pointer(usd(410_00))}, "You want to keep $500 in cash. After bills and goals this would leave $410.", "Use $410"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			app := webuitest.New(t)
@@ -222,6 +244,28 @@ func TestConcerns(t *testing.T) {
 			t.Errorf("the way to Goals goes to %q", href)
 		}
 	})
+}
+
+// An amount that was worked out without the chosen parts drops them, or the next warning is about them.
+func TestTheSuggestedAmountDropsPartsThatDoNotFit(t *testing.T) {
+	for _, anew := range []bool{false, true} {
+		app := webuitest.New(t)
+		api := newFake(app)
+		var last allocation.Ask
+		api.edit = func(p *allocation.Plan) {
+			p.Concern = &allocation.Concern{Kind: allocation.ConcernShort, Amount: usd(120_00), Use: pointer(usd(380_00)), Anew: anew}
+		}
+		s := open(t, app, api, "/allocate?amount=500.00&set=goal%253Atrip%3D150.00")
+		s.Press("button", "Use $380")
+		s.WaitFor("the amount in the field", func() bool { return s.Field("How much?").Value() == "380.00" })
+		s.WaitFor("the plan for it", func() bool {
+			last = api.lastAsk()
+			return last.Amount != nil && *last.Amount == usd(380_00)
+		})
+		if kept := len(last.Fixed) > 0; kept == anew {
+			t.Errorf("worked out anew %t, and the chosen parts are %v", anew, last.Fixed)
+		}
+	}
 }
 
 // The rules say what they do with the money: the next step of Fix my finances is served before the
@@ -326,13 +370,16 @@ func TestTypingAnAmount(t *testing.T) {
 	if got := s.Field("How much?").Value(); got != "1,000" {
 		t.Errorf("what was typed became %q", got)
 	}
-	for _, wrong := range []string{"1,50", "-3", "0", "ten"} {
+	for _, wrong := range []string{"1,5,0", "0,125", "-3", "0", "ten"} {
 		s.Fill("How much?", wrong)
 		s.WaitFor("the message about "+wrong, has(s, "Enter an amount above zero, such as 500."))
 		if !has(s, "of $1,000.")() {
 			t.Errorf("%q took the last split away", wrong)
 		}
 	}
+	// The comma of a phone keypad stands before the decimals.
+	s.Fill("How much?", "750,50")
+	s.WaitFor("the split of an amount with a comma", has(s, "of $750.50."))
 	s.Fill("How much?", "800")
 	s.WaitFor("the split of another amount", has(s, "of $800."))
 	s.Press("button", "Use $1,412 from Everyday Checking")
@@ -464,7 +511,7 @@ func TestOnePlace(t *testing.T) {
 	api := newFake(app)
 	s := open(t, app, api, "/allocate?amount=500.00&open=account:sapphire")
 	s.WaitFor("the reason", has(s, "It costs you 22% a year, more than any other place earns."))
-	s.WaitFor("the plan", has(s, "It comes first because it is your next step in Fix my finances."))
+	s.WaitFor("the plan", has(s, "Fix my finances puts this step first for spare money."))
 	s.WaitFor("the points", has(s, "What decides: 60 of 100"))
 	s.WaitFor("the comparison", has(s, "If all $500 went there"))
 	s.WaitFor("a year", has(s, "$110 a year"))
@@ -707,6 +754,25 @@ func TestViewerEmptyStateHidesAddLinks(t *testing.T) {
 	for _, a := range s.QueryAll("a") {
 		if text := strings.TrimSpace(a.Text()); text == "Add account" || text == "Add goal" {
 			t.Errorf("empty state offers %q link to a viewer", text)
+		}
+	}
+}
+
+// Report Part A L4: a person who may only look is not offered "Set aside" on Allocate.
+func TestViewerNotOfferedSetAsideOnConcernGoals(t *testing.T) {
+	app := webuitest.New(t)
+	api := newFake(app)
+	api.edit = func(p *allocation.Plan) {
+		p.CanEdit = false
+		p.Short = nil
+		p.Concern = &allocation.Concern{Kind: allocation.ConcernGoals, Amount: usd(250_00)}
+	}
+	s := open(t, app, api, "/allocate")
+	s.WaitFor("goals concern notice", has(s, "$250"))
+	for _, a := range s.QueryAll("a") {
+		href, _ := a.Attr("href")
+		if strings.TrimSpace(a.Text()) == "Set aside" || strings.Contains(href, "open=aside") {
+			t.Errorf("viewer is offered Set aside link %q on Allocate", href)
 		}
 	}
 }

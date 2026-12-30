@@ -38,12 +38,12 @@ func TestTypicalAveragesOnlyMonthsWithRecords(t *testing.T) {
 		"three of many": {[]domain.Transaction{old, on(1, 1, -100, "EUR"), on(2, 28, -100, "USD"), hidden, on(2, 3, -5, "JPY")},
 			100, 3, []string{"JPY"}},
 	} {
-		got, err := Typical(tc.txns, nil, rates, now, 3)
+		got, err := Typical(tc.txns, nil, rates, now, 3, Cards{})
 		if err != nil || got.Spending.Amount != tc.want || got.Months != tc.months || got.Known() != (tc.months > 0) || !slices.Equal(got.Missing, tc.missing) {
 			t.Errorf("%s: %+v, %v", name, got, err)
 		}
 	}
-	if _, err := Typical([]domain.Transaction{on(2, 1, -math.MaxInt64, "USD"), on(2, 1, -1, "USD")}, nil, rates, now, 3); err == nil {
+	if _, err := Typical([]domain.Transaction{on(2, 1, -math.MaxInt64, "USD"), on(2, 1, -1, "USD")}, nil, rates, now, 3, Cards{}); err == nil {
 		t.Error("an amount that does not fit was accepted")
 	}
 }
@@ -63,7 +63,7 @@ func TestAMonthCostsItsLoanPayments(t *testing.T) {
 		at(1, "home", -700000, "old"), // one loan replaced by another
 		at(2, "bank", -1, "home"),     // rounded once: half a unit away from zero
 	}
-	got, err := Typical(txns, accounts, currency.Rates{Base: "USD"}, time.Date(2026, 3, 9, 0, 0, 0, 0, time.UTC), 3)
+	got, err := Typical(txns, accounts, currency.Rates{Base: "USD"}, time.Date(2026, 3, 9, 0, 0, 0, 0, time.UTC), 3, Cards{})
 	if err != nil || got.Months != 2 || got.Income.Amount != 200000 || got.Spending.Amount != 170000 || got.Cost.Amount != 200001 {
 		t.Errorf("%+v, %v", got, err)
 	}
@@ -71,7 +71,7 @@ func TestAMonthCostsItsLoanPayments(t *testing.T) {
 		t.Errorf("by month: %+v", got.Flows)
 	}
 	txns = append(txns, domain.Transaction{AccountID: "bank", TransferAccountID: "home", Amount: money.New(-5, "CHF"), Date: txns[0].Date})
-	if got, err = Typical(txns, accounts, currency.Rates{Base: "USD"}, got.Flows[1].To.AddDate(0, 0, 1), 3); err != nil || !slices.Equal(got.Missing, []string{"CHF"}) {
+	if got, err = Typical(txns, accounts, currency.Rates{Base: "USD"}, got.Flows[1].To.AddDate(0, 0, 1), 3, Cards{}); err != nil || !slices.Equal(got.Missing, []string{"CHF"}) {
 		t.Errorf("a payment without a rate: %+v, %v", got, err)
 	}
 	for _, tc := range []struct {
@@ -80,6 +80,21 @@ func TestAMonthCostsItsLoanPayments(t *testing.T) {
 	}{{1200000, 400000, 30, true}, {1199999, 400000, 29, true}, {-5, 400000, 0, true}, {5, 0, 0, false}} {
 		if tenths, known, err := MonthsCovered(money.New(tc.cash, "USD"), money.New(tc.cost, "USD")); err != nil || tenths != tc.tenths || known != tc.known {
 			t.Errorf("%+v: %d %v %v", tc, tenths, known, err)
+		}
+	}
+}
+
+func TestOnlyWholeMonthsAreLookedAt(t *testing.T) {
+	on := func(m time.Month, d int) time.Time { return time.Date(2026, m, d, 0, 0, 0, 0, time.UTC) }
+	for _, tt := range []struct {
+		first, from time.Time
+		most, count int
+	}{
+		{time.Time{}, on(6, 1), 3, 0}, {on(6, 1), on(6, 1), 3, 0}, {on(5, 2), on(6, 1), 3, 0}, {on(5, 1), on(5, 1), 3, 1},
+		{on(4, 30), on(5, 1), 3, 1}, {on(3, 15), on(4, 1), 3, 2}, {on(3, 1), on(3, 1), 3, 3}, {on(1, 1), on(3, 1), 3, 3}, {on(1, 1), on(6, 1), 0, 0}, {on(8, 1), on(6, 1), 3, 0},
+	} {
+		if from, end, count := WholeMonths(tt.first, on(6, 20), tt.most); from != tt.from || end != on(6, 1) || count != tt.count {
+			t.Errorf("records from %v: %d months from %v to %v, want %d from %v", tt.first, count, from, end, tt.count, tt.from)
 		}
 	}
 }

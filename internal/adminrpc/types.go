@@ -359,6 +359,7 @@ type MigrationCommitResponse struct {
 	TargetUserID    string       `json:"targetUserId"`
 	ArchivedVersion int64        `json:"archivedVersion,omitempty"`
 	CommittedAt     string       `json:"committedAt"`
+	Warnings        []string     `json:"warnings,omitempty"`
 	Merge           *MergeReport `json:"merge,omitempty"`
 }
 

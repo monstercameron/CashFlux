@@ -27,7 +27,7 @@ func (p *home) monthTile(ctx context.Context) design.Tile {
 		Title: kit.Fn(design.Field(p.data, func(s sheet) string {
 			return i18n.T(ctx, "web.dashboard.month.title", i18n.Str("month", monthName(s.Today)))
 		})),
-		Link: p.leadsTo("web.dashboard.reports", "/reports"),
+		Link: p.leadsTo(ctx, "web.dashboard.reports", p.data.Peek().monthReport()),
 		Empty: p.empty(emptyTile{
 			when: func(s sheet) bool { return s.Tiles.Month != nil && quiet(s.Tiles.Month.Flow) }, text: always("web.dashboard.month.none"),
 		}),
@@ -47,7 +47,7 @@ func (p *home) monthTile(ctx context.Context) design.Tile {
 }
 
 // quiet reports that nothing came in or went out.
-func quiet(flow dashboard.Flow) bool { return flow.IncomeCount+flow.SpendingCount == 0 }
+func quiet(flow dashboard.Flow) bool { return flow.Quiet }
 
 func sayMonth(m dashboard.Month, member string) *design.Sentence {
 	key := map[dashboard.Comparison]string{
@@ -72,7 +72,7 @@ func sayMover(ctx context.Context, s sheet, m dashboard.Month) *design.Sentence 
 	}
 	category := design.Word("category", named(ctx, m.Mover))
 	if m.MoverID != "" {
-		category = design.Link("category", named(ctx, m.Mover), s.address("/reports?open=", m.MoverID))
+		category = design.Link("category", named(ctx, m.Mover), s.address(s.monthReport()+"&open=", m.MoverID))
 	}
 	says := design.Say(key, category,
 		design.Word("amount", design.AmountText(m.MoverChange)), design.Word("month", monthName(m.Before)))
@@ -106,7 +106,7 @@ func flowRows(ctx context.Context, s sheet) []design.Row {
 func (p *home) worthTile(ctx context.Context) design.Tile {
 	worth := figures(p, func(tiles dashboard.Tiles) *dashboard.Worth { return tiles.Worth })
 	return design.Tile{
-		Title: kit.Msg("web.dashboard.worth.title"), Link: p.leadsTo("web.dashboard.worth.why", "/networth"),
+		Title: kit.Msg("web.dashboard.worth.title"), Link: p.leadsTo(ctx, "web.dashboard.worth.why", "/networth"),
 		Empty: p.empty(emptyTile{
 			when: func(s sheet) bool { return !s.Setup.Account }, text: always("web.dashboard.accounts.none"),
 			add: "web.dashboard.setup.account", href: addAccount,
@@ -132,7 +132,7 @@ func (p *home) worthTile(ctx context.Context) design.Tile {
 					if len(without) == 0 {
 						return nil
 					}
-					says := design.SayCount("web.dashboard.worth.without", len(without), design.Word("accounts", joined(ctx, without)))
+					says := design.SayCount("web.dashboard.worth.without", len(without), design.Word("accounts", design.Listed(ctx, without)))
 					return &says
 				}))
 		},
@@ -148,7 +148,7 @@ func worthTime(ctx context.Context, s sheet) string {
 			return i18n.T(ctx, "web.dashboard.worth.since", i18n.Str("day", design.Day(ctx, first, s.Today)))
 		}
 	}
-	return i18n.T(ctx, "web.dashboard.worth.chart", i18n.Int("count", months))
+	return i18n.T(ctx, "web.dashboard.worth.chart", design.Count("count", months))
 }
 
 func sayWorth(w dashboard.Worth) *design.Sentence {
@@ -170,7 +170,7 @@ func sayHousehold(ctx context.Context, w dashboard.Worth) *design.Sentence {
 	}
 	amount := design.Word("amount", design.Whole(w.Household.Amount))
 	if len(w.Household.Missing) > 0 {
-		says := design.Say("web.dashboard.worth.household.partial", amount, design.Word("currencies", joined(ctx, w.Household.Missing)))
+		says := design.Say("web.dashboard.worth.household.partial", amount, design.Word("currencies", design.Listed(ctx, w.Household.Missing)))
 		return &says
 	}
 	says := design.Say("web.dashboard.worth.household", amount)
@@ -187,13 +187,14 @@ func sideRows(ctx context.Context, s sheet) []design.Row {
 	}
 }
 
-func (p *home) forecastTile(context.Context) design.Tile {
+func (p *home) forecastTile(ctx context.Context) design.Tile {
 	forecast := figures(p, func(tiles dashboard.Tiles) *dashboard.Forecast { return tiles.Forecast })
 	return design.Tile{
-		Title: kit.Msg("web.dashboard.forecast.title"), Link: p.leadsTo("web.dashboard.forecast.link", "/planning"),
+		Title: kit.Msg("web.dashboard.forecast.title"), Link: p.leadsTo(ctx, "web.dashboard.forecast.link", "/planning"),
 		Empty: p.empty(emptyTile{
-			when: func(s sheet) bool { return s.Tiles.Forecast != nil && s.Tiles.Forecast.Accounts == 0 }, text: always("web.dashboard.answer.unknown"),
+			when: func(s sheet) bool { return s.Tiles.Forecast != nil && !s.Tiles.Forecast.Known }, text: noForecast,
 			add: "web.dashboard.setup.account", href: addAccount,
+			noRate: func(s sheet) bool { return s.Tiles.Forecast.Accounts > 0 },
 		}),
 		Says: func(t *rx.Track) *design.Sentence {
 			says := design.Say("web.dashboard.forecast.says", design.Figure("amount", design.Whole(forecast(t).In30.Amount), design.Plain), design.Word("count", "30"))
@@ -201,9 +202,17 @@ func (p *home) forecastTile(context.Context) design.Tile {
 		},
 		Body: func(ctx context.Context) h.Node {
 			return h.Fragment(p.rows(ctx, "web.dashboard.forecast.title", forecastRows),
-				line(ctx, func(t *rx.Track) *design.Sentence { return leftOut(ctx, forecast(t).Today.Missing) }))
+				line(ctx, func(t *rx.Track) *design.Sentence { return leftOut(ctx, forecast(t).In90.Missing) }))
 		},
 	}
+}
+
+// noForecast says why there is no forecast: no account to count, or no exchange rate for any of them.
+func noForecast(s sheet) kit.Text {
+	if s.Tiles.Forecast.Accounts > 0 {
+		return kit.Msg("web.dashboard.forecast.noRate")
+	}
+	return kit.Msg("web.dashboard.answer.unknown")
 }
 
 func forecastRows(ctx context.Context, s sheet) []design.Row {
@@ -216,7 +225,7 @@ func forecastRows(ctx context.Context, s sheet) []design.Row {
 		days  int
 		total kernel.Total
 	}{{30, f.In30}, {60, f.In60}, {90, f.In90}} {
-		rows = append(rows, design.Row{ID: strconv.Itoa(step.days), Title: i18n.T(ctx, "web.dashboard.forecast.in", i18n.Int("count", step.days)), Total: total(step.total.Amount)})
+		rows = append(rows, design.Row{ID: strconv.Itoa(step.days), Title: i18n.T(ctx, "web.dashboard.forecast.in", design.Count("count", step.days)), Total: total(step.total.Amount)})
 	}
 	return rows
 }

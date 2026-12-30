@@ -90,7 +90,7 @@ Fill to target, Balanced: Card $139.53, Savings $98.44, **Goal $683.72 although 
 
 - No parameters and no shortcuts. Links here from Accounts (idle cash), Budgets, closing a month, Debt, Goals, the annual report, suggestions; it can be the start page.
 - Remembered with the data: amount, buffer, cap, profile, mode (`cashflux:allocate:config`), cash floor and protected accounts (`cashflux:standing-instructions`), saved profiles. Not remembered: excluded places, changed weights, "Not now".
-- Formula figures `alloc_amount`, `alloc_reserve`, `alloc_max_per`, `alloc_allocatable`, `alloc_reserved_pct`, `alloc_destination_count` (`engineenv.go:1123`).
+- Formula figures `alloc_amount`, `alloc_reserve`, `alloc_max_per`, `alloc_allocatable`, `alloc_reserved_pct`, `alloc_destination_count` (`AllocVarNames` in `internal/engineenv`).
 - Suggestions of the smart engine (`smartengine/allocate.go`): a profile that fits, a buffer (monthly spending times months), and how soon the monthly surplus would clear the debts.
 
 ## Defects

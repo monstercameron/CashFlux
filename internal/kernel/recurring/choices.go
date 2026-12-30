@@ -3,21 +3,27 @@
 package recurring
 
 import (
-	"bytes"
 	"cmp"
 	"context"
-	"encoding/csv"
 	"fmt"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/csvsafe"
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/transfer"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
+
+// canPayFrom reports whether an account can pay a bill: an active cash account or card.
+func canPayFrom(a domain.Account) bool {
+	return !a.Archived && (transfer.CanSend(a) || accountkind.OfType(a.Type) == accountkind.Cards)
+}
 
 func (s service) Choices(ctx context.Context) (Choices, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Choices, error) {
@@ -25,17 +31,21 @@ func (s service) Choices(ctx context.Context) (Choices, error) {
 		if err != nil {
 			return Choices{}, err
 		}
-		if _, err := kernel.List(r, kernel.Transactions); err != nil {
+		if err := kernel.Each(r, kernel.Transactions, func(domain.Transaction) error { return nil }); err != nil {
 			return Choices{}, err
 		}
 		accounts, err := kernel.List(r, kernel.Accounts)
 		if err != nil {
 			return Choices{}, err
 		}
-		out := Choices{Base: kernelread.Rates(household).Base}
+		rates := kernelread.Rates(household)
+		out := Choices{Base: rates.Base}
 		for _, a := range accounts {
-			if !a.Archived && transfer.CanSend(a) {
+			if canPayFrom(a) {
 				out.Accounts = append(out.Accounts, Choice{ID: a.ID, Name: a.Name, Currency: a.Currency})
+			}
+			if txnclassify.CanBePaidBy(a, "") {
+				out.Debts = append(out.Debts, Choice{ID: a.ID, Name: a.Name, Currency: a.Currency})
 			}
 		}
 		categories, err := kernel.List(r, kernel.Categories)
@@ -45,7 +55,7 @@ func (s service) Choices(ctx context.Context) (Choices, error) {
 		for _, c := range categories {
 			out.Categories = append(out.Categories, Choice{ID: c.ID, Name: c.Name})
 		}
-		budgets, err := kernel.List(r, kernel.Budgets)
+		budgets, err := kernelread.LiveBudgets(r)
 		if err != nil {
 			return out, err
 		}
@@ -61,9 +71,10 @@ func (s service) Choices(ctx context.Context) (Choices, error) {
 				out.Companies = append(out.Companies, name)
 			}
 		}
+		out.beside = beside{accounts: accounts, items: items, rates: rates, today: s.k.Today()}
 		slices.Sort(out.Companies)
 		out.Companies = slices.Compact(out.Companies)
-		for _, list := range [][]Choice{out.Accounts, out.Categories, out.Budgets} {
+		for _, list := range [][]Choice{out.Accounts, out.Debts, out.Categories, out.Budgets} {
 			slices.SortStableFunc(list, func(a, b Choice) int {
 				return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.ID, b.ID))
 			})
@@ -108,18 +119,14 @@ func (s service) Export(ctx context.Context, view View) ([]byte, error) {
 
 // table writes dues as CSV, each amount in its own currency. A name that a spreadsheet would run as a
 // formula is made text.
-func table(rows []Due, units currency.Units) ([]byte, error) {
-	var out bytes.Buffer
-	w := csv.NewWriter(&out)
-	if err := w.Write([]string{"day", "name", "amount", "currency"}); err != nil {
+func table(dues []Due, units currency.Units) ([]byte, error) {
+	rows := [][]string{{"day", "name", "amount", "currency"}}
+	for _, d := range dues {
+		rows = append(rows, []string{d.Day.Format(time.DateOnly), csvsafe.Guard(d.Name), units.Plain(d.Amount), csvsafe.Guard(d.Amount.Currency)})
+	}
+	data, err := csvsafe.File(rows)
+	if err != nil {
 		return nil, fmt.Errorf("recurring: write the table: %w", err)
 	}
-	for _, d := range rows {
-		if err := w.Write([]string{d.Day.Format(time.DateOnly), csvsafe.Guard(d.Name),
-			units.Plain(d.Amount), csvsafe.Guard(d.Amount.Currency)}); err != nil {
-			return nil, fmt.Errorf("recurring: write the table: %w", err)
-		}
-	}
-	w.Flush()
-	return out.Bytes(), w.Error()
+	return data, nil
 }

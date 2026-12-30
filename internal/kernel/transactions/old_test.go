@@ -139,3 +139,30 @@ func TestAnEmptyHouseholdHasNoOldPayments(t *testing.T) {
 	kerneltest.Seed(t, f, kernel.Transactions, spent("late", "Kiosk", "", day(2), 1_00))
 	same(t, "one came", fileOld(t, api).Left, 1)
 }
+
+// Transactions says how many payments the app sorted by itself and leads to them, until somebody has looked at them.
+func TestWhatTheAppSortedIsSaid(t *testing.T) {
+	f, api := household(t)
+	oldOnes(t, f, 80)
+	said := func(view transactions.View) int {
+		t.Helper()
+		return page(t, api, view).Sorted
+	}
+	sorted := transactions.View{Time: allDays, State: transactions.Sorted}
+	same(t, "before", said(transactions.View{}), 0)
+
+	const filed = 2*11 + 1
+	receipt := fileOld(t, api).Receipt
+	same(t, "said, listed", []int{said(transactions.View{}), page(t, api, sorted).Count}, []int{filed, filed})
+	same(t, "said over its own list", said(sorted), 0)
+	account := transactions.View{Time: allDays, AccountIDs: []string{"card"}}
+	listed := account
+	listed.State = transactions.Sorted
+	same(t, "of one account", said(account), page(t, api, listed).Count)
+
+	done(t)(api.Accept(t.Context(), refs(t, api, "old-0000", "old-0010")))
+	same(t, "after a look at two", []int{said(transactions.View{}), page(t, api, sorted).Count}, []int{filed - 2, filed - 2})
+	if _, err := f.Kernel.Reverse(t.Context(), receipt.EntryID, func(*kernel.Tx, kernel.Reversal) error { return nil }); err == nil {
+		same(t, "undone", said(transactions.View{}), 0)
+	}
+}

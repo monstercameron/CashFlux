@@ -20,6 +20,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/household"
 	"github.com/monstercameron/CashFlux/internal/kernel/menu"
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
@@ -83,6 +84,7 @@ type Areas struct {
 func Frame(areas Areas) router.LayoutFunc {
 	return func(ctx context.Context, rc *router.Context, outlet h.Node) h.Node {
 		i18n.SyncDocumentLang(ctx)
+		design.FollowAddress(ctx, rc)
 		speak(ctx, areas.Settings, areas.LoadLanguage)
 		who, own, look := newPerson(ctx, areas.Household, areas.Settings, areas.Gate), design.Read(ctx, areas.Pages.List), readLook(ctx, areas.Settings)
 		news, side := newBell(ctx, areas.Notifications), rx.New(false)
@@ -97,7 +99,15 @@ func Frame(areas Areas) router.LayoutFunc {
 				return menuOf(ctx, mine, own, look, column, func() { side.Set(false) })
 			}
 		}
-		return h.Fragment(lookNode(look), h.Div(rootStyle.Sheet(), h.BindHTMLAttr("data-theme", mode.Mode()), design.OnTheWay(ctx),
+		return h.Fragment(lookNode(look), h.Div(rootStyle.Sheet(),
+			h.Attr("data-app-ready", "true"),
+			h.BindHTMLAttr("data-app-ready", rx.Const("true")),
+			h.BindHTMLAttr("data-route", func(t *rx.Track) string { return rc.Location(t).Path }),
+			h.BindHTMLAttr("data-theme", mode.Mode()), design.OnTheWay(ctx),
+			h.BindHTMLAttr("data-paper", func(t *rx.Track) string {
+				c, _ := look.Get(t)
+				return c.paper(mode.Mode()(t))
+			}),
 			h.BindAttr("data-area", func(t *rx.Track) string { return string(design.AreaOf(rc.Location(t).Path)) }),
 			h.BindAttr("data-large-text", func(t *rx.Track) string {
 				c, _ := look.Get(t)
@@ -110,7 +120,7 @@ func Frame(areas Areas) router.LayoutFunc {
 			h.Shortcut(design.KeyFind, func(h.Event) { find.toggle() }), h.Shortcut("Meta+K", func(h.Event) { find.toggle() }),
 			// Alt+1..9 jumps to a pinned favourite or the first nine visible pages (skips fields and open overlays).
 			h.OnDocument("keydown", func(e h.Event) {
-				if side.Peek() || find.open.Peek() || news.open.Peek() || who.open.Peek() || (mine != nil && mine.open.Peek()) {
+				if side.Peek() || find.isOpen() || news.open.Peek() || who.open.Peek() || (mine != nil && mine.open.Peek()) {
 					return
 				}
 				idx, ok := digitSlot(e)
@@ -162,7 +172,7 @@ func closeOnMove(ctx context.Context, rc *router.Context, side *rx.Signal[bool],
 		side.Set(false)
 		who.close()
 		news.open.Set(false)
-		find.open.Set(false)
+		find.close()
 	})
 }
 
@@ -234,6 +244,8 @@ func bar(ctx context.Context, who *person, news *bell, find *finder, side *rx.Si
 		Common: kit.Common{Attrs: []h.Item{design.BarHeight(ctx), barStyle.Sheet()}}, Brand: kit.Msg("web.brand"), Sticky: true, Fit: widgets.FitWide,
 		Trailing: func(ctx context.Context) h.Node {
 			return h.Div(barEndStyle.Sheet(), design.BarEndWidth(ctx),
+				// First, because it is known last and as wide as a name: here it moves no other button.
+				who.button(ctx, wide),
 				// On phones the bottom bar has this button.
 				h.If(func(t *rx.Track) bool { return !wide(t) && !phone(t) }, func(ctx context.Context) h.Node {
 					return design.Button(ctx, kit.ButtonOpts{
@@ -242,16 +254,16 @@ func bar(ctx context.Context, who *person, news *bell, find *finder, side *rx.Si
 					})
 				}),
 				find.button(ctx, wide),
-				who.button(ctx),
 				news.button(ctx),
 			)
 		},
 	})
 }
 
-// bottomBar leaves out hidden pages too. The button that adds something stays: it is no page.
+// bottomBar leaves out hidden pages, and leaves out Add when the person cannot edit.
 func bottomBar(ctx context.Context, look *design.Data[chosen], side *rx.Signal[bool]) h.Node {
 	rc := router.From(ctx)
+	rt := design.Use(ctx)
 	places := []widgets.BottomBarItem{
 		{ID: "dashboard", Label: kit.Msg("web.nav.dashboard"), Leading: design.IconHome.Draw, Href: "/"},
 		{ID: "transactions", Label: kit.Msg("web.nav.transactions"), Leading: design.IconTransactions.Draw, Href: "/transactions"},
@@ -259,10 +271,16 @@ func bottomBar(ctx context.Context, look *design.Data[chosen], side *rx.Signal[b
 		{ID: "budgets", Label: kit.Msg("web.nav.budgets"), Leading: design.IconBudgets.Draw, Href: "/budgets"},
 		{ID: "more", Label: kit.Msg("web.more"), Leading: design.IconMore.Draw, Open: side.Get, OnClick: func() { side.Set(!side.Peek()) }},
 	}
-	type without struct{ transactions, budgets, home bool }
+	type without struct {
+		transactions, budgets, home, canEdit bool
+	}
 	hidden := func(t *rx.Track) without {
 		c, _ := look.Get(t)
-		return without{c.hides("transactions"), c.hides("budgets"), rc.Path(t) == "/"}
+		if rt.Commits != nil {
+			rt.Commits.Get(t)
+		}
+		canEdit := rt.Kernel == nil || rt.Kernel.Allows(kernel.EditRecords)
+		return without{c.hides("transactions"), c.hides("budgets"), rc.Path(t) == "/", canEdit}
 	}
 	return h.Key(hidden, func(ctx context.Context, state without) h.Node {
 		c, _ := look.Get(rx.Untracked())
@@ -271,7 +289,9 @@ func bottomBar(ctx context.Context, look *design.Data[chosen], side *rx.Signal[b
 		items[0].Command = !state.home
 		return widgets.BottomBar(ctx, widgets.BottomBarOpts{
 			Common: kit.Common{Attrs: []h.Item{h.Data("fits", ""), design.BottomBarHeight(ctx)}}, Label: kit.Msg("web.nav"),
-			Items: slices.DeleteFunc(items, func(item widgets.BottomBarItem) bool { return c.hides(item.ID) }),
+			Items: slices.DeleteFunc(items, func(item widgets.BottomBarItem) bool {
+				return c.hides(item.ID) || item.ID == "add" && !state.canEdit
+			}),
 		})
 	})
 }
@@ -292,6 +312,9 @@ func Lost(ctx context.Context, _ *router.Context) h.Node {
 		Body: func(ctx context.Context) h.Node {
 			lists := []h.Item{lostStyle.Sheet()}
 			for _, group := range navGroups(nil) {
+				if len(group.Items) == 0 {
+					continue
+				}
 				links := []h.Item{lostListStyle.Sheet(), h.Role("list")}
 				for _, page := range group.Items {
 					links = append(links, h.Li(kit.Link(ctx, kit.LinkOpts{Label: page.Label, Href: page.Href})))

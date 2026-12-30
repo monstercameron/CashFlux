@@ -1,8 +1,10 @@
 The exported API of internal/kernel/assistant. Written by: go run ./tools/kernelgate -update
 
+const AboutAllocate
 const AboutBudget
 const AboutCredit
 const AboutFinding
+const AboutGoal
 const AboutHealth
 const AboutReport
 const AboutRules
@@ -46,6 +48,7 @@ const FigureGoals
 const FigureIncome
 const FigureKept
 const FigureLate
+const FigureOverdrawn
 const FigurePayment
 const FigurePlanned
 const FigureSpent
@@ -69,6 +72,8 @@ const FoundLarge
 const FoundMoved
 const FoundNew
 const FoundOldBalance
+const FoundOverLimit
+const FoundOverdrawn
 const FoundShort
 const FoundUnpaid
 const FoundUnsorted
@@ -123,6 +128,7 @@ const ProblemDone
 const ProblemGone
 const ProblemKey
 const ProblemLimit
+const ProblemLong
 const ProblemOffline
 const ProblemPrice
 const ProblemQuestion
@@ -134,8 +140,11 @@ const Ready
 const Same
 const SayAccount
 const SayAfford
+const SayAffordAsk
 const SayAffordBy
+const SayAffordSooner
 const SayBill
+const SayBillSince
 const SayBills
 const SayBudget
 const SayBudgetMet
@@ -168,6 +177,7 @@ const SayNoHealth
 const SayNoPace
 const SayNotAfford
 const SayOutOf
+const SayOverdrawn
 const SayOwed
 const SayPaid
 const SayReceived
@@ -178,14 +188,17 @@ const SaySpent
 const SaySpentNothing
 const SaySubscriptions
 const SayTasks
+const SayUnchecked
 const SayUnknown
 const SayWorth
 const StartAfford
+const StartAllocate
 const StartBills
 const StartBudget
 const StartCategory
 const StartCredit
 const StartFinding
+const StartGoal
 const StartHealth
 const StartReport
 const StartRules
@@ -285,6 +298,9 @@ SetCheck(ctx context.Context, kind FactKind, on bool) (kernel.Receipt, error)
 // others with Daily, Weekly or Monthly. The first run is at the beginning of the next day, week or
 // month. It is refused with ProblemShare too while the helper is Moved.
 SetHelper(ctx context.Context, id string, often Often) (kernel.Receipt, error)
+// SwitchOn is Allow and SetHelper in one change, so that nothing stays allowed after its Undo, or when the
+// helper cannot be switched on.
+SwitchOn(ctx context.Context, id string, share Share, often Often) (kernel.Receipt, error)
 // SetDigest sets how often new findings make a notification. It needs no particular access,
 // and it belongs to the member.
 SetDigest(ctx context.Context, often Often) (kernel.Receipt, error)
@@ -309,6 +325,8 @@ Untiltime.Time
 // By is the first month in which it fits, for AffordLater, and Ready the first day on which
 // something can be said about later months, for AffordUnclear.
 By, Readytime.Time
+// Sooner is nil unless it fits before the month asked for and not in that one.
+Sooner*Sooner
 Missing[]string
 }
 type Approval struct {
@@ -320,8 +338,9 @@ type Asked struct {
 kernel.Receipt
 // Needs is what the service would have to see for an answer, Nothing when the device had one.
 NeedsShare
-// Agreed is set when the conversation already allows that much for the service of the settings,
-// and that is Ready, so that Send can follow without asking the person again.
+// Agreed is set when the conversation already allows that much for the service of the settings, when every
+// kind of data that would go along was named before, and the service is Ready, so that Send can follow
+// without asking the person again.
 Agreedbool
 }
 type Author = aidesk.Author
@@ -504,17 +523,23 @@ type MessageState string
 type Month struct {
 Spentkernel.Total
 // Before is the same day of the month before, the last of it when that is shorter. Compared and
-// Difference compare with what was spent by then. NotCompared when that month has no spending
-// or either sum is incomplete.
+// Difference compare with what was spent by then. NotCompared when that month has no spending,
+// when the records began in it, or when either sum is incomplete. BeforeMissing lists currencies without a rate
+// in that earlier month.
 Beforetime.Time
+BeforeMissing[]string
 ComparedComparison
 Differencemoney.Money
 // Mover is the main category whose spending changed most, in the direction of MoverCompared.
-// Empty without one.
+// It is empty for spending without a category, and MoverCompared is empty when nothing changed.
 Moverstring
 MoverComparedComparison
 }
 type Often string
+type Opener interface {
+PageWithoutFindings(ctx context.Context, view View) (Page, error)
+FindingsSummary(ctx context.Context) (Page, error)
+}
 type Outside struct {
 // Talker reaches the AI service.
 Talkeraidesk.Talker
@@ -630,7 +655,8 @@ type Sending struct {
 MessageIDstring
 // Share is kept for the conversation and this service, until it is changed.
 ShareShare
-// Stamp is the one of the Preview. For a conversation that has Agreed it may be empty.
+// Stamp is the one of the Preview. For a conversation that has Agreed it may be empty, unless a kind of data goes
+// along that no preview has named, such as credit limits. Then it is refused with kernel.ErrConflict.
 Stampkernel.Stamp
 }
 type Sent struct {
@@ -663,6 +689,10 @@ Usualmoney.Money
 Purchasesint
 // From and To are the days of Spent.
 From, Totime.Time
+}
+type Sooner struct {
+Monthtime.Time
+Leftmoney.Money
 }
 type Spent struct {
 Totalmoney.Money

@@ -36,7 +36,8 @@ func (v View) shows(item Item) bool {
 	switch {
 	case v.Kind != "" && item.Kind != v.Kind, v.AccountID != "" && item.AccountID != v.AccountID && item.DebtID != v.AccountID:
 		return false
-	case v.BudgetID == NoBudget && (item.BudgetID != "" || item.Kind == Income), v.BudgetID != "" && v.BudgetID != NoBudget && item.BudgetID != v.BudgetID:
+	case v.BudgetID == NoBudget && (len(item.Budgets) > 0 || item.Kind == Income),
+		v.BudgetID != "" && v.BudgetID != NoBudget && !slices.ContainsFunc(item.Budgets, func(b Choice) bool { return b.ID == v.BudgetID }):
 		return false
 	}
 	wanted := strings.ToLower(strings.TrimSpace(v.Search))
@@ -92,7 +93,7 @@ func (b register) rows(list []dues.Due, f dues.Forecast) ([]Due, error) {
 // it would be too high or too low.
 func (b register) left(f dues.Forecast) map[time.Time]*money.Money {
 	out := map[time.Time]*money.Money{}
-	if b.view.filtered() || len(f.Start.Missing)+len(f.Overdrawn.Missing) > 0 {
+	if b.view.filtered() || !f.Known || len(f.Start.Missing)+len(f.Overdrawn.Missing) > 0 {
 		return out
 	}
 	for i, day := range f.Days {
@@ -110,11 +111,12 @@ func (b register) row(d dues.Due) (Due, error) {
 	account, known := b.Account(d.AccountID)
 	out := Due{Due: d, Account: account.Name, Dearer: item.Risen > 0, TakenBack: b.unbooked.takenBack(d.ItemID, d.Named())}
 	out.Matched = d.TransactionID != "" && b.Matched[billmatch.Key(d.ItemID, d.Named())] == d.TransactionID
+	out.Movable = d.ItemID != "" && item.InUse() && (d.State == Open || d.State == Overdue) && !item.NextDue.IsZero() && d.Day.Equal(item.NextDue)
 	if d.State == Open || d.State == Waiting || d.State == Overdue {
 		switch {
 		case d.ItemID == "":
 			out.Way = PayTransfer
-		case known && account.Currency == d.Amount.Currency:
+		case known && !account.Archived && account.Currency == d.Amount.Currency:
 			out.Way = PayNow
 		default:
 			out.Way = PayAsk
@@ -228,6 +230,9 @@ func (b register) groups(items []Item) ([]ItemGroup, error) {
 		slices.SortStableFunc(group.Items, func(a, b Item) int { return cmp.Compare(size(b), size(a)) })
 		sums := b.sums()
 		for _, item := range group.Items {
+			if item.InUse() && !item.counts() {
+				continue
+			}
 			if err := sums.add(item); err != nil {
 				return nil, err
 			}

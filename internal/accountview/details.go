@@ -3,6 +3,7 @@
 package accountview
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"sort"
@@ -11,13 +12,15 @@ import (
 	"github.com/monstercameron/CashFlux/internal/acctproject"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 )
 
+// historyPoint is one transaction of an account. Whole seconds are enough, because the days that it is
+// compared with begin on one.
 type historyPoint struct {
-	date   time.Time
-	id     string
+	second int64
 	amount int64
 }
 
@@ -28,6 +31,7 @@ type historyPoint struct {
 type History struct {
 	points []historyPoint
 	sums   []int64 // opening balance, then the balance after each ordered point
+	first  time.Time
 	// overflowed is set when a running balance did not fit in int64 and wrapped.
 	overflowed bool
 }
@@ -37,30 +41,110 @@ type History struct {
 // wraps on overflow; Overflowed reports when that happened, and hosts must also
 // verify the exact ledger balance before displaying its series.
 func PrepareHistory(account domain.Account, transactions []domain.Transaction) *History {
-	h := &History{points: make([]historyPoint, 0, len(transactions))}
-	for _, txn := range transactions {
-		if txn.AccountID == account.ID {
-			h.points = append(h.points, historyPoint{txn.Date, txn.ID, txn.Amount.Amount})
+	return PrepareHistories([]domain.Account{account}, transactions)[0]
+}
+
+// moment is when a transaction is dated, and its place in the list.
+type moment struct {
+	second int64
+	nano   int32
+	at     int32
+}
+
+// PrepareHistories is PrepareHistory for several accounts. It reads the transactions once and copies
+// none of them. The histories are in the order of the accounts.
+func PrepareHistories(accounts []domain.Account, transactions []domain.Transaction) []*History {
+	places := make(map[string]int, len(accounts))
+	for _, account := range accounts {
+		if _, ok := places[account.ID]; !ok {
+			places[account.ID] = len(places)
 		}
 	}
-	sort.SliceStable(h.points, func(i, j int) bool {
-		if h.points[i].date.Equal(h.points[j].date) {
-			return h.points[i].id < h.points[j].id
+	const elsewhere = -1
+	placeOf := make([]int32, len(transactions))
+	starts := make([]int, len(places)+1)
+	for i := range transactions {
+		placeOf[i] = elsewhere
+		if place, ok := places[transactions[i].AccountID]; ok {
+			placeOf[i] = int32(place) // #nosec G115 -- no household has 2^31 accounts.
+			starts[place+1]++
 		}
-		return h.points[i].date.Before(h.points[j].date)
+	}
+	for place := range len(places) {
+		starts[place+1] += starts[place]
+	}
+	moments := make([]moment, starts[len(places)])
+	next := slices.Clone(starts)
+	for i := range transactions {
+		if place := placeOf[i]; place != elsewhere {
+			date := transactions[i].Date
+			moments[next[place]] = moment{second: date.Unix(), nano: int32(date.Nanosecond()), at: int32(i)} // #nosec G115 -- nanoseconds are below 1e9, and no household has 2^31 transactions.
+			next[place]++
+		}
+	}
+	out := make([]*History, len(accounts))
+	for i, account := range accounts {
+		place := places[account.ID]
+		out[i] = historyOf(account, transactions, moments[starts[place]:starts[place+1]])
+	}
+	return out
+}
+
+// historyOf puts the transactions of an account in order: by their time, then by id, then as listed.
+func historyOf(account domain.Account, transactions []domain.Transaction, mine []moment) *History {
+	slices.SortFunc(mine, func(a, b moment) int {
+		if a.second != b.second {
+			return cmp.Compare(a.second, b.second)
+		}
+		if a.nano != b.nano {
+			return cmp.Compare(a.nano, b.nano)
+		}
+		return cmp.Or(cmp.Compare(transactions[a.at].ID, transactions[b.at].ID), cmp.Compare(a.at, b.at))
 	})
-	h.sums = make([]int64, len(h.points)+1)
+	h := &History{points: make([]historyPoint, len(mine)), sums: make([]int64, len(mine)+1), first: firstDay(transactions, mine)}
 	h.sums[0] = account.OpeningBalance.Amount
-	for i, point := range h.points {
-		next, err := money.Add(h.sums[i], point.amount)
+	for i, m := range mine {
+		var amount int64
+		if counted := transactions[m.at].Amount; ledger.Countable(account, counted) {
+			amount = counted.Amount
+		}
+		h.points[i] = historyPoint{second: m.second, amount: amount}
+		sum, err := money.Add(h.sums[i], amount)
 		if err != nil {
 			h.overflowed = true
-			next = h.sums[i] + point.amount
+			sum = h.sums[i] + amount
 		}
-		h.sums[i+1] = next
+		h.sums[i+1] = sum
 	}
 	return h
 }
+
+// firstDay is the earliest calendar day of transactions in order of time. Two of them can be on days in
+// the other order, when they were dated in different places, but not when they are two days apart.
+func firstDay(transactions []domain.Transaction, inOrder []moment) time.Time {
+	const twoDays = 2 * 24 * 60 * 60
+	var first time.Time
+	var latest int64
+	for _, m := range inOrder {
+		date := transactions[m.at].Date
+		if date.IsZero() {
+			continue
+		}
+		if !first.IsZero() && m.second > latest {
+			break
+		}
+		if first.IsZero() {
+			latest = m.second + twoDays
+		}
+		if day := dateutil.CalendarDayUTC(date); !day.IsZero() && (first.IsZero() || day.Before(first)) {
+			first = day
+		}
+	}
+	return first
+}
+
+// FirstDay returns the day of the account's first transaction, or false when it has none with a date.
+func (h *History) FirstDay() (time.Time, bool) { return h.first, !h.first.IsZero() }
 
 // Overflowed reports whether any running balance exceeded the int64 range. The
 // series values after that point are wrapped and must not be displayed.
@@ -74,10 +158,10 @@ func (h *History) Series(asOf time.Time, days int) []int64 {
 	}
 	first := dateutil.DayStart(asOf).AddDate(0, 0, -(days - 1))
 	out := make([]int64, days)
-	i := sort.Search(len(h.points), func(i int) bool { return !h.points[i].date.Before(first.AddDate(0, 0, 1)) })
+	i := sort.Search(len(h.points), func(i int) bool { return h.points[i].second >= first.AddDate(0, 0, 1).Unix() })
 	for d := range out {
-		end := first.AddDate(0, 0, d+1)
-		for i < len(h.points) && h.points[i].date.Before(end) {
+		end := first.AddDate(0, 0, d+1).Unix()
+		for i < len(h.points) && h.points[i].second < end {
 			i++
 		}
 		out[d] = h.sums[i]

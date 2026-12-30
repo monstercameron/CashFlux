@@ -1,46 +1,92 @@
 # Testing CashFlux
 
-CashFlux is a Go→WASM app. The codebase splits cleanly into two test surfaces:
+CashFlux is a Go → WebAssembly app built on **GoWebFrameWerks** and **GoWebFrameWidgets**
+(`cmd/cashflux-web`). Almost everything — pure domain packages, `internal/kernel/<area>`, and
+`internal/webui/pages/<area>` — runs natively on host Go without a browser.
 
-- **Logic packages** — pure Go with no build tag (`internal/budgeting`, `ledger`,
-  `appstate`, `store`, `currency`, `reports`, `theme`, `customfields`, …). These
-  run on the host architecture and hold the bulk of the test suite.
-- **UI packages** — gated with `//go:build js && wasm` (`internal/screens`,
-  `internal/app`, `internal/ui`). Their files only compile for `GOOS=js GOARCH=wasm`,
-  so the host toolchain skips them automatically.
+## Test surfaces
 
-## Native test command
+- **Pure logic & kernel areas** (`internal/money`, `internal/budgeting`, `internal/kernel/<area>`,
+  `internal/store`, …): native Go unit, table, and model tests.
+- **Web UI pages** (`internal/webui/pages/<area>`, `internal/webui/design`, `internal/webui/shell`):
+  native Go tests driven through `internal/webui/webuitest` (in-process DOM harness — no browser
+  needed).
+- **WASM-only tests** (`//go:build js && wasm` files in `internal/webui`, `internal/browserstore`,
+  `internal/keep/browserdisk`, etc.): compiled for `GOOS=js GOARCH=wasm` and run in Node through
+  `tools/wasm-test.sh` (Linux/macOS) or `tools/wasm-test.ps1` (Windows).
 
-```bash
-go test ./...
-```
+## Kernel quality gates
 
-Run on the **host** (no `GOOS=js`), this compiles and tests only the non-wasm
-packages — the `js && wasm` build constraint excludes the UI packages with no
-flags or package list needed. CI does exactly this (`go test ./...` in `ci.yml`).
-The cross-cutting English-catalog guard (`TestDefaultCatalogQuality`) and the
-screen-lint ratchet (`internal/screenlint`, which reads screen files as text, not
-as a wasm build) both run here too.
-
-## Build the WASM bundle
+Before pushing, run the fast gate suite:
 
 ```bash
-GOOS=js GOARCH=wasm go build -o ./web/bin/main.wasm .
+go run ./tools/kernelgate -quick
 ```
 
-This is the compile-check for the UI packages (they have no native tests). Keep it
-green; a failing wasm build is the UI equivalent of a failing test.
+This checks formatting, import rules, test dependency cycles, source rules, kernel API listings
+(`docs/adr/kernel-api/*.txt`), screens budget, `go vet`, and kernel tests with coverage (90% bar).
+When an exported symbol in `internal/kernel/<area>` changes, update the API listing with:
 
-## End-to-end (browser)
+```bash
+go run ./tools/kernelgate -listing
+```
 
-E2E lives under `e2e/` (Playwright via the repo's `.tools`), served by
-`go run e2e/serve.go` (static `web/` with SPA history fallback + correct MIME).
-These require a browser and are run deliberately, not in the default `go test` lane.
+## Native tests (logic, kernel, and pages)
 
-## One-liner
+Test the packages you changed (with `-p 2` when sharing a machine):
+
+```bash
+go test -p 2 ./internal/kernel/events ./internal/webui/pages/events
+```
+
+To verify all language catalogs have matching English and Spanish keys:
+
+```bash
+go test -p 2 -run TestLanguagesSayEverything ./internal/webui
+```
+
+## WASM compile check & WASM tests
+
+Verify that `cmd/cashflux-web` compiles for `js/wasm` (or run the production release check):
+
+```bash
+GOOS=js GOARCH=wasm go build -o ./bin/app.wasm ./cmd/cashflux-web
+go run ./tools/webrelease -build -wasm ./bin/app.wasm
+```
+
+Run `js/wasm`-tagged tests in Node:
+
+```powershell
+# Windows (defaults to ./internal/webui/ and ./internal/browserstore/):
+powershell -File tools/wasm-test.ps1
+powershell -File tools/wasm-test.ps1 -Packages ./internal/webui/
+```
+
+```bash
+# Linux / macOS (defaults to ./internal/webui/):
+bash tools/wasm-test.sh
+```
+
+## Live preview & browser checks
+
+Build `cmd/cashflux-web` and serve the sample household locally at `http://localhost:8090`
+(append `?start=empty` to open an empty household):
+
+```bash
+go run ./tools/webpreview
+```
+
+Use `-addr localhost:<port>` to choose another port, or `-shots <dir> /events` to capture desktop
+and mobile screenshots with overflow, axe accessibility, and console-error checks.
+
+## Summary
 
 | Goal | Command |
 |------|---------|
-| Logic tests (native, fast) | `go test ./...` |
-| UI compile-check | `GOOS=js GOARCH=wasm go build -o ./web/bin/main.wasm .` |
-| Race detector on logic | `go test -race ./...` |
+| Kernel quality gates | `go run ./tools/kernelgate -quick` |
+| Area + page tests (native) | `go test -p 2 ./internal/kernel/events ./internal/webui/pages/events` |
+| Language catalog completeness | `go test -p 2 -run TestLanguagesSayEverything ./internal/webui` |
+| WebAssembly build check | `GOOS=js GOARCH=wasm go build -o ./bin/app.wasm ./cmd/cashflux-web` |
+| Production WebAssembly build | `go run ./tools/webrelease -build -wasm ./bin/app.wasm` |
+| WASM tests (Windows) | `powershell -File tools/wasm-test.ps1 -Packages ./internal/webui/` |
+| Local preview server | `go run ./tools/webpreview` |

@@ -4,7 +4,6 @@ package help
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -43,7 +42,7 @@ func (g *guide) opening(t *rx.Track) *design.Opening {
 		answer = []design.Sentence{design.Say("web.help.answer.none")}
 	default:
 		answer = []design.Sentence{
-			design.SayCount("web.help.answer.taken", page.Taken, design.Word("all", strconv.Itoa(len(page.Steps)))),
+			design.SayCount("web.help.answer.taken", page.Taken, design.Word("all", design.CountText(len(page.Steps)))),
 			design.Say("web.help.answer.next." + string(page.Next)),
 		}
 	}

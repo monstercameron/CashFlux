@@ -52,21 +52,14 @@ func BudgetBaseAt(b domain.Budget, start time.Time) (money.Money, error) {
 }
 
 // EvaluateRolloverView evaluates the budget's full carry chain once and returns
-// bounded display history. For a legacy budget without a recorded first period,
-// the chain starts with the period immediately before the viewed one.
+// bounded display history. What is dated after today counts in no period, as in the
+// periods themselves. For a legacy budget without a recorded first period, the chain
+// starts with the period immediately before the viewed one.
 func EvaluateRolloverView(b domain.Budget, in ViewInput, covers map[string]bool) (RolloverView, error) {
-	b = b.WithBaseCurrency(in.Base)
+	b, in = b.WithBaseCurrency(in.Base), in.follows()
 	p := in.Period
-	current, _ := PeriodRangeAnchored(b.Period, p.Anchor, p.WeekStart, p.PayCycleAnchor)
-	first := b.RolloverStart
-	assumed := first.IsZero()
-	if first.IsZero() {
-		first, _ = PreviousPeriodRangeAnchored(b.Period, current, p.WeekStart, p.PayCycleAnchor)
-	}
-	first, _ = PeriodRangeAnchored(b.Period, first, p.WeekStart, p.PayCycleAnchor)
-	if first.After(current) {
-		first = current
-	}
+	current, _ := RangeOn(b, p.Anchor, p.WeekStart, p.PayCycleAnchor)
+	first, assumed := CarriedSince(b, current, p)
 	var ledger NettedLedger
 	if in.Ledger != nil {
 		ledger = *in.Ledger
@@ -76,15 +69,17 @@ func EvaluateRolloverView(b domain.Budget, in ViewInput, covers map[string]bool)
 	// Bucket the immutable netted ledger once, instead of scanning it per period.
 	spends := make(map[time.Time]money.Money)
 	postedByPeriod := make(map[time.Time][]domain.Transaction)
+	txnsByPeriod := make(map[time.Time][]domain.Transaction)
 	for _, t := range ledger {
-		if t.Date.Before(first) {
+		if t.Date.Before(first) || !ActiveOn(b, t.Date) || !countedBy(t.Date, p.Now) {
 			continue
 		}
-		ps, _ := PeriodRangeAnchored(b.Period, t.Date, p.WeekStart, p.PayCycleAnchor)
+		ps, _ := RangeOn(b, t.Date, p.WeekStart, p.PayCycleAnchor)
 		if ps.After(current) {
 			continue
 		}
-		amount, ok, err := ContributionChecked(b, WholeIn(t, in.Rates, b.Limit.Currency), func(id string) bool { return covers[id] })
+		txnsByPeriod[ps] = append(txnsByPeriod[ps], t)
+		amount, ok, err := ContributionChecked(WithDirectionOf(b, ps), WholeIn(t, in.Rates, b.Limit.Currency), func(id string) bool { return covers[id] })
 		if err != nil {
 			return RolloverView{}, err
 		}
@@ -106,45 +101,72 @@ func EvaluateRolloverView(b domain.Budget, in ViewInput, covers map[string]bool)
 		}
 	}
 	var inputs []RolloverPeriod
+	known := in.known()
 	for start := first; !start.After(current); {
 		if len(inputs) >= MaxRolloverPeriods {
 			return RolloverView{}, ErrRolloverHistoryTooLong
 		}
-		_, end := PeriodRangeAnchored(b.Period, start, p.WeekStart, p.PayCycleAnchor)
+		_, end := RangeOn(b, start, p.WeekStart, p.PayCycleAnchor)
 		if !end.After(start) {
 			return RolloverView{}, fmt.Errorf("rollover period did not advance")
 		}
-		base, err := BudgetBaseAt(b, start)
+		win, err := ActivePeriod(b, start, end)
 		if err != nil {
 			return RolloverView{}, err
 		}
-		base, err = base.Add(money.New(b.PeriodBoosts[PeriodKeyWithWeekStart(b.Period, start, p.PayCycleAnchor, p.WeekStart)], base.Currency))
-		if err != nil {
-			return RolloverView{}, fmt.Errorf("rollover period boost: %w", err)
+		if !win.Active {
+			zero := money.Zero(b.Limit.Currency)
+			inputs = append(inputs, RolloverPeriod{Start: start, Base: zero, Boost: zero, Spend: zero, PaidByTransfer: zero})
+			start = end
+			continue
 		}
+		base := win.Base
+		boost := money.New(b.PeriodBoosts[KeyOn(b, start, p.WeekStart, p.PayCycleAnchor)], base.Currency)
 		spend := spends[start]
 		if spend.Currency == "" {
 			spend = money.Zero(b.Limit.Currency)
 		}
-		smoothingBudget := b
+		periodBudget := WithDirectionOf(b, start)
+		smoothingBudget := periodBudget
 		smoothingBudget.CategoryIDs = ScopeOf(b, covers).CategoryIDs
-		offset, _, err := SmoothingLandingItemsWithRates(smoothingBudget, in.Recurring, postedByPeriod[start], start, end, in.Rates)
+		offset, _, err := SmoothingLandingItemsWithKnown(smoothingBudget, in.Recurring, postedByPeriod[start], known, win.ActiveStart, end, in.Rates)
 		if err != nil {
 			return RolloverView{}, fmt.Errorf("rollover smoothing: %w", err)
 		}
-		if offset > spend.Amount {
-			offset = spend.Amount
-		}
-		if offset > 0 {
+		if offset != 0 {
 			spend, err = spend.Sub(money.New(offset, spend.Currency))
 			if err != nil {
 				return RolloverView{}, fmt.Errorf("rollover smoothed spend: %w", err)
 			}
 		}
-		inputs = append(inputs, RolloverPeriod{Start: start, Base: base, Spend: spend})
+		paidByTransfer := money.Zero(b.Limit.Currency)
+		if !periodBudget.IsSaving() {
+			commitBudget := periodBudget
+			commitBudget.CategoryIDs = ScopeOf(b, covers).CategoryIDs
+			paidByTransfer, err = in.Followed.paidByTransfer(commitBudget, start, func() (money.Money, error) {
+				return PaidByTransferWithAccounts(commitBudget, in.Recurring, txnsByPeriod[start], known, win.ActiveStart, end, b.Limit.Currency, in.Rates)
+			})
+			if err != nil {
+				return RolloverView{}, fmt.Errorf("rollover transfer-paid bills: %w", err)
+			}
+			// What was put aside for later bills has left the budget as well: the period in which such a bill is
+			// paid does not count it as spent.
+			later, err := SetAsideForLater(commitBudget, in.Recurring, known, win.ActiveStart, end, b.Limit.Currency, in.Rates)
+			if err == nil {
+				paidByTransfer, err = paidByTransfer.Add(later)
+			}
+			if err != nil {
+				return RolloverView{}, fmt.Errorf("rollover set-aside: %w", err)
+			}
+		}
+		viewDay := p.Anchor
+		if viewDay.IsZero() {
+			viewDay = current
+		}
+		inputs = append(inputs, RolloverPeriod{Start: start, Base: base, Whole: win.Whole, Boost: boost, Spend: spend, PaidByTransfer: paidByTransfer, AtMost: carryPeriodsAt(b, start, viewDay)})
 		start = end
 	}
-	chain, err := BuildRolloverChain(inputs, b.RolloverCapPeriods)
+	chain, err := BuildRolloverChain(inputs)
 	if err != nil {
 		return RolloverView{}, err
 	}

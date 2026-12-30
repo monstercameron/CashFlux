@@ -17,8 +17,10 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
+	"github.com/monstercameron/CashFlux/internal/webui/wrong"
 )
 
 // The drawers of the section.
@@ -52,20 +54,24 @@ func (p *page) files(ctx context.Context) h.Node {
 	top := section{main: &widgets.Action{ID: "back-up", Label: kit.Msg("web.settings.backup.now"), OnClick: p.open(backupDrawer)}}
 	return h.Fragment(
 		top.draw(ctx, design.Load(ctx, design.LoadOpts[settings.Safety]{Data: data, Lines: 8, View: p.fileLists})),
-		p.drawer(ctx, data.Ready, func(id string) kit.Text {
+		drawerOf(ctx, p, data, func(id string) kit.Text {
 			switch id {
 			case backupDrawer, restoreDrawer, checkDrawer:
 				return kit.Msg("web.settings." + id + ".title")
 			}
 			return title(files)
-		}, func(ctx context.Context, id string, close func()) h.Node {
+		}, func(id string, a, b settings.Safety) bool {
+			return a.CanEdit == b.CanEdit && (id != backupDrawer || design.Same(a.Here, b.Here))
+		}, func(ctx context.Context, now settings.Safety, id string, close func()) h.Node {
 			switch {
 			case id == backupDrawer:
-				return p.backup(ctx, data.Peek(), close)
-			case id == restoreDrawer && data.Peek().CanEdit:
+				return p.backup(ctx, now, close)
+			case id == restoreDrawer && !now.CanEdit:
+				return viewOnlyDrawer(ctx, close)
+			case id == restoreDrawer:
 				return p.restore(ctx, close)
 			case id == checkDrawer:
-				return p.checks(ctx, close)
+				return p.checks(ctx, now.CanEdit, close)
 			}
 			return design.Gone(ctx, close)
 		}),
@@ -73,8 +79,12 @@ func (p *page) files(ctx context.Context) h.Node {
 }
 
 func (p *page) fileLists(ctx context.Context, now rx.Getter[settings.Safety]) h.Node {
+	tongue := design.Tongue(ctx)
 	list := func(name string, rows rx.Getter[[]design.Row]) h.Node {
-		return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.data." + name), Title: kit.Msg("web.settings.data." + name), Rows: rows})
+		return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.data." + name), Title: kit.Msg("web.settings.data." + name), Rows: func(t *rx.Track) []design.Row {
+			tongue(t)
+			return rows(t)
+		}})
 	}
 	return h.Fragment(
 		list("backup", func(t *rx.Track) []design.Row { return p.backupRows(ctx, now(t), t) }),
@@ -140,10 +150,11 @@ func (p *page) backupRows(ctx context.Context, now settings.Safety, t *rx.Track)
 			Actions: []widgets.Action{button("bring-in", "web.settings.restore.choose", p.open(restoreDrawer))},
 		})
 	}
-	return append(rows, design.Row{
-		ID: "reminder", Title: i18n.T(ctx, "web.settings.backup.reminder"), Detail: i18n.T(ctx, "web.settings.backup.reminder.text"),
-		Href: at(alerts, reminderDrawer),
-	})
+	reminder := design.Row{ID: "reminder", Title: i18n.T(ctx, "web.settings.backup.reminder"), Detail: i18n.T(ctx, "web.settings.backup.reminder.text")}
+	if now.CanEdit {
+		reminder.Href = at(alerts, reminderDrawer)
+	}
+	return append(rows, reminder)
 }
 
 // lastingRow says in one plain sentence whether the browser has promised lasting storage and whether
@@ -179,11 +190,11 @@ func (p *page) lastingRow(ctx context.Context, now settings.Permission, offline 
 			got, err = p.area.AskLasting(ctx)
 			return err
 		}, func() {
-			said := about + ".no"
+			tone, said := widgets.ToneWarning, about+".no"
 			if got == settings.PermissionOn {
-				said = about + ".yes"
+				tone, said = widgets.ToneSuccess, about+".yes"
 			}
-			p.say(kit.Msg(said), kit.Text{}, nil)
+			p.tell(tone, kit.Msg(said), kit.Text{}, nil)
 		})
 	})}
 	return row
@@ -211,7 +222,7 @@ func deviceSentence(ctx context.Context, lasting settings.Permission, offline st
 
 func (p *page) copyRow(ctx context.Context, kept settings.Copy, all settings.Safety) design.Row {
 	row := design.Row{ID: kept.ID, Title: message(ctx, "copy."+string(kept.Why), kept.Count)}
-	row.Detail = i18n.T(ctx, "web.settings.copy.of", i18n.Str("name", kept.Workspace), i18n.Str("at", design.Moment(ctx, kept.At, all.Today)))
+	row.Detail = i18n.T(ctx, "web.settings.copy.of", design.Named("name", kept.Workspace), i18n.Str("at", design.Moment(ctx, kept.At, all.Today)))
 	save := p.saveFile(func(ctx context.Context) (settings.File, error) { return p.area.CopyFile(ctx, kept.ID) })
 	if !all.CanEdit {
 		row.Menu = []widgets.MenuEntry{{ID: "save", Label: kit.Msg("web.settings.copy.save"), OnSelect: save}}
@@ -264,15 +275,15 @@ type backupDraft struct {
 func (p *page) backup(ctx context.Context, now settings.Safety, close func()) h.Node {
 	return ask(ctx, p, question[backupDraft]{
 		text:    []kit.Text{kit.Lit(message(ctx, "backup.what", now.Here.Workspaces, i18n.Str("inside", amounts(ctx, now.Here))))},
-		initial: backupDraft{Protect: true}, save: kit.Msg("web.settings.backup.save"), close: close, fields: backupFields,
+		initial: backupDraft{Protect: true}, save: kit.Msg("web.settings.backup.save"), slow: kit.Msg("web.editor.slow.backup"), close: close, fields: backupFields,
 		do: func(saving context.Context, draft backupDraft) error {
 			if draft.Protect {
 				trimmed := strings.TrimSpace(draft.Passphrase)
 				if trimmed == "" {
 					return errors.New(i18n.T(saving, "web.settings.backup.passphrase.empty"))
 				}
-				if len([]rune(trimmed)) < minBackupPassphrase {
-					return errors.New(i18n.T(saving, "web.settings.backup.passphrase.short"))
+				if key := passphraseHint(trimmed); key != "" {
+					return errors.New(i18n.T(saving, key))
 				}
 			}
 			if !draft.Protect {
@@ -291,15 +302,17 @@ func (p *page) backup(ctx context.Context, now settings.Safety, close func()) h.
 				done = kit.Msg("web.settings.backup.saved.protected")
 			}
 			if taken && len(file.Left) > 0 {
-				done = kit.Lit(message(ctx, "backup.missing", len(file.Left), i18n.Str("names", strings.Join(file.Left, i18n.T(ctx, "web.settings.sep")))))
+				done = kit.Lit(message(ctx, "backup.missing", len(file.Left), design.Named("names", strings.Join(file.Left, i18n.T(ctx, "web.settings.sep")))))
 			}
-			p.say(done, kit.Text{}, nil)
+			tone := widgets.ToneSuccess
+			if !taken {
+				tone = widgets.ToneInfo
+			}
+			p.tell(tone, done, kit.Text{}, nil)
 			return nil
 		},
 	})
 }
-
-const minBackupPassphrase = 12
 
 func backupFields(model *validate.TypedForm[backupDraft]) []widgets.FormField[backupDraft] {
 	open := func(_ *rx.Track, values func(string) string) bool { return values("protect") != "true" }
@@ -314,8 +327,8 @@ func backupFields(model *validate.TypedForm[backupDraft]) []widgets.FormField[ba
 			if trimmed == "" {
 				return kit.Msg("web.settings.backup.passphrase.empty")
 			}
-			if len([]rune(trimmed)) < minBackupPassphrase {
-				return kit.Msg("web.settings.backup.passphrase.short")
+			if key := passphraseHint(trimmed); key != "" {
+				return kit.Msg(key)
 			}
 			return kit.Text{}
 		},
@@ -323,8 +336,8 @@ func backupFields(model *validate.TypedForm[backupDraft]) []widgets.FormField[ba
 	again := widgets.Field{
 		Name: "again", Kind: widgets.FieldPassword, Label: kit.Msg("web.settings.again"), Autocomplete: "off", Hidden: open,
 		Validate: func(value string, values func(string) string) kit.Text {
-			if values("protect") == "true" && value == "" && len([]rune(strings.TrimSpace(values("passphrase")))) > 0 && len([]rune(strings.TrimSpace(values("passphrase")))) < minBackupPassphrase {
-				return kit.Text{}
+			if first := strings.TrimSpace(values("passphrase")); values("protect") == "true" && value == "" && first != "" && passphraseHint(first) != "" {
+				return kit.Text{} // one message at a time
 			}
 			return sameAs("passphrase")(value, values)
 		},
@@ -335,6 +348,17 @@ func backupFields(model *validate.TypedForm[backupDraft]) []widgets.FormField[ba
 		design.TextInput(model, first, func(d backupDraft) string { return d.Passphrase }, func(d *backupDraft, v string) { d.Passphrase = v }),
 		design.TextInput(model, again, func(d backupDraft) string { return d.Again }, func(d *backupDraft, v string) { d.Again = v }),
 	}
+}
+
+// passphraseHint is the message for a passphrase that would be refused, or nothing.
+func passphraseHint(text string) string {
+	switch settings.PassphraseProblem(text) {
+	case settings.ProblemPassphrase:
+		return "web.settings.backup.passphrase.short"
+	case settings.ProblemPassphraseEasy:
+		return "web.settings.backup.passphrase.easy"
+	}
+	return ""
 }
 
 // sameAs refuses a secret that was typed differently the second time.
@@ -348,8 +372,8 @@ func sameAs(other string) func(string, func(string) string) kit.Text {
 }
 
 // checks lists what is odd in the records, each with the way to put it right.
-func (p *page) checks(ctx context.Context, close func()) h.Node {
-	data := design.Read(ctx, p.area.Checks)
+func (p *page) checks(ctx context.Context, canEdit bool, close func()) h.Node {
+	data, renewing := design.Read(ctx, p.area.Checks), design.NewCommand(ctx)
 	return design.Record(ctx, design.RecordOpts{Sections: []design.Section{{Title: kit.Msg("web.settings.check.found"), Body: func(ctx context.Context) h.Node {
 		return design.Load(ctx, design.LoadOpts[[]settings.Finding]{
 			Data: data, Lines: 3, Empty: func(found []settings.Finding) bool { return len(found) == 0 },
@@ -359,6 +383,13 @@ func (p *page) checks(ctx context.Context, close func()) h.Node {
 					var rows []design.Row
 					for _, found := range now(t) {
 						row := design.Row{ID: found.ID, Title: found.Name, Href: found.Href, Detail: message(ctx, "check."+string(found.Kind), found.Count)}
+						if found.Wrong != nil {
+							row.Title, row.Detail = wrong.Sentence(ctx, *found.Wrong), ""
+							row.Actions = p.renew(*found.Wrong, canEdit, renewing)
+						}
+						if found.Kind.Calm() {
+							row.Title, row.Detail = row.Detail, ""
+						}
 						if row.Title == "" {
 							row.Title = i18n.T(ctx, "web.settings.check.noName")
 						}
@@ -369,4 +400,14 @@ func (p *page) checks(ctx context.Context, close func()) h.Node {
 			},
 		})
 	}}}})
+}
+
+// renew offers to put the usual choice in place of a saved one that nobody can read.
+func (p *page) renew(thing settings.Wrong, canEdit bool, do *design.Command) []widgets.Action {
+	if !canEdit || thing.Kind != settings.WrongSaved {
+		return nil
+	}
+	return []widgets.Action{{ID: "renew-" + thing.ID, Label: kit.Msg("web.settings.check.renew"), Variant: kit.Outline, Busy: do.IsBusy, OnClick: func() {
+		do.Run(design.RunOpts{Do: func(ctx context.Context) (kernel.Receipt, error) { return p.then(p.area.Renew(ctx, thing.ID)) }, Done: kit.Msg("web.settings.check.renewed")})
+	}}}
 }

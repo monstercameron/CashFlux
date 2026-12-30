@@ -5,12 +5,10 @@ package artifacts
 import (
 	"context"
 	"errors"
-	"net/url"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
-	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -75,17 +73,12 @@ func (f *files) ready(t *rx.Track) bool {
 
 func (f *files) close() {
 	word, _ := f.asked(rx.Untracked())
-	f.goTo(word, "")()
+	design.CloseDrawer(f.rc, word)
 }
 
 // leave closes everything that is about a file which is gone.
 func (f *files) leave() {
-	at := f.rc.Location(rx.Untracked())
-	query, _ := url.ParseQuery(at.RawQuery)
-	for _, word := range drawerWords {
-		query.Del(word)
-	}
-	f.rc.Navigate(strings.TrimSuffix(at.Path+"?"+query.Encode(), "?"), router.WithScroll(false))
+	design.CloseDrawer(f.rc, drawerWords...)
 }
 
 func (f *files) drawer(ctx context.Context) h.Node {
@@ -95,15 +88,9 @@ func (f *files) drawer(ctx context.Context) h.Node {
 		Body: func(ctx context.Context, key string, close func()) h.Node {
 			switch key {
 			case design.OpenNew:
-				if !f.page.Peek().CanEdit {
-					return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
-				}
-				return f.addForm(ctx, close)
+				return f.whoEdits(func(ctx context.Context) h.Node { return f.addForm(ctx, close) })
 			case openLeftovers:
-				if !f.page.Peek().CanEdit {
-					return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
-				}
-				return f.leftovers(ctx)
+				return f.whoEdits(f.leftovers)
 			}
 			word, _, isForm := strings.Cut(key, " ")
 			lost := func(t *rx.Track) error { at, _ := f.open.Get(t); return at.err }
@@ -111,20 +98,31 @@ func (f *files) drawer(ctx context.Context) h.Node {
 				switch {
 				case failed:
 					return f.unreadable(ctx, lost(rx.Untracked()), close)
-				case isForm && !f.page.Peek().CanEdit: // an address somebody shared
-					return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
-				case word == attachKey:
-					return f.attachForm(ctx, close)
-				case word == editKey:
-					return f.renameForm(ctx, close)
-				case word == removeKey:
-					return f.removeForm(ctx, close)
-				case word == restoreKey:
-					return f.restoreForm(ctx, close)
+				case !isForm:
+					return f.record(ctx, close)
 				}
-				return f.record(ctx, close)
+				return f.whoEdits(func(ctx context.Context) h.Node {
+					switch word {
+					case attachKey:
+						return f.attachForm(ctx, close)
+					case editKey:
+						return f.renameForm(ctx, close)
+					case removeKey:
+						return f.removeForm(ctx, close)
+					case restoreKey:
+						return f.restoreForm(ctx, close)
+					}
+					return f.record(ctx, close)
+				})
 			})
 		},
+	})
+}
+
+// whoEdits draws a form for those who may use it. Others can have its address from somebody.
+func (f *files) whoEdits(form func(context.Context) h.Node) h.Node {
+	return h.IfElse(func(t *rx.Track) bool { page, _ := f.page.Get(t); return page.CanEdit }, form, func(ctx context.Context) h.Node {
+		return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
 	})
 }
 
@@ -140,7 +138,7 @@ func (f *files) title(ctx context.Context, key string) kit.Text {
 		at, _ := f.open.Get(t)
 		name := nameOf(ctx, at.file.Name)
 		if isForm {
-			return i18n.T(ctx, "web.artifacts."+word+".title", i18n.Str("file", name))
+			return i18n.T(ctx, "web.artifacts."+word+".title", design.Named("file", name))
 		}
 		return name
 	})
@@ -150,8 +148,5 @@ func (f *files) unreadable(ctx context.Context, err error, close func()) h.Node 
 	if errors.Is(err, kernel.ErrNotFound) {
 		return design.Gone(ctx, close)
 	}
-	return design.Notice(ctx, widgets.AlertOpts{
-		Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.load.failed"), Text: kit.Lit(design.Use(ctx).Problem(err)),
-		Actions: []widgets.Action{{ID: "retry", Label: kit.Msg("web.load.retry"), Variant: kit.Secondary, OnClick: f.open.Reload}},
-	})
+	return design.LoadFailed(ctx, err, f.open.Reload)
 }

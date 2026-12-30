@@ -166,8 +166,12 @@ func Assemble(in AssembleInput) Checklist {
 			}
 			continue
 		}
+		absAmt, err := amt.AbsChecked()
+		if err != nil {
+			continue
+		}
 		items = append(items, BillItem{
-			ID: itemID, Name: b.Name, AmountMinor: amt.Abs().Amount,
+			ID: itemID, Name: b.Name, AmountMinor: absAmt.Amount,
 			Due: b.DueDate, Autopay: b.Autopay, AccountID: b.AccountID, Currency: base,
 		})
 	}

@@ -5,6 +5,9 @@ package transactions
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"iter"
 	"maps"
 	"slices"
 	"strings"
@@ -14,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/moneyback"
 )
 
 // payeeLimit is how many payees a form offers.
@@ -30,8 +34,12 @@ func (s service) Form(ctx context.Context, transactionID string, seed Seed) (For
 
 // blank is a form with what it offers and nothing filled in.
 func (b *books) blank() (Form, error) {
+	tags, err := b.tags()
+	if err != nil {
+		return Form{}, err
+	}
 	out := Form{Payees: b.payees(), Spending: b.tree(domain.KindExpense), Income: b.tree(domain.KindIncome),
-		Members: b.memberChoices(), Tags: b.tags(), Accounts: b.accountChoices(func(domain.Account) bool { return true })}
+		Members: b.memberChoices(), Tags: tags, Accounts: b.accountChoices(func(domain.Account) bool { return true })}
 	templates, err := readTemplates(b.r)
 	if err != nil {
 		return Form{}, err
@@ -100,6 +108,7 @@ func (b *books) newForm(seed Seed, memberID string) (Form, error) {
 	if account := b.account[draft.AccountID]; draft.Amount != nil && draft.Amount.Currency != account.Currency {
 		draft.Amount = nil
 	}
+	out.SetCategory(draft, draft.CategoryID)
 	return out, nil
 }
 
@@ -110,7 +119,10 @@ func (b *books) formOf(id string) (Form, error) {
 	if err != nil {
 		return Form{}, err
 	}
-	other, paired := b.transferSides().Of(id)
+	other, paired, err := b.otherSide(id)
+	if err != nil {
+		return Form{}, err
+	}
 	if paired && b.arrives(t) && !b.arrives(other) {
 		t, other = other, t
 	}
@@ -119,6 +131,9 @@ func (b *books) formOf(id string) (Form, error) {
 		return Form{}, err
 	}
 	out.Accounts = b.accountChoices(func(a domain.Account) bool { return a.Currency == t.Amount.Currency })
+	if own, ok := b.account[t.AccountID]; ok && own.Archived { // it can stay where it is, see check
+		out.Accounts = append(out.Accounts, AccountChoice{ID: own.ID, Name: own.Name, Currency: own.Currency})
+	}
 	if out.Draft, err = b.draftOf(t); err != nil {
 		return Form{}, err
 	}
@@ -126,7 +141,15 @@ func (b *books) formOf(id string) (Form, error) {
 	if err != nil {
 		return Form{}, err
 	}
-	out.Stamp, out.Split, out.IsRefund, out.MatchedOn = ref.Stamp, t.HasSplits(), b.isRefund(t.ID), b.matchedOn(t)
+	matchedOn, err := b.matchedOn(t)
+	if err != nil {
+		return Form{}, err
+	}
+	isRefund := domain.IsRefund(b.links, t.ID)
+	out.Stamp, out.Split, out.IsRefund, out.OtherCurrencyRefund, out.MatchedOn = ref.Stamp, t.HasSplits(), isRefund, isRefund && !b.isNettedRefund(t), matchedOn
+	if out.FormStamp, err = b.formStamp(b.r, t.ID, other, paired); err != nil {
+		return Form{}, err
+	}
 	if t.IsTransfer() {
 		out.Transfer, out.OtherAccount = true, b.account[t.TransferAccountID].Name
 	}
@@ -147,8 +170,8 @@ func (b *books) draftOf(t domain.Transaction) (Draft, error) {
 	if err != nil {
 		return Draft{}, err
 	}
-	out := Draft{ID: t.ID, Amount: &size, ComesIn: !t.Amount.IsNegative(), CategoryID: t.CategoryID, AccountID: t.AccountID,
-		Day: dateutil.CalendarDayUTC(t.Date), Note: t.Note, Tags: slices.Clone(t.Tags), MemberIDs: t.Owners(), Cleared: t.Cleared,
+	out := Draft{ID: t.ID, Amount: &size, ComesIn: !t.Amount.IsNegative(), MoneyBack: t.IsMoneyBack(), CategoryID: t.CategoryID, AccountID: t.AccountID,
+		Day: dateutil.CalendarDayUTC(t.Date), Note: t.Note, Tags: domain.PersonTags(t.Tags), MemberIDs: t.Owners(), Cleared: t.Cleared,
 		LeftOut: t.ExcludeFromReports, Custom: maps.Clone(t.Custom)}
 	if !t.IsTransfer() {
 		out.Payee = b.payee(t)
@@ -168,7 +191,11 @@ func (b *books) usualAccount(memberID string) (string, error) {
 			return id, nil
 		}
 	}
-	if id := accountselect.DefaultIDAt(b.accounts, b.all, "", b.today); id != "" {
+	all, err := b.txns()
+	if err != nil {
+		return "", err
+	}
+	if id := accountselect.DefaultIDAt(b.accounts, all, "", b.today); id != "" {
 		return id, nil
 	}
 	for _, a := range b.accounts {
@@ -189,18 +216,37 @@ func (b *books) accountChoices(fits func(domain.Account) bool) []AccountChoice {
 	return out
 }
 
-// newest returns all transactions, the newest first.
-func (b *books) newest() []domain.Transaction {
-	rows := slices.Clone(b.all)
-	slices.SortStableFunc(rows, newestFirst)
-	return rows
+// newest returns all transactions, the newest first. Only their places are sorted: moving the records
+// themselves was most of the wait for a form to open.
+func (b *books) newest() iter.Seq[domain.Transaction] {
+	return func(yield func(domain.Transaction) bool) {
+		all, err := b.txns()
+		if err != nil {
+			return
+		}
+		type place struct {
+			day int64
+			at  int
+		}
+		order := make([]place, len(all))
+		for i := range all {
+			order[i] = place{dateutil.CalendarDayUTC(all[i].Date).Unix(), i}
+		}
+		// all is in the order of the ids, so the place decides on one day as newestFirst does.
+		slices.SortFunc(order, func(x, y place) int { return cmp.Or(cmp.Compare(y.day, x.day), cmp.Compare(x.at, y.at)) })
+		for _, next := range order {
+			if !yield(all[next.at]) {
+				return
+			}
+		}
+	}
 }
 
 // payees returns whom the household paid or was paid by last, with how that was filed.
 func (b *books) payees() []Payee {
 	var out []Payee
 	seen := map[string]bool{}
-	for _, t := range b.newest() {
+	for t := range b.newest() {
 		shop := b.shop(t)
 		if t.IsTransfer() || t.IsBalanceCheckpoint() || shop == "" || seen[shop] {
 			continue
@@ -226,21 +272,24 @@ func (b *books) payeeAsIn(t domain.Transaction) Payee {
 }
 
 // tags returns the tags the household uses, each once, in the way it was written first.
-func (b *books) tags() []string {
+func (b *books) tags() ([]string, error) {
 	written := map[string]string{}
-	for _, t := range b.all {
+	if err := b.eachTxn(func(t *domain.Transaction) error {
 		for _, tag := range t.Tags {
 			tag = strings.TrimSpace(tag)
-			if key := strings.ToLower(tag); key != "" && written[key] == "" {
+			if key := strings.ToLower(tag); key != "" && !domain.IsSystemTag(tag) && written[key] == "" {
 				written[key] = tag
 			}
 		}
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	var out []string
 	for _, key := range slices.Sorted(maps.Keys(written)) {
 		out = append(out, written[key])
 	}
-	return out
+	return out, nil
 }
 
 // sized is an amount above zero, or nil.
@@ -264,8 +313,32 @@ func (f Form) Categories(comesIn bool) []Choice {
 // SetDirection changes the direction of a draft and clears its category when it no longer fits
 // that direction, keeping a spending category when toggling to incoming money for a refund.
 func (f Form) SetDirection(d *Draft, comesIn bool) {
-	d.ComesIn = comesIn
-	if d.CategoryID != "" && !slices.ContainsFunc(f.Categories(comesIn), func(c Choice) bool { return c.ID == d.CategoryID }) {
+	d.ComesIn, d.MoneyBack = comesIn, comesIn && d.MoneyBack
+	if d.CategoryID != "" && !f.fitsDirection(d.CategoryID, comesIn) {
+		d.CategoryID = ""
+	}
+	f.SetCategory(d, d.CategoryID)
+}
+
+// SetCategory files a draft. Money that comes in under a category for spending is money back until
+// somebody says otherwise, so that no refund counts as income by accident, and under one for income it is
+// none (moneyback.Marked). A refund linked to its purchase in the same currency needs no mark.
+func (f Form) SetCategory(d *Draft, categoryID string) {
+	d.CategoryID = categoryID
+	if !f.IsRefund || f.OtherCurrencyRefund {
+		d.MoneyBack = moneyback.Marked(d.MoneyBack, d.ComesIn, categoryID, func(id string) (bool, bool) { return !f.spends(id), id != "" })
+	}
+}
+
+func (f Form) spends(categoryID string) bool {
+	return slices.ContainsFunc(f.Spending, func(c Choice) bool { return c.ID == categoryID })
+}
+
+// SetMoneyBack marks or unmarks an incoming draft as money back and clears an income category
+// when turning it on so a spending category can be chosen.
+func (f Form) SetMoneyBack(d *Draft, on bool) {
+	d.MoneyBack = d.ComesIn && on
+	if d.MoneyBack && d.CategoryID != "" && !f.spends(d.CategoryID) {
 		d.CategoryID = ""
 	}
 }
@@ -293,7 +366,7 @@ func (f Form) ApplyPayee(d *Draft, filled Payee, name string) Payee {
 	}
 	if d.CategoryID == filled.CategoryID || d.CategoryID == "" {
 		if known.CategoryID != "" && f.fitsDirection(known.CategoryID, d.ComesIn) {
-			d.CategoryID = known.CategoryID
+			f.SetCategory(d, known.CategoryID)
 		} else if d.CategoryID == filled.CategoryID {
 			d.CategoryID = ""
 		}
@@ -306,4 +379,43 @@ func (f Form) ApplyPayee(d *Draft, filled Payee, name string) Payee {
 
 func (f Form) fitsDirection(categoryID string, comesIn bool) bool {
 	return slices.ContainsFunc(f.Categories(comesIn), func(c Choice) bool { return c.ID == categoryID })
+}
+
+// formStamp covers everything a form writes: the entry itself, the other half of its transfer, and
+// its event, refund and purchase-group links.
+func (b *books) formStamp(r kernel.Reader, id string, other domain.Transaction, paired bool) (kernel.Stamp, error) {
+	sum := sha256.New()
+	add := func(label, s string) {
+		sum.Write([]byte(label))
+		sum.Write([]byte{0})
+		sum.Write([]byte(s))
+		sum.Write([]byte{0})
+	}
+	entry, err := kernel.StampOf(r, kernel.Transactions, id)
+	if err != nil {
+		return "", err
+	}
+	add("t", string(entry))
+	if paired {
+		side, err := kernel.StampOf(r, kernel.Transactions, other.ID)
+		if err != nil {
+			return "", err
+		}
+		add("o:"+other.ID, string(side))
+	}
+	var linkIDs []string
+	for _, l := range b.links {
+		if l.HasTxn(id) && (l.Kind == domain.TxnLinkEventTxn || l.Kind == domain.TxnLinkRefundPair || l.Kind == domain.TxnLinkOrderGroup) {
+			linkIDs = append(linkIDs, l.ID)
+		}
+	}
+	slices.Sort(linkIDs)
+	for _, lid := range linkIDs {
+		ls, err := kernel.StampOf(r, kernel.TxnLinks, lid)
+		if err != nil {
+			return "", err
+		}
+		add("l:"+lid, string(ls))
+	}
+	return kernel.Stamp(hex.EncodeToString(sum.Sum(nil)[:16])), nil
 }

@@ -96,7 +96,7 @@ func (a *App) AuditInput(now time.Time) (smartengine.Input, error) {
 	if err != nil {
 		return smartengine.Input{}, fmt.Errorf("read audit transaction links: %w", err)
 	}
-	in.Ledger = budgeting.NewNettedLedger(in.Transactions, links)
+	in.Ledger = budgeting.NewNettedLedgerAsOf(in.Transactions, now, links)
 	in.Refunds = repay.Refunds(links)
 	paidRaw, _, err := st.GetKV(bills.PaidKey)
 	if err != nil {

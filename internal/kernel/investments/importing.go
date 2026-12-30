@@ -83,6 +83,9 @@ func (b *books) planImport(out *imported, file Import, account domain.Account, l
 		if h.unclear {
 			return problem("currency", ProblemUnclear)
 		}
+		if h.wrong {
+			return problem("shares", ProblemWrong, h.title())
+		}
 		// Compared by what the words mean: a file with "Equity" does not change a holding in stocks.
 		stored := h.Holding
 		stored.AssetClass = string(h.class())
@@ -95,7 +98,7 @@ func (b *books) planImport(out *imported, file Import, account domain.Account, l
 		}
 		list.Rows[i].Kind = string(class)
 	}
-	steps, missing, leftOut, err := holdings.Plan(have, list, account.Currency, dayOf(file.Day))
+	steps, missing, leftOut, err := holdings.Plan(have, list, account.Currency, dayOf(file.Day), file.NotSplitIDs...)
 	if err != nil {
 		return tooLarge(err)
 	}
@@ -153,7 +156,9 @@ func (out *imported) take(i int, step holdings.Step, file Import, account domain
 		out.Same = append(out.Same, row)
 		return nil
 	}
-	row.Fewer = max(row.Before.Shares-row.After.Shares, 0)
+	if row.Split = step.Split; !row.Split || slices.Contains(file.NotSplitIDs, row.HoldingID) {
+		row.Fewer = max(row.Before.Shares-row.After.Shares, 0)
+	}
 	out.Changed, out.put = append(out.Changed, row), append(out.put, after)
 	return nil
 }
@@ -163,7 +168,8 @@ func amountsOf(h domain.Holding, account domain.Account, units currency.Units) (
 	if err != nil {
 		return nil, err
 	}
-	out := &Amounts{Shares: Decimal(read.Position.Shares), Price: priceOf(read.Position)}
+	out := &Amounts{Shares: Decimal(read.Position.Shares), Price: priceOf(read.Position),
+		Name: h.Name, Ticker: h.Ticker, Class: read.class(), Industry: h.Sector, Region: h.Region}
 	if read.Cost != nil {
 		out.Cost = amountOf(*read.Cost, read.Position.Currency)
 	}
@@ -202,6 +208,13 @@ func (p plan) importFile(file Import) error {
 	for _, holding := range result.put {
 		if err := kernel.Put(p.tx, kernel.Holdings, holding); err != nil {
 			return err
+		}
+	}
+	for _, row := range result.Changed {
+		if row.Split && !slices.Contains(file.NotSplitIDs, row.HoldingID) {
+			if err := p.splitAfterSales(row.HoldingID); err != nil {
+				return err
+			}
 		}
 	}
 	for _, id := range result.gone {

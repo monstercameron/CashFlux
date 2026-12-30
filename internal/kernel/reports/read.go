@@ -73,6 +73,9 @@ func read(r kernel.Reader, now time.Time, memberID string) (*facts, error) {
 			return nil, err
 		}
 	}
+	if err := kernel.Turn(r); err != nil {
+		return nil, err
+	}
 	f.aliases = payeealias.NewResolver(aliases)
 	f.accounts = byName(f.accounts, func(a domain.Account) (string, string) { return a.Name, a.ID })
 	f.banks = byName(f.banks, func(b domain.Institution) (string, string) { return b.Name, b.ID })
@@ -83,11 +86,7 @@ func read(r kernel.Reader, now time.Time, memberID string) (*facts, error) {
 	f.category = index(f.categories, func(c domain.Category) string { return c.ID })
 	f.member = index(f.members, func(m domain.Member) string { return m.ID })
 	f.roots = categorytree.Roots(f.categories)
-	for _, t := range f.all {
-		if on := day(t); !on.After(f.today) && (f.first.IsZero() || on.Before(f.first)) {
-			f.first = on
-		}
-	}
+	f.first = lookback.FirstDay(f.all, f.today)
 	return f, nil
 }
 
@@ -161,11 +160,12 @@ func (f *facts) books(view View, from, to time.Time) (*lookback.Book, error) {
 	}
 	if len(view.MemberIDs) > 0 {
 		asked.Line = func(t domain.Transaction, line counted.Line) bool {
+			acct := f.account[t.AccountID]
 			return slices.ContainsFunc(view.MemberIDs, func(id string) bool {
 				if id == None {
-					return t.SplitLineIsUnassigned(line.Split)
+					return t.LineBelongsToHousehold(line.Split, acct)
 				}
-				return t.SplitLineHasOwner(line.Split, id)
+				return t.LineBelongsTo(line.Split, acct, id)
 			})
 		}
 	}
@@ -205,10 +205,13 @@ func (f *facts) reportOf(view View) (*report, error) {
 	if err != nil {
 		return nil, err
 	}
+	if _, known := f.way(view.By); !known {
+		view.By = ByCategory // a word from an old or mistyped address
+	}
 	out := &report{facts: f, view: view, span: spanOf(view.Time, f.today, f.first)}
 	out.against = out.span.comparison(view.Against)
 	if out.against != Nothing {
-		if before := out.span.before(out.against); !f.first.IsZero() && !f.first.After(before.From) {
+		if before := out.span.before(out.against, f.today); !f.first.IsZero() && !f.first.After(before.From) {
 			out.before = &before
 		}
 	}
@@ -239,7 +242,7 @@ func (f *facts) settle(view View) (View, error) {
 			return View{}, err
 		}
 		if view.Time, err = kept.Time.time(); err != nil {
-			return View{}, err
+			view.Time = Time{} // days that nobody can read are not those that were chosen
 		}
 		if view.Time.Kind == LastUsed {
 			view.Time = Time{Kind: Months, Months: usualMonths}

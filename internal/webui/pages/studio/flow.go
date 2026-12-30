@@ -25,17 +25,16 @@ type flowShown struct {
 }
 
 // flow is one workflow in the drawer: what it does, what it would do now and what it did last.
-func (p *page) flow(ctx context.Context, id string) h.Node {
+func (p *page) flow(ctx context.Context, asked address) h.Node {
 	data := design.Read(ctx, func(ctx context.Context) (flowShown, error) {
-		found, err := p.Workflows.Workflow(ctx, id)
+		found, err := p.Workflows.Workflow(ctx, asked.open)
 		if errors.Is(err, kernel.ErrNotFound) {
 			return flowShown{missing: true}, nil
 		}
 		return flowShown{Details: found}, err
 	})
-	return design.Load(ctx, design.LoadOpts[flowShown]{Data: data, Lines: 8, View: func(ctx context.Context, now rx.Getter[flowShown]) h.Node {
-		return h.Key(func(t *rx.Track) string { return shape(now(t).Details) }, func(ctx context.Context, _ string) h.Node {
-			shown := now(rx.Untracked())
+	return design.Load(ctx, design.LoadOpts[flowShown]{Data: data, Lines: 8, View: func(ctx context.Context, _ rx.Getter[flowShown]) h.Node {
+		return design.Anew(ctx, follow(ctx, p, data, asked), nil, func(ctx context.Context, shown flowShown) h.Node {
 			if shown.missing {
 				return design.Gone(ctx, p.close)
 			}
@@ -62,6 +61,22 @@ func (p *page) flowRecord(ctx context.Context, now workflows.Details) h.Node {
 		return design.Record(ctx, o)
 	}
 	if now.CanEdit {
+		if now.OnlyOutgoing != nil && now.Stamp != "" {
+			o.Attention = rx.Const([]design.Attention{{
+				ID: "outgoing", Tone: design.Watch,
+				Text: design.Say("web.studio.flow.onlyOutgoing"),
+				Action: widgets.Action{ID: "outgoing", Label: kit.Msg("web.studio.flow.onlyOutgoing.use"), OnClick: func() {
+					updated := now.Draft
+					updated.Only, updated.Formula = now.OnlyOutgoing, ""
+					p.do.Run(design.RunOpts{
+						Do: func(ctx context.Context) (kernel.Receipt, error) {
+							return p.Workflows.Edit(ctx, workflows.Edit{Draft: updated, Stamp: now.Stamp})
+						},
+						Done: kit.Msg("web.studio.flow.saved"),
+					})
+				}},
+			}})
+		}
 		edit := widgets.Action{ID: "edit", Label: kit.Msg("web.studio.flow.change"), Href: address{view: workflowsView, edit: now.ID}.href()}
 		if once {
 			edit.Label, edit.Href = kit.Msg("web.studio.flow.spare.open"), "/accounts?open=spare"
@@ -89,7 +104,9 @@ func (p *page) flowRecord(ctx context.Context, now workflows.Details) h.Node {
 		}
 	}
 	o.Sections = []design.Section{
-		{Title: kit.Msg("web.studio.flow.does"), Body: func(ctx context.Context) h.Node { return flowSteps(ctx, now.Draft, now.Names, now.CompareAs) }},
+		{Title: kit.Msg("web.studio.flow.does"), Body: func(ctx context.Context) h.Node {
+			return flowSteps(ctx, now.Draft, now.Names, now.CompareAs, now.Currency)
+		}},
 		{Title: kit.Msg("web.studio.flow.would"), Body: func(ctx context.Context) h.Node { return runBody(ctx, now.Now) }},
 		did,
 	}
@@ -128,6 +145,13 @@ func flowAnswer(ctx context.Context, now workflows.Details) []design.Sentence {
 	if !now.NextDay.IsZero() {
 		out = append(out, design.Say("web.studio.flow.is.next", design.Figure("day", design.Day(ctx, now.NextDay, now.Today), design.Plain)))
 	}
+	switch left := now.LeftOut; len(left) {
+	case 0:
+	case 1:
+		out = append(out, design.Say("web.studio.flow.leftOut.one", design.Word("month", design.Month(left[0]))))
+	default:
+		out = append(out, design.Say("web.studio.flow.leftOut.many", design.Word("first", design.Month(left[0])), design.Word("last", design.Month(left[len(left)-1]))))
+	}
 	return out
 }
 
@@ -142,7 +166,7 @@ func (p *page) runFlow(ctx context.Context, now workflows.Details) {
 				return ran.Receipt, err
 			}
 			what := runText(ctx, ran.Run)
-			done.Set(i18n.T(ctx, "web.studio.flow.ran", i18n.Str("name", flowName(ctx, now.ID, now.Name)), i18n.Str("what", what)))
+			done.Set(i18n.T(ctx, "web.studio.flow.ran", design.Named("name", flowName(ctx, now.ID, now.Name)), i18n.Str("what", what)))
 			if !ran.Changed() {
 				tone := widgets.ToneInfo
 				if ran.Run.Failed {

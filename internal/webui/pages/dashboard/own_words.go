@@ -5,7 +5,6 @@ package dashboard
 import (
 	"cmp"
 	"context"
-	"strconv"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -17,8 +16,9 @@ import (
 var sayings = map[transactions.Case]string{
 	transactions.SpentAndIn: "both", transactions.FoundBoth: "both",
 	transactions.OnlySpent: "out", transactions.FoundSpent: "out", transactions.OneBudget: "out", transactions.OneEvent: "out",
-	transactions.OnlyIn: "in", transactions.FoundIn: "in",
+	transactions.OnlyIn: "in", transactions.OnlyInKnown: "in", transactions.FoundIn: "in",
 	transactions.CameBack: "back", transactions.FoundBack: "back",
+	transactions.CameBackKnown: "back-only", transactions.FoundBackKnown: "back-only",
 	transactions.OnlyMoved: "moved", transactions.OneAccount: "flow",
 }
 
@@ -28,12 +28,16 @@ func comesTo(a transactions.Answer) *design.Sentence {
 		return design.Figure(name, design.AmountText(total.Amount), tone)
 	}
 	parts := []design.Part{
-		design.Word("number", strconv.Itoa(a.Count)), amount("spent", a.Spent, design.Plain), amount("in", a.In, design.Good),
+		design.Word("number", design.CountText(a.Count)), amount("spent", a.Spent, design.Plain), amount("in", a.In, design.Good),
 		amount("out", a.Out, design.Plain), amount("back", a.Back, design.Good), amount("moved", a.Moved, design.Plain),
 	}
 	key := sayings[a.Case]
 	if a.Case == transactions.OneBudget || a.Case == transactions.OneEvent {
 		switch {
+		case a.Count > 0 && a.Count <= a.Uncounted:
+			key = "" // nothing listed counts yet, same as Transactions
+		case !a.Back.Amount.IsZero() && len(a.Spent.Missing) > 0:
+			key = "back-only"
 		case !a.Back.Amount.IsZero():
 			key = "back"
 		case a.Spent.Amount.IsZero() && len(a.Spent.Missing) > 0:
@@ -42,8 +46,15 @@ func comesTo(a transactions.Answer) *design.Sentence {
 	}
 	if a.Case == transactions.OneAccount && a.Balance != nil {
 		holds := "web.dashboard.view.holds"
-		if a.Owed {
+		switch {
+		case a.Owed:
 			holds = "web.dashboard.view.owes"
+		case a.Favor:
+			holds = "web.dashboard.view.favor"
+		case a.Overdrawn:
+			holds = "web.dashboard.view.overdrawn"
+		case a.Worth:
+			holds = "web.dashboard.view.worth"
 		}
 		says := design.Say(holds, append(parts, design.Figure("balance", design.AmountText(*a.Balance), design.Plain))...)
 		return &says
@@ -95,7 +106,11 @@ func besides(ctx context.Context, a transactions.Answer) *design.Sentence {
 		says := design.Say("web.dashboard.view.parts")
 		return &says
 	case transactions.AlsoLeftOut, transactions.AlsoLater:
-		says := design.SayCount("web.dashboard.view."+string(a.Also), a.AlsoCount, design.Word("number", strconv.Itoa(a.AlsoCount)))
+		key := "web.dashboard.view." + string(a.Also)
+		if a.Count > 0 && a.AlsoCount == a.Count {
+			key += ".all"
+		}
+		says := design.SayCount(key, a.AlsoCount, design.Word("number", design.CountText(a.AlsoCount)))
 		return &says
 	}
 	return nil

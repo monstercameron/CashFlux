@@ -40,13 +40,9 @@ func CoverSourceFunds(b domain.Budget, in ViewInput) (SourceFunds, error) {
 	if v.CommitmentError != nil {
 		return SourceFunds{}, v.CommitmentError
 	}
-	remaining := v.Status.Remaining
-	if v.Committed.PaidByTransfer.IsPositive() {
-		var err error
-		remaining, err = remaining.Sub(v.Committed.PaidByTransfer)
-		if err != nil {
-			return SourceFunds{}, fmt.Errorf("deduct transfer-paid bills for cover source %q: %w", b.ID, err)
-		}
+	remaining, err := StatusLeft(v.Status)
+	if err != nil {
+		return SourceFunds{}, fmt.Errorf("deduct transfer-paid bills for cover source %q: %w", b.ID, err)
 	}
 	return SourceFundsOf(v.Status.Limit, remaining, v.Committed.Required), nil
 }
@@ -68,12 +64,12 @@ func PlanCover(budgets []domain.Budget, requests []CoverRequest, in ViewInput) (
 	changed := map[string]bool{}
 	for _, request := range requests {
 		to, ok := current[request.DestinationID]
-		if !ok || to.IsSaving() {
+		if !ok || to.IsSaving() || to.TrackingOnly {
 			return nil, fmt.Errorf("spending cover destination %q not found", request.DestinationID)
 		}
 		own := in
 		own.Period = in.Period.Own(to)
-		start, end := PeriodRangeAnchored(to.Period, own.Period.Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
+		start, end := RangeOn(to, own.Period.Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
 		total := money.Zero(to.Limit.Currency)
 		ids := make([]string, 0, len(request.Shares))
 		for id := range request.Shares {
@@ -102,10 +98,15 @@ func PlanCover(budgets []domain.Budget, requests []CoverRequest, in ViewInput) (
 			if amount.Amount > funds.Free.Amount {
 				return nil, fmt.Errorf("%w: %s", ErrInsufficientSource, from.Name)
 			}
-			fromStart, _ := PeriodRangeAnchored(from.Period, in.Period.Own(from).Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
-			from, err = coverAdjustment(from, fromStart, -amount.Amount, request.Permanent)
+			fromStart, fromEnd := RangeOn(from, in.Period.Own(from).Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
+			from, err = coverAdjustment(from, fromStart, fromEnd, -amount.Amount, request.Permanent)
 			if err != nil {
 				return nil, err
+			}
+			if !request.Permanent {
+				if from, err = from.WithPeriodCover(fromStart, to.ID, -amount.Amount); err != nil {
+					return nil, err
+				}
 			}
 			current[id], changed[id] = from, true
 			total, err = total.Add(amount)
@@ -115,7 +116,7 @@ func PlanCover(budgets []domain.Budget, requests []CoverRequest, in ViewInput) (
 		}
 		if request.BorrowNext.Amount != 0 {
 			amount := request.BorrowNext
-			if len(ids) != 0 || !amount.IsPositive() || in.Carries(to) || in.PoolRollover || request.Permanent {
+			if len(ids) != 0 || !amount.IsPositive() || in.CarriesOn(to, in.Period.Own(to).Anchor) || in.PoolRollover || request.Permanent {
 				return nil, fmt.Errorf("invalid next-period cover")
 			}
 			if amount.Currency != to.Limit.Currency {
@@ -138,9 +139,16 @@ func PlanCover(budgets []domain.Budget, requests []CoverRequest, in ViewInput) (
 		}
 		if total.IsPositive() {
 			var err error
-			to, err = coverAdjustment(to, start, total.Amount, request.Permanent)
+			to, err = coverAdjustment(to, start, end, total.Amount, request.Permanent)
 			if err != nil {
 				return nil, err
+			}
+			if !request.Permanent {
+				for _, id := range ids {
+					if to, err = to.WithPeriodCover(start, id, request.Shares[id].Amount); err != nil {
+						return nil, err
+					}
+				}
 			}
 			if evaluated := EvaluateViewBudget(to, own); !evaluated.Valid {
 				return nil, fmt.Errorf("evaluate covered destination %q: %w", to.ID, evaluated.Error)
@@ -164,11 +172,11 @@ func PlanCover(budgets []domain.Budget, requests []CoverRequest, in ViewInput) (
 // coverAdjustment uses the same checked boost core for every move. Permanent
 // drafts also update their local history, so subsequent requests evaluate the
 // room left by earlier debits. Persistence rebuilds history from stored rows.
-func coverAdjustment(b domain.Budget, start time.Time, delta int64, permanent bool) (domain.Budget, error) {
+func coverAdjustment(b domain.Budget, start, end time.Time, delta int64, permanent bool) (domain.Budget, error) {
 	if !permanent {
 		return b.WithPeriodMoveChecked(start, delta)
 	}
-	base, err := BudgetBaseAt(b, start)
+	base, err := BaseInPeriod(b, start, end)
 	if err != nil {
 		return domain.Budget{}, err
 	}
@@ -268,16 +276,4 @@ func Transfer(from, to domain.Budget, amt money.Money, allowNegativeSource bool)
 		ToLimitBefore:   to.Limit,
 		ToLimitAfter:    newTo,
 	}, nil
-}
-
-// CoverAmount returns how much must move into a budget to clear an overspend: the
-// shortfall by which spent exceeds the limit, or zero when the budget is within
-// its limit. It is the natural default amount for a "cover the full $X over"
-// one-tap action. It reads Status.Remaining (limit minus spent, in the budget's
-// normalized currency), so it is correct even when the raw limit currency is empty.
-func CoverAmount(status Status) money.Money {
-	if !status.Remaining.IsNegative() {
-		return money.Zero(status.Remaining.Currency)
-	}
-	return status.Remaining.Neg()
 }

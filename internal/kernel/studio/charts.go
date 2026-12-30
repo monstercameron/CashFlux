@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/figures"
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/lookback"
 )
@@ -45,7 +46,10 @@ func (m *moment) showChart(out *Shown, c ChartOf, p lookback.Period) error {
 	first := m.began(c.Over)
 	months := slices.DeleteFunc(m.months(c.Months), func(month lookback.Period) bool { return month.To.Before(first) })
 	span := lookback.Period{From: months[0].From, To: m.today}
-	out.Link = Link{Reports: true, CategoryID: c.CategoryID, Tag: c.Tag, MemberID: m.memberID, From: span.From, To: span.To}
+	out.Link = Link{Reports: true, MemberID: m.memberID, From: span.From, To: span.To}
+	if c.CategoryID != "" || c.Tag != "" { // Reports is always about all of them
+		out.Link = Link{Of: Transactions, CategoryID: c.CategoryID, Tag: c.Tag, MemberID: m.memberID, From: span.From, To: span.To}
+	}
 	var dots []dot
 	var err error
 	switch c.Over {
@@ -105,7 +109,7 @@ func (m *moment) months(count int) []lookback.Period {
 // worth is what is owned without what is owed at the end of each month. It asks the same function as
 // the net worth page.
 func (m *moment) worth(months []lookback.Period) ([]dot, []string, error) {
-	rated, missing := ledger.Convertible(m.accountsInView(), m.rates)
+	rated := ledger.Convertible(m.accountsInView(), m.rates)
 	ends := make([]time.Time, len(months))
 	for i, month := range months {
 		ends[i] = month.To.AddDate(0, 0, 1)
@@ -114,15 +118,19 @@ func (m *moment) worth(months []lookback.Period) ([]dot, []string, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	miss, err := balancesheet.MissingOver(m.accountsInView(), m.records.Data.Transactions, ends, m.rates)
+	if err != nil {
+		return nil, nil, err
+	}
 	out := make([]dot, len(months))
 	for i, month := range months {
 		out[i] = dot{day: month.To, first: m.amount(sheets[i].NetMinor), ok: true, nought: len(rated) == 0}
 	}
-	return out, missing, nil
+	return out, miss.Net, nil
 }
 
 func (m *moment) flow(months []lookback.Period) (out []dot, missing []string, err error) {
-	book, err := m.lines(lookback.Asked{Account: m.inView()})
+	book, err := m.lines(m.flowAsked())
 	if err != nil {
 		return nil, nil, err
 	}
@@ -132,7 +140,7 @@ func (m *moment) flow(months []lookback.Period) (out []dot, missing []string, er
 			return nil, nil, err
 		}
 		spent := m.amount(flow.Out.Amount.Amount)
-		out = append(out, dot{day: month.To, first: m.amount(flow.In.Amount.Amount), second: &spent, ok: true, nought: flow.In.Count+flow.Out.Count == 0})
+		out = append(out, dot{day: month.To, first: m.amount(flow.In.Amount.Amount), second: &spent, ok: true, nought: flow.Kept.Entries == 0})
 		missing = union(missing, flow.In.NoRate, flow.Out.NoRate)
 	}
 	return out, missing, nil
@@ -144,9 +152,10 @@ func (m *moment) limited(c ChartOf, months []lookback.Period) (out []dot, missin
 	if c.FieldKey != "" && c.FieldValue == "" {
 		return nil, nil, errWaiting
 	}
-	categories := m.below(c.CategoryID)
-	asked := lookback.Asked{Account: m.inView(), Line: func(t domain.Transaction, line counted.Line) bool {
-		return (categories == nil || categories[line.CategoryID]) && (c.Tag == "" || hasTag(t, c.Tag)) &&
+	categories, accounts := m.below(c.CategoryID), m.accounts()
+	asked := lookback.Asked{Line: func(t domain.Transaction, line counted.Line) bool {
+		return (m.memberID == "" || t.LineBelongsTo(line.Split, accounts[t.AccountID], m.memberID)) &&
+			(categories == nil || categories[line.CategoryID]) && (c.Tag == "" || hasTag(t, c.Tag)) &&
 			(c.FieldKey == "" || strings.EqualFold(fieldValue(t, c.FieldKey), c.FieldValue))
 	}}
 	if len(months) > 0 {
@@ -162,7 +171,7 @@ func (m *moment) limited(c ChartOf, months []lookback.Period) (out []dot, missin
 			return nil, nil, err
 		}
 		sum := map[ChartKind]lookback.Sum{Spending: flow.Out, Income: flow.In, Left: flow.Kept}[c.Over]
-		out = append(out, dot{day: month.To, first: m.amount(sum.Amount.Amount), ok: true, nought: sum.Count == 0})
+		out = append(out, dot{day: month.To, first: m.amount(sum.Amount.Amount), ok: true, nought: sum.Entries == 0})
 		missing = union(missing, sum.NoRate)
 	}
 	return out, missing, nil
@@ -183,14 +192,21 @@ func (m *moment) overMonths(source string, months []lookback.Period) (out []dot,
 	if strings.TrimSpace(source) == "" {
 		return nil, nil, errWaiting
 	}
+	parsed, err := figures.Read(source)
+	if err != nil {
+		return nil, nil, err
+	}
 	var failed error
 	worked := false
 	for _, month := range months {
+		if err := kernel.Turn(m.r); err != nil {
+			return nil, nil, err
+		}
 		book, err := m.figures(month)
 		if err != nil {
 			return nil, nil, err
 		}
-		v, err := work(source, book)
+		v, err := parsed.Work(book)
 		if err == nil && (v.Unit == figures.Words || v.Unit == figures.Month) {
 			err = &figures.Problem{Reason: figures.Unreadable}
 		}

@@ -5,6 +5,7 @@ package routines_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"slices"
@@ -15,13 +16,13 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/device"
-	"github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/keep"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 	"github.com/monstercameron/CashFlux/internal/routines"
 )
 
@@ -78,7 +79,8 @@ type computer struct {
 	timers  []*timer
 	taken   map[string]bool // what a window is at work on
 	service *service
-	files   kernel.Files // optional file store shared across windows
+	files   kernel.Files                  // optional file store shared across windows
+	older   func() (more bool, err error) // stores a file of an early version anew
 }
 
 // service is the AI service that the windows can reach.
@@ -160,6 +162,7 @@ type window struct {
 	locked bool
 	alone  error // when the browser does not say whether another window is at work
 	raised []notifications.Raised
+	days   []string // on which the pages were told of a new day, with how many payments there were
 	// unsynced and wait are what sync says.
 	unsynced bool
 	asked    int // how often
@@ -194,12 +197,18 @@ func (c *computer) closed(t *testing.T) *window {
 	now := func() time.Time { return c.now }
 	app.SetClock(now)
 	w := &window{computer: c, app: app, copies: &copies{}}
-	words := i18n.DefaultBundle()
 	place := keep.NewPlace(c.disk, nil)
 	w.keeper = keep.New(place, keep.Options{After: c.after, Now: now, Again: func(context.Context) { w.own.Look() }})
 	w.own = routines.New(routines.Options{
+		TendFiles: func(ctx context.Context) (bool, error) { return w.home.TendFiles(ctx) },
+		SealOlder: func(context.Context) (bool, error) {
+			if c.older == nil {
+				return false, nil
+			}
+			return c.older()
+		},
 		Saving: w.keeper, Locked: func() bool { return w.locked },
-		Translate: func(key string, args ...any) string { return words.T(i18n.English, key, args...) },
+		Translate: kerneltext.Say,
 		Errands: func(ctx context.Context) error {
 			if errand := w.errand; errand != nil {
 				w.errand = nil
@@ -221,11 +230,16 @@ func (c *computer) closed(t *testing.T) *window {
 		},
 		Copies:   w.copies,
 		Unsynced: func() (bool, time.Duration) { w.asked++; return w.unsynced, w.wait },
+		NewDay:   func() { w.days = append(w.days, fmt.Sprint(c.now.Format("Jan 2"), ", ", len(w.rows()))) },
 		Raised:   func(_ context.Context, raised notifications.Raised) { w.raised = append(w.raised, raised) },
 		After:    func(wait time.Duration, do func()) { c.after(wait, do) },
 	})
 	observers := []kernel.Observer{w.keeper, w.own}
-	w.home = device.New(app, device.Options{Drawer: place, Observers: observers})
+	kept := device.Options{Drawer: place, Observers: observers}
+	if c.files != nil {
+		kept.Files = c.files
+	}
+	w.home = device.New(app, kept)
 	w.copies.home = w.home
 	opts := apphost.Options{Observers: observers, Settings: w.home, AI: c.service, Keep: w.keep}
 	if c.files != nil {

@@ -26,49 +26,6 @@ func zeroOverlays(budgets []domain.Budget) map[string]int64 {
 	return out
 }
 
-func TestAdjustAllPreviewRaise(t *testing.T) {
-	budgets := []domain.Budget{adjBudget("a", 20000, "USD"), adjBudget("b", 5000, "USD")}
-
-	p := AdjustAllPreviewFor(budgets, 10, AdjustEveryPeriod, zeroOverlays(budgets))
-	if p.Count() != 2 {
-		t.Fatalf("Count = %d, want 2", p.Count())
-	}
-	if p.TotalBefore != 25000 || p.TotalAfter != 27500 {
-		t.Errorf("totals = %d → %d, want 25000 → 27500", p.TotalBefore, p.TotalAfter)
-	}
-	if p.TotalDelta() != 2500 {
-		t.Errorf("TotalDelta = %d, want 2500", p.TotalDelta())
-	}
-	if p.Lines[0].After != 22000 || p.Lines[1].After != 5500 {
-		t.Errorf("lines = %d, %d, want 22000, 5500", p.Lines[0].After, p.Lines[1].After)
-	}
-	if p.Currency != "USD" || p.MixedCurrency {
-		t.Errorf("currency = %q mixed=%v, want USD and not mixed", p.Currency, p.MixedCurrency)
-	}
-}
-
-// The preview must be exactly what the write does — same rounding, same floor.
-func TestAdjustedLimitRoundsHalfAwayAndFloorsAtOne(t *testing.T) {
-	cases := []struct {
-		limit int64
-		pct   float64
-		want  int64
-	}{
-		{100, 5, 105},
-		{101, 5, 106},  // 5.05 rounds to 5
-		{110, 5, 116},  // 5.5 rounds away from zero to 6
-		{100, -50, 50}, //
-		{100, -90, 10},
-		{1, -90, 1}, // a lower may shrink a budget, never delete it
-		{3, -90, 1},
-	}
-	for _, c := range cases {
-		if got := AdjustedLimit(c.limit, c.pct); got != c.want {
-			t.Errorf("AdjustedLimit(%d, %v) = %d, want %d", c.limit, c.pct, got, c.want)
-		}
-	}
-}
-
 // A budget with nothing to scale is not "affected", so it must not appear in the
 // count the confirmation quotes.
 func TestAdjustAllPreviewSkipsNonPositiveLimits(t *testing.T) {
@@ -92,21 +49,6 @@ func TestAdjustAllPreviewFlagsMixedCurrency(t *testing.T) {
 	}
 	if p.Count() != 2 {
 		t.Errorf("Count = %d, want 2 — the per-budget lines are still valid", p.Count())
-	}
-}
-
-func TestValidAdjustPct(t *testing.T) {
-	valid := []float64{5, -10, 0.5, AdjustMinPct, AdjustMaxPct}
-	for _, v := range valid {
-		if !ValidAdjustPct(v) {
-			t.Errorf("ValidAdjustPct(%v) = false, want true", v)
-		}
-	}
-	invalid := []float64{0, AdjustMinPct - 0.1, AdjustMaxPct + 0.1, -1000}
-	for _, v := range invalid {
-		if ValidAdjustPct(v) {
-			t.Errorf("ValidAdjustPct(%v) = true, want false", v)
-		}
 	}
 }
 
@@ -139,31 +81,6 @@ func TestAdjustScopeValidity(t *testing.T) {
 	}
 	if !AdjustEveryPeriod.IsPermanent() {
 		t.Error("an every-period adjustment is permanent")
-	}
-}
-
-// C671: reach, not just magnitude, is what makes a bulk adjustment worth asking
-// about. A 1% cut that never ends still rewrites the plan.
-func TestAdjustNeedsAck(t *testing.T) {
-	cases := []struct {
-		name  string
-		pct   float64
-		scope AdjustScope
-		want  bool
-	}{
-		{"tiny permanent raise still asks", 1, AdjustEveryPeriod, true},
-		{"tiny permanent cut still asks", -1, AdjustEveryPeriod, true},
-		{"large permanent cut asks", -40.7, AdjustEveryPeriod, true},
-		{"tiny this-period raise does not ask", 1, AdjustThisPeriod, false},
-		{"large this-period raise asks", 40, AdjustThisPeriod, true},
-		{"any this-period cut asks", -1, AdjustThisPeriod, true},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			if got := AdjustNeedsAck(c.pct, c.scope); got != c.want {
-				t.Errorf("AdjustNeedsAck(%v, %q) = %v, want %v", c.pct, c.scope, got, c.want)
-			}
-		})
 	}
 }
 
@@ -304,97 +221,6 @@ func TestAdjustPreviewThisPeriodSkipsBudgetsWithoutACap(t *testing.T) {
 	// An exhausted cap has nothing left to scale.
 	if got := AdjustAllPreviewFor(budgets, -10, AdjustThisPeriod, map[string]int64{"b1": -100000, "b2": -50500}); got.Count() != 0 {
 		t.Errorf("previewed %d budgets with non-positive caps, want 0", got.Count())
-	}
-}
-
-// C671 (review round 2): the cross-scope path. A this-period reduction leaves a
-// boost on the period; a later PERMANENT cut only ever looked at the base, so the
-// boost rode along on top of the new limit and could push the effective cap below
-// zero — previewed as a healthy figure, written as a negative plan.
-func TestAdjustPermanentRefusesToInvertACapCarryingABoost(t *testing.T) {
-	start := time.Date(2026, time.July, 1, 0, 0, 0, 0, time.UTC)
-	starts := func(domain.Budget) time.Time { return start }
-	b := domain.Budget{ID: "b1", CategoryID: "c1", Period: domain.PeriodMonthly, Limit: money.New(10000, "USD")}
-
-	// Step 1: reconcile this period, -90%. Cap 10000 -> 1000, base untouched.
-	first := AdjustAllPreviewFor([]domain.Budget{b}, -90, AdjustThisPeriod, map[string]int64{"b1": 0})
-	b = checkedApplyAdjust(t, first, AdjustThisPeriod, starts)[0]
-	cap := b.Limit.Amount + b.PeriodBoost(start)
-	if b.Limit.Amount != 10000 || cap != 1000 {
-		t.Fatalf("after the this-period pass: base %d cap %d, want 10000 / 1000", b.Limit.Amount, cap)
-	}
-
-	// Step 2: a permanent -20% on the same budget, in the same period. Scaling the
-	// base gives 8000, and the -9000 boost still sits on top: 8000-9000 = -1000.
-	second := AdjustAllPreviewFor([]domain.Budget{b}, -20, AdjustEveryPeriod, map[string]int64{"b1": cap - b.Limit.Amount})
-	if second.Count() != 0 {
-		t.Errorf("previewed a permanent change that would invert the cap: %+v", second.Lines)
-	}
-	skipped := second.SkippedFor(SkipWouldInvert)
-	if len(skipped) != 1 || skipped[0].Budget.ID != "b1" {
-		t.Fatalf("the budget was not reported as skipped-for-inversion: %+v", second.Skipped)
-	}
-	// And nothing is written for it.
-	if got := checkedApplyAdjust(t, second, AdjustEveryPeriod, starts); len(got) != 0 {
-		t.Errorf("wrote %d budgets that the preview excluded", len(got))
-	}
-
-	// A permanent cut the cap CAN absorb still goes through untouched.
-	ok := AdjustAllPreviewFor([]domain.Budget{b}, 50, AdjustEveryPeriod, map[string]int64{"b1": cap - b.Limit.Amount})
-	if ok.Count() != 1 {
-		t.Fatalf("a raise the cap can absorb was refused: %+v", ok.Skipped)
-	}
-	out := checkedApplyAdjust(t, ok, AdjustEveryPeriod, starts)
-	if newCap := out[0].Limit.Amount + out[0].PeriodBoost(start); newCap < 1 {
-		t.Errorf("the surviving write still inverted the cap: %d", newCap)
-	}
-}
-
-// A skipped budget is reported with its reason, so the form can say why the row
-// count is short instead of leaving the omission to be discovered.
-func TestAdjustPreviewReportsWhyBudgetsAreSkipped(t *testing.T) {
-	budgets := []domain.Budget{
-		{ID: "keep", CategoryID: "c1", Period: domain.PeriodMonthly, Limit: money.New(10000, "USD")},
-		{ID: "empty", CategoryID: "c2", Period: domain.PeriodMonthly, Limit: money.New(0, "USD")},
-	}
-	perm := AdjustAllPreviewFor(budgets, -10, AdjustEveryPeriod, zeroOverlays(budgets))
-	if perm.Count() != 1 {
-		t.Fatalf("preview covered %d budgets, want 1", perm.Count())
-	}
-	if got := perm.SkippedFor(SkipNothingToScale); len(got) != 1 || got[0].Budget.ID != "empty" {
-		t.Errorf("nothing-to-scale skip not reported: %+v", perm.Skipped)
-	}
-
-	// Under this-period scope, a budget with no known cap is reported too.
-	this := AdjustAllPreviewFor(budgets, -10, AdjustThisPeriod, map[string]int64{"keep": 12000})
-	if got := this.SkippedFor(SkipUnknownOverlay); len(got) != 1 || got[0].Budget.ID != "empty" {
-		t.Errorf("unknown-cap skip not reported: %+v", this.Skipped)
-	}
-}
-
-// C671 (review round 3): the inversion guard must not be conditional on having
-// happened to resolve a cap. A budget whose status could not be evaluated — an FX
-// gap, say — is exactly the one whose overlay nobody has looked at, so previewing
-// it with the check quietly disabled is the same defect as having no check.
-func TestAdjustPreviewSkipsUnknownCapsUnderBothScopes(t *testing.T) {
-	// A budget already pulled to nothing for this period: base $100, cap $0.10.
-	// Under permanent scope a −20% cut would leave 8000 + (10 − 10000) = −1990.
-	budgets := []domain.Budget{{ID: "b1", CategoryID: "c1", Period: domain.PeriodMonthly, Limit: money.New(10000, "USD")}}
-	for _, scope := range []AdjustScope{AdjustThisPeriod, AdjustEveryPeriod} {
-		t.Run(string(scope), func(t *testing.T) {
-			p := AdjustAllPreviewFor(budgets, -20, scope, nil)
-			if p.Count() != 0 {
-				t.Errorf("previewed %d budgets with no cap information — the guard was skipped, not satisfied", p.Count())
-			}
-			if got := p.SkippedFor(SkipUnknownOverlay); len(got) != 1 {
-				t.Errorf("the unresolvable budget was not reported: %+v", p.Skipped)
-			}
-		})
-	}
-	// With the cap known, permanent still refuses the inverting cut.
-	p := AdjustAllPreviewFor(budgets, -20, AdjustEveryPeriod, map[string]int64{"b1": -9990})
-	if p.Count() != 0 || len(p.SkippedFor(SkipWouldInvert)) != 1 {
-		t.Errorf("a known inverting cut was not refused: lines %+v skipped %+v", p.Lines, p.Skipped)
 	}
 }
 

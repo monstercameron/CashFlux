@@ -116,7 +116,10 @@ func TestTheSearchTakesClicks(t *testing.T) {
 func TestTheSearchFindsOtherNamesAndSettings(t *testing.T) {
 	s, _ := searching(t, domain.RoleOwner)
 	ctrlK(s)
-	for words, want := range map[string]string{"mortgage": "DebtPage", "exchange rate": "CurrenciesSettings", "dark": "LookSettings"} {
+	for words, want := range map[string]string{"mortgage": "DebtPage", "exchange rate": "CurrenciesSettings", "dark": "LookSettings", "erase": "Start over or eraseSettings", "reset": "Start over or eraseSettings",
+		// What the menu has no name for, because it is part of another page.
+		"workflow": "StudioPage", "taxes": "ReportsPage", "retirement": "PlanningPage", "afford": "PlanningPage", "envelope": "BudgetsPage", "savings": "GoalsPage", "currency": "CurrenciesSettings",
+	} {
 		typed(t, s, words)
 		if got := listed(s); len(got) == 0 || got[0] != want {
 			t.Errorf("%q finds %q, want %q first", words, got, want)

@@ -101,7 +101,7 @@ func TestTheAnswerAndItsReasons(t *testing.T) {
 	app, api := household(t)
 	s := open(t, app, api, "/networth?months=1")
 	sees(t, s, "Your net worth is $4,790, $990 more than on Mar 1.", "More is left after debts than on Mar 1",
-		"The biggest reason: you kept $890 of what came in", "$3,800.00", "Money you kept", "+$890.00", "Debt paid off", "+$100.00", "Today $4,790.00",
+		"The biggest reason: $890 more came into your cash and assets than left them", "$3,800.00", "Cash and assets up", "+$890.00", "Debt paid off", "+$100.00", "Today $4,790.00",
 		"Accounts that changed", "From $700 to $1,590", "From \u2212$2,000 to \u2212$1,900",
 		"You own $6,690.", "Property and vehicles: $5,000, 75%", "You owe $1,900, 28% of what you own.", "Loans: $1,900, 100%",
 		"would cover about 5.6 months of usual spending")
@@ -253,7 +253,7 @@ func TestTheHistory(t *testing.T) {
 	s.WaitFor("the first day", says("$3,800.00"))
 	slider.KeyDown("ArrowRight")
 	slider.KeyDown("ArrowRight")
-	s.WaitFor("why it moved", says("Kept $890"))
+	s.WaitFor("why it moved", says("More in than out: $890"))
 	if says("You own")() {
 		t.Error("net worth alone also says what is owned")
 	}
@@ -264,8 +264,8 @@ func TestTheHistory(t *testing.T) {
 	for _, key := range []string{"Home", "ArrowRight", "ArrowRight"} {
 		slider.KeyDown(key)
 	}
-	s.WaitFor("both sides", says("Kept $890, You own $6,690.00, You owe $2,000.00"))
-	sees(t, s, "The biggest reason: you kept $890 of what came in")
+	s.WaitFor("both sides", says("More in than out: $890, You own $6,690.00, You owe $2,000.00"))
+	sees(t, s, "The biggest reason: $890 more came into your cash and assets than left them")
 }
 
 // What was paid off is not praised without the debt that was taken on beside it.
@@ -317,11 +317,11 @@ func TestLongListsStartShort(t *testing.T) {
 		kerneltest.Seed(t, app.Fixture, kernel.Transactions, entry("early "+name, name, on(1, 5), usd(100)), entry(name, name, on(3, 5), usd(int64(700-i))))
 	}
 	s := open(t, app, api, "/networth?months=1")
-	sees(t, s, "Five", "2 more")
+	sees(t, s, "Five", "Show 2 more")
 	if has(s, "Seven")() {
 		t.Error("the whole list is there at once")
 	}
-	s.Press("button", "2 more")
+	s.Press("button", "Show 2 more")
 	sees(t, s, "Seven", "Show fewer")
 }
 
@@ -338,4 +338,32 @@ func TestMilestones(t *testing.T) {
 	}
 	s.User.Click(s.QueryAll("#milestones button")[0]) // not by name: monstercameron/GoWebFrameWerks#220
 	sees(t, s, "Passed $10,000", "The pace is the average change")
+}
+
+// The page of one member, where Home leads from the net worth of the same one.
+func TestOneMember(t *testing.T) {
+	app, api := household(t)
+	anas := owned("anas", "Ana checking", domain.TypeChecking, usd(30000))
+	anas.OwnerID, anas.Scope = "ana", domain.ScopeIndividual
+	kerneltest.Seed(t, app.Fixture, kernel.Members, domain.Member{ID: "ana", Name: "Ana"}, domain.Member{ID: "ben", Name: "Ben"})
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts, anas)
+	for address, want := range map[string]string{
+		"/networth?months=1":            "Your net worth is $",
+		"/networth?months=1&member=ana": "The accounts of Ana and the household come to $",
+		"/networth?months=1&member=ben": "The accounts of Ben and the household come to $",
+	} {
+		s := open(t, app, api, address)
+		s.WaitFor("the answer", func() bool { return strings.Contains(s.Text(), want) })
+		own := "You own $6,990."
+		if strings.Contains(address, "ben") {
+			own = "You own $6,690." // without the $300 of Ana
+		}
+		sees(t, s, own)
+		accounts, debts := "/accounts", "Debts"
+		if _, member, ok := strings.Cut(address, "&member="); ok {
+			accounts, debts = "/accounts?member="+member, "Debts of the household"
+		}
+		linksTo(t, s, "All accounts", accounts)
+		linksTo(t, s, debts, "/debt")
+	}
 }

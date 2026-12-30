@@ -70,7 +70,8 @@ func (r *report) branches(side lookback.Side, most int) ([]Line, error) {
 	if err != nil {
 		return nil, err
 	}
-	lines := slices.DeleteFunc(list.Lines, func(l Line) bool { return l.Kind == NoRate })
+	// What came to nothing goes first: it stands behind the lines below zero and would hide them below.
+	lines := slices.DeleteFunc(list.Lines, func(l Line) bool { return l.Kind == NoRate || l.Amount.IsZero() })
 	// Lines are in the order of their amounts. The others take in more of them until none is below zero.
 	keep := min(most, len(lines))
 	others, err := sum(r.zero(), lines[keep:])
@@ -80,7 +81,7 @@ func (r *report) branches(side lookback.Side, most int) ([]Line, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reports: the others: %w", err)
 	}
-	kept := slices.DeleteFunc(slices.Clone(lines[:keep]), func(l Line) bool { return l.Amount.IsZero() })
+	kept := slices.Clone(lines[:keep])
 	if others.IsZero() {
 		return kept, nil
 	}

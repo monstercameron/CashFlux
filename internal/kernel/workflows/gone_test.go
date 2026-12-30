@@ -31,9 +31,9 @@ func TestAPurchaseThatComesBackStartsItsWorkflowsAgain(t *testing.T) {
 	f, api := household(t, flow("sort", workflow.TriggerTxnAdded, todo("Look at {{txn_payee}}"),
 		does(workflow.Action{Kind: workflow.ActionSetCategory, CategoryID: "fun"}, workflow.Action{Kind: workflow.ActionPostRecurring})))
 	put(t, f, kernel.Transactions, purchase("1", "Shop", -100))
+	asBefore(t, f)
 	errand := must[[]workflows.Errand](t)(api.Errands(t.Context()))[0]
 	must[kernel.Receipt](t)(api.Begin(t.Context(), errand))
-	must[kernel.Receipt](t)(api.Finish(t.Context(), errand, ""))
 	remove(t, f, "1")
 	if runs, todos := kerneltest.All(t, f, kernel.WorkflowRuns), kerneltest.All(t, f, kernel.Tasks); len(runs) != 0 || len(todos) != 0 {
 		t.Errorf("left are %+v and %+v", runs, todos)
@@ -45,6 +45,7 @@ func TestAPurchaseThatComesBackStartsItsWorkflowsAgain(t *testing.T) {
 	if got := find(t, f, kernel.Transactions, "1"); got.CategoryID != "fun" {
 		t.Errorf("it was not sorted: %+v", got)
 	}
+	asBefore(t, f)
 	if errands := must[[]workflows.Errand](t)(api.Errands(t.Context())); len(errands) != 1 || len(kerneltest.All(t, f, kernel.Tasks)) != 1 {
 		t.Errorf("got the errands %+v", errands)
 	}

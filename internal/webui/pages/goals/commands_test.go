@@ -55,8 +55,13 @@ func TestSetAsideNothing(t *testing.T) {
 		"The last ones get less.":                 goals.ProposalLacking,
 		"You can still add more.":                 goals.ProposalNothing,
 	} {
-		open(t, "/goals?open=aside", func(f *fake) { f.propose = func(p *goals.Proposal) { p.Case = kind } }).drawerSays(want)
+		open(t, "/goals?open=aside", func(f *fake) {
+			f.propose = func(p *goals.Proposal) { p.Case, p.Lacking = kind, kernel.Total{Amount: usd(80_00)} }
+		}).drawerSays(want)
 	}
+	open(t, "/goals?open=aside", func(f *fake) {
+		f.propose = func(p *goals.Proposal) { p.Case, p.Lacking = goals.ProposalLacking, kernel.Total{Amount: usd(0)} }
+	}).drawerSays("too little of it is in the accounts where your goals save. Some get less.")
 	open(t, "/goals?open=aside", func(f *fake) { f.propose = func(p *goals.Proposal) { p.Rows = nil } }).drawerSays("No goal needs money now")
 }
 
@@ -176,7 +181,7 @@ func TestEdit(t *testing.T) {
 		t.Errorf("saved %+v", got)
 	}
 	s.drawerSays("Japan trip has $3,200 of $5,500.")
-	s.sees("Goal saved")
+	s.sees("Changes saved")
 }
 
 func TestEditConflict(t *testing.T) {
@@ -229,8 +234,8 @@ func TestAnotherAmount(t *testing.T) {
 func TestOneGoal(t *testing.T) {
 	for _, tc := range []struct{ address, menu, button, call, message string }{
 		{"/goals?open=japan", "Finish goal", "", "finish japan", "Japan trip finished. $2,000 is free again."},
-		{"/goals?open=japan", "Remove goal", "", "remove japan", "Japan trip removed. $2,000 is free again."},
-		{"/goals?open=pension", "Remove goal", "", "remove pension", "Ask for my pension statement removed"},
+		{"/goals?open=japan", "Delete goal", "", "remove japan", "Japan trip deleted. $2,000 is free again."},
+		{"/goals?open=pension", "Delete goal", "", "remove pension", "Ask for my pension statement deleted"},
 		{"/goals?open=washer", "", "Open again", "reopen washer", "Washing machine is open again"},
 		{"/goals?open=tires", "", "Finish goal", "finish tires", "Winter tires finished. $600 is free again."},
 		{"/goals?open=pension", "", "Mark done", "done pension", "Ask for my pension statement is done"},

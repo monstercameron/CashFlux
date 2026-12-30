@@ -60,7 +60,7 @@ func (l *list) search(ctx context.Context, page rx.Getter[documents.Page]) h.Nod
 			Search: kit.Msg("web.documents.find"), Filters: filters,
 			Matches: func(t *rx.Track) string {
 				n := page(t).DoneCount + len(page(t).Open)
-				return i18n.Plural(ctx, "web.documents.matches", float64(n), i18n.Int("count", n))
+				return design.Plural(ctx, "web.documents.matches", n)
 			},
 		})
 	})

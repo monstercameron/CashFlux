@@ -7,7 +7,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
+	"sync/atomic"
 )
 
 // maxAttempts bounds how often a read or a plan starts over because the data moved under it.
@@ -24,6 +26,27 @@ type View struct {
 	loaded       map[string]*tableData
 	records      map[recordKey]json.RawMessage
 	readTrackers []map[string]struct{}
+
+	// lost is why a part could not be read that has to be read for any answer: see tell.
+	lost atomic.Pointer[error]
+}
+
+// tell notes that a read failed because the data moved on or the reader left, and returns err. Whoever asked
+// for the part may take it for one that nobody knows, and answer all the same. With a hole in it such an answer
+// is wrong, so Query, Cached and the commands ask outcome and not only the code that read.
+func (v *View) tell(err error) error {
+	if errors.Is(err, ErrStale) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		v.lost.CompareAndSwap(nil, &err)
+	}
+	return err
+}
+
+// outcome is the error of code that read from v and returned err: what tell noted comes first.
+func (v *View) outcome(err error) error {
+	if lost := v.lost.Load(); lost != nil {
+		return *lost
+	}
+	return err
 }
 
 func (v *View) pushReadTracker(t map[string]struct{}) {
@@ -76,6 +99,19 @@ var smallRecordTables = map[string]bool{
 
 const maxRawCacheBytes = 256 << 10
 
+// Turn lets the browser draw and answer a tap when it has waited for a while. A query that works out
+// several long things calls it between them, or the page stands still until all of them are done. When
+// a record changes meanwhile, the query starts over as after every read. In a command it does nothing,
+// because everything else waits for a command. The error is that of a reader who left.
+func Turn(r Reader) error {
+	if v, ok := r.(*View); ok && !v.noChunk {
+		return v.yield(v.ctx)
+	}
+	return nil
+}
+
+func (v *View) yield(ctx context.Context) error { return v.tell(yieldChunk(ctx, v.k.giveTurn)) }
+
 // SnapshotVersion returns the dataset version that r reads from. Callers that load a page in
 // stages compare this value so sections loaded later can never mix figures from two versions.
 func SnapshotVersion(r Reader) Version {
@@ -89,6 +125,7 @@ func SnapshotVersion(r Reader) Version {
 	}
 	return 0
 }
+
 func (v *View) table(name string) (*tableData, error) {
 	v.noteRead(name)
 	v.mu.Lock()
@@ -96,27 +133,51 @@ func (v *View) table(name string) (*tableData, error) {
 	if data, ok := v.loaded[name]; ok {
 		return data, nil
 	}
-	data, ok := v.k.cache.get(name, v.base)
-	if !ok {
-		if patched, pOK, err := v.k.cache.refresh(v.ctx, v.k.storage, name, v.base); err != nil {
-			return nil, err
-		} else if pOK {
-			data, ok = patched, true
-		}
-	}
-	if !ok {
-		records, err := v.listTable(name)
-		if err != nil {
-			return nil, err
-		}
-		if existing, hit := v.k.cache.get(name, v.base); hit {
-			data = existing
-		} else {
-			data = newTableData(records, v.k.verify)
-			v.k.cache.put(name, v.base, data)
-		}
+	data, err := v.load(name)
+	if err != nil {
+		return nil, v.tell(err)
 	}
 	v.loaded[name] = data
+	return data, nil
+}
+
+// load takes a table from the cache or reads it. Several parts of a page ask for the same table at the
+// same time, and a long table is read in pieces: the first one reads it, and the others wait for that.
+// A command never waits, because everything else waits for a command.
+func (v *View) load(name string) (*tableData, error) {
+	for {
+		if data, ok := v.k.cache.get(name, v.base); ok {
+			return data, nil
+		}
+		if data, ok, err := v.k.cache.refresh(v.ctx, v.k.storage, name, v.base); err != nil || ok {
+			return data, err
+		}
+		if v.noChunk {
+			return v.read(name)
+		}
+		mine := flight{name, v.base}
+		others := v.k.cache.takeOff(mine)
+		if others == nil {
+			defer v.k.cache.land(mine)
+			return v.read(name)
+		}
+		if err := wait(v.ctx, others); err != nil {
+			return nil, err
+		}
+	}
+}
+
+// read reads a table from storage and keeps it in the cache.
+func (v *View) read(name string) (*tableData, error) {
+	records, err := v.listTable(name)
+	if err != nil {
+		return nil, err
+	}
+	if existing, ok := v.k.cache.get(name, v.base); ok {
+		return existing, nil
+	}
+	data := newTableData(records, v.k.verify)
+	v.k.cache.put(name, v.base, data)
 	return data, nil
 }
 
@@ -141,7 +202,7 @@ func (v *View) listTable(name string) ([]Record, error) {
 	if !ok {
 		return v.k.storage.List(v.ctx, v.base, name)
 	}
-	return readChunked(v.ctx, chunker, v.base, name, listChunkSize, yieldChunk)
+	return readChunked(v.ctx, chunker, v.base, name, listChunkSize, v.yield)
 }
 
 // readChunked fetches a table in bounded pages pinned to a single Version.
@@ -186,7 +247,7 @@ func (v *View) record(table, id string) (json.RawMessage, error) {
 	v.mu.Unlock()
 	if smallRecordTables[table] {
 		if rawMap, hit, err := v.loadRawMap(table); err != nil {
-			return nil, err
+			return nil, v.tell(err)
 		} else if hit {
 			raw := rawMap[id]
 			v.rememberRecord(key, raw)
@@ -202,7 +263,7 @@ func (v *View) record(table, id string) (json.RawMessage, error) {
 	}
 	raw, err := v.k.storage.Get(v.ctx, v.base, table, id)
 	if err != nil {
-		return nil, err
+		return nil, v.tell(err)
 	}
 	v.rememberRecord(key, raw)
 	return raw, nil
@@ -238,7 +299,7 @@ func (v *View) prefetchRecords(table string, ids []string) error {
 	v.mu.Unlock()
 	if smallRecordTables[table] {
 		if rawMap, hit, err := v.loadRawMap(table); err != nil {
-			return err
+			return v.tell(err)
 		} else if hit {
 			for _, id := range ids {
 				v.rememberRecord(recordKey{table: table, id: id}, rawMap[id])
@@ -278,7 +339,7 @@ func (v *View) prefetchRecords(table string, ids []string) error {
 	}
 	fetched, err := br.GetMany(v.ctx, v.base, table, missing)
 	if err != nil {
-		return err
+		return v.tell(err)
 	}
 	v.mu.Lock()
 	if v.records == nil {
@@ -344,9 +405,17 @@ func (v *View) checkUnchanged() error {
 
 // Query runs read against one consistent view of the dataset and returns its result. If the data
 // changes while read is still loading, it starts over on the new version, so read must depend
-// only on the Reader and its input.
+// only on the Reader and its input. Inside a Together, Query reads the staged records of the
+// running transaction so sequential steps see each other's changes. Inside a command's Plan, Query
+// is refused with ErrInternal because the plan must read from tx directly.
 func Query[T any](ctx context.Context, k *Kernel, read func(Reader) (T, error)) (T, error) {
 	var zero T
+	if s := seriesOf(ctx, k); s != nil {
+		return querySeries(s, read)
+	}
+	if ctx.Value(insideKey{}) != nil {
+		return zero, fmt.Errorf("%w: query was started inside a command plan", ErrInternal)
+	}
 	for attempt := range maxAttempts {
 		view, err := k.view(ctx)
 		if err != nil {
@@ -356,7 +425,7 @@ func Query[T any](ctx context.Context, k *Kernel, read func(Reader) (T, error)) 
 			view.noChunk = true
 		}
 		result, err := guard(k, "query", func() (T, error) { return read(view) })
-		if errors.Is(err, ErrStale) {
+		if err = view.outcome(err); errors.Is(err, ErrStale) {
 			continue
 		}
 		if err == nil {

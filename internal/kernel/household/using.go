@@ -5,6 +5,7 @@ package household
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/applock"
@@ -82,12 +83,7 @@ func (a acting) asksPresent(personID string) bool {
 func (a acting) maySet(personID string) bool { return a.role == domain.RoleOwner || a.id == personID }
 
 func (a acting) has(personID string) bool {
-	for _, m := range a.members {
-		if m.ID == personID {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(a.members, func(m domain.Member) bool { return m.ID == personID })
 }
 
 func (s service) Using(ctx context.Context) (Using, error) {

@@ -8,7 +8,7 @@
 [![Go](https://img.shields.io/badge/Go-1.28rc1+-00ADD8.svg?logo=go&logoColor=white)](https://go.dev)
 [![WebAssembly](https://img.shields.io/badge/WebAssembly-654FF0.svg?logo=webassembly&logoColor=white)](https://webassembly.org)
 [![Live demo](https://img.shields.io/badge/demo-GitHub_Pages-181717.svg?logo=github)](https://monstercameron.github.io/CashFlux/)
-[![Built with GoWebComponents](https://img.shields.io/badge/built%20with-GoWebComponents-00ADD8.svg)](https://github.com/monstercameron/GoWebComponents)
+[![Built with GoWebFrameWerks](https://img.shields.io/badge/built%20with-GoWebFrameWerks-00ADD8.svg)](https://github.com/monstercameron/GoWebFrameWerks)
 [![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)](./TODOS.md)
 
 **A local-first, household-aware budgeting suite written in pure Go and compiled to WebAssembly.**  
@@ -47,50 +47,53 @@ Your accounts, transactions, budgets, goals, forecasts, bills, and reports run i
 
 ```text
 Browser tab (offline-capable PWA)
- ├─ web/index.html        → loads main.wasm + services.wasm
- ├─ main.wasm (Go)
- │   ├─ internal/screens · ui · app · styles   ← typed Go UI & design tokens (GoWebComponents)
- │   ├─ internal/appstate                      ← single validated read/write seam
+ ├─ cmd/cashflux-web      → index.html + app.wasm (GoWebFrameWerks + GoWebFrameWidgets)
+ │   ├─ internal/webui/pages · design · shell  ← typed Go pages & shared design system
+ │   ├─ internal/kernel/<area>                 ← business logic, consistent reads, hooks & undo
  │   ├─ internal/store                         ← pure-Go SQLite (ncruces/go-sqlite3, no cgo)
  │   └─ pure logic packages                    ← money · currency · ledger · budgeting · goals ·
  │                                                payoff · allocate · forecast · formula · rules
- └─ optional self-hosted backend               ← Go sync & AI proxy over GoGRPCBridge (/grpc)
+ └─ optional self-hosted backend               ← cmd/cashflux-server (sync & AI proxy over /grpc)
 ```
 
-- **One language end-to-end:** UI components, hooks, state atoms, routing, typed design-system styles, SQLite persistence, and money math all compile from Go via **[GoWebComponents][GoWebComponents]** — no `node_modules`, no bundler, no CSS preprocessor.
+- **One language end-to-end:** UI pages, reactive state, routing, design-system components, kernel business logic, SQLite persistence, and money math all compile from Go via **[GoWebFrameWerks][GoWebFrameWerks]** and **[GoWebFrameWidgets][GoWebFrameWidgets]** — no `node_modules`, no bundler, no CSS preprocessor.
 - **Correct, explainable math:** Money is always integer minor units (cents) with an explicit currency — never floats. Every budget, allocation, forecast, and formula exposes its breakdown.
-- **Platform-independent core:** Domain and calculation packages have zero `syscall/js` imports, so `go test ./...` exercises the entire financial engine natively without a browser.
+- **Platform-independent core & native page tests:** Domain packages, `internal/kernel/<area>`, and `internal/webui/pages/<area>` all run natively on host Go without a browser.
 - **Local-first & portable:** Everything runs offline as an installable PWA and round-trips losslessly through plain JSON/CSV.
 - **Honest trade-off:** A Go/WASM binary is larger on first download than a minimal JS app; for an offline-capable, privacy-first finance suite, one cached binary with zero JS supply-chain churn is a trade we're happy to make.
 
-[GoWebComponents]: https://github.com/monstercameron/GoWebComponents
+[GoWebFrameWerks]: https://github.com/monstercameron/GoWebFrameWerks
+[GoWebFrameWidgets]: https://github.com/monstercameron/GoWebFrameWidgets
 [GoGRPCBridge]: https://github.com/monstercameron/GoGRPCBridge
 
 ---
 
 ## Build & run locally
 
-Requires **Go 1.28rc1+**.
+Requires **Go 1.28rc1+** (see `go.mod`).
 
 ```sh
-# Run the native test suite (all pure logic, store, and lint guards):
-go test ./...
+# Build cmd/cashflux-web and serve the sample household at http://localhost:8090
+# (append ?start=empty to any URL to start with an empty household):
+go run ./tools/webpreview
 
-# Build the WASM bundles:
-GOOS=js GOARCH=wasm go build -o ./web/bin/main.wasm .
-GOOS=js GOARCH=wasm go build -o ./web/bin/services.wasm ./cmd/cashflux-services
+# Run the kernel quality gates (format, imports, source rules, API listing, vet, tests & coverage):
+go run ./tools/kernelgate -quick
 
-# Build and run the local server (serves web/ + optional sync/auth):
+# Run native tests for a kernel area and its page (pass ./... for the full native test suite):
+go test -p 2 ./internal/kernel/events ./internal/webui/pages/events
+
+# Build the WebAssembly app directly (or use ./tools/webrelease -build for a production bundle):
+GOOS=js GOARCH=wasm go build -o ./bin/app.wasm ./cmd/cashflux-web
+go run ./tools/webrelease -build -wasm ./bin/app.wasm
+
+# Build the optional local server (sync/auth/AI proxy):
 go build -o ./bin/cashflux-server ./cmd/cashflux-server
-CASHFLUX_SERVER_ADDR=127.0.0.1:8080 \
-CASHFLUX_SERVER_APP_DIR=web \
-CASHFLUX_SERVER_APP_ORIGIN=http://127.0.0.1:8080 \
-CASHFLUX_SERVER_DATA_DIR=data/local-dev \
-./bin/cashflux-server
 ```
 
+- **Windows PowerShell:** set `$env:GOOS="js"; $env:GOARCH="wasm"` before running `go build -o ./bin/app.wasm ./cmd/cashflux-web`, and use `powershell -File tools/wasm-test.ps1` for `js/wasm`-tagged tests.
 - **Static hosting (SPA fallback):** CashFlux uses clean history routes, so static hosts must rewrite unknown non-asset paths to `index.html` (GitHub Pages `404.html` is generated automatically by CI; Netlify `/* /index.html 200`; nginx `try_files $uri $uri/ /index.html;`).
-- **Self-hosted sync & AI proxy:** Optional Go backend using **[GoGRPCBridge][GoGRPCBridge]** (`/grpc`). See [`docs/SELF_HOSTING.md`](./docs/SELF_HOSTING.md) for Docker Compose, TLS, and backup/restore.
+- **Self-hosted sync & AI proxy:** Optional Go backend (`cmd/cashflux-server`). See [`docs/SELF_HOSTING.md`](./docs/SELF_HOSTING.md) for Docker Compose, TLS, and backup/restore.
 
 ---
 
@@ -105,10 +108,12 @@ The codebase is built and maintained with AI coding agents under human direction
 
 ## Docs
 
-- [`docs/GETTING_STARTED.md`](./docs/GETTING_STARTED.md) — adding components & pages
+- [`docs/GETTING_STARTED.md`](./docs/GETTING_STARTED.md) — adding kernel areas & pages
+- [`docs/adr/0001-kernel.md`](./docs/adr/0001-kernel.md) · [`docs/adr/0002-money.md`](./docs/adr/0002-money.md) — kernel & money standards
+- [`docs/port/DESIGN_LANGUAGE.md`](./docs/port/DESIGN_LANGUAGE.md) — page & component design language
 - [`docs/SELF_HOSTING.md`](./docs/SELF_HOSTING.md) — running the optional backend
 - [`SPEC.md`](./SPEC.md) · [`TODOS.md`](./TODOS.md) — product spec & roadmap
-- [`AGENTS.md`](./AGENTS.md) · [`docs/GOWEBCOMPONENTS.md`](./docs/GOWEBCOMPONENTS.md) — engineering & framework notes
+- [`AGENTS.md`](./AGENTS.md) · [`TESTING.md`](./TESTING.md) — engineering & testing guides
 - [`CHANGELOG.md`](./CHANGELOG.md) · [`DEVLOG.md`](./DEVLOG.md) — history & decisions
 - [`CONTRIBUTING.md`](./CONTRIBUTING.md) · [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md) · [`SECURITY.md`](./SECURITY.md)
 

@@ -5,6 +5,8 @@ package accounts
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -21,11 +23,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// reading is what a bank showed on a day.
+// reading is what a bank showed on a day, in a form. Way says on which side of zero a debt was.
 type reading struct {
-	Amount *money.Money
-	Way    string
-	Day    time.Time
+	accounts.Reading
+	Way string
 }
 
 // question is a reading in a form that can be compared, to ask the kernel what it would change.
@@ -48,17 +49,60 @@ type reply struct {
 	change *accounts.Balance
 }
 
+// seenOn remembers the balance that the person saw for a day before today, so that a change
+// elsewhere on that day is never replaced silently and saving again after a conflict uses it.
+type seenOn struct {
+	day    time.Time
+	amount money.Money
+	ok     bool
+}
+
+func (s seenOn) forDay(day time.Time) *money.Money {
+	if !s.ok || !s.day.Equal(day) {
+		return nil
+	}
+	v := s.amount
+	return &v
+}
+
+// confirming asks for the balance of an account as long as there is one to confirm.
+func (p *page) confirming(ctx context.Context, accountID string, checks rx.Getter[accounts.Checks]) h.Node {
+	type asked struct {
+		check       accounts.Check
+		there, edit bool
+	}
+	now := func(t *rx.Track) asked {
+		check, there := p.check(t, accountID)
+		return asked{check, there, checks(t).CanEdit}
+	}
+	same := func(a, b asked) bool {
+		x, y := a.check, b.check
+		return a.there == b.there && a.edit == b.edit && x.Name == y.Name && x.Debt == y.Debt && x.Valued == y.Valued &&
+			x.Shown.Currency == y.Shown.Currency && debtWay(x.Shown) == debtWay(y.Shown)
+	}
+	seen := rx.New(now(rx.Untracked()).check.Shown)
+	return design.Anew(ctx, now, same, func(ctx context.Context, open asked) h.Node {
+		return p.ifCanEdit(ctx, open.edit, func() h.Node {
+			if !open.there {
+				return p.notConfirmed(ctx, accountID)
+			}
+			return p.updateOne(ctx, open.check, seen)
+		})
+	})
+}
+
 // updateOne asks for the balance of one account: an amount and Go. The day is there for whoever reads
 // a statement.
-func (p *page) updateOne(ctx context.Context, check accounts.Check) h.Node {
+func (p *page) updateOne(ctx context.Context, check accounts.Check, seen *rx.Signal[money.Money]) h.Node {
 	debt := check.Debt
 	update := func(q question) accounts.BalanceUpdate {
 		return accounts.BalanceUpdate{Target: q.amount, Owed: debt && q.way == owedWay, Day: q.day, Description: i18n.T(ctx, "web.accounts.check.entry")}
 	}
-	entry, seen := kernel.NewID(), rx.New(check.Shown)
-	current, rawBad := rx.New(question{}), rx.New(false)
+	entry := kernel.NewID()
+	// unread is set while a field holds something that is no amount or no day, or no day at all.
+	current, unread := rx.New(question{}), rx.New(false)
 	answered := design.ReadBy(ctx, current.Get, func(ctx context.Context, asked question) (reply, error) {
-		if asked == (question{}) {
+		if asked == (question{}) || debt && asked.amount.IsNegative() {
 			return reply{}, nil
 		}
 		change, err := p.area.PreviewBalance(ctx, check.AccountID, update(asked))
@@ -71,7 +115,7 @@ func (p *page) updateOne(ctx context.Context, check accounts.Check) h.Node {
 	// answer is nil while the kernel has not answered what the form says now, so that no figure on
 	// the screen belongs to something else.
 	answer := func(t *rx.Track) *accounts.Balance {
-		if rawBad.Get(t) {
+		if unread.Get(t) {
 			return nil
 		}
 		if now, ok := answered.Get(t); ok && now.asked == current.Get(t) {
@@ -79,62 +123,113 @@ func (p *page) updateOne(ctx context.Context, check accounts.Check) h.Node {
 		}
 		return nil
 	}
-	start := reading{Way: owedWord(check), Day: p.checks.Peek().Today}
+	today := design.Today(ctx)
+	start := reading{accounts.Reading{Day: today}, debtWay(check.Shown)}
+	unchanged, earlier := rx.New(true), rx.New(seenOn{})
+	stillRight := func(t *rx.Track) bool { return unchanged.Get(t) && !unread.Get(t) }
 	return design.Editor(ctx, design.EditorOpts[reading]{
-		Initial: start, Close: p.close,
+		Initial: start, Close: p.back, Unsaid: stillRight,
 		SaveLabel: kit.Fn(func(t *rx.Track) string {
-			if current.Get(t) == (question{}) {
+			if stillRight(t) {
 				return i18n.T(ctx, "web.accounts.check.right")
 			}
 			return i18n.T(ctx, "web.accounts.check.save")
 		}),
-		Saved: kit.Msg("web.accounts.check.saved", i18n.Str("account", check.Name)),
+		Saved: kit.Msg("web.accounts.check.saved", design.Named("account", accountName(ctx, check.Name))),
 		Save: func(ctx context.Context, r reading) (kernel.Receipt, error) {
-			if r.Amount == nil {
-				return p.area.ConfirmBalances(ctx, check.AccountID)
-			}
-			u, shown := update(r.question()), seen.Peek()
-			u.EntryID, u.Shown = entry, &shown
-			if !r.Day.Equal(start.Day) {
-				// The balance on the screen is the one of today. For another day the kernel has said
-				// what it replaces.
-				u.Shown = nil
-				if change := answer(rx.Untracked()); change != nil {
-					u.Shown = &change.Now
-				}
-			}
-			receipt, err := p.area.SetBalance(ctx, check.AccountID, u)
-			if errors.Is(err, kernel.ErrConflict) {
-				if now, ok := p.check(rx.Untracked(), check.AccountID); ok {
-					seen.Set(now.Shown) // it is on the screen by now
-				}
-			}
-			return receipt, err
+			return p.saveOne(ctx, check.AccountID, debt, entry, today, r, update(r.question()), seen, earlier, answer)
 		},
 		Fields: func(m *validate.TypedForm[reading]) []widgets.FormField[reading] {
-			rx.WatchSync(ctx, func(t *rx.Track) { current.Set(m.Value(t).question()) })
-			fields := p.readingFields(ctx, m, check, answer)
-			balance := fields[0]
+			return p.readingFields(ctx, m, check, answer)
+		},
+		Shown: func(m *validate.TypedForm[reading], fields []widgets.FormField[reading]) {
 			rx.WatchSync(ctx, func(t *rx.Track) {
-				text := balance.Binding.Value.Get(t)
-				rawBad.Set(text != "" && !balance.Validate(text, nil).Zero())
+				now := m.Value(t)
+				current.Set(now.question())
+				unchanged.Set(now.Confirms(today))
+				if had := earlier.Peek(); had.ok && !had.day.Equal(now.Day) {
+					earlier.Set(seenOn{})
+				}
 			})
-			return fields
+			rx.WatchSync(ctx, func(t *rx.Track) {
+				if change := answer(t); change != nil && change.Earlier {
+					if had := earlier.Peek(); !had.ok || !had.day.Equal(change.Day) {
+						earlier.Set(seenOn{day: change.Day, amount: change.Now, ok: true})
+					}
+				}
+			})
+			rx.WatchSync(ctx, func(t *rx.Track) {
+				unread.Set(slices.ContainsFunc(fields, func(f widgets.FormField[reading]) bool {
+					return f.Validate != nil && !f.Validate(f.Binding.Value.Get(t), nil).Zero()
+				}))
+			})
 		},
 	})
 }
 
+func (p *page) saveOne(ctx context.Context, accountID string, debt bool, entry string, today time.Time, r reading, u accounts.BalanceUpdate,
+	seen *rx.Signal[money.Money], earlier *rx.Signal[seenOn], answer rx.Getter[*accounts.Balance]) (kernel.Receipt, error) {
+	if r.Confirms(today) {
+		return p.area.ConfirmBalances(ctx, accountID)
+	}
+	if r.Amount == nil {
+		return kernel.Receipt{}, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "balance", Code: accounts.ProblemMissing}}}
+	}
+	if err := unsignedDebt(debt, "balance", r.Amount); err != nil {
+		return kernel.Receipt{}, err
+	}
+	u.EntryID = entry
+	if r.OfToday(today) {
+		shown := seen.Peek()
+		u.Shown = &shown
+	} else if shown := earlier.Peek().forDay(r.Day); shown != nil {
+		u.Shown = shown
+	} else if change := answer(rx.Untracked()); change != nil {
+		u.Shown = &change.Now
+	}
+	receipt, err := p.area.SetBalance(ctx, accountID, u)
+	return receipt, p.meanwhile(ctx, accountID, debt, u, r.OfToday(today), seen, earlier, err)
+}
+
+// meanwhile says that the balance has changed since it was shown, and what it is now. Other errors stay as they are.
+func (p *page) meanwhile(ctx context.Context, accountID string, debt bool, u accounts.BalanceUpdate, ofToday bool,
+	seen *rx.Signal[money.Money], earlier *rx.Signal[seenOn], err error) error {
+	if !errors.Is(err, kernel.ErrConflict) {
+		return err
+	}
+	var fresh money.Money
+	if ofToday {
+		if b, failed := p.area.Balance(ctx, accountID); failed == nil {
+			fresh = b.Now
+		} else if now, ok := p.check(rx.Untracked(), accountID); ok {
+			fresh = now.Shown
+		} else {
+			return err
+		}
+		seen.Set(fresh) // it is on the screen by now, so the next press may replace it
+	} else {
+		b, failed := p.area.PreviewBalance(ctx, accountID, u)
+		if failed != nil {
+			return err
+		}
+		fresh = b.Now
+		earlier.Set(seenOn{day: b.Day, amount: fresh, ok: true})
+	}
+	return debtMeanwhileProblem(debt, fresh)
+}
+
 func (p *page) readingFields(ctx context.Context, m *validate.TypedForm[reading], check accounts.Check, answer rx.Getter[*accounts.Balance]) []widgets.FormField[reading] {
-	label := kit.Msg("web.accounts.check.field", i18n.Str("account", check.Name))
+	name := accountName(ctx, check.Name)
+	label := kit.Msg("web.accounts.check.field", design.Named("account", name))
 	if check.Valued {
-		label = kit.Msg("web.accounts.check.worth", i18n.Str("account", check.Name))
+		label = kit.Msg("web.accounts.check.worth", design.Named("account", name))
 	}
 	now := kit.Fn(func(t *rx.Track) string {
 		live, ok := p.check(t, check.AccountID)
 		if !ok {
 			live = check
 		}
-		return had(ctx, live, p.checks.Peek().Today)
+		return had(ctx, live, design.Today(ctx))
 	})
 	out := []widgets.FormField[reading]{design.AmountInput(m, widgets.Field{Name: "balance", Label: label, Help: now},
 		func(r reading) *money.Money { return r.Amount }, func(r *reading, v *money.Money) { r.Amount = v }, func(reading) string { return check.Shown.Currency })}
@@ -143,18 +238,51 @@ func (p *page) readingFields(ctx context.Context, m *validate.TypedForm[reading]
 			func(r reading) string { return r.Way }, func(r *reading, v string) { r.Way = v }, ways()))
 	}
 	return append(out,
-		design.DayInput(m, widgets.Field{Name: "day", Label: kit.Msg("web.accounts.check.day")},
+		design.DayInput(m, widgets.Field{Name: "day", Label: kit.Msg("web.accounts.check.day"), Validate: someDay},
 			func(r reading) time.Time { return r.Day }, func(r *reading, v time.Time) { r.Day = v }),
 		preview[reading]("correction", func(t *rx.Track) string {
-			change := answer(t)
-			switch {
-			case change == nil:
-				return ""
-			case change.Difference.IsZero():
-				return i18n.T(ctx, "web.accounts.check.same")
+			if change := answer(t); change != nil {
+				return p.corrects(ctx, *change)
 			}
-			return differs(ctx, change.Difference, check.Debt)
+			return ""
 		}))
+}
+
+// someDay refuses a day that was emptied: the balance of no day would be taken for the one of today.
+func someDay(text string, _ func(string) string) kit.Text {
+	if text == "" {
+		return kit.Msg("web.accounts.check.noDay")
+	}
+	return kit.Text{}
+}
+
+// corrects says what a reading changes. The balance on the screen is the one of today, so for an earlier day it also
+// says what CashFlux had then, and what becomes of the balances after it.
+func (p *page) corrects(ctx context.Context, change accounts.Balance) string {
+	var out []string
+	say := func(key string, args ...i18n.Arg) { out = append(out, i18n.T(ctx, "web.accounts.check."+key, args...)) }
+	if change.Earlier {
+		key, had := "then", change.Now
+		switch change.Side() {
+		case accounts.StillOwed, accounts.NothingOwed:
+			key, had = "then.debt", absMoney(had)
+		case accounts.PaidTooMuch:
+			key = "then.favor"
+		}
+		say(key, i18n.Str("when", design.OnDay(ctx, change.Day, p.today())), i18n.Str("amount", design.AmountText(had)))
+	}
+	by := change.Shift()
+	say(string(by.Kind), i18n.Str("amount", design.AmountText(by.Amount)))
+	switch {
+	case by.Kind == accounts.NoShift:
+	case !change.Until.IsZero():
+		say("until", i18n.Str("day", design.Day(ctx, change.Until, p.today())))
+	case change.InterestMonths > 0 && !change.InterestChange.IsZero():
+		out = append(out, debtInterest(ctx, change.InterestMonths, accounts.DebtSideOf(change.TodayAfter) == accounts.PaidTooMuch, change.TodayAfter))
+	case change.Earlier:
+		say("after")
+	}
+	return strings.Join(out, " ")
 }
 
 // preview is a line in a form that says what saving would do. It avoids mounting a competing
@@ -163,17 +291,4 @@ func preview[T any](name string, text rx.Getter[string]) widgets.FormField[T] {
 	return widgets.FormField[T]{Field: widgets.Field{Name: name, Label: kit.Msg("web.accounts.check.preview"), Span: -1, Render: func(context.Context, widgets.FieldBinding) h.Node {
 		return h.Div(quiet(text))
 	}}}
-}
-
-// differs says how far a balance is from the one CashFlux worked out. Of a debt it says who owes more,
-// because a sign could mean either.
-func differs(ctx context.Context, by money.Money, debt bool) string {
-	key := "more"
-	if by.IsNegative() != debt {
-		key = "less"
-	}
-	if debt {
-		key += ".debt"
-	}
-	return i18n.T(ctx, "web.accounts.check."+key, i18n.Str("amount", design.AmountText(by.Abs())))
 }

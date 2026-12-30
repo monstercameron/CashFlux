@@ -32,6 +32,10 @@ const symbols = "$£€¥"
 // blanks separate thousands too: a space, the narrow and unbreakable ones, and apostrophes.
 const blanks = " \u00a0\u2009\u202f'\u2019"
 
+// minus turns a real minus sign into the typed one, without the joiner that keeps it on the line of
+// its number.
+var minus = strings.NewReplacer("\u2212", "-", "\u2060", "")
+
 // Read returns the minor units of an amount as people, banks and models write it: with a currency
 // sign, separators, a sign before or after it, parentheses or DR for money out, and CR for money in.
 // It never rounds. What cannot be read for certain is an error, not a different amount.
@@ -52,7 +56,7 @@ func Unsigned(text string, decimals int, sep Separators) (plain string, out bool
 	if len(text) > money.MaxAmountLength {
 		return "", false, fmt.Errorf("%w: the text is too long", money.ErrInvalidAmount)
 	}
-	s := strings.TrimSpace(strings.ReplaceAll(text, "\u2212", "-"))
+	s := strings.TrimSpace(minus.Replace(text))
 	in := false
 	switch end := strings.ToUpper(s); {
 	case strings.HasSuffix(end, "DR"):
@@ -85,6 +89,9 @@ func Unsigned(text string, decimals int, sep Separators) (plain string, out bool
 // Plain returns a number without a sign in the form 1234.56. decimals is the precision of its
 // currency, which settles what zeros after the decimal mark mean: 1234.00 is a whole number of yen.
 func Plain(s string, decimals int, sep Separators) (string, error) {
+	if decimals < 0 || decimals > money.MaxDecimals {
+		return "", fmt.Errorf("%w: %w", money.ErrInvalidAmount, money.ErrInvalidPrecision)
+	}
 	mark := sep.Decimal
 	if mark == 0 {
 		mark = decimalMark(s, decimals)
@@ -129,7 +136,7 @@ func decimalMark(s string, decimals int) rune {
 	if strings.Count(s, string(mark)) > 1 {
 		return 0
 	}
-	thousands := mark == ',' && len(s)-at-1 == 3 && !(decimals == 3 && strings.Trim(s[:at], "0") == "")
+	thousands := mark == ',' && len(s)-at-1 == 3 && !strings.ContainsAny(s[:at], blanks) && !(decimals == 3 && strings.Trim(s[:at], "0") == "")
 	if thousands {
 		return 0
 	}

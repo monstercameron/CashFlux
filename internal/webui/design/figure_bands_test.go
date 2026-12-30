@@ -149,7 +149,7 @@ func TestBandsBesideAnotherWay(t *testing.T) {
 		return out
 	}
 	s := showpiece(t, design.ShowpieceOpts{Picture: design.BandsPicture(design.BandsOpts{
-		Line: rx.Const(way(9000, 4000, 0)), Other: rx.Const(way(9000, 7000, 5000, 3000, 0)), OtherName: kit.Lit("As now"), Today: way(0, 0)[1].Day,
+		Line: rx.Const(way(9000, 4000, 0)), Other: rx.Const(way(9000, 7000, 5000, 3000, 0)), OtherName: kit.Lit("As now"), Today: rx.Const(way(0, 0)[1].Day),
 		Bands: rx.Const([]design.TimeBand{{ID: "car", Name: "Car loan", Amounts: []money.Money{money.New(9000, "USD"), money.New(4000, "USD"), money.New(0, "USD")}}}),
 	})})
 	says, _ := s.Find("slider", "Rent takes most of it").Attr("aria-valuetext")
@@ -185,5 +185,39 @@ func TestSlimBandsHaveAList(t *testing.T) {
 	s.Flush()
 	if len(s.QueryAll("[data-bands]")) != 0 || stands("card") != "true" {
 		t.Error("a band that is alone has no list and is drawn in full")
+	}
+}
+
+func TestBandsLegendOmitsOtherWhenEmpty(t *testing.T) {
+	days := []design.DayAmount{onDay(22, 10000), onDay(23, 5000), onDay(24, 0)}
+	s := showpiece(t, design.ShowpieceOpts{Picture: design.BandsPicture(design.BandsOpts{
+		Line:      rx.Const(days),
+		Other:     rx.Const([]design.DayAmount(nil)),
+		OtherName: kit.Lit("Without extra"),
+		Bands: rx.Const([]design.TimeBand{
+			{ID: "big", Name: "Mortgage", Amounts: []money.Money{money.New(9900, "USD"), money.New(4950, "USD"), money.New(0, "USD")}},
+			{ID: "thin", Name: "Small Card", Amounts: []money.Money{money.New(100, "USD"), money.New(50, "USD"), money.New(0, "USD")}},
+		}),
+	})})
+	for _, li := range s.QueryAll("ul li") {
+		if strings.Contains(li.Text(), "Without extra") {
+			t.Errorf("legend must omit 'Without extra' when Other is empty, got %q", li.Text())
+		}
+	}
+}
+
+func TestBandsNoteIsolatesRTLName(t *testing.T) {
+	name := "بطاقة ائتمان العائلة الذهبية"
+	days := []design.DayAmount{onDay(22, 420000), onDay(23, 0)}
+	s := showpiece(t, design.ShowpieceOpts{Picture: design.BandsPicture(design.BandsOpts{
+		Line:  rx.Const(days),
+		Today: rx.Const(onDay(22, 0).Day),
+		Bands: rx.Const([]design.TimeBand{
+			{ID: "rtl", Name: name, Amounts: []money.Money{money.New(420000, "USD"), money.New(0, "USD")}},
+		}),
+	})})
+	want := "\u2068" + name + "\u2069 $4,200.00"
+	if !strings.Contains(s.Text(), want) {
+		t.Errorf("bands readout must isolate RTL band name: want %q in %q", want, s.Text())
 	}
 }

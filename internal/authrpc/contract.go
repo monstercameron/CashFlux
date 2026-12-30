@@ -35,6 +35,9 @@ const (
 	ProcDownloadBlob = "cashflux.v1.BlobService.DownloadBlob"
 )
 
+// CodePasswordTooLong is the error code for a new password with more bytes than the server looks at.
+const CodePasswordTooLong = "password_too_long"
+
 // CodeUnsealedData is returned when UploadBlob receives bytes that are not a
 // canonical sealed cryptobox envelope.
 const CodeUnsealedData = wireclient.CodeUnsealedData

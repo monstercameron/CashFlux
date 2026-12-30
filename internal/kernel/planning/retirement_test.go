@@ -35,12 +35,13 @@ func TestRetirement(t *testing.T) {
 	}{
 		"no year":     {try: nest(nil, some(usd(2000000))), state: RetirementNoYear},
 		"no spending": {try: nest(some(2036), nil), state: RetirementNoSpending, end: 20000000, years: 11},
-		// $200,000 pay for $20,000 a year for ten years.
-		"short":       {try: nest(some(2036), some(usd(2000000))), state: RetirementShort, end: 20000000, lasts: 10, years: 21, needs: 50000000, reach: ReachLater, in: 2066},
-		"lasts":       {try: nest(some(2036), some(usd(500000))), state: RetirementLasts, end: 20000000, lasts: 40, years: 51, needs: 12500000, reach: ReachLater, in: 2029},
-		"today":       {try: nest(some(2026), some(usd(250000))), state: RetirementLasts, end: 10000000, lasts: 40, years: 41, needs: 6300000, reach: ReachNow},
+		// At 0% return and 0% inflation, lasting 40 years takes 40x annual spending (more than 4% SWR's 25x).
+		// $200,000 pay for $20,000 a year for ten years; lasting 40 years takes $800,000 (70 more years at $10k/yr -> 2096).
+		"short":       {try: nest(some(2036), some(usd(2000000))), state: RetirementShort, end: 20000000, lasts: 10, years: 21, needs: 80000000, reach: ReachLater, in: 2096},
+		"lasts":       {try: nest(some(2036), some(usd(500000))), state: RetirementLasts, end: 20000000, lasts: 40, years: 51, needs: 20000000, reach: ReachLater, in: 2036},
+		"today":       {try: nest(some(2026), some(usd(250000))), state: RetirementLasts, end: 10000000, lasts: 40, years: 41, needs: 10000000, reach: ReachNow},
 		"for nothing": {try: nest(some(2026), some(usd(0))), state: RetirementLasts, end: 10000000, lasts: 40, years: 41, reach: ReachNow},
-		"never":       {try: Assumptions{Year: some(2027), Spent: some(usd(2000000)), Return: some(0), Inflation: some(0)}, state: RetirementShort, end: 10000000, lasts: 5, years: 7, needs: 50000000, reach: ReachNever},
+		"never":       {try: Assumptions{Year: some(2027), Spent: some(usd(2000000)), Return: some(0), Inflation: some(0)}, state: RetirementShort, end: 10000000, lasts: 5, years: 7, needs: 80000000, reach: ReachNever},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := must(api.Retirement(t.Context(), &c.try))(t)
@@ -157,8 +158,13 @@ func TestOldAssumptions(t *testing.T) {
 	}
 	f.Unreadable("the assumptions are not an object")
 	value(t, f, kernel.SettingValues, retirement.PlanKey, `7`)
-	if _, err := api.Retirement(t.Context(), nil); err == nil {
-		t.Error("read what is not there")
+	// The page has the usual assumptions then, and whoever saves the form has their own again.
+	got = must(api.Retirement(t.Context(), nil))(t)
+	if got.Saved.Year != nil {
+		t.Errorf("assumptions from what nobody can read: %+v", got.Saved)
+	}
+	if _, err := api.SetRetirement(t.Context(), got.Saved); err != nil {
+		t.Errorf("the form cannot be saved over them: %v", err)
 	}
 }
 
@@ -174,7 +180,7 @@ func TestRetirementProblems(t *testing.T) {
 		"euros":     {Assumptions{Spent: some(money.New(1, "EUR"))}, "spent", ProblemCurrency},
 		"return":    {Assumptions{Return: some(-10000)}, "return", ProblemPercent},
 		"inflation": {Assumptions{Inflation: some(10001)}, "inflation", ProblemPercent},
-		"too large": {Assumptions{Year: some(2126), Added: some(usd(1 << 60))}, "spent", ProblemTooLarge},
+		"too large": {Assumptions{Year: some(2126), Added: some(usd(1 << 60))}, "added", ProblemTooLarge},
 	} {
 		_, err := api.Retirement(t.Context(), &c.try)
 		t.Run(name, func(t *testing.T) { refused(t, err, c.field, c.code) })
@@ -216,5 +222,23 @@ func TestRetirementLikelyRange(t *testing.T) {
 	without := must(api.Retirement(t.Context(), &noSpend))(t)
 	if without.Likely != nil {
 		t.Errorf("expected nil Likely without spending, got len %d", len(without.Likely))
+	}
+}
+
+func TestRetirementOmitsSaturatedLikelyBand(t *testing.T) {
+	// With an extreme balance (e.g. a very weak currency) and high return over 40 drawdown years,
+	// upper-tail Monte Carlo runs saturate at math.MaxInt64. Retirement must omit the Likely band
+	// rather than plotting a fake inflation-shrinking ceiling (or wrapping negative on amd64).
+	_, api := setup(t, pension(money.MaxMinor))
+	try := Assumptions{
+		Year:      some(2066),
+		Added:     some(usd(0)),
+		Spent:     some(usd(100_00)),
+		Return:    some(1500), // 15%
+		Inflation: some(300),  // 3%
+	}
+	got := must(api.Retirement(t.Context(), &try))(t)
+	if got.Likely != nil {
+		t.Fatalf("expected nil Likely when upper Monte Carlo band saturates int64, got %d points (last=%+v)", len(got.Likely), got.Likely[len(got.Likely)-1])
 	}
 }

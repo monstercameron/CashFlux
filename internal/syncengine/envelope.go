@@ -35,6 +35,9 @@ type BatchKind string
 const (
 	BatchKindRecords  BatchKind = "records"
 	BatchKindSnapshot BatchKind = "snapshot"
+	// BatchKindMark has no records. It stands where a household was sealed with another passcode, so that
+	// every device notices, see Engine.Reseal.
+	BatchKindMark BatchKind = "mark"
 )
 
 // RecordKey uniquely identifies one row in the CashFlux SQLite schema.
@@ -62,6 +65,8 @@ type ChangeBatch struct {
 	// TwoDecimals are the units that the sender counts the amounts of Changes in. Version 1 does not say
 	// so and kept every currency with two decimals that it did not know.
 	TwoDecimals currency.Units `json:"twoDecimals,omitempty"`
+	// Choice says what went when somebody chose this whole copy.
+	Choice *Choice `json:"choice,omitempty"`
 }
 
 // units returns what the amounts of the changed records are counted in.
@@ -95,6 +100,9 @@ func unitsOf(batches []ChangeBatch) (currency.Units, error) {
 
 // Validate enforces structural invariants before encoding or applying a batch.
 func (b ChangeBatch) Validate() error {
+	if b.Kind == BatchKindMark {
+		return nil
+	}
 	if b.Version > BatchFormatVersion {
 		return ErrNewerApp
 	}

@@ -186,3 +186,98 @@ func valueOf(t *testing.T, f *kerneltest.Fixture, table, key string) (text strin
 	}
 	return text
 }
+
+// Records of older versions do not name their currency and were read in dollars. They stay in dollars when the
+// household begins to count in euros and then in yen, no amount of them changes, and each Undo is exact. A holding
+// in an account in euros stays a question about euros and dollars.
+func TestOldRecordsKeepTheirCurrency(t *testing.T) {
+	f, api, _ := household(t)
+	bare := money.Money{Amount: 1234}
+	holding := func(id, account string) domain.Holding {
+		return domain.Holding{ID: id, AccountID: account, Name: id, Shares: 2, CostBasisMinor: 5000, CurrentPriceMinorPerShare: 3000}
+	}
+	sale := func(id, account string) domain.RealizedSale {
+		closed := holding(id+" closed", account)
+		return domain.RealizedSale{ID: id, AccountID: account, Name: id, Shares: 1, ProceedsMinor: 900, BasisMinor: 400, GainMinor: 500, SaleDetails: domain.SaleDetails{Closed: &closed}}
+	}
+	for id, code := range map[string]string{"us": "USD", "eu": "EUR", "bare": ""} {
+		kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: id, Name: id, OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Class: domain.ClassAsset,
+			Type: domain.TypeInvestment, Currency: code, OpeningBalance: money.New(100000, code)})
+		kerneltest.Seed(t, f, kernel.Holdings, holding("h "+id, id))
+		kerneltest.Seed(t, f, kernel.RealizedSales, sale("s "+id, id))
+	}
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "paid", AccountID: "bare", Date: today, Desc: "Paid", Amount: bare})
+	kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{ID: "food", Name: "Food", CategoryID: "food", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Limit: bare})
+	kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{ID: "gym", Label: "Gym", Amount: money.Money{Amount: -1234}, AccountID: "us", Cadence: domain.CadenceMonthly, NextDue: today.AddDate(0, 0, 9)})
+	kerneltest.Seed(t, f, kernel.Earmarks, domain.Earmark{ID: "move", DestinationID: "us", DestinationKind: domain.EarmarkKindAccount, Amount: bare})
+	f.Store.Write(t, "appkv", mainmoney.TemplatesKey, `{"items":[{"id":"a","accountId":"us","amountMinor":5},{"id":"b","amountMinor":6}]}`)
+
+	change := func(code, worth string) {
+		t.Helper()
+		before := f.Store.Dump()
+		draft := settings.BaseDraft{Code: code, Worth: worth}
+		seen, err := api.PreviewBase(t.Context(), draft)
+		if err != nil {
+			t.Fatal(err)
+		}
+		receipt, err := api.SetBase(t.Context(), draft, seen.Stamp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		after := f.Store.Dump()
+		for _, want := range []map[string]map[string]string{before, after} {
+			if receipt, err = f.Undo(t.Context(), receipt); err != nil {
+				t.Fatal(err)
+			}
+			got := f.Store.Dump()
+			delete(got, kernel.History.Table())
+			delete(want, kernel.History.Table())
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("%s: an Undo or a Redo is not exact", code)
+			}
+		}
+	}
+	for _, code := range []string{"EUR", "JPY", "USD", "EUR"} {
+		change(code, "0.5")
+		for _, a := range kerneltest.All(t, f, kernel.Accounts) {
+			if want := map[string]string{"us": "USD", "eu": "EUR", "bare": "USD"}[a.ID]; want != "" && a.Currency != want {
+				t.Errorf("%s: account %s is in %q", code, a.ID, a.Currency)
+			}
+		}
+		named := func(what, account, currency, entered string) {
+			t.Helper()
+			want := [2]string{"USD", ""}
+			if account == "eu" {
+				want = [2]string{"", "USD"}
+			}
+			if got := [2]string{currency, entered}; got != want {
+				t.Errorf("%s: %s is %q, want %q", code, what, got, want)
+			}
+		}
+		for _, h := range kerneltest.All(t, f, kernel.Holdings) {
+			named(h.ID, h.AccountID, h.Currency, h.Entered)
+			if h.CostBasisMinor != 5000 || h.CurrentPriceMinorPerShare != 3000 {
+				t.Errorf("%s: amounts of %s changed", code, h.ID)
+			}
+		}
+		for _, s := range kerneltest.All(t, f, kernel.RealizedSales) {
+			named(s.ID, s.AccountID, s.Currency, s.Entered)
+			named(s.Closed.ID, s.AccountID, s.Closed.Currency, s.Closed.Entered)
+			if s.GainMinor != 500 {
+				t.Errorf("%s: amounts of %s changed", code, s.ID)
+			}
+		}
+		if b := kerneltest.All(t, f, kernel.Budgets)[0]; b.Limit != money.New(1234, "USD") {
+			t.Errorf("%s: the budget is %v", code, b.Limit)
+		}
+		if r := kerneltest.All(t, f, kernel.Recurring)[0]; r.Amount != money.New(-1234, "USD") {
+			t.Errorf("%s: the bill is %v", code, r.Amount)
+		}
+		if e := kerneltest.All(t, f, kernel.Earmarks)[0]; e.Amount != money.New(1234, "USD") {
+			t.Errorf("%s: what is to be moved is %v", code, e.Amount)
+		}
+		if got := valueOf(t, f, "appkv", mainmoney.TemplatesKey); strings.Count(got, `"currency":"USD"`) != 2 {
+			t.Errorf("%s: the templates are %s", code, got)
+		}
+	}
+}

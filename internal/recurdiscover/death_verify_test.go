@@ -46,7 +46,7 @@ func TestDetectStopped(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			sig, stopped := DetectStopped("c1", tt.cadence, parseDay(tt.lastSeen), parseDay(tt.now), tt.grace)
+			sig, stopped := DetectStopped("c1", Evidence{Cadence: tt.cadence, LastSeen: parseDay(tt.lastSeen)}, parseDay(tt.now), tt.grace)
 			if stopped != tt.wantStopped {
 				t.Fatalf("stopped = %v, want %v (missed %d)", stopped, tt.wantStopped, sig.MissedCount)
 			}

@@ -86,28 +86,31 @@ func TestCoverOffer(t *testing.T) {
 		saving("pot", 9000), domain.Budget{ID: "paris", Limit: money.New(5000, "EUR")}, domain.Budget{ID: "zloty", Limit: money.New(1, "PLN")})
 	kerneltest.Seed(t, f, kernel.Transactions, spend("1", "food", date(3, 2), 13800), spend("2", "fun", date(3, 2), 5200), spend("3", "rent", date(3, 2), 12000), spend("4", "tight", date(3, 17), 2500))
 	kerneltest.Seed(t, f, kernel.Recurring, due("rent", date(3, 2), 12000), due("kids", date(3, 28), 1000))
+	billsPaid(t, f)
 	for _, tt := range []struct {
 		name           string
 		ask            budgets.CoverAsk
 		sources, moves []string
 		total, short   int64
+		// lacking is by what food and fun stay over, which is more than short when less was asked for.
+		lacking int64
 	}{
 		{name: "one, chosen by the kernel", ask: budgets.CoverAsk{MemberID: "ben", To: map[string]money.Money{"food": {}}},
-			sources: []string{"clothes true 8000 kept 0 gives 3800 after 4200", "rent false 8000 kept 0 gives 0 after 8000", "kids false 5000 kept 1000 gives 0 after 5000", "tight false 501 kept 0 gives 0 after 501"},
+			sources: []string{"clothes true 8000 kept 0 gives 3800 after 4201", "rent false 8000 kept 0 gives 0 after 8000", "kids false 5000 kept 1000 gives 0 after 6001", "tight false 501 kept 0 gives 0 after 501"},
 			moves:   []string{"food map[clothes:3800 USD] 0"}, total: 3800},
 		{name: "chosen by a person, by what each has", ask: budgets.CoverAsk{MemberID: "ben", To: map[string]money.Money{"food": usd(1300)}, FromIDs: []string{"kids", "clothes"}},
-			sources: []string{"clothes true 8000 kept 0 gives 800 after 7200", "rent false 8000 kept 0 gives 0 after 8000", "kids true 5000 kept 1000 gives 500 after 4500", "tight false 501 kept 0 gives 0 after 501"},
-			moves:   []string{"food map[clothes:800 USD kids:500 USD] 0"}, total: 1300},
+			sources: []string{"clothes true 8000 kept 0 gives 800 after 7201", "rent false 8000 kept 0 gives 0 after 8000", "kids true 5000 kept 1000 gives 500 after 5501", "tight false 501 kept 0 gives 0 after 501"},
+			moves:   []string{"food map[clothes:800 USD kids:500 USD] 0"}, total: 1300, lacking: 2500},
 		{name: "not enough", ask: budgets.CoverAsk{MemberID: "ben", To: map[string]money.Money{"food": usd(700)}, FromIDs: []string{"tight"}},
-			sources: []string{"clothes false 8000 kept 0 gives 0 after 8000", "rent false 8000 kept 0 gives 0 after 8000", "kids false 5000 kept 1000 gives 0 after 5000", "tight true 501 kept 0 gives 501 after 0"},
-			moves:   []string{"food map[tight:501 USD] 0"}, total: 501, short: 199},
+			sources: []string{"clothes false 8000 kept 0 gives 0 after 8001", "rent false 8000 kept 0 gives 0 after 8000", "kids false 5000 kept 1000 gives 0 after 6001", "tight true 501 kept 0 gives 501 after 0"},
+			moves:   []string{"food map[tight:501 USD] 0"}, total: 501, short: 199, lacking: 3299},
 		{name: "nobody chosen", ask: budgets.CoverAsk{MemberID: "ben", To: map[string]money.Money{"food": usd(700)}, FromIDs: []string{}},
-			sources: []string{"clothes false 8000 kept 0 gives 0 after 8000", "rent false 8000 kept 0 gives 0 after 8000", "kids false 5000 kept 1000 gives 0 after 5000", "tight false 501 kept 0 gives 0 after 501"}, short: 700},
+			sources: []string{"clothes false 8000 kept 0 gives 0 after 8001", "rent false 8000 kept 0 gives 0 after 8000", "kids false 5000 kept 1000 gives 0 after 6001", "tight false 501 kept 0 gives 0 after 501"}, short: 700, lacking: 3800},
 		{name: "everything that is over", ask: budgets.CoverAsk{MemberID: "ben", FromIDs: []string{"clothes", "kids"}},
-			sources: []string{"clothes true 8000 kept 0 gives 2461 after 5539", "rent false 8000 kept 0 gives 0 after 8000", "kids true 5000 kept 1000 gives 1539 after 3461", "tight false 501 kept 0 gives 0 after 501"},
+			sources: []string{"clothes true 8000 kept 0 gives 2461 after 5540", "rent false 8000 kept 0 gives 0 after 8000", "kids true 5000 kept 1000 gives 1539 after 4462", "tight false 501 kept 0 gives 0 after 501"},
 			moves:   []string{"food map[clothes:2461 USD kids:1339 USD] 0", "fun map[kids:200 USD] 0"}, total: 4000},
 		{name: "from next month", ask: budgets.CoverAsk{MemberID: "ben", To: map[string]money.Money{"food": {}, "fun": usd(6000)}, FromNext: true},
-			moves: []string{"food map[] 3800", "fun map[] 4999"}, total: 8799, short: 1001},
+			moves: []string{"food map[] 3800", "fun map[] 4999"}, total: 8799, short: 1001, lacking: 1001},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			got := offer(t, api, tt.ask)
@@ -117,6 +120,9 @@ func TestCoverOffer(t *testing.T) {
 			}
 			if !reflect.DeepEqual(got.Total, total(tt.total)) || !reflect.DeepEqual(got.Short, total(tt.short)) {
 				t.Errorf("total %v, short %v", got.Total, got.Short)
+			}
+			if !reflect.DeepEqual(got.Lacking, total(tt.lacking)) {
+				t.Errorf("lacking %v, want %d", got.Lacking, tt.lacking)
 			}
 			if len(got.Moves) > 0 {
 				receipt, err := api.Cover(t.Context(), budgets.Cover{Moves: got.Moves})
@@ -209,13 +215,41 @@ func TestCoverOffersCanBeDone(t *testing.T) {
 			short++
 		}
 		for _, s := range got.Sources {
-			if l := line(t, after, s.ID); s.Free.Amount-s.Gives.Amount != s.After.Amount || s.After.IsNegative() || s.Gives.Amount > 0 && min(l.Free.Amount, l.Limit.Amount-1) != s.After.Amount {
-				t.Errorf("round %d: %s has %v left, the offer said %+v", round, s.ID, l.Free, s)
+			if l := line(t, after, s.ID); s.After != l.LeftAfterTransfer() || s.Gives.Amount > s.Free.Amount || s.Gives.Amount > 0 && min(l.Free.Amount, l.Limit.Amount-1) != s.Free.Amount-s.Gives.Amount {
+				t.Errorf("round %d: %s has %v left, the offer said %+v", round, s.ID, l.LeftAfterTransfer(), s)
 			}
 		}
 	}
 	if moved < 20 || short < 5 {
 		t.Errorf("%d offers done, %d too short: the test shows too little", moved, short)
+	}
+}
+
+// The next period is offered only where asking for it works: not for an envelope or a budget that carries over, nor
+// while what a month leaves is added to the next one's income.
+func TestTheNextPeriodIsOfferedOnlyWhenItCanGive(t *testing.T) {
+	carries := limit("food", 10000)
+	carries.Rollover = true
+	for name, c := range map[string]struct {
+		food   domain.Budget
+		pooled bool
+		gives  bool
+	}{
+		"a plain budget":       {food: limit("food", 10000), gives: true},
+		"it carries over":      {food: carries},
+		"leftovers are income": {food: limit("food", 10000), pooled: true},
+	} {
+		f, api := small(t, c.food, limit("fun", 9000))
+		kerneltest.Seed(t, f, kernel.Transactions, spend("1", "food", date(3, 2), 30000))
+		if _, err := api.SetPoolLeftover(t.Context(), c.pooled); err != nil {
+			t.Fatal(err)
+		}
+		if got := offer(t, api, budgets.CoverAsk{}).NextGives; got != c.gives {
+			t.Errorf("%s: the next period can give: %t", name, got)
+		}
+		if _, err := api.CoverOffer(t.Context(), budgets.CoverAsk{FromNext: true}); (err == nil) != c.gives {
+			t.Errorf("%s: asking for it: %v", name, err)
+		}
 	}
 }
 
@@ -227,5 +261,32 @@ func TestCoverOfferReportsBrokenRecords(t *testing.T) {
 		if _, err := api.CoverOffer(t.Context(), budgets.CoverAsk{Day: time.Time{}}); err == nil {
 			t.Errorf("%s: nothing was reported", table)
 		}
+	}
+}
+
+func TestCoverAndOfferRejectTrackingOnlyDestination(t *testing.T) {
+	watch := limit("watch", 10000)
+	watch.TrackingOnly = true
+	f, api := small(t, limit("food", 40000), watch)
+	before := f.Store.Dump()
+
+	if _, err := api.CoverOffer(t.Context(), budgets.CoverAsk{
+		To: map[string]money.Money{"watch": usd(5000)},
+	}); !slices.Equal(codes(err), []string{budgets.ProblemSource}) {
+		t.Fatalf("CoverOffer(tracking-only) = %v, want %s", err, budgets.ProblemSource)
+	}
+
+	st := stamps(t, api)
+	if _, err := api.Cover(t.Context(), budgets.Cover{
+		Moves: []budgets.Move{{
+			ToID:  "watch",
+			Stamp: st["watch"],
+			From:  map[string]money.Money{"food": usd(5000)},
+		}},
+	}); !slices.Equal(codes(err), []string{budgets.ProblemSource}) {
+		t.Fatalf("Cover(tracking-only) = %v, want %s", err, budgets.ProblemSource)
+	}
+	if !reflect.DeepEqual(before, f.Store.Dump()) {
+		t.Fatal("refused cover into tracking-only budget mutated store")
 	}
 }

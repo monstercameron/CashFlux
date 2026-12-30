@@ -23,37 +23,37 @@
 // stand-in, because the error compounds with every month someone checks their
 // balance.
 //
-// So a checkpoint is superseded two ways: a newer checkpoint on the same account
-// replaces it (there is only ever one open guess per account), and reconciling
-// the account through a date at or after the checkpoint's retires it — the
-// statement has now said what the balance was, and a guess is no longer needed.
+// So what a person said is kept on the account (domain.SaidBalance), and a checkpoint is only what is missing to it: Hold
+// works all of them out again whenever an entry comes, changes or goes. Each day that somebody named has the balance that
+// they said, whatever is said for other days. A checkpoint is superseded in two ways: another balance is said for the
+// same day, or the account is reconciled through its day or a later one. The statement has then said what the balance was.
 package provisional
 
 import (
-	"fmt"
-	"math"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // Tag is attached to every checkpoint so it is findable from the ledger's own
 // filters, without the user having to have thought of it in advance.
-const Tag = "reconciliation-checkpoint"
+const Tag = domain.BalanceCheckpointTag
 
 // FallbackDesc is used when a caller supplies no wording. A transaction must
 // describe itself or the store refuses it, and a package with no strings of its
 // own would otherwise hand back a row that cannot be written.
 const FallbackDesc = "Balance checkpoint"
 
-// Of returns the checkpoints on one account, oldest first.
-func Of(accountID string, txns []domain.Transaction) []domain.Transaction {
+// Of returns the checkpoints on one account, oldest first. One in another currency says nothing about the balance of the
+// account: somebody said it when the account was in that currency for them, and it waits to be separated.
+func Of(account domain.Account, txns []domain.Transaction) []domain.Transaction {
 	var out []domain.Transaction
 	for _, t := range txns {
-		if t.AccountID == accountID && t.IsBalanceCheckpoint() {
+		if t.AccountID == account.ID && t.IsBalanceCheckpoint() && ledger.Countable(account, t.Amount) {
 			out = append(out, t)
 		}
 	}
@@ -64,29 +64,6 @@ func Of(accountID string, txns []domain.Transaction) []domain.Transaction {
 		return out[i].ID < out[j].ID
 	})
 	return out
-}
-
-// Open returns the account's current checkpoint — the newest one — and whether
-// it has any.
-//
-// There is only ever meant to be one. If several exist (an older build, an
-// import, a sync merge), the newest is the live one and the rest are stale;
-// Stale names them so a caller can clear them out.
-func Open(accountID string, txns []domain.Transaction) (domain.Transaction, bool) {
-	all := Of(accountID, txns)
-	if len(all) == 0 {
-		return domain.Transaction{}, false
-	}
-	return all[len(all)-1], true
-}
-
-// Stale returns every checkpoint on the account except the newest.
-func Stale(accountID string, txns []domain.Transaction) []domain.Transaction {
-	all := Of(accountID, txns)
-	if len(all) < 2 {
-		return nil
-	}
-	return all[:len(all)-1]
 }
 
 // New builds the checkpoint row that moves an account from currentMinor to
@@ -132,16 +109,15 @@ func New(id, accountID, desc string, currentMinor, targetMinor int64, currency s
 	}, true
 }
 
-// NewChecked is New with checked subtraction. It returns an error when the
-// adjustment cannot be represented in minor units; callers handling financial
-// input should use this instead of silently wrapping the delta.
-func NewChecked(id, accountID, desc string, currentMinor, targetMinor int64, currency string, asOf, postedAt time.Time) (domain.Transaction, bool, error) {
-	if (currentMinor < 0 && targetMinor > math.MaxInt64+currentMinor) ||
-		(currentMinor > 0 && targetMinor < math.MinInt64+currentMinor) {
-		return domain.Transaction{}, false, fmt.Errorf("balance checkpoint adjustment overflows")
+// Through returns the balance checkpoints on an account dated on or before through, oldest first.
+func Through(account domain.Account, txns []domain.Transaction, through time.Time) []domain.Transaction {
+	var out []domain.Transaction
+	for _, t := range Of(account, txns) {
+		if !t.BalanceCheckpointAt.After(dayEnd(through)) {
+			out = append(out, t)
+		}
 	}
-	t, ok := New(id, accountID, desc, currentMinor, targetMinor, currency, asOf, postedAt)
-	return t, ok, nil
+	return out
 }
 
 // SupersededBy returns the ids of checkpoints on an account that a
@@ -150,12 +126,11 @@ func NewChecked(id, accountID, desc string, currentMinor, targetMinor int64, cur
 // Reconciling says what the balance actually was, so any guess standing in for it
 // up to that date has done its job. A checkpoint dated AFTER the reconciliation
 // survives: it is a guess about a period the statement has not covered yet.
-func SupersededBy(accountID string, txns []domain.Transaction, through time.Time) []string {
-	var out []string
-	for _, t := range Of(accountID, txns) {
-		if !t.BalanceCheckpointAt.After(dayEnd(through)) {
-			out = append(out, t.ID)
-		}
+func SupersededBy(account domain.Account, txns []domain.Transaction, through time.Time) []string {
+	rows := Through(account, txns, through)
+	out := make([]string, len(rows))
+	for i, t := range rows {
+		out[i] = t.ID
 	}
 	return out
 }

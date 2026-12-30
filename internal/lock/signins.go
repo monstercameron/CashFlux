@@ -33,7 +33,7 @@ func (l *Lock) signIns() (map[string]saved.SignIn, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", saved.ErrSignIns, err)
 	}
-	if err := json.Unmarshal(plain, &all); err != nil {
+	if err := json.Unmarshal(plain, &all); err != nil || all == nil {
 		return nil, fmt.Errorf("%w: invalid contents", saved.ErrSignIns) // the cause could show some of it
 	}
 	return all, nil

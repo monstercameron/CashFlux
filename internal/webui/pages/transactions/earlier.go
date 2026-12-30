@@ -37,8 +37,8 @@ func (p *ledger) earlierAction(d transactions.Details) *widgets.Action {
 	words := without(append(slices.Clone(lookKeys), verbs...)...)
 	words[shopKey], words[monthsKey] = d.Payee, "12"
 	label := kit.Msg("web.transactions.shop.all")
-	if d.Usual != nil && d.Usual.Count > 0 {
-		label = kit.Msg("web.transactions.group.all", i18n.Int("count", d.Usual.Count))
+	if d.Usual != nil && d.Usual.Listed > 0 {
+		label = kit.Msg("web.transactions.group.all", design.Count("count", d.Usual.Listed))
 	}
 	return &widgets.Action{ID: "shop-all", Label: label, Variant: kit.Ghost, OnClick: func() { p.show(words) }}
 }
@@ -71,12 +71,12 @@ func earlierColumns(byShop bool) []design.RecordColumn {
 	if !byShop {
 		return []design.RecordColumn{
 			{ID: "payee", Title: kit.Msg("web.transactions.head.payee"), Part: design.NamePart},
-			{ID: "day", Title: kit.Msg("web.transactions.head.day"), Part: design.FactPart, Fact: 0},
+			{ID: "day", Title: kit.Msg("web.transactions.head.day"), Part: design.FactPart, Fact: 0, Short: true},
 			{ID: "amount", Title: kit.Msg("web.transactions.head.amount"), Part: design.FigurePart},
 		}
 	}
 	return []design.RecordColumn{
-		{ID: "day", Title: kit.Msg("web.transactions.head.day"), Part: design.NamePart},
+		{ID: "day", Title: kit.Msg("web.transactions.head.day"), Part: design.NamePart, Short: true},
 		{ID: "category", Title: kit.Msg("web.transactions.head.category"), Part: design.FactPart, Fact: 0},
 		{ID: "amount", Title: kit.Msg("web.transactions.head.amount"), Part: design.FigurePart},
 	}
@@ -93,10 +93,11 @@ func usually(d transactions.Details) []design.Sentence {
 
 // earlierRows name the day of a payment at the same shop, and the shop of any other.
 func (p *ledger) earlierRows(ctx context.Context, d transactions.Details) []design.Row {
+	openLink := p.rowLinkers(false).open
 	rows := make([]design.Row, len(d.Similar.Rows))
 	for i, past := range d.Similar.Rows {
-		day := capital(design.DayAlone(ctx, past.Day, d.Today))
-		row := design.Row{ID: past.ID, Title: day, Href: p.addressWith(panel{openVerb, past.ID}), Signed: true, Total: &kernel.Total{Amount: past.Amount}}
+		day := design.DayStarts(ctx, past.Day, d.Today)
+		row := design.Row{ID: past.ID, Title: day, Href: openLink.of(past.ID), Signed: true, Total: &kernel.Total{Amount: past.Amount}}
 		switch {
 		case !d.Similar.ByShop:
 			row.Title, row.Facts = titleOf(ctx, past), []design.Fact{{Text: day}}

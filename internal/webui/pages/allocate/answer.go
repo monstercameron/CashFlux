@@ -5,7 +5,6 @@ package allocate
 import (
 	"context"
 	"net/url"
-	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 
@@ -29,7 +28,7 @@ func (p *page) opening(ctx context.Context, s sheet) *design.Opening {
 		return nil
 	}
 	if missing := s.Opening.Missing; len(missing) > 0 {
-		answer = append(answer, design.Say("web.allocate.answer.partial", design.Word("currencies", strings.Join(missing, i18n.T(ctx, "web.allocate.sep")))))
+		answer = append(answer, design.Say("web.allocate.answer.partial", design.Word("currencies", design.Listed(ctx, missing))))
 	}
 	out := &design.Opening{Answer: answer}
 	if s.UnlinkedGoals != nil && s.UnlinkedGoals.IsPositive() {
@@ -122,9 +121,11 @@ func (s sheet) next(ctx context.Context, first allocation.Place) design.Sentence
 	name := design.Word("place", first.Name)
 	switch {
 	case first.Kind == allocation.Goal && first.Lacks != nil && !first.Day.IsZero():
-		return design.Say("web.allocate.answer.next.goal", name, bold("lacks", *first.Lacks), design.Word("day", design.Day(ctx, first.Day, s.Today)))
+		return design.Say(design.Passed("web.allocate.answer.next.goal", first.Day, s.Today), name, bold("lacks", *first.Lacks), design.Word("day", design.Day(ctx, first.Day, s.Today)))
 	case first.Kind == allocation.Goal && first.Lacks != nil:
 		return design.Say("web.allocate.answer.next.goalOpen", name, bold("lacks", *first.Lacks))
+	case first.Overdrawn != nil:
+		return design.Say("web.allocate.answer.next.overdrawn", name, design.Figure("amount", design.AmountText(*first.Overdrawn), design.Bad))
 	case first.Rate == nil:
 		return design.Say("web.allocate.answer.next.plain", name)
 	case first.Kind == allocation.Debt:
@@ -157,12 +158,14 @@ func (p *page) concern(ctx context.Context, s sheet) design.Attention {
 	switch c.Kind {
 	case allocation.ConcernGoals:
 		out.Text = design.Say("web.allocate.need.goals", part)
-		out.Action = widgets.Action{ID: "aside", Label: kit.Msg("web.allocate.act.aside"), Href: "/goals?open=aside"}
+		if s.CanEdit {
+			out.Action = widgets.Action{ID: "aside", Label: kit.Msg("web.allocate.act.aside"), Href: "/goals?open=aside"}
+		}
 		return out
 	case allocation.ConcernShort:
 		out.Text = design.Say("web.allocate.need.short", design.Word("account", s.Source.Name), design.Word("free", design.AmountText(s.Source.Free)), part)
 	case allocation.ConcernSpoken:
-		out.Text = design.Say("web.allocate.need.spoken", part, design.Word("day", design.Day(ctx, c.Until, s.Today)))
+		out.Text = spokenFor(c, design.Word("day", design.Day(ctx, c.Until, s.Today)))
 	case allocation.ConcernKeep:
 		out.Text = design.Say("web.allocate.need.keep", part)
 		if s.Keep != nil {
@@ -170,9 +173,30 @@ func (p *page) concern(ctx context.Context, s sheet) design.Attention {
 		}
 	}
 	if c.Use != nil {
-		out.Action = widgets.Action{ID: "use", Label: kit.Msg("web.allocate.act.use", amount("amount", *c.Use)), OnClick: func() { p.use(*c.Use) }}
+		out.Action = widgets.Action{ID: "use", Label: kit.Msg("web.allocate.act.use", amount("amount", *c.Use)), OnClick: func() { p.use(c) }}
 	}
 	return out
 }
 
-func (p *page) use(m money.Money) { p.put(map[string]string{amountKey: written(m)}) }
+// spokenFor says who needs the money. What only moves to savings is no money for bills.
+func spokenFor(c allocation.Concern, day design.Part) design.Sentence {
+	if c.Savings == nil {
+		return design.Say("web.allocate.need.spoken", design.Word("amount", design.AmountText(c.Amount)), day)
+	}
+	savings := design.Word("savings", design.AmountText(*c.Savings))
+	needed, err := c.Spent()
+	if err != nil || !needed.IsPositive() {
+		return design.Say("web.allocate.need.savings", savings, day)
+	}
+	return design.Say("web.allocate.need.spokenSavings", design.Word("amount", design.AmountText(needed)), savings, day)
+}
+
+// use asks for the amount that a concern suggests, and drops what was chosen for places when it was not
+// worked out with that.
+func (p *page) use(c allocation.Concern) {
+	words := map[string]string{amountKey: written(*c.Use)}
+	if c.Anew {
+		words[fixedKey], words[tryKey] = "", ""
+	}
+	p.put(words)
+}

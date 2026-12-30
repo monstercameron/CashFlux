@@ -103,12 +103,6 @@ func TestBalanceZeroOpening(t *testing.T) {
 }
 
 func TestBalanceCurrencyMismatch(t *testing.T) {
-	acc := domain.Account{ID: "a1", Currency: "USD", OpeningBalance: usd(100)}
-	all := []domain.Transaction{{AccountID: "a1", Amount: money.New(100, "EUR")}}
-	if _, err := Balance(acc, all); err == nil {
-		t.Error("expected currency mismatch error")
-	}
-
 	bad := domain.Account{ID: "a2", Currency: "USD", OpeningBalance: money.New(100, "EUR")}
 	if _, err := Balance(bad, nil); err == nil {
 		t.Error("expected opening-balance currency mismatch error")

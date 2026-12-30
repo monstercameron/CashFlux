@@ -54,17 +54,24 @@ func (p *page) amountField(ctx context.Context, now rx.Getter[sheet], code strin
 		return text
 	}
 	draft := rx.New(asked(rx.Untracked()))
+	sent := "" // the amount that this field wrote into the address last
 	typed := rx.Debounce(ctx, afterTyping, func() {
 		text := draft.Peek()
 		amount, ok := parse(text, code)
 		p.wrong.Set(!ok && strings.TrimSpace(text) != "")
 		if ok {
-			p.put(map[string]string{amountKey: written(amount)})
+			sent = written(amount)
+			p.put(map[string]string{amountKey: sent})
 		}
 	})
-	// The address also changes by "Use" and Back. What was typed stays as long as it says the same.
+	// The address also changes by "Use" and Back. What was typed stays as long as it says the same, and when the
+	// field's own amount arrives there while somebody types on: of "1,2,3" it made "1.20".
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		text := asked(t)
+		if text == sent {
+			return
+		}
+		sent = ""
 		here, typedOK := parse(draft.Peek(), code)
 		there, ok := parse(text, code)
 		if !ok || !typedOK || there != here {
@@ -84,12 +91,13 @@ func (p *page) amountField(ctx context.Context, now rx.Getter[sheet], code strin
 		if len(now(t).sources) > 1 {
 			return ""
 		}
-		return i18n.T(ctx, "web.allocate.amount.free", i18n.Str("account", from.Name), amount("free", from.Free))
+		return i18n.T(ctx, "web.allocate.amount.free", design.Named("account", from.Name), amount("free", from.Free))
 	}
 	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapXS, Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
 			return kit.CurrencyField(ctx, kit.CurrencyFieldOpts{
 				Common: kit.Common{ID: "amount", Description: kit.Fn(free), Attrs: []h.Item{left}}, Label: kit.Msg("web.allocate.amount"),
+				Evaluate: design.EvaluatePlain(code), InputMode: "decimal",
 				Draft: draft, Currency: code, Scale: uint8(min(max(currency.Decimals(code), 0), 255)),
 				Invalid: p.wrong.Get, Error: kit.Msg("web.allocate.amount.wrong"), OnInput: func(text string) {
 					_, ok := parse(text, code)
@@ -106,7 +114,7 @@ func (p *page) amountField(ctx context.Context, now rx.Getter[sheet], code strin
 			return h.If(some, func(ctx context.Context) h.Node {
 				label := func(t *rx.Track) string {
 					s := now(t)
-					return i18n.T(ctx, "web.allocate.free", amount("amount", s.Available), i18n.Str("account", s.from().Name))
+					return i18n.T(ctx, "web.allocate.free", amount("amount", s.Available), design.Named("account", s.from().Name))
 				}
 				return h.Div(design.Button(ctx, kit.ButtonOpts{
 					Common: kit.Common{ID: "use-free", Size: kit.SizeSm}, Label: kit.Fn(label), Variant: kit.Outline,
@@ -126,7 +134,7 @@ func (p *page) sourceField(ctx context.Context, now rx.Getter[sheet]) h.Node {
 			sources := now(t).sources
 			options := make([]kit.Option, len(sources))
 			for i, source := range sources {
-				options[i] = kit.Option{Value: source.AccountID, Label: kit.Msg("web.allocate.from.option", i18n.Str("account", source.Name), amount("free", source.Free))}
+				options[i] = kit.Option{Value: source.AccountID, Label: kit.Msg("web.allocate.from.option", design.Named("account", source.Name), amount("free", source.Free))}
 			}
 			return options
 		},

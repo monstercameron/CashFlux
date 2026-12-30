@@ -1,3 +1,1745 @@
+## 2026-12-29: Settings (passes 1–2), Budgets, Categories, Bills, Debt and Goals pre-merge round
+Completed full two-pass audit and repair cycles on Settings (`/settings` — security/lockout, backup/restore, `.cfbak`, SQLite `PRAGMA quick_check`, viewer rights, two-device sync base-currency & FX-rate merges, timezone dates, EN/ES copy, print, mobile/desktop alignment, rate-save refresh speed, and slow-server conflict drawer stability), alongside closing Categories (5 passes, 0 faults remaining), Budgets (7 passes), Bills (4 passes), Debt/Loans/Credit (2 passes), and Goals pass-1 AT ONCE money/data fixes. Also cleared pre-merge CI failures (`budgeting.UnratedBetween` zero-bound and historical bill-version currency checks, `accounts.pageBaseDeps` `PayeeAliases`, `budgets.plan.seenCategories` race, `budgeting.Followed` span caching and `dues` pre-sizing for `TestCheckAfterASaveCopiesTheLedgerOnce`, and `keep.TestCommands` `HandedLocal`).
+
+## 2026-12-27 — Proving "Plan everything"
+
+These proofs are about the sums the Budgets page really shows, checked first against the list of functions in the new app. Income and leftover are always exactly what is planned, saved and left to plan; a day's allowance never promises more than there is; a proposed plan stays under the maximum; and moving the leftover or closing a month can be undone exactly. Looking for what the proofs need turned up three figures that were wrong on the page, all in cases with a missing rate, a budget that only tracks, or deleted income categories.
+
+Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
+
+## 2026-12-29: The rule for bills, tested by itself
+A random test of the rule itself (over its life a bill counts exactly what was paid for it) found two faults that all worked examples had missed. The code asked for the category on the due day instead of the day of the payment, and did not look at a booking while putting aside was off. Five hundred random lives pass now, and forty stay in the repository.
+A failing copy test on Budgets was first blamed on this work. Measuring older commits showed that the second copy of all payments came from another one.
+The same afternoon showed a gap in how repairs were tested: money that budgets had carried over was checked only on the day of the change and was wrong a week later. Tests of such rules now have to ask again on later days.
+
+## 2026-12-29: The Categories page, first pass
+The first pass over Categories found 16 faults on the page and 7 in its numbers; all are repaired and a second pass runs over the repairs. The worst were in the numbers and have their own entry. On the page the common thread was that a form did not say what else it changes: a merge moves budgets, rules and subcategories, so the form now lists them before saving.
+Page titles in the top bar give way to a normal title when the text is large. That works with the app's own text size setting and with rem-based media queries for the browser's setting. It does not work when a script writes a font size on the root element, which no part of the app does. Six of the repairs were tested only by component tests and still need a look in a browser.
+
+## 2026-12-29: Categories, what a merge and a deletion do elsewhere
+The figures of the page were right; the faults were in what hangs on a category. A merge enters nothing, so it takes nothing from a goal: a purchase whose only change is the category that was merged is the same spending for every goal. When a category goes, an ended budget gets its subcategories written in, and a removed bill moves up with its history, so that the months that are over stay. Moving a category may still change earlier months of a budget that runs, and the form says so with the amounts before saving.
+
+## 2026-12-29: Budgets, the page after the second look
+Nine of ten faults came from repairs of the morning: each was right for the case it was made for and wrong beside it. The way back from a form is one rule in the shared parts now, for Accounts, Transactions and Budgets. High contrast has a green of its own for healthy bars. The third pass checks these repairs by somebody else again.
+
+## 2026-12-29: One history for each bill, and no money without a job
+Months that are over were worked out from the bill as it is today, so each repair of one case broke another. A bill now keeps one list of what it was before each change, written by the command that changes it and taken back by its Undo. What is put aside follows from that list alone, payments never change a part, and what is paid less is free again in the month of the payment. When a bill stops, what is left of the money put aside is free again in that month. The rule is proved in Lean and as a sequence in TLA+, and forty lives of bills worked out by hand are its tests; somebody else checks it now. In "Plan everything" the money to plan and what all budgets allow add up to the same before and after a budget is deleted or stops carrying over: a random test asks that after every such step.
+
+## 2026-12-29: Removed bills and budgets
+A bill or a budget with a past stays in the books, marked as removed. About 25 readers had to choose: only live ones for people, all of them for months that are over. For debts there is one rule now, bills.RanOn: a payment is for the bills of its day, and repay.Given looks at each time between two stops with the household as it was then. Sync takes a marked record for gone, and brings a deleted bill back, marked, when the other device had a payment for it. A payment on the day a bill stops is still for that bill, unless another one for the same debt was added that day. Open: a pause has no day yet, and merging two categories still differs between two devices; both belong to the new history of a bill.
+
+## 2026-12-29: Budgets, the smaller faults of calculation, then speed
+One rule now says how a budget stands (budgeting.StandingOf), and Home asks it as well. The first version of that repair moved budgets close to their limit into "needs a look" and made Home disagree with its own list; "near" follows the limit again and "needs a look" holds only budgets that are otherwise on track. The speed changes avoid copies and questions asked twice; 62 of 213,178 answers differed, all of them forecasts that depend on the time of day, which pass 2 checks again with a fixed clock. Four functions that nothing calls stay because the Lean model tests name them.
+
+## 2026-12-29: Interest belongs to the day first, then to the name
+An interest entry belongs to the payment of its day and only then to its name, and it stands for every month that it was charged for, whatever due date its payment has later. Bills promised 2.38 less than was left of a late loan, because its preview treated the loan's own late due date as marked. Home asked as of today while Bills lets the days pass first, so Home took 1,080 too much off what can be spent. The random test's pencil now lets the app book first. Of 1,200 seeds four still fail: a payment is undone at once, the pencil sorts the past anew and the app keeps what was booked. The test got no exception; the four are worked out by hand in the round of Loans.
+
+## 2026-12-29: Pass 1 of Budgets
+Five roles found 41 faults, most of them words and behaviour, four of them money. Those that lie in the page are repaired (`a4c6d1353` to `341b6cb64`), those of the calculation almost. The money of bills that are spread over the months was repaired twice, and a stranger then found that an ordinary change to a bill still moved months that are over: the code worked out the past from the bill as it is today. So the rule is written anew, proved first: over its life a budget counts for a bill exactly what was paid for it, and no later event changes a month that is over.
+
+## 2026-12-29: "In use today" and "was in use then" are two questions
+The code asked only the first, so a loan that was paid off took its payments out of every earlier month. A bill now remembers from when to when money was put aside for it, its earlier categories and accounts, and the day on which it was removed; a removed bill is hidden everywhere and only the months it counted in still know it (`a48268ff5`, `d192e8ff3`, `2677508d6`, `b8ace93b2`, `d6837f6c4`). Two random tests compare every month that is over after each later step, 320 histories each. A stranger checks it now, then come the proofs.
+
+## 2026-12-29: Bills that are spread over the months
+A payment is found by its link to the bill, no longer by an amount within one percent (`423959011`, `d91b11c9f`, `898dcca44`). It is paid from what was put aside, up to what the bill asked for on that day. A random test with a pencil of its own found no difference in 320 histories, and Home, Transactions and the year say the same. The proofs describe only a payment in the month it is due and for the amount expected; they come next. Four tests elsewhere still expected shop names in changed spelling and made CI red (`9d010b731`). Next: bills that end. Cancelling, pausing or removing one must not touch months that are over.
+
+## 2026-12-29: Transactions has had its last check
+Every repair of the last pass holds, and three more histories of loan interest agree with figures by hand. The two small faults that were left are about years, which only an address leads to: the current year is now written into the address of this page, because there no word means this month. What remains are the final checks on GitHub.
+
+## 2026-12-29: The words beside a control stand for it
+The protection against a second press (`af23a0110`, last night) took the press that the browser sends on from a label to its radio button for a double click, and dropped it. A press on a label now counts as one on its control. Found by the first pass on Budgets; seen repaired in Chromium, where a double click on an account still opens only the account.
+
+## 2026-12-29: The last check of Transactions
+Four faults, two of them ordinary, all about words beside right figures: the arrows and the filter drawer knew only the word for a time in the address, not a date (`1d4e53da0`, `57539c259`, `03ca4701c`, `2f08007e7`). Meanwhile the first pass on Budgets found wrong money in bills that are spread over the months. Decided: a payment matched with such a bill is paid from what was put aside, whatever its day, up to what the bill asked for; only what is more counts as spent.
+
+## 2026-12-29: Interest of a loan is found by its day, not by its name
+The repair `9aa1d3690` covered matched entries only. The cause was matching interest by name first: older names are the month of the payment, so with two late payments in a row each name fits the next due date. Entries are now matched by day, then by name (`ebcd42116`). The older version charged by calendar month, so one entry can stand for two due dates; its amount tells. A random test that begins with books of the older version fails on 43 of 100 seeds without the repair. Still open: interest that a person deleted can look the same as interest that was never booked.
+
+## 2026-12-29: Transactions, the look for taste
+
+The agent for taste looked at the page beside its neighbours and decided the 26 small notes of the three passes: 16 are changed, 10 stay. It also found four things that three passes had missed, because each of them looks right alone: two month switches one above the other, a menu of 14 without order, a strip of nothing that Review leaves behind, and names of shops that lose their spelling. The Widgets calendar cannot hide its head yet (GoWebFrameWidgets#377); a rule in CSS does it until then.
+
+## 2026-12-29: Transactions, pass 3: do the repairs hold?
+
+Pass 3 read and tried the 54 commits of pass 2, taking most repairs out to see their tests fail, and walked through an ordinary month in a browser. It found 9 faults, 2 of them ordinary, after 48 and 41. All are repaired except one: the interest of loans whose entries still have the names of an older version. That rule is thought through as a whole now, with a random test that begins with books of the older version, because no test ever did. What has changed since pass 3 gets one more look, then the page closes.
+
+## 2026-12-29: The proof of Events had an older rule than the code
+
+`Events.lean` proved a cost without days, without entries that are left out and without linked refunds; the code had all of these. It has them now, and four broken rules more than asked for fail as they should. Writing it down showed one thing that nobody had written: a refund still to come keeps its part of the purchase. That stays, and it stands in DECISIONS.md. The random test of loans is an example of the other kind: an exception that let three seeds pass was hiding a fault ("Mark as paid" on the day of a later payment). An exception in a money test now needs a case worked out by hand first.
+
+## 2026-12-29: Transactions, pass 2: 40 faults, most of them through repairs
+
+Pass 2 found 40 faults after 48 in pass 1, and more than half came in through the repairs of pass 1. Pass 3 therefore does not search the page again; it reads and tries every repair of pass 2. The most serious one is not of this page alone: the entry for a loan's interest was found by the month in its name, and one of an earlier version has the month of the payment there, so the next payment took it away. Random sequences with other seeds found it, not the seeds that run in CI.
+
+## 2026-12-29: Transactions, pass 2: the numbers are repaired
+
+The seven faults that Numbers found are repaired, one of them before. Six of the seven were there because a repair of pass 1 was incomplete, so pass 3 tries every repair again. The random test of loans is strict again ("Mark as paid" frees the later payment), with one written exception that still has to be confirmed by hand. With other seeds it found a loan interest entry that is different after Undo (seed 84); that is looked into now, before anything else.
+
+## 2026-12-29: Transactions, pass 1 is repaired, pass 2 looks at the repairs
+
+All 48 faults of pass 1 are repaired, by four agents in about ninety minutes, each with a test that failed first. The tags that the program sets for itself have one list now, `internal/domain/tags.go`; an exported file keeps them, because it has to come back complete. Pass 2 asks first whether the repairs hold.
+
+## 2026-12-29: Accounts, pass 8, numbers
+
+Fifteen faults, nearly all in the interest, taxes and insurance of loans when payments share a day, are moved, marked, deleted or undone. They were found by 600 random households with debts and 300 with loans, seeds nobody had run before. The rule is proved in `Loans.lean` and specified in `PaidAhead.tla` and `TaxesPerDue.tla`. An entry that an earlier version booked twice stays as it is, because an update never changes books by itself. A new random test mixes all kinds of accounts in one household (`TestRandomAccountsHouseholdMix`).
+
+## 2026-12-29: An amount without its sign needs its word
+
+The kernel now gives the balance of an overdrawn account without a minus and says "overdrawn" beside it. Transactions knew that, Home did not. Two tests that compare all pages over whole households noticed it (`TestAccountsSayWhatEveryOtherPageSays`, `TestANotebookAgreesWithThePages`); they ask for the word as well now.
+
+## 2026-12-29: Transactions, pass 1, answers and sums
+
+An independent little calculation now checks the figures of this page over random households in the ordinary tests, 500 of 500 agree (`TestRandomTransactionsAndPagesMatchPencil`). Tests that were missing are there, first of all that somebody who may only look sends no texts to the service. Four of the mistakes were one mistake: a number and the list behind it were worked out in two places. They come from one function now.
+
+## 2026-12-29: Transactions, pass 1, filters and saved views
+
+Twelve faults repaired. Which payments belong to a bill is decided by one rule now, that of Bills, and a test compares both for every bill of the sample household and of random ones. The price: choosing the bill of a debt as filter takes up to 56 ms with 50,000 entries, less than showing all days. All five agents have looked: 48 different faults on the page, 31 of them ordinary.
+
+## 2026-12-29: Transactions, pass 1, forms, split and saving
+
+Nine faults repaired by Gemini Helium from the reports. The stamp of a form now covers everything the form writes, not only its own record. A random test of long sequences over all commands of the page is part of the ordinary tests (`TestTransactionsRandomSequences`). One point was sent back with a question, rightly: that money in from a shop is proposed as money back is meant; what gets repaired is that no income category could be chosen then.
+
+## 2026-12-29: Transactions, pass 1: looked at, repairs begun
+
+Four of five agents have looked and changed nothing: 39 different faults, 24 of them ordinary, one of them wrong money, and that one on Events: a purchase of $100 counted in full although $30 of it had come back. Events, its plan, its course and the choice of payments now all take their amounts from `internal/counted`, as Transactions does. Still adding up by themselves: the figures of events for formulas and workflows (`internal/engineenv/eventvars.go`); and `Events.lean` does not know left-out or later entries yet.
+
+## 2026-12-29: The last look at Accounts by the taste agent
+
+It may close. The six points left were repaired by Gemini Helium from the written report alone, the first time one agent looked and another repaired. One of them, a message after a form was given up, did not happen in two tries and was left. That a debt is in somebody's favor is now said by the kernel areas, not worked out by the pages.
+
+## 2026-12-29: Accounts, pass 8, use
+
+Every one of the 16 kinds of account went through every action, on a laptop in English and on a phone in Spanish, and two devices were kept in step for seven days of entries. Three faults, all small and all repaired.
+
+## 2026-12-29: The app's own CSV file can be read again
+
+Refusing the mistyped date 0001-01-01 on import also refused files CashFlux had written itself, for entries without a day. The quality gates on GitHub found it. The export now leaves the date empty, which the import always accepted; the refusal stays.
+
+## 2026-12-29: Accounts, pass 9, code and speed
+
+Six faults repaired, most of them in the loan interest that was made faster two days ago. "Mark as paid" had been broken by a repair of the same morning (`3b56017f3`). Of the repairs of the last two days 25 were picked at random and taken out again: all 25 tests failed, as they should. Left for later, not a fault: the opening interest and the booked interest of a loan are worked out in two places that could be one.
+
+## 2026-12-29: Accounts, pass 8, garbage and rights
+
+Six faults repaired, each with a test that failed first. All 32 commands that change accounts were tried as a viewer, behind a PIN, and as a removed member. The random test of 200 households now covers every action on Accounts and passed with two different seeds, 24,000 actions in all. Left as it is: a bank statement may start in 1950, a CSV file in 1900.
+
+The proofs run on `52dccc73c` failed although every proof was sound: four comments in `Loans.lean` used the word "partial", which the gate refuses anywhere in the text. The comments say "part payment" now; the gate is unchanged.
+
+## 2026-12-29: Accounts, pass 8, look and language
+
+Ten faults repaired. Every sentence about a debt's balance on Accounts now comes from one file, `internal/webui/pages/accounts/debt.go`. A new test fills in every field for every kind of account, saves, and reads it back: 33 forms, and none drops a field. Home, Transactions, Debt, Net worth and Activity still word a debt in credit differently; the taste agent has the list.
+
+## 2026-12-29: Accounts, the seventh look at use
+Four people lived with the app for some months, each with a paper book beside it: somebody alone who is overdrawn now and then, somebody retired, a couple in Spain on the phone, and somebody with three debts and five years of old data. Everything agreed on Accounts, Home, Debt, Net worth and Bills. Every way out of the page leads back to the same place in it, also with the browser's own button, and an account can be added, updated, matched and deleted with the keyboard alone and with everything twice as large. The one fault was the kind "Other", which can be a thing or a debt: two places took it for a thing.
+
+## 2026-12-29: Accounts, the seventh look at the numbers
+The faster interest of the night was wrong in rare cases, and the 1,000 loans it had been compared with did not contain them. Two random tests on GitHub had seen it. All of these came from one commit: something worked out for one question was used for the next, although a payment had been added or the terms of the loan were others. New tests ask the same questions in random order and compare with a calculation that keeps nothing. Running the random tests with 120 debts and 60 loans instead of the usual number found four older faults. The change of days of the hour before had moved some confirmations west of London by a day; this is repaired too. One repair was taken back by its author, because "Mark all paid" is meant to repair a mark that got lost. 300 random households show the same figures on six pages.
+
+## 2026-12-29: Accounts, the eighth look at code and speed
+Five faults of one night had one cause: a plan of a loan was kept, and nine places had to remember to throw it away. It is not kept any more beyond one question, and every other thing that is kept compares all fields of the loan; a test goes through the fields, so a new one cannot be forgotten. No cent changed and the pages are as fast as before. Saving, a second tab, the passcode, closing right after Save and a full disk were tried in Firefox and WebKit too: nothing is lost, and the app says that it could not save. The two folders of the page were read from beginning to end, sixty files, and one line was sent back.
+
+## 2026-12-29: Accounts, the seventh look at language and look
+The same thing was wrong in three places that nobody had connected: a debt that crosses zero. The app says "You owe" and "In your favor" instead of a sign, and a preview, an earlier day and the list of past statements still had the sign. All fifteen kinds of accounts were read as a form in English and eight in Spanish; one question was asked where the answer was thrown away. The page was opened in WebKit for the first time and behaves there as in Chromium; the striped bars and the printed pages of the pass before were seen in Firefox too.
+
+## 2026-12-29: Accounts, the seventh look at garbage and rights
+A repair of the hour before got its own faults: an interest entry that was moved away got a second one with another name, and five places still looked for the old name only. The test for it goes through moving back, moving the payment, an older device and both kinds of loans. Two accounts with the same name in a CSV file had been one account for the import. A new test lets 200 random households do 60 things each on this page, with undo, reload and a second device in between; after each of the 12,000 steps every figure adds up and a refused action has changed nothing. A full disk and two tabs over a live server were not tried this time.
+
+The check that "Erase this device" knows every store of the app no longer saw three of them after their code was put together. The page itself had always erased them; the check sees them again.
+
+## 2026-12-29: Accounts, the seventh look at code and speed
+The shared package for the browser's storage was compared line by line with the three versions before it, because a mistake there loses somebody's data. One was found that all of them had: when the work of a transaction fails after its first write, the browser commits that write unless it is told not to. The lock that is taken when the time runs out cannot block itself. Reading the household's debts filled a list without a lock. The test of an expiring sign-in failed once on GitHub because the server has two right answers, by whichever clock is first; the app treats both alike and the test accepts both now. Saving, reloading, a second tab and the passcode were tried in Chromium; Firefox and WebKit were not.
+
+## 2026-12-29: Accounts, the sixth look at use
+One family was played for six months in the browser: two people, seven accounts, a mortgage, a card and an account in euros, 36 files of the banks, 42 matched statements and one mistake a month. A paper ledger kept beside it agreed to the cent with every balance on Accounts, Home, Debt and Bills. The four faults were in what is rare: a card paid in full every month begins and ends at zero, so nothing had to be ticked and nobody was told; and a payment on a loan lowered it by less than was paid without saying why.
+
+## 2026-12-29: Accounts, the sixth look at garbage and rights
+The worst fault was no garbage at all: banks show a debt as -$500.00, and somebody who pastes that while "You owe" is chosen got a card $500 in their favor. The form refuses it now and says why. The other faults came from damaged households: three random damages in each of 300 households, loans with entries moved by hand, rows without a day. Ten years of payments entered in random order end at the same cent as in the right order. Two windows and two devices were tried for real: both finish the same statement, one deletes what the other matches, one becomes a person who may only look in the middle of typing. Every message read there was true, except two under Settings, which are on the list of that page.
+
+## 2026-12-29: Accounts, the sixth look at code and speed
+The interest rule of the night worked out the assignment of all payments again for every month it looked ahead. GitHub showed it on the same processor: Home 1,226 to 1,627 ms, Goals 458 to 846. Now the plan of the due dates is kept and only extended. Ten years of a loan take 2.2 ms instead of 28, a test sees that the work does not grow with the square of the payments, and 1,000 random loans have the same cents as before. Afterwards Home 1,175, Goals 388, Net worth 334 on the same processor, and Accounts 787 on another one. A test of mortgages found a second fault of the night: one cent that completed a part paid before the confirmation carried no interest.
+
+The bounded opening and transaction of IndexedDB was written three times and is one package now, internal/idbwait; all tests of the three stores ran in the browser build. Two tests that failed now and then on GitHub were faults of the tests: both went on before the app had seen the step before.
+
+## 2026-12-29: Accounts, the sixth look at language and look
+Four points were decided before and only had to be done. The other faults came from leaving Chromium: Firefox drops a repeating gradient on a bar that is scaled wide, so an unconfirmed amount had no bar at all, and any page printed from a wide window had its fixed title across the content. The preview with many accounts could not change to Spanish because its build left out the language files; the released app has them. The match with a statement was read from start to end in twenty states and two languages. A completed step is read out as two words, so nothing had to be reported to GoWebFrameWidgets. Safari and a real screen reader were not tried.
+
+## 2026-12-29: Accounts, the sixth look at the numbers
+The interest rule of a few hours before was checked by somebody who did not trust it: eleven loans on paper before reading any code, then a second calculation written from the sentence in DECISIONS.md. It disagreed for 28 of 500 random loans, all with a balance confirmed on a due date: two places in the code meant "from that day" and one meant "after it". Households that began under the old rule had two more gaps. The start of a statement's period had been changed back and forth in the night, because the proof still said the older thing; the five cases at the edges were decided on paper, and code and proof say the same now. 300 random households with 13 kinds of accounts and three currencies agree with a second calculation on six pages.
+
+## 2026-12-29: Accounts, the fifth look at code and speed
+The new direct reading from the database was read line by line by somebody who had not written it, and compared with the old way over 31 households, with damaged records and writes in between: no difference. What finishing a statement does to the balance was decided in the page; it is decided in the kernel now. A tap ran seven listeners for the whole document, one of which asked the browser what lies under the finger each time. Three pairs of runs on the same computer, slowed down four times, with 10,000 transactions: the tap went from 520 to 320 ms, the longest pause while opening from 2,091 to 1,683 ms. GitHub measures it next on its own machines.
+
+## 2026-12-29: Accounts, the fifth look at garbage and rights
+Eleven faults, most of them rare: storage that fails in the middle of a save, damaged records, a start that is given up. Two would have met ordinary people: scanner files that were refused since the check of a few hours before, and a full disk. The new way of reading the database was compared with the old one in millions of random records and found one difference, in blanks that are not blanks in JSON. In a real browser: two devices over a local sync server, a full disk, broken answers of the server and two other time zones.
+
+## 2026-12-29: Accounts, the fifth look at look and language
+Two faults. The matching form left out a warning that "Update balance" gives for the same thing, and the top bar took two lines in Spanish at 768 pixels. Seen with fresh eyes in both languages, light and dark, on a laptop and a phone, with an empty, an ordinary and a large household; the whole way from adding to matching and undoing with the keyboard alone, in Spanish; zoom to 400 % and letters twice as large.
+
+## 2026-12-29: Accounts, the fifth look at use
+Four faults, all in what is new or rare: the last step of matching with a statement gave a wrong reason, a link opened a time that ends before it begins, and two rules for spare money on one account contradicted each other in two places. Five ways were walked through in a browser with paper beside it: matching in all its variants, a household that already lives with 40 accounts and four currencies, two people with different rights, a shortage before, on and after its day, and leaving half-way everywhere.
+
+A tool for the tests held everything back while it pressed a button. The lock screen then kept the first message after a second refusal, and its test failed on GitHub. In the app the two answers never come together, so nobody saw that. The tool now presses as a person does, and the form's part is reported to GoWebFrameWidgets.
+
+## 2026-12-29: Interest of a loan follows its due dates
+The app counted interest by the calendar month in which somebody paid. Who paid the bill of January 10 on December 29 paid December's interest, and in February two months at once: on a mortgage of $200,000 that was $1,995 instead of $997.50, and two more months until the end. Now every due date costs one month of interest, and the first payment for it carries it. What is booked already stays as it is, and loans without a due day keep the old way. Fifteen loans on paper, two hundred random ones, the TLA+ model with three broken versions and the Lean proofs were run. A new look at the numbers starts from paper again, also for households that began under the old rule.
+
+## 2026-12-29: Accounts, the fourth look at code and speed
+The time limits for the browser's storage, added a few hours before, had races of their own: a lock or an answer that came after the limit was still used. They are closed in all three stores, with ten tests in WebAssembly. Reading was the other subject: a table went from SQLite into one copy, then into another, then into records. Now it is decoded row by row. On the same computer, ten thousand transactions are read in 15 instead of 29 ms, and the kernel's part of Accounts in WebAssembly takes 149 instead of 258 ms. About half of what is left when the page opens is building and drawing the list. Tests that press and type now hold off data that arrives in between, which had made some of them fail by chance.
+
+## 2026-12-29: Accounts, the fourth look at look and language
+The five open points of the third look are repaired, and nothing new was found. Checked: all 13 looks for contrast (none below what is asked), 38 rare sentences in both languages, all drawers while look and language change, saving on a slow computer. Two tab crashes from earlier did not come back in 80 openings at a quarter and a sixth of the speed and five minutes of use: memory stays level, so a shortage of memory on the test computer is the likely cause, not a proven one.
+
+## 2026-12-29: Accounts, the fifth look at the numbers
+Three faults with money, all where the balance of today moved by more than the form had said. The worst was known since the fourth look: an account that began with today's balance, older payments imported, a statement that agrees, and "Finish" threw the correction away. The two others came out of a new test that goes through all commands of the area with 30 random households and 60 steps each and holds that today's balance changes only by what the preview or the message says: interest of a loan that is worked out again for later months was missing in two previews. The third, the period of a statement for an earlier day, came from ten statements in a row worked out on paper.
+
+## 2026-12-29: Accounts, the fourth look at garbage and rights
+Nine faults, each repaired with a test that fails without it. Four of them were about starting: the stores for files and for signing in waited for the browser without a limit, and a storage that refuses at once stopped the whole app. 64 starts in a real browser with stalled, slow, refused and locked storage all came through. New fuzz tests cover file headers and names with direction signs. Also walked through: 250 statements, the turn of the year in five time zones, summer time, hand-made CSV files, a backup restored over a household in use.
+
+The full tests had failed on GitHub by one test, by chance. The household with spoiled records had two rules for spare money on one account, which made two messages with the same key. In a test that stops the page; in the released app the last one wins, so a person with two such rules read the smaller amount. There is one message with the sum now, and the test says why a page did not open.
+
+## 2026-12-29: Accounts, pass 3: code and speed
+Every condition of the area (1,082) and of the page (722) was turned round once; 28 and 95 are still noticed by no test, listed with the
+reason. An opened account uses what the first one worked out: 12.6 to 0.15 ms natively. What amounts mean is asked of the kernel, no longer
+judged in the page. A correction to the entry on pass 2: 1,022 and 798 ms came from two different processors and cannot be compared; the page
+opens in 846 ms on one and took 1,094 on the slowest before the last repair. The lesson: a benchmark needs the household of the speed check;
+a simpler one hid that preparing ninety days for every account slowed the opening.
+
+## 2026-12-29: Accounts, pass 4: use
+One fault: a form that is opened again while the last one still slides out was the old one, filled in and with buttons that did nothing. The
+drawer now counts its openings. Seven ordinary journeys were walked to their end with figures worked out on paper before: a new account with
+two files that overlap, three months of a card, a loan and a mortgage, transfers between currencies, two people in two windows, in English at
+1280 pixels and in Spanish at 390. One question about money came out of it and is taken up at once: a mortgage payment made some days before
+the turn of the month costs a month of interest more than the bank charges.
+
+## 2026-12-29: Accounts, pass 4: numbers
+One fault: the currency of a new account was changed before the first import, and the balance typed for today was forgotten. 42 conditions of
+the money rules were changed one at a time; 31 were noticed, five more have a test now, and six cannot matter. The nine repairs of the night
+were worked out by hand in 27 small households and held. Six laws hold in random households: the order of entries, accounts and devices, a
+main currency at rate 1, splitting, adding and undoing, groups against totals, and the same word on every page. Eight households in the
+browser print what stands on paper. Left for pass 5: finishing a match can change the balance of a new account that got older payments later.
+
+## 2026-12-29: Accounts, pass 3: look and language
+Nine faults and nine small decisions. A press can remove its own button, and focus or finger then rests on a neighbour. `design` now remembers
+the last press for half a second and ignores a second one that would hit something else; any other key in between counts as a new choice.
+Paper needs its own look: browsers drop backgrounds, and a fixed drawer with a veil prints as a blank sheet. A test that uses testkit needs
+`//go:build !js || !wasm`; twice only the browser vet noticed. On a computer slowed down six times the script broke off twice, once with
+"Target crashed"; whether the app or the test machine is the cause is a question for pass 4.
+
+## 2026-12-29: Accounts, pass 3: garbage and rights
+A test with stories of several people keeps a sketch beside the records: 400 stories with 14,877 changes, 1,862 taken back and 1,101 undone in
+the middle. It found that an undo in the middle could leave an account in two groups, which no test of a single command could show. The
+browser found what the kernel cannot see: a name with an invisible mark that turned an amount around. A receipt now knows who ran its command,
+so that taking back what somebody chose for themselves takes the right to edit records for everybody else.
+
+## 2026-12-29: Accounts, pass 3: numbers
+The forecast no longer has a rule of its own: it lets the days pass and asks the rule for real payments. A new check reads the 90 days ahead,
+lets them come and compares every account on every day. Before, 73 of 400 random households differed; now 1 of 600, whose total is right. It
+found twelve faults, one of them made by a repair of the same evening. The lesson: measure the speed of a repair as well; asking the real
+rule for every day had doubled the time of two pages (`5d722f87a` takes most of it back). Rules broken on purpose, laws and the browser were
+left for pass 4.
+
+## 2026-12-29: Accounts, pass 3: use
+Four faults, the worst on the most ordinary way into the app, and two passes had missed it: the form of a new account asked for the balance
+of today, and the kernel stored it as the one before the first transaction, so importing the file of the bank made it wrong. Changing that
+for every caller broke tests in documents, joining and activity that rightly mean the older one, so the form now says which it is
+(`Start.Now`). A correction keeps the balance, not a moved starting balance: that would change the account with every import, and so get in
+the way of Undo and of two devices. Households that already have such a balance are not changed; "Update balance" puts them right. Which due
+date a payment is for is asked of `repay` by the form as well; there were two answers to one question.
+
+## 2026-12-28: Accounts, pass 2: code and speed
+Most of the kernel's time went into finding, for every month of every debt, the bill that stands for its payment; a household remembers it
+now (`repay`, `placeOf`). The speed household "many" has forty accounts, and the speed check lists the questions to the kernel with their
+times. All 1,045 conditions of `kernel/accounts` were turned round one at a time: 100 went unnoticed, and 32 of them have a test now. Of the
+752 conditions of the page 205 were tried; the rest is for pass 3. `repay.PastInterest` is the one place that says when a changed rate asks
+since when it counts.
+
+## 2026-12-28: Accounts, pass 2: look and language
+Ten faults, repaired. The two worst could not be seen in a picture or by axe: where the focus goes when the pressed button leaves. The
+nearest control is a fair guess, but never one that deletes; that rule holds for every page. A timer of no time runs before the browser has
+drawn a change, and after it in the test kit, so a test of the page passed with the fault. A rule over the source holds it now
+(`rx.AfterCommit`). The page was opened 42 times with the console open, in all sizes and ten households: no crash and no error. Names in
+Hebrew, Arabic and Chinese, all themes and 400 % zoom were clean. Two gaps are filed: GoWebFrameWidgets #371 and #373.
+
+## 2026-12-28: Accounts, pass 2: numbers
+A notebook and a diary beside the app work out the same households a second way, 910 and 620 random ones, and eleven households are worked
+out by hand; the real page prints what stands on paper. They found six faults. Two rules that were broken on purpose went unnoticed at
+first, so the checks now also make statements of the very day a balance was said for, and overdrawn accounts. What a planned transfer pays
+of the bills of a card is proved in Lean (`CardAhead`). The lesson: after a changed rule the whole package apphost has to run, because one
+older test had pinned the old rule.
+
+## 2026-12-28: Accounts, pass 2: garbage and rights
+Four faults, the worst a wrong balance after a sync in which an account was turned into another currency and removed. Random stories of
+three devices found it, and they stay as tests. The TLA+ model of a turned account knows removals now, with a broken configuration for the
+new rule. Every damaged letter in the journal of saves is tried: 6,849 damages are noticed or change nothing. 1,541 damaged fields of a
+filled household end no page. Nothing could be saved without the right for it.
+
+## 2026-12-28: Accounts, pass 2: use
+Somebody new walked the page through nine journeys in a browser and found ten faults, all repaired. Which bank an account is held at is
+decided in one place now, `internal/kernel/accounts/bankbook.go`: one name is one bank, with or without a record. `design.FollowAddress` in
+the frame remembers which page somebody came from; the drawer and the editor use it, so pages do nothing for it. In a browser the drawer
+learns only after the press that it is closed. The first version asked too early, and Escape stayed on Accounts; the native tests did not
+show it. `webuitest.OpenAmong` opens several pages, for tests of what leads from one to another.
+
+## 2026-12-28: Sync, saving and Undo, second part
+
+One rule for passphrases serves protected files and sync, and the server seals a household anew in one step, so that no mixture of two passcodes can
+come about. Refunds are worked out where they are read, from one function, and no longer stored. Models describe the new sealing, what the app asks when
+saves are missing, and what becomes of a category that one device turned.
+
+Looking at the pages in a browser found a notice without any width that no test had seen: the notice took its width from its place, and the place took
+it from the notice. For the first time a whole run of the tests on GitHub is green (`b3fa3cfbb`), and so are the proofs with these models.
+
+## 2026-12-28: Accounts, pass 2: taste says yes
+
+The taste agent walked through the page and its drawers and forms, on laptop and phone, light and dark, in English and Spanish, beside Transactions and
+Budgets. Its verdict: Accounts belongs to the app. Lines to tick (`design.Ticks`), forms that lead on (`EditorOpts.GoesOn`) and days that begin a line
+(`design.DayStarts`) are shared parts now; the first leans on the inner markup of Widgets until Widgets #371 is solved.
+
+Two faults went to "use": a bank typed on an account is missing in "Banks", and a form opened from Debt ends on Accounts.
+
+## 2026-12-28: Spare money, Goals and the look ahead share one list
+
+What is still to come has one function now (`dues.Book.coming`): bills, card payments, transfers entered for later, scheduled workflows and the
+round-up. A test lets the app live through 90 days in 24 households and compares every balance with what the page had expected; it found that a
+transfer to a card does not make a bill smaller that books itself. The Undo of a message follows the history, specified in `HistoryFollows.tla`.
+What a balance for a day knows and the course of an account are proved in Lean and compared with the Go code.
+
+Left out on purpose: a workflow with a condition, because nobody knows whether it will run. Not run: the 300 new households after these changes; they
+belong to the next round.
+
+## 2026-12-28: The full runs on GitHub
+
+Most red tests in the full runs of round 8 had not followed a change in the app. Two jobs could not be trusted: page speed was green without measuring
+when it was started from Git Bash, and the job for data races never finished. An earlier note that the race check had passed was wrong: those runs had
+skipped all their jobs. Tests that compare windows now close the ones they only compare with; they had kept up to 15 GB.
+
+Not proven yet: data races, part 3 of 8 (its runner was lost before the repair), the first quarter of the interface gate as a whole, and "Test & build".
+Over the target but not enforced: Home opens in 1007 ms and Budgets in 1209 ms (1000), Debt pauses for 209 ms (200).
+
+## 2026-12-28: Taste, second look at Accounts, stopped before the walk
+
+A form now goes back in the history to the drawer it came from and does not open it anew (`design.WayBack`), so what was in the address is kept for
+free. Goals, Rules, Categories, Budgets and Investments probably need the same; that was read in the code only. Three rules in `CONSISTENCY.md` were
+too narrow and are corrected.
+
+The walk through the whole page is the first thing of the next round, so there is no verdict yet on whether Accounts belongs to the app. The tab of the
+test browser crashed once while Accounts opened, and four more starts went well; the cause is not known.
+
+## 2026-12-28: Interest counts once, however late it is paid
+
+The half-year limit on waiting interest was there for speed only, and the random test had been shortened until it no longer showed it. `interestTrail`
+now carries the balance along in one pass, and `budgeting.Followed` shares it between the periods of a page. Random tests over 33 and 34 months with
+pauses of up to two years then found five more faults, two of them other limits in time in `repay`. A year of a weekly budget with 10,000 entries takes
+0.46 s in place of 6.96 s (native, not in a browser). Proofs in `BillParts.lean`: over any number of months nothing counts twice or gets lost.
+
+One limit is left: a bill paid in the app is looked for ten years back.
+
+## 2026-12-28: Every refusal is a sentence that a person can read
+
+Tests compared the codes of refusals and never read the words, so broken sentences passed. A source guard (`internal/webui/wordcheck`) now compares
+every text with the values it is given, in both languages, and `kerneltest.New` reads every refusal, notice and final message that a test gets. The
+guard also runs for single commits in the gate.
+
+English and Spanish have no plural form for zero, so such a form is never shown; none gets a message of its own. The guard does not see two values of
+one kind in the wrong order; the texts of the kernel were compared by hand for that. Nobody has looked at the longer texts in a browser yet.
+
+## 2026-12-28: Accounts, pass 1: code and speed, stopped before its end
+
+Signs, days, totals and what still waits moved from the page into the kernel area. Matching a statement drew every open transaction; it now draws 100
+at a time. Following what an entry changes compared every entry with every other and uses a map now. In the browser the middle tap with 10,000
+payments went from 176 to 96 ms (others changed the page in the same hours). Opening stayed the same, 921 and 964 ms with a limit of 1000, so opening
+is where the next work belongs.
+
+About 7 % of the conditions were flipped to see whether a test notices. Nine rules had no test; each has one now. All scanning stopped here at the
+owner's word: `parting.go`, most tests of the area, the other conditions and forty accounts in a browser have not been looked at.
+
+## 2026-12-28: Budgets, repairs after the independent check
+
+A second model with exact fractions was run against the app with random households. It had found nine faults that are now repaired, and three more
+afterwards, one of them caused by a repair. The past of a budget is now written down in two more places: whether it carried over, and for how many
+periods. Month amounts come from one function, `budgeting.PlanOf`; the year is exact and names the rest instead of spreading it over the months.
+Loans now follow the same rule as cards for which bill a payment belongs to.
+
+The series after the repairs found no difference any more. Two limits: money that was already saved in the wrong week stays there, and finished
+months that an earlier version changed do not come back, because the old setting was never saved. Nobody has looked at the new sentences in a browser.
+
+## 2026-12-28: Accounts, what the first pass of garbage and rights had left open
+
+The hard one was an account that two devices used in two currencies. Giving it back to one side works only when the other side recorded nothing. When
+both did, nobody can say who is right, so each currency gets an account now, and a person decides what is too much. The id of the new account follows
+from the old one and the currency, so all devices make the same one. `formal/sync/Turned.tla` holds it, with a broken configuration for each of its
+eight guards; the model first missed an entry that was dropped, because its rule only looked at one step.
+
+Limits: both opening balances stay, so the household shows too much until somebody deletes one account if both devices meant the same money; the text
+says so. Nobody has seen the new button in a browser yet.
+
+## 2026-12-28: Accounts follows the rules of all pages
+
+The twelve points from the first look at all pages are built, and Accounts is no exception in `one_app_test.go` any more. The kernel now says which
+ways to group make sense (`Page.Ways`, in place of `HasGroups`) and whether a house or a vehicle is in the sum (`Opening.HasThings`). `Details` takes
+calendar months instead of days. The page remembers which drawer a form came from.
+
+From now on all work runs on one laptop again, so the second machine only finishes what it had begun.
+
+## 2026-12-28: Interest of loans beside an extra bill
+
+`dbac5cfb0` was right for cards only, because a loan's own payment is in the budget already. `repay.Given.Beyond` now says what a loan got beside its
+bills, and `openInterest` keeps that interest apart from what the bills cover. Random loans in budgets of five lengths found that payments were
+counted for every month a period touches; the random year found the view of several months and the money lent between cards. Six new theorems hold
+the rule.
+
+Still wrong at this point: interest that is paid more than half a year after it was charged counts twice, as with a loan on hold. That is the next
+repair, and the random test goes back to its full length with it.
+
+## 2026-12-28: Accounts, pass 1: numbers
+
+A second calculation in whole numbers now follows random households through every change and holds Accounts, thirteen other areas and the assistant to
+it: about 2,700 households with 30 actions each. It found nine faults. The worst was in the new rules for balances of single days: deleting a payment
+that was already in today's balance moved that balance (800 became 850). The account now remembers which entries were there.
+
+The month in the drawer of an account has a Lean proof. Decided: spare money waits for the bills still to come this month, as Goals does already,
+because moving it could make an account run short.
+
+## 2026-12-28: What the independent check found in sync, saving and Undo
+
+Eleven faults are repaired. Several had one cause: a rule that only the commands of one device applied, so the sync now calls the same functions as
+the forms (statements, money back, kinds of categories). The order of Activity no longer depends on clocks: an entry is later than what it builds on.
+An Undo and the change it undid cancel each other, so two Undos on one record can both be put back.
+
+The random runs with real clients and the real server found the eleventh fault after ten repairs. On the last commit 149 of 150 new runs pass; the
+one that does not is a leftover question on the device and no wrong amount. Proofs passed with all the changed models. About 95,000 undos of commands
+were exact except 19, in which an estimate of interest was worked out again; that is among the next repairs, with a checksum for each saved change.
+
+## 2026-12-28: Accounts, pass 1: garbage and rights
+
+Every command and every form of Accounts got rubbish, twice at once, with the clock turned and on two devices. The worst find was in the sync: a new
+currency on one device and a payment on the other gave an account with a wrong balance. The second was that the corrections for balances of single days
+trusted the order of their list. Both now start from what can be true and not from what the app usually writes.
+
+21 faults are repaired. Each repair has a test that failed without it, except the faster saving, whose test only holds the amounts (349 ms became 5 ms
+with 1,000 days and 10,000 entries, measured once). The sync repair has no TLA+ model yet; that and the smaller leftovers are the next task.
+
+## 2026-12-28: Taste, the first look at all pages side by side
+
+One agent now looks at all pages together and stays through every round. The order of the parts was already the same from page to page, but the
+words were not. The rules it settled are in `docs/port/CONSISTENCY.md`, and `internal/webui/one_app_test.go` holds the ones a test can check, with a
+list of the pages that still differ.
+
+A button on a list line without a look of its own became a main button, because `kit.Primary` is the zero value. The shared list corrects that now.
+The first new sign for Transactions, lines with amounts, looked like "More" on a phone; one sees that only when both stand in the same bar.
+
+"Update prices" with a single main button was only seen in the browser and has no test. Accounts is the page furthest from the others and is brought
+in line in its own round.
+
+## 2026-12-28: What is no household is damaged, not empty
+The check looks for tables, because every version has written them. Counting a leftover generation as damage was tried and taken back: a
+passcode can be set before the first household. Names are cleaned in one place in the kernel and where whole households come in. When
+joining, both sides are cleaned, or a record that both have would become two. The tests showed that a file with one NUL was refused before
+any name was read.
+
+## 2026-12-28: A balance that was said is kept as what it is
+A balance that somebody sets is saved as a statement about a day, and the corrections are worked out from it. That took away a family of
+faults at once: the order of entries, files, Undo and two devices no longer matters. For pending payments the model (`Settled.tla`) came with
+the code and found four gaps in the first version. A fifth, a needless note after putting a take-back back, was found only by the random
+check, because the test helper left out what is saved about imports. A balance said later for a past day includes everything of that day; one
+said on the day itself does not include what is typed afterwards.
+
+## 2026-12-28: Accounts, pass 1, use
+Most faults were sentences or choices that were right for the usual case only: forms that offered what the command refuses, lists made from
+what the page shows, "you" about somebody else. Offers now come from the kernel, picked by the function that also refuses. The `%!(EXTRA` in
+refusals was found by looking in the browser: tests compared codes and never read the words. They do now, for Accounts.
+
+## 2026-12-28: The small bill beside a card's own payment
+The reported fault was in `repay.Household.Given`: a card's own payment was money "beyond the bills". Extra bills in the random year found the
+single-payoff fault. Interest in it found two more: the matcher took interest for the payment of a bill of about the same size, and a budget
+let the interest use up an extra bill. `currencies_test.go` had pinned the wrong figure. New theorems: `extra_once`, `itself_is_no_bill`,
+`interest_once_beside`, `extra_counts_in_full`. Decided: the look one month back in a usual month is for purchases, not for interest.
+Decided for budgets: a month has the same rounded amount everywhere, a year its exact total, and the page names what the rounding leaves out.
+
+## 2026-12-28: Tests that failed only on slow computers
+One was a fault of the test (households in one program share the language and the style of days), one of the page (a timer that moved the
+caret). Random delays rarely find such faults; holding back one answer or event finds them each time. A drawer now remembers which control
+somebody was in, and each form inside it remembers its own. A data race in the testkit of Werks can still turn a run red (Werks #302).
+
+## 2026-12-28: Garbage in, second half
+A check refuses only what is new; what is already there is left out of sums and named. An attempt to mark impossible amounts was taken back,
+because a too large amount must never become a figure. Checking ids in the kernel showed that five tests had marked bills that do not exist.
+The tests of the admin client went on with a sign-in that ends when somebody becomes an owner; they sign in again now. Lesson from both: run
+the tests of everything that depends on a change, `websync` and `adminclient` included, before pushing.
+
+## 2026-12-28: Accounts, pass 1, look and language
+Fifteen repairs. Names from people go into sentences with `design.Named`, which sets names from right to left apart; other pages follow. Making
+the letters of `html` bigger with CSS is no test of large text, because the rules hang on a media query: use the text size in Settings.
+
+## 2026-12-28: Names in formulas and what a consent covers
+The id of a record is kept as a short mark in the name inside a saved formula (`figures.Calls`), put in by one reaction (`made.KeepNames`),
+instead of a second field beside each of seven kinds of formulas. Whatever evaluates a stored formula turns it into the names of today first:
+Studio, workflows, to-dos and covers do. A conversation keeps the kinds of data that were named (`ConversationDetails.Told`). It is one text and
+not a list, so that the sync can go on comparing the details as a whole. The round of Accounts has three of its five roles at work.
+
+## 2026-12-28: Ended sign-ins and new passwords
+The server looks up the stored sign-in on each request, in one place, with one small query; open streams ask before each message. That made
+a lost answer to a password change visible at once, so the app now finishes such a change itself. A changed password, the ended sign-ins and
+the remembered answer are one transaction. The reason for a failed deletion belongs to the page and not to its row, because sync is off while
+the server is asked and the row is drawn anew.
+
+## 2026-12-28: The first known day, tax losses and one share of the limits
+`BalanceAsOf` had two meanings: the last confirmation and the first known day. `KnownSince` has the second one now. Older households are not
+rewritten on reading, because Undo compares whole records; the day is worked out each time. The loss limit depends on the return, and losses
+go over by section 1212(b), both proved in Lean. Losses from before the first sale in CashFlux are not known, and the page says so.
+`carduse.Total` keeps each currency apart and rounds once. Random households with weak currencies and a missing rate found differences that
+single examples did not; such comparisons belong in `apphost`, because areas do not import each other, not even in tests.
+
+## 2026-12-28: Bills that count once
+One source now says what a transfer paid (`repay.Household.Given`), and budgets, the usual month and goals ask it. The plan of Debt went by
+each debt's own payments; one open payment put that debt a month ahead of the others. It goes by calendar months now. A random year with a
+ledger by hand found what the fixed cases did not: the rule for a single payoff took three bills in one payment for a payoff, a loan paid with
+a card cost its amount twice, and two payments on one day were ordered by their ids. Decided: within a day, what a card pays for others comes
+before what is paid on it. Decided for the round of Debt: the money of a month stays the same until the last debt is gone, also when a real
+payment clears one, as `docs/port/pages/debt.md` says; the page says so and lets a person take that money out. The agent for taste has begun.
+
+## 2026-12-28: An agent for taste
+The owner's addition to the page rounds. Whoever looks at one page cannot see that another one does the same thing in another way. One agent
+therefore stays through all rounds, looks at how the pages work together, and writes down what it settles in `docs/port/CONSISTENCY.md`.
+
+## 2026-12-28: One answer for trouble on the remaining pages
+Credit, Planning and the Assistant judged lateness by the day themselves. They now ask the rule of Bills, and random households compare
+them, Studio and Allocate with Home and Bills. The addresses of the two payment forms and the sentences about a late day are in the design
+package, with guard tests. An Undo used to stop every follow-up, also the look for alerts; that look is no part of the books and now
+follows an Undo and a Redo. The amount of a bill goes by the day it is due, so moving a payment takes the end of the old amount along.
+The marks "paid" and "left out" are one stored list without a name; Activity compares the list before and after to say which bill it was.
+The first page round has begun: Accounts.
+
+## 2026-12-28: One page per round
+The owner's decision for a faster way: after round 8 a round is about one page and stays there until nothing is left. Whoever finds a
+fault repairs it, five roles carry the dimensions of the eighteen agents, and new agents look again until they find nothing. Then nobody
+pushes while the full checks run, which also ends the runs on GitHub that newer pushes replaced. Pages that others take their numbers from
+come first, beginning with Accounts. Order and state are in `docs/port/PAGE_ROUNDS.md`.
+
+## 2026-12-28: Recovery codes and the forgotten password
+The server had sent recovery codes all along and the app dropped them. The tab now holds a new code in memory until the person
+says that it is saved. A reset is sent with a key, because a lost answer would otherwise use the code up. The household is
+closed with the passcode and not with the password, so a reset makes nothing unreadable, and the form says that a new device
+needs the passcode. A question no longer waits for a renewal while the old sign-in still counts. Chrome's own save dialog was
+not seen working in the headless browser.
+
+## 2026-12-28: round 8, speed, and the end of the round
+
+The repairs of 27 and 28 December were right and slow: many asked the same question once per bill, per month or per
+goal. What helped was not keeping more answers but asking once: only transfers that can settle something, one book per
+debt, one list of payments per page. Random tests compare each fast way with the plain one. 300 commits made the program
+7.7 MB larger, mostly by generic code that is compiled once per type of record; form code has a small generic shell
+around one plain function now. Pages are drawn in steps with `design.Stage`. Reading `innerWidth` while a page is built
+forces a layout.
+
+All 18 agents of round 8 have reported. The independent check runs part by part, by agents who wrote none of the code.
+Its first finished part, investments, net worth, taxes and reports, found seven faults that the round had not seen.
+
+## 2026-12-28: round 8, a lighter program
+
+The linker keeps a whole table when anything reads one entry. That is how 11,000 texts and 76 detectors of an app that no
+longer exists stayed in the program. The words of the kernel are in `internal/kerneltext` now, and the release build
+stops when the detectors come back. Activity has no entry for conversations and tiles, so other devices had to guess
+what a choice took. The copy says it now, inside the encryption. Asking whether a question was cancelled is not enough
+before an answer changes a form: a question can be out of date before it is cancelled.
+
+## 2026-12-28: round 8, the clean-ups landed
+
+Old and new code ran side by side on the same random input before the old went: 426,065 budgets, 96,843 households for
+safe spending, 44,398 for the figures of formulas, 20,526 for saving, 7,749 for notifications and 157,423 CSV files. All
+were equal. Two faults of old and new alike came to light with damaged records and went to the fixer of those.
+
+## 2026-12-28: round 8, accessibility and keyboard
+
+The focus is handed on by one rule in `design/focusback.go`. The first version handed it to the nearest button also on a
+new page, which was dangerous after an import: one more Enter would have added lines unread. Two measuring tools were
+wrong and hid faults: the crawler had erased the sample household, and `keyboard.mjs` looked for an account called
+"false".
+
+## 2026-12-28: round 8, things that move
+
+Every control and heading was measured frame by frame. Most jumps had one of three causes: something late stood above
+something early, the waiting room was too low, or the focus followed a row that had moved. Measuring 1.5 seconds after
+opening hides what the app does by itself after about 3 seconds, so the next round watches for 6.
+
+## 2026-12-28: round 8, waiting, commas and the first words
+
+A comma is read by one rule in every language now (rule in ADR 0002). The proof that a number which was readable before
+stays the same is what made it safe to use the Spanish rule in English; only "1,234" with more than two decimals needs
+words. The new test asks one thing: is any way of writing a number read as another one without a note? A race in Allocate
+showed only when a browser typed key by key; tests that fill a field at once cannot see it. A message still hides what
+lies behind it until one scrolls. The page does not move for it: somebody who ticks down a list would hit the wrong row.
+
+## 2026-12-28: round 8, decisions belong in the kernel
+
+A failed conversion is not zero: `TrailingMonthly` names what is missing, and whoever uses it says nothing rather than
+something wrong. Pages word what the kernel says. Small methods on the answers (`Whole.Over`, `Stop.GoneFirst`,
+`Forecast.KnownDays`) were enough, and no page needed a new query. Text keys that are put together from a value need
+words for every value of its type.
+
+## 2026-12-28: round 8, one amount that is both spending and part of a payment
+
+The interest of a month is one function now (`repay.Household.BankCharge`), and budgets by the week carry interest to the
+next bill (`billCounter.waiting`, proved in `BillParts.lean`). A test compares what is left for goals with what the cash
+does. Decided for the two open cases, two card payments at once and a card paid with a card: every bill and every
+purchase counts once, never twice and never in no period.
+
+Three pages each had a view of their own of what is urgent. Budgets asks `saving.Book.ToSpend` now, and Fix my finances,
+Debt and Loans ask `kernelread.LateOf` and `dues.Book.Troubles`. Random households compare each of them with Home or
+Bills. The browser showed what the first test had left out: the bills covered, the goals not, and a plan that still
+promised money.
+
+## 2026-12-28: round 8, accounts that lack money
+
+What sweeps reserve and what goals have set aside are two figures, and Accounts showed the first under the name of the
+second. `goalplan.Room` is the answer for the second. `dues.Book.Troubles` is the one answer for accounts that lack
+money; a random test compares the accounts, amounts and days on five pages. The name of a finding or an alert must not
+hold a day that moves with the calendar, or a dismissal lasts one day.
+
+## 2026-12-28: round 8, tests that fail sometimes
+
+Two failures looked alike and were not. One was the order of two portals in the document, which only the test could see.
+The other was a real fault: a question that was given up still changed the form. Both were made to fail on purpose
+first. The first delay for the second one proved nothing, because it slowed the wrong question; the one that shows it
+holds back the question that is no longer wanted. Rule for forms: a function for `Says` returns words, and anything else
+that it changes goes through `design.WhenHeard`.
+
+## 2026-12-28: round 8, code of magazine quality
+
+The first round of this dimension: 73 commits, 40 packages read and repaired, 40 read with nothing to change. Long
+calculations were split and copied rules put in one place. The old code stayed beside the new for a moment and both ran
+on random books. Tests that read the source of other packages are found by no list of dependents: twice such a test went
+red that way, so they are run by name now. `deadcode` does not see what a registry in an `init` function keeps alive: 76
+detectors and the texts of the old app ship without a page that uses them.
+
+## 2026-12-28: round 8, the interest of a debt
+
+A card goal asked for the interest on top, because "paid off" stops at zero while a debt stands above its beginning.
+`goalplan` keeps what the debt has grown (`Above`) now, so a payment can be interest first and then lower the debt.
+Interest is spending and also part of the bill that pays it: `budgeting.Known` carries accounts and categories together,
+so that every sum finds it by one rule, and a charge on a debt never pays its bill. Debt, Goals, Budgets and Planning are
+compared by a random test over cards and loans. It still allows one difference, interest that nobody has entered yet;
+decided: all of them count it from the start of the month, as Debt does.
+
+## 2026-12-28: round 8, garbage in
+
+The first round of this dimension. All commands and queries of the kernel got garbage from a harness, all tables of a
+backup were changed one by one, and the browser got garbage in files, addresses, fields and storage. Most faults had one
+cause: a check that only the form made. Days, lengths and names are checked in `kernel.Put` now, only when they are new,
+so that an old record never blocks another change. The years 1900 to 2200 stand in one place, `dateutil`. A file is
+checked by `Dataset.Sound` before it replaces anything. JSON is measured before it is read, because the stack of the
+browser is smaller than Go's limit of 10,000 levels. New fuzz tests: brackets, typed days, receipts, orders, index
+tables, text encodings, exchange rates and answers of the service.
+
+## 2026-12-28: round 8, calls to released functions
+
+"call to released function" came from callbacks that were released while the browser still held them: the timeout of
+`Painted`, the print window, and the answers of `share.go` and `leave.go`. A test page that wraps `_makeFuncWrapper` found
+them. Nothing was lost by it. A crash after five reloads could not be repeated in 20 reloads at two sizes: nothing is held
+from one load to the next, but the browser gives back old copies of the program late. Requests to servers have limits now.
+
+## 2026-12-28: round 8, ease of use (second list) and order of a page
+
+One function now gives what a budget has left to Budgets, to Finish a month and to the income of the next month. A budget
+that somebody raised without taking the money from anywhere does not hand that part on, and the drawer says so. Pay counts
+as missing from 5 to 45 days after its day, and similar income within four days of that day counts as the pay.
+
+`currency.Rates.LargerFirst` is the one rule for what is larger, and `accountkind.OverLimit` the one for a card over its
+limit. A reason that sounded odd, "earns 0.1% a year" for an overdrawn account, led to an overdraft that Allocate shared
+out twice: it went by the balance and not by what was already on its way.
+
+## 2026-12-28: round 8, signs and icons
+
+Signs are found by the first words of a label, so each new label needs its words in both languages; a table in the test
+now holds both. The colour of the phone bar is named by the shell (`data-paper`), because a theme arrives as the text of
+a style element and changes no attribute that a script could watch.
+
+## 2026-12-28: round 8, clear pages, and gates that end
+
+42 addresses looked at in light and dark. The worst find was no picture: a form that starts with typed words did not
+know that they were unsaved. Three tests had pressed Escape where no drawer hears it and passed for the wrong reason.
+Press keys in a field, not on the document.
+
+The kernel gates ran every test in one job with the race detector, and the two largest packages took each other's
+processors until both ran into their limit. The tests of the interface run in four jobs of their own now, each test in
+exactly one of them, and a failure shows what the test said.
+
+## 2026-12-28: round 8, days, directions and debt goals
+
+The month in which a debt goal ends was worked out in two places. `goalplan.Ahead` began with what is still asked for
+this month, `Saver` with the next payment, so that trials match Debt. A trial now says that it is one (`Goal.Try`), and
+the saved plan begins with what it asks for.
+
+What a goal pays on a debt has the interest in it, which is spending already. It came back for loans and not for cards,
+because the bank charges those and only the words of an entry say that it is interest. Capping it by today's balance
+was wrong: the goal takes over all later interest, so all of the usual interest comes back.
+
+"Your plan" stays the amounts of every month. What was changed once is a line of its own (`Page.Once`), the figure that
+the warning about late income used already.
+
+## 2026-12-28: round 8, completeness and links
+
+A crawler opened every link of the sample as owner, as somebody who may only look, without a household, without an
+exchange rate and in two random households. It compared each page with the same address without one of its words: a
+word that changes nothing is a promise nobody keeps. What it cannot see are menus and charts that navigate without a
+link; reading those by hand gave the faults of the spending chart, Help and Imports. Going Back in a browser on nearly
+every page showed that Werks saves the position too late (#301) and does not restore it when only the filters change
+(#300).
+
+## 2026-12-28: round 8, languages
+
+A browser can draw a keyed branch twice: once as one piece of HTML, and again where that does not fit. State that is
+dropped on cleanup must ask whether the drawing was ever on the page (`rx.AfterCommit`). Native tests draw once and
+cannot show this: an open form lost what was typed only in a real browser.
+
+A reading that was overtaken ends with an error; state must follow the data that is shown, not each reading. In Spanish
+the comma is the decimal sign only where a single reading is possible (`money.PointDecimals`, proved in
+`DecimalComma.lean`).
+
+## 2026-12-28: round 8, sync
+
+The comparison of commands leaves out what both devices booked. Three faults came from that: a command of which nothing
+is left takes part in no choice. The random household books found them, always as "the money is right and the history is
+not". Conversations and tiles are in no entry of Activity, so a list of what goes that is made from Activity can never
+name them; they are compared directly.
+
+Broken TLA+ configurations now check only the rule that they break, because the order of TLC's workers decides which of
+several is found first.
+
+## 2026-12-28: round 8, ease of use
+
+Whole journeys in a headless browser in dollars, yen and dinars, every figure compared with a sum by hand. The figures
+held; what failed were sentences that had stayed behind when the app learned something new, such as helpers that "do
+not run yet". Decided: what Finish a month hands on is exactly what Budgets says is left. When a budget is over, or
+two budgets share a category, they still differ; that is being repaired.
+
+## 2026-12-28: round 8, existing proofs
+
+Models of loan taxes, of what is left of a bill, of workflows that wait for bills and of what an Undo may leave were
+tied to the code only by their comments. Walks through them in Go tests found one fault, 36 of 2,197 cases of taxes,
+brought in the same morning.
+
+A walk that chooses its cases to fit the code proves nothing about the others: the lender's charge was always picked to
+match the app's own sum, which hid that it is compared with several months at once.
+
+## 2026-12-28: round 8, missing proofs, and which months of a loan are open
+
+Five Lean models were added. The code agreed with four of them at once; the fifth, typed days, found "june 31st" and
+with it "the 15th of april". The costlier faults lie again in front of the formulas: which end a statement has, which
+line of a file came first, which rhythm the days have. The balances of a file cannot say which way its first payment
+went; that is proved now, and the review will ask about that one line.
+
+Pages and booking had two rules for the due dates of a loan after a confirmed balance; `Payments.judge` is the only one
+now. The random test showed that confirming again moved payments, so the account keeps the earlier days. A loan for
+which nobody ever recorded a payment shows nothing as late.
+
+## 2026-12-28: round 8, Budgets, goals and planning
+
+Planning's own formula for goals is gone: `goalplan.Ahead` is the one source, proved month by month in Lean.
+`repay.Book.charge` decides alone which months a payment is charged for, by the rate of each and without those that the
+lender charged. The old model could not see the fault, because its lender's charge always dropped the whole entry.
+`RaiseInWindow` is the one rule for raises in a window, and a standing cover looks the budget up as it was at the time.
+
+Decided: a due date after the confirmed balance of a loan is open until something pays it, on the pages as in the books.
+Before, a month that nobody paid was unknown to the pages, and the taxes of the next one were never booked.
+
+## 2026-12-28: round 8, Organization, Studio and system; server, sync and tests
+
+Money back is decided in one place, `internal/moneyback`. The mark is only set when a payment is filed anew, because a
+payment without it can be somebody's own choice. A bulk edit still passes over money that came in when the category is
+for spending, and a regular item that comes in stays income, because the plans expect it as income.
+
+Opening another household compares the change cursor in the same transaction and begins again, up to five times: before,
+a payment entered in between was in neither household. The settings that a join leaves behind come from one table that
+is tied to the kernel's list of recorded values. Random joins found a fault of loading, not of joining: accounts without
+a currency.
+
+Guards of the server's sync were taken out one by one. Eight of 17 went unnoticed and have tests now. Still open, with
+the owner of sync: a list of losses made from Activity cannot name what Activity leaves out, conversations and tiles.
+
+"Test & build" could not end on GitHub: the tests of `internal/webui` grew to 18 GB. Every window that a test opened
+built all texts in every language again, and none was freed. They share one copy now. In a browser the app is opened
+once, so nobody who uses it had this. The daily run for data races had been red behind the green runs of the pushes
+after it, which had tested nothing; now it is repeated until it has passed.
+
+## 2026-12-28: Round 8, daily money
+The random households with bills had only ever kept their books in dollars and paid in four rhythms. With yen, dinar and the four rarer rhythms they found two faults that had nothing to do with currency: a payment was looked for only when payments or bills changed, not when a due date was skipped, and one look did not find all that a second one did. A raw text key on a page led to a test that goes over every value of every choice on all pages; it found two more.
+
+## 2026-12-28: Round 8, analysis and wealth
+The wall of Studio loads only the payments its tiles need, and that bound was worked out apart from the figures, so a figure over 90 days missed most of its payments ($150 instead of $850). Each window now says itself how far back it counts, and a test compares every figure with the one from all payments. A sale of shares knows only the purchases it used; what happened to the others afterwards has to be written on the sale, so a split does that. A split that was entered before has no such mark.
+
+## 2026-12-28: One rule for everything that is open
+Every drawer had its own way of taking an answer once, so it could go on showing an old figure. One rule replaced them: `Data.Follow` keeps the answer current, `design.Anew` draws the drawer again, and `Editor` holds what was typed. A sweep opens 224 addresses, changes the books elsewhere and compares each with one opened anew. Drawing a form again took away a protection, though: the kernel had refused an old stamp, and a form that follows the books has the new one. So the form itself asks before it saves over somebody.
+
+## 2026-12-28: Two devices, judged by booking again
+Whether the app's own booking gives way to a person's payment is no longer decided by comparing amounts and days: the bill is booked again with and without what the other side entered. That covers loans, files and part payments with one rule. Random households with three devices, in every order of syncing, found two faults that no written case had. One fault is still open and was kept back on purpose: a weekly transfer that three devices made can get the day of a later run.
+
+## 2026-12-28: What the app does by itself, opened every day or once
+The faults had one pattern: something looked at "today" that belongs to the day on which it happened. The due date, the budget month and the day of a dismissal are now kept or worked out, and random households give the same books whether the app is opened every day or once. `Tx.Settle` lets a command go on with what follows from its first part and still be one change, `Tx.Attempt` takes a part back, and `kernel.Rehearse` makes a preview the real run, so the second calculation for previews is gone. The model of the opening first missed a fault that was put in on purpose, because it measured the wait with the faulty clock itself: each guard has to fail for its own reason.
+
+The second pass over debts let the app book by itself inside the random tests and compared the pages again. Taxes and interest follow each other until nothing changes. 1,536 loan households and 1,040 households with debts pass.
+
+## 2026-12-28: The past has its own weeks, and one figure is one figure
+The first day of the week was one setting for all time, so changing it redrew finished months. Every budget now writes down by which weeks it counted from which day on, and nothing is moved. The random households are compared with a page of plain sums that shares no code with the app; without that both would have agreed with each other.
+
+What a budget may give and what it has left differ by its bills and one cent, and one field served for both. In "All budgets" a limit was spread over the year by months and a move by days. One rule serves both now, proved in Lean. The price: $10 for one week count as $9.78 in a long month, as the limit of that week always did.
+
+A line that the bank called off was only kept out of an import; now it is compared with the books too. A purchase that was declined and tried again looks the same as one that was taken back, so the app names the payment and a person decides. Studio, Reports, Home and the assistant each had their own idea of "the time before"; there is one rule, `lookback.Period.Before`.
+
+## 2026-12-28: The date style is used, and two tests stop guessing
+The date style was stored, offered and never read. `design.DateText` is the only function that writes a day now, and a test walks over every page for days in another style. A person's own style comes before the household's. A walk that changes the language on every page found eight places that kept old words; stopping halfway through the change on purpose made a rare failure certain and showed its cause.
+
+Two tests failed on slow computers because they read pages after a number of quiet milliseconds. They now ask whether anything still loads or is still to be drawn, and take less than half the time. Under load 26 whole runs passed and none failed; 30 were planned.
+
+## 2026-12-28: Which way the money went in a bank file
+
+The direction of money was guessed in three places; it is one reading now, with the balances of the file as proof, and it is tried on 33 files in the shapes of 29 banks and card companies. A word that the app does not know leads to one question for each word, instead of one wrong answer for all lines. A line that the bank called off needed a key of its own: with the usual one, a payment that was declined and tried again on the same day was taken for known in the next file. A TLA+ model shows both ways to get it wrong. A sweep over finished months found that "the time before" had two meanings in Studio; it has one for finished months now, and the running month follows.
+
+## 2026-12-28: Groups in the menu, and two more people in a round
+
+The menu got a sixth group. The trap was the arranged menus: they store each page under its group, and the code that completes them marked a page as placed before it looked whether the group is the right one, so a moved page would have gone. Pages move first now, with what a person said about them. The gate found that the shell read the list of groups past the kernel; the group for people's own pages is part of that list now, and a special case went away. One text was both the name of the group "setup" and of the page; they are apart.
+
+Part D of the seventh check found one fault: the preview of an undo worked out balances before the interest was booked again. The helper of all those undo tests now compares what the page promised with what the accounts hold, which four older cases fail without the repair.
+
+A round has 18 agents now: one reads the code as if it went to print, and one throws garbage at every input.
+
+## 2026-12-28: The same bills booked on two different days
+A test of the sync failed only between 23:00 and midnight, and a change of the test had hidden it. It was a real fault: one
+device had begun a new day and booked more due dates than the other, the sync asked, and "Combine both" dropped all bookings
+of one device. Every due date that either booked stays now, once, and the bill goes on from the device that is further
+ahead. In the first design each device worked out the history again; the TLA+ model showed that two devices could then
+disagree, so only commands that were not sent yet are corrected. The sync tests start on a fixed day now.
+
+A test that read pages after 26 quiet milliseconds failed on slow computers in other cases each time. The pages now say
+what still loads, and the tests wait for that. They check the same and take half as long.
+
+## 2026-12-28: An answer with a hole in it
+Two CI runs showed a Studio tile without a value after a change of month, and an open page kept it. The figures read
+the bills late. When something was saved at that moment, that read failed with "the data moved on", and the figures
+took the error for a figure that nobody knows. The query then looked like a good answer. Nothing asked again, because
+only alerts had changed. The kernel now notes the first read that failed because the data moved on or the reader left.
+`Query` starts over, `Cached` keeps nothing and a command stores nothing, whatever the code in between made of the
+error. The stress run that found it had the fault about once in 1000 changes of day; with the repair it had none in 3000.
+
+## 2026-12-28: One function for each question about a debt
+Loans, debts and bills were repaired for the third time, because several places answered the same question. Now
+`repay.Payments` says which due date a payment pays, `Household` what is still asked for, `bills.Covers` which bill
+stands for the debt, and `Book` which interest belongs to a month; the pages, the booking and the sync call them. A
+random test plays households with debts and compares six pages with a plain sum that shares no code with the app. It
+found eight more faults, one of them a last payment of $200.00 when $1.51 was owed. Two lessons: a test that counts what it
+has covered caught its own gap, and "Combining debts" was right all along, because a loan with 36 payments ends with the 36th.
+
+## 2026-12-28: One press is one change, and answers to alerts outlive the alerts
+A workflow booked due payments in a second command, so its Undo left them. The booking happens inside the run now.
+Running all reactions again on the whole command counted goals and loans twice, so `tx.Follow` runs them for what one
+step changed. Wins are named by ids and first days instead of names, and a step counts only when no equal or higher one
+was seen. Answers to alerts are stored apart from the list, because the list forgets an alert when its reason ends. The
+first version took "raised and not listed" for "dismissed", which is wrong beyond the limit of 50 alerts; the test with
+a large household found that on the branch. Lesson: run the whole of apphost before each push.
+
+## 2026-12-28: The same days from the bank on two devices
+Two devices that import files with the same days make the same records by themselves. When the app found one payment
+for a due date on each device, one match gives way without a question, and the history of the other command no longer
+claims it; a match that a person set wins. Leaving that out while reading the history failed the kernel's model
+test, so the sync corrects the entry itself. Only a file of an account counts as what the bank of that account
+listed, because each bank dates a transfer on its own day. `SyncMatches.tla` is new, and `Import.tla` covers two devices.
+
+## 2026-12-28: From which day a change of a budget holds
+The page of a coming month moved the day of a change back to the start of its quarter. One function,
+`budgeting.ViewPeriod.Own`, now says from which day a change holds, and every way to change a budget asks it.
+The proof of "give out at most" had a condition that left out exactly the case that was wrong. A condition in a
+theorem is worth reading as a list of what nobody has checked. The random steps found the first fault only once
+yearly and quarterly budgets took part and a page in the middle of a quarter was among them. Putting a fault back in
+is the only way to know that a random test can see it. Two devices that change how often one budget starts again
+always end with one of the two changes whole.
+
+## 2026-12-28: The look is one value, and one rule takes payments off bills
+The look was stored in two places and the history knew one of them. It is one value now, and a test walks over every
+setting through Undo, Redo, a second window, a restore and a reload; it fails when a new setting is forgotten.
+Bills and Transactions answered "take this payment off" differently for a payment with two due dates. Both call
+`billmatches.TakeApart` now: with a day it takes one match apart, without one all of them.
+
+## 2026-12-28: Links are only compared with links that could clash
+Every change of links is checked for two payments on one due date and for one payment in two purchases. The check
+compared every changed link with every other link, and looked each of them up in a list, so a command that changed
+thousands of links took seconds. A link now names what only it may have (`TxnLink.Claims`), and `kernel.Rivals`
+compares links that share a claim. A test with random links shows that this finds exactly what comparing all of them
+finds, and it fails when a claim is left out. The slow test went from 6.7 to 0.7 seconds. The tests with the race
+detector on GitHub hit their limit of 20 minutes for one package; six slow tests now run side by side, and the limit
+is 40 minutes.
+
+## 2026-12-28: What the app works out itself is not merged
+
+Two devices that both booked what was due, settled a goal or added interest used to bring two versions of the app's own work, and a person had to choose between them. Sync now redoes the commands of one side after those of the other and lets the app work out its part once. When the history has too few values for that, it falls back to a repair. `Meeting.tla` and `SyncWorkedOut.tla` specify the sequences, with 11 broken configurations, and two Go tests walk both small worlds through the real code. 1,000 random households with two to four devices had no failure after the last change.
+
+Known limits: Undo from Activity is refused when the clock of another device is ahead. When goals cannot pay for everything, purchases of the other device may count as entered later. After more than twelve months away, an old bulk change can end up in part.
+
+## 2026-12-28: Joining two households, and what the assistant proposes
+
+Joining was rebuilt. Two records with one id and other contents are two records: the one that comes in gets a new id, and everything that names it follows. Ids that the app works out, such as those of monthly transfers, follow what they were made from. Tests join changed copies of the example household, and join twice, which must add nothing. Anything stored that is worked out from ids has to be worked out anew in `datasetmerge`; no test finds a new one of these by itself.
+
+For rules, categories and duplicates the assistant and the forms ask the same functions now, so a proposal cannot offer what its form would refuse.
+
+What remains: numbers in formulas and conditions stay as they are when the main currencies of the two households differ, and the preview says so. Bills, plans, events and account groups with equal names can be mixed up in formulas after joining. Joining is only in the server owner's console.
+
+## 2026-12-28: Old records that break a rule of today
+
+One function, `kernel.keep`, now decides for forms, the Undo right after a change, Activity and the checks of the books whether something that is not right stands in the way. What was wrong before stays as it is and may come back while nothing touched it; only something new is refused, and the message names it. Rules about several records that were written by hand had each forgotten old books in their own way, so such a rule is a `kernel.Keep` from now on. Three in accounts stay by hand: they compare an account with what it was before.
+
+`bills.MatchesOf` decides which payment counts for which due date. A payment that has any match is taken, so two old payments for one due date no longer stop every other payment. The sequence is specified in `formal/activity/HistoryKeeps.tla`, with three broken configurations.
+
+## 2026-12-28: Budgets remember their rhythm
+
+A budget keeps from which day each rhythm holds (`PeriodHistory`). The hard part was not reading the past but closing it: a week cut short on December 1 suddenly ended in November and changed a finished month. `EndedIn` counts it where it would have ended. A new rhythm holds from the first day of its period, but never before the first of the running month, and a period that is cut short has its amount only for the days it still counts. A new amount for a running quarter or year still changes that whole period, as decided earlier.
+
+Random households found what the tests by hand did not: the cut week above, a plan that saved for the first of the month instead of the day of the change, and "Skip" under Flex that answered for the wrong member. A sync test failed between 23:00 and midnight only, because it added an hour to the clock; it stays within one day now.
+
+Known limits: a bill without a debt that is paid in parts is not recognised, on any page; one that was missed several times counts once in forecasts, as decided.
+
+## 2026-12-28: One reader for typed amounts, one day for all pages
+
+A typed amount was read in seven places, and three of them dropped the currency. `money.ReadTyped`, `currency.Units.ReadTyped` and `quickline.Read` are the only readers now. When a line names a currency, quick add takes the account in which that shop was last paid in it, then the usual account if it has that currency, then the last used one, and asks when there is none.
+
+The day the pages show is `design.Runtime.Today`, and it changes only together with the data. A test keeps 61 addresses open over midnight, the end of a month and the end of a year and compares them with freshly opened ones.
+
+A Studio tile once said that it had no value, in 22 runs with two screens on two threads. The cause is not proved. Looking for it showed that `kernel.Cached` kept an answer whose reader had left while it was worked out, if the part that was interrupted hid the error. It keeps nothing then, and a test holds that.
+
+## 2026-12-28: Whose money a page shows
+
+This was decided in several places, and each had left out another case. There is now one function for a bill in a budget (`budgeting.CountsBill`), one for a payment beside the budgets (`budgeting.BelongsTo`), one for a person's view of goals and money (`saving.Book.ViewOf`) and one for links that carry a person (`design.ForMember`). What belongs to nobody, paid from a shared account with no name on it, is shown only beside everybody's budgets, as on Home and Reports.
+
+A new test (`internal/webui/wholeapp`) opens the app for each person of random households of two to four people and compares the main figures with plain sums. 400 new households passed. Its first version kept every page it had opened in memory; pages are put away once they are read. Bills, Planning, Allocate and the plan for debts still show the household only, and links there say so.
+
+## 2026-12-27: A number of cents of a currency nobody wrote down
+
+An older amount without a currency cannot be repaired by naming one: it has to be read again with the right number of decimals. 100000 stored as dollars is $1,000.00, but ¥1,000 when it was meant as yen, or ¥100,000 when the books counted in yen even before that. No book can tell these apart, so Investments and Settings show the numbers and let the person recognise them. The rule is `currency.Units.Reread`, proved in `formal/lean/CashFlux/Reread.lean`. One answer covers a whole account, or all budgets, bills, transfers and templates together; single exceptions are corrected by hand.
+
+## 2026-12-27: The same payment in two files of the bank
+
+Imports named a line by the bank's number in OFX and by its text in CSV, so two formats never met. Lines are now compared by what the files say: account, day, amount and a text that does not contradict (`importtrail.Match`), one line with one line. When the day or the text differs, the review asks. Between two files written the same way another day is asked about only when the new file covers the first day and has nothing on it, or a daily bus fare would be asked about every month.
+
+A random test over seven formats, transfers and imports taken back in any order found two faults that nobody had reported: taking an import back deleted the other side of a transfer, and "Separate" was remembered for payments that nobody had been shown.
+
+An older random test still expected that a rate may be typed with a comma before its decimals. Since rates are read by the rules of every amount field, such a text is refused and not guessed; the test says so now. Not tried yet: two devices that add the same days in two formats before they sync.
+
+## 2026-12-27: settings that came later
+
+Four faults of the sixth check had one thread: a rule or a setting that came later changed what older records mean. Old
+amounts now name their currency before the main one changes, and every step that the app does by itself is tried on
+records that break today's rules. The first repair of Undo let too much through; the random test of the history model
+caught it, so only the two kinds of links that a command leaves behind on purpose are exempt.
+
+The proofs failed on GitHub without saying why: a warning far from the end of the build. The gate now shows it. The
+kernel gates have been green on GitHub for the first time, and the full test run and the proofs are green again, though
+not yet all three on one commit.
+
+## 2026-12-27: values that read around what is gone
+
+`kernel.Value` itself reads around ids that are gone and follows heirs and merged categories, so no reader can forget it.
+A value that the history leaves out keeps the id, and that is what makes a later Undo exact. The random search for Undo
+compares every page and every stored value; what it still refuses was traced to test steps that write past the app.
+
+## 2026-12-27: what is shown is what is booked
+
+What a page shows of the next payment of a loan and what is booked now come from one function
+(`repay.Household.Opening`). The random households pay what is shown and compare; that found six more faults that no
+written case had. Old exchange rates are kept with the change that replaced them, not with each payment, so no entry is
+written that nobody touched. The proved model of the credit estimate caught a wrong allocation in the app: the model
+stayed and the app changed.
+
+## 2026-12-27: an Undo keeps the rules of the forms
+
+The forms kept many rules that the Undo from Activity did not know. Each is now one function that the form and an
+invariant of the area share. Reactions stay out of an Undo, except two that say `Mends`: matched statements and the
+interest of loans, because later records depend on what comes back. A random test against a household without the change
+found the loan fault. On GitHub all kernel tests now pass with the race detector within the time limit.
+
+## 2026-12-27: names that lead nowhere
+
+One list, `internal/kernel/named.go`, says which stored values name records. The kernel uses it whenever a record goes,
+sync uses it for its repair, and pages read through it, so five separate clean-ups are gone. A test makes every new
+stored value take a side. Rounding up is asked in one place, `rounding.On`, also by the rule that guards an Undo. A
+decision to move money remembers which transfers it knew of: dates alone cannot tell a transfer made before the decision
+from one made after it on the same day.
+
+## 2026-12-27: one way to read and write goals
+
+Commands worked with goals as they were stored, and purchases that had fallen due were booked afterwards, so the order of
+saving decided what a goal held. Now one package, `internal/kernelread/goalbook`, reads and writes goals and settles
+first, and a test finds code that goes around it. Refunds use the same function, `goals.Funds`. Back-dated purchases do
+not sort again what was booked already; that would change what a person has seen. The model of refunds is proved in Lean
+and the waiting is specified in TLA+.
+
+A test of the kernel expected a failed pause to stop a question everywhere. In a browser turns come by the clock, and one
+that cannot be given holds nobody up, so that expectation now holds outside the browser only.
+
+## 2026-12-27: one rule, one function
+
+Seven faults of the fifth check had one cause: a rule written down twice. Each rule is now one function, and the copies
+are gone: transfers between currencies, refunds, whose a bill is, how long an alert holds, how far a goal is, which cash
+counts and which rates are needed. Two rules changed what older whole-book tests expected. Each difference was looked at
+before its test was changed: paused goals, and low balance on investments.
+
+## 2026-12-27: what goals ask for, and random households in all four methods
+
+What a goal asks for in later months is worked out in one place now, `goalplan.Ahead`, by the same steps that give its
+finish month on Goals. The budget year had a formula of its own that knew neither the bills of a debt nor what was paid
+off. Random households that change step by step, in all four methods, found two faults that the written tests had missed:
+one cent in the month before, and alerts that stayed. The random test of the whole app did not know that the everyday
+amount is the only budget with Flex; it now holds that amount on Home against Budgets.
+
+## 2026-12-27: sales, Studio sums and the opened lines of Reports
+
+Reports had two answers to "does this amount belong to this line", one for amounts with a rate and none for the rest.
+`lookback.Entry.share` is the only one now, and the drawer, its parts, its payments and its points all ask it. Deleting an
+account took its past sales along. The kernel cannot give sales to another account, so refusing the deletion was the only
+way that loses no tax figure.
+
+## 2026-12-27: whose money it is, and the gate that ran out of time
+
+A random household test now compares nine areas with books of its own, for the household and for each member. It found
+that five places had their own idea of which exchange rate a budget misses; they now share one function.
+
+The whole-app tests take about 140 seconds here one after the other, and more than 20 minutes on GitHub with the race
+detector and coverage, where the gate stops them. The slowest 33 of them each build their own household, so they now run
+side by side. The limit of 20 minutes stays. One test compared the allocations of two runs as a ratio; coverage adds the
+same amount to both and moved the ratio, so it now looks at what is saved. Agents that write to `/tmp` need a folder of
+their own there: two of them used the same file, and one read the other's gate result.
+
+## 2026-12-27: The debts on other pages
+
+Nine of the sixteen faults of the debts are repaired by one agent, in two passes. The second pass was worth it: three of the first repairs held for the case of the test and not for its neighbors. The example is the goal for a debt, which saved the amount owed on its first day and so took a corrected opening amount for progress. It remembers now which entries were there already.
+
+One test of the checker still fails and is itself too strict: the goal asked for 11.30 beyond the bill before the due date as well, and "You can spend" is the same on both days.
+
+## 2026-12-27: The fifth check of whole books, and where the checks stand
+
+The fifth check of whole books found nine faults. Five have one root: Undo from Activity takes back an older change while later ones stay, and then only invariants are asked, not the rules that forms keep. So every such rule becomes an invariant or gets a reason why not. One fault came from a repair of the day before: a transfer of the same morning settled a decision of the afternoon.
+
+The tests of all checkers run together on the newest code now, in half a minute. All of them pass for plans, records and whole books of the fourth check and for records of the fifth. Four faults of the debts are left, seven of the plans and the nine new ones.
+
+## 2026-12-27: Whole books repaired, and the fifth check of the plans
+
+The seven faults of whole books are repaired; the tests of the checker pass on the newest code. One new test runs 329 commands with Undo and Redo and compares every record. It found two more by itself: a view change was not known as an Undo, and an errand of one workflow was run after the change of another.
+
+The fifth check of the plans found eleven faults. The heart of it is money set aside that a purchase uses on a later day. It is settled by some commands and forgotten by others, which is the same mistake as before in a new place. The repair has to be one place that no command can forget.
+
+The quota of the Gemini agents ran out for a day. Those that were at work went on as Opus in the same worktrees, so nothing was lost.
+
+## 2026-12-27: Check 5 of the records, and a category that changed sides
+
+The fifth check of the records found nine faults, all reproduced on the newest code. They are of the kind the brief named: one rule in two places. Two agents repair them. The twelve faults of the fourth check stay repaired.
+
+Random households with new seeds found one more. A category could be turned into one for income while a bill still spent from it, and the next payment of the bill was then spending filed as income. The rule of the direction was already in every form for payments; it was missing where the category changes, in the form of a bill, and where loan interest takes over a category. One of the finds was the test's own: a transfer out of a loan on an earlier day rightly changes the interest booked since.
+
+## 2026-12-27: Check 4, the debts and the plans
+
+The debts part of the fourth check came back with sixteen faults, all reproduced. That makes 48 in all. The plans part has ten of its thirteen faults fixed by now, and the tests of the checker pass for them on the newest code.
+
+The recorded Home of the sample changed on purpose: it said that all six goals were on track and Goals said that five were behind. Now both say the second. The forecast is that of Planning to the cent.
+
+Random households found two more. An account edited into a debt kept a balance above zero, which turned what is owed into money. Reports failed to open for a household with money back in one category and nothing in another: lines of zero stood behind those below zero and kept them in the drawing. Both have a test that fails without the fix.
+
+## 2026-12-27: Studio and the pages read the same figures
+
+Studio still asked the old package for its report figures, and three pages each had a rule for whose a payment is. The rule is one function now: the person on the split line, else the people on the payment, else the owner of an account that belongs to one person alone, else the household. A test compares what Home, Reports, Transactions, Categories, Accounts, Net worth, Budgets and Studio say about random households, for everybody and for each member. It runs six of them each time; 300 others passed once.
+
+All twelve tests of the check of the records pass. New people check that part again when the other repairs are in.
+
+## 2026-12-27: Margin for the slowest pages, and the fourth check of the plans
+
+The largest surprises in the speed of Transactions were not in our own logic: SQLite prepared the same question for a page of the ledger 66 times, and Go collected the whole heap at every second or third page. Both are counted in tests now. The Assistant is closest to the limit of a second now and is next.
+
+The part "plans" of the fourth check found thirteen faults, all reproduced. Most are figures that a page, an alert or a tile worked out again by a rule of its own: the forecast on Home without debt payments, goals on Home, wins and alerts on raw payments, and budgets of the Flex kind. Each will take its figure from the page it is about.
+
+## 2026-12-27: Loans and bills, and seven faults in the whole books
+
+Five faults of the third check came from three gaps: amounts without currencies, a record that was changed for a calculation and then saved, and months where due dates were meant. The models had the same gaps, so the proofs could not see them; one proof even had the wrong rule for late payments. Currencies, part payments and two payments in one month are in the models now, and random households with their own bookkeeping found more within minutes. A payment from before a bill was added belongs to the due date it is nearest to.
+
+The part "whole books" of the fourth check found seven faults, all reproduced: a planned move to an archived account, an automation that ran right after Undo, names of a removed person after a sync, two in the index of Activity, two assistant changes to one payment, and Studio figures lost by the server owner's merge. The parts "debts" and "plans" are being checked.
+
+## 2026-12-27: Budgets say one thing on every page
+
+What is gone of a budget had a separate sum on several pages. It is one function now, with a proof that a year has a yearly bill exactly once, and random households hold Budgets, Health and Notifications against books of their own; 1,200 passed. Putting the old faults back made the test fail for the two that were tried.
+
+All ten faults of the third independent check are repaired. Nine of its tests pass as written. The tenth wanted no "budgets kept" message at all; one of the two budgets was in fact kept, and the message now says one instead of two.
+
+The first part of the fourth check, records, found twelve more faults: figures that pages worked out by their own rules, and ways of writing that left a record half changed. They are being repaired by kind: one function for each fact, and a check of the saved records after every step of the random tests.
+
+## 2026-12-27: The fourth independent check covers the whole kernel
+
+The ten faults of the third check lay between proved formulas: a right formula with the wrong number, a right result saved in the wrong place, two currencies, and one fact worked out by two rules. Nine of their ten tests pass now; the last one, budgets of a month that ended, is being worked on. The third check read only recent changes, so the fourth one covers the whole kernel in four parts (debts, plans, records, whole books), each by somebody who wrote none of it. A part is clean when it has no wrong money, no lost data, no pages that disagree and no Undo that is not exact, however small. It is repeated until all four are.
+
+The race detector, which this computer does not have, also found two tests that shared a plain variable. That is repaired; whether the detector agrees is shown by the next gates run on GitHub.
+
+## 2026-12-27: Two failed checks on #924
+
+The kernel keeps a list of every named value and how a change of it is recorded. The note about where a device's files are was new and not on it; it is a value of the device, so it is listed as one that is not recorded.
+
+The deploy gate read Categories and Import when only their headings were there. The tests waited for `data-settled`, which the old app had and the new one does not, so they did not wait at all and passed by luck. Measured page by page, the heading comes at once with a part marked `aria-busy`, and the content about a tenth of a second later (Categories 0.4 s). The tests now wait for that sign; what they check is the same. All six tests of the deploy gate pass on this computer. The full browser suite of 537 tests was not run. The speed limits were never affected: their tool already waits for `aria-busy`.
+
+## 2026-12-27: one rule for money back
+
+Money back under income was first fixed for the mark only, and three other commands brought it back. The rule now stands
+in one package, `internal/moneyback`. The kernel uses it after every command, and the store and the sync engine where no
+command runs. What was taken off is kept with the household, so a category changed by mistake and back again loses
+nothing. 170 random households agree on Reports, Budgets, Home and Transactions after every step.
+
+## 2026-12-27: every page within every limit
+
+All 35 pages open within 1000 ms, answer a tap within 200 ms (the slowest takes 136), pause for at most 303 ms and hold
+6.1 MB, measured on GitHub. The larger part of the slow taps was a payment that was looked up inside the tap: the browser
+now paints first. Transactions still opens close to the limit when the ledger is read for the first time, so more margin is
+being looked for.
+
+Older files: the store can replace an object in one step, but that alone does not show that the new form can be opened.
+So it is first written beside the old one and read back from the disk (`Older.tla`).
+
+Two tests failed on GitHub only: one needed a household with a name, and one judged a long history by a fixed half second.
+It now compares two runs on the same computer.
+
+## 2026-12-27: where a file is
+
+A device cannot tell from a record alone whether contents were lost or never came, so it notes both events for itself.
+The note counts as the app's own work, so it never blocks a sync or another window. When nothing is noted, the app says
+only what is true either way.
+
+A third independent check of the kernels found ten faults, most of them where a bill is paid in parts or where two
+currencies meet. They are being fixed now, and the random tests learn those cases.
+
+## 2026-12-27: files after a restore, and files in sync
+
+The restore stays one write, and the move of the files follows in small checked steps. The TLA+ model (`MoveOut.tla`)
+showed that comparing the contents before the write is not enough, so the write requires that nothing changed since the
+start. A file with a change that can still be undone waits, because an undo compares the whole record.
+
+A trial on two devices showed that only the records of files travel, never their contents. The app says so now. A sealed
+transfer of files is a decision for the owner: it needs new calls on the server, a limit and deletion.
+
+A handler for an answer of the browser must live until the answer comes, even when nobody waits for it any more.
+
+## 2026-12-27: paying off an old card is money that leaves
+
+The usual month left out every payment to a card, because what is bought with a card counts as spending already. For
+somebody who pays off an old balance that was too hopeful by the whole payment. For each card, over the same whole
+months, it now adds what was paid minus what was bought, never below zero; a single large payoff is no pace. One test
+compares seven pages in six households with figures worked out by hand, and the function has its own Lean model.
+
+Goals still takes off only what a bill or the least payment asks for: paying more than that is a choice.
+
+The proof check also refuses warnings, and reports only the last lines of a build. All proofs are built here now before
+they go to GitHub, which shows every problem at once.
+
+## 2026-12-27: does a payment count before its day?
+
+Three faults in budgets in a row came from that same question. Budgets now cut off at today once, before anything looks at
+the payments. All three were found by the random test, which is in `internal/kernel/apphost/randomtest` now: it changes
+random households step by step and compares every page with plain sums.
+
+Decided: Planning's purchase view counts what is paid to a card beyond what was bought with it, because that money leaves.
+
+## 2026-12-27: a bill knows which debt it pays
+
+Until now a bill counted as the payment of a loan only when its amount equalled the loan's minimum payment, so somebody who
+raised it for good had a bill that no longer lowered the loan. `domain.Recurring` holds the debt now. The link is saved
+when a person chooses it, or when a payment of the bill goes to the debt; between two debts that fit, the app never
+guesses. The rules are proved in Lean.
+
+Left as it is: when an old card had its balance set and an earlier purchase was typed afterwards, the repair keeps the
+balance that the person saw on that day.
+
+## 2026-12-27: accessibility and keyboard, second pass
+
+Large text has to be tested with the browser's own setting. `rem` in a media query follows that setting, not the size of
+`html`, so a test that only enlarges `html` misses real faults. A container query in `em` follows the type size of its
+container; the steps of Net worth use this, so they stand side by side only when the amounts fit. An empty element still
+counts in `:has()`: two rules for the head of a page needed `:not(:empty)`.
+
+axe finds nothing on every page, light and dark. A real screen reader is still to come (#797).
+
+## 2026-12-27: speed, second pass
+
+The page speed check ran without the pauses in which the released app lets the browser work, so it blamed Home for a pause
+that people never had. With that corrected the real blocks became visible: nine pages never stopped to let the browser in.
+The other lesson is that a transaction is about a kilobyte. Sorting them, or keeping them in a growing list, costs far more
+than the calculation itself, so sort places instead.
+
+All 35 pages open within 1000 ms on GitHub. Two taps are still over 200 ms, on Transactions and on Home.
+
+CI keeps one run and one waiting for each pull request. With many pushes in an hour, more than thirty runs waited in line.
+
+## 2026-12-27: organization, Studio and system, second pass
+
+Files moved to their own store, but backups went on reading them from the records (#925). The device now fills in the
+contents from the file store for backups, exports and copies, and the record check names only files that are really
+missing.
+
+A save, or a look at other windows, now runs to its end when its page is left. Before, the cancelled context was taken
+for a failure. An earlier read for the opening sentence of Settings was dropped, because it can wait for the browser; the
+wording fits the room instead, and a test holds its length in both languages.
+
+## 2026-12-27: seven more proofs, and what goes into a formula
+
+The faults were again in what goes into a formula, not in the formula: entries added up too early, a balance that already
+had the later payments in it, a goal that did not know about another one. Adding up old records to save space is only
+safe when nothing can still ask about them one by one.
+
+Still without a proof: reading dates from bank files, typed dates in To-do, and finding repeating payments.
+
+## 2026-12-27: daily money, second pass
+
+The worst new fault came from paying less than was asked: $50 of a $200 loan payment counted as the whole, and $150
+disappeared from the list of bills. A test had even pinned that. The kernel now compares what arrives with what is still
+due, in the same step that moves the money. Money back had looked only at the category of a whole payment, not at the
+parts of a split; one reaction now does both and remembers what it took off.
+
+Left as it is: a smaller payment settles an ordinary bill, such as the gym, because such a bill can be lower one month.
+
+## 2026-12-27: the pages outside the money group, in a real browser
+
+Every page was walked at 360 and 1280 px, in English and Spanish. No lost data and no wrong money: a backup, an erase and
+a restore gave back an identical export. Most faults came from labels that are read once instead of each time the
+language or the name changes, and from focus lost when a drawer swaps its content.
+
+## 2026-12-27: budgets, second pass
+
+What a month "has left" was worked out in several places, and each forgot something else: transfers, money set aside,
+weeks. They share `StatusLeft` now. A random test that compares every page with plain sums found most of these within a
+minute; it goes into the repository next.
+
+Decided: one payment is not a pace, so a rent that was paid once is no longer said to go over. "Your plan, Goals" takes
+off only the planned saving that is still to come this month.
+
+## 2026-12-27: loans, second pass over the proofs
+
+Preview and save of a loan payment go by one function, `repay.Book.Follow`; Lean proves that replaying its writes gives
+the preview. A model of the drawer that closes during a slow save showed two failures that nobody was told about.
+Schedules, plans and debt goals take rates that begin later. The specification of loan interest had no rate of zero,
+which hid that 0% deleted booked interest: those entries now stay at $0.00 and come back with the rate.
+
+Next: a saved link between a bill and the debt that it pays. Until now a bill counts as a loan's payment only when its
+amount equals the minimum payment.
+
+## 2026-12-27: clear and beautiful pages, second pass
+
+Shared filters grow into the whole line, so Reports holds them in a box of their own. A household with very long names
+finds what the sample cannot: a cell that never wraps has no upper limit, and one such cell pushes a whole page sideways.
+
+## 2026-12-27: proofs that start at the stored records
+
+Eleven new Lean modules with 124 theorems. The two worst faults they found were second copies of a rule: which due date a
+payment belongs to, and what is still to come. The formulas were right and proved; the choice of what goes into them was
+not modelled. The new proofs start at the stored records and go through the functions that the pages call.
+
+A test about the days a bill can be moved to quietly skipped most of its rows. Every line of the recorded numbers is
+counted now. 501 functions are still marked as gaps; most of them check forms, name things or sort lists.
+
+## 2026-12-27: analysis, wealth and the assistant, second pass
+
+The assistant's built-in answers now look for the names of the household before they look for topics. A name made only of
+common words counts only where a name can stand, so ordinary questions about "the budgets" keep their answers.
+
+`TestChangesThatWereOvertaken` filed the salary under Fun, which Transactions refuses. It now uses a real payment.
+
+Left as it is: Health works out the share of the cards in use from amounts rounded to the cent, and Credit from exact
+ones. The amounts and the payment that Health shows beside the share are the rounded ones, so the page adds up. The two
+can differ only for cards with a few cents on them in a weak currency.
+
+## 2026-12-27: every place judges a budget by the same rule
+
+A payment on a loan is a transfer, so it is not in the spending of a category. The Budgets page and Home already counted
+it, but the other places that say "over" or "near the limit" did not. All of them now use `budgeting.Status.WithPaid`, and
+`internal/kernel/apphost/agree_over_budget_test.go` compares nine places on the same household, so a new place that
+works it out by itself is noticed.
+
+## 2026-12-27: the last things that move
+
+Twelve places where a page jumped were left after the morning, most of them children of the speed work: what is built
+late needs its room kept from the start. The largest was Studio, which grew by more than 3,000 pixels while somebody
+scrolled. What is left moves by a line or less, and an exact answer would mean measuring before the first paint, which
+would cost the speed again.
+
+## 2026-12-27: what the server can read
+
+Every way of writing to the server was gone through again with one question: what could it read of a household? For sync
+and files the answer is sizes, times and numbers, nothing of the content. The assistant is the exception by its nature:
+when a household chooses to send its questions through the server, they pass through its memory and are not kept.
+Another look was at reads that fail. An export could leave a payment out without a word; a new test now fails every
+read of fourteen questions in turn.
+
+## 2026-12-27: a second independent check
+
+Somebody who had no part in the fixes checked them again. Most hold. One serious fault came out of an old corner: a budget
+that is edited before it begins and then started early had no money from the next month on. The check also showed that
+two of our rules about budgets that start in the middle of a month spoke against each other. The rule is now: a budget
+begins on the first day of a period, and an old one is moved there.
+
+## 2026-12-27: proofs, and every money page in a browser
+
+Two agents came to the same budget from two sides. In the sample household two car payments go out as transfers, so
+Transportation is 5.14 dollars over its 1,300. Home left it out, and Budgets said "over" beside a bar at 15 percent. One
+rule in `budgeting` now decides for both. The check of the proofs looked at the step before each proved formula, where
+six faults of money were waiting: a proof of the forecast is no help when the money it starts from leaves out an
+overdrawn account.
+
+## 2026-12-27: the order of a page, second pass
+
+All seven findings of the morning hold at 1280 and 360 pixels, in calm, troubled, empty and very large households. Six
+more places now put first what matters first. Left as they are, because the design says so: the order of two parts of
+Budgets on a phone, and the over-limit card that Debt shows on its Cards tab only.
+
+## 2026-12-27: loans, previews and time zones after the independent check
+
+An independent check found what the round had missed. A loan of 10,000 dollars without a rate got 7 percent from June,
+and April's payment then booked 53.32 dollars of interest: when no rate was found for a day, the app took the newest
+one. The preview of an account edit left out a new balance that was saved with it, and promised changes to months that
+saving did not touch. Nine kept answers did not notice another time zone on the same day. All are fixed, with the Lean
+models of loans and typed numbers corrected as well, and the random tests of the checker now belong to the project.
+
+## 2026-12-27: server, tests and things that move, second pass
+
+The server said that a suspended account was active in one of three places. One of today's speed fixes hid two lists
+from the check that decides when a kept answer is old; the lists are read where the check can see them again, and the
+tests of money to share, debts and health now notice when such a list goes missing. Server tests were added for
+billing, pairing, PayPal links and the address the assistant may call. On the pages, tabs moved by up to 379 pixels
+when Debt opened; they stand still now, measured at 1280 and 360 pixels.
+
+## 2026-12-27: the rest of the budget faults the proofs found
+
+A budget of 100 dollars with a limit on what carries over offered 160 dollars after "20% less" and then saved 120: the
+limit moved along with the change. It now follows the ordinary amount of the budget, in the Lean model too. Nine places
+each had their own idea of a budget that starts in the middle of a month; they now share one rule, which is written in
+`docs/port/DECISIONS.md` and tested against all nine. More than 70 test cases compare the preview, the saved amount, the
+page and Undo for all four ways of budgeting, in currencies with zero, two and three decimals.
+
+## 2026-12-27: ease of use and links, second pass
+
+All serious findings of the morning are fixed in both areas. The new faults came from following a task to its end: a
+budget 5 dollars over with 1,100 dollars paid by transfer and no word about it, a transfer form with nothing to choose
+in a household with one account, and a payment link without a due date, which could pay the next bill after Back.
+Twelve fixes landed, each with a test. Left as choices about the product: where "$0 left in a typical future month"
+should lead, whether Transactions says that the app sorted payments by itself, and the scores on Allocate.
+
+## 2026-12-27: languages, second pass
+
+No English was left on any of the 33 pages opened in Spanish, and all findings of the morning are fixed. The faults of
+today were in what landed today: a plural in the sync conflict, a date without its article, the English name of a
+backup in a Spanish sentence. The charts still say "1 series" in Spanish; that text belongs to GoWebFrameWidgets
+(#357).
+
+## 2026-12-27: money back without its purchase
+
+A shop returns 35 dollars for something bought before CashFlux. Until today that raised the income of the month. Now
+the payment can be marked "Money back": with 5,000 salary and 100 of shopping, every page says 5,000 income and 65 of
+shopping. If the purchase turns up later and is linked, the rule for linked refunds takes over and nothing is counted
+twice.
+
+The rule "a spending entry is never positive" was in five proofs and in 18 places that add up money. The proofs now
+say what a positive one does, and one test asks all 18 places about the same household and compares the answers.
+
+## 2026-12-27: accessibility and keyboard, second pass
+
+35 pages in light and dark: no violations in axe, no touch target below 44 px, no sideways scrolling at 400% zoom. The
+drawers that landed today had the faults: the loan form was treated as a record because of its key, and setting up sync
+forgot the keyboard between two steps. Still open are four things in the shared design files, among them a bar that
+covers a field when text is twice as large. A real screen reader has not been tried yet (#797).
+
+## 2026-12-27: signs and icons, second pass
+
+All nine currency signs that were missing from headlines are there now, and no page draws an empty box in English or
+Spanish, or with names in Arabic, Chinese or Cyrillic. What was left was small: two icons that meant two things, a
+missing favicon.ico in releases, and a dark bar above a light page.
+
+Left as it is: on a very slow first visit the title changes its letters when our fonts arrive. Waiting for the font
+would hide the text for that time, and showing text early matters more. The small arrows in lists are drawn by
+GoWebFrameWidgets (#355, #356).
+
+## 2026-12-27: the old repairs, and a second look at our own
+
+About twenty repair branches were left from before v2 went into the main branch. An agent went through all 34 leftover
+branches, one commit at a time, and looked for each fault in the code of today. Nearly all were there already under
+another name. Three were missing and are in now: the drawer that stays locked when saving hangs, the check of a look
+file, and the warning on the rescue download. The server tests pass.
+
+Another agent, who had written none of the fixes, tried to prove them wrong with random households. 2,000 steps
+with cached against fresh answers and Undo byte for byte came out right. It still found a loan that charges interest
+before its first rate begins, a preview for accounts that says something else than it saves, and a budget starting in
+the middle of a month that gets three different answers from three pages. Our proofs had passed over all three: they
+described the formula, not the step before it. These are being fixed.
+
+AGENTS.md now lists the 16 agents of an audit round and their dimensions, so that a round is never started with half a team.
+
+## 2026-12-27: budgets are proved, and tracking means tracking
+
+The proof work on budgets found eight faults, all fixed with a test that failed before. Most had one
+cause: each command decided for itself what a budget that only tracks may do. Covering 50 dollars into
+one took them from Food and put them nowhere. Now covering, raising, copying, the year plan and the
+suggestions all leave such a budget out.
+
+The assistant said 1,000 dollars were left where the Budgets page said 100 over, because it did not
+count a car loan paid by transfer. Both now subtract it.
+
+Not changed, and known: changing all amounts by a percentage for this period shows a different result
+than it saves when a budget carries money over with a cap (200 dollars minus 20% shows 160 and saves
+120). That is a fault and comes next. The full run of all tests also found that the list of commands
+that write lacked the new one for sync copies; it is in the list now.
+
+## 2026-12-27: every page opens in under a second
+
+The last three slow pages are done. On GitHub, with a simulated phone and 3,000 transactions, Transactions opens in 0.95 s (it was 1.35 s), Studio in 0.76 s (1.2 s on the same kind of machine) and Assistant in 0.82 s. No page is above one second. Transactions draws only the rows near the window at first and the rest a moment later, when nobody waits; going back, printing and searching in the page find all rows, and nothing on screen moves. Studio works out its first board first.
+
+Making things faster is a good way to break them, so the old and the new code were compared on 2,000 random households for each of six areas. Studio differed in 36 answers: some tiles did not reach back far enough. Those are fixed and tested. The check that switches the language on every page found one more: Studio's first board lacked the names of categories until the rest was loaded.
+
+Transactions misses its own goal of 0.9 s by 51 ms. What is left is mostly drawing what is on the screen and looking for doubles in 3,000 transactions, and showing those notes later than the rest would make the page jump.
+
+## 2026-12-27: a payment pays one due date
+
+A card is due on December 10, the $220 come on December 18. The app counted them for December and for January, because the days on which a payment is late for one date are also days on which it is early for the next. Bills, Cards, Loans, Debt, Coming, Planning and "Safe to spend" all went by that answer.
+
+Money is now given to due dates once, the oldest first: it makes up what is missing for the date it is late for, and the rest counts for the next one. Lean proves that never more is given than came in, and tests hold all the pages to the same answer. The credit page still judges for each month whether money came in on time.
+
+There is a price. Somebody who pays early and has a gap in the records is one date behind for the app, and the next date shows as unpaid. Marking one date as paid, or paying once on or after a due date, ends that. A bill that shows as unpaid by mistake does less harm than one that shows as paid by mistake.
+
+## 2026-12-27: what retirement takes
+
+The amount needed for retirement is now the larger of two: a year's spending divided by 4%, and the smallest amount that lasts all 40 years with the person's own growth and price rise. With the usual 7% and 3% nothing changes. With 2% growth and 5% price rise, $40,000 a year takes about $2,976,000 and not $1,000,000. Lean proves that whoever stops in the year the page names has money for all 40 years, and 250 random households check it.
+
+The exact amount moves by a cent or two with the year in which work ends, because prices are rounded every year. The page shows the amount for today, so it does not jump when the year changes, and the year it names is checked against the exact one.
+
+## 2026-12-27: second round on combining two devices
+
+An independent review had found that "Combine both" could still leave budgets that add up to $4,010 instead of $4,000: when a move was made, undone and made again, and when a third device brought back half of a change that had been left out. Both came from comparing the histories of two devices entry by entry. A change is now compared, kept and left out as a whole, and a later repeat never hides behind an earlier one that looks the same.
+
+The random test with three devices is part of the project now. It checks budgets, marks of paid bills, transfers, bulk changes and what was named as left out. Its first run over 400 households found four more faults, among them an undone change on one device that was taken for a live one on the other. All 400 pass now; twelve run with every test.
+
+Comparing long histories took 3.4 seconds with 5,000 old entries and takes 11 ms. An independent review looks at syncing a third time before v2 goes live.
+
+## 2026-12-27: proofs for investments, net worth and Home
+
+`InvestmentPages.lean` covers the two returns of an investment account, how far a mix is from its targets, the next round amount of net worth and when it comes, the shares of the accounts, and net worth over several currencies. No fault was found.
+
+The return by amount and time is the one place that is not proved to the last digit. The app searches it with floating point numbers. Lean proves that there is exactly one answer when all that happened was paying in and taking out, that it is 0%, and narrow limits for the other cases, and the tests hold the app to them. It is a percentage for reading and never becomes an amount of money.
+
+## 2026-12-27: proofs for shared costs, reports and tax
+
+`SharedCosts.lean` covers how a transaction is split, how a shared cost and what the household owns are divided between people, how they settle up, how a receipt becomes a split, how report lists add up and the estimated tax. Nothing was wrong here. Every statement held, also at the odd places: a receipt with discounts, somebody who is owed by everybody, and an income just above the limit from which last year's tax counts for 110%.
+
+Four older proof files described functions of the old app. They are cut down to what the new app runs, and two of them point at the new code now.
+
+## 2026-12-27: proofs for loans and payments
+
+`LoanPages.lean` covers what the loan, card and credit pages work out: every schedule adds up to what was borrowed, interest is booked once per month, what a new rate would change in the preview is what saving it changes, and paid plus owed is always borrowed plus interest plus what else the payment covers. 448 rows link it to the Go code.
+
+Two properties did not hold. After an extra payment in a month whose balance had been confirmed, the page expected a second month of interest, $96.08 on the example car loan, and said the balance looked wrong. That is fixed. The other one is bigger: a card payment that comes eight days late counts for the missed day and for the next one as well, so nothing is set aside for the next one. From now on money is given to due dates once, the oldest first. That fix is under way.
+
+## 2026-12-27: proofs for goals, Allocate and retirement
+
+`GoalSharing.lean` covers the sharing of money between goals, the split in Allocate and the retirement estimate, in 42 theorems with 608 rows that the Go code is tested against. Most of it held. One case did not: 100 dong are worth less than a cent, so they passed the check against the free money even when there was none, and the plan proposed them. Nothing free now means nothing proposed.
+
+The proof also shows that two answers on the retirement page can disagree. What somebody needs comes from the rule of 4%, how long the money lasts from their own growth and price rise. With 2% growth and 5% price rise the page says that $1,000,000 is enough and that it runs out after 19 years. The amount needed will be the larger of the two answers; that work is under way.
+
+## 2026-12-27: commas that could mean two things
+
+The proof of reading amounts asked what the reader accepts, and "0,125" was among it: read as 125, because the comma was taken for one between thousands. Nobody writes thousands with a zero in front, so it is refused now, and Lean proves that no such text gets through whatever the currency. Exchange rates had the opposite fault: "1,234" became 1.234. That is refused as well, while "0,925" and "1,08" can only mean one thing and stay.
+
+Debt and Allocate had their own copies of the reader with the same fault, and imported holdings a third. The two pages use the shared one now. Loans had it from the field component of GoWebFrameWidgets, which takes "0,125" for 125 itself; the page checks the text again, and the gap is reported there. The new tests fail on the old code of all four places.
+
+## 2026-12-27: reading amounts, proved
+
+`formal/lean/CashFlux/ReadNumbers.lean` covers writing and reading in money, imports, bank files, quantities, exchange rates
+and the forms, with 1,667 rows of numbers for seven packages. Bank files were the part nobody had tried. In a
+file with three decimals, a line such as "-1 234,500" made the reader give up on the format, and the next line,
+"-50,250", then became a thousand times too large.
+
+The proof also showed that a form field takes "0,125" for 125.00. The same text is refused in an import. That is
+being fixed with its proof.
+
+## 2026-12-27: due dates, proved to the end
+
+The first version of this proof took for granted that due dates go up strictly, which is the hard part. It is now
+proved for all nine rhythms and every valid date. A bill twice a month with a first date such as the 24th keeps
+that promise too, but its past month changes after a payment, because the rhythm knows only the 1st and the 15th.
+No amount is wrong; it is recorded as an issue, together with the wish to choose both days.
+
+## 2026-12-27: proofs that protect what they seem to
+
+Six tests compared the Go code with a pasted copy of the proved numbers, so a changed model would not have been
+noticed. They read the files now, and the gate refuses pasted tables. All 219 broken configurations name the rule
+that must fail; 177 did not before, and each fails for the reason in its name.
+
+`KernelCommit.tla` now covers kept answers: after a commit during the calculation, an undo or a failed save, an
+answer is never older than its tables. `Budgets.tla` covers the leftover. Neither showed a fault in the code. The
+whole proof run on GitHub is green: 56 specifications, 219 broken configurations, 1,444 theorems.
+
+## 2026-12-27: what is coming, proved, and Assistant in under a second
+
+`formal/lean/CashFlux/Coming.lean` proves what "You can spend" promises: spending that much every day never takes a
+day below what is to be kept, and one cent more would. The cases nobody had tried (a bill on payday, income today,
+goals above the cash, a missing rate) all hold. The comparison found one place that still used floating point: the
+percentage of a price rise, one too low at exactly half a percent. Five old proof modules were about code that the
+new app does not contain; two are gone, and three now describe what the app uses.
+
+Assistant opened in 1.06 s and now takes 0.82 to 0.87 s on the measuring machine. Most of the time went into reading
+all debts and their history for questions that do not need them. Studio (1.06 to 1.20 s) and Transactions (1.16 to
+1.27 s) are still over a second; what is left is mostly drawing.
+
+## 2026-12-27: proofs for the Debt page
+
+`formal/lean/CashFlux/DebtPages.lean` has 36 theorems, compared with the real functions on 450 rows of numbers. Both
+examples of the mortgage fault that the audit found are among them. Eight faults were put into the Go code on
+purpose, and a test caught each.
+
+One limit is known: a small foreign debt that is paid off in its first month can move the money for other debts by
+one cent of the main currency, because the balance and what was paid are rounded separately.
+
+## 2026-12-27: things that moved, and the first keys of a form
+
+Everything that moved after a page, a tab or a drawer opened was measured frame by frame, at 390 and
+1440 px: what is in view now moves by 0 px. One picture far below the window on Studio still makes room
+when it arrives.
+
+A form that loads for a moment used to lose the first keys, and Space pressed the close button. Keys typed
+in that gap are now kept and put into the first field. The holding ends with a click, a focused field or
+after five seconds, so it cannot swallow keys for good.
+
+Going back waits for the list to fill instead of counting 60 frames, which was half as long on a 120 Hz
+screen. It gives up as soon as somebody scrolls. A test compares all 33 pages after a switch of language
+with the same pages drawn afresh. Not checked: Safari, Firefox, real phones and a real screen reader.
+
+## 2026-12-27: the look of rows, menus and pictures
+
+The audit's list of look faults is done: rows on a phone, menus under headings, words broken inside
+pictures, empty pages at different heights, buttons without a sign. The lane checked 340 screenshots, from
+320 px with double letters up to a desktop, without anything running out of the window.
+
+A minus sign is now joined to its number by an invisible character, so that a line never breaks between
+them. In review I found that our own amount fields refused that character: whoever copied "−$1,234.50" from
+the app could not paste it. Both readers of amounts now drop it, with tests.
+
+The serif numbers on sliders and meters come from the widget; we override them until
+monstercameron/GoWebFrameWidgets#358 is fixed.
+
+## 2026-12-27: what two devices keep
+
+An independent review of sync found ten ways to lose or split a change, among them a bill that said paid
+while its payment was gone. The merge now goes by whole commands: everything a command wrote stays or goes
+together, including its entry in a shared list. Commands both devices made alike count once.
+
+`formal/workflows/SyncMerge.tla` describes the four guards, each with a broken configuration, and a random
+test drives three devices over 40 seeds. The one thing that stays refused is the undo of a single paid mark
+after two lists were joined, because all marks share one record.
+
+The reviewer tests all of it again before v2 is offered to anybody. Until then sync counts as not released.
+
+## 2026-12-27: Files, Studio, Settings and the rate on Accounts
+
+A loan rate can be edited in two places, and only Loans knew that a rate has a history. Accounts showed a
+rate that starts next year as today's and overwrote the history. Both now use the rules in
+`internal/repay`. In review I found that the move had left two copies of the recalculation, one for
+saving and one for the preview. `Book.Restate` is now the only one, so a preview cannot promise something
+else than what is saved.
+
+The preset for large payments compared the size of an amount, so a salary was "a charge". New workflows
+look at money going out. Saved ones are left alone, because somebody may want both, and Studio offers the
+change with an undo.
+
+## 2026-12-27: a bill made from a payment
+
+"Make this a bill" only passed the name, amount and day to the form, and the payment was found again by
+its name. A bank writes names nobody keeps, so a renamed bill stood there without its payment and the
+payment kept offering to become a bill. The form now passes the transaction, and adding the bill links it
+in the same command, so one undo takes both back.
+
+## 2026-12-27: budgets after the seventh audit
+
+The largest fault was in the leftover: a bill paid by transfer (a card or loan payment) was planned but
+never counted as spent, so the sample December claimed $1,207.03 left where $107.03 was. Leftover,
+closing, headline and "What you usually spend" now read the same payments. Saving and tracking-only
+budgets are out of the leftover, and weekly budgets count by the weeks that end in the month.
+
+Reviewing the lane turned up one more: the income suggested from paychecks skipped a paycheck without
+an exchange rate and said nothing. It is a `kernel.Total` now, so the page names the currency, and it
+uses the cadence table the bills already use instead of a second copy.
+
+Still open: `formal/budgets/Budgets.tla` describes the old leftover rule. The code is tested, but that
+part of the specification does not yet cover it.
+
+## 2026-12-27: advice that agrees with the pages
+
+The mortgage fault came from one subtraction. What is paid ahead was measured against the payment with its taxes and insurance, so one more cent on the mortgage took $400 off the next debt. `paidAhead` in `Debt.lean` leaves them out and is proved never to lower another debt when more is paid; 216 vectors run through the Go code. The distance of a part of the investments from its target is worked out from the exact values and rounded once, and is proved never to point the other way than the amount to move. The lane ran both proofs.
+
+`TestTheAssistantSaysWhatThePagesSay` still failed on two of its forty households after the lane was done. Both have only overdrawn accounts. Home says they have $0 and names the overdrafts; the assistant said it did not know. It says the same as Home now.
+
+Goals was at 89.9% coverage, under the gate. The code that was not covered is the answer to records that cannot be read, so the new test damages a record in each table and wants an error from every read: a total that quietly leaves a record out looks right and is wrong.
+
+## 2026-12-27: a payment is split once, and calendars read what they draw
+
+`SharedExpense.TransactionID` says which payment a cost came from. The form refuses a second split, and an invariant refuses it from the assistant, a workflow or any other command. Reading the result through turned up two gaps that the new link had opened. Merging copies deletes a payment, and the cost lost its link with it, so the entry that stayed could be split again; the merge now moves the cost first, as it does for links, debts and tasks. And the invariant looked at every changed cost, so when two devices had each split the same payment before a sync, neither could be edited; it now looks only at links that are new.
+
+The calendars took "Monday or not" where the setting has three answers, and read one month where they draw six weeks. They take the weekday and read the 42 days; headlines and month totals still count the month alone.
+
+`kernel.Cached` watches what is read inside the function that builds the answer. Several builders in Transactions closed over tables read earlier, so a change of those tables did not end the kept answer. They read inside now, and a test goes through every kept answer by name.
+
+Not done: money back that is not linked to a purchase still counts as income. Making it lower spending changes the sign that the counting code and its Lean proofs rely on, and reaches budgets, reports and Home. It needs work of its own.
+
+## 2026-12-27: loan interest that a person corrected, and rates by day
+
+The first cause was outside the loans area. After every kernel command and undo, the host still ran the old app's `settleLoans`, which wrote its estimate over the correction in the same second and left Undo in conflict. The kernel settles loans inside each command, so the host now only tells its listeners (`f0a57df6c`).
+
+The second was that nothing recorded who set an amount. `Transaction.ShareSource` says so now, and recalculation passes over what a person set (`83378f5d7`). The third was one rate for all time. `Account.RateHistory` holds rates by day, `RateAPROn` reads them, and `SetTerms` refuses a changed rate on a loan with booked interest until somebody says whether the old one was wrong (`8b8ccc535`). On the $300,000 loan at 6%, calling 7% a correction changes 11 months and adds $2,817.41 to what is owed; calling it a change from today alters nothing booked.
+
+`LoanInterest.tla` has the corrections and the dated rates with a broken configuration for each guard, and `Loans.lean` has the recalculation with a rate per month, with 1,003 vectors for the Go code. The loans lane ran both; the coordinator read the code but did not run the proofs again.
+
+Known and open: the edit drawer on Accounts still sets the rate without the question, and on a loan with rates by day its new rate would not be used. The lane that owns that page has it.
+
+The list of declined card offers (`cashflux:bills:card-declined`) was on no list of stored values, so the history did not record it and it was one choice for sync. It is on both lists now.
+
+## 2026-12-27: bills on a credit card
+
+The bill form only offered cash accounts. A card payment made into a bill lost its card, and a bill without an account counts as cash, so it came off "You can spend" now and again with the card's own payment. Saving, matching and the forecast could handle cards all along. A bill without an account whose payments were all made with one card in its currency now offers that card once; "Leave as is" is remembered.
+
+An address with `due=` names one day. When that day is paid already, the drawer shows the bill and never the next open day, because Back, a bookmark or another window can lead there.
+
+## 2026-12-27: what trouble looks like on Home
+
+An auditor made a household with an overdrawn account, late bills and a card over its limit. The headline left the overdraft out, the chart beside it did not, and the difference was named nowhere. The overdraft is now a part of the sum like bills and goals (`safespend.Parts.Overdrawn`), and `CashFlux.SafeSpend` proves that the parts add up and that chart and headline agree. "Cash and savings" stays as it is: an overdrawn account is not in it.
+
+The period of "You can spend" still ends with the month. What is due in the seven days after that is named when the money that is left does not cover it, or when no income comes before it.
+
+The signs that Besley and Libre Franklin lack come from Merriweather and Inter, both under the SIL Open Font License, cut down to those signs. `tools/genicons` makes every icon from `web/favicon.svg`. Two gaps in GoWebFrameWidgets are reported there as #355 and #356.
+
+## 2026-12-27: a false alarm about saving
+
+Two auditors saw "Your latest changes are not saved. Another window has saved something" on a very busy computer, with one window and no edits. Neither could make it come back, so which read failed is not known. What the code did then is: any read that fails while a window looks whether another one has saved something gave the alarm, also with nothing unsaved. And the retry only saved, so it cleared the alarm without ever reading what the other window had saved. Now a window with nothing unsaved looks again later (2 seconds, then longer, up to a minute) and tells nobody. A window with unsaved changes still says so at once.
+
+## 2026-12-27: the tax page in January
+
+On January 5 the Taxes page opened on the new year, for which the app has no rules yet, while the fourth payment for the old one was still due. The year now changes the day after that payment (`esttax.YearOf`). 2027 stays unknown on purpose: the IRS has published its payment days up to September, but not Form 1040-ES for 2027 with the rules that avoid a penalty. The sources are beside the numbers in `internal/esttax`.
+
+## 2026-12-27: long reads stop together
+
+Home reads several long things at once. Each of them stopped for a millisecond after 30 ms of work, but while one stopped the other went on, and Go goes back to the browser only when nothing is left to do. So the pauses were there and the browser never got one. Now everybody who does long work stops together, and `kernel.Config.GiveTurn` says when the browser really had its turn: the app hands in `scheduler.Yield` of GoWebFrameWerks, because a timer alone can run out while Go collects its garbage. `kernel.Turn` puts the same stop between the parts of one long answer, and Home uses it between its tiles. The kernel keeps its timer for tests and tools without a browser.
+
+Measured locally on a busy computer, the longest pause of Home went from 943 to 865 ms and from 1,083 to 1,076 ms. That is little: the longest one that is left is the first drawing of the page with its first layout, and no read is in it.
+
+## 2026-12-27 — Opening Transactions and Bills with less work
+
+The month above the payments is the same for everybody who opens the page without a filter, so it is kept for the month and the day until a payment, an account, a link or a setting changes; a test changes every kind of record and checks that no kept answer is old. A row carries the names of its menu entries instead of building all of them, and the names in the filters of Bills & recurring are only read when somebody filters. The review found no place that can show old data. What this gains is measured on GitHub.
+
+The review also looked at why "Page races" had failed on `main` for three nights. None of it was a fault in the app: tests read their own example data while the page was writing it, and one browser test still expected the list of files to read every file, which it stopped doing in #433. The race that was in Allocate had been fixed with the taps that got lost.
+
+## 2026-12-27 — A drawer answers before it is full
+
+A tap counts until something is drawn, and a drawer drew nothing before all of its contents were there. It opens with its title now and fills right after the first paint. The first field of a form gets the focus as before, because that waits for the contents and not for the drawer.
+
+The review changed three things. Home made a whole stage only to ask whether it runs in a browser, and with an anchor in the address that also scrolled the page. Home had its own copy of how the kernel adds up amounts in several currencies; `kernel.NewSummerIn` takes rates that are read already, so there is one way again. `fileuse.OfFile` had no caller left.
+
+Still slow when Home opens, and not changed here: what can be saved is worked out from all payments a second time (`kernelread/saving`), and so is the search for copies (`kernelread.CopiesFrom`).
+
+## 2026-12-27 — Proving that the health score adds up
+
+The points shown for each part of the health score always add up to the score. That is not true for any six weights: giving the last points to the largest remainders can fail when a part must not have less than it lost. For our weights Lean checks all 64 combinations of parts, and the tightest one just fits. Whoever changes a weight has to run the proofs. The model leaves out parts that somebody skips; the check of all combinations covers them.
+
+Three older proofs were nearly true by definition. They now follow the money through transfers between currencies, through a change of the main currency and back, and through the two complete plans that are compared when debts are combined. No mistake came out.
+
+## 2026-12-27 — Proving budgets, paydays and the age of money
+
+What is assigned and what is left to assign add up to the income, a budget that is spent exactly is not over, and every day belongs to one budget period, also for periods of two weeks before the anchor day. A payday never gives a goal more than its account has. Go is tested against about 6,000 numbers from the models, and no wrong figure came out.
+
+The proofs point at two things that look odd and that no page shows. `ResolveAllocation` puts the percent lost to rounding on savings even without any savings, but nothing calls it any more. `ProjectBudgetPace` calls a period on track that has ended over its limit. Whoever reads `OnTrack` has to look at `PeriodEnded` first.
+
+The review also asked which of the proved functions the new app contains, by letting the linker list what it reaches (`go build -gcflags=all=-l -ldflags=-dumpdep ./cmd/cashflux-web`). About half are not in it: subscriptions, the payday waterfall, the age of money, forecasts, balances from statements and most of `internal/reports` serve the old app only. What the new app works out for a zero-based month is in `kernel/budgets/totals.go` and has no proof yet. That comes next, and from now on a function has to be on that list before somebody proves it.
+
+## 2026-12-27 — Proving reports, sales and subscriptions
+
+The parts of a report add up to its totals, also with currencies that have no rate: those are named and never counted as zero. For sales in several currencies, short-term and long-term gains add up to the net gain to the cent, because one of the two is worked out from the converted total and not converted by itself. Go is tested against about 2,700 numbers from the models, and no mistake came out.
+
+## 2026-12-27 — Proving balances and calendar periods
+
+The sums everything else stands on are proved now: a balance up to a day plus what comes after it is the whole balance, what each owner has adds up to the net worth, and every day is in exactly one week, month, quarter and year. Go is tested against about 3,800 numbers from the models.
+
+One mistake came out. `checkpoints.NetWorthMinorAt` turned the sign of every debt around, also of debts that are already stored as negative, so $8,000 in the bank and $3,000 on a card made $11,000. It goes by `InflowSign` now, as the ledger does. Only tests call it. It also does not leave out accounts that somebody excluded from net worth, which has to be decided before a page uses it.
+
+## 2026-12-27 — Lists waited for nothing
+
+With all lanes in, no page pauses for longer than half a second on a slow phone, but Transactions, To-do and Bills & recurring still took over a second until they stood still. A list added one row after another and waited 16 ms before each. That wait was there to let the browser draw. Since `pacer` gives the browser a real turn, it was only time lost. Rows come three at a time now, and the parts of a page that come later no longer wait either.
+
+## 2026-12-27 — Health, Debt payoff and Allocate: work it out once
+
+- Health sorts the payments by budget once and reads twelve months from that, instead of going through all payments for every budget and month. A budget that carries over reads from its first period on, by the same rule as `budgeting.EvaluateRolloverView`.
+- Debt payoff looked for the amount that clears the debts by planning about forty times, month by month and row by row. `payoff.ClearsChecked` and `payoff.PlanSummaryChecked` answer without the rows. A plan also ends when the interest at the lowest rate already takes the whole payment: from then on what is owed can never fall.
+- All three keep their answer in `kernel.Cached`. What is kept for Debt payoff and Allocate has no payments in it, so a question that needs them has to be answered while it is built. The review went through every call on those two for this reason, and found none that asks for what is missing.
+
+## 2026-12-27 — To-do: suggestions wait until somebody can see them
+
+The suggestions go through every payment, and on a phone they stand folded below the list. They are now asked for when the list is nearly scrolled to its end, and not at all on the board, in the calendar or for somebody who only looks. Beside the list, on a wide screen, they come right after the first paint as before. What was found is kept for the day until a record it depends on changes. Dismissing one, or changing a to-do, does not look through the payments again.
+
+The review found nothing to change. It looked at whether an answer kept for a whole day can become wrong within it: it cannot, because a balance goes stale at midnight, and the "too early to say" part of a period does not decide whether a budget is overspent.
+
+## 2026-12-27 — Transactions: what the review of a faster page found
+
+The page and the drawer read what they need when they need it, and about 19 times less memory is used to read one payment again. Reviewing it before it was combined found four things, all fixed with a test:
+
+- Categories would have stopped being suggested by the service. The new early question whether it may be asked did not say what kind of job it is, and the only service that may be asked without a person takes categories only. The service in the tests said yes to anything. It answers like the real one now.
+- A command read the payments after it had begun to change them. It reads them first again, because it must judge all of them by what was there.
+- What the household files where was worked out in two places. `kernelread` has the only one, and the part without transactions is what is kept.
+- The key of the drawer lists its parts by hand now. A test fills every field of a row and fails when the key does not notice.
+
+## 2026-12-27 — Exact sums with less work
+
+Monthly growth rates have 100 bits, so every month of a goal went through `big.Int`. They fit into 128 bits, and a rate is applied there without allocating now: about 16 times faster in the benchmark, compared with the old way on 500,000 random cases in all six ways to round. The search for unusual spending wrote a text for every payment to find doubles, and sorted ten years to judge the last weeks. Reviewing it found one difference: a payee of nothing but non-breaking spaces no longer fell back to the description. It does again, with a test.
+
+## 2026-12-27 — Proving more of the money code found two mistakes
+
+Five new Lean modules. Writing down what a statement period has to be, every day in exactly one period, showed that a card due on the 31st lost the first days of March: the next boundary was counted from 28 February and not from the 31st. And the exact quotient showed that the days cash lasts were cut one too low when the division came out even. The first is only reached through the old state package, the second by formulas in Studio (#921). What is still without a proof is listed by how much a mistake would cost, and code that the new app does not contain is left out.
+
+## 2026-12-27 — Bills & recurring: the answer first
+
+The search for new repeating payments looked at each group of charges three or four times and held up the page. It looks once now, and starts when the browser has nothing else to do. A drawer that needs its result does not wait for that. One thing differs on purpose: a transaction that is too large to convert and has nothing to do with a bill no longer stops the check for price rises, and with it the page.
+
+## 2026-12-27 — The speed of pages, first wave
+
+Measured with 3,000 transactions on the preset of a slow phone. Five lanes looked for work that is done more than once or whose result is not shown.
+
+- **The largest cause was sharing.** Parts of a page open together, and each read, decoded and worked out the same things. The first one does it now and the others wait. A command never waits, because everything else waits for a command.
+- **A Go timer of 0 is not a turn of the browser.** On js/wasm the scheduler runs timers that are due before it goes back to the browser, so work cut into pieces was still one pause. Long reads, long lists and parts of a page go through `scheduler.Yield` or a wait of 1 ms now.
+- **Every kept answer names the tables it depends on**, and a test fails when it reads another one. `nothing_old_test.go` asks one host again after an edit, an undo, a failed edit, a write from another device, a change of member and of role, a restore and a wipe.
+- Correction: the 6.0 s given for Reports on 26 December came from a machine that was busy with other work. The runner on GitHub shows 0.35 s after this wave; there is no figure from before.
+- Timings from a developer machine that runs other work are not used any more, only those of the runner (`page-speed.yml`).
+- Gaps reported to the framework: GoWebFrameWerks#295, #296, #297 and GoWebFrameWidgets#353.
+
+## 2026-12-26 — The speed check can measure Reports
+
+Reports had no figures at all, only a timeout of two minutes. Its lower sections load within 300 pixels of the window, and the check waited for them without scrolling. It now looks only at what is in or near the window. First figure, 3,000 transactions, on a developer machine and not on the runner: 6.0 s until it stands still, with one pause of 5.9 s. That is the slowest page of all, and it was hidden by the timeout.
+
+## 2026-12-26 — Planning: a late answer brought a tried year back
+
+CI failed once on `TestRetirement`: after Undo the page stayed on 2056. The sheet that was already replaced still set the shared `tried` when its question was answered. It now looks at its context first. The new test holds the answer back until the person has gone back, and failed every time before the fix. No other worksheet waits for the kernel before it sets something.
+
+## 2026-12-26 — Allocate: a tap that could be lost
+
+The race detector of CI found that a tap on "more" and the answer of the kernel touched the same two fields from different goroutines. A lock alone would have left a gap: the answer could arrive between the check and the note of the tap, and then nobody applied it. Now whichever of the two comes second takes the waiting taps, once (`pendingStep`).
+
+## 2026-12-26 — Round 6 Passes A and B: finished after a hand-over
+
+The passes stopped before their tests had compiled: nine test packages did not build. Reviewing them before the commit found and fixed:
+
+- Reports kept the last loaded lists and chart for any address, so the figures of one month could stand under the heading of another. They now stand in only while a newer version of the same address loads (`TestAnotherMonthNeverShowsTheFiguresOfTheLastOne`).
+- 28 Spanish to-do texts were outside the `kernel` object of `es.kernel.json`, where nothing reads them.
+- The Spanish names of the first categories were in the kernel as well as in the texts. Only the texts have them now.
+- `design/messages.go` had lost its comments to stay under 600 lines. They are back, and the way back of the focus is in `messagefocus.go`.
+
+## 2026-12-26 — Round 6 Pass C: debts read once
+
+`accounts.details` and Home each read the debts of the household twice, once for themselves and once for what is due. `dues.ReadFromDebts` and `saving.ReadShared` take what was read already. Parity tests compare both ways on the same records.
+
+## 2026-12-26 — Round 6 Pass C: a green CI and browser gate
+
+- CI on `main` had failed since the v2 merge, also on the Wave 3 and 3B commits that were reported as green: only the local gates had been looked at. The last failure was gosec, on three subtractions that are exact by construction. They carry the reason now.
+- The `@prod` browser specs waited for `data-app-ready`, which the new app never set. It does now. Moved addresses are opened for real in the specs: a made-up Back event draws the right page but leaves the old address in the bar.
+- **A green CI on `main` deploys to production.** Production still runs v1.19.162 of the old app, so the first green push there is the release of v2.
+- The full E2E suite is still written for the old app and stays red. It reports only and holds nothing back.
+
 ## 2026-12-26 — Wave 3B: complete 48-module Lean 4 proof coverage & 41/41 TLA+ Go linkage
 
 Completed 13 additional `Gemini Neon (High)` formal-proof slices covering every remaining financial helper and the last 2 unlinked TLA+ specifications:

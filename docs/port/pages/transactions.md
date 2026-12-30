@@ -46,12 +46,12 @@ somebody asks "which payments are behind this figure?".
 2. **Review** button with the number waiting (hidden at 0) and **Add**: expense, income, transfer, import.
 3. **Search**, waits for a pause in typing. Looks in payee, description, the learned merchant name, the start
    of a tag (with or without `#`) and the exact amount. It does **not** look in notes, although a row can say
-   "matched in note" (`txnfilter/txnfilter.go:1197`, `txntable/row.go`).
+   "matched in note" (`compiledCriteria.matchesText` in `internal/txnfilter`, `txntable/row.go`).
 4. **Period**: ‹ select ›. This month, last month, last 3 months, this year, all dates, custom (two dates, Apply
    and Cancel, refuses an end before the start). The arrows step by a month, by 3 months or by a year,
    whichever is shown; from a day or a custom range they jump to a whole month. Forward stops at the
    current month. Named periods follow the calendar: "This month" saved in September is December's in December
-   (`transactions_scopebar.go`, `txnscope/txnscope.go`, `txnfilter/txnfilter.go:202`).
+   (`transactions_scopebar.go`, `txnscope/txnscope.go`, `Criteria.ResolvePeriod` in `internal/txnfilter`).
 5. **Filters** with the number that are on: quick ones **Uncategorized**, **Needs review**, **Large** (100 or
    more in the household's currency), each with its count; accounts, categories, members with "Unassigned",
    sources, tags (each with its own search, 8 shown, then "show all"); dates; amount from and to; cleared or

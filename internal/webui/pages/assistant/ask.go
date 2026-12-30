@@ -25,7 +25,7 @@ type coming struct {
 // prefill puts the question another page sent people here with into the box. It is not asked: that
 // is for the person to do.
 func (p *page) prefill(ctx context.Context) {
-	starter := design.ReadBy(ctx, rx.At(p.rc.Query, aboutKey), func(ctx context.Context, about string) (*assistant.Fact, error) {
+	p.starter = design.ReadBy(ctx, rx.At(p.rc.Query, aboutKey), func(ctx context.Context, about string) (*assistant.Fact, error) {
 		kind, id, _ := strings.Cut(about, ":")
 		if kind == "" {
 			return nil, nil
@@ -34,7 +34,7 @@ func (p *page) prefill(ctx context.Context) {
 		return &fact, err
 	})
 	rx.WatchSync(ctx, func(t *rx.Track) {
-		if fact, _ := starter.Get(t); fact != nil {
+		if fact, _ := p.starter.Get(t); fact != nil {
 			p.suggest(ctx, *fact)
 		}
 	})
@@ -69,7 +69,9 @@ func (p *page) ask(ctx context.Context, text string) bool {
 	if means := p.means.Peek(); means != nil && said(ctx, *means, p.start.Peek().Today) == text {
 		q.Means = means
 	}
-	q.About, q.AboutID, _ = strings.Cut(p.rc.PeekQuery(aboutKey), ":")
+	if p.starter == nil || p.starter.Err(rx.Untracked()) == nil { // else the page said that it is not here
+		q.About, q.AboutID, _ = strings.Cut(p.rc.PeekQuery(aboutKey), ":")
+	}
 	var asked assistant.Asked
 	p.asking.Run(design.RunOpts{
 		Do: func(ctx context.Context) (kernel.Receipt, error) {

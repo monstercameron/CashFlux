@@ -32,6 +32,10 @@ func (s service) AcceptPrice(ctx context.Context, change PriceChange) (kernel.Re
 				return err
 			}
 		}
+		// The amount is what tells which debt a bill without a link pays.
+		if _, err := rememberDebt(tx, &item, item, item.AccountID); err != nil {
+			return err
+		}
 		item.Amount = price
 		return kernel.Put(tx, kernel.Recurring, item)
 	})
@@ -39,7 +43,7 @@ func (s service) AcceptPrice(ctx context.Context, change PriceChange) (kernel.Re
 
 // priced returns the item a price is about after checking the price.
 func priced(tx *kernel.Tx, id string, price money.Money) (domain.Recurring, error) {
-	item, err := kernel.Require(tx, kernel.Recurring, id)
+	item, err := requireLive(tx, id)
 	switch {
 	case err != nil:
 		return item, err
@@ -47,6 +51,8 @@ func priced(tx *kernel.Tx, id string, price money.Money) (domain.Recurring, erro
 		return item, problem("price", ProblemItemCurrency, item.Amount.Currency)
 	case !price.IsPositive():
 		return item, problem("price", ProblemAmount)
+	case price.ExceedsMax():
+		return item, problem("price", ProblemTooLarge)
 	}
 	return item, nil
 }
@@ -62,14 +68,15 @@ func raise(tx *kernel.Tx, item domain.Recurring, change PriceChange) error {
 	if err != nil {
 		return err
 	}
-	budgets, err := kernel.List(tx, kernel.Budgets)
+	budgets, err := kernelread.HeldBudgets(tx)
 	if err != nil {
 		return err
 	}
-	budget, ok := pricecreep.BudgetFor(item, accounts, categories, budgets)
-	if !ok || budget.ID != change.BudgetID {
+	counting := budgeting.BudgetsOfBill(item, accounts, categories, budgets)
+	if len(counting) == 0 || counting[0].ID != change.BudgetID {
 		return kernel.ErrConflict
 	}
+	budget := counting[0]
 	household, err := kernel.Settings(tx)
 	if err != nil {
 		return err
@@ -80,12 +87,12 @@ func raise(tx *kernel.Tx, item domain.Recurring, change PriceChange) error {
 	}
 	budget = budget.WithBaseCurrency(household.BaseCurrency)
 	weekStart, payday := preferences.WeekStartWeekday(), preferences.PayAnchor()
-	start, _ := budgeting.PeriodRangeAnchored(budget.Period, tx.Today(), weekStart, payday)
+	start := budgeting.AmountStart(budget, tx.Today(), weekStart, payday)
 	_, after, err := raised(budget, item, change.Price, start, kernelread.Rates(household))
 	if err != nil {
 		return problem("budget", ProblemBudget)
 	}
-	if budget, err = budgeting.LimitFrom(budget, after.Amount, tx.Today(), weekStart, payday); err != nil {
+	if budget, err = budgeting.NewAmount(budget, after.Amount, tx.Today(), tx.Today(), weekStart, payday); err != nil {
 		return problem("budget", ProblemBudget)
 	}
 	return kernel.Put(tx, kernel.Budgets, budget)
@@ -98,7 +105,7 @@ func raised(budget domain.Budget, item domain.Recurring, price money.Money, star
 	if err != nil {
 		return now, after, err
 	}
-	more, err := pricecreep.Raise(old, price, item.Cadence, budget, rates)
+	more, err := pricecreep.Raise(old, price, item.Cadence, budgeting.WithRhythmOf(budget, start), rates)
 	if err != nil {
 		return now, after, err
 	}

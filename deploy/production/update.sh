@@ -87,10 +87,19 @@ export GOPATH="${GOPATH:-/var/cache/cashflux-go-path}"
 export GOMODCACHE="${GOMODCACHE:-$GOPATH/pkg/mod}"
 export GOCACHE="${GOCACHE:-/var/cache/cashflux-go-build}"
 mkdir -p "$GOMODCACHE" "$GOCACHE"
+say "stamping browser build"
+(
+	cd "$repo"
+	"$go_bin" run ./tools/stampbuild -out "$build_dir/web/build.json" \
+		-sha "${new_sha:0:12}" -ldflags-out "$build_dir/web/bin/ldflags.txt"
+)
+wasm_ldflags="$(tr -d '\r\n' < "$build_dir/web/bin/ldflags.txt")"
+rm -f "$build_dir/web/bin/ldflags.txt"
+
 say "building browser application"
 (
 	cd "$repo"
-	GOOS=js GOARCH=wasm CGO_ENABLED=0 "$go_bin" build -trimpath -ldflags="-s -w" \
+	GOOS=js GOARCH=wasm CGO_ENABLED=0 "$go_bin" build -trimpath -ldflags="-s -w $wasm_ldflags" \
 		-o "$build_dir/web/bin/main.wasm" ./cmd/cashflux-web
 )
 
@@ -119,6 +128,7 @@ say "building server"
 for asset in \
 	cashflux-server \
 	web/index.html \
+	web/build.json \
 	web/wasm_exec.js \
 	web/bin/main.wasm \
 	web/bin/main.wasm.gz
@@ -163,7 +173,7 @@ curl --fail --silent --show-error --max-time 30 \
 curl --fail --silent --show-error --max-time 30 \
 	http://127.0.0.1:8105/v1/version |
 	grep -q '"hostedApp":true'
-for path in /bin/main.wasm /bin/main.wasm.gz /bin/services.wasm /console/ /portal/; do
+for path in /bin/main.wasm /bin/main.wasm.gz /build.json; do
 	code="$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 30 \
 		-H 'Accept: text/html' "http://127.0.0.1:8105$path")"
 	[ "$code" = 200 ] || { echo "$path returned HTTP $code" >&2; false; }

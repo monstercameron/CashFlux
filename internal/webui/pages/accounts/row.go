@@ -17,8 +17,8 @@ import (
 
 func (p *page) row(ctx context.Context, s sheet, row accounts.Row) design.Row {
 	out := design.Row{
-		ID: row.AccountID, Title: row.Name, Href: panel{verb: openVerb, id: row.AccountID}.href(), Facts: facts(ctx, s, row),
-		Reading: i18n.T(ctx, "web.accounts.unknown"), Part: row.AccountID, Course: course(row.Past),
+		ID: row.AccountID, Title: accountName(ctx, row.Name), Href: panel{verb: openVerb, id: row.AccountID}.href(), Facts: facts(ctx, s, row),
+		Reading: i18n.T(ctx, "web.accounts.unknown"), Part: row.AccountID, Course: design.DayAmounts(row.Past),
 	}
 	if row.Old && row.Worst == "" {
 		out.Note, out.NoteTone = checked(ctx, row.Checked, true, s.Today), design.Watch
@@ -89,3 +89,19 @@ func about(ctx context.Context, amount money.Money) string {
 func pageOf(path, key, value string) string { return path + "?" + key + "=" + escape(value) }
 
 func escape(value string) string { return url.QueryEscape(value) }
+
+// accountName says what an account is called on the page without changing what is stored.
+func accountName(ctx context.Context, name string) string {
+	if !kernel.Seen(name) {
+		return i18n.T(ctx, "web.accounts.unnamed")
+	}
+	return name
+}
+
+func accountNames(ctx context.Context, names []string) []string {
+	out := make([]string, len(names))
+	for i, name := range names {
+		out[i] = accountName(ctx, name)
+	}
+	return out
+}

@@ -93,6 +93,8 @@ type MigrationResult struct {
 	// contents were written to, so a rollback has a specific thing to name.
 	ArchivedVersion int64  `json:"archivedVersion,omitempty"`
 	CommittedAt     string `json:"committedAt"`
+	// Warnings are what the preview of a merge said, as it holds for what was really joined.
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 var (

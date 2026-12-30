@@ -4,17 +4,15 @@ package dashboard
 
 import (
 	"context"
-	"net/url"
-	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
-	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -22,13 +20,20 @@ import (
 // it. read is where somebody who may not settle it can look. The id of the record follows both.
 type way struct{ label, settle, read string }
 
-const readTodo = "/todo?open="
+const (
+	readTodo = "/todo?open="
+	// byForm stands for a form with the amount filled in, whose address design has.
+	byForm = "form"
+)
 
 var ways = map[dashboard.NeedKind]way{
-	dashboard.NeedOverdrawn: {"web.dashboard.act.move", "/accounts?open=transfer&to=", "/accounts?open="},
+	dashboard.NeedOverdrawn: {"web.dashboard.act.move", byForm, "/accounts?open="},
+	dashboard.NeedShort:     {"web.dashboard.act.move", byForm, "/accounts?open="},
+	dashboard.NeedOverLimit: {"web.dashboard.act.payDebt", byForm, "/accounts?open="},
 	dashboard.NeedOver:      {"web.dashboard.act.move", "/budgets?cover=", "/budgets?open="},
-	dashboard.NeedBillLate:  {"web.dashboard.act.pay", "/recurring?pay=", "/recurring?open="},
-	dashboard.NeedBill:      {"web.dashboard.act.pay", "/recurring?pay=", "/recurring?open="},
+	dashboard.NeedBillLate:  {"web.dashboard.act.pay", byForm, "/recurring?open="},
+	dashboard.NeedBill:      {"web.dashboard.act.pay", byForm, "/recurring?open="},
+	dashboard.NeedIncome:    {"web.dashboard.act.review", "/recurring?open=check", "/recurring?open=check"},
 	dashboard.NeedNear:      {"web.dashboard.act.open", "/budgets?open=", "/budgets?open="},
 	dashboard.NeedTaskLate:  {read: readTodo},
 	dashboard.NeedTaskDue:   {read: readTodo},
@@ -50,21 +55,24 @@ func (p *home) settle(s sheet, need dashboard.Need) widgets.Action {
 	if way.settle == "" {
 		return widgets.Action{ID: "done", Label: kit.Msg("web.dashboard.act.done"), OnClick: func() { p.completeTask(need.RecordID) }}
 	}
-	if (need.Kind == dashboard.NeedBill || need.Kind == dashboard.NeedBillLate) && !strings.HasPrefix(need.RecordID, "recurring:") {
-		return widgets.Action{ID: "settle", Label: kit.Msg("web.dashboard.act.payDebt"), Href: transferHref(s, need.RecordID, need.Amount)}
+	if need.Kind == dashboard.NeedBill || need.Kind == dashboard.NeedBillLate {
+		label := way.label
+		if need.ToDebt {
+			label = "web.dashboard.act.payDebt"
+		}
+		return widgets.Action{ID: "settle", Label: kit.Msg(label), Href: design.ForMember(design.PayLate(paymentOf(need)), s.member)}
 	}
-	if need.Kind == dashboard.NeedOverdrawn {
-		return widgets.Action{ID: "settle", Label: kit.Msg(way.label), Href: transferHref(s, need.RecordID, need.Amount)}
+	if need.Kind == dashboard.NeedOver && need.RecordID == budgets.EverydayID {
+		// No other budget has money for the everyday amount: it is looked at, or changed.
+		return widgets.Action{ID: "settle", Label: kit.Msg("web.dashboard.act.open"), Href: s.address(way.read, need.RecordID)}
+	}
+	if need.Kind == dashboard.NeedOverdrawn || need.Kind == dashboard.NeedShort || need.Kind == dashboard.NeedOverLimit {
+		return widgets.Action{ID: "settle", Label: kit.Msg(way.label), Href: design.ForMember(design.MoveTo(need.RecordID, need.Amount), s.member)}
+	}
+	if need.Kind == dashboard.NeedIncome {
+		return widgets.Action{ID: "settle", Label: kit.Msg(way.label), Href: s.address(way.settle, "")} // All of it is there.
 	}
 	return widgets.Action{ID: "settle", Label: kit.Msg(way.label), Href: s.address(way.settle, need.RecordID)}
-}
-
-func transferHref(s sheet, to string, amount money.Money) string {
-	href := s.address("/accounts?open=transfer&to=", to)
-	if abs := amount.Abs(); abs.IsPositive() {
-		href += "&amount=" + url.QueryEscape(money.FormatMinor(abs.Amount, currency.Decimals(abs.Currency)))
-	}
-	return href
 }
 
 func (p *home) attention(ctx context.Context, s sheet, need dashboard.Need) design.Attention {
@@ -74,7 +82,14 @@ func (p *home) attention(ctx context.Context, s sheet, need dashboard.Need) desi
 	}
 	action := p.settle(s, need)
 	action.ID += "-" + needID(need) // It is the id of the button in the page.
-	return design.Attention{ID: needID(need), Tone: tone, Text: wordNeed(ctx, s, need), Action: action}
+	text := wordNeed(ctx, s, need)
+	item := text.String(ctx)
+	return design.Attention{
+		ID: needID(need), Tone: tone, Text: text, Action: action,
+		ActionLabel: kit.Fn(func(t *rx.Track) string {
+			return i18n.T(ctx, "web.dashboard.act.for", i18n.Str("action", action.Label.Getter(ctx)(t)), i18n.Str("item", item))
+		}),
+	}
 }
 
 // needRow is a need in the drawer that lists them all. With so many of them the buttons are quiet.
@@ -83,10 +98,12 @@ func (p *home) needRow(ctx context.Context, s sheet, need dashboard.Need) design
 	action.Variant = kit.Ghost
 	title := wordNeed(ctx, s, need).String(ctx)
 	row := design.Row{
-		ID:           needID(need),
-		Title:        title,
-		Actions:      []widgets.Action{action},
-		ActionLabels: []kit.Text{kit.Msg("web.dashboard.act.for", i18n.Str("action", action.Label.Resolve(ctx)), i18n.Str("item", title))},
+		ID:      needID(need),
+		Title:   title,
+		Actions: []widgets.Action{action},
+		ActionLabels: []kit.Text{kit.Fn(func(t *rx.Track) string {
+			return i18n.T(ctx, "web.dashboard.act.for", i18n.Str("action", action.Label.Getter(ctx)(t)), i18n.Str("item", title))
+		})},
 	}
 	if need.Kind == dashboard.NeedBalances {
 		row.Actions = append(row.Actions, widgets.Action{ID: "later", Label: kit.Msg("web.dashboard.act.later"), Variant: kit.Ghost,
@@ -105,8 +122,12 @@ func needID(need dashboard.Need) string {
 	return "need-" + string(need.Kind) + "-" + id
 }
 
+func paymentOf(need dashboard.Need) design.LatePayment {
+	return design.LatePayment{BillID: need.RecordID, Name: need.Name, ToDebt: need.ToDebt, Day: need.Day, Amount: need.Amount}
+}
+
 func wordNeed(ctx context.Context, s sheet, need dashboard.Need) design.Sentence {
-	name, amount := design.Word("name", need.Name), design.Word("amount", design.AmountText(need.Amount))
+	name, amount := design.Word("name", design.BudgetName(ctx, need.RecordID, need.Name)), design.Word("amount", design.AmountText(need.Amount))
 	day := design.Word("day", "")
 	if !need.Day.IsZero() {
 		day.Text = design.Day(ctx, need.Day, s.Today)
@@ -114,6 +135,10 @@ func wordNeed(ctx context.Context, s sheet, need dashboard.Need) design.Sentence
 	switch need.Kind {
 	case dashboard.NeedOverdrawn:
 		return design.Say("web.dashboard.need.overdrawn", name, amount)
+	case dashboard.NeedShort:
+		return design.Say("web.dashboard.need.short", name, amount, day)
+	case dashboard.NeedOverLimit:
+		return design.Say("web.dashboard.need.overLimit", name, amount)
 	case dashboard.NeedOver:
 		if need.DaysLeft == 0 {
 			return design.Say("web.dashboard.need.over.last", name, amount)
@@ -122,9 +147,17 @@ func wordNeed(ctx context.Context, s sheet, need dashboard.Need) design.Sentence
 	case dashboard.NeedNear:
 		return design.SayCount("web.dashboard.need.near", need.DaysLeft, name, amount)
 	case dashboard.NeedBillLate:
-		return design.Say("web.dashboard.need.billLate", name, amount, day)
+		return design.LateSentence(ctx, paymentOf(need), s.Today)
 	case dashboard.NeedBill:
-		return design.Say("web.dashboard.need.bill", name, amount, day)
+		return design.DueSentence(ctx, paymentOf(need), s.Today)
+	case dashboard.NeedIncome:
+		switch {
+		case need.Count == 1:
+			return design.Say("web.dashboard.need.income", name, amount, day)
+		case need.Amount.IsZero():
+			return design.SayCount("web.dashboard.need.incomeCount", need.Count)
+		}
+		return design.SayCount("web.dashboard.need.incomeMany", need.Count, amount)
 	case dashboard.NeedTaskLate:
 		return design.Say("web.dashboard.need.taskLate", name, day)
 	case dashboard.NeedTaskDue:

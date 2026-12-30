@@ -19,7 +19,7 @@ func TestVarsBalanceAggregationUnavailableWhenAccountFoldFails(t *testing.T) {
 			{ID: "valid", Name: "Valid", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: money.New(12500, "USD")},
 			{ID: "invalid", Class: domain.ClassAsset, Type: domain.TypeSavings, Currency: "USD", OpeningBalance: money.New(20000, "USD")},
 		},
-		Transactions: []domain.Transaction{{ID: "bad-currency", AccountID: "invalid", Date: now, Amount: money.New(100, "EUR")}},
+		Transactions: []domain.Transaction{{ID: "too-much", AccountID: "invalid", Date: now, Amount: money.New(math.MaxInt64, "USD")}},
 		Rates:        currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{})},
 		Now:          now,
 	}

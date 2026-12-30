@@ -38,6 +38,7 @@ type Driver struct {
 // collapse to one line, and ten small coffee runs rank as their true combined total.
 // `covers` is the category predicate — pass a rollup descendant set (EvaluateRollup)
 // or budget.TracksCategory.
+// It counts all the days it is given: the caller passes CountedUntil as the end.
 func TopDrivers(budget domain.Budget, all NettedLedger, start, end time.Time, rates currency.Rates, covers func(string) bool, n int, normalize func(string) string) ([]Driver, error) {
 	if n <= 0 {
 		return nil, nil
@@ -77,7 +78,7 @@ func TopDrivers(budget domain.Budget, all NettedLedger, start, end time.Time, ra
 		if err != nil {
 			return err
 		}
-		if conv.Amount <= 0 {
+		if conv.Amount == 0 {
 			return nil
 		}
 		disp := display(rawLabel(t))
@@ -106,7 +107,8 @@ func TopDrivers(budget domain.Budget, all NettedLedger, start, end time.Time, ra
 			continue
 		}
 		t = WholeIn(t, rates, limit.Currency)
-		if budget.TracksAnyTag(t.Tags) {
+		byTag := budget.TracksAnyTag(t.Tags)
+		if wholeByTag(budget, t) {
 			if !ownsTransactionScope(budget, t) {
 				continue
 			}
@@ -118,7 +120,7 @@ func TopDrivers(budget domain.Budget, all NettedLedger, start, end time.Time, ra
 		if t.HasSplits() {
 			var lines []money.Money
 			for _, s := range t.Splits {
-				if !covers(s.CategoryID) || !ownsSplitScope(budget, t, s) {
+				if !byTag && !covers(s.CategoryID) || !ownsSplitScope(budget, t, s) {
 					continue
 				}
 				lines = append(lines, s.Amount)
@@ -145,6 +147,9 @@ func TopDrivers(budget domain.Budget, all NettedLedger, start, end time.Time, ra
 	drivers := make([]Driver, 0, len(order))
 	for _, key := range order {
 		a := byKey[key]
+		if a.amount <= 0 {
+			continue
+		}
 		tags := make([]string, 0, len(a.tags))
 		for tg := range a.tags {
 			tags = append(tags, tg)

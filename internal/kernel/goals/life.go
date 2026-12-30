@@ -11,20 +11,22 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // change plans a change of one goal. A goal that comes back as it was is not saved.
 func (s service) change(ctx context.Context, name, goalID string, edit func(*kernel.Tx, domain.Goal) (domain.Goal, error)) (kernel.Receipt, error) {
 	return s.do(ctx, name, func(tx *kernel.Tx) error {
-		goal, err := kernel.Require(tx, kernel.Goals, goalID)
+		goal, err := goalbook.Require(tx, goalID, tx.Today())
 		if err != nil {
 			return err
 		}
 		if goal, err = edit(tx, goal); err != nil {
 			return err
 		}
-		return kernel.Put(tx, kernel.Goals, goal)
+		return goalbook.Put(tx, goal)
 	})
 }
 
@@ -51,8 +53,11 @@ func (s service) SetPlan(ctx context.Context, goalID string, monthly *money.Mone
 			goal.MonthlyContribution = money.Money{}
 			return goal, nil
 		}
-		if !monthly.IsPositive() || monthly.ExceedsMax() {
+		if !monthly.IsPositive() {
 			return goal, problem("monthly", ProblemMonthly)
+		}
+		if monthly.ExceedsMax() {
+			return goal, problem("monthly", ProblemTooLarge)
 		}
 		if monthly.Currency != goalCurrency(goal) {
 			return goal, problem("monthly", ProblemCurrency)
@@ -74,6 +79,9 @@ func (s service) SetDay(ctx context.Context, goalID string, day time.Time) (kern
 			if day = dateutil.CalendarDayUTC(day); day.Before(tx.Today()) {
 				return goal, problem("day", ProblemPast)
 			}
+			if err := kernel.CheckDay("day", day); err != nil {
+				return goal, err
+			}
 		}
 		goal.TargetDate = day
 		return goal, nil
@@ -87,6 +95,9 @@ func (s service) Pause(ctx context.Context, goalID string, until time.Time) (ker
 		}
 		if until = dateutil.CalendarDayUTC(until); !until.After(tx.Today()) {
 			return goal, problem("until", ProblemPause)
+		}
+		if err := kernel.CheckDay("until", until); err != nil {
+			return goal, err
 		}
 		return goal.WaitUntil(tx.Today(), until), nil
 	})
@@ -183,9 +194,15 @@ func (s service) CheckIn(ctx context.Context, goalID string) (kernel.Receipt, er
 
 func (s service) SetOrder(ctx context.Context, goalIDs []string) (kernel.Receipt, error) {
 	return s.do(ctx, "goals.set-order", func(tx *kernel.Tx) error {
-		all, err := kernel.List(tx, kernel.Goals)
+		all, err := goalbook.All(tx, tx.Today())
 		if err != nil {
 			return err
+		}
+		for _, id := range goalIDs {
+			if !slices.ContainsFunc(all, func(g domain.Goal) bool { return g.ID == id }) {
+				_, err := goalbook.Require(tx, id, tx.Today()) // somebody removed it while the page was open
+				return err
+			}
 		}
 		return number(tx, inOrder(goalplan.Ordered(all), goalIDs))
 	})
@@ -216,7 +233,7 @@ func number(tx *kernel.Tx, all []domain.Goal) error {
 			continue
 		}
 		goal.FundingOrder = i + 1
-		if err := kernel.Put(tx, kernel.Goals, goal); err != nil {
+		if err := goalbook.Put(tx, goal); err != nil {
 			return err
 		}
 	}
@@ -226,7 +243,7 @@ func number(tx *kernel.Tx, all []domain.Goal) error {
 // comesLast gives a new goal the last place. The others only get a number when that is the one way
 // to do so: without a saved order a goal goes by its day.
 func comesLast(tx *kernel.Tx, id string) error {
-	all, err := kernel.List(tx, kernel.Goals)
+	all, err := goalbook.All(tx, tx.Today())
 	if err != nil {
 		return err
 	}
@@ -246,7 +263,7 @@ func comesLast(tx *kernel.Tx, id string) error {
 func (s service) Remove(ctx context.Context, goalID string) (Freed, error) {
 	var out Freed
 	receipt, err := s.do(ctx, "goals.remove", func(tx *kernel.Tx) error {
-		goal, err := kernel.Require(tx, kernel.Goals, goalID)
+		goal, err := goalbook.Require(tx, goalID, tx.Today())
 		if err != nil {
 			return err
 		}
@@ -256,10 +273,10 @@ func (s service) Remove(ctx context.Context, goalID string) (Freed, error) {
 		if out.Amount, err = freed(tx, goal); err != nil {
 			return err
 		}
-		if err := forget(tx, goalID); err != nil {
+		if err := Forget(tx, goalID); err != nil {
 			return err
 		}
-		_, err = kernel.Delete(tx, kernel.Goals, goalID)
+		_, err = goalbook.Delete(tx, goalID)
 		return err
 	})
 	if err != nil {
@@ -269,8 +286,26 @@ func (s service) Remove(ctx context.Context, goalID string) (Freed, error) {
 	return out, nil
 }
 
-// forget takes a goal that goes away out of every record that names it.
-func forget(tx *kernel.Tx, goalID string) error {
+// gone looks after goals that go away in another way than Remove, such as one that saved for a bill.
+func gone(tx *kernel.Tx) error {
+	changes, err := kernel.Deltas(tx, kernel.Goals)
+	if err != nil {
+		return err
+	}
+	for _, c := range changes {
+		if c.After != nil {
+			continue
+		}
+		if err := Forget(tx, c.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Forget takes a goal that goes away out of every record and rule of this area that names it. Sync uses it
+// too, when the other device added something for a goal that this one removed.
+func Forget(tx *kernel.Tx, goalID string) error {
 	transactions, err := kernel.List(tx, kernel.Transactions)
 	if err != nil {
 		return err
@@ -297,7 +332,7 @@ func forget(tx *kernel.Tx, goalID string) error {
 			return err
 		}
 	}
-	budgets, err := kernel.List(tx, kernel.Budgets)
+	budgets, err := kernelread.LiveBudgets(tx)
 	if err != nil {
 		return err
 	}
@@ -314,10 +349,5 @@ func forget(tx *kernel.Tx, goalID string) error {
 			return err
 		}
 	}
-	rule, err := readRule(tx)
-	if err != nil || rule.TargetGoalID != goalID {
-		return err
-	}
-	rule.TargetGoalID, rule.Enabled = "", false
-	return rule.save(tx)
+	return nil
 }

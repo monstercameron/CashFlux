@@ -9,58 +9,32 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// The kinds of alert this page tells apart, as the last word of their copy keys.
-const (
-	bill        = "bill"
-	oldBalance  = "old"
-	task        = "task"
-	budget      = "budget"
-	low         = "low"
-	transaction = "transaction"
-	report      = "report"
-	rate        = "rate"
-	backup      = "backup"
-	other       = "other"
-)
-
-// kindOf reads the kind of an alert from what settles it, what it is about and where it leads,
-// because the kernel does not name it yet.
-func kindOf(a notifications.Alert) string {
-	if a.Kind == notifications.BackupDue {
-		return backup
-	}
-	switch a.Action.Kind {
-	case notifications.PayBill:
-		return bill
-	case notifications.ConfirmBalance:
-		return oldBalance
-	case notifications.CompleteTask:
-		return task
-	}
-	switch a.About.Kind {
-	case notifications.AboutBudget:
-		return budget
-	case notifications.AboutAccount:
-		return low
-	case notifications.AboutTransaction:
-		return transaction
-	case notifications.AboutTask:
-		return task
-	}
-	switch a.Link {
-	case "/reports":
-		return report
-	case "/settings":
-		return rate
-	}
-	return other
+// words are the last words of the copy keys for several alerts of a kind.
+var words = map[notifications.Kind]string{
+	notifications.BillDue:       "bill",
+	notifications.BudgetOver:    "budget",
+	notifications.BudgetNear:    "budget",
+	notifications.BalanceOld:    "old",
+	notifications.BalanceLow:    "low",
+	notifications.Overdrawn:     "low",
+	notifications.RunsShort:     "low",
+	notifications.OverLimit:     "low",
+	notifications.LargeCharge:   "transaction",
+	notifications.UnusualCharge: "transaction",
+	notifications.Paycheck:      "transaction",
+	notifications.PayAbsent:     "transaction",
+	notifications.TaskDue:       "task",
+	notifications.Summary:       "report",
+	notifications.BackupDue:     "backup",
+	notifications.RateMissing:   "rate",
+	notifications.Posted:        "other",
 }
 
 // button leads to where an alert is settled, with the record already chosen. An alert that is only
@@ -69,41 +43,61 @@ func (p *page) button(a notifications.Alert) (widgets.Action, bool) {
 	about, settles := url.QueryEscape(a.About.ID), url.QueryEscape(a.Action.ID)
 	word, href := "open", a.Link
 	may := p.kernel.Allows(kernel.EditRecords)
-	switch kind := kindOf(a); {
-	case kind == bill && may:
-		word, href = "pay", "/recurring?pay="+settles+"&due="+a.Action.Day.Format(time.DateOnly)
-	case kind == bill:
-		href = "/recurring?open=" + settles
-	case kind == oldBalance && may:
-		word, href = "balance", "/accounts?confirm="+settles
-	case kind == oldBalance:
-		href = "/accounts?open=" + settles
-	case kind == low && may:
-		word, href = "move", "/accounts?open=transfer&to="+about
-		if a.Amount != nil && a.Amount.IsNegative() {
-			abs := a.Amount.Abs()
-			href += "&amount=" + url.QueryEscape(money.FormatMinor(abs.Amount, currency.Decimals(abs.Currency)))
+	var amount money.Money
+	if a.Amount != nil {
+		amount = *a.Amount
+	}
+	switch a.Kind {
+	case notifications.BillDue:
+		switch {
+		case !may:
+			href = "/recurring?open=" + settles
+		default:
+			if word = "pay"; a.Action.ToDebt {
+				word = "move"
+			}
+			href = design.PayLate(design.LatePayment{BillID: a.Action.ID, ToDebt: a.Action.ToDebt, Day: a.Action.Day, Amount: amount})
 		}
-	case kind == low:
+	case notifications.BalanceOld:
+		href = "/accounts?open=" + settles
+		if may {
+			word, href = "balance", "/accounts?confirm="+settles
+		}
+	case notifications.BalanceLow, notifications.Overdrawn:
 		href = "/accounts?open=" + about
-	case kind == budget && may && a.Severity == notifications.Critical:
-		word, href = "move", "/budgets?cover="+about
-	case kind == budget:
+		if may {
+			if !amount.IsNegative() {
+				amount = money.Money{} // it is only low, and nobody knows what it needs
+			}
+			word, href = "move", design.MoveTo(a.About.ID, amount)
+		}
+	case notifications.RunsShort, notifications.OverLimit:
+		href = "/accounts?open=" + about
+		if may {
+			word, href = "move", design.MoveTo(a.About.ID, amount)
+		}
+	case notifications.BudgetOver, notifications.BudgetNear:
 		word, href = "budget", "/budgets?open="+about
-	case kind == task:
+		if may && a.Severity == notifications.Critical && about != budgets.EverydayID {
+			word, href = "move", "/budgets?cover="+about
+		}
+	case notifications.PayAbsent:
+		word, href = "review", "/recurring?open=check"
+	case notifications.TaskDue:
 		word, href = "todo", "/todo?open="+about
-	case kind == transaction:
+	case notifications.LargeCharge, notifications.UnusualCharge, notifications.Paycheck:
 		word, href = "transaction", "/transactions?open="+about
-	case kind == report:
+	case notifications.Summary:
 		word = "report"
 		if !a.About.From.IsZero() && !a.About.To.IsZero() {
 			href = "/reports?from=" + a.About.From.Format(time.DateOnly) + "&to=" + a.About.To.Format(time.DateOnly)
 		}
-	case kind == backup && may:
-		word, href = "backup", "/settings?view=data&open=backup"
-	case kind == backup:
+	case notifications.BackupDue:
 		href = "/settings?view=data"
-	case kind == rate:
+		if may {
+			word, href = "backup", "/settings?view=data&open=backup"
+		}
+	case notifications.RateMissing:
 		href = "/settings?view=currencies"
 		if may {
 			word = "rate"
@@ -113,7 +107,7 @@ func (p *page) button(a notifications.Alert) (widgets.Action, bool) {
 }
 
 func (p *page) doneButton(a notifications.Alert, then func()) (widgets.Action, bool) {
-	if kindOf(a) != task || p.tasks == nil || !p.kernel.Allows(kernel.EditRecords) || a.Action.ID == "" {
+	if a.Kind != notifications.TaskDue || p.tasks == nil || !p.kernel.Allows(kernel.EditRecords) || a.Action.ID == "" {
 		return widgets.Action{}, false
 	}
 	taskID := a.Action.ID

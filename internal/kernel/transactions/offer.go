@@ -15,7 +15,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 	"github.com/monstercameron/CashFlux/internal/txnlinks"
 )
 
@@ -27,10 +29,10 @@ const (
 func (s service) LinkOffer(ctx context.Context, transactionID, search string) ([]LinkGroup, error) {
 	return query(ctx, s, func(b *books) ([]LinkGroup, error) {
 		t, err := b.one(transactionID)
-		if err != nil || t.IsTransfer() || t.IsBalanceCheckpoint() || t.Amount.IsZero() {
+		if err != nil || t.IsTransfer() || t.OnlyCorrects() || t.Amount.IsZero() {
 			return nil, err
 		}
-		o := offer{b: b, t: t, text: strings.ToLower(strings.TrimSpace(search)), number: writtenNumber(search)}
+		o := offer{b: b, t: t, text: strings.ToLower(strings.TrimSpace(search)), amount: unsigned(sought(search))}
 		bills, err := o.bills()
 		if err != nil {
 			return nil, err
@@ -62,9 +64,16 @@ func (s service) LinkOffer(ctx context.Context, transactionID, search string) ([
 
 // offer looks for what a transaction can belong to.
 type offer struct {
-	b            *books
-	t            domain.Transaction
-	text, number string
+	b      *books
+	t      domain.Transaction
+	text   string
+	amount soughtAmount
+}
+
+// unsigned forgets the direction: everything on offer goes the way that fits.
+func unsigned(s soughtAmount) soughtAmount {
+	s.sign = 0
+	return s
 }
 
 // wants reports whether a choice is to be shown: what is likely when nobody searches, and what the
@@ -76,7 +85,7 @@ func (o offer) wants(likely bool, name string, amount *money.Money) bool {
 	if strings.Contains(strings.ToLower(name), o.text) {
 		return true
 	}
-	return amount != nil && o.number != "" && o.number == writtenNumber(o.b.rates.TwoDecimals.Plain(amount.Abs()))
+	return amount != nil && o.amount.is(*amount, o.b.rates.TwoDecimals)
 }
 
 // bills returns the due dates around the payment that are not dealt with. Each bill comes once, with
@@ -89,21 +98,23 @@ func (o offer) bills() ([]LinkChoice, error) {
 	if err != nil {
 		return nil, err
 	}
+	accounts, err := kernel.List(o.b.r, kernel.Accounts)
+	if err != nil {
+		return nil, err
+	}
 	settled, err := kernelread.Settled(o.b.r)
 	if err != nil {
 		return nil, err
 	}
 	paid := dateutil.CalendarDayUTC(o.t.Date)
-	payment := []billmatch.Txn{{ID: o.t.ID, Date: paid, Payee: o.b.payee(o.t), CategoryID: o.t.CategoryID, AmountMinor: o.t.Amount.Amount, Currency: o.t.Amount.Currency}}
+	on, _ := domain.AccountByID(accounts, o.t.AccountID)
+	payment := []billmatch.Txn{{ID: o.t.ID, AccountID: o.t.AccountID, Charge: lookback.PaidWithDebt(on, o.t, o.b.category[o.t.CategoryID].Name), Date: paid, Payee: o.b.payee(o.t), CategoryID: o.t.CategoryID, AmountMinor: o.t.Amount.Amount, Currency: o.t.Amount.Currency}}
 	var out []LinkChoice
 	for _, item := range items {
-		if !item.Amount.IsNegative() {
+		if !item.Amount.IsNegative() || !item.RemovedOn.IsZero() {
 			continue
 		}
-		size, err := item.Amount.AbsChecked()
-		if err != nil {
-			return nil, err
-		}
+		debt, _ := txnclassify.DebtPaidBy(item, accounts)
 		var best LinkChoice
 		item.NextDue = day(item.NextDue, item.NextDue)
 		for _, p := range item.Payments(paid.AddDate(0, 0, -billReach), paid.AddDate(0, 0, billReach)) {
@@ -113,8 +124,12 @@ func (o offer) bills() ([]LinkChoice, error) {
 			} else if done || best.RecordID != "" && daysBetween(due, paid) >= daysBetween(best.Day, paid) {
 				continue
 			}
+			size, err := item.AmountOn(p.Scheduled).AbsChecked()
+			if err != nil {
+				return nil, err
+			}
 			expected := billmatch.Occurrence{RecurringID: item.ID, DueDate: p.Scheduled, Day: due, Payee: o.b.names.Resolve(item.Label),
-				CategoryID: item.CategoryID, AmountMinor: size.Amount, Currency: size.Currency}
+				CategoryID: item.CategoryID, AmountMinor: size.Amount, Currency: size.Currency, DebtID: debt.ID}
 			best = LinkChoice{RecordID: item.ID, Name: item.Label, Day: due, Amount: &size, Likely: len(billmatch.Candidates(expected, payment, nil)) > 0}
 		}
 		if best.RecordID != "" && o.wants(best.Likely, best.Name, best.Amount) {
@@ -133,7 +148,7 @@ func (o offer) refunds() []LinkChoice {
 	}
 	myShop := o.b.shop(o.t)
 	var out []LinkChoice
-	for _, other := range o.b.newest() {
+	for other := range o.b.newest() {
 		purchase, refund := other, o.t
 		if o.t.Amount.IsNegative() {
 			purchase, refund = o.t, other
@@ -154,25 +169,19 @@ func (o offer) refunds() []LinkChoice {
 // refundIndex precomputes how much of each original purchase has already been refunded and which
 // transaction IDs are already linked as refunds, in a single O(N + L) pass.
 func (b *books) refundIndex() (refundedByOrig map[string]int64, refundIDs map[string]bool) {
-	byID := make(map[string]domain.Transaction, len(b.all))
-	for _, t := range b.all {
+	all, _ := b.txns()
+	byID := make(map[string]domain.Transaction, len(all))
+	for _, t := range all {
 		byID[t.ID] = t
 	}
-	refundedByOrig = make(map[string]int64)
-	refundIDs = make(map[string]bool)
+	refundedByOrig, refundIDs = make(map[string]int64), make(map[string]bool)
 	for _, l := range b.links {
-		if l.Kind != domain.TxnLinkRefundPair || len(l.TxnIDs) < 2 {
-			continue
-		}
-		if len(l.TxnIDs) == 2 {
+		if l.Kind == domain.TxnLinkRefundPair && len(l.TxnIDs) == 2 {
 			refundIDs[l.TxnIDs[1]] = true
 		}
-		orig, ok1 := byID[l.TxnIDs[0]]
-		ref, ok2 := byID[l.TxnIDs[1]]
-		if !ok1 || !ok2 || !strings.EqualFold(strings.TrimSpace(orig.Amount.Currency), strings.TrimSpace(ref.Amount.Currency)) {
-			continue
-		}
-		refundedByOrig[orig.ID] += txnlinks.RefundNet(l, orig, ref).Amount
+	}
+	for _, r := range txnlinks.Refunds(byID, b.links) {
+		refundedByOrig[r.Purchase.ID] += r.Net.Amount
 	}
 	return refundedByOrig, refundIDs
 }
@@ -180,7 +189,7 @@ func (b *books) refundIndex() (refundedByOrig map[string]int64, refundIDs map[st
 // canRefundWith reports whether money can have come back for a purchase using precomputed refund maps:
 // on the same day or later, in the same currency, and not more than is left of the purchase.
 func (b *books) canRefundWith(purchase, refund domain.Transaction, refundedByOrig map[string]int64, refundIDs map[string]bool) bool {
-	if !purchase.IsExpense() || !refund.IsIncome() || purchase.IsBalanceCheckpoint() || refund.IsBalanceCheckpoint() ||
+	if !purchase.IsExpense() || !refund.IsIncome() || purchase.OnlyCorrects() || refund.OnlyCorrects() ||
 		purchase.Amount.Currency != refund.Amount.Currency || refundIDs[refund.ID] ||
 		dateutil.CalendarDayUTC(refund.Date).Before(dateutil.CalendarDayUTC(purchase.Date)) {
 		return false
@@ -211,10 +220,13 @@ func (o offer) debts() ([]LinkChoice, error) {
 			before[rule.DebtAccountID] = true
 		}
 	}
-	for _, past := range o.b.all {
-		if past.BillAccountID != "" && shop != "" && o.b.shop(past) == shop {
+	if err := o.b.eachTxn(func(past *domain.Transaction) error {
+		if past.BillAccountID != "" && shop != "" && o.b.shopOf(past) == shop {
 			before[past.BillAccountID] = true
 		}
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	var out []LinkChoice
 	for _, a := range o.b.accounts {

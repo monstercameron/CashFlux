@@ -29,8 +29,9 @@ func TestCourseLimitSkipsOffScreenPausedGoalsAndKeepsTotalsExact(t *testing.T) {
 		g := wish(fmt.Sprintf("pause-%d", i), on(2026, time.Month(7+i), 28))
 		g.MonthlyContribution = usd(10000)
 		g.PausedUntil = on(2026, 5, 1)
+		g.OwnerID, g.Scope = "ben", domain.ScopeIndividual
 		if i == 4 {
-			g.OwnerID, g.Scope = "ann", domain.ScopeIndividual
+			g.OwnerID = "ann"
 		}
 		all = append(all, g)
 	}

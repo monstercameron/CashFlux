@@ -45,9 +45,10 @@ func (p *page) side(ctx context.Context, now rx.Getter[categories.Page], kind ca
 	title := kit.Msg("web.categories." + string(kind))
 	return design.Rows(ctx, design.RowsOpts{
 		Label: title, OnFold: p.fold,
+		MissingSaid: func(t *rx.Track) bool { return len(now(t).Missing) > 0 },
 		Groups: func(t *rx.Track) []design.Group {
 			page, side := now(t), of(t)
-			shows := showing{canEdit: page.CanEdit, all: p.rc.Query(t, design.SearchKey) != "", unfolded: p.unfolded(t)}
+			shows := showing{canEdit: page.CanEdit, all: p.loadedSearch.Get(t) != "", unfolded: p.unfolded(t)}
 			group := design.Group{ID: string(kind), Fixed: true, Title: title.Getter(ctx)(t), Note: i18n.T(ctx, "web.categories.since"), Total: &side.Total}
 			for _, category := range side.Categories {
 				group.Rows = append(group.Rows, p.row(ctx, shows, category))
@@ -58,7 +59,7 @@ func (p *page) side(ctx context.Context, now rx.Getter[categories.Page], kind ca
 				}
 			}
 			rest("none", pageOf("/transactions", "category", "none", "from", page.Since.Format(dayWord), "to", page.Today.Format(dayWord)), side.Without)
-			rest("elsewhere."+string(kind), "", side.Elsewhere)
+			rest("elsewhere."+string(kind), pageOf("/transactions", "elsewhere", string(kind), "from", page.Since.Format(dayWord), "to", page.Today.Format(dayWord)), side.Elsewhere)
 			return []design.Group{group}
 		},
 	})
@@ -103,7 +104,7 @@ func figures(ctx context.Context, c categories.Category) design.Row {
 		out.Shares = shares(c)
 	}
 	if c.Own != nil {
-		out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.categories.row.own", i18n.Str("amount", design.AmountText(c.Own.Amount)), i18n.Str("name", c.Name))})
+		out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.categories.row.own", i18n.Str("amount", design.AmountText(c.Own.Amount)), design.Named("name", c.Name))})
 	}
 	if c.Deductible {
 		out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.categories.row.tax")})
@@ -117,13 +118,13 @@ func figures(ctx context.Context, c categories.Category) design.Row {
 		out.Reading = i18n.T(ctx, "web.categories.row.never")
 	default:
 		if unknown(c.Total) {
-			out.Reading = i18n.T(ctx, "web.categories.row.noRate", i18n.Str("currencies", listed(ctx, c.Total.Missing)))
+			out.Reading = i18n.T(ctx, "web.categories.row.noRate", i18n.Str("currencies", design.Listed(ctx, c.Total.Missing)))
 			break
 		}
 		// The page says once what a missing exchange rate means. A row only marks that it has one.
 		out.Total = &kernel.Total{Amount: c.Total.Amount}
 		if !c.Total.Complete() {
-			out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.categories.row.without", i18n.Str("currencies", listed(ctx, c.Total.Missing))), Tone: design.Watch})
+			out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.categories.row.without", i18n.Str("currencies", design.Listed(ctx, c.Total.Missing))), Tone: design.Watch})
 		}
 	}
 	return out
@@ -166,19 +167,24 @@ func (p *page) remove(ctx context.Context, c categories.Category) {
 		return
 	}
 	movedUp := rx.New("")
+	now, _ := p.data.Get(rx.Untracked())
+	nextID := nextTitleID(now, p.unfolded(rx.Untracked()), c.ID)
 	p.do.Run(design.RunOpts{
 		Do: func(ctx context.Context) (kernel.Receipt, error) {
 			removed, err := p.area.Remove(ctx, c.ID, c.Stamp)
-			movedUp.Set(listed(ctx, removed.MovedUp))
+			movedUp.Set(design.Listed(ctx, removed.MovedUp))
 			return removed.Receipt, err
 		},
 		Done: kit.Fn(func(t *rx.Track) string {
 			if names := movedUp.Get(t); names != "" {
-				return i18n.T(ctx, "web.categories.did.deleteUp", i18n.Str("names", names))
+				return i18n.T(ctx, "web.categories.did.deleteUp", design.Named("names", names))
 			}
 			return i18n.T(ctx, "web.categories.did.delete")
 		}),
-		Then: func(kernel.Receipt) { p.leaveRecord(c.ID) },
+		Then: func(kernel.Receipt) {
+			p.leaveRecord(c.ID)
+			p.focusRow(nextID)
+		},
 	})
 }
 

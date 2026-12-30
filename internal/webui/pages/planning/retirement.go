@@ -116,24 +116,31 @@ func (r *retiring) saving(a assumed) func(context.Context) (kernel.Receipt, erro
 
 // sheet tries assumptions and offers to save them.
 func (r *retiring) sheet(ctx context.Context, value rx.Getter[planning.Retirement]) h.Node {
-	currency := value(rx.Untracked()).Now.Amount.Currency
+	currency := func(t *rx.Track) string { return value(t).Now.Amount.Currency }
+	return design.Anew(ctx, currency, nil, func(ctx context.Context, currency string) h.Node { return r.trying(ctx, value, currency) })
+}
+
+func (r *retiring) trying(ctx context.Context, value rx.Getter[planning.Retirement], currency string) h.Node {
 	return design.Worksheet(ctx, design.WorksheetOpts[assumed]{
+		OnPage: true,
 		Fields: func(model *validate.TypedForm[assumed]) []widgets.FormField[assumed] {
-			r.draft = model
 			return assumptionFields(model, currency)
 		},
+		Shown: func(model *validate.TypedForm[assumed]) { r.draft = model },
 		Result: func(ctx context.Context, draft assumed) ([]design.Sentence, error) {
 			saved := r.data.Peek().Saved
 			if reflect.DeepEqual(draft, assumedIn(saved)) {
-				r.tried.Set(nil)
+				design.WhenHeard(ctx, func() { r.tried.Set(nil) })
 				return nil, nil
 			}
 			asked := draft.stamped(saved.Stamp)
-			if _, err := r.area.Retirement(ctx, &asked); errors.Is(err, kernel.ErrInvalid) {
-				r.tried.Set(nil)
+			_, err := r.area.Retirement(ctx, &asked)
+			// A person can go back, save or type on in the meantime. Then this is not heard.
+			if errors.Is(err, kernel.ErrInvalid) {
+				design.WhenHeard(ctx, func() { r.tried.Set(nil) })
 				return nil, err
 			}
-			r.tried.Set(&asked)
+			design.WhenHeard(ctx, func() { r.tried.Set(&asked) })
 			return nil, nil
 		},
 		Save:      func(ctx context.Context, draft assumed) (kernel.Receipt, error) { return r.saving(draft)(ctx) },
@@ -184,7 +191,7 @@ func takesRows(ctx context.Context, v planning.Retirement) []design.Row {
 		{ID: "there", Title: msg(ctx, "takes.there"), Reading: reached},
 	}
 	if v.Futures != nil {
-		out = append(out, design.Row{ID: "futures", Title: plural(ctx, "takes.futures", v.Horizon), Detail: msg(ctx, "takes.simulated"), Reading: msg(ctx, "takes.of", i18n.Int("count", *v.Futures))})
+		out = append(out, design.Row{ID: "futures", Title: plural(ctx, "takes.futures", v.Horizon), Detail: msg(ctx, "takes.simulated"), Reading: msg(ctx, "takes.of", design.Count("count", *v.Futures))})
 	}
 	return out
 }

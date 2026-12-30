@@ -193,3 +193,13 @@ func TestWithoutHome(t *testing.T) {
 		}
 	}
 }
+
+// A link that names a member who left the household opens the saved view for everybody.
+func TestASavedViewOfAMemberWhoLeftOpens(t *testing.T) {
+	app, _ := savedCorner(t)
+	s := app.Open(t, "/transactions", "/transactions?saved=v&member=gone", page.Page(transactions.New(app.Kernel)), page.Copy)
+	s.WaitFor("the saved view", has(s, "Corner"))
+	if text := s.Text(); strings.Contains(text, "no longer exists") {
+		t.Errorf("the page says %q", text)
+	}
+}

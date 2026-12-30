@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/catname"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -110,6 +111,9 @@ func ValidateAccount(a domain.Account) Issues {
 	if a.StatementDay < 0 || a.StatementDay > 31 {
 		is.add("statementDay", "must be between 1 and 31")
 	}
+	if a.IsLiability() && a.PaymentIncludes != nil && a.PaymentIncludes.IsPositive() && a.MinPayment.Amount <= a.PaymentIncludes.Amount {
+		is.add("minPayment", "must exceed taxes and insurance included in the payment")
+	}
 	// A rate that was never recorded is not a negative rate (WF4-b): there is
 	// nothing to reject when nobody has filled one in.
 	if r, ok := a.RateAPR(); ok {
@@ -117,6 +121,15 @@ func ValidateAccount(a domain.Account) Issues {
 			is.add("interestRateApr", "must be a finite number")
 		} else if r < 0 {
 			is.add("interestRateApr", "cannot be negative")
+		}
+	}
+	for _, rc := range a.RateHistory {
+		if math.IsNaN(rc.APR) || math.IsInf(rc.APR, 0) {
+			is.add("rateHistory", "must be a finite number")
+			break
+		} else if rc.APR < 0 {
+			is.add("rateHistory", "cannot be negative")
+			break
 		}
 	}
 	if math.IsNaN(a.APY) || math.IsInf(a.APY, 0) {
@@ -269,6 +282,31 @@ func ValidateBudget(b domain.Budget) Issues {
 	}
 	if !b.Period.Valid() {
 		is.add("period", "is invalid")
+	}
+	for day, period := range b.PeriodHistory {
+		if _, err := time.Parse(time.DateOnly, day); err != nil || !period.Valid() {
+			is.add("periodHistory", "is invalid")
+		}
+	}
+	for day, dir := range b.DirectionHistory {
+		if _, err := time.Parse(time.DateOnly, day); err != nil || dir != "" && dir != domain.DirectionSpend && dir != domain.DirectionSave {
+			is.add("directionHistory", "is invalid")
+		}
+	}
+	for day, grid := range b.GridHistory {
+		if _, err := time.Parse(time.DateOnly, day); err != nil || grid.WeekStart < time.Sunday || grid.WeekStart > time.Saturday {
+			is.add("gridHistory", "is invalid")
+		}
+	}
+	for day, was := range b.CarriedUntil {
+		if until, err := time.Parse(time.DateOnly, day); err != nil || !was.Since.Before(until) || was.CapPeriods < 0 {
+			is.add("carriedUntil", "is invalid")
+		}
+	}
+	for day := range b.ReleasedCarry {
+		if _, err := time.Parse(time.DateOnly, day); err != nil {
+			is.add("releasedCarry", "is invalid")
+		}
 	}
 	if b.TrackingOnly {
 		if b.Limit.Amount < 0 {

@@ -25,22 +25,38 @@ import (
 // menuDrawer chooses the pages of the menu.
 const menuDrawer = "menu"
 
-func (p *page) appearance(ctx context.Context) h.Node {
-	data, speech := design.Read(ctx, p.area.Appearance), design.Read(ctx, p.area.Calendar)
+// lookTopic is the look: what this browser has for itself, around what everyone in the household has. The
+// keys stand last, and only once there is what stands above them, which would push them off the window.
+func (p *page) lookTopic(ctx context.Context, missing *design.Data[absent]) h.Node {
+	data := design.Read(ctx, p.area.Appearance)
+	above := func(t *rx.Track) bool {
+		_, asked := missing.Get(t)
+		return asked && (data.Ready(t) || data.Err(t) != nil)
+	}
+	return h.Fragment(
+		p.mode(ctx),
+		orNotYet(appearance, missing, func(ctx context.Context) h.Node { return p.appearance(ctx, data) })(ctx),
+		h.If(above, p.singleKeys),
+	)
+}
+
+func (p *page) appearance(ctx context.Context, data *design.Data[settings.Appearance]) h.Node {
+	speech := design.Read(ctx, p.area.Calendar)
 	top := section{viewOnly: func(t *rx.Track) bool { now, ok := data.Get(t); return ok && !now.CanEdit }}
 	return h.Fragment(
 		p.language(ctx, speech),
 		top.draw(ctx, design.Load(ctx, design.LoadOpts[settings.Appearance]{Data: data, Lines: 8, View: p.look})),
-		p.drawer(ctx, data.Ready, func(id string) kit.Text {
+		drawerOf(ctx, p, data, func(id string) kit.Text {
 			if id == coloursDrawer {
 				return kit.Msg("web.settings.colours")
 			}
 			return kit.Msg("web.settings.menu")
-		}, func(ctx context.Context, id string, close func()) h.Node {
-			now := data.Peek()
+		}, func(id string, a, b settings.Appearance) bool {
+			return a.CanEdit == b.CanEdit && (id == menuDrawer || design.Same(a, b))
+		}, func(ctx context.Context, now settings.Appearance, id string, close func()) h.Node {
 			switch {
 			case !now.CanEdit:
-				return design.Gone(ctx, close)
+				return viewOnlyDrawer(ctx, close)
 			case id == coloursDrawer:
 				return p.colours(ctx, now, close)
 			case id == menuDrawer:

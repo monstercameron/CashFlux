@@ -249,6 +249,12 @@ func TestAMissingRateIsNamedInAnyMix(t *testing.T) {
 		}
 		for _, side := range page(t, accounts.New(f.Kernel), accounts.View{}).Sides {
 			slices.Sort(missing[side.Kind])
+			if sums[side.Kind] == 0 || side.Total == nil { // every amount is above zero, so nothing had a rate
+				if side.Total != nil || sums[side.Kind] != 0 {
+					t.Errorf("seed %d, %s: %+v, want %d", seed, side.Kind, side.Total, sums[side.Kind])
+				}
+				continue
+			}
 			if side.Total.Amount != usd(sums[side.Kind]) || !slices.Equal(side.Total.Missing, missing[side.Kind]) {
 				t.Errorf("seed %d, %s: %+v, want %d without %v", seed, side.Kind, side.Total, sums[side.Kind], missing[side.Kind])
 			}

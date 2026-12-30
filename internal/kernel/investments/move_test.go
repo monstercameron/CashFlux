@@ -28,8 +28,8 @@ func moving(t testing.TB, api investments.API, id, account string) investments.E
 	return *form.Edit
 }
 
-// A holding moves whole and with its sales. No balance changes, nothing is booked, and what is there already
-// stays beside it (#630).
+// A holding moves what is still held while past sales stay in the account where they took place.
+// No balance changes, nothing is booked, and what is there already stays beside it (#630).
 func TestMove(t *testing.T) {
 	f, api := traded(t)
 	kerneltest.Seed(t, f, kernel.Accounts, account("other", domain.TypeRetirement, usd(1000), on(2024, 1, 1)))
@@ -45,7 +45,7 @@ func TestMove(t *testing.T) {
 	booked := kerneltest.All(t, f, kernel.Transactions)
 	old, was := open(t, api, "h"), page(t, api, investments.View{Months: 12})
 
-	want := investments.Move{Sales: 1,
+	want := investments.Move{
 		From: investments.MoveSide{AccountID: "broker", Account: "The broker", Balance: usd(500700), Before: worth(135000, 0), After: worth(0, 0)},
 		To:   investments.MoveSide{AccountID: "other", Account: "The other", Balance: usd(1000), Before: worth(100, 0), After: worth(135100, 0), Behind: true},
 	}
@@ -64,9 +64,6 @@ func TestMove(t *testing.T) {
 	for i := range now.Purchases {
 		now.Purchases[i].Stamp = old.Stamp
 	}
-	if len(now.Sales) == 1 {
-		now.Sales[0].AccountID, now.Sales[0].Account = old.Sales[0].AccountID, old.Sales[0].Account
-	}
 	if !reflect.DeepEqual(now, old) {
 		t.Errorf("more changed than the account:\n%+v\n%+v", now, old)
 	}
@@ -80,7 +77,7 @@ func TestMove(t *testing.T) {
 	if len(is.Behind) != 1 || is.Behind[0] != (investments.Behind{AccountID: "other", Account: "The other", Balance: usd(1000), Holdings: usd(135100)}) {
 		t.Errorf("behind %+v", is.Behind)
 	}
-	if sale, err := api.Sale(t.Context(), "sold"); err != nil || sale.AccountID != "other" || !sale.CanTakeBack {
+	if sale, err := api.Sale(t.Context(), "sold"); err != nil || sale.AccountID != "broker" || !sale.CanTakeBack {
 		t.Errorf("%+v, %v", sale, err)
 	}
 	if _, err := api.Edit(t.Context(), edit); !errors.Is(err, kernel.ErrConflict) {
@@ -88,11 +85,15 @@ func TestMove(t *testing.T) {
 	}
 	undo(t, f, receipt, before)
 
-	// The old account can be closed, and the sale is taken back where the holding is.
+	// The old account can be closed, the sale stays in it, and taking the sale back restores the shares
+	// to the holding where it is now.
 	works(t)(api.Edit(t.Context(), moving(t, api, "h", "other")))
 	closed := account("broker", domain.TypeInvestment, usd(500000), on(2024, 1, 1))
 	closed.Archived = true
 	kerneltest.Seed(t, f, kernel.Accounts, closed)
+	if sale, err := api.Sale(t.Context(), "sold"); err != nil || sale.AccountID != "broker" || !sale.CanTakeBack {
+		t.Errorf("sale with archived old account: %+v, %v", sale, err)
+	}
 	works(t)(api.TakeBack(t.Context(), "sold"))
 	if h := open(t, api, "h"); h.Shares != 10*one || *h.Cost != usd(100000) || h.AccountID != "other" {
 		t.Errorf("%+v", h.Row)

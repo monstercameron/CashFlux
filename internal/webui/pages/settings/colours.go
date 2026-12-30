@@ -53,7 +53,7 @@ func (p *page) colours(ctx context.Context, now settings.Appearance, close func(
 		return look
 	}
 	return design.Editor(ctx, design.EditorOpts[settings.OwnColours]{
-		Initial: now.Colours, Close: close, HeadingLevel: 3, SaveLabel: kit.Msg("web.settings.colours.save"), Saved: kit.Msg("web.settings.colours.saved"),
+		Initial: now.Colours, Stored: true, Close: close, HeadingLevel: 3, SaveLabel: kit.Msg("web.settings.colours.save"), Saved: kit.Msg("web.settings.colours.saved"),
 		Fields: func(model *validate.TypedForm[settings.OwnColours]) []widgets.FormField[settings.OwnColours] {
 			out := paletteFields(model, seen, "light", func(own *settings.OwnColours) *settings.Palette { return &own.Light })
 			return append(out, paletteFields(model, seen, "dark", func(own *settings.OwnColours) *settings.Palette { return &own.Dark })...)
@@ -67,7 +67,7 @@ func (p *page) colours(ctx context.Context, now settings.Appearance, close func(
 			for _, one := range all {
 				measured[lightOrDark(one.Dark)+"."+one.Field] = one
 			}
-			seen.Set(measured)
+			design.WhenHeard(ctx, func() { seen.Set(measured) })
 			return verdict(all), nil
 		},
 		Save: func(ctx context.Context, own settings.OwnColours) (kernel.Receipt, error) {
@@ -133,7 +133,7 @@ func colourField(ctx context.Context, b widgets.FieldBinding, mode, name string,
 	value := rx.New(b.Value.Peek())
 	rx.WatchSync(ctx, func(t *rx.Track) { value.Set(b.Value.Get(t)) })
 	label := kit.Fn(func(t *rx.Track) string {
-		return i18n.T(ctx, "web.settings.colours.in."+mode, i18n.Str("name", b.Label.Getter(ctx)(t)))
+		return i18n.T(ctx, "web.settings.colours.in."+mode, design.Named("name", b.Label.Getter(ctx)(t)))
 	})
 	is := func(want func(settings.Contrast) bool) rx.Getter[bool] {
 		return func(t *rx.Track) bool { now, ok := contrast(t); return ok && want(now) }

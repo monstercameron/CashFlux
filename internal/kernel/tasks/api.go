@@ -65,6 +65,9 @@ type API interface {
 	RescheduleTo(ctx context.Context, day time.Time, ids ...string) (Outcome, error)
 	// Move puts a task in the place another one has in the household's own order.
 	Move(ctx context.Context, id, targetID string) (kernel.Receipt, error)
+	// Separate makes a step a task of its own, at the end of the household's own order, and takes its
+	// own steps along. It also takes tasks apart that are steps of each other, which old data can have.
+	Separate(ctx context.Context, id string) (kernel.Receipt, error)
 
 	// AcceptSuggestion adds a suggested task under a new id and the wording the page showed.
 	AcceptSuggestion(ctx context.Context, key, id, title string) (kernel.Receipt, error)

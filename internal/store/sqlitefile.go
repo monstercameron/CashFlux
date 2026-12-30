@@ -163,6 +163,10 @@ func ImportSQLiteFile(data []byte) (Dataset, error) {
 		return Dataset{}, err
 	}
 
+	if err := checkIntegrity(scratch); err != nil {
+		return Dataset{}, err
+	}
+
 	tables, err := tableNames(scratch)
 	if err != nil {
 		return Dataset{}, err
@@ -249,6 +253,19 @@ func tableNames(db *sql.DB) (map[string]bool, error) {
 		return nil, fmt.Errorf("store: list tables: %w", err)
 	}
 	return out, nil
+}
+
+// checkIntegrity runs SQLite's quick_check so corrupt B-tree or index pages
+// are rejected even if Snapshot's table scans do not visit them.
+func checkIntegrity(db *sql.DB) error {
+	var check string
+	if err := db.QueryRow("PRAGMA quick_check(1)").Scan(&check); err != nil {
+		return fmt.Errorf("%w: %v", ErrNotSQLiteFile, err)
+	}
+	if check != "ok" {
+		return fmt.Errorf("%w: %s", ErrNotSQLiteFile, check)
+	}
+	return nil
 }
 
 // userVersion reads the schema version stamped into the file.

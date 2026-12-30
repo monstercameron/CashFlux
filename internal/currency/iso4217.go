@@ -128,7 +128,7 @@ var others = []Currency{
 	{"TJS", "TJS", 2, "Tajikistani Somoni"},
 	{"TMT", "TMT", 2, "Turkmenistani Manat"},
 	{"TND", "TND", 3, "Tunisian Dinar"},
-	{"TOP", "TOP", 2, "Tongan Paʻanga"},
+	{"TOP", "TOP", 2, "Tongan Pa’anga"},
 	{"TRY", "₺", 2, "Turkish Lira"},
 	{"TTD", "TTD", 2, "Trinidad and Tobago Dollar"},
 	{"TWD", "NT$", 2, "New Taiwan Dollar"},

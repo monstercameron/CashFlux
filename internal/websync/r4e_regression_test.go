@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/connection"
@@ -36,7 +35,7 @@ func TestRefusedDeleteServerCopyQueuesInFlightEdit(t *testing.T) {
 	baseTab := newUnitTab(srv)
 	lck := &unitLock{on: true, passcode: "secret-pass"}
 	drawer := newUnitDrawer("My Family")
-	app, err := appstate.New(nil, false)
+	app, err := newTestApp(nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +116,7 @@ func TestDeletedHouseholdStopsAutoSyncAndReportsReason(t *testing.T) {
 	delTab := &deletingUnitTab{Tab: newUnitTab(srv)}
 	lck := &unitLock{on: true, passcode: "secret-pass"}
 	drawer := newUnitDrawer("My Family")
-	app, err := appstate.New(nil, false)
+	app, err := newTestApp(nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}

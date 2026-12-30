@@ -35,11 +35,12 @@ var verbs = []string{editVerb, payVerb, pinVerb, removeVerb, openVerb}
 
 // Words that fill in a new cost.
 const (
-	amountKey   = "amount"
-	currencyKey = "currency"
-	titleKey    = "title"
-	dayKey      = "day"
-	payerKey    = "payer"
+	amountKey      = "amount"
+	currencyKey    = "currency"
+	titleKey       = "title"
+	dayKey         = "day"
+	payerKey       = "payer"
+	transactionKey = "transaction"
 )
 
 // panel says which drawer is open and for which record. split tells a new cost from a new person.
@@ -79,6 +80,8 @@ type record struct {
 	person  *household.PersonForm
 	leaving *household.Leaving
 	debt    *household.Debt
+	// edits and manages say what this person may do.
+	edits, manages bool
 	// err says why there is nothing to show.
 	err error
 }
@@ -135,7 +138,7 @@ func (r *record) loadPerson(ctx context.Context, area household.API, id string) 
 func (p *page) open(to panel) {
 	at := p.rc.Location(rx.Untracked())
 	query, _ := url.ParseQuery(at.RawQuery)
-	for _, key := range append(slices.Clone(verbs), amountKey, currencyKey, titleKey, dayKey, payerKey) {
+	for _, key := range append(slices.Clone(verbs), amountKey, currencyKey, titleKey, dayKey, payerKey, transactionKey) {
 		query.Del(key)
 	}
 	switch {
@@ -150,7 +153,9 @@ func (p *page) open(to panel) {
 	p.rc.Navigate(strings.TrimSuffix(at.Path+"?"+query.Encode(), "?"), router.WithScroll(false))
 }
 
-func (p *page) close() { p.open(panel{}) }
+func (p *page) close() {
+	design.CloseDrawer(p.rc, append(slices.Clone(verbs), amountKey, currencyKey, titleKey, dayKey, payerKey, transactionKey)...)
+}
 
 // drawer shows a record or a form. When one follows another, the first stays until the second has
 // loaded.
@@ -169,23 +174,34 @@ func (p *page) drawer(ctx context.Context) h.Node {
 		Title: func(string) kit.Text {
 			return kit.Fn(func(t *rx.Track) string { loaded, _ := p.opened.Get(t); return heading(ctx, loaded) })
 		},
-		Body: func(ctx context.Context, _ string, _ func()) h.Node { return p.drawn(ctx, p.opened.Peek()) },
+		Body: func(ctx context.Context, key string, _ func()) h.Node {
+			opened := p.opened.Follow(ctx, func(r record) bool { return r.panel.String() == key })
+			now := func(t *rx.Track) record {
+				out := opened(t)
+				page, _ := p.data.Get(t)
+				out.edits, out.manages = page.CanEdit, page.CanManage
+				return out
+			}
+			return design.Anew(ctx, now, alike, p.drawn)
+		},
 	})
 }
 
+// alike reports two answers for which a drawer that is open is not drawn again: what is read keeps up by itself.
+func alike(a, b record) bool {
+	forms := a.panel.id == design.OpenNew || a.panel.verb != openVerb && a.panel.verb != removeVerb
+	return design.StillThere(a.err, b.err) && a.edits == b.edits && a.manages == b.manages && (!forms || design.Same(a, b))
+}
+
 func (p *page) drawn(ctx context.Context, loaded record) h.Node {
-	now := p.data.Peek()
 	switch at := loaded.panel; {
 	case errors.Is(loaded.err, kernel.ErrNotFound):
 		return design.Gone(ctx, p.close)
 	case loaded.err != nil:
-		return design.Notice(ctx, widgets.AlertOpts{
-			Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.load.failed"), Text: kit.Lit(design.Use(ctx).Problem(loaded.err)),
-			Actions: []widgets.Action{{ID: "retry", Label: kit.Msg("web.load.retry"), Variant: kit.Secondary, OnClick: p.opened.Reload}},
-		})
-	case (loaded.cost != nil || loaded.debt != nil) && !now.CanEdit:
+		return design.LoadFailed(ctx, loaded.err, p.opened.Reload)
+	case (loaded.cost != nil || loaded.debt != nil) && !loaded.edits:
 		return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneInfo, Text: kit.Msg("web.household.viewer")})
-	case (loaded.person != nil || loaded.leaving != nil) && !now.CanManage:
+	case (loaded.person != nil || loaded.leaving != nil) && !loaded.manages:
 		return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneInfo, Text: kit.Msg("web.household.viewer")})
 	case loaded.cost != nil:
 		return p.costForm(ctx, at, *loaded.cost)
@@ -203,26 +219,14 @@ func (p *page) drawn(ctx context.Context, loaded record) h.Node {
 	return p.following(ctx, loaded, p.read)
 }
 
-// following shows the open record and keeps up with its changes, until somebody removes it. While
-// the drawer closes it still shows the record.
+// following shows the open record and keeps up with its changes. While the drawer closes it still shows
+// the record.
 func (p *page) following(ctx context.Context, first record, show func(context.Context, rx.Getter[record]) h.Node) h.Node {
-	now, gone := rx.NewEqual(first, func(_, _ record) bool { return false }), rx.New(false)
-	rx.WatchSync(ctx, func(t *rx.Track) {
-		loaded, _ := p.opened.Get(t)
-		switch {
-		case loaded.panel != first.panel:
-		case loaded.err == nil:
-			now.Set(loaded)
-			gone.Set(false)
-		default:
-			gone.Set(errors.Is(loaded.err, kernel.ErrNotFound))
-		}
-	})
-	return h.IfElse(gone.Get, func(ctx context.Context) h.Node { return design.Gone(ctx, p.close) }, func(ctx context.Context) h.Node { return show(ctx, now.Get) })
+	return show(ctx, p.opened.Follow(ctx, func(r record) bool { return r.panel == first.panel && r.err == nil }))
 }
 
 func heading(ctx context.Context, loaded record) string {
-	named := func(key, name string) string { return i18n.T(ctx, "web.household."+key, i18n.Str("name", name)) }
+	named := func(key, name string) string { return i18n.T(ctx, "web.household."+key, design.Named("name", name)) }
 	switch at := loaded.panel; {
 	case loaded.err != nil || at.id == "":
 		return i18n.T(ctx, "web.household.title")

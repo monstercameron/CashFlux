@@ -4,6 +4,7 @@ package accounts
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -28,15 +29,16 @@ func renewal(ctx context.Context) accounts.RenewalTask {
 		if document == "" {
 			return i18n.T(ctx, "web.accounts.file.renew.any")
 		}
-		return i18n.T(ctx, "web.accounts.file.renew", i18n.Str("document", document))
+		return i18n.T(ctx, "web.accounts.file.renew", design.Named("document", document))
 	}}
 }
 
 // remind adds the to-dos for documents that began to run out since the page was open last. Nobody asked
 // for it, so nobody is told when it fails: the page says by itself when the household cannot be read.
+// That somebody who can only look adds none is as it should be.
 func (p *page) remind(ctx context.Context) {
 	app.Go(ctx, func(ctx context.Context) {
-		if _, err := p.area.RemindOfRenewals(ctx, renewal(ctx)); err != nil && ctx.Err() == nil {
+		if _, err := p.area.RemindOfRenewals(ctx, renewal(ctx)); err != nil && ctx.Err() == nil && !errors.Is(err, kernel.ErrForbidden) {
 			slog.WarnContext(ctx, "no reminders of documents that run out", "err", err)
 		}
 	})
@@ -74,7 +76,7 @@ func (p *page) document(ctx context.Context, can buttons, d accounts.DocumentRow
 	}
 	switch {
 	case d.Renews.IsZero():
-	case d.Renews.Before(p.today()):
+	case d.RanOut:
 		row.Facts = append(row.Facts, design.Fact{Text: day("over", d.Renews), Tone: design.Bad})
 	default:
 		row.Facts = append(row.Facts, design.Fact{Text: day("until", d.Renews)})
@@ -85,11 +87,10 @@ func (p *page) document(ctx context.Context, can buttons, d accounts.DocumentRow
 	if can.edit {
 		row.Actions = []widgets.Action{{ID: "remove", Label: kit.Msg("web.accounts.file.remove"), Variant: kit.Ghost, OnClick: func() {
 			p.do.Run(design.RunOpts{Done: kit.Msg("web.accounts.file.removed"), Do: func(ctx context.Context) (kernel.Receipt, error) {
-				removed, err := p.area.RemoveDocument(ctx, can.id, d.FileID, renewal(ctx))
-				return removed.Receipt, err
+				return p.area.RemoveDocument(ctx, can.id, d.FileID, renewal(ctx))
 			}})
 		}}}
-		row.ActionLabels = []kit.Text{kit.Msg("web.accounts.file.removeOf", i18n.Str("name", row.Title))}
+		row.ActionLabels = []kit.Text{kit.Msg("web.accounts.file.removeOf", design.Named("name", row.Title))}
 	}
 	return row
 }
@@ -102,15 +103,12 @@ type paper struct {
 }
 
 // attaching is the form for a new document. It leads back to the account.
-func (p *page) attaching(ctx context.Context, accountID string, canEdit bool) h.Node {
-	if !canEdit {
-		return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: kit.Msg("web.viewOnly")})
-	}
+func (p *page) attaching(ctx context.Context, accountID string) h.Node {
 	var file device.File
 	var fileID string
 	choose := func(chosen device.File) { file, fileID = chosen, kernel.NewID() }
 	return design.Editor(ctx, design.EditorOpts[paper]{
-		Close: p.back(accountID), SaveLabel: kit.Msg("web.accounts.file.save"), Saved: kit.Msg("web.accounts.file.saved"),
+		Close: p.backTo(accountID), SaveLabel: kit.Msg("web.accounts.file.save"), Saved: kit.Msg("web.accounts.file.saved"),
 		Save: func(ctx context.Context, d paper) (kernel.Receipt, error) {
 			data, err := file.Bytes(ctx)
 			if err != nil {

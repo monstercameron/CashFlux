@@ -11,6 +11,8 @@ package budgets
 
 import (
 	"context"
+	"sync"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -30,23 +32,54 @@ type plan struct {
 	area   budgets.API
 	rc     *router.Context
 	kernel *kernel.Kernel
+	// today is the day everything on the page was worked out on.
+	today  rx.Getter[time.Time]
 	data   *design.Data[budgets.Page]
 	opened *design.Data[record]
 	whole  *design.Data[budgets.Year]
 	do     *design.Command
-	wide   rx.Getter[bool]
+	// wayBack leads from a form to the drawer it was opened from.
+	wayBack *design.WayBack
+	// planFrom is the address before Plan <next month> changed ?month=.
+	planFrom string
+	// seenCategories remembers category IDs offered in forms so a deleted ID never becomes a new category name.
+	// Guarded by seenMu because form rendering updates it while usualHintField reads it in a background fetch.
+	seenMu         sync.RWMutex
+	seenCategories map[string]bool
+	wide           rx.Getter[bool]
+}
+
+func (p *plan) rememberCategories(cats []budgets.CategoryChoice) {
+	p.seenMu.Lock()
+	defer p.seenMu.Unlock()
+	if p.seenCategories == nil {
+		return
+	}
+	for _, c := range cats {
+		p.seenCategories[c.ID] = true
+	}
+}
+
+func (p *plan) sawCategory(id string) bool {
+	if p == nil {
+		return false
+	}
+	p.seenMu.RLock()
+	defer p.seenMu.RUnlock()
+	return p.seenCategories[id]
 }
 
 // Page returns the page on the budgets area.
 func Page(area budgets.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		p := &plan{area: area, rc: rc, kernel: design.Use(ctx).Kernel, do: design.NewCommand(ctx), wide: design.WideSplit(ctx)}
+		p := &plan{area: area, rc: rc, kernel: design.Use(ctx).Kernel, today: design.Use(ctx).Today, do: design.NewCommand(ctx), seenCategories: map[string]bool{}, wide: design.WideSplit(ctx)}
 		p.data = design.ReadBy(ctx, p.view, area.Page)
 		p.opened = design.ReadBy(ctx, p.asked, p.record)
 		p.whole = design.ReadBy(ctx, p.yearAsked, p.loadYear)
+		p.wayBack = design.NewWayBack(ctx, rc, drawerKind)
 		add := panel{verb: openVerb, id: design.OpenNew}
 		// With one amount for everything there is nothing to add: the page has the way to change it.
-		adds := func(t *rx.Track) bool { page, _ := p.data.Get(t); return p.canEdit() && page.Pool == nil }
+		adds := func(t *rx.Track) bool { page, ok := p.data.Get(t); return ok && page.CanEdit && page.Pool == nil }
 		return h.Fragment(
 			design.Page(ctx, design.PageOpts{
 				Keys: map[string]func(){design.KeyAdd: func() {
@@ -59,7 +92,7 @@ func Page(area budgets.API) router.PageFunc {
 				Main:  &widgets.Action{ID: "add", Label: kit.Msg("web.budgets.add"), Href: add.href()},
 				// Without budgets the empty view offers it.
 				MainWhen: func(t *rx.Track) bool { page, _ := p.data.Get(t); return adds(t) && len(page.Budgets) > 0 },
-				ViewOnly: func(*rx.Track) bool { return !p.canEdit() },
+				ViewOnly: func(t *rx.Track) bool { page, ok := p.data.Get(t); return ok && !page.CanEdit },
 				Opening:  func(t *rx.Track) *design.Opening { return p.opening(ctx, t) },
 				MoreFn:   func(t *rx.Track) []widgets.MenuEntry { return p.monthly(t) },
 				Body:     func(context.Context) h.Node { return h.IfElse(p.yearly, p.year, p.month) },
@@ -71,9 +104,13 @@ func Page(area budgets.API) router.PageFunc {
 
 func (p *plan) canEdit() bool { return p.kernel.Allows(kernel.EditRecords) }
 
+// oneAmount reports that one amount for all everyday spending is the budget. The others are then on no page.
+func (p *plan) oneAmount(t *rx.Track) bool { page, _ := p.data.Get(t); return page.Pool != nil }
+
 // monthly is what people do once a month or less.
 func (p *plan) monthly(t *rx.Track) []widgets.MenuEntry {
-	if !p.canEdit() {
+	page, ok := p.data.Get(t)
+	if !ok || !page.CanEdit {
 		return nil
 	}
 	from := p.view(t).From
@@ -81,20 +118,42 @@ func (p *plan) monthly(t *rx.Track) []widgets.MenuEntry {
 	entry := func(id string, label kit.Text) widgets.MenuEntry {
 		return widgets.MenuEntry{ID: id, Label: label, OnSelect: func() { p.open(panel{verb: openVerb, id: id}) }}
 	}
+	rules := entry(rulesID, kit.Msg("web.budgets.more.rules"))
+	if page.Pool != nil || len(page.Budgets) == 0 {
+		return []widgets.MenuEntry{rules}
+	}
 	planning := entry(planID, kit.Msg("web.budgets.next.title", i18n.Str("month", design.Month(next))))
 	planning.OnSelect = func() { p.planFor(next) }
 	return []widgets.MenuEntry{
 		planning, entry(closeID, kit.Msg("web.budgets.more.close", i18n.Str("month", design.Month(from)))),
-		entry(adjustID, kit.Msg("web.budgets.more.all")), entry(rulesID, kit.Msg("web.budgets.more.rules")),
+		entry(adjustID, kit.Msg("web.budgets.more.all")), rules,
 	}
 }
 
 func (p *plan) opening(ctx context.Context, t *rx.Track) *design.Opening {
+	// The months to step through stand below the answer of a wide page, and stay there while it is read.
+	waiting := &design.Opening{Pending: true}
 	if p.yearly(t) {
-		year, _ := p.whole.Get(t)
-		return yearAnswer(ctx, year)
+		year, ok := p.whole.Get(t)
+		if !ok {
+			if p.whole.Err(t) != nil {
+				return nil
+			}
+			return waiting
+		}
+		out := yearAnswer(ctx, year)
+		if out != nil {
+			out.Subject = "year:" + p.rc.Query(t, design.MemberKey)
+		}
+		return out
 	}
-	page, _ := p.data.Get(t)
+	page, ok := p.data.Get(t)
+	if !ok {
+		if p.data.Err(t) != nil {
+			return nil
+		}
+		return waiting
+	}
 	return p.answer(ctx, page)
 }
 
@@ -102,7 +161,7 @@ func (p *plan) opening(ctx context.Context, t *rx.Track) *design.Opening {
 // member can be empty as well, but then there is a way back to need.
 func (p *plan) bare(t *rx.Track) bool {
 	page, _ := p.data.Get(t)
-	return page.Phase == budgets.Current && len(page.Budgets) == 0 && page.Pool == nil && !p.yearly(t) && p.view(t).MemberID == ""
+	return page.Phase == budgets.Current && len(page.Budgets) == 0 && page.StartsOn.IsZero() && page.Pool == nil && !p.yearly(t) && p.view(t).MemberID == ""
 }
 
 // scope steps through the months or years and chooses whose budgets to see. Without budgets there is
@@ -117,7 +176,9 @@ func (p *plan) scopes(ctx context.Context) h.Node {
 			return h.IfElse(p.yearly, func(ctx context.Context) h.Node { return design.Period(ctx, p.rc, p.years()) },
 				func(ctx context.Context) h.Node { return design.Period(ctx, p.rc, p.period()) })
 		},
-		p.views,
+		func(context.Context) h.Node {
+			return h.If(func(t *rx.Track) bool { return !p.oneAmount(t) }, p.views)
+		},
 		func(ctx context.Context) h.Node { return design.MemberFilter(ctx, p.rc, design.Field(p.data, members)) },
 	}})
 }
@@ -134,7 +195,10 @@ func members(page budgets.Page) []design.MemberChoice {
 func (p *plan) month(ctx context.Context) h.Node {
 	return design.Load(ctx, design.LoadOpts[budgets.Page]{Data: p.data, Lines: 8, View: func(ctx context.Context, page rx.Getter[budgets.Page]) h.Node {
 		flex := func(t *rx.Track) bool { return page(t).Pool != nil }
-		return h.IfElse(flex,
+		// The budgets come first. The browser gets a turn before what no budget counts and the plan, so
+		// that a tap does not wait until all of it is drawn.
+		stage := design.NewStage(ctx, design.StageOptions{Initial: 1})
+		return h.Fragment(stage.Listeners(), h.IfElse(flex,
 			func(ctx context.Context) h.Node {
 				return stack(ctx,
 					func(ctx context.Context) h.Node { return p.flex(ctx, page) },
@@ -143,9 +207,13 @@ func (p *plan) month(ctx context.Context) h.Node {
 			func(ctx context.Context) h.Node {
 				return stack(ctx,
 					func(ctx context.Context) h.Node { return p.evidence(ctx, page) },
-					func(ctx context.Context) h.Node { return p.around(ctx, page) },
-					func(context.Context) h.Node { return notCounted(page) })
-			})
+					func(ctx context.Context) h.Node {
+						return stage.Wrap(ctx, 1, 0, func(ctx context.Context) h.Node { return p.around(ctx, page) })
+					},
+					func(ctx context.Context) h.Node {
+						return stage.Wrap(ctx, 1, 0, func(context.Context) h.Node { return notCounted(page) })
+					})
+			}))
 	}})
 }
 
@@ -156,7 +224,7 @@ func notCounted(page rx.Getter[budgets.Page]) h.Node {
 	return h.If(some, func(ctx context.Context) h.Node {
 		return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.budgets.apart"), Title: kit.Msg("web.budgets.apart"), Rows: func(t *rx.Track) []design.Row {
 			now := page(t)
-			title := i18n.Plural(ctx, "web.budgets.apart.corrected", float64(now.Corrected), i18n.Int("count", now.Corrected))
+			title := design.Plural(ctx, "web.budgets.apart.corrected", now.Corrected)
 			return []design.Row{{ID: "corrected", Title: title, Total: &now.CorrectedAmount, Signed: true}}
 		}})
 	})

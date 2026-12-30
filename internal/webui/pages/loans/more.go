@@ -4,7 +4,6 @@ package loans
 
 import (
 	"context"
-	"net/url"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -26,7 +25,7 @@ import (
 func (v *view) more(ctx context.Context, page rx.Getter[loans.Page], loan rx.Getter[loans.Loan], place *rx.Signal[float64], shown rx.Getter[loans.Stop]) h.Node {
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
-			return design.Tries(ctx, func(ctx context.Context) h.Node { return v.amount(ctx, loan) }, func(ctx context.Context) h.Node { return v.slider(ctx, loan, place, shown) })
+			return design.Tries(ctx, func(ctx context.Context) h.Node { return h.Div(h.Data("screen", ""), v.amount(ctx, loan)) }, func(ctx context.Context) h.Node { return v.slider(ctx, loan, place, shown) })
 		},
 		func(context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return page(t).CanPay && loan(t).Chosen != nil }, func(ctx context.Context) h.Node {
@@ -96,8 +95,8 @@ func (v *view) slider(ctx context.Context, loan rx.Getter[loans.Loan], place *rx
 		return design.WhatIf(ctx, design.WhatIfOpts{
 			ID: "extra", Label: kit.Msg("web.loans.more.slider", i18n.Str("payment", now.payment)),
 			Value: place, Stops: now.stops,
-			Format: func(at int) string {
-				extra := stopAt(loan(rx.Untracked()), at).Extra
+			Format: func(t *rx.Track, at int) string {
+				extra := stopAt(loan(t), at).Extra
 				return i18n.T(ctx, "web.loans.more.extra", i18n.Str("extra", design.FullAmount(extra)))
 			},
 			Says: func(t *rx.Track) []design.Sentence { return says(ctx, loan(t), shown(t)) },
@@ -117,6 +116,11 @@ func (v *view) amount(ctx context.Context, loan rx.Getter[loans.Loan]) h.Node {
 		// asked is the amount the field asked for last. When that comes back, the field stays as it is,
 		// because somebody may be typing on.
 		minor, draft, asked := rx.New(int64(0)), rx.New(""), money.Zero(code)
+		wrong, eval := rx.New(false), design.EvaluateAmount(code) // the field alone would take "0,125" for 125
+		read := func(text string) (int64, bool) {
+			typed, ok := eval(text)
+			return typed, ok && typed >= 0 && !money.New(typed, code).ExceedsMax()
+		}
 		ask := func(extra money.Money) {
 			asked = extra
 			v.try(addressAmount(extra))
@@ -128,6 +132,7 @@ func (v *view) amount(ctx context.Context, loan rx.Getter[loans.Loan]) h.Node {
 			}
 			if extra != asked {
 				asked = extra
+				wrong.Set(false)
 				minor.Set(extra.Amount)
 				draft.Set(addressAmount(extra))
 			}
@@ -135,13 +140,20 @@ func (v *view) amount(ctx context.Context, loan rx.Getter[loans.Loan]) h.Node {
 		return kit.CurrencyField(ctx, kit.CurrencyFieldOpts{
 			Common: kit.Common{ID: "other", Attrs: []h.Item{kit.Msg("web.loans.more.such").Attr(ctx, "placeholder")}},
 			Label:  kit.Msg("web.loans.more.other", i18n.Str("currency", currency.Symbol(code))),
-			Value:  minor, Draft: draft, Currency: code, Scale: uint8(min(max(currency.Decimals(code), 0), 255)), Evaluate: design.EvaluateAmount(code),
+			Value:  minor, Draft: draft, Currency: code, Scale: uint8(min(max(currency.Decimals(code), 0), 255)), Evaluate: read,
+			Invalid: wrong.Get, Error: kit.Msg("web.loans.more.wrong"),
 			OnInput: func(text string) {
+				wrong.Set(false)
 				if strings.TrimSpace(text) == "" {
 					ask(money.Zero(code))
 				}
 			},
-			OnChange: func(minor int64) { ask(money.New(minor, code)) },
+			OnChange: func(int64) {
+				typed, ok := read(draft.Peek())
+				if wrong.Set(!ok); ok {
+					ask(money.New(typed, code))
+				}
+			},
 		})
 	})
 }
@@ -154,7 +166,7 @@ func payExtra(ctx context.Context, loan rx.Getter[loans.Loan]) h.Node {
 		if l.Chosen == nil {
 			return ""
 		}
-		return "/accounts?" + url.Values{design.OpenKey: {"transfer"}, "to": {l.AccountID}, "amount": {addressAmount(l.Chosen.Extra)}}.Encode()
+		return design.MoveTo(l.AccountID, l.Chosen.Extra)
 	}
 	return h.Key(address, func(ctx context.Context, address string) h.Node {
 		return widgets.Stack(ctx, widgets.StackOpts{Row: true, Items: []func(context.Context) h.Node{func(ctx context.Context) h.Node {
@@ -170,10 +182,16 @@ func (v *view) twoWeeks(ctx context.Context, loan rx.Getter[loans.Loan]) h.Node 
 		}
 		return loans.TwoWeeks{}
 	}
+	language := design.Tongue(ctx)
 	text := func(t *rx.Track) string {
+		_ = language(t)
 		weeks := now(t)
+		saved := design.Whole(weeks.Saves)
+		if weeks.Saves.IsPositive() && saved == design.Whole(money.Zero(weeks.Saves.Currency)) {
+			saved = design.AmountText(weeks.Saves)
+		}
 		parts := []design.Part{
-			design.Word("half", design.AmountText(weeks.Half)), design.Word("saved", design.Whole(weeks.Saves)), design.Word("more", design.AmountText(weeks.MoreAYear)),
+			design.Word("half", design.AmountText(weeks.Half)), design.Word("saved", saved), design.Word("more", design.AmountText(weeks.MoreAYear)),
 		}
 		if weeks.Sooner == (loans.Span{}) {
 			return design.Say("web.loans.more.weeks.cheaper", parts...).String(ctx)

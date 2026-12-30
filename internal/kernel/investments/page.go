@@ -5,11 +5,13 @@ package investments
 import (
 	"cmp"
 	"slices"
+	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/freshness"
 	"github.com/monstercameron/CashFlux/internal/holdings"
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -21,17 +23,16 @@ const mostBehind = 3
 type scene struct {
 	*books
 	view View
-	// shown are its accounts, and counted those of them that are part of the totals. missing are the
-	// currencies of counted accounts without a rate.
-	shown, counted []domain.Account
-	missing        []string
+	// shown are its active investment accounts, counted those of them that are part of the totals,
+	// and historyAccounts are all accounts matching the view (including archived ones) for past sales.
+	shown, counted, historyAccounts []domain.Account
 	// held are the holdings of the counted accounts.
 	held []held
 }
 
 func (b *books) page(view View) (Page, error) {
-	out := Page{Today: b.today, Empty: len(b.accounts) == 0}
-	shown, name, err := b.shown(view)
+	out := Page{Today: b.today, Empty: len(b.accounts) == 0 && len(b.sales) == 0}
+	shown, historyAccounts, name, err := b.shown(view)
 	if err != nil {
 		return Page{}, err
 	}
@@ -43,8 +44,11 @@ func (b *books) page(view View) (Page, error) {
 		return Page{}, err
 	}
 	s := b.sceneOf(view, counting(shown))
-	s.shown = shown
+	s.shown, s.historyAccounts = shown, historyAccounts
 	for _, step := range []func(*Page) error{s.lists, s.development, s.opening, s.mix, s.fees, s.soldByYear} {
+		if err := kernel.Turn(b.r); err != nil {
+			return Page{}, err
+		}
 		if err := step(&out); err != nil {
 			return Page{}, err
 		}
@@ -58,8 +62,7 @@ func counting(accounts []domain.Account) []domain.Account {
 
 // sceneOf is a scene in which the given accounts count, and are the ones shown.
 func (b *books) sceneOf(view View, counted []domain.Account) scene {
-	_, missing := ledger.Convertible(counted, b.rates)
-	return scene{books: b, view: view, shown: counted, counted: counted, missing: missing, held: b.heldIn(counted)}
+	return scene{books: b, view: view, shown: counted, counted: counted, held: b.heldIn(counted)}
 }
 
 func (b *books) heldIn(accounts []domain.Account) []held {
@@ -100,7 +103,12 @@ func (s scene) lists(out *Page) error {
 		return err
 	}
 	out.Behind = out.Behind[:min(len(out.Behind), mostBehind)]
-	out.Unclear = s.unclear(s.shown)
+	out.Unclear = s.questions(s.historyAccounts)
+	for _, h := range s.heldIn(s.shown) {
+		if h.wrong {
+			out.Wrong = append(out.Wrong, Choice{ID: h.ID, Name: h.title()})
+		}
+	}
 	out.ByGain, err = s.byGain()
 	return err
 }
@@ -212,9 +220,11 @@ func (s scene) opening(out *Page) error {
 	}
 	o.Gain = gain.Total()
 	switch {
+	case len(s.shown) == 0 && s.view.MemberID != "" && s.view.MemberID != Household:
+		o.Way = NoneOwned
 	case len(s.counted) == 0:
 		o.Way = NoneCounted
-	case len(s.missing) > 0 && !slices.ContainsFunc(s.counted, func(a domain.Account) bool { return s.rates.Has(a.Currency) }):
+	case !out.Total.Complete() && len(ledger.Convertible(s.counted, s.rates)) == 0:
 		o.Way = NoRates
 	case len(s.held) == 0:
 		o.Way = NoHoldings
@@ -256,7 +266,7 @@ func (s scene) fees(out *Page) error {
 	}
 	inBase := map[string]*money.Money{}
 	for _, h := range s.held {
-		if h.expired {
+		if h.expired || h.wrong {
 			continue
 		}
 		if h.Position.Fee == nil {
@@ -271,6 +281,7 @@ func (s scene) fees(out *Page) error {
 			return err
 		}
 		if !ok {
+			out.Fees.Unpriced = append(out.Fees.Unpriced, Fee{HoldingID: h.ID, Name: h.title(), Percent: Decimal(*h.Position.Fee)})
 			continue
 		}
 		if err := sum.Add(fee); err != nil {
@@ -284,18 +295,27 @@ func (s scene) fees(out *Page) error {
 	for _, list := range [][]Fee{out.Fees.Rows, out.Fees.Missing} {
 		slices.SortStableFunc(list, func(x, y Fee) int { return largest(inBase[x.HoldingID], inBase[y.HoldingID]) })
 	}
+	slices.SortStableFunc(out.Fees.Unpriced, func(x, y Fee) int {
+		return cmp.Or(strings.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name)), strings.Compare(x.HoldingID, y.HoldingID))
+	})
 	out.Fees.Unknown = len(out.Fees.Missing)
 	out.Fees.Yearly = sum.Total()
 	return nil
 }
 
-// soldByYear lists the sales of the accounts shown.
+// soldByYear lists the sales of the accounts in the view, including archived accounts unless a
+// single account is chosen.
 func (s scene) soldByYear(out *Page) error {
-	shown := map[string]bool{}
-	for _, account := range s.shown {
-		shown[account.ID] = true
+	var list []domain.RealizedSale
+	if s.view.AccountID == "" && s.view.GroupID == "" && s.view.MemberID == "" {
+		list = slices.Clone(s.sales)
+	} else {
+		in := make(map[string]bool, len(s.historyAccounts))
+		for _, account := range s.historyAccounts {
+			in[account.ID] = true
+		}
+		list = slices.DeleteFunc(slices.Clone(s.sales), func(sale domain.RealizedSale) bool { return !in[sale.AccountID] })
 	}
-	list := slices.DeleteFunc(slices.Clone(s.sales), func(sale domain.RealizedSale) bool { return !shown[sale.AccountID] })
 	latestFirst(list)
 	for len(list) > 0 {
 		year := dayOf(list[0].Date).Year()
@@ -336,14 +356,15 @@ func latestFirst(list []domain.RealizedSale) {
 // sold describes a sale in a list.
 func (b *books) sold(sale domain.RealizedSale) (Sold, error) {
 	shares, err := sharesOf(sale.Shares)
-	if err != nil {
-		return Sold{}, err
+	wrong := err != nil || shares < 0
+	if wrong {
+		shares = 0
 	}
 	code, known := b.currencyOf(sale)
 	out := Sold{
 		ID: sale.ID, HoldingID: sale.HoldingID, Name: cmp.Or(sale.Name, sale.Ticker),
 		AccountID: sale.AccountID, Account: b.names[sale.AccountID], Day: dayOf(sale.Date),
-		Shares: shares, Unit: units[b.soldType(sale)], Unclear: !known, Received: money.Zero(code),
+		Shares: shares, Unit: units[b.soldType(sale)], Unclear: !known, Wrong: wrong, Received: money.Zero(code),
 	}
 	if known {
 		out.Received.Amount = sale.ProceedsMinor
@@ -369,5 +390,6 @@ func (b *books) soldType(sale domain.RealizedSale) domain.SecurityType {
 // currencyOf is the currency of a sale, and whether it is known. A sale whose account is gone cannot be
 // asked about any more; it counts in the household's currency, as it always did.
 func (b *books) currencyOf(sale domain.RealizedSale) (string, bool) {
-	return holdings.Currency(sale.Currency, cmp.Or(b.currencies[sale.AccountID], b.rates.Base), b.rates.Base)
+	first := b.rates.First()
+	return holdings.Currency(sale.Currency, sale.Entered, cmp.Or(b.currencies[sale.AccountID], first), first)
 }

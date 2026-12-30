@@ -24,18 +24,22 @@ func (p *page) pageList(ctx context.Context) h.Node {
 	if p.canEdit(rx.Untracked()) {
 		add.Actions = []widgets.Action{{ID: "add", Label: kit.Msg("web.studio.add.pages"), OnClick: p.add}}
 	}
-	return design.Load(ctx, design.LoadOpts[pages.List]{
+	return design.Load(ctx, design.LoadOpts[pagesResult]{
 		Data: p.own, Lines: 4,
-		Empty: func(made pages.List) bool { return len(made.Pages) == 0 }, EmptyView: &add,
-		View: func(ctx context.Context, made rx.Getter[pages.List]) h.Node {
-			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.studio.view.pages"), Rows: func(t *rx.Track) []design.Row {
-				now := made(t)
-				rows := make([]design.Row, len(now.Pages))
-				for i, one := range now.Pages {
-					rows[i] = p.pageRow(ctx, one, now.CanEdit)
-				}
-				return rows
-			}})
+		Empty: func(res pagesResult) bool { return res.loaded && len(res.list.Pages) == 0 }, EmptyView: &add,
+		View: func(ctx context.Context, res rx.Getter[pagesResult]) h.Node {
+			return h.IfElse(func(t *rx.Track) bool { return res(t).loaded }, func(ctx context.Context) h.Node {
+				return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.studio.view.pages"), Rows: func(t *rx.Track) []design.Row {
+					now := res(t).list
+					rows := make([]design.Row, len(now.Pages))
+					for i, one := range now.Pages {
+						rows[i] = p.pageRow(ctx, one, now.CanEdit)
+					}
+					return rows
+				}})
+			}, func(ctx context.Context) h.Node {
+				return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: 4})
+			})
 		},
 	})
 }
@@ -45,7 +49,7 @@ func pageHref(slug string) string { return "/p/" + slug }
 func (p *page) pageRow(ctx context.Context, one pages.Row, canEdit bool) design.Row {
 	row := design.Row{
 		ID: one.ID, Title: one.Name, Href: pageHref(one.Slug),
-		Facts: []design.Fact{{Text: i18n.Plural(ctx, "web.studio.page.tiles", float64(one.Tiles), i18n.Int("count", one.Tiles))}},
+		Facts: []design.Fact{{Text: design.Plural(ctx, "web.studio.page.tiles", one.Tiles)}},
 	}
 	if one.Hidden {
 		row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.studio.page.hidden")})

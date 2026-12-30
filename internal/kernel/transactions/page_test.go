@@ -162,7 +162,7 @@ func TestAnswers(t *testing.T) {
 	same(t, "balance on a row", *checking.Groups[1].Rows[0].Balance, *a.Balance)
 	same(t, "balances", checking.Balances, true)
 	card := page(t, api, transactions.View{AccountIDs: []string{"card"}})
-	same(t, "card", []any{*card.Answer.Balance, card.Answer.Owed}, []any{usd(60_00), false})
+	same(t, "card", []any{*card.Answer.Balance, card.Answer.Owed, card.Answer.Favor}, []any{usd(60_00), false, true})
 
 	parts := page(t, api, transactions.View{CategoryIDs: []string{"groceries"}})
 	same(t, "part", []any{parts.Groups[1].Rows[0].Amount, *parts.Groups[1].Rows[0].Of, parts.Groups[1].Rows[0].Mark},
@@ -275,7 +275,7 @@ func TestCalendar(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	same(t, "month", []any{c.Month, len(c.Days), c.Monday}, []any{day(1), 15, false})
+	same(t, "month", []any{c.Month, len(c.Days), c.WeekStart}, []any{day(1), 15, time.Sunday})
 	same(t, "chosen", []any{len(c.Chosen), c.Chosen[0].ID, c.ChosenTotal.Amount.Amount, len(c.ChosenDays)}, []any{1, "out", int64(0), 1})
 	sum, weeks := int64(0), int64(0)
 	for _, d := range c.Days {
@@ -309,14 +309,14 @@ func TestCalendar(t *testing.T) {
 		}
 		for _, sum := range c.Days {
 			if sum.Day.Equal(day(d)) {
-				return []int64{sum.Spent.Amount.Amount, sum.In.Amount.Amount, sum.Total.Amount.Amount}
+				return []int64{sum.Spent.Amount.Amount, sum.In.Amount.Amount, sum.Back.Amount.Amount, sum.Total.Amount.Amount}
 			}
 		}
 		return nil
 	}
-	same(t, "money back that belongs to no purchase is income", on(18, transactions.View{}), []int64{5_00, 20_00, 15_00})
-	same(t, "a purchase with something brought back", on(17, transactions.View{}), []int64{80_00, 0, -80_00})
-	same(t, "only what was brought back", on(17, transactions.View{CategoryIDs: []string{"groceries"}}), []int64{0, 20_00, 20_00})
+	same(t, "money back that belongs to no purchase is income", on(18, transactions.View{}), []int64{5_00, 20_00, 0, 15_00})
+	same(t, "a purchase with something brought back", on(17, transactions.View{}), []int64{80_00, 0, 0, -80_00})
+	same(t, "only what was brought back", on(17, transactions.View{CategoryIDs: []string{"groceries"}}), []int64{0, 0, 20_00, 20_00})
 	if c, err = api.Calendar(t.Context(), transactions.View{Time: allDays}); err != nil || !c.Month.Equal(day(1)) || c.Chosen != nil {
 		t.Errorf("%v %v", c, err)
 	}

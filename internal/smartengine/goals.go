@@ -14,25 +14,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/smart"
 )
 
-func init() {
-	register("SMART-G1", g1SuggestedContribution)
-	register("SMART-G5", g5GoalConflict)
-	register("SMART-G6", g6MilestoneNudge)
-	register("SMART-G11", g11EmergencyFund)
-	register("SMART-G12", g12SuggestGoals)
-	register("SMART-G8", g8GoalImpact)
-	register("SMART-G3", g3AllocateSurplus)
-	register("SMART-G13", g13Windfall)
-	register("SMART-G14", g14LinkAccount)
-	register("SMART-G15", g15DebtStrategy)
-	register("SMART-G2", g2Forecast)
-	register("SMART-G10", g10WhatIf)
-	register("SMART-G17", g17AutoContribute)
-	register("SMART-G18", g18Feasibility)
-	register("SMART-G19", g19BorrowWarning)
-	register("SMART-G20", g20Shared)
-}
-
 // SMART-G2 — Goal completion forecast. Projects a deadline goal's finish date if
 // the user put their whole spare surplus toward it, and warns when even that
 // lands after the planned date.
@@ -504,7 +485,7 @@ func g13Windfall(in Input) []smart.Insight {
 	var best domain.Transaction
 	var bestBase int64
 	for _, t := range in.Transactions {
-		if !t.IsIncome() || t.Date.Before(cut) || t.Date.After(in.Now) {
+		if !t.IsIncome() || t.IsMoneyBack() || t.OnlyCorrects() || t.Date.Before(cut) || t.Date.After(in.Now) {
 			continue
 		}
 		base, ok := in.inBase(t.Amount.Amount, t.Amount.Currency)
@@ -763,9 +744,16 @@ func emergencyGoal(gs []domain.Goal) (domain.Goal, bool) {
 // minor units) over the prior `trailingMonths` whole months. It delegates to the
 // shared cashflow definition so the assistant's "available monthly money" is the
 // exact same figure the Goals pace verdict and other surfaces use — no surface
-// computes its own surplus and disagrees.
+// computes its own surplus and disagrees. Without an exchange rate for one of the
+// amounts both are 0, and run drops what the engine says.
 func (in Input) trailingMonthly() (income, expense int64) {
-	return cashflow.TrailingMonthly(in.Transactions, in.Rates, in.Base, in.Now, trailingMonths)
+	rates := in.Rates
+	rates.Base = in.Base
+	month, err := cashflow.TrailingMonthly(in.Transactions, rates, in.Now, trailingMonths)
+	if err != nil || !month.Known() {
+		in.notKnown()
+	}
+	return month.Income, month.Spending
 }
 
 // monthlySurplusBase is average monthly income minus expense over the baseline.

@@ -37,14 +37,14 @@ func (tr *trial) control(ctx context.Context) h.Node {
 						ID: "day", Value: tr.stop, Stops: stops,
 						Label: kit.Fn(func(t *rx.Track) string {
 							due, _, _ := tr.loaded(t)
-							return i18n.T(ctx, "web.recurring.try.when", i18n.Str("name", due.Name))
+							return i18n.T(ctx, "web.recurring.try.when", design.Named("name", due.Name))
 						}),
-						Format: func(i int) string {
-							_, now, _ := tr.loaded(rx.Untracked())
+						Format: func(t *rx.Track, i int) string {
+							_, now, _ := tr.loaded(t)
 							if i >= len(now.moves) {
 								return ""
 							}
-							return design.DayAlone(ctx, now.moves[i].Day, tr.page.data.Peek().Today)
+							return design.DayStarts(ctx, now.moves[i].Day, design.Today(ctx))
 						},
 						Says: func(t *rx.Track) []design.Sentence { return tr.says(ctx, t) },
 						Settled: func(int) {
@@ -94,7 +94,7 @@ func (tr *trial) choose(ctx context.Context) h.Node {
 			var items []widgets.MenuEntry
 			for _, due := range s.tryable() {
 				items = append(items, widgets.MenuEntry{ID: keyOf(due), OnSelect: func() { tr.page.try(due, router.WithScroll(false)) },
-					Label: kit.Msg("web.recurring.try.bill", i18n.Str("name", due.Name), i18n.Str("day", design.Day(ctx, due.Day, s.Today)))})
+					Label: kit.Msg("web.recurring.try.bill", design.Named("name", due.Name), i18n.Str("day", design.Day(ctx, due.Day, s.Today)))})
 			}
 			return design.Menu(ctx, widgets.MenuOpts{Common: kit.Common{ID: "try", Size: kit.SizeSm}, Label: kit.Msg("web.recurring.try"), Variant: kit.Outline, Placement: a11y.BottomEnd, Items: items})
 		}))
@@ -116,7 +116,7 @@ func (tr *trial) says(ctx context.Context, t *rx.Track) []design.Sentence {
 		key, tone = "web.recurring.try.lower", design.Bad
 	}
 	return []design.Sentence{design.Say(key, design.Figure("gain", size(moved.Gain), tone),
-		design.Word("low", design.AmountText(moved.Low.Amount)), design.Word("when", onDay(ctx, moved.Low.Day, s.Today)))}
+		design.Word("low", design.AmountText(moved.Low.Amount)), design.Word("when", design.OnDay(ctx, moved.Low.Day, s.Today)))}
 }
 
 // notes stand under the slider: whether the money lasts, whether the day is late, and that nothing has
@@ -138,7 +138,7 @@ func (tr *trial) notes(ctx context.Context, t *rx.Track) []design.Sentence {
 	case due.PaidByBiller:
 		out = append(out, design.Say("web.recurring.move.ask"))
 	case moved.Day.After(due.Named()):
-		out = append(out, design.Say("web.recurring.try.late", design.Word("day", design.Day(ctx, due.Named(), s.Today))))
+		out = append(out, design.Say(design.Passed("web.recurring.try.late", due.Named(), s.Today), design.Word("day", design.Day(ctx, due.Named(), s.Today))))
 	}
 	return append(out, design.Say("web.recurring.try.only"))
 }
@@ -163,7 +163,7 @@ func (tr *trial) actions(ctx context.Context) h.Node {
 					if due.PaidByBiller {
 						key = "web.recurring.todo.day"
 					}
-					tr.page.rc.Navigate(todoFor(i18n.T(ctx, key, i18n.Str("name", due.Name), i18n.Str("day", design.Day(ctx, moved.Day, tr.page.data.Peek().Today)))))
+					tr.page.rc.Navigate(todoFor(i18n.T(ctx, key, design.Named("name", due.Name), i18n.Str("day", design.DayStored(moved.Day)))))
 				}})
 			})
 		},

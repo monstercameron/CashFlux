@@ -84,6 +84,7 @@ type Split5030Result struct {
 // the three complete months before now. Split lines are attributed to their own
 // categories, and unsupported currencies fail rather than being added as if they
 // shared a minor unit.
+// It looks at complete periods before now, so nothing that is dated after today is in it.
 func trailingSpend(catID string, txns NettedLedger, now time.Time, rates currency.Rates) (int64, error) {
 
 	// Window: the 3 complete calendar months before the current month.
@@ -93,7 +94,7 @@ func trailingSpend(catID string, txns NettedLedger, now time.Time, rates currenc
 
 	var total int64
 	for _, t := range txns {
-		if !t.IsExpense() || !t.CountsInReports() {
+		if (!t.IsExpense() && !t.IsMoneyBack()) || !t.CountsInReports() {
 			continue
 		}
 		if t.Date.Before(windowStart) || !t.Date.Before(windowEnd) {
@@ -176,28 +177,9 @@ func distribute(target int64, weights []int64) []int64 {
 	return limits
 }
 
-// Generate5030 produces a 50/30/20 budget proposal for the given income and
-// expense categories.
-//
-//   - income is the monthly take-home income in minor currency units (e.g. cents).
-//   - cats is the full list of categories; income-kind categories are skipped.
-//   - txns is the transaction history used to weight limits by trailing spend
-//     (the 3 most recent complete months before now). Categories with no
-//     historical spend receive an even share of their bucket's target.
-//   - now anchors the trailing-spend window and is typically time.Now().
-//
-// The three targets sum exactly to income: NeedsTarget = income×50/100,
-// WantsTarget = income×30/100, SavingsTarget = income − NeedsTarget −
-// WantsTarget (integer remainder goes to savings). Within each bucket the
-// target is distributed proportionally by trailing spend; ties (all zero
-// spend) are split evenly. An income of ≤ 0 returns an empty result.
-func Generate5030(income int64, cats []domain.Category, txns NettedLedger, now time.Time) Split5030Result {
-	result, _ := Generate5030WithRates(income, cats, txns, now, currency.Rates{Base: "USD"})
-	return result
-}
-
 // Generate5030WithRates builds the 50/30/20 proposal using checked split-aware
 // contributions converted into the selected base currency.
+// It looks at complete periods before now, so nothing that is dated after today is in it.
 func Generate5030WithRates(income int64, cats []domain.Category, txns NettedLedger, now time.Time, rates currency.Rates) (Split5030Result, error) {
 	return Generate5030WithRatesAndOverrides(income, cats, txns, now, rates, nil)
 }

@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -61,10 +60,15 @@ func (d draft) details() investments.Details {
 	return out
 }
 
-// currencyIn is the currency of an account that the form offers.
+// currencyIn is the currency of an account that the form offers, or of the holding being edited.
 func currencyIn(form investments.Form, accountID string) string {
-	if form.Edit != nil && form.Edit.Paid != nil {
-		return form.Edit.Paid.Currency
+	if form.Edit != nil {
+		if form.Edit.Currency != "" {
+			return form.Edit.Currency
+		}
+		if form.Edit.Paid != nil {
+			return form.Edit.Paid.Currency
+		}
 	}
 	if form.Account != nil {
 		return form.Account.Currency
@@ -79,16 +83,16 @@ func currencyIn(form investments.Form, accountID string) string {
 
 // add makes a new holding. accountID is that of the account it was opened from, if any.
 func (p *page) add(ctx context.Context, form investments.Form, accountID string) h.Node {
+	if len(form.Accounts) == 0 {
+		return needsAccount(ctx)
+	}
 	start := draft{ID: kernel.NewID(), Account: accountID, Priced: form.Today}
 	if currencyIn(form, accountID) == "" {
-		start.Account = ""
-		if len(form.Accounts) > 0 {
-			start.Account = form.Accounts[0].ID
-		}
+		start.Account = form.Accounts[0].ID
 	}
 	return design.Editor(ctx, design.EditorOpts[draft]{
 		Initial: start, Close: p.close, Fields: func(m *validate.TypedForm[draft]) []widgets.FormField[draft] { return draftFields(ctx, m, form) },
-		SaveLabel: kit.Msg("web.investments.form.save"), Saved: kit.Msg("web.investments.form.saved"),
+		SaveLabel: kit.Msg("web.investments.add"), Saved: kit.Msg("web.investments.form.saved"),
 		Save: func(ctx context.Context, d draft) (kernel.Receipt, error) {
 			out := investments.Draft{ID: d.ID, AccountID: d.Account, Details: d.details(), Shares: typed(d.Shares), Paid: d.Paid, Priced: d.Priced, Bought: d.Bought}
 			if d.Price != nil {
@@ -108,8 +112,7 @@ func (p *page) edit(ctx context.Context, form investments.Form) h.Node {
 	}
 	return design.Editor(ctx, design.EditorOpts[draft]{
 		Initial: draftOf(*form.Edit, form.Account.ID), Close: p.close, Save: save(form.Edit.Stamp),
-		Fields:    func(m *validate.TypedForm[draft]) []widgets.FormField[draft] { return draftFields(ctx, m, form) },
-		SaveLabel: kit.Msg("web.investments.form.save"), Saved: kit.Msg("web.investments.form.edited"),
+		Fields: func(m *validate.TypedForm[draft]) []widgets.FormField[draft] { return draftFields(ctx, m, form) },
 		Says: func(ctx context.Context, d draft) ([]design.Sentence, error) {
 			if d.Account == "" || d.Account == form.Account.ID {
 				return nil, nil
@@ -152,9 +155,6 @@ func accountOptions(form investments.Form) []kit.Option {
 
 func wouldMove(ctx context.Context, move investments.Move) []design.Sentence {
 	out := []design.Sentence{design.Say("web.investments.move.stays", design.Word("account", move.From.Account))}
-	if move.Sales > 0 {
-		out = append(out, design.SayCount("web.investments.move.sales", move.Sales))
-	}
 	for _, side := range []investments.MoveSide{move.From, move.To} {
 		out = append(out, design.Say("web.investments.move.side",
 			design.Word("account", side.Account),
@@ -176,29 +176,19 @@ func wouldMove(ctx context.Context, move investments.Move) []design.Sentence {
 func heldWorth(ctx context.Context, w investments.HeldWorth) string {
 	var missing []string
 	if len(w.Missing) > 0 {
-		missing = append(missing, i18n.T(ctx, "web.investments.move.noRate", i18n.Str("currencies", joinCurrencies(ctx, w.Missing))))
+		missing = append(missing, i18n.T(ctx, "web.investments.move.noRate", i18n.Str("currencies", design.Listed(ctx, w.Missing))))
 	}
 	if w.NoValue > 0 {
-		missing = append(missing, plural(ctx, "web.investments.move.noValue", w.NoValue))
+		missing = append(missing, design.Plural(ctx, "web.investments.move.noValue", w.NoValue))
 	}
 	if len(missing) == 0 {
 		return exact(w.Amount)
 	}
-	note := strings.Join(missing, i18n.T(ctx, "web.investments.sep"))
+	note := design.Listed(ctx, missing)
 	if w.Amount.IsZero() {
 		return note
 	}
 	return exact(w.Amount) + " (" + note + ")"
-}
-
-// alwaysChoiceInput is design.ChoiceInput for a required field that always starts with a value:
-// when rendered as a select (>4 options) it omits the redundant "Choose one" placeholder.
-func alwaysChoiceInput[T any](model *validate.TypedForm[T], field widgets.Field, get func(T) string, set func(*T, string), options []kit.Option) widgets.FormField[T] {
-	if len(options) <= 4 {
-		return design.ChoiceInput(model, field, get, set, options)
-	}
-	field.Kind, field.Options = widgets.FieldSelect, options
-	return design.TextInput(model, field, get, set)
 }
 
 func draftFields(ctx context.Context, m *validate.TypedForm[draft], form investments.Form) []widgets.FormField[draft] {
@@ -225,7 +215,7 @@ func draftFields(ctx context.Context, m *validate.TypedForm[draft], form investm
 
 	var fields []widgets.FormField[draft]
 	if isNew || len(form.Accounts) > 1 {
-		fields = append(fields, alwaysChoiceInput(m, required(field("account")), func(d draft) string { return d.Account }, func(d *draft, v string) { d.Account = v }, accountOptions(form)))
+		fields = append(fields, design.ChosenInput(m, required(field("account")), func(d draft) string { return d.Account }, func(d *draft, v string) { d.Account = v }, accountOptions(form)))
 	}
 	fields = append(fields,
 		design.TextInput(m, with(field("ticker"), "ticker.help"), func(d draft) string { return d.Ticker }, func(d *draft, v string) { d.Ticker = v }),
@@ -285,7 +275,7 @@ type indexing struct{ Name, Table string }
 func (p *page) index(ctx context.Context) h.Node {
 	name := p.data.Peek().IndexName
 	o := design.EditorOpts[indexing]{
-		Initial: indexing{Name: name}, Close: p.close,
+		Initial: indexing{Name: name}, Stored: true, Close: p.close,
 		SaveLabel: kit.Msg("web.investments.index.save"), Saved: kit.Msg("web.investments.index.saved"),
 		Save: func(ctx context.Context, i indexing) (kernel.Receipt, error) {
 			return p.area.SetIndex(ctx, investments.Index(i))
@@ -298,7 +288,7 @@ func (p *page) index(ctx context.Context) h.Node {
 			if err != nil {
 				return nil, err
 			}
-			return understood(ctx, read, p.data.Peek().Today), nil
+			return understood(ctx, read, design.Today(ctx)), nil
 		},
 		Fields: func(m *validate.TypedForm[indexing]) []widgets.FormField[indexing] {
 			return []widgets.FormField[indexing]{
@@ -329,4 +319,4 @@ func understood(ctx context.Context, read investments.IndexPreview, today time.T
 }
 
 // nameOf is what people call a holding: its name, or its ticker when it has none.
-func nameOf(name, ticker string) i18n.Arg { return i18n.Str("name", cmp.Or(name, ticker)) }
+func nameOf(name, ticker string) i18n.Arg { return design.Named("name", cmp.Or(name, ticker)) }

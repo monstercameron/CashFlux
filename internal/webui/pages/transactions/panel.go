@@ -83,6 +83,25 @@ func (p panel) readOnly() panel {
 	return panel{}
 }
 
+func panelIn(words url.Values) panel {
+	for _, verb := range verbs {
+		if id := words.Get(verb); id != "" && id != "filters" {
+			return panel{verb, id}
+		}
+	}
+	return panel{}
+}
+
+func drawerKind(words url.Values) design.DrawerKind {
+	switch at := panelIn(words); {
+	case at.id == "":
+		return design.NoDrawer
+	case at.reads():
+		return design.ReadingDrawer
+	}
+	return design.FormDrawer
+}
+
 func panelAt(t *rx.Track, rc *router.Context) panel {
 	for _, verb := range verbs {
 		if id := rc.Query(t, verb); id != "" && id != "filters" {
@@ -167,10 +186,19 @@ func (p *ledger) record(ctx context.Context, at panel) (record, error) {
 		out.form, out.err = p.area.Form(ctx, at.id, transactions.Seed{})
 	case at.verb == fileVerb:
 		out.filing, out.err = p.area.Filing(ctx, at.id, p.view())
+		if out.err == nil && !out.filing.CanCategorize {
+			out.Details, out.err = p.area.Transaction(ctx, at.id)
+		}
 	case at.verb == splitVerb:
 		out.split, out.err = p.area.SplitForm(ctx, at.id)
+		if out.err == nil && !out.split.CanSplit {
+			out.Details, out.err = p.area.Transaction(ctx, at.id)
+		}
 	case at.verb == transferVerb:
 		out.other, out.err = p.area.Counterparts(ctx, at.id)
+		if out.err == nil && out.other.Flow == transactions.Moved && out.other.Other != "" {
+			out.Details, out.err = p.area.Transaction(ctx, at.id)
+		}
 	default:
 		out.Details, out.err = p.area.Transaction(ctx, at.id)
 	}
@@ -182,23 +210,93 @@ func (p *ledger) open(at panel, more ...string) {
 	p.rc.Navigate(p.addressWith(at, more...), router.WithScroll(false))
 }
 
-func (p *ledger) close() { p.open(panel{}) }
+func (p *ledger) back() {
+	if p.wayBack == nil || !p.wayBack.Go() {
+		p.close()
+	}
+}
+
+func (p *ledger) close() {
+	design.CloseDrawer(p.rc, append(append([]string(nil), seedKeys...), verbs...)...)
+}
 
 // addressWith is the address of the page with another drawer, or with none. more are words for that
 // drawer, each followed by its value.
 func (p *ledger) addressWith(open panel, more ...string) string {
-	at := p.rc.Location(rx.Untracked())
-	query, _ := url.ParseQuery(at.RawQuery)
-	for _, key := range append(seedKeys, verbs...) {
-		query.Del(key)
-	}
+	path, query := p.baseQuery()
 	if open.id != "" {
 		query.Set(open.verb, open.id)
 	}
 	for i := 0; i+1 < len(more); i += 2 {
 		query.Set(more[i], more[i+1])
 	}
-	return strings.TrimSuffix(at.Path+"?"+query.Encode(), "?")
+	return strings.TrimSuffix(path+"?"+query.Encode(), "?")
+}
+
+// baseQuery parses the current address once and removes drawer verbs and seed keys.
+func (p *ledger) baseQuery() (string, url.Values) {
+	at := p.rc.Location(rx.Untracked())
+	query, _ := url.ParseQuery(at.RawQuery)
+	for _, key := range seedKeys {
+		query.Del(key)
+	}
+	for _, key := range verbs {
+		query.Del(key)
+	}
+	return at.Path, query
+}
+
+// verbLinker builds addresses for one drawer verb without reparsing the query string per row.
+type verbLinker struct {
+	prefix, suffix string
+}
+
+func (v verbLinker) of(id string) string {
+	if id == "" {
+		return ""
+	}
+	return v.prefix + url.QueryEscape(id) + v.suffix
+}
+
+func linkerFor(path string, base url.Values, verb string) verbLinker {
+	var before, after url.Values
+	for k, vals := range base {
+		if k < verb {
+			if before == nil {
+				before = url.Values{}
+			}
+			before[k] = vals
+		} else if k > verb {
+			if after == nil {
+				after = url.Values{}
+			}
+			after[k] = vals
+		}
+	}
+	prefix := path + "?"
+	if len(before) > 0 {
+		prefix += before.Encode() + "&"
+	}
+	prefix += url.QueryEscape(verb) + "="
+	suffix := ""
+	if len(after) > 0 {
+		suffix = "&" + after.Encode()
+	}
+	return verbLinker{prefix: prefix, suffix: suffix}
+}
+
+type rowLinkers struct {
+	open, file, split verbLinker
+}
+
+func (p *ledger) rowLinkers(withRefile bool) rowLinkers {
+	path, base := p.baseQuery()
+	out := rowLinkers{open: linkerFor(path, base, openVerb)}
+	if withRefile {
+		out.file = linkerFor(path, base, fileVerb)
+		out.split = linkerFor(path, base, splitVerb)
+	}
+	return out
 }
 
 // drawer shows a transaction or a form. When one follows another, the first stays until the second
@@ -214,8 +312,17 @@ func (p *ledger) drawer(ctx context.Context) h.Node {
 		},
 		Close: p.close,
 		Title: func(string) kit.Text { return p.drawerTitle(ctx) },
-		Body:  func(ctx context.Context, _ string, _ func()) h.Node { return p.panel(ctx, p.opened.Peek()) },
+		Body: func(ctx context.Context, _ string, _ func()) h.Node {
+			at := p.opened.Peek().panel
+			return design.Anew(ctx, p.opened.Follow(ctx, func(r record) bool { return r.panel == at }), alike, p.panel)
+		},
 	})
+}
+
+// alike reports two answers for which a drawer that is open is not drawn again. What is only read, and the
+// line that somebody types, keep up by themselves.
+func alike(a, b record) bool {
+	return design.StillThere(a.err, b.err) && (a.panel.reads() || a.panel.id == lineID && (len(a.form.Accounts) == 0) == (len(b.form.Accounts) == 0) || design.Same(a, b))
 }
 
 func (p *ledger) panel(ctx context.Context, loaded record) h.Node {
@@ -223,18 +330,18 @@ func (p *ledger) panel(ctx context.Context, loaded record) h.Node {
 	case errors.Is(loaded.err, kernel.ErrNotFound):
 		return design.Gone(ctx, p.close)
 	case loaded.err != nil:
-		return p.failed(ctx, loaded.err)
+		return design.LoadFailed(ctx, loaded.err, p.opened.Reload)
 	case loaded.panel.id == design.OpenNew && !p.data.Peek().CanEdit:
 		return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
 	case (loaded.panel.id == design.OpenNew || loaded.panel.id == lineID) && len(loaded.form.Accounts) == 0:
 		return p.needsAccount(ctx)
 	case loaded.panel.id == design.OpenNew, loaded.panel.verb == editVerb:
 		return p.form(ctx, loaded.form, loaded.panel.verb == editVerb)
-	case loaded.panel.verb == fileVerb:
+	case loaded.panel.verb == fileVerb && loaded.ID == "":
 		return p.categorizing(ctx, loaded.filing)
-	case loaded.panel.verb == splitVerb:
+	case loaded.panel.verb == splitVerb && loaded.ID == "":
 		return p.splitting(ctx, loaded.split)
-	case loaded.panel.verb == transferVerb:
+	case loaded.panel.verb == transferVerb && loaded.ID == "":
 		return p.pairing(ctx, loaded.other)
 	case loaded.panel.verb == linkVerb:
 		return p.linking(ctx, loaded.Details)
@@ -252,7 +359,7 @@ func (p *ledger) panel(ctx context.Context, loaded record) h.Node {
 
 func (p *ledger) importPanel(ctx context.Context, smart bool) h.Node {
 	if p.importer == nil {
-		return p.failed(ctx, kernel.ErrNotFound)
+		return design.LoadFailed(ctx, kernel.ErrNotFound, p.opened.Reload)
 	}
 	accountID := ""
 	if accounts := p.look(rx.Untracked()).view().AccountIDs; len(accounts) == 1 {
@@ -279,7 +386,9 @@ func (p *ledger) drawerTitle(ctx context.Context) kit.Text {
 		case at.id == importID:
 			return i18n.T(ctx, "web.transactions.importFile")
 		case at.id == changeID:
-			return plural(ctx, "web.transactions.change.title", len(loaded.refs))
+			return design.Plural(ctx, "web.transactions.change.title", len(loaded.refs))
+		case loaded.ID != "" && at.verb != linkVerb:
+			return titleOf(ctx, loaded.Row)
 		case at.verb == fileVerb && loaded.filing.ID != "":
 			return titleOf(ctx, loaded.filing.Row)
 		case at.verb == splitVerb && loaded.split.ID != "":
@@ -290,16 +399,7 @@ func (p *ledger) drawerTitle(ctx context.Context) kit.Text {
 			return i18n.T(ctx, "web.transactions.other.in")
 		case at.verb == transferVerb:
 			return i18n.T(ctx, "web.transactions.other.out")
-		case loaded.ID != "":
-			return titleOf(ctx, loaded.Row)
 		}
 		return i18n.T(ctx, "web.transactions.one")
-	})
-}
-
-func (p *ledger) failed(ctx context.Context, err error) h.Node {
-	return design.Notice(ctx, widgets.AlertOpts{
-		Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.load.failed"), Text: kit.Lit(design.Use(ctx).Problem(err)),
-		Actions: []widgets.Action{{ID: "retry", Label: kit.Msg("web.load.retry"), Variant: kit.Secondary, OnClick: p.opened.Reload}},
 	})
 }

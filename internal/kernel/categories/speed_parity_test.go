@@ -32,7 +32,7 @@ func TestCategoryDetailsAndMissingParity(t *testing.T) {
 		domain.Transaction{ID: "t4-to", AccountID: "arch", TransferAccountID: "chk", TransferGroupID: "xf1", Date: today, Amount: money.New(5000, "USD")},
 		domain.Transaction{ID: "t5", AccountID: "chk", CategoryID: "food", Date: today.AddDate(0, 0, 5), Amount: money.New(-9999, "USD")}, // future
 		domain.Transaction{ID: "t6", AccountID: "chf", CategoryID: "food", Date: today, Amount: money.New(-1500, "CHF")},                  // no rate
-		domain.Transaction{ID: "t7", AccountID: "chk", CategoryID: "food", Date: today, Amount: money.New(-1000, "USD"), Splits: []domain.CategorySplit{
+		domain.Transaction{ID: "t7", AccountID: "chk", Date: today, Amount: money.New(-1000, "USD"), Splits: []domain.CategorySplit{
 			{CategoryID: "food", Amount: money.New(-600, "USD")},
 			{CategoryID: "groceries", Amount: money.New(-400, "USD")},
 		}},
@@ -61,11 +61,15 @@ func TestCategoryDetailsAndMissingParity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repairable := map[string]bool{}
-	for _, ref := range missing {
-		repairable[ref.CategoryID] = ref.Repairable
+	type missingKey struct {
+		kind categories.UseKind
+		id   string
 	}
-	if repairable["gone-used"] || !repairable["gone-unused"] {
+	repairable := map[missingKey]bool{}
+	for _, ref := range missing {
+		repairable[missingKey{ref.Kind, ref.CategoryID}] = ref.Repairable
+	}
+	if repairable[missingKey{categories.UsedByEssentials, "gone-used"}] || !repairable[missingKey{categories.UsedByEssentials, "gone-unused"}] || !repairable[missingKey{categories.UsedByTransactions, "gone-used"}] {
 		t.Fatalf("Missing repairable mismatch: %+v", repairable)
 	}
 	// Verify deductible Tax.Sum matches this year's net spending on food (own lines only).

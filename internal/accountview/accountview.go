@@ -106,11 +106,6 @@ func BuildIndexedAsOf(accounts []domain.Account, txns []domain.Transaction, byAc
 	return s
 }
 
-// Visible reports whether a member view includes an entity's owner.
-func Visible(ownerID, memberID string) bool {
-	return memberID == "" || ownerID == memberID || ownerID == domain.GroupOwnerID
-}
-
 // Contribution returns the account's sortable net-worth contribution in the
 // stated convention: money held is positive and money owed is negative, whichever
 // sign the liability is stored with (see reconcile.ConventionOf). A missing FX
@@ -130,7 +125,7 @@ func Contribution(a domain.Account, balance money.Money, rates currency.Rates, b
 func Assets(accounts []domain.Account, balances map[string]money.Money, rates currency.Rates, base, memberID string) (active, archived []domain.Account) {
 	values := make(map[string]int64, len(accounts))
 	for _, a := range accounts {
-		if !Visible(a.OwnerID, memberID) || a.Class == domain.ClassLiability {
+		if !a.InViewOf(memberID) || a.Class == domain.ClassLiability {
 			continue
 		}
 		if a.Archived {

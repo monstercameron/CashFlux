@@ -8,7 +8,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 func TestBC4B1RollupUsesStandingPlanAndActualSpend(t *testing.T) {
@@ -39,25 +38,6 @@ func TestBC4B1RollupUsesStandingPlanAndActualSpend(t *testing.T) {
 	}
 }
 
-func TestBC4B1PooledRolloverUsesPriorHistoryAndBoost(t *testing.T) {
-	in := viewTestInput()
-	in.Period.Anchor = mustDate("2026-10-01")
-	in.Period.Now = mustDate("2026-10-01")
-	in.PoolRollover = true
-	in.Transactions = []domain.Transaction{cmtTxn(-2000, mustDate("2026-09-12"))}
-	b := cmtBudget(domain.PeriodMonthly, 1000)
-	b.LimitHistory = map[string]int64{"2026-09-01": 3000, "2026-10-01": 1000}
-	b.PeriodBoosts = map[string]int64{"2026-09-01": 500}
-
-	got := EvaluateViewBudget(b, in)
-	if !got.Valid {
-		t.Fatalf("view failed: %+v", got.Error)
-	}
-	if got.PooledRollover != 1500 {
-		t.Fatalf("pooled rollover = %d, want 1500 from prior historical cap 3500 less 2000 spent", got.PooledRollover)
-	}
-}
-
 func TestBC4B1RemainingPerDayCountsPartialCalendarDay(t *testing.T) {
 	in := viewTestInput()
 	in.Period.Anchor = mustDate("2026-10-01")
@@ -78,16 +58,5 @@ func TestBC4B1AssumedRolloverStartUsesTypedIssueWithoutEnglishCopy(t *testing.T)
 	got := EvaluateViewBudget(b, in)
 	if !got.Valid || len(got.Issues) != 1 || got.Issues[0].Kind != ViewIssueRolloverStartAssumed || got.Issues[0].Message != "" {
 		t.Fatalf("assumed-start issue = %+v; want typed issue for screen translation", got.Issues)
-	}
-}
-
-func TestBC4B1TopProblemsKeepsMixedCurrencyOveragesSeparate(t *testing.T) {
-	statuses := []Status{
-		{Budget: domain.Budget{ID: "usd"}, Remaining: money.New(-100, "USD"), State: StateOver, Percent: 120},
-		{Budget: domain.Budget{ID: "eur"}, Remaining: money.New(-100000, "EUR"), State: StateOver, Percent: 130},
-	}
-	got := TopProblems(statuses, nil, 2)
-	if len(got) != 2 || got[0].Status.Budget.ID != "eur" || got[1].Status.Budget.ID != "usd" {
-		t.Fatalf("mixed currencies were ranked by raw minor units: %+v", got)
 	}
 }

@@ -4,6 +4,7 @@ package budgeting
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -81,24 +82,11 @@ type SweepPlan struct {
 }
 
 // eligibleForSweep excludes budgets whose leftovers already carry forward,
-// belong to a savings goal, use another cadence, or use envelope methodology.
-func (c SweepConfig) eligibleForSweep(b domain.Budget, householdMethod Methodology) bool {
-	budgetID := b.ID
-	method := ParseMethodology(string(householdMethod))
-	if b.Methodology != "" && Methodology(b.Methodology).Valid() {
-		method = Methodology(b.Methodology)
-	}
-	return c.Participates(budgetID) && !c.alreadySwept(budgetID) && !b.IsSaving() && !b.Rollover && b.Period == domain.PeriodMonthly && method != MethodEnvelope
-}
-
-// HasLeftover reports whether the plan has anything worth sweeping.
-func (p SweepPlan) HasLeftover() bool {
-	return p.Error == nil && p.Total.Amount > 0 && len(p.Lines) > 0
-}
-
-// BudgetCount is the number of budgets contributing to the sweep.
-func (p SweepPlan) BudgetCount() int {
-	return len(p.Lines)
+// belong to a savings goal, have another period than the month of the day, or use envelope methodology.
+func (c SweepConfig) eligibleForSweep(b domain.Budget, day time.Time, householdMethod Methodology) bool {
+	household := ViewInput{HouseholdMethod: ParseMethodology(string(householdMethod))}
+	carries := household.Carries(b) || household.CarriesOn(b, day)
+	return c.Participates(b.ID) && !c.alreadySwept(b.ID) && !DirectionOn(b, day).IsSaving() && !b.TrackingOnly && !carries && MonthlyIn(b, day)
 }
 
 // ComputeSweepWithRates computes checked leftovers from evaluated card statuses.
@@ -121,7 +109,7 @@ func ComputeSweepWithRates(statuses []Status, cfg SweepConfig, rates currency.Ra
 		// Rollover already gives this remainder to the next period. Sweeping it
 		// as well would count the same dollars twice (once for the goal and once
 		// as carry-in). Sweep and per-budget rollover are mutually exclusive.
-		if !cfg.eligibleForSweep(b, MethodSimple) {
+		if !cfg.eligibleForSweep(b, s.Start, MethodSimple) {
 			continue
 		}
 		if s.Error != nil {
@@ -130,10 +118,14 @@ func ComputeSweepWithRates(statuses []Status, cfg SweepConfig, rates currency.Ra
 		if s.State == StateUnavailable {
 			return fail(fmt.Errorf("sweep budget %q is unavailable", b.ID))
 		}
-		if s.Remaining.Amount <= 0 {
+		left, err := StatusLeft(s)
+		if err != nil {
+			return fail(fmt.Errorf("sweep budget %q: %w", b.ID, err))
+		}
+		if left.Amount <= 0 {
 			continue
 		}
-		amount, err := rates.Convert(s.Remaining, rates.Base)
+		amount, err := rates.Convert(left, rates.Base)
 		if err != nil {
 			return fail(fmt.Errorf("sweep budget %q: %w", b.ID, err))
 		}
@@ -149,12 +141,6 @@ func ComputeSweepWithRates(statuses []Status, cfg SweepConfig, rates currency.Ra
 	return plan, nil
 }
 
-// EvaluateSweep evaluates the closed month through the same carry, boost,
-// descendant and smoothing model as cards, retaining the active member lens.
-func EvaluateSweep(budgets []domain.Budget, in ViewInput, cfg SweepConfig, memberID string, goalAllowed func(string) bool) (SweepPlan, error) {
-	return EvaluateSweepWithMethodology(budgets, in, cfg, memberID, MethodSimple, goalAllowed)
-}
-
 // EvaluateSweepWithMethodology evaluates the closed month while excluding
 // rollover, envelope-methodology, already-swept, saving, and non-monthly budgets, and those that
 // started after the month.
@@ -166,10 +152,14 @@ func EvaluateSweepWithMethodology(budgets []domain.Budget, in ViewInput, cfg Swe
 	}
 	var statuses []Status
 	for _, b := range ViewBudgets(budgets, memberID) {
-		if !cfg.eligibleForSweep(b, householdMethod) || !b.EffectiveFrom.IsZero() && b.EffectiveFrom.After(in.Period.Anchor) {
+		if !cfg.eligibleForSweep(b, in.Period.Anchor, householdMethod) {
 			continue
 		}
-		statuses = append(statuses, EvaluateViewBudget(b, in).Status)
+		start, end := RangeOn(b, in.Period.Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
+		if _, active := ActiveRange(b, start, end); !active {
+			continue
+		}
+		statuses = append(statuses, EvaluateViewBudget(WithDirectionOf(b, in.Period.Anchor), in).Status)
 	}
 	return ComputeSweepWithRates(statuses, cfg, in.Rates, goalAllowed)
 }

@@ -11,11 +11,17 @@ const EditRecords
 const Final
 const InUse
 const ManageMembers
+const MergesKey
 const NoObstacle
 const NoValues
+const ProblemDay
+const ProblemLong
 const ProblemUndo
+const ProblemUnreadable
+const ProblemUnseen
 const SettingsTable
 const TooOld
+const TransferGroups
 func (a Actor) Refusal() error
 func (c Collection[T]) ID(value T) string
 func (c Collection[T]) Table() string
@@ -31,60 +37,123 @@ func (k *Kernel) DropStray(ctx context.Context, files []HeldFile, named func(Rea
 func (k *Kernel) Files() Files
 func (k *Kernel) Now() time.Time
 func (k *Kernel) Reverse(ctx context.Context, entryID string, agree func(tx *Tx, reversal Reversal) error) (Receipt, error)
+func (k *Kernel) Settle(reversal Reversal) error
 func (k *Kernel) StrayFiles(ctx context.Context, named func(Reader) (map[string]bool, error)) ([]HeldFile, error)
 func (k *Kernel) TidyFiles(ctx context.Context, named func(Reader) (map[string]bool, error)) (int, error)
 func (k *Kernel) Today() time.Time
 func (k *Kernel) Together(ctx context.Context, cmd Command, do func(ctx context.Context, tx *Tx) error) (Receipt, error)
 func (k *Kernel) TrimHistory(ctx context.Context) (Receipt, error)
 func (k *Kernel) Undo(ctx context.Context, receipt Receipt) (Receipt, error)
+func (k *Kernel) Undoable(ctx context.Context, receipt Receipt) error
 func (ks Keyspace) Table() string
+func (l Later) Changed(ref RecordRef) bool
+func (l Later) ChangedAny(table string) bool
+func (l Later) ChangedFunc(table string, match func(id string) bool) bool
 func (p *Problems) Add(field, code string, args ...any)
+func (p *Problems) CheckDay(field string, day time.Time)
 func (p *Problems) Err() error
 func (r Receipt) Changed() bool
+func (r Receipt) MayFollowUp() bool
 func (r Reversal) After() Reader
+func (r Reversal) Keep(rule func(r Reader, touched Touched) ([]Breach, error)) error
 func (s *Summer) Add(amount money.Money) error
 func (s *Summer) Total() Total
+func (s Keyspace) Ref(name string) RecordRef
 func (t Total) Complete() bool
+func (t Touched) Any(tables ...string) bool
+func (t Touched) IDs(table string) []string
+func (t Touched) Now() time.Time
 func (tx *Tx) Actor() Actor
+func (tx *Tx) Attempt(do func() (keep bool, err error)) error
+func (tx *Tx) Before() Reader
 func (tx *Tx) Context() context.Context
+func (tx *Tx) Exact(record RecordRef, table string) (bool, error)
+func (tx *Tx) Follow(do func() error, reactions []Hook) error
 func (tx *Tx) Notify(code string, args ...any)
 func (tx *Tx) Now() time.Time
+func (tx *Tx) PutsBack(records ...RecordRef) (bool, error)
+func (tx *Tx) Refuse(found ...Breach) error
+func (tx *Tx) Restores(ref RecordRef) bool
+func (tx *Tx) Settle() error
+func (tx *Tx) Since() (Later, error)
+func (tx *Tx) TakesBack(table string) ([]string, error)
 func (tx *Tx) Today() time.Time
+func (tx *Tx) Undoing() bool
 func (tx *Tx) Version() Version
+func (tx *Tx) WorkedOut(ref RecordRef)
+func (tx *Tx) Writes(ref RecordRef) bool
 func AccessOf(entry auditlog.Entry, who Actor) Access
+func AfterEdit(observer Observer) Observer
+func Breaks(problem Problem) error
 func ByID[T any](r Reader, c Collection[T]) (map[string]T, error)
 func Cached[T any](r Reader, name, key string, deps []string, copyVal func(T) T, build func() (T, error)) (T, error)
 func CauseOf(ctx context.Context) (Cause, bool)
 func CheckCachedDeps[T any](ctx context.Context, k *Kernel, read func(Reader) (T, error)) (T, []CheckedCall, error)
+func CheckDay(field string, day time.Time) error
 func ClearValue(tx *Tx, space Keyspace, name string) error
 func Create[T any](tx *Tx, c Collection[T], value T, ignoring ...func(*T)) error
 func Delete[T any](tx *Tx, c Collection[T], id string) (bool, error)
 func Deltas[T any](tx *Tx, c Collection[T]) ([]Delta[T], error)
 func Describe(changes []Change) auditlog.Changes
+func EachRef[T any](r Reader, c Collection[T], fn func(*T) error) error
 func Each[T any](r Reader, c Collection[T], fn func(T) error) error
+func Earlier[T any](tx *Tx, c Collection[T], id string) (value T, ok bool, err error)
+func Follow(fields []Pointer, record any, become func(table, id string) string)
 func Get[T any](r Reader, c Collection[T], id string) (T, bool, error)
 func HasAny[T any](r Reader, c Collection[T]) (bool, error)
+func HeirKey(personID string) string
+func InHistory(table, id string) bool
+func IsUnreadable(err error) bool
+func Keep(name string, tables []string, rules ...func(r Reader, touched Touched) ([]Breach, error)) Hook
+func KeepOnUndo(name string, tables []string, rules ...func(r Reader, touched Touched) ([]Breach, error)) Hook
+func KeepsNames(table, name string) bool
+func KindTable(word string) string
+func LetGo(tx *Tx, table, id, to string) error
 func List[T any](r Reader, c Collection[T]) ([]T, error)
+func MayGuess(r Reader, name string) error
 func Names(r Reader, space Keyspace) ([]string, error)
+func NamesRecords(table, name string) bool
+func Naming(table string) []string
 func New(cfg Config) (*Kernel, error)
 func NewID() string
 func NewSummer(r Reader) (*Summer, error)
+func NewSummerIn(rates currency.Rates) *Summer
 func ObstacleOf(e auditlog.Entry, now time.Time) Obstacle
+func Passed(space Keyspace, name, raw, table, from, to string) (string, error)
+func Pointers(table string) []Pointer
+func PointersIn(line string) []Pointer
 func PutSettings(tx *Tx, value settings.Settings) error
 func Put[T any](tx *Tx, c Collection[T], value T) error
 func Query[T any](ctx context.Context, k *Kernel, read func(Reader) (T, error)) (T, error)
+func ReadSaved(r Reader, space Keyspace, name string, to any) (bool, error)
+func ReadText(r Reader, name, raw string, to any) (bool, error)
 func Recorded(r Reader, change auditlog.RecordChange) (raw json.RawMessage, untouched bool, err error)
+func RefOf[T any](c Collection[T], id string) RecordRef
+func Rehearse(r Reader, now time.Time, do func(*Tx) error) error
 func RequireStamp[T any](r Reader, c Collection[T], id string, stamp Stamp) (T, error)
 func Require[T any](r Reader, c Collection[T], id string) (T, error)
 func ReversalOf(r Reader, now time.Time, entryID string) (Reversal, error)
+func Ring(id string, above func(id string) string) []string
+func Rivals[T any](c Collection[T], claims func(T) []string, same func(a, b T) bool, problem func(a, b T) Problem) func(Reader, Touched) ([]Breach, error)
+func SavedBy[T any](r Reader, space Keyspace, name string, parse func(raw string) (T, error)) (T, error)
+func Saved[T any](r Reader, space Keyspace, name string) (value T, ok bool, err error)
+func Seen(name string) bool
+func SetRead(tx *Tx, space Keyspace, name, next string) error
 func SetValue(tx *Tx, space Keyspace, name, value string) error
 func Settings(r Reader) (settings.Settings, error)
 func SnapshotVersion(r Reader) Version
 func StampOf[T any](r Reader, c Collection[T], id string) (Stamp, error)
 func StampsOf[T any](r Reader, c Collection[T], ids []string) (map[string]Stamp, error)
 func StandingOf(r Reader) (func(entryID string) (undone, known bool), error)
+func Stored(r Reader, space Keyspace, name string) (string, bool, error)
+func Successor(r Reader, table, id string) (string, error)
 func Through(ctx context.Context, cause Cause) context.Context
+func Turn(r Reader) error
+func Twin[T any](c Collection[T], was, next T, all []T, same func(a, b T) bool) (T, bool)
+func Twins[T any](c Collection[T], same func(a, b T) bool, problem func(a, b T) Problem) func(Reader, Touched) ([]Breach, error)
+func Unreadable(r Reader) ([]string, error)
 func Value(r Reader, space Keyspace, name string) (string, bool, error)
+func Was[T any](t Touched, c Collection[T]) ([]T, error)
 type Access uint8
 type Actor struct {
 MemberIDstring
@@ -92,6 +161,15 @@ Roledomain.MemberRole
 // Unread means that who is using the app could not be read. Nothing may be changed then, whatever
 // the Role.
 Unreadbool
+}
+type Breach struct {
+// Problem says what is wrong and names what stands in the way, in a sentence that is as true after an
+// Undo as after a form. Its code is a copy key.
+ProblemProblem
+// Records are those that break the rule together.
+Records[]RecordRef
+// Same tells a breach from others of the rule. When it is empty the Records do.
+Samestring
 }
 type Cause struct {
 KindCauseKind
@@ -143,7 +221,8 @@ StorageStorage
 ClockClock
 IdentityIdentity
 Log*slog.Logger
-// Reactions run in order after the plan and may stage more records. Each runs once.
+// Reactions run in order after the plan and may stage more records. Each runs once. One that needs a saved
+// value that nobody can read does nothing.
 Reactions[]Hook
 // Invariants run after the reactions and may only accept or refuse the result.
 Invariants[]Hook
@@ -153,6 +232,10 @@ FilesFiles
 // Save writes what commands have changed so far to the disk, and returns when it is there. Without it
 // a commit counts as saved.
 Savefunc(ctx context.Context) error
+// GiveTurn returns after the browser had time to draw and to answer a tap. Long reads call it between
+// their pieces. Without it they stop for a moment, in which the browser may not get its turn, because
+// Go collects its garbage then.
+GiveTurnfunc(ctx context.Context) error
 // VerifyReads makes every command and query check that no record was changed in place. It is
 // meant for tests.
 VerifyReadsbool
@@ -207,6 +290,10 @@ Namestring
 Tables[]string
 // Run reads the staged changes with Deltas. An error abandons the whole command.
 Runfunc(tx *Tx) error
+// Mends makes a reaction run after an Undo and a Redo too, for what has to be true of the records that
+// come back together with those that stay. It writes nothing when an Undo just puts back what was there
+// before (Tx.Since). What it writes is part of the Undo, and putting that back takes it along.
+Mendsbool
 }
 type Identity interface {
 Actor() Actor
@@ -226,13 +313,14 @@ verifybool
 cachecache
 filesFiles
 savefunc(ctx context.Context) error
+giveTurnfunc(ctx context.Context) error
 
 // filesMu is held from the contents of a file until the record that names them is saved, and while
 // contents are deleted. It is taken before commands.
 filesMusync.Mutex
 commandssync.Mutex
-// entryAt is the time of the last entry. Two commands never have the same, so that the history
-// is in the order things happened.
+// entryAt is the time of the last command that has an entry. Two never have the same, so that the
+// history is in the order things happened. An entry can be later than that, see Tx.after.
 entryAttime.Time
 
 notifyMusync.Mutex
@@ -240,6 +328,10 @@ pending[]Receipt
 notifyingbool
 }
 type Keyspace struct{ table string }
+type Later struct {
+recordsmap[recordKey]bool
+unknownbool// one of them does not say what it changed
+}
 type NoRoomError struct {
 // Missing is how many more bytes are needed, or 0 when the device does not say.
 Missing int64
@@ -252,6 +344,15 @@ type Observer interface {
 Committed(ctx context.Context, receipt Receipt)
 }
 type Obstacle string
+type Pointer struct {
+// Path leads to the field through objects and lists. A "*" stands for any depth.
+Path[]string
+// To is the table of what it names. When that depends on the record, By is the field beside it that says so, in
+// the words of kindTables.
+To, Bystring
+// Names says that the ids are the names of the fields of an object, and not values.
+Namesbool
+}
 type Problem struct {
 Fieldstring
 Codestring
@@ -286,6 +387,8 @@ OnlyNowbool
 Wholebool
 
 needsAccess
+// memberID is who ran the command.
+memberIDstring
 // takesBack says that the command was an undo, so that undoing it puts something back.
 takesBackbool
 // part says that the command was one of a Together, which is what can be undone.
@@ -295,6 +398,7 @@ type Record struct {
 IDstring
 Datajson.RawMessage
 }
+type RecordRef struct{ Table, ID string }
 type Reversal struct {
 // Entries are those that are taken back, newest first: the one that was asked for and every other
 // one that has to go with it. When PutsBack it is the one undo that is reversed.
@@ -333,15 +437,31 @@ Amountmoney.Money
 // Missing lists the currencies, sorted and without repeats, that have no exchange rate.
 Missing[]string
 }
+type Touched struct {
+byTablemap[string][]string
+wasmap[recordKey]json.RawMessage
+nowtime.Time
+}
 type Tx struct {
 view*View
 actorActor
 nowtime.Time
 sealedbool// invariants are running: nothing more may be staged
 reversingbool// the command is an undo: reactions stay out of it
+wholebool// the command puts another household in place, or takes that back
+undoes[]string// the entries that an undo takes back
+later*Later// what Since found
+frommap[recordKey]*staged// what was staged before what reactions look at, nil when they look at everything
+followed[]Hook// while the work of a Follow runs: the reactions that look at it
+lastmap[recordKey]*staged// what was staged when that work began, or when it settled last
+followingbool// the reactions of a Follow run
+reactingbool// the reactions of the household run
+attemptsint// how many Attempts are running
+journal[]restaged// what was staged again since the first of them began, as it was
 byKeymap[recordKey]*staged
 order[]*staged
 notices[]Notice
+workedOutmap[recordKey]bool// what WorkedOut named
 needsAccess// the strictest of the commands of a Together, unset without one
 }
 type Version uint64
@@ -355,6 +475,9 @@ musync.Mutex
 loadedmap[string]*tableData
 recordsmap[recordKey]json.RawMessage
 readTrackers[]map[string]struct{}
+
+// lost is why a part could not be read that has to be read for any answer: see tell.
+lostatomic.Pointer[error]
 }
 var AccountGroups
 var Accounts

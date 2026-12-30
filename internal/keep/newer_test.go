@@ -74,6 +74,10 @@ var commands = map[string]func(context.Context, *device.Device, things) error{
 		file, err := d.Backup(ctx, "")
 		return errors.Join(err, d.Handed(ctx, file.ID))
 	},
+	"HandedLocal": func(ctx context.Context, d *device.Device, _ things) error {
+		file, err := d.Backup(ctx, "")
+		return errors.Join(err, d.HandedLocal(ctx, file.ID))
+	},
 	"Accept": func(ctx context.Context, d *device.Device, on things) error {
 		in, err := d.Read(ctx, "backup.json", []byte(on.file), "")
 		_, wrong := d.Accept(ctx, in.ID)
@@ -133,7 +137,7 @@ var commands = map[string]func(context.Context, *device.Device, things) error{
 		if err != nil {
 			return err
 		}
-		_, err = d.ApplySyncSnapshotAt(ctx, saved.DefaultWorkspace, nil, raw, func(base uint64) (uint64, error) { return base, nil })
+		_, err = d.ApplySyncSnapshotAt(ctx, saved.DefaultWorkspace, nil, raw, nil, func(base uint64) (uint64, error) { return base, nil })
 		return err
 	},
 	"KeepReplacedSyncCopy": func(ctx context.Context, d *device.Device, _ things) error {
@@ -151,6 +155,13 @@ var commands = map[string]func(context.Context, *device.Device, things) error{
 			return err
 		}
 		return d.KeepSyncCopies(ctx, raw, raw)
+	},
+	"KeepSyncConflictCopies": func(ctx context.Context, d *device.Device, _ things) error {
+		raw, err := store.Export(store.EmptyDataset())
+		if err != nil {
+			return err
+		}
+		return d.KeepSyncConflictCopies(ctx, "conflict", raw, raw)
 	},
 	"KeepSample": func(ctx context.Context, d *device.Device, _ things) error {
 		sample := store.EmptyDataset() // with nothing in it there is nothing to keep
@@ -173,7 +184,9 @@ var commands = map[string]func(context.Context, *device.Device, things) error{
 	"MarkSwitchedSeen": func(ctx context.Context, d *device.Device, _ things) error { return d.MarkSwitchedSeen(ctx) },
 }
 
-var reading = []string{"Access", "Ask", "Backup", "BookCount", "BookFile", "Books", "Checks", "CopyFile", "Enter", "Export", "ExportForSync", "Follow", "Guard", "Hand", "HasFiles", "LastingDue", "LookForUpdate", "Outside", "Read", "Safety", "Service", "SwitchedDue", "Window"}
+// MoveFiles and TendFiles are among them: they write files beside the household and records in memory, and
+// the caller saves those with Save. The routines call it only after a Save that succeeded.
+var reading = []string{"Access", "Ask", "Backup", "BookCount", "BookFile", "Books", "Checks", "CopyFile", "Enter", "Export", "ExportForSync", "Follow", "Guard", "Hand", "HasFiles", "LastingDue", "LookForUpdate", "MoveFiles", "Outside", "Read", "Safety", "Service", "SwitchedDue", "TendFiles", "Window"}
 
 // writesNothing tries everything that writes on the device.
 func (w *window) writesNothing(t *testing.T, d *disk, on things) {

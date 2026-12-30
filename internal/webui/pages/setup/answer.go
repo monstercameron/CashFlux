@@ -5,7 +5,6 @@ package setup
 import (
 	"context"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -70,7 +69,7 @@ func (g *guide) answer(ctx context.Context, t *rx.Track, page setup.Page, step s
 			return g.accountsKnown(ctx, t, page, books.Opening)
 		}
 		if !known && page.CurrencyFixed {
-			ask = append(ask, design.Say("web.setup.currency.fixed", design.Word("currency", currencyName(page.Currency))))
+			ask = append(ask, design.Say("web.setup.currency.fixed", design.Word("currency", currencyName(ctx, page.Currency))))
 		}
 		return g.withoutLoss(ask)
 	case setup.Categories:
@@ -92,10 +91,12 @@ func (g *guide) answer(ctx context.Context, t *rx.Track, page setup.Page, step s
 		return ask
 	}
 	next := items[0]
-	due := design.SayCount("web.setup."+string(step)+".known", len(items), design.Word("name", next.Name),
+	due := design.SayCount(design.Passed("web.setup."+string(step)+".known", next.Next, page.Today), len(items), design.Word("name", next.Name),
 		design.Figure("amount", design.AmountText(next.Amount), design.Plain), design.Word("day", design.Day(ctx, next.Next, page.Today)))
 	if step == setup.Bills {
-		return append(g.spending(ctx, t, page), due)
+		s, _ := g.spend.Get(t)
+		showAfter := s.After != nil && (s.After.Count > 1 || s.After.First.Name != next.Name)
+		return append(g.spendingNote(ctx, t, page, showAfter), due)
 	}
 	return []design.Sentence{due}
 }
@@ -103,6 +104,10 @@ func (g *guide) answer(ctx context.Context, t *rx.Track, page setup.Page, step s
 // spending is the figure of Home with what it means here: while there are no bills it is more than
 // the truth, and says so. It is empty while no account holds money to spend.
 func (g *guide) spending(ctx context.Context, t *rx.Track, page setup.Page) []design.Sentence {
+	return g.spendingNote(ctx, t, page, true)
+}
+
+func (g *guide) spendingNote(ctx context.Context, t *rx.Track, page setup.Page, showAfter bool) []design.Sentence {
 	s, ok := g.spend.Get(t)
 	if !ok || s.State == dashboard.Unknown || s.Cash.Amount.IsZero() && len(s.Cash.Missing) > 0 {
 		return nil
@@ -118,7 +123,24 @@ func (g *guide) spending(ctx context.Context, t *rx.Track, page setup.Page) []de
 		tone = design.Bad
 	}
 	out := say(key, design.Figure("amount", design.AmountText(amount), tone), design.Word("day", lastDay(ctx, s.Until, page.Today)))
-	return append(out, leavesOut(ctx, s.Left.Missing)...)
+	if showAfter && s.After != nil {
+		out = append(out, afterPeriod(ctx, *s.After, page.Today))
+	}
+	missing := s.Left.Missing
+	if showAfter && s.After != nil && s.After.Count > 1 && len(s.After.Total.Missing) > 0 {
+		missing = slices.Concat(missing, s.After.Total.Missing)
+	}
+	return append(out, leavesOut(ctx, missing)...)
+}
+
+func afterPeriod(ctx context.Context, after dashboard.ComingAfter, today time.Time) design.Sentence {
+	if first := after.First; after.Count == 1 {
+		return design.DueSentence(ctx, design.LatePayment{BillID: first.ID, Name: first.Name, ToDebt: first.RecurringID == "", Day: first.Due, Amount: first.Amount}, today)
+	}
+	day := design.Word("day", design.Day(ctx, after.First.Due, today))
+	name := design.Word("name", after.First.Name)
+	return design.SayCount("web.setup.spend.afterMany", after.Count-1, name,
+		design.Word("amount", design.AmountText(after.Total.Amount)), day)
 }
 
 // lastDay writes the last day that counts, to follow the word "until".
@@ -175,6 +197,6 @@ func leavesOut(ctx context.Context, missing []string) []design.Sentence {
 	if len(missing) == 0 {
 		return nil
 	}
-	codes := slices.Compact(slices.Sorted(slices.Values(missing)))
-	return say("web.setup.accounts.partial", design.Word("currencies", strings.Join(codes, i18n.T(ctx, "web.setup.sep"))))
+	codes := design.Together(missing)
+	return say("web.setup.accounts.partial", design.Word("currencies", design.Listed(ctx, codes)))
 }

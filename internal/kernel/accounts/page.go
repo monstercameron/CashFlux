@@ -19,7 +19,8 @@ type View struct {
 	By Grouping
 	// MemberID leaves only the accounts of one member and the shared ones.
 	MemberID string
-	// Search leaves only the accounts with this text in their name or bank.
+	// Search leaves only the accounts with this text in their name or bank. It looks at those that were
+	// put away too, because an old account is what people search for.
 	Search string
 	// Archived adds the accounts that were put away.
 	Archived bool
@@ -43,22 +44,27 @@ type Page struct {
 	CanTransfer bool
 	// CanSearch is set once there are enough accounts to lose one.
 	CanSearch bool
-	HasGroups bool
 	// Accounts is how many are in use, whatever the search leaves.
 	Accounts int
-	// By is the grouping in effect.
-	By      Grouping
+	// PutAway is how many are archived, whether or not Archived lists them.
+	PutAway int
+	// By is the grouping in effect, one of Ways.
+	By Grouping
+	// Ways are the groupings to choose from: ByKind, and each other one that gives at least two groups.
+	Ways    []Grouping
 	Members []Owner
 
 	Opening Opening
 	// Own and Owe are the accounts that Opening.Owned and Opening.Owed are made of. Like those they
 	// follow neither the grouping nor the search.
-	Own, Owe []Share
-	// Concerns are what needs attention, worst first, three at most.
+	Own, Owe Shares
+	// Concerns are what needs attention, worst first, three at most. Spare money is none while an account of the
+	// view is overdrawn, and whoever may not edit is told of no work.
 	Concerns []Concern
 	// Sides are what is owned and what is owed, or a single list by bank and by group. A side
 	// without accounts is left out.
-	Sides    []Side
+	Sides []Side
+	// Archived are the accounts that were put away, when the view asks for them or searches.
 	Archived []Row
 }
 
@@ -94,17 +100,24 @@ type Opening struct {
 	Owed  kernel.Total
 	// LeftOut are the names of the accounts that somebody chose not to count.
 	LeftOut []string
-	// AccountID, Account and Short belong to OneOverdrawn.
-	AccountID string
-	Account   string
-	Short     money.Money
+	// Account and Short belong to OneOverdrawn.
+	Account string
+	Short   money.Money
 	// Old of Counted balances were last checked too long ago. MostlyOld is set for more than half.
 	Old       int
 	Counted   int
 	MostlyOld bool
 	// Unknown are the names of the accounts whose balance cannot be worked out.
 	Unknown []string
+	// HasThings is set when a house or a vehicle is part of Owned. It is worth something, and no account holds it.
+	HasThings bool
+	// IncludesShared is set when a member filter is active and at least one shared account is
+	// counted in the opening figure.
+	IncludesShared bool
 }
+
+// HasCash reports whether there is money to spend today, as beside an account that is overdrawn.
+func (o Opening) HasCash() bool { return o.Cash.Amount.IsPositive() }
 
 // SideKind says what the accounts of a side have in common.
 type SideKind string
@@ -120,12 +133,10 @@ const (
 // owned and an overdrawn account owed. On YouOwe amounts are what is owed, so they are positive;
 // elsewhere money owed is negative.
 type Side struct {
-	Kind  SideKind
-	Total kernel.Total
-	// LeftOut are the names of the accounts that somebody chose not to count. They are listed, but
-	// are not part of any total.
-	LeftOut []string
-	Groups  []Group
+	Kind SideKind
+	// Total is nil when none of the amounts could be counted: a zero would say that there is nothing.
+	Total  *kernel.Total
+	Groups []Group
 }
 
 // Group is accounts that are listed together.
@@ -152,9 +163,10 @@ type Group struct {
 type Row struct {
 	AccountID string
 	Name      string
-	Type      domain.AccountType
-	Kind      accountkind.Kind
-	Bank      string
+	// Type is other for one that this version does not know. The form still has the type itself.
+	Type domain.AccountType
+	Kind accountkind.Kind
+	Bank string
 	// Owner is the member it belongs to, or empty when it is shared.
 	Owner string
 	// Amount is nil when the balance cannot be worked out. InBase is it in the household's
@@ -178,7 +190,7 @@ type Row struct {
 
 func (s service) Page(ctx context.Context, view View) (Page, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Page, error) {
-		b, err := readBooks(r, s.k.Now(), s.k.Today())
+		b, err := readPageBooks(r, s.k.Now(), s.k.Today())
 		if err != nil {
 			return Page{}, err
 		}

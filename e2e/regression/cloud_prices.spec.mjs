@@ -34,7 +34,7 @@ async function expectClosedPlans(page) {
   for (const box of await main.locator(".plan-price").all()) await expect(box).not.toBeEmpty();
 }
 
-test("Plans names no price without a server, and asks nobody about one", { tag: "@prod" }, async ({ app }, info) => {
+test("Plans names no price without a server, and asks nobody about one", async ({ app }, info) => {
   // Not /v1/version: saving on this device looks up who its data belongs to there, with or without
   // this page. That the prices ask nothing there is checked by TestCheckoutIsAskedOnceAndNeverWithoutAServer.
   const asked = [];

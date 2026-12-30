@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/idlecash"
+	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -278,9 +279,9 @@ func TestEveryPageSaysTheSameIsLeft(t *testing.T) {
 	f.Store.Write(t, "appkv", bills.KeepKey, `{"Amount":20000,"Currency":"USD"}`)
 
 	s := home(t, api, "").Spendable
-	// 208000 in cash; 30000 and 250 are late, 40000, 3500 and twice 250 are open, 10000 is for the trip,
-	// 12000 is set aside for the car, 700 is still to go to the fund, and 20000 stay.
-	if s.Left.Amount != usd(208000-30250-44000-10000-12000-700-20000) {
+	// 208000 in cash; 700 is overdrawn (broke), 30000 and 250 are late, 40000, 3500 and twice 250 are open,
+	// 10000 is for the trip, 12000 is set aside for the car, 700 is still to go to the fund, and 20000 stay.
+	if s.Overdrawn.Amount != usd(700) || s.Left.Amount != usd(208000-700-30250-44000-10000-12000-700-20000) {
 		t.Fatalf("%+v", s)
 	}
 	at, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (safespend.Household, error) {
@@ -330,15 +331,23 @@ func TestTheLinesOfTheAnswerAddUp(t *testing.T) {
 			random ^= random << 17
 			return int64(random>>63) * int64(random%uint64(most))
 		}
+		kerneltest.Seed(t, f, kernel.Accounts, account("broke", "USD", -some(80000)))
 		kerneltest.Seed(t, f, kernel.Recurring, repeating("rent", 1+some(150000), on(3, 31)), repeating("late", 1+some(90000), on(3, 10)))
 		kerneltest.Seed(t, f, kernel.Goals, saving("trip", 7+some(300000), on(9, 18)), setAside("car", 1+some(90000)))
 		kerneltest.Seed(t, f, kernel.Earmarks, transfer("later", 1+some(20000)))
 		f.Store.Write(t, "appkv", bills.KeepKey, fmt.Sprintf(`{"Amount":%d,"Currency":"USD"}`, some(120000)))
 		for _, member := range []string{"", "ann"} {
-			s := home(t, api, member).Spendable
-			sum := s.Late.Amount.Amount + s.Bills.Amount.Amount + s.Aside.Amount.Amount + s.Goals.Amount.Amount + s.Planned.Amount.Amount + s.Keep.Amount + s.Left.Amount.Amount
+			page := home(t, api, member)
+			s := page.Spendable
+			sum := s.Overdrawn.Amount.Amount + s.Late.Amount.Amount + s.Bills.Amount.Amount + s.Aside.Amount.Amount + s.Goals.Amount.Amount + s.Planned.Amount.Amount + s.Keep.Amount + s.Left.Amount.Amount
 			if sum != s.Cash.Amount.Amount {
 				t.Fatalf("%q: the lines come to %d: %+v", member, sum, s)
+			}
+			if page.Cash != nil && len(page.Cash.Days) > 0 {
+				chartEnd := page.Cash.Days[len(page.Cash.Days)-1].Amount.Amount
+				if chartEnd-s.SpokenFor.Amount != s.Left.Amount.Amount {
+					t.Fatalf("%q: chart end %d less spoken for %d != left %d", member, chartEnd, s.SpokenFor.Amount, s.Left.Amount.Amount)
+				}
 			}
 			fine := s.State == dashboard.Fine || s.State == dashboard.Spent
 			if s.State != dashboard.Unknown && (fine != s.Lacking.IsZero() || (s.State == dashboard.Fine) != s.Left.Amount.IsPositive() || s.State == dashboard.KeepShort && !s.Left.Amount.IsZero()) {
@@ -351,6 +360,107 @@ func TestTheLinesOfTheAnswerAddUp(t *testing.T) {
 		if seen[state] == 0 {
 			t.Errorf("%s never came: %v", state, seen)
 		}
+	}
+}
+
+// R7-14-1: an overdrawn cash account is taken off Spendable as Overdrawn, so the chart's last day
+// less SpokenFor equals Left, and Cash keeps only positive spendable accounts.
+func TestOverdrawnAccountAgreesBetweenChartAndHeadline(t *testing.T) {
+	f, api := sample(t)
+	// sample() has $2,080 in positive cash; add an overdrawn account at -$500.
+	kerneltest.Seed(t, f, kernel.Accounts, account("over", "USD", -500_00))
+	kerneltest.Seed(t, f, kernel.Goals, setAside("car", 120_00))
+	page := home(t, api, "")
+	s := page.Spendable
+	if s.Cash.Amount != usd(2080_00) || s.Overdrawn.Amount != usd(500_00) {
+		t.Fatalf("Cash=%v Overdrawn=%v, want $2,080 and $500", s.Cash.Amount, s.Overdrawn.Amount)
+	}
+	last := page.Cash.Days[len(page.Cash.Days)-1].Amount.Amount
+	if last-s.SpokenFor.Amount != s.Left.Amount.Amount {
+		t.Fatalf("chart last day (%d) - SpokenFor (%d) = %d, want Left (%d)", last, s.SpokenFor.Amount, last-s.SpokenFor.Amount, s.Left.Amount.Amount)
+	}
+	// Household B numbers from specialist-14: $19,899.90 positive cash, -$1,820.00 overdrawn,
+	// $9,146.44 spoken for -> chart ends at $18,079.90, Left is $8,933.46.
+	f2, api2 := fresh(t)
+	sav := account("savings", "USD", 19899_90)
+	sav.Type = domain.TypeSavings
+	chk := account("checking", "USD", -1820_00)
+	kerneltest.Seed(t, f2, kernel.Accounts, sav, chk)
+	kerneltest.Seed(t, f2, kernel.Goals, domain.Goal{
+		ID: "res", Name: "Reserve", TargetAmount: usd(10000_00),
+		Allocations: []domain.GoalAllocation{{AccountID: "savings", Amount: usd(9146_44)}},
+	})
+	p2 := home(t, api2, "")
+	if p2.Spendable.Cash.Amount != usd(19899_90) || p2.Spendable.Overdrawn.Amount != usd(1820_00) ||
+		p2.Spendable.SpokenFor != usd(9146_44) || p2.Spendable.Left.Amount != usd(8933_46) ||
+		p2.Cash.Days[len(p2.Cash.Days)-1].Amount != usd(18079_90) {
+		t.Fatalf("household B mismatch: spendable=%+v cashEnd=%v", p2.Spendable, p2.Cash.Days[len(p2.Cash.Days)-1].Amount)
+	}
+}
+
+// R7-S8-1: bills due in the seven days after Spendable.Until are named when Left does not cover them
+// or when no scheduled income arrives before them, while Left and Until stay unchanged.
+func TestComingAfterPeriodEnd(t *testing.T) {
+	dec := func(d int) time.Time { return time.Date(2026, 12, d, 0, 0, 0, 0, time.UTC) }
+	jan := func(d int) time.Time { return time.Date(2027, 1, d, 0, 0, 0, 0, time.UTC) }
+
+	// Report case: Dec 27, $1,850 in checking, rent of $900 due Friday Jan 1, no income before.
+	f, api := fresh(t)
+	f.Clock.Set(dec(27).Add(12 * time.Hour))
+	kerneltest.Seed(t, f, kernel.Accounts, account("checking", "USD", 1850_00))
+	rent := repeating("rent", 900_00, jan(1))
+	rent.Label = "Rent"
+	kerneltest.Seed(t, f, kernel.Recurring, rent)
+	s := home(t, api, "").Spendable
+	if s.Left.Amount != usd(1850_00) || !s.Until.Equal(dec(31)) {
+		t.Fatalf("period or amount changed: Left=%v Until=%s", s.Left.Amount, s.Until)
+	}
+	if s.After == nil || s.After.Count != 1 || s.After.First.Name != "Rent" || s.After.First.Amount != usd(900_00) || !s.After.First.Due.Equal(jan(1)) {
+		t.Fatalf("After = %+v, want Rent $900 due Jan 1", s.After)
+	}
+
+	// Income arriving Dec 30 (before Jan 1) + cash left ($1,850) covers $900 -> no warning.
+	pay := repeating("pay", -2000_00, dec(30))
+	pay.Label = "Paycheck"
+	kerneltest.Seed(t, f, kernel.Recurring, pay)
+	if got := home(t, api, "").Spendable.After; got != nil {
+		t.Fatalf("covered with income before Jan 1: After = %+v, want nil", got)
+	}
+
+	// Income arriving Dec 30, but cash left ($400) does NOT cover $900 -> still named.
+	kerneltest.Seed(t, f, kernel.Accounts, account("checking", "USD", 400_00))
+	if got := home(t, api, "").Spendable.After; got == nil || got.First.Name != "Rent" {
+		t.Fatalf("uncovered with income before Jan 1: After = %+v, want Rent", got)
+	}
+
+	// Income arriving Jan 5 (after Jan 1) + cash left ($1,850) covers $900 -> still named (no income before).
+	kerneltest.Seed(t, f, kernel.Accounts, account("checking", "USD", 1850_00))
+	pay.NextDue = jan(5)
+	kerneltest.Seed(t, f, kernel.Recurring, pay)
+	if got := home(t, api, "").Spendable.After; got == nil || got.First.Name != "Rent" {
+		t.Fatalf("income after Jan 1: After = %+v, want Rent", got)
+	}
+
+	// Bill on Jan 8 (8 days after Dec 31) is outside the 7-day window.
+	rent.NextDue = jan(8)
+	kerneltest.Seed(t, f, kernel.Recurring, rent)
+	if got := home(t, api, "").Spendable.After; got != nil {
+		t.Fatalf("bill on Jan 8: After = %+v, want nil", got)
+	}
+
+	// Missing exchange rate in Left: $1,850 USD in checking, an unrated EUR bill this month,
+	// paycheck Dec 30, and $900 USD rent Jan 1. Because Left is incomplete we cannot know it covers
+	// rent, so After must still warn instead of silently hiding the bill (ADR 0002 rule 6).
+	rent.NextDue = jan(1)
+	pay.NextDue = dec(30)
+	unrated := domain.Recurring{ID: "eur-bill", Label: "Euro bill", Amount: money.New(-3000_00, "EUR"), Cadence: domain.CadenceMonthly, NextDue: dec(29)}
+	kerneltest.Seed(t, f, kernel.Recurring, rent, pay, unrated)
+	s = home(t, api, "").Spendable
+	if s.Left.Complete() {
+		t.Fatalf("expected Left to be incomplete with missing EUR rate, got %+v", s.Left)
+	}
+	if s.After == nil || s.After.First.Name != "Rent" {
+		t.Fatalf("incomplete Left with income before Jan 1: After = %+v, want Rent warning", s.After)
 	}
 }
 
@@ -543,7 +653,7 @@ func TestTiles(t *testing.T) {
 	f, api := sample(t)
 	kerneltest.Seed(t, f, kernel.Recurring, repeating("rent", 40000, on(3, 31)), repeating("gym", 100, on(3, 20)), repeating("april", 1, on(4, 1)))
 	f.Store.Write(t, "appkv", bills.PaidKey, `{"recurring:gym|2026-03-20":1}`)
-	behind, reached, chores := saving("behind", 1000, on(3, 25)), saving("reached", 1000, on(5, 1)), saving("someday", 1000, time.Time{})
+	behind, reached, chores := saving("behind", 1000, on(3, 10)), saving("reached", 1000, on(5, 1)), saving("someday", 1000, time.Time{})
 	reached.CurrentAmount = usd(1000)
 	kerneltest.Seed(t, f, kernel.Goals, reached, chores, behind, saving("trip", 1000, on(12, 1)))
 	kerneltest.Seed(t, f, kernel.Tasks,
@@ -610,10 +720,32 @@ func TestAnOverpaidCardIsNotADebt(t *testing.T) {
 	}
 }
 
+// The tile has room for a few accounts. Those that hold most are among them, by what they are worth, then come the debts, and
+// one without an exchange rate is last, as on the page of accounts.
+func TestTheTileShowsTheAccountsThatHoldMost(t *testing.T) {
+	f, api := sample(t)
+	debt := account("a-debt", "USD", -5_00)
+	debt.Class, debt.Type, debt.LiabilitySign = domain.ClassLiability, domain.TypeCreditCard, domain.LiabilityNegativeOwed
+	kerneltest.Seed(t, f, kernel.Accounts, account("a-little", "USD", 1_00), debt, account("no-rate", "ISK", 9_000_000_00), account("z-most", "USD", 90_000_00))
+	view := dashboard.View{Tiles: map[string]widgetcfg.Config{dashboard.TileAccounts: {"count": "12"}}}
+	page, err := api.Page(t.Context(), view)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, row := range page.Tiles.Accounts.Rows {
+		got = append(got, row.ID)
+	}
+	at := func(id string) int { return slices.Index(got, id) }
+	if at("z-most") != 0 || at("no-rate") != len(got)-1 || at("a-little") > at("a-debt") {
+		t.Errorf("the accounts come as %q", got)
+	}
+}
+
 // One tile that cannot be worked out leaves the page and the other tiles alone.
 func TestATileFailsAlone(t *testing.T) {
 	f, api := sample(t)
-	damaged(f, "debts too large to add up, and a list that cannot be read")
+	damaged(f, "debts too large to add up", integrity.CheckNetWorth)
 	huge := func(id string) domain.Account {
 		loan := account(id, "USD", math.MinInt64/2-1)
 		loan.Class, loan.Type = domain.ClassLiability, domain.TypeLoan
@@ -630,10 +762,11 @@ func TestATileFailsAlone(t *testing.T) {
 	if page.Spendable.State != dashboard.Fine {
 		t.Errorf("the answer is gone: %+v", page.Spendable)
 	}
-	// Without knowing what is paid, nobody can say what is left to spend.
+	// Without knowing what is paid, nothing counts as paid: what is left to spend is the least it can be. The
+	// app names the list on every page.
 	f.Store.Write(t, "appkv", bills.PaidKey, "{")
-	if _, err := api.Page(t.Context(), dashboard.View{}); err == nil {
-		t.Error("an answer although the list of paid bills cannot be read")
+	if _, err := api.Page(t.Context(), dashboard.View{}); err != nil {
+		t.Errorf("the list of paid bills closes the page: %v", err)
 	}
 }
 
@@ -806,7 +939,8 @@ func TestThePageFollowsTheArrangement(t *testing.T) {
 		t.Errorf("other tiles than those on the dashboard: %+v", page.Tiles)
 	}
 	b := page.Tiles.Budgets
-	if b.Over != 3 || b.Near != 1 || b.Fine != 1 || len(b.Rows) != 3 || b.Rows[0].ID != "b" {
+	// Budget c ($420 of $440, 95%) is heading over (so it needs a look, and is not solely nearly used up).
+	if b.Over != 3 || b.Look != 1 || b.Near != 0 || b.Fine != 1 || len(b.Rows) != 3 || b.Rows[0].ID != "b" {
 		t.Errorf("budgets %+v", b)
 	}
 }
@@ -957,6 +1091,24 @@ func TestGoalsExcludeUnratedFromCounted(t *testing.T) {
 	}
 }
 
+// A paused goal is neither on track nor behind, so it is in neither of the two numbers.
+func TestAPausedGoalIsNeitherOnTrackNorBehind(t *testing.T) {
+	f, api := sample(t)
+	late, paused, habit := saving("late", 70000, on(1, 5)), saving("paused", 70000, on(1, 5)), saving("habit", 0, time.Time{})
+	paused.PausedUntil = on(12, 1)
+	habit.Kind, habit.TargetAmount, habit.PausedUntil = domain.GoalKindHabit, money.Money{}, on(12, 1)
+	kerneltest.Seed(t, f, kernel.Goals, saving("fine", 70000, time.Time{}), late, paused, habit)
+	g := home(t, api, "", dashboard.TileGoals).Tiles.Goals
+	if g.Total != 4 || g.Counted != 2 || g.OnTrack != 1 || g.Paused != 2 {
+		t.Errorf("of %d goals %d of %d are on track and %d paused, want 1 of 2, and 2 paused", g.Total, g.OnTrack, g.Counted, g.Paused)
+	}
+	for _, row := range g.Rows {
+		if want := row.ID == "paused" || row.ID == "habit"; row.Paused != want || want && row.OnTrack {
+			t.Errorf("%s: %+v", row.ID, row)
+		}
+	}
+}
+
 func TestBudgetsWithoutRateIncludesTransactionCurrencies(t *testing.T) {
 	f, api := sample(t)
 	yen := domain.Account{ID: "yen", Name: "Yen Cash", Type: domain.TypeCash, Class: domain.ClassAsset, Currency: "JPY", OpeningBalance: money.New(50000, "JPY")}
@@ -973,5 +1125,84 @@ func TestBudgetsWithoutRateIncludesTransactionCurrencies(t *testing.T) {
 	}
 	if !slices.Contains(b.Missing, "JPY") {
 		t.Errorf("expected JPY in Missing, got %v", b.Missing)
+	}
+}
+
+func TestRateNeedsCoversGoalAllocationsAndUnratedBills(t *testing.T) {
+	f, api := sample(t)
+	g := saving("trip", 1000_00, on(12, 1))
+	g.Allocations = []domain.GoalAllocation{{AccountID: "checking", Amount: money.New(5000, "CHF")}}
+	bill := domain.Recurring{ID: "uk-rent", Label: "UK Rent", Amount: money.New(-500_00, "GBP"), Cadence: domain.CadenceMonthly, NextDue: on(3, 25)}
+	kerneltest.Seed(t, f, kernel.Goals, g)
+	kerneltest.Seed(t, f, kernel.Recurring, bill)
+
+	page := home(t, api, "")
+	var codes []string
+	for _, n := range page.Needs {
+		if n.Kind == dashboard.NeedRate {
+			codes = append(codes, n.Name)
+		}
+	}
+	if !slices.Contains(codes, "CHF") || !slices.Contains(codes, "GBP") {
+		t.Errorf("NeedRate codes = %v, want CHF and GBP", codes)
+	}
+}
+
+// The household has enough: $10,000 in savings. The checking account has $300 and rent of $450 leaves it on March 20, so
+// money has to be moved before, and today when the rent is due today. A card owes $1,250 of a limit of $1,000.
+func TestNeedsNameAnAccountThatRunsShortAndACardOverItsLimit(t *testing.T) {
+	f, api := fresh(t)
+	savings := account("savings", "USD", 10_000_00)
+	savings.Type = domain.TypeSavings
+	card := func(id string, owed int64) domain.Account {
+		a := account(id, "USD", -owed)
+		a.Type, a.Class, a.LiabilitySign, a.CreditLimit = domain.TypeCreditCard, domain.ClassLiability, domain.LiabilityNegativeOwed, usd(1000_00)
+		return a
+	}
+	kerneltest.Seed(t, f, kernel.Accounts, savings, account("checking", "USD", 300_00), card("full", 1000_00), card("over", 1250_00), card("far over", 1900_00))
+	rent := repeating("rent", 450_00, on(3, 20))
+	rent.AccountID = "checking"
+	kerneltest.Seed(t, f, kernel.Recurring, rent)
+
+	needs := home(t, api, "").Needs
+	if got, want := kinds(needs, dashboard.Wrong), []string{"short checking", "overLimit far over", "overLimit over"}; !slices.Equal(got, want) {
+		t.Fatalf("wrong, with the rent due in two days: %q, want %q", got, want)
+	}
+	by := map[string]dashboard.Need{}
+	for _, need := range needs {
+		by[need.Name] = need
+	}
+	if n := by["checking"]; n.Amount != usd(150_00) || !n.Day.Equal(on(3, 20)) || n.RecordID != "checking" {
+		t.Errorf("the account that runs short: %+v", n)
+	}
+	if n := by["over"]; n.Amount != usd(250_00) || n.RecordID != "over" {
+		t.Errorf("the card over its limit: %+v", n)
+	}
+
+	rent.NextDue = on(3, 18)
+	kerneltest.Seed(t, f, kernel.Recurring, rent)
+	if got, want := kinds(home(t, api, "").Needs, dashboard.Wrong), []string{"short checking", "overLimit far over", "overLimit over"}; !slices.Equal(got, want) {
+		t.Errorf("wrong, when the rent is due today: %q, want %q", got, want)
+	}
+	rent.NextDue = on(4, 10)
+	kerneltest.Seed(t, f, kernel.Recurring, rent)
+	if got, want := kinds(home(t, api, "").Needs, dashboard.Wrong), []string{"overLimit far over", "overLimit over"}; !slices.Equal(got, want) {
+		t.Errorf("wrong, when the rent is due in more than three weeks: %q, want %q", got, want)
+	}
+}
+
+// Money that will be missing for the rent on Friday is worse than a budget that is over by some dollars.
+func TestAnAccountThatRunsShortStandsBeforeTheBudgets(t *testing.T) {
+	f, api := fresh(t)
+	kerneltest.Seed(t, f, kernel.Accounts, account("checking", "USD", 300_00))
+	kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense})
+	kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{ID: "food", Name: "Food", CategoryID: "food", Limit: usd(10_00), Period: domain.PeriodMonthly})
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "shop", AccountID: "checking", CategoryID: "food", Payee: "Shop", Date: on(3, 17), Amount: usd(-15_00)})
+	rent := repeating("rent", 450_00, on(3, 20))
+	rent.AccountID = "checking"
+	kerneltest.Seed(t, f, kernel.Recurring, rent)
+
+	if got, want := kinds(home(t, api, "").Needs, dashboard.Wrong), []string{"short checking", "over Food"}; !slices.Equal(got, want) {
+		t.Errorf("wrong: %q, want %q", got, want)
 	}
 }

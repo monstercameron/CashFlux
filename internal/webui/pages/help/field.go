@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -48,5 +47,5 @@ func (g *guide) searchField(ctx context.Context) h.Node {
 
 // search shows what fits line. Nothing ends the search.
 func (g *guide) search(line string) {
-	g.rc.SetQuery(searchKey, line, router.WithReplace(), router.WithScroll(false))
+	design.SetWord(g.rc, searchKey, line)
 }

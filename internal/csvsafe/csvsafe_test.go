@@ -4,6 +4,14 @@ package csvsafe
 
 import "testing"
 
+// A spreadsheet knows the letters of a file by the mark at its beginning.
+func TestFileSaysWhichLettersItHas(t *testing.T) {
+	got, err := File([][]string{{"Categoría", "Importe"}, {"Café, té", "-4.50"}})
+	if want := "\xef\xbb\xbfCategoría,Importe\n\"Café, té\",-4.50\n"; err != nil || string(got) != want {
+		t.Errorf("%q, %v, want %q", got, err, want)
+	}
+}
+
 func TestGuardAndRestore(t *testing.T) {
 	tests := []struct {
 		name string

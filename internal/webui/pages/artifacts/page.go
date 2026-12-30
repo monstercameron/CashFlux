@@ -66,10 +66,10 @@ func Page(area artifacts.API) router.PageFunc {
 		f := &files{area: area, rc: rc, limit: rx.New(more), checked: rx.New(0), change: design.NewCommand(ctx), pointed: rx.New(""), narrow: observers.MatchMedia(ctx, ds.BelowMD)}
 		f.page = design.ReadBy(ctx, func(t *rx.Track) pageKey {
 			return pageKey{view: f.view(t), checked: f.checked.Get(t)}
-		}, func(ctx context.Context, k pageKey) (artifacts.Page, error) {
-			out, err := area.Page(ctx, k.view)
+		}, func(readCtx context.Context, k pageKey) (artifacts.Page, error) {
+			out, err := area.Page(readCtx, k.view)
 			if err == nil && !out.Opening.Closed && out.Opening.Files > 0 && k.view.Show != artifacts.ShowBroken && f.checkStarted.CompareAndSwap(false, true) {
-				// Run the content integrity check after the list is returned so opening /artifacts does not read up to 16 MiB first.
+				// Run the content integrity check on the page context after the list is returned so opening /artifacts does not read up to 16 MiB first.
 				app.Go(ctx, func(bgCtx context.Context) {
 					checked, checkErr := area.Page(bgCtx, artifacts.View{Show: artifacts.ShowBroken})
 					if checkErr == nil && bgCtx.Err() == nil && (checked.Opening.Broken != out.Opening.Broken || !slices.Equal(checked.Alerts, out.Alerts)) {
@@ -149,17 +149,40 @@ func opening(ctx context.Context, p artifacts.Page) *design.Opening {
 	case o.Broken == o.Files:
 		answer = design.SayCount("web.artifacts.answer.none", o.Files, count(design.Bad))
 	case o.Broken > 0:
-		some := i18n.T(ctx, "web.artifacts.answer.broken", i18n.Int("broken", o.Broken), i18n.Int("files", o.Files))
-		answer = design.Say("web.artifacts.answer.some", design.Figure("broken", some, design.Bad))
+		some := i18n.T(ctx, "web.artifacts.answer.broken", design.Count("broken", o.Broken), design.Count("files", o.Files))
+		answer = design.SayCount("web.artifacts.answer.some", o.Broken, design.Figure("broken", some, design.Bad))
 	}
-	out := &design.Opening{Answer: []design.Sentence{answer, unused(ctx, o)}}
+	sentences := []design.Sentence{answer}
+	if not := o.Elsewhere + o.NotHere; not > 0 {
+		if o.Broken == 0 { // otherwise what is wrong comes first
+			sentences = nil
+		}
+		sentences = append(sentences, away(o))
+	}
+	out := &design.Opening{Answer: append(sentences, unused(ctx, o))}
+	if o.Elsewhere+o.NotHere > 0 && o.Elsewhere+o.NotHere < o.Files {
+		out.Links = append(out.Links, widgets.Action{ID: "away", Label: kit.Msg("web.artifacts.answer.away.show"), Href: "?" + showKey + "=" + string(artifacts.ShowElsewhere)})
+	}
 	if o.Unused > 0 && o.Unused < o.Files {
-		out.Links = []widgets.Action{{ID: "unused", Label: kit.Msg("web.artifacts.unused.show"), Href: "?" + showKey + "=" + string(artifacts.ShowUnused)}}
+		out.Links = append(out.Links, widgets.Action{ID: "unused", Label: kit.Msg("web.artifacts.unused.show"), Href: "?" + showKey + "=" + string(artifacts.ShowUnused)})
 	}
 	for _, alert := range p.Alerts {
 		out.Attention = append(out.Attention, attention(ctx, alert))
 	}
 	return out
+}
+
+// away says how many files are on another device. When nobody can tell that of some of them, it only says that
+// they are not here.
+func away(o artifacts.Opening) design.Sentence {
+	key, count := "web.artifacts.answer.elsewhere", o.Elsewhere+o.NotHere
+	if o.NotHere > 0 {
+		key = "web.artifacts.answer.notHere"
+	}
+	if o.Files == 1 {
+		return design.Say(key + ".only")
+	}
+	return design.SayCount(key, count, design.Figure("files", design.CountText(o.Files), design.Plain))
 }
 
 // unused says what may go.
@@ -169,6 +192,9 @@ func unused(ctx context.Context, o artifacts.Opening) design.Sentence {
 		return design.SayCount("web.artifacts.unused.none", o.Files)
 	case o.Files:
 		return design.SayCount("web.artifacts.unused.all", o.Files)
+	}
+	if o.UnusedBytes == 0 { // they take up nothing here
+		return design.SayCount("web.artifacts.unused.away", o.Unused)
 	}
 	return design.SayCount("web.artifacts.unused", o.Unused, design.Word("size", design.Bytes(ctx, o.UnusedBytes)))
 }

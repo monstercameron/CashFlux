@@ -297,3 +297,43 @@ func TestSpreadSavingsRefusesAmountsAboveMax(t *testing.T) {
 	})
 	wantTooLarge(t, "SpreadSavings FX > MaxMinor", f, before, "amount", err)
 }
+
+// The history of an amount kept a day in the year 12026, and no page about budgets could be opened after that.
+// The page and the year went through periods without end, until there was no memory left.
+func TestADayBeyondTheYearsOfAHouseholdIsRefused(t *testing.T) {
+	f, api := planned(t)
+	before := f.Store.Dump()
+	for _, year := range []int{-300, 202, 12026} {
+		far := date(4, 1).AddDate(year-2026, 0, 0)
+		for name, try := range map[string]func() (kernel.Receipt, error){
+			"plan":       func() (kernel.Receipt, error) { return api.SavePlan(t.Context(), budgets.Plan{Day: far}) },
+			"start":      func() (kernel.Receipt, error) { return api.StartNow(t.Context(), far) },
+			"carry over": func() (kernel.Receipt, error) { return api.StartCarryOver(t.Context(), "food", far) },
+			"flexible": func() (kernel.Receipt, error) {
+				return api.SetFlexAmount(t.Context(), budgets.FlexAmount{Day: far, Amount: usd(100)})
+			},
+			"page": func() (kernel.Receipt, error) {
+				_, err := api.Page(t.Context(), budgets.View{From: far, To: date(4, 30)})
+				return kernel.Receipt{}, err
+			},
+			"year": func() (kernel.Receipt, error) {
+				_, err := api.Year(t.Context(), year, "")
+				return kernel.Receipt{}, err
+			},
+			"proposal": func() (kernel.Receipt, error) {
+				_, err := api.Proposal(t.Context(), budgets.PlanAsk{Day: far})
+				return kernel.Receipt{}, err
+			},
+			"leftover": func() (kernel.Receipt, error) { return api.SkipLeftover(t.Context(), "", far) },
+		} {
+			_, err := try()
+			var invalid *kernel.InvalidError
+			if !errors.As(err, &invalid) || invalid.Problems[0].Code != kernel.ProblemDay {
+				t.Errorf("%s in the year %d: %v", name, year, err)
+			}
+		}
+	}
+	if !reflect.DeepEqual(before, f.Store.Dump()) {
+		t.Error("a refused day changed something")
+	}
+}

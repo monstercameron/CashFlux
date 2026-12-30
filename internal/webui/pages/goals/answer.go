@@ -4,9 +4,7 @@ package goals
 
 import (
 	"context"
-	"strings"
 
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
@@ -23,32 +21,47 @@ func (p *page) opening(ctx context.Context, s sheet) *design.Opening {
 	if s.Opening == nil {
 		return nil
 	}
-	return &design.Opening{Answer: answer(ctx, *s.Opening), Attention: p.attention(ctx, s)}
+	out := &design.Opening{Answer: answer(ctx, *s.Opening), Attention: p.attention(ctx, s)}
+	if s.CanEdit && s.Opening.Case == goals.Done && s.Opening.Behind > 0 && s.Opening.Spendable.IsPositive() {
+		out.Links = []widgets.Action{{ID: "allocate", Label: kit.Msg("web.goals.act.allocate"), Href: "/allocate"}}
+	}
+	return out
 }
 
 func answer(ctx context.Context, o goals.Opening) []design.Sentence {
-	key := "web.goals.answer." + string(o.Case)
-	if o.Member != "" && o.Case != goals.NoRate && o.Case != goals.OtherKinds {
+	said, tone := string(o.Case), tones[o.Case]
+	owes, needs := !o.Debts.Amount.IsZero(), !o.Amount.Amount.IsZero()
+	behindDone := o.Case == goals.Done && o.Behind > 0 && needs
+	switch {
+	case behindDone && o.Spendable.IsPositive():
+		said, tone = "doneBehind.free", design.Watch
+	case behindDone:
+		said, tone = "doneBehind", design.Watch
+	case o.Case == goals.Done && owes && needs:
+		said = "doneDebts"
+	case o.Case == goals.Done && owes:
+		said = "onlyDebts"
+	}
+	key := "web.goals.answer." + said
+	inAccount := o.Case == goals.InAccount || o.Case == goals.OverAccount // the goals of everybody count there
+	if o.Member != "" && o.Case != goals.NoRate && o.Case != goals.OtherKinds && !inAccount {
 		key += ".member"
 	}
-	owes := !o.Debts.Amount.IsZero()
-	if o.Case == goals.Done && owes {
-		key = strings.Replace(key, ".done", ".doneDebts", 1)
-		if o.Amount.Amount.IsZero() {
-			key = strings.Replace(key, ".doneDebts", ".onlyDebts", 1)
-		}
-	}
-	missing := design.Word("currencies", strings.Join(o.Amount.Missing, i18n.T(ctx, "web.goals.sep")))
+	missing := design.Word("currencies", design.Listed(ctx, o.Amount.Missing))
 	parts := []design.Part{
-		design.Figure("amount", design.AmountText(o.Amount.Amount), tones[o.Case]), design.Word("target", design.AmountText(o.Target.Amount)),
+		design.Figure("amount", design.AmountText(o.Amount.Amount), tone), design.Word("target", design.AmountText(o.Target.Amount)),
 		design.Word("free", design.AmountText(o.Free)), design.Word("balance", design.AmountText(o.Balance)),
 		design.Word("spendable", design.AmountText(o.Spendable)), design.Word("member", o.Member), design.Word("account", o.Account), missing, design.Figure("debts", design.AmountText(o.Debts.Amount), design.Plain),
 	}
 	if o.Case == goals.OtherKinds {
 		return []design.Sentence{{Key: key, Count: o.Count, Plural: true, Parts: []design.Part{count("done", o.Done)}}}
 	}
-	out := []design.Sentence{design.Say(key, parts...)}
-	if owes && !strings.Contains(key, ".onlyDebts") {
+	first := design.Say(key, parts...)
+	if behindDone {
+		first = design.Sentence{Key: key, Count: o.Behind, Plural: true, Parts: parts}
+	}
+	out := []design.Sentence{first}
+	if owes && said != "onlyDebts" {
 		out = append(out, debtsBeside(o))
 	}
 	if len(o.Amount.Missing) > 0 && o.Case != goals.NoRate {
@@ -80,7 +93,7 @@ func (p *page) attention(ctx context.Context, s sheet) []design.Attention {
 // concern words what is wrong and what can be done about it.
 func (p *page) concern(ctx context.Context, s goals.Page, c goals.Concern) design.Attention {
 	out := design.Attention{ID: "need-" + string(c.Kind) + c.GoalID + c.AccountID, Tone: design.Bad}
-	currencies := design.Word("currencies", strings.Join(c.Currencies, i18n.T(ctx, "web.goals.sep")))
+	currencies := design.Word("currencies", design.Listed(ctx, c.Currencies))
 	out.Text = design.Say("web.goals.need."+string(c.Kind),
 		design.Word("goal", c.Goal), design.Word("account", c.Account), design.Word("amount", design.AmountText(c.Amount)),
 		design.Word("free", design.AmountText(c.Free)), design.Word("day", design.Day(ctx, c.Day, s.Today)))

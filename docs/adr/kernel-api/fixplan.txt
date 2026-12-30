@@ -57,13 +57,26 @@ type Answer = fixstep.Answer
 type Debt = fixstep.Debt
 type Lack = fixstep.Lack
 type LackKind = fixstep.LackKind
+type Late = kernelread.Late
 type OldBalance = fixstep.OldBalance
+type Overdrawn struct {
+AccountID, Namestring
+Bymoney.Money
+}
 type Page struct {
 Todaytime.Time
 // Empty means that there is no account in use. Then only Today and CanEdit are filled in.
 Emptybool
 // CanEdit is false for a member who may only look.
 CanEditbool
+
+// Overdrawn and Late are what cannot wait for any step: the accounts below zero, the one that lacks the most
+// first, and the bills whose day has passed, the one that waits longest first. They are those that Home and
+// Bills name. They change nothing about the order of the steps.
+Overdrawn[]Overdrawn
+Late[]Late
+// LateTotal is what all of Late come to.
+LateTotalkernel.Total
 
 // Plan is the chosen plan, OrderOfOperations when nobody chose one.
 PlanPlanKind

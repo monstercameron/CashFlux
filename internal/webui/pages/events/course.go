@@ -3,6 +3,7 @@
 package events
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/url"
@@ -55,7 +56,13 @@ func picture(ctx context.Context, rc *router.Context, area events.API, page rx.G
 		}
 		return drawn{id, course}, err
 	})
-	there := func(t *rx.Track) bool { now, _ := l.data.Get(t); return now.id != "" && l.id(t) != "" }
+	there := func(t *rx.Track) bool {
+		if l.id(t) == "" {
+			return false
+		}
+		now, ok := l.data.Get(t)
+		return !ok || now.id != ""
+	}
 	return h.If(there, l.draw)
 }
 
@@ -82,9 +89,10 @@ func withPayments(page events.Page) []events.Row {
 
 func (l *timeline) course(t *rx.Track) drawn { now, _ := l.data.Get(t); return now }
 
-// event is the one whose course has loaded, so that the title never speaks of another than the line.
+// event is the one whose course has loaded, falling back to the chosen event while its course is on
+// the way so the picture keeps its room and title from the first frame.
 func (l *timeline) event(t *rx.Track) events.Row {
-	id, all := l.course(t).id, l.page(t).Events
+	id, all := cmp.Or(l.course(t).id, l.id(t)), l.page(t).Events
 	if i := slices.IndexFunc(all, func(e events.Row) bool { return e.ID == id }); i >= 0 {
 		return all[i]
 	}
@@ -105,17 +113,20 @@ func (l *timeline) draw(ctx context.Context) h.Node {
 			return amounts(course.Days, func(events.CourseDay) money.Money { return *course.Planned })
 		},
 		Says:  func(t *rx.Track, day time.Time) string { return says(ctx, l.course(t).Days, day) },
-		Today: l.page(rx.Untracked()).Today,
+		Today: func(t *rx.Track) time.Time { return l.page(t).Today },
 	}
 	return design.Showpiece(ctx, design.ShowpieceOpts{
 		ID: "course", Title: kit.Fn(func(t *rx.Track) string { return courseTitle(ctx, l.event(t)) }),
 		Control: l.pick, Picture: design.LinePicture(line),
 		Choose:      func(string) { goTo(l.rc, chooseKey, l.course(rx.Untracked()).id) },
 		ChooseLabel: kit.Msg("web.events.course.payments"),
-		Note:        func(t *rx.Track) []design.Sentence { return leftOut(ctx, l.event(t).Net) },
-		Empty:       &widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: kit.Msg("web.events.course.oneDay"), Text: kit.Msg("web.events.course.oneDay.text")},
-		IsEmpty:     func(t *rx.Track) bool { return len(l.course(t).Days) < 2 },
-		Waits:       func(t *rx.Track) bool { return l.course(t).id != l.id(t) },
+		Note: func(t *rx.Track) []design.Sentence {
+			ev := l.event(t)
+			return append(leftOut(ctx, ev.Net), notCounted(ctx, ev.LeftOut, ev.Later)...)
+		},
+		Empty:   &widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: kit.Msg("web.events.course.oneDay"), Text: kit.Msg("web.events.course.oneDay.text")},
+		IsEmpty: func(t *rx.Track) bool { c := l.course(t); return c.id != "" && len(c.Days) < 2 },
+		Waits:   func(t *rx.Track) bool { return l.course(t).id != l.id(t) },
 	})
 }
 
@@ -134,12 +145,12 @@ func says(ctx context.Context, days []events.CourseDay, on time.Time) string {
 		return ""
 	}
 	day := days[i]
-	return i18n.Plural(ctx, "web.events.course.day", float64(day.Payments), i18n.Int("count", day.Payments), i18n.Str("amount", design.FullAmount(day.Cost.Amount)))
+	return design.Plural(ctx, "web.events.course.day", day.Payments, i18n.Str("amount", design.FullAmount(day.Cost.Amount)))
 }
 
 // courseTitle is the message of the picture.
 func courseTitle(ctx context.Context, event events.Row) string {
-	name := i18n.Str("event", event.Name)
+	name := design.Named("event", event.Name)
 	if event.Left == nil {
 		return i18n.T(ctx, "web.events.course.title", name)
 	}

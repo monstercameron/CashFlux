@@ -21,7 +21,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
-// oldLoan reproduces books.loan prior to reusing the schedule from ComingPlan (calling Coming and
+// oldLoan reproduces books.loan prior to reusing the schedule from TermsPlan (calling Terms and
 // then out.terms.With(0) separately).
 func oldLoan(b *books, account domain.Account) (loan, error) {
 	out := loan{account: account, hasPlan: true}
@@ -30,7 +30,7 @@ func oldLoan(b *books, account domain.Account) (loan, error) {
 	amount := func(minor int64) money.Money { return money.New(minor, account.Currency) }
 	out.Interest, out.Favor, out.Payment = amount(0), amount(0), amount(max(0, account.MinPayment.Amount))
 	var err error
-	if out.terms, err = b.Coming(account); err != nil {
+	if out.terms, err = b.Terms(account); err != nil {
 		return loan{}, err
 	}
 	if _, known := b.Stated(account); !known {
@@ -120,8 +120,8 @@ func oldPage(b *books, view View) (Page, error) {
 	return out, err
 }
 
-// TestLoansParityMatchesOriginal compares oldLoan/oldPage (which called Coming + With(0) separately)
-// against the new ComingPlan-backed loan/page across random loans covering paid off, in favor,
+// TestLoansParityMatchesOriginal compares oldLoan/oldPage (which called Terms + With(0) separately)
+// against the new TermsPlan-backed loan/page across random loans covering paid off, in favor,
 // needs rate, needs payment, never ends, worked-out payments, escrow PaymentIncludes, due-day
 // payments already done this month (exercising LaterPlan), future origination dates, and
 // multiple currencies.

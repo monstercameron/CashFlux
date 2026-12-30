@@ -75,8 +75,10 @@ func loadFound[T any](ctx context.Context, data *design.Data[found[T]], close fu
 // rename is the form for the title of the open conversation.
 func (p *page) rename(ctx context.Context) h.Node {
 	return design.Load(ctx, design.LoadOpts[talk]{Data: p.talk, Lines: 3, View: func(ctx context.Context, get rx.Getter[talk]) h.Node {
-		return h.Key(func(t *rx.Track) string { return get(t).ID }, func(ctx context.Context, _ string) h.Node {
-			now := get(rx.Untracked())
+		same := func(a, b talk) bool {
+			return a.ID == b.ID && a.gone == b.gone && a.Kept == b.Kept && a.CanEdit == b.CanEdit && a.Title == b.Title && a.Stamp == b.Stamp
+		}
+		return design.Anew(ctx, get, same, func(ctx context.Context, now talk) h.Node {
 			if now.gone || now.ID == "" || now.Kept || now.id != p.rc.PeekQuery(design.OpenKey) {
 				return design.Gone(ctx, p.closePanel)
 			}
@@ -84,7 +86,7 @@ func (p *page) rename(ctx context.Context) h.Node {
 				return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
 			}
 			return design.Editor(ctx, design.EditorOpts[assistant.Title]{
-				Initial: assistant.Title{ConversationID: now.ID, Title: now.Title, Stamp: now.Stamp}, Fields: titleField, Close: p.closePanel,
+				Initial: assistant.Title{ConversationID: now.ID, Title: now.Title, Stamp: now.Stamp}, Stored: true, Fields: titleField, Close: p.closePanel,
 				Save: func(ctx context.Context, title assistant.Title) (kernel.Receipt, error) {
 					receipt, err := p.area.Rename(ctx, title)
 					if err == nil {

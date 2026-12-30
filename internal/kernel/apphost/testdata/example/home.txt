@@ -2,9 +2,9 @@ to spend until 2026-03-31: fine
   cash 4374807 USD, late 5000 USD (1), bills 0 USD (0), aside 750000 USD, goals 364644 USD, planned 0 USD, left 3255163 USD, loose 1550000 USD
 needs
   billLate, level 0: "Gym membership" 5000 USD 2026-03-03, 0 days, 0
+  over, level 0: "Groceries" 9189 USD -, 13 days, 0
   over, level 0: "Entertainment" 7700 USD -, 3 days, 0
   over, level 0: "Subscriptions" 4997 USD -, 13 days, 0
-  over, level 0: "Groceries" 9189 USD -, 13 days, 0
   over, level 0: "Travel" 3000 USD -, 13 days, 0
   taskLate, level 0: "Pay down the credit card balance" 0  2026-02-22, 0 days, 0
   taskLate, level 0: "Replace all the air filters (set a quarterly reminder)" 0  2026-03-01, 0 days, 0
@@ -13,7 +13,9 @@ needs
   taskLate, level 0: "Dispute the MasterClass charge — we cancelled in September" 0  2026-03-10, 0 days, 0
   taskLate, level 0: "Test smoke + CO detectors and swap batteries" 0  2026-03-12, 0 days, 0
   taskLate, level 0: "Submit the prenatal-vitamin receipt to the HSA" 0  2026-03-15, 0 days, 0
+  near, level 2: "Transportation" 12036 USD -, 14 days, 0
   near, level 2: "Dining" 5670 USD -, 14 days, 0
+  near, level 2: "Splurges & getaways" 452000 USD -, 289 days, 0
   task, level 2: "Rebuild the emergency fund — we've been through two layoffs already" 0  2026-04-01, 0 days, 0
   task, level 2: "Repaint the guest room as the nursery (sage green)" 0  2026-04-15, 0 days, 0
   task, level 2: "Assemble the crib and changing table" 0  2026-05-01, 0 days, 0
@@ -44,26 +46,26 @@ breakdown of 391200 USD
   "Utilities" 27300 USD 7%
   "Dining" 24330 USD 6%
   "" 44861 USD 11%
-budgets: 10, 4 over, 0 behind, 1 near, 5 fine
+budgets: 10, 4 over, 0 behind, 3 look, 1 near, 3 fine
+  Groceries: over, 29709 USD of 20520 USD, 144%
   Entertainment: over, 10200 USD of 2500 USD, 408%
   Subscriptions: over, 8997 USD of 4000 USD, 224%
-  Groceries: over, 29709 USD of 20520 USD, 144%
   Travel: over, 63000 USD of 60000 USD, 105%
   Dining: near, 24330 USD of 30000 USD, 81%
 bills until 2026-03-31: 0 USD for 0
-goals: 6, 6 on track
-  Baby fund: 820000 USD of 1200000 USD, 68%, 2026-08-01, on track true
-  Emergency fund: 730000 USD of 1500000 USD, 48%, 2027-02-01, on track true
-  Trade up to a bigger family home: 750000 USD of 8000000 USD, 9%, 2029-02-01, on track true
-  Pay off Priya's student loan: 1952000 USD of 3800000 USD, 51%, 2029-08-01, on track true
-  Pay off Marcus's car loan: 1178000 USD of 3800000 USD, 31%, 2029-09-01, on track true
-forecast of 4 accounts: 4374807 USD, then 4349107 USD, 4432407 USD, 4609707 USD
+goals: 6, 0 of 5 on track, 1 paused
+  Baby fund: 820000 USD of 1200000 USD, 68%, 2026-08-01, on track false
+  Emergency fund: 730000 USD of 1500000 USD, 48%, 2027-02-01, on track false
+  Trade up to a bigger family home: 750000 USD of 8000000 USD, 9%, 2029-02-01, on track false
+  Pay off Priya's student loan: 1952000 USD of 3800000 USD, 51%, 2029-08-01, on track false
+  Pay off Marcus's car loan: 1178000 USD of 3800000 USD, 31%, 2029-09-01, on track false
+forecast of 4 accounts: 4374807 USD, then 4329107 USD, 4370407 USD, 4505707 USD
 accounts: 15
+  Condo (2 bed / 1 bath) 30400000 USD
+  Joint Checking 2290497 USD
   Marcus's 401(k) 1695000 USD
-  Priya's Business Checking 355540 USD
+  Joint Savings (HYSA) 1659000 USD
   Stonks (Fun Money) 822000 USD
-  Rewards Credit Card -1312135 USD
-  Marcus's Car Loan -2622000 USD
 tasks: 37 open, 7 late
   2026-02-22 Pay down the credit card balance, late true
   2026-03-01 Replace all the air filters (set a quarterly reminder), late true

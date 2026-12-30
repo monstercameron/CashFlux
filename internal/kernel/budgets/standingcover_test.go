@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -170,5 +171,142 @@ func TestStandingCoversWithAHistoryThatCannotBeRead(t *testing.T) {
 	receipt, err := api.ApplyStandingCovers(t.Context())
 	if err != nil || receipt.Changed() || len(receipt.Notices) != 1 || receipt.Notices[0].Code != budgets.NoticeStandingCover {
 		t.Errorf("got %+v, %v", receipt, err)
+	}
+}
+
+// Standing covers must evaluate source room with household Accounts so an outgoing transfer
+// to a savings account that happens to share a bill label does not steal bill-match priority
+// from the real expense and double-deduct the bill.
+func TestStandingCoverPassesAccountsToIgnoreSavingsTransfers(t *testing.T) {
+	f, api := coveredHousehold(t, domain.RecurringCover{AmountMinor: 3000})
+	kerneltest.Seed(t, f, kernel.Accounts,
+		domain.Account{ID: "chk-sc", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OwnerID: budgets.Shared},
+		domain.Account{ID: "sav-sc", Name: "Savings", Class: domain.ClassAsset, Type: domain.TypeSavings, Currency: "USD", OwnerID: budgets.Shared},
+	)
+	kerneltest.Seed(t, f, kernel.Recurring,
+		domain.Recurring{ID: "rec-club", Label: "Club fee", Amount: usd(-6000), Cadence: domain.CadenceMonthly, NextDue: date(time.March, 10), AccountID: "chk-sc", CategoryID: "fun"},
+	)
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "tx-club-exp", AccountID: "chk-sc", CategoryID: "fun", Date: date(time.March, 10), Desc: "Card charge", Amount: usd(-6000)},
+		domain.Transaction{ID: "tx-club-sav-out", AccountID: "chk-sc", TransferAccountID: "sav-sc", Date: date(time.March, 12), Desc: "Club fee", Amount: usd(-6000)},
+		domain.Transaction{ID: "tx-club-sav-in", AccountID: "sav-sc", TransferAccountID: "chk-sc", Date: date(time.March, 12), Desc: "Club fee", Amount: usd(6000)},
+	)
+	billsPaid(t, f)
+	// On the Budgets page, fun-budget has $100 limit - $60 expense = $40 free (the savings transfer is not a loan payment).
+	p := page(t, api, budgets.View{})
+	if fun := line(t, p, "fun-budget"); fun.Free.Amount != 4000 {
+		t.Fatalf("page fun-budget Free = %v, want $40", fun.Free)
+	}
+	// Standing cover for $30 from fun-budget must succeed, matching the page.
+	if !open(t, api).Changed() {
+		t.Fatal("standing cover failed despite $40 free on the page")
+	}
+	check(t, limits(t, f, time.March), map[string]int64{"groceries-budget": 40000, "dining-budget": 23000, "fun-budget": 7000})
+}
+
+// The club of $60 due on March 10 was paid in February, so nothing of it is open in March and all of the budget
+// for fun can be moved. A cover that repeats asks Bills for that as the page does.
+func TestAStandingCoverKnowsWhatBillsHasOpen(t *testing.T) {
+	f, api := coveredHousehold(t, domain.RecurringCover{AmountMinor: 9000})
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "chk-sc", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OwnerID: budgets.Shared})
+	kerneltest.Seed(t, f, kernel.Recurring,
+		domain.Recurring{ID: "club", Label: "Club fee", Amount: usd(-6000), Cadence: domain.CadenceMonthly, NextDue: date(time.March, 10), AccountID: "chk-sc", CategoryID: "fun"})
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "paid", AccountID: "chk-sc", CategoryID: "fun", Date: date(time.February, 20), Desc: "Club fee", Amount: usd(-6000)})
+	kerneltest.Seed(t, f, kernel.TxnLinks, domain.BillLink("club", date(time.March, 10), "paid", kerneltest.Now))
+	if fun := line(t, page(t, api, budgets.View{}), "fun-budget"); fun.Free.Amount != 10000 {
+		t.Fatalf("the page has %v free for fun, want $100", fun.Free)
+	}
+	if !open(t, api).Changed() {
+		t.Error("the cover was not done")
+	}
+	check(t, limits(t, f, time.March), map[string]int64{"groceries-budget": 40000, "dining-budget": 29000, "fun-budget": 1000})
+}
+
+// weeksFromMonday saves another first day of the week, and moves the budgets with it as every command that does so.
+func weeksFromMonday(t *testing.T, f *kerneltest.Fixture) {
+	t.Helper()
+	if _, err := f.Do(t.Context(), kernel.Command{Name: "test.weeks", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		was, err := kernelread.Preferences(tx)
+		if err != nil {
+			return err
+		}
+		next := was
+		next.WeekStart = "monday"
+		if err := kernelread.MoveBudgets(tx, was, next); err != nil {
+			return err
+		}
+		return kernel.SetValue(tx, kernel.SettingValues, kernelread.PreferencesKey, `{"weekStart":"monday"}`)
+	}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Somebody took back the cover of this week, and then the weeks begin on another day. The week that runs now is still the
+// one of that cover, and the next one has its cover. One that was done is not done again either.
+func TestAStandingCoverIsDoneOnceWithOtherWeeks(t *testing.T) {
+	for _, undone := range []bool{true, false} {
+		f, api := household(t)
+		savePrefs(t, f, `{"weekStart":"sunday"}`)
+		f.Clock.Set(time.Date(2026, time.April, 19, 12, 0, 0, 0, time.UTC)) // a Sunday: the week from Monday on does not have it
+		setPeriod(t, api, "dining-budget", budgets.Weekly)
+		setCover(t, f, "dining-budget", domain.RecurringCover{AmountMinor: 1000, Sources: []domain.CoverShare{{BudgetID: "fun-budget", Weight: 1}}})
+		done := open(t, api)
+		if !done.Changed() {
+			t.Fatal("the cover was not done")
+		}
+		if undone {
+			reverse(t, f, done.EntryID)
+		}
+		f.Clock.Set(time.Date(2026, time.April, 22, 12, 0, 0, 0, time.UTC))
+		weeksFromMonday(t, f)
+		for _, day := range []int{22, 26} {
+			f.Clock.Set(time.Date(2026, time.April, day, 12, 0, 0, 0, time.UTC))
+			if open(t, api).Changed() {
+				t.Errorf("undone %v, April %d: the cover was done again", undone, day)
+			}
+		}
+		f.Clock.Set(time.Date(2026, time.April, 27, 12, 0, 0, 0, time.UTC))
+		if !open(t, api).Changed() {
+			t.Errorf("undone %v: the next week has no cover", undone)
+		}
+	}
+}
+
+// After the new weeks the budget also gets another rhythm in the same period, or two. The cover of the week from Sunday
+// on, which somebody did or took back, is that of the period that runs then, and the next period has its own.
+func TestAStandingCoverIsDoneOnceWithOtherWeeksAndAnotherRhythm(t *testing.T) {
+	for _, rhythms := range [][]budgets.Period{{budgets.EveryTwoWeeks}, {budgets.TwiceAMonth}, {budgets.Monthly}, {budgets.EveryTwoWeeks, budgets.Weekly}, {budgets.Monthly, budgets.Weekly}} {
+		// Two weeks from Monday on can begin with the first of these Sundays or with the second.
+		for i, sunday := range []time.Time{date(time.April, 19), date(time.April, 26), date(time.April, 19), date(time.April, 26)} {
+			undone := i < 2
+			f, api := household(t)
+			savePrefs(t, f, `{"weekStart":"sunday"}`)
+			f.Clock.Set(sunday.Add(12 * time.Hour)) // the week from Monday on does not have it
+			setPeriod(t, api, "dining-budget", budgets.Weekly)
+			setCover(t, f, "dining-budget", domain.RecurringCover{AmountMinor: 1000, Sources: []domain.CoverShare{{BudgetID: "fun-budget", Weight: 1}}})
+			done := open(t, api)
+			if !done.Changed() {
+				t.Fatal("the cover was not done")
+			}
+			if undone {
+				reverse(t, f, done.EntryID)
+			}
+			f.Clock.Set(sunday.AddDate(0, 0, 2).Add(12 * time.Hour))
+			weeksFromMonday(t, f)
+			for _, rhythm := range rhythms {
+				setPeriod(t, api, "dining-budget", rhythm)
+			}
+			last := line(t, page(t, api, budgets.View{}), "dining-budget").To
+			for _, day := range []time.Time{sunday.AddDate(0, 0, 2), last} {
+				f.Clock.Set(day.Add(12 * time.Hour))
+				if open(t, api).Changed() {
+					t.Errorf("%v from %s, undone %v, %s: the cover was done again", rhythms, sunday.Format(time.DateOnly), undone, day.Format(time.DateOnly))
+				}
+			}
+			f.Clock.Set(last.AddDate(0, 0, 1).Add(12 * time.Hour))
+			if !open(t, api).Changed() {
+				t.Errorf("%v from %s, undone %v: the period after %s has no cover", rhythms, sunday.Format(time.DateOnly), undone, last.Format(time.DateOnly))
+			}
+		}
 	}
 }

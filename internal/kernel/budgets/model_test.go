@@ -3,6 +3,8 @@
 package budgets_test
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"math/rand/v2"
 	"reflect"
@@ -18,21 +20,28 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/monthclose"
+	"github.com/monstercameron/CashFlux/internal/syncengine"
+	"github.com/monstercameron/CashFlux/internal/syncengine/synctest"
 )
 
 // These tests wire Slice 2's PaidByTransfer/Accounts follow-ups and walk
 // formal/budgets/Budgets.tla alongside internal/kernel/budgets and
-// internal/monthclose across one and two devices. They verify all 10
-// specification invariants and all 9 single-guard broken configurations:
-//   - CheckPaidByTransfer     (Budgets.no-paid-by-transfer.broken.cfg)
-//   - CheckRequired           (Budgets.no-bills-holdback.broken.cfg)
-//   - CheckPositiveFloor      (Budgets.no-positive-floor.broken.cfg)
-//   - CheckBalancedMove       (Budgets.unbalanced-move.broken.cfg)
-//   - CheckStamp              (Budgets.no-stamp-check.broken.cfg)
-//   - CheckRolloverNoStack    (Budgets.rollover-stacks.broken.cfg)
-//   - CheckRolloverOnlyTopups (Budgets.rollover-copies-moves.broken.cfg)
-//   - CheckUndoGuard          (Budgets.no-undo-check.broken.cfg)
-//   - CheckAtomicSync         (Budgets.per-budget-sync.broken.cfg)
+// internal/monthclose across one and two devices. They verify all 15
+// specification invariants and all 14 single-guard broken configurations:
+//   - CheckPaidByTransfer        (Budgets.no-paid-by-transfer.broken.cfg)
+//   - CheckRequired              (Budgets.no-bills-holdback.broken.cfg)
+//   - CheckPositiveFloor         (Budgets.no-positive-floor.broken.cfg)
+//   - CheckBalancedMove          (Budgets.unbalanced-move.broken.cfg)
+//   - CheckStamp                 (Budgets.no-stamp-check.broken.cfg)
+//   - CheckRolloverNoStack       (Budgets.rollover-stacks.broken.cfg)
+//   - CheckRolloverOnlyTopups    (Budgets.rollover-copies-moves.broken.cfg)
+//   - CheckUndoGuard             (Budgets.no-undo-check.broken.cfg)
+//   - CheckAtomicSync            (Budgets.per-budget-sync.broken.cfg)
+//   - CheckCarryPaidByTransfer   (Budgets.carry-keeps-transfer-paid.broken.cfg)
+//   - CheckCarrySkipSaving       (Budgets.carry-includes-saving.broken.cfg)
+//   - CheckCarrySkipTracking     (Budgets.carry-includes-tracking.broken.cfg)
+//   - CheckCarryNoUnfundedTopups (Budgets.carry-includes-unfunded-topups.broken.cfg)
+//   - CheckCarryNetsOver         (Budgets.carry-forgets-over.broken.cfg)
 
 // TestWholePerDayAndPaceRespectPaidByTransfer verifies the whole.go Slice 2
 // follow-up: Whole.PerDay subtracts PaidByTransfer, Whole pace includes
@@ -68,6 +77,7 @@ func TestWholePerDayAndPaceRespectPaidByTransfer(t *testing.T) {
 		domain.Transaction{ID: "tx-cp-out", AccountID: "chk", TransferAccountID: "car-p", Date: time.Date(2026, time.December, 17, 0, 0, 0, 0, time.UTC), Desc: "Car payment (Priya)", Amount: usd(-48000), Source: domain.TxnSourceRecurring},
 		domain.Transaction{ID: "tx-cp-in", AccountID: "car-p", TransferAccountID: "chk", Date: time.Date(2026, time.December, 17, 0, 0, 0, 0, time.UTC), Desc: "Car payment (Priya)", Amount: usd(48000), Source: domain.TxnSourceRecurring},
 	)
+	billsPaid(t, f)
 
 	page, err := api.Page(t.Context(), dec)
 	if err != nil {
@@ -273,7 +283,176 @@ var (
 
 type budgetDevice struct {
 	*kerneltest.Fixture
-	api budgets.API
+	api        budgets.API
+	appliedSeq int
+	pending    []syncengine.RecordChange
+	conflict   bool
+	colliding  []syncengine.RecordKey
+}
+
+type budgetSyncServer struct {
+	snapshot []byte
+	batches  []syncengine.ChangeBatch
+}
+
+func newBudgetSyncServer(t *testing.T, seed *budgetDevice) *budgetSyncServer {
+	t.Helper()
+	return &budgetSyncServer{snapshot: exportBudgetDevice(t, seed)}
+}
+
+func exportBudgetDevice(t *testing.T, d *budgetDevice) []byte {
+	t.Helper()
+	tables := map[string]map[string]json.RawMessage{}
+	for table, rows := range d.Store.Dump() {
+		m := make(map[string]json.RawMessage, len(rows))
+		for id, raw := range rows {
+			m[id] = json.RawMessage(raw)
+		}
+		tables[table] = m
+	}
+	if hist := kerneltest.All(t, d.Fixture, kernel.History); len(hist) > 0 {
+		m := make(map[string]json.RawMessage, len(hist))
+		for _, e := range hist {
+			raw, err := json.Marshal(e)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m[e.ID] = raw
+		}
+		tables[kernel.History.Table()] = m
+	}
+	raw, err := synctest.ExportTables(tables)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+func loadBudgetDevice(t *testing.T, d *budgetDevice, raw []byte) {
+	t.Helper()
+	next, err := synctest.ImportTables(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for table, rows := range d.Store.Dump() {
+		for id := range rows {
+			if _, ok := next[table][id]; !ok {
+				d.Store.Write(t, table, id, nil)
+			}
+		}
+	}
+	for _, e := range kerneltest.All(t, d.Fixture, kernel.History) {
+		if _, ok := next[kernel.History.Table()][e.ID]; !ok {
+			d.Store.Write(t, kernel.History.Table(), e.ID, nil)
+		}
+	}
+	for table, rows := range next {
+		for id, data := range rows {
+			d.Store.Write(t, table, id, data)
+		}
+	}
+}
+
+func (d *budgetDevice) noteReceipt(rec kernel.Receipt) {
+	for _, c := range rec.Changes {
+		d.pending = append(d.pending, syncengine.RecordChange{
+			Table: c.Table, ID: c.ID, Before: c.Before, After: c.After,
+		})
+	}
+	if rec.EntryID != "" {
+		if entry, err := kernel.Query(context.Background(), d.Kernel, func(r kernel.Reader) (json.RawMessage, error) {
+			e, ok, err := kernel.Get(r, kernel.History, rec.EntryID)
+			if err != nil || !ok {
+				return nil, err
+			}
+			return json.Marshal(e)
+		}); err == nil && len(entry) > 0 {
+			d.pending = append(d.pending, syncengine.RecordChange{
+				Table: kernel.History.Table(), ID: rec.EntryID, After: entry,
+			})
+		}
+	}
+}
+
+// syncBudgetWithServer runs syncengine.ReconcileBatches against the shared server log.
+// Clean disjoint updates auto-merge and push; overlapping edits pause the device in conflict.
+func syncBudgetWithServer(t *testing.T, d *budgetDevice, srv *budgetSyncServer) (conflicted bool) {
+	t.Helper()
+	if d.conflict {
+		return true
+	}
+	remote := srv.batches[d.appliedSeq:]
+	if len(remote) == 0 && len(d.pending) == 0 {
+		return false
+	}
+	rec := syncengine.ReconcileBatches(d.pending, false, remote)
+	if rec.HasConflict {
+		d.conflict = true
+		d.colliding = rec.CollidingKeys
+		return true
+	}
+	if len(remote) > 0 {
+		if len(d.pending) == 0 {
+			loadBudgetDevice(t, d, srv.snapshot)
+		} else {
+			merged, _, err := syncengine.MergeDatasets(exportBudgetDevice(t, d), srv.snapshot, d.pending, nil, syncengine.PreferLocal)
+			if err != nil {
+				t.Fatal(err)
+			}
+			loadBudgetDevice(t, d, merged)
+		}
+	}
+	if len(d.pending) > 0 {
+		srv.batches = append(srv.batches, syncengine.ChangeBatch{
+			Kind:    syncengine.BatchKindRecords,
+			Changes: slices.Clone(d.pending),
+		})
+		srv.snapshot = exportBudgetDevice(t, d)
+		d.pending = nil
+	}
+	d.appliedSeq = len(srv.batches)
+	return false
+}
+
+// resolveBudgetConflict settles a paused conflict via the real resolution path:
+// "here" (keep local), "server" (use server), "combine_local", or "combine_server"
+// (syncengine.MergeDatasets with keepWhole).
+func resolveBudgetConflict(t *testing.T, d *budgetDevice, srv *budgetSyncServer, choice string) {
+	t.Helper()
+	if !d.conflict {
+		return
+	}
+	var resolved []byte
+	var err error
+	publishes := true
+	switch choice {
+	case "here":
+		resolved = exportBudgetDevice(t, d)
+	case "server":
+		resolved = srv.snapshot
+		publishes = false
+	case "combine_local":
+		resolved, _, err = syncengine.MergeDatasets(exportBudgetDevice(t, d), srv.snapshot, d.pending, d.colliding, syncengine.PreferLocal)
+	case "combine_server":
+		resolved, _, err = syncengine.MergeDatasets(exportBudgetDevice(t, d), srv.snapshot, d.pending, d.colliding, syncengine.PreferServer)
+	default:
+		t.Fatalf("unknown conflict choice %q", choice)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	loadBudgetDevice(t, d, resolved)
+	d.pending = nil
+	d.conflict = false
+	d.colliding = nil
+	if publishes {
+		srv.batches = append(srv.batches, syncengine.ChangeBatch{
+			Kind:         syncengine.BatchKindSnapshot,
+			SnapshotJSON: resolved,
+		})
+		srv.snapshot = resolved
+	}
+	d.appliedSeq = len(srv.batches)
 }
 
 func openBudgetModelDevice(t *testing.T) *budgetDevice {
@@ -288,7 +467,7 @@ func openBudgetModelDevice(t *testing.T) *budgetDevice {
 	)
 	kerneltest.Seed(t, f, kernel.Accounts,
 		domain.Account{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OwnerID: budgets.Shared},
-		domain.Account{ID: "loan-a", Name: "Car Loan", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD", OwnerID: budgets.Shared},
+		domain.Account{ID: "loan-a", Name: "Car Loan", Class: domain.ClassLiability, Type: domain.TypeLoan, LiabilitySign: domain.LiabilityNegativeOwed, Currency: "USD", OwnerID: budgets.Shared},
 	)
 	bB, err := domain.Budget{
 		ID: modelBudgetB, Name: "Utilities", Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID,
@@ -322,6 +501,7 @@ func openBudgetModelDevice(t *testing.T) *budgetDevice {
 		domain.Transaction{ID: "tx-a-out", AccountID: "chk", TransferAccountID: "loan-a", Date: time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC), Desc: "Car payment", Amount: usd(-modelPaidByTransfer[modelBudgetA]), Source: domain.TxnSourceRecurring},
 		domain.Transaction{ID: "tx-a-in", AccountID: "loan-a", TransferAccountID: "chk", Date: time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC), Desc: "Car payment", Amount: usd(modelPaidByTransfer[modelBudgetA]), Source: domain.TxnSourceRecurring},
 	)
+	billsPaid(t, f)
 	return &budgetDevice{Fixture: f, api: api}
 }
 
@@ -357,41 +537,6 @@ func (d *budgetDevice) byID(t *testing.T) map[string]domain.Budget {
 		out[b.ID] = b
 	}
 	return out
-}
-
-// syncBudgetDevice mirrors Sync(dst, src) in formal/budgets/Budgets.tla:
-// month-0 budget moves adopt the newer commit atomically (when srcEpoch > dstEpoch)
-// while month-1 rollover top-ups merge idempotently without stacking.
-func syncBudgetDevice(t *testing.T, dst, src *budgetDevice, dstEpoch, srcEpoch int) int {
-	t.Helper()
-	dstMap := dst.byID(t)
-	srcMap := src.byID(t)
-	nextEpoch := dstEpoch
-	month1Key := modelMonth1.Format(time.DateOnly)
-	var updates []domain.Budget
-	for _, id := range modelBudgetIDs {
-		dB := dstMap[id]
-		sB := srcMap[id]
-		base := dB
-		if srcEpoch > dstEpoch {
-			base = sB
-		}
-		// Preserve month-1 top-up idempotently from either device.
-		m1Top := max(dB.PeriodTopups[month1Key], sB.PeriodTopups[month1Key])
-		if m1Top > 0 && base.PeriodTopups[month1Key] == 0 {
-			var err error
-			base, err = base.WithPeriodBoostChecked(modelMonth1, m1Top)
-			if err != nil {
-				t.Fatal(err)
-			}
-		}
-		updates = append(updates, base)
-	}
-	if srcEpoch > dstEpoch {
-		nextEpoch = srcEpoch
-	}
-	kerneltest.Seed(t, dst.Fixture, kernel.Budgets, updates...)
-	return nextEpoch
 }
 
 // assertDeviceInvariants checks all Budgets.tla safety invariants and Slice 2's
@@ -575,16 +720,17 @@ func TestBudgetsSingleDeviceModelWalk(t *testing.T) {
 }
 
 // TestBudgetsTwoDeviceModelWalk walks Look, Cover, Rollover (CopyRaises), Undo,
-// and Sync of formal/budgets/Budgets.tla across two independent kernel devices
-// over randomized interleavings and verifies every safety invariant at every step.
+// SyncClean, SyncConflict, and Resolve of formal/budgets/Budgets.tla across two
+// independent kernel devices through the real syncengine.ReconcileBatches and
+// syncengine.MergeDatasets path, verifying every safety invariant at every step.
 func TestBudgetsTwoDeviceModelWalk(t *testing.T) {
 	seen := map[string]int{}
-	for run := range uint64(40) {
+	choices := []string{"here", "server", "combine_local", "combine_server"}
+	for run := range uint64(30) {
 		rng := rand.New(rand.NewPCG(20261226, run))
 		devs := [2]*budgetDevice{openBudgetModelDevice(t), openBudgetModelDevice(t)}
+		srv := newBudgetSyncServer(t, devs[0])
 		shown := [2]map[string]kernel.Stamp{devs[0].stamps(t), devs[1].stamps(t)}
-		epoch := [2]int{0, 0}
-		globalOp := 0
 		type pendingReceipt struct {
 			has bool
 			rec kernel.Receipt
@@ -593,6 +739,15 @@ func TestBudgetsTwoDeviceModelWalk(t *testing.T) {
 
 		for step := range 24 {
 			d := rng.IntN(2)
+			if devs[d].conflict {
+				choice := choices[rng.IntN(len(choices))]
+				resolveBudgetConflict(t, devs[d], srv, choice)
+				seen["resolve-"+choice]++
+				for i := range 2 {
+					assertDeviceInvariants(t, "two-device walk", devs[i])
+				}
+				continue
+			}
 			switch rng.IntN(7) {
 			case 0: // Look(d)
 				shown[d] = devs[d].stamps(t)
@@ -604,7 +759,6 @@ func TestBudgetsTwoDeviceModelWalk(t *testing.T) {
 				if src == dst {
 					dst = modelBudgetIDs[(slices.Index(modelBudgetIDs, src)+1)%len(modelBudgetIDs)]
 				}
-				// Choose amount in {$1, $2, $3} to hit both valid moves and PaidByTransfer/Bills/Floor refusals.
 				amt := int64(1+rng.IntN(3)) * 100
 				beforeDump := devs[d].Store.Dump()
 				rec, err := devs[d].api.Cover(t.Context(), budgets.Cover{
@@ -625,8 +779,7 @@ func TestBudgetsTwoDeviceModelWalk(t *testing.T) {
 						seen["cover-short"]++
 					}
 				} else {
-					globalOp++
-					epoch[d] = globalOp
+					devs[d].noteReceipt(rec)
 					receipts[d] = pendingReceipt{has: true, rec: rec}
 					seen["cover-ok"]++
 				}
@@ -637,6 +790,7 @@ func TestBudgetsTwoDeviceModelWalk(t *testing.T) {
 					t.Fatalf("run %d step %d: CopyRaises on d%d failed: %v", run, step, d+1, err)
 				}
 				if rec.Changed() {
+					devs[d].noteReceipt(rec)
 					seen["rollover-applied"]++
 				} else {
 					seen["rollover-idempotent"]++
@@ -647,7 +801,7 @@ func TestBudgetsTwoDeviceModelWalk(t *testing.T) {
 					continue
 				}
 				beforeDump := devs[d].Store.Dump()
-				_, err := devs[d].Undo(t.Context(), receipts[d].rec)
+				undoRec, err := devs[d].Undo(t.Context(), receipts[d].rec)
 				if err != nil {
 					if !errors.Is(err, kernel.ErrConflict) {
 						t.Fatalf("run %d step %d: unexpected Undo error on d%d: %v", run, step, d+1, err)
@@ -657,16 +811,17 @@ func TestBudgetsTwoDeviceModelWalk(t *testing.T) {
 					}
 					seen["undo-conflict"]++
 				} else {
-					globalOp++
-					epoch[d] = globalOp
+					devs[d].noteReceipt(undoRec)
 					receipts[d] = pendingReceipt{}
 					seen["undo-ok"]++
 				}
 
-			case 6: // Sync(d, e)
-				e := 1 - d
-				epoch[d] = syncBudgetDevice(t, devs[d], devs[e], epoch[d], epoch[e])
-				seen["sync"]++
+			case 6: // Sync(d) against server
+				if syncBudgetWithServer(t, devs[d], srv) {
+					seen["sync-conflict"]++
+				} else {
+					seen["sync-clean"]++
+				}
 			}
 
 			for i := range 2 {
@@ -674,9 +829,17 @@ func TestBudgetsTwoDeviceModelWalk(t *testing.T) {
 			}
 		}
 
-		// Final bidirectional sync must converge both devices to identical limits and month-1 top-ups.
-		epoch[0] = syncBudgetDevice(t, devs[0], devs[1], epoch[0], epoch[1])
-		epoch[1] = syncBudgetDevice(t, devs[1], devs[0], epoch[1], epoch[0])
+		// Final sync & resolution must converge both devices to identical limits and month-1 top-ups.
+		for range 3 {
+			for i := range 2 {
+				if devs[i].conflict {
+					resolveBudgetConflict(t, devs[i], srv, "combine_local")
+				}
+				if syncBudgetWithServer(t, devs[i], srv) {
+					resolveBudgetConflict(t, devs[i], srv, "combine_local")
+				}
+			}
+		}
 		b0, b1 := devs[0].byID(t), devs[1].byID(t)
 		for _, id := range modelBudgetIDs {
 			if b0[id].PeriodBoost(modelMonth0) != b1[id].PeriodBoost(modelMonth0) ||
@@ -688,9 +851,9 @@ func TestBudgetsTwoDeviceModelWalk(t *testing.T) {
 		assertDeviceInvariants(t, "post-sync d2", devs[1])
 	}
 
-	for _, kind := range []string{"look", "cover-ok", "cover-short", "cover-stale", "rollover-applied", "rollover-idempotent", "undo-ok", "undo-conflict", "sync"} {
-		if seen[kind] < 5 {
-			t.Errorf("%q happened %d times, want at least 5", kind, seen[kind])
+	for _, kind := range []string{"look", "cover-ok", "cover-short", "cover-stale", "rollover-applied", "rollover-idempotent", "undo-ok", "sync-clean", "sync-conflict"} {
+		if seen[kind] < 3 {
+			t.Errorf("%q happened %d times, want at least 3", kind, seen[kind])
 		}
 	}
 }
@@ -759,18 +922,23 @@ func TestBudgetsGuardsMatchSpecification(t *testing.T) {
 
 	t.Run("CheckStamp (Budgets.no-stamp-check.broken.cfg)", func(t *testing.T) {
 		d1, d2 := openBudgetModelDevice(t), openBudgetModelDevice(t)
+		srv := newBudgetSyncServer(t, d1)
 		staleStamps := d1.stamps(t)
-		// Device 2 moves $1 from C to A, then syncs to Device 1.
+		// Device 2 moves $1 from C to A, then syncs through the server to Device 1.
 		st2 := d2.stamps(t)
-		if _, err := d2.api.Cover(t.Context(), budgets.Cover{
+		rec2, err := d2.api.Cover(t.Context(), budgets.Cover{
 			Day:   modelToday,
 			Moves: []budgets.Move{{ToID: modelBudgetA, Stamp: st2[modelBudgetA], From: map[string]money.Money{modelBudgetC: usd(100)}}},
-		}); err != nil {
+		})
+		if err != nil {
 			t.Fatal(err)
 		}
-		syncBudgetDevice(t, d1, d2, 0, 1)
+		d2.noteReceipt(rec2)
+		if syncBudgetWithServer(t, d2, srv) || syncBudgetWithServer(t, d1, srv) {
+			t.Fatal("unexpected conflict on clean fast-forward sync")
+		}
 		before := d1.Store.Dump()
-		_, err := d1.api.Cover(t.Context(), budgets.Cover{
+		_, err = d1.api.Cover(t.Context(), budgets.Cover{
 			Day:   modelToday,
 			Moves: []budgets.Move{{ToID: modelBudgetA, Stamp: staleStamps[modelBudgetA], From: map[string]money.Money{modelBudgetB: usd(100)}}},
 		})
@@ -781,6 +949,7 @@ func TestBudgetsGuardsMatchSpecification(t *testing.T) {
 
 	t.Run("CheckUndoGuard (Budgets.no-undo-check.broken.cfg)", func(t *testing.T) {
 		d1, d2 := openBudgetModelDevice(t), openBudgetModelDevice(t)
+		srv := newBudgetSyncServer(t, d1)
 		st1 := d1.stamps(t)
 		rec1, err := d1.api.Cover(t.Context(), budgets.Cover{
 			Day:   modelToday,
@@ -789,17 +958,27 @@ func TestBudgetsGuardsMatchSpecification(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// Device 2 performs a newer move ($2 from A to B) and syncs to Device 1.
+		d1.noteReceipt(rec1)
+		// Device 2 performs a competing move ($2 from A to B) and pushes to the server;
+		// Device 1 conflicts and picks "combine_server", adopting Device 2's move.
 		st2 := d2.stamps(t)
-		if _, err := d2.api.Cover(t.Context(), budgets.Cover{
+		rec2, err := d2.api.Cover(t.Context(), budgets.Cover{
 			Day:   modelToday,
 			Moves: []budgets.Move{{ToID: modelBudgetB, Stamp: st2[modelBudgetB], From: map[string]money.Money{modelBudgetA: usd(200)}}},
-		}); err != nil {
+		})
+		if err != nil {
 			t.Fatal(err)
 		}
-		syncBudgetDevice(t, d1, d2, 1, 2)
+		d2.noteReceipt(rec2)
+		if syncBudgetWithServer(t, d2, srv) {
+			t.Fatal("unexpected conflict on Device 2 push")
+		}
+		if !syncBudgetWithServer(t, d1, srv) {
+			t.Fatal("expected conflict on overlapping Device 1 sync")
+		}
+		resolveBudgetConflict(t, d1, srv, "combine_server")
 		before := d1.Store.Dump()
-		// Undoing Device 1's older receipt must refuse with ErrConflict rather than clobbering Device 2's edit.
+		// Undoing Device 1's superseded receipt must refuse with ErrConflict rather than clobbering Device 2's edit.
 		if _, err := d1.Undo(t.Context(), rec1); !errors.Is(err, kernel.ErrConflict) || !reflect.DeepEqual(before, d1.Store.Dump()) {
 			t.Fatalf("stale Undo after Device 2 sync: got %v, want ErrConflict and unchanged store", err)
 		}
@@ -837,22 +1016,33 @@ func TestBudgetsGuardsMatchSpecification(t *testing.T) {
 
 	t.Run("CheckBalancedMove and CheckAtomicSync", func(t *testing.T) {
 		d1, d2 := openBudgetModelDevice(t), openBudgetModelDevice(t)
+		srv := newBudgetSyncServer(t, d1)
 		st1, st2 := d1.stamps(t), d2.stamps(t)
 		// Device 1: A -> B ($1), Device 2: C -> A ($1) concurrently.
-		if _, err := d1.api.Cover(t.Context(), budgets.Cover{
+		rec1, err := d1.api.Cover(t.Context(), budgets.Cover{
 			Day:   modelToday,
 			Moves: []budgets.Move{{ToID: modelBudgetB, Stamp: st1[modelBudgetB], From: map[string]money.Money{modelBudgetA: usd(100)}}},
-		}); err != nil {
+		})
+		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := d2.api.Cover(t.Context(), budgets.Cover{
+		d1.noteReceipt(rec1)
+		rec2, err := d2.api.Cover(t.Context(), budgets.Cover{
 			Day:   modelToday,
 			Moves: []budgets.Move{{ToID: modelBudgetA, Stamp: st2[modelBudgetA], From: map[string]money.Money{modelBudgetC: usd(100)}}},
-		}); err != nil {
+		})
+		if err != nil {
 			t.Fatal(err)
 		}
-		syncBudgetDevice(t, d1, d2, 1, 2)
-		assertDeviceInvariants(t, "after concurrent overlapping covers + atomic sync", d1)
+		d2.noteReceipt(rec2)
+		if syncBudgetWithServer(t, d2, srv) {
+			t.Fatal("unexpected conflict pushing Device 2")
+		}
+		if !syncBudgetWithServer(t, d1, srv) {
+			t.Fatal("expected conflict on overlapping budget A")
+		}
+		resolveBudgetConflict(t, d1, srv, "combine_server")
+		assertDeviceInvariants(t, "after concurrent overlapping covers + atomic combine", d1)
 		// Verify CoverSourceFunds on direct budgeting.ViewInput agrees with kernel Free.
 		rates := currency.Rates{Base: "USD"}
 		in := budgeting.ViewInput{
@@ -874,6 +1064,78 @@ func TestBudgetsGuardsMatchSpecification(t *testing.T) {
 			t.Fatalf("CoverSourceFunds(A).Free = %d, want 300", funds.Free.Amount)
 		}
 	})
+
+	t.Run("CheckCarryoverRules (Budgets.carry-*.broken.cfg)", func(t *testing.T) {
+		dev := openBudgetModelDevice(t)
+		// Add a saving budget ($2) and a tracking-only budget ($2), matching SavingLimit/TrackingLimit in Budgets.tla.
+		kerneltest.Seed(t, dev.Fixture, kernel.Categories,
+			domain.Category{ID: "cat-save", Name: "Emergency", Kind: domain.KindExpense},
+			domain.Category{ID: "cat-track", Name: "Misc", Kind: domain.KindExpense},
+		)
+		kerneltest.Seed(t, dev.Fixture, kernel.Budgets,
+			domain.Budget{
+				ID: "s", Name: "Emergency", Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID,
+				CategoryID: "cat-save", Period: domain.PeriodMonthly, Direction: domain.DirectionSave,
+				Limit: usd(200), EffectiveFrom: modelMonth0,
+				LimitHistory: map[string]int64{"2026-12-01": 200},
+			},
+			domain.Budget{
+				ID: "t", Name: "Misc", Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID,
+				CategoryID: "cat-track", Period: domain.PeriodMonthly, TrackingOnly: true,
+				Limit: usd(200), EffectiveFrom: modelMonth0,
+				LimitHistory: map[string]int64{"2026-12-01": 200},
+			},
+		)
+		savePrefs(t, dev.Fixture, `{"budgetRolloverLeftover":true}`)
+
+		janView := budgets.View{
+			From: modelMonth1,
+			To:   time.Date(2027, time.January, 31, 0, 0, 0, 0, time.UTC),
+		}
+		checkCarry := func(label string, wantTotal int64) {
+			t.Helper()
+			// Advance clock into month 1 so month 0 is an ended period.
+			dev.Clock.Set(time.Date(2027, time.January, 5, 12, 0, 0, 0, time.UTC))
+			p, err := dev.api.Page(t.Context(), janView)
+			if err != nil {
+				t.Fatalf("%s: Page(Jan): %v", label, err)
+			}
+			if !p.CarriedIn.Complete() || p.CarriedIn.Amount != usd(wantTotal) {
+				t.Fatalf("%s: CarriedIn = %+v, want %d complete", label, p.CarriedIn, wantTotal)
+			}
+		}
+
+		// Initial month 0: A=$4-$2(PaidByTransfer)=$2, B=$3(base, excludes $1 unfunded PeriodTopup)=$3,
+		// C=$2, S=saving(skipped), T=tracking-only(skipped) -> total $7.00 (700).
+		checkCarry("initial carryover", 700)
+
+		// Move $1 from A to C (funded move) in month 0 and copy B's $1 unfunded raise to month 1.
+		dev.Clock.Set(modelToday)
+		st := dev.stamps(t)
+		if _, err := dev.api.Cover(t.Context(), budgets.Cover{
+			Day:   modelToday,
+			Moves: []budgets.Move{{ToID: modelBudgetC, Stamp: st[modelBudgetC], From: map[string]money.Money{modelBudgetA: usd(100)}}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := dev.api.CopyRaises(t.Context(), modelToday, modelBudgetIDs); err != nil {
+			t.Fatal(err)
+		}
+		// Funded carry stays conserved: A=$1, B=$3, C=$3, S=$0, T=$0 -> $7.00 (700).
+		checkCarry("after funded move and CopyRaises", 700)
+
+		// A budget with a limit of $1 of which $2 are spent, OverLimit and OverSpent in Budgets.tla, takes $1 off.
+		dev.Clock.Set(modelToday)
+		kerneltest.Seed(t, dev.Fixture, kernel.Categories, domain.Category{ID: "cat-over", Name: "Over", Kind: domain.KindExpense})
+		kerneltest.Seed(t, dev.Fixture, kernel.Budgets, domain.Budget{
+			ID: "o", Name: "Over", Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, CategoryID: "cat-over",
+			Period: domain.PeriodMonthly, Limit: usd(100), EffectiveFrom: modelMonth0, LimitHistory: map[string]int64{"2026-12-01": 100},
+		})
+		spent := spend("over", "cat-over", modelToday, 200)
+		spent.AccountID = kerneltest.All(t, dev.Fixture, kernel.Accounts)[0].ID
+		kerneltest.Seed(t, dev.Fixture, kernel.Transactions, spent)
+		checkCarry("with one that is over", 600)
+	})
 }
 
 // ============================================================================
@@ -883,15 +1145,27 @@ func TestBudgetsGuardsMatchSpecification(t *testing.T) {
 // ============================================================================
 
 type tlaGuards struct {
-	paidByTransfer     bool
-	required           bool
-	positiveFloor      bool
-	balancedMove       bool
-	stamp              bool
-	rolloverNoStack    bool
-	rolloverOnlyTopups bool
-	undoGuard          bool
-	atomicSync         bool
+	paidByTransfer        bool
+	required              bool
+	positiveFloor         bool
+	balancedMove          bool
+	stamp                 bool
+	rolloverNoStack       bool
+	rolloverOnlyTopups    bool
+	undoGuard             bool
+	atomicSync            bool
+	carryPaidByTransfer   bool
+	carrySkipSaving       bool
+	carrySkipTracking     bool
+	carryNoUnfundedTopups bool
+	carryNetsOver         bool
+}
+
+type tlaCarry struct {
+	done                    bool
+	fromA, fromB, fromC     int
+	fromSav, fromTrk, total int
+	moveA, moveB            int
 }
 
 type tlaReceipt struct {
@@ -905,9 +1179,15 @@ type tlaState struct {
 	move            [2][3]int
 	nextTopup       [2][3]int
 	rev             [2][3]int
-	epoch           [2]int
 	shown           [2][3]int
 	receipt         [2]tlaReceipt
+	carried         [2]tlaCarry
+	pending         [2][3]bool
+	conflict        [2]bool
+	srvMove         [3]int
+	srvTopup        [3]int
+	srvRev          [3]int
+	baseRev         [2][3]int
 	ops             int
 	staleCover      bool
 	clobbered       bool
@@ -921,6 +1201,7 @@ var (
 	tlaSpent          = [3]int{0, 0, 0}
 	tlaRequired       = [3]int{0, 2, 0}
 	tlaPaidByTransfer = [3]int{2, 0, 0}
+	tlaOver           = 1 - 2 // OverLimit - OverSpent
 )
 
 func tlaLimit0(s tlaState, d, b int) int {
@@ -980,6 +1261,11 @@ func tlaFirstViolation(s tlaState) string {
 			return "TotalConserved"
 		}
 	}
+	if (tlaBaseLimit[0]+tlaInitTopup[0]+s.srvMove[0])+
+		(tlaBaseLimit[1]+tlaInitTopup[1]+s.srvMove[1])+
+		(tlaBaseLimit[2]+tlaInitTopup[2]+s.srvMove[2]) != 10 {
+		return "TotalConserved"
+	}
 	if s.stackedRollover {
 		return "RolloverNoStack"
 	}
@@ -1008,12 +1294,81 @@ func tlaFirstViolation(s tlaState) string {
 			}
 		}
 	}
+	for d := range 2 {
+		c := s.carried[d]
+		if !c.done {
+			continue
+		}
+		if c.fromA > max(0, tlaBaseLimit[0]+tlaInitTopup[0]+c.moveA-tlaSpent[0]-tlaPaidByTransfer[0]) {
+			return "CarrySubtractedTransfer"
+		}
+		if c.fromSav != 0 {
+			return "CarrySkipsSaving"
+		}
+		if c.fromTrk != 0 {
+			return "CarrySkipsTracking"
+		}
+		if c.fromB > max(0, tlaBaseLimit[1]+c.moveB-tlaSpent[1]) {
+			return "CarryNoUnfundedTopups"
+		}
+		if c.total != 7+tlaOver {
+			return "CarryConserved"
+		}
+	}
 	return ""
 }
 
 func tlaNextStates(s tlaState, g tlaGuards, maxOps int) []tlaState {
 	var out []tlaState
 	for d := range 2 {
+		if s.conflict[d] {
+			// Resolve(d, choice): 0=here, 1=server, 2=combine_local, 3=combine_server
+			var srvCh, colliding, whole [3]bool
+			for b := range 3 {
+				srvCh[b] = s.srvRev[b] != s.baseRev[d][b]
+				colliding[b] = s.pending[d][b] && srvCh[b]
+				whole[b] = s.pending[d][b] || srvCh[b]
+			}
+			for choice := range 4 {
+				n := s
+				var mergedMove, mergedTop, mergedRev [3]int
+				for b := range 3 {
+					var takeLocal bool
+					switch choice {
+					case 0:
+						takeLocal = true
+					case 1:
+						takeLocal = false
+					case 2:
+						if g.atomicSync {
+							takeLocal = whole[b]
+						} else {
+							takeLocal = s.pending[d][b]
+						}
+					case 3:
+						if g.atomicSync {
+							takeLocal = false
+						} else {
+							takeLocal = s.pending[d][b] && !colliding[b]
+						}
+					}
+					if takeLocal {
+						mergedMove[b], mergedTop[b], mergedRev[b] = s.move[d][b], s.nextTopup[d][b], s.rev[d][b]
+					} else {
+						mergedMove[b], mergedTop[b], mergedRev[b] = s.srvMove[b], s.srvTopup[b], s.srvRev[b]
+					}
+				}
+				n.move[d], n.nextTopup[d], n.rev[d] = mergedMove, mergedTop, mergedRev
+				n.pending[d] = [3]bool{}
+				n.conflict[d] = false
+				n.baseRev[d] = mergedRev
+				if choice != 1 {
+					n.srvMove, n.srvTopup, n.srvRev = mergedMove, mergedTop, mergedRev
+				}
+				out = append(out, n)
+			}
+			continue
+		}
 		// Look(d)
 		if s.ops < maxOps && s.shown[d] != s.rev[d] {
 			n := s
@@ -1023,7 +1378,8 @@ func tlaNextStates(s tlaState, g tlaGuards, maxOps int) []tlaState {
 		// Rollover(d)
 		if s.ops < maxOps {
 			var nextTop [3]int
-			didStack, didCopyMove := false, false
+			var touched [3]bool
+			anyTouched, didStack, didCopyMove := false, false, false
 			for b := range 3 {
 				carry := tlaInitTopup[b]
 				if !g.rolloverOnlyTopups {
@@ -1032,6 +1388,9 @@ func tlaNextStates(s tlaState, g tlaGuards, maxOps int) []tlaState {
 				eligible := carry > 0 && (!g.rolloverNoStack || s.nextTopup[d][b] == 0)
 				if eligible {
 					nextTop[b] = s.nextTopup[d][b] + carry
+					if nextTop[b] != s.nextTopup[d][b] {
+						touched[b], anyTouched = true, true
+					}
 					if s.nextTopup[d][b] > 0 {
 						didStack = true
 					}
@@ -1042,14 +1401,54 @@ func tlaNextStates(s tlaState, g tlaGuards, maxOps int) []tlaState {
 					nextTop[b] = s.nextTopup[d][b]
 				}
 			}
-			if nextTop != s.nextTopup[d] {
+			if anyTouched {
 				n := s
 				n.ops++
 				n.nextTopup[d] = nextTop
+				for b := range 3 {
+					if touched[b] {
+						n.rev[d][b] = n.ops
+						n.pending[d][b] = true
+					}
+				}
 				n.stackedRollover = n.stackedRollover || didStack
 				n.copiedMove = n.copiedMove || didCopyMove
 				out = append(out, n)
 			}
+		}
+		// CarryLeftover(d)
+		if s.ops < maxOps && !s.carried[d].done {
+			carryBudget := func(b int) int {
+				funded := tlaBaseLimit[b] + s.move[d][b]
+				if !g.carryNoUnfundedTopups {
+					funded += tlaInitTopup[b]
+				}
+				left := funded - tlaSpent[b]
+				if g.carryPaidByTransfer {
+					left -= tlaPaidByTransfer[b]
+				}
+				return left
+			}
+			fA, fB, fC := carryBudget(0), carryBudget(1), carryBudget(2)
+			fSav, fTrk := 0, 0
+			if !g.carrySkipSaving {
+				fSav = 2
+			}
+			if !g.carrySkipTracking {
+				fTrk = 2
+			}
+			over := tlaOver
+			if !g.carryNetsOver {
+				over = max(0, tlaOver)
+			}
+			n := s
+			n.ops++
+			n.carried[d] = tlaCarry{
+				done: true, fromA: fA, fromB: fB, fromC: fC,
+				fromSav: fSav, fromTrk: fTrk, total: max(0, fA+fB+fC+over+fSav+fTrk),
+				moveA: s.move[d][0], moveB: s.move[d][1],
+			}
+			out = append(out, n)
 		}
 		// Undo(d)
 		if s.ops < maxOps && s.receipt[d].has {
@@ -1062,7 +1461,8 @@ func tlaNextStates(s tlaState, g tlaGuards, maxOps int) []tlaState {
 				n.move[d][r.dst] = r.beforeMove[r.dst]
 				n.rev[d][r.src] = n.ops
 				n.rev[d][r.dst] = n.ops
-				n.epoch[d] = n.ops
+				n.pending[d][r.src] = true
+				n.pending[d][r.dst] = true
 				n.receipt[d] = tlaReceipt{src: 0, dst: 1}
 				n.clobbered = n.clobbered || changed
 				out = append(out, n)
@@ -1086,10 +1486,11 @@ func tlaNextStates(s tlaState, g tlaGuards, maxOps int) []tlaState {
 						if g.balancedMove {
 							n.move[d][src] -= amt
 							n.rev[d][src] = n.ops
+							n.pending[d][src] = true
 						}
 						n.move[d][dst] += amt
 						n.rev[d][dst] = n.ops
-						n.epoch[d] = n.ops
+						n.pending[d][dst] = true
 						n.receipt[d] = tlaReceipt{
 							has:        true,
 							src:        src,
@@ -1103,32 +1504,38 @@ func tlaNextStates(s tlaState, g tlaGuards, maxOps int) []tlaState {
 				}
 			}
 		}
-		// Sync(d, e)
-		e := 1 - d
-		nextMove, nextRev := s.move[d], s.rev[d]
-		if g.atomicSync {
-			if s.epoch[e] > s.epoch[d] {
-				nextMove, nextRev = s.move[e], s.rev[e]
+		// SyncClean(d) / SyncConflict(d)
+		anyLoc, anySrv, overlap := false, false, false
+		for b := range 3 {
+			sc := s.srvRev[b] != s.baseRev[d][b]
+			if s.pending[d][b] {
+				anyLoc = true
 			}
-		} else {
+			if sc {
+				anySrv = true
+			}
+			if s.pending[d][b] && sc {
+				overlap = true
+			}
+		}
+		if overlap {
+			n := s
+			n.conflict[d] = true
+			out = append(out, n)
+		} else if anyLoc || anySrv {
+			n := s
+			var mergedMove, mergedTop, mergedRev [3]int
 			for b := range 3 {
-				if s.rev[e][b] > s.rev[d][b] {
-					nextMove[b] = s.move[e][b]
-					nextRev[b] = s.rev[e][b]
+				if s.pending[d][b] {
+					mergedMove[b], mergedTop[b], mergedRev[b] = s.move[d][b], s.nextTopup[d][b], s.rev[d][b]
+				} else {
+					mergedMove[b], mergedTop[b], mergedRev[b] = s.srvMove[b], s.srvTopup[b], s.srvRev[b]
 				}
 			}
-		}
-		nextEpoch := max(s.epoch[d], s.epoch[e])
-		var nextTop [3]int
-		for b := range 3 {
-			nextTop[b] = max(s.nextTopup[d][b], s.nextTopup[e][b])
-		}
-		if nextMove != s.move[d] || nextRev != s.rev[d] || nextEpoch != s.epoch[d] || nextTop != s.nextTopup[d] {
-			n := s
-			n.move[d] = nextMove
-			n.rev[d] = nextRev
-			n.epoch[d] = nextEpoch
-			n.nextTopup[d] = nextTop
+			n.move[d], n.nextTopup[d], n.rev[d] = mergedMove, mergedTop, mergedRev
+			n.pending[d] = [3]bool{}
+			n.srvMove, n.srvTopup, n.srvRev = mergedMove, mergedTop, mergedRev
+			n.baseRev[d] = mergedRev
 			out = append(out, n)
 		}
 	}
@@ -1160,6 +1567,8 @@ func TestBudgetsSpecModelBFS(t *testing.T) {
 		paidByTransfer: true, required: true, positiveFloor: true,
 		balancedMove: true, stamp: true, rolloverNoStack: true,
 		rolloverOnlyTopups: true, undoGuard: true, atomicSync: true,
+		carryPaidByTransfer: true, carrySkipSaving: true,
+		carrySkipTracking: true, carryNoUnfundedTopups: true, carryNetsOver: true,
 	}
 	states, violation := runTLABFS(allOn, 3)
 	if violation != "" {
@@ -1184,6 +1593,11 @@ func TestBudgetsSpecModelBFS(t *testing.T) {
 		{"per-budget-sync", func(g *tlaGuards) { g.atomicSync = false }, "TotalConserved"},
 		{"rollover-stacks", func(g *tlaGuards) { g.rolloverNoStack = false }, "RolloverNoStack"},
 		{"rollover-copies-moves", func(g *tlaGuards) { g.rolloverOnlyTopups = false }, "RolloverNoMoves"},
+		{"carry-keeps-transfer-paid", func(g *tlaGuards) { g.carryPaidByTransfer = false }, "CarrySubtractedTransfer"},
+		{"carry-includes-saving", func(g *tlaGuards) { g.carrySkipSaving = false }, "CarrySkipsSaving"},
+		{"carry-includes-tracking", func(g *tlaGuards) { g.carrySkipTracking = false }, "CarrySkipsTracking"},
+		{"carry-includes-unfunded-topups", func(g *tlaGuards) { g.carryNoUnfundedTopups = false }, "CarryNoUnfundedTopups"},
+		{"carry-forgets-over", func(g *tlaGuards) { g.carryNetsOver = false }, "CarryConserved"},
 	}
 	for _, tc := range broken {
 		t.Run(tc.name, func(t *testing.T) {

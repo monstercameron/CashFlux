@@ -126,3 +126,123 @@ func TestDecodeTransactionRandomAndEdgeCases(t *testing.T) {
 		assertDecodeParity(t, fmt.Sprintf("rnd-%d", i), raw)
 	}
 }
+
+// TestDecodeReadsTextTheFastWay compares texts of every kind with encoding/json, whole and broken, and checks
+// that those people really write do not need it. It takes about ten times as long, and one payment with an
+// ampersand or an accent was enough.
+func TestDecodeReadsTextTheFastWay(t *testing.T) {
+	common := []string{"Coffee & snacks", "Café Müller", "Peluquería Ñandú", "“Quoted” — with a dash", "寿司 🍣", "back\\slash \"q\" / tab\t line\n", "<b>", ""}
+	for _, text := range common {
+		raw, err := json.Marshal(Transaction{ID: "t", Payee: text, Desc: text, Note: text, Tags: []string{text}, Filing: FiledByApp, Amount: money.New(-5, "USD")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertDecodeParity(t, text, raw)
+		var got Transaction
+		if !fastDecodeTransaction(raw, &got) || got.Payee != text || got.Tags[0] != text || got.Filing != FiledByApp {
+			t.Errorf("%q was not read the fast way, or as %+v", text, got)
+		}
+	}
+	for _, text := range []string{`\ud83c\udf63`, `\uD83C\uDF63 x`, `\ud83c`, `\udf63\ud83c`, `\ud83c\u0041`, `\ud83cx`, `\u12`, `\u12G4`, `\x41`, `\`, `\u0000`, `a\/b\b\f\n\r\t`, "\x01", "\xff\xfe", "ok \xc3", `\u00e9` + "\xc3", "\u2028"} {
+		assertDecodeParity(t, text, []byte(`{"id":"t","desc":"`+text+`","payee":"after"}`))
+		assertDecodeParity(t, "name "+text, []byte(`{"id":"t","`+text+`":1}`))
+	}
+	pieces := []string{"a", "é", "🍣", `\u0026`, `\u00e9`, `\ud83c\udf63`, `\"`, `\\`, `\n`, `\ud83c`, "\xff", `\q`, " "}
+	random := rand.New(rand.NewPCG(3, 9))
+	for range 3000 {
+		text := ""
+		for range random.IntN(7) {
+			text += pieces[random.IntN(len(pieces))]
+		}
+		assertDecodeParity(t, text, []byte(`{"id":"t","desc":"`+text+`","tags":["`+text+`"]}`))
+	}
+}
+
+func TestTransactionDecoderInterningAndDates(t *testing.T) {
+	var dec TransactionDecoder
+	// Verify fractional UTC timestamps use the fast path and match encoding/json.
+	for _, ts := range []string{
+		"0001-01-01T00:00:00Z",
+		"1900-02-28T23:59:59Z",
+		"1969-12-31T23:59:59.9Z",
+		"1970-01-01T00:00:00.000000001Z",
+		"2000-02-29T12:34:56.789Z",
+		"2026-06-15T12:34:56.123456789Z",
+		"2100-02-28T00:00:00Z",
+		"9999-12-31T23:59:59Z",
+	} {
+		raw := []byte(`{"id":"d1","accountId":"a1","date":"` + ts + `","amount":{"Amount":-100,"Currency":"USD"}}`)
+		want, err := stdDecodeTxn(raw)
+		if err != nil {
+			t.Fatalf("%s: stdDecodeTxn: %v", ts, err)
+		}
+		var got Transaction
+		if !fastDecodeTransactionWith(&dec, "d1", raw, &got) {
+			t.Fatalf("%s: did not use fast path", ts)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s: got=%+v want=%+v", ts, got, want)
+		}
+	}
+	// Mutating one decoded record's empty MemberIDs via append must never affect another.
+	var a, b Transaction
+	if err := dec.DecodeWithID("a", []byte(`{"id":"a","accountId":"chk","amount":{"Amount":-5,"Currency":"USD"}}`), &a); err != nil {
+		t.Fatal(err)
+	}
+	if err := dec.DecodeWithID("b", []byte(`{"id":"b","accountId":"chk","amount":{"Amount":-5,"Currency":"USD"}}`), &b); err != nil {
+		t.Fatal(err)
+	}
+	a.MemberIDs = append(a.MemberIDs, "priya")
+	if len(b.MemberIDs) != 0 {
+		t.Fatalf("appending to a.MemberIDs affected b.MemberIDs: %v", b.MemberIDs)
+	}
+}
+
+// FuzzDecodeTransactionParity checks that the fast streaming TransactionDecoder produces the exact
+// same struct (field for field) and error status as encoding/json on arbitrary, damaged, empty,
+// enormous and older records.
+func FuzzDecodeTransactionParity(f *testing.F) {
+	seeds := []string{
+		`{}`,
+		`{"id":"t1","accountId":"a1","date":"2026-03-01T00:00:00Z","amount":{"Amount":-100,"Currency":"USD"}}`,
+		`{"id":"t1","date":"0000-02-29T00:00:00Z"}`,
+		`{"id":"t1","date":"0001-01-01T00:00:00.000000000Z"}`,
+		`{"id":"t1","date":"2026-03-01T00:00:00.1234567890Z"}`,
+		`{"id":"t1","memberId":"old","memberIds":[]}`,
+		`{"id":"t1","memberId":"old","memberIds":["","old"]}`,
+		`{"id":"t1","memberId":"","memberIds":null}`,
+		`{"id":"t1","tags":["a",null,"b"]}`,
+		`{"id":"t1","splits":[{"categoryId":"c1","amount":{"Amount":-1,"Currency":"USD"},"memberId":"m1"}]}`,
+		`{"id":"t1","amount":{"Amount":-0,"Currency":"USD"}}`,
+		`{"id":"t1","amount":{"Amount":9223372036854775807,"Currency":"USD"}}`,
+		`{"id":"t1","amount":{"Amount":-9223372036854775808,"Currency":"USD"}}`,
+		`{"id":"t1","desc":"a\u0000b\ud83c\udf63c"}`,
+		`{"id":"t1","desc":"first","desc":null}`,
+		`{"id":"t1","cleared":true,"cleared":null}`,
+		`{"id":"t1","tags":["a"],"tags":null}`,
+		`{"id":"t1","splits":[{"categoryId":"c1"}],"splits":null}`,
+		`{"id":"t1","amount":{"Amount":10,"Currency":"USD"},"amount":{"Amount":20}}`,
+		`{"id":"t1","amount":{"Amount":10,"Currency":"USD"},"amount":null}`,
+	}
+	for _, s := range seeds {
+		f.Add("t1", []byte(s))
+	}
+	f.Fuzz(func(t *testing.T, knownID string, raw []byte) {
+		if len(raw) > 256<<10 {
+			return
+		}
+		want, wantErr := stdDecodeTxn(raw)
+		var dec TransactionDecoder
+		var got Transaction
+		gotErr := dec.DecodeWithID(knownID, raw, &got)
+		if (gotErr != nil) != (wantErr != nil) {
+			t.Fatalf("err mismatch: got=%v want=%v raw=%q", gotErr, wantErr, raw)
+		}
+		if wantErr != nil {
+			return
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("value mismatch:\n got=%#v\nwant=%#v\n raw=%q", got, want, raw)
+		}
+	})
+}

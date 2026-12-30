@@ -30,7 +30,7 @@ func (p *todo) tools(ctx context.Context, s rx.Getter[sheet]) h.Node {
 			return h.Key(func(t *rx.Track) bool { return s(t).look.layout == tasks.List }, func(ctx context.Context, listed bool) h.Node {
 				found := design.Filters(ctx, p.rc, design.FiltersOpts{
 					Search: kit.Msg("web.todo.search"), Filters: filters(listed), Views: p.saved(ctx),
-					Matches: design.Field(p.data, func(s sheet) string { return plural(ctx, "web.todo.matches", s.Matching) }),
+					Matches: design.Field(p.data, func(s sheet) string { return design.Plural(ctx, "web.todo.matches", s.Matching) }),
 				})
 				if !listed {
 					return found
@@ -50,7 +50,7 @@ func (p *todo) views(ctx context.Context) h.Node {
 	rx.WatchSync(ctx, func(t *rx.Track) { chosen.Set(string(p.look(t).layout)) })
 	return design.Segmented(ctx, kit.SegmentedOpts{
 		Common: kit.Common{ID: "view"}, Label: kit.Msg("web.todo.view"), Value: chosen,
-		Options: options("web.todo.view.", list, "board", "calendar"),
+		Options: design.WordOptions("web.todo.view.", list, "board", "calendar"),
 		OnChange: func(layout string) {
 			if layout == list {
 				layout = ""
@@ -60,19 +60,10 @@ func (p *todo) views(ctx context.Context) h.Node {
 	})
 }
 
-// options are choices whose last word of the copy key is their value.
-func options(prefix string, values ...string) []kit.Option {
-	out := make([]kit.Option, len(values))
-	for i, value := range values {
-		out[i] = kit.Option{Value: value, Label: kit.Msg(prefix + value)}
-	}
-	return out
-}
-
 // filters are the choices of the filter drawer. Only a list can be arranged.
 func filters(listed bool) []design.Filter {
 	filter := func(id, label, prefix string, values ...string) design.Filter {
-		return design.Filter{ID: id, Label: kit.Msg(label), Options: rx.Const(options(prefix, values...))}
+		return design.Filter{ID: id, Label: kit.Msg(label), Options: rx.Const(design.WordOptions(prefix, values...))}
 	}
 	out := []design.Filter{
 		filter(priorityKey, "web.todo.priority", "web.todo.level.", "any", "high", "medium", "low"),
@@ -106,7 +97,15 @@ func (p *todo) saved(ctx context.Context) *design.ViewsOpts {
 		},
 		Save: func(name string) {
 			view := p.look(rx.Untracked()).view()
-			change("web.todo.view.saved", func(ctx context.Context) (kernel.Receipt, error) { return p.area.SaveView(ctx, name, view) })
+			trimmed := strings.TrimSpace(name)
+			done := kit.Lit(i18n.T(ctx, "web.todo.view.saved"))
+			for _, other := range p.data.Peek().SavedViews {
+				if strings.EqualFold(strings.TrimSpace(other.Name), trimmed) {
+					done = kit.Lit(i18n.T(ctx, "web.filter.replaced", design.Named("name", trimmed)))
+					break
+				}
+			}
+			p.do.Run(design.RunOpts{Done: done, Do: func(ctx context.Context) (kernel.Receipt, error) { return p.area.SaveView(ctx, name, view) }})
 		},
 		Forget: func(name string) {
 			change("web.todo.view.forgotten", func(ctx context.Context) (kernel.Receipt, error) { return p.area.RemoveView(ctx, name) })
@@ -140,7 +139,7 @@ func (p *todo) subject(ctx context.Context, s rx.Getter[sheet]) h.Node {
 		case shown.About == nil || shown.About.Missing:
 			return i18n.T(ctx, "web.todo.fact.aboutGone")
 		default:
-			return i18n.T(ctx, "web.todo.fact.about", i18n.Str("name", shown.About.Name))
+			return i18n.T(ctx, "web.todo.fact.about", design.Named("name", shown.About.Name))
 		}
 	}
 	return h.Key(about, func(ctx context.Context, text string) h.Node {

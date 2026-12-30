@@ -33,7 +33,8 @@ func split(f File, code string, units currency.Units) (parts []*imported, unread
 	pdf := bytes.HasPrefix(f.Data, []byte("%PDF"))
 	text := plainText(f.Data, pdf)
 	source, err := statement.OpenIn(f.Data, code, units)
-	if orders := ordersFrom(base, text, code, units); orders != nil && !pdf && f.TransactionID == "" {
+	bought := currency.Of(text, code)
+	if orders := ordersFrom(base, text, bought, units); orders != nil && !pdf && f.TransactionID == "" {
 		if len(orders.lines) > limits.Lines {
 			return nil, false, refuse("file", ProblemLines, f.Name, limits.Lines)
 		}
@@ -41,7 +42,7 @@ func split(f File, code string, units currency.Units) (parts []*imported, unread
 		holdOne([]*imported{orders}, f, false)
 		return []*imported{orders}, false, nil
 	}
-	receipt := receiptFrom(base, text, code, units)
+	receipt := receiptFrom(base, text, bought, units)
 	unclear := errors.Is(err, statement.ErrPicture) || errors.Is(err, statement.ErrKind)
 	switch {
 	case receipt != nil && (f.TransactionID != "" || unclear):
@@ -58,6 +59,9 @@ func split(f File, code string, units currency.Units) (parts []*imported, unread
 		return nil, false, refuse("file", ProblemKind, f.Name) // It is no receipt.
 	}
 	total := len(source.Lines)
+	for _, sheet := range source.More {
+		total += len(sheet.Lines)
+	}
 	for _, account := range source.Accounts {
 		total += len(account.Transactions)
 		parts = append(parts, fromBank(base, account))
@@ -71,15 +75,29 @@ func split(f File, code string, units currency.Units) (parts []*imported, unread
 	if len(source.Accounts) > 0 {
 		parts = slices.DeleteFunc(parts, func(in *imported) bool { return len(in.lines) == 0 })
 		parts[len(parts)-1].Cut = source.CutOff
+		parts[0].Omitted = named(source.Omitted)
 		holdOne(parts, f, false)
 		return parts, false, nil
 	}
-	parts = byAccount(base, source)
+	for _, sheet := range append([]statement.Source{source}, source.More...) {
+		parts = append(parts, byAccount(base, sheet)...)
+	}
 	if receipt != nil && source.Separator == 0 && len(parts) == 1 {
 		parts[0].Text = text
 	}
 	holdOne(parts, f, pdf)
 	return parts, false, nil
+}
+
+// named are the parts of a file that were left out, without the whole number of an account.
+func named(omitted []statement.Omitted) []statement.Omitted {
+	out := slices.Clone(omitted)
+	for i := range out {
+		if out[i].What == statement.OmittedTrades {
+			out[i].Name = called(out[i].Name)
+		}
+	}
+	return out
 }
 
 // holdOne keeps the raw file bytes while a single import is unfinished so that Smart+ can read it via Offer.
@@ -99,7 +117,8 @@ func plainText(data []byte, pdf bool) string {
 		return text
 	}
 	text, err := textdecode.Decode(data)
-	if err != nil || strings.ContainsRune(text, 0) || !utf8.ValidString(text) {
+	text, isText := textdecode.WithoutNUL(text)
+	if err != nil || !isText || !utf8.ValidString(text) {
 		return ""
 	}
 	return text
@@ -172,7 +191,7 @@ func (in *imported) readAs(r kernel.Reader, receipt bool, base string, units cur
 	}
 	var read *imported
 	if receipt {
-		read = receiptFrom(head{}, in.Text, base, units)
+		read = receiptFrom(head{}, in.Text, currency.Of(in.Text, base), units)
 	} else if source, err := statement.OpenTextIn(in.Text, base, units); err == nil {
 		read = byAccount(head{Kind: Statement}, source)[0]
 	}

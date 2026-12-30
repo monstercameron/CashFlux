@@ -35,14 +35,17 @@ func (f *files) look(ctx context.Context, t *rx.Track) look {
 	out := look{kind: at.file.Kind, state: at.file.State, canEdit: page.CanEdit, canRemove: at.file.CanRemove, canImport: at.file.CanImport,
 		fileName: at.file.FileName, name: at.file.Name, size: design.Bytes(ctx, at.file.Bytes)}
 	if at.file.Table != nil {
-		out.table, out.rowCount = true, strconv.Itoa(at.file.Table.Count)
+		out.table, out.rowCount = true, design.CountText(at.file.Table.Count)
 	}
 	return out
 }
 
 // record is one file to read: what it is for, then what can be done with it, then what is in it.
 func (f *files) record(ctx context.Context, close func()) h.Node {
+	var drawn bool
 	return h.Key(func(t *rx.Track) look { return f.look(ctx, t) }, func(ctx context.Context, l look) h.Node {
+		redrawn := drawn
+		drawn = true
 		file := f.open.Peek().file
 		now := func(t *rx.Track) artifacts.File { at, _ := f.open.Get(t); return at.file }
 		o := design.RecordOpts{
@@ -56,7 +59,31 @@ func (f *files) record(ctx context.Context, close func()) h.Node {
 			design.Section{Title: kit.Msg("web.artifacts.uses"), When: func(t *rx.Track) bool { return len(now(t).Uses)+now(t).HiddenUses > 0 },
 				Body: func(ctx context.Context) h.Node { return f.uses(ctx, now) }},
 			design.Section{Title: kit.Msg("web.artifacts.details"), Body: func(ctx context.Context) h.Node { return f.details(ctx, file) }})
-		return design.Record(ctx, o)
+		node := design.Record(ctx, o)
+		if !redrawn {
+			return node
+		}
+		return h.Div(focusRecord(ctx), node)
+	})
+}
+
+// focusRecord returns focus to the drawer when look redraws the record after Rename, Attach,
+// Detach or Choose again, replacing the previously focused button.
+func focusRecord(ctx context.Context) h.Item {
+	return h.OnMount(func(_ context.Context, el *h.ElRef) {
+		rx.After(ctx, 0, func() {
+			for _, sel := range []string{"[data-record] button", "[data-record] a[href]"} {
+				if target := el.Find(sel); target != nil && target.IsConnected() {
+					target.Focus()
+					return
+				}
+			}
+			if drawer := el.Closest(`[role="dialog"]`); drawer != nil && drawer.IsConnected() {
+				if target := drawer.Find("button, a[href]"); target != nil && target.IsConnected() {
+					target.Focus()
+				}
+			}
+		})
 	})
 }
 
@@ -78,6 +105,9 @@ func (f *files) actions(ctx context.Context, file artifacts.File, l look, o *des
 			ID: "broken", Tone: design.Bad, Text: design.Say("web.artifacts.is." + string(l.state)), Action: action("again", f.goTo(restoreKey, file.ID)),
 		}})
 	}
+	if isAway(l.state) {
+		o.More = append(o.More, widgets.MenuEntry{ID: "again", Label: kit.Msg("web.artifacts.again"), OnSelect: f.goTo(restoreKey, file.ID)})
+	}
 	o.Actions = []widgets.Action{action("attach", f.goTo(attachKey, file.ID)), action("rename", f.goTo(editKey, file.ID))}
 	if l.canImport {
 		o.More = append(o.More, widgets.MenuEntry{ID: "import", Label: kit.Msg("web.artifacts.import"),
@@ -90,7 +120,7 @@ func (f *files) actions(ctx context.Context, file artifacts.File, l look, o *des
 func isFor(ctx context.Context, file artifacts.File, page artifacts.Page) []design.Sentence {
 	use := file.Use
 	var out []design.Sentence
-	if isBroken(file.State) && !page.CanEdit { // whoever may edit gets a button with it
+	if isAway(file.State) || isBroken(file.State) && !page.CanEdit { // whoever may edit gets a button with it
 		out = append(out, design.Say("web.artifacts.is."+string(file.State)))
 	}
 	if use == nil {
@@ -130,9 +160,9 @@ func (f *files) inside(ctx context.Context, file artifacts.File) h.Node {
 	for i := range rows {
 		rows[i] = i
 	}
-	shown := i18n.Plural(ctx, "web.artifacts.rows", float64(table.Count), i18n.Int("shown", len(rows)), i18n.Int("count", table.Count))
+	shown := design.Plural(ctx, "web.artifacts.rows", table.Count, design.Count("shown", len(rows)))
 	if len(rows) == table.Count {
-		shown = i18n.Plural(ctx, "web.artifacts.rows.all", float64(table.Count), i18n.Int("count", table.Count))
+		shown = design.Plural(ctx, "web.artifacts.rows.all", table.Count)
 	}
 	return widgets.Table(ctx, widgets.TableOpts[int]{
 		Title: kit.Lit(shown), Columns: columns, Rows: rx.NewEqual(rows, nil), Key: strconv.Itoa, Dense: true, Stack: true,
@@ -167,7 +197,7 @@ func (f *files) use(ctx context.Context, fileID string, use artifacts.Use, page 
 	out := design.Row{ID: string(use.Kind) + " " + use.RecordID, Title: use.Name, Href: recordHref(use)}
 	switch use.Kind {
 	case artifacts.ForTransaction:
-		out.Detail = i18n.T(ctx, "web.artifacts.uses.transaction", i18n.Str("account", use.Account), day)
+		out.Detail = i18n.T(ctx, "web.artifacts.uses.transaction", design.Named("account", use.Account), day)
 	case artifacts.ForAccount:
 		out.Detail = i18n.T(ctx, "web.artifacts.uses.account", day)
 	case artifacts.ForImport:
@@ -184,7 +214,7 @@ func (f *files) use(ctx context.Context, fileID string, use artifacts.Use, page 
 				return f.area.Detach(ctx, fileID, use.Target)
 			}})
 		}}}
-		out.ActionLabels = []kit.Text{kit.Msg("web.artifacts.off.of", i18n.Str("name", out.Title))}
+		out.ActionLabels = []kit.Text{kit.Msg("web.artifacts.off.of", design.Named("name", out.Title))}
 	}
 	return out
 }
@@ -195,7 +225,7 @@ func recordHref(use artifacts.Use) string {
 	case artifacts.ForPage:
 		return "/p/" + url.PathEscape(use.Slug)
 	case artifacts.ForTile:
-		return "/studio" + openHref(use.RecordID)
+		return "/studio?edit=" + url.QueryEscape(use.RecordID)
 	}
 	page := map[artifacts.UseKind]string{
 		artifacts.ForTransaction: "/transactions", artifacts.ForAccount: "/accounts", artifacts.ForGoal: "/goals", artifacts.ForImport: "/documents",
@@ -208,15 +238,15 @@ func (f *files) details(ctx context.Context, file artifacts.File) h.Node {
 	if file.Kind != "" {
 		items = append(items, widgets.Description{Term: kit.Msg("web.artifacts.details.kind"), Value: kit.Msg("web.artifacts.kind." + string(file.Kind))})
 	}
-	add := func(key, value string) {
-		items = append(items, widgets.Description{Term: kit.Msg("web.artifacts.details." + key), Value: kit.Lit(value)})
+	add := func(key string, value kit.Text) {
+		items = append(items, widgets.Description{Term: kit.Msg("web.artifacts.details." + key), Value: value})
 	}
-	if !isBroken(file.State) {
-		add("size", design.Bytes(ctx, file.Bytes))
+	if !isBroken(file.State) && !isAway(file.State) {
+		add("size", design.LiveText(ctx, func() string { return design.Bytes(ctx, file.Bytes) }))
 	}
 	if !file.Added.IsZero() {
-		add("added", design.DayAlone(ctx, file.Added, f.page.Peek().Today))
+		add("added", design.LiveText(ctx, func() string { return design.DayAlone(ctx, file.Added, design.Today(ctx)) }))
 	}
-	add("file", file.FileName)
+	add("file", kit.Lit(file.FileName))
 	return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Inline: true, Items: items})
 }

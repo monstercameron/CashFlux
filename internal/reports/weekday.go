@@ -18,14 +18,18 @@ import (
 func SpendingByWeekday(txns []domain.Transaction, start, end time.Time, rates currency.Rates) ([7]int64, error) {
 	var totals [7]int64
 	for _, t := range txns {
-		if !t.IsExpense() || !t.CountsInReports() || !dateutil.InRange(t.Date, start, end) {
+		if (!t.IsExpense() && !t.IsMoneyBack()) || !t.CountsInReports() || !dateutil.InRange(t.Date, start, end) {
 			continue
 		}
 		conv, err := rates.Convert(t.Amount, rates.Base)
 		if err != nil {
 			return [7]int64{}, err
 		}
-		totals[t.Date.Weekday()] += conv.Abs().Amount
+		neg, err := conv.NegChecked()
+		if err != nil {
+			return [7]int64{}, err
+		}
+		totals[t.Date.Weekday()] += neg.Amount
 	}
 	return totals, nil
 }

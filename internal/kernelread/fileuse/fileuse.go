@@ -54,14 +54,17 @@ type Use struct {
 	Day time.Time
 	// Until is the day the paper runs out, as set with the account, or zero.
 	Until time.Time
+	// account is that of an account, a transaction or an import. Who may see it can depend on more than its
+	// owner.
+	account *domain.Account
 }
 
 // SeenBy reports whether a member may see the record. Without a member everything is seen.
-func (u Use) SeenBy(memberID string) bool { return Shown(u.OwnerID, memberID) }
-
-// Shown reports whether a member may see what belongs to an owner.
-func Shown(ownerID, memberID string) bool {
-	return memberID == "" || ownerID == memberID || ownerID == "" || ownerID == domain.GroupOwnerID
+func (u Use) SeenBy(memberID string) bool {
+	if u.account != nil {
+		return u.account.InViewOf(memberID)
+	}
+	return domain.InViewOf(u.OwnerID, memberID)
 }
 
 // NameOf returns what a transaction is called.
@@ -71,31 +74,25 @@ func NameOf(t domain.Transaction) string {
 
 // Of returns the uses of every file that is used, by the id of the file. A record that names a file twice
 // is one use. Those of a file are in the order of their kinds, then the latest day first, then by name.
-func Of(r kernel.Reader, now time.Time) (map[string][]Use, error) {
-	return collect(r, now, "")
+func Of(r kernel.Reader, now time.Time) (map[string][]Use, error) { return of(r, now, false) }
+
+// Shown is Of for a page. An import that nobody can read uses no file there. Whoever deletes a file asks
+// Of, which stops at such an import.
+func Shown(r kernel.Reader, now time.Time) (map[string][]Use, error) {
+	return of(r, now, true)
 }
 
-// OfFile returns the uses of one file, in the same order as Of.
-func OfFile(r kernel.Reader, now time.Time, fileID string) ([]Use, error) {
-	if fileID == "" {
-		return nil, nil
-	}
-	uses, err := collect(r, now, fileID)
-	return uses[fileID], err
-}
-
-func collect(r kernel.Reader, now time.Time, only string) (map[string][]Use, error) {
-	c := collector{now: now, only: only, uses: map[string][]Use{}}
-	accountList, err := kernel.List(r, kernel.Accounts)
+func of(r kernel.Reader, now time.Time, lenient bool) (map[string][]Use, error) {
+	accounts, err := kernel.List(r, kernel.Accounts)
 	if err != nil {
 		return nil, err
 	}
-	c.accountList = accountList
-	c.accounts = make(map[string]domain.Account, len(accountList))
-	for _, a := range accountList {
-		c.accounts[a.ID] = a
+	c := collector{now: now, accounts: make(map[string]*domain.Account, len(accounts)), uses: map[string][]Use{}, lenient: lenient}
+	for i := range accounts {
+		c.accounts[accounts[i].ID] = &accounts[i]
 	}
-	for _, read := range []func(kernel.Reader) error{c.transactions, c.filed, c.goals, c.boards, c.imports} {
+	c.filed(accounts)
+	for _, read := range []func(kernel.Reader) error{c.transactions, c.goals, c.boards, c.imports} {
 		if err := read(r); err != nil {
 			return nil, err
 		}
@@ -110,15 +107,23 @@ func collect(r kernel.Reader, now time.Time, only string) (map[string][]Use, err
 }
 
 type collector struct {
-	now         time.Time
-	only        string
-	accountList []domain.Account
-	accounts    map[string]domain.Account
-	uses        map[string][]Use
+	now      time.Time
+	accounts map[string]*domain.Account
+	uses     map[string][]Use
+	// lenient passes over an import that nobody can read.
+	lenient bool
+}
+
+// of returns a use that belongs to an account, which can be gone.
+func (c *collector) of(accountID string, use Use) Use {
+	if account := c.accounts[accountID]; account != nil {
+		use.account, use.OwnerID = account, account.OwnerID
+	}
+	return use
 }
 
 func (c *collector) add(fileID string, use Use) {
-	if fileID == "" || c.only != "" && fileID != c.only {
+	if fileID == "" {
 		return
 	}
 	same := func(u Use) bool { return u.Kind == use.Kind && u.RecordID == use.RecordID }
@@ -130,33 +135,26 @@ func (c *collector) add(fileID string, use Use) {
 
 func (c *collector) transactions(r kernel.Reader) error {
 	return kernel.Each(r, kernel.Transactions, func(t domain.Transaction) error {
-		if len(t.Attachments) == 0 {
-			return nil
-		}
 		for _, attached := range t.Attachments {
-			if c.only != "" && attached.ArtifactID != c.only {
-				continue
+			use := c.of(t.AccountID, Use{Kind: Transaction, RecordID: t.ID, Name: NameOf(t), Amount: &t.Amount, Day: dateutil.RecordedDay(t.Date, c.now)})
+			if use.account != nil {
+				use.Account = use.account.Name
 			}
-			account, amount := c.accounts[t.AccountID], t.Amount
-			c.add(attached.ArtifactID, Use{
-				Kind: Transaction, RecordID: t.ID, OwnerID: account.OwnerID, Name: NameOf(t), Account: account.Name,
-				Amount: &amount, Day: dateutil.RecordedDay(t.Date, c.now),
-			})
+			c.add(attached.ArtifactID, use)
 		}
 		return nil
 	})
 }
 
-func (c *collector) filed(kernel.Reader) error {
-	for _, account := range c.accountList {
+func (c *collector) filed(accounts []domain.Account) {
+	for _, account := range accounts {
 		for _, ref := range account.DocRefs {
-			c.add(ref.ArtifactID, Use{
-				Kind: Account, RecordID: account.ID, OwnerID: account.OwnerID, Name: account.Name,
+			c.add(ref.ArtifactID, c.of(account.ID, Use{
+				Kind: Account, RecordID: account.ID, Name: account.Name,
 				Day: dateutil.RecordedDay(ref.AttachedAt, c.now), Until: dateutil.RecordedDay(ref.ExpiresAt, c.now),
-			})
+			}))
 		}
 	}
-	return nil
 }
 
 func (c *collector) goals(r kernel.Reader) error {
@@ -232,6 +230,9 @@ func (c *collector) imports(r kernel.Reader) error {
 			return err
 		}
 		if err := json.Unmarshal([]byte(text), &found); err != nil {
+			if c.lenient {
+				continue
+			}
 			return fmt.Errorf("fileuse: decode %q: %w", name, err)
 		}
 		one := found.imported
@@ -242,7 +243,7 @@ func (c *collector) imports(r kernel.Reader) error {
 		if day.IsZero() {
 			day = one.Begun
 		}
-		c.add(one.FileID, Use{Kind: Import, RecordID: id, OwnerID: c.accounts[one.AccountID].OwnerID, Day: dateutil.RecordedDay(day, c.now)})
+		c.add(one.FileID, c.of(one.AccountID, Use{Kind: Import, RecordID: id, Day: dateutil.RecordedDay(day, c.now)}))
 	}
 	return nil
 }

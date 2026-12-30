@@ -5,7 +5,6 @@ package budgets
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -15,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -22,7 +22,8 @@ import (
 type need struct {
 	budget domain.Budget
 	stamp  kernel.Stamp
-	amount money.Money
+	// amount is what was asked for, and by what it is over or short for its bills now.
+	amount, by money.Money
 }
 
 func (s service) CoverOffer(ctx context.Context, ask CoverAsk) (CoverOffer, error) {
@@ -35,16 +36,20 @@ func (s service) CoverOffer(ctx context.Context, ask CoverAsk) (CoverOffer, erro
 		if p.figures, err = in.figures(r); err != nil {
 			return CoverOffer{}, err
 		}
-		all, err := kernel.List(r, kernel.Budgets)
+		all, err := kernelread.LiveBudgets(r)
 		if err != nil {
 			return CoverOffer{}, err
 		}
-		all, _ = split(budgeting.ViewBudgets(all, ask.MemberID), func(b domain.Budget) bool { return p.figures.Period.Own(b).Begun(b) })
+		member, err := in.member(r, ask.MemberID)
+		if err != nil {
+			return CoverOffer{}, err
+		}
+		all, _ = split(budgeting.ViewBudgets(all, member), func(b domain.Budget) bool { return p.figures.Period.Own(b).Begun(b) })
 		needs, err := p.needs(r, all, ask)
 		if err != nil {
 			return CoverOffer{}, err
 		}
-		var out CoverOffer
+		out := CoverOffer{NextGives: len(needs) > 0 && !slices.ContainsFunc(needs, func(n need) bool { return p.keepsLeft(n.budget) })}
 		if ask.FromNext {
 			err = p.fromNext(needs, &out)
 		} else {
@@ -70,8 +75,10 @@ func (p picture) needs(r kernel.Reader, all []domain.Budget, ask CoverAsk) ([]ne
 	var problems kernel.Problems
 	for id := range ask.To {
 		if !slices.ContainsFunc(all, func(b domain.Budget) bool { return b.ID == id }) {
-			if _, err := kernel.Require(r, kernel.Budgets, id); err != nil {
+			if b, err := kernel.Require(r, kernel.Budgets, id); err != nil {
 				return nil, err
+			} else if !b.EndedOn.IsZero() {
+				return nil, kernel.ErrNotFound
 			}
 			problems.Add("", ProblemSource) // It belongs to somebody else.
 		}
@@ -84,14 +91,15 @@ func (p picture) needs(r kernel.Reader, all []domain.Budget, ask CoverAsk) ([]ne
 		b = b.WithBaseCurrency(p.base)
 		line := p.figuresOf(budgeting.EvaluateViewBudget(b, p.own(b)))
 		p.stand(&line)
+		by := money.Zero(b.Limit.Currency)
+		if line.Standing == OverLimit || named && line.Standing == ShortForBills {
+			by = line.By
+		}
 		if asked.Currency == "" && line.Standing != Unknown {
-			asked = money.Zero(b.Limit.Currency)
-			if line.Standing == OverLimit || named && line.Standing == ShortForBills {
-				asked = line.By
-			}
+			asked = by
 		}
 		switch {
-		case b.IsSaving():
+		case b.IsSaving() || b.TrackingOnly:
 			problems.Add("", ProblemSource)
 		case line.Standing == Unknown && named:
 			problems.Add("", ProblemUnavailable, b.Name)
@@ -105,7 +113,7 @@ func (p picture) needs(r kernel.Reader, all []domain.Budget, ask CoverAsk) ([]ne
 			if err != nil {
 				return nil, err
 			}
-			out = append(out, need{budget: b, stamp: stamp, amount: asked})
+			out = append(out, need{budget: b, stamp: stamp, amount: asked, by: by})
 		}
 	}
 	slices.SortFunc(out, func(a, b need) int {
@@ -114,16 +122,22 @@ func (p picture) needs(r kernel.Reader, all []domain.Budget, ask CoverAsk) ([]ne
 	return out, problems.Err()
 }
 
+// keepsLeft reports whether what the budget leaves or misses counts in its next period, so that borrowing from there
+// would count it twice.
+func (p picture) keepsLeft(b domain.Budget) bool {
+	return p.figures.CarriesOn(b, p.of(b).day) || p.pooled
+}
+
 // fromNext takes what each budget needs from its own next period, as far as that has it.
 func (p picture) fromNext(needs []need, out *CoverOffer) error {
 	for _, n := range needs {
-		if p.figures.Carries(n.budget) || p.pooled {
+		if p.keepsLeft(n.budget) {
 			var problems kernel.Problems
 			problems.Add("", ProblemFromNext, n.budget.Name)
 			return problems.Err()
 		}
 		next := p.figures
-		_, next.Period.Anchor = budgeting.PeriodRangeAnchored(n.budget.Period, p.of(n.budget).day, p.weekStart, p.payday)
+		_, next.Period.Anchor = budgeting.RangeOn(n.budget, p.of(n.budget).day, p.weekStart, p.payday)
 		funds, err := budgeting.CoverSourceFunds(n.budget, next)
 		if err != nil {
 			return err
@@ -143,12 +157,12 @@ func (p picture) fromOthers(all []domain.Budget, needs []need, fromIDs []string,
 	}
 	for _, b := range all {
 		b = b.WithBaseCurrency(p.base)
-		if b.IsSaving() || byCode[b.Limit.Currency] == nil || slices.ContainsFunc(needs, func(n need) bool { return n.budget.ID == b.ID }) {
+		if b.IsSaving() || b.TrackingOnly || byCode[b.Limit.Currency] == nil || slices.ContainsFunc(needs, func(n need) bool { return n.budget.ID == b.ID }) {
 			continue
 		}
 		v := budgeting.EvaluateViewBudget(b, p.own(b))
 		funds, err := budgeting.CoverSourceFunds(b, p.figures)
-		if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+		if currency.NoRate(err) {
 			continue // It is on the page as a budget without figures.
 		}
 		if err != nil {
@@ -160,7 +174,7 @@ func (p picture) fromOthers(all []domain.Budget, needs []need, fromIDs []string,
 		line := p.figuresOf(v)
 		p.stand(&line)
 		out.Sources = append(out.Sources, Source{
-			ID: b.ID, Name: b.Name, Free: funds.Free, Kept: funds.Committed,
+			ID: b.ID, Name: b.Name, Free: funds.Free, Kept: funds.Committed, After: funds.Remaining,
 			// Until the choice below, Chosen says that the kernel may take from it.
 			Chosen: slices.Contains(fromIDs, b.ID) || fromIDs == nil && !slices.Contains(needLook, line.Standing),
 		})
@@ -217,7 +231,7 @@ func share(out *CoverOffer, needs []need, code string, few bool) error {
 		s := &out.Sources[i]
 		if s.Free.Currency == code {
 			s.Gives = money.New(split[s.ID], code)
-			s.After = money.New(s.Free.Amount-split[s.ID], code)
+			s.After = money.New(s.After.Amount-split[s.ID], code)
 		}
 	}
 	for i, parts := range budgeting.Deliver(wanted, gives) {
@@ -248,7 +262,7 @@ func (p picture) addUp(r kernel.Reader, needs []need, out *CoverOffer) error {
 		}
 		brings[move.ToID] = sum
 	}
-	var found, short []money.Money
+	var found, short, lacking []money.Money
 	for _, n := range needs {
 		got, ok := brings[n.budget.ID]
 		if !ok {
@@ -258,13 +272,23 @@ func (p picture) addUp(r kernel.Reader, needs []need, out *CoverOffer) error {
 		if err != nil {
 			return err
 		}
-		found, short = append(found, got), append(short, rest)
+		stays, err := n.by.Sub(got)
+		if err != nil {
+			return err
+		}
+		if stays.Amount < rest.Amount {
+			stays = rest
+		}
+		found, short, lacking = append(found, got), append(short, rest), append(lacking, stays)
 	}
 	var err error
 	if out.Total, err = p.sumOwn(r, found); err != nil {
 		return err
 	}
-	out.Short, err = p.sumOwn(r, short)
+	if out.Short, err = p.sumOwn(r, short); err != nil {
+		return err
+	}
+	out.Lacking, err = p.sumOwn(r, lacking)
 	return err
 }
 

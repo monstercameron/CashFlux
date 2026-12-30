@@ -41,16 +41,21 @@ import (
 )
 
 const (
-	statePrefix           = "cashflux:websync-state:"
-	cursorPrefix          = "cashflux:websync-cursor:"
-	outboxKey             = "cashflux:websync-outbox"
-	conflictPrefix        = "cashflux:websync-conflict:"
-	unsentPrefix          = "cashflux:websync-unsent:"
-	booksKey              = "cashflux:workspaces"
-	sampleKey             = "cashflux:sampleActive"
-	defaultBookID         = "default"
-	unsyncedWait          = 5 * time.Second
-	syncSettleDelay       = time.Second
+	statePrefix     = "cashflux:websync-state:"
+	cursorPrefix    = "cashflux:websync-cursor:"
+	outboxKey       = "cashflux:websync-outbox"
+	conflictPrefix  = "cashflux:websync-conflict:"
+	settledPrefix   = "cashflux:websync-settled:"
+	unsentPrefix    = "cashflux:websync-unsent:"
+	booksKey        = "cashflux:workspaces"
+	sampleKey       = "cashflux:sampleActive"
+	defaultBookID   = "default"
+	unsyncedWait    = 5 * time.Second
+	syncSettleDelay = time.Second
+	// answerFor is how long a server may take to answer a question that carries no household.
+	answerFor = 15 * time.Second
+	// carryFor is how long it may take for one that carries the household, which can be large and the line slow.
+	carryFor              = 10 * time.Minute
 	defaultPollInterval   = 60 * time.Second
 	statusRefreshInterval = 30 * time.Second
 	statusRetryInterval   = 2 * time.Second
@@ -84,6 +89,12 @@ type Copies interface {
 	KeepSyncCopies(ctx context.Context, localJSON, serverJSON []byte) error
 	// KeepSample keeps the sample household before one from the server takes its place.
 	KeepSample(ctx context.Context, sampleJSON []byte) error
+}
+
+// ConflictSyncCopies is optionally implemented by Copies (*device.Device) to scope conflict copy
+// replacement to a single conflict ID within the active household.
+type ConflictSyncCopies interface {
+	KeepSyncConflictCopies(ctx context.Context, conflictID string, localJSON, serverJSON []byte) error
 }
 
 // SyncHousehold binds export and cursor-gated remote apply atomically to the active local
@@ -134,13 +145,29 @@ type persistedState struct {
 	Enabled         bool              `json:"enabled,omitempty"`
 	LastSyncedAt    time.Time         `json:"lastSyncedAt,omitempty"`
 	AgreedLabelName string            `json:"agreedLabelName,omitempty"`
+	Begun           begunHousehold    `json:"begun,omitzero"`
+	// Code is the passcode of the server's copy when that is another than the one of this device. Reseal says
+	// that this device has to seal that copy with its own, see protection.go.
+	Code   string `json:"code,omitempty"`
+	Reseal bool   `json:"reseal,omitempty"`
 }
 
-type pendingCreate struct {
-	serverID    string
-	accountID   string
-	localBookID string
-	workspaceID string
+// stopped is the state once the household is no longer synced. The passcode of one that a server has been told
+// to make is needed to try again.
+func (p persistedState) stopped() persistedState {
+	p.Enabled, p.WorkspaceID, p.AccountID, p.LastSyncedAt = false, "", "", time.Time{}
+	if p.Begun.WorkspaceID == "" {
+		p.Code, p.Reseal = "", false
+	}
+	return p
+}
+
+// begunHousehold is one that this device has told a server to make. It is written down before the server hears of
+// it, because an answer can be lost: starting again, also after a reload, is then about the same one.
+type begunHousehold struct {
+	ServerID    string `json:"serverId,omitempty"`
+	AccountID   string `json:"accountId,omitempty"`
+	WorkspaceID string `json:"workspaceId,omitempty"`
 }
 
 // Sync implements settings.Sync and kernel.Observer.
@@ -150,7 +177,10 @@ type Sync struct {
 	// turn serializes sync operations and engine runs. Lock order is strictly
 	// Lock.turn -> Sync.turn -> Engine.opMu -> Keeper.turn -> Device.mu -> Place.mu.
 	// Never call any Lock.* method while holding turn.
-	turn sync.Mutex
+	turn turn
+	// callsEnd is over when the calls to the server must stop. New and takeTurn set it.
+	callsEnd context.Context
+	endCalls context.CancelFunc
 
 	unsent *syncengine.UnsentBook
 
@@ -162,9 +192,11 @@ type Sync struct {
 	stateKnown           bool
 	persisted            persistedState
 	starting             *persistedState
-	pendingNew           pendingCreate
+	recoveryTold         bool   // the pages know of the recovery code
+	signInLate           bool   // SignIn has said that there is no answer yet, and one can still come
 	passcode             string // only used when overriding with a separate server passcode or when Lock lacks Close
 	wrongPasscode        bool
+	cannotReseal         bool // the server is of a version that cannot take another passcode
 	caughtUp             bool
 	offline              bool
 	scheduled            bool
@@ -179,6 +211,12 @@ type Sync struct {
 	lastStatus           syncengine.StatusSnapshot
 	lastArrived          int
 	lastReplaced         int
+	lastReplacedNames    []settings.DroppedChange
+	lastSettled          *settings.SyncSettled
+	foundPaidTwice       []settings.PaidTwice // by the sync that runs, see notePaidTwice
+	lastPaidTwice        []settings.PaidTwice // since the app was opened
+	resolving            bool
+	joiningSample        bool
 	lastReason           string
 	devices              []settings.SyncDevice
 	devicesAt            time.Time
@@ -255,7 +293,8 @@ func New(o Options) *Sync {
 		o.DeviceLabel = "This browser"
 	}
 	bgCtx, bgCancel := context.WithCancel(context.Background())
-	s := &Sync{o: o, bgCtx: bgCtx, bgCancel: bgCancel}
+	s := &Sync{o: o, bgCtx: bgCtx, bgCancel: bgCancel, turn: newTurn()}
+	s.callsEnd, s.endCalls = context.WithCancel(bgCtx)
 	s.unsent = &syncengine.UnsentBook{
 		Read: func(scope conflictcheckpoint.Scope) (string, error) {
 			return s.o.Drawer.Get(unsentPrefix + scopeHash(scope))
@@ -311,6 +350,9 @@ func (s *Sync) KeepUnsent(bookID string, changes []store.RecordChange, whole boo
 	if !s.o.AllowUpload || s.isSample() {
 		return func() {}, nil
 	}
+	if !whole {
+		changes = appstate.ChangesForOthers(changes)
+	}
 	if !whole && len(changes) == 0 {
 		return func() {}, nil
 	}
@@ -335,12 +377,19 @@ func (s *Sync) KeepUnsent(bookID string, changes []store.RecordChange, whole boo
 	}), nil
 }
 
-// ForgetPasscode clears any cached override sync passcode and opened household names from memory.
+// ForgetPasscode clears any cached override sync passcode, keys and opened household names from memory.
 func (s *Sync) ForgetPasscode() {
+	locked := s.lockLocked()
 	s.mu.Lock()
 	s.passcode = ""
+	if locked {
+		s.persisted.Code, s.persisted.Reseal = "", false // NotifyUnlocked reads them again
+	}
 	s.clearLabelCacheLocked()
 	s.mu.Unlock()
+	if box, ok := s.o.Cipher.(interface{ Forget() }); ok {
+		box.Forget()
+	}
 	s.stopListener()
 }
 
@@ -348,6 +397,7 @@ func (s *Sync) ForgetPasscode() {
 // sync state that could not be read while locked and schedules an immediate sync if active.
 func (s *Sync) NotifyUnlocked() {
 	_ = s.syncBook()
+	s.readProtection()
 	s.mu.Lock()
 	unlocking := s.unlocking > 0
 	s.mu.Unlock()
@@ -436,7 +486,9 @@ func (s *Sync) Syncing() bool {
 }
 
 // Unsynced implements routines.Options.Unsynced: it reports whether remote changes may still
-// be arriving or an unresolved conflict is waiting before local routines should run.
+// be arriving, an unresolved conflict is waiting, or this device has unsent/offline sync state.
+// A zero wait means routines that only wait for a brief opening sync do not stall, while history
+// trimming still holds off until sync is settled.
 func (s *Sync) Unsynced() (bool, time.Duration) {
 	if err := s.syncBook(); err != nil {
 		return false, 0
@@ -445,6 +497,7 @@ func (s *Sync) Unsynced() (bool, time.Duration) {
 	known := s.stateKnown
 	st := s.persisted
 	caughtUp := s.caughtUp
+	offline := s.offline
 	phase := s.lastStatus.Phase
 	pending := s.lastStatus.Pending
 	s.mu.Unlock()
@@ -454,19 +507,28 @@ func (s *Sync) Unsynced() (bool, time.Duration) {
 	}
 	tabState := s.o.Tab.Now()
 	if tabState.Kind != connection.SignedIn {
+		if tabState.Kind == connection.Unreachable {
+			return true, 0
+		}
 		return false, 0
 	}
 	if s.identityMismatch(st, tabState) {
 		return false, 0
 	}
+	if offline || phase == syncstate.PhaseOffline || phase == syncstate.PhaseError {
+		return true, 0
+	}
 	if phase == syncstate.PhaseConflict {
-		return true, unsyncedWait
+		return true, 0
 	}
 	if scope, err := s.matchingScope(); err == nil {
 		if c, err := (drawerStore{drawer: s.o.Drawer}).LoadConflict(scope); err == nil && c != nil {
-			return true, unsyncedWait
+			return true, 0
 		}
 		if s.unsent.Waits(scope) {
+			return true, unsyncedWait
+		}
+		if entries, err := (drawerStore{drawer: s.o.Drawer}).LoadOutbox(); err == nil && len(syncengine.OutboxForScope(entries, scope)) > 0 {
 			return true, unsyncedWait
 		}
 	}
@@ -482,10 +544,19 @@ func (s *Sync) Unsynced() (bool, time.Duration) {
 func (s *Sync) Committed(_ context.Context, receipt kernel.Receipt) {
 	if receipt.Command == "lock.set" || receipt.Command == "lock.remove" || receipt.Command == "lock.lock" {
 		s.ForgetPasscode()
+		if receipt.Command == "lock.set" {
+			s.NotifyUnlocked() // the server's copy gets the new passcode as well
+		}
+		return
+	}
+	if receipt.Command == "history.trim" {
 		return
 	}
 	if receipt.Command == device.CommandEnter || receipt.Command == device.CommandFollow || receipt.Command == device.CommandErase {
 		// Opened from disk, erased, or followed another window / received sync: not a new local edit.
+		if receipt.Command == device.CommandErase {
+			s.erased()
+		}
 		if s.o.Save == nil && s.o.App != nil {
 			if cur, err := s.o.App.Store().ChangeCursor(); err == nil {
 				s.mu.Lock()
@@ -516,6 +587,14 @@ func (s *Sync) SyncStatus(ctx context.Context) (settings.SyncStatus, error) {
 	lastSnap := s.lastStatus
 	lastArrived := s.lastArrived
 	lastReplaced := s.lastReplaced
+	lastReplacedNames := slices.Clone(s.lastReplacedNames)
+	lastPaidTwice := slices.Clone(s.lastPaidTwice)
+	var lastSettled *settings.SyncSettled
+	if s.lastSettled != nil {
+		cp := *s.lastSettled
+		cp.Dropped = slices.Clone(cp.Dropped)
+		lastSettled = &cp
+	}
 	lastReason := s.lastReason
 	devices := append([]settings.SyncDevice(nil), s.devices...)
 	households := append([]settings.ServerHousehold(nil), s.households...)
@@ -539,6 +618,7 @@ func (s *Sync) SyncStatus(ctx context.Context) (settings.SyncStatus, error) {
 		Own:       server.Own,
 		SameSite:  strings.TrimSpace(s.o.SameSite),
 		Account:   tabState.Account.Name,
+		NewCode:   tabState.Recovery,
 		Devices:   devices,
 		Household: s.activeHouseholdName(),
 		Here:      s.openAmounts(),
@@ -555,6 +635,7 @@ func (s *Sync) SyncStatus(ctx context.Context) (settings.SyncStatus, error) {
 	}
 
 	lockOn := s.lockOn(ctx)
+	out.ShortPasscode = lockOn && s.ownPasscodeProblem() != ""
 	sample := s.isSample()
 	out.Sample = sample
 	out.Empty = s.isBareHousehold()
@@ -563,7 +644,7 @@ func (s *Sync) SyncStatus(ctx context.Context) (settings.SyncStatus, error) {
 	active := st.Enabled && st.WorkspaceID != ""
 	if !active {
 		steps := []settings.SyncStep{settings.StepServer, settings.StepSignIn}
-		if !lockOn {
+		if !lockOn || out.ShortPasscode {
 			steps = append(steps, settings.StepLock)
 		}
 		steps = append(steps, settings.StepStart)
@@ -579,7 +660,7 @@ func (s *Sync) SyncStatus(ctx context.Context) (settings.SyncStatus, error) {
 		case !signedIn:
 			out.Step = settings.StepSignIn
 			out.State = settings.SyncSetup
-		case !lockOn:
+		case !lockOn || out.ShortPasscode:
 			out.Step = settings.StepLock
 			out.State = settings.SyncSetup
 		default:
@@ -594,6 +675,8 @@ func (s *Sync) SyncStatus(ctx context.Context) (settings.SyncStatus, error) {
 	}
 
 	// Sync is active for this local household.
+	out.On = true
+	out.Protection = s.protection(st)
 	out.Last = lastSnap.LastSyncedAt
 	if out.Last.IsZero() {
 		out.Last = st.LastSyncedAt
@@ -620,8 +703,10 @@ func (s *Sync) SyncStatus(ctx context.Context) (settings.SyncStatus, error) {
 		out.State = settings.SyncSample
 	case tabState.Kind == connection.Expired || tabState.Kind == connection.SignedOut || tabState.Kind == connection.NoServer:
 		out.State = settings.SyncSignedOut
+		out.Steps, out.Step = []settings.SyncStep{settings.StepSignIn}, settings.StepSignIn
 	case mismatch:
 		out.State = settings.SyncOther
+		out.Steps, out.Step = []settings.SyncStep{settings.StepStart}, settings.StepStart
 		if s.o.AllowUpload {
 			s.maybeRefreshHouseholds(now, tabState)
 		}
@@ -643,6 +728,9 @@ func (s *Sync) SyncStatus(ctx context.Context) (settings.SyncStatus, error) {
 			if out.State == settings.SyncDone {
 				out.Arrived = lastArrived
 				out.Replaced = lastReplaced
+				out.ReplacedNames = lastReplacedNames
+				out.Settled = lastSettled
+				out.PaidTwice = lastPaidTwice
 			}
 			if out.State == settings.SyncFailed {
 				out.Reason = lastReason
@@ -717,14 +805,12 @@ func (s *Sync) FindServer(ctx context.Context, address string) error {
 		return mapConnectionError(err, "address")
 	}
 	s.mu.Lock()
+	s.signInLate = false // looking for a server gives it up
 	next := s.persisted
 	changedServer := next.Server.Address != "" && !sameServer(next.Server, srv)
 	next.Server = srv
 	if changedServer {
-		next.Enabled = false
-		next.WorkspaceID = ""
-		next.AccountID = ""
-		next.LastSyncedAt = time.Time{}
+		next = next.stopped()
 	}
 	s.devices = nil
 	s.devicesAt = time.Time{}
@@ -747,7 +833,9 @@ func (s *Sync) FindServer(ctx context.Context, address string) error {
 		s.lastStatus = syncengine.StatusSnapshot{}
 		s.lastArrived = 0
 		s.lastReplaced = 0
-		s.pendingNew = pendingCreate{}
+		s.lastReplacedNames = nil
+		s.lastSettled = nil
+		s.foundPaidTwice, s.lastPaidTwice = nil, nil
 		s.passcode = ""
 		s.clearLabelCacheLocked()
 		s.mu.Unlock()
@@ -757,6 +845,42 @@ func (s *Sync) FindServer(ctx context.Context, address string) error {
 }
 
 func (s *Sync) SignIn(ctx context.Context, draft settings.SignInDraft) error {
+	way, silent := connection.Way{Kind: connection.WithPassword, Name: strings.TrimSpace(draft.Name), Password: draft.Password}, settings.ProblemSilentSignIn
+	if draft.New {
+		way.Kind, silent = connection.WithNewAccount, settings.ProblemSilentAccount
+	}
+	switch {
+	case way.Name == "":
+		return invalid("name", settings.ProblemSignIn)
+	case draft.Password == "":
+		return invalid("password", settings.ProblemSignIn)
+	}
+	return s.signInWith(ctx, way, silent)
+}
+
+// ResetPassword signs in with the recovery code and a new password.
+func (s *Sync) ResetPassword(ctx context.Context, draft settings.ResetDraft) error {
+	way := connection.Way{Kind: connection.WithRecovery, Name: strings.TrimSpace(draft.Name), Code: draft.Code, Password: draft.New}
+	switch {
+	case way.Name == "":
+		return invalid("name", settings.ProblemCodeRefused)
+	case strings.TrimSpace(way.Code) == "":
+		return invalid("code", settings.ProblemCodeRefused)
+	}
+	err := s.signInWith(ctx, way, settings.ProblemSilentReset)
+	switch {
+	case refusedWith(err, settings.ProblemSignIn):
+		return invalid("code", settings.ProblemCodeRefused)
+	case refusedWith(err, settings.ProblemPassword):
+		return invalid("new", settings.ProblemPassword)
+	case refusedWith(err, settings.ProblemPasswordLong):
+		return invalid("new", settings.ProblemPasswordLong)
+	}
+	return err
+}
+
+// signInWith signs in at the server that was found. silent is the problem when that has heard it and has not answered.
+func (s *Sync) signInWith(ctx context.Context, way connection.Way, silent string) error {
 	if err := s.requireEdit(); err != nil {
 		return err
 	}
@@ -775,40 +899,52 @@ func (s *Sync) SignIn(ctx context.Context, draft settings.SignInDraft) error {
 	if srv.Address == "" {
 		return invalid("", settings.ProblemNoServer)
 	}
-
-	name := strings.TrimSpace(draft.Name)
-	if name == "" {
-		return invalid("name", settings.ProblemSignIn)
+	state, err := s.o.Tab.SignIn(ctx, srv, way)
+	if now := s.o.Tab.Now(); refusedWith(err, connection.ProblemSignedIn) && now.Account.Name == way.Name && sameServer(now.Server, srv) {
+		state, err = now, nil // the late answer to the try before came first
 	}
-	if draft.New && len(draft.Password) < 12 {
-		return invalid("password", settings.ProblemPassword)
+	if refusedWith(err, connection.ProblemSilent) {
+		s.mu.Lock()
+		s.signInLate = true
+		s.mu.Unlock()
+		return invalid("", silent)
 	}
-	if draft.Password == "" {
-		return invalid("password", settings.ProblemSignIn)
-	}
-
-	wayKind := connection.WithPassword
-	if draft.New {
-		wayKind = connection.WithNewAccount
-	}
-	entry, err := s.o.Tab.SignIn(ctx, srv, connection.Way{
-		Kind:     wayKind,
-		Name:     name,
-		Password: draft.Password,
-	})
 	if err != nil {
 		return mapConnectionError(err, "password")
 	}
+	return s.signedInTo(ctx, state.Server)
+}
 
+// lateSignIn finishes a sign-in whose answer came after SignIn had said that there is none yet.
+func (s *Sync) lateSignIn(ctx context.Context) error {
+	late := func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.signInLate && s.o.Tab.Now().Kind == connection.SignedIn
+	}
+	if !late() { // most news is about something else, and does not wait for a turn
+		return nil
+	}
+	s.turn.Lock()
+	defer s.turn.Unlock()
+	if !late() {
+		return nil
+	}
+	if err := s.syncBook(); err != nil {
+		return err
+	}
+	return s.signedInTo(ctx, s.o.Tab.Now().Server)
+}
+
+// signedInTo starts afresh with the lists of the account that is signed in now. Caller holds s.turn.
+func (s *Sync) signedInTo(ctx context.Context, server connection.Server) error {
 	s.mu.Lock()
+	s.signInLate = false
 	next := s.persisted
-	changedServer := next.Server.Address != "" && !sameServer(next.Server, entry.State.Server)
-	next.Server = entry.State.Server
+	changedServer := next.Server.Address != "" && !sameServer(next.Server, server)
+	next.Server = server
 	if changedServer {
-		next.Enabled = false
-		next.WorkspaceID = ""
-		next.AccountID = ""
-		next.LastSyncedAt = time.Time{}
+		next = next.stopped()
 	}
 	s.devices = nil
 	s.devicesAt = time.Time{}
@@ -831,7 +967,9 @@ func (s *Sync) SignIn(ctx context.Context, draft settings.SignInDraft) error {
 		s.lastStatus = syncengine.StatusSnapshot{}
 		s.lastArrived = 0
 		s.lastReplaced = 0
-		s.pendingNew = pendingCreate{}
+		s.lastReplacedNames = nil
+		s.lastSettled = nil
+		s.foundPaidTwice, s.lastPaidTwice = nil, nil
 		s.passcode = ""
 		s.clearLabelCacheLocked()
 		s.mu.Unlock()
@@ -841,6 +979,23 @@ func (s *Sync) SignIn(ctx context.Context, draft settings.SignInDraft) error {
 }
 
 func (s *Sync) StartSync(ctx context.Context, householdID string) error {
+	return s.start(ctx, householdID, "")
+}
+
+// JoinSync implements settings.Sync.
+func (s *Sync) JoinSync(ctx context.Context, householdID, passcode string) error {
+	if strings.TrimSpace(householdID) == "" {
+		return kernel.ErrNotFound
+	}
+	if passcode == "" {
+		return invalid("passcode", settings.ProblemPasscode)
+	}
+	return s.start(ctx, householdID, passcode)
+}
+
+// start syncs with a household on the server, or with a new one. code is its passcode when it is another than
+// the one of this device.
+func (s *Sync) start(ctx context.Context, householdID, code string) error {
 	if err := s.requireEdit(); err != nil {
 		return err
 	}
@@ -874,9 +1029,15 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 	}
 	s.mu.Lock()
 	bookID := s.activeBook
-	prev := s.persisted
-	p := s.pendingNew
+	prev, prevCode := s.persisted, s.passcode
 	s.mu.Unlock()
+	if goesOn := prev.Enabled && !creating && prev.WorkspaceID == wsID; !goesOn && s.ownPasscodeProblem() != "" {
+		return invalid("", settings.ProblemSyncPasscode, settings.LeastPassphrase)
+	}
+	_, lockCloses := s.o.Lock.(LockCloser)
+	if !creating && lockCloses {
+		code = cmp.Or(code, prevCode) // somebody entered it after a try without it
+	}
 
 	prevScope := conflictcheckpoint.Scope{
 		ServerID:    prev.Server.ID,
@@ -886,6 +1047,9 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 
 	if !creating {
 		list, err := s.listServerHouseholds(ctx)
+		if errors.Is(err, context.DeadlineExceeded) {
+			return invalid("", settings.ProblemUnreachable)
+		}
 		if err != nil {
 			return err
 		}
@@ -893,11 +1057,11 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 			return kernel.ErrNotFound
 		}
 	} else {
-		if p.workspaceID != "" && p.serverID == tabState.Server.ID && p.accountID == tabState.Account.ID && p.localBookID == bookID {
-			wsID = p.workspaceID
-		} else {
-			wsID = s.o.NewID()
+		begun, err := s.begin(prev, tabState)
+		if err != nil {
+			return err
 		}
+		prev, wsID = begun, begun.Begun.WorkspaceID
 	}
 
 	devID := s.deviceID()
@@ -908,6 +1072,7 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 	next.WorkspaceID = wsID
 	next.DeviceID = devID
 	next.Enabled = true
+	next.Begun = begunHousehold{}
 
 	nextScope := conflictcheckpoint.Scope{
 		ServerID:    next.Server.ID,
@@ -915,6 +1080,12 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 		WorkspaceID: next.WorkspaceID,
 	}
 	sameActiveScope := prev.Enabled && prevScope == nextScope
+	if !creating && !sameActiveScope {
+		next.Code, next.Reseal = "", false
+	}
+	if code != "" {
+		next.Code, next.Reseal = s.unlessOwn(code), false
+	}
 	// S2: drop any stale unsent/outbox entries left behind from an earlier StopSync/SignOut
 	// BEFORE staging the current household or recording new changes during StartSync.
 	// When sync is already on for the exact same scope, never clear its queue so closing the
@@ -930,6 +1101,9 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 	startingCopy := next
 	s.mu.Lock()
 	s.persisted = next
+	if lockCloses {
+		s.passcode = "" // next has it
+	}
 	s.starting = &startingCopy
 	s.engine = nil
 	s.wrongPasscode = false
@@ -939,7 +1113,7 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 
 	rollbackStart := func() {
 		s.mu.Lock()
-		s.starting = nil
+		s.starting, s.passcode = nil, prevCode
 		s.mu.Unlock()
 		s.restorePersisted(prev)
 		if sameActiveScope {
@@ -955,20 +1129,14 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 		_ = s.clearScopeQueue(nextScope)
 	}
 
-	if creating && (p.workspaceID != wsID || p.serverID != tabState.Server.ID || p.accountID != tabState.Account.ID || p.localBookID != bookID) {
+	if creating { // again for one that was begun, which changes nothing there
 		localName := s.activeHouseholdName()
 		if err := s.putSealedWorkspace(ctx, wsID, devID, localName); err != nil {
 			rollbackStart()
-			return err
+			return s.startFailed(err, code)
 		}
 		next.AgreedLabelName = strings.TrimSpace(localName)
 		s.mu.Lock()
-		s.pendingNew = pendingCreate{
-			serverID:    tabState.Server.ID,
-			accountID:   tabState.Account.ID,
-			localBookID: bookID,
-			workspaceID: wsID,
-		}
 		s.persisted.AgreedLabelName = next.AgreedLabelName
 		s.labelChecked = true
 		s.labelScope = nextScope
@@ -996,7 +1164,7 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 	if joiningSample {
 		if err := s.joinServerFromSample(ctx, eng, scope, next); err != nil {
 			rollbackStart()
-			return s.classifySyncError(err)
+			return s.startFailed(err, code)
 		}
 		return nil
 	}
@@ -1023,7 +1191,7 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 
 	if err := s.runSyncOnceLocked(ctx, eng, scope); err != nil {
 		rollbackStart()
-		return s.classifySyncError(err)
+		return s.startFailed(err, code)
 	}
 	if snap := eng.Status(); snap.Phase == syncstate.PhaseSynced && !snap.LastSyncedAt.IsZero() {
 		next.LastSyncedAt = snap.LastSyncedAt
@@ -1034,9 +1202,6 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 	}
 	s.mu.Lock()
 	s.starting = nil
-	if creating {
-		s.pendingNew = pendingCreate{}
-	}
 	s.mu.Unlock()
 
 	// S1(c): if a local change was made or saved while the first StartSync was in flight,
@@ -1054,6 +1219,36 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 	s.syncLabelIfNeeded(ctx, scope, devID, true)
 	s.begun(ctx)
 	return nil
+}
+
+// begin writes down which household the server is about to make: the one of an earlier try that never got an answer,
+// or a new one. Caller holds s.turn.
+func (s *Sync) begin(now persistedState, tab connection.State) (persistedState, error) {
+	if b := now.Begun; b.WorkspaceID != "" && b.ServerID == tab.Server.ID && b.AccountID == tab.Account.ID {
+		return now, nil
+	}
+	now.Begun = begunHousehold{ServerID: tab.Server.ID, AccountID: tab.Account.ID, WorkspaceID: s.o.NewID()}
+	now.Code, now.Reseal = "", false
+	return now, s.savePersisted(now)
+}
+
+// startFailed says why sync could not be started. Without an answer nobody knows how far the server got.
+func (s *Sync) startFailed(err error, code string) error {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return invalid("", settings.ProblemSilentStart)
+	}
+	otherCode := code == "" && errors.Is(err, syncengine.ErrWrongPasscode)
+	if err = s.classifySyncError(err); otherCode {
+		return invalid("passcode", settings.ProblemOtherPasscode)
+	}
+	if errors.Is(err, syncengine.ErrWorkspaceDeleted) { // somewhere else, so the next try is about a new one
+		s.mu.Lock()
+		next := s.persisted
+		s.mu.Unlock()
+		next.Begun = begunHousehold{}
+		return errors.Join(err, s.savePersisted(next))
+	}
+	return err
 }
 
 // begun keeps this device up to date from now on, however sync was started.
@@ -1230,6 +1425,11 @@ func (s *Sync) Unlock(ctx context.Context, passcode string) error {
 			}
 			return s.classifySyncError(err)
 		}
+		if useOverride && lockCloses {
+			if err := s.keepServerCode(passcode); err != nil {
+				return err
+			}
+		}
 		s.afterSyncRun(eng)
 		s.ensurePolling()
 		s.ensureListening()
@@ -1239,21 +1439,17 @@ func (s *Sync) Unlock(ctx context.Context, passcode string) error {
 }
 
 // SignOut leaves the server account. Viewers may also sign out.
-func (s *Sync) SignOut(ctx context.Context) error {
-	s.turn.Lock()
+func (s *Sync) SignOut(ctx context.Context) (settings.Exit, error) {
+	s.takeTurn()
 	defer s.turn.Unlock()
 	_ = s.syncBook()
 
 	s.mu.Lock()
 	prev := s.persisted
-	next := prev
-	next.Enabled = false
-	next.WorkspaceID = ""
-	next.AccountID = ""
-	next.LastSyncedAt = time.Time{}
+	next := prev.stopped()
 	s.mu.Unlock()
 	if err := s.savePersisted(next); err != nil {
-		return err
+		return settings.Exit{}, err
 	}
 	if prev.Enabled && prev.WorkspaceID != "" {
 		_ = s.clearScopeQueue(conflictcheckpoint.Scope{
@@ -1273,7 +1469,6 @@ func (s *Sync) SignOut(ctx context.Context) error {
 	s.caughtUp = false
 	s.wrongPasscode = false
 	s.passcode = ""
-	s.pendingNew = pendingCreate{}
 	s.clearLabelCacheLocked()
 	s.lastReason = ""
 	s.lastStatus = syncengine.StatusSnapshot{}
@@ -1281,16 +1476,16 @@ func (s *Sync) SignOut(ctx context.Context) error {
 
 	s.resetListenRefusal()
 	s.stopListener()
-	_, err := s.o.Tab.SignOut(ctx)
+	out, err := s.o.Tab.SignOut(ctx)
 	s.notify(ctx, "sync.signOut")
-	return err
+	return settings.Exit(out), err
 }
 
 func (s *Sync) SignOutDevice(ctx context.Context, deviceID string) error {
 	if err := s.requireEdit(); err != nil {
 		return err
 	}
-	s.turn.Lock()
+	s.takeTurn()
 	defer s.turn.Unlock()
 
 	deviceID = strings.TrimSpace(deviceID)
@@ -1318,12 +1513,9 @@ func (s *Sync) SetPassword(ctx context.Context, draft settings.PasswordDraft) er
 	if err := s.requireEdit(); err != nil {
 		return err
 	}
-	s.turn.Lock()
+	s.takeTurn()
 	defer s.turn.Unlock()
 
-	if len(draft.New) < 12 {
-		return invalid("new", settings.ProblemPassword)
-	}
 	if _, err := s.o.Tab.SetPassword(ctx, connection.PasswordDraft{
 		Old: draft.Old,
 		New: draft.New,
@@ -1338,17 +1530,17 @@ func (s *Sync) StopSync(ctx context.Context) error {
 	if err := s.requireEdit(); err != nil {
 		return err
 	}
-	s.turn.Lock()
+	return s.stopSyncLocal(ctx)
+}
+
+func (s *Sync) stopSyncLocal(ctx context.Context) error {
+	s.takeTurn()
 	defer s.turn.Unlock()
 	_ = s.syncBook()
 
 	s.mu.Lock()
 	prev := s.persisted
-	next := prev
-	next.Enabled = false
-	next.WorkspaceID = ""
-	next.AccountID = ""
-	next.LastSyncedAt = time.Time{}
+	next := prev.stopped()
 	s.mu.Unlock()
 	if err := s.savePersisted(next); err != nil {
 		return err
@@ -1365,7 +1557,6 @@ func (s *Sync) StopSync(ctx context.Context) error {
 	s.caughtUp = false
 	s.wrongPasscode = false
 	s.passcode = ""
-	s.pendingNew = pendingCreate{}
 	s.clearLabelCacheLocked()
 	s.lastReason = ""
 	s.lastStatus = syncengine.StatusSnapshot{}
@@ -1379,7 +1570,7 @@ func (s *Sync) DeleteServerCopy(ctx context.Context, name string) error {
 	if err := s.requireEdit(); err != nil {
 		return err
 	}
-	s.turn.Lock()
+	s.takeTurn()
 	defer s.turn.Unlock()
 	if err := s.syncBook(); err != nil {
 		return err
@@ -1416,11 +1607,7 @@ func (s *Sync) DeleteServerCopy(ctx context.Context, name string) error {
 
 	// Switch sync off locally FIRST so a later local save failure can never leave sync
 	// enabled to re-upload the deleted household. Roll back if the server refuses.
-	off := prev
-	off.Enabled = false
-	off.WorkspaceID = ""
-	off.AccountID = ""
-	off.LastSyncedAt = time.Time{}
+	off := prev.stopped()
 	if err := s.savePersisted(off); err != nil {
 		return err
 	}
@@ -1434,7 +1621,6 @@ func (s *Sync) DeleteServerCopy(ctx context.Context, name string) error {
 	s.caughtUp = false
 	s.wrongPasscode = false
 	s.passcode = ""
-	s.pendingNew = pendingCreate{}
 	s.householdsAt = time.Time{}
 	s.lastReason = ""
 	s.lastStatus = syncengine.StatusSnapshot{}
@@ -1446,9 +1632,11 @@ func (s *Sync) DeleteServerCopy(ctx context.Context, name string) error {
 		AccountID:   prev.AccountID,
 		WorkspaceID: prev.WorkspaceID,
 	}
-	calls := serverlink.Calls{Door: s.o.Tab}
 	var v2Out backendrpc.BlobSyncDeleteWorkspaceResponse
-	if err := calls.Invoke(ctx, who, backendrpc.MethodBlobSyncDelete, backendrpc.BlobSyncDeleteWorkspaceRequest{Workspace: wsID}, &v2Out); err != nil {
+	if err := s.question(ctx, who, backendrpc.MethodBlobSyncDelete, backendrpc.BlobSyncDeleteWorkspaceRequest{Workspace: wsID}, &v2Out); err != nil {
+		if unanswered(err) {
+			err = invalid("", settings.ProblemSilentDelete)
+		}
 		saveErr := s.savePersisted(prev)
 		if saveErr != nil {
 			s.restorePersisted(prev)
@@ -1535,14 +1723,9 @@ func (s *Sync) moveUnsentToOutbox(scope conflictcheckpoint.Scope, entries []sync
 	}
 	values := map[string]string{unsentKey: nextUnsent}
 	if added > 0 {
-		if len(nextOutbox) == 0 {
-			values[outboxKey] = ""
-		} else {
-			encoded, err := json.Marshal(nextOutbox)
-			if err != nil {
-				return 0, "", false, err
-			}
-			values[outboxKey] = string(encoded)
+		values[outboxKey], err = outboxText(nextOutbox)
+		if err != nil {
+			return 0, "", false, err
 		}
 	}
 	if err := s.o.Drawer.Set(values); err != nil {
@@ -1553,6 +1736,7 @@ func (s *Sync) moveUnsentToOutbox(scope conflictcheckpoint.Scope, entries []sync
 
 // clearScopeQueue drops leftover UnsentBook and outbox entries for scope in one atomic write so an
 // earlier offline batch cannot overwrite a newer household snapshot after StopSync/SignOut/StartSync (S2).
+// A question that nobody has answered goes too: it has a copy of the other side, and starting again asks anew.
 func (s *Sync) clearScopeQueue(scope conflictcheckpoint.Scope) error {
 	if scope.Validate() != nil {
 		return nil
@@ -1565,6 +1749,11 @@ func (s *Sync) clearScopeQueue(scope conflictcheckpoint.Scope) error {
 	}
 	if raw != "" {
 		values[key] = ""
+	}
+	for _, name := range []string{settledPrefix + scopeHash(scope), conflictPrefix + scopeHash(scope)} {
+		if left, err := s.o.Drawer.Get(name); err == nil && left != "" {
+			values[name] = ""
+		}
 	}
 	ds := drawerStore{drawer: s.o.Drawer}
 	entries, err := ds.LoadOutbox()
@@ -1581,14 +1770,9 @@ func (s *Sync) clearScopeQueue(scope conflictcheckpoint.Scope) error {
 		keep = append(keep, e)
 	}
 	if removed {
-		if len(keep) == 0 {
-			values[outboxKey] = ""
-		} else {
-			encoded, err := json.Marshal(keep)
-			if err != nil {
-				return err
-			}
-			values[outboxKey] = string(encoded)
+		values[outboxKey], err = outboxText(keep)
+		if err != nil {
+			return err
 		}
 	}
 	if len(values) == 0 {
@@ -1616,6 +1800,18 @@ func (s *Sync) recordWholeUnsent(scope conflictcheckpoint.Scope) error {
 // moves UnsentBook into eng's outbox OUTSIDE opMu, and runs eng.SyncOnce. If a local edit
 // arrived concurrently during receive (ErrLocalWaiting), it retries cleanly.
 func (s *Sync) runSyncOnceLocked(ctx context.Context, eng *syncengine.Engine, scope conflictcheckpoint.Scope) error {
+	s.readProtection()
+	err := s.syncRoundLocked(ctx, eng, scope)
+	if errors.Is(err, syncengine.ErrWrongPasscode) && s.heardSealLocked(ctx, eng) {
+		err = s.syncRoundLocked(ctx, eng, scope)
+	}
+	if err == nil {
+		err = s.resealLocked(ctx, eng, scope)
+	}
+	return err
+}
+
+func (s *Sync) syncRoundLocked(ctx context.Context, eng *syncengine.Engine, scope conflictcheckpoint.Scope) error {
 	for range maxLocalWaitingRetry {
 		if err := s.flushUnsent(ctx, eng, scope); err != nil {
 			return err
@@ -1748,6 +1944,18 @@ func (s *Sync) loadBookState(bookID string) (persistedState, bool, error) {
 	return st, true, nil
 }
 
+// ThisDevice is the name of this device on the server, or empty when nobody has asked the server for it yet.
+func (s *Sync) ThisDevice() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, d := range s.devices {
+		if d.This {
+			return d.Name
+		}
+	}
+	return ""
+}
+
 // maybeRefreshDevices starts at most one background refresh of signed-in devices every 30s (S4).
 // Both successes and failures count toward the cooldown so offline callers never block or spam.
 func (s *Sync) maybeRefreshDevices(now time.Time, tabState connection.State) {
@@ -1770,7 +1978,7 @@ func (s *Sync) maybeRefreshDevices(now time.Time, tabState connection.State) {
 		if err == nil {
 			next = make([]settings.SyncDevice, 0, len(list))
 			for _, d := range list {
-				next = append(next, settings.SyncDevice{ID: d.ID, Name: d.Name, This: d.This, Last: d.Last})
+				next = append(next, settings.SyncDevice{ID: d.ID, Name: d.Name, This: d.This, Last: d.Last.In(now.Location())})
 			}
 		}
 
@@ -1821,6 +2029,14 @@ func (s *Sync) joinServerFromSample(ctx context.Context, eng *syncengine.Engine,
 		return err
 	}
 	adapter := localAdapter{s: s, bookID: next.LocalBookID, scope: scope}
+	s.mu.Lock()
+	s.joiningSample = true
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.joiningSample = false
+		s.mu.Unlock()
+	}()
 	if err := adapter.ApplyRemoteSnapshot(cleanJSON); err != nil {
 		return err
 	}
@@ -1858,6 +2074,12 @@ func (s *Sync) joinServerFromSample(ctx context.Context, eng *syncengine.Engine,
 	s.caughtUp = true
 	s.wrongPasscode = false
 	s.lastReason = ""
+	s.lastArrived = 0
+	s.lastReplaced = 0
+	s.lastReplacedNames = nil
+	s.lastSettled = nil
+	s.foundPaidTwice = nil
+	s.lastPaidTwice = nil
 	s.lastStatus = syncengine.StatusSnapshot{
 		Phase:        syncstate.PhaseSynced,
 		AppliedSeq:   head,
@@ -2022,6 +2244,9 @@ func (s *Sync) syncBook() error {
 		s.lastStatus = syncengine.StatusSnapshot{}
 		s.lastArrived = 0
 		s.lastReplaced = 0
+		s.lastReplacedNames = nil
+		s.lastSettled = nil
+		s.foundPaidTwice, s.lastPaidTwice = nil, nil
 	}
 	s.mu.Unlock()
 
@@ -2136,10 +2361,7 @@ func (s *Sync) hasUsablePasscode() bool {
 	if s.lockLocked() {
 		return false
 	}
-	s.mu.Lock()
-	code := s.passcode
-	s.mu.Unlock()
-	if code != "" {
+	if s.serverCode() != "" {
 		return true
 	}
 	if lc, ok := s.o.Lock.(LockCloser); ok && lc.HasPasscode() {
@@ -2151,6 +2373,12 @@ func (s *Sync) hasUsablePasscode() bool {
 func (s *Sync) afterSyncRun(eng *syncengine.Engine) {
 	snap := eng.Status()
 	synced := snap.Phase == syncstate.PhaseSynced
+	var pendingSettled *settings.SyncSettled
+	if synced {
+		if scope, err := s.matchingScope(); err == nil {
+			pendingSettled = s.takePendingSettled(scope)
+		}
+	}
 	s.mu.Lock()
 	s.lastStatus = snap
 	if synced {
@@ -2163,6 +2391,17 @@ func (s *Sync) afterSyncRun(eng *syncengine.Engine) {
 		if snap.Arrived > 0 {
 			s.lastArrived = snap.Arrived
 		}
+		for _, found := range s.foundPaidTwice { // what an earlier sync said may not have been read yet
+			if !slices.Contains(s.lastPaidTwice, found) {
+				s.lastPaidTwice = append(s.lastPaidTwice, found)
+			}
+		}
+		s.foundPaidTwice = nil
+		if pendingSettled != nil {
+			s.lastSettled = pendingSettled
+			s.lastReplaced = 0
+			s.lastReplacedNames = nil
+		}
 	} else {
 		s.caughtUp = false
 	}
@@ -2170,6 +2409,45 @@ func (s *Sync) afterSyncRun(eng *syncengine.Engine) {
 	if synced && s.o.OnSynced != nil {
 		s.o.OnSynced()
 	}
+}
+
+func (s *Sync) savePendingSettled(scope conflictcheckpoint.Scope, settled *settings.SyncSettled) {
+	if settled == nil || scope.Validate() != nil || s.o.Drawer == nil {
+		return
+	}
+	raw, err := json.Marshal(settled)
+	if err != nil {
+		return
+	}
+	_ = s.o.Drawer.Set(map[string]string{settledPrefix + scopeHash(scope): string(raw)})
+}
+
+func (s *Sync) clearPendingSettled(scope conflictcheckpoint.Scope) {
+	if scope.Validate() != nil || s.o.Drawer == nil {
+		return
+	}
+	key := settledPrefix + scopeHash(scope)
+	if raw, err := s.o.Drawer.Get(key); err == nil && raw != "" {
+		_ = s.o.Drawer.Set(map[string]string{key: ""})
+	}
+}
+
+func (s *Sync) takePendingSettled(scope conflictcheckpoint.Scope) *settings.SyncSettled {
+	if scope.Validate() != nil || s.o.Drawer == nil {
+		return nil
+	}
+	key := settledPrefix + scopeHash(scope)
+	raw, err := s.o.Drawer.Get(key)
+	if err != nil || strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	var out settings.SyncSettled
+	if json.Unmarshal([]byte(raw), &out) != nil {
+		_ = s.o.Drawer.Set(map[string]string{key: ""})
+		return nil
+	}
+	_ = s.o.Drawer.Set(map[string]string{key: ""})
+	return &out
 }
 
 func (s *Sync) isWorkspaceDeletedLocked() bool {
@@ -2451,14 +2729,26 @@ func (s *Sync) openAmounts() settings.Amounts {
 	}
 }
 
+// question asks the server something that carries no household, and fails with context.DeadlineExceeded after answerFor.
+func (s *Sync) question(ctx context.Context, who connection.Who, method string, in, out any) error {
+	ctx, enough := s.limited(ctx, answerFor)
+	defer enough()
+	return serverlink.Calls{Door: s.o.Tab}.Invoke(ctx, who, method, in, out)
+}
+
+// unanswered tells whether nobody knows if the server did what the call that failed with err asked for.
+func unanswered(err error) bool {
+	var said *rpcprotocol.Error
+	return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || errors.As(err, &said) && said.MayHaveApplied
+}
+
 func (s *Sync) listServerHouseholds(ctx context.Context) ([]settings.ServerHousehold, error) {
 	who := s.o.Tab.Who()
 	if who == (connection.Who{}) {
 		return nil, invalid("", settings.ProblemNoServer)
 	}
 	var resp backendrpc.ListSealedWorkspacesResponse
-	calls := serverlink.Calls{Door: s.o.Tab}
-	if err := calls.Invoke(ctx, who, backendrpc.MethodBlobSyncListWorkspaces, backendrpc.ListSealedWorkspacesRequest{}, &resp); err != nil {
+	if err := s.question(ctx, who, backendrpc.MethodBlobSyncListWorkspaces, backendrpc.ListSealedWorkspacesRequest{}, &resp); err != nil {
 		return nil, err
 	}
 	out := make([]settings.ServerHousehold, 0, len(resp.Workspaces))
@@ -2495,7 +2785,7 @@ func (s *Sync) classifySyncError(err error) error {
 		return invalid("passcode", settings.ProblemPasscode)
 	case errors.Is(err, syncengine.ErrDataProtectionRequired):
 		return invalid("", settings.ProblemNoLock)
-	case errors.Is(err, syncengine.ErrConflictCopyOutdated), errors.Is(err, syncengine.ErrNoActiveConflict):
+	case errors.Is(err, syncengine.ErrConflictCopyOutdated), errors.Is(err, syncengine.ErrNoActiveConflict), errors.Is(err, syncengine.ErrCombineUnavailable):
 		return kernel.ErrConflict
 	case isWorkspaceDeleted(err):
 		s.markWorkspaceDeleted()
@@ -2584,6 +2874,11 @@ func invalid(field, code string, args ...any) error {
 	return problems.Err()
 }
 
+func refusedWith(err error, code string) bool {
+	var inv *kernel.InvalidError
+	return errors.As(err, &inv) && len(inv.Problems) > 0 && inv.Problems[0].Code == code
+}
+
 func mapConnectionError(err error, defaultField string) error {
 	var inv *kernel.InvalidError
 	if !errors.As(err, &inv) || len(inv.Problems) == 0 {
@@ -2604,27 +2899,44 @@ func mapConnectionError(err error, defaultField string) error {
 		return invalid("name", settings.ProblemTaken)
 	case connection.ProblemPassword:
 		return invalid("password", settings.ProblemPassword)
+	case connection.ProblemPasswordLong:
+		return invalid("password", settings.ProblemPasswordLong)
 	case connection.ProblemName:
 		return invalid("name", settings.ProblemSignIn)
+	case connection.ProblemWay:
+		return invalid("", settings.ProblemOtherWay)
+	case connection.ProblemBusy:
+		return invalid("", settings.ProblemBusy)
+	case connection.ProblemSuspended:
+		return invalid("", settings.ProblemSuspended)
+	case connection.ProblemSignedIn:
+		return invalid("", settings.ProblemSignedIn)
+	case connection.ProblemNotSaved:
+		return invalid("", settings.ProblemNotKept)
 	default:
 		return err
 	}
 }
 
 func mapPasswordError(err error) error {
+	if errors.Is(err, connection.ErrExpired) {
+		return invalid("", settings.ProblemSignInAgain)
+	}
 	var inv *kernel.InvalidError
 	if !errors.As(err, &inv) || len(inv.Problems) == 0 {
 		return err
 	}
 	switch inv.Problems[0].Code {
+	case connection.ProblemSilent:
+		return invalid("", settings.ProblemSilentPassword)
 	case connection.ProblemRefused:
-		return invalid("old", settings.ProblemSignIn)
+		return invalid("old", settings.ProblemOldPassword)
 	case connection.ProblemPassword:
 		return invalid("new", settings.ProblemPassword)
-	case connection.ProblemTaken:
-		return invalid("name", settings.ProblemTaken)
+	case connection.ProblemPasswordLong:
+		return invalid("new", settings.ProblemPasswordLong)
 	default:
-		return err
+		return mapConnectionError(err, "")
 	}
 }
 

@@ -15,6 +15,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/activity"
+	"github.com/monstercameron/CashFlux/internal/kernel/categories"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/activity"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
@@ -271,6 +272,31 @@ func TestBalances(t *testing.T) {
 	s.WaitFor("the unknown balance", has(s, "Its balance cannot be worked out"))
 }
 
+type favorBalances struct{ activity.API }
+
+func (f favorBalances) Plan(ctx context.Context, id string) (activity.Plan, error) {
+	p, err := f.API.Plan(ctx, id)
+	if err == nil && id == "paid" {
+		p.Balances = []activity.Balance{
+			{AccountID: "to-owed", Account: "Refund card", Now: dollars(10000), After: dollars(-5000), Debt: true},
+			{AccountID: "to-favor", Account: "Charge card", Now: dollars(-5000), After: dollars(10000), Debt: true},
+			{AccountID: "both-favor", Account: "Overpaid card", Now: dollars(8000), After: dollars(12000), Debt: true},
+		}
+	}
+	return p, err
+}
+
+func TestDebtBalancesInFavor(t *testing.T) {
+	s := open(t, favorBalances{newExample()}, "/activity?undo=paid")
+	for _, text := range []string{
+		"You owe $50", "$100 in your favor now",
+		"$100 in your favor", "You owe $50 now",
+		"$120 in your favor", "$80 in your favor now",
+	} {
+		s.WaitFor(text, has(s, text))
+	}
+}
+
 // busy is an example whose undo is refused as long as conflicts are left. Then it says it has
 // written something, as the kernel does.
 type busy struct {
@@ -357,6 +383,26 @@ func (f final) Change(ctx context.Context, id string) (activity.Details, error) 
 func TestWhatToDoInstead(t *testing.T) {
 	s := open(t, final{newExample()}, "/activity?open=backup")
 	s.WaitFor("why", has(s, "This cannot be undone. test.final"))
+}
+
+// ruled is an example in which a rule between records stands in the way of undoing the house.
+type ruled struct{ activity.API }
+
+func (r ruled) Plan(ctx context.Context, id string) (activity.Plan, error) {
+	out, err := r.API.Plan(ctx, id)
+	out.Blocked, out.BlockedBy, out.Broken = activity.BreaksRule, "", kernel.Problem{Code: categories.RuleCircle, Args: []any{"Bathroom", "House"}}
+	return out, err
+}
+
+func TestWhatWouldNotGoTogether(t *testing.T) {
+	s := open(t, ruled{newExample()}, "/activity?undo=house")
+	s.WaitFor("why", has(s, "This cannot be undone now, because of what was changed since."))
+	s.WaitFor("what", has(s, "“Bathroom” and “House” would be part of each other."))
+	for _, button := range s.QueryAll(`[role="dialog"] button`) {
+		if name := button.Text(); strings.HasPrefix(name, "Undo") {
+			t.Errorf("%q is offered all the same", name)
+		}
+	}
 }
 
 // looker is an example for a member who may only look.

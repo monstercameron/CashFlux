@@ -4,6 +4,7 @@ package reports
 
 import (
 	"context"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/app"
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -28,8 +29,8 @@ type opus struct {
 }
 
 // paperPage has the same answer and the same figures as the page, with every list open.
-func paperPage(ctx context.Context, rc *router.Context, area reports.API) h.Node {
-	r := &report{area: area, rc: rc}
+func paperPage(ctx context.Context, rc *router.Context, area reports.API, phone rx.Getter[bool]) h.Node {
+	r := newReport(ctx, rc, area, phone)
 	data := design.ReadBy(ctx, r.asked, func(ctx context.Context, a asked) (opus, error) {
 		page, err := area.Page(ctx, a.view())
 		if err != nil || page.Empty {
@@ -38,7 +39,7 @@ func paperPage(ctx context.Context, rc *router.Context, area reports.API) h.Node
 		full, err := area.Full(ctx, a.view())
 		return opus{page, full}, err
 	})
-	return design.Page(ctx, design.PageOpts{
+	return h.Fragment(design.Page(ctx, design.PageOpts{
 		Title: kit.Msg("web.reports.full"),
 		Main:  &widgets.Action{ID: "print", Label: kit.Msg("web.reports.print"), OnClick: func() { app.Go(ctx, func(ctx context.Context) { _ = design.Print(ctx) }) }},
 		Opening: func(t *rx.Track) *design.Opening {
@@ -46,12 +47,12 @@ func paperPage(ctx context.Context, rc *router.Context, area reports.API) h.Node
 			if !ok || now.page.Empty {
 				return nil
 			}
-			return &design.Opening{Answer: answer(ctx, now.page), Links: []widgets.Action{{ID: "back", Label: kit.Msg("web.reports.back"), OnClick: func() { r.set(viewKey, "") }}}}
+			return &design.Opening{Answer: answer(ctx, now.page), Links: []widgets.Action{{ID: "back", Label: kit.Msg("web.reports.back"), OnClick: func() { design.SetWord(r.rc, viewKey, "") }}}}
 		},
 		Body: func(ctx context.Context) h.Node {
 			return design.Load(ctx, design.LoadOpts[opus]{Data: data, Lines: 20, View: r.paper})
 		},
-	})
+	}), r.drawer(ctx))
 }
 
 // paperColumns are as many months or years as fit beside the names on a sheet of paper.
@@ -59,7 +60,15 @@ const paperColumns = 6
 
 // halves are the table in pieces that stand below each other, because paper cannot be scrolled.
 func (r *report) halves(ctx context.Context, table rx.Getter[reports.Table]) h.Node {
-	return h.Key(func(t *rx.Track) int { return len(table(t).Columns) }, func(ctx context.Context, columns int) h.Node {
+	names := func(t *rx.Track) string {
+		var ids strings.Builder
+		for _, column := range table(t).Columns {
+			ids.WriteString(column.ID + " ")
+		}
+		return ids.String()
+	}
+	return h.Key(names, func(ctx context.Context, _ string) h.Node { // a table is told its columns once
+		columns := len(table(rx.Untracked()).Columns)
 		var parts []func(context.Context) h.Node
 		for from := 0; from < columns; from += paperColumns {
 			parts = append(parts, func(ctx context.Context) h.Node {
@@ -80,7 +89,7 @@ func (r *report) sheet(ctx context.Context, table rx.Getter[reports.Table]) h.No
 	}}
 	for i, step := range table(rx.Untracked()).Columns {
 		columns = append(columns, widgets.Column[widgets.MatrixRow]{
-			ID: step.ID, Title: kit.Lit(r.columnName(step, i == 0)), Numeric: true, NoWrap: true,
+			ID: step.ID, Title: r.heading(ctx, step, i == 0), Numeric: true, NoWrap: true,
 			Value: func(row widgets.MatrixRow) string {
 				if i < len(row.Values) {
 					return row.Values[i]
@@ -92,11 +101,13 @@ func (r *report) sheet(ctx context.Context, table rx.Getter[reports.Table]) h.No
 	cols := table(rx.Untracked()).Columns
 	label := kit.Msg("web.reports.paper.table")
 	if len(cols) > 1 {
-		label = kit.Msg("web.reports.paper.tablePart",
-			i18n.Str("from", r.columnName(cols[0], true)),
-			i18n.Str("to", r.columnName(cols[len(cols)-1], false)))
+		label = design.LiveText(ctx, func() string {
+			return i18n.T(ctx, "web.reports.paper.tablePart", i18n.Str("from", r.columnName(cols[0], true)), i18n.Str("to", r.columnName(cols[len(cols)-1], false)))
+		})
 	} else if len(cols) == 1 {
-		label = kit.Msg("web.reports.paper.tableOne", i18n.Str("name", r.columnName(cols[0], true)))
+		label = design.LiveText(ctx, func() string {
+			return i18n.T(ctx, "web.reports.paper.tableOne", design.Named("name", r.columnName(cols[0], true)))
+		})
 	}
 	return widgets.Table(ctx, widgets.TableOpts[widgets.MatrixRow]{
 		Common: kit.Common{AriaLabel: label}, Columns: columns, Rows: rows, Dense: true, Ruled: true,
@@ -146,7 +157,7 @@ func (r *report) paper(ctx context.Context, now rx.Getter[opus]) h.Node {
 			panel("table", kit.Msg("web.reports.paper.table"), func(ctx context.Context) h.Node {
 				return r.halves(ctx, func(t *rx.Track) reports.Table { return now(t).full.Table })
 			}),
-			list("went", kit.Msg("web.reports.went"), func(t *rx.Track) reports.By { return reports.By(r.rc.Query(t, byKey)) }, func(t *rx.Track) reports.List { return page(t).Went }),
+			list("went", kit.Msg("web.reports.went"), func(t *rx.Track) reports.By { return byIn(t, r, page(t).Ways) }, func(t *rx.Track) reports.List { return page(t).Went }),
 			list("came", kit.Msg("web.reports.came"), rx.Const(reports.ByCategory), func(t *rx.Track) reports.List { return page(t).Came }),
 		}
 		for i := range lists {

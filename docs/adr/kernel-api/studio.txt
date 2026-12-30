@@ -111,6 +111,8 @@ const Quote
 const Records
 const Rose
 const Rows
+const RuleFigure
+const RuleUsed
 const Same
 const Shares
 const Show
@@ -451,6 +453,10 @@ ValueValue
 ChangeValue
 }
 type MessageKind string
+type Opener interface {
+OpenWall(ctx context.Context, q TilesQuery) (WallOpen, error)
+OpenWallStart(ctx context.Context, q TilesQuery) (WallStart, error)
+}
 type Order string
 type Page struct {
 // CanEdit is false for a member who may only look.
@@ -483,6 +489,8 @@ Missing[]string
 ShownShown
 }
 type Row struct {
+// ID and Title are those of the record. The everyday amount of the flex method is the budget
+// budgeting.EverydayID and has no title: a page names it in the language of the person.
 ID, Titlestring
 // About is the category of a transaction, otherwise the account it belongs to. It may be empty.
 Aboutstring
@@ -491,6 +499,9 @@ Daytime.Time
 // Amount is in the record's own currency: what a transaction moved, a balance, what is spent of
 // a budget or category, what a goal has, what a bill asks. It is nil for a to-do.
 Amount*money.Money
+// Whole is the amount of the whole transaction when only some of its lines are asked for. Amount is
+// then what those come to.
+Whole*money.Money
 // Of is the limit of a budget or the target of a goal, and Used how much of it that is in whole
 // percent, rounded down.
 Of*money.Money
@@ -531,6 +542,9 @@ Trouble*Trouble
 // Doubts are what a saved tile of an earlier version may show otherwise than before. They are for the
 // household to look at: once somebody saves the tile, with or without a change, there are none.
 Doubts[]Doubt
+// Twins are the records in its formulas that share their name with another one of their kind, so that it can say which
+// of them it is about.
+Twins[]Twin
 
 Lines[]LineShown
 Rows[]Row
@@ -643,6 +657,10 @@ Currencies[]string
 Problem*kernel.Problem
 }
 type TroubleKind string
+type Twin struct {
+Namestring
+Madetime.Time
+}
 type Use struct {
 KindUseKind
 ID, Titlestring
@@ -667,6 +685,12 @@ type WallOpen struct {
 PagePage
 TilesTileList
 Shownmap[string]Shown
+}
+type WallStart struct {
+PagePage
+TilesTileList
+Shownmap[string]Shown
+Completebool
 }
 type Width int
 type Words struct {

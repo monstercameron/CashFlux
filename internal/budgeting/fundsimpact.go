@@ -54,11 +54,6 @@ func (i FundsImpact) Touches(s FundsScope) bool {
 	return false
 }
 
-// MovesRealMoney reports whether an account balance changes. Every budgets-page
-// action answers false; the method exists so the UI states that rather than
-// leaving the user to wonder whether "Release unused funds" emptied something.
-func (i FundsImpact) MovesRealMoney() bool { return i.Touches(ScopeAccountBalance) }
-
 // The page's actions, described once. Keeping them together is what keeps them
 // consistent — and makes it obvious when a new action is added without one.
 var (
@@ -100,18 +95,4 @@ var (
 var FundsActions = []FundsImpact{
 	ImpactTopUpThisPeriod, ImpactTopUpPermanent, ImpactRelease,
 	ImpactCover, ImpactAdjustAll, ImpactDeleteBudget, ImpactRemoveRecurringCover,
-}
-
-// TopUpImpact picks the top-up description for the chosen duration and whether
-// the raise is funded from other budgets — the two choices the form offers.
-func TopUpImpact(permanent, funded bool) FundsImpact {
-	out := ImpactTopUpThisPeriod
-	if permanent {
-		out = ImpactTopUpPermanent
-	}
-	if funded {
-		scopes := append([]FundsScope(nil), out.Scopes...)
-		out.Scopes = append(scopes, ScopeOtherBudgets)
-	}
-	return out
 }

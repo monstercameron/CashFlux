@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -24,8 +25,12 @@ type area struct{ s service }
 
 var _ API = area{}
 
+// BookDue books the bills and income that are due and book themselves, and returns how many. That is the work of
+// another area, done in the step that saves the run, so that all of a run is one change.
+type BookDue func(tx *kernel.Tx) (int, error)
+
 // New returns the workflows of a household.
-func New(k *kernel.Kernel) API { return area{service{k}} }
+func New(k *kernel.Kernel, book BookDue) API { return area{service{k, book}} }
 
 // mostRunsOfOne is how many runs a page of one workflow lists.
 const mostRunsOfOne = 5
@@ -37,8 +42,9 @@ func (a area) canEdit() bool { return a.s.k.Allows(kernel.EditRecords) }
 
 // look answers a query with the workflows and their runs at hand.
 func look[T any](ctx context.Context, a area, read func(view) (T, error)) (T, error) {
-	return kernel.Query(ctx, a.s.k, func(r kernel.Reader) (T, error) {
+	return kernel.Query(Quietly(ctx), a.s.k, func(r kernel.Reader) (T, error) {
 		v, err := readView(r, a.s.k.Now(), a.s.k.Today())
+		v.book = a.s.book
 		if err != nil {
 			var none T
 			return none, err
@@ -129,14 +135,38 @@ func (v view) details(w workflow.Workflow) (Details, error) {
 	if err != nil {
 		return Details{}, err
 	}
-	out := Details{Row: v.row(w, d.known), Today: v.today, Draft: d.draft(w)}
+	out := Details{Row: v.row(w, d.known), Today: v.today, Draft: d.draft(w), Currency: v.home.base}
+	if w.ID != RoundUpID && w.ID != SpareMoneyID {
+		if stamp, err := kernel.StampOf(v.r, kernel.Workflows, w.ID); err == nil {
+			out.Stamp = stamp
+		}
+	}
 	out.Names = v.names(out.Draft.Actions...)
 	if out.Draft.Only != nil {
 		figure := d.words.figures[out.Draft.Only.Name]
 		out.CompareAs = &figure
 	}
+	out.OnlyOutgoing = outgoingAlternative(out.Draft)
+	if w.ID == RoundUpID {
+		if out.LeftOut, err = leftOut(v.r, w.Actions[0].Step, v.today); err != nil {
+			return out, err
+		}
+	}
 	out.Now, err = v.try(w, d.known)
 	return out, err
+}
+
+// outgoingAlternative returns txn_amount < -X when a saved workflow flags new transactions for
+// review using txn_abs > X, so the page can offer counting spending only without altering saved data.
+func outgoingAlternative(d Draft) *Clause {
+	if d.Start.Kind != StartTxnAdded || d.Only == nil || d.Only.Name != "txn_abs" || d.Only.Is != More || d.Only.Amount == nil || d.Only.Amount.Amount <= 0 {
+		return nil
+	}
+	if !slices.ContainsFunc(d.Actions, func(a Action) bool { return a.Kind == ActionFlagReview }) {
+		return nil
+	}
+	neg := d.Only.Amount.Neg()
+	return &Clause{Name: "txn_amount", Is: Less, Amount: &neg}
 }
 
 func (a area) Runs(ctx context.Context, limit int) (Runs, error) {
@@ -200,7 +230,11 @@ func (a area) Form(ctx context.Context, seed Seed) (Form, error) {
 		if err != nil {
 			return out, err
 		}
-		out.Figures = d.words.list()
+		named := ""
+		if out.Draft.Only != nil {
+			named = out.Draft.Only.Name
+		}
+		out.Figures = d.words.list(named)
 		return out, v.choices(&out)
 	})
 	form.CanEdit = a.canEdit()
@@ -250,7 +284,7 @@ func (v view) choices(form *Form) error {
 	}
 	seen := map[string]bool{}
 	if err := kernel.Each(v.r, kernel.Transactions, func(txn domain.Transaction) error {
-		for _, tag := range txn.Tags {
+		for _, tag := range domain.PersonTags(txn.Tags) {
 			if tag = strings.TrimSpace(tag); tag != "" && !seen[tag] {
 				seen[tag] = true
 				form.Tags = append(form.Tags, tag)
@@ -303,12 +337,11 @@ func (a area) Try(ctx context.Context, draft Draft) (Run, error) {
 	})
 }
 
-// try says what a workflow would do now. It is the calculation of a real run without the writing.
+// try says what a workflow would do now: it rehearses the run.
 func (v view) try(w workflow.Workflow, known names) (Run, error) {
-	e := trial(v.r, v.now, v.today)
 	at := occasion{event: w.Trigger.Kind}
 	if w.Trigger.Kind == workflow.TriggerTxnAdded {
-		txn, err := v.example(e, w)
+		txn, err := v.example(w)
 		if err != nil && !isBroken(err) {
 			return Run{}, err
 		}
@@ -323,10 +356,18 @@ func (v view) try(w workflow.Workflow, known names) (Run, error) {
 			at.transaction, at.causes = txn, []string{txn.ID}
 		}
 	}
-	run, _, err := e.prepare(w, at)
+	run, err := rehearse(v.r, v.now, v.book, w, at)
 	if isBroken(err) {
 		run.Problem, run.ProblemArgs = known.reason(v.home, w)
 		err = nil
+	}
+	if unrated, ok := err.(unratedError); ok {
+		run = begin(w, at, v.now)
+		run.Problem, run.ProblemArgs, err = ProblemNotCompared, []string{unrated.currency}, nil
+	}
+	if kernel.IsUnreadable(err) {
+		run = begin(w, at, v.now)
+		run.Problem, err = kernel.ProblemUnreadable, nil
 	}
 	if err != nil {
 		return Run{}, err
@@ -334,31 +375,55 @@ func (v view) try(w workflow.Workflow, known names) (Run, error) {
 	return v.run(run, true)
 }
 
-// example returns the latest transaction that a workflow would start for, or nil.
-func (v view) example(e *engine, w workflow.Workflow) (*domain.Transaction, error) {
+// rehearse returns the run that a workflow would have on an occasion.
+func rehearse(r kernel.Reader, now time.Time, book BookDue, w workflow.Workflow, at occasion) (run workflow.Run, err error) {
+	err = kernel.Rehearse(r, now, func(tx *kernel.Tx) error {
+		run, err = newEngine(tx, book).perform(w, at)
+		return err
+	})
+	return run, err
+}
+
+// example returns the latest transaction that a workflow would start for. When there is none, it is the latest one that a
+// run could not judge either, because its currency has no exchange rate, or nil.
+func (v view) example(w workflow.Workflow) (*domain.Transaction, error) {
 	all, err := kernel.List(v.r, kernel.Transactions)
 	if err != nil {
 		return nil, err
 	}
-	all = slices.DeleteFunc(all, func(t domain.Transaction) bool { return t.IsTransfer() || t.IsBalanceCheckpoint() })
-	slices.SortStableFunc(all, func(a, b domain.Transaction) int { return b.Date.Compare(a.Date) })
-	if len(all) == 0 {
+	newest := make([]*domain.Transaction, 0, len(all))
+	for i := range all {
+		if !all[i].IsTransfer() && !all[i].OnlyCorrects() {
+			newest = append(newest, &all[i])
+		}
+	}
+	slices.SortStableFunc(newest, func(a, b *domain.Transaction) int { return b.Date.Compare(a.Date) })
+	if len(newest) == 0 {
 		return nil, nil
 	}
-	data, err := e.facts.data(w)
+	w = v.home.asTyped(w)
+	facts := facts{r: v.r, now: v.now}
+	data, err := facts.data(w)
 	if err != nil {
 		return nil, err
 	}
-	for i := range all[:min(len(all), mostTried)] {
-		matched, err := workflow.Eval(w.Condition, txncontext.New(all[i], *data))
+	var unjudged *domain.Transaction
+	for _, t := range newest[:min(len(newest), mostTried)] {
+		about := txncontext.New(*t, *data)
+		matched, err := workflow.Eval(w.Condition, about)
 		if err != nil {
-			return nil, brokenError{err}
+			err = whyBroken(w, t, about, err)
+			if _, unrated := err.(unratedError); unrated {
+				unjudged = cmp.Or(unjudged, t)
+				continue
+			}
+			return nil, err
 		}
 		if matched {
-			return &all[i], nil
+			return t, nil
 		}
 	}
-	return nil, nil
+	return unjudged, nil
 }
 
 func (a area) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
@@ -377,8 +442,12 @@ func (a area) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
 		if err := problems.Err(); err != nil {
 			return err
 		}
+		w = workflow.Begun(w, workflow.Workflow{}, tx.Today())
 		// A schedule moves on when it runs, so a second submit is told apart by everything else.
-		return kernel.Create(tx, kernel.Workflows, w, func(w *workflow.Workflow) { w.Trigger = workflow.Trigger{Kind: w.Trigger.Kind} })
+		return kernel.Create(tx, kernel.Workflows, w, func(w *workflow.Workflow) {
+			*w = d.home.asTyped(*w)
+			w.Trigger = workflow.Trigger{Kind: w.Trigger.Kind}
+		})
 	})
 }
 
@@ -402,7 +471,7 @@ func (a area) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
 		if err := problems.Err(); err != nil {
 			return err
 		}
-		return kernel.Put(tx, kernel.Workflows, w)
+		return kernel.Put(tx, kernel.Workflows, workflow.Begun(w, before, tx.Today()))
 	})
 }
 
@@ -419,13 +488,15 @@ func (a area) SetOn(ctx context.Context, id string, on bool) (kernel.Receipt, er
 		if err := cmp.Or(err, readable(w)); err != nil || w.Enabled == on {
 			return err
 		}
-		if w.Enabled = on; on {
+		before := w
+		w.Enabled = on
+		if w = workflow.Begun(w, before, tx.Today()); on {
 			w.Trigger = fromToday(w.Trigger, tx.Today())
 			d, err := readDesk(tx, tx.Now(), tx.Today())
 			if err != nil {
 				return err
 			}
-			only, _ := d.words.split(w.Condition)
+			only, _ := d.words.split(d.home.calls.Shown(w.Condition))
 			problems := inDraft(d.home.problems(w, d.known), only != nil)
 			if err := problems.Err(); err != nil {
 				return err
@@ -466,7 +537,7 @@ func (a area) Run(ctx context.Context, workflowID, pressID string) (Ran, error) 
 		case w.Trigger.Kind == workflow.TriggerTxnAdded:
 			return refused("start.kind", ProblemNeedsTransaction)
 		}
-		e := newEngine(tx)
+		e := newEngine(tx, a.s.book)
 		at := occasion{event: workflow.TriggerManual, runID: pressID}
 		run, err := e.run(w, at)
 		if isBroken(err) {

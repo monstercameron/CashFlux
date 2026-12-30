@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -81,7 +82,7 @@ func (r *report) lineRecord(ctx context.Context, page rx.Getter[reports.Page], d
 	filters := r.sameFilters()
 	var actions []widgets.Action
 	hasLineFilter := false
-	for key, value := range map[string]string{"category": now.CategoryID, design.MemberKey: now.MemberID, "shop": now.Shop, "tag": now.Tag} {
+	for key, value := range map[string]string{"category": now.CategoryID, design.MemberKey: now.MemberID, "shop": now.Shop, "tag": design.JoinWord([]string{now.Tag})} {
 		if value != "" {
 			filters.Set(key, value)
 			hasLineFilter = true
@@ -93,16 +94,19 @@ func (r *report) lineRecord(ctx context.Context, page rx.Getter[reports.Page], d
 	if now.BudgetID != "" {
 		actions = append(actions, widgets.Action{ID: "budget", Label: kit.Msg("web.reports.budget"), Href: budgetsPage + openAddress(now.BudgetID)})
 	}
+	if codes := lineLeftOut(now); len(codes) > 0 && page(rx.Untracked()).CanEdit {
+		actions = append(actions, addRate(ctx, codes))
+	}
 	if n := len(now.PartOf); n > 0 {
 		of := now.PartOf[n-1]
-		actions = append(actions, widgets.Action{ID: "whole", Label: kit.Msg("web.reports.partOfLine", i18n.Str("name", lineName(ctx, of, wayOfID(of.ID)))), OnClick: func() { r.open(of.ID) }, Keep: true})
+		actions = append(actions, widgets.Action{ID: "whole", Label: kit.Msg("web.reports.partOfLine", design.Named("name", lineName(ctx, of, wayOfID(of.ID)))), OnClick: func() { r.open(of.ID) }, Keep: true})
 	}
 	return design.Record(ctx, design.RecordOpts{
-		Answer: func(t *rx.Track) []design.Sentence { return []design.Sentence{lineAnswer(ctx, page(t), detail(t))} }, Actions: actions,
+		Answer: func(t *rx.Track) []design.Sentence { return lineAnswer(ctx, page(t), detail(t)) }, Actions: actions,
 		Sections: []design.Section{
 			{
 				Title: kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, "web.reports.over."+string(page(t).StepKind)) }),
-				When:  func(t *rx.Track) bool { return len(detail(t).Points) > 1 && detail(t).Count > 0 },
+				When:  func(t *rx.Track) bool { return hasHeights(detail(t).Points) },
 				Body:  func(ctx context.Context) h.Node { return points(ctx, page, detail) },
 			},
 			{
@@ -124,13 +128,26 @@ func (r *report) lineRecord(ctx context.Context, page rx.Getter[reports.Page], d
 	})
 }
 
-func lineAnswer(ctx context.Context, p reports.Page, d reports.Detail) design.Sentence {
+// lineLeftOut returns the currencies without a rate in a line, or in what it is compared with.
+func lineLeftOut(d reports.Detail) []string { return design.Together(d.Missing, d.BeforeMissing) }
+
+// hasHeights reports whether there is something to draw. What has no exchange rate has no height.
+func hasHeights(points []reports.Point) bool {
+	return len(points) > 1 && slices.ContainsFunc(points, func(p reports.Point) bool { return !p.Amount.IsZero() })
+}
+
+// lineAnswer is what a line comes to, and then what that leaves out.
+func lineAnswer(ctx context.Context, p reports.Page, d reports.Detail) []design.Sentence {
 	key := "only"
 	switch {
 	case d.Count == 0:
-		return design.Say("web.reports.nothing")
+		return []design.Sentence{design.Say("web.reports.nothing")}
+	case len(d.Missing) > 0 && d.Line.Amount.IsZero():
+		return []design.Sentence{design.Say("web.reports.row.noRates", design.Word("currencies", design.Listed(ctx, d.Missing)))}
 	case d.Income:
 		key = "income"
+	case d.Line.Change != nil && d.Line.Change.Way == reports.Fresh && len(d.BeforeMissing) > 0:
+		// There was something before, only nobody knows how much.
 	case d.Line.Change != nil:
 		key = string(d.Line.Change.Way)
 	}
@@ -138,7 +155,11 @@ func lineAnswer(ctx context.Context, p reports.Page, d reports.Detail) design.Se
 	if d.Line.Change != nil {
 		parts = append(parts, design.Figure("change", whole(d.Line.Change.By), design.Plain))
 	}
-	return design.Say("web.reports.row."+key, parts...)
+	out := []design.Sentence{design.Say("web.reports.row."+key, parts...)}
+	if codes := lineLeftOut(d); len(codes) > 0 {
+		out = append(out, design.Say("web.reports.because.missing", design.Word("currencies", design.Listed(ctx, codes))))
+	}
+	return out
 }
 
 func points(ctx context.Context, page rx.Getter[reports.Page], detail rx.Getter[reports.Detail]) h.Node {
@@ -156,7 +177,7 @@ func points(ctx context.Context, page rx.Getter[reports.Page], detail rx.Getter[
 	}, nil)
 }
 
-// payments are those that count toward the line, the newest first.
+// payments are those that belong to the line, the newest first.
 func (r *report) payments(ctx context.Context, page rx.Getter[reports.Page], detail rx.Getter[reports.Detail]) h.Node {
 	return h.Fragment(
 		design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.reports.payments"), Plain: true, Rows: func(t *rx.Track) []design.Row {
@@ -179,8 +200,20 @@ func (r *report) payments(ctx context.Context, page rx.Getter[reports.Page], det
 	)
 }
 
-// note says why less counts than was paid.
+// note says why less counts than was paid, or nothing at all.
 func note(ctx context.Context, p reports.Payment) string {
+	less := noteLess(ctx, p)
+	if !p.NoRate {
+		return less
+	}
+	without := i18n.T(ctx, "web.reports.notInTotal", i18n.Str("currency", p.Counted.Currency))
+	if less == "" {
+		return without
+	}
+	return i18n.T(ctx, "web.reports.inAll.missing", i18n.Str("total", less), i18n.Str("missing", without))
+}
+
+func noteLess(ctx context.Context, p reports.Payment) string {
 	switch {
 	case p.Whole == nil:
 		return ""

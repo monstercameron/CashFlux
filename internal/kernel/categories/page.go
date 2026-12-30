@@ -9,18 +9,25 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/catname"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
-	"github.com/monstercameron/CashFlux/internal/lookback"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/schedulec"
 )
 
 func (s service) Page(ctx context.Context, view View) (Page, error) {
 	out, err := query(ctx, s, func(b *books) (Page, error) {
+		if err := b.readStamps(); err != nil {
+			return Page{}, err
+		}
+		if err := kernel.Turn(b.r); err != nil {
+			return Page{}, err
+		}
 		v, err := b.view(view)
 		if err != nil {
 			return Page{}, err
@@ -30,6 +37,9 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 			Standing: b.standing(), Count: len(b.all), Matching: len(v.found), Twins: b.twins(),
 		}
 		if out.Spending, err = v.side(Spending); err != nil {
+			return Page{}, err
+		}
+		if err := kernel.Turn(b.r); err != nil {
 			return Page{}, err
 		}
 		if out.Income, err = v.side(Income); err != nil {
@@ -87,95 +97,38 @@ type viewed struct {
 	last map[string]time.Time
 	// maxLast memoizes max LastUsed across each category's subtree.
 	maxLast map[string]time.Time
-	// found are those the search finds by their name, and all of them without a search.
+	// found are those the search finds by their name, and listed has those with what they are in and what is in
+	// them. Without a search it is all of them.
 	found     map[string]bool
-	shownMap  map[string]bool
+	listed    map[string]bool
 	searching bool
 	by        By
 	same      map[placed][]string
 }
 
 func (b *books) view(ask View) (*viewed, error) {
-	book, base, err := b.lookbackRange(b.since(), b.today)
-	if err != nil {
-		return nil, err
-	}
-	f, err := b.during(book, base, b.since(), b.today)
+	f, err := b.lately()
 	if err != nil {
 		return nil, err
 	}
 	words := catname.Plain(ask.Search)
-	v := &viewed{figures: f, last: b.lastUsed(), maxLast: map[string]time.Time{}, found: map[string]bool{}, shownMap: map[string]bool{}, searching: words != "", by: ask.By, same: b.same()}
+	v := &viewed{figures: f, last: b.lastUsed(), maxLast: map[string]time.Time{}, found: map[string]bool{}, listed: map[string]bool{}, searching: words != "", by: ask.By, same: b.same()}
 	for _, c := range b.all {
-		if strings.Contains(catname.Plain(c.Name), words) {
-			v.found[c.ID] = true
+		if !strings.Contains(catname.Plain(c.Name), words) {
+			continue
 		}
-	}
-	if v.searching {
-		for id := range v.found {
-			v.shownMap[id] = true
-			for at := b.parent[id]; at != ""; at = b.parent[at] {
-				v.shownMap[at] = true
-			}
-		}
-		var markDown func(id string)
-		markDown = func(id string) {
-			for _, child := range b.in[id] {
-				if !v.shownMap[child] {
-					v.shownMap[child] = true
-				}
-				markDown(child)
-			}
-		}
-		for id := range v.found {
-			markDown(id)
+		v.found[c.ID] = true
+		for _, id := range slices.Concat(b.above(c.ID), b.within(c.ID)) {
+			v.listed[id] = true
 		}
 	}
 	return v, nil
 }
 
-// singleView computes figures only for id's subtree (used by Category drawer opens).
-func (b *books) singleView(id string) (*viewed, error) {
-	book, base, err := b.lookbackRange(b.since(), b.today)
-	if err != nil {
-		return nil, err
-	}
-	f, err := b.during(book, base, b.since(), b.today)
-	if err != nil {
-		return nil, err
-	}
-	inSubtree := make(map[string]bool)
-	for _, sub := range b.within(id) {
-		inSubtree[sub] = true
-	}
-	last := map[string]time.Time{}
-	for _, t := range b.transactions {
-		day := dateutil.CalendarDayUTC(t.Date)
-		if day.After(b.today) {
-			continue
-		}
-		for _, cid := range filed(t) {
-			if inSubtree[cid] && day.After(last[cid]) {
-				last[cid] = day
-			}
-		}
-	}
-	return &viewed{figures: f, last: last, maxLast: map[string]time.Time{}, found: map[string]bool{}, shownMap: map[string]bool{}, same: b.same()}, nil
-}
-
-// shows reports whether a category is in the list: the search finds it, something it is in, or
-// something in it.
-func (v *viewed) shows(id string) bool {
-	if !v.searching {
-		return true
-	}
-	return v.shownMap[id]
-}
-
 func (v *viewed) side(kind Kind) (Side, error) {
 	out := Side{Total: v.shown(v.sides[kind])}
 	for _, id := range v.in[""] {
-		if kindOf(v.byID[id]) != kind || !v.shows(id) {
+		if kindOf(v.byID[id]) != kind || !v.listed[id] {
 			continue
 		}
 		c, err := v.category(id)
@@ -200,7 +153,7 @@ func (v *viewed) category(id string) (Category, error) {
 	icon, chosen := v.icon(id)
 	out := Category{ID: id, Name: c.Name, Kind: kindOf(c), Deductible: deducts(c), Color: v.color(id), Icon: icon, IconChosen: chosen, Twin: len(v.same[v.placed(id)]) > 0, InNames: v.names(v.in[id])}
 	var err error
-	if out.Stamp, err = kernel.StampOf(v.r, kernel.Categories, id); err != nil {
+	if out.Stamp, err = v.stampOf(id); err != nil {
 		return Category{}, err
 	}
 	if out.Used, err = v.used(id); err != nil {
@@ -218,7 +171,7 @@ func (v *viewed) category(id string) (Category, error) {
 		return Category{}, err
 	}
 	for _, child := range v.in[id] {
-		if !v.shows(child) {
+		if !v.listed[child] {
 			continue
 		}
 		in, err := v.category(child)
@@ -274,6 +227,7 @@ func (v *viewed) read(out *Category, total, own *sum) error {
 		}
 	}
 	out.Total = v.shown(total)
+	out.AllBack = out.Activity == Active && out.Count == 0 && v.refunded[out.ID]
 	if own != nil {
 		part := v.shown(own)
 		out.Own = &part
@@ -286,13 +240,19 @@ func (s service) Category(ctx context.Context, id string) (Details, error) {
 		if !b.exists(id) {
 			return Details{}, kernel.ErrNotFound
 		}
-		v, err := b.singleView(id)
+		v, err := b.view(View{})
 		if err != nil {
 			return Details{}, err
 		}
 		out := Details{Since: b.since(), Today: b.today, CanEdit: s.k.Allows(kernel.EditRecords)}
 		if out.Category, err = v.category(id); err != nil {
 			return Details{}, err
+		}
+		if other, err := v.otherTotal(id); err != nil {
+			return Details{}, err
+		} else if other.count > 0 && (other.amount != 0 || len(other.missing) > 0) {
+			part := v.shown(other)
+			out.Other = &part
 		}
 		if above := b.parent[id]; above != "" {
 			part, err := b.choice(above)
@@ -309,12 +269,17 @@ func (s service) Category(ctx context.Context, id string) (Details, error) {
 		if out.Budgeted = out.Kind == Income; out.Budgeted {
 			return out, nil
 		}
-		budgets, err := kernel.List(b.r, kernel.Budgets)
+		method, err := kernelread.BudgetMethod(b.r)
 		if err != nil {
 			return Details{}, err
 		}
-		out.Budgeted = slices.ContainsFunc(budgets, func(budget domain.Budget) bool { return covers(b.all, budget)[id] })
-		out.Tax, err = b.taxWith(b.byID[id], v.book, v.base)
+		budgets, err := kernelread.LiveBudgets(b.r)
+		if err != nil {
+			return Details{}, err
+		}
+		// The flex method has one amount for all everyday spending and leaves no category without a plan.
+		out.Budgeted = method == budgeting.MethodFlex || slices.ContainsFunc(budgets, func(budget domain.Budget) bool { return covers(b.all, budget)[id] })
+		out.Tax, err = b.tax(b.byID[id])
 		return out, err
 	})
 }
@@ -324,7 +289,7 @@ func covers(all []domain.Category, budget domain.Budget) map[string]bool {
 	return categorytree.DescendantsOfAll(all, budget.TrackedCategoryIDs())
 }
 
-func (b *books) taxWith(c domain.Category, book *lookback.Book, base string) (*Tax, error) {
+func (b *books) tax(c domain.Category) (*Tax, error) {
 	if !c.Deductible {
 		return &Tax{}, nil
 	}
@@ -332,14 +297,7 @@ func (b *books) taxWith(c domain.Category, book *lookback.Book, base string) (*T
 	if line, ok := schedulec.LineOf(string(c.TaxLine), b.today.Year()); ok {
 		out.Line = TaxLine{Key: string(c.TaxLine), Number: line.Code}
 	}
-	yearFrom := lookback.Year(b.today.Year()).From
-	var year *figures
-	var err error
-	if book != nil && !yearFrom.Before(b.since()) {
-		year, err = b.during(book, base, yearFrom, b.today)
-	} else {
-		year, err = b.thisYear()
-	}
+	year, err := b.thisYear()
 	if err != nil {
 		return nil, err
 	}
@@ -353,7 +311,12 @@ func (b *books) taxWith(c domain.Category, book *lookback.Book, base string) (*T
 }
 
 func (s service) Choices(ctx context.Context, ask Ask) ([]Choice, error) {
-	return query(ctx, s, func(b *books) ([]Choice, error) { return b.choices(ask) })
+	return query(ctx, s, func(b *books) ([]Choice, error) {
+		if err := b.readStamps(); err != nil {
+			return nil, err
+		}
+		return b.choices(ask)
+	})
 }
 
 // shift says by how much the deductible spending of this year changes when it becomes that of others.
@@ -367,41 +330,31 @@ func (b *books) shift(before, after map[string]bool) (TaxShift, error) {
 		return TaxShift{}, err
 	}
 	var total sum
-	for _, change := range []struct {
-		from, unless map[string]bool
-		sign         int64
-	}{{after, before, 1}, {before, after, -1}} {
-		for id, counts := range change.from {
-			own := year.own[id]
-			if own == nil || !counts || change.unless[id] {
-				continue
-			}
-			var delta int64
-			var err error
-			if change.sign > 0 {
-				delta, err = money.Add(total.amount, own.amount)
-			} else {
-				delta, err = money.Sub(total.amount, own.amount)
-			}
-			if err != nil {
+	for id, own := range year.own {
+		if before[id] == after[id] {
+			continue
+		}
+		amount := own.amount
+		if before[id] {
+			if amount, err = money.Sub(0, amount); err != nil {
 				return TaxShift{}, err
 			}
-			total.amount = delta
-			if len(own.missing) > 0 && total.missing == nil {
-				total.missing = map[string]bool{}
-			}
-			maps.Copy(total.missing, own.missing)
+		}
+		if err := total.add(amount, own.missing); err != nil {
+			return TaxShift{}, err
 		}
 	}
 	size, err := money.Abs(total.amount)
-	if err != nil || size == 0 {
+	amount := money.New(size, year.base)
+	switch {
+	case err != nil:
 		return TaxShift{}, err
-	}
-	changed := total
-	changed.amount = size
-	amount := year.shown(&changed)
-	if total.amount > 0 {
+	case len(total.missing) > 0:
+		return TaxShift{Missing: slices.Sorted(maps.Keys(total.missing))}, nil
+	case total.amount > 0:
 		return TaxShift{Adds: &amount}, nil
+	case total.amount < 0:
+		return TaxShift{Drops: &amount}, nil
 	}
-	return TaxShift{Drops: &amount}, nil
+	return TaxShift{}, nil
 }

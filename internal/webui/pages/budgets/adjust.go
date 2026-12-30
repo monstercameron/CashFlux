@@ -10,7 +10,6 @@ import (
 	"sync"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
 
@@ -49,10 +48,11 @@ func (p *plan) adjusting(ctx context.Context, open asked) h.Node {
 	return design.Editor(ctx, design.EditorOpts[adjustDraft]{
 		Answer:    func(t *rx.Track) []design.Sentence { return a.opening(t) },
 		Initial:   start,
-		Close:     p.close,
+		Close:     p.back,
 		SaveLabel: kit.Msg("web.budgets.all.save"),
 		Saved:     kit.Msg("web.budgets.all.done"),
-		Fields:    a.fields, Says: a.says, SaysFirst: true, Save: a.save,
+		Fields:    func(m *validate.TypedForm[adjustDraft]) []widgets.FormField[adjustDraft] { return a.fields(ctx, m) },
+		Says:      a.says, SaysFirst: true, Save: a.save,
 		Reload: func(context.Context) (adjustDraft, func(context.Context, adjustDraft) (kernel.Receipt, error), error) {
 			a.mu.Lock()
 			defer a.mu.Unlock()
@@ -72,20 +72,26 @@ func (a *adjuster) opening(t *rx.Track) []design.Sentence {
 		return []design.Sentence{design.SayCount("web.budgets.all.mixed", len(preview.Changes))}
 	}
 	page, _ := a.plan.data.Get(t)
-	if len(page.Budgets) == 0 {
+	count := 0
+	for _, line := range page.Budgets {
+		if !line.TrackingOnly && (line.Standing == budgets.Unknown || line.Limit.IsPositive()) {
+			count++
+		}
+	}
+	if count == 0 {
 		return nil
 	}
-	if page.Planned.Amount.IsPositive() && page.Planned.Complete() {
-		return []design.Sentence{design.SayCount("web.budgets.all.now", len(page.Budgets),
-			design.Figure("amount", design.AmountText(page.Planned.Amount), design.Plain))}
+	if page.Budgeted.Amount.IsPositive() && page.Budgeted.Complete() {
+		return []design.Sentence{design.SayCount("web.budgets.all.now", count,
+			design.Figure("amount", design.AmountText(page.Budgeted.Amount), design.Plain))}
 	}
-	return []design.Sentence{design.SayCount("web.budgets.all.nowMixed", len(page.Budgets))}
+	return []design.Sentence{design.SayCount("web.budgets.all.nowMixed", count)}
 }
 
-func (a *adjuster) fields(m *validate.TypedForm[adjustDraft]) []widgets.FormField[adjustDraft] {
+func (a *adjuster) fields(ctx context.Context, m *validate.TypedForm[adjustDraft]) []widgets.FormField[adjustDraft] {
 	how := options("all.", once, always)
 	for i := range how {
-		how[i].Label = kit.Msg("web.budgets.all."+how[i].Value, i18n.Str("month", design.Month(a.asked.day)))
+		how[i].Label = during(ctx, "web.budgets.all."+how[i].Value, a.asked.day)
 	}
 	return []widgets.FormField[adjustDraft]{
 		design.PercentInput(m, widgets.Field{Name: "percent", Label: kit.Msg("web.budgets.all.percent"), Help: kit.Msg("web.budgets.all.help"), Required: true},
@@ -106,25 +112,27 @@ func (a *adjuster) adjustment(d adjustDraft) budgets.Adjustment {
 // says what each budget would go to. The total stands in the opening sentence.
 func (a *adjuster) says(ctx context.Context, d adjustDraft) ([]design.Sentence, error) {
 	if d.Percent == nil || *d.Percent == 0 {
-		a.live.Set(nil)
+		design.WhenHeard(ctx, func() { a.live.Set(nil) })
 		return nil, nil
 	}
 	preview, err := a.plan.area.AdjustPreview(ctx, a.adjustment(d))
 	if err != nil {
-		a.live.Set(nil)
+		design.WhenHeard(ctx, func() { a.live.Set(nil) })
 		return nil, err
 	}
-	a.mu.Lock()
-	a.stamps, a.of = preview.Stamps, d
-	a.mu.Unlock()
-	a.live.Set(&preview)
+	design.WhenHeard(ctx, func() {
+		a.mu.Lock()
+		a.stamps, a.of = preview.Stamps, d
+		a.mu.Unlock()
+		a.live.Set(&preview)
+	})
 	var out []design.Sentence
 	for _, change := range preview.Changes {
 		out = append(out, design.Say("web.budgets.all.row", design.Word("budget", change.Name),
 			design.Word("before", design.AmountText(change.Before)), design.Word("after", design.AmountText(change.After))))
 	}
 	if len(preview.LeftOut) > 0 {
-		out = append(out, design.Say("web.budgets.all.left", design.Word("budgets", joinWords(ctx, preview.LeftOut))))
+		out = append(out, design.Say("web.budgets.all.left", design.Word("budgets", design.Listed(ctx, preview.LeftOut))))
 	}
 	return out, nil
 }

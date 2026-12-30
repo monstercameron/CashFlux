@@ -4,6 +4,7 @@ package documents
 
 import (
 	"context"
+	"sync"
 
 	"github.com/monstercameron/GoWebFrameWerks/app"
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -28,6 +29,8 @@ type review struct {
 	shown  *rx.Signal[map[string]int]
 	// reading is the panel with the questions about the file.
 	reading *h.ElRef
+	// asked are the questions that were open while this review is on the page, see stays.
+	asked sync.Map
 	// places are the lists of lines, by the words of their titles.
 	places map[string]*h.ElRef
 }
@@ -111,7 +114,7 @@ func (r *review) mainLabel(ctx context.Context, now documents.Review) string {
 	case now.Counts.New == 0:
 		return i18n.T(ctx, "web.documents.review.finish")
 	}
-	return i18n.Plural(ctx, "web.documents.review.add", float64(now.Counts.New), i18n.Int("count", now.Counts.New))
+	return design.Plural(ctx, "web.documents.review.add", now.Counts.New)
 }
 
 func (r *review) main(ctx context.Context) {
@@ -132,7 +135,11 @@ func (r *review) next(after string) {
 	now := r.now(rx.Untracked())
 	if after == "" && openQuestion(now) {
 		r.reading.ScrollIntoView(h.ScrollOpts{Block: "nearest"})
-		r.reading.Find("select, input, button").Focus()
+		first := r.reading.Find("select[data-asks], [data-asks] button")
+		if !first.IsConnected() {
+			first = r.reading.Find("select, input, button")
+		}
+		first.Focus()
 		return
 	}
 	next := ""
@@ -155,7 +162,7 @@ func (r *review) next(after string) {
 }
 
 func (r *review) add(ctx context.Context, now documents.Review) {
-	done := kit.Lit(i18n.Plural(ctx, "web.documents.did.add", float64(now.Counts.New), i18n.Int("count", now.Counts.New)))
+	done := kit.Lit(design.Plural(ctx, "web.documents.did.add", now.Counts.New))
 	if now.Kind == documents.Receipt {
 		done = kit.Msg("web.documents.did.receipt")
 	}
@@ -225,8 +232,16 @@ func (r *review) opening(ctx context.Context, now documents.Review) *design.Open
 	default:
 		out.Answer = []design.Sentence{design.SayCount("web.documents.review.new", now.Counts.New, file, design.Word("account", now.Account))}
 	}
+	if now.Kind == documents.Statement && now.Counts.New > 0 {
+		// A file that was read the wrong way round shows here, before anything is added.
+		out.Answer = append(out.Answer, design.Say("web.documents.review.flows",
+			design.Figure("in", flow(ctx, now.Sums, moneyIn), design.Plain), design.Figure("out", flow(ctx, now.Sums, moneyOut), design.Plain)))
+	}
 	if now.Counts.Here > 0 && now.Counts.New > 0 {
 		out.Answer = append(out.Answer, design.SayCount("web.documents.review.here", now.Counts.Here))
+	}
+	if now.Settled > 0 {
+		out.Answer = append(out.Answer, design.SayCount("web.documents.review.settled", now.Settled))
 	}
 	if now.NoCategory > 0 {
 		out.Answer = append(out.Answer, design.SayCount("web.documents.review.noCategory", now.NoCategory))
@@ -237,6 +252,8 @@ func (r *review) opening(ctx context.Context, now documents.Review) *design.Open
 	case now.Check != nil && now.Check.Off != nil && now.Check.Off.IsZero():
 		out.Answer = append(out.Answer, design.Say("web.documents.review.adds"))
 	}
+	out.Attention = append(r.tookBackAttention(now), unsettledAttention(ctx, now)...)
+	out.Attention = out.Attention[:min(len(out.Attention), 3)]
 	return out
 }
 

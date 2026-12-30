@@ -12,7 +12,6 @@ import (
 	"context"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
@@ -42,17 +41,20 @@ func ViewWith(ctx context.Context, rc *router.Context, area credit.API, onOpenin
 		})
 	lift := onOpening != nil
 	if lift {
-		language := i18n.Locale(ctx)
+		language := design.Tongue(ctx)
 		rx.WatchSync(ctx, func(t *rx.Track) {
 			_ = language(t)
 			p, ok := data.Get(t)
-			if !ok || len(p.Cards) == 0 {
+			if !ok {
+				onOpening(&design.Opening{Pending: true})
+				return
+			}
+			if len(p.Cards) == 0 {
 				onOpening(nil)
 				return
 			}
 			onOpening(opening(ctx, p))
 		})
-		rx.OnCleanup(ctx, func() { onOpening(nil) })
 	}
 	return design.Load(ctx, design.LoadOpts[credit.Page]{Data: data, Lines: 6,
 		View: func(ctx context.Context, page rx.Getter[credit.Page]) h.Node { return body(ctx, rc, page, lift) },
@@ -61,14 +63,14 @@ func ViewWith(ctx context.Context, rc *router.Context, area credit.API, onOpenin
 
 // contents says which parts there are to draw.
 type contents struct {
-	empty, canEdit bool
-	member         string
+	empty, canEdit, shared bool
+	member                 string
 }
 
 func body(ctx context.Context, rc *router.Context, page rx.Getter[credit.Page], lift bool) h.Node {
 	return h.Key(func(t *rx.Track) contents {
 		p := page(t)
-		return contents{empty: len(p.Cards) == 0, canEdit: p.CanEdit, member: p.Member}
+		return contents{empty: len(p.Cards) == 0, canEdit: p.CanEdit, shared: p.SharedOnly, member: p.Member}
 	}, func(ctx context.Context, c contents) h.Node {
 		if c.empty {
 			return nothingYet(ctx, rc, c)
@@ -80,32 +82,27 @@ func body(ctx context.Context, rc *router.Context, page rx.Getter[credit.Page], 
 			})
 		}
 		items = append(items,
-			func(ctx context.Context) h.Node { return course(ctx, page) },
 			func(ctx context.Context) h.Node {
-				return beside(ctx,
+				return design.Pair(ctx,
 					func(ctx context.Context) h.Node { return cards(ctx, page) },
 					func(ctx context.Context) h.Node { return payments(ctx, page) },
 				)
 			},
+			func(ctx context.Context) h.Node { return course(ctx, page) },
 			about,
 		)
-		return stack(ctx, items...)
+		return design.Stacked(ctx, items...)
 	})
 }
 
-func stack(ctx context.Context, items ...func(context.Context) h.Node) h.Node {
-	return design.Stacked(ctx, items...)
-}
-
-// beside puts two parts next to each other where there is room.
-func beside(ctx context.Context, items ...func(context.Context) h.Node) h.Node {
-	return design.Pair(ctx, items...)
-}
-
 func nothingYet(ctx context.Context, rc *router.Context, c contents) h.Node {
-	if c.member != "" {
+	if c.shared || c.member != "" {
+		title := kit.Msg("web.credit.empty.shared")
+		if !c.shared {
+			title = kit.Msg("web.credit.empty.member", design.Named("member", c.member))
+		}
 		return design.EmptyState(ctx, widgets.EmptyOpts{
-			Title: kit.Msg("web.credit.empty.member", i18n.Str("member", c.member)), HeadingLevel: 2,
+			Title: title, HeadingLevel: 2,
 			Actions: []widgets.Action{{
 				ID: "everyone", Label: kit.Msg("web.credit.empty.everyone"), Variant: kit.Outline,
 				OnClick: func() { rc.SetQuery(memberKey, "") },

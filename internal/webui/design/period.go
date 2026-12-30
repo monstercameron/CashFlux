@@ -9,11 +9,14 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
 )
 
 // The words of the address that say which month or year a page shows.
@@ -24,10 +27,16 @@ const (
 
 // PeriodOpts parameterises Period and PeriodDays.
 type PeriodOpts struct {
-	// Today is the household's day, usually Kernel.Today.
+	// Today is the household's day, usually Runtime.Today, so that the name follows when a new day begins.
 	Today rx.Getter[time.Time]
 	// Years steps through years instead of months.
 	Years bool
+	// AsWideAsMonths is for years that stand where the page has its months otherwise: what is beside them, such as
+	// the switch between the two, then stays under the pointer.
+	AsWideAsMonths bool
+	// AlwaysWritten is for a page where an address without a month or year means another time: stepping to the
+	// current one writes it like any other.
+	AlwaysWritten bool
 }
 
 // Days is what Period shows, for a query. Both days are included, as everywhere in the kernel.
@@ -38,11 +47,18 @@ type Days struct{ From, To time.Time }
 func PeriodDays(rc *router.Context, o PeriodOpts) rx.Getter[Days] {
 	return func(t *rx.Track) Days {
 		first := o.first(o.Today(t))
-		if asked, err := time.Parse(o.layout(), rc.Query(t, o.key())); err == nil {
+		if asked, ok := readDay(o.layout(), rc.Query(t, o.key())); ok {
 			first = asked
 		}
 		return Days{From: first, To: o.step(first, 1).AddDate(0, 0, -1)}
 	}
+}
+
+// readDay reads a day, month or year of the address. One in a year that the kernel refuses as mistyped cannot
+// be read either: the page would show only that refusal.
+func readDay(layout, text string) (time.Time, bool) {
+	day, err := time.Parse(layout, text)
+	return day, err == nil && !day.IsZero() && kernel.CheckDay("", day) == nil
 }
 
 func (o PeriodOpts) key() string {
@@ -92,7 +108,7 @@ var (
 )
 
 // Period is ‹ March 2026 ›, for the scope of a page. The address holds ?month=2026-03, or
-// ?year=2026 with Years, and neither for the current one. The keys [ and ] step as well.
+// ?year=2026 with Years, and neither for the current one unless AlwaysWritten says so. The keys [ and ] step as well.
 //
 // The PeriodPicker of Widgets has a layout like this one, but its buttons move with the length of the
 // month and it cuts a long one off: monstercameron/GoWebFrameWidgets#315.
@@ -101,21 +117,34 @@ func Period(ctx context.Context, rc *router.Context, o PeriodOpts) h.Node {
 	step := func(by int) {
 		to := o.step(days(rx.Untracked()).From, by)
 		text := to.Format(o.layout())
-		if to.Equal(o.first(o.Today(rx.Untracked()))) {
+		if !o.AlwaysWritten && to.Equal(o.first(o.Today(rx.Untracked()))) {
 			text = ""
 		}
-		setWord(rc, o.key(), text)
+		SetWord(rc, o.key(), text)
 	}
-	width, write := periodNameStyle.Sheet(), Month
+	locale := i18n.Locale(ctx)
+	width, write := periodNameStyle.Sheet(), func(t *rx.Track, day time.Time) string {
+		if l := tongues[locale(t)]; l != nil {
+			return l.write(day, MonthFull)
+		}
+		return Month(day)
+	}
 	if o.Years {
-		width, write = yearNameStyle.Sheet(), func(day time.Time) string { return strconv.Itoa(day.Year()) }
+		write = func(_ *rx.Track, day time.Time) string { return strconv.Itoa(day.Year()) }
+		if !o.AsWideAsMonths {
+			width = yearNameStyle.Sheet()
+		}
 	}
 	label := "web.period." + o.key()
 	key := func(combo string, by int) h.Item {
 		return SingleKeyShortcut(ctx, combo, func(h.Event) {
-			if rc.PeekQuery(OpenKey) == "" { // a drawer covers the page
-				step(by)
+			if rc.PeekQuery(OpenKey) != "" { // a drawer covers the page
+				return
 			}
+			if rt, ok := rx.Use(ctx, runtimeKey); ok && rt.openDrawers.Load() > 0 {
+				return
+			}
+			step(by)
 		}, h.SkipEditable())
 	}
 	arrow := func(id string, icon Icon, label string, by int) h.Node {
@@ -126,13 +155,7 @@ func Period(ctx context.Context, rc *router.Context, o PeriodOpts) h.Node {
 	}
 	return h.Div(periodStyle.Sheet(), h.Role("group"), kit.Msg(label).Attr(ctx, "aria-label"), key("[", -1), key("]", 1),
 		arrow("period-before", iconBefore, label+".before", -1),
-		h.Span(width, h.Aria("live", "polite"), h.Text(func(t *rx.Track) string { return write(days(t).From) })),
+		h.Span(width, h.Aria("live", "polite"), h.Text(func(t *rx.Track) string { return write(t, days(t).From) })),
 		arrow("period-after", iconClosed, label+".after", 1),
 	)
-}
-
-// setWord changes what the page shows, in its address. It takes the place of the address before,
-// so that Back leaves the page instead of walking through every month looked at.
-func setWord(rc *router.Context, key, value string) {
-	rc.SetQuery(key, value, router.WithReplace(), router.WithScroll(false))
 }

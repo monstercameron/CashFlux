@@ -39,8 +39,10 @@ func (s service) Answer(ctx context.Context, importID string, question QuestionK
 		if err != nil {
 			return err
 		}
-		at := slices.IndexFunc(c.questions, func(q Question) bool { return q.Kind == question })
-		if at < 0 || !slices.ContainsFunc(c.questions[at].Options, func(o Choice) bool { return o.ID == choice }) {
+		at := slices.IndexFunc(c.questions, func(q Question) bool {
+			return q.Kind == question && slices.ContainsFunc(q.Options, func(o Choice) bool { return o.ID == choice })
+		})
+		if at < 0 {
 			return refuse(string(question), ProblemChoice)
 		}
 		switch question {
@@ -51,6 +53,9 @@ func (s service) Answer(ctx context.Context, importID string, question QuestionK
 			return in.readAs(tx, choice == Yes, cmp.Or(c.account.Currency, in.Currency, c.world.base), c.world.units)
 		case QuestionSums:
 			choice = strconv.FormatInt(c.miss(in), 10)
+		case QuestionWord:
+			means, word, _ := strings.Cut(choice, ":")
+			question, choice = question+QuestionKind(":"+word), means
 		}
 		if in.Answers == nil {
 			in.Answers = map[QuestionKind]string{}
@@ -71,7 +76,7 @@ func (c compared) reads(question QuestionKind, choice string) string {
 		}
 	case QuestionDecimal:
 		for _, mark := range []rune{'.', ','} {
-			if minor, ok := c.said.source.Amount(c.said.doubts.Decimal.Example, mark, c.said.units.Decimals(c.said.code)); ok && c.said.plain(minor, c.said.code) == choice {
+			if means, ok := c.said.means(mark); ok && means == choice {
 				return string(mark)
 			}
 		}
@@ -208,23 +213,37 @@ func (c compared) decide(v *verdict, d Decision) error {
 	case Leave:
 		ok, answer.TransactionID, answer.AccountID = true, "", ""
 	case Again:
+		if v.line.Decided == nil {
+			v.line.Direction = ""
+		}
 		v.line.Decided = nil
 		return nil
+	case CameIn, WentOut:
+		if v.said.Flaw != statement.Undirected {
+			return refuse("", ProblemDecision)
+		}
+		v.line.Direction = map[DecisionKind]statement.Meaning{CameIn: statement.MeansIn, WentOut: statement.MeansOut}[d.Kind]
+		return nil
+	case TakeOut:
+		ok = v.back != nil && v.back.payment != nil && (d.TransactionID == "" || d.TransactionID == v.back.payment.ID)
+		if ok {
+			answer.TransactionID, answer.AccountID = v.back.payment.ID, ""
+		}
 	case Separate:
 		// A line an earlier import had can be booked again only when its transaction is gone.
 		ok, answer.TransactionID, answer.AccountID = readable && !v.known, "", ""
-		answer.Beside = court.around(v)
+		answer.Beside = v.seen()
 	case Same:
 		if len(v.receipts) > 0 && (d.TransactionID == "" || d.TransactionID == v.receipts[0].importID) {
 			answer.TransactionID, answer.WaitingID = "", v.receipts[0].id()
 			ok = court.waitingFor(v, answer.WaitingID) != nil
 			break
 		}
-		if d.TransactionID == "" && len(v.others) > 0 && v.doubt == DoubtSame {
+		if d.TransactionID == "" && len(v.others) > 0 && (v.doubt == DoubtSame || v.doubt == DoubtSettled) {
 			t = v.others[0]
 		}
 		answer.TransactionID, answer.AccountID = t.ID, ""
-		ok = readable && !v.known && t.ID != "" && !court.claimed[t.ID] && court.fits(v, t)
+		ok = readable && !v.known && t.ID != "" && !court.claimed[t.ID] && (court.fits(v, t) || v.mayBeSettled(t))
 	case Transfer:
 		if d.TransactionID == "" && d.AccountID == "" && len(v.others) > 0 && v.doubt == DoubtTransfer {
 			t = v.others[0]
@@ -272,6 +291,7 @@ func (s service) EditLine(ctx context.Context, importID string, e LineEdit) (ker
 		l.Edit = &edit{Day: dateutil.CalendarDayUTC(e.Day), Text: strings.Join(strings.Fields(e.Text), " "), Amount: e.Amount.Amount}
 		category := e.CategoryID
 		l.CategoryID, l.ProposedID, l.FromID, l.Decided = &category, "", e.FromAccountID, nil
+		l.AsIncome = e.AsIncome && Review{MoneyBackIn: w.moneyBackIn(account)}.MoneyBack(e)
 		return nil
 	})
 }
@@ -290,7 +310,7 @@ func (w *world) checkEdit(account domain.Account, e LineEdit) error {
 	case e.Amount.Currency != account.Currency:
 		problems.Add("amount", ProblemCurrency, account.Currency)
 	}
-	if _, ok := w.category[e.CategoryID]; !ok && e.CategoryID != "" {
+	if cat, ok := w.category[e.CategoryID]; e.CategoryID != "" && (!ok || e.Amount != nil && !domain.CategoryFits(cat.Kind, e.Amount.IsPositive(), false)) {
 		problems.Add("category", ProblemCategory)
 	}
 	if from, ok := w.account[e.FromAccountID]; e.FromAccountID != "" && (!ok || !(&court{account: account}).otherAccount(from)) {
@@ -304,14 +324,43 @@ func (s service) Categorize(ctx context.Context, importID, categoryID string, li
 		if err := categoryExists(tx, categoryID); err != nil {
 			return err
 		}
+		var cat domain.Category
+		if categoryID != "" {
+			var err error
+			if cat, err = kernel.Require(tx, kernel.Categories, categoryID); err != nil {
+				return err
+			}
+		}
+		var verdicts map[string]verdict
 		for _, id := range lineIDs {
 			if x := in.partOf(id); x != nil {
+				if categoryID != "" && !domain.CategoryFits(cat.Kind, false, false) {
+					return refuse("category", ProblemCategory)
+				}
 				x.CategoryID, x.ProposedID = &categoryID, ""
 				continue
 			}
 			l := in.line(id)
 			if l == nil {
 				return fmt.Errorf("%w: line %q", kernel.ErrNotFound, id)
+			}
+			if categoryID != "" && cat.Kind == domain.KindIncome {
+				if verdicts == nil {
+					c, err := s.compare(tx, in, tx.Now())
+					if err != nil {
+						return err
+					}
+					verdicts = make(map[string]verdict, len(c.verdicts))
+					for _, v := range c.verdicts {
+						verdicts[v.line.ID] = v
+					}
+				}
+				if v, ok := verdicts[id]; ok && !domain.CategoryFits(cat.Kind, v.booked > 0, false) {
+					return refuse("category", ProblemCategory)
+				}
+			}
+			if l.CategoryID == nil || *l.CategoryID != categoryID {
+				l.AsIncome = false // what somebody said about the category before
 			}
 			l.CategoryID, l.ProposedID = &categoryID, ""
 		}

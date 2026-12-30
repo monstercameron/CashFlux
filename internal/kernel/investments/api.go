@@ -48,8 +48,8 @@ type API interface {
 	// theirs, so the difference goes to the shares without one. Fewer shares, or less money, than
 	// those purchases have is ProblemPurchases at "shares" or "paid".
 	//
-	// With another account it moves the holding there as it is, with its sales, and keeps its id. No
-	// balance changes and nothing is booked: dividends stay where the money arrived. The two accounts
+	// With another account it moves what is still held there as it is, leaving past sales and dividends
+	// in the old account, and keeps its id. No balance changes and nothing is booked. The two accounts
 	// need the same currency, else it is ProblemOtherAccount at "account". A holding of the same security
 	// that is there already stays beside it.
 	Edit(ctx context.Context, edit Edit) (kernel.Receipt, error)
@@ -101,11 +101,11 @@ type API interface {
 	// by now it is kernel.ErrConflict, and with an Unsure column ProblemColumns at "columns".
 	Import(ctx context.Context, file Import) (kernel.Receipt, error)
 
-	// SetCurrency says in which currency the Unclear holdings and sales of an account were entered. It
-	// changes no amount, and nothing at all when none is unclear. A currency CashFlux does not know is
-	// ProblemUnknown at "currency", and one with another number of decimals than the household's, in
-	// whose cents the amounts were saved, ProblemDecimals.
-	SetCurrency(ctx context.Context, accountID, currency string) (kernel.Receipt, error)
+	// SetCurrency says what the amounts of the Unclear holdings and sales of an account are, with one of its
+	// Readings. It accepts every currency, and changes nothing at all when none is unclear. A currency CashFlux
+	// does not know is ProblemUnknown at "currency". An answer without Then that could mean two amounts is
+	// ProblemThen at "then".
+	SetCurrency(ctx context.Context, accountID string, answer Answer) (kernel.Receipt, error)
 
 	// SetTargets saves how much of each class the household wants. Together they must be 100%, else
 	// ProblemTargets at "targets" with the sum. None at all, or only empty
@@ -144,9 +144,14 @@ const (
 	ProblemIndex          = "investments.problem.index"
 	ProblemIndexDuplicate = "investments.problem.indexDuplicate"
 	ProblemUnclear        = "investments.problem.unclear" // nobody has said in which currency the amounts are
+	ProblemWrong          = "investments.problem.wrong"   // the name of a holding whose numbers cannot be right
 	ProblemUnknown        = "investments.problem.unknownCurrency"
-	ProblemDecimals       = "investments.problem.decimals" // the currency the amounts were entered in
-	// ProblemOtherAccount has the currency of the account the holding is in.
+	// NoticeSplit says that more shares at the same cost were taken for a split of shares: every purchase kept
+	// its day and its cost, and got its part of the new shares.
+	NoticeSplit = "investments.notice.split"
+
+	// ProblemThen is an answer that could mean two amounts: Answer.Then says which.
+	ProblemThen         = "investments.problem.then"
 	ProblemOtherAccount = "investments.problem.otherAccount"
 	ProblemTable        = "investments.problem.table" // there is no table, or it is longer than 20,000 lines
 )
@@ -208,7 +213,8 @@ type Page struct {
 	Today time.Time
 	// CanEdit is false for a member who may only look.
 	CanEdit bool
-	// Empty means the household has no investment account. Then only Today and CanEdit are filled in.
+	// Empty means the household has no investment account and no recorded sales. Then only Today and
+	// CanEdit are filled in.
 	Empty bool
 	// Scopes are the filters to offer.
 	Scopes Scopes
@@ -222,6 +228,8 @@ type Page struct {
 	Behind []Behind
 	// Unclear are the accounts shown with holdings or sales whose currency nobody knows, by name.
 	Unclear []Unclear
+	// Wrong are the holdings shown whose numbers cannot be right, by name. They count in no total and no share.
+	Wrong []Choice
 
 	// From is the day whose end opens the window. It is not before the first record of the accounts
 	// shown.
@@ -250,15 +258,15 @@ type Page struct {
 
 	Mix  Mix
 	Fees Fees
-	// Sales are all sales in the accounts shown, also in accounts that do not count, by calendar year,
-	// the latest first.
+	// Sales are all sales in the accounts of the view, including archived accounts and accounts that do
+	// not count (unless a single account is chosen), by calendar year, the latest first.
 	Sales []SaleYear
 }
 
 // Scopes are the filters that make sense for this household. A list with nothing to choose from is
 // empty.
 type Scopes struct {
-	// Members are those who own an investment account, with the Household as an entry without a name.
+	// Members are all members once one of them owns an investment account, also those without one, with the Household as an entry without a name.
 	// It is empty when there are fewer than two entries.
 	Members []Choice
 	// Groups are the household's groups with an investment account in them, in their own order.
@@ -286,6 +294,8 @@ const (
 	NoHoldings Way = "noHoldings"
 	// NoRates means that no account that counts has an exchange rate.
 	NoRates Way = "noRates"
+	// NoneOwned means that the member of the view owns no investment account and no part of one.
+	NoneOwned Way = "noneOwned"
 	// NoneCounted means that every account shown is left out of the household's totals by choice.
 	NoneCounted Way = "noneCounted"
 )
@@ -316,19 +326,20 @@ type Opening struct {
 	OldBalances int
 }
 
+// WholePercent is 100% as the Percent of a Target is counted, in hundredths of a percent. No target is above it.
+const WholePercent = 10_000
+
+// Against reports that a result of another time went the other way than the gain at the top, which counts from the
+// day each holding was bought. Next to each other the two look wrong until somebody says so. An answer that leaves a
+// currency out is compared with nothing.
+func (o Opening) Against(earned money.Money) bool {
+	return len(o.Worth.Missing) == 0 && (o.Way == Up && earned.IsNegative() || o.Way == Down && earned.IsPositive())
+}
+
 // Behind is an account whose holdings are worth more than its balance.
 type Behind struct {
 	AccountID, Account string
 	Balance, Holdings  money.Money
-}
-
-// Unclear is an account whose older holdings and sales do not say in which currency they are.
-type Unclear struct {
-	AccountID, Account string
-	HoldingIDs         []string
-	SaleIDs            []string
-	// Entered is the household's currency, which the forms showed, and Currency that of the account.
-	Entered, Currency string
 }
 
 // Account is an investment account with what it holds.
@@ -356,7 +367,9 @@ type Account struct {
 type Row struct {
 	ID, Name, Ticker   string
 	AccountID, Account string
-	Shares             Decimal
+	// Currency is the currency of the holding's amounts, empty when Unclear.
+	Currency string
+	Shares   Decimal
 	// Unit is what Shares counts. Price is for one of them, so for an option it is that of a contract.
 	Unit Unit
 	// Expires is the last day of an option, zero when nobody has said it. Expired is true from the day
@@ -365,6 +378,9 @@ type Row struct {
 	Expired bool
 	// Unclear says that nobody knows in which currency its amounts are. All of them are nil then.
 	Unclear bool
+	// Wrong says that its numbers cannot be right, such as shares or a price below zero in a file that somebody
+	// changed. Shares is zero then and means nothing, the amounts are nil, and it can only be removed.
+	Wrong bool
 	// Price is nil when nobody has entered one. Priced is its day, zero when that is not known. Old is
 	// true for a price of more than 30 days ago, or of an unknown day.
 	Price  *Price
@@ -409,7 +425,7 @@ type Bought struct {
 	// CostUnknown says that nobody has said what it cost. Paid is zero then and means nothing.
 	CostUnknown bool
 	// Long says that the shares are held for more than a year: today is after the same day of the next
-	// year. For Feb 29 that is Mar 1 or later.
+	// year. From the last day of February it is Mar 1 or later.
 	Long  bool
 	Stamp kernel.Stamp
 }
@@ -449,7 +465,9 @@ type Sold struct {
 	Unit Unit
 	// Unclear says that nobody knows in which currency its amounts are. Received is zero then and means
 	// nothing.
-	Unclear  bool
+	Unclear bool
+	// Wrong says that the stored number of shares cannot be right. Shares is zero then and means nothing.
+	Wrong    bool
 	Received money.Money
 	// Gain is what was received less what the shares cost, negative for a loss, and nil when the cost
 	// is not known.
@@ -567,6 +585,8 @@ type Fees struct {
 	Missing []Fee
 	// Unknown is how many those are.
 	Unknown int
+	// Unpriced are the holdings with a fee and without a price, by name. Yearly leaves them out.
+	Unpriced []Fee
 }
 
 // Fee is what one holding costs in a year.
@@ -574,5 +594,6 @@ type Fee struct {
 	HoldingID, Name string
 	// Percent is the fee in percent, so 0.03% is 3000000.
 	Percent Decimal
-	Yearly  money.Money
+	// Yearly is empty in Fees.Unpriced.
+	Yearly money.Money
 }

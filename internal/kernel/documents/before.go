@@ -12,7 +12,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/staging"
 	"github.com/monstercameron/CashFlux/internal/statement"
 )
@@ -174,9 +173,7 @@ func oldSince(r kernel.Reader, b before) (since, []staging.TrailEntry, bool, err
 		if p := prints[t.ID]; p != "" && print(t) != p {
 			out.changed[t.ID] = true
 		}
-		if slices.ContainsFunc(accounts[t.AccountID].Reconciliations, func(m domain.Reconciliation) bool {
-			return t.Cleared && reconcile.Covers(m, t)
-		}) {
+		if inMatch(accounts[t.AccountID], t) {
 			out.ticked++
 		}
 	}
@@ -189,9 +186,7 @@ func oldSince(r kernel.Reader, b before) (since, []staging.TrailEntry, bool, err
 		if e.LinkedPrint != "" && print(cur) != e.LinkedPrint {
 			out.changed[e.ID] = true
 		}
-		if slices.ContainsFunc(accounts[cur.AccountID].Reconciliations, func(m domain.Reconciliation) bool {
-			return cur.Cleared && reconcile.Covers(m, cur)
-		}) {
+		if inMatch(accounts[cur.AccountID], cur) {
 			out.ticked++
 		}
 	}
@@ -252,7 +247,10 @@ func takeBackOld(tx *kernel.Tx, importID string, changed Changed) error {
 	if keepChanged {
 		keptGroups = keptTransferGroups(b, linked, byID, s.changed)
 	}
-	removed, keptLinked := 0, 0
+	if err := b.pass(tx, s.changed); err != nil {
+		return err
+	}
+	gone := map[string]domain.Transaction{}
 	for _, t := range b.booked {
 		if keepChanged && (s.changed[t.ID] || (t.TransferGroupID != "" && keptGroups[t.TransferGroupID])) {
 			t.SourceDocID = ""
@@ -264,26 +262,20 @@ func takeBackOld(tx *kernel.Tx, importID string, changed Changed) error {
 		if _, err := kernel.Delete(tx, kernel.Transactions, t.ID); err != nil {
 			return err
 		}
-		removed++
+		gone[t.ID] = t
 	}
-	for _, e := range linked {
-		cur, ok := byID[e.ID]
-		group := e.LinkedGroup
-		if group == "" && ok {
-			group = cur.TransferGroupID
-		}
-		if keepChanged && (!ok || s.changed[e.ID] || (group != "" && keptGroups[group])) {
-			if ok {
-				keptLinked++
-			}
-			continue
-		}
-		if err := kernel.Put(tx, kernel.Transactions, *e.LinkedBefore); err != nil {
-			return err
-		}
+	keptLinked, err := putBack(tx, linked, byID, func(id, group string) bool {
+		_, there := byID[id]
+		return keepChanged && (!there || s.changed[id] || group != "" && keptGroups[group])
+	})
+	if err != nil {
+		return err
 	}
-	if removed > 0 {
-		tx.Notify(NoticeTakenBack, removed)
+	if err := disband(tx, gone); err != nil {
+		return err
+	}
+	if len(gone) > 0 {
+		tx.Notify(NoticeTakenBack, len(gone))
 	}
 	if keptLinked > 0 {
 		tx.Notify(noticeKept, keptLinked)
@@ -292,6 +284,50 @@ func takeBackOld(tx *kernel.Tx, importID string, changed Changed) error {
 		return err
 	}
 	return in.save(tx)
+}
+
+// putBack gives payments that an import had made transfers back what they were before, but for those to
+// keep. It returns how many of these are there.
+func putBack(tx *kernel.Tx, linked []staging.TrailEntry, byID map[string]domain.Transaction, keep func(id, group string) bool) (kept int, err error) {
+	for _, e := range linked {
+		cur, ok := byID[e.ID]
+		if keep(e.ID, cmp.Or(e.LinkedGroup, cur.TransferGroupID)) {
+			if ok {
+				kept++
+			}
+			continue
+		}
+		if err := kernel.Put(tx, kernel.Transactions, *e.LinkedBefore); err != nil {
+			return 0, err
+		}
+	}
+	return kept, nil
+}
+
+// pass gives the transactions that a later import has too to that one. They are not in booked any more.
+func (b *before) pass(tx *kernel.Tx, changed map[string]bool) error {
+	own := map[string]bool{}
+	for _, t := range b.booked {
+		own[t.ID] = true
+	}
+	heirs, err := heirsOf(tx, b.ID, own)
+	if err != nil || len(heirs) == 0 {
+		return err
+	}
+	for _, t := range b.booked {
+		if heir := heirs[t.ID]; heir != nil {
+			was := &outcome{Print: map[string]string{}}
+			if !changed[t.ID] {
+				was.Print[t.ID] = print(t)
+			}
+			if err := heir.take(tx, was, nil, t.ID); err != nil {
+				return err
+			}
+		}
+	}
+	b.booked = slices.DeleteFunc(slices.Clone(b.booked), func(t domain.Transaction) bool { return heirs[t.ID] != nil })
+	tx.Notify(NoticePassed, len(heirs))
+	return saveAll(tx, heirs)
 }
 
 // keptTransferGroups collects transfer groups where either side booked or linked by this import

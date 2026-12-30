@@ -101,7 +101,7 @@ func (p *page) stepFields(ctx context.Context, model stepModel, tile tileModel, 
 		return func(t *rx.Track, _ func(string) string) bool { return !fits(model.Value(t)) }
 	}
 	fields := []stepField{
-		alwaysChoiceInput(model, widgets.Field{Name: "kind", Span: -1,
+		design.ChosenInput(model, widgets.Field{Name: "kind", Span: -1,
 			Label: kit.Fn(func(t *rx.Track) string {
 				return i18n.T(ctx, "web.studio.step", i18n.Int("number", place(tile.Value(t).Steps, id)+1))
 			}),
@@ -109,7 +109,7 @@ func (p *page) stepFields(ctx context.Context, model stepModel, tile tileModel, 
 				return i18n.T(ctx, "web.studio.step."+string(model.Value(t).Kind)+".help")
 			}),
 		}, func(s studio.Step) string { return string(s.Kind) }, func(s *studio.Step, v string) { s.Kind = studio.StepKind(v); *s = filled(*s) },
-			options("web.studio.step.", everyStep...)),
+			design.WordOptions("web.studio.step.", everyStep...)),
 	}
 	fields = append(fields, takeFields(model, form, when)...)
 	fields = append(fields, p.sourceFields(model, tile, when)...)
@@ -150,15 +150,6 @@ func resultText(ctx context.Context, step studio.StepShown) string {
 		return i18n.Plural(ctx, "web.studio.step.rows", float64(step.Rows))
 	}
 	return ""
-}
-
-// tried is what a tile would show as it is in the form, with what came out of its steps.
-func (p *page) tried(ctx context.Context, draft studio.Draft) (studio.Shown, error) {
-	shown, err := p.Made.Preview(ctx, draft, studio.View{})
-	if err == nil {
-		p.worked.Set(shown.Steps)
-	}
-	return shown, err
 }
 
 // countedInSteps explains the records, charts and figures that the steps of a tile start with.

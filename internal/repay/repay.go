@@ -1,12 +1,21 @@
 // SPDX-License-Identifier: MIT
 
-// Package repay says how one debt is paid off: when the next payment falls, what is paid each month,
-// when nothing is owed any more, and what paying more changes. The pages for loans and for the plan of
-// all debts both ask here, so that they name the same month. The arithmetic of a schedule is in
-// payoff.
+// Package repay says how one debt is paid off and how each payment on a loan splits into principal,
+// interest, and taxes and insurance. The pages for loans, accounts, bills and the plan of all debts
+// all ask here so that they name the same next payment, balance and payoff month. The arithmetic of
+// a schedule is in payoff.
+//
+// Two rules govern booked loan interest (Book.FollowAll):
+//   - Loans with a due day (DueDayOfMonth > 0) charge one month of interest per due date at that due
+//     date's rate, carried by the earliest payment assigned to it by Payments.allocate (interest_due.go).
+//   - Loans without a due day (DueDayOfMonth == 0) charge once per calendar month with a payment, on
+//     its earliest payment (book.go, follow.go, restate.go).
+//
+// Taxes and insurance are booked once for each completed due date (included.go, included_follow.go).
 package repay
 
 import (
+	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
@@ -27,8 +36,14 @@ const (
 	NeedsRate    Standing = "needsRate"
 	NeedsPayment Standing = "needsPayment"
 	PaidOff      Standing = "paidOff"
-	InFavor      Standing = "inFavor" // more was paid than was owed
+	NotStarted   Standing = "notStarted" // owes nothing yet and its start day is after today
+	InFavor      Standing = "inFavor"    // more was paid than was owed
 )
+
+// StartsLater reports whether account has an origination date strictly after today.
+func StartsLater(account domain.Account, today time.Time) bool {
+	return !account.OriginationDate.IsZero() && dateutil.CalendarDayUTC(account.OriginationDate).After(dateutil.CalendarDayUTC(today))
+}
 
 // Terms are what a debt is paid off with. Amounts are in minor units of the account's currency.
 type Terms struct {
@@ -43,12 +58,25 @@ type Terms struct {
 	// APR is the yearly rate in percent as the account has it, and HasRate whether it has one.
 	APR     float64
 	HasRate bool
+	// Later are the rates that begin after First, by payment from First on. Each payment is charged the
+	// rate of its own day, as it is when it is booked.
+	Later []payoff.RateStep
 	// First is the next payment, and Day the day of the month to count the others from.
 	First time.Time
 	Day   int
-	// Passed is the interest of the month before First when the payment of that month was made already.
-	// Owed is without it, and With has it in the interest of the first payment.
-	Passed int64
+	// MoreMonths is for how many months of interest First is charged besides its own, or -1 when its own is
+	// booked already, and Ahead what was paid toward it before, as in payoff.Loan. They make First what is
+	// booked when the rest of it is paid (Open).
+	MoreMonths int
+	Ahead      int64
+	// Restated is what the interest that is booked with First differs from that of those months, as in payoff.Loan.
+	Restated int64
+	booked   bool // Lines say which interest is booked with each
+	// Includes are the taxes and insurance that are booked with First, on top of its part of Payment.
+	Includes int64
+	// Lines are the due dates that are open in the month of First, and On the last of them, as in Open.
+	Lines []Line
+	On    time.Time
 	// Left is how many payments of the term are left from First on, or zero when that is not known.
 	// TermEnds is the last of them.
 	Left     int
@@ -62,25 +90,35 @@ type Terms struct {
 // The recorded payment decides. Without one it is worked out from the payments that are left, which
 // are known only when the account has both the number of payments and the day of the first one.
 func Of(account domain.Account, stated, includes int64, first time.Time, day int) (Terms, error) {
-	out, _, err := OfSummary(account, stated, includes, first, day)
+	out, _, err := OfSummary(account, stated, includes, Open{Due: first, Day: day})
 	return out, err
 }
 
-// OfPlan is Of, also returning the schedule without an extra payment when one was worked out.
-func OfPlan(account domain.Account, stated, includes int64, first time.Time, day int) (Terms, payoff.Schedule, error) {
-	out, plan, _, err := of(account, stated, includes, first, day, true)
+// OfPlan is Of from an open payment on, also returning the schedule without an extra payment when one was worked out.
+func OfPlan(account domain.Account, stated, includes int64, open Open) (Terms, payoff.Schedule, error) {
+	out, plan, _, err := of(account, stated, includes, open, true)
 	return out, plan, err
 }
 
-// OfSummary is Of, also returning the payoff summary without allocating per-month schedule rows.
-func OfSummary(account domain.Account, stated, includes int64, first time.Time, day int) (Terms, payoff.Summary, error) {
-	out, _, sum, err := of(account, stated, includes, first, day, false)
+// OfSummary is OfPlan with the payoff summary, without allocating per-month schedule rows.
+func OfSummary(account domain.Account, stated, includes int64, open Open) (Terms, payoff.Summary, error) {
+	out, _, sum, err := of(account, stated, includes, open, false)
 	return out, sum, err
 }
 
-func of(account domain.Account, stated, includes int64, first time.Time, day int, keepRows bool) (Terms, payoff.Schedule, payoff.Summary, error) {
-	out := Terms{Standing: Ends, First: first, Day: day}
-	out.APR, out.HasRate = account.RateAPR()
+func of(account domain.Account, stated, includes int64, open Open, keepRows bool) (Terms, payoff.Schedule, payoff.Summary, error) {
+	first, day := open.Due, open.Day
+	out := Terms{Standing: Ends, First: first, Day: day, MoreMonths: open.MoreMonths, Ahead: open.Ahead, Includes: open.Includes, Lines: open.Lines, On: open.On}
+	at := first
+	if account.IsInstallment() && account.DueDayOfMonth > 0 {
+		if len(open.Lines) > 0 {
+			at = ofDebt(account, open.Lines[0].Day)
+		}
+	} else if !open.At.IsZero() {
+		at = open.At // a late one is charged the rate of the day on which it is paid
+	}
+	out.APR, out.HasRate = account.RateAPROn(at)
+	out.Later = laterRates(account, at, first, day)
 	out.Left, out.TermEnds = left(account, first, day)
 	out.Payment = max(0, account.MinPayment.Amount-includes)
 	switch {
@@ -99,9 +137,13 @@ func of(account domain.Account, stated, includes int64, first time.Time, day int
 		out.Standing = NeedsRate
 		return out, payoff.Schedule{}, payoff.Summary{}, nil
 	}
+	if out.Restated, err = open.restated(out); err != nil {
+		return Terms{}, payoff.Schedule{}, payoff.Summary{}, err
+	}
+	out.booked = open.Interest != nil
 	if account.MinPayment.Amount <= 0 && out.Left > 0 {
 		out.WorkedOut = true
-		if out.Payment, err = WorkOut(out.Owed, out.APR, out.Left); err != nil {
+		if out.Payment, err = open.levelPayment(out); err != nil {
 			return Terms{}, payoff.Schedule{}, payoff.Summary{}, err
 		}
 	}
@@ -129,39 +171,60 @@ func of(account domain.Account, stated, includes int64, first time.Time, day int
 	return out, payoff.Schedule{}, sum, nil
 }
 
+// laterRates returns the rates that begin after the first payment, by the payment that is the first to be
+// charged them. One that begins between two payments belongs to the second. at is the day on which the first is paid.
+func laterRates(account domain.Account, at, first time.Time, day int) []payoff.RateStep {
+	if first.IsZero() {
+		return nil
+	}
+	at, first = dateutil.CalendarDayUTC(at), dateutil.CalendarDayUTC(first)
+	apr, _ := account.RateAPROn(at)
+	var from []time.Time
+	for _, change := range account.RateHistory {
+		if on := dateutil.CalendarDayUTC(change.From); on.After(at) {
+			from = append(from, on)
+		}
+	}
+	slices.SortFunc(from, time.Time.Compare)
+	var out []payoff.RateStep
+	for _, on := range from {
+		after := max(1, Months(first, on)) // the first one is paid before it
+		if payoff.PaymentDate(first, day, after).Before(on) {
+			after++
+		}
+		if next, known := account.RateAPROn(payoff.PaymentDate(first, day, after)); known && next != apr && after < payoff.MaxPaymentMonths {
+			apr = next
+			out = append(out, payoff.RateStep{Payment: after + 1, APRPercent: next})
+		}
+	}
+	return out
+}
+
+// APRAt is the rate of a payment, counted from 1 for First.
+func (t Terms) APRAt(payment int) float64 { // float: the rate as the account stores it
+	apr := t.APR
+	for _, step := range t.Later {
+		if step.Payment <= payment {
+			apr = step.APRPercent
+		}
+	}
+	return apr
+}
+
 // With returns every payment when that much is paid on top each month.
 func (t Terms) With(extra int64) (payoff.Schedule, error) {
-	balance, err := money.Add(t.Owed, t.Passed)
-	if err != nil {
-		return payoff.Schedule{}, err
-	}
-	out, err := payoff.Amortize(payoff.Loan{
-		Balance: balance, APRPercent: t.APR, Term: t.Term(), Payment: t.Payment, Extra: extra, First: t.First, DueDay: t.Day,
-	})
-	if err != nil || len(out.Rows) == 0 {
-		return out, err
-	}
-	out.Rows[0].InterestMinor += t.Passed
-	out.Rows[0].PrincipalMinor -= t.Passed
-	out.Interest, err = money.Add(out.Interest, t.Passed)
-	return out, err
+	return payoff.Amortize(t.loan(extra))
+}
+
+func (t Terms) loan(extra int64) payoff.Loan {
+	return payoff.Loan{Balance: t.Owed, APRPercent: t.APR, Term: t.Term(), Payment: t.Payment, Extra: extra, First: t.First, On: t.On, DueDay: t.Day,
+		Later: t.Later, MoreMonths: t.MoreMonths, Ahead: t.Ahead, Restated: t.Restated}
 }
 
 // Summary returns the payoff totals, end date, and balance at term when that much is paid on top
 // each month, without allocating per-month schedule rows.
 func (t Terms) Summary(extra int64) (payoff.Summary, error) {
-	balance, err := money.Add(t.Owed, t.Passed)
-	if err != nil {
-		return payoff.Summary{}, err
-	}
-	out, err := payoff.Summarize(payoff.Loan{
-		Balance: balance, APRPercent: t.APR, Term: t.Term(), Payment: t.Payment, Extra: extra, First: t.First, DueDay: t.Day,
-	}, t.Left)
-	if err != nil || out.Months == 0 {
-		return out, err
-	}
-	out.Interest, err = money.Add(out.Interest, t.Passed)
-	return out, err
+	return payoff.Summarize(t.loan(extra), t.Left)
 }
 
 // Term is how many payments there are at most, the last of which takes the rest, or zero for a payment
@@ -191,9 +254,20 @@ func (t Terms) Last(plan payoff.Schedule) (LastPayment, error) {
 	if len(plan.Rows) == 0 {
 		return SameAsOthers, nil
 	}
-	differs := plan.Rows[len(plan.Rows)-1].PaymentMinor - t.Payment
+	regular := t.Payment
+	if len(t.Later) > 0 && t.WorkedOut {
+		regular = plan.Final
+	}
+	differs := plan.Rows[len(plan.Rows)-1].PaymentMinor - regular
 	if t.WorkedOut {
-		most, err := payoff.RoundingAtMost(t.APR, t.Term())
+		// Only the payments since the last change of the rate were rounded together.
+		since := 1
+		for _, step := range t.Later {
+			if step.Payment <= t.Term() {
+				since = max(since, step.Payment)
+			}
+		}
+		most, err := payoff.RoundingAtMost(t.APRAt(since), t.Term()-since+1)
 		if err != nil {
 			return SameAsOthers, err
 		}
@@ -233,18 +307,16 @@ func WorkOut(owed int64, apr float64, months int) (int64, error) { // float: the
 // Interest is what a debt costs in a number of whole months in which nothing was paid, to the nearest
 // minor unit. For one month it is what a schedule charges.
 func Interest(owed int64, apr float64, months int) (int64, error) { // float: the rate as the account stores it, read as a decimal number
-	yearly, err := money.Percent(apr)
-	if err != nil {
+	return InterestAt(owed, slices.Repeat([]float64{apr}, max(0, months)))
+}
+
+// InterestAt is Interest for months that have a yearly rate each. It is rounded once, for all of them together.
+func InterestAt(owed int64, rates []float64) (int64, error) { // float: the rates as the account stores them, read as decimal numbers
+	rate, err := payoff.MonthsAt(rates)
+	if err != nil || owed <= 0 {
 		return 0, err
 	}
-	if owed <= 0 || months <= 0 || yearly.Sign() <= 0 {
-		return 0, nil
-	}
-	part, err := money.NewRate(int64(months), 12)
-	if err != nil {
-		return 0, err
-	}
-	return yearly.Mul(part).Of(owed, money.RoundHalfAwayFromZero)
+	return rate.Of(owed, money.RoundHalfAwayFromZero)
 }
 
 // Next returns the first payment day after today and the day of the month to count the ones after it

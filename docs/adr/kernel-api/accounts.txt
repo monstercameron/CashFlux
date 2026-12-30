@@ -1,8 +1,15 @@
 The exported API of internal/kernel/accounts. Written by: go run ./tools/kernelgate -update
 
+const AfterInterest
+const AfterOpen
+const AfterReplaced
+const AfterUnchanged
 const AllDebts
+const BelowZero
+const BothWays
 const ByBank
 const ByGroup
+const ByHand
 const ByKind
 const CashAndCards
 const CashOnly
@@ -10,35 +17,71 @@ const DebtAsShown
 const DebtAsTyped
 const DebtAsks
 const DebtDone
+const DebtLeft
 const DebtReady
 const DebtUndecided
 const DebtWaits
+const EveryMonth
 const Everything
+const FavorLess
+const FavorMore
+const Holds
+const Household
+const InFavor
+const InOnly
+const Less
 const MaxDocumentBytes
+const More
 const NoAccounts
 const NoRate
 const NoRates
+const NoShift
+const NoWay
+const NothingOwed
+const NoticeAsideGone
+const NoticeAsidesGone
+const NoticeAutomationGone
+const NoticeAutomationsGone
+const NoticeDebtUnfiled
+const NoticeDebtsUnfiled
+const NoticeFileGone
+const NoticeFilesGone
+const NoticeHoldingGone
+const NoticeHoldingsGone
 const NoticeReopened
+const NoticeReopenedAccount
+const NoticeRepeatGone
+const NoticeRepeatsGone
 const OneOverdrawn
 const OnlyOwed
 const OnlyOwned
 const OpenDebts
+const OtherCurrency
+const OutOnly
 const OverLimit
 const Overbooked
 const Overdrawn
+const Owes
+const OwesLess
+const OwesMore
+const PaidTooMuch
 const ProblemAccountGone
 const ProblemArchived
 const ProblemAutomaticAccount
 const ProblemAutomaticRate
 const ProblemBalanceUnknown
+const ProblemBankGone
+const ProblemComingRate
 const ProblemCurrencyFixed
 const ProblemCustom
+const ProblemDayOfMonth
+const ProblemDebtBooked
 const ProblemDebtChecked
 const ProblemDebtCurrency
-const ProblemDebtFinal
 const ProblemDebtMove
 const ProblemDebtRange
 const ProblemDebtRestore
+const ProblemDebtSign
 const ProblemDebtStatement
 const ProblemDebtUnclear
 const ProblemDebtUnsynced
@@ -52,12 +95,17 @@ const ProblemFileUnnamed
 const ProblemFutureBalance
 const ProblemGroupName
 const ProblemHandleTaken
+const ProblemHasSales
 const ProblemHasTransactions
 const ProblemInstitutionColor
 const ProblemInstitutionName
 const ProblemInstitutionSite
 const ProblemKindFixed
+const ProblemMeanwhile
+const ProblemMeanwhileFavor
+const ProblemMeanwhileOwed
 const ProblemMissing
+const ProblemNameTaken
 const ProblemNegative
 const ProblemNoCash
 const ProblemNoCopy
@@ -65,26 +113,86 @@ const ProblemNoRate
 const ProblemNotOnStatement
 const ProblemNotPositive
 const ProblemNotSpendable
+const ProblemOpening
 const ProblemOtherCurrency
 const ProblemRange
+const ProblemRateKind
 const ProblemReservedUnknown
 const ProblemSameAccount
 const ProblemShares
+const ProblemTaxKindFixed
+const ProblemTooLarge
 const ProblemUnusable
+const RateChanged
+const RateUnchosen
+const RateWasWrong
+const RuleCurrency
+const RuleHandle
+const RuleKind
+const RuleTaxKind
 const Spare
+const StillOwed
 const Unfinished
 const WillRunShort
+const Worth
 const YouOwe
 const YouOwn
-func (f TransferForm) DefaultFromID(toID, code string) string
+func (b Balance) Shift() Shift
+func (b Balance) Side() DebtSide
+func (b TransferBill) LeftAfter(sent, arrives money.Money) money.Money
+func (b TransferBill) PaidBy(day time.Time) bool
+func (c Check) Side() DebtSide
+func (c Concern) BelowZero() bool
+func (d DebtRepairs) Waiting() []DebtRepairRow
+func (d Details) CanBeEveryones() bool
+func (d Details) CanBeMine() bool
+func (d Details) Correction() Shift
+func (d Details) Flow() Ways
+func (d Details) Gain() Shift
+func (d Details) Invested() bool
+func (d Details) Transfers() Ways
+func (d Draft) Debt() bool
+func (d InstitutionDraft) Site() *url.URL
+func (f Form) Bank(text string) (institutionID, name string)
+func (f Form) RateDiffers(apr *float64) bool
+func (f Form) TypeOf(t domain.AccountType) TypeChoice
+func (f TransferForm) NobodyHas(toID string, amount money.Money) bool
+func (f TransferForm) SourceFor(toID string, amount money.Money) TransferSource
+func (k ConcernKind) NeedsMoney() bool
+func (o Opening) HasCash() bool
+func (r DebtRepairRow) Answers() []DebtAnswer
+func (r Reading) Confirms(today time.Time) bool
+func (r Reading) OfToday(today time.Time) bool
+func (r Reconciliation) AfterAccepting() AfterEffect
+func (r Reconciliation) AfterAdjusting() AfterEffect
+func (r Reconciliation) AfterFinish() AfterEffect
+func (r Reconciliation) ReadyToFinish() bool
+func (r Reconciliation) Shift() Shift
+func (r StatementRow) Name() string
+func (r StatementRow) TakesOut() bool
+func (s Shares) WithRate() Shares
+func (s Start) Signed() (money.Money, error)
+func (s Statement) AsTyped() (Statement, error)
+func DebtSideOf(balance money.Money) DebtSide
+func Forget(tx *kernel.Tx, accountID string) error
+func ForgetInstitution(tx *kernel.Tx, institutionID, name string) error
+func HoldsForm(tx *kernel.Tx, account, next domain.Account) (bool, error)
 func Invariants() []kernel.Hook
+func KeepForm(tx *kernel.Tx, was domain.Account, history []domain.BalanceSnapshot) error
+func KeepOneGroup(tx *kernel.Tx) error
+func LateReactions() []kernel.Hook
 func New(k *kernel.Kernel) API
+func Part(tx *kernel.Tx, was domain.Account, history []domain.BalanceSnapshot, uses map[kernel.RecordRef]bool) error
+func PartedFrom(accountID string) (string, bool)
 func Reactions() []kernel.Hook
+func ReopenBroken(tx *kernel.Tx, accountID string, before ...reconcile.Books) error
+func Turned(prior, next domain.Account) bool
+func UsesOf(tx *kernel.Tx, accountID string) (map[kernel.RecordRef]bool, error)
 type API interface {
 // Page returns the page of accounts.
 Page(ctx context.Context, view View) (Page, error)
-// Details returns one account with its balance of the last days, or of all of them for 0.
-Details(ctx context.Context, accountID string, days int) (Details, error)
+// Details returns one account with its balance of the last calendar months, or of all of them for 0.
+Details(ctx context.Context, accountID string, months int) (Details, error)
 // Checks returns the balances of all accounts in use, to go through with the banks at hand.
 Checks(ctx context.Context) (Checks, error)
 // SetFolded folds a group of the page or unfolds it.
@@ -94,32 +202,43 @@ SetGrouping(ctx context.Context, by Grouping) (kernel.Receipt, error)
 
 // Form returns what the form for an account shows. An empty id is a new account.
 Form(ctx context.Context, accountID string) (Form, error)
+// PreviewEdit says how many already-booked loan months Edit would change and by how much what
+// is owed would change. It saves nothing.
+PreviewEdit(ctx context.Context, edit Edit) (EditPreview, error)
 // Add creates an account.
 Add(ctx context.Context, draft Draft) (kernel.Receipt, error)
-// Edit changes an account, and corrects its balance in the same step when asked to.
+// Edit changes an account, and corrects its balance in the same step when asked to. When a
+// loan has booked interest and the rate changes, RateKind must say whether the old rate was
+// wrong or the rate changed on RateFrom.
 Edit(ctx context.Context, edit Edit) (kernel.Receipt, error)
-// SetInstitution says where an account is held. A name from the directory links its entry, any
-// other text is kept as it is, and no text clears it.
-SetInstitution(ctx context.Context, accountID, name string) (InstitutionChoice, error)
 // Balance returns what an account holds today.
 Balance(ctx context.Context, accountID string) (Balance, error)
 // PreviewBalance says what SetBalance would do.
 PreviewBalance(ctx context.Context, accountID string, update BalanceUpdate) (Balance, error)
-// SetBalance makes the balance of an account on one day what the person says it was. The
-// difference is booked as a correction, which replaces the previous one.
+// SetBalance makes the balance of an account on one day what the person says it was. The difference is booked as a
+// correction on that day, which replaces one of the same day. Earlier and later days that somebody named keep the
+// balance that was said, also when entries for days before them arrive later: a correction only stood in
+// for those. What is typed for the day itself after its balance was read comes on top. Only the balance of
+// today marks the account as checked today.
 SetBalance(ctx context.Context, accountID string, update BalanceUpdate) (kernel.Receipt, error)
 
 // SetArchived puts an account away or brings it back. Its history and any default that names
 // it stay, so restoring it restores those choices.
 SetArchived(ctx context.Context, accountID string, archived bool) (kernel.Receipt, error)
-// Remove deletes an account that no transaction uses, with everything that refers to it.
+// Remove deletes an account that no transaction uses and in which nothing was sold, with everything
+// that refers to it.
 Remove(ctx context.Context, accountID string) (kernel.Receipt, error)
+// SeparateCurrencies puts the entries that are in another currency than their account, and that its balance
+// leaves out, into an account of their own for each currency. It begins with nothing, and no amount is
+// converted. Only two devices that met can leave such entries, see Concern OtherCurrency.
+SeparateCurrencies(ctx context.Context, accountID string) (kernel.Receipt, error)
 // ConfirmBalances records that the balances of the accounts are right as of now.
 ConfirmBalances(ctx context.Context, accountIDs ...string) (kernel.Receipt, error)
 // SetHouseholdDefault chooses the account new transactions start on. An empty id clears it.
 SetHouseholdDefault(ctx context.Context, accountID string) (kernel.Receipt, error)
-// SetMemberDefault does the same for one member, ahead of the household's choice.
-SetMemberDefault(ctx context.Context, memberID, accountID string) (MemberDefault, error)
+// SetMemberDefault does the same for the member who uses the app, ahead of the household's choice. Everybody
+// chooses for themselves only, also somebody who can only look.
+SetMemberDefault(ctx context.Context, accountID string) (kernel.Receipt, error)
 
 // Reconciliation compares an account with a statement. Without one it takes up the unfinished
 // reconciliation, if there is one.
@@ -150,6 +269,8 @@ Transfer(ctx context.Context, t Transfer) (Transferred, error)
 // Sweeps returns the rules that keep an amount in an account and move the rest, with the
 // transfers they suggest today.
 Sweeps(ctx context.Context) (Sweeps, error)
+// SweepForm returns the accounts that a new rule can use.
+SweepForm(ctx context.Context) (SweepForm, error)
 // AddSweepRule creates a rule.
 AddSweepRule(ctx context.Context, draft SweepDraft) (kernel.Receipt, error)
 // RemoveSweepRule deletes a rule. What it moved before stays.
@@ -171,7 +292,7 @@ Documents(ctx context.Context, accountID string) (Documents, error)
 // AttachDocument keeps a file with an account. When it runs out soon, a task reminds of it.
 AttachDocument(ctx context.Context, draft DocumentDraft, reminder RenewalTask) (kernel.Receipt, error)
 // RemoveDocument takes a file off an account, and deletes it when nothing else uses it.
-RemoveDocument(ctx context.Context, accountID, fileID string, reminder RenewalTask) (RemovedDocument, error)
+RemoveDocument(ctx context.Context, accountID, fileID string, reminder RenewalTask) (kernel.Receipt, error)
 // RemindOfRenewals adds a task for each document that runs out within 30 days, and completes
 // the tasks whose document was renewed. The app calls it when it starts. A task that somebody
 // undid or deleted does not come back.
@@ -183,9 +304,13 @@ DebtRepairs(ctx context.Context, query DebtQuery) (DebtRepairs, error)
 // RepairDebt gives such a debt the sign every other account has, with all its entries at once. The
 // app calls it when it starts and after records came in from elsewhere, and a page when a person
 // has chosen how to read the entries in question. A balance that was checked and an agreement with
-// a statement stay as they are, or nothing is changed. It cannot be undone, only restored.
+// a statement stay as they are, or nothing is changed. Once it is undone, only a person can ask for it
+// again (DebtLeft).
 RepairDebt(ctx context.Context, accountID string, repair DebtRepair) (kernel.Receipt, error)
 
+// Groups returns the household's own groups in its order, also one that holds nothing or only archived
+// accounts, which Page has nothing to list for.
+Groups(ctx context.Context) (Groups, error)
 // GroupForm returns what the form for a group shows. An empty id is a new group.
 GroupForm(ctx context.Context, groupID string) (GroupForm, error)
 // AddGroup creates a group at the end of the list. Its accounts leave their previous groups.
@@ -195,9 +320,9 @@ EditGroup(ctx context.Context, edit GroupEdit) (kernel.Receipt, error)
 // RemoveGroup deletes a group. Its accounts stay, without a group.
 RemoveGroup(ctx context.Context, groupID string) (kernel.Receipt, error)
 
-// Institutions returns the directory in the order of its names.
+// Institutions returns the directory in the order of its names, with those that accounts only have the name of.
 Institutions(ctx context.Context) (Institutions, error)
-// AddInstitution creates an institution.
+// AddInstitution creates an institution. Accounts that have only its name are held there from then on.
 AddInstitution(ctx context.Context, draft InstitutionDraft) (kernel.Receipt, error)
 // EditInstitution replaces an institution's details.
 EditInstitution(ctx context.Context, edit InstitutionEdit) (kernel.Receipt, error)
@@ -213,6 +338,13 @@ StatementStatement
 Differencemoney.Money
 Descriptionstring
 }
+type AfterEffect struct {
+StandingStanding
+ReasonAfterReason
+Openint
+InterestMonthsint
+}
+type AfterReason string
 type Aside struct {
 GoalIDstring
 Namestring
@@ -224,25 +356,41 @@ kernel.Receipt
 Fromstring
 Tostring
 Amountmoney.Money
+// LeftOut are the months whose change a round-up does not move, because it moves last month's only.
+// They are here also when there was nothing to move.
+LeftOut[]time.Time
 }
 type Balance struct {
 AccountIDstring
 Accountstring
-// Day is the day the amounts are for. Transactions after it do not count.
+// Debt is set for an account meant for money owed, whichever way it stands now.
+Debtbool
+// Day is the day the amounts are for. Transactions after it do not count. Earlier is set when it is before today.
 Daytime.Time
+Earlierbool
 Nowmoney.Money
 // Target and Difference are what a correction leads to and by how much it moves the balance.
 // They repeat Now and zero when nothing is asked for.
 Targetmoney.Money
 Differencemoney.Money
-// Corrections is how many earlier corrections a new one replaces, and Entry is the new one. It
-// differs from Difference when it stands in for earlier ones, and is zero when the
-// transactions alone give the balance.
+// Corrections is how many corrections the day has, which a new one replaces, and Entry is the new one. It
+// differs from Difference when it stands in for another, and is zero when the
+// transactions and the corrections of earlier days give the balance.
 Correctionsint
 Entrymoney.Money
+// Until is the next day of which somebody said the balance. From there on nothing changes. It is zero when
+// there is none.
+Untiltime.Time
+// InterestMonths and InterestChange report how many later booked loan months change and by how
+// much what is owed changes (positive = more owed) when updating an earlier balance on a loan
+// recalculates later interest. TodayAfter is today's balance after the update and any such
+// recalculation.
+InterestMonthsint
+InterestChangemoney.Money
+TodayAftermoney.Money
 }
 type BalanceUpdate struct {
-// EntryID is the id of the correction, from kernel.NewID when the form opens.
+// EntryID is the id of the correction, from kernel.NewID when the form opens. It says that a second submit is one.
 EntryIDstring
 Targetmoney.Money
 // Owed says that Target is what is owed, typed without a sign.
@@ -273,8 +421,6 @@ Namestring
 Checkedtime.Time
 Oldbool
 CheckedTodaybool
-// Owed is set when Amount is owed, and BalanceUpdate.Owed says the same about what is typed.
-Owedbool
 // Debt is set for an account meant for money owed, whichever way it stands now.
 Debtbool
 // Valued is set for things that somebody has to put a value on.
@@ -293,6 +439,8 @@ type Coming struct {
 Namestring
 Daytime.Time
 Amountmoney.Money
+// Late is set when the day is past. The payment is still expected, because it has not come.
+Latebool
 }
 type Concern struct {
 KindConcernKind
@@ -311,6 +459,18 @@ type DayBalance struct {
 Daytime.Time
 Amountmoney.Money
 }
+type DebtAnswer struct {
+ReadingDebtReading
+// Balance is what the debt comes to with it. Stays is set when it shows that already.
+Balancemoney.Money
+Staysbool
+// Expected is the balance with the entries dated ahead, for DebtRepair.Expected.
+Expectedmoney.Money
+}
+type DebtFull struct {
+Aftermoney.Money
+Shown, Typed*money.Money
+}
 type DebtQuery struct {
 ScopeDebtScope
 // Unsynced is set while sync is on and has not brought what other devices sent since the app was
@@ -324,8 +484,8 @@ type DebtRepair struct {
 // without one.
 Copystring
 ReadingDebtReading
-// Expected is the balance the person was shown for their choice. The command is refused when the
-// account would have another one by now. Nil skips the check.
+// Expected is the balance of DebtRepairRow.Full for the choice that the person made. The command is
+// refused when the account would have another one by now. Nil skips the check.
 Expected*money.Money
 // Unsynced is DebtQuery.Unsynced as it was for the row that is converted.
 Unsyncedbool
@@ -341,11 +501,15 @@ type DebtRepairRow struct {
 AccountIDstring
 Accountstring
 StateDebtState
-// Before is the balance of all entries as it was, After the one they lead to. While the debt asks,
-// both are the balance it shows now. On a debt that is done and gets an entry from a device that
-// had not converted yet, they are about that entry until it is converted too.
+// Before is the balance at the end of today as it was, as the account shows it, and After the one that
+// the entries lead to. While the debt asks, both are the balance it shows now. On a debt that is done
+// they are those of its report, of all entries there were. When it gets an entry from a device that had
+// not converted yet, they are about that entry until it is converted too.
 Beforemoney.Money
 Aftermoney.Money
+// Full has what After, Shown and Typed are with the entries that are dated ahead, for
+// DebtRepair.Expected. No page shows it.
+FullDebtFull
 // Question says why a person has to choose. Open are the entries that do not show how they were
 // booked, and Shown and Typed the balance each reading leads to. One of them is nil when it would
 // change a balance that was checked. Both are nil when no reading helps and the question says what
@@ -375,38 +539,50 @@ Rows[]DebtRepairRow
 CanEditbool
 }
 type DebtScope string
+type DebtSide string
 type DebtState string
 type Details struct {
 Row
 // Debt is set when the account is money owed.
 Debtbool
+// Standing says in what sense the account holds its amount, or nil when that is not known.
+Standing*Standing
 FormForm
 // Concerns are what needs attention in this account, worst first.
 Concerns[]Concern
 
 Archivedbool
-// CanMatch, CanTransfer and CanRemove say what the person can do besides editing, for which
-// there is Form.CanEdit.
+// CanMatch and CanTransfer say what the person can do besides editing, for which there is Form.CanEdit.
 CanMatchbool
 CanTransferbool
-CanRemovebool
+// IsMember is set for somebody of the household. Only they can have an account of their own to start with.
+IsMemberbool
 // Mine and Everyones say whether new transactions of the person and of the household start on
 // this account.
 Minebool
 Everyonesbool
 
-// Past is the balance at the end of each day up to today, the last one. Ahead starts today and
-// is what is expected of a cash account, or empty when nothing is known.
+// Past is the balance at the end of each day up to today, the last one. Ahead goes on from there with
+// what is expected of a cash account. It is empty when nothing is known, and starts today without a Past.
 Past[]DayBalance
 Ahead[]DayBalance
 // Low is the lowest day ahead, or nil when the balance never goes below that of today.
 Low*LowPoint
+// AheadMissing are the currencies of payments that Ahead and Low leave out, because they have no exchange rate.
+AheadMissing[]string
 // In and Out are the money that came in and went out this month, without transfers. For
 // property and investments Change is what they gained since the end of last month, nil when their
 // records began later.
 Inmoney.Money
 Outmoney.Money
 Change*money.Money
+// Brought and Took are what transfers brought and took this month, and LeftOut is how many entries are left out
+// of reports. None of it is in In and Out.
+Brought, Tookmoney.Money
+LeftOutint
+// Corrected is what corrections made of the balance this month: below zero they left less in the account, or more
+// to pay on a debt.
+Correctedmoney.Money
 // LimitUsed is how much of the credit limit is used, in percent, or nil without a limit.
 LimitUsed*int
 // Matched is the day through which the account was matched with statements, or zero.
@@ -438,8 +614,9 @@ FileIDstring
 // gone and was never given a name.
 Namestring
 FiledOntime.Time
-// Renews is the day it runs out, or zero.
+// Renews is the day it runs out, or zero. RanOut is set when that day is past.
 Renewstime.Time
+RanOutbool
 // CanOpen says whether there is a file to show.
 CanOpenbool
 }
@@ -461,14 +638,33 @@ Start*Start
 type Edit struct {
 Draft
 Stampkernel.Stamp
+// RateKind says whether a changed rate replaces a mistaken one or took effect on RateFrom.
+// Required when the account is a loan with booked interest and APR differs from today's rate.
+RateKindRateKind
+// RateFrom is the first day of the new rate when RateKind is RateChanged. Zero defaults to
+// today.
+RateFromtime.Time
 // Balance corrects the balance in the same step. Nil leaves it as it is.
 Balance*BalanceUpdate
+}
+type EditPreview struct {
+// NeedsRateChoice is true when the loan has booked interest and the rate changed, so the
+// person must choose whether the old rate was wrong or the rate changed on a day.
+NeedsRateChoicebool
+// Months is how many already-booked months would change or be removed.
+Monthsint
+// OwedChange is how much what is owed would change, in the loan's currency: positive means
+// more is owed, negative means less is owed, zero means what is owed stays the same.
+OwedChangemoney.Money
 }
 type Finish struct {
 StatementStatement
 // Accepted is the difference the person chose to leave unexplained. Without it the ticked
 // transactions have to match the statement.
 Accepted*money.Money
+// After is the balance of today that the form showed before Finish was pressed. When set and no
+// longer equal to the resulting balance, FinishReconciliation returns kernel.ErrConflict.
+After*money.Money
 }
 type Finished struct {
 kernel.Receipt
@@ -478,6 +674,14 @@ Replacedint
 }
 type Form struct {
 Edit
+// Today is the household's day, used as the starting day when a rate changes.
+Todaytime.Time
+// PastInterest says whether another rate asks since when it counts.
+repay.PastInterest
+// NextRate is a rate for a year that is saved and begins after today, on RateBegins. It is nil when
+// there is none; APR is the rate until then.
+NextRate*money.Rate
+RateBeginstime.Time
 // Opened is the starting balance on record, to send back as Draft.Start.
 OpenedStart
 // CurrencyFixed is set once something is recorded in the currency of the account.
@@ -485,6 +689,8 @@ CurrencyFixedbool
 // KindFixed is set once transactions are booked, which would read the other way round if the
 // account turned from something owned into a debt.
 KindFixedbool
+// Types are what the account can be, by kind.
+Types[]TypeChoice
 // Currencies are the ones to choose from: the household's own first, then the rest by code.
 Currencies[]string
 Owners[]Owner
@@ -514,8 +720,6 @@ Rows[]Row
 type GroupChoice struct {
 AccountIDstring
 Namestring
-Typedomain.AccountType
-Includedbool
 // OtherGroup is the name of the group the account would leave, or "".
 OtherGroupstring
 }
@@ -531,15 +735,22 @@ GroupDraft
 Stampkernel.Stamp
 }
 type GroupForm struct {
+// GroupEdit names only accounts of Choices. Archived ones stay in the group, see EditGroup.
 GroupEdit
+// Archived counts the accounts of the group that are not among the choices, because they are archived.
+Archivedint
 // Choices are the active accounts, by name.
 Choices[]GroupChoice
 CanEditbool
 }
+type GroupRow struct {
+ID, Namestring
+Accounts, Archivedint
+}
 type Grouping string
-type InstitutionChoice struct {
-kernel.Receipt
-Namestring
+type Groups struct {
+Rows[]GroupRow
+CanEditbool
 }
 type InstitutionDraft struct {
 // ID comes from kernel.NewID when the form opens.
@@ -550,6 +761,8 @@ Colorstring
 SupportPhonestring
 SupportURLstring
 Notestring
+// Known is the name that accounts have the institution under, when it was only a name until now.
+Knownstring
 }
 type InstitutionEdit struct {
 InstitutionDraft
@@ -557,9 +770,9 @@ Stampkernel.Stamp
 }
 type InstitutionRow struct {
 InstitutionEdit
-// Swatch is the colour to draw, which is the standard one when none is chosen.
-Swatchstring
-Accountsint
+// Key tells the rows apart.
+Keystring
+Accounts, Archivedint
 }
 type Institutions struct {
 Rows[]InstitutionRow
@@ -568,11 +781,6 @@ CanEditbool
 type LowPoint struct {
 DayBalance
 Causestring
-}
-type MemberDefault struct {
-kernel.Receipt
-// Member is the member's name.
-Memberstring
 }
 type Opening struct {
 CaseCase
@@ -584,8 +792,7 @@ Ownedkernel.Total
 Owedkernel.Total
 // LeftOut are the names of the accounts that somebody chose not to count.
 LeftOut[]string
-// AccountID, Account and Short belong to OneOverdrawn.
-AccountIDstring
+// Account and Short belong to OneOverdrawn.
 Accountstring
 Shortmoney.Money
 // Old of Counted balances were last checked too long ago. MostlyOld is set for more than half.
@@ -594,6 +801,15 @@ Countedint
 MostlyOldbool
 // Unknown are the names of the accounts whose balance cannot be worked out.
 Unknown[]string
+// HasThings is set when a house or a vehicle is part of Owned. It is worth something, and no account holds it.
+HasThingsbool
+// IncludesShared is set when a member filter is active and at least one shared account is
+// counted in the opening figure.
+IncludesSharedbool
+}
+type Overdraft struct {
+AccountID, Accountstring
+Amountmoney.Money
 }
 type Owner struct {
 IDstring
@@ -605,23 +821,33 @@ CanEditbool
 CanTransferbool
 // CanSearch is set once there are enough accounts to lose one.
 CanSearchbool
-HasGroupsbool
 // Accounts is how many are in use, whatever the search leaves.
 Accountsint
-// By is the grouping in effect.
+// PutAway is how many are archived, whether or not Archived lists them.
+PutAwayint
+// By is the grouping in effect, one of Ways.
 ByGrouping
+// Ways are the groupings to choose from: ByKind, and each other one that gives at least two groups.
+Ways[]Grouping
 Members[]Owner
 
 OpeningOpening
 // Own and Owe are the accounts that Opening.Owned and Opening.Owed are made of. Like those they
 // follow neither the grouping nor the search.
-Own, Owe[]Share
-// Concerns are what needs attention, worst first, three at most.
+Own, OweShares
+// Concerns are what needs attention, worst first, three at most. Spare money is none while an account of the
+// view is overdrawn, and whoever may not edit is told of no work.
 Concerns[]Concern
 // Sides are what is owned and what is owed, or a single list by bank and by group. A side
 // without accounts is left out.
 Sides[]Side
+// Archived are the accounts that were put away, when the view asks for them or searches.
 Archived[]Row
+}
+type RateKind string
+type Reading struct {
+Amount*money.Money
+Daytime.Time
 }
 type Reconciled struct {
 Daytime.Time
@@ -634,6 +860,8 @@ type Reconciliation struct {
 AccountIDstring
 Accountstring
 Currencystring
+// Debt is set when the account is money owed, so that the statement says what is owed.
+Debtbool
 StatementStatement
 // Resumed is set when the statement is the one of an unfinished reconciliation.
 Resumedbool
@@ -648,24 +876,33 @@ Matchesbool
 
 // Open are the transactions up to the day that are not ticked yet, oldest first, Outstanding
 // is what they add up to, and Later is how many come after the day. DifferenceIfAll is what
-// would remain with all of Open ticked.
+// would remain with all of Open ticked, and AllFit is set when that is nothing and there are several to tick.
 Open[]StatementRow
 Outstandingmoney.Money
 Laterint
 DifferenceIfAllmoney.Money
+AllFitbool
 // Ticked and BookedIDs are the transactions that were ticked and the adjustments that were
 // booked since the statement was kept, whoever did it. CancelReconciliation takes them back.
 Ticked[]StatementRow
 BookedIDs[]string
 
+// Today is the account's balance as of today before finishing, After is what it will be after
+// FinishReconciliation runs, and AfterAdjust is what it would be after AdjustToStatement and
+// FinishReconciliation. KeepingCorrections is set when the statement agrees with the balance of
+// its day from provisional corrections, so those corrections stay as cleared statement adjustments.
+// ReplacingCorrections is set when finishing removes one or more earlier provisional balance corrections.
+// AdjustInterestMonths is how many later booked loan months change interest if AdjustToStatement runs.
+Todaymoney.Money
+Aftermoney.Money
+AfterAdjustmoney.Money
+KeepingCorrectionsbool
+ReplacingCorrectionsbool
+AdjustInterestMonthsint
+
 PeriodStatementPeriod
 History[]Reconciled
 CanEditbool
-}
-type RemovedDocument struct {
-kernel.Receipt
-// FileUnused says that nothing else uses the file, so its contents can go from the file store.
-FileUnusedbool
 }
 type RenewalTask struct {
 Titlefunc(document string) string
@@ -674,6 +911,7 @@ Notesstring
 type Row struct {
 AccountIDstring
 Namestring
+// Type is other for one that this version does not know. The form still has the type itself.
 Typedomain.AccountType
 Kindaccountkind.Kind
 Bankstring
@@ -710,19 +948,32 @@ Percentint
 // Old is set when the balance needs confirming, as Row.Old.
 Oldbool
 }
+type Shares []Share
+type Shift struct {
+KindShiftKind
+Amountmoney.Money
+}
+type ShiftKind string
 type Side struct {
 KindSideKind
-Totalkernel.Total
-// LeftOut are the names of the accounts that somebody chose not to count. They are listed, but
-// are not part of any total.
-LeftOut[]string
+// Total is nil when none of the amounts could be counted: a zero would say that there is nothing.
+Total*kernel.Total
 Groups[]Group
 }
 type SideKind string
+type Standing struct {
+KindStandingKind
+Amountmoney.Money
+}
+type StandingKind string
 type Start struct {
 Amountmoney.Money
 // Owed says that the amount is owed.
 Owedbool
+// Now says that it is what a new account holds today, as its bank shows it, and not what it held before its first
+// transaction. Older payments that come later were in it, and Text is what the correction that says so is called.
+Nowbool
+Textstring
 }
 type Statement struct {
 // Balance is nil until it is typed in.
@@ -759,12 +1010,19 @@ Keepmoney.Money
 // Cadence is monthly when it is left out.
 Cadencedomain.SweepCadence
 }
+type SweepForm struct {
+From, To[]TransferChoice
+// Cadences are how often a rule can suggest something, the most frequent first.
+Cadences[]domain.SweepCadence
+CanEditbool
+}
 type SweepRule struct {
 IDstring
 // From and To are the names of the accounts, or "" for one that is gone.
 Fromstring
 Tostring
 Keepmoney.Money
+// Cadence is monthly for a rule that says nothing or something nobody knows, because that is how it works.
 Cadencedomain.SweepCadence
 Pausedbool
 // Problem says why the rule cannot suggest anything as it is. It is nil for a working rule.
@@ -782,11 +1040,15 @@ Amountmoney.Money
 // Balance is what the account holds today, after the suggestions before this one.
 Balancemoney.Money
 Keepmoney.Money
-// Reserved is what is set aside for goals and other plans.
-Reservedmoney.Money
+// Reserved is what is set aside for goals, and Coming what stays for payments and transfers that are still
+// to come: see dues.Held.
+Reserved, Comingmoney.Money
 }
 type Sweeps struct {
 Suggestions[]SweepSuggestion
+// Overdrawn are the accounts to cover before anything of that is moved, the lowest first by currency. It is
+// filled in only while something is suggested.
+Overdrawn[]Overdraft
 Rules[]SweepRule
 CanEditbool
 }
@@ -806,8 +1068,10 @@ Fee*money.Money
 // Day is zero for today.
 Daytime.Time
 Descriptionstring
+// Source is ByHand for what a person moved.
 Sourcedomain.TxnSource
-// Bill is a bill this transfer pays. It is marked as paid in the same step.
+// Bill is a bill this transfer pays. It is marked as paid in the same step, unless less arrives than
+// is still to be paid of it: then it stays open with the rest.
 Bill*BillDue
 // Shown is the preview the person agreed to. The command is refused when it would do something
 // else now. Nil skips the check.
@@ -815,15 +1079,25 @@ Shown*TransferPreview
 }
 type TransferBill struct {
 BillDue
+// Amount is what is still to be paid of it.
 Amountmoney.Money
+// InDebt is that in the currency of the debt, by the saved exchange rate. It is Amount when they have one
+// currency, and the zero Money without a rate.
+InDebtmoney.Money
+// From is the first day on which a payment is for it. What is paid earlier is for the due date before it.
+Fromtime.Time
 }
 type TransferChoice struct {
 AccountIDstring
 Namestring
-Bankstring
 Kindaccountkind.Kind
+Debtbool
+Currencystring
 // Balance is nil when it cannot be worked out. Money owed is negative.
 Balance*money.Money
+// Costs is what one minor unit of the currency of the receiving account costs in this one's, by the saved rate. It
+// is zero while no receiving account is chosen and when there is no rate.
+Costsmoney.Rate
 }
 type TransferForm struct {
 // Accounts are the ones to choose from on both sides, by kind and then by size.
@@ -837,10 +1111,15 @@ CanEditbool
 }
 type TransferPreview struct {
 Daytime.Time
+// Later is set when Day is still to come: until then both accounts hold what they hold today.
+Laterbool
 FromTransferSide
 ToTransferSide
 // Fee is part of what leaves From.
 Feemoney.Money
+// Arrives is the payment amount that arrives in To's currency, before any loan interest or
+// escrow entries booked on To in the same commit.
+Arrivesmoney.Money
 // Converted is set when the amount that arrives was worked out with the saved exchange rate.
 Convertedbool
 }
@@ -854,11 +1133,37 @@ Debtbool
 Beforemoney.Money
 Changemoney.Money
 Aftermoney.Money
+// Owing is set for a debt that nobody has paid too much on, before or after: both amounts are what is owed.
+Owingbool
+// Interest and Included are any loan interest and taxes-and-insurance charges that saving this
+// transfer books on the account (positive amounts in the account's currency).
+Interestmoney.Money
+Includedmoney.Money
+}
+type TransferSource struct {
+// AccountID is "" when no cash account has as much.
+AccountIDstring
+// Sends is what has to leave the account, in its currency, for the wanted amount to arrive.
+Sendsmoney.Money
+// Unsure is set when no account was found and one has another currency without a saved rate: it may have as much.
+Unsurebool
 }
 type Transferred struct {
 kernel.Receipt
 OutIDstring
 InIDstring
+}
+type TypeChoice struct {
+Typedomain.AccountType
+Kindaccountkind.Kind
+// EitherSide means that the type does not say whether the account is owned or owed.
+EitherSidebool
+// Spent is set for money to spend, which does not grow in value. Valued is set for a home or a car, which is worth
+// something but holds no money that earns interest, is locked or is at a bank.
+Spent, Valuedbool
+// Limited is set for what can have a credit limit. Lockable is set for accounts that can be
+// locked until a day; saving ignores a lock day on all others.
+Limited, Lockablebool
 }
 type View struct {
 // By is how the accounts are grouped. Empty is the way chosen last, or else the household's
@@ -866,8 +1171,10 @@ type View struct {
 ByGrouping
 // MemberID leaves only the accounts of one member and the shared ones.
 MemberIDstring
-// Search leaves only the accounts with this text in their name or bank.
+// Search leaves only the accounts with this text in their name or bank. It looks at those that were
+// put away too, because an old account is what people search for.
 Searchstring
 // Archived adds the accounts that were put away.
 Archivedbool
 }
+type Ways string

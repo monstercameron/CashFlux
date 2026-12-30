@@ -40,7 +40,7 @@ func TestPromotionToOwnerEndsOpenPairingCodesAndSessions(t *testing.T) {
 		}
 
 		// Promote local:member (which has a password) to owner.
-		if w := operatorRequest(t, cfg, h, "local:cam", http.MethodPatch, "/v1/admin/users/local:member", `{"role":"owner"}`); w.Code != http.StatusOK {
+		if w := operatorRequest(t, cfg, store, h, "local:cam", http.MethodPatch, "/v1/admin/users/local:member", `{"role":"owner"}`); w.Code != http.StatusOK {
 			t.Fatalf("promote: got %d %s", w.Code, w.Body)
 		}
 
@@ -93,7 +93,7 @@ func TestPromotionToOwnerEndsOpenPairingCodesAndSessions(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		w := operatorRequest(t, cfg, h, "local:cam", http.MethodPatch, "/v1/admin/users/"+deviceUser, `{"role":"owner"}`)
+		w := operatorRequest(t, cfg, store, h, "local:cam", http.MethodPatch, "/v1/admin/users/"+deviceUser, `{"role":"owner"}`)
 		if w.Code != http.StatusPreconditionFailed {
 			t.Fatalf("promote passwordless device account: got %d %s, want 412", w.Code, w.Body)
 		}
@@ -130,7 +130,7 @@ func TestPromotionToOwnerEndsOpenPairingCodesAndSessions(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if w := operatorRequest(t, cfg, h, "local:cam", http.MethodPatch, "/v1/admin/users/"+oauthUser, `{"role":"owner"}`); w.Code != http.StatusOK {
+		if w := operatorRequest(t, cfg, store, h, "local:cam", http.MethodPatch, "/v1/admin/users/"+oauthUser, `{"role":"owner"}`); w.Code != http.StatusOK {
 			t.Fatalf("promote OAuth account: got %d %s, want 200", w.Code, w.Body)
 		}
 		if role, err := store.UserRole(oauthUser); err != nil || role != RoleOwner {
@@ -159,7 +159,7 @@ func TestPromotionToOwnerEndsOpenPairingCodesAndSessions(t *testing.T) {
 			t.Fatal(err)
 		}
 		// Colliding username "cam" aborts the promotion transaction.
-		if w := operatorRequest(t, cfg, h, "local:cam", http.MethodPatch, "/v1/admin/users/local:member", `{"username":"cam","role":"owner"}`); w.Code != http.StatusBadRequest {
+		if w := operatorRequest(t, cfg, store, h, "local:cam", http.MethodPatch, "/v1/admin/users/local:member", `{"username":"cam","role":"owner"}`); w.Code != http.StatusBadRequest {
 			t.Fatalf("colliding promote: got %d %s, want 400", w.Code, w.Body)
 		}
 		if sessions, err := store.ListRefreshSessionFamilies("local:member", now); err != nil || len(sessions) != 1 {
@@ -184,11 +184,11 @@ func TestPromotionToOwnerEndsOpenPairingCodesAndSessions(t *testing.T) {
 		if _, _, err := issueStoredSessionPair(cfg, store, "local:cam", now, "cam-fam", "Desktop"); err != nil {
 			t.Fatal(err)
 		}
-		if w := operatorRequest(t, cfg, h, "local:cam", http.MethodPatch, "/v1/admin/users/local:cam", `{"username":"cam-renamed"}`); w.Code != http.StatusOK {
+		if w := operatorRequest(t, cfg, store, h, "local:cam", http.MethodPatch, "/v1/admin/users/local:cam", `{"username":"cam-renamed"}`); w.Code != http.StatusOK {
 			t.Fatalf("rename owner: got %d %s", w.Code, w.Body)
 		}
-		if sessions, err := store.ListRefreshSessionFamilies("local:cam", now); err != nil || len(sessions) != 1 {
-			t.Errorf("owner sessions after rename = %d, err=%v; want 1", len(sessions), err)
+		if sessions, err := store.ListRefreshSessionFamilies("local:cam", now); err != nil || len(sessions) != 2 {
+			t.Errorf("owner sessions after rename = %d, err=%v; want the desktop and the one that renamed", len(sessions), err)
 		}
 		svc := newAuthService(store, cfg)
 		if _, err := svc.RedeemPairingCode(context.Background(), backendrpc.RedeemPairingCodeRequest{

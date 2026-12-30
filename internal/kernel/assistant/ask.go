@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/monstercameron/CashFlux/internal/aicost"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aibudget"
@@ -25,6 +26,9 @@ import (
 const (
 	// longestTitle is how many letters of a question become the title of its conversation.
 	longestTitle = 80
+	// longestQuestion has room for a long e-mail. The app reads a question itself first, and for one of a
+	// million letters it stood still for a minute.
+	longestQuestion = 20_000
 	// besideFound is how many letters are shown on either side of what a search found.
 	besideFound = 40
 )
@@ -83,6 +87,15 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 	return s.page(ctx, view, true)
 }
 
+// Opener opens the page before the records are looked through for what is unusual. The area of this
+// package has it; it is apart from API so that a stand-in for the area need not.
+type Opener interface {
+	PageWithoutFindings(ctx context.Context, view View) (Page, error)
+	FindingsSummary(ctx context.Context) (Page, error)
+}
+
+var _ Opener = service{}
+
 // PageWithoutFindings returns Page without running the unusual-findings scan so the page can open
 // immediately with the question box, starters, service banner, and conversations list. Call
 // FindingsSummary after the first paint to populate Findings, First, and Unchecked.
@@ -93,12 +106,14 @@ func (s service) PageWithoutFindings(ctx context.Context, view View) (Page, erro
 // FindingsSummary computes only the unusual-findings opening summary for PageWithoutFindings.
 func (s service) FindingsSummary(ctx context.Context) (Page, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Page, error) {
-		b, err := readPageBooks(r, s.k.Now())
+		now := s.k.Now()
+		today := dateutil.CalendarDayUTC(now)
+		accounts, err := kernel.List(r, kernel.Accounts)
 		if err != nil {
 			return Page{}, err
 		}
-		out := Page{Today: b.Today, Empty: len(b.Accounts) == 0}
-		found, err := b.findings()
+		out := Page{Today: today, Empty: len(accounts) == 0}
+		found, err := cachedFindings(r, now)
 		if err != nil {
 			return out, err
 		}
@@ -116,21 +131,14 @@ func (s service) page(ctx context.Context, view View, withFindings bool) (Page, 
 		return Page{}, err
 	}
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Page, error) {
-		var (
-			b   *books
-			err error
-		)
-		if withFindings {
-			b, err = readPageBooks(r, s.k.Now())
-		} else {
-			b, err = readStarterBooks(r, s.k.Now())
-		}
+		now := s.k.Now()
+		today, empty, starters, err := readPageStart(r, now)
 		if err != nil {
 			return Page{}, err
 		}
-		out := Page{Today: b.Today, Empty: len(b.Accounts) == 0, CanEdit: s.k.Allows(kernel.EditRecords)}
+		out := Page{Today: today, Empty: empty, CanEdit: s.k.Allows(kernel.EditRecords), Starters: starters}
 		if withFindings {
-			found, err := b.findings()
+			found, err := cachedFindings(r, now)
 			if err != nil {
 				return out, err
 			}
@@ -139,20 +147,19 @@ func (s service) page(ctx context.Context, view View, withFindings bool) (Page, 
 				out.First = &found.list[0]
 			}
 		}
-		if out.Service, err = b.service(c); err != nil {
+		sp, err := aibudget.Read(r, now)
+		if err != nil {
 			return out, err
 		}
-		if out.Starters, err = b.starters(); err != nil {
-			return out, err
-		}
-		all, err := kernel.List(b.r, kernel.Conversations)
+		out.Service = serviceOf(c, sp)
+		all, err := kernel.List(r, kernel.Conversations)
 		if err != nil {
 			return out, err
 		}
 		zone := s.k.Now().Location()
 		lines := linesOf(all, view.Words, zone)
 		out.Total = len(all)
-		if kept, hasPins, matched, err := keptLine(b.r, all, view.Words, zone); err != nil {
+		if kept, hasPins, matched, err := keptLine(r, all, view.Words, zone); err != nil {
 			return out, err
 		} else if hasPins {
 			out.Total++
@@ -162,7 +169,7 @@ func (s service) page(ctx context.Context, view View, withFindings bool) (Page, 
 			}
 		}
 		out.Conversations = lines
-		members, err := kernel.List(b.r, kernel.Members)
+		members, err := kernel.List(r, kernel.Members)
 		out.Shared = len(members) > 1
 		return out, err
 	})
@@ -227,43 +234,44 @@ func around(text, words string) string {
 	return ""
 }
 
+// Conversation reads what was said and how each proposal stands. It needs none of the household's money
+// records, so it does not read them.
 func (s service) Conversation(ctx context.Context, id string) (Conversation, error) {
 	c, err := s.connection(ctx)
 	if err != nil {
 		return Conversation{}, err
 	}
-	now := s.k.Now()
-	fast, needBooks, err := s.conversationFast(ctx, id, c, now)
-	if err != nil || !needBooks {
-		return fast, err
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Conversation, error) {
+		return s.conversation(talkBooks(r, s.k.Now()), c, id)
+	})
+}
+
+func (s service) conversation(b *books, c aidesk.Connection, id string) (Conversation, error) {
+	stored, found, err := kernel.Get(b.r, kernel.Conversations, id)
+	if err != nil {
+		return Conversation{}, err
 	}
-	return ask(ctx, s, func(b *books) (Conversation, error) {
-		stored, found, err := kernel.Get(b.r, kernel.Conversations, id)
-		if err != nil {
+	if !found {
+		if kid, err := keptIDFor(b.r); err != nil {
 			return Conversation{}, err
+		} else if id == kid {
+			return s.keptConversation(b, c, kid)
 		}
-		if !found {
-			if kid, err := keptIDFor(b.r); err != nil {
-				return Conversation{}, err
-			} else if id == kid {
-				return s.keptConversation(b, c, kid)
-			}
-			return Conversation{}, notFound(kernel.Conversations, id)
-		}
-		out := Conversation{ID: stored.ID, Title: stored.Title, Helper: HelperKind(stored.Helper), Today: b.Today, Share: Share(stored.Share),
-			Moved: moved(stored, string(c.To())), CanEdit: s.owns(stored), Stamp: titleStamp(stored)}
-		if out.Service, err = b.service(c); err != nil {
+		return Conversation{}, notFound(kernel.Conversations, id)
+	}
+	out := Conversation{ID: stored.ID, Title: stored.Title, Helper: HelperKind(stored.Helper), Today: b.Today, Share: Share(stored.Share),
+		Moved: moved(stored, string(c.To())), CanEdit: s.owns(stored), Stamp: titleStamp(stored)}
+	if out.Service, err = b.service(c); err != nil {
+		return out, err
+	}
+	for _, m := range stored.Messages {
+		message, err := b.readMessage(m)
+		if err != nil {
 			return out, err
 		}
-		for _, m := range stored.Messages {
-			message, err := b.readMessage(m)
-			if err != nil {
-				return out, err
-			}
-			out.Messages = append(out.Messages, message)
-		}
-		return out, nil
-	})
+		out.Messages = append(out.Messages, message)
+	}
+	return out, nil
 }
 
 // owns says whether the member may rename a conversation, remove it and ask one of its questions anew.
@@ -279,11 +287,15 @@ func titleStamp(c domain.Conversation) kernel.Stamp {
 
 // leastFor is what the service has to see for a question about a record or a page.
 var leastFor = map[string]Share{
-	"": Nothing, AboutBudget: Totals, AboutFinding: Detail, AboutCredit: Detail, AboutRules: Detail, AboutHealth: Totals, AboutReport: Totals,
+	"": Nothing, AboutBudget: Totals, AboutGoal: Totals, AboutFinding: Detail, AboutCredit: Detail,
+	AboutRules: Detail, AboutHealth: Totals, AboutReport: Totals, AboutAllocate: Totals,
 }
 
 func (s service) Starter(ctx context.Context, about, id string) (Fact, error) {
-	pages := map[string]FactKind{AboutCredit: StartCredit, AboutRules: StartRules, AboutHealth: StartHealth, AboutReport: StartReport}
+	pages := map[string]FactKind{
+		AboutCredit: StartCredit, AboutRules: StartRules, AboutHealth: StartHealth,
+		AboutReport: StartReport, AboutAllocate: StartAllocate,
+	}
 	if kind, ok := pages[about]; ok {
 		return Fact{Kind: kind}, nil
 	}
@@ -291,14 +303,24 @@ func (s service) Starter(ctx context.Context, about, id string) (Fact, error) {
 		switch about {
 		case AboutBudget:
 			budget, err := kernel.Require(b.r, kernel.Budgets, id)
+			if err == nil && !budget.EndedOn.IsZero() {
+				err = kernel.ErrNotFound
+			}
 			return Fact{Kind: StartBudget, Name: b.budgetName(budget)}, err
+		case AboutGoal:
+			goal, err := kernel.Require(b.r, kernel.Goals, id)
+			return Fact{Kind: StartGoal, Name: goal.Name}, err
 		case AboutFinding:
 			found, err := b.findings()
 			if err != nil {
 				return Fact{}, err
 			}
 			if f, ok := found.with(id); ok {
-				return Fact{Kind: StartFinding, Name: f.Says.Name, Count: f.Says.Count}, nil
+				out := Fact{Kind: StartFinding, Name: f.Says.Name, Count: f.Says.Count}
+				if out.Name == "" {
+					out.Other = string(f.Says.Kind)
+				}
+				return out, nil
 			}
 			return Fact{}, fmt.Errorf("%w (finding %q)", kernel.ErrNotFound, id)
 		}
@@ -318,19 +340,10 @@ func (f found) with(id string) (Finding, bool) {
 	return Finding{}, false
 }
 
-func (b *books) asked(q Question) asks {
-	if q.Means != nil {
-		if out := means(*q.Means, b.known()); out.topic != "" {
-			return out
-		}
-	}
-	return understand(q.Text, b.known())
-}
-
 // listen asks the area a question belongs to: Planning whether something can be paid, and Health for
 // the score.
 func (s service) listen(ctx context.Context, q Question) (heard, error) {
-	asked, err := ask(ctx, s, func(b *books) (asks, error) { return b.asked(q), nil })
+	asked, err := ask(ctx, s, func(b *books) (asks, error) { return b.asked(q) })
 	switch {
 	case err != nil:
 		return heard{}, err
@@ -344,28 +357,39 @@ func (s service) listen(ctx context.Context, q Question) (heard, error) {
 	return heard{}, nil
 }
 
+// checkText refuses a question without words, and one that would stop the app for as long as it is read.
+func checkText(text string) error {
+	switch {
+	case text == "":
+		return problem("text", ProblemQuestion)
+	case utf8.RuneCountInString(text) > longestQuestion:
+		return problem("text", ProblemLong, longestQuestion)
+	}
+	return nil
+}
+
 func (s service) Answer(ctx context.Context, text string) ([]Fact, error) {
 	q := Question{Text: strings.TrimSpace(text)}
-	if q.Text == "" {
-		return nil, problem("text", ProblemQuestion)
+	if err := checkText(q.Text); err != nil {
+		return nil, err
 	}
 	from, err := s.listen(ctx, q)
 	if err != nil {
 		return nil, err
 	}
 	return ask(ctx, s, func(b *books) ([]Fact, error) {
-		said, err := b.answer(b.asked(q), from)
+		said, err := b.reply(q, from)
 		return said.says, err
 	})
 }
 
 func (s service) Ask(ctx context.Context, q Question) (Asked, error) {
 	q.Text = strings.TrimSpace(q.Text)
+	if err := checkText(q.Text); err != nil {
+		return Asked{}, err
+	}
 	needs, ok := leastFor[q.About]
-	switch {
-	case q.Text == "":
-		return Asked{}, problem("text", ProblemQuestion)
-	case !ok, q.ID == "", q.AnswerID == "", q.ConversationID == "", q.ID == q.AnswerID:
+	if !ok || q.ID == "" || q.AnswerID == "" || q.ConversationID == "" || q.ID == q.AnswerID {
 		return Asked{}, kernel.ErrInvalid
 	}
 	if err := s.refuseKept(ctx, q.ConversationID, q.ID, q.AnswerID, q.Replaces); err != nil {
@@ -391,7 +415,7 @@ func (s service) Ask(ctx context.Context, q Question) (Asked, error) {
 		}
 		at := place(conversation, q.ID)
 		if at < 0 {
-			said, err := b.answer(b.asked(q), from)
+			said, err := b.reply(q, from)
 			if err != nil {
 				return err
 			}
@@ -410,7 +434,15 @@ func (s service) Ask(ctx context.Context, q Question) (Asked, error) {
 		if at+1 < len(conversation.Messages) {
 			out.Needs = Share(conversation.Messages[at+1].Needs)
 		}
-		out.Agreed = out.Needs != Nothing && covers(allowed(conversation, string(c.To())), out.Needs) && service.State == Ready
+		if err != nil || out.Needs == Nothing || service.State != Ready {
+			return err
+		}
+		share := allowed(conversation, string(c.To()))
+		if !covers(share, out.Needs) {
+			return nil
+		}
+		next, err := s.prepare(b, c, conversation.Messages[at+1].ID, share)
+		out.Agreed = err == nil && next.agreedTo()
 		return err
 	})
 	out.Receipt = receipt

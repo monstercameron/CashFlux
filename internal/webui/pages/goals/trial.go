@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -41,6 +42,9 @@ type trial struct {
 	draggedAmount  money.Money
 	draggedSettled bool
 	hadFocus       bool
+	// known and usual are the amounts and the one of today that the slider was last placed on.
+	known []money.Money
+	usual int
 }
 
 func (p *page) tries(ctx context.Context) *trial {
@@ -97,6 +101,7 @@ func (p *page) syncTrialStop(tr *trial, t *rx.Track) {
 	if loaded {
 		activeStops, defaultIdx = stopAmounts(now.Stops), now.Now
 	}
+	defer func() { tr.known, tr.usual = activeStops, defaultIdx }()
 	if tr.forGoal != id {
 		tr.forGoal, tr.withSeen, tr.hasTrial, tr.draggedGoal, tr.draggedAmount, tr.draggedSettled = id, with, loaded, "", money.Money{}, false
 		at := indexOfAmount(activeStops, with)
@@ -126,6 +131,18 @@ func (p *page) syncTrialStop(tr *trial, t *rx.Track) {
 		}
 		setStop(at)
 		tr.withSeen = with
+		return
+	}
+	if tr.withSeen == with && (tr.usual != defaultIdx || !slices.Equal(tr.known, activeStops)) {
+		// The amounts are others now, on a new day or after a change. The slider stays on today's, or on the one
+		// that is being tried.
+		at := defaultIdx
+		if stood := int(tr.stop.Peek()); stood != tr.usual && stood >= 0 && stood < len(tr.known) {
+			if same := slices.Index(activeStops, tr.known[stood]); same >= 0 {
+				at = same
+			}
+		}
+		setStop(at)
 		return
 	}
 	if tr.withSeen != with {
@@ -204,20 +221,8 @@ func waitingSays(row goals.Row, stops []money.Money, index int) []design.Sentenc
 	i := min(max(index, 0), len(stops)-1)
 	amt := stops[i]
 	if i == row.Now && (row.Monthly == nil || amt == *row.Monthly) {
-		key := "web.goals.trial."
-		parts := []design.Part{
-			design.Word("goal", row.Name),
-			design.Word("amount", design.AmountText(amt)),
-			design.Word("short", ""),
-			design.Figure("month", monthOf(row.Finish), design.Plain),
-		}
-		var out []design.Sentence
-		if row.Finish.IsZero() {
-			out = append(out, design.Say(key+"never", parts...))
-		} else {
-			out = append(out, design.Say(key+"month", parts...))
-		}
-		out = append(out, already(row)...)
+		stop := goals.Stop{Monthly: amt, Outcome: row.NowOutcome}
+		out := append(reached("web.goals.trial.", row.Name, stop, row.Finish), already(row)...)
 		if row.Flat != nil {
 			out = append(out, design.Say("web.goals.open.growth", design.Word("percent", design.Percent(row.Growth))))
 			out = append(out, flat(row.Flat)...)
@@ -307,11 +312,11 @@ func (p *page) trialSlider(ctx context.Context, id string, goal rx.Getter[goals.
 		}
 	}), design.WhatIf(ctx, design.WhatIfOpts{
 		ID: "monthly", Label: kit.Msg("web.goals.trial.amount"), Value: p.trial.stop, Stops: stops,
-		Format: func(i int) string {
-			if now, ok := p.trial.loaded(rx.Untracked()); ok {
+		Format: func(t *rx.Track, i int) string {
+			if now, ok := p.trial.loaded(t); ok {
 				return design.AmountText(now.Stops[min(i, len(now.Stops)-1)].Monthly)
 			}
-			rowStops := goal(rx.Untracked()).Stops
+			rowStops := goal(t).Stops
 			return design.AmountText(rowStops[min(i, len(rowStops)-1)])
 		},
 		Says: func(t *rx.Track) []design.Sentence {
@@ -373,7 +378,18 @@ func (p *page) trialActions(ctx context.Context, id string, goal rx.Getter[goals
 		},
 		func(context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return canEdit(t) && goal(t).Pays == nil },
-				button("aside", "aside", kit.Ghost, func() { p.show(panel{verb: asideVerb, id: id}) }))
+				func(ctx context.Context) h.Node {
+					return design.Button(ctx, kit.ButtonOpts{
+						Common: kit.Common{
+							ID:        "trial-aside",
+							Size:      kit.SizeSm,
+							AriaLabel: kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, "web.goals.aside.title", with("goal", goal(t).Name)) }),
+						},
+						Label:   kit.Msg("web.goals.aside"),
+						Variant: kit.Ghost,
+						OnClick: func() { p.show(panel{verb: asideVerb, id: id}) },
+					})
+				})
 		},
 		func(context.Context) h.Node {
 			debt := func(t *rx.Track) string {

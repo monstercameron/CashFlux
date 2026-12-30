@@ -5,6 +5,7 @@ package reports
 import (
 	"context"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -46,6 +47,19 @@ var timeKeys = []string{monthKey, yearKey, monthsKey, fromKey, toKey}
 
 // lookKeys are the words that change the figures.
 var lookKeys = append([]string{againstKey, design.MemberKey, bankKey, kindKey, accountKey, byKey, sortKey}, timeKeys...)
+
+// byIn is the way to list in an address. The kernel offers those that there are, and any other word means
+// categories, as it does there.
+func byIn(t *rx.Track, r *report, ways []reports.Way) reports.By {
+	return oneOf(ways, reports.By(r.rc.Query(t, byKey)))
+}
+
+func oneOf(ways []reports.Way, asked reports.By) reports.By {
+	if slices.ContainsFunc(ways, func(way reports.Way) bool { return way.By == asked }) {
+		return asked
+	}
+	return reports.ByCategory
+}
 
 // asked is what the address asks for, as it is written there.
 type asked struct{ month, year, months, from, to, against, member, bank, kind, account, by, sort string }
@@ -151,13 +165,9 @@ func (r *report) show(keys []string, words url.Values) {
 	r.rc.Navigate(strings.TrimSuffix(at.Path+"?"+query.Encode(), "?"), router.WithReplace(), router.WithScroll(false))
 }
 
-// set changes one word. An empty one goes away.
-func (r *report) set(key, value string) {
-	r.rc.SetQuery(key, value, router.WithReplace(), router.WithScroll(false))
-}
-
 // scope chooses the time and what it is compared with, and remembers both for the next visit. Beside them
-// stand the filters, which rule the whole page as well.
+// stand the filters, which rule the whole page as well. In a box of their own they are no wider than
+// they need to be, so that they stay on the line of the time.
 func (r *report) scope(ctx context.Context) h.Node {
 	return h.If(design.Field(r.data, func(p reports.Page) bool { return !p.Empty }), func(ctx context.Context) h.Node {
 		page := design.Field(r.data, func(p reports.Page) reports.Page { return p })
@@ -173,7 +183,7 @@ func (r *report) scope(ctx context.Context) h.Node {
 				view := r.asked(rx.Untracked()).view()
 				r.remember.Queue(design.RunOpts{Do: func(ctx context.Context) (kernel.Receipt, error) { return r.area.Choose(ctx, view.Time, view.Against) }})
 			},
-		}), r.filters(ctx, page))
+		}), h.Div(r.filters(ctx, page)))
 	})
 }
 

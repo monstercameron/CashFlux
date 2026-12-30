@@ -6,7 +6,6 @@ import (
 	"math"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -37,35 +36,6 @@ type FlexMeter struct {
 	DaysLeft         int
 	Reading          money.Money
 	ReadingErr       error
-}
-
-// PrepareFlexMeter preserves the flex-specific float geometry and strict
-// thresholds. It does not recompute spending/remaining or alter the evaluated
-// view. The caller supplies current reference time outside expensive view caches.
-func PrepareFlexMeter(view budgeting.FlexView, target int64, now, start, end time.Time) FlexMeter {
-	if target <= 0 {
-		return FlexMeter{Unset: true, State: FlexPaceUnset}
-	}
-	m := FlexMeter{State: FlexPaceOnTrack, Reading: view.Remaining}
-	spent, limit := float64(view.Spent.Amount), float64(target)
-	m.FillPct = min(100, max(0, spent/limit*100))
-	var pace float64
-	if span := end.Sub(start); span > 0 {
-		pace = now.Sub(start).Seconds() / span.Seconds()
-	}
-	pace = min(1, max(0, pace))
-	m.PacePct, m.ShowPace = pace*100, pace > 0.03 && pace < 0.97
-	m.DaysLeft = FlexDaysLeft(now, end)
-	switch {
-	case view.Over:
-		m.State = FlexPaceOver
-		m.Reading, m.ReadingErr = view.Remaining.AbsChecked()
-	case view.Remaining.Amount < target/5:
-		m.State = FlexPaceTight
-	case spent/limit > pace+0.1:
-		m.State = FlexPaceFast
-	}
-	return m
 }
 
 // FlexDaysLeft rounds positive remaining elapsed hours up to 24-hour units,

@@ -5,7 +5,6 @@ package budgeting
 import (
 	"fmt"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"sort"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -91,68 +90,6 @@ type BudgetSuggestion struct {
 	MonthlyMinor int64
 }
 
-// SuggestBudgets proposes a monthly budget for every EXPENSE category with learnable
-// spend over the trailing `months` full months, using the chosen method. Categories
-// with no spend to learn from are omitted. Results are sorted by suggested amount,
-// largest first, so the biggest spending categories lead — the ones a budget matters
-// most for.
-//
-// It is a pure function over the ledger: the UI layer decides which suggestions to
-// pre-select and how the user tunes them before any budget is written.
-func SuggestBudgets(categories []domain.Category, txns NettedLedger, now time.Time, months int, rates currency.Rates, method SuggestMethod) ([]BudgetSuggestion, error) {
-	limit := SuggestLimit
-	if method == MethodHealthy {
-		limit = HealthyLimit
-	}
-	out := make([]BudgetSuggestion, 0, len(categories))
-	for _, c := range categories {
-		if c.Kind != domain.KindExpense {
-			continue
-		}
-		minor, err := limit(c.ID, txns, now, months, rates)
-		if err != nil {
-			return nil, err
-		}
-		if minor <= 0 {
-			continue
-		}
-		out = append(out, BudgetSuggestion{CategoryID: c.ID, CategoryName: c.Name, MonthlyMinor: minor})
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].MonthlyMinor > out[j].MonthlyMinor })
-	return out, nil
-}
-
-// FillAutoBudgetPercentages seeds suggestions that arrived after the form's
-// first render while preserving every slider value the user already changed.
-func FillAutoBudgetPercentages(current map[string]int, suggestions []BudgetSuggestion) map[string]int {
-	out := make(map[string]int, len(current)+len(suggestions))
-	for id, value := range current {
-		out[id] = value
-	}
-	for _, suggestion := range suggestions {
-		if _, exists := out[suggestion.CategoryID]; !exists {
-			out[suggestion.CategoryID] = 100
-		}
-	}
-	return out
-}
-
-// FillAutoBudgetSelection seeds newly available categories as selected only
-// when they have no compatible household budget, preserving existing choices.
-func FillAutoBudgetSelection(current map[string]bool, suggestions []BudgetSuggestion, existing map[string]domain.Budget) map[string]bool {
-	out := make(map[string]bool, len(current)+len(suggestions))
-	for id, value := range current {
-		out[id] = value
-	}
-	for _, suggestion := range suggestions {
-		if _, exists := out[suggestion.CategoryID]; !exists {
-			_, hasBudget := existing[suggestion.CategoryID]
-			out[suggestion.CategoryID] = !hasBudget
-		}
-	}
-	return out
-}
-
 // SelectedBudgetCategories returns the selected category IDs that are valid
 // for the budget direction. Saving budgets can track income categories;
 // spending budgets may track only expenses. IDs follow the category input order.
@@ -179,6 +116,7 @@ func SelectedBudgetCategories(categories []domain.Category, selected map[string]
 // splits its Costco receipt across Groceries and Household got a Groceries
 // suggestion under "recent" and none at all under "healthy", because this
 // function saw no transaction booked to Groceries.
+// It looks at complete periods before now, so nothing that is dated after today is in it.
 func HealthyLimit(categoryID string, txns NettedLedger, now time.Time, months int, rates currency.Rates) (int64, error) {
 	if categoryID == "" || months <= 0 {
 		return 0, nil
@@ -192,7 +130,7 @@ func HealthyLimit(categoryID string, txns NettedLedger, now time.Time, months in
 		ms := dateutil.AddMonths(curStart, -k)
 		me := dateutil.AddMonths(curStart, -(k - 1))
 		for _, t := range txns {
-			if !t.IsExpense() || !dateutil.InRange(t.Date, ms, me) {
+			if (!t.IsExpense() && !t.IsMoneyBack()) || !dateutil.InRange(t.Date, ms, me) {
 				continue
 			}
 			amt, ok, err := scopedSpend(t, covers, rates)
@@ -234,6 +172,9 @@ func HealthyLimit(categoryID string, txns NettedLedger, now time.Time, months in
 		if v > hi {
 			hi = v
 		}
+	}
+	if total-hi <= 0 {
+		return 0, nil
 	}
 	return average(total-hi, len(span)-1)
 }

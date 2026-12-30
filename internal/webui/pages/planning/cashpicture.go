@@ -29,11 +29,11 @@ func (p *planner) cashAhead(ctx context.Context, cash rx.Getter[planning.Cash]) 
 		},
 		Picture: design.LinePicture(design.LineOpts{
 			Start: func(t *rx.Track) money.Money { return cash(t).Start.Amount },
-			Line:  func(t *rx.Track) []design.DayAmount { return days(cash(t).Days) },
+			Line:  func(t *rx.Track) []design.DayAmount { return design.DayAmounts(cash(t).Days) },
 			Keep:  func(t *rx.Track) money.Money { return kept(cash(t)) },
 			Mark:  func(t *rx.Track) *design.LineMark { return cashMark(ctx, cash(t)) },
 			Drops: func(t *rx.Track) []design.LineDrop { return drops(ctx, cash(t).Today, cash(t).Moves) },
-			Other: func(t *rx.Track) []design.DayAmount { return days(cash(t).DaysWithEveryday) },
+			Other: func(t *rx.Track) []design.DayAmount { return design.DayAmounts(cash(t).DaysWithEveryday) },
 			OtherName: kit.Fn(func(t *rx.Track) string {
 				if cash(t).DaysWithEveryday == nil {
 					return ""
@@ -46,7 +46,7 @@ func (p *planner) cashAhead(ctx context.Context, cash rx.Getter[planning.Cash]) 
 				}
 				return ""
 			},
-			Today: cash(rx.Untracked()).Today,
+			Today: func(t *rx.Track) time.Time { return cash(t).Today },
 		}),
 		ChooseLabel: kit.Msg("web.planning.cash.open"),
 		CanChoose:   func(id string) bool { return !dueOn(cash(rx.Untracked()), id).IsZero() },
@@ -64,7 +64,7 @@ func (p *planner) cashAhead(ctx context.Context, cash rx.Getter[planning.Cash]) 
 
 func cashTitle(ctx context.Context, c planning.Cash) string {
 	if c.State == planning.CashRunsOut {
-		return msg(ctx, "cash.runsOut", i18n.Str("day", on(ctx, c.Trouble.Day, c.Today)))
+		return msg(ctx, "cash.runsOut", i18n.Str("day", design.OnDay(ctx, c.Trouble.Day, c.Today)))
 	}
 	return msg(ctx, "cash.ends", i18n.Str("day", design.Day(ctx, c.To, c.Today)), i18n.Str("amount", whole(c.End)))
 }
@@ -86,16 +86,19 @@ func cashMark(ctx context.Context, c planning.Cash) *design.LineMark {
 	case planning.CashLasts:
 		key, at, tone = "cash.mark.low", c.Low, design.Plain
 	}
-	return &design.LineMark{Day: at.Day, Tone: tone, Text: msg(ctx, key, i18n.Str("amount", whole(at.Amount)), i18n.Str("day", on(ctx, at.Day, c.Today)))}
+	return &design.LineMark{Day: at.Day, Tone: tone, Text: msg(ctx, key, i18n.Str("amount", whole(at.Amount)), i18n.Str("day", design.OnDay(ctx, at.Day, c.Today)))}
 }
 
-// drops are what comes in and goes out. What is overdue counts today.
+// drops are what comes in and goes out. What is still open from before counts today.
 func drops(ctx context.Context, today time.Time, moves []planning.CashMove) []design.LineDrop {
 	out := make([]design.LineDrop, len(moves))
 	for i, move := range moves {
 		out[i] = design.LineDrop{Day: move.Day, Name: move.Name, Amount: move.Amount, Comes: move.Amount.IsPositive()}
+		if move.Day.Before(today) {
+			out[i].Day = today
+		}
 		if move.Overdue {
-			out[i].Day, out[i].Name = today, msg(ctx, "cash.late", i18n.Str("name", move.Name))
+			out[i].Name = msg(ctx, "cash.late", design.Named("name", move.Name))
 		}
 	}
 	return out
@@ -105,7 +108,7 @@ func drops(ctx context.Context, today time.Time, moves []planning.CashMove) []de
 // due on it, else zero.
 func dueOn(c planning.Cash, part string) time.Time {
 	i := slices.IndexFunc(c.Moves, func(move planning.CashMove) bool {
-		return move.ItemID != "" && !move.Overdue && move.Day.Format("20060102") == part
+		return move.ItemID != "" && !move.Day.Before(c.Today) && move.Day.Format("20060102") == part
 	})
 	if i < 0 {
 		return time.Time{}

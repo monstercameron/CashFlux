@@ -103,7 +103,7 @@ func inked(ctx context.Context, days []activity.DayCount) []design.StripDay {
 			out[i].Value = i18n.Plural(ctx, "web.activity.strip.count", float64(day.Count), i18n.Str("count", design.Decimal(int64(day.Count), 0)))
 		}
 		if day.Mine > 0 {
-			out[i].Note = i18n.T(ctx, "web.activity.strip.mine", i18n.Str("count", design.Decimal(int64(day.Mine), 0)))
+			out[i].Note = i18n.Plural(ctx, "web.activity.strip.mine", float64(day.Mine), i18n.Str("count", design.Decimal(int64(day.Mine), 0)))
 		}
 	}
 	return out

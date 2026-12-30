@@ -4,8 +4,8 @@
 
 // Command speed is the new interface for measuring how fast it is: tools/webpreview/speed.mjs builds
 // it, uses it and writes down the times. It is never shipped. The address says for whom it runs:
-// /about?household=many is a household with 50,000 transactions of ten years, made from a fixed seed,
-// and everything else is the sample household.
+// /about?household=many is a household with forty accounts and 50,000 transactions of ten years, made
+// from a fixed seed, and everything else is the sample household.
 package main
 
 import (
@@ -14,18 +14,22 @@ import (
 	"net/url"
 	"os"
 	"runtime"
+	"slices"
 	"strconv"
 	"syscall/js"
 	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/web/scheduler"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/artifactstore"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/device"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/i18n"
+	"github.com/monstercameron/CashFlux/internal/heaproom"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/version"
 	"github.com/monstercameron/CashFlux/internal/webui"
@@ -34,11 +38,13 @@ import (
 
 const (
 	manyTransactions = 50_000
+	manyAccounts     = 40
 	manyYears        = 10
 	seed             = 361
 )
 
 func main() {
+	heaproom.Give() // as in cmd/cashflux-web
 	if err := run(); err != nil {
 		os.Stderr.WriteString("speed: " + err.Error() + "\n")
 		os.Exit(1)
@@ -67,6 +73,11 @@ func run() error {
 				count = n
 			}
 		}
+		for _, account := range moreAccounts(state.Accounts()) {
+			if err := state.Store().PutAccount(account); err != nil {
+				return err
+			}
+		}
 		if err := state.Store().PutTransactionsAtomic(many(state, count)); err != nil {
 			return err
 		}
@@ -84,20 +95,21 @@ func run() error {
 	if err := state.SetKV("cashflux:sampleActive", "1"); err != nil {
 		return err
 	}
-	commits, words := design.NewCommits(), i18n.DefaultBundle()
+	commits := design.NewCommits()
 	observers := []kernel.Observer{commits}
 	host, err := apphost.New(state, apphost.Options{
 		Observers: observers,
-		Files:     artifactstore.NewMemoryFiles(state.ClockNow),
-		Settings:  device.New(state, device.Options{Observers: observers, Version: version.Version, Texts: words.ExportJSON}),
+		// As in cmd/cashflux-web. Without it long work only pauses for a timer, which a slowed-down browser
+		// has missed before it could draw, and the pauses measured here are not those of the app.
+		GiveTurn: scheduler.Yield,
+		Files:    artifactstore.NewMemoryFiles(state.ClockNow),
+		Settings: device.New(state, device.Options{Observers: observers, Version: version.Version}),
 	})
 	if err != nil {
 		return err
 	}
 	timeQuestions(host)
-	return webui.New(host, commits, webui.Options{Translate: func(key string, args ...any) string {
-		return words.T(i18n.English, key, args...)
-	}}).Mount("#app")
+	return webui.New(host, commits, webui.Options{Translate: kerneltext.Say}).Mount("#app")
 }
 
 // memory is what the app holds after everything it can do without is given back.
@@ -110,8 +122,22 @@ func memory() map[string]any {
 	return map[string]any{"used": float64(m.HeapAlloc) / mega, "taken": float64(m.Sys) / mega, "objects": float64(m.HeapObjects)}
 }
 
-// many makes up transactions like those of the sample household: its accounts, categories and people,
-// other amounts and eight times as many shops. One in twenty is split, one in fifty is half of a
+// moreAccounts makes up what is missing to forty accounts: more of each kind that the sample household uses.
+func moreAccounts(sample []domain.Account) []domain.Account {
+	inUse := slices.DeleteFunc(slices.Clone(sample), func(a domain.Account) bool { return a.Archived })
+	var out []domain.Account
+	for i := 0; len(sample)+len(out) < manyAccounts; i++ {
+		account := inUse[i%len(inUse)]
+		account.ID = fmt.Sprintf("many-account-%02d", i)
+		account.Name = fmt.Sprintf("%s %d", account.Name, 2+i/len(inUse))
+		account.DocRefs = nil
+		out = append(out, account)
+	}
+	return out
+}
+
+// many makes up transactions like those of the sample household: its categories and people, other amounts,
+// eight times as many shops, and all accounts of the same kind. One in twenty is split, one in fifty is half of a
 // transfer between two accounts, and all of them end today.
 func many(state *appstate.App, count int) []domain.Transaction {
 	random := rand.New(rand.NewPCG(seed, seed))
@@ -122,6 +148,22 @@ func many(state *appstate.App, count int) []domain.Transaction {
 			like = append(like, t)
 		}
 	}
+	type kind struct {
+		of       domain.AccountType
+		currency string
+	}
+	kinds, alike := map[string]kind{}, map[kind][]string{}
+	for _, a := range state.Accounts() {
+		if k := (kind{a.Type, a.Currency}); !a.Archived {
+			kinds[a.ID], alike[k] = k, append(alike[k], a.ID)
+		}
+	}
+	accountLike := func(accountID string) string {
+		if choice := alike[kinds[accountID]]; len(choice) > 0 {
+			return choice[random.IntN(len(choice))]
+		}
+		return accountID
+	}
 	days := dateutil.DaysBetween(today.AddDate(-manyYears, 0, 0), today)
 	out := make([]domain.Transaction, 0, count)
 	for i := 0; len(out) < count; i++ {
@@ -131,14 +173,14 @@ func many(state *appstate.App, count int) []domain.Transaction {
 			shop = from.Desc
 		}
 		t := domain.Transaction{
-			ID: fmt.Sprintf("many-%06d", i), AccountID: from.AccountID, Date: today.AddDate(0, 0, -random.IntN(days)), Payee: fmt.Sprintf("%s %d", shop, 1+random.IntN(8)), Desc: from.Desc,
+			ID: fmt.Sprintf("many-%06d", i), AccountID: accountLike(from.AccountID), Date: today.AddDate(0, 0, -random.IntN(days)), Payee: fmt.Sprintf("%s %d", shop, 1+random.IntN(8)), Desc: from.Desc,
 			CategoryID: from.CategoryID, Amount: money.New(from.Amount.Amount*int64(20+random.IntN(60))/100, from.Amount.Currency), Cleared: true, MemberIDs: from.MemberIDs, Tags: from.Tags,
 		}
 		if t.Amount.IsZero() {
 			continue
 		}
-		if to := like[random.IntN(len(like))]; random.IntN(100) == 0 && to.AccountID != t.AccountID && to.Amount.Currency == t.Amount.Currency && len(out)+1 < count {
-			t.CategoryID, t.Tags, t.TransferAccountID, t.TransferGroupID = "", nil, to.AccountID, t.ID
+		if to := like[random.IntN(len(like))]; random.IntN(100) == 0 && to.AccountID != from.AccountID && to.Amount.Currency == t.Amount.Currency && len(out)+1 < count {
+			t.CategoryID, t.Tags, t.TransferAccountID, t.TransferGroupID = "", nil, accountLike(to.AccountID), t.ID
 			other := t
 			other.ID, other.AccountID, other.TransferAccountID, other.Amount = t.ID+"-to", t.TransferAccountID, t.AccountID, t.Amount.Neg()
 			out = append(out, t, other)

@@ -2,7 +2,8 @@
 SPDX-License-Identifier: MIT
 
 Paying off one debt: every month interest is added on what is owed, and then a payment is made.
-Go: payoff.Amortize, payoff.LevelPayment and payoff.RoundingAtMost.
+Go: payoff.Amortize, payoff.LevelPayment and payoff.RoundingAtMost. The rates that begin later are those of
+repay.Terms.Later.
 -/
 import CashFlux.Rounding
 
@@ -440,5 +441,204 @@ theorem last_payment_free (q b want n x : Nat) (hq : 0 < q)
   have rest := run.2
   rw [steps_free q want hq, ← Int.natCast_mul] at rest
   exact ⟨run.1, by omega, by omega⟩
+
+/-! ### A rate that changes on the way
+
+A rate can begin on a day that is still to come. Each payment is charged the rate of its own day. A
+payment that somebody recorded stays; one that follows from the term is worked out again with every new
+rate, for what is owed then and the payments that are left. -/
+
+/-- The rate and the payment with which payment `k` begins, when `n` payments are left. -/
+def begins (q extra : Nat) (settle : Bool) (changes : Nat → Option Nat) (k n p want b : Nat) : Nat × Nat :=
+  match changes k with
+  | none => (p, want)
+  | some r => (r, if settle then level r q n b + extra else want)
+
+/-- Pays like `pay`, from payment `k` on. What is owed can grow while the payment is below the interest. -/
+def payLater (q extra : Nat) (settle : Bool) (changes : Nat → Option Nat) :
+    Nat → Nat → Nat → Nat → Nat → List Row
+  | 0, _, _, _, _ => []
+  | n + 1, k, p, want, b =>
+    if b = 0 then []
+    else
+      let now := begins q extra settle changes k (n + 1) p want b
+      let i := interest now.1 q b
+      let paid := if settle && n == 0 || b + i ≤ now.2 then b + i else now.2
+      ⟨paid, i, b + i - paid⟩ :: payLater q extra settle changes n (k + 1) now.1 now.2 (b + i - paid)
+
+/-- **The parts make the whole**, whatever the rate does and also while what is owed grows. -/
+theorem payLater_ties_out (q extra : Nat) (settle : Bool) (changes : Nat → Option Nat) (n : Nat) :
+    ∀ k p want b,
+      ((payLater q extra settle changes n k p want b).map Row.paid).sum +
+          left (payLater q extra settle changes n k p want b) b =
+        b + ((payLater q extra settle changes n k p want b).map Row.interest).sum := by
+  induction n with
+  | zero => intro k p want b; simp [payLater, left]
+  | succ n ih =>
+    intro k p want b
+    unfold payLater
+    split
+    · simp [left]
+    · simp only [List.map_cons, List.sum_cons, left]
+      generalize begins q extra settle changes k (n + 1) p want b = now
+      have := ih (k + 1) now.1 now.2 (b + interest now.1 q b -
+        if (settle && n == 0 || decide (b + interest now.1 q b ≤ now.2)) = true then b + interest now.1 q b else now.2)
+      split at this <;> rename_i h
+      · simp only [h, ↓reduceIte]
+        omega
+      · simp only [h]
+        simp only [Bool.or_eq_true, decide_eq_true_eq, not_or, Nat.not_le] at h
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        omega
+
+/-- **Without a new rate it is the schedule from above**, so everything proved there holds. -/
+theorem payLater_constant (q extra : Nat) (settle : Bool) (changes : Nat → Option Nat) (n : Nat) :
+    ∀ k p want b, (∀ j, k ≤ j → changes j = none) → interest p q b < want →
+      payLater q extra settle changes n k p want b = pay p q want settle n b := by
+  induction n with
+  | zero => intro k p want b _ _; rfl
+  | succ n ih =>
+    intro k p want b none' h
+    unfold payLater pay
+    split
+    · rfl
+    · have now : begins q extra settle changes k (n + 1) p want b = (p, want) := by
+        unfold begins; rw [none' k (Nat.le_refl k)]
+      simp only [now, part]
+      have hrow : ∀ c : Bool, (if (c || decide (b + interest p q b ≤ want)) = true then b + interest p q b else want) =
+          (if (c || decide (b + interest p q b ≤ want)) = true then b else want - interest p q b) + interest p q b := by
+        intro c; split <;> omega
+      rw [hrow]
+      have hleft : ∀ off, b + interest p q b - (off + interest p q b) = b - off := by intro off; omega
+      rw [hleft]
+      congr 1
+      exact ih (k + 1) p want _ (fun j hj => none' j (by omega))
+        (Nat.lt_of_le_of_lt (interest_mono p q (by omega)) h)
+
+/-- **A loan with a term still ends with it.** -/
+theorem payLater_term_ends (q extra : Nat) (changes : Nat → Option Nat) (n : Nat) :
+    ∀ k p want b, 0 < n → left (payLater q extra true changes n k p want b) b = 0 := by
+  induction n with
+  | zero => intro k p want b h; omega
+  | succ n ih =>
+    intro k p want b _
+    unfold payLater
+    split
+    · simpa [left]
+    · by_cases hn : n = 0
+      · subst hn; simp [payLater, left]
+      · simp only [left]; exact ih _ _ _ _ (by omega)
+
+/-- **A payment above the interest ends the debt** once the rate changes no more. -/
+theorem payLater_ends (q extra : Nat) (settle : Bool) (changes : Nat → Option Nat) (n k p want b : Nat)
+    (last : ∀ j, k ≤ j → changes j = none) (h : interest p q b < want) (hn : b ≤ n) :
+    left (payLater q extra settle changes n k p want b) b = 0 := by
+  rw [payLater_constant q extra settle changes n k p want b last h]
+  exact pay_ends p q want settle n b h hn
+
+/-- **One that does not exceed it never does**: at no later time is less owed. So the schedule can stop
+at the first payment after the last change, and say so. -/
+theorem payLater_never_ends (q extra : Nat) (changes : Nat → Option Nat) (n : Nat) :
+    ∀ k p want b, (∀ j, k ≤ j → changes j = none) → want ≤ interest p q b →
+      b ≤ left (payLater q extra false changes n k p want b) b := by
+  induction n with
+  | zero => intro k p want b _ _; exact Nat.le_refl _
+  | succ n ih =>
+    intro k p want b none' h
+    unfold payLater
+    split
+    · exact Nat.le_refl _
+    · rename_i hb
+      have now : begins q extra false changes k (n + 1) p want b = (p, want) := by
+        unfold begins; rw [none' k (Nat.le_refl k)]
+      have more : ¬ (b + interest p q b ≤ want) := by omega
+      simp only [now, left, Bool.false_and, Bool.false_or, more, decide_false, Bool.false_eq_true, ↓reduceIte]
+      have up : b ≤ b + interest p q b - want := by omega
+      exact Nat.le_trans up (ih (k + 1) p want _ (fun j hj => none' j (by omega))
+        (Nat.le_trans h (interest_mono p q up)))
+
+/-- Counting the payments from another one on only moves the changes. -/
+theorem payLater_shift (q extra : Nat) (settle : Bool) (changes : Nat → Option Nat) (m n : Nat) :
+    ∀ k p want b, payLater q extra settle changes n (m + k) p want b =
+      payLater q extra settle (fun j => changes (m + j)) n k p want b := by
+  induction n with
+  | zero => intro k p want b; rfl
+  | succ n ih =>
+    intro k p want b
+    have now : begins q extra settle (fun j => changes (m + j)) k (n + 1) p want b =
+        begins q extra settle changes (m + k) (n + 1) p want b := rfl
+    unfold payLater
+    rw [now]
+    split
+    · rfl
+    · simp only
+      congr 1
+      exact ih (k + 1) _ _ _
+
+/-- What is left of a schedule after some payments is a schedule from there on. A recorded payment is
+still the same. -/
+theorem payLater_drop (q extra : Nat) (settle : Bool) (changes : Nat → Option Nat) (m n : Nat) :
+    ∀ k p want b, ∃ p' want', (settle = false → want' = want) ∧
+      (payLater q extra settle changes (m + n) k p want b).drop m =
+        payLater q extra settle changes n (k + m) p' want'
+          (left ((payLater q extra settle changes (m + n) k p want b).take m) b) := by
+  induction m with
+  | zero => intro k p want b; exact ⟨p, want, fun _ => rfl, by simp [left]⟩
+  | succ m ih =>
+    intro k p want b
+    have e : m + 1 + n = (m + n) + 1 := by omega
+    rw [e]
+    by_cases hb : b = 0
+    · refine ⟨p, want, fun _ => rfl, ?_⟩
+      have none' : ∀ f j x y, payLater q extra settle changes f j x y 0 = [] := by
+        intro f j x y; cases f <;> simp [payLater]
+      subst hb
+      simp [none', left]
+    · let now := begins q extra settle changes k (m + n + 1) p want b
+      let i := interest now.1 q b
+      let paid := if settle && m + n == 0 || b + i ≤ now.2 then b + i else now.2
+      have step : payLater q extra settle changes (m + n + 1) k p want b =
+          ⟨paid, i, b + i - paid⟩ :: payLater q extra settle changes (m + n) (k + 1) now.1 now.2 (b + i - paid) := by
+        conv => lhs; unfold payLater
+        rw [ite_eq_right hb]
+      obtain ⟨p', want', same, rest⟩ := ih (k + 1) now.1 now.2 (b + i - paid)
+      refine ⟨p', want', ?_, ?_⟩
+      · intro free
+        rw [same free]
+        show (begins q extra settle changes k (m + n + 1) p want b).2 = want
+        unfold begins
+        cases changes k with
+        | none => rfl
+        | some r => simp [free]
+      · rw [step, List.drop_succ_cons, List.take_succ_cons, left, rest]
+        have at' : k + 1 + m = k + (m + 1) := by omega
+        rw [at']
+
+/-- **The day on which a debt ends does not jump when a new rate begins.** Of a schedule worked out
+before, what is left on that day is the schedule worked out on that day: from what is owed then, with the
+new rate, the changes after it, and the payment that was recorded or follows from the term. -/
+theorem payLater_no_jump (q extra : Nat) (settle : Bool) (changes : Nat → Option Nat) (m n p want b r : Nat)
+    (new : changes m = some r) :
+    (payLater q extra settle changes (m + n) 0 p want b).drop m =
+      let owed := left ((payLater q extra settle changes (m + n) 0 p want b).take m) b
+      payLater q extra settle (fun j => changes (m + j)) n 0 r
+        (if settle then level r q n owed + extra else want) owed := by
+  obtain ⟨p', want', same, rest⟩ := payLater_drop q extra settle changes m n 0 p want b
+  rw [rest]
+  dsimp only
+  generalize left ((payLater q extra settle changes (m + n) 0 p want b).take m) b = owed
+  have at' : 0 + m = m + 0 := by omega
+  rw [at', payLater_shift]
+  cases n with
+  | zero => rfl
+  | succ n =>
+    have now : ∀ x y, begins q extra settle (fun j => changes (m + j)) 0 (n + 1) x y owed =
+        (r, if settle then level r q (n + 1) owed + extra else y) := by
+      intro x y; unfold begins; simp only [Nat.add_zero, new]
+    unfold payLater
+    rw [now, now]
+    cases settle with
+    | true => rfl
+    | false => rw [same rfl]; rfl
 
 end CashFlux.Amortize

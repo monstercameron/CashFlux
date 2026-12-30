@@ -34,11 +34,7 @@ func (p *todo) run(do command, say func(tasks.Outcome) string) { p.do.Run(told(d
 
 // counted is a message about how many to-dos changed.
 func counted(ctx context.Context, key string) func(tasks.Outcome) string {
-	return func(out tasks.Outcome) string { return plural(ctx, key, out.Tasks) }
-}
-
-func plural(ctx context.Context, key string, n int, args ...i18n.Arg) string {
-	return i18n.Plural(ctx, key, float64(n), append(args, i18n.Int("count", n))...)
+	return func(out tasks.Outcome) string { return design.Plural(ctx, key, out.Tasks) }
 }
 
 // tick marks a to-do as done or opens it again. Ticks wait for each other, so that going quickly
@@ -57,9 +53,9 @@ func (p *todo) tick(ctx context.Context, id string, done bool) {
 func (p *todo) completed(ctx context.Context) func(tasks.Outcome) string {
 	return func(out tasks.Outcome) string {
 		if !out.Next.IsZero() {
-			return i18n.T(ctx, "web.todo.did.doneNext", i18n.Str("day", design.Day(ctx, out.Next, p.data.Peek().Today)))
+			return i18n.T(ctx, "web.todo.did.doneNext", i18n.Str("day", design.Day(ctx, out.Next, design.Today(ctx))))
 		}
-		return plural(ctx, "web.todo.did.done", out.Tasks)
+		return design.Plural(ctx, "web.todo.did.done", out.Tasks)
 	}
 }
 
@@ -80,6 +76,14 @@ func (p *todo) move(id, place string) {
 	p.do.Run(design.RunOpts{
 		Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.Move(ctx, id, place) },
 		Done: kit.Msg("web.todo.did.ordered"),
+	})
+}
+
+// separate makes a step a to-do of its own.
+func (p *todo) separate(id string) {
+	p.do.Run(design.RunOpts{
+		Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.Separate(ctx, id) },
+		Done: kit.Msg("web.todo.did.separate"),
 	})
 }
 

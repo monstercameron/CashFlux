@@ -33,6 +33,7 @@ func (r *Routines) works() []work {
 	monthly := func(move func(context.Context, string) (accounts.AutomaticMove, error), description string) func(context.Context) ([]kernel.Notice, error) {
 		return func(ctx context.Context) ([]kernel.Notice, error) {
 			moved, err := move(ctx, r.o.Translate(description))
+			r.leftOut(ctx, moved.LeftOut)
 			return moved.Notices, err
 		}
 	}
@@ -42,10 +43,7 @@ func (r *Routines) works() []work {
 			receipt, err := r.host.Budgets.ApplyStandingCovers(ctx)
 			return receipt.Notices, err
 		}},
-		{"bills", func(ctx context.Context) ([]kernel.Notice, error) {
-			posted, err := r.host.Recurring.PostDue(ctx)
-			return posted.Notices, err
-		}},
+		{"bills", r.bills},
 		{"workflows", func(ctx context.Context) ([]kernel.Notice, error) {
 			due, err := r.host.Workflows.RunDue(ctx)
 			for _, run := range due.Runs { // also with an error: then only the note that they were done is missing
@@ -67,6 +65,35 @@ func (r *Routines) works() []work {
 	}
 }
 
+// waits returns how long the app's own work still has to wait for what other devices have sent, so that two of them do
+// not do the same before they hear from each other. All of it waits together, because each work builds on the ones before
+// it: what is moved to savings is what the bills of the day have left. It waits once a day at most, and for as long as
+// Options.Unsynced says. Without sync, without a connection and once that time is over, it goes on.
+func (r *Routines) waits() time.Duration {
+	r.unsynced, r.wait = r.o.Unsynced()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.wait <= 0 {
+		r.waitsUntil = time.Time{}
+		return 0
+	}
+	now := r.host.Kernel.Now()
+	left := r.waitsUntil.Sub(now)
+	// A deadline of another day is over, and one that is too far away was set before somebody corrected the clock.
+	if r.waitsUntil.IsZero() || left > r.wait || left <= 0 && r.waitsUntil.Format(time.DateOnly) != now.Format(time.DateOnly) {
+		r.waitsUntil, left = now.Add(r.wait), r.wait
+	}
+	return max(0, left)
+}
+
+func (r *Routines) bills(ctx context.Context) ([]kernel.Notice, error) {
+	// The days that have passed can have brought a payment that was entered for later, or a due date close to one.
+	// What is paid is not booked again. When no payment can be looked for, the bills are booked all the same.
+	_, unmatched := r.host.Recurring.Match(ctx)
+	posted, err := r.host.Recurring.PostDue(ctx)
+	return posted.Notices, errors.Join(err, unmatched)
+}
+
 // renewal is the wording of the task that reminds of a document that runs out.
 func (r *Routines) renewal() accounts.RenewalTask {
 	return accounts.RenewalTask{
@@ -83,7 +110,6 @@ func (r *Routines) renewal() accounts.RenewalTask {
 // everything does each work. One that fails does not stop the others.
 func (r *Routines) everything(ctx context.Context) {
 	month := r.host.Kernel.Now().Format("2006-01")
-	r.unsynced, r.wait = r.o.Unsynced()
 	for _, w := range r.works() {
 		notices, err := w.do(ctx)
 		for _, notice := range notices {
@@ -92,7 +118,7 @@ func (r *Routines) everything(ctx context.Context) {
 		var invalid *kernel.InvalidError
 		switch {
 		case err == nil, errors.Is(err, kernel.ErrForbidden): // somebody else has just begun to use the app
-		case errors.As(err, &invalid) && len(invalid.Problems) > 0:
+		case errors.As(err, &invalid) && len(invalid.Problems) > 0 && !kernel.IsUnreadable(err):
 			problem := invalid.Problems[0]
 			r.say(ctx, id(w.name, month, problem.Code), kernel.Notice{Code: "routines.transfer"}, kernel.Notice{Code: problem.Code, Args: problem.Args})
 		default:
@@ -102,15 +128,31 @@ func (r *Routines) everything(ctx context.Context) {
 	}
 }
 
-// tell says what a command could not do and what the person can do about it. A command may have other
-// notices, which are not about that.
+// tell says what a command could not do and what the person can do about it, and how often a workflow ran. A command
+// may have other notices, which are not about that.
 func (r *Routines) tell(ctx context.Context, month string, notice kernel.Notice) {
 	switch notice.Code {
 	case recurring.NoticeNotPosted: // the name and the due date
 		r.say(ctx, id(append([]any{"bill"}, notice.Args...)...), kernel.Notice{Code: "routines.bill"}, kernel.Notice{Code: "routines.bill.text", Args: notice.Args})
+	case workflows.NoticeOften: // the name and how often
+		r.post(ctx, notifications.Info, id(append([]any{"often", r.today()}, notice.Args...)...), kernel.Notice{Code: "routines.often", Args: notice.Args}, kernel.Notice{Code: "routines.often.text"})
 	case budgets.NoticeStandingCover: // the name
 		r.say(ctx, id(append([]any{"cover", month}, notice.Args...)...), kernel.Notice{Code: "routines.cover"}, kernel.Notice{Code: "routines.cover.text", Args: notice.Args})
 	}
+}
+
+// leftOut names the months whose change a round-up does not move, once.
+func (r *Routines) leftOut(ctx context.Context, months []time.Time) {
+	if len(months) == 0 {
+		return
+	}
+	const month = "January 2006" // the pages write it in their language
+	first, last := months[0].Format(month), months[len(months)-1].Format(month)
+	text := kernel.Notice{Code: "routines.leftOut.many", Args: []any{first, last}}
+	if len(months) == 1 {
+		text = kernel.Notice{Code: "routines.leftOut.one", Args: []any{first}}
+	}
+	r.post(ctx, notifications.Info, id("round-up", "left out", months[len(months)-1]), kernel.Notice{Code: "routines.leftOut"}, text)
 }
 
 // failed says why a workflow did nothing.
@@ -131,7 +173,11 @@ func (r *Routines) failed(ctx context.Context, run workflows.Run) {
 			reason(effect.Reason, effect.Args)
 		}
 	}
-	r.say(ctx, id("workflow", run.ID), kernel.Notice{Code: "routines.workflow", Args: []any{run.Name}}, why)
+	title := kernel.Notice{Code: "routines.workflow", Args: []any{run.Name}}
+	if strings.TrimSpace(run.Name) == "" { // from an earlier version
+		title = kernel.Notice{Code: "routines.workflow.unnamed"}
+	}
+	r.say(ctx, id("workflow", run.ID), title, why)
 }
 
 // id names a message, so that it is there only once however often the work is tried. A dismissed one does not

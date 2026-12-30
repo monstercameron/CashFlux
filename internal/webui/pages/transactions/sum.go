@@ -23,7 +23,13 @@ type summed struct {
 // sumOf says what the chosen rows come to. While the next sum is worked out it says nothing, because the
 // last one no longer fits the count beside it.
 func (p *ledger) sumOf(ctx context.Context, chosen *design.Selection) rx.Getter[string] {
-	asked := func(t *rx.Track) summed { return summed{p.look(t), strings.Join(chosen.IDs(t), "\n")} }
+	asked := func(t *rx.Track) summed {
+		ids := chosen.IDs(t)
+		if len(ids) == 0 {
+			return summed{}
+		}
+		return summed{p.look(t), strings.Join(ids, "\n")}
+	}
 	type answered struct {
 		summed
 		transactions.Answer
@@ -36,8 +42,12 @@ func (p *ledger) sumOf(ctx context.Context, chosen *design.Selection) rx.Getter[
 		return answered{by, sum}, err
 	})
 	return func(t *rx.Track) string {
+		now := asked(t)
+		if now.ids == "" {
+			return ""
+		}
 		got, ok := data.Get(t)
-		if !ok || got.summed != asked(t) {
+		if !ok || got.summed != now {
 			return ""
 		}
 		return sumText(ctx, got.Answer)
@@ -56,9 +66,9 @@ func sumText(ctx context.Context, sum transactions.Answer) string {
 		add("in", sum.In)
 	case transactions.OnlySpent, transactions.FoundSpent, transactions.OneBudget, transactions.OneEvent:
 		add("spent", sum.Spent)
-	case transactions.OnlyIn, transactions.FoundIn:
+	case transactions.OnlyIn, transactions.OnlyInKnown, transactions.FoundIn:
 		add("in", sum.In)
-	case transactions.CameBack, transactions.FoundBack:
+	case transactions.CameBack, transactions.CameBackKnown, transactions.FoundBack, transactions.FoundBackKnown:
 		add("back", sum.Back)
 	case transactions.OnlyMoved:
 		add("moved", sum.Moved)
@@ -70,8 +80,13 @@ func sumText(ctx context.Context, sum transactions.Answer) string {
 			add("in", sum.In)
 		}
 	}
+	if sum.Case == transactions.Uncounted && sum.Count > 0 && len(sum.Missing) == 0 {
+		out = append(out, design.Plural(ctx, "web.transactions.sum.none", sum.Count))
+	} else if sum.Uncounted > 0 {
+		out = append(out, design.Plural(ctx, "web.transactions.sum.uncounted", sum.Uncounted))
+	}
 	if len(sum.Missing) > 0 {
-		out = append(out, i18n.T(ctx, "web.transactions.strip.without", i18n.Str("currencies", strings.Join(sum.Missing, ", "))))
+		out = append(out, i18n.T(ctx, "web.transactions.strip.without", i18n.Str("currencies", design.Listed(ctx, sum.Missing))))
 	}
 	return strings.Join(out, i18n.T(ctx, "web.transactions.sep"))
 }

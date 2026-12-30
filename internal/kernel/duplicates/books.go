@@ -28,7 +28,8 @@ type books struct {
 	accounts map[string]domain.Account
 	files    map[string]string // the names of imports
 	names    *payeealias.Resolver
-	rows     map[string][]domain.Transaction // by account, once somebody asks
+	rows     map[string][]domain.Transaction // of the accounts that somebody asked for
+	stamps   map[string]kernel.Stamp         // see readStamps
 }
 
 func readBooks(r kernel.Reader, now, today time.Time) (*books, error) {
@@ -58,17 +59,23 @@ func readBooks(r kernel.Reader, now, today time.Time) (*books, error) {
 
 // rowsOf returns the transactions of an account.
 func (b *books) rowsOf(accountID string) ([]domain.Transaction, error) {
-	if b.rows == nil {
-		rows := map[string][]domain.Transaction{}
-		if err := kernel.Each(b.r, kernel.Transactions, func(t domain.Transaction) error {
-			rows[t.AccountID] = append(rows[t.AccountID], t)
-			return nil
-		}); err != nil {
-			return nil, err
-		}
-		b.rows = rows
+	if rows, read := b.rows[accountID]; read {
+		return rows, nil
 	}
-	return b.rows[accountID], nil
+	var rows []domain.Transaction
+	if err := kernel.Each(b.r, kernel.Transactions, func(t domain.Transaction) error {
+		if t.AccountID == accountID {
+			rows = append(rows, t)
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	if b.rows == nil {
+		b.rows = map[string][]domain.Transaction{}
+	}
+	b.rows[accountID] = rows
+	return rows, nil
 }
 
 // payee returns who was paid or paid, as the household names it.
@@ -83,7 +90,7 @@ func (b *books) held(accountID string, amount money.Money) (money.Money, error) 
 // inBase returns the size of an amount in the household's currency, and false without a rate.
 func (b *books) inBase(amount money.Money) (int64, bool, error) {
 	converted, err := b.rates.Convert(amount, b.rates.Base)
-	if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+	if currency.NoRate(err) {
 		return 0, false, nil
 	}
 	if err != nil {

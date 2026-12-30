@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -25,17 +23,36 @@ import (
 
 // read shows a person, a cost or a payment. now always has the same kind of record.
 func (p *page) read(ctx context.Context, now rx.Getter[record]) h.Node {
-	switch first := now(rx.Untracked()); {
-	case first.Person != nil:
-		// The menu depends on two facts. Drawing it again for others would take the focus away.
-		facts := func(t *rx.Track) [2]bool { return [2]bool{now(t).Person.Default, now(t).Person.HasPIN} }
-		return h.Key(facts, func(ctx context.Context, _ [2]bool) h.Node {
+	// Drawing the record again for anything else would take the focus away.
+	return h.Key(func(t *rx.Track) decided { return p.decides(t, now(t)) }, func(ctx context.Context, _ decided) h.Node {
+		switch first := now(rx.Untracked()); {
+		case first.Person != nil:
 			return p.readPerson(ctx, func(t *rx.Track) household.PersonDetails { return *now(t).Person })
-		})
-	case first.Cost != nil:
-		return p.readCost(ctx, func(t *rx.Track) household.CostDetails { return *now(t).Cost })
+		case first.Cost != nil:
+			return p.readCost(ctx, func(t *rx.Track) household.CostDetails { return *now(t).Cost })
+		}
+		return p.readPayment(ctx, func(t *rx.Track) household.Entry { return *now(t).Payment })
+	})
+}
+
+// decided is what decides about the buttons and the menu of a record.
+type decided struct {
+	canEdit, canManage             bool
+	usual, hasPIN, canPIN, unclear bool
+	person, transactionID          string
+	today                          time.Time
+}
+
+func (p *page) decides(t *rx.Track, now record) decided {
+	page, _ := p.data.Get(t)
+	out := decided{canEdit: page.CanEdit, canManage: page.CanManage, today: page.Today}
+	switch {
+	case now.Person != nil:
+		out.usual, out.hasPIN, out.canPIN, out.person = now.Person.Default, now.Person.HasPIN, now.Person.CanSetPIN, now.Person.Name
+	case now.Cost != nil:
+		out.unclear, out.transactionID = now.Cost.Unclear, now.Cost.TransactionID
 	}
-	return p.readPayment(ctx, func(t *rx.Track) household.Entry { return *now(t).Payment })
+	return out
 }
 
 func (p *page) readCost(ctx context.Context, now rx.Getter[household.CostDetails]) h.Node {
@@ -47,11 +64,18 @@ func (p *page) readCost(ctx context.Context, now rx.Getter[household.CostDetails
 			Body: again(func(t *rx.Track) []household.Part { return now(t).Parts }, parts),
 		}},
 	}
+	if first.TransactionID != "" {
+		o.Actions = append(o.Actions, widgets.Action{
+			ID:    "record-payment",
+			Label: kit.Msg("web.household.cost.payment"),
+			Href:  "/transactions?open=" + url.QueryEscape(first.TransactionID),
+		})
+	}
 	if p.data.Peek().CanEdit {
 		if !first.Unclear {
 			o.Main = p.editAction(first.ID)
 		}
-		o.Actions = []widgets.Action{p.removeAction(func() household.Entry { return first.Entry })}
+		o.Actions = append(o.Actions, p.removeAction(func() household.Entry { return now(rx.Untracked()).Entry }))
 	}
 	return design.Record(ctx, o)
 }
@@ -70,13 +94,13 @@ func (p *page) costSays(ctx context.Context, cost household.CostDetails) []desig
 	}
 	return []design.Sentence{design.Say("web.household.cost.says",
 		design.Word("name", name(ctx, cost.From)), design.Figure("amount", design.AmountText(cost.Amount), design.Plain),
-		design.Word("day", design.Day(ctx, cost.Day, p.data.Peek().Today)))}
+		design.Word("day", design.Day(ctx, cost.Day, design.Today(ctx))))}
 }
 
 // again draws a part anew whenever what it shows has changed.
 func again[T any](now rx.Getter[T], draw func(context.Context, T) h.Node) func(context.Context) h.Node {
-	return func(context.Context) h.Node {
-		return h.Key(func(t *rx.Track) string { return fmt.Sprintf("%+v", now(t)) }, func(ctx context.Context, _ string) h.Node {
+	return func(ctx context.Context) h.Node {
+		return design.Rewritten(ctx, func(t *rx.Track) string { return fmt.Sprintf("%+v", now(t)) }, func(ctx context.Context) h.Node {
 			return draw(ctx, now(rx.Untracked()))
 		})
 	}
@@ -102,7 +126,7 @@ func (p *page) readPayment(ctx context.Context, now rx.Getter[household.Entry]) 
 		paid := now(t)
 		return []design.Sentence{design.Say("web.household.payment.says",
 			design.Word("from", name(ctx, paid.From)), design.Word("to", name(ctx, paid.To)),
-			design.Figure("amount", design.AmountText(paid.Amount), design.Plain), design.Word("day", design.Day(ctx, paid.Day, p.data.Peek().Today)))}
+			design.Figure("amount", design.AmountText(paid.Amount), design.Plain), design.Word("day", design.Day(ctx, paid.Day, design.Today(ctx))))}
 	}}
 	if p.data.Peek().CanEdit {
 		o.Actions = []widgets.Action{p.removeAction(func() household.Entry { return now(rx.Untracked()) })}
@@ -113,7 +137,7 @@ func (p *page) readPayment(ctx context.Context, now rx.Getter[household.Entry]) 
 func (p *page) readPerson(ctx context.Context, now rx.Getter[household.PersonDetails]) h.Node {
 	first, page := now(rx.Untracked()), p.data.Peek()
 	money := func(t *rx.Track) []widgets.Description { return moneyRows(ctx, now(t), page.Today) }
-	fields := func(t *rx.Track) []widgets.Description { return ownFields(ctx, now(t)) }
+	fields := func(t *rx.Track) []widgets.Description { return ownFields(ctx, now(t), page.Today) }
 	o := design.RecordOpts{
 		Answer:  func(t *rx.Track) []design.Sentence { return personSays(ctx, now(t)) },
 		Actions: []widgets.Action{{ID: "record-transactions", Label: kit.Msg("web.household.transactions"), Href: "/transactions?member=" + url.QueryEscape(first.ID)}},
@@ -123,9 +147,9 @@ func (p *page) readPerson(ctx context.Context, now rx.Getter[household.PersonDet
 				return p.debtRows(ctx, func(t *rx.Track) []household.Debt { return now(t).Debts }, page.CanEdit)
 			}},
 			{Title: kit.Msg("web.household.money"), When: func(t *rx.Track) bool { return len(money(t)) > 0 }, Body: func(ctx context.Context) h.Node {
-				return h.Key(func(t *rx.Track) string {
+				return design.Rewritten(ctx, func(t *rx.Track) string {
 					return month(ctx, now(t).Month) + month(ctx, now(t).LastMonth) + now(t).LastFrom.String()
-				}, func(ctx context.Context, _ string) h.Node {
+				}, func(ctx context.Context) h.Node {
 					return pairs(ctx, money(rx.Untracked()))
 				})
 			}},
@@ -156,7 +180,7 @@ func personSays(ctx context.Context, d household.PersonDetails) []design.Sentenc
 	}
 	out := []design.Sentence{design.Say(key, words...)}
 	if len(d.Worth.Missing) > 0 {
-		out = append(out, design.Say("web.household.person.partial", design.Word("currencies", strings.Join(d.Worth.Missing, i18n.T(ctx, "web.household.sep")))))
+		out = append(out, design.Say("web.household.person.partial", design.Word("currencies", design.Listed(ctx, d.Worth.Missing))))
 	}
 	return out
 }
@@ -185,7 +209,7 @@ func (p *page) personMenu(person household.PersonDetails, page household.Page) [
 		out = append(out, widgets.MenuEntry{ID: "default", Label: kit.Msg("web.household.makeDefault"), OnSelect: func() {
 			p.do.Run(design.RunOpts{
 				Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.UseForNew(ctx, person.ID) },
-				Done: kit.Msg("web.household.makeDefault.done", i18n.Str("name", person.Name)),
+				Done: kit.Msg("web.household.makeDefault.done", design.Named("name", person.Name)),
 			})
 		}})
 	}
@@ -226,44 +250,56 @@ func moneyRows(ctx context.Context, d household.PersonDetails, today time.Time) 
 			href := "/transactions?member=" + url.QueryEscape(d.ID) + "&flow=" + line.flow + "&month=" + line.month
 			total := *line.total
 			out = append(out, widgets.Description{Term: kit.Lit(i18n.T(ctx, "web.household.money."+line.key, from)), Content: func(ctx context.Context) h.Node {
-				return h.A(h.Href(href), design.Total(ctx, total, design.AmountOpts{}))
+				node := design.TextLink(ctx, widgets.Action{Label: kit.Lit(design.FullAmount(total.Amount)), Href: href})
+				if len(total.Missing) == 0 {
+					return node
+				}
+				return h.Span(node, h.T(" "), h.Small(kit.Msg("web.total.missing", i18n.Str("currencies", design.Listed(ctx, total.Missing))).Node(ctx)))
 			}})
 		}
 	}
 	return out
 }
 
-// theirs links to the pages that show what belongs to a person.
+// theirs links to the pages that show what belongs to a person, including shared accounts and
+// budgets so the numbers in each link add up to the rows it opens.
 func theirs(ctx context.Context, d household.PersonDetails) []design.Row {
 	var out []design.Row
 	for _, kind := range []struct {
-		key, path string
-		count     int
-	}{{"accounts", "/accounts", d.Accounts}, {"budgets", "/budgets", d.Budgets}, {"goals", "/goals", d.Goals}, {"todos", "/todo", d.Tasks}} {
-		if kind.count > 0 {
-			out = append(out, design.Row{
-				ID: kind.key, Href: kind.path + "?member=" + url.QueryEscape(d.ID),
-				Title: i18n.Plural(ctx, "web.household.theirs."+kind.key, float64(kind.count), i18n.Int("count", kind.count)),
-			})
+		key, path     string
+		count, shared int
+	}{
+		{"accounts", "/accounts", d.Accounts, d.SharedAccounts},
+		{"budgets", "/budgets", d.Budgets, d.SharedBudgets},
+		{"goals", "/goals", d.Goals, 0},
+		{"todos", "/todo", d.Tasks, 0},
+	} {
+		if kind.count == 0 && kind.shared == 0 {
+			continue
 		}
+		var title string
+		switch {
+		case kind.count > 0 && kind.shared > 0:
+			own := design.Plural(ctx, "web.household.theirs."+kind.key, kind.count)
+			title = i18n.Plural(ctx, "web.household.theirs."+kind.key+".withShared", float64(kind.shared), i18n.Str("own", own), design.Count("shared", kind.shared))
+		case kind.count > 0:
+			title = design.Plural(ctx, "web.household.theirs."+kind.key, kind.count)
+		default:
+			title = design.Plural(ctx, "web.household.theirs."+kind.key+".sharedOnly", kind.shared)
+		}
+		out = append(out, design.Row{
+			ID: kind.key, Href: kind.path + "?member=" + url.QueryEscape(d.ID),
+			Title: title,
+		})
 	}
 	return out
 }
 
 // ownFields are the household's own fields that this person has a value for.
-func ownFields(ctx context.Context, d household.PersonDetails) []widgets.Description {
+func ownFields(ctx context.Context, d household.PersonDetails, today time.Time) []widgets.Description {
 	var out []widgets.Description
 	for _, field := range d.Fields {
-		text := ""
-		switch value := d.Custom[field.Key].(type) {
-		case string:
-			text = value
-		case bool:
-			text = i18n.T(ctx, map[bool]string{true: "web.form.yes", false: "web.form.no"}[value])
-		case float64:
-			text = strconv.FormatFloat(value, 'f', -1, 64)
-		}
-		if text != "" {
+		if text := design.OwnValue(ctx, string(field.Type), d.Custom[field.Key], today); text != "" {
 			out = append(out, widgets.Description{Term: kit.Lit(field.Label), Value: kit.Lit(text)})
 		}
 	}

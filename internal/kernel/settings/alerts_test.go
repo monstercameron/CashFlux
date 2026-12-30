@@ -4,6 +4,7 @@ package settings_test
 
 import (
 	"errors"
+	"math"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -15,7 +16,7 @@ import (
 func TestTheStandardAlerts(t *testing.T) {
 	_, api, h := household(t)
 	page := must(t, api.Alerts)
-	if len(page.Rules) != 11 || page.Base != "USD" || !page.CanEdit || page.Outside != settings.PermissionRefused {
+	if len(page.Rules) != 14 || page.Base != "USD" || !page.CanEdit || page.Outside != settings.PermissionRefused {
 		t.Errorf("got %+v", page)
 	}
 	for _, rule := range page.Rules {
@@ -181,7 +182,7 @@ func TestAlertProblems(t *testing.T) {
 	expect(t, "no time", err, "until: "+settings.ProblemQuiet)
 	_, err = api.SetQuiet(t.Context(), settings.Quiet{From: -1, Until: 1440})
 	expect(t, "no time of the day", err, "from: "+settings.ProblemQuiet, "until: "+settings.ProblemQuiet)
-	for _, days := range []int{0, -2} {
+	for _, days := range []int{0, -2, 3661, math.MaxInt} {
 		_, err = api.SetAge(t.Context(), "checking", days)
 		expect(t, "age", err, "days: "+settings.ProblemDays)
 	}

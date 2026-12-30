@@ -32,6 +32,7 @@ const FreeDays
 const Fresh
 const FromSavings
 const Grew
+const InRetirement
 const IncomeFile
 const KeptMoney
 const Largest
@@ -61,6 +62,7 @@ const ProblemAmount
 const ProblemCategory
 const ProblemName
 const ProblemRate
+const ProblemTooLarge
 const SalesFile
 const Same
 const SectionChart
@@ -81,6 +83,9 @@ const Year
 const YearBefore
 const Yearly
 const Yes
+func (e Estimate) PartDue() bool
+func (e Estimate) Scaled() bool
+func (p Page) RightBefore() bool
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func Reactions() []kernel.Hook
@@ -112,11 +117,11 @@ SaveView(ctx context.Context, viewID, name string, view View) (kernel.Receipt, e
 // ForgetView deletes a saved view.
 ForgetView(ctx context.Context, viewID string) (kernel.Receipt, error)
 
-// Tax returns the figures for the taxes of a calendar year; 0 is the current one. They are
-// always those of the whole household.
+// Tax returns the taxes of a calendar year; 0 is the year whose next payment is due
+// (the year before until its last payment day has passed). Always for the whole household.
 Tax(ctx context.Context, year int) (Tax, error)
 // EditTax replaces what the household entered for a year. It needs the right to edit records and
-// is refused with ProblemRate, ProblemAmount or ProblemCategory.
+// is refused with ProblemRate, ProblemAmount, ProblemTooLarge or ProblemCategory.
 EditTax(ctx context.Context, edit TaxEdit) (kernel.Receipt, error)
 
 // Copies returns the snapshots that earlier versions of the app kept, newest first. No new ones
@@ -191,6 +196,10 @@ Categories, Shops[]Line
 type Detail struct {
 // Line has as Percent its part of everything that was spent, or came in, also when it is a part.
 LineLine
+// Missing are the currencies without an exchange rate, sorted, of what belongs to the line and is not
+// in its amount. BeforeMissing are those of the time before, which the comparison leaves out: a line
+// that is Fresh had something before when there are any.
+Missing, BeforeMissing[]string
 // PartOf are the lines it is a part of, outermost first, with their ID, Name and Kind only.
 PartOf[]Line
 // Income says that it came in.
@@ -201,11 +210,12 @@ Points[]Point
 // subcategories, else shops; for everything else categories. What belongs to a category with
 // subcategories itself is a part with its name. There are none, and PartsBy is empty, when both the
 // category and the shop are settled. Percent is the part of the line. Every part can be opened by its
-// ID, except those of kind NoRate.
+// ID, except those of kind NoRate: they come last, one for each currency in Missing, and are not in the
+// amount.
 Parts[]Line
 PartsByPartsBy
-// Payments are those that count toward it, newest first, and Count how many there are in all. What
-// is Counted of all of them adds up to the amount of the line.
+// Payments are those that belong to it, newest first, and Count how many there are in all. What is
+// Counted of all of them adds up to the amount of the line, without those that are NoRate.
 Payments[]Payment
 Countint
 // BudgetID is the budget of the category, when the line is one and has one.
@@ -257,11 +267,16 @@ type Finding struct {
 KindFindingKind
 Namestring
 Amount*money.Money
+// Missing are the currencies without an exchange rate, sorted, of what is not in the Amount of Fees,
+// Deductible and Event. Such a finding is there as well when nothing in it has a rate.
+Missing[]string
 StepStep
 Daytime.Time
 Countint
 Percentint
 Yearint
+// Household is true for the Deductible of everyone, although the page is about somebody.
+Householdbool
 TransactionIDstring
 EventIDstring
 }
@@ -319,6 +334,14 @@ type LineKind string
 type List struct {
 Totalkernel.Total
 Lines[]Line
+}
+type LossBefore struct {
+// Short is of what was held for a year or less, and Long of what was held for longer. Both are zero or more.
+Short, Longmoney.Money
+// Missing are the currencies without an exchange rate among the earlier sales, and Unknown is how many
+// of those have a gain that nobody can know yet. What they brought is not in the loss.
+Missing[]string
+Unknownint
 }
 type Page struct {
 Versionkernel.Version// snapshot version for checking deferred sections
@@ -405,12 +428,16 @@ Daytime.Time
 // paid in another currency. Whole and Returned are in the currency of the transaction, and Returned
 // is nil when nothing came back.
 Countedmoney.Money
+// NoRate says that there is no exchange rate for it. Counted is in the currency of the transaction
+// then, and in no sum.
+NoRatebool
 Whole*money.Money
 Returned*money.Money
 }
 type Point struct {
 StepStep
 Amountmoney.Money
+Missing[]string
 }
 type Rhythm struct {
 Paymentsint
@@ -437,14 +464,20 @@ type Sales struct {
 Long, Short[]Sale
 // LongGain and ShortGain are their sums, below zero for a loss.
 LongGain, ShortGainmoney.Money
-// LeftOut are the sales whose gain nobody can know yet. They are in no list and in no sum.
+// LeftOut are the sales whose gain nobody can know yet, and those in a retirement account. They are
+// in no list and in no sum.
 LeftOut[]LeftOut
 // Unknown is how many of LeftOut have no known cost, and Missing are the currencies without an
 // exchange rate, whose sales are in the lists but in no sum.
 Unknownint
 Missing[]string
+// LossesGoOver says that the law about losses that are deducted and go over to the next year applies:
+// it is in dollars. Without it Before, LossNow and LossLater are nil.
+LossesGoOverbool
+// Before is what comes over from earlier years, nil when nothing does.
+Before*LossBefore
 // LossNow is how much of a loss counts this year, and LossLater what goes over to the next. Both
-// are nil without a loss.
+// are nil without a loss, after Before was taken off. Half as much counts when TaxDraft.Separate is set.
 LossNow, LossLater*money.Money
 }
 type SavedView struct {
@@ -492,13 +525,16 @@ Totalmoney.Money
 }
 type Tax struct {
 Todaytime.Time
+// DefaultYear is the year Tax(0) opens on: the year before until its last payment day has
+// passed, then Today's year.
+DefaultYearint
 CanEditbool
 SpanSpan
 // Deductible is what was spent under categories marked as deductible. Lines has it by line of the
 // tax form, in the order of the form, and what has no line last. They add up to it.
 Deductiblekernel.Total
 Lines[]TaxLine
-// Sales is nil when no investment was sold.
+// Sales is nil when no investment was sold and no loss comes over from an earlier year.
 Sales*Sales
 // Estimate is nil until the household has said which income has no tax taken out, and its rate.
 Estimate*Estimate
@@ -508,9 +544,11 @@ NoRulesbool
 DraftTaxDraft
 Stampkernel.Stamp
 // Income are the income categories to choose from, and DueDays the four days on which tax for
-// this year has to be sent. The last one is in the next year.
+// this year has to be sent. The last one is in the next year. LastDuePassed reports whether the
+// last of DueDays is before Today.
 Income[]Choice
 DueDays[]time.Time
+LastDuePassedbool
 }
 type TaxDraft struct {
 Yearint

@@ -5,6 +5,7 @@ package reports
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -46,6 +47,12 @@ type stream struct {
 	title    string
 }
 
+// same reports whether two streams draw the same picture. Only one that is within a line has no from.
+func (s stream) same(other stream) bool {
+	return s.title == other.title && s.through == other.through && (s.from == nil) == (other.from == nil) &&
+		slices.Equal(s.from, other.from) && slices.Equal(s.to, other.to)
+}
+
 // flow is the picture of the page: the money on its way from where it came to where it went.
 // Pressing a category follows the money further, and pressing on leads to the payments.
 func (r *report) flow(ctx context.Context, page rx.Getter[reports.Page]) h.Node {
@@ -65,14 +72,17 @@ func (r *report) flow(ctx context.Context, page rx.Getter[reports.Page]) h.Node 
 		}
 		return opened{id: a.id, detail: detail, err: err}, nil
 	})
-	// The picture stays as it is until what is asked for has come.
-	now := func(t *rx.Track) stream {
+	// The picture stays as it is until what is asked for has come. Each of its lines asks for all ends, so
+	// they are put into words once for all of them.
+	now := rx.NewMemoEqual(ctx, stream.same, func(t *rx.Track) stream {
 		line, _ := into.Get(t)
-		if line.id == "" || line.err != nil || len(line.detail.Parts) == 0 {
-			return everything(ctx, page(t), r.phone(t))
+		if line.id != "" && line.err == nil {
+			if inside := within(ctx, line.detail); len(inside.to) > 0 {
+				return inside
+			}
 		}
-		return within(ctx, line.detail)
-	}
+		return everything(ctx, page(t), r.phone(t))
+	}).Get
 	inside := func(t *rx.Track) bool { return now(t).from == nil }
 	return h.If(func(t *rx.Track) bool { return page(t).Flow != nil }, func(ctx context.Context) h.Node {
 		return design.Showpiece(ctx, design.ShowpieceOpts{
@@ -144,7 +154,7 @@ func everything(ctx context.Context, p reports.Page, phone bool) stream {
 	default:
 		out.title = i18n.T(ctx, "web.reports.flow.kept", i18n.Str("amount", whole(p.Kept)), i18n.Str("in", whole(p.In.Amount)))
 	}
-	if codes := mergeMissing(p.In.Missing, p.Out.Missing); len(codes) > 0 {
+	if codes := design.Together(p.In.Missing, p.Out.Missing); len(codes) > 0 {
 		out.title = i18n.T(ctx, "web.reports.inAll.missing", i18n.Str("total", out.title), i18n.Str("missing", missing(ctx, kernel.Total{Missing: codes})))
 	}
 	return out
@@ -153,10 +163,13 @@ func everything(ctx context.Context, p reports.Page, phone bool) stream {
 // within is what one line is made of.
 func within(ctx context.Context, d reports.Detail) stream {
 	name := lineName(ctx, d.Line, wayOfID(d.Line.ID))
-	to := ends(ctx, d.Parts, "")
+	title := i18n.T(ctx, "web.reports.flow.into", design.Named("name", name), i18n.Str("amount", whole(d.Line.Amount)))
+	if codes := lineLeftOut(d); len(codes) > 0 {
+		title = i18n.T(ctx, "web.reports.inAll.missing", i18n.Str("total", title), i18n.Str("missing", missing(ctx, kernel.Total{Missing: codes})))
+	}
 	return stream{
-		title: i18n.T(ctx, "web.reports.flow.into", i18n.Str("name", name), i18n.Str("amount", whole(d.Line.Amount))),
-		to:    to, through: design.FlowEnd{ID: d.Line.ID, Name: name, Note: changeText(ctx, d.Line), Amount: d.Line.Amount},
+		title: title,
+		to:    ends(ctx, d.Parts, ""), through: design.FlowEnd{ID: d.Line.ID, Name: name, Note: changeText(ctx, d.Line), Amount: d.Line.Amount},
 	}
 }
 

@@ -8,6 +8,12 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
+// wholeByTag reports whether a budget counts a payment as one because of a tag. A tag takes the place of the category and
+// not of the person: a budget of one person counts the lines of a split payment that are theirs.
+func wholeByTag(b domain.Budget, t domain.Transaction) bool {
+	return b.TracksAnyTag(t.Tags) && (b.Scope != domain.ScopeIndividual || !t.HasSplits())
+}
+
 // Contribution returns the signed expense (or saving contribution) selected by
 // a budget, in the transaction currency. It honours report exclusions, tags,
 // direction and per-line ownership. covers adds descendants to tracked categories.
@@ -21,14 +27,14 @@ func ContributionChecked(b domain.Budget, t domain.Transaction, covers func(stri
 	}
 	tracked := func(id string) bool { return b.TracksCategory(id) || covers != nil && covers(id) }
 	signed := t.Amount
-	if b.TracksAnyTag(t.Tags) {
+	if byTag := b.TracksAnyTag(t.Tags); wholeByTag(b, t) {
 		if !ownsTransactionScope(b, t) {
 			return money.Money{}, false, nil
 		}
 	} else if t.HasSplits() {
 		var lines []money.Money
 		for _, s := range t.Splits {
-			if tracked(s.CategoryID) && ownsSplitScope(b, t, s) {
+			if (byTag || tracked(s.CategoryID)) && ownsSplitScope(b, t, s) {
 				lines = append(lines, s.Amount)
 			}
 		}

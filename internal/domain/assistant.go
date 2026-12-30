@@ -15,6 +15,8 @@ type ConversationDetails struct {
 	Share string `json:"share,omitempty"`
 	// Service stands for the AI service that may see it. The address cannot be read from it.
 	Service string `json:"service,omitempty"`
+	// Told are the kinds of data that a person was told of before they agreed to send them there, with commas between.
+	Told string `json:"told,omitempty"`
 	// StartedBy is the member who asked first.
 	StartedBy string `json:"startedBy,omitempty"`
 	// Helper is the kind of the helper that asked by itself, and empty when a person did.

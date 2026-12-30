@@ -48,8 +48,10 @@ func lookAt(rc *router.Context) rx.Getter[look] {
 		out := look{names: rc.Query(t, viewKey) == namesView}
 		out.Search = rc.Query(t, design.SearchKey)
 		// A link that fills in a new rule names its category, and not a filter.
-		if !out.names && !panelAt(rc)(t).filledIn() {
-			out.CategoryID = rc.Query(t, categoryKey)
+		if !out.names {
+			if cat := rc.Query(t, categoryKey); cat != "" && !panelAt(rc)(t).filledIn() {
+				out.CategoryID = cat
+			}
 		}
 		return out
 	}
@@ -132,7 +134,13 @@ func panelIn(word func(string) string) panel {
 // open shows a drawer in place of the one that is open.
 func (p *page) open(at panel) { p.leave(at.words()) }
 
-func (p *page) close() { p.leave(nil) }
+func (p *page) close() {
+	keys := []string{openVerb, editVerb, applyVerb, textKey, transactionKey}
+	if panelAt(p.rc)(rx.Untracked()).filledIn() {
+		keys = append(keys, categoryKey)
+	}
+	design.CloseDrawer(p.rc, keys...)
+}
 
 // leave takes the words of the present drawer out of the address and puts others in. A filter stays.
 func (p *page) leave(words url.Values) {

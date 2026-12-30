@@ -249,7 +249,7 @@ func TestDiscoverLeavesOutFutureTransactions(t *testing.T) {
 	if !cm.Evidence.LastSeen.Equal(d(2026, 2, 1)) || len(cm.TxnIDs) != 4 {
 		t.Errorf("future entry counted: LastSeen=%s TxnIDs=%v", cm.Evidence.LastSeen.Format("2006-01-02"), cm.TxnIDs)
 	}
-	if _, stopped := DetectStopped(cm.CommitmentID, cm.Evidence.Cadence, cm.Evidence.LastSeen, now, 7); !stopped {
+	if _, stopped := DetectStopped(cm.CommitmentID, cm.Evidence, now, 7); !stopped {
 		t.Errorf("stopped item hidden by future entry: LastSeen=%s", cm.Evidence.LastSeen.Format("2006-01-02"))
 	}
 }

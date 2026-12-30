@@ -318,10 +318,12 @@ func TestSeasonalSuppressionNeedsTwoPriorCycles(t *testing.T) {
 				rows = append(rows, domain.Transaction{ID: string(rune('a' + i)), Payee: "Holiday Shop", CategoryID: "gifts", Date: time.Date(y, candidate.Date.Month(), 2, 0, 0, 0, 0, time.UTC), Amount: money.New(-1000, "USD")})
 			}
 			in := Input{Now: testNow, Transactions: rows}
-			seasonal := map[string]map[time.Month]map[int]bool{"holiday shop": {candidate.Date.Month(): {candidate.Date.Year(): true}}}
+			var s seasonMin
+			s.add(candidate.Date.Year())
 			for _, year := range tt.years {
-				seasonal["holiday shop"][candidate.Date.Month()][year] = true
+				s.add(year)
 			}
+			seasonal := map[seasonKey]seasonMin{{merchant: "holiday shop", month: candidate.Date.Month()}: s}
 			got := newExpectationIndex(in, nil, seasonal).expected(charge{txn: &candidate, key: "holiday shop", date: candidate.Date})
 			if got != tt.want {
 				t.Fatalf("seasonal expectation evidence=%t want %t", got, tt.want)

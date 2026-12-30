@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -61,7 +62,7 @@ func agree(t *testing.T, app *appstate.App, host *Host, why string) (done, open 
 			continue
 		}
 		bill = coming.Agenda.Dues[at]
-		says := map[string]bool{"Bills": bill.State != recurring.Settled}
+		says := map[string]bool{"Bills": bill.State != recurring.Settled && bill.State != recurring.Nothing}
 		if !bill.OutsideCash {
 			at = -1
 			for i, move := range cash.Moves {
@@ -82,7 +83,15 @@ func agree(t *testing.T, app *appstate.App, host *Host, why string) (done, open 
 		}
 		if at := slices.IndexFunc(cards.Cards, func(c credit.Card) bool { return c.AccountID == account.ID }); at >= 0 {
 			card := cards.Cards[at]
-			if says["Cards"] = !card.Due.IsZero() && !card.DuePaid; says["Cards"] && card.DueLeast.Amount != -bill.Amount.Amount {
+			if !card.Due.IsZero() && !card.DuePaid && card.Due.Before(due) {
+				// Credit keeps an older open due date (matching Debt Plan and Bills; see docs/adr/kernel-api/credit.txt).
+				if want, ok := olderOpen(t, host, why, account, card.Due); !ok {
+					t.Errorf("%s: %s starts with %s, which is not open on Bills", why, account.Name, card.Due.Format(time.DateOnly))
+				} else if card.DueLeast.Amount != want {
+					t.Errorf("%s: %s: Cards asks for %v on %s and Bills for %d", why, account.Name, card.DueLeast, card.Due.Format(time.DateOnly), want)
+				}
+				says["Cards"] = says["Bills"]
+			} else if says["Cards"] = !card.Due.IsZero() && !card.DuePaid; says["Cards"] && card.DueLeast.Amount != -bill.Amount.Amount {
 				t.Errorf("%s: %s: Cards asks for %v and Bills for %v", why, account.Name, card.DueLeast, bill.Amount)
 			}
 		}
@@ -90,12 +99,12 @@ func agree(t *testing.T, app *appstate.App, host *Host, why string) (done, open 
 			next := plan.Planned.Rows[at].Next
 			// What the plan pays beyond the minimums is no bill, so it may come on a day that is done.
 			beyond := !says["Bills"] && next.Amount.Amount <= leftOver(app.Accounts(), plan, account.ID)
-			says["Debt"] = next.Day.Equal(due) && !beyond
+			says["Debt"] = next.Day.Equal(due) && !beyond || startsWith(t, host, why, account, next.Day, due, says["Bills"])
 		}
 		if account.IsInstallment() {
 			one, err := host.Loans.Page(ctx, loans.View{AccountID: account.ID})
 			page("loans", err)
-			says["Loans"] = one.Loan != nil && one.Loan.Next != nil && one.Loan.Next.Day.Equal(due)
+			says["Loans"] = one.Loan != nil && one.Loan.Next != nil && (one.Loan.Next.Day.Equal(due) || startsWith(t, host, why, account, one.Loan.Next.Day, due, says["Bills"]))
 			if one.Loan != nil && one.Loan.State != loans.Ends && one.Loan.State != loans.PaidOff {
 				delete(says, "Loans")
 			}
@@ -113,6 +122,43 @@ func agree(t *testing.T, app *appstate.App, host *Host, why string) (done, open 
 		}
 	}
 	return done, open
+}
+
+// olderOpen returns the total amount left on open Bills for account on first, and whether any exist.
+func olderOpen(t *testing.T, host *Host, why string, account domain.Account, first time.Time) (int64, bool) {
+	t.Helper()
+	page, err := host.Recurring.Page(t.Context(), recurring.View{From: first, To: first})
+	if err != nil {
+		t.Fatalf("%s: bills: %v", why, err)
+	}
+	var total int64
+	found := false
+	for _, d := range page.Agenda.Dues {
+		if d.DebtID == account.ID && d.Day.Equal(first) && d.State != recurring.Settled && d.State != recurring.Nothing && d.State != recurring.Skipped {
+			total += -d.Amount.Amount
+			found = true
+		}
+	}
+	return total, found
+}
+
+// startsWith reports whether a page about debts names an older due date than the one that is looked at, as it has to while
+// one is open. Then Bills has to list that one as open too, and what it says of the later one is what holds.
+func startsWith(t *testing.T, host *Host, why string, account domain.Account, first, due time.Time, open bool) bool {
+	t.Helper()
+	if !first.Before(due) {
+		return false
+	}
+	page, err := host.Recurring.Page(t.Context(), recurring.View{From: first, To: first})
+	if err != nil {
+		t.Fatalf("%s: bills: %v", why, err)
+	}
+	if !slices.ContainsFunc(page.Agenda.Dues, func(d recurring.Due) bool {
+		return d.Day.Equal(first) && d.State != recurring.Settled && d.State != recurring.Nothing && d.State != recurring.Skipped
+	}) {
+		t.Errorf("%s: %s starts with %s, which is not open on Bills", why, account.Name, first.Format(time.DateOnly))
+	}
+	return open
 }
 
 // agreeOnMissed asks every page that lists bills about the last payment day of each debt, when nobody has
@@ -154,8 +200,11 @@ func agreeOnMissed(t *testing.T, app *appstate.App, host *Host, why string) (lat
 			}
 		}
 		for _, move := range cash.Moves {
-			if move.ItemID == account.ID && move.Overdue {
+			if move.ItemID == account.ID && move.Day.Before(now) {
 				says["Planning"] = append(says["Planning"], move.Amount.Amount)
+				if move.Overdue != (state == recurring.Overdue) {
+					t.Errorf("%s: %s is %s for Bills, and late for Planning: %v", why, account.Name, state, move.Overdue)
+				}
 			}
 		}
 		dueToday := bills.NextDue(account.DueDayOfMonth, now).Equal(now)
@@ -250,6 +299,7 @@ func TestTheFreeMoneyOfTheExample(t *testing.T) {
 // Every page says the same about the payment days of the sample's debts, on whichever day of the month
 // they are due.
 func TestThePaymentDaysOfTheSample(t *testing.T) {
+	t.Parallel()
 	app, host := emptyHost(t)
 	if _, err := host.Setup.LoadSample(t.Context()); err != nil {
 		t.Fatal(err)
@@ -337,6 +387,7 @@ func TestTheBillComesBackWithoutItsPayment(t *testing.T) {
 // the statement, a purchase or a refund for the same amount, bills marked as paid or skipped, items that
 // stand for a debt and post themselves or not, and debts that are alike.
 func TestThePaymentDaysOfRandomHouseholds(t *testing.T) {
+	t.Parallel()
 	done, open, late, waiting := 0, 0, 0, 0
 	for seed := range uint64(60) {
 		app, host := emptyHost(t)
@@ -352,6 +403,35 @@ func TestThePaymentDaysOfRandomHouseholds(t *testing.T) {
 		t.Errorf("%d are late and %d waited for: too few of one side", late, waiting)
 	}
 	t.Logf("%d are done and %d open; of the day before, %d are late and %d waited for", done, open, late, waiting)
+}
+
+// And for households whose bills say which loan they pay: with more than it asks for, and a name that says
+// nothing. Without the link such a bill would be listed next to the payment of its loan.
+func TestThePaymentDaysOfRandomLinkedBills(t *testing.T) {
+	t.Parallel()
+	linked, done, open := 0, 0, 0
+	for seed := range uint64(60) {
+		app, host := emptyHost(t)
+		randomDebts(t, app, host, rand.New(rand.NewPCG(seed, 7)))
+		for i, item := range app.Recurring() {
+			id, _ := strings.CutPrefix(item.Label, "Payment ")
+			if !strings.HasPrefix(id, "loan") {
+				continue
+			}
+			linked++
+			item.Label, item.PaysAccountID, item.Amount.Amount = "Bank", id, item.Amount.Amount-int64(i)*25_00
+			if err := app.PutRecurring(item); err != nil {
+				t.Fatal(err)
+			}
+		}
+		why := fmt.Sprint("linked household ", seed)
+		d, o := agree(t, app, host, why)
+		agreeOnMissed(t, app, host, why)
+		done, open = done+d, open+o
+	}
+	if linked < 20 || done < 20 || open < 20 {
+		t.Errorf("%d bills with a link, %d payments done and %d open: too few", linked, done, open)
+	}
 }
 
 func randomDebts(t *testing.T, app *appstate.App, host *Host, r *rand.Rand) {

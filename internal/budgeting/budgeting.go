@@ -107,7 +107,7 @@ func inScopeDirection(budget domain.Budget, t domain.Transaction) bool {
 	if budget.IsSaving() {
 		return t.IsTransfer() && t.Amount.IsNegative()
 	}
-	return t.IsExpense()
+	return t.IsExpense() || t.IsMoneyBack()
 }
 
 // ownsScope reports whether spend attributed to member counts against the budget
@@ -134,6 +134,7 @@ func ownsSplitScope(budget domain.Budget, txn domain.Transaction, split domain.C
 // category passes covers count, and never the whole-transaction category — so a
 // grocery receipt split into produce/household lands in the right budgets without
 // double-counting.
+// It counts all the days it is given: the caller passes CountedUntil as the end.
 func spentCovered(budget domain.Budget, all NettedLedger, start, end time.Time, rates currency.Rates, covers func(string) bool) (money.Money, error) {
 	limit := normalizedLimit(budget, rates)
 	total := money.Zero(limit.Currency)
@@ -164,6 +165,7 @@ func spentCovered(budget domain.Budget, all NettedLedger, start, end time.Time, 
 
 // Spent returns the total spent against a budget within [start, end), in the
 // budget's limit currency (the budget's tracked categories only).
+// It counts all the days it is given: the caller passes CountedUntil as the end.
 func Spent(budget domain.Budget, all NettedLedger, start, end time.Time, rates currency.Rates) (money.Money, error) {
 	return spentCovered(budget, all, start, end, rates, budget.TracksCategory)
 }
@@ -175,6 +177,7 @@ func Spent(budget domain.Budget, all NettedLedger, start, end time.Time, rates c
 // one — has to use this rather than Spent, or a parent-category budget whose
 // spend sits in sub-categories reports two different totals for the same budget
 // on the same screen (C667). An empty covers is exactly Spent.
+// It counts all the days it is given: the caller passes CountedUntil as the end.
 func SpentRollup(budget domain.Budget, all NettedLedger, start, end time.Time, rates currency.Rates, covers map[string]bool) (money.Money, error) {
 	return spentCovered(budget, all, start, end, rates, func(id string) bool {
 		return budget.TracksCategory(id) || covers[id]
@@ -182,6 +185,7 @@ func SpentRollup(budget domain.Budget, all NettedLedger, start, end time.Time, r
 }
 
 // evaluateWith builds the Status using the given category-cover predicate.
+// It counts all the days it is given: the caller passes CountedUntil as the end.
 func evaluateWith(budget domain.Budget, all NettedLedger, start, end time.Time, rates currency.Rates, nearThreshold float64, covers func(string) bool) (Status, error) {
 	limit := normalizedLimit(budget, rates)
 	spent, err := spentCovered(budget, all, start, end, rates, covers)
@@ -242,6 +246,7 @@ func classifyDirected(dir domain.BudgetDirection, contributed, target money.Mone
 // Evaluate returns the full Status for a budget over [start, end), counting only
 // the budget's own category. nearThreshold is the fraction of the limit
 // considered "near"; pass DefaultNearThreshold for the standard 80%.
+// It counts all the days it is given: the caller passes CountedUntil as the end.
 func Evaluate(budget domain.Budget, all NettedLedger, start, end time.Time, rates currency.Rates, nearThreshold float64) (Status, error) {
 	return evaluateWith(budget, all, start, end, rates, nearThreshold, budget.TracksCategory)
 }
@@ -251,6 +256,7 @@ func Evaluate(budget domain.Budget, all NettedLedger, start, end time.Time, rate
 // (from categorytree.Descendants) — so a parent-category budget includes its
 // sub-categories' spend (D5). An empty covers falls back to the budget's own
 // category.
+// It counts all the days it is given: the caller passes CountedUntil as the end.
 func EvaluateRollup(budget domain.Budget, all NettedLedger, start, end time.Time, rates currency.Rates, nearThreshold float64, covers map[string]bool) (Status, error) {
 	return evaluateWith(budget, all, start, end, rates, nearThreshold, func(id string) bool {
 		return budget.TracksCategory(id) || covers[id]
@@ -434,11 +440,16 @@ func IsDuplicateBudget(existing []domain.Budget, categoryID, period, ownerID, ex
 		if b.ID == excludeID {
 			continue
 		}
-		if b.CategoryID == categoryID && string(b.Period) == period && b.OwnerID == ownerID {
+		if SameScope(b, domain.Budget{CategoryID: categoryID, Period: domain.Period(period), OwnerID: ownerID}) {
 			return true
 		}
 	}
 	return false
+}
+
+// SameScope reports whether two budgets count the same spending: one category, period and owner.
+func SameScope(a, b domain.Budget) bool {
+	return a.CategoryID == b.CategoryID && a.Period == b.Period && a.OwnerID == b.OwnerID
 }
 
 // ─── R-LEAK: the rollup summary, out of view code ────────────────────────────

@@ -61,10 +61,8 @@ func Median(vals []int64) int64 {
 // sharing target's merchant key — the amount this merchant normally charges —
 // and whether there was enough history (at least MinHistory others) to say.
 //
-// Comparison is on raw minor units of each transaction's own currency. Callers
-// mixing currencies must convert before calling; a multi-currency merchant is
-// rare enough that quietly averaging across currencies would be a worse error
-// than requiring the caller to be explicit.
+// Only expenses in the currency of target count: what a merchant charges in
+// dollars says nothing about a bare number in yen.
 //
 // Matching excludes target by ID, so passing a transaction that is itself in
 // txns is the normal case and does not skew its own baseline.
@@ -75,7 +73,7 @@ func Typical(txns []domain.Transaction, target domain.Transaction) (int64, bool)
 	}
 	var others []int64
 	for _, t := range txns {
-		if t.ID == target.ID || !t.IsExpense() || Key(t) != key {
+		if t.ID == target.ID || !t.IsExpense() || t.Amount.Currency != target.Amount.Currency || Key(t) != key {
 			continue
 		}
 		others = append(others, t.Amount.Abs().Amount)

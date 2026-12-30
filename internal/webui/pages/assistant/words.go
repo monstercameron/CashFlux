@@ -5,7 +5,6 @@ package assistant
 import (
 	"context"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -27,11 +26,11 @@ const factCopy = "web.assistant.fact."
 // counted are the facts whose words depend on a number.
 var counted = []assistant.FactKind{
 	assistant.FoundDuplicate, assistant.FoundUnsorted, assistant.SayLate, assistant.SayBills, assistant.SaySubscriptions, assistant.SayFindings,
-	assistant.SayTasks, assistant.ChangeMerge, assistant.FigureBills, assistant.FigureLate, assistant.FigureSubscriptions,
+	assistant.SayTasks, assistant.ChangeMerge, assistant.FigureOverdrawn, assistant.FigureBills, assistant.FigureLate, assistant.FigureSubscriptions,
 }
 
 // dated are the facts about a month that can also be about now, which is without a day.
-var dated = []assistant.FactKind{assistant.StartAfford, assistant.SayAfford, assistant.SayNotAfford}
+var dated = []assistant.FactKind{assistant.StartAfford, assistant.SayAfford, assistant.SayNotAfford, assistant.SayAffordSooner}
 
 // single are the facts about one payment. It can be without a name.
 var single = []assistant.FactKind{assistant.SayLargest, assistant.SayPaid, assistant.SayReceived, assistant.FigurePayment}
@@ -46,6 +45,9 @@ var delFacts = []assistant.FactKind{
 	assistant.SayBudgetWas, assistant.SayBudgetWasMet, assistant.SayBudgetWasOver, assistant.SayBudgetWasShort, assistant.SayNoHealth,
 }
 
+// onFacts are the facts whose {day} is "today" or "on Friday".
+var onFacts = []assistant.FactKind{assistant.FoundLarge, assistant.FoundNew, assistant.FoundShort}
+
 // bands are how Health calls a score.
 var bands = []string{"excellent", "good", "fair", "weak", "critical"}
 
@@ -59,8 +61,13 @@ func say(ctx context.Context, f assistant.Fact, today time.Time) design.Sentence
 		if alone {
 			return design.DayAlone(ctx, d, today)
 		}
-		return design.Day(ctx, d, today)
+		text := design.Day(ctx, d, today)
+		if slices.Contains(onFacts, f.Kind) && d.Sub(today).Abs() > 24*time.Hour {
+			return i18n.T(ctx, "web.assistant.on", i18n.Str("day", text))
+		}
+		return text
 	}
+	f.Name = design.BudgetName(ctx, f.Other, f.Name)
 	key, plural := factCopy+string(f.Kind), slices.Contains(counted, f.Kind)
 	switch {
 	case strings.HasPrefix(string(f.Kind), "found.") && f.Name == "" && f.Kind != assistant.FoundUnsorted:
@@ -69,8 +76,16 @@ func say(ctx context.Context, f assistant.Fact, today time.Time) design.Sentence
 		key += ".all"
 	case f.Kind == assistant.ChangeCategory && f.Was == "":
 		key += ".first"
+	case f.Kind == assistant.ChangeTransfer && !f.Than.IsZero():
+		key += ".fx"
 	case f.Day.IsZero() && slices.Contains(dated, f.Kind):
 		key += ".now"
+	case f.Kind == assistant.StartFinding && f.Name == "":
+		if f.Other == string(assistant.FoundUnsorted) {
+			key += ".unsorted"
+		} else {
+			key += ".unnamed"
+		}
 	case f.Name == "" && slices.Contains(single, f.Kind):
 		key += ".unnamed"
 	case f.Kind == assistant.SayHealth && slices.Contains(bands, f.Other):
@@ -85,12 +100,12 @@ func say(ctx context.Context, f assistant.Fact, today time.Time) design.Sentence
 		design.Word("name", f.Name), design.Word("other", f.Other), design.Word("was", f.Was),
 		design.Figure("amount", design.AmountText(f.Amount), design.Plain), design.Word("than", design.AmountText(f.Than)),
 		design.Word("day", day(f.Day)), design.Word("until", day(f.Until)), design.Word("month", monthOf(f.Day)),
-		design.Word("currencies", strings.Join(f.Currencies, i18n.T(ctx, "web.assistant.sep"))),
+		design.Word("currencies", design.Listed(ctx, f.Currencies)),
 	}
 	if plural {
 		return design.SayCount(key, f.Count, parts...)
 	}
-	return design.Say(key, append(parts, design.Word("count", strconv.Itoa(f.Count)))...)
+	return design.Say(key, append(parts, design.Word("count", design.CountText(f.Count)))...)
 }
 
 func monthOf(d time.Time) string {
@@ -142,14 +157,10 @@ func itemTexts(ctx context.Context, items []assistant.Item) []string {
 		if slices.Contains(plainItems, item.Kind) {
 			out[i] = i18n.T(ctx, key)
 		} else {
-			out[i] = count(ctx, key, item.Count)
+			out[i] = design.Plural(ctx, key, item.Count)
 		}
 	}
 	return out
-}
-
-func count(ctx context.Context, key string, n int, args ...i18n.Arg) string {
-	return i18n.Plural(ctx, key, float64(n), append(args, i18n.Int("count", n))...)
 }
 
 // quiet is a line of text that explains what is around it. There is no line without a text.

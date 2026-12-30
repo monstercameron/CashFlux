@@ -113,8 +113,12 @@ func open(t *testing.T, api assistant.API, address string) *webuitest.Screen {
 	return webuitest.New(t).Open(t, "/assistant", address, page.Page(api), page.Copy)
 }
 
-func has(s *webuitest.Screen, text string) func() bool {
-	return func() bool { return strings.Contains(s.Text(), text) }
+// has reports whether the page shows all of these texts.
+func has(s *webuitest.Screen, texts ...string) func() bool {
+	return func() bool {
+		shown := s.Text()
+		return !slices.ContainsFunc(texts, func(text string) bool { return !strings.Contains(shown, text) })
+	}
 }
 
 func lacks(s *webuitest.Screen, text string) func() bool {
@@ -129,7 +133,7 @@ func TestStart(t *testing.T) {
 	s.WaitFor("the worst finding", has(s, "7 things are worth a look. First: Netflix was charged 2 times, $15.49 each time."))
 	s.WaitFor("where a question goes", has(s, "Stays on this device"))
 	s.WaitFor("who can read along", has(s, "Everybody in the household can read these."))
-	s.Press("button", "6 more")
+	s.Press("button", "Show 6 more")
 	s.WaitFor("the oldest conversation", has(s, "School fees"))
 	if s.Title() != "Assistant" {
 		t.Errorf("title %q", s.Title())
@@ -144,7 +148,7 @@ func TestAnswers(t *testing.T) {
 	}{
 		"one":     {func(p *assistant.Page) { p.Findings = 1 }, "One thing is worth a look: Netflix"},
 		"none":    {func(p *assistant.Page) { p.Findings, p.First, p.Unchecked = 0, nil, nil }, "Nothing looks unusual in your accounts right now."},
-		"partial": {func(p *assistant.Page) { p.Findings, p.First = 0, nil }, "Amounts in CHF have no exchange rate."},
+		"partial": {func(p *assistant.Page) { p.Findings, p.First = 0, nil }, "There is no exchange rate for CHF."},
 		"limit":   {func(p *assistant.Page) { p.Service.State, p.Service.Limit = assistant.LimitReached, &limit }, "You have used the $5 you allow for AI this month."},
 		"key":     {func(p *assistant.Page) { p.Service.State = assistant.KeyRefused }, "OpenAI did not accept your key."},
 		"empty":   {func(p *assistant.Page) { *p = assistant.Page{Today: p.Today, Empty: true, CanEdit: true} }, "Add an account first."},
@@ -427,13 +431,26 @@ func TestInsights(t *testing.T) {
 	s := open(t, page.Example(), "/assistant?view=insights")
 	s.WaitFor("the month", has(s, "You have spent $2,310.47 this month, $140.12 more than by Nov 22. Eating out rose most. That leaves out amounts in CHF"))
 	s.WaitFor("the habit", has(s, "You spend $31.50 more a day on weekends."))
-	if link := s.Find("link", "Mark as paid: Rent, $1,845, was due Dec 1 and has not come out of any account."); link != nil {
-		if href, _ := link.Attr("href"); href != "/recurring?pay=rent" {
+	if link := s.Find("link", "Record payment: Rent, $1,845, was due Dec 1 and has not come out of any account."); link != nil {
+		if href, _ := link.Attr("href"); href != "/recurring?due=2026-12-01&pay=rent" {
 			t.Errorf("paying goes to %q", href)
 		}
 	}
 	s.Press("button", "Each of these: 3 balances need confirming.")
 	s.WaitFor("one of three", has(s, "The balance of Cash at home was last confirmed Oct 11."))
+}
+
+func TestInsightsOfferNoChangeToSomebodyWhoMayOnlyLook(t *testing.T) {
+	s := open(t, &watched{API: page.Example(), month: func(v *assistant.Insights) { v.CanEdit = false }}, "/assistant?view=insights")
+	s.WaitFor("the bill", has(s, "See the bill"))
+	if links := s.QueryAll(`a[href="/recurring?open=rent"]`); len(links) != 1 {
+		t.Errorf("%d links to the rent, want 1", len(links))
+	}
+	for _, change := range []string{"Record payment", "Confirm balance", "Choose categories"} {
+		if has(s, change)() {
+			t.Errorf("%q is offered", change)
+		}
+	}
 }
 
 // The picture has the categories that have a usual amount, and choosing one leads to its payments.
@@ -453,10 +470,11 @@ func TestThisMonthAndTheUsual(t *testing.T) {
 
 func TestMonthSentences(t *testing.T) {
 	for want, change := range map[string]func(*assistant.Month){
-		"$140.12 less than by Nov 22.":                      func(m *assistant.Month) { m.Compared = assistant.Less },
-		"the same as by Nov 22.":                            func(m *assistant.Month) { m.Compared = assistant.Same },
-		"There is no earlier month to compare it with yet.": func(m *assistant.Month) { m.Compared = assistant.NotCompared },
-		"Nothing is spent yet this month.":                  func(m *assistant.Month) { *m = assistant.Month{Spent: kernel.Total{Amount: money.Zero("USD")}} },
+		"$140.12 less than by Nov 22.":                             func(m *assistant.Month) { m.Compared = assistant.Less },
+		"the same as by Nov 22.":                                   func(m *assistant.Month) { m.Compared = assistant.Same },
+		"There is no earlier month to compare it with yet.":        func(m *assistant.Month) { m.Compared = assistant.NotCompared; m.Spent.Missing = nil },
+		"Months cannot be compared until an exchange rate is set.": func(m *assistant.Month) { m.Compared = assistant.NotCompared },
+		"Nothing is spent yet this month.":                         func(m *assistant.Month) { *m = assistant.Month{Spent: kernel.Total{Amount: money.Zero("USD")}} },
 	} {
 		s := open(t, &watched{API: page.Example(), month: func(v *assistant.Insights) { change(&v.Month) }}, "/assistant?view=insights")
 		s.WaitFor(want, has(s, want))
@@ -473,13 +491,36 @@ func isOn(s *webuitest.Screen, name string) func() bool {
 
 func TestAutomations(t *testing.T) {
 	s := open(t, page.Example(), "/assistant?view=automations")
-	s.WaitFor("that nothing runs", has(s, "Nothing here sends anything by itself yet. AI has cost $0.42 this month, of the $5 you allow."))
+	s.WaitFor("what runs", has(s, "1 helper sends data to OpenAI by itself. AI has cost $0.42 this month, of the $5 you allow."))
 	s.Press("switch", "Look back at the week")
 	s.WaitFor("what it would send", has(s, "When this runs by itself, it sends this to OpenAI each time."))
 	s.Press("button", "Allow and switch on")
 	s.WaitFor("it to be on", isOn(s, "Look back at the week"))
+	s.WaitFor("both", has(s, "2 helpers send data to OpenAI by themselves."))
 	s.Press("switch", "Look back at the week")
 	s.WaitFor("it to be off", func() bool { return !isOn(s, "Look back at the week")() })
+}
+
+// The page says what leaves the device without being asked: routines.Routines runs what is due.
+func TestWhatSendsByItself(t *testing.T) {
+	for want, change := range map[string]func(*assistant.Automations){
+		"Nothing here sends anything by itself.":                        func(a *assistant.Automations) { a.On = 0 },
+		"What you allowed here waits until the AI service can be used.": func(a *assistant.Automations) { a.Service.State = assistant.NoService },
+	} {
+		s := open(t, changedRuns{page.Example(), change}, "/assistant?view=automations")
+		s.WaitFor(want, has(s, want, "They come as a notification, while CashFlux is open."))
+	}
+}
+
+type changedRuns struct {
+	assistant.API
+	change func(*assistant.Automations)
+}
+
+func (c changedRuns) Automations(ctx context.Context) (assistant.Automations, error) {
+	out, err := c.API.Automations(ctx)
+	c.change(&out)
+	return out, err
 }
 
 // Where there is no room for the list beside a conversation, a button leads back to it.
@@ -532,46 +573,53 @@ func TestSentencesOfTheKernel(t *testing.T) {
 		"Yes. After paying $900 now there would still be $20 to spend until Mar 31": {Kind: assistant.SayAfford, Amount: usd(90000), Than: usd(2000), Until: march},
 		"No. To pay $900 in May 2026, $20 is missing.":                              {Kind: assistant.SayNotAfford, Amount: usd(90000), Than: usd(2000), Day: may},
 		"Not now. To pay $900, $20 is missing until Mar 31":                         {Kind: assistant.SayNotAfford, Amount: usd(90000), Than: usd(2000), Until: march},
-		"It fits in May 2026.":                                                     {Kind: assistant.SayAffordBy, Amount: usd(90000), Day: may},
-		"Until then there is no usual month to go by.":                             {Kind: assistant.SayNoPace, Day: may},
-		"With its part every month it is reached in May 2026.":                     {Kind: assistant.SayGoalBy, Day: may},
-		"Can we afford $900?":                                                      {Kind: assistant.StartAfford, Amount: usd(90000)},
-		"2 bills that are late":                                                    {Kind: assistant.FigureLate, Count: 2},
-		"1 subscription, a month":                                                  {Kind: assistant.FigureSubscriptions, Count: 1},
-		"Set aside for goals":                                                      {Kind: assistant.FigureAside},
-		"Shared out, still to be moved":                                            {Kind: assistant.FigurePlanned},
-		"Left to spend after paying $900":                                          {Kind: assistant.FigureAfter, Amount: usd(90000)},
-		"Gym, $50, was due Mar 31 and has not come out of any account.":            {Kind: assistant.SayLate, Name: "Gym", Amount: usd(5000), Count: 1, Day: march},
-		"2 bills are late, $50 together. The oldest is Gym, which was due Mar 31.": {Kind: assistant.SayLate, Name: "Gym", Amount: usd(5000), Count: 2, Day: march},
-		"You own $900 and owe $20.":                                                {Kind: assistant.SayMadeOf, Amount: usd(90000), Than: usd(2000)},
-		"Most went to Food: $900.":                                                 {Kind: assistant.SayMost, Name: "Food", Amount: usd(90000), Day: march, Until: may},
-		"Most went to payments without a category: $900.":                          {Kind: assistant.SayMost, Amount: usd(90000), Day: march, Until: may},
-		"The budget Trip still needs $20 until May 1.":                             {Kind: assistant.SayBudgetShort, Name: "Trip", Amount: usd(2000), Until: may},
-		"The budget Trip has all it needs: $20 is set aside.":                      {Kind: assistant.SayBudgetMet, Name: "Trip", Amount: usd(2000)},
-		"At the end of Mar 31, $20 was left of the budget Food.":                   {Kind: assistant.SayBudgetWas, Name: "Food", Amount: usd(2000), Day: march},
-		"At the end of Mar 31, the budget Food was $20 over.":                      {Kind: assistant.SayBudgetWasOver, Name: "Food", Amount: usd(2000), Day: march},
-		"At the end of Mar 31, the budget Trip still needed $20.":                  {Kind: assistant.SayBudgetWasShort, Name: "Trip", Amount: usd(2000), Day: march},
-		"the budget Trip had all it needed: $20 was set aside.":                    {Kind: assistant.SayBudgetWasMet, Name: "Trip", Amount: usd(2000), Day: march},
-		"There are no figures for March 2026.":                                     {Kind: assistant.SayNoFigures, Day: march},
-		"You have no budgets yet.":                                                 {Kind: assistant.SayNoBudgets},
-		"You have no goals yet.":                                                   {Kind: assistant.SayNoGoals},
-		"Trip has $20. It has no target yet.":                                      {Kind: assistant.SayGoalOpen, Name: "Trip", Amount: usd(2000)},
-		"The largest payment was Landlord, $900, Mar 31.":                          {Kind: assistant.SayLargest, Name: "Landlord", Amount: usd(90000), Day: march},
-		"The largest payment was $900, Mar 31.":                                    {Kind: assistant.SayLargest, Amount: usd(90000), Day: march},
-		"You spent $900 in all from Mar 31 to May 1.":                              {Kind: assistant.SayOutOf, Amount: usd(90000), Day: march, Until: may},
-		"You paid CHF\u00a09: Bakery, Mar 31.":                                     {Kind: assistant.SayPaid, Name: "Bakery", Amount: money.New(900, "CHF"), Day: march},
-		"You paid $9, Mar 31.":                                                     {Kind: assistant.SayPaid, Amount: usd(900), Day: march},
-		"You got $9: Aunt, Mar 31.":                                                {Kind: assistant.SayReceived, Name: "Aunt", Amount: usd(900), Day: march},
-		"You got $9, Mar 31.":                                                      {Kind: assistant.SayReceived, Amount: usd(900), Day: march},
-		"Your money health is 82 out of 100, and that is excellent.":               {Kind: assistant.SayHealth, Count: 82, Other: "excellent"},
-		"Your money health is 70 out of 100, and that is good.":                    {Kind: assistant.SayHealth, Count: 70, Other: "good"},
-		"Your money health is 55 out of 100, and that is fair.":                    {Kind: assistant.SayHealth, Count: 55, Other: "fair"},
-		"Your money health is 40 out of 100, and that is low.":                     {Kind: assistant.SayHealth, Count: 40, Other: "weak"},
-		"Your money health is 0 out of 100, and that is very low.":                 {Kind: assistant.SayHealth, Other: "critical"},
-		"Your money health is 82 out of 100.":                                      {Kind: assistant.SayHealth, Count: 82, Other: "splendid"},
-		"There will be one from May 1 on.":                                         {Kind: assistant.SayNoHealth, Day: may},
-		"no score for your money health yet, because there is too little":          {Kind: assistant.SayNoHealth},
-		"Payment, Mar 31":                                                          {Kind: assistant.FigurePayment, Day: march},
+		"It fits in May 2026, with $20 left to spend, and later it would not.":      {Kind: assistant.SayAffordSooner, Amount: usd(90000), Than: usd(2000), Day: may},
+		"It fits now, with $20 left to spend until Mar 31, and later it would not.": {Kind: assistant.SayAffordSooner, Amount: usd(90000), Than: usd(2000), Until: march},
+		"It fits in May 2026.":                                                      {Kind: assistant.SayAffordBy, Amount: usd(90000), Day: may},
+		"Until then there is no usual month to go by.":                              {Kind: assistant.SayNoPace, Day: may},
+		"With its part every month it is reached in May 2026.":                      {Kind: assistant.SayGoalBy, Day: may},
+		"Can we afford $900?":                                                       {Kind: assistant.StartAfford, Amount: usd(90000)},
+		"2 bills that are late":                                                     {Kind: assistant.FigureLate, Count: 2},
+		"1 overdrawn account":                                                       {Kind: assistant.FigureOverdrawn, Count: 1},
+		"2 overdrawn accounts":                                                      {Kind: assistant.FigureOverdrawn, Count: 2},
+		"1 subscription, a month":                                                   {Kind: assistant.FigureSubscriptions, Count: 1},
+		"Set aside for goals":                                                       {Kind: assistant.FigureAside},
+		"Shared out, still to be moved":                                             {Kind: assistant.FigurePlanned},
+		"Left to spend after paying $900":                                           {Kind: assistant.FigureAfter, Amount: usd(90000)},
+		"Gym, $50, was due Mar 31 and has not come out of any account.":             {Kind: assistant.SayLate, Name: "Gym", Amount: usd(5000), Count: 1, Day: march},
+		"Gym, $50, was due Mar 31 and may still come out of an account.":            {Kind: assistant.SayBillSince, Name: "Gym", Amount: usd(5000), Day: march},
+		"Checking is overdrawn by $50.":                                             {Kind: assistant.SayOverdrawn, Name: "Checking", Amount: usd(5000)},
+		"2 bills are late, $50 together. The oldest is Gym, which was due Mar 31.":  {Kind: assistant.SayLate, Name: "Gym", Amount: usd(5000), Count: 2, Day: march},
+		"You own $900 and owe $20.":                                                 {Kind: assistant.SayMadeOf, Amount: usd(90000), Than: usd(2000)},
+		"Most went to Food: $900.":                                                  {Kind: assistant.SayMost, Name: "Food", Amount: usd(90000), Day: march, Until: may},
+		"Most went to payments without a category: $900.":                           {Kind: assistant.SayMost, Amount: usd(90000), Day: march, Until: may},
+		"The budget Trip still needs $20 until May 1.":                              {Kind: assistant.SayBudgetShort, Name: "Trip", Amount: usd(2000), Until: may},
+		"The budget Trip has all it needs: $20 is set aside.":                       {Kind: assistant.SayBudgetMet, Name: "Trip", Amount: usd(2000)},
+		"At the end of Mar 31, $20 was left of the budget Food.":                    {Kind: assistant.SayBudgetWas, Name: "Food", Amount: usd(2000), Day: march},
+		"At the end of Mar 31, the budget Food was $20 over.":                       {Kind: assistant.SayBudgetWasOver, Name: "Food", Amount: usd(2000), Day: march},
+		"At the end of Mar 31, the budget Trip still needed $20.":                   {Kind: assistant.SayBudgetWasShort, Name: "Trip", Amount: usd(2000), Day: march},
+		"the budget Trip had all it needed: $20 was set aside.":                     {Kind: assistant.SayBudgetWasMet, Name: "Trip", Amount: usd(2000), Day: march},
+		"There are no figures for March 2026.":                                      {Kind: assistant.SayNoFigures, Day: march},
+		"You have no budgets yet.":                                                  {Kind: assistant.SayNoBudgets},
+		"You have no goals yet.":                                                    {Kind: assistant.SayNoGoals},
+		"Trip has $20. It has no target yet.":                                       {Kind: assistant.SayGoalOpen, Name: "Trip", Amount: usd(2000)},
+		"The largest payment was Landlord, $900, Mar 31.":                           {Kind: assistant.SayLargest, Name: "Landlord", Amount: usd(90000), Day: march},
+		"The largest payment was $900, Mar 31.":                                     {Kind: assistant.SayLargest, Amount: usd(90000), Day: march},
+		"You spent $900 in all from Mar 31 to May 1.":                               {Kind: assistant.SayOutOf, Amount: usd(90000), Day: march, Until: may},
+		"There is no exchange rate for USD, so some payments could not be checked.": {Kind: assistant.SayUnchecked, Currencies: []string{"USD"}},
+		"You paid CHF 9: Bakery, Mar 31.":                                           {Kind: assistant.SayPaid, Name: "Bakery", Amount: money.New(900, "CHF"), Day: march},
+		"You paid $9, Mar 31.":                                                      {Kind: assistant.SayPaid, Amount: usd(900), Day: march},
+		"You got $9: Aunt, Mar 31.":                                                 {Kind: assistant.SayReceived, Name: "Aunt", Amount: usd(900), Day: march},
+		"You got $9, Mar 31.":                                                       {Kind: assistant.SayReceived, Amount: usd(900), Day: march},
+		"Your money health is 82 out of 100, and that is excellent.":                {Kind: assistant.SayHealth, Count: 82, Other: "excellent"},
+		"Your money health is 70 out of 100, and that is good.":                     {Kind: assistant.SayHealth, Count: 70, Other: "good"},
+		"Your money health is 55 out of 100, and that is fair.":                     {Kind: assistant.SayHealth, Count: 55, Other: "fair"},
+		"Your money health is 40 out of 100, and that is low.":                      {Kind: assistant.SayHealth, Count: 40, Other: "weak"},
+		"Your money health is 0 out of 100, and that is very low.":                  {Kind: assistant.SayHealth, Other: "critical"},
+		"Your money health is 82 out of 100.":                                       {Kind: assistant.SayHealth, Count: 82, Other: "splendid"},
+		"There will be one from May 1 on.":                                          {Kind: assistant.SayNoHealth, Day: may},
+		"no score for your money health yet, because there is too little":           {Kind: assistant.SayNoHealth},
+		"Payment, Mar 31":                                                           {Kind: assistant.FigurePayment, Day: march},
 	} {
 		s := open(t, &watched{API: page.Example(), talk: func(c *assistant.Conversation) {
 			c.Messages = []assistant.Message{{ID: "m", By: assistant.ByDevice, State: assistant.Done, Says: []assistant.Fact{fact}}}
@@ -888,5 +936,144 @@ func TestFindingsFailureRetryAndUnmount(t *testing.T) {
 		}
 		close(api.gate)
 		s.Flush()
+	})
+}
+
+func TestInsightsShowsFindingsBeforeChart(t *testing.T) {
+	s := open(t, page.Example(), "/assistant?view=insights")
+	s.WaitFor("findings and chart", has(s, "Worth a look", "What changed"))
+	text := s.Text()
+	findingsPos := strings.Index(text, "Worth a look")
+	usualPos := strings.Index(text, "vs. your usual")
+	if usualPos < 0 {
+		usualPos = strings.Index(text, "What changed")
+	}
+	if findingsPos < 0 || usualPos < 0 || findingsPos > usualPos {
+		t.Fatalf("findings (pos %d) should appear before chart/shifts (pos %d)", findingsPos, usualPos)
+	}
+}
+
+// TestOpeningInsideActiveTabPanel pins R7-13-1 and R7-13-2: Assistant places its tabs via PageOpts.Tabs
+// so switching between Ask, Insights and Automations keeps the tab strip still.
+func TestOpeningInsideActiveTabPanel(t *testing.T) {
+	s := open(t, page.Example(), "/assistant")
+	s.WaitFor("assistant answer", func() bool { return len(s.QueryAll("[data-answer]")) == 1 })
+	if len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-answer]`)) != 1 || len(s.QueryAll("header[data-opening-head]")) != 0 {
+		t.Fatal("expected assistant opening answer inside active tabpanel")
+	}
+}
+
+type gatedSecondaryAPI struct {
+	assistant.API
+	insightsGate  chan struct{}
+	runsGate      chan struct{}
+	mu            sync.Mutex
+	insightsCalls int
+	runsCalls     int
+}
+
+func (g *gatedSecondaryAPI) Insights(ctx context.Context) (assistant.Insights, error) {
+	g.mu.Lock()
+	g.insightsCalls++
+	g.mu.Unlock()
+	if g.insightsGate != nil {
+		select {
+		case <-g.insightsGate:
+		case <-ctx.Done():
+			return assistant.Insights{}, ctx.Err()
+		}
+	}
+	return g.API.Insights(ctx)
+}
+
+func (g *gatedSecondaryAPI) Automations(ctx context.Context) (assistant.Automations, error) {
+	g.mu.Lock()
+	g.runsCalls++
+	g.mu.Unlock()
+	if g.runsGate != nil {
+		select {
+		case <-g.runsGate:
+		case <-ctx.Done():
+			return assistant.Automations{}, ctx.Err()
+		}
+	}
+	return g.API.Automations(ctx)
+}
+
+// TestSecondaryTabsHoldSpaceWhileLoadingAndKeepDataOnRevisit ensures switching from Ask to
+// Insights or Automations reserves opening height (data-pending=true) and shows skeletons instead
+// of empty panels while loading, and retains loaded data when switching away and back.
+func TestSecondaryTabsHoldSpaceWhileLoadingAndKeepDataOnRevisit(t *testing.T) {
+	api := &gatedSecondaryAPI{
+		API:          page.Example(),
+		insightsGate: make(chan struct{}),
+		runsGate:     make(chan struct{}),
+	}
+	defer func() {
+		select {
+		case <-api.insightsGate:
+		default:
+			close(api.insightsGate)
+		}
+		select {
+		case <-api.runsGate:
+		default:
+			close(api.runsGate)
+		}
+	}()
+	s := open(t, api, "/assistant")
+	s.WaitFor("ask loaded", has(s, "7 things are worth a look"))
+
+	s.Press("tab", "Insights")
+	s.WaitFor("insights pending opening", func() bool {
+		return len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-pending="true"]`)) == 1
+	})
+	if strings.Contains(s.Text(), "Worth a look") {
+		t.Fatal("Insights flashed empty panels before loading finished")
+	}
+	close(api.insightsGate)
+	s.WaitFor("insights loaded", has(s, "Worth a look", "You have spent $2,310.47"))
+
+	s.Press("tab", "Automations")
+	s.WaitFor("automations pending opening", func() bool {
+		return len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-pending="true"]`)) == 1
+	})
+	if strings.Contains(s.Text(), "One that is on asks by itself") {
+		t.Fatal("Automations flashed empty Helpers panel before loading finished")
+	}
+	close(api.runsGate)
+	s.WaitFor("automations loaded", has(s, "sends data to OpenAI by itself", "Look back at the week"))
+
+	// Revisiting Insights must not wipe loaded data or re-query Insights.
+	s.Press("tab", "Insights")
+	s.WaitFor("insights still loaded", has(s, "Worth a look", "You have spent $2,310.47"))
+	api.mu.Lock()
+	calls := api.insightsCalls
+	api.mu.Unlock()
+	if calls != 1 {
+		t.Fatalf("Insights was re-queried %d times on tab revisit, want 1", calls)
+	}
+}
+
+// slowStart never says how the page begins.
+type slowStart struct{ assistant.API }
+
+func (slowStart) Page(ctx context.Context, _ assistant.View) (assistant.Page, error) {
+	<-ctx.Done()
+	return assistant.Page{}, ctx.Err()
+}
+
+// The answer of Insights waited for the start of the page, which it does not need, came after the list
+// and pushed it down by 150 pixels.
+func TestInsightsDoNotWaitForTheStart(t *testing.T) {
+	s := open(t, slowStart{page.Example()}, "/assistant?view=insights")
+	s.WaitFor("the answer above the list", has(s, "You have spent $2,310.47", "Worth a look"))
+}
+
+// Before the start of the page is read, there is room for what it says first.
+func TestThePageKeepsRoomForItsStart(t *testing.T) {
+	s := open(t, slowStart{page.Example()}, "/assistant")
+	s.WaitFor("the room", func() bool {
+		return len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-pending="true"]`)) == 1
 	})
 }

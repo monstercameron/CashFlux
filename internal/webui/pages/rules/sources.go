@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -42,7 +41,7 @@ func busiest(ctx context.Context, s sheet) string {
 	if len(parts) == 0 {
 		return ""
 	}
-	return plural(ctx, "sources.most", parts[0].Count, i18n.Str("rule", s.name(ctx, parts[0].RuleID, parts[0].Text)))
+	return plural(ctx, "sources.most", parts[0].Count, design.Named("rule", s.name(ctx, parts[0].RuleID, parts[0].Text)))
 }
 
 func shares(ctx context.Context, s sheet) []design.SharePart {

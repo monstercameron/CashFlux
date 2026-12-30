@@ -23,11 +23,13 @@ type known struct {
 	sample     bool
 	records    bool // there are some that a backup would save
 	currencies Currencies
+	needed     []string // the currencies whose rate somebody has to say
 	backup     time.Time
 	due        bool // a reminder for a backup is on and its time is over
 	weekStart  WeekStart
 	fields     int
 	alertsOn   int
+	assumed    int // how many older amounts do not say their currency
 }
 
 func openKnown(r kernel.Reader, now time.Time) (known, error) {
@@ -45,17 +47,26 @@ func openKnown(r kernel.Reader, now time.Time) (known, error) {
 	if err != nil {
 		return out, err
 	}
-	out.currencies = b.page(inUse)
-	hasTxns, err := kernel.HasAny(r, kernel.Transactions)
-	if err != nil {
+	if out.needed, err = neededRates(r, now); err != nil {
 		return out, err
 	}
-	out.records = len(inUse) > 0 || hasTxns
+	out.currencies = b.page(inUse, out.needed)
+	out.records = len(inUse) > 0
+	if !out.records {
+		if out.records, err = kernel.HasAny(r, kernel.Transactions); err != nil {
+			return out, err
+		}
+	}
 	p, err := kernelread.Preferences(r)
 	if err != nil {
 		return out, err
 	}
 	out.weekStart = p.WeekStart
+	assumed, err := assumptions(r)
+	if err != nil {
+		return out, err
+	}
+	out.assumed = len(assumed)
 	defs, err := kernel.List(r, kernel.CustomFields)
 	if err != nil {
 		return out, err
@@ -141,15 +152,10 @@ func (s service) Page(ctx context.Context) (Page, error) {
 		}
 	}
 	if !here.sample {
-		out.Opening = Opening{Synced: works(sync.State), Backup: taken}
+		out.Opening = Opening{Synced: sync.State != SyncOff && sync.State != SyncSetup && sync.State != SyncSample, Backup: taken}
 		out.Alerts = here.alerts(sync.State, now)
 	}
 	return out, nil
-}
-
-// works reports whether sync is on and nothing is wrong with it. Without a network the changes wait.
-func works(state SyncState) bool {
-	return slices.Contains([]SyncState{SyncDone, SyncRunning, SyncOffline}, state)
 }
 
 // alerts returns what needs attention, worst first.
@@ -158,14 +164,16 @@ func (n known) alerts(sync SyncState, now time.Time) []Alert {
 	if sync.Waits() {
 		out = append(out, Alert{Kind: AboutSync, Sync: sync})
 	}
+	if n.assumed > 0 {
+		out = append(out, Alert{Kind: AboutAssumed, Count: n.assumed})
+	}
 	old := 0
 	missing := Alert{Kind: AboutMissingRate}
 	for _, rate := range n.currencies.Rates {
 		switch {
-		case rate.Accounts == 0:
-		case rate.Worth == nil && missing.Currency == "":
+		case rate.Worth == nil && missing.Currency == "" && slices.Contains(n.needed, rate.Code):
 			missing.Currency, missing.Count = rate.Code, rate.Accounts
-		case rate.Old:
+		case rate.Accounts > 0 && rate.Old:
 			old++
 		}
 	}

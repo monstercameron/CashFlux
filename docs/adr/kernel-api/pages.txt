@@ -16,6 +16,7 @@ const ProblemOpening
 const ProblemOpeningLong
 const ProblemWidth
 const Ready
+const RuleName
 const Small
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API

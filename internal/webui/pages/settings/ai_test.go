@@ -24,7 +24,7 @@ type oldKey struct {
 func (o *oldKey) Service(context.Context) (settings.Service, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	return settings.Service{OldWebKey: !o.gone}, nil
+	return settings.Service{OldWebKey: !o.gone, CanEdit: true}, nil
 }
 
 func (o *oldKey) RemoveOldWebKey(context.Context) error {
@@ -170,6 +170,17 @@ func noKeys(t *testing.T) func(*fake) {
 	return func(f *fake) {
 		if err := f.API.RemoveKey(t.Context()); err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+// Two keys can be missing. In a list of the buttons alone, as a screen reader gives it, each says which it adds.
+func TestEachMissingKeyHasAButtonOfItsOwn(t *testing.T) {
+	s, _ := open(t, "/settings?view=ai", noKeys(t))
+	s.WaitFor("the keys", has(s, "Key for Jev"))
+	for _, name := range []string{"Add key: Key for the AI service", "Add key: Key for Jev"} {
+		if len(s.QueryAll(`button[aria-label="`+name+`"]`)) != 1 {
+			t.Errorf("no button is called %q", name)
 		}
 	}
 }

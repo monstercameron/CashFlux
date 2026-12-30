@@ -5,7 +5,7 @@ package accounts
 import (
 	"context"
 	"strconv"
-	"time"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -15,53 +15,54 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // course is how the balance came about and where it goes.
-func (p *page) course(ctx context.Context, now rx.Getter[accounts.Details]) h.Node {
+func (p *page) course(ctx context.Context, debt bool, now rx.Getter[accounts.Details]) h.Node {
 	chosen := rx.New("")
 	rx.WatchSync(ctx, func(t *rx.Track) {
-		word := allDays
-		if days := daysAt(p.rc)(t); days > 0 {
-			word = strconv.Itoa(days)
+		word := allMonths
+		if months := monthsAt(p.rc)(t); months > 0 {
+			word = strconv.Itoa(months)
 		}
 		chosen.Set(word)
 	})
 	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
 			return design.Segmented(ctx, kit.SegmentedOpts{
-				Common: kit.Common{ID: "days"}, Label: kit.Msg("web.accounts.days"), Value: chosen,
-				Options: options("web.accounts.days.", strconv.Itoa(quarter), strconv.Itoa(year), allDays), OnChange: func(days string) { p.put(daysKey, days) },
+				Common: kit.Common{ID: "months"}, Label: kit.Msg("web.accounts.months"), Value: chosen,
+				Options:  design.WordOptions("web.accounts.months.", strconv.Itoa(halfYear), strconv.Itoa(year), allMonths),
+				OnChange: func(months string) { design.SetWord(p.rc, monthsKey, months) },
 			})
 		},
 		func(ctx context.Context) h.Node {
-			return design.Trend(ctx, design.TrendOpts{
+			opts := design.TrendOpts{
 				Title:    kit.Fn(func(t *rx.Track) string { return p.message(ctx, now(t)) }),
-				Past:     func(t *rx.Track) []design.DayAmount { return amounts(now(t).Past) },
-				Expected: func(t *rx.Track) []design.DayAmount { return amounts(ahead(now(t))) },
-			})
+				Past:     func(t *rx.Track) []design.DayAmount { return design.DayAmounts(now(t).Past) },
+				Expected: func(t *rx.Track) []design.DayAmount { return design.DayAmounts(now(t).Ahead) },
+			}
+			if debt {
+				opts.Ink = design.OwedInk
+				opts.Say = func(amount money.Money, full bool) string { return debtListedBalance(ctx, amount, full) }
+			}
+			return design.Trend(ctx, opts)
 		},
 		func(ctx context.Context) h.Node {
-			return quiet(func(t *rx.Track) string { return flow(ctx, now(t)) })
+			return quiet(func(t *rx.Track) string {
+				d := now(t)
+				says := flow(ctx, d)
+				if next := d.Ahead; len(next) > 0 {
+					says += " " + i18n.T(ctx, "web.accounts.chart.dotted", i18n.Str("day", design.Day(ctx, next[len(next)-1].Day, p.today())))
+				}
+				if len(d.AheadMissing) > 0 {
+					says += " " + i18n.T(ctx, "web.accounts.chart.noRate", i18n.Str("currencies", design.Listed(ctx, d.AheadMissing)))
+				}
+				return says
+			})
 		},
 	}})
-}
-
-// ahead leaves out today, with which the past ends.
-func ahead(d accounts.Details) []accounts.DayBalance {
-	if len(d.Ahead) == 0 || len(d.Past) == 0 || d.Ahead[0].Day.After(d.Past[len(d.Past)-1].Day) {
-		return d.Ahead
-	}
-	return d.Ahead[1:]
-}
-
-func amounts(days []accounts.DayBalance) []design.DayAmount {
-	out := make([]design.DayAmount, len(days))
-	for i, day := range days {
-		out[i] = design.DayAmount(day)
-	}
-	return out
 }
 
 // message is what the line shows: the day to look out for, or else how far back it goes.
@@ -69,37 +70,50 @@ func (p *page) message(ctx context.Context, d accounts.Details) string {
 	switch {
 	case d.Low != nil && d.Low.Cause != "":
 		return i18n.T(ctx, "web.accounts.chart.low", i18n.Str("amount", design.AmountText(d.Low.Amount)),
-			i18n.Str("when", on(ctx, d.Low.Day, p.today())), i18n.Str("cause", d.Low.Cause))
+			i18n.Str("when", design.OnDay(ctx, d.Low.Day, p.today())), design.Named("cause", d.Low.Cause))
 	case d.Low != nil:
-		return i18n.T(ctx, "web.accounts.chart.lowest", i18n.Str("amount", design.AmountText(d.Low.Amount)), i18n.Str("when", on(ctx, d.Low.Day, p.today())))
+		return i18n.T(ctx, "web.accounts.chart.lowest", i18n.Str("amount", design.AmountText(d.Low.Amount)), i18n.Str("when", design.OnDay(ctx, d.Low.Day, p.today())))
 	case len(d.Past) > 0:
 		return i18n.T(ctx, "web.accounts.chart.past", i18n.Str("day", design.Day(ctx, d.Past[0].Day, p.today())))
 	}
 	return ""
 }
 
-// on writes a day as a part of a sentence: "on Friday", but "today".
-func on(ctx context.Context, day, today time.Time) string {
-	text := design.Day(ctx, day, today)
-	for _, word := range []string{"yesterday", "today", "tomorrow"} {
-		if text == i18n.T(ctx, "web.day."+word) {
-			return text
-		}
+// flow is what happened this month: money in and out, or for things with a value their change. What those figures
+// leave out is named, so that nobody reads that nothing came in when a transfer did.
+func flow(ctx context.Context, d accounts.Details) string {
+	if d.Change == nil {
+		return strings.Join(flowSays(ctx, d), " ")
 	}
-	return i18n.T(ctx, "web.accounts.on", i18n.Str("day", text))
+	gain := d.Gain()
+	return i18n.T(ctx, "web.accounts.change."+string(gain.Kind), i18n.Str("amount", design.AmountText(gain.Amount)))
 }
 
-// flow is what happened this month: money in and out, or for things with a value their change.
-func flow(ctx context.Context, d accounts.Details) string {
-	switch {
-	case d.Change == nil && d.In.IsZero() && d.Out.IsZero():
-		return i18n.T(ctx, "web.accounts.flow.none")
-	case d.Change == nil:
-		return i18n.T(ctx, "web.accounts.flow", i18n.Str("in", design.AmountText(d.In)), i18n.Str("out", design.AmountText(d.Out)))
-	case d.Change.IsPositive():
-		return i18n.T(ctx, "web.accounts.change.up", i18n.Str("amount", design.AmountText(*d.Change)))
-	case d.Change.IsNegative():
-		return i18n.T(ctx, "web.accounts.change.down", i18n.Str("amount", design.AmountText(negOf(*d.Change))))
+func flowSays(ctx context.Context, d accounts.Details) []string {
+	quiet, moved := d.Flow() == accounts.NoWay, d.Transfers() != accounts.NoWay
+	brought, took := i18n.Str("in", design.AmountText(d.Brought)), i18n.Str("out", design.AmountText(d.Took))
+	var out []string
+	switch in, went := i18n.Str("in", design.AmountText(d.In)), i18n.Str("out", design.AmountText(d.Out)); {
+	case !quiet && moved:
+		out = append(out, i18n.T(ctx, "web.accounts.flow.besides", in, went))
+	case !quiet:
+		out = append(out, i18n.T(ctx, "web.accounts.flow", in, went))
+	case !moved && d.LeftOut == 0:
+		out = append(out, i18n.T(ctx, "web.accounts.flow.none"))
 	}
-	return i18n.T(ctx, "web.accounts.change.none")
+	switch d.Transfers() {
+	case accounts.BothWays:
+		out = append(out, i18n.T(ctx, "web.accounts.flow.moved", brought, took))
+	case accounts.InOnly:
+		out = append(out, i18n.T(ctx, "web.accounts.flow.brought", brought))
+	case accounts.OutOnly:
+		out = append(out, i18n.T(ctx, "web.accounts.flow.took", took))
+	}
+	if by := d.Correction(); by.Kind != accounts.NoShift {
+		out = append(out, i18n.T(ctx, "web.accounts.flow.corrected."+string(by.Kind), i18n.Str("amount", design.AmountText(by.Amount))))
+	}
+	if d.LeftOut > 0 {
+		out = append(out, i18n.Plural(ctx, "web.accounts.flow.left", float64(d.LeftOut), design.Count("count", d.LeftOut)))
+	}
+	return out
 }

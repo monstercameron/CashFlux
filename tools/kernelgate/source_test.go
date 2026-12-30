@@ -98,3 +98,20 @@ func TestPageParseFloatRequiresFloatMarker(t *testing.T) {
 		}
 	}
 }
+
+func TestPastedVectorsInKernelTestAreRefused(t *testing.T) {
+	var rows strings.Builder
+	for range 12 {
+		rows.WriteString("0\t100\t200\t300\n")
+	}
+	text := "package budgets_test\n\nconst pasted = `" + rows.String() + "`\n"
+	set := token.NewFileSet()
+	file, err := parser.ParseFile(set, "x_test.go", text, parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	problems := pastedVectorProblems(source{path: "internal/kernel/budgets/x_test.go", text: []byte(text), file: file, set: set})
+	if len(problems) != 1 || !strings.Contains(problems[0], "pasted vector table") {
+		t.Fatalf("got %v, want pasted vector table problem", problems)
+	}
+}

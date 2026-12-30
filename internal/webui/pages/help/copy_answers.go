@@ -73,7 +73,7 @@ var copyAnswers = map[string]string{
 	"web.help.role.words": "read-only, permission, viewer",
 
 	"web.help.device.q":     "Can I use CashFlux on my phone and my computer?",
-	"web.help.device.a":     "Yes, with sync on a server of your own. In Settings, under \"Sync\", choose \"Set up sync\". CashFlux Cloud is not available yet.",
+	"web.help.device.a":     "Yes, with sync on a server of your own: choose \"Set up sync\" in Settings, under \"Sync\". Your records are then on both, but each file you add stays on the device where you added it, except for the rows of a table file, which tiles show. CashFlux Cloud is not available yet.",
 	"web.help.device.words": "sync, cloud, phone, tablet, server",
 
 	"web.help.where.q":     "Where is my data?",

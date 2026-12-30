@@ -14,12 +14,14 @@
 package accountflow
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -32,90 +34,75 @@ type Flow struct {
 	Out      money.Money
 	Net      money.Money
 	Transfer money.Money // signed net of transfers touching this account (in − out), for reference
+	// Brought and Took are what transfers put into the account and took out of it, both without a sign. They are in
+	// none of the three figures above, so whoever says that nothing came in has to name them.
+	Brought, Took money.Money
+	// LeftOut counts the entries that are left out of reports and so are in no figure either. A correction of the
+	// balance is no payment and is not counted.
+	LeftOut int
+	// Corrected is what the corrections of the balance come to, with its sign. Nobody knows what they were, so they are
+	// in none of the figures above, and whoever says that nothing came in or went out has to name them.
+	Corrected money.Money
 }
 
-// PeriodFlow folds the account's non-transfer, report-counting transactions dated
+// PeriodFlow is PeriodFlowChecked without the error, and nothing when there is one.
+func PeriodFlow(account domain.Account, all []domain.Transaction, start, end time.Time) Flow {
+	flow, _ := PeriodFlowChecked(account, all, start, end)
+	return flow
+}
+
+// PeriodFlowChecked folds the account's non-transfer, report-counting transactions dated
 // in the half-open range [start, end) into money-in (positive amounts), money-out
 // (magnitude of negative amounts), and net. Only transactions booked on the account
 // (AccountID == account.ID) participate. Transfers are tallied into Transfer
 // (signed, in − out) but kept out of In/Out/Net so a transfer never reads as
-// income or spending. All amounts are in the account's currency.
-func PeriodFlow(account domain.Account, all []domain.Transaction, start, end time.Time) Flow {
-	flow, _ := periodFlow(account, all, start, end, false)
-	return flow
-}
-
-// PeriodFlowChecked is PeriodFlow with checked signed aggregation. Formula
-// consumers use this to distinguish a real zero from an unrepresentable flow;
-// existing view callers retain PeriodFlow's historical behavior.
+// income or spending. All amounts are in the account's currency. A sum that is too
+// large to be kept exactly is an error, not a zero.
 func PeriodFlowChecked(account domain.Account, all []domain.Transaction, start, end time.Time) (Flow, error) {
-	return periodFlow(account, all, start, end, true)
-}
-
-func periodFlow(account domain.Account, all []domain.Transaction, start, end time.Time, checked bool) (Flow, error) {
-	cur := account.Currency
-	in := money.Zero(cur)
-	out := money.Zero(cur)
-	xfer := money.Zero(cur)
-	add := func(a, b int64, label string) (int64, error) {
-		if !checked {
-			return a + b, nil
-		}
-		v, err := money.Add(a, b)
-		if err != nil {
-			return 0, fmt.Errorf("account flow %s: %w", label, err)
-		}
-		return v, nil
-	}
+	var in, spent, brought, took, transfers, corrected int64 // spent and took are negative
+	left := 0
 	for _, t := range all {
-		if t.AccountID != account.ID || !dateutil.InRange(t.Date, start, end) {
+		if t.AccountID != account.ID || !ledger.Countable(account, t.Amount) || !dateutil.InRange(t.Date, start, end) {
 			continue
 		}
-		if t.IsTransfer() {
-			var err error
-			xfer.Amount, err = add(xfer.Amount, t.Amount.Amount, "transfers")
-			if err != nil {
-				return Flow{}, err
-			}
-			continue
-		}
-		// C693: an excluded row still moves the BALANCE (that is TXC-1's rule, and
-		// a provisional balance checkpoint depends on it) but it is not money in or
-		// money out. Counting it makes the card claim a deposit arrived.
-		if !t.CountsInReports() {
-			continue
-		}
-		if t.Amount.Amount > 0 {
-			var err error
-			in.Amount, err = add(in.Amount, t.Amount.Amount, "income")
-			if err != nil {
-				return Flow{}, err
-			}
-		} else {
-			amount := -t.Amount.Amount
-			if checked {
-				var err error
-				amount, err = money.Neg(t.Amount.Amount)
-				if err != nil {
-					return Flow{}, fmt.Errorf("account flow expense: %w", err)
-				}
-			}
-			var err error
-			out.Amount, err = add(out.Amount, amount, "expenses")
-			if err != nil {
-				return Flow{}, err
-			}
-		}
-	}
-	net := in.Amount - out.Amount
-	if checked {
+		amount := t.Amount.Amount
 		var err error
-		net, err = money.Sub(in.Amount, out.Amount)
+		switch {
+		case t.IsTransfer():
+			if transfers, err = money.Add(transfers, amount); err != nil {
+				break
+			}
+			if amount > 0 {
+				brought, err = money.Add(brought, amount)
+			} else {
+				took, err = money.Add(took, amount)
+			}
+		case !t.CountsInReports():
+			// C693: an excluded row still moves the BALANCE (that is TXC-1's rule, and
+			// a provisional balance checkpoint depends on it) but it is not money in or
+			// money out. Counting it makes the card claim a deposit arrived.
+			if t.OnlyCorrects() {
+				corrected, err = money.Add(corrected, amount)
+			} else {
+				left++
+			}
+		case amount > 0:
+			in, err = money.Add(in, amount)
+		default:
+			spent, err = money.Add(spent, amount)
+		}
 		if err != nil {
-			return Flow{}, fmt.Errorf("account flow net: %w", err)
+			return Flow{}, fmt.Errorf("account flow: %w", err)
 		}
 	}
-	return Flow{In: in, Out: out, Net: money.New(net, cur), Transfer: xfer}, nil
+	net, err := money.Add(in, spent)
+	out, errOut := money.Neg(spent)
+	gone, errGone := money.Neg(took)
+	if err := errors.Join(err, errOut, errGone); err != nil {
+		return Flow{}, fmt.Errorf("account flow: %w", err)
+	}
+	of := func(minor int64) money.Money { return money.New(minor, account.Currency) }
+	return Flow{In: of(in), Out: of(out), Net: of(net), Transfer: of(transfers), Brought: of(brought), Took: of(gone), LeftOut: left, Corrected: of(corrected)}, nil
 }
 
 // BalanceSeries returns the account's end-of-day balance for each of the last
@@ -126,9 +113,7 @@ func periodFlow(account domain.Account, all []domain.Transaction, start, end tim
 // points (days ≤ 0 yields nil); a flat run of points is itself the signal that
 // nothing has posted since the last update.
 //
-// Only the account's own transactions participate (matching ledger.Balance); a
-// transaction in a different currency is added by its minor amount as-is, so
-// callers should reserve the sparkline for single-currency accounts.
+// The account's own transactions participate that are ledger.Countable, as in ledger.Balance.
 func BalanceSeries(account domain.Account, all []domain.Transaction, asOf time.Time, days int) []int64 {
 	if days <= 0 {
 		return nil
@@ -140,7 +125,7 @@ func BalanceSeries(account domain.Account, all []domain.Transaction, asOf time.T
 	// Account's own transactions, oldest first (ties by ID for determinism).
 	mine := make([]domain.Transaction, 0, len(all))
 	for _, t := range all {
-		if t.AccountID == account.ID {
+		if t.AccountID == account.ID && ledger.Countable(account, t.Amount) {
 			mine = append(mine, t)
 		}
 	}

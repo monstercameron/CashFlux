@@ -37,7 +37,7 @@ func household(months ...time.Month) Records {
 func (r Records) with(months []time.Month, category string, amount money.Money) Records {
 	for _, m := range months {
 		r.Ledger = append(r.Ledger, domain.Transaction{
-			ID: fmt.Sprint(category, len(r.Ledger)), CategoryID: category, Amount: amount, Date: time.Date(2026, m, 3, 0, 0, 0, 0, time.UTC),
+			ID: fmt.Sprint(category, len(r.Ledger)), CategoryID: category, Amount: amount, Date: time.Date(2026, m, 1, 0, 0, 0, 0, time.UTC),
 		})
 	}
 	return r
@@ -53,7 +53,7 @@ func TestAnEssentialMonthCountsABillOnce(t *testing.T) {
 	paused := household(spring...).bill("rent", usd(-150_000), domain.CadenceMonthly)
 	paused.Recurring[0].Paused = true
 	split := household()
-	split.Ledger = budgeting.NettedLedger{{ID: "s", CategoryID: "dining", Amount: usd(-60_000), Date: time.Date(2026, time.May, 9, 0, 0, 0, 0, time.UTC),
+	split.Ledger = budgeting.NettedLedger{{ID: "s", CategoryID: "dining", Amount: usd(-60_000), Date: time.Date(2026, time.May, 1, 0, 0, 0, 0, time.UTC),
 		Splits: []domain.CategorySplit{{CategoryID: "food", Amount: usd(-40_000)}, {CategoryID: "dining", Amount: usd(-20_000)}}}}
 	hidden := household(spring...)
 	for i := range hidden.Ledger {
@@ -89,10 +89,39 @@ func TestAnEssentialMonthCountsABillOnce(t *testing.T) {
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := Derive(tt.records)
+			got.Months = 0 // TestAnEssentialMonthRestsOnWholeMonths
 			if want := (Basis{FixedMonthlyMinor: tt.bills, EssentialSpendMonthlyMinor: tt.spent, Currency: "USD"}); err != nil || got != want {
 				t.Errorf("got %+v, %v, want %+v", got, err, want)
 			}
 		})
+	}
+}
+
+// The first month counts only when the records have it from its first day on: half a month of groceries is not
+// what a month costs.
+func TestAnEssentialMonthRestsOnWholeMonths(t *testing.T) {
+	half := household(time.May)
+	for i := range half.Ledger {
+		half.Ledger[i].Date = time.Date(2026, time.April, 16, 0, 0, 0, 0, time.UTC)
+	}
+	both := half
+	both.Ledger = append(both.Ledger[:len(both.Ledger):len(both.Ledger)], household(time.May).Ledger...)
+	for name, tt := range map[string]struct {
+		records Records
+		spent   int64
+		months  int
+	}{
+		"nothing on record":        {Records{Now: today, Rates: half.Rates}, 0, 0},
+		"this month only":          {household(time.June), 0, 0},
+		"half of April, no more":   {half, 0, 1},
+		"half of April and May":    {both, 40_000, 1},
+		"all of April and May":     {household(time.April, time.May), 40_000, 2},
+		"four months, three count": {household(time.February, time.March, time.April, time.May), 40_000, 3},
+	} {
+		got, err := Derive(tt.records)
+		if err != nil || got.EssentialSpendMonthlyMinor != tt.spent || got.Months != tt.months {
+			t.Errorf("%s: %+v, %v, want %d over %d months", name, got, err, tt.spent, tt.months)
+		}
 	}
 }
 

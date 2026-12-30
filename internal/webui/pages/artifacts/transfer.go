@@ -30,7 +30,7 @@ func upload(file design.PickedFile) artifacts.Upload {
 // others wait at the top with the same button.
 func (f *files) addForm(ctx context.Context, close func()) h.Node {
 	return h.Div(ds.ColStack,
-		h.P(ds.Prose, h.T(i18n.T(ctx, "web.artifacts.new.text", i18n.Int("limit", artifacts.MaxBytes/1_000_000)))),
+		h.P(ds.Prose, kit.Msg("web.artifacts.new.text", i18n.Int("limit", artifacts.MaxBytes/1_000_000)).Node(ctx)),
 		design.PickFiles(ctx, f.adding("web.artifacts.new.drop")),
 		design.Button(ctx, kit.ButtonOpts{Label: kit.Msg("web.artifacts.new.done"), Variant: kit.Secondary, OnClick: close}))
 }
@@ -52,6 +52,7 @@ func (f *files) adding(label string) design.PickFilesOpts {
 
 func (f *files) restoreForm(ctx context.Context, close func()) h.Node {
 	fileID := f.open.Peek().id
+	toasts := design.Use(ctx).Toasts
 	return h.Div(ds.ColStack,
 		h.P(ds.Prose, kit.Msg("web.artifacts.restore.text").Node(ctx)),
 		design.PickFiles(ctx, design.PickFilesOpts{
@@ -61,6 +62,9 @@ func (f *files) restoreForm(ctx context.Context, close func()) h.Node {
 				if err == nil {
 					// When the contents are the same as before, no record changes and nothing else says that
 					// the file is back.
+					if !receipt.Changed() {
+						toasts.Show(widgets.Toast{ID: "outcome", Tone: widgets.ToneSuccess, Text: kit.Msg("web.artifacts.did.restored")})
+					}
 					f.page.Reload()
 					f.open.Reload()
 					close()

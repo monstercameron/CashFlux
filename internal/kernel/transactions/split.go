@@ -52,7 +52,7 @@ func (b *books) splitForm(id string, canEdit bool) (SplitForm, error) {
 	if err != nil {
 		return SplitForm{}, err
 	}
-	out := SplitForm{CanEdit: canEdit, Payee: b.payee(t), IsSplit: t.HasSplits(), Categories: b.tree(kindFor(t)), Members: b.memberChoices()}
+	out := SplitForm{CanEdit: canEdit, Payee: b.payee(t), IsSplit: t.HasSplits(), CanSplit: !t.IsTransfer() && !t.IsBalanceCheckpoint(), Categories: b.tree(b.kindsFor(t)...), Members: b.memberChoices()}
 	if out.Ref, err = b.ref(id); err != nil {
 		return SplitForm{}, err
 	}
@@ -90,7 +90,7 @@ func (b *books) lastSplit(t domain.Transaction) (domain.Transaction, bool) {
 	if b.shop(t) == "" || t.Amount.IsZero() {
 		return domain.Transaction{}, false
 	}
-	for _, past := range b.newest() {
+	for past := range b.newest() {
 		if past.ID != t.ID && len(past.Splits) > 1 && past.SplitsReconcile() && b.shop(past) == b.shop(t) && flowOf(past) == flowOf(t) {
 			return past, true
 		}
@@ -232,7 +232,7 @@ func (s service) Split(ctx context.Context, split Split) (kernel.Receipt, error)
 		}
 		if len(split.Lines) == 0 {
 			if t.HasSplits() {
-				t.CategoryID, t.Splits = b.firstCategory(t.Splits), nil
+				t.SetCategory(b.firstCategory(t.Splits))
 			}
 			return kernel.Put(tx, kernel.Transactions, t)
 		}
@@ -254,7 +254,7 @@ func (s service) Split(ctx context.Context, split Split) (kernel.Receipt, error)
 			}
 			parts[i] = domain.CategorySplit{CategoryID: line.CategoryID, MemberID: line.MemberID, Amount: amount}
 		}
-		t.CategoryID, t.Splits = "", parts
+		t.SetSplits(parts)
 		return kernel.Put(tx, kernel.Transactions, lookedAt(t))
 	})
 }
@@ -280,11 +280,11 @@ func (b *books) checkLines(split Split, t domain.Transaction) error {
 		if b.categoryInUse(line.CategoryID) == "" {
 			problems.Add(field+"category", ProblemCategory)
 		} else if !kept[line.CategoryID] {
-			if code := b.wrongCategory(line.CategoryID, t.Amount.IsPositive(), domain.Transaction{ID: t.ID}); code != "" {
+			if code := b.wrongCategory(line.CategoryID, t.Amount.IsPositive(), t.IsMoneyBack(), domain.Transaction{ID: t.ID}); code != "" {
 				problems.Add(field+"category", code)
 			}
 		}
-		if _, ok := b.member[line.MemberID]; !ok && line.MemberID != "" {
+		if _, ok := b.member[line.MemberID]; !ok && line.MemberID != "" && line.MemberID != domain.GroupOwnerID {
 			problems.Add(field+"member", ProblemMember)
 		}
 	}

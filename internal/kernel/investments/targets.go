@@ -28,7 +28,7 @@ func setTargets(tx *kernel.Tx, targets []Target) error {
 		case target.Percent == nil:
 		case *target.Percent < 0:
 			problems.Add("targets", ProblemNegative)
-		case *target.Percent > whole:
+		case *target.Percent > WholePercent:
 			problems.Add("targets", ProblemRange)
 		default:
 			percent, err := quantity.FromMinor(int64(*target.Percent), 2)
@@ -45,7 +45,7 @@ func setTargets(tx *kernel.Tx, targets []Target) error {
 	if len(stored) == 0 {
 		return kernel.ClearValue(tx, kernel.SettingValues, keyTargets)
 	}
-	if sum != whole {
+	if sum != WholePercent {
 		percent, err := quantity.FromMinor(int64(sum), 2)
 		return cmp.Or(err, problem("targets", ProblemTargets, Decimal(percent)))
 	}

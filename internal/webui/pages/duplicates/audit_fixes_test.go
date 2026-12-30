@@ -7,6 +7,7 @@ package duplicates_test
 import (
 	"context"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -90,5 +91,16 @@ func TestSingleKeyShortcutsRespectPreference(t *testing.T) {
 	a.lock.Unlock()
 	if count != 0 {
 		t.Fatalf("expected M shortcut to be ignored when single-key shortcuts are disabled, merged %d times", count)
+	}
+}
+
+func TestDecisionButtonsAppearBeforeComparisonTable(t *testing.T) {
+	s := open(t, example(), "/duplicates")
+	s.WaitFor("pair card", func() bool { return len(s.QueryAll(`#pair button#merge`)) == 1 && len(s.QueryAll(`#pair table`)) == 1 })
+	text := s.QueryAll(`#pair`)[0].Text()
+	mergePos := strings.Index(text, "Merge")
+	detailPos := strings.Index(text, "Detail")
+	if mergePos < 0 || detailPos < 0 || mergePos > detailPos {
+		t.Fatalf("decision buttons (pos %d) should appear before comparison table (pos %d)", mergePos, detailPos)
 	}
 }

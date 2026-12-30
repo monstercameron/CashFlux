@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -146,6 +147,23 @@ func TestItLooksAgainOnlyAfterAWhile(t *testing.T) {
 	if b.asked != 2 {
 		t.Errorf("it asked %d times after a minute, want 2", b.asked)
 	}
+}
+
+// A connection that says nothing does not keep this window from ever finding a new version.
+func TestAServerThatNeverSaysWhatItHas(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		asked := 0
+		w := update.New(update.Options{Running: "one", Now: time.Now, Served: func(ctx context.Context) (string, error) {
+			asked++
+			<-ctx.Done()
+			return "", ctx.Err()
+		}})
+		w.Look(t.Context())
+		w.Look(t.Context())
+		if asked != 2 {
+			t.Errorf("it asked %d times", asked)
+		}
+	})
 }
 
 func TestLookAgainWhenTheClockMovesBack(t *testing.T) {

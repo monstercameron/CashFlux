@@ -75,6 +75,7 @@ var copyChanges = i18n.Catalog{
 		"web.activity.field.due":                "Due",
 		"web.activity.field.targetDay":          "Reach it by",
 		"web.activity.field.target":             "Target",
+		"web.activity.field.aside":              "Set aside",
 		"web.activity.field.category":           "Category",
 		"web.activity.field.split":              "Parts",
 		"web.activity.field.event":              "Event",

@@ -32,9 +32,10 @@ const (
 func (p *ledger) reviewTable(ctx context.Context, now shape, s rx.Getter[sheet]) h.Node {
 	rows := func(t *rx.Track) []design.Row {
 		s := s(t)
+		openLink := p.rowLinkers(false).open
 		out := make([]design.Row, len(s.review.Rows))
 		for i, r := range s.review.Rows {
-			out[i] = p.merchant(ctx, s, r.Tier, r.Merchant, true)
+			out[i] = p.merchant(ctx, s, r.Tier, r.Merchant, true, openLink)
 		}
 		return out
 	}
@@ -63,7 +64,9 @@ func reviewColumns(now shape) []design.RecordColumn {
 	}
 	payee, category, amount := column(transactions.SortPayee, 0), column(transactions.SortCategory, reviewCategoryFact), column(transactions.SortAmount, 0)
 	payee.Part, category.Buttons, amount.Part = design.NamePart, true, design.FigurePart
-	out := []design.RecordColumn{column(transactions.SortDay, reviewDayFact), payee, category}
+	day := column(transactions.SortDay, reviewDayFact)
+	day.Short = true
+	out := []design.RecordColumn{day, payee, category}
 	if now.severalPayments {
 		out = append(out, design.RecordColumn{ID: "payments", Title: kit.Msg("web.transactions.head.payments"), Fact: reviewCountFact, Numeric: true})
 	}
@@ -76,19 +79,34 @@ func reviewColumns(now shape) []design.RecordColumn {
 	return append(out, amount)
 }
 
-func reviewFacts(ctx context.Context, m transactions.Merchant, days string) []design.Fact {
+func reviewFacts(ctx context.Context, m transactions.Merchant, days string, canEdit bool) []design.Fact {
 	out := make([]design.Fact, reviewMemberFact+1)
 	out[reviewDayFact].Text = days
-	out[reviewCountFact].Text = strconv.Itoa(len(m.Transactions))
+	lacksCategory := !m.Unpaired && (!m.Unbalanced || m.Unfiled)
+	switch {
+	case m.Suggested != nil && !canEdit:
+		out[reviewCategoryFact].Text = m.Suggested.Category
+	case m.Suggested != nil && canEdit:
+		out[reviewCategoryFact].Paper = i18n.T(ctx, "web.transactions.suggested", design.Named("category", m.Suggested.Category))
+	case m.Category != "" && !canEdit:
+		out[reviewCategoryFact].Text = m.Category
+	case m.Category != "" && canEdit:
+		out[reviewCategoryFact].Paper = m.Category
+	case lacksCategory && !canEdit:
+		out[reviewCategoryFact].Text = i18n.T(ctx, "web.transactions.review.none")
+	case lacksCategory && canEdit:
+		out[reviewCategoryFact].Paper = i18n.T(ctx, "web.transactions.review.none")
+	}
+	out[reviewCountFact].Text = design.CountText(len(m.Transactions))
 	switch len(m.Accounts) {
 	case 0:
 	case 1:
 		out[reviewAccountFact].Text = m.Accounts[0]
 	default:
-		out[reviewAccountFact].Text = plural(ctx, "web.transactions.review.accounts", len(m.Accounts))
+		out[reviewAccountFact].Text = design.Plural(ctx, "web.transactions.review.accounts", len(m.Accounts))
 	}
 	if m.ForOthers {
-		out[reviewMemberFact].Text = listOf(ctx, m.Members)
+		out[reviewMemberFact].Text = ownersText(ctx, m.Members, m.ForHousehold, false)
 	}
 	return out
 }
@@ -199,8 +217,12 @@ func (p *ledger) reviewRefs(_ context.Context, shopIDs []string) ([]transactions
 // reviewSumOf reports the honest transaction count and sum for the chosen shops.
 func (p *ledger) reviewSumOf(ctx context.Context, chosen *design.Selection) rx.Getter[string] {
 	asked := func(t *rx.Track) summed {
+		ids := chosen.IDs(t)
+		if len(ids) == 0 {
+			return summed{}
+		}
 		s, _ := p.data.Get(t)
-		return summed{p.look(t), strings.Join(reviewTxnIDsFor(s, chosen.IDs(t)), "\n")}
+		return summed{p.look(t), strings.Join(reviewTxnIDsFor(s, ids), "\n")}
 	}
 	type answered struct {
 		summed
@@ -218,7 +240,7 @@ func (p *ledger) reviewSumOf(ctx context.Context, chosen *design.Selection) rx.G
 		if now.ids == "" {
 			return ""
 		}
-		count := plural(ctx, "web.transactions.strip.count", strings.Count(now.ids, "\n")+1)
+		count := design.Plural(ctx, "web.transactions.strip.count", strings.Count(now.ids, "\n")+1)
 		if got, ok := data.Get(t); ok && got.summed == now {
 			if sum := sumText(ctx, got.Answer); sum != "" {
 				return count + i18n.T(ctx, "web.transactions.sep") + sum
@@ -238,7 +260,7 @@ func (p *ledger) reviewBulk(ctx context.Context) []design.BulkAction {
 			}
 			return p.do.Submit(ctx, design.RunOpts{
 				Do:   func(ctx context.Context) (kernel.Receipt, error) { return do(ctx, refs) },
-				Done: kit.Lit(plural(ctx, done, len(refs))),
+				Done: kit.Lit(design.Plural(ctx, done, len(refs))),
 			})
 		}
 	}

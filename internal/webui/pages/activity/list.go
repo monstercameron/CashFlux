@@ -28,9 +28,9 @@ func (p *history) list(ctx context.Context, page rx.Getter[activity.Page]) h.Nod
 		return h.IfElse(func(t *rx.Track) bool { return page(t).Partial }, func(ctx context.Context) h.Node {
 			return design.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.activity.preparing"), HeadingLevel: 2})
 		}, func(ctx context.Context) h.Node {
-			return h.Div(h.Role("status"), h.Aria("live", "polite"), design.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.activity.none"), HeadingLevel: 2, Actions: []widgets.Action{
+			return design.NothingFound(ctx, widgets.EmptyOpts{Title: kit.Msg("web.activity.none"), HeadingLevel: 2, Actions: []widgets.Action{
 				{ID: "clear", Label: kit.Msg("web.activity.none.clear"), Variant: kit.Secondary, OnClick: p.clear},
-			}}))
+			}})
 		})
 	})
 }
@@ -77,10 +77,10 @@ func (p *history) row(ctx context.Context, change activity.Change) design.Row {
 	if !change.Day.IsZero() {
 		out.Part = design.PartOfDay(change.Day)
 	}
-	out.Href = "?" + design.OpenKey + "=" + url.QueryEscape(change.ID)
+	out.Href = openAddress(change.ID)
 	if text := undoText(change.State); !text.Zero() {
 		out.Actions = []widgets.Action{{ID: "undo", Label: text, Variant: kit.Ghost, Href: "?" + undoKey + "=" + url.QueryEscape(change.ID)}}
-		out.ActionLabels = []kit.Text{kit.Msg("web.activity.undo.of", i18n.Str("action", text.Resolve(ctx)), i18n.Str("name", subject(ctx, change)))}
+		out.ActionLabels = []kit.Text{kit.Msg("web.activity.undo.of", i18n.Str("action", text.Resolve(ctx)), design.Named("name", subject(ctx, change)))}
 	}
 	return out
 }

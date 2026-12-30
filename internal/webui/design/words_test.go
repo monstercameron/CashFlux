@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -50,6 +51,15 @@ func TestDecimal(t *testing.T) {
 	expect(t, design.Percent(1200), "12%")
 	expect(t, design.Percent(310), "3.1%")
 	expect(t, design.Percent(-1), "\u22120.01%")
+}
+
+func TestCounts(t *testing.T) {
+	expect(t, design.CountText(999), "999")
+	expect(t, design.CountText(2000), "2,000")
+	written(t, func(ctx context.Context) {
+		expect(t, design.SayCount("web.filter.on", 2000).String(ctx), i18n.Plural(ctx, "web.filter.on", 2000, i18n.Str("count", "2,000")))
+		expect(t, i18n.T(ctx, "web.pager.size", design.Count("count", 1500)), i18n.T(ctx, "web.pager.size", i18n.Str("count", "1,500")))
+	})
 }
 
 func TestRates(t *testing.T) {
@@ -99,7 +109,7 @@ func TestMoments(t *testing.T) {
 		expect(t, design.Moment(ctx, now.Add(-time.Hour), now), "10:30 PM")
 		// The clocks changed on the day before, which therefore had 23 hours.
 		expect(t, design.Moment(ctx, time.Date(2026, time.March, 8, 0, 5, 0, 0, home), now), "yesterday, 12:05 AM")
-		expect(t, design.Moment(ctx, time.Date(2025, time.December, 3, 14, 24, 0, 0, home), now), "Dec 3, 2025, 2:24 PM")
+		expect(t, design.Moment(ctx, time.Date(2025, time.December, 3, 14, 24, 0, 0, home), now), "Dec\u00a03,\u00a02025, 2:24 PM")
 	})
 	expect(t, design.ShortMonth(now), "Mar")
 }
@@ -111,10 +121,10 @@ func TestValueText(t *testing.T) {
 			want  string
 		}{
 			{nil, "empty"}, {"", "empty"}, {"Rent", "Rent"}, {true, "Yes"}, {false, "No"}, {1204, "1,204"}, {int64(-3), "\u22123"},
-			{money.New(-120400, "USD"), "\u2212$1,204.00"}, {rate(t, 74, 1000), "7.4%"},
+			{money.New(-120400, "USD"), "\u2212\u2060$1,204.00"}, {rate(t, 74, 1000), "7.4%"},
 			{kernel.Total{Amount: money.New(500, "USD")}, "$5.00"},
-			{kernel.Total{Amount: money.New(500, "USD"), Missing: []string{"CHF"}}, "$5.00 without CHF, which has no exchange rate"},
-			{time.Date(2026, time.April, 3, 0, 0, 0, 0, time.UTC), "Apr 3, 2026"}, {[]string{"home", "tax"}, "home, tax"}, {[]string{}, "empty"}, {uint8(7), "7"},
+			{kernel.Total{Amount: money.New(500, "USD"), Missing: []string{"CHF"}}, "$5.00 without CHF, because there is no exchange rate"},
+			{time.Date(2026, time.April, 3, 0, 0, 0, 0, time.UTC), "Apr\u00a03,\u00a02026"}, {[]string{"home", "tax"}, "home, tax"}, {[]string{}, "empty"}, {uint8(7), "7"},
 		} {
 			expect(t, design.ValueText(ctx, c.value), c.want)
 		}

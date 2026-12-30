@@ -1,8 +1,8 @@
 ---- MODULE DebtRound ----
 (***************************************************************************)
 (* Reading an expense on an old debt while other devices are not heard     *)
-(* (syncstate.FirstRound, internal/debtsign and debtrepair.go in           *)
-(* internal/app).                                                          *)
+(* (syncstate.FirstRound, internal/debtsign, and debts.go in               *)
+(* internal/kernel/accounts and internal/routines).                        *)
 (*                                                                         *)
 (* One device has an expense on the debt, "pay", and another one may have  *)
 (* the money leaving the bank, "out". With both in one place the expense   *)

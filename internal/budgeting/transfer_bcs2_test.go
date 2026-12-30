@@ -152,3 +152,13 @@ func TestBCS2PlanCoverBorrowAndDestinationOverflow(t *testing.T) {
 		t.Fatal("effective destination cap overflow accepted")
 	}
 }
+
+func TestPlanCoverRejectsTrackingOnlyDestination(t *testing.T) {
+	in := bcs2CoverInput()
+	from := bcs2CoverBudget("from", 10000)
+	watch := bcs2CoverBudget("watch", 0)
+	watch.TrackingOnly = true
+	if _, err := PlanCover([]domain.Budget{from, watch}, []CoverRequest{{DestinationID: "watch", Shares: map[string]money.Money{"from": money.New(5000, "USD")}}}, in); err == nil {
+		t.Fatal("PlanCover accepted a tracking-only destination; money would vanish")
+	}
+}

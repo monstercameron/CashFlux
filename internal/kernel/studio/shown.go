@@ -20,7 +20,7 @@ const (
 	Percent ValueKind = "percent"
 	// Number is a number without a unit: Hundredths, so that 300 is 3.
 	Number ValueKind = "number"
-	// InMonths is a number of months: Hundredths, so that 1060 is 10.6 months. In a text such a value is
+	// InMonths is a number of months to one decimal: Hundredths, so that 1060 is 10.6 months. In a text such a value is
 	// a Number, because whoever wrote the text wrote the word as well.
 	InMonths ValueKind = "months"
 	// InDays is a number of days, in the same way.
@@ -79,6 +79,9 @@ type Shown struct {
 	// Doubts are what a saved tile of an earlier version may show otherwise than before. They are for the
 	// household to look at: once somebody saves the tile, with or without a change, there are none.
 	Doubts []Doubt
+	// Twins are the records in its formulas that share their name with another one of their kind, so that it can say which
+	// of them it is about.
+	Twins []Twin
 
 	Lines  []LineShown
 	Rows   []Row
@@ -92,6 +95,12 @@ type Shown struct {
 	Parts  []Shown
 	// Steps says what came out of each step, in the order of the draft, for the form.
 	Steps []StepShown
+}
+
+// Twin is a record that is called the same as another one. Made is the day it was added, or zero when nobody knows.
+type Twin struct {
+	Name string
+	Made time.Time
 }
 
 // LineShown is one figure of a tile.
@@ -142,6 +151,8 @@ type Block struct {
 
 // Row is one record in a list.
 type Row struct {
+	// ID and Title are those of the record. The everyday amount of the flex method is the budget
+	// budgeting.EverydayID and has no title: a page names it in the language of the person.
 	ID, Title string
 	// About is the category of a transaction, otherwise the account it belongs to. It may be empty.
 	About string
@@ -150,6 +161,9 @@ type Row struct {
 	// Amount is in the record's own currency: what a transaction moved, a balance, what is spent of
 	// a budget or category, what a goal has, what a bill asks. It is nil for a to-do.
 	Amount *money.Money
+	// Whole is the amount of the whole transaction when only some of its lines are asked for. Amount is
+	// then what those come to.
+	Whole *money.Money
 	// Of is the limit of a budget or the target of a goal, and Used how much of it that is in whole
 	// percent, rounded down.
 	Of   *money.Money

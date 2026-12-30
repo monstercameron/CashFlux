@@ -861,13 +861,10 @@ func TestMetricsEndpointRequiresAuth(t *testing.T) {
 // while an admin user is served. Prometheus internals must not leak to tenants.
 func TestMetricsEndpointRequiresOperator(t *testing.T) {
 	cfg := Config{AuthMode: "oauth", MasterKey: "0123456789abcdef0123456789abcdef", AdminUserIDs: []string{"github:admin"}, Metrics: NewMetrics()}
-	h := NewMux(cfg, openTestStore(t))
-	now := time.Now().UTC()
+	store := openTestStore(t)
+	h := NewMux(cfg, store)
 
-	userToken, err := issueSessionToken(cfg, "github:1", "access", time.Hour, now)
-	if err != nil {
-		t.Fatalf("issue user token: %v", err)
-	}
+	userToken := signedInAs(t, cfg, store, "github:1", time.Hour)
 	req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
 	req.Header.Set("Authorization", "Bearer "+userToken)
 	rr := httptest.NewRecorder()
@@ -877,10 +874,7 @@ func TestMetricsEndpointRequiresOperator(t *testing.T) {
 	}
 	assertHTTPErrorReason(t, rr, ErrorReasonPermissionDenied)
 
-	adminToken, err := issueSessionToken(cfg, "github:admin", "access", time.Hour, now)
-	if err != nil {
-		t.Fatalf("issue admin token: %v", err)
-	}
+	adminToken := signedInAs(t, cfg, store, "github:admin", time.Hour)
 	req = httptest.NewRequest(http.MethodGet, "/metrics", nil)
 	req.Header.Set("Authorization", "Bearer "+adminToken)
 	rr = httptest.NewRecorder()
@@ -906,7 +900,6 @@ func TestAuditEndpointIsolatesByActor(t *testing.T) {
 	}
 	cfg := Config{AuthMode: "oauth", MasterKey: "0123456789abcdef0123456789abcdef", AdminUserIDs: []string{"github:admin"}, AppOrigin: "http://127.0.0.1:8080"}
 	h := NewMux(cfg, store)
-	now := time.Now().UTC()
 
 	countEvents := func(token string) (int, map[string]int) {
 		req := httptest.NewRequest(http.MethodGet, "/v1/audit", nil)
@@ -931,19 +924,13 @@ func TestAuditEndpointIsolatesByActor(t *testing.T) {
 		return total, byActor
 	}
 
-	userToken, err := issueSessionToken(cfg, "github:1", "access", time.Hour, now)
-	if err != nil {
-		t.Fatalf("issue user token: %v", err)
-	}
+	userToken := signedInAs(t, cfg, store, "github:1", time.Hour)
 	total, byActor := countEvents(userToken)
 	if total != 2 || byActor["github:1"] != 2 || byActor["github:2"] != 0 {
 		t.Fatalf("non-operator audit = %d events by-actor %v, want only own 2", total, byActor)
 	}
 
-	adminToken, err := issueSessionToken(cfg, "github:admin", "access", time.Hour, now)
-	if err != nil {
-		t.Fatalf("issue admin token: %v", err)
-	}
+	adminToken := signedInAs(t, cfg, store, "github:admin", time.Hour)
 	total, byActor = countEvents(adminToken)
 	if total != 3 || byActor["github:1"] != 2 || byActor["github:2"] != 1 {
 		t.Fatalf("admin audit = %d events by-actor %v, want global 3", total, byActor)
@@ -2098,7 +2085,7 @@ func TestBlobEndpointsPutGetHead(t *testing.T) {
 	if err := store.PutWorkspace(Workspace{ID: "w1", UserID: user.ID, Name: "Home", UpdatedAt: now}); err != nil {
 		t.Fatalf("PutWorkspace: %v", err)
 	}
-	data := []byte("receipt bytes")
+	data := sealTestBlob(t, []byte("receipt bytes"))
 	hash := blobHash(data)
 	cfg := Config{
 		AuthMode:     "token",
@@ -2121,7 +2108,7 @@ func TestBlobEndpointsPutGetHead(t *testing.T) {
 	if err := json.NewDecoder(rr.Body).Decode(&body); err != nil {
 		t.Fatalf("decode blob response: %v", err)
 	}
-	if body.Hash != hash || body.Size != int64(len(data)) || body.Mime != "image/png" {
+	if body.Hash != hash || body.Size != int64(len(data)) || body.Mime != "application/octet-stream" {
 		t.Fatalf("blob response = %+v", body)
 	}
 
@@ -2132,7 +2119,7 @@ func TestBlobEndpointsPutGetHead(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("head blob status = %d", rr.Code)
 	}
-	if rr.Header().Get("Content-Type") != "image/png" || rr.Header().Get("ETag") != `"`+hash+`"` {
+	if rr.Header().Get("Content-Type") != "application/octet-stream" || rr.Header().Get("ETag") != `"`+hash+`"` {
 		t.Fatalf("head headers = content-type %q etag %q", rr.Header().Get("Content-Type"), rr.Header().Get("ETag"))
 	}
 	if rr.Header().Get("Content-Disposition") != "attachment" {
@@ -2159,8 +2146,8 @@ func TestBlobEndpointsPutGetHead(t *testing.T) {
 	var metricsOut bytes.Buffer
 	cfg.Metrics.WritePrometheus(&metricsOut)
 	for _, want := range []string{
-		"cashflux_blob_stored_bytes_total 13",
-		"cashflux_blob_transferred_bytes_total 13",
+		"cashflux_blob_stored_bytes_total " + strconv.Itoa(len(data)),
+		"cashflux_blob_transferred_bytes_total " + strconv.Itoa(len(data)),
 	} {
 		if !strings.Contains(metricsOut.String(), want) {
 			t.Fatalf("blob metrics missing %q in %q", want, metricsOut.String())
@@ -2222,10 +2209,10 @@ func TestBlobEndpointsRejectBadAuthHashAndOversize(t *testing.T) {
 	req.Header.Set("Content-Type", "text/plain")
 	rr = httptest.NewRecorder()
 	safeH.ServeHTTP(rr, req)
-	if rr.Code != http.StatusUnsupportedMediaType {
-		t.Fatalf("html sniff status = %d, want 415", rr.Code)
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("unsealed html status = %d, want 400", rr.Code)
 	}
-	assertHTTPErrorReason(t, rr, ErrorReasonUnsupportedMedia)
+	assertHTTPErrorReason(t, rr, ErrorReasonInvalidArgument)
 
 	svg := []byte(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`)
 	req = httptest.NewRequest(http.MethodPut, "/v1/blobs/"+blobHash(svg)+"?workspaceId=w1", bytes.NewReader(svg))
@@ -2233,10 +2220,10 @@ func TestBlobEndpointsRejectBadAuthHashAndOversize(t *testing.T) {
 	req.Header.Set("Content-Type", "image/svg+xml")
 	rr = httptest.NewRecorder()
 	safeH.ServeHTTP(rr, req)
-	if rr.Code != http.StatusUnsupportedMediaType {
-		t.Fatalf("svg declared status = %d, want 415", rr.Code)
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("unsealed svg status = %d, want 400", rr.Code)
 	}
-	assertHTTPErrorReason(t, rr, ErrorReasonUnsupportedMedia)
+	assertHTTPErrorReason(t, rr, ErrorReasonInvalidArgument)
 }
 
 func TestBlobEndpointRejectsStorageQuotaExceeded(t *testing.T) {
@@ -2247,12 +2234,12 @@ func TestBlobEndpointRejectsStorageQuotaExceeded(t *testing.T) {
 	if err := store.PutWorkspace(Workspace{ID: "w1", UserID: user.ID, Name: "Home", UpdatedAt: now}); err != nil {
 		t.Fatalf("PutWorkspace: %v", err)
 	}
-	cfg := Config{AuthMode: "token", Token: "dev-token", DataDir: t.TempDir(), StorageMaxBytes: 3}
+	data := sealTestBlob(t, []byte("abcd"))
+	cfg := Config{AuthMode: "token", Token: "dev-token", DataDir: t.TempDir(), StorageMaxBytes: int64(len(data)) - 1}
 	h := NewMux(cfg, store)
-	data := []byte("abcd")
 	req := httptest.NewRequest(http.MethodPut, "/v1/blobs/"+blobHash(data)+"?workspaceId=w1", bytes.NewReader(data))
 	req.Header.Set("Authorization", "Bearer dev-token")
-	req.Header.Set("Content-Type", "text/plain")
+	req.Header.Set("Content-Type", "application/octet-stream")
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, req)
 	if rr.Code != http.StatusInsufficientStorage {
@@ -2286,20 +2273,20 @@ func TestBlobEndpointEnforcesPerPlanStorageLimit(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("PutSubscription: %v", err)
 	}
+	data := sealTestBlob(t, []byte("abcd"))
 	cfg := Config{
 		AuthMode: "token", Token: "dev-token", Billing: true, DataDir: t.TempDir(),
 		StorageMaxBytes:          1_000_000,
-		StoragePlanBytesOverride: map[string]int64{"free": 3},
+		StoragePlanBytesOverride: map[string]int64{"free": int64(len(data)) - 1},
 	}
 	h := NewMux(cfg, store)
-	data := []byte("abcd")
 	req := httptest.NewRequest(http.MethodPut, "/v1/blobs/"+blobHash(data)+"?workspaceId=w1", bytes.NewReader(data))
 	req.Header.Set("Authorization", "Bearer dev-token")
-	req.Header.Set("Content-Type", "text/plain")
+	req.Header.Set("Content-Type", "application/octet-stream")
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, req)
 	if rr.Code != http.StatusInsufficientStorage {
-		t.Fatalf("a free-plan user's 4-byte upload should have been rejected against their real 3-byte plan limit despite the generous 1,000,000-byte global cap; status = %d body %q", rr.Code, rr.Body.String())
+		t.Fatalf("a free-plan user's upload should have been rejected against their plan limit despite the generous 1,000,000-byte global cap; status = %d body %q", rr.Code, rr.Body.String())
 	}
 }
 
@@ -2311,12 +2298,12 @@ func TestBlobEndpointWarnsNearStorageQuota(t *testing.T) {
 	if err := store.PutWorkspace(Workspace{ID: "w1", UserID: user.ID, Name: "Home", UpdatedAt: now}); err != nil {
 		t.Fatalf("PutWorkspace: %v", err)
 	}
-	cfg := Config{AuthMode: "token", Token: "dev-token", DataDir: t.TempDir(), StorageMaxBytes: 10, StorageWarnBytes: 4, BlobMaxBytes: 1024}
+	data := sealTestBlob(t, []byte("abcd"))
+	cfg := Config{AuthMode: "token", Token: "dev-token", DataDir: t.TempDir(), StorageMaxBytes: int64(len(data)) + 10, StorageWarnBytes: int64(len(data)), BlobMaxBytes: 1024}
 	h := NewMux(cfg, store)
-	data := []byte("abcd")
 	req := httptest.NewRequest(http.MethodPut, "/v1/blobs/"+blobHash(data)+"?workspaceId=w1", bytes.NewReader(data))
 	req.Header.Set("Authorization", "Bearer dev-token")
-	req.Header.Set("Content-Type", "text/plain")
+	req.Header.Set("Content-Type", "application/octet-stream")
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, req)
 	if rr.Code != http.StatusOK {
@@ -2337,10 +2324,10 @@ func TestBlobEndpointRejectsInactiveCloudEntitlement(t *testing.T) {
 	}
 	cfg := Config{AuthMode: "token", Token: "dev-token", Billing: true, DataDir: t.TempDir(), BlobMaxBytes: 1024}
 	h := NewMux(cfg, store)
-	data := []byte("receipt")
+	data := sealTestBlob(t, []byte("receipt"))
 	req := httptest.NewRequest(http.MethodPut, "/v1/blobs/"+blobHash(data)+"?workspaceId=w1", bytes.NewReader(data))
 	req.Header.Set("Authorization", "Bearer dev-token")
-	req.Header.Set("Content-Type", "text/plain")
+	req.Header.Set("Content-Type", "application/octet-stream")
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, req)
 	if rr.Code != http.StatusForbidden {
@@ -2378,7 +2365,7 @@ func TestBlobEndpointsRequireOwnedWorkspaceLink(t *testing.T) {
 	}
 	cfg := Config{AuthMode: "token", Token: "dev-token", DataDir: t.TempDir(), BlobMaxBytes: 1024}
 	h := NewMux(cfg, store)
-	data := []byte("private receipt")
+	data := sealTestBlob(t, []byte("private receipt"))
 	hash := blobHash(data)
 
 	req := httptest.NewRequest(http.MethodPut, "/v1/blobs/"+hash+"?workspaceId=w1", bytes.NewReader(data))

@@ -29,7 +29,7 @@ func usd(amount int64) money.Money { return money.New(amount, "USD") }
 
 func account(id, currency string, opening int64) domain.Account {
 	return domain.Account{
-		ID: id, Name: id, Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: currency,
+		ID: id, Name: id, OwnerID: "somebody", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: currency,
 		OpeningBalance: money.New(opening, currency), BalanceAsOf: on(3, 17), Institution: "Bank",
 	}
 }
@@ -197,8 +197,8 @@ func TestListTiles(t *testing.T) {
 	if tiles.Tasks.Open != 2 || tiles.Tasks.Done != 1 || len(tiles.Tasks.Rows) != 3 || !tiles.Tasks.Rows[0].Overdue || tiles.Tasks.Rows[1].Overdue {
 		t.Errorf("tasks %+v", tiles.Tasks)
 	}
-	if tiles.Goals.Featured == nil || len(tiles.Unconfirmed.Rows) != 1 || tiles.Unconfirmed.Rows[0].ID != "card" || tiles.Unconfirmed.Rows[0].Days != -1 {
-		t.Errorf("goals %+v, unconfirmed %+v", tiles.Goals, tiles.Unconfirmed)
+	if len(tiles.Unconfirmed.Rows) != 1 || tiles.Unconfirmed.Rows[0].ID != "card" || tiles.Unconfirmed.Rows[0].Days != -1 {
+		t.Errorf("unconfirmed %+v", tiles.Unconfirmed)
 	}
 }
 
@@ -265,8 +265,9 @@ func TestBillsPaidOnesAreNotCounted(t *testing.T) {
 		t.Errorf("got %+v", bills)
 	}
 	forecast := load(t, api, march(dashboard.TileForecast)).Tiles.Forecast
-	// Free cash today is 198000 and 10000 in euro. Entered for next week: 7000. Five bills of 1000 a month.
-	if forecast.Today.Amount != usd(208000) || forecast.In30.Amount != usd(196000) || forecast.Accounts != 2 {
+	// Free cash today is 198000 and 10000 in euro. Entered for next week: 7000. Four bills of 1000 are
+	// still to come in 30 days, for the first one is paid.
+	if forecast.Today.Amount != usd(208000) || forecast.In30.Amount != usd(197000) || forecast.Accounts != 2 {
 		t.Errorf("forecast %+v", forecast)
 	}
 }
@@ -321,8 +322,9 @@ func TestBudgetsFollowTheSavedPreferences(t *testing.T) {
 		t.Errorf("from Sunday and the 13th: %v", got)
 	}
 	f.Store.Write(t, "settingskv", prefs.StorageKey, "{")
-	if _, err := api.OldPage(t.Context(), march()); err == nil {
-		t.Error("unreadable preferences are taken for the standard ones")
+	// Nobody can read the calendar any more, so the page has the usual one and the app names the preferences.
+	if _, err := api.OldPage(t.Context(), march()); err != nil {
+		t.Errorf("unreadable preferences close the page: %v", err)
 	}
 }
 

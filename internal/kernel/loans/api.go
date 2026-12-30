@@ -24,7 +24,9 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/repay"
 )
 
 // API is everything a page can do with loans.
@@ -35,12 +37,22 @@ type API interface {
 	// Form returns the details of a loan as saved. It fails with kernel.ErrNotFound when the account
 	// is gone, archived or not a loan.
 	Form(ctx context.Context, accountID string) (Form, error)
+	// PreviewTerms says how many already-booked months SetTerms would change and by how much what is
+	// owed would change. It saves nothing and fails with kernel.ErrNotFound like Form.
+	PreviewTerms(ctx context.Context, terms Terms) (TermsPreview, error)
 	// SetTerms saves the details of a loan in one step and leaves everything else about the account as
 	// it is. It needs kernel.EditRecords. It fails with kernel.ErrNotFound like Form, with
 	// kernel.ErrConflict when the account changed since the form was read, and with a
-	// kernel.InvalidError that lists every field with a problem below. It books nothing: payments and
-	// the balance stay as they are.
+	// kernel.InvalidError that lists every field with a problem below. When the loan has booked
+	// interest and the rate changes, RateKind must say whether the old rate was wrong or the rate
+	// changed on RateFrom.
 	SetTerms(ctx context.Context, edit Edit) (kernel.Receipt, error)
+	// UseEstimate restores the app's estimated interest for the calendar month of month: a corrected
+	// entry returns to the estimate, and a deleted one is booked again when a payment is still on
+	// record for that month. Later app-booked months recalculate from the resulting balance. Entries
+	// matched with a statement or turned into a transfer stay as they are. It needs
+	// kernel.EditRecords and fails with kernel.ErrNotFound like Form.
+	UseEstimate(ctx context.Context, accountID string, month time.Time) (kernel.Receipt, error)
 }
 
 // View is what the person is looking at.
@@ -66,11 +78,16 @@ type Page struct {
 	CanPay bool
 	// Member is the name of the member the list is limited to, or empty.
 	Member string
+	// SharedOnly is true when View.MemberID is "none" (shared loans only).
+	SharedOnly bool
 	// Answer is about Loan when there is one, else about the list.
 	Answer Answer
 	// Concerns are what needs a decision, worst first: about Loan when there is one, else about all
 	// loans in Loans. They are there for members who may only look as well.
 	Concerns []Concern
+	// Late are the payments on Loan, or else on all of Loans, that are late by the rule of Bills, the one that waits
+	// longest first. Each is with its loan too.
+	Late []Late
 	// Loans are the loans on which something is owed or whose balance is not known. Those without an
 	// end come first (NeverEnds, NeedsRate, NeedsPayment, Unknown), then the others by the day they
 	// end, both by name where they are equal.
@@ -97,6 +114,7 @@ const (
 	NeedsRate    Case = "needsRate"    // nobody said what the interest is; 0 % is an answer
 	NeedsPayment Case = "needsPayment" // there is no payment, and none can be worked out
 	PaidOff      Case = "paidOff"      // nothing is owed
+	NotStarted   Case = "notStarted"   // owes nothing yet and its first payment date is after today
 	InFavor      Case = "inFavor"      // Favor was paid too much
 	Unknown      Case = "unknown"      // the balance cannot be worked out
 )
@@ -123,12 +141,26 @@ type Answer struct {
 	Interest kernel.Total
 	// Payment is what is paid each month, taxes and insurance included.
 	Payment money.Money
-	// MonthInterest is the interest of the next month.
+	// MonthInterest is the interest of the next month. When Payment covers that, and no longer the interest
+	// at a rate that begins later, it is the interest of the payment on Short, which is zero otherwise.
 	MonthInterest money.Money
+	Short         time.Time
+	// Next is a new rate that is known already, for a loan that Ends or NeverEnds. Last and Interest count
+	// with it.
+	Next *NextRate
 	// Favor is what was paid too much, above zero.
 	Favor money.Money
 	// Known of Count loans have an end.
 	Known, Count int
+}
+
+// NextRate is a rate for a year that begins after today, on From.
+type NextRate struct {
+	Rate money.Rate
+	From time.Time
+	// Payment is what is paid each month from then on, taxes and insurance included. It is nil when the
+	// payment stays as it is, because somebody entered it.
+	Payment *money.Money
 }
 
 // Row is one loan in the list.
@@ -155,7 +187,12 @@ type Row struct {
 	Old     bool
 	// LeftOut says that somebody chose not to count the account in the household's totals.
 	LeftOut bool
+	// Late are its payments that are late.
+	Late []Late
 }
+
+// Late is a payment that is late.
+type Late = kernelread.Late
 
 // ConcernKind says what needs a decision.
 type ConcernKind string
@@ -202,7 +239,7 @@ type Loan struct {
 	Row
 	Facts Facts
 	// Next is the next payment as things stand, without Chosen. It is nil unless State is Ends or
-	// NeverEnds. When the payment is less than the interest, Principal is below zero and Left is more
+	// NeverEnds. Its Day has passed when that payment is late or can still be booked. When the payment is less than the interest, Principal is below zero and Left is more
 	// than what is owed today.
 	Next *Month
 	// Stops are amounts to try, from nothing extra upwards: round ones up to about one payment, 12 at
@@ -281,10 +318,43 @@ type Year struct {
 	Months         []Month
 }
 
-// Month is one payment. Payment is Interest and Principal together, without taxes and insurance.
+// Month is one payment. Payment is Interest and Principal together, without taxes and insurance. For the next
+// payment Includes is what is booked for those, so that Payment and Includes are what is left to pay by Day. It is
+// zero in the months of a schedule.
 type Month struct {
-	Day                                time.Time
-	Payment, Interest, Principal, Left money.Money
+	Day                                          time.Time
+	Payment, Includes, Interest, Principal, Left money.Money
+}
+
+// ToPay is all that is left to pay by Day, with taxes and insurance.
+func (m Month) ToPay() money.Money {
+	return money.New(m.Payment.Amount+m.Includes.Amount, m.Payment.Currency)
+}
+
+// Passed reports that the day of the payment is behind today.
+func (m Month) Passed(today time.Time) bool { return m.Day.Before(today) }
+
+// InterestTakes says what interest does to a payment.
+type InterestTakes string
+
+// What interest does to a payment.
+const (
+	// TakesUnclear is a payment that cannot be told apart into interest and the rest: more interest than payment,
+	// less than nothing, or none while taxes and insurance are paid with it.
+	TakesUnclear InterestTakes = ""
+	TakesNothing InterestTakes = "nothing" // all of the payment comes off the loan
+	TakesPart    InterestTakes = "part"
+)
+
+// InterestTakes says what interest does to this payment.
+func (m Month) InterestTakes() InterestTakes {
+	switch {
+	case m.Interest.IsNegative(), m.Interest.IsZero() && m.Includes.IsPositive(), m.Interest.Amount > m.Payment.Amount:
+		return TakesUnclear
+	case m.Interest.IsZero():
+		return TakesNothing
+	}
+	return TakesPart
 }
 
 // LastReason says why the last payment of a loan is not the same as the others.
@@ -309,6 +379,8 @@ type Facts struct {
 	// Rate is the interest for a year: 74/1000 for 7.4 %. It is nil when nobody said, and zero when
 	// there is no interest.
 	Rate *money.Rate
+	// Next is the rate that comes after it, or nil.
+	Next *NextRate
 	// Payment is what is paid each month, taxes and insurance included, or nil. WorkedOut says that
 	// nobody entered it. It is then the payment that clears what is owed today, with interest, by the end
 	// of the term, rounded to the nearest cent as a lender does it: with as many payments as TermCount
@@ -316,6 +388,9 @@ type Facts struct {
 	// payments and a first payment, and at least one payment left.
 	Payment   *money.Money
 	WorkedOut bool
+	// Bill is the name of the bill that pays the loan, when Payment comes from it because it pays more than
+	// what is saved for the loan.
+	Bill string
 	// Includes is the part of Payment for taxes and insurance, or nil when nobody said.
 	Includes *money.Money
 	// DueDay is the payment day from 1 to 31, or 0.
@@ -334,12 +409,35 @@ type Facts struct {
 	TermEnds  time.Time
 }
 
+// RateKind says why a loan's interest rate is being changed when interest has already been booked.
+// No default is chosen silently: when booked interest exists and the rate changes, the caller must
+// say which applies.
+type RateKind string
+
+// The reasons a loan's rate can change.
+const (
+	// RateUnchosen means nobody has said whether the old rate was wrong or the rate changed.
+	RateUnchosen RateKind = ""
+	// RateWasWrong means the recorded rate was a mistake, so every booked month that a person did
+	// not correct or clear is recalculated at the new rate.
+	RateWasWrong RateKind = "wrong"
+	// RateChanged means the lender changed the rate starting on RateFrom, leaving booked interest
+	// before that day as it is.
+	RateChanged RateKind = "changed"
+)
+
 // Terms are the details of a loan that a person can change here. Everything may be empty.
 type Terms struct {
 	AccountID string
 	// Rate is the interest for a year: 74/1000 for 7.4 %. Nil means that nobody said, zero that there
 	// is none.
 	Rate *money.Rate
+	// RateKind says whether a changed rate replaces a mistaken one or took effect on RateFrom.
+	// Required when the loan has booked interest and Rate differs from the saved rate.
+	RateKind RateKind
+	// RateFrom is the first day of the new rate when RateKind is RateChanged. Zero defaults to
+	// today.
+	RateFrom time.Time
 	// Payment is what is paid each month, and Includes the part of it for taxes and insurance, both in
 	// the loan's currency. A nil Includes means that nobody said, zero that there is none.
 	Payment, Includes *money.Money
@@ -348,6 +446,18 @@ type Terms struct {
 	// First is the day of the first payment of the loan, and Count how many were agreed.
 	First time.Time
 	Count *int
+}
+
+// TermsPreview says what saving loan terms would change in already-booked interest and escrow.
+type TermsPreview struct {
+	// NeedsRateChoice is true when the loan has booked interest and the rate changed, so the person
+	// must choose whether the old rate was wrong or the rate changed on a day.
+	NeedsRateChoice bool
+	// Months is how many already-booked months would change or be removed.
+	Months int
+	// OwedChange is how much what is owed would change, in the loan's currency: positive means more
+	// is owed, negative means less is owed, zero means what is owed stays the same.
+	OwedChange money.Money
 }
 
 // Edit is a changed loan. Stamp is the one the form was opened with.
@@ -361,15 +471,30 @@ type Form struct {
 	Edit
 	Name     string
 	Currency string
+	// Today is the household's day, used as the starting day when a rate changes.
+	Today time.Time
+	// PastInterest says whether another rate asks since when it counts.
+	repay.PastInterest
+	// Next is a rate that is saved and begins after today, or nil. Rate is the one that holds until then.
+	Next *NextRate
 	// Mortgage says that taxes and insurance are often part of the payment.
 	Mortgage bool
 	// CanEdit is false for a member who may only look.
 	CanEdit bool
 }
 
+// RateDiffers reports whether a rate is another one than the loan has now. No rate is not a rate of zero.
+func (f Form) RateDiffers(rate *money.Rate) bool {
+	if rate == nil || f.Rate == nil {
+		return rate != f.Rate
+	}
+	return rate.Cmp(*f.Rate) != 0
+}
+
 // The problems that SetTerms reports, with the field each belongs to.
 const (
 	ProblemRate     = "loans.problem.rate"     // rate: below 0 or above 100 %
+	ProblemRateKind = "loans.problem.rateKind" // rateKind: not chosen when booked interest exists and rate changes
 	ProblemPayment  = "loans.problem.payment"  // payment: not above zero
 	ProblemIncludes = "loans.problem.includes" // includes: below zero, not below the payment, or without one
 	ProblemTooLarge = "loans.problem.tooLarge" // payment, includes: exceeds money.MaxMinor

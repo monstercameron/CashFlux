@@ -3,7 +3,6 @@
 package reports
 
 import (
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -168,7 +167,7 @@ func (r *report) move(sides []domain.Transaction) (move, bool, error) {
 		if err == nil {
 			amount, err = r.rates.Convert(amount, r.rates.Base)
 		}
-		if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+		if currency.NoRate(err) {
 			continue
 		}
 		if err != nil {

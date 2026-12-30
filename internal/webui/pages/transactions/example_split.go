@@ -51,7 +51,7 @@ func sharesOf(whole money.Money, split transactions.Split) transactions.SplitChe
 func (e *example) SplitForm(_ context.Context, id string) (transactions.SplitForm, error) {
 	r, err := e.find(id)
 	out := transactions.SplitForm{Split: e.splitOf(id), CanEdit: true, Amount: r.Amount.Abs(), Payee: r.Payee, IsSplit: r.Parts > 0,
-		Categories: choicesOf(exampleCategories), Members: choicesOf(exampleMembers)}
+		CanSplit: r.Flow != transactions.Moved && r.Flow != transactions.Correction, Categories: choicesOf(exampleCategories), Members: choicesOf(exampleMembers)}
 	out.Ref = r.Ref
 	if len(out.Lines) == 0 {
 		out.Lines = []transactions.SplitLine{{ID: "a", CategoryID: r.CategoryID}, {ID: "b"}}

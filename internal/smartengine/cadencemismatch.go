@@ -9,10 +9,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/smart"
 )
 
-func init() {
-	register("SMART-B16", b16CadenceMismatch)
-}
-
 // cadenceMonths is how far back the rhythm is read.
 //
 // Twelve, which is also cadencefit's minimum: an annual bill cannot be

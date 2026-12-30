@@ -18,9 +18,9 @@ import (
 func emptyHousehold(t *testing.T) (*kerneltest.Fixture, workflows.API, workflows.OldAPI) {
 	t.Helper()
 	f := kerneltest.New(t, func(c *kernel.Config) {
-		c.Reactions, c.Invariants = workflows.Reactions(), workflows.Invariants()
+		c.Reactions, c.Invariants = workflows.Reactions(alone, nil), workflows.Invariants()
 	})
-	return f, workflows.New(f.Kernel), workflows.NewOld(f.Kernel)
+	return f, workflows.New(f.Kernel, alone), workflows.NewOld(f.Kernel, alone)
 }
 
 func TestEmptyHouseholdNewAPI(t *testing.T) {
@@ -150,7 +150,7 @@ func TestViewerRemainingQueries(t *testing.T) {
 	f, api := members(t,
 		flow("tip", workflow.TriggerManual, notify("Hi")),
 		flow("ask", workflow.TriggerManual, does(workflow.Action{Kind: workflow.ActionAgentRun, Prompt: "Check?"})))
-	old := workflows.NewOld(f.Kernel)
+	old := workflows.NewOld(f.Kernel, alone)
 	ctx := t.Context()
 
 	must[workflows.Ran](t)(api.Run(ctx, "tip", "p1"))
@@ -178,7 +178,7 @@ func TestViewerRemainingQueries(t *testing.T) {
 
 func TestMissingUndosSettingsAndToggles(t *testing.T) {
 	f, api := members(t, flow("hand", workflow.TriggerManual, notify("Hi")))
-	old := workflows.NewOld(f.Kernel)
+	old := workflows.NewOld(f.Kernel, alone)
 	ctx := t.Context()
 
 	before := f.Store.Dump()

@@ -29,8 +29,8 @@
 // overdue, less the transfers that were decided on Allocate and are still to be made. A transfer that
 // pays a debt and the bill for the same debt count once. Income that is still to come does not count.
 // It is never below zero. Accounts that can hold money for goals are checking, debit, savings and cash
-// accounts that are in use. What is free in the whole household is what Home says can be spent, before
-// the goals get their part. Bills that name no account count there, so it can be less than the accounts
+// accounts that are in use. What is free in the household, or for one member, is what Home says can be
+// spent there, before the goals get their part. Bills that name no account count there, so it can be less than the accounts
 // together.
 //
 // The month's part. With an amount a month of its own a goal gets that. Otherwise, with a day, it is
@@ -63,6 +63,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/rounding"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -201,7 +202,7 @@ const (
 // Proposal is what could be set aside now.
 type Proposal struct {
 	Case ProposalCase
-	// Free is what is free in the whole household, Lacking what the goals need beyond it, and Total
+	// Free is what is free for the members asked for, as on Home, Lacking what the goals need beyond it, and Total
 	// what the plan sets aside, round-ups included.
 	Free, Lacking, Total kernel.Total
 	// Debts is the part of what the goals need that goes to a debt, as in Opening.Debts. Lacking counts it
@@ -404,57 +405,6 @@ type Idea struct {
 	CategoryID string
 }
 
-// OutcomeAsk is a change to try. Exactly one of Draft and GoalID is set.
-type OutcomeAsk struct {
-	// Draft is a form as it stands, also for a goal that is there already.
-	Draft *Draft
-	// GoalID is an active goal, tried with an amount a month, in its currency, or with a pause.
-	GoalID  string
-	Monthly *money.Money
-	// PausedUntil is the first day it asks for money again.
-	PausedUntil time.Time
-}
-
-// OutcomeKind says which sentence stands under a trial.
-type OutcomeKind string
-
-// The kinds of outcome.
-const (
-	// NoOutcome means that nothing can be said yet, for example because a field is empty.
-	NoOutcome OutcomeKind = ""
-	// ReachedIn means that it is reached in Finish, and there is nothing to compare that with.
-	ReachedIn OutcomeKind = "month"
-	// Sooner and Later are by Months, compared with Before.
-	Sooner OutcomeKind = "sooner"
-	Later  OutcomeKind = "later"
-	// Same means that it is reached in the same month as now.
-	Same OutcomeKind = "same"
-	// Never means that the amount does not reach the target within 100 years.
-	Never OutcomeKind = "never"
-)
-
-// Outcome is what a change would do.
-type Outcome struct {
-	Kind OutcomeKind
-	// Monthly is the part a month of a draft with a target and a day, or nil. Flat is what it would be
-	// without the growth of the draft, or nil when that names none.
-	Monthly, Flat *money.Money
-	// GrowthRisky means that a draft names growth and has a day less than three years from today. What
-	// grows can also lose, and over so short a time it may not come back. The draft is as good as any.
-	GrowthRisky bool
-	// Finish and Before are the first days of the months it is reached in with the change and now, as
-	// in Row.Finish. With TooMuch, and for a goal that would be paused, both say when it would be
-	// reached if it got all of its part each month.
-	Finish, Before time.Time
-	// Months is how many months lie between them, never negative.
-	Months int
-	// TooMuch is how much more the amount is than what is left in a month after the goals before it.
-	// Nil when it fits or there is no usual month.
-	TooMuch *money.Money
-	// Basics is there for a draft whose Idea is IdeaEmergency, when the household has a usual month.
-	Basics *Basics
-}
-
 // Trial is what amounts a month would do for a goal.
 type Trial struct {
 	GoalID string
@@ -565,6 +515,8 @@ const (
 	// ProblemTooMuch means that an account does not hold that much beyond what is set aside there.
 	// The arguments are its name and what it could give.
 	ProblemTooMuch = "goals.problem.tooMuch"
+	// ProblemTooLarge means that an amount is larger than CashFlux can hold.
+	ProblemTooLarge = "goals.problem.tooLarge"
 	// ProblemHasLess means that the goal has less than that in the place. The argument is what it has.
 	ProblemHasLess = "goals.problem.hasLess"
 	// ProblemUsed means that part of an entry is no longer set aside. The argument is what is left.
@@ -581,6 +533,11 @@ const (
 	ProblemBill = "goals.problem.bill"
 	// ProblemRoundUpGoal means that rounding up is on without an active goal to round up for.
 	ProblemRoundUpGoal = "goals.problem.roundUpGoal"
-	// ProblemRoundUpTwice means that Accounts already moves the round-ups of the month (#519).
-	ProblemRoundUpTwice = "goals.problem.roundUpTwice"
+	// ProblemRoundUpTwice means that a workflow already moves the round-ups of the month (#519).
+	ProblemRoundUpTwice = rounding.ProblemInWorkflows
+	// RuleOnePayer means that two goals would pay off one debt, so that a payment counts for both. The
+	// arguments are the names of the goals and of the debt.
+	RuleOnePayer = "goals.rule.onePayer"
+	// RuleRoundUpOnce means that rounding up would be on here and in a workflow.
+	RuleRoundUpOnce = rounding.RuleOnce
 )

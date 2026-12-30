@@ -45,12 +45,13 @@ import (
 
 const (
 	realPassword = "a-very-long-real-sync-password-948271"
-	realPasscode = "blue kite 7"
+	realPasscode = "blue kite 71"
 )
 
 type realSyncServer struct {
 	t        *testing.T
 	store    *server.Store
+	dbPath   string
 	secure   *httptest.Server
 	calls    *realGRPCaller
 	failBlob atomic.Bool
@@ -63,13 +64,14 @@ func forBothWays(t *testing.T, fn func(t *testing.T, useWire bool)) {
 
 func newRealSyncServer(t *testing.T, _ bool) *realSyncServer {
 	t.Helper()
-	st, err := server.OpenStore(filepath.Join(t.TempDir(), "server.db"))
+	dbPath := filepath.Join(t.TempDir(), "server.db")
+	st, err := server.OpenStore(dbPath)
 	if err != nil {
 		t.Fatalf("OpenStore: %v", err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
 
-	srv := &realSyncServer{t: t, store: st}
+	srv := &realSyncServer{t: t, store: st, dbPath: dbPath}
 	secure := httptest.NewUnstartedServer(nil)
 	cfg := server.Config{
 		AuthMode:         "token",
@@ -386,13 +388,27 @@ type realDeviceRig struct {
 	tab      connection.Tab
 	syncer   *websync.Sync
 	onSynced atomic.Int32
+	earlier  atomic.Bool // as a version of the app that took any passcode for sync
+}
+
+// agedLock is a lock whose passcode is never too short while earlier is set.
+type agedLock struct {
+	*lock.Lock
+	earlier *atomic.Bool
+}
+
+func (l agedLock) PassphraseProblem() string {
+	if l.earlier.Load() {
+		return ""
+	}
+	return l.Lock.PassphraseProblem()
 }
 
 func newRealDeviceRig(t *testing.T, srv *realSyncServer, devID string, withCopies bool) *realDeviceRig {
 	t.Helper()
 	ctx := t.Context()
 
-	app, err := appstate.New(nil, false)
+	app, err := newTestApp(nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -462,14 +478,15 @@ func newRealDeviceRig(t *testing.T, srv *realSyncServer, devID string, withCopie
 				}
 			}
 		},
-		Syncing:  func() bool { return syncer != nil && syncer.Syncing() },
-		StopSync: func(c context.Context) error { return syncer.StopSync(c) },
+		Syncing:         func() bool { return syncer != nil && !rig.earlier.Load() && syncer.SyncingAny() },
+		StopSync:        func(c context.Context) error { return syncer.LockGoes(c) },
+		PasscodeChanges: func(c context.Context, old string) error { return syncer.PasscodeChanges(c, old) },
 		Observers: []kernel.Observer{obsFunc(func(c context.Context, r kernel.Receipt) {
 			if syncer != nil {
 				syncer.Committed(c, r)
 			}
 		})},
-		Now:  time.Now,
+		Now:  testNow,
 		Salt: func() (string, error) { return "salt-" + strconv.FormatInt(saltSeq.Add(1), 10), nil },
 	})
 	place.WithKey(lck)
@@ -478,16 +495,16 @@ func newRealDeviceRig(t *testing.T, srv *realSyncServer, devID string, withCopie
 	var dev *device.Device
 	var copySink websync.Copies
 	if withCopies {
-		copySink = lateCopies{dev: &dev}
+		copySink = device.Later{Of: &dev}
 	}
 	syncer = websync.New(websync.Options{
 		App:         app,
 		Tab:         tab,
 		Drawer:      place,
-		Lock:        lck,
+		Lock:        agedLock{lck, &rig.earlier},
 		Cipher:      realBoxCipher{},
 		Copies:      copySink,
-		Household:   lateHousehold{dev: &dev},
+		Household:   device.Later{Of: &dev},
 		Save:        keeper.Save,
 		Alone:       keeper.Alone,
 		AllowUpload: true,
@@ -503,6 +520,7 @@ func newRealDeviceRig(t *testing.T, srv *realSyncServer, devID string, withCopie
 		Lock:       lck,
 		Sync:       syncer,
 		KeepUnsent: syncer.KeepUnsent,
+		Called:     syncer.ThisDevice,
 		Observers:  []kernel.Observer{keeper, syncer},
 	})
 	rig.dev = dev
@@ -519,28 +537,6 @@ func newRealDeviceRig(t *testing.T, srv *realSyncServer, devID string, withCopie
 		t.Fatalf("lck.SetPasscode: %v", err)
 	}
 	return rig
-}
-
-type lateCopies struct{ dev **device.Device }
-
-func (c lateCopies) KeepSample(ctx context.Context, sampleJSON []byte) error {
-	return (*c.dev).KeepSample(ctx, sampleJSON)
-}
-
-func (c lateCopies) KeepSyncCopies(ctx context.Context, localJSON, serverJSON []byte) error {
-	return (*c.dev).KeepSyncCopies(ctx, localJSON, serverJSON)
-}
-
-type lateHousehold struct{ dev **device.Device }
-
-func (h lateHousehold) ExportForSync(expectedBookID string) ([]byte, error) {
-	return (*h.dev).ExportForSync(expectedBookID)
-}
-
-var _ websync.SyncHousehold = lateHousehold{}
-
-func (h lateHousehold) ApplySyncAt(ctx context.Context, expectedBookID string, checkWaiting func() bool, apply func(base uint64) (uint64, error)) error {
-	return (*h.dev).ApplySyncAt(ctx, expectedBookID, checkWaiting, apply)
 }
 
 func waitServerHouseholds(t *testing.T, ctx context.Context, rig *realDeviceRig) []settings.ServerHousehold {
@@ -718,6 +714,9 @@ func testRealServerPoints1And2CombineConflictAndSafetyCopies(t *testing.T, useWi
 	if err := noCopySync.Resolve(ctx, conflict.ID, settings.ResolveCombine); err == nil {
 		t.Fatal("Resolve with Copies == nil succeeded, want error")
 	}
+	// It listens to the server with the storage of device B. Two of them on one device would send the
+	// same waiting changes and open a conflict with themselves.
+	noCopySync.Close()
 
 	// Point 1b: Resolve with real device.Device keeps CopyConflict (local $777) AND CopyServer (server $500).
 	if err := devB.syncer.Resolve(ctx, conflict.ID, settings.ResolveCombine); err != nil {

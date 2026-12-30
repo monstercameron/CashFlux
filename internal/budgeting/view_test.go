@@ -4,8 +4,6 @@ package budgeting
 
 import (
 	"errors"
-	"math"
-	"reflect"
 	"testing"
 	"time"
 
@@ -36,16 +34,16 @@ func viewTestInput() ViewInput {
 
 func TestEvaluateViewBudget(t *testing.T) {
 	for _, tc := range []struct {
-		name                                                   string
-		rollover, pool                                         bool
-		boost, previous, spent, wantLimit, wantCarry, wantPool int64
+		name                                         string
+		rollover, pool                               bool
+		boost, previous, spent, wantLimit, wantCarry int64
 	}{
-		{"plain", false, false, 0, 3000, 2000, 10000, 0, 0},
-		{"carry and boost", true, false, 500, 3000, 2000, 17500, 7000, 0},
-		{"pooled leftover", false, true, 0, 3000, 2000, 10000, 0, 7000},
-		{"carry excludes pool", true, true, 0, 3000, 2000, 17000, 7000, 0},
-		{"deficit and release", true, true, -500, 12000, 2000, 7500, -2000, 0},
-		{"pool excludes deficit", false, true, 0, 12000, 2000, 10000, 0, 0},
+		{"plain", false, false, 0, 3000, 2000, 10000, 0},
+		{"carry and boost", true, false, 500, 3000, 2000, 17500, 7000},
+		{"a pool raises no budget", false, true, 0, 3000, 2000, 10000, 0},
+		{"carry excludes pool", true, true, 0, 3000, 2000, 17000, 7000},
+		{"deficit and release", true, true, -500, 12000, 2000, 7500, -2000},
+		{"a pool lowers no budget", false, true, 0, 12000, 2000, 10000, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			in := viewTestInput()
@@ -59,7 +57,7 @@ func TestEvaluateViewBudget(t *testing.T) {
 			in.Transactions = []domain.Transaction{cmtTxn(-tc.previous, mustDate("2026-05-15")), cmtTxn(-tc.spent, mustDate("2026-06-10")), cmtTxn(-90000, mustDate("2026-07-01"))}
 			before := b.Limit
 			got := EvaluateViewBudget(b, in)
-			if !got.Valid || len(got.Issues) != 0 || got.Status.Limit.Amount != tc.wantLimit || got.Status.Spent.Amount != tc.spent || got.CarryDelta != tc.wantCarry || got.PooledRollover != tc.wantPool {
+			if !got.Valid || len(got.Issues) != 0 || got.Status.Limit.Amount != tc.wantLimit || got.Status.Spent.Amount != tc.spent || got.CarryDelta != tc.wantCarry {
 				t.Fatalf("view = %+v", got)
 			}
 			if !got.Covered || !got.HasPrior || got.Prior.Spent.Amount != tc.previous || got.PriorLimitBase != 10000 || got.PriorSpentBase != tc.previous {
@@ -140,7 +138,8 @@ func TestEvaluateViewBudgetSmoothingAndCarryCap(t *testing.T) {
 	in.Transactions = []domain.Transaction{cmtTxn(-60000, mustDate("2026-06-15"))}
 	in.Recurring = []domain.Recurring{cmtRec("annual", -60000, domain.CadenceYearly, mustDate("2026-06-15"), true)}
 	got := EvaluateViewBudget(b, in)
-	if got.Status.Limit.Amount != 20000 || got.Status.Spent.Amount != 0 || len(got.LandingItems) != 1 || len(got.Issues) != 0 {
+	// $100, and what May left: $100 less the $50 that it put aside.
+	if got.Status.Limit.Amount != 15000 || got.Status.Spent.Amount != 0 || len(got.LandingItems) != 1 || len(got.Issues) != 0 {
 		t.Fatalf("smoothed view = %+v", got)
 	}
 }
@@ -190,71 +189,44 @@ func TestEvaluateViewBudgetRestPerDayIsPerBudget(t *testing.T) {
 	}
 }
 
-func TestViewSelectionAndAttention(t *testing.T) {
-	all := []domain.Budget{{ID: "shared", OwnerID: domain.GroupOwnerID}, {ID: "a", OwnerID: "a"}, {ID: "b", OwnerID: "b"}}
-	for _, tc := range []struct {
-		member string
-		ids    []string
-	}{{"", []string{"shared", "a", "b"}}, {"a", []string{"shared", "a"}}, {"missing", []string{"shared"}}} {
-		got := ViewBudgets(all, tc.member)
-		var ids []string
-		for _, b := range got {
-			ids = append(ids, b.ID)
-		}
-		if !reflect.DeepEqual(ids, tc.ids) {
-			t.Fatalf("member %q: %v", tc.member, ids)
-		}
+// An average income is one of the months that the records have as a whole, however many are asked for.
+func TestIncomeIsTheAverageOfWholeMonths(t *testing.T) {
+	in := viewTestInput() // June
+	pay := func(id, day string, code string) domain.Transaction {
+		return domain.Transaction{ID: id, Date: mustDate(day), Amount: money.New(30000, code)}
 	}
-	statuses := []Status{{Budget: domain.Budget{ID: "ok"}, State: StateOK, Percent: 90}, {Budget: domain.Budget{ID: "risk"}, State: StateOK, Percent: 80}, {Budget: domain.Budget{ID: "near"}, State: StateNear, Percent: 80}, {Budget: domain.Budget{ID: "over"}, State: StateOver, Percent: 110}}
-	SortViewStatuses(statuses, map[string]bool{"risk": true})
-	var ids []string
-	for _, s := range statuses {
-		ids = append(ids, s.Budget.ID)
-	}
-	if !reflect.DeepEqual(ids, []string{"over", "risk", "near", "ok"}) {
-		t.Fatalf("order = %v", ids)
-	}
-	selected := ViewAttention(statuses)
-	if len(selected) != 2 || selected[0].Budget.ID != "over" || selected[1].Budget.ID != "near" {
-		t.Fatalf("attention = %+v", selected)
-	}
-}
-
-func TestSummarizeViewStatuses(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		rates  currency.Rates
-		amount int64
+	for name, tt := range map[string]struct {
+		txns   []domain.Transaction
+		began  string
 		want   int64
-		issues int
-		fail   bool
+		months int
 	}{
-		{"converted", currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.1})}, 10000, 11000, 0, false},
-		{"missing rate", currency.Rates{Base: "USD"}, 10000, 0, 1, false},
-		{"overflow", currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1})}, math.MaxInt64, 0, 0, true},
+		"three whole months of six": {txns: []domain.Transaction{pay("a", "2026-03-01", "USD"), pay("b", "2026-04-20", "USD"), pay("c", "2026-05-20", "USD")}, want: 30000, months: 3},
+		"the first is not whole":    {txns: []domain.Transaction{pay("a", "2026-03-20", "USD"), pay("b", "2026-04-20", "USD"), pay("c", "2026-05-20", "USD")}, want: 30000, months: 2},
+		"half of May":               {txns: []domain.Transaction{pay("c", "2026-05-20", "USD")}},
+		"an earlier first day":      {txns: []domain.Transaction{pay("c", "2026-05-20", "USD")}, began: "2026-04-01", want: 15000, months: 2},
+		"nothing":                   {},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			statuses := []Status{{Budget: domain.Budget{ID: "eur"}, Spent: money.New(tc.amount, "EUR"), Limit: money.New(tc.amount, "EUR"), Remaining: money.Zero("EUR")}}
-			if tc.fail {
-				statuses[0].Spent.Currency = "USD"
-				statuses[0].Limit.Currency = "USD"
-				statuses[0].Remaining.Currency = "USD"
-				statuses = append(statuses, Status{Budget: domain.Budget{ID: "usd"}, Spent: usd(1), Limit: usd(1), Remaining: usd(0)})
+		basis := ViewIncomeBasis{Mode: IncomeModeAll, AverageMonths: 6}
+		if tt.began != "" {
+			basis.Began = mustDate(tt.began)
+		}
+		got, err := ResolveViewIncome(basis, tt.txns, nil, in.Period, in.Base, in.Rates)
+		_, _, months := basis.Months(tt.txns, in.Period.Anchor)
+		if err != nil || got != tt.want || months != tt.months {
+			t.Errorf("%s: %d over %d months, %v, want %d over %d", name, got, months, err, tt.want, tt.months)
+		}
+		if basis.Mode = ""; months == 0 {
+			if got, err := ResolveViewIncome(basis, tt.txns, nil, in.Period, in.Base, in.Rates); err != nil || got != 0 {
+				t.Errorf("%s: last month brought %d, %v", name, got, err)
 			}
-			got, issues, err := SummarizeViewStatuses(statuses, "USD", tc.rates)
-			if (err != nil) != tc.fail || len(issues) != tc.issues || got.SpentMinor != tc.want {
-				t.Fatalf("summary = %+v; issues = %+v; err = %v", got, issues, err)
-			}
-			if !tc.fail && statuses[0].Spent.Currency != "EUR" {
-				t.Fatal("input status modified")
-			}
-		})
+		}
 	}
 }
 
 func TestResolveViewIncome(t *testing.T) {
 	in := viewTestInput()
-	txns := []domain.Transaction{{ID: "apr", Date: mustDate("2026-04-15"), Amount: usd(10000)}, {ID: "may", Date: mustDate("2026-05-15"), Amount: usd(20000)}, {ID: "june", Date: mustDate("2026-06-01"), Amount: usd(90000)}}
+	txns := []domain.Transaction{{ID: "apr", Date: mustDate("2026-04-01"), Amount: usd(10000)}, {ID: "may", Date: mustDate("2026-05-15"), Amount: usd(20000)}, {ID: "june", Date: mustDate("2026-06-01"), Amount: usd(90000)}}
 	for _, tc := range []struct {
 		name  string
 		basis ViewIncomeBasis

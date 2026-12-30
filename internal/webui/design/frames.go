@@ -38,7 +38,9 @@ var (
 
 // OpeningPart draws an Opening in the body of a page whose views each have an answer of their own.
 // Such a page leaves out PageOpts.Opening.
-func OpeningPart(ctx context.Context, get rx.Getter[*Opening]) h.Node { return opening(ctx, get) }
+func OpeningPart(ctx context.Context, get rx.Getter[*Opening]) h.Node {
+	return opening(ctx, memoOpening(ctx, get))
+}
 
 var topicLeadStyle = ds.Lazy{Build: func() css.Sheet {
 	return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--fw-space-md)"),
@@ -46,15 +48,23 @@ var topicLeadStyle = ds.Lazy{Build: func() css.Sheet {
 		css.AttrSel(`[data-alone="true"]`, css.Media(roomyHead, css.Decls("justify-content: flex-end; margin-block-start: calc(-1 * var(--fw-space-lg) - var(--fw-control-icon))"))))
 }}
 
+// What needs attention is as wide as there is room, not as its text: it would have no width of its own.
+var topicOpeningStyle = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("flex: 1 1 auto; min-width: 0")) }}
+
 // TopicLead is the start of a topic: its answer, and at the end of that line the one main action. Either
 // may be nil. The action is shown while when is true, or always without it.
 func TopicLead(ctx context.Context, get rx.Getter[*Opening], main *widgets.Action, when rx.Getter[bool]) h.Node {
 	if get == nil && main == nil {
 		return h.Fragment()
 	}
+	if get != nil {
+		get = memoOpening(ctx, get)
+	}
 	items := []h.Item{topicLeadStyle.Sheet(), h.Data("actions", ""), h.BindAttr("data-alone", func(t *rx.Track) string { return strconv.FormatBool(get == nil || get(t) == nil) })}
 	if get != nil {
-		items = append(items, opening(ctx, get))
+		items = append(items, h.If(func(t *rx.Track) bool { return get(t) != nil }, func(ctx context.Context) h.Node {
+			return h.Div(topicOpeningStyle.Sheet(), opening(ctx, get))
+		}))
 	}
 	if main != nil {
 		button := func(ctx context.Context) h.Node { return mainButton(ctx, *main) }

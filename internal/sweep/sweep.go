@@ -3,8 +3,8 @@
 // Package sweep works out what an account holds beyond what it should keep, for the rules that
 // suggest moving the rest to another account and for the monthly automatic transfers.
 //
-// Money that is set aside for goals stays where it is. All amounts are in the currency of the account
-// that sends the money.
+// Money that is set aside for goals stays where it is, and so does what the account still has to pay. All
+// amounts are in the currency of the account that sends the money.
 package sweep
 
 import (
@@ -47,35 +47,21 @@ func parseDay(text string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-// Reserved returns how much of an account is set aside for goals and other plans. A transfer that was
-// decided and not made yet counts where the money still is (#690). An entry of an older version does
-// not say where that is, and counts at the account it is for. It fails when a part of it cannot be
+// Reserved returns how much of an account is set aside for goals. A decision of an older version does not say
+// where its money is, and counts at the account it is for; the others are in what is still to leave, see
+// Coming. waits are the decisions that are open, see waiting.Open. It fails when a part of it cannot be
 // converted, because sweeping would then take money that is spoken for.
-func Reserved(account domain.Account, all []domain.Goal, earmarks []domain.Earmark, rates currency.Rates) (money.Money, error) {
+func Reserved(account domain.Account, all []domain.Goal, waits []domain.Earmark, rates currency.Rates) (money.Money, error) {
 	position := goals.BuildAccountReservations(all, []domain.Account{account}, nil, rates).ByAccount[account.ID]
 	if !position.ReservedKnown {
 		return money.Money{}, position.Err
 	}
-	var aside []money.Money
-	var leaving []domain.Earmark
-	for _, earmark := range earmarks {
-		switch {
-		case earmark.FromID == account.ID:
-			leaving = append(leaving, earmark)
-		case earmark.FromID == "" && earmark.DestinationID == account.ID:
-			aside = append(aside, waiting.Amount(earmark))
-		}
-	}
-	leaves, err := waiting.Leaving(leaving, func(string, string) money.Money { return money.Money{} })
-	if err != nil {
-		return money.Money{}, fmt.Errorf("money that leaves %q: %w", account.ID, err)
-	}
-	if amount, ok := leaves[account.ID]; ok {
-		aside = append(aside, amount)
-	}
 	total := position.Reserved
-	for _, amount := range aside {
-		converted, err := rates.Convert(amount, account.Currency)
+	for _, earmark := range waits {
+		if earmark.FromID != "" || earmark.DestinationID != account.ID {
+			continue
+		}
+		converted, err := rates.Convert(waiting.Amount(earmark), account.Currency)
 		if err != nil {
 			return money.Money{}, fmt.Errorf("money set aside in %q: %w", account.ID, err)
 		}
@@ -86,9 +72,28 @@ func Reserved(account domain.Account, all []domain.Goal, earmarks []domain.Earma
 	return total, nil
 }
 
-// Excess returns what can leave a balance while keep and the reserved money stay. It is never negative.
-func Excess(balance, keep, reserved int64) (int64, error) {
+// Coming returns what has to stay in an account for what is still to come. leaves is what goes out of it until
+// the end of the month, decided is the part of that which has no day yet, and lowest is what the account is
+// expected to hold on its lowest day ahead. What dips lower later than this month stays too, so that moving the
+// rest never makes the account run short on any of those days. It is never negative.
+func Coming(balance, leaves, decided, lowest int64) (int64, error) {
+	dip, err := money.Sub(balance, lowest)
+	if err != nil {
+		return 0, err
+	}
+	if dip, err = money.Add(max(0, dip), decided); err != nil {
+		return 0, err
+	}
+	return max(0, leaves, dip), nil
+}
+
+// Excess returns what can leave a balance while the amount to keep, the reserved money and what is still to
+// come stay. It is never negative.
+func Excess(balance, keep, reserved, coming int64) (int64, error) {
 	floor, err := money.Add(keep, max(0, reserved))
+	if err == nil {
+		floor, err = money.Add(floor, max(0, coming))
+	}
 	if err != nil {
 		return 0, err
 	}
@@ -103,7 +108,7 @@ func Excess(balance, keep, reserved int64) (int64, error) {
 func RoundUps(transactions []domain.Transaction, accountID string, step int64, start, end time.Time) (int64, error) {
 	var total int64
 	for _, t := range transactions {
-		if t.AccountID != accountID || !t.IsExpense() || t.IsBalanceCheckpoint() || !dateutil.InRange(t.Date, start, end) {
+		if t.AccountID != accountID || !t.IsExpense() || t.OnlyCorrects() || !dateutil.InRange(t.Date, start, end) {
 			continue
 		}
 		spent, err := money.Sub(0, t.Amount.Amount)

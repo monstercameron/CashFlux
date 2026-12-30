@@ -32,27 +32,46 @@ type asideDraft struct {
 // moves reports that the money is still in another account.
 func (d asideDraft) moves() bool { return d.Move && d.Place != outside }
 
-// settingAside is the form for one goal. It starts with what the goal still needs this month.
-func (p *page) settingAside(ctx context.Context, open record) h.Node {
-	g := open.goal
+func initialAsideDraft(g goals.Goal, place string) asideDraft {
 	start := asideDraft{Place: outside, Day: g.Today}
 	if len(g.Holders) > 0 {
 		start.Place = g.Holders[0].AccountID
 	}
-	if open.panel.place != "" {
-		start.Place = open.panel.place
+	if place != "" {
+		start.Place = place
 	}
 	start.Amount = holderOf(g.Holders, start.Place).Month
-	reached, id := rx.New(false), kernel.NewID()
-	ask := func(d asideDraft) goals.SetAside {
-		out := goals.SetAside{ID: id, GoalID: g.ID, AccountID: accountOf(d.Place), Amount: d.Amount, Day: d.Day}
-		if d.moves() {
-			out.FromID = d.From
-		}
-		return out
+	return start
+}
+
+func asideAsk(id string, g goals.Goal, d asideDraft) goals.SetAside {
+	out := goals.SetAside{ID: id, GoalID: g.ID, AccountID: accountOf(d.Place), Amount: d.Amount, Day: d.Day}
+	if d.moves() {
+		out.FromID = d.From
 	}
+	return out
+}
+
+func asideSentences(sides []goals.AccountAfter) []design.Sentence {
+	if len(sides) == 0 {
+		return nil
+	}
+	out := make([]design.Sentence, len(sides))
+	for i, side := range sides {
+		out[i] = design.Say("web.goals.aside.after", design.Word("account", side.Name),
+			design.Word("before", design.AmountText(side.Before)), design.Word("after", design.AmountText(side.After)))
+	}
+	return out
+}
+
+// settingAside is the form for one goal. It starts with what the goal still needs this month.
+func (p *page) settingAside(ctx context.Context, open record) h.Node {
+	g := open.goal
+	start := initialAsideDraft(g, open.panel.place)
+	reached, id := rx.New(false), kernel.NewID()
+	ask := func(d asideDraft) goals.SetAside { return asideAsk(id, g, d) }
 	return design.Editor(ctx, design.EditorOpts[asideDraft]{
-		Initial: start, Close: p.done(open.panel), SaveLabel: kit.Msg("web.goals.aside.save"),
+		Initial: start, Close: p.done(ctx, open.panel), SaveLabel: kit.Msg("web.goals.aside.save"),
 		Saved: kit.Fn(func(t *rx.Track) string {
 			if reached.Get(t) {
 				return i18n.T(ctx, "web.goals.aside.reached", with("goal", g.Name))
@@ -64,15 +83,11 @@ func (p *page) settingAside(ctx context.Context, open record) h.Node {
 			reached.Set(out.Reached)
 			return out.Receipt, err
 		},
-		Fields: func(m *validate.TypedForm[asideDraft]) []widgets.FormField[asideDraft] { return asideFields(ctx, m, g) },
+		Fields:      func(m *validate.TypedForm[asideDraft]) []widgets.FormField[asideDraft] { return asideFields(ctx, m, g) },
+		InitialSays: asideSentences(open.asidePreview),
 		Says: func(ctx context.Context, d asideDraft) ([]design.Sentence, error) {
 			sides, err := p.area.PreviewSetAside(ctx, ask(d))
-			out := make([]design.Sentence, len(sides))
-			for i, side := range sides {
-				out[i] = design.Say("web.goals.aside.after", design.Word("account", side.Name),
-					design.Word("before", design.AmountText(side.Before)), design.Word("after", design.AmountText(side.After)))
-			}
-			return out, err
+			return asideSentences(sides), err
 		},
 	})
 }
@@ -91,7 +106,7 @@ func asideFields(ctx context.Context, m *validate.TypedForm[asideDraft], g goals
 	return []widgets.FormField[asideDraft]{
 		design.AmountInput(m, widgets.Field{Name: "amount", Label: kit.Msg("web.goals.aside.amount"), Help: missing, Required: true},
 			func(d asideDraft) *money.Money { return d.Amount }, func(d *asideDraft, v *money.Money) { d.Amount = v }, at),
-		alwaysChoiceInput(m, widgets.Field{Name: "account", Label: kit.Msg("web.goals.aside.where")},
+		design.ChosenInput(m, widgets.Field{Name: "account", Label: kit.Msg("web.goals.aside.where")},
 			func(d asideDraft) string { return d.Place }, func(d *asideDraft, v string) { d.Place = v }, places),
 		design.SwitchInput(m, widgets.Field{Name: "move", Label: kit.Msg("web.goals.aside.move"), Hidden: func(t *rx.Track, _ func(string) string) bool {
 			return len(g.Holders) < 2 || m.Value(t).Place == outside
@@ -130,14 +145,14 @@ func (p *page) takingOut(ctx context.Context, open record) h.Node {
 	all := has[start.Place]
 	start.Amount = &all
 	return design.Editor(ctx, design.EditorOpts[part]{
-		Initial: start, Close: p.done(open.panel), SaveLabel: kit.Msg("web.goals.take"), Saved: kit.Msg("web.goals.take.done", with("goal", g.Name)),
+		Initial: start, Close: p.done(ctx, open.panel), SaveLabel: kit.Msg("web.goals.take"), Saved: kit.Msg("web.goals.take.done", with("goal", g.Name)),
 		Save: func(ctx context.Context, d part) (kernel.Receipt, error) {
 			return p.area.TakeOut(ctx, goals.TakeOut{ID: id, GoalID: g.ID, AccountID: accountOf(d.Place), Amount: d.Amount})
 		},
 		Fields: func(m *validate.TypedForm[part]) []widgets.FormField[part] {
 			return []widgets.FormField[part]{
 				partAmount(m, func(d part) string { return has[d.Place].Currency }),
-				alwaysChoiceInput(m, widgets.Field{Name: "account", Label: kit.Msg("web.goals.take.from")},
+				design.ChosenInput(m, widgets.Field{Name: "account", Label: kit.Msg("web.goals.take.from")},
 					func(d part) string { return d.Place }, func(d *part, v string) { d.Place = v }, options),
 			}
 		},
@@ -145,7 +160,7 @@ func (p *page) takingOut(ctx context.Context, open record) h.Node {
 }
 
 func partAmount(m *validate.TypedForm[part], currencyOf func(part) string) widgets.FormField[part] {
-	return design.AmountInput(m, widgets.Field{Name: "amount", Label: kit.Msg("web.goals.aside.amount"), Required: true},
+	return design.AccountAmountInput(m, widgets.Field{Name: "amount", Label: kit.Msg("web.goals.aside.amount"), Required: true},
 		func(d part) *money.Money { return d.Amount }, func(d *part, v *money.Money) { d.Amount = v }, currencyOf)
 }
 
@@ -157,7 +172,7 @@ func (p *page) locating(ctx context.Context, open record) h.Node {
 	}
 	return stacked(ctx, said(ctx, kit.Msg("web.goals.locate.text")), func(ctx context.Context) h.Node {
 		return design.Editor(ctx, design.EditorOpts[part]{
-			Initial: part{Amount: g.Loose, Place: g.Holders[0].AccountID}, Close: p.done(open.panel),
+			Initial: part{Amount: g.Loose, Place: g.Holders[0].AccountID}, Close: p.done(ctx, open.panel),
 			SaveLabel: kit.Msg("web.goals.locate.save"), Saved: kit.Msg("web.goals.locate.done"),
 			Save: func(ctx context.Context, d part) (kernel.Receipt, error) {
 				return p.area.Locate(ctx, goals.Locate{ID: id, GoalID: g.ID, AccountID: d.Place, Amount: d.Amount})
@@ -165,7 +180,7 @@ func (p *page) locating(ctx context.Context, open record) h.Node {
 			Fields: func(m *validate.TypedForm[part]) []widgets.FormField[part] {
 				return []widgets.FormField[part]{
 					partAmount(m, func(part) string { return g.Form.Currency }),
-					alwaysChoiceInput(m, widgets.Field{Name: "account", Label: kit.Msg("web.goals.locate.where")},
+					design.ChosenInput(m, widgets.Field{Name: "account", Label: kit.Msg("web.goals.locate.where")},
 						func(d part) string { return d.Place }, func(d *part, v string) { d.Place = v }, holderOptions(ctx, g.Holders)),
 				}
 			},

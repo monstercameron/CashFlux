@@ -54,10 +54,9 @@ func BenchmarkWinsMonthlyBudgetProjection(b *testing.B) {
 	}
 	rates := currency.Rates{Base: "USD"}
 	want := frozenMonthlyBudgetWins(budgets, all, start, end, rates)
-	if got := keptMonthlyBudgetWins(budgets, all, start, end, rates); got != want || want == 0 {
+	if got := keptMonthlyBudgetWins(budgets, lastMonth(all, start, end, rates), start, end); got != want || want == 0 {
 		b.Fatalf("fixture parity failed: got=%d want=%d", got, want)
 	}
-	monthlyRows := len(budgetWinMonth(all, start, end))
 	b.Run("frozen-full-ledger", func(b *testing.B) {
 		b.ReportAllocs()
 		b.ReportMetric(float64(len(budgets)*len(all)), "candidate-datechecks/op")
@@ -68,10 +67,9 @@ func BenchmarkWinsMonthlyBudgetProjection(b *testing.B) {
 	})
 	b.Run("shared-completed-month", func(b *testing.B) {
 		b.ReportAllocs()
-		b.ReportMetric(float64(len(all)+len(budgets)*monthlyRows), "candidate-datechecks/op")
 		b.ReportMetric(float64(want), "kept-budgets/op")
 		for range b.N {
-			benchmarkWinsBudgetCount = keptMonthlyBudgetWins(budgets, all, start, end, rates)
+			benchmarkWinsBudgetCount = keptMonthlyBudgetWins(budgets, lastMonth(all, start, end, rates), start, end)
 		}
 	})
 }

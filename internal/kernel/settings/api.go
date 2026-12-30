@@ -25,6 +25,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/unusable"
 	"github.com/monstercameron/CashFlux/internal/mainmoney"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
@@ -35,6 +36,13 @@ import (
 type API interface {
 	// Page returns what to say first and one line about each section.
 	Page(ctx context.Context) (Page, error)
+
+	// Unusable returns what is saved and cannot be right. Pages open without it, so the app names it above every
+	// page. Checks has all of it too.
+	Unusable(ctx context.Context) ([]Wrong, error)
+	// Renew removes a saved choice or list that nobody can read, so that the usual one counts until somebody
+	// chooses again. An Undo brings the text back. It fails with kernel.ErrNotFound for one that can be read.
+	Renew(ctx context.Context, name string) (kernel.Receipt, error)
 
 	// Currencies returns the main currency and the exchange rates.
 	Currencies(ctx context.Context) (Currencies, error)
@@ -68,6 +76,13 @@ type API interface {
 	// ProblemUnread at "code", because nobody could say that rate in the new main currency. The stamp
 	// is that of the preview the person saw.
 	SetBase(ctx context.Context, draft BaseDraft, stamp kernel.Stamp) (kernel.Receipt, error)
+	// Assumed returns the older amounts of budgets, bills, transfers still to be made and templates that do not say
+	// their currency, with what each answer makes of them. It is empty when there are none.
+	Assumed(ctx context.Context) (Assumed, error)
+	// NameAssumed writes an answer into all of Assumed.Amounts, in one step. A currency that CashFlux does not know
+	// is ProblemAnswerCurrency at "currency". An answer without Then that could mean two amounts is
+	// ProblemAnswerThen at "then". Stamp is that of Assumed.
+	NameAssumed(ctx context.Context, answer Answer, stamp kernel.Stamp) (kernel.Receipt, error)
 
 	// Calendar returns how days are counted and written.
 	Calendar(ctx context.Context) (Calendar, error)
@@ -145,7 +160,7 @@ type Page struct {
 type Opening struct {
 	// Sample: the household is the sample one, and nothing else is said.
 	Sample bool
-	// Synced: sync is on and nothing is wrong with it. Changes may still be on their way.
+	// Synced: sync is on for this household (including while waiting for attention).
 	Synced bool
 	// Backup is the day of the last backup that the browser took, or zero for none.
 	Backup time.Time
@@ -158,7 +173,7 @@ type Alert struct {
 	Sync SyncState
 	// Currency is the missing one for AboutMissingRate, the first by code when there are several.
 	Currency string
-	// Count is the accounts not counted for that currency, the days since the last backup, or the
+	// Count is the accounts not counted for that currency, or zero when only something else needs its rate, the days since the last backup, or the
 	// rates that are old.
 	Count int
 }
@@ -170,11 +185,13 @@ type AlertAbout string
 const (
 	// AboutSync comes with the states that wait for a person, see SyncState.Waits.
 	AboutSync AlertAbout = "sync"
-	// AboutMissingRate: an account in use has a currency without a rate.
+	// AboutMissingRate: a figure needs the rate of a currency that has none; see neededrates.
 	AboutMissingRate AlertAbout = "missingRate"
 	// AboutBackup: a reminder for backups is on and its time is over, or there are records and never
 	// was a backup while sync is off. Count is zero in the second case.
 	AboutBackup AlertAbout = "backup"
+	// AboutAssumed: older amounts do not say their currency, see Assumed. Count is how many.
+	AboutAssumed AlertAbout = "assumed"
 	// AboutOldRates: rates in use are more than 30 days old. A rate without a day is not.
 	AboutOldRates AlertAbout = "oldRates"
 )
@@ -313,6 +330,9 @@ type WeekStart = prefs.WeekStart
 // DateStyle is how days are written.
 type DateStyle = prefs.DateStyle
 
+// DateLong is the style with the name of the month, which applies until somebody chooses.
+const DateLong = prefs.DateLong
+
 // The first days there are, in the order to offer them.
 const (
 	WeekSunday   = prefs.WeekSunday
@@ -328,6 +348,8 @@ type Calendar struct {
 	Payday     time.Time
 	DateStyle  DateStyle
 	DateStyles []DateExample
+	// Dates is how days are written for whoever uses the app: their own choice, else DateStyle.
+	Dates DateStyle
 	// Language is the tag in use, such as "en", and Languages those there are texts for.
 	Language  string
 	Languages []Language
@@ -400,3 +422,12 @@ type FieldEdit struct {
 	FieldDraft
 	Stamp kernel.Stamp
 }
+
+// Wrong is something that is saved and cannot be right.
+type Wrong = unusable.Thing
+
+// WrongSaved is a saved choice or list that nobody can read. Renew puts the usual one in its place.
+const WrongSaved = unusable.Saved
+
+// WrongRate is an exchange rate that nobody can read or that can't be right. SetRate puts another in its place.
+const WrongRate = unusable.Rate

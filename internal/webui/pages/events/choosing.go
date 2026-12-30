@@ -46,8 +46,8 @@ type choosing struct {
 
 // cost is what the event costs with some payments ticked.
 type cost struct {
-	count int
-	net   kernel.Total
+	count, leftOut, later int
+	net                   kernel.Total
 }
 
 func choose(ctx context.Context, area events.API, id string, today time.Time, now rx.Getter[events.Choosing], close func()) h.Node {
@@ -58,11 +58,7 @@ func choose(ctx context.Context, area events.API, id string, today time.Time, no
 		saved:   rx.New(false),
 	}
 	design.GuardDirty(ctx, func(t *rx.Track) bool {
-		if c.saved.Get(t) {
-			return false
-		}
-		take, leave := c.choice(t)
-		return len(take)+len(leave) > 0
+		return !c.saved.Get(t) && c.touched(t)
 	})
 	const between = "\n"
 	c.cost = design.ReadBy(ctx, func(t *rx.Track) string { return strings.Join(c.ticked(t), between) }, func(ctx context.Context, joined string) (cost, error) {
@@ -71,7 +67,23 @@ func choose(ctx context.Context, area events.API, id string, today time.Time, no
 			ids = strings.Split(joined, between)
 		}
 		net, err := area.Cost(ctx, ids)
-		return cost{len(ids), net}, err
+		picked := map[string]bool{}
+		for _, id := range ids {
+			picked[id] = true
+		}
+		leftOutCount, laterCount := 0, 0
+		for _, p := range now(rx.Untracked()).Payments {
+			if !picked[p.ID] {
+				continue
+			}
+			switch {
+			case p.Later:
+				laterCount++
+			case p.LeftOut:
+				leftOutCount++
+			}
+		}
+		return cost{len(ids), leftOutCount, laterCount, net}, err
 	})
 	return design.Record(ctx, design.RecordOpts{
 		Answer:  c.answer,
@@ -89,7 +101,16 @@ func (c *choosing) isTicked(t *rx.Track, p events.Payment) bool {
 	if on, ok := c.pressed.Get(t)[p.ID]; ok {
 		return on
 	}
-	return p.Place == events.Taken || p.Suggested
+	return proposed(p)
+}
+
+// proposed says whether a payment is ticked before the person did anything.
+func proposed(p events.Payment) bool { return p.Place == events.Taken || p.Suggested }
+
+// touched reports whether a tick is not as it was proposed. Who only looked has nothing to lose, although
+// saving would take what is suggested.
+func (c *choosing) touched(t *rx.Track) bool {
+	return slices.ContainsFunc(c.now(t).Payments, func(p events.Payment) bool { return c.isTicked(t, p) != proposed(p) })
 }
 
 func (c *choosing) ticked(t *rx.Track) []string {
@@ -126,7 +147,8 @@ func (c *choosing) answer(t *rx.Track) []design.Sentence {
 		key, tone = "web.events.choose.gained", design.Good
 	}
 	out := []design.Sentence{design.SayCount(key, now.count, event, design.Figure("amount", absText(now.net.Amount), tone))}
-	return append(out, leftOut(c.ctx, now.net)...)
+	out = append(out, leftOut(c.ctx, now.net)...)
+	return append(out, notCounted(c.ctx, now.leftOut, now.later)...)
 }
 
 func (c *choosing) body(ctx context.Context) h.Node {
@@ -165,7 +187,7 @@ func (c *choosing) warn(context.Context) h.Node {
 		}
 		names := strings.Join(strings.Split(joined, "\n"), i18n.T(ctx, "web.events.sep"))
 		return design.Notice(ctx, widgets.AlertOpts{
-			Common: kit.Common{ID: "changed"}, Tone: widgets.ToneWarning, Live: true, Title: kit.Msg("web.events.choose.changed", i18n.Str("names", names)),
+			Common: kit.Common{ID: "changed"}, Tone: widgets.ToneWarning, Live: true, Title: kit.Msg("web.events.choose.changed", design.Named("names", names)),
 			Text: kit.Msg("web.events.choose.changedText"),
 		})
 	})
@@ -186,9 +208,9 @@ type part struct {
 }
 
 var parts = []part{
+	{"taken", func(p events.Payment) bool { return p.Place == events.Taken }},
 	{"likely", func(p events.Payment) bool { return p.Place == events.Proposed && p.Suggested }},
 	{"days", func(p events.Payment) bool { return p.Place == events.Proposed && !p.Suggested }},
-	{"taken", func(p events.Payment) bool { return p.Place == events.Taken }},
 	{"left", func(p events.Payment) bool { return p.Place == events.Left }},
 }
 
@@ -235,16 +257,21 @@ func (c *choosing) row(ctx context.Context, all events.Choosing, p events.Paymen
 	if p.Account != "" {
 		row.Facts = append(row.Facts, design.Fact{Text: p.Account})
 	}
+	if p.Later {
+		row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.events.payment.later")})
+	} else if p.LeftOut {
+		row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.events.payment.leftOut")})
+	}
 	var says []string
 	if why := reasons[p.Why]; why != "" {
-		says = append(says, i18n.T(ctx, why, i18n.Str("event", all.Event.Name)))
+		says = append(says, i18n.T(ctx, why, design.Named("event", all.Event.Name)))
 	}
 	if len(p.Events) > 0 {
 		says = append(says, i18n.T(ctx, "web.events.choose.also", i18n.Str("events", strings.Join(p.Events, i18n.T(ctx, "web.events.sep")))))
 	}
 	row.Note = strings.Join(says, " ")
 	if all.CanEdit {
-		row.Tick = &design.Tick{Done: on, Label: i18n.T(ctx, "web.events.choose.tick", i18n.Str("name", row.Title), i18n.Str("event", all.Event.Name)),
+		row.Tick = &design.Tick{Done: on, Label: i18n.T(ctx, "web.events.choose.tick", design.Named("name", row.Title), design.Named("event", all.Event.Name)),
 			Set: func(on bool) { c.tick(on, p.ID) }}
 	}
 	return row
@@ -270,7 +297,7 @@ func (c *choosing) save(ctx context.Context) h.Node {
 					if count == 0 {
 						return i18n.T(ctx, "web.events.choose.saveNone")
 					}
-					return i18n.Plural(ctx, "web.events.choose.save", float64(count), i18n.Int("count", count))
+					return design.Plural(ctx, "web.events.choose.save", count)
 				})}))
 		},
 		func(context.Context) h.Node {
@@ -307,7 +334,7 @@ func (c *choosing) run() {
 			}
 			return tagged.Receipt, err
 		},
-		Done: kit.Msg("web.events.choose.saved", i18n.Str("event", all.Event.Name)),
+		Done: kit.Msg("web.events.choose.saved", design.Named("event", all.Event.Name)),
 		Then: func(kernel.Receipt) {
 			c.changed.Set(changed)
 			if len(changed) == 0 {

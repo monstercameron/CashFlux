@@ -82,7 +82,11 @@ func TestAnyRulesOnAnyTransactions(t *testing.T) {
 			continue
 		}
 		edited := stored(t, f, receipt.Changes[dice.IntN(len(receipt.Changes))].ID)
-		edited.CategoryID = "pay"
+		if edited.CategoryID == "out" {
+			edited.CategoryID = "food"
+		} else {
+			edited.CategoryID = "out"
+		}
 		kerneltest.Seed(t, f, kernel.Transactions, edited)
 		now := f.Store.Dump()
 		if _, err := f.Undo(t.Context(), receipt); !errors.Is(err, kernel.ErrConflict) || !reflect.DeepEqual(now, f.Store.Dump()) {

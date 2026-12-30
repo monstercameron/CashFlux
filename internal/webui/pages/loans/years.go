@@ -5,6 +5,7 @@ package loans
 import (
 	"context"
 	"strconv"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -70,15 +71,37 @@ func yearGroup(ctx context.Context, year loans.Year, id string, stop loans.Stop,
 }
 
 func months(ctx context.Context, year loans.Year, last bool) []design.Row {
+	counts := map[string]int{}
+	for _, month := range year.Months {
+		counts[month.Day.Format("2006-01")]++
+	}
+	seenDay := map[string]int{}
 	rows := make([]design.Row, len(year.Months))
 	for i, month := range year.Months {
+		ym := month.Day.Format("2006-01")
+		id, title := ym, design.DateText(month.Day, design.MonthName)
+		if counts[ym] > 1 {
+			day := month.Day.Format(time.DateOnly)
+			seenDay[day]++
+			id, title = day, design.DateText(month.Day, design.DayShort)
+			if seenDay[day] > 1 {
+				id = day + "#" + strconv.Itoa(seenDay[day])
+			}
+		}
 		left := i18n.T(ctx, "web.loans.month.left", i18n.Str("amount", design.AmountText(month.Left)))
 		if last && i == len(rows)-1 {
 			left = i18n.T(ctx, "web.loans.month.last")
 		}
+		off := i18n.T(ctx, "web.loans.month.off", i18n.Str("amount", design.AmountText(month.Principal)))
+		switch {
+		case month.Principal.IsNegative():
+			off = i18n.T(ctx, "web.loans.month.added", i18n.Str("amount", design.AmountText(month.Principal.Neg())))
+		case month.Principal.IsZero():
+			off = i18n.T(ctx, "web.loans.month.none")
+		}
 		rows[i] = design.Row{
-			ID: month.Day.Format("2006-01"), Title: design.DateText(month.Day, design.MonthName), Total: &kernel.Total{Amount: month.Interest},
-			Facts: []design.Fact{{Text: i18n.T(ctx, "web.loans.month.off", i18n.Str("amount", design.AmountText(month.Principal)))}, {Text: left}},
+			ID: id, Title: title, Total: &kernel.Total{Amount: month.Interest},
+			Facts: []design.Fact{{Text: off}, {Text: left}},
 		}
 	}
 	return rows

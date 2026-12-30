@@ -323,21 +323,9 @@ func httpAdminCookieUser(r *http.Request, cfg Config, store *Store) (AuthUser, b
 	if err != nil {
 		return AuthUser{}, false
 	}
-	userID, ok := verifySessionToken(cfg, cookie.Value, "access", time.Now().UTC())
-	if !ok {
-		return AuthUser{}, false
-	}
-	// Same rule as the bearer path: an operator cookie minted before the account
-	// was deleted stays cryptographically valid for its full 15 minutes. It
-	// matters most here, because an id named in cfg.AdminUserIDs is granted
-	// owner authority from configuration alone — deleting the account would not
-	// otherwise have taken that away until the cookie expired.
-	if store != nil {
-		if deleted, err := store.AccountDeleted(userID); err != nil || deleted {
-			return AuthUser{}, false
-		}
-	}
-	return AuthUser{ID: userID, Token: cookie.Value}, true
+	// It matters most here that an ended sign-in counts no longer: an id named in cfg.AdminUserIDs may operate the
+	// server by configuration alone.
+	return signedInUser(cfg, store, cookie.Value)
 }
 
 func adminRequestUser(r *http.Request, cfg Config, store *Store) (AuthUser, adminAuthSource, bool) {

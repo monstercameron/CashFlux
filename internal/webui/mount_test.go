@@ -6,6 +6,7 @@ package webui
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -228,6 +229,34 @@ func TestCustomRoutePathValueAndCleanup(t *testing.T) {
 	env.Flush()
 	if frameDisposed != 2 || !strings.Contains(dom.Text(), "One") {
 		t.Fatalf("returning from /p/{slug}: disposed=%d text=%q", frameDisposed, dom.Text())
+	}
+}
+
+// Once anything of a page is gone it is shorter, and the browser may already have moved up.
+func TestTheHeightIsHeldBeforeAPageIsPutAway(t *testing.T) {
+	var order []string
+	leaving := func(name string) router.PageFunc {
+		return func(ctx context.Context, rc *router.Context) h.Node {
+			disposeOnLeave(ctx)
+			keepPlace(ctx, rc, func() { order = append(order, "hold "+name) })
+			remove := h.OnUnmount(func(*h.ElRef) { order = append(order, "remove "+name) })
+			early := h.If(func(t *rx.Track) bool { return !rc.IsNavigating(t) }, func(context.Context) h.Node { return h.P(remove, h.T("a chart")) })
+			return h.Main(remove, h.T(name), early)
+		}
+	}
+	mux := router.New()
+	mux.Handle("/one", leaving("one"), router.KeepAlive())
+	mux.Handle("/p/{slug}", leaving("own"), router.KeepAlive())
+	env := testkit.New(t, testkit.WithApp(app.New(mux)), testkit.InitialURL("/one"))
+	rc := env.MountApp().Router()
+	for _, step := range []struct{ to, from string }{{"/p/alpha", "one"}, {"/one", "own"}} {
+		order = nil
+		rc.Navigate(step.to)
+		env.Flush()
+		hold, remove := slices.Index(order, "hold "+step.from), slices.Index(order, "remove "+step.from)
+		if hold < 0 || remove < hold {
+			t.Errorf("to %s: %q", step.to, order)
+		}
 	}
 }
 

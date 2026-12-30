@@ -97,7 +97,7 @@ func (h household) row(r kernel.Reader, w workflow.Workflow, known names) (OldRo
 	if err != nil {
 		return OldRow{}, err
 	}
-	return OldRow{Draft: h.draft(w, stamp), NextRun: nextRun(w), Clause: clauseOf(w.Condition),
+	return OldRow{Draft: h.draft(w, stamp), NextRun: nextRun(w), Clause: clauseOf(h.calls.Shown(w.Condition)),
 		Problems: known.whyNot(h, w), Saving: workflow.IsPayYourselfFirst(w)}, nil
 }
 
@@ -140,21 +140,20 @@ func (s service) Check(ctx context.Context, draft OldDraft) (Check, error) {
 		w.Trigger = fromToday(w.Trigger, s.k.Today())
 		problems := h.problems(w, known)
 		h.amounts(draft, &problems)
-		return Check{Problems: listed(problems), Clause: clauseOf(w.Condition), FirstDay: nextRun(w)}, nil
+		return Check{Problems: listed(problems), Clause: clauseOf(h.calls.Shown(w.Condition)), FirstDay: nextRun(w)}, nil
 	})
 }
 
 // recordPrefixes start the names of figures about one budget, goal, account or plan.
 var recordPrefixes = []string{"budget_", "goal_", "account_", "debt_", "plan_", "pool_"}
 
-// readNames returns every name a formula can use, also of figures that cannot be worked out right
-// now because an exchange rate is missing.
-func readNames(r kernel.Reader, now time.Time) (names, error) {
+// findNames is readNames without the kept answer.
+func findNames(r kernel.Reader, now time.Time) (names, error) {
 	data, err := kernelread.Conditions(r, now)
 	if err != nil {
 		return names{}, err
 	}
-	budgets, err := kernel.List(r, kernel.Budgets)
+	budgets, err := kernelread.LiveBudgets(r)
 	if err != nil {
 		return names{}, err
 	}
@@ -169,6 +168,9 @@ func readNames(r kernel.Reader, now time.Time) (names, error) {
 		for _, field := range engineenv.BudgetVarFields {
 			n.general[base.Prefix+field] = true
 		}
+	}
+	for _, field := range engineenv.BudgetVarFields {
+		n.general[engineenv.EverydayVarPrefix+field] = true
 	}
 	for _, name := range workflow.TransactionVariableNames() {
 		delete(n.general, name)
@@ -274,7 +276,7 @@ func latestTransaction(r kernel.Reader) (domain.Transaction, bool, error) {
 	var best domain.Transaction
 	found := false
 	for _, t := range all {
-		if t.IsTransfer() || t.IsBalanceCheckpoint() || found && !t.Date.After(best.Date) {
+		if t.IsTransfer() || t.OnlyCorrects() || found && !t.Date.After(best.Date) {
 			continue
 		}
 		best, found = t, true

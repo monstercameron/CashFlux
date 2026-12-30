@@ -5,9 +5,9 @@ package planning
 import (
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/afford"
 	"github.com/monstercameron/CashFlux/internal/cashflow"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -30,21 +30,13 @@ func worthPace(b saving.Book) (*Pace, error) {
 		}
 		out.Months = append(out.Months, DayAmount{Day: flow.To, Amount: left})
 	}
-	goals, missing, err := goalsAsk(b)
+	goals, missing, err := goalsAsk(b, 1)
 	if err != nil {
 		return nil, err
 	}
 	out.Missing = together(out.Missing, missing)
-	var asked int64
-	for _, g := range goals {
-		if g.Wait == 0 {
-			if asked, err = money.Add(asked, min(g.Each, g.Left)); err != nil {
-				return nil, err
-			}
-		}
-	}
-	if asked > 0 {
-		amount := money.New(asked, b.Rates.Base)
+	if len(goals) > 0 {
+		amount := money.New(goals[0], b.Rates.Base)
 		out.Goals = &amount
 	}
 	return out, nil
@@ -73,43 +65,35 @@ func cashPace(b saving.Book) (*Pace, error) {
 	return out, err
 }
 
-// goalsAsk returns what the goals ask for in the months after this one, in the household's currency.
-// What they still need this month is taken off what is free already.
-func goalsAsk(b saving.Book) (out []afford.Goal, missing []string, err error) {
-	for _, g := range b.Goals {
-		if g.Archived || g.Reached() {
-			continue
-		}
-		if !g.Known() {
-			missing = append(missing, g.Missing...)
-			continue
-		}
-		if g.Part == nil {
-			continue
-		}
-		left, err := g.Rest()
-		if err != nil {
-			return nil, nil, err
-		}
-		each, err := b.Value(*g.Next())
-		if err != nil {
-			return nil, nil, err
-		}
-		rest, err := b.Value(left)
-		if err != nil {
-			return nil, nil, err
-		}
-		if each == nil || rest == nil {
-			missing = append(missing, g.TargetAmount.Currency)
-			continue
-		}
-		asks := afford.Goal{Each: max(each.Amount, 0), Left: max(rest.Amount, 0)}
-		if g.Paused {
-			asks.Wait = max(monthsBetween(b.Today, g.PausedUntil)-1, 0)
-		}
-		out = append(out, asks)
+// goalsAsk returns what the goals ask for together in each of some months after this one, in the household's
+// currency, as Budgets has it for those months (goalplan.Ahead). What they still need this month is taken off
+// what is free already.
+func goalsAsk(b saving.Book, months int) (asked []int64, missing []string, err error) {
+	ahead, err := goalplan.Ahead(b.Goals, b.Rates, b.Today, months+1)
+	if err != nil {
+		return nil, nil, err
 	}
-	return out, missing, nil
+	asked = make([]int64, months)
+	last := 0
+	for _, g := range b.Goals {
+		if !g.Known() && !g.Archived {
+			missing = append(missing, g.Missing...)
+		}
+		for month, amount := range ahead[g.ID] {
+			if month == 0 || amount == 0 {
+				continue
+			}
+			inBase, err := b.Rates.Convert(money.New(amount, g.TargetAmount.Currency), b.Rates.Base)
+			if err == nil {
+				asked[month-1], err = money.Add(asked[month-1], inBase.Amount)
+			}
+			if err != nil {
+				return nil, nil, err
+			}
+			last = max(last, month)
+		}
+	}
+	return asked[:last], missing, nil
 }
 
 // ready is the first day on which there is a usual month: the one after the first whole month with

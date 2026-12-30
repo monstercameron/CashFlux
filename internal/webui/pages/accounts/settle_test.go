@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/device"
@@ -123,10 +124,15 @@ func TestSettleADebt(t *testing.T) {
 			if got := offers(s); len(got) != 2 {
 				t.Errorf("the answers are %q", got)
 			}
+			for _, id := range []string{"#settle-shown", "#settle-typed"} {
+				if len(s.QueryAll(id+" svg")) == 0 {
+					t.Errorf("%s button is missing its leading sign", id)
+				}
+			}
 			s.Press("button", tt.press)
 			s.WaitFor("the last question", has(s, tt.sure))
-			s.WaitFor("that it is final", has(s, "This cannot be undone."))
-			s.WaitFor("that in the title", has(s, "Settle this debt for good?"))
+			s.WaitFor("how long it can be undone", has(s, "You can undo this until there is a new entry on the debt."))
+			s.WaitFor("the title", has(s, "Settle this debt?"))
 			if len(copies.whys) != 0 || amountOf(t, app, "fee") != usd(-5_00) {
 				t.Fatalf("something happened before the last question was answered: %v", copies.whys)
 			}
@@ -135,7 +141,6 @@ func TestSettleADebt(t *testing.T) {
 			s.WaitFor("the drawer to close", closed(s))
 			s.WaitFor("the question to go", lacks(s, needsAnswer))
 			s.WaitFor("the message", has(s, "Old Card is settled and shows "))
-			s.WaitFor("the copy by the name it has in Settings", has(s, "Settings has the copy “Before debts were corrected”"))
 			s.WaitFor("the focus on what the page says", func() bool {
 				id, _ := s.QueryAll("[data-page] [data-answer]")[0].Attr("id")
 				return id != "" && s.FocusedID() == id
@@ -149,10 +154,10 @@ func TestSettleADebt(t *testing.T) {
 			if done := stored(t, app, "card").DebtRepair; done == nil || done.Copy != "before" {
 				t.Errorf("the debt does not know its copy: %+v", done)
 			}
-			for _, button := range s.QueryAll("button") {
-				if strings.TrimSpace(button.Text()) == "Undo" {
-					t.Error("it offers an Undo that is always refused")
-				}
+			s.Press("button", "Undo")
+			s.WaitFor("the question again", has(s, needsAnswer))
+			if got := amountOf(t, app, "fee"); got != usd(-5_00) || stored(t, app, "card").DebtRepair != nil {
+				t.Errorf("after the Undo the entry is %v", got)
 			}
 		})
 	}
@@ -162,14 +167,40 @@ func TestSecondThoughtsAboutADebt(t *testing.T) {
 	copies := &shelf{}
 	app, api, s := debts(t, "/accounts?settle=card", page.Device{Copies: copies}, nil, fee())
 	s.Press("button", "Count them as written: $505 owed")
-	s.WaitFor("the last question", has(s, "Settle this debt for good?"))
+	s.WaitFor("the last question", has(s, "Settle this debt?"))
 	s.Press("button", "Cancel")
-	s.WaitFor("the last question to go", lacks(s, "Settle this debt for good?"))
+	s.WaitFor("the last question to go", lacks(s, "Settle this debt?"))
 	if len(copies.whys) != 0 || today(t, api, "card") != usd(-495_00) || stored(t, app, "card").DebtRepair != nil {
 		t.Error("cancelling changed something")
 	}
 	if got := offers(s); len(got) != 2 {
 		t.Errorf("the answers are gone: %q", got)
+	}
+}
+
+// The app corrects a debt without a question by itself. When somebody took that back it stays so, and the page
+// says it and offers to correct it again.
+func TestACorrectionThatWasTakenBack(t *testing.T) {
+	app, api, s := debts(t, "/accounts", page.Device{Copies: &shelf{}}, nil, entry("shoes", 2, -50_00, domain.TxnSourceManual))
+	s.WaitFor("the page", has(s, "Old Card"))
+	if strings.Contains(s.Text(), "was taken back") {
+		t.Error("it asks about a debt that the app corrects by itself")
+	}
+	receipt, err := api.RepairDebt(t.Context(), "card", accounts.DebtRepair{Copy: "before"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.Kernel.Undo(t.Context(), receipt); err != nil {
+		t.Fatal(err)
+	}
+	s.WaitFor("what somebody did", has(s, "The correction of Old Card was taken back, so it can show a wrong balance."))
+	s.Press("button", "Decide")
+	s.WaitFor("what it does", has(s, "Purchases add to the debt, and payments lower it. The balance changes from $450 owed to $550 owed."))
+	s.Press("button", "Correct it again: $550 owed")
+	s.Press("button", "Settle this debt")
+	s.WaitFor("the question to go", lacks(s, "was taken back"))
+	if got := today(t, api, "card"); got != usd(-550_00) {
+		t.Errorf("the balance is %v", got)
 	}
 }
 
@@ -195,7 +226,7 @@ func TestOneAnswerForACheckedDebt(t *testing.T) {
 		entry("ticked", 4, -7_00, domain.TxnSourceManual, func(row *domain.Transaction) { row.Cleared = true }),
 		entry("set", 5, 3_00, "", func(row *domain.Transaction) { row.BalanceCheckpointAt = day(5) }),
 		entry("reconcile-adjust-1", 6, 2_00, "", func(row *domain.Transaction) { row.Cleared = true }))
-	s.WaitFor("why there is one", has(s, "Any other answer would change a balance that you have already checked"))
+	s.WaitFor("why there is one", has(s, "Any other answer would change a balance that was already confirmed"))
 	if got := offers(s); len(got) != 1 || !strings.HasPrefix(got[0], "Count them as now: ") {
 		t.Fatalf("the answers are %q", got)
 	}
@@ -247,6 +278,9 @@ func TestDebtsWithoutAnAnswer(t *testing.T) {
 				app.Broken("the debt cannot be settled because of this entry", integrity.CheckCurrencyMismatch)
 				s.Find("link", tt.link)
 				return
+			}
+			if len(s.QueryAll("#settle-statements svg")) == 0 {
+				t.Error("#settle-statements button is missing its leading sign")
 			}
 			s.Press("button", tt.link)
 			s.Press("button", "Reopen")
@@ -458,4 +492,85 @@ func TestTheCopyIsTheWayBack(t *testing.T) {
 	}
 	s.WaitFor("the question again", has(s, needsAnswer))
 	s.WaitFor("the balance before", has(s, "owe $495 on cards"))
+}
+
+// With large letters the drawer opened scrolled down to the first entry, and what it asks was out of sight.
+func TestAnOldDebtOpensAtItsQuestion(t *testing.T) {
+	_, _, s := debts(t, "/accounts?settle=card", page.Device{}, nil, fee())
+	s.WaitFor("the entry in question", has(s, "Payee fee"))
+	if len(s.QueryAll(`[role="dialog"] [data-record]`)) != 1 {
+		t.Error("the drawer is not one to be read from its top")
+	}
+}
+
+// The settle drawer explains specifically when a prior correction was undone (DebtLeft) and when
+// entries disagree with an already-confirmed balance with no ambiguous entries left (len(Open)==0).
+func TestSettleDrawerExplainsUndoneRepairAndConfirmedMismatch(t *testing.T) {
+	t.Run("undone repair", func(t *testing.T) {
+		app, api, _ := debts(t, "/accounts", page.Device{}, nil, entry("shop", 3, 50_00, domain.TxnSourceScanned))
+		receipt, err := api.RepairDebt(t.Context(), "card", accounts.DebtRepair{Copy: "c"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := app.Kernel.Undo(t.Context(), receipt); err != nil {
+			t.Fatal(err)
+		}
+		s := app.Open(t, "/accounts", "/accounts?settle=card", page.New(api, page.Device{}), page.Copy)
+		s.WaitFor("undone explanation", has(s, "The correction of Old Card was taken back. Until it is corrected again, purchases can lower what you owe on it."))
+	})
+
+	t.Run("entries do not fit a confirmed balance", func(t *testing.T) {
+		withConfirm := func(a *domain.Account) {
+			a.Reconciliations = []domain.Reconciliation{{
+				StatementDate: day(15), StatementBalance: usd(-500_00), DifferenceMinor: -50_00, Forced: true, At: day(16).Add(20 * time.Hour),
+			}}
+		}
+		clearedPurchase := entry("shop", 4, -50_00, domain.TxnSourceManual, func(t *domain.Transaction) {
+			*t = t.MarkCleared(true, day(10).Add(20*time.Hour))
+		})
+		_, _, s := debts(t, "/accounts?settle=card", page.Device{}, withConfirm, clearedPurchase)
+		s.WaitFor("confirmed mismatch explanation", has(s, "The entries on Old Card do not fit a balance that was already confirmed, so only a person can say how to count them."))
+	})
+}
+
+// Settling a debt that is in credit or exactly zero says "in your favor" (never "in credit" or a
+// minus) and "nothing owed".
+func TestSettleDebtInCreditAndZeroWords(t *testing.T) {
+	t.Run("in credit to owed", func(t *testing.T) {
+		_, _, s := debts(t, "/accounts?settle=card", page.Device{Copies: &shelf{}}, func(old *domain.Account) {
+			old.OpeningBalance = usd(50_00)
+		}, entry("refund", 3, -100_00, domain.TxnSourceImported))
+		s.WaitFor("as now in your favor", has(s, "The balance stays the same: $50 in your favor."))
+		s.WaitFor("as written from favor to owed", has(s, "The balance changes from $50 in your favor to $150 owed."))
+		s.WaitFor("button in your favor", has(s, "Count them as now: $50 in your favor"))
+		if strings.Contains(s.Text(), "in credit") || strings.Contains(s.Text(), "−") {
+			t.Errorf("settle drawer said 'in credit' or minus: %s", s.Text())
+		}
+	})
+
+	t.Run("zero to owed", func(t *testing.T) {
+		_, _, s := debts(t, "/accounts?settle=card", page.Device{Copies: &shelf{}}, func(old *domain.Account) {
+			old.OpeningBalance = usd(100_00)
+		}, entry("refund", 3, -100_00, domain.TxnSourceImported))
+		s.WaitFor("as now nothing owed", has(s, "The balance stays the same: nothing owed."))
+		s.WaitFor("as written from nothing to owed", has(s, "The balance changes from nothing owed to $200 owed."))
+	})
+}
+
+// If a person loses edit rights while the settle confirmation dialog is already open (before the page
+// hears about the role change), pressing "Settle this debt" must be refused without creating a safety copy.
+func TestViewerWithOpenSettleConfirmDoesNotWriteCopy(t *testing.T) {
+	copies := &shelf{}
+	app, _, s := debts(t, "/accounts?settle=card", page.Device{Copies: copies}, nil, fee())
+	s.Press("button", "Count them as written: $505 owed")
+	s.WaitFor("confirmation dialog", has(s, "Settle this debt"))
+	app.Identity.Become(domain.RoleViewer)
+	s.Press("button", "Settle this debt")
+	s.WaitFor("refusal", has(s, "You can look at this household's records, but not change them."))
+	if len(copies.whys) != 0 {
+		t.Fatalf("viewer created safety copies %v before RepairDebt refused", copies.whys)
+	}
+	if stored(t, app, "card").DebtRepair != nil {
+		t.Fatal("viewer settled the debt")
+	}
 }

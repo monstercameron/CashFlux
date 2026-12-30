@@ -7,10 +7,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/smart"
 )
 
-func init() {
-	register("SMART-B13", b13TrueUp)
-}
-
 // b13TrueUp — Seasonal auto-budget true-up (BG6). Surfaces budgeting.SuggestTrueUps as
 // opt-in, dismissable suggestions: a budget whose real spend has run persistently above its
 // limit is proposed a new limit, learned seasonally (same-month-last-year) when a year of
@@ -18,13 +14,7 @@ func init() {
 //
 // The dismissal Key encodes the SUGGESTED LEVEL, so acknowledging "raise Groceries to $480"
 // silences only that level — if spend drifts further and the suggestion climbs to $520, the
-// Key changes and the insight re-appears (the smart_adapter dismissal-key lesson).
-//
-// TODO(BG6-wire): the one-tap accept that writes the new Limit onto the budget needs an
-// executable action wired in the budgets page / smart adapter (a "set budget limit N" action
-// kind). Until then the action navigates to /budgets with the suggested amount in the copy so
-// the raise is one edit away; the detection, level-encoded dismissal, and preview figure are
-// all live.
+// Key changes and the insight re-appears.
 func b13TrueUp(in Input) []smart.Insight {
 	ups, err := budgeting.SuggestTrueUps(in.Budgets, in.budgetLedger(), in.Categories, in.Now, in.Rates)
 	if err != nil {

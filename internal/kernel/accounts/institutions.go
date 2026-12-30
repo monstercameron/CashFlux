@@ -9,6 +9,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/institution"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 )
 
 func (s service) Institutions(ctx context.Context) (Institutions, error) {
@@ -26,30 +27,65 @@ func buildInstitutions(r kernel.Reader) (Institutions, error) {
 	if err != nil {
 		return Institutions{}, err
 	}
-	held := make(map[string]int)
+	type bankSlot struct {
+		stored bool
+		key    string
+	}
+	slotOf := func(bank domain.Institution) bankSlot { return bankSlot{stored: bank.ID != "", key: bankKey(bank)} }
+	usedKeys := make(map[string]bool, len(entries))
+	for _, entry := range entries {
+		usedKeys[bankKey(entry)] = true
+	}
+	banks := kernelread.NewBankBook(entries)
+	held, archived := map[bankSlot]int{}, map[bankSlot]int{}
 	for _, account := range accounts {
-		held[account.InstitutionID]++
+		bank := banks.Of(account)
+		slot := slotOf(bank)
+		if !slot.stored && bank.Name != "" && held[slot] == 0 {
+			entries = append(entries, bank)
+		}
+		held[slot]++
+		if account.Archived {
+			archived[slot]++
+		}
 	}
 	institution.SortByName(entries)
 	var directory Institutions
 	for _, entry := range entries {
-		stamp, err := kernel.StampOf(r, kernel.Institutions, entry.ID)
-		if err != nil {
+		slot := slotOf(entry)
+		key := slot.key
+		if !slot.stored {
+			for usedKeys[key] {
+				key = "name:" + key
+			}
+			usedKeys[key] = true
+		}
+		row := InstitutionRow{Key: key, Accounts: held[slot], Archived: archived[slot]}
+		row.InstitutionDraft = draftOf(entry)
+		if entry.ID == "" {
+			row.Known = row.Name
+		} else if row.Stamp, err = kernel.StampOf(r, kernel.Institutions, entry.ID); err != nil {
 			return Institutions{}, err
 		}
-		directory.Rows = append(directory.Rows, InstitutionRow{
-			InstitutionEdit: InstitutionEdit{
-				InstitutionDraft: InstitutionDraft{
-					ID: entry.ID, Name: entry.CleanName(), Color: entry.Color,
-					SupportPhone: strings.TrimSpace(entry.SupportPhone), SupportURL: entry.SupportURL, Note: entry.Note,
-				},
-				Stamp: stamp,
-			},
-			Swatch:   institution.SwatchColor(entry),
-			Accounts: held[entry.ID],
-		})
+		directory.Rows = append(directory.Rows, row)
 	}
 	return directory, nil
+}
+
+// bankKey tells the banks apart: by their id, or by the name of one that is only a name.
+func bankKey(bank domain.Institution) string {
+	if bank.ID != "" {
+		return bank.ID
+	}
+	return bankGroupID(bank.Name)
+}
+
+// draftOf is an institution as its form shows it.
+func draftOf(entry domain.Institution) InstitutionDraft {
+	return InstitutionDraft{
+		ID: entry.ID, Name: entry.CleanName(), Color: entry.Color,
+		SupportPhone: strings.TrimSpace(entry.SupportPhone), SupportURL: entry.SupportURL, Note: entry.Note,
+	}
 }
 
 func (s service) AddInstitution(ctx context.Context, draft InstitutionDraft) (kernel.Receipt, error) {
@@ -58,7 +94,10 @@ func (s service) AddInstitution(ctx context.Context, draft InstitutionDraft) (ke
 		if err := draft.fill(&entry); err != nil {
 			return err
 		}
-		return kernel.Create(tx, kernel.Institutions, entry)
+		if err := kernel.Create(tx, kernel.Institutions, entry); err != nil {
+			return err
+		}
+		return joinBank(tx, entry.ID, entry.Name, draft.Known)
 	})
 }
 
@@ -68,7 +107,11 @@ func (s service) EditInstitution(ctx context.Context, edit InstitutionEdit) (ker
 		if err != nil {
 			return err
 		}
+		before := entry.Name
 		if err := edit.fill(&entry); err != nil {
+			return err
+		}
+		if err := joinBank(tx, entry.ID, entry.Name, before); err != nil {
 			return err
 		}
 		return kernel.Put(tx, kernel.Institutions, entry)
@@ -81,22 +124,30 @@ func (s service) RemoveInstitution(ctx context.Context, institutionID string) (k
 		if err != nil {
 			return err
 		}
-		accounts, err := kernel.List(tx, kernel.Accounts)
-		if err != nil {
+		if err := ForgetInstitution(tx, institutionID, entry.CleanName()); err != nil {
 			return err
-		}
-		for _, account := range accounts {
-			if account.InstitutionID != institutionID {
-				continue
-			}
-			account.InstitutionID, account.Institution = "", entry.CleanName()
-			if err := kernel.Put(tx, kernel.Accounts, account); err != nil {
-				return err
-			}
 		}
 		_, err = kernel.Delete(tx, kernel.Institutions, institutionID)
 		return err
 	})
+}
+
+// ForgetInstitution leaves accounts of an institution that is gone with its name alone.
+func ForgetInstitution(tx *kernel.Tx, institutionID, name string) error {
+	accounts, err := kernel.List(tx, kernel.Accounts)
+	if err != nil {
+		return err
+	}
+	for _, account := range accounts {
+		if account.InstitutionID != institutionID {
+			continue
+		}
+		account.InstitutionID, account.Institution = "", name
+		if err := kernel.Put(tx, kernel.Accounts, account); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // fill checks a draft and writes it onto an institution.
@@ -119,32 +170,4 @@ func (d InstitutionDraft) fill(entry *domain.Institution) error {
 	entry.SupportURL = site
 	entry.Note = strings.TrimSpace(d.Note)
 	return problems.Err()
-}
-
-func (s service) SetInstitution(ctx context.Context, accountID, name string) (InstitutionChoice, error) {
-	var shown string
-	receipt, err := s.do(ctx, "accounts.set-institution", func(tx *kernel.Tx) error {
-		account, err := kernel.Require(tx, kernel.Accounts, accountID)
-		if err != nil {
-			return err
-		}
-		entries, err := kernel.List(tx, kernel.Institutions)
-		if err != nil {
-			return err
-		}
-		account.InstitutionID, account.Institution = "", domain.NormalizeInstitution(name)
-		shown = account.Institution
-		// Entries come in the order of their ids, so the same one is linked every time.
-		for _, entry := range entries {
-			if shown != "" && strings.EqualFold(entry.CleanName(), strings.TrimSpace(name)) {
-				account.InstitutionID, account.Institution, shown = entry.ID, "", entry.CleanName()
-				break
-			}
-		}
-		return kernel.Put(tx, kernel.Accounts, account)
-	})
-	if err != nil {
-		return InstitutionChoice{}, err
-	}
-	return InstitutionChoice{Receipt: receipt, Name: shown}, nil
 }

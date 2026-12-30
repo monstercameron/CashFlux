@@ -20,7 +20,7 @@ import (
 
 // RangeOpts parameterises TimeShown.
 type RangeOpts struct {
-	// Today is the household's day, usually Kernel.Today.
+	// Today is the household's day, usually Runtime.Today, so that the name follows when a new day begins.
 	Today rx.Getter[time.Time]
 	// First is the day of the first record, for the list of months. Leave it out for two years.
 	First rx.Getter[time.Time]
@@ -54,7 +54,8 @@ func TimeShown(ctx context.Context, rc *router.Context, o RangeOpts) h.Node {
 			}
 		}, h.SkipEditable())
 	}
-	name := func(t *rx.Track) string { return o.Shown(t).name(ctx, o.Today(t)) }
+	language := Tongue(ctx)
+	name := func(t *rx.Track) string { language(t); return o.Shown(t).name(ctx, o.Today(t)) }
 	title := kit.Msg("web.time")
 	return h.Div(key("[", -1), key("]", 1),
 		Button(ctx, kit.ButtonOpts{
@@ -64,7 +65,7 @@ func TimeShown(ctx context.Context, rc *router.Context, o RangeOpts) h.Node {
 		}),
 		h.Span(ds.SrOnly, h.Aria("live", "polite"), h.Text(name)),
 		Drawer(ctx, DrawerOpts{
-			id: timeID, Key: rx.At(rc.Query, OpenKey), Title: func(string) kit.Text { return title }, Close: func() { setWord(rc, OpenKey, "") },
+			id: timeID, Key: rx.At(rc.Query, OpenKey), Title: func(string) kit.Text { return title }, Close: func() { SetWord(rc, OpenKey, "") },
 			Body: func(ctx context.Context, _ string, _ func()) h.Node { return o.form(ctx, show) },
 		}))
 }
@@ -106,11 +107,12 @@ func (o RangeOpts) form(ctx context.Context, show func(Range)) h.Node {
 }
 
 func (o RangeOpts) fields(ctx context.Context, model *validate.TypedForm[timeDraft], now Range, today time.Time) []widgets.FormField[timeDraft] {
-	options := choicesOf("web.time.", thisMonth, lastMonth, lastTwelve, thisYear, lastYear, everything, oneMonth, otherDays)
-	options[2].Label = kit.Lit(Range{Months: 12}.name(ctx, today))
+	language := Tongue(ctx)
+	options := WordOptions("web.time.", thisMonth, lastMonth, lastTwelve, thisYear, lastYear, everything, oneMonth, otherDays)
+	options[2].Label = kit.Fn(func(t *rx.Track) string { language(t); return Range{Months: 12}.name(ctx, today) })
 	options[6].Label = kit.Msg("web.time.oneMonth")
 	if model.Peek().Choice == asNow {
-		options = append(options, kit.Option{Value: asNow, Label: kit.Lit(now.name(ctx, today))})
+		options = append(options, kit.Option{Value: asNow, Label: kit.Fn(func(t *rx.Track) string { language(t); return now.name(ctx, today) })})
 	}
 	only := func(choice string) func(*rx.Track, func(string) string) bool {
 		return func(t *rx.Track, _ func(string) string) bool { return model.Value(t).Choice != choice }
@@ -118,7 +120,7 @@ func (o RangeOpts) fields(ctx context.Context, model *validate.TypedForm[timeDra
 	fields := []widgets.FormField[timeDraft]{
 		TextInput(model, widgets.Field{Name: "choice", Kind: widgets.FieldRadio, Label: kit.Msg("web.time"), Options: options},
 			func(d timeDraft) string { return d.Choice }, func(d *timeDraft, v string) { d.Choice = v }),
-		TextInput(model, widgets.Field{Name: "month", Kind: widgets.FieldSelect, Label: kit.Msg("web.time.month"), Hidden: only(oneMonth), Options: o.months(model.Peek().Month, today)},
+		TextInput(model, widgets.Field{Name: "month", Kind: widgets.FieldSelect, Label: kit.Msg("web.time.month"), Hidden: only(oneMonth), Options: o.months(ctx, model.Peek().Month, today)},
 			func(d timeDraft) string { return d.Month }, func(d *timeDraft, v string) { d.Month = v }),
 		DayInput(model, widgets.Field{Name: "from", Label: kit.Msg("web.time.from"), Required: true, Hidden: only(otherDays)},
 			func(d timeDraft) time.Time { return d.From }, func(d *timeDraft, v time.Time) { d.From = v }),
@@ -130,7 +132,7 @@ func (o RangeOpts) fields(ctx context.Context, model *validate.TypedForm[timeDra
 		}}, func(d timeDraft) time.Time { return d.To }, func(d *timeDraft, v time.Time) { d.To = v }),
 	}
 	if o.Against {
-		against := choicesOf("web.time.against.", "auto", AgainstBefore, AgainstYear, AgainstNone)
+		against := WordOptions("web.time.against.", "auto", AgainstBefore, AgainstYear, AgainstNone)
 		against[0].Value = ""
 		fields = append(fields, TextInput(model, widgets.Field{Name: "against", Kind: widgets.FieldSelect, Label: kit.Msg("web.time.against"), Options: against,
 			Hidden: func(t *rx.Track, _ func(string) string) bool { return model.Value(t).Choice == everything }},
@@ -139,18 +141,10 @@ func (o RangeOpts) fields(ctx context.Context, model *validate.TypedForm[timeDra
 	return fields
 }
 
-// choicesOf returns options whose labels are messages: the prefix and the value.
-func choicesOf(prefix string, values ...string) []kit.Option {
-	options := make([]kit.Option, len(values))
-	for i, value := range values {
-		options[i] = kit.Option{Value: value, Label: kit.Msg(prefix + value)}
-	}
-	return options
-}
-
 // months lists the months from today back to the first record, newest first, and chosen if it is
 // not among them.
-func (o RangeOpts) months(chosen string, today time.Time) []kit.Option {
+func (o RangeOpts) months(ctx context.Context, chosen string, today time.Time) []kit.Option {
+	language := Tongue(ctx)
 	first := today.AddDate(-2, 0, 0)
 	if o.First != nil {
 		if day := o.First(rx.Untracked()); !day.IsZero() {
@@ -159,7 +153,11 @@ func (o RangeOpts) months(chosen string, today time.Time) []kit.Option {
 	}
 	var options []kit.Option
 	add := func(month time.Time) {
-		options = append(options, kit.Option{Value: month.Format(monthLayout), Label: kit.Lit(Month(month))})
+		m := month
+		options = append(options, kit.Option{Value: m.Format(monthLayout), Label: kit.Fn(func(t *rx.Track) string {
+			language(t)
+			return Month(m)
+		})})
 	}
 	for month := monthOf(today); !month.Before(monthOf(first)); month = month.AddDate(0, -1, 0) {
 		add(month)

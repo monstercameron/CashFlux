@@ -31,7 +31,7 @@ const (
 
 // history lists past alerts, newest first, with a search.
 func (p *page) history(ctx context.Context) h.Node {
-	data := design.ReadBy(ctx, func(t *rx.Track) notifications.Search {
+	data := design.ReadAlertsBy(ctx, func(t *rx.Track) notifications.Search {
 		return notifications.Search{Text: p.rc.Query(t, searchKey), Severity: notifications.Severity(p.rc.Query(t, levelKey))}
 	}, p.area.History)
 	return design.Load(ctx, design.LoadOpts[notifications.History]{
@@ -83,7 +83,7 @@ func past(ctx context.Context, found rx.Getter[notifications.History]) h.Node {
 		alerts := found(t).Alerts
 		group := design.Group{ID: viewHistory, Title: i18n.T(ctx, "web.notifications.past"), Count: len(alerts)}
 		for _, alert := range alerts {
-			group.Rows = append(group.Rows, design.Row{ID: alert.ID, Title: say(ctx, alert.Title), Facts: []design.Fact{
+			group.Rows = append(group.Rows, design.Row{ID: alert.ID, Title: design.Kept(ctx, alert.Title), Facts: []design.Fact{
 				{Text: i18n.T(ctx, "web.notifications.fact.noticed", i18n.Str("day", dayOf(ctx, alert.RaisedAt)))},
 				{Text: i18n.T(ctx, levelText(alert.Severity)), Tone: tones[alert.Severity]},
 			}})

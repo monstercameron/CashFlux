@@ -57,7 +57,10 @@ func formOf(g menu.Group) groupForm {
 
 // form makes a group, or changes the one with the ID view. It leads back to the list.
 func (a *arranged) form(ctx context.Context, view string) h.Node {
-	back := func() { a.view.Set(listing) }
+	back := func() {
+		a.back.asked.Store(true)
+		a.view.Set(listing)
+	}
 	m, _ := a.now(rx.Untracked())
 	o := design.EditorOpts[groupForm]{
 		Initial: groupForm{ID: kernel.NewID()}, Fields: groupFields(ctx, m.Pages), Close: back,
@@ -71,7 +74,7 @@ func (a *arranged) form(ctx context.Context, view string) h.Node {
 		if !found {
 			return design.Gone(ctx, back)
 		}
-		o.Initial, o.SaveLabel, o.Saved = formOf(g), kit.Msg("web.menu.form.save"), kit.Msg("web.menu.did.edit")
+		o.Initial, o.SaveLabel = formOf(g), kit.Text{}
 		o.Save = func(ctx context.Context, f groupForm) (kernel.Receipt, error) {
 			return a.area.EditGroup(ctx, f.draft(g.Entries))
 		}
@@ -79,10 +82,10 @@ func (a *arranged) form(ctx context.Context, view string) h.Node {
 	return design.Editor(ctx, o)
 }
 
-func groupFields(ctx context.Context, pages []menu.Entry) func(*validate.TypedForm[groupForm]) []widgets.FormField[groupForm] {
+func groupFields(_ context.Context, pages []menu.Entry) func(*validate.TypedForm[groupForm]) []widgets.FormField[groupForm] {
 	options := make([]kit.Option, len(pages))
 	for i, page := range pages {
-		options[i] = kit.Option{Value: page.ID, Label: kit.Lit(entryName(page).Resolve(ctx))}
+		options[i] = kit.Option{Value: page.ID, Label: entryName(page)}
 	}
 	var layouts []kit.Option
 	for _, layout := range menu.Layouts() {

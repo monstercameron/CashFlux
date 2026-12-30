@@ -11,7 +11,6 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
-	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -71,7 +70,7 @@ func (r *report) drawer(ctx context.Context) h.Node {
 			line, _ := r.line.Get(t)
 			return r.data.Ready(t) && (!isLine(word) || line.id == word)
 		},
-		Close: func() { r.rc.SetQuery(design.OpenKey, "", router.WithScroll(false)) },
+		Close: func() { design.CloseDrawer(r.rc) },
 		Title: func(word string) kit.Text {
 			return kit.Fn(func(t *rx.Track) string { return r.drawerTitle(ctx, t, word) })
 		},
@@ -139,6 +138,7 @@ type askedStep struct {
 type partial struct {
 	step reports.Step
 	page reports.Page
+	gone bool // nothing is in that time any more
 }
 
 // readStep reads the report on one step. The step may have fewer days than its month or year, so the
@@ -169,16 +169,14 @@ func (r *report) readStep(ctx context.Context, a askedStep) (partial, error) {
 
 // step says what came in and went out in one step of the time shown.
 func (r *report) step(ctx context.Context, id string, close func()) h.Node {
-	gone := rx.New(false)
 	data := design.ReadBy(ctx, func(t *rx.Track) askedStep { return askedStep{r.asked(t), id} }, func(ctx context.Context, a askedStep) (partial, error) {
 		found, err := r.readStep(ctx, a)
 		if errors.Is(err, kernel.ErrNotFound) {
-			gone.Set(true)
-			return partial{}, nil
+			return partial{gone: true}, nil
 		}
 		return found, err
 	})
-	return h.Key(gone.Get, func(ctx context.Context, gone bool) h.Node {
+	return h.Key(design.Field(data, func(p partial) bool { return p.gone }), func(ctx context.Context, gone bool) h.Node {
 		if gone {
 			return design.Gone(ctx, close)
 		}
@@ -199,14 +197,14 @@ func (r *report) stepRecord(ctx context.Context, now rx.Getter[partial], close f
 	}
 	return design.Record(ctx, design.RecordOpts{
 		Answer: func(t *rx.Track) []design.Sentence {
-			p, key := page(t), "web.reports.step.kept"
+			p, step, key := page(t), now(t).step, "web.reports.step.kept"
 			kept := p.Kept
 			if kept.IsNegative() {
 				key, kept = "web.reports.step.over", negOrSame(p.Kept)
 			}
 			out := []design.Sentence{design.Say(key, design.Figure("amount", whole(kept), design.Plain))}
-			if codes := mergeMissing(p.In.Missing, p.Out.Missing, at.step.InMissing, at.step.OutMissing); len(codes) > 0 {
-				out = append(out, design.Say("web.reports.because.missing", design.Word("currencies", currencies(ctx, codes))))
+			if codes := design.Together(p.In.Missing, p.Out.Missing, step.InMissing, step.OutMissing); len(codes) > 0 {
+				out = append(out, design.Say("web.reports.because.missing", design.Word("currencies", design.Listed(ctx, codes))))
 			}
 			return out
 		},
@@ -254,7 +252,7 @@ func balance(ctx context.Context, page rx.Getter[reports.Page]) h.Node {
 			}
 			return i18n.T(ctx, "web.reports.kept")
 		}), Content: total(func(p reports.Page) kernel.Total {
-			return kernel.Total{Amount: p.Kept, Missing: mergeMissing(p.In.Missing, p.Out.Missing)}
+			return kernel.Total{Amount: p.Kept, Missing: design.Together(p.In.Missing, p.Out.Missing)}
 		})},
 	}})
 }

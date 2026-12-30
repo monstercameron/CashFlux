@@ -26,6 +26,9 @@ func wantGoalProblem(t *testing.T, name string, f *kerneltest.Fixture, before an
 	}
 }
 
+// Report R7-squad-2-9: oversized goal amounts must return ProblemTooLarge
+// instead of ProblemTarget/ProblemMonthly/ProblemEmpty so the field says the
+// amount is too large.
 func TestGoalsRefuseAmountsAboveMax(t *testing.T) {
 	f, area := household(t)
 	over := money.MaxMinor + 1
@@ -37,10 +40,10 @@ func TestGoalsRefuseAmountsAboveMax(t *testing.T) {
 		field  string
 		code   string
 	}{
-		"target over max":    {func(d *Draft) { d.Target = some(over) }, "target", ProblemTarget},
-		"target quadrillion": {func(d *Draft) { d.Target = some(quad) }, "target", ProblemTarget},
-		"target MaxInt64":    {func(d *Draft) { d.Target = some(math.MaxInt64) }, "target", ProblemTarget},
-		"monthly over max":   {func(d *Draft) { d.Monthly = some(over) }, "monthly", ProblemMonthly},
+		"target over max":    {func(d *Draft) { d.Target = some(over) }, "target", ProblemTooLarge},
+		"target quadrillion": {func(d *Draft) { d.Target = some(quad) }, "target", ProblemTooLarge},
+		"target MaxInt64":    {func(d *Draft) { d.Target = some(math.MaxInt64) }, "target", ProblemTooLarge},
+		"monthly over max":   {func(d *Draft) { d.Monthly = some(over) }, "monthly", ProblemTooLarge},
 	} {
 		d := draft()
 		d.ID = "bad-" + name
@@ -63,8 +66,8 @@ func TestGoalsRefuseAmountsAboveMax(t *testing.T) {
 		field  string
 		code   string
 	}{
-		"target over max":  {func(e *Edit) { e.Target = some(over) }, "target", ProblemTarget},
-		"monthly over max": {func(e *Edit) { e.Monthly = some(over) }, "monthly", ProblemMonthly},
+		"target over max":  {func(e *Edit) { e.Target = some(over) }, "target", ProblemTooLarge},
+		"monthly over max": {func(e *Edit) { e.Monthly = some(over) }, "monthly", ProblemTooLarge},
 	} {
 		edit := Edit{Draft: got.Form.Draft, Stamp: got.Form.Stamp}
 		tc.mutate(&edit)
@@ -83,7 +86,7 @@ func TestGoalsRefuseAmountsAboveMax(t *testing.T) {
 		_, err := area.SetAside(t.Context(), SetAside{
 			ID: "sa-" + name, GoalID: "at-max", Amount: some(amt),
 		})
-		wantGoalProblem(t, "SetAside "+name, f, before, "amount", ProblemEmpty, err)
+		wantGoalProblem(t, "SetAside "+name, f, before, "amount", ProblemTooLarge, err)
 	}
 
 	// SetAside at MaxMinor works once, then adding 1 more overflows MaxMinor and is refused.
@@ -92,7 +95,7 @@ func TestGoalsRefuseAmountsAboveMax(t *testing.T) {
 	}
 	before := f.Store.Dump()
 	_, err = area.SetAside(t.Context(), SetAside{ID: "sa-over", GoalID: "at-max", Amount: some(1)})
-	wantGoalProblem(t, "SetAside cumulative > MaxMinor", f, before, "amount", ProblemEmpty, err)
+	wantGoalProblem(t, "SetAside cumulative > MaxMinor", f, before, "amount", ProblemTooLarge, err)
 }
 
 func TestSetPlanRefusesAmountsAboveMax(t *testing.T) {
@@ -110,7 +113,7 @@ func TestSetPlanRefusesAmountsAboveMax(t *testing.T) {
 	} {
 		before := f.Store.Dump()
 		_, err := area.SetPlan(t.Context(), "plan-goal", some(amt))
-		wantGoalProblem(t, "SetPlan "+name, f, before, "monthly", ProblemMonthly, err)
+		wantGoalProblem(t, "SetPlan "+name, f, before, "monthly", ProblemTooLarge, err)
 	}
 
 	// Boundary: MaxMinor is accepted and persisted, and nil still clears the plan.
@@ -151,7 +154,7 @@ func TestAccountBackedGoalCommandsRefuseAmountsAboveMax(t *testing.T) {
 			ID:    "plan-" + name,
 			Parts: []PlanPart{{GoalID: "big", AccountID: "savings", Amount: usd(amt)}},
 		})
-		wantGoalProblem(t, "SetAsideAll "+name, f, before, "big", ProblemEmpty, err)
+		wantGoalProblem(t, "SetAsideAll "+name, f, before, "big", ProblemTooLarge, err)
 	}
 
 	// Boundary: SetAsideAll at MaxMinor succeeds, then adding 1 more overflows MaxMinor.
@@ -166,12 +169,12 @@ func TestAccountBackedGoalCommandsRefuseAmountsAboveMax(t *testing.T) {
 	})
 	before := f.Store.Dump()
 	_, err := area.SetAside(t.Context(), SetAside{ID: "sa-plus-1", GoalID: "big", AccountID: "savings", Amount: some(1)})
-	wantGoalProblem(t, "SetAside account cumulative > MaxMinor", f, before, "amount", ProblemEmpty, err)
+	wantGoalProblem(t, "SetAside account cumulative > MaxMinor", f, before, "amount", ProblemTooLarge, err)
 
 	// TakeOut refuses MaxMinor + 1 and accepts MaxMinor.
 	before = f.Store.Dump()
 	_, err = area.TakeOut(t.Context(), TakeOut{ID: "to-over", GoalID: "big", AccountID: "savings", Amount: some(over)})
-	wantGoalProblem(t, "TakeOut over max", f, before, "amount", ProblemEmpty, err)
+	wantGoalProblem(t, "TakeOut over max", f, before, "amount", ProblemTooLarge, err)
 	if _, err := area.TakeOut(t.Context(), TakeOut{ID: "to-max", GoalID: "big", AccountID: "savings", Amount: some(money.MaxMinor)}); err != nil {
 		t.Fatalf("TakeOut at MaxMinor: %v", err)
 	}
@@ -182,7 +185,7 @@ func TestAccountBackedGoalCommandsRefuseAmountsAboveMax(t *testing.T) {
 	}
 	before = f.Store.Dump()
 	_, err = area.Locate(t.Context(), Locate{ID: "loc-over", GoalID: "big", AccountID: "savings", Amount: some(over)})
-	wantGoalProblem(t, "Locate over max", f, before, "amount", ProblemEmpty, err)
+	wantGoalProblem(t, "Locate over max", f, before, "amount", ProblemTooLarge, err)
 	if _, err := area.Locate(t.Context(), Locate{ID: "loc-max", GoalID: "big", AccountID: "savings", Amount: some(money.MaxMinor)}); err != nil {
 		t.Fatalf("Locate at MaxMinor: %v", err)
 	}

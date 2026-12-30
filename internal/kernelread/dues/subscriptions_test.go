@@ -96,7 +96,7 @@ func TestSubscriptionsAndTotal(t *testing.T) {
 			return nil, err
 		}
 		return b.Subscriptions(nil)
-	}); err == nil {
-		t.Error("expected error on malformed confirmed subscriptions JSON")
+	}); err != nil {
+		t.Errorf("names that nobody can read close the page: %v", err)
 	}
 }

@@ -180,7 +180,7 @@ func MonthCashflowWithAccounts(anchor time.Time, weekStart time.Weekday, txns []
 	}
 	start := dateutil.MonthStart(anchor)
 	end := dateutil.AddMonths(start, 1).AddDate(0, 0, -1)
-	liabilityBills := bills.OccurrencesWithin(accounts, recurring, start, end)
+	liabilityBills := bills.OccurrencesWithin(accounts, recurring, start, end, rates)
 	byDay := make(map[string][]Ghost)
 	for _, bill := range liabilityBills {
 		if _, recurringBill := bills.RecurringIDFromAccount(bill.AccountID); recurringBill {
@@ -362,7 +362,7 @@ type Ghost struct {
 	// otherwise.
 	Scheduled time.Time
 	NotPosted bool
-	Liability   bool
+	Liability bool
 }
 
 func (g Ghost) named() time.Time {
@@ -470,7 +470,7 @@ func Ghosts(recurring []domain.Recurring, from, to time.Time) []Ghost {
 		if !r.Active() || r.NextDue.IsZero() || !to.After(from) {
 			continue
 		}
-		due := jumpToRange(r.Cadence, r.NextDue, from)
+		due := jumpToRange(r, from)
 		if r.DueDay > 0 && !due.IsZero() {
 			// The jump keeps the day of NextDue, which can be the end of a shorter month.
 			due = r.DueBefore(r.DueAfter(due))
@@ -495,8 +495,17 @@ func Ghosts(recurring []domain.Recurring, from, to time.Time) []Ghost {
 	return out
 }
 
-func jumpToRange(cadence domain.RecurringCadence, due, from time.Time) time.Time {
+func jumpToRange(r domain.Recurring, from time.Time) time.Time {
+	cadence, due := r.Cadence, r.NextDue
 	if !due.Before(from) {
+		return due
+	}
+	if cadence == domain.CadenceSemimonthly && r.MonthDays != (domain.MonthDays{}) {
+		// The first of the two days in the month of from is at most three steps away.
+		first := time.Date(from.Year(), from.Month(), 1, due.Hour(), due.Minute(), due.Second(), due.Nanosecond(), due.Location())
+		for due = r.DueBefore(first); due.Before(from); {
+			due = r.DueAfter(due)
+		}
 		return due
 	}
 	switch cadence {

@@ -7,7 +7,6 @@ import (
 	"sync"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -22,9 +21,11 @@ import (
 // plan is the view of the plan while it is shown.
 type plan struct {
 	*debts
-	data    *design.Data[debt.Page]
-	do      *design.Command
-	invalid *rx.Signal[bool]
+	data        *design.Data[debt.Page]
+	do          *design.Command
+	invalid     *rx.Signal[bool]
+	amountWrap  *h.ElRef
+	focusAmount *rx.Signal[bool]
 
 	extraMu      sync.Mutex
 	pendingExtra *money.Money
@@ -77,26 +78,35 @@ func (p *plan) goBack() {
 }
 
 func (d *debts) plan(ctx context.Context) h.Node {
-	p := &plan{debts: d, data: design.ReadBy(ctx, asked(d.rc), d.area.Page), do: design.NewCommand(ctx), invalid: rx.New(false)}
-	language := i18n.Locale(ctx)
+	p := &plan{debts: d, data: design.ReadBy(ctx, asked(d.rc), d.area.Page), do: design.NewCommand(ctx), invalid: rx.New(false), amountWrap: &h.ElRef{}, focusAmount: rx.New(false)}
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		if !p.focusAmount.Get(t) {
+			return
+		}
+		rx.AfterCommit(ctx, func() {
+			if p.focusAmount.Peek() {
+				if el := p.amountWrap.Find("#amount"); el != nil {
+					el.Focus()
+				}
+				p.focusAmount.Set(false)
+			}
+		})
+	})
+	language, say, next := design.Tongue(ctx), d.planOpening.From(ctx), d.next.From(ctx)
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		_ = language(t)
 		// While another plan is tried, keeping it is the one thing to press.
 		now, ok := p.data.Get(t)
-		if ok && now.CanEdit && !now.Trying && now.Answer.Next.AccountID != "" {
-			d.next.Set(payHref(now.Answer.Next))
+		if ok && now.CanPay && !now.Trying && now.Answer.Next.AccountID != "" {
+			next(payHref(now.Answer.Next))
 		} else {
-			d.next.Set("")
+			next("")
 		}
 		if ok {
-			d.planOpening.Set(opening(ctx, now))
+			say(opening(ctx, now))
 		} else {
-			d.planOpening.Set(nil)
+			say(nil)
 		}
-	})
-	rx.OnCleanup(ctx, func() {
-		d.next.Set("")
-		d.planOpening.Set(nil)
 	})
 	return design.Load(ctx, design.LoadOpts[debt.Page]{Data: p.data, Lines: 8, View: p.body})
 }

@@ -5,6 +5,7 @@ package figures
 import (
 	"strings"
 
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 )
 
@@ -36,6 +37,10 @@ type About struct {
 	// Meaning tells which figure it is: its name, or for a figure of one record the kind of record
 	// and the field, such as "budget.remaining". Of is then the record's name.
 	Meaning, Of string
+	// Idle marks a figure that has no meaning with the present method of budgeting: that of a single budget in
+	// the flex method, and that of the everyday amount in the others. A formula may name it, it has no value, and
+	// nobody is offered it.
+	Idle bool
 }
 
 // The kinds of numbers that are written with more than the number.
@@ -64,6 +69,9 @@ var (
 	typed = kind{unit: Typed}
 )
 
+// everyday is the kind of record that the everyday amount of the flex method is.
+const everyday = "everyday"
+
 // ThisMonth is the name of the calendar month that figures are about, for sentences like "in {{month}}".
 const ThisMonth = "month"
 
@@ -87,7 +95,7 @@ var fixed = map[Subject]map[string]kind{
 		"assistant_spend_pace_delta": amount, "assistant_top_merchant": amount, "assistant_highlights": number,
 	},
 	OfAccounts: {
-		"accounts": number, "asset_accounts": number, "liability_accounts": number,
+		"accounts": number, "asset_accounts": number, "liability_accounts": number, "overdrawn_cash": amount,
 	},
 	OfBudgets: {
 		"budgets": number, "days_left": days, "remaining_discretionary": amount, "daily_allowance": amount,
@@ -156,37 +164,17 @@ func describe(d engineenv.Data) []About {
 			out = append(out, About{Name: name, Unit: k.unit, Shown: k.shown, Subject: subject, Meaning: name})
 		}
 	}
-	record := func(subject Subject, kindOfRecord, prefix, of string, fields map[string]kind) {
-		for field, k := range fields {
-			out = append(out, About{Name: prefix + field, Unit: k.unit, Shown: k.shown, Subject: subject, Meaning: kindOfRecord + "." + field, Of: of})
+	flex := d.HouseholdMethod == budgeting.MethodFlex
+	for _, r := range RecordsOf(d) {
+		family := families[r.Word]
+		for field, k := range family.fields {
+			out = append(out, About{Name: r.Prefix + field, Unit: k.unit, Shown: k.shown, Subject: family.subject,
+				Meaning: r.Word + "." + field, Of: r.Title(), Idle: r.Word == "budget" && flex})
 		}
 	}
-	for _, base := range engineenv.AccountVarBases(d.Accounts) {
-		record(OfAccounts, "account", base.Prefix, base.Account.Name, accountFields)
-	}
-	for _, base := range engineenv.GroupVarBases(d.Groups) {
-		record(OfAccounts, "group", base.Prefix, base.Group.Name, groupFields)
-	}
-	for _, base := range engineenv.PoolVarBases(d.Pools) {
-		record(OfAccounts, "pool", base.Prefix, base.Pool.Name, poolFields)
-	}
-	for _, base := range engineenv.BudgetVarBases(d.Budgets) {
-		record(OfBudgets, "budget", base.Prefix, base.Budget.Name, budgetFields)
-	}
-	for _, base := range engineenv.GoalVarBases(d.Goals) {
-		record(OfGoals, "goal", base.Prefix, base.Goal.Name, goalFields)
-	}
-	for _, base := range engineenv.DebtVarBases(d.Accounts) {
-		record(OfDebts, "debt", base.Prefix, base.Account.Name, debtFields)
-	}
-	for _, base := range engineenv.EventVarBases(d.Events) {
-		record(OfEvents, "event", base.Prefix, base.Event.Name, eventFields)
-	}
-	for _, base := range engineenv.PlanVarBases(d.Plans) {
-		record(OfPlans, "plan", base.Prefix, base.Plan.Name, planFields)
-	}
-	for _, base := range engineenv.RecurringVarBases(d.Recurring) {
-		record(OfPayments, "recurring", base.Prefix, base.Recurring.Label, recurringFields)
+	for field, k := range budgetFields {
+		out = append(out, About{Name: engineenv.EverydayVarPrefix + field, Unit: k.unit, Shown: k.shown, Subject: OfBudgets,
+			Meaning: everyday + "." + field, Idle: !flex})
 	}
 	for _, def := range d.CustomDefs {
 		if name := engineenv.CustomFieldVar(def); name != "" {
@@ -201,7 +189,7 @@ func describe(d engineenv.Data) []About {
 func builtIn(d engineenv.Data) []Definition {
 	var out []Definition
 	for _, m := range engineenv.DefaultMolecules() {
-		if m.Name != healthScore && m.Name != creditProxy {
+		if m.Name != healthScore && m.Name != creditProxy && m.Name != creditUse {
 			out = append(out, Definition{Name: m.Name, Formula: m.Formula})
 		}
 	}
@@ -214,10 +202,14 @@ func builtIn(d engineenv.Data) []Definition {
 	share("report_top_payee_pct", "report_top_payee_spend", "expense")
 	share("networth_liquid_pct", "networth_cash", "(networth_cash + networth_invested + networth_property + networth_other_assets)")
 	define("alloc_reserved_pct", "clamp(safediv(alloc_reserve, alloc_amount, 0) * 100, 0, 100)")
+	prefixes := []string{engineenv.EverydayVarPrefix}
 	for _, base := range engineenv.BudgetVarBases(d.Budgets) {
-		define(base.Prefix+"remaining", base.Prefix+"limit - "+base.Prefix+"spent")
-		define(base.Prefix+"over", "max("+base.Prefix+"spent - "+base.Prefix+"limit, 0)")
-		share(base.Prefix+"percent", base.Prefix+"spent", base.Prefix+"limit")
+		prefixes = append(prefixes, base.Prefix)
+	}
+	for _, prefix := range prefixes {
+		define(prefix+"remaining", prefix+"limit - "+prefix+"spent")
+		define(prefix+"over", "max("+prefix+"spent - "+prefix+"limit, 0)")
+		share(prefix+"percent", prefix+"spent", prefix+"limit")
 	}
 	for _, base := range engineenv.GoalVarBases(d.Goals) {
 		share(base.Prefix+"percent", base.Prefix+"saved", base.Prefix+"target")
@@ -240,5 +232,6 @@ func builtIn(d engineenv.Data) []Definition {
 const (
 	healthScore   = "health_score"
 	creditProxy   = "credit_proxy"
+	creditUse     = "credit_utilization"
 	interestTotal = "interest_drag_monthly"
 )

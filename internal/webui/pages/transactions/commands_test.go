@@ -12,9 +12,12 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/testkit"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/rules"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/transactions"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
@@ -66,6 +69,105 @@ func TestEdit(t *testing.T) {
 	}
 }
 
+func TestEditWayBack(t *testing.T) {
+	t.Run("save from drawer returns to record and Back returns to list", func(t *testing.T) {
+		f := examples()
+		s := open(t, f, "/transactions")
+		s.WaitFor("list", has(s, "Greenleaf Foods"))
+		s.Router().Navigate("/transactions?open=foods")
+		s.WaitFor("record drawer", has(s, "You spent $42.10 at Greenleaf Foods today."))
+		s.Press("button", "Edit")
+		s.WaitFor("edit form", has(s, "Edit transaction"))
+		s.Fill("Amount", "44")
+		press(t, s, "Save changes")
+		s.WaitFor("back at record drawer", has(s, "You spent $44 at Greenleaf Foods today."))
+		if got := s.Router().PeekQuery("open"); got != "foods" {
+			t.Fatalf("after Save, open=%q (edit=%q), want foods", got, s.Router().PeekQuery("edit"))
+		}
+		s.Router().Back()
+		s.Flush()
+		if got := s.Router().PeekQuery("open"); got != "" {
+			t.Errorf("after Back from record, open=%q, want empty", got)
+		}
+	})
+
+	t.Run("cancel from drawer returns to record", func(t *testing.T) {
+		f := examples()
+		s := open(t, f, "/transactions")
+		s.WaitFor("list", has(s, "Greenleaf Foods"))
+		s.Router().Navigate("/transactions?open=foods")
+		s.WaitFor("record drawer", has(s, "You spent $42.10 at Greenleaf Foods today."))
+		s.Press("button", "Edit")
+		s.WaitFor("edit form", has(s, "Edit transaction"))
+		s.Press("button", "Cancel")
+		s.WaitFor("back at record drawer", has(s, "You spent $42.10 at Greenleaf Foods today."))
+		if got := s.Router().PeekQuery("open"); got != "foods" {
+			t.Fatalf("after Cancel, open=%q (edit=%q), want foods", got, s.Router().PeekQuery("edit"))
+		}
+	})
+
+	t.Run("cross on edit from drawer returns to record and Back closes drawer", func(t *testing.T) {
+		f := examples()
+		s := open(t, f, "/transactions")
+		s.WaitFor("list", has(s, "Greenleaf Foods"))
+		s.Router().Navigate("/transactions?open=foods")
+		s.WaitFor("record drawer", has(s, "You spent $42.10 at Greenleaf Foods today."))
+		s.Press("button", "Edit")
+		s.WaitFor("edit form", has(s, "Edit transaction"))
+		s.Press("button", "Close")
+		s.WaitFor("back at record drawer", has(s, "You spent $42.10 at Greenleaf Foods today."))
+		if got := s.Router().PeekQuery("open"); got != "foods" || s.Router().PeekQuery("edit") != "" {
+			t.Fatalf("after Close, open=%q edit=%q, want open=foods", got, s.Router().PeekQuery("edit"))
+		}
+		s.Router().Back()
+		s.Flush()
+		if got := s.Router().PeekQuery("open"); got != "" {
+			t.Errorf("after Back, open=%q, want empty", got)
+		}
+	})
+
+	t.Run("delete from edit opened from drawer goes to list", func(t *testing.T) {
+		f := examples()
+		s := open(t, f, "/transactions")
+		s.WaitFor("list", has(s, "Greenleaf Foods"))
+		s.Router().Navigate("/transactions?open=foods")
+		s.WaitFor("record drawer", has(s, "You spent $42.10 at Greenleaf Foods today."))
+		s.Press("button", "Edit")
+		s.WaitFor("edit form", has(s, "Edit transaction"))
+		s.Press("button", "Delete")
+		s.WaitFor("drawer closed after delete", func() bool { return len(s.QueryAll("[role=dialog]")) == 0 })
+		if got := s.Router().PeekQuery("open"); got != "" {
+			t.Errorf("after Delete, open=%q, want empty", got)
+		}
+	})
+
+	t.Run("from Review returns to Review record", func(t *testing.T) {
+		f := examples()
+		s := open(t, f, "/transactions?review=waiting")
+		s.WaitFor("review", has(s, "Corner Market"))
+		s.Router().Navigate("/transactions?open=corner&review=waiting")
+		s.WaitFor("record drawer", has(s, "You spent $31.75"))
+		s.Press("button", "Edit")
+		s.WaitFor("edit form", has(s, "Edit transaction"))
+		s.Press("button", "Cancel")
+		s.WaitFor("back at review record", has(s, "You spent $31.75"))
+		if got := s.Router().PeekQuery("open"); got != "corner" || s.Router().PeekQuery("review") != "waiting" {
+			t.Errorf("after Cancel from Review edit: open=%q review=%q", got, s.Router().PeekQuery("review"))
+		}
+	})
+
+	t.Run("direct edit address closes to list", func(t *testing.T) {
+		f := examples()
+		s := open(t, f, "/transactions?edit=foods")
+		s.WaitFor("edit form", has(s, "Edit transaction"))
+		s.Press("button", "Cancel")
+		s.WaitFor("closed to list", func() bool { return len(s.QueryAll("[role=dialog]")) == 0 })
+		if got := s.Router().PeekQuery("open"); got != "" {
+			t.Errorf("after Cancel from direct edit, open=%q, want empty", got)
+		}
+	})
+}
+
 func TestRefusedStaysOpen(t *testing.T) {
 	f := examples()
 	f.refuse = kernel.ErrBusy
@@ -83,7 +185,7 @@ func TestUseSuggestion(t *testing.T) {
 	f := examples()
 	s := open(t, f, "/transactions")
 	s.WaitFor("the suggestion", has(s, "Use Groceries"))
-	s.Press("button", "Use Groceries")
+	s.Press("button", "Use Groceries: Corner Market")
 	s.WaitFor("the category", func() bool { return len(told(f, &f.chosen)) == 1 })
 	if c := told(f, &f.chosen)[0]; c.CategoryID != "groceries" || c.Transactions[0].ID != "corner" || c.Transactions[0].Stamp == "" {
 		t.Errorf("filed %+v", c)
@@ -293,5 +395,113 @@ func TestAccountSelectWithManyAccountsHasNoChooseOne(t *testing.T) {
 		if strings.TrimSpace(opt.Text()) == "Choose one" {
 			t.Errorf("unexpected redundant 'Choose one' option on preselected Account select")
 		}
+	}
+}
+
+type heldCategorize struct {
+	transactions.API
+	entered chan struct{}
+	release chan struct{}
+	calls   chan transactions.Categorized
+}
+
+func (h *heldCategorize) Categorize(ctx context.Context, c transactions.Categorized) (kernel.Receipt, error) {
+	select {
+	case h.entered <- struct{}{}:
+	default:
+	}
+	<-h.release
+	h.calls <- c
+	return h.API.Categorize(ctx, c)
+}
+
+func TestUseSuggestionTwice(t *testing.T) {
+	app := webuitest.New(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts,
+		domain.Account{ID: "checking", Name: "Everyday Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(1_000_00)})
+	kerneltest.Seed(t, app.Fixture, kernel.Categories,
+		domain.Category{ID: "food", Name: "Groceries", Kind: domain.KindExpense})
+	kerneltest.Seed(t, app.Fixture, kernel.Rules,
+		rules.Rule{ID: "r1", Match: "Corner Market", SetCategoryID: "food"})
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "corner", AccountID: "checking", Date: march(10), Payee: "Corner Market", Desc: "Corner Market", Amount: usd(-31_75)})
+
+	api := &heldCategorize{
+		API:     transactions.New(app.Kernel),
+		entered: make(chan struct{}, 1),
+		release: make(chan struct{}),
+		calls:   make(chan transactions.Categorized, 4),
+	}
+	s := app.Open(t, "/transactions", "/transactions?review=waiting", page.Page(api), page.Copy)
+	s.WaitFor("the suggestion", has(s, "Use Groceries"))
+	btn := s.Find("button", "Use Groceries: Corner Market")
+	s.User.Click(btn)
+	<-api.entered
+	s.User.Click(btn)
+	close(api.release)
+
+	s.WaitFor("the message", has(s, "Filed under Groceries"))
+	s.Rest()
+	if got := len(api.calls); got != 1 {
+		t.Fatalf("Categorize called %d times on double click, want 1", got)
+	}
+	if strings.Contains(s.Text(), "Someone changed this") {
+		t.Fatalf("unexpected conflict message after double click: %s", s.Text())
+	}
+
+	// After Undo brings back the exact same stamp, clicking the button again works.
+	s.Press("button", "Undo")
+	s.WaitFor("suggestion restored", has(s, "Use Groceries"))
+	s.Press("button", "Use Groceries: Corner Market")
+	s.WaitFor("re-filed", has(s, "Filed under Groceries"))
+	if got := len(api.calls); got != 2 {
+		t.Fatalf("Categorize called %d times after Undo + second press, want 2", got)
+	}
+}
+
+func TestSplitHelpMatchesAmountOrPercent(t *testing.T) {
+	s := open(t, page.Example(), "/transactions?split=warehouse")
+	s.WaitFor("amount help", has(s, "Leave one amount empty and it gets the rest."))
+	s.Press("radio", "Percent")
+	s.WaitFor("percent help", has(s, "Leave one percent empty and it gets the rest."))
+	if strings.Contains(s.Text(), "Leave one amount empty") {
+		t.Errorf("percent mode still showed amount help: %s", s.Text())
+	}
+}
+
+func TestUseThenDeleteIsNotSwallowed(t *testing.T) {
+	app := webuitest.New(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts,
+		domain.Account{ID: "checking", Name: "Everyday Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(1_000_00)})
+	kerneltest.Seed(t, app.Fixture, kernel.Categories,
+		domain.Category{ID: "food", Name: "Groceries", Kind: domain.KindExpense})
+	kerneltest.Seed(t, app.Fixture, kernel.Rules,
+		rules.Rule{ID: "r1", Match: "Corner Market", SetCategoryID: "food"})
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "corner", AccountID: "checking", Date: march(10), Payee: "Corner Market", Desc: "Corner Market", Amount: usd(-31_75)})
+
+	api := &heldCategorize{
+		API:     transactions.New(app.Kernel),
+		entered: make(chan struct{}, 1),
+		release: make(chan struct{}),
+		calls:   make(chan transactions.Categorized, 4),
+	}
+	s := app.Open(t, "/transactions", "/transactions?months=all", page.Page(api), page.Copy)
+	s.WaitFor("the suggestion", has(s, "Use Groceries"))
+	s.User.Click(s.Find("button", "Use Groceries: Corner Market"))
+	<-api.entered
+	s.Press("button", "More for Corner Market")
+	s.WaitFor("menu", has(s, "Delete"))
+	s.User.Click(s.Find("menuitem", "Delete"))
+	close(api.release)
+
+	s.WaitFor("the message", has(s, "Filed under Groceries"))
+	s.Rest()
+	refs, err := api.Refs(context.Background(), []string{"corner"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(refs) == 1 && !strings.Contains(s.Text(), "changed this") {
+		t.Fatalf("Delete was swallowed: entry still exists with no conflict notice:\n%s", s.Text())
 	}
 }

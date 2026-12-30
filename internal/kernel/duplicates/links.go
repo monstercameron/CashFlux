@@ -5,12 +5,14 @@ package duplicates
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/dedupe"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/importtrail"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 )
 
 // oneOffKey is where it is stored which transactions are left out of regular spending.
@@ -24,7 +26,7 @@ func (p *plan) write(tx *kernel.Tx, copies dedupe.Copies) error {
 			return err
 		}
 	}
-	for _, move := range []func(*kernel.Tx) error{p.moveLinks, p.moveDebts, p.moveContributions, p.moveOneOffs, p.moveTasks, p.leaveTrail} {
+	for _, move := range []func(*kernel.Tx) error{p.moveLinks, p.moveDebts, p.moveContributions, p.moveOneOffs, p.moveDecisions, p.moveSaid, p.moveTasks, p.moveSplits, p.leaveTrail} {
 		if err := move(tx); err != nil {
 			return err
 		}
@@ -94,9 +96,7 @@ func (p *plan) moveLinks(tx *kernel.Tx) error {
 		case domain.TxnLinkEventTxn:
 			next.ID = domain.EventLink(link.EventID, next.Primary(), link.CreatedAt).ID
 		case domain.TxnLinkRefundPair:
-			if keep = len(next.TxnIDs) == 2; keep {
-				next.ID = domain.RefundLink(next.TxnIDs[0], next.TxnIDs[1], link.CreatedAt).ID
-			}
+			next, keep = p.refundLink(link)
 		case domain.TxnLinkOrderGroup:
 			if order != nil { // one purchase now, of all their transactions
 				next = *order
@@ -114,6 +114,39 @@ func (p *plan) moveLinks(tx *kernel.Tx) error {
 		}
 	}
 	return nil
+}
+
+// refundLink returns the link of a refund after the plan, and whether it still is one.
+func (p *plan) refundLink(link domain.TxnLink) (domain.TxnLink, bool) {
+	link.TxnIDs = p.moved(link.TxnIDs)
+	if len(link.TxnIDs) != 2 {
+		return link, false
+	}
+	link.ID = domain.RefundLink(link.TxnIDs[0], link.TxnIDs[1], link.CreatedAt).ID
+	return link, true
+}
+
+// refundLinks returns the links of refunds as they will be, in the order of their ids.
+func (p *plan) refundLinks() []domain.TxnLink {
+	after := map[string]domain.TxnLink{}
+	for _, link := range p.links {
+		if link.Kind != domain.TxnLinkRefundPair {
+			continue
+		}
+		if p.involved(link.TxnIDs) {
+			next, keep := p.refundLink(link)
+			if !keep {
+				continue
+			}
+			link = next
+		}
+		after[link.ID] = link
+	}
+	out := make([]domain.TxnLink, 0, len(after))
+	for _, id := range slices.Sorted(maps.Keys(after)) {
+		out = append(out, after[id])
+	}
+	return out
 }
 
 // put replaces a link. Two entries can have been linked with the same record; one link stays then.
@@ -150,7 +183,7 @@ func (p *plan) moveDebts(tx *kernel.Tx) error {
 }
 
 func (p *plan) moveContributions(tx *kernel.Tx) error {
-	all, err := kernel.List(tx, kernel.Goals)
+	all, err := goalbook.All(tx, tx.Today())
 	if err != nil {
 		return err
 	}
@@ -165,7 +198,7 @@ func (p *plan) moveContributions(tx *kernel.Tx) error {
 		if !changed {
 			continue
 		}
-		if err := kernel.Put(tx, kernel.Goals, goal); err != nil {
+		if err := goalbook.Put(tx, goal); err != nil {
 			return err
 		}
 	}
@@ -192,6 +225,52 @@ func (p *plan) moveOneOffs(tx *kernel.Tx) error {
 	return kernel.SetValue(tx, kernel.Values, oneOffKey, string(raw))
 }
 
+// moveDecisions keeps what a decision to transfer money knew of: the entry that stays was there already
+// when one of its copies was.
+func (p *plan) moveDecisions(tx *kernel.Tx) error {
+	all, err := kernel.List(tx, kernel.Earmarks)
+	if err != nil {
+		return err
+	}
+	for _, e := range all {
+		if !p.isGone(e.KnownTxnIDs) {
+			continue
+		}
+		e.KnownTxnIDs = p.moved(e.KnownTxnIDs)
+		if err := kernel.Put(tx, kernel.Earmarks, e); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// moveSaid keeps what was in a balance that somebody said.
+func (p *plan) moveSaid(tx *kernel.Tx) error {
+	for _, row := range p.stays.Rows() {
+		account, err := kernel.Require(tx, kernel.Accounts, row.AccountID)
+		if err != nil {
+			return err
+		}
+		if now := p.knowing(account); !slices.EqualFunc(now.SaidBalances, account.SaidBalances, domain.SaidBalance.Is) {
+			if err := kernel.Put(tx, kernel.Accounts, now); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// knowing is an account of which each balance that had one of the copies has the entry that stays.
+func (p *plan) knowing(account domain.Account) domain.Account {
+	account.SaidBalances = slices.Clone(account.SaidBalances)
+	for i, said := range account.SaidBalances {
+		if p.isGone(said.KnownTxnIDs) {
+			account.SaidBalances[i].KnownTxnIDs = p.moved(said.KnownTxnIDs)
+		}
+	}
+	return account
+}
+
 func (p *plan) moveTasks(tx *kernel.Tx) error {
 	tasks, err := kernel.List(tx, kernel.Tasks)
 	if err != nil {
@@ -203,6 +282,30 @@ func (p *plan) moveTasks(tx *kernel.Tx) error {
 		}
 		task.RelatedID = p.now(task.RelatedID)
 		if err := kernel.Put(tx, kernel.Tasks, task); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// moveSplits keeps what the household shares with the payment that stays, so that nobody splits it a
+// second time. A payment is split once: a second cost loses its payment, as when one is deleted.
+func (p *plan) moveSplits(tx *kernel.Tx) error {
+	costs, err := kernel.List(tx, kernel.SharedExpenses)
+	if err != nil {
+		return err
+	}
+	split := make(map[string]bool)
+	for _, cost := range costs {
+		split[cost.TransactionID] = true
+	}
+	for _, cost := range costs {
+		into := p.now(cost.TransactionID)
+		if cost.TransactionID == "" || into == cost.TransactionID || split[into] {
+			continue
+		}
+		cost.TransactionID, split[into] = into, true
+		if err := kernel.Put(tx, kernel.SharedExpenses, cost); err != nil {
 			return err
 		}
 	}

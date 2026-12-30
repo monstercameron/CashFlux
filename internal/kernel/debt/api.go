@@ -5,9 +5,12 @@ package debt
 
 import (
 	"context"
+	"slices"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -22,7 +25,7 @@ import (
 // from zero to the minor unit. Then every debt gets its minimum, or what is left of it, and all other
 // money goes to one debt after the other in the chosen Order. What has already been paid toward the
 // next payment day counts as paid. Rates and minimums stay as they are today and nothing new is
-// borrowed. The part of a payment that is taxes and insurance is not in any amount here.
+// borrowed. The part of a payment that is taxes and insurance is in no amount here but Next.Includes.
 type API interface {
 	// Frame returns what the page needs around whichever of its views is open.
 	Frame(ctx context.Context) (Frame, error)
@@ -102,7 +105,7 @@ type Frame struct {
 // Planned is a debt that can be combined with others.
 type Planned struct {
 	AccountID, Name string
-	// Card is true for a credit card or a line of credit.
+	// Card is true for a credit card.
 	Card bool
 }
 
@@ -114,6 +117,10 @@ type Page struct {
 	Today time.Time
 	// CanEdit is false for a member who may only look.
 	CanEdit bool
+	// CanPay is true when the member may edit and there is a non-liability account in use to pay from.
+	CanPay bool
+	// CanMove is true when the member may edit and at least two accounts in use can transfer.
+	CanMove bool
 	// Trying is true when the view names another extra or order than the saved ones. Everything but
 	// Answer and Concerns is then about the plan that is tried.
 	Trying bool
@@ -121,6 +128,9 @@ type Page struct {
 	Answer Answer
 	// Concerns are what needs a decision, worst first and three at most.
 	Concerns []Concern
+	// Late are the payments on the debts of the page that are late, by the rule of Bills, the one that waits longest
+	// first. Each is with its debt too.
+	Late []Late
 	// Plan is nil when no debt can be planned.
 	Plan *Plan
 	// Planned are the debts in the plan, in the order in which the extra reaches them.
@@ -194,11 +204,20 @@ type End struct {
 // Next is the next payment on a debt.
 type Next struct {
 	AccountID, Name string
-	// Amount is in the currency of the debt, less what was already paid toward Day.
-	Amount money.Money
+	// Amount is in the currency of the debt, less what was already paid toward Day. Includes is what is paid on
+	// top of it for taxes and insurance.
+	Amount, Includes money.Money
 	// Day is zero when the account has no payment day.
 	Day time.Time
 }
+
+// ToPay is all of the payment, with the taxes and insurance on top of it.
+func (n Next) ToPay() money.Money {
+	return money.New(n.Amount.Amount+n.Includes.Amount, n.Amount.Currency)
+}
+
+// Passed reports that the day of the payment is behind today. Without a payment day there is none to pass.
+func (n Next) Passed(today time.Time) bool { return !n.Day.IsZero() && n.Day.Before(today) }
 
 // ConcernKind says what is wrong.
 type ConcernKind string
@@ -280,6 +299,20 @@ type Stop struct {
 	Road Road
 }
 
+// GoneFirst are the debts that are gone in the month in which the first one is. There are none when the plan does
+// not end.
+func (s Stop) GoneFirst() []RoadDebt {
+	debts := s.Road.Debts
+	if s.Effect == Still || len(debts) == 0 {
+		return nil
+	}
+	later := func(d RoadDebt) bool { return dateutil.MonthStart(d.Done) != dateutil.MonthStart(debts[0].Done) }
+	if at := slices.IndexFunc(debts, later); at >= 0 {
+		return debts[:at]
+	}
+	return debts
+}
+
 // Road is what is left of each debt over time, in the base currency.
 type Road struct {
 	// Days are today and then the last payment day of each month of the plan. Beyond about 60 only some
@@ -333,11 +366,17 @@ type Row struct {
 	AccountID, Name string
 	// Owed is in the currency of the account. It is nil when the balance cannot be worked out.
 	Owed *money.Money
-	// Next is the next payment of a debt in the plan.
+	// Next is the next payment of a debt in the plan. Its day has passed when that payment is late, and also
+	// when it can still be booked or a part of it came in.
 	Next Next
+	// Late are its payments that are late, also when the debt is outside the plan.
+	Late []Late
 	// Rate is the yearly rate as a fraction: 0.2499 for 24.99%. Nil means that nobody entered one,
 	// which is not the same as zero.
 	Rate *money.Rate
+	// NextRate begins after today on RateFrom, and Done counts with it. It is nil when Rate stays.
+	NextRate *money.Rate
+	RateFrom time.Time
 	// Done is a day in the month of the last payment, or zero for a debt that is never paid off.
 	Done time.Time
 	// More is what a debt in the plan gets on top of its minimum once others are gone. It is nil when no
@@ -348,7 +387,13 @@ type Row struct {
 	// an exchange rate, for ExchangeMissing.
 	Reason   Reason
 	Currency string
+	// WrongBalance is about how much more is owed on a loan than its balance says when payments lowered
+	// it by their interest too. Unlike Page.Concerns (capped at three), every affected row carries it.
+	WrongBalance *money.Money
 }
+
+// Late is a payment that is late.
+type Late = kernelread.Late
 
 // Handover says from when on a debt gets more than its minimum, and thanks to whom.
 type Handover struct {
@@ -413,11 +458,12 @@ type State string
 
 // The states of a debt.
 const (
-	InPlan    State = "inPlan"    // the plan clears it
-	Endless   State = "endless"   // it is in the plan, and the plan never clears it
-	OutOfPlan State = "outOfPlan" // Reason says why
-	PaidOff   State = "paidOff"   // nothing is owed
-	InFavor   State = "inFavor"   // too much was paid
+	InPlan     State = "inPlan"     // the plan clears it
+	Endless    State = "endless"    // it is in the plan, and the plan never clears it
+	OutOfPlan  State = "outOfPlan"  // Reason says why
+	PaidOff    State = "paidOff"    // nothing is owed
+	NotStarted State = "notStarted" // owes nothing yet and its start day is after today
+	InFavor    State = "inFavor"    // too much was paid
 )
 
 // Detail is one debt. Its amounts are in the currency of the account.
@@ -428,6 +474,8 @@ type Detail struct {
 	Gone  bool
 	// CanEdit is false for a member who may only look.
 	CanEdit bool
+	// CanPay is true when the member may edit and another account in use can fund a payment or move.
+	CanPay bool
 	// CanPlan says whether SetInPlan would be accepted.
 	CanPlan bool
 	// IsLoan and IsCard say which other view knows more about it.

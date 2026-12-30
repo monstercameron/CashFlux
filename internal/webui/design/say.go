@@ -42,11 +42,73 @@ func Figure(name, text string, tone Tone) Part {
 }
 
 // Word is an ordinary value inside a sentence, such as a name or a day.
-func Word(name, text string) Part { return Part{Name: name, Text: text} }
+func Word(name, text string) Part { return Part{Name: name, Text: Isolated(text)} }
+
+// Named is the name of a record for a message that is not a Sentence. The name may be in any script.
+func Named(name, text string) i18n.Arg { return i18n.Str(name, Isolated(text)) }
+
+// Isolated keeps a name in Hebrew or Arabic from turning around what stands beside it: "عمل: $2,500" was drawn
+// with the amount before the name and its sign at the wrong end. So does a mark for the direction that nobody sees and
+// that comes along with copied text. The marks around the name cannot be seen.
+// A list whose names are isolated already stays as it is, but nothing in it stays open.
+func Isolated(text string) string {
+	const isolate, end = "\u2068", "\u2069"
+	depth, wrap := 0, false
+	for _, r := range text {
+		switch {
+		case r >= '\u2066' && r <= '\u2068':
+			if depth == 0 && r != '\u2068' {
+				wrap = true
+			}
+			depth++
+		case r == '\u2069':
+			if depth == 0 {
+				wrap = true
+			} else {
+				depth--
+			}
+		case depth == 0 && bidiTurns(r):
+			wrap = true
+		}
+	}
+	if !wrap {
+		if depth == 0 {
+			return text
+		}
+		return text + strings.Repeat(end, depth)
+	}
+	var b strings.Builder
+	b.Grow(len(text) + len(isolate) + len(end))
+	b.WriteString(isolate)
+	depth = 1
+	for _, r := range text {
+		switch {
+		case r >= '\u2066' && r <= '\u2068':
+			depth++
+			b.WriteRune(r)
+		case r == '\u2069':
+			if depth == 1 {
+				b.WriteString(isolate)
+			} else {
+				depth--
+			}
+			b.WriteRune(r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	b.WriteString(strings.Repeat(end, depth))
+	return b.String()
+}
+
+func bidiTurns(r rune) bool {
+	return r == '\u200f' || r == '\u061c' || r >= '\u202a' && r <= '\u202e' || r == '\u2066' || r == '\u2067' ||
+		unicode.In(r, unicode.Hebrew, unicode.Arabic, unicode.Syriac, unicode.Thaana, unicode.Nko)
+}
 
 // Link is a part that leads somewhere, such as "Goals" in "Choose its account on {place}.". href is as in
 // a Row.
-func Link(name, text, href string) Part { return Part{Name: name, Text: text, Href: href} }
+func Link(name, text, href string) Part { return Part{Name: name, Text: Isolated(text), Href: href} }
 
 // Sentence is a message from the catalogue with values in it. Translators see one whole
 // sentence, "You can spend {amount} until {day}.", and may reorder the values.
@@ -86,7 +148,7 @@ func (s Sentence) resolve(ctx context.Context, value func(i int, p Part) string)
 		args = append(args, i18n.Str(part.Name, value(i, part)))
 	}
 	if s.Plural {
-		args = append(args, i18n.Int("count", s.Count))
+		args = append(args, Count("count", s.Count))
 		return i18n.Plural(ctx, s.Key, float64(s.Count), args...)
 	}
 	return i18n.T(ctx, s.Key, args...)

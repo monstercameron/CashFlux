@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
@@ -22,7 +23,7 @@ func refNewPayments(account domain.Account, rows []domain.Transaction, refunds m
 	}
 	convention, buys := reconcile.ConventionFor(account), bought(account, rows)
 	for _, row := range rows {
-		m := move{day: time.Date(row.Date.Year(), row.Date.Month(), row.Date.Day(), 0, 0, 0, 0, time.UTC)}
+		m := move{id: row.ID, day: time.Date(row.Date.Year(), row.Date.Month(), row.Date.Day(), 0, 0, 0, 0, time.UTC)}
 		if m.day.After(p.today) {
 			continue
 		}
@@ -42,7 +43,7 @@ func refNewPayments(account domain.Account, rows []domain.Transaction, refunds m
 			continue
 		}
 		p.moves = append(p.moves, m)
-		if p.first.IsZero() || m.day.Before(p.first) {
+		if !m.day.IsZero() && !dateutil.Mistyped(m.day) && (p.first.IsZero() || m.day.Before(p.first)) {
 			p.first = m.day
 		}
 	}

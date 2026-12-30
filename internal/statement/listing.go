@@ -5,6 +5,7 @@ package statement
 import (
 	"regexp"
 	"strings"
+	"time"
 )
 
 const (
@@ -47,6 +48,12 @@ func isLabelForNumber(text string) bool {
 	return false
 }
 
+// endsMarked reports whether a text ends with a whole number that is written like an amount.
+func endsMarked(text string) bool {
+	found := endsWithWholeOne.FindStringSubmatch(" " + text)
+	return found != nil && markedWhole(found[2])
+}
+
 // listed returns the day, the text, the amount and the balance of a line of a printed statement.
 // When whole is true, the currency is known to have no decimals, so whole-number amounts are
 // accepted. What is missing is empty.
@@ -72,29 +79,109 @@ func listed(raw string, whole bool) []string {
 	return []string{parts[1], strings.TrimSpace(parts[2]), "", ""}
 }
 
+// onlyDays reports whether a line of a printed statement holds nothing but days, such as the period, or a
+// word with a number that looks like a day, such as "Page 1 of 3". Neither is a payment.
+func onlyDays(raw string, cells []string) bool {
+	if cells[0] == "" || cells[2] != "" {
+		return false
+	}
+	if !isDay(cells[0]) && !yearless(cells[0]) {
+		return true
+	}
+	rest := regexpDays.ReplaceAllString(" "+raw+" ", " ")
+	return strings.Trim(strings.NewReplacer(" to ", " ", " through ", " ", " until ", " ", " bis ", " ", " t/m ", " ", " au ", " ", " al ", " ").Replace(strings.ToLower(rest)), " \t-\u2013\u2014.,:") == ""
+}
+
+var regexpDays = regexp.MustCompile(printedDay + `|\b(?:19|20)\d{2}\b`)
+
+// yearless reports whether a text is a day without its year.
+func yearless(text string) bool {
+	o := dayOptions{last: time.Date(2000, 12, 31, 0, 0, 0, 0, time.UTC)}
+	_, monthFirst := readDay(text, MonthDay, o)
+	_, dayFirst := readDay(text, DayMonth, o)
+	return monthFirst == nil || dayFirst == nil
+}
+
 // listing reads a text without columns: the lines that begin with a day. Everything else on a printed
-// statement is headings, addresses and sums. When no more of those lines have an amount than have
-// none, the text was not kept in lines, and it is refused.
+// statement is headings, addresses and sums. A heading can say the direction of the lines below it, and the
+// first and the last balance are kept to check them; what else ends with an amount is noted as left out,
+// since some banks print the day of several payments only once. When no more of those lines have an amount
+// than have none, the text was not kept in lines, and it is refused.
 func listing(lines []textLine, whole bool) (Source, error) {
 	s := Source{Whole: whole}
 	priced := 0
+	section := ""
+	var start, end statedOnce
 	for _, line := range lines {
-		for _, day := range fullDay.FindAllString(line.text, -1) {
-			if t, err := readDay(day, MonthDay, dayOptions{}); err == nil && t.After(s.Last) {
-				s.Last = t
+		if amount, first, last := stated(line.text); first || last {
+			if first {
+				start.add(amount)
+			} else {
+				end.add(amount)
 			}
+			section = ""
+			s.omit(OmittedUndated, strings.Join(strings.Fields(line.text), " "))
+			continue
 		}
 		cells := listed(line.text, whole)
 		if cells[0] == "" {
+			priced := endsWithAmount.MatchString(" "+line.text) || whole && endsMarked(line.text)
+			if priced {
+				s.omit(OmittedUndated, strings.Join(strings.Fields(line.text), " "))
+			}
+			// A heading with an amount is a line of a summary.
+			if found, ends := sectionOf(line.text); ends || priced {
+				section = ""
+			} else if found != "" {
+				section = found
+			}
+			continue
+		}
+		if onlyDays(line.text, cells) {
 			continue
 		}
 		if cells[2] != "" {
 			priced++
 		}
-		s.Lines = append(s.Lines, SourceLine{Number: line.number, Raw: line.text, Cells: cells})
+		s.Lines = append(s.Lines, SourceLine{Number: line.number, Raw: line.text, Cells: cells, Section: section})
 	}
 	if priced*2 <= len(s.Lines) {
 		return Source{}, ErrKind
 	}
+	s.Start, s.End = start.value(), end.value()
+	s.readEnd(lines)
 	return s, nil
+}
+
+// readEnd finds the latest day of a printed statement in either order. The headings also show the order when
+// one of their days can be read in it only, such as 31/12/2026. The text of a payment shows none: a trip can
+// be booked in the words of another country.
+func (s *Source) readEnd(lines []textLine) {
+	monthFirst, dayFirst, next := false, false, 0
+	for _, line := range lines {
+		payment := next < len(s.Lines) && s.Lines[next].Number == line.number
+		if payment {
+			next++
+		}
+		for _, day := range fullDay.FindAllString(line.text, -1) {
+			month, errMonth := readDay(day, MonthDay, dayOptions{})
+			other, errOther := readDay(day, DayMonth, dayOptions{})
+			if month.After(s.Last) {
+				s.Last = month
+			}
+			if other.After(s.LastDayFirst) {
+				s.LastDayFirst = other
+			}
+			if !payment {
+				monthFirst = monthFirst || errMonth == nil && errOther != nil
+				dayFirst = dayFirst || errMonth != nil && errOther == nil
+			}
+		}
+	}
+	switch {
+	case monthFirst && !dayFirst:
+		s.Shown = MonthDay
+	case dayFirst && !monthFirst:
+		s.Shown = DayMonth
+	}
 }

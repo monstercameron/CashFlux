@@ -7,10 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -50,46 +48,44 @@ func date(day, today time.Time) string {
 
 // alone writes a day that stands by itself, such as under a column: "Today", "Mar 3".
 func alone(ctx context.Context, day, today time.Time) string {
-	text := design.DayAlone(ctx, day, today)
-	_, first := utf8.DecodeRuneInString(text)
-	return strings.ToUpper(text[:first]) + text[first:]
-}
-
-func joinCurrencies(ctx context.Context, codes []string) string {
-	return strings.Join(codes, i18n.T(ctx, "web.networth.sep"))
+	return design.DayStarts(ctx, day, today)
 }
 
 func currencies(ctx context.Context, codes []string) design.Part {
-	return design.Word("currencies", joinCurrencies(ctx, codes))
+	return design.Word("currencies", design.Listed(ctx, codes))
 }
 
-func plural(ctx context.Context, key string, count int, args ...i18n.Arg) string {
-	return i18n.Plural(ctx, key, float64(count), append(args, i18n.Int("count", count))...)
-}
-
-// says is a paragraph in a panel or a drawer, drawn again when its words change.
+// says is a paragraph in a panel or a drawer, drawn again when its words or the language change.
 func says(sentences rx.Getter[[]design.Sentence]) h.Node {
-	return h.Key(func(t *rx.Track) string {
-		var text strings.Builder
-		for _, s := range sentences(t) {
-			text.WriteString(s.Key + strconv.Itoa(s.Count))
-			for _, part := range s.Parts {
-				text.WriteString(" " + part.Text)
+	return h.If(rx.Const(true), func(ctx context.Context) h.Node {
+		language := design.Tongue(ctx)
+		return h.Key(func(t *rx.Track) string {
+			list := sentences(t)
+			if len(list) == 0 {
+				return ""
 			}
-		}
-		return text.String()
-	}, func(ctx context.Context, text string) h.Node {
-		if text == "" {
-			return h.Fragment()
-		}
-		items := []h.Item{ds.Prose}
-		for i, s := range sentences(rx.Untracked()) {
-			if i > 0 {
-				items = append(items, h.T(" "))
+			var text strings.Builder
+			text.WriteString(language(t))
+			for _, s := range list {
+				text.WriteString(s.Key + strconv.Itoa(s.Count))
+				for _, part := range s.Parts {
+					text.WriteString(" " + part.Text)
+				}
 			}
-			items = append(items, s.Nodes(ctx))
-		}
-		return h.P(items...)
+			return text.String()
+		}, func(ctx context.Context, text string) h.Node {
+			if text == "" {
+				return h.Fragment()
+			}
+			items := []h.Item{ds.Prose}
+			for i, s := range sentences(rx.Untracked()) {
+				if i > 0 {
+					items = append(items, h.T(" "))
+				}
+				items = append(items, s.Nodes(ctx))
+			}
+			return h.P(items...)
+		})
 	})
 }
 

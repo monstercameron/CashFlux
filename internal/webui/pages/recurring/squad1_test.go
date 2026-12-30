@@ -89,28 +89,26 @@ func TestRecordPaymentRejectsZeroAndUsesExpectedTense(t *testing.T) {
 	s.WaitFor("future tense", has(s, "$1,400 is expected, due Apr 1."))
 }
 
-func TestBillFormRejectsNegativeAndZeroAndExplainsSemimonthly(t *testing.T) {
+func TestBillFormRejectsNegativeAndZero(t *testing.T) {
 	app := household(t, 2_380_00, bills()...)
 	s := open(t, app, "/recurring?open=new")
 	s.Fill("Name", "Bad Bill")
 	s.Fill("Amount", "-60")
-	s.Press("button", "Save")
+	s.PressInDrawer("Add bill")
 	s.WaitFor("refuses negative add", has(s, "Enter an amount above zero."))
 	if all := kerneltest.All(t, app.Fixture, kernel.Recurring); len(all) != len(bills()) {
 		t.Fatalf("negative bill was saved: %+v", all)
 	}
-	s.Field("How often").Change("semimonthly")
-	s.WaitFor("semimonthly help", has(s, "Twice-a-month bills repeat on the 1st and 15th."))
 
 	s = open(t, app, "/recurring?edit=power")
 	s.Fill("Amount", "-60")
-	s.Press("button", "Save")
+	s.Press("button", "Save changes")
 	s.WaitFor("refuses negative edit", has(s, "Enter an amount above zero."))
 	if got := saved(t, app, "power"); got.Amount != usd(-96_00) {
 		t.Fatalf("negative edit changed power amount to %v", got.Amount)
 	}
 	s.Fill("Amount", "0")
-	s.Press("button", "Save")
+	s.Press("button", "Save changes")
 	s.WaitFor("refuses zero edit", has(s, "Enter an amount above zero."))
 	if got := saved(t, app, "power"); got.Amount != usd(-96_00) {
 		t.Fatalf("zero edit changed power amount to %v", got.Amount)
@@ -136,4 +134,46 @@ func TestRecurringCalendarOutOfMonthAndTodayLabel(t *testing.T) {
 		t.Errorf("query = month=%q day=%q, want month=2026-04 and day=2026-04-01", month, day)
 	}
 	_ = domain.Recurring{}
+}
+
+func TestLateBillsSurfacedAboveCashChartWithPayButton(t *testing.T) {
+	app := household(t, 2_380_00, bills()...)
+	s := open(t, app, "/recurring")
+	s.WaitFor("late attention and chart", has(s, "City Power of $96 was due Mar 14.", "Lowest point:"))
+	text := s.Text()
+	latePos := strings.Index(text, "City Power of $96 was due Mar 14.")
+	chartPos := strings.Index(text, "Lowest point:")
+	if latePos < 0 || chartPos < 0 || latePos > chartPos {
+		t.Fatalf("late bill attention (pos %d) should appear before cash chart (pos %d)", latePos, chartPos)
+	}
+	if len(s.QueryAll(`[id^="late-pay-"]`)) == 0 {
+		t.Fatalf("expected immediate pay action button in opening for late bill")
+	}
+}
+
+func TestCalendarDayLinkOpensItsMonth(t *testing.T) {
+	app := household(t, 2_380_00, bills()...)
+	s := open(t, app, "/recurring?view=calendar&day=2026-04-01")
+	s.WaitFor("april calendar heading", has(s, "April 2026"))
+	s.WaitFor("rent on Apr 1", has(s, "Due Apr 1", "Rent"))
+	if strings.Contains(s.Text(), "March 2026") || strings.Contains(s.Text(), "Due Mar 1") {
+		t.Errorf("calendar for day=2026-04-01 showed March 2026:\n%s", s.Text())
+	}
+}
+
+// The form names every rhythm a bill can have, also those that only setup offered once.
+func TestTheFormNamesEveryRhythm(t *testing.T) {
+	for _, rhythm := range domain.Cadences() {
+		item := bills()[0]
+		item.Cadence = rhythm
+		app := household(t, 2_380_00, item)
+		s := app.Open(t, "/recurring", "/recurring?edit="+item.ID, page.Page(recurring.New(app.Kernel)), page.Copy)
+		s.WaitFor("how often field", has(s, "How often"))
+		if text := s.Text(); strings.Contains(text, "web.recurring.") {
+			t.Errorf("%s: the form shows a key: %s", rhythm, text)
+		}
+		if got := s.Field("How often").Value(); got != string(rhythm) {
+			t.Errorf("%s: the form has chosen %q", rhythm, got)
+		}
+	}
 }

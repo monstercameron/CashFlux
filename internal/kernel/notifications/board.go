@@ -6,12 +6,10 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/kernel"
-	"github.com/monstercameron/CashFlux/internal/kernelread"
-	"github.com/monstercameron/CashFlux/internal/notificationview"
+	"github.com/monstercameron/CashFlux/internal/kernelread/neededrates"
 	"github.com/monstercameron/CashFlux/internal/notify"
 	"github.com/monstercameron/CashFlux/internal/notifyfeed"
 )
@@ -27,7 +25,7 @@ func (s service) Alerts(ctx context.Context, view View) (Board, error) {
 		if board.Members, err = members(r); err != nil {
 			return board, err
 		}
-		if board.Missing, err = missing(r, now); err != nil {
+		if board.Missing, err = neededrates.Of(r, now); err != nil {
 			return board, err
 		}
 		items, err := loadItems(r)
@@ -37,7 +35,9 @@ func (s service) Alerts(ctx context.Context, view View) (Board, error) {
 		items = slices.DeleteFunc(items, func(i notifyfeed.Item) bool {
 			return view.MemberID != "" && i.MemberID != "" && i.MemberID != view.MemberID
 		})
-		notificationview.SortForAttention(items)
+		if err := sortForAttention(r, items); err != nil {
+			return board, err
+		}
 		since := view.Since
 		if since.IsZero() {
 			since = board.LastVisit
@@ -86,27 +86,6 @@ func byKind(severity Severity, list []Alert) []KindEntry {
 	return out
 }
 
-// missing returns the currencies without a rate that the rules need.
-func missing(r kernel.Reader, now time.Time) ([]string, error) {
-	household, err := kernel.Settings(r)
-	if err != nil {
-		return nil, err
-	}
-	accounts, err := kernel.List(r, kernel.Accounts)
-	if err != nil {
-		return nil, err
-	}
-	transactions, err := kernel.List(r, kernel.Transactions)
-	if err != nil {
-		return nil, err
-	}
-	budgets, err := kernel.List(r, kernel.Budgets)
-	if err != nil {
-		return nil, err
-	}
-	return notifyfeed.Missing(now, kernelread.Rates(household), accounts, transactions, budgets), nil
-}
-
 // kindOf reads the kind of an alert from its id. An account that is low is overdrawn when that is
 // critical.
 func kindOf(id string, severity Severity) Kind {
@@ -126,12 +105,18 @@ func kindOf(id string, severity Severity) Kind {
 			return Overdrawn
 		}
 		return BalanceLow
+	case notify.RuleRunsShort:
+		return RunsShort
+	case notify.RuleOverLimit:
+		return OverLimit
 	case notify.RuleLarge:
 		return LargeCharge
 	case notify.RuleUnusual:
 		return UnusualCharge
 	case notify.RulePaycheck:
 		return Paycheck
+	case notify.RulePayAbsent:
+		return PayAbsent
 	case notify.RuleTaskReminder:
 		return TaskDue
 	case notify.RuleDigest:

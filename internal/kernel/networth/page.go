@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountkind"
@@ -22,19 +23,20 @@ import (
 )
 
 func (f *facts) page() (Page, error) {
-	out := Page{Today: f.today, Empty: len(f.accounts) == 0, InUse: len(f.accounts)}
+	out := Page{Today: f.today, Empty: len(f.accounts) == 0, InUse: len(f.accounts), Member: f.member, Members: f.members}
 	if out.Empty {
 		return out, nil
 	}
-	counted, missing := ledger.Convertible(f.accounts, f.rates)
+	counted := ledger.Convertible(f.accounts, f.rates)
 	first := ledger.Begins(counted, f.transactions, f.now)
 	out.Window = f.window(first)
-	bridge, listed, err := f.compare(out.Window.From, f.today)
+	bridge, listed, miss, err := f.compare(out.Window.From, f.today)
 	if err != nil {
 		return Page{}, err
 	}
 	out.Counted, out.Start = len(counted), f.base(bridge.StartMinor)
-	out.Net = kernel.Total{Amount: f.base(bridge.EndMinor), Missing: missing}
+	out.Net = kernel.Total{Amount: f.base(bridge.EndMinor), Missing: miss.Net}
+	out.Missing = miss.Net
 	out.Accounts = slices.SortedFunc(slices.Values(listed), func(a, b Account) int {
 		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID))
 	})
@@ -44,25 +46,26 @@ func (f *facts) page() (Page, error) {
 		}
 	}
 	if len(counted) == 0 {
-		zero := kernel.Total{Amount: f.base(0), Missing: missing}
-		out.Own.Total, out.Owe.Total, out.Reserve.Cash = zero, zero, f.base(0)
-		out.Answer, err = f.answer(out, missing)
+		out.Own.Total = kernel.Total{Amount: f.base(0), Missing: miss.Own}
+		out.Owe.Total = kernel.Total{Amount: f.base(0), Missing: miss.Owe}
+		out.Reserve.Cash = f.base(0)
+		out.Answer, err = f.answer(out)
 		return out, err
 	}
 	out.Steps = f.steps(bridge)
-	if out.Answer, err = f.answer(out, missing); err != nil {
+	if out.Answer, err = f.answer(out); err != nil {
 		return Page{}, err
 	}
 	hist, err := f.buildHistory(out.Window, first, counted)
 	if err != nil {
 		return Page{}, err
 	}
-	if err := f.balanceSheet(&out, listed, missing, hist.now); err != nil {
+	if err := f.balanceSheet(&out, listed, miss, hist.now); err != nil {
 		return Page{}, err
 	}
 	out.Movers = movers(listed)
 	f.trust(&out, counted, listed)
-	out.Points = hist.points
+	out.Points, out.Missing = hist.points, hist.missing
 	out.Course = course(out.Points, out.Window.step())
 	if out.Marks, err = f.marks(out.Points); err != nil {
 		return Page{}, err
@@ -81,21 +84,25 @@ func (f *facts) bridge(from, to time.Time) (attribution.Bridge, error) {
 
 // compare explains the change from the beginning of one day to the beginning of another, or to the
 // end of today, and describes every account in use at that time.
-func (f *facts) compare(from, to time.Time) (attribution.Bridge, []Account, error) {
+func (f *facts) compare(from, to time.Time) (attribution.Bridge, []Account, balancesheet.Missing, error) {
 	last := f.lastDay(to)
 	balances, err := f.balances(last)
 	if err != nil {
-		return attribution.Bridge{}, nil, err
+		return attribution.Bridge{}, nil, balancesheet.Missing{}, err
+	}
+	miss, err := balancesheet.MissingFrom(f.accounts, balances, f.rates)
+	if err != nil {
+		return attribution.Bridge{}, nil, balancesheet.Missing{}, err
 	}
 	bridge, err := f.bridge(from, to)
 	if err != nil {
-		return attribution.Bridge{}, nil, err
+		return attribution.Bridge{}, nil, balancesheet.Missing{}, err
 	}
 	listed, err := f.list(balances, bridge)
 	if err != nil {
-		return attribution.Bridge{}, nil, err
+		return attribution.Bridge{}, nil, balancesheet.Missing{}, err
 	}
-	return bridge, listed, share(listed)
+	return bridge, listed, miss, share(listed)
 }
 
 // lastDay is the last day of a time that ends when a day begins, or at the end of today.
@@ -169,10 +176,10 @@ func absMagnitude(v int64) uint64 {
 }
 
 // answer puts the outcome in a few facts.
-func (f *facts) answer(page Page, missing []string) (Answer, error) {
+func (f *facts) answer(page Page) (Answer, error) {
 	zero := f.base(0)
 	switch {
-	case page.Counted == 0 && len(missing) > 0:
+	case page.Counted == 0 && len(page.Net.Missing) > 0:
 		return Answer{Way: NoRates, Amount: zero, Change: zero}, nil
 	case page.Counted == 0:
 		return Answer{Way: NoneCounted, Amount: zero, Change: zero}, nil
@@ -237,7 +244,7 @@ func (f *facts) list(balances map[string]money.Money, b attribution.Bridge) ([]A
 		}
 		owned, _ := balancesheet.SideOf(account, stated.Amount)
 		row := Account{
-			ID: account.ID, Name: account.Name, Kind: accountkind.Of(account, f.today), Owed: !owned,
+			ID: account.ID, Name: account.Name, Kind: accountkind.Of(account, f.today), Owed: !owned, Debt: account.IsLiability(),
 			Held: held, Checked: dateutil.RecordedDay(account.BalanceAsOf, f.now),
 		}
 		move, rated := moves[account.ID]
@@ -289,8 +296,14 @@ func share(listed []Account) error {
 	return nil
 }
 
+// byWorth puts the largest first. Of two that are equal the first by name comes first, as on the page of accounts: the
+// percent that is left over by rounding goes to that one.
 func byWorth(a, b Account) int {
-	return cmp.Or(cmp.Compare(b.Worth.Amount, a.Worth.Amount), cmp.Compare(a.ID, b.ID))
+	return cmp.Or(cmp.Compare(b.Worth.Amount, a.Worth.Amount), byName(a, b))
+}
+
+func byName(a, b Account) int {
+	return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.ID, b.ID))
 }
 
 // movers are the accounts behind the change. What they moved adds up to it, so an account that is
@@ -298,19 +311,18 @@ func byWorth(a, b Account) int {
 func movers(listed []Account) []Account {
 	out := slices.DeleteFunc(slices.Clone(listed), func(a Account) bool { return a.LeftOut != "" || a.Move.IsZero() })
 	slices.SortFunc(out, func(a, b Account) int {
-		return cmp.Or(cmp.Compare(size(b.Move), size(a.Move)), cmp.Compare(a.ID, b.ID))
+		return cmp.Or(cmp.Compare(size(b.Move), size(a.Move)), byName(a, b))
 	})
 	return out
 }
 
 // balanceSheet fills in the two sides and what they say together from the shared history point.
-func (f *facts) balanceSheet(out *Page, listed []Account, missing []string, now balancesheet.Point) error {
-	total := func(amount int64) kernel.Total { return kernel.Total{Amount: f.base(amount), Missing: missing} }
+func (f *facts) balanceSheet(out *Page, listed []Account, miss balancesheet.Missing, now balancesheet.Point) error {
 	var err error
-	if out.Own, err = f.side(listed, false, total(now.AssetsMinor)); err != nil {
+	if out.Own, err = f.side(listed, false, kernel.Total{Amount: f.base(now.AssetsMinor), Missing: miss.Own}); err != nil {
 		return err
 	}
-	if out.Owe, err = f.side(listed, true, total(now.LiabilitiesMinor)); err != nil {
+	if out.Owe, err = f.side(listed, true, kernel.Total{Amount: f.base(now.LiabilitiesMinor), Missing: miss.Owe}); err != nil {
 		return err
 	}
 	if now.AssetsMinor > 0 {
@@ -366,11 +378,26 @@ func (f *facts) reserve(out *Page, listed []Account) error {
 			}
 		}
 	}
-	spending, err := cashflow.Typical(budgeting.NewNettedLedger(f.transactions, f.links), f.accounts, f.rates, f.today, typicalMonths)
+	var cashMissing []string
+	for _, account := range f.accounts {
+		if !accountkind.Counts(account) || f.rates.Has(account.Currency) {
+			continue
+		}
+		row := byID[account.ID]
+		stated := row.Held.Amount
+		if row.Owed {
+			stated = -stated
+		}
+		if stated != 0 && accountkind.Spendable(account, stated, f.today) {
+			cashMissing = append(cashMissing, account.Currency)
+		}
+	}
+	spending, err := cashflow.Typical(budgeting.NewNettedLedgerAsOf(f.spent, f.today, f.links), f.household, f.rates, f.today, typicalMonths, f.onCards)
 	if err != nil {
 		return err
 	}
-	out.Reserve = Reserve{Cash: cash, Spending: kernel.Total{Amount: spending.Cost, Missing: spending.Missing}, Months: spending.Months}
+	missing := slices.Compact(slices.Sorted(slices.Values(slices.Concat(cashMissing, spending.Missing))))
+	out.Reserve = Reserve{Cash: cash, Missing: missing, Spending: kernel.Total{Amount: spending.Cost, Missing: spending.Missing}, Months: spending.Months}
 	out.Reserve.Tenths, out.Reserve.Known, err = cashflow.MonthsCovered(cash, spending.Cost)
 	return err
 }

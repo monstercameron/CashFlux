@@ -20,18 +20,21 @@ import (
 // ones it cannot be told. It calls none of them on time or late: a bank books a payment later than it
 // was made, so the records do not show that.
 func payments(ctx context.Context, page rx.Getter[credit.Page]) h.Node {
+	language := design.Tongue(ctx)
 	title := kit.Fn(func(t *rx.Track) string {
+		_ = language(t)
 		paid := page(t).Payments
 		if paid.Judged == 0 {
 			return i18n.T(ctx, "web.credit.paid.none")
 		}
-		return i18n.Plural(ctx, "web.credit.paid.title", float64(paid.Judged), i18n.Int("paid", paid.Paid), i18n.Int("count", paid.Judged))
+		return design.Plural(ctx, "web.credit.paid.title", paid.Judged, i18n.Int("paid", paid.Paid))
 	})
 	return design.Panel(ctx, widgets.PanelOpts{
 		Title: title, HeadingLevel: 2,
 		Subtitle: kit.Fn(func(t *rx.Track) string {
+			_ = language(t)
 			paid := page(t).Payments
-			count := i18n.Int("count", paid.Unsure)
+			count := design.Count("count", paid.Unsure)
 			switch {
 			case paid.Judged == 0 && paid.Unsure == 0:
 				return i18n.T(ctx, "web.credit.paid.empty")
@@ -44,6 +47,7 @@ func payments(ctx context.Context, page rx.Getter[credit.Page]) h.Node {
 		}),
 		Body: func(ctx context.Context) h.Node {
 			return design.Rows(ctx, design.RowsOpts{Label: title, Plain: true, Rows: func(t *rx.Track) []design.Row {
+				_ = language(t)
 				p := page(t)
 				rows := make([]design.Row, len(p.Payments.Cards))
 				for i, card := range p.Payments.Cards {
@@ -56,7 +60,7 @@ func payments(ctx context.Context, page rx.Getter[credit.Page]) h.Node {
 }
 
 func months(ctx context.Context, paid credit.Payments) string {
-	return i18n.Plural(ctx, "web.credit.paid.months", float64(paid.Months), i18n.Int("count", paid.Months))
+	return design.Plural(ctx, "web.credit.paid.months", paid.Months)
 }
 
 func paidRow(ctx context.Context, p credit.Page, card credit.CardPayments) design.Row {
@@ -73,7 +77,7 @@ func paidRow(ctx context.Context, p credit.Page, card credit.CardPayments) desig
 		return row
 	}
 	if card.Judged > 0 {
-		row.Reading = i18n.T(ctx, "web.credit.paid.card", i18n.Int("paid", card.Paid), i18n.Int("count", card.Judged))
+		row.Reading = i18n.T(ctx, "web.credit.paid.card", i18n.Int("paid", card.Paid), design.Count("count", card.Judged))
 	}
 	if count := len(card.After); count > 0 {
 		last := card.After[0]
@@ -81,13 +85,13 @@ func paidRow(ctx context.Context, p credit.Page, card credit.CardPayments) desig
 		if count > 1 {
 			key += "More"
 		}
-		row.Facts = []design.Fact{{Text: i18n.Plural(ctx, key, float64(last.Days), i18n.Int("count", last.Days),
-			i18n.Int("payments", count), i18n.Str("day", design.Day(ctx, last.Due, p.Today)))}}
+		row.Facts = []design.Fact{{Text: i18n.Plural(ctx, key, float64(last.Days), design.Count("count", last.Days),
+			design.Count("payments", count), i18n.Str("day", design.Day(ctx, last.Due, p.Today)))}}
 	}
 	if len(card.Missed) > 0 {
 		notFound(ctx, p, card, &row)
 	}
-	var found []credit.Credit
+	var found credit.Credits
 	for _, due := range card.Unsure {
 		found = append(found, due.Credits...)
 	}
@@ -109,7 +113,7 @@ func notFound(ctx context.Context, p credit.Page, card credit.CardPayments, row 
 	day := i18n.Str("day", design.Day(ctx, last.Due, p.Today))
 	row.NoteTone, row.Note = design.Watch, i18n.T(ctx, "web.credit.paid.missing", day)
 	if count := len(card.Missed); count > 1 {
-		row.Note = i18n.Plural(ctx, "web.credit.paid.missingMore", float64(count), i18n.Int("count", count), day)
+		row.Note = design.Plural(ctx, "web.credit.paid.missingMore", count, day)
 	}
 	row.Actions = []widgets.Action{{
 		ID: "transactions", Label: kit.Msg("web.credit.paid.look"), Variant: kit.Ghost,

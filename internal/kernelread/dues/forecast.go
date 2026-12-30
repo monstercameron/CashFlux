@@ -4,31 +4,46 @@ package dues
 
 import (
 	"cmp"
+	"errors"
 	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
-	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/recurringview"
+	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
 // Forecast plays everything that is known to come up to a day against the household's cash and
 // savings, in the household's currency.
 func (b Book) Forecast(to time.Time) (Forecast, error) {
+	return b.ForecastFor(to, nil)
+}
+
+// ForecastFor plays everything that is known to come up to a day against the cash and savings in
+// view (all of the household's when inView is nil), in the household's currency.
+func (b Book) ForecastFor(to time.Time, inView func(id string) bool) (Forecast, error) {
 	out := Forecast{To: to}
+	inCash := b.inCash(inView)
 	var err error
-	if out.Start, out.Overdrawn, err = b.start(); err != nil {
+	if out.Start, out.Overdrawn, err = b.startFor(inCash); err != nil {
 		return out, err
 	}
-	all, err := b.Listed(to)
+	out.Known = b.known(inCash, out.Start, out.Overdrawn)
+	all, err := b.Ahead(to)
 	if err != nil {
 		return out, err
 	}
+	if all, err = b.acrossCash(all, inCash); err != nil {
+		return out, err
+	}
 	for _, d := range all {
+		if of := d.Whose(); inView != nil && of != "" && !inView(of) {
+			continue
+		}
 		if d.OutsideCash {
 			out.OutsideCash = append(out.OutsideCash, d)
 		} else {
@@ -44,8 +59,31 @@ func (b Book) Forecast(to time.Time) (Forecast, error) {
 	if err := out.play(b.Today, b.Rates.Base); err != nil {
 		return out, err
 	}
-	out.Tight = TightnessOf(out.Start.Amount.Amount-out.Overdrawn.Amount.Amount, out.Low.Amount.Amount, b.Keep.Amount)
+	keep := b.Keep.Amount
+	if inView != nil {
+		keep = 0
+	}
+	out.Tight = TightnessOf(out.Start.Amount.Amount-out.Overdrawn.Amount.Amount, out.Low.Amount.Amount, keep)
 	return out, nil
+}
+
+// inCash picks the accounts in view (all of the household's when inView is nil) that are part of the cash.
+func (b Book) inCash(inView func(id string) bool) func(id string) bool {
+	return func(id string) bool { return b.cash[id] && (inView == nil || inView(id)) }
+}
+
+// CashKnown reports whether anything can be said about the cash in view (all of the household's when
+// inView is nil). It cannot without an account that holds cash, nor when none of those that do has an
+// exchange rate and there is money in one: what is due would then be counted against nothing.
+func (b Book) CashKnown(inView func(id string) bool) (bool, error) {
+	have, overdrawn, err := b.startFor(b.inCash(inView))
+	return err == nil && b.known(b.inCash(inView), have, overdrawn), err
+}
+
+func (b Book) known(inCash func(id string) bool, have, overdrawn kernel.Total) bool {
+	return slices.ContainsFunc(b.Accounts, func(a domain.Account) bool {
+		return inCash(a.ID) && (b.Rates.Has(a.Currency) || have.Complete() && overdrawn.Complete())
+	})
 }
 
 // Moving plays a forecast again with one of its Events on another day. Nothing else changes.
@@ -62,31 +100,43 @@ func (b Book) Moving(f Forecast, at int, day time.Time) (Forecast, error) {
 }
 
 // AccountForecast plays what is known to move one account up to a day against its balance, in the currency of
-// the account and with money owed below zero. Dues that name no account are in no such forecast, and
-// neither is what arrives on a debt when an item pays it. It is false when nothing is known to move
+// the account and with money owed below zero. The transfers that the app makes by itself are in it, see coming.
+// Dues that name no account are in no such forecast, and neither is what arrives on a debt when an item pays it. It is
+// false when nothing is known to move
 // the account, or when its balance cannot be worked out.
 func (b Book) AccountForecast(id string, to time.Time) (Forecast, bool, error) {
 	account, ok := b.accounts[id]
 	if !ok {
 		return Forecast{}, false, nil
 	}
-	balance, err := ledger.BalanceThrough(account, b.Transactions, b.Today)
-	if err != nil {
+	balances, _ := b.today() // those that could not be worked out are missing
+	balance, ok := balances[id]
+	if !ok {
 		return Forecast{}, false, nil
 	}
 	stated := func(stored int64) money.Money {
 		return money.New(reconcile.Stated(stored, reconcile.ConventionFor(account)), account.Currency)
 	}
 	out := Forecast{To: to, Start: kernel.Total{Amount: stated(balance.Amount)}, Overdrawn: kernel.Total{Amount: money.Zero(account.Currency)}}
+	var err error
 	if out.Start.Amount.IsNegative() {
 		if out.Overdrawn.Amount, err = out.Start.Amount.NegChecked(); err != nil {
 			return out, false, err
 		}
 		out.Start.Amount = money.Zero(account.Currency)
 	}
-	all, err := b.Ahead(to)
+	all, err := b.coming(to)
 	if err != nil {
 		return out, false, err
+	}
+	n := 0
+	for _, d := range all {
+		if d.AccountID == id {
+			n++
+		}
+	}
+	if n > 0 {
+		out.Events = make([]Due, 0, n)
 	}
 	for _, d := range all {
 		if d.AccountID != id {
@@ -107,10 +157,17 @@ func (b Book) AccountForecast(id string, to time.Time) (Forecast, bool, error) {
 	return out, len(out.Events) > 0, nil
 }
 
-// RunsShort says when an account is expected to go below zero for the first time up to a day. One that
-// is overdrawn today is not reported: that is no expectation.
+// RunsShort says when an account that holds cash is expected to go below zero for the first time up to a day, also one
+// that is locked or left out of net worth: its bills have to be paid all the same. One that is overdrawn today is not
+// reported, because that is no expectation, and neither is one whose balance grows beyond counting.
 func (b Book) RunsShort(id string, to time.Time) (Short, bool, error) {
+	if !transfer.CanSend(b.accounts[id]) {
+		return Short{}, false, nil
+	}
 	forecast, known, err := b.AccountForecast(id, to)
+	if errors.Is(err, money.ErrOverflow) {
+		return Short{}, false, nil
+	}
 	if err != nil || !known || !forecast.Overdrawn.Amount.IsZero() {
 		return Short{}, false, err
 	}
@@ -128,14 +185,12 @@ func (b Book) CashAccounts() []domain.Account {
 	return slices.DeleteFunc(slices.Clone(b.Accounts), func(a domain.Account) bool { return !b.cash[a.ID] })
 }
 
-// start adds up the cash and savings there are today, and by how much accounts are overdrawn. Pages
+// startFor adds up the cash and savings in view today, and by how much accounts are overdrawn. Pages
 // show the first as it is everywhere, but a forecast that forgot the second would be too hopeful.
-func (b Book) start() (have, overdrawn kernel.Total, err error) {
-	balances := b.balances
-	if balances == nil {
-		if balances, err = ledger.BalancesThrough(b.Accounts, b.Transactions, b.Today); err != nil {
-			return have, overdrawn, err
-		}
+func (b Book) startFor(inCash func(id string) bool) (have, overdrawn kernel.Total, err error) {
+	balances, err := b.today()
+	if err != nil {
+		return have, overdrawn, err
 	}
 	above, err := kernel.NewSummer(b.r)
 	if err != nil {
@@ -146,7 +201,7 @@ func (b Book) start() (have, overdrawn kernel.Total, err error) {
 		return have, overdrawn, err
 	}
 	for _, account := range b.Accounts {
-		if !b.cash[account.ID] {
+		if !inCash(account.ID) {
 			continue
 		}
 		balance := balances[account.ID]

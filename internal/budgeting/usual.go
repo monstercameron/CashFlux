@@ -5,6 +5,7 @@ package budgeting
 import (
 	"slices"
 
+	"github.com/monstercameron/CashFlux/internal/cashflow"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -17,24 +18,61 @@ const (
 )
 
 // UsualSpend returns what a budget counts in one of its own periods as a rule: the average of the
-// last six complete periods, from the first one with spending on. From three of them on the highest
-// is left out, so that a holiday or a repair does not raise the rest of the year. It is zero when
-// nothing was spent, and an error when an exchange rate is missing. in.Now picks the period that is
-// not complete yet.
+// last six complete periods, from the first one with spending on. A period counts only when the records
+// have all of it. The periods are those of the rhythm that the budget has now. From three of them on the highest is left out, so that a holiday or a repair does not
+// raise the rest of the year. It is zero when nothing was spent or no whole period is on record, and an
+// error when an exchange rate is missing. in.Now picks the period that is not complete yet.
+// It looks at complete periods before now, so nothing that is dated after today is in it.
 func UsualSpend(budget domain.Budget, all NettedLedger, in QuickFillInput) (money.Money, error) {
+	budget = WithRhythmOf(budget, in.Now)
 	limit := normalizedLimit(budget, in.Rates)
 	var spends []int64
-	end, _ := PeriodRangeAnchored(budget.Period, in.Now, in.WeekStart, in.PayAnchor)
+	began, aside := 0, int64(0)
+	commitBudget := budget
+	commitBudget.CategoryIDs = ScopeOf(budget, in.Covers).CategoryIDs
+	first, _ := cashflow.FirstDay(all)
+	end, _ := RangeOn(budget, in.Now, in.WeekStart, in.PayAnchor)
+	known := in.known()
+	known.Earlier = EarlierIn(all)
+	// Every period below looks only at its own days, and a household can have ten years on record.
+	from := end
 	for range usualPeriods {
-		start, _ := PeriodRangeAnchored(budget.Period, end.AddDate(0, 0, -1), in.WeekStart, in.PayAnchor)
-		spent, err := SpentRollup(budget, all, start, end, in.Rates, in.Covers)
+		from, _ = RangeOn(budget, from.AddDate(0, 0, -1), in.WeekStart, in.PayAnchor)
+	}
+	recent := NettedLedger(transactionsInPeriod(all, from, end))
+	for range usualPeriods {
+		start, _ := RangeOn(budget, end.AddDate(0, 0, -1), in.WeekStart, in.PayAnchor)
+		if !cashflow.HasWhole(start, first) {
+			break
+		}
+		spent, err := SpentRollup(budget, recent, start, end, in.Rates, in.Covers)
 		if err != nil {
 			return money.Money{}, err
 		}
-		spends, end = append(spends, max(0, spent.Amount)), start
+		posted := transactionsInPeriod(recent, start, end)
+		also, err := AlsoGone(commitBudget, in.Recurring, posted, known, start, end, in.Now, limit.Currency, in.Rates)
+		if err != nil {
+			return money.Money{}, err
+		}
+		total, err := spent.Add(also)
+		if err != nil {
+			return money.Money{}, err
+		}
+		if len(spends) == 0 && !budget.IsSaving() {
+			later, err := SetAsideForLater(commitBudget, in.Recurring, in.known(), start, end, limit.Currency, in.Rates)
+			if err != nil {
+				return money.Money{}, err
+			}
+			aside = later.Amount
+		}
+		spends, end = append(spends, max(0, total.Amount)), start
+		if spent.IsPositive() || total.Amount > aside {
+			began = len(spends)
+		}
 	}
-	for len(spends) > 0 && spends[len(spends)-1] == 0 {
-		spends = spends[:len(spends)-1]
+	// A bill that is spread over months has its part of every period, also of those before the first spending.
+	if spends = spends[:began]; began == 0 && aside > 0 {
+		spends = []int64{aside}
 	}
 	usual, err := usualOf(spends)
 	return money.New(usual, limit.Currency), err

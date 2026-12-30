@@ -74,8 +74,12 @@ func open(t *testing.T, app *webuitest.App, api accounts.API, address string) *w
 	return app.Open(t, "/accounts", address, page.Page(api), page.Copy)
 }
 
-func has(s *webuitest.Screen, text string) func() bool {
-	return func() bool { return strings.Contains(s.Text(), text) }
+// has reports whether the page shows all of these texts.
+func has(s *webuitest.Screen, texts ...string) func() bool {
+	return func() bool {
+		shown := s.Text()
+		return !slices.ContainsFunc(texts, func(text string) bool { return !strings.Contains(shown, text) })
+	}
 }
 
 func lacks(s *webuitest.Screen, text string) func() bool {
@@ -88,16 +92,7 @@ func closed(s *webuitest.Screen) func() bool {
 
 // inDrawer presses a button of the open drawer. The page behind it can have one of the same name.
 func inDrawer(s *webuitest.Screen, name string) {
-	find := func() *testkit.TestEl {
-		for _, button := range s.QueryAll(`[role="dialog"] button`) {
-			if strings.TrimSpace(strings.TrimSuffix(button.Text(), "▾")) == name {
-				return button
-			}
-		}
-		return nil
-	}
-	s.WaitFor("the button "+name, func() bool { return find() != nil })
-	s.User.Click(find())
+	s.PressInDrawer(name)
 }
 
 // enter puts an amount into a field at once. What the kernel says about it arrives while a person
@@ -135,19 +130,25 @@ func TestAnswer(t *testing.T) {
 	mine.OwnerID, mine.Scope = "ana", domain.ScopeIndividual
 	theirs := savings()
 	theirs.OwnerID, theirs.Scope = "ben", domain.ScopeIndividual
+	mineOverdrawn := asset("bills", "Bills Account", domain.TypeChecking, -85_00)
+	mineOverdrawn.OwnerID, mineOverdrawn.Scope = "ana", domain.ScopeIndividual
 	for _, tc := range []struct {
 		name, address string
 		list          []domain.Account
 		want          string
 	}{
-		{"cash", "/accounts", []domain.Account{checking()}, "You have $2,431.18 in cash and savings. Every balance is up to date."},
+		{"cash", "/accounts", []domain.Account{checking()}, "You have $2,431.18 in cash and savings. Every balance is confirmed."},
 		{"cash and cards", "/accounts", []domain.Account{checking(), sapphire()}, "You have $2,431.18 in cash and savings and owe $612.40 on cards."},
 		{"one is old", "/accounts", []domain.Account{checking(), sapphire(), savings()}, "1 of 3 balances needs confirming."},
 		{"all are old", "/accounts", []domain.Account{savings()}, "You have $9,310 in cash and savings. The balance needs confirming, so the real amount may be different."},
 		{"overdrawn", "/accounts", []domain.Account{overdrawn}, "Everyday Checking is overdrawn by $85."},
-		{"only property", "/accounts", []domain.Account{house}, "Your accounts hold $350,000."},
+		{"only property", "/accounts", []domain.Account{house}, "What you own comes to $350,000."},
 		{"only debts", "/accounts", []domain.Account{sapphire()}, "You owe $612.40."},
 		{"one member", "/accounts?member=ana", []domain.Account{mine, theirs}, "Ana has $2,431.18 in cash and savings."},
+		{"overdrawn, cash of one member", "/accounts?member=ana", []domain.Account{mineOverdrawn, mine, theirs},
+			"Bills Account is overdrawn by $85. Ana has $2,431.18 in cash and savings elsewhere."},
+		{"overdrawn, cash that is shared", "/accounts?member=ana", []domain.Account{mineOverdrawn, checking()},
+			"Bills Account is overdrawn by $85. Ana and the household have $2,431.18 in cash and savings elsewhere."},
 		{"a member without accounts", "/accounts?member=ben", []domain.Account{mine}, "Ben has no accounts yet"},
 		{"no accounts", "/accounts", nil, "Start with the account you use most"},
 	} {
@@ -155,6 +156,9 @@ func TestAnswer(t *testing.T) {
 			app, api := household(t, tc.list...)
 			s := open(t, app, api, tc.address)
 			s.WaitFor("the answer", has(s, tc.want))
+			if strings.Contains(tc.want, "overdrawn") && has(s, "Every balance is confirmed")() {
+				t.Errorf("it goes on about something else: %s", s.Text())
+			}
 			if s.Title() != "Accounts" {
 				t.Errorf("title %q", s.Title())
 			}
@@ -184,7 +188,10 @@ func TestLists(t *testing.T) {
 func TestOnAPhone(t *testing.T) {
 	window := observers.NewMocks()
 	window.SetMediaQuery(ds.BelowMD, true)
-	app, api := household(t, checking(), sapphire())
+	held := checking()
+	held.InstitutionID = "north"
+	app, api := household(t, held, sapphire())
+	kerneltest.Seed(t, app.Fixture, kernel.Institutions, domain.Institution{ID: "north", Name: "Northern Bank"})
 	build := page.Page(api)
 	s := app.Open(t, "/accounts", "/accounts?view=kind", func(ctx context.Context, rc *router.Context) h.Node {
 		return build(observers.WithMocks(ctx, window), rc)
@@ -248,24 +255,29 @@ func TestViewersOnlyLook(t *testing.T) {
 
 func TestEveryAddressOpens(t *testing.T) {
 	for address, want := range map[string]string{
-		"?open=checking":                     "Everyday Checking holds $2,431.18.",
-		"?open=sapphire":                     "You owe $612.40 on Sapphire Card.",
-		"?open=nothing":                      "This no longer exists",
-		"?open=new":                          "How much is in it now?",
-		"?edit=checking":                     "Starting balance",
-		"?attach=checking":                   "Drop a PDF or a picture here",
-		"?open=confirm":                      "Type what your bank shows now.",
-		"?confirm=checking":                  "$2,431.18, confirmed Mar 16",
-		"?match=checking":                    "Balance on that day",
-		"?open=transfer&account=checking":    "Everyday Checking ($2,431.18)",
-		"?open=groups":                       "Add group",
-		"?open=groups&group=new":             "Save group",
-		"?open=banks":                        "Add bank",
-		"?open=banks&bank=new":               "Support phone",
-		"?open=spare":                        "Add rule",
-		"?open=spare&rule=new":               "Keep in it",
-		"?archived=1":                        "Archived",
-		"?open=checking&days=365&view=group": "Everyday Checking holds",
+		"?open=checking":                      "Everyday Checking holds $2,431.18.",
+		"?open=sapphire":                      "You owe $612.40 on Sapphire Card.",
+		"?open=nothing":                       "This no longer exists",
+		"?open=new":                           "How much is in it now?",
+		"?edit=checking":                      "Starting balance",
+		"?attach=checking":                    "Drop a PDF or a picture here",
+		"?open=confirm":                       "Type what your bank shows now.",
+		"?confirm=checking":                   "$2,431.18 now. Last confirmed Mar 16.",
+		"?match=checking":                     "Balance on that day",
+		"?open=transfer&account=checking":     "Everyday Checking ($2,431.18)",
+		"?open=groups":                        "Add group",
+		"?open=groups&group=new":              "Add group×Name",
+		"?open=banks":                         "Add bank",
+		"?open=banks&bank=new":                "Support phone",
+		"?open=spare":                         "Add rule",
+		"?open=spare&rule=new":                "Keep in it",
+		"?open=spare&rule=gone":               "Add rule",
+		"?open=groups&group=gone":             "This no longer exists",
+		"?open=banks&bank=gone":               "This no longer exists",
+		"?edit=new":                           "This no longer exists",
+		"?settle=gone":                        "There is nothing to decide here",
+		"?archived=1":                         "Archived",
+		"?open=checking&months=12&view=group": "Everyday Checking holds",
 	} {
 		t.Run(address, func(t *testing.T) {
 			old := asset("old", "Old Checking", domain.TypeChecking, 0)
@@ -273,6 +285,9 @@ func TestEveryAddressOpens(t *testing.T) {
 			app, api := household(t, checking(), savings(), sapphire(), old)
 			s := open(t, app, api, "/accounts"+address)
 			s.WaitFor(want, has(s, want))
+			if _, key, raw := strings.Cut(s.Text(), "web.accounts."); raw {
+				t.Errorf("it shows the name of a text and not the text: web.accounts.%.40s", key)
+			}
 		})
 	}
 }

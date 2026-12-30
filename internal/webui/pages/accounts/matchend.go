@@ -4,6 +4,8 @@ package accounts
 
 import (
 	"context"
+	"net/url"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -18,7 +20,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// ending finishes a match, or offers the three ways out when it does not add up.
+// ending finishes a match, or offers the ways out when it does not add up.
 func (m *match) ending(ctx context.Context) h.Node {
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
@@ -29,6 +31,10 @@ func (m *match) ending(ctx context.Context) h.Node {
 				return m.gap(ctx, now, "end")
 			})
 		},
+		func(ctx context.Context) h.Node {
+			notice := func(t *rx.Track) string { return m.matchNotice(ctx, m.now(t)) }
+			return h.If(func(t *rx.Track) bool { return notice(t) != "" }, func(context.Context) h.Node { return quiet(notice) })
+		},
 		func(context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return !m.now(t).Matches }, m.waysOut)
 		},
@@ -36,7 +42,7 @@ func (m *match) ending(ctx context.Context) h.Node {
 			return m.buttons(ctx, func(context.Context) h.Node {
 				return h.If(func(t *rx.Track) bool { return m.now(t).Matches }, func(ctx context.Context) h.Node {
 					return design.Button(ctx, kit.ButtonOpts{
-						Common: kit.Common{ID: "finish"}, Busy: m.do.IsBusy, Label: kit.Msg("web.accounts.match.finish"), OnClick: func() { m.finish(nil) },
+						Common: kit.Common{ID: "finish"}, Busy: m.do.IsBusy, Label: kit.Msg("web.accounts.match.finish"), OnClick: func() { m.finish(ctx, nil) },
 					})
 				})
 			})
@@ -44,11 +50,12 @@ func (m *match) ending(ctx context.Context) h.Node {
 	}})
 }
 
-// waysOut are what can explain a difference: a missing transaction, a correction, or a note that it
-// stays unexplained.
+// waysOut are what can explain a difference: a missing transaction, one that is wrong, a correction, or a
+// note that it stays unexplained.
 func (m *match) waysOut(ctx context.Context) h.Node {
-	left := func(t *rx.Track) i18n.Arg { return i18n.Str("amount", design.AmountText(m.now(t).Difference)) }
-	size := func(t *rx.Track) i18n.Arg { return i18n.Str("amount", design.AmountText(m.now(t).Difference.Abs())) }
+	size := func(t *rx.Track) i18n.Arg {
+		return i18n.Str("amount", design.AmountText(absMoney(m.now(t).Difference)))
+	}
 	way := func(id string, text rx.Getter[string], action kit.ButtonOpts) func(context.Context) h.Node {
 		action.Common = kit.Common{ID: id, Disabled: m.do.IsBusy}
 		action.Label, action.Variant = kit.Msg("web.accounts.match."+id), kit.Outline
@@ -59,14 +66,45 @@ func (m *match) waysOut(ctx context.Context) h.Node {
 			}})
 		}
 	}
+	now := m.now(rx.Untracked())
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
-		way("add", func(*rx.Track) string { return i18n.T(ctx, "web.accounts.match.addText") },
-			kit.ButtonOpts{Href: "/transactions?open=new&" + accountKey + "=" + escape(m.id)}),
-		way("correct", func(t *rx.Track) string { return i18n.T(ctx, "web.accounts.match.correctText", left(t)) },
-			kit.ButtonOpts{OnClick: func() { m.adjust(ctx) }}),
-		way("accept", func(t *rx.Track) string { return i18n.T(ctx, "web.accounts.match.acceptText", size(t)) },
-			kit.ButtonOpts{OnClick: func() { difference := m.now(rx.Untracked()).Difference; m.finish(&difference) }}),
+		way("add", kit.Msg("web.accounts.match.addText").Getter(ctx),
+			kit.ButtonOpts{Href: m.missing(now)}),
+		way("look", kit.Msg("web.accounts.match.lookText").Getter(ctx),
+			kit.ButtonOpts{Href: m.covered(now)}),
+		way("correct", func(t *rx.Track) string {
+			now := m.now(t)
+			text := debtMatchCorrection(ctx, now)
+			if note := m.afterChange(ctx, now.AfterAdjusting()); note != "" {
+				return text + " " + note
+			}
+			return text
+		}, kit.ButtonOpts{OnClick: func() { m.adjust(ctx) }}),
+		way("accept", func(t *rx.Track) string {
+			now := m.now(t)
+			text := i18n.T(ctx, "web.accounts.match.acceptText", size(t))
+			if note := m.afterChange(ctx, now.AfterAccepting()); note != "" {
+				return text + " " + note
+			}
+			return text
+		}, kit.ButtonOpts{OnClick: func() { difference := m.now(rx.Untracked()).Difference; m.finish(ctx, &difference) }}),
 	}})
+}
+
+// missing is the form for a transaction that is on the statement and not here. It starts with the day of the
+// statement: one of today would not count for it.
+func (m *match) missing(now accounts.Reconciliation) string {
+	return "/transactions?" + url.Values{openVerb: {"new"}, accountKey: {m.id}, "day": {now.Statement.Day.Format(time.DateOnly)}}.Encode()
+}
+
+// covered are the transactions that the statement is about, from the day after the last match
+// strictly before the statement day (Period.First).
+func (m *match) covered(now accounts.Reconciliation) string {
+	words := url.Values{accountKey: {m.id}, "to": {now.Statement.Day.Format(time.DateOnly)}}
+	if first := now.Period.First; !first.IsZero() {
+		words.Set("from", first.Format(time.DateOnly))
+	}
+	return "/transactions?" + words.Encode()
 }
 
 // adjust books what is left, after which the account matches.
@@ -85,14 +123,19 @@ func (m *match) adjust(ctx context.Context) {
 }
 
 // finish records the match. accepted is the difference the person leaves unexplained, if any.
-func (m *match) finish(accepted *money.Money) {
+func (m *match) finish(ctx context.Context, accepted *money.Money) {
 	now := m.now(rx.Untracked())
+	done, said := "web.accounts.match.done", []i18n.Arg{design.Named("account", accountName(ctx, now.Account)), i18n.Str("day", statementDay(now.Statement.Day))}
+	if accepted != nil {
+		done, said = done+".off", append(said, i18n.Str("amount", design.AmountText(absMoney(*accepted))))
+	}
 	m.do.Run(design.RunOpts{
 		Do: func(ctx context.Context) (kernel.Receipt, error) {
-			finished, err := m.page.area.FinishReconciliation(ctx, m.id, accounts.Finish{Statement: now.Statement, Accepted: accepted})
+			after := now.After
+			finished, err := m.page.area.FinishReconciliation(ctx, m.id, accounts.Finish{Statement: now.Statement, Accepted: accepted, After: &after})
 			return finished.Receipt, err
 		},
-		Done: kit.Msg("web.accounts.match.done", i18n.Str("account", now.Account), i18n.Str("day", statementDay(now.Statement.Day))),
-		Then: func(kernel.Receipt) { m.page.close() },
+		Done: kit.Msg(done, said...),
+		Then: func(kernel.Receipt) { m.page.back() },
 	})
 }

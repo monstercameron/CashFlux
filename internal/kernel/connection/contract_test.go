@@ -97,9 +97,9 @@ func TestContractAllMethodsErrorsAndEmptyState(t *testing.T) {
 		}
 
 		// Sign in and exercise every signed-in method + error paths.
-		entry, err := tab.SignIn(ctx, srv, ana)
-		if err != nil || entry.State.Kind != SignedIn {
-			t.Fatalf("SignIn: got %+v, %v", entry, err)
+		state, err := tab.SignIn(ctx, srv, ana)
+		if err != nil || state.Kind != SignedIn {
+			t.Fatalf("SignIn: got %+v, %v", state, err)
 		}
 		if st, err := tab.Check(ctx); err != nil || st.Kind != SignedIn {
 			t.Errorf("Check signed in: got %+v, %v", st, err)
@@ -128,9 +128,9 @@ func TestContractAllMethodsErrorsAndEmptyState(t *testing.T) {
 		if _, err := tab.SetPassword(ctx, PasswordDraft{Old: "wrong", New: "twelve-chars!"}); !problem(err, "old", ProblemRefused) {
 			t.Errorf("SetPassword wrong old: got %v", err)
 		}
-		pwEntry, err := tab.SetPassword(ctx, PasswordDraft{Old: "right", New: "twelve-chars!"})
-		if err != nil || pwEntry.State.Kind != SignedIn || pwEntry.RecoveryCode == "" {
-			t.Errorf("SetPassword valid: got %+v, %v", pwEntry, err)
+		state, err = tab.SetPassword(ctx, PasswordDraft{Old: "right", New: "twelve-chars!"})
+		if err != nil || state.Kind != SignedIn || tab.Recovery().Code.Empty() || !state.Recovery {
+			t.Errorf("SetPassword valid: got %+v, %v", state, err)
 		}
 		if err := tab.Heard(ctx); err != nil {
 			t.Errorf("Heard: %v", err)

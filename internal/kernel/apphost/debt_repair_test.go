@@ -3,6 +3,7 @@
 package apphost
 
 import (
+	"fmt"
 	"io"
 	"reflect"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/counted"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/extract"
@@ -47,13 +49,21 @@ func look(t *testing.T, app *appstate.App) figures {
 		t.Fatal(err)
 	}
 	out.worth = net.Amount
+	counter := counted.NewWithLater(rows, app.TxnLinks(), euroRates) // as every page counts
 	for _, row := range rows {
 		month := time.Date(row.Date.Year(), row.Date.Month(), 1, 0, 0, 0, 0, time.UTC)
-		in, spent, err := ledger.PeriodTotals(rows, month, month.AddDate(0, 1, 0), euroRates)
+		entry, err := counter.Count(row)
 		if err != nil {
 			t.Fatal(err)
 		}
-		out.months[month] = [2]int64{in.Amount, spent.Amount}
+		sum := out.months[month]
+		switch entry.Kind {
+		case counted.Income:
+			sum[0] += entry.Value.Amount
+		case counted.Spent:
+			sum[1] -= entry.Value.Amount
+		}
+		out.months[month] = sum
 	}
 	return out
 }
@@ -156,20 +166,50 @@ func useCard(t *testing.T, app *appstate.App, host *Host, card string, start tim
 	_, err = host.Accounts.SetBalance(t.Context(), card, accounts.BalanceUpdate{EntryID: card + "-set", Target: money.New(700_00, kind.Currency), Owed: true, Day: start.AddDate(0, 0, 10), Description: "Balance"})
 	must(err)
 	charge("later", "20", 40, nil)
+	// Two purchases of which 20.00 came back on this card a month later. The second was paid by the bank.
+	for i, purchase := range []string{card, map[bool]string{true: "bank", false: card}[kind.Currency == "USD"]} {
+		charge(fmt.Sprintf("shop%d", i), []string{"50", "65"}[i], 12, func(row *domain.Transaction) { row.AccountID = purchase })
+		back, err := app.Stage(domain.DocImage, []extract.Row{{Date: on(41 + i), Description: fmt.Sprintf("%s-back%d", card, i), Amount: "20.00", Kind: "refund"}}, card)
+		must(err)
+		_, err = app.Commit(back, "", "")
+		must(err)
+	}
+	if card == "right" {
+		linkRefunds(t, app, card)
+	}
+}
+
+// linkRefunds links the refunds of these cards with their purchases. On an old card that is possible once
+// it is converted: before, the refund is stored as an expense.
+func linkRefunds(t *testing.T, app *appstate.App, cards ...string) {
+	t.Helper()
+	for _, card := range cards {
+		for i := range 2 {
+			name, rows := fmt.Sprintf("%s-back%d", card, i), app.Transactions()
+			at := slices.IndexFunc(rows, func(row domain.Transaction) bool { return row.Desc == name })
+			if at < 0 {
+				t.Fatalf("no %s", name)
+			}
+			if err := app.PutTxnLink(domain.TxnLink{ID: name, Kind: domain.TxnLinkRefundPair, TxnIDs: []string{fmt.Sprintf("%s-shop%d", card, i), rows[at].ID}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 }
 
 // The figures after the conversion are the ones from before, plus what the report says.
 func TestTheReportExplainsEveryDifference(t *testing.T) {
 	app, host := mixedHousehold(t)
 	before := look(t, app)
-	if before.balances["old"] != money.New(-680_00, "USD") {
-		t.Fatalf("the old card shows %v, and a purchase of 20.00 should have lowered it by mistake", before.balances["old"])
+	if before.balances["old"] != money.New(-590_00, "USD") {
+		t.Fatalf("the old card shows %v, and its purchases of 20.00 and 50.00 should have lowered it by mistake", before.balances["old"])
 	}
 	backup, err := app.ExportJSON()
 	if err != nil {
 		t.Fatal(err)
 	}
 	convertAll(t, host)
+	linkRefunds(t, app, "old", "euro")
 	report, err := host.Accounts.DebtRepairs(t.Context(), accounts.DebtQuery{Scope: accounts.AllDebts})
 	if err != nil || len(report.Rows) != 2 {
 		t.Fatalf("%+v, %v", report, err)
@@ -178,10 +218,10 @@ func TestTheReportExplainsEveryDifference(t *testing.T) {
 	if want := before.explain(t, report.Rows); !reflect.DeepEqual(after, want) {
 		t.Errorf("after\n%+v\nwant what the report explains\n%+v", after, want)
 	}
-	if after.balances["old"] != after.balances["right"] || after.balances["old"] != money.New(-720_00, "USD") {
+	if after.balances["old"] != after.balances["right"] || after.balances["old"] != money.New(-730_00, "USD") {
 		t.Errorf("two cards that were used alike show %v and %v", after.balances["old"], after.balances["right"])
 	}
-	if after.balances["euro"] != money.New(-720_00, "EUR") {
+	if after.balances["euro"] != money.New(-795_00, "EUR") {
 		t.Errorf("the card in euros shows %v", after.balances["euro"])
 	}
 
@@ -199,6 +239,7 @@ func TestTheReportExplainsEveryDifference(t *testing.T) {
 			t.Fatal(err)
 		}
 		convertAll(t, otherHost)
+		linkRefunds(t, other, "old", "euro")
 		if got := look(t, other); !reflect.DeepEqual(got, after) {
 			t.Errorf("from a file\n%+v\nwant\n%+v", got, after)
 		}
@@ -263,11 +304,12 @@ func TestAFileOnAnOldCardAsks(t *testing.T) {
 		if err != nil || found.Rows[0].AccountID != "old" || found.Rows[0].State != accounts.DebtAsks || len(found.Rows[0].Open) != 1 {
 			t.Fatalf("%+v, %v", found, err)
 		}
-		choice := map[accounts.DebtReading]*money.Money{accounts.DebtAsShown: found.Rows[0].Shown, accounts.DebtAsTyped: found.Rows[0].Typed}[reading]
+		choice := map[accounts.DebtReading]*money.Money{accounts.DebtAsShown: found.Rows[0].Full.Shown, accounts.DebtAsTyped: found.Rows[0].Full.Typed}[reading]
 		before := look(t, app)
 		if _, err := host.Accounts.RepairDebt(t.Context(), "old", accounts.DebtRepair{Copy: "copy", Reading: reading, Expected: choice}); err != nil {
 			t.Fatal(err)
 		}
+		linkRefunds(t, app, "old")
 		report, err := host.Accounts.DebtRepairs(t.Context(), accounts.DebtQuery{Scope: accounts.AllDebts})
 		if err != nil {
 			t.Fatal(err)

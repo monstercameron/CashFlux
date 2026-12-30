@@ -26,12 +26,12 @@ func drawer(ctx context.Context, rc *router.Context, data *design.Data[health.Pa
 	return design.Drawer(ctx, design.DrawerOpts{
 		Key:   rx.At(rc.Query, design.OpenKey),
 		Ready: data.Ready,
-		Close: func() { rc.SetQuery(design.OpenKey, "", router.WithScroll(false)) },
+		Close: func() { design.CloseDrawer(rc) },
 		Title: drawerTitle,
 		Body: func(ctx context.Context, word string, close func()) h.Node {
-			return h.Key(func(t *rx.Track) bool { return there(page(t), word) }, func(ctx context.Context, there bool) h.Node {
+			return h.Key(func(t *rx.Track) shape { return shapeOf(page(t), word) }, func(ctx context.Context, now shape) h.Node {
 				switch {
-				case !there:
+				case !now.there:
 					return design.Gone(ctx, close)
 				case word == openScore:
 					return score(ctx, page, close)
@@ -55,6 +55,22 @@ func drawerTitle(word string) kit.Text {
 		return kit.Msg("web.health.if." + word)
 	}
 	return kit.Msg("web.health.title")
+}
+
+// shape is what a drawer is built for. Its words and rows follow by themselves.
+type shape struct {
+	there bool
+	leads string // where its buttons lead
+}
+
+func shapeOf(p health.Page, word string) shape {
+	out := shape{there: there(p, word)}
+	if part, ok := parts[health.FactorKind(word)]; ok {
+		for _, action := range part.actions(p) {
+			out.leads += action.Href + "\n"
+		}
+	}
+	return out
 }
 
 // there reports whether the page has something to say about a word.
@@ -95,7 +111,7 @@ func factor(ctx context.Context, page rx.Getter[health.Page], kind health.Factor
 		}})
 	}
 	sections = append(sections, design.Section{Title: kit.Msg("web.health.part.rule"), Body: func(ctx context.Context) h.Node {
-		return notes(rx.Const([]string{i18n.T(ctx, "web.health."+string(kind)+".rule")}))
+		return rules(ctx, "web.health."+string(kind)+".rule")
 	}})
 	return design.Record(ctx, design.RecordOpts{
 		Answer:  func(t *rx.Track) []design.Sentence { return []design.Sentence{part.says(ctx, page(t))} },
@@ -135,8 +151,8 @@ func score(ctx context.Context, page rx.Getter[health.Page], close func()) h.Nod
 					return out
 				})
 			}},
-			{Title: kit.Msg("web.health.score.more"), Body: func(context.Context) h.Node {
-				return notes(rx.Const([]string{i18n.T(ctx, "web.health.score.over"), i18n.T(ctx, "web.health.score.past"), i18n.T(ctx, "web.health.score.private")}))
+			{Title: kit.Msg("web.health.score.more"), Body: func(ctx context.Context) h.Node {
+				return rules(ctx, "web.health.score.over", "web.health.score.past", "web.health.score.private")
 			}},
 		},
 	})

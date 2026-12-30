@@ -5,6 +5,7 @@ package domain
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -139,6 +140,13 @@ type Account struct {
 	// DebtRepair is set once a debt that stored what is owed as positive was converted (#530).
 	DebtRepair  *DebtRepair `json:"debtRepair,omitempty"`
 	BalanceAsOf time.Time   `json:"balanceAsOf"`
+	// KnownSince is the first day, or moment, on which somebody said what was in the account, from the first
+	// confirmation after it on. No later one moves it (ConfirmedAt). KnownFrom also answers for an account that was
+	// never confirmed again, and kernelread.Accounts for one that was before the app kept this.
+	KnownSince time.Time `json:"knownSince,omitzero"`
+	// PastConfirmed are the days before BalanceAsOf on which somebody said what is owed on a loan, the earliest first.
+	// They say which due dates were open when a payment was made (repay.Payments). ConfirmedAt keeps them.
+	PastConfirmed []time.Time `json:"pastConfirmed,omitempty"`
 	// VarName is an optional explicit variable name for this account in the formula/widget
 	// engine. When set, the account's figures are exposed as account_<slug(VarName)>_* (e.g.
 	// account_checking_balance) instead of the name-derived slug. Empty = derive from Name.
@@ -162,12 +170,18 @@ type Account struct {
 	// The JSON name and omitempty are unchanged, so a dataset written before this
 	// change simply has no key where the rate was zero, and decodes to nil — the
 	// same "unknown" those datasets already meant.
-	InterestRateAPR *float64    `json:"interestRateApr,omitempty"`
-	MinPayment      money.Money `json:"minPayment,omitempty"`
+	InterestRateAPR *float64 `json:"interestRateApr,omitempty"`
+	// RateHistory records dated interest-rate changes (oldest first) for a variable-rate loan or
+	// debt. Older files without it load as nil and use InterestRateAPR for all dates.
+	RateHistory []RateChange `json:"rateHistory,omitempty"`
+	MinPayment  money.Money  `json:"minPayment,omitempty"`
 	// PaymentIncludes is the part of MinPayment that pays for something else than the loan, such as
 	// taxes and insurance. It never lowers the debt. Nil means that nobody said, zero that there is none.
 	PaymentIncludes *money.Money `json:"paymentIncludes,omitempty"`
-	DueDayOfMonth   int          `json:"dueDayOfMonth,omitempty"`
+	// PastPayments are the values that MinPayment and PaymentIncludes had before, by the day until which they
+	// held. PaymentOn and IncludesOn apply them.
+	PastPayments  []PastPayment `json:"pastPayments,omitempty"`
+	DueDayOfMonth int           `json:"dueDayOfMonth,omitempty"`
 	// TermMonths and OriginationDate are the two facts an INSTALLMENT loan needs
 	// that a revolving one does not (C204). A credit card has no term — it is
 	// paid down, not paid off on a schedule — which is why these sit beside the
@@ -232,6 +246,15 @@ type Account struct {
 	// by the reconcile package when recording. Omitted from JSON when empty so
 	// existing rows round-trip with no migration needed.
 	Reconciliations []Reconciliation `json:"reconciliations,omitempty"`
+
+	// SaidBalances are the days for which somebody said what was in the account, oldest first and each once.
+	// Balance corrections make the books say the same, see internal/provisional.
+	SaidBalances []SaidBalance `json:"saidBalances,omitempty"`
+
+	// StatementSince is when the present form for a statement began: when the last one was finished or
+	// a finished one was reopened. The forms are kept apart from the account and out of the history, so
+	// this is what an Undo brings back to show the form of that time again. Zero is the first form.
+	StatementSince time.Time `json:"statementSince,omitzero"`
 
 	// FreshnessExempt, when true, excludes this account from stale-balance
 	// tracking entirely — no nudges, no stale badge, regardless of how old the
@@ -368,6 +391,7 @@ func (a Account) WithRateAPR(v float64) Account {
 // nobody has told us, as opposed to a rate of zero.
 func (a Account) WithoutRateAPR() Account {
 	a.InterestRateAPR = nil
+	a.RateHistory = nil
 	return a
 }
 
@@ -398,6 +422,47 @@ func (r Reconciliation) Through() time.Time {
 	return r.At
 }
 
+// Is reports whether two values are the same match with a statement.
+func (r Reconciliation) Is(other Reconciliation) bool {
+	return r.At.Equal(other.At) && r.Through().Equal(other.Through())
+}
+
+// LongestText is how many letters fit into a name or a note. Somebody who pastes a whole file into a name has a page
+// that takes minutes to draw, and a record too large to be sent to another device.
+const LongestText = 100_000
+
+// SaidBalance is what somebody said that an account held at the end of a day.
+type SaidBalance struct {
+	Day time.Time `json:"day"`
+	// Minor is in the currency of the account and as a person reads it: money owed is negative.
+	Minor int64 `json:"minor"`
+	// Entered is there when it was said on the day itself. It is what the entries that were typed for that day came
+	// to by then: what somebody types for the day later happened after they looked, and comes on top.
+	Entered *int64 `json:"entered,omitempty"`
+	// KnownTxnIDs are those entries. They were in the balance, also when somebody corrects or deletes one of them
+	// later. A balance from before they were kept has none, and only Entered.
+	KnownTxnIDs []string `json:"knownTxnIds,omitempty"`
+	// Text is what the correction is called in the ledger.
+	Text string `json:"text,omitempty"`
+}
+
+// Is reports whether two values say the same.
+func (s SaidBalance) Is(other SaidBalance) bool {
+	return s.Day.Equal(other.Day) && s.Minor == other.Minor && s.Text == other.Text && (s.Entered == nil) == (other.Entered == nil) &&
+		(s.Entered == nil || *s.Entered == *other.Entered) && slices.Equal(s.KnownTxnIDs, other.KnownTxnIDs)
+}
+
+// Knowing returns the balance with one more entry of its day that was in it. It is the same for one that was said later
+// than on the day, which has everything of the day, and for one from before the entries were kept.
+func (s SaidBalance) Knowing(id string) SaidBalance {
+	if s.Entered == nil || len(s.KnownTxnIDs) == 0 && *s.Entered != 0 || slices.Contains(s.KnownTxnIDs, id) {
+		return s
+	}
+	s.KnownTxnIDs = append(slices.Clone(s.KnownTxnIDs), id)
+	slices.Sort(s.KnownTxnIDs)
+	return s
+}
+
 // Category classifies transactions as income or expense; categories may nest.
 type Category struct {
 	ID    string       `json:"id"`
@@ -424,8 +489,11 @@ type Category struct {
 	TaxLine TaxLine `json:"taxLine,omitempty"`
 	// CategoryClass groups the category for flex budgeting (BG2): fixed,
 	// non-monthly, or flex. Empty reads as ClassFlex — see Category.ClassOf.
-	CategoryClass CategoryClass  `json:"categoryClass,omitempty"`
-	Custom        map[string]any `json:"custom,omitempty"`
+	CategoryClass CategoryClass `json:"categoryClass,omitempty"`
+	// Need marks whether spending in this category counts as a need or a want
+	// for 50/30/20 planning, independent of CategoryClass. Empty reads as unset.
+	Need   CategoryNeed   `json:"need,omitempty"`
+	Custom map[string]any `json:"custom,omitempty"`
 }
 
 // Transaction is a single money movement. A positive Amount is income, a
@@ -559,6 +627,16 @@ type Transaction struct {
 	SubscriptionName string `json:"subscriptionName,omitempty"`
 	// DebtMark says how the amount got the sign it has, on a debt that was converted (#530).
 	DebtMark *DebtMark `json:"debtMark,omitempty"`
+	// ShareSource says who decided the amount of an entry booked for a loan payment (interest or
+	// taxes and insurance). Empty means booked by the app; ShareByPerson keeps recalculation from
+	// overwriting a person's statement correction.
+	ShareSource ShareSource `json:"shareSource,omitempty"`
+	// MoneyBack marks an incoming non-transfer transaction as money back (a refund or
+	// reimbursement) without a linked purchase (#922). Until it is linked to a purchase via a
+	// refund pair, it lowers spending in its category on its own day instead of counting as
+	// income. Once linked, the linked-refund rule applies and it is never counted twice.
+	// Omitted from JSON when false so older files load and round-trip unchanged.
+	MoneyBack bool `json:"moneyBack,omitempty"`
 }
 
 // AttachmentRef links a transaction to an Artifact-backed receipt, document, or
@@ -682,13 +760,24 @@ type Recurring struct {
 	Label   string           `json:"label"`
 	Amount  money.Money      `json:"amount"`
 	Cadence RecurringCadence `json:"cadence"`
-	NextDue time.Time        `json:"nextDue"`
+	// Assumed is the amount as it was when an older record without a currency was given one, and nothing said that
+	// it is the right one. While it still is the amount, the household is asked.
+	Assumed *money.Money `json:"assumed,omitempty"`
+	NextDue time.Time    `json:"nextDue"`
 	// DueDay is the day of the month the item falls on when NextDue had to move to the end of a
 	// shorter month: 31 while NextDue is February 28. Zero means the day of NextDue.
-	DueDay     int    `json:"dueDay,omitempty"`
-	AccountID  string `json:"accountId,omitempty"`
-	CategoryID string `json:"categoryId,omitempty"`
-	Autopost   bool   `json:"autopost,omitempty"`
+	DueDay int `json:"dueDay,omitempty"`
+	// MonthDays are the two days of an item that comes twice a month, when they are not the 1st and the
+	// 15th. They stay empty for those, so older books need no change.
+	MonthDays  MonthDays `json:"monthDays,omitzero"`
+	AccountID  string    `json:"accountId,omitempty"`
+	CategoryID string    `json:"categoryId,omitempty"`
+	// PaysAccountID is the loan or card that this bill pays, whatever its amount. PaysNoDebt says that
+	// it pays none, although it looks like it. With neither nobody has said, and the bill is only
+	// guessed to pay a debt: txnclassify.DebtPaidBy has the one answer for all three.
+	PaysAccountID string `json:"paysAccountId,omitempty"`
+	PaysNoDebt    bool   `json:"paysNoDebt,omitempty"`
+	Autopost      bool   `json:"autopost,omitempty"`
 	// Autopay marks a bill the biller charges automatically (the user doesn't pay it
 	// by hand). Distinct from Autopost (which posts the due occurrence into the
 	// ledger): Autopay is informational — it relaxes "you need to pay this" framing
@@ -698,6 +787,14 @@ type Recurring struct {
 	// none. A move stays until the schedule or a later move passes its payment, so that undoing the
 	// payment finds the day again. Payments applies them.
 	Moves []DueMove `json:"moves,omitempty"`
+	// PastAmounts are the values that Amount had before, by the day until which they held. AmountOn applies them.
+	PastAmounts []PastAmount `json:"pastAmounts,omitempty"`
+	// History is what the bill was before each change that means something for a budget, the oldest first. Versions
+	// has it with what the bill is now, and KeepHistory writes it.
+	History []BillVersion `json:"history,omitempty"`
+	// FirstDue is the first due day that a bill that is spread over months puts money aside for since its last change.
+	// Without one, as for a bill from before there was a history, every month puts the same part aside.
+	FirstDue time.Time `json:"firstDue,omitzero"`
 	// SmoothIntoBudgets opts an annual/quarterly bill into sinking-fund smoothing
 	// (XC3): instead of a single large hit landing in one budget period, the off
 	// periods accrue a virtual monthly set-aside and the landing period is offset so
@@ -726,15 +823,20 @@ type Recurring struct {
 	// CreatedAt records when the recurring item was created so newly added bills do not invent
 	// unconfirmed occurrences strictly before they existed. Zero on legacy records.
 	CreatedAt time.Time `json:"createdAt,omitzero"`
+	// RemovedOn records the day a bill was removed when past or current months still count it
+	// (a payment or money set aside for it). Hidden from every list, form, choice, forecast and
+	// match; returned only by kernelread.RecurringWithRemoved for past-month calculations. Zero
+	// means not removed (and matches older files).
+	RemovedOn time.Time `json:"removedOn,omitzero"`
 	// CancelledOn is when somebody said that they cancelled it. It is not saved with the item: a
 	// SubscriptionCancellation knows it, and cancelwatch.Mark fills it in for those who read items.
 	CancelledOn time.Time `json:"-"`
 }
 
 // Active reports whether this recurring participates in scheduling and forecasting: true unless it
-// is paused or was cancelled. It is the single predicate callers use so "skip those" reads the same
-// everywhere. A due date from before it was cancelled may still be open; DueDates has it.
-func (r Recurring) Active() bool { return !r.Paused && r.CancelledOn.IsZero() }
+// is paused, was cancelled, or was removed. It is the single predicate callers use so "skip those"
+// reads the same everywhere. A due date from before it was cancelled may still be open; DueDates has it.
+func (r Recurring) Active() bool { return !r.Paused && r.CancelledOn.IsZero() && r.RemovedOn.IsZero() }
 
 // Smooths reports whether this recurring participates in sinking-fund smoothing:
 // the opt-in flag is set AND the cadence is one that benefits from smoothing
@@ -742,7 +844,7 @@ func (r Recurring) Active() bool { return !r.Paused && r.CancelledOn.IsZero() }
 // and shorter cadences never smooth even with the flag set, because there are no
 // off periods to accrue across.
 func (r Recurring) Smooths() bool {
-	return r.SmoothIntoBudgets && r.Cadence.Months() > 1
+	return r.SmoothIntoBudgets && !r.Amount.IsPositive() && r.Cadence.Months() > 1
 }
 
 // MonthlyEquivalent returns what the item comes to by month in minor units: a twelfth of what it is
@@ -922,6 +1024,12 @@ func (t Transaction) IsIncome() bool { return !t.IsTransfer() && t.Amount.IsPosi
 // non-transfer).
 func (t Transaction) IsExpense() bool { return !t.IsTransfer() && t.Amount.IsNegative() }
 
+// IsMoneyBack reports whether the transaction is marked as money back on an
+// incoming, non-transfer, non-checkpoint entry (#922).
+func (t Transaction) IsMoneyBack() bool {
+	return t.MoneyBack && !t.IsTransfer() && !t.IsBalanceCheckpoint() && t.Amount.IsPositive()
+}
+
 // MarkCleared returns a copy with the cleared flag set and, when it is being
 // cleared, the moment recorded (EC-4).
 //
@@ -964,8 +1072,24 @@ func (t Transaction) DaysToClear() (int, bool) {
 // CountsInReports reports whether this transaction should feed budget spend,
 // income/expense totals, category spend, and reports. Excluded transactions
 // (TXC-1) still count toward account balances and net worth — the exclusion is
-// only for the analytical layer, never balance math.
-func (t Transaction) CountsInReports() bool { return !t.ExcludeFromReports }
+// only for the analytical layer, never balance math. So does the correction of a balance: see OnlyCorrects.
+func (t Transaction) CountsInReports() bool { return !t.ExcludeFromReports && !t.OnlyCorrects() }
+
+// BudgetGrid is how days fall into weeks and into two weeks: the first day of the week, and a day on which pay came in,
+// from which two weeks are counted, or zero for none.
+type BudgetGrid struct {
+	WeekStart time.Weekday `json:"weekStart"`
+	Payday    time.Time    `json:"payday,omitzero"`
+}
+
+// CarriedOver is a time in which a budget carried money over: since the first day of a period, or zero when nobody recorded it,
+// and for how many periods, or zero for good. EffectiveMonth, when set, is the first day of the month from which the stop
+// takes effect so earlier months inside a multi-month period keep carrying.
+type CarriedOver struct {
+	Since          time.Time `json:"since,omitzero"`
+	CapPeriods     int       `json:"capPeriods,omitempty"`
+	EffectiveMonth time.Time `json:"effectiveMonth,omitzero"`
+}
 
 // Budget is a spending limit for a category, owned by a member (individual) or
 // the group (shared).
@@ -977,6 +1101,9 @@ type Budget struct {
 	CategoryID string      `json:"categoryId"`
 	Period     Period      `json:"period"`
 	Limit      money.Money `json:"limit"`
+	// Assumed is the amount as it was when an older record without a currency was given one, and nothing said that
+	// it is the right one. While it still is the amount, the household is asked.
+	Assumed *money.Money `json:"assumed,omitempty"`
 	// TrackingOnly tracks a category's spending without assigning a planned
 	// allocation or showing misleading spent/limit percentages (#94).
 	TrackingOnly bool `json:"trackingOnly,omitempty"`
@@ -984,13 +1111,34 @@ type Budget struct {
 	// RolloverStart is the first period that participates in the carry chain.
 	// Earlier imported ledger history does not create retroactive carry.
 	RolloverStart time.Time `json:"rolloverStart,omitempty"`
+	// CarriedUntil says until which ISO calendar date the budget carried money over, and how, for each time that ended: when
+	// Rollover was turned off, the envelope method was left, or RolloverCapPeriods became another number. Without such a day
+	// to come, today's setting holds, also for a budget from an older version. Who looks at a period asks budgeting.ViewInput.CarriesOn.
+	CarriedUntil map[string]CarriedOver `json:"carriedUntil,omitempty"`
+	// ReleasedCarry records the signed minor-unit carry balance (in the budget's currency)
+	// released when the budget ended, stopped carrying over, or left Envelopes in a month,
+	// keyed by the month's first ISO calendar date ("2006-01-02"). Evaluated once on the day
+	// of change so later weeks and views from later months keep the exact released amount.
+	ReleasedCarry map[string]int64 `json:"releasedCarry,omitempty"`
 	// LimitHistory records base limits in force from each ISO calendar date.
 	// Missing history uses Limit; one-off adjustments remain in PeriodBoosts.
 	LimitHistory map[string]int64 `json:"limitHistory,omitempty"`
+	// PeriodHistory says how often the budget started again from each ISO calendar date, the first one also before
+	// it. Missing history means Period for all days. Who looks at a day asks budgeting.RhythmOn or budgeting.RangeOn.
+	PeriodHistory map[string]Period `json:"periodHistory,omitempty"`
+	// GridHistory says by which weeks a budget for one week or two counts from each ISO calendar date, the first one
+	// also before it. So another first day of the week, or another payday, leaves the weeks that are over alone.
+	// Missing history means that of the household for all days. Only budgeting.RangeOn reads it.
+	GridHistory map[string]BudgetGrid `json:"gridHistory,omitempty"`
 	// EffectiveFrom records the first period start date where this budget applies.
 	// Periods strictly before EffectiveFrom exclude this budget from historical
 	// plan totals and counts (#197). Zero for legacy budgets (applies to all periods).
 	EffectiveFrom time.Time `json:"effectiveFrom,omitempty"`
+	// EndedOn records the exclusive first day of the month in which a budget was removed when
+	// past months still count it (the first day of the current month). Hidden from every list,
+	// form, choice, search, count and notification from then on; returned only by
+	// kernelread.BudgetsWithRemoved for past-month calculations. Zero means still active.
+	EndedOn time.Time `json:"endedOn,omitzero"`
 	// Methodology overrides the household-level budgeting method for this
 	// individual budget. An empty string means "inherit the global method".
 	// Valid values are the budgeting.Method* constants ("simple",
@@ -1039,6 +1187,10 @@ type Budget struct {
 	// Money moved between budgets or periods is never copied. Legacy boosts
 	// without this provenance remain effective, but are conservatively not copied.
 	PeriodTopups map[string]int64 `json:"periodTopups,omitempty"`
+	// PeriodCovers records one-period Cover moves keyed by period start date
+	// ("2006-01-02") and counterparty budget ID, holding the signed minor-unit
+	// delta applied to this budget. Additive; existing budgets load with nil.
+	PeriodCovers map[string]map[string]int64 `json:"periodCovers,omitempty"`
 	// PeriodNotes is a per-period journal keyed by the period's start date ("2006-01-02"):
 	// one short note explaining that period ("December was high because we hosted"). Distinct
 	// from Notes, which is the budget's standing note; these are anchored to a single period
@@ -1069,6 +1221,10 @@ type Budget struct {
 	// migration. See domain.BudgetDirection for why it is explicit rather than
 	// inferred from the tracked categories.
 	Direction BudgetDirection `json:"direction,omitempty"`
+	// DirectionHistory says which way the budget counted from each ISO calendar date,
+	// the first one also before it. Missing history means Direction for all days.
+	// Who looks at a day asks budgeting.DirectionOn.
+	DirectionHistory map[string]BudgetDirection `json:"directionHistory,omitempty"`
 	// RolloverCapPeriods caps how much unused budget a rollover budget may carry
 	// forward, as a multiple of the period limit: a neglected budget accumulates at
 	// most RolloverCapPeriods × limit of surplus, so a fictional cushion can't build
@@ -1230,6 +1386,46 @@ func (b Budget) withPeriodAdjustment(periodStart time.Time, delta int64, copyabl
 	return b, nil
 }
 
+// WithPeriodCover records one leg of a non-permanent Cover move against otherID.
+func (b Budget) WithPeriodCover(periodStart time.Time, otherID string, delta int64) (Budget, error) {
+	if otherID == "" || delta == 0 {
+		return b, nil
+	}
+	key := periodStart.Format("2006-01-02")
+	amount, err := money.Add(b.PeriodCovers[key][otherID], delta)
+	if err != nil {
+		return Budget{}, fmt.Errorf("budget %q period cover: %w", b.ID, err)
+	}
+	covers := make(map[string]map[string]int64, len(b.PeriodCovers)+1)
+	for k, inner := range b.PeriodCovers {
+		if k == key {
+			continue
+		}
+		copied := make(map[string]int64, len(inner))
+		for id, v := range inner {
+			copied[id] = v
+		}
+		covers[k] = copied
+	}
+	inner := make(map[string]int64, len(b.PeriodCovers[key])+1)
+	for id, v := range b.PeriodCovers[key] {
+		inner[id] = v
+	}
+	if amount == 0 {
+		delete(inner, otherID)
+	} else {
+		inner[otherID] = amount
+	}
+	if len(inner) > 0 {
+		covers[key] = inner
+	}
+	if len(covers) == 0 {
+		covers = nil
+	}
+	b.PeriodCovers = covers
+	return b, nil
+}
+
 // TrackedCategoryIDs is the set of categories a budget counts spend against: the
 // explicit CategoryIDs for a multi-category budget, otherwise the single CategoryID.
 // Always the source of truth for "what does this budget track" — callers should use it
@@ -1334,6 +1530,14 @@ type RecurringCover struct {
 	Custom            map[string]any `json:"custom,omitempty"` // user-defined "cover" custom fields (metadata on the standing rule)
 }
 
+// GoalDebtStart records when a goal began to pay off its debt. What was owed then follows from the entries of
+// the debt, so that a mistake in them that is corrected later is no payment. An entry has only a day, so Before
+// names those of the first day that were there already.
+type GoalDebtStart struct {
+	At     time.Time `json:"at"`
+	Before []string  `json:"before,omitempty"`
+}
+
 // Goal is a target the household works toward. By default it is a savings
 // target (Kind financial: TargetAmount / CurrentAmount), but a goal need not be
 // financial — see GoalKind. Any goal, of any kind, may have to-dos linked to it
@@ -1396,8 +1600,8 @@ type Goal struct {
 	// goal_emergency_remaining) instead of the name-derived slug. Empty = derive from Name.
 	VarName string `json:"varName,omitempty"`
 	// Contributions logs financial contributions (oldest first) so the most recent
-	// one can be undone from the goal's ⋯ menu. It is capped at MaxGoalContributions
-	// entries — older ones drop off, which only limits how far "undo" can walk back.
+	// one can be undone from the goal's ⋯ menu. Beyond MaxGoalContributions entries those of
+	// earlier months are added up in ContributionHistory; see Goal.RecordContributionChecked.
 	// JSON round-trips automatically; no store migration needed.
 	Contributions []GoalContribution `json:"contributions,omitempty"`
 	// ContributionHistory holds monthly totals for contributions that have aged
@@ -1426,6 +1630,9 @@ type Goal struct {
 	// NotDebts are accounts with a debt that the goal looks like and does not pay off. A person said so,
 	// and is not asked again. A goal whose AccountID is a debt does pay that one off (#734).
 	NotDebts []string `json:"notDebts,omitempty"`
+	// DebtStart records when this goal was linked to its debt, so that payments made after that count even on
+	// the same day. Older goals have none, and count from the day after CreatedAt.
+	DebtStart *GoalDebtStart `json:"debtStart,omitempty"`
 	// BudgetIDs are the budgets this goal is associated with (0..N) — the budget
 	// lines that feed it. Additive; JSON round-trips; no store migration.
 	BudgetIDs []string `json:"budgetIds,omitempty"`
@@ -1436,7 +1643,7 @@ type Goal struct {
 	// Additive; JSON round-trips.
 	Allocations []GoalAllocation `json:"allocations,omitempty"`
 	// Spent is what recorded purchases took out of this goal, so that exactly that comes back when
-	// one of them is deleted, merged or changed (#582). See goals.ApplySpending.
+	// one of them is deleted, merged or changed (#582). See goals.Funds.
 	Spent []GoalSpending `json:"spent,omitempty"`
 	// Moves is the money that left the goal or came back to it other than by being set aside, oldest
 	// first. See RecordMove.
@@ -1550,8 +1757,11 @@ func (g Goal) AllocatedMinor() int64 {
 // the "also move money" path was used), so undo can remove that entry too.
 type GoalContribution struct {
 	Amount money.Money `json:"amount"`
-	TxnID  string      `json:"txnId,omitempty"`
-	At     time.Time   `json:"at"`
+	// BaseAmount records the household base-currency value when a cross-currency
+	// leftover was moved, so later exchange-rate changes do not look like spending.
+	BaseAmount money.Money `json:"baseAmount,omitempty"`
+	TxnID      string      `json:"txnId,omitempty"`
+	At         time.Time   `json:"at"`
 	// MemberID attributes this contribution to a household member on a shared goal
 	// (GL5), so actual funding can be measured against each member's pledge. Empty
 	// on solo goals or legacy contributions recorded before attribution — those
@@ -1581,11 +1791,48 @@ type GoalSpending struct {
 	// nothing left to give, which is remembered so that correcting the purchase later does not
 	// take money that was set aside after it.
 	Amount money.Money `json:"amount"`
+	// Paid is how much of the purchase Amount paid, in the currency of the purchase. It is zero when that
+	// is the currency of Amount: then both are the same.
+	Paid money.Money `json:"paid,omitzero"`
+	// CategoryID is the category this paid for, when the purchase is split over several.
+	CategoryID string `json:"categoryId,omitempty"`
+	// Fund counts the goals the purchase took from before this one, so that a refund gives back first what
+	// was taken last.
+	Fund int `json:"fund,omitempty"`
+	// Basis stands for what the purchase was when the goal paid for it. Another one after a sync means that
+	// somebody changed the purchase on a device that did not know of this entry (see goals.Funds.Mend).
+	// Empty on entries saved before that was kept.
+	Basis string `json:"basis,omitempty"`
+	// Returned is what refunds linked to the purchase gave back of Amount, oldest first.
+	Returned []GoalReturn `json:"returned,omitempty"`
+	// Day is the calendar day of the purchase, zero on entries saved before purchases waited for
+	// their own day. With Refund it is the day of the refund.
+	Day time.Time `json:"day,omitzero"`
+	// Pending marks a future-dated purchase whose money has not been taken out of the goal yet;
+	// it takes from the goal once Day arrives (see goals.Funds.Settle).
+	Pending bool `json:"pending,omitempty"`
+	// Refund marks a pending entry that waits for a refund of the purchase, not for the purchase.
+	Refund bool `json:"refund,omitempty"`
 }
 
-// MaxGoalContributions bounds the retained contribution log per goal. Contributions
-// are infrequent, so this is generous; it exists only so the log can't grow without
-// limit over a goal's life.
+// GoalReturn is what came back to a goal because of a refund, on the day it did.
+type GoalReturn struct {
+	Day    time.Time   `json:"day"`
+	Amount money.Money `json:"amount"`
+}
+
+// Kept is what the purchase still has of the goal's money: what it took less what refunds gave back.
+func (s GoalSpending) Kept() money.Money {
+	kept := s.Amount
+	for _, r := range s.Returned {
+		kept.Amount -= r.Amount.Amount
+	}
+	return kept
+}
+
+// MaxGoalContributions is from how many entries on a goal adds up those of earlier
+// months. Those of the latest month stay, however many round-ups and automations
+// make, because figures about this month are counted from them.
 const MaxGoalContributions = 50
 
 // GoalMonthTotal is one month of contribution history that has aged out of the
@@ -1701,6 +1948,12 @@ type Earmark struct {
 	// Arrives is Amount in the currency of the destination, at the rate of the day it was shared
 	// out. Nil for entries of older versions.
 	Arrives *money.Money `json:"arrives,omitempty"`
+	// Assumed is the amount as it was when an older record without a currency was given one, and nothing said that
+	// it is the right one. While it still is the amount, the household is asked.
+	Assumed *money.Money `json:"assumed,omitempty"`
+	// KnownTxnIDs are the transactions that had brought money to the destination by the time of the decision.
+	// It was made with them in mind, so none of them makes it (waiting.Known).
+	KnownTxnIDs []string `json:"knownTxnIds,omitempty"`
 }
 
 // WidgetBinding declares where a custom widget gets its data, kept as plain,

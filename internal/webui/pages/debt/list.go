@@ -15,18 +15,22 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/debt"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // list shows the debts in the order to pay them, then the ones outside the plan with the reason.
 func (p *plan) list(ctx context.Context, page rx.Getter[debt.Page]) h.Node {
+	language := design.Tongue(ctx)
 	title := kit.Fn(func(t *rx.Track) string {
+		_ = language(t)
 		if now := page(t); now.Trying && now.Plan != nil {
 			return i18n.T(ctx, "web.debt.list.try", i18n.Str("extra", design.AmountText(now.Plan.Chosen.Extra)))
 		}
 		return i18n.T(ctx, "web.debt.list")
 	})
 	return design.Rows(ctx, design.RowsOpts{Label: title, Title: title, Groups: func(t *rx.Track) []design.Group {
+		_ = language(t)
 		now := page(t)
 		var out []design.Group
 		if rows := now.Planned.Rows; len(rows) > 0 {
@@ -52,14 +56,15 @@ func row(ctx context.Context, page debt.Page, r debt.Row) design.Row {
 	if r.Owed != nil {
 		out.Total = &kernel.Total{Amount: *r.Owed}
 	}
-	for _, concern := range page.Concerns {
-		if concern.Kind == debt.WrongBalance && concern.AccountID == r.AccountID {
-			out.Facts = []design.Fact{{Text: i18n.T(ctx, "web.debt.row.wrong", i18n.Str("amount", design.Whole(concern.Amount))), Tone: design.Watch}}
-			if page.CanEdit {
-				label := kit.Msg("web.debt.act.balance")
-				out.Actions = []widgets.Action{{ID: "balance", Variant: kit.Ghost, Label: label, Href: confirmHref(r.AccountID)}}
-				out.ActionLabels = []kit.Text{kit.Msg("web.debt.act.for", i18n.Str("action", label.Resolve(ctx)), i18n.Str("debt", r.Name))}
-			}
+	for _, late := range r.Late {
+		out.Facts = append(out.Facts, design.LateFact(ctx, latePayment(late), page.Today))
+	}
+	if r.WrongBalance != nil && r.WrongBalance.IsPositive() {
+		out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.debt.row.wrong", i18n.Str("amount", design.Whole(*r.WrongBalance))), Tone: design.Watch})
+		if page.CanEdit {
+			label := kit.Msg("web.debt.act.balance")
+			out.Actions = []widgets.Action{{ID: "balance", Variant: kit.Ghost, Label: label, Href: confirmHref(r.AccountID)}}
+			out.ActionLabels = []kit.Text{kit.Msg("web.debt.act.for", i18n.Str("action", label.Resolve(ctx)), design.Named("debt", r.Name))}
 		}
 	}
 	return out
@@ -71,7 +76,10 @@ func planned(ctx context.Context, page debt.Page, r debt.Row) design.Row {
 	if !r.Done.IsZero() {
 		done = design.Fact{Text: i18n.T(ctx, "web.debt.row.done", i18n.Str("month", design.Month(r.Done)))}
 	}
-	out.Facts = append(out.Facts, design.Fact{Text: nextText(ctx, "web.debt.row.pay", r.Next, page.Today)}, done)
+	if len(r.Late) == 0 || !r.Next.Passed(page.Today) { // else the row has said what to pay already
+		out.Facts = append(out.Facts, design.Fact{Text: nextText(ctx, "web.debt.row.pay", r.Next, page.Today)})
+	}
+	out.Facts = append(out.Facts, done)
 	if r.More != nil {
 		out.Facts = append(out.Facts, design.Fact{Text: moreText(ctx, r.More)})
 	}
@@ -82,17 +90,23 @@ func planned(ctx context.Context, page debt.Page, r debt.Row) design.Row {
 	default:
 		out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.debt.row.rate", i18n.Str("rate", design.RateText(*r.Rate)))})
 	}
+	if r.NextRate != nil {
+		out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.debt.row.nextRate", i18n.Str("rate", design.RateText(*r.NextRate)), i18n.Str("day", design.DayAlone(ctx, r.RateFrom, page.Today)))})
+	}
 	return out
 }
 
-// nextText says what to pay and by when. Without a payment day it is due some time this month.
+// nextText says what to pay and by when, or since when it is due. Without a payment day it is due some time this month.
 func nextText(ctx context.Context, key string, next debt.Next, today time.Time) string {
-	amount := i18n.Str("amount", design.AmountText(next.Amount))
+	amount := i18n.Str("amount", design.AmountText(next.ToPay()))
 	if next.Day.IsZero() {
 		return i18n.T(ctx, key+".month", amount)
 	}
 	if next.Day.Equal(today) {
 		return i18n.T(ctx, key+".today", amount)
+	}
+	if next.Passed(today) {
+		key += ".passed"
 	}
 	return i18n.T(ctx, key, amount, i18n.Str("day", design.Day(ctx, next.Day, today)))
 }
@@ -111,14 +125,22 @@ func (p *plan) outside(ctx context.Context, page debt.Page, r debt.Row) design.R
 	case debt.ExchangeMissing:
 		action.Href = ratesHref
 	case debt.Overdrawn:
-		action.Href = moveHref(r.AccountID)
+		if !page.CanMove {
+			action.Label, action.Href = kit.Msg("web.debt.one.transactions"), transactionsHref(r.AccountID)
+			break
+		}
+		var owed money.Money
+		if r.Owed != nil {
+			owed = *r.Owed
+		}
+		action.Href = design.MoveTo(r.AccountID, owed)
 	case debt.LeftOut, debt.Damaged:
 		fact.Tone, action.ID = design.Plain, ""
 	}
 	out.Facts = append(out.Facts, fact)
 	if page.CanEdit && action.ID != "" {
 		out.Actions = append(out.Actions, action)
-		out.ActionLabels = append(out.ActionLabels, kit.Msg("web.debt.act.for", i18n.Str("action", action.Label.Resolve(ctx)), i18n.Str("debt", r.Name)))
+		out.ActionLabels = append(out.ActionLabels, kit.Msg("web.debt.act.for", i18n.Str("action", action.Label.Resolve(ctx)), design.Named("debt", r.Name)))
 	}
 	return out
 }

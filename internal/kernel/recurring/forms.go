@@ -5,24 +5,42 @@ package recurring
 import (
 	"context"
 	"strings"
+	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/plainname"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
 func (s service) Form(ctx context.Context, id string) (Form, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Form, error) {
-		item, err := kernel.Require(r, kernel.Recurring, id)
+		item, err := requireLive(r, id)
 		if err != nil {
 			return Form{}, err
 		}
 		stamp, err := kernel.StampOf(r, kernel.Recurring, id)
-		return Form{Stamp: stamp, Paused: item.Paused, Draft: Draft{
+		out := Form{Stamp: stamp, Paused: item.Paused, Draft: Draft{
 			ID: item.ID, Name: item.Label, Amount: item.Amount, Cadence: item.Cadence, NextDue: item.NextDue,
 			AccountID: item.AccountID, CategoryID: item.CategoryID, PostsItself: item.Autopost,
 			PaidByBiller: item.Autopay, SetAside: item.SmoothIntoBudgets, Service: item.Service, Provider: item.Provider,
-		}}, err
+			PaysNoDebt: item.PaysNoDebt,
+		}}
+		if item.Cadence == domain.CadenceSemimonthly {
+			out.MonthDays[0], out.MonthDays[1] = item.MonthDays.Days()
+		}
+		if err != nil {
+			return out, err
+		}
+		accounts, err := kernel.List(r, kernel.Accounts)
+		if debt, ok := txnclassify.DebtPaidBy(item, accounts); ok {
+			out.PaysAccountID = debt.ID
+		}
+		return out, err
 	})
 }
 
@@ -32,7 +50,13 @@ func (s service) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
 		if err != nil {
 			return err
 		}
-		return create(tx, item)
+		if err := paidDebtWith(tx, &item, draft.PaidWith); err != nil {
+			return err
+		}
+		if err := create(tx, item); err != nil {
+			return err
+		}
+		return madeFrom(tx, item, draft.PaidWith)
 	})
 }
 
@@ -56,12 +80,49 @@ func (s service) Edit(ctx context.Context, form Form) (kernel.Receipt, error) {
 		if err != nil {
 			return err
 		}
+		if !before.RemovedOn.IsZero() {
+			return kernel.ErrNotFound
+		}
 		item, err := record(tx, form.Draft, before)
 		if err != nil {
 			return err
 		}
+		if err := keepPaid(tx, before, item); err != nil {
+			return err
+		}
 		return kernel.Put(tx, kernel.Recurring, item)
 	})
+}
+
+// keepPaid marks the due dates of a bill before its new first one as paid when a payment was found for them:
+// they are listed no more, and a payment that came late would count for the next one.
+func keepPaid(tx *kernel.Tx, item, after domain.Recurring) error {
+	first := after.NextDue
+	if !item.Amount.IsNegative() || item.NextDue.IsZero() || !item.NextDue.Before(first) {
+		return nil
+	}
+	payable, err := kernelread.Payable(tx, tx.Now())
+	if err != nil {
+		return err
+	}
+	billID := bills.RecurringBill(item.ID)
+	for item = kernelread.ByDay(item); item.NextDue.Before(first); item = item.Advance() {
+		paid, err := payable.PaidWith(billID, item.NextDue)
+		if err != nil {
+			return err
+		}
+		if done, err := payable.Settled(billID, item.NextDue); err != nil {
+			return err
+		} else if done && !paid.IsZero() {
+			if err := mark(tx, billID, item.DayOf(item.NextDue), bills.PaidAt(tx.Now(), paid)); err != nil {
+				return err
+			}
+		}
+		if !item.Advance().NextDue.After(item.NextDue) {
+			return nil
+		}
+	}
+	return nil
 }
 
 // record checks a draft and lays it over before. A reference that has gone stale is only refused
@@ -70,21 +131,28 @@ func record(tx *kernel.Tx, d Draft, before domain.Recurring) (domain.Recurring, 
 	var problems kernel.Problems
 	item := before
 	item.Label, item.Amount, item.Cadence = strings.TrimSpace(d.Name), d.Amount, d.Cadence
+	item.Amount.Currency = strings.ToUpper(strings.TrimSpace(item.Amount.Currency))
+	d.Amount.Currency = item.Amount.Currency
 	item.AccountID, item.CategoryID = d.AccountID, d.CategoryID
 	item.Autopost, item.Autopay = d.PostsItself, d.PaidByBiller
-	item.Service, item.Provider = d.Service, strings.TrimSpace(d.Provider)
-	if item.Label == "" {
+	if item.Autopost || item.Amount.IsPositive() {
+		item.Autopay = false
+	}
+	item.Service, item.Provider = d.Service, plainname.Clean(strings.TrimSpace(d.Provider))
+	if item.Label == "" || (!kernel.Seen(plainname.Clean(item.Label)) && (before.Label == "" || item.Label != before.Label)) {
 		problems.Add("name", ProblemName)
 	}
 	if _, err := d.Amount.AbsChecked(); err != nil || d.Amount.IsZero() || d.Amount.Currency == "" {
 		problems.Add("amount", ProblemAmount)
 	} else if d.Amount.ExceedsMax() {
 		problems.Add("amount", ProblemTooLarge)
+	} else if d.Amount.Currency != before.Amount.Currency && !currency.Valid(d.Amount.Currency) {
+		problems.Add("amount", ProblemRate, d.Amount.Currency)
 	}
 	if !d.Cadence.Known() && (d.Cadence == "" || d.Cadence != before.Cadence) {
 		problems.Add("cadence", ProblemCadence)
 	}
-	item.SmoothIntoBudgets = d.SetAside
+	item.SmoothIntoBudgets = d.SetAside && item.Amount.IsNegative()
 	item.SmoothIntoBudgets = item.Smooths()
 	if d.NextDue.IsZero() {
 		d.NextDue = tx.Today()
@@ -92,7 +160,9 @@ func record(tx *kernel.Tx, d Draft, before domain.Recurring) (domain.Recurring, 
 	// The day of the month is only kept while the date is.
 	if next := dateutil.CalendarDayUTC(d.NextDue); !next.Equal(dateutil.CalendarDayUTC(before.NextDue)) {
 		item.NextDue, item.DueDay = next, 0
+		problems.CheckDay("nextDue", next)
 	}
+	item.MonthDays = twiceAMonth(&problems, d.MonthDays, item, before)
 	// A payment that was put on another day keeps it only while the rhythm still has that payment.
 	item = item.Fitting()
 	account, exists, err := kernel.Get(tx, kernel.Accounts, d.AccountID)
@@ -103,27 +173,62 @@ func record(tx *kernel.Tx, d Draft, before domain.Recurring) (domain.Recurring, 
 		if d.PostsItself {
 			problems.Add("account", ProblemNeedsAccount)
 		}
-	case !exists:
-		if d.AccountID != before.AccountID || d.PostsItself {
+	case !exists || !canPayFrom(account):
+		if d.AccountID != d.PaysAccountID && (d.AccountID != before.AccountID || d.PostsItself) {
 			problems.Add("account", ProblemAccount)
 		}
 	case d.PostsItself && account.Currency != d.Amount.Currency:
 		// It could never be booked.
 		problems.Add("amount", ProblemCurrency, account.Name, account.Currency)
 	}
-	_, exists, err = kernel.Get(tx, kernel.Categories, d.CategoryID)
-	if err == nil && !exists && d.CategoryID != "" && d.CategoryID != before.CategoryID {
-		problems.Add("category", ProblemCategory)
-	}
-	if err != nil {
+	if err := paysDebt(tx, &problems, d, &item, before); err != nil {
 		return item, err
+	}
+	category, exists, err := kernel.Get(tx, kernel.Categories, d.CategoryID)
+	switch {
+	case err != nil:
+		return item, err
+	case !exists && d.CategoryID != "" && d.CategoryID != before.CategoryID:
+		problems.Add("category", ProblemCategory)
+	case exists && !domain.CategoryFits(category.Kind, d.Amount.IsPositive(), false) &&
+		(d.CategoryID != before.CategoryID || d.Amount.IsPositive() != before.Amount.IsPositive()):
+		problems.Add("category", ProblemDirection)
 	}
 	return item, problems.Err()
 }
 
+// twiceAMonth returns the two days of an item that comes twice a month. When nobody chose them, one is the day of
+// the next date and the other half a month away. An item from before the days could be chosen keeps the 1st and the
+// 15th, whatever its next date is, until somebody changes how or when it comes.
+func twiceAMonth(problems *kernel.Problems, chosen domain.MonthDays, item, before domain.Recurring) domain.MonthDays {
+	if item.Cadence != domain.CadenceSemimonthly {
+		return domain.MonthDays{}
+	}
+	first, second := before.MonthDays.Days()
+	sameDays := chosen == domain.MonthDays{} || chosen == domain.MonthDays{first, second}
+	if sameDays && before.Cadence == item.Cadence && sameDay(before.NextDue, item.NextDue) {
+		return before.MonthDays
+	}
+	if chosen == (domain.MonthDays{}) {
+		return domain.MonthDaysAround(item.NextDue.Day())
+	}
+	days, ok := domain.MonthDaysOf(chosen[0], chosen[1])
+	switch {
+	case !ok:
+		problems.Add("monthDays", ProblemMonthDays)
+	case !days.Have(item.NextDue):
+		problems.Add("nextDue", ProblemNotThatDay)
+	}
+	return days
+}
+
+func sameDay(a, b time.Time) bool {
+	return dateutil.CalendarDayUTC(a).Equal(dateutil.CalendarDayUTC(b))
+}
+
 func (s service) Pause(ctx context.Context, id string, paused bool) (kernel.Receipt, error) {
 	return s.do(ctx, "pause", func(tx *kernel.Tx) error {
-		item, err := kernel.Require(tx, kernel.Recurring, id)
+		item, err := requireLive(tx, id)
 		if err != nil {
 			return err
 		}
@@ -134,10 +239,10 @@ func (s service) Pause(ctx context.Context, id string, paused bool) (kernel.Rece
 
 func (s service) Remove(ctx context.Context, id string) (kernel.Receipt, error) {
 	return s.do(ctx, "remove", func(tx *kernel.Tx) error {
-		if _, err := kernel.Require(tx, kernel.Recurring, id); err != nil {
+		item, err := requireLive(tx, id)
+		if err != nil {
 			return err
 		}
-		_, err := kernel.Delete(tx, kernel.Recurring, id)
-		return err
+		return kernelread.RemoveBill(tx, item)
 	})
 }

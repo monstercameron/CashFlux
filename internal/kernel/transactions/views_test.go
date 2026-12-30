@@ -24,10 +24,12 @@ func TestSavedViews(t *testing.T) {
 	same(t, "another", page(t, api, transactions.View{}).ActiveViewID, "")
 
 	view.Tags = []string{"gifts"}
-	done(t)(api.SaveView(t.Context(), "w", "groceries", view))
+	done(t)(api.SaveView(t.Context(), "w", "gro\x00ceries\n", view))
 	p = page(t, api, view)
 	same(t, "replaced", []any{len(p.Views), p.ActiveViewID, p.Views[0].Name}, []any{1, "v", "groceries"})
-	refused(t, transactions.ProblemViewName)(api.SaveView(t.Context(), "x", " ", view))
+	for _, name := range []string{" ", "\u200b"} {
+		refused(t, transactions.ProblemViewName)(api.SaveView(t.Context(), "x", name, view))
+	}
 	if _, err := api.SaveView(t.Context(), "", "New", view); err == nil {
 		t.Error("saved without an id")
 	}
@@ -85,8 +87,8 @@ func TestSavedAnswers(t *testing.T) {
 		t.Errorf("for a member who is gone: %v", err)
 	}
 	f.Store.Write(t, "settingskv", "cashflux:saved-txn-views", "{")
-	if _, err := api.SavedAnswers(t.Context(), ids, ""); err == nil {
-		t.Error("views that cannot be read are no error")
+	if got, err := api.SavedAnswers(t.Context(), ids, ""); err != nil || len(got) != 0 {
+		t.Errorf("views that nobody can read: %+v, %v", got, err)
 	}
 }
 
@@ -215,7 +217,7 @@ func TestDetails(t *testing.T) {
 		t.Fatal(err)
 	}
 	same(t, "origin", []any{d.BankText, d.ImportID, d.ImportName, d.MatchedOn, d.CanCategorize, d.CanSplit, d.CanTransfer}, []any{"WHOLEFDS 123", "doc", "february.csv", on(2, 28), true, true, true})
-	same(t, "usual", *d.Usual, transactions.Usual{Low: usd(40_00), High: usd(41_00), Count: 4, Total: usd(161_00)})
+	same(t, "usual", *d.Usual, transactions.Usual{Low: usd(40_00), High: usd(41_00), Count: 4, Total: usd(161_00), Listed: 4})
 	var kinds []transactions.LinkKind
 	for _, b := range d.Belongs {
 		kinds = append(kinds, b.Kind)
@@ -229,6 +231,27 @@ func TestDetails(t *testing.T) {
 	}
 	if _, err = api.Transaction(t.Context(), "gone"); !errors.Is(err, kernel.ErrNotFound) {
 		t.Errorf("one that is gone: %v", err)
+	}
+}
+
+func TestSingleAccountCannotTransfer(t *testing.T) {
+	f := kerneltest.New(t)
+	kerneltest.Seed(t, f, kernel.Accounts,
+		domain.Account{ID: "checking", Name: "Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD"},
+	)
+	kerneltest.Seed(t, f, kernel.Categories,
+		domain.Category{ID: "food", Name: "Groceries", Kind: domain.KindExpense},
+	)
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "kroger", AccountID: "checking", Date: day(10), Payee: "Kroger", Amount: usd(-45_20), CategoryID: "food"},
+	)
+	api := transactions.New(f.Kernel)
+	d, err := api.Transaction(t.Context(), "kroger")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.CanTransfer {
+		t.Errorf("CanTransfer = true with only one account, want false")
 	}
 }
 
@@ -288,6 +311,9 @@ func TestEveryCommand(t *testing.T) {
 		{"leave out", func(a transactions.API, at func(...string) []transactions.Ref) (kernel.Receipt, error) {
 			return a.SetLeftOut(t.Context(), at("in")[0], true)
 		}},
+		{"money back", func(a transactions.API, at func(...string) []transactions.Ref) (kernel.Receipt, error) {
+			return a.SetMoneyBack(t.Context(), at("pay")[0], true)
+		}},
 		{"template", func(a transactions.API, _ func(...string) []transactions.Ref) (kernel.Receipt, error) {
 			return a.SaveTemplate(t.Context(), "t", "mystery")
 		}},
@@ -327,19 +353,21 @@ func TestEveryCommand(t *testing.T) {
 	}
 }
 
-func TestDamagedListsAreErrors(t *testing.T) {
+func TestDamagedListsCloseNoPage(t *testing.T) {
 	for key, table := range map[string]string{"cashflux:review-resolutions": "settingskv", "cashflux:saved-txn-views": "settingskv", "cashflux:txntemplates": "appkv", "regularSpendOverrides.v1": "appkv"} {
 		f, api := household(t)
 		f.Store.Write(t, table, key, "{")
-		before := f.Store.Dump()
 		_, removed := api.Remove(t.Context(), refs(t, api, "mystery"))
 		_, shown := api.Page(t.Context(), transactions.View{})
 		_, form := api.Form(t.Context(), "", transactions.Seed{})
-		if !slices.ContainsFunc([]error{removed, shown, form}, func(err error) bool { return err != nil }) {
-			t.Errorf("%s: nobody noticed", key)
+		if shown != nil || form != nil {
+			t.Errorf("%s: the page got %v and the form %v", key, shown, form)
 		}
-		if removed != nil {
-			same(t, key, f.Store.Dump(), before)
+		if removed != nil { // a list that nobody can read names no payment, and must not keep one there
+			t.Errorf("%s: removing got %v", key, removed)
+		}
+		if got := f.Store.Dump()[table][key]; !strings.Contains(got, "{") {
+			t.Errorf("%s became %q", key, got)
 		}
 	}
 }

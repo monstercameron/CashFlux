@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/notify"
 	"github.com/monstercameron/CashFlux/internal/notifyfeed"
 )
 
@@ -95,7 +97,7 @@ func BenchmarkSelectAndGroup(b *testing.B) {
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
 				visible := Select(items, 100, Filter{})
-				SortForAttention(visible)
+				SortForAttention(visible, currency.Rates{Base: "USD"})
 				_ = GroupItems(visible, 3)
 			}
 		})
@@ -116,7 +118,7 @@ func TestSortForAttentionRanksSeverityThenUrgency(t *testing.T) {
 		{ID: "bill-overdue-more", Severity: "critical", At: now, DueAt: now - 9*day},
 		{ID: "stale", Severity: "warning", At: now},
 	}
-	SortForAttention(items)
+	SortForAttention(items, currency.Rates{Base: "USD"})
 
 	var got []string
 	for _, it := range items {
@@ -137,6 +139,33 @@ func TestSortForAttentionRanksSeverityThenUrgency(t *testing.T) {
 	}
 }
 
+// R7-14-3: among urgent (critical) alerts, kind comes before due day in Home's order:
+// overdrawn account, late bill, overspent budget, late to-do; then by due day.
+func TestSortForAttentionOrdersUrgentByKindThenDay(t *testing.T) {
+	const day = int64(86400)
+	now := int64(1_800_000_000)
+	items := []notifyfeed.Item{
+		{ID: notify.DedupeKey(notify.RuleTaskReminder, "faucet"), Severity: "critical", At: now, DueAt: now - 26*day},
+		{ID: notify.DedupeKey(notify.RuleBudget, "groceries:over@2026-12"), Severity: "critical", At: now},
+		{ID: notify.DedupeKey(notify.RuleBillDue, "gym@2026-12-20"), Severity: "critical", At: now, DueAt: now - 7*day},
+		{ID: notify.DedupeKey(notify.RuleTaskReminder, "filters"), Severity: "critical", At: now, DueAt: now - 40*day},
+		{ID: notify.DedupeKey(notify.RuleLowBalance, "lowbal:checking"), Severity: "critical", At: now},
+		{ID: notify.DedupeKey(notify.RuleBillDue, "rent@2026-12-10"), Severity: "critical", At: now, DueAt: now - 17*day},
+	}
+	SortForAttention(items, currency.Rates{Base: "USD"})
+	want := []string{
+		notify.DedupeKey(notify.RuleLowBalance, "lowbal:checking"),
+		notify.DedupeKey(notify.RuleBillDue, "rent@2026-12-10"),
+		notify.DedupeKey(notify.RuleBillDue, "gym@2026-12-20"),
+		notify.DedupeKey(notify.RuleBudget, "groceries:over@2026-12"),
+		notify.DedupeKey(notify.RuleTaskReminder, "filters"),
+		notify.DedupeKey(notify.RuleTaskReminder, "faucet"),
+	}
+	if got := feedIDs(items); !reflect.DeepEqual(got, want) {
+		t.Fatalf("urgent order =\n%v\nwant:\n%v", got, want)
+	}
+}
+
 // A deadline beats no deadline inside a tier: an item with no due date is dated
 // news, not a thing to do by a date.
 func TestSortForAttentionPrefersDatedWork(t *testing.T) {
@@ -145,7 +174,7 @@ func TestSortForAttentionPrefersDatedWork(t *testing.T) {
 		{ID: "news", Severity: "info", At: now},
 		{ID: "dated", Severity: "info", At: now - 1000, DueAt: now + 86400*40},
 	}
-	SortForAttention(items)
+	SortForAttention(items, currency.Rates{Base: "USD"})
 	if items[0].ID != "dated" {
 		t.Errorf("order = %s first, want the dated item — a deadline outranks recency", items[0].ID)
 	}
@@ -160,7 +189,7 @@ func TestSortForAttentionIsStableAndTreatsEmptyAsInfo(t *testing.T) {
 		{ID: "b", At: now},
 		{ID: "c", Severity: "info", At: now},
 	}
-	SortForAttention(items)
+	SortForAttention(items, currency.Rates{Base: "USD"})
 	if items[0].ID != "a" || items[1].ID != "b" || items[2].ID != "c" {
 		t.Errorf("stable order broken: %s %s %s", items[0].ID, items[1].ID, items[2].ID)
 	}

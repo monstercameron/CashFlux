@@ -29,6 +29,13 @@ const (
 // manyTiles is from how many on people look for a tile instead of just seeing it.
 const manyTiles = 12
 
+// tileResult distinguishes a real Tiles response from the skipped wall-open placeholder so
+// switching Wall -> List never sees a fake Total == 0 and unmounts tileTools.
+type tileResult struct {
+	list   studio.TileList
+	loaded bool
+}
+
 // tileList is every tile the household has made: as a wall of the tiles themselves or as a list, with
 // a search when there are many.
 func (p *page) tileList(ctx context.Context) h.Node {
@@ -45,33 +52,41 @@ func (p *page) tileList(ctx context.Context) h.Node {
 	})
 	useOpened := func(t *rx.Track) bool {
 		q := asked(t)
-		return p.opened != nil && !q.Values && q.Search == "" && q.Kind == ""
+		return p.started != nil && !q.Values && q.Search == "" && q.Kind == ""
 	}
-	found := design.ReadBy(ctx, asked, func(ctx context.Context, q studio.TilesQuery) (studio.TileList, error) {
-		if p.opened != nil && !q.Values && q.Search == "" && q.Kind == "" {
-			// Default wall open reads Tiles and Shown from p.opened instead of issuing extra queries.
-			return studio.TileList{}, nil
+	found := design.ReadBy(ctx, asked, func(ctx context.Context, q studio.TilesQuery) (tileResult, error) {
+		if p.started != nil && !q.Values && q.Search == "" && q.Kind == "" {
+			// Default wall open reads Tiles and Shown from p.started instead of issuing extra queries.
+			return tileResult{}, nil
 		}
-		return p.Made.Tiles(ctx, q)
+		if q.Values {
+			p.requestFull()
+		}
+		list, err := p.Made.Tiles(ctx, q)
+		return tileResult{list: list, loaded: err == nil}, err
 	})
 	var lastTotal int
-	readList := func(t *rx.Track) (studio.TileList, bool) {
-		if useOpened(t) {
-			all, ok := p.opened.Get(t)
-			return all.Tiles, ok
-		}
-		if all, ok := found.Get(t); ok {
-			return all, true
-		}
-		if p.opened != nil {
-			if all, ok := p.opened.Get(t); ok {
-				return all.Tiles, true
-			}
+	wallTiles := func(t *rx.Track) (studio.TileList, bool) {
+		if p.started != nil {
+			st, ok := p.started.Get(t)
+			return st.Tiles, ok
 		}
 		return studio.TileList{}, false
 	}
+	readList := func(t *rx.Track) (studio.TileList, bool) {
+		if useOpened(t) {
+			return wallTiles(t)
+		}
+		if res, ok := found.Get(t); ok && res.loaded {
+			return res.list, true
+		}
+		return wallTiles(t)
+	}
 	toolsData := func(t *rx.Track) studio.TileList { all, _ := readList(t); return all }
 	hasTiles := func(t *rx.Track) bool {
+		if !p.tiles.Ready(t) {
+			return false
+		}
 		if all, ok := readList(t); ok {
 			lastTotal = all.Total
 			return all.Total > 0
@@ -89,10 +104,12 @@ func (p *page) tileList(ctx context.Context) h.Node {
 	)
 }
 
-func (p *page) tileListBody(ctx context.Context, way *rx.Signal[string], useOpened rx.Getter[bool], found *design.Data[studio.TileList]) h.Node {
+func (p *page) tileListBody(ctx context.Context, way *rx.Signal[string], useOpened rx.Getter[bool], found *design.Data[tileResult]) h.Node {
 	bodyOf := func(ctx context.Context, all rx.Getter[studio.TileList]) h.Node {
 		none := func(t *rx.Track) bool { return all(t).Count == 0 }
-		return h.IfElse(none, func(ctx context.Context) h.Node { return h.P(ds.Muted, kit.Msg("web.studio.tiles.none").Node(ctx)) },
+		return h.IfElse(none, func(ctx context.Context) h.Node {
+			return h.P(ds.Muted, h.Role("status"), kit.Msg("web.studio.tiles.none").Node(ctx))
+		},
 			func(ctx context.Context) h.Node {
 				return h.IfElse(func(t *rx.Track) bool { return way.Get(t) == asList },
 					func(ctx context.Context) h.Node { return p.tileRows(ctx, all) },
@@ -101,16 +118,29 @@ func (p *page) tileListBody(ctx context.Context, way *rx.Signal[string], useOpen
 	}
 	emptyView := &widgets.EmptyOpts{Title: kit.Msg("web.studio.empty.tiles"), Text: kit.Msg("web.studio.empty.tiles.text"), HeadingLevel: 2, Compact: true}
 	loadFound := func(ctx context.Context) h.Node {
-		return design.Load(ctx, design.LoadOpts[studio.TileList]{
-			Data: found, Lines: 6, Empty: func(all studio.TileList) bool { return all.Total == 0 }, EmptyView: emptyView, View: bodyOf,
+		return design.Load(ctx, design.LoadOpts[tileResult]{
+			Data: found, Lines: 6,
+			Empty: func(res tileResult) bool { return res.loaded && res.list.Total == 0 }, EmptyView: emptyView,
+			View: func(ctx context.Context, res rx.Getter[tileResult]) h.Node {
+				return h.IfElse(func(t *rx.Track) bool { return p.tiles.Ready(t) && res(t).loaded },
+					func(ctx context.Context) h.Node {
+						return bodyOf(ctx, func(t *rx.Track) studio.TileList { return res(t).list })
+					},
+					func(ctx context.Context) h.Node {
+						return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: 6})
+					})
+			},
 		})
 	}
-	if p.opened == nil {
+	if p.started == nil {
 		return loadFound(ctx)
 	}
 	return h.IfElse(useOpened, func(ctx context.Context) h.Node {
-		tilesFromOpen := func(t *rx.Track) studio.TileList { all, _ := p.opened.Get(t); return all.Tiles }
-		return h.IfElse(p.opened.Ready, func(ctx context.Context) h.Node {
+		tilesFromOpen := func(t *rx.Track) studio.TileList {
+			st, _ := p.started.Get(t)
+			return st.Tiles
+		}
+		return h.IfElse(p.started.Ready, func(ctx context.Context) h.Node {
 			return h.IfElse(func(t *rx.Track) bool { return tilesFromOpen(t).Total == 0 },
 				func(ctx context.Context) h.Node { return design.EmptyState(ctx, *emptyView) },
 				func(ctx context.Context) h.Node { return bodyOf(ctx, tilesFromOpen) })
@@ -123,20 +153,29 @@ func (p *page) tileListBody(ctx context.Context, way *rx.Signal[string], useOpen
 // tileTools finds one of many tiles, and changes between the two ways to look at them.
 func (p *page) tileTools(ctx context.Context, all rx.Getter[studio.TileList], way *rx.Signal[string], remember func(string)) h.Node {
 	many := func(t *rx.Track) bool { return all(t).Total >= manyTiles }
+	locale := design.Tongue(ctx)
 	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Between: true, Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 		func(context.Context) h.Node {
 			return h.If(many, func(ctx context.Context) h.Node {
-				return design.Filters(ctx, p.rc, design.FiltersOpts{Search: kit.Msg("web.studio.tiles.search"), KeepSearch: true, Filters: []design.Filter{{
-					ID: kindKey, Label: kit.Msg("web.studio.tiles.kind"), Options: func(t *rx.Track) []kit.Option {
-						return append([]kit.Option{{Label: kit.Msg("web.studio.tiles.kind.any")}}, options("web.studio.kind.", all(t).Kinds...)...)
+				return design.Filters(ctx, p.rc, design.FiltersOpts{
+					Search: kit.Msg("web.studio.tiles.search"), KeepSearch: true,
+					Matches: func(t *rx.Track) string {
+						locale(t)
+						n := all(t).Count
+						return i18n.T(ctx, "web.time.show") + " " + i18n.Plural(ctx, "web.studio.page.tiles", float64(n), design.Count("count", n))
 					},
-				}}})
+					Filters: []design.Filter{{
+						ID: kindKey, Label: kit.Msg("web.studio.tiles.kind"), Options: func(t *rx.Track) []kit.Option {
+							return append([]kit.Option{{Label: kit.Msg("web.studio.tiles.kind.any")}}, design.WordOptions("web.studio.kind.", all(t).Kinds...)...)
+						},
+					}},
+				})
 			})
 		},
 		func(ctx context.Context) h.Node {
 			return design.Segmented(ctx, kit.SegmentedOpts{
 				Common: kit.Common{ID: "look"}, Label: kit.Msg("web.studio.tiles.look"), Value: way, OnChange: remember,
-				Options: options("web.studio.tiles.", asWall, asList),
+				Options: design.WordOptions("web.studio.tiles.", asWall, asList),
 			})
 		},
 	}})
@@ -174,7 +213,7 @@ func (p *page) tileRows(ctx context.Context, all rx.Getter[studio.TileList]) h.N
 func leadsToNeed(ctx context.Context, tile studio.TileRow) widgets.Action {
 	return widgets.Action{
 		ID: "need", Label: kit.Msg("web.studio.need"), Leading: design.IconWarning.Draw, Variant: kit.Ghost, Href: "/studio#" + needID(tile.ID),
-		Attrs: []h.Item{h.Aria("label", i18n.T(ctx, "web.studio.need.of", i18n.Str("name", tile.Title)))},
+		Attrs: []h.Item{h.Aria("label", i18n.T(ctx, "web.studio.need.of", design.Named("name", tile.Title)))},
 	}
 }
 
@@ -217,14 +256,14 @@ func alsoText(ctx context.Context, places []studio.Place) string {
 	if len(places) < 2 {
 		return ""
 	}
-	first := i18n.Str("place", placeName(ctx, places[1]))
+	first := design.Named("place", placeName(ctx, places[1]))
 	switch len(places) {
 	case 2:
 		return i18n.T(ctx, "web.studio.alsoOne", first)
 	case 3:
-		return i18n.T(ctx, "web.studio.alsoTwo", first, i18n.Str("other", placeName(ctx, places[2])))
+		return design.Joined(i18n.T(ctx, "web.studio.alsoTwo", first, design.Named("other", placeName(ctx, places[2]))), placeName(ctx, places[2]))
 	}
-	return i18n.T(ctx, "web.studio.alsoMany", first, i18n.Int("count", len(places)-2))
+	return i18n.T(ctx, "web.studio.alsoMany", first, design.Count("count", len(places)-2))
 }
 
 func placeName(ctx context.Context, place studio.Place) string {
@@ -272,14 +311,18 @@ func (p *page) starts(ctx context.Context, asked address) h.Node {
 				}})
 			}},
 			{Title: kit.Msg("web.studio.new.start"), Body: func(ctx context.Context) h.Node {
-				var rows []design.Row
-				for _, kind := range kinds {
-					rows = append(rows, design.Row{
-						ID: string(kind), Title: i18n.T(ctx, "web.studio.kind."+string(kind)), Href: leads(string(kind)),
-						Detail: i18n.T(ctx, "web.studio.kind."+string(kind)+".text"),
-					})
-				}
-				return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.studio.new.start"), Plain: true, Rows: rx.Const(rows)})
+				tongue := design.Tongue(ctx)
+				return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.studio.new.start"), Plain: true, Rows: func(t *rx.Track) []design.Row {
+					tongue(t)
+					var rows []design.Row
+					for _, kind := range kinds {
+						rows = append(rows, design.Row{
+							ID: string(kind), Title: i18n.T(ctx, "web.studio.kind."+string(kind)), Href: leads(string(kind)),
+							Detail: i18n.T(ctx, "web.studio.kind."+string(kind)+".text"),
+						})
+					}
+					return rows
+				}})
 			}},
 			{Title: kit.Msg("web.studio.new.home"), Body: func(ctx context.Context) h.Node {
 				return h.P(kit.Link(ctx, kit.LinkOpts{Label: kit.Msg("web.studio.new.toHome"), Href: "/?open=tiles"}))

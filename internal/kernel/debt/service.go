@@ -46,7 +46,16 @@ func (s service) Frame(ctx context.Context) (Frame, error) {
 }
 
 func (s service) Page(ctx context.Context, view View) (Page, error) {
-	return ask(ctx, s, func(b *books) (Page, error) { return b.page(view) })
+	now := s.k.Now()
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Page, error) {
+		snap, base, err := cachedPageBase(r, now)
+		if err != nil {
+			return Page{}, err
+		}
+		b := booksFromSnapshot(snap, s.k.Allows(kernel.EditRecords))
+		b.turn = func() error { return kernel.Turn(r) }
+		return b.pageWithBase(view, base)
+	})
 }
 
 func (s service) Detail(ctx context.Context, accountID string, view View) (Detail, error) {
@@ -67,10 +76,15 @@ func (s service) SetPlan(ctx context.Context, edit PlanEdit) (kernel.Receipt, er
 		if err != nil {
 			return err
 		}
+		var problems kernel.Problems
 		if extra := edit.Extra; extra.Amount < 0 || extra.Amount > mostExtra || extra.Currency != household.BaseCurrency {
-			var problems kernel.Problems
 			problems.Add("extra", ProblemExtra)
-			return problems.Err()
+		}
+		if edit.By != "" && edit.By != ByRate && edit.By != ByBalance {
+			problems.Add("by", ProblemExtra)
+		}
+		if err := problems.Err(); err != nil {
+			return err
 		}
 		saved, err := kernelread.ReadDebtPlan(tx)
 		if err != nil {

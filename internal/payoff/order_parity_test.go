@@ -12,6 +12,15 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
+// refBefore is the order of two debts in the currency of the plan.
+func refBefore(s Strategy, a, b Debt) bool {
+	higher, smaller := a.AprPercent > b.AprPercent, a.Balance < b.Balance
+	if s == Avalanche {
+		return higher || a.AprPercent == b.AprPercent && smaller
+	}
+	return smaller || a.Balance == b.Balance && higher
+}
+
 // refPayMonth runs payMonth with sort.SliceStable as the reference ordering before the insertion-sort change.
 func refPayMonth(debts []owing, budget int64, strategy Strategy, month int) (int64, error) {
 	least := int64(0)
@@ -22,7 +31,7 @@ func refPayMonth(debts []owing, budget int64, strategy Strategy, month int) (int
 			d.Balance, err = money.Add(d.Balance, interest)
 		}
 		if err == nil {
-			d.row = DebtMonth{Interest: interest}
+			d.row = DebtMonth{Interest: interest, Least: d.minimum(month)}
 			d.outcome.Interest, err = money.Add(d.outcome.Interest, interest)
 		}
 		if err != nil {
@@ -42,7 +51,7 @@ func refPayMonth(debts []owing, budget int64, strategy Strategy, month int) (int
 			return 0, err
 		}
 	}
-	sort.SliceStable(order, func(i, j int) bool { return strategy.before(debts[order[i]].Debt, debts[order[j]].Debt) })
+	sort.SliceStable(order, func(i, j int) bool { return refBefore(strategy, debts[order[i]].Debt, debts[order[j]].Debt) })
 	var owed int64
 	for _, i := range order {
 		pay := min(debts[i].Balance, budget)
@@ -74,7 +83,9 @@ func refBuildPlan(debts []Debt, extra int64, strategy Strategy) (Plan, bool, err
 		r.month++
 		budget := r.budget
 		if r.month == 1 {
-			budget = r.first
+			if budget, err = r.opening(); err != nil {
+				return Plan{}, false, err
+			}
 		}
 		owed, err := refPayMonth(r.active, budget, r.strategy, r.month)
 		if err != nil {

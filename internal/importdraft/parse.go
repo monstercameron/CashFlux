@@ -361,18 +361,3 @@ func CheckRunningBalances(rows []extract.Row, balances map[string]RunningBalance
 	}
 	return out
 }
-
-// FlipRowSigns negates every readable row amount in exact minor units.
-func FlipRowSigns(rows []extract.Row, dec int) []extract.Row {
-	out := make([]extract.Row, len(rows))
-	for i, row := range rows {
-		next := row
-		if minor, err := money.ParseMinor(strings.TrimSpace(row.Amount), dec); err == nil && minor != 0 {
-			if neg, nerr := money.Neg(minor); nerr == nil {
-				next.Amount = money.FormatMinor(neg, dec)
-			}
-		}
-		out[i] = next
-	}
-	return out
-}

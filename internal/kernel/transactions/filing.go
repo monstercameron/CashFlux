@@ -5,6 +5,7 @@ package transactions
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -22,10 +23,7 @@ func (b *books) filing(id string, view View, canEdit bool) (Filing, error) {
 	if err != nil {
 		return Filing{}, err
 	}
-	out := Filing{CanEdit: canEdit, BankText: b.bankText(t), Categories: b.tree(kindFor(t)), NoCategories: len(b.categories) == 0}
-	if b.isRefund(id) {
-		out.Categories = b.tree()
-	}
+	out := Filing{CanEdit: canEdit, BankText: b.bankText(t), Categories: b.tree(b.kindsFor(t)...), NoCategories: len(b.categories) == 0}
 	if out.Row, err = b.rowOf(t); err != nil {
 		return Filing{}, err
 	}
@@ -36,7 +34,7 @@ func (b *books) filing(id string, view View, canEdit bool) (Filing, error) {
 	rule := filer.Decide(t).By(rules.SetsCategory)
 	out.CanRule = b.payee(t) != "" && !t.IsTransfer() && (rule == nil || rule.ID == "")
 	var same []domain.Transaction
-	for _, other := range b.newest() {
+	for other := range b.newest() {
 		if other.ID != id && b.shop(other) == b.shop(t) && b.shop(t) != "" && flowOf(other) == flowOf(t) &&
 			b.unfiled(other) && !b.later(other) {
 			same = append(same, other)
@@ -101,13 +99,13 @@ func (b *books) categorize(tx *kernel.Tx, choices []Categorized) error {
 			return problem("category", ProblemCategory)
 		}
 		for _, t := range rows {
-			if t.IsTransfer() || t.IsBalanceCheckpoint() {
+			if !t.TakesCategory() {
 				return problem("category", ProblemTransferCategory)
 			}
-			if code := b.wrongCategory(choice.CategoryID, t.Amount.IsPositive(), t); code != "" {
+			if code := b.wrongCategory(choice.CategoryID, t.Amount.IsPositive(), t.IsMoneyBack(), t); code != "" {
 				return problem("category", code)
 			}
-			t.CategoryID, t.Splits = choice.CategoryID, nil
+			b.file(&t, choice.CategoryID)
 			t = lookedAt(t)
 			t.Reviewed = byPerson(tx.Context()) // what the assistant files is not the person's own habit
 			if err := kernel.Put(tx, kernel.Transactions, t); err != nil {
@@ -137,6 +135,9 @@ func (b *books) addRule(tx *kernel.Tx, id string, t domain.Transaction, category
 	if slices.ContainsFunc(all, func(r rules.Rule) bool { return r.ID == id }) {
 		return kernel.Create(tx, kernel.Rules, rule, func(r *rules.Rule) { r.Order = 0 })
 	}
+	if rules.Known(all, rule) {
+		return nil // somebody added it since the page was opened
+	}
 	staged, _ := rules.Add(all, rule, b.rates.Base)
 	for _, r := range staged {
 		if err := kernel.Put(tx, kernel.Rules, r); err != nil {
@@ -152,7 +153,7 @@ func lookedAt(t domain.Transaction) domain.Transaction {
 	if t.CategoryID != "" {
 		t.Filing = ""
 	}
-	t.Tags = slices.DeleteFunc(slices.Clone(t.Tags), func(tag string) bool { return tag == reviewqueue.ReviewTag })
+	t.Tags = slices.DeleteFunc(slices.Clone(t.Tags), func(tag string) bool { return strings.EqualFold(strings.TrimSpace(tag), reviewqueue.ReviewTag) })
 	if len(t.Tags) == 0 {
 		t.Tags = nil
 	}
@@ -184,7 +185,10 @@ func (s service) Accept(ctx context.Context, transactions []Ref) (kernel.Receipt
 			return err
 		}
 		for _, t := range rows {
-			found, _ := b.txnByID(t.ID)
+			found, _, err := b.txnByID(t.ID)
+			if err != nil {
+				return err
+			}
 			if waits, err := b.waiting(found); err != nil {
 				return err
 			} else if waits && !b.lacksCategory(t) { // a transfer or a split that is meant to be as it is

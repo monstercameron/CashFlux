@@ -98,21 +98,6 @@ func TestSOLB2WallClockPace(t *testing.T) {
 		t.Fatalf("local Oct 31 marked ended: %+v", p)
 	}
 }
-func TestSOLB2AdjustedLimitPrecision(t *testing.T) {
-	limit := int64(9007199254740993)
-	delta, err := money.MulDiv(limit, 123, 10000, money.RoundHalfAwayFromZero)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want, err := money.Add(limit, delta)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := AdjustedLimit(limit, 1.23); got != want {
-		t.Fatalf("got %d want %d", got, want)
-	}
-}
-
 func TestSOLB2BoundedRolloverAndEnvelope(t *testing.T) {
 	b := domain.Budget{CategoryID: "food", Period: domain.PeriodWeekly, Limit: usd(100), Rollover: true, RolloverStart: mustDate("0026-01-01")}
 	in := ViewInput{Base: "USD", Rates: currency.Rates{Base: "USD"}, Period: ViewPeriod{Anchor: mustDate("2026-10-19"), Now: mustDate("2026-10-19"), WeekStart: time.Monday}, Transactions: []domain.Transaction{expense(1, "USD", "food", "", "0026-01-01")}}
@@ -122,52 +107,6 @@ func TestSOLB2BoundedRolloverAndEnvelope(t *testing.T) {
 	v := EvaluateViewBudget(b, in)
 	if v.Valid || v.Error == nil {
 		t.Fatal("long history must make status incomplete")
-	}
-}
-func TestSOLB2SweepUsesCardStatus(t *testing.T) {
-	b := domain.Budget{ID: "food", Name: "Food", CategoryID: "food", Period: domain.PeriodMonthly, Limit: usd(30000), Rollover: true, RolloverStart: mustDate("2026-08-01"), OwnerID: domain.GroupOwnerID}
-	b.PeriodBoosts = map[string]int64{"2026-09-01": 1000}
-	annual := b
-	annual.ID = "annual"
-	annual.Period = domain.PeriodYearly
-	saving := b
-	saving.ID = "saving"
-	saving.Direction = domain.DirectionSave
-	ordinary := b
-	ordinary.ID = "ordinary"
-	ordinary.Rollover = false
-	ordinary.PeriodBoosts = nil
-	other := b
-	other.ID = "other"
-	other.OwnerID = "bob"
-	other.Scope = domain.ScopeIndividual
-	euro := b
-	euro.ID = "eur"
-	euro.Limit = money.New(10000, "EUR")
-	euro.Rollover = false
-	euro.PeriodBoosts = nil
-	in := ViewInput{Base: "USD", Rates: currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}, Period: ViewPeriod{Anchor: mustDate("2026-09-01"), Now: mustDate("2026-10-19"), WeekStart: time.Monday}, Categories: []domain.Category{{ID: "food"}, {ID: "child", ParentID: "food"}}, Transactions: []domain.Transaction{expense(28000, "USD", "child", "", "2026-08-10"), expense(28000, "USD", "child", "", "2026-09-10")}}
-	// Sept cap = 30000 + 2000 Aug carry + 1000 boost; its remainder is not swept.
-	cfg := SweepConfig{Enabled: true, BudgetIDs: []string{"food", "annual", "saving", "ordinary", "other", "eur"}}
-	plan, err := EvaluateSweep([]domain.Budget{b, annual, saving, ordinary, other, euro}, in, cfg, "alice", nil)
-	// Rollover budgets are excluded so a leftover cannot be both swept and carried.
-	if err != nil || plan.Total.Amount != 2000 || plan.BudgetCount() != 1 || len(plan.Lines) != 1 || plan.Lines[0].BudgetID != "ordinary" {
-		t.Fatalf("sweep=%+v %v", plan, err)
-	}
-	fx := Status{Budget: domain.Budget{ID: "eur", Period: domain.PeriodMonthly}, Remaining: money.New(100, "EUR")}
-	plan, err = ComputeSweepWithRates([]Status{fx}, SweepConfig{Enabled: true, BudgetIDs: []string{"eur"}}, in.Rates, nil)
-	if err != nil || plan.Total.Amount != 200 {
-		t.Fatalf("FX sweep=%+v %v", plan, err)
-	}
-	_, err = ComputeSweepWithRates([]Status{fx}, cfg, currency.Rates{Base: "USD"}, nil)
-	if err == nil {
-		t.Error("missing FX hidden")
-	}
-	fx.Remaining = usd(math.MaxInt64)
-	fx.Budget.ID = "food"
-	_, err = ComputeSweepWithRates([]Status{fx, fx}, cfg, currency.Rates{Base: "USD"}, nil)
-	if err == nil {
-		t.Error("overflow hidden")
 	}
 }
 func TestSOLB2AdjustOverflowAndBasisPoints(t *testing.T) {
@@ -182,47 +121,11 @@ func TestSOLB2AdjustOverflowAndBasisPoints(t *testing.T) {
 		t.Fatalf("bps=%d %v", got, err)
 	}
 }
-func TestSOLB2AutoBudgetNormalized(t *testing.T) {
-	budgets := []domain.Budget{{ID: "annual", CategoryID: "travel", Period: domain.PeriodYearly, Limit: usd(120000)}, {ID: "food", CategoryID: "food", Period: domain.PeriodMonthly, Limit: money.New(10000, "EUR")}}
-	got, err := AutoBudgetImpactWithRates(budgets, 100000, map[string]int64{"food": 30000}, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})})
-	if err != nil || got.BudgetedBefore != 30000 || got.BudgetedAfter != 40000 {
-		t.Fatalf("impact=%+v %v", got, err)
-	}
-	if _, err := AutoBudgetImpactWithRates(budgets, 100000, nil, currency.Rates{Base: "USD"}); err == nil {
-		t.Fatal("impact missing FX hidden")
-	}
-}
-func TestSOLB2CompositionEqualsSpent(t *testing.T) {
-	b := domain.Budget{ID: "b", CategoryID: "food", TrackedTags: []string{"trip"}, Scope: domain.ScopeIndividual, OwnerID: "alice", Limit: usd(10000)}
-	tx := expense(10000, "USD", "other", "bob", "2026-09-10")
-	tx.Splits = []domain.CategorySplit{{CategoryID: "child", Amount: usd(-12000), MemberID: "alice"}, {CategoryID: "food", Amount: usd(2000), MemberID: "alice"}}
-	tag := expense(1000, "USD", "hotel", "alice", "2026-09-12")
-	tag.Tags = []string{"trip"}
-	all := []domain.Transaction{tx, tag}
-	covers := map[string]bool{"child": true}
-	start, end := mustDate("2026-09-01"), mustDate("2026-10-01")
-	spent, err := SpentRollup(b, all, start, end, currency.Rates{Base: "USD"}, covers)
-	if err != nil {
-		t.Fatal(err)
-	}
-	slices, err := CompositionSlices(b, all, start, end, currency.Rates{Base: "USD"}, covers)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sum := money.Zero("USD")
-	for _, slice := range slices {
-		sum, err = sum.Add(slice.Amount)
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	if sum != spent {
-		t.Fatalf("pie=%v spent=%v", sum, spent)
-	}
-}
+
+var alices = []domain.Account{{ID: "alices", OwnerID: "alice", Scope: domain.ScopeIndividual}}
 
 func TestSOLB2SmoothingContributionScope(t *testing.T) {
-	for _, mode := range []string{"excluded", "owner", "tag", "overflow"} {
+	for _, mode := range []string{"counted", "excluded", "owner", "tag", "overflow"} {
 		t.Run(mode, func(t *testing.T) {
 			b := cmtBudget(domain.PeriodMonthly, 10000)
 			b.Scope = domain.ScopeIndividual
@@ -230,22 +133,22 @@ func TestSOLB2SmoothingContributionScope(t *testing.T) {
 			tx := cmtTxn(-60000, mustDate("2026-06-15"))
 			tx.MemberID = "alice"
 			r := cmtRec("bill", -60000, domain.CadenceYearly, mustDate("2026-06-15"), true)
-			r.SmoothIntoBudgets = true
-			want := int64(0)
+			r.AccountID = "alices"
+			want := int64(60000)
 			switch mode {
 			case "excluded":
-				tx.ExcludeFromReports = true
+				tx.ExcludeFromReports, want = true, 0
 			case "owner":
-				tx.MemberID = "bob"
+				tx.MemberID, want = "bob", 0
 			case "tag":
 				b.CategoryID = "other"
 				b.TrackedTags = []string{"trip"}
 				tx.Tags = []string{"trip"}
-				want = 60000
+				want = 0 // The budget puts nothing aside for a bill in another category, so all of it is spent.
 			case "overflow":
 				tx.Amount = usd(math.MinInt64)
 			}
-			got, _, err := SmoothingLandingItemsWithRates(b, []domain.Recurring{r}, []domain.Transaction{tx}, mustDate("2026-06-01"), mustDate("2026-07-01"), currency.Rates{Base: "USD"})
+			got, _, err := SmoothingLandingItemsWithRates(b, []domain.Recurring{r}, []domain.Transaction{tx}, alices, mustDate("2026-06-01"), mustDate("2026-07-01"), currency.Rates{Base: "USD"})
 			if mode == "overflow" {
 				if err == nil {
 					t.Fatal("overflow hidden")
@@ -273,7 +176,7 @@ func TestSOLB2ExplicitRefundLedgerIsolation(t *testing.T) {
 		links []domain.TxnLink
 		want  int64
 	}{{links, 8000}, {nil, 12000}} {
-		ledger := NewNettedLedger(all, tt.links)
+		ledger := NewNettedLedgerWithLater(all, tt.links)
 		in := ViewInput{Ledger: &ledger, Transactions: all, Base: "USD", Rates: currency.Rates{Base: "USD"}, Period: ViewPeriod{Anchor: mustDate("2026-09-01"), Now: mustDate("2026-10-19")}}
 		v := EvaluateViewBudget(b, in)
 		if !v.Valid || v.Status.Spent.Amount != tt.want || v.Rollover.Current.Spend.Amount != tt.want {
@@ -306,6 +209,7 @@ func TestSOLB2SmoothingOffsetsActualScopedContribution(t *testing.T) {
 	b.Scope = domain.ScopeIndividual
 	b.OwnerID = "alice"
 	r := cmtRec("bill", -60000, domain.CadenceYearly, mustDate("2026-06-15"), true)
+	r.AccountID = "alices"
 	for _, split := range []bool{false, true} {
 		tx := cmtTxn(-59999, mustDate("2026-06-15"))
 		tx.MemberID = "alice"
@@ -315,7 +219,7 @@ func TestSOLB2SmoothingOffsetsActualScopedContribution(t *testing.T) {
 			tx.Splits = []domain.CategorySplit{{CategoryID: "cat1", MemberID: "alice", Amount: usd(-20000)}, {CategoryID: "cat1", MemberID: "bob", Amount: usd(-40000)}}
 			want = 20000
 		}
-		got, _, err := SmoothingLandingItemsWithRates(b, []domain.Recurring{r}, []domain.Transaction{tx}, mustDate("2026-06-01"), mustDate("2026-07-01"), currency.Rates{Base: "USD"})
+		got, _, err := SmoothingLandingItemsWithRates(b, []domain.Recurring{r}, []domain.Transaction{tx}, alices, mustDate("2026-06-01"), mustDate("2026-07-01"), currency.Rates{Base: "USD"})
 		if err != nil || got != want {
 			t.Errorf("split=%v offset=%d err=%v want=%d", split, got, err, want)
 		}

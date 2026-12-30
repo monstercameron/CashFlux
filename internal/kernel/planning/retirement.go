@@ -7,14 +7,17 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"strconv"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/cashflow"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/inflation"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/ledger"
@@ -46,68 +49,72 @@ type assumed struct {
 
 func (s service) Retirement(ctx context.Context, try *Assumptions) (Retirement, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Retirement, error) {
-		out := Retirement{Today: s.k.Today(), CanEdit: s.k.Allows(kernel.EditRecords), State: RetirementNoAccount}
-		household, err := kernel.Settings(r)
-		if err != nil {
-			return out, err
-		}
-		accounts, err := kernel.List(r, kernel.Accounts)
-		if err != nil {
-			return out, err
-		}
-		kept := make([]domain.Account, 0, len(accounts))
-		for _, a := range accounts {
-			if a.Type == domain.TypeRetirement && accountkind.Counts(a) {
-				kept = append(kept, a)
-			}
-		}
-		if len(kept) == 0 {
-			return out, nil
-		}
-		transactions, err := kernel.List(r, kernel.Transactions)
-		if err != nil {
-			return out, err
-		}
-		balances, err := ledger.BalancesThrough(kept, transactions, out.Today)
-		if err != nil {
-			return out, err
-		}
-		sum, err := kernel.NewSummer(r)
-		if err != nil {
-			return out, err
-		}
-		for _, a := range kept {
-			if err := sum.Add(balances[a.ID]); err != nil {
-				return out, err
-			}
-		}
-		out.Now = sum.Total()
-		stored, err := readAssumptions(r)
-		if err != nil {
-			return out, err
-		}
-		base := kernelread.Rates(household).Base
-		with, err := out.assume(stored, try, base)
-		if err != nil {
-			return out, err
-		}
-		if out.KeptYear, err = keptYear(r, transactions, accounts, out.Today); err != nil {
-			return out, err
-		}
-		if err := out.work(with, base); err != nil {
-			return out, tooLarge("spent", err)
-		}
-		out.Step = stepFor(out.Now.Amount, household.TwoDecimals)
-		if out.Then != nil {
-			out.Step = stepFor(out.End, household.TwoDecimals)
-			if *out.Used.Return > lowerReturn {
-				if err := out.lower(with, base); err != nil {
-					return out, tooLarge("spent", err)
-				}
-			}
-		}
-		return out, tooLarge("spent", out.round())
+		return s.retirement(r, try)
 	})
+}
+
+func (s service) retirement(r kernel.Reader, try *Assumptions) (Retirement, error) {
+	out := Retirement{Today: s.k.Today(), CanEdit: s.k.Allows(kernel.EditRecords), State: RetirementNoAccount}
+	household, err := kernel.Settings(r)
+	if err != nil {
+		return out, err
+	}
+	accounts, err := kernel.List(r, kernel.Accounts)
+	if err != nil {
+		return out, err
+	}
+	kept := make([]domain.Account, 0, len(accounts))
+	for _, a := range accounts {
+		if a.Type == domain.TypeRetirement && accountkind.Counts(a) {
+			kept = append(kept, a)
+		}
+	}
+	if len(kept) == 0 {
+		return out, nil
+	}
+	transactions, err := kernel.List(r, kernel.Transactions)
+	if err != nil {
+		return out, err
+	}
+	balances, err := ledger.BalancesThrough(kept, transactions, out.Today)
+	if err != nil {
+		return out, err
+	}
+	sum, err := kernel.NewSummer(r)
+	if err != nil {
+		return out, err
+	}
+	for _, a := range kept {
+		if err := sum.Add(balances[a.ID]); err != nil {
+			return out, err
+		}
+	}
+	out.Now = sum.Total()
+	stored, err := readAssumptions(r)
+	if err != nil {
+		return out, err
+	}
+	base := kernelread.Rates(household).Base
+	with, err := out.assume(stored, try, base)
+	if err != nil {
+		return out, err
+	}
+	if out.KeptYear, err = keptYear(r, transactions, accounts, kernelread.Rates(household), out.Today); err != nil {
+		return out, err
+	}
+	if err := out.work(with, base); err != nil {
+		return out, tooLarge("spent", err)
+	}
+	out.Step = stepFor(out.Now.Amount, household.TwoDecimals)
+	if out.Then != nil {
+		out.Step = stepFor(out.End, household.TwoDecimals)
+		if *out.Used.Return > lowerReturn {
+			if err := out.lower(with, base); err != nil {
+				return out, tooLarge("spent", err)
+			}
+		}
+	}
+	return out, tooLarge("spent", out.round())
 }
 
 // lower works the same out with a lower return.
@@ -120,16 +127,16 @@ func (o *Retirement) lower(with assumed, base string) error {
 }
 
 // keptYear adds up what was kept in the last twelve whole months.
-func keptYear(r kernel.Reader, transactions []domain.Transaction, accounts []domain.Account, today time.Time) (*money.Money, error) {
-	household, err := kernel.Settings(r)
-	if err != nil {
-		return nil, err
-	}
+func keptYear(r kernel.Reader, transactions []domain.Transaction, accounts []domain.Account, rates currency.Rates, today time.Time) (*money.Money, error) {
 	links, err := kernel.List(r, kernel.TxnLinks)
 	if err != nil {
 		return nil, err
 	}
-	year, err := cashflow.Typical(budgeting.NewNettedLedger(transactions, links), accounts, kernelread.Rates(household), today, yearMonths)
+	onCards, err := kernelread.OnCards(r, kernelread.GivenLater(r, today))
+	if err != nil {
+		return nil, err
+	}
+	year, err := cashflow.Typical(budgeting.NewNettedLedgerAsOf(transactions, today, links), accounts, rates, today, yearMonths, onCards)
 	if err != nil || year.Months < yearMonths || len(year.Missing) > 0 {
 		return nil, err
 	}
@@ -141,6 +148,9 @@ func keptYear(r kernel.Reader, transactions []domain.Transaction, accounts []dom
 		if kept, err = kept.Sub(month.Cost); err != nil { // spending, and what went to loans
 			return nil, err
 		}
+	}
+	if kept, err = kept.Sub(year.PaidOff.Total); err != nil { // and what paid off cards
+		return nil, err
 	}
 	if !kept.IsPositive() {
 		return nil, nil
@@ -161,7 +171,7 @@ func readAssumptions(r kernel.Reader) (storedAssumptions, error) {
 		return storedAssumptions{}, err
 	}
 	var out storedAssumptions
-	if out.plan, err = retirement.ParsePlan(raw); err != nil {
+	if out.plan, err = kernel.SavedBy(r, kernel.SettingValues, retirement.PlanKey, retirement.ParsePlan); err != nil {
 		return out, err
 	}
 	if out.prices, err = readInflation(r); err != nil {
@@ -209,7 +219,7 @@ func (o *Retirement) assume(stored storedAssumptions, try *Assumptions, base str
 		}
 		o.Used = *try
 		o.Used.Stamp = saved.Stamp
-		none, usual, prices := money.Zero(base), int(retirement.DefaultReturnPct*100), 300
+		none, usual, prices := money.Zero(base), int(retirement.DefaultReturnPct*100), int(inflation.DefaultRatePct*100)
 		if o.Used.Added == nil {
 			o.Used.Added = &none
 		}
@@ -248,6 +258,9 @@ func (s service) SetRetirement(ctx context.Context, wanted Assumptions) (kernel.
 			return err
 		}
 		if err := wanted.check(tx.Today(), household.BaseCurrency, stored); err != nil {
+			return err
+		}
+		if _, err := s.retirement(tx, &wanted); err != nil {
 			return err
 		}
 		plan := retirement.Plan{}
@@ -296,7 +309,7 @@ func (a Assumptions) check(today time.Time, base string, stored storedAssumption
 		case amount.value.Currency != base:
 			problems.Add(amount.field, ProblemCurrency, base)
 		case amount.value.ExceedsMax():
-			problems.Add("spent", ProblemTooLarge)
+			problems.Add(amount.field, ProblemTooLarge)
 		}
 	}
 	percent(&problems, "return", a.Return)
@@ -309,6 +322,15 @@ func (a Assumptions) same(b Assumptions) bool {
 }
 
 func equal[T comparable](a, b *T) bool { return a == b || a != nil && b != nil && *a == *b }
+
+// savedTooMuch turns an overflow before work ends into a problem with what makes the savings that large: what
+// is added each year, or the return when nothing is.
+func (a assumed) savedTooMuch(err error) error {
+	if a.added == 0 {
+		return tooLarge("return", err)
+	}
+	return tooLarge("added", err)
+}
 
 // work estimates what the savings become.
 func (o *Retirement) work(with assumed, base string) error {
@@ -329,7 +351,7 @@ func (o *Retirement) work(with assumed, base string) error {
 	if years > 0 {
 		until := retirement.Project(now, with.added, years, with.growth)
 		if !until.Known {
-			return money.ErrOverflow
+			return with.savedTooMuch(money.ErrOverflow)
 		}
 		for _, year := range until.Years[1:] {
 			o.Years = append(o.Years, DayAmount{Day: day(year.Index), Amount: amount(year.RealMinor)})
@@ -341,7 +363,7 @@ func (o *Retirement) work(with assumed, base string) error {
 		growth, err = money.Sub(growth, added)
 	}
 	if err != nil {
-		return err
+		return with.savedTooMuch(err)
 	}
 	o.Then = &Then{Total: amount(end), Now: amount(now), Added: amount(added), Growth: amount(growth)}
 	if with.spent == nil {
@@ -386,6 +408,10 @@ func (o *Retirement) after(with assumed, end int64, years int, day func(int) tim
 				likely[i] = Range{From: yr.Amount, To: yr.Amount}
 				continue
 			}
+			if run.YearlyP10Minor[y-1] == math.MaxInt64 || run.YearlyP90Minor[y-1] == math.MaxInt64 {
+				likely = nil
+				break
+			}
 			low, okLow := retirement.InToday(run.YearlyP10Minor[y-1], years+y, with.growth)
 			high, okHigh := retirement.InToday(run.YearlyP90Minor[y-1], years+y, with.growth)
 			if !okLow || !okHigh {
@@ -400,8 +426,14 @@ func (o *Retirement) after(with assumed, end int64, years int, day func(int) tim
 }
 
 // needed says what it takes to stop working, and when that is there.
+//
+// Needed is the larger of (a) Spent divided by NeededShare and (b) the smallest balance in today's
+// money that lasts Horizon years starting today under Used.Return and Used.Inflation. Anchoring (b)
+// at today keeps Needed in today's money identical whatever calendar year work ends; Reach and
+// ReachYear use YearsToLast so stopping in ReachYear also lasts all Horizon years despite annual
+// inflation rounding.
 func (o *Retirement) needed(with assumed, now int64, amount func(int64) money.Money) error {
-	o.NeededShare, o.Reach = neededShare, ReachNow
+	o.NeededShare, o.NeededBy, o.Reach = neededShare, NeededByShare, ReachNow
 	if *with.spent == 0 {
 		none := amount(0)
 		o.Needed = &none
@@ -411,9 +443,16 @@ func (o *Retirement) needed(with assumed, now int64, amount func(int64) money.Mo
 	if !ok {
 		return money.ErrOverflow
 	}
+	_, lasts, ok := retirement.BalanceToLast(*with.spent, 0, horizon, with.growth)
+	if !ok {
+		return money.ErrOverflow
+	}
+	if lasts > target {
+		target, o.NeededBy = lasts, NeededByHorizon
+	}
 	needed := amount(target)
 	o.Needed = &needed
-	switch years, reached := retirement.YearsToFI(now, with.added, target, with.growth); {
+	switch years, reached := retirement.YearsToLast(now, with.added, *with.spent, target, horizon, with.growth); {
 	case !reached:
 		o.Reach = ReachNever
 	case years > 0:

@@ -20,12 +20,12 @@ const (
 	// trueUpMinRatioBps is how far above the limit the learned spend must run before a
 	// true-up is worth suggesting: 110% (a persistent 10%+ overshoot).
 	trueUpMinRatioBps = 11000
-	// trueUpMinDeltaMinor is the smallest absolute raise worth surfacing ($10) so a tiny
-	// budget doesn't nag over a couple of dollars.
-	trueUpMinDeltaMinor = 10_00
-	// trueUpRoundMinor rounds a suggested new limit to the nearest whole currency unit so the
-	// proposed figure is clean ("$480", not "$479.63").
-	trueUpRoundMinor = 100
+	// trueUpMinDeltaUnits is the smallest absolute raise worth surfacing in whole currency
+	// units (e.g. $10 for USD, 10.000 KWD for KWD, ¥10 for JPY) so tiny budgets don't nag
+	// over noise. For 0-decimal currencies each minor unit is already a whole unit (step 1,
+	// threshold 10), keeping the rule uniform without guessing exchange-rate purchasing power
+	// across 0-decimal currencies that differ by orders of magnitude (JPY, ISK, CLP, VND).
+	trueUpMinDeltaUnits = 10
 	// seasonalMinMonths is the history (in months) required before a same-month-last-year
 	// (seasonal) basis is trusted; below it the detector uses a trailing average.
 	seasonalMinMonths = 13
@@ -68,10 +68,11 @@ type TrueUp struct {
 // Only monthly budgets are considered (the true-up compares a monthly limit to monthly
 // spend); non-monthly budgets are skipped rather than guessed at. Results are sorted by the
 // size of the suggested raise, largest first.
+// It looks at complete periods before now, so nothing that is dated after today is in it.
 func SuggestTrueUps(budgets []domain.Budget, txns NettedLedger, cats []domain.Category, now time.Time, rates currency.Rates) ([]TrueUp, error) {
 	var out []TrueUp
 	for _, b := range budgets {
-		if b.Period != domain.PeriodMonthly || b.IsSaving() {
+		if RhythmOn(b, now) != domain.PeriodMonthly || b.IsSaving() || b.TrackingOnly {
 			continue
 		}
 		covers := categorytree.DescendantsOfAll(cats, b.TrackedCategoryIDs())
@@ -97,7 +98,12 @@ func SuggestTrueUps(budgets []domain.Budget, txns NettedLedger, cats []domain.Ca
 		if learned < threshold {
 			continue // within normal variation of the current limit
 		}
-		suggested, err := roundToChecked(learned, trueUpRoundMinor)
+		code := currentLimit.Currency
+		if code == "" {
+			code = rates.Base
+		}
+		unit := rates.TwoDecimals.Whole(code)
+		suggested, err := roundToChecked(learned, unit)
 		if err != nil {
 			return nil, err
 		}
@@ -105,7 +111,7 @@ func SuggestTrueUps(budgets []domain.Budget, txns NettedLedger, cats []domain.Ca
 		if err != nil {
 			return nil, fmt.Errorf("true-up budget %q suggested raise: %w", b.ID, err)
 		}
-		if delta < trueUpMinDeltaMinor {
+		if delta < unit*trueUpMinDeltaUnits {
 			continue
 		}
 		out = append(out, TrueUp{
@@ -151,7 +157,7 @@ func learnedMonthlySpend(b domain.Budget, txns NettedLedger, cats []domain.Categ
 	if earliest.IsZero() {
 		return 0, 0, false, nil
 	}
-	historyMonths := monthsBetween(earliest, curStart)
+	historyMonths := dateutil.MonthsBetween(earliest, curStart)
 
 	if historyMonths >= seasonalMinMonths {
 		// Seasonal: average prior same-calendar-month spends (exclude the in-progress month).
@@ -202,14 +208,10 @@ func learnedMonthlySpend(b domain.Budget, txns NettedLedger, cats []domain.Categ
 }
 
 // sumCoveredInRange sums covered expense for a budget in [start, end), in the limit currency.
+// It counts all the days it is given: the caller passes CountedUntil as the end.
 func sumCoveredInRange(b domain.Budget, txns NettedLedger, start, end time.Time, rates currency.Rates, tracks func(string) bool) (int64, error) {
 	amount, err := spentCovered(b, txns, start, end, rates, tracks)
 	return amount.Amount, err
-}
-
-// monthsBetween returns the whole-month count from a to b (both reduced to first-of-month).
-func monthsBetween(a, b time.Time) int {
-	return int(b.Year()-a.Year())*12 + int(b.Month()) - int(a.Month())
 }
 
 // roundToChecked rounds v to the nearest step without an overflowing addition.

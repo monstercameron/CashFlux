@@ -5,7 +5,6 @@
 package widgetbuilderdata
 
 import (
-	"errors"
 	"math"
 	"slices"
 	"strings"
@@ -63,12 +62,12 @@ func (s *sourceIssues) record(rates currency.Rates, err error, codes ...string) 
 	if s.err == nil {
 		s.err = err
 	}
-	if isRateErr(err) {
+	if currency.NoRate(err) {
 		for _, code := range codes {
 			if code == "" {
 				continue
 			}
-			if _, convErr := rates.Convert(money.New(1, code), rates.Base); isRateErr(convErr) {
+			if _, convErr := rates.Convert(money.New(1, code), rates.Base); currency.NoRate(convErr) {
 				s.missing = append(s.missing, code)
 			}
 		}
@@ -85,10 +84,6 @@ func (s *sourceIssues) finish(source string) error {
 	slices.Sort(s.missing)
 	s.missing = slices.Compact(s.missing)
 	return &MissingRatesError{Source: source, Currencies: s.missing, Err: s.err}
-}
-
-func isRateErr(err error) bool {
-	return errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
 }
 
 // Prepared contains the dataset sources and the month-to-date change used by

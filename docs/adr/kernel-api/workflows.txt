@@ -27,6 +27,11 @@ const Monthly
 const More
 const NoticeFailed
 const NoticeMessage
+const NoticeNotCompared
+const NoticeOften
+const NoticeRoundUpFailed
+const NoticeSpareMoneyFailed
+const NoticeUnnamedFailed
 const Number
 const ProblemAccountGone
 const ProblemAccountUnusable
@@ -45,6 +50,7 @@ const ProblemID
 const ProblemKeep
 const ProblemLapsed
 const ProblemMessage
+const ProblemMoneyBack
 const ProblemName
 const ProblemNameLong
 const ProblemNeedsTransaction
@@ -54,12 +60,14 @@ const ProblemNoFigure
 const ProblemNoRate
 const ProblemNoTransactions
 const ProblemNoneOver
+const ProblemNotCompared
 const ProblemNothingToMove
 const ProblemOff
 const ProblemOncePerChange
 const ProblemQuestion
 const ProblemReady
 const ProblemRoundUp
+const ProblemRoundUpTwice
 const ProblemSavingExists
 const ProblemSavingExistsOff
 const ProblemSchedule
@@ -96,10 +104,10 @@ const Would
 const Yearly
 func (r OldRun) Idle() bool
 func Invariants() []kernel.Hook
-func New(k *kernel.Kernel) API
-func NewOld(k *kernel.Kernel) OldAPI
+func New(k *kernel.Kernel, book BookDue) API
+func NewOld(k *kernel.Kernel, book BookDue) OldAPI
 func Quietly(ctx context.Context) context.Context
-func Reactions() []kernel.Hook
+func Reactions(book BookDue, earlier []kernel.Hook) []kernel.Hook
 type API interface {
 // Page returns the workflows, what they did last and what went wrong.
 Page(ctx context.Context) (Page, error)
@@ -115,7 +123,8 @@ Form(ctx context.Context, seed Seed) (Form, error)
 // Try says what a workflow would do at this moment if it were saved as it is in the draft, by the
 // same calculation as a real run, and changes nothing. One that starts with a new transaction is
 // tried on the latest transaction it would start for, among the latest 500; without any the
-// condition does not count as met, and the reason is ProblemNoTransactions. A draft that Add
+// condition does not count as met, and the reason is ProblemNoTransactions, or ProblemNotCompared
+// when one of them could not be judged without an exchange rate. A draft that Add
 // would refuse is a run that failed, with the first problem as its reason.
 Try(ctx context.Context, draft Draft) (Run, error)
 
@@ -125,7 +134,7 @@ Add(ctx context.Context, draft Draft) (kernel.Receipt, error)
 // period is not moved again in it.
 Edit(ctx context.Context, edit Edit) (kernel.Receipt, error)
 // SetOn turns a workflow on or off. A schedule that is turned on again goes on with its next
-// day; the days while it was off are left out.
+// day; the days while it was off are left out, and so are the bills that were due then.
 SetOn(ctx context.Context, id string, on bool) (kernel.Receipt, error)
 // Remove deletes a workflow. What it did stays, and so does the list of its runs. SpareMoneyID is
 // refused with ProblemElsewhere.
@@ -140,12 +149,14 @@ Run(ctx context.Context, workflowID, pressID string) (Ran, error)
 // due. The app calls it when it opens, after recurring.API.PostDue, so that a bill that books
 // itself counts as well. Calling it again does nothing, also in a second window.
 //
-// Days that were missed count as one turn. A run that failed is no error: it is among Due.Runs
-// with its reason, and the workflow waits for its next turn or bill. What somebody undoes is not
-// done again by itself for that day or that due date; Run still does it. A member who may only
-// look gets kernel.ErrForbidden.
+// Days that a schedule missed count as one turn. A workflow that waits for bills runs once for each
+// due date from the day on which it was made or switched on, however often the app was opened since;
+// NoticeOften says how often that was. A run that failed is no error: it is among Due.Runs with its
+// reason, and the workflow waits for its next turn or bill. What somebody undoes is not done again
+// by itself for that day or that due date; Run still does it. A member who may only look gets
+// kernel.ErrForbidden.
 //
-// It leaves two things to the caller: the work that a run asked other parts of the app for, and
+// It leaves two things to the caller: the question that a run has for the assistant, and
 // RoundUpID and SpareMoneyID, which accounts carries out.
 RunDue(ctx context.Context) (Due, error)
 }
@@ -177,6 +188,7 @@ Amount*money.Money
 Stepint
 }
 type ActionKind = workflow.ActionKind
+type BookDue func(tx *kernel.Tx) (int, error)
 type Cadence = domain.RecurringCadence
 type Category struct{ ID, Name string }
 type Change struct {
@@ -216,12 +228,23 @@ type Details struct {
 Row
 Todaytime.Time
 CanEditbool
+// Stamp is the version of the workflow when it was read, empty for the two that exist once.
+Stampkernel.Stamp
 DraftDraft
 // Names has the names of the accounts and categories in Draft by their ids. One that was deleted
 // is missing.
 Namesmap[string]string
 // CompareAs says what the figure in Draft.Only is, nil without one.
 CompareAs*Compared
+// Currency is the main currency, in which a condition compares amounts.
+Currencystring
+// OnlyOutgoing is set when this workflow flags new transactions using the unsigned amount
+// (txn_abs > X), so it also fires on income; it holds the matching spending-only clause
+// (txn_amount < -X) that a page can offer without changing saved data.
+OnlyOutgoing*Clause
+// LeftOut are the months, oldest first, whose change the round-up did not move and never will: it moves
+// last month's only.
+LeftOut[]time.Time
 // Now is what it would do at this moment.
 NowRun
 Last[]Run
@@ -261,7 +284,7 @@ Args[]string
 Namesmap[string]string
 // Arrives is what the other account gets when it has a different currency.
 Arrives*money.Money
-// Count is the number of records updated by the action when reported (e.g. ActionApplyRules).
+// Count is how many payments ActionApplyRules changed or ActionPostRecurring booked, 0 for any other action.
 Countint
 }
 type Errand struct {

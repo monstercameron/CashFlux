@@ -7,6 +7,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"strings"
+	"sync"
 	"syscall/js"
 
 	"github.com/monstercameron/CashFlux/internal/keyring"
@@ -16,7 +18,10 @@ import (
 // CryptoKey together in IndexedDB. There is no localStorage fallback. Methods
 // wait for browser events and must be called from a Go goroutine.
 type BrowserKeyStore struct {
+	mu          sync.Mutex
 	db          js.Value
+	closed      bool
+	onClose     js.Func
 	scope       keyring.Scope
 	workspaceID string
 }
@@ -29,13 +34,26 @@ func NewBrowserKeyStore(scope keyring.Scope, workspaceID string) (store *Browser
 	if scope.ServerID == "" || (!scope.IsLocal() && scope.AccountID == "") || workspaceID == "" {
 		return nil, ErrInvalidKeyState
 	}
+	opened, err := openKeyDB(scope, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	s := &BrowserKeyStore{scope: scope, workspaceID: workspaceID}
+	s.mu.Lock()
+	s.attachLocked(opened)
+	s.mu.Unlock()
+	return s, nil
+}
+
+func openKeyDB(scope keyring.Scope, workspaceID string) (db js.Value, err error) {
+	defer browserError(&err)
 	idb := js.Global().Get("indexedDB")
 	if !idb.Truthy() {
-		return nil, fmt.Errorf("atrest: IndexedDB unavailable")
+		return js.Value{}, fmt.Errorf("atrest: IndexedDB unavailable")
 	}
 	identity, err := json.Marshal([]string{scope.ServerID, scope.AccountID, workspaceID})
 	if err != nil {
-		return nil, fmt.Errorf("atrest: encode key database identity: %w", err)
+		return js.Value{}, fmt.Errorf("atrest: encode key database identity: %w", err)
 	}
 	name := "cashflux-atrest-keys-v1:" + base64.RawURLEncoding.EncodeToString(identity)
 	req := idb.Call("open", name, 1)
@@ -60,13 +78,70 @@ func NewBrowserKeyStore(scope keyring.Scope, workspaceID string) (store *Browser
 	req.Set("onsuccess", ok)
 	req.Set("onerror", fail)
 	if err := <-done; err != nil {
-		return nil, err
+		return js.Value{}, err
 	}
-	return &BrowserKeyStore{db: req.Get("result"), scope: scope, workspaceID: workspaceID}, nil
+	return req.Get("result"), nil
+}
+
+func (s *BrowserKeyStore) attachLocked(opened js.Value) {
+	if s.onClose.Truthy() {
+		s.onClose.Release()
+		s.onClose = js.Func{}
+	}
+	s.db = opened
+	s.closed = false
+	if !opened.Truthy() {
+		return
+	}
+	fn := js.FuncOf(func(js.Value, []js.Value) any {
+		s.mu.Lock()
+		if s.db.Equal(opened) {
+			s.closed = true
+		}
+		s.mu.Unlock()
+		return nil
+	})
+	s.onClose = fn
+	func() {
+		defer func() { _ = recover() }()
+		opened.Set("onclose", fn)
+	}()
+}
+
+func (s *BrowserKeyStore) handle(forceReopen bool) (js.Value, error) {
+	s.mu.Lock()
+	conn, closed := s.db, s.closed
+	s.mu.Unlock()
+	if !forceReopen && !closed && conn.Truthy() {
+		return conn, nil
+	}
+	opened, err := openKeyDB(s.scope, s.workspaceID)
+	if err != nil {
+		return js.Value{}, err
+	}
+	s.mu.Lock()
+	s.attachLocked(opened)
+	cur := s.db
+	s.mu.Unlock()
+	return cur, nil
 }
 
 // Close releases the database connection. Existing ciphertext is preserved.
-func (s *BrowserKeyStore) Close() { s.db.Call("close") }
+func (s *BrowserKeyStore) Close() {
+	s.mu.Lock()
+	conn := s.db
+	if s.onClose.Truthy() {
+		s.onClose.Release()
+		s.onClose = js.Func{}
+	}
+	s.db = js.Value{}
+	s.closed = true
+	s.mu.Unlock()
+	if conn.Truthy() {
+		defer func() { _ = recover() }()
+		conn.Call("close")
+	}
+}
 
 // Load reads key metadata and the CryptoKey in one readonly transaction.
 func (s *BrowserKeyStore) Load() (*KeyState, keyring.Wrapper, error) {
@@ -137,7 +212,23 @@ func (s *BrowserKeyStore) Commit(expected uint64, state *KeyState, device keyrin
 // transaction deliberately queues put inside get.onsuccess, with no Promise,
 // channel wait, or goroutine handoff inside that callback: real IndexedDB marks
 // a transaction inactive as soon as its request-event task returns.
-func (s *BrowserKeyStore) transaction(expected *uint64, state *KeyState, device keyring.Wrapper) (value js.Value, err error) {
+func (s *BrowserKeyStore) transaction(expected *uint64, state *KeyState, device keyring.Wrapper) (js.Value, error) {
+	conn, err := s.handle(false)
+	if err != nil {
+		return js.Undefined(), err
+	}
+	val, err := s.runTransaction(conn, expected, state, device)
+	if err != nil && strings.Contains(err.Error(), "InvalidStateError") {
+		fresh, reopenErr := s.handle(true)
+		if reopenErr != nil {
+			return js.Undefined(), reopenErr
+		}
+		return s.runTransaction(fresh, expected, state, device)
+	}
+	return val, err
+}
+
+func (s *BrowserKeyStore) runTransaction(conn js.Value, expected *uint64, state *KeyState, device keyring.Wrapper) (value js.Value, err error) {
 	defer browserError(&err)
 	mode := "readonly"
 	var encoded []byte
@@ -148,7 +239,7 @@ func (s *BrowserKeyStore) transaction(expected *uint64, state *KeyState, device 
 			return js.Undefined(), fmt.Errorf("atrest: encode key state: %w", err)
 		}
 	}
-	tx := s.db.Call("transaction", "keys", mode, map[string]any{"durability": "strict"})
+	tx := conn.Call("transaction", "keys", mode, map[string]any{"durability": "strict"})
 	objectStore := tx.Call("objectStore", "keys")
 	var operationErr error
 	done := make(chan error, 1)

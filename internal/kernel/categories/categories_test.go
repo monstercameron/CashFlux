@@ -297,7 +297,7 @@ func TestActivities(t *testing.T) {
 	if even := find(t, p, "even"); even.Activity != categories.Active || even.Total.Amount.Amount != 7000 || even.Count != 1 {
 		t.Errorf("Even is %+v", even)
 	}
-	if back := find(t, p, "gone"); back.Activity != categories.Active || back.Total.Amount.Amount != 0 || back.Count != 0 {
+	if back := find(t, p, "gone"); back.Activity != categories.Active || back.Total.Amount.Amount != 0 || back.Count != 0 || !back.AllBack {
 		t.Errorf("All back is %+v", back)
 	}
 	if fresh := find(t, p, "new"); fresh.Activity != categories.Untouched || fresh.Used || !fresh.LastUsed.IsZero() {
@@ -309,6 +309,30 @@ func TestActivities(t *testing.T) {
 	trip := find(t, p, "trip")
 	if trip.Activity != categories.Active || trip.Count != 1 || !slices.Equal(trip.Total.Missing, []string{"JPY"}) || !slices.Equal(p.Missing, []string{"JPY"}) {
 		t.Errorf("Trip is %+v, and the page leaves out %v", trip, p.Missing)
+	}
+}
+
+func TestExcludedOnlyAndOppositeKindAreNotAllBack(t *testing.T) {
+	f, api := empty(t)
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "chk", Name: "Checking", Currency: "USD"})
+	kerneltest.Seed(t, f, kernel.Categories, spending("work", "Work costs", ""), spending("dep", "Deposit only", ""))
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "hotel", AccountID: "chk", Date: today, CategoryID: "work", Amount: money.New(-200_00, "USD"), ExcludeFromReports: true},
+		domain.Transaction{ID: "pos", AccountID: "chk", Date: today, CategoryID: "dep", Amount: money.New(25_00, "USD")},
+	)
+	work, err := api.Category(t.Context(), "work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if work.Activity != categories.Active || work.Count != 0 || work.AllBack {
+		t.Fatalf("work = %+v, want Active, Count 0, AllBack false", work.Category)
+	}
+	dep, err := api.Category(t.Context(), "dep")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dep.Activity != categories.Active || dep.Count != 0 || dep.AllBack {
+		t.Fatalf("dep = %+v, want Active, Count 0, AllBack false", dep.Category)
 	}
 }
 

@@ -5,11 +5,7 @@ package accounts
 import (
 	"context"
 	"slices"
-	"strconv"
-	"strings"
 	"time"
-
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
@@ -29,18 +25,20 @@ func opening(ctx context.Context, s sheet) *design.Opening {
 	}
 	answer, missing := standing(ctx, s)
 	if len(missing) > 0 {
-		answer = append(answer, design.Say("web.accounts.answer.partial", design.Word("currencies", listed(ctx, missing))))
+		answer = append(answer, design.Say("web.accounts.answer.partial"+s.asksForRates(), design.Word("currencies", design.Listed(ctx, missing))))
 	}
 	if len(s.Opening.Unknown) > 0 {
-		answer = append(answer, design.Say("web.accounts.answer.unknown", design.Word("accounts", listed(ctx, s.Opening.Unknown))))
+		answer = append(answer, design.Say("web.accounts.answer.unknown", design.Word("accounts", design.Listed(ctx, accountNames(ctx, s.Opening.Unknown)))))
 	}
 	out := &design.Opening{Answer: append(answer, freshness(s.Opening)...)}
 	if need := debtNeed(ctx, s.debts, s.CanEdit); need != nil {
 		out.Attention = append(out.Attention, *need) // first, because the figures of the page depend on it
 	}
+	saidOverdrawn := false
 	for _, concern := range s.Concerns {
-		if concern.Kind == accounts.NoRate && !s.CanEdit {
-			continue // the answer has said it, and there is nothing this person can do
+		if !s.CanTransfer && !saidOverdrawn && s.Opening.Case == accounts.OneOverdrawn && concern.Kind == accounts.Overdrawn && concern.Account == s.Opening.Account && concern.Amount == s.Opening.Short {
+			saidOverdrawn = true
+			continue
 		}
 		out.Attention = append(out.Attention, attention(ctx, concern, s.can(), panelHref))
 	}
@@ -54,6 +52,9 @@ func standing(ctx context.Context, s sheet) (answer []design.Sentence, missing [
 	say := func(key string, parts ...design.Part) {
 		if s.look.member != "" {
 			key, parts = key+".member", append(parts, member)
+			if o.IncludesShared {
+				key += ".shared"
+			}
 		}
 		answer = append(answer, design.Say("web.accounts.answer."+key, parts...))
 	}
@@ -62,22 +63,26 @@ func standing(ctx context.Context, s sheet) (answer []design.Sentence, missing [
 	}
 	switch o.Case {
 	case accounts.NoRates:
-		return []design.Sentence{design.Say("web.accounts.answer.noRate", design.Word("currencies", listed(ctx, rateless(o))))}, nil
+		return []design.Sentence{design.Say("web.accounts.answer.noRate"+s.asksForRates(), design.Word("currencies", design.Listed(ctx, rateless(o))))}, nil
 	case accounts.OneOverdrawn:
-		answer = append(answer, design.Say("web.accounts.answer.overdrawn",
-			design.Word("account", o.Account), design.Figure("amount", design.AmountText(o.Short), design.Bad)))
-		if o.Cash.Amount.IsPositive() {
-			answer = append(answer, design.Say("web.accounts.answer.elsewhere", design.Word("cash", design.AmountText(o.Cash.Amount))))
+		answer = append(answer, design.Say("web.accounts.standing.overdrawn",
+			design.Word("account", accountName(ctx, o.Account)), design.Figure("amount", design.AmountText(o.Short), design.Bad)))
+		if o.HasCash() {
+			say("elsewhere", design.Word("cash", design.AmountText(o.Cash.Amount)))
 		}
 		return answer, o.Cash.Missing
 	case accounts.CashAndCards:
 		say("cards", figure("cash", o.Cash), figure("cards", o.Cards))
-		return answer, together(o.Cash.Missing, o.Cards.Missing)
+		return answer, design.Together(o.Cash.Missing, o.Cards.Missing)
 	case accounts.CashOnly:
 		say("cash", figure("cash", o.Cash))
 		return answer, o.Cash.Missing
 	case accounts.OnlyOwned:
-		say("owned", figure("amount", o.Owned))
+		key := "owned"
+		if o.HasThings { // a house is worth something, and no account holds it
+			key = "worth"
+		}
+		say(key, figure("amount", o.Owned))
 		return answer, o.Owned.Missing
 	case accounts.OnlyOwed:
 		say("owed", figure("amount", o.Owed))
@@ -96,13 +101,22 @@ func (s sheet) member() string {
 	return ""
 }
 
-// rateless are the currencies that have no exchange rate, when no amount has one.
-func rateless(o accounts.Opening) []string { return together(o.Owned.Missing, o.Owed.Missing) }
+// rateless are the currencies that have no exchange rate.
+func rateless(o accounts.Opening) []string { return design.Together(o.Owned.Missing, o.Owed.Missing) }
 
-func together(lists ...[]string) []string {
-	all := slices.Concat(lists...)
-	slices.Sort(all)
-	return slices.Compact(all)
+// asksForRates is the end of the key of a sentence that only names what is left out, because a warning on the page says
+// why and leads to the exchange rates. Without that warning, as for somebody who can only look, the sentence says it.
+func (s sheet) asksForRates() string {
+	if slices.ContainsFunc(s.Concerns, func(c accounts.Concern) bool { return c.Kind == accounts.NoRate }) {
+		return ".short"
+	}
+	return ""
+}
+
+// saysRates reports that the page says above its lists why amounts are left out.
+func (s sheet) saysRates(ctx context.Context) bool {
+	_, said := standing(ctx, s)
+	return s.asksForRates() != "" || s.Opening.Case == accounts.NoRates || len(said) == len(rateless(s.Opening))
 }
 
 // freshness is the second sentence. An overdrawn account comes before it: its own sentences say what
@@ -122,7 +136,7 @@ func freshness(o accounts.Opening) []design.Sentence {
 		key = "web.accounts.answer.doubt"
 	}
 	return []design.Sentence{design.SayCount(key, o.Old,
-		design.Word("count", strconv.Itoa(o.Old)), design.Word("total", strconv.Itoa(o.Counted)))}
+		design.Word("count", design.CountText(o.Old)), design.Word("total", design.CountText(o.Counted)))}
 }
 
 // leads turns a panel into an action. On the page a link opens it; inside a drawer it takes the
@@ -141,17 +155,19 @@ func (p *page) inPlace(at panel, action widgets.Action) widgets.Action {
 
 // rights are what the person can do about a concern, and the day to compare its own with.
 type rights struct {
-	today          time.Time
-	edit, transfer bool
+	today    time.Time
+	transfer bool
 }
 
-func (s sheet) can() rights { return rights{s.Today, s.CanEdit, s.CanTransfer} }
+func (s sheet) can() rights { return rights{s.Today, s.CanTransfer} }
 
-// attention words a concern. Whoever cannot do something about it can look at the transactions.
+// attention words a concern. Whoever cannot move the money can look at the transactions.
 func attention(ctx context.Context, c accounts.Concern, can rights, lead leads) design.Attention {
 	out := need(ctx, c, can.today, lead)
-	covers := c.Kind == accounts.Overdrawn || c.Kind == accounts.OverLimit || c.Kind == accounts.WillRunShort
-	if !can.edit || covers && !can.transfer {
+	if c.Kind == accounts.Overdrawn && !can.transfer {
+		out.Text = design.Say("web.accounts.standing.overdrawn", design.Word("account", accountName(ctx, c.Account)), design.Figure("amount", design.AmountText(c.Amount), design.Plain))
+	}
+	if c.Kind.NeedsMoney() && !can.transfer {
 		out.Action = widgets.Action{ID: "transactions-" + c.AccountID, Label: kit.Msg("web.accounts.transactions"), Href: pageOf("/transactions", accountKey, c.AccountID)}
 	}
 	return out
@@ -159,12 +175,9 @@ func attention(ctx context.Context, c accounts.Concern, can rights, lead leads) 
 
 // need is the sentence and what settles it. Without a cause or a day the sentence is a shorter one.
 func need(ctx context.Context, c accounts.Concern, today time.Time, lead leads) design.Attention {
-	account := design.Word("account", c.Account)
+	account := design.Word("account", accountName(ctx, c.Account))
 	amount := design.Figure("amount", design.AmountText(c.Amount), design.Plain)
-	cover := panel{verb: openVerb, id: transferID, to: c.AccountID}
-	if abs := c.Amount.Abs(); abs.IsPositive() {
-		cover.amount = money.FormatMinor(abs.Amount, currency.Decimals(abs.Currency))
-	}
+	cover := cover(c.AccountID, c.Amount)
 	out := design.Attention{ID: "need-" + string(c.Kind) + "-" + c.AccountID, Tone: design.Watch}
 	act := func(key string) widgets.Action {
 		id := "act-" + string(c.Kind)
@@ -185,20 +198,28 @@ func need(ctx context.Context, c accounts.Concern, today time.Time, lead leads) 
 		say("overLimit", design.Word("limit", design.AmountText(c.Limit)))
 	case accounts.WillRunShort:
 		out.Action = lead(cover, act("transfer"))
-		day := design.Word("when", on(ctx, c.Day, today))
+		day := design.Word("when", design.OnDay(ctx, c.Day, today))
 		if c.Cause == "" {
 			say("shortly", day)
 		} else {
 			say("short", day, design.Word("cause", c.Cause))
 		}
+	case accounts.OtherCurrency:
+		out.Action = lead(panel{verb: openVerb, id: c.AccountID}, act("act.look"))
+		out.Text = design.SayCount("web.accounts.need.currency", c.Count, account,
+			design.Word("count", design.CountText(c.Count)), design.Word("currencies", design.Listed(ctx, c.Missing)))
 	case accounts.NoRate:
 		out.Action = act("act.rate")
 		out.Action.Href = "/settings?view=currencies"
-		out.Text = design.SayCount("web.accounts.need.rate", c.Count, design.Word("count", strconv.Itoa(c.Count)), design.Word("currencies", listed(ctx, c.Missing)))
+		out.Text = design.SayCount("web.accounts.need.rate", c.Count, design.Word("count", design.CountText(c.Count)), design.Word("currencies", design.Listed(ctx, c.Missing)))
 	case accounts.Overbooked:
 		out.Action = act("act.goals")
 		out.Action.Href = pageOf("/goals", accountKey, c.AccountID)
-		say("goals", design.Word("balance", design.AmountText(c.Balance)))
+		if c.BelowZero() {
+			say("goals.overdrawn")
+		} else {
+			say("goals", design.Word("balance", design.AmountText(c.Balance)))
+		}
 	case accounts.Unfinished:
 		out.Action = lead(panel{verb: matchVerb, id: c.AccountID}, act("act.continue"))
 		if c.Day.IsZero() {
@@ -213,11 +234,11 @@ func need(ctx context.Context, c accounts.Concern, today time.Time, lead leads) 
 	return out
 }
 
-// listed writes names one after another: "Rent, Food and Power".
-func listed(ctx context.Context, names []string) string {
-	if len(names) < 2 {
-		return strings.Join(names, "")
+// cover is the form that moves an amount into an account.
+func cover(accountID string, amount money.Money) panel {
+	at := panel{verb: openVerb, id: transferID, to: accountID}
+	if size := absMoney(amount); size.IsPositive() {
+		at.amount = money.FormatMinor(size.Amount, currency.Decimals(size.Currency))
 	}
-	last := len(names) - 1
-	return i18n.T(ctx, "web.accounts.parts.two", i18n.Str("first", strings.Join(names[:last], i18n.T(ctx, "web.accounts.sep"))), i18n.Str("second", names[last]))
+	return at
 }

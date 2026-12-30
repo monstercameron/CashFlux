@@ -47,6 +47,9 @@ type Trigger struct {
 	// Day is the day of the month a schedule keeps when NextRun had to move to the end of a
 	// shorter month: 31 while NextRun is February 28. Zero means the day of NextRun.
 	Day int `json:"day,omitempty"`
+	// Since is the day from which the due dates of bills count for a workflow that waits for them: see Begun. The zero
+	// time means that an earlier version saved it.
+	Since time.Time `json:"since,omitzero"`
 }
 
 // ActionKind is one effect a workflow can perform. The set is write-safe (no
@@ -92,7 +95,7 @@ const (
 )
 
 // ReviewTag is the tag ActionFlagReview adds.
-const ReviewTag = "needs-review"
+const ReviewTag = domain.ReviewTag
 
 // Action is one step in a workflow. Fields are interpreted per Kind: CreateTask
 // uses Title/Notes, Notify uses Message, SetCategory uses CategoryID, AddTag uses
@@ -133,9 +136,13 @@ type Action struct {
 // the triggering transaction's id (empty for manual/aggregate runs). Per-
 // transaction variables are prefixed "txn_".
 type Context struct {
-	Vars  map[string]float64
-	Strs  map[string]string
-	TxnID string
+	Vars map[string]float64
+	Strs map[string]string
+	// Amounts holds exact formatted values for money variables (such as txn_abs, txn_amount,
+	// txn_payee_typical, or household amount figures) in the household's currency and units.
+	// Expand substitutes them when a template names one directly.
+	Amounts map[string]string
+	TxnID   string
 }
 
 // Workflow is a user-defined automation: when Trigger fires and Condition holds,
@@ -264,7 +271,7 @@ func Plan(wf Workflow, ctx Context) (effects []Effect, matched bool, err error) 
 		return nil, false, nil
 	}
 	for _, a := range wf.Actions {
-		effects = append(effects, planAction(a, ctx))
+		effects = append(effects, PlanAction(a, ctx))
 	}
 	return effects, true, nil
 }
@@ -296,7 +303,9 @@ func Expand(s string, ctx Context) string {
 		expr := strings.TrimSpace(s[i+2 : i+j])
 		out := raw
 		if expr != "" {
-			if v, err := formula.Eval(expr, formula.Env{Vars: ctx.Vars, Strs: ctx.Strs}); err == nil {
+			if formatted, ok := ctx.Amounts[expr]; ok {
+				out = formatted
+			} else if v, err := formula.Eval(expr, formula.Env{Vars: ctx.Vars, Strs: ctx.Strs}); err == nil {
 				switch n := v.(type) {
 				case float64:
 					out = strconv.FormatFloat(math.Round(n*100)/100, 'f', -1, 64)
@@ -313,11 +322,11 @@ func Expand(s string, ctx Context) string {
 	return b.String()
 }
 
-// planAction turns one action into its Effect, including a plain-English summary.
+// PlanAction turns one action into its Effect, including a plain-English summary.
 // Transaction-mutating effects carry the triggering transaction's id from ctx.
 // The free-text fields (task title/notes, notify message) pass through Expand so
 // {{expr}} templates resolve against the live context.
-func planAction(a Action, ctx Context) Effect {
+func PlanAction(a Action, ctx Context) Effect {
 	e := Effect{Kind: a.Kind, Title: Expand(a.Title, ctx), Notes: Expand(a.Notes, ctx),
 		Message: Expand(a.Message, ctx), CategoryID: a.CategoryID, Tag: a.Tag, TxnID: ctx.TxnID,
 		ResolveCondition: a.ResolveCondition, Prompt: Expand(a.Prompt, ctx), Step: a.Step}

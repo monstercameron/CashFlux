@@ -88,7 +88,7 @@ func (p *page) check(ctx context.Context) h.Node {
 		func(ctx context.Context) h.Node {
 			return says(ctx, func(t *rx.Track) []design.Sentence {
 				if rev, _ := p.review.Get(t); len(rev.Missing) > 0 {
-					return []design.Sentence{design.Say("web.recurring.check.missing", design.Word("currencies", missingList(ctx, rev.Missing)))}
+					return []design.Sentence{design.Say("web.recurring.check.missing", design.Word("currencies", design.Listed(ctx, design.Together(rev.Missing))))}
 				}
 				return nil
 			})
@@ -97,25 +97,31 @@ func (p *page) check(ctx context.Context) h.Node {
 }
 
 func (p *page) noticed(ctx context.Context, s sheet, rev recurring.Review, closed map[string]bool) []design.Group {
-	var charging, prices, stopped, found, weak, hidden []design.Row
+	var absent, charging, prices, cards, stopped, found, weak, hidden []design.Row
 	day := func(when time.Time) string { return design.Day(ctx, when, s.Today) }
+	for _, due := range s.Absent {
+		absent = append(absent, p.absentRow(ctx, s, due))
+	}
 	for _, c := range rev.Charging {
 		charging = append(charging, p.still(ctx, s, c))
 	}
 	for _, r := range rev.Prices {
-		prices = append(prices, priceRow(ctx, r))
+		prices = append(prices, p.priceRow(ctx, r))
+	}
+	for _, offer := range rev.CardOffers {
+		cards = append(cards, p.cardOfferRow(ctx, s, offer))
 	}
 	for _, gone := range rev.Stopped {
-		row := design.Row{ID: "stopped-" + gone.ItemID, Title: gone.Name, Href: panel{openVerb, gone.ItemID}.href(),
-			Detail: plural(ctx, "web.recurring.check.missed", gone.Missed, i18n.Str("day", day(gone.Last)))}
+		row := design.Row{ID: "stopped-" + gone.ItemID, Title: gone.Name, Href: p.href(panel{openVerb, gone.ItemID}),
+			Detail: design.Plural(ctx, "web.recurring.check.missed", gone.Missed, i18n.Str("day", day(gone.Last)))}
 		if s.CanEdit {
 			row.Actions = []widgets.Action{
 				{ID: "pause-" + gone.ItemID, Label: kit.Msg("web.recurring.do.pause"), Variant: kit.Outline, OnClick: func() { p.pause(ctx, gone.ItemID, gone.Name, true) }},
 				{ID: "cancel-" + gone.ItemID, Label: kit.Msg("web.recurring.do.cancel"), Variant: kit.Ghost, OnClick: func() { p.cancel(ctx, gone.Name) }},
 			}
 			row.ActionLabels = []kit.Text{
-				kit.Msg("web.recurring.do.pause.for", i18n.Str("name", gone.Name)),
-				kit.Msg("web.recurring.do.cancel.for", i18n.Str("name", gone.Name)),
+				kit.Msg("web.recurring.do.pause.for", design.Named("name", gone.Name)),
+				kit.Msg("web.recurring.do.cancel.for", design.Named("name", gone.Name)),
 			}
 		}
 		stopped = append(stopped, row)
@@ -137,9 +143,9 @@ func (p *page) noticed(ctx context.Context, s sheet, rev recurring.Review, close
 		row := design.Row{ID: "hidden-" + d.Signature, Title: d.Name}
 		if s.CanEdit {
 			row.Actions = []widgets.Action{{ID: "again-" + d.Signature, Label: kit.Msg("web.recurring.check.again"), Variant: kit.Ghost, OnClick: func() {
-				p.run(ctx, "web.recurring.check.restored", d.Name, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Restore(ctx, d.Signature) })
+				p.run(ctx, "restore:"+d.Signature, "web.recurring.check.restored", d.Name, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Restore(ctx, d.Signature) })
 			}}}
-			row.ActionLabels = []kit.Text{kit.Msg("web.recurring.check.again.for", i18n.Str("name", d.Name))}
+			row.ActionLabels = []kit.Text{kit.Msg("web.recurring.check.again.for", design.Named("name", d.Name))}
 		}
 		hidden = append(hidden, row)
 	}
@@ -147,7 +153,7 @@ func (p *page) noticed(ctx context.Context, s sheet, rev recurring.Review, close
 	for _, part := range []struct {
 		id   string
 		rows []design.Row
-	}{{"charging", charging}, {"prices", prices}, {"stopped", stopped}, {"found", found}, {weakGroup, weak}, {hiddenGroup, hidden}} {
+	}{{"absent", absent}, {"charging", charging}, {"prices", prices}, {"cards", cards}, {"stopped", stopped}, {"found", found}, {weakGroup, weak}, {hiddenGroup, hidden}} {
 		if len(part.rows) > 0 {
 			out = append(out, design.Group{ID: part.id, Title: i18n.T(ctx, "web.recurring.check."+part.id), Count: len(part.rows), Rows: part.rows, Folded: closed[part.id]})
 		}
@@ -155,41 +161,83 @@ func (p *page) noticed(ctx context.Context, s sheet, rev recurring.Review, close
 	return out
 }
 
+// absentRow asks about one payment of an income that has not come in.
+func (p *page) absentRow(ctx context.Context, s sheet, due recurring.Due) design.Row {
+	row := design.Row{ID: "absent-" + keyOf(due), Title: due.Name, Href: p.hrefOf(due), Facts: []design.Fact{{Text: i18n.T(ctx, "web.recurring.fact.late", i18n.Str("day", design.Day(ctx, due.Day, s.Today)))}},
+		Total: &kernel.Total{Amount: due.Amount}, Signed: true}
+	if s.CanEdit {
+		came := p.payAction(ctx, due)
+		came.Variant = kit.Outline
+		row.Actions = []widgets.Action{came, {ID: "absent-no-" + keyOf(due), Label: kit.Msg("web.recurring.do.absent"), Variant: kit.Ghost, OnClick: func() { p.skip(ctx, due) }}}
+		row.ActionLabels = []kit.Text{p.payActionLabel(due), kit.Msg("web.recurring.do.absent.for", design.Named("name", due.Name))}
+	}
+	return row
+}
+
+func (p *page) cardOfferRow(ctx context.Context, s sheet, offer recurring.CardOffer) design.Row {
+	row := design.Row{
+		ID: "card-" + offer.ItemID, Title: offer.Name, Href: p.href(panel{openVerb, offer.ItemID}),
+		Detail: design.Plural(ctx, "web.recurring.check.cardDetail", offer.Count, design.Named("card", offer.Card)),
+	}
+	if s.CanEdit {
+		row.Actions = []widgets.Action{
+			{ID: "use-card-" + offer.ItemID, Label: kit.Msg("web.recurring.check.cardUse", design.Named("card", offer.Card)), Variant: kit.Outline, OnClick: func() { p.useCard(ctx, offer) }},
+			{ID: "keep-card-" + offer.ItemID, Label: kit.Msg("web.recurring.check.cardKeep"), Variant: kit.Ghost, OnClick: func() { p.dismissCard(ctx, offer) }},
+		}
+		row.ActionLabels = []kit.Text{
+			kit.Msg("web.recurring.check.cardUse.for", design.Named("card", offer.Card), design.Named("name", offer.Name)),
+			kit.Msg("web.recurring.check.cardKeep.for", design.Named("name", offer.Name)),
+		}
+	}
+	return row
+}
+
 // priceRow is an item that costs more than expected.
-func priceRow(ctx context.Context, r recurring.PriceRise) design.Row {
+func (p *page) priceRow(ctx context.Context, r recurring.PriceRise) design.Row {
 	return design.Row{
-		ID: "price-" + r.ItemID, Title: r.Name, Href: panel{priceVerb, r.ItemID}.href(),
+		ID: "price-" + r.ItemID, Title: r.Name, Href: p.href(panel{priceVerb, r.ItemID}),
 		Detail: i18n.T(ctx, "web.recurring.check.price", i18n.Str("new", design.AmountText(r.New)), i18n.Str("old", design.AmountText(r.Old))),
 	}
 }
 
 // still is a subscription that charges although somebody cancelled it.
 func (p *page) still(ctx context.Context, s sheet, c recurring.StillCharging) design.Row {
-	out := design.Row{ID: "charging-" + c.Name, Title: c.Name, Detail: plural(ctx, "web.recurring.check.charged", c.Count,
-		i18n.Str("amount", design.AmountText(c.Total.Amount)), i18n.Str("day", design.Day(ctx, c.CancelledOn, s.Today)))}
+	var detail string
+	dayArg := i18n.Str("day", design.Day(ctx, c.CancelledOn, s.Today))
+	if len(c.Total.Missing) > 0 {
+		curArg := i18n.Str("currencies", design.Listed(ctx, design.Together(c.Total.Missing)))
+		if c.Total.Amount.IsZero() {
+			detail = design.Plural(ctx, "web.recurring.check.charged.missing", c.Count, dayArg, curArg)
+		} else {
+			detail = design.Plural(ctx, "web.recurring.check.charged.without", c.Count, i18n.Str("amount", design.AmountText(c.Total.Amount)), dayArg, curArg)
+		}
+	} else {
+		detail = design.Plural(ctx, "web.recurring.check.charged", c.Count, i18n.Str("amount", design.AmountText(c.Total.Amount)), dayArg)
+	}
+	out := design.Row{ID: "charging-" + c.Name, Title: c.Name, Detail: detail}
 	if s.CanEdit {
 		out.Actions = []widgets.Action{
 			{ID: "todo-" + c.Name, Label: kit.Msg("web.recurring.check.todo"), Variant: kit.Outline, Href: todo(ctx, "web.recurring.todo.charging", c.Name)},
 			{ID: "keep-" + c.Name, Label: kit.Msg("web.recurring.do.uncancel"), Variant: kit.Ghost, OnClick: func() { p.uncancel(ctx, c.Name) }},
 		}
 		out.ActionLabels = []kit.Text{
-			kit.Msg("web.recurring.check.todo.for", i18n.Str("name", c.Name)),
-			kit.Msg("web.recurring.do.uncancel.for", i18n.Str("name", c.Name)),
+			kit.Msg("web.recurring.check.todo.for", design.Named("name", c.Name)),
+			kit.Msg("web.recurring.do.uncancel.for", design.Named("name", c.Name)),
 		}
 	}
 	return out
 }
 
 func (p *page) finding(ctx context.Context, s sheet, f recurring.Found, key string) design.Row {
-	out := design.Row{ID: "found-" + key, Title: f.Name, Href: panel{foundVerb, key}.href(), Detail: evidence(ctx, s, f)}
+	out := design.Row{ID: "found-" + key, Title: f.Name, Href: p.href(panel{foundVerb, key}), Detail: evidence(ctx, s, f)}
 	if s.CanEdit {
 		out.Actions = []widgets.Action{
-			{ID: "add-" + key, Label: kit.Msg("web.recurring.check.add"), Variant: kit.Outline, OnClick: func() { p.track(ctx, f, nil) }},
+			{ID: "add-" + key, Label: kit.Msg("web.recurring.check.add"), Variant: kit.Outline, OnClick: func() { p.track(ctx, key, f, nil) }},
 			{ID: "no-" + key, Label: kit.Msg("web.recurring.check.no"), Variant: kit.Ghost, OnClick: func() { p.dismiss(ctx, f.Signature, f.Name, nil) }},
 		}
 		out.ActionLabels = []kit.Text{
-			kit.Msg("web.recurring.check.add.for", i18n.Str("name", f.Name)),
-			kit.Msg("web.recurring.check.no.for", i18n.Str("name", f.Name)),
+			kit.Msg("web.recurring.check.add.for", design.Named("name", f.Name)),
+			kit.Msg("web.recurring.check.no.for", design.Named("name", f.Name)),
 		}
 	}
 	return out
@@ -198,11 +246,11 @@ func (p *page) finding(ctx context.Context, s sheet, f recurring.Found, key stri
 // weekly are the rhythms whose day is one of the week.
 var weekly = []recurring.Rhythm{"weekly", "biweekly", recurring.EveryFourWeeks}
 
-// evidence says why the app thinks that something repeats. Only a monthly rhythm names its day of the
-// month: over a quarter or a year the day wanders too much to say anything.
+// evidence says why the app thinks that something repeats. Only what comes monthly or twice a month names its
+// day of the month: over a quarter or a year the day wanders too much to say anything.
 func evidence(ctx context.Context, s sheet, f recurring.Found) string {
 	args := []i18n.Arg{
-		i18n.Str("often", often(ctx, string(f.Rhythm), true)), i18n.Str("amount", size(f.Amount)), i18n.Str("last", design.Day(ctx, f.Last, s.Today)),
+		i18n.Str("often", often(ctx, string(f.Rhythm), true)), i18n.Str("amount", size(f.Amount)), i18n.Str("last", design.OnDay(ctx, f.Last, s.Today)),
 	}
 	key := "web.recurring.seen.times"
 	switch {
@@ -213,13 +261,19 @@ func evidence(ctx context.Context, s sheet, f recurring.Found) string {
 		// 2024-01-07 is a Sunday (time.Sunday == 0).
 		dayName := design.DateText(time.Date(2024, time.January, 7+wd, 0, 0, 0, 0, time.UTC), design.DayInWeek)
 		key, args = "web.recurring.seen.weekDay", append(args, i18n.Str("weekday", dayName))
+	case f.Rhythm == twiceAMonth:
+		first, second := f.MonthDays.Days()
+		if key = "web.recurring.seen.twoDays"; second == recurring.LastDayOfMonth {
+			key = "web.recurring.seen.dayAndLast"
+		}
+		args = append(args, i18n.Int("first", first), i18n.Int("second", second))
 	case f.Rhythm == monthly:
 		key, args = "web.recurring.seen.monthDay", append(args, i18n.Int("day", f.Day))
 	}
 	if f.Amount.IsPositive() {
 		key += ".in"
 	}
-	return plural(ctx, key, f.Count, args...)
+	return design.Plural(ctx, key, f.Count, args...)
 }
 
 // found shows the payments behind a finding.
@@ -237,7 +291,7 @@ func (p *page) found(ctx context.Context, signature string) h.Node {
 		}}},
 	}
 	if s.CanEdit {
-		o.Main = &widgets.Action{ID: "track", Label: kit.Msg("web.recurring.check.add"), OnClick: func() { p.track(ctx, *f, back) }}
+		o.Main = &widgets.Action{ID: "track", Label: kit.Msg("web.recurring.check.add"), OnClick: func() { p.track(ctx, signature, *f, back) }}
 		o.Actions = []widgets.Action{{ID: "dismiss", Label: kit.Msg("web.recurring.check.no"), OnClick: func() { p.dismiss(ctx, f.Signature, f.Name, back) }}}
 	}
 	return design.Record(ctx, o)
@@ -248,7 +302,7 @@ func payments(ctx context.Context, s sheet, f recurring.Found) []design.Row {
 	for i, charge := range f.Charges {
 		out[i] = design.Row{
 			ID: charge.TransactionID, Title: charge.Payee, Href: transaction(charge.TransactionID),
-			Facts: []design.Fact{{Text: design.DayAlone(ctx, charge.Day, s.Today)}}, Total: &kernel.Total{Amount: charge.Amount}, Signed: true,
+			Facts: []design.Fact{{Text: design.DayStarts(ctx, charge.Day, s.Today)}}, Total: &kernel.Total{Amount: charge.Amount}, Signed: true,
 		}
 	}
 	return out

@@ -79,6 +79,7 @@ func TestTheSampleIsTheOneOfALoad(t *testing.T) {
 // Nothing of the sample stays behind in the household that takes its place, whichever table it is in,
 // and an undo brings all of it back, an own entry on a sample account and an own account included.
 func TestStartOwnLeavesNothing(t *testing.T) {
+	t.Parallel()
 	app, host := emptyHost(t)
 	if _, err := host.Setup.LoadSample(t.Context()); err != nil {
 		t.Fatal(err)

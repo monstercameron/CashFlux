@@ -26,26 +26,26 @@ func (p *page) bankList(ctx context.Context) h.Node {
 			banks := open(t).banks
 			out := make([]design.Row, len(banks.Rows))
 			for i, bank := range banks.Rows {
-				out[i] = p.named(ctx, banksID, bank.ID, bank.Name, bank.Accounts, banks.CanEdit)
+				out[i] = p.named(ctx, banksID, bank.Key, bank.Name, bank.Accounts, bank.Archived, banks.CanEdit)
 			}
 			return out
 		},
 	})
 }
 
-// bankOf finds a bank in the directory.
-func bankOf(banks accounts.Institutions, id string) (accounts.InstitutionEdit, bool) {
-	i := slices.IndexFunc(banks.Rows, func(row accounts.InstitutionRow) bool { return row.ID == id })
+// bankOf finds a bank in the directory by the key of its row.
+func bankOf(banks accounts.Institutions, key string) (accounts.InstitutionRow, bool) {
+	i := slices.IndexFunc(banks.Rows, func(row accounts.InstitutionRow) bool { return row.Key == key })
 	if i < 0 {
-		return accounts.InstitutionEdit{}, false
+		return accounts.InstitutionRow{}, false
 	}
-	return banks.Rows[i].InstitutionEdit, true
+	return banks.Rows[i], true
 }
 
 func (p *page) bankForm(ctx context.Context, open record) h.Node {
 	o := design.EditorOpts[accounts.InstitutionDraft]{
-		Fields: bankFields, Close: p.back(banksID), Save: p.area.AddInstitution,
-		SaveLabel: kit.Msg("web.accounts.bank.save"), Saved: kit.Msg("web.accounts.bank.saved"),
+		Fields: bankFields, Close: p.back, Save: p.area.AddInstitution,
+		SaveLabel: kit.Msg("web.accounts.bank.add"), Saved: kit.Msg("web.accounts.bank.added"),
 	}
 	if open.panel.sub == design.OpenNew {
 		o.Initial.ID = kernel.NewID()
@@ -53,10 +53,15 @@ func (p *page) bankForm(ctx context.Context, open record) h.Node {
 	}
 	bank, ok := bankOf(open.banks, open.panel.sub)
 	if !ok {
-		return design.Gone(ctx, p.back(banksID))
+		return design.Gone(ctx, p.back)
 	}
-	o.Initial, o.Save = bank.InstitutionDraft, p.saveBank(bank)
-	o.RemoveLabel, o.Removed = kit.Msg("web.accounts.bank.remove"), kit.Msg("web.accounts.bank.removed")
+	o.Initial, o.SaveLabel = bank.InstitutionDraft, kit.Text{}
+	if bank.ID == "" { // accounts have its name and nobody has entered more, so there is no record to change or delete
+		o.Initial.ID, o.Saved = kernel.NewID(), kit.Text{}
+		return design.Editor(ctx, o)
+	}
+	o.Stored, o.Save = true, p.saveBank(bank.InstitutionEdit)
+	o.RemoveLabel, o.Removed = kit.Msg("web.accounts.bank.remove"), removed("bank", bank.Accounts+bank.Archived)
 	o.Remove = func(ctx context.Context) (kernel.Receipt, error) { return p.area.RemoveInstitution(ctx, bank.ID) }
 	return design.Editor(ctx, o)
 }

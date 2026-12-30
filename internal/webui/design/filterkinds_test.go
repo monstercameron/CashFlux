@@ -6,7 +6,9 @@ package design_test
 
 import (
 	"context"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -87,6 +89,51 @@ func TestFilterByAmountTheOtherWayRound(t *testing.T) {
 	}
 }
 
+func TestFilterByAmountRefusesNegativeAndWarnsOrder(t *testing.T) {
+	// Negative bounds in the address are ignored.
+	s := manyFilters(t, "?min=-50&max=-5")
+	if got := s.QueryAll("#limits")[0].Text(); got != "" {
+		t.Errorf("negative URL bounds gave %q, want empty", got)
+	}
+	// Typing a negative number in From or To is refused in the field without changing the address.
+	s = manyFilters(t, "?open=filters")
+	s.Fill("From", "-5")
+	s.WaitFor("negative refused in From", func() bool { return strings.Contains(s.Text(), "Enter zero or more.") })
+	if got := address(s); got != "open=filters" {
+		t.Errorf("address after negative From = %q, want open=filters", got)
+	}
+	// Typing From above To says so.
+	s.Fill("From", "300")
+	s.Fill("To", "100")
+	s.WaitFor("order warning", func() bool { return strings.Contains(s.Text(), "From must not be more than To.") })
+}
+
+func TestFilterDoneButtonWaitsForValidAmount(t *testing.T) {
+	s := manyFilters(t, "?open=filters&min=20")
+	s.WaitFor("done button", func() bool {
+		btns := s.QueryAll("#filters-done")
+		return len(btns) == 1 && btns[0].Text() == "Show 3"
+	})
+	s.Fill("From", "-7")
+	s.WaitFor("negative refused in From", func() bool { return strings.Contains(s.Text(), "Enter zero or more.") })
+	btn := s.QueryAll("#filters-done")[0]
+	if btn.Text() == "Show 3" {
+		t.Fatalf("done button still shows stale count %q with invalid From", btn.Text())
+	}
+	if _, disabled := btn.Attr("disabled"); !disabled {
+		t.Fatalf("done button should be disabled with invalid From")
+	}
+	s.Fill("From", "25")
+	s.WaitFor("done button re-enabled", func() bool {
+		btns := s.QueryAll("#filters-done")
+		if len(btns) != 1 {
+			return false
+		}
+		_, disabled := btns[0].Attr("disabled")
+		return !disabled && btns[0].Text() == "Show 3"
+	})
+}
+
 // A filter with nothing to choose is not offered, unless it is on and somebody may want to take it off.
 func TestFiltersWithoutAChoiceAreLeftOut(t *testing.T) {
 	s := manyFilters(t, "?open=filters")
@@ -98,4 +145,65 @@ func TestFiltersWithoutAChoiceAreLeftOut(t *testing.T) {
 	}
 	s = manyFilters(t, "?open=filters&bank=gone")
 	s.WaitFor("the bank that is on", func() bool { return len(s.QueryAll("#filter-bank")) == 1 })
+}
+
+func TestEmptyFiltersSkipCurrencyAndLabels(t *testing.T) {
+	var currencyCalls, labelCalls atomic.Int32
+	amount := &design.AmountRange{
+		Min: "min", Max: "max",
+		Currency: func(*rx.Track) string { currencyCalls.Add(1); return "USD" },
+	}
+	s := open(t, "", func(ctx context.Context, rc *router.Context) h.Node {
+		return design.Filters(ctx, rc, design.FiltersOpts{
+			Matches: rx.Const("Show 3"),
+			Filters: []design.Filter{
+				{ID: "for", Label: kit.Fn(func(*rx.Track) string { labelCalls.Add(1); return "For" }), Options: rx.Const(options("Ana", "Ben"))},
+				{ID: "amount", Label: kit.Fn(func(*rx.Track) string { labelCalls.Add(1); return "Amount" }), Range: amount},
+			},
+		})
+	})
+	s.WaitFor("filters button", func() bool { return len(s.QueryAll("#filters-open")) == 1 })
+	if got := currencyCalls.Load(); got != 0 {
+		t.Errorf("AmountRange.Currency called %d times while empty, want 0", got)
+	}
+	if got := labelCalls.Load(); got != 0 {
+		t.Errorf("Filter.Label called %d times while all filters are off, want 0", got)
+	}
+}
+
+func TestJoinAndSplitWord(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		values []string
+		joined string
+	}{
+		{"plain", []string{"a", "b"}, "a,b"},
+		{"comma inside value", []string{"Paris, 2026"}, `Paris\, 2026`},
+		{"comma and plain", []string{"a,b", "c"}, `a\,b,c`},
+		{"backslash", []string{`a\b`, "c"}, `a\\b,c`},
+		{"backslash before comma", []string{`a\,b`}, `a\\\,b`},
+		{"skips empty", []string{"a", "", "b"}, "a,b"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := design.JoinWord(c.values); got != c.joined {
+				t.Fatalf("JoinWord(%q) = %q, want %q", c.values, got, c.joined)
+			}
+			var want []string
+			for _, v := range c.values {
+				if v != "" {
+					want = append(want, v)
+				}
+			}
+			if got := design.SplitWord(c.joined); !slices.Equal(got, want) {
+				t.Fatalf("SplitWord(%q) = %q, want %q", c.joined, got, want)
+			}
+		})
+	}
+	// Old unescaped addresses keep meaning separate values; lone backslashes stay untouched.
+	if got := design.SplitWord("a,b"); !slices.Equal(got, []string{"a", "b"}) {
+		t.Fatalf("SplitWord(legacy) = %q, want [a b]", got)
+	}
+	if got := design.SplitWord(`foo\bar`); !slices.Equal(got, []string{`foo\bar`}) {
+		t.Fatalf("SplitWord(lone backslash) = %q, want [foo\\bar]", got)
+	}
 }

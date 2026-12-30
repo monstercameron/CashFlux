@@ -64,14 +64,7 @@ func creditInputs(d Data, bals map[string]money.Money) credithealth.Inputs {
 // addCreditVars uses native card targets and a checked base-currency aggregate.
 // Unknown required FX, missing balances and arithmetic errors omit monetary
 // factors; independent on-time/age scores and their known weights remain usable.
-// The retained compatibility converter is deliberately unused: tolerant FX
-// conversion cannot establish an available credit-health result.
-func addCreditVars(out map[string]float64, d Data, major func(int64) float64, _ func(int64, string) int64, bals map[string]money.Money) {
-	rates := d.Rates
-	if rates.Base == "" {
-		rates.Base = "USD"
-	}
-	r := credithealth.EvaluateWithRates(creditInputs(d, bals), rates)
+func addCreditVars(out map[string]float64, r credithealth.CheckedResult, major func(int64) float64) {
 	out["credit_util_weight"] = r.Weights.Util
 	out["credit_ontime_score"] = 0
 	out["credit_ontime_weight"] = r.Weights.OnTime

@@ -53,14 +53,17 @@ type File struct {
 // Tax is what a household needs for the taxes of one calendar year. A year that still runs ends
 // today.
 type Tax struct {
-	Today   time.Time
-	CanEdit bool
-	Span    Span
+	Today time.Time
+	// DefaultYear is the year Tax(0) opens on: the year before until its last payment day has
+	// passed, then Today's year.
+	DefaultYear int
+	CanEdit     bool
+	Span        Span
 	// Deductible is what was spent under categories marked as deductible. Lines has it by line of the
 	// tax form, in the order of the form, and what has no line last. They add up to it.
 	Deductible kernel.Total
 	Lines      []TaxLine
-	// Sales is nil when no investment was sold.
+	// Sales is nil when no investment was sold and no loss comes over from an earlier year.
 	Sales *Sales
 	// Estimate is nil until the household has said which income has no tax taken out, and its rate.
 	Estimate *Estimate
@@ -70,9 +73,11 @@ type Tax struct {
 	Draft   TaxDraft
 	Stamp   kernel.Stamp
 	// Income are the income categories to choose from, and DueDays the four days on which tax for
-	// this year has to be sent. The last one is in the next year.
-	Income  []Choice
-	DueDays []time.Time
+	// this year has to be sent. The last one is in the next year. LastDuePassed reports whether the
+	// last of DueDays is before Today.
+	Income        []Choice
+	DueDays       []time.Time
+	LastDuePassed bool
 }
 
 // TaxLine is a line of the form for income from a business.
@@ -92,18 +97,34 @@ type Sales struct {
 	Long, Short []Sale
 	// LongGain and ShortGain are their sums, below zero for a loss.
 	LongGain, ShortGain money.Money
-	// LeftOut are the sales whose gain nobody can know yet. They are in no list and in no sum.
+	// LeftOut are the sales whose gain nobody can know yet, and those in a retirement account. They are
+	// in no list and in no sum.
 	LeftOut []LeftOut
 	// Unknown is how many of LeftOut have no known cost, and Missing are the currencies without an
 	// exchange rate, whose sales are in the lists but in no sum.
 	Unknown int
 	Missing []string
+	// LossesGoOver says that the law about losses that are deducted and go over to the next year applies:
+	// it is in dollars. Without it Before, LossNow and LossLater are nil.
+	LossesGoOver bool
+	// Before is what comes over from earlier years, nil when nothing does.
+	Before *LossBefore
 	// LossNow is how much of a loss counts this year, and LossLater what goes over to the next. Both
-	// are nil without a loss.
+	// are nil without a loss, after Before was taken off. Half as much counts when TaxDraft.Separate is set.
 	LossNow, LossLater *money.Money
 }
 
-// SaleGap says what is not known about a sale.
+// LossBefore is the loss that comes over from earlier years, as far as their sales are in CashFlux.
+type LossBefore struct {
+	// Short is of what was held for a year or less, and Long of what was held for longer. Both are zero or more.
+	Short, Long money.Money
+	// Missing are the currencies without an exchange rate among the earlier sales, and Unknown is how many
+	// of those have a gain that nobody can know yet. What they brought is not in the loss.
+	Missing []string
+	Unknown int
+}
+
+// SaleGap says why a sale is in no sum.
 type SaleGap string
 
 const (
@@ -112,9 +133,12 @@ const (
 	// CurrencyUnclear means that an older version kept the sale without its currency, and that its
 	// account is not in the household's.
 	CurrencyUnclear SaleGap = "currencyUnclear"
+	// InRetirement means that it was sold inside a retirement account. Tax asks for what is taken out of
+	// such an account, not for its sales: a gain is not taxed and a loss cannot be deducted.
+	InRetirement SaleGap = "retirement"
 )
 
-// LeftOut is a sale without a gain.
+// LeftOut is a sale that is in no sum.
 type LeftOut struct {
 	ID, Name string
 	Day      time.Time
@@ -158,6 +182,16 @@ type Estimate struct {
 	Due    money.Money
 	DueDay time.Time
 }
+
+// Scaled reports that YearTax carries a part of the year on to the end of it.
+func (e Estimate) Scaled() bool { return e.DaysPassed > 0 && e.DaysPassed < e.DaysInYear }
+
+// PartDue reports that only a part of the target is due by DueDay, which is DueShare. The last payment asks for all
+// of it.
+func (e Estimate) PartDue() bool { return e.Payment > 0 && e.Payment < quarters }
+
+// quarters is how many payments a year has.
+const quarters = 4
 
 // TaxDraft is what a household enters for a year.
 type TaxDraft struct {

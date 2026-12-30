@@ -139,7 +139,7 @@ func exampleReview(id, file, accountID string) documents.Review {
 		Row: documents.Row{
 			ID: id, File: file, Account: nameOf(exampleAccounts, accountID), Kind: documents.Statement, From: exampleDay(12, 1), To: exampleDay(12, 18), At: exampleDay(12, 20),
 		},
-		Today: exampleDay(12, 20), Stamp: "1", CanEdit: true, AccountID: accountID, Currency: "USD", Accounts: exampleAccounts, Categories: exampleCategories, Lines: lines,
+		Today: exampleDay(12, 20), Stamp: "1", CanEdit: true, AccountID: accountID, Currency: "USD", Accounts: exampleAccounts, OtherAccounts: exampleAccounts, Categories: exampleCategories, Lines: lines,
 		Questions: []documents.Question{
 			{Kind: documents.QuestionAccount, Options: exampleAccounts, Chosen: accountID, Open: accountID == ""},
 			{Kind: documents.QuestionOrder, Example: "12/03", Options: []documents.Choice{{ID: "2026-12-03"}, {ID: "2026-03-12"}}, Chosen: "2026-12-03"},
@@ -165,6 +165,7 @@ func exampleReceipt(id, file string) documents.Review {
 	}
 	r.Lines.Need = []documents.Line{{
 		ID: id + "-1", Number: 1, Raw: "Corner Market 42.10", Day: exampleDay(12, 12), Text: "Corner Market", Amount: exampleAmount(-4210), State: documents.StateNeed, Doubt: documents.DoubtPayment,
+		PaidFrom: exampleAccounts,
 		Others: []documents.Other{
 			{TransactionID: "a", Name: "Corner Market", Day: exampleDay(12, 12), Amount: exampleUSD(-4210), Account: "Everyday Checking", Category: "Groceries", Source: imported, File: "June.csv"},
 			{TransactionID: "b", Name: "Cornerstone Cafe", Day: exampleDay(12, 13), Amount: exampleUSD(-4210), Account: "Sapphire Card", Source: byHand},
@@ -179,7 +180,7 @@ func exampleImports() []*sample {
 	orders := exampleReview("orders", "Orders 2026 from the big online shop.csv", "card")
 	orders.Kind, orders.Questions, orders.Columns, orders.Check, orders.Sums = documents.Orders, nil, nil, nil, documents.Sums{}
 	orders.Lines = documents.Lines{Need: orders.Lines.Need[1:2], New: orders.Lines.New[1:]}
-	orders.Lines.Need[0].Doubt = documents.DoubtPayment
+	orders.Lines.Need[0].Doubt, orders.Lines.Need[0].PaidFrom = documents.DoubtPayment, exampleAccounts
 	photo := documents.Review{Row: documents.Row{ID: "photo", File: "receipt.jpg", Kind: documents.Receipt, At: exampleDay(12, 19), Unread: true}, Today: exampleDay(12, 20), CanEdit: true}
 	out := []*sample{{Review: exampleReview("june", "June.csv", "checking")}, {Review: photo}, {Review: orders}, {Review: exampleReceipt("receipt", "receipt-corner-market.png")}}
 

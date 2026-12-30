@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/plainname"
 )
 
 // limits are the most there may be, in characters and in number.
@@ -275,7 +276,7 @@ func (s service) Reset(ctx context.Context) (kernel.Receipt, error) {
 // group checks a draft and returns what is stored of it.
 func (d Draft) group(menu *stored, k known) (storedGroup, error) {
 	var problems kernel.Problems
-	out := storedGroup{ID: d.ID, Name: strings.TrimSpace(d.Name), Own: true, Layout: d.Layout}
+	out := storedGroup{ID: d.ID, Name: strings.TrimSpace(plainname.Clean(d.Name)), Own: true, Layout: d.Layout}
 	taken, own := false, 0
 	for _, group := range menu.Groups {
 		if group.Own && group.ID != d.ID {
@@ -284,7 +285,7 @@ func (d Draft) group(menu *stored, k known) (storedGroup, error) {
 		}
 	}
 	switch {
-	case out.Name == "" || taken:
+	case !kernel.Seen(out.Name) || taken:
 		problems.Add("name", ProblemName)
 	case utf8.RuneCountInString(out.Name) > limits.name:
 		problems.Add("name", ProblemLong, limits.name)
@@ -305,7 +306,7 @@ func (d Draft) group(menu *stored, k known) (storedGroup, error) {
 			out.Entries = append(out.Entries, storedEntry{ID: entry.ID})
 			continue
 		}
-		next := storedEntry{ID: entry.ID, Name: strings.TrimSpace(entry.Name), Address: whole(strings.TrimSpace(entry.Address))}
+		next := storedEntry{ID: entry.ID, Name: strings.TrimSpace(plainname.Clean(entry.Name)), Address: whole(strings.TrimSpace(entry.Address))}
 		check(&problems, fmt.Sprintf("entries.%d.", i), next)
 		out.Entries = append(out.Entries, next)
 	}
@@ -320,7 +321,7 @@ func (d Draft) group(menu *stored, k known) (storedGroup, error) {
 
 func check(problems *kernel.Problems, field string, entry storedEntry) {
 	switch {
-	case entry.Name == "":
+	case !kernel.Seen(entry.Name):
 		problems.Add(field+"name", ProblemName)
 	case utf8.RuneCountInString(entry.Name) > limits.name:
 		problems.Add(field+"name", ProblemLong, limits.name)

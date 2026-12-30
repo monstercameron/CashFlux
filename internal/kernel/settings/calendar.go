@@ -8,26 +8,16 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
-	"github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	firststeps "github.com/monstercameron/CashFlux/internal/setup"
 )
 
-const (
-	languageKey  = "cashflux:active-lang"
-	languagesKey = "cashflux:languages"
-)
+const languageKey = kernelread.LanguageKey
 
-// languageNames are languages in their own words. One that is not here is shown by its tag.
-var languageNames = map[string]string{
-	"ar": "العربية", "cs": "Čeština", "da": "Dansk", "de": "Deutsch", "el": "Ελληνικά", "en": "English", "es": "Español",
-	"fi": "Suomi", "fr": "Français", "he": "עברית", "hi": "हिन्दी", "hu": "Magyar", "id": "Bahasa Indonesia", "it": "Italiano",
-	"ja": "日本語", "ko": "한국어", "nb": "Norsk bokmål", "nl": "Nederlands", "pl": "Polski", "pt": "Português", "pt-BR": "Português (Brasil)",
-	"ro": "Română", "ru": "Русский", "sv": "Svenska", "th": "ไทย", "tr": "Türkçe", "uk": "Українська", "vi": "Tiếng Việt",
-	"zh": "中文", "zh-CN": "简体中文", "zh-TW": "繁體中文",
-}
+// languageNames are the languages in their own words.
+var languageNames = map[string]string{"en": "English", "es": "Español"}
 
 func (s service) Calendar(ctx context.Context) (Calendar, error) {
 	today := s.k.Today()
@@ -37,12 +27,13 @@ func (s service) Calendar(ctx context.Context) (Calendar, error) {
 			return Calendar{}, err
 		}
 		out := Calendar{Today: today, WeekStart: p.WeekStart, Payday: kernelread.Payday(p), DateStyle: p.DateStyle}
-		for _, style := range []DateStyle{prefs.DateLong, prefs.DateUS, prefs.DateEU, prefs.DateISO} {
-			out.DateStyles = append(out.DateStyles, DateExample{Style: style, Example: prefs.Prefs{DateStyle: style}.FormatDate(today)})
+		for _, style := range prefs.DateStyles() {
+			out.DateStyles = append(out.DateStyles, DateExample{Style: style, Example: style.Write(today)})
 		}
-		if out.Languages, err = languages(r); err != nil {
+		if out.Dates, err = kernelread.DateStyle(r, s.k.Actor().MemberID); err != nil {
 			return Calendar{}, err
 		}
+		out.Languages = languages()
 		out.Language, err = language(r, out.Languages)
 		return out, err
 	})
@@ -53,37 +44,30 @@ func (s service) Calendar(ctx context.Context) (Calendar, error) {
 	return out, nil
 }
 
+// english is the language the texts are written in.
+const english = "en"
+
 // brought are the languages besides English that the app has texts in. internal/webui/language holds them, and
 // a test there compares the two.
 var brought = []string{"es"}
 
-// languages returns English and the others the app brings, and those somebody added texts for, by tag.
-func languages(r kernel.Reader) ([]Language, error) {
-	texts := make(map[string]map[string]string)
-	if _, err := loadJSON(r, kernel.SettingValues, languagesKey, &texts); err != nil {
-		return nil, err
+// languages returns English and the others the app has texts in. Texts that somebody added to an earlier version
+// stay in the household, but no page can show them, so they make no language to choose.
+func languages() []Language {
+	out := []Language{{Tag: english}}
+	for _, tag := range brought {
+		out = append(out, Language{Tag: tag})
 	}
-	tags := append([]string{string(i18n.English)}, brought...)
-	for tag, catalog := range texts {
-		if !slices.Contains(tags, tag) && len(catalog) > 0 {
-			tags = append(tags, tag)
-		}
+	for i := range out {
+		out[i].Name = languageNames[out[i].Tag]
 	}
-	slices.Sort(tags[1:])
-	out := make([]Language, len(tags))
-	for i, tag := range tags {
-		out[i] = Language{Tag: tag, Name: languageNames[tag]}
-		if out[i].Name == "" {
-			out[i].Name = tag
-		}
-	}
-	return out, nil
+	return out
 }
 
 func language(r kernel.Reader, there []Language) (string, error) {
 	tag, _, err := kernel.Value(r, kernel.SettingValues, languageKey)
 	if err != nil || !slices.ContainsFunc(there, func(l Language) bool { return l.Tag == tag }) {
-		return string(i18n.English), err
+		return english, err
 	}
 	return tag, nil
 }
@@ -104,6 +88,9 @@ func (s service) SetPayday(ctx context.Context, day time.Time) (kernel.Receipt, 
 	return s.change(ctx, "setPayday", func(tx *kernel.Tx) error {
 		if day.IsZero() {
 			return setGrid(tx, "payCycleAnchor", nil, func(p *prefs.Prefs) { p.PayCycleAnchor = "" })
+		}
+		if err := kernel.CheckDay("payday", day); err != nil {
+			return err
 		}
 		text := dateutil.DayStart(day).Format(time.DateOnly)
 		return setGrid(tx, "payCycleAnchor", text, func(p *prefs.Prefs) { p.PayCycleAnchor = text })
@@ -130,7 +117,7 @@ func setGrid(tx *kernel.Tx, name string, value any, change func(*prefs.Prefs)) e
 
 func (s service) SetDateStyle(ctx context.Context, style DateStyle) (kernel.Receipt, error) {
 	return s.change(ctx, "setDateStyle", func(tx *kernel.Tx) error {
-		if !slices.Contains([]DateStyle{prefs.DateISO, prefs.DateUS, prefs.DateEU, prefs.DateLong}, style) {
+		if !style.Valid() {
 			return invalid("dateStyle", ProblemChoice)
 		}
 		p, err := kernelread.Preferences(tx)
@@ -143,10 +130,7 @@ func (s service) SetDateStyle(ctx context.Context, style DateStyle) (kernel.Rece
 
 func (s service) SetLanguage(ctx context.Context, tag string) (kernel.Receipt, error) {
 	return s.change(ctx, "setLanguage", func(tx *kernel.Tx) error {
-		there, err := languages(tx)
-		if err != nil {
-			return err
-		}
+		there := languages()
 		if !slices.ContainsFunc(there, func(l Language) bool { return l.Tag == tag }) {
 			return invalid("tag", ProblemLanguage)
 		}

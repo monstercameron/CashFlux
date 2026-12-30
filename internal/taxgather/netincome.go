@@ -55,7 +55,7 @@ func NetIncomeWithLinks(in NetIncomeInput) (NetIncome, error) {
 	if err := validateRefunds(in.Transactions, in.Links, in.From, in.To); err != nil {
 		return NetIncome{}, fmt.Errorf("tax net-income refund evidence: %w", err)
 	}
-	all := budgeting.NewNettedLedger(in.Transactions, in.Links)
+	all := budgeting.NewNettedLedgerWithLater(in.Transactions, in.Links)
 	flows, err := reports.IncomeExpenseSeriesFromLedger(all, []time.Time{in.From, in.To}, in.Rates)
 	if err != nil {
 		return NetIncome{}, fmt.Errorf("tax net-income report flow: %w", err)

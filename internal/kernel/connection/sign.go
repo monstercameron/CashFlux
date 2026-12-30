@@ -7,63 +7,81 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync/atomic"
 )
 
 // SignIn signs in to a server that Find has found.
-func (s *service) SignIn(ctx context.Context, server Server, way Way) (Entry, error) {
+func (s *service) SignIn(ctx context.Context, server Server, way Way) (State, error) {
 	if !s.has() {
-		return Entry{}, errNoServer
+		return State{}, errNoServer
 	}
-	field := "code"
-	switch way.Kind {
-	case WithPassword, WithNewAccount:
-		field = "password"
+	_, plain, ok := cleanAddress(server.Address)
+	way.Name = strings.TrimSpace(way.Name)
+	if way.Kind == WithRecovery {
+		way.Code = asWritten(way.Code)
 	}
-	address, plain, ok := cleanAddress(server.Address)
 	switch {
 	case !ok:
-		return Entry{}, refuse("address", ProblemAddress)
+		return State{}, refuse("address", ProblemAddress)
 	case plain && !server.Plain:
-		return Entry{}, refuse("address", ProblemPlain)
+		return State{}, refuse("address", ProblemPlain)
 	case way.Kind.named() && !nameOK(way.Name):
-		return Entry{}, refuse("name", ProblemName)
-	case (way.Kind == WithNewAccount || way.Kind == WithRecovery) && len([]rune(way.Password)) < leastPassword:
-		return Entry{}, refuse("password", ProblemPassword)
+		return State{}, refuse("name", ProblemName)
+	case (way.Kind == WithNewAccount || way.Kind == WithRecovery) && passwordProblem(way.Password) != "":
+		return State{}, refuse("password", passwordProblem(way.Password))
 	}
 	if way.Kind == WithGoogle || way.Kind == WithGitHub {
 		// First of all: a browser lets a window open only at once after the press of a button.
 		if way.window = s.open(); way.window == nil {
-			return Entry{}, refuse("", ProblemWindow)
+			return State{}, refuse("", ProblemWindow)
 		}
 		defer way.window.Close()
+		return s.signIn(ctx, server, way, func() {}) // the person takes the time in the window
 	}
+	var asked atomic.Bool
+	state, err := s.within(ctx, func(ctx context.Context) (State, error) {
+		return s.signIn(ctx, server, way, func() { asked.Store(true) })
+	})
+	switch {
+	case !errors.Is(err, errSilent):
+		return state, err
+	case !asked.Load():
+		return State{}, refuse("address", ProblemUnreachable)
+	}
+	return State{}, refuse("", ProblemSilent)
+}
+
+// signIn takes a turn, and saves what the server gives. It calls asks before the server hears who it is.
+func (s *service) signIn(ctx context.Context, server Server, way Way, asks func()) (State, error) {
 	release, err := s.ports.Turn.Take(ctx)
 	if err != nil {
-		return Entry{}, err
+		return State{}, err
 	}
 	defer release()
 	before, err := s.ports.Keeper.Read(ctx)
 	if err != nil {
-		return Entry{}, err
+		return State{}, err
 	}
 	if before.SignIn != "" && !before.Refused {
 		s.takeOver(before) // also when this tab tried to delete it and could not
-		return Entry{}, refuse("", ProblemSignedIn)
+		return State{}, refuse("", ProblemSignedIn)
 	}
+	address, plain, _ := cleanAddress(server.Address)
 	found, err := s.look(ctx, address)
 	switch {
 	case err != nil:
-		return Entry{}, err
+		return State{}, err
 	case found.ID != server.ID:
-		return Entry{}, refuse("address", ProblemOtherServer)
+		return State{}, refuse("address", ProblemOtherServer)
 	case !slices.Contains(found.Ways, way.Kind):
-		return Entry{}, refuse("", ProblemWay)
+		return State{}, refuse("", ProblemWay)
 	}
 	found.Plain = plain
-	grant, err := s.ports.Backend.SignIn(ctx, found, way)
-	failed := Entry{RecoveryCode: grant.RecoveryCode} // the server may have made the account all the same
+	asks()
+	grant, err := s.enterAccount(ctx, found, way)
+	s.recoveryCame(found, way, grant.RecoveryCode, err)
 	if err != nil {
-		return failed, whyNot(ctx, err, field)
+		return State{}, whyNot(ctx, err, way.Kind)
 	}
 
 	// The server knows this sign-in now, so it is saved, or ended again, even when nobody waits.
@@ -80,22 +98,43 @@ func (s *service) SignIn(ctx context.Context, server Server, way Way) (Entry, er
 		s.undo(ctx, next, grant.Short, moved)
 		if moved { // another tab was faster, and what it did stays
 			if err := s.Heard(ctx); err != nil {
-				return failed, err
+				return State{}, err
 			}
-			return failed, refuse("", ProblemSignedIn)
+			return State{}, refuse("", ProblemSignedIn)
 		}
-		return failed, refuse("", ProblemNotSaved)
+		return State{}, refuse("", ProblemNotSaved)
 	}
 	s.change(func() { s.enter(saved, grant) })
 	s.ports.Tell()
-	return Entry{State: s.Now(), RecoveryCode: grant.RecoveryCode}, nil
+	return s.Now(), nil
 }
 
-// whyNot says what became of a sign-in that failed. field is what a server refuses.
-func whyNot(ctx context.Context, err error, field string) error {
+// enterAccount asks the server for a sign-in. The name of a new account can be taken because an earlier try has made
+// it and its answer never came. Then the password opens it, and there is no second account.
+func (s *service) enterAccount(ctx context.Context, server Server, way Way) (Grant, error) {
+	grant, err := s.ports.Backend.SignIn(ctx, server, way)
+	if way.Kind != WithNewAccount || !errors.Is(err, ErrTaken) {
+		return grant, err
+	}
+	way.Kind = WithPassword
+	own, refused := s.ports.Backend.SignIn(ctx, server, way)
+	if errors.Is(refused, ErrRefused) {
+		return grant, err // it is somebody else's
+	}
+	return own, refused
+}
+
+// whyNot says what became of a sign-in that failed.
+func whyNot(ctx context.Context, err error, kind WayKind) error {
+	field := "code"
+	if kind == WithPassword || kind == WithNewAccount {
+		field = "password"
+	}
 	switch {
 	case errors.Is(err, ErrRefused):
 		return refuse(field, ProblemRefused)
+	case errors.Is(err, ErrPasswordLong):
+		return refuse("password", ProblemPasswordLong)
 	case errors.Is(err, ErrTaken):
 		return refuse("name", ProblemTaken)
 	case errors.Is(err, ErrBusy):
@@ -120,6 +159,12 @@ func (s *service) open() Opened {
 		return nil
 	}
 	return window
+}
+
+// asWritten is a recovery code as the server has written it, in capital letters without any space, for somebody who
+// copies it from paper.
+func asWritten(code string) string {
+	return strings.ToUpper(strings.NewReplacer(" ", "", "\t", "", "\n", "", "\r", "", "-", "").Replace(code))
 }
 
 // named reports whether somebody signs in with a name.
@@ -157,11 +202,16 @@ func (s *service) SignOut(ctx context.Context) (Exit, error) {
 	s.mu.Lock()
 	mine, short := s.rec, s.short
 	s.mu.Unlock()
+	s.RecoverySaved(s.Recovery()) // whoever is at this device next must not find it
 	if mine.SignIn == "" {
 		s.change(func() { s.leave(SignedOut) }) // it may have Expired
 		return Exit{Deleted: true, Told: true}, nil
 	}
 	s.change(func() { s.leave(SignedOut) }) // nothing is sent from here on
+	if waits := s.giveUp(); waits != nil {
+		<-waits.over // it has the turn
+	}
+	s.endRenewal() // so has this
 
 	ctx = context.WithoutCancel(ctx) // half of it is worse than waiting
 	release, err := s.ports.Turn.Take(ctx)

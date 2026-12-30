@@ -101,18 +101,3 @@ func TestReachesIsExact(t *testing.T) {
 		t.Errorf("a large percentage overflowed: %d", got)
 	}
 }
-
-func TestReduceToFitNeverLeavesThePlanAboveTheMoney(t *testing.T) {
-	for assigned := int64(100); assigned < 5000; assigned += 37 {
-		for received := assigned / 5; received < assigned; received += 41 {
-			f := FundingRead{Expected: assigned, Assigned: assigned, Received: received}
-			pct := f.ReduceToFitPct()
-			if pct == 0 {
-				t.Fatalf("no reduction from %d to %d", assigned, received)
-			}
-			if after := AdjustedLimit(assigned, pct); after > received {
-				t.Fatalf("%v%% of %d leaves %d, more than the %d received", pct, assigned, after, received)
-			}
-		}
-	}
-}

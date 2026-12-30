@@ -44,7 +44,7 @@ type stretching struct {
 
 func (s *stage) stretches(ctx context.Context, o Stretch) {
 	s.stretch = &stretching{o: o, stage: s, shown: rx.New(twoEnds{}), pinned: rx.New(""), words: func(from, to PicturePart) PicturePart {
-		return PicturePart{ID: "stretch", Name: i18n.T(ctx, "web.picture.stretch", i18n.Str("from", from.Name), i18n.Str("to", to.Name)),
+		return PicturePart{ID: "stretch", Name: i18n.T(ctx, "web.picture.stretch", Named("from", from.Name), Named("to", to.Name)),
 			Value: to.Value, Tone: to.Tone, Note: i18n.T(ctx, "web.picture.before", i18n.Str("amount", from.Value))}
 	}}
 }
@@ -204,7 +204,7 @@ func (s *stretching) hint(ctx context.Context) h.Node {
 	return h.IfElse(s.chosen, func(ctx context.Context) h.Node {
 		return h.Div(textLinks(rx.Const([]widgets.Action{{ID: "whole", Label: kit.Msg("web.picture.whole"), OnClick: func() { s.clear() }}})))
 	}, func(ctx context.Context) h.Node {
-		return h.P(stretchHint.Sheet(), h.T(i18n.T(ctx, "web.picture.choose")))
+		return h.P(stretchHint.Sheet(), kit.Msg("web.picture.choose").Node(ctx))
 	})
 }
 
@@ -236,8 +236,8 @@ func (s *stage) veil(spot spotter) h.Node {
 		return func(t *rx.Track) float64 { x, _ := at(t); return x }, func(t *rx.Track) float64 { _, y := at(t); return y }
 	}
 	edge := func(x, y rx.Getter[float64]) h.Node {
-		return h.Fragment(h.Div(layerStill.Sheet(), placedStyle.Sheet(), placed(x, rx.Const(0.0)), h.Div(edgeStyle.Sheet())),
-			h.Div(layerStill.Sheet(), placedStyle.Sheet(), placed(x, y), h.Div(dotStyle.Sheet(), h.Data("tone", "chosen"))))
+		return h.Fragment(h.Div(stillPlace.Sheet(), placed(x, rx.Const(0.0)), h.Div(edgeStyle.Sheet())),
+			h.Div(stillPlace.Sheet(), placed(x, y), h.Div(dotStyle.Sheet(), h.Data("tone", "chosen"))))
 	}
 	return h.If(func(t *rx.Track) bool { _, there := s.stretch.now(t); return there }, func(context.Context) h.Node {
 		fromX, fromY := end(func(e twoEnds) string { return e.from })

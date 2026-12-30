@@ -164,3 +164,15 @@ func TestReadRefuses(t *testing.T) {
 		t.Errorf("a number that cannot be stored exactly was written: %v", err)
 	}
 }
+
+// What a fund takes depends on its price, unless it takes nothing.
+func TestFeeByYearWithoutAPrice(t *testing.T) {
+	h := domain.Holding{Shares: 100, ExpenseRatioBps: 75}
+	if fee, ok, err := read(t, h).FeeByYear(); err != nil || ok {
+		t.Errorf("without a price it takes %v, %v, %v", fee, ok, err)
+	}
+	h.YearlyFee, h.ExpenseRatioBps = exact(t, "0"), 0
+	if fee, ok, err := read(t, h).FeeByYear(); err != nil || !ok || !fee.IsZero() {
+		t.Errorf("a fee of zero is %v, %v, %v", fee, ok, err)
+	}
+}

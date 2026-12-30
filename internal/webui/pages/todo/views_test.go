@@ -45,7 +45,7 @@ func TestCalendar(t *testing.T) {
 	s := open(t, app, api, "/todo?view=calendar")
 	s.WaitFor("the whole month", has(s, "Due Mar 27 1Renew the pass"))
 	s.WaitFor("today", has(s, "Due today 2"))
-	s.WaitFor("a late one, whose heading has said the day", has(s, "Due Mar 16 1Sort receiptsLate"))
+	s.WaitFor("a late one, whose heading has said the day", has(s, "Was due Mar 16 1Sort receiptsLate"))
 	s = open(t, app, api, "/todo?view=calendar&day=2026-03-27")
 	s.WaitFor("the chosen day", has(s, "Due Mar 27 1"))
 	if strings.Contains(s.Text(), "Call the bank") {
@@ -82,6 +82,13 @@ func TestSavedViews(t *testing.T) {
 	s.WaitFor("the message", has(s, "View forgotten"))
 	s.Press("button", "Undo")
 	s.WaitFor("the view to return", has(s, "Forget this view"))
+
+	s.Field("Priority").Change("low")
+	s.WaitFor("save button returns", has(s, "Save this view"))
+	s.Press("button", "Save this view")
+	s.Fill("Name", "what matters")
+	s.Press("button", "Save")
+	s.WaitFor("the replaced message", has(s, "View what matters replaced"))
 }
 
 func TestAddWhatWasSearched(t *testing.T) {

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //
 // Combines shard numbers.json outputs produced by check-speed.mjs into one
-// sorted markdown table for GitHub Actions job summaries and artifacts.
+// sorted markdown table for GitHub Actions job summaries and artifacts. It names every page and
+// every shard without figures, and is not green then.
 //
 //	node tools/webpreview/summarize-speed.mjs --in speed-shards --out speed-summary/summary.md
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -22,6 +23,8 @@ for (let i = 0; i < args.length; i++) {
 const limits = JSON.parse(readFileSync(limitsPath, "utf8"));
 const profile = limits.profile ?? {};
 
+const modes = ["timing", "memory"];
+
 const findFiles = (dir) => {
   if (!existsSync(dir)) return [];
   const out = [];
@@ -34,10 +37,10 @@ const findFiles = (dir) => {
 };
 
 const files = findFiles(inDir);
-if (!files.length) {
-  throw new Error(`no numbers.json files found under ${inDir}`);
-}
 
+const asked = new Set();
+const arrived = new Set();
+let shards = 0;
 const timingRows = [];
 const memoryRows = [];
 const calibrations = [];
@@ -53,6 +56,12 @@ for (const file of files) {
   if (!wasmBytes && data.wasmBytes) wasmBytes = data.wasmBytes;
   if (!opts.txns && data.opts) opts = data.opts;
   if (!refTargetMs && data.refTargetMs) refTargetMs = data.refTargetMs;
+  for (const address of data.asked ?? []) asked.add(address);
+  const [index, total] = (data.opts?.shard || "0/1").split("/").map(Number);
+  shards = Math.max(shards, total);
+  for (const mode of modes) {
+    if ((data.opts?.mode ?? "all") === "all" || data.opts.mode === mode) arrived.add(`${mode} ${index}`);
+  }
   timingRows.push(...(data.timingRows ?? []));
   memoryRows.push(...(data.memoryRows ?? []));
   calibrations.push(...(data.calibrations ?? []));
@@ -83,7 +92,7 @@ const judge = (address, key, values, digits = 0) => {
   return limit !== undefined && med > limit ? `**${text}**` : text;
 };
 
-const addresses = [...new Set([...timingRows.map((r) => r.address), ...memoryRows.map((r) => r.address)])];
+const addresses = [...new Set([...asked, ...timingRows.map((r) => r.address), ...memoryRows.map((r) => r.address)])];
 addresses.sort((a, b) => {
   const medOf = (addr) => {
     const vals = timingRows.filter((r) => r.address === addr).map((r) => r.open).filter(Number.isFinite);
@@ -91,6 +100,20 @@ addresses.sort((a, b) => {
   };
   return medOf(b) - medOf(a) || a.localeCompare(b);
 });
+
+const unmeasured = [];
+if (!files.length) unmeasured.push("no shard left any figures; the logs of the measuring jobs say why");
+else if (!addresses.length) unmeasured.push("no page was asked for");
+for (const mode of modes) {
+  for (let i = 0; i < shards; i++) {
+    if (!arrived.has(`${mode} ${i}`)) unmeasured.push(`${mode} shard ${i}/${shards} left no figures`);
+  }
+}
+for (const address of addresses) {
+  const timed = timingRows.some((r) => r.address === address && Number.isFinite(r.open));
+  const held = memoryRows.some((r) => r.address === address && Number.isFinite(r.memory10m));
+  if (!timed || !held) unmeasured.push(`${address}: ${[!timed && "timing", !held && "memory"].filter(Boolean).join(" and ")}`);
+}
 
 const lines = addresses.map((address) => {
   const mine = timingRows.filter((r) => r.address === address);
@@ -125,6 +148,7 @@ const report = [
   "| Page | Mode | Download (KB) | Open (ms) | Pause (ms) | Tap (ms) | Tapped | Holds (MB) | Kept/visit (MB) | Mem 10m (MB) | Runner | Factor | Ref (raw/thr ms) |",
   "|---|---|---:|---:|---:|---:|---|---:|---:|---:|---|---:|---:|",
   ...lines,
+  ...(unmeasured.length ? ["", `NOT MEASURED (${unmeasured.length}):\n${unmeasured.map((m) => `- ${m}`).join("\n")}`] : []),
   ...(calLines.length ? ["", "### Runner calibration", ...calLines] : []),
   "",
   over.length ? `FAILED (${over.length} enforced limit(s) exceeded):\n${over.map((m) => `- ${m}`).join("\n")}` : "No enforced limits exceeded.",
@@ -138,6 +162,6 @@ console.log(report);
 if (process.env.GITHUB_STEP_SUMMARY) {
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, report + "\n");
 }
-if (over.length || errors.length || timingRows.some((r) => r.wrong) || memoryRows.some((r) => r.wrong)) {
+if (unmeasured.length || over.length || errors.length || timingRows.some((r) => r.wrong) || memoryRows.some((r) => r.wrong)) {
   process.exitCode = 1;
 }

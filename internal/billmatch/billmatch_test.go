@@ -109,8 +109,35 @@ func TestAutoMatchesSkipsAlreadyMatched(t *testing.T) {
 	}
 }
 
+func TestAutoMatchesRefusedStaysOffWholeBill(t *testing.T) {
+	occs := []Occurrence{
+		{RecurringID: "yoga", DueDate: d(2026, 1, 10), Payee: "Yoga", AmountMinor: 4000, Currency: "USD"},
+		{RecurringID: "yoga", DueDate: d(2026, 1, 17), Payee: "Yoga", AmountMinor: 4000, Currency: "USD", NotTxnIDs: []string{"t1"}},
+		{RecurringID: "other", DueDate: d(2026, 1, 10), Payee: "Yoga", AmountMinor: 4000, Currency: "USD"},
+	}
+	txns := []Txn{{ID: "t1", Date: d(2026, 1, 13), Payee: "Yoga", AmountMinor: -4000, Currency: "USD"}}
+	got := AutoMatches(occs, txns, nil)
+	if len(got) != 1 || got[0].RecurringID != "other" || got[0].TxnID != "t1" {
+		t.Fatalf("got %+v, want only other->t1", got)
+	}
+}
+
 func TestKeyMatchesDomainFormat(t *testing.T) {
 	if got := Key("r1", time.Date(2026, 3, 1, 13, 0, 0, 0, time.UTC)); got != "r1|2026-03-01" {
 		t.Fatalf("Key = %q", got)
+	}
+}
+
+func TestCloseAmount(t *testing.T) {
+	for _, c := range []struct {
+		expected, paid int64
+		want           bool
+	}{
+		{-400_00, -400_00, true}, {-400_00, 400_00, true}, {-400_00, -380_00, true}, {-400_00, -379_99, false},
+		{-400_00, -420_00, true}, {-400_00, -420_01, false}, {2_00, 3_00, true}, {2_00, 3_01, false}, {-400_00, 0, false},
+	} {
+		if got := CloseAmount(c.expected, c.paid); got != c.want {
+			t.Errorf("CloseAmount(%d, %d) = %v, want %v", c.expected, c.paid, got, c.want)
+		}
 	}
 }

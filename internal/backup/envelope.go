@@ -76,6 +76,9 @@ func UnmarshalEnvelope(data []byte) (Envelope, error) {
 	if err := json.Unmarshal(data, &e); err != nil {
 		return Envelope{}, fmt.Errorf("backup: unmarshal envelope: %w", err)
 	}
+	if e.SchemaVersion < 0 {
+		return Envelope{}, fmt.Errorf("backup: invalid envelope schema version %d", e.SchemaVersion)
+	}
 	if e.SchemaVersion == 0 {
 		e.SchemaVersion = 1
 	}

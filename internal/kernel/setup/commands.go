@@ -93,7 +93,7 @@ func (s service) Skip(ctx context.Context, step Step) (kernel.Receipt, error) {
 // changePreferences changes single preferences and leaves all others as they are stored, those that
 // this version does not know included.
 func changePreferences(tx *kernel.Tx, change func(fields map[string]json.RawMessage) error) error {
-	raw, _, err := kernel.Value(tx, kernel.SettingValues, prefs.StorageKey)
+	raw, _, err := kernel.Stored(tx, kernel.SettingValues, prefs.StorageKey)
 	if err != nil {
 		return err
 	}

@@ -51,16 +51,6 @@ func register(s Spec) { registry[s.Kind] = s }
 // Lookup returns the spec for a node kind and whether it is registered.
 func Lookup(kind string) (Spec, bool) { s, ok := registry[kind]; return s, ok }
 
-// Kinds returns the registered node kinds in sorted order (stable palette listing).
-func Kinds() []string {
-	out := make([]string, 0, len(registry))
-	for k := range registry {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
-}
-
 // Node kind identifiers. v1 ships a minimal but real set proving the full pipeline:
 // a literal and a live figure as sources, a formula as the transform/logic layer, and
 // a KPI as the visualization. Later phases add dataset/filter/aggregate/list/chart.

@@ -16,7 +16,7 @@ import (
 	_ "github.com/ncruces/go-sqlite3/driver" // registers the pure-Go sqlite3 driver
 )
 
-const CurrentServerSchemaVersion = 24
+const CurrentServerSchemaVersion = 27
 const sqliteBusyTimeoutMillis = 5000
 
 // Store owns the backend SQLite database.
@@ -42,6 +42,10 @@ func OpenStore(path string) (*Store, error) {
 	}
 	s := &Store{db: db}
 	if err := s.migrate(); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	if err := s.forgetReadableReplays(); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
@@ -319,6 +323,24 @@ func (s *Store) migrate() error {
 			return err
 		}
 		version = 24
+	}
+	if version < 25 {
+		if err := s.migrateTo25(); err != nil {
+			return err
+		}
+		version = 25
+	}
+	if version < 26 {
+		if err := s.migrateTo26(); err != nil {
+			return err
+		}
+		version = 26
+	}
+	if version < 27 {
+		if err := s.migrateTo27(); err != nil {
+			return err
+		}
+		version = 27
 	}
 	if _, err := s.db.Exec(`INSERT INTO schema_meta(id, version) VALUES(1, ?) ON CONFLICT(id) DO UPDATE SET version = excluded.version`, version); err != nil {
 		return fmt.Errorf("server store: write schema version: %w", err)
@@ -764,9 +786,9 @@ WHERE resolved_by = '' AND status <> 'pending';`); err != nil {
 // migrateTo16 adds the two tables that stop a credential outliving the thing it
 // authenticates.
 //
-// deleted_accounts is a tombstone. Access tokens are stateless JWTs with a
-// 15-minute life and no revocation check, so a browser that was signed in when
-// an account was deleted keeps pushing afterwards — and ensureUserRow, whose job
+// deleted_accounts is a tombstone. At the time access tokens were stateless JWTs
+// with a 15-minute life and no revocation check (openSignIn looks now), so a
+// browser that was signed in when an account was deleted kept pushing afterwards — and ensureUserRow, whose job
 // is to materialize a users row on demand, obligingly recreated the account it
 // had just been deleted. The row came back with role 'member' and, because
 // suspended_at lives on that same row, NOT suspended. So "delete this account"

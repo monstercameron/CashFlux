@@ -172,3 +172,14 @@ func TestEditorMakesRoomSlowly(t *testing.T) {
 		s.WaitFor("what follows", func() bool { return strings.Contains(s.Text(), "The record") })
 	}
 }
+
+// A record that exists is changed in the same words on every page, so no page has to say them.
+func TestAFormWithoutALabelSavesChanges(t *testing.T) {
+	var store saver
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Editor(ctx, design.EditorOpts[record]{Initial: savings(), Fields: recordFields, Save: store.save, Final: true})
+	})
+	s.Fill("Name", "Rainy days")
+	s.Press("button", "Save changes")
+	s.WaitFor("the message", func() bool { return strings.Contains(s.Text(), "Changes saved") })
+}

@@ -43,6 +43,9 @@ func (f *facts) summary(view View, canEdit bool) (*report, Page, error) {
 	if err != nil {
 		return nil, Page{}, err
 	}
+	if err := kernel.Turn(f.r); err != nil {
+		return nil, Page{}, err
+	}
 	flow, err := r.book.Flow(r.span.period())
 	if err != nil {
 		return nil, Page{}, err
@@ -68,6 +71,9 @@ func (f *facts) summary(view View, canEdit bool) (*report, Page, error) {
 		func(p *Page) (err error) { return r.answer(p, flow, categories.Lines) },
 		r.checks, r.basis, r.choices, r.saved,
 	} {
+		if err := kernel.Turn(f.r); err != nil {
+			return nil, Page{}, err
+		}
 		if err := fill(&out); err != nil {
 			return nil, Page{}, err
 		}
@@ -155,7 +161,7 @@ func (r *report) answer(p *Page, now lookback.Flow, categories []Line) error {
 		if err != nil {
 			return err
 		}
-		change, err := r.change(before.Out.Amount, a.Amount, before.Out.Count == 0)
+		change, err := r.change(before.Out.Amount, a.Amount, before.Out.Entries == 0)
 		if err != nil {
 			return err
 		}
@@ -165,7 +171,7 @@ func (r *report) answer(p *Page, now lookback.Flow, categories []Line) error {
 	switch {
 	case missing:
 		a.Because = LeavesOut
-	case now.In.Count == 0:
+	case now.In.Entries == 0:
 		a.Because = NothingCameIn
 	case a.Case == NothingSpent:
 	case p.Kept.IsNegative():
@@ -181,9 +187,10 @@ func (r *report) answer(p *Page, now lookback.Flow, categories []Line) error {
 	return nil
 }
 
-// reason names the category that explains a change, or else the largest one.
+// reason names the category that explains a change, or else the largest one. What was spent without a
+// category is one of them: another one did not change the most when that changed more.
 func (f *facts) reason(way ChangeWay, categories []Line) (Because, Line) {
-	named := slices.DeleteFunc(slices.Clone(categories), func(l Line) bool { return l.Kind != Named })
+	named := slices.DeleteFunc(slices.Clone(categories), func(l Line) bool { return l.Kind != Named && l.Kind != NoValue })
 	if way == More || way == Less {
 		moved := slices.DeleteFunc(slices.Clone(named), func(l Line) bool {
 			grew := l.Change.Way == More || l.Change.Way == Fresh && l.Change.By.Amount >= f.rates.TwoDecimals.Whole(l.Change.By.Currency)
@@ -313,34 +320,42 @@ func (r *report) checks(p *Page) error {
 	return nil
 }
 
-// likelyTransfers finds the payments that Transactions shows in its review as one side of a transfer.
+// likelyTransfers finds the payments that Transactions shows in its review as one side of a transfer. Only
+// equal amounts belong together, so it compares those of the payments that wait for a review here.
 func (r *report) likelyTransfers() (Check, error) {
 	out := Check{Kind: Transfers, Amount: r.zero()}
 	aside, err := stored[reviewqueue.Resolutions](r.r, kernel.SettingValues, keyAsides)
 	if err != nil {
 		return out, err
 	}
-	maybe := transferpair.FindUnlinked(r.all, r.transferSides(), r.accounts).Maybe
+	var open []lookback.Entry
+	sizes := map[money.Money]bool{}
 	if err := r.book.Visit(r.span.period(), lookback.Out, func(entry lookback.Entry) error {
-		t := entry.Transaction
-		_, filed := r.category[t.CategoryID]
-		if _, twin := maybe[t.ID]; !twin || filed || t.HasSplits() || t.Reviewed || aside.Suppressed(t.ID, r.now) {
-			return nil
+		t := &entry.Transaction
+		if _, filed := r.category[t.CategoryID]; !filed && !t.HasSplits() && !t.Reviewed && !aside.Suppressed(t.ID, r.now) {
+			open = append(open, entry)
+			sizes[t.Amount.Abs()] = true
+		}
+		return nil
+	}); err != nil || len(open) == 0 {
+		return out, err
+	}
+	maybe := transferpair.UnlinkedOf(sizes, r.all, r.transferSides(), r.accounts).Maybe
+	for _, entry := range open {
+		if _, twin := maybe[entry.Transaction.ID]; !twin {
+			continue
 		}
 		out.Count++
 		if entry.NoRate {
-			return nil
+			continue
 		}
 		amount, err := entry.Amount()
 		if err == nil {
 			out.Amount, err = out.Amount.Add(amount)
 		}
 		if err != nil {
-			return fmt.Errorf("reports: likely transfers: %w", err)
+			return out, fmt.Errorf("reports: likely transfers: %w", err)
 		}
-		return nil
-	}); err != nil {
-		return out, err
 	}
 	return out, nil
 }

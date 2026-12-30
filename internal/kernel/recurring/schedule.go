@@ -28,9 +28,21 @@ func (d dates) dealtWith(itemID string, due time.Time) (bool, error) {
 	return d.Settled(bills.RecurringBill(itemID), due)
 }
 
+// requireLive returns an item by ID, treating soft-removed items as not found.
+func requireLive(r kernel.Reader, id string) (domain.Recurring, error) {
+	item, err := kernel.Require(r, kernel.Recurring, id)
+	if err != nil {
+		return item, err
+	}
+	if !item.RemovedOn.IsZero() {
+		return domain.Recurring{}, kernel.ErrNotFound
+	}
+	return item, nil
+}
+
 // scheduled returns an item with its next due date as a plain day, and marked when it was cancelled.
 func scheduled(r kernel.Reader, id string) (domain.Recurring, error) {
-	item, err := kernel.Require(r, kernel.Recurring, id)
+	item, err := requireLive(r, id)
 	if err != nil {
 		return item, err
 	}

@@ -92,7 +92,7 @@ func TestTheCourseOfAVeryLongEvent(t *testing.T) {
 	if _, err := api.Add(t.Context(), trip()); err != nil {
 		t.Fatal(err)
 	}
-	for first, days := range map[time.Time]int{day(11).AddDate(-10, 0, 0): 3652, day(10).AddDate(-2000, 0, 0): 2} {
+	for first, days := range map[time.Time]int{day(11).AddDate(-10, 0, 0): 3652, day(10).AddDate(-100, 0, 0): 2} {
 		row := page(t, api).Events[0]
 		row.FirstDay = first
 		if _, err := api.Edit(t.Context(), events.Edit{Draft: row.Draft, Stamp: row.Stamp}); err != nil {
@@ -145,8 +145,8 @@ func TestAnyCourseEndsWithTheCost(t *testing.T) {
 			}
 			last = d.Day
 		}
-		if payments != row.Transactions || sum != -row.Net.Amount.Amount {
-			t.Errorf("seed %d: %d payments cost %d, and the event has %d for %v", seed, payments, sum, row.Transactions, row.Net)
+		if payments != row.Transactions-row.LeftOut-row.Later || sum != -row.Net.Amount.Amount {
+			t.Errorf("seed %d: %d payments cost %d, and the event has %d (%d left out, %d later) for %v", seed, payments, sum, row.Transactions, row.LeftOut, row.Later, row.Net)
 		}
 		if payments > 0 {
 			drawn++

@@ -29,8 +29,8 @@ func createAdminUserOp(ctx context.Context, r *http.Request, cfg Config, store *
 	if len(req.Username) > maxUsernameLength {
 		return AdminCreateUserResponse{}, newAdminOpErr(ErrorReasonInvalidArgument, fmt.Sprintf("username must be at most %d characters", maxUsernameLength))
 	}
-	if len(req.Password) < minLocalPasswordLength {
-		return AdminCreateUserResponse{}, newAdminOpErr(ErrorReasonInvalidArgument, fmt.Sprintf("password must be at least %d characters", minLocalPasswordLength))
+	if refused := checkNewPasswordByOperator(req.Password); refused != nil {
+		return AdminCreateUserResponse{}, refused
 	}
 	if !ValidRole(req.Role) {
 		return AdminCreateUserResponse{}, newAdminOpErr(ErrorReasonInvalidArgument, "role must be one of: owner, member, viewer")

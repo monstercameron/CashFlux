@@ -14,7 +14,7 @@ import (
 
 func TestParseQuote(t *testing.T) {
 	for text, want := range map[string]string{
-		"1.08": "1.08", "1,08": "1.08", " 1 234.5 ": "1234.5", "0.0066": "0.0066", ".5": "0.5", "3.": "3", "007": "7",
+		"1.08": "1.08", " 1,234.5 ": "1234.5", "1,234,567": "1234567", "0.0066": "0.0066", ".5": "0.5", "3.": "3", "007": "7",
 		"1.0800000000000000": "1.08", "0.000000000001": "0.000000000001", "999999999999.999999999999": "999999999999.999999999999",
 	} {
 		rate, err := ParseQuote(text)
@@ -25,6 +25,10 @@ func TestParseQuote(t *testing.T) {
 	for _, text := range []string{
 		"", " ", ".", ",", "0", "0.000", "-1", "-0", "+1", "one", "NaN", "Inf", "1e5", "0x10", "1_000", "127/108",
 		"1.234,50", "1.2.3", "1000000000000", "0.0000000000001", "1.08 EUR", "١",
+		"1,234", " 12,345 ", "123,456", "1,000", "01,234",
+		// What an amount field refuses, a rate refuses as well.
+		"1,08", "0,125", "0,925", "1234,567", "1,1234", "1,23", " 1 234.5 ", "1 234,567",
+		"1,2 34", "1, 234", "1 ,234", "1,23 4", "1.2 34", "1 2,345", "1 2.34", "1 23", "1  234,567", "0 123,456",
 	} {
 		if rate, err := ParseQuote(text); !errors.Is(err, ErrNotAQuote) || rate.Sign() != 0 {
 			t.Errorf("ParseQuote(%q) = %s, %v; want ErrNotAQuote", text, rate, err)
@@ -124,16 +128,17 @@ func rate(t *testing.T, text string) money.Rate {
 	return rate
 }
 
-func TestReadQuoteSaysWhenACommaIsUnclear(t *testing.T) {
+func TestLikely(t *testing.T) {
 	for text, want := range map[string]bool{
-		"1,234": true, " 12,345 ": true, "1.234": false, "0,925": false, ",925": false, "1,08": false, "1,2345": false, "1234": false,
+		"1.0837": true, "0": true, "140000000000": true, "0.000000000001": true, "999999999999.999": true, // a coin in rials
+		"1e12": false, "1e15": false, "0.0000000000001": false, "-1": false, "-0.5": false,
 	} {
-		rate, unsure, err := ReadQuote(text)
-		if plain, _ := ParseQuote(text); err != nil || unsure != want || rate.Cmp(plain) != 0 {
-			t.Errorf("%q: %s, %v, %v; want %v", text, rate, unsure, err, want)
+		rate, err := money.ParseRate(text)
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	if _, unsure, err := ReadQuote("one,two"); err == nil || unsure {
-		t.Errorf("%v, %v", unsure, err)
+		if got := Likely(rate); got != want {
+			t.Errorf("%s: %v", text, got)
+		}
 	}
 }

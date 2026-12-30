@@ -6,6 +6,7 @@ package notifyfeed
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -59,13 +60,20 @@ func (i Item) Rule() string {
 // Limit is how many alerts about things that happened are kept.
 const Limit = 50
 
-// Outcome is what a check changes.
-type Outcome struct {
-	// Items is the new list, newest first.
+// Kept is what is stored about alerts from one check to the next.
+type Kept struct {
+	// Items is the list, newest first.
 	Items []Item
 	// Delivered remembers which findings were raised, so that one the person dismissed stays away
 	// for as long as it holds.
 	Delivered notify.DeliveredLog
+	// Answers remembers what was done with alerts that are not in the list.
+	Answers Answers
+}
+
+// Outcome is what a check changes.
+type Outcome struct {
+	Kept
 	// Raised holds the alerts the person has not been told about before.
 	Raised []Item
 }
@@ -73,26 +81,36 @@ type Outcome struct {
 // Reconcile brings the stored alerts in step with what Find found.
 //
 // A finding is raised once. While it holds, dismissing it is final. When it no longer holds, its
-// alert goes and it is forgotten, so it is raised again if it comes back. Alerts about something
-// that happened stay until the person removes them or the thing itself is deleted.
-func Reconcile(items []Item, delivered notify.DeliveredLog, found Found, enabled func(ruleID string) bool, now time.Time) Outcome {
+// alert goes, and it is raised again if it comes back. When it comes back with the same due date and
+// the same amount, as an Undo does it, then what was done with the alert still counts: a dismissed one
+// stays away, and one that was read or put off is so again. Alerts about something
+// that happened stay until the person removes them or the thing itself is deleted; while it is recent they
+// say what holds now (see Found.holds).
+func Reconcile(kept Kept, found Found, enabled func(ruleID string) bool, now time.Time) Outcome {
 	current := make(map[string]notify.Candidate, len(found.Candidates))
 	for _, c := range found.Candidates {
 		current[c.ID()] = c
 	}
-	out := Outcome{Delivered: notify.NewDeliveredLog()}
-	for id := range delivered {
-		if found.holds(id, current) {
-			out.Delivered.Mark(id)
+	out := Outcome{Kept: Kept{Delivered: notify.NewDeliveredLog(), Answers: Answers{}}}
+	maps.Copy(out.Answers, kept.Answers)
+	for id := range kept.Delivered {
+		if !found.holds(id, current) {
+			continue
+		}
+		out.Delivered.Mark(id)
+		if c, ok := current[id]; ok {
+			out.Answers.follow(c)
 		}
 	}
 	gone := make(map[string]Item)
-	for _, item := range items {
+	for _, item := range kept.Items {
+		delete(out.Answers, item.ID)
 		rule := item.Rule()
-		if rule != "" && known(rule) && !found.holds(item.ID, current) {
+		if rule != "" && known(rule) && !found.stands(item, current) {
 			if item.Subject != "" {
 				gone[rule+"@"+item.Subject] = item
 			}
+			out.Answers.Leave(item, now)
 			continue
 		}
 		out.Delivered.Mark(item.ID)
@@ -107,53 +125,28 @@ func Reconcile(items []Item, delivered notify.DeliveredLog, found Found, enabled
 			continue
 		}
 		out.Delivered.Mark(id)
+		answer, answered := out.Answers.back(c)
+		if answered && answer.Dismissed {
+			continue
+		}
 		item := NewItem(c, now)
-		// A weekly nudge about an account the person snoozed for a month stays snoozed.
-		if before, ok := gone[c.RuleID+"@"+c.Subject]; ok && Rank(item.Severity) <= Rank(before.Severity) {
+		if answered && Rank(item.Severity) <= Rank(answer.Severity) {
+			item.Read, item.SnoozedUntil, item.At = answer.Read, answer.SnoozedUntil, answer.At
+		} else if before, ok := gone[c.RuleID+"@"+c.Subject]; ok && Rank(item.Severity) <= Rank(before.Severity) {
+			// A weekly nudge about an account the person snoozed for a month stays snoozed.
 			item.SnoozedUntil = before.SnoozedUntil
 		}
 		if item.SnoozedUntil <= now.Unix() {
 			item.SnoozedUntil = 0
-			out.Raised = append(out.Raised, item)
+			if !item.Read {
+				out.Raised = append(out.Raised, item)
+			}
 		}
 		out.Items = append(out.Items, item)
 	}
+	out.Answers.age(current, now)
 	slices.SortStableFunc(out.Items, NewestFirst)
-	out.Items = Trim(out.Items)
-	return out
-}
-
-// Trim keeps the most severe and then the newest alerts about things that happened when there are more
-// than Limit. The others say what is so now and go by themselves, so none of them may be missing.
-func Trim(items []Item) []Item {
-	count := 0
-	for _, i := range items {
-		if rule := i.Rule(); !known(rule) || notify.Lasting(rule) {
-			count++
-		}
-	}
-	if count <= Limit {
-		return items
-	}
-	ranked := make([]Item, 0, count)
-	for _, i := range items {
-		if rule := i.Rule(); !known(rule) || notify.Lasting(rule) {
-			ranked = append(ranked, i)
-		}
-	}
-	slices.SortStableFunc(ranked, func(a, b Item) int {
-		return cmp.Or(cmp.Compare(Rank(b.Severity), Rank(a.Severity)), cmp.Compare(b.At, a.At))
-	})
-	drop := make(map[string]bool, len(ranked)-Limit)
-	for _, item := range ranked[Limit:] {
-		drop[item.ID] = true
-	}
-	out := make([]Item, 0, len(items)-len(drop))
-	for _, i := range items {
-		if !drop[i.ID] {
-			out = append(out, i)
-		}
-	}
+	out.Items = out.Answers.Trim(out.Items, now)
 	return out
 }
 
@@ -202,10 +195,11 @@ func seconds(day time.Time) int64 {
 func follow(item *Item, c notify.Candidate, now time.Time) bool {
 	item.MemberID, item.Subject = c.MemberID, c.Subject
 	item.say(c)
+	item.Reason = c.Reason
 	worse := Rank(c.Severity.String()) > Rank(item.Severity)
 	item.Severity = c.Severity.String()
 	if worse {
-		item.Reason, item.Read, item.SnoozedUntil, item.At = c.Reason, false, 0, now.Unix()
+		item.Read, item.SnoozedUntil, item.At = false, 0, now.Unix()
 	}
 	return worse
 }
@@ -220,7 +214,10 @@ func known(ruleID string) bool {
 		notify.RuleBackup,
 		notify.RuleLarge,
 		notify.RuleLowBalance,
+		notify.RuleRunsShort,
+		notify.RuleOverLimit,
 		notify.RulePaycheck,
+		notify.RulePayAbsent,
 		notify.RuleUnusual,
 		notify.RuleTaskReminder:
 		return true

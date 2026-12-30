@@ -18,20 +18,32 @@ var (
 	pairsDeps   = []string{kernel.Transactions.Table(), kernel.Accounts.Table(), kernel.SettingsTable}
 	choicesDeps = []string{
 		kernel.Transactions.Table(), kernel.Accounts.Table(), kernel.Categories.Table(),
-		kernel.Members.Table(), kernel.Institutions.Table(), kernel.Budgets.Table(), kernel.Events.Table(),
+		kernel.Members.Table(), kernel.Institutions.Table(), kernel.Budgets.Table(),
+		kernel.Recurring.Table(), kernel.Events.Table(),
 	}
 	twiceDeps = []string{
 		kernel.Transactions.Table(), kernel.Accounts.Table(), kernel.TxnLinks.Table(),
 		kernel.Recurring.Table(), kernel.PayeeAliases.Table(), kernel.SettingsTable, kernel.Values.Table(),
+		kernel.Documents.Table(),
 	}
 	paidDeps = []string{
-		kernel.Transactions.Table(), kernel.Accounts.Table(), kernel.PayeeAliases.Table(), kernel.SettingsTable,
+		kernel.Transactions.Table(), kernel.TxnLinks.Table(), kernel.PayeeAliases.Table(), kernel.SettingsTable,
+	}
+	habitsDeps = []string{
+		kernel.Transactions.Table(), kernel.Categories.Table(), kernel.PayeeAliases.Table(),
+	}
+	shopsDeps = []string{
+		kernel.Transactions.Table(), kernel.PayeeAliases.Table(),
 	}
 	waitingDeps = []string{
 		kernel.Transactions.Table(), kernel.Accounts.Table(), kernel.Categories.Table(),
-		kernel.Members.Table(), kernel.DebtPayments.Table(), kernel.TxnLinks.Table(), kernel.PayeeAliases.Table(),
-		kernel.Rules.Table(), kernel.Recurring.Table(), kernel.SettingsTable,
+		kernel.Members.Table(), kernel.TxnLinks.Table(), kernel.PayeeAliases.Table(),
+		kernel.Rules.Table(), kernel.SettingsTable,
 		kernel.SettingValues.Table(), kernel.Values.Table(),
+	}
+	calendarDeps = []string{
+		kernel.Transactions.Table(), kernel.Accounts.Table(), kernel.TxnLinks.Table(),
+		kernel.SettingsTable, kernel.SettingValues.Table(),
 	}
 )
 
@@ -40,8 +52,7 @@ type twiceCached struct {
 	double map[string]bool
 }
 
-func cloneCounter(in counted.Counter) counted.Counter     { return in.Clone() }
-func cloneSides(in transferpair.Sides) transferpair.Sides { return in.Clone() }
+func cloneCounter(in counted.Counter) counted.Counter { return in.Clone() }
 func cloneUnlinked(in transferpair.Unlinked) transferpair.Unlinked {
 	return transferpair.Unlinked{
 		Orphans: maps.Clone(in.Orphans),
@@ -50,16 +61,6 @@ func cloneUnlinked(in transferpair.Unlinked) transferpair.Unlinked {
 }
 func cloneTwice(in twiceCached) twiceCached {
 	return twiceCached{count: in.count, double: maps.Clone(in.double)}
-}
-func clonePaid(in map[habit][]paidItem) map[habit][]paidItem {
-	if in == nil {
-		return nil
-	}
-	out := make(map[habit][]paidItem, len(in))
-	for k, v := range in {
-		out[k] = slices.Clone(v)
-	}
-	return out
 }
 func cloneConcern(in Concern) Concern {
 	in.Tiers = slices.Clone(in.Tiers)
@@ -75,6 +76,28 @@ func cloneChoices(in Choices) Choices {
 	in.Kinds = slices.Clone(in.Kinds)
 	in.Sources = slices.Clone(in.Sources)
 	in.Budgets = slices.Clone(in.Budgets)
+	in.Bills = slices.Clone(in.Bills)
 	in.Events = slices.Clone(in.Events)
+	return in
+}
+func cloneDaySums(in []DaySum) []DaySum {
+	if len(in) == 0 {
+		return nil
+	}
+	out := slices.Clone(in)
+	for i := range out {
+		out[i].Total.Missing = slices.Clone(out[i].Total.Missing)
+		out[i].Spent.Missing = slices.Clone(out[i].Spent.Missing)
+		out[i].In.Missing = slices.Clone(out[i].In.Missing)
+		out[i].Back.Missing = slices.Clone(out[i].Back.Missing)
+	}
+	return out
+}
+func cloneCalendar(in Calendar) Calendar {
+	in.Days = cloneDaySums(in.Days)
+	in.Weeks = cloneDaySums(in.Weeks)
+	in.ChosenDays = cloneDaySums(in.ChosenDays)
+	in.ChosenTotal.Missing = slices.Clone(in.ChosenTotal.Missing)
+	in.Chosen = slices.Clone(in.Chosen)
 	return in
 }

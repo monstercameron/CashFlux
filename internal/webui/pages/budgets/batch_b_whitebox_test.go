@@ -89,9 +89,6 @@ func TestMoverSaysDoesNotClaimAllCoveredWhenMissingFX(t *testing.T) {
 	if !strings.Contains(got, "PLN") {
 		t.Errorf("mover.says omitted missing FX currency PLN: %q", got)
 	}
-	if got := joinWords(ctx, []string{"EUR", "PLN"}); got != "EUR, PLN" {
-		t.Errorf("joinWords = %q, want %q", got, "EUR, PLN")
-	}
 }
 
 func TestTargetSwitchingAwayFromByDateClearsGoalID(t *testing.T) {

@@ -44,6 +44,9 @@ func (s service) StartOwn(ctx context.Context, mark string) (kernel.Receipt, err
 				return err
 			}
 		}
+		if err := clearSampleHistory(tx); err != nil {
+			return err
+		}
 		if err := clearValues(tx, kernel.Values, func(name string) bool { return name == keyWeek }); err != nil {
 			return err
 		}
@@ -112,7 +115,7 @@ const preset = "USD"
 // setting that is not known here, so that nothing of the sample is left behind.
 func ofDevice(name string) bool {
 	return slices.ContainsFunc([]string{
-		"cashflux:prefs", "cashflux:theme", "cashflux:fonts", "cashflux:banner", "cashflux:active-lang", "cashflux:languages",
+		"cashflux:prefs", "cashflux:look", "cashflux:theme", "cashflux:fonts", "cashflux:banner", "cashflux:active-lang", "cashflux:languages",
 		"cashflux:nav-", "cashflux:rail-", "cashflux:hidden-modules", "cashflux:txn-cols", "cashflux:budgets:density",
 		"cashflux:muzak", "cashflux:notify:browser", "cashflux:backupCadence", "cashflux:assistant-privacy-default",
 		"cashflux:chat-system-prompt", "cashflux:websearch-key", "cashflux:learn-threshold",
@@ -139,6 +142,33 @@ func clearValues(tx *kernel.Tx, space kernel.Keyspace, stays func(name string) b
 		}
 	}
 	return nil
+}
+
+// clearSampleHistory removes activity entries belonging to the sample household while keeping
+// whole-household boundary entries (loadSample/startOwn and their undos). Deleted entries remain in
+// the StartOwn receipt so Undo restores them cleanly.
+func clearSampleHistory(tx *kernel.Tx) error {
+	entries, err := kernel.List(tx, kernel.History)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if isHouseholdBoundary(entry) {
+			continue
+		}
+		if _, err := kernel.Delete(tx, kernel.History, entry.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func isHouseholdBoundary(entry auditlog.Entry) bool {
+	switch entry.Command {
+	case loadSample, loadSample + ".undo", startOwn, startOwn + ".undo":
+		return true
+	}
+	return false
 }
 
 // recordKind is one kind of record of a household.
@@ -192,6 +222,20 @@ var household = []recordKind{
 	records(kernel.Workflows), records(kernel.WorkflowRuns),
 }
 
+// companions are the kinds of records that the app writes beside what somebody enters: the link between a payment and its
+// bill, the payment of a debt, the balance of a day and what a workflow did.
+var companions = []string{kernel.TxnLinks.Table(), kernel.DebtPayments.Table(), kernel.BalanceSnapshots.Table(), kernel.WorkflowRuns.Table()}
+
+// madeBy returns what the person who made an entry changed. A companion counts only when nothing else changed, as when
+// somebody links two payments, because then it is what the person did.
+func madeBy(entry auditlog.Entry) []auditlog.RecordChange {
+	companion := func(c auditlog.RecordChange) bool { return slices.Contains(companions, c.Table) }
+	if own := slices.DeleteFunc(slices.Clone([]auditlog.RecordChange(entry.Changes)), companion); len(own) > 0 {
+		return own
+	}
+	return entry.Changes
+}
+
 // own finds what people have entered since the sample was loaded and that is still there.
 func own(r kernel.Reader) (Own, error) {
 	history, err := kernel.List(r, kernel.History)
@@ -218,7 +262,7 @@ func own(r kernel.Reader) (Own, error) {
 			clear(changed)
 			out.Unknown = entry.Command != loadSample
 		case entry.Cause == "" && kernel.AccessOf(entry, kernel.Actor{}) != kernel.Automatic:
-			for _, change := range entry.Changes {
+			for _, change := range madeBy(entry) {
 				if change.Added() {
 					added[record{change.Table, change.ID}] = true
 				} else {

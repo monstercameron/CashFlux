@@ -7,10 +7,12 @@ package credit_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/web/observers"
@@ -22,6 +24,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/credit"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
+	"github.com/monstercameron/CashFlux/internal/webui/language"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/credit"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
@@ -53,8 +56,12 @@ func open(t *testing.T, area credit.API, query string) *webuitest.Screen {
 	return webuitest.New(t).Open(t, "/debt", "/debt?view=credit"+query, view, page.Copy)
 }
 
-func has(s *webuitest.Screen, text string) func() bool {
-	return func() bool { return strings.Contains(s.Text(), text) }
+// has reports whether the page shows all of these texts.
+func has(s *webuitest.Screen, texts ...string) func() bool {
+	return func() bool {
+		shown := s.Text()
+		return !slices.ContainsFunc(texts, func(text string) bool { return !strings.Contains(shown, text) })
+	}
 }
 
 func usd(cents int64) money.Money { return money.New(cents, "USD") }
@@ -86,7 +93,7 @@ func TestAnswers(t *testing.T) {
 		}, "Kim owes $85 on their cards. That leaves out cards in CHF, which have no exchange rate."},
 		{"nothing can be counted", "kim", func(p *credit.Page) {
 			p.Member, p.Answer = "", credit.Answer{Case: credit.NeedsRate, Missing: []string{"CHF", "JPY"}}
-		}, "Add an exchange rate for CHF, JPY to see how much of your limits you use."},
+		}, "Add an exchange rate for CHF and JPY to see how much of your limits you use."},
 		{"a damaged balance", "alex", func(*credit.Page) {}, "The balance of Old Card cannot be worked out."},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -118,6 +125,17 @@ func TestPicture(t *testing.T) {
 	}
 }
 
+func TestCardsAppearBeforeTwelveMonthChart(t *testing.T) {
+	s := open(t, page.Example(), "")
+	s.WaitFor("cards and chart", has(s, "Everyday Card", "You owe $2,427.60 less than on Dec 31, 2024"))
+	text := s.Text()
+	cardsPos := strings.Index(text, "Everyday Card")
+	chartPos := strings.Index(text, "You owe $2,427.60 less than on Dec 31, 2024")
+	if cardsPos < 0 || chartPos < 0 || cardsPos > chartPos {
+		t.Fatalf("cards list (pos %d) should appear before 12-month chart (pos %d)", cardsPos, chartPos)
+	}
+}
+
 func TestCards(t *testing.T) {
 	s := open(t, page.Example(), "")
 	s.WaitFor("the cards", has(s, "How much you use"))
@@ -125,7 +143,7 @@ func TestCards(t *testing.T) {
 		"102% used", "$5,120 of $5,000", "$120 over the limit. Pay $3,620 to reach 30%", "Statement closes Jan 14, 2026",
 		"At least $154 due Jan 8, 2026", "Next payment due Jan 5, 2026", "Paid Dec 12, due Wednesday",
 		"58% used", "Pay $3,360 to reach 30%", "Statement closes Friday",
-		"€1,000 of €4,000", "0% used", "$38.15 paid too much",
+		"€1,000 of €4,000", "0% used", "$38.15 in your favor",
 		"You owe $240", "Needs an exchange rate for CHF", "You owe $85", "No limit yet",
 	} {
 		if !strings.Contains(s.Text(), want) {
@@ -137,7 +155,7 @@ func TestCards(t *testing.T) {
 	}
 	for _, href := range []string{
 		"/accounts?open=transfer&to=sapphire&amount=3620.00", "/accounts?open=transfer&to=everyday&amount=3360.00",
-		"/accounts?edit=store", "/settings?view=currencies", "/accounts?open=transfer&to=everyday",
+		"/accounts?edit=store", "/settings?view=currencies", "/accounts?open=transfer&to=everyday&amount=140.00",
 	} {
 		if !leadsTo(s, href) {
 			t.Errorf("nothing leads to %s", href)
@@ -164,7 +182,31 @@ func TestCardOpensOverTheView(t *testing.T) {
 func TestAttention(t *testing.T) {
 	s := open(t, page.Example(), "")
 	s.WaitFor("the card above its limit", has(s, "Sapphire Card is $120 over its limit of $5,000."))
-	s.WaitFor("the payment that is missing", has(s, "No payment for Everyday Card was found for Dec 5."))
+	s.WaitFor("the payment that is missing", has(s, "$140 on Everyday Card was due Dec 5."))
+	// The form had what brings the card down to 30%, $3,620, while Home and Notifications had the $120 of the warning.
+	if !leadsTo(s, "/accounts?open=transfer&to=sapphire&amount=120.00") {
+		t.Error("the warning does not lead to the amount it names")
+	}
+}
+
+// The page said "No payment for Everyday Card was found", also about one that Bills had as paid, and "At least $140 due
+// Dec 20" two days after that day.
+func TestADayThatHasPassed(t *testing.T) {
+	s := open(t, page.Example(), "")
+	s.WaitFor("the late payment on its row", has(s, "Late: $140 was due Dec 5"))
+	passed := changed(t, "", func(p *credit.Page) {
+		for i := range p.Cards {
+			p.Cards[i].Late, p.Cards[i].Due = nil, p.Today.AddDate(0, 0, -2)
+		}
+	})
+	s = open(t, passed, "")
+	s.WaitFor("the cards", has(s, "At least $154, due since Dec 20", "Payment due since Dec 20", "Paid Dec 12, was due Dec 20"))
+	late := changed(t, "", func(p *credit.Page) { p.Cards[1].Due = p.Cards[1].Late[0].Day })
+	s = open(t, late, "")
+	s.WaitFor("the late payment", has(s, "Late: $140 was due Dec 5"))
+	if strings.Contains(s.Text(), "due since") {
+		t.Error("says on one row twice that the payment is late")
+	}
 }
 
 func TestPayments(t *testing.T) {
@@ -172,7 +214,7 @@ func TestPayments(t *testing.T) {
 	s.WaitFor("the title", has(s, "Payments found for 42 of 45 due dates"))
 	for _, want := range []string{
 		"In the last 12 months. We can't tell for 1 more due date", "11 of 11", "12 of 12",
-		"We can't tell if this was a payment or a refund: Corner Shop, $50, Nov 3", "Paid for Dec 2, booked 3 days after the due date", "10 of 12", "No payment found for 2 dates, the last on Dec 5",
+		"We can't tell if this was a payment or a refund: Corner Shop, $50, Nov 3", "Paid for Dec 2, recorded 3 days after the due date", "10 of 12", "No payment found for 2 dates, the last on Dec 5",
 		"No payment found for Nov 18", "No due dates to check yet", "No payment day entered",
 	} {
 		if !strings.Contains(s.Text(), want) {
@@ -238,6 +280,40 @@ func TestViewersOnlyLook(t *testing.T) {
 	}
 }
 
+func TestCreditAttentionStaysWithoutButtonForViewer(t *testing.T) {
+	s := open(t, changed(t, "", func(p *credit.Page) { p.CanEdit, p.CanPay = false, false }), "")
+	s.WaitFor("over-limit attention stays visible for viewer", has(s, "Sapphire Card is $120 over its limit of $5,000."))
+	s.WaitFor("late attention stays visible for viewer", has(s, "$140 on Everyday Card was due Dec 5."))
+	for _, link := range s.QueryAll("a, button") {
+		if text := link.Text(); text == "Pay" {
+			t.Errorf("a viewer must not see a Pay button on attention banners")
+		}
+	}
+}
+
+func TestCreditOffersAskTheAssistant(t *testing.T) {
+	s := open(t, page.Example(), "")
+	s.WaitFor("Ask the assistant link", has(s, "Ask the assistant"))
+	if !leadsTo(s, "/assistant?about=credit") {
+		t.Error("Cards does not link 'Ask the assistant' to /assistant?about=credit")
+	}
+}
+
+func TestCreditCopyHasNoBookedWording(t *testing.T) {
+	for k, v := range page.Copy.Messages {
+		if strings.Contains(v, "booked") || strings.Contains(v, " book ") {
+			t.Errorf("credit copy %q uses bookkeeper word 'book/booked': %q", k, v)
+		}
+	}
+	for k, forms := range page.Copy.Plurals {
+		for _, v := range []string{forms.One, forms.Other} {
+			if strings.Contains(v, "booked") || strings.Contains(v, " book ") {
+				t.Errorf("credit plural %q uses bookkeeper word 'book/booked': %q", k, v)
+			}
+		}
+	}
+}
+
 func TestLoadingFails(t *testing.T) {
 	s := open(t, fake{err: errors.New("broken")}, "")
 	s.Find("button", "Try again")
@@ -277,5 +353,112 @@ func TestLiftedOpening(t *testing.T) {
 	empty.WaitFor("the empty view", has(empty, "No credit cards yet"))
 	if len(empty.QueryAll("[data-answer], header [data-lead]")) != 0 {
 		t.Error("empty cards view must clear the lifted opening")
+	}
+
+	// While loading, onOpening receives Pending: true so the header reserves its height immediately.
+	release := make(chan struct{})
+	var sawPending bool
+	slow := slowAPI{API: page.Example(), wait: release}
+	view := func(ctx context.Context, rc *router.Context) h.Node {
+		lifted := rx.New[*design.Opening](nil)
+		return page.ViewWith(ctx, rc, slow, func(o *design.Opening) {
+			if o != nil && o.Pending {
+				sawPending = true
+			}
+			lifted.Set(o)
+		})
+	}
+	sc := webuitest.New(t).Open(t, "/debt", "/debt?view=credit", view, page.Copy)
+	if !sawPending {
+		t.Error("Cards lifted opening must set Pending: true while loading to prevent CLS")
+	}
+	close(release)
+	sc.WaitFor("cards loaded after pending", has(sc, "How much you use"))
+}
+
+type slowAPI struct {
+	credit.API
+	wait <-chan struct{}
+}
+
+func (s slowAPI) Page(ctx context.Context, v credit.View) (credit.Page, error) {
+	<-s.wait
+	return s.API.Page(ctx, v)
+}
+
+func TestCreditHidesPayWithoutFundingAccount(t *testing.T) {
+	s := open(t, changed(t, "", func(p *credit.Page) {
+		p.CanEdit, p.CanPay = true, false
+	}), "")
+	s.WaitFor("cards loaded", has(s, "Sapphire Card"))
+	for _, el := range s.QueryAll("a, button") {
+		if el.Text() == "Pay" || el.Text() == "Record payment" {
+			t.Errorf("Cards must not offer %q when CanEdit=true and CanPay=false", el.Text())
+		}
+	}
+}
+
+func TestCardMissingMinimumShowsWarningAndAction(t *testing.T) {
+	area := changed(t, "", func(p *credit.Page) {
+		for i := range p.Cards {
+			if p.Cards[i].AccountID == "everyday" {
+				p.Cards[i].MissingMinimum = true
+			}
+		}
+	})
+	s := open(t, area, "")
+	s.WaitFor("missing minimum warning", has(s, "Minimum payment missing"))
+	if href, _ := s.Find("link", "Add minimum").Attr("href"); href != "/accounts?edit=everyday" {
+		t.Errorf("Add minimum link = %q, want /accounts?edit=everyday", href)
+	}
+
+	// Viewer sees the warning without the edit button.
+	viewer := changed(t, "", func(p *credit.Page) {
+		p.CanEdit, p.CanPay = false, false
+		for i := range p.Cards {
+			if p.Cards[i].AccountID == "everyday" {
+				p.Cards[i].MissingMinimum = true
+			}
+		}
+	})
+	sv := open(t, viewer, "")
+	sv.WaitFor("viewer missing minimum warning", has(sv, "Minimum payment missing"))
+	if strings.Contains(sv.Text(), "Add minimum") {
+		t.Errorf("viewer must not see Add minimum action")
+	}
+
+	es, err := language.Read("es")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle := i18n.NewBundle("es")
+	bundle.AddCatalog("es", i18n.Catalog{Messages: es.Messages})
+	esCtx := i18n.WithLocale(i18n.WithBundle(t.Context(), bundle), "es")
+	if got := i18n.T(esCtx, "web.credit.missingMinimum"); got != "Falta el pago mínimo" {
+		t.Errorf("es web.credit.missingMinimum = %q", got)
+	}
+	if got := i18n.T(esCtx, "web.credit.addMinimum"); got != "Añadir el mínimo" {
+		t.Errorf("es web.credit.addMinimum = %q", got)
+	}
+}
+
+func TestSharedOnlyEmptyCards(t *testing.T) {
+	area := fake{page: credit.Page{CanEdit: true, SharedOnly: true}}
+	s := open(t, area, "?member=none")
+	s.WaitFor("shared empty state", has(s, "No shared credit cards"))
+	if strings.Contains(s.Text(), "No credit cards yet") {
+		t.Errorf("shared-only empty view must not show household-empty title: %s", s.Text())
+	}
+	s.Find("button", "Show everyone")
+
+	es, err := language.Read("es")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle := i18n.NewBundle("es")
+	bundle.AddCatalog("es", i18n.Catalog{Messages: es.Messages})
+	esCtx := i18n.WithLocale(i18n.WithBundle(t.Context(), bundle), "es")
+	if got := i18n.T(esCtx, "web.credit.empty.shared"); got != "No hay tarjetas de crédito compartidas" {
+		t.Errorf("es web.credit.empty.shared = %q", got)
 	}
 }

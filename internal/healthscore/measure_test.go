@@ -324,3 +324,55 @@ func TestALittleMoreIsNotNothing(t *testing.T) {
 		}
 	}
 }
+
+func TestBudgetsKeptCountsBillsPaidByTransfer(t *testing.T) {
+	accts := []domain.Account{
+		bank(10000),
+		{ID: "sav", Name: "Savings", Type: domain.TypeSavings, Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(5000)},
+		owing("car", domain.TypeLoan, 15000, 1100, 0),
+	}
+	cats := []domain.Category{
+		{ID: "transport", Name: "Transportation", Kind: domain.KindExpense},
+		{ID: "autoloan", Name: "Auto loans", ParentID: "transport", Kind: domain.KindExpense},
+		{ID: "food", Name: "Food", Kind: domain.KindExpense},
+		{ID: "savcat", Name: "Reserve", Kind: domain.KindExpense},
+	}
+	rec := []domain.Recurring{
+		{ID: "r-car", Label: "Car payment", AccountID: "bank", CategoryID: "autoloan", Amount: usd(-1100), Cadence: domain.CadenceMonthly, NextDue: on(2026, 12, 15), Autopost: true},
+		{ID: "r-sav", Label: "Reserve move", AccountID: "bank", CategoryID: "savcat", Amount: usd(-500), Cadence: domain.CadenceMonthly, NextDue: on(2026, 12, 15), Autopost: true},
+	}
+	txns := []domain.Transaction{
+		{ID: "gas", AccountID: "bank", CategoryID: "transport", Date: on(2026, 12, 10), Payee: "Chevron", Amount: money.New(-20514, "USD")},
+		{ID: "car-out", AccountID: "bank", TransferAccountID: "car", Date: on(2026, 12, 15), Desc: "Car payment", Amount: usd(-1100), Source: domain.TxnSourceRecurring},
+		{ID: "car-in", AccountID: "car", TransferAccountID: "bank", Date: on(2026, 12, 15), Desc: "Car payment", Amount: usd(1100), Source: domain.TxnSourceRecurring},
+		// Transfer to savings (non-liability) must not push Reserve over its limit.
+		{ID: "sav-out", AccountID: "bank", TransferAccountID: "sav", Date: on(2026, 12, 15), Desc: "Reserve move", Amount: usd(-500)},
+		{ID: "sav-in", AccountID: "sav", TransferAccountID: "bank", Date: on(2026, 12, 15), Desc: "Reserve move", Amount: usd(500)},
+		{ID: "gro", AccountID: "bank", CategoryID: "food", Date: on(2026, 12, 12), Payee: "Market", Amount: usd(-100)},
+	}
+	r := Records{
+		Accounts: accts,
+		Budgets: []domain.Budget{
+			{ID: "b-transport", Name: "Transportation", CategoryID: "transport", Period: domain.PeriodMonthly, Limit: usd(1300)},
+			{ID: "b-food", Name: "Food", CategoryID: "food", Period: domain.PeriodMonthly, Limit: usd(500)},
+			{ID: "b-sav", Name: "Reserve", CategoryID: "savcat", Period: domain.PeriodMonthly, Limit: usd(400)},
+		},
+		View: budgeting.ViewInput{
+			Transactions: txns, Categories: cats, Recurring: rec,
+			Rates: currency.Rates{Base: "USD"}, Base: "USD",
+		},
+	}
+	check := func(label string, m Measures) {
+		t.Helper()
+		if m.Limited != 3 || m.Held != 2 {
+			t.Fatalf("%s: Limited=%d Held=%d, want 3 and 2 (over=%+v)", label, m.Limited, m.Held, m.Over)
+		}
+		if len(m.Over) != 1 || m.Over[0].ID != "b-transport" || m.Over[0].Amount != money.New(514, "USD") {
+			t.Errorf("%s: Over=%+v, want [{ID:b-transport Amount:$5.14}]", label, m.Over)
+		}
+	}
+	check("MeasureOn", MeasureOn(r, today, false))
+	r.PrepareIndex(on(2026, 1, 1))
+	series := MeasureSeries(r, []DayPoint{{Day: on(2026, 11, 30), Closed: true}, {Day: today}})
+	check("MeasureSeries", series[1])
+}

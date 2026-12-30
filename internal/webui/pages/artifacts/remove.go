@@ -40,7 +40,7 @@ func (f *files) removal(ctx context.Context, ids []string) design.RunOpts {
 }
 
 func deleted(ctx context.Context, count int) kit.Text {
-	return kit.Lit(i18n.Plural(ctx, "web.artifacts.did.deleted", float64(count), i18n.Int("count", count)))
+	return kit.Lit(design.Plural(ctx, "web.artifacts.did.deleted", count))
 }
 
 // removeForm names every place that uses a file, and deletes it together with them. When a page, a tile
@@ -67,7 +67,7 @@ func (f *files) removeForm(ctx context.Context, close func()) h.Node {
 func beforeRemoval(ctx context.Context, file artifacts.File) string {
 	switch {
 	case file.CanRemoveUsed:
-		return i18n.Plural(ctx, "web.artifacts.remove.used", float64(len(file.Uses)), i18n.Int("count", len(file.Uses)))
+		return design.Plural(ctx, "web.artifacts.remove.used", len(file.Uses))
 	case file.CanRemove:
 		return i18n.T(ctx, "web.artifacts.remove.unused")
 	case file.HiddenUses > 0:

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/testkit"
 	"github.com/monstercameron/GoWebFrameWerks/web/observers"
@@ -21,6 +22,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/help"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
+	"github.com/monstercameron/CashFlux/internal/webui/language"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/help"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
@@ -317,6 +319,32 @@ func TestKeysHaveNames(t *testing.T) {
 	}
 }
 
+// A Spanish keyboard has "Mayús" and "Espacio" on its keys, and the page showed "Shift" and "Space".
+func TestKeysAreCalledAsOnTheKeyboard(t *testing.T) {
+	texts, err := language.Read("es")
+	if err != nil {
+		t.Fatal(err)
+	}
+	words := map[string]string{}
+	for key, text := range texts.Messages {
+		if strings.HasPrefix(key, "web.help.") {
+			words[key] = text
+		}
+	}
+	s := webuitest.New(t).Open(t, "/help", "/help?view=keys", page.Page(answers(t)), i18n.Catalog{Messages: words})
+	s.WaitFor("the keys", has(s, "Seleccionar varios"))
+	for _, key := range []string{"Espacio", "Mayús+\u2191", "Mayús+\u2193"} {
+		if !has(s, key)() {
+			t.Errorf("no key %q in %s", key, s.Text())
+		}
+	}
+	for _, key := range []string{"Space", "Shift"} {
+		if has(s, key)() {
+			t.Errorf("%q is not on a Spanish keyboard: %s", key, s.Text())
+		}
+	}
+}
+
 // Whoever cannot press keys is not sent to a list of them.
 func TestKeysAreNotFoundOnAPhone(t *testing.T) {
 	s := onPhone(t, answers(t), "/help?q=shortcut")
@@ -338,6 +366,26 @@ func TestPrivacyAnswersHoldInEveryState(t *testing.T) {
 	for _, old := range []string{"nothing is sent to anybody", "cannot connect an AI service yet"} {
 		if has(s, old)() {
 			t.Errorf("assistant answer still claims %q: %s", old, s.Text())
+		}
+	}
+}
+
+func TestDataAndSyncAnswersLinkToTheirSettings(t *testing.T) {
+	for _, tc := range []struct {
+		address, label, want string
+	}{
+		{"/help?view=data&open=backup", "Backup and files", "/settings?view=data"},
+		{"/help?view=data&open=passcode", "Lock and sign-ins", "/settings?view=vault"},
+		{"/help?view=household&open=device", "Sync", "/settings?view=cloud"},
+	} {
+		s := open(t, answers(t), tc.address)
+		link := s.Find("link", tc.label)
+		if link == nil {
+			t.Errorf("%s: missing link %q", tc.address, tc.label)
+			continue
+		}
+		if got, _ := link.Attr("href"); got != tc.want {
+			t.Errorf("%s: link %q leads to %q, want %q", tc.address, tc.label, got, tc.want)
 		}
 	}
 }

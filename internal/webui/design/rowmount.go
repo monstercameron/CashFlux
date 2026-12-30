@@ -4,27 +4,23 @@ package design
 
 import (
 	"context"
-	"fmt"
+	"math"
 	"sync"
 	"time"
 
-	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
-	"github.com/monstercameron/GoWebFrameWidgets/ds"
+	"github.com/monstercameron/CashFlux/internal/stopgap"
 )
-
-var rowRoomStyle = ds.Lazy{Build: func() css.Sheet {
-	return css.Style(css.Decls("height: var(--row-room); pointer-events: none"))
-}}
 
 // mountPace configures progressive row mounting for a list.
 // When initial <= 0, all rows mount synchronously.
 type mountPace struct {
-	initial int
-	step    int
-	delay   time.Duration
+	initial   int
+	step      int
+	delay     time.Duration
+	idleDelay time.Duration
 }
 
 // versioned pairs a list snapshot with a generation counter that increments only when the caller's
@@ -53,6 +49,24 @@ type entryRead struct{ rx.Read[rowEntry] }
 func (r entryRead) Get(t *rx.Track) Row { return r.Read.Get(t).row }
 func (r entryRead) Peek() Row           { return r.Read.Peek().row }
 
+// groupSpan holds one group's precomputed slice and cumulative row offset for the current snapshot.
+type groupSpan struct {
+	id     string
+	rows   []Row
+	offset int
+	full   int
+	folded bool
+}
+
+// groupPlan precomputes per-group offsets and shown slices once per snapshot/limit change so
+// progressive mounting steps do O(1) lookups per group instead of O(G^2) scans.
+type groupPlan struct {
+	rev   uint64
+	total int
+	list  []groupSpan
+	byID  map[string]int
+}
+
 // rowMount progressively mounts rows in short slices so opening a list renders the first screenful
 // quickly and yields between remaining rows. It expands immediately on print, Ctrl+F/Cmd+F,
 // selection, "Show more", or keyboard navigation past the last mounted row.
@@ -63,16 +77,32 @@ type rowMount struct {
 
 	budget *rx.Signal[int]
 	all    *rx.Signal[bool]
+	// rowPx is the average measured height in px of mounted rows; 0 uses the fallback rem estimate.
+	rowPx *rx.Signal[float64]
+	// headPx is the measured height in px of the heading of a group, or 0.
+	headPx *rx.Signal[float64]
 
-	rowsMemo   *rx.Memo[*versioned[[]Row]]
-	groupsMemo *rx.Memo[*versioned[[]Group]]
+	rowsMemo     *rx.Memo[*versioned[[]Row]]
+	groupsMemo   *rx.Memo[*versioned[[]Group]]
+	plan         *rx.Memo[*groupPlan] // nil in a flat list
+	firstPending *rx.Memo[string]     // id of first group with pending rows, nil in flat list
+	reached      *rx.Memo[int]        // how many groups are drawn, nil in a flat list
+	flat         *rx.Memo[[]rowEntry] // flatEntries, nil in a list with groups
 
-	mu    sync.Mutex
-	timer *time.Timer
+	pacer pacer
+
+	touched restAfterTouch
+
+	nearMu      sync.Mutex
+	nearCount   int
+	idleMode    bool
+	painted     bool
+	paintQueued bool
 }
 
 func newRowMount(ctx context.Context, limit *rowLimit) *rowMount {
 	m := &rowMount{ctx: ctx, limit: limit, pace: rowMountPace}
+	m.touched.resume, m.touched.slice = m.goOn, m.stepOne
 	if limit.Groups == nil {
 		var rev uint64
 		m.rowsMemo = rx.NewMemo(ctx, func(t *rx.Track) *versioned[[]Row] {
@@ -85,34 +115,129 @@ func newRowMount(ctx context.Context, limit *rowLimit) *rowMount {
 			rev++
 			return &versioned[[]Group]{value: limit.Groups(t), rev: rev}
 		})
+		m.plan = rx.NewMemo(ctx, m.buildGroupPlan)
 	}
-	if m.pace.initial <= 0 || hasURLHash() {
-		m.all = rx.New(true)
-		m.budget = rx.New(0)
+	atOnce := m.pace.initial <= 0 || hasURLHash()
+	m.all, m.budget, m.rowPx, m.headPx = rx.New(atOnce), rx.New(m.pace.initial), rx.New(0.0), rx.New(0.0)
+	if limit.Groups == nil {
+		m.flat = memoEntries(ctx, m.flatEntries)
+	} else {
+		m.firstPending = rx.NewMemo(ctx, m.calcFirstPending)
+		m.watchGroups(ctx)
+	}
+	if atOnce {
 		return m
 	}
-	m.all = rx.New(false)
-	m.budget = rx.New(m.pace.initial)
 	recordLastRowMount(m)
-	if m.pace.delay > 0 {
-		context.AfterFunc(ctx, m.stop)
-		rx.WatchSync(ctx, func(t *rx.Track) {
-			if m.all.Get(t) || m.selecting(t) {
-				m.stop()
-				rx.AfterCommit(ctx, tryRestoreScroll)
-				return
-			}
-			budget := m.budget.Get(t)
-			total := m.totalShown(t)
-			if budget >= total {
-				m.stop()
-				rx.AfterCommit(ctx, tryRestoreScroll)
-				return
-			}
-			m.schedule()
-		})
+	onReturn(ctx, func() { m.expandAll() })
+	if m.pace.delay == 0 {
+		rx.AfterCommit(ctx, m.measure)
+		return m
 	}
+	context.AfterFunc(ctx, m.stop)
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		if m.all.Get(t) || m.selecting(t) {
+			m.stop()
+			rx.AfterCommit(ctx, tryRestoreScroll)
+			return
+		}
+		budget := m.budget.Get(t)
+		total := m.totalShown(t)
+		if budget >= total {
+			m.stop()
+			rx.AfterCommit(ctx, tryRestoreScroll)
+			return
+		}
+		m.scheduleAfterPaint()
+	})
 	return m
+}
+
+func (m *rowMount) scheduleAfterPaint() {
+	m.nearMu.Lock()
+	painted := m.painted
+	queued := m.paintQueued
+	if !painted && !queued {
+		m.paintQueued = true
+	}
+	m.nearMu.Unlock()
+	if painted {
+		m.schedule()
+		return
+	}
+	if queued {
+		return
+	}
+	stopgap.AfterFirstPaint(m.ctx, func() {
+		if m.ctx.Err() != nil {
+			return
+		}
+		m.nearMu.Lock()
+		m.painted = true
+		m.nearMu.Unlock()
+		if m.rowPx.Peek() == 0 {
+			m.measure()
+		}
+		if !m.all.Peek() && m.budget.Peek() < m.totalShown(rx.Untracked()) {
+			m.schedule()
+		}
+	})
+}
+
+var measureRowHeightFn = defaultMeasureRowHeight
+
+// defaultMeasureRowHeight computes the average height of already-mounted top-level rows from their
+// parent row-list containers, costing one rect read per mounted group instead of per row.
+func defaultMeasureRowHeight(list *h.ElRef, mounted int) float64 {
+	if list == nil || mounted <= 0 || !list.IsConnected() {
+		return 0
+	}
+	var total float64
+	for _, ul := range list.FindAll("ul[data-row-list]") {
+		if height := ul.BoundingRect().Height; height > 0 {
+			total += height
+		}
+	}
+	if total <= 0 {
+		return 0
+	}
+	return total / float64(mounted)
+}
+
+func (m *rowMount) measure() {
+	if m.ctx.Err() != nil || m.all.Peek() || m.rowPx.Peek() > 0 {
+		return
+	}
+	total := m.totalShown(rx.Untracked())
+	budget := max(0, m.budget.Peek())
+	if total <= budget || budget <= 0 {
+		return
+	}
+	if avg := measureRowHeightFn(m.limit.list, budget); avg > 0 && math.Abs(avg-m.rowPx.Peek()) > 0.5 {
+		if m.reached != nil && m.groupsAhead(rx.Untracked()) > 0 {
+			m.headPx.Set(measureHead(m.limit.list))
+		}
+		m.rowPx.Set(avg)
+	}
+}
+
+func (m *rowMount) buildGroupPlan(t *rx.Track) *groupPlan {
+	snap := m.groupsMemo.Get(t)
+	list := make([]groupSpan, len(snap.value))
+	byID := make(map[string]int, len(snap.value))
+	offset := 0
+	for i, g := range snap.value {
+		isFolded := folded(m.limit.RowsOpts, g)
+		shown := m.limit.shown(t, g.ID, g.Rows)
+		list[i] = groupSpan{id: g.ID, rows: shown, offset: offset, full: len(g.Rows), folded: isFolded}
+		if _, exists := byID[g.ID]; !exists {
+			byID[g.ID] = i
+		}
+		if !isFolded {
+			offset += len(shown)
+		}
+	}
+	return &groupPlan{rev: snap.rev, total: offset, list: list, byID: byID}
 }
 
 func (m *rowMount) rows(t *rx.Track) []Row {
@@ -122,25 +247,11 @@ func (m *rowMount) rows(t *rx.Track) []Row {
 	return m.rowsMemo.Get(t).value
 }
 
-func (m *rowMount) rowsRev(t *rx.Track) uint64 {
-	if m.rowsMemo == nil {
-		return 0
-	}
-	return m.rowsMemo.Get(t).rev
-}
-
 func (m *rowMount) groups(t *rx.Track) []Group {
 	if m.groupsMemo == nil {
 		return nil
 	}
 	return m.groupsMemo.Get(t).value
-}
-
-func (m *rowMount) groupsRev(t *rx.Track) uint64 {
-	if m.groupsMemo == nil {
-		return 0
-	}
-	return m.groupsMemo.Get(t).rev
 }
 
 func (m *rowMount) selecting(t *rx.Track) bool {
@@ -165,25 +276,18 @@ func (m *rowMount) flatEntries(t *rx.Track) []rowEntry {
 
 // groupEntries returns the mounted slice for one group paired with the groups source rev.
 func (m *rowMount) groupEntries(t *rx.Track, groupID string) []rowEntry {
-	snap := m.groupsMemo.Get(t)
-	var rows []Row
-	offset := 0
-	found := false
-	for _, g := range snap.value {
-		if g.ID == groupID {
-			rows = m.limit.shown(t, g.ID, g.Rows)
-			found = true
-			break
-		}
-		if !folded(m.limit.RowsOpts, g) {
-			offset += len(m.limit.shown(t, g.ID, g.Rows))
-		}
+	plan := m.plan.Get(t)
+	idx, ok := plan.byID[groupID]
+	if !ok {
+		return nil
 	}
-	if !found || len(rows) == 0 {
+	span := plan.list[idx]
+	rows := span.rows
+	if len(rows) == 0 {
 		return nil
 	}
 	if m.capped(t) {
-		avail := m.budget.Get(t) - offset
+		avail := m.budget.Get(t) - span.offset
 		if avail <= 0 {
 			return nil
 		}
@@ -191,15 +295,14 @@ func (m *rowMount) groupEntries(t *rx.Track, groupID string) []rowEntry {
 			rows = rows[:avail]
 		}
 	}
-	return wrapEntries(rows, snap.rev)
+	return wrapEntries(rows, plan.rev)
 }
 
 // groupFull returns the full row count of one group (for aria-setsize).
 func (m *rowMount) groupFull(t *rx.Track, groupID string) int {
-	for _, g := range m.groups(t) {
-		if g.ID == groupID {
-			return len(g.Rows)
-		}
+	plan := m.plan.Get(t)
+	if idx, ok := plan.byID[groupID]; ok {
+		return plan.list[idx].full
 	}
 	return 0
 }
@@ -208,31 +311,44 @@ func (m *rowMount) totalShown(t *rx.Track) int {
 	if m.limit.Groups == nil {
 		return len(m.limit.shown(t, "", m.rows(t)))
 	}
-	total := 0
-	for _, g := range m.groups(t) {
-		if !folded(m.limit.RowsOpts, g) {
-			total += len(m.limit.shown(t, g.ID, g.Rows))
+	return m.plan.Get(t).total
+}
+
+// sameRowEntries reports that two mounted entry slices hold the exact same snapshot revision and row
+// ids, so stepping progressive mounting forward does not wake already-complete groups.
+func sameRowEntries(a, b []rowEntry) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	if len(a) == 0 {
+		return true
+	}
+	if a[0].rev == 0 || a[0].rev != b[0].rev {
+		return false
+	}
+	for i := range a {
+		if a[i].rev != b[i].rev || a[i].row.ID != b[i].row.ID {
+			return false
 		}
 	}
-	return total
+	return true
 }
 
-func (m *rowMount) flatIDs(t *rx.Track) []string {
-	entries := m.flatEntries(t)
-	ids := make([]string, len(entries))
-	for i, e := range entries {
-		ids[i] = e.row.ID
-	}
-	return ids
+// memoEntries keeps the entries of a list for its rows, their ids and the places of the focus. A list
+// whose revision changed counts as changed: its rows are compared one by one afterwards.
+func memoEntries(ctx context.Context, entries rx.Getter[[]rowEntry]) *rx.Memo[[]rowEntry] {
+	return rx.NewMemoEqual(ctx, sameRowEntries, entries)
 }
 
-func (m *rowMount) groupIDs(t *rx.Track, groupID string) []string {
-	entries := m.groupEntries(t, groupID)
-	ids := make([]string, len(entries))
-	for i, e := range entries {
-		ids[i] = e.row.ID
+func entryIDs(entries rx.Getter[[]rowEntry]) rx.Getter[[]string] {
+	return func(t *rx.Track) []string {
+		list := entries(t)
+		ids := make([]string, len(list))
+		for i, e := range list {
+			ids[i] = e.row.ID
+		}
+		return ids
 	}
-	return ids
 }
 
 // expandAll mounts all remaining rows immediately and reports whether any were still pending.
@@ -245,104 +361,127 @@ func (m *rowMount) expandAll() bool {
 	return true
 }
 
-// step advances the mount budget by pace.step rows.
-func (m *rowMount) step() {
+// step mounts the next rows for somebody who is close to them.
+func (m *rowMount) step() { m.advance(max(1, m.pace.step)) }
+
+// stepOne mounts the next row that nobody looks at yet.
+func (m *rowMount) stepOne() { m.advance(1) }
+
+// advance raises the mount budget by a number of rows.
+func (m *rowMount) advance(rows int) {
 	if m.ctx.Err() != nil || m.all.Peek() {
 		return
 	}
-	step := max(1, m.pace.step)
-	next := m.budget.Peek() + step
+	next := m.budget.Peek() + rows
 	if next >= m.totalShown(rx.Untracked()) {
 		m.all.Set(true)
 		return
 	}
 	m.budget.Set(next)
+	if m.rowPx.Peek() == 0 {
+		rx.AfterCommit(m.ctx, m.measure)
+	}
+}
+
+func (m *rowMount) setNear(near bool) {
+	m.nearMu.Lock()
+	wasNear := m.nearCount > 0
+	if near {
+		m.nearCount++
+	} else if m.nearCount > 0 {
+		m.nearCount--
+	}
+	nowNear := m.nearCount > 0
+	m.nearMu.Unlock()
+	if !wasNear && nowNear && m.pace.delay > 0 && !m.all.Peek() && m.ctx.Err() == nil {
+		m.stop()
+		m.schedule()
+	}
 }
 
 func (m *rowMount) schedule() {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.timer != nil || m.ctx.Err() != nil {
-		return
+	m.nearMu.Lock()
+	near := m.nearCount > 0
+	idle := m.idleMode
+	m.nearMu.Unlock()
+	switch {
+	case near:
+		m.pacer.after(m.ctx, m.pace.delay, m.step)
+	case idle:
+		m.pacer.after(m.ctx, max(m.pace.delay, 16*time.Millisecond), m.stepAtRest)
+	case m.pace.idleDelay > 0:
+		m.pacer.after(m.ctx, m.pace.idleDelay, func() {
+			m.nearMu.Lock()
+			m.idleMode = true
+			m.nearMu.Unlock()
+			m.stepAtRest()
+		})
+	default:
+		m.pacer.after(m.ctx, m.pace.delay, m.step)
 	}
-	m.timer = time.AfterFunc(m.pace.delay, func() {
-		m.mu.Lock()
-		m.timer = nil
-		m.mu.Unlock()
-		m.step()
-	})
+}
+
+// stepAtRest is stepOne for rows that nobody looks at yet. After a tap or a key they wait, so that what
+// somebody asked for is drawn first.
+func (m *rowMount) stepAtRest() {
+	if !m.touched.resting() { // goOn comes back to them
+		m.stepOne()
+	}
+}
+
+// goOn plans the next rows after a rest, when there are any.
+func (m *rowMount) goOn() {
+	m.nearMu.Lock()
+	idle := m.idleMode
+	m.nearMu.Unlock()
+	if idle && !m.all.Peek() && m.ctx.Err() == nil {
+		m.schedule()
+	}
 }
 
 func (m *rowMount) stop() {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.timer != nil {
-		m.timer.Stop()
-		m.timer = nil
-	}
+	m.pacer.stop()
+	m.touched.stop()
 }
 
-// listeners expands progressive rows immediately before printing or browser Ctrl+F / Cmd+F.
+func (m *rowMount) pending(t *rx.Track) bool {
+	return m.capped(t) && m.budget.Get(t) < m.totalShown(t)
+}
+
+// listeners expands progressive rows immediately before printing, browser Ctrl+F / Cmd+F,
+// hash links, or when keyboard focus reaches the last mounted row so Tab walks through every row.
 func (m *rowMount) listeners() h.Item {
 	if m.pace.initial <= 0 {
 		return h.Group()
 	}
 	return h.Group(
-		h.OnWindow("beforeprint", func(h.Event) { m.expandAll() }),
-		h.OnWindow("hashchange", func(h.Event) { m.expandAll() }),
-		h.OnWindow("keydown", func(e h.Event) {
-			if (e.CtrlKey() || e.MetaKey()) && !e.AltKey() && (e.Key() == "f" || e.Key() == "F") {
-				m.expandAll()
+		h.If(m.pending, func(context.Context) h.Node {
+			return h.Span(h.Attr("hidden", ""),
+				h.OnWindow("beforeprint", func(h.Event) { m.expandAll() }),
+				h.OnWindow("hashchange", func(h.Event) { m.expandAll() }),
+				h.OnWindow("pointerdown", func(h.Event) { m.touched.touch() }, h.Capture()),
+				h.OnWindow("keydown", func(e h.Event) {
+					m.touched.touch()
+					if (e.CtrlKey() || e.MetaKey()) && !e.AltKey() && (e.Key() == "f" || e.Key() == "F") {
+						m.expandAll()
+					}
+				}, h.Capture()),
+			)
+		}),
+		h.Delegate("focusin", "[data-row]", func(e h.Event) {
+			if !m.capped(rx.Untracked()) || m.limit.list == nil {
+				return
+			}
+			rowID := e.MatchedEl().Data("row")
+			if rowID == "" {
+				return
+			}
+			mounted := m.limit.list.FindAll("[data-row]")
+			if n := len(mounted); n > 0 && (mounted[n-1].Data("row") == rowID || (n > 1 && mounted[n-2].Data("row") == rowID)) {
+				m.step()
 			}
 		}),
 	)
-}
-
-func (m *rowMount) flatPending(t *rx.Track) int {
-	if !m.capped(t) {
-		return 0
-	}
-	shown := len(m.limit.shown(t, "", m.rows(t)))
-	return max(0, shown-max(0, m.budget.Get(t)))
-}
-
-func (m *rowMount) groupPending(t *rx.Track, groupID string) int {
-	if !m.capped(t) {
-		return 0
-	}
-	offset := 0
-	for _, g := range m.groups(t) {
-		shown := len(m.limit.shown(t, g.ID, g.Rows))
-		if g.ID == groupID {
-			if shown == 0 {
-				return 0
-			}
-			mounted := min(shown, max(0, m.budget.Get(t)-offset))
-			return max(0, shown-mounted)
-		}
-		if !folded(m.limit.RowsOpts, g) {
-			offset += shown
-		}
-	}
-	return 0
-}
-
-// pendingSpacer reserves approximate vertical height for rows not yet mounted so scrollHeight
-// and content below the list do not jump as progressive mounting steps forward.
-func (m *rowMount) pendingSpacer(o RowsOpts, pending rx.Getter[int]) h.Node {
-	if m.pace.initial <= 0 {
-		return h.Fragment()
-	}
-	unit := 4.0
-	if o.Abreast || o.Plain {
-		unit = 2.75
-	}
-	return h.If(func(t *rx.Track) bool { return pending(t) > 0 }, func(context.Context) h.Node {
-		return h.Div(rowRoomStyle.Sheet(), h.Data("row-room", ""), h.Aria("hidden", "true"),
-			css.BindProp("--row-room", func(t *rx.Track) string {
-				return fmt.Sprintf("%.2frem", float64(max(0, pending(t)))*unit)
-			}))
-	})
 }
 
 func wrapEntries(rows []Row, rev uint64) []rowEntry {

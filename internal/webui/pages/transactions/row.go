@@ -5,8 +5,10 @@ package transactions
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
@@ -17,18 +19,57 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
+type dayCache struct {
+	parts  map[time.Time]string
+	labels map[time.Time]string
+}
+
+func (c *dayCache) part(day time.Time) string {
+	if c == nil {
+		return design.PartOfDay(day)
+	}
+	if s, ok := c.parts[day]; ok {
+		return s
+	}
+	if c.parts == nil {
+		c.parts = make(map[time.Time]string, 16)
+	}
+	s := design.PartOfDay(day)
+	c.parts[day] = s
+	return s
+}
+
+func (c *dayCache) label(ctx context.Context, day, today time.Time) string {
+	if c == nil {
+		return design.DayStarts(ctx, day, today)
+	}
+	if s, ok := c.labels[day]; ok {
+		return s
+	}
+	if c.labels == nil {
+		c.labels = make(map[time.Time]string, 16)
+	}
+	s := design.DayStarts(ctx, day, today)
+	c.labels[day] = s
+	return s
+}
+
 func (p *ledger) rows(ctx context.Context, s sheet, rows []transactions.Row) []design.Row {
+	return p.rowsWith(ctx, s, rows, p.rowLinkers(s.look.table()), &dayCache{})
+}
+
+func (p *ledger) rowsWith(ctx context.Context, s sheet, rows []transactions.Row, links rowLinkers, days *dayCache) []design.Row {
 	out := make([]design.Row, len(rows))
 	for i, row := range rows {
-		out[i] = p.row(ctx, s, row)
+		out[i] = p.row(ctx, s, row, links, days)
 	}
 	return out
 }
 
-func (p *ledger) row(ctx context.Context, s sheet, row transactions.Row) design.Row {
+func (p *ledger) row(ctx context.Context, s sheet, row transactions.Row, links rowLinkers, days *dayCache) design.Row {
 	out := design.Row{
-		ID: row.ID, Part: design.PartOfDay(row.Day), Title: titleOf(ctx, row), Href: p.addressWith(panel{openVerb, row.ID}),
-		Facts: p.facts(ctx, s, row), Note: note(ctx, s, row), Total: &kernel.Total{Amount: row.Amount},
+		ID: row.ID, Part: days.part(row.Day), Title: titleOf(ctx, row), Href: links.open.of(row.ID),
+		Facts: p.facts(ctx, s, row, links, days), Note: note(ctx, s, row), Total: &kernel.Total{Amount: row.Amount},
 	}
 	out.Signed = row.Flow != transactions.Moved || s.aboutAccount()
 	if row.Flow == transactions.In {
@@ -41,7 +82,7 @@ func (p *ledger) row(ctx context.Context, s sheet, row transactions.Row) design.
 		if row.Arrives {
 			from, to = row.Other, row.Account
 		}
-		out.Title = i18n.T(ctx, "web.transactions.between", i18n.Str("from", from), i18n.Str("to", to))
+		out.Title = i18n.T(ctx, "web.transactions.between", design.Named("from", from), design.Named("to", to))
 		out.Total, out.Reading = nil, i18n.T(ctx, "web.transactions.moved", i18n.Str("amount", design.FullAmount(row.Amount.Abs())))
 	}
 	switch row.Mark {
@@ -52,7 +93,13 @@ func (p *ledger) row(ctx context.Context, s sheet, row transactions.Row) design.
 		out.Note, out.NoteTone = i18n.T(ctx, "web.transactions.note.category"), design.Watch
 	}
 	if s.CanEdit {
-		out.Actions, out.Menu = p.filingActions(ctx, row), p.menu(ctx, row)
+		ref := row.Ref
+		out.Actions = p.filingActions(ctx, row)
+		if len(out.Actions) > 0 {
+			out.ActionLabels = p.filingActionLabels(ctx, out.Actions, out.Title)
+		}
+		out.Menu = txnRowMenu(row)
+		out.OnMenu = func(id string) { p.chooseRowMenu(ctx, ref, id) }
 	}
 	return out
 }
@@ -75,7 +122,7 @@ func titleOf(ctx context.Context, row transactions.Row) string {
 		if row.Arrives {
 			key = "web.transactions.from"
 		}
-		return i18n.T(ctx, key, i18n.Str("account", row.Other))
+		return i18n.T(ctx, key, design.Named("account", row.Other))
 	case row.Payee != "":
 		return row.Payee
 	case row.Flow == transactions.Moved:
@@ -92,36 +139,49 @@ func titleOf(ctx context.Context, row transactions.Row) string {
 //
 // A transfer names both accounts in its title and is spent on nothing and for nobody. It leaves those
 // columns to its title, which is a long one.
-func (p *ledger) facts(ctx context.Context, s sheet, row transactions.Row) []design.Fact {
-	var out []design.Fact
-	add := func(says bool, text func() string) {
-		fact := design.Fact{}
-		if says {
-			fact.Text = text()
+func (p *ledger) facts(ctx context.Context, s sheet, row transactions.Row, links rowLinkers, days *dayCache) []design.Fact {
+	if s.look.table() {
+		return p.tableFacts(ctx, s, row, links)
+	}
+	out := make([]design.Fact, 0, 5)
+	by, transfer := s.look.by, row.Flow == transactions.Moved && row.Other != ""
+	if by != transactions.ByDay || s.look.flat() {
+		out = append(out, design.Fact{Text: days.label(ctx, row.Day, s.Today)})
+	}
+	if by != transactions.ByCategory {
+		fact := design.Fact{Sign: iconOf(row)}
+		if !transfer {
+			fact.Text = categoryOf(ctx, row)
 		}
 		out = append(out, fact)
 	}
-	if s.look.table() {
-		return p.tableFacts(ctx, s, row)
-	}
-	by, transfer := s.look.view().By, row.Flow == transactions.Moved && row.Other != ""
-	if by != transactions.ByDay || s.look.flat() {
-		add(true, func() string { return capital(design.DayAlone(ctx, row.Day, s.Today)) })
-	}
-	if by != transactions.ByCategory {
-		add(!transfer, func() string { return categoryOf(ctx, row) })
-		out[len(out)-1].Sign = iconOf(row)
-	}
 	if by != transactions.ByAccount && !s.aboutAccount() {
-		add(!transfer, func() string { return row.Account })
+		fact := design.Fact{}
+		if !transfer {
+			fact.Text = row.Account
+		}
+		out = append(out, fact)
 	}
 	if s.forSome {
-		add(row.ForOthers && !transfer, func() string { return i18n.T(ctx, "web.transactions.for", i18n.Str("name", listOf(ctx, row.Members))) })
+		fact := design.Fact{}
+		if row.ForOthers && !transfer {
+			fact.Text = i18n.T(ctx, "web.transactions.for", design.Named("name", ownersText(ctx, row.Members, row.ForHousehold, true)))
+		}
+		out = append(out, fact)
 	}
 	if s.Balances {
-		add(row.Balance != nil, func() string {
-			return i18n.T(ctx, "web.transactions.after", i18n.Str("balance", design.AmountText(*row.Balance)))
-		})
+		fact := design.Fact{}
+		if row.Balance != nil {
+			switch {
+			case s.DebtBalances && row.Balance.IsPositive():
+				fact.Text = i18n.T(ctx, "web.transactions.after.favor", i18n.Str("balance", design.AmountText(*row.Balance)))
+			case s.DebtBalances:
+				fact.Text = i18n.T(ctx, "web.transactions.after.owed", i18n.Str("balance", design.AmountText(row.Balance.Abs())))
+			default:
+				fact.Text = i18n.T(ctx, "web.transactions.after", i18n.Str("balance", design.AmountText(*row.Balance)))
+			}
+		}
+		out = append(out, fact)
 	}
 	return out
 }
@@ -144,7 +204,7 @@ func iconOf(row transactions.Row) string {
 func categoryOf(ctx context.Context, row transactions.Row) string {
 	switch {
 	case row.Parts > 0:
-		return plural(ctx, "web.transactions.parts", row.Parts)
+		return design.Plural(ctx, "web.transactions.parts", row.Parts)
 	case row.Flow == transactions.Moved && row.Other != "":
 		return i18n.T(ctx, "web.transactions.transfer")
 	}
@@ -159,8 +219,8 @@ func note(ctx context.Context, s sheet, row transactions.Row) string {
 		return ""
 	case transactions.MarkLater:
 		// By day they stand under one heading, and nothing else says when.
-		if s.look.layout == listing && s.look.view().By == transactions.ByDay && !s.look.flat() {
-			return i18n.T(ctx, key+".day", i18n.Str("day", capital(design.Day(ctx, row.Day, s.Today))))
+		if s.look.layout == listing && s.look.by == transactions.ByDay && !s.look.flat() {
+			return i18n.T(ctx, key+".day", i18n.Str("day", design.DayStarts(ctx, row.Day, s.Today)))
 		}
 	case transactions.MarkPart:
 		if row.Of == nil {
@@ -171,6 +231,9 @@ func note(ctx context.Context, s sheet, row transactions.Row) string {
 		return unevenBy(ctx, row.Loose, row.Excess)
 	case transactions.MarkBack:
 		if row.Back == nil {
+			if row.MoneyBack {
+				return i18n.T(ctx, "web.transactions.note.moneyBack")
+			}
 			return ""
 		}
 		if row.Flow == transactions.In {
@@ -178,9 +241,9 @@ func note(ctx context.Context, s sheet, row transactions.Row) string {
 		}
 		return i18n.T(ctx, key, i18n.Str("amount", design.AmountText(*row.Back)))
 	case transactions.MarkHigh:
-		return i18n.T(ctx, key, i18n.Int("count", row.Times))
+		return i18n.T(ctx, key, design.Count("count", row.Times))
 	case transactions.MarkFound:
-		return i18n.T(ctx, key, i18n.Str("text", row.Matched))
+		return i18n.T(ctx, key, design.Named("text", row.Matched))
 	}
 	return i18n.T(ctx, key)
 }
@@ -233,11 +296,24 @@ func (p *ledger) filingActions(ctx context.Context, row transactions.Row) []widg
 	return []widgets.Action{p.using(ctx, *row.Suggested, row.Ref)}
 }
 
+func (p *ledger) filingActionLabels(ctx context.Context, actions []widgets.Action, payee string) []kit.Text {
+	labels := make([]kit.Text, len(actions))
+	for i, act := range actions {
+		action := act
+		labels[i] = kit.Fn(func(t *rx.Track) string {
+			return i18n.T(ctx, "web.transactions.do.for",
+				i18n.Str("action", action.Label.Getter(ctx)(t)),
+				design.Named("payee", payee))
+		})
+	}
+	return labels
+}
+
 // using is the button that files payments in a suggested category. One that a service suggested has a plus
 // on its border.
 func (p *ledger) using(ctx context.Context, use transactions.Suggestion, refs ...transactions.Ref) widgets.Action {
 	out := widgets.Action{
-		ID: "use", Label: kit.Msg("web.transactions.do.use", i18n.Str("category", use.Category)), Variant: kit.Outline,
+		ID: "use", Label: kit.Msg("web.transactions.do.use", design.Named("category", use.Category)), Variant: kit.Outline,
 		OnClick: func() { p.file(ctx, use, refs...) },
 	}
 	if use.Why == transactions.WhySmart {
@@ -246,28 +322,66 @@ func (p *ledger) using(ctx context.Context, use transactions.Suggestion, refs ..
 	return out
 }
 
-// menu is what people do with a row without opening it.
-func (p *ledger) menu(ctx context.Context, row transactions.Row) []widgets.MenuEntry {
-	entry := func(id string, do func()) widgets.MenuEntry {
-		return widgets.MenuEntry{ID: id, Label: kit.Msg("web.transactions.do." + id), OnSelect: do}
+type txnMenuKey struct {
+	catWord   string
+	canSplit  bool
+	canAccept bool
+}
+
+var txnMenuTable = buildTxnMenuTable()
+
+func buildTxnMenuTable() map[txnMenuKey][]widgets.MenuEntry {
+	out := make(map[txnMenuKey][]widgets.MenuEntry, 16)
+	entry := func(id string) widgets.MenuEntry {
+		return widgets.MenuEntry{ID: id, Label: kit.Msg("web.transactions.do." + id)}
 	}
-	var out []widgets.MenuEntry
+	for _, word := range []string{"", "category", "choose", "other"} {
+		for _, canSplit := range []bool{false, true} {
+			for _, canAccept := range []bool{false, true} {
+				var entries []widgets.MenuEntry
+				if word != "" {
+					entries = append(entries, entry(word))
+				}
+				entries = append(entries, entry("edit"))
+				if canSplit {
+					entries = append(entries, entry("split"))
+				}
+				if canAccept {
+					entries = append(entries, entry("right"))
+				}
+				entries = append(entries, widgets.MenuEntry{Separator: true}, entry("delete"))
+				out[txnMenuKey{word, canSplit, canAccept}] = entries
+			}
+		}
+	}
+	return out
+}
+
+func txnRowMenu(row transactions.Row) []widgets.MenuEntry {
+	word := ""
 	if row.CanCategorize {
-		word := "category"
+		word = "category"
 		if needsCategory(row) {
 			word = "choose"
 			if row.Suggested != nil {
 				word = "other"
 			}
 		}
-		out = append(out, entry(word, func() { p.open(panel{fileVerb, row.ID}) }))
 	}
-	out = append(out, entry("edit", func() { p.open(panel{editVerb, row.ID}) }))
-	if row.Flow != transactions.Moved && row.CanCategorize {
-		out = append(out, entry("split", func() { p.open(panel{splitVerb, row.ID}) }))
+	return txnMenuTable[txnMenuKey{word, row.Flow != transactions.Moved && row.CanCategorize, row.CanAccept}]
+}
+
+func (p *ledger) chooseRowMenu(ctx context.Context, ref transactions.Ref, id string) {
+	switch id {
+	case "category", "choose", "other":
+		p.open(panel{fileVerb, ref.ID})
+	case "edit":
+		p.open(panel{editVerb, ref.ID})
+	case "split":
+		p.open(panel{splitVerb, ref.ID})
+	case "right":
+		p.accept(ctx, ref)
+	case "delete":
+		p.remove(ctx, ref)
 	}
-	if row.CanAccept {
-		out = append(out, entry("right", func() { p.accept(ctx, row.Ref) }))
-	}
-	return append(out, widgets.MenuEntry{Separator: true}, entry("delete", func() { p.remove(ctx, row.Ref) }))
 }

@@ -40,7 +40,7 @@ type HeldOpts struct {
 
 // HeldPicture lays what people own and what they owe next to each other as two bars of one scale,
 // each taken apart into its accounts. Pressing a part chooses its account. At rest it reads out the
-// largest part of the second bar, because the title of the Showpiece speaks of the first.
+// largest part of the first bar, which the title of the Showpiece speaks of.
 func HeldPicture(o HeldOpts) Picture {
 	return Picture{parts: o.parts, rest: o.resting, draw: o.draw}
 }
@@ -73,7 +73,7 @@ func (o HeldOpts) parts(t *rx.Track) []PicturePart {
 
 func (o HeldOpts) resting(t *rx.Track) string {
 	if sides := o.sides(t); len(sides) > 0 {
-		return sides[len(sides)-1].Parts[0].ID
+		return sides[0].Parts[0].ID
 	}
 	return ""
 }
@@ -86,11 +86,18 @@ func (s HeldSide) length() float64 {
 	return sum
 }
 
+// heldLeast is how much of the longer bar a side takes at least. In true proportion a card of $200 beside a
+// house would be thinner than a pixel, and nobody would see that something is owed.
+const heldLeast = 0.01
+
 // places lays the parts of a side one after another.
 func (o HeldOpts) places(t *rx.Track, side rx.Getter[HeldSide]) []heldPlace {
 	whole := max(o.Owned(t).length(), o.Owed(t).length())
 	if whole <= 0 {
 		return nil
+	}
+	if own := side(t).length(); own > 0 && own < heldLeast*whole {
+		whole = own / heldLeast
 	}
 	parts := side(t).Parts
 	out := make([]heldPlace, len(parts))
@@ -151,7 +158,9 @@ var (
 	heldInk   = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: absolute; inset: 0; transform-origin: 0 50%; translate: var(--start) 0; scale: var(--size) 1; background: color-mix(in srgb, var(--ink) var(--step), var(--fw-surface-elev))"),
 			// The stripes lie along the bar, because scale would squeeze any others together.
-			css.AttrSel(`[data-doubt="true"]`, css.Decls("background: repeating-linear-gradient(0deg, color-mix(in srgb, var(--ink) var(--step), var(--fw-surface-elev)) 0 0.25rem, var(--fw-surface-elev) 0.25rem 0.4375rem)")),
+			// Tile a single linear-gradient instead of repeating-linear-gradient: Firefox drops
+			// repeating-linear-gradient on wide bars scaled horizontally via scale: var(--size) 1.
+			css.AttrSel(`[data-doubt="true"]`, css.Decls("background: linear-gradient(0deg, color-mix(in srgb, var(--ink) var(--step), var(--fw-surface-elev)) 0 0.25rem, var(--fw-surface-elev) 0.25rem 0.4375rem) 0 0 / 100% 0.4375rem repeat-y")),
 			css.AttrSel(`[data-on="false"]`, css.Decls("opacity: 0.45")), heldMoves)
 	}}
 	// The cut lies at the start of each part but the first. It is as long as the bar, because a

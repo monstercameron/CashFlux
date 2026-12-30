@@ -66,7 +66,7 @@ async function corruptDatasetRecord(app) {
   );
 }
 
-test.describe("storage: passcode-locked household recovers from a damaged dataset record", { tag: "@prod" }, () => {
+test.describe("storage: passcode-locked household recovers from a damaged dataset record", () => {
   test("set passcode → save basis → damage cashflux:dataset → reload → unlock → household recovered", async ({ app }) => {
     const PIN = "cashflux77";
     await nav(app, "/settings");

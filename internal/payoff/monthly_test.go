@@ -145,8 +145,8 @@ func TestTheFirstMonthsOfAnyPlan(t *testing.T) {
 	debts := []Debt{{ID: "card", Balance: 100000, AprPercent: 24, MinPayment: 1000, Ahead: 400}, {ID: "gone"}, {ID: "loan", Balance: 5000, MinPayment: 2500}}
 	got, err := Months(debts, 0, Avalanche, 2)
 	want := []DebtOutcome{
-		{ID: "card", Interest: 4028, Paid: 1600, Rows: []DebtMonth{{2000, 600, 101400}, {2028, 1000, 102428}}},
-		{ID: "loan", Month: 2, Paid: 5000, Rows: []DebtMonth{{0, 2500, 2500}, {0, 2500, 0}}},
+		{ID: "card", Interest: 4028, Paid: 1600, Rows: []DebtMonth{{2000, 600, 101400, 600}, {2028, 1000, 102428, 1000}}},
+		{ID: "loan", Month: 2, Paid: 5000, Rows: []DebtMonth{{0, 2500, 2500, 2500}, {0, 2500, 0, 2500}}},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("%+v, %v", got, err)

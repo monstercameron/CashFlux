@@ -5,13 +5,21 @@ package syncengine
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"sort"
+	"time"
 
+	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/datasetguard"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
+
+// RecordChange aliases store.RecordChange so kernel model tests can drive ReconcileBatches and
+// MergeDatasets directly without importing internal/store.
+type RecordChange = store.RecordChange
 
 // MergePreference decides which side wins when both devices modified the exact
 // same record offline during an explicit conflict merge.
@@ -34,11 +42,47 @@ type ReconcileResult struct {
 	// ApplySnapshotJSON is non-empty when remote changes include a full
 	// snapshot replacement that can be fast-forwarded cleanly.
 	ApplySnapshotJSON json.RawMessage
+	// Choice says what went by the choices that made the whole copies of others, when each of them says so.
+	Choice *Choice
 	// ApplyRecords contains the ordered remote record transitions to replay
 	// live in place (after ApplySnapshotJSON, if any).
 	ApplyRecords []store.RecordChange
+	// RewritePending updates or removes local pending records after an automatic
+	// merge (such as combining alerts from both devices without a conflict).
+	// A nil value removes the key from pending outbox entries; a non-nil change
+	// replaces or appends it so the merged state propagates to the server.
+	RewritePending map[RecordKey]*store.RecordChange
 	// Units are what ApplyRecords count their amounts in.
 	Units currency.Units
+}
+
+// isHistoryHousekeeping reports whether c is an audit_log deletion or value-pruning update from
+// Kernel.TrimHistory. Housekeeping belongs to each device and never syncs, collides, or counts.
+func isHistoryHousekeeping(c store.RecordChange) bool {
+	if c.Table != auditLogTable || c.Before == nil {
+		return false
+	}
+	if c.After == nil {
+		return true
+	}
+	var e auditlog.Entry
+	if json.Unmarshal(c.After, &e) != nil {
+		return false
+	}
+	return e.Dropped || e.Whole || e.Command == "history.trim"
+}
+
+func filterNonHousekeeping(changes []store.RecordChange) []store.RecordChange {
+	if len(changes) == 0 {
+		return nil
+	}
+	out := make([]store.RecordChange, 0, len(changes))
+	for _, c := range changes {
+		if !isHistoryHousekeeping(c) {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // ReconcileBatches compares unpushed local changes against decrypted remote
@@ -49,6 +93,7 @@ func ReconcileBatches(localPending []store.RecordChange, localHasSnapshot bool, 
 	if len(remote) == 0 {
 		return ReconcileResult{}
 	}
+	localPending = filterNonHousekeeping(localPending)
 	localDirty := len(localPending) > 0 || localHasSnapshot
 	localKeys := make(map[RecordKey]struct{}, len(localPending))
 	for _, c := range localPending {
@@ -70,7 +115,7 @@ func ReconcileBatches(localPending []store.RecordChange, localHasSnapshot bool, 
 	if res.HasConflict {
 		// Record any overlapping record keys for conflict diagnostics too.
 		for _, batch := range remote {
-			for _, c := range batch.Changes {
+			for _, c := range filterNonHousekeeping(batch.Changes) {
 				k := RecordKey{Table: c.Table, ID: c.ID}
 				if _, ok := localKeys[k]; ok {
 					collidingSet[k] = struct{}{}
@@ -91,14 +136,14 @@ func ReconcileBatches(localPending []store.RecordChange, localHasSnapshot bool, 
 	// Fast-forward from the latest remote snapshot if one exists (local is clean).
 	startIdx := 0
 	if lastSnapIdx >= 0 {
-		res.ApplySnapshotJSON = remote[lastSnapIdx].SnapshotJSON
+		res.ApplySnapshotJSON, res.Choice = remote[lastSnapIdx].SnapshotJSON, choiceIn(remote)
 		startIdx = lastSnapIdx + 1
 	}
 
 	var toApply []store.RecordChange
 	for i := startIdx; i < len(remote); i++ {
 		batch := remote[i]
-		for _, c := range store.CoalesceChanges(batch.Changes) {
+		for _, c := range filterNonHousekeeping(store.CoalesceChanges(batch.Changes)) {
 			k := RecordKey{Table: c.Table, ID: c.ID}
 			if _, ok := localKeys[k]; ok {
 				collidingSet[k] = struct{}{}
@@ -111,7 +156,34 @@ func ReconcileBatches(localPending []store.RecordChange, localHasSnapshot bool, 
 		collidingSet[k] = struct{}{}
 	}
 
+	if baseCurrencyConflict(localPending, toApply) {
+		collidingSet[RecordKey{Table: "settings", ID: "app"}] = struct{}{}
+		res.HasConflict = true
+		res.CollidingKeys = sortedRecordKeys(collidingSet)
+		return res
+	}
+
+	var gaveWay map[RecordKey]*store.RecordChange
+	toApply, gaveWay = settleWorkedOut(localPending, toApply, collidingSet)
+	res.RewritePending = gaveWay
+
 	if len(collidingSet) > 0 {
+		apply, rewrite, remaining, handled, err := reconcileIdenticalAndAutoMergeable(localPending, toApply, collidingSet)
+		if handled && err == nil && len(remaining) == 0 {
+			var uErr error
+			if res.Units, uErr = unitsOf(remote[startIdx:]); uErr != nil {
+				res.HasConflict = true
+				return res
+			}
+			res.ApplyRecords = apply
+			maps.Copy(gaveWay, rewrite)
+			return res
+		}
+		if handled && err == nil && len(remaining) > 0 {
+			res.HasConflict = true
+			res.CollidingKeys = remaining
+			return res
+		}
 		res.HasConflict = true
 		res.CollidingKeys = sortedRecordKeys(collidingSet)
 		return res
@@ -140,7 +212,7 @@ func crossed(log []logEntry) (keys []RecordKey, conflict bool) {
 	theirs, found := map[RecordKey]struct{}{}, map[RecordKey]struct{}{}
 	snapshot, any := false, false
 	for _, entry := range log {
-		changes := store.CoalesceChanges(entry.batch.Changes)
+		changes := filterNonHousekeeping(store.CoalesceChanges(entry.batch.Changes))
 		if !entry.own {
 			if entry.batch.Kind == BatchKindSnapshot {
 				any, snapshot = true, true
@@ -162,6 +234,9 @@ func crossed(log []logEntry) (keys []RecordKey, conflict bool) {
 		}
 		for _, key := range lostAccounts(changes, others) {
 			found[key] = struct{}{}
+		}
+		if baseCurrencyConflict(changes, others) {
+			found[RecordKey{Table: "settings", ID: "app"}] = struct{}{}
 		}
 	}
 	return sortedRecordKeys(found), conflict || len(found) > 0
@@ -210,6 +285,9 @@ type MergeSummary struct {
 	Collisions    int
 	Preference    MergePreference
 	MergedRecords int
+	KeptCommands  int
+	Dropped       []auditlog.Entry
+	PaidTwice     []PaidTwice
 }
 
 func loadJSONIntoStore(db *store.SQLiteStore, raw []byte) error {
@@ -237,6 +315,15 @@ func exportJSONFromStore(db *store.SQLiteStore) ([]byte, error) {
 // of things that people decided one by one keep what both sides added (see keepLists). When localPending is empty (e.g., two full snapshots
 // diverged across a truncated log), it merges entity collections cleanly by ID.
 func MergeDatasets(localJSON, serverJSON []byte, localPending []store.RecordChange, colliding []RecordKey, prefer MergePreference) ([]byte, MergeSummary, error) {
+	merged, summary, _, err := mergeDatasetsWithChangesAt(localJSON, serverJSON, localPending, colliding, prefer, time.Time{})
+	return merged, summary, err
+}
+
+func mergeDatasetsWithChanges(localJSON, serverJSON []byte, localPending []store.RecordChange, colliding []RecordKey, prefer MergePreference) ([]byte, MergeSummary, []store.RecordChange, error) {
+	return mergeDatasetsWithChangesAt(localJSON, serverJSON, localPending, colliding, prefer, time.Time{})
+}
+
+func mergeDatasetsWithChangesAt(localJSON, serverJSON []byte, localPending []store.RecordChange, colliding []RecordKey, prefer MergePreference, refTime time.Time) ([]byte, MergeSummary, []store.RecordChange, error) {
 	if prefer != PreferLocal && prefer != PreferServer {
 		prefer = PreferLocal
 	}
@@ -247,13 +334,21 @@ func MergeDatasets(localJSON, serverJSON []byte, localPending []store.RecordChan
 		for _, k := range colliding {
 			collidingSet[k] = struct{}{}
 		}
+		serverDS, err := store.Import(serverJSON)
+		if err != nil {
+			return nil, summary, nil, fmt.Errorf("syncengine: import server dataset for merge: %w", err)
+		}
 		db, err := store.NewMemory()
 		if err != nil {
-			return nil, summary, fmt.Errorf("syncengine: open merge store: %w", err)
+			return nil, summary, nil, fmt.Errorf("syncengine: open merge store: %w", err)
 		}
 		defer db.Close()
-		if err := loadJSONIntoStore(db, serverJSON); err != nil {
-			return nil, summary, fmt.Errorf("syncengine: import server dataset for merge: %w", err)
+		if err := db.Load(serverDS); err != nil {
+			return nil, summary, nil, fmt.Errorf("syncengine: load server dataset for merge: %w", err)
+		}
+		beforeCur, err := db.ChangeCursor()
+		if err != nil {
+			return nil, summary, nil, fmt.Errorf("syncengine: read merge cursor: %w", err)
 		}
 		var toReplay []store.RecordChange
 		for _, c := range flatten(localPending) {
@@ -269,54 +364,77 @@ func MergeDatasets(localJSON, serverJSON []byte, localPending []store.RecordChan
 		}
 		localDS, err := store.Import(localJSON)
 		if err != nil {
-			return nil, summary, fmt.Errorf("syncengine: import local dataset for merge: %w", err)
-		}
-		serverDS, err := store.Import(serverJSON)
-		if err != nil {
-			return nil, summary, fmt.Errorf("syncengine: import server dataset for merge: %w", err)
+			return nil, summary, nil, fmt.Errorf("syncengine: import local dataset for merge: %w", err)
 		}
 		units, err := store.JoinUnits(serverDS, localDS)
 		if err != nil {
-			return nil, summary, fmt.Errorf("syncengine: merge the copies: %w", err)
+			return nil, summary, nil, fmt.Errorf("syncengine: merge the copies: %w", err)
 		}
-		toReplay, err = keepWhole(sideOf(localDS), sideOf(serverDS), toReplay, prefer)
+		var plan wholePlan
+		toReplay, plan, err = keepWhole(localDS, serverDS, localPending, toReplay, colliding, prefer, refTime)
 		if err != nil {
-			return nil, summary, err
+			return nil, summary, nil, err
 		}
 		if err := db.ReplayFrom(toReplay, units); err != nil {
-			return nil, summary, fmt.Errorf("syncengine: replay local changes onto server: %w", err)
+			return nil, summary, nil, fmt.Errorf("syncengine: replay local changes onto server: %w", err)
 		}
 		mergedDS, err := db.Snapshot()
 		if err != nil {
-			return nil, summary, fmt.Errorf("syncengine: read merged dataset: %w", err)
+			return nil, summary, nil, fmt.Errorf("syncengine: read merged dataset: %w", err)
 		}
+		prePostprocess := mergedDS
+		prePostprocess.KV = copyStringMap(mergedDS.KV)
+		prePostprocess.SettingsKV = copyStringMap(mergedDS.SettingsKV)
+
+		plan.work.note(&mergedDS)
 		mergedDS.Settings.TwoDecimals = units
-		addRates(&mergedDS.Settings, serverDS.Settings)
-		addRates(&mergedDS.Settings, localDS.Settings)
-		if err := keepLists(&mergedDS, localPending, localDS.KV, serverDS.KV, prefer); err != nil {
-			return nil, summary, err
+		baseSettings := settingsBefore(localPending)
+		addRates(&mergedDS.Settings, serverDS.Settings, baseSettings)
+		if baseSettings != nil {
+			addRates(&mergedDS.Settings, localDS.Settings, baseSettings)
+		}
+		if err := keepLists(&mergedDS, localPending, plan.adjLocal, plan.adjServer, plan.adjustedLists, plan.takenBack, prefer); err != nil {
+			return nil, summary, nil, err
+		}
+		if err := keepAlerts(&mergedDS, localPending, localDS.KV, serverDS.KV); err != nil {
+			return nil, summary, nil, err
+		}
+		talks, err := keepTalks(&mergedDS, localPending, localDS, serverDS, prefer)
+		if err != nil {
+			return nil, summary, nil, err
+		}
+		extraRepairs, twice, err := repairPostMerge(&mergedDS, localDS, serverDS, localPending, refTime)
+		if err != nil {
+			return nil, summary, nil, err
+		}
+		extraRepairs = append(extraRepairs, talks...)
+		resolvedChanges, err := collectResolvedChanges(db, beforeCur, prePostprocess, mergedDS, units, extraRepairs...)
+		if err != nil {
+			return nil, summary, nil, err
 		}
 		merged, err := store.Export(mergedDS)
 		if err != nil {
-			return nil, summary, fmt.Errorf("syncengine: export merged dataset: %w", err)
+			return nil, summary, nil, fmt.Errorf("syncengine: export merged dataset: %w", err)
 		}
 		summary.MergedRecords = len(toReplay)
-		return merged, summary, nil
+		summary.KeptCommands = plan.kept
+		summary.Dropped, summary.PaidTwice = plan.dropped, twice
+		return merged, summary, resolvedChanges, nil
 	}
 
 	// Snapshot-vs-snapshot fallback: merge typed Dataset collections by ID and
 	// validate round-trip through SQLiteStore.
 	localDS, err := store.Import(localJSON)
 	if err != nil {
-		return nil, summary, fmt.Errorf("syncengine: import local dataset: %w", err)
+		return nil, summary, nil, fmt.Errorf("syncengine: import local dataset: %w", err)
 	}
 	serverDS, err := store.Import(serverJSON)
 	if err != nil {
-		return nil, summary, fmt.Errorf("syncengine: import server dataset: %w", err)
+		return nil, summary, nil, fmt.Errorf("syncengine: import server dataset: %w", err)
 	}
 	units, err := store.JoinUnits(serverDS, localDS)
 	if err != nil {
-		return nil, summary, fmt.Errorf("syncengine: merge the copies: %w", err)
+		return nil, summary, nil, fmt.Errorf("syncengine: merge the copies: %w", err)
 	}
 	base, overlay := serverDS, localDS
 	if prefer == PreferServer {
@@ -324,26 +442,193 @@ func MergeDatasets(localJSON, serverJSON []byte, localPending []store.RecordChan
 	}
 	mergedDS := mergeTypedDatasetsFull(base, overlay)
 	mergedDS.Settings.TwoDecimals = units
-	addRates(&mergedDS.Settings, base.Settings)
-	if err := keepLists(&mergedDS, nil, localDS.KV, serverDS.KV, prefer); err != nil {
-		return nil, summary, err
+	addRates(&mergedDS.Settings, base.Settings, nil)
+	if err := keepLists(&mergedDS, nil, localDS, serverDS, nil, nil, prefer); err != nil {
+		return nil, summary, nil, err
+	}
+	if err := keepAlerts(&mergedDS, nil, localDS.KV, serverDS.KV); err != nil {
+		return nil, summary, nil, err
+	}
+	if _, err := keepTalks(&mergedDS, nil, localDS, serverDS, prefer); err != nil {
+		return nil, summary, nil, err
 	}
 	raw, err := store.Export(mergedDS)
 	if err != nil {
-		return nil, summary, fmt.Errorf("syncengine: export merged snapshot: %w", err)
+		return nil, summary, nil, fmt.Errorf("syncengine: export merged snapshot: %w", err)
 	}
-	// Validate via SQLite round-trip so foreign/schema invariants hold.
+	// Validate via SQLite round-trip so foreign/schema invariants hold, and apply
+	// whole-batch overrides so diverged multi-record commands stay atomic here too.
 	db, err := store.NewMemory()
 	if err != nil {
-		return nil, summary, fmt.Errorf("syncengine: open validation store: %w", err)
+		return nil, summary, nil, fmt.Errorf("syncengine: open validation store: %w", err)
 	}
 	defer db.Close()
 	if err := loadJSONIntoStore(db, raw); err != nil {
-		return nil, summary, fmt.Errorf("syncengine: validate merged snapshot: %w", err)
+		return nil, summary, nil, fmt.Errorf("syncengine: validate merged snapshot: %w", err)
 	}
-	out, err := exportJSONFromStore(db)
+	overrides, snapPlan, err := keepWholeSnapshot(localDS, serverDS, prefer, refTime)
 	if err != nil {
-		return nil, summary, fmt.Errorf("syncengine: export validated merge: %w", err)
+		return nil, summary, nil, err
 	}
-	return out, summary, nil
+	summary.KeptCommands = snapPlan.kept
+	summary.Dropped = snapPlan.dropped
+	if len(overrides) > 0 || len(snapPlan.adjustedLists) > 0 {
+		if len(overrides) > 0 {
+			if err := db.ReplayFrom(overrides, units); err != nil {
+				return nil, summary, nil, fmt.Errorf("syncengine: keep whole snapshot records: %w", err)
+			}
+		}
+		mergedDS, err = db.Snapshot()
+		if err != nil {
+			return nil, summary, nil, fmt.Errorf("syncengine: read merged snapshot: %w", err)
+		}
+		snapPlan.work.note(&mergedDS)
+		mergedDS.Settings.TwoDecimals = units
+		addRates(&mergedDS.Settings, base.Settings, nil)
+		if err := keepLists(&mergedDS, nil, snapPlan.adjLocal, snapPlan.adjServer, snapPlan.adjustedLists, nil, prefer); err != nil {
+			return nil, summary, nil, err
+		}
+		if err := keepAlerts(&mergedDS, nil, localDS.KV, serverDS.KV); err != nil {
+			return nil, summary, nil, err
+		}
+		if _, summary.PaidTwice, err = repairPostMerge(&mergedDS, localDS, serverDS, nil, refTime); err != nil {
+			return nil, summary, nil, err
+		}
+		out, err := store.Export(mergedDS)
+		if err != nil {
+			return nil, summary, nil, fmt.Errorf("syncengine: export validated merge: %w", err)
+		}
+		return out, summary, nil, nil
+	}
+	mergedDS, err = db.Snapshot()
+	if err != nil {
+		return nil, summary, nil, fmt.Errorf("syncengine: read validated snapshot: %w", err)
+	}
+	if _, summary.PaidTwice, err = repairPostMerge(&mergedDS, localDS, serverDS, nil, refTime); err != nil {
+		return nil, summary, nil, err
+	}
+	out, err := store.Export(mergedDS)
+	if err != nil {
+		return nil, summary, nil, fmt.Errorf("syncengine: export validated merge: %w", err)
+	}
+	return out, summary, nil, nil
+}
+
+func settingsBefore(localPending []store.RecordChange) *store.Settings {
+	for _, c := range store.CoalesceChanges(localPending) {
+		if c.Table != "settings" || c.ID != "app" || len(c.Before) == 0 {
+			continue
+		}
+		var s store.Settings
+		if json.Unmarshal(c.Before, &s) == nil {
+			return &s
+		}
+	}
+	return nil
+}
+
+func copyStringMap(in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+
+func collectResolvedChanges(
+	db *store.SQLiteStore,
+	beforeCur uint64,
+	prePostprocess, mergedDS store.Dataset,
+	units currency.Units,
+	extraChanges ...store.RecordChange,
+) ([]store.RecordChange, error) {
+	postChanges, err := postprocessRecordChanges(prePostprocess, mergedDS)
+	if err != nil {
+		return nil, fmt.Errorf("syncengine: collect post-merge changes: %w", err)
+	}
+	postChanges = append(postChanges, extraChanges...)
+	if len(postChanges) > 0 {
+		if err := db.ReplayFrom(postChanges, units); err != nil {
+			return nil, fmt.Errorf("syncengine: replay post-merge changes: %w", err)
+		}
+	}
+	_, resolvedChanges, err := db.ChangesSince(beforeCur)
+	if errors.Is(err, store.ErrCaptureExpired) {
+		// Never return partial resolved changes; leave nil so a follow-up merge treats the
+		// snapshot as unexplained rather than missing deletions.
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("syncengine: read merged changes: %w", err)
+	}
+	return store.CoalesceChanges(resolvedChanges), nil
+}
+
+func postprocessRecordChanges(before, after store.Dataset) ([]store.RecordChange, error) {
+	var out []store.RecordChange
+	diffMap := func(table string, bm, am map[string]string) error {
+		seen := make(map[string]struct{}, len(bm)+len(am))
+		for k := range bm {
+			seen[k] = struct{}{}
+		}
+		for k := range am {
+			seen[k] = struct{}{}
+		}
+		for k := range seen {
+			bv, inB := bm[k]
+			av, inA := am[k]
+			if inB == inA && bv == av {
+				continue
+			}
+			var bRaw, aRaw json.RawMessage
+			var err error
+			if inB {
+				if bRaw, err = json.Marshal(bv); err != nil {
+					return err
+				}
+			}
+			if inA {
+				if aRaw, err = json.Marshal(av); err != nil {
+					return err
+				}
+			}
+			out = append(out, store.RecordChange{Table: table, ID: k, Before: bRaw, After: aRaw})
+		}
+		return nil
+	}
+	if err := diffMap(valueTable, before.KV, after.KV); err != nil {
+		return nil, err
+	}
+	if err := diffMap(settingValueTable, before.SettingsKV, after.SettingsKV); err != nil {
+		return nil, err
+	}
+	bSet, err := json.Marshal(before.Settings)
+	if err != nil {
+		return nil, fmt.Errorf("marshal settings before postprocess: %w", err)
+	}
+	aSet, err := json.Marshal(after.Settings)
+	if err != nil {
+		return nil, fmt.Errorf("marshal settings after postprocess: %w", err)
+	}
+	if !bytes.Equal(bSet, aSet) {
+		out = append(out, store.RecordChange{Table: "settings", ID: "app", Before: bSet, After: aSet})
+	}
+	beforeAudits := make(map[string]bool, len(before.AuditEntries))
+	for _, e := range before.AuditEntries {
+		beforeAudits[e.ID] = true
+	}
+	for _, e := range after.AuditEntries {
+		if beforeAudits[e.ID] {
+			continue
+		}
+		raw, err := json.Marshal(e)
+		if err != nil {
+			return nil, fmt.Errorf("marshal joined audit entry %s: %w", e.ID, err)
+		}
+		out = append(out, store.RecordChange{Table: auditLogTable, ID: e.ID, After: raw})
+	}
+	return out, nil
 }

@@ -2,7 +2,11 @@
 
 package domain
 
-import "math"
+import (
+	"math"
+
+	"github.com/monstercameron/CashFlux/internal/money"
+)
 
 // TxnDirection records whether a quick-template posts money out (an expense) or
 // in (income). Because there is no bank sync, users enter transactions by hand,
@@ -40,6 +44,9 @@ type TxnTemplate struct {
 	AmountMinor int64        `json:"amountMinor"`
 	Currency    string       `json:"currency,omitempty"`
 	Direction   TxnDirection `json:"direction,omitempty"`
+	// Assumed is the amount as it was when an older record without a currency was given one, and nothing said that
+	// it is the right one. While it still is the amount, the household is asked.
+	Assumed *money.Money `json:"assumed,omitempty"`
 	// Note is copied into the new transaction's Desc when the template is applied
 	// (the quick-add form requires a description). Kept as "note" here because from
 	// the user's point of view it is the memo they attached to the favourite.

@@ -3,6 +3,7 @@ The exported API of internal/kernel/settings. Written by: go run ./tools/kernelg
 const AIKey
 const AIOff
 const AIServer
+const AboutAssumed
 const AboutBackup
 const AboutMissingRate
 const AboutOldRates
@@ -13,9 +14,12 @@ const AlertBalances
 const AlertBills
 const AlertBudgets
 const AlertLarge
+const AlertLimit
 const AlertLow
 const AlertMissing
 const AlertPay
+const AlertPayLate
+const AlertShort
 const AlertSummary
 const AlertTasks
 const AlertUnusual
@@ -23,6 +27,10 @@ const AsksAmount
 const AsksDays
 const AsksNothing
 const AsksRhythm
+const AssumedBill
+const AssumedBudget
+const AssumedTemplate
+const AssumedTransfer
 const CopyBack
 const CopyBulk
 const CopyConflict
@@ -40,35 +48,42 @@ const CopySync
 const CornersRound
 const CornersSoft
 const CornersSquare
+const DateLong
 const ExportEmergency
 const ExportJSON
 const ExportLog
 const ExportLook
 const ExportSQLite
-const ExportTexts
 const ExportTransactions
 const FieldChoice
 const FieldDate
 const FieldNumber
 const FieldText
 const FieldYesNo
+const FindingCategoryDirection
+const FindingElsewhere
 const FindingEmptyBudget
 const FindingHalf
+const FindingMoneyBackCategory
 const FindingNoAccount
 const FindingNoCategory
 const FindingNoFile
 const FindingNoMember
+const FindingNotHere
 const FindingPaidTwice
+const FindingSplitCategory
+const FindingTransferExtras
 const FindingUnnamed
+const FindingWrong
 const HouseholdsFailed
 const HouseholdsReady
 const HouseholdsUnknown
 const IncomingBackup
 const IncomingHousehold
 const IncomingLook
-const IncomingTexts
 const IncomingTransactions
 const IncomingWorkspace
+const LeastPassphrase
 const Monthly
 const PermissionNone
 const PermissionOff
@@ -86,9 +101,14 @@ const ProblemAILimit
 const ProblemAIPrice
 const ProblemAddress
 const ProblemAnswer
+const ProblemAnswerCurrency
+const ProblemAnswerThen
+const ProblemBusy
 const ProblemChoice
 const ProblemChoiceUsed
 const ProblemChoices
+const ProblemCodeNotSaved
+const ProblemCodeRefused
 const ProblemColour
 const ProblemCopyMembers
 const ProblemCurrency
@@ -104,6 +124,7 @@ const ProblemKeyRefused
 const ProblemKeyUsed
 const ProblemLanguage
 const ProblemLimit
+const ProblemLimitTooHigh
 const ProblemMember
 const ProblemName
 const ProblemNeedsPassphrase
@@ -114,22 +135,38 @@ const ProblemNoRelay
 const ProblemNoRoom
 const ProblemNoServer
 const ProblemNotHere
+const ProblemNotKept
 const ProblemNotServer
 const ProblemOff
+const ProblemOldPassword
 const ProblemOpen
 const ProblemOtherName
+const ProblemOtherPasscode
+const ProblemOtherWay
 const ProblemOwnAddress
 const ProblemPage
 const ProblemPasscode
 const ProblemPassphrase
+const ProblemPassphraseEasy
 const ProblemPassword
+const ProblemPasswordLong
 const ProblemQuiet
 const ProblemRate
 const ProblemSample
 const ProblemSampleMembers
 const ProblemScale
 const ProblemSignIn
+const ProblemSignInAgain
 const ProblemSignIns
+const ProblemSignedIn
+const ProblemSilentAccount
+const ProblemSilentDelete
+const ProblemSilentPassword
+const ProblemSilentReset
+const ProblemSilentSignIn
+const ProblemSilentStart
+const ProblemSuspended
+const ProblemSyncPasscode
 const ProblemTaken
 const ProblemTooLarge
 const ProblemTooLong
@@ -143,9 +180,16 @@ const ProblemWait
 const ProblemWeak
 const ProblemWorkspaceDeleted
 const ProblemWrongPassphrase
+const ProtectionFine
+const ProtectionShort
+const ProtectionWaits
 const ResolveCombine
 const ResolveHere
 const ResolveServer
+const RuleChoice
+const RuleField
+const RuleFieldFilled
+const RuleFieldUsed
 const SavingFails
 const SavingQuiet
 const SavingStopped
@@ -170,6 +214,7 @@ const TroubleDamaged
 const TroubleEarlier
 const TroubleGone
 const TroubleLocked
+const TroubleMissing
 const TroubleNewer
 const TroubleNoRoom
 const TroubleOther
@@ -180,6 +225,15 @@ const TroubleRefused
 const TroubleServer
 const TroubleUnread
 const TroubleUnusable
+const TwiceAccount
+const TwiceBoth
+const TwiceCategory
+const TwiceGone
+const TwiceLess
+const TwiceParted
+const TwiceRun
+const TwiceSpare
+const TwiceStatement
 const TypefaceCashFlux
 const TypefaceDevice
 const TypefaceSerif
@@ -187,20 +241,33 @@ const WeekMonday
 const WeekSaturday
 const WeekSunday
 const Weekly
+const WrongRate
+const WrongSaved
+func (RecoveryCode) String() string
+func (c RecoveryCode) GoString() string
+func (k FindingKind) Calm() bool
 func (s SyncState) Waits() bool
 func AgeChoices() []int
 func Invariants() []kernel.Hook
+func IsRestored(name string) bool
 func LockMinutes() []int
 func LocksLater(from, to int) bool
+func LookForFile(value func(name string) string) (json.RawMessage, error)
+func LookFromFile(look, theme string, value func(name string) string) (json.RawMessage, error)
 func New(*kernel.Kernel) API
 func NewWithHost(k *kernel.Kernel, host Host) API
 func NewWithHostAndDesk(k *kernel.Kernel, host Host, desk *aidesk.Desk) API
 func NotHere(err error) bool
+func NoteRestored(values map[string]string, r Restored)
+func PasscodeProblem(code string, forSync bool) (string, []any)
+func PassphraseProblem(text string) string
 func Reactions() []kernel.Hook
+func RestoredSince(here, there map[string]string) Restored
 type AI interface {
 AIDevice
 // SetAILimit sets what AI may cost in a calendar month, for the household. Nil is no limit. It is
-// refused with ProblemLimit at "limit" unless it is above zero and in US dollars.
+// refused at "limit" with ProblemLimit unless it is above zero and in US dollars, and with
+// ProblemLimitTooHigh when it is more than can be counted.
 SetAILimit(ctx context.Context, limit *money.Money) (kernel.Receipt, error)
 // SetAIText saves what every answer should follow, and the facts to remember, for the household.
 // It is refused at "facts" with ProblemTooLong for a fact that is longer than its argument says,
@@ -259,6 +326,13 @@ type API interface {
 // Page returns what to say first and one line about each section.
 Page(ctx context.Context) (Page, error)
 
+// Unusable returns what is saved and cannot be right. Pages open without it, so the app names it above every
+// page. Checks has all of it too.
+Unusable(ctx context.Context) ([]Wrong, error)
+// Renew removes a saved choice or list that nobody can read, so that the usual one counts until somebody
+// chooses again. An Undo brings the text back. It fails with kernel.ErrNotFound for one that can be read.
+Renew(ctx context.Context, name string) (kernel.Receipt, error)
+
 // Currencies returns the main currency and the exchange rates.
 Currencies(ctx context.Context) (Currencies, error)
 // PreviewRate returns what a rate would do. It is refused as SetRate is.
@@ -291,6 +365,13 @@ PreviewBase(ctx context.Context, draft BaseDraft) (BaseChange, error)
 // ProblemUnread at "code", because nobody could say that rate in the new main currency. The stamp
 // is that of the preview the person saw.
 SetBase(ctx context.Context, draft BaseDraft, stamp kernel.Stamp) (kernel.Receipt, error)
+// Assumed returns the older amounts of budgets, bills, transfers still to be made and templates that do not say
+// their currency, with what each answer makes of them. It is empty when there are none.
+Assumed(ctx context.Context) (Assumed, error)
+// NameAssumed writes an answer into all of Assumed.Amounts, in one step. A currency that CashFlux does not know
+// is ProblemAnswerCurrency at "currency". An answer without Then that could mean two amounts is
+// ProblemAnswerThen at "then". Stamp is that of Assumed.
+NameAssumed(ctx context.Context, answer Answer, stamp kernel.Stamp) (kernel.Receipt, error)
 
 // Calendar returns how days are counted and written.
 Calendar(ctx context.Context) (Calendar, error)
@@ -364,7 +445,7 @@ KindAlertAbout
 SyncSyncState
 // Currency is the missing one for AboutMissingRate, the first by code when there are several.
 Currencystring
-// Count is the accounts not counted for that currency, the days since the last backup, or the
+// Count is the accounts not counted for that currency, or zero when only something else needs its rate, the days since the last backup, or the
 // rates that are old.
 Countint
 }
@@ -418,6 +499,7 @@ Name, Partstring
 Before, Aftermoney.Money
 }
 type Amounts struct{ Workspaces, Accounts, Transactions, Budgets, Goals, Files int }
+type Answer = mainmoney.Answer
 type Appearance struct {
 CanEditbool
 LookLook
@@ -435,6 +517,28 @@ Accents[]string
 Pages[]MenuPage
 }
 type Asks string
+type Assumed struct {
+// Currency is the one they count in.
+Currencystring
+Amounts[]AssumedAmount
+// Readings are what the answers lead to: first those with the currencies that the books name, then those with
+// every other one.
+Readings[]AssumedReading
+Stampkernel.Stamp
+}
+type AssumedAmount struct {
+KindAssumedKind
+Namestring
+// Amount is what it counts for now.
+Amountmoney.Money
+}
+type AssumedKind string
+type AssumedReading struct {
+Answer
+// Likely is set for a currency that the household has or ever had a rate for, or an account in.
+Likelybool
+Amounts[]money.Money
+}
 type BaseChange struct {
 // Rates are all rates after the change, by code. Before is nil for the old main currency.
 Rates[]RateMove
@@ -469,6 +573,8 @@ WeekStartWeekStart
 Paydaytime.Time
 DateStyleDateStyle
 DateStyles[]DateExample
+// Dates is how days are written for whoever uses the app: their own choice, else DateStyle.
+DatesDateStyle
 // Language is the tag in use, such as "en", and Languages those there are texts for.
 Languagestring
 Languages[]Language
@@ -488,6 +594,14 @@ IDstring
 // Differences are the first six, by kind and then by name, and More how many others there are.
 Differences[]Difference
 Moreint
+// CombineDrops lists the commands that choosing Combine both will drop, newest first.
+CombineDrops[]DroppedChange
+// CombineBlocked is true when both sides lack enough history values to take a colliding
+// command back safely, so only the two whole-copy choices are offered.
+CombineBlockedbool
+// Restored is the backup that was put in place of the household on one side only. Its days are
+// those of this device, and its At is zero when there was none.
+RestoredRestored
 }
 type Contrast struct {
 Darkbool
@@ -543,10 +657,34 @@ type Difference struct {
 Record, Namestring
 // Here and There are its amounts, when that is what differs. Both are nil otherwise.
 Here, There*money.Money
-// GoneHere and GoneThere: one side deleted it.
+// GoneHere and GoneThere: one side deleted it while the other changed it.
 GoneHere, GoneTherebool
+// NewHere and NewThere: one side added it since the last sync.
+NewHere, NewTherebool
+}
+type DroppedChange struct {
+// Kind is the command kind ("paid", "moved", "bulk", "added", "updated", "deleted", "undone",
+// "redone"), a "conversation" with the assistant, or a saved-value category key (such as "planning", "prefs", "saved-views").
+Kindstring
+// Name is the human name of the primary affected record or setting, when known.
+Namestring
+// Count is how many records a bulk command touched when more than one.
+Countint
+// Payments are the names of all payments, oldest first, when one change was about several. Count is how many.
+Payments[]string
+// Amount and Day are those of a transfer, Kind "transfer", or of a payment that goes with the import named
+// before it, Kind "payment". The Name of a transfer is the account that got the money.
+Amountmoney.Money
+Daytime.Time
 }
 type Erased struct{ Leave string }
+type Exit struct {
+// Deleted is false when this device could not delete the sign-in, and finds it again after the next start.
+Deletedbool
+// Told is false when the server has not confirmed it. It can then count this device as signed in for up to 30
+// days, until SignOutDevice ends that from another device.
+Toldbool
+}
 type ExportKind string
 type Field struct {
 FieldDraft
@@ -597,7 +735,7 @@ Left[]string
 type Files interface {
 Safety(ctx context.Context) (Safety, error)
 // Backup returns one file with every workspace, its files, the look and the settings. With a
-// passphrase it is encrypted; one shorter than 12 characters is refused with ProblemPassphrase at
+// passphrase it is encrypted; one with a PassphraseProblem is refused with it at
 // "passphrase", and an empty one gives an open file. No file of CashFlux ever holds a key, a
 // password, a passcode or the sign-in to a server.
 Backup(ctx context.Context, passphrase string) (File, error)
@@ -651,6 +789,8 @@ Namestring
 Countint
 // Href is where it can be put right.
 Hrefstring
+// Wrong is what Unusable says about it. It is nil for other findings.
+Wrong*unusable.Thing
 }
 type FindingKind string
 type Gate interface {
@@ -714,7 +854,8 @@ type Lock interface {
 LockStatus(ctx context.Context) (LockStatus, error)
 // SetPasscode encrypts the data on this device. Old is ignored unless LockStatus.NeedsOld, and then
 // refused with ProblemPasscode at "old". ProblemWeak at "new" refuses fewer than 4 characters,
-// one character repeated and rows such as 1234. Minutes, sign-ins and sync stay.
+// one character repeated and rows such as 1234, and LockStatus.Syncing says when more is asked. Minutes,
+// sign-ins and sync stay, and the server's copy is sealed anew.
 SetPasscode(ctx context.Context, draft PasscodeDraft) error
 // SetLockMinutes takes one of LockMinutes. With 0 CashFlux locks only when it is closed. When it then
 // LocksLater than now, the passcode is needed as for RemoveLock.
@@ -751,7 +892,8 @@ ClosedSignIns, ClosedAIKeybool
 Minutesint
 // DeviceUnlock is whether the device's own lock opens CashFlux, CanDeviceUnlock whether it could.
 DeviceUnlock, CanDeviceUnlockbool
-// Syncing means that sync is on and would stop with the lock.
+// Syncing means that sync is on for a household of this device. It would stop with the lock, and SetPasscode
+// refuses a PassphraseProblem at "new", because what is on the server opens with the passcode too.
 Syncingbool
 // SignIns are the accounts that have one saved, by name.
 SignIns[]SavedSignIn
@@ -785,7 +927,7 @@ Hiddenbool
 type Opening struct {
 // Sample: the household is the sample one, and nothing else is said.
 Samplebool
-// Synced: sync is on and nothing is wrong with it. Changes may still be on their way.
+// Synced: sync is on for this household (including while waiting for attention).
 Syncedbool
 // Backup is the day of the last backup that the browser took, or zero for none.
 Backuptime.Time
@@ -801,12 +943,23 @@ OpeningOpening
 Alerts[]Alert
 SummarySummary
 }
+type PaidTwice struct {
+Namestring
+// Due is the day on which it is due.
+Duetime.Time
+WhatTwice
+// Amount is only there for TwiceSpare and TwiceRun. Then Name is the account that the money came from, and Due the day
+// of the transfer.
+Amountmoney.Money
+}
 type Palette struct{ Page, Panel, Text, Quiet, MoneyIn, Wrong string }
 type PasscodeDraft struct {
 Old, Newstring
 // Forgot sets the passcode of a paused lock without the old one. ClosedSignIns and ClosedAIKey of
 // LockStatus are deleted in the same step, and nobody can bring them back. Otherwise it does nothing.
 Forgotbool
+// ForSync asks for a passcode that sync can start with, as if LockStatus.Syncing were true.
+ForSyncbool
 }
 type PasswordDraft struct{ Old, New string }
 type Permission string
@@ -834,6 +987,10 @@ CanSubscribebool
 Offercloudoffer.Offer
 }
 type PlanState string
+type Prober interface {
+HasFiles(ctx context.Context) error
+HasBooks(ctx context.Context) error
+}
 type Proposal struct {
 Codestring
 // Worth is one unit of Code in Base, as in Rate.
@@ -890,7 +1047,23 @@ Codestring
 Before*money.Rate
 Aftermoney.Rate
 }
+type RecoveryCode struct {
+// Server is its address without "https://", and Account the user name.
+Server, Accountstring
+// Code is empty when the server's answer with it was lost. Then only another password brings a new one.
+Codestring
+}
+type ResetDraft struct{ Name, Code, New string }
 type Resolution string
+type Restored struct {
+// At is when that happened, and Made when the backup was made. Made is zero when the file does not say.
+Attime.Time`json:"at"`
+Madetime.Time`json:"made,omitzero"`
+// Device is the name of the device where it happened, or empty when nobody knows it.
+Devicestring`json:"device,omitempty"`
+// Here says that it happened on this device.
+Herebool`json:"-"`
+}
 type Rhythm string
 type Safety struct {
 Todaytime.Time
@@ -933,6 +1106,9 @@ Rescue(ctx context.Context) (File, error)
 // StartOver saves what this window shows, now and from now on. It is only there for TroubleDamaged,
 // and what could not be opened stays on the device.
 StartOver(ctx context.Context) error
+// OpenRest opens the household without the changes that cannot be read any more. It is only there for
+// TroubleMissing, and a copy of everything that was there stays on the device.
+OpenRest(ctx context.Context) error
 // SaveAgain saves what this window holds onto the device again after what was saved there vanished
 // (TroubleGone). It writes only while the device is still empty. Only a person may decide this.
 SaveAgain(ctx context.Context) error
@@ -946,6 +1122,10 @@ TroubleTrouble
 Unsavedint
 // Copied means that a copy of this window has all of them.
 Copiedbool
+// Missing is how many saved changes at least cannot be read any more, with TroubleMissing. It is 0 when nobody
+// can tell. Until is when the newest change was made that can still be read, or zero without any.
+Missingint
+Untiltime.Time
 }
 type ServerHousehold struct{ ID, Name string }
 type Service struct {
@@ -1016,14 +1196,31 @@ SyncNow(ctx context.Context) error
 FindServer(ctx context.Context, address string) error
 // SignIn signs in, or makes a new account first. It is refused with ProblemSignIn at "password",
 // without saying whether the name exists, with ProblemTaken at "name" for a new account, and with
-// ProblemPassword at "password" for a new one shorter than 12 characters.
+// ProblemPassword at "password" for a new one shorter than 12 characters. After 15 seconds without an
+// answer ProblemSilentSignIn or ProblemSilentAccount refuses it. An answer that still comes counts, and
+// SyncStatus says so.
 SignIn(ctx context.Context, draft SignInDraft) error
+// ResetPassword gives the account a new password with its recovery code, and signs in. The server signs every other
+// device out and makes a new code, see RecoveryCode. Nothing is deleted, here or there, and the server still cannot
+// read the household: that is closed with the passcode, which stays the one it was, and which a new device needs too.
+// It is refused with ProblemCodeRefused at "code", without saying whether the name exists, with ProblemPassword at
+// "new", and after 15 seconds without an answer with ProblemSilentReset.
+ResetPassword(ctx context.Context, draft ResetDraft) error
 // StartSync turns sync on. With an empty householdID it sends the open workspace, encrypted, to a
 // new household on the server; this is refused with ProblemSample for the sample household. With an
-// existing householdID and the sample open, it fetches the server's household in place of the sample
+// existing householdID that the passcode of this device does not open it is refused with ProblemOtherPasscode at
+// "passcode", and JoinSync takes the right one. With an existing householdID and the sample open, it fetches the server's household in place of the sample
 // and sends nothing from the sample. Nothing is sent before StartSync. It is refused with
-// ProblemNoLock without a passcode.
+// ProblemNoLock without a passcode, and with ProblemSyncPasscode when that has a PassphraseProblem. Without an answer it is refused with ProblemUnreachable when nothing was
+// sent, and with ProblemSilentStart when the server may have got the household. Starting again is then about
+// the same household on the server.
 StartSync(ctx context.Context, householdID string) error
+// JoinSync is StartSync with a household on the server that has another passcode than this device, for example one
+// from before sync asked for a long one. ProblemPasscode refuses it at "passcode".
+JoinSync(ctx context.Context, householdID, passcode string) error
+// Reprotect seals the server's copy with the passcode of this device, for a copy that is ProtectionShort or
+// ProtectionWaits. It is refused with ProblemSyncPasscode when that passcode has a PassphraseProblem itself.
+Reprotect(ctx context.Context) error
 // Unlock enters the passcode that protects the server's copy. ProblemPasscode refuses it at
 // "passcode".
 Unlock(ctx context.Context, passcode string) error
@@ -1035,15 +1232,23 @@ Conflict(ctx context.Context) (Conflict, error)
 Resolve(ctx context.Context, conflictID string, how Resolution) error
 
 // SignOut leaves the account. The data stays here and on the server.
-SignOut(ctx context.Context) error
+SignOut(ctx context.Context) (Exit, error)
 // SignOutDevice makes another device sign in again before it can sync.
 SignOutDevice(ctx context.Context, deviceID string) error
-// SetPassword is refused with ProblemSignIn at "old" and with ProblemPassword at "new".
+// SetPassword is refused with ProblemOldPassword at "old" and with ProblemPassword at "new", and after 15
+// seconds without an answer with ProblemSilentPassword.
 SetPassword(ctx context.Context, draft PasswordDraft) error
+// RecoveryCode is the one that came with a new account or a new password, while SyncStatus.NewCode is set. It is
+// zero otherwise. Nobody can show it again once it was saved, or once the app was closed.
+RecoveryCode(ctx context.Context) (RecoveryCode, error)
+// RecoverySaved forgets the code that the person has seen. It is refused with ProblemCodeNotSaved at "saved" unless
+// they say that they have saved it.
+RecoverySaved(ctx context.Context, seen RecoveryCode, saved bool) error
 // StopSync turns sync off here. Both copies stay.
 StopSync(ctx context.Context) error
 // DeleteServerCopy deletes this household from the server for good and turns sync off. It is
-// refused with ProblemOtherName at "name" as Files.Erase is. The data on this device stays.
+// refused with ProblemOtherName at "name" as Files.Erase is, and after 15 seconds without an answer with
+// ProblemSilentDelete; sync then stays on. The data on this device stays.
 DeleteServerCopy(ctx context.Context, name string) error
 
 // Plan returns what this device knows about the subscription to CashFlux Cloud. It never waits for
@@ -1056,21 +1261,46 @@ ID, Namestring
 Thisbool
 Lasttime.Time
 }
+type SyncProtection string
+type SyncSettled struct {
+// How is the resolution the person chose.
+HowResolution
+// Kept is how many changes or commands were kept in the settled copy.
+Keptint
+// Dropped lists the commands dropped by the choice.
+Dropped[]DroppedChange
+}
 type SyncState string
 type SyncStatus struct {
 Todaytime.Time
+CanEditbool
 StateSyncState
 // Last is when the server last had every change, or zero for never.
 Lasttime.Time
 Waitingint
 // Arrived is how many changes from another device were added in the last sync cycle that brought any.
 Arrivedint
-// Replaced is how many entries were removed or turned back when an older whole copy arrived.
+// Replaced is how many entries were removed or turned back when another device's whole copy arrived.
 Replacedint
+// ReplacedNames names this device's changes that were dropped when another device's whole copy arrived.
+ReplacedNames[]DroppedChange
+// Settled summarizes the outcome of the last conflict choice resolved on this device, or nil.
+Settled*SyncSettled
+// PaidTwice are bills that the app booked, or that somebody paid with Pay, on one device while somebody entered the
+// payment on another one, transfers that the app made on two, and statements that are open again. They are those that
+// were found since the app was opened.
+PaidTwice[]PaidTwice
 // Reason is the code of a problem in SyncFailed, or empty when nobody knows more.
 Reasonstring
+// On means that this household is synced, also while sync waits for something.
+Onbool
+// Protection says how well the server's copy is protected. ShortPasscode means that the passcode of this
+// device has a PassphraseProblem, so that a longer one is needed first to start sync or to Reprotect.
+ProtectionSyncProtection
+ShortPasscodebool
 // Steps are all that this device has to do before the first sync, in order. One that is settled
-// already, such as the passcode, is left out. Step is the next of them; empty once sync is on.
+// already, such as the passcode, is left out. Step is the next of them. When sync is On, there is one only in
+// SyncSignedOut and SyncOther.
 Steps[]SyncStep
 StepSyncStep
 // Server is its address without "https://", and Own whether it is another than CashFlux Cloud.
@@ -1079,6 +1309,9 @@ Ownbool
 // SameSite is the address of the server the app itself came from, or empty.
 SameSitestring
 Accountstring
+// NewCode means that there is a recovery code that the person has not saved yet. It can also be there while
+// nobody is signed in.
+NewCodebool
 Devices[]SyncDevice
 // Households are those of the account, for StepStart and SyncOther.
 Households[]ServerHousehold
@@ -1100,6 +1333,7 @@ ColoursOwnColours
 AccentAccentColours
 }
 type Trouble string
+type Twice string
 type Typeface string
 type Update struct {
 // Version is the one in use, and Newer the one that is ready, or empty.
@@ -1111,7 +1345,8 @@ Books(ctx context.Context) (Books, error)
 // OpenBook leaves the open workspace, which is saved first, for another one.
 OpenBook(ctx context.Context, id string) error
 // AddBook makes an empty workspace and opens it. AddBook and RenameBook are refused with
-// ProblemName at "name" for an empty name or one that another workspace has.
+// ProblemName at "name" for an empty name or one that another workspace has, and with ProblemTooLong for
+// one of more than 100 characters.
 AddBook(ctx context.Context, id, name string) error
 RenameBook(ctx context.Context, id, name string) error
 // BookFile returns a workspace as a file that Read knows as IncomingWorkspace.
@@ -1122,3 +1357,4 @@ RemoveBook(ctx context.Context, id string) (Copy, error)
 // StartWith says which workspace opens at the start. An empty id is the last one used.
 StartWith(ctx context.Context, id string) error
 }
+type Wrong = unusable.Thing

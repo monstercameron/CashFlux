@@ -111,14 +111,14 @@ func (p *page) answerActions(ctx context.Context, m assistant.Message) []widgets
 // the text.
 func (p *page) draw(ctx context.Context, id string) h.Node {
 	now := func(t *rx.Track) assistant.Message { return p.message(t, id) }
-	return h.Key(func(t *rx.Track) string {
+	return design.Rewritten(ctx, func(t *rx.Track) string {
 		m := now(t)
 		proposal := assistant.ProposalLine{}
 		if m.Proposal != nil {
 			proposal = *m.Proposal
 		}
 		return fmt.Sprint(m.By, m.State, m.Says, m.Needs, proposal, p.serviceNow(t))
-	}, func(ctx context.Context, _ string) h.Node {
+	}, func(ctx context.Context) h.Node {
 		m := now(rx.Untracked())
 		if m.By == assistant.ByPerson {
 			return h.P(ds.Prose, h.T(m.Text))
@@ -176,7 +176,7 @@ func (p *page) drawNeeds(ctx context.Context, m assistant.Message) h.Node {
 	says, action := "web.assistant.needs", button(ctx, "needs-"+m.ID, kit.Msg("web.assistant.needs.decide"), kit.Secondary, func() { p.goTo(sendKey, m.ID) })
 	if m.By == assistant.ByDevice {
 		says = ""
-		action = button(ctx, "needs-"+m.ID, kit.Msg("web.assistant.unknown.ask", i18n.Str("service", service.Name)), kit.Secondary, func() { p.goTo(sendKey, m.ID) })
+		action = button(ctx, "needs-"+m.ID, kit.Msg("web.assistant.unknown.ask", design.Named("service", service.Name)), kit.Secondary, func() { p.goTo(sendKey, m.ID) })
 	}
 	switch service.State {
 	case assistant.NoService, assistant.Off:
@@ -198,16 +198,16 @@ func (p *page) drawProposal(ctx context.Context, m assistant.Message) h.Node {
 	if line == nil {
 		return h.Fragment()
 	}
-	title, label := count(ctx, "web.assistant.plan", line.Count), kit.Lit(count(ctx, "web.assistant.plan.check", line.Count))
+	title, label := design.Plural(ctx, "web.assistant.plan", line.Count), kit.Lit(design.Plural(ctx, "web.assistant.plan.check", line.Count))
 	switch {
 	case line.State == assistant.Declined:
 		title, label = i18n.T(ctx, "web.assistant.plan.declined"), kit.Msg("web.assistant.plan.see")
 	case line.State == assistant.Undone:
 		title, label = i18n.T(ctx, "web.assistant.plan.undone"), kit.Msg("web.assistant.plan.see")
 	case line.State == assistant.Approved && line.Made == line.Count:
-		title, label = count(ctx, "web.assistant.plan.made", line.Made), kit.Msg("web.assistant.plan.see")
+		title, label = design.Plural(ctx, "web.assistant.plan.made", line.Made), kit.Msg("web.assistant.plan.see")
 	case line.State == assistant.Approved:
-		title, label = count(ctx, "web.assistant.plan.madeOf", line.Count, i18n.Int("made", line.Made)), kit.Msg("web.assistant.plan.see")
+		title, label = design.Plural(ctx, "web.assistant.plan.madeOf", line.Count, design.Count("made", line.Made)), kit.Msg("web.assistant.plan.see")
 	}
 	return h.Div(ds.RowWrap, h.Span(ds.Strong, h.T(title)), button(ctx, "plan-"+line.ID, label, kit.Secondary, func() { p.goTo(reviewKey, line.ID) }))
 }

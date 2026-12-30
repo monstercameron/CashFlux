@@ -16,7 +16,7 @@ Seven tabs (`studio.go:30`), in this order: **Design** (first shown), **Formulas
 - **Currency**: the household's; US dollars when none is set.
 - **Variables**, 350 and more: basic ones (assets, liabilities, income, expense, counts), compound ones (below), and for every budget, account, goal, debt, group of accounts, event, plan, repeating payment and number field (`formula_builder.go:97`). A basic variable that cannot be worked out, for example without an exchange rate, is missing, and every formula that uses it fails.
 - **Formulas** (`internal/formula`): `+ - * / %`, comparisons, `sum avg min max count abs round floor ceil clamp safediv if and or not contains lower`. Numbers are floating point. Equal means equal to one part in a billion. Division by zero, an unknown name or a result that is not a finite number is an error.
-- **Compound variables** with a standard definition (`engineenv.go:226`): net_worth, cashflow_net, savings_rate, safe_to_spend, unreserved_cash, daily_allowance, credit_utilization, debt_to_asset_pct, health_score, credit_proxy. A household can redefine each one, and then every page that reads it changes.
+- **Compound variables** with a standard definition (`DefaultMolecules` in `internal/engineenv`): net_worth, cashflow_net, savings_rate, safe_to_spend, unreserved_cash, daily_allowance, credit_utilization, debt_to_asset_pct, health_score, credit_proxy. A household can redefine each one, and then every page that reads it changes.
 
 ## Design (`studio_designer.go`)
 

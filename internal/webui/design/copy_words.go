@@ -7,6 +7,19 @@ import "github.com/monstercameron/GoWebFrameWerks/i18n"
 // copyWords is the wording of values, frames, settings and files.
 var copyWords = i18n.Catalog{
 	Messages: map[string]string{
+		"web.due.payment":         "{name} of {amount} is due {day}.",
+		"web.due.debt":            "{amount} on {name} is due {day}.",
+		"web.late.payment":        "{name} of {amount} was due {day}.",
+		"web.late.debt":           "{amount} on {name} was due {day}.",
+		"web.list.and":            "{some} and {last}",
+		"web.list.sep":            ", ",
+		"web.late.overdrawn":      "{name} is overdrawn by {amount}.",
+		"web.late.fact":           "Late: {amount} was due {day}",
+		"web.late.pay":            "Pay",
+		"web.late.record":         "Record payment",
+		"web.late.move":           "Move money",
+		"web.late.see":            "Open",
+		"web.late.for":            "{action}: {name}",
 		"web.months.none":         "less than a month",
 		"web.bytes.kilo":          "{size} kB",
 		"web.bytes.mega":          "{size} MB",

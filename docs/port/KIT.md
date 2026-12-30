@@ -222,7 +222,6 @@ func ScorePicture(o ScoreOpts) Picture // a score taken apart into its parts, an
 func Tries(ctx context.Context, choice, try func(context.Context) h.Node) h.Node // a choice of what to try before its WhatIf: beside the sentence, over a slider of the full width
 func StripPicture(o StripOpts) Picture // a day beside the other with its amount or its count as ink: a Month, or From and To, up to five weeks
 func KeyFigure(ctx context.Context, o KeyFigureOpts) h.Node // the main figure of a page and how it adds up; Whole leaves out the cents
-func DayPart(day time.Time) string // the id of a day in a picture, for ShowpieceOpts.Pointed and Row.Part
 type Stretch struct { From, To rx.Getter[time.Time]; Choose func(from, to time.Time) } // a stretch of time to choose in a picture
 func Counting(ctx context.Context, name string, text rx.Getter[string]) h.Node // a figure that rolls to its value
 func Stamp(ctx context.Context, event string, text kit.Text) h.Node // an ink stamp, once for each event
@@ -266,7 +265,11 @@ All of them write exact numbers and never go through a float.
 | `Clock(ctx, at time.Time) string`, `Moment(ctx, at, today time.Time) string` | "2:24 PM"; "yesterday, 2:24 PM" |
 | `ShortMonth(day time.Time) string` | "Dec" |
 | `ValueText(ctx, value any) string` | any field of a record, for a list of what changed; "empty" when there is none |
+| `OnDay(ctx, day, today time.Time) string` | a day after a verb: "on Friday", but "tomorrow" |
+| `Plural(ctx, key string, n int, args ...i18n.Arg) string` | a message in the words for how many there are, with the number as `{count}` |
 | `Written(parts ...Part) Sentence` | a sentence a person wrote, from `Word` and `Figure`, without a message in the catalogue |
+
+Every page does these in the same way too: `JoinCopy` and `JoinTexts` put the wording of its parts together, `SetWord` changes one word of its address without a step for Back, `LoadFailed` says that a record could not be read, `Together` lists the currencies of several totals once each, `DayAmounts` takes the days of a kernel area over for a picture.
 
 ```go
 // OpeningPart is an answer inside the body, for a page whose views each have one. Opening.More is the way to the rest, in the last line under Attention.
@@ -376,7 +379,8 @@ Like `TextInput` and `DayInput`: `(model *validate.TypedForm[T], field widgets.F
 | `EntriesInput` | `[]E` | a list of small records, each with fields of its own, such as the parts of a split. Takes `one func() E` and `fields func(*validate.TypedForm[E]) []widgets.FormField[E]`, and as a last argument `EntriesOpts{Add, Status, Min, Max, Move, Place}`: `Move` gives each line buttons up and down, `Place` says where a new line goes |
 | `FormulaInput` | `string` | a formula with a search for figures; takes `figures` and `check func(context.Context, T) (FormulaCheck, error)` |
 | `SwitchInput` | `bool` | |
-| `ChoiceInput` | `string` | takes `[]kit.Option`; radio up to four, else a list |
+| `ChoiceInput` | `string` | takes `[]kit.Option`; radio up to four, else a list. `WordOptions(prefix, values...)` makes those whose words are in the copy |
+| `ChosenInput` | `string` | `ChoiceInput` for a choice that always has a value: its list has no "Choose one" |
 | `PickInput` | `string` | searchable; its options depend on the form: `func(context.Context, T) ([]kit.Option, error)`. With `Free` as a last argument, words that are not in the list may stand as they are, such as the name of a new bank. Leaving the field takes the option when only one fits; words that fit none or several stay, with a sentence, and stop saving |
 | `ListInput` | `[]string` | several of the options |
 | `CustomInputs` | `map[string]any` | the household's own fields, as `[]CustomField{Key, Label, Kind, Options, Required}`; returns several fields, named `custom.<key>` |

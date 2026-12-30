@@ -75,7 +75,7 @@ func TestCommittedRecognizesPaidTransferBills(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pace := ProjectBudgetPace(status, postedRec, scheduled, start, end, now)
+	pace := ProjectBudgetPace(status, postedRec, scheduled, 2, start, end, now)
 	if pace.Error != nil {
 		t.Fatal(pace.Error)
 	}
@@ -256,7 +256,7 @@ func TestTightenedTransferToBillMatchingRejectsSavingsAndPartialLabels(t *testin
 		if withAccounts {
 			accts = accounts
 		}
-		got, err := CommittedWithAccounts(budget, []domain.Recurring{bill}, savingsCar, accts, usd(130000), start, end, rates)
+		got, err := CommittedWithAccounts(budget, []domain.Recurring{bill}, savingsCar, Known{Accounts: accts}, usd(130000), start, end, rates, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -270,7 +270,7 @@ func TestTightenedTransferToBillMatchingRejectsSavingsAndPartialLabels(t *testin
 	savingsExactLabel := []domain.Transaction{
 		{ID: "tx-sav-full", AccountID: "chk", TransferAccountID: "sav", Date: time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC), Desc: "Car payment", Amount: usd(-62000)},
 	}
-	gotSavFull, err := CommittedWithAccounts(budget, []domain.Recurring{bill}, savingsExactLabel, accounts, usd(130000), start, end, rates)
+	gotSavFull, err := CommittedWithAccounts(budget, []domain.Recurring{bill}, savingsExactLabel, Known{Accounts: accounts}, usd(130000), start, end, rates, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +282,7 @@ func TestTightenedTransferToBillMatchingRejectsSavingsAndPartialLabels(t *testin
 	savingsExplicitCat := []domain.Transaction{
 		{ID: "tx-sav-cat", AccountID: "chk", TransferAccountID: "sav", CategoryID: "cat-autoloan", Date: time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC), Desc: "Car fund", Amount: usd(-62000)},
 	}
-	gotSavCat, err := CommittedWithAccounts(budget, []domain.Recurring{bill}, savingsExplicitCat, accounts, usd(130000), start, end, rates)
+	gotSavCat, err := CommittedWithAccounts(budget, []domain.Recurring{bill}, savingsExplicitCat, Known{Accounts: accounts}, usd(130000), start, end, rates, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +296,7 @@ func TestTightenedTransferToBillMatchingRejectsSavingsAndPartialLabels(t *testin
 	cardTransfer := []domain.Transaction{
 		{ID: "tx-card", AccountID: "chk", TransferAccountID: "loan", Date: time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC), Desc: "Card payment", Amount: usd(-62000)},
 	}
-	gotCard, err := CommittedWithAccounts(budget, []domain.Recurring{shortBill}, cardTransfer, accounts, usd(130000), start, end, rates)
+	gotCard, err := CommittedWithAccounts(budget, []domain.Recurring{shortBill}, cardTransfer, Known{Accounts: accounts}, usd(130000), start, end, rates, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,7 +308,7 @@ func TestTightenedTransferToBillMatchingRejectsSavingsAndPartialLabels(t *testin
 	wrongSource := []domain.Transaction{
 		{ID: "tx-wrong-src", AccountID: "sav", TransferAccountID: "loan", Date: time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC), Desc: "Car payment", Amount: usd(-62000)},
 	}
-	gotWrongSrc, err := CommittedWithAccounts(budget, []domain.Recurring{bill}, wrongSource, accounts, usd(130000), start, end, rates)
+	gotWrongSrc, err := CommittedWithAccounts(budget, []domain.Recurring{bill}, wrongSource, Known{Accounts: accounts}, usd(130000), start, end, rates, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +320,7 @@ func TestTightenedTransferToBillMatchingRejectsSavingsAndPartialLabels(t *testin
 	excluded := []domain.Transaction{
 		{ID: "tx-excl", AccountID: "chk", TransferAccountID: "loan", Date: time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC), Desc: "Car payment", Amount: usd(-62000), ExcludeFromReports: true},
 	}
-	gotExcl, err := CommittedWithAccounts(budget, []domain.Recurring{bill}, excluded, accounts, usd(130000), start, end, rates)
+	gotExcl, err := CommittedWithAccounts(budget, []domain.Recurring{bill}, excluded, Known{Accounts: accounts}, usd(130000), start, end, rates, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -332,11 +332,77 @@ func TestTightenedTransferToBillMatchingRejectsSavingsAndPartialLabels(t *testin
 	otherBillLink := []domain.Transaction{
 		{ID: "tx-other-bill", AccountID: "chk", TransferAccountID: "loan", BillAccountID: "other-loan", Date: time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC), Desc: "Car payment", Amount: usd(-62000)},
 	}
-	gotOtherLink, err := CommittedWithAccounts(budget, []domain.Recurring{bill}, otherBillLink, accounts, usd(130000), start, end, rates)
+	gotOtherLink, err := CommittedWithAccounts(budget, []domain.Recurring{bill}, otherBillLink, Known{Accounts: accounts}, usd(130000), start, end, rates, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if gotOtherLink.Required != usd(62000) || !gotOtherLink.PaidByTransfer.IsZero() {
 		t.Errorf("transfer linked to another bill account must not settle bill: %+v", gotOtherLink)
+	}
+}
+
+func TestPeriodLeftAndEndedPeriodTransferBills(t *testing.T) {
+	usd := func(minor int64) money.Money { return money.New(minor, "USD") }
+
+	if got, err := PeriodLeft(usd(118203), usd(110000)); err != nil || got != usd(8203) {
+		t.Fatalf("PeriodLeft($1,182.03, $1,100) = %v, %v; want $82.03", got, err)
+	}
+	if got, err := PeriodLeft(usd(40000), money.Money{}); err != nil || got != usd(40000) {
+		t.Fatalf("PeriodLeft with empty zero paid = %v, %v; want $400", got, err)
+	}
+	if _, err := PeriodLeft(usd(40000), usd(-1)); err == nil {
+		t.Fatalf("PeriodLeft accepted negative paidByTransfer")
+	}
+	if _, err := PeriodLeft(usd(40000), money.New(100, "EUR")); err == nil {
+		t.Fatalf("PeriodLeft accepted mismatched currency")
+	}
+	if _, err := StatusLeft(Status{Remaining: usd(40000), Error: &BudgetEvaluationError{BudgetID: "b1"}}); err == nil {
+		t.Fatalf("StatusLeft ignored Status.Error")
+	}
+	if _, err := StatusLeft(Status{Remaining: usd(40000), CommitmentError: &BudgetEvaluationError{BudgetID: "b1"}}); err == nil {
+		t.Fatalf("StatusLeft ignored Status.CommitmentError")
+	}
+
+	// Ended period: bills still to come must be zero, while transfer-paid bills remain known.
+	categories := []domain.Category{
+		{ID: "cat-transport", Name: "Transportation", Kind: domain.KindExpense},
+		{ID: "cat-autoloan", Name: "Auto loans", Kind: domain.KindExpense, ParentID: "cat-transport"},
+	}
+	accounts := []domain.Account{
+		{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"},
+		{ID: "car", Name: "Car Loan", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD"},
+	}
+	budget := domain.Budget{
+		ID: "bud-transport", Name: "Transportation", Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID,
+		CategoryID: "cat-transport", Period: domain.PeriodMonthly, Limit: usd(130000),
+	}
+	recurrings := []domain.Recurring{
+		{ID: "rec-carpay-m", Label: "Car payment (Marcus)", Amount: usd(-62000), Cadence: domain.CadenceMonthly, NextDue: time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC), AccountID: "chk", CategoryID: "cat-autoloan"},
+		{ID: "rec-carpay-p", Label: "Car payment (Priya)", Amount: usd(-48000), Cadence: domain.CadenceMonthly, NextDue: time.Date(2026, time.December, 17, 0, 0, 0, 0, time.UTC), AccountID: "chk", CategoryID: "cat-autoloan"},
+		// Unpaid bill in ended period must NOT show up as Required/Items.
+		{ID: "rec-unpaid", Label: "Parking pass", Amount: usd(-5000), Cadence: domain.CadenceMonthly, NextDue: time.Date(2026, time.December, 20, 0, 0, 0, 0, time.UTC), AccountID: "chk", CategoryID: "cat-transport"},
+	}
+	txns := []domain.Transaction{
+		{ID: "tx-gas", AccountID: "chk", CategoryID: "cat-transport", Date: time.Date(2026, time.November, 8, 0, 0, 0, 0, time.UTC), Amount: usd(-11797)},
+		{ID: "tx-cm", AccountID: "chk", TransferAccountID: "car", Date: time.Date(2026, time.November, 15, 0, 0, 0, 0, time.UTC), Desc: "Car payment (Marcus)", Amount: usd(-62000)},
+		{ID: "tx-cp", AccountID: "chk", TransferAccountID: "car", Date: time.Date(2026, time.November, 17, 0, 0, 0, 0, time.UTC), Desc: "Car payment (Priya)", Amount: usd(-48000)},
+	}
+	in := ViewInput{
+		Base: "USD", Rates: currency.Rates{Base: "USD"},
+		Period:     ViewPeriod{Anchor: time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC), Now: time.Date(2026, time.December, 27, 12, 0, 0, 0, time.UTC), WeekStart: time.Monday},
+		Categories: categories, Accounts: accounts, Recurring: recurrings, Transactions: txns,
+	}
+	v := EvaluateViewBudget(budget, in)
+	if !v.Valid {
+		t.Fatalf("ended period failed: %+v", v.Error)
+	}
+	if !v.Committed.Required.IsZero() || len(v.Committed.Items) != 0 {
+		t.Errorf("ended period still reports upcoming bills: Required=%v Items=%+v", v.Committed.Required, v.Committed.Items)
+	}
+	if v.Committed.PaidByTransfer != usd(110000) {
+		t.Errorf("ended period PaidByTransfer = %v, want $1,100", v.Committed.PaidByTransfer)
+	}
+	if left, err := StatusLeft(v.Status); err != nil || left != usd(8203) {
+		t.Errorf("ended period StatusLeft = %v, %v; want $82.03", left, err)
 	}
 }

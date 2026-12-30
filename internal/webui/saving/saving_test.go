@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
@@ -85,6 +86,8 @@ func (k *keeper) Rescue(context.Context) (settings.File, error) {
 
 func (k *keeper) StartOver(context.Context) error { return k.call("new") }
 
+func (k *keeper) OpenRest(context.Context) error { return k.call("rest") }
+
 func (k *keeper) SaveAgain(context.Context) error { return k.call("save-again") }
 
 type screen struct {
@@ -92,6 +95,7 @@ type screen struct {
 	*keeper
 	browser *device.Mock
 	loaded  int // how often the page was loaded again
+	at      *router.Context
 }
 
 func open(t *testing.T, status settings.SavingStatus) *screen {
@@ -106,7 +110,8 @@ func openWith(t *testing.T, status settings.SavingStatus, lasting *saving.Lastin
 	frame := saving.Frame(saving.Options{Saving: k, Status: k.status.Get, Reload: func() { out.loaded++ }, Lasting: lasting}, func(_ context.Context, _ *router.Context, outlet h.Node) h.Node {
 		return h.Fragment(h.Button(h.T("Add")), outlet)
 	})
-	out.Screen = webuitest.New(t).Open(t, "/t", "/t", func(ctx context.Context, rc *router.Context) h.Node {
+	out.Screen = webuitest.New(t).Open(t, "/t/{page}", "/t/one", func(ctx context.Context, rc *router.Context) h.Node {
+		out.at = rc
 		return frame(device.WithMock(ctx, browser), rc, h.P(h.T("The page")))
 	}, saving.Copy)
 	return out
@@ -345,6 +350,30 @@ func TestWhatWasSavedIsGone(t *testing.T) {
 	s.WaitFor("the message to go", func() bool { return !strings.Contains(s.Text(), "is gone") })
 }
 
+// Some of what was saved cannot be read. The person hears how much and until when before anything opens, and can have
+// the file with everything first.
+func TestAHouseholdInWhichChangesAreMissing(t *testing.T) {
+	s := open(t, settings.SavingStatus{State: settings.SavingUnopened, Trouble: settings.TroubleMissing, Missing: 4, Until: time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)})
+	s.says(t, "Some of what you saved cannot be read any more")
+	s.says(t, "At least 4 saved changes cannot be read. The newest change that is still there is from Dec 21, 2026.")
+	s.says(t, "CashFlux saves nothing until you decide what to do")
+	if strings.Contains(s.Text(), "The page") {
+		t.Error("the household is shown before anybody chose")
+	}
+	s.Press("button", "Download what is saved")
+	s.waits(t, "rescue")
+	s.fail(errDevice)
+	s.Press("button", "Open what is left")
+	s.waits(t, "rest")
+	s.says(t, "Nothing was changed.")
+	s.status.Set(settings.SavingStatus{State: settings.SavingUnopened, Trouble: settings.TroubleMissing, Missing: 1})
+	s.says(t, "At least 1 saved change cannot be read. Download")
+	s.status.Set(settings.SavingStatus{State: settings.SavingUnopened, Trouble: settings.TroubleMissing})
+	s.says(t, "CashFlux cannot tell how much is missing.")
+	s.status.Set(settings.SavingStatus{})
+	s.says(t, "The page")
+}
+
 func TestADamagedHousehold(t *testing.T) {
 	s := open(t, settings.SavingStatus{State: settings.SavingUnopened, Trouble: settings.TroubleDamaged})
 	s.says(t, "is damaged, and so is its backup. Nothing was deleted")
@@ -367,6 +396,35 @@ func TestADamagedHousehold(t *testing.T) {
 	s.fail(nil)
 	s.status.Set(settings.SavingStatus{})
 	s.says(t, "The page")
+}
+
+func TestRescueDownloadNotesWhatItContains(t *testing.T) {
+	const note = "everything as saved on this device, including connection details, and is meant for you only"
+	for _, trouble := range []settings.Trouble{
+		settings.TroubleDamaged,
+		settings.TroubleNewer,
+		settings.TroubleServer,
+		settings.TroubleUnusable,
+		settings.TroubleOwner,
+	} {
+		t.Run("shown_"+string(trouble), func(t *testing.T) {
+			s := open(t, settings.SavingStatus{State: settings.SavingUnopened, Trouble: trouble})
+			s.says(t, note)
+		})
+	}
+	for _, trouble := range []settings.Trouble{
+		settings.TroubleUnread,
+		settings.TroubleLocked,
+		settings.TroublePasscode,
+		settings.TroublePending,
+	} {
+		t.Run("absent_"+string(trouble), func(t *testing.T) {
+			s := open(t, settings.SavingStatus{State: settings.SavingUnopened, Trouble: trouble})
+			if strings.Contains(s.Text(), note) {
+				t.Errorf("unexpected rescue note for %s: %q", trouble, s.Text())
+			}
+		})
+	}
 }
 
 func TestTheBrowserIsAskedOnce(t *testing.T) {
@@ -397,6 +455,13 @@ func TestTheBrowserIsAskedOnce(t *testing.T) {
 				t.Error("it is offered before there is a reason")
 			}
 			offer.Set(true)
+			s.Flush()
+			s.at.Navigate("/t/one?open=new")
+			s.Flush()
+			if strings.Contains(s.Text(), "Ask your browser") {
+				t.Error("it pushes the page down while somebody works on it")
+			}
+			s.at.Navigate("/t/two")
 			s.says(t, "Ask your browser to keep your household?")
 			s.says(t, "The page")
 			s.status.Set(settings.SavingStatus{State: settings.SavingFails, Trouble: settings.TroubleOther, Unsaved: 1})
@@ -437,7 +502,9 @@ func TestSwitchedNoticeShownOnceAndWaitsLasting(t *testing.T) {
 	}, func(_ context.Context, _ *router.Context, outlet h.Node) h.Node {
 		return h.Fragment(h.Button(h.T("Add")), outlet)
 	})
-	s := &screen{Screen: webuitest.New(t).Open(t, "/t", "/t", func(ctx context.Context, rc *router.Context) h.Node {
+	var at *router.Context
+	s := &screen{Screen: webuitest.New(t).Open(t, "/t/{page}", "/t/one", func(ctx context.Context, rc *router.Context) h.Node {
+		at = rc
 		return frame(device.WithMock(ctx, browser), rc, h.P(h.T("The page")))
 	}, saving.Copy)}
 
@@ -458,5 +525,42 @@ func TestSwitchedNoticeShownOnceAndWaitsLasting(t *testing.T) {
 	fail = nil
 	s.Press("button", "Got it")
 	s.WaitFor("switch notice dismissed", func() bool { return !strings.Contains(s.Text(), "Welcome to the new CashFlux") && dismissed == 1 })
+	at.Navigate("/t/two")
 	s.says(t, "Ask your browser to keep your household?")
+}
+
+// Whatever keeps a window from saving, no message after a change may call the change saved.
+func TestOnlyAWindowThatSavesCallsAChangeSaved(t *testing.T) {
+	status := rx.New(settings.SavingStatus{})
+	stuck := (&saving.Options{Status: status.Get}).CannotSave()
+	for state, want := range map[settings.SavingState]bool{
+		settings.SavingQuiet: false, settings.SavingFails: true, settings.SavingStopped: true, settings.SavingUnopened: true,
+	} {
+		status.Set(settings.SavingStatus{State: state})
+		if got := stuck(rx.Untracked()); got != want {
+			t.Errorf("state %v: cannot save is %v", state, got)
+		}
+	}
+	if (*saving.Options)(nil).CannotSave() != nil {
+		t.Error("an app that keeps nothing has nothing to say about saving")
+	}
+}
+
+// A recovery code can come when the person is on any page, and it is there until somebody has saved it.
+func TestANewRecoveryCodeIsAnnounced(t *testing.T) {
+	status, code := rx.New(settings.SavingStatus{}), rx.New(false)
+	frame := saving.Frame(saving.Options{Status: status.Get, NewCode: code.Get}, func(_ context.Context, _ *router.Context, outlet h.Node) h.Node { return outlet })
+	s := webuitest.New(t).Open(t, "/t", "/t", func(ctx context.Context, rc *router.Context) h.Node {
+		return frame(ctx, rc, h.P(h.T("The page")))
+	}, saving.Copy)
+	if strings.Contains(s.Text(), "recovery code") {
+		t.Errorf("without a code: %s", s.Text())
+	}
+	code.Set(true)
+	s.WaitFor("the message", func() bool { return strings.Contains(s.Text(), "Save your new recovery code") })
+	if href, _ := s.Find("link", "Show it").Attr("href"); href != "/settings?view=cloud&open=recovery" {
+		t.Errorf("it leads to %q", href)
+	}
+	code.Set(false)
+	s.WaitFor("the message to go", func() bool { return !strings.Contains(s.Text(), "recovery code") })
 }

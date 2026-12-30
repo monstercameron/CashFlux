@@ -75,7 +75,7 @@ func (f *files) leftovers(ctx context.Context) h.Node {
 				files := doomed.Peek()
 				asking.Set(false)
 				f.change.Run(design.RunOpts{
-					Final: true, Done: kit.Lit(i18n.Plural(ctx, "web.artifacts.did.deleted", float64(len(files)), i18n.Int("count", len(files)))),
+					Final: true, Done: kit.Lit(design.Plural(ctx, "web.artifacts.did.deleted", len(files))),
 					Do: func(ctx context.Context) (kernel.Receipt, error) {
 						return kernel.Receipt{}, f.area.DropStray(ctx, files)
 					},
@@ -119,7 +119,7 @@ func leftover(ctx context.Context, key string, files []artifacts.Stray) string {
 	for _, file := range files {
 		bytes += file.Bytes
 	}
-	return i18n.Plural(ctx, key, float64(len(files)), i18n.Int("count", len(files)), i18n.Str("size", design.Bytes(ctx, bytes)))
+	return design.Plural(ctx, key, len(files), i18n.Str("size", design.Bytes(ctx, bytes)))
 }
 
 func (f *files) leftoverRow(ctx context.Context, t *rx.Track, file artifacts.Stray, remove func()) design.Row {
@@ -136,10 +136,10 @@ func (f *files) leftoverRow(ctx context.Context, t *rx.Track, file artifacts.Str
 		row.Note, row.NoteTone = i18n.T(ctx, "web.artifacts.damaged"), design.Bad
 	} else {
 		row.Actions = append(row.Actions, widgets.Action{ID: "download", Label: kit.Msg("web.artifacts.download"), OnClick: f.saveLeftover(ctx, file.ID)})
-		row.ActionLabels = append(row.ActionLabels, kit.Msg("web.artifacts.download.of", i18n.Str("name", row.Title)))
+		row.ActionLabels = append(row.ActionLabels, kit.Msg("web.artifacts.download.of", design.Named("name", row.Title)))
 	}
 	row.Actions = append(row.Actions, widgets.Action{ID: "delete", Label: kit.Msg("web.artifacts.delete"), OnClick: remove})
-	row.ActionLabels = append(row.ActionLabels, kit.Msg("web.artifacts.delete.of", i18n.Str("name", row.Title)))
+	row.ActionLabels = append(row.ActionLabels, kit.Msg("web.artifacts.delete.of", design.Named("name", row.Title)))
 	return row
 }
 

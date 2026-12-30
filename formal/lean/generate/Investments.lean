@@ -63,16 +63,23 @@ def sameMoney : List String :=
       some s!"{list (paid.map toString)}\t{list (values.map toString)}\t{now}\t{worth}"
     else none
 
-/-- values, targets in hundredths of a percent; percentages, moves -/
+/-- values, targets in hundredths of a percent; percentages, moves, offs -/
 def mix : List String :=
-  (randoms 53 400).filterMap fun seed =>
+  let format (values targets : List Nat) : String :=
+    let list (l : List String) := ",".intercalate l
+    s!"{list (values.map toString)}\t{list (targets.map toString)}\t{list ((percents values).map toString)}\t{list ((moves values targets).map toString)}\t{list ((offs values targets).map toString)}"
+  let edge := [
+    format [100000, 100000, 100000] [3333, 3333, 3334],
+    format [2299037, 4224794, 3714261] [2246, 540, 7214]
+  ]
+  let random := (randoms 53 400).filterMap fun seed =>
     let count := seed / 3 % 6 + 1
     let values := (randoms (seed + 1) count).map fun s => if s % 7 = 0 then 0 else draw s 50
     let targets := Allocation.allocate 10000 ((randoms (seed + 2) count).map fun s => s / 512 % 10 + 1)
-    let list (l : List String) := ",".intercalate l
     if 0 < values.sum then
-      some s!"{list (values.map toString)}\t{list (targets.map toString)}\t{list ((percents values).map toString)}\t{list ((moves values targets).map toString)}"
+      some (format values targets)
     else none
+  edge ++ random
 
 def bit (b : Bool) : Nat := if b then 1 else 0
 

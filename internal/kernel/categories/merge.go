@@ -4,13 +4,15 @@ package categories
 
 import (
 	"context"
-	"maps"
+	"encoding/json"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/monstercameron/CashFlux/internal/catname"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/plainname"
 )
 
 // merging is one category going into another. TryMerge describes it and Merge carries it out, so
@@ -31,7 +33,7 @@ func (s service) TryMerge(ctx context.Context, merge Merge) (Effects, error) {
 		if !b.exists(merge.FromID) {
 			return Effects{}, nil
 		}
-		m, err := b.merge(merge)
+		m, err := b.merge(merge, true)
 		if err != nil {
 			return Effects{}, nil // the choice is not finished; Merge says what is wrong with it
 		}
@@ -45,7 +47,7 @@ func (s service) Merge(ctx context.Context, merge Merge) (Merged, error) {
 		if _, err := kernel.RequireStamp(tx, kernel.Categories, merge.FromID, merge.Stamp); err != nil {
 			return err
 		}
-		m, err := b.merge(merge)
+		m, err := b.merge(merge, false)
 		if err != nil {
 			return err
 		}
@@ -60,7 +62,8 @@ func (s service) Merge(ctx context.Context, merge Merge) (Merged, error) {
 }
 
 // merge works out what putting a category into another one does to the list, or refuses it.
-func (b *books) merge(ask Merge) (*merging, error) {
+// When preview is true (TryMerge), an empty NewID uses a non-colliding placeholder id.
+func (b *books) merge(ask Merge, preview bool) (*merging, error) {
 	m := &merging{books: b, from: b.byID[ask.FromID]}
 	if (ask.Into.ID == "") == (ask.Into.NewName == "") {
 		return nil, refuse("into", ProblemInto)
@@ -72,13 +75,25 @@ func (b *books) merge(ask Merge) (*merging, error) {
 		}
 		m.into = into
 	} else {
-		name := strings.TrimSpace(ask.Into.NewName)
+		if !utf8.ValidString(ask.Into.NewName) {
+			return nil, refuse("into", ProblemName)
+		}
+		newID := ask.NewID
+		if preview && strings.TrimSpace(newID) == "" {
+			newID = "preview-new"
+			for b.exists(newID) {
+				newID += "-"
+			}
+		} else if strings.TrimSpace(newID) == "" || !utf8.ValidString(newID) {
+			return nil, refuse("newId", ProblemInto)
+		}
+		name := plainname.Clean(strings.TrimSpace(ask.Into.NewName))
 		if err := b.free(name, m.from); err != nil {
 			return nil, err
 		}
 		// Kind, place, marks for tax, class and color are those of the one that goes.
 		m.into, m.isNew = m.from, true
-		m.into.ID, m.into.Name, m.into.ParentID = ask.NewID, name, b.parent[m.from.ID]
+		m.into.ID, m.into.Name, m.into.ParentID = newID, name, b.parent[m.from.ID]
 	}
 	m.place()
 	return m, nil
@@ -88,6 +103,9 @@ func (b *books) merge(ask Merge) (*merging, error) {
 func (b *books) free(name string, from domain.Category) error {
 	if name == "" {
 		return refuse("into", ProblemName)
+	}
+	if utf8.RuneCountInString(name) > maxNameLen {
+		return refuse("into", problemNameTooLong, maxNameLen)
 	}
 	var same []string
 	for _, id := range b.listed() {
@@ -149,7 +167,27 @@ func (m *merging) apply(tx *kernel.Tx) error {
 			return err
 		}
 	}
-	return m.drop(tx, m.from.ID, m.into.ID)
+	if err := m.drop(tx, m.from.ID, m.into.ID); err != nil {
+		return err
+	}
+	return recordCategoryMerge(tx, m.from.ID, m.into.ID)
+}
+
+func recordCategoryMerge(tx *kernel.Tx, from, into string) error {
+	raw, _, err := kernel.Value(tx, kernel.Values, kernel.MergesKey)
+	if err != nil {
+		return err
+	}
+	merges := map[string]string{}
+	if raw != "" {
+		_ = json.Unmarshal([]byte(raw), &merges)
+	}
+	merges[from] = into
+	next, err := json.Marshal(merges)
+	if err != nil {
+		return err
+	}
+	return kernel.SetValue(tx, kernel.Values, kernel.MergesKey, string(next))
 }
 
 // drop puts to in the place of from everywhere, nothing when it is empty, and deletes from.
@@ -158,10 +196,8 @@ func (b *books) drop(tx *kernel.Tx, from, to string) error {
 	if err != nil {
 		return err
 	}
-	for _, write := range writes {
-		if err := write(tx); err != nil {
-			return err
-		}
+	if err := save(tx, writes); err != nil {
+		return err
 	}
 	_, err = kernel.Delete(tx, kernel.Categories, from)
 	return err
@@ -194,43 +230,34 @@ func (m *merging) effects() (Effects, error) {
 	if out.Double, err = m.double(); err != nil {
 		return Effects{}, err
 	}
+	if out.Earlier, err = m.earlier(); err != nil {
+		return Effects{}, err
+	}
 	out.Tax, err = m.shift(map[string]bool{m.from.ID: deducts(m.from)}, map[string]bool{m.from.ID: deducts(m.into)})
-	return out, err
+	if err != nil {
+		return Effects{}, err
+	}
+	if len(out.Double) > 0 || len(out.Earlier) > 0 || len(out.Tax.Missing) > 0 || out.Tax.Adds != nil || out.Tax.Drops != nil {
+		out.Nothing = false
+	}
+	return out, nil
+}
+
+func (m *merging) movedBudget(budget domain.Budget) (domain.Budget, error) {
+	next, changed, err := moved(m.books, budget, m.from.ID, m.into.ID)
+	if err != nil || !changed {
+		return budget, err
+	}
+	return next, nil
 }
 
 // double returns the budgets that count the same spending after the merge and did not before.
 func (m *merging) double() ([]string, error) {
-	budgets, err := kernel.List(m.r, kernel.Budgets)
-	if err != nil {
-		return nil, err
-	}
-	all := m.after()
-	before, after := make([]map[string]bool, len(budgets)), make([]map[string]bool, len(budgets))
-	for i, budget := range budgets {
-		before[i] = covers(m.all, budget)
-		next, changed, err := moved(m.books, budget, m.from.ID, m.into.ID)
-		if err != nil {
-			return nil, err
-		}
-		if !changed {
-			next = budget
-		}
-		after[i] = covers(all, next)
-	}
-	twice := map[string]domain.Budget{}
-	for i, one := range budgets {
-		for j, other := range budgets[:i] {
-			if apart(one, other) || meet(before[i], before[j]) || !meet(after[i], after[j]) {
-				continue
-			}
-			twice[one.ID], twice[other.ID] = one, other
-		}
-	}
-	var out []string
-	for _, budget := range slices.SortedFunc(maps.Values(twice), func(x, y domain.Budget) int { return inOrder(x.Name, y.Name, x.ID, y.ID) }) {
-		out = append(out, budget.Name)
-	}
-	return out, nil
+	return doubleBudgets(m.books, m.after(), m.movedBudget)
+}
+
+func (m *merging) earlier() ([]EarlierBudget, error) {
+	return earlierBudgets(m.books, m.after(), m.afterMergeTxns(), m.afterMergeRecurring, m.movedBudget)
 }
 
 // after returns the categories as they are after the merge.

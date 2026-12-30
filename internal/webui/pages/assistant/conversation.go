@@ -42,11 +42,15 @@ func (p *page) conversationView(ctx context.Context) h.Node {
 			return design.Load(ctx, design.LoadOpts[assistant.Page]{Data: p.start, Lines: 6, View: p.talks})
 		},
 		Canvas: func(ctx context.Context) h.Node {
-			return h.Key(rx.At(p.rc.Query, design.OpenKey), func(ctx context.Context, _ string) h.Node {
+			return h.Key(rx.At(p.rc.Query, design.OpenKey), func(ctx context.Context, id string) h.Node {
 				return design.Load(ctx, design.LoadOpts[talk]{Data: p.talk, Lines: 6, View: func(ctx context.Context, now rx.Getter[talk]) h.Node {
-					return h.IfElse(func(t *rx.Track) bool { return now(t).gone }, func(ctx context.Context) h.Node {
-						return design.Gone(ctx, func() { p.goTo(design.OpenKey, "") })
-					}, func(ctx context.Context) h.Node { return p.transcript(ctx, now) })
+					return h.IfElse(func(t *rx.Track) bool { return id != "" && now(t).id != id }, func(ctx context.Context) h.Node {
+						return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: 6})
+					}, func(ctx context.Context) h.Node {
+						return h.IfElse(func(t *rx.Track) bool { return now(t).gone }, func(ctx context.Context) h.Node {
+							return design.Gone(ctx, func() { p.goTo(design.OpenKey, "") })
+						}, func(ctx context.Context) h.Node { return p.transcript(ctx, now) })
+					})
 				}})
 			})
 		},
@@ -67,7 +71,7 @@ func (p *page) liveTranscript(ctx context.Context) h.Node {
 	o.Messages, o.LatestLabel = p.messages(ctx), kit.Msg("web.assistant.ask.latest")
 	o.RetryLabel, o.OnRetry = kit.Msg("web.assistant.again"), func(id string) { p.again(ctx, p.questionBefore(id)) }
 	o.CancelLabel, o.OnCancel = kit.Msg("web.assistant.ask.stop"), p.halt
-	return widgets.Conversation(ctx, o)
+	return design.Conversation(ctx, o)
 }
 
 // keptTranscript shows legacy pinned answers without a composer or AI service attribution.

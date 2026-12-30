@@ -105,7 +105,7 @@ with two one-time amounts, and the store takes any number with names.
 - Kept when the dataset is emptied: retirement (`cashflux:retirement-plan`, `{years, contribution, spend,
   returnPct}`) and inflation (`cashflux:inflation-pct`, standard 3%), which is one setting for the whole app.
 - Purchase, trim and comparison are forgotten when one leaves.
-- The assistant reads plans and assumptions; its own forecasts by account are `internal/assistantdata`.
+- The assistant reads plans and assumptions.
 
 ## Expected results
 

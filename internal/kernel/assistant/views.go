@@ -58,13 +58,15 @@ type Insights struct {
 type Month struct {
 	Spent kernel.Total
 	// Before is the same day of the month before, the last of it when that is shorter. Compared and
-	// Difference compare with what was spent by then. NotCompared when that month has no spending
-	// or either sum is incomplete.
-	Before     time.Time
-	Compared   Comparison
-	Difference money.Money
+	// Difference compare with what was spent by then. NotCompared when that month has no spending,
+	// when the records began in it, or when either sum is incomplete. BeforeMissing lists currencies without a rate
+	// in that earlier month.
+	Before        time.Time
+	BeforeMissing []string
+	Compared      Comparison
+	Difference    money.Money
 	// Mover is the main category whose spending changed most, in the direction of MoverCompared.
-	// Empty without one.
+	// It is empty for spending without a category, and MoverCompared is empty when nothing changed.
 	Mover         string
 	MoverCompared Comparison
 }

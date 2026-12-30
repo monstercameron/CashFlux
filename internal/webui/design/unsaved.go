@@ -10,10 +10,18 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 )
 
+// guardDirty is a variable for the tests, where nobody can be asked.
+var guardDirty = router.GuardDirty
+
 // GuardDirty asks before a person leaves the page while dirty is true, and lets Unsaved know. An
 // Editor does it by itself. A part that keeps a draft of its own has to call it.
 func GuardDirty(ctx context.Context, dirty rx.Getter[bool]) {
-	router.GuardDirty(ctx, dirty, dirtyLeaveOptions(ctx))
+	tongue, forget := Tongue(ctx), func() {}
+	rx.WatchSync(ctx, func(t *rx.Track) { // the question is a text, and has to be in the language of now
+		tongue(t)
+		forget()
+		forget = guardDirty(ctx, dirty, dirtyLeaveOptions(ctx))
+	})
 	countDraft(ctx, dirty)
 }
 

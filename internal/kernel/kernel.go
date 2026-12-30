@@ -22,6 +22,10 @@ type Hook struct {
 	Tables []string
 	// Run reads the staged changes with Deltas. An error abandons the whole command.
 	Run func(tx *Tx) error
+	// Mends makes a reaction run after an Undo and a Redo too, for what has to be true of the records that
+	// come back together with those that stay. It writes nothing when an Undo just puts back what was there
+	// before (Tx.Since). What it writes is part of the Undo, and putting that back takes it along.
+	Mends bool
 }
 
 // Config is what a Kernel is made of. Storage, Clock and Identity are required.
@@ -30,7 +34,8 @@ type Config struct {
 	Clock    Clock
 	Identity Identity
 	Log      *slog.Logger
-	// Reactions run in order after the plan and may stage more records. Each runs once.
+	// Reactions run in order after the plan and may stage more records. Each runs once. One that needs a saved
+	// value that nobody can read does nothing.
 	Reactions []Hook
 	// Invariants run after the reactions and may only accept or refuse the result.
 	Invariants []Hook
@@ -40,6 +45,10 @@ type Config struct {
 	// Save writes what commands have changed so far to the disk, and returns when it is there. Without it
 	// a commit counts as saved.
 	Save func(ctx context.Context) error
+	// GiveTurn returns after the browser had time to draw and to answer a tap. Long reads call it between
+	// their pieces. Without it they stop for a moment, in which the browser may not get its turn, because
+	// Go collects its garbage then.
+	GiveTurn func(ctx context.Context) error
 	// VerifyReads makes every command and query check that no record was changed in place. It is
 	// meant for tests.
 	VerifyReads bool
@@ -88,6 +97,8 @@ type Receipt struct {
 	Whole bool
 
 	needs Access
+	// memberID is who ran the command.
+	memberID string
 	// takesBack says that the command was an undo, so that undoing it puts something back.
 	takesBack bool
 	// part says that the command was one of a Together, which is what can be undone.
@@ -96,6 +107,22 @@ type Receipt struct {
 
 // Changed reports whether anything was written.
 func (r Receipt) Changed() bool { return len(r.Changes) > 0 }
+
+// MayFollowUp reports whether post-commit follow-up work may write records in response to this
+// commit. It is false for Undo, Redo, and whole-household replacements.
+func (r Receipt) MayFollowUp() bool { return !r.Reverses && !r.Whole }
+
+// AfterEdit wraps an Observer so it only receives ordinary commits where receipt.MayFollowUp() is
+// true, never an Undo, a Redo, or a whole-household replacement.
+func AfterEdit(observer Observer) Observer { return afterEdit{observer} }
+
+type afterEdit struct{ observer Observer }
+
+func (a afterEdit) Committed(ctx context.Context, receipt Receipt) {
+	if a.observer != nil && receipt.MayFollowUp() {
+		a.observer.Committed(ctx, receipt)
+	}
+}
 
 // Kernel runs queries and commands. It is safe for concurrent use; commands run one at a time.
 type Kernel struct {
@@ -110,13 +137,14 @@ type Kernel struct {
 	cache      cache
 	files      Files
 	save       func(ctx context.Context) error
+	giveTurn   func(ctx context.Context) error
 
 	// filesMu is held from the contents of a file until the record that names them is saved, and while
 	// contents are deleted. It is taken before commands.
 	filesMu  sync.Mutex
 	commands sync.Mutex
-	// entryAt is the time of the last entry. Two commands never have the same, so that the history
-	// is in the order things happened.
+	// entryAt is the time of the last command that has an entry. Two never have the same, so that the
+	// history is in the order things happened. An entry can be later than that, see Tx.after.
 	entryAt time.Time
 
 	notifyMu  sync.Mutex
@@ -150,6 +178,7 @@ func New(cfg Config) (*Kernel, error) {
 		cache:      cache{tables: make(map[string]cached), raw: make(map[string]cachedRaw)},
 		files:      cfg.Files,
 		save:       cfg.Save,
+		giveTurn:   cfg.GiveTurn,
 	}, nil
 }
 
@@ -166,10 +195,17 @@ func (k *Kernel) Allows(needs Access) bool { return k.identity.Actor().may(needs
 // insideKey marks the context of a running plan.
 type insideKey struct{}
 
+// noFollowUpKey marks the context delivered to observers of an Undo, a Redo, or a whole-household
+// replacement so no observer can write records back to the kernel.
+type noFollowUpKey struct{}
+
 // Do runs a command and returns what it changed. On any error nothing was written. A command that
 // ends up changing nothing succeeds with an empty Receipt. With the context of a Together the command
 // becomes a part of it.
 func (k *Kernel) Do(ctx context.Context, cmd Command) (Receipt, error) {
+	if after, ok := ctx.Value(noFollowUpKey{}).(string); ok {
+		return Receipt{}, fmt.Errorf("%w: follow-up %s is refused after %s", ErrForbidden, cmd.Name, after)
+	}
 	if s := seriesOf(ctx, k); s != nil {
 		return s.run(cmd)
 	}
@@ -233,15 +269,20 @@ func (k *Kernel) attempt(ctx context.Context, cmd Command, draft entryDraft, act
 		return Receipt{}, err
 	}
 	tx := newTx(view, actor, now)
-	if err := k.plan(tx, cmd); err != nil {
+	if err := view.outcome(k.plan(tx, cmd)); err != nil {
 		return Receipt{}, err
 	}
 	if err := view.checkUnchanged(); err != nil {
 		return Receipt{}, err
 	}
 	cmd.Needs = stricter(cmd.Needs, tx.needs)
-	receipt := Receipt{Command: cmd.Name, At: now, Changes: tx.changes(), Notices: tx.notices, needs: cmd.Needs, Final: cmd.Final, Whole: cmd.Whole,
-		takesBack: len(cmd.undoes) > 0 && !cmd.putsBack}
+	reversing := tx.reversing || len(cmd.undoes) > 0
+	receipt := Receipt{
+		Command: cmd.Name, At: now, Changes: tx.changes(), Notices: tx.notices,
+		needs: cmd.Needs, memberID: actor.MemberID, Final: cmd.Final, Whole: cmd.Whole,
+		Reverses:  reversing,
+		takesBack: reversing && !cmd.putsBack,
+	}
 	if !receipt.Changed() {
 		return receipt, nil
 	}
@@ -255,12 +296,14 @@ func (k *Kernel) attempt(ctx context.Context, cmd Command, draft entryDraft, act
 		return Receipt{}, err
 	}
 	if ok {
+		if entry.At, err = tx.after(entry, entry.At); err != nil {
+			return Receipt{}, err
+		}
 		raw, err := json.Marshal(entry)
 		if err != nil {
 			return Receipt{}, fmt.Errorf("kernel: encode the history: %w", err)
 		}
 		receipt.EntryID, receipt.OnlyNow = entry.ID, entry.Dropped
-		receipt.Reverses = len(cmd.undoes) > 0
 		stored = append(slices.Clip(stored), Change{Table: historyTable, ID: entry.ID, After: raw})
 	}
 	next, err := k.storage.Commit(ctx, view.base, stored)
@@ -268,7 +311,7 @@ func (k *Kernel) attempt(ctx context.Context, cmd Command, draft entryDraft, act
 		return Receipt{}, err
 	}
 	if ok {
-		k.entryAt = entry.At
+		k.entryAt = draft.at
 	}
 	k.cache.advance(view.base, next, stored)
 	if cmd.Whole {
@@ -279,17 +322,40 @@ func (k *Kernel) attempt(ctx context.Context, cmd Command, draft entryDraft, act
 
 // plan runs the command's plan, the reactions and the invariants on tx.
 func (k *Kernel) plan(tx *Tx, cmd Command) error {
+	tx.whole, tx.undoes = cmd.Whole, cmd.undoes
 	if err := k.runStep(tx, cmd.Name, cmd.Plan); err != nil {
 		return err
 	}
-	if !tx.reversing && !cmd.Whole {
-		for _, hook := range k.reactions {
-			if err := k.runHook(tx, hook); err != nil {
-				return err
-			}
+	if err := k.react(tx); err != nil {
+		return err
+	}
+	return k.check(tx)
+}
+
+// react runs the reactions on what tx has staged.
+func (k *Kernel) react(tx *Tx) error {
+	if tx.whole {
+		return nil
+	}
+	tx.reacting = true
+	defer func() { tx.reacting = false }()
+	for _, hook := range k.reactions {
+		if tx.reversing && !hook.Mends {
+			continue
+		}
+		if err := k.runHook(tx, hook.waiting()); err != nil {
+			return err
 		}
 	}
-	tx.sealed = true
+	if tx.reversing {
+		return nil
+	}
+	return k.runHook(tx, lettingGo)
+}
+
+// check runs the invariants on what tx has staged.
+func (k *Kernel) check(tx *Tx) error {
+	tx.sealed, tx.from = true, nil
 	for _, hook := range k.invariants {
 		if err := k.runHook(tx, hook); err != nil {
 			return err
@@ -298,9 +364,24 @@ func (k *Kernel) plan(tx *Tx, cmd Command) error {
 	return nil
 }
 
+// waiting is a reaction that does nothing while it needs a saved value that nobody can read. What somebody enters does
+// not depend on that value, and must not be refused because of it. The invariants still look at the result.
+func (h Hook) waiting() Hook {
+	run := h.Run
+	h.Run = func(tx *Tx) error {
+		return tx.Attempt(func() (bool, error) {
+			err := run(tx)
+			if IsUnreadable(err) {
+				return false, nil
+			}
+			return true, err
+		})
+	}
+	return h
+}
+
 func (k *Kernel) runHook(tx *Tx, hook Hook) error {
-	touched := slices.ContainsFunc(tx.changes(), func(c Change) bool { return slices.Contains(hook.Tables, c.Table) })
-	if !touched {
+	if !tx.concerns(hook) {
 		return nil
 	}
 	if err := k.runStep(tx, hook.Name, hook.Run); err != nil {
@@ -340,9 +421,13 @@ func (k *Kernel) notify(ctx context.Context) {
 		receipt := k.pending[0]
 		k.pending = k.pending[1:]
 		k.notifyMu.Unlock()
+		obsCtx := ctx
+		if !receipt.MayFollowUp() {
+			obsCtx = context.WithValue(ctx, noFollowUpKey{}, receipt.Command)
+		}
 		for _, observer := range k.observers {
 			_, _ = guard(k, "observer of "+receipt.Command, func() (struct{}, error) {
-				observer.Committed(ctx, receipt)
+				observer.Committed(obsCtx, receipt)
 				return struct{}{}, nil
 			})
 		}

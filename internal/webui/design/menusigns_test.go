@@ -55,3 +55,29 @@ func TestLazyMenuDefersBuildingItemsUntilOpened(t *testing.T) {
 		t.Fatalf("expected widgets.Menu trigger after opening: %s", s.HTML())
 	}
 }
+
+// TestATapOnAMenuIsAnsweredBeforeTheMenuIsBuilt taps twice on the button of a menu. It looks open at once,
+// and only then is the menu built, once.
+func TestATapOnAMenuIsAnsweredBeforeTheMenuIsBuilt(t *testing.T) {
+	paint, restore := design.HoldMenuPaintForTest()
+	defer restore()
+	built := 0
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.LazyMenuForTest(ctx, widgets.MenuOpts{Common: kit.Common{AriaLabel: kit.Lit("More actions")}, IconOnly: true, Leading: design.IconDots.Draw},
+			func(context.Context) []widgets.MenuEntry {
+				built++
+				return []widgets.MenuEntry{{ID: "edit", Label: kit.Lit("Edit")}}
+			})
+	})
+	for range 2 {
+		s.Press("button", "More actions")
+		s.Flush()
+	}
+	if open, _ := s.Find("button", "More actions").Attr("aria-expanded"); open != "true" || built != 0 {
+		t.Errorf("after the tap the button says it is open: %q, and the menu was built %d times; want true and 0", open, built)
+	}
+	if asked := paint(); asked != 1 {
+		t.Errorf("two taps asked for %d menus, want one", asked)
+	}
+	s.WaitFor("the menu", func() bool { return built == 1 })
+}

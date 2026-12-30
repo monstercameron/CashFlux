@@ -6,7 +6,6 @@ import (
 	"context"
 	"math"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -57,9 +56,13 @@ type LineOpts struct {
 	Mark rx.Getter[*LineMark]
 	// Drops hang on the line on their days: the bills that make it fall.
 	Drops rx.Getter[[]LineDrop]
-	Today time.Time
+	// Today names its day under the line. It is followed: the picture can be open over midnight. Nil: none.
+	Today rx.Getter[time.Time]
 	// Ink is the colour of the line: OwedInk for the balance of a debt. Zero is the usual green.
 	Ink Ink
+	// Say writes an amount for the readout, table and axis when a sign would mislead, such as a
+	// debt in credit. On the axis it is used only for negative amounts. Nil uses the usual formatted amount.
+	Say func(amount money.Money, full bool) string
 	// Stretch lets people choose a stretch of time. Nil: they cannot.
 	Stretch *Stretch
 }
@@ -113,9 +116,6 @@ func (l *linePicture) fallsOf(t *rx.Track) []fall {
 
 // dayIDLayout is how the id of a day is written.
 const dayIDLayout = "20060102"
-
-// DayPart is the id a day has in a picture over time, for ShowpieceOpts.Pointed and Row.Part.
-func DayPart(day time.Time) string { return dayID(day) }
 
 type dayKey struct {
 	y int
@@ -261,7 +261,7 @@ func (l *linePicture) parts(t *rx.Track) []PicturePart {
 		// A day with many payments names two, so that the picture below stays where it is.
 		if before := len(paid) - len(drops); len(drops) > 3 {
 			whole = strings.Join(paid, ", ")
-			paid = append(paid[:before+2], i18n.T(l.words, "web.picture.more", i18n.Str("count", strconv.Itoa(len(drops)-2))))
+			paid = append(paid[:before+2], i18n.T(l.words, "web.picture.more", i18n.Str("count", CountText(len(drops)-2))))
 		}
 		out[i] = PicturePart{ID: dayID(p.Day), Name: l.dayName(line, p.Day), Value: l.written(p.Amount), Note: strings.Join(paid, ", "), whole: whole, at: place(p.Day, i-len(past))}
 	}
@@ -270,19 +270,13 @@ func (l *linePicture) parts(t *rx.Track) []PicturePart {
 
 // written is an amount as it is read out and stands in the table.
 func (l *linePicture) written(m money.Money) string {
+	if l.Say != nil {
+		return l.Say(m, !l.Whole)
+	}
 	if l.Whole {
 		return Whole(m)
 	}
 	return FullAmount(m)
-}
-
-func (l *linePicture) rangeOn(t *rx.Track, day time.Time) *DayRange {
-	for _, p := range l.Range(t) {
-		if dayID(p.Day) == dayID(day) {
-			return &p
-		}
-	}
-	return nil
 }
 
 // dayName is a day of the week for the coming days, and a month when there is a point for each.

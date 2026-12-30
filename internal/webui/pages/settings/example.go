@@ -5,7 +5,6 @@ package settings
 import (
 	"context"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -62,6 +61,9 @@ type example struct {
 	rules  settings.Alerts
 }
 
+// Unusable finds nothing: the example has no household.
+func (e *example) Unusable(context.Context) ([]settings.Wrong, error) { return nil, nil }
+
 // Appearance is not here, because the made-up look would change nothing on the screen.
 func (e *example) Appearance(context.Context) (settings.Appearance, error) {
 	return settings.Appearance{}, refused("", notHere)
@@ -95,8 +97,8 @@ func exampleDay(month time.Month, day int) time.Time {
 
 // exampleRate reads "1.08", or returns nil for what is no rate.
 func exampleRate(text string) *money.Rate {
-	rate, err := money.ParseRate(strings.ReplaceAll(strings.TrimSpace(text), ",", "."))
-	if err != nil || rate.Sign() <= 0 {
+	rate, err := currency.ParseQuote(text)
+	if err != nil {
 		return nil
 	}
 	return &rate
@@ -115,10 +117,11 @@ func exampleAlerts() settings.Alerts {
 			{Kind: settings.AlertBills, On: true, Asks: settings.AsksDays, Days: 3},
 			{Kind: settings.AlertBudgets, On: true},
 			{Kind: settings.AlertLow, On: true, Asks: settings.AsksAmount, Limit: dollars(10000), MemberID: "ana", Member: "Ana"},
+			{Kind: settings.AlertShort, On: true}, {Kind: settings.AlertLimit, On: true},
 			{Kind: settings.AlertLarge, On: true, Asks: settings.AsksAmount, Limit: dollars(50000)},
 			{Kind: settings.AlertUnusual, On: true, Asks: settings.AsksAmount, Limit: dollars(5000), Doubt: dollars(500000)},
 			{Kind: settings.AlertPay, On: true, Asks: settings.AsksAmount, Limit: dollars(50000)},
-			{Kind: settings.AlertBalances, On: true}, {Kind: settings.AlertTasks},
+			{Kind: settings.AlertPayLate, On: true}, {Kind: settings.AlertBalances, On: true}, {Kind: settings.AlertTasks},
 			{Kind: settings.AlertSummary, On: true, Asks: settings.AsksRhythm, Rhythm: settings.Weekly},
 			{Kind: settings.AlertMissing, On: true, Fixed: true},
 		},
@@ -183,6 +186,13 @@ func (e *example) Currencies(context.Context) (settings.Currencies, error) {
 	out, err := read(e, &e.cur)
 	out.Rates = slices.Clone(out.Rates)
 	return out, err
+}
+
+// Assumed has none: the household of the example is a new one.
+func (e *example) Assumed(context.Context) (settings.Assumed, error) { return settings.Assumed{}, nil }
+
+func (e *example) NameAssumed(context.Context, settings.Answer, kernel.Stamp) (kernel.Receipt, error) {
+	return kernel.Receipt{}, nil
 }
 
 func (e *example) rate(code string) int {

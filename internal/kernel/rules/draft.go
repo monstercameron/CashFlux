@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/catname"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -163,9 +164,22 @@ func (h *household) rule(d Draft, before rules.Rule) (rules.Rule, *domain.Catego
 	return r, create, problems.Err()
 }
 
+// countsIn reports whether a limit may be in this currency: there is such a one, or the rule had it before.
+func (h *household) countsIn(code string, saved rules.Limits) bool {
+	for _, bound := range []*money.Money{saved.From, saved.To} {
+		if bound != nil && bound.Currency == code {
+			return true
+		}
+	}
+	return code != "" && (code == h.Currency || currency.Valid(code))
+}
+
 // limitsOf checks what a draft fits.
 func (h *household) limitsOf(problems *kernel.Problems, d Draft, before rules.Rule) (rules.Limits, error) {
 	saved := before.Limits(h.Currency)
+	if d.Flow != saved.Flow && d.Flow != rules.EitherWay && d.Flow != rules.GoingOut && d.Flow != rules.ComingIn {
+		return rules.Limits{}, kernel.ErrInvalid
+	}
 	l := rules.Limits{Text: strings.TrimSpace(d.Text), Flow: d.Flow, AccountID: d.AccountID}
 	switch {
 	case l.Text != "" && d.Exact:
@@ -183,8 +197,10 @@ func (h *household) limitsOf(problems *kernel.Problems, d Draft, before rules.Ru
 		case b.value == nil:
 		case b.value.IsNegative():
 			problems.Add(b.field, ProblemAmount)
-		case b.value.Currency == "" || b.value.Currency != d.Currency:
+		case b.value.Currency != d.Currency || !h.countsIn(d.Currency, saved):
 			problems.Add(b.field, ProblemCurrency)
+		case b.value.ExceedsMax():
+			problems.Add(b.field, ProblemTooLarge)
 		default:
 			value := *b.value
 			*b.set = &value
@@ -195,9 +211,11 @@ func (h *household) limitsOf(problems *kernel.Problems, d Draft, before rules.Ru
 	}
 	if !d.FirstDay.IsZero() {
 		l.FirstDay = dateutil.DayStart(d.FirstDay)
+		problems.CheckDay("firstDay", l.FirstDay)
 	}
 	if !d.LastDay.IsZero() {
 		l.LastDay = dateutil.DayStart(d.LastDay)
+		problems.CheckDay("lastDay", l.LastDay)
 		if l.LastDay.Before(l.FirstDay) {
 			problems.Add("lastDay", ProblemLastDay, l.FirstDay)
 		}

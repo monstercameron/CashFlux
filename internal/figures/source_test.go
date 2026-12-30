@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -69,36 +70,106 @@ func TestAskingLaterChangesNothing(t *testing.T) {
 	}
 }
 
+// leftToRead are the names of the figures that were not read from the records yet.
+func leftToRead(h *Household) []string {
+	return slices.DeleteFunc(slices.Sorted(maps.Keys(h.unread.of)), func(name string) bool { _, left := h.unread.find(name); return !left })
+}
+
 // Whether a formula can be worked out at all, and one about what came in, must not need the records of
 // everything else.
 func TestOnlyWhatIsAskedForIsRead(t *testing.T) {
 	h := read(t, records(), MonthOf(on(time.December, 22)))
-	all := len(h.unread)
+	all := len(leftToRead(h))
 	for name, about := range h.BuiltIn {
 		if unit, err := h.Unit(name); err != nil || unit != about.Unit {
 			t.Errorf("%s counts %v, %v, want %v", name, unit, err, about.Unit)
 		}
 	}
 	is(t, h, map[string]string{"savings_rate": "97583/1000", "cashflow_net": "292749/100"})
-	if len(h.unread) != all || all == 0 {
-		t.Errorf("%d of %d figures were left to read", len(h.unread), all)
+	if len(leftToRead(h)) != all || all == 0 {
+		t.Errorf("%d of %d figures were left to read", len(leftToRead(h)), all)
 	}
 	if v, err := h.Value(healthScore); err == nil {
 		t.Errorf("a health score of %v without a finished month", v)
 	}
-	if left := len(h.unread); left != all-len(engineenv.HealthVarNames)-1 {
-		t.Errorf("the health score read %d of %d figures", all-left, all)
+	// Each figure reads its own group and no other. The first is the score, asked for above.
+	groups := []struct {
+		asked string
+		count int
+	}{
+		{healthScore, len(engineenv.HealthVarNames) + 1 - len(engineenv.TypicalVarNames)},
+		{engineenv.TypicalVarNames[0], len(engineenv.TypicalVarNames)},
+		{"net_worth", len(balanceNames)},
+		{"liquid_cash", 1},
+		{"idle_cash", 9},
+		{"cash_runway_days", 1},
+		{engineenv.BillsSmartVarNames[0], len(engineenv.BillsSmartVarNames)},
+		{"report_avg_expense", len(reportNames)},
+		{engineenv.ReportsVarNames[len(engineenv.ReportsVarNames)-1], 2},     // burn and runway; the rest come from lookback
+		{engineenv.NetWorthVarNames[0], len(engineenv.NetWorthVarNames) - 1}, // debt_to_asset_pct is read with net_worth
+		{engineenv.CreditVarNames[0], len(engineenv.CreditVarNames) + 2},     // and the estimate of the score, and the used part of the limits
+		{"assistant_spend_mtd", len(assistantFlowNames)},
+		{"assistant_highlights", 1},
+		{"budget_food_percent", 5}, // the limit and the spending of one budget and of the everyday amount, and what is left of all
 	}
-	is(t, h, map[string]string{"net_worth": "370249/100"})
-	if left := len(h.unread); left != all-len(engineenv.HealthVarNames)-1-len(balanceNames) {
-		t.Errorf("net_worth read %d of %d figures, want only balances (%d)", all-len(engineenv.HealthVarNames)-1-left, all, len(balanceNames))
+	left := all
+	for _, g := range groups {
+		_, _ = h.Value(g.asked) // One without a value was read too.
+		read := left - len(leftToRead(h))
+		if left = len(leftToRead(h)); read != g.count {
+			t.Errorf("%s read %d figures, want %d", g.asked, read, g.count)
+		}
 	}
-	is(t, h, map[string]string{"accounts": "3"})
-	if left := len(h.unread); left != 3 { // the limit and the spending of one budget, and what is left of all
-		t.Errorf("%d figures of budgets are left to read", left)
+	is(t, h, map[string]string{"accounts": "3", "net_worth": "370249/100"})
+	if len(leftToRead(h)) != 0 {
+		t.Errorf("%d figures were never read: %v", len(leftToRead(h)), leftToRead(h))
 	}
-	is(t, h, map[string]string{"budget_food_percent": "2417/100"})
-	if len(h.unread) != 0 {
-		t.Errorf("%d figures were never read", len(h.unread))
+}
+
+func TestRecordsLedgerReusesPrebuiltWithoutCopy(t *testing.T) {
+	plain, unrated := records(), records()
+	unrated.Data.Rates.Rates = map[string]money.Rate{}
+	w := MonthOf(on(time.December, 22))
+	for name, base := range map[string]Records{"plain": plain, "unrated": unrated} {
+		withLedger := base
+		withLedger.Data.Ledger = budgeting.NewNettedLedgerWithLater(base.Data.Transactions, base.Links)
+		for _, member := range []string{"", "ann", "bob"} {
+			open := func(r Records) *Household {
+				var s *Source
+				var err error
+				if member == "" {
+					s, err = Open(r)
+				} else {
+					s, err = OpenFor(r, member)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				h, err := s.In(w)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return h
+			}
+			want, got := open(base), open(withLedger)
+			for _, fig := range slices.Sorted(maps.Keys(want.BuiltIn)) {
+				if g, w := said(got, fig), said(want, fig); g != w {
+					t.Errorf("%s member=%q %s: got %s, want %s", name, member, fig, g, w)
+				}
+			}
+		}
+	}
+	txns := make([]domain.Transaction, 3000)
+	for i := range txns {
+		txns[i] = domain.Transaction{ID: fmt.Sprintf("t-%d", i), AccountID: "chk", Date: on(time.December, 1), Amount: money.New(-1000, "USD")}
+	}
+	prebuilt := Records{Data: engineenv.Data{Transactions: txns, Ledger: budgeting.NewNettedLedger(txns)}}
+	if allocs := testing.AllocsPerRun(5, func() {
+		got := prebuilt.ledger()
+		if len(got) != 3000 {
+			t.Fatalf("len=%d", len(got))
+		}
+	}); allocs != 0 {
+		t.Fatalf("Records.ledger() allocated %.0f times when Data.Ledger was prebuilt, want 0", allocs)
 	}
 }

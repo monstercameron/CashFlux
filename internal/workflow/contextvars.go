@@ -8,7 +8,7 @@ var transactionVariableNames = [...]string{
 }
 
 // TransactionVariableNames lists the reserved variables supplied by a triggering
-// transaction. Monetary values use that transaction's currency in major units;
+// transaction. Monetary values are in the household's main currency in major units;
 // txn_vs_typical is a ratio. The returned slice is safe for callers to modify.
 func TransactionVariableNames() []string {
 	return append([]string(nil), transactionVariableNames[:]...)

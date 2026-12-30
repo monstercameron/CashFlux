@@ -59,7 +59,7 @@ func (q *query[T]) run(context.Context) (T, error) {
 
 func TestAmounts(t *testing.T) {
 	for m, want := range map[money.Money]string{
-		money.New(120450, "USD"): "$1,204.50", money.New(120400, "USD"): "$1,204", money.New(-1250, "USD"): "\u2212$12.50",
+		money.New(120450, "USD"): "$1,204.50", money.New(120400, "USD"): "$1,204", money.New(-1250, "USD"): "\u2212\u2060$12.50",
 		money.New(5000, "JPY"): "¥5,000", money.New(0, "USD"): "$0",
 	} {
 		if got := design.AmountText(m); got != want {
@@ -72,8 +72,11 @@ func TestAmounts(t *testing.T) {
 			design.Amount(ctx, design.AmountOpts{Value: money.New(-1000, "USD"), Signed: true}), h.T("|"),
 			design.Total(ctx, kernel.Total{Amount: money.New(500, "USD"), Missing: []string{"CHF", "JPY"}}, design.AmountOpts{}))
 	})(t)
-	if want := "+$10.00|\u2212$10.00|$5.00 without CHF, JPY, which has no exchange rate"; got != want {
+	if want := "+$10.00|\u2212$10.00|$5.00 without CHF and JPY, because there is no exchange rate"; got != want {
 		t.Errorf("got %q, want %q", got, want)
+	}
+	if full := design.FullAmount(money.New(-43200, "USD")); full != "\u2212\u2060$432.00" {
+		t.Errorf("FullAmount(-43200 USD) = %q, want word joiner after minus", full)
 	}
 }
 
@@ -192,10 +195,50 @@ func TestDay(t *testing.T) {
 		}
 		return h.Div()
 	})
-	want := []string{"today", "tomorrow", "yesterday", "Sunday", "Mar 9", "Apr 8, 2027"}
+	want := []string{"today", "tomorrow", "yesterday", "Sunday", "Mar\u00a09", "Apr\u00a08,\u00a02027"}
 	for i := range want {
 		if got[i] != want[i] {
 			t.Errorf("got %q, want %q", got[i], want[i])
+		}
+	}
+}
+
+// R6-L6: dates in Day and DayAlone use non-breaking spaces in English and Spanish so they do not
+// split across lines.
+func TestDayNonBreakingInSpanish(t *testing.T) {
+	prev := design.Language()
+	design.SetLanguage("es")
+	t.Cleanup(func() { design.SetLanguage(prev) })
+	today := time.Date(2026, time.December, 22, 0, 0, 0, 0, time.UTC)
+	var said, alone []string
+	draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		for _, day := range []time.Time{
+			time.Date(2026, time.May, 1, 0, 0, 0, 0, time.UTC),
+			time.Date(2027, time.May, 1, 0, 0, 0, 0, time.UTC),
+		} {
+			said = append(said, design.Day(ctx, day, today))
+			alone = append(alone, design.DayAlone(ctx, day, today))
+		}
+		return h.Div()
+	})
+	wantSaid := []string{"el\u00a01\u00a0may", "el\u00a01\u00a0may\u00a02027"}
+	wantAlone := []string{"1\u00a0may", "1\u00a0may\u00a02027"}
+	for i := range wantSaid {
+		if said[i] != wantSaid[i] {
+			t.Errorf("Day[%d] = %q, want %q", i, said[i], wantSaid[i])
+		}
+		if alone[i] != wantAlone[i] {
+			t.Errorf("DayAlone[%d] = %q, want %q", i, alone[i], wantAlone[i])
+		}
+	}
+}
+
+func TestADayAfterAVerb(t *testing.T) {
+	today := time.Date(2026, time.March, 4, 0, 0, 0, 0, time.UTC) // a Wednesday
+	for days, want := range map[int]string{-2: "on Mar 2", -1: "yesterday", 0: "today", 1: "tomorrow", 2: "on Friday"} {
+		got := text(func(ctx context.Context) h.Node { return h.T(design.OnDay(ctx, today.AddDate(0, 0, days), today)) })(t)
+		if got != want {
+			t.Errorf("%d days ahead: got %q, want %q", days, got, want)
 		}
 	}
 }

@@ -50,8 +50,13 @@ func (s *service) Page(ctx context.Context, view View) (Page, error) {
 	words := strings.Fields(catname.Plain(view.Search))
 	for _, file := range all.files {
 		e := all.entry(on, file)
-		if e.row.State == Missing || e.row.State == Damaged {
+		switch e.row.State {
+		case Missing, Damaged:
 			broken = append(broken, e)
+		case Elsewhere:
+			out.Opening.Elsewhere++
+		case NotHere:
+			out.Opening.NotHere++
 		}
 		kind := kinds[e.row.Kind]
 		kinds[e.row.Kind] = KindSpace{Kind: e.row.Kind, Files: kind.Files + 1, Bytes: kind.Bytes + e.row.Bytes}
@@ -90,6 +95,9 @@ func (b *book) entry(on shelf, file domain.Artifact) entry {
 	shown, hidden := b.seen(file.ID)
 	row := Row{ID: file.ID, Name: strings.TrimSpace(file.Name), Kind: kindOf(file), Added: dateutil.RecordedDay(file.CreatedAt, b.now), CanRemove: b.canEdit && len(shown)+hidden == 0}
 	row.State, row.Bytes = on.state(file)
+	if row.State == Missing {
+		row.State = b.gone(file.ID)
+	}
 	if len(shown) > 0 {
 		first := b.use(shown[0])
 		row.Use, row.MoreUses = &first, len(shown)-1
@@ -119,6 +127,8 @@ func (s Show) takes(e entry) bool {
 		return len(e.uses)+e.hidden == 0
 	case ShowBroken:
 		return e.row.State == Missing || e.row.State == Damaged
+	case ShowElsewhere:
+		return e.row.State == Elsewhere || e.row.State == NotHere
 	}
 	return true
 }
@@ -273,7 +283,7 @@ func table(file domain.Artifact, data []byte) *Table {
 func (s *service) Targets(ctx context.Context, fileID string) (Targets, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Targets, error) {
 		var out Targets
-		b, err := s.bookFile(r, fileID)
+		b, err := s.book(r)
 		if err != nil {
 			return out, err
 		}
@@ -290,10 +300,10 @@ func (s *service) Targets(ctx context.Context, fileID string) (Targets, error) {
 		if err != nil {
 			return out, err
 		}
-		owners := map[string]string{}
+		byID := map[string]domain.Account{}
 		for _, account := range accounts {
-			owners[account.ID] = account.OwnerID
-			if !account.Archived && fileuse.Shown(account.OwnerID, b.memberID) && !attached[Target{ForAccount, account.ID}] {
+			byID[account.ID] = account
+			if !account.Archived && account.InViewOf(b.memberID) && !attached[Target{ForAccount, account.ID}] {
 				out.Accounts = append(out.Accounts, Choice{ID: account.ID, Name: account.Name})
 			}
 		}
@@ -301,7 +311,8 @@ func (s *service) Targets(ctx context.Context, fileID string) (Targets, error) {
 		if err := kernel.Each(r, kernel.Transactions, func(t domain.Transaction) error {
 			day := dateutil.RecordedDay(t.Date, b.now)
 			arrives := t.IsTransfer() && !t.Amount.IsNegative()
-			if !day.After(first) || arrives || attached[Target{ForTransaction, t.ID}] || !fileuse.Shown(owners[t.AccountID], b.memberID) {
+			account, hasAcct := byID[t.AccountID]
+			if !day.After(first) || arrives || attached[Target{ForTransaction, t.ID}] || (hasAcct && !account.InViewOf(b.memberID)) {
 				return nil
 			}
 			amount := t.Amount

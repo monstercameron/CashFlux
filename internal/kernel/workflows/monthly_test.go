@@ -224,6 +224,19 @@ func TestSpareMoneyIsListedButSetUpElsewhere(t *testing.T) {
 	}
 }
 
+// The workflow moved what a bill of the same month needed, and Goals said at the same time that it was not free.
+func TestSpareMoneyLeavesWhatIsStillToPay(t *testing.T) {
+	f, api := members(t)
+	preferences(t, f, `{"sweepEnabled":true,"sweepFromAccountId":"checking","sweepToAccountId":"savings","sweepBufferMinor":20000,"sweepLastPeriod":"2026-02"}`)
+	rent := domain.Recurring{ID: "rent", Label: "Rent", Amount: usd(-30000), Cadence: domain.CadenceYearly, NextDue: day(time.March, 28), AccountID: "checking"}
+	kerneltest.Seed(t, f, kernel.Transactions, purchase("1", "Pay", 100000))
+	put(t, f, kernel.Recurring, rent)
+	same(t, "with a bill", acts(detailsOf(t, api, workflows.SpareMoneyID).Now), []string{"spareMoney|would|Checking > Savings|50000 USD"})
+	rent.Amount = money.New(-30000, "JPY")
+	put(t, f, kernel.Recurring, rent)
+	same(t, "with a bill that has no rate", acts(detailsOf(t, api, workflows.SpareMoneyID).Now), []string{"failed ", "spareMoney|failed|noBalance|Checking > Savings"})
+}
+
 // Accounts moves the money when the app starts and keeps no run. The transactions tell.
 func TestWhatAccountsMovedIsListed(t *testing.T) {
 	f, api := members(t)
@@ -351,7 +364,7 @@ func TestAFormOffersWhatItsFieldsCanChoose(t *testing.T) {
 		{Name: "net_worth", Code: "studio.figure.net_worth", Kind: workflows.Amount},
 		{Name: "budget_food_spent", Code: "studio.figure.budget.spent", Args: []any{"Food"}, Kind: workflows.Amount},
 		{Name: "cushion", Title: "Our cushion", Kind: workflows.Amount},
-		{Name: "txn_abs", Code: "workflows.figure.txn_abs", Kind: workflows.Amount, OfTransaction: true},
+		{Name: "txn_abs", Code: "workflows.figure.txn_abs", Args: []any{"USD"}, Kind: workflows.Amount, OfTransaction: true},
 		{Name: "txn_payee", Code: "workflows.figure.txn_payee", Kind: workflows.Words, OfTransaction: true},
 		{Name: "cf_txn_trip", Title: "Trip", Kind: workflows.Words, OfTransaction: true},
 	} {

@@ -94,6 +94,8 @@ From `Plan.Opening`, `Spendable` and `Short`. Keys start with `web.allocate.answ
 
 **Decided by the coordinator: a slider for the chosen place, and not a bar whose borders are dragged**, as the table of showpieces has it: with eighteen places, as in the example household, most borders lie closer together than a finger is wide. One slider for the chosen place does the same with 44 px, with keys, and with minus and plus.
 
+**An overdrawn account** comes first in "Your next step in Fix my finances", with what it still lacks after the transfers that are waiting (`Place.Overdrawn`), so a decision never covers the same overdraft twice. Its reason is "It is overdrawn by $1,820.", its effect "Covers the overdraft". What only brings it back to zero earns nothing.
+
 ## 5. States
 
 - **Loading**: `design.Load`, `Lines` 5. The amount can be typed at once.

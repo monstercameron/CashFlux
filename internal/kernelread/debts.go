@@ -4,7 +4,6 @@ package kernelread
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -21,7 +20,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/payoff"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/repay"
 )
@@ -40,11 +38,15 @@ type Debts struct {
 	rows         map[string][]domain.Transaction
 	rowsIdx      map[string][]int
 	stored       map[string]money.Money
+	balances     map[string]money.Money
+	balancesErr  error
 	bills        repay.Household
 	dueDates     DueDates
+	links        []domain.TxnLink
 	transactions []domain.Transaction
 	accounts     []domain.Account
 	items        []domain.Recurring
+	given        func() (map[string]repay.Given, error)
 }
 
 // ReadDebts loads them. now is the kernel's clock.
@@ -53,7 +55,8 @@ func ReadDebts(r kernel.Reader, now time.Time) (*Debts, error) {
 }
 
 // ReadDebtsShared builds Debts reusing already-loaded accounts, transactions, and recurring items
-// so callers that loaded them (such as health after kernelread.Budgets) do not clone those tables again.
+// so callers that loaded them (such as health after kernelread.Budgets) do not clone those tables again. Items that were
+// removed, which budgets count in months that are over, are left out here as in ReadDebts.
 func ReadDebtsShared(r kernel.Reader, now time.Time, accounts []domain.Account, transactions []domain.Transaction, items []domain.Recurring) (*Debts, error) {
 	return readDebts(r, now, accounts, transactions, items, true)
 }
@@ -66,7 +69,7 @@ func readDebts(r kernel.Reader, now time.Time, accounts []domain.Account, all []
 	}
 	d.Rates, d.windows = Rates(household), FreshnessWindows(household)
 	if !shared {
-		if accounts, err = kernel.List(r, kernel.Accounts); err != nil {
+		if accounts, err = Accounts(r); err != nil {
 			return nil, err
 		}
 	}
@@ -84,34 +87,100 @@ func readDebts(r kernel.Reader, now time.Time, accounts []domain.Account, all []
 			return nil, err
 		}
 	}
+	if err := kernel.Turn(r); err != nil {
+		return nil, err
+	}
 	d.transactions = all
 	// The error is about the first account that could not be worked out; all of those are missing.
-	d.stored, _ = ledger.BalancesThrough(d.InUse, all, d.Today)
-	d.bills = (repay.Household{Accounts: d.InUse, Rows: d.Rows, Stated: d.Stated, Today: d.Today}).Remembering()
+	d.balances, d.balancesErr = ledger.BalancesThrough(accounts, all, d.Today)
+	d.stored = make(map[string]money.Money, len(d.InUse))
+	for _, account := range d.InUse {
+		if balance, ok := d.balances[account.ID]; ok {
+			d.stored[account.ID] = balance
+		}
+	}
+	d.bills = repay.Household{Rows: d.Rows, Stated: d.Stated, Today: d.Today, Now: now, Rates: d.Rates}
 	links, err := kernel.List(r, kernel.TxnLinks)
 	if err != nil {
 		return nil, err
 	}
-	d.bills.Refunds = repay.Refunds(links)
+	d.links, d.bills.Refunds = links, repay.Refunds(links)
+	categories, err := kernel.List(r, kernel.Categories)
+	if err != nil {
+		return nil, err
+	}
+	d.bills.Categories = make(map[string]string, len(categories))
+	for _, c := range categories {
+		d.bills.Categories[c.ID] = c.Name
+	}
 	if !shared {
 		if items, err = Recurring(r); err != nil {
 			return nil, err
 		}
 	} else {
-		items = slices.Clone(items)
+		items = slices.DeleteFunc(slices.Clone(items), func(item domain.Recurring) bool { return !item.RemovedOn.IsZero() })
 	}
+	d.bills.Accounts, d.bills.Lent = repay.WithBills(d.InUse, items, d.Rates)
 	d.bills.Items = items
+	d.bills.Past.Accounts = d.InUse
+	if d.bills.Past.Removed, err = removedBills(r); err != nil {
+		return nil, err
+	}
 	d.items = items
 	d.bills.TakenBack = takenBack(r)
 	if d.dueDates, err = readDueDatesWithLinks(r, links); err != nil {
 		return nil, err
 	}
 	d.bills.Dealt = d.dueDates.Settled
-	return d, err
+	d.bills.DealtOn = func(billID string, due time.Time) (time.Time, error) { return d.dueDates.SettledOn(billID, due, now) }
+	d.bills.ByHand = func(billID string, due time.Time) bool {
+		at, marked := d.dueDates.Marked[domain.OccurrenceKey(billID, due)]
+		return marked && !bills.Skipped(at)
+	}
+	d.bills = d.bills.Remembering()
+	d.given = sync.OnceValues(d.bills.Given)
+	return d, kernel.Turn(r)
 }
 
 // Payable returns the household bill tracker built during ReadDebts.
 func (d *Debts) Payable() repay.Household { return d.bills }
+
+// PayableWith returns a fresh household bill tracker reusing d's immutable ledger data with the
+// provided dueDates, clock, and takenBack lookup so a cached Debts never retains a closed Reader.
+func (d *Debts) PayableWith(dueDates DueDates, now time.Time, takenBack func(itemID string, due time.Time) (bool, error)) repay.Household {
+	h := d.bills
+	h.Now = now
+	h.TakenBack = takenBack
+	h.Dealt = dueDates.Settled
+	h.DealtOn = func(billID string, due time.Time) (time.Time, error) { return dueDates.SettledOn(billID, due, now) }
+	h.ByHand = func(billID string, due time.Time) bool {
+		at, marked := dueDates.Marked[domain.OccurrenceKey(billID, due)]
+		return marked && !bills.Skipped(at)
+	}
+	return h.RememberingWith(d.bills)
+}
+
+// TakenBackSnapshot reads History once so a cached dues.Book never retains a closed query Reader.
+func TakenBackSnapshot(r kernel.Reader) (func(itemID string, due time.Time) (bool, error), error) {
+	entries, err := kernel.List(r, kernel.History)
+	if err != nil {
+		return nil, err
+	}
+	loaded := make(map[string]bool)
+	for _, entry := range entries {
+		for _, change := range entry.Changes {
+			if change.Added() && change.Table == valuesTable {
+				loaded[change.ID] = true
+			}
+		}
+	}
+	return func(itemID string, due time.Time) (bool, error) {
+		return loaded[bills.BookedKey(itemID, due)], nil
+	}, nil
+}
+
+// Given returns what each transfer to a debt did for the bills of the household, for budgets: see repay.Household.Given.
+func (d *Debts) Given() (map[string]repay.Given, error) { return d.given() }
 
 // SharedLists returns the already-loaded accounts, recurring items, transactions, and due dates so
 // callers such as dues.Read do not clone every table a second time.
@@ -119,24 +188,32 @@ func (d *Debts) SharedLists() (DueDates, []domain.Account, []domain.Recurring, [
 	return d.dueDates, d.accounts, d.items, d.transactions
 }
 
+// Balances returns what every account holds at the end of today, as ledger.BalancesThrough does. Nobody
+// may change the map.
+func (d *Debts) Balances() (map[string]money.Money, error) { return d.balances, d.balancesErr }
+
 // takenBack returns the question whether somebody undid the booking of a due date that is not booked now.
 // It reads the history once, and only when somebody asks.
 func takenBack(r kernel.Reader) func(itemID string, due time.Time) (bool, error) {
+	var mu sync.Mutex
 	var before map[string]bool
 	return func(itemID string, due time.Time) (bool, error) {
+		mu.Lock()
+		defer mu.Unlock()
 		if before == nil {
 			entries, err := kernel.List(r, kernel.History)
 			if err != nil {
 				return false, err
 			}
-			before = map[string]bool{}
+			loaded := make(map[string]bool)
 			for _, entry := range entries {
 				for _, change := range entry.Changes {
 					if change.Added() && change.Table == valuesTable {
-						before[change.ID] = true
+						loaded[change.ID] = true
 					}
 				}
 			}
+			before = loaded
 		}
 		return before[bills.BookedKey(itemID, due)], nil
 	}
@@ -164,7 +241,7 @@ func (d *Debts) Rows(accountID string) []domain.Transaction {
 		for i := range d.transactions {
 			row := &d.transactions[i]
 			idx[row.AccountID] = append(idx[row.AccountID], i)
-			if row.BillAccountID != row.AccountID {
+			if row.BillAccountID != "" && row.BillAccountID != row.AccountID {
 				idx[row.BillAccountID] = append(idx[row.BillAccountID], i)
 			}
 		}
@@ -183,71 +260,30 @@ func (d *Debts) Rows(accountID string) []domain.Transaction {
 	return out
 }
 
-// Terms returns by which terms a debt is paid off. The first payment is today's when today is its payment
-// day and that is not done, else the next one, also when something was paid toward it already.
-func (d *Debts) Terms(account domain.Account) (repay.Terms, error) {
-	stated, _ := d.Stated(account)
-	first, day, err := d.next(account)
+// PaidEachMonth is what is paid on a debt each month, in its currency: what the bills that stand for its
+// payment come to, or else the payment that is saved, by repay.EachMonth. bill is the name of the first of them,
+// and empty when they are not what is paid.
+func (d *Debts) PaidEachMonth(account domain.Account) (each money.Money, bill string) {
+	payers := bills.PayersOf(d.InUse, d.items, d.Rates)
+	month, err := payers.EachMonth(account.ID, account.Currency, d.Rates)
 	if err != nil {
-		return repay.Terms{}, err
-	}
-	return repay.Of(account, stated, Includes(account), first, day)
-}
-
-// TermsPlan is Terms, also returning the schedule without an extra payment when one was worked out.
-func (d *Debts) TermsPlan(account domain.Account) (repay.Terms, payoff.Schedule, error) {
-	stated, _ := d.Stated(account)
-	first, day, err := d.next(account)
-	if err != nil {
-		return repay.Terms{}, payoff.Schedule{}, err
-	}
-	return repay.OfPlan(account, stated, Includes(account), first, day)
-}
-
-// TermsSummary is Terms, also returning the payoff summary without allocating per-month schedule rows.
-func (d *Debts) TermsSummary(account domain.Account) (repay.Terms, payoff.Summary, error) {
-	stated, _ := d.Stated(account)
-	first, day, err := d.next(account)
-	if err != nil {
-		return repay.Terms{}, payoff.Summary{}, err
-	}
-	return repay.OfSummary(account, stated, Includes(account), first, day)
-}
-
-// Coming is Terms from the first payment on that is not done.
-func (d *Debts) Coming(account domain.Account) (repay.Terms, error) {
-	out, _, err := d.ComingSummary(account)
-	return out, err
-}
-
-// ComingPlan is Coming, also returning the schedule without an extra payment when one was worked out.
-func (d *Debts) ComingPlan(account domain.Account) (repay.Terms, payoff.Schedule, error) {
-	first, day, err := d.next(account)
-	if err != nil || account.DueDayOfMonth <= 0 {
-		return d.TermsPlan(account)
-	}
-	done, err := d.Done(account, first)
-	if err != nil || !done {
-		return d.TermsPlan(account)
+		return account.MinPayment, "" // without an exchange rate nobody can say what it comes to
 	}
 	stated, _ := d.Stated(account)
-	return repay.LaterPlan(account, stated, Includes(account), first, day)
+	if month, byBills, err := repay.EachMonth(account, stated, d.Today, month, payers.Covered(account.ID)); err == nil && byBills {
+		return month, payers.Covering(account.ID)[0].Label
+	}
+	return account.MinPayment, ""
 }
 
-// ComingSummary is Coming, also returning the payoff summary without allocating per-month schedule rows.
-func (d *Debts) ComingSummary(account domain.Account) (repay.Terms, payoff.Summary, error) {
-	first, day, err := d.next(account)
-	if err != nil || account.DueDayOfMonth <= 0 {
-		return d.TermsSummary(account)
-	}
-	done, err := d.Done(account, first)
-	if err != nil || !done {
-		return d.TermsSummary(account)
-	}
-	stated, _ := d.Stated(account)
-	return repay.LaterSummary(account, stated, Includes(account), first, day)
+// asPaid is an account whose payment is what is really paid each month, for its schedule.
+func (d *Debts) asPaid(account domain.Account) domain.Account {
+	account.MinPayment, _ = d.PaidEachMonth(account)
+	return account
 }
 
+// next returns the first payment day from today on that is not done, and the day of the month to count from, for a debt
+// that no bill asks for.
 func (d *Debts) next(account domain.Account) (time.Time, int, error) {
 	first, day := repay.Next(account, d.Today)
 	if account.DueDayOfMonth <= 0 || dateutil.CalendarDayUTC(account.OriginationDate).After(d.Today) || !bills.NextDue(day, d.Today).Equal(d.Today) {
@@ -267,15 +303,12 @@ func (d *Debts) Unbooked(account domain.Account) (int64, error) {
 	if _, known := d.Stated(account); !known || !account.IsInstallment() {
 		return 0, nil
 	}
-	return repay.NewBook(account, d.Rows(account.ID), d.Now).Missing(d.Today)
+	return repay.NewBook(account, d.Rows(account.ID), d.Now).AskedBy(&d.bills).Missing(d.Today)
 }
 
 // Includes is the part of the monthly payment of a loan that pays for something else, or zero.
 func Includes(account domain.Account) int64 {
-	if account.PaymentIncludes == nil {
-		return 0
-	}
-	return max(0, account.PaymentIncludes.Amount)
+	return repay.Includes(account)
 }
 
 // Payments returns the payments of a debt. What somebody marked as paid in Bills counts too.
@@ -289,9 +322,9 @@ func (d *Debts) Done(account domain.Account, due time.Time) (bool, error) {
 	return d.bills.Done(account, due)
 }
 
-// Rest returns what is left to pay for a due date of a debt that is not done, of the payment that is saved.
-func (d *Debts) Rest(account domain.Account, due time.Time) (money.Money, error) {
-	return d.bills.Rest(bills.Bill{AccountID: account.ID, Amount: account.MinPayment, DueDate: due})
+// PaymentIn returns the day of the payment of a debt in a month and what is left of it, as repay.Household.PaymentIn.
+func (d *Debts) PaymentIn(account domain.Account, due time.Time) (day time.Time, rest money.Money, kept bool, err error) {
+	return d.bills.PaymentIn(account, due)
 }
 
 // HasBill reports whether a bill in use pays a debt.
@@ -353,11 +386,8 @@ func (d *Debts) Past(accounts []domain.Account, months int) ([]DayOwed, error) {
 	}
 	for i, account := range accounts {
 		for _, row := range d.Rows(account.ID) {
-			if row.AccountID != account.ID {
+			if row.AccountID != account.ID || !ledger.Countable(account, row.Amount) {
 				continue
-			}
-			if row.Amount.Currency != account.Currency {
-				return nil, fmt.Errorf("ledger: account %s: %w", account.ID, money.ErrCurrencyMismatch)
 			}
 			txDay := dateutil.CalendarDayUTC(row.Date)
 			idx, _ := slices.BinarySearchFunc(days, txDay, func(d, target time.Time) int { return d.Compare(target) })
@@ -393,10 +423,13 @@ func (d *Debts) Past(accounts []domain.Account, months int) ([]DayOwed, error) {
 }
 
 // AddTo adds an amount in any currency to a total in the base currency, or its currency to those
-// without an exchange rate.
+// without an exchange rate. Nothing is nothing in every currency, so for zero no rate is missing.
 func (d *Debts) AddTo(total *kernel.Total, amount money.Money) error {
+	if amount.IsZero() {
+		return nil
+	}
 	converted, err := d.Rates.Convert(amount, d.Rates.Base)
-	if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+	if currency.NoRate(err) {
 		if at, found := slices.BinarySearch(total.Missing, amount.Currency); !found {
 			total.Missing = slices.Insert(total.Missing, at, amount.Currency)
 		}

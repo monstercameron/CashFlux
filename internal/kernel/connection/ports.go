@@ -60,6 +60,8 @@ var (
 	ErrSuspended = errors.New("connection: the account is suspended")
 	// ErrNotServer: what answers at the address is no CashFlux server.
 	ErrNotServer = errors.New("connection: not a CashFlux server")
+	// ErrPasswordLong: the server does not take a new password of this length.
+	ErrPasswordLong = errors.New("connection: the password is too long")
 	// ErrLate: nobody finished in the window in time.
 	ErrLate = errors.New("connection: nobody finished in the window in time")
 )
@@ -88,7 +90,12 @@ type Backend interface {
 	SignIn(ctx context.Context, server Server, way Way) (Grant, error)
 	// Renew exchanges a credential for a new Grant, which names the account that the server gave it
 	// for. For a Typed one it asks whether it is accepted.
+	//
+	// It uses nothing of what it got: the server answers the old credential once more until it hears from the
+	// new one, and must not hear from it before the record has it. So the Grant has no Subscription, except for
+	// a Typed one, which is never replaced.
 	Renew(ctx context.Context, record Record) (Grant, error)
+	Subscription(ctx context.Context, server Server, short Secret) (Subscription, error)
 	// End tells the server that a sign-in is over. ErrRefused means that it knows already.
 	End(ctx context.Context, record Record, short Secret) error
 
@@ -134,8 +141,9 @@ type Grant struct {
 	Short Secret
 	Ends  time.Time
 	// Device is as in Record. A renewal does not change it.
-	Device       string
-	RecoveryCode string
+	Device string
+	// RecoveryCode is empty when there is no new one.
+	RecoveryCode Secret
 }
 
 // Ports are what the area needs from outside.

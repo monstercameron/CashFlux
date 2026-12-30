@@ -7,7 +7,6 @@ import (
 	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -43,7 +42,7 @@ func (p *page) debtQuestion(_ context.Context, now rx.Getter[sheet]) h.Node {
 		if asked == (pair{}) {
 			return h.Fragment()
 		}
-		goal, debt := i18n.Str("goal", asked.goal), i18n.Str("debt", asked.debt)
+		goal, debt := design.Named("goal", asked.goal), design.Named("debt", asked.debt)
 		answer := func(yes bool, done string) func() {
 			return func() {
 				p.run(kit.Msg(done, goal, debt), nil, func(ctx context.Context) (kernel.Receipt, error) {

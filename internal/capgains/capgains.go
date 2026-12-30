@@ -8,7 +8,6 @@ package capgains
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -73,11 +72,6 @@ type Summary struct {
 	NoCost, Unclear int
 }
 
-// MaxLossOffsetMinor is the amount of net capital loss usually deductible
-// against ordinary income in one year: $3,000 in cents, by section 1211(b) of the
-// Internal Revenue Code. It says nothing about amounts in another currency.
-const MaxLossOffsetMinor = 300_000
-
 // Gather adds up the sales from one day until before another. It compares calendar days, so a sale on
 // January 1 is in the new year wherever the household lives.
 func Gather(sales []domain.RealizedSale, books Books, from, until time.Time) (Summary, error) {
@@ -124,7 +118,8 @@ func dayOf(t time.Time) time.Time {
 // they are converted, so that what is shown adds up to the cent.
 func (b Books) sale(stored domain.RealizedSale) (Sale, error) {
 	base := b.Rates.Base
-	code, known := holdings.Currency(stored.Currency, cmp.Or(b.Accounts[stored.AccountID], base), base)
+	first := b.Rates.First()
+	code, known := holdings.Currency(stored.Currency, stored.Entered, cmp.Or(b.Accounts[stored.AccountID], first), first)
 	zero := money.Zero(code)
 	out := Sale{RealizedSale: stored, Currency: code, Received: zero, Cost: zero, Gain: zero, Short: zero, Long: zero}
 	if !known {
@@ -139,7 +134,7 @@ func (b Books) sale(stored domain.RealizedSale) (Sale, error) {
 	out.Gain.Amount, out.Long.Amount = stored.GainMinor, stored.LongTermGainMinor
 	for _, amount := range []*money.Money{&out.Received, &out.Gain, &out.Long} {
 		converted, err := b.Rates.Convert(*amount, base)
-		if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+		if currency.NoRate(err) {
 			out.Left = NoRate
 			break
 		}
@@ -171,23 +166,6 @@ func (s *Summary) add(sale Sale) error {
 		*part.sum = sum
 	}
 	return nil
-}
-
-// DeductibleLossMinor is how much of a net loss can offset ordinary income this
-// year, and how much carries forward.
-//
-// Reports ok=false when the year is not a net loss, so a surface says nothing
-// rather than showing "0 deductible, 0 carried forward" on a profitable year —
-// two zeroes that read as a failed calculation. It does the same for a household
-// whose main currency is not the US dollar, because the limit is a rule in dollars.
-func (s Summary) DeductibleLossMinor(currency string) (deduct, carry int64, ok bool) {
-	if s.NetMinor >= 0 || currency != "USD" {
-		return 0, 0, false
-	}
-	if s.NetMinor >= -MaxLossOffsetMinor {
-		return -s.NetMinor, 0, true
-	}
-	return MaxLossOffsetMinor, -(s.NetMinor + MaxLossOffsetMinor), true
 }
 
 // MixedMethods reports whether the window used more than one basis method.

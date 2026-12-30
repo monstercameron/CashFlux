@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
 
@@ -33,9 +34,9 @@ var valueKinds = []struct {
 	prefix string
 	kind   Kind
 }{
-	{"recurring-occurrence:", Bill}, {"cashflux:bills:", Bill}, {"cashflux:subs:", Bill},
+	{"recurring-occurrence:", Bill}, {bills.PaidKey, Bill}, {"cashflux:bills:", Bill}, {"cashflux:subs:", Bill},
 	{"cashflux:budgets:", Budget}, {"cashflux:goals:", Goal}, {"cashflux:import", File},
-	{"cashflux:wb-cards", Tile},
+	{"cashflux:wb-cards", Tile}, {"cashflux:reconcile:draft:", Account},
 }
 
 func isValue(table string) bool { return table == valuesTable || table == settingValuesTable }
@@ -135,10 +136,11 @@ func (h *household) action(e entry) Action {
 }
 
 func recordAction(change auditlog.RecordChange) Action {
+	went, came := hides(change)
 	switch {
-	case change.Added():
+	case change.Added(), came:
 		return Added
-	case change.Removed():
+	case change.Removed(), went:
 		return Removed
 	}
 	return Changed

@@ -5,7 +5,6 @@ package debt
 import (
 	"cmp"
 	"context"
-	"errors"
 	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/carduse"
@@ -18,7 +17,13 @@ import (
 )
 
 func (s service) OldPage(ctx context.Context) (OldPage, error) {
-	return ask(ctx, s, func(b *books) (OldPage, error) { return b.oldPage() })
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (OldPage, error) {
+		b, err := s.readUncached(r)
+		if err != nil {
+			return OldPage{}, err
+		}
+		return b.oldPage()
+	})
 }
 
 func (b *books) oldPage() (OldPage, error) {
@@ -124,7 +129,7 @@ func (b *books) limit(d kernelread.PlannedDebt) (int, *money.Money, error) {
 		return 0, nil, nil
 	}
 	limit, err := b.Rates.Convert(d.Account.CreditLimit, d.Account.Currency)
-	if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+	if currency.NoRate(err) {
 		return 0, nil, nil
 	}
 	if err != nil {
@@ -145,7 +150,7 @@ func (b *books) oldPlan(out *OldPage) error {
 	if b.alone, err = b.byThemselves(); err != nil {
 		return err
 	}
-	out.Alone = b.alone.plan.Months
+	out.Alone = payments(b.alone.plan.Debts)
 	if out.Plan, err = b.plan(saved); err != nil {
 		return err
 	}
@@ -165,7 +170,7 @@ func (b *books) oldPlan(out *OldPage) error {
 }
 
 func (b *books) oldOrder(by payoff.Strategy) (OldOrder, error) {
-	end, err := b.run(b.saved.Extra, by)
+	end, err := run(b.sameMoney(b.saved.Strategy), b.clocks(), b.saved.Extra, by)
 	if err != nil {
 		return OldOrder{}, err
 	}
@@ -173,7 +178,7 @@ func (b *books) oldOrder(by payoff.Strategy) (OldOrder, error) {
 	if !end.ends {
 		return out, nil
 	}
-	out.Months = end.plan.Months
+	out.Months = payments(end.plan.Debts)
 	if out.Left, err = b.ahead(end); err != nil {
 		return OldOrder{}, err
 	}
@@ -183,6 +188,15 @@ func (b *books) oldOrder(by payoff.Strategy) (OldOrder, error) {
 	}
 	slices.SortStableFunc(out.Cleared, func(x, y OldCleared) int { return cmp.Or(x.Day.Compare(y.Day), cmp.Compare(x.Name, y.Name)) })
 	return out, nil
+}
+
+// payments is how many payments the debt takes that takes most.
+func payments(debts []payoff.DebtOutcome) int {
+	most := 0
+	for _, d := range debts {
+		most = max(most, d.Month)
+	}
+	return most
 }
 
 func (b *books) better(rate, balance OldOrder) (OldBetter, error) {

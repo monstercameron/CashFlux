@@ -54,8 +54,8 @@ func because(ctx context.Context, p networth.Page, c shownChange) string {
 	if c.part {
 		text := i18n.T(ctx, "web.networth.changed.part", i18n.Str("from", design.Day(ctx, c.From, p.Today)), i18n.Str("to", design.Day(ctx, c.To, p.Today)))
 		if len(c.Missing) > 0 {
-			note := i18n.T(ctx, "web.networth.side.partial", i18n.Str("currencies", joinCurrencies(ctx, c.Missing)))
-			return i18n.T(ctx, "web.networth.changed.missing", i18n.Str("title", text), i18n.Str("missing", note))
+			note := i18n.T(ctx, "web.networth.side.partial", i18n.Str("currencies", design.Listed(ctx, c.Missing)))
+			return i18n.T(ctx, "web.networth.changed.missing", design.Named("title", text), i18n.Str("missing", note))
 		}
 		return text
 	}
@@ -65,7 +65,7 @@ func because(ctx context.Context, p networth.Page, c shownChange) string {
 	}
 	key, amount := "web.networth.reason."+string(reason.Kind)+"."+string(p.Answer.Way), i18n.Str("amount", whole(reason.Amount))
 	if other, there := otherSide(c.Steps, reason.Kind); there {
-		return i18n.T(ctx, key+".both", amount, i18n.Str("other", size(other)))
+		return i18n.T(ctx, key+".both", amount, design.Named("other", size(other)))
 	}
 	return i18n.T(ctx, key, amount)
 }

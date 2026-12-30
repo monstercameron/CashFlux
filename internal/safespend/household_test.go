@@ -46,10 +46,31 @@ func answer(t *testing.T, h Household) Answer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.Left+a.Kept+a.Late+a.Bills+a.Aside+a.Goals+a.Planned != a.Cash {
+	if a.Left+a.Kept+a.Overdrawn+a.Late+a.Bills+a.Aside+a.Goals+a.Planned != a.Cash {
 		t.Errorf("%+v does not add up", a)
 	}
 	return a
+}
+
+// Overdrawn cash accounts are not part of Cash, and come off first (R7-14-1).
+func TestOverdrawnAccountsComeOffFirst(t *testing.T) {
+	h := household()
+	h.Accounts = append(h.Accounts, holds("over", domain.TypeChecking, usd(-182000)))
+	a := answer(t, h)
+	if a.Cash != 700000 || a.Overdrawn != 182000 || a.Left != 700000-182000 || a.Verdict != Free {
+		t.Errorf("got %+v", a)
+	}
+	// An overdrawn account in a currency without an exchange rate fails loudly.
+	h.Accounts = append(h.Accounts, holds("over-chf", domain.TypeChecking, in("CHF", -500)))
+	if _, err := h.Answer(); !errors.Is(err, currency.ErrUnknownRate) {
+		t.Errorf("unrated overdrawn account: got %v", err)
+	}
+	// An overdrawn balance at MinInt64 cannot be negated and fails cleanly.
+	h = household()
+	h.Accounts = append(h.Accounts, holds("min", domain.TypeChecking, usd(math.MinInt64)))
+	if _, err := h.Answer(); err == nil {
+		t.Error("MinInt64 overdrawn balance was not refused")
+	}
 }
 
 // Money that is set aside for a goal is not money to spend (#584).
@@ -237,15 +258,12 @@ func TestWhatCannotBeWorkedOutIsAnError(t *testing.T) {
 		return []domain.Recurring{{ID: "r", Label: "r", Amount: amount, Cadence: domain.CadenceMonthly, NextDue: march(20)}}
 	}
 	many := aim("many", math.MaxInt64, march(30))
-	mixed := aim("mixed", 100, march(30))
-	mixed.MonthlyContribution = in("EUR", 5)
 	for name, change := range map[string]func(h *Household){
 		"a bill without a rate":            func(h *Household) { h.Recurring = item(in("CHF", -100)) },
 		"bills that do not fit":            func(h *Household) { h.Accounts = append(h.Accounts, pays("a", usd(math.MaxInt64)), pays("b", usd(1))) },
 		"a minimum without opposite":       func(h *Household) { h.Accounts = append(h.Accounts, pays("a", usd(math.MinInt64))) },
 		"an item without opposite":         func(h *Household) { h.Recurring = item(usd(math.MinInt64)) },
 		"goals that do not fit":            func(h *Household) { h.Goals = []domain.Goal{many, many} },
-		"a goal in two currencies":         func(h *Household) { h.Goals = []domain.Goal{mixed} },
 		"cash without a balance":           func(h *Household) { h.Balances = map[string]money.Money{} },
 		"cash without a rate":              func(h *Household) { h.Accounts = append(h.Accounts, holds("chf", domain.TypeSavings, in("CHF", 5))) },
 		"an amount to keep without a rate": func(h *Household) { h.Keep = in("CHF", 5) },
@@ -266,17 +284,20 @@ func TestWhatCannotBeWorkedOutIsAnError(t *testing.T) {
 	}
 }
 
-// Two bills that pay one debt can be more than fits, and money for a debt in another currency pays none
-// of them.
+// Two bills that pay one debt convert into the waiting transfer's arrival currency via Rates;
+// unrated currencies are skipped and sums that do not fit are refused.
 func TestBillsThatPayTheSameDebt(t *testing.T) {
 	owed := Owed{Late: []bills.Bill{{AccountID: "recurring:a", TransferAccountID: "visa", Amount: usd(500)}, {AccountID: "recurring:b", AnchorAccountID: "visa", Amount: usd(20)}},
-		Open: []bills.Bill{{AccountID: "visa", Amount: usd(7)}, {AccountID: "visa", Amount: in("EUR", 9)}, {AccountID: "loan", Amount: usd(11)}}}
+		Open: []bills.Bill{{AccountID: "visa", Amount: usd(7)}, {AccountID: "visa", Amount: in("EUR", 8)}, {AccountID: "visa", Amount: in("CHF", 9)}, {AccountID: "loan", Amount: usd(11)}}}
 	shared := []domain.Earmark{entry("a", "checking", "visa", 5)}
-	if got, err := paidInto("visa", shared, owed); err != nil || got != usd(527) {
-		t.Errorf("%v, %v", got, err)
+	h := household()
+	if got, err := h.paidInto("visa", shared, owed); err != nil || got != usd(537) {
+		t.Errorf("with EUR rate: got %v, %v; want 537 USD", got, err)
+	}
+	if got, err := (Household{}).paidInto("visa", shared, owed); err != nil || got != usd(527) {
+		t.Errorf("without rates: got %v, %v; want 527 USD", got, err)
 	}
 	owed.Open[0].Amount = usd(math.MaxInt64)
-	h := household()
 	h.Earmarks = shared
 	if _, err := h.Planned(owed); err == nil {
 		t.Error("a sum that does not fit was not refused")

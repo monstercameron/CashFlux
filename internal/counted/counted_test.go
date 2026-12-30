@@ -67,7 +67,7 @@ func TestCount(t *testing.T) {
 		{"no rate", unknown, nil, counts{Spent, 0, []int64{0}, true}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			c := New([]domain.Transaction{jacket, back, receipt, part, abroad}, tt.links, rates)
+			c := NewWithLater([]domain.Transaction{jacket, back, receipt, part, abroad}, tt.links, rates)
 			got, err := c.Count(tt.txn)
 			if err != nil {
 				t.Fatal(err)
@@ -84,7 +84,7 @@ func TestCount(t *testing.T) {
 }
 
 func TestOnlyTheLinesThatFit(t *testing.T) {
-	c := New(nil, nil, rates)
+	c := NewWithLater(nil, nil, rates)
 	entry, err := c.Count(domain.Transaction{ID: "receipt", Amount: usd(-120_00), Splits: []domain.CategorySplit{
 		line("food", usd(-80_00)), line("home", usd(-50_00)), line("food", usd(10_00))}})
 	if err != nil {
@@ -101,7 +101,7 @@ func TestOnlyTheLinesThatFit(t *testing.T) {
 
 func TestBack(t *testing.T) {
 	all := []domain.Transaction{{ID: "a", Amount: usd(-50)}, {ID: "b", Amount: usd(20)}}
-	c := New(all, []domain.TxnLink{refund("a", "b", money.Money{})}, rates)
+	c := NewWithLater(all, []domain.TxnLink{refund("a", "b", money.Money{})}, rates)
 	if got, ok := c.Back("a"); !ok || got != usd(20) {
 		t.Errorf("a: %v, %v", got, ok)
 	}
@@ -114,7 +114,7 @@ func TestBack(t *testing.T) {
 }
 
 func TestAmountsBeyondCountingAreAnError(t *testing.T) {
-	c := New(nil, nil, rates)
+	c := NewWithLater(nil, nil, rates)
 	if _, err := c.Count(domain.Transaction{ID: "x", Amount: eur(1<<63 - 1)}); err == nil {
 		t.Error("an amount that does not fit was counted")
 	}
@@ -163,6 +163,59 @@ func TestSharesMatchTheProof(t *testing.T) {
 		}
 		if want := numbers(fields[3]); !slices.Equal(amounts, want) {
 			t.Fatalf("line %d: got %v, want %v", i+1, amounts, want)
+		}
+	}
+}
+
+// The numbers come from formal/lean/generate/Counted.lean.
+func TestKindOfMatchesTheProof(t *testing.T) {
+	raw, err := os.ReadFile("../../formal/lean/vectors/counted-kind.tsv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantKind := map[string]Kind{"N": Nothing, "S": Spent, "I": Income, "M": Moved}
+	for i, row := range strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n") {
+		if row == "" {
+			continue
+		}
+		fields := strings.Split(strings.TrimSuffix(row, "\r"), "\t")
+		if len(fields) != 8 {
+			t.Fatalf("line %d: got %d fields, want 8", i+1, len(fields))
+		}
+		amt, err := strconv.ParseInt(fields[0], 10, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		adj, err := strconv.ParseInt(fields[5], 10, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantOwn, err := strconv.ParseInt(fields[7], 10, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tx := domain.Transaction{
+			ID:                 "t",
+			Amount:             usd(amt),
+			ExcludeFromReports: fields[2] == "1",
+			MoneyBack:          fields[4] == "1",
+		}
+		if fields[1] == "1" {
+			tx.TransferAccountID = "sav"
+		}
+		if fields[3] == "1" {
+			tx.BalanceCheckpointAt = time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+		}
+		c := Counter{rates: rates, base: "USD"}
+		if adj != 0 {
+			c.back = map[string]money.Money{"t": usd(adj)}
+		}
+		got, err := c.Count(tx)
+		if err != nil {
+			t.Fatalf("line %d: Count error: %v", i+1, err)
+		}
+		if got.Kind != wantKind[fields[6]] || got.Own.Amount != wantOwn {
+			t.Fatalf("line %d: got (%v, %d), want (%v, %d)", i+1, got.Kind, got.Own.Amount, wantKind[fields[6]], wantOwn)
 		}
 	}
 }

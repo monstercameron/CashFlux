@@ -39,30 +39,45 @@ func (g *guide) accountForm(ctx context.Context) h.Node {
 	return design.Load(ctx, design.LoadOpts[accounts.Form]{
 		Data: design.Read(ctx, g.area.AccountForm), Lines: 4,
 		View: func(ctx context.Context, form rx.Getter[accounts.Form]) h.Node {
-			blank, id, page := form(rx.Untracked()), kernel.NewID(), g.data.Peek()
-			q := accountQuestions{page: page, first: !stateOf(page, setup.Accounts).Done}
-			initial := accountDraft{Kind: string(blank.Type), Currency: blank.Currency}
-			if !page.CurrencyFixed {
-				initial.Currency = page.Currency
+			id := kernel.NewID()
+			now := func(t *rx.Track) accountStart { return accountStart{form(t), g.page(t)} }
+			return design.Anew(ctx, now, nil, func(ctx context.Context, start accountStart) h.Node { return g.askAccount(ctx, id, start) })
+		},
+	})
+}
+
+// accountStart is what the form for an account begins with.
+type accountStart struct {
+	blank accounts.Form
+	page  setup.Page
+}
+
+func (g *guide) askAccount(ctx context.Context, id string, start accountStart) h.Node {
+	blank, page := start.blank, start.page
+	q := accountQuestions{page: page, first: !stateOf(page, setup.Accounts).Done}
+	initial := accountDraft{Kind: string(blank.Type), Currency: blank.Currency}
+	if !page.CurrencyFixed {
+		initial.Currency = page.Currency
+	}
+	return ask(ctx, g, asked[accountDraft]{
+		step: setup.Accounts, initial: initial,
+		fields: func(m *validate.TypedForm[accountDraft]) []widgets.FormField[accountDraft] { return q.fields(ctx, m) },
+		save: func(ctx context.Context, d accountDraft) (kernel.Receipt, error) {
+			if q.first {
+				d.Name = i18n.T(ctx, "web.kind."+d.Kind)
 			}
-			return ask(ctx, g, asked[accountDraft]{
-				step: setup.Accounts, initial: initial,
-				fields: func(m *validate.TypedForm[accountDraft]) []widgets.FormField[accountDraft] { return q.fields(ctx, m) },
-				save: func(ctx context.Context, d accountDraft) (kernel.Receipt, error) {
-					if q.first {
-						d.Name = i18n.T(ctx, "web.kind."+d.Kind)
-					}
-					draft := d.account(blank, id, page.Kinds)
-					if !page.CurrencyFixed {
-						receipt, err := g.area.AddFirstAccount(ctx, page.WeekStart, draft)
-						if currencyFixed(err) {
-							g.data.Reload() // the answer above the form then says where to change it
-						}
-						return receipt, err
-					}
-					return g.area.AddAccount(ctx, draft)
-				},
-			})
+			draft := d.account(blank, id, page.Kinds)
+			if draft.Start != nil {
+				draft.Start.Text = i18n.T(ctx, "web.setup.accounts.correction")
+			}
+			if !page.CurrencyFixed {
+				receipt, err := g.area.AddFirstAccount(ctx, page.WeekStart, draft)
+				if currencyFixed(err) {
+					g.data.Reload() // the answer above the form then says where to change it
+				}
+				return receipt, err
+			}
+			return g.area.AddAccount(ctx, draft)
 		},
 	})
 }
@@ -73,7 +88,7 @@ func (d accountDraft) account(blank accounts.Form, id string, kinds []setup.Kind
 	out.ID, out.Name, out.Type, out.Currency = id, d.Name, kind.Type, d.Currency
 	if d.Amount != nil {
 		turned := d.Turned && kind.Turns
-		out.Start = &accounts.Start{Amount: *d.Amount, Owed: (kind.Asks == setup.AsksOwed) != turned}
+		out.Start = &accounts.Start{Amount: *d.Amount, Owed: (kind.Asks == setup.AsksOwed) != turned, Now: true}
 	}
 	return out
 }
@@ -104,7 +119,7 @@ func (q accountQuestions) fields(ctx context.Context, m *validate.TypedForm[acco
 		}
 		return i18n.T(ctx, "web.setup.accounts.overdraft")
 	})
-	out := []widgets.FormField[accountDraft]{alwaysChoiceInput(m, widgets.Field{Name: "type", Label: kit.Msg("web.setup.accounts.kind"), Required: true},
+	out := []widgets.FormField[accountDraft]{design.ChosenInput(m, widgets.Field{Name: "type", Label: kit.Msg("web.setup.accounts.kind"), Required: true},
 		func(d accountDraft) string { return d.Kind }, func(d *accountDraft, v string) { d.Kind = v }, design.KindOptions(ctx, types))}
 	if !q.first {
 		out = append(out, design.TextInput(m, widgets.Field{Name: "name", Label: kit.Msg("web.setup.name"), Placeholder: kit.Msg("web.setup.accounts.namePh"), Required: true},
@@ -117,7 +132,7 @@ func (q accountQuestions) fields(ctx context.Context, m *validate.TypedForm[acco
 		design.SwitchInput(m, widgets.Field{Name: "turned", Label: turned, Hidden: func(t *rx.Track, _ func(string) string) bool { return !kind(t).Turns }},
 			func(d accountDraft) bool { return d.Turned }, func(d *accountDraft, v bool) { d.Turned = v }))
 	if !q.page.CurrencyFixed {
-		out = append(out, currencyField(m, q.page, func(d *accountDraft) *string { return &d.Currency }))
+		out = append(out, currencyField(ctx, m, q.page, func(d *accountDraft) *string { return &d.Currency }))
 	}
 	return out
 }

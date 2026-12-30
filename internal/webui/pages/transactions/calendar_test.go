@@ -133,14 +133,14 @@ func TestCalendarDayTitle(t *testing.T) {
 	bundle.AddCatalog("en", Copy)
 	ctx := i18n.WithBundle(context.Background(), bundle)
 	today := dec(22)
-	if got := chosenDayTitle(ctx, []time.Time{dec(4), dec(5), dec(6)}, today); got != "Dec 4 to Dec 6" {
+	if got := chosenDayTitle(ctx, []time.Time{dec(4), dec(5), dec(6)}, today); got != "Dec\u00a04 to Dec\u00a06" {
 		t.Errorf("run title: got %q", got)
 	}
 	if got := chosenDayTitle(ctx, []time.Time{dec(4), dec(6), dec(10), dec(18)}, today); got != "4 days" {
 		t.Errorf("count title: got %q", got)
 	}
 	cross := []time.Time{time.Date(2026, time.December, 31, 0, 0, 0, 0, time.UTC), time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC)}
-	if got := chosenDayTitle(ctx, cross, today); got != "Dec 31, 2026 to Jan 1, 2027" {
+	if got := chosenDayTitle(ctx, cross, today); got != "Dec\u00a031,\u00a02026 to Jan\u00a01,\u00a02027" {
 		t.Errorf("cross-year title: got %q", got)
 	}
 }
@@ -347,7 +347,7 @@ func TestCalendarMissingRatesShown(t *testing.T) {
 	s := openCal(t, "/transactions?view=calendar")
 	cell := cellOf(t, s, "2026-12-19")
 	label, _ := cell.Attr("aria-label")
-	if !strings.Contains(label, "without CHF, which has no exchange rate") {
+	if !strings.Contains(label, "without CHF, because there is no exchange rate") {
 		t.Errorf("day aria-label hid missing currency: %q", label)
 	}
 	if !strings.Contains(s.Text(), "without CHF") {
@@ -391,5 +391,165 @@ func TestStripInkedShowsMissingIncomeRates(t *testing.T) {
 	}
 	if got[3].Open != "No exchange rate for CHF" || !strings.Contains(got[3].Note, "without JPY") {
 		t.Errorf("different missing currencies on spent and in: open=%q note=%q", got[3].Open, got[3].Note)
+	}
+}
+
+type satCalendarAPI struct {
+	transactions.API
+	weekStart time.Weekday
+	days      []transactions.DaySum
+	weeks     []transactions.DaySum
+	month     time.Time
+}
+
+func (a satCalendarAPI) Calendar(ctx context.Context, view transactions.View) (transactions.Calendar, error) {
+	c, err := a.API.Calendar(ctx, view)
+	if err != nil {
+		return c, err
+	}
+	c.WeekStart = a.weekStart
+	if !a.month.IsZero() {
+		c.Month = a.month
+	}
+	if a.days != nil {
+		c.Days = a.days
+	}
+	if a.weeks != nil {
+		c.Weeks = a.weeks
+	}
+	return c, nil
+}
+
+func TestCalendarSaturdayWeekStartShowsTotalsAndFirstColumn(t *testing.T) {
+	api := satCalendarAPI{
+		API:       Example(),
+		weekStart: time.Saturday,
+		month:     dec(1),
+		days: []transactions.DaySum{
+			{Day: dec(5), Count: 2, Total: kernel.Total{Amount: money.New(-120_00, "USD")}, Spent: kernel.Total{Amount: money.New(120_00, "USD")}, In: kernel.Total{Amount: money.Zero("USD")}},
+			{Day: dec(12), Count: 1, Total: kernel.Total{Amount: money.New(344_00, "USD")}, Spent: kernel.Total{Amount: money.Zero("USD")}, In: kernel.Total{Amount: money.New(344_00, "USD")}},
+		},
+		weeks: []transactions.DaySum{
+			{Day: dec(5), Count: 2, Total: kernel.Total{Amount: money.New(-120_00, "USD")}},
+			{Day: dec(12), Count: 1, Total: kernel.Total{Amount: money.New(344_00, "USD")}},
+		},
+	}
+	s := webuitest.New(t).Open(t, "/transactions", "/transactions?view=calendar", Page(api), Copy)
+	s.WaitFor("saturday calendar", func() bool { return len(s.QueryAll("th")) > 0 })
+	firstHead := strings.TrimSpace(s.QueryAll("th")[0].Text())
+	if !strings.HasPrefix(firstHead, "Sa") {
+		t.Errorf("first column header = %q, want Saturday (Sat/Sa)", firstHead)
+	}
+	if !strings.Contains(s.Text(), "−$120") || !strings.Contains(s.Text(), "$344") {
+		t.Errorf("expected Saturday week totals -$120 and $344, got:\n%s", s.Text())
+	}
+}
+
+func TestCalendarEdgeDayAndMonthStripFilter(t *testing.T) {
+	oct1 := time.Date(2026, time.October, 1, 0, 0, 0, 0, time.UTC)
+	nov1 := time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC)
+	cal := transactions.Calendar{
+		Month:     oct1,
+		WeekStart: time.Sunday,
+		Days: []transactions.DaySum{
+			{Day: time.Date(2026, time.October, 15, 0, 0, 0, 0, time.UTC), Count: 1, Total: kernel.Total{Amount: money.New(-250_00, "USD")}, Spent: kernel.Total{Amount: money.New(250_00, "USD")}, In: kernel.Total{Amount: money.Zero("USD")}},
+			{Day: nov1, Count: 4, Total: kernel.Total{Amount: money.New(5520_00, "USD")}, Spent: kernel.Total{Amount: money.Zero("USD")}, In: kernel.Total{Amount: money.New(5520_00, "USD")}},
+		},
+		Weeks: []transactions.DaySum{
+			{Day: nov1, Count: 5, Total: kernel.Total{Amount: money.New(4542_00, "USD")}},
+		},
+	}
+	// Day strip filters out Nov 1 so October's strip only shows October days.
+	if got := monthDays(cal); len(got) != 1 || got[0].Day.Month() != time.October {
+		t.Fatalf("monthDays leaked edge day: %+v", got)
+	}
+	api := satCalendarAPI{API: Example(), weekStart: time.Sunday, month: oct1, days: cal.Days, weeks: cal.Weeks}
+	s := webuitest.New(t).Open(t, "/transactions", "/transactions?view=calendar&month=2026-10", Page(api), Copy)
+	cell := cellOf(t, s, "2026-11-01")
+	label, _ := cell.Attr("aria-label")
+	if !strings.Contains(label, "4 transactions") || !strings.Contains(label, "$5,520.00") {
+		t.Errorf("Nov 1 cell label on October calendar = %q, want 4 transactions and $5,520.00", label)
+	}
+	if !strings.Contains(s.Text(), "$4,542") {
+		t.Errorf("Nov 1 week total on October calendar missing $4,542:\n%s", s.Text())
+	}
+}
+
+func TestSpanishDayHeadingsAndFutureNoteHaveNoArticle(t *testing.T) {
+	before := design.Language()
+	design.SetLanguage("es")
+	defer design.SetLanguage(before)
+
+	es := i18n.Catalog{Messages: map[string]string{
+		"web.transactions.cal.day":        "{day}",
+		"web.transactions.note.later.day": "{day}, aún sin contar",
+	}}
+	esCopy := design.JoinCopy(Copy, es)
+	s := webuitest.New(t).Open(t, "/transactions", "/transactions?view=calendar&day=2026-12-15", Page(Example()), esCopy)
+	s.WaitFor("day heading", func() bool { return strings.Contains(strings.ReplaceAll(s.Text(), "\u00a0", " "), "15 dic") })
+	if plain := strings.ReplaceAll(s.Text(), "\u00a0", " "); strings.Contains(plain, "El 15 dic") {
+		t.Errorf("calendar single-day heading prepended article: %s", s.Text())
+	}
+	jan5 := time.Date(2027, time.January, 5, 0, 0, 0, 0, time.UTC)
+	var got string
+	draw := func(ctx context.Context) h.Node {
+		got = note(ctx, sheet{look: look{layout: listing, by: transactions.ByDay}, Today: dec(22)}, transactions.Row{Day: jan5, Mark: transactions.MarkLater})
+		return h.Div(h.T(got))
+	}
+	webuitest.New(t).Open(t, "/transactions", "/transactions", func(ctx context.Context, _ *router.Context) h.Node { return draw(ctx) }, esCopy)
+	plainGot := strings.ReplaceAll(got, "\u00a0", " ")
+	if strings.HasPrefix(plainGot, "El ") {
+		t.Errorf("future note prepended article: %q", got)
+	}
+	if !strings.Contains(plainGot, "5 ene 2027") {
+		t.Errorf("future note = %q, want 5 ene 2027", got)
+	}
+}
+
+func TestCalendarHidesOwnHeadOnlyWhenPageHasMonthSwitch(t *testing.T) {
+	hasAttr := func(s *webuitest.Screen) bool {
+		els := s.QueryAll("[data-" + design.CalendarDaysAttr + "]")
+		if len(els) != 1 {
+			return false
+		}
+		v, ok := els[0].Attr("data-" + design.CalendarNoHeadAttr)
+		return ok && v == "true"
+	}
+
+	s := openCal(t, "/transactions?view=calendar")
+	s.WaitFor("calendar mounted", func() bool { return len(s.QueryAll(`#month button[aria-label="Previous month"]`)) == 1 })
+	if !hasAttr(s) {
+		t.Error("view=calendar should mark data-" + design.CalendarNoHeadAttr + "=\"true\" so the page switch is the only visible one")
+	}
+	// Page switch stands outside #month.
+	allPrev := s.QueryAll(`button[aria-label="Previous month"]`)
+	calPrev := s.QueryAll(`#month button[aria-label="Previous month"]`)
+	if len(allPrev)-len(calPrev) != 1 {
+		t.Errorf("view=calendar page Previous month buttons = %d, want 1", len(allPrev)-len(calPrev))
+	}
+
+	// All dates, year, and custom date ranges have no month switch of the page: calendar keeps its own.
+	for _, addr := range []string{
+		"/transactions?view=calendar&months=all",
+		"/transactions?view=calendar&year=2026",
+		"/transactions?view=calendar&from=2026-12-01&to=2026-12-15",
+	} {
+		s = openCal(t, addr)
+		s.WaitFor("calendar mounted at "+addr, func() bool { return len(s.QueryAll(`#month button[aria-label="Previous month"]`)) == 1 })
+		if hasAttr(s) {
+			t.Errorf("%s should keep calendar head visible (no page month switch)", addr)
+		}
+		if got := len(s.QueryAll(`button[aria-label="Previous month"]`)); got != 1 {
+			t.Errorf("%s Previous month buttons = %d, want 1 (calendar's own)", addr, got)
+		}
+	}
+
+	// CSS rule is emitted in global stylesheet.
+	mux := router.New()
+	mux.Handle("/transactions", Page(Example()))
+	page := testkit.RenderSSR(t, app.New(mux, app.WithGlobalCSS(design.GlobalCSS(design.Theme())...)), "/transactions?view=calendar")
+	compactCSS := strings.ReplaceAll(page.CSS, " ", "")
+	if !strings.Contains(compactCSS, `[data-`+design.CalendarNoHeadAttr+`="true"]`) || !strings.Contains(compactCSS, `div:has(>[id$="-month"])`) {
+		t.Error("calendar no-head CSS rule not present in global CSS")
 	}
 }

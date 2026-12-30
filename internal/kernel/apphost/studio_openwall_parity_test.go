@@ -5,7 +5,6 @@
 package apphost
 
 import (
-	"context"
 	"reflect"
 	"runtime"
 	"testing"
@@ -20,11 +19,7 @@ func TestOpenWallSampleHousehold26TilesParityAndBench(t *testing.T) {
 	if _, err := host.Setup.LoadSample(ctx); err != nil {
 		t.Fatal(err)
 	}
-	type wallOpener interface {
-		OpenWall(context.Context, studio.TilesQuery) (studio.WallOpen, error)
-		ShowTiles(context.Context, []string, studio.View) (map[string]studio.Shown, error)
-	}
-	ext := host.Studio.(wallOpener)
+	opener := host.Studio.(studio.Opener)
 
 	wantPage, err := host.Studio.Page(ctx)
 	if err != nil {
@@ -41,11 +36,11 @@ func TestOpenWallSampleHousehold26TilesParityAndBench(t *testing.T) {
 	for i, row := range wantPage.Tiles {
 		ids[i] = row.ID
 	}
-	wantShown, err := ext.ShowTiles(ctx, ids, studio.View{})
+	wantShown, err := host.Studio.ShowTiles(ctx, ids, studio.View{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := ext.OpenWall(ctx, studio.TilesQuery{})
+	got, err := opener.OpenWall(ctx, studio.TilesQuery{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,11 +84,11 @@ func TestOpenWallSampleHousehold26TilesParityAndBench(t *testing.T) {
 		if _, err := host.Studio.Tiles(ctx, studio.TilesQuery{}); err != nil {
 			return err
 		}
-		_, err := ext.ShowTiles(ctx, ids, studio.View{})
+		_, err := host.Studio.ShowTiles(ctx, ids, studio.View{})
 		return err
 	})
 	newMS, newMB, newM := measure(func() error {
-		_, err := ext.OpenWall(ctx, studio.TilesQuery{})
+		_, err := opener.OpenWall(ctx, studio.TilesQuery{})
 		return err
 	})
 	readyMS, readyMB, readyM := measure(func() error {

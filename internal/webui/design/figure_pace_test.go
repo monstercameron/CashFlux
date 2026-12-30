@@ -60,11 +60,17 @@ func TestPaceBarShowsSignAndSeparateNotes(t *testing.T) {
 	if len(s.QueryAll(`button[data-whole="false"]`)) != 1 {
 		t.Errorf("expected clickable budget bar button")
 	}
+	if len(s.QueryAll(`button[data-paper-keep]`)) != 1 {
+		t.Errorf("expected clickable budget bar button to keep itself in print via data-paper-keep")
+	}
 	if len(s.QueryAll(`div[data-whole="true"]`)) != 1 || len(s.QueryAll(`button[data-whole="true"]`)) != 0 {
 		t.Errorf("All budgets must stay non-clickable")
 	}
 	if got := s.Text(); !strings.Contains(got, "Each week") || !strings.Contains(got, "$100.00, less $20.00 over in November") {
 		t.Errorf("missing separate note lines in %q", got)
+	}
+	if got := s.Text(); !strings.Contains(got, "$80.00, Each week, $100.00") {
+		t.Errorf("bar accessible text lacks separator between amount and notes: %q", got)
 	}
 }
 
@@ -78,5 +84,23 @@ func TestPaceTitleScalesAndHyphenatesInSlimList(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("pace title in slim list has %q, want %q", got, want)
 		}
+	}
+}
+
+// R7-7-5: at 320 px (narrowList, 18rem) a budget bar stacks its name above its reading instead of
+// breaking ordinary words like "Transportation" mid-word.
+func TestPaceBarStacksAndAvoidsAnywhereWrapInNarrowList(t *testing.T) {
+	bars := []design.PaceBar{{ID: "transport", Name: "Transportation", Says: "$1,094.86 left", Spent: money.New(20514, "USD"), Limit: money.New(130000, "USD")}}
+	rules := rulesOf(t, func(ctx context.Context) h.Node {
+		return design.Showpiece(ctx, design.ShowpieceOpts{ID: "budgets", Picture: design.PacePicture(rx.Const(bars))})
+	})
+	rowNarrow := rules(`<div[^>]*data-whole="false"[^>]*>`, "@container (max-width: 18rem)")
+	if !strings.Contains(rowNarrow, "grid-template-columns:minmax(0,1fr)") {
+		t.Errorf("paceRow in narrowList has %q, want single column minmax(0,1fr)", rowNarrow)
+	}
+	// paceName must use break-word, never overflow-wrap: anywhere.
+	nameBase := rules(`<span[^>]*><span[^>]*>(?:<!--[^>]*-->)*<span[^>]*data-pace-title`, "@layer fw-base")
+	if strings.Contains(nameBase, "overflow-wrap:anywhere") {
+		t.Errorf("paceName must not use overflow-wrap: anywhere, got %q", nameBase)
 	}
 }

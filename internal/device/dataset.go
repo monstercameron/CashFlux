@@ -3,14 +3,15 @@
 package device
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"reflect"
-	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/artifacts"
+	"github.com/monstercameron/CashFlux/internal/catname"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
@@ -78,6 +79,21 @@ func compare(name string, now, after contents) settings.Comparison {
 func portable(ds store.Dataset) store.Dataset {
 	ds = apart(ds)
 	appstate.LeaveOut(&ds)
+	settings.NoteRestored(ds.SettingsKV, settings.Restored{}) // a file does not say what was put in place before
+	return ds
+}
+
+// restored returns ds with the note that it takes the place of a household, as it was when the backup was made.
+func (d *Device) restored(ds store.Dataset, made time.Time) store.Dataset {
+	ds = apart(ds)
+	if ds.SettingsKV == nil {
+		ds.SettingsKV = make(map[string]string)
+	}
+	note := settings.Restored{At: d.app.ClockNow(), Made: made}
+	if d.options.Called != nil {
+		note.Device = d.options.Called()
+	}
+	settings.NoteRestored(ds.SettingsKV, note)
 	return ds
 }
 
@@ -114,56 +130,47 @@ func (d *Device) open() (store.Dataset, error) {
 
 // complete returns the workspace with this id with its files in it, and the names of files that are
 // not on the device.
-func (d *Device) complete(bookID string, open bool) (store.Dataset, []string, error) {
-	var raw []byte
-	if open {
-		ds, err := d.open()
-		if err != nil {
-			return ds, nil, err
-		}
-		if raw, err = store.Export(ds); err != nil {
-			return ds, nil, err
-		}
-	} else {
-		text, err := d.closed(bookID)
-		if err != nil {
-			return store.Dataset{}, nil, err
-		}
-		raw = []byte(text)
-	}
-	full, failed := d.app.CompleteArtifactSnapshot(raw)
-	if failed == nil {
-		raw = full
-	}
-	ds, err := store.Import(raw)
-	if err != nil || failed == nil {
+func (d *Device) complete(ctx context.Context, bookID string, open bool) (store.Dataset, []string, error) {
+	ds, err := d.dataset(bookID, open)
+	if err != nil {
 		return ds, nil, err
 	}
-	return ds, d.fill(ds.Artifacts), nil
+	return ds, d.fill(ctx, ds.Artifacts), nil
 }
 
-// fill adds what can be found of the files one by one, and names the others.
-func (d *Device) fill(files []domain.Artifact) []string {
+// fill puts the contents that the device keeps outside the records into files, and names those that it
+// cannot hand out.
+func (d *Device) fill(ctx context.Context, files []domain.Artifact) []string {
 	var left []string
 	for i, file := range files {
-		if !artifacts.IsBinaryKind(file.Kind) || len(file.Bytes) > 0 || file.Size == 0 && file.BlobRef == nil {
+		if !outside(file) {
 			continue
 		}
-		raw, err := store.Export(store.Dataset{Artifacts: []domain.Artifact{file}})
-		if err == nil {
-			raw, err = d.app.CompleteArtifactSnapshot(raw)
-		}
-		var one store.Dataset
-		if err == nil {
-			one, err = store.Import(raw)
-		}
-		if err != nil || len(one.Artifacts) != 1 {
+		data, ok := d.contents(ctx, file)
+		if !ok {
 			left = append(left, file.Name)
 			continue
 		}
-		files[i] = one.Artifacts[0]
+		files[i].Bytes = data
 	}
 	return left
+}
+
+// outside reports whether the contents of a file are not in its record.
+func outside(file domain.Artifact) bool {
+	return artifacts.KeepsFile(file) && len(file.Bytes) == 0 && (file.Size > 0 || file.BlobRef != nil)
+}
+
+// contents returns what the device keeps of a file, and false when it is missing, damaged or another one.
+func (d *Device) contents(ctx context.Context, file domain.Artifact) ([]byte, bool) {
+	if d.options.Files == nil {
+		return nil, false
+	}
+	kept, err := d.options.Files.Get(ctx, file.ID)
+	if err != nil || len(kept.Data) == 0 || file.Size > 0 && len(kept.Data) != file.Size {
+		return nil, false
+	}
+	return kept.Data, true
 }
 
 // closed returns the saved dataset of a workspace that is not open.
@@ -203,49 +210,87 @@ func (d *Device) sizeOf(bookID string) (contents, error) {
 }
 
 // enter saves the values and puts ds in place of the open workspace. When that fails, everything is as
-// before.
-func (d *Device) enter(ds store.Dataset, values map[string]string) error {
+// before. It fails with store.ErrStaleCommit when the open workspace has changed since the command began:
+// saving takes a while, and what was entered meanwhile is not in what the command keeps.
+//
+// bookID is the workspace that has ds in place of its own household from now on, "" when another workspace
+// opens as it is.
+func (d *Device) enter(bookID string, ds store.Dataset, values map[string]string) error {
 	raw, err := store.Export(ds)
 	if err != nil {
 		return err
 	}
-	before := map[string]string{datasetKey: ""}
-	for name := range values {
-		before[name] = ""
+	values[datasetKey] = string(raw)
+	if bookID != "" {
+		release, err := d.noteWhole(bookID, values)
+		if err != nil {
+			return err
+		}
+		defer release()
 	}
-	for name := range before {
+	before := make(map[string]string, len(values))
+	for name := range values {
 		if before[name], err = d.options.Drawer.Get(name); err != nil {
 			return fmt.Errorf("read %s: %w", name, err)
-		}
-	}
-	values[datasetKey] = string(raw)
-	if d.options.KeepUnsent != nil {
-		if _, switching := values[booksKey]; !switching {
-			books, err := d.books()
-			if err != nil {
-				return err
-			}
-			release, err := d.options.KeepUnsent(books.ActiveID, nil, true, values)
-			if err != nil {
-				return err
-			}
-			defer release()
 		}
 	}
 	if err := d.save(values); err != nil {
 		return err
 	}
-	if err := d.app.OpenJSON(raw); err != nil {
-		if back := d.options.Drawer.Set(before); back != nil {
+	through, err := d.app.OpenJSONAt(raw, d.began)
+	if err != nil {
+		if back := d.putBack(before); back != nil {
 			return fmt.Errorf("open the household: %w (and what was saved is not back: %w)", err, back)
 		}
 		return fmt.Errorf("open the household: %w", err)
 	}
-	return d.turn()
+	d.turned = true
+	d.took(context.Background(), through)
+	return nil
+}
+
+// noteWhole notes that the household of a workspace is another one now, so that the other devices get it
+// like every other whole copy. The caller saves values and calls release then.
+func (d *Device) noteWhole(bookID string, values map[string]string) (release func(), err error) {
+	if d.options.KeepUnsent == nil {
+		return func() {}, nil
+	}
+	return d.options.KeepUnsent(bookID, nil, true, values)
+}
+
+// stage puts ds in place of the household of a workspace that is not open. The note is released at once,
+// because several workspaces can come with one file and nobody writes the notes of one that is not open.
+func (d *Device) stage(bookID string, ds, before store.Dataset, values map[string]string) error {
+	bundle, err := d.bundle(bookID)
+	if err != nil {
+		return err
+	}
+	values[bookPrefix+bookID] = bundled(bundle, adopt(ds, before))
+	release, err := d.noteWhole(bookID, values)
+	if err == nil {
+		release()
+	}
+	return err
+}
+
+// putBack writes the values that enter has written over. No household there before means that the open one
+// was never saved. It is saved now, because writing none deletes the household.
+func (d *Device) putBack(before map[string]string) error {
+	if before[datasetKey] == "" {
+		here, err := d.open()
+		if err != nil {
+			return err
+		}
+		raw, err := store.Export(here)
+		if err != nil {
+			return err
+		}
+		before[datasetKey] = string(raw)
+	}
+	return d.options.Drawer.Set(before)
 }
 
 // sameName compares names as a person reads them.
 func sameName(a, b string) bool {
-	a, b = strings.Join(strings.Fields(a), " "), strings.Join(strings.Fields(b), " ")
-	return a != "" && strings.EqualFold(a, b)
+	return catname.EqualNames(a, b)
 }

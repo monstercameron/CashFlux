@@ -29,34 +29,44 @@ func (p *page) figureForm(ctx context.Context, asked address) h.Node {
 		name = asked.figure
 	}
 	data := design.Read(ctx, p.read(name))
-	return design.Load(ctx, design.LoadOpts[opened]{Data: data, Lines: 6, View: func(ctx context.Context, now rx.Getter[opened]) h.Node {
-		from := now(rx.Untracked())
-		if from.missing {
-			return design.Gone(ctx, p.close)
+	return design.Load(ctx, design.LoadOpts[opened]{Data: data, Lines: 6, View: func(ctx context.Context, _ rx.Getter[opened]) h.Node {
+		// What the figure comes to is asked for below its formula.
+		alike := func(a, b opened) bool {
+			return a.missing == b.missing && a.CanEdit == b.CanEdit && a.Stamp == b.Stamp && figureDraft(ctx, a.FigureDetails) == figureDraft(ctx, b.FigureDetails)
 		}
-		if name != "" && !from.CanEdit {
-			return p.onlyLooking(ctx)
-		}
-		draft := figureDraft(ctx, from.FigureDetails)
-		if asked.edit == "" {
-			draft.Name = ""
-			if name != "" {
-				draft.Title = i18n.T(ctx, "web.studio.figure.yours", i18n.Str("name", draft.Title))
+		return design.Anew(ctx, follow(ctx, p, data, asked), alike, func(ctx context.Context, from opened) h.Node {
+			switch {
+			case from.missing:
+				return design.Gone(ctx, p.close)
+			case name != "" && !from.CanEdit:
+				return p.onlyLooking(ctx)
 			}
-		}
-		if draft.Formula == "" {
-			draft.Formula = from.Name // one that is read from the records is worked out from itself
-		}
-		editor := design.EditorOpts[studio.FigureDraft]{
-			Title: kit.Msg("web.studio.figure.new"), Initial: draft, Fields: p.figureFields, Close: p.close,
-			SaveLabel: kit.Msg("web.studio.figure.save"), Saved: kit.Msg("web.studio.figure.saved"),
-			Save: p.Made.AddFigure, History: true,
-		}
-		if asked.edit != "" {
-			p.changesFigure(&editor, from)
-		}
-		return design.Editor(ctx, editor)
+			return p.figureEditor(ctx, asked, from)
+		})
 	}})
+}
+
+// figureEditor is the form with what this figure has now.
+func (p *page) figureEditor(ctx context.Context, asked address, from opened) h.Node {
+	draft := figureDraft(ctx, from.FigureDetails)
+	if asked.edit == "" {
+		draft.Name = ""
+		if asked.figure != "" {
+			draft.Title = i18n.T(ctx, "web.studio.figure.yours", i18n.Str("name", draft.Title))
+		}
+	}
+	if draft.Formula == "" {
+		draft.Formula = from.Name // one that is read from the records is worked out from itself
+	}
+	editor := design.EditorOpts[studio.FigureDraft]{
+		Title: kit.Msg("web.studio.figure.new"), Initial: draft, Fields: p.figureFields, Close: p.close,
+		SaveLabel: kit.Msg("web.studio.figure.save"), Saved: kit.Msg("web.studio.figure.saved"),
+		Save: p.Made.AddFigure, History: true,
+	}
+	if asked.edit != "" {
+		p.changesFigure(&editor, from)
+	}
+	return design.Editor(ctx, editor)
 }
 
 // changesFigure makes the form one for a figure that is there.

@@ -5,8 +5,6 @@ package transactions
 import (
 	"cmp"
 	"context"
-	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -17,19 +15,8 @@ import (
 )
 
 func readTemplates(r kernel.Reader) (txntemplate.Store, error) {
-	raw, _, err := kernel.Value(r, kernel.Values, txntemplate.Key)
-	if err != nil {
-		return txntemplate.Store{}, err
-	}
-	var out txntemplate.Store
-	if raw == "" {
-		return out, nil
-	}
-	// txntemplate.Unmarshal takes a list that cannot be read for an empty one. Saving would replace it.
-	if err := json.Unmarshal([]byte(raw), &out); err != nil {
-		return out, fmt.Errorf("transactions: read the templates: %w", err)
-	}
-	return out, nil
+	out, _, err := kernel.Saved[txntemplate.Store](r, kernel.Values, txntemplate.Key)
+	return out, err
 }
 
 func writeTemplates(tx *kernel.Tx, templates txntemplate.Store) error {
@@ -77,7 +64,7 @@ func (b *books) fromTemplate(draft *Draft, id string) error {
 	if note := strings.TrimSpace(t.Note); note != draft.Payee {
 		draft.Note = note
 	}
-	draft.CategoryID, draft.ComesIn, draft.Tags = b.categoryInUse(t.CategoryID), !t.IsExpense(), slices.Clone(t.Tags)
+	draft.CategoryID, draft.ComesIn, draft.Tags = b.categoryInUse(t.CategoryID), !t.IsExpense(), domain.PersonTags(t.Tags)
 	draft.Amount = b.templateAmount(t)
 	if a, ok := b.account[t.AccountID]; ok && !a.Archived {
 		draft.AccountID = a.ID
@@ -107,10 +94,20 @@ func (s service) SaveTemplate(ctx context.Context, templateID, transactionID str
 		if err != nil {
 			return err
 		}
-		saved.Upsert(domain.TxnTemplate{ID: templateID, Name: name, Payee: name, CategoryID: t.CategoryID, AccountID: t.AccountID,
-			AmountMinor: size.Amount, Currency: size.Currency, Direction: direction, Note: t.Note, Tags: t.Tags})
+		next := domain.TxnTemplate{ID: templateID, Name: name, Payee: name, CategoryID: t.CategoryID, AccountID: t.AccountID,
+			AmountMinor: size.Amount, Currency: size.Currency, Direction: direction, Note: t.Note, Tags: domain.PersonTags(t.Tags)}
+		if slices.ContainsFunc(saved.Items, func(other domain.TxnTemplate) bool { return sameTemplate(other, next) }) {
+			return problem("transaction", ProblemTemplateExists)
+		}
+		saved.Upsert(next)
 		return writeTemplates(tx, saved)
 	})
+}
+
+func sameTemplate(a, b domain.TxnTemplate) bool {
+	return a.ID != b.ID && a.Name == b.Name && a.Payee == b.Payee && a.CategoryID == b.CategoryID &&
+		a.AccountID == b.AccountID && a.AmountMinor == b.AmountMinor && a.Currency == b.Currency &&
+		a.Direction == b.Direction && a.Note == b.Note && slices.Equal(a.Tags, b.Tags)
 }
 
 func (s service) RemoveTemplate(ctx context.Context, templateID string) (kernel.Receipt, error) {

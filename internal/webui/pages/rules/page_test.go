@@ -320,15 +320,17 @@ func TestEditAndConflict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	form.Draft.Rename = "Fuel"
+	form.Draft.Rename, form.Draft.Tags = "Fuel", []string{"petrol"}
 	if _, err := api.Edit(t.Context(), form.Draft); err != nil {
 		t.Fatal(err)
 	}
-	s.User.Click(button(s, "Save rule"))
+	s.WaitFor("the new name, which nobody typed over", func() bool { return s.Field("Rename it to").Value() == "Fuel" })
+	s.User.Click(button(s, "Save changes"))
 	s.WaitFor("the question", has(s, "Someone changed this while you were editing"))
 	s.Press("button", "Use mine")
-	s.WaitFor("the message", has(s, "Rule saved"))
+	s.WaitFor("the message", has(s, "Changes saved"))
 	s.WaitFor("the rule, open to read", has(s, "Adds the tags car, trip"))
+	s.WaitFor("what the other changed", has(s, "Renames it to Fuel"))
 }
 
 func TestReadARule(t *testing.T) {
@@ -427,7 +429,7 @@ func TestManySuggestions(t *testing.T) {
 	s := open(t, app, api, "/rules")
 	count := func() int { return starting(s, "data-row", "suggestion-") }
 	s.WaitFor("the first three", func() bool { return count() == 3 })
-	s.Press("button", "2 more")
+	s.Press("button", "Show 2 more")
 	s.WaitFor("all five", func() bool { return count() == 5 })
 }
 
@@ -463,8 +465,8 @@ func TestNames(t *testing.T) {
 	s.WaitFor("the drawer to close", closed(s))
 	s.Press("link", "Fuel")
 	s.WaitFor("the name from before", has(s, "Earlier names"))
-	s.User.Click(button(s, "Remove"))
-	s.WaitFor("the message", has(s, "Name removed"))
+	s.User.Click(button(s, "Delete"))
+	s.WaitFor("the message", has(s, "Name deleted"))
 	s.Press("button", "Undo")
 	s.WaitFor("the name to return", has(s, "On statements: Shell 47"))
 }
@@ -490,5 +492,16 @@ func TestGone(t *testing.T) {
 		app, api := household(t, uber())
 		s := open(t, app, api, address)
 		s.WaitFor("the explanation at "+address, has(s, "This no longer exists"))
+	}
+}
+
+// TestOpeningInsideActiveTabPanel pins R7-13-1 and R7-13-2: Rules places its tabs via PageOpts.Tabs
+// so switching between Rules and Merchant names keeps the tab strip still.
+func TestOpeningInsideActiveTabPanel(t *testing.T) {
+	app, api := household(t, uber(), shell())
+	s := open(t, app, api, "/rules")
+	s.WaitFor("rules answer", has(s, "Your rules cover"))
+	if len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-answer]`)) != 1 || len(s.QueryAll("header[data-opening-head]")) != 0 {
+		t.Fatal("expected rules opening answer inside active tabpanel")
 	}
 }

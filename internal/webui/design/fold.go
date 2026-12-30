@@ -39,6 +39,7 @@ func FoldOpen[T any](label kit.Text, from bool, fields ...widgets.FormField[T]) 
 	}
 	// Opened once, it stays open: it must not close under the person who corrects the last field.
 	heading := widgets.Field{Name: "fold." + fields[0].Name, Label: label, Span: -1, Render: func(ctx context.Context, _ widgets.FieldBinding) h.Node {
+		foldIn(ctx, "fold."+fields[0].Name, open)
 		rx.WatchSync(ctx, func(t *rx.Track) {
 			if refused(t) {
 				open.Set(true)
@@ -70,9 +71,10 @@ var foldStyle = ds.Lazy{Build: func() css.Sheet {
 	return css.Style(css.Decls("border-block-start: var(--fw-line-subtle); padding-block-start: var(--fw-space-sm)"))
 }}
 
-// foldButtonStyle hangs the button's own padding out, so that it lines up with the labels.
+// foldButtonStyle hangs the button's own padding out, so that it lines up with the labels. With a
+// contrast theme it has no frame, which would hang out as well and be cut off by the drawer.
 var foldButtonStyle = ds.Lazy{Build: func() css.Sheet {
-	return css.Style(css.Decls("margin-inline-start: calc(-1 * var(--fw-space-md))"))
+	return css.Style(css.Decls("margin-inline-start: calc(-1 * var(--fw-space-md))"), css.Media(forced, css.Decls("border-color: Canvas")))
 }}
 
 const (

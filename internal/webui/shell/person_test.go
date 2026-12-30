@@ -74,6 +74,27 @@ func TestSomebodyElseTakesOver(t *testing.T) {
 	}
 }
 
+// A row keeps standing when its person gets another name, so its button has to say the new one.
+func TestARenamedPersonIsCalledByTheNewName(t *testing.T) {
+	s, area := frame(t, nil, ana, ben)
+	if err := area.Use(t.Context(), "ana", ""); err != nil {
+		t.Fatal(err)
+	}
+	s.Press("button", "Ana is using CashFlux")
+	s.WaitFor("the people", has(s, "Using it now"))
+	s.Find("button", "This is me: Ben")
+	form, err := area.PersonForm(t.Context(), "ben")
+	if err != nil {
+		t.Fatal(err)
+	}
+	form.Edit.Name = "Benjamin"
+	if _, err := area.EditPerson(t.Context(), form.Edit); err != nil {
+		t.Fatal(err)
+	}
+	s.WaitFor("the new name", has(s, "Benjamin"))
+	s.Find("button", "This is me: Benjamin")
+}
+
 func TestAPINIsAskedFor(t *testing.T) {
 	s, area := frame(t, nil, ana, ben)
 	for _, err := range []error{area.Use(t.Context(), "ana", ""), area.SetPIN(t.Context(), "ana", "", "2580"), area.Use(t.Context(), "ben", "")} {
@@ -84,6 +105,11 @@ func TestAPINIsAskedFor(t *testing.T) {
 	s.Press("button", "Ben is using CashFlux")
 	s.Press("button", "This is me: Ana")
 	s.WaitFor("whose PIN it is", has(s, "PIN of Ana"))
+	s.WaitFor("the caret in the PIN", focusOn(s, "PIN"))
+	s.Press("button", "Back")
+	s.WaitFor("the focus on the people", focusOn(s, "This is me: Ana"))
+	s.Press("button", "This is me: Ana")
+	s.WaitFor("the PIN again", has(s, "PIN of Ana"))
 	s.Fill("PIN", "1111")
 	s.Press("button", "This is me")
 	s.WaitFor("the refusal", func() bool { return len(s.QueryAll(`[aria-invalid="true"]`)) == 1 })
@@ -355,5 +381,31 @@ func TestPersonRowsKeepStatusAndActionInline(t *testing.T) {
 	}
 	if got := len(s.QueryAll(`[data-divided="true"] #lock-now`)); got != 1 {
 		t.Errorf("divided lock row count = %d, want 1", got)
+	}
+}
+
+// Who is using the app is read after the bar is drawn, and a name is as wide as it is. To the right of
+// Search it pushed that away while somebody reached for it.
+func TestTheNameOfThePersonMovesNoOtherButton(t *testing.T) {
+	s, _ := frame(t, nil, ana, ben)
+	s.WaitFor("the person", func() bool { return len(s.QueryAll("#person")) == 1 })
+	if html := s.HTML(); strings.Index(html, `id="person"`) > strings.Index(html, `id="find"`) {
+		t.Error("the button with the person stands after Search")
+	}
+}
+
+// Below the rail breakpoint, "All pages" shares the top bar, so the person button stays icon-only
+// like Search; otherwise a long Spanish label wraps the bar onto two lines at 768 px.
+func TestPersonButtonIsIconOnlyBesideAllPages(t *testing.T) {
+	s, _ := frame(t, nil, ana, ben)
+	s.WaitFor("the person and all-pages buttons", func() bool {
+		return len(s.QueryAll("#person")) == 1 && len(s.QueryAll("#all-pages")) == 1
+	})
+	btn := s.QueryAll("#person")[0]
+	if got := strings.TrimSpace(btn.Text()); got != "" {
+		t.Errorf("person button beside All pages shows label %q, want icon-only with aria-label", got)
+	}
+	if label, ok := btn.Attr("aria-label"); !ok || label != "Who is using CashFlux?" {
+		t.Errorf("person button aria-label = %q (%v), want %q", label, ok, "Who is using CashFlux?")
 	}
 }

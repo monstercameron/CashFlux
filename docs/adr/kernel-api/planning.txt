@@ -20,6 +20,8 @@ const LineMissing
 const LinePrice
 const LineUsual
 const More
+const NeededByHorizon
+const NeededByShare
 const PlanDips
 const PlanLasts
 const PlanShort
@@ -71,6 +73,11 @@ const YearNoAccount
 const YearNoPace
 const YearSame
 const YearUp
+func (p Pace) OnlyDebts() bool
+func (p Pace) PaysDebts() bool
+func (p Purchase) SaveBy() (month time.Time, helps bool)
+func (r Retirement) Suggested() *money.Money
+func CheckTried(field string, amount *money.Money) error
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func Reactions() []kernel.Hook
@@ -183,14 +190,15 @@ ItemID, TransactionID, Namestring
 // Amount is that of one payment, and Days are all days it is due on, in order.
 Amountmoney.Money
 Days[]time.Time
-// Overdue means that the first of Days is before today.
+// Overdue means that the first of Days is of a payment that is late, as in CashMove.
 Overduebool
 }
 type CashMove struct {
 // ItemID is what recurring.API.Item takes: an item, or the debt whose minimum payment it is. It is
 // empty for a transaction entered for a later day.
 ItemID, TransactionID, Namestring
-// Day is when it is due. Overdue means before today.
+// Day is when it is due. It can have passed: Overdue means that the payment is late, by the rule of Bills, and
+// without it the payment may still be booked.
 Daytime.Time
 Overduebool
 Amountmoney.Money
@@ -227,6 +235,7 @@ Endmoney.Money
 LastsYearsint
 Years[]DayAmount
 }
+type NeededBy string
 type Once struct {
 ID, Namestring
 // Amount is above zero, and GoesOut says that it is spent.
@@ -241,8 +250,9 @@ type Pace struct {
 Before, Incomemoney.Money
 // Debts is what payments to debts take out of Before in the pace of a purchase, because that money
 // cannot be spent. Interest that was booked as spending is off Before already and not in it, so it can
-// be below zero when nobody paid. Nil when it is nothing, and for net worth, which payments to debts
-// do not change.
+// be below zero: when nobody paid, and when Goals has the payment with its interest. Of a card, only what
+// was paid beyond what was bought with it is in it. Nil when it is nothing, and for net worth, which
+// payments to debts do not change.
 Debts*money.Money
 // Kept is Before less Debts.
 Keptmoney.Money
@@ -340,8 +350,10 @@ Freekernel.Total
 Overspent*money.Money
 // Left is what there is to spend after the purchase, and Short what is missing. Neither is below zero.
 Left, Shortmoney.Money
-// By is the first month in which it fits.
+// By is the first month in which it fits, from the one asked for on.
 Bytime.Time
+// Sooner is there when it does not fit in the month asked for, but does before.
+Sooner*Sooner
 // Stuck says why it never does.
 StuckStuck
 // Ready is the first day on which there is a usual month.
@@ -394,10 +406,12 @@ LastsYears, Horizonint
 // in today's money, starting with today. WorkEnds is the day of End among them.
 Years[]DayAmount
 WorkEndstime.Time
-// Needed is Spent divided by NeededShare, in today's money. Reach says when the savings get there,
-// and ReachYear the calendar year of ReachLater.
+// Needed is the larger of Spent divided by NeededShare and the smallest amount that lasts Horizon
+// years under Used.Return and Used.Inflation, in today's money. NeededBy says which of the two set
+// it. Reach says when the savings get there, and ReachYear the calendar year of ReachLater.
 Needed*money.Money
 NeededShareint
+NeededByNeededBy
 ReachReach
 ReachYearint
 // Futures is in how many of 100 simulated futures the money lasts for Horizon years, rounded down,
@@ -419,6 +433,10 @@ KeptYear*money.Money
 Lower*LowerReturn
 }
 type RetirementState string
+type Sooner struct {
+Monthtime.Time
+Leftmoney.Money
+}
 type Start struct {
 AccountID, Namestring
 // Balance is in the account's own currency.
@@ -471,7 +489,7 @@ Tried*Tried
 // Inflation each year. Nil when prices do not rise.
 Real*money.Money
 Inflationint
-// Plans are in the order of their names.
+// Plans are ordered with those that run out soonest first, then unknown ones, then the rest by name.
 Plans[]PlanRow
 // Pace is nil without a usual month.
 Pace*Pace

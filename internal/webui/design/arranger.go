@@ -61,6 +61,7 @@ type arranger struct {
 }
 
 func (a *arranger) groups(ctx context.Context, t *rx.Track) []Group {
+	Tongue(ctx)(t)
 	on := Group{ID: "on", Title: i18n.T(ctx, "web.board.on")}
 	tiles := a.On(t)
 	for i, tile := range tiles {
@@ -73,8 +74,7 @@ func (a *arranger) groups(ctx context.Context, t *rx.Track) []Group {
 	for _, tile := range a.Off(t) {
 		off.Rows = append(off.Rows, Row{ID: tile.ID, Title: tile.Title, compact: true, Actions: []widgets.Action{{
 			ID: "add", Label: kit.Msg("web.board.add"), Variant: kit.Outline, OnClick: func() { a.Add(tile.ID) },
-			Attrs: []h.Item{h.Aria("label", i18n.T(ctx, "web.board.addTile", i18n.Str("tile", tile.Title)))},
-		}}})
+		}}, ActionLabels: []kit.Text{kit.Msg("web.board.addTile", Named("tile", tile.Title))}})
 	}
 	if len(off.Rows) == 0 {
 		return []Group{on}
@@ -87,7 +87,7 @@ func (a *arranger) placedRow(ctx context.Context, tiles []BoardChoice, i int, ti
 	arrow := func(id, label string, icon Icon, to int) widgets.Action {
 		there := to >= 0 && to < len(tiles)
 		return widgets.Action{
-			ID: id, Label: kit.Lit(i18n.T(ctx, label, i18n.Str("tile", tile.Title))), Leading: icon.Draw, Variant: kit.Ghost,
+			ID: id, Label: kit.Msg(label, Named("tile", tile.Title)), Leading: icon.Draw, Variant: kit.Ghost,
 			Disabled: rx.Const(!there), OnClick: func() {
 				if there {
 					a.moving.set(tile.ID)
@@ -163,7 +163,7 @@ func (a *arranger) announceMoves(ctx context.Context) {
 			return
 		}
 		a.moving.set("")
-		text := i18n.T(ctx, "web.board.place", i18n.Str("tile", tiles[place].Title), i18n.Int("place", place+1), i18n.Int("count", len(tiles)))
+		text := i18n.T(ctx, "web.board.place", Named("tile", tiles[place].Title), i18n.Int("place", place+1), Count("count", len(tiles)))
 		rx.AfterCommit(ctx, func() { a11y.Announce(ctx, text, a11y.Polite) })
 	})
 }

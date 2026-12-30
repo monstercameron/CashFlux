@@ -4,6 +4,8 @@ package accounts_test
 
 import (
 	"errors"
+	"fmt"
+	"math"
 	"reflect"
 	"slices"
 	"strconv"
@@ -90,8 +92,8 @@ func TestPageByKind(t *testing.T) {
 	got := page(t, api, accounts.View{By: accounts.ByKind, Archived: true})
 	wantOutline(t, got,
 		"own:cash: euro held savings spare checking isk", "own:locked: locked", "own:invested: fund", "own:cards: visa",
-		"owe:other: power", "owe:cards: card")
-	if got.Accounts != 11 || !got.CanSearch || !got.CanEdit || !got.CanTransfer || !got.HasGroups || !got.Today.Equal(day(18)) {
+		"owe:cards: card", "owe:other: power")
+	if got.Accounts != 11 || !got.CanSearch || !got.CanEdit || !got.CanTransfer || len(got.Ways) != 3 || !got.Today.Equal(day(18)) {
 		t.Errorf("page = %+v", got)
 	}
 	if len(got.Archived) != 1 || got.Archived[0].AccountID != "old" || got.Archived[0].Old {
@@ -121,6 +123,27 @@ func TestPageByKind(t *testing.T) {
 	}
 }
 
+// What is owed most comes first, also among debts in several currencies. Nobody can say how much a debt without an
+// exchange rate is, so it comes last, as in the picture of what is owed. Two that are equal keep the order of their names.
+func TestTheLargestDebtComesFirstAndOneWithoutARateLast(t *testing.T) {
+	f, api := household(t)
+	withRates(t, f, map[string]float64{"EUR": 1.5})
+	owes := func(id, name, code string, minor int64) domain.Account {
+		return in(code, debt(id, name, domain.TypeCreditCard, domain.LiabilityNegativeOwed), -minor)
+	}
+	kerneltest.Seed(t, f, kernel.Accounts, owes("krona", "A krona card", "ISK", 900_000), owes("small", "Small", "USD", 20_00),
+		owes("euro", "Euro", "EUR", 80_00), owes("twin", "Another card", "USD", 100_00))
+	got := page(t, api, accounts.View{By: accounts.ByKind})
+	wantOutline(t, got, "own:cash: savings spare checking", "owe:cards: euro twin card small krona")
+	var drawn []string
+	for _, share := range got.Owe {
+		drawn = append(drawn, share.AccountID)
+	}
+	if want := []string{"euro", "twin", "card", "small", "krona"}; !slices.Equal(drawn, want) {
+		t.Errorf("the picture has %q, want %q", drawn, want)
+	}
+}
+
 func TestPageByBankAndByGroup(t *testing.T) {
 	_, api := wealthy(t)
 	got := page(t, api, accounts.View{By: accounts.ByBank})
@@ -140,6 +163,21 @@ func TestPageByBankAndByGroup(t *testing.T) {
 	}
 }
 
+// A side of which nothing can be converted would say $0, as if there were nothing.
+func TestASideWithoutARateHasNoTotal(t *testing.T) {
+	f := kerneltest.New(t)
+	api := accounts.New(f.Kernel)
+	kerneltest.Seed(t, f, kernel.Accounts, in("ISK", asset("isk", "Isk", domain.TypeChecking), 500))
+	if side := page(t, api, accounts.View{By: accounts.ByKind}).Sides[0]; side.Total != nil {
+		t.Errorf("the side has %+v", side.Total)
+	}
+	kerneltest.Seed(t, f, kernel.Accounts, in("USD", asset("usd", "Usd", domain.TypeSavings), 7_00))
+	want := kernel.Total{Amount: usd(7_00), Missing: []string{"ISK"}}
+	if side := page(t, api, accounts.View{By: accounts.ByKind}).Sides[0]; side.Total == nil || !reflect.DeepEqual(*side.Total, want) {
+		t.Errorf("the side has %+v, want %+v", side.Total, want)
+	}
+}
+
 func TestAnAccountLeftOutIsNamed(t *testing.T) {
 	f, api := household(t)
 	apart := asset("apart", "Apart", domain.TypeSavings)
@@ -148,10 +186,10 @@ func TestAnAccountLeftOutIsNamed(t *testing.T) {
 	got := page(t, api, accounts.View{})
 	wantOutline(t, got, "own:cash: apart savings spare checking", "owe:cards: card")
 	own := got.Sides[0]
-	if !reflect.DeepEqual(own.LeftOut, []string{"Apart"}) || !own.Groups[0].Rows[0].LeftOut || own.Total.Amount != usd(286_00) {
+	if !reflect.DeepEqual(got.Opening.LeftOut, []string{"Apart"}) || !own.Groups[0].Rows[0].LeftOut || own.Total.Amount != usd(286_00) {
 		t.Errorf("owned %+v", own)
 	}
-	if own.Groups[0].Total.Amount != got.Opening.Cash.Amount || !reflect.DeepEqual(got.Opening.LeftOut, own.LeftOut) {
+	if own.Groups[0].Total.Amount != got.Opening.Cash.Amount {
 		t.Errorf("the list has %v in cash and the answer %v", own.Groups[0].Total, got.Opening.Cash)
 	}
 }
@@ -206,9 +244,9 @@ func TestSearchLeavesWhatWasAskedFor(t *testing.T) {
 func TestPageOfOneMember(t *testing.T) {
 	f, api := household(t)
 	hers := asset("hers", "Hers", domain.TypeChecking)
-	hers.OwnerID = "ana"
+	hers.OwnerID, hers.Scope = "ana", domain.ScopeIndividual
 	his := asset("his", "His", domain.TypeChecking)
-	his.OwnerID = "ben"
+	his.OwnerID, his.Scope = "ben", domain.ScopeIndividual
 	kerneltest.Seed(t, f, kernel.Members, domain.Member{ID: "ben", Name: "Ben"})
 	kerneltest.Seed(t, f, kernel.Accounts, hers, his)
 	got := page(t, api, accounts.View{MemberID: "ana"})
@@ -219,7 +257,7 @@ func TestPageOfOneMember(t *testing.T) {
 	if want := []accounts.Owner{{ID: "ana", Name: "Ana"}, {ID: "ben", Name: "Ben"}}; !reflect.DeepEqual(got.Members, want) {
 		t.Errorf("members %v", got.Members)
 	}
-	if got.HasGroups || got.By != accounts.ByKind || got.CanSearch {
+	if len(got.Ways) != 1 || got.By != accounts.ByKind || got.CanSearch {
 		t.Errorf("page = %+v", got)
 	}
 }
@@ -266,6 +304,46 @@ func TestOpeningPicksWhatToSay(t *testing.T) {
 	}
 }
 
+// The answer about one member speaks of the household as soon as shared money is in a figure that it names.
+func TestTheAnswerKnowsWhetherItsFiguresAreShared(t *testing.T) {
+	hers := func(a domain.Account) domain.Account {
+		a.OwnerID, a.Scope = "ana", domain.ScopeIndividual
+		return a
+	}
+	wallet, fund := asset("wallet", "Wallet", domain.TypeCash), asset("fund", "Fund", domain.TypeInvestment)
+	card := debt("card", "Card", domain.TypeCreditCard, domain.LiabilityPositiveOwed)
+	red := hers(in("USD", asset("red", "Red", domain.TypeChecking), -30_00))
+	for _, tt := range []struct {
+		name     string
+		accounts []domain.Account
+		want     accounts.Case
+		shared   bool
+	}{
+		{"her cash", []domain.Account{hers(wallet), fund}, accounts.CashOnly, false},
+		{"shared cash", []domain.Account{wallet}, accounts.CashOnly, true},
+		{"her cash and a shared card", []domain.Account{hers(wallet), card}, accounts.CashAndCards, true},
+		{"her fund", []domain.Account{hers(fund)}, accounts.OnlyOwned, false},
+		{"a shared fund", []domain.Account{fund}, accounts.OnlyOwned, true},
+		{"her debt", []domain.Account{hers(card)}, accounts.OnlyOwed, false},
+		{"a shared debt", []domain.Account{card}, accounts.OnlyOwed, true},
+		{"overdrawn, and the cash elsewhere is hers", []domain.Account{red, hers(wallet), card}, accounts.OneOverdrawn, false},
+		{"overdrawn, and the cash elsewhere is shared", []domain.Account{red, wallet}, accounts.OneOverdrawn, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := kerneltest.New(t)
+			kerneltest.Seed(t, f, kernel.Members, domain.Member{ID: "ana", Name: "Ana"})
+			kerneltest.Seed(t, f, kernel.Accounts, tt.accounts...)
+			api := accounts.New(f.Kernel)
+			if got := page(t, api, accounts.View{MemberID: "ana"}).Opening; got.Case != tt.want || got.IncludesShared != tt.shared {
+				t.Errorf("case %q, shared %t, want %q, %t", got.Case, got.IncludesShared, tt.want, tt.shared)
+			}
+			if page(t, api, accounts.View{}).Opening.IncludesShared {
+				t.Error("the answer about everybody speaks of the household too")
+			}
+		})
+	}
+}
+
 func whole(minor int64) kernel.Total { return kernel.Total{Amount: usd(minor)} }
 
 func without(currency string) kernel.Total {
@@ -297,8 +375,8 @@ func TestConcernsComeWorstFirst(t *testing.T) {
 	if !reflect.DeepEqual(got.Concerns, want) {
 		t.Errorf("got  %+v\nwant %+v", got.Concerns, want)
 	}
-	if got.Opening.AccountID != "most" {
-		t.Errorf("the answer is about %q", got.Opening.AccountID)
+	if got.Opening.Account != "Most" {
+		t.Errorf("the answer is about %q", got.Opening.Account)
 	}
 	for id, want := range map[string]accounts.Concern{
 		"checking": {Kind: accounts.WillRunShort, AccountID: "checking", Account: "Checking", Amount: usd(14_00), Day: day(27), Cause: "Rent"},
@@ -312,11 +390,63 @@ func TestConcernsComeWorstFirst(t *testing.T) {
 		}
 	}
 	checking := details(t, api, "checking", 1)
-	if last := checking.Concerns[len(checking.Concerns)-1]; last.Kind != accounts.Spare || last.Amount != usd(36_00) {
-		t.Errorf("spare money: %+v", last)
+	if len(checking.Concerns) != 1 {
+		t.Errorf("an account that runs short has something else to say: %+v", checking.Concerns)
 	}
 	if checking.Worst != accounts.WillRunShort || details(t, api, "savings", 1).Worst != "" {
 		t.Error("a row mentions only what puts its balance in question")
+	}
+}
+
+// Whoever may not edit is told what everybody has to know. What is only work for others does not take its place, not even
+// before the list is cut to three.
+func TestViewersAreToldNoWork(t *testing.T) {
+	f, api := wealthy(t)
+	kerneltest.Seed(t, f, kernel.Accounts, in("USD", asset("red", "Red", domain.TypeCash), -30_00))
+	over := in("USD", debt("over", "Over", domain.TypeCreditCard, domain.LiabilityPositiveOwed), 620_00)
+	over.CreditLimit = usd(500_00)
+	kerneltest.Seed(t, f, kernel.Accounts, over)
+	kerneltest.Seed(t, f, kernel.Goals, domain.Goal{ID: "trip", Name: "Trip", TargetAmount: usd(500_00), CurrentAmount: usd(150_00),
+		Allocations: []domain.GoalAllocation{{AccountID: "savings", Amount: usd(150_00)}}})
+	if _, err := api.KeepStatement(t.Context(), "savings", statement(1_00, 4)); err != nil {
+		t.Fatal(err)
+	}
+	kinds := func(all []accounts.Concern) (out []accounts.ConcernKind) {
+		for _, c := range all {
+			out = append(out, c.Kind)
+		}
+		return out
+	}
+	is := func(what string, got []accounts.Concern, want ...accounts.ConcernKind) {
+		t.Helper()
+		if !slices.Equal(kinds(got), want) {
+			t.Errorf("%s: %v, want %v", what, kinds(got), want)
+		}
+	}
+	is("an editor", page(t, api, accounts.View{}).Concerns, accounts.Overdrawn, accounts.OverLimit, accounts.NoRate)
+	is("savings, for an editor", details(t, api, "savings", 1).Concerns, accounts.Overbooked, accounts.Unfinished)
+	f.Identity.Become(domain.RoleViewer)
+	is("a viewer", page(t, api, accounts.View{}).Concerns, accounts.Overdrawn, accounts.OverLimit, accounts.Overbooked)
+	is("savings, for a viewer", details(t, api, "savings", 1).Concerns, accounts.Overbooked)
+	is("an account without a rate, for a viewer", details(t, api, "isk", 1).Concerns)
+}
+
+// Of two accounts that hold less than goals have set aside there, the one that lacks the most is first, and not the one
+// with the most set aside.
+func TestTheAccountThatLacksTheMostForGoalsIsFirst(t *testing.T) {
+	f := kerneltest.New(t)
+	kerneltest.Seed(t, f, kernel.Accounts, in("USD", asset("big", "Big", domain.TypeSavings), 890_00), in("USD", asset("small", "Small", domain.TypeSavings), 100_00))
+	f.Broken("more is set aside than there is", integrity.CheckReserved)
+	kerneltest.Seed(t, f, kernel.Goals, domain.Goal{ID: "trip", Name: "Trip", TargetAmount: usd(2000_00), CurrentAmount: usd(1400_00),
+		Allocations: []domain.GoalAllocation{{AccountID: "big", Amount: usd(900_00)}, {AccountID: "small", Amount: usd(500_00)}}})
+	var over []string
+	for _, c := range page(t, accounts.New(f.Kernel), accounts.View{}).Concerns {
+		if c.Kind == accounts.Overbooked {
+			over = append(over, c.AccountID)
+		}
+	}
+	if want := []string{"small", "big"}; !slices.Equal(over, want) {
+		t.Errorf("got %q, want %q", over, want)
 	}
 }
 
@@ -375,7 +505,7 @@ func TestChecksGoBankByBank(t *testing.T) {
 		}
 	}
 	want := map[string]accounts.Check{
-		"card": {AccountID: "card", Name: "Card", Old: true, Owed: true, Debt: true, Shown: usd(-100_00), Amount: usd(100_00)},
+		"card": {AccountID: "card", Name: "Card", Old: true, Debt: true, Shown: usd(-100_00), Amount: usd(100_00)},
 		"visa": {AccountID: "visa", Name: "Visa", Checked: day(18), CheckedToday: true, Debt: true, Shown: usd(25_00), Amount: usd(25_00)},
 		"fund": {AccountID: "fund", Name: "Fund", Old: true, Valued: true, Shown: usd(5_000_00), Amount: usd(5_000_00)},
 	}
@@ -389,7 +519,7 @@ func TestChecksGoBankByBank(t *testing.T) {
 	}
 	// What the form sends back is what is owed, without a sign.
 	card := rows["card"]
-	if _, err := api.SetBalance(t.Context(), "card", accounts.BalanceUpdate{EntryID: "now", Target: usd(70_00), Owed: card.Owed, Shown: &card.Shown}); err != nil {
+	if _, err := api.SetBalance(t.Context(), "card", accounts.BalanceUpdate{EntryID: "now", Target: usd(70_00), Owed: card.Side() == accounts.StillOwed, Shown: &card.Shown}); err != nil {
 		t.Fatal(err)
 	}
 	if now, err := api.Balance(t.Context(), "card"); err != nil || now.Now != usd(-70_00) {
@@ -397,8 +527,9 @@ func TestChecksGoBankByBank(t *testing.T) {
 	}
 	f.Unreadable("the list of paid bills is damaged at the end")
 	f.Store.Write(t, "appkv", "cashflux:occurrences:paid", "{")
-	if _, err := api.TransferForm(t.Context(), "", "card"); err == nil {
-		t.Error("an unreadable list of paid bills was hidden")
+	// The form opens as if nothing was marked, and the app names the list on every page. Only saving stops.
+	if _, err := api.TransferForm(t.Context(), "", "card"); err != nil {
+		t.Errorf("an unreadable list of paid bills closes the form: %v", err)
 	}
 }
 
@@ -417,14 +548,14 @@ func TestTransferFormOffersTheOpenBill(t *testing.T) {
 		return got
 	}
 	got := form("checking", "card")
-	if want := (accounts.TransferBill{BillDue: accounts.BillDue{ID: "card", Day: day(28)}, Amount: usd(25_00)}); got.Bill == nil || *got.Bill != want {
+	if want := (accounts.TransferBill{BillDue: accounts.BillDue{ID: "card", Day: day(28)}, Amount: usd(25_00), InDebt: usd(25_00), From: day(6)}); got.Bill == nil || *got.Bill != want {
 		t.Fatalf("the bill is %+v", got.Bill)
 	}
 	if first := got.Accounts[0]; len(got.Accounts) != 11 || first.AccountID != "euro" || first.Kind != accountkind.Cash || !got.Rated || !got.CanEdit {
 		t.Errorf("%d accounts, first %+v", len(got.Accounts), first)
 	}
 	pay := payCard()
-	pay.Bill = &got.Bill.BillDue
+	pay.Bill, pay.Amount = &got.Bill.BillDue, got.Bill.Amount
 	if _, err := api.Transfer(t.Context(), pay); err != nil {
 		t.Fatal(err)
 	}
@@ -441,10 +572,10 @@ func TestTransferFormOffersTheOpenBill(t *testing.T) {
 		domain.Recurring{ID: "rate", Label: "Rate", Amount: usd(-50_00), Cadence: domain.CadenceMonthly, NextDue: day(21), AccountID: "checking"})
 	kerneltest.Seed(t, f, kernel.Cancellations, domain.SubscriptionCancellation{ID: "gone", SubName: "Old", CancelledOn: day(2)})
 	got = form("checking", "loan")
-	if want := (accounts.TransferBill{BillDue: accounts.BillDue{ID: "recurring:rate", Day: day(21)}, Amount: usd(50_00)}); got.Bill == nil || *got.Bill != want {
+	if want := (accounts.TransferBill{BillDue: accounts.BillDue{ID: "recurring:rate", Day: day(21)}, Amount: usd(50_00), InDebt: usd(50_00), From: day(-1)}); got.Bill == nil || *got.Bill != want {
 		t.Fatalf("the bill of the loan is %+v", got.Bill)
 	}
-	pay.ID, pay.Bill, pay.ToAccountID = "pay-loan", &got.Bill.BillDue, "loan"
+	pay.ID, pay.Bill, pay.Amount, pay.ToAccountID = "pay-loan", &got.Bill.BillDue, got.Bill.Amount, "loan"
 	if _, err := api.Transfer(t.Context(), pay); err != nil {
 		t.Fatal(err)
 	}
@@ -456,9 +587,9 @@ func TestTransferFormOffersTheOpenBill(t *testing.T) {
 	}
 }
 
-func details(t *testing.T, api accounts.API, id string, days int) accounts.Details {
+func details(t *testing.T, api accounts.API, id string, months int) accounts.Details {
 	t.Helper()
-	got, err := api.Details(t.Context(), id, days)
+	got, err := api.Details(t.Context(), id, months)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -488,7 +619,7 @@ func TestDetailsOfACashAccount(t *testing.T) {
 	if len(got.Past) != 16 || got.Past[0] != (accounts.DayBalance{Day: day(3), Amount: usd(96_00)}) || got.Past[15] != (accounts.DayBalance{Day: day(18), Amount: usd(86_00)}) {
 		t.Errorf("past %+v", got.Past)
 	}
-	if len(got.Ahead) != 91 || !got.Ahead[0].Day.Equal(day(18)) || got.Ahead[7].Amount != usd(66_00) {
+	if len(got.Ahead) != 90 || !got.Ahead[0].Day.Equal(day(19)) || got.Ahead[6].Amount != usd(66_00) {
 		t.Errorf("ahead %+v", got.Ahead)
 	}
 	if want := (accounts.LowPoint{DayBalance: accounts.DayBalance{Day: day(25), Amount: usd(66_00)}, Cause: "Gym"}); got.Low == nil || *got.Low != want {
@@ -500,13 +631,13 @@ func TestDetailsOfACashAccount(t *testing.T) {
 	if want := []accounts.Aside{{GoalID: "trip", Name: "Trip", Amount: usd(6_00)}, {Amount: usd(1_00)}}; !reflect.DeepEqual(got.Aside, want) {
 		t.Errorf("set aside %+v", got.Aside)
 	}
-	if got.In != usd(0) || got.Out != usd(4_00) || got.Change != nil || got.LimitUsed != nil || got.Debt {
-		t.Errorf("month: in %v, out %v, change %v", got.In, got.Out, got.Change)
+	if got.In != usd(0) || got.Out != usd(4_00) || got.Brought != usd(0) || got.Took != usd(10_00) || got.LeftOut != 0 || got.Change != nil || got.LimitUsed != nil || got.Debt {
+		t.Errorf("month: in %v, out %v, by transfers %v and %v, left out %d, change %v", got.In, got.Out, got.Brought, got.Took, got.LeftOut, got.Change)
 	}
-	if !got.Matched.Equal(day(10)) || !got.CanMatch || !got.CanTransfer || got.CanRemove || !got.Everyones || got.Form.Stamp == "" {
+	if !got.Matched.Equal(day(10)) || !got.CanMatch || !got.CanTransfer || !got.Everyones || got.Form.Stamp == "" {
 		t.Errorf("details = %+v", got)
 	}
-	if spare := details(t, api, "spare", 90); len(spare.Past) != 1 || spare.Ahead != nil || !spare.CanRemove || spare.Everyones {
+	if spare := details(t, api, "spare", 3); len(spare.Past) != 1 || spare.Ahead != nil || spare.Everyones {
 		t.Errorf("an account where nothing happens: %+v", spare)
 	}
 }
@@ -520,29 +651,55 @@ func TestDetailsOfDebtsAndThings(t *testing.T) {
 		domain.Transaction{ID: "charge", AccountID: "card", Date: day(5), Amount: usd(40_00), Desc: "Shoes"},
 		domain.Transaction{ID: "back", AccountID: "card", Date: day(6), Amount: usd(-10_00), Desc: "Refund"},
 		domain.Transaction{ID: "gain", AccountID: "fund", Date: day(7), Amount: usd(64_00), Desc: "Gain"})
-	got := details(t, api, "card", 30)
+	got := details(t, api, "card", 1)
 	if *got.Amount != usd(130_00) || !got.Debt || got.LimitUsed == nil || *got.LimitUsed != 33 || got.Ahead != nil {
 		t.Errorf("card = %+v", got)
 	}
 	if got.In != usd(10_00) || got.Out != usd(40_00) || len(got.Past) != 14 || got.Past[13].Amount != usd(130_00) || got.Past[0] != (accounts.DayBalance{Day: day(5), Amount: usd(140_00)}) {
 		t.Errorf("a charge is money out: in %v, out %v, past %+v", got.In, got.Out, got.Past)
 	}
-	if fund := details(t, api, "fund", 30); fund.Change != nil {
+	if fund := details(t, api, "fund", 1); fund.Change != nil {
 		t.Errorf("nobody knows what the fund was worth before the seventh: %v", fund.Change)
 	}
 	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "bought", AccountID: "fund", Date: day(-9), Amount: usd(1_00), Desc: "Bought"})
-	fund := details(t, api, "fund", 30)
+	fund := details(t, api, "fund", 1)
 	if fund.Change == nil || *fund.Change != usd(64_00) {
 		t.Errorf("the fund gained %v", fund.Change)
 	}
 	if held := details(t, api, "held", 1); len(held.Documents) != 1 || held.Documents[0].Name != "Title" || held.Bank != "Bank" {
 		t.Errorf("held = %+v", held)
 	}
-	if old := details(t, api, "old", 1); !old.Archived || old.CanMatch || old.CanTransfer || !old.CanRemove || old.Concerns != nil {
+	if old := details(t, api, "old", 1); !old.Archived || old.CanMatch || old.CanTransfer || old.Concerns != nil {
 		t.Errorf("archived = %+v", old)
 	}
 	if _, err := api.Details(t.Context(), "gone", 1); !errors.Is(err, kernel.ErrNotFound) {
 		t.Errorf("a missing account: %v", err)
+	}
+}
+
+func TestOtherDebtShowsMonthlyFlowAndCanMatchStatements(t *testing.T) {
+	f, api := household(t)
+	otherDebt := debt("other-debt", "Private Debt", domain.TypeOther, domain.LiabilityNegativeOwed)
+	otherDebt.OpeningBalance = usd(0)
+	kerneltest.Seed(t, f, kernel.Accounts, otherDebt)
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "old", AccountID: "other-debt", Date: day(-20), Amount: usd(-100_00), Desc: "Prior"},
+		domain.Transaction{ID: "buy", AccountID: "other-debt", Date: day(5), Amount: usd(-300_00), Desc: "Charge"},
+		domain.Transaction{ID: "pay-out", AccountID: "checking", Date: day(10), Amount: usd(-300_00), TransferAccountID: "other-debt", Desc: "Payment"},
+		domain.Transaction{ID: "pay", AccountID: "other-debt", Date: day(10), Amount: usd(300_00), TransferAccountID: "checking", Desc: "Payment"})
+
+	got := details(t, api, "other-debt", 1)
+	if !got.Debt {
+		t.Fatalf("other-debt Debt = false, want true")
+	}
+	if !got.CanMatch {
+		t.Errorf("other-debt CanMatch = false, want true")
+	}
+	if got.Change != nil {
+		t.Errorf("other-debt Change = %v, want nil (debts report cash flow, not asset valuation change)", got.Change)
+	}
+	if got.Out != usd(300_00) || got.Brought != usd(300_00) {
+		t.Errorf("other-debt flow: out=%v brought=%v, want $300 and $300", got.Out, got.Brought)
 	}
 }
 
@@ -582,10 +739,6 @@ func TestAnUnfinishedMatchRemembersWhatItDid(t *testing.T) {
 	}
 	if now := f.Store.Dump(); !reflect.DeepEqual(now, kept) {
 		t.Errorf("starting over left something behind: %v\nwant %v\nbefore %v", now, kept, clean)
-	}
-	f.Store.Write(t, "appkv", "cashflux:reconcile:draft:checking", "1|2026-03-04|{")
-	if _, err := api.Reconciliation(ctx, "checking", nil); err == nil {
-		t.Error("an unreadable match was hidden")
 	}
 }
 
@@ -637,5 +790,121 @@ func TestAmountsOwedNeedNoSign(t *testing.T) {
 	got := against(t, api, "card", bank)
 	if *got.Statement.Balance != usd(-60_00) || got.Statement.Owed || got.Difference != usd(40_00) || bank.Balance.Amount != 60_00 {
 		t.Errorf("statement %+v, difference %v", got.Statement, got.Difference)
+	}
+}
+
+// An account whose entries are too large to add up has no balance. It stands after those that have one, whatever its name.
+func TestAnAccountThatCannotBeAddedUpComesLast(t *testing.T) {
+	f, api := household(t)
+	f.Broken("amounts that are too large to add up", integrity.CheckBalance)
+	kerneltest.Seed(t, f, kernel.Accounts, in("USD", asset("vast", "A vast one", domain.TypeChecking), math.MaxInt64))
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "more", AccountID: "vast", Date: day(4), Amount: usd(5_00), Desc: "More"})
+	got := page(t, api, accounts.View{By: accounts.ByKind})
+	wantOutline(t, got, "own:cash: savings spare checking vast", "owe:cards: card")
+	if row := got.Sides[0].Groups[0].Rows[3]; row.Amount != nil {
+		t.Errorf("set-up: it can be added up: %+v", row)
+	}
+}
+
+// Looking an account up is offered from the tenth on.
+func TestSearchIsOfferedToAHouseholdWithTenAccounts(t *testing.T) {
+	f, api := household(t) // four in use
+	for i := range 6 {
+		if page(t, api, accounts.View{}).CanSearch {
+			t.Errorf("offered with %d accounts", 4+i)
+		}
+		kerneltest.Seed(t, f, kernel.Accounts, asset(fmt.Sprint("more", i), fmt.Sprint("More ", i), domain.TypeSavings))
+	}
+	if !page(t, api, accounts.View{}).CanSearch {
+		t.Error("not offered with ten accounts")
+	}
+}
+
+// A bank at which nothing can be confirmed has no heading in the list of balances to confirm.
+func TestABankWithoutBalancesToConfirmIsLeftOut(t *testing.T) {
+	f, api := household(t)
+	power := debt("power", "Power", domain.TypeUtilities, domain.LiabilityPositiveOwed)
+	power.Institution = "City works"
+	kerneltest.Seed(t, f, kernel.Accounts, power)
+	got, err := api.Checks(t.Context())
+	if err != nil || len(got.Banks) != 1 || got.Banks[0].Name != "" {
+		t.Errorf("the banks are %+v, %v", got.Banks, err)
+	}
+}
+
+// A bill in another currency is shown as what it takes out of this account.
+func TestWhatComesSoonIsInTheCurrencyOfTheAccount(t *testing.T) {
+	f, api := household(t)
+	setRates(t, f, map[string]float64{"EUR": 1.5})
+	kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{ID: "abroad", Label: "Abroad", Amount: money.New(-20_00, "EUR"),
+		Cadence: domain.CadenceYearly, NextDue: day(25), AccountID: "checking"})
+	if got := details(t, api, "checking", 1).Soon; len(got) != 1 || got[0].Amount != usd(-30_00) {
+		t.Errorf("soon %+v", got)
+	}
+}
+
+// What a thing gained this month is said about what is valued, and not about money in the bank.
+func TestOnlyWhatIsValuedGains(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Accounts, asset("house", "House", domain.TypeProperty))
+	for _, id := range []string{"house", "spare"} {
+		kerneltest.Seed(t, f, kernel.Transactions,
+			domain.Transaction{ID: id + " before", AccountID: id, Date: day(-9), Amount: usd(1_00), Desc: "Before"},
+			domain.Transaction{ID: id + " now", AccountID: id, Date: day(7), Amount: usd(64_00), Desc: "Now"})
+	}
+	if house, spare := details(t, api, "house", 1).Change, details(t, api, "spare", 1).Change; house == nil || *house != usd(64_00) || spare != nil {
+		t.Errorf("the house gained %v and the account %v", house, spare)
+	}
+}
+
+// The currency of the household is offered first, each one once, and never an empty line.
+func TestTheChoiceOfCurrencies(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Accounts, in("ISK", asset("isk", "Iceland", domain.TypeSavings), 84_000))
+	setRates(t, f, map[string]float64{"EUR": 1.5})
+	form, err := api.Form(t.Context(), "isk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]int{}
+	for _, code := range form.Currencies {
+		seen[code]++
+	}
+	if form.Currencies[0] != "USD" || seen["USD"] != 1 || seen["ISK"] != 1 || seen["EUR"] != 1 || seen[""] != 0 {
+		t.Errorf("offered are %q", form.Currencies)
+	}
+}
+
+// An account that an older version saved without a currency is one in the currency of the household.
+func TestAnAccountWithoutACurrencyHasTheOneOfTheHousehold(t *testing.T) {
+	f, api := household(t)
+	f.Broken("an amount without a currency is not counted", integrity.CheckBalance)
+	kerneltest.Seed(t, f, kernel.Accounts, in("", asset("bare", "Bare", domain.TypeChecking), 5_00))
+	form, err := api.Form(t.Context(), "bare")
+	if err != nil || form.Currency != "USD" || details(t, api, "bare", 1).Form.Currency != "USD" {
+		t.Errorf("the form has %q, %v", form.Currency, err)
+	}
+}
+
+// An account that nobody has confirmed gets the day on which its starting balance was typed.
+func TestTheHistoryDatesAStartingBalance(t *testing.T) {
+	for _, confirmed := range []time.Time{{}, day(2)} {
+		f, api := household(t)
+		spare := asset("spare", "Spare", domain.TypeChecking)
+		spare.BalanceAsOf = confirmed
+		kerneltest.Seed(t, f, kernel.Accounts, spare)
+		changed := edit(t, api, "spare")
+		changed.Start = &accounts.Start{Amount: usd(500_00)}
+		if _, err := api.Edit(t.Context(), changed); err != nil {
+			t.Fatal(err)
+		}
+		points := kerneltest.All(t, f, kernel.BalanceSnapshots)
+		want := confirmed
+		if want.IsZero() {
+			want = f.Now()
+		}
+		if len(points) != 1 || !points[0].AsOf.Equal(want) {
+			t.Errorf("confirmed %v: the points are %+v", confirmed, points)
+		}
 	}
 }

@@ -42,6 +42,9 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		if err != nil {
 			return Page{}, err
 		}
+		if err := kernel.Turn(r); err != nil {
+			return Page{}, err
+		}
 		out, err := f.page()
 		out.CanEdit = s.k.Allows(kernel.EditRecords)
 		return out, err
@@ -51,7 +54,7 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 func (s service) Between(ctx context.Context, stretch Stretch) (Change, error) {
 	now := s.k.Now()
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Change, error) {
-		f, err := read(r, now, View{Adjustment: stretch.Adjustment})
+		f, err := read(r, now, View{Adjustment: stretch.Adjustment, MemberID: stretch.MemberID})
 		if err != nil {
 			return Change{}, err
 		}

@@ -77,7 +77,7 @@ func (p *page) buy(ctx context.Context, held investments.Holding, old *investmen
 			}
 		}
 		o.Initial, o.Save = buyingOf(old.Purchase), save(old.Stamp)
-		o.SaveLabel, o.Saved = kit.Msg("web.investments.buy.change"), kit.Msg("web.investments.buy.changed")
+		o.SaveLabel = kit.Text{}
 		o.Reload = func(ctx context.Context) (buying, func(context.Context, buying) (kernel.Receipt, error), error) {
 			now, err := p.area.Holding(ctx, held.ID)
 			if err != nil {

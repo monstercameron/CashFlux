@@ -25,7 +25,7 @@ func TestNegativeRolloverLimitIsOverAndUnstartedPaceIsZero(t *testing.T) {
 	end := time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC)
 	now := time.Date(2026, time.November, 29, 0, 0, 0, 0, time.UTC)
 	st := Status{Budget: domain.Budget{ID: "b1"}, Spent: spent, Limit: limit, Remaining: limit, State: StateOver}
-	pace := ProjectBudgetPace(st, money.Zero("USD"), money.Zero("USD"), start, end, now)
+	pace := ProjectBudgetPace(st, money.Zero("USD"), money.Zero("USD"), 0, start, end, now)
 	if pace.OverBy.Amount != 0 || !pace.OnTrack {
 		t.Fatalf("unstarted period pace = %+v, want OverBy=0 and OnTrack=true", pace)
 	}

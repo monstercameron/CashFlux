@@ -283,8 +283,6 @@ var dateLayouts = []string{
 	"20060102",
 }
 
-func autoParseDate(s string) (time.Time, error) { return autoParseDateOrder(s, statement.MonthDay) }
-
 func autoParseDateOrder(s string, order statement.DateOrder) (time.Time, error) {
 	layouts := dateLayouts
 	if order == statement.DayMonth {

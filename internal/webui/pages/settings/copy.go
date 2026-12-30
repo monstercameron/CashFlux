@@ -3,30 +3,22 @@
 package settings
 
 import (
-	"maps"
-
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // Copy is the wording of the page.
-var Copy = merged(pageCopy, currencyCopy, calendarCopy, lookCopy, alertCopy, aiCopy, fileCopy, restoreCopy, bookCopy, syncCopy, lockCopy)
-
-func merged(parts ...i18n.Catalog) i18n.Catalog {
-	out := i18n.Catalog{Messages: map[string]string{}, Plurals: map[string]i18n.PluralForms{}}
-	for _, part := range parts {
-		maps.Copy(out.Messages, part.Messages)
-		maps.Copy(out.Plurals, part.Plurals)
-	}
-	return out
-}
+var Copy = design.JoinCopy(pageCopy, currencyCopy, calendarCopy, lookCopy, alertCopy, aiCopy, fileCopy, restoreCopy, bookCopy, syncCopy, lockCopy)
 
 var pageCopy = i18n.Catalog{
 	Messages: map[string]string{
 		"web.settings.title":       "Settings",
 		"web.settings.for.all":     "For everyone in the household.",
 		"web.settings.for.device":  "Only on this device.",
+		"web.settings.for.cloud":   "Each device is set up on its own.",
 		"web.settings.group.count": "How we count",
-		"web.settings.group.you":   "For you",
+		"web.settings.group.you":   "The app",
 		"web.settings.group.data":  "Your data",
 
 		"web.settings.currencies.title": "Currencies",
@@ -51,19 +43,30 @@ var pageCopy = i18n.Catalog{
 		"web.settings.workspaces.notYet": "You cannot keep more than one workspace here yet.",
 		"web.settings.erase.notYet":      "You cannot start over or erase this device here yet.",
 
-		"web.settings.answer.synced":      "Your data is synced. Your last backup is from {day}.",
-		"web.settings.answer.local":       "Sync is off; your data stays on this device unless you use an AI feature. Your last backup is from {day}.",
-		"web.settings.answer.synced.none": "Your data is synced, but there is {none} yet.",
-		"web.settings.answer.local.none":  "Sync is off; your data stays on this device unless you use an AI feature, and there is {none} yet.",
+		// Each takes two lines on a wide page and three on a phone, the room that a waiting page keeps.
+		"web.settings.answer.synced":      "Your records are synced with the server. Your last backup is from {day}.",
+		"web.settings.answer.local":       "Sync is off; only AI features send data. Last backup: {day}.",
+		"web.settings.answer.synced.none": "Your records are synced with the server, but there is {none} yet.",
+		"web.settings.answer.local.none":  "Sync is off; only AI features send data, and there is {none} yet.",
 		"web.settings.answer.none":        "no backup",
 		"web.settings.answer.sample":      "You are looking at the sample household. Nothing here is yours yet.",
 
-		"web.settings.alert.sync.do":        "Open sync",
-		"web.settings.alert.missingRate.do": "Add rate",
-		"web.settings.alert.backup.do":      "Back up now",
-		"web.settings.alert.oldRates.do":    "Check rates",
-		"web.settings.alert.rates.look":     "See rates",
-		"web.settings.alert.backup.none":    "There is no backup of your data yet. If this device is lost, your data is lost too.",
+		"web.settings.alert.sync.do":           "Open sync",
+		"web.settings.alert.missingRate.do":    "Add rate",
+		"web.settings.alert.missingRate.other": "There is no exchange rate for {currency}, so some totals leave it out.",
+		"web.settings.alert.backup.do":         "Back up now",
+		"web.settings.alert.assumed.do":        "Say the currency",
+
+		"web.settings.assumed.title":     "Older amounts without a currency",
+		"web.settings.assumed.note":      "They count in {currency}, but nothing says that this is right.",
+		"web.settings.assumed.answer":    "Say the currency",
+		"web.settings.assumed.says":      "An earlier version of CashFlux did not keep the currency of these budgets, bills, transfers and templates. Each answer shows what the amounts are with it.",
+		"web.settings.assumed.field":     "The amounts are in",
+		"web.settings.assumed.save":      "Save currency",
+		"web.settings.assumed.saved":     "Currency of older amounts saved",
+		"web.settings.alert.oldRates.do": "Check rates",
+		"web.settings.alert.rates.look":  "See rates",
+		"web.settings.alert.backup.none": "There is no backup of your data yet. If this device is lost, your data is lost too.",
 
 		"web.settings.summary.alerts":   "{on} of {all} are on",
 		"web.settings.summary.ai.off":   "Off",
@@ -77,7 +80,6 @@ var pageCopy = i18n.Catalog{
 		"web.settings.change":    "Change",
 		"web.settings.stepBack":  "Back",
 		"web.settings.moved":     "{before} → {after}",
-		"web.settings.and":       "{some} and {last}",
 		"web.settings.sep":       ", ",
 		"web.settings.action.of": "{action}: {name}",
 
@@ -90,7 +92,7 @@ var pageCopy = i18n.Catalog{
 		"web.settings.summary.fields.zero": "None",
 		"web.settings.ai.facts.count.zero": "Nothing yet",
 		"web.settings.check.count.zero":    "Nothing found",
-		"web.settings.field.removed.zero":  "Field removed",
+		"web.settings.field.removed.zero":  "Field deleted",
 		"web.settings.sync.running.zero":   "Syncing.",
 	},
 	Plurals: map[string]i18n.PluralForms{
@@ -99,6 +101,9 @@ var pageCopy = i18n.Catalog{
 			Other: "There is no exchange rate for {currency}, so {count} accounts are not counted.",
 		},
 		"web.settings.alert.backup": {One: "Your last backup is {count} day old.", Other: "Your last backup is {count} days old."},
+		"web.settings.alert.assumed": {
+			One: "{count} older amount does not say its currency.", Other: "{count} older amounts do not say their currency.",
+		},
 		"web.settings.alert.oldRates": {
 			One: "{count} exchange rate is older than 30 days.", Other: "{count} exchange rates are older than 30 days.",
 		},

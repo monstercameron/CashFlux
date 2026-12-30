@@ -3,10 +3,11 @@
 package activity
 
 import (
+	"slices"
 	"strings"
 	"time"
-	"unicode"
 
+	"github.com/monstercameron/CashFlux/internal/catname"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
 
@@ -22,7 +23,7 @@ type finder struct {
 }
 
 func (h *household) finder(view View) (*finder, error) {
-	f := &finder{h: h, view: view, words: plain(view.Search)}
+	f := &finder{h: h, view: view, words: catname.Plain(view.Search)}
 	if view.Days > 0 {
 		f.since = h.today.AddDate(0, 0, 1-view.Days)
 	}
@@ -123,39 +124,10 @@ func (f *finder) hasWords(e entry) bool {
 		if s.linked {
 			name = f.h.nameOf(s.table, s.id)
 		}
-		if strings.Contains(plain(name), f.words) {
+		if strings.Contains(catname.Plain(name), f.words) {
 			return true
 		}
 	}
-	return strings.Contains(plain(f.h.title(f.h.origin(e))), f.words)
-}
-
-// letters are the plain forms of Latin letters with accents, by their lower case.
-var letters = func() map[rune]string {
-	out := map[rune]string{'ß': "ss", 'æ': "ae", 'œ': "oe", 'þ': "th"}
-	for plain, accented := range map[string]string{
-		"a": "àáâãäåāăą", "c": "çćĉċč", "d": "ďđð", "e": "èéêëēĕėęě", "g": "ĝğġģ", "h": "ĥħ", "i": "ìíîïĩīĭįı", "j": "ĵ", "k": "ķ",
-		"l": "ĺļľŀł", "n": "ñńņňŋ", "o": "òóôõöøōŏőơ", "r": "ŕŗř", "s": "śŝşšș", "t": "ţťŧț", "u": "ùúûüũūŭůűųư", "w": "ŵ", "y": "ýÿŷ", "z": "źżž",
-	} {
-		for _, letter := range accented {
-			out[letter] = plain
-		}
-	}
-	return out
-}()
-
-// plain returns a text without capitals and accents, for searching.
-func plain(text string) string {
-	var out strings.Builder
-	for _, letter := range strings.ToLower(strings.TrimSpace(text)) {
-		if unicode.Is(unicode.Mn, letter) { // an accent of its own, after its letter
-			continue
-		}
-		if base, ok := letters[letter]; ok {
-			out.WriteString(base)
-			continue
-		}
-		out.WriteRune(letter)
-	}
-	return out.String()
+	origin := f.h.origin(e)
+	return slices.ContainsFunc(append(f.h.dealtWith(origin), f.h.title(origin)), func(name string) bool { return strings.Contains(catname.Plain(name), f.words) })
 }

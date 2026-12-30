@@ -93,7 +93,7 @@ func bandsPart(ctx context.Context, _ *router.Context) h.Node {
 			return "The last debt is gone in " + ends[len(ends)-1].Day.Format("January 2006")
 		}), Longest: rx.Const("The last debt is gone in September 2029"),
 			Control: func(ctx context.Context) h.Node {
-				return design.WhatIf(ctx, design.WhatIfOpts{ID: "more", Label: kit.Lit("More each month"), Value: more, Stops: 9, Format: func(stop int) string { return design.AmountText(dollarsOf(each * float64(stop))) },
+				return design.WhatIf(ctx, design.WhatIfOpts{ID: "more", Label: kit.Lit("More each month"), Value: more, Stops: 9, Format: func(_ *rx.Track, stop int) string { return design.AmountText(dollarsOf(each * float64(stop))) },
 					Says: func(t *rx.Track) []design.Sentence {
 						_, _, ends := melt(t)
 						return []design.Sentence{design.Written(design.Word("a", "Free of debt in "+ends[len(ends)-1].Day.Format("January 2006")+"."))}
@@ -102,7 +102,7 @@ func bandsPart(ctx context.Context, _ *router.Context) h.Node {
 			Picture: design.BandsPicture(design.BandsOpts{
 				Line:  func(t *rx.Track) []design.DayAmount { line, _, _ := melt(t); return line },
 				Bands: func(t *rx.Track) []design.TimeBand { _, bands, _ := melt(t); return bands },
-				Marks: func(t *rx.Track) []design.LineMark { _, _, ends := melt(t); return ends }, Today: december,
+				Marks: func(t *rx.Track) []design.LineMark { _, _, ends := melt(t); return ends }, Today: rx.Const(december),
 			})})
 	})
 }

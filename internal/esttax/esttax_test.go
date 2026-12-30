@@ -161,12 +161,23 @@ func TestWhichPaymentIsNext(t *testing.T) {
 		{d(2026, time.April, 16), 2026, 2, d(2026, time.June, 15)},
 		{d(2026, time.June, 16), 2026, 3, d(2026, time.September, 15)},
 		{d(2026, time.September, 16), 2026, 4, d(2027, time.January, 15)},
+		{d(2026, time.December, 31), 2026, 4, d(2027, time.January, 15)},
+		{d(2027, time.January, 5), 2026, 4, d(2027, time.January, 15)},
+		{d(2027, time.January, 15), 2026, 4, d(2027, time.January, 15)},
 	} {
 		year := YearOf(c.today)
 		got := estimate(t, Inputs{Year: year, Net: 100, Rate: rate(t, 1, 4), Today: c.today})
 		if year != c.year || got.Payment != c.payment || got.Due != c.due {
 			t.Errorf("%s: %d, payment %d due %s", c.today.Format(time.DateOnly), year, got.Payment, got.Due.Format(time.DateOnly))
 		}
+	}
+	// The day after 2026's final payment moves the default year to 2027, whose rules are not yet published.
+	after := d(2027, time.January, 16)
+	if year := YearOf(after); year != 2027 {
+		t.Errorf("%s: YearOf = %d, want 2027", after.Format(time.DateOnly), year)
+	}
+	if _, err := For(Inputs{Year: 2027, Net: 100, Rate: rate(t, 1, 4), Today: after}); !errors.Is(err, ErrYear) {
+		t.Errorf("2027 on %s: err = %v, want ErrYear", after.Format(time.DateOnly), err)
 	}
 }
 

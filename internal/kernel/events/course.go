@@ -21,7 +21,7 @@ func (s service) Course(ctx context.Context, eventID string) (Course, error) {
 		if err != nil {
 			return Course{}, err
 		}
-		b, err := readBooks(r)
+		b, err := readBooks(r, today)
 		if err != nil {
 			return Course{}, err
 		}
@@ -40,10 +40,19 @@ const longYears = 10
 func (b *books) course(event domain.Event, today time.Time) (Course, error) {
 	paid := make(map[time.Time][]money.Money)
 	for _, id := range slices.Sorted(maps.Keys(b.taken[event.ID])) {
-		if t, ok := b.byID[id]; ok && !t.IsTransfer() {
-			day := dateutil.DayStart(t.Date)
-			paid[day] = append(paid[day], t.Amount)
+		t, ok := b.byID[id]
+		if !ok {
+			continue
 		}
+		amount, counts, err := countedAmount(b.counter, t, b.today)
+		if err != nil {
+			return Course{}, err
+		}
+		if !counts {
+			continue
+		}
+		day := dateutil.DayStart(t.Date)
+		paid[day] = append(paid[day], amount)
 	}
 	days := slices.SortedFunc(maps.Keys(paid), time.Time.Compare)
 	out := Course{FirstDay: event.Start, LastDay: event.End}
@@ -61,15 +70,9 @@ func (b *books) course(event domain.Event, today time.Time) (Course, error) {
 			days = append(days, day)
 		}
 	}
-	so, err := kernel.NewSummer(b.r)
-	if err != nil {
-		return Course{}, err
-	}
+	so := kernel.NewSummerIn(b.rates)
 	for _, day := range days {
-		one, err := kernel.NewSummer(b.r)
-		if err != nil {
-			return Course{}, err
-		}
+		one := kernel.NewSummerIn(b.rates)
 		for _, amount := range paid[day] {
 			if err := one.Add(amount); err != nil {
 				return Course{}, err
@@ -79,6 +82,7 @@ func (b *books) course(event domain.Event, today time.Time) (Course, error) {
 			}
 		}
 		at := CourseDay{Day: day, Payments: len(paid[day])}
+		var err error
 		if at.Cost, err = costOf(one.Total()); err != nil {
 			return Course{}, err
 		}

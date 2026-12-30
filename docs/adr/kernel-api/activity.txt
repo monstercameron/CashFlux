@@ -9,7 +9,7 @@ const App
 const Assistant
 const Bill
 const Bills
-const Books
+const BreaksRule
 const Budget
 const Budgets
 const ByAssistant
@@ -31,6 +31,7 @@ const Everything
 const FieldAccount
 const FieldAmount
 const FieldArchived
+const FieldAside
 const FieldBalance
 const FieldCategory
 const FieldCleared
@@ -75,6 +76,7 @@ const Mixed
 const Never
 const NotAllowed
 const NotBlocked
+const NotDebt
 const OneRecord
 const OnlyOne
 const OnlyYou
@@ -87,8 +89,12 @@ const Quiet
 const Removed
 const Reversal
 const Rule
+const RuleBooks
 const Rules
 const Setting
+const SideFavor
+const SideOwed
+const SideZero
 const Tile
 const ToDo
 const ToDos
@@ -101,6 +107,8 @@ const Undone
 const UndoneForGood
 const Unsigned
 const Workflow
+func (b Balance) AfterSide() DebtSide
+func (b Balance) NowSide() DebtSide
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func NewWithIndex(k *kernel.Kernel, idx HistoryIndex) API
@@ -126,9 +134,11 @@ type Action string
 type Balance struct {
 AccountID, Accountstring
 // Now and After are in the currency of the account. When Owed is true they are what is owed,
-// and not negative.
+// and not negative. When Debt is true and Owed is false they are stated-signed (positive is in
+// your favor, negative is owed).
 Now, Aftermoney.Money
 Owedbool
+Debtbool
 // TypedIn is the day the balance was last typed in by hand, when that was after the change.
 // Undoing makes such a balance differ from what was typed.
 TypedIntime.Time
@@ -185,7 +195,10 @@ Count, Mineint
 type DayRange struct {
 StartSecint64
 EndSecint64
+DateSecint64
+HasDatebool
 }
+type DebtSide string
 type Details struct {
 ChangeChange
 // Today is the household's day.
@@ -214,7 +227,8 @@ type Group string
 type HistoryIndex interface {
 Status(ctx context.Context) (IndexStatus, error)
 Step(ctx context.Context, budget time.Duration) (IndexStatus, error)
-Page(ctx context.Context, before *Cursor, limit int) ([]auditlog.Entry, *Cursor, bool, error)
+Page(ctx context.Context, loc *time.Location, before *Cursor, limit int) ([]auditlog.Entry, *Cursor, bool, error)
+Trail(ctx context.Context, entries []auditlog.Entry) ([]auditlog.Entry, error)
 Counts(ctx context.Context, days []DayRange) (IndexCounts, error)
 }
 type IndexCounts struct {
@@ -229,9 +243,12 @@ IDstring
 AtSecint64
 AtNsecint64
 MemberIDstring
+MemberNamestring
 Actorstring
 Commandstring
 Actionstring
+Causestring
+Needsstring
 HasUndoesbool
 EntityTypestring
 EntityIDstring
@@ -323,6 +340,8 @@ Reopens[]Statement
 // change in the way, or empty when there is none to name.
 BlockedReason
 BlockedBystring
+// Broken says what would be wrong after it when Blocked is BreaksRule.
+Brokenkernel.Problem
 }
 type Reason string
 type Ref struct {
@@ -362,6 +381,4 @@ Daytime.Time
 Limitint
 // Before is an optional cursor for stable time-ordered paging across concurrent writes.
 Before*Cursor
-// ExactCounts forces the full-scan count path while the derived index is still being built.
-ExactCountsbool
 }

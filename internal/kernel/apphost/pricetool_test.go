@@ -117,10 +117,14 @@ func TestTheWordsAboutAPrice(t *testing.T) {
 		planning.PurchaseNoAccount: "there is no account with cash",
 	} {
 		got, err := purchaseWords(planning.Purchase{State: state, Price: &price, Month: month, Left: money.New(300, "USD"), Short: money.New(400, "USD"),
-			By: month.AddDate(0, 1, 0), Ready: month.AddDate(0, 0, 3), Missing: []string{"EUR", "GBP"}, Lines: []planning.Line{{Kind: planning.LineDebts, Months: 2, Amount: price}}}, currency.Units{})
-		if err != nil || !strings.Contains(got, want) || !strings.HasSuffix(got, "\n- for debts, months: 2: $100.00\nIncomplete: amounts in EUR, GBP are left out, because there is no exchange rate.") {
+			By: month.AddDate(0, 1, 0), Ready: month.AddDate(0, 0, 3), Missing: []string{"EUR", "GBP"}, Lines: []planning.Line{{Kind: planning.LineDebts, Months: 2, Amount: price.Neg()}, {Kind: planning.LineDebts, Months: 2, Amount: price}}}, currency.Units{})
+		if err != nil || !strings.Contains(got, want) || !strings.HasSuffix(got, "\n- for debts, months: 2: ($100.00)\n- interest that counts as spending already, months: 2: $100.00\nIncomplete: amounts in EUR, GBP are left out, because there is no exchange rate.") {
 			t.Errorf("%s: %q, %v", state, got, err)
 		}
+	}
+	early, err := purchaseWords(planning.Purchase{State: planning.PurchaseNever, Price: &price, Month: month, Short: money.New(400, "USD"), Sooner: &planning.Sooner{Left: money.New(300, "USD")}}, currency.Units{})
+	if err != nil || !strings.HasSuffix(early, "It fits now, with $3.00 left to spend, and later it would not.") {
+		t.Errorf("%q, %v", early, err)
 	}
 	for _, p := range []planning.Purchase{{State: "new", Price: &price}, {State: planning.PurchaseFits, Price: &price, Lines: []planning.Line{{Kind: "new"}}}} {
 		if got, err := purchaseWords(p, currency.Units{}); got != "" || !errors.Is(err, kernel.ErrInternal) {

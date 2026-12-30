@@ -3,9 +3,7 @@
 package reports
 
 import (
-	"bytes"
 	"cmp"
-	"encoding/csv"
 	"fmt"
 	"slices"
 	"strings"
@@ -37,6 +35,7 @@ const (
 	columnLong         = "long"
 	columnShort        = "short"
 	columnShortUndated = "shortUndated"
+	columnRetirement   = "retirement"
 	columnGain         = "gain"
 	columnMissing      = "missing" // the currencies without an exchange rate, which are in no amount of the row
 	columnCurrency     = "currency"
@@ -95,12 +94,11 @@ func (s *sheet) label(l Line) string {
 }
 
 func (s *sheet) file() (File, error) {
-	var out bytes.Buffer
-	w := csv.NewWriter(&out)
-	if err := w.WriteAll(s.rows); err != nil {
+	data, err := csvsafe.File(s.rows)
+	if err != nil {
 		return File{}, fmt.Errorf("reports: write a file: %w", err)
 	}
-	return File{Name: s.name + ".csv", MIME: "text/csv", Data: out.Bytes()}, nil
+	return File{Name: s.name + ".csv", MIME: "text/csv", Data: data}, nil
 }
 
 func (f *facts) file(view View, request FileRequest) (File, error) {
@@ -293,7 +291,7 @@ func (f *facts) taxFile(request FileRequest) (File, error) {
 		}
 		return s.file()
 	}
-	lines, _, err := f.deductible(year)
+	lines, _, unrated, err := f.deductibleRows(year)
 	if err != nil {
 		return File{}, err
 	}
@@ -303,11 +301,18 @@ func (f *facts) taxFile(request FileRequest) (File, error) {
 			s.add(category.Amount.Currency, csvsafe.Guard(line.Code), s.label(category), f.rates.TwoDecimals.Plain(category.Amount))
 		}
 	}
+	for _, row := range unrated {
+		s.add(row.Amount.Currency, "", s.label(Line{Kind: NoRate}), f.rates.TwoDecimals.Plain(row.Amount))
+	}
 	return s.file()
 }
 
 func (f *facts) soldFile(s *sheet, days lookback.Period) error {
-	sold, err := f.sales(days)
+	all, err := f.realized()
+	if err != nil {
+		return err
+	}
+	sold, err := f.sales(all, days)
 	if err != nil {
 		return err
 	}
@@ -327,8 +332,12 @@ func (f *facts) soldFile(s *sheet, days lookback.Period) error {
 			s.add(sale.Gain.Currency, keepDay(sale.Day), csvsafe.Guard(sale.Name), s.called(held), f.rates.TwoDecimals.Plain(sale.Gain))
 		}
 	}
-	for _, sale := range sold.LeftOut { // Nobody knows the gain, so its cells stay empty.
-		s.add("", keepDay(sale.Day), csvsafe.Guard(sale.Name), "", "")
+	for _, sale := range sold.LeftOut { // The gain is not known or does not count, so its cells stay empty.
+		held := ""
+		if sale.Why == InRetirement {
+			held = s.called(columnRetirement)
+		}
+		s.add("", keepDay(sale.Day), csvsafe.Guard(sale.Name), held, "")
 	}
 	return nil
 }

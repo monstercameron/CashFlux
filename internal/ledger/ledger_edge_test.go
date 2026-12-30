@@ -27,22 +27,11 @@ func TestClearedBalanceErrors(t *testing.T) {
 	if _, err := ClearedBalance(badOpening(), nil); err == nil {
 		t.Error("ClearedBalance should error on opening-currency mismatch")
 	}
-	// A cleared transaction in a different currency than the account fails the Add.
-	acc := domain.Account{ID: "a1", Currency: "USD", OpeningBalance: usd(10000)}
-	mixed := []domain.Transaction{{ID: "t1", AccountID: "a1", Amount: money.New(500, "EUR"), Cleared: true}}
-	if _, err := ClearedBalance(acc, mixed); err == nil {
-		t.Error("ClearedBalance should error when a cleared txn currency differs from the account")
-	}
 }
 
 func TestRunningBalancesErrors(t *testing.T) {
 	if _, err := RunningBalances(badOpening(), nil); err == nil {
 		t.Error("RunningBalances should error on opening-currency mismatch")
-	}
-	acc := domain.Account{ID: "a1", Currency: "USD", OpeningBalance: usd(10000)}
-	mixed := []domain.Transaction{{ID: "t1", AccountID: "a1", Amount: money.New(500, "EUR")}}
-	if _, err := RunningBalances(acc, mixed); err == nil {
-		t.Error("RunningBalances should error when a txn currency differs from the account")
 	}
 }
 

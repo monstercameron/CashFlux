@@ -16,8 +16,9 @@ const OverLimit
 const Same
 const Unbalanced
 const Unknown
-const Unpaid
 const Within
+func (c Credits) Days() (first, last time.Time)
+func (c Credits) Last() Credit
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func Reactions() []kernel.Hook
@@ -39,7 +40,7 @@ Percentint
 Owedkernel.Total
 // Pay is what brings every counted card down to the target, in the base currency. Only in High.
 Paykernel.Total
-// PayExact is the same in the currency of the card when High is 1, else zero.
+// PayExact is the same in the currency of the card when Above is 1, else zero.
 PayExactmoney.Money
 // Above is how many counted cards are above the target, and AboveCard the name of the only one.
 Aboveint
@@ -70,10 +71,15 @@ Excessmoney.Money
 Paymoney.Money
 // Closes is the next statement day, today included. Zero when it is not known.
 Closestime.Time
-// Due is the next payment day, today included. It is zero when nobody said on which day the card is
+// Late are its payments that are late.
+Late[]Late
+// Due is the next payment day, today included, or a day that has passed while its payment is open
+// (matching Debt Plan and Bills). It is zero when nobody said on which day the card is
 // paid, and when nothing is owed, unless the app books a payment for that day by itself all the
-// same. DuePaid says that it is done, as Bills and Home say it: somebody marked it as paid, or at
-// least the saved minimum came in for it. PaidOn is the day by which that had come in, and zero when
+// same. It is the day of the bill that stands for the payment, when there is one.
+//
+// DuePaid says that it is done, as Bills and Home say it: somebody marked it as paid, or what the bill
+// or else the card asks for came in for it. PaidOn is the day by which that had come in, and zero when
 // somebody only marked it.
 Duetime.Time
 DuePaidbool
@@ -81,9 +87,11 @@ PaidOntime.Time
 // DueUnsure is money that came in for Due and that nothing explains: it may be the payment, and
 // it may be a refund. Empty when DuePaid.
 DueUnsure[]Credit
-// DueLeast is the smallest payment that is saved for the card, less what came in for Due while that is
-// not enough, or Owed when that is less. It is nil without a Due or when nobody said.
+// DueLeast is what Bills asks for on Due: what is left of the bill, or else of the smallest payment
+// that is saved for the card, and never more than Owed. It is nil without a Due or when nobody said.
 DueLeast*money.Money
+// MissingMinimum is true when the card owes money and has a payment day but no saved minimum payment.
+MissingMinimumbool
 // Missing are the currencies without an exchange rate, for NoRate.
 Missing[]string
 }
@@ -105,8 +113,7 @@ type Case string
 type Concern struct {
 KindConcernKind
 AccountID, Namestring
-Amount, Limit, Paymoney.Money
-Daytime.Time
+Amount, Limitmoney.Money
 }
 type ConcernKind string
 type Credit struct {
@@ -115,6 +122,7 @@ TransactionID, Namestring
 Daytime.Time
 Amountmoney.Money
 }
+type Credits []Credit
 type History struct {
 // Points are the ends of the last twelve months and today, oldest first. They start with the first
 // month in which one of the cards has a balance. Empty when nothing was owed in all that time.
@@ -126,6 +134,7 @@ Sincetime.Time
 // LeftOut is how many cards are not in it, for want of a limit or an exchange rate.
 LeftOutint
 }
+type Late = kernelread.Late
 type Missed struct {
 Due, From, To time.Time
 }
@@ -138,9 +147,13 @@ Todaytime.Time
 CanEdit, CanPaybool
 // Member is the name of the member of the View, or "" for everybody.
 Memberstring
+// SharedOnly is true when View.MemberID is "none" (shared cards only).
+SharedOnlybool
 AnswerAnswer
-// Concerns are worst first: cards above their limit, the furthest above first, then payments that
-// were not found, the latest due date first.
+// Late are the payments on the cards of the page that are late, by the rule of Bills, the one that waits longest
+// first.
+Late[]Late
+// Concerns are the cards above their limit, the furthest above first.
 Concerns[]Concern
 // Cards are the counted ones first, most used first, then those that are not counted, by name.
 Cards[]Card
@@ -168,8 +181,8 @@ Due, From, Totime.Time
 Credits[]Credit
 }
 type View struct {
-// MemberID is a member, whose own cards count together with the shared ones. Empty is the whole
-// household.
+// MemberID is a member, whose own cards count together with the shared ones, or "none" for
+// shared cards only. Empty is the whole household.
 MemberID string
 }
 type Way string

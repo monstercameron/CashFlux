@@ -47,14 +47,20 @@ type View struct {
 	Months int
 	// Adjustment is the description the app gives to balance corrections, in the person's language.
 	Adjustment string
+	// MemberID shows the accounts that are in the view of one member, as on Home: theirs, those they own a part
+	// of, and the household's, each in full. Empty, or the id of nobody, shows all accounts.
+	MemberID string
 }
+
+// MemberChoice is a member of the household to choose.
+type MemberChoice struct{ ID, Name string }
 
 // Stretch is a part of the history, from the beginning of the day From to the beginning of the day To,
 // as in Page.Points. To today means the end of today.
 type Stretch struct {
 	From, To time.Time
-	// Adjustment is as in View.
-	Adjustment string
+	// Adjustment and MemberID are as in View.
+	Adjustment, MemberID string
 }
 
 // Change is what happened to net worth in a stretch. Over the window of a Page it has the same Start,
@@ -68,7 +74,7 @@ type Change struct {
 	// Start and End are net worth at both ends. The amounts of Steps lead from one to the other, and
 	// so do the moves of Movers.
 	Start, End money.Money
-	// Missing are the currencies of accounts that count without an exchange rate.
+	// Missing are the currencies without an exchange rate in which there was money at one of the ends.
 	Missing []string
 	Steps   []Step
 	// Movers have the balances of both ends. Checked and Old are about today.
@@ -103,14 +109,22 @@ type Choice struct {
 // are in the base currency unless they say otherwise. Accounts in LeftOut are part of no amount.
 type Page struct {
 	Today time.Time
-	// Empty means there is no account in use, and nothing below but CanEdit is filled in.
+	// Empty means there is no account in use in the view, and nothing below but CanEdit, Member and Members is
+	// filled in.
 	Empty bool
 	// CanEdit is false for a member who may only look.
 	CanEdit bool
+	// Member is the name of the member of the view, empty for everyone.
+	Member string
+	// Members are the members of the household, by name.
+	Members []MemberChoice
 	Window  Window
 	Answer  Answer
 
 	Net kernel.Total
+	// Missing are the currencies without an exchange rate in which there was money at one of Points or is now.
+	// Start, Points and Steps leave it out. Net and both sides name only what is missing now.
+	Missing []string
 	// Start is net worth when the window opens. The amounts of Steps lead from there to Net, and so
 	// do the moves of Movers.
 	Start money.Money
@@ -307,8 +321,10 @@ const (
 type Account struct {
 	ID, Name string
 	Kind     accountkind.Kind
-	// Owed is the side it is on.
+	// Owed is the side it is on. Debt reports whether the account is a liability, so a balance on
+	// the owned side above zero is in the household's favor.
 	Owed bool
+	Debt bool
 	// Held is the balance in the account's own currency, and Worth in the base currency. Neither is
 	// negative. Percent is the part of its side.
 	Held, Worth money.Money
@@ -328,12 +344,28 @@ type Account struct {
 	LeftOut Exclusion
 }
 
+// InFavor reports whether a debt has more paid than owed.
+func (a Account) InFavor() bool {
+	if !a.Debt || a.Owed {
+		return false
+	}
+	if a.LeftOut != "" {
+		return a.Held.IsPositive()
+	}
+	return a.Worth.IsPositive()
+}
+
 // Reserve says how long cash and savings would last.
 type Reserve struct {
 	// Cash is what can be spent now.
 	Cash money.Money
+	// Missing lists the currencies, sorted, of spendable cash accounts or spending that lack an
+	// exchange rate.
+	Missing []string
 	// Spending is what an average month costs, taken from the last Months whole months, up to three.
-	// Loan payments booked as transfers are in it, for they have to be paid without income too.
+	// Loan payments booked as transfers are in it, and what is paid to cards beyond what was bought with
+	// them: that money leaves the accounts too. For one member it is what left the accounts in the view,
+	// whoever spent it, because Cash is what is in those.
 	Spending kernel.Total
 	Months   int
 	// Tenths is how long the cash lasts, in tenths of a month. Known is false without spending to

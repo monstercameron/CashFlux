@@ -297,6 +297,7 @@ func wireAdminCommitMigration(cfg Config, store *Store) func(context.Context, ad
 			TargetUserID:    res.TargetUserID,
 			ArchivedVersion: res.ArchivedVersion,
 			CommittedAt:     res.CommittedAt,
+			Warnings:        res.Warnings,
 			Merge:           toAdminMergeReportRPC(report),
 		}, nil
 	}

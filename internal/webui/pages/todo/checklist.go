@@ -26,7 +26,7 @@ func (p *todo) checklists(ctx context.Context, lists []tasks.Checklist) h.Node {
 	if len(lists) == 0 {
 		return h.Fragment()
 	}
-	today, id := p.data.Peek().Today, kernel.NewID()
+	today, id := design.Today(ctx), kernel.NewID()
 	chosen := rx.New(lists[0].Key)
 	picked := func(t *rx.Track) tasks.Checklist {
 		for _, list := range lists {
@@ -40,14 +40,14 @@ func (p *todo) checklists(ctx context.Context, lists []tasks.Checklist) h.Node {
 	for i, list := range lists {
 		options[i] = kit.Option{
 			Value: list.Key, Label: kit.Lit(checklistTitle(ctx, list)),
-			Description: kit.Lit(plural(ctx, "web.todo.list.sum", len(list.Steps), i18n.Str("day", design.Day(ctx, list.Due, today)))),
+			Description: kit.Lit(design.Plural(ctx, "web.todo.list.sum", len(list.Steps), i18n.Str("day", design.Day(ctx, list.Due, today)))),
 		}
 	}
 	steps := func(t *rx.Track) []design.Row {
 		var rows []design.Row
 		for _, step := range picked(t).Steps {
 			rows = append(rows, design.Row{ID: step.Key, Title: design.Wording(ctx, step.Key), Facts: []design.Fact{
-				{Text: i18n.T(ctx, "web.todo.fact.due", i18n.Str("day", design.Day(ctx, step.Due, today)))},
+				{Text: i18n.T(ctx, design.Passed("web.todo.fact.due", step.Due, today), i18n.Str("day", design.Day(ctx, step.Due, today)))},
 			}})
 		}
 		return rows
@@ -77,7 +77,7 @@ func (p *todo) addChecklist(ctx context.Context, id string, list tasks.Checklist
 		draft.Steps = append(draft.Steps, design.Wording(ctx, step.Key))
 	}
 	o := told(func(ctx context.Context) (tasks.Outcome, error) { return p.area.AddChecklist(ctx, draft) },
-		func(tasks.Outcome) string { return plural(ctx, "web.todo.did.checklist", len(draft.Steps)) })
+		func(tasks.Outcome) string { return design.Plural(ctx, "web.todo.did.checklist", len(draft.Steps)) })
 	o.Then = func(kernel.Receipt) { p.close() }
 	p.do.Run(o)
 }

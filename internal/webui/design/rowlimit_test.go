@@ -57,8 +57,8 @@ func TestEachGroupIsShortenedByItself(t *testing.T) {
 			{ID: "late", Title: "Late", Rows: numbered(4)}, {ID: "soon", Title: "Soon", Rows: numbered(7)},
 		})})
 	})
-	s.Find("button", "5 more")
-	s.Press("button", "2 more")
+	s.Find("button", "Show 5 more")
+	s.Press("button", "Show 2 more")
 	s.WaitFor("the late ones", func() bool { return countRows(s) == 4+2 })
 	if got := focused(s); got != "Payment 3" {
 		t.Errorf("the focus is on %q", got)
@@ -72,7 +72,7 @@ func TestSelectingShowsAllRows(t *testing.T) {
 		selection := design.NewSelection(ctx, func(*rx.Track) []string { return []string{"1", "2", "3", "4", "5", "6", "7", "8"} })
 		return h.Div(selection.Button(ctx), design.Rows(ctx, design.RowsOpts{Label: kit.Lit("Late"), Rows: rx.Const(rows), Limit: 5, Selection: selection}))
 	})
-	s.Find("button", "3 more")
+	s.Find("button", "Show 3 more")
 	s.Press("button", "Select")
 	s.WaitFor("all rows", func() bool { return countRows(s) == 8 })
 }

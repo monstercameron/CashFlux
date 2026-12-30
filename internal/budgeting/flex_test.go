@@ -28,37 +28,17 @@ func flexTxn(catID string, minor int64, date time.Time) domain.Transaction {
 	return domain.Transaction{ID: "t" + catID + date.Format("0102"), AccountID: "a1", CategoryID: catID, Amount: money.New(minor, "USD"), Date: date}
 }
 
+func evaluateFlexRemoved(cats []domain.Category, ledger NettedLedger, recurrings []domain.Recurring, flexTarget int64, rates currency.Rates, start, end time.Time) (FlexView, error) {
+	return FlexInput{Categories: cats, Ledger: ledger, Recurring: recurrings, Target: flexTarget, Rates: rates, Start: start, End: end}.Evaluate()
+}
+
 func evaluateFlexForTest(t *testing.T, cats []domain.Category, txns []domain.Transaction, recs []domain.Recurring, target int64, base string, start, end time.Time) FlexView {
 	t.Helper()
-	view, err := EvaluateFlex(cats, NewNettedLedger(txns), recs, target, currency.Rates{Base: base}, start, end)
+	view, err := FlexInput{Categories: cats, Ledger: NewNettedLedger(txns), Recurring: recs, Target: target, Rates: currency.Rates{Base: base}, Start: start, End: end}.Evaluate()
 	if err != nil {
 		t.Fatalf("EvaluateFlex: %v", err)
 	}
 	return view
-}
-
-func TestDefaultCategoryClass(t *testing.T) {
-	recs := []domain.Recurring{
-		{ID: "r1", Label: "Rent", CategoryID: "rent", Amount: money.New(-150000, "USD"), Cadence: domain.CadenceMonthly},
-		{ID: "r2", Label: "Insurance", CategoryID: "ins", Amount: money.New(-120000, "USD"), Cadence: domain.CadenceYearly, SmoothIntoBudgets: true},
-	}
-	tests := []struct {
-		name string
-		cat  domain.Category
-		want domain.CategoryClass
-	}{
-		{"recurring monthly bill seeds fixed", domain.Category{ID: "rent", Kind: domain.KindExpense}, domain.ClassFixed},
-		{"smoothed annual seeds non-monthly", domain.Category{ID: "ins", Kind: domain.KindExpense}, domain.ClassNonMonthly},
-		{"unmapped seeds flex", domain.Category{ID: "dining", Kind: domain.KindExpense}, domain.ClassFlex},
-		{"income always flex", domain.Category{ID: "rent", Kind: domain.KindIncome}, domain.ClassFlex},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := DefaultCategoryClass(tt.cat, recs); got != tt.want {
-				t.Errorf("DefaultCategoryClass = %q, want %q", got, tt.want)
-			}
-		})
-	}
 }
 
 func TestClassOfDefaultsFlex(t *testing.T) {
@@ -182,7 +162,7 @@ func TestEvaluateFlexUsesContributionRulesFXAndRefundNetting(t *testing.T) {
 	}
 	links := []domain.TxnLink{{ID: "pair", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"purchase", "refund"}, Amount: money.New(2000, "USD")}}
 	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"JPY": 0.01})}
-	view, err := EvaluateFlex(cats, NewNettedLedger(txns, links), nil, 50000, rates, start, end)
+	view, err := evaluateFlexRemoved(cats, NewNettedLedgerWithLater(txns, links), nil, 50000, rates, start, end)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,14 +200,13 @@ func TestEvaluateFlexAttributesNestedCategoriesWithoutDoubleCounting(t *testing.
 	}
 }
 
-func TestEvaluateFlexReturnsErrorsForMissingFXAndOverflow(t *testing.T) {
+func TestEvaluateFlexReturnsErrorsForOverflow(t *testing.T) {
 	start, end := flexDate(2026, 6, 1), flexDate(2026, 7, 1)
 	tests := []struct {
 		name  string
 		txns  []domain.Transaction
 		rates currency.Rates
 	}{
-		{name: "missing rate", txns: []domain.Transaction{{ID: "eur", Date: start, CategoryID: "flex", Amount: money.New(-100, "EUR")}}, rates: currency.Rates{Base: "USD"}},
 		{name: "sum overflow", txns: []domain.Transaction{
 			{ID: "large1", Date: start, CategoryID: "flex", Amount: money.New(-math.MaxInt64, "USD")},
 			{ID: "large2", Date: start, CategoryID: "flex", Amount: money.New(-1, "USD")},
@@ -235,11 +214,59 @@ func TestEvaluateFlexReturnsErrorsForMissingFXAndOverflow(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := EvaluateFlex([]domain.Category{flexCat("flex", "Flex", domain.ClassFlex)}, NewNettedLedger(tt.txns), nil, 100, tt.rates, start, end)
+			_, err := evaluateFlexRemoved([]domain.Category{flexCat("flex", "Flex", domain.ClassFlex)}, NewNettedLedger(tt.txns), nil, 100, tt.rates, start, end)
 			if err == nil {
 				t.Fatal("EvaluateFlex returned no error")
 			}
 		})
+	}
+}
+
+// What has no exchange rate is left out and named where it belongs: with the everyday amount, with a bill or
+// with a cost that comes now and then. Everything else keeps its figures.
+func TestEvaluateFlexNamesWhatHasNoRate(t *testing.T) {
+	start, end := flexDate(2026, 6, 1), flexDate(2026, 7, 1)
+	cats := []domain.Category{
+		flexCat("fun", "Fun", domain.ClassFlex), flexCat("food", "Food", domain.ClassFlex),
+		flexCat("rent", "Rent", domain.ClassFixed), flexCat("loan", "Loan", domain.ClassFixed), flexCat("tax", "Tax", domain.ClassNonMonthly),
+	}
+	foreign := func(category, code string, day time.Time) domain.Transaction {
+		out := flexTxn(category, -100, day)
+		out.Amount.Currency = code
+		return out
+	}
+	pays := foreign("", "SEK", flexDate(2026, 6, 9))
+	pays.ID, pays.AccountID, pays.TransferAccountID, pays.Payee, pays.Desc = "pays", "krona", "debt", "loan", "loan"
+	accounts := []domain.Account{{ID: "krona", Currency: "SEK"}, {ID: "debt", Currency: "USD", Class: domain.ClassLiability, Type: domain.TypeLoan}}
+	left, arrived := foreign("", "SEK", flexDate(2026, 6, 20)), flexTxn("", 40, flexDate(2026, 6, 20))
+	left.ID, left.AccountID, left.TransferAccountID, left.Desc = "left", "krona", "debt", "part of the loan"
+	arrived.ID, arrived.AccountID, arrived.TransferAccountID, arrived.Desc = "arrived", "debt", "krona", "part of the loan"
+	bill := func(id, category, code string, due time.Time, cadence domain.RecurringCadence) domain.Recurring {
+		return domain.Recurring{ID: id, Label: id, AccountID: "krona", CategoryID: category, Amount: money.New(-100, code), Cadence: cadence, NextDue: due, SmoothIntoBudgets: cadence == domain.CadenceYearly}
+	}
+	got, err := FlexInput{Categories: cats, Accounts: accounts, Target: 1000, Rates: currency.Rates{Base: "USD"}, Start: start, End: end, Ledger: NettedLedger{
+		foreign("fun", "CHF", start), flexTxn("food", -500, start), flexTxn("rent", -700, start), pays, left, arrived,
+		foreign("fun", "NOK", end), foreign("elsewhere", "NOK", start),
+	}, Recurring: []domain.Recurring{
+		{ID: "loan", Label: "Loan", AccountID: "krona", PaysAccountID: "debt", CategoryID: "loan", Amount: money.New(-100, "USD"), Cadence: domain.CadenceMonthly, NextDue: start},
+		bill("rent", "rent", "GBP", flexDate(2026, 6, 15), domain.CadenceMonthly), bill("tax", "tax", "DKK", flexDate(2027, 1, 5), domain.CadenceYearly),
+		bill("later", "rent", "NOK", flexDate(2027, 1, 5), domain.CadenceYearly), bill("fun", "fun", "NOK", start, domain.CadenceMonthly),
+	}}.Evaluate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	usd := func(n int64) money.Money { return money.New(n, "USD") }
+	want := FlexView{
+		Target: usd(1000), Spent: usd(500), Remaining: usd(500), Missing: []string{"CHF"},
+		Everyday: []EverydayRow{{CategoryID: "food", CategoryName: "Food", Spent: usd(500)}, {CategoryID: "fun", CategoryName: "Fun", Spent: usd(0), Missing: []string{"CHF"}}},
+		Fixed: []FixedRow{
+			{CategoryID: "loan", CategoryName: "Loan", Expected: usd(100), Actual: usd(40), Missing: []string{"SEK"}},
+			{CategoryID: "rent", CategoryName: "Rent", Expected: usd(0), Actual: usd(700), Missing: []string{"GBP"}},
+		},
+		NonMonthly: []NonMonthlyRow{{CategoryID: "tax", CategoryName: "Tax", Accrual: usd(0), Spent: usd(0), Missing: []string{"DKK"}}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got\n%+v\nwant\n%+v", got, want)
 	}
 }
 
@@ -336,7 +363,7 @@ func TestEvaluateFlexRecurringFX(t *testing.T) {
 			cats := []domain.Category{flexCat("c", "Category", class)}
 			recs := []domain.Recurring{{ID: "foreign", CategoryID: "c", Amount: money.New(-12000, "EUR"), Cadence: domain.CadenceYearly, NextDue: start, SmoothIntoBudgets: true}}
 			rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.5})}
-			got, err := EvaluateFlex(cats, NewNettedLedger([]domain.Transaction{flexTxn("c", -100, start)}), recs, 0, rates, start, end)
+			got, err := evaluateFlexRemoved(cats, NewNettedLedger([]domain.Transaction{flexTxn("c", -100, start)}), recs, 0, rates, start, end)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -357,10 +384,10 @@ func TestEvaluateFlexFailureContexts(t *testing.T) {
 	for _, class := range []domain.CategoryClass{domain.ClassFlex, domain.ClassFixed, domain.ClassNonMonthly} {
 		t.Run(string(class), func(t *testing.T) {
 			prefix := "evaluate flex transaction"
-			convertPrefix, sumPrefix := "convert flex transaction", "sum flex spending"
+			sumPrefix := "sum flex spending"
 			if class != domain.ClassFlex {
 				prefix = "evaluate flex category"
-				convertPrefix, sumPrefix = "convert flex category", "sum flex category"
+				sumPrefix = "sum flex category"
 			}
 			tests := []struct {
 				name  string
@@ -370,12 +397,11 @@ func TestEvaluateFlexFailureContexts(t *testing.T) {
 			}{
 				{"negation overflow", []domain.Transaction{flexTxn("c", math.MinInt64, start)}, prefix, money.ErrOverflow},
 				{"mixed split currencies", []domain.Transaction{badSplit}, prefix, money.ErrCurrencyMismatch},
-				{"missing FX", []domain.Transaction{{ID: "eur", Date: start, CategoryID: "c", Amount: money.New(-100, "EUR")}}, convertPrefix, currency.ErrUnknownRate},
 				{"sum overflow", []domain.Transaction{flexTxn("c", -math.MaxInt64, start), flexTxn("c", -1, start)}, sumPrefix, money.ErrOverflow},
 			}
 			for _, tt := range tests {
 				t.Run(tt.name, func(t *testing.T) {
-					got, err := EvaluateFlex([]domain.Category{flexCat("c", "Category", class)}, NettedLedger(tt.txns), nil, 0, currency.Rates{Base: "USD"}, start, end)
+					got, err := evaluateFlexRemoved([]domain.Category{flexCat("c", "Category", class)}, NettedLedger(tt.txns), nil, 0, currency.Rates{Base: "USD"}, start, end)
 					assertFlexError(t, got, err, tt.want, tt.cause)
 				})
 			}
@@ -407,14 +433,13 @@ func TestEvaluateFlexRecurringFailures(t *testing.T) {
 		cause error
 	}{
 		{"minimum amount", domain.ClassFixed, []domain.Recurring{rec(math.MinInt64, "USD", domain.CadenceMonthly)}, "recurring \"r\" amount:", money.ErrOverflow},
-		{"missing rate", domain.ClassFlex, []domain.Recurring{rec(-1, "EUR", domain.CadenceMonthly)}, "convert recurring \"r\":", currency.ErrUnknownRate},
 		{"occurrence multiplication", domain.ClassFixed, []domain.Recurring{rec(-math.MaxInt64, "USD", domain.CadenceDaily)}, "calculate recurring \"r\" occurrences:", money.ErrOverflow},
 		{"expected sum", domain.ClassFixed, []domain.Recurring{rec(-math.MaxInt64, "USD", domain.CadenceMonthly), rec(-1, "USD", domain.CadenceMonthly)}, "sum expected recurring for \"c\":", money.ErrOverflow},
 		{"accrual sum", domain.ClassNonMonthly, []domain.Recurring{large, large, large, large}, "sum recurring accrual for \"c\":", money.ErrOverflow},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := EvaluateFlex([]domain.Category{flexCat("c", "Category", tt.class)}, nil, tt.recs, 0, currency.Rates{Base: "USD"}, start, end)
+			got, err := evaluateFlexRemoved([]domain.Category{flexCat("c", "Category", tt.class)}, nil, tt.recs, 0, currency.Rates{Base: "USD"}, start, end)
 			assertFlexError(t, got, err, tt.want, tt.cause)
 		})
 	}
@@ -422,9 +447,9 @@ func TestEvaluateFlexRecurringFailures(t *testing.T) {
 
 func TestEvaluateFlexBaseAndRemainingFailures(t *testing.T) {
 	start, end := flexDate(2026, 6, 1), flexDate(2026, 7, 1)
-	got, err := EvaluateFlex(nil, nil, nil, 0, currency.Rates{}, start, end)
+	got, err := evaluateFlexRemoved(nil, nil, nil, 0, currency.Rates{}, start, end)
 	assertFlexError(t, got, err, "evaluate flex: base currency is empty", nil)
-	got, err = EvaluateFlex([]domain.Category{flexCat("c", "Category", domain.ClassFlex)}, NewNettedLedger([]domain.Transaction{flexTxn("c", -1, start)}), nil, math.MinInt64, currency.Rates{Base: "USD"}, start, end)
+	got, err = evaluateFlexRemoved([]domain.Category{flexCat("c", "Category", domain.ClassFlex)}, NewNettedLedger([]domain.Transaction{flexTxn("c", -1, start)}), nil, math.MinInt64, currency.Rates{Base: "USD"}, start, end)
 	assertFlexError(t, got, err, "calculate flex remaining:", money.ErrOverflow)
 }
 
@@ -450,7 +475,7 @@ func TestEvaluateFlexSignedDiscountsAndReportExclusions(t *testing.T) {
 	// on this side of the integer range too.
 	split.Splits[0].Amount.Amount = 50
 	split.Splits[1].Amount.Amount = -150
-	got, err := EvaluateFlex(cats, NewNettedLedger([]domain.Transaction{split}), nil, math.MaxInt64, currency.Rates{Base: "USD"}, start, end)
+	got, err := evaluateFlexRemoved(cats, NewNettedLedger([]domain.Transaction{split}), nil, math.MaxInt64, currency.Rates{Base: "USD"}, start, end)
 	assertFlexError(t, got, err, "calculate flex remaining:", money.ErrOverflow)
 }
 
@@ -466,27 +491,6 @@ func TestFixedPaidBoundaries(t *testing.T) {
 	for _, tt := range tests {
 		if got := fixedPaid(tt.expected, tt.actual); got != tt.want {
 			t.Errorf("fixedPaid(%d, %d) = %v, want %v", tt.expected, tt.actual, got, tt.want)
-		}
-	}
-}
-
-func TestDefaultCategoryClassMixedSchedules(t *testing.T) {
-	cat := flexCat("c", "Category", domain.ClassFlex)
-	monthly := domain.Recurring{CategoryID: "c", Cadence: domain.CadenceMonthly}
-	annual := domain.Recurring{CategoryID: "c", Cadence: domain.CadenceYearly, SmoothIntoBudgets: true}
-	tests := []struct {
-		recs []domain.Recurring
-		want domain.CategoryClass
-	}{
-		{nil, domain.ClassFlex},
-		{[]domain.Recurring{monthly, annual}, domain.ClassNonMonthly},
-		{[]domain.Recurring{annual, monthly}, domain.ClassNonMonthly},
-		{[]domain.Recurring{{CategoryID: "other"}}, domain.ClassFlex},
-		{[]domain.Recurring{monthly}, domain.ClassFixed},
-	}
-	for _, tt := range tests {
-		if got := DefaultCategoryClass(cat, tt.recs); got != tt.want {
-			t.Errorf("DefaultCategoryClass(%+v) = %s, want %s", tt.recs, got, tt.want)
 		}
 	}
 }
@@ -523,7 +527,7 @@ func FuzzEvaluateFlexReconcilesAndPreservesInputs(f *testing.F) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, err := EvaluateFlex(cats, NewNettedLedger(txns), recs, target, rates, start, end)
+		got, err := evaluateFlexRemoved(cats, NewNettedLedger(txns), recs, target, rates, start, end)
 		remaining, arithmeticErr := money.Sub(target, totals[0])
 		if arithmeticErr != nil {
 			assertFlexError(t, got, err, "calculate flex remaining:", money.ErrOverflow)
@@ -548,7 +552,7 @@ func FuzzEvaluateFlexReconcilesAndPreservesInputs(f *testing.F) {
 		for i, j := 0, len(txns)-1; i < j; i, j = i+1, j-1 {
 			txns[i], txns[j] = txns[j], txns[i]
 		}
-		reversed, reverseErr := EvaluateFlex(cats, NewNettedLedger(txns), recs, target, rates, start, end)
+		reversed, reverseErr := evaluateFlexRemoved(cats, NewNettedLedger(txns), recs, target, rates, start, end)
 		if !reflect.DeepEqual(got, reversed) || (err == nil) != (reverseErr == nil) {
 			t.Fatal("ledger order changed evaluation")
 		}

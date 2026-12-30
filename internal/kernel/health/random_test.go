@@ -12,18 +12,16 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/figures"
 	"github.com/monstercameron/CashFlux/internal/kernel"
-	"github.com/monstercameron/CashFlux/internal/kernel/health"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // The figure health_score, which a tile on Home or a page of one's own shows, is the score of this
-// page. It says that it is not known when the page has no score. When an amount has no exchange rate it
-// names the currency, unless the score is the same at any rate: then it is the score of the page.
-// home.page checks that the points add up to the score.
+// page, whether every amount has an exchange rate or not. It says that it is not known when the page has no
+// score, and names the same currencies. home.page checks that the points add up to the score.
 func TestATileShowsTheScoreOfThePage(t *testing.T) {
-	scores, without, unpriced, same := map[int]bool{}, 0, 0, 0
+	scores, without, unpriced, unpaid := map[int]bool{}, 0, 0, 0
 	for round := range uint64(200) {
 		dice := rand.New(rand.NewPCG(376, round))
 		in, out := 1000+dice.Int64N(6000), 500+dice.Int64N(6000)
@@ -38,7 +36,15 @@ func TestATileShowsTheScoreOfThePage(t *testing.T) {
 		if yen {
 			accounts = append(accounts, holds("yen", domain.TypeSavings, money.New(5000, "JPY")))
 		}
-		h := household(t, accounts, months(time.Month(3-dice.IntN(12)), 2, in, out)...)
+		moves := months(time.Month(3-dice.IntN(12)), 2, in, out)
+		if yen && dice.IntN(3) == 0 { // Somebody is paid in yen.
+			for i, one := range moves {
+				if one.Amount.IsPositive() {
+					moves[i].AccountID, moves[i].Amount = "yen", money.New(one.Amount.Amount, "JPY")
+				}
+			}
+		}
+		h := household(t, accounts, moves...)
 		if dice.IntN(2) == 0 {
 			kerneltest.Seed(t, h.Fixture, kernel.Budgets, domain.Budget{ID: "food", Name: "Food", CategoryID: "food", Period: domain.PeriodMonthly, Limit: usd(dice.Int64N(7000))})
 		}
@@ -50,16 +56,20 @@ func TestATileShowsTheScoreOfThePage(t *testing.T) {
 			t.Fatal(err)
 		}
 		score, err := tile.Value("health_score")
-		switch {
-		case yen:
+		names := score.Missing
+		if err != nil {
+			names = tile.Lacks("health_score")
+		}
+		if !slices.Equal(names, page.Missing) {
+			t.Errorf("round %d: the page leaves out %v and the tile %v", round, page.Missing, names)
+		}
+		if len(names) > 0 {
 			unpriced++
-			if err == nil && len(score.Missing) == 0 {
-				same++
-				if page.Score == nil || score.String() != fmt.Sprint(page.Score.Points) ||
-					slices.ContainsFunc(page.Factors, func(f health.Factor) bool { return len(f.Missing) > 0 && f.Points != f.Of }) {
-					t.Errorf("round %d: the tile says %v and nothing about the yen", round, score)
-				}
+			if page.Score == nil {
+				unpaid++
 			}
+		}
+		switch {
 		case page.Score == nil:
 			without++
 			if err == nil {
@@ -71,7 +81,7 @@ func TestATileShowsTheScoreOfThePage(t *testing.T) {
 			scores[page.Score.Points] = true
 		}
 	}
-	if len(scores) < 20 || without < 5 || unpriced-same < 20 {
-		t.Errorf("only %d different scores, %d times none, %d times without a rate", len(scores), without, unpriced-same)
+	if len(scores) < 20 || without < 5 || unpriced < 20 || unpaid < 5 {
+		t.Errorf("only %d different scores, %d times none, %d times without a rate and %d of those without a score", len(scores), without, unpriced, unpaid)
 	}
 }

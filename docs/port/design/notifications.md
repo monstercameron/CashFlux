@@ -42,7 +42,7 @@ PHONE, 360 px                          FURTHER DOWN                           AN
 │   $438.00 of $400.00 spent         │ │ ┌ Going well ────────────────────┐ │ │ What raises alerts                 │
 │                         Move money │ │ │ Emergency fund is fully saved  │ │ │                              Close │
 │ Worth a look  6                    │ │ │ 5 budgets were kept in November│ │ └────────────────────────────────────┘
-│ 4 balances are out of date        ⋯│ │ └────────────────────────────────┘ │ MENU ⋯
+│ 4 balances need confirming        ⋯│ │ └────────────────────────────────┘ │ MENU ⋯
 │                    Update balances │ │ Home Transactions Add Budgets More │ Remind me  Tomorrow
 │ Everyday Checking is     $80.00   ⋯│ └────────────────────────────────────┘            In a week
 │ running low                        │                                                   In a month
@@ -82,7 +82,7 @@ WIDE, from 56.25 rem
 | Right edge | `Total` `Alert.Amount`: a bill, a charge, a balance, a paycheck (`Signed`, `Good`). A budget has `Reading` "$38 over" (`Bad`) or "$27 left" (`Watch`) | `Amount` | |
 | The one button | the table below; always visible, on a phone below the text. A viewer who may not do it gets "Open", which leads to the record | `Kind`, `Page.CanEdit` | |
 | Row menu ⋯ | heading Remind me: Tomorrow, In a week, In a month. Then Mark as paid (bills), Open to-do (to-dos), Dismiss | | `Snooze(1, 7 or 30)`, `do.MarkPaid`, `/todo?open=<id>`, `Dismiss` |
-| Several of a kind | from three alerts of one kind on; among the urgent only to-dos, because eight late ones hid a bill due today and two budgets in the pictures: one row "4 balances are out of date", without an amount. `Href` `?open=<kind>` opens a drawer with their rows (`Plain`), each with its own button and menu. The menu of the row acts on all: Remind me, Dismiss all {n} | `Entry` | |
+| Several of a kind | from three alerts of one kind on; among the urgent only to-dos, because eight late ones hid a bill due today and two budgets in the pictures: one row "4 balances need confirming", without an amount. `Href` `?open=<kind>` opens a drawer with their rows (`Plain`), each with its own button and menu. The menu of the row acts on all: Remind me, Dismiss all {n} | `Entry` | |
 | An alert | `design.Drawer`, `design.Record`. `Answer`: the amount and the body. `Main`: its button. `Actions`: Dismiss. `More`: the rest of the row menu. One section "Why you see this", without a sentence the body already says: `Why.Trigger`, then `widgets.Descriptions` `Inline` with Your setting, When noticed, Noticed, and the link What raises alerts | `Alert`, `Alert.Why` | |
 | Going well | `design.Rows` in its own `design.Load`: three rows, `Limit`; absent when there are none | `Wins` | links |
 | History | `design.Filters` with `Search`, `KeepSearch` and one filter "How much it mattered" (Any, Urgent, Worth a look, Good to know); `design.Rows`: title, the day as `Reading`; the title leads straight to the record, as there is nothing more to see here. Twenty show at first, `Limit` | `History` | |
@@ -96,6 +96,7 @@ What the button says and where it leads:
 | `BudgetNear` | Open budget → `/budgets?open=<id>` | Open budgets → `/budgets` |
 | `BalanceOld` | Update balance → `/accounts?confirm=<id>` | Update balances → `/accounts?open=confirm` |
 | `BalanceLow`, `Overdrawn` | Move money → `/accounts?open=transfer&to=<id>` | Open accounts → `/accounts` |
+| `RunsShort`, `OverLimit` | Move money → `/accounts?open=transfer&to=<id>&amount=<what is missing>` | always single, they are urgent |
 | `LargeCharge`, `UnusualCharge`, `Paycheck` | See transaction → `/transactions?open=<id>` | Show them → `?open=<kind>` |
 | `TaskDue` | Mark as done: `do.CompleteTask`, message "To-do done" | Open to-dos → `/todo` |
 | `Summary` | Open report → `/reports?from=<day>&to=<day>` | never several |
@@ -149,8 +150,8 @@ Keys start with `web.notifications.`. Plural forms are written one / other.
 | answer | `answer.urgent` {count} thing needs you now. / {count} things need you now.<br>`answer.also` {count} more is worth a look. / {count} more are worth a look.<br>`answer.look` {count} thing is worth a look. / {count} things are worth a look.<br>`answer.calm` Nothing is urgent.<br>`answer.none` Nothing needs you right now.<br>`answer.partial` Some alerts may be missing, because {currencies} has no exchange rate. / Some alerts may be missing, because {currencies} have no exchange rate. |
 | groups | `group.critical` Urgent<br>`group.warning` Worth a look<br>`group.info` Good to know<br>`group.hidden` Hidden for now |
 | facts | `fact.due` Due {day}<br>`fact.late` Was due {day}<br>`fact.range` {first} to {last}<br>`fact.noticed` Noticed {day}<br>`fact.for` For {name}<br>`fact.new` New<br>`fact.back` Back {day}<br>`over` {amount} over<br>`left` {amount} left |
-| several of a kind | `many.bill` {count} bills are coming up<br>`many.near` {count} budgets are nearly used up<br>`many.old` {count} balances are out of date<br>`many.low` {count} accounts are running low<br>`many.large` {count} large payments<br>`many.unusual` {count} charges look unusual<br>`many.paycheck` {count} paychecks arrived<br>`many.task` {count} to-dos are waiting<br>`many.rate` {count} currencies have no exchange rate |
-| buttons | `do.pay` Record payment<br>`do.bills` Open bills<br>`do.move` Move money<br>`do.budget` Open budget<br>`do.budgets` Open budgets<br>`do.balance` Update balance<br>`do.balances` Update balances<br>`do.accounts` Open accounts<br>`do.transaction` See transaction<br>`do.show` Show them<br>`do.done` Mark as done<br>`do.todo` Open to-do<br>`do.todos` Open to-dos<br>`do.report` Open report<br>`do.backup` Make a backup<br>`do.rate` Add rate<br>`do.rates` Add rates<br>`do.open` Open<br>`do.paid` Mark as paid<br>`do.wake` Show now<br>`do.dismiss` Dismiss<br>`do.dismissAll` Dismiss all {count}<br>`remind` Remind me<br>`remind.day` Tomorrow<br>`remind.week` In a week<br>`remind.month` In a month |
+| several of a kind | `many.bill` {count} bills are coming up<br>`many.near` {count} budgets are nearly used up<br>`many.old` {count} balances need confirming<br>`many.low` {count} accounts are running low<br>`many.large` {count} large payments<br>`many.unusual` {count} charges look unusual<br>`many.paycheck` {count} paychecks arrived<br>`many.task` {count} to-dos are waiting<br>`many.rate` {count} currencies have no exchange rate |
+| buttons | `do.pay` Record payment<br>`do.bills` Open bills<br>`do.review` Review (pay that has not come in: the way to "Things to check" on Bills)<br>`do.move` Move money<br>`do.budget` Open budget<br>`do.budgets` Open budgets<br>`do.balance` Update balance<br>`do.balances` Update balances<br>`do.accounts` Open accounts<br>`do.transaction` See transaction<br>`do.show` Show them<br>`do.done` Mark as done<br>`do.todo` Open to-do<br>`do.todos` Open to-dos<br>`do.report` Open report<br>`do.backup` Make a backup<br>`do.rate` Add rate<br>`do.rates` Add rates<br>`do.open` Open<br>`do.paid` Mark as paid<br>`do.wake` Show now<br>`do.dismiss` Dismiss<br>`do.dismissAll` Dismiss all {count}<br>`remind` Remind me<br>`remind.day` Tomorrow<br>`remind.week` In a week<br>`remind.month` In a month |
 | messages | `did.hidden` Alert hidden until {day} / {count} alerts hidden until {day}<br>`did.woken` Alert is back in the list<br>`did.dismissed` Alert dismissed / {count} alerts dismissed<br>`did.paid` Marked as paid<br>`did.done` To-do done<br>`did.cleared` History cleared |
 | an alert | `body` {text}<br>`body.amount` {amount}. {text}<br>`why` Why you see this<br>`why.setting` Your setting<br>`why.usual` Normally<br>`why.seen` When noticed<br>`why.noticed` Noticed<br>`gone.title` This alert is settled<br>`gone.text` Past alerts are in the history.<br>`gone.open` Open history |
 | going well | `wins` Going well<br>`wins.goal` {goal} is fully saved<br>`wins.worth` Your net worth passed {amount}<br>`wins.days` {count} day without spending / {count} days without spending<br>`wins.kept` {count} budget was kept in {month} / {count} budgets were kept in {month} |
@@ -164,7 +165,7 @@ Wins lead to `/goals?open=<id>`, `/networth` and `/budgets?month=2026-11`; days 
 **9a. `notifications.API`**, most important first. Before the list can be built:
 
 ```go
-type Kind string // BillDue BudgetOver BudgetNear BalanceOld BalanceLow Overdrawn LargeCharge UnusualCharge Paycheck TaskDue Summary BackupDue RateMissing Posted
+type Kind string // BillDue BudgetOver BudgetNear BalanceOld BalanceLow Overdrawn RunsShort OverLimit LargeCharge UnusualCharge Paycheck TaskDue Summary BackupDue RateMissing Posted
 Page(ctx context.Context, view View) (Page, error)
 type View struct { MemberID string; Since time.Time }
 type Page struct {
@@ -185,7 +186,7 @@ Wake(ctx context.Context, ids ...string) (kernel.Receipt, error) // ends Snooze
 With the old screen go `Lens`, `Tab`, `Counts`, `Unread`, `RuleID`, `Link`, `Action`, `SetRead`, `DismissAll`, `Restore` and the stored routes.
 
 - **Wrong today**: a late bill loses its alert the day after it was due (#544, money). A low balance and "last week" keep the figures of an earlier day (#545, money).
-- An account below zero is critical, "{account} is overdrawn", as on Home and Accounts. A new summary replaces the one before.
+- An account below zero is critical, "{account} is overdrawn by {amount}", as on Home and Accounts. So are one that cannot pay what leaves it in the days before a bill is told about, "{account} may be short by {amount}", and a card over its limit, "{card} is {amount} over its limit". Urgent alerts stand in Home's order: overdrawn, short, late bill, over the limit, budget, to-do. An account that runs short is not also said to run low. Each kind has its switch in Settings, and a dismissed one comes back in the next week if it still holds. A new summary replaces the one before.
 - A budget or account that belongs to a member passes its owner on to the alert, as to-dos do. Today the filter shows it for everybody.
 - **Wording**, `internal/i18n`: `notify.billTitle` "Pay %s" ("is due soon" is wrong once it is late); `notify.budgetOverBody` and `budgetNearBody` "%s of %s spent"; `notify.largeTitle` "Large payment to %s" with the body "More than the %s you set" (it is compared with a limit, not with what is usual); `notify.unusualBody` "Usually around %s"; `notify.lowBalTitle` "%s is running low", body "Below the %s you set"; `notify.staleTitle` "%s has an old balance"; `notify.paycheckTitle` "Your paycheck arrived"; `notify.digestBody` and `digestBodyMonthly` "%s came in, %s went out". Amounts below zero with a minus, not in parentheses.
 

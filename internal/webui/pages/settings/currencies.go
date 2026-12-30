@@ -25,6 +25,8 @@ import (
 const (
 	baseDrawer   = "base"
 	lookupDrawer = "lookup"
+	// assumedDrawer asks about older amounts that do not say their currency.
+	assumedDrawer = "amounts"
 )
 
 func (p *page) currencies(ctx context.Context) h.Node {
@@ -42,7 +44,7 @@ func (p *page) currencies(ctx context.Context) h.Node {
 	}
 	return h.Fragment(
 		top.draw(ctx, design.Load(ctx, design.LoadOpts[settings.Currencies]{Data: data, Lines: 5, View: p.rates})),
-		p.drawer(ctx, data.Ready, func(id string) kit.Text {
+		drawerOf(ctx, p, data, func(id string) kit.Text {
 			switch id {
 			case design.OpenNew:
 				return kit.Msg("web.settings.rate.add")
@@ -50,16 +52,22 @@ func (p *page) currencies(ctx context.Context) h.Node {
 				return kit.Msg("web.settings.base.title")
 			case lookupDrawer:
 				return kit.Msg("web.settings.lookup")
+			case assumedDrawer:
+				return kit.Msg("web.settings.assumed.title")
 			}
-			return kit.Lit(named(ctx, id))
-		}, func(ctx context.Context, id string, close func()) h.Node {
-			switch now := data.Peek(); {
+			return namedText(ctx, id)
+		}, func(id string, a, b settings.Currencies) bool {
+			return a.CanEdit == b.CanEdit && (id == lookupDrawer || id == assumedDrawer || design.Same(a, b))
+		}, func(ctx context.Context, now settings.Currencies, id string, close func()) h.Node {
+			switch {
 			case !now.CanEdit:
-				return design.Gone(ctx, close)
+				return viewOnlyDrawer(ctx, close)
 			case id == baseDrawer:
 				return p.changeBase(ctx, now, close)
 			case id == lookupDrawer:
 				return p.lookup(ctx, close)
+			case id == assumedDrawer:
+				return p.nameAssumed(ctx, close)
 			default:
 				return p.rateForm(ctx, now, id, close)
 			}
@@ -67,20 +75,20 @@ func (p *page) currencies(ctx context.Context) h.Node {
 	)
 }
 
-// named is a currency as people know it: "Euro (EUR)".
-func named(ctx context.Context, code string) string {
-	key := "web.settings.currency." + code
-	if text := i18n.T(ctx, key); text != key {
-		return text + " (" + code + ")"
-	}
-	if known, ok := currency.Lookup(code); ok {
-		return known.Name + " (" + code + ")"
-	}
-	return code
+// namedText is named as a reactive text that follows live language changes.
+func namedText(ctx context.Context, code string) kit.Text {
+	return kit.Fn(func(t *rx.Track) string {
+		design.Tongue(ctx)(t)
+		return named(ctx, code)
+	})
 }
+
+// named is a currency as people know it: "Euro (EUR)".
+func named(ctx context.Context, code string) string { return design.CurrencyName(ctx, code) }
 
 func (p *page) rates(ctx context.Context, now rx.Getter[settings.Currencies]) h.Node {
 	return h.Fragment(
+		p.assumed(ctx, func(t *rx.Track) bool { return now(t).CanEdit }),
 		design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.base"), Rows: func(t *rx.Track) []design.Row {
 			row := design.Row{ID: baseDrawer, Title: i18n.T(ctx, "web.settings.base"), Detail: named(ctx, now(t).Base)}
 			if now(t).CanEdit {
@@ -145,7 +153,7 @@ func (p *page) rateForm(ctx context.Context, now settings.Currencies, id string,
 		draft.Day = now.Today
 	}
 	o := design.EditorOpts[settings.RateDraft]{
-		Initial: draft, Close: close, SaveLabel: kit.Msg("web.settings.rate.save"), Saved: kit.Msg("web.settings.rate.saved"),
+		Initial: draft, Stored: rate.Worth != nil, Close: close, SaveLabel: kit.Msg("web.settings.rate.save"), Saved: kit.Msg("web.settings.rate.saved"),
 		Fields: func(model *validate.TypedForm[settings.RateDraft]) []widgets.FormField[settings.RateDraft] {
 			return rateFields(model, now, rate.Code)
 		},
@@ -181,9 +189,10 @@ func rateSays(code, base string, effect settings.RateEffect) []design.Sentence {
 	return out
 }
 
-// then makes the page read again after a form saved something.
+// then makes the page read again when a command made no kernel commit (such as preview fakes or
+// device-only updates). Real kernel writes already refresh once via design.Commits.Committed.
 func (p *page) then(receipt kernel.Receipt, err error) (kernel.Receipt, error) {
-	if err == nil {
+	if err == nil && !receipt.Changed() {
 		p.refresh()
 	}
 	return receipt, err
@@ -202,18 +211,39 @@ func rateFields(model *validate.TypedForm[settings.RateDraft], now settings.Curr
 	if code == "" {
 		one = kit.Msg("web.settings.rate.worth.new")
 	}
+	day := widgets.Field{Name: "day", Label: kit.Msg("web.settings.rate.day"), Required: true}
+	if code != "" {
+		day.Help = kit.Msg("web.settings.rate.day.help")
+	}
 	return append(out,
-		design.TextInput(model, widgets.Field{Name: "worth", Label: one, Help: kit.Msg("web.settings.rate.in", i18n.Str("base", now.Base)), Required: true},
+		design.TextInput(model, widgets.Field{Name: "worth", Label: one, Help: rateHelp(code, now.Base), Required: true},
 			func(d settings.RateDraft) string { return d.Worth }, func(d *settings.RateDraft, v string) { d.Worth = v }),
-		design.DayInput(model, widgets.Field{Name: "day", Label: kit.Msg("web.settings.rate.day"), Required: true},
+		design.DayInput(model, day,
 			func(d settings.RateDraft) time.Time { return d.Day }, func(d *settings.RateDraft, v time.Time) { d.Day = v }),
 	)
+}
+
+// rateHelp says which currency a rate is in, with an example that fits: somebody whose main currency is the yen would
+// take "such as 1.08" for a dollar the wrong way round. While the currency is still to be picked, the example names its own.
+func rateHelp(code, base string) kit.Text {
+	key, example := "web.settings.rate.in", code
+	if code == "" {
+		key, example = "web.settings.rate.in.new", "USD"
+		if base == example {
+			example = "EUR"
+		}
+	}
+	worth, ok := currency.About(example, base)
+	if !ok {
+		return kit.Msg("web.settings.rate.in.plain", i18n.Str("base", base))
+	}
+	return kit.Msg(key, i18n.Str("base", base), i18n.Str("code", example), i18n.Str("worth", design.ExchangeText(worth)))
 }
 
 func currencyOptions(ctx context.Context, codes []string) []kit.Option {
 	out := make([]kit.Option, len(codes))
 	for i, code := range codes {
-		out[i] = kit.Option{Value: code, Label: kit.Lit(named(ctx, code))}
+		out[i] = kit.Option{Value: code, Label: namedText(ctx, code)}
 	}
 	return out
 }

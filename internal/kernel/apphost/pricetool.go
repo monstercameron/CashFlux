@@ -67,15 +67,28 @@ func purchaseWords(p planning.Purchase, units currency.Units) (string, error) {
 		says = fmt.Sprintf("that is not known before %s, because there is no usual month yet.", p.Ready.Format(dateutil.Layout))
 	case planning.PurchaseNoAccount:
 		says = "there is no account with cash to pay from."
+		if len(p.Missing) > 0 {
+			says = "there is no account with cash that has an exchange rate, so nobody knows."
+		}
 	default:
 		return "", fmt.Errorf("%w: planning says %q about a price", kernel.ErrInternal, p.State)
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "Planning, about paying %s %s, for the whole household: %s", amountWords(*p.Price, units), when, says)
+	if p.Sooner != nil {
+		first := "now"
+		if !p.Sooner.Month.IsZero() {
+			first = "in " + monthWords(p.Sooner.Month)
+		}
+		fmt.Fprintf(&b, " It fits %s, with %s left to spend, and later it would not.", first, amountWords(p.Sooner.Left, units))
+	}
 	for _, line := range p.Lines {
 		name, ok := lineWords[line.Kind]
 		if !ok {
 			return "", fmt.Errorf("%w: planning has a line %q about a price", kernel.ErrInternal, line.Kind)
+		}
+		if line.Kind == planning.LineDebts && line.Amount.IsPositive() {
+			name = "interest that counts as spending already"
 		}
 		if line.Months > 0 {
 			name += fmt.Sprintf(", months: %d", line.Months)

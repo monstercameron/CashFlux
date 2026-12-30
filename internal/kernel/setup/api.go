@@ -22,6 +22,8 @@ import (
 type API interface {
 	// Page returns the steps and what the forms of the setup offer. Anybody may read it.
 	Page(ctx context.Context, view View) (Page, error)
+	// IsSample is Page.Sample for whoever needs nothing else of it.
+	IsSample(ctx context.Context) (bool, error)
 	// SetCurrency saves the household's currency together with the first day of its week, in one
 	// commit, and records that somebody has chosen them. Saving what is chosen already changes nothing.
 	// What budgets have saved for single weeks moves with the day.
@@ -106,8 +108,9 @@ type Page struct {
 	PayRhythms  []Rhythm
 	BillRhythms []Rhythm
 	// PaidInto are the accounts pay can go to, which are those of cash and savings, and PaidFrom the ones
-	// a bill can be paid from, which adds the cards. Both are in use, by name, and the first one is the
-	// household's default account when that is among them.
+	// a bill can be paid from, which adds the cards. Both are in use: the household's default account
+	// first, then checking and debit accounts, then other cash, each by name. Cards come last, also when
+	// one is the default account.
 	PaidInto []Choice
 	PaidFrom []Choice
 

@@ -18,7 +18,7 @@ var Copy = i18n.Catalog{
 		"web.events.answer.nextFree":  "{event} starts {day}. Nothing is booked on it yet.",
 		"web.events.answer.gained":    "{event} brought in {amount}.",
 		"web.events.answer.partial":   "That leaves out amounts in {currencies}, which have no exchange rate.",
-		"web.events.answer.left":      "{left} of the {planned} planned are left.",
+		"web.events.answer.left":      "{left} of the {planned} planned is left.",
 		"web.events.answer.over":      "That is {left} more than the {planned} planned.",
 		"web.events.answer.even":      "That is exactly the {planned} planned.",
 		"web.events.answer.planned":   "{planned} is planned for it.",
@@ -32,6 +32,8 @@ var Copy = i18n.Catalog{
 		"web.events.transactions":     "Show in Transactions",
 		"web.events.payments":         "Payments",
 		"web.events.payments.label":   "Payments for {event}",
+		"web.events.payment.leftOut":  "Left out of reports",
+		"web.events.payment.later":    "Dated later",
 		"web.events.proposed":         "Choose payments",
 		"web.events.proposed.label":   "Choose payments for {event}",
 		"web.events.edit":             "Edit",
@@ -46,12 +48,10 @@ var Copy = i18n.Catalog{
 		"web.events.form.planned":     "Planned cost",
 		"web.events.form.plannedHelp": "The most it should cost. Leave it empty if you have no plan.",
 		"web.events.form.note":        "Note",
-		"web.events.form.save":        "Save event",
-		"web.events.form.remove":      "Remove event",
+		"web.events.form.remove":      "Delete event",
 		"web.events.added.none":       "Event added. Nothing has been paid on its days yet.",
 		"web.events.added.choose":     "Event added. Now choose which payments belong to it.",
-		"web.events.saved":            "Event saved",
-		"web.events.removed":          "Event removed. Its payments are still in Transactions.",
+		"web.events.removed":          "Event deleted. Its payments are still in Transactions.",
 
 		"web.events.choose.title":       "Payments of {event}",
 		"web.events.choose.list":        "Tick what belongs to it",
@@ -91,6 +91,11 @@ var Copy = i18n.Catalog{
 	Plurals: map[string]i18n.PluralForms{
 		"web.events.count": {One: "{days}, {count} payment", Other: "{days}, {count} payments"},
 		"web.events.added": {One: "Event added with {count} payment", Other: "Event added with {count} payments"},
+
+		"web.events.answer.leftOut": {One: "{count} payment is left out of your reports and not counted.", Other: "{count} payments are left out of your reports and not counted."},
+		"web.events.answer.later":   {One: "{count} payment is dated later and not counted yet.", Other: "{count} payments are dated later and not counted yet."},
+		"web.events.row.leftOut":    {One: "{detail}, {count} left out of reports", Other: "{detail}, {count} left out of reports"},
+		"web.events.row.later":      {One: "{detail}, {count} dated later", Other: "{detail}, {count} dated later"},
 
 		"web.events.course.day": {One: "{count} payment, {amount}", Other: "{count} payments, {amount}"},
 

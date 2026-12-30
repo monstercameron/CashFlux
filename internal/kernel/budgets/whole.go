@@ -3,7 +3,6 @@
 package budgets
 
 import (
-	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
@@ -13,7 +12,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/periodage"
-	"github.com/monstercameron/CashFlux/internal/smoothing"
 )
 
 // whole looks at all spending budgets as one.
@@ -27,7 +25,7 @@ func (p picture) whole(r kernel.Reader, page Page) (*Whole, error) {
 		switch {
 		case v.Budget.IsSaving() || v.Budget.TrackingOnly:
 		case !v.Valid:
-			unknown = append(unknown, p.unratedIn(v)...)
+			unknown = append(unknown, p.figures.Unrated(v)...)
 		default:
 			plans = append(plans, budgeting.Status{Budget: v.Budget})
 			bills = append(bills, p.missingBills(p.views[i])...)
@@ -48,26 +46,24 @@ func (p picture) whole(r kernel.Reader, page Page) (*Whole, error) {
 		return nil, err
 	}
 	out.Bills.Missing = p.missing(bills)
-	if out.EndsWith, err = out.Limit.Amount.Sub(pace.Projected); err != nil {
+	var free money.Money
+	if out.EndsWith, free, out.Lasts, err = wholeEndsAndFree(out.Limit.Amount, out.Left.Amount, out.Bills.Amount, open.PaidByTransfer, pace.Projected); err != nil {
 		return nil, err
 	}
-	out.Lasts, out.TooEarly = !out.EndsWith.IsNegative(), periodage.Of(p.from, p.to, p.now).Early()
-	free, err := out.Left.Amount.Sub(out.Bills.Amount)
-	if err == nil && open.PaidByTransfer.IsPositive() {
-		free, err = free.Sub(open.PaidByTransfer)
-	}
-	if err != nil {
-		return nil, err
-	}
+	out.TooEarly = periodage.Of(p.from, p.to, p.now).Early()
 	line := Line{
 		From: p.from, To: lastDay(p.to),
 		Limit: out.Limit.Amount, Spent: out.Spent.Amount, Left: out.Left.Amount,
-		Free: free, State: OnTrack,
+		BillsDue: out.Bills, PaidByTransfer: out.PaidByTransfer, Free: free, State: OnTrack,
 	}
 	if !out.Lasts && !out.TooEarly && out.EndsWith.IsNegative() {
 		line.ProjectedOver = out.EndsWith.Abs()
 	}
-	if out.Limit.Amount.IsPositive() && budgeting.PercentSpent(out.Spent.Amount, out.Limit.Amount) >= nearPercent {
+	gone, err := out.Spent.Amount.Add(out.PaidByTransfer)
+	if err != nil {
+		return nil, err
+	}
+	if out.Limit.Amount.IsPositive() && budgeting.PercentSpent(gone, out.Limit.Amount) >= nearPercent {
 		line.State = Near
 	}
 	if len(out.Left.Missing) > 0 || len(out.Limit.Missing) > 0 {
@@ -76,12 +72,30 @@ func (p picture) whole(r kernel.Reader, page Page) (*Whole, error) {
 	p.stand(&line)
 	out.Day, out.Days, out.DaysLeft, out.Elapsed = line.Day, line.Days, line.DaysLeft, line.Elapsed
 	out.Standing, out.By = line.Standing, line.By
-	// Floor division so the daily guidance never exceeds what is actually left.
-	out.PerDay = money.New(max(free.Amount, 0)/int64(out.DaysLeft+1), p.base)
+	out.PerDay = wholePerDay(free, out.DaysLeft)
 	if !out.Lasts {
 		out.RunsOut, err = p.runsOutAfter(*out, pace, open.Items, open.PaidByTransfer)
 	}
 	return out, err
+}
+
+// wholeEndsAndFree computes EndsWith, free money after bills and transfer-paid bills, and Lasts.
+func wholeEndsAndFree(limit, left, bills, paidByTransfer, projected money.Money) (endsWith, free money.Money, lasts bool, err error) {
+	if endsWith, err = limit.Sub(projected); err != nil {
+		return money.Money{}, money.Money{}, false, err
+	}
+	lasts = !endsWith.IsNegative()
+	free, err = left.Sub(bills)
+	if err == nil && paidByTransfer.IsPositive() {
+		free, err = free.Sub(paidByTransfer)
+	}
+	return endsWith, free, lasts, err
+}
+
+// wholePerDay divides non-negative free money across the remaining days (today included) using floor
+// division so the daily guidance never exceeds what is actually left.
+func wholePerDay(free money.Money, daysLeft int) money.Money {
+	return money.New(max(free.Amount, 0)/int64(daysLeft+1), free.Currency)
 }
 
 // missingBills names the currencies of a budget's bills that have no exchange rate.
@@ -118,21 +132,7 @@ func (p picture) wholeLimit(r kernel.Reader, plans []budgeting.Status) (kernel.T
 				v = p.after(v)
 				continue // Its limit has a rate, or the budget would have no figures at all.
 			}
-			more := money.New(v.Boost, v.Status.Limit.Currency)
-			var err error
-			if first && v.HasCarry {
-				if more, err = more.Add(v.Carry); err != nil {
-					return kernel.Total{}, err
-				}
-			}
-			start, end := v.Start, v.End
-			if start.Before(p.from) {
-				start = p.from
-			}
-			if end.After(p.to) {
-				end = p.to
-			}
-			more, err = more.MulDiv(int64(dateutil.DaysBetween(start, end)), int64(dateutil.DaysBetween(v.Start, v.End)), money.RoundHalfAwayFromZero)
+			more, err := p.periodExtra(v, first)
 			if err != nil {
 				return kernel.Total{}, err
 			}
@@ -144,6 +144,23 @@ func (p picture) wholeLimit(r kernel.Reader, plans []budgeting.Status) (kernel.T
 		}
 	}
 	return p.sum(r, amounts)
+}
+
+// periodExtra returns what the days in view have of what was added to a period, and of what was carried into it when it
+// is the first one. Both count as the limit does.
+func (p picture) periodExtra(v budgeting.ViewBudget, first bool) (money.Money, error) {
+	inView := func(by money.Money) (money.Money, error) {
+		return budgeting.RaiseInWindow(v.Budget, by, v.Start, v.End, p.from, p.to, p.rates)
+	}
+	added, err := inView(money.New(v.Boost, v.Status.Limit.Currency))
+	if err != nil || !first || !v.HasCarry {
+		return added, err
+	}
+	carried, err := inView(v.Carry)
+	if err != nil {
+		return money.Money{}, err
+	}
+	return added.Add(carried)
 }
 
 // asOne returns a budget that tracks everything the budgets track, the transactions up to today
@@ -167,7 +184,7 @@ func (p picture) asOne(plans []budgeting.Status, limit money.Money) (domain.Budg
 		}
 	}
 	union := budgeting.PrepareSpendUnion(p.figures.Categories, list)
-	until := budgeting.UnbudgetedCutoffEnd(p.from, p.to, p.now)
+	until := budgeting.CountedUntil(p.from, p.to, p.now)
 	var posted, month []domain.Transaction
 	for i := range p.ratedMonth {
 		t := &p.ratedMonth[i]
@@ -179,7 +196,24 @@ func (p picture) asOne(plans []budgeting.Status, limit money.Money) (domain.Budg
 			posted = append(posted, *t)
 		}
 	}
+	if len(p.unratedTxns) > 0 {
+		month = budgeting.WithWorth(booked(*p.figures.Ledger, p.from, until), p.base, p.rates)
+	}
 	return all, posted, month
+}
+
+// spendingScopes returns the spending budgets that have figures, each tracking all categories it covers.
+func (p picture) spendingScopes() []domain.Budget {
+	var out []domain.Budget
+	for _, v := range p.views {
+		if v.Budget.IsSaving() || v.Budget.TrackingOnly || !v.Valid {
+			continue
+		}
+		b := v.Budget
+		b.CategoryIDs = budgeting.ScopeOf(b, v.Covers).CategoryIDs
+		out = append(out, b)
+	}
+	return out
 }
 
 // spendWhole fills in what was spent and what is left, and returns the pace and the bills that are
@@ -187,35 +221,33 @@ func (p picture) asOne(plans []budgeting.Status, limit money.Money) (domain.Budg
 // transfer-paid recurring bills settle CommittedWithAccounts without entering spend or pace totals.
 func (p picture) spendWhole(out *Whole, plans []budgeting.Status, all domain.Budget, posted, month []domain.Transaction) (budgeting.Pace, budgeting.CommittedResult, error) {
 	none := budgeting.Pace{}
-	spentRes := budgetview.PrepareSummarySpending(budgetview.SummarySpendingInput{
-		Ledger: posted, Categories: p.figures.Categories, Statuses: plans,
-		Start: p.from, End: p.to, Now: dateutil.WallClockUTC(p.now), Rates: p.rates, Base: p.base,
-	})
-	if !spentRes.Known {
-		return none, budgeting.CommittedResult{}, issueErr(spentRes.Issues, "sum selected-period budget spending")
-	}
-	if err := nonRateIssueErr(spentRes.Issues); err != nil {
-		return none, budgeting.CommittedResult{}, err
-	}
-	spent := spentRes.Amount
-	landed, _, err := budgeting.SmoothingLandingItemsWithRates(all, p.figures.Recurring, posted, p.from, p.to, p.rates)
+	// What a transfer paid is told apart from what was spent, and both are gone.
+	open, err := budgeting.CommittedTogether(p.spendingScopes(), p.figures.Recurring, month, p.figures.Known(), out.Limit.Amount, p.from, p.to, p.rates, p.figures.StillDue)
 	if err != nil {
 		return none, budgeting.CommittedResult{}, err
 	}
-	if out.Spent.Amount, err = spent.Sub(money.New(landed, p.base)); err != nil {
+	gone, err := p.goneTogether(p.partsInView())
+	if err != nil {
+		return none, budgeting.CommittedResult{}, err
+	}
+	if out.Spent.Amount, err = gone.Sub(open.PaidByTransfer); err != nil {
 		return none, budgeting.CommittedResult{}, err
 	}
 	out.Left.Missing = p.missing(append(out.Limit.Missing, out.Spent.Missing...))
 	if out.Left.Amount, err = out.Limit.Amount.Sub(out.Spent.Amount); err != nil {
 		return none, budgeting.CommittedResult{}, err
 	}
-	open, err := budgeting.CommittedWithAccounts(all, p.figures.Recurring, month, p.figures.Accounts, out.Left.Amount, p.from, p.to, p.rates)
+	out.Bills.Amount = open.Required
+	out.PaidByTransfer = open.PaidByTransfer
+	paid, err := budgeting.PostedRecurring(all, p.figures.Recurring, posted, p.from, p.to, p.base, p.rates)
 	if err != nil {
 		return none, budgeting.CommittedResult{}, err
 	}
-	out.Bills.Amount = open.Required
-	paid, err := budgeting.PostedRecurring(all, p.figures.Recurring, posted, p.from, p.to, p.base, p.rates)
+	once, days, err := p.spentOnce(plans, posted)
 	if err != nil {
+		return none, budgeting.CommittedResult{}, err
+	}
+	if paid, err = paid.Add(once); err != nil {
 		return none, budgeting.CommittedResult{}, err
 	}
 	scheduled := open.Required
@@ -224,8 +256,47 @@ func (p picture) spendWhole(out *Whole, plans []budgeting.Status, all domain.Bud
 			return none, budgeting.CommittedResult{}, err
 		}
 	}
-	pace := budgeting.ProjectBudgetPace(budgeting.Status{Budget: all, Spent: out.Spent.Amount, Remaining: out.Left.Amount}, paid, scheduled, p.from, p.to, p.now)
+	pace := budgeting.ProjectBudgetPace(budgeting.Status{Budget: all, Spent: out.Spent.Amount, Remaining: out.Left.Amount}, paid, scheduled, days, p.from, p.to, p.now)
 	return pace, open, pace.Error
+}
+
+// spentOnce adds up what the budgets without a pace of their own spent besides their bills: all of it on one
+// day of the days in view. All budgets together expect no more of that, as each of these budgets does. days is
+// on how many days the one that has the most of them spent something.
+func (p picture) spentOnce(plans []budgeting.Status, posted []domain.Transaction) (once money.Money, days int, err error) {
+	once = money.Zero(p.base)
+	list, scopes, own := make([]domain.Budget, len(plans)), map[string]domain.Budget{}, map[string]int{}
+	for i, plan := range plans {
+		list[i] = plan.Budget
+	}
+	for _, b := range p.spendingScopes() {
+		if own[b.ID], err = budgeting.SpendingDays(b, p.figures.Recurring, posted, p.from, p.to, p.rates); err != nil {
+			return once, 0, err
+		}
+		scopes[b.ID], days = b, max(days, own[b.ID])
+	}
+	union := budgeting.PrepareSpendUnion(p.figures.Categories, list)
+	for _, t := range posted {
+		parts, _, _ := union.AttributedContribution(budgeting.WholeIn(t, p.rates, p.base))
+		for id, part := range parts {
+			if own[id] > 1 {
+				continue
+			}
+			if bill, err := budgeting.PaysBill(scopes[id], p.figures.Recurring, t, p.rates); err != nil || bill {
+				if err != nil {
+					return once, 0, err
+				}
+				continue
+			}
+			if part, err = p.rates.Convert(part, p.base); err == nil {
+				once, err = once.Add(part)
+			}
+			if err != nil {
+				return once, 0, err
+			}
+		}
+	}
+	return once, days, nil
 }
 
 // runsOut is the first day that ends above the limit when bills are paid on their day and everything
@@ -236,10 +307,6 @@ func (p picture) runsOut(whole Whole, pace budgeting.Pace, open []budgeting.Comm
 
 func (p picture) runsOutAfter(whole Whole, pace budgeting.Pace, open []budgeting.CommittedItem, paidByTransfer money.Money) (time.Time, error) {
 	today := dateutil.DayStart(p.now)
-	items := make(map[string]domain.Recurring, len(p.figures.Recurring))
-	for _, item := range p.figures.Recurring {
-		items[item.ID] = item
-	}
 	// What is still to come besides bills, spread evenly over the time that is left.
 	rest, err := pace.Projected.Sub(whole.Spent.Amount)
 	if err == nil {
@@ -265,25 +332,16 @@ func (p picture) runsOutAfter(whole Whole, pace budgeting.Pace, open []budgeting
 			if bill.Smoothed {
 				continue
 			}
-			left := smoothing.OccurrencesIn(items[bill.RecurringID], bill.Due, p.to)
-			if len(left) == 0 {
-				continue
-			}
-			parts, err := money.Allocate(bill.Amount.Amount, slices.Repeat([]int64{1}, len(left)))
-			if err != nil {
-				return time.Time{}, err
-			}
-			for i, due := range left {
-				if !dateutil.InRange(due, since, next) {
+			for _, payment := range bill.Payments {
+				if !dateutil.InRange(payment.Day, since, next) {
 					continue
 				}
-				if bills, err = bills.Add(money.New(parts[i], p.base)); err != nil {
+				if bills, err = bills.Add(payment.Amount); err != nil {
 					return time.Time{}, err
 				}
 			}
 		}
-		now := dateutil.WallClockUTC(p.now)
-		other, err := rest.MulDiv(int64(next.Sub(now)), int64(p.to.Sub(now)), money.RoundHalfAwayFromZero)
+		other, err := rest.MulDiv(int64(next.Sub(p.now)), int64(p.to.Sub(p.now)), money.RoundHalfAwayFromZero)
 		if err == nil {
 			other, err = other.Add(bills)
 		}

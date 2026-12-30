@@ -63,11 +63,11 @@ type API interface {
 	// ForgetView deletes a saved view.
 	ForgetView(ctx context.Context, viewID string) (kernel.Receipt, error)
 
-	// Tax returns the figures for the taxes of a calendar year; 0 is the current one. They are
-	// always those of the whole household.
+	// Tax returns the taxes of a calendar year; 0 is the year whose next payment is due
+	// (the year before until its last payment day has passed). Always for the whole household.
 	Tax(ctx context.Context, year int) (Tax, error)
 	// EditTax replaces what the household entered for a year. It needs the right to edit records and
-	// is refused with ProblemRate, ProblemAmount or ProblemCategory.
+	// is refused with ProblemRate, ProblemAmount, ProblemTooLarge or ProblemCategory.
 	EditTax(ctx context.Context, edit TaxEdit) (kernel.Receipt, error)
 
 	// Copies returns the snapshots that earlier versions of the app kept, newest first. No new ones
@@ -84,6 +84,8 @@ const (
 	ProblemRate = "reports.problem.rate"
 	// ProblemAmount is an amount below zero.
 	ProblemAmount = "reports.problem.amount"
+	// ProblemTooLarge is an amount above money.MaxMinor.
+	ProblemTooLarge = "reports.problem.tooLarge"
 	// ProblemCategory is a category that is gone or is not for income.
 	ProblemCategory = "reports.problem.category"
 )
@@ -124,8 +126,8 @@ type Against string
 const (
 	// AsUsual is TimeBefore for a month or less, and YearBefore for more. It is the zero value.
 	AsUsual Against = ""
-	// TimeBefore is the time just before: for a month or a year the calendar month or year before,
-	// up to the same day while it runs; for others as many days as the report has.
+	// TimeBefore is the time just before, as on every page: for whole months as many before them, up to
+	// the same day while they run; for other days as many as the report has (lookback.Period.Before).
 	TimeBefore Against = "before"
 	// YearBefore is the same days a year earlier.
 	YearBefore Against = "year"
@@ -291,7 +293,8 @@ const (
 	NothingCameIn Because = "noIncome"
 	// Overspent: Answer.Difference more went out than came in.
 	Overspent Because = "over"
-	// Grew and Fell: Answer.Line is the category that changed most in the direction of the whole.
+	// Grew and Fell: Answer.Line is the category that changed most in the direction of the whole. It has the kind
+	// NoValue for spending without a category.
 	Grew Because = "grew"
 	Fell Because = "fell"
 	// Largest: Answer.Line is the largest category.
@@ -509,21 +512,25 @@ const (
 	// and Year.
 	Deductible FindingKind = "deductible"
 	// Event is something the household noted in this time and spent money on: Name, Day, EventID, and
-	// in Amount what went out in this time on its transactions. Those without an exchange rate are not
-	// in it; Out names their currencies.
+	// in Amount what went out in this time on its transactions.
 	Event FindingKind = "event"
 )
 
-// Finding is one of them. Only the fields named with its kind are filled in.
+// Finding is one of them. Only the fields named with its kind are filled in, and Missing.
 type Finding struct {
-	Kind          FindingKind
-	Name          string
-	Amount        *money.Money
-	Step          Step
-	Day           time.Time
-	Count         int
-	Percent       int
-	Year          int
+	Kind   FindingKind
+	Name   string
+	Amount *money.Money
+	// Missing are the currencies without an exchange rate, sorted, of what is not in the Amount of Fees,
+	// Deductible and Event. Such a finding is there as well when nothing in it has a rate.
+	Missing []string
+	Step    Step
+	Day     time.Time
+	Count   int
+	Percent int
+	Year    int
+	// Household is true for the Deductible of everyone, although the page is about somebody.
+	Household     bool
 	TransactionID string
 	EventID       string
 }
@@ -561,39 +568,4 @@ type Choices struct {
 type SavedView struct {
 	ID, Name string
 	View     View
-}
-
-// Table is what came in and went out by step.
-type Table struct {
-	// Columns are months, up to 12 of them, else years, at most the last 12. They hold the days of the
-	// view only, so that a row adds up to its Total unless years were cut off.
-	Columns []Step
-	Cut     bool
-	// Rows are the categories of what was spent, then those of what came in.
-	Rows []TableRow
-	// Totals are In, Out and Kept of all Rows, in this order.
-	In, Out, Kept TableRow
-}
-
-// TableRow is a category, or a total. One of kind NoRate is in its own currency and in no total.
-type TableRow struct {
-	Line Line
-	// Income says that it came in.
-	Income bool
-	Cells  []money.Money
-	Total  money.Money
-}
-
-// Full is what the version for paper adds.
-type Full struct {
-	Table Table
-	// Lists has what went out in all Ways except ByPayment and that of the page, with the 25 largest
-	// lines of each and Others.
-	Lists []WayList
-}
-
-// WayList is a list and what it goes by.
-type WayList struct {
-	Way  Way
-	List List
 }

@@ -3,15 +3,11 @@
 package assistant
 
 import (
-	"context"
 	"slices"
-	"time"
+	"strings"
 
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
-	"github.com/monstercameron/CashFlux/internal/kernelread/aibudget"
-	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -67,6 +63,13 @@ func readItems(items []domain.AIItem) []Item {
 	}
 	return out
 }
+
+// storedKinds puts kinds of data in one text, each once and in a fixed order.
+func storedKinds(kinds []string) string {
+	return strings.Join(slices.Compact(slices.Sorted(slices.Values(kinds))), ",")
+}
+
+func readKinds(stored string) []string { return strings.Split(stored, ",") }
 
 func mapped[A, B any](list []A, to func(A) B) []B {
 	var out []B
@@ -140,47 +143,6 @@ func find(r kernel.Reader, messageID string) (domain.Conversation, int, error) {
 		}
 	}
 	return domain.Conversation{}, 0, notFound(kernel.Conversations, messageID)
-}
-
-func (s service) conversationFast(ctx context.Context, id string, c aidesk.Connection, now time.Time) (Conversation, bool, error) {
-	type fastTalk struct {
-		conv      Conversation
-		needBooks bool
-	}
-	fast, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (fastTalk, error) {
-		stored, found, err := kernel.Get(r, kernel.Conversations, id)
-		if err != nil {
-			return fastTalk{}, err
-		}
-		if !found {
-			return fastTalk{needBooks: true}, nil
-		}
-		for _, m := range stored.Messages {
-			if m.ProposalID != "" {
-				return fastTalk{needBooks: true}, nil
-			}
-		}
-		out := Conversation{
-			ID: stored.ID, Title: stored.Title, Helper: HelperKind(stored.Helper),
-			Today: dateutil.DayStart(now), Share: Share(stored.Share),
-			Moved: moved(stored, string(c.To())), CanEdit: s.owns(stored), Stamp: titleStamp(stored),
-		}
-		sp, err := aibudget.Read(r, now)
-		if err != nil {
-			return fastTalk{}, err
-		}
-		out.Service = serviceOf(c, sp)
-		lite := &books{r: r, now: now}
-		for _, m := range stored.Messages {
-			message, err := lite.readMessage(m)
-			if err != nil {
-				return fastTalk{}, err
-			}
-			out.Messages = append(out.Messages, message)
-		}
-		return fastTalk{conv: out}, nil
-	})
-	return fast.conv, fast.needBooks, err
 }
 
 func place(c domain.Conversation, messageID string) int {

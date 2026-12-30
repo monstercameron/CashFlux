@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // applyCase is one table row: a change to a valid draft and the issues it should raise.
@@ -447,6 +448,33 @@ func TestTitleCaseWordsThatDoNotStartWithALetter(t *testing.T) {
 	for _, tt := range tests {
 		if got := titleCase(tt.in); got != tt.want {
 			t.Errorf("titleCase(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}
+
+func TestChangingACardToOtherDebtDropsItsCreditLimit(t *testing.T) {
+	base := domain.Account{
+		ID: "card", Name: "Family Card", Class: domain.ClassLiability, Type: domain.TypeCreditCard,
+		Currency: "USD", CreditLimit: money.New(5_000_00, "USD"),
+	}
+	for _, tc := range []struct {
+		typ       domain.AccountType
+		keepLimit bool
+	}{
+		{domain.TypeCreditCard, true},
+		{domain.TypeLineOfCredit, true},
+		{domain.TypeLoan, false},
+		{domain.TypeOther, false},
+	} {
+		details := DetailsOfOn(base, time.Time{})
+		details.Type, details.CountsAsDebt = tc.typ, tc.typ == domain.TypeOther
+		got, issues := details.Account(base, nil)
+		issuesOf(t, issues)
+		if got.IsLiability() != true {
+			t.Fatalf("%s: became non-liability %+v", tc.typ, got)
+		}
+		if got.CreditLimit.IsPositive() != tc.keepLimit {
+			t.Errorf("%s: CreditLimit = %v, keepLimit = %v", tc.typ, got.CreditLimit, tc.keepLimit)
 		}
 	}
 }

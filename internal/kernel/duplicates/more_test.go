@@ -42,17 +42,24 @@ func TestACorrectionOfTheBalance(t *testing.T) { // #583
 		f, _ := household(t, typed("typed", 10), filed("filed", 10), set)
 		return f
 	}
-	for d, want := range map[int]time.Time{9: {}, 10: day(10), 15: day(15)} {
-		if got := compare(t, duplicates.New(at(d).Kernel), "typed").Effects[0].SetByHand; !got.Equal(want) {
-			t.Errorf("a balance typed in on %d: got %v, want %v", d, got, want)
+	if got := compare(t, duplicates.New(at(9).Kernel), "typed").Effects; len(got) != 1 || !got[0].SetByHand.IsZero() {
+		t.Errorf("a balance typed in before both: %+v", got)
+	}
+	// One of that day or later had the payment in it once. It stays what somebody said, so nothing changes.
+	for _, d := range []int{10, 15} {
+		if got := compare(t, duplicates.New(at(d).Kernel), "typed").Effects; len(got) != 0 {
+			t.Errorf("a balance typed in on %d: %+v", d, got)
 		}
 	}
 	// A balance that a match confirmed was not typed in.
-	f := at(9)
-	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "chk", Class: domain.ClassAsset, Currency: "USD", BalanceAsOf: day(14),
-		Reconciliations: []domain.Reconciliation{{At: day(14), StatementDate: day(1), StatementBalance: usd(0)}}})
-	if e := compare(t, duplicates.New(f.Kernel), "typed").Effects[0]; !e.SetByHand.IsZero() || !e.Reopens.IsZero() {
-		t.Errorf("got %+v", e)
+	// It is dated by the moment of the match in older books and by the last day of the statement since.
+	for _, asOf := range []time.Time{day(14), day(1)} {
+		f := at(9)
+		kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "chk", Class: domain.ClassAsset, Currency: "USD", BalanceAsOf: asOf,
+			Reconciliations: []domain.Reconciliation{{At: day(14), StatementDate: day(1), StatementBalance: usd(0)}}})
+		if e := compare(t, duplicates.New(f.Kernel), "typed").Effects[0]; !e.SetByHand.IsZero() || !e.Reopens.IsZero() {
+			t.Errorf("confirmed as of %v: got %+v", asOf, e)
+		}
 	}
 }
 
@@ -81,7 +88,8 @@ func TestTheDayABalanceWasTypedIn(t *testing.T) { // #583
 		set := with(typed("set", 12), func(t *domain.Transaction) {
 			t.Payee, t.Amount, t.BalanceCheckpointAt = "Correction", usd(5_00), tt.at.UTC()
 		})
-		f, api = household(t, typed("typed", 12), filed("filed", 12), set)
+		// Both were typed in, so they came on top of what was said on that day, and one of them can go.
+		f, api = household(t, typed("typed", 12), typed("again", 12), set)
 		f.Clock.Set(f.Clock.Now().In(tt.zone))
 		if got := compare(t, api, "typed").Effects[0].SetByHand; !got.Equal(tt.want) {
 			t.Errorf("%s: the correction is of %v, want %v", tt.name, got, tt.want)
@@ -136,6 +144,21 @@ func TestATransferAndTheLineOfTheBank(t *testing.T) {
 	in, out := rows["a-in"], rows["a-out"]
 	if !in.Date.Equal(day(12)) || !out.Date.Equal(day(12)) || in.SourceDocID != "march" || !in.Cleared || out.Cleared || in.TransferGroupID == "" || in.TransferGroupID != out.TransferGroupID {
 		t.Errorf("got\n%+v\n%+v", in, out)
+	}
+}
+
+func TestMergingATransferWithAFileLineDropsPaymentExtras(t *testing.T) {
+	line := with(filed("line", 12), func(t *domain.Transaction) {
+		t.AccountID, t.Payee, t.Amount, t.Cleared = "sav", "DEPOSIT", usd(12_00), true
+		t.CategoryID, t.MoneyBack, t.BillAccountID, t.SubscriptionName = "food", true, "card", "Club"
+	})
+	f, api := household(t, append(moved("a", 10, ""), line)...)
+	rows, _ := merge(t, f, api, "line", nil)
+	wantRows(t, rows, "a-out", "a-in")
+	for _, id := range []string{"a-out", "a-in"} {
+		if rows[id].HasTransferExtras() {
+			t.Errorf("transfer side %s kept payment extras after merge: %+v", id, rows[id])
+		}
 	}
 }
 
@@ -255,9 +278,9 @@ func TestRefusals(t *testing.T) {
 }
 
 func TestAnAccountWhoseBalanceIsNotKnown(t *testing.T) {
-	yen := with(typed("yen", 3), func(t *domain.Transaction) { t.Amount = money.New(-500, "JPY") })
-	f, api := household(t, typed("typed", 10), filed("filed", 10), yen)
-	f.Broken("a payment in yen on a dollar account without a rate", integrity.CheckCurrencyMismatch)
+	huge := with(typed("huge", 3), func(t *domain.Transaction) { t.Amount = usd(math.MaxInt64) })
+	f, api := household(t, typed("typed", 10), filed("filed", 10), huge)
+	f.Broken("a sum that is larger than any number", integrity.CheckBalance)
 	if got := told(compare(t, api, "typed").Effects); got != "Checking unknown 0 0 1200 higher" {
 		t.Errorf("got %q", got)
 	}

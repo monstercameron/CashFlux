@@ -8,7 +8,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 	"syscall/js"
 	"time"
@@ -157,98 +156,83 @@ func (s browserSharedStore) Read(ctx context.Context) (documents.SharedBatch, er
 		return documents.SharedBatch{}, nil
 	}
 	rawMeta, err := awaitValue(ctx, metaResp.Call("text"))
-	if err != nil {
-		_, _ = awaitValue(ctx, caches.Call("delete", shareCacheName))
-		return documents.SharedBatch{
-			Refused: []documents.SharedRefusal{{ID: "corrupt", Code: "corrupt"}},
-		}, nil
+	if ctx.Err() != nil {
+		return documents.SharedBatch{}, ctx.Err() // the person left the page, which says nothing about the files
 	}
-	pending, ok := parsePendingShare(rawMeta.String())
+	pending, ok := pendingShare{}, false
+	if err == nil {
+		pending, ok = parsePendingShare(rawMeta.String())
+	}
 	if !ok {
 		_, _ = awaitValue(ctx, caches.Call("delete", shareCacheName))
-		return documents.SharedBatch{
-			Refused: []documents.SharedRefusal{{ID: "corrupt", Code: "corrupt"}},
-		}, nil
+		return documents.SharedBatch{Refused: []documents.SharedRefusal{{ID: "corrupt", Code: "corrupt"}}}, nil
 	}
-	nowMs := time.Now().UnixMilli()
-	maxAgeMs := shareMaxAge.Milliseconds()
+	now := time.Now().UnixMilli()
+	old := func(added int64) bool { return added <= 0 || now-added > shareMaxAge.Milliseconds() }
 	var out documents.SharedBatch
-	var keptFiles []pendingShareFile
-	var keptRefusals []pendingShareRefusal
+	var kept pendingShare
 	changed := false
+	refuse := func(refused pendingShareRefusal) {
+		kept.Refused = append(kept.Refused, refused)
+		out.Refused = append(out.Refused, documents.SharedRefusal{ID: refused.ID, Code: refused.Code, Name: refused.Name})
+	}
+	refuseFile := func(entry pendingShareFile, code string) {
+		refuse(pendingShareRefusal{ID: code + "-" + entry.ID, Code: code, Name: entry.Name, AddedAt: now})
+		changed = true
+	}
 
 	for _, entry := range pending.Files {
-		if entry.ID == "" || entry.AddedAt <= 0 || nowMs-entry.AddedAt > maxAgeMs {
+		if entry.ID == "" || old(entry.AddedAt) {
 			if entry.ID != "" {
 				_, _ = awaitValue(ctx, cache.Call("delete", "/file-"+entry.ID))
 			}
-			expired := pendingShareRefusal{
-				ID:      fmt.Sprintf("expired-%s", entry.ID),
-				Code:    "expired",
-				Name:    entry.Name,
-				AddedAt: nowMs,
-			}
-			out.Refused = append(out.Refused, documents.SharedRefusal{ID: expired.ID, Code: expired.Code, Name: expired.Name})
-			keptRefusals = append(keptRefusals, expired)
-			changed = true
+			refuseFile(entry, "expired")
 			continue
 		}
-		keptFiles = append(keptFiles, entry)
-		resp, err := awaitValue(ctx, cache.Call("match", "/file-"+entry.ID))
+		data, whole, err := sharedContents(ctx, cache, entry.ID)
 		if err != nil {
 			return documents.SharedBatch{}, err
 		}
-		if !resp.Truthy() {
-			missing := pendingShareRefusal{
-				ID:      fmt.Sprintf("damaged-%s", entry.ID),
-				Code:    "damaged",
-				Name:    entry.Name,
-				AddedAt: nowMs,
-			}
-			keptFiles = keptFiles[:len(keptFiles)-1]
-			out.Refused = append(out.Refused, documents.SharedRefusal{ID: missing.ID, Code: missing.Code, Name: missing.Name})
-			keptRefusals = append(keptRefusals, missing)
-			changed = true
+		if !whole {
+			refuseFile(entry, "damaged")
 			continue
 		}
-		buf, err := awaitValue(ctx, resp.Call("arrayBuffer"))
-		if err != nil {
-			damaged := pendingShareRefusal{
-				ID:      fmt.Sprintf("damaged-%s", entry.ID),
-				Code:    "damaged",
-				Name:    entry.Name,
-				AddedAt: nowMs,
-			}
-			keptFiles = keptFiles[:len(keptFiles)-1]
-			out.Refused = append(out.Refused, documents.SharedRefusal{ID: damaged.ID, Code: damaged.Code, Name: damaged.Name})
-			keptRefusals = append(keptRefusals, damaged)
-			changed = true
-			continue
-		}
-		bytesVal := js.Global().Get("Uint8Array").New(buf)
-		data := make([]byte, bytesVal.Get("length").Int())
-		js.CopyBytesToGo(data, bytesVal)
+		kept.Files = append(kept.Files, entry)
 		out.Files = append(out.Files, documents.SharedFile{ID: entry.ID, Name: entry.Name, MIME: entry.MIME, Data: data})
 	}
-
-	for _, ref := range pending.Refused {
-		if ref.ID == "" || ref.Code == "" || ref.AddedAt <= 0 || nowMs-ref.AddedAt > maxAgeMs {
+	for _, refused := range pending.Refused {
+		if refused.ID == "" || refused.Code == "" || old(refused.AddedAt) {
 			changed = true
 			continue
 		}
-		keptRefusals = append(keptRefusals, ref)
-		out.Refused = append(out.Refused, documents.SharedRefusal{ID: ref.ID, Code: ref.Code, Name: ref.Name})
+		refuse(refused)
 	}
-	if len(keptRefusals) > shareMaxRefused {
-		keptRefusals = keptRefusals[len(keptRefusals)-shareMaxRefused:]
+	if more := len(kept.Refused) - shareMaxRefused; more > 0 {
+		kept.Refused = kept.Refused[more:]
 		changed = true
 	}
 	if changed {
-		if err := writePendingShare(ctx, caches, cache, pendingShare{Files: keptFiles, Refused: keptRefusals}); err != nil {
+		if err := writePendingShare(ctx, caches, cache, kept); err != nil {
 			return documents.SharedBatch{}, err
 		}
 	}
 	return out, nil
+}
+
+// sharedContents reads a waiting file. whole is false when it is gone or damaged.
+func sharedContents(ctx context.Context, cache js.Value, id string) (data []byte, whole bool, err error) {
+	resp, err := awaitValue(ctx, cache.Call("match", "/file-"+id))
+	if err != nil || !resp.Truthy() {
+		return nil, false, err
+	}
+	buf, err := awaitValue(ctx, resp.Call("arrayBuffer"))
+	if err != nil {
+		return nil, false, ctx.Err() // whoever left the page has not waited for the answer
+	}
+	bytes := js.Global().Get("Uint8Array").New(buf)
+	data = make([]byte, bytes.Get("length").Int())
+	js.CopyBytesToGo(data, bytes)
+	return data, true, nil
 }
 
 // Remove deletes only the handled file and refusal entries, re-reading pending.json so files added
@@ -273,19 +257,20 @@ func (s browserSharedStore) Remove(ctx context.Context, fileIDs, refusalIDs []st
 		_, _ = awaitValue(ctx, cache.Call("delete", "/file-"+id))
 	}
 	metaResp, err := awaitValue(ctx, cache.Call("match", sharePendingPath))
-	if err != nil || !metaResp.Truthy() {
-		_, _ = awaitValue(ctx, caches.Call("delete", shareCacheName))
-		return err
-	}
-	rawMeta, err := awaitValue(ctx, metaResp.Call("text"))
 	if err != nil {
-		_, _ = awaitValue(ctx, caches.Call("delete", shareCacheName))
 		return err
 	}
-	pending, ok := parsePendingShare(rawMeta.String())
+	pending, ok := pendingShare{}, false
+	if metaResp.Truthy() {
+		rawMeta, err := awaitValue(ctx, metaResp.Call("text"))
+		if err != nil {
+			return err // the next visit finds out whether the list is damaged
+		}
+		pending, ok = parsePendingShare(rawMeta.String())
+	}
 	if !ok {
-		_, _ = awaitValue(ctx, caches.Call("delete", shareCacheName))
-		return nil
+		_, err := awaitValue(ctx, caches.Call("delete", shareCacheName))
+		return err
 	}
 	pending.Files = slices.DeleteFunc(pending.Files, func(f pendingShareFile) bool {
 		return slices.Contains(fileIDs, f.ID)
@@ -331,7 +316,12 @@ func awaitValue(ctx context.Context, promise js.Value) (js.Value, error) {
 	}
 	done := make(chan js.Value, 1)
 	fail := make(chan error, 1)
-	ok := js.FuncOf(func(_ js.Value, args []js.Value) any {
+	// The browser calls one of them once, also when nobody waits any more because a person has left the
+	// page. Releasing them earlier writes "call to released function" to the console.
+	var ok, bad js.Func
+	release := func() { ok.Release(); bad.Release() }
+	ok = js.FuncOf(func(_ js.Value, args []js.Value) any {
+		defer release()
 		if len(args) > 0 {
 			done <- args[0]
 		} else {
@@ -339,7 +329,8 @@ func awaitValue(ctx context.Context, promise js.Value) (js.Value, error) {
 		}
 		return nil
 	})
-	bad := js.FuncOf(func(_ js.Value, args []js.Value) any {
+	bad = js.FuncOf(func(_ js.Value, args []js.Value) any {
+		defer release()
 		msg := "storage request failed"
 		if len(args) > 0 && args[0].Truthy() {
 			if text := args[0].Get("message"); text.Type() == js.TypeString && text.String() != "" {
@@ -349,8 +340,6 @@ func awaitValue(ctx context.Context, promise js.Value) (js.Value, error) {
 		fail <- errors.New(msg)
 		return nil
 	})
-	defer ok.Release()
-	defer bad.Release()
 	promise.Call("then", ok, bad)
 	select {
 	case v := <-done:

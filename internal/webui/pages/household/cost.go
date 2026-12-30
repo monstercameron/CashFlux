@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
 
@@ -65,20 +64,15 @@ func (p *page) filledIn(draft costDraft, people []household.Who, currencies []st
 	if day, err := time.Parse(time.DateOnly, p.rc.PeekQuery(dayKey)); err == nil {
 		draft.Day = day
 	}
+	if txnID := p.rc.PeekQuery(transactionKey); txnID != "" {
+		draft.TransactionID = txnID
+		// When splitting a payment, leave payer empty unless the payment's account has a single owner.
+		draft.PayerID = ""
+	}
 	if payer := p.rc.PeekQuery(payerKey); payer != "" && slices.ContainsFunc(people, func(w household.Who) bool { return w.ID == payer }) {
 		draft.PayerID = payer
 	}
 	return draft
-}
-
-// alwaysChoiceInput renders radios for up to four options and a dropdown with no empty placeholder
-// for five or more.
-func alwaysChoiceInput(m costModel, field widgets.Field, get func(costDraft) string, set func(*costDraft, string), opts []kit.Option) costField {
-	if len(opts) <= 4 {
-		return design.ChoiceInput(m, field, get, set, opts)
-	}
-	field.Kind, field.Options = widgets.FieldSelect, opts
-	return design.TextInput(m, field, get, set)
 }
 
 func (p *page) costFields(ctx context.Context, form household.CostForm) func(costModel) []costField {
@@ -94,7 +88,7 @@ func (p *page) costFields(ctx context.Context, form household.CostForm) func(cos
 		out := []costField{
 			design.AmountInput(m, widgets.Field{Name: "amount", Label: kit.Msg("web.household.form.amount"), Help: kit.Msg("web.household.form.amount.help"), Required: true},
 				func(d costDraft) *money.Money { return d.Amount }, func(d *costDraft, v *money.Money) { d.Amount = v }, func(d costDraft) string { return d.Currency }),
-			alwaysChoiceInput(m, widgets.Field{Name: "payerId", Label: kit.Msg("web.household.form.payer"), Required: true},
+			design.ChoiceInput(m, widgets.Field{Name: "payerId", Label: kit.Msg("web.household.form.payer"), Required: true},
 				func(d costDraft) string { return d.PayerID }, func(d *costDraft, v string) { d.PayerID = v }, people),
 			design.ListInput(m, widgets.Field{Name: "sharedBy", Label: kit.Msg("web.household.form.shared"), Required: true},
 				func(d costDraft) []string { return d.SharedBy }, func(d *costDraft, v []string) { d.SharedBy = v }, people),
@@ -112,7 +106,7 @@ func (p *page) costFields(ctx context.Context, form household.CostForm) func(cos
 // partsField asks how many parts a person bears. It is there while they share a cost by parts.
 func partsField(ctx context.Context, m costModel, person household.Who) costField {
 	return design.NumberInput(m, widgets.Field{
-		Name: "parts." + person.ID, Label: kit.Msg("web.household.form.partsOf", i18n.Str("name", name(ctx, person))), Placeholder: kit.Lit("1"),
+		Name: "parts." + person.ID, Label: kit.Msg("web.household.form.partsOf", design.Named("name", name(ctx, person))), Placeholder: kit.Lit("1"),
 		Hidden: func(t *rx.Track, _ func(string) string) bool {
 			d := m.Value(t)
 			return d.How != household.ByParts || !slices.Contains(d.SharedBy, person.ID)
@@ -148,7 +142,7 @@ func detailFields(m costModel, currencies []string) []costField {
 	for i, code := range currencies {
 		options[i] = kit.Option{Value: code, Label: kit.Lit(code)}
 	}
-	return append(out, alwaysChoiceInput(m, widgets.Field{Name: "currency", Label: kit.Msg("web.household.form.currency")},
+	return append(out, design.ChosenInput(m, widgets.Field{Name: "currency", Label: kit.Msg("web.household.form.currency")},
 		func(d costDraft) string { return d.Currency }, func(d *costDraft, v string) { d.Currency = v }, options))
 }
 
@@ -162,16 +156,16 @@ const restBeforeParts = 300 * time.Millisecond
 // result shows what each person would bear, as soon as the cost could be saved. Until the newest
 // answer is there, the one before it stays.
 func (p *page) result(ctx context.Context, m costModel) h.Node {
-	found := rx.NewResource(ctx, func(ctx context.Context) ([]household.Part, error) {
+	found := design.Read(ctx, func(ctx context.Context) ([]household.Part, error) {
 		out, err := p.area.Parts(ctx, m.Peek())
 		if errors.Is(err, kernel.ErrInvalid) {
 			return nil, nil // the fields say what is wrong once somebody saves
 		}
 		return out, err
-	}, rx.WithKeepPrevious[[]household.Part]())
-	ask := rx.Debounce(ctx, restBeforeParts, found.Refetch)
+	})
+	ask := rx.Debounce(ctx, restBeforeParts, found.Reload)
 	rx.WatchSync(ctx, func(t *rx.Track) { m.Value(t); ask() })
-	now := func(t *rx.Track) []household.Part { all, _ := found.Data(t); return all }
+	now := func(t *rx.Track) []household.Part { all, _ := found.Get(t); return all }
 	some := func(t *rx.Track) bool { return len(now(t)) > 0 }
 	return h.Div(h.Aria("live", "polite"), h.If(some, func(ctx context.Context) h.Node {
 		return design.Panel(ctx, widgets.PanelOpts{

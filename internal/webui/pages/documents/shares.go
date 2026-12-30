@@ -7,7 +7,6 @@ import (
 	"maps"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/charts"
@@ -23,7 +22,7 @@ func (r *review) shares(context.Context) h.Node {
 	return h.If(some, func(ctx context.Context) h.Node {
 		title := kit.Fn(func(t *rx.Track) string {
 			n := r.now(t).Counts.Lines
-			return i18n.Plural(ctx, "web.documents.review.lines", float64(n), i18n.Int("count", n))
+			return design.Plural(ctx, "web.documents.review.lines", n)
 		})
 		return design.Showpiece(ctx, design.ShowpieceOpts{
 			ID: "lines", Title: title,

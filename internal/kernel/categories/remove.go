@@ -77,3 +77,54 @@ func (b *books) remove(tx *kernel.Tx, ids []string) error {
 	}
 	return nil
 }
+
+// Forget puts to in the place of a category that is gone everywhere, or leaves it out when to is empty.
+// Subcategories go along, or under parent. Sync uses it when the other device used a category that this
+// one removed or merged.
+func Forget(tx *kernel.Tx, id, to, parent string) error {
+	return ForgetNamed(tx, id, to, parent, "")
+}
+
+// ForgetNamed is Forget with the removed category's prior name so workflow conditions comparing
+// txn_category against that name can follow a synced merge when no live category shares it.
+func ForgetNamed(tx *kernel.Tx, id, to, parent, name string) error {
+	b, err := load(tx, tx.Today())
+	if err != nil {
+		return err
+	}
+	b.fromID, b.fromName = id, name
+	if to != "" {
+		parent = to
+	}
+	if !b.exists(parent) {
+		parent = ""
+	}
+	for _, c := range b.all {
+		if c.ParentID != id || c.ID == id {
+			continue
+		}
+		if c.ParentID = parent; c.ParentID == c.ID {
+			c.ParentID = ""
+		}
+		if err := kernel.Put(tx, kernel.Categories, c); err != nil {
+			return err
+		}
+	}
+	writes, err := b.moves(id, to)
+	if err != nil {
+		return err
+	}
+	if err := save(tx, writes); err != nil {
+		return err
+	}
+	if to != "" && b.exists(to) {
+		succ, err := kernel.Successor(tx, kernel.Categories.Table(), id)
+		if err != nil {
+			return err
+		}
+		if succ != to {
+			return recordCategoryMerge(tx, id, to)
+		}
+	}
+	return nil
+}

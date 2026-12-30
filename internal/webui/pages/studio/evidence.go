@@ -36,7 +36,7 @@ func (s source) evidence(ctx context.Context, shown studio.Shown) h.Node {
 			return h.P(ds.Muted, h.T(text))
 		}
 	}
-	add(shown.About != "", quiet(i18n.T(ctx, "web.studio.tile.about", i18n.Str("name", shown.About))))
+	add(shown.About != "", quiet(i18n.T(ctx, "web.studio.tile.about", design.Named("name", shown.About))))
 	switch shown.Kind {
 	case studio.Figure:
 		add(len(shown.Lines) > 1 || shown.Lines[0].Target != nil || shown.Lines[0].Before != nil,
@@ -60,6 +60,9 @@ func (s source) evidence(ctx context.Context, shown studio.Shown) h.Node {
 		add(true, func(ctx context.Context) h.Node { return s.evidence(ctx, part) })
 	}
 	add(len(shown.Doubts) > 0, func(ctx context.Context) h.Node { return s.doubtLine(ctx, shown) })
+	for _, twin := range shown.Twins {
+		add(!s.short, quiet(twinText(ctx, twin, shown.Today)))
+	}
 	add(shown.More > 0, quiet(i18n.Plural(ctx, "web.studio.tile.more", float64(shown.More))))
 	add(len(shown.Missing) > 0, quiet(missingText(ctx, shown)))
 	key, href := linkOf(shown.Link)
@@ -80,11 +83,11 @@ func missingText(ctx context.Context, shown studio.Shown) string {
 			return withoutText(ctx, shown.Missing)
 		}
 	}
-	return i18n.Plural(ctx, "web.studio.tile.rate", float64(len(shown.Missing)), i18n.Str("currencies", strings.Join(shown.Missing, i18n.T(ctx, "web.studio.sep"))))
+	return i18n.Plural(ctx, "web.studio.tile.rate", float64(len(shown.Missing)), i18n.Str("currencies", design.Listed(ctx, shown.Missing)))
 }
 
 func withoutText(ctx context.Context, currencies []string) string {
-	return i18n.Plural(ctx, "web.studio.tile.missing", float64(len(currencies)), i18n.Str("currencies", strings.Join(currencies, i18n.T(ctx, "web.studio.sep"))))
+	return i18n.Plural(ctx, "web.studio.tile.missing", float64(len(currencies)), i18n.Str("currencies", design.Listed(ctx, currencies)))
 }
 
 // lineRows are several figures below one another, or one that is measured against something.
@@ -111,9 +114,12 @@ func lineRows(ctx context.Context, shown studio.Shown) h.Node {
 func recordRows(ctx context.Context, shown studio.Shown) h.Node {
 	rows := make([]design.Row, len(shown.Rows))
 	for i, record := range shown.Rows {
-		row := design.Row{ID: record.ID, Title: record.Title, Href: recordHref(shown.Link.Of, record.ID)}
+		row := design.Row{ID: record.ID, Title: design.BudgetName(ctx, record.ID, record.Title), Href: recordHref(shown.Link.Of, record.ID)}
 		if !record.Day.IsZero() {
 			row.Facts = append(row.Facts, design.Fact{Text: design.DayAlone(ctx, record.Day, shown.Today)})
+		}
+		if record.Whole != nil {
+			row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.studio.tile.part", i18n.Str("amount", design.AmountText(*record.Whole)))})
 		}
 		if record.About != "" {
 			row.Facts = append(row.Facts, design.Fact{Text: record.About})
@@ -160,7 +166,7 @@ func linkOf(link studio.Link) (key, href string) {
 	}
 	query := url.Values{}
 	for word, value := range map[string]string{
-		"account": link.AccountID, "category": link.CategoryID, "member": link.MemberID, "tag": link.Tag,
+		"account": link.AccountID, "category": link.CategoryID, "member": link.MemberID, "tag": design.JoinWord([]string{link.Tag}),
 		"from": dayWord(link.From), "to": dayWord(link.To),
 	} {
 		if value != "" {

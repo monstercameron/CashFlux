@@ -7,7 +7,9 @@
 //   - Money moved between the household's own accounts and balance corrections are neither spending
 //     nor income. A transaction that is left out of reports counts for nothing.
 //   - Money back that is linked to its purchase makes that purchase smaller, on the day of the
-//     purchase. It is no income. Money back without a purchase is income.
+//     purchase. It is no income. Money back marked on a transaction without a linked purchase
+//     lowers spending in its category on its own day and is no income; once linked to a purchase,
+//     the linked-refund rule applies and it is never counted twice. Other incoming money is income.
 //   - Of a split only the parts that match count, when a view asks for categories, tags or people.
 //   - An amount in another currency is converted and rounded once for the whole transaction. The
 //     parts of a split share the converted amount. So parts add up to their transaction, and
@@ -46,7 +48,8 @@ type API interface {
 	// that a split fits only in part, that part counts. Ids that do not match are left out.
 	Sum(ctx context.Context, view View, transactionIDs []string) (Answer, error)
 	// Export returns the chosen transactions as a CSV file, or all matches of the view when there
-	// are no ids. Amounts are as booked, with their currency.
+	// are no ids. Amounts are as booked, with their currency. A transfer is there with both sides, unless
+	// the view is about accounts that have only one of them.
 	Export(ctx context.Context, view View, transactionIDs []string) (File, error)
 
 	// Transaction returns everything about one transaction. Either side of a transfer can be asked
@@ -68,11 +71,13 @@ type API interface {
 	// the assistant or a workflow adds without one is kept and waits in the review.
 	Add(ctx context.Context, draft Draft) (kernel.Receipt, error)
 	// AddLine creates a transaction from a line, under the given id. With asTyped the words become
-	// the payee and only the amount is read. A line without an amount is refused with
-	// ProblemNoAmount, and one that needs a category like a draft in Add.
+	// the payee as they stand and the day is today. The amount is the one that was typed, in the currency and
+	// the direction that were typed: a line that could mean two things is refused with what Reading.Problem
+	// says, and one that needs a category like a draft in Add.
 	AddLine(ctx context.Context, transactionID, line string, asTyped bool) (kernel.Receipt, error)
-	// Edit replaces the details of a transaction. For a transfer, amount, day, note and cleared
-	// change on both sides in one commit, and payee, category and ComesIn are ignored. The parts of
+	// Edit replaces the details of a transaction. For a transfer, amount, day, note, people, cleared and
+	// left out go over to the other side in the same commit, each only when it differs from what this side
+	// had: two banks can give one transfer two days. Payee, category and ComesIn are ignored. The parts of
 	// a split keep their shares when the amount changes, and add up to the new amount. When the
 	// transaction was matched with a statement and its amount, day or account changes, the area of
 	// accounts opens the match again and says so with accounts.NoticeReopened. A payment without a
@@ -140,7 +145,8 @@ type API interface {
 	// Link says what a transaction belongs to. A link that is there already is no error.
 	Link(ctx context.Context, link Link) (kernel.Receipt, error)
 	// Unlink takes such a link away. For a purchase group only this transaction leaves it, and a
-	// group of one is dissolved.
+	// group of one is dissolved. A payment leaves the due date of a bill as recurring.API.Unmatch says: with
+	// Due that one only, else all of the bill.
 	Unlink(ctx context.Context, link Link) (kernel.Receipt, error)
 	// Group counts two or more transactions as one purchase, under the given id. Transfers are
 	// refused with ProblemGroupTransfer, and transactions of another group with ProblemGrouped.
@@ -153,6 +159,11 @@ type API interface {
 	// SetLeftOut leaves a transaction out of budgets and reports, or counts it again. Balances do
 	// not change. Both sides of a transfer change.
 	SetLeftOut(ctx context.Context, transaction Ref, leftOut bool) (kernel.Receipt, error)
+	// SetMoneyBack marks an incoming payment as money back without a linked purchase (so it lowers
+	// spending in its category on its own day instead of counting as income), or clears that mark.
+	// Outgoing payments, transfers and balance corrections are refused with ProblemLinkWay. Turning
+	// it on clears an income category so a spending category can be chosen.
+	SetMoneyBack(ctx context.Context, transaction Ref, moneyBack bool) (kernel.Receipt, error)
 
 	// AttachReceipt adds a file that is kept already to a transaction. Twice the same is no error.
 	AttachReceipt(ctx context.Context, transactionID string, receipt Receipt) (kernel.Receipt, error)
@@ -162,7 +173,7 @@ type API interface {
 	// Templates returns the saved templates by name.
 	Templates(ctx context.Context) ([]Template, error)
 	// SaveTemplate makes a template of a transaction, named after its payee. Transfers are refused
-	// with ProblemTemplateTransfer.
+	// with ProblemTemplateTransfer, and a template identical to one already saved with ProblemTemplateExists.
 	SaveTemplate(ctx context.Context, templateID, transactionID string) (kernel.Receipt, error)
 	// RemoveTemplate deletes a template. Transactions made from it stay.
 	RemoveTemplate(ctx context.Context, templateID string) (kernel.Receipt, error)
@@ -238,6 +249,8 @@ const (
 	Unpaired State = "unpaired"
 	// Uneven are splits whose parts do not add up to the transaction.
 	Uneven State = "uneven"
+	// Sorted are payments that FileOld gave a category, and that nobody has confirmed or changed since.
+	Sorted State = "sorted"
 )
 
 // By is how a list is ordered or grouped.
@@ -289,6 +302,16 @@ const (
 // None stands in CategoryIDs for no category and in MemberIDs for nobody in particular.
 const None = "none"
 
+// Elsewhere matches spending filed in income categories or income filed in spending categories,
+// counted line by line just as Categories totals them.
+type Elsewhere string
+
+// The kinds of Elsewhere. Zero is any.
+const (
+	ElsewhereSpending Elsewhere = "spending"
+	ElsewhereIncome   Elsewhere = "income"
+)
+
 // View is what a page looks at. All filters have to match; within one list any of them is enough.
 type View struct {
 	Time Time
@@ -306,11 +329,15 @@ type View struct {
 	// CategoryIDs include their subcategories. None matches what Row.Category is empty for, which
 	// transfers and corrections never are asked about.
 	CategoryIDs []string
-	MemberIDs   []string
-	Tags        []string
+	// Elsewhere matches spending in income categories or income in spending categories, by line.
+	Elsewhere Elsewhere
+	MemberIDs []string
+	Tags      []string
 	// BudgetID matches what counts toward the budget: its categories and tags, for its owner.
 	BudgetID string
 	EventID  string
+	// BillID matches payments joined to a bill by link, booking or match.
+	BillID string
 	// ImportID matches what one import brought in.
 	ImportID string
 	Flow     Flow
@@ -343,9 +370,20 @@ const MaxCalendarDays = 62
 
 // The problems commands report.
 const (
-	ProblemAmount    = "transactions.problem.amount"    // missing or not above zero
-	ProblemTooLarge  = "transactions.problem.tooLarge"  // exceeds money.MaxMinor
-	ProblemNoAmount  = "transactions.problem.noAmount"  // the line has no amount in it
+	ProblemAmount   = "transactions.problem.amount"   // missing or not above zero
+	ProblemTooLarge = "transactions.problem.tooLarge" // exceeds money.MaxMinor
+	ProblemNoAmount = "transactions.problem.noAmount" // the line has no amount in it
+	// A line that could mean two things, or is written as no amount is, reports one of these.
+	ProblemAmounts       = "transactions.problem.amounts"       // several numbers can be the amount; args: a currency for the example
+	ProblemDayOrAmount   = "transactions.problem.dayOrAmount"   // args: the number
+	ProblemSign          = "transactions.problem.sign"          // args: a sign, the currencies here that it fits, one of them
+	ProblemNoAccountIn   = "transactions.problem.noAccountIn"   // args: a currency as it was typed, without an account
+	ProblemTwoCurrencies = "transactions.problem.twoCurrencies" // args: both
+	ProblemMoves         = "transactions.problem.moves"         // the line is about a transfer
+	ProblemCommas        = "transactions.problem.commas"        // a comma where no thousands end
+	ProblemDecimals      = "transactions.problem.decimals"      // args: how many the currency has, an int, and the currency
+	ProblemWhole         = "transactions.problem.whole"         // args: a currency without decimals
+
 	ProblemPayee     = "transactions.problem.payee"     // neither a payee nor a category
 	ProblemAccount   = "transactions.problem.account"   // missing, gone or archived
 	ProblemCurrency  = "transactions.problem.currency"  // args: the currency the account needs
@@ -378,6 +416,7 @@ const (
 	ProblemGroupFew         = "transactions.problem.groupFew" // fewer than two
 	ProblemGroupTransfer    = "transactions.problem.groupTransfer"
 	ProblemGrouped          = "transactions.problem.grouped"
+	ProblemTemplateExists   = "transactions.problem.templateExists"
 	ProblemTemplateTransfer = "transactions.problem.templateTransfer"
 	ProblemViewName         = "transactions.problem.viewName"
 	ProblemNothingChosen    = "transactions.problem.nothingChosen"
@@ -387,4 +426,10 @@ const (
 const (
 	// NoticeSkipped says how many transactions did not get the category of a Change. Args: count.
 	NoticeSkipped = "transactions.notice.skipped"
+	// NoticeMoneyBack says that a payment lost an income category, because it is money back, and
+	// NoticeMoneyBacks that several did. Any command that puts one there can give it. Args: none, and the count.
+	NoticeMoneyBack  = "transactions.notice.moneyBack"
+	NoticeMoneyBacks = "transactions.notice.moneyBacks"
+	// NoticeSystemTag says that one or more tags CashFlux uses itself were left out. Args: none.
+	NoticeSystemTag = "transactions.notice.systemTag"
 )

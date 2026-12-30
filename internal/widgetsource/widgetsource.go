@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
@@ -146,7 +147,7 @@ func AccountBalancesThrough(accounts []domain.Account, txns []domain.Transaction
 // and value (money minor units). Unconvertible accounts are excluded and named in
 // Frame.Missing. The renderer formats labels and builds the chart from these.
 func NetWorthSeries(accounts []domain.Account, txns []domain.Transaction, rates currency.Rates, cutoffs []time.Time) domain.Frame {
-	rated, missing := ledger.Convertible(accounts, rates)
+	rated := ledger.Convertible(accounts, rates)
 	var ts, values []any
 	if series, err := ledger.NetWorthSeries(rated, txns, cutoffs, rates); err == nil {
 		for i := range series {
@@ -162,7 +163,9 @@ func NetWorthSeries(accounts []domain.Account, txns []domain.Transaction, rates 
 		domain.Field{Name: "t", Type: domain.FieldNumber, Values: ts},
 		domain.Field{Name: "value", Type: domain.FieldMoney, Values: values},
 	)
-	fr.Missing = missing
+	if missing, err := balancesheet.MissingOver(accounts, txns, cutoffs, rates); err == nil {
+		fr.Missing = missing.Net
+	}
 	return fr
 }
 
@@ -259,8 +262,8 @@ func RichTransactions(txns []domain.Transaction, accounts []domain.Account, cats
 // (via the same bills.UpcomingAll derivation the Bills screen uses), with columns
 // name (string), due (unix seconds as number), days (whole days until due, number)
 // and amount (money minor units, positive). The row cap is a limit transform.
-func UpcomingBills(accounts []domain.Account, recurring []domain.Recurring, now time.Time) domain.Frame {
-	upcoming := bills.UpcomingAll(accounts, recurring, now)
+func UpcomingBills(accounts []domain.Account, recurring []domain.Recurring, now time.Time, rates currency.Rates) domain.Frame {
+	upcoming := bills.UpcomingAll(accounts, recurring, now, rates)
 	var ids, names, dues, days, amounts, currencies []any
 	for _, b := range upcoming {
 		ids = append(ids, b.AccountID)

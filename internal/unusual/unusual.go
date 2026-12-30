@@ -7,7 +7,6 @@ package unusual
 import (
 	"math"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -97,6 +96,10 @@ const (
 	merchantMinimum = 4
 	categoryMinimum = 8
 	baselineMonths  = 24
+
+	// In cents of LimitCurrency.
+	firstTimeFloor  = 25000
+	spreadFloor     = 500
 	spikeFloor      = 5000
 	spikeDeltaFloor = 2500
 )
@@ -108,9 +111,13 @@ type charge struct {
 	minor int64
 	key   string
 	date  time.Time
+	unix  int64
+	nsec  int32
 	// duplicate marks a canonical import duplicate. The job sets it once the
 	// duplicate scan is complete, before copying the charge into its indexes.
 	duplicate bool
+	// recent marks charges on or after Job.recentSince (always true when recentSince is zero).
+	recent bool
 }
 
 // Detect returns findings in date then transaction-ID order. No wall-clock
@@ -128,18 +135,20 @@ func minHistory(source BaselineSource) int {
 	}
 	return categoryMinimum
 }
+
 func withinWindow(date, end time.Time, months int) bool {
 	if end.IsZero() {
 		return true
 	}
 	return !date.Before(end.AddDate(0, -months, 0)) && !date.After(end)
 }
+
 func baseMinor(amount money.Money, in Input) (int64, bool) {
 	abs, err := amount.AbsChecked()
 	if err != nil {
 		return 0, false
 	}
-	if in.Rates.Base == "" || strings.EqualFold(amount.Currency, in.Rates.Base) {
+	if in.Rates.Base == "" || amount.Currency == in.Rates.Base || strings.EqualFold(amount.Currency, in.Rates.Base) {
 		return abs.Amount, true
 	}
 	converted, err := in.Rates.ToBase(abs)
@@ -174,163 +183,27 @@ func sortedMedian(v []int64) int64 {
 	}
 	return v[mid-1] + (v[mid]-v[mid-1])/2
 }
-func mad(values []int64, center int64) int64 {
-	diffs := make([]int64, len(values))
-	for i, v := range values {
-		if v >= center {
-			diffs[i] = v - center
-		} else {
-			diffs[i] = center - v
-		}
-	}
-	return sortedMedian(diffs)
-}
+
+// mulRatio is n·a/b, or the largest number when n·a has no room. a and b are above zero.
 func mulRatio(n, a, b int64) int64 {
-	if b == 0 {
-		return 0
-	}
 	if n > math.MaxInt64/a {
 		return math.MaxInt64
 	}
 	return n * a / b
 }
-func maxInt64(a, b int64) int64 {
-	if a > b {
-		return a
-	}
-	return b
-}
-func latestIDs(history []charge, limit int) []string {
-	sort.Slice(history, func(i, j int) bool {
-		if !history[i].date.Equal(history[j].date) {
-			return history[i].date.After(history[j].date)
-		}
-		return history[i].txn.ID < history[j].txn.ID
-	})
-	if len(history) > limit {
-		history = history[:limit]
-	}
-	out := make([]string, len(history))
-	for i, h := range history {
-		out[i] = h.txn.ID
-	}
-	sort.Strings(out)
-	return out
-}
 
-// expectationIndex answers whether a charge was planned for: a caller marker, a
-// goal or sinking fund, a matching recurring bill, a purpose-made envelope, or a
-// seasonal pattern. The lower-cased labels and notes are prepared once per job
-// rather than once per charge.
-type expectationIndex struct {
-	in            Input
-	goals         map[string]domain.Goal
-	seasonalYears map[string]map[time.Month]map[int]bool
-	sinkingFunds  map[string]bool
-	recurring     []expectedRecurring
-	envelopeNotes []string
-	// lowerNames caches the lower-cased form of each recurrence name: a ledger
-	// repeats a few hundred payees across thousands of charges.
-	lowerNames map[string]string
-}
-
-// expectedRecurring is an active recurring entry with its comparison label.
-type expectedRecurring struct {
-	recurring domain.Recurring
-	label     string
-}
-
-func newExpectationIndex(in Input, goals map[string]domain.Goal, seasonalYears map[string]map[time.Month]map[int]bool) *expectationIndex {
-	x := &expectationIndex{in: in, goals: goals, seasonalYears: seasonalYears, sinkingFunds: map[string]bool{}, lowerNames: map[string]string{}}
-	for _, goal := range in.Goals {
-		if goal.IsSinkingFund && goal.CategoryID != "" {
-			x.sinkingFunds[goal.CategoryID] = true
-		}
-	}
-	for _, r := range in.Recurring {
-		if !r.Paused {
-			x.recurring = append(x.recurring, expectedRecurring{recurring: r, label: strings.ToLower(strings.TrimSpace(r.Label))})
-		}
-	}
-	for _, budget := range in.Budgets {
-		if budget.Notes != "" {
-			x.envelopeNotes = append(x.envelopeNotes, strings.ToLower(budget.Notes))
-		}
-	}
-	return x
-}
-
-// expected reports whether any expectation evidence explains the charge.
-func (x *expectationIndex) expected(c charge) bool {
-	t := c.txn
-	if len(x.in.ExpectedTxnIDs[t.ID]) > 0 {
-		return true
-	}
-	if t.GoalID != "" {
-		if _, ok := x.goals[t.GoalID]; ok {
-			return true
-		}
-	}
-	if t.CategoryID != "" && x.sinkingFunds[t.CategoryID] {
-		return true
-	}
-	if len(x.recurring) > 0 {
-		raw := recurrenceRawName(*t)
-		name, ok := x.lowerNames[raw]
-		if !ok {
-			name = strings.ToLower(raw)
-			x.lowerNames[raw] = name
-		}
-		for _, r := range x.recurring {
-			if labelMatches(name, r.label) && recurringAmountExpected(c, r.recurring, x.in) {
-				return true
-			}
-		}
-	}
-	if len(x.envelopeNotes) > 0 {
-		marker := "made for " + strings.ToLower(t.ID)
-		for _, notes := range x.envelopeNotes {
-			if strings.Contains(notes, marker) {
-				return true
-			}
-		}
-	}
-	priorSeasons := 0
-	for year := range x.seasonalYears[c.key][t.Date.Month()] {
-		if year < t.Date.Year() {
-			priorSeasons++
-		}
-	}
-	return priorSeasons >= 2
-}
-
-// recurrenceRawName is the trimmed name a transaction is matched to a
-// recurring label by: its subscription name, else payee, else description.
-// Matching compares its lower-cased form.
-func recurrenceRawName(t domain.Transaction) string {
-	if name := strings.TrimSpace(t.SubscriptionName); name != "" {
-		return name
-	}
-	if name := strings.TrimSpace(t.Payee); name != "" {
-		return name
-	}
-	return strings.TrimSpace(t.Desc)
-}
-
-// labelMatches compares a recurrence name with a lower-cased recurring label.
-func labelMatches(name, label string) bool {
-	return label != "" && (name == label || strings.Contains(name, label) || strings.Contains(label, name))
-}
+// LimitCurrency is the currency of the limits that say from what size on a charge can be unusual.
+const LimitCurrency = "USD"
 
 func currencyThreshold(minorUSD int64, code string, rates currency.Rates) (int64, bool) {
 	code = strings.ToUpper(strings.TrimSpace(code))
-	if code == "USD" {
+	if code == LimitCurrency {
 		return minorUSD, true
 	}
 	if strings.TrimSpace(rates.Base) == "" {
 		return 0, false
 	}
-	converted, err := rates.Convert(money.New(minorUSD, "USD"), code)
+	converted, err := rates.Convert(money.New(minorUSD, LimitCurrency), code)
 	if err != nil || converted.Amount < 0 {
 		return 0, false
 	}
@@ -345,11 +218,8 @@ func comparisonCurrency(amount money.Money, in Input) string {
 }
 
 func increaseThresholdFor(expected int64, amount money.Money, in Input) int64 {
-	floor, ok := currencyThreshold(200, comparisonCurrency(amount, in), in.Rates)
-	if !ok {
-		return mulRatio(expected, 10, 100)
-	}
-	return maxInt64(mulRatio(expected, 10, 100), floor)
+	floor, _ := currencyThreshold(200, comparisonCurrency(amount, in), in.Rates)
+	return max(mulRatio(expected, 10, 100), floor)
 }
 
 func stableAmounts(values []int64, typical int64, amount money.Money, in Input) bool {
@@ -376,18 +246,6 @@ func cadenceGapMatched(a, b, c time.Time) bool {
 		return false
 	}
 	center := (first + second) / 2
-	tolerance := maxInt64(3, mulRatio(center, 15, 100))
+	tolerance := max(3, mulRatio(center, 15, 100))
 	return first >= center-tolerance && first <= center+tolerance && second >= center-tolerance && second <= center+tolerance
-}
-
-func recurringAmountExpected(candidate charge, recurring domain.Recurring, in Input) bool {
-	expected, ok := baseMinor(recurring.Amount, in)
-	if !ok || expected == 0 {
-		return true
-	}
-	delta := candidate.minor - expected
-	if delta < 0 {
-		delta = -delta
-	}
-	return delta <= maxInt64(mulRatio(expected, 10, 100), 200)
 }

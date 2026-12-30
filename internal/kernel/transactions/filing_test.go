@@ -68,10 +68,45 @@ func TestReview(t *testing.T) {
 	same(t, "transfers only", review(t, api, transactions.View{Review: transactions.TransfersOnly}).Count, 1)
 
 	drawer := filing(t, api, "cafe-3", everything)
-	same(t, "drawer", []any{drawer.Place, drawer.Of, drawer.NextID, len(drawer.Same), drawer.CanRule, len(drawer.Categories)}, []any{2, 9, "cafe-2", 1, true, 3})
+	same(t, "drawer", []any{drawer.Place, drawer.Of, drawer.NextID, len(drawer.Same), drawer.CanRule, len(drawer.Categories)}, []any{2, 8, "cafe-2", 1, true, 3})
 	same(t, "the last wraps", filing(t, api, "broken", everything).NextID, "whole-4")
 	same(t, "outside", filing(t, api, "cafe-3", transactions.View{}).Place, 0)
 	same(t, "money back", len(filing(t, api, "shoes-back", transactions.View{}).Categories), 4)
+}
+
+func TestReviewCategorizedWaitingRowMetadata(t *testing.T) {
+	f, api := household(t)
+	c1 := spent("bb-1", "Blue Bottle", "food", day(1), 6_00)
+	c2 := spent("bb-2", "Blue Bottle", "food", day(2), 6_00)
+	c3 := spent("bb-3", "Blue Bottle", "food", day(3), 6_00)
+	high := spent("bb-high", "Blue Bottle", "food", day(10), 54_00)
+	high.Tags = []string{reviewqueue.ReviewTag}
+	flagged := spent("park", "City Parking", "food", day(11), 14_00)
+	flagged.Tags = []string{reviewqueue.ReviewTag}
+	self := spent("self", "Corner Cafe", "food", day(12), 8_00)
+	self.Filing = domain.FiledByApp
+	self.Reviewed = false
+	self.Tags = []string{reviewqueue.ReviewTag}
+	kerneltest.Seed(t, f, kernel.Transactions, c1, c2, c3, high, flagged, self)
+
+	r := review(t, api, everything)
+	byID := map[string]transactions.ReviewRow{}
+	for _, row := range r.Rows {
+		byID[row.Transactions[0].ID] = row
+	}
+	same(t, "tiers", []transactions.TierKind{byID["bb-high"].Tier, byID["park"].Tier, byID["self"].Tier, byID["mystery"].Tier},
+		[]transactions.TierKind{transactions.TierCheck, transactions.TierCheck, transactions.TierCheck, transactions.TierOpen})
+	var order []transactions.TierKind
+	for _, tier := range r.Tiers {
+		order = append(order, tier.Kind)
+	}
+	same(t, "order", order, []transactions.TierKind{
+		transactions.TierSure, transactions.TierCheck, transactions.TierOpen, transactions.TierTransfer, transactions.TierBroken,
+	})
+	same(t, "high", []any{byID["bb-high"].Category, byID["bb-high"].Times, byID["bb-high"].ByItself, byID["bb-high"].CanAccept}, []any{"Eating", 9, false, true})
+	same(t, "flagged", []any{byID["park"].Category, byID["park"].Times, byID["park"].ByItself, byID["park"].CanAccept}, []any{"Eating", 0, false, true})
+	same(t, "self", []any{byID["self"].Category, byID["self"].Times, byID["self"].ByItself, byID["self"].CanAccept}, []any{"Eating", 0, true, true})
+	same(t, "uncategorized cannot accept", byID["mystery"].CanAccept, false)
 }
 
 func TestFilingSingleItemHasNoNext(t *testing.T) {
@@ -92,7 +127,7 @@ func TestFilingSingleItemHasNoNext(t *testing.T) {
 	same(t, "last wraps to first", last.NextID, ids[0])
 	done(t)(api.Snooze(t.Context(), refs(t, api, ids[:len(ids)-1]...)))
 	only := filing(t, api, ids[len(ids)-1], everything)
-	same(t, "single waiting item", []any{only.Place, only.Of, only.NextID}, []any{1, 1, ""})
+	same(t, "single waiting item", []any{only.Place, only.Of, only.NextID}, []any{0, 0, ""})
 	_ = f
 }
 
@@ -128,6 +163,34 @@ func TestCategorize(t *testing.T) {
 	done(t)(api.CategorizeAll(t.Context(), []transactions.Categorized{
 		{Transactions: refs(t, api, "mystery"), CategoryID: "fun"}, {Transactions: refs(t, api, "whole-4"), CategoryID: "groceries"}}))
 	same(t, "both", []string{record(t, f, kernel.Transactions, "mystery").CategoryID, record(t, f, kernel.Transactions, "whole-4").CategoryID}, []string{"fun", "groceries"})
+}
+
+// What the drawer lists can be chosen, also for money back that is linked with its purchase as well as marked.
+func TestTheDrawerListsWhatCanBeChosen(t *testing.T) {
+	f, api := household(t)
+	back := spent("marked-back", "Shop", "", day(9), -3_00)
+	back.MoneyBack = true
+	kerneltest.Seed(t, f, kernel.Transactions, back)
+	kerneltest.Seed(t, f, kernel.TxnLinks, domain.RefundLink("mystery", back.ID, day(9)))
+	for _, id := range []string{back.ID, "shoes-back", "mystery"} {
+		choices := filing(t, api, id, transactions.View{}).Categories
+		if len(choices) == 0 {
+			t.Errorf("%s: no category is listed", id)
+		}
+		for _, c := range choices {
+			if _, err := api.Categorize(t.Context(), transactions.Categorized{Transactions: refs(t, api, id), CategoryID: c.ID}); err != nil {
+				t.Errorf("%s is listed for %s and refused: %v", c.ID, id, err)
+			}
+		}
+	}
+}
+
+// A page that is still open offers a rule that another device has added by now.
+func TestARuleThatIsThereIsNotAddedAgain(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Rules, rules.Rule{ID: "there", Match: "xj99", SetCategoryID: "fun"})
+	done(t)(api.Categorize(t.Context(), transactions.Categorized{Transactions: refs(t, api, "mystery"), CategoryID: "fun", RuleID: "again"}))
+	same(t, "the rule, and the category", []any{exists(t, f, kernel.Rules, "again"), record(t, f, kernel.Transactions, "mystery").CategoryID}, []any{false, "fun"})
 }
 
 func TestRuleSuggestions(t *testing.T) {

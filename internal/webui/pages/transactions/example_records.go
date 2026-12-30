@@ -32,7 +32,7 @@ func (e *example) Review(_ context.Context, view transactions.View) (transaction
 		m := transactions.Merchant{
 			ID: r.ID, Payee: r.Payee, Transactions: []transactions.Ref{r.Ref}, From: r.Day, To: r.Day,
 			Total: kernel.Total{Amount: r.Amount}, Suggested: r.Suggested,
-			Accounts: []string{r.Account}, Members: r.Members, ForOthers: r.ForOthers,
+			Accounts: []string{r.Account}, Members: r.Members, ForOthers: r.ForOthers, ForHousehold: r.ForHousehold,
 		}
 		kind := transactions.TierOpen
 		switch {
@@ -180,13 +180,13 @@ func (e *example) Refs(_ context.Context, ids []string) ([]transactions.Ref, err
 func (e *example) Transaction(_ context.Context, id string) (transactions.Details, error) {
 	r, err := e.find(id)
 	r = needing(r)
-	out := transactions.Details{Row: r, Today: e.today, CanEdit: true, Source: transactions.SourceImported, ImportID: "june", ImportName: "December.csv", ImportForm: transactions.FormTable, BankText: strings.ToUpper(r.Payee) + " 0412"}
+	out := transactions.Details{Row: r, Today: e.today, NextBillDay: e.today.AddDate(0, 1, 0), CanEdit: true, Source: transactions.SourceImported, ImportID: "june", ImportName: "December.csv", ImportForm: transactions.FormTable, BankText: strings.ToUpper(r.Payee) + " 0412"}
 	out.CanSplit, out.CanTransfer = payment(r), payment(r)
 	out.Twice, out.Unpaired = r.Mark == transactions.MarkTwice, r.Mark == transactions.MarkUnpaired
 	switch id {
 	case "foods":
 		out.Note, out.Tags = "For the party on Saturday", []string{"party"}
-		out.Usual = &transactions.Usual{Low: money.New(3800, "USD"), High: money.New(5500, "USD"), Count: 12, Total: money.New(51040, "USD")}
+		out.Usual = &transactions.Usual{Low: money.New(3800, "USD"), High: money.New(5500, "USD"), Count: 12, Total: money.New(51040, "USD"), Listed: 12}
 		out.Similar = &transactions.Similar{ByShop: true, Rows: []transactions.Row{
 			{Ref: transactions.Ref{ID: "foods-1"}, Day: e.today.AddDate(0, 0, -7), Payee: r.Payee, Category: "Groceries", CategoryIcon: "groceries", Amount: money.New(-3840, "USD"), Flow: transactions.Out},
 			{Ref: transactions.Ref{ID: "foods-2"}, Day: e.today.AddDate(0, 0, -14), Payee: r.Payee, Category: "Groceries", CategoryIcon: "groceries", Amount: money.New(-5120, "USD"), Flow: transactions.Out},
@@ -241,7 +241,7 @@ func (e *example) Form(_ context.Context, id string, seed transactions.Seed) (tr
 	}
 	r, err := e.find(id)
 	amount := r.Amount.Abs()
-	out.Draft = transactions.Draft{ID: id, Amount: &amount, ComesIn: r.Flow == transactions.In, Payee: r.Payee, CategoryID: r.CategoryID, AccountID: r.AccountID, Day: r.Day, Cleared: r.Cleared, LeftOut: r.LeftOut}
+	out.Draft = transactions.Draft{ID: id, Amount: &amount, ComesIn: r.Flow == transactions.In, MoneyBack: r.MoneyBack, Payee: r.Payee, CategoryID: r.CategoryID, AccountID: r.AccountID, Day: r.Day, Cleared: r.Cleared, LeftOut: r.LeftOut}
 	out.Stamp, out.Transfer, out.OtherAccount, out.Split = r.Stamp, r.Flow == transactions.Moved, r.Other, r.Parts > 0
 	return out, err
 }
@@ -261,7 +261,7 @@ func (e *example) Read(_ context.Context, line string) (transactions.Reading, er
 
 func (e *example) Filing(_ context.Context, id string, view transactions.View) (transactions.Filing, error) {
 	r, err := e.find(id)
-	out := transactions.Filing{Row: r, CanEdit: true, CanRule: r.Payee != "", BankText: strings.ToUpper(r.Payee) + " 0412", Categories: choicesOf(exampleCategories)}
+	out := transactions.Filing{Row: needing(r), CanEdit: true, CanRule: r.Payee != "", BankText: strings.ToUpper(r.Payee) + " 0412", Categories: choicesOf(exampleCategories)}
 	if view.Review != transactions.NotWaiting {
 		waiting := e.needing()
 		waiting = slices.DeleteFunc(waiting, func(r transactions.Row) bool { return !payment(r) })

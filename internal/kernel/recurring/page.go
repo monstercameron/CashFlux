@@ -7,16 +7,18 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
-	"github.com/monstercameron/CashFlux/internal/pricecreep"
 	"github.com/monstercameron/CashFlux/internal/recurringview"
 	"github.com/monstercameron/CashFlux/internal/subscriptions"
+	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
 func (s service) Page(ctx context.Context, view View) (Page, error) {
@@ -25,7 +27,11 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		if err != nil {
 			return Page{}, err
 		}
-		page := Page{Today: b.Today, Base: b.base(), CanEdit: s.k.Allows(kernel.EditRecords), Items: items, CanSearch: len(items) >= searchFrom,
+		if err := kernel.Turn(r); err != nil {
+			return Page{}, err
+		}
+		canEdit := s.k.Allows(kernel.EditRecords)
+		page := Page{Today: b.Today, Base: b.base(), CanEdit: canEdit, CanTransfer: canEdit && b.canTransfer(), Items: items, CanSearch: len(items) >= searchFrom,
 			ToPost: b.unbooked.toPost()}
 		if err := b.addUp(&page); err != nil {
 			return Page{}, err
@@ -43,6 +49,9 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 			loads = append(loads, func() (err error) { page.Review, err = b.review(r); return err })
 		}
 		for _, load := range loads {
+			if err := kernel.Turn(r); err != nil {
+				return Page{}, err
+			}
 			if err := load(); err != nil {
 				return Page{}, err
 			}
@@ -54,10 +63,24 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 	})
 }
 
+// canTransfer reports whether the household has at least two active accounts that can move money.
+func (b records) canTransfer() bool {
+	usable := 0
+	for _, a := range b.Accounts {
+		if !a.Archived && transfer.CanReceive(a) {
+			usable++
+		}
+	}
+	return usable > 1
+}
+
 // register loads the records and describes the items.
 func (s service) register(r kernel.Reader, view View) (register, []Item, error) {
 	known, err := s.read(r)
 	if err != nil {
+		return register{}, nil, err
+	}
+	if err := kernel.Turn(r); err != nil {
 		return register{}, nil, err
 	}
 	b := register{records: known, view: view, items: map[string]Item{}}
@@ -78,13 +101,19 @@ func (b register) coming(r kernel.Reader, page *Page) error {
 	if err != nil {
 		return err
 	}
+	if err := kernel.Turn(r); err != nil {
+		return err
+	}
 	if page.Forecast, err = b.shown(f); err != nil {
 		return err
 	}
-	for _, d := range page.Forecast.Events {
+	for _, d := range slices.Concat(page.Forecast.Events, page.Forecast.OutsideCash) {
 		if d.State == Overdue {
 			page.Overdue = append(page.Overdue, d)
 		}
+	}
+	if err := b.absent(page); err != nil {
+		return err
 	}
 	if page.Opening, err = b.opening(f); err != nil {
 		return err
@@ -92,7 +121,27 @@ func (b register) coming(r kernel.Reader, page *Page) error {
 	if page.Ahead, err = b.stretches(f); err != nil {
 		return err
 	}
+	if err := kernel.Turn(r); err != nil {
+		return err
+	}
 	page.Needs, err = b.needs(r)
+	return err
+}
+
+// absent fills in the income that has not come in. Like Needs it is about the whole household, whatever the filters.
+func (b register) absent(page *Page) error {
+	gone, err := b.Absent()
+	if err != nil {
+		return err
+	}
+	for _, d := range gone {
+		row, err := b.row(d)
+		if err != nil {
+			return err
+		}
+		page.Absent = append(page.Absent, row)
+	}
+	page.AbsentTotal, _, err = b.Sums(gone)
 	return err
 }
 
@@ -102,7 +151,7 @@ func (b records) list(r kernel.Reader) ([]Item, error) {
 	if err != nil {
 		return nil, err
 	}
-	budgets, err := kernel.List(r, kernel.Budgets)
+	budgets, err := kernelread.HeldBudgets(r)
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +159,7 @@ func (b records) list(r kernel.Reader) ([]Item, error) {
 	if err != nil {
 		return nil, err
 	}
-	risen, err := b.risen()
+	risen, err := b.risen(b.names())
 	if err != nil {
 		return nil, err
 	}
@@ -139,8 +188,11 @@ func (b records) list(r kernel.Reader) ([]Item, error) {
 			DebtID: debts[item.ID], Debt: accountNames[debts[item.ID]], Provider: item.Provider,
 			Paused: item.Paused, PostsItself: item.Autopost, PaidByBiller: item.Autopay, SetAside: item.Smooths(),
 			CancelledOn: item.CancelledOn, FormulaName: formulas[item.ID]}
-		if budget, ok := pricecreep.BudgetFor(item, b.Accounts, categories, budgets); ok {
-			line.BudgetID, line.Budget = budget.ID, budget.Name
+		if err := b.wait(&line, item, accountNames); err != nil {
+			return nil, err
+		}
+		for _, budget := range budgeting.BudgetsOfBill(item, b.Accounts, categories, budgets) {
+			line.Budgets = append(line.Budgets, Choice{ID: budget.ID, Name: budget.Name})
 		}
 		switch {
 		case !item.Amount.IsNegative():
@@ -163,12 +215,38 @@ func (b records) list(r kernel.Reader) ([]Item, error) {
 	}
 	out = append(out, minimums...)
 	slices.SortStableFunc(out, func(a, b Item) int {
-		if a.NextDue.IsZero() != b.NextDue.IsZero() {
-			return a.CancelledOn.Compare(b.CancelledOn)
+		if none := a.NextDue.IsZero(); none != b.NextDue.IsZero() {
+			if none {
+				return 1
+			}
+			return -1
 		}
 		return cmp.Or(a.NextDue.Compare(b.NextDue), cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)))
 	})
 	return out, nil
+}
+
+// names are those by which charges are compared, of all items.
+func (b records) names() map[string]bool {
+	out := make(map[string]bool, len(b.Items))
+	for _, item := range b.Items {
+		out[subscriptions.ConfirmKey(item.Label)] = true
+	}
+	return out
+}
+
+// wait says on a line why its item waits, which has no due date then.
+func (b records) wait(line *Item, item domain.Recurring, accountNames map[string]string) (err error) {
+	if line.Waits, err = b.Waits(item); err != nil {
+		return err
+	}
+	if line.Waits != "" {
+		line.NextDue = time.Time{}
+	}
+	if line.Waits == WaitsArchived {
+		line.DebtID, line.Debt = item.PaysAccountID, accountNames[item.PaysAccountID]
+	}
+	return nil
 }
 
 // minimums describes the minimum payments of debts that no item pays, so that what goes out by month
@@ -200,7 +278,7 @@ func (b records) addUp(page *Page) error {
 	}
 	kinds, counts := map[Kind]*sums{}, map[Kind]int{}
 	for _, item := range page.Items {
-		if !item.InUse() {
+		if !item.counts() {
 			continue
 		}
 		if kinds[item.Kind] == nil {
@@ -221,7 +299,7 @@ func (b records) addUp(page *Page) error {
 		}
 	}
 	for i, item := range page.Items {
-		if !item.InUse() || item.Year == nil {
+		if !item.counts() || item.Year == nil {
 			continue
 		}
 		whole := page.Out.Year
@@ -242,17 +320,32 @@ func (b records) addUp(page *Page) error {
 const dearerMonths = 12
 
 // risen returns by how many percent the last price change raised a charge, by name, while that is less
-// than dearerMonths ago. What was entered for a later day has not been charged yet.
-func (b records) risen() (map[string]int, error) {
-	rated := make([]domain.Transaction, 0, len(b.Transactions)/2)
-	for _, t := range b.Transactions {
+// than dearerMonths ago. It looks at the charges with these names only, each a subscriptions.ConfirmKey.
+// What was entered for a later day has not been charged yet.
+func (b records) risen(names map[string]bool) (map[string]int, error) {
+	if len(names) == 0 {
+		return map[string]int{}, nil
+	}
+	var failed error
+	matched := make(map[string]bool, 64)
+	rated := picked(b.Transactions, func(t *domain.Transaction) bool {
+		if failed != nil || !t.IsExpense() {
+			return false
+		}
+		want, seen := matched[t.Desc]
+		if !seen {
+			want = names[subscriptions.ConfirmKey(t.Desc)]
+			matched[t.Desc] = want
+		}
+		if !want || dateutil.CalendarDayUTC(t.Date).After(b.Today) {
+			return false
+		}
 		value, err := b.Value(t.Amount)
-		if err != nil {
-			return nil, err
-		}
-		if value != nil && t.IsExpense() && !dateutil.CalendarDayUTC(t.Date).After(b.Today) {
-			rated = append(rated, t)
-		}
+		failed = err
+		return value != nil
+	})
+	if failed != nil {
+		return nil, failed
 	}
 	changes, err := subscriptions.DetectPriceChanges(rated, b.Rates, 3)
 	if err != nil {

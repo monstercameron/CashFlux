@@ -10,10 +10,11 @@ import (
 	"github.com/monstercameron/CashFlux/internal/docexpiry"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/fileuse"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/rules"
-	"github.com/monstercameron/CashFlux/internal/txntemplate"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
@@ -33,22 +34,54 @@ func (s service) Remove(ctx context.Context, accountID string) (kernel.Receipt, 
 			return err
 		}
 		if hasTxns {
-			var problems kernel.Problems
-			problems.Add("", ProblemHasTransactions, account.Name)
-			return problems.Err()
+			return refuse("", ProblemHasTransactions)
 		}
-		for _, step := range []func(*kernel.Tx, string) error{
-			forgetDefaults, removeOwnRecords, detachGoals, detachRecords, detachAutomation, stopAutomatic, forgetValues,
-		} {
-			if err := step(tx, accountID); err != nil {
-				return err
-			}
+		sold, err := soldFrom(tx, accountID)
+		if err != nil {
+			return err
+		}
+		if sold {
+			return refuse("", ProblemHasSales)
+		}
+		if err := tellWhatGoes(tx, accountID); err != nil {
+			return err
+		}
+		if err := Forget(tx, accountID); err != nil {
+			return err
 		}
 		if _, err := kernel.Delete(tx, kernel.Accounts, accountID); err != nil {
 			return err
 		}
-		return removeFiles(tx, account.DocRefs)
+		gone, err := removeFiles(tx, account.DocRefs)
+		if err == nil {
+			tellFiles(tx, gone)
+		}
+		return err
 	})
+}
+
+// soldFrom reports whether investments were sold in the account. They stay in it when the rest of the
+// holding moves on, and the taxes of their year need them, so the account cannot go.
+func soldFrom(r kernel.Reader, accountID string) (bool, error) {
+	found := false
+	err := kernel.Each(r, kernel.RealizedSales, func(s domain.RealizedSale) error {
+		found = found || s.AccountID == accountID
+		return nil
+	})
+	return found, err
+}
+
+// Forget takes an account that is gone out of everything that names it. Remove uses it, and sync when the
+// other device added something for an account that this one removed.
+func Forget(tx *kernel.Tx, accountID string) error {
+	for _, step := range []func(*kernel.Tx, string) error{
+		forgetDefaults, removeOwnRecords, forgetStatement, detachGoals, detachRecords, detachAutomation,
+	} {
+		if err := step(tx, accountID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // forgetDefaults clears the household's and the members' choice of the account for new
@@ -96,7 +129,7 @@ func removeOwnRecords(tx *kernel.Tx, accountID string) error {
 			return removeWhere(tx, kernel.RealizedSales, func(s domain.RealizedSale) bool { return s.AccountID == accountID })
 		},
 		func() error {
-			return removeWhere(tx, kernel.Recurring, func(r domain.Recurring) bool { return r.AccountID == accountID })
+			return removeBills(tx, accountID)
 		},
 		func() error {
 			return removeWhere(tx, kernel.BalanceSnapshots, func(s domain.BalanceSnapshot) bool { return s.AccountID == accountID })
@@ -112,20 +145,56 @@ func removeOwnRecords(tx *kernel.Tx, accountID string) error {
 	return nil
 }
 
+// removeBills removes the bills that are paid from the account. What the months that are over count of them stays.
+func removeBills(tx *kernel.Tx, accountID string) error {
+	items, err := kernel.List(tx, kernel.Recurring)
+	if err != nil {
+		return err
+	}
+	for _, item := range items {
+		if item.AccountID != accountID {
+			continue
+		}
+		item.AccountID = ""
+		if item.RemovedOn.IsZero() {
+			err = kernelread.RemoveBill(tx, item)
+		} else {
+			err = kernel.Put(tx, kernel.Recurring, item)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// forgetStatement deletes the statement that somebody began to match and did not finish.
+func forgetStatement(tx *kernel.Tx, accountID string) error {
+	return kernel.ClearValue(tx, kernel.Values, reconcile.DraftKey(accountID))
+}
+
 func detachGoals(tx *kernel.Tx, accountID string) error {
-	return rewrite(tx, kernel.Goals, func(g *domain.Goal) outcome {
+	all, err := goalbook.All(tx, tx.Today())
+	if err != nil {
+		return err
+	}
+	for _, g := range all {
 		linked := slices.Contains(g.AccountIDs, accountID)
 		allocated := func(a domain.GoalAllocation) bool { return a.AccountID == accountID }
 		if g.AccountID != accountID && !linked && !slices.ContainsFunc(g.Allocations, allocated) {
-			return keep
+			continue
 		}
 		if g.AccountID == accountID {
 			g.AccountID = ""
+			g.DebtStart = nil
 		}
 		g.AccountIDs = without(g.AccountIDs, accountID)
 		g.Allocations = slices.DeleteFunc(slices.Clone(g.Allocations), allocated)
-		return change
-	})
+		if err := goalbook.Put(tx, g); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // detachRecords takes the account off records that stay useful without it.
@@ -160,6 +229,15 @@ func detachRecords(tx *kernel.Tx, accountID string) error {
 	}); err != nil {
 		return err
 	}
+	if err := rewrite(tx, kernel.Recurring, func(r *domain.Recurring) outcome {
+		if r.PaysAccountID != accountID {
+			return keep
+		}
+		r.PaysAccountID = ""
+		return change
+	}); err != nil {
+		return err
+	}
 	return rewrite(tx, kernel.Transactions, func(t *domain.Transaction) outcome {
 		if t.BillAccountID != accountID {
 			return keep
@@ -175,18 +253,22 @@ func detachAutomation(tx *kernel.Tx, accountID string) error {
 		return err
 	}
 	return rewrite(tx, kernel.Workflows, func(w *workflow.Workflow) outcome {
-		uses := func(a workflow.Action) bool {
-			return a.Kind == workflow.ActionTransfer && (a.TransferFromAccountID == accountID || a.TransferToAccountID == accountID)
-		}
-		if !slices.ContainsFunc(w.Actions, uses) {
+		if !slices.ContainsFunc(w.Actions, moves(accountID)) {
 			return keep
 		}
-		w.Actions = slices.DeleteFunc(slices.Clone(w.Actions), uses)
+		w.Actions = slices.DeleteFunc(slices.Clone(w.Actions), moves(accountID))
 		if len(w.Actions) == 0 {
 			w.Actions, w.Enabled = nil, false
 		}
 		return change
 	})
+}
+
+// moves reports of a step of a workflow whether it moves money out of an account or into it.
+func moves(accountID string) func(workflow.Action) bool {
+	return func(a workflow.Action) bool {
+		return a.Kind == workflow.ActionTransfer && (a.TransferFromAccountID == accountID || a.TransferToAccountID == accountID)
+	}
 }
 
 // ruleWithout takes a deleted account out of a rule. A rule that asks for the account can never
@@ -218,49 +300,29 @@ func ruleWithout(r *rules.Rule, accountID string) outcome {
 	return result
 }
 
-// forgetValues removes the account's unfinished reconciliation and the quick-add favourites that
-// post to it.
-func forgetValues(tx *kernel.Tx, accountID string) error {
-	if err := kernel.ClearValue(tx, kernel.Values, reconcile.DraftKey(accountID)); err != nil {
-		return err
-	}
-	raw, ok, err := kernel.Value(tx, kernel.Values, txntemplate.Key)
-	if err != nil || !ok {
-		return err
-	}
-	favourites, err := txntemplate.Unmarshal(raw)
-	if err != nil {
-		return err
-	}
-	count := len(favourites.Items)
-	favourites.Items = slices.DeleteFunc(favourites.Items, func(t domain.TxnTemplate) bool { return t.AccountID == accountID })
-	if len(favourites.Items) == count {
-		return nil
-	}
-	if raw, err = txntemplate.Marshal(favourites); err != nil {
-		return err
-	}
-	return kernel.SetValue(tx, kernel.Values, txntemplate.Key, raw)
-}
-
-// removeFiles deletes the attached files nothing else uses.
-func removeFiles(tx *kernel.Tx, refs []domain.AccountDocRef) error {
+// removeFiles deletes the attached files nothing else uses, and says how many that were.
+func removeFiles(tx *kernel.Tx, refs []domain.AccountDocRef) (int, error) {
 	if len(refs) == 0 {
-		return nil
+		return 0, nil
 	}
 	uses, err := fileuse.Of(tx, tx.Now())
 	if err != nil {
-		return err
+		return 0, err
 	}
+	gone := 0
 	for _, ref := range refs {
 		if len(uses[ref.ArtifactID]) > 0 {
 			continue
 		}
-		if _, err := kernel.Delete(tx, kernel.Artifacts, ref.ArtifactID); err != nil {
-			return err
+		was, err := kernel.Delete(tx, kernel.Artifacts, ref.ArtifactID)
+		if err != nil {
+			return 0, err
+		}
+		if was {
+			gone++
 		}
 	}
-	return nil
+	return gone, nil
 }
 
 // outcome says what becomes of a record.

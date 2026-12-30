@@ -5,9 +5,11 @@ package accounts
 
 import (
 	"context"
+	"net/url"
+	"strings"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/institution"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
 
@@ -15,8 +17,8 @@ import (
 type API interface {
 	// Page returns the page of accounts.
 	Page(ctx context.Context, view View) (Page, error)
-	// Details returns one account with its balance of the last days, or of all of them for 0.
-	Details(ctx context.Context, accountID string, days int) (Details, error)
+	// Details returns one account with its balance of the last calendar months, or of all of them for 0.
+	Details(ctx context.Context, accountID string, months int) (Details, error)
 	// Checks returns the balances of all accounts in use, to go through with the banks at hand.
 	Checks(ctx context.Context) (Checks, error)
 	// SetFolded folds a group of the page or unfolds it.
@@ -26,32 +28,43 @@ type API interface {
 
 	// Form returns what the form for an account shows. An empty id is a new account.
 	Form(ctx context.Context, accountID string) (Form, error)
+	// PreviewEdit says how many already-booked loan months Edit would change and by how much what
+	// is owed would change. It saves nothing.
+	PreviewEdit(ctx context.Context, edit Edit) (EditPreview, error)
 	// Add creates an account.
 	Add(ctx context.Context, draft Draft) (kernel.Receipt, error)
-	// Edit changes an account, and corrects its balance in the same step when asked to.
+	// Edit changes an account, and corrects its balance in the same step when asked to. When a
+	// loan has booked interest and the rate changes, RateKind must say whether the old rate was
+	// wrong or the rate changed on RateFrom.
 	Edit(ctx context.Context, edit Edit) (kernel.Receipt, error)
-	// SetInstitution says where an account is held. A name from the directory links its entry, any
-	// other text is kept as it is, and no text clears it.
-	SetInstitution(ctx context.Context, accountID, name string) (InstitutionChoice, error)
 	// Balance returns what an account holds today.
 	Balance(ctx context.Context, accountID string) (Balance, error)
 	// PreviewBalance says what SetBalance would do.
 	PreviewBalance(ctx context.Context, accountID string, update BalanceUpdate) (Balance, error)
-	// SetBalance makes the balance of an account on one day what the person says it was. The
-	// difference is booked as a correction, which replaces the previous one.
+	// SetBalance makes the balance of an account on one day what the person says it was. The difference is booked as a
+	// correction on that day, which replaces one of the same day. Earlier and later days that somebody named keep the
+	// balance that was said, also when entries for days before them arrive later: a correction only stood in
+	// for those. What is typed for the day itself after its balance was read comes on top. Only the balance of
+	// today marks the account as checked today.
 	SetBalance(ctx context.Context, accountID string, update BalanceUpdate) (kernel.Receipt, error)
 
 	// SetArchived puts an account away or brings it back. Its history and any default that names
 	// it stay, so restoring it restores those choices.
 	SetArchived(ctx context.Context, accountID string, archived bool) (kernel.Receipt, error)
-	// Remove deletes an account that no transaction uses, with everything that refers to it.
+	// Remove deletes an account that no transaction uses and in which nothing was sold, with everything
+	// that refers to it.
 	Remove(ctx context.Context, accountID string) (kernel.Receipt, error)
+	// SeparateCurrencies puts the entries that are in another currency than their account, and that its balance
+	// leaves out, into an account of their own for each currency. It begins with nothing, and no amount is
+	// converted. Only two devices that met can leave such entries, see Concern OtherCurrency.
+	SeparateCurrencies(ctx context.Context, accountID string) (kernel.Receipt, error)
 	// ConfirmBalances records that the balances of the accounts are right as of now.
 	ConfirmBalances(ctx context.Context, accountIDs ...string) (kernel.Receipt, error)
 	// SetHouseholdDefault chooses the account new transactions start on. An empty id clears it.
 	SetHouseholdDefault(ctx context.Context, accountID string) (kernel.Receipt, error)
-	// SetMemberDefault does the same for one member, ahead of the household's choice.
-	SetMemberDefault(ctx context.Context, memberID, accountID string) (MemberDefault, error)
+	// SetMemberDefault does the same for the member who uses the app, ahead of the household's choice. Everybody
+	// chooses for themselves only, also somebody who can only look.
+	SetMemberDefault(ctx context.Context, accountID string) (kernel.Receipt, error)
 
 	// Reconciliation compares an account with a statement. Without one it takes up the unfinished
 	// reconciliation, if there is one.
@@ -82,6 +95,8 @@ type API interface {
 	// Sweeps returns the rules that keep an amount in an account and move the rest, with the
 	// transfers they suggest today.
 	Sweeps(ctx context.Context) (Sweeps, error)
+	// SweepForm returns the accounts that a new rule can use.
+	SweepForm(ctx context.Context) (SweepForm, error)
 	// AddSweepRule creates a rule.
 	AddSweepRule(ctx context.Context, draft SweepDraft) (kernel.Receipt, error)
 	// RemoveSweepRule deletes a rule. What it moved before stays.
@@ -103,7 +118,7 @@ type API interface {
 	// AttachDocument keeps a file with an account. When it runs out soon, a task reminds of it.
 	AttachDocument(ctx context.Context, draft DocumentDraft, reminder RenewalTask) (kernel.Receipt, error)
 	// RemoveDocument takes a file off an account, and deletes it when nothing else uses it.
-	RemoveDocument(ctx context.Context, accountID, fileID string, reminder RenewalTask) (RemovedDocument, error)
+	RemoveDocument(ctx context.Context, accountID, fileID string, reminder RenewalTask) (kernel.Receipt, error)
 	// RemindOfRenewals adds a task for each document that runs out within 30 days, and completes
 	// the tasks whose document was renewed. The app calls it when it starts. A task that somebody
 	// undid or deleted does not come back.
@@ -115,9 +130,13 @@ type API interface {
 	// RepairDebt gives such a debt the sign every other account has, with all its entries at once. The
 	// app calls it when it starts and after records came in from elsewhere, and a page when a person
 	// has chosen how to read the entries in question. A balance that was checked and an agreement with
-	// a statement stay as they are, or nothing is changed. It cannot be undone, only restored.
+	// a statement stay as they are, or nothing is changed. Once it is undone, only a person can ask for it
+	// again (DebtLeft).
 	RepairDebt(ctx context.Context, accountID string, repair DebtRepair) (kernel.Receipt, error)
 
+	// Groups returns the household's own groups in its order, also one that holds nothing or only archived
+	// accounts, which Page has nothing to list for.
+	Groups(ctx context.Context) (Groups, error)
 	// GroupForm returns what the form for a group shows. An empty id is a new group.
 	GroupForm(ctx context.Context, groupID string) (GroupForm, error)
 	// AddGroup creates a group at the end of the list. Its accounts leave their previous groups.
@@ -127,27 +146,14 @@ type API interface {
 	// RemoveGroup deletes a group. Its accounts stay, without a group.
 	RemoveGroup(ctx context.Context, groupID string) (kernel.Receipt, error)
 
-	// Institutions returns the directory in the order of its names.
+	// Institutions returns the directory in the order of its names, with those that accounts only have the name of.
 	Institutions(ctx context.Context) (Institutions, error)
-	// AddInstitution creates an institution.
+	// AddInstitution creates an institution. Accounts that have only its name are held there from then on.
 	AddInstitution(ctx context.Context, draft InstitutionDraft) (kernel.Receipt, error)
 	// EditInstitution replaces an institution's details.
 	EditInstitution(ctx context.Context, edit InstitutionEdit) (kernel.Receipt, error)
 	// RemoveInstitution deletes an institution. Its accounts keep the name as text.
 	RemoveInstitution(ctx context.Context, institutionID string) (kernel.Receipt, error)
-}
-
-// InstitutionChoice is the outcome of naming an institution: the name the account now shows.
-type InstitutionChoice struct {
-	kernel.Receipt
-	Name string
-}
-
-// MemberDefault is the outcome of choosing a member's default account.
-type MemberDefault struct {
-	kernel.Receipt
-	// Member is the member's name.
-	Member string
 }
 
 // GroupDraft is a new group as filled in on a form.
@@ -165,9 +171,24 @@ type GroupEdit struct {
 	Stamp kernel.Stamp
 }
 
+// Groups are the groups that a household made for its accounts.
+type Groups struct {
+	Rows    []GroupRow
+	CanEdit bool
+}
+
+// GroupRow is one group and how many accounts are in it. Archived are those of them that are not in use.
+type GroupRow struct {
+	ID, Name           string
+	Accounts, Archived int
+}
+
 // GroupForm is a group with the accounts it could hold.
 type GroupForm struct {
+	// GroupEdit names only accounts of Choices. Archived ones stay in the group, see EditGroup.
 	GroupEdit
+	// Archived counts the accounts of the group that are not among the choices, because they are archived.
+	Archived int
 	// Choices are the active accounts, by name.
 	Choices []GroupChoice
 	CanEdit bool
@@ -177,8 +198,6 @@ type GroupForm struct {
 type GroupChoice struct {
 	AccountID string
 	Name      string
-	Type      domain.AccountType
-	Included  bool
 	// OtherGroup is the name of the group the account would leave, or "".
 	OtherGroup string
 }
@@ -193,6 +212,25 @@ type InstitutionDraft struct {
 	SupportPhone string
 	SupportURL   string
 	Note         string
+	// Known is the name that accounts have the institution under, when it was only a name until now.
+	Known string
+}
+
+// Site is the website as a link, or nil. A record from elsewhere can hold any text there, and nothing but a website may
+// become a link.
+func (d InstitutionDraft) Site() *url.URL {
+	text, err := institution.NormalizeURL(d.SupportURL)
+	if err != nil || text == "" {
+		return nil
+	}
+	if !strings.Contains(text, "://") {
+		text = "https://" + text // people leave out the scheme
+	}
+	site, err := url.Parse(text)
+	if err != nil {
+		return nil
+	}
+	return site
 }
 
 // InstitutionEdit is a changed institution. Stamp is the one the form was opened with.
@@ -207,17 +245,19 @@ type Institutions struct {
 	CanEdit bool
 }
 
-// InstitutionRow is one institution and how many accounts are held there.
+// InstitutionRow is one institution and how many accounts are held there. Archived are those of them that are
+// not in use. One that accounts only have the name of has no ID: AddInstitution makes a record of it.
 type InstitutionRow struct {
 	InstitutionEdit
-	// Swatch is the colour to draw, which is the standard one when none is chosen.
-	Swatch   string
-	Accounts int
+	// Key tells the rows apart.
+	Key                string
+	Accounts, Archived int
 }
 
 // The problems commands report.
 const (
 	ProblemHasTransactions  = "accounts.problem.hasTransactions"
+	ProblemHasSales         = "accounts.problem.hasSales" // investments that were sold in it
 	ProblemDefaultArchived  = "accounts.problem.defaultArchived"
 	ProblemGroupName        = "accounts.problem.groupName"
 	ProblemInstitutionName  = "accounts.problem.institutionName"
@@ -229,16 +269,33 @@ const (
 	// and ProblemCustom the label of the field.
 	ProblemMissing     = "accounts.problem.missing"
 	ProblemUnusable    = "accounts.problem.unusable"
+	ProblemTooLarge    = "accounts.problem.tooLarge"
 	ProblemRange       = "accounts.problem.range"
+	ProblemDayOfMonth  = "accounts.problem.dayOfMonth" // a payment or statement day; an empty one is none
 	ProblemNegative    = "accounts.problem.negative"
+	ProblemDebtSign    = "accounts.problem.debtSign" // a minus sign typed on a debt balance form that already asks "You owe" / "In your favor"
 	ProblemShares      = "accounts.problem.shares"
 	ProblemHandleTaken = "accounts.problem.handleTaken"
+	ProblemNameTaken   = "accounts.problem.nameTaken" // the same without a formula name; its argument is the other account
 	ProblemCustom      = "accounts.problem.custom"
+	ProblemBankGone    = "accounts.problem.bankGone" // the institution was deleted while the form was open
+	// ProblemRateKind means booked interest exists and the rate changed without saying whether the
+	// old rate was wrong or the rate changed on a day.
+	ProblemRateKind = "accounts.problem.rateKind"
 
 	ProblemCurrencyFixed = "accounts.problem.currencyFixed"
 	ProblemKindFixed     = "accounts.problem.kindFixed"
+	ProblemTaxKindFixed  = "accounts.problem.taxKindFixed"
 	ProblemArchived      = "accounts.problem.archived"
 	ProblemFutureBalance = "accounts.problem.futureBalance"
+	// ProblemOpening is for an account with a starting balance beyond every sum or in another currency, which only damage can leave. Its
+	// argument is the account.
+	ProblemOpening = "accounts.problem.opening"
+	// ProblemMeanwhile is for a form whose balance is another one by now, which is its argument. What was typed can
+	// be saved over it. Owed and Favor word a debt balance without a minus sign.
+	ProblemMeanwhile      = "accounts.problem.meanwhile"
+	ProblemMeanwhileOwed  = "accounts.problem.meanwhileOwed"
+	ProblemMeanwhileFavor = "accounts.problem.meanwhileFavor"
 
 	// ProblemNotOnStatement has the description of the transaction as its argument,
 	// ProblemDifference the money that is unexplained.
@@ -256,6 +313,9 @@ const (
 	ProblemOtherCurrency   = "accounts.problem.otherCurrency"
 	ProblemBalanceUnknown  = "accounts.problem.balanceUnknown"
 	ProblemReservedUnknown = "accounts.problem.reservedUnknown"
+	// ProblemComingRate means that the account still has to pay something in currencies without an exchange rate.
+	// Its arguments are the name of the account and the currencies.
+	ProblemComingRate = "accounts.problem.comingRate"
 
 	ProblemAutomaticAccount = "accounts.problem.automaticAccount"
 	ProblemAutomaticRate    = "accounts.problem.automaticRate"
@@ -273,10 +333,9 @@ const (
 	ProblemDebtStatement = "accounts.problem.debtStatement"
 	ProblemNoCopy        = "accounts.problem.noCopy"
 	// ProblemDebtMove refuses to take an entry off a debt that still waits for its conversion. Its
-	// argument is the name of the debt. ProblemDebtFinal is why a conversion cannot be undone.
+	// argument is the name of the debt.
 	// ProblemDebtRestore refuses to undo what was done before the conversion of the debt it names.
 	ProblemDebtMove    = "accounts.problem.debtMove"
-	ProblemDebtFinal   = "accounts.problem.debtFinal"
 	ProblemDebtRestore = "accounts.problem.debtRestore"
 
 	// ProblemFileTooLarge has the largest size in megabytes as its argument.

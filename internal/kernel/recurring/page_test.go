@@ -15,6 +15,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/billmatch"
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -214,6 +215,10 @@ func TestForecastsAndAgendasAgree(t *testing.T) {
 			for i, due := range item.DueDates(day(3, 1), day(4, 20)) {
 				switch r.IntN(5) {
 				case 0:
+					if item.Paused {
+						mustDo(t, f, func(tx *kernel.Tx) error { return mark(tx, bills.RecurringBill(item.ID), due, f.Clock.Now()) })
+						break
+					}
 					if _, err := api.MarkPaid(t.Context(), bills.RecurringBill(item.ID), due); err != nil {
 						t.Fatal(err)
 					}
@@ -320,6 +325,60 @@ func TestAnOverdraftIsPartOfTheForecast(t *testing.T) {
 	}
 	if !got.NextIncome.IsZero() || !got.To.Equal(day(4, 17)) || got.Tight != Calm {
 		t.Errorf("income %v, to %v, %s", got.NextIncome, got.To, got.Tight)
+	}
+}
+
+// Two overdrawn accounts that pay a bill are both named, and the one that lacks more comes first.
+func TestTheLargerOverdraftIsNamedFirst(t *testing.T) {
+	second := bill("phone", day(3, 21))
+	second.AccountID = "sav"
+	f, api := setup(t, bill("gym", day(3, 20)), second)
+	savings := yen(usd(-500_00))
+	savings.ID, savings.Currency = "sav", "USD"
+	kerneltest.Seed(t, f, kernel.Accounts, savings)
+	kerneltest.Seed(t, f, kernel.Transactions, spend("x", "Shop", day(3, 1), usd(-200_00)))
+	page, err := api.Page(t.Context(), View{SkipReview: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var named []string
+	for _, need := range page.Needs {
+		if need.Kind == AccountOverdrawn {
+			named = append(named, need.ID)
+		}
+	}
+	if !slices.Equal(named, []string{"sav", "chk"}) {
+		t.Errorf("named %v", named)
+	}
+}
+
+// ¥5,000 is a larger number than $40.00 and less money.
+func TestAnOverdraftIsAsLargeAsItIsWorth(t *testing.T) {
+	second := bill("phone", day(3, 21))
+	second.AccountID, second.Amount = "yen", money.New(-900, "JPY")
+	f, api := setup(t, bill("gym", day(3, 20)), second)
+	mustDo(t, f, func(tx *kernel.Tx) error {
+		household, err := kernel.Settings(tx)
+		if err != nil {
+			return err
+		}
+		household.FXRates = currency.Quotes(map[string]float64{"JPY": 0.0065})
+		return kernel.PutSettings(tx, household)
+	})
+	kerneltest.Seed(t, f, kernel.Accounts, yen(money.New(-5000, "JPY")))
+	kerneltest.Seed(t, f, kernel.Transactions, spend("x", "Shop", day(3, 1), usd(-40_00)))
+	page, err := api.Page(t.Context(), View{SkipReview: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var named []string
+	for _, need := range page.Needs {
+		if need.Kind == AccountOverdrawn {
+			named = append(named, need.ID)
+		}
+	}
+	if !slices.Equal(named, []string{"chk", "yen"}) {
+		t.Errorf("named %v", named)
 	}
 }
 
@@ -631,9 +690,10 @@ func answers(t *testing.T, api API) (answered []string) {
 }
 
 func TestQueriesReportBrokenRecords(t *testing.T) {
-	// Paying later needs no names, and only one item looks at goals.
+	// Paying later needs no budgets, and only one item looks at goals. What a debt asks for needs the names of the
+	// categories, which can say that something on a card is interest.
 	for table, fine := range map[string][]string{
-		"recurring": nil, "accounts": nil, "transactions": nil, "categories": {"later"}, "budgets": {"later"},
+		"recurring": nil, "accounts": nil, "transactions": nil, "categories": nil, "budgets": {"later"},
 		"goals": {"choices", "export", "later", "month", "page", "review"},
 	} {
 		f, api := lived(t)
@@ -654,12 +714,12 @@ func TestQueriesReportBrokenRecords(t *testing.T) {
 			t.Errorf("%s: nothing was reported", table)
 		}
 	}
-	for key, space := range map[string]kernel.Keyspace{confirmedKey: kernel.Values, bills.PlanKey: kernel.Values, bills.PaidKey: kernel.Values, bills.KeepKey: kernel.Values, recurringreview.DecisionsKey: kernel.SettingValues} {
+	for key, space := range map[string]kernel.Keyspace{confirmedKey: kernel.Values, bills.CardDeclinedKey: kernel.Values, bills.PlanKey: kernel.Values, bills.PaidKey: kernel.Values, bills.KeepKey: kernel.Values, recurringreview.DecisionsKey: kernel.SettingValues} {
 		f, api := lived(t)
 		f.Unreadable("a page names what it cannot read")
 		mustDo(t, f, func(tx *kernel.Tx) error { return kernel.SetValue(tx, space, key, "[") })
-		if _, err := api.Page(t.Context(), View{}); err == nil {
-			t.Errorf("%s: nothing was reported", key)
+		if _, err := api.Page(t.Context(), View{}); err != nil {
+			t.Errorf("%s: one saved value closes the page: %v", key, err)
 		}
 	}
 }

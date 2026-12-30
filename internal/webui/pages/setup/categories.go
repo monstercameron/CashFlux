@@ -46,16 +46,31 @@ func (d startDraft) picked() []setup.Starter {
 	return out
 }
 
+// starterName is the name of a category of the set in the language of the page.
+func starterName(ctx context.Context, starter setup.Starter) string {
+	key := "web.setup.starter." + starter.Key
+	if text := i18n.T(ctx, key); text != key {
+		return text
+	}
+	return starter.Name
+}
+
 // categoryForm offers the set of the kernel with everything ticked. Its button says how many are added.
 func (g *guide) categoryForm(ctx context.Context) h.Node {
+	same := func(a, b setup.Page) bool { return slices.Equal(a.Starters, b.Starters) }
+	return design.Anew(ctx, g.page, same, g.askCategories)
+}
+
+func (g *guide) askCategories(ctx context.Context, page setup.Page) h.Node {
 	var initial startDraft
-	for _, starter := range g.data.Peek().Starters {
+	for _, starter := range page.Starters {
+		starter.Name = starterName(ctx, starter)
 		initial.Lines = append(initial.Lines, startLine{Starter: starter, On: true})
 	}
 	var model *validate.TypedForm[startDraft]
 	added := 0
 	counted := func(key string, count int) string {
-		return i18n.Plural(ctx, key, float64(count), i18n.Int("count", count))
+		return design.Plural(ctx, key, count)
 	}
 	return ask(ctx, g, asked[startDraft]{
 		step: setup.Categories, initial: initial,

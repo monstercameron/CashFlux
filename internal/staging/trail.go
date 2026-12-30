@@ -6,8 +6,11 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"slices"
 
+	"github.com/monstercameron/CashFlux/internal/dedupe"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/importtrail"
 )
 
 // TrailPrefix is what the names of trails start with among the household's named values. The id of
@@ -63,8 +66,11 @@ func (t Trail) Text() (string, error) {
 	return string(raw), nil
 }
 
-// ReadTrail reads a value that was kept.
+// ReadTrail reads a value that was kept. Without one the trail is empty.
 func ReadTrail(text string) (Trail, error) {
+	if text == "" {
+		return nil, nil
+	}
 	var t Trail
 	if err := json.Unmarshal([]byte(text), &t); err != nil {
 		return nil, fmt.Errorf("staging: decode import trail: %w", err)
@@ -157,4 +163,22 @@ func next(ids map[string][]string, key string, taken map[string]bool) string {
 	}
 	delete(ids, key)
 	return ""
+}
+
+// Files returns a trail as other files are compared with it, one for each account.
+func (t Trail) Files(importID string) []importtrail.File {
+	var out []importtrail.File
+	for _, e := range t {
+		accountID, day, amount, text, ok := dedupe.ReadKey(e.Key)
+		if e.LinkedBefore != nil || !ok {
+			continue
+		}
+		at := slices.IndexFunc(out, func(f importtrail.File) bool { return f.AccountID == accountID })
+		if at < 0 {
+			at = len(out)
+			out = append(out, importtrail.File{ID: importID, AccountID: accountID, Format: "earlier " + importID, Earlier: true})
+		}
+		out[at].Lines = append(out[at].Lines, importtrail.Line{ID: e.ID, Says: []importtrail.Said{{Day: day, Text: text, Amount: amount}}})
+	}
+	return out
 }

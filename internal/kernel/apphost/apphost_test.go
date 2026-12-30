@@ -156,6 +156,7 @@ func (r *recorder) Committed(_ context.Context, receipt kernel.Receipt) {
 }
 
 func TestIdentityObserversAndAreas(t *testing.T) {
+	t.Parallel()
 	seen := &recorder{}
 	app, h := newHost(t, Options{Observers: []kernel.Observer{seen}})
 	if got := h.Kernel.Actor(); got != (kernel.Actor{Role: domain.RoleOwner}) {

@@ -49,15 +49,15 @@ func (v *view) sheet(ctx context.Context) h.Node {
 			}
 			return id
 		},
-		Close: func() { v.rc.SetQuery(detailsKey, "") },
+		Close: func() { design.CloseDrawer(v.rc, detailsKey) },
 		Title: func(string) kit.Text { return kit.Fn(func(t *rx.Track) string { return loan(t).Name }) },
 		Body: func(ctx context.Context, _ string, _ func()) h.Node {
 			items := []func(context.Context) h.Node{func(ctx context.Context) h.Node { return known(ctx, page, loan) }}
-			if page(rx.Untracked()).CanEdit {
-				items = append(items, func(ctx context.Context) h.Node {
+			items = append(items, func(context.Context) h.Node {
+				return h.If(func(t *rx.Track) bool { return page(t).CanEdit }, func(ctx context.Context) h.Node {
 					return h.Div(design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "edit"}, Label: kit.Msg("web.loans.edit"), Variant: kit.Outline, OnClick: func() { v.edit(loan) }}))
 				})
-			}
+			})
 			return h.Div(h.Data("record", ""), widgets.Stack(ctx, widgets.StackOpts{Items: items}))
 		},
 	})
@@ -71,9 +71,10 @@ func (v *view) edit(loan rx.Getter[loans.Loan]) {
 
 // known are the details, and what follows from them.
 func known(ctx context.Context, page rx.Getter[loans.Page], loan rx.Getter[loans.Loan]) h.Node {
+	language := design.Tongue(ctx)
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 		func(context.Context) h.Node {
-			return h.Key(func(t *rx.Track) string { return fmt.Sprint(facts(ctx, loan(t), page(t).Today)) }, func(ctx context.Context, _ string) h.Node {
+			return design.Rewritten(ctx, func(t *rx.Track) string { return fmt.Sprint(facts(ctx, loan(t), page(t).Today)) }, func(ctx context.Context) h.Node {
 				var items []widgets.Description
 				for _, f := range facts(ctx, loan(rx.Untracked()), page(rx.Untracked()).Today) {
 					items = append(items, widgets.Description{Term: kit.Msg("web.loans.fact." + f.key), Value: kit.Lit(f.text)})
@@ -83,7 +84,7 @@ func known(ctx context.Context, page rx.Getter[loans.Page], loan rx.Getter[loans
 		},
 		func(context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return loan(t).Facts.LastWhy != loans.LastSame }, func(ctx context.Context) h.Node {
-				return h.P(ds.Muted, h.Text(func(t *rx.Track) string { return lastPayment(ctx, loan(t).Facts) }))
+				return h.P(ds.Muted, h.Text(func(t *rx.Track) string { _ = language(t); return lastPayment(ctx, loan(t).Facts) }))
 			})
 		},
 		func(context.Context) h.Node {
@@ -96,7 +97,7 @@ func known(ctx context.Context, page rx.Getter[loans.Page], loan rx.Getter[loans
 
 // lastPayment says why the last payment is not the same as the others.
 func lastPayment(ctx context.Context, f loans.Facts) string {
-	return i18n.T(ctx, "web.loans.last."+string(f.LastWhy), i18n.Str("amount", design.AmountText(f.LastPayment)), i18n.Str("count", strconv.Itoa(f.Left)))
+	return i18n.T(ctx, "web.loans.last."+string(f.LastWhy), i18n.Str("amount", design.AmountText(f.LastPayment)), i18n.Str("count", design.CountText(f.Left)))
 }
 
 // facts are the details somebody entered or that follow from them. What nobody said is left out.
@@ -113,10 +114,16 @@ func facts(ctx context.Context, l loans.Loan, today time.Time) []fact {
 		if l.Checked.IsZero() {
 			return i18n.T(ctx, "web.loans.fact.never")
 		}
-		return design.DayAlone(ctx, l.Checked, today)
+		return design.DayStarts(ctx, l.Checked, today)
 	})
 	add(f.Rate != nil, "rate", func() string { return design.RateText(*f.Rate) })
+	add(f.Next != nil, "nextRate", func() string {
+		return i18n.T(ctx, "web.loans.fact.nextRate.value", i18n.Str("rate", design.RateText(f.Next.Rate)), i18n.Str("day", design.DayAlone(ctx, f.Next.From, today)))
+	})
 	add(f.Payment != nil, "payment", func() string {
+		if f.Bill != "" {
+			return i18n.T(ctx, "web.loans.fact.fromBill", i18n.Str("amount", design.AmountText(*f.Payment)), design.Named("bill", f.Bill))
+		}
 		if amount := design.AmountText(*f.Payment); !f.WorkedOut {
 			return amount
 		}

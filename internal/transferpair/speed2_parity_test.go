@@ -22,7 +22,7 @@ func refNewSides(all []domain.Transaction, rates currency.Rates, accounts ...dom
 		}
 		if t.TransferGroupID != "" {
 			s.grouped[groupedSide{t.TransferGroupID, t.AccountID, t.TransferAccountID}] = t.ID
-		} else if side, ok := s.side(t); ok {
+		} else if side, ok := s.side(&t); ok {
 			s.alike[side] = append(s.alike[side], t.ID)
 		}
 	}

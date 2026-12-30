@@ -62,17 +62,6 @@ func ParseTodoTabPath(logicalPath string) (tab string, hasExplicitTab bool) {
 	}
 }
 
-// IsTodoPath reports whether logicalPath points at the To-do hub or one of its
-// tab sub-routes.
-func IsTodoPath(logicalPath string) bool {
-	p := strings.TrimSpace(logicalPath)
-	if idx := strings.IndexAny(p, "?#"); idx >= 0 {
-		p = p[:idx]
-	}
-	lower := strings.ToLower(strings.TrimRight(p, "/"))
-	return lower == "/todo" || strings.HasPrefix(lower, "/todo/")
-}
-
 // DefaultTodoTabRedirect builds a mount effect that canonicalizes bare "/todo"
 // or unknown "/todo/<unknown>" sub-routes to "/todo/list" without overriding a
 // newer navigation.

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/csvsafe"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -38,7 +39,7 @@ func TestTransactionsCSVRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("to csv: %v", err)
 	}
-	if !strings.HasPrefix(string(data), "id,date,account_id") {
+	if !strings.HasPrefix(string(data), csvsafe.Mark+"id,date,account_id") {
 		t.Errorf("missing/wrong header: %q", string(data)[:40])
 	}
 
@@ -97,7 +98,7 @@ func TestTransactionsCSVFormulaNeutralizationRoundTrip(t *testing.T) {
 				if err != nil {
 					t.Fatalf("export: %v", err)
 				}
-				reader := csv.NewReader(strings.NewReader(string(data)))
+				reader := csvReader(data)
 				records, err := reader.ReadAll()
 				if err != nil {
 					t.Fatalf("read exported CSV: %v", err)
@@ -269,7 +270,7 @@ func TestTransactionsCSVGuardDoesNotChangeNonTextColumns(t *testing.T) {
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
-	reader := csv.NewReader(strings.NewReader(string(data)))
+	reader := csvReader(data)
 	records, err := reader.ReadAll()
 	if err != nil {
 		t.Fatalf("read exported CSV: %v", err)
@@ -544,5 +545,112 @@ func TestCSVResilientScale(t *testing.T) {
 		if tx.Amount.Amount == 0 {
 			t.Errorf("imported transaction %s has zero amount", tx.ID)
 		}
+	}
+}
+
+func TestCSVRefusesAmbiguousAccountNamesMistypedYearsAndMinInt64Overflow(t *testing.T) {
+	accts := []CSVAccount{
+		{ID: "a1", Name: "Checking", Currency: "USD"},
+		{ID: "a2", Name: "checking ", Currency: "USD"},
+		{ID: "a3", Name: "Savings", Currency: "USD"},
+	}
+
+	t.Run("ambiguous_account_names_by_case_or_blanks", func(t *testing.T) {
+		csv := "date,payee,amount,account\n" +
+			"2026-06-01,Coffee,-5.00,Checking\n" +
+			"2026-06-02,Tea,-3.00,checking  \n" +
+			"2026-06-03,ExactByID,-7.00,a1\n" +
+			"2026-06-04,UniqueName,-9.00,SAVINGS \n"
+		txns, skipped, err := TransactionsFromCSVResilientForAccountList([]byte(csv), "USD", "", accts, nil)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(skipped) != 2 {
+			t.Fatalf("skipped = %d (want 2 ambiguous rows): %+v; txns=%+v", len(skipped), skipped, txns)
+		}
+		for _, s := range skipped {
+			if !strings.Contains(s.Reason, "multiple accounts") {
+				t.Errorf("line %d reason = %q, want mention of multiple accounts", s.Line, s.Reason)
+			}
+		}
+		if len(txns) != 2 || txns[0].AccountID != "a1" || txns[1].AccountID != "a3" {
+			t.Fatalf("txns = %+v, want a1 and a3", txns)
+		}
+	})
+
+	t.Run("mistyped_years_0_1_and_9999", func(t *testing.T) {
+		csv := "date,payee,amount,account\n" +
+			"0000-01-01,YearZero,-10.00,a3\n" +
+			"0001-01-01,YearOne,-10.00,a3\n" +
+			"9999-12-31,Year9999,-10.00,a3\n" +
+			"2026-06-01,GoodDay,-10.00,a3\n"
+		txns, skipped, err := TransactionsFromCSVResilientForAccountList([]byte(csv), "USD", "", accts, nil)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(txns) != 1 || len(skipped) != 3 {
+			t.Fatalf("txns=%d skipped=%d, want 1/3 (skipped=%+v)", len(txns), len(skipped), skipped)
+		}
+	})
+
+	t.Run("min_int64_and_20_digit_amounts_overflow", func(t *testing.T) {
+		csv := "date,payee,debit,credit,account\n" +
+			"2026-06-01,MinIntDebit,-92233720368547758.08,,a3\n" +
+			"2026-06-02,MinIntCredit,,-92233720368547758.08,a3\n" +
+			"2026-06-03,TwentyDigits,12345678901234567890.00,,a3\n"
+		txns, skipped, err := TransactionsFromCSVResilientForAccountList([]byte(csv), "USD", "", accts, nil)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(txns) != 0 || len(skipped) != 3 {
+			t.Fatalf("txns=%+v skipped=%+v, want 0 imported / 3 skipped", txns, skipped)
+		}
+		csvType := "date,payee,amount,type,account\n2026-06-01,MinIntOut,-92233720368547758.08,Debit,a3\n"
+		txns2, skipped2, err := TransactionsFromCSVResilientForAccountList([]byte(csvType), "USD", "", accts, nil)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(txns2) != 0 || len(skipped2) != 1 {
+			t.Fatalf("typed min int64: txns=%+v skipped=%+v, want 0/1", txns2, skipped2)
+		}
+	})
+}
+
+func TestCSVHonestFilesArchivedCollisionCapitals1949AndBirthdayNote(t *testing.T) {
+	accts := []CSVAccount{
+		{ID: "old-chk", Name: "Checking", Currency: "USD", Archived: true},
+		{ID: "new-chk", Name: "Checking", Currency: "USD", Archived: false},
+		{ID: "savings", Name: "Primary Savings", Currency: "USD", Archived: false},
+		{ID: "other-sav", Name: "Savings", Currency: "USD", Archived: false},
+	}
+	csv := "date,payee,desc,amount,account\n" +
+		"2026-06-01,Coffee,Morning,-5.00,Checking\n" +
+		"2026-06-02,Tea,Afternoon,-3.00,CHECKING\n" +
+		"1949-12-31,Old Record,Pre-1950 ledger,-12.00,Checking\n" +
+		"2026-06-03,Gift,Mom birthday 1942-05-03,-25.00,Checking\n" +
+		"2026-06-04,ExactArchived,By ID,-7.00,old-chk\n" +
+		"2026-06-05,NameMatchesOtherID,By name,-9.00,Savings\n" +
+		"2026-06-06,ExactIDWins,By ID,-11.00,savings\n"
+	txns, skipped, err := TransactionsFromCSVResilientForAccountList([]byte(csv), "USD", "", accts, nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(skipped) != 0 {
+		t.Fatalf("honest rows skipped: %+v", skipped)
+	}
+	if len(txns) != 7 {
+		t.Fatalf("got %d txns, want 7", len(txns))
+	}
+	wantAccounts := []string{"new-chk", "new-chk", "new-chk", "new-chk", "old-chk", "other-sav", "savings"}
+	for i, want := range wantAccounts {
+		if txns[i].AccountID != want {
+			t.Errorf("row %d AccountID = %q, want %q", i+2, txns[i].AccountID, want)
+		}
+	}
+	if txns[2].Date.Year() != 1949 {
+		t.Errorf("1949 row date = %v, want year 1949", txns[2].Date)
+	}
+	if txns[3].Desc != "Mom birthday 1942-05-03" {
+		t.Errorf("birthday note = %q", txns[3].Desc)
 	}
 }

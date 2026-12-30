@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/plainname"
 	"github.com/monstercameron/CashFlux/internal/todoview"
 )
 
@@ -19,13 +20,13 @@ const savedViewsKey = "cashflux:todo-views"
 
 func (s service) SaveView(ctx context.Context, name string, view View) (kernel.Receipt, error) {
 	return s.k.Do(ctx, kernel.Command{Name: "tasks.saveView", Needs: kernel.EditOwn, Plan: func(tx *kernel.Tx) error {
-		name := strings.TrimSpace(name)
+		name := strings.TrimSpace(plainname.Clean(name))
 		var problems kernel.Problems
-		if name == "" || utf8.RuneCountInString(name) > todoview.MaxNameLen {
+		if !kernel.Seen(name) || utf8.RuneCountInString(name) > todoview.MaxNameLen {
 			problems.Add("name", ProblemViewName, todoview.MaxNameLen)
 			return problems.Err()
 		}
-		saved, err := savedViews(tx)
+		saved, err := storedViews(tx)
 		if err != nil {
 			return err
 		}
@@ -41,7 +42,7 @@ func (s service) SaveView(ctx context.Context, name string, view View) (kernel.R
 
 func (s service) RemoveView(ctx context.Context, name string) (kernel.Receipt, error) {
 	return s.k.Do(ctx, kernel.Command{Name: "tasks.removeView", Needs: kernel.EditOwn, Plan: func(tx *kernel.Tx) error {
-		saved, err := savedViews(tx)
+		saved, err := storedViews(tx)
 		if err != nil {
 			return err
 		}
@@ -53,6 +54,13 @@ func (s service) RemoveView(ctx context.Context, name string) (kernel.Receipt, e
 		}
 		return kernel.SetValue(tx, kernel.SettingValues, savedViewsKey, saved.Marshal())
 	}})
+}
+
+// storedViews are the saved views as they are stored, to change one of them. The others keep the id of
+// somebody who is gone, because an Undo can bring that person back.
+func storedViews(r kernel.Reader) (todoview.Store, error) {
+	raw, _, err := kernel.Stored(r, kernel.SettingValues, savedViewsKey)
+	return todoview.Unmarshal(raw), err
 }
 
 func savedViews(r kernel.Reader) (todoview.Store, error) {

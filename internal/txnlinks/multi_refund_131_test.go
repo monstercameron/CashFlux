@@ -45,7 +45,7 @@ func TestRefundCandidatesSupportsMultiplePartialRefunds131(t *testing.T) {
 	}
 	// Pairing both €30 and €20 nets orig-1 to -€50.
 	links2 := append(links1, domain.TxnLink{ID: "l2", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"orig-1", "ref-2"}})
-	netted := NetTransactions(txns, links2)
+	netted := NetTransactionsAsOf(txns, links2, time.Time{})
 	if netted[0].Amount.Amount != -5000 {
 		t.Fatalf("netted orig amount = %d, want -5000", netted[0].Amount.Amount)
 	}

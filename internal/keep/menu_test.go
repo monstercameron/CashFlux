@@ -4,7 +4,6 @@ package keep_test
 
 import (
 	"reflect"
-	"slices"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/device"
@@ -119,9 +118,8 @@ func TestMenusPersistOnPlace(t *testing.T) {
 	checkMenu(t, reloaded, "ana", anaWant)
 	checkMenu(t, reloaded, "ben", benWant)
 	checkMenu(t, reloaded, "cam", camWant)
-	withoutOwn := slices.DeleteFunc(slices.Clone(camWant.Groups), func(g menu.Group) bool { return g.ID == "own" })
-	if !reflect.DeepEqual(withoutOwn, menu.Standard()) {
-		t.Errorf("cam groups after Reset mismatch standard:\n got %+v\nwant %+v", withoutOwn, menu.Standard())
+	if !reflect.DeepEqual(camWant.Groups, menu.Standard()) {
+		t.Errorf("cam groups after Reset mismatch standard:\n got %+v\nwant %+v", camWant.Groups, menu.Standard())
 	}
 	if _, found := next.app.GetKV("cashflux:nav-menu:cam"); found {
 		t.Error("cam menu key remained after Reset and reload")

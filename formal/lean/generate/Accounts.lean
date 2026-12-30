@@ -74,17 +74,29 @@ def transfersFX : List String :=
     else
       []
 
-/-- balance, amount to keep, reserved, what can leave -/
+/-- balance, amount to keep, reserved, leaves this month, decided, lowest day ahead, what stays for that, what
+can leave -/
 def excesses : List String :=
-  let small := edges.flatMap fun b => [0, 1, 500].flatMap fun k => [-3, 0, 1, 7].map fun r => ((b, k, r) : Int × Int × Int)
+  let small := edges.flatMap fun b => [0, 1, 500].flatMap fun k => [-3, 0, 7].flatMap fun r =>
+    [(0, 0, b), (5, 0, b), (5, 3, b - 4), (0, 0, b - 90), (12, 12, b + 8)].map fun (l, d, low) =>
+      ((b, k, r, l, d, low) : Int × Int × Int × Int × Int × Int)
   let random := (randoms 17 800).map fun seed =>
     let one := next seed
     let two := next one
+    let three := next two
+    let four := next three
+    let five := next four
     let balance : Int := draw one 40
-    ((if seed % 5 == 0 then -balance else balance, (draw two 39 : Int), (draw (next two) 38 : Int)) : Int × Int × Int)
-  (small ++ random).filterMap fun (balance, keep, reserved) =>
-    let r := Accounts.excess balance keep reserved
-    if fits r then some s!"{balance}\t{keep}\t{reserved}\t{r}" else none
+    let balance := if seed % 5 == 0 then -balance else balance
+    let decided : Int := if seed % 3 == 0 then 0 else draw three 36
+    let leaves : Int := decided + draw four 38
+    ((balance, (draw two 39 : Int), (draw (next five) 38 : Int), leaves, decided,
+      if seed % 2 == 0 then balance - draw five 39 else balance + draw five 30) : Int × Int × Int × Int × Int × Int)
+  (small ++ random).filterMap fun (balance, keep, reserved, leaves, decided, low) =>
+    let c := Accounts.coming balance leaves decided low
+    let r := Accounts.excess balance keep reserved c
+    if fits low && fits (balance - low) && fits c && fits (keep + max 0 reserved + c) && fits r then
+      some s!"{balance}\t{keep}\t{reserved}\t{leaves}\t{decided}\t{low}\t{c}\t{r}" else none
 
 /-- spent, step, what rounding up adds -/
 def roundUps : List String :=

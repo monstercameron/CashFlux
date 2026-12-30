@@ -89,7 +89,7 @@ func (s *screen) links(t *rx.Track, page duplicates.Page) []widgets.Action {
 	}
 	back := widgets.Action{ID: "file", Label: kit.Msg("web.duplicates.link.imports"), Href: "/documents?open=" + url.QueryEscape(document)}
 	if page.File != "" {
-		back.Label = kit.Msg("web.duplicates.link.file", i18n.Str("file", page.File))
+		back.Label = kit.Msg("web.duplicates.link.file", design.Named("file", page.File))
 	}
 	links := []widgets.Action{back}
 	if page.Others > 0 {
@@ -114,7 +114,11 @@ func (s *screen) body(ctx context.Context, d *deck) h.Node {
 				})
 			}
 			return h.IfElse(func(t *rx.Track) bool { return d.current(t) != "" },
-				func(ctx context.Context) h.Node { return design.Beside(ctx, d.card, list) }, list)
+				func(ctx context.Context) h.Node {
+					return design.Beside(ctx, d.card, func(ctx context.Context) h.Node {
+						return h.If(d.ready, list)
+					})
+				}, list)
 		},
 	})
 }
@@ -123,7 +127,7 @@ func (s *screen) empty(ctx context.Context) *widgets.EmptyOpts {
 	title := func(t *rx.Track) string {
 		page, _ := s.data.Get(t)
 		if page.File != "" {
-			return i18n.T(ctx, "web.duplicates.empty.file", i18n.Str("file", page.File))
+			return i18n.T(ctx, "web.duplicates.empty.file", design.Named("file", page.File))
 		}
 		return i18n.T(ctx, "web.duplicates.empty.title")
 	}
@@ -151,12 +155,12 @@ func (s *screen) groups(ctx context.Context, t *rx.Track, page duplicates.Page, 
 			row := s.row(ctx, page, g, isOf(g, d.current(t)))
 			if list.id == keptList && page.CanEdit {
 				row.Actions = []widgets.Action{{ID: "ask", Label: kit.Msg("web.duplicates.do.ask"), Variant: kit.Ghost, Busy: s.run.IsBusy, OnClick: func() { d.askAgain(g) }}}
-				row.ActionLabels = []kit.Text{kit.Msg("web.duplicates.do.askLabel", i18n.Str("name", nameOf(ctx, g)))}
+				row.ActionLabels = []kit.Text{kit.Msg("web.duplicates.do.askLabel", design.Named("name", nameOf(ctx, g)))}
 			}
 			group.Rows = append(group.Rows, row)
 		}
 		if rest := len(list.groups) - shown; rest > 0 {
-			group.More = &widgets.Action{ID: "more-" + list.id, Label: kit.Msg("web.duplicates.more", i18n.Int("count", min(rest, listStep)), i18n.Int("rest", rest)),
+			group.More = &widgets.Action{ID: "more-" + list.id, Label: kit.Msg("web.duplicates.more", design.Count("count", min(rest, listStep)), i18n.Int("rest", rest)),
 				Variant: kit.Ghost, OnClick: func() { look.shown.Set(look.shown.Peek() + listStep) }}
 		}
 		out = append(out, group)
@@ -174,7 +178,7 @@ func (s *screen) row(ctx context.Context, page duplicates.Page, g duplicates.Gro
 	}
 	row.Facts = append(row.Facts, design.Fact{Text: days(ctx, g, page.Today)})
 	if len(g.Entries) > 2 {
-		row.Facts = append(row.Facts, design.Fact{Text: i18n.Plural(ctx, "web.duplicates.entries", float64(len(g.Entries)), i18n.Int("count", len(g.Entries)))})
+		row.Facts = append(row.Facts, design.Fact{Text: design.Plural(ctx, "web.duplicates.entries", len(g.Entries))})
 	}
 	if g.To == "" {
 		row.Facts = append(row.Facts, design.Fact{Text: g.Account})

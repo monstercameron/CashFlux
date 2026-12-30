@@ -81,7 +81,7 @@ func (p *page) stretch(ctx context.Context, s sheet, stretch recurring.Stretch, 
 	}
 	if n := len(dues) - first; n > 1 && !whole {
 		dues = dues[:first]
-		out.More = &widgets.Action{ID: "more-" + id, Label: kit.Lit(plural(ctx, more, n)), Variant: kit.Ghost, OnClick: func() { mark(p.whole, id, true) }}
+		out.More = &widgets.Action{ID: "more-" + id, Label: kit.Lit(design.Plural(ctx, more, n)), Variant: kit.Ghost, OnClick: func() { mark(p.whole, id, true) }}
 	}
 	out.Rows = p.dues(ctx, s, dues)
 	return out
@@ -92,11 +92,11 @@ func (p *page) stretch(ctx context.Context, s sheet, stretch recurring.Stretch, 
 func toPay(ctx context.Context, stretch recurring.Stretch) string {
 	switch stretch.ByHand {
 	case stretch.Count:
-		return plural(ctx, "web.recurring.group.toPay", stretch.ByHand)
+		return design.Plural(ctx, "web.recurring.group.toPay", stretch.ByHand)
 	case 0:
-		return plural(ctx, "web.recurring.group.none", stretch.Count)
+		return design.Plural(ctx, "web.recurring.group.none", stretch.Count)
 	}
-	return plural(ctx, "web.recurring.group.own", stretch.Count, i18n.Int("own", stretch.ByHand))
+	return design.Plural(ctx, "web.recurring.group.own", stretch.Count, design.Count("own", stretch.ByHand))
 }
 
 // mark notes something about one group.
@@ -115,14 +115,14 @@ func (p *page) dearer(ctx context.Context) h.Node {
 			design.Rows(ctx, design.RowsOpts{Plain: true, Label: kit.Msg("web.recurring.dearer.title"), Rows: func(t *rx.Track) []design.Row {
 				var out []design.Row
 				for _, rise := range prices(t)[:min(len(prices(t)), firstPrices)] {
-					out = append(out, priceRow(ctx, rise))
+					out = append(out, p.priceRow(ctx, rise))
 				}
 				return out
 			}}),
 			h.If(func(t *rx.Track) bool { return len(prices(t)) > firstPrices }, func(ctx context.Context) h.Node {
 				return kit.Link(ctx, kit.LinkOpts{Label: kit.Fn(func(t *rx.Track) string {
-					return plural(ctx, "web.recurring.dearer.more", len(prices(t))-firstPrices)
-				}), Href: panel{openVerb, checkID}.href()})
+					return design.Plural(ctx, "web.recurring.dearer.more", len(prices(t))-firstPrices)
+				}), Href: p.href(panel{openVerb, checkID})})
 			}))
 	}})
 }

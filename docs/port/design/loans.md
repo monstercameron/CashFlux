@@ -35,6 +35,7 @@ From `Page.Answer`. Drawn with `design.OpeningPart`, under the switch.
 
 | Kind | Text | Action |
 | --- | --- | --- |
+| `Page.Late`, red, before all others and for view-only members too: a payment that Bills calls late | Student loan payment of $320 was due Dec 5; without a bill, $320 on Student loan was due Dec 5. On its row: Late: $320 was due Dec 5. | Record payment, or Pay without a bill, as on Debt; view-only: Open |
 | `StaysOpen`, red, in the list | At $140 a month, Student loan is never paid off. | See loan: `account=<id>` |
 | `LeftAtTerm`, amber | Car loan ends in March 2029, with about $971 still to pay. Ask your lender what happens then. | See details: `edit=<id>` |
 | `EndsEarly`, amber: a mortgage ends over a year before its term and nobody said what the payment includes | Mortgage seems to end 6 years early. If the $1,480 includes taxes or insurance, enter how much. | Check payment: `edit=<id>` |
@@ -119,7 +120,7 @@ They take the place of the panels "Pay more each month" and "What you still owe"
 ## 5. States
 - **Loading**: `design.Load`, `Lines` 6. Another loan, member or amount keeps what is there until the new figures are in; a new answer is announced once. **Failed**: "Try again"; the head and the switch of Debt keep working.
 - **Empty**: `widgets.EmptyState` "No loans yet", "Add account" → `/accounts?open=new`. A member without loans: "Jonas has no loans", "Show everyone".
-- **Read-only**: no "Edit", "Add details" or "Pay extra", and no attention. The slider works: it changes nothing.
+- **Read-only**: no "Edit", "Add details" or "Pay extra", and no attention but late payments. The slider works: it changes nothing.
 - **Conflict**: the form keeps what was typed and offers "Use mine" and "Use theirs". **Unknown `account`**, or one that is not a loan: `design.Gone`, whose button leads to all loans. An `extra` that cannot be read counts as none.
 - **Partial**: `NeedsRate`, `NeedsPayment`, `Unknown`: the answer and the details stay, the panels that need figures are left out. Paid off: only the details.
 - **No payment recorded**, but term and first payment known: the payment is worked out from them, and the details say "About $806, worked out from the term".

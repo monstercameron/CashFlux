@@ -25,7 +25,6 @@ runs:
         name: e2e-build
         path: |
           web/bin/main.wasm
-          web/bin/services.wasm
           web/wasm_exec.js
           web/admin/admin.wasm
           web/admin/wasm_exec.js

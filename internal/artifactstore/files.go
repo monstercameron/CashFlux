@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/atrest"
@@ -22,6 +23,8 @@ var ErrFull = errors.New("artifactstore: the disk is full")
 type Object struct {
 	MIME string
 	Data []byte
+	// Sealed is what SealOlder puts beside Data before it takes its place. Nothing else looks at it.
+	Sealed []byte
 	// Size is how large the file is, before it was sealed. For objects of earlier versions it is the
 	// size of Data.
 	Size int64
@@ -31,13 +34,14 @@ type Object struct {
 
 // Disk is the store of the browser. Its methods wait for it.
 type Disk interface {
-	// Read returns nil when there is nothing under the ID.
+	// Read returns nil when there is nothing under the ID, and fails with kernel.ErrDamaged when what is
+	// there is no file.
 	Read(id string) (*Object, error)
 	// Swap puts next in the place of old, in one transaction, and returns when it is on the disk. When
 	// something else than old is there by now, it changes nothing and returns false. Nil means nothing
-	// there. Old may leave out its Data, and its MIME, which then are not compared.
+	// there. Old may leave out its Data, and its MIME, which then are not compared. Sealed never is.
 	Swap(id string, old, next *Object) (bool, error)
-	// List returns all objects without their Data.
+	// List returns all objects without their Data and Sealed.
 	List() (map[string]Object, error)
 	// Room returns zeros when the browser does not say.
 	Room() (used, allowed int64, err error)
@@ -60,6 +64,9 @@ type Files struct {
 
 	ask       sync.Once
 	mayVanish bool
+
+	writes atomic.Int32 // how many calls of Put and Drop are under way
+	older  older
 }
 
 var _ kernel.Files = (*Files)(nil)
@@ -94,6 +101,8 @@ func (f *Files) Put(ctx context.Context, contents kernel.FileContents) error {
 	if err := f.await(ctx); err != nil {
 		return err
 	}
+	f.writes.Add(1)
+	defer f.writes.Add(-1)
 	f.persist()
 	for range tries {
 		if err := ctx.Err(); err != nil {
@@ -210,6 +219,8 @@ func (f *Files) Drop(ctx context.Context, files []kernel.HeldFile) error {
 	if err := f.await(ctx); err != nil {
 		return err
 	}
+	f.writes.Add(1)
+	defer f.writes.Add(-1)
 	for _, file := range files {
 		if err := ctx.Err(); err != nil {
 			return err

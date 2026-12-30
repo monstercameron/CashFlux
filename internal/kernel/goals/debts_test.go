@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/payoff"
 )
 
 func loan(id, name string, owed int64) domain.Account {
@@ -384,4 +385,117 @@ func TestTwoGoalsForOneDebtInDifferentCurrencies(t *testing.T) {
 	kerneltest.Seed(t, f, kernel.Accounts, car)
 	same(t, "first USD finish", rowOf(t, area, "first").Finish, on(2026, 6, 1))
 	same(t, "second EUR finish", rowOf(t, area, "second").Finish, on(2026, 6, 1))
+}
+
+// Report Part A L2: on a debt goal paid by monthly bills ($620), OutcomeAsk.Extra
+// adds the bill to the typed extra amount ($107.33 -> $727.33) and Goal.Extra reports
+// the extra portion above bills.
+func TestDebtGoalOutcomeWithExtraAboveBills(t *testing.T) {
+	apr := 7.4
+	car := loan("car", "Marcus's Car Loan", 2622000)
+	car.InterestRateAPR, car.DueDayOfMonth, car.MinPayment = &apr, 15, usd(62000)
+	goal := wish("payoff", time.Time{})
+	goal.AccountID, goal.CreatedAt = "car", on(2025, 1, 10)
+	goal.TargetAmount = usd(2622000)
+	f, area := household(t, goal)
+	kerneltest.Seed(t, f, kernel.Accounts, car)
+
+	g, err := area.Goal(t.Context(), "payoff")
+	ok(t, err)
+	if g.Bills == nil || *g.Bills != usd(62000) || g.Extra != nil {
+		t.Fatalf("before: Bills=%v Extra=%v, want $620 / nil", g.Bills, g.Extra)
+	}
+	extra := usd(10733)
+	out, err := area.Outcome(t.Context(), OutcomeAsk{GoalID: "payoff", Extra: &extra})
+	ok(t, err)
+	if out.Total == nil || *out.Total != usd(72733) {
+		t.Fatalf("Outcome Total = %v, want $727.33", out.Total)
+	}
+	if out.Kind != Sooner || !out.Finish.Before(out.Before) {
+		t.Fatalf("Outcome with +$107.33 = %+v, want Sooner than %v", out, out.Before)
+	}
+	if _, err := area.SetPlan(t.Context(), "payoff", out.Total); err != nil {
+		t.Fatal(err)
+	}
+	after, err := area.Goal(t.Context(), "payoff")
+	ok(t, err)
+	if after.Extra == nil || *after.Extra != usd(10733) {
+		t.Errorf("after SetPlan Extra = %v, want $107.33", after.Extra)
+	}
+}
+
+// Report Part A L1: Goals and Debt must name the same payoff month for a loan whose
+// monthly payment for this month has already gone out (Marcus's car loan on Dec 27, 2026:
+// +$400 May 2029, +$500 Feb 2029, +$1,000 Jun 2028, +$2,000 Nov 2027).
+func TestDebtGoalAndDebtPageNameSamePayoffMonth(t *testing.T) {
+	apr := 7.4
+	// Balance after the Dec 15 payment of $620: $26,220 owed on Dec 27, 2026.
+	car := loan("car", "Marcus's Car Loan", 2684000)
+	car.InterestRateAPR, car.DueDayOfMonth, car.MinPayment = &apr, 15, usd(62000)
+	goal := wish("payoff", time.Time{})
+	goal.AccountID, goal.CreatedAt = "car", on(2025, 1, 10)
+	goal.TargetAmount = usd(3800000)
+	f := kerneltest.New(t)
+	f.Clock.Set(on(2026, 12, 27))
+	kerneltest.Seed(t, f, kernel.Accounts,
+		domain.Account{ID: "checking", Name: "Checking", Type: domain.TypeChecking, Currency: "USD", OpeningBalance: usd(500000)},
+		car,
+	)
+	kerneltest.Seed(t, f, kernel.Goals, goal)
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{
+		ID: "dec-pay", AccountID: "car", Date: on(2026, 12, 15), Amount: usd(62000),
+	})
+	area := New(f.Kernel)
+	for _, tc := range []struct {
+		extra int64
+		want  time.Time
+	}{
+		{0, on(2031, 2, 1)},
+		{40000, on(2029, 5, 1)},
+		{50000, on(2029, 2, 1)},
+		{100000, on(2028, 6, 1)},
+		{200000, on(2027, 11, 1)},
+	} {
+		extra := usd(tc.extra)
+		out, err := area.Outcome(t.Context(), OutcomeAsk{GoalID: "payoff", Extra: &extra})
+		ok(t, err)
+		if !out.Finish.Equal(tc.want) {
+			t.Errorf("+$%d: Goals finish = %s, want %s (matching Debt)", tc.extra/100, out.Finish.Format("Jan 2006"), tc.want.Format("Jan 2006"))
+		}
+	}
+}
+
+// A new rate that is saved and begins later counts from its day, for a goal as on Loans and Debt: the goal
+// ends in the month of the schedule, and what a goal with a day asks for is enough for that day.
+func TestADebtGoalCountsWithARateThatBeginsLater(t *testing.T) {
+	apr := 4.0
+	home := loan("home", "Home loan", 20000000)
+	home.InterestRateAPR, home.DueDayOfMonth, home.MinPayment = &apr, 10, usd(120000)
+	home = home.WithRateChange(6.5, on(2026, 7, 1))
+	goal := wish("payoff", time.Time{})
+	goal.AccountID, goal.CreatedAt, goal.TargetAmount = "home", on(2025, 1, 10), usd(20120000)
+	f := kerneltest.New(t)
+	f.Clock.Set(on(2026, 3, 20))
+	kerneltest.Seed(t, f, kernel.Accounts,
+		domain.Account{ID: "checking", Name: "Checking", Type: domain.TypeChecking, Currency: "USD", OpeningBalance: usd(500000)}, home)
+	kerneltest.Seed(t, f, kernel.Goals, goal)
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "pay", AccountID: "home", TransferAccountID: "checking", Date: on(2026, 3, 10), Amount: usd(120000)},
+		domain.Transaction{ID: "paid", AccountID: "checking", TransferAccountID: "home", Date: on(2026, 3, 10), Amount: usd(-120000)})
+	schedule, err := payoff.Amortize(payoff.Loan{Balance: 19880000, APRPercent: 4, Payment: 120000, First: on(2026, 4, 10), DueDay: 10,
+		Later: []payoff.RateStep{{Payment: 4, APRPercent: 6.5}}})
+	ok(t, err)
+	last := schedule.Rows[len(schedule.Rows)-1].Date
+	got, err := New(f.Kernel).Goal(t.Context(), "payoff")
+	ok(t, err)
+	if want := on(last.Year(), last.Month(), 1); !got.Finish.Equal(want) || last.Year() < 2058 {
+		t.Errorf("the goal ends %s, the loan %s", got.Finish.Format("Jan 2006"), last.Format("Jan 2006"))
+	}
+
+	goal.TargetDate = on(2031, 3, 1)
+	kerneltest.Seed(t, f, kernel.Goals, goal)
+	got, err = New(f.Kernel).Goal(t.Context(), "payoff")
+	ok(t, err)
+	if got.Finish.After(on(2031, 3, 1)) || got.Finish.Before(on(2031, 1, 1)) {
+		t.Errorf("it asks for %v a month and ends %s", got.Monthly, got.Finish.Format("Jan 2006"))
+	}
 }

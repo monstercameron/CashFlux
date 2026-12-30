@@ -11,10 +11,13 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/settings"
 	"github.com/monstercameron/CashFlux/internal/standing"
 )
 
@@ -99,6 +102,37 @@ func TestEveryChange(t *testing.T) {
 	}
 }
 
+// The service repeats an amount as the person wrote it, in Spanish with a comma before the cents. It counts as in an
+// amount field, and what could mean two amounts is not proposed.
+func TestAmountsWithAComma(t *testing.T) {
+	h := household(t)
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, account("kwd", "Zz dinars", domain.TypeSavings, money.New(100000, "KWD")))
+	// The accounts are in the order of their ids: chk, kwd, then the savings and the card.
+	for text, want := range map[string]money.Money{
+		"12,50": usd(1250), "1.234,56": usd(123456), "1,234.56": usd(123456), "1,234": usd(123400), "$12,5": usd(1250), "1.234": {}, "1,2,3": {},
+	} {
+		h.proposesAmount(t, "a1", text, want)
+	}
+	for text, want := range map[string]money.Money{"12,5": money.New(12500, "KWD"), "1.234": money.New(1234, "KWD"), "1,234": {}} {
+		h.proposesAmount(t, "a2", text, want)
+	}
+}
+
+// proposesAmount has the service propose a payment and a balance of an amount. Nothing is proposed when it is zero.
+func (h *home) proposesAmount(t *testing.T, ref, text string, want money.Money) {
+	t.Helper()
+	got := h.propose(t, ref+text, Detail, call("add_task", `{"title":"Always there"}`),
+		call("add_payment", `{"name":"Baker","amount":"`+text+`","day":"2026-03-17","account":"`+ref+`"}`),
+		call("set_balance", `{"account":"`+ref+`","amount":"`+text+`"}`))
+	var amounts []money.Money
+	for _, change := range got.Changes[1:] {
+		amounts = append(amounts, change.Says.Amount)
+	}
+	if !want.IsZero() && !slices.Equal(amounts, []money.Money{want, want}) || want.IsZero() && len(amounts) != 0 {
+		t.Errorf("%q: %+v, not %+v", text, amounts, want)
+	}
+}
+
 func TestChangesThatMakeNoSense(t *testing.T) {
 	h := household(t)
 	h.value(t, kernel.SettingValues, keyStanding, standing.Book{Instructions: []standing.Instruction{{ID: "i", Kind: standing.NeverDrawFrom, Subject: "sav"}}}.Marshal())
@@ -106,6 +140,10 @@ func TestChangesThatMakeNoSense(t *testing.T) {
 		call("add_task", `{"title":"The only one"}`), call("add_task", `{"title":"The only one"}`),
 		call("add_task", `{"title":" "}`), call("add_task", `{"title":"x","day":"soon"}`), call("add_task", `{"title":"x","day":"1826-03-01"}`),
 		call("add_payment", `{"name":"Baker","amount":"0","day":"2026-03-17","account":"a1"}`),
+		// Money in another currency than the account is never recorded as that of the account.
+		call("add_payment", `{"name":"Baker","amount":"5000","currency":"JPY","day":"2026-03-17","account":"a1"}`),
+		call("add_income", `{"name":"Baker","amount":"€12","day":"2026-03-17","account":"a1"}`),
+		call("add_payment", `{"name":"Baker","amount":"12.34,56","day":"2026-03-17","account":"a1"}`),
 		call("add_payment", `{"name":"Baker","amount":"1.999","day":"2026-03-17","account":"a1"}`),
 		call("add_payment", `{"name":"Baker","amount":"5","day":"2026-03-17","account":"a9"}`),
 		call("add_payment", `{"name":"Baker","amount":"5","day":"2026-03-17","account":"g1"}`),
@@ -235,7 +273,7 @@ func TestChangesThatWereOvertaken(t *testing.T) {
 		call("move_money", `{"from":"a1","to":"a2","amount":"5","day":"2026-03-18"}`),
 		call("set_balance", `{"account":"a3","amount":"-250.00"}`),
 		call("set_balance", `{"account":"a1","amount":"1"}`),
-		call("set_category", `{"payment":"p5","category":"Fun"}`))
+		call("set_category", `{"payment":"p6","category":"Fun"}`)) // the shop in February; p5 is the salary, which is never filed under spending
 	h.do(t, func(tx *kernel.Tx) error {
 		done, err := kernel.Require(tx, kernel.Transactions, got.Changes[0].transaction(t, h, got.ID, 0))
 		done.CategoryID = "fun"
@@ -461,5 +499,58 @@ func TestObstacleHandlesEmptyCategoryTransactionIDs(t *testing.T) {
 	prob, err := b.obstacle(domain.AIChange{Says: storedFact(Fact{Kind: ChangeCategory})})
 	if err != nil || prob == nil || prob.Code != ProblemGone {
 		t.Errorf("obstacle = (%+v, %v), want %s", prob, err, ProblemGone)
+	}
+}
+
+// Moving money into an account in another currency says what arrives there. Without an exchange rate it is
+// not proposed, and a rate that changed since overtakes the proposal.
+func TestATransferBetweenCurrenciesSaysWhatArrives(t *testing.T) {
+	h := household(t)
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, account("eur", "Zz euros", domain.TypeSavings, money.New(100000, "EUR")), account("chf", "Zz francs", domain.TypeSavings, money.New(100000, "CHF")))
+	got := h.propose(t, "q", Detail,
+		// The accounts are in the order of their ids: chf, chk, eur, then the savings and the card.
+		call("move_money", `{"from":"a2","to":"a3","amount":"50.00","day":"2026-03-18"}`),
+		call("move_money", `{"from":"a2","to":"a1","amount":"50.00","day":"2026-03-18"}`), // no rate
+		call("move_money", `{"from":"a1","to":"a2","amount":"50.00","day":"2026-03-18"}`), // nor back
+		call("move_money", `{"from":"a2","to":"a4","amount":"50.00","day":"2026-03-18"}`))
+	if len(got.Changes) != 2 {
+		t.Fatalf("%+v", got.Changes)
+	}
+	if says := got.Changes[0].Says; says.Other != "Zz euros" || says.Amount != usd(5000) || says.Than != money.New(4000, "EUR") || got.Changes[0].Problem != nil {
+		t.Errorf("into euros: %+v", got.Changes[0])
+	}
+	if says := got.Changes[1].Says; says.Other != "Rainy day 12345678" || !says.Than.IsZero() || got.Changes[1].Problem != nil {
+		t.Errorf("in one currency: %+v", got.Changes[1])
+	}
+	h.set(t, func(s *settings.Settings) { s.FXRates = currency.Quotes(map[string]float64{"EUR": 2}) })
+	now := must(h.Proposal(t.Context(), got.ID))(t)
+	if p := now.Changes[0].Problem; p == nil || p.Code != ProblemChanged || now.Changes[1].Problem != nil {
+		t.Errorf("after another rate: %+v", now.Changes)
+	}
+}
+
+// Transactions refuses a category for the other direction, and with it everything that was ticked beside
+// it. Such a change is not proposed.
+func TestACategoryForTheOtherDirectionIsNotProposed(t *testing.T) {
+	h := household(t)
+	h.do(t, func(tx *kernel.Tx) error {
+		return errors.Join(kernel.Put(tx, kernel.Transactions, pay("spent", day(3, 18), "Baker", "", -700)),
+			kernel.Put(tx, kernel.Transactions, pay("came", day(3, 17), "Aunt", "", 900)))
+	})
+	got := h.propose(t, "q", Detail,
+		call("set_category", `{"payment":"p1","category":"Salary"}`), call("set_category", `{"payment":"p1","category":"Fun"}`),
+		call("set_category", `{"payment":"p2","category":"Fun"}`), call("set_category", `{"payment":"p2","category":"Salary"}`))
+	var says []string
+	for _, change := range got.Changes {
+		says = append(says, change.Says.Name+": "+change.Says.Other)
+	}
+	if want := []string{"Baker: Fun", "Aunt: Salary"}; !slices.Equal(says, want) {
+		t.Errorf("%q, want %q", says, want)
+	}
+	h.do(t, func(tx *kernel.Tx) error { // The payment turns out to be money that came in.
+		return kernel.Put(tx, kernel.Transactions, pay("came", day(3, 17), "Aunt", "", -900))
+	})
+	if p := must(h.Proposal(t.Context(), got.ID))(t).Changes[1].Problem; p == nil || p.Code != ProblemChanged {
+		t.Errorf("%+v", p)
 	}
 }

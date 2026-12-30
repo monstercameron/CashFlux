@@ -5,6 +5,7 @@ package milestones
 import (
 	"reflect"
 	"testing"
+	"time"
 )
 
 func TestHighestRungBelow(t *testing.T) {
@@ -31,20 +32,45 @@ func TestDetect(t *testing.T) {
 	in := Input{
 		ReachedGoals:  []Goal{{ID: "fund", Name: "Emergency fund"}, {}},
 		NetWorthMinor: 12_000_000, // $120k → $100k rung
+		BaseCurrency:  "USD",
 		NoSpendDays:   5,
+		NoSpendSince:  time.Date(2026, 6, 26, 0, 0, 0, 0, time.UTC),
 		KeptBudgets:   3,
 		KeptPeriodKey: "2026-06",
 	}
 	got := Detect(in)
 	want := []Milestone{
-		{Key: "goal:Emergency fund", Kind: KindGoalReached, ID: "fund", Name: "Emergency fund"},
-		{Key: "networth:10000000", Kind: KindNetWorth, Value: 10_000_000},
+		{Key: "reached:fund", Kind: KindGoalReached, ID: "fund", Name: "Emergency fund"},
+		{Key: "worth:USD:10000000", Kind: KindNetWorth, Value: 10_000_000},
 		// 5-day streak keys on rung 3 (fired once per crossing) but reports the real 5.
-		{Key: "nospend:3", Kind: KindNoSpendStreak, Value: 5},
+		{Key: "unspent:2026-06-26:3", Kind: KindNoSpendStreak, Value: 5},
 		{Key: "kept:2026-06", Kind: KindKeptBudgets, Value: 3},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Detect() = %+v, want %+v", got, want)
+	}
+}
+
+// TestRenew fails when an update says a win again that somebody has seen, or keeps a win from ever being said because an
+// old key is about something else.
+func TestRenew(t *testing.T) {
+	in := Input{
+		ReachedGoals: []Goal{{ID: "a", Name: "Trip"}, {ID: "b", Name: "Trip"}},
+		BaseCurrency: "EUR", NoSpendDays: 4, NoSpendSince: time.Date(2026, 6, 26, 0, 0, 0, 0, time.UTC),
+	}
+	all := []Goal{{ID: "a", Name: "Trip"}, {ID: "b", Name: "Trip"}, {ID: "c", Name: "Trip"}, {ID: "d", Name: " Roof "}}
+	old := []string{"goal:Trip", "goal:Roof", "goal: Roof", "goal:Gone", "networth:2500000", "nospend:3", "nospend:7", "kept:2026-05", "reached:a"}
+	want := []string{"reached:a", "reached:b", "reached:d", "worth:EUR:2500000", "unspent:2026-06-26:3", "unspent:2026-06-26:7", "kept:2026-05"}
+	got := Renew(old, in, all)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+	if !HasOld(old) || HasOld(got) || !reflect.DeepEqual(Renew(got, in, all), got) {
+		t.Error("keys of today are renewed again")
+	}
+	in.NoSpendDays = 0
+	if got := Renew([]string{"nospend:7"}, in, all); len(got) != 0 {
+		t.Errorf("a streak that is over is kept as %q", got)
 	}
 }
 

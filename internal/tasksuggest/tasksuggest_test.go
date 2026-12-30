@@ -132,3 +132,26 @@ func TestScanAgreesWithTheBudgetsPage(t *testing.T) {
 		t.Error("its task would close at once, because the standing limit was not passed")
 	}
 }
+
+// A car loan paid by transfer is in no category, but its money is gone, so the budget it belongs to is overspent.
+func TestScanCountsBillsPaidByTransfer(t *testing.T) {
+	accounts := []domain.Account{{ID: "bank", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", BalanceAsOf: now},
+		{ID: "loan", Type: domain.TypeLoan, Class: domain.ClassLiability, Currency: "USD", BalanceAsOf: now}}
+	in := input([]domain.Transaction{
+		{ID: "gas", AccountID: "bank", CategoryID: "car", Date: now.AddDate(0, 0, -3), Amount: usd(-2000)},
+		{ID: "out", AccountID: "bank", TransferAccountID: "loan", Desc: "Car loan", Date: now.AddDate(0, 0, -2), Amount: usd(-9000)},
+		{ID: "in", AccountID: "loan", TransferAccountID: "bank", Desc: "Car loan", Date: now.AddDate(0, 0, -2), Amount: usd(9000)},
+	})
+	in.Accounts = accounts
+	in.Recurring = []domain.Recurring{{ID: "loan", Label: "Car loan", Amount: usd(-9000), Cadence: domain.CadenceMonthly, NextDue: now.AddDate(0, 0, -2), AccountID: "bank", CategoryID: "car"}}
+	for limit, want := range map[int64]int{10000: 1, 11000: 0} {
+		budget := domain.Budget{ID: "car", Name: "Car", CategoryID: "car", Period: domain.PeriodMonthly, Limit: usd(limit)}
+		got := Scan(accounts, []domain.Budget{budget}, freshness.Windows{}, in)
+		if len(got) != want {
+			t.Fatalf("with a limit of %d: %+v, want %d suggestions", limit, got, want)
+		}
+		if want == 1 && (got[0].Key != "overspent:car" || got[0].Resolve == nil) {
+			t.Errorf("got %+v", got[0])
+		}
+	}
+}

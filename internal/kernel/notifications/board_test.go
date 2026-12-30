@@ -86,7 +86,7 @@ func TestALateBillStays(t *testing.T) {
 	f.Clock.Set(kerneltest.Now.Add(72 * time.Hour))
 	check(t, n)
 	late := alert(t, board(t, n, notifications.View{}), bill)
-	if late.Severity != notifications.Critical || !late.Late || late.Body.String() != "Overdue by 1 day." {
+	if late.Severity != notifications.Critical || !late.Late || late.Body.String() != "1 day late." {
 		t.Errorf("got %+v", late)
 	}
 	f.Store.Write(t, "appkv", "cashflux:occurrences:paid", `{"recurring:rent|2026-03-20":1773891000}`)

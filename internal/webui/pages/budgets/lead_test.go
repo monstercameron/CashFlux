@@ -41,8 +41,8 @@ func TestWhyMoneyIsCountedNowhere(t *testing.T) {
 	spend(t, app.Fixture, "ben-cut", "hair", "ben", 3000)
 	s := open(t, app, api, "/budgets")
 	s.WaitFor("the reason", has(s, "Ana’s hair counts only what Ana spends"))
-	s.WaitFor("whose budget it is", has(s, "$0.00 of $60.00", "Only Ana’s spending"))
-	s.Press("button", "Count everyone’s spending")
+	s.WaitFor("whose budget it is", has(s, "$0.00 of $60.00", "Only what Ana spends"))
+	s.Press("button", "Count everyone's spending: Haircuts")
 	s.WaitFor("the message", has(s, "Ana’s hair counts what everyone spends"))
 	s.WaitFor("all of it", func() bool { return line(t, api, budgets.View{}, "cuts").Spent == usd(7500) })
 	s.Press("button", "Undo")
@@ -83,5 +83,20 @@ func TestALimitNamesTheMonthItCarriesFrom(t *testing.T) {
 	s.WaitFor("same year omits year", has(s, "over in March"))
 	if strings.Contains(s.Text(), "over in March 2026") {
 		t.Errorf("same year should omit year in carry note: %s", s.Text())
+	}
+}
+
+func TestDeleteWithHistoryUsesShortLabelWithoutAmount(t *testing.T) {
+	app, api := household(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Budgets,
+		domain.Budget{ID: "fun", Name: "Fun", CategoryID: "fun", OwnerID: budgets.Shared, Period: domain.PeriodMonthly, Limit: usd(30000), Rollover: true, RolloverStart: date(time.February, 1), EffectiveFrom: date(time.February, 1)})
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "feb-fun", Date: date(time.February, 5), CategoryID: "fun", AccountID: "checking", Amount: usd(-10000)})
+	s := open(t, app, api, "/budgets?open=fun")
+	s.WaitFor("carried in", has(s, "Left from February", "$200.00"))
+	inDrawer(s, "More")
+	s.WaitFor("history entry", has(s, "Delete from past months too"))
+	if strings.Contains(s.Text(), "the $200 it carried over goes with it") {
+		t.Errorf("history menu entry should not include carried amount: %s", s.Text())
 	}
 }

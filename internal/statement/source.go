@@ -15,9 +15,11 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/docx"
+	"github.com/monstercameron/CashFlux/internal/jsondepth"
 	"github.com/monstercameron/CashFlux/internal/ofx"
 	"github.com/monstercameron/CashFlux/internal/pdftext"
 	"github.com/monstercameron/CashFlux/internal/textdecode"
+	"github.com/monstercameron/CashFlux/internal/txncsv"
 	"github.com/monstercameron/CashFlux/internal/xlsx"
 )
 
@@ -43,16 +45,31 @@ type Source struct {
 	// Separator is the character between the cells. It is 0 for a text without columns, whose lines
 	// begin with a day and end with an amount.
 	Separator rune
-	// Last is the latest day written with its year in a text without columns, or zero.
-	Last time.Time
-	// Spreadsheet says that days may be written as the number of a day.
-	Spreadsheet bool
+	// Last is the latest day written with its year in a text without columns, or zero. LastDayFirst is that
+	// day with the day first, and Shown the order that such a day in the headings can only have, or empty.
+	Last, LastDayFirst time.Time
+	Shown              DateOrder
+	// Spreadsheet says that days may be written as the number of a day, and From1904 that such numbers
+	// count from January 1, 1904.
+	Spreadsheet, From1904 bool
+	// Start and End are the balances that a printed statement says it begins and ends with, or empty.
+	Start, End string
 	// Whole says that the statement is in a currency without cents for this household, so
 	// printed lines without columns may end in whole-number amounts.
 	Whole bool
+	// DecimalsOf returns how many decimals the amounts of a line have that names a currency, as Line.Currency and
+	// Line.Mark do. Nil: all lines have those of the statement. It counts for what the lines show about the whole
+	// file, such as its decimal mark: 3,200 is a thousand in yen and can be a fraction in dinars.
+	DecimalsOf func(code, mark string) int
 	// CutOff says that the file ends too early, like a download that broke off. Of an OFX file it is the
 	// last account that ends there, of a table the last line, which is not whole.
 	CutOff bool
+	// Sheet is the name of the worksheet when a file has several with payments, and More are the others of them,
+	// each with its own columns. They can be about several accounts.
+	Sheet string
+	More  []Source
+	// Omitted is what the file has and Lines, Accounts and More have not.
+	Omitted []Omitted
 }
 
 // SourceLine is one line of a table.
@@ -61,6 +78,8 @@ type SourceLine struct {
 	Number int
 	Raw    string
 	Cells  []string
+	// Section is the heading above a line of a printed statement, when that says the direction of the line.
+	Section string
 }
 
 // Open splits a file into lines. It recognizes OFX and QFX, tables of text with commas, semicolons,
@@ -86,7 +105,8 @@ func OpenIn(data []byte, currencyCode string, units currency.Units) (Source, err
 		return Source{}, ErrLocked
 	}
 	text, err := textdecode.Decode(data)
-	if err != nil || strings.ContainsRune(text, 0) || !utf8.ValidString(text) {
+	text, isText := textdecode.WithoutNUL(text)
+	if err != nil || !isText || !utf8.ValidString(text) {
 		return Source{}, ErrKind
 	}
 	return OpenTextIn(text, currencyCode, units)
@@ -110,7 +130,12 @@ func OpenTextIn(text, currencyCode string, units currency.Units) (Source, error)
 		if len(statements) == 0 {
 			return Source{}, ErrEmpty
 		}
-		return Source{Accounts: statements, CutOff: statements[len(statements)-1].Cut}, nil
+		if slices.ContainsFunc(statements, func(s ofx.Statement) bool {
+			return slices.ContainsFunc(s.Transactions, func(t ofx.Transaction) bool { return overlong(t.Name, t.Memo) })
+		}) {
+			return Source{}, ErrDamaged
+		}
+		return Source{Accounts: statements, CutOff: statements[len(statements)-1].Cut, Omitted: trades(statements)}, nil
 	case trimmed[0] == '{' || trimmed[0] == '[':
 		return Source{}, jsonKind(trimmed)
 	}
@@ -120,6 +145,9 @@ func OpenTextIn(text, currencyCode string, units currency.Units) (Source, error)
 		return listing(lines, isWholeCurrency(currencyCode, units))
 	}
 	records := splitRecords(lines, separator)
+	if slices.ContainsFunc(records, func(r SourceLine) bool { return overlong(r.Cells...) }) {
+		return Source{}, ErrDamaged
+	}
 	if header >= 0 {
 		// A text in quotes over several lines may stand above the header.
 		number := lines[header].number
@@ -129,6 +157,14 @@ func OpenTextIn(text, currencyCode string, units currency.Units) (Source, error)
 	s.Separator = separator
 	s.CutOff = err == nil && isCut(text, separator, s)
 	return s, err
+}
+
+// longestText is far more than a bank writes about a payment, and what the kernel keeps of any text. A page with
+// a longer one takes minutes to draw.
+const longestText = 100_000
+
+func overlong(texts ...string) bool {
+	return slices.ContainsFunc(texts, func(text string) bool { return len(text) > longestText })
 }
 
 func isWholeCurrency(code string, units currency.Units) bool {
@@ -182,7 +218,7 @@ func jsonKind(text string) error {
 		Accounts     []json.RawMessage `json:"accounts"`
 		Transactions []json.RawMessage `json:"transactions"`
 	}
-	if json.Unmarshal([]byte(text), &backup) == nil && (backup.Accounts != nil || backup.Transactions != nil) {
+	if !jsondepth.Exceeds(text) && json.Unmarshal([]byte(text), &backup) == nil && (backup.Accounts != nil || backup.Transactions != nil) {
 		return ErrBackup
 	}
 	return ErrKind
@@ -212,6 +248,9 @@ func openPDF(data []byte, currencyCode string, units currency.Units) (Source, er
 		// The text is there, but not in lines that say day, text and amount.
 		return Source{}, ErrPicture
 	}
+	if n := pdftext.Pictures(data); n > 0 {
+		s.Omitted = append(s.Omitted, Omitted{What: OmittedPages, Lines: n})
+	}
 	s.CutOff = false // The text comes out of a file that is whole.
 	return s, nil
 }
@@ -222,15 +261,16 @@ func openArchive(data []byte) (Source, error) {
 		return Source{}, ErrDamaged
 	}
 	var grid [][]string
+	var book xlsx.Book
 	switch {
 	case isXLSX:
-		grid, err = xlsx.Parse(data)
+		book, err = xlsx.Open(data)
 	case isDocx:
 		grid, err = docx.ParseTables(data)
 	default:
 		// The entries come in any order, so ask the readers before giving up.
 		isXLSX = true
-		if grid, err = xlsx.Parse(data); err != nil {
+		if book, err = xlsx.Open(data); err != nil {
 			isXLSX = false
 			if grid, err = docx.ParseTables(data); err != nil {
 				return Source{}, ErrKind
@@ -240,6 +280,23 @@ func openArchive(data []byte) (Source, error) {
 	if err != nil {
 		return Source{}, fmt.Errorf("%w: %w", ErrDamaged, err)
 	}
+	if isXLSX {
+		return openBook(book)
+	}
+	return openGrid(grid)
+}
+
+// openGrid makes a source of a table whose cells are known.
+func openGrid(grid [][]string) (Source, error) {
+	records := recordsOf(grid)
+	header := slices.IndexFunc(records[:min(len(records), headerDepth)], func(r SourceLine) bool { return isHeader(r.Cells) })
+	s, err := table(records, header)
+	s.Separator = '\t'
+	return s, err
+}
+
+// recordsOf are the rows of a table that are not blank.
+func recordsOf(grid [][]string) []SourceLine {
 	records := make([]SourceLine, 0, len(grid))
 	for i, cells := range grid {
 		for j := range cells {
@@ -250,10 +307,7 @@ func openArchive(data []byte) (Source, error) {
 			records = append(records, SourceLine{Number: i + 1, Raw: raw, Cells: cells})
 		}
 	}
-	header := slices.IndexFunc(records[:min(len(records), headerDepth)], func(r SourceLine) bool { return isHeader(r.Cells) })
-	s, err := table(records, header)
-	s.Separator, s.Spreadsheet = '\t', isXLSX
-	return s, err
+	return records
 }
 
 // headerDepth is how many lines may come before the names of the columns. Banks put the account and
@@ -267,6 +321,7 @@ func table(records []SourceLine, header int) (Source, error) {
 	switch {
 	case header >= 0:
 		s.Header, s.Lines = records[header].Cells, records[header+1:]
+		s.omitAbove(records[:header])
 	case len(records) > 0 && !anyValue(records[0].Cells):
 		s.Header, s.Lines = records[0].Cells, records[1:]
 	default:
@@ -277,6 +332,9 @@ func table(records []SourceLine, header int) (Source, error) {
 	}
 	if len(s.Lines) == 0 {
 		return Source{}, ErrEmpty
+	}
+	for _, line := range s.Lines {
+		txncsv.Name(s.Header, line.Cells)
 	}
 	return s, nil
 }
@@ -397,5 +455,7 @@ func (s Source) Cut(raw string) []string {
 	case s.Separator == 0:
 		return listed(raw, s.Whole)
 	}
-	return splitCells(raw, s.Separator)
+	cells := splitCells(raw, s.Separator)
+	txncsv.Name(s.Header, cells)
+	return cells
 }

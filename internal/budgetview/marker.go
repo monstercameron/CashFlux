@@ -1,13 +1,6 @@
 // SPDX-License-Identifier: MIT
 package budgetview
 
-import (
-	"github.com/monstercameron/CashFlux/internal/budgeting"
-	"github.com/monstercameron/CashFlux/internal/dateutil"
-	"github.com/monstercameron/CashFlux/internal/domain"
-	"time"
-)
-
 // MarkerState is the hover-intent and grace-window state of one marker.
 type MarkerState struct{ Open, Pending, Closing bool }
 
@@ -78,18 +71,4 @@ func (s MarkerState) Class() string {
 		out += " is-open"
 	}
 	return out
-}
-
-// PeriodKeyStart resolves a persisted period key with explicit clock and week start.
-func PeriodKeyStart(period domain.Period, ref, anchor, now time.Time, week time.Weekday) time.Time {
-	if ref.IsZero() {
-		ref = now
-	}
-	key := budgeting.PeriodKeyWithWeekStart(period, ref, anchor, week)
-	start, err := dateutil.ParseDate(key)
-	if err == nil {
-		return start
-	}
-	start, _ = budgeting.PeriodRangeAnchored(period, ref, week, anchor)
-	return start
 }

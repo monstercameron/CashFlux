@@ -5,17 +5,19 @@ package dashboard
 import (
 	"cmp"
 	"errors"
-	"maps"
 	"slices"
 	"strconv"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/dedupe"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
-	"github.com/monstercameron/CashFlux/internal/reconcile"
+	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
+	"github.com/monstercameron/CashFlux/internal/kernelread/neededrates"
 	"github.com/monstercameron/CashFlux/internal/reviewqueue"
 	"github.com/monstercameron/CashFlux/internal/taskrecur"
 	"github.com/monstercameron/CashFlux/internal/transferpair"
@@ -23,12 +25,13 @@ import (
 
 // needOrder is the order of needs of the same level.
 var needOrder = []NeedKind{
-	NeedOverdrawn, NeedBillLate, NeedOver, NeedTaskLate, NeedBill, NeedNear, NeedTaskDue, NeedTask,
+	NeedOverdrawn, NeedShort, NeedBillLate, NeedOverLimit, NeedOver, NeedTaskLate, NeedBill, NeedIncome, NeedNear, NeedTaskDue, NeedTask,
 	NeedRate, NeedBalances, NeedStatement, NeedImport, NeedReview, NeedCopies,
 }
 
-// needs lists everything that deserves a look, worst first. Money below zero and missing exchange
-// rates are always part of it; the rest can be switched off. When something cannot be read, the
+// needs lists everything that deserves a look, worst first. Money below zero, now or within the days in which a
+// bill is worth a look, cards over their limit and missing exchange rates are always part of it; the rest can be
+// switched off. When something cannot be read, the
 // error says so and the list holds everything else.
 func (f *facts) needs(o NeedOptions) ([]Need, error) {
 	var out []Need
@@ -37,15 +40,19 @@ func (f *facts) needs(o NeedOptions) ([]Need, error) {
 		on   bool
 		list func() ([]Need, error)
 	}{
-		{true, f.overdrawn},
+		{true, func() ([]Need, error) { return f.strained(o.BillDays) }},
 		{true, f.rateNeeds},
 		{o.Bills, func() ([]Need, error) { return f.billNeeds(o.BillDays) }},
+		{o.Bills, f.incomeNeed},
 		{o.Budgets, f.budgetNeeds},
 		{o.Tasks, f.taskNeeds},
 		{o.Balances, f.balanceNeeds},
 		{o.Unfinished, f.unfinished},
 	} {
 		if source.on {
+			if err := kernel.Turn(f.r); err != nil {
+				return nil, err
+			}
 			found, err := source.list()
 			out, failed = append(out, found...), errors.Join(failed, err)
 		}
@@ -60,53 +67,67 @@ func (f *facts) needs(o NeedOptions) ([]Need, error) {
 	return out, failed
 }
 
-// overdrawn lists the accounts in view that are below zero.
-func (f *facts) overdrawn() ([]Need, error) {
-	balances, err := f.balances(false)
+// strained lists the accounts in view that lack money, as every page that warns about one: those below zero, those that
+// cannot pay a bill within some days, and cards over their limit. The household can have enough and the money lie in
+// another account. A bill that the account cannot pay is as bad as one that is late, so it stands before budgets that are
+// over.
+func (f *facts) strained(days int) ([]Need, error) {
+	book, err := f.savings()
 	if err != nil {
 		return nil, err
 	}
+	troubles, err := book.Troubles(f.today.AddDate(0, 0, days))
+	if err != nil {
+		return nil, err
+	}
+	mine := f.inView()
 	var out []Need
-	for _, account := range f.accounts {
-		if account.IsLiability() {
+	for _, t := range troubles {
+		if mine != nil && !mine(t.Account.ID) {
 			continue
 		}
-		balance := balances[account.ID]
-		if !balance.IsNegative() {
-			continue
+		need := Need{Level: Wrong, RecordID: t.Account.ID, Name: t.Account.Name, Amount: t.Amount}
+		switch t.Kind {
+		case dues.Overdrawn:
+			need.Kind = NeedOverdrawn
+		case dues.RunningShort:
+			need.Kind, need.Day = NeedShort, t.Day
+		case dues.OverLimit:
+			need.Kind = NeedOverLimit
 		}
-		if balance, err = balance.NegChecked(); err != nil {
-			return nil, err
-		}
-		out = append(out, Need{Kind: NeedOverdrawn, Level: Wrong, RecordID: account.ID, Name: account.Name, Amount: balance})
+		out = append(out, need)
 	}
 	return out, nil
 }
 
-// rateNeeds lists the currencies that keep something out of the figures on the page.
+// rateNeeds lists the currencies that keep something out of the figures on the page, by the rule that the
+// alerts and the page of exchange rates follow too.
 func (f *facts) rateNeeds() ([]Need, error) {
-	missing := map[string]bool{}
-	for _, account := range f.accounts {
-		missing[account.Currency] = true
-	}
-	for _, budget := range f.budgets {
-		missing[budget.Limit.Currency] = true
-	}
-	for _, goal := range f.goals {
-		if goal.IsFinancial() && !goal.Archived {
-			missing[goal.TargetAmount.Currency] = true
-		}
+	spend, err := f.toSpend()
+	if err != nil {
+		return nil, err
 	}
 	flow, err := f.flow(dateutil.AddMonths(f.start, 1-cashFlowMonths), f.end)
 	if err != nil {
 		return nil, err
 	}
-	for _, code := range flow.Net.Missing {
-		missing[code] = true
+	book, err := f.savings()
+	if err != nil {
+		return nil, err
 	}
-	maps.DeleteFunc(missing, func(code string, _ bool) bool { return code == "" || f.rates.Has(code) })
+	mine := make(map[string]bool, len(f.goals))
+	for _, goal := range f.goals {
+		mine[goal.ID] = true
+	}
+	missing, err := neededrates.Figures{
+		Accounts: f.accounts, Goals: slices.DeleteFunc(slices.Clone(book.Goals), func(g goalplan.Goal) bool { return !mine[g.ID] }),
+		Budgets: f.budgetsWithoutRate(), Spend: spend.Left.Missing, Flow: flow.Net.Missing,
+	}.Missing(f.all, f.rates, f.today)
+	if err != nil {
+		return nil, err
+	}
 	var out []Need
-	for _, code := range slices.Sorted(maps.Keys(missing)) {
+	for _, code := range missing {
 		out = append(out, Need{Kind: NeedRate, Level: Soon, Name: code})
 	}
 	return out, nil
@@ -121,7 +142,7 @@ func (f *facts) billNeeds(days int) ([]Need, error) {
 	var out []Need
 	listed := map[string]bool{}
 	for _, bill := range due {
-		need := Need{Kind: NeedBill, Level: Soon, RecordID: bill.ID, Name: bill.Name, Amount: bill.Amount, Day: bill.Due}
+		need := Need{Kind: NeedBill, Level: Soon, RecordID: bill.ID, Name: bill.Name, Amount: bill.Amount, Day: bill.Due, ToDebt: bills.OfDebt(bill.ID)}
 		switch {
 		case listed[bill.ID], bill.waiting: // Nobody has to act yet, and its money is held back.
 			continue
@@ -136,13 +157,48 @@ func (f *facts) billNeeds(days int) ([]Need, error) {
 	return out, nil
 }
 
-// budgetNeeds lists the spending budgets that are used up, or nearly.
+// incomeNeed is the income of the accounts in view that has not come in, as one need. Nothing went wrong that somebody
+// has to repair: it asks whether the money came.
+func (f *facts) incomeNeed() ([]Need, error) {
+	book, err := f.savings()
+	if err != nil {
+		return nil, err
+	}
+	absent, err := book.Absent()
+	if err != nil {
+		return nil, err
+	}
+	view := bills.ViewOf(f.household, f.recurring, f.inView())
+	absent = slices.DeleteFunc(absent, func(d dues.Due) bool { return !view.Item(d.ItemID) })
+	switch len(absent) {
+	case 0:
+		return nil, nil
+	case 1:
+		d := absent[0]
+		return []Need{{Kind: NeedIncome, Level: Now, RecordID: d.ItemID, Name: d.Name, Amount: d.Amount, Day: d.Day, Count: 1}}, nil
+	}
+	need := Need{Kind: NeedIncome, Level: Now, Count: len(absent)}
+	total, _, err := book.Sums(absent)
+	if total.Complete() {
+		need.Amount = total.Amount
+	}
+	return []Need{need}, err
+}
+
+// budgetNeeds lists the spending budgets that are over or need a look.
 func (f *facts) budgetNeeds() ([]Need, error) {
 	statuses, _ := f.budgetStatuses(f.today, f.end)
-	budgeting.SortViewStatuses(statuses, nil)
+	for i := range statuses {
+		statuses[i].State = homeState(statuses[i].Budget.IsSaving(), statuses[i].State, f.todayStandings[statuses[i].Budget.ID])
+	}
+	budgeting.SortViewStatuses(statuses, nil, f.rates)
 	var out []Need
 	for _, status := range statuses {
-		if status.Budget.IsSaving() || status.State != budgeting.StateOver && status.State != budgeting.StateNear {
+		if status.Budget.IsSaving() {
+			continue
+		}
+		standing := f.todayStandings[status.Budget.ID]
+		if !budgeting.NeedsLook(standing) && status.State != budgeting.StateOver {
 			continue
 		}
 		row, err := budgetRow(status)
@@ -198,7 +254,7 @@ func (f *facts) balanceNeeds() ([]Need, error) {
 func (f *facts) unfinished() ([]Need, error) {
 	var out []Need
 	for _, account := range f.accounts {
-		draft, _, err := kernel.Value(f.r, kernel.Values, reconcile.DraftKey(account.ID))
+		draft, err := kernelread.StatementForm(f.r, account)
 		if err != nil {
 			return nil, err
 		}
@@ -223,7 +279,10 @@ func (f *facts) unfinished() ([]Need, error) {
 	if f.limited {
 		return out, nil
 	}
-	copies, err := kernelread.CopiesFrom(f.r, f.all, f.household, f.links, f.recurring, f.rates)
+	if err := kernel.Turn(f.r); err != nil {
+		return nil, err
+	}
+	copies, err := kernelread.KeptCopies(f.r)
 	if err != nil {
 		return nil, err
 	}

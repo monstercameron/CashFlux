@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/fixstep"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // API is what pages can read and do. The plan is always about the whole household and about today:
@@ -47,6 +49,14 @@ type Page struct {
 	Empty bool
 	// CanEdit is false for a member who may only look.
 	CanEdit bool
+
+	// Overdrawn and Late are what cannot wait for any step: the accounts below zero, the one that lacks the most
+	// first, and the bills whose day has passed, the one that waits longest first. They are those that Home and
+	// Bills name. They change nothing about the order of the steps.
+	Overdrawn []Overdrawn
+	Late      []Late
+	// LateTotal is what all of Late come to.
+	LateTotal kernel.Total
 
 	// Plan is the chosen plan, OrderOfOperations when nobody chose one.
 	Plan PlanKind
@@ -97,6 +107,15 @@ type (
 	// YearLimits are the most a person may pay into retirement and health accounts in one year.
 	YearLimits = fixstep.YearLimits
 )
+
+// Overdrawn is an account below zero, by which amount.
+type Overdrawn struct {
+	AccountID, Name string
+	By              money.Money
+}
+
+// Late is a payment that is late.
+type Late = kernelread.Late
 
 // The plans.
 const (

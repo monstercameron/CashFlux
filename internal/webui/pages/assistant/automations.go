@@ -21,22 +21,23 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// byItself is what runs without being asked: what sends data first, then what stays on the device.
-//
-// Nothing calls assistant.API.RunDue yet. Until something does, the page says that helpers and the
-// summary of findings do not run, and that a choice is kept: "helpers.later", "checks.tell.later" and
-// "auto.none" in the copy, and costAnswer.
+// byItself is what runs without being asked, by routines.Routines: what sends data first, then what stays on
+// the device.
 func (p *page) byItself(ctx context.Context) h.Node {
 	return design.Load(ctx, design.LoadOpts[assistant.Automations]{Data: p.runs, Lines: 8, View: func(ctx context.Context, now rx.Getter[assistant.Automations]) h.Node {
-		return design.Beside(ctx, func(ctx context.Context) h.Node { return h.Fragment(p.senders(ctx, now), spent(ctx, now)) },
-			func(ctx context.Context) h.Node { return h.Fragment(p.checks(ctx, now), p.digest(ctx, now)) })
+		return h.IfElse(func(t *rx.Track) bool { return now(t).Digest != "" }, func(ctx context.Context) h.Node {
+			return design.Beside(ctx, func(ctx context.Context) h.Node { return h.Fragment(p.senders(ctx, now), spent(ctx, now)) },
+				func(ctx context.Context) h.Node { return h.Fragment(p.checks(ctx, now), p.digest(ctx, now)) })
+		}, func(ctx context.Context) h.Node {
+			return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: 8})
+		})
 	}})
 }
 
 func (p *page) senders(ctx context.Context, now rx.Getter[assistant.Automations]) h.Node {
 	return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.assistant.helpers"), Groups: func(t *rx.Track) []design.Group {
 		v := now(t)
-		out := design.Group{ID: "helpers", Title: i18n.T(ctx, "web.assistant.helpers"), Note: i18n.T(ctx, "web.assistant.helpers.later")}
+		out := design.Group{ID: "helpers", Title: i18n.T(ctx, "web.assistant.helpers"), Note: i18n.T(ctx, "web.assistant.helpers.note")}
 		for _, helper := range v.Senders {
 			out.Rows = append(out.Rows, p.helper(ctx, helper, v))
 		}
@@ -47,20 +48,20 @@ func (p *page) senders(ctx context.Context, now rx.Getter[assistant.Automations]
 // helper is a sender with its switch. Switching one on shows first what it would send.
 func (p *page) helper(ctx context.Context, helper assistant.Helper, v assistant.Automations) design.Row {
 	kind := "web.assistant.helper." + string(helper.Kind)
-	row := design.Row{ID: helper.ID, Title: i18n.T(ctx, kind, i18n.Str("name", helper.Name)), Detail: i18n.T(ctx, kind+".says")}
+	row := design.Row{ID: helper.ID, Title: i18n.T(ctx, kind, design.Named("name", helper.Name)), Detail: i18n.T(ctx, kind+".says")}
 	on := helper.Often != assistant.Never
 	// What was allowed for another service does not hold for this one, whatever the switch says.
 	waits := on && helper.Moved
 	switch {
 	case waits:
-		row.Note = i18n.T(ctx, "web.assistant.sends.moved", i18n.Str("service", v.Service.Name))
+		row.Note = i18n.T(ctx, "web.assistant.sends.moved", design.Named("service", v.Service.Name))
 	case on:
-		row.Note = i18n.T(ctx, "web.assistant.sends."+string(helper.Share), i18n.Str("service", v.Service.Name), i18n.Str("amount", costText(ctx, helper.AtMost)))
+		row.Note = i18n.T(ctx, "web.assistant.sends."+string(helper.Share), design.Named("service", v.Service.Name), i18n.Str("amount", costText(ctx, helper.AtMost)))
 		row.Reading = i18n.T(ctx, "web.assistant.often."+string(helper.Often))
 	}
 	row.Note, row.Actions = lastRun(ctx, row.Note, helper.Last, v.Today)
 	if len(row.Actions) > 0 {
-		row.ActionLabels = []kit.Text{kit.Msg("web.assistant.sends.what.for", i18n.Str("helper", row.Title))}
+		row.ActionLabels = []kit.Text{kit.Msg("web.assistant.sends.what.for", design.Named("helper", row.Title))}
 	}
 	if !v.CanEdit {
 		return row
@@ -68,7 +69,7 @@ func (p *page) helper(ctx context.Context, helper assistant.Helper, v assistant.
 	if waits {
 		row.Actions = append([]widgets.Action{{ID: "allow", Label: kit.Msg("web.assistant.sends.check"), Variant: kit.Outline,
 			OnClick: func() { p.goTo(sendKey, helper.ID) }}}, row.Actions...)
-		row.ActionLabels = append([]kit.Text{kit.Msg("web.assistant.sends.check.for", i18n.Str("helper", row.Title))}, row.ActionLabels...)
+		row.ActionLabels = append([]kit.Text{kit.Msg("web.assistant.sends.check.for", design.Named("helper", row.Title))}, row.ActionLabels...)
 	}
 	row.Switch = &design.Switch{On: on, Label: row.Title, Set: func(want bool) {
 		if want {
@@ -132,7 +133,7 @@ func (p *page) checks(ctx context.Context, now rx.Getter[assistant.Automations])
 				id := "checks-" + string(group.Owner)
 				out[i] = design.Group{
 					ID: id, Title: i18n.T(ctx, places[group.Owner].label), Folded: p.folded(t, id, true),
-					Note: count(ctx, "web.assistant.checks.count", len(group.Checks), i18n.Int("on", group.On)),
+					Note: design.Plural(ctx, "web.assistant.checks.count", len(group.Checks), design.Count("on", group.On)),
 				}
 				for _, check := range group.Checks {
 					out[i].Rows = append(out[i].Rows, p.check(ctx, check, v.CanEdit))
@@ -171,7 +172,7 @@ func (p *page) digest(ctx context.Context, now rx.Getter[assistant.Automations])
 		options = append(options, kit.Option{Value: string(often), Label: kit.Msg("web.assistant.often." + string(often))})
 	}
 	return kit.Select(ctx, kit.SelectOpts{
-		Common: kit.Common{ID: "digest", Description: kit.Msg("web.assistant.checks.tell.later")}, Label: kit.Msg("web.assistant.checks.tell"), Value: value, Options: options,
+		Common: kit.Common{ID: "digest", Description: kit.Msg("web.assistant.checks.tell.note")}, Label: kit.Msg("web.assistant.checks.tell"), Value: value, Options: options,
 		OnChange: func(often string) {
 			p.change(kit.Msg("web.assistant.checks.saved"), func(ctx context.Context) (kernel.Receipt, error) {
 				return p.area.SetDigest(ctx, assistant.Often(often))
@@ -191,7 +192,7 @@ func spent(ctx context.Context, now rx.Getter[assistant.Automations]) h.Node {
 				for _, use := range now(t).Cost.Uses {
 					out = append(out, design.Row{
 						ID: string(use.Kind), Title: i18n.T(ctx, "web.assistant.use."+string(use.Kind)),
-						Detail: count(ctx, "web.assistant.use.count", use.Count), Total: &kernel.Total{Amount: use.Amount},
+						Detail: design.Plural(ctx, "web.assistant.use.count", use.Count), Total: &kernel.Total{Amount: use.Amount},
 					})
 				}
 				return out
@@ -199,7 +200,7 @@ func spent(ctx context.Context, now rx.Getter[assistant.Automations]) h.Node {
 		}),
 		quiet(func(t *rx.Track) string {
 			if n := now(t).Cost.Unknown; n > 0 {
-				return count(ctx, "web.assistant.cost.unknown", n)
+				return design.Plural(ctx, "web.assistant.cost.unknown", n)
 			}
 			return ""
 		}),

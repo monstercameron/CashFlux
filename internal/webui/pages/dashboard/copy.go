@@ -3,25 +3,13 @@
 package dashboard
 
 import (
-	"maps"
-
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // Copy is the wording of the page. That of the tiles is in copy_tiles.go.
-var Copy = i18n.Catalog{Messages: messages(), Plurals: plurals()}
-
-func messages() map[string]string {
-	out := maps.Clone(tileMessages)
-	maps.Copy(out, pageMessages)
-	return out
-}
-
-func plurals() map[string]i18n.PluralForms {
-	out := maps.Clone(tilePlurals)
-	maps.Copy(out, pagePlurals)
-	return out
-}
+var Copy = i18n.Catalog{Messages: design.JoinTexts(tileMessages, pageMessages), Plurals: design.JoinTexts(tilePlurals, pagePlurals)}
 
 var pageMessages = map[string]string{
 	"web.dashboard.title":      "Home",
@@ -48,35 +36,50 @@ var pageMessages = map[string]string{
 	"web.dashboard.set.debt":     "Paying off debt",
 	"web.dashboard.set.goals":    "Goals",
 
-	"web.dashboard.answer.fine":         "You can spend {amount} until {day}.",
-	"web.dashboard.answer.spent":        "Everything you have is spoken for until {day}.",
-	"web.dashboard.answer.goals":        "Your bills are covered until {day}, but {amount} is missing for goals and planned transfers.",
-	"web.dashboard.answer.keep":         "Your bills and goals are covered until {day}, but {amount} is missing from what you want to keep.",
-	"web.dashboard.answer.aside":        "Your bills until {day} need {amount} of the money you set aside for goals.",
-	"web.dashboard.answer.short":        "You are {amount} short until {day}. Bills come to {bills} and you have {cash}.",
-	"web.dashboard.answer.archived":     "Every account is archived.",
-	"web.dashboard.answer.unknown":      "Add a checking, savings or cash account to see what you can spend.",
-	"web.dashboard.answer.oldOne":       "{account} was last confirmed {day}, so this may be off.",
-	"web.dashboard.answer.never":        "{account} was never confirmed, so this may be off.",
-	"web.dashboard.answer.unchecked":    "Not everything that may need you could be checked.",
-	"web.dashboard.answer.fine.member":  "{member} can spend up to {amount} until {day}, including shared accounts.",
-	"web.dashboard.answer.spent.member": "Everything {member} has is spoken for until {day}.",
-	"web.dashboard.answer.goals.member": "{member}’s bills are covered until {day}, but {amount} is missing for goals and planned transfers.",
-	"web.dashboard.answer.aside.member": "{member}’s bills until {day} need {amount} of the money set aside for goals.",
-	"web.dashboard.answer.short.member": "{member} is {amount} short until {day}. Bills come to {bills} and there is {cash}.",
+	"web.dashboard.answer.fine":                       "You can spend {amount} until {day}.",
+	"web.dashboard.answer.spent":                      "Everything you have is spoken for until {day}.",
+	"web.dashboard.answer.goals":                      "Your bills are covered until {day}, but {amount} is missing for goals and planned transfers.",
+	"web.dashboard.answer.goals.late":                 "After your bills until {day}, {amount} is missing for goals and planned transfers.",
+	"web.dashboard.answer.keep":                       "Your bills and goals are covered until {day}, but {amount} is missing from what you want to keep.",
+	"web.dashboard.answer.keep.late":                  "After your bills and goals until {day}, {amount} is missing from what you want to keep.",
+	"web.dashboard.answer.aside":                      "Your bills until {day} need {amount} of the money you set aside for goals.",
+	"web.dashboard.answer.aside.overdrawn":            "Overdrawn accounts and bills until {day} need {amount} of the money you set aside for goals.",
+	"web.dashboard.answer.aside.onlyOverdrawn":        "Covering overdrawn accounts needs {amount} of the money you set aside for goals.",
+	"web.dashboard.answer.short":                      "You are {amount} short until {day}. Bills come to {bills} and you have {cash}.",
+	"web.dashboard.answer.short.overdrawn":            "You are {amount} short until {day}. Overdrawn accounts are {overdrawn}, bills come to {bills} and you have {cash}.",
+	"web.dashboard.answer.short.onlyOverdrawn":        "You are {amount} short until {day}. Overdrawn accounts come to {overdrawn} and you have {cash}.",
+	"web.dashboard.answer.archived":                   "Every account is archived.",
+	"web.dashboard.answer.noRate":                     "Your cash is in {currencies}, and there is no exchange rate. Add one to see what you can spend.",
+	"web.dashboard.forecast.noRate":                   "Your cash accounts have no exchange rate. Add one to see what lies ahead.",
+	"web.dashboard.answer.unknown":                    "Add a checking, savings or cash account to see what you can spend.",
+	"web.dashboard.answer.oldOne":                     "{account} was last confirmed {day}, so this may be off.",
+	"web.dashboard.answer.never":                      "{account} was never confirmed, so this may be off.",
+	"web.dashboard.answer.unchecked":                  "Not everything that may need you could be checked.",
+	"web.dashboard.answer.fine.member":                "{member} can spend up to {amount} until {day}, including shared accounts.",
+	"web.dashboard.answer.spent.member":               "Everything {member} has is spoken for until {day}.",
+	"web.dashboard.answer.goals.member":               "{member}'s bills are covered until {day}, but {amount} is missing for goals and planned transfers.",
+	"web.dashboard.answer.goals.late.member":          "After {member}'s bills until {day}, {amount} is missing for goals and planned transfers.",
+	"web.dashboard.answer.aside.member":               "{member}'s bills until {day} need {amount} of the money set aside for goals.",
+	"web.dashboard.answer.aside.overdrawn.member":     "Overdrawn accounts and {member}'s bills until {day} need {amount} of the money set aside for goals.",
+	"web.dashboard.answer.aside.onlyOverdrawn.member": "Covering overdrawn accounts needs {amount} of the money set aside for goals.",
+	"web.dashboard.answer.short.member":               "{member} is {amount} short until {day}. Bills come to {bills} and there is {cash}.",
+	"web.dashboard.answer.short.overdrawn.member":     "{member} is {amount} short until {day}. Overdrawn accounts are {overdrawn}, bills come to {bills} and there is {cash}.",
+	"web.dashboard.answer.short.onlyOverdrawn.member": "{member} is {amount} short until {day}. Overdrawn accounts come to {overdrawn} and there is {cash}.",
 
-	"web.dashboard.sum":        "How this adds up",
-	"web.dashboard.sum.cash":   "In your accounts",
-	"web.dashboard.sum.aside":  "Set aside for goals",
-	"web.dashboard.sum.goals":  "Still to set aside this month",
-	"web.dashboard.sum.growth": "Some of it counts on growth. Without growth it would be {amount}.",
-	"web.dashboard.sum.moves":  "Still to transfer",
-	"web.dashboard.sum.loose":  "{amount} for goals has no account yet, so it isn’t taken off.",
-	"web.dashboard.sum.cards":  "Not taken off: {amount} owed on cards.",
-	"web.dashboard.sum.link":   "{amount} for goals has no account yet, so it isn’t taken off. {choose}.",
-	"web.dashboard.sum.choose": "Choose its account on Goals",
-	"web.dashboard.sum.keep":   "Kept back, as you asked",
-	"web.dashboard.sum.left":   "Left to spend",
+	"web.dashboard.sum":           "How this adds up",
+	"web.dashboard.sum.cash":      "In your accounts",
+	"web.dashboard.sum.overdrawn": "Overdrawn accounts",
+	"web.dashboard.sum.aside":     "Set aside for goals",
+	"web.dashboard.sum.goals":     "Still to set aside this month",
+	"web.dashboard.sum.growth":    "Some of it counts on growth. Without growth it would be {amount}.",
+	"web.dashboard.sum.moves":     "Still to transfer",
+	"web.dashboard.sum.loose":     "{amount} for goals has no account yet, so it isn't taken off.",
+	"web.dashboard.sum.cards":     "Not taken off: {amount} owed on cards.",
+	"web.dashboard.sum.link":      "{amount} for goals has no account yet, so it isn't taken off. {choose}.",
+	"web.dashboard.sum.choose":    "Choose its account on Goals",
+	"web.dashboard.sum.whole":     "Leads to the page of the whole household",
+	"web.dashboard.sum.keep":      "Kept back, as you asked",
+	"web.dashboard.sum.left":      "Left to spend",
 
 	"web.dashboard.cash.fine":   "With every bill until {day} paid, {amount} is left.",
 	"web.dashboard.cash.none":   "No bill takes cash until {day}.",
@@ -106,10 +109,11 @@ var pageMessages = map[string]string{
 	"web.dashboard.look.14":         "2 weeks",
 	"web.dashboard.look.saved":      "List changed",
 
-	"web.dashboard.need.overdrawn": "{name} is {amount} overdrawn.",
+	"web.dashboard.need.overdrawn": "{name} is overdrawn by {amount}.",
+	"web.dashboard.need.short":     "{name} may be short by {amount} from {day}.",
+	"web.dashboard.need.overLimit": "{name} is {amount} over its limit.",
 	"web.dashboard.need.over.last": "{name} is {amount} over. Its last day is today.",
-	"web.dashboard.need.billLate":  "{name} of {amount} was due {day}.",
-	"web.dashboard.need.bill":      "{name} of {amount} is due {day}.",
+	"web.dashboard.need.income":    "{name} of {amount} was due {day} and has not come in yet.",
 	"web.dashboard.need.taskLate":  "“{name}” was due {day}.",
 	"web.dashboard.need.taskDue":   "“{name}” is due {day}.",
 	"web.dashboard.need.task":      "“{name}” is marked as important.",
@@ -157,7 +161,7 @@ var pageMessages = map[string]string{
 	"web.dashboard.setup.budget":          "Set a budget",
 	"web.dashboard.setup.budget.why":      "So that you see early when something gets expensive.",
 	"web.dashboard.setup.goal":            "Set a goal",
-	"web.dashboard.setup.goal.why":        "So that money for it is put aside before you spend it.",
+	"web.dashboard.setup.goal.why":        "So that money for it is set aside before you spend it.",
 	"web.dashboard.setup.open":            "Open",
 	"web.dashboard.setup.done":            "Done",
 	"web.dashboard.setup.waits":           "Needs an account first",
@@ -166,18 +170,23 @@ var pageMessages = map[string]string{
 }
 
 var pagePlurals = map[string]i18n.PluralForms{
-	"web.dashboard.answer.old":    {One: "{count} balance has not been confirmed for a while, so this may be off.", Other: "{count} balances have not been confirmed for a while, so this may be off."},
-	"web.dashboard.sum.late":      {One: "{count} late bill", Other: "{count} late bills"},
-	"web.dashboard.sum.bills":     {One: "{count} bill still to come", Other: "{count} bills still to come"},
-	"web.dashboard.late":          {One: "{count} payment is late", Other: "{count} payments are late"},
-	"web.dashboard.late.more":     {One: "{count} more late payment", Other: "{count} more late payments"},
-	"web.dashboard.missed":        {One: "{count} later one is late too", Other: "{count} later ones are late too"},
-	"web.dashboard.look.more":     {One: "{count} more thing to look at", Other: "{count} more things to look at"},
-	"web.dashboard.look.only":     {One: "{count} thing to look at", Other: "{count} things to look at"},
-	"web.dashboard.need.over":     {One: "{name} is {amount} over, with {count} day left.", Other: "{name} is {amount} over, with {count} days left."},
-	"web.dashboard.need.near":     {One: "{name} has {amount} left for {count} day.", Other: "{name} has {amount} left for {count} days."},
-	"web.dashboard.need.balances": {One: "{count} balance has not been confirmed for a while.", Other: "{count} balances have not been confirmed for a while."},
-	"web.dashboard.need.import":   {One: "{count} imported transaction is waiting to be checked.", Other: "{count} imported transactions are waiting to be checked."},
-	"web.dashboard.need.copies":   {One: "{count} payment is probably entered twice.", Other: "{count} payments are probably entered twice."},
-	"web.dashboard.need.review":   {One: "{count} transaction is waiting for a review.", Other: "{count} transactions are waiting for a review."},
+	"web.dashboard.answer.afterMany": {One: "{name} and {count} more, {amount} in all, start {day}.", Other: "{name} and {count} more, {amount} in all, start {day}."},
+	"web.dashboard.answer.old":       {One: "{count} balance has not been confirmed for a while, so this may be off.", Other: "{count} balances have not been confirmed for a while, so this may be off."},
+	"web.dashboard.sum.late":         {One: "{count} late bill", Other: "{count} late bills"},
+	"web.dashboard.sum.bills":        {One: "{count} bill still to come", Other: "{count} bills still to come"},
+	"web.dashboard.late":             {One: "{count} payment is late", Other: "{count} payments are late"},
+	"web.dashboard.late.more":        {One: "Show {count} more late payment", Other: "Show {count} more late payments"},
+	"web.dashboard.missed":           {One: "{count} later one is late too", Other: "{count} later ones are late too"},
+	"web.dashboard.look.more":        {One: "{count} more thing to look at", Other: "{count} more things to look at"},
+	"web.dashboard.look.only":        {One: "{count} thing to look at", Other: "{count} things to look at"},
+	"web.dashboard.need.over":        {One: "{name} is {amount} over, with {count} day left.", Other: "{name} is {amount} over, with {count} days left."},
+	"web.dashboard.need.incomeMany":  {One: "{count} payment to you has not come in yet, {amount}.", Other: "{count} payments to you have not come in yet, {amount} together."},
+	"web.dashboard.need.incomeCount": {One: "{count} payment to you has not come in yet.", Other: "{count} payments to you have not come in yet."},
+	"web.dashboard.need.lateMany":    {One: "{count} payment is late, {amount}.", Other: "{count} payments are late, {amount}."},
+	"web.dashboard.need.lateCount":   {One: "{count} payment is late.", Other: "{count} payments are late."},
+	"web.dashboard.need.near":        {One: "{name} has {amount} left for {count} day.", Other: "{name} has {amount} left for {count} days."},
+	"web.dashboard.need.balances":    {One: "{count} balance has not been confirmed for a while.", Other: "{count} balances have not been confirmed for a while."},
+	"web.dashboard.need.import":      {One: "{count} imported transaction is waiting to be checked.", Other: "{count} imported transactions are waiting to be checked."},
+	"web.dashboard.need.copies":      {One: "{count} payment is probably entered twice.", Other: "{count} payments are probably entered twice."},
+	"web.dashboard.need.review":      {One: "{count} transaction is waiting for a review.", Other: "{count} transactions are waiting for a review."},
 }

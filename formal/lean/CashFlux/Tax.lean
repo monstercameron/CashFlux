@@ -164,11 +164,20 @@ theorem CalendarDay.After_trans {a b c : CalendarDay} (hab : a.After b) (hbc : b
         · exact h2
       exact Or.inr ⟨hma, by omega⟩
 
+/-- Whether a year has a February 29. -/
+def isLeapYear (y : Nat) : Bool :=
+  (y % 4 == 0 && y % 100 != 0) || y % 400 == 0
+
+/-- The last day of February. In every other month it is the same each year. -/
+def lastOfFebruary (y : Nat) : Nat := if isLeapYear y then 29 else 28
+
 /-- The one-year anniversary of `bought` (the last day that is still short-term).
-For February 29, the anniversary in the next year is February 28, so March 1 is long-term. -/
+Shares bought on the last day of a month are held for more than a year from the first day of the
+thirteenth month after (Revenue Ruling 66-7), so for the last day of February it is the last day of the
+next February, whether that is the 28th or the 29th. -/
 def anniversary (bought : CalendarDay) : CalendarDay :=
-  if bought.month = 2 ∧ bought.day = 29 then
-    ⟨bought.year + 1, 2, 28⟩
+  if bought.month = 2 ∧ bought.day = lastOfFebruary bought.year then
+    ⟨bought.year + 1, 2, lastOfFebruary (bought.year + 1)⟩
   else
     ⟨bought.year + 1, bought.month, bought.day⟩
 
@@ -211,20 +220,42 @@ theorem heldLong_day_after_anniversary (bought : CalendarDay) :
   rw [heldLong_iff]
   exact Or.inr ⟨rfl, Or.inr ⟨rfl, Nat.lt_succ_self _⟩⟩
 
-/-- **Leap-day rule.** Shares bought on February 29 are short-term on February 28 of the next year
-and long-term starting on March 1 of the next year. -/
-theorem heldLong_feb29_boundary (y : Nat) :
-    heldLong ⟨y, 2, 29⟩ ⟨y + 1, 2, 28⟩ = false ∧ heldLong ⟨y, 2, 29⟩ ⟨y + 1, 3, 1⟩ = true := by
-  have hann : anniversary ⟨y, 2, 29⟩ = ⟨y + 1, 2, 28⟩ := rfl
+/-- **End-of-February rule.** Shares bought on the last day of February are short-term on the last day
+of the next February and long-term from March 1. -/
+theorem heldLong_end_of_february (y : Nat) :
+    heldLong ⟨y, 2, lastOfFebruary y⟩ ⟨y + 1, 2, lastOfFebruary (y + 1)⟩ = false ∧
+    heldLong ⟨y, 2, lastOfFebruary y⟩ ⟨y + 1, 3, 1⟩ = true := by
+  have hann : anniversary ⟨y, 2, lastOfFebruary y⟩ = ⟨y + 1, 2, lastOfFebruary (y + 1)⟩ := by
+    simp [anniversary]
   constructor
-  · rw [show heldLong ⟨y, 2, 29⟩ ⟨y + 1, 2, 28⟩ = heldLong ⟨y, 2, 29⟩ (anniversary ⟨y, 2, 29⟩) by rw [hann]]
-    exact heldLong_anniversary_short ⟨y, 2, 29⟩
+  · rw [← hann]
+    exact heldLong_anniversary_short ⟨y, 2, lastOfFebruary y⟩
   · rw [heldLong_iff, hann]
     exact Or.inr ⟨rfl, Or.inl (by show 2 < 3; omega)⟩
 
-/-- **Regular anniversary boundary.** For any date other than February 29, selling on `(y + 1, m, d)`
-is short-term and selling on `(y + 1, m, d + 1)` is long-term. -/
-theorem heldLong_regular_boundary (y m d : Nat) (h : ¬ (m = 2 ∧ d = 29)) :
+/-- **Leap-day rule.** Shares bought on February 29 are short-term on February 28 of the next year
+and long-term starting on March 1 of the next year. -/
+theorem heldLong_feb29_boundary (y : Nat) (hleap : isLeapYear y = true) :
+    heldLong ⟨y, 2, 29⟩ ⟨y + 1, 2, 28⟩ = false ∧ heldLong ⟨y, 2, 29⟩ ⟨y + 1, 3, 1⟩ = true := by
+  have hnext : isLeapYear (y + 1) = false := by
+    simp [isLeapYear] at hleap ⊢
+    omega
+  have h := heldLong_end_of_february y
+  simpa [lastOfFebruary, hleap, hnext] using h
+
+/-- **February 28 before a leap year.** Shares bought on February 28, the last of the month, are still
+short-term on February 29 of the next year. -/
+theorem heldLong_feb28_before_leap (y : Nat) (hleap : isLeapYear (y + 1) = true) :
+    heldLong ⟨y, 2, 28⟩ ⟨y + 1, 2, 29⟩ = false ∧ heldLong ⟨y, 2, 28⟩ ⟨y + 1, 3, 1⟩ = true := by
+  have hthis : isLeapYear y = false := by
+    simp [isLeapYear] at hleap ⊢
+    omega
+  have h := heldLong_end_of_february y
+  simpa [lastOfFebruary, hleap, hthis] using h
+
+/-- **Regular anniversary boundary.** For any date other than the last of February, selling on
+`(y + 1, m, d)` is short-term and selling on `(y + 1, m, d + 1)` is long-term. -/
+theorem heldLong_regular_boundary (y m d : Nat) (h : ¬ (m = 2 ∧ d = lastOfFebruary y)) :
     heldLong ⟨y, m, d⟩ ⟨y + 1, m, d⟩ = false ∧ heldLong ⟨y, m, d⟩ ⟨y + 1, m, d + 1⟩ = true := by
   have hann : anniversary ⟨y, m, d⟩ = ⟨y + 1, m, d⟩ := by
     simp only [anniversary]
@@ -263,10 +294,17 @@ theorem heldLong_mono (bought s1 s2 : CalendarDay) (h1 : heldLong bought s1 = tr
 /-! ### Annual net capital-loss deduction limit (Go: internal/capgains, DeductibleLossMinor)
 
 Under IRC §1211(b), at most $3,000 (300,000 cents) of net capital loss is deductible against
-ordinary income in one year; the remaining excess carries forward. -/
+ordinary income in one year, and half of it on the separate return of somebody who is married; the
+remaining excess carries forward. -/
 
-/-- The annual net capital-loss deduction limit: $3,000 in cents. -/
-def maxLossOffset : Nat := 300000
+/-- The annual net capital-loss deduction limit in cents: $3,000, or $1,500 on a separate return. -/
+def lossLimit (separate : Bool) : Nat := if separate then 150000 else 300000
+
+/-- **Separate returns.** Two separate returns together deduct no more than one joint return. -/
+theorem lossLimit_separate_half : lossLimit true + lossLimit true = lossLimit false := rfl
+
+theorem lossLimit_pos (separate : Bool) : 0 < lossLimit separate := by
+  cases separate <;> decide
 
 /-- The magnitude of a net capital loss (0 when `net ≥ 0`, `-net` when `net < 0`). -/
 def netLoss (net : Int) : Nat := if net < 0 then net.natAbs else 0
@@ -276,71 +314,131 @@ def hasDeductibleLoss (net : Int) (isUSD : Bool) : Bool :=
   if isUSD = true ∧ net < 0 then true else false
 
 /-- The deductible capital loss for the current year, in cents. -/
-def deductibleLoss (net : Int) (isUSD : Bool) : Nat :=
-  if isUSD = true ∧ net < 0 then min net.natAbs maxLossOffset else 0
+def deductibleLoss (net : Int) (isUSD separate : Bool) : Nat :=
+  if isUSD = true ∧ net < 0 then min net.natAbs (lossLimit separate) else 0
 
 /-- The excess net capital loss carried forward to future years, in cents. -/
-def carryforwardLoss (net : Int) (isUSD : Bool) : Nat :=
-  if isUSD = true ∧ net < 0 then net.natAbs - min net.natAbs maxLossOffset else 0
+def carryforwardLoss (net : Int) (isUSD separate : Bool) : Nat :=
+  if isUSD = true ∧ net < 0 then net.natAbs - min net.natAbs (lossLimit separate) else 0
 
-/-- **Cap.** The deductible capital loss never exceeds $3,000 (300,000 cents). -/
-theorem deductibleLoss_le_cap (net : Int) (isUSD : Bool) :
-    deductibleLoss net isUSD ≤ maxLossOffset := by
-  unfold deductibleLoss maxLossOffset
+/-- **Cap.** The deductible capital loss never exceeds the limit of the return. -/
+theorem deductibleLoss_le_cap (net : Int) (isUSD separate : Bool) :
+    deductibleLoss net isUSD separate ≤ lossLimit separate := by
+  unfold deductibleLoss
   split <;> omega
 
-/-- **Carryforward.** For a USD household, carryforward is the excess over $3,000 (0 when within cap). -/
-theorem carryforwardLoss_exact (net : Int) :
-    carryforwardLoss net true = netLoss net - maxLossOffset := by
-  unfold carryforwardLoss netLoss maxLossOffset
+/-- **Carryforward.** For a USD household, carryforward is the excess over the limit (0 when within cap). -/
+theorem carryforwardLoss_exact (net : Int) (separate : Bool) :
+    carryforwardLoss net true separate = netLoss net - lossLimit separate := by
+  unfold carryforwardLoss netLoss
   by_cases h : net < 0 <;> simp [h] <;> omega
 
 /-- **Conservation of loss.** For a USD household, deductible loss plus carryforward equals the
 total net capital loss, to the cent. -/
-theorem deductible_add_carryforward (net : Int) :
-    deductibleLoss net true + carryforwardLoss net true = netLoss net := by
+theorem deductible_add_carryforward (net : Int) (separate : Bool) :
+    deductibleLoss net true separate + carryforwardLoss net true separate = netLoss net := by
   unfold deductibleLoss carryforwardLoss netLoss
   by_cases h : net < 0 <;> simp [h] <;> omega
 
 /-- **Signed conservation.** For a USD net loss `net < 0`, deducting and carrying forward account
 for `net` exactly. -/
-theorem deductible_add_carryforward_int (net : Int) (h : net < 0) :
-    -((deductibleLoss net true : Int) + (carryforwardLoss net true : Int)) = net := by
-  have hsum := deductible_add_carryforward net
+theorem deductible_add_carryforward_int (net : Int) (separate : Bool) (h : net < 0) :
+    -((deductibleLoss net true separate : Int) + (carryforwardLoss net true separate : Int)) = net := by
+  have hsum := deductible_add_carryforward net separate
   unfold netLoss at hsum
   rw [ite_eq_left h] at hsum
   omega
 
 /-- A profitable or break-even year has no deductible loss and no carryforward. -/
-theorem deductibleLoss_nonneg_net (net : Int) (isUSD : Bool) (h : 0 ≤ net) :
+theorem deductibleLoss_nonneg_net (net : Int) (isUSD separate : Bool) (h : 0 ≤ net) :
     hasDeductibleLoss net isUSD = false ∧
-    deductibleLoss net isUSD = 0 ∧
-    carryforwardLoss net isUSD = 0 := by
+    deductibleLoss net isUSD separate = 0 ∧
+    carryforwardLoss net isUSD separate = 0 := by
   have hnot : ¬ (isUSD = true ∧ net < 0) := fun hc => absurd hc.2 (by omega)
   simp [hasDeductibleLoss, deductibleLoss, carryforwardLoss, hnot]
 
-/-- The $3,000 dollar limit is not applied to non-USD households. -/
-theorem deductibleLoss_non_usd (net : Int) :
+/-- The limit in dollars is not applied to non-USD households. -/
+theorem deductibleLoss_non_usd (net : Int) (separate : Bool) :
     hasDeductibleLoss net false = false ∧
-    deductibleLoss net false = 0 ∧
-    carryforwardLoss net false = 0 := by
+    deductibleLoss net false separate = 0 ∧
+    carryforwardLoss net false separate = 0 := by
   simp [hasDeductibleLoss, deductibleLoss, carryforwardLoss]
 
-/-- A USD loss up to $3,000 is deducted in full with zero carryforward. -/
-theorem deductibleLoss_within_cap (net : Int) (hneg : net < 0) (hle : -(maxLossOffset : Int) ≤ net) :
-    deductibleLoss net true = net.natAbs ∧ carryforwardLoss net true = 0 := by
-  unfold deductibleLoss carryforwardLoss maxLossOffset at *
+/-- A USD loss up to the limit is deducted in full with zero carryforward. -/
+theorem deductibleLoss_within_cap (net : Int) (separate : Bool) (hneg : net < 0) (hle : -(lossLimit separate : Int) ≤ net) :
+    deductibleLoss net true separate = net.natAbs ∧ carryforwardLoss net true separate = 0 := by
+  unfold deductibleLoss carryforwardLoss at *
   simp [hneg]
   omega
 
-/-- A USD loss exceeding $3,000 deducts exactly $3,000 and carries the positive excess forward. -/
-theorem deductibleLoss_above_cap (net : Int) (hgt : net < -(maxLossOffset : Int)) :
-    deductibleLoss net true = maxLossOffset ∧
-    0 < carryforwardLoss net true ∧
-    (carryforwardLoss net true : Int) = -(net + maxLossOffset) := by
-  have hneg : net < 0 := by unfold maxLossOffset at hgt; omega
-  unfold deductibleLoss carryforwardLoss maxLossOffset at *
+/-- A USD loss above the limit deducts exactly the limit and carries the positive excess forward. -/
+theorem deductibleLoss_above_cap (net : Int) (separate : Bool) (hgt : net < -(lossLimit separate : Int)) :
+    deductibleLoss net true separate = lossLimit separate ∧
+    0 < carryforwardLoss net true separate ∧
+    (carryforwardLoss net true separate : Int) = -(net + lossLimit separate) := by
+  have hneg : net < 0 := by omega
+  unfold deductibleLoss carryforwardLoss at *
   simp [hneg]
   omega
+
+/-! ### A loss that goes over (Go: internal/capgains, Summary.Settle)
+
+IRC §1212(b) carries what was not deducted into the next year and keeps short-term and long-term
+losses apart. What was deducted counts there as a short-term gain, so it uses up the short-term loss
+first. `short` and `long` are the sums of a year with what came over taken off. -/
+
+/-- What becomes of the loss of a year, all in cents and zero or more. -/
+structure Settled where
+  now : Nat
+  shortLater : Nat
+  longLater : Nat
+  deriving DecidableEq, Repr
+
+/-- `Summary.Settle`: `limit` is what can be deducted in a year. -/
+def settle (short long : Int) (limit : Nat) : Settled :=
+  if short + long < 0 then
+    let now := min (short + long).natAbs limit
+    { now := now
+      shortLater := (-(short + now) - max long 0).toNat
+      longLater := (-long - max (short + now) 0).toNat }
+  else ⟨0, 0, 0⟩
+
+/-- **Nothing gets lost.** What is deducted and what goes over are together the whole net loss. -/
+theorem settle_conserves (short long : Int) (limit : Nat) :
+    (settle short long limit).now + (settle short long limit).shortLater +
+      (settle short long limit).longLater = netLoss (short + long) := by
+  unfold settle netLoss
+  split <;> simp only [] <;> omega
+
+/-- No more than the limit is deducted. -/
+theorem settle_le_limit (short long : Int) (limit : Nat) : (settle short long limit).now ≤ limit := by
+  unfold settle
+  split <;> simp only [] <;> omega
+
+/-- The sum that goes over is the one of `carryforwardLoss`. -/
+theorem settle_carryforward (short long : Int) (separate : Bool) :
+    (settle short long (lossLimit separate)).shortLater + (settle short long (lossLimit separate)).longLater =
+      carryforwardLoss (short + long) true separate := by
+  unfold settle carryforwardLoss
+  split <;> simp_all <;> omega
+
+/-- **Short-term losses go first.** While some of them is left, all of the long-term loss goes over. -/
+theorem settle_short_first (short long : Int) (limit : Nat)
+    (h : 0 < (settle short long limit).shortLater) :
+    (settle short long limit).longLater = (-long).toNat := by
+  unfold settle at h ⊢
+  split at h <;> simp_all <;> omega
+
+/-- A year with a gain, or without either, leaves nothing over. -/
+theorem settle_gain (short long : Int) (limit : Nat) (h : 0 ≤ short + long) :
+    settle short long limit = ⟨0, 0, 0⟩ := by
+  unfold settle
+  rw [ite_eq_right (by omega)]
+
+/-- **A year without a sale** uses up the limit of what came over, or all of it. -/
+theorem settle_idle (short long limit : Nat) :
+    (settle (-(short : Int)) (-(long : Int)) limit).now = min (short + long) limit := by
+  unfold settle
+  split <;> simp only [] <;> omega
 
 end CashFlux.Tax

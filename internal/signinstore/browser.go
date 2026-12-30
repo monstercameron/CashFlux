@@ -12,9 +12,12 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/atrest"
+	"github.com/monstercameron/CashFlux/internal/idbwait"
 	"github.com/monstercameron/CashFlux/internal/kernel/connection"
 	"github.com/monstercameron/CashFlux/internal/keyring"
 )
+
+var dbWaitLimit = 10 * time.Second
 
 const (
 	databaseName = "cashflux-sign-in"
@@ -78,77 +81,79 @@ func (h *handlers) release() {
 	}
 }
 
-func openDatabase() (db js.Value, err error) {
-	defer caught(&err)
-	factory := js.Global().Get("indexedDB")
-	if !factory.Truthy() {
-		return db, errors.New("signinstore: this browser has no database")
+func openDatabase(ctx context.Context) (js.Value, error) {
+	ctx, cancel := context.WithTimeout(ctx, dbWaitLimit)
+	defer cancel()
+	db, err := idbwait.Open(ctx, databaseName, 1, objectStore)
+	if errors.Is(err, idbwait.ErrUnavailable) {
+		return js.Value{}, errors.New("signinstore: this browser has no database")
 	}
-	request := factory.Call("open", databaseName, 1)
-	done := make(chan error, 1)
-	var on handlers
-	defer on.release()
-	on.on(request, "onupgradeneeded", func() {
-		var err error
-		func() { defer caught(&err); request.Get("result").Call("createObjectStore", objectStore) }()
-		if err != nil {
-			request.Get("transaction").Call("abort")
-		}
-	})
-	on.on(request, "onsuccess", func() { done <- nil })
-	on.on(request, "onerror", func() { done <- failure("open", request.Get("error")) })
-	if err := <-done; err != nil {
-		return db, err
+	if err != nil {
+		return js.Value{}, fmt.Errorf("signinstore: %w", err)
 	}
-	return request.Get("result"), nil
+	return db, nil
 }
 
 // transaction runs use on what is stored now, and returns when all of it is on the disk or none.
-func transaction(mode string, use func(store, now js.Value) error) (err error) {
-	defer caught(&err)
-	db, err := openDatabase()
+// A readwrite transaction that has already entered use waits for the browser's final complete or
+// abort so Swap never reports not saved when the commit still lands.
+func transaction(ctx context.Context, mode string, use func(store, now js.Value) error) error {
+	ctx, cancel := context.WithTimeout(ctx, dbWaitLimit)
+	defer cancel()
+	db, err := openDatabase(ctx)
 	if err != nil {
 		return err
 	}
-	defer db.Call("close")
-	tx := db.Call("transaction", objectStore, mode, map[string]any{"durability": "strict"})
-	done := make(chan error, 1)
-	var on handlers
-	defer on.release()
-	var refused error
-	on.on(tx, "oncomplete", func() { done <- nil })
-	on.on(tx, "onabort", func() {
-		if refused == nil {
-			refused = failure("the browser did not save", tx.Get("error"))
-		}
-		done <- refused
+	closeDB := func() {
+		defer func() { _ = recover() }()
+		db.Call("close")
+	}
+	return idbwait.Transaction(ctx, idbwait.TxOpts{
+		DB:         db,
+		Store:      objectStore,
+		Mode:       mode,
+		Durability: "strict",
+		WaitCommit: true,
+		OnDone:     closeDB,
+		MapError: func(cause js.Value, recovered any, _ string) error {
+			if recovered != nil {
+				return fmt.Errorf("signinstore: %v", recovered)
+			}
+			return failure("the browser did not save", cause)
+		},
+	}, func(tx *idbwait.Tx) {
+		req := tx.Store.Call("get", rowKey)
+		req.Set("onsuccess", tx.On(func(js.Value, []js.Value) {
+			if !tx.Claim() {
+				tx.Abort()
+				return
+			}
+			if err := use(tx.Store, req.Get("result")); err != nil {
+				tx.Fail(err)
+				tx.Abort()
+			}
+		}))
 	})
-	store := tx.Call("objectStore", objectStore)
-	request := store.Call("get", rowKey)
-	on.on(request, "onsuccess", func() {
-		func() { defer caught(&refused); refused = use(store, request.Get("result")) }()
-		if refused != nil {
-			tx.Call("abort")
-		}
-	})
-	return <-done
 }
 
 func (database) Read(ctx context.Context) (raw string, exists bool, err error) {
 	if err := ctx.Err(); err != nil {
 		return "", false, err
 	}
-	err = transaction("readonly", func(_, now js.Value) error {
+	err = transaction(ctx, "readonly", func(_, now js.Value) error {
 		if exists = !now.IsUndefined(); exists && now.Type() == js.TypeString {
 			raw = now.String()
 		}
 		return nil
 	})
-	return raw, exists, err
+	if err != nil {
+		return "", false, err
+	}
+	return raw, exists, nil
 }
 
 func (database) Swap(old *string, next string) error {
-	return transaction("readwrite", func(store, now js.Value) error {
+	return transaction(context.Background(), "readwrite", func(store, now js.Value) error {
 		empty := now.IsUndefined()
 		if empty != (old == nil) || !empty && now.Type() == js.TypeString && now.String() != *old || !empty && now.Type() != js.TypeString && *old != "" {
 			return connection.ErrMoved
@@ -158,15 +163,15 @@ func (database) Swap(old *string, next string) error {
 	})
 }
 
-// Turn is the connection.Turn of the tabs of this browser. Without locks everybody goes on at once.
+// Turn is the connection.Turn of the tabs of this browser. Without locks each tab has its own.
 type Turn struct{}
 
 var _ connection.Turn = Turn{}
 
-// Take waits until no other tab has the turn. The browser gives it back when this tab closes.
 // localTurn serializes token renewal within this tab when navigator.locks is unavailable.
 var localTurn = make(chan struct{}, 1)
 
+// Take waits until no other tab has the turn. The browser gives it back when this tab closes.
 func (Turn) Take(ctx context.Context) (release func(), err error) {
 	defer caught(&err)
 	if err := ctx.Err(); err != nil {

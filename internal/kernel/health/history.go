@@ -37,7 +37,7 @@ func (h *household) remember(page *Page) {
 			continue
 		}
 		for _, part := range parts {
-			h.add("", part.of(then).Missing)
+			h.add("", then.Of(part.key).Missing)
 		}
 		page.History = append(page.History, Reading{Day: then.Day, Points: result.Score})
 	}
@@ -69,15 +69,12 @@ func (h *household) lookBack(kept *Kept) error {
 	if !ok || len(bounds)-1 < fewestMonths {
 		return nil
 	}
-	counted := []domain.Transaction(transactions)
-	for i := range transactions {
-		d := transactions[i].Date
-		if d.Before(start) || !d.Before(end) {
-			continue
-		}
-		if !h.rates.Has(transactions[i].Amount.Currency) {
+	window := h.records.Between(start, end)
+	counted := window
+	for i := range window {
+		if !h.rates.Has(window[i].Amount.Currency) {
 			var missing []string
-			counted, missing = ledger.ConvertibleBetween(transactions, h.rates, start, end)
+			counted, missing = ledger.ConvertibleBetween(window, h.rates, start, end)
 			h.add(KeptFactor, missing)
 			break
 		}
@@ -161,9 +158,9 @@ func compare(months []int64, last int) (recent, usual int64, err error) {
 	return recent, usual, err
 }
 
-// rateOf returns the yearly rate of a card, unless nobody entered one that can be a rate.
-func rateOf(account domain.Account) (rate money.Rate, ok bool) {
-	percent, entered := account.RateAPR()
+// rateOf returns the yearly rate of a card on today, unless nobody entered one that can be a rate.
+func rateOf(account domain.Account, today time.Time) (rate money.Rate, ok bool) {
+	percent, entered := account.RateAPROn(today)
 	if !entered {
 		return rate, false
 	}

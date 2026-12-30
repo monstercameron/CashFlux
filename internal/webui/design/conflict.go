@@ -34,11 +34,15 @@ const (
 type conflict[T any] struct {
 	EditorOpts[T]
 	*question
+	// entered is what the person did in the form, also before it was drawn again.
+	entered *typedForm
 }
 
 // question is what an Editor asks then. The save waits for the answer, so the form stays busy and
 // keeps what was typed.
 type question struct {
+	// asker is the part of the page with the form. Without it nobody can answer.
+	asker   context.Context
 	open    *rx.Signal[bool]
 	differs *rx.Signal[[]difference]
 	answer  chan version
@@ -52,29 +56,31 @@ type difference struct {
 	mine, theirs func(context.Context) h.Node
 }
 
-func newConflict[T any](o EditorOpts[T]) *conflict[T] {
-	return &conflict[T]{o, &question{open: rx.New(false), differs: rx.NewEqual[[]difference](nil, nil), answer: make(chan version, 1)}}
+func newConflict[T any](ctx context.Context, o EditorOpts[T], entered *typedForm) *conflict[T] {
+	return &conflict[T]{entered: entered, EditorOpts: o, question: &question{asker: ctx, open: rx.New(false), differs: rx.NewEqual[[]difference](nil, nil), answer: make(chan version, 1)}}
 }
 
 // save saves the record. When somebody changed it meanwhile and that shows in the form, it asks
 // which version to keep. What they changed outside the form always stays. "Use theirs" saves
 // nothing and returns errTheirs.
 func (c *conflict[T]) save(ctx context.Context, record T) (kernel.Receipt, error) {
-	receipt, err := c.Save(ctx, record)
+	if (c.Reload != nil || c.Stored) && !c.Suggested && len(c.entered.movedOn()) > 0 {
+		// The form was drawn again with the newer record, so the kernel has nothing to object to.
+		if _, err := c.decided(ctx, c.entered.before(c.texts(c.Initial)), record, c.Initial); err != nil {
+			return kernel.Receipt{}, err
+		}
+		c.entered.settled(c.texts(c.Initial))
+	}
 	before := c.Initial
+	receipt, err := c.Save(ctx, record)
 	for errors.Is(err, kernel.ErrConflict) && c.Reload != nil {
 		newest, save, failed := c.Reload(ctx)
 		if failed != nil {
 			return kernel.Receipt{}, failed
 		}
-		merged, differs, seen := c.compare(before, record, newest)
-		if seen {
-			switch c.ask(ctx, differs) {
-			case useTheirs:
-				return kernel.Receipt{}, errTheirs
-			case undecided:
-				return kernel.Receipt{}, errUndecided
-			}
+		merged, refused := c.decided(ctx, c.texts(before), record, newest)
+		if refused != nil {
+			return kernel.Receipt{}, refused
 		}
 		before = newest
 		receipt, err = save(ctx, merged)
@@ -82,13 +88,37 @@ func (c *conflict[T]) save(ctx context.Context, record T) (kernel.Receipt, error
 	return receipt, err
 }
 
+// decided returns the record to save on top of theirs, after asking when both changed it. before are the
+// values that the person began with.
+func (c *conflict[T]) decided(ctx context.Context, before map[string]string, mine, theirs T) (T, error) {
+	merged, differs, seen := c.compare(before, mine, theirs)
+	if seen {
+		switch c.ask(ctx, differs) {
+		case useTheirs:
+			return merged, errTheirs
+		case undecided:
+			return merged, errUndecided
+		}
+	}
+	return merged, nil
+}
+
+// texts are the values of a record as the form writes them.
+func (c *conflict[T]) texts(record T) map[string]string { return textsOf(c.draft(record)) }
+
 // compare puts what the person's form says on top of the newest record. It returns the fields that
 // differ, and whether the other person changed one of them. Values are compared as the form
 // writes them.
-func (c *conflict[T]) compare(before, mine, theirs T) (merged T, differs []difference, seen bool) {
+func (c *conflict[T]) compare(before map[string]string, mine, theirs T) (merged T, differs []difference, seen bool) {
 	model := validate.NewTypedFormEqual(context.Background(), theirs, c.Equal)
-	result := c.Fields(model)
-	was, my, their := c.draft(before), c.draft(mine), c.draft(theirs)
+	result := plainFields(c.Fields(model))
+	differs, seen = mergeForms(result, before, c.draft(mine), c.draft(theirs))
+	return model.Peek(), differs, seen
+}
+
+// mergeForms writes my values into the fields of the newest record, and is the part of compare that is the same for every
+// kind of record.
+func mergeForms(result []plainField, before map[string]string, my, their []plainField) (differs []difference, seen bool) {
 	for i, field := range my {
 		if field.Binding.Value == nil {
 			continue
@@ -98,9 +128,9 @@ func (c *conflict[T]) compare(before, mine, theirs T) (merged T, differs []diffe
 			continue
 		}
 		differs = append(differs, difference{name: field.Name, label: field.Label,
-			mine:   func(ctx context.Context) h.Node { return reading(ctx, plainOf(field)) },
-			theirs: func(ctx context.Context) h.Node { return reading(ctx, plainOf(their[i])) }})
-		seen = seen || was[i].Binding.Value.Peek() != their[i].Binding.Value.Peek()
+			mine:   func(ctx context.Context) h.Node { return reading(ctx, field) },
+			theirs: func(ctx context.Context) h.Node { return reading(ctx, their[i]) }})
+		seen = seen || before[field.Name] != their[i].Binding.Value.Peek()
 	}
 	// Twice, because an amount is read in the currency of the record, which may be a later field.
 	for range 2 {
@@ -110,15 +140,19 @@ func (c *conflict[T]) compare(before, mine, theirs T) (merged T, differs []diffe
 			}
 		}
 	}
-	return model.Peek(), differs, seen
+	return differs, seen
 }
 
 // draft returns the fields of a form nobody sees, for reading a record the way the form does.
-func (c *conflict[T]) draft(record T) []widgets.FormField[T] {
-	return c.Fields(validate.NewTypedFormEqual(context.Background(), record, c.Equal))
+func (c *conflict[T]) draft(record T) []plainField {
+	return plainFields(c.Fields(validate.NewTypedFormEqual(context.Background(), record, c.Equal)))
 }
 
+// ask waits for the answer. It is undecided when the form is gone, now or before there is one.
 func (q *question) ask(ctx context.Context, differs []difference) version {
+	if leftBehind(q.asker) {
+		return undecided
+	}
 	select {
 	case <-q.answer: // left over from closing the last question
 	default:
@@ -130,6 +164,8 @@ func (q *question) ask(ctx context.Context, differs []difference) version {
 	case chosen := <-q.answer:
 		return chosen
 	case <-ctx.Done():
+		return undecided
+	case <-q.asker.Done():
 		return undecided
 	}
 }

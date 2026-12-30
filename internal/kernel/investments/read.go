@@ -30,10 +30,13 @@ type books struct {
 	r          kernel.Reader
 	now, today time.Time
 	rates      currency.Rates
+	unread     []string // the currencies with a rate that cannot be read
 	windows    freshness.Windows
-	// accounts are the investment accounts in use, by name.
-	accounts []domain.Account
-	balances map[string]money.Money
+	// accounts are the investment accounts in use, by name. allAccounts holds every account,
+	// including archived ones, so past sales and income stay visible after an account is archived.
+	accounts    []domain.Account
+	allAccounts []domain.Account
+	balances    map[string]money.Money
 	// held are their holdings by name, each with its exact numbers.
 	held         []held
 	transactions []domain.Transaction
@@ -53,6 +56,9 @@ type held struct {
 	// unclear says that nobody knows in which currency its amounts are. They are left out of the
 	// position then, so nothing can be worked out from them by mistake, and it must not be saved.
 	unclear bool
+	// wrong says that its numbers cannot be right, such as fewer shares than none. They are left out of the
+	// position as well.
+	wrong bool
 	// expired says that it is an option whose last day is over. Its price stays in the record, and
 	// counts for nothing.
 	expired bool
@@ -75,13 +81,14 @@ func readBooksOpts(r kernel.Reader, now time.Time, full bool) (*books, error) {
 	}
 	b := &books{
 		r: r, now: now, today: dateutil.CalendarDayUTC(now),
-		rates: kernelread.Rates(settings), windows: kernelread.FreshnessWindows(settings),
+		rates: kernelread.Rates(settings), unread: settings.Unreadable(), windows: kernelread.FreshnessWindows(settings),
 		names: map[string]string{}, currencies: map[string]string{},
 	}
-	all, err := kernel.List(r, kernel.Accounts)
+	all, err := kernelread.Accounts(r)
 	if err != nil {
 		return nil, err
 	}
+	b.allAccounts = all
 	for _, account := range all {
 		b.names[account.ID], b.currencies[account.ID] = account.Name, account.Currency
 		if invested(account) {
@@ -182,10 +189,11 @@ func (b *books) readHoldings() error {
 			continue
 		}
 		h, err := newHeld(holding, account, b.rates.TwoDecimals)
-		if err != nil {
-			return err
+		if err != nil || h.impossible() {
+			b.held = append(b.held, h.withoutNumbers())
+			continue
 		}
-		if _, known := holdings.Currency(holding.Currency, account.Currency, b.rates.Base); !known {
+		if _, known := holdings.Currency(holding.Currency, holding.Entered, account.Currency, b.rates.First()); !known {
 			h.leaveOutAmounts()
 		}
 		if h.expired = h.Expired(b.today); h.expired {
@@ -216,6 +224,23 @@ func newHeld(holding domain.Holding, account domain.Account, units currency.Unit
 		h.gain = &gain
 	}
 	return h, nil
+}
+
+// impossible reports numbers that no form takes. They can only come from a file that somebody changed, or from a
+// fault of an earlier version. One such holding must not keep the page from showing all others.
+func (h held) impossible() bool {
+	tooMuch := func(amount *money.Money) bool { return amount != nil && amount.ExceedsMax() }
+	price := h.Position.Price
+	return h.Position.Shares < 0 || price != nil && *price < 0 || tooMuch(h.value) ||
+		h.Cost != nil && tooMuch(amountOf(*h.Cost, h.Position.Currency))
+}
+
+// withoutNumbers is a holding whose numbers cannot be right. It keeps only its name and its place.
+func (h held) withoutNumbers() held {
+	return held{
+		Holding: h.Holding, account: h.account, wrong: true,
+		Position: holdings.Position{Currency: h.Position.Currency, Units: h.Units},
+	}
 }
 
 func (h *held) leaveOutAmounts() {
@@ -258,11 +283,15 @@ func (b *books) holding(id string) (held, error) {
 	return held{}, notFound(kernel.Holdings, id)
 }
 
-// clear returns a holding whose amounts have a currency, which is what a command needs.
+// clear returns a holding whose amounts have a currency and can be right, which is what a command needs.
 func (b *books) clear(id string) (held, error) {
 	h, err := b.holding(id)
-	if err == nil && h.unclear {
+	switch {
+	case err != nil:
+	case h.unclear:
 		err = problem("currency", ProblemUnclear)
+	case h.wrong:
+		err = problem("shares", ProblemWrong, h.title())
 	}
 	return h, err
 }
@@ -345,8 +374,11 @@ func (b *books) exceeds(worth money.Money, account domain.Account) (*money.Money
 func (b *books) row(h held) (Row, error) {
 	out := Row{
 		ID: h.ID, Name: h.Name, Ticker: h.Ticker, AccountID: h.account.ID, Account: h.account.Name,
-		Shares: Decimal(h.Position.Shares), Price: priceOf(h.Position), Old: b.old(h), Unclear: h.unclear, Value: h.value, Gain: h.gain,
+		Shares: Decimal(h.Position.Shares), Price: priceOf(h.Position), Old: b.old(h), Unclear: h.unclear, Wrong: h.wrong, Value: h.value, Gain: h.gain,
 		Unit: units[h.SecurityType], Expired: h.expired,
+	}
+	if !h.unclear {
+		out.Currency = h.Position.Currency
 	}
 	if h.option() {
 		out.Expires = dayOf(h.Expires)

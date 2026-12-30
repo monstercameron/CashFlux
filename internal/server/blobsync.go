@@ -560,6 +560,9 @@ func mapBlobSyncError(err error) error {
 	if err == errWorkspaceDeleted {
 		return workspaceDeletedError()
 	}
+	if err == errSealedAnew {
+		return status.Error(codes.Aborted, err.Error())
+	}
 	return status.Error(codes.Internal, fmt.Sprintf("blob sync: %v", err))
 }
 

@@ -6,6 +6,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -66,9 +67,9 @@ func onlyFields(model flowModel, form workflows.Form) []flowField {
 				return out, nil
 			}),
 		design.ChoiceInput(model, widgets.Field{Name: "only.is", Label: kit.Msg("web.studio.flow.is"), Hidden: unlessKind(workflows.Amount, workflows.Number)},
-			func(d draft) string { return string(clause(d).Is) }, setIs, options("web.studio.flow.compare.", workflows.More, workflows.Less, workflows.Equal)),
+			func(d draft) string { return string(clause(d).Is) }, setIs, design.WordOptions("web.studio.flow.compare.", workflows.More, workflows.Less, workflows.Equal)),
 		design.ChoiceInput(model, widgets.Field{Name: "only.words", Label: kit.Msg("web.studio.flow.is"), Hidden: unlessKind(workflows.Words)},
-			func(d draft) string { return string(clause(d).Is) }, setIs, options("web.studio.flow.compare.", workflows.Contains, workflows.Equal)),
+			func(d draft) string { return string(clause(d).Is) }, setIs, design.WordOptions("web.studio.flow.compare.", workflows.Contains, workflows.Equal)),
 		design.AmountInput(model, widgets.Field{Name: "only.amount", Label: kit.Msg("web.studio.flow.value"), Hidden: unlessKind(workflows.Amount)},
 			func(d draft) *money.Money { return clause(d).Amount },
 			func(d *draft, v *money.Money) { change(d, func(c *workflows.Clause) { c.Amount = v }) },
@@ -91,7 +92,7 @@ func onlyFields(model flowModel, form workflows.Form) []flowField {
 		design.TextInput(model, widgets.Field{Name: "only.text", Label: kit.Msg("web.studio.flow.value"), Hidden: unlessKind(workflows.Words)},
 			func(d draft) string { return clause(d).Text },
 			func(d *draft, v string) { change(d, func(c *workflows.Clause) { c.Text = v }) }),
-		design.TextInput(model, widgets.Field{Name: "formula", Label: kit.Msg("web.studio.flow.formula"), Help: kit.Msg("web.studio.flow.formula.help"), Hidden: func(t *rx.Track, _ func(string) string) bool { return model.Value(t).Formula == "" }},
+		design.TextInput(model, widgets.Field{Name: "formula", Label: kit.Msg("web.studio.flow.formula"), Help: kit.Msg("web.studio.flow.formula.help", i18n.Str("currency", form.Currency)), Hidden: func(t *rx.Track, _ func(string) string) bool { return model.Value(t).Formula == "" }},
 			func(d draft) string { return d.Formula }, func(d *draft, v string) { d.Formula = v }),
 	}
 }

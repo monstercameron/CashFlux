@@ -193,6 +193,45 @@ func TestRaiseAndCopyRaises(t *testing.T) {
 	}
 }
 
+func TestTrackingOnlyExcludedFromRaiseCopyRaisesAndCoverSource(t *testing.T) {
+	watch := limit("watch", 10000)
+	watch.TrackingOnly = true
+	watch, err := watch.WithPeriodBoostChecked(date(time.March, 1), 2500)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, api := small(t, limit("food", 40000), watch)
+	before := f.Store.Dump()
+
+	// Raise must refuse tracking-only budgets (they have no limit to raise).
+	st := stamps(t, api)
+	if _, err := api.Raise(t.Context(), budgets.Raise{ID: "watch", Stamp: st["watch"], Amount: usd(1000)}); !reflect.DeepEqual(codes(err), []string{budgets.ProblemSource}) {
+		t.Fatalf("Raise(tracking-only) = %v, want %s", err, budgets.ProblemSource)
+	}
+
+	// Closing must not offer to copy a top-up on a tracking-only budget, and CopyRaises must skip it.
+	closing, err := api.Closing(t.Context(), date(time.March, 20), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(closing.Raises) != 0 {
+		t.Fatalf("Closing.Raises included tracking-only budget: %+v", closing.Raises)
+	}
+	if receipt, err := api.CopyRaises(t.Context(), date(time.March, 20), []string{"watch"}); err != nil || receipt.Changed() {
+		t.Fatalf("CopyRaises(tracking-only) changed=%v err=%v, want false/nil", receipt.Changed(), err)
+	}
+
+	// Cover from a tracking-only source must refuse with ProblemSource.
+	if _, err := api.Cover(t.Context(), budgets.Cover{
+		Moves: []budgets.Move{{ToID: "food", Stamp: st["food"], From: map[string]money.Money{"watch": usd(1000)}}},
+	}); !reflect.DeepEqual(codes(err), []string{budgets.ProblemSource}) {
+		t.Fatalf("Cover(from tracking-only) = %v, want %s", err, budgets.ProblemSource)
+	}
+	if !reflect.DeepEqual(before, f.Store.Dump()) {
+		t.Fatal("refused tracking-only operations mutated store")
+	}
+}
+
 func TestRelease(t *testing.T) {
 	f, api := household(t)
 	seen := stamps(t, api)
@@ -395,7 +434,7 @@ func TestMethodFlexAndClasses(t *testing.T) {
 	_, negative := api.SetFlexAmount(t.Context(), budgets.FlexAmount{Amount: usd(-1), ForGood: true})
 	_, euro := api.SetFlexAmount(t.Context(), budgets.FlexAmount{Amount: money.New(1, "EUR"), ForGood: true})
 	_, class := api.Classify(t.Context(), map[string]budgets.Class{"dining": budgets.Fixed, "fun": "odd"})
-	for want, err := range map[string]error{budgets.ProblemMethod: method, budgets.ProblemAmount: negative, budgets.ProblemCurrency: euro, budgets.ProblemClass: class} {
+	for want, err := range map[string]error{budgets.ProblemMethod: method, budgets.ProblemAmountOrZero: negative, budgets.ProblemCurrency: euro, budgets.ProblemClass: class} {
 		if !reflect.DeepEqual(codes(err), []string{want}) {
 			t.Errorf("got %v, want %s", err, want)
 		}
@@ -445,9 +484,9 @@ func TestSpreadSavings(t *testing.T) {
 		t.Errorf("a second submit: got %v, want ErrConflict", err)
 	}
 	for want, spread := range map[string]budgets.Spread{
-		budgets.ProblemRate:        {Amount: usd(5), Accounts: spread.Accounts[3:]},
-		budgets.ProblemNothingLeft: {Amount: usd(5)},
-		budgets.ProblemAmount:      {Amount: usd(-5)},
+		budgets.ProblemRate:         {Amount: usd(5), Accounts: spread.Accounts[3:]},
+		budgets.ProblemNothingLeft:  {Amount: usd(5)},
+		budgets.ProblemAmountOrZero: {Amount: usd(-5)},
 	} {
 		if _, err := api.SpreadSavings(t.Context(), spread); !reflect.DeepEqual(codes(err), []string{want}) {
 			t.Errorf("got %v, want %s", err, want)

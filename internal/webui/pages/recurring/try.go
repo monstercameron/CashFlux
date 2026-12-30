@@ -72,9 +72,15 @@ func (p *page) tries(ctx context.Context) *trial {
 }
 
 // tryable are the bills that can be tried on another day: those that take cash, in an amount that is
-// known in the household's currency.
+// known in the household's currency, strictly before any unrated event that stops the forecast line.
 func (s sheet) tryable() []recurring.Due {
-	return slices.DeleteFunc(slices.Clone(s.Forecast.Events), func(due recurring.Due) bool { return due.BillID == "" || due.Value == nil })
+	if s.Opening.Case == recurring.CaseNoCash {
+		return nil
+	}
+	stop := s.Forecast.StopsAt()
+	return slices.DeleteFunc(slices.Clone(s.Forecast.Events), func(due recurring.Due) bool {
+		return due.BillID == "" || due.Value == nil || (stop != nil && !due.Day.Before(stop.Day))
+	})
 }
 
 func (s sheet) canTry(due recurring.Due) bool { return s.tried(nameOf(due)) != nil }
@@ -90,9 +96,13 @@ func (s sheet) tried(of oneDue) *recurring.Due {
 // loaded returns the bill that is tried and all its days, once they are there. A bill that was paid
 // meanwhile is not tried any more.
 func (tr *trial) loaded(t *rx.Track) (recurring.Due, plays, bool) {
+	of := tr.of(t)
+	if of.bill == "" {
+		return recurring.Due{}, plays{}, false
+	}
 	now, _ := tr.data.Get(t)
-	due := tr.page.now(t).tried(tr.of(t))
-	if due == nil || now.of != tr.of(t) || len(now.moves) == 0 {
+	due := tr.page.now(t).tried(of)
+	if due == nil || now.of != of || len(now.moves) == 0 {
 		return recurring.Due{}, plays{}, false
 	}
 	return *due, now, true

@@ -5,11 +5,9 @@
 package goalview
 
 import (
-	"errors"
 	"sort"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/accountview"
 	"github.com/monstercameron/CashFlux/internal/cashflow"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -81,7 +79,7 @@ func Build(in Input) View {
 	tasks := goals.BuildTaskIndex(in.Tasks)
 	v.Rows = make(map[string]RowModel, len(in.Goals))
 	for _, g := range in.Goals {
-		if !accountview.Visible(g.OwnerID, in.MemberID) {
+		if !domain.InViewOf(g.OwnerID, in.MemberID) {
 			continue
 		}
 		v.All = append(v.All, g)
@@ -115,20 +113,17 @@ func Build(in Input) View {
 		saved, savedErr := in.Rates.Convert(g.CurrentAmount, in.Base)
 		target, targetErr := in.Rates.Convert(g.TargetAmount, in.Base)
 		setAside, asideErr := allocationTotal(g, in.Rates, in.Base)
-		isRateErr := func(err error) bool {
-			return errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
-		}
 		if asideErr != nil {
-			if isRateErr(asideErr) {
+			if currency.NoRate(asideErr) {
 				for _, allocation := range g.Allocations {
 					if allocation.Amount.Amount == 0 {
 						continue
 					}
-					if _, err := in.Rates.Convert(money.New(1, allocation.Amount.Currency), in.Base); isRateErr(err) {
+					if _, err := in.Rates.Convert(money.New(1, allocation.Amount.Currency), in.Base); currency.NoRate(err) {
 						excluded[allocation.Amount.Currency] = true
 					}
 				}
-				if _, err := in.Rates.Convert(money.New(1, g.TargetAmount.Currency), in.Base); isRateErr(err) {
+				if _, err := in.Rates.Convert(money.New(1, g.TargetAmount.Currency), in.Base); currency.NoRate(err) {
 					excluded[g.TargetAmount.Currency] = true
 				}
 			} else {
@@ -252,7 +247,12 @@ func Health(all []domain.Goal, txns []domain.Transaction, rates currency.Rates, 
 }
 
 func healthFromRows(all []domain.Goal, rows map[string]RowModel, txns []domain.Transaction, rates currency.Rates, base string, now time.Time) map[string]Pace {
-	surplus := cashflow.TrailingMonthlySurplus(txns, rates, base, now, cashflow.DefaultTrailingMonths)
+	rates.Base = base
+	month, err := cashflow.TrailingMonthly(txns, rates, now, cashflow.DefaultTrailingMonths)
+	if err != nil || !month.Known() {
+		return map[string]Pace{} // Nobody can say what is left while spending has no exchange rate.
+	}
+	surplus := month.Income - month.Spending
 	type need struct {
 		id     string
 		amount int64

@@ -54,7 +54,10 @@ func oldTidy(s string) string {
 		stripped = s
 	}
 	stripped = oldCollapseSpace.ReplaceAllString(stripped, " ")
-	return titleCase(stripped)
+	if needsTitleCase(stripped) {
+		return titleCase(stripped)
+	}
+	return stripped
 }
 
 // TestNormalizeParityMatchesRegexp compares old regexp-based Normalize against the scanner-based

@@ -233,15 +233,6 @@ func sealedBlob(t *testing.T, marker string) []byte {
 	})
 }
 
-func mintTestSession(t *testing.T, cfg Config, userID string, ttl time.Duration) string {
-	t.Helper()
-	tok, err := issueSessionToken(cfg, userID, "access", ttl, time.Now().UTC())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return tok
-}
-
 func TestTwoSyncEnginesExchangeSealedHouseholdOverWire(t *testing.T) {
 	cfg := Config{Token: "sync-token-wire-test", SessionKey: "0123456789abcdef0123456789abcdef"}
 	_, srv, st, dbPath := newWireTestServer(t, cfg)
@@ -462,7 +453,7 @@ func TestSyncRPCAuthMatrixAndTenantIsolation(t *testing.T) {
 	if err := st.SetUserSuspended("u-suspended", true, now); err != nil {
 		t.Fatal(err)
 	}
-	deletedTok := mintTestSession(t, cfg, "u-deleted", time.Minute)
+	deletedTok := signedInAs(t, cfg, st, "u-deleted", time.Minute)
 	if ok, err := st.DeleteAccount("u-deleted"); err != nil || !ok {
 		t.Fatalf("DeleteAccount = (%v, %v)", ok, err)
 	}
@@ -487,11 +478,11 @@ func TestSyncRPCAuthMatrixAndTenantIsolation(t *testing.T) {
 	}{
 		{"no token", "", [4]error{syncrpc.ErrUnauthenticated, syncrpc.ErrUnauthenticated, syncrpc.ErrUnauthenticated, syncrpc.ErrUnauthenticated}},
 		{"bad token", "not-a-valid-token", [4]error{syncrpc.ErrUnauthenticated, syncrpc.ErrUnauthenticated, syncrpc.ErrUnauthenticated, syncrpc.ErrUnauthenticated}},
-		{"expired session", mintTestSession(t, cfg, "u-active", -time.Minute), [4]error{syncrpc.ErrUnauthenticated, syncrpc.ErrUnauthenticated, syncrpc.ErrUnauthenticated, syncrpc.ErrUnauthenticated}},
+		{"expired session", signedInAs(t, cfg, st, "u-active", -time.Minute), [4]error{syncrpc.ErrUnauthenticated, syncrpc.ErrUnauthenticated, syncrpc.ErrUnauthenticated, syncrpc.ErrUnauthenticated}},
 		{"deleted account", deletedTok, [4]error{syncrpc.ErrUnauthenticated, syncrpc.ErrUnauthenticated, syncrpc.ErrUnauthenticated, syncrpc.ErrUnauthenticated}},
-		{"suspended account", mintTestSession(t, cfg, "u-suspended", time.Minute), [4]error{syncrpc.ErrForbidden, syncrpc.ErrForbidden, syncrpc.ErrForbidden, syncrpc.ErrForbidden}},
-		{"not entitled", mintTestSession(t, cfg, "u-unpaid", time.Minute), [4]error{syncrpc.ErrForbidden, syncrpc.ErrForbidden, syncrpc.ErrForbidden, syncrpc.ErrForbidden}},
-		{"viewer read-only", mintTestSession(t, cfg, "u-viewer", time.Minute), [4]error{syncrpc.ErrForbidden, nil, syncrpc.ErrForbidden, nil}},
+		{"suspended account", signedInAs(t, cfg, st, "u-suspended", time.Minute), [4]error{syncrpc.ErrForbidden, syncrpc.ErrForbidden, syncrpc.ErrForbidden, syncrpc.ErrForbidden}},
+		{"not entitled", signedInAs(t, cfg, st, "u-unpaid", time.Minute), [4]error{syncrpc.ErrForbidden, syncrpc.ErrForbidden, syncrpc.ErrForbidden, syncrpc.ErrForbidden}},
+		{"viewer read-only", signedInAs(t, cfg, st, "u-viewer", time.Minute), [4]error{syncrpc.ErrForbidden, nil, syncrpc.ErrForbidden, nil}},
 	}
 	names := [4]string{"AppendChanges", "ListChanges", "PutSnapshot", "GetSnapshot"}
 	for _, tc := range cases {
@@ -512,8 +503,8 @@ func TestSyncRPCAuthMatrixAndTenantIsolation(t *testing.T) {
 	}
 
 	// Tenant isolation: u-active writes, u-other sees nothing.
-	activeClient := syncrpc.NewClient(srv.URL, func() string { return mintTestSession(t, cfg, "u-active", time.Minute) })
-	otherClient := syncrpc.NewClient(srv.URL, func() string { return mintTestSession(t, cfg, "u-other", time.Minute) })
+	activeClient := syncrpc.NewClient(srv.URL, func() string { return signedInAs(t, cfg, st, "u-active", time.Minute) })
+	otherClient := syncrpc.NewClient(srv.URL, func() string { return signedInAs(t, cfg, st, "u-other", time.Minute) })
 	ctx := context.Background()
 	if _, err := activeClient.AppendChanges(ctx, backendrpc.AppendChangesRequest{
 		Workspace: "shared-name",

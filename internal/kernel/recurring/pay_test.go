@@ -117,6 +117,38 @@ func TestPayBooksADueDateOnce(t *testing.T) {
 	}
 }
 
+func TestPayUseAmountUpdatesExpectedAndUndoesAtomically(t *testing.T) {
+	gym := bill("gym", day(3, 15))
+	gym.Amount = usd(-50_00)
+	f, api := setup(t, gym)
+
+	// Invalid UseAmount requests are refused without changing anything.
+	_, err := api.Pay(t.Context(), Payment{ID: "gym", Due: day(3, 15), UseAmount: true})
+	refused(t, err, ProblemAmount)
+	_, err = api.Pay(t.Context(), Payment{ID: "gym", Due: day(3, 15), Amount: money.New(62_00, "EUR"), AccountID: "eur", UseAmount: true})
+	refused(t, err, ProblemItemCurrency)
+
+	// Paying $62 with UseAmount updates the item to -$62 and advances NextDue in one command.
+	paid, err := api.Pay(t.Context(), Payment{ID: "gym", Due: day(3, 15), Amount: usd(62_00), UseAmount: true})
+	if err != nil || paid.Already {
+		t.Fatalf("Pay(UseAmount): %+v, %v", paid, err)
+	}
+	if got := item(t, f, "gym"); got.Amount != usd(-62_00) || !got.NextDue.Equal(day(4, 15)) {
+		t.Fatalf("after Pay(UseAmount): %+v", got)
+	}
+	if rows := booked(t, f); len(rows) != 1 || rows[0].Amount != usd(-62_00) {
+		t.Fatalf("booked = %+v", rows)
+	}
+
+	// Undo restores both the booked transaction and the original -$50 amount.
+	if _, err := f.Undo(t.Context(), paid.Receipt); err != nil {
+		t.Fatal(err)
+	}
+	if got := item(t, f, "gym"); got.Amount != usd(-50_00) || !got.NextDue.Equal(day(3, 15)) || len(booked(t, f)) != 0 {
+		t.Fatalf("after Undo: %+v, %d rows", got, len(booked(t, f)))
+	}
+}
+
 func TestPayNotesOnlyAnotherDay(t *testing.T) {
 	f, api := setup(t, bill("gym", day(3, 18)))
 	if _, err := api.Pay(t.Context(), Payment{ID: "gym", Due: day(3, 18), Note: "March 18"}); err != nil {
@@ -279,8 +311,10 @@ func TestPostDueNeverRepeats(t *testing.T) {
 	if posted, err := api.PostDue(t.Context()); err != nil || posted.Count != 0 || len(booked(t, f)) != 0 {
 		t.Errorf("posted again: %+v, %v", posted, err)
 	}
-	if next := item(t, f, "rent").NextDue; !next.Equal(day(4, 1)) {
-		t.Errorf("next due %s", next)
+	// Deleting a booked payment reopens its due date so it can be paid or skipped manually,
+	// while WasSet still prevents PostDue from re-booking it automatically (F3).
+	if next := item(t, f, "rent").NextDue; !next.Equal(day(3, 1)) {
+		t.Errorf("next due %s, want %s", next, day(3, 1))
 	}
 
 	f, api = setup(t, rent)
@@ -373,7 +407,7 @@ func TestOccurrencesFollowTheModel(t *testing.T) {
 				link := links[pick(len(links))]
 				if name == "unmatch" {
 					refusals[billmatch.Key("gym", link.OccurrenceDate)+link.Primary()] = true
-					_, err = api.Unmatch(t.Context(), link.Primary())
+					_, err = api.Unmatch(t.Context(), Match{TransactionID: link.Primary()})
 					break
 				}
 				mustDo(t, f, func(tx *kernel.Tx) error {
@@ -482,5 +516,39 @@ func checkOccurrences(t *testing.T, f *kerneltest.Fixture, refusals map[string]b
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A command that has just paid a bill and then books what is due does not book that bill a second time.
+func TestBookDuePassesOverWhatTheSameCommandPaid(t *testing.T) {
+	gym, rent := bill("gym", day(3, 15)), bill("rent", day(3, 16))
+	rent.Label, rent.Amount = "Rent", usd(-90000)
+	gym.Autopost, rent.Autopost = true, true
+	f, _ := setup(t, gym, rent)
+	mustDo(t, f, func(tx *kernel.Tx) error {
+		if err := kernel.Put(tx, kernel.Transactions, domain.Transaction{ID: "own", AccountID: "chk", Date: day(3, 15), Desc: "Gym", Payee: "Gym", Amount: usd(-3000)}); err != nil {
+			return err
+		}
+		booked, err := BookDue(tx)
+		if err == nil && booked != 1 {
+			t.Errorf("booked %d due dates, want only the rent", booked)
+		}
+		return err
+	})
+	if got := kerneltest.All(t, f, kernel.Transactions); len(got) != 2 {
+		t.Errorf("got %d payments, want the one of the gym and the rent: %+v", len(got), got)
+	}
+}
+
+// The form asks here whether two days can be those of an item that comes twice a month.
+func TestTheFormAsksForTwoDaysOfTheMonth(t *testing.T) {
+	if got, ok := MonthDaysOf(20, 5); !ok || !got.Have(day(3, 5)) || !got.Have(day(3, 20)) {
+		t.Errorf("the 20th and the 5th are %v, %v", got, ok)
+	}
+	if got, ok := MonthDaysOf(7, 7); ok {
+		t.Errorf("one day twice counts as two: %v", got)
+	}
+	if got := MonthDaysAround(10); !got.Have(day(3, 10)) {
+		t.Errorf("around the 10th: %v", got)
 	}
 }

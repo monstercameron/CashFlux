@@ -73,7 +73,7 @@ func SplitPeriodIncome(txns []domain.Transaction, members []domain.Member, start
 		allocTxns = append(allocTxns, Transaction{
 			Amount:   t.Amount.Amount,
 			Currency: t.Amount.Currency,
-			IsIncome: t.IsIncome(),
+			IsIncome: t.IsIncome() && !t.IsMoneyBack(),
 			Date:     t.Date,
 		})
 	}

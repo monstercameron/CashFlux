@@ -23,7 +23,7 @@ const loadChromium = () => require("playwright").chromium;
 
 const households = ["sample", "many"];
 const began = Date.now(), enough = 11 * 60 * 1000;
-const types = { ".wasm": "application/wasm", ".js": "text/javascript", ".html": "text/html; charset=utf-8", ".woff2": "font/woff2" };
+const types = { ".wasm": "application/wasm", ".js": "text/javascript", ".html": "text/html; charset=utf-8", ".woff2": "font/woff2", ".json": "application/json; charset=utf-8" };
 
 export const build = (app) => {
   mkdirSync(app, { recursive: true });
@@ -33,6 +33,7 @@ export const build = (app) => {
   cpSync(join(root, "lib/wasm/wasm_exec.js"), join(app, "wasm_exec.js"));
   cpSync("cmd/cashflux-web/index.html", join(app, "index.html"));
   cpSync("web/fonts", join(app, "fonts"), { recursive: true });
+  cpSync("internal/webui/language/texts", join(app, "texts"), { recursive: true });
 };
 
 export const serve = async (app) => {

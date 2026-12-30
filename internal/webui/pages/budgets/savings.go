@@ -62,12 +62,12 @@ func savingsSummary(ctx context.Context, page budgets.Page) []design.Sentence {
 	case free.IsNegative():
 		out = append(out, design.Say("web.budgets.save.overIncome", design.Figure("amount", design.AmountText(free.Abs()), design.Bad)))
 	case free.IsZero():
-		out = append(out, design.Say("web.budgets.answer.allPlanned"))
+		out = append(out, allPlanned(page))
 	default:
 		out = append(out, design.Say("web.budgets.answer.toPlan", design.Figure("amount", design.AmountText(*free), design.Plain)))
 	}
 	if len(page.Saved.Missing) > 0 {
-		out = append(out, design.Say("web.budgets.answer.partial", design.Word("currencies", joinWords(ctx, page.Saved.Missing))))
+		out = append(out, design.Say("web.budgets.answer.partial", design.Word("currencies", design.Listed(ctx, page.Saved.Missing))))
 	}
 	return out
 }
@@ -131,7 +131,7 @@ func (p *plan) savingsAccount(ctx context.Context, item rx.Read[budgets.SavingsA
 			ID:       "save-" + first.ID,
 			Currency: code,
 			Label: kit.Fn(func(t *rx.Track) string {
-				return i18n.T(ctx, "web.budgets.save.account", i18n.Str("account", item.Get(t).Name), i18n.Str("currency", code))
+				return i18n.T(ctx, "web.budgets.save.account", design.Named("account", item.Get(t).Name), i18n.Str("currency", code))
 			}),
 			Value:      func(t *rx.Track) money.Money { return item.Get(t).Monthly },
 			ReadOnly:   save.IsBusy,
@@ -150,20 +150,24 @@ func forGoal(ctx context.Context, account budgets.SavingsAccount) string {
 	case account.GoalName == "":
 		return ""
 	case account.GoalReached:
-		return i18n.T(ctx, "web.budgets.save.reached", i18n.Str("goal", account.GoalName))
+		return i18n.T(ctx, "web.budgets.save.reached", design.Named("goal", account.GoalName))
 	}
-	return i18n.T(ctx, "web.budgets.save.goal", i18n.Str("goal", account.GoalName))
+	return i18n.T(ctx, "web.budgets.save.goal", design.Named("goal", account.GoalName))
 }
 
 // saveMonthly saves what an account gets, and keeps the reason when the kernel refuses it. Until
 // done is called the field belongs to the person.
 func (p *plan) saveMonthly(ctx context.Context, save *design.Command, account budgets.SavingsAccount, amount money.Money, refused *rx.Signal[string], done func()) {
+	if amount == account.Monthly {
+		done()
+		return
+	}
 	problem := design.Use(ctx).Problem
 	save.Run(design.RunOpts{
 		Do: func(ctx context.Context) (kernel.Receipt, error) {
 			return p.area.SetMonthlySavings(ctx, account.ID, amount)
 		},
-		Done:    kit.Lit(i18n.T(ctx, "web.budgets.save.saved", i18n.Str("account", account.Name), i18n.Str("amount", design.AmountText(amount)))),
+		Done:    kit.Lit(i18n.T(ctx, "web.budgets.save.saved", design.Named("account", account.Name), i18n.Str("amount", design.AmountText(amount)))),
 		Then:    func(kernel.Receipt) { done() },
 		Invalid: func(problems []kernel.Problem) { refused.Set(problem(&kernel.InvalidError{Problems: problems})) },
 	})
@@ -184,8 +188,8 @@ func (p *plan) match(ctx context.Context, item rx.Read[budgets.SavingsAccount]) 
 				}
 				return i18n.T(ctx, "web.budgets.save.matchAria",
 					i18n.Str("amount", amount),
-					i18n.Str("goal", a.GoalName),
-					i18n.Str("account", a.Name))
+					design.Named("goal", a.GoalName),
+					design.Named("account", a.Name))
 			}),
 		}, Variant: kit.Ghost,
 		Label: kit.Fn(func(t *rx.Track) string {

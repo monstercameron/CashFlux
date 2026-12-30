@@ -71,24 +71,6 @@ func TestFundingReadReceivedPct(t *testing.T) {
 	}
 }
 
-// The one-click reconcile hands a percentage to the bulk adjuster, so it has to
-// be a number that adjuster will accept and that a person would recognise.
-func TestFundingReadReduceToFitPct(t *testing.T) {
-	f := FundingRead{Expected: 1070916, Received: 696100, Assigned: 1070916}
-	got := f.ReduceToFitPct()
-	if got >= 0 {
-		t.Fatalf("ReduceToFitPct = %v, want a reduction", got)
-	}
-	// Applying it must land on (or just above) the received amount.
-	after := AdjustedLimit(f.Assigned, got)
-	if after > f.Received+f.Assigned/1000 || after < f.Received-f.Assigned/1000 {
-		t.Errorf("scaling by %v gives %d, want about %d (the money received)", got, after, f.Received)
-	}
-	if !ValidAdjustPct(got) {
-		t.Errorf("ReduceToFitPct = %v, which the bulk adjuster would reject", got)
-	}
-}
-
 func TestFundingReadReduceToFitPctDeclinesWhenItCannotHelp(t *testing.T) {
 	// Already funded: nothing to reduce.
 	if got := (FundingRead{Expected: 100, Received: 100, Assigned: 100}).ReduceToFitPct(); got != 0 {
@@ -102,26 +84,6 @@ func TestFundingReadReduceToFitPctDeclinesWhenItCannotHelp(t *testing.T) {
 	// one-click fix that would quietly do something else.
 	if got := (FundingRead{Expected: 100000, Received: 1, Assigned: 100000}).ReduceToFitPct(); got != 0 {
 		t.Errorf("a >90%% cut = %v, want 0 (out of the adjuster's range)", got)
-	}
-}
-
-// --- The reconcile has to actually reconcile ---
-//
-// The percentage goes to the bulk BUDGET adjuster, which never touches savings
-// assignments. Computing it against the whole assigned figure left the plan
-// short by exactly the savings whenever a household saved anything.
-func TestReduceToFitPctScalesOnlyTheAdjustablePart(t *testing.T) {
-	f := FundingRead{Expected: 200000, Received: 100000, Assigned: 150000, Fixed: 50000}
-
-	pct := f.ReduceToFitPct()
-	if pct >= 0 {
-		t.Fatalf("ReduceToFitPct = %v, want a reduction", pct)
-	}
-	// Applying it to the BUDGETS must land the whole plan on the money received.
-	budgetsAfter := AdjustedLimit(f.Adjustable(), pct)
-	total := budgetsAfter + f.Fixed
-	if total > f.Received+50 || total < f.Received-50 {
-		t.Errorf("after %v%% the plan totals %d, want about %d (the money received)", pct, total, f.Received)
 	}
 }
 

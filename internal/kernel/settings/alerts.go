@@ -37,8 +37,10 @@ var alertKinds = []struct {
 	kind AlertKind
 	asks Asks
 }{
-	{AlertBills, AsksDays}, {AlertBudgets, AsksNothing}, {AlertLow, AsksAmount}, {AlertLarge, AsksAmount},
-	{AlertUnusual, AsksAmount}, {AlertPay, AsksAmount}, {AlertBalances, AsksNothing}, {AlertTasks, AsksNothing},
+	{AlertBills, AsksDays}, {AlertBudgets, AsksNothing}, {AlertLow, AsksAmount},
+	{AlertShort, AsksNothing}, {AlertLimit, AsksNothing}, {AlertLarge, AsksAmount},
+	{AlertUnusual, AsksAmount}, {AlertPay, AsksAmount}, {AlertPayLate, AsksNothing},
+	{AlertBalances, AsksNothing}, {AlertTasks, AsksNothing},
 	{AlertSummary, AsksRhythm}, {AlertBackup, AsksRhythm}, {AlertMissing, AsksNothing},
 }
 
@@ -127,9 +129,6 @@ func (a alarm) rule(kind AlertKind, asks Asks) AlertRule {
 		if member.ID == out.MemberID {
 			out.Member = member.Name
 		}
-	}
-	if out.Member == "" {
-		out.MemberID = "" // gone, so it is everybody's
 	}
 	switch asks {
 	case AsksAmount:
@@ -382,13 +381,16 @@ func (s service) SetQuiet(ctx context.Context, quiet Quiet) (kernel.Receipt, err
 	})
 }
 
+// oldestAge is ten years, far more than any choice of the page. Without an end the days no longer fit into a time.
+const oldestAge = 3660
+
 func (s service) SetAge(ctx context.Context, accountType string, days int) (kernel.Receipt, error) {
 	return s.change(ctx, "setAge", func(tx *kernel.Tx) error {
 		kind := domain.AccountType(accountType)
 		if !slices.Contains(domain.AllAccountTypes, kind) {
 			return fmt.Errorf("%w (kind of account)", kernel.ErrNotFound)
 		}
-		if days == 0 || days < AgeNever {
+		if days == 0 || days < AgeNever || days > oldestAge {
 			return invalid("days", ProblemDays)
 		}
 		stored, err := kernel.Settings(tx)

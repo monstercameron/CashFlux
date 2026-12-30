@@ -23,7 +23,7 @@ func subject(ctx context.Context, change activity.Change) string {
 	case change.Name == "":
 		return happened(ctx, change)
 	case change.Records > 1:
-		return i18n.T(ctx, "web.activity.and", i18n.Str("name", change.Name), i18n.Str("count", design.Decimal(int64(change.Records-1), 0)))
+		return i18n.T(ctx, "web.activity.and", design.Named("name", change.Name), i18n.Str("count", design.Decimal(int64(change.Records-1), 0)))
 	}
 	return change.Name
 }
@@ -34,7 +34,7 @@ func what(ctx context.Context, change activity.Change) string {
 	if change.Name == "" || change.State == activity.EarlierVersion {
 		return subject(ctx, change)
 	}
-	return i18n.T(ctx, "web.activity.what", i18n.Str("what", happened(ctx, change)), i18n.Str("name", subject(ctx, change)))
+	return i18n.T(ctx, "web.activity.what", i18n.Str("what", happened(ctx, change)), design.Named("name", subject(ctx, change)))
 }
 
 // happened says what was done, in the words of the button that did it when there are some: "Money
@@ -78,7 +78,7 @@ func who(ctx context.Context, change activity.Change) string {
 // byWhom puts a person into a message. "You" and nobody have messages of their own, because the
 // words around them change too.
 func byWhom(ctx context.Context, key string, person activity.Person) string {
-	return i18n.T(ctx, personal(key, person), i18n.Str("name", person.Name))
+	return i18n.T(ctx, personal(key, person), design.Named("name", person.Name))
 }
 
 func personal(key string, person activity.Person) string {
@@ -91,24 +91,21 @@ func personal(key string, person activity.Person) string {
 	return key
 }
 
-// fieldEvent is the event a payment belongs to: activity.FieldEvent, as soon as the kernel has it (#786).
-const fieldEvent activity.FieldKey = "event"
-
 // fieldLine is one detail in a list: "Amount: $600.00, was $550.00", and how many more there are.
 // What was added has no value before it, and what was removed none after it.
 func fieldLine(ctx context.Context, field activity.Field, action activity.Action, more int) string {
 	name, now, before := i18n.Str("field", fieldName(ctx, field.Key)), i18n.Str("value", valueText(ctx, field.Key, field.Now)), i18n.Str("before", valueText(ctx, field.Key, field.Before))
 	switch {
-	case action == activity.Added, field.Key == fieldEvent && field.Before == nil:
+	case action == activity.Added, field.Key == activity.FieldEvent && field.Before == nil:
 		return i18n.T(ctx, "web.activity.set", name, now)
 	case action == activity.Removed:
 		return i18n.T(ctx, "web.activity.set", name, i18n.Str("value", valueText(ctx, field.Key, field.Before)))
 	case field.Before == nil && more > 0:
-		return i18n.T(ctx, "web.activity.setMore", name, now, i18n.Int("count", more))
+		return i18n.T(ctx, "web.activity.setMore", name, now, design.Count("count", more))
 	case field.Before == nil:
 		return i18n.T(ctx, "web.activity.set", name, now)
 	case more > 0:
-		return i18n.T(ctx, "web.activity.wasMore", name, now, before, i18n.Int("count", more))
+		return i18n.T(ctx, "web.activity.wasMore", name, now, before, design.Count("count", more))
 	}
 	return i18n.T(ctx, "web.activity.was", name, now, before)
 }
@@ -119,7 +116,7 @@ func fieldLine(ctx context.Context, field activity.Field, action activity.Action
 func briefField(ctx context.Context, change activity.Change) string {
 	if change.Action != activity.Added && change.Action != activity.Removed {
 		field := change.Fields[0]
-		if into := field.Before == nil; field.Key == fieldEvent && change.FieldCount == 1 && into != (field.Now == nil) {
+		if into := field.Before == nil; field.Key == activity.FieldEvent && change.FieldCount == 1 && into != (field.Now == nil) {
 			// "Added to an event" and "Taken out of an event" say the rest.
 			if into {
 				return valueText(ctx, field.Key, field.Now)

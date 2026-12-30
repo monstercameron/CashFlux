@@ -33,11 +33,6 @@ var qpassFKeys = Catalog{
 	"settings.digestWeekly":    "Weekly",
 	"settings.digestMonthly":   "Monthly",
 
-	// #7 (C416) — the monthly-cadence digest copy (weekly copy already exists as
-	// notify.digestTitle / notify.digestBody).
-	"notify.digestTitleMonthly": "Your month in review",
-	"notify.digestBodyMonthly":  "Last month: %s in, %s out.",
-
 	// #8 — the reports Scope control's at-a-glance active-scope chip line.
 	"reports.scopeActiveAria": "Active scope: %s",
 	"reports.scopeAccounts":   "%d accounts",

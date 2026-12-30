@@ -5,12 +5,12 @@ package reports
 import (
 	"context"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/plainname"
 )
 
 type heldReport struct {
@@ -228,48 +228,46 @@ func (s *service) do(ctx context.Context, name string, needs kernel.Access, plan
 
 func (s *service) Choose(ctx context.Context, time Time, against Against) (kernel.Receipt, error) {
 	return s.do(ctx, "reports.choose", kernel.EditOwn, func(tx *kernel.Tx, f *facts) error {
-		own, err := f.kept()
-		if err != nil {
+		if err := time.check(); err != nil {
 			return err
 		}
-		own.Time, own.Against = keep(time), against
-		return f.save(tx, own)
+		if !against.known() {
+			return kernel.ErrInvalid
+		}
+		return f.change(tx, func(own kept) (kept, error) {
+			own.Time, own.Against = keep(time), against
+			return own, nil
+		})
 	})
 }
 
 func (s *service) SaveView(ctx context.Context, viewID, name string, view View) (kernel.Receipt, error) {
 	return s.do(ctx, "reports.saveView", kernel.EditOwn, func(tx *kernel.Tx, f *facts) error {
+		name := plainname.Clean(name)
 		var problems kernel.Problems
-		if strings.TrimSpace(name) == "" {
+		if !kernel.Seen(name) {
 			problems.Add("name", ProblemName)
 		}
 		if err := problems.Err(); err != nil {
 			return err
 		}
-		own, err := f.kept()
+		if err := view.Time.check(); err != nil {
+			return err
+		}
+		if !view.Against.known() {
+			return kernel.ErrInvalid
+		}
+		view, err := f.settle(view)
 		if err != nil {
 			return err
 		}
-		if view, err = f.settle(view); err != nil {
-			return err
-		}
-		if own, err = own.with(viewID, name, view); err != nil {
-			return err
-		}
-		return f.save(tx, own)
+		return f.change(tx, func(own kept) (kept, error) { return own.with(viewID, name, view) })
 	})
 }
 
 func (s *service) ForgetView(ctx context.Context, viewID string) (kernel.Receipt, error) {
 	return s.do(ctx, "reports.forgetView", kernel.EditOwn, func(tx *kernel.Tx, f *facts) error {
-		own, err := f.kept()
-		if err != nil {
-			return err
-		}
-		if own, err = own.without(viewID); err != nil {
-			return err
-		}
-		return f.save(tx, own)
+		return f.change(tx, func(own kept) (kept, error) { return own.without(viewID) })
 	})
 }
 

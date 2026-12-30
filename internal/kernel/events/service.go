@@ -32,7 +32,7 @@ func (s service) Add(ctx context.Context, draft Draft) (Tagged, error) {
 		if err := kernel.Create(tx, kernel.Events, event, func(e *domain.Event) { e.CreatedAt = time.Time{} }); err != nil {
 			return outcome{}, err
 		}
-		b, err := readBooks(tx)
+		b, err := readBooks(tx, tx.Now())
 		if err != nil {
 			return outcome{}, err
 		}
@@ -57,7 +57,7 @@ func (s service) Edit(ctx context.Context, edit Edit) (Tagged, error) {
 		if err := kernel.Put(tx, kernel.Events, event); err != nil {
 			return outcome{}, err
 		}
-		b, err := readBooks(tx)
+		b, err := readBooks(tx, tx.Now())
 		if err != nil {
 			return outcome{}, err
 		}
@@ -85,21 +85,29 @@ func (s service) Remove(ctx context.Context, id string) (kernel.Receipt, error) 
 		if _, err := kernel.Require(tx, kernel.Events, id); err != nil {
 			return err
 		}
-		links, err := kernel.List(tx, kernel.TxnLinks)
-		if err != nil {
+		if err := Forget(tx, id); err != nil {
 			return err
 		}
-		for _, link := range links {
-			if link.EventID != id {
-				continue
-			}
-			if _, err := kernel.Delete(tx, kernel.TxnLinks, link.ID); err != nil {
-				return err
-			}
-		}
-		_, err = kernel.Delete(tx, kernel.Events, id)
+		_, err := kernel.Delete(tx, kernel.Events, id)
 		return err
 	}})
+}
+
+// Forget takes the transactions out of an event that is gone.
+func Forget(tx *kernel.Tx, id string) error {
+	links, err := kernel.List(tx, kernel.TxnLinks)
+	if err != nil {
+		return err
+	}
+	for _, link := range links {
+		if link.EventID != id {
+			continue
+		}
+		if _, err := kernel.Delete(tx, kernel.TxnLinks, link.ID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // event checks a draft and turns it into a record.
@@ -113,9 +121,11 @@ func (d Draft) event() (domain.Event, error) {
 		problems.Add("firstDay", ProblemFirstDay)
 	} else {
 		event.Start = dateutil.DayStart(d.FirstDay)
+		problems.CheckDay("firstDay", event.Start)
 	}
 	if !d.LastDay.IsZero() {
 		event.End = dateutil.DayStart(d.LastDay)
+		problems.CheckDay("lastDay", event.End)
 		if event.End.Before(event.Start) {
 			problems.Add("lastDay", ProblemLastDay, event.Start)
 		}

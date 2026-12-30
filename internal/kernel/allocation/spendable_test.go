@@ -65,6 +65,7 @@ func TestWhatIsMissingAndForWhat(t *testing.T) {
 		"something is left":  {50000, 20000, 0, nil, nil},
 		"nothing is missing": {50000, 50000, 0, nil, nil},
 		"the bills":          {50000, 60000, 0, nil, &Short{ShortBills, usd(10000)}},
+		"all cash overdrawn": {-50000, 10000, 0, nil, &Short{ShortBills, usd(60000)}},
 		"what is set aside":  {50000, 40000, 0, []domain.Goal{aside}, &Short{ShortAside, usd(20000)}},
 		"the goals":          {50000, 30000, 0, []domain.Goal{trip}, &Short{ShortGoals, usd(10000)}},
 		"what to keep":       {50000, 20000, 45000, nil, &Short{ShortKeep, usd(15000)}},

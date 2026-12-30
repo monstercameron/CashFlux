@@ -94,18 +94,26 @@ func (l *linePicture) draw(ctx context.Context, s *stage) h.Node {
 	// Without a line to compare with, another number of days is another picture: it is drawn anew
 	// instead of being bent.
 	parts = append(parts, h.Div(inkStyle.Sheet(), opened(ctx, s.name+" ink", ink...)), ruleAmounts(ctx, l.scale, l.money, l.figures), l.drops(), l.names(ctx), l.mark(ctx, s), s.veil(l.spot), s.pointer(l.spot), s.reader())
-	today := i18n.T(ctx, "web.picture.today")
-	return h.Div(h.Div(parts...), days(func(t *rx.Track) []dayLabel { return thinned(l.dayLabels(t, today)) }))
+	language := Tongue(ctx)
+	return h.Div(h.Div(parts...), days(func(t *rx.Track) []dayLabel {
+		language(t)
+		return thinned(l.dayLabels(t, i18n.T(ctx, "web.picture.today")))
+	}))
 }
 
 // money writes an amount of the axis.
 func (l *linePicture) money(value float64, t *rx.Track) string {
+	Tongue(l.words)(t)
 	line := l.known(t)
 	if len(line) == 0 {
 		return ""
 	}
 	code := line[0].Amount.Currency
-	return AmountText(money.New(currency.MinorFromMajor(value, code), code))
+	amount := money.New(currency.MinorFromMajor(value, code), code)
+	if l.Say != nil && amount.IsNegative() {
+		return l.Say(amount, false)
+	}
+	return AmountText(amount)
 }
 
 // belowKeep shades what lies under the amount to keep.
@@ -113,7 +121,7 @@ func (l *linePicture) belowKeep(context.Context) h.Node {
 	if l.Keep == nil {
 		return h.Fragment()
 	}
-	return h.If(func(t *rx.Track) bool { s := l.scaleOf(t); k := l.keeping(t); return k > s.low && k < s.high }, func(context.Context) h.Node {
+	return h.If(func(t *rx.Track) bool { s := l.scaleOf(t); k := l.keeping(t); return k > 0 && k > s.low && k < s.high }, func(context.Context) h.Node {
 		return h.Div(layerStyle.Sheet(), across0(func(t *rx.Track) float64 { return l.scaleOf(t).down(l.keeping(t)) }), h.Aria("hidden", "true"),
 			h.Div(keepStyle.Sheet(), h.Span(keepText.Sheet(), h.Text(l.keepWords))))
 	})

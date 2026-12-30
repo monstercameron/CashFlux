@@ -27,7 +27,7 @@ func (f *fakeHistoryIndex) Step(context.Context, time.Duration) (activity.IndexS
 	return f.status, nil
 }
 
-func (f *fakeHistoryIndex) Page(_ context.Context, before *activity.Cursor, limit int) ([]auditlog.Entry, *activity.Cursor, bool, error) {
+func (f *fakeHistoryIndex) Page(_ context.Context, _ *time.Location, before *activity.Cursor, limit int) ([]auditlog.Entry, *activity.Cursor, bool, error) {
 	start := 0
 	if before != nil {
 		for i, e := range f.entries {
@@ -48,6 +48,10 @@ func (f *fakeHistoryIndex) Page(_ context.Context, before *activity.Cursor, limi
 		next = &activity.Cursor{AtSec: last.At.UTC().Unix(), AtNsec: int64(last.At.UTC().Nanosecond()), ID: last.ID}
 	}
 	return f.entries[start:end], next, hasMore, nil
+}
+
+func (f *fakeHistoryIndex) Trail(context.Context, []auditlog.Entry) ([]auditlog.Entry, error) {
+	return f.entries, nil
 }
 
 func (f *fakeHistoryIndex) Counts(context.Context, []activity.DayRange) (activity.IndexCounts, error) {

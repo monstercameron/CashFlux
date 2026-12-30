@@ -98,7 +98,7 @@ func TestEveryENC0InventoriedKeyHasCatalogueClassification(t *testing.T) {
 	keys := strings.Fields(`
 	theme fonts banner prefs active-lang languages applock openai-key cred:openai ai-agreed websearch-key websearch-allowed cloud-ai-key-set
 	cloud-mention-snoozed chat-system-prompt rail-collapsed rail-tool-groups backupCadence lastBackupAt muzak
-	muzak-pos muzak-volume muzak-noticed notify:browser notify:delivered seeded sampleActive sync-device-id
+	muzak-pos muzak-volume muzak-noticed notify:browser notify:delivered notify:answers seeded sampleActive sync-device-id
 	sync-status sync-queue sync-meta:<workspace> sync-conflict:<workspace> dataset-owner auth:access-token
 	auth:refresh-token auth:expires-in-seconds auth:refresh-mode auth:csrf auth:user-id workspaces ws-data:<id>
 	webauthn-credid webauthn-salt webauthn-vault member-pins checkpoints checkpoint-data:<id>

@@ -59,6 +59,8 @@ func DescribeFlow(txns []domain.Transaction, accounts []domain.Account, from, to
 			f.TransferCount++
 		case !t.CountsInReports():
 			f.ExcludedCount++
+		case t.IsMoneyBack():
+			f.ExpenseCount++
 		case t.IsIncome():
 			f.IncomeCount++
 		case t.IsExpense():

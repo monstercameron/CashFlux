@@ -19,7 +19,7 @@ func say(ctx context.Context, key string, args ...i18n.Arg) string {
 }
 
 func plural(ctx context.Context, key string, n int, args ...i18n.Arg) string {
-	return i18n.Plural(ctx, "web.rules."+key, float64(n), append(args, i18n.Int("count", n))...)
+	return design.Plural(ctx, "web.rules."+key, n, args...)
 }
 
 // title is what a rule is called: what a transaction has to say, or else what it fits.
@@ -43,7 +43,7 @@ func goesTo(ctx context.Context, does rules.Does) string {
 	case does.Category.Gone:
 		return say(ctx, "does.gone")
 	}
-	return say(ctx, "does.category", i18n.Str("category", does.Category.Name))
+	return say(ctx, "does.category", design.Named("category", does.Category.Name))
 }
 
 // alsoDoes is what a rule does besides choosing a category.
@@ -55,11 +55,12 @@ func alsoDoes(ctx context.Context, does rules.Does) []string {
 		}
 	}
 	add(len(does.Tags) > 0, plural(ctx, "does.tags", len(does.Tags), i18n.Str("tags", strings.Join(does.Tags, say(ctx, "sep")))))
-	add(does.Rename != "", say(ctx, "does.rename", i18n.Str("name", does.Rename)))
-	add(does.Member.Name != "", say(ctx, "does.member", i18n.Str("name", does.Member.Name)))
-	add(does.Pays.Name != "", say(ctx, "does.pays", i18n.Str("account", does.Pays.Name)))
+	add(does.Rename != "", say(ctx, "does.rename", design.Named("name", does.Rename)))
+	add(does.Member.Name != "", say(ctx, "does.member", design.Named("name", does.Member.Name)))
+	add(does.Pays.Name != "", say(ctx, "does.pays", design.Named("account", does.Pays.Name)))
 	add(does.Reviewed, say(ctx, "does.reviewed"))
 	add(does.LeaveOut, say(ctx, "does.leave"))
+	add(does.MoneyBack, say(ctx, "does.moneyBack"))
 	return out
 }
 
@@ -75,7 +76,7 @@ func onlyWhen(ctx context.Context, row rules.Row, today time.Time) []string {
 	add(limits.Exact, func() string { return say(ctx, "only.exact") })
 	add(limits.Flow != rules.EitherWay && row.Text != "", func() string { return say(ctx, "only."+way(limits.Flow)) })
 	add(limits.From != nil || limits.To != nil, func() string { return amounts(ctx, limits) })
-	add(limits.Account.Name != "", func() string { return say(ctx, "only.account", i18n.Str("account", limits.Account.Name)) })
+	add(limits.Account.Name != "", func() string { return say(ctx, "only.account", design.Named("account", limits.Account.Name)) })
 	add(!limits.FirstDay.IsZero() || !limits.LastDay.IsZero(), func() string { return days(ctx, limits, today) })
 	for _, kept := range limits.Kept {
 		out = append(out, keptText(ctx, kept))
@@ -116,7 +117,7 @@ func days(ctx context.Context, limits rules.Limits, today time.Time) string {
 
 // keptText is a limit the form has no field for.
 func keptText(ctx context.Context, kept rules.Kept) string {
-	args := []i18n.Arg{i18n.Str("text", kept.Text), i18n.Str("account", kept.Text)}
+	args := []i18n.Arg{i18n.Str("text", kept.Text), design.Named("account", kept.Text)}
 	if kept.Amount != nil {
 		args = append(args, i18n.Str("amount", design.AmountText(*kept.Amount)))
 	}

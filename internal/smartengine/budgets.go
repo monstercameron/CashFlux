@@ -3,19 +3,14 @@
 package smartengine
 
 import (
+	"time"
+
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/smart"
 )
-
-func init() {
-	register("SMART-B7", b7Seasonal)
-	register("SMART-B8", b8SafeToSpend)
-	register("SMART-B9", b9PacingNudge)
-	register("SMART-B10", b10UncoveredSpending)
-}
 
 const (
 	seasonalMonths    = 6     // look back this many months for seasonality
@@ -160,7 +155,7 @@ func b9PacingNudge(in Input) []smart.Insight {
 	var out []smart.Insight
 	ledger := in.budgetLedger()
 	for _, b := range in.Budgets {
-		start, end := budgeting.PeriodRange(b.Period, in.Now, in.WeekStart)
+		start, end := budgeting.RangeOn(b, in.Now, in.WeekStart, time.Time{})
 		st, err := budgeting.Evaluate(b, ledger, start, end, in.Rates, pacingNearBudget)
 		if err != nil {
 			continue
@@ -271,7 +266,7 @@ func (in Input) trailingExpenseByCategory() map[string]int64 {
 func (in Input) billsRestOfMonthBase() int64 {
 	_, monthEnd := dateutil.MonthRange(in.Now)
 	var total int64
-	for _, b := range bills.UpcomingAll(in.Accounts, in.Recurring, in.Now) {
+	for _, b := range bills.UpcomingAll(in.Accounts, in.Recurring, in.Now, in.Rates) {
 		if b.DueDate.After(monthEnd) {
 			continue
 		}

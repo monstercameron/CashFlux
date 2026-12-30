@@ -7,8 +7,7 @@
 //
 // Design notes:
 //   - All operations are async (Promise-based via js.FuncOf callbacks). No
-//     goroutine channels are used — all callbacks execute on the JS event loop,
-//     matching the pattern used throughout internal/app/datasetcrypto.go.
+//     goroutine channels are used — all callbacks execute on the JS event loop.
 //   - The WASM app self-generates all challenges and PRF salts; no server
 //     round-trip is needed, keeping the design fully local-first.
 //   - Handle failures gracefully: every exported function reports errors via its

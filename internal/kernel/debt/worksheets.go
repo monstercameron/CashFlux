@@ -36,7 +36,7 @@ func (b *books) terms(offer Offer) (apr float64, fee int64, err error) { // floa
 		problems.Add("count", ProblemCount)
 	}
 	if offer.Fee != nil {
-		if fee = offer.Fee.Amount; fee < 0 || fee > 0 && offer.Fee.Currency != b.base {
+		if fee = offer.Fee.Amount; fee < 0 || offer.Fee.Currency != b.base || offer.Fee.ExceedsMax() {
 			problems.Add("fee", ProblemFee)
 		}
 	}
@@ -60,23 +60,38 @@ func (b *books) combine(offer Offer) (Combined, error) {
 	}
 	out.Ready = true
 
-	// What was paid ahead on a replaced debt stays part of the money of this month.
-	loan, gone := payoff.Debt{Balance: fee, AprPercent: apr, Term: *offer.Count}, payoff.Debt{}
-	var rest []payoff.Debt
+	// What was paid ahead on a replaced debt, or as its extra, stays part of the money of the month it was for.
+	loan := payoff.Debt{Balance: fee, AprPercent: apr, Term: *offer.Count}
+	var rest, gone []payoff.Debt
 	var when []clock
-	now := int64(0)
-	for _, d := range b.planned {
+	now, cost := int64(0), fee
+	same := b.sameMoney(b.saved.Strategy)
+	for i, d := range b.planned {
 		if !replaced(d.Account.ID) {
-			rest, when = append(rest, d.InBase), append(when, clockOf(d))
+			rest, when = append(rest, same[i]), append(when, clockOf(d))
 			continue
 		}
+		// The first payment on the new loan stands for the next ones on the debts that it replaces.
+		loan.Starts = max(loan.Starts, same[i].Starts)
+		gone = append(gone, payoff.Debt{Ahead: d.InBase.Ahead, Starts: same[i].Starts, TakesExtra: same[i].TakesExtra})
 		if loan.Balance, err = money.Add(loan.Balance, d.InBase.Balance); err != nil {
 			return Combined{}, err
 		}
-		if now, err = money.Add(now, d.InBase.MinPayment); err != nil {
+		// Interest of months in which none was charged has to be paid off as well. The saved plan counts it too.
+		passed, err := repay.Interest(d.InBase.Balance, d.InBase.AprPercent, d.InBase.MoreMonths)
+		if err == nil {
+			passed, err = money.Add(passed, d.InBase.Restated)
+		}
+		if err != nil {
 			return Combined{}, err
 		}
-		if gone.Ahead, err = money.Add(gone.Ahead, d.InBase.Ahead); err != nil {
+		if loan.Balance, err = money.Add(loan.Balance, passed); err != nil {
+			return Combined{}, err
+		}
+		if cost, err = money.Add(cost, passed); err != nil {
+			return Combined{}, err
+		}
+		if now, err = money.Add(now, d.InBase.MinPayment); err != nil {
 			return Combined{}, err
 		}
 	}
@@ -84,14 +99,7 @@ func (b *books) combine(offer Offer) (Combined, error) {
 		return Combined{}, err
 	}
 	rest, when = append(rest, loan), append(when, clock{first: dateutil.AddMonthsClamped(b.Today, 1), day: b.Today.Day()})
-	before, err := b.minimums()
-	if err != nil {
-		return Combined{}, err
-	}
-	if before, err = money.Add(before, b.saved.Extra); err != nil {
-		return Combined{}, err
-	}
-	after, err := minimums(rest)
+	extra, above, err := b.leftFor(rest)
 	if err != nil {
 		return Combined{}, err
 	}
@@ -99,32 +107,45 @@ func (b *books) combine(offer Offer) (Combined, error) {
 	if err != nil {
 		return Combined{}, err
 	}
-	extraAfter, err := money.Sub(before, after)
-	if err != nil {
-		return Combined{}, err
-	}
-	above, err := money.Sub(after, before)
-	if err != nil {
-		return Combined{}, err
-	}
-	next, err := run(append(rest, gone), append(when, clock{}), max(0, extraAfter), b.saved.Strategy)
+	next, err := run(append(rest, gone...), when, extra, b.saved.Strategy)
 	if err != nil {
 		return Combined{}, err
 	}
 	out.Borrowed, out.Payment, out.Now = b.amount(loan.Balance), b.amount(loan.MinPayment), b.amount(now)
-	out.Above, out.Difference = b.amount(max(0, above)), b.amount(0)
-	err = out.compare(saved, next, fee)
+	out.Above, out.Difference = b.amount(above), b.amount(0)
+	err = out.compare(saved, next, cost)
 	return out, err
 }
 
-// compare says what the new loan changes against the saved plan.
-func (out *Combined) compare(saved, next ending, fee int64) error {
+// leftFor holds what the saved plan pays in a month against the least that other debts ask for. extra is what is
+// left for them, and above how much they ask for beyond it. One of the two is always zero.
+func (b *books) leftFor(debts []payoff.Debt) (extra, above int64, err error) {
+	before, err := b.minimums()
+	if err != nil {
+		return 0, 0, err
+	}
+	if before, err = money.Add(before, b.saved.Extra); err != nil {
+		return 0, 0, err
+	}
+	after, err := minimums(debts)
+	if err != nil {
+		return 0, 0, err
+	}
+	if extra, err = money.Sub(before, after); err != nil {
+		return 0, 0, err
+	}
+	above, err = money.Sub(after, before)
+	return max(0, extra), max(0, above), err
+}
+
+// compare says what the new loan changes against the saved plan. besides is what it costs next to its interest.
+func (out *Combined) compare(saved, next ending, besides int64) error {
 	out.Ends, out.SavedEnds, out.Done = next.ends, saved.ends, next.Last
 	out.Cost, out.Time = Equal, Equal
 	if !next.ends || !saved.ends {
 		return nil
 	}
-	cost, err := money.Add(next.Interest, fee)
+	cost, err := money.Add(next.Interest, besides)
 	if err != nil {
 		return err
 	}
@@ -162,7 +183,7 @@ func (b *books) estimate(single Single) (Estimate, error) {
 		if amount == nil {
 			return 0
 		}
-		if !amount.IsPositive() || amount.Currency != b.base {
+		if !amount.IsPositive() || amount.Currency != b.base || amount.ExceedsMax() {
 			problems.Add(field, code)
 		}
 		return amount.Amount

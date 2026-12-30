@@ -22,19 +22,31 @@ type Home interface {
 	UnpinView(ctx context.Context, viewID string) (kernel.Receipt, error)
 }
 
+type pinnedState struct {
+	loaded bool
+	ids    map[string]bool
+}
+
 // pinnedViews are the views on Home, by id. They are read apart from the list, which has to appear
-// also when Home cannot be read.
-func (p *ledger) pinnedViews(ctx context.Context) *design.Data[map[string]bool] {
-	return design.Read(ctx, func(ctx context.Context) (map[string]bool, error) {
+// also when Home cannot be read, and only while an active saved view can be pinned or unpinned.
+func (p *ledger) pinnedViews(ctx context.Context) *design.Data[pinnedState] {
+	need := func(t *rx.Track) bool {
 		if p.home == nil {
-			return nil, nil
+			return false
+		}
+		s, ok := p.data.Get(t)
+		return ok && s.CanEdit && s.ActiveViewID != ""
+	}
+	return design.ReadBy(ctx, need, func(ctx context.Context, needed bool) (pinnedState, error) {
+		if !needed {
+			return pinnedState{}, nil
 		}
 		ids, err := p.home.PinnedViews(ctx)
 		pinned := make(map[string]bool, len(ids))
 		for _, id := range ids {
 			pinned[id] = true
 		}
-		return pinned, err
+		return pinnedState{loaded: true, ids: pinned}, err
 	})
 }
 
@@ -46,10 +58,10 @@ func (p *ledger) onHome(ctx context.Context) func(*rx.Track, string) []widgets.A
 		s, _ := p.data.Get(t)
 		pinned, known := p.pinned.Get(t)
 		id := s.ActiveViewID
-		if p.home == nil || !known || !s.CanEdit || id == "" {
+		if p.home == nil || !known || !pinned.loaded || !s.CanEdit || id == "" {
 			return nil
 		}
-		if pinned[id] {
+		if pinned.ids[id] {
 			return []widgets.Action{{ID: "home", Label: kit.Msg("web.transactions.home.off"), OnClick: func() {
 				p.run(ctx, "web.transactions.did.homeOff", func(ctx context.Context) (kernel.Receipt, error) { return p.home.UnpinView(ctx, id) })
 			}}}

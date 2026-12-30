@@ -3,10 +3,7 @@
 package budgetview
 
 import (
-	"fmt"
-
 	"github.com/monstercameron/CashFlux/internal/budgeting"
-	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reports"
 )
 
@@ -40,62 +37,4 @@ type FundingPreparation struct {
 	OverAssignedKnown   bool
 	OverAssigned        int64
 	OverAssignmentError error
-}
-
-// PrepareFunding aggregates category income and assignments with checked
-// arithmetic. It never turns a conversion or overflow error into a zero fact.
-func PrepareFunding(in FundingInput) FundingPreparation {
-	out := FundingPreparation{IncomeKnown: in.IncomeError == nil, IncomeError: in.IncomeError}
-	if out.IncomeKnown {
-		for _, line := range in.IncomeLines {
-			total, err := money.Add(out.Received, line.Amount)
-			if err != nil {
-				out.IncomeKnown = false
-				out.IncomeError = fmt.Errorf("sum income categories: %w", err)
-				out.Received = 0
-				break
-			}
-			out.Received = total
-		}
-	}
-
-	if in.PlanKnown {
-		assigned, err := money.Add(in.Budgeted, in.Fixed)
-		if err != nil {
-			out.AssignmentError = fmt.Errorf("sum budget and fixed assignments: %w", err)
-		} else {
-			out.AssignmentsKnown = true
-			out.Assigned = assigned
-		}
-	}
-	out.FundingEligible = in.PlanKnown && in.Expected > 0 &&
-		(in.Method == budgeting.MethodZeroBased || in.Method == budgeting.MethodSimple)
-	if out.IncomeKnown && out.AssignmentsKnown && out.FundingEligible {
-		out.FundingKnown = true
-		out.Funding = budgeting.FundingRead{
-			Expected: in.Expected,
-			Received: out.Received,
-			Assigned: out.Assigned,
-			Fixed:    in.Fixed,
-		}
-	}
-	if out.AssignmentsKnown && in.PlanKnown {
-		pool, err := money.Add(in.Expected, in.RolledOver)
-		if err == nil {
-			if pool > 0 {
-				toAssign, subErr := money.Sub(pool, out.Assigned)
-				err = subErr
-				if err == nil && toAssign < 0 {
-					out.OverAssigned, err = money.Neg(toAssign)
-				}
-			}
-			if err == nil {
-				out.OverAssignedKnown = true
-			}
-		}
-		if err != nil {
-			out.OverAssignmentError = fmt.Errorf("calculate over-assignment: %w", err)
-		}
-	}
-	return out
 }

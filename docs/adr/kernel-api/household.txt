@@ -14,11 +14,14 @@ const LinePart
 const Mixed
 const NoCosts
 const Nobody
+const NoticePaymentChanged
+const NoticePaymentDeleted
 const One
 const Owed
 const Owes
 const Payment
 const ProblemAccount
+const ProblemAlreadySplit
 const ProblemAmount
 const ProblemCurrency
 const ProblemCustom
@@ -46,14 +49,21 @@ const ProblemSharedBy
 const ProblemSplitTooSmall
 const ProblemTooLarge
 const ProblemTooMuch
+const ProblemTransactionGone
 const ProblemUnclear
+const RuleName
+const RuleOneSplit
+const RuleOwner
 const Several
 const Unclear
 func (m *Memory) Choose(personID string) error
 func (m *Memory) Chosen() (string, error)
 func (m *Memory) KeepPINs(pins map[string]PIN) error
 func (m *Memory) PINs() (map[string]PIN, error)
+func Forget(tx *kernel.Tx, personID, heirID, name string) error
+func ForgetPayments(tx *kernel.Tx, gone map[string]bool) (unlinked bool, err error)
 func Invariants() []kernel.Hook
+func NameKey(personID string) string
 func New(k *kernel.Kernel, device Device, changed func(ctx context.Context, command string)) API
 func Reactions() []kernel.Hook
 type API interface {
@@ -139,6 +149,8 @@ type Case string
 type Choice struct{ ID, Name string }
 type CostDetails struct {
 Entry
+// TransactionID is the payment this cost was split from, or empty when it was entered on its own.
+TransactionIDstring
 Unclearbool
 Parts[]Part
 }
@@ -162,6 +174,9 @@ Partsmap[string]*int
 Daytime.Time
 // What it was for. It may be empty, and has at most 200 characters.
 Whatstring
+// TransactionID is the payment this cost was split from, if any. Splitting a payment that is
+// already split is refused with ProblemAlreadySplit.
+TransactionIDstring
 }
 type CostEdit struct {
 CostDraft
@@ -365,9 +380,11 @@ LastFromtime.Time
 Debts[]Debt
 StandingStanding
 Openmoney.Money
-// Accounts, Budgets and Goals count what is theirs or partly theirs and not archived, Tasks
-// their open to-dos.
+// Accounts, Budgets and Goals count what is theirs and not archived, Tasks their open to-dos.
+// SharedAccounts and SharedBudgets count the household's shared accounts (not archived) and
+// shared budgets that also open when following those links.
 Accounts, Budgets, Goals, Tasksint
+SharedAccounts, SharedBudgetsint
 // Fields are the household's own fields for people, and Custom this person's values by key.
 Fields[]customfields.Def
 Custommap[string]any

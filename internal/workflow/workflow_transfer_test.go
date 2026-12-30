@@ -22,7 +22,7 @@ func TestPlanActionTransfer(t *testing.T) {
 		TransferAmount:        10000,
 		DedupeKey:             "pyf:wf-1:2026-06",
 	}
-	e := planAction(a, Context{})
+	e := PlanAction(a, Context{})
 	if e.Kind != ActionTransfer {
 		t.Errorf("kind: got %q, want %q", e.Kind, ActionTransfer)
 	}

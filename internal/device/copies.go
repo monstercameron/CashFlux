@@ -5,10 +5,13 @@ package device
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"slices"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/checkpoint"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
@@ -80,6 +83,9 @@ func (k *keeping) add(book workspace.Workspace, ds store.Dataset, open bool) err
 }
 
 func (k *keeping) addSide(book workspace.Workspace, ds store.Dataset, why settings.CopyWhy, open bool) error {
+	// A household that sync hands over comes without the contents of files. Those that are only in the
+	// records here have to be in the copy, because nothing else has them.
+	appstate.KeepContents(&ds, k.d.app.Artifacts())
 	raw, err := store.Export(ds)
 	if err != nil {
 		return fmt.Errorf("keep a copy: %w", err)
@@ -124,7 +130,17 @@ func (d *Device) KeepSample(ctx context.Context, sampleJSON []byte) error {
 
 // KeepSyncCopies saves both sides of a sync conflict (this device's household and the server's copy)
 // atomically so a person can inspect or restore either copy later from Settings -> Data.
+// Repeated calls for the same server snapshot in the same household replace that conflict's copies
+// in place without disturbing other households or distinct conflicts.
 func (d *Device) KeepSyncCopies(ctx context.Context, localJSON, serverJSON []byte) error {
+	sum := sha256.Sum256(serverJSON)
+	return d.KeepSyncConflictCopies(ctx, hex.EncodeToString(sum[:12]), localJSON, serverJSON)
+}
+
+// KeepSyncConflictCopies saves both sides of a specific sync conflict (identified by conflictID)
+// for the open household. Repeated tries of the same conflict replace only that conflict's earlier
+// pair in the same household; safety copies of other households are never removed.
+func (d *Device) KeepSyncConflictCopies(ctx context.Context, conflictID string, localJSON, serverJSON []byte) error {
 	localDS, err := store.Import(localJSON)
 	if err != nil {
 		return fmt.Errorf("read local sync copy: %w", err)
@@ -145,6 +161,10 @@ func (d *Device) KeepSyncCopies(ctx context.Context, localJSON, serverJSON []byt
 		}
 		if err := keep.addSide(open, serverDS, settings.CopyServer, false); err != nil {
 			return err
+		}
+		if conflictID != "" {
+			keep.all[0].Slot = string(settings.CopyConflict) + ":" + conflictID
+			keep.all[1].Slot = string(settings.CopyServer) + ":" + conflictID
 		}
 		if err := keep.into(values); err != nil {
 			return err
@@ -228,7 +248,8 @@ func (d *Device) stageReplacedSyncCopy(open workspace.Workspace, ds store.Datase
 	return keep.into(values)
 }
 
-// into adds the copies to what a command saves. The oldest make room, but none of this command.
+// into adds the copies to what a command saves. The cap and in-place slot replacement apply per
+// household so saving a copy for one household never removes a safety copy of another household.
 func (k *keeping) into(values map[string]string) error {
 	if len(k.all) == 0 {
 		return nil
@@ -237,6 +258,11 @@ func (k *keeping) into(values map[string]string) error {
 	if err != nil {
 		return err
 	}
+	books, err := k.d.books()
+	if err != nil {
+		return err
+	}
+	bookOf := func(e entry) string { return cmp.Or(e.BookID, books.ActiveID, "default") }
 	if k.replaces != nil {
 		var stay []entry
 		for _, old := range all {
@@ -252,17 +278,34 @@ func (k *keeping) into(values map[string]string) error {
 		}
 		all = stay
 	}
-	index := make([]checkpoint.Checkpoint, len(all))
-	for i, each := range all {
-		index[i] = each.Checkpoint
-	}
-	most := max(checkpoint.MaxEntries, len(k.all))
+	addedByBook := make(map[string][]entry)
 	for _, made := range k.all {
-		index, _ = checkpoint.Push(index, made.Checkpoint, most)
+		bid := bookOf(made)
+		addedByBook[bid] = append(addedByBook[bid], made)
+	}
+	keptIDs := make(map[string]bool, len(all)+len(k.all))
+	existingByBook := make(map[string][]checkpoint.Checkpoint)
+	for _, each := range all {
+		bid := bookOf(each)
+		if _, touched := addedByBook[bid]; !touched {
+			keptIDs[each.ID] = true
+			continue
+		}
+		existingByBook[bid] = append(existingByBook[bid], each.Checkpoint)
+	}
+	for bid, additions := range addedByBook {
+		index := existingByBook[bid]
+		most := max(checkpoint.MaxEntries, len(additions))
+		for _, made := range additions {
+			index, _ = checkpoint.Push(index, made.Checkpoint, most)
+		}
+		for _, c := range index {
+			keptIDs[c.ID] = true
+		}
 	}
 	var left []entry
 	for _, each := range append(all, k.all...) {
-		if _, ok := checkpoint.Find(index, each.ID); ok {
+		if keptIDs[each.ID] {
 			left = append(left, each)
 			continue
 		}
@@ -340,6 +383,7 @@ func (d *Device) GoBack(ctx context.Context, copyID string) (settings.Copy, erro
 			return err
 		}
 		known, _ := books.Get(bookID)
+		ds = d.restored(ds, from.At)
 		if err := keep.add(known, before, open); err != nil {
 			return err
 		}
@@ -347,13 +391,8 @@ func (d *Device) GoBack(ctx context.Context, copyID string) (settings.Copy, erro
 			return err
 		}
 		if open {
-			err = d.enter(adopt(ds, before), values)
-		} else {
-			bundle, failed := d.bundle(bookID)
-			if failed != nil {
-				return failed
-			}
-			values[bookPrefix+bookID] = bundled(bundle, adopt(ds, before))
+			err = d.enter(bookID, adopt(ds, before), values)
+		} else if err = d.stage(bookID, ds, before, values); err == nil {
 			err = d.save(values)
 			delete(d.sizes, bookID)
 		}
@@ -366,15 +405,15 @@ func (d *Device) GoBack(ctx context.Context, copyID string) (settings.Copy, erro
 }
 
 // CopyFile is that of settings.Files.
-func (d *Device) CopyFile(_ context.Context, copyID string) (settings.File, error) {
+func (d *Device) CopyFile(ctx context.Context, copyID string) (settings.File, error) {
 	return ask(d, func() (settings.File, error) {
 		from, ds, err := d.kept(copyID)
 		if err != nil {
 			return settings.File{}, err
 		}
-		left := d.fill(ds.Artifacts)
+		left := d.fill(ctx, ds.Artifacts)
 		data, err := store.Export(portable(ds))
-		return settings.File{ID: newID(), Name: "cashflux-copy-" + from.At.Format(time.DateOnly) + ".json", Type: jsonType, Data: data, Left: left}, err
+		return settings.File{ID: newID(), Name: "cashflux-copy-" + from.At.In(d.app.ClockNow().Location()).Format(time.DateOnly) + ".json", Type: jsonType, Data: data, Left: left}, err
 	})
 }
 
@@ -427,7 +466,7 @@ func (d *Device) StartSample(ctx context.Context) (*settings.Copy, error) {
 			return err
 		}
 		out = keep.first()
-		return d.enter(adopt(sample, before), values)
+		return d.enter(open.ID, adopt(sample, before), values)
 	})
 	if err != nil {
 		return nil, err

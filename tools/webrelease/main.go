@@ -64,7 +64,7 @@ func main() {
 		var program []byte
 		program, err = os.ReadFile(r.wasm)
 		if err == nil {
-			err = checkNoDev(program)
+			err = checkRelease(program)
 		}
 	default:
 		err = r.write()
@@ -96,14 +96,18 @@ const piece = 8 << 20
 var shared = []string{
 	"/fonts/ledger/besley-latin.woff2",
 	"/fonts/ledger/besley-latin-ext.woff2",
+	"/fonts/ledger/besley-symbols.woff2",
 	"/fonts/ledger/libre-franklin-latin.woff2",
 	"/fonts/ledger/libre-franklin-latin-ext.woff2",
+	"/fonts/ledger/libre-franklin-symbols.woff2",
+	"/favicon.ico",
 	"/favicon.svg",
 	"/apple-touch-icon.png",
 	"/icon-192.png",
 	"/icon-512.png",
 	"/icon-maskable-192.png",
 	"/icon-maskable-512.png",
+	"/badge-72.png",
 	"/signed-in.html",    // where the window of Google or GitHub ends, internal/serverlink/window_js.go
 	"/erase-device.html", // deletes origin-wide storage after the Wasm page leaves, internal/keep/browserdisk/leave.go
 	"/device-erase.js",
@@ -111,6 +115,7 @@ var shared = []string{
 
 // links are the lines that only a release has: a preview has none of these files.
 const links = `<link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     `
@@ -131,7 +136,7 @@ func (r release) write() error {
 	if !bytes.HasPrefix(program, []byte("\x00asm")) {
 		return fmt.Errorf("%s is not a WebAssembly program", r.wasm)
 	}
-	if err := checkNoDev(program); err != nil {
+	if err := checkRelease(program); err != nil {
 		return err
 	}
 	loader, err := os.ReadFile(r.loader)

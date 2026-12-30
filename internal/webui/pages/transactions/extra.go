@@ -4,6 +4,8 @@ package transactions
 
 import (
 	"context"
+	"errors"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -20,16 +22,27 @@ import (
 // lines adds one transaction after another, for whoever comes home with a few receipts. Below stands
 // what was added since the drawer opened, whatever the list behind it shows.
 func (p *ledger) lines(ctx context.Context) h.Node {
-	added := rx.NewEqual([]transactions.Row(nil), func(_, _ []transactions.Row) bool { return false })
+	added := rx.New("") // the ids, the newest first
+	shown := design.ReadBy(ctx, added.Get, func(ctx context.Context, ids string) ([]transactions.Row, error) {
+		var rows []transactions.Row
+		for _, id := range strings.Fields(ids) {
+			details, err := p.area.Transaction(ctx, id)
+			switch {
+			case err == nil:
+				rows = append(rows, details.Row)
+			case !errors.Is(err, kernel.ErrNotFound): // or somebody took it back
+				return nil, err
+			}
+		}
+		return rows, nil
+	})
+	rows := design.Field(shown, func(rows []transactions.Row) []transactions.Row { return rows })
 	add := func(ctx context.Context, id, line string, asTyped bool) (kernel.Receipt, error) {
 		receipt, err := p.area.AddLine(ctx, id, line, asTyped)
-		if err != nil {
-			return receipt, err
+		if err == nil {
+			added.Set(id + " " + added.Peek())
 		}
-		if details, err := p.area.Transaction(ctx, id); err == nil {
-			added.Set(append([]transactions.Row{details.Row}, added.Peek()...))
-		}
-		return receipt, nil
+		return receipt, err
 	}
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
@@ -40,9 +53,9 @@ func (p *ledger) lines(ctx context.Context) h.Node {
 			})
 		},
 		func(context.Context) h.Node {
-			return h.If(func(t *rx.Track) bool { return len(added.Get(t)) > 0 }, func(ctx context.Context) h.Node {
+			return h.If(func(t *rx.Track) bool { return len(rows(t)) > 0 }, func(ctx context.Context) h.Node {
 				return design.Rows(ctx, design.RowsOpts{Plain: true, Title: kit.Msg("web.transactions.line.added"), Rows: func(t *rx.Track) []design.Row {
-					return p.rows(ctx, sheet{Page: transactions.Page{Today: p.today(t)}}, added.Get(t))
+					return p.rows(ctx, sheet{Page: transactions.Page{Today: p.today(t)}}, rows(t))
 				}})
 			})
 		},
@@ -55,18 +68,27 @@ func (p *ledger) reads(ctx context.Context, line string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if read.Amount == nil {
+	switch {
+	case read.Amount != nil:
+	case read.Problem == nil || read.Problem.Code == transactions.ProblemNoAmount:
 		return i18n.T(ctx, "web.transactions.line.amount"), nil
+	default:
+		return design.Use(ctx).Problem(&kernel.InvalidError{Problems: []kernel.Problem{*read.Problem}}), nil
 	}
+	day := design.Day(ctx, read.Day, p.today(rx.Untracked()))
 	key := "web.transactions.line.reads"
-	if read.Category == "" {
+	switch {
+	case read.Category == "" && strings.TrimSpace(read.Payee) == "":
+		key = "web.transactions.line.nobody"
+		day = design.OnDay(ctx, read.Day, p.today(rx.Untracked()))
+	case read.Category == "":
 		key = "web.transactions.line.bare"
 	}
 	if read.ComesIn {
 		key += ".in"
 	}
-	return i18n.T(ctx, key, i18n.Str("amount", design.AmountText(*read.Amount)), i18n.Str("payee", read.Payee),
-		i18n.Str("day", design.Day(ctx, read.Day, p.today(rx.Untracked()))), i18n.Str("category", read.Category), i18n.Str("account", read.Account)), nil
+	return i18n.T(ctx, key, i18n.Str("amount", design.AmountText(*read.Amount)), design.Named("payee", read.Payee),
+		i18n.Str("day", day), design.Named("category", read.Category), design.Named("account", read.Account)), nil
 }
 
 // templates are transactions to start from.

@@ -68,15 +68,15 @@ var wantedDifferences = []wantedDifference{
 	{
 		ID:     "W8",
 		Domain: "Debt Payoff",
-		Figure: "Multi-debt avalanche/snowball total interest with ahead payments, loan term, or escrow",
-		Reason: "Legacy payoff.BuildPlanChecked without repay terms omits payments already made toward the upcoming payment day (Ahead), remaining loan term, and escrow/tax stripping; the kernel (kernelread.PlannedDebts + repay.Of) includes all three to match lender amortization.",
+		Figure: "Multi-debt avalanche/snowball total interest with ahead payments, months without a payment, loan term, or escrow",
+		Reason: "Legacy payoff.BuildPlanChecked without repay terms omits payments already made toward the upcoming payment day (Ahead), the interest since the last payment (MoreMonths), remaining loan term, and escrow/tax stripping; the kernel (kernelread.PlannedDebts + repay.Household.Opening) includes them all to match lender amortization.",
 		Issue:  "#561, #698, #736",
 	},
 	{
 		ID:     "W9",
 		Domain: "Bills Due",
-		Figure: "Open upcoming liability bills when overpaid ($0 owed) or already paid/matched",
-		Reason: "Legacy bills.OccurrencesWithin emits a statement bill for every liability with MinPayment > 0 even when overpaid ($0 owed) or already paid by a matching transfer/payment this cycle; the kernel (kernelread/dues + repay.Household) omits $0-owed debts and marks matched payments Settled.",
+		Figure: "Open upcoming liability bills when overpaid ($0 owed), already paid/matched, or paid by then with entered money",
+		Reason: "Legacy bills.OccurrencesWithin emits a statement bill for every liability with MinPayment > 0 even when overpaid ($0 owed) or already paid by a matching transfer/payment this cycle; the kernel (kernelread/dues + repay.Household) omits $0-owed debts and marks matched payments Settled, and lists a bill that money entered for an earlier day pays as that money.",
 		Issue:  "#555, #581, #616, #736",
 	},
 	{
@@ -85,5 +85,26 @@ var wantedDifferences = []wantedDifference{
 		Figure: "Estimated annual tax income scope",
 		Reason: "Old taxgather.NetIncomeWithLinks taxes all household income (including unrelated over-refunds and W-2 categories); kernel Reports.Tax taxes only income in the user-selected untaxed TaxDraft.IncomeCategoryIDs.",
 		Issue:  "#357, #554",
+	},
+	{
+		ID:     "W11",
+		Domain: "Budgets",
+		Figure: "Spent in the year of a budget with bills paid by transfer",
+		Reason: "The old year leaves out bills paid by an outgoing transfer, such as car payments, so a budget they pushed over looked nearly unused; the kernel counts them, as the page of the budget does.",
+		Issue:  "R7b squad 2",
+	},
+	{
+		ID:     "W12",
+		Domain: "Debt Payoff",
+		Figure: "Interest and months of a plan with a debt in another currency",
+		Reason: "The old plan turned what is owed and paid on such a debt into the main currency first and rounded the payment there; the kernel plans each debt in its own currency (payoff.Debt.Worth), so that Debt shows what Loans shows. The difference is wanted only when the same debts converted first give the old figures.",
+		Issue:  "R7 sixth check, fault 7",
+	},
+	{
+		ID:     "W13",
+		Domain: "Debt Payoff",
+		Figure: "Interest and months of a plan whose debts have their next payments in different calendar months",
+		Reason: "The old plan took the next payment of every debt for the same month, so the money of a debt that is gone reached another one up to a month before it was there; the kernel plans by calendar months (payoff.Debt.Starts). The difference is wanted only when the plan with those months gives exactly the figure of the kernel.",
+		Issue:  "R8 fixer 12, point 3",
 	},
 }

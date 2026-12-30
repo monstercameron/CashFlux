@@ -54,7 +54,12 @@ const ShortGoals
 const ShortKeep
 const Stay
 const Transfer
-func (p Plan) Stops(placeID string, fixed map[string]money.Money, one int64) ([]money.Money, int)
+func (c Concern) Spent() (money.Money, error)
+func (p Place) Covers() bool
+func (p Plan) Has(does Does) bool
+func (p Plan) Misfit() bool
+func (p Plan) Stops(placeID string, fixed map[string]money.Money) ([]money.Money, int)
+func (p Plan) Takers() []Place
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func NewOld(k *kernel.Kernel) OldAPI
@@ -82,8 +87,8 @@ Rules(ctx context.Context) (RulesForm, error)
 // with ProblemAmount, ProblemFrom, ProblemFree, ProblemFixed or ProblemNothing.
 Share(ctx context.Context, share Share) (kernel.Receipt, error)
 // Transferred takes a transfer off the list because it was made. It adds no transaction. A
-// transfer to the same place, dated on or after Waiting.Since, does the same by itself when it is
-// added: for the one with exactly its amount in Waiting.Arrives, or else for the oldest ones as
+// transfer to the same place that is added later, dated on or after Waiting.Since, does the same by
+// itself: for the one with exactly its amount in Waiting.Arrives, or else for the oldest ones as
 // long as its money lasts.
 Transferred(ctx context.Context, id string, stamp kernel.Stamp) (kernel.Receipt, error)
 // Forget takes a transfer off the list because it will not be made. The money is free again.
@@ -128,9 +133,14 @@ KindConcernKind
 Amountmoney.Money
 // Until is the last day that counts, for ConcernSpoken.
 Untiltime.Time
-// Use is the largest amount without this concern, in the currency of the source. Nil when there
-// is none above zero, and for ConcernGoals.
+// Savings is the part of Amount that only moves to the household's own savings, for ConcernSpoken. It
+// is more than can be spent, but nobody else needs it. Nil when that is nothing.
+Savings*money.Money
+// Use is the largest amount without any concern but ConcernGoals, in the currency of the source, or,
+// when there is none, the largest without this one. Nil when that is nothing, and for ConcernGoals.
 Use*money.Money
+// Anew says that Use is split by the rules alone, without the amounts in Ask.Fixed.
+Anewbool
 }
 type ConcernKind string
 type Criterion string
@@ -224,6 +234,10 @@ Highestbool
 // Lacks is what a debt still owes or a goal still needs, in the currency of the place. It counts
 // what is set aside and what waits to be transferred. Nil for accounts.
 Lacks*money.Money
+// Overdrawn is what an account that holds money lacks to be at zero, in its currency, after the
+// transfers to it that are waiting. Nil for one that lacks nothing. It is why the account comes first when
+// it is InPlan, and that part of Gets earns nothing.
+Overdrawn*money.Money
 // Goals are the active goals that pay off this debt, in the order of the household's goals.
 Goals[]Choice
 // Monthly is a goal's part of a month, as Goals has it, and Day the last day it has. Nil and
@@ -267,6 +281,8 @@ Source*Source
 Sources[]Source
 // Amount is what is shared out; nil when the Ask had none.
 Amount*money.Money
+// Whole is how many of the smallest units make one whole unit of Amount in this household; zero without Amount.
+Wholeint64
 // Available is what the page offers to fill in, in the currency of the source: Spendable, or
 // Source.Free when that is less.
 Availablemoney.Money
@@ -370,6 +386,9 @@ Kindstring
 // Ask says that nobody knows yet whether the step is done, because its question has no answer. No
 // place is InPlan then, and the page can offer to answer it.
 Askbool
+// OpenQuestion is the fixplan.StepKind of an earlier open question in Fix my finances that
+// could still come before Kind (such as deductibles while unanswered), empty when none does.
+OpenQuestionstring
 }
 type Stop struct {
 Amountmoney.Money

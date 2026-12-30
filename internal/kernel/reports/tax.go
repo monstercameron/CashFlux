@@ -3,19 +3,15 @@
 package reports
 
 import (
-	"cmp"
-	"errors"
 	"fmt"
 	"slices"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/capgains"
 	"github.com/monstercameron/CashFlux/internal/counted"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/esttax"
-	"github.com/monstercameron/CashFlux/internal/holdings"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -26,18 +22,19 @@ import (
 const taxCurrency = "USD"
 
 func (f *facts) tax(year int, canEdit bool) (Tax, error) {
+	defaultYear := esttax.YearOf(f.today)
 	if year == 0 {
-		year = f.today.Year()
+		year = defaultYear
 	}
-	out := Tax{Today: f.today, CanEdit: canEdit, Span: f.year(year), NoRules: !f.rules(year)}
+	out := Tax{Today: f.today, DefaultYear: defaultYear, CanEdit: canEdit, Span: f.year(year), NoRules: !f.rules(year)}
 	var err error
 	if out.Lines, out.Deductible, err = f.deductible(year); err != nil {
 		return Tax{}, err
 	}
-	if out.Sales, err = f.sales(out.Span.period()); err != nil {
+	if out.Draft, out.Stamp, err = f.draft(year); err != nil {
 		return Tax{}, err
 	}
-	if out.Draft, out.Stamp, err = f.draft(year); err != nil {
+	if out.Sales, err = f.soldIn(year); err != nil {
 		return Tax{}, err
 	}
 	if out.NoRules {
@@ -45,6 +42,7 @@ func (f *facts) tax(year int, canEdit bool) (Tax, error) {
 	}
 	dates := esttax.DueDates(year)
 	out.DueDays = dates[:]
+	out.LastDuePassed = f.today.After(dates[len(dates)-1])
 	for _, category := range byName(slices.Clone(f.categories), func(c domain.Category) (string, string) { return c.Name, c.ID }) {
 		if category.Kind == domain.KindIncome {
 			out.Income = append(out.Income, Choice{ID: category.ID, Name: category.Name})
@@ -68,10 +66,10 @@ func (f *facts) rules(year int) bool {
 	return err == nil
 }
 
-// only returns what counts for some categories in the given period.
-func (f *facts) only(fits func(categoryID string) bool, p lookback.Period) (*lookback.Book, error) {
+// only returns what counts of some lines in the given period.
+func (f *facts) only(fits func(domain.Transaction, counted.Line) bool, p lookback.Period) (*lookback.Book, error) {
 	return lookback.New(f.all, f.links, f.rates, f.today, lookback.Asked{
-		Line: func(_ domain.Transaction, line counted.Line) bool { return fits(line.CategoryID) },
+		Line: fits,
 		From: p.From,
 		To:   p.To,
 	})
@@ -79,19 +77,34 @@ func (f *facts) only(fits func(categoryID string) bool, p lookback.Period) (*loo
 
 // deductible returns what was spent under deductible categories in a year, by line of the tax form.
 func (f *facts) deductible(year int) ([]TaxLine, kernel.Total, error) {
-	period := f.year(year).period()
-	book, err := f.only(func(id string) bool { return f.category[id].Deductible }, period)
+	lines, sum, _, err := f.deductibleRows(year)
+	return lines, sum, err
+}
+
+// deductibleRows returns the deductible lines, their base-currency total, and any unrated rows in
+// their own currencies so exports never hide amounts without an exchange rate. What is paid inside a
+// retirement account, such as its fees, lowers no tax and is left out.
+func (f *facts) deductibleRows(year int) ([]TaxLine, kernel.Total, []lookback.Row, error) {
+	period, sheltered := f.year(year).period(), f.sheltered()
+	book, err := f.only(func(on domain.Transaction, line counted.Line) bool {
+		return !sheltered[on.AccountID] && f.category[line.CategoryID].Deductible
+	}, period)
 	if err != nil {
-		return nil, kernel.Total{}, err
+		return nil, kernel.Total{}, nil, err
 	}
 	rows, err := book.Rows(period, lookback.Out, lookback.ByCategory(func(id string) string { return id }))
 	if err != nil {
-		return nil, kernel.Total{}, err
+		return nil, kernel.Total{}, nil, err
 	}
 	sum := kernel.Total{Amount: f.zero(), Missing: lookback.Currencies(rows)}
 	byCode := map[string]*TaxLine{}
+	var unrated []lookback.Row
 	for _, row := range rows {
-		if row.NoRate != "" || row.Amount.IsZero() {
+		if row.Amount.IsZero() {
+			continue
+		}
+		if row.NoRate != "" {
+			unrated = append(unrated, row)
 			continue
 		}
 		on, _ := schedulec.LineOf(string(f.category[row.Key].TaxLine), year) // empty without a line
@@ -102,10 +115,10 @@ func (f *facts) deductible(year int) ([]TaxLine, kernel.Total, error) {
 		}
 		line.Categories = append(line.Categories, Line{ID: row.Key, Name: f.category[row.Key].Name, Amount: row.Amount})
 		if line.Total, err = line.Total.Add(row.Amount); err != nil {
-			return nil, kernel.Total{}, fmt.Errorf("reports: line %q of the tax form: %w", on.Code, err)
+			return nil, kernel.Total{}, nil, fmt.Errorf("reports: line %q of the tax form: %w", on.Code, err)
 		}
 		if sum.Amount, err = sum.Amount.Add(row.Amount); err != nil {
-			return nil, kernel.Total{}, fmt.Errorf("reports: deductible: %w", err)
+			return nil, kernel.Total{}, nil, fmt.Errorf("reports: deductible: %w", err)
 		}
 	}
 	var out []TaxLine
@@ -114,18 +127,30 @@ func (f *facts) deductible(year int) ([]TaxLine, kernel.Total, error) {
 			out = append(out, *line)
 		}
 	}
-	return out, sum, nil
+	return out, sum, unrated, nil
 }
 
-// estimate says how much tax to send, once the household has said what it rests on.
+// sheltered returns the retirement accounts. What a holding pays or gains inside one is not taxed there,
+// and what is paid there cannot be deducted: tax asks for what is taken out of it.
+func (f *facts) sheltered() map[string]bool {
+	out := map[string]bool{}
+	for _, account := range f.accounts {
+		out[account.ID] = account.Type == domain.TypeRetirement
+	}
+	return out
+}
+
+// estimate says how much tax to send, once the household has said what it rests on. What comes in inside
+// a retirement account is no income here.
 func (f *facts) estimate(t Tax) (*Estimate, error) {
 	if len(t.Draft.IncomeCategoryIDs) == 0 || t.Draft.Rate == nil {
 		return nil, nil
 	}
 	period := t.Span.period()
-	book, err := f.only(func(id string) bool {
-		return slices.ContainsFunc(t.Draft.IncomeCategoryIDs, func(chosen string) bool {
-			_, inside := f.under(chosen, id)
+	sheltered := f.sheltered()
+	book, err := f.only(func(on domain.Transaction, line counted.Line) bool {
+		return !sheltered[on.AccountID] && slices.ContainsFunc(t.Draft.IncomeCategoryIDs, func(chosen string) bool {
+			_, inside := f.under(chosen, line.CategoryID)
 			return inside
 		})
 	}, period)
@@ -178,7 +203,7 @@ func (f *facts) estimate(t Tax) (*Estimate, error) {
 	out.DaysInYear = dateutil.DaysBetween(first, first.AddDate(1, 0, 0))
 	out.DaysPassed = min(max(dateutil.DaysBetween(first, f.today)+1, 0), out.DaysInYear)
 	out.Payment = worked.Payment
-	if share, err := money.MulDiv(worked.Target, int64(worked.Payment), 4, money.RoundHalfAwayFromZero); err == nil {
+	if share, err := money.MulDiv(worked.Target, int64(worked.Payment), quarters, money.RoundHalfAwayFromZero); err == nil {
 		out.DueShare = money.New(share, f.rates.Base)
 	}
 	out.Due, out.DueDay = money.New(max(worked.Now, 0), f.rates.Base), worked.Due
@@ -197,7 +222,7 @@ func (f *facts) entered(amount *money.Money, missing *[]string) (*int64, error) 
 	}
 	converted, err := f.rates.Convert(*amount, f.rates.Base)
 	switch {
-	case noRate(err):
+	case currency.NoRate(err):
 		*missing = append(*missing, amount.Currency)
 		return nil, nil
 	case err != nil:
@@ -206,74 +231,10 @@ func (f *facts) entered(amount *money.Money, missing *[]string) (*int64, error) 
 	return &converted.Amount, nil
 }
 
-func noRate(err error) bool {
-	return errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
-}
-
-// sales returns the investments that were sold in a time, the newest first. One that was partly held
-// for more than a year is in both lists, with the gain of each part. Without an exchange rate a sale is
-// only in the list, in its own currency.
-func (f *facts) sales(days lookback.Period) (*Sales, error) {
-	all, err := kernel.List(f.r, kernel.RealizedSales)
-	if err != nil {
-		return nil, err
-	}
-	books := capgains.Books{Rates: f.rates, Accounts: map[string]string{}}
-	for _, account := range f.accounts {
-		books.Accounts[account.ID] = account.Currency
-	}
-	sold, err := capgains.Gather(all, books, days.From, days.To.AddDate(0, 0, 1))
-	if err != nil {
-		return nil, fmt.Errorf("reports: gains: %w", err)
-	}
-	if len(sold.Sales) == 0 {
-		return nil, nil
-	}
-	amount := func(minor int64) money.Money { return money.New(minor, f.rates.Base) }
-	out := &Sales{LongGain: amount(sold.LongTermMinor), ShortGain: amount(sold.ShortTermMinor), Unknown: sold.NoCost, Missing: sold.Missing}
-	for _, one := range sold.Sales {
-		sale := Sale{ID: one.ID, Name: cmp.Or(one.Name, one.Ticker), Day: one.Date}
-		switch one.Left {
-		case capgains.CostUnknown:
-			out.LeftOut = append(out.LeftOut, LeftOut{ID: sale.ID, Name: sale.Name, Day: sale.Day, Why: CostUnknown})
-			continue
-		case capgains.CurrencyUnclear:
-			out.LeftOut = append(out.LeftOut, LeftOut{ID: sale.ID, Name: sale.Name, Day: sale.Day, Why: CurrencyUnclear})
-			continue
-		}
-		hasLongLot, hasShortLot, hasUndatedLot := false, false, false
-		for _, lot := range one.Used {
-			if lot.Date.IsZero() {
-				hasShortLot, hasUndatedLot = true, true
-			} else if holdings.HeldLong(lot.Date, one.Date) {
-				hasLongLot = true
-			} else {
-				hasShortLot = true
-			}
-		}
-		long := !one.Long.IsZero() || hasLongLot
-		short := !one.Short.IsZero() || hasShortLot || !long
-		if long {
-			sale.Gain = one.Long
-			out.Long = append(out.Long, sale)
-		}
-		if short {
-			sale.Gain = one.Short
-			sale.Undated = one.UndatedGainMinor != 0 || hasUndatedLot
-			out.Short = append(out.Short, sale)
-		}
-	}
-	if now, later, loss := sold.DeductibleLossMinor(f.rates.Base); loss {
-		nowOut, laterOut := amount(now), amount(later)
-		out.LossNow, out.LossLater = &nowOut, &laterOut
-	}
-	return out, nil
-}
-
 // taxDays returns the days of a year up to today, for a file.
 func (f *facts) taxDays(year int) (int, time.Time, time.Time) {
 	if year == 0 {
-		year = f.today.Year()
+		year = esttax.YearOf(f.today)
 	}
 	span := f.year(year)
 	return year, span.From, span.To

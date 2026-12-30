@@ -21,20 +21,12 @@ import (
 // finished loads an import that was added and draws it, or says that it is gone.
 func (l *list) finished(ctx context.Context, id string, close func(), draw func(context.Context, documents.Details) h.Node) h.Node {
 	data := design.ReadBy(ctx, rx.Const(id), look(l.area.Details))
-	// Of a finished import only this changes while somebody looks at it.
-	type state struct {
-		gone, back      bool
-		changed, ticked int
-	}
 	return design.Load(ctx, design.LoadOpts[found[documents.Details]]{Data: data, Lines: 8, View: func(ctx context.Context, now rx.Getter[found[documents.Details]]) h.Node {
-		return h.Key(func(t *rx.Track) state {
-			d := now(t)
-			return state{d.gone, d.value.TakenBack, d.value.Changed, d.value.Ticked}
-		}, func(ctx context.Context, s state) h.Node {
-			if s.gone {
+		return design.Anew(ctx, now, nil, func(ctx context.Context, d found[documents.Details]) h.Node {
+			if d.gone {
 				return design.Gone(ctx, close)
 			}
-			return draw(ctx, now(rx.Untracked()).value)
+			return draw(ctx, d.value)
 		})
 	}})
 }
@@ -49,7 +41,7 @@ func (l *list) details(ctx context.Context, id string, close func()) h.Node {
 }
 
 func (l *list) became(ctx context.Context, d documents.Details) []design.Sentence {
-	today := l.data.Peek().Today
+	today := design.Today(ctx)
 	out := []design.Sentence{design.SayCount("web.documents.was.added", d.Counts.New, design.Word("day", design.Day(ctx, d.At, today)))}
 	if d.Counts.Here > 0 {
 		out = append(out, design.SayCount("web.documents.was.here", d.Counts.Here))
@@ -74,7 +66,7 @@ func see(d documents.Details) *widgets.Action {
 }
 
 func actions(d documents.Details) []widgets.Action {
-	if d.TakenBack || d.Kind != documents.Statement || d.AccountID == "" {
+	if !d.CanEdit || d.TakenBack || d.Kind != documents.Statement || d.AccountID == "" {
 		return nil
 	}
 	return []widgets.Action{{ID: "match", Label: kit.Msg("web.documents.match"), Href: "/accounts?match=" + url.QueryEscape(d.AccountID)}}
@@ -105,11 +97,14 @@ func (l *list) sections(ctx context.Context, d documents.Details) []design.Secti
 	if d.Check != nil {
 		out = append(out, l.statement(d.Check))
 	}
+	if len(d.LeftOut) > 0 {
+		out = append(out, design.Section{Title: kit.Msg("web.documents.leftOut"), Body: func(ctx context.Context) h.Node { return h.P(h.T(leftOut(ctx, d.LeftOut))) }})
+	}
 	if d.NoLines {
 		return append(out, design.Section{Title: kit.Msg("web.documents.lines"), Body: func(ctx context.Context) h.Node { return h.P(kit.Msg("web.documents.was.old").Node(ctx)) }})
 	}
 	return append(out, design.Section{
-		Title: kit.Lit(i18n.Plural(ctx, "web.documents.all", float64(d.Counts.Lines), i18n.Int("count", d.Counts.Lines))),
+		Title: kit.Lit(design.Plural(ctx, "web.documents.all", d.Counts.Lines)),
 		Body: func(ctx context.Context) h.Node {
 			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.documents.lines"), Plain: true, Groups: rx.Const(l.outcomes(ctx, d))})
 		},
@@ -123,7 +118,7 @@ func (l *list) statement(check *documents.Check) design.Section {
 		if check.Start == nil || check.End == nil {
 			return says
 		}
-		today := l.data.Peek().Today
+		today := design.Today(ctx)
 		return h.Fragment(says, widgets.Descriptions(ctx, widgets.DescriptionsOpts{Columns: 2, Items: []widgets.Description{
 			{Term: kit.Msg("web.documents.check.start.on", i18n.Str("day", design.Day(ctx, check.From, today))), Value: kit.Lit(design.AmountText(*check.Start))},
 			{Term: kit.Msg("web.documents.check.end.on", i18n.Str("day", design.Day(ctx, check.To, today))), Value: kit.Lit(design.AmountText(*check.End))},
@@ -143,7 +138,7 @@ func (l *list) outcomes(ctx context.Context, d documents.Details) []design.Group
 		}
 		group := design.Group{ID: part.id, Title: i18n.T(ctx, "web.documents.lines."+part.id), Count: len(part.lines)}
 		for _, line := range part.lines {
-			row := lineRow(ctx, line, l.data.Peek().Today)
+			row := lineRow(ctx, line, design.Today(ctx))
 			if line.TransactionID != "" && !d.TakenBack {
 				row.Href = "/transactions?open=" + url.QueryEscape(line.TransactionID)
 			}
@@ -172,16 +167,23 @@ func (l *list) takeBack(ctx context.Context, id string, changed documents.Change
 	})
 }
 
-// asking names what was changed since, before it is taken back.
+// asking names what was changed since, before it is taken back. Transactions leads here as well, also when
+// nothing was changed, or when the import cannot be taken back any more.
 func (l *list) asking(ctx context.Context, id string, close func()) h.Node {
 	return l.finished(ctx, id, close, func(ctx context.Context, d documents.Details) h.Node {
-		says := []design.Sentence{design.SayCount("web.documents.back.changed", d.Changed, design.Word("file", fileName(ctx, d.File)))}
+		says := l.became(ctx, d)
+		if d.Changed > 0 {
+			says = []design.Sentence{design.SayCount("web.documents.back.changed", d.Changed, design.Word("file", fileName(ctx, d.File)))}
+		}
+		if d.CanEdit && !d.CanTakeBack && !d.TakenBack {
+			says = append(says, design.Say("web.documents.bad.old"))
+		}
 		if d.Ticked > 0 {
 			says = append(says, design.SayCount("web.documents.back.ticked", d.Ticked))
 		}
 		o := design.RecordOpts{Answer: rx.Const(says)}
 		counted := func(key string, count int) kit.Text {
-			return kit.Lit(i18n.Plural(ctx, "web.documents.back."+key, float64(count), i18n.Int("count", count)))
+			return kit.Lit(design.Plural(ctx, "web.documents.back."+key, count))
 		}
 		if d.CanTakeBack {
 			o.Main = &widgets.Action{ID: "all", Label: counted("all", d.Counts.New), OnClick: func() { l.takeBack(ctx, id, documents.ChangedRemove) }}

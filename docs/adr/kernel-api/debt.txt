@@ -27,6 +27,7 @@ const NoExchange
 const NoMinimum
 const NoRate
 const NonePlanned
+const NotStarted
 const Nothing
 const One
 const OutOfPlan
@@ -48,6 +49,9 @@ const Sooner
 const Still
 const Unknown
 const WrongBalance
+func (n Next) Passed(today time.Time) bool
+func (n Next) ToPay() money.Money
+func (s Stop) GoneFirst() []RoadDebt
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func NewOld(k *kernel.Kernel) OldAPI
@@ -143,6 +147,8 @@ StateState
 Gonebool
 // CanEdit is false for a member who may only look.
 CanEditbool
+// CanPay is true when the member may edit and another account in use can fund a payment or move.
+CanPaybool
 // CanPlan says whether SetInPlan would be accepted.
 CanPlanbool
 // IsLoan and IsCard say which other view knows more about it.
@@ -204,6 +210,7 @@ Fromtime.Time
 // Of are the names of the debts that are gone by then, in the order in which they are gone.
 Of[]string
 }
+type Late = kernelread.Late
 type Member struct{ ID, Name string }
 type Month struct {
 Daytime.Time
@@ -211,8 +218,9 @@ Paid, Interest, Leftmoney.Money
 }
 type Next struct {
 AccountID, Namestring
-// Amount is in the currency of the debt, less what was already paid toward Day.
-Amountmoney.Money
+// Amount is in the currency of the debt, less what was already paid toward Day. Includes is what is paid on
+// top of it for taxes and insurance.
+Amount, Includesmoney.Money
 // Day is zero when the account has no payment day.
 Daytime.Time
 }
@@ -314,6 +322,10 @@ type Page struct {
 Todaytime.Time
 // CanEdit is false for a member who may only look.
 CanEditbool
+// CanPay is true when the member may edit and there is a non-liability account in use to pay from.
+CanPaybool
+// CanMove is true when the member may edit and at least two accounts in use can transfer.
+CanMovebool
 // Trying is true when the view names another extra or order than the saved ones. Everything but
 // Answer and Concerns is then about the plan that is tried.
 Tryingbool
@@ -321,6 +333,9 @@ Tryingbool
 AnswerAnswer
 // Concerns are what needs a decision, worst first and three at most.
 Concerns[]Concern
+// Late are the payments on the debts of the page that are late, by the rule of Bills, the one that waits longest
+// first. Each is with its debt too.
+Late[]Late
 // Plan is nil when no debt can be planned.
 Plan*Plan
 // Planned are the debts in the plan, in the order in which the extra reaches them.
@@ -354,7 +369,7 @@ Stampkernel.Stamp
 }
 type Planned struct {
 AccountID, Namestring
-// Card is true for a credit card or a line of credit.
+// Card is true for a credit card.
 Cardbool
 }
 type Reason string
@@ -379,11 +394,17 @@ type Row struct {
 AccountID, Namestring
 // Owed is in the currency of the account. It is nil when the balance cannot be worked out.
 Owed*money.Money
-// Next is the next payment of a debt in the plan.
+// Next is the next payment of a debt in the plan. Its day has passed when that payment is late, and also
+// when it can still be booked or a part of it came in.
 NextNext
+// Late are its payments that are late, also when the debt is outside the plan.
+Late[]Late
 // Rate is the yearly rate as a fraction: 0.2499 for 24.99%. Nil means that nobody entered one,
 // which is not the same as zero.
 Rate*money.Rate
+// NextRate begins after today on RateFrom, and Done counts with it. It is nil when Rate stays.
+NextRate*money.Rate
+RateFromtime.Time
 // Done is a day in the month of the last payment, or zero for a debt that is never paid off.
 Donetime.Time
 // More is what a debt in the plan gets on top of its minimum once others are gone. It is nil when no
@@ -394,6 +415,9 @@ More*Handover
 // an exchange rate, for ExchangeMissing.
 ReasonReason
 Currencystring
+// WrongBalance is about how much more is owed on a loan than its balance says when payments lowered
+// it by their interest too. Unlike Page.Concerns (capped at three), every affected row carries it.
+WrongBalance*money.Money
 }
 type Single struct {
 Owed, Payment*money.Money

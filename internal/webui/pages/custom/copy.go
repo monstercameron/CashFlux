@@ -7,7 +7,6 @@ import "github.com/monstercameron/GoWebFrameWerks/i18n"
 // Copy is the wording of the page.
 var Copy = i18n.Catalog{
 	Messages: map[string]string{
-		"web.custom.sep":                     ", ",
 		"web.custom.answer.missing":          "That leaves out amounts in {currencies}, which have no exchange rate.",
 		"web.custom.answer.gone":             "The sentence at the top uses a figure that is gone.",
 		"web.custom.answer.failed":           "The sentence at the top cannot be worked out.",

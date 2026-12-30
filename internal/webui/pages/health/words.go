@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -50,16 +49,12 @@ func whole(m money.Money) string {
 }
 
 func currencies(ctx context.Context, codes []string) design.Part {
-	return design.Word("currencies", strings.Join(codes, i18n.T(ctx, "web.health.sep")))
+	return design.Word("currencies", design.Listed(ctx, codes))
 }
 
 // without names the currencies that a figure leaves out.
 func without(ctx context.Context, codes []string) design.Sentence {
 	return design.Say("web.health.part.missing", currencies(ctx, codes))
-}
-
-func plural(ctx context.Context, key string, count int, args ...i18n.Arg) string {
-	return i18n.Plural(ctx, key, float64(count), append(args, i18n.Int("count", count))...)
 }
 
 // line is a name with its value.
@@ -74,6 +69,15 @@ func lines(get rx.Getter[[]line]) h.Node {
 		}
 		return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Inline: true, Items: items})
 	})
+}
+
+// rules are texts that say the same whatever the figures are.
+func rules(ctx context.Context, keys ...string) h.Node {
+	var out []h.Item
+	for _, key := range keys {
+		out = append(out, h.P(ds.Muted, kit.Msg(key).Node(ctx)))
+	}
+	return h.Fragment(out...)
 }
 
 // notes are quiet sentences, each on a line of its own.

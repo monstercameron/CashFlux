@@ -23,7 +23,7 @@ func PickFilesQuiet(ctx context.Context, o PickFilesOpts) h.Node {
 	p := newFilePicker(ctx, o)
 	touch := observers.MatchMedia(ctx, ds.Coarse)
 	photos := o.Accept == "" || strings.Contains(o.Accept, "image")
-	return h.Div(ds.ColStack,
+	return h.Div(ds.ColStack, onScreen(),
 		p.quietZone(ctx),
 		h.If(func(t *rx.Track) bool { return photos && touch(t) }, p.camera),
 		h.If(func(t *rx.Track) bool { return len(p.files.Get(t)) > 0 }, func(ctx context.Context) h.Node {

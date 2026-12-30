@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/plainname"
 	"github.com/monstercameron/CashFlux/internal/standing"
 )
 
@@ -38,7 +39,7 @@ func (s *stored) rulesOf(b *book) Rules {
 }
 
 func (s service) Rules(ctx context.Context) (RulesForm, error) {
-	return query(ctx, s, func(b *book, _ time.Time) (RulesForm, error) {
+	return query(ctx, s, func(b *book) (RulesForm, error) {
 		out := RulesForm{Rules: b.stored.rulesOf(b), CanEdit: s.k.Allows(kernel.EditRecords), Mixes: slices.Clone(mixes), Currency: b.Rates.Base}
 		if b.Keep.IsPositive() {
 			keep := b.Keep
@@ -221,9 +222,9 @@ func (s service) AddMix(ctx context.Context, mix Mix) (kernel.Receipt, error) {
 		if err != nil {
 			return err
 		}
-		mix.Name = strings.TrimSpace(mix.Name)
+		mix.Name = strings.TrimSpace(plainname.Clean(mix.Name))
 		var problems kernel.Problems
-		if mix.Name == "" || slices.ContainsFunc(c.stored.own, func(p domain.AllocationProfile) bool {
+		if !kernel.Seen(mix.Name) || slices.ContainsFunc(c.stored.own, func(p domain.AllocationProfile) bool {
 			return p.ID != mix.ID && strings.EqualFold(strings.TrimSpace(p.Name), mix.Name)
 		}) {
 			problems.Add("name", ProblemMixName)

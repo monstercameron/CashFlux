@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -27,7 +28,7 @@ func TestUpcomingAllDedupesLiabilityRecurring(t *testing.T) {
 		{ID: "rec-hoa", Label: "HOA dues", Amount: money.New(-38000, "USD"), Cadence: domain.CadenceMonthly, NextDue: time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC), AccountID: "acct-checking"},
 	}
 
-	bills := UpcomingAll(accounts, recurring, now)
+	bills := UpcomingAll(accounts, recurring, now, currency.Rates{})
 	carCount := 0
 	hoaCount := 0
 	for _, b := range bills {

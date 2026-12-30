@@ -5,42 +5,13 @@ package store
 import (
 	"bytes"
 	"encoding/csv"
-	"encoding/json"
 	"fmt"
-	"slices"
-	"strconv"
-	"strings"
-	"time"
 
-	"github.com/monstercameron/CashFlux/internal/amountmath"
-	"github.com/monstercameron/CashFlux/internal/csvsafe"
 	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/id"
-	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/textdecode"
 	"github.com/monstercameron/CashFlux/internal/txncsv"
 )
-
-func ownerList(id string) []string {
-	if id == "" {
-		return nil
-	}
-	return []string{id}
-}
-
-func parseCSVOwners(encoded, legacy string) ([]string, error) {
-	if strings.TrimSpace(encoded) == "" {
-		return ownerList(legacy), nil
-	}
-	var owners []string
-	if err := json.Unmarshal([]byte(encoded), &owners); err != nil {
-		return nil, err
-	}
-	txn := domain.Transaction{MemberIDs: owners}
-	return txn.Owners(), nil
-}
 
 // CSVExportNames supplies human-readable names alongside internal IDs when
 // exporting filtered or selected transactions to CSV (#208).
@@ -74,101 +45,6 @@ func csvReader(data []byte) *csv.Reader {
 	return reader
 }
 
-func isCashFluxCSVMarker(marker string) bool {
-	marker = strings.TrimSpace(marker)
-	return marker == txncsv.Marker || marker == txncsv.MarkerV1
-}
-
-func decodeCSVJSON(row []string, idx map[string]int, name string, native bool, target any) error {
-	i, ok := idx[name]
-	if !ok || i >= len(row) || strings.TrimSpace(row[i]) == "" {
-		return nil
-	}
-	value := row[i]
-	if native {
-		value = csvsafe.Restore(value)
-	}
-	if err := json.Unmarshal([]byte(value), target); err != nil {
-		return err
-	}
-	return nil
-}
-
-func applyCSVV2Fields(tx *domain.Transaction, row []string, idx map[string]int, native bool) error {
-	jsonColumns := []struct {
-		name   string
-		target any
-	}{
-		{name: "splits", target: &tx.Splits},
-		{name: "member_ids", target: &tx.MemberIDs},
-		{name: "tags", target: &tx.Tags},
-		{name: "attachments", target: &tx.Attachments},
-		{name: "custom", target: &tx.Custom},
-	}
-	for _, column := range jsonColumns {
-		if err := decodeCSVJSON(row, idx, column.name, native, column.target); err != nil {
-			return fmt.Errorf("invalid %s JSON: %w", column.name, err)
-		}
-	}
-	tx.MemberID = csvText(row, idx, "legacy_member_id", native)
-	tx.SourceDocID = csvText(row, idx, "source_doc_id", native)
-	var err error
-	if tx.Reviewed, err = parseCSVBool(row, idx, "reviewed", native); err != nil {
-		return err
-	}
-	if tx.ExcludeFromReports, err = parseCSVBool(row, idx, "exclude_from_reports", native); err != nil {
-		return err
-	}
-	tx.Note = csvText(row, idx, "note", native)
-	tx.HoldingID = csvText(row, idx, "holding_id", native)
-	tx.GoalID = csvText(row, idx, "goal_id", native)
-	tx.BillAccountID = csvText(row, idx, "bill_account_id", native)
-	tx.SubscriptionName = csvText(row, idx, "subscription_name", native)
-	timeColumns := []struct {
-		name   string
-		target *time.Time
-	}{
-		{name: "cleared_at", target: &tx.ClearedAt},
-		{name: "balance_checkpoint_at", target: &tx.BalanceCheckpointAt},
-	}
-	for _, column := range timeColumns {
-		value := csvText(row, idx, column.name, native)
-		if value == "" {
-			continue
-		}
-		parsed, err := time.Parse(time.RFC3339Nano, value)
-		if err != nil {
-			return fmt.Errorf("invalid %s %q: %w", column.name, value, err)
-		}
-		*column.target = parsed
-	}
-	return nil
-}
-
-func parseCSVBool(row []string, idx map[string]int, name string, native bool) (bool, error) {
-	value := csvText(row, idx, name, native)
-	if value == "" {
-		return false, nil
-	}
-	parsed, err := strconv.ParseBool(value)
-	if err != nil {
-		return false, fmt.Errorf("invalid %s %q: %w", name, value, err)
-	}
-	return parsed, nil
-}
-
-func csvText(row []string, idx map[string]int, name string, native bool) string {
-	i, ok := idx[name]
-	if !ok || i >= len(row) {
-		return ""
-	}
-	value := row[i]
-	if native {
-		return csvsafe.Restore(value)
-	}
-	return strings.TrimSpace(value)
-}
-
 // CSVRowError records a single row that could not be parsed during a resilient
 // CSV import. Line is the 1-based CSV line number (header = 1).
 type CSVRowError struct {
@@ -198,6 +74,7 @@ type CSVAccount struct {
 	ID       string
 	Name     string
 	Currency string
+	Archived bool
 }
 
 // TransactionsFromCSVResilientForAccounts parses amounts using the currency of
@@ -210,7 +87,7 @@ func TransactionsFromCSVResilientForAccounts(data []byte, defaultCurrency, fallb
 	for accountID, curr := range accountCurrencies {
 		accounts = append(accounts, CSVAccount{ID: accountID, Currency: curr})
 	}
-	return parseCSVForAccountList(data, defaultCurrency, fallbackAccountID, accounts, units)
+	return TransactionsFromCSVResilientForAccountList(data, defaultCurrency, fallbackAccountID, accounts, units)
 }
 
 // TransactionsFromCSVResilientForAccountList parses CSV amounts using each row's
@@ -218,319 +95,29 @@ func TransactionsFromCSVResilientForAccounts(data []byte, defaultCurrency, fallb
 // Account names are resolved case-insensitively; blank account cells use fallbackAccountID.
 // Unknown explicit accounts and currency mismatches are row errors.
 func TransactionsFromCSVResilientForAccountList(data []byte, defaultCurrency, fallbackAccountID string, accounts []CSVAccount, units currency.Units) (txns []domain.Transaction, skipped []CSVRowError, err error) {
-	return parseCSVForAccountList(data, defaultCurrency, fallbackAccountID, accounts, units)
-}
-
-func parseCSVForAccountList(data []byte, defaultCurrency, fallbackAccountID string, accounts []CSVAccount, units currency.Units) (txns []domain.Transaction, skipped []CSVRowError, err error) {
-	accountByName := make(map[string]CSVAccount, len(accounts)*2)
-	accountByID := make(map[string]CSVAccount, len(accounts))
-	for _, account := range accounts {
-		accountByID[account.ID] = account
-		accountByName[strings.ToLower(strings.TrimSpace(account.ID))] = account
-		if account.Name != "" {
-			accountByName[strings.ToLower(strings.TrimSpace(account.Name))] = account
-		}
+	decoded, err := textdecode.Decode(data)
+	if err != nil {
+		return nil, nil, fmt.Errorf("store: decode CSV: %w", err)
 	}
-	decoded, decodeErr := textdecode.Decode(data)
-	if decodeErr != nil {
-		return nil, nil, fmt.Errorf("store: decode CSV: %w", decodeErr)
-	}
-	r := csvReader([]byte(decoded))
-	records, csvErr := r.ReadAll()
-	if csvErr != nil {
-		return nil, nil, fmt.Errorf("store: csv read: %w", csvErr)
+	records, err := csvReader([]byte(decoded)).ReadAll()
+	if err != nil {
+		return nil, nil, fmt.Errorf("store: csv read: %w", err)
 	}
 	if len(records) == 0 {
 		return nil, nil, nil
 	}
-
-	idx := make(map[string]int, len(records[0]))
-	for i, name := range records[0] {
-		idx[strings.ToLower(strings.TrimSpace(name))] = i
-	}
-	_, srcCol := idx["source"] // whether the file carries provenance (vs a foreign CSV)
-	col := func(row []string, name string) string {
-		if i, ok := idx[name]; ok && i < len(row) {
-			return strings.TrimSpace(row[i])
-		}
-		return ""
-	}
-	colAny := func(row []string, names ...string) string {
-		for _, name := range names {
-			if i, ok := idx[name]; ok && i < len(row) {
-				if v := strings.TrimSpace(row[i]); v != "" {
-					return v
-				}
-			}
-		}
-		return ""
-	}
-	hasAnyCol := func(names ...string) bool {
-		for _, name := range names {
-			if _, ok := idx[name]; ok {
-				return true
-			}
-		}
-		return false
-	}
-	isCashFluxExportRow := func(row []string) bool {
-		i, ok := idx["cashflux_export"]
-		return ok && i < len(row) && isCashFluxCSVMarker(row[i])
-	}
-	isV2ExportRow := func(row []string) bool {
-		i, ok := idx["cashflux_export"]
-		return ok && i < len(row) && strings.TrimSpace(row[i]) == txncsv.Marker
-	}
-	fieldCol := func(row []string, name string, nativeExport bool) string {
-		if i, ok := idx[name]; ok && i < len(row) {
-			value := row[i]
-			if nativeExport {
-				return csvsafe.Restore(value)
-			}
-			return strings.TrimSpace(value)
-		}
-		return ""
-	}
-	colID := func(row []string, base string) string {
-		if v := fieldCol(row, base+"_id", isCashFluxExportRow(row)); v != "" {
-			return v
-		}
-		return fieldCol(row, base, isCashFluxExportRow(row))
-	}
-	textCol := func(row []string, name string, nativeExport bool) string {
-		if i, ok := idx[name]; ok && i < len(row) {
-			value := row[i]
-			if nativeExport {
-				return csvsafe.Restore(value)
-			}
-			return strings.TrimSpace(value)
-		}
-		return ""
-	}
-	textColAny := func(row []string, nativeExport bool, names ...string) string {
-		for _, name := range names {
-			if v := textCol(row, name, nativeExport); v != "" {
-				return v
-			}
-		}
-		return ""
-	}
-
-	debitAliases := []string{"debit", "money out", "paid out", "withdrawal", "withdrawals", "outflow", "out", "spent", "charge", "charges", "debito", "ausgabe"}
-	creditAliases := []string{"credit", "money in", "paid in", "deposit", "deposits", "inflow", "in", "received", "credito", "einnahme"}
-	amountAliases := []string{"amount", "amt", "value", "total", "betrag", "importe", "montant"}
-	typeAliases := []string{"type", "transaction type", "txn type", "direction", "dr/cr", "cr/dr", "debit/credit"}
-	dateAliases := []string{"date", "posted", "posting date", "post date", "transaction date", "txn date", "trans date", "fecha", "datum", "valuta"}
-	payeeAliases := []string{"payee", "merchant", "merchant name", "name", "counterparty"}
-	descAliases := []string{"desc", "description", "memo", "narrative", "details", "reference"}
-	hasSeparateDC := hasAnyCol(debitAliases...) || hasAnyCol(creditAliases...)
-
-	// Where any amount has a minus the amounts have their own signs, and a column named "type" only
-	// names the kind of entry: a payment to a card of 500 is money in.
-	signed := slices.ContainsFunc(records[1:], func(row []string) bool {
-		return strings.HasPrefix(strings.TrimSpace(colAny(row, amountAliases...)), "-")
-	})
-
-	out := make([]domain.Transaction, 0, len(records)-1)
-	for n, row := range records[1:] {
-		line := n + 2
-		nativeExport := isCashFluxExportRow(row)
-
-		accountID := colID(row, "account")
-		if accountID == "" {
-			accountID = fallbackAccountID
-		}
-		if account := accountByName[strings.ToLower(strings.TrimSpace(accountID))]; account.ID != "" {
-			accountID = account.ID
-		} else if accounts != nil && accountID != "" {
-			skipped = append(skipped, CSVRowError{Line: line, Reason: fmt.Sprintf("unknown account %q; choose an existing account", accountID)})
+	table := newCSVTable(records, accounts, units)
+	table.currency, table.account = defaultCurrency, fallbackAccountID
+	txns = make([]domain.Transaction, 0, len(table.rows))
+	for i, row := range table.rows {
+		txn, err := table.transaction(row)
+		if err != nil {
+			skipped = append(skipped, CSVRowError{Line: i + 2, Reason: err.Error(), Source: row.source()})
 			continue
 		}
-		accountForCurrency := accountByID[accountID]
-
-		curr := fieldCol(row, "currency", nativeExport)
-		if curr == "" {
-			curr = accountForCurrency.Currency
-			if curr == "" {
-				curr = defaultCurrency
-			}
-		}
-		if curr == "" {
-			skipped = append(skipped, CSVRowError{Line: line, Reason: "currency is required (add a currency column or set a base currency)"})
-			continue
-		}
-		if accountForCurrency.Currency != "" && !strings.EqualFold(curr, accountForCurrency.Currency) {
-			skipped = append(skipped, CSVRowError{Line: line, Reason: fmt.Sprintf("currency %s does not match account currency %s", curr, accountForCurrency.Currency)})
-			continue
-		}
-		dec := units.Decimals(curr)
-
-		var amt int64
-		amtStr := colAny(row, amountAliases...)
-		if amtStr != "" {
-			var parseErr error
-			amt, parseErr = money.ParseMinor(amtStr, dec)
-			if parseErr != nil {
-				skipped = append(skipped, CSVRowError{Line: line, Reason: parseErr.Error()})
-				continue
-			}
-			// Honor explicit debit/credit type column when amounts are unsigned (#194).
-			if dirRaw := colAny(row, typeAliases...); dirRaw != "" && !nativeExport && !signed {
-				direction, ok := amountmath.DirectionOf(dirRaw)
-				if !ok {
-					skipped = append(skipped, CSVRowError{Line: line, Reason: fmt.Sprintf("unrecognized direction/type %q (expected Debit or Credit)", dirRaw)})
-					continue
-				}
-				if direction == amountmath.Out {
-					amt = -amt
-				}
-			}
-		} else if hasSeparateDC {
-			// Support separate Debit/Money Out and Credit/Money In columns (#195).
-			debitStr := colAny(row, debitAliases...)
-			creditStr := colAny(row, creditAliases...)
-			if debitStr == "" && creditStr == "" {
-				skipped = append(skipped, CSVRowError{Line: line, Reason: "amount is required"})
-				continue
-			}
-			var debitVal, creditVal int64
-			if debitStr != "" {
-				v, err := money.ParseMinor(debitStr, dec)
-				if err != nil {
-					skipped = append(skipped, CSVRowError{Line: line, Reason: err.Error()})
-					continue
-				}
-				if v < 0 {
-					v = -v
-				}
-				debitVal = v
-			}
-			if creditStr != "" {
-				v, err := money.ParseMinor(creditStr, dec)
-				if err != nil {
-					skipped = append(skipped, CSVRowError{Line: line, Reason: err.Error()})
-					continue
-				}
-				if v < 0 {
-					v = -v
-				}
-				creditVal = v
-			}
-			amt = creditVal - debitVal
-		} else {
-			skipped = append(skipped, CSVRowError{Line: line, Reason: "amount is required"})
-			continue
-		}
-
-		var date time.Time
-		if ds := colAny(row, dateAliases...); ds != "" {
-			var dateErr error
-			if date, dateErr = dateutil.ParseDate(ds); dateErr != nil {
-				skipped = append(skipped, CSVRowError{Line: line, Reason: dateErr.Error()})
-				continue
-			}
-		}
-
-		cleared := false
-		if cs := col(row, "cleared"); cs != "" {
-			var clearErr error
-			if cleared, clearErr = strconv.ParseBool(cs); clearErr != nil {
-				skipped = append(skipped, CSVRowError{Line: line, Reason: fmt.Sprintf("invalid cleared %q", cs)})
-				continue
-			}
-		}
-
-		var tags []string
-		if ts := textCol(row, "tags", nativeExport); ts != "" {
-			for _, tg := range strings.Split(ts, ";") {
-				if !nativeExport {
-					tg = strings.TrimSpace(tg)
-				}
-				if tg != "" {
-					tags = append(tags, tg)
-				}
-			}
-		}
-
-		tid := fieldCol(row, "id", nativeExport)
-		if tid == "" {
-			tid = id.New()
-		}
-
-		// The documented "date,payee,amount,account" shape (C27) has no desc
-		// column, but the ledger requires a description — so fall back to the
-		// payee, which is the human-facing label, when desc is absent. An explicit
-		// desc/description column still takes precedence.
-		payee := textColAny(row, nativeExport, payeeAliases...)
-		desc := textColAny(row, nativeExport, descAliases...)
-		if desc == "" {
-			desc = payee
-		}
-		if payee == "" && !nativeExport {
-			payee = desc
-		}
-
-		var owners []string
-		var ownerErr error
-		if isV2ExportRow(row) {
-			ownerErr = decodeCSVJSON(row, idx, "member_ids", true, &owners)
-		} else {
-			owners, ownerErr = parseCSVOwners(fieldCol(row, "member_ids", nativeExport), colID(row, "member"))
-		}
-		if ownerErr != nil {
-			skipped = append(skipped, CSVRowError{Line: line, Reason: fmt.Sprintf("invalid member_ids: %v", ownerErr)})
-			continue
-		}
-		txn := domain.Transaction{
-			ID:                tid,
-			AccountID:         accountID,
-			Date:              date,
-			Payee:             payee,
-			Desc:              desc,
-			CategoryID:        colID(row, "category"),
-			Amount:            money.New(amt, curr),
-			TransferAccountID: colID(row, "transfer_account"),
-			TransferGroupID:   colID(row, "transfer_group"),
-			Cleared:           cleared,
-			Tags:              tags,
-			MemberIDs:         owners,
-			Source:            csvSource(fieldCol(row, "source", nativeExport), srcCol),
-		}
-		if txn.AccountID == "" {
-			txn.AccountID = fallbackAccountID
-		}
-		if isV2ExportRow(row) {
-			if err := applyCSVV2Fields(&txn, row, idx, true); err != nil {
-				skipped = append(skipped, CSVRowError{Line: line, Reason: err.Error()})
-				continue
-			}
-		}
-		out = append(out, txn)
+		txns = append(txns, txn)
 	}
-	for i := range skipped {
-		row := records[skipped[i].Line-1]
-		desc := textCol(row, "desc", isCashFluxExportRow(row))
-		if desc == "" {
-			desc = textCol(row, "payee", isCashFluxExportRow(row))
-		}
-		skipped[i].Source = CSVSourceRow{Date: col(row, "date"), Description: desc, Amount: col(row, "amount"), Currency: col(row, "currency"), Account: colID(row, "account")}
-	}
-	return out, skipped, nil
-}
-
-// csvSource reads the provenance from a CSV row. A valid source value is preserved
-// (so an export round-trips losslessly, including an empty source). columnPresent is
-// whether the CSV had a "source" header at all: when it did not, the file is a
-// foreign upload whose provenance IS "imported"; when it did, an empty/unknown cell
-// is kept empty so a round-tripped untagged row stays untagged.
-func csvSource(raw string, columnPresent bool) domain.TxnSource {
-	if s := domain.TxnSource(strings.TrimSpace(raw)); s.Valid() {
-		return s
-	}
-	if !columnPresent {
-		return domain.TxnSourceImported
-	}
-	return ""
+	return txns, skipped, nil
 }
 
 // TransactionsFromCSV parses transactions from CSV. Columns are matched by their

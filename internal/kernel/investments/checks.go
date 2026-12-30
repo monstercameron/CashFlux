@@ -54,6 +54,8 @@ func (c *checks) day(field string, day time.Time) {
 		c.Add(field, ProblemMissing)
 	case dayOf(day).After(c.today):
 		c.Add(field, ProblemFuture)
+	default:
+		c.CheckDay(field, day)
 	}
 }
 

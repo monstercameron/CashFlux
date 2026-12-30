@@ -51,6 +51,53 @@ func TestButtonsOfAPanelGoBelowItsTitle(t *testing.T) {
 	}
 }
 
+// TestHighContrastAmberAndTrack pins budgets-1 look F10 and budgets-2 look F10: in High Contrast,
+// --fw-chart-1 is emerald (distinct from --fw-chart-3 amber), the unfilled bar track contrasts with
+// white --fw-fg marks, drawer meters avoid white fills, and FullMatrix current-month cells stay on
+// a dark surface so red over labels keep >= 4.5:1 contrast. Light and dark stay untouched.
+func TestHighContrastAmberAndTrack(t *testing.T) {
+	theme := design.Theme()
+	var chart1, chart3, track string
+	for _, tok := range theme.Tokens {
+		switch tok.Name {
+		case "--fw-chart-1":
+			chart1 = tok.Contrast
+			if tok.Light != "#126840" || tok.Dark != "#7EDBA6" {
+				t.Errorf("--fw-chart-1 Light/Dark changed: %q / %q", tok.Light, tok.Dark)
+			}
+		case "--fw-chart-3":
+			chart3 = tok.Contrast
+		}
+	}
+	for _, tok := range theme.Extra {
+		if tok.Name == "--cf-track" {
+			track = tok.Contrast
+			if tok.Light != "var(--fw-border)" || tok.Dark != "var(--fw-border)" {
+				t.Errorf("--cf-track = %q and %q in light and dark, want the border colour", tok.Light, tok.Dark)
+			}
+		}
+	}
+	if chart1 != "var(--fw-emerald)" {
+		t.Errorf("--fw-chart-1 Contrast = %q, want var(--fw-emerald)", chart1)
+	}
+	if chart3 != "var(--fw-amber)" {
+		t.Errorf("--fw-chart-3 Contrast = %q, want var(--fw-amber)", chart3)
+	}
+	if track == "" || track == "#FFFFFF" || track == "var(--fw-border)" || track == "var(--fw-fg)" {
+		t.Errorf("--cf-track Contrast = %q, want a dark contrasting track colour", track)
+	}
+	page := testkit.RenderSSR(t, app.New(router.New(), app.WithGlobalCSS(design.GlobalCSS(theme)...)), "/")
+	css := strings.ReplaceAll(page.CSS, " ", "")
+	for _, want := range []string{
+		`[data-theme="contrast"]#modal-root[role="meter"]{--c-area:var(--fw-blue)`,
+		`[data-theme="contrast"][data-matrix="full"]:is([role="columnheader"],[role="gridcell"])[data-current="true"]{background:var(--fw-surface)`,
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("missing High Contrast rule %s", want)
+		}
+	}
+}
+
 // The browser scrolls to what gets the focus, and knows of the header only by this rule. Without it a
 // field above the window ends up under the header. tools/webpreview/pages/keyboard.mjs looks at the pages.
 func TestThePageKeepsRoomForItsHeader(t *testing.T) {
@@ -63,6 +110,7 @@ func TestThePageKeepsRoomForItsHeader(t *testing.T) {
 	for _, rule := range []string{
 		":root{scroll-padding-top:calc(var(--bar-height,var(--fw-size-bar))+var(--fw-space-sm))",
 		`header[data-sticky="true"]:is(a,button){scroll-margin-top:calc(-1*calc(var(--bar-height,var(--fw-size-bar))+var(--fw-space-sm)))`,
+		`[role="tablist"]:not([data-overflow="wrap"],[aria-orientation="vertical"])>[role="tab"][aria-selected="true"]{scroll-initial-target:nearest`,
 	} {
 		if !strings.Contains(css, rule) {
 			t.Errorf("no rule %s", rule)
@@ -100,6 +148,25 @@ func TestTheSideMenuKeepsRoomForHeaderAndItsBars(t *testing.T) {
 	for _, want := range []string{"--menu-top-room:", "--menu-foot-room:"} {
 		if !strings.Contains(page.HTML, want) {
 			t.Errorf("side menu HTML missing inline room prop %s", want)
+		}
+	}
+}
+
+// The search above a menu and the commands below it cover the margin of a drawer too. Half a line of the list
+// stood below "Customize".
+func TestNothingShowsBesideTheFixedPartsOfAMenu(t *testing.T) {
+	mux := router.New()
+	mux.Handle("/t", func(ctx context.Context, _ *router.Context) h.Node {
+		return design.PageMenu(ctx, design.PageMenuOpts{Label: kit.Lit("Pages"), Arrange: func() {}, Groups: rx.Const([]design.MenuGroup(nil))})
+	})
+	css := strings.ReplaceAll(testkit.RenderSSR(t, app.New(mux), "/t").CSS, " ", "")
+	for _, want := range []string{
+		"--menu-spill:var(--fw-space-sm)",
+		"box-shadow:0calc(-1*var(--menu-spill,0px))0var(--menu-ground,transparent)",
+		"box-shadow:0var(--menu-spill,0px)0var(--menu-ground,transparent)",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("missing %s", want)
 		}
 	}
 }

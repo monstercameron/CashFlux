@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/testkit"
 
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
@@ -35,7 +36,8 @@ func rowRules(t *testing.T) func(element, condition string) string {
 }
 
 // rulesOf draws something and returns a function that finds the declarations of an element under a
-// condition, those for its attributes included. element is a pattern for its opening tag.
+// condition, those for its attributes included, or without any condition for an empty one. element is a
+// pattern for its opening tag.
 func rulesOf(t *testing.T, draw func(context.Context) h.Node) func(element, condition string) string {
 	t.Helper()
 	mux := router.New()
@@ -50,13 +52,28 @@ func rulesOf(t *testing.T, draw func(context.Context) h.Node) func(element, cond
 		}
 		var found []string
 		for _, name := range strings.Fields(class[1]) {
-			for _, rule := range strings.Split(page.CSS, condition+"{."+name)[1:] {
-				if _, declarations, ok := strings.Cut(rule[:strings.Index(rule, "}")], "{"); ok {
+			before := condition + "{."
+			if condition == "" {
+				before = "}."
+			}
+			for _, rule := range strings.Split(page.CSS, before+name)[1:] {
+				rule, _, _ = strings.Cut(rule, "}")
+				if _, declarations, ok := strings.Cut(rule, "{"); ok {
 					found = append(found, declarations)
 				}
 			}
 		}
 		return strings.ReplaceAll(strings.Join(found, ";"), " ", "")
+	}
+}
+
+func TestAShortWordOnAButtonOfARowIsWideEnoughForAFinger(t *testing.T) {
+	rules := rulesOf(t, func(ctx context.Context) h.Node {
+		return design.Rows(ctx, design.RowsOpts{Label: kit.Lit("Goals"), Rows: rx.Const([]design.Row{{ID: "trip", Title: "Trip", Actions: []widgets.Action{{ID: "up", Label: kit.Lit("Up")}}}})})
+	})
+	// Every button has the rule once, for when it is a sign alone.
+	if got := rules(`<button[^>]*data-control="action-up"[^>]*>`, "@media (pointer: coarse)"); strings.Count(got, "min-width:var(--fw-touch-target)") < 2 {
+		t.Errorf("the button has only these rules on a touch screen: %q", got)
 	}
 }
 
@@ -186,5 +203,42 @@ func TestActionRowWithoutDetailsUsesSecondLine(t *testing.T) {
 	}
 	if !strings.Contains(strings.ReplaceAll(page.CSS, " ", ""), `[data-under-title="true"]{grid-row:calc(2+var(--moved,0))}`) {
 		t.Errorf("expected data-under-title rule to place buttons on row 2")
+	}
+}
+
+// Brief journal rows (such as Activity) own their own wide grid columns so mounting longer facts
+// off-screen on a deferred rowMount wave never widens earlier rows and wraps their titles (F-6).
+func TestBriefRowsOwnTheirWideColumns(t *testing.T) {
+	row := design.Row{ID: "entry", Title: "Transactions changed: Blue Bottle Coffee and 7 more", Brief: true, Facts: []design.Fact{{Text: "By itself"}, {Text: "9:09 AM"}}}
+	rules := rulesOf(t, func(ctx context.Context) h.Node {
+		return design.Rows(ctx, design.RowsOpts{Label: kit.Lit("Activity"), Rows: rx.Const([]design.Row{row})})
+	})
+	got := rules(`<li[^>]*data-row="entry"[^>]*data-brief="true"[^>]*>`, "@container (min-width: 37rem)")
+	if !strings.Contains(got, "minmax(min(12rem,26cqi),1fr)") {
+		t.Fatalf("brief row did not own its wide columns (subgrid leaks late row widths): %q", got)
+	}
+}
+
+// Below wideList, a list with row menus reserves column 6 width so rows without menus and the group
+// header total keep their figures aligned with rows that have a menu.
+func TestMenusReserveColumnWidthBelowWideList(t *testing.T) {
+	rules := rowRules(t)
+	list := rules(`<div[^>]*data-menus="true"[^>]*>`, "")
+	if !strings.Contains(list, "--menu-room:") {
+		t.Errorf("list with menus does not define --menu-room: %q", list)
+	}
+	row := rules(`<li[^>]*data-row="snacks"[^>]*>`, "")
+	if !strings.Contains(row, "minmax(var(--menu-room,0px),auto)") {
+		t.Errorf("row columns do not reserve --menu-room: %q", row)
+	}
+}
+
+// Nested rows become their own size container on phones so level-2 and level-3 rows trigger narrowList
+// and slimList instead of overflowing the viewport.
+func TestNestedRowsAreSizeContainerOnPhones(t *testing.T) {
+	rules := rowRules(t)
+	nested := rules(`<ul[^>]*aria-label="Food"[^>]*>`, "@media "+ds.BelowMD)
+	if !strings.Contains(nested, "container-type:inline-size") {
+		t.Errorf("nested rows do not set container-type: inline-size on phones: %q", nested)
 	}
 }

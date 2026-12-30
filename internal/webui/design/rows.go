@@ -11,6 +11,7 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/a11y"
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -55,9 +56,11 @@ type Row struct {
 	// Total is the amount at the right edge. Reading is words there instead, such as "$38 over".
 	Total   *kernel.Total
 	Reading string
-	Tone    Tone
-	Signed  bool
-	Meter   *Meter
+	// BriefReading says that Reading is one short word, such as "Open". It stays beside the title in a narrow list.
+	BriefReading bool
+	Tone         Tone
+	Signed       bool
+	Meter        *Meter
 	// Shares are a bar in the place of the meter, for a record without a target: how much of the
 	// whole it is, and of which parts.
 	Shares []Share
@@ -88,6 +91,8 @@ type Fact struct {
 	// reader calls it, beginning with Text. The Tab key passes it by, so the menu of the row has to lead
 	// to the same place.
 	Href, Label string
+	// Paper is plain text shown only when printed in a RecordTable cell whose button is hidden on paper.
+	Paper string
 }
 
 // Tick is a checkbox for a record that gets done. Label says what a press does, such as "Mark Pay
@@ -106,7 +111,10 @@ type RowsOpts struct {
 	Title kit.Text
 	// Total is the sum of the list, beside its title.
 	Total rx.Getter[*kernel.Total]
-	Rows  rx.Getter[[]Row]
+	// MissingSaid says that the page tells elsewhere why a sum leaves out a currency, so that the sums of the
+	// headings only name it: "Without CHF".
+	MissingSaid rx.Getter[bool]
+	Rows        rx.Getter[[]Row]
 	// Groups are used instead of Rows when the list has parts. OnFold lets people fold them; the
 	// page keeps which ones are. It gets the id of a row when that has rows of its own. Nil:
 	// nothing folds.
@@ -117,11 +125,11 @@ type RowsOpts struct {
 	// Keys are letters that do something to the record whose title has the focus.
 	Keys map[string]func(id string)
 	// Limit is how many rows the list and each group show at first. A button under them says how
-	// many more there are, "3 more", and opens them. Pass all rows: the list leaves out and counts.
+	// many more there are, "Show 3 more", and opens them. Pass all rows: the list leaves out and counts.
 	// 0 shows all, and so does a list with a single row too many.
 	Limit int
-	// MoreText words that button, such as "3 more late payments". group is the id of the group, or
-	// "" in a list without groups. An empty text is "3 more".
+	// MoreText words that button, such as "Show 3 more late payments". group is the id of the group, or
+	// "" in a list without groups. An empty text is "Show 3 more".
 	MoreText func(group string, count int) string
 	// Pointed is the part of the page's picture that is pointed at, or "". The list sets it while the
 	// pointer or the focus is on a row, and rows of that part stand out quietly. Give the picture
@@ -140,6 +148,8 @@ type RowsOpts struct {
 
 	// focus keeps the focus in the list, see newFocusKeeper. The list sets it.
 	focus *focusKeeper
+	// titleID is the id of the visible heading, or "". The list sets it.
+	titleID string
 }
 
 // Rows is a list of records: the evidence of a register page. When a record changes only the
@@ -161,20 +171,24 @@ func Rows(ctx context.Context, o RowsOpts) h.Node {
 }
 
 func list(ctx context.Context, o RowsOpts, id string) h.Node {
+	o = quietLines(o)
 	plain := h.Data("plain", strconv.FormatBool(o.Plain))
 	o.focus = newFocusKeeper(ctx, o.Selection, o.Keys)
+	if !o.Title.Zero() {
+		o.titleID = id + "-title"
+	}
 	limit := newRowLimit(ctx, o)
 	o.focus.onMore = limit.mount.expandAll
 	grid := []h.Item{gridStyle.Sheet(), h.Data("abreast", strconv.FormatBool(o.Abreast)), h.Data("titled", strconv.FormatBool(!o.Title.Zero() && !o.Plain)), h.Ref(limit.list)}
 	if !o.Title.Zero() {
-		grid = append(grid, h.Div(listHeadStyle.Sheet(), plain, listHead(ctx, o, id+"-title", plain)))
+		grid = append(grid, h.Div(listHeadStyle.Sheet(), plain, listHead(ctx, o, o.titleID, plain)))
 	}
 	if o.Groups != nil {
-		grid = append(grid, groupItems(limit))
+		grid = append(grid, groupItems(limit), limit.mount.groupsSpacer(o))
 	} else {
-		entries := limit.mount.flatEntries
+		entries := limit.mount.flat.Get
 		full := func(t *rx.Track) int { return len(limit.mount.rows(t)) }
-		grid = append(grid, h.Ul(rowsStyle.Sheet(), Glide(ctx, limit.mount.flatIDs), o.Label.Attr(ctx, "aria-label"), rowItems(o, entries, full)),
+		grid = append(grid, h.Ul(rowsStyle.Sheet(), h.Data("row-list", ""), Glide(ctx, entryIDs(entries)), o.Label.Attr(ctx, "aria-label"), rowItems(ctx, o, entries, full)),
 			limit.mount.pendingSpacer(o, limit.mount.flatPending),
 			limit.button("", limit.mount.rows))
 	}
@@ -201,28 +215,51 @@ func anyMenu(rows []Row) bool {
 // places are the rows and headings a list shows, from top to bottom.
 func places(o *rowLimit) rx.Getter[[]place] {
 	return func(t *rx.Track) []place {
-		var out []place
-		add := func(group string, rows []Row) {
-			for _, row := range flatten(o.RowsOpts, rows, false) {
-				out = append(out, place{group: group, row: row.ID})
-			}
-		}
 		if o.Groups == nil {
-			for _, e := range o.mount.flatEntries(t) {
-				add("", []Row{e.row})
+			entries := o.mount.flat.Get(t)
+			out := make([]place, 0, len(entries))
+			for _, e := range entries {
+				out = appendRowPlaces(out, o.RowsOpts, "", e.row)
 			}
 			return out
 		}
-		for _, group := range o.mount.groups(t) {
-			out = append(out, place{group: group.ID})
-			if !folded(o.RowsOpts, group) {
-				for _, e := range o.mount.groupEntries(t, group.ID) {
-					add(group.ID, []Row{e.row})
+		plan := o.mount.plan.Get(t)
+		capped, budget := o.mount.capped(t), 0
+		if capped {
+			budget = o.mount.budget.Get(t)
+		}
+		out := make([]place, 0, len(plan.list)+plan.total)
+		for _, g := range plan.list[:o.mount.reached.Get(t)] {
+			out = append(out, place{group: g.id})
+			if g.folded || len(g.rows) == 0 {
+				continue
+			}
+			rows := g.rows
+			if capped {
+				avail := budget - g.offset
+				if avail <= 0 {
+					continue
 				}
+				if avail < len(rows) {
+					rows = rows[:avail]
+				}
+			}
+			for _, row := range rows {
+				out = appendRowPlaces(out, o.RowsOpts, g.id, row)
 			}
 		}
 		return out
 	}
+}
+
+func appendRowPlaces(out []place, o RowsOpts, group string, row Row) []place {
+	out = append(out, place{group: group, row: row.ID})
+	if len(row.Rows) > 0 && !hidesRows(o, row) {
+		for _, child := range row.Rows {
+			out = appendRowPlaces(out, o, group, child)
+		}
+	}
+	return out
 }
 
 // listHead is the title of a list with its sum. It is drawn here and not by the panel, which has no
@@ -236,12 +273,12 @@ func listHead(ctx context.Context, o RowsOpts, id string, plain h.Item) h.Node {
 	if o.Total == nil {
 		return title
 	}
-	return h.Fragment(title, headTotal(o.Total, rx.Const("")))
+	return h.Fragment(title, headTotal(o, o.Total, rx.Const("")))
 }
 
 // headTotal is the amount of a heading, and under the heading its note and which currencies the
 // amount leaves out.
-func headTotal(total rx.Getter[*kernel.Total], note rx.Getter[string]) h.Node {
+func headTotal(o RowsOpts, total rx.Getter[*kernel.Total], note rx.Getter[string]) h.Node {
 	return h.Key(func(t *rx.Track) string { return totalKey(total(t)) }, func(ctx context.Context, _ string) h.Node {
 		lines := []h.Item{headLines.Sheet(), h.Data("lines", ""), h.If(func(t *rx.Track) bool { return note(t) != "" }, func(context.Context) h.Node {
 			return h.Span(factStyle.Sheet(), h.Text(note))
@@ -251,7 +288,14 @@ func headTotal(total rx.Getter[*kernel.Total], note rx.Getter[string]) h.Node {
 			return h.Div(lines...)
 		}
 		if len(now.Missing) > 0 {
-			lines = append(lines, h.Span(factStyle.Sheet(), h.T(missingText(ctx, now))))
+			language := Tongue(ctx)
+			lines = append(lines, h.Span(factStyle.Sheet(), h.Text(func(t *rx.Track) string {
+				language(t)
+				if o.MissingSaid != nil && o.MissingSaid(t) {
+					return i18n.T(ctx, "web.rows.without", i18n.Str("currencies", Listed(ctx, now.Missing)))
+				}
+				return missingText(ctx, now)
+			})))
 		}
 		return h.Fragment(h.Div(rowEndStyle.Sheet(), Amount(ctx, AmountOpts{Value: now.Amount})), h.Div(lines...))
 	})
@@ -265,23 +309,24 @@ func totalKey(total *kernel.Total) string {
 	return FullAmount(total.Amount) + " " + strings.Join(total.Missing, " ")
 }
 
-func rowItems(o RowsOpts, entries rx.Getter[[]rowEntry], full rx.Getter[int]) h.Node {
-	tree := func(t *rx.Track) bool {
-		list := entries(t)
-		rows := make([]Row, len(list))
-		for i, e := range list {
-			rows[i] = e.row
-		}
-		return branches(o, rows)
+// rowItems draws rows. entries is read by several of its parts, so it has to be a memo or as cheap.
+func rowItems(ctx context.Context, o RowsOpts, entries rx.Getter[[]rowEntry], full rx.Getter[int]) h.Node {
+	tree := rx.Const(false)
+	if o.OnFold != nil { // every row asks whether one of them has rows of its own
+		tree = rx.NewMemo(ctx, func(t *rx.Track) bool {
+			return slices.ContainsFunc(entries(t), func(e rowEntry) bool { return len(e.row.Rows) > 0 })
+		}).Get
 	}
 	return h.ForSlice(entries, func(e rowEntry) string { return e.row.ID }, sameRowEntry,
 		func(rowCtx context.Context, raw rx.Read[rowEntry], index rx.Read[int]) h.Node {
 			item := entryRead{raw}
 			first := func(t *rx.Track) string { return strconv.FormatBool(index.Get(t) == 0) }
+			figure := func(t *rx.Track) string { return strconv.FormatBool(item.Get(t).figureMoves()) }
+			words := func(t *rx.Track) string { return strconv.FormatBool(item.Get(t).Reading != "") }
 			setSize := func(t *rx.Track) string { return strconv.Itoa(full(t)) }
 			posInSet := func(t *rx.Track) string { return strconv.Itoa(index.Get(t) + 1) }
 			menu := holdShape(func(t *rx.Track) string { return shapeOf(item.Get(t)) })
-			return h.Li(rowStyle.Sheet(), layered(), h.Data("row", item.Peek().ID), h.BindAttr("data-first", first),
+			return h.Li(rowStyle.Sheet(), layered(), h.Data("row", item.Peek().ID), h.Data("brief", strconv.FormatBool(item.Peek().Brief)), h.BindAttr("data-first", first), h.BindAttr("data-figure", figure), h.BindAttr("data-words", words),
 				h.BindAttr("aria-setsize", setSize), h.BindAttr("aria-posinset", posInSet),
 				o.Selection.mark(item.Peek().ID), o.pointedAt(item),
 				// Parts that come or go redraw the row; new texts do not.

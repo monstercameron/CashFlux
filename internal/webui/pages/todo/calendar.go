@@ -60,27 +60,43 @@ func (p *todo) month(ctx context.Context, s rx.Getter[sheet]) h.Node {
 			month = ""
 		}
 		if month != p.rc.PeekQuery(monthKey) {
-			p.put(monthKey, month)
+			design.SetWord(p.rc, monthKey, month)
 		}
 	})
-	now := s(rx.Untracked())
-	today, _ := a11y.ParseISO(now.Today.Format(time.DateOnly))
-	count := func(t *rx.Track, date a11y.CalendarDate) int {
-		for _, day := range s(t).Days {
-			if day.Date.Format(time.DateOnly) == date.ISO() {
-				return len(day.Rows)
-			}
+	countsByDay := rx.NewMemo(ctx, func(t *rx.Track) *map[string]int {
+		days := s(t).Days
+		out := make(map[string]int, len(days))
+		for _, day := range days {
+			out[day.Date.Format(time.DateOnly)] = len(day.Rows)
 		}
-		return 0
+		return &out
+	})
+	count := func(t *rx.Track, date a11y.CalendarDate) int {
+		return (*countsByDay.Get(t))[date.ISO()]
 	}
+	return design.ByDay(func(t *rx.Track) time.Time { return s(t).Today }, func(ctx context.Context, today time.Time) h.Node {
+		return p.monthOn(ctx, monthState{today: today, weekStart: s(rx.Untracked()).WeekStart, shown: shown, chosen: chosen, count: count})
+	})
+}
+
+// monthState is what the calendar keeps when a new day begins and it is drawn anew.
+type monthState struct {
+	today         time.Time
+	weekStart     time.Weekday
+	shown, chosen *rx.Signal[string]
+	count         func(t *rx.Track, date a11y.CalendarDate) int
+}
+
+func (p *todo) monthOn(ctx context.Context, m monthState) h.Node {
+	today, _ := a11y.ParseISO(m.today.Format(time.DateOnly))
 	return widgets.Calendar(ctx, widgets.CalendarOpts{
-		Common: kit.Common{ID: "month", AriaLabel: kit.Msg("web.todo.calendar.label")}, Value: chosen, Month: shown, Today: &today,
-		Monday: now.WeekStart == time.Monday,
+		Common: kit.Common{ID: "month", AriaLabel: kit.Msg("web.todo.calendar.label")}, Value: m.chosen, Month: m.shown, Today: &today,
+		WeekStart: &m.weekStart,
 		OnChange: func(day string) {
 			month := ""
 			if len(day) >= len(monthLayout) {
 				month = day[:len(monthLayout)]
-				if month == now.Today.Format(monthLayout) {
+				if month == m.today.Format(monthLayout) {
 					month = ""
 				}
 			}
@@ -88,20 +104,20 @@ func (p *todo) month(ctx context.Context, s rx.Getter[sheet]) h.Node {
 		},
 		FormatDate: func(ctx context.Context, date a11y.CalendarDate) kit.Text {
 			day, _ := time.Parse(time.DateOnly, date.ISO())
-			if day.Equal(now.Today) {
+			if day.Equal(m.today) {
 				return kit.Lit(design.DaySaid(day, design.DayFull))
 			}
-			return kit.Lit(design.DayAlone(ctx, day, now.Today))
+			return kit.Lit(design.DayAlone(ctx, day, m.today))
 		},
 		// Only the words: with a Count, the calendar would speak of events.
 		DayMetaFn: func(t *rx.Track, date a11y.CalendarDate) widgets.CalendarDayMeta {
-			if n := count(t, date); n > 0 {
-				return widgets.CalendarDayMeta{Label: kit.Lit(plural(ctx, "web.todo.calendar.count", n))}
+			if n := m.count(t, date); n > 0 {
+				return widgets.CalendarDayMeta{Label: kit.Lit(design.Plural(ctx, "web.todo.calendar.count", n))}
 			}
 			return widgets.CalendarDayMeta{}
 		},
 		DayContent: func(ctx context.Context, date a11y.CalendarDate) h.Node {
-			due := func(t *rx.Track) int { return count(t, date) }
+			due := func(t *rx.Track) int { return m.count(t, date) }
 			return h.If(func(t *rx.Track) bool { return due(t) > 0 }, func(ctx context.Context) h.Node {
 				// On a line of its own: beside the day, 1 and 1 would read as 11.
 				return h.Div(widgets.Badge(ctx, widgets.BadgeOpts{Count: due}))
@@ -112,17 +128,21 @@ func (p *todo) month(ctx context.Context, s rx.Getter[sheet]) h.Node {
 
 // agenda is what is due in the month, day by day, or on the chosen day with the way back to the month.
 func (p *todo) agenda(ctx context.Context, s rx.Getter[sheet]) h.Node {
-	month := widgets.Action{ID: "back-month", Label: kit.Msg("web.todo.calendar.month"), Variant: kit.Ghost, OnClick: func() { p.put(dayKey, "") }}
+	month := widgets.Action{ID: "back-month", Label: kit.Msg("web.todo.calendar.month"), Variant: kit.Ghost, OnClick: func() { design.SetWord(p.rc, dayKey, "") }}
 	groups := func(t *rx.Track) []design.Group {
 		shown := s(t)
 		oneDay := p.oneDay(t, shown)
 		var out []design.Group
 		for _, day := range shown.Days {
-			if oneDay && !day.Date.Equal(p.chosenDay(t)) {
+			if oneDay {
+				if !day.Date.Equal(p.chosenDay(t)) {
+					continue
+				}
+			} else if day.Date.Year() != shown.Month.Year() || day.Date.Month() != shown.Month.Month() {
 				continue
 			}
 			group := design.Group{
-				ID: day.Date.Format(time.DateOnly), Title: i18n.T(ctx, "web.todo.fact.due", i18n.Str("day", design.Day(ctx, day.Date, shown.Today))),
+				ID: day.Date.Format(time.DateOnly), Title: i18n.T(ctx, design.Passed("web.todo.fact.due", day.Date, shown.Today), i18n.Str("day", design.Day(ctx, day.Date, shown.Today))),
 				Count: len(day.Rows), Rows: p.rows(ctx, spot{sheet: shown, dated: true, rows: day.Rows}),
 			}
 			if oneDay {

@@ -4,6 +4,8 @@ package settings
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -11,7 +13,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
-	"github.com/monstercameron/GoWebFrameWerks/validate"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
@@ -42,13 +43,19 @@ func (p *page) close() {
 		p.rc.Navigate("/setup", router.WithReplace())
 		return
 	}
-	p.rc.SetQuery(design.OpenKey, "")
+	design.CloseDrawer(p.rc)
 }
 
-// say shows a message, with a way back when there is one.
+// say shows a success message, with a way back when there is one.
 func (p *page) say(text, back kit.Text, goBack func()) {
+	p.tell(widgets.ToneSuccess, text, back, goBack)
+}
+
+// tell shows a message with the chosen tone, with a way back when there is one.
+func (p *page) tell(tone widgets.Tone, text, back kit.Text, goBack func()) {
+	p.app.Toasts.Dismiss("failed")
 	p.app.Toasts.Show(widgets.Toast{
-		ID: "outcome", Tone: widgets.ToneSuccess, Text: text, Duration: messageFor, ActionLabel: back, OnAction: goBack,
+		ID: "outcome", Tone: tone, Text: text, Duration: messageFor, ActionLabel: back, OnAction: goBack,
 	})
 }
 
@@ -59,18 +66,25 @@ func (p *page) do(done kit.Text, command func(context.Context) (kernel.Receipt, 
 
 // act runs a command on this device. There is no Undo for those, so then may offer a way back.
 func (p *page) act(done kit.Text, command func(context.Context) error, then func()) {
+	p.undeleted.Set("")
 	p.run.Run(design.RunOpts{
 		Do: func(ctx context.Context) (kernel.Receipt, error) { return kernel.Receipt{}, command(ctx) },
 		Then: func(kernel.Receipt) {
+			if then != nil {
+				then()
+			}
 			p.refresh()
 			if !done.Zero() {
 				p.say(done, kit.Text{}, nil)
 			}
-			if then != nil {
-				then()
-			}
 		},
 	})
+}
+
+// refusedFor tells whether code is among the reasons of a refusal.
+func refusedFor(err error, code string) bool {
+	var invalid *kernel.InvalidError
+	return errors.As(err, &invalid) && slices.ContainsFunc(invalid.Problems, func(p kernel.Problem) bool { return p.Code == code })
 }
 
 // onDevice makes a command on this device fit a form.
@@ -115,6 +129,19 @@ func topicHeadingLevel(ctx context.Context) int {
 	return 3
 }
 
+// belowTitle draws the body of a topic with the headings that follow its title. On a phone a topic is a page
+// of its own, and its title the one of the page.
+func (p *page) belowTitle(body func(context.Context) h.Node) h.Node {
+	return h.Key(p.phone, func(ctx context.Context, phone bool) h.Node {
+		level := 3
+		if phone {
+			level = 2
+		}
+		ctx = withHeadingLevel(ctx, level)
+		return h.WithContext(ctx, body(ctx))
+	})
+}
+
 // panel is a part of a section with controls.
 func panel(ctx context.Context, title kit.Text, parts ...func(context.Context) h.Node) h.Node {
 	return design.Panel(ctx, widgets.PanelOpts{Title: title, HeadingLevel: topicHeadingLevel(ctx), Body: func(ctx context.Context) h.Node {
@@ -143,7 +170,36 @@ func button(id, label string, press func()) widgets.Action {
 // drawer shows one of the section's forms.
 func (p *page) drawer(ctx context.Context, ready rx.Getter[bool], title func(id string) kit.Text, body func(ctx context.Context, id string, close func()) h.Node) h.Node {
 	return design.Drawer(ctx, design.DrawerOpts{
-		Key: rx.At(p.rc.Query, design.OpenKey), Ready: ready, Close: p.close, Title: title, Body: body,
+		Key:    rx.At(p.rc.Query, design.OpenKey),
+		Ready:  ready,
+		IsForm: func(id string) bool { return id != conflictDrawer },
+		Close:  p.close,
+		Title:  title,
+		Body:   body,
+	})
+}
+
+// drawerOf is drawer for forms made from data. They are drawn again when that changes, and what was typed
+// stays. alike says what needs no new drawing in the drawer with an id; nil compares everything.
+func drawerOf[T any](ctx context.Context, p *page, data *design.Data[T], title func(id string) kit.Text, alike func(id string, a, b T) bool, body func(ctx context.Context, now T, id string, close func()) h.Node) h.Node {
+	return p.drawer(ctx, data.Ready, title, func(ctx context.Context, id string, close func()) h.Node {
+		// It slides out as it was.
+		now := data.Follow(ctx, func(T) bool { return p.rc.PeekQuery(design.OpenKey) == id })
+		same := func(a, b T) bool {
+			if alike == nil {
+				return design.Same(a, b)
+			}
+			return alike(id, a, b)
+		}
+		return design.Anew(ctx, now, same, func(ctx context.Context, now T) h.Node { return body(ctx, now, id, close) })
+	})
+}
+
+// viewOnlyDrawer explains why a drawer that changes household settings is not offered to a viewer.
+func viewOnlyDrawer(ctx context.Context, close func()) h.Node {
+	return design.EmptyState(ctx, widgets.EmptyOpts{
+		Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx),
+		Actions: []widgets.Action{{ID: "close", Label: kit.Msg("web.gone.close"), Variant: kit.Secondary, OnClick: close}},
 	})
 }
 
@@ -249,16 +305,6 @@ func fixed(options ...kit.Option) func(context.Context, *rx.Track) []kit.Option 
 	return func(context.Context, *rx.Track) []kit.Option { return options }
 }
 
-// alwaysChoiceInput renders radios for up to four options and a dropdown with no empty placeholder
-// for five or more.
-func alwaysChoiceInput[T any](m *validate.TypedForm[T], field widgets.Field, get func(T) string, set func(*T, string), opts []kit.Option) widgets.FormField[T] {
-	if len(opts) <= 4 {
-		return design.ChoiceInput(m, field, get, set, opts)
-	}
-	field.Kind, field.Options = widgets.FieldSelect, opts
-	return design.TextInput(m, field, get, set)
-}
-
 func actionOf(ctx context.Context, action kit.Text, name string) kit.Text {
-	return kit.Msg("web.settings.action.of", i18n.Str("action", action.Resolve(ctx)), i18n.Str("name", name))
+	return kit.Msg("web.settings.action.of", i18n.Str("action", action.Resolve(ctx)), design.Named("name", name))
 }

@@ -33,8 +33,50 @@ func TestRoomForMessages(t *testing.T) {
 	if got := messageRoom(0, 0, 217); !strings.Contains(got, "--bar-height:calc(217.0px + var(--fw-border-width))") {
 		t.Errorf("a header of two lines: %q", got)
 	}
-	if got := chromeVars(0, 0, 0, 312.5); !strings.Contains(got, "--bar-end:312.5px") {
+	if got := chromeVars(0, 0, 0, 312.5, 0); !strings.Contains(got, "--bar-end:312.5px") {
 		t.Errorf("bar end width missing: %q", got)
+	}
+	if got := chromeVars(0, 0, 0, 0, 112); !strings.Contains(got, "--bottom-bar-height:112.0px") {
+		t.Errorf("bottom bar height missing: %q", got)
+	}
+}
+
+// When a message goes, Save of an open form stays where it is until somebody types or scrolls: on a phone it
+// dropped by 116 px. The page below has its room back at once.
+func TestTheButtonsOfAFormStayWhenAMessageGoes(t *testing.T) {
+	m := &Toaster{height: rx.New(0.0), kept: rx.New(0.0)}
+	is := func(height float64, open *h.ElRef) { m.height.Set(height); m.keepRoom(height, open) }
+	room := func(when string, want float64) {
+		t.Helper()
+		if got := m.kept.Peek(); got != want {
+			t.Errorf("%s: a form keeps %v px, want %v", when, got, want)
+		}
+	}
+	form := &h.ElRef{}
+	is(84, form)
+	room("with a message", 84)
+	is(0, form)
+	room("when it has gone", 84)
+	is(60, form)
+	room("with a smaller one", 84)
+	is(112, form)
+	room("with a larger one", 112)
+	is(0, form)
+	m.giveRoomBack(h.Event{})
+	room("when somebody types", 0)
+	is(84, nil)
+	is(0, nil)
+	room("without a form", 0)
+	is(84, form)
+	is(0, form)
+	m.leaveRoom(h.Event{})
+	room("when the form has closed", 0)
+
+	if got := surfaceRoom(0); got != "" {
+		t.Errorf("without a message a form says %q", got)
+	}
+	if got := surfaceRoom(83.5); !strings.Contains(got, `[aria-modal="true"]`) || !strings.Contains(got, "83.5px") || strings.Contains(got, ":root") {
+		t.Errorf("the room of a form: %q", got)
 	}
 }
 
@@ -44,7 +86,7 @@ func TestMessageRulesKeepButtonsClear(t *testing.T) {
 		`[data-page]:not(:has([data-dock][data-pinned="true"])){padding-block-end:max(var(--fw-space-lg),var(--message-room,0px))`,
 		`[data-dock][data-pinned="true"]{margin-block-start:var(--message-room,0px)`,
 		`scroll-padding-bottom:var(--message-room,0px)`,
-		`scroll-padding-bottom:calc(var(--w-bottom-bar-space,0rem)+max(var(--fw-space-sm),var(--message-room,0px)))`,
+		`scroll-padding-bottom:calc(max(var(--w-bottom-bar-space,0rem),var(--bottom-bar-height,0px))+max(var(--fw-space-sm),var(--message-room,0px)))`,
 		`:not([data-dock]*){scroll-margin-bottom:calc(var(--dock,0px)+3*var(--fw-space-sm)+var(--fw-space-xs)+var(--message-room,0px))`,
 		`[data-toast-width][data-flow="true"]{position:relative`,
 		`[data-toast-width]:not([data-flow="true"])[data-tone]{max-block-size:min(40vh,16rem);overflow-y:auto`,
@@ -55,6 +97,10 @@ func TestMessageRulesKeepButtonsClear(t *testing.T) {
 		if !strings.Contains(rendered, want) {
 			t.Errorf("missing rule %s in:\n%s", want, rendered)
 		}
+	}
+	dockCSS := strings.ReplaceAll(css.RenderGlobalCSS(dockRules()), " ", "")
+	if want := `scroll-padding-bottom:calc(max(var(--w-bottom-bar-space,0rem),var(--bottom-bar-height,0px))+var(--fw-space-sm))`; !strings.Contains(dockCSS, want) {
+		t.Errorf("missing dock bottom-bar scroll-padding rule %s in:\n%s", want, dockCSS)
 	}
 }
 
@@ -208,6 +254,8 @@ func TestRound3DesignCSSRules(t *testing.T) {
 	for _, want := range []string{
 		`[data-bar-room="md"][data-chart="bar"][id$="-plot"]>svg`,
 		`[data-bar-room="sm"][data-chart="bar"][id$="-plot"]>svg`,
+		// Until it knows its width it is a picture of 640 by 256, which is too high in a wide tile.
+		`max-block-size:var(--fw-chart-height-md)`, `max-block-size:var(--fw-chart-height-sm)`,
 	} {
 		if !strings.Contains(chartCSS, want) {
 			t.Errorf("chartRoomRules missing %s in:\n%s", want, chartCSS)
@@ -231,7 +279,7 @@ func TestRound3DesignCSSRules(t *testing.T) {
 	}
 
 	dockCSS := strings.ReplaceAll(css.RenderGlobalCSS(dockRules()), " ", "")
-	if !strings.Contains(dockCSS, `[data-dock]:is(button,a){min-inline-size:0;max-inline-size:100%;box-sizing:border-box;white-space:normal;overflow-wrap:break-word;word-break:normal;text-align:center`) {
+	if !strings.Contains(dockCSS, `[data-dock]:is(button,a){min-inline-size:0;max-inline-size:100%;box-sizing:border-box;white-space:normal;overflow-wrap:normal;word-break:normal;text-align:center`) {
 		t.Errorf("dockRules missing safe wrapping rule in:\n%s", dockCSS)
 	}
 	if !strings.Contains(dockCSS, `position:static;inset-block-end:auto`) {
@@ -248,8 +296,9 @@ func TestRound3DesignCSSRules(t *testing.T) {
 		t.Errorf("titleInBar missing extra --fw-space-sm clearance:\n%s", titleCSS)
 	}
 
-	if emptyTrack != "var(--fw-border)" {
-		t.Errorf("emptyTrack = %q, want var(--fw-border)", emptyTrack)
+	// The token is the border colour in light and dark, and a dark one of its own in high contrast (theme_test.go).
+	if emptyTrack != "var(--cf-track)" {
+		t.Errorf("emptyTrack = %q, want var(--cf-track)", emptyTrack)
 	}
 }
 
@@ -335,5 +384,46 @@ func TestMeterOverPercentDifferentiatesSeverity(t *testing.T) {
 	w224, w256 := meterOverWidth(224), meterOverWidth(256)
 	if !(w224 > 10 && w224 < w256 && w256 < 20) {
 		t.Errorf("expected asymptotic growth 10 < w224(%v) < w256(%v) < 20", w224, w256)
+	}
+}
+
+// A dock that rests in the page keeps no room for itself. At 320 px with text at 200% that room was more than
+// the screen had, and the browser put what took the focus behind the header.
+func TestARestingDockKeepsNoRoom(t *testing.T) {
+	rules := strings.ReplaceAll(css.RenderGlobalCSS(messageRules()), " ", "")
+	const room = `:is(a,button,input,select,textarea,summary,[tabindex]):not([data-dock]*){scroll-margin-bottom:var(--message-room,0px)}`
+	kept := strings.Index(rules, `[data-page]:has([data-dock][data-pinned="true"]):is(a,button,input,select,textarea,summary,[tabindex]):not([data-dock]*){scroll-margin-bottom:calc(var(--dock`)
+	for _, want := range []string{
+		`[data-page]:has([data-dock][data-pinned="true"][data-crowded="true"])` + room,
+		`@media(max-height:34rem){[data-page]:has([data-dock][data-pinned="true"])` + room,
+		`@media(max-width:20rem){[data-page]:has([data-dock][data-pinned="true"])` + room,
+	} {
+		if at := strings.Index(rules, want); kept < 0 || at < kept {
+			t.Errorf("missing after the room of a pinned dock: %s in:\n%s", want, rules)
+		}
+	}
+}
+
+// A message has a strip as wide as the page, from which no part of a button can stick out: at the sides it ends with
+// the page, below it is the edge of the window, the bottom bar or a dock. Over an open drawer it stays a card.
+func TestAMessageHasAStripOfItsOwn(t *testing.T) {
+	rules := strings.ReplaceAll(css.RenderGlobalCSS(messageRules()), " ", "")
+	const strip = `[data-toast-width]:not([data-flow="true"]):has([data-tone])`
+	for _, want := range []string{
+		strip + `{inset-inline:var(--page-start,0px)0;bottom:calc(var(--fw-inset-toast,0px)+var(--w-bottom-bar-space,`,
+		`width:auto;max-width:none;`, `pointer-events:auto`, `{margin-block-end:var(--fw-space-sm)}`,
+	} {
+		if !strings.Contains(rules, want) {
+			t.Errorf("missing rule %s in:\n%s", want, rules)
+		}
+	}
+	if at := strings.Index(rules, strip); at < 0 || !strings.HasSuffix(rules[:at], `))`) || !strings.Contains(rules[max(0, at-600):at], `:root:not(:has(`) {
+		t.Error("the strip is there over an open drawer too")
+	}
+	if got := pageStart(224); !strings.Contains(got, "--page-start:224.0px") && !strings.Contains(got, "--page-start: 224.0px") {
+		t.Errorf("beside the list of pages it begins at %q", got)
+	}
+	if got := pageStart(0); got != "" {
+		t.Errorf("without a list of pages it says %q", got)
 	}
 }

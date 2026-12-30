@@ -3,7 +3,6 @@
 package recurring
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -130,7 +129,7 @@ func Build(in Input, uncategorized, unnamed string) (Model, error) {
 	rates := currency.Rates{Base: base, Rates: in.Rates, TwoDecimals: in.TwoDecimals}
 	recordExcluded := func(r domain.Recurring, err error) {
 		label := ExcludedLabel(r, unnamed)
-		missingRate := errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
+		missingRate := currency.NoRate(err)
 		code := normalize(r.Amount.Currency)
 		out.Excluded = append(out.Excluded, label)
 		out.ExcludedBills = append(out.ExcludedBills, ExcludedBill{

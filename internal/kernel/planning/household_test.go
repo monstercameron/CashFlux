@@ -30,12 +30,17 @@ func TestYearNamesWhatItLeavesOut(t *testing.T) {
 	}
 }
 
-// Without the amount to keep nobody can say what is free. Zero would be a guess.
-func TestAnAmountToKeepThatCannotBeReadIsNoAnswer(t *testing.T) {
+// An amount to keep that nobody can read counts as not set, and the app names it on every page.
+func TestAnAmountToKeepThatCannotBeReadClosesNoPage(t *testing.T) {
 	f, api := usual(t)
 	f.Unreadable("the amount to keep is not an amount")
 	value(t, f, kernel.Values, bills.KeepKey, "nonsense")
-	fail(t, api, []string{"cash", "purchase"})
+	if _, err := api.Cash(t.Context(), 30); err != nil {
+		t.Errorf("cash: %v", err)
+	}
+	if _, err := api.Purchase(t.Context(), PurchaseTry{Price: "5"}); err != nil {
+		t.Errorf("purchase: %v", err)
+	}
 }
 
 // The balance fits, and the income of the month does not.
@@ -84,9 +89,10 @@ func TestRetirementAddsUpItsAccounts(t *testing.T) {
 	if got.Now.Amount != usd(220000) || !got.Now.Complete() || got.End != usd(240000) || got.Then.Added != usd(20000) {
 		t.Errorf("now %+v, then %+v", got.Now, got.Then)
 	}
-	// $2,400 pay for $100 a year for 24 years, and $2,500 are 25 times $100.
-	if got.State != RetirementShort || got.LastsYears != 24 || *got.Needed != usd(250000) || got.Reach != ReachLater || got.ReachYear != 2029 {
-		t.Errorf("%s for %d years, %v needed, %s %d", got.State, got.LastsYears, got.Needed, got.Reach, got.ReachYear)
+	// $2,400 pay for $100 a year for 24 years; at 0% return and 0% inflation, 40 years take $4,000,
+	// reached in 2044 ($2,200 + 18 * $100).
+	if got.State != RetirementShort || got.LastsYears != 24 || *got.Needed != usd(400000) || got.NeededBy != NeededByHorizon || got.Reach != ReachLater || got.ReachYear != 2044 {
+		t.Errorf("%s for %d years, %v needed (%s), %s %d", got.State, got.LastsYears, got.Needed, got.NeededBy, got.Reach, got.ReachYear)
 	}
 	if got.Simulated != montecarlo.DefaultIterations {
 		t.Errorf("%d futures", got.Simulated)

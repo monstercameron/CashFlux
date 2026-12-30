@@ -34,7 +34,7 @@ func TestAddBudgetFormSingleWhoseAndNoChooseOne(t *testing.T) {
 	s := open(t, app, api, "/budgets?open=new")
 	s.WaitFor("add form", has(s, "More choices", "Starts again"))
 	inDrawer(s, "More choices")
-	s.WaitFor("expanded options", has(s, "Everyone’s", "Currency"))
+	s.WaitFor("expanded options", has(s, "Everyone's", "Currency"))
 
 	whoseCount := 0
 	for _, el := range s.QueryAll("[role=dialog] h3, [role=dialog] h4, [role=dialog] legend, [role=dialog] p, [role=dialog] span") {

@@ -50,6 +50,31 @@ func PeriodEquivalent(amount money.Money, from, to domain.Period) (money.Money, 
 	return out, nil
 }
 
+// equivalentIn is PeriodEquivalent in rates.Base, rounded once.
+func equivalentIn(amount money.Money, from, to domain.Period, rates currency.Rates) (money.Money, error) {
+	if amount.Currency == rates.Base {
+		return PeriodEquivalent(amount, from, to)
+	}
+	fromCount, err := periodsPerYear(from)
+	if err != nil {
+		return money.Money{}, err
+	}
+	toCount, err := periodsPerYear(to)
+	if err != nil {
+		return money.Money{}, err
+	}
+	share, err := money.NewRate(int64(fromCount), int64(toCount))
+	if err != nil {
+		return money.Money{}, err
+	}
+	worth, err := rates.Worth(amount.Currency, rates.Base)
+	if err != nil {
+		return money.Money{}, fmt.Errorf("currency conversion: %w", err)
+	}
+	out, err := share.Mul(worth).Of(amount.Amount, money.RoundHalfAwayFromZero)
+	return money.New(out, rates.Base), err
+}
+
 // NormalizeBudgets converts all limits to the requested period and rates.Base,
 // returning each normalized line as well as the checked total. On a per-budget
 // failure the result is a usable subtotal with Excluded/Issues and a non-nil
@@ -71,14 +96,9 @@ func NormalizeBudgets(budgets []domain.Budget, period domain.Period, rates curre
 		if original.Currency == "" {
 			original = money.New(original.Amount, rates.Base)
 		}
-		equivalent, err := PeriodEquivalent(original, budget.Period, period)
+		converted, err := equivalentIn(original, budget.Period, period, rates)
 		if err != nil {
 			exclude(budget, err)
-			continue
-		}
-		converted, err := rates.Convert(equivalent, rates.Base)
-		if err != nil {
-			exclude(budget, fmt.Errorf("currency conversion: %w", err))
 			continue
 		}
 		total, err := out.Total.Add(converted)

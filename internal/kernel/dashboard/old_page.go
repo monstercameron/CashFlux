@@ -78,10 +78,6 @@ func (f *facts) oldTile(out *OldTiles, id string, settings widgetcfg.Config) (er
 		out.CashFlow, err = f.cashFlow(dateutil.AddMonths(dateutil.MonthStart(f.anchor()), 1))
 	case TileForecast:
 		out.Forecast, err = f.forecast()
-	case TileGoals, TileGoalStates:
-		if id == TileGoals || out.Goals == nil {
-			out.Goals = f.oldGoals(o.yes("byProgress"))
-		}
 	case TileHighlight:
 		out.Highlight, err = f.highlight()
 	case TileRecap:

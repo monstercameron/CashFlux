@@ -121,3 +121,19 @@ func TestWhatAPauseChanges(t *testing.T) {
 		same(t, name, got.Kind, c.want)
 	}
 }
+
+// TestAnAmountToSaveIsRefusedAsSetPlanRefusesIt keeps a form from describing what saving would refuse.
+func TestAnAmountToSaveIsRefusedAsSetPlanRefusesIt(t *testing.T) {
+	_, area := household(t, wish("trip", time.Time{}))
+	for _, amount := range []int64{-1, 0, 1} {
+		_, tried := area.Outcome(t.Context(), OutcomeAsk{GoalID: "trip", Monthly: some(amount), ToSave: true})
+		_, saved := area.SetPlan(t.Context(), "trip", some(amount))
+		if amount > 0 {
+			ok(t, tried)
+			ok(t, saved)
+			continue
+		}
+		refused(t, tried, "amount "+ProblemMonthly)
+		refused(t, saved, "monthly "+ProblemMonthly)
+	}
+}

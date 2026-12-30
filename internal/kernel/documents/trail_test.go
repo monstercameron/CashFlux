@@ -127,12 +127,12 @@ func TestAnEarlierImportThatWasTakenBackCanBeRepeated(t *testing.T) { // #617
 	}
 }
 
-func TestATrailThatCannotBeReadIsAnError(t *testing.T) {
+func TestATrailThatCannotBeReadStopsOnlyTakingBack(t *testing.T) {
 	h := newHome(t)
 	h.left("old", "checking", -5_50, "a")
 	h.Store.Write(t, "appkv", staging.TrailPrefix+"old", "{")
-	if _, err := h.s.Page(t.Context(), View{}); err == nil {
-		t.Error("a damaged trail was passed over")
+	if _, err := h.s.Page(t.Context(), View{}); err != nil {
+		t.Errorf("the trail of one import closes the page of all: %v", err)
 	}
 	if _, err := h.s.TakeBack(t.Context(), "old", ChangedRemove); err == nil {
 		t.Error("an import with a damaged trail was taken back")
@@ -191,4 +191,21 @@ func TestTakingBackAnEarlierImportKeepsHandEditedTransactions(t *testing.T) { //
 	if restored, err := h.s.Details(t.Context(), "old"); err != nil || !restored.CanTakeBack || restored.Changed != 1 {
 		t.Errorf("details after undo: %+v err=%v", restored, err)
 	}
+}
+
+// A payment of an import from before that a later file has too stays with that file.
+func TestTakingBackAnEarlierImportLeavesWhatALaterOneHas(t *testing.T) {
+	h := newHome(t)
+	h.earlier("a", "checking", "old", -5_50)
+	h.earlier("b", "checking", "old", -5_50)
+	h.left("old", "checking", -5_50, "a", "b")
+	h.read("june", "checking", coffee)
+	h.add("june")
+	h.ok(h.s.TakeBack(t.Context(), "old", ChangedRemove))
+	h.want("checking 06-15 BLUE BOTTLE -5.50")
+	if d := h.details("june"); d.Counts != (Counts{Lines: 1, New: 1}) || d.Changed != 0 {
+		t.Errorf("got %+v", d)
+	}
+	h.ok(h.s.TakeBack(t.Context(), "june", ChangedRemove))
+	h.want()
 }

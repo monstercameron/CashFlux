@@ -49,6 +49,8 @@ func (e *example) Outcome(_ context.Context, ask goals.OutcomeAsk) (goals.Outcom
 		out.Finish = finishIn(left, now, ask.PausedUntil)
 	case ask.Monthly == nil:
 		return goals.Outcome{}, nil
+	case ask.ToSave && !ask.Monthly.IsPositive():
+		return goals.Outcome{}, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "amount", Code: goals.ProblemMonthly}}}
 	case !ask.Monthly.IsPositive():
 		return goals.Outcome{Kind: goals.Never}, nil
 	default:

@@ -157,12 +157,11 @@ func matchesDimensions(
 		}
 	}
 
-	// Owner dimension: a member's perspective includes the accounts they own AND
-	// the household's shared accounts (Scope=shared, or the group pseudo-owner) —
-	// the same "mine + shared" rule the rest of the app applies to member scoping.
+	// Owner dimension: a member's perspective includes the accounts they own,
+	// accounts of which they own a part, and the household's shared accounts —
+	// using the single Account.InViewOf rule.
 	if len(s.Owners) > 0 {
-		shared := a.Scope == domain.ScopeShared || a.OwnerID == domain.GroupOwnerID
-		if !shared && !anyStringExact(a.OwnerID, s.Owners) {
+		if !slices.ContainsFunc(s.Owners, a.InViewOf) {
 			return false
 		}
 	}
@@ -186,11 +185,6 @@ func anyStringMatch(target string, candidates []string) bool {
 		}
 	}
 	return false
-}
-
-// anyStringExact reports whether target exactly equals any value in candidates.
-func anyStringExact(target string, candidates []string) bool {
-	return slices.Contains(candidates, target)
 }
 
 // anyTypeMatch reports whether t equals any type in candidates.

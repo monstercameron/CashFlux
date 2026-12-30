@@ -27,7 +27,7 @@ var healthMetricMeta = []struct{ Name, Label, Doc string }{
 	{"health_penalty", "Deficit penalty", "Flat deduction applied when spending exceeds income (else 0)."},
 	{"typical_income", "Income of an average month", "The average of the last three finished months."},
 	{"typical_spending", "Spending of an average month", "The average of the last three finished months, less refunds."},
-	{"typical_cost", "Cost of an average month", "Spending and payments to loans, the average of the last three finished months."},
+	{"typical_cost", "Cost of an average month", "Spending, payments to loans, and payments to cards beyond what was bought with them, the average of the last three finished months."},
 	{"health_emergency_months", "Emergency months", "Liquid cash divided by the cost of an average month."},
 	{"health_obligation_pct", "Obligation ratio %", "Minimum debt payments as a percent of monthly income."},
 }

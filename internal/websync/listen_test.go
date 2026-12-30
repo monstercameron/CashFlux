@@ -257,7 +257,7 @@ func newListenRig(t *testing.T, opts ...func(*websync.Options)) *listenRig {
 
 func newListenRigOnServer(t *testing.T, srv *unitServer, drawer *memTestDrawer, user string, opts ...func(*websync.Options)) *listenRig {
 	t.Helper()
-	app, err := appstate.New(nil, false)
+	app, err := newTestApp(nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -460,6 +460,32 @@ func TestListenTokenRefreshAndExpiryStop(t *testing.T) {
 		t.Fatalf("Tab.Check calls = %d, want 2", rig.tab.Checks())
 	}
 
+	// When Check reports Unreachable with nil error (e.g. another goroutine refreshed the token
+	// while a concurrent call hit a transient network glitch), the listener must back off and
+	// retry rather than stopping permanently.
+	rig.tab.mu.Lock()
+	rig.tab.checkFn = func(context.Context) (connection.State, error) {
+		unreach := rig.tab.Now()
+		unreach.Kind = connection.Unreachable
+		rig.tab.SetState(unreach, rig.tab.Who())
+		return unreach, nil
+	}
+	rig.tab.mu.Unlock()
+
+	rig.clock.Advance(time.Second)
+	stUnreach := waitStream(t, rig.openCh)
+	stUnreach.Fail(&rpcprotocol.Error{Code: "Unauthenticated", Message: "token expired during glitch"})
+	waitFor(t, "backoff timer after Unreachable Check", func() bool {
+		return slices.Contains(rig.clock.PendingWaits(), 2*time.Second)
+	})
+	rig.clock.Advance(2 * time.Second)
+	stAfterUnreach := waitStream(t, rig.openCh)
+	// Stream broken off (ErrStreamLost -> Unavailable) also retries with backoff without signing out.
+	stAfterUnreach.Fail(&rpcprotocol.Error{Code: "Unavailable", Message: "the stream broke off", MayHaveApplied: true})
+	waitFor(t, "backoff timer after stream broke off", func() bool {
+		return slices.Contains(rig.clock.PendingWaits(), 4*time.Second)
+	})
+
 	// When Check reports Expired, the listener stops immediately on next refusal.
 	rig.tab.mu.Lock()
 	rig.tab.checkFn = func(context.Context) (connection.State, error) {
@@ -470,7 +496,7 @@ func TestListenTokenRefreshAndExpiryStop(t *testing.T) {
 	}
 	rig.tab.mu.Unlock()
 
-	rig.clock.Advance(time.Second)
+	rig.clock.Advance(4 * time.Second)
 	st3 := waitStream(t, rig.openCh)
 	st3.Fail(&rpcprotocol.Error{Code: "Unauthenticated", Message: "dead refresh"})
 	waitFor(t, "stream closed after Expired", func() bool {
@@ -536,7 +562,7 @@ func TestListenStopsOnEveryCondition(t *testing.T) {
 	}{
 		{"lock", func(_ *testing.T, r *listenRig) { r.syncer.ForgetPasscode() }},
 		{"signOut", func(t *testing.T, r *listenRig) {
-			if err := r.syncer.SignOut(t.Context()); err != nil {
+			if _, err := r.syncer.SignOut(t.Context()); err != nil {
 				t.Fatal(err)
 			}
 		}},
@@ -998,6 +1024,7 @@ func TestListenRefusalOrdering(t *testing.T) {
 		waitFor(t, "first open returned", func() bool {
 			return rig.openCount.Load() == 1 && rig.activeOpen.Load() == 0
 		})
+		waitFor(t, "wait before the second open", func() bool { return len(rig.clock.PendingWaits()) > 0 })
 		rig.clock.Advance(2 * time.Second)
 		_ = waitStream(t, rig.openCh)
 		if got := rig.openCount.Load(); got != 2 {

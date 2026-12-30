@@ -42,7 +42,7 @@ func (s *Source) initBalances() *balanceBook {
 		base:  d.Rates.Base,
 		cache: map[time.Time]reading{},
 	}
-	rated, _ := ledger.Convertible(d.Accounts, d.Rates)
+	rated := ledger.Convertible(d.Accounts, d.Rates)
 	b.rated = rated
 	seen := make(map[string]bool, len(d.Accounts))
 	for _, a := range d.Accounts {
@@ -92,11 +92,11 @@ func (s *Source) initBalances() *balanceBook {
 // balancesheet.Series directly, caching results per cutoff day inside this Source.
 func (s *Source) balances(w Window) reading {
 	if w.Today.IsZero() {
-		return s.measure(w, recorded)
+		return s.measure(w, counted)
 	}
 	b := s.initBalances()
 	if b.fallback {
-		return s.measure(w, recorded)
+		return s.measure(w, counted)
 	}
 	day := dateutil.CalendarDayUTC(w.Today)
 	cutoff := day.AddDate(0, 0, 1)

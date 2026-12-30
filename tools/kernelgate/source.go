@@ -52,6 +52,12 @@ func (s source) at(pos token.Pos) string {
 // only holds the areas named with -area. Empty means all of them.
 var only []string
 
+// logic is set by -logic, and part by -part.
+var (
+	logic bool
+	part  string
+)
+
 // web is set by -web.
 var web bool
 
@@ -73,7 +79,10 @@ func left(dir string) bool {
 
 // goPackages lists the packages that are vetted and tested.
 func goPackages() ([]string, error) {
-	roots := []string{webDir, "internal/stopgap"}
+	var roots []string
+	if !logic {
+		roots = append(roots, webDir, "internal/stopgap")
+	}
 	if !web {
 		roots = append(roots, kernelDir, "internal/money", "internal/currency")
 	}
@@ -138,7 +147,7 @@ func load(roots ...string) ([]source, error) {
 }
 
 func checkFormat(bool) (string, []string) {
-	files, err := load(kernelDir, webDir, "internal/money", "internal/currency", "internal/stopgap", "tools/kernelgate")
+	files, err := load(kernelDir, webDir, "internal/money", "internal/currency", "internal/stopgap", "internal/leanvectors", "tools/kernelgate")
 	if err != nil {
 		return "", []string{err.Error()}
 	}
@@ -156,7 +165,7 @@ func checkFormat(bool) (string, []string) {
 }
 
 // webAllowed are the CashFlux packages a page may use besides the kernel's areas.
-var webAllowed = []string{"internal/kernel", "internal/kernelcopy", "internal/webui", "internal/stopgap", "internal/money", "internal/currency", "internal/i18n", "internal/version", "internal/cloudoffer"}
+var webAllowed = []string{"internal/kernel", "internal/kernelcopy", "internal/webui", "internal/stopgap", "internal/money", "internal/currency", "internal/kerneltext", "internal/version", "internal/cloudoffer"}
 
 func checkImports(bool) (string, []string) {
 	files, err := load(kernelDir, webDir)
@@ -215,7 +224,7 @@ func importProblem(f source, imported string) string {
 	if other := areaOf(local + "/x.go"); isLocal && within(local, kernelDir) && other != "" && other != area && other != "kerneltest" {
 		return "areas do not import each other: share through a pure package, or react with a hook"
 	}
-	if isLocal && local == kernelDir+"/kerneltest" && !f.test() {
+	if isLocal && (local == kernelDir+"/kerneltest" || local == "internal/leanvectors") && !f.test() {
 		return "for tests only"
 	}
 	return ""
@@ -264,14 +273,22 @@ func checkSource(bool) (string, []string) {
 	checked := 0
 	for _, f := range files {
 		if f.test() || areaOf(f.path) == "kerneltest" {
+			if f.test() && strings.HasPrefix(f.path, kernelDir+"/") {
+				problems = append(problems, pastedVectorProblems(f)...)
+			}
 			continue
 		}
 		checked++
 		problems = append(problems, sourceProblems(f)...)
 	}
-	if !web && len(only) == 0 {
-		if _, err := os.Stat(leanDir + "/vectors"); err == nil {
-			problems = append(problems, orphanVectors(leanDir+"/generate", leanDir+"/vectors")...)
+	if !web {
+		if _, err := os.Stat("formal"); err == nil {
+			problems = append(problems, brokenConfigExpectProblems("formal", true)...)
+		}
+		if len(only) == 0 {
+			if _, err := os.Stat(leanDir + "/vectors"); err == nil {
+				problems = append(problems, orphanVectors(leanDir+"/generate", leanDir+"/vectors")...)
+			}
 		}
 	}
 	return fmt.Sprintf("%d files", checked), problems
@@ -279,6 +296,33 @@ func checkSource(bool) (string, []string) {
 
 // rawStyle finds a colour or a size written by hand.
 var rawStyle = regexp.MustCompile(`#[0-9a-fA-F]{6}\b|\brgba?\(|\b[0-9.]+(px|rem)\b`)
+
+// pastedVectorProblems rejects kernel tests that inline a tab-separated vector table instead of
+// reading formal/lean/vectors/*.tsv through internal/leanvectors.
+func pastedVectorProblems(f source) []string {
+	var problems []string
+	ast.Inspect(f.file, func(node ast.Node) bool {
+		lit, ok := node.(*ast.BasicLit)
+		if !ok || lit.Kind != token.STRING {
+			return true
+		}
+		val, err := strconv.Unquote(lit.Value)
+		if err != nil {
+			return true
+		}
+		tsvLines := 0
+		for line := range strings.Lines(val) {
+			if strings.Count(line, "\t") >= 3 {
+				tsvLines++
+			}
+		}
+		if tsvLines >= 10 {
+			problems = append(problems, f.at(lit.Pos())+": pasted vector table: read formal/lean/vectors/*.tsv via internal/leanvectors instead")
+		}
+		return true
+	})
+	return problems
+}
 
 func sourceProblems(f source) []string {
 	var problems []string

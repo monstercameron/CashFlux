@@ -64,6 +64,41 @@ theorem nothing_lost (want : Nat) (places : List Nat) :
     simp only [after, takes, List.zipWith_cons_cons, List.sum_cons] at h ⊢
     omega
 
+/-! ### A refund gives back what the purchase took -/
+
+/-- What a refund of `came` gives back to each place that gave `took`: what was taken last comes back first. -/
+def refunded (came : Nat) (took : List Nat) : List Nat := (takes came took.reverse).reverse
+
+theorem takes_length (want : Nat) (places : List Nat) : (takes want places).length = places.length := by
+  induction places generalizing want with
+  | nil => rfl
+  | cons p rest ih => simp [takes, ih]
+
+/-- **A refund comes back once and never more than was taken.** -/
+theorem refunded_once (came : Nat) (took : List Nat) : (refunded came took).sum = min came took.sum := by
+  simp [refunded, taken_once, List.sum_reverse]
+
+/-- **No place gets more back than it gave.** -/
+theorem refunded_within (came : Nat) (took : List Nat) :
+    ∀ x ∈ (refunded came took).zip took, x.1 ≤ x.2 := by
+  intro x hx
+  have h : (refunded came took).zip took = ((takes came took.reverse).zip took.reverse).reverse := by
+    rw [List.zip_eq_zipWith, List.zip_eq_zipWith, List.reverse_zipWith (by simp [takes_length]), List.reverse_reverse, refunded]
+  rw [h, List.mem_reverse] at hx
+  exact taken_within came took.reverse x hx
+
+theorem takes_all (want : Nat) (places : List Nat) (h : places.sum ≤ want) : takes want places = places := by
+  induction places generalizing want with
+  | nil => rfl
+  | cons p rest ih =>
+    simp only [List.sum_cons] at h
+    simp only [takes]
+    rw [Nat.min_eq_right (by omega), ih _ (by omega)]
+
+/-- **A refund of the whole purchase leaves every place as if it had never been made.** -/
+theorem all_refunded (came : Nat) (took : List Nat) (h : took.sum ≤ came) : refunded came took = took := by
+  rw [refunded, takes_all _ _ (by simpa [List.sum_reverse] using h), List.reverse_reverse]
+
 /-! ### Money is given to goals in their order
 
 `takes there wants` also says what each goal gets of what is there: `taken_within` is that none gets

@@ -37,8 +37,9 @@ type DocumentRow struct {
 	// gone and was never given a name.
 	Name    string
 	FiledOn time.Time
-	// Renews is the day it runs out, or zero.
+	// Renews is the day it runs out, or zero. RanOut is set when that day is past.
 	Renews time.Time
+	RanOut bool
 	// CanOpen says whether there is a file to show.
 	CanOpen bool
 }
@@ -66,34 +67,34 @@ type RenewalTask struct {
 	Notes string
 }
 
-// RemovedDocument is the outcome of taking a document off an account.
-type RemovedDocument struct {
-	kernel.Receipt
-	// FileUnused says that nothing else uses the file, so its contents can go from the file store.
-	FileUnused bool
-}
-
 func (s service) Documents(ctx context.Context, accountID string) (Documents, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Documents, error) {
 		account, err := kernel.Require(r, kernel.Accounts, accountID)
 		if err != nil {
 			return Documents{}, err
 		}
-		rows, err := documentRows(r, account)
+		rows, err := documentRows(r, account, s.k.Now())
 		return Documents{Rows: rows, CanEdit: s.k.Allows(kernel.EditRecords)}, err
 	})
 }
 
 // documentRows describes the files of an account, the one filed last first.
-func documentRows(r kernel.Reader, account domain.Account) ([]DocumentRow, error) {
+func documentRows(r kernel.Reader, account domain.Account, now time.Time) ([]DocumentRow, error) {
 	var rows []DocumentRow
+	seen := make(map[string]bool, len(account.DocRefs))
+	today := dateutil.CalendarDayUTC(now)
 	for _, ref := range domain.SortDocRefsByDate(account.DocRefs) {
+		if seen[ref.ArtifactID] {
+			continue
+		}
+		seen[ref.ArtifactID] = true
 		file, _, err := kernel.Get(r, kernel.Artifacts, ref.ArtifactID)
 		if err != nil {
 			return nil, err
 		}
 		rows = append(rows, DocumentRow{
-			FileID: ref.ArtifactID, Name: documentName(ref, file), FiledOn: ref.AttachedAt, Renews: ref.ExpiresAt,
+			FileID: ref.ArtifactID, Name: documentName(ref, file), FiledOn: dateutil.RecordedDay(ref.AttachedAt, now),
+			Renews: ref.ExpiresAt, RanOut: !ref.ExpiresAt.IsZero() && ref.ExpiresAt.Before(today),
 			CanOpen: len(file.Bytes) > 0 || file.Size > 0 || file.BlobRef != nil,
 		})
 	}
@@ -111,6 +112,9 @@ func (s service) AttachDocument(ctx context.Context, draft DocumentDraft, remind
 	cmd := kernel.Command{Name: "accounts.attach-document", Needs: kernel.EditRecords}
 	if !s.k.Allows(cmd.Needs) {
 		return kernel.Receipt{}, fmt.Errorf("%w (%s)", kernel.ErrForbidden, cmd.Name)
+	}
+	if err := kernel.CheckDay("expires", draft.Renews); err != nil {
+		return kernel.Receipt{}, err
 	}
 	checked, err := docfile.Check(draft.Name, draft.MIME, draft.Data)
 	if err != nil {
@@ -181,9 +185,8 @@ func refusedFile(err error) error {
 	return problems.Err()
 }
 
-func (s service) RemoveDocument(ctx context.Context, accountID, fileID string, reminder RenewalTask) (RemovedDocument, error) {
-	unused := false
-	receipt, err := s.do(ctx, "accounts.remove-document", func(tx *kernel.Tx) error {
+func (s service) RemoveDocument(ctx context.Context, accountID, fileID string, reminder RenewalTask) (kernel.Receipt, error) {
+	return s.do(ctx, "accounts.remove-document", func(tx *kernel.Tx) error {
 		account, err := kernel.Require(tx, kernel.Accounts, accountID)
 		if err != nil {
 			return err
@@ -198,20 +201,11 @@ func (s service) RemoveDocument(ctx context.Context, accountID, fileID string, r
 		if err := kernel.Put(tx, kernel.Accounts, account); err != nil {
 			return err
 		}
-		if err := removeFiles(tx, []domain.AccountDocRef{ref}); err != nil {
+		if _, err := removeFiles(tx, []domain.AccountDocRef{ref}); err != nil {
 			return err
 		}
-		_, kept, err := kernel.Get(tx, kernel.Artifacts, fileID)
-		if err != nil {
-			return err
-		}
-		unused = !kept
 		return remindOfRenewals(tx, reminder, "")
 	})
-	if err != nil {
-		return RemovedDocument{}, err
-	}
-	return RemovedDocument{Receipt: receipt, FileUnused: unused}, nil
 }
 
 func (s service) RemindOfRenewals(ctx context.Context, reminder RenewalTask) (kernel.Receipt, error) {

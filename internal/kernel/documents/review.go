@@ -11,7 +11,9 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/statement"
 )
 
 // compared is an import compared with everything there is.
@@ -40,11 +42,7 @@ func (w *world) compare(in *imported) (compared, error) {
 		return c, nil
 	}
 	c.said = in.say(c.account, c.known, w.base, w.units)
-	code := c.said.code
-	if c.known {
-		code = c.account.Currency
-	}
-	c.questions = in.questions(c.said, code, w.usable())
+	c.questions = in.questions(c.said, w.usable())
 	var err error
 	if c.verdicts, err = w.judge(in, c.said); err != nil {
 		return c, err
@@ -117,17 +115,21 @@ func (s service) Review(ctx context.Context, importID string) (Review, error) {
 func (c compared) review(in *imported, canEdit bool) Review {
 	out := Review{
 		Row: c.row(in), Today: c.world.today, Stamp: kernel.Stamp(stamp(in, c.verdicts)), CanEdit: canEdit,
-		Questions: c.questions, ColumnsOpen: c.columnsOpen(), Accounts: c.world.usable(), Categories: c.world.categories(),
-		Check: c.balances(in).check(c.account), Columns: c.columns(),
-		NotCompared: in.unchecked(c.account), ReadsAgain: in.readsAgain(),
+		Questions: c.questions, ColumnsOpen: c.columnsOpen(), Accounts: c.world.usable(), Categories: c.world.categories(), MoneyBackIn: c.world.moneyBackIn(c.account),
+		Check: c.check(in), Columns: c.columns(),
+		NotCompared: in.unchecked(c.account), LeftOut: in.leftOut(), ReadsAgain: in.readsAgain(),
 	}
 	if in.ReadBy != "" {
 		out.Columns = nil // It was told what to put where.
 	}
 	if c.known {
 		out.AccountID, out.Currency = c.account.ID, c.account.Currency
+		out.OtherAccounts = c.world.accountsThat((&court{account: c.account}).otherAccount)
 	}
-	out.Sums, out.Receipt = c.sums(), c.sheet(in)
+	out.Sums, out.Receipt, out.TookBack = c.sums(), c.sheet(in), c.tookBack()
+	for _, t := range c.world.unsettled {
+		out.Unsettled = append(out.Unsettled, c.world.other(t))
+	}
 	for _, v := range c.verdicts {
 		l := c.line(v)
 		switch v.state {
@@ -138,6 +140,9 @@ func (c compared) review(in *imported, canEdit bool) Review {
 			}
 		case StateHere:
 			out.Lines.Here = append(out.Lines.Here, l)
+			if l.Was != nil {
+				out.Settled++
+			}
 		case StateLeft:
 			out.Lines.Left = append(out.Lines.Left, l)
 		default:
@@ -147,7 +152,7 @@ func (c compared) review(in *imported, canEdit bool) Review {
 			}
 		}
 	}
-	order := []Doubt{DoubtUnreadable, DoubtSame, DoubtDeleted, DoubtTransfer, DoubtReceipt, DoubtPayment}
+	order := []Doubt{DoubtUnreadable, DoubtSame, DoubtSettled, DoubtDeleted, DoubtCalledOff, DoubtTransfer, DoubtReceipt, DoubtPayment}
 	slices.SortStableFunc(out.Lines.Need, func(a, b Line) int { return slices.Index(order, a.Doubt) - slices.Index(order, b.Doubt) })
 	return out
 }
@@ -157,7 +162,7 @@ func (c compared) row(in *imported) Row {
 	out := in.row(c.account)
 	out.Counts, out.Asks = c.counts(), c.asks() > 0
 	out.From, out.To = c.period(in)
-	if check := c.balances(in).check(c.account); check != nil && check.Off != nil && !check.Off.IsZero() {
+	if check := c.check(in); check != nil && check.Off != nil && !check.Off.IsZero() {
 		out.Off = check.Off
 	}
 	return out
@@ -172,7 +177,7 @@ func (in *imported) row(account domain.Account) Row {
 
 func (h head) row(account string) Row {
 	out := Row{
-		ID: h.ID, File: h.File, Account: account, Part: h.Part, Kind: h.Kind, From: h.From, To: h.To, At: h.Begun, Counts: h.Counts,
+		ID: h.ID, File: h.File, Account: account, Part: cmp.Or(h.Part, h.Sheet), Kind: h.Kind, From: h.From, To: h.To, At: h.Begun, Counts: h.Counts,
 		Unread: h.Unread, ReadBy: h.ReadBy, Waits: h.live() && h.Waiting > 0, TakenBack: !h.Taken.IsZero(),
 	}
 	if h.finished() {
@@ -189,6 +194,18 @@ func (w *world) categories() []Choice {
 	slices.SortFunc(out, func(a, b Choice) int {
 		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.ID, b.ID))
 	})
+	return out
+}
+
+// moneyBackIn returns the categories in which money that comes into an account is money back.
+func (w *world) moneyBackIn(account domain.Account) []string {
+	var out []string
+	for _, c := range w.categories() {
+		t := domain.Transaction{AccountID: account.ID, Amount: money.New(1, account.Currency)}
+		if w.under(&t, c.ID); t.IsMoneyBack() {
+			out = append(out, c.ID)
+		}
+	}
 	return out
 }
 
@@ -222,18 +239,31 @@ func (c compared) columns() []FileColumn {
 func (c compared) line(v verdict) Line {
 	out := Line{
 		ID: v.line.ID, Number: v.line.Number, Raw: v.line.Raw, Day: v.said.Day, Text: v.said.Text, State: v.state, Doubt: v.doubt,
-		Problem: v.problem, Deleted: v.deleted, FromAccountID: v.line.FromID,
+		Problem: v.problem, Deleted: v.deleted, FromAccountID: v.line.FromID, CalledOff: v.said.CalledOff,
+		TookBack: v.back.show(c.world), KeepsAmount: v.keeps && v.state == StateNeed,
 	}
 	if v.said.HasAmount {
-		amount := money.New(v.said.Amount, cmp.Or(v.bought.Currency, c.said.code))
+		amount := money.New(v.said.Amount, v.said.Currency)
 		out.Amount = &amount
 	}
-	if v.said.Flaw == badCurrency {
+	switch v.said.Flaw {
+	case badCurrency:
 		out.Currency = v.said.Currency
+	case statement.Undirected:
+		if likely := money.New(v.said.Amount, v.said.Currency); !likely.IsZero() && !likely.ExceedsMax() {
+			out.Likely = &likely
+		}
+	}
+	if v.amends != nil {
+		was := c.world.other(*v.amends).Amount
+		out.Was = &was
+	}
+	if v.denied != nil {
+		out.CalledOff, out.CalledOffIn = v.denied.word, v.denied.file
 	}
 	switch v.state {
 	case StateNew:
-		out.CategoryID = v.plan.CategoryID
+		out.CategoryID, out.MoneyBack = v.plan.CategoryID, v.plan.IsMoneyBack()
 		if out.CategoryID == "" && v.line.ProposedID != "" {
 			if cat, ok := c.world.category[v.line.ProposedID]; ok {
 				out.ProposedCategoryID, out.ProposedCategory = cat.ID, cat.Name
@@ -243,6 +273,9 @@ func (c compared) line(v verdict) Line {
 		out.TransactionID, out.CategoryID = v.id, c.world.byID[v.id].CategoryID
 	}
 	out.Category = c.world.category[out.CategoryID].Name
+	if v.doubt == DoubtPayment {
+		out.PaidFrom = c.world.accountsThat(v.canPay)
+	}
 	for _, t := range v.others {
 		out.Others = append(out.Others, c.world.other(t))
 	}
@@ -299,11 +332,16 @@ func (s service) Details(ctx context.Context, importID string) (Details, error) 
 }
 
 func (in *imported) details(r kernel.Reader, canEdit bool) (Details, error) {
-	account, _, err := kernel.Get(r, kernel.Accounts, in.AccountID)
+	accounts, err := kernel.ByID(r, kernel.Accounts)
 	if err != nil {
 		return Details{}, err
 	}
+	account := accounts[in.AccountID]
 	categories, err := kernel.ByID(r, kernel.Categories)
+	if err != nil {
+		return Details{}, err
+	}
+	units, err := kernelread.Units(r)
 	if err != nil {
 		return Details{}, err
 	}
@@ -313,8 +351,8 @@ func (in *imported) details(r kernel.Reader, canEdit bool) (Details, error) {
 	}
 	out := Details{
 		Row: in.row(account), CanEdit: canEdit, AccountID: in.AccountID, FileID: in.FileID, Check: in.Check.check(account),
-		NotCompared: in.unchecked(account),
-		Changed:     len(since.changed) + since.deleted, Ticked: since.ticked, CanTakeBack: canEdit && in.live(), TakenBackAt: in.Taken,
+		NotCompared: in.unchecked(account), LeftOut: in.leftOut(),
+		Changed: len(since.changed) + since.deleted, Ticked: since.ticked, CanTakeBack: canEdit && in.live(), TakenBackAt: in.Taken,
 	}
 	if !in.live() {
 		out.Changed, out.Ticked = 0, 0
@@ -327,10 +365,12 @@ func (in *imported) details(r kernel.Reader, canEdit bool) (Details, error) {
 		if done == nil {
 			continue
 		}
-		shown := Line{ID: l.ID, Number: l.Number, Raw: l.Raw, Day: done.Day, Text: done.Text, State: done.State, FromAccountID: l.FromID}
-		if done.Amount != nil {
-			amount := money.New(*done.Amount, in.currencyOf(done, account))
-			shown.Amount = &amount
+		shown := Line{ID: l.ID, Number: l.Number, Raw: l.Raw, Day: done.Day, Text: done.Text, State: done.State, FromAccountID: l.FromID, CalledOff: done.CalledOff}
+		shown.TookBack = done.TakenOut.show(&world{account: accounts, category: categories})
+		shown.Amount = in.amount(l, account, units)
+		if done.Settled != nil && done.Settled.Was != done.Settled.Became {
+			was := money.New(done.Settled.Was*account.InflowSign(), account.Currency)
+			shown.Was = &was
 		}
 		if done.TransactionID != "" {
 			t, there, err := kernel.Get(r, kernel.Transactions, done.TransactionID)
@@ -338,7 +378,7 @@ func (in *imported) details(r kernel.Reader, canEdit bool) (Details, error) {
 				return Details{}, err
 			}
 			if there {
-				shown.TransactionID, shown.CategoryID = t.ID, t.CategoryID
+				shown.TransactionID, shown.CategoryID, shown.MoneyBack = t.ID, t.CategoryID, t.IsMoneyBack()
 				shown.Category = categories[t.CategoryID].Name
 			}
 		}
@@ -352,12 +392,4 @@ func (in *imported) details(r kernel.Reader, canEdit bool) (Details, error) {
 		}
 	}
 	return out, nil
-}
-
-// currencyOf is the currency of a line: that of the account, or of the receipt or order.
-func (in *imported) currencyOf(done *outcome, account domain.Account) string {
-	if in.Kind == Statement {
-		return account.Currency
-	}
-	return cmp.Or(done.Currency, account.Currency)
 }

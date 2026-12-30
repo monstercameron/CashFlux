@@ -14,7 +14,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/flagverdict"
 	"github.com/monstercameron/CashFlux/internal/kernel"
-	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/spendpattern"
@@ -51,9 +50,12 @@ func (s service) do(ctx context.Context, name string, needs kernel.Access, plan 
 }
 
 func (s service) Insights(ctx context.Context) (Insights, error) {
-	return ask(ctx, s, func(b *books) (Insights, error) {
-		out := Insights{Today: b.Today, Empty: len(b.Accounts) == 0, CanEdit: s.k.Allows(kernel.EditRecords)}
-		var err error
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Insights, error) {
+		b, empty, err := readInsightsBooks(r, s.k.Now())
+		if err != nil {
+			return Insights{}, err
+		}
+		out := Insights{Today: b.Today, Empty: empty, CanEdit: s.k.Allows(kernel.EditRecords)}
 		if out.Month, err = b.month(); err != nil {
 			return out, err
 		}
@@ -91,15 +93,12 @@ func (b *books) perRoot(days lookback.Period) (map[string]money.Money, []string,
 	return out, lookback.Currencies(rows), nil
 }
 
-// sofar is this month up to today, and whether that is all of it.
-func (b *books) sofar() (days lookback.Period, whole bool) {
-	month := lookback.Month(b.Today)
-	return month.Until(b.Today), month.To.Equal(b.Today)
-}
+// sofar is this month up to today.
+func (b *books) sofar() lookback.Period { return lookback.Month(b.Today).Until(b.Today) }
 
 func (b *books) month() (Month, error) {
-	days, whole := b.sofar()
-	earlier := days.MonthsBack(1, whole)
+	days := b.sofar()
+	earlier := days.Before(b.Today)
 	out := Month{Before: earlier.To, Difference: money.Zero(b.Rates.Base)}
 	spent, _, err := b.spentOn("", days)
 	if err != nil {
@@ -107,7 +106,11 @@ func (b *books) month() (Month, error) {
 	}
 	out.Spent = spent
 	before, n, err := b.spentOn("", earlier)
-	if err != nil || n == 0 || !before.Complete() || !spent.Complete() {
+	if err != nil {
+		return out, err
+	}
+	out.BeforeMissing = before.Missing
+	if n == 0 || !b.recorded(earlier.From) || !before.Complete() || !spent.Complete() {
 		return out, err
 	}
 	if out.Compared, out.Difference, err = compare(before.Amount, spent.Amount); err != nil {
@@ -125,17 +128,11 @@ func (b *books) month() (Month, error) {
 	if err != nil {
 		return out, err
 	}
-	var most int64
-	for _, change := range changes {
-		way, by, err := compare(change.Before, change.Amount)
-		if err != nil {
-			return out, err
-		}
-		if name := b.names[change.Key]; name != "" && by.Amount > most {
-			most, out.Mover, out.MoverCompared = by.Amount, name, way
-		}
+	if moved, any := lookback.Moved(changes); any {
+		out.Mover = b.names[moved.Key]
+		out.MoverCompared, _, err = compare(moved.Before, moved.Amount)
 	}
-	return out, nil
+	return out, err
 }
 
 func (b *books) verdicts() (flagverdict.Memory, error) {
@@ -168,10 +165,9 @@ func (b *books) judged(memory flagverdict.Memory, category domain.Category) (fro
 
 // shifts compares this month with the same days of the whole months before, by main category.
 func (b *books) shifts() ([]Shift, error) {
-	days, whole := b.sofar()
-	first, any := b.spent.First()
+	days := b.sofar()
 	memory, err := b.verdicts()
-	if err != nil || !any {
+	if err != nil {
 		return nil, err
 	}
 	now, missing, err := b.perRoot(days)
@@ -180,9 +176,9 @@ func (b *books) shifts() ([]Shift, error) {
 	}
 	past := map[time.Time]map[string]money.Money{}
 	for i := 1; i <= usualMonths; i++ {
-		earlier := days.MonthsBack(i, whole)
-		if dateutil.MonthStart(first).After(earlier.From) || first.Day() > 1 && dateutil.MonthStart(first).Equal(earlier.From) {
-			continue // the household did not write down all of that month
+		earlier := days.MonthsBack(i, false)
+		if !b.recorded(earlier.From) {
+			continue
 		}
 		var pastMissing []string
 		if past[earlier.From], pastMissing, err = b.perRoot(earlier); err != nil {
@@ -232,7 +228,7 @@ func (b *books) shifts() ([]Shift, error) {
 // shift says how far a category is from its usual amount, which is sum over n months. It is false when
 // that is less than half of it.
 func (b *books) shift(category domain.Category, now, sum, n int64, days lookback.Period) (Shift, bool, error) {
-	usual, err := money.MulDiv(sum, 1, n, money.RoundHalfEven)
+	usual, err := money.MulDiv(sum, 1, n, money.RoundHalfAwayFromZero)
 	if err != nil {
 		return Shift{}, false, err
 	}
@@ -257,7 +253,7 @@ func verdictKey(categoryID string, month time.Time) string {
 func (b *books) purchases(categoryID string, of money.Money, days lookback.Period) (int, error) {
 	inside := categorytree.Descendants(b.categories, categoryID)
 	inside[categoryID] = true
-	book, err := kernelread.Lookback(b.r, b.Today, lookback.Asked{Line: inCategories(inside)})
+	book, err := b.spent.Of(lookback.Asked{From: days.From, To: days.To, Line: inCategories(inside)})
 	if err != nil {
 		return 0, err
 	}
@@ -284,8 +280,7 @@ func (b *books) purchases(categoryID string, of money.Money, days lookback.Perio
 func (b *books) habits() ([]Fact, error) {
 	month := dateutil.MonthStart(b.Today)
 	days := lookback.Period{From: dateutil.AddMonths(month, -usualMonths), To: month.AddDate(0, 0, -1)}
-	first, any := b.spent.First()
-	if !any || first.After(days.From.AddDate(0, 0, paydayDays)) {
+	if !b.recorded(days.From) {
 		return nil, nil
 	}
 	rows, err := b.spent.Rows(days, lookback.Out, lookback.Whole(func(t domain.Transaction, _ counted.Line) string {

@@ -3,9 +3,11 @@
 package kernel
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 
+	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/rules"
 	"github.com/monstercameron/CashFlux/internal/workflow"
@@ -17,6 +19,9 @@ type link struct {
 	decode   func(raw []byte) (any, error)
 	// ids are what a decoded record points to. Some may be empty.
 	ids func(value any) []string
+	// stays is set when a command removes the record and leaves the name of it on purpose, so that an Undo may
+	// put that back.
+	stays bool
 	// pointing returns the records that point to one of the wanted, with what they point to.
 	pointing func(r Reader, wanted map[string]bool) (map[string]string, error)
 }
@@ -44,6 +49,12 @@ func linked[T, U any](from Collection[T], to Collection[U], ids func(T) []string
 	}
 }
 
+// staying marks a link whose name a command leaves behind on purpose.
+func staying(l link) link {
+	l.stays = true
+	return l
+}
+
 // links are the places where a record points to another one that has to exist. Undoing never leaves
 // one of them pointing to nothing. A new field that holds an id belongs here, or in the list of the
 // test that finds it.
@@ -68,7 +79,6 @@ var links = []link{
 		return append(each(v.Splits, func(s domain.CategorySplit) []string { return owner(s.MemberID) }), append(owner(v.MemberID), each(v.MemberIDs, owner)...)...)
 	}),
 	linked(Transactions, Goals, func(v domain.Transaction) []string { return []string{v.GoalID} }),
-	linked(Transactions, Holdings, func(v domain.Transaction) []string { return []string{v.HoldingID} }),
 	linked(Transactions, Artifacts, func(v domain.Transaction) []string {
 		return each(v.Attachments, func(a domain.AttachmentRef) []string { return []string{a.ArtifactID} })
 	}),
@@ -80,9 +90,9 @@ var links = []link{
 	linked(Rules, Members, func(v rules.Rule) []string { return owner(v.SetMemberID) }),
 	linked(Documents, Accounts, func(v domain.Document) []string { return []string{v.AccountID} }),
 	linked(Documents, Members, func(v domain.Document) []string { return owner(v.MemberID) }),
-	linked(Recurring, Accounts, func(v domain.Recurring) []string { return []string{v.AccountID} }),
-	linked(Recurring, Categories, func(v domain.Recurring) []string { return []string{v.CategoryID} }),
-	linked(Budgets, Categories, func(v domain.Budget) []string { return append([]string{v.CategoryID}, v.CategoryIDs...) }),
+	linked(Recurring, Accounts, func(v domain.Recurring) []string { return []string{v.AccountID, v.PaysAccountID} }),
+	staying(linked(Recurring, Categories, func(v domain.Recurring) []string { return []string{v.CategoryID} })),                      // removed bills keep a deleted category
+	staying(linked(Budgets, Categories, func(v domain.Budget) []string { return append([]string{v.CategoryID}, v.CategoryIDs...) })), // ended budgets keep a deleted category
 	linked(Budgets, Members, func(v domain.Budget) []string { return owner(v.OwnerID) }),
 	linked(Budgets, Goals, func(v domain.Budget) []string { return []string{v.LinkedGoalID} }),
 	linked(Budgets, Budgets, func(v domain.Budget) []string {
@@ -112,12 +122,17 @@ var links = []link{
 	linked(DebtPayeeRules, Accounts, func(v domain.DebtPayeeRule) []string { return []string{v.DebtAccountID, v.SourceAccountID} }),
 	linked(Holdings, Accounts, func(v domain.Holding) []string { return []string{v.AccountID} }),
 	linked(RealizedSales, Accounts, func(v domain.RealizedSale) []string { return []string{v.AccountID} }),
-	linked(SharedExpenses, Members, func(v domain.SharedExpense) []string {
+	staying(linked(SharedExpenses, Members, func(v domain.SharedExpense) []string {
 		return append(each(v.Shares, func(s domain.SharedExpenseShare) []string { return owner(s.MemberID) }), v.PayerID)
-	}),
-	linked(Settlements, Members, func(v domain.Settlement) []string { return []string{v.FromID, v.ToID} }),
+	})), // the costs of a person who has left still say who it was
+	linked(SharedExpenses, Transactions, func(v domain.SharedExpense) []string { return []string{v.TransactionID} }),
+	staying(linked(Settlements, Members, func(v domain.Settlement) []string { return []string{v.FromID, v.ToID} })),
 	linked(Tasks, Tasks, func(v domain.Task) []string { return []string{v.ParentID} }),
 	linked(Tasks, Members, func(v domain.Task) []string { return owner(v.MemberID) }),
+	linked(Tasks, Accounts, about(domain.RelatedAccount)),
+	linked(Tasks, Budgets, about(domain.RelatedBudget)),
+	linked(Tasks, Goals, about(domain.RelatedGoal)),
+	linked(Tasks, Transactions, about(domain.RelatedTransaction)),
 	linked(Workflows, Categories, func(v workflow.Workflow) []string {
 		return each(v.Actions, func(a workflow.Action) []string { return []string{a.CategoryID} })
 	}),
@@ -126,12 +141,40 @@ var links = []link{
 	}),
 }
 
+// Naming lists what can name a record of a table: the tables of records that point to one, and the named values, each as
+// its table and its name. An area that has to know every one of them compares its own list with this one in a test.
+func Naming(table string) []string {
+	var out []string
+	for _, l := range links {
+		if l.to == table {
+			out = append(out, l.from)
+		}
+	}
+	for _, n := range namedValues {
+		if n.rest == table || n.has(table) {
+			out = append(out, n.space.table+"/"+n.name)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
 // owner returns the member an id belongs to, and nobody for what is shared by the household.
 func owner(id string) []string {
 	if id == domain.GroupOwnerID {
 		return nil
 	}
 	return []string{id}
+}
+
+// about returns what a to-do is about when it is a record of one kind.
+func about(kind domain.RelatedType) func(domain.Task) []string {
+	return func(v domain.Task) []string {
+		if v.RelatedType != kind {
+			return nil
+		}
+		return []string{v.RelatedID}
+	}
 }
 
 func each[T any](values []T, ids func(T) []string) []string {
@@ -152,7 +195,8 @@ type loose struct {
 }
 
 // loosened returns the records that point to nothing after what tx has staged. Those that did so
-// before and are not staged are left out.
+// before and are not staged are left out, and names that a command had left behind on purpose, when an Undo only
+// puts that back.
 func loosened(tx *Tx) ([]loose, error) {
 	gone := make(map[string]map[string]bool)
 	for _, s := range tx.order {
@@ -177,7 +221,36 @@ func loosened(tx *Tx) ([]loose, error) {
 		}
 	}
 	missing, err := pointless(tx, gone)
-	return append(out, missing...), err
+	if err != nil {
+		return nil, err
+	}
+	var failed error
+	out = slices.DeleteFunc(append(out, missing...), func(l loose) bool {
+		left, err := leftBehind(tx, l)
+		failed = cmp.Or(failed, err)
+		return left
+	})
+	return out, failed
+}
+
+// leftBehind reports whether an Undo puts a name back that led nowhere before the change that it takes back:
+// what it names had been removed by then, and nothing has changed one of the two since.
+func leftBehind(tx *Tx, l loose) (bool, error) {
+	if !slices.ContainsFunc(links, func(of link) bool { return of.stays && of.from == l.table && of.to == l.to.table }) {
+		return false, nil
+	}
+	stood, err := tx.PutsBack(RecordRef{l.table, l.id}, RecordRef{l.to.table, l.to.id})
+	if err != nil || !stood {
+		return false, err
+	}
+	entries, err := List(tx, History)
+	if err != nil {
+		return false, err
+	}
+	oldest, ok := oldestOf(entries, tx.undoes)
+	return ok && slices.ContainsFunc(entries, func(e auditlog.Entry) bool {
+		return oldest.Later(e) && touches(e, l.to) && changeOf(e, l.to).Removed()
+	}), nil
 }
 
 // pointless returns the staged records that point to something nobody has, and did not before. What

@@ -87,6 +87,23 @@ func TestAskingAgainChangesNothing(t *testing.T) {
 	}
 }
 
+// A question of a million letters stopped the browser for a minute before anything was sent.
+func TestAQuestionThatIsFarTooLongIsRefused(t *testing.T) {
+	h := household(t)
+	before := h.Store.Dump()
+	long := strings.Repeat("what ", longestQuestion/5) + "?"
+	_, err := h.Answer(t.Context(), long)
+	refused(t, err, ProblemLong)
+	_, err = h.Ask(t.Context(), Question{ID: "q", AnswerID: "a", ConversationID: "c", Text: long})
+	if p := refused(t, err, ProblemLong); p.Field != "text" || !reflect.DeepEqual(p.Args, []any{longestQuestion}) {
+		t.Errorf("%+v", p)
+	}
+	if !reflect.DeepEqual(before, h.Store.Dump()) || len(h.service.asked) > 0 {
+		t.Error("a refused question was kept or sent")
+	}
+	must(h.Answer(t.Context(), long[:longestQuestion]))(t)
+}
+
 func TestQuestionsThatAreRefused(t *testing.T) {
 	h := household(t)
 	_, err := h.Ask(t.Context(), Question{ID: "q", AnswerID: "a", ConversationID: "c", Text: "  "})
@@ -290,14 +307,15 @@ func TestStarter(t *testing.T) {
 		want      Fact
 	}{
 		{AboutBudget, "b-food", Fact{Kind: StartBudget, Name: "Food"}},
+		{AboutGoal, "g-trip", Fact{Kind: StartGoal, Name: "Trip"}},
 		{AboutFinding, finding.ID, Fact{Kind: StartFinding, Name: finding.Says.Name, Count: finding.Says.Count}},
-		{AboutCredit, "", Fact{Kind: StartCredit}}, {AboutRules, "", Fact{Kind: StartRules}}, {AboutHealth, "", Fact{Kind: StartHealth}}, {AboutReport, "", Fact{Kind: StartReport}},
+		{AboutCredit, "", Fact{Kind: StartCredit}}, {AboutRules, "", Fact{Kind: StartRules}}, {AboutHealth, "", Fact{Kind: StartHealth}}, {AboutReport, "", Fact{Kind: StartReport}}, {AboutAllocate, "", Fact{Kind: StartAllocate}},
 	} {
 		if got := must(h.Starter(t.Context(), c.about, c.id))(t); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: %+v", c.about, got)
 		}
 	}
-	for _, about := range []string{AboutBudget, AboutFinding} {
+	for _, about := range []string{AboutBudget, AboutGoal, AboutFinding} {
 		_, err := h.Starter(t.Context(), about, "gone")
 		isError(t, err, kernel.ErrNotFound)
 	}
@@ -313,6 +331,7 @@ func TestAfford(t *testing.T) {
 	}{
 		"later":   {Afforded{State: AffordLater, Short: usd(100), Until: day(3, 31), By: day(5, 1)}, []FactKind{SayNotAfford, SayAffordBy}},
 		"not":     {Afforded{State: AffordNot, Short: usd(100), Until: day(3, 31), Ready: day(6, 1), Missing: []string{"CHF"}}, []FactKind{SayNotAfford, SayNoPace, SayMissing}},
+		"sooner":  {Afforded{State: AffordNot, Short: usd(100), Until: day(3, 31), Sooner: &Sooner{Left: usd(5000)}}, []FactKind{SayNotAfford, SayAffordSooner}},
 		"unclear": {Afforded{State: AffordUnclear, Ready: day(6, 1)}, []FactKind{SayNoPace}},
 		"no cash": {Afforded{State: AffordNoCash}, []FactKind{CannotSay}},
 		"too far": {Afforded{State: AffordTooFar}, []FactKind{CannotSay}},

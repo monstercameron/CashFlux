@@ -26,6 +26,7 @@ func (r *startRecorder) StartSync(_ context.Context, householdID string) error {
 func baseStartStatus() settings.SyncStatus {
 	return settings.SyncStatus{
 		Today:     time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC),
+		CanEdit:   true,
 		State:     settings.SyncSetup,
 		Steps:     []settings.SyncStep{settings.StepServer, settings.StepSignIn, settings.StepStart},
 		Step:      settings.StepStart,
@@ -138,4 +139,73 @@ func TestConnectStartStepStates(t *testing.T) {
 				strings.Contains(text, "copies of both are kept first")
 		})
 	})
+}
+
+type stepRecorder struct {
+	settings.API
+	onFind func()
+}
+
+func (r *stepRecorder) FindServer(_ context.Context, _ string) error {
+	if r.onFind != nil {
+		r.onFind()
+	}
+	return nil
+}
+
+func TestConnectStepTransitionFocusesNextForm(t *testing.T) {
+	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
+	steps := []settings.SyncStep{settings.StepServer, settings.StepSignIn, settings.StepStart}
+	step1 := settings.SyncStatus{Today: today, CanEdit: true, State: settings.SyncOff, Steps: steps, Step: settings.StepServer, SameSite: "https://sync.example"}
+	step2 := settings.SyncStatus{Today: today, CanEdit: true, State: settings.SyncSetup, Steps: steps, Step: settings.StepSignIn, Server: "https://sync.example"}
+
+	var fRef *fake
+	s, f := open(t, "/settings?view=cloud&open=connect", func(f *fake) {
+		fRef = f
+		f.status = &step1
+		f.API = &stepRecorder{API: f.API, onFind: func() { fRef.setStatus(&step2) }}
+	})
+	_ = f
+	s.WaitFor("step 1", has(s, "Step 1 of 3"))
+	if len(s.QueryAll(`[data-drawer-hold]`)) != 1 {
+		t.Fatal("settings connect drawer opened without [data-drawer-hold]; IsForm did not mark it immediate")
+	}
+	s.Press("button", "Next")
+	s.WaitFor("step 2", has(s, "Step 2 of 3"))
+	s.WaitFor("focus in step 2", func() bool {
+		id := s.FocusedID()
+		if id == "" {
+			return false
+		}
+		for _, el := range s.QueryAll(`[role="dialog"] input, [role="dialog"] [role="switch"]`) {
+			if got, _ := el.Attr("id"); got == id {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+// leaving signs out as far as it says.
+type leaving struct {
+	settings.API
+	exit settings.Exit
+}
+
+func (l leaving) SignOut(context.Context) (settings.Exit, error) { return l.exit, nil }
+
+func TestSigningOutSaysHowFarItCame(t *testing.T) {
+	for exit, want := range map[settings.Exit]string{
+		{Deleted: true, Told: true}: "Signed out. Your data stays here and on the server.",
+		{Deleted: true}:             "The server did not answer, so its list may show this device for up to 30 days.",
+		{Told: true}:                "This device could not delete the old sign-in, but the server does not accept it any more.",
+		{}:                          "This device could not delete the sign-in, and the server did not answer. Load the page again, and sign out once more.",
+	} {
+		s, _ := open(t, "/settings?view=cloud", func(f *fake) {
+			f.status = &settings.SyncStatus{Today: time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC), CanEdit: true, State: settings.SyncDone, On: true, Account: "ana", Server: "sync.example"}
+			f.API = leaving{f.API, exit}
+		})
+		s.Press("button", "Sign out")
+		s.WaitFor(want, has(s, want))
+	}
 }

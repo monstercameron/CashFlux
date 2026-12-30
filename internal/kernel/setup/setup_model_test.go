@@ -351,6 +351,9 @@ func checkSetupInvariants(t *testing.T, f *kerneltest.Fixture, area setup.API, m
 		t.Fatalf("run %d step %d: SampleIsMarked violated: page.Sample=%v, model sample=%v examples=%v",
 			run, step, p.Sample, m.sample, m.examples)
 	}
+	if alone, err := area.IsSample(t.Context()); err != nil || alone != p.Sample {
+		t.Fatalf("run %d step %d: IsSample says %v, %v, and the page %v", run, step, alone, err, p.Sample)
+	}
 	hasSampleRecord := slices.ContainsFunc(kerneltest.All(t, f, kernel.Accounts), func(a domain.Account) bool {
 		return a.ID == "sample-checking"
 	})

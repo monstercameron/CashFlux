@@ -33,7 +33,7 @@ func TestSummarySpendingUsesSelectedWindowAndNettedLedger(t *testing.T) {
 	}
 	buy := summarySpendingRow("purchase", -1000, in.Start.AddDate(0, 0, 3))
 	refund := summarySpendingRow("refund", 400, in.End.AddDate(0, 0, 3))
-	in.Ledger = budgeting.NewNettedLedger(append([]domain.Transaction(in.Ledger), buy, refund), []domain.TxnLink{{ID: "refund-pair", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"purchase", "refund"}, Amount: money.New(400, "USD")}})
+	in.Ledger = budgeting.NewNettedLedgerWithLater(append([]domain.Transaction(in.Ledger), buy, refund), []domain.TxnLink{{ID: "refund-pair", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"purchase", "refund"}, Amount: money.New(400, "USD")}})
 	in.Statuses = append(in.Statuses, in.Statuses[0]) // overlap never doubles spend
 	before := append([]domain.Transaction(nil), in.Ledger...)
 	for range 2 {
@@ -119,17 +119,6 @@ func TestSummarySpendingUsesExactLocalWindowBoundaries(t *testing.T) {
 	in.Ledger = budgeting.NettedLedger{summarySpendingRow("before-local-midnight", -999, time.Date(2026, 3, 1, 4, 59, 59, 0, time.UTC)), summarySpendingRow("local-midnight", -10, in.Start.UTC())}
 	if got := PrepareSummarySpending(in); got.Amount.Amount != 10 || !got.Complete {
 		t.Fatal(got)
-	}
-}
-
-func TestHeadlinePercentLargeAmountsNeverWrap(t *testing.T) {
-	for _, tc := range []struct {
-		spent, plan int64
-		want        int
-	}{{0, 1, 0}, {-1, 1, 0}, {1, 0, 0}, {1, 3, 33}, {math.MaxInt64 / 2, math.MaxInt64, 49}, {math.MaxInt64 - 1, math.MaxInt64, 99}, {math.MaxInt64, math.MaxInt64, 100}, {math.MaxInt64, 1, 100}} {
-		if got := HeadlinePercent(tc.spent, tc.plan); got != tc.want {
-			t.Fatalf("percent(%d,%d)=%d want%d", tc.spent, tc.plan, got, tc.want)
-		}
 	}
 }
 

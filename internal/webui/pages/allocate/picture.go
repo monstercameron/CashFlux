@@ -26,13 +26,8 @@ const (
 	restID   = "rest"
 )
 
-// takers are the places that get something or whose amount somebody chose, in their order.
-func takers(plan allocation.Plan) []allocation.Place {
-	return slices.DeleteFunc(slices.Clone(plan.Places), func(p allocation.Place) bool { return p.Gets == nil || p.Gets.IsZero() && !p.Fixed })
-}
-
 // drawn says that there is a split to draw. Amounts that do not fit into the whole have no picture.
-func (s sheet) drawn() bool { return s.Amount != nil && s.Over == nil && len(takers(s.Plan)) > 0 }
+func (s sheet) drawn() bool { return s.Amount != nil && s.Over == nil && len(s.Takers()) > 0 }
 
 // picture shows the money going to its places, each as thick as its amount. Pressing a place brings up
 // its amount, and dragging that moves the others with it.
@@ -70,7 +65,7 @@ func pictureTitle(ctx context.Context, s sheet) string {
 // ends are the places in their order, then the ones without room as one, then what stays. The place
 // whose amount can be dragged always has its own end.
 func ends(ctx context.Context, s sheet, chosen string) []design.FlowEnd {
-	places := takers(s.Plan)
+	places := s.Takers()
 	room := len(places)
 	if room > mostDrawn+1 {
 		room = mostDrawn
@@ -92,7 +87,7 @@ func ends(ctx context.Context, s sheet, chosen string) []design.FlowEnd {
 		if err != nil {
 			return nil // more than an amount can hold, and then there is no plan
 		}
-		out = append(out, design.FlowEnd{ID: othersID, Name: i18n.Plural(ctx, "web.allocate.picture.others", float64(len(others)), i18n.Int("count", len(others))),
+		out = append(out, design.FlowEnd{ID: othersID, Name: design.Plural(ctx, "web.allocate.picture.others", len(others)),
 			Amount: total, Kind: design.FlowRest})
 	}
 	if !s.Rest.IsZero() {

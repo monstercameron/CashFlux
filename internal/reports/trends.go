@@ -47,7 +47,7 @@ func CategoryTrends(txns []domain.Transaction, bounds []time.Time, rates currenc
 		byID[id][i] += amount
 	}
 	err := visitBuckets(txns, bounds, func(i int, t domain.Transaction) error {
-		if !t.IsExpense() || !t.CountsInReports() {
+		if (!t.IsExpense() && !t.IsMoneyBack()) || !t.CountsInReports() {
 			return nil
 		}
 		if t.HasSplits() {
@@ -68,7 +68,11 @@ func CategoryTrends(txns []domain.Transaction, bounds []time.Time, rates currenc
 		if err != nil {
 			return err
 		}
-		add(t.CategoryID, i, conv.Abs().Amount)
+		amount, err := conv.NegChecked()
+		if err != nil {
+			return err
+		}
+		add(t.CategoryID, i, amount.Amount)
 		return nil
 	})
 	if err != nil {

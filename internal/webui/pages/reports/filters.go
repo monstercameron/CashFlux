@@ -4,9 +4,9 @@ package reports
 
 import (
 	"context"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -48,7 +48,9 @@ func (r *report) filters(ctx context.Context, page rx.Getter[reports.Page]) h.No
 		add(there.accounts, accountKey, all, func(c reports.Choices) []kit.Option { return records(c.Accounts) })
 		return design.Filters(ctx, r.rc, design.FiltersOpts{
 			Filters: filters, Views: r.views(page),
-			Matches: func(t *rx.Track) string { return plural(ctx, "web.reports.filter.matches", page(t).Basis.Transactions) },
+			Matches: func(t *rx.Track) string {
+				return design.Plural(ctx, "web.reports.filter.matches", page(t).Basis.Transactions)
+			},
 		})
 	})
 }
@@ -92,7 +94,15 @@ func (r *report) views(page rx.Getter[reports.Page]) *design.ViewsOpts {
 		Save: func(name string) {
 			view := r.asked(rx.Untracked()).view()
 			view.Time = page(rx.Untracked()).Span.Time
-			r.change.Run(design.RunOpts{Done: kit.Msg("web.reports.saved"), Do: func(ctx context.Context) (kernel.Receipt, error) {
+			trimmed := strings.TrimSpace(name)
+			done := kit.Msg("web.reports.saved")
+			for _, other := range page(rx.Untracked()).Views {
+				if strings.EqualFold(strings.TrimSpace(other.Name), trimmed) {
+					done = kit.Msg("web.filter.replaced", design.Named("name", trimmed))
+					break
+				}
+			}
+			r.change.Run(design.RunOpts{Done: done, Do: func(ctx context.Context) (kernel.Receipt, error) {
 				return r.area.SaveView(ctx, kernel.NewID(), name, view)
 			}})
 		},
@@ -103,8 +113,4 @@ func (r *report) views(page rx.Getter[reports.Page]) *design.ViewsOpts {
 			}})
 		},
 	}
-}
-
-func plural(ctx context.Context, key string, count int, args ...i18n.Arg) string {
-	return i18n.Plural(ctx, key, float64(count), append(args, i18n.Int("count", count))...)
 }

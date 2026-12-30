@@ -107,11 +107,11 @@ func TestWithoutTheKernel(t *testing.T) {
 
 func TestTableOrCards(t *testing.T) {
 	wide := open(t, area{}, false)
-	if tables, heads := len(wide.QueryAll("table")), len(wide.QueryAll("th[scope=row]")); tables != 1 || heads != 7 {
+	if tables, heads := len(wide.QueryAll("table")), len(wide.QueryAll("th[scope=row]")); tables != 1 || heads != 8 {
 		t.Errorf("%d tables with %d named lines", tables, heads)
 	}
 	phone := open(t, area{}, true)
-	if tables, terms := len(phone.QueryAll("table")), len(phone.QueryAll("dt")); tables != 0 || terms != 14 {
+	if tables, terms := len(phone.QueryAll("table")), len(phone.QueryAll("dt")); tables != 0 || terms != 16 {
 		t.Errorf("a phone has %d tables and %d lines on its cards", tables, terms)
 	}
 }
@@ -310,6 +310,9 @@ func TestEveryPromiseIsKept(t *testing.T) {
 		"web.plans.data":          {{file: "internal/webui/pages/plans/page.go", marker: `"web.plans.data"`}},
 		"web.plans.data.free":     {{file: "internal/webui/pages/plans/page.go", marker: `"web.plans.data.free"`}},
 		"web.plans.data.cloud":    {{file: "internal/server/sync_grpc.go", marker: "errWorkspaceEncryptionDowngrade"}},
+		"web.plans.files":         {{file: "internal/webui/pages/plans/page.go", marker: `"web.plans.files"`}},
+		"web.plans.files.free":    {{file: "internal/webui/pages/plans/page.go", marker: `"web.plans.files.free"`}},
+		"web.plans.files.cloud":   {{file: "internal/appstate/ownchanges.go", marker: "clean = withoutContents"}},
 		"web.plans.account":       {{file: "internal/webui/pages/plans/page.go", marker: `"web.plans.account"`}},
 		"web.plans.account.free":  {{file: "internal/webui/pages/plans/page.go", marker: `"web.plans.account.free"`}},
 		"web.plans.account.cloud": {{file: "internal/server/sync_grpc.go", marker: "syncUser("}},

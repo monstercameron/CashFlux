@@ -150,9 +150,9 @@ func TestPageAboutARecord(t *testing.T) {
 func TestOldSavedViewsAreTranslated(t *testing.T) {
 	_, api := household(t)
 	for name, old := range map[string]tasks.View{
-		"late":   {Lens: tasks.Overdue, Sort: tasks.Smart, Group: tasks.ByStatus, HideDone: true, Search: "tax"},
-		"a to z": {Sort: tasks.ByTitle, Priority: tasks.High},
-		"level":  {Sort: tasks.ByPriority}, "mine": {Sort: tasks.ByHand},
+		"late":        {Lens: tasks.Overdue, Sort: tasks.Smart, Group: tasks.ByStatus, HideDone: true, Search: "tax"},
+		"a to\nz\x00": {Sort: tasks.ByTitle, Priority: tasks.High},
+		"level":       {Sort: tasks.ByPriority}, "mine": {Sort: tasks.ByHand},
 		"board": {Layout: tasks.Board, Group: tasks.ByStatus, Sort: tasks.Smart},
 	} {
 		if _, err := api.SaveView(t.Context(), name, old); err != nil {
@@ -197,6 +197,15 @@ func TestRead(t *testing.T) {
 	}
 }
 
+// With days written as 03/04/2026 for April 3, "3/4" became March 4 of the next year.
+func TestReadTheDayAsTheAppWritesIt(t *testing.T) {
+	f, api := household(t)
+	f.Store.Write(t, "settingskv", kernelread.PreferencesKey, `{"dateStyle":"eu"}`)
+	if got, err := api.Read(t.Context(), "Pay rent 3/4"); err != nil || !got.Fields.Due.Equal(day(time.April, 3)) || got.Fields.Title != "Pay rent" {
+		t.Errorf("got %+v, %v", got, err)
+	}
+}
+
 func TestRescheduleTo(t *testing.T) {
 	f, api := household(t)
 	at := time.Date(2026, time.April, 2, 20, 0, 0, 0, time.FixedZone("", -5*3600))
@@ -221,5 +230,14 @@ func TestOpenShowsSteps(t *testing.T) {
 	}
 	if step, _ := api.Open(t.Context(), "fuel"); step.Row.Parent == nil || step.Row.Parent.ID != "van" || len(step.StepRows) != 0 {
 		t.Errorf("got %+v", step.Row)
+	}
+}
+
+// The app in Spanish understands Spanish days, as the example in the field says.
+func TestReadSpanish(t *testing.T) {
+	f, api := household(t)
+	f.Store.Write(t, "settingskv", kernelread.LanguageKey, "es")
+	if got, err := api.Read(t.Context(), "Llamar al seguro mañana"); err != nil || !got.Fields.Due.Equal(day(time.March, 19)) || got.Fields.Title != "Llamar al seguro" {
+		t.Errorf("got %+v, %v", got, err)
 	}
 }

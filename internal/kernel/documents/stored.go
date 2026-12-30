@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/importtrail"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/ofx"
 	"github.com/monstercameron/CashFlux/internal/statement"
@@ -86,11 +87,15 @@ func (h head) live() bool { return h.finished() && h.Taken.IsZero() }
 
 // layout is how the lines of a file are read.
 type layout struct {
-	Bank        bool      `json:"bank,omitempty"` // OFX, which has no columns
-	Header      []string  `json:"header,omitempty"`
-	Separator   rune      `json:"separator,omitempty"`
-	Spreadsheet bool      `json:"spreadsheet,omitempty"`
-	Last        time.Time `json:"last,omitzero"`
+	Bank        bool     `json:"bank,omitempty"` // OFX, which has no columns
+	Header      []string `json:"header,omitempty"`
+	Separator   rune     `json:"separator,omitempty"`
+	Spreadsheet bool     `json:"spreadsheet,omitempty"`
+	From1904    bool     `json:"from1904,omitempty"` // the numbers of its days count from January 1, 1904
+	// The end of a printed statement in either order, and the order that its headings show: see statement.Source.
+	Last         time.Time           `json:"last,omitzero"`
+	LastDayFirst time.Time           `json:"lastDayFirst,omitzero"`
+	Shown        statement.DateOrder `json:"shown,omitempty"`
 	// Cut: the file ends too early. CutLine is the number of the line that is not whole, if one is.
 	Cut      bool              `json:"cut,omitempty"`
 	CutLine  int               `json:"cutLine,omitempty"`
@@ -106,6 +111,9 @@ type layout struct {
 	End      *int64    `json:"end,omitempty"`
 	Begin    time.Time `json:"begin,omitzero"`
 	Until    time.Time `json:"until,omitzero"`
+	// Sheet is the worksheet of a file that has several, and Omitted is what of the file is in no import.
+	Sheet   string              `json:"sheet,omitempty"`
+	Omitted []statement.Omitted `json:"omitted,omitempty"`
 	// Printed: the balances are as a statement prints them, which is what is owed for a debt.
 	Printed bool `json:"printed,omitempty"`
 }
@@ -123,13 +131,19 @@ type line struct {
 	Number int              `json:"n,omitempty"`
 	Raw    string           `json:"raw,omitempty"`
 	Bank   *ofx.Transaction `json:"bank,omitempty"`
+	// Section is the heading above the line in a printed statement, when it says the direction of the line.
+	Section string `json:"section,omitempty"`
 	// Purchase is what a line of a receipt or a list of orders stands for. Bad says why there is none.
 	Purchase *purchase      `json:"purchase,omitempty"`
 	Bad      statement.Flaw `json:"bad,omitempty"`
 	// Edit replaces what the line says. A line that a person added has nothing else.
 	Edit *edit `json:"edit,omitempty"`
+	// Direction is what a person said when the file does not say whether the money of the line came or went.
+	Direction statement.Meaning `json:"direction,omitempty"`
 	// CategoryID is what a person chose, also when that is no category at all.
 	CategoryID *string `json:"category,omitempty"`
+	// AsIncome is set when a person said that a line is income although its category is for spending.
+	AsIncome bool `json:"asIncome,omitempty"`
 	// ProposedID is a category an AI service proposed, not accepted yet.
 	ProposedID string   `json:"proposed,omitempty"`
 	FromID     string   `json:"from,omitempty"`
@@ -152,47 +166,61 @@ type decided struct {
 	// IDs are the payments of a receipt or an order. WaitingID is the receipt a line pays.
 	IDs       []string `json:"payments,omitempty"`
 	WaitingID string   `json:"waiting,omitempty"`
-	// Beside are the transactions that were there when a person said that the line is a payment of its
-	// own. One that comes later is compared all the same.
+	// Beside are the transactions that a person was shown when they said that the line is a payment of its
+	// own. Any other one is compared all the same.
 	Beside []string `json:"beside,omitempty"`
 }
 
 // outcome is what became of a line when the import was added.
 type outcome struct {
 	State State `json:"state"`
-	// Key says which line it is, in any file of this account. BankID is the bank's own number.
-	Key    string `json:"key"`
-	BankID string `json:"bankId,omitempty"`
+	// Outcome says which line it is and which transaction it became.
+	importtrail.Outcome
+	Balance *int64 `json:"balance,omitempty"`
+	// CalledOff is the word of the bank for a payment that did not happen.
+	CalledOff string `json:"calledOff,omitempty"`
 
-	Day      time.Time `json:"day,omitzero"`
-	Text     string    `json:"text,omitempty"`
-	Amount   *int64    `json:"amount,omitempty"`
-	Currency string    `json:"currency,omitempty"`
-	Balance  *int64    `json:"balance,omitempty"`
-
-	TransactionID string `json:"transaction,omitempty"`
 	// Booked are the transactions this import added for it, and Print what they said then.
 	Booked []string          `json:"booked,omitempty"`
 	Print  map[string]string `json:"print,omitempty"`
 	// Joined is a transaction that was there and became the other side of a transfer.
 	Joined *joined `json:"joined,omitempty"`
-	// Kept: the import was taken back, but a person wanted to keep this transaction.
-	Kept bool `json:"kept,omitempty"`
 	// Waits: a receipt or an order without its payment.
 	Waits bool `json:"waits,omitempty"`
 	// Divided are payments that a receipt divided, and LinkID ties those of an order.
 	Divided []wasDivided `json:"divided,omitempty"`
 	LinkID  string       `json:"link,omitempty"`
+	// Settled is there when the line gave the payment that was there another amount.
+	Settled *settled `json:"settled,omitempty"`
+	// TakenOut is the payment that this line called off, when a person had it taken out of the books.
+	TakenOut *takenOut `json:"takenOut,omitempty"`
+}
+
+// ties are what a transaction lost when it was deleted or became one side of a transfer.
+type ties struct {
+	ID string `json:"id"`
+	// Links and DebtPayments are those it was part of until then, and Gained the ids of the links it got.
+	Links        []domain.TxnLink         `json:"links,omitempty"`
+	DebtPayments []domain.DebtPaymentLink `json:"debtPayments,omitempty"`
+	Gained       []string                 `json:"gained,omitempty"`
+	// Costs are the ids of the shared costs that it paid.
+	Costs []string `json:"costs,omitempty"`
 }
 
 // joined is what a transaction was before it became one side of a transfer, and after.
 type joined struct {
-	ID            string `json:"id"`
-	CategoryID    string `json:"category,omitempty"`
-	OtherID       string `json:"other,omitempty"`
-	GroupID       string `json:"group,omitempty"`
-	BecameOtherID string `json:"becameOther"`
-	BecameGroupID string `json:"becameGroup"`
+	ties
+	CategoryID       string                 `json:"category,omitempty"`
+	Splits           []domain.CategorySplit `json:"splits,omitempty"`
+	MoneyBack        bool                   `json:"moneyBack,omitempty"`
+	BillAccountID    string                 `json:"billAccount,omitempty"`
+	SubscriptionName string                 `json:"subscription,omitempty"`
+	OtherID          string                 `json:"other,omitempty"`
+	GroupID          string                 `json:"group,omitempty"`
+	BecameOtherID    string                 `json:"becameOther"`
+	BecameGroupID    string                 `json:"becameGroup"`
+	// Aside is the category that it had before it was marked as money back.
+	Aside json.RawMessage `json:"aside,omitempty"`
 }
 
 func readHead(r kernel.Reader, id string) (head, bool, error) {
@@ -235,14 +263,7 @@ func openReview(r kernel.Reader, id string) (*imported, error) {
 }
 
 func readJSON(r kernel.Reader, name string, to any) (bool, error) {
-	text, ok, err := kernel.Value(r, kernel.Values, name)
-	if err != nil || !ok || text == "" {
-		return false, err
-	}
-	if err := json.Unmarshal([]byte(text), to); err != nil {
-		return false, fmt.Errorf("documents: decode %q: %w", name, err)
-	}
-	return true, nil
+	return kernel.ReadSaved(r, kernel.Values, name, to)
 }
 
 func writeJSON(tx *kernel.Tx, name string, value any) error {
@@ -267,7 +288,11 @@ func (in *imported) write(tx *kernel.Tx) error {
 			return err
 		}
 	}
-	return writeJSON(tx, draftName(in.ID), draft{Head: in.head, Lines: in.lines})
+	raw, err := json.Marshal(draft{Head: in.head, Lines: in.lines})
+	if err != nil {
+		return fmt.Errorf("documents: encode %q: %w", draftName(in.ID), err)
+	}
+	return kernel.SetRead(tx, kernel.Values, draftName(in.ID), string(raw))
 }
 
 // forget removes the draft of an import and the file that waits.

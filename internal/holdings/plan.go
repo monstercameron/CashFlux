@@ -4,6 +4,7 @@ package holdings
 
 import (
 	"reflect"
+	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -16,13 +17,17 @@ type Step struct {
 	Row    Row
 	Before *domain.Holding
 	After  domain.Holding
+	// Split means that the list has another number of shares at the same cost, see Position.IsSplit. After has
+	// the purchases with their part of the new shares, unless somebody says that it was none.
+	Split bool
 	// Same means that the list changes nothing.
 	Same bool
 }
 
 // Plan works out what a list changes in the holdings of an account, whose prices are those of a day.
-// missing are the holdings the list does not have; whether they were sold only a person can say.
-func Plan(held []domain.Holding, list List, code string, day time.Time) (steps []Step, missing []domain.Holding, leftOut []LeftOut, err error) {
+// missing are the holdings the list does not have; whether they were sold only a person can say. notSplit are the
+// ids of holdings whose shares were not split, whatever it looks like.
+func Plan(held []domain.Holding, list List, code string, day time.Time, notSplit ...string) (steps []Step, missing []domain.Holding, leftOut []LeftOut, err error) {
 	byKey := map[string][]int{}
 	for i, h := range held {
 		key, name := keyOf(h.Ticker, h.Name), keyOf("", h.Name)
@@ -64,7 +69,7 @@ func Plan(held []domain.Holding, list List, code string, day time.Time) (steps [
 				row.withoutQuote()
 			}
 		}
-		if step.After, err = apply(step.Before, row, code, list.units, day); err != nil {
+		if step.After, step.Split, err = apply(step.Before, row, code, list.units, day, notSplit); err != nil {
 			return nil, nil, nil, err
 		}
 		if step.Before != nil {
@@ -100,8 +105,7 @@ func rewritten(h domain.Holding, code string, units currency.Units) (domain.Hold
 // apply writes what a row says into a holding and leaves alone what it does not say. Only the cost
 // becomes unknown when the number of shares changes and the row has no cost: nobody has said what the
 // other shares cost. A price from after the day of the list is newer than the list, so it stays.
-func apply(before *domain.Holding, row Row, code string, units currency.Units, day time.Time) (domain.Holding, error) {
-	var h domain.Holding
+func apply(before *domain.Holding, row Row, code string, units currency.Units, day time.Time, notSplit []string) (h domain.Holding, split bool, err error) {
 	switch {
 	case before != nil:
 		h = *before
@@ -110,9 +114,14 @@ func apply(before *domain.Holding, row Row, code string, units currency.Units, d
 	}
 	p, err := Read(h, code, units)
 	if err != nil {
-		return h, err
+		return h, false, err
 	}
+	split = p.IsSplit(row.Shares, row.Cost)
 	switch {
+	case split && !slices.Contains(notSplit, h.ID):
+		if p, err = p.Split(row.Shares); err != nil {
+			return h, split, err
+		}
 	case row.Cost != nil:
 		p.Cost = row.Cost
 	case row.Shares != p.Shares:
@@ -123,7 +132,7 @@ func apply(before *domain.Holding, row Row, code string, units currency.Units, d
 		p.Price, h.PriceAsOf = row.Price, day
 	}
 	if h, err = p.Write(h); err != nil {
-		return h, err
+		return h, split, err
 	}
 	for to, text := range map[*string]string{&h.Ticker: row.Ticker, &h.Name: row.Name, &h.AssetClass: row.Kind, &h.Sector: row.Sector, &h.Region: row.Region} {
 		if text != "" {
@@ -134,7 +143,8 @@ func apply(before *domain.Holding, row Row, code string, units currency.Units, d
 		h.Name = h.Ticker
 	}
 	if p, err = Read(h, code, units); err != nil {
-		return h, err
+		return h, split, err
 	}
-	return p.Write(h) // the purchases have the last word on the cost
+	h, err = p.Write(h) // the purchases have the last word on the cost
+	return h, split, err
 }

@@ -4,6 +4,7 @@ package credit
 
 import (
 	"context"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -29,13 +30,14 @@ func course(ctx context.Context, page rx.Getter[credit.Page]) h.Node {
 			return out
 		}
 	}
+	language := design.Tongue(ctx)
 	return design.Showpiece(ctx, design.ShowpieceOpts{
 		ID:    "cards",
-		Title: kit.Fn(func(t *rx.Track) string { return changed(ctx, page(t)) }),
+		Title: kit.Fn(func(t *rx.Track) string { _ = language(t); return changed(ctx, page(t)) }),
 		Picture: design.LinePicture(design.LineOpts{
 			Line: line(func(p credit.Point) money.Money { return p.Owed }), Name: kit.Msg("web.credit.course.owed"),
 			Other: line(func(p credit.Point) money.Money { return p.Target }), OtherName: kit.Msg("web.credit.course.target"),
-			Today: page(rx.Untracked()).Today,
+			Today: func(t *rx.Track) time.Time { return page(t).Today },
 		}),
 		Note: func(t *rx.Track) []design.Sentence {
 			if n := page(t).History.LeftOut; n > 0 {
@@ -53,6 +55,6 @@ func changed(ctx context.Context, p credit.Page) string {
 	if len(p.History.Points) < 2 {
 		return i18n.T(ctx, "web.credit.course")
 	}
-	return i18n.T(ctx, whose(p, "web.credit.course."+string(p.History.Way)), i18n.Str("member", p.Member),
+	return i18n.T(ctx, whose(p, "web.credit.course."+string(p.History.Way)), design.Named("member", p.Member),
 		i18n.Str("amount", design.AmountText(p.History.Change)), i18n.Str("day", design.DaySaid(p.History.Since, design.DayFull)))
 }

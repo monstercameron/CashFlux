@@ -27,11 +27,11 @@ func TestReadPageBooksMatchesFullReadBooks(t *testing.T) {
 			if err != nil {
 				return struct{}{}, err
 			}
-			wantFound, err := full.findings()
+			wantFound, err := full.computeFindings()
 			if err != nil {
 				return struct{}{}, err
 			}
-			gotFound, err := light.findings()
+			gotFound, err := light.computeFindings()
 			if err != nil {
 				return struct{}{}, err
 			}

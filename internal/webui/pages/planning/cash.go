@@ -71,9 +71,9 @@ func cashOpening(ctx context.Context, c planning.Cash) *design.Opening {
 	case planning.CashNothingDue:
 		return nil
 	case planning.CashRunsOut:
-		answer = append(answer, say("cash.out", figure("amount", c.Trouble.Amount, design.Bad), design.Word("day", on(ctx, c.Trouble.Day, c.Today))), say("cash.counts"))
+		answer = append(answer, say("cash.out", figure("amount", c.Trouble.Amount, design.Bad), design.Word("day", design.OnDay(ctx, c.Trouble.Day, c.Today))), say("cash.counts"))
 	case planning.CashBelowKeep:
-		answer = append(answer, say("cash.keep", figure("amount", c.Trouble.Amount, design.Watch), design.Word("day", on(ctx, c.Trouble.Day, c.Today))), say("cash.counts"))
+		answer = append(answer, say("cash.keep", figure("amount", c.Trouble.Amount, design.Watch), design.Word("day", design.OnDay(ctx, c.Trouble.Day, c.Today))), say("cash.counts"))
 	default:
 		answer = append(answer, say("cash.lasts", figure("amount", c.Low.Amount, design.Plain), design.Word("day", design.Day(ctx, c.To, c.Today))))
 	}
@@ -143,6 +143,8 @@ func moveRow(ctx context.Context, c planning.Cash, move planning.CashGroup) desi
 		fact := design.Fact{Text: design.DayAlone(ctx, due, c.Today)}
 		if move.Overdue && i == 0 {
 			fact = design.Fact{Text: msg(ctx, "cash.overdue", i18n.Str("day", fact.Text)), Tone: design.Bad}
+		} else if due.Before(c.Today) {
+			fact.Text = msg(ctx, "cash.since", i18n.Str("day", fact.Text))
 		}
 		row.Facts = append(row.Facts, fact)
 	}

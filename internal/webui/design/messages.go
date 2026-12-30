@@ -7,7 +7,6 @@ import (
 	"maps"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -32,6 +31,12 @@ type Toaster struct {
 	region *h.ElRef
 	// height is how high the messages are, in pixels.
 	height *rx.Signal[float64]
+	// pageStart is where the page begins beside the list of pages, in pixels.
+	pageStart *rx.Signal[float64]
+	// kept is the height that an open drawer or question keeps free, see keepRoom.
+	kept *rx.Signal[float64]
+	// keptFor is what keeps more than the messages take, or nil.
+	keptFor *h.ElRef
 	// flow puts the messages below the page when they would cover more than half the room between the
 	// header and the bottom edge of the window.
 	flow *rx.Signal[bool]
@@ -42,18 +47,27 @@ type Toaster struct {
 	guards map[string]func()
 	// up is the id in the document of each message that has a name, while it is up.
 	up    map[string]string
+	order []string
 	shown int
+	// says is the wording of the message saysID, which can change while it is up.
+	says   func() widgets.Toast
+	saysID string
+	// offer is the Undo in it, or nil.
+	offer *offer
+	// replacing counts in-flight commands that will show a new outcome message.
+	replacing int
 	// focused and pointed say why the time stands still.
 	focused, pointed bool
 	// pointerDown tracks whether a pointer press is active. keyNav is true after a real keyboard
 	// navigation event (cleared on pointerdown/touchstart/focusout). recentPointer stays true for
-	// restingClickGuard after pointer/touch events via rx.After so a touch double-tap sequence
-	// (pointerdown -> pointerup -> focusin -> click) cannot bypass the accidental-action guard,
-	// while screen-reader virtual focus (with no recent pointer/touch) still activates immediately.
+	// restingClickGuard after pointer/touch events via one reused timer so a touch double-tap
+	// sequence (pointerdown -> pointerup -> focusin -> click) cannot bypass the accidental-action
+	// guard, while screen-reader virtual focus (with no recent pointer/touch) activates immediately.
 	pointerDown   bool
 	keyNav        bool
 	recentPointer bool
 	pointerGen    uint64
+	pointerTimer  *time.Timer
 	focusedByKey  bool
 	// pointerKnown, pointerX and pointerY track the last non-touch pointer position. waitingMove stays
 	// true after Show until the pointer moves to a new place, so a message appearing under a resting
@@ -64,6 +78,10 @@ type Toaster struct {
 	waitingMove  bool
 	// left is where the focus was before it went to a message.
 	left *h.ElRef
+	// leftPlace finds that place again when its row was drawn anew in the meantime.
+	leftPlace place
+	// spot is the last control outside of the messages that had the focus.
+	spot spot
 }
 
 // messageClock is the time a message stays.
@@ -74,22 +92,33 @@ type messageClock struct {
 
 func newToaster(ctx context.Context) *Toaster {
 	m := &Toaster{
-		app: ctx, region: &h.ElRef{}, height: rx.New(0.0), flow: rx.New(false),
+		app: ctx, region: &h.ElRef{}, height: rx.New(0.0), pageStart: rx.New(0.0), kept: rx.New(0.0), flow: rx.New(false),
 		clocks: map[string]*messageClock{}, guards: map[string]func(){}, up: map[string]string{},
 	}
-	m.Toaster = widgets.NewToaster(ctx, widgets.ToasterOpts{OnDismiss: m.gone, Common: kit.Common{Attrs: []h.Item{
-		h.OnMount(m.measure), h.Ref(m.region),
-		h.BindAttr("data-flow", said(m.flow.Get)),
-		h.OnDocument("keydown", m.tab, h.Capture()),
-		h.OnDocument("focusin", m.noteFocus, h.Capture()),
-		h.OnDocument("pointermove", m.notePointer, h.Capture()),
-		h.OnDocument("pointerdown", m.notePointerDown, h.Capture()),
-		h.OnDocument("touchstart", m.noteTouchStart, h.Capture()),
-		h.OnDocument("pointerup", m.notePointerUp, h.Capture()),
-		h.OnDocument("pointercancel", m.notePointerUp, h.Capture()),
-		h.OnFocusIn(m.focusEntered), h.OnFocusOut(m.focusLeft),
-		h.OnPointerEnter(m.pointerOver), h.OnPointerMove(m.pointerOver), h.OnPointerLeave(func(h.Event) { m.hold(&m.pointed, false) }),
-	}}})
+	rx.OnCleanup(ctx, m.stopPointerTimer)
+	m.Toaster = widgets.NewToaster(ctx, widgets.ToasterOpts{
+		// Wide enough for a name and its sentence, so that a message stays low and covers little of the page.
+		Width: widgets.ToastWidthPanel,
+		OnDismiss: func(id string) {
+			m.gone(id)
+			rx.AfterCommit(m.app, m.leaveToast)
+		},
+		Common: kit.Common{Attrs: []h.Item{
+			h.OnMount(m.measure), h.OnMount(m.watchFocus), h.Ref(m.region),
+			h.BindAttr("data-flow", said(m.flow.Get)),
+			h.OnDocument("keydown", m.tab, h.Capture()),
+			h.OnDocument("focusin", func(e h.Event) { m.noteFocus(e); m.leaveRoom(e) }, h.Capture()),
+			h.OnDocument("input", m.giveRoomBack, h.Capture()),
+			h.OnDocument("scroll", m.giveRoomBack, h.Capture()),
+			h.OnDocument("click", m.pressed, h.Capture()),
+			h.OnDocument("pointermove", m.notePointer, h.Capture()),
+			h.OnDocument("pointerdown", m.notePointerDown, h.Capture()),
+			h.OnDocument("touchstart", m.noteTouchStart, h.Capture()),
+			h.OnDocument("pointerup", m.notePointerUp, h.Capture()),
+			h.OnDocument("pointercancel", m.notePointerUp, h.Capture()),
+			h.OnFocusIn(m.focusEntered), h.OnFocusOut(m.focusLeft),
+			h.OnPointerEnter(m.pointerOver), h.OnPointerMove(m.pointerOver), h.OnPointerLeave(func(h.Event) { m.hold(&m.pointed, false) }),
+		}}})
 	return m
 }
 
@@ -141,6 +170,10 @@ func (m *Toaster) Show(toast widgets.Toast) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	shownID = id
+	if m.saysID == id {
+		m.says, m.saysID, m.offer = nil, "", nil // another message took its place
+	}
+	m.order = append(slices.DeleteFunc(m.order, func(s string) bool { return s == id }), id)
 	if m.guards == nil {
 		m.guards = map[string]func(){}
 	}
@@ -212,7 +245,7 @@ func (m *Toaster) allowFocusActivation() bool {
 	return !m.recentPointer
 }
 
-// markRecentPointer records a pointer/touch event and clears it after restingClickGuard.
+// markRecentPointer records a pointer/touch event and resets one reused timer for restingClickGuard.
 func (m *Toaster) markRecentPointer(down bool) {
 	m.mu.Lock()
 	m.pointerDown = down
@@ -220,20 +253,30 @@ func (m *Toaster) markRecentPointer(down bool) {
 		m.keyNav = false
 	}
 	m.recentPointer = true
-	m.pointerGen++
-	gen := m.pointerGen
-	m.mu.Unlock()
-	if m.app != nil {
-		if _, ok := rx.OwnerFromContext(m.app); ok {
-			rx.After(m.app, restingClickGuard, func() {
-				m.mu.Lock()
-				if m.pointerGen == gen {
-					m.recentPointer = false
-				}
-				m.mu.Unlock()
-			})
-		}
+	if m.pointerTimer != nil && m.pointerTimer.Stop() {
+		m.pointerTimer.Reset(restingClickGuard)
+	} else {
+		m.pointerGen++
+		gen := m.pointerGen
+		m.pointerTimer = time.AfterFunc(restingClickGuard, func() {
+			m.mu.Lock()
+			if m.pointerGen == gen {
+				m.recentPointer = false
+			}
+			m.mu.Unlock()
+		})
 	}
+	m.mu.Unlock()
+}
+
+func (m *Toaster) stopPointerTimer() {
+	m.mu.Lock()
+	m.pointerGen++
+	if m.pointerTimer != nil {
+		m.pointerTimer.Stop()
+		m.pointerTimer = nil
+	}
+	m.mu.Unlock()
 }
 
 func (m *Toaster) notePointerDown(e h.Event) {
@@ -291,6 +334,10 @@ func (m *Toaster) gone(id string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	maps.DeleteFunc(m.up, func(_, up string) bool { return up == id })
+	if m.saysID == id {
+		m.says, m.saysID, m.offer = nil, "", nil
+	}
+	m.order = slices.DeleteFunc(m.order, func(s string) bool { return s == id })
 	if clock := m.clocks[id]; clock != nil {
 		clock.halt()
 		delete(m.clocks, id)
@@ -377,9 +424,18 @@ func (m *Toaster) pointerHold(pointerType string) {
 func (m *Toaster) measure(ctx context.Context, el *h.ElRef) {
 	size, view := observers.ElementSize(ctx, el), observers.ViewportSize(ctx)
 	bar := Use(ctx).bar
+	if page := el.Closest("body").Find("main"); page.IsConnected() {
+		width := observers.ElementSize(ctx, page) // which changes when the list of pages comes or goes
+		rx.WatchSync(ctx, func(t *rx.Track) {
+			width(t)
+			view(t)
+			m.pageStart.Set(page.BoundingRect().Left)
+		})
+	}
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		height := size(t).Height
 		m.height.Set(height)
+		m.keepRoom(height, topSurface(el))
 		bottom := 0.0
 		if b := el.Closest("body").Find("[data-bottom-bar]"); b.IsConnected() {
 			bottom = b.BoundingRect().Height
@@ -395,67 +451,40 @@ func (m *Toaster) measure(ctx context.Context, el *h.ElRef) {
 	})
 }
 
-// noteFocus remembers the last focused control outside the toast region so Undo can return focus there.
-func (m *Toaster) noteFocus(h.Event) {
-	if m.region == nil {
-		return
+// keepRoom gives what is open more room when the messages grow. When they shrink or go it keeps what it
+// has: its buttons stand on that room, and would drop from under a finger that is on its way to Save.
+func (m *Toaster) keepRoom(height float64, open *h.ElRef) {
+	keeps := open != nil && height < m.kept.Peek()
+	m.mu.Lock()
+	if m.keptFor = nil; keeps {
+		m.keptFor = open
 	}
-	body := m.region.Closest("body")
-	if !body.IsConnected() {
-		return
-	}
-	el := body.Find(":focus")
-	if !el.IsConnected() || el.Closest("[data-toast-width]").IsConnected() || focusLost(body) {
-		return
-	}
-	m.left = el
-}
-
-// leaveToast moves focus out of a toast whose action just dismissed it, even while its exit transition
-// keeps the button momentarily mounted.
-func (m *Toaster) leaveToast() {
-	if m.region == nil {
-		return
-	}
-	body := m.region.Closest("body")
-	if !body.IsConnected() || (!focusLost(body) && !holdsFocus(m.region)) {
-		return
-	}
-	if target := m.focusTarget(body); target != nil {
-		m.left = nil
-		target.Focus()
+	m.mu.Unlock()
+	if !keeps {
+		m.kept.Set(height)
 	}
 }
 
-// restoreFocus returns focus after a toast closes, preventing focus from dropping to body.
-func (m *Toaster) restoreFocus() {
-	if m.region == nil {
-		return
-	}
-	body := m.region.Closest("body")
-	if !body.IsConnected() || !focusLost(body) {
-		return
-	}
-	if target := m.focusTarget(body); target != nil {
-		m.left = nil
-		target.Focus()
+// giveRoomBack takes away the room that no message needs any more, once somebody types or scrolls: nobody is
+// about to press a button then. A press or a focus is no such moment, it may be the one on Save.
+func (m *Toaster) giveRoomBack(h.Event) {
+	m.mu.Lock()
+	kept := m.keptFor != nil
+	m.keptFor = nil
+	m.mu.Unlock()
+	if kept {
+		m.kept.Set(m.height.Peek())
 	}
 }
 
-func (m *Toaster) focusTarget(body *h.ElRef) *h.ElRef {
-	if m.left != nil && m.left.IsConnected() {
-		return m.left
+// leaveRoom takes it away as well when what kept it has closed.
+func (m *Toaster) leaveRoom(e h.Event) {
+	m.mu.Lock()
+	gone := m.keptFor != nil && !m.keptFor.IsConnected()
+	m.mu.Unlock()
+	if gone {
+		m.giveRoomBack(e)
 	}
-	if top := topSurface(m.region); top != nil {
-		return top
-	}
-	if h1 := body.Find("[data-page] h1"); h1.IsConnected() {
-		return h1
-	}
-	if main := body.Find("main"); main.IsConnected() {
-		return main
-	}
-	return nil
 }
 
 // flowsBelow reports whether floating messages would cover more than half the room between the header
@@ -473,127 +502,4 @@ func flowsBelow(was bool, message, window, bar, bottom float64) bool {
 		return true
 	}
 	return message*2 > usable
-}
-
-// openSurface is a drawer, a question, the picture viewer or a command list that is open.
-const openSurface = `[aria-modal="true"]:is([role="dialog"], [role="alertdialog"])`
-
-func isAltZ(e h.Event) bool {
-	return isAltZData(e.Key(), e.Code(), e.AltKey(), e.CtrlKey(), e.MetaKey(), e.ShiftKey())
-}
-
-func isAltZData(key, code string, alt, ctrl, meta, shift bool) bool {
-	return (strings.EqualFold(key, "z") || code == "KeyZ") && alt && !ctrl && !meta && !shift
-}
-
-func isToastNavKey(e h.Event) bool {
-	return isToastNavKeyData(e.Key(), e.Code(), e.AltKey(), e.CtrlKey(), e.MetaKey(), e.ShiftKey())
-}
-
-func isToastNavKeyData(key, code string, alt, ctrl, meta, shift bool) bool {
-	if isAltZData(key, code, alt, ctrl, meta, shift) {
-		return true
-	}
-	switch key {
-	case "Tab", "F6", "Enter", " ", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight":
-		return true
-	}
-	return false
-}
-
-// tab takes the buttons of the messages in as the last stops of what is open. The focus trap of a dialog
-// knows only what is inside it, and nothing can be added to it: monstercameron/GoWebFrameWerks#245.
-// It hears the key before the trap does.
-func (m *Toaster) tab(e h.Event) {
-	altZ := isAltZ(e)
-	f6 := e.Key() == "F6" && !e.CtrlKey() && !e.MetaKey() && !e.AltKey() && !e.ShiftKey()
-	nav := isToastNavKey(e)
-	m.mu.Lock()
-	m.pointerDown = false
-	if nav {
-		m.keyNav = true
-	}
-	m.mu.Unlock()
-	if altZ || f6 {
-		open := topSurface(m.region)
-		if open != nil {
-			return
-		}
-		said := stops(m.region)
-		if len(said) == 0 {
-			return
-		}
-		if body := m.region.Closest("body"); body.IsConnected() {
-			if el := body.Find(":focus"); el.IsConnected() && !el.Closest("[data-toast-width]").IsConnected() && !focusLost(body) {
-				m.left = el
-			}
-		}
-		m.mu.Lock()
-		m.focusedByKey = true
-		m.mu.Unlock()
-		e.PreventDefault()
-		e.StopPropagation()
-		pickToastStop(said).Focus()
-		return
-	}
-	if e.Key() != "Tab" || e.CtrlKey() || e.MetaKey() || e.AltKey() {
-		return
-	}
-	open := topSurface(m.region)
-	if open == nil {
-		return
-	}
-	said := stops(m.region)
-	if len(said) == 0 {
-		return
-	}
-	theirs, step := stops(open), 1
-	if e.ShiftKey() {
-		step = -1
-	}
-	all := slices.Concat(theirs, said)
-	at := slices.IndexFunc(all, hasFocus)
-	if hasFocus(open) { // the surface itself, as after it opened without a field
-		switch {
-		case step < 0:
-			at = 0
-		case len(theirs) == 0:
-			at = len(all) - 1
-		default:
-			at = -1
-		}
-	}
-	to := (at + step + len(all)) % len(all)
-	if at < 0 || at < len(theirs) && to < len(theirs) {
-		return // the browser goes there by itself
-	}
-	switch {
-	case to < len(theirs):
-		m.left = nil
-	case at < len(theirs):
-		m.left = all[at]
-	}
-	e.PreventDefault()
-	e.StopPropagation()
-	all[to].Focus()
-}
-
-// topSurface is what is open on top, or nil. What lies below it is inert.
-func topSurface(from *h.ElRef) *h.ElRef {
-	open := from.Closest("body").FindAll(openSurface)
-	for _, el := range slices.Backward(open) {
-		if !el.Closest("[inert]").IsConnected() {
-			return el
-		}
-	}
-	return nil
-}
-
-// stops are what Tab reaches inside an element, in order. Of radio buttons that is the chosen one.
-func stops(in *h.ElRef) []*h.ElRef {
-	const reached = `:is(a[href], button, input:not([type="hidden"], [type="radio"]), input[type="radio"]:checked, select, textarea, summary, [tabindex]):not(:disabled, [tabindex="-1"], [inert] *)`
-	return slices.DeleteFunc(in.FindAll(reached), func(el *h.ElRef) bool {
-		r := el.BoundingRect()
-		return r.Width <= 0 || r.Height <= 0
-	})
 }

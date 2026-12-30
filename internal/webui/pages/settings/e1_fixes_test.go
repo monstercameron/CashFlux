@@ -25,13 +25,12 @@ func (s *spyBackup) Backup(ctx context.Context, passphrase string) (settings.Fil
 	return s.API.Backup(ctx, passphrase)
 }
 
-func TestProtectedBackupRefusesEmptyAndWhitespacePassphrase(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		pass string
-	}{
-		{"empty", ""},
-		{"whitespace", "   "},
+func TestProtectedBackupRefusesPassphrase(t *testing.T) {
+	for _, tc := range []struct{ name, pass, says string }{
+		{"empty", "", "Enter a passphrase, or turn off protection."},
+		{"whitespace", "   ", "Enter a passphrase, or turn off protection."},
+		{"short", "four words", "Use 12 characters or more."},
+		{"easy", "password1234", "This is easy to guess."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			spy := &spyBackup{API: page.WholeExample()}
@@ -42,7 +41,7 @@ func TestProtectedBackupRefusesEmptyAndWhitespacePassphrase(t *testing.T) {
 				s.Fill("Type it again", tc.pass)
 			}
 			s.Press("button", "Save backup")
-			s.WaitFor("empty passphrase refusal", has(s, "Enter a passphrase, or turn off protection."))
+			s.WaitFor("the refusal", has(s, tc.says))
 			if got := spy.backups.Load(); got != 0 {
 				t.Fatalf("Backup called %d times with %q passphrase, want 0", got, tc.pass)
 			}

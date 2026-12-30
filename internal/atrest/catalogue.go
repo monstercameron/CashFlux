@@ -168,6 +168,7 @@ var catalogue = []Entry{
 	{"bills:", MustEncrypt, "Bill settings contain payment and household financial data."},
 	{"health:", MustEncrypt, "Health trends are sensitive personal information."},
 	{"benchmark-series", MustEncrypt, "Benchmark data can expose household financial assumptions."},
+	{"notify:answers", MustEncrypt, "What was done with alerts may include amounts and entity details."},
 	{"notify:delivered", MustEncrypt, "Delivery records may include activity and entity details."},
 	{"notify:feed", MustEncrypt, "Notification feed can disclose merchants and amounts."},
 	{"notifhistory", MustEncrypt, "Notification history can reveal household activity."},

@@ -48,9 +48,7 @@ func PickInput[T any](model *validate.TypedForm[T], field widgets.Field, get fun
 		if isReading(ctx) {
 			return pickedText(ctx, b.Value.Peek(), func(ctx context.Context) ([]kit.Option, error) { return options(ctx, model.Peek()) })
 		}
-		found := rx.NewResource(ctx, func(ctx context.Context) ([]kit.Option, error) {
-			return options(ctx, model.Peek())
-		}, rx.WithKeepPrevious[[]kit.Option]())
+		found := reoffered(ctx, func(ctx context.Context) ([]kit.Option, error) { return options(ctx, model.Peek()) })
 		again := rx.Debounce(ctx, restBeforeOptions, found.Refetch)
 		var selfDepth int
 		first := true
@@ -65,7 +63,7 @@ func PickInput[T any](model *validate.TypedForm[T], field widgets.Field, get fun
 			}
 			again()
 		})
-		p := newPicker(ctx, b, found, free, &selfDepth)
+		p := newPicker(ctx, field.Name, b, found, free, &selfDepth)
 		common := controlOf(b)
 		ref := b.Ref
 		if ref == nil {
@@ -86,7 +84,7 @@ func PickInput[T any](model *validate.TypedForm[T], field widgets.Field, get fun
 			OptionsFn: p.fits, Filter: true,
 			Loading:       func(t *rx.Track) bool { _, loaded := found.Data(t); return !loaded && found.Err(t) == nil },
 			LoadError:     func(t *rx.Track) bool { return found.Err(t) != nil },
-			LoadErrorText: kit.Msg("web.load.failed"), NoResults: kit.Msg("web.form.noMatch"),
+			LoadErrorText: kit.Msg("web.load.failed"), NoResults: p.noResults(ctx),
 			Invalid: func(t *rx.Track) bool { return !p.problem(t).Zero() },
 			Error:   kit.Fn(func(t *rx.Track) string { return p.problem(t).Getter(ctx)(t) }),
 		})
@@ -134,17 +132,30 @@ type picker struct {
 	wrong *rx.Signal[kit.Text]
 }
 
-func newPicker(ctx context.Context, b widgets.FieldBinding, found *rx.Resource[[]kit.Option], free bool, selfDepth *int) *picker {
+func newPicker(ctx context.Context, name string, b widgets.FieldBinding, found *rx.Resource[[]kit.Option], free bool, selfDepth *int) *picker {
 	p := &picker{ctx: ctx, b: b, found: found, free: free, selfDepth: selfDepth, typed: rx.New(""), shown: rx.New(""), wrong: rx.NewEqual(kit.Text{}, nil)}
 	p.fits = matching(ctx, found, p.typed)
+	searching(ctx, p.typed)
 	known := ""
+	seenIDs := Remembered(ctx, "pick-seen-"+name, func() map[string]bool { return map[string]bool{} })
 	rx.WatchSync(ctx, func(t *rx.Track) {
+		all, ok := found.Data(t)
+		if ok {
+			for _, o := range all {
+				if o.Value != "" && o.Value != o.Label.Resolve(ctx) {
+					seenIDs[o.Value] = true
+				}
+			}
+		}
 		value := b.Value.Get(t)
 		words, wrong := unfitting(value)
 		p.wrong.Set(wrong)
 		switch {
 		case !wrong.Zero():
 			p.shown.Set(words)
+		case free && ok && value != "" && seenIDs[value] && !slices.ContainsFunc(all, func(o kit.Option) bool { return o.Value == value }):
+			p.shown.Set("")
+			p.wrong.Set(kit.Msg("web.form.choiceGone"))
 		case free || value == known || slices.ContainsFunc(p.fits(t), func(o kit.Option) bool { return o.Value == value }):
 			known = value
 			p.shown.Set(value)
@@ -172,6 +183,20 @@ func (p *picker) leave() {
 }
 
 func (p *picker) problem(t *rx.Track) kit.Text { return firstOf(p.wrong.Get(t), p.b.Error(t)) }
+
+func (p *picker) noResults(ctx context.Context) kit.Text {
+	if !p.free {
+		return kit.Msg("web.form.noMatch")
+	}
+	language := Tongue(ctx)
+	return kit.Fn(func(t *rx.Track) string {
+		language(t)
+		if text := strings.TrimSpace(p.typed.Get(t)); text != "" {
+			return i18n.T(ctx, "web.form.newChoice", i18n.Str("text", text))
+		}
+		return i18n.T(ctx, "web.form.noMatch")
+	})
+}
 
 func (p *picker) setValue(value string) {
 	if p.selfDepth != nil {

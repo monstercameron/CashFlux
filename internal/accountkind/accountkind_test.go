@@ -33,10 +33,11 @@ func TestEveryTypeHasAKind(t *testing.T) {
 	}
 }
 
-// What people own comes before what they owe, on every page.
+// What people own comes before what they owe, on every page. Other stood before Cards and Loans, although it is what is
+// left over.
 func TestTheOrderFollowsTheTwoSides(t *testing.T) {
 	want := []accountkind.Kind{accountkind.Cash, accountkind.Locked, accountkind.Invested, accountkind.Property,
-		accountkind.Other, accountkind.Cards, accountkind.Loans}
+		accountkind.Cards, accountkind.Loans, accountkind.Other}
 	if got := accountkind.All(); !slices.Equal(got, want) {
 		t.Errorf("got %v", got)
 	}

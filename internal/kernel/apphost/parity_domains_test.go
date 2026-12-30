@@ -39,6 +39,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/payoff"
 	"github.com/monstercameron/CashFlux/internal/periodview"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
+	"github.com/monstercameron/CashFlux/internal/repay"
 	"github.com/monstercameron/CashFlux/internal/reports"
 	"github.com/monstercameron/CashFlux/internal/schedulec"
 	"github.com/monstercameron/CashFlux/internal/taxgather"
@@ -286,7 +287,7 @@ func (p *parityChecker) compareIncomeAndSpending() {
 	}
 
 	// Old app path B: netted ledger + reports.IncomeExpenseSeriesFromLedger (MUST match both Reports and Home!).
-	netted := budgeting.NewNettedLedger(txns, links)
+	netted := budgeting.NewNettedLedgerWithLater(txns, links)
 	oldFlows, oldFlowErr := reports.IncomeExpenseSeriesFromLedger(netted, []time.Time{monthStart, todayEnd}, p.rates)
 	if oldFlowErr == nil && len(oldFlows) == 1 {
 		p.cmpMoney("income-spending", "reports netted month income", money.New(oldFlows[0].Income, p.rates.Base), kRep.In.Amount, "")
@@ -374,6 +375,30 @@ func abs64(v int64) int64 {
 	return v
 }
 
+// yearPaidByTransfer adds up what a spending budget's bills took by transfer, month by month up to today (W11).
+func (p *parityChecker) yearPaidByTransfer(id string, covers map[string]bool) int64 {
+	all := p.oldApp.Budgets()
+	b := all[slices.IndexFunc(all, func(b domain.Budget) bool { return b.ID == id })]
+	if b.IsSaving() || b.TrackingOnly {
+		return 0
+	}
+	b.CategoryIDs = budgeting.ScopeOf(b, covers).CategoryIDs
+	total := int64(0)
+	for m := time.January; m <= p.today.Month(); m++ {
+		start := time.Date(p.today.Year(), m, 1, 0, 0, 0, 0, time.UTC)
+		end := start.AddDate(0, 1, 0)
+		booked := slices.DeleteFunc(slices.Clone(p.oldApp.Transactions()), func(t domain.Transaction) bool {
+			return t.Date.Before(start) || !t.Date.Before(end) || t.Date.After(p.now)
+		})
+		paid, err := budgeting.PaidByTransferWithAccounts(b, p.oldApp.Recurring(), booked, budgeting.Known{Accounts: p.oldApp.Accounts(), Categories: p.oldApp.Categories()}, start, end, p.rates.Base, p.rates)
+		if err != nil {
+			return 0
+		}
+		total += paid.Amount
+	}
+	return total
+}
+
 // 4. Budgets with rollover, annual grid, and member scoping.
 func (p *parityChecker) compareBudgets() {
 	allBudgets := p.oldApp.Budgets()
@@ -384,7 +409,7 @@ func (p *parityChecker) compareBudgets() {
 	links := p.oldApp.TxnLinks()
 	cats := p.oldApp.Categories()
 	recs := p.oldApp.Recurring()
-	netted := budgeting.NewNettedLedger(txns, links)
+	netted := budgeting.NewNettedLedgerWithLater(txns, links)
 
 	monthStart := time.Date(p.today.Year(), p.today.Month(), 1, 0, 0, 0, 0, time.UTC)
 	monthEnd := monthStart.AddDate(0, 1, 0)
@@ -447,7 +472,11 @@ func (p *parityChecker) compareBudgets() {
 				if !ok || len(kr.Missing) > 0 {
 					continue
 				}
-				p.cmpMoney("budgets", "annual "+r.BudgetID+" total spent", r.ActualTotal, kr.Spent, "")
+				wanted := ""
+				if paid := p.yearPaidByTransfer(r.BudgetID, covers[r.BudgetID]); paid > 0 && kr.Spent.Amount-r.ActualTotal.Amount == paid {
+					wanted = "W11"
+				}
+				p.cmpMoney("budgets", "annual "+r.BudgetID+" total spent", r.ActualTotal, kr.Spent, wanted)
 				p.cmpMoney("budgets", "annual "+r.BudgetID+" total limit", r.PlanTotal, kr.Planned, "")
 			}
 		}
@@ -618,7 +647,7 @@ func (p *parityChecker) compareDebtPayoff() {
 
 	if len(oldDebtsRaw) > 0 && kDebt.Plan != nil {
 		extra := kDebt.Plan.Edit.Extra.Amount
-		// Read kernel's exact planned debt terms to verify whether any difference is purely W8 (Ahead/Term/Escrow) or W1 (legacy sign).
+		// Read kernel's exact planned debt terms to verify whether any difference is purely W8 (Ahead/MoreMonths/Term/Escrow) or W1 (legacy sign).
 		planned, err := kernel.Query(p.t.Context(), p.host.Kernel, func(r kernel.Reader) ([]kernelread.PlannedDebt, error) {
 			d, err := kernelread.ReadDebts(r, p.now)
 			if err != nil {
@@ -626,19 +655,43 @@ func (p *parityChecker) compareDebtPayoff() {
 			}
 			return d.PlannedDebts()
 		})
-		var kPayoffDebts []payoff.Debt
-		hasRepayTerms := false
+		var kPayoffDebts, converted []payoff.Debt
+		hasRepayTerms, waits := false, false
 		if err == nil {
+			planned = slices.DeleteFunc(planned, func(pd kernelread.PlannedDebt) bool { return pd.Outside != kernelread.InPlan })
 			for _, pd := range planned {
-				if pd.Outside == kernelread.InPlan {
-					kPayoffDebts = append(kPayoffDebts, pd.InBase)
-					if pd.InBase.Ahead > 0 || pd.InBase.Term > 0 || pd.Account.MinPayment.Amount != pd.Terms.Payment {
-						hasRepayTerms = true
-					}
+				for _, other := range planned {
+					pd.Own.Starts = max(pd.Own.Starts, repay.Months(other.Terms.First, pd.Terms.First))
+				}
+				waits = waits || pd.Own.Starts > 0
+				kPayoffDebts, converted = append(kPayoffDebts, pd.Own), append(converted, pd.InBase)
+				if pd.InBase.Ahead != 0 || pd.InBase.Adds != 0 || pd.InBase.MoreMonths != 0 || pd.InBase.Term > 0 || pd.Account.MinPayment.Amount != pd.Terms.Payment {
+					hasRepayTerms = true
 				}
 			}
 		}
 
+		saved := payoff.Avalanche
+		if kDebt.Plan.Edit.By == debt.ByBalance {
+			saved = payoff.Snowball
+		}
+		if target := payoff.Target(kPayoffDebts, saved); target >= 0 {
+			kPayoffDebts[target].TakesExtra = true
+		}
+		// payments is how many payments the last debt of a plan takes (debt.OldOrder.Months).
+		payments := func(plan payoff.Plan) (most int) {
+			for _, d := range plan.Debts {
+				most = max(most, d.Month)
+			}
+			return most
+		}
+		// ownCurrency reports whether a plan differs only because each debt is planned in its own currency.
+		ownCurrency := func(old payoff.Plan, order debt.OldOrder, strat payoff.Strategy) bool {
+			own, ownOK, ownErr := payoff.BuildPlanChecked(kPayoffDebts, extra, strat)
+			first, firstOK, firstErr := payoff.BuildPlanChecked(converted, extra, strat)
+			return ownErr == nil && ownOK && firstErr == nil && firstOK && payments(own) == order.Months && money.New(own.TotalInterest, p.rates.Base) == order.Interest &&
+				first.Months == old.Months && first.TotalInterest == old.TotalInterest
+		}
 		checkStrategy := func(name string, strat payoff.Strategy, kOrder debt.OldOrder) {
 			rawPlan, rawOK, rawErr := payoff.BuildPlanChecked(oldDebtsRaw, extra, strat)
 			if rawErr != nil || !rawOK || !kOrder.Ends {
@@ -646,11 +699,15 @@ func (p *parityChecker) compareDebtPayoff() {
 			}
 			if int64(rawPlan.Months) != int64(kOrder.Months) {
 				wanted := ""
-				if kPlan, kOK, kErr := payoff.BuildPlanChecked(kPayoffDebts, extra, strat); kErr == nil && kOK && kPlan.Months == kOrder.Months {
-					if hasLegacySign && !hasRepayTerms {
+				if kPlan, kOK, kErr := payoff.BuildPlanChecked(kPayoffDebts, extra, strat); kErr == nil && kOK && payments(kPlan) == kOrder.Months {
+					if waits {
+						wanted = "W13"
+					} else if hasLegacySign && !hasRepayTerms {
 						wanted = "W1"
 					} else if hasRepayTerms {
 						wanted = "W8"
+					} else if ownCurrency(rawPlan, kOrder, strat) {
+						wanted = "W12"
 					}
 				}
 				p.cmpInt("debt", name+" months", int64(rawPlan.Months), int64(kOrder.Months), wanted)
@@ -659,8 +716,13 @@ func (p *parityChecker) compareDebtPayoff() {
 				wanted := ""
 				if stPlan, stOK, stErr := payoff.BuildPlanChecked(oldDebtsStated, extra, strat); stErr == nil && stOK && money.New(stPlan.TotalInterest, p.rates.Base) == kOrder.Interest && hasLegacySign {
 					wanted = "W1"
-				} else if kPlan, kOK, kErr := payoff.BuildPlanChecked(kPayoffDebts, extra, strat); kErr == nil && kOK && money.New(kPlan.TotalInterest, p.rates.Base) == kOrder.Interest && hasRepayTerms {
+				} else if kPlan, kOK, kErr := payoff.BuildPlanChecked(kPayoffDebts, extra, strat); kErr == nil && kOK && money.New(kPlan.TotalInterest, p.rates.Base) == kOrder.Interest && (waits || hasRepayTerms) {
 					wanted = "W8"
+					if waits {
+						wanted = "W13"
+					}
+				} else if ownCurrency(rawPlan, kOrder, strat) {
+					wanted = "W12"
 				}
 				p.cmpMoney("debt", name+" total interest", money.New(rawPlan.TotalInterest, p.rates.Base), kOrder.Interest, wanted)
 			}
@@ -670,13 +732,26 @@ func (p *parityChecker) compareDebtPayoff() {
 	}
 }
 
+// paidLater reports whether the money that is entered for the days from tomorrow until a bill of a debt is due brings as much
+// to the debt as the bill asks for.
+func (p *parityChecker) paidLater(b bills.Bill) bool {
+	brings := int64(0)
+	for _, t := range p.oldApp.Transactions() {
+		day := dateutil.CalendarDayUTC(t.Date)
+		if t.AccountID == b.AccountID && t.Amount.IsPositive() && day.After(p.today) && !day.After(b.DueDate) && t.Amount.Currency == b.Amount.Currency {
+			brings += t.Amount.Abs().Amount
+		}
+	}
+	return brings >= b.Amount.Abs().Amount
+}
+
 // 7. Bills due (upcoming occurrences in next 30 days, totals, missing currencies).
 func (p *parityChecker) compareBillsDue() {
 	accts := p.oldApp.Accounts()
 	recs := p.oldApp.Recurring()
 	until := p.today.AddDate(0, 0, 30)
 
-	oldOcc := bills.DedupeObligations(bills.OccurrencesWithin(accts, recs, p.now, until), recs)
+	oldOcc := bills.DedupeObligations(bills.OccurrencesWithin(accts, recs, p.now, until, currency.Rates{}), recs)
 	var oldSum int64
 	oldMissing := map[string]bool{}
 	oldCount := 0
@@ -711,11 +786,16 @@ func (p *parityChecker) compareBillsDue() {
 		}
 		oldByKey[b.AccountID+"|"+b.Named().Format(time.DateOnly)] = b.Amount.Abs()
 	}
+	listed := map[string]bool{}
 	for _, d := range kRec.Agenda.Dues {
+		listed[d.BillID+"|"+d.Named().Format(time.DateOnly)] = true
+		if d.State == recurring.Nothing {
+			d.Amount = oldByKey[d.BillID+"|"+d.Named().Format(time.DateOnly)].Neg()
+		}
 		if d.Amount.Amount >= 0 {
 			continue
 		}
-		if d.State == recurring.Settled {
+		if d.State == recurring.Settled || d.State == recurring.Nothing {
 			settledCount++
 			if conv, err := p.rates.Convert(d.Amount.Abs(), p.rates.Base); err == nil {
 				settledOrPartialSum += conv.Amount
@@ -736,10 +816,22 @@ func (p *parityChecker) compareBillsDue() {
 		kSum += conv.Amount
 		if d.DebtID != "" {
 			if full, ok := oldByKey[d.BillID+"|"+d.Named().Format(time.DateOnly)]; ok && full.Amount > d.Amount.Abs().Amount {
-				if diffConv, err := p.rates.Convert(money.New(full.Amount-d.Amount.Abs().Amount, full.Currency), p.rates.Base); err == nil {
-					settledOrPartialSum += diffConv.Amount
+				// Each sum converts whole amounts, so the difference is one of two converted amounts too.
+				if whole, err := p.rates.Convert(full, p.rates.Base); err == nil {
+					settledOrPartialSum += whole.Amount - conv.Amount
 				}
 			}
+		}
+	}
+
+	// A bill of a debt that is paid by then with money entered for an earlier day is that money in the list.
+	for _, b := range oldOcc {
+		if listed[b.AccountID+"|"+b.Named().Format(time.DateOnly)] || b.DueDate.Before(p.today) || b.DueDate.After(until) || !p.paidLater(b) {
+			continue
+		}
+		settledCount++
+		if conv, err := p.rates.Convert(b.Amount.Abs(), p.rates.Base); err == nil {
+			settledOrPartialSum += conv.Amount
 		}
 	}
 
@@ -788,7 +880,7 @@ func (p *parityChecker) compareBillsDue() {
 func (p *parityChecker) compareReports() {
 	txns := p.oldApp.Transactions()
 	links := p.oldApp.TxnLinks()
-	netted := budgeting.NewNettedLedger(txns, links)
+	netted := budgeting.NewNettedLedgerWithLater(txns, links)
 
 	yearStart := time.Date(p.today.Year(), time.January, 1, 0, 0, 0, 0, time.UTC)
 	todayEnd := p.today.AddDate(0, 0, 1)
@@ -832,7 +924,7 @@ func (p *parityChecker) compareInvestments() {
 		if !ok || a.Archived || a.ExcludeFromNetWorth {
 			continue
 		}
-		code, known := holdings.Currency(h.Currency, a.Currency, p.rates.Base)
+		code, known := holdings.Currency(h.Currency, h.Entered, a.Currency, p.rates.First())
 		if !known {
 			continue
 		}

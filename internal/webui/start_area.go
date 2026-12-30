@@ -10,7 +10,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
-	"github.com/monstercameron/CashFlux/internal/kernel/setup"
 	home "github.com/monstercameron/CashFlux/internal/webui/pages/dashboard"
 )
 
@@ -71,7 +70,4 @@ func (a setupArea) StartOwn(ctx context.Context, mark string) (kernel.Receipt, e
 	return a.API.StartOwn(ctx, mark)
 }
 
-func (a startArea) IsExample(ctx context.Context) (bool, error) {
-	page, err := a.API.Page(ctx, setup.View{})
-	return page.Sample, err
-}
+func (a startArea) IsExample(ctx context.Context) (bool, error) { return a.IsSample(ctx) }

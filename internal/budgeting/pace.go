@@ -3,9 +3,11 @@
 package budgeting
 
 import (
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -103,11 +105,18 @@ func ProjectPace(status Status, start, end, now time.Time) Pace {
 	}
 }
 
+// paceDays is on how many days something has to be spent before it goes on at that pace. A single payment,
+// or several on one day, is no pace: rent that was paid once is not paid a little every day.
+const paceDays = 2
+
 // ProjectBudgetPace combines fixed recurring charges with a linear projection
 // of discretionary spend. postedRecurring is the matched recurring spend already
 // included in status.Spent; scheduledRecurring is the matched recurring amount
-// still due. All amounts must use the status currency.
-func ProjectBudgetPace(status Status, postedRecurring, scheduledRecurring money.Money, start, end, now time.Time) Pace {
+// still due. All amounts must use the status currency. days is on how many days
+// something else was spent, see SpendingDays: with fewer than two it is
+// expected to stay at what it is. What a saving budget puts aside has no such
+// rule, because more of it is no trouble.
+func ProjectBudgetPace(status Status, postedRecurring, scheduledRecurring money.Money, days int, start, end, now time.Time) Pace {
 	cur := status.Spent.Currency
 	if postedRecurring.Currency != cur || scheduledRecurring.Currency != cur {
 		return Pace{Error: money.ErrCurrencyMismatch}
@@ -147,7 +156,7 @@ func ProjectBudgetPace(status Status, postedRecurring, scheduledRecurring money.
 		discretionary = 0
 	}
 	projectedDiscretionary := discretionary
-	if frac > 0 && frac < 1 {
+	if (days >= paceDays || status.Budget.IsSaving()) && frac > 0 && frac < 1 {
 		projectedDiscretionary, err = money.MulDiv(discretionary, int64(end.Sub(start)), int64(now.Sub(start)), money.RoundHalfAwayFromZero)
 		if err != nil {
 			return Pace{Elapsed: frac, Error: err}
@@ -176,6 +185,51 @@ func ProjectBudgetPace(status Status, postedRecurring, scheduledRecurring money.
 		dominates = committedAmount >= projectedAmount/2+projectedAmount%2
 	}
 	return Pace{Elapsed: frac, Projected: projected, OverBy: overBy, OnTrack: onTrack, Committed: money.New(committedAmount, cur), CommittedDominates: dominates}
+}
+
+// SpendingDays counts the days from start to before end on which a budget has spending that pays none of the
+// repeating bills it tracks. The CategoryIDs of the budget are all it tracks.
+// It counts all the days it is given: the caller passes CountedUntil as the end.
+func SpendingDays(budget domain.Budget, recurrings []domain.Recurring, posted []domain.Transaction, start, end time.Time, rates currency.Rates) (int, error) {
+	days := make(map[time.Time]bool)
+	for i := range posted {
+		day := dateutil.CalendarDayUTC(posted[i].Date)
+		if days[day] || !dateutil.InRange(posted[i].Date, start, end) || posted[i].IsMoneyBack() {
+			continue
+		}
+		amount, counts, err := ContributionChecked(budget, posted[i], nil)
+		if err != nil {
+			return 0, err
+		}
+		if !counts || !amount.IsPositive() {
+			continue
+		}
+		bill, err := PaysBill(budget, recurrings, posted[i], rates)
+		if err != nil {
+			return 0, err
+		}
+		if !bill {
+			days[day] = true
+		}
+	}
+	return len(days), nil
+}
+
+// PaysBill reports whether a transaction pays one of the repeating bills that a budget tracks. It is about the
+// payment and not about the bill: what one person paid of a bill of the household is no pace of theirs either.
+func PaysBill(budget domain.Budget, recurrings []domain.Recurring, t domain.Transaction, rates currency.Rates) (bool, error) {
+	one, after := []domain.Transaction{t}, t.Date.AddDate(0, 0, 1)
+	for _, r := range recurrings {
+		r = r.ForHistoryOn(t.Date)
+		if !r.Amount.IsNegative() || r.CategoryID == "" || !budget.TracksCategory(r.CategoryID) {
+			continue
+		}
+		paid, err := postedContributions(budget, one, r, t.Date, after, rates)
+		if err != nil || len(paid) > 0 {
+			return len(paid) > 0, err
+		}
+	}
+	return false, nil
 }
 
 // PaceMarker locates the even-pace line for a budget: where spending SHOULD be

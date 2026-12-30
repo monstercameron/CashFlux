@@ -404,7 +404,7 @@ func testReview3S2OldUnsentNeverBeatsNewerAfterStopOrSignOut(t *testing.T, useWi
 
 			// Stop sync or sign out while X=1 is still unsent.
 			if viaSignOut {
-				if err := devB.syncer.SignOut(ctx); err != nil {
+				if _, err := devB.syncer.SignOut(ctx); err != nil {
 					t.Fatalf("devB SignOut: %v", err)
 				}
 			} else {

@@ -54,7 +54,7 @@ func TestAccountsOfTheExample(t *testing.T) {
 		fmt.Fprintf(&out, ", checked %s, old %t, left out %t, in favor %t, %q\n", day(row.Checked), row.Old, row.LeftOut, row.InFavor, row.Worst)
 	}
 	for _, side := range page.Sides {
-		fmt.Fprintf(&out, "%s %s\n", side.Kind, total(side.Total))
+		fmt.Fprintf(&out, "%s %s\n", side.Kind, total(*side.Total))
 		for _, group := range side.Groups {
 			fmt.Fprintf(&out, "  %s", group.Kind)
 			if group.Total != nil {

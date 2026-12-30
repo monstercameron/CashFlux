@@ -15,8 +15,6 @@ import (
 
 const unusualCode = "SMART-U1"
 
-func init() { register(unusualCode, u1Unusual) }
-
 // u1Unusual adapts deterministic Unusual findings into the Smart insight
 // contract. The key includes the typed signal so distinct findings on one
 // transaction remain independently identifiable.
@@ -30,20 +28,21 @@ func u1Unusual(in Input) []smart.Insight {
 // DetectUnusualFindings returns raw unusual-spend findings after applying the
 // same debt-payment exclusion used by the production Smart engine.
 func DetectUnusualFindings(in Input, expectedTxnIDs ...map[string][]string) []unusual.Finding {
-	return DetectRecentUnusualFindings(in, time.Time{}, expectedTxnIDs...)
+	findings, _ := DetectRecentUnusualFindings(in, time.Time{}, expectedTxnIDs...)
+	return findings
 }
 
 // DetectRecentUnusualFindings is DetectUnusualFindings restricted to Spike and
-// FirstTimeMerchantLarge findings on or after since (when non-zero).
-func DetectRecentUnusualFindings(in Input, since time.Time, expectedTxnIDs ...map[string][]string) []unusual.Finding {
-	job := NewUnusualJob(in)
-	job.recentSince = since
+// FirstTimeMerchantLarge findings on or after since (when non-zero). unmeasured is as
+// in unusual.Job.Unmeasured.
+func DetectRecentUnusualFindings(in Input, since time.Time, expectedTxnIDs ...map[string][]string) (findings []unusual.Finding, unmeasured bool) {
+	job := newRawUnusualJob(in, since)
 	if len(expectedTxnIDs) > 0 {
 		job.expectedTxnIDs = expectedTxnIDs[0]
 	}
 	for !job.Step(256) {
 	}
-	return append([]unusual.Finding(nil), job.findings...)
+	return append([]unusual.Finding(nil), job.findings...), job.detector != nil && job.detector.Unmeasured()
 }
 
 func adaptUnusualFinding(finding unusual.Finding, byID map[string]*domain.Transaction, in Input) (smart.Insight, bool) {

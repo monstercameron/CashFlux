@@ -39,9 +39,9 @@ type shown struct {
 
 // account says what is in one account and how it got there.
 func (w *worth) account(ctx context.Context, page rx.Getter[networth.Page], id string, close func()) h.Node {
-	return h.Key(func(t *rx.Track) string {
+	return design.Rewritten(ctx, func(t *rx.Track) string {
 		return fmt.Sprint(find(page(t).Accounts, id)) + fmt.Sprint(w.askedDays(t), w.change(t).Movers)
-	}, func(ctx context.Context, _ string) h.Node {
+	}, func(ctx context.Context) h.Node {
 		p, c := page(rx.Untracked()), w.change(rx.Untracked())
 		a := shown{canEdit: p.CanEdit}
 		if a.Account, a.there = find(p.Accounts, id); !a.there {
@@ -77,8 +77,11 @@ func accountActions(c shownChange, a shown) []widgets.Action {
 // shown begins. An account that is in no figure says so instead.
 func holds(p networth.Page, a shown) []design.Sentence {
 	key := "web.networth.account."
-	if a.Owed {
+	switch {
+	case a.Owed:
 		key += "owes."
+	case a.InFavor():
+		key += "favor."
 	}
 	if a.LeftOut != "" {
 		return []design.Sentence{
@@ -89,6 +92,9 @@ func holds(p networth.Page, a shown) []design.Sentence {
 	turned := turn(p, a.Account)
 	if a.part != nil {
 		turned = "now" // the picture is about another time than this page opens with
+	}
+	if a.Debt && a.Owed && turned == "crossed" {
+		turned = "crossed.favor"
 	}
 	return []design.Sentence{design.Say(key+turned, design.Figure("amount", whole(a.Worth), design.Plain),
 		design.Word("change", size(a.Move)), design.Word("before", size(a.Start)), design.Word("day", opened(p)))}

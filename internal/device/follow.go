@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
-	"github.com/monstercameron/CashFlux/internal/artifacts"
 	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
@@ -139,6 +138,9 @@ func (d *Device) onlyOwnWork(through uint64) bool {
 }
 
 func ownWork(changes []store.RecordChange) bool {
+	if len(changes) > 0 && !slices.ContainsFunc(changes, func(c store.RecordChange) bool { return !tendedFiles(c) }) {
+		return true
+	}
 	history := func(c store.RecordChange) bool { return c.Table == kernel.History.Table() }
 	at := slices.IndexFunc(changes, func(c store.RecordChange) bool { return history(c) && c.Before == nil && c.After != nil })
 	if at < 0 {
@@ -232,7 +234,7 @@ func (d *Device) Window(ctx context.Context) (settings.File, error) {
 	}
 	out := settings.File{ID: newID(), Name: "cashflux-window-" + d.today() + ".json", Type: jsonType, Data: bare}
 	for _, file := range ds.Artifacts {
-		if artifacts.IsBinaryKind(file.Kind) && len(file.Bytes) == 0 {
+		if outside(file) {
 			out.Left = append(out.Left, file.Name)
 		}
 	}
@@ -244,15 +246,15 @@ func (d *Device) Window(ctx context.Context) (settings.File, error) {
 		left []string
 	}
 	full := make(chan filled, 1)
+	ctx, cancel := context.WithTimeout(ctx, filesWait)
+	defer cancel()
 	go func() {
 		ds.Artifacts = slices.Clone(ds.Artifacts)
-		left := d.fill(ds.Artifacts)
+		left := d.fill(ctx, ds.Artifacts)
 		if raw, err := store.Export(ds); err == nil {
 			full <- filled{raw, left}
 		}
 	}()
-	ctx, cancel := context.WithTimeout(ctx, filesWait)
-	defer cancel()
 	select {
 	case with := <-full:
 		out.Data, out.Left = with.raw, with.left

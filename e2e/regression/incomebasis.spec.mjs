@@ -13,7 +13,7 @@ async function openBudgetIncome(app) {
   await expect(details).toHaveAttribute("open", "");
 }
 
-test.describe("budgets: income-basis modal persists selections", { tag: "@prod" }, () => {
+test.describe("budgets: income-basis modal persists selections", () => {
   // Cam report 2026-07-17: "Income to budget with doesn't persist when making a
   // selection". Locks the whole loop: pick a basis in the modal, Save, and the
   // choice must (a) drive the page's income figure immediately and (b) survive
@@ -51,7 +51,7 @@ test.describe("budgets: income-basis modal persists selections", { tag: "@prod" 
   });
 });
 
-test.describe("budgets: income basis survives a passcode-locked reboot", { tag: "@prod" }, () => {
+test.describe("budgets: income basis survives a passcode-locked reboot", () => {
   // Cam 2026-07-17 root cause: with an app-lock passcode, the dataset is an
   // encrypted envelope at boot, the lock screen renders first, and the prefs
   // atom seeded from an EMPTY store (defaults). hydrateFromPasscode imported

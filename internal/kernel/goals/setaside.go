@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/transfer"
 )
@@ -33,7 +34,7 @@ func (s service) SetAside(ctx context.Context, aside SetAside) (Aside, error) {
 
 func (s service) TakeBack(ctx context.Context, goalID, entryID string) (kernel.Receipt, error) {
 	return s.do(ctx, "goals.take-back", func(tx *kernel.Tx) error {
-		goal, err := kernel.Require(tx, kernel.Goals, goalID)
+		goal, err := goalbook.Require(tx, goalID, tx.Today())
 		if err != nil {
 			return err
 		}
@@ -48,7 +49,7 @@ func (s service) TakeBack(ctx context.Context, goalID, entryID string) (kernel.R
 
 func (s service) TakeOut(ctx context.Context, out TakeOut) (kernel.Receipt, error) {
 	return s.do(ctx, "goals.take-out", func(tx *kernel.Tx) error {
-		goal, err := kernel.Require(tx, kernel.Goals, out.GoalID)
+		goal, err := goalbook.Require(tx, out.GoalID, tx.Today())
 		if err != nil || moved(goal, out.ID) {
 			return err
 		}
@@ -59,7 +60,7 @@ func (s service) TakeOut(ctx context.Context, out TakeOut) (kernel.Receipt, erro
 		if goal, err = take(goal, out.AccountID, *out.Amount, ProblemHasLess); err != nil {
 			return err
 		}
-		return kernel.Put(tx, kernel.Goals, goal.RecordMove(domain.GoalMove{
+		return goalbook.Put(tx, goal.RecordMove(domain.GoalMove{
 			ID: out.ID, Kind: domain.GoalMoveOut, Day: tx.Today(), AccountID: out.AccountID, Amount: *out.Amount,
 		}))
 	})
@@ -67,7 +68,7 @@ func (s service) TakeOut(ctx context.Context, out TakeOut) (kernel.Receipt, erro
 
 func (s service) Locate(ctx context.Context, where Locate) (kernel.Receipt, error) {
 	return s.do(ctx, "goals.locate", func(tx *kernel.Tx) error {
-		goal, err := kernel.Require(tx, kernel.Goals, where.GoalID)
+		goal, err := goalbook.Require(tx, where.GoalID, tx.Today())
 		if err != nil || moved(goal, where.ID) {
 			return err
 		}
@@ -103,7 +104,7 @@ func (s service) Locate(ctx context.Context, where Locate) (kernel.Receipt, erro
 		if goal, err = goals.Earmark(goal, account, there, rates); err != nil {
 			return unusable(err)
 		}
-		return kernel.Put(tx, kernel.Goals, goal.RecordMove(domain.GoalMove{
+		return goalbook.Put(tx, goal.RecordMove(domain.GoalMove{
 			ID: where.ID, Kind: domain.GoalMoveLocated, Day: tx.Today(), AccountID: account.ID, Amount: there,
 		}))
 	})
@@ -117,7 +118,7 @@ func setAside(tx *kernel.Tx, aside SetAside, roundUp bool) (before, after domain
 		return before, after, rates, err
 	}
 	rates = kernelread.Rates(household)
-	goal, err := kernel.Require(tx, kernel.Goals, aside.GoalID)
+	goal, err := goalbook.Require(tx, aside.GoalID, tx.Today())
 	if err != nil {
 		return before, after, rates, err
 	}
@@ -134,7 +135,7 @@ func setAside(tx *kernel.Tx, aside SetAside, roundUp bool) (before, after domain
 	if err := counts(tx, after, *aside.Amount, rates); err != nil {
 		return before, after, rates, err
 	}
-	return goal, after, rates, kernel.Put(tx, kernel.Goals, after)
+	return goal, after, rates, goalbook.Put(tx, after)
 }
 
 // counts refuses money that cannot be counted for the goal it was set aside for: there is no rate
@@ -146,11 +147,11 @@ func counts(tx *kernel.Tx, goal domain.Goal, amount money.Money, rates currency.
 		return err
 	}
 	if converted.ExceedsMax() || goal.CurrentAmount.ExceedsMax() {
-		return problem("amount", ProblemEmpty)
+		return problem("amount", ProblemTooLarge)
 	}
 	for _, part := range goal.Allocations {
 		if part.Amount.ExceedsMax() {
-			return problem("amount", ProblemEmpty)
+			return problem("amount", ProblemTooLarge)
 		}
 	}
 	if _, err := goalplan.Of(goal, rates, tx.Today()); err != nil {
@@ -181,7 +182,7 @@ func addAside(tx *kernel.Tx, goal domain.Goal, aside SetAside, roundUp bool, rat
 			return goal, unusable(err)
 		}
 		if total.ExceedsMax() {
-			return goal, problem("amount", ProblemEmpty)
+			return goal, problem("amount", ProblemTooLarge)
 		}
 		goal.CurrentAmount = total
 	} else {
@@ -234,8 +235,11 @@ func bring(tx *kernel.Tx, goal domain.Goal, to domain.Account, aside SetAside, d
 	if err != nil {
 		return "", err
 	}
-	if !leaving.IsPositive() || leaving.ExceedsMax() {
+	if !leaving.IsPositive() {
 		return "", problem("amount", ProblemEmpty)
+	}
+	if leaving.ExceedsMax() {
+		return "", problem("amount", ProblemTooLarge)
 	}
 	most, err := unclaimed(tx, from, tx.Today(), rates)
 	if err != nil {
@@ -272,16 +276,16 @@ func takeBack(tx *kernel.Tx, goal domain.Goal, index int) error {
 	if err := deleteMovement(tx, entry); err != nil {
 		return err
 	}
-	return kernel.Put(tx, kernel.Goals, goal)
+	return goalbook.Put(tx, goal)
 }
 
 // deleteMovement deletes the transactions booked for an entry, and what points to them. Entries from
 // before #586 have one transaction, moved money has two. A person may have deleted some already.
 func deleteMovement(tx *kernel.Tx, entry domain.GoalContribution) error {
-	if entry.TxnID == "" {
-		return nil
+	var gone []string
+	if entry.TxnID != "" {
+		gone = append(gone, entry.TxnID)
 	}
-	gone := []string{entry.TxnID}
 	if entry.ID != "" {
 		gone = append(gone, transfer.RowID(entry.ID, "in"))
 	}
@@ -352,8 +356,10 @@ func usable(id string, goal domain.Goal, amount *money.Money, code string) error
 	} else if goal.Archived {
 		problems.Add("goal", ProblemFinished, goal.Name)
 	}
-	if amount == nil || !amount.IsPositive() || amount.ExceedsMax() {
+	if amount == nil || !amount.IsPositive() {
 		problems.Add("amount", ProblemEmpty)
+	} else if amount.ExceedsMax() {
+		problems.Add("amount", ProblemTooLarge)
 	} else if code != "" && amount.Currency != code {
 		problems.Add("amount", ProblemCurrency)
 	}
@@ -372,13 +378,9 @@ func holder(r kernel.Reader, field, id string) (domain.Account, error) {
 	return account, nil
 }
 
-func noRate(err error) bool {
-	return errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
-}
-
 func convert(amount money.Money, code string, rates currency.Rates) (money.Money, error) {
 	converted, err := rates.Convert(amount, code)
-	if noRate(err) {
+	if currency.NoRate(err) {
 		missing := code
 		if _, err := rates.Convert(amount, rates.Base); err != nil {
 			missing = amount.Currency

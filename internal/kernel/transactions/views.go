@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/plainname"
 	"github.com/monstercameron/CashFlux/internal/savedtxnview"
 	"github.com/monstercameron/CashFlux/internal/txnfilter"
 )
@@ -33,10 +34,12 @@ type storedView struct {
 	BankID      string             `json:"bank,omitempty"`
 	Kind        domain.AccountType `json:"kind,omitempty"`
 	CategoryIDs []string           `json:"categories,omitempty"`
+	Elsewhere   Elsewhere          `json:"elsewhere,omitempty"`
 	MemberIDs   []string           `json:"members,omitempty"`
 	Tags        []string           `json:"tags,omitempty"`
 	BudgetID    string             `json:"budget,omitempty"`
 	EventID     string             `json:"event,omitempty"`
+	BillID      string             `json:"bill,omitempty"`
 	ImportID    string             `json:"import,omitempty"`
 	Flow        Flow               `json:"flow,omitempty"`
 	State       State              `json:"state,omitempty"`
@@ -54,13 +57,9 @@ type storedView struct {
 }
 
 func readViews(r kernel.Reader) ([]savedtxnview.SavedTxnView, map[string]string, error) {
-	kept := map[string]string{}
-	raw, ok, err := kernel.Value(r, kernel.SettingValues, viewsKey)
-	if err != nil || !ok || raw == "" {
-		return nil, kept, err
-	}
-	if err := json.Unmarshal([]byte(raw), &kept); err != nil {
-		return nil, nil, fmt.Errorf("transactions: read the saved views: %w", err)
+	kept, ok, err := kernel.Saved[map[string]string](r, kernel.SettingValues, viewsKey)
+	if err != nil || !ok || kept == nil {
+		return nil, map[string]string{}, err
 	}
 	return savedtxnview.List(kept), kept, nil
 }
@@ -86,7 +85,7 @@ func (f *filter) savedViews() (views []SavedView, activeID string, err error) {
 	for _, s := range saved {
 		out, err := f.b.savedView(s)
 		if err != nil {
-			return nil, "", err
+			continue // nobody can read it, and it must not close the page
 		}
 		if activeID == "" && reflect.DeepEqual(now, f.b.normal(out.View)) {
 			activeID = s.ID
@@ -133,7 +132,7 @@ func (b *books) savedAnswers(viewIDs []string, memberID string) (map[string]Save
 		}
 		view, err := b.savedView(s)
 		if err != nil {
-			return nil, err
+			continue // nobody can read it, and it must not close Home tiles either
 		}
 		if memberID != "" && len(view.View.MemberIDs) == 0 {
 			view.View.MemberIDs, view.Limit = []string{memberID}, nil
@@ -302,7 +301,7 @@ func (b *books) overLimits(views []SavedView) ([]Concern, error) {
 		if err := f.sum(&came, hits); err != nil {
 			return nil, err
 		}
-		if came.Spent.Amount.Amount >= v.Limit.Amount {
+		if came.Spent.Amount.Amount > v.Limit.Amount {
 			out = append(out, Concern{Kind: ConcernLimit, Count: 1, View: v, Spent: came.Spent, Missing: came.Spent.Missing})
 		}
 	}
@@ -312,8 +311,8 @@ func (b *books) overLimits(views []SavedView) ([]Concern, error) {
 func (s service) SaveView(ctx context.Context, viewID, name string, view View) (kernel.Receipt, error) {
 	return s.k.Do(ctx, kernel.Command{Name: "transactions.saveView", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
 		var problems kernel.Problems
-		name := strings.TrimSpace(name)
-		if name == "" {
+		name := strings.TrimSpace(plainname.Clean(name))
+		if !kernel.Seen(name) {
 			problems.Add("name", ProblemViewName)
 		}
 		if err := problems.Err(); err != nil {

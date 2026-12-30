@@ -5,6 +5,7 @@ package fixstep
 import (
 	"cmp"
 	"slices"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -42,7 +43,7 @@ func (h *household) debts() ([]owing, error) {
 		debt.Card, debt.Overdrawn = accountkind.OfType(account.Type) == accountkind.Cards, !account.IsLiability()
 		if debt.Overdrawn {
 			debt.expensive = true
-		} else if err := debt.readRate(); err != nil {
+		} else if err := debt.readRate(h.today); err != nil {
 			return nil, err
 		}
 		if !ok {
@@ -66,8 +67,8 @@ func (h *household) debts() ([]owing, error) {
 }
 
 // readRate takes over the yearly rate. One that cannot be a rate counts as not entered.
-func (d *owing) readRate() error {
-	percent, known := d.account.RateAPR()
+func (d *owing) readRate(today time.Time) error {
+	percent, known := d.account.RateAPROn(today)
 	if !known {
 		return nil
 	}
@@ -155,7 +156,7 @@ func (h *household) sorted(plan PlanKind, debts []owing) []owing {
 		byID[debt.AccountID] = debt
 		item := payoff.Debt{ID: debt.AccountID, Balance: debt.base}
 		if debt.Rate != nil {
-			item.AprPercent = debt.account.RateAPROrZero()
+			item.AprPercent = debt.account.RateAPROnOrZero(h.today)
 		}
 		switch {
 		case debt.Overdrawn:

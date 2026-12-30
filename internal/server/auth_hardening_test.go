@@ -25,9 +25,8 @@ import (
 // Finding 1 — a deleted account could be resurrected by a still-valid token
 // ---------------------------------------------------------------------------
 
-// An access token is a stateless JWT with a 15-minute life and no revocation
-// check, so a browser open at the moment of deletion keeps pushing afterwards.
-// ensureUserRow used to answer that by recreating the account — with the default
+// A browser open at the moment of deletion may have a push under way that was
+// let in before. ensureUserRow used to answer that by recreating the account — with the default
 // role and, because suspension is a column on that same row, unsuspended.
 func TestDeletedAccountIsNotRecreatedBySync(t *testing.T) {
 	store := openTestStore(t)
@@ -100,10 +99,7 @@ func TestSessionTokenForDeletedAccountStopsAuthenticating(t *testing.T) {
 	cfg := withSessionKey(t, Config{AuthMode: "token", Token: "static"}, store)
 	mustUser(t, store, "u-gone", "local")
 
-	token, err := issueSessionToken(cfg, "u-gone", "access", time.Hour, time.Now().UTC())
-	if err != nil {
-		t.Fatalf("issue: %v", err)
-	}
+	token := signedInAs(t, cfg, store, "u-gone", time.Hour)
 	if user, ok := authUserForToken(token, cfg, store); !ok || user.ID != "u-gone" {
 		t.Fatalf("token should authenticate before deletion: ok=%v id=%q", ok, user.ID)
 	}

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/unusable"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -32,7 +33,7 @@ type Device interface {
 type Files interface {
 	Safety(ctx context.Context) (Safety, error)
 	// Backup returns one file with every workspace, its files, the look and the settings. With a
-	// passphrase it is encrypted; one shorter than 12 characters is refused with ProblemPassphrase at
+	// passphrase it is encrypted; one with a PassphraseProblem is refused with it at
 	// "passphrase", and an empty one gives an open file. No file of CashFlux ever holds a key, a
 	// password, a passcode or the sign-in to a server.
 	Backup(ctx context.Context, passphrase string) (File, error)
@@ -163,8 +164,7 @@ const (
 	ExportJSON         ExportKind = "json"
 	ExportEmergency    ExportKind = "emergency" // for somebody who has to step in
 	ExportLook         ExportKind = "look"
-	ExportTexts        ExportKind = "texts" // for translating
-	ExportLog          ExportKind = "log"   // without names, amounts and texts of records
+	ExportLog          ExportKind = "log" // without names, amounts and texts of records
 )
 
 // Incoming is a file that was read and waits for a decision.
@@ -194,7 +194,6 @@ const (
 	// IncomingWorkspace is added beside the others and opened.
 	IncomingWorkspace IncomingKind = "workspace"
 	IncomingLook      IncomingKind = "look"
-	IncomingTexts     IncomingKind = "texts"
 	// IncomingTransactions is a list of payments, which belongs to Imports. Accept refuses it with
 	// ProblemUnknown.
 	IncomingTransactions IncomingKind = "transactions"
@@ -221,6 +220,8 @@ type Finding struct {
 	Count int
 	// Href is where it can be put right.
 	Href string
+	// Wrong is what Unusable says about it. It is nil for other findings.
+	Wrong *unusable.Thing
 }
 
 // FindingKind says what is odd about a record.
@@ -228,15 +229,26 @@ type FindingKind string
 
 // The kinds of findings.
 const (
-	FindingNoAccount   FindingKind = "noAccount"   // transactions of an account that is gone
-	FindingNoCategory  FindingKind = "noCategory"  // a category that is gone
-	FindingHalf        FindingKind = "half"        // a transfer with one side
-	FindingNoFile      FindingKind = "noFile"      // a file that is not on this device
-	FindingNoMember    FindingKind = "noMember"    // a member who is gone
-	FindingUnnamed     FindingKind = "unnamed"     // a record without a name
-	FindingEmptyBudget FindingKind = "emptyBudget" // a budget without a category
-	FindingPaidTwice   FindingKind = "paidTwice"   // a recurring due date with more than one payment
+	FindingWrong             FindingKind = "wrong"             // what is saved and cannot be right: see Wrong
+	FindingNoAccount         FindingKind = "noAccount"         // transactions of an account that is gone
+	FindingNoCategory        FindingKind = "noCategory"        // a category that is gone
+	FindingHalf              FindingKind = "half"              // a transfer with one side
+	FindingNoFile            FindingKind = "noFile"            // a file that was on this device and is lost or damaged
+	FindingElsewhere         FindingKind = "elsewhere"         // files that are on another device only
+	FindingNotHere           FindingKind = "notHere"           // files that are on another device or lost: nobody can tell
+	FindingNoMember          FindingKind = "noMember"          // a member who is gone
+	FindingUnnamed           FindingKind = "unnamed"           // a record without a name
+	FindingEmptyBudget       FindingKind = "emptyBudget"       // a budget without a category
+	FindingPaidTwice         FindingKind = "paidTwice"         // a recurring due date with more than one payment
+	FindingTransferExtras    FindingKind = "transferExtras"    // a transfer side carrying payment details
+	FindingSplitCategory     FindingKind = "splitCategory"     // a split payment carrying a category of its own
+	FindingCategoryDirection FindingKind = "categoryDirection" // spending filed in an income category
+	FindingMoneyBackCategory FindingKind = "moneyBackCategory" // money back filed in an income category or on non-incoming money
 )
+
+// Calm reports whether findings of this kind are only good to know: nothing is wrong, and Safety.Findings
+// leaves them out.
+func (k FindingKind) Calm() bool { return k == FindingElsewhere || k == FindingNotHere }
 
 // Update is what came of looking for a newer version.
 type Update struct {
@@ -261,7 +273,8 @@ const (
 type AI interface {
 	AIDevice
 	// SetAILimit sets what AI may cost in a calendar month, for the household. Nil is no limit. It is
-	// refused with ProblemLimit at "limit" unless it is above zero and in US dollars.
+	// refused at "limit" with ProblemLimit unless it is above zero and in US dollars, and with
+	// ProblemLimitTooHigh when it is more than can be counted.
 	SetAILimit(ctx context.Context, limit *money.Money) (kernel.Receipt, error)
 	// SetAIText saves what every answer should follow, and the facts to remember, for the household.
 	// It is refused at "facts" with ProblemTooLong for a fact that is longer than its argument says,
@@ -381,7 +394,8 @@ type Workspaces interface {
 	// OpenBook leaves the open workspace, which is saved first, for another one.
 	OpenBook(ctx context.Context, id string) error
 	// AddBook makes an empty workspace and opens it. AddBook and RenameBook are refused with
-	// ProblemName at "name" for an empty name or one that another workspace has.
+	// ProblemName at "name" for an empty name or one that another workspace has, and with ProblemTooLong for
+	// one of more than 100 characters.
 	AddBook(ctx context.Context, id, name string) error
 	RenameBook(ctx context.Context, id, name string) error
 	// BookFile returns a workspace as a file that Read knows as IncomingWorkspace.

@@ -62,7 +62,7 @@ func TestSavedViews(t *testing.T) {
 	if p := page(t, api, reports.View{}); p.ActiveViewID != "v2" {
 		t.Errorf("a view without a time is saved with the usual one: %q", p.ActiveViewID)
 	}
-	ok(api.SaveView(ctx, "v3", "work", view))
+	ok(api.SaveView(ctx, "v3", "wo\x00rk\n", view))
 	if got := names(page(t, api, march).Views); !slices.Equal(got, []string{"v2 All", "v1 work"}) {
 		t.Errorf("the same name: %q", got)
 	}
@@ -70,8 +70,10 @@ func TestSavedViews(t *testing.T) {
 		t.Errorf("an id twice: %v", err)
 	}
 	var invalid *kernel.InvalidError
-	if _, err := api.SaveView(ctx, "v4", " ", view); !errors.As(err, &invalid) || invalid.Problems[0].Code != reports.ProblemName {
-		t.Errorf("without a name: %v", err)
+	for _, name := range []string{" ", "\u200b"} {
+		if _, err := api.SaveView(ctx, "v4", name, view); !errors.As(err, &invalid) || invalid.Problems[0].Code != reports.ProblemName {
+			t.Errorf("without a name: %v", err)
+		}
 	}
 	f.Identity.Become(domain.RoleViewer)
 	if got := page(t, api, march).Views; len(got) != 0 {
@@ -169,7 +171,7 @@ func TestCopies(t *testing.T) {
 	}
 }
 
-func TestDamagedValuesAreAnError(t *testing.T) {
+func TestDamagedValuesCloseNoPage(t *testing.T) {
 	ctx := t.Context()
 	for key, space := range map[string]kernel.Keyspace{
 		"cashflux:reports": kernel.Values, "cashflux:saved-reports": kernel.Values, "cashflux:report-snapshots": kernel.Values,
@@ -177,37 +179,62 @@ func TestDamagedValuesAreAnError(t *testing.T) {
 	} {
 		f, api := household(t)
 		value(t, f, space, key, "{broken")
-		if _, err := api.Page(ctx, march); err == nil {
-			t.Errorf("%s: no error", key)
+		if page, err := api.Page(ctx, march); err != nil || len(page.Views) != 0 {
+			t.Errorf("%s: %+v, %v", key, page.Views, err)
 		}
 	}
 	for _, key := range []string{"cashflux:taxes", "cashflux:tax-plan"} {
 		f, api := household(t)
 		value(t, f, kernel.SettingValues, key, "{broken")
-		if _, err := api.Tax(ctx, 0); err == nil {
-			t.Errorf("%s: no error", key)
+		tax, err := api.Tax(ctx, 0)
+		if err != nil {
+			t.Errorf("%s: %v", key, err)
 		}
-		if _, err := api.EditTax(ctx, reports.TaxEdit{TaxDraft: reports.TaxDraft{Year: 2026}}); err == nil {
+		// What was entered for the taxes is more than an arrangement, so nothing is written over it.
+		if _, err := api.EditTax(ctx, reports.TaxEdit{TaxDraft: reports.TaxDraft{Year: 2026}, Stamp: tax.Stamp}); err == nil {
 			t.Errorf("%s: no error when editing", key)
 		}
 	}
 	f, api := household(t)
 	value(t, f, kernel.Values, "cashflux:reports", `{"member-owner":{"time":{"kind":"days","from":"soon"},"views":[{"id":"v","name":"V","time":{"to":"later"}}]}}`)
-	if _, err := api.Page(ctx, reports.View{}); err == nil {
-		t.Error("a day that is none")
-	}
-	if _, err := api.Page(ctx, march); err == nil {
-		t.Error("a day of a saved view that is none")
+	if page, err := api.Page(ctx, reports.View{}); err != nil || page.Span.From.IsZero() || len(page.Views) != 0 {
+		t.Errorf("days that are none: %+v, %v", page.Span, err)
 	}
 	value(t, f, kernel.Values, "cashflux:reports", "{broken")
 	value(t, f, kernel.Values, "cashflux:report-snapshots", "{broken")
-	_, choose := api.Choose(ctx, march.Time, "")
-	_, save := api.SaveView(ctx, "v", "V", march)
-	_, forget := api.ForgetView(ctx, "v")
-	_, remove := api.RemoveCopy(ctx, "1")
-	for i, err := range []error{choose, save, forget, remove} {
-		if err == nil {
-			t.Errorf("command %d: no error", i)
+	if _, err := api.RemoveCopy(ctx, "1"); err == nil {
+		t.Error("a copy was removed from a list that nobody can read")
+	}
+	if _, err := api.ForgetView(ctx, "v"); !errors.Is(err, kernel.ErrNotFound) {
+		t.Errorf("a view was forgotten that nobody can read: %v", err)
+	}
+	// Whoever arranges the reports anew has them that way, and an Undo brings the old text back.
+	before := f.Store.Dump()
+	receipt := must[kernel.Receipt](t)(api.SaveView(ctx, "v", "V", march))
+	if page := must[reports.Page](t)(api.Page(ctx, march)); len(page.Views) != 1 {
+		t.Errorf("after saving: %+v", page.Views)
+	}
+	if receipt.EntryID != "" {
+		must[kernel.Receipt](t)(f.Undo(ctx, receipt))
+		if !reflect.DeepEqual(before, f.Store.Dump()) {
+			t.Error("the undo does not bring the text back")
 		}
 	}
+}
+
+// A day that could not be read again would leave Reports closed for good.
+func TestADayThatCannotBeReadAgainIsRefused(t *testing.T) {
+	_, api := household(t)
+	far := time.Date(12026, time.March, 1, 0, 0, 0, 0, time.UTC)
+	for _, days := range []reports.Time{{Kind: reports.Days, From: far, To: far}, {Kind: reports.Days, From: on(3, 1), To: far}} {
+		_, chosen := api.Choose(t.Context(), days, reports.Nothing)
+		_, saved := api.SaveView(t.Context(), "v", "Far away", reports.View{Time: days})
+		for _, err := range []error{chosen, saved} {
+			var invalid *kernel.InvalidError
+			if !errors.As(err, &invalid) || invalid.Problems[0].Code != kernel.ProblemDay {
+				t.Errorf("got %v, want %s", err, kernel.ProblemDay)
+			}
+		}
+	}
+	page(t, api, reports.View{})
 }

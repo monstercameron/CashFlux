@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -34,13 +35,17 @@ func (p *page) merging(ctx context.Context, open record) h.Node {
 	}
 	into, taken := rx.New(""), rx.NewEqual[*categories.Choice](nil, nil)
 	saved := kit.Fn(func(t *rx.Track) string {
-		return i18n.T(ctx, "web.categories.did.merge", i18n.Str("into", into.Get(t)))
+		return i18n.T(ctx, "web.categories.did.merge", design.Named("into", into.Get(t)))
 	})
 	initial := merge{FromID: from.ID, Stamp: from.Stamp, Into: categories.MergeTarget{ID: open.panel.into}, NewID: kernel.NewID()}
 	var refused merge
+	var mergedID, mergedFrom string
 	save := func(ctx context.Context, m merge) (kernel.Receipt, error) {
 		merged, err := p.area.Merge(ctx, m)
 		into.Set(merged.Name)
+		if err == nil {
+			mergedID, mergedFrom = merged.ID, m.FromID
+		}
 		var inUse *categories.NameInUseError
 		if errors.As(err, &inUse) {
 			refused = m
@@ -49,6 +54,11 @@ func (p *page) merging(ctx context.Context, open record) h.Node {
 			taken.Set(nil)
 		}
 		return merged.Receipt, err
+	}
+	done := func() {
+		target, gone := mergedID, mergedFrom
+		mergedID, mergedFrom = "", ""
+		p.finishMerge(target, gone)
 	}
 	var drafts []*validate.TypedForm[merge] // Editor asks for the fields of drafts nobody sees as well
 	form := func(ctx context.Context) h.Node {
@@ -62,7 +72,7 @@ func (p *page) merging(ctx context.Context, open record) h.Node {
 				}
 				return fields
 			},
-			Close: p.close, Save: save, SaveLabel: kit.Msg("web.categories.merge.save"), Saved: saved,
+			Says: p.saysMerge, Close: done, Save: save, SaveLabel: kit.Msg("web.categories.merge.save"), Saved: saved,
 		})
 	}
 	instead := func(ctx context.Context) h.Node {
@@ -81,7 +91,7 @@ func (p *page) merging(ctx context.Context, open record) h.Node {
 							// Or the page asks whether to give the form up. Reset would never return.
 							draft.Store().Set(initial)
 						}
-						p.close()
+						done()
 					},
 				})
 			})
@@ -90,6 +100,104 @@ func (p *page) merging(ctx context.Context, open record) h.Node {
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node { return explained(ctx, text, form) }, instead,
 	}})
+}
+
+func (p *page) finishMerge(target, gone string) {
+	if target == "" {
+		p.close()
+		return
+	}
+	now, _ := p.data.Get(rx.Untracked())
+	openIDs := slices.DeleteFunc(ancestorsOf(now, target), func(id string) bool { return id == gone })
+	p.focusRow(target)
+	p.leaveAndUnfold(openIDs)
+}
+
+// saysMerge is what a merge changes besides the two categories, in the order listed in the design.
+func (p *page) saysMerge(ctx context.Context, m merge) ([]design.Sentence, error) {
+	found, err := p.area.TryMerge(ctx, m)
+	if err != nil {
+		return nil, err
+	}
+	hasWarnings := len(found.Double) > 0 || len(found.Earlier) > 0 ||
+		len(found.Tax.Missing) > 0 || found.Tax.Adds != nil || found.Tax.Drops != nil
+	if found.Nothing && !hasWarnings {
+		return []design.Sentence{design.Say("web.categories.merge.nothing", design.Word("name", found.From))}, nil
+	}
+	into := design.Word("into", found.Into)
+	var out []design.Sentence
+	if found.Transactions > 0 {
+		out = append(out, design.SayCount("web.categories.merge.moves", found.Transactions))
+	}
+	if len(found.Budgets) > 0 {
+		out = append(out, design.SayCount("web.categories.merge.budgets", len(found.Budgets), design.Word("names", design.Listed(ctx, found.Budgets)), into))
+	}
+	if found.Rules > 0 {
+		out = append(out, design.SayCount("web.categories.merge.rules", found.Rules, into))
+	}
+	if len(found.Children) > 0 {
+		out = append(out, design.SayCount("web.categories.merge.children", len(found.Children), design.Word("names", design.Listed(ctx, found.Children)), into))
+	}
+	if len(found.Others) > 0 {
+		names := make([]string, len(found.Others))
+		for i, use := range found.Others {
+			names[i] = useLabel(ctx, use)
+		}
+		out = append(out, design.SayCount("web.categories.merge.others", len(found.Others), design.Word("names", design.Listed(ctx, names))))
+	}
+	out = append(out, saysDouble(ctx, found.Double)...)
+	out = append(out, saysEarlier(ctx, found.Earlier)...)
+	out = append(out, saysTax(ctx, found.Tax)...)
+	if len(found.Twins) > 0 {
+		out = append(out, design.SayCount("web.categories.merge.twins", len(found.Twins), design.Word("names", design.Listed(ctx, found.Twins))))
+	}
+	if found.TakesPlace {
+		out = append(out, design.Say("web.categories.merge.place", into, design.Word("name", found.From)))
+	}
+	return out, nil
+}
+
+func useLabel(ctx context.Context, use categories.Use) string {
+	place := i18n.T(ctx, "web.categories.use."+string(use.Kind))
+	if use.Name == "" {
+		return place
+	}
+	return i18n.T(ctx, "web.categories.missing.named", design.Named("place", place), design.Named("name", use.Name))
+}
+
+func saysDouble(ctx context.Context, budgets []string) []design.Sentence {
+	if len(budgets) == 0 {
+		return nil
+	}
+	return []design.Sentence{design.Say("web.categories.merge.double", design.Word("budgets", strings.Join(budgets, i18n.T(ctx, "web.categories.sep"))))}
+}
+
+func saysEarlier(ctx context.Context, list []categories.EarlierBudget) []design.Sentence {
+	var out []design.Sentence
+	for _, e := range list {
+		month := design.Word("month", design.Month(e.Month))
+		name := design.Word("budget", e.Name)
+		if len(e.Missing) > 0 {
+			out = append(out, design.Say("web.categories.earlier.changeUnknown", name, month, design.Word("currencies", design.Listed(ctx, e.Missing))))
+			continue
+		}
+		out = append(out, design.Say("web.categories.earlier.change", name, month,
+			design.Word("before", design.AmountText(e.Before)),
+			design.Word("after", design.AmountText(e.After))))
+	}
+	return out
+}
+
+func saysTax(ctx context.Context, shift categories.TaxShift) []design.Sentence {
+	switch {
+	case len(shift.Missing) > 0:
+		return []design.Sentence{design.Say("web.categories.merge.tax", design.Word("currencies", design.Listed(ctx, shift.Missing)))}
+	case shift.Adds != nil:
+		return []design.Sentence{design.Say("web.categories.merge.taxMore", design.Word("amount", design.AmountText(*shift.Adds)))}
+	case shift.Drops != nil:
+		return []design.Sentence{design.Say("web.categories.merge.taxLess", design.Word("amount", design.AmountText(*shift.Drops)))}
+	}
+	return nil
 }
 
 // offer is the way out when a new category would have the name of one there is.
@@ -143,7 +251,15 @@ func (p *page) clearing(ctx context.Context, unused []categories.Choice) h.Node 
 	return explained(ctx, kit.Msg("web.categories.unused.text"), func(ctx context.Context) h.Node {
 		return design.Editor(ctx, design.EditorOpts[cleared]{
 			Fields: func(m *validate.TypedForm[cleared]) []widgets.FormField[cleared] {
-				return []widgets.FormField[cleared]{design.ListInput(m, widgets.Field{Name: "ids", Label: kit.Msg("web.categories.unused.list")},
+				return []widgets.FormField[cleared]{design.ListInput(m, widgets.Field{
+					Name: "ids", Label: kit.Msg("web.categories.unused.list"),
+					Validate: func(value string, _ func(string) string) kit.Text {
+						if strings.TrimSpace(value) == "" {
+							return kit.Msg("web.categories.unused.pick")
+						}
+						return kit.Text{}
+					},
+				},
 					func(c cleared) []string { return c.IDs }, func(c *cleared, v []string) { c.IDs = v }, asOptions(ctx, unused))}
 			},
 			Close:     p.close,

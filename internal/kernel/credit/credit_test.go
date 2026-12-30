@@ -5,6 +5,7 @@ package credit_test
 import (
 	"errors"
 	"fmt"
+	"math"
 	"reflect"
 	"slices"
 	"testing"
@@ -142,10 +143,84 @@ func TestAnswers(t *testing.T) {
 	}
 }
 
+func TestWeakCurrencyCardUtilizationDoesNotCollapseToZero(t *testing.T) {
+	f, api := household(t, in("VND", card("vnd", 50, 100)))
+	if _, err := f.Do(t.Context(), kernel.Command{Name: "test.rates", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"VND": 0.00004, "CLP": 0.0001})})
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	ans := page(t, api, "").Answer
+	if ans.Case != credit.High || ans.Percent != 50 || ans.Above != 1 || ans.PayExact != money.New(20, "VND") {
+		t.Fatalf("single weak-currency card: got %+v, want Case=high Percent=50 Above=1 PayExact=20 VND", ans)
+	}
+	// Add a second weak-currency card (40/40 CLP -> $0.004 rounds to $0.00):
+	// total exact owed = 50*0.00004 + 40*0.0001 = 0.006 USD; total exact limit = 100*0.00004 + 40*0.0001 = 0.008 USD -> 75%.
+	// total exact paydown = 20*0.00004 + 28*0.0001 = 0.0036 USD -> rounds up to $0.01 (never $0.00).
+	kerneltest.Seed(t, f, kernel.Accounts, in("CLP", card("clp", 40, 40)))
+	ans = page(t, api, "").Answer
+	if ans.Case != credit.High || ans.Percent != 75 || ans.Above != 2 || ans.Pay.Amount != usd(1) {
+		t.Fatalf("two weak-currency cards: got %+v, want Case=high Percent=75 Above=2 Pay=$0.01", ans)
+	}
+	// Boundary check: 301/1000 VND (30.1%) must never round down to 30% (Target), 1/1000 VND must be 1%, 1001/1000 VND must be 101%.
+	for _, tc := range []struct {
+		owed, lim int64
+		want      int
+	}{{1, 1000, 1}, {301, 1000, 31}, {1001, 1000, 101}} {
+		f2, api2 := household(t, in("VND", card("edge", tc.owed, tc.lim)))
+		if _, err := f2.Do(t.Context(), kernel.Command{Name: "test.rates", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+			return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"VND": 0.000001})})
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		if got := page(t, api2, "").Answer.Percent; got != tc.want {
+			t.Errorf("VND %d/%d: got %d%%, want %d%%", tc.owed, tc.lim, got, tc.want)
+		}
+	}
+}
+
+// The share is worked out before anything is rounded. Of two cards in a weak currency, the 80 dong that
+// are owed are $0.0032 and round to nothing, while the limits do not: "high" stood beside 0%.
+func TestTheShareIsExactWhenWhatIsOwedRoundsToNothing(t *testing.T) {
+	for _, c := range []struct {
+		rate  float64
+		cards [][2]int64 // owed and limit
+		want  int
+	}{
+		{0.00004, [][2]int64{{80, 100}, {0, 1000}}, 7},    // 80 of 1,100
+		{0.00004, [][2]int64{{80, 100}, {0, 100_000}}, 1}, // something is never nothing
+		{0.00004, [][2]int64{{130, 200}, {130, 200}}, 65}, // each rounds up to a cent, 100% before
+	} {
+		var all []domain.Account
+		for i, one := range c.cards {
+			all = append(all, in("VND", card(string(rune('a'+i)), one[0], one[1])))
+		}
+		f, api := household(t, all...)
+		if _, err := f.Do(t.Context(), kernel.Command{Name: "test.rates", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+			return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"VND": c.rate})})
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		if got := page(t, api, "").Answer; got.Case != credit.High || got.Percent != c.want {
+			t.Errorf("%v: %s with %d%%, want high with %d%%", c.cards, got.Case, got.Percent, c.want)
+		}
+	}
+	// A card in the household's own currency beside one in a weak one.
+	f, api := household(t, card("usd", 40, 100), in("VND", card("vnd", 100, 200)))
+	if _, err := f.Do(t.Context(), kernel.Command{Name: "test.rates", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"VND": 0.004})})
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := page(t, api, "").Answer; got.Percent != 44 { // $0.40 + $0.40 of $1.00 + $0.80
+		t.Errorf("two currencies: %d%%, want 44%%", got.Percent)
+	}
+}
+
 func TestABalanceThatIsNotKnown(t *testing.T) {
 	f, api := household(t, card("a", 100_00, 1000_00), card("b", 100_00, 1000_00))
-	f.Broken("an amount in another currency than its account", integrity.CheckCurrencyMismatch)
-	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "x", AccountID: "a", Date: on(2026, 5, 1), Amount: money.New(-5, "EUR")})
+	f.Broken("a sum that is larger than any number", integrity.CheckBalance)
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "x", AccountID: "a", Date: on(2026, 5, 1), Amount: usd(-math.MaxInt64)})
 	got := page(t, api, "")
 	if !reflect.DeepEqual(got.Answer, credit.Answer{Case: credit.Unknown, Card: "The a"}) || len(got.History.Points) != 0 ||
 		got.Cards[1].State != credit.Unbalanced || got.Cards[1].Owed != (money.Money{}) || len(got.Concerns) != 0 {
@@ -215,9 +290,6 @@ func TestPayments(t *testing.T) {
 	if p := got.Payments; p.Paid != 6 || p.Judged != 8 || p.Months != 5 {
 		t.Errorf("%d of %d in %d months", p.Paid, p.Judged, p.Months)
 	}
-	if want := []credit.Concern{{Kind: credit.Unpaid, AccountID: "late", Name: "The late", Amount: usd(445_00), Day: on(2026, 6, 10)}}; !reflect.DeepEqual(got.Concerns, want) {
-		t.Errorf("concerns %+v", got.Concerns)
-	}
 }
 
 func TestPaymentsThatNeedAWord(t *testing.T) {
@@ -249,13 +321,9 @@ func TestPaymentsThatNeedAWord(t *testing.T) {
 	if !reflect.DeepEqual(lines["a"], want) {
 		t.Errorf("got  %+v\nwant %+v", lines["a"], want)
 	}
-	// A payment for June 18 may still be booked, so it is not counted, but it is worth a look.
+	// A payment for June 18 may still be booked, so it is not counted.
 	if open := lines["open"]; open.Paid != 1 || open.Judged != 2 || len(open.Missed) != 1 {
 		t.Errorf("%+v", open)
-	}
-	if want := []credit.Concern{{Kind: credit.Unpaid, AccountID: "open", Name: "The open", Amount: usd(520_00), Day: on(2026, 6, 18)},
-		{Kind: credit.Unpaid, AccountID: "next", Name: "The next", Amount: usd(531_00), Day: on(2026, 5, 25)}}; !reflect.DeepEqual(got.Concerns, want) {
-		t.Errorf("%+v", got.Concerns)
 	}
 	if got.Payments.Unsure != 1 {
 		t.Errorf("%d cannot be told", got.Payments.Unsure)
@@ -274,7 +342,7 @@ func TestWhatIsDueNext(t *testing.T) {
 	}
 	f, api := household(t, due("today", 500_00, 20, 25_00), due("paid", 500_00, 25, 25_00), due("small", 10_00, 19, 25_00), due("open", 500_00, 31, 0),
 		due("dayless", 500_00, 0, 25_00), due("nothing", 0, 25, 25_00), due("wrong", 500_00, 25, 25_00), due("itself", 0, 26, 30_00))
-	// Nothing is owed on it, and the app pays the 30.00 all the same.
+	// Nothing is owed on it, so the app does not pay the 30.00 either.
 	kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{ID: "r", Label: "Pay the card", AccountID: "checking", Amount: usd(-30_00), Cadence: domain.CadenceMonthly, NextDue: on(2026, 6, 26), Autopost: true})
 	pay(t, f, "p", "paid", on(2026, 6, 18), 30_00)
 	f.Broken("an amount in another currency than its account", integrity.CheckCurrencyMismatch)
@@ -291,28 +359,48 @@ func TestWhatIsDueNext(t *testing.T) {
 	}
 	full, small := usd(25_00), usd(10_00)
 	want := map[string]string{"today": "2026-06-20 false " + full.String(), "paid": "2026-06-25 true " + full.String(), "small": "2026-07-19 false " + small.String(),
-		"open": "2026-06-30 false -", "wrong": "2026-06-25 false " + full.String(), "itself": "2026-06-26 false " + usd(30_00).String()}
+		"open": "2026-06-30 false -", "wrong": "2026-06-25 false " + full.String()}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got\n%v\nwant\n%v", got, want)
 	}
 }
 
-func TestConcernsAreInOrder(t *testing.T) {
-	unpaid := func(id string, day int) domain.Account {
-		return with(card(id, 100_00, 1000_00), func(a *domain.Account) { a.DueDayOfMonth = day })
+// Credit said "No payment for The card was found for June 10" also about a payment that Bills had as paid, and offered
+// to pay with an empty amount. It names the payments that are late by the rule of Bills, with what is left to pay.
+func TestLatePaymentsOfCards(t *testing.T) {
+	due := func(id string, day int) domain.Account {
+		return with(card(id, 500_00, 5000_00), func(a *domain.Account) { a.DueDayOfMonth, a.MinPayment = day, usd(25_00) })
 	}
-	f, api := household(t, unpaid("a", 10), unpaid("b", 12), card("little", 1010_00, 1000_00), card("much", 1200_00, 1000_00), in("JPY", card("yen", 3000, 1000)))
-	kerneltest.Seed(t, f, kernel.Transactions,
-		domain.Transaction{ID: "1", AccountID: "a", Date: on(2026, 5, 1), Amount: usd(-1_00), Desc: "Tea"},
-		domain.Transaction{ID: "2", AccountID: "b", Date: on(2026, 5, 1), Amount: usd(-1_00), Desc: "Tea"})
+	f, api := household(t, due("later", 10), due("first", 5), due("booked", 18), due("done", 10))
+	for _, id := range []string{"later", "first", "booked", "done"} {
+		pay(t, f, "apr "+id, id, on(2026, 4, 3), 25_00)
+		pay(t, f, "may "+id, id, on(2026, 5, 3), 25_00)
+	}
+	pay(t, f, "jun done", "done", on(2026, 6, 9), 25_00)
+	got := page(t, api, "")
+	late := func(id string, day int) credit.Late {
+		return credit.Late{BillID: id, ToDebt: true, DebtID: id, Name: "The " + id, Day: on(2026, 6, day), Amount: usd(25_00)}
+	}
+	if want := []credit.Late{late("first", 5), late("later", 10)}; !reflect.DeepEqual(got.Late, want) {
+		t.Errorf("got  %+v\nwant %+v", got.Late, want)
+	}
+	for _, c := range got.Cards {
+		if named := slices.ContainsFunc(got.Late, func(l credit.Late) bool { return l.DebtID == c.AccountID }); named != (len(c.Late) == 1) {
+			t.Errorf("the row of %s has %+v", c.AccountID, c.Late)
+		}
+	}
+}
+
+func TestConcernsAreInOrder(t *testing.T) {
+	_, api := household(t, card("little", 1010_00, 1000_00), card("much", 1200_00, 1000_00), in("JPY", card("yen", 3000, 1000)))
 	var got []string
 	for _, c := range page(t, api, "").Concerns {
 		got = append(got, string(c.Kind)+" "+c.AccountID)
 	}
-	if want := []string{"overLimit much", "overLimit little", "overLimit yen", "unpaid b", "unpaid a"}; !slices.Equal(got, want) {
+	if want := []string{"overLimit much", "overLimit little", "overLimit yen"}; !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
-	if c := page(t, api, "").Concerns[0]; c.Amount != usd(200_00) || c.Limit != usd(1000_00) || c.Pay != usd(900_00) || !c.Day.IsZero() {
+	if c := page(t, api, "").Concerns[0]; c.Amount != usd(200_00) || c.Limit != usd(1000_00) {
 		t.Errorf("%+v", c)
 	}
 }
@@ -365,7 +453,7 @@ func TestEmptyHousehold(t *testing.T) {
 	f.Clock.Set(time.Date(2026, 6, 20, 12, 0, 0, 0, time.UTC))
 	api := credit.New(f.Kernel)
 	got, err := api.Page(t.Context(), credit.View{})
-	if err != nil || !reflect.DeepEqual(got, credit.Page{Today: on(2026, 6, 20), CanEdit: true, CanPay: true}) {
+	if err != nil || !reflect.DeepEqual(got, credit.Page{Today: on(2026, 6, 20), CanEdit: true}) {
 		t.Errorf("owner: %+v, %v", got, err)
 	}
 	if _, err := api.Page(t.Context(), credit.View{MemberID: "nobody"}); !errors.Is(err, kernel.ErrNotFound) {

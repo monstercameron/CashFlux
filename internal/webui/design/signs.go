@@ -75,7 +75,10 @@ func swung(degrees float64) signMove {
 	return signMove{[]signStep{{"25%", turn(1)}, {"50%", turn(-0.6)}, {"75%", turn(0.3)}}, signSteady, signSwings, signNow}
 }
 
-// The two arrows of money that comes and goes, which the bottom bar has as well.
+// A receipt and what is written on it, which the bottom bar has as well.
+const receipt, receiptLines = "M5.5 3.5h13v17l-2.2-1.6-2.1 1.6-2.2-1.6-2.2 1.6-2.1-1.6-2.2 1.6z", "M9 8.5h6M9 12.5h6"
+
+// The two arrows of money that goes from one place to another.
 const goesOut, comesIn = "M4 7h13M14 4l3 3-3 3", "M20 17H7M10 14l-3 3 3 3"
 
 // The two pieces of the round budget.
@@ -83,8 +86,8 @@ const mostOfIt, slice = "M11 4.5a8 8 0 1 0 8.5 8.5H11z", "M14.5 3.5a7.5 7.5 0 0 
 
 // The pictures of the pages.
 var (
-	// One arrow goes out while the other comes in.
-	picTransactions = &picture{"transactions", []signPart{{path: goesOut, move: away("translateX(3px)", signBrisk, signNow)}, {path: comesIn, move: away("translateX(-3px)", signBrisk, afterStep)}}}
+	// The lines of the receipt are written.
+	picTransactions = &picture{"transactions", []signPart{{path: receipt}, {path: receiptLines, move: drawn(signNow)}}}
 	// The wallet opens, and its clasp closes again.
 	picAccounts = &picture{"accounts", []signPart{
 		{path: "M18 9V5H6a2 2 0 0 0 0 4", x: 4, y: 9, move: away("translateY(-1.5px) rotate(-8deg)", signBrisk, signNow)},
@@ -170,6 +173,8 @@ var (
 	}}
 	// The star turns on to its next point.
 	picStar = &picture{"star", []signPart{{path: "m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.1 5.9-.8z", x: 12, y: 12.3, move: signMove{[]signStep{{"from", "transform: rotate(-72deg)"}}, signSteady, signSprings, signNow}}}}
+	// The upper drawer of the cabinet comes out.
+	picCabinet = &picture{"cabinet", []signPart{{path: "M5 3.5h14v17H5zM5 12h14M10 16.3h4"}, {path: "M10 7.8h4", x: 12, y: 7.8, move: away("translateY(2px) scale(1.3)", signBrisk, signNow)}}}
 	// The box of tools opens.
 	picToolbox = &picture{"toolbox", []signPart{{path: "M4 13V9h16v4M9 9V6h6v3", x: 4, y: 13, move: away("rotate(-16deg)", signSteady, signNow)}, {path: "M4 13h16v6.5H4zM12 12v2.5"}}}
 )

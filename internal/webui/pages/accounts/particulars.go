@@ -5,7 +5,6 @@ package accounts
 import (
 	"context"
 	"fmt"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,6 +18,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -32,10 +32,13 @@ type particular struct {
 // particulars are the facts of an account. Only what is filled in is there.
 func (p *page) particulars(ctx context.Context, now rx.Getter[accounts.Details]) h.Node {
 	known := func(t *rx.Track) []particular { return p.known(ctx, now(t)) }
-	return h.Key(func(t *rx.Track) string { return fmt.Sprint(known(t)) }, func(ctx context.Context, _ string) h.Node {
+	return design.Rewritten(ctx, func(t *rx.Track) string { return fmt.Sprint(known(t)) }, func(ctx context.Context) h.Node {
 		items := []widgets.Description{}
 		for _, fact := range known(rx.Untracked()) {
 			item := widgets.Description{Term: kit.Lit(fact.term), Value: kit.Lit(fact.value)}
+			if strings.Contains(fact.value, "\n") {
+				item.Content = func(context.Context) h.Node { return design.Lines(fact.value) }
+			}
 			if fact.href != "" {
 				item.Content = func(ctx context.Context) h.Node {
 					return kit.Link(ctx, kit.LinkOpts{Label: kit.Lit(fact.value), Href: fact.href, External: !strings.HasPrefix(fact.href, "/")})
@@ -47,7 +50,7 @@ func (p *page) particulars(ctx context.Context, now rx.Getter[accounts.Details])
 			return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Items: items, Inline: true})
 		}
 		d := now(rx.Untracked())
-		if !d.Debt {
+		if !d.Debt || d.Archived {
 			return list(ctx)
 		}
 		return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{list, func(ctx context.Context) h.Node {
@@ -62,12 +65,16 @@ func (p *page) known(ctx context.Context, d accounts.Details) []particular {
 	var out []particular
 	add := func(key, value string) {
 		if value != "" {
-			out = append(out, particular{term: i18n.T(ctx, "web.accounts."+key), value: value})
+			term := i18n.T(ctx, "web.accounts."+key)
+			if strings.HasSuffix(value, "%") {
+				term = strings.TrimSuffix(term, " (%)") // the field has no other place for the sign, the value has it
+			}
+			out = append(out, particular{term: term, value: value})
 		}
 	}
 	day := func(key string, day time.Time) {
 		if !day.IsZero() {
-			add(key, design.DayAlone(ctx, day, p.today()))
+			add(key, design.DayStarts(ctx, day, p.today()))
 		}
 	}
 	monthly := func(key string, day int) {
@@ -81,7 +88,7 @@ func (p *page) known(ctx context.Context, d accounts.Details) []particular {
 		if bank.ID != form.InstitutionID {
 			continue
 		}
-		if site := safeSite(bank.SupportURL); site != nil {
+		if site := bank.Site(); site != nil {
 			out = append(out, particular{i18n.T(ctx, "web.accounts.bank.site"), site.Hostname(), site.String()})
 		}
 		add("bank.phone", bank.SupportPhone)
@@ -117,7 +124,7 @@ func (p *page) known(ctx context.Context, d accounts.Details) []particular {
 		add("details.worth", i18n.T(ctx, "web.accounts.details.left"))
 	}
 	for _, field := range form.Fields {
-		if value := p.ownValue(ctx, form.Custom[field.Key], string(field.Type)); value != "" {
+		if value := design.OwnValue(ctx, string(field.Type), form.Custom[field.Key], p.today()); value != "" {
 			out = append(out, particular{term: field.Label, value: value})
 		}
 	}
@@ -126,28 +133,13 @@ func (p *page) known(ctx context.Context, d accounts.Details) []particular {
 	return out
 }
 
-// ownValue writes the value of one of the household's own fields.
-func (p *page) ownValue(ctx context.Context, value any, kind string) string {
-	switch v := value.(type) {
-	case bool:
-		if v {
-			return i18n.T(ctx, "web.form.yes")
-		}
-		return i18n.T(ctx, "web.form.no")
-	case float64: // float: a number the household typed, not an amount
-		return strconv.FormatFloat(v, 'f', -1, 64)
-	case string:
-		if day, err := time.Parse(time.DateOnly, v); err == nil && kind == "date" {
-			return design.DayAlone(ctx, day, p.today())
-		}
-		return v
-	}
-	return ""
-}
-
-// percent writes a yearly rate. float: rates are stored as percentages, and this only shows one.
+// percent writes a yearly rate like every other rate. float: rates are stored as percentages, and this only shows one.
 func percent(rate float64) string {
-	return strconv.FormatFloat(rate, 'f', -1, 64) + design.PercentMark()
+	share, err := money.Percent(rate)
+	if err != nil { // no number, which no form accepts
+		return ""
+	}
+	return design.RateText(share)
 }
 
 // owners says whose an account is: one person's, everyone's, or how it is split.
@@ -171,21 +163,5 @@ func owners(ctx context.Context, form accounts.Form) string {
 			parts = append(parts, name(owner.ID)+" "+strconv.Itoa(share)+design.PercentMark())
 		}
 	}
-	return strings.Join(parts, i18n.T(ctx, "web.accounts.sep"))
-}
-
-// safeSite reads the address of a bank's website. People leave out the scheme, and nothing but a
-// website may become a link.
-func safeSite(text string) *url.URL {
-	if text == "" {
-		return nil
-	}
-	if !strings.Contains(text, "://") {
-		text = "https://" + text
-	}
-	site, err := url.Parse(text)
-	if err != nil || site.Scheme != "https" && site.Scheme != "http" || site.Hostname() == "" {
-		return nil
-	}
-	return site
+	return design.Listed(ctx, parts)
 }

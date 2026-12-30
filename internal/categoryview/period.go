@@ -77,7 +77,7 @@ func PreparePeriod(input PeriodInput, start, end time.Time, rates currency.Rates
 	if input.TxnLinksErr != nil {
 		facts.SpendingErr = input.TxnLinksErr
 	} else {
-		netted := budgeting.NewNettedLedger(input.Transactions, input.TxnLinks)
+		netted := budgeting.NewNettedLedgerWithLater(input.Transactions, input.TxnLinks)
 		spendingRows, err := reports.SpendingByCategoryChecked(netted, start, end, rates)
 		if err != nil {
 			facts.SpendingErr = err

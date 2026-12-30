@@ -31,7 +31,7 @@ func TestSpanishSpanNoDoubledArticles(t *testing.T) {
 	from := time.Date(2026, time.July, 1, 0, 0, 0, 0, time.UTC)
 	to := time.Date(2026, time.September, 30, 0, 0, 0, 0, time.UTC)
 	p := &plan{}
-	// span reads p.kernel.Today() when non-nil; test the formatted key directly with design.DayAlone.
+	// span reads the day of the page; test the formatted key directly with design.DayAlone.
 	_ = p
 	got := i18n.T(ctx, "web.budgets.open.span",
 		i18n.Str("from", design.DayAlone(ctx, from, today)),

@@ -169,7 +169,7 @@ func TestFromNothingToSetUp(t *testing.T) {
 	s.WaitFor("the second person", has(s, "2 people share this household."))
 	s.Find("button", "Go to Home")
 
-	if e.currency != "GBP" || len(e.accounts) != 1 || e.accounts[0].Name != "Checking" || !e.accounts[0].Start.Amount.Equal(money.New(243118, "GBP")) {
+	if e.currency != "GBP" || len(e.accounts) != 1 || e.accounts[0].Name != "Checking" || !e.accounts[0].Start.Amount.Equal(money.New(243118, "GBP")) || !e.accounts[0].Start.Now || e.accounts[0].Start.Text != "Balance correction" {
 		t.Errorf("%s, accounts %+v", e.currency, e.accounts)
 	}
 	if len(e.pay) != 1 || e.pay[0].Cadence != "biweekly" || e.pay[0].AccountID != e.accounts[0].ID || !e.pay[0].Amount.Equal(money.New(215000, "GBP")) {
@@ -212,7 +212,7 @@ func TestTheCurrencyComesWithTheFirstAmount(t *testing.T) {
 	s.Fill("How much do you get?", "2500")
 	s.Fill("When is the next one?", app.Today().AddDate(0, 0, 2).Format(time.DateOnly))
 	s.Press("button", "Add pay")
-	s.WaitFor("the pay", func() bool { return len(e.pay) == 1 })
+	s.WaitFor("the pay", func() bool { return e.has(1, 0) })
 	if e.currency != "CHF" || !e.pay[0].Amount.Equal(money.New(250000, "CHF")) {
 		t.Errorf("%s, %+v", e.currency, e.pay)
 	}
@@ -227,7 +227,7 @@ func TestTheCurrencyComesWithTheFirstAmount(t *testing.T) {
 	s.WaitFor("the currency is asked for", func() bool { return len(s.QueryAll(`[aria-invalid="true"]`)) == 1 })
 	s.Field("Currency").Change("JPY")
 	s.Press("button", "Add bill")
-	s.WaitFor("the bill", func() bool { return len(e.bills) == 1 })
+	s.WaitFor("the bill", func() bool { return e.has(0, 1) })
 	if e.currency != "JPY" || !e.bills[0].Amount.Equal(money.New(1400, "JPY")) {
 		t.Errorf("%s, %+v", e.currency, e.bills)
 	}
@@ -266,8 +266,12 @@ func TestTheCurrencyWasDecidedMeanwhile(t *testing.T) {
 	s.Press("button", "Add account")
 	s.WaitFor("the main currency", has(s, "Your main currency is Euro."))
 	s.Find("link", "Change the main currency")
-	if len(s.QueryAll(`[aria-invalid="true"]`)) != 1 || len(e.accounts) != 0 || s.Field("How much is in it now?").Value() != "612.40" {
-		t.Errorf("the refusal is not at the currency, or what was typed is gone: %s", s.Text())
+	s.WaitFor("why nothing was saved", func() bool {
+		alerts := s.QueryAll(`[role="alert"]`)
+		return len(alerts) == 1 && strings.Contains(alerts[0].Text(), "Amounts or exchange rates are already saved in this currency.")
+	})
+	if len(e.accounts) != 0 || s.Field("How much is in it now?").Value() != "612.40" {
+		t.Errorf("something was saved, or what was typed is gone: %s", s.Text())
 	}
 }
 
@@ -367,7 +371,7 @@ func TestAccountRefusals(t *testing.T) {
 	s.Field("Currency").Change("USD")
 	s.Fill("How much is in it now?", "-612.40")
 	s.Press("button", "Add account")
-	s.WaitFor("the refused minus", has(s, "This cannot be less than zero."))
+	s.WaitFor("the refused minus", has(s, "Enter zero or more."))
 	if got := s.Field("Currency").Value(); got != "USD" || len(e.accounts) != 0 {
 		t.Errorf("the form has %q, %d accounts were added", got, len(e.accounts))
 	}
@@ -650,4 +654,51 @@ func TestAlwaysSelectedDropdownsHaveNoChooseOnePlaceholder(t *testing.T) {
 			t.Errorf("/setup?view=pay always-selected dropdown contains redundant Choose one option")
 		}
 	}
+}
+
+// Report R7-S8-1: Setup overview and accounts steps must also name bills due in
+// the seven days after period end (matching Home) without repeating them on the
+// Bills step when the next-bill sentence already names the same bill.
+func TestSetupNamesBillsDueAfterPeriodEnd(t *testing.T) {
+	dec27 := time.Date(2026, time.December, 27, 12, 0, 0, 0, time.UTC)
+	dec31 := time.Date(2026, time.December, 31, 0, 0, 0, 0, time.UTC)
+	jan1 := time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC)
+
+	app := webuitest.New(t)
+	app.Clock.Set(dec27)
+	e := started(app)
+	e.today = dec27
+	e.bills = []recurring.Draft{{ID: "rent", Name: "Rent", Amount: money.New(90000, "USD"), Cadence: "monthly", NextDue: jan1}}
+	e.spend = &dashboard.Spendable{
+		State: dashboard.Fine,
+		Until: dec31,
+		Cash:  kernel.Total{Amount: money.New(185000, "USD")},
+		Left:  kernel.Total{Amount: money.New(185000, "USD")},
+		After: &dashboard.ComingAfter{
+			First: dashboard.Bill{ID: "recurring:rent", RecurringID: "rent", Name: "Rent", Amount: money.New(90000, "USD"), Due: jan1},
+			Count: 1,
+			Total: kernel.Total{Amount: money.New(90000, "USD")},
+		},
+	}
+
+	s := open(t, app, e, "/setup")
+	s.WaitFor("overview names upcoming rent", has(s, "Rent of $900 is due Friday."))
+
+	sAcc := open(t, app, e, "/setup?view=accounts")
+	sAcc.WaitFor("accounts step names upcoming rent", has(sAcc, "Rent of $900 is due Friday."))
+
+	sBills := open(t, app, e, "/setup?view=bills")
+	sBills.WaitFor("bills step shows next bill", has(sBills, "Rent is next: $900, due Friday."))
+	if strings.Contains(sBills.Text(), "Rent of $900 is due Friday.") {
+		t.Errorf("bills step repeated the same upcoming bill twice: %s", sBills.Text())
+	}
+}
+
+// A bill that was entered with a day that has passed is not the next one.
+func TestSetupWithABillWhoseDayHasPassed(t *testing.T) {
+	app := webuitest.New(t)
+	e := started(app)
+	e.bills = []recurring.Draft{{ID: "rent", Name: "Rent", Amount: money.New(90000, "USD"), Cadence: "monthly", NextDue: app.Today().AddDate(0, 0, -4)}}
+	s := open(t, app, e, "/setup?view=bills")
+	s.WaitFor("the bill", has(s, "You have added 1 bill. Rent was due Mar 14: $900."))
 }

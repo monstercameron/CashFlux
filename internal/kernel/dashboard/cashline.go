@@ -9,34 +9,28 @@ import (
 	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/bills"
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/reconcile"
 )
 
 // cashLine plays the bills that Spendable takes off against the cash there is, day by day. It is
-// nil when no counting cash account is in view.
+// nil when nothing can be said about the cash in view.
 func (f *facts) cashLine(spendable Spendable) (*CashLine, error) {
-	if len(f.cashAccounts()) == 0 {
+	if spendable.State == Unknown {
 		return nil, nil
 	}
 	spend, err := f.toSpend()
 	if err != nil {
 		return nil, err
 	}
-	overdrawn, err := f.overdrawnCash()
+	startAmount, err := spendable.Cash.Amount.Sub(spendable.Overdrawn.Amount)
 	if err != nil {
 		return nil, err
 	}
-	startAmount, err := spendable.Cash.Amount.Sub(overdrawn.Amount)
-	if err != nil {
-		return nil, err
-	}
-	missing := union(spendable.Cash.Missing, overdrawn.Missing)
+	missing := union(spendable.Cash.Missing, spendable.Overdrawn.Missing)
 	start := kernel.Total{Amount: startAmount, Missing: missing}
 	out := &CashLine{Start: start, Keep: money.Zero(f.rates.Base), Missing: missing}
 	if !f.limited {
@@ -62,7 +56,39 @@ func (f *facts) cashLine(spendable Spendable) (*CashLine, error) {
 		}
 	}
 	out.Tight = dues.TightnessOf(out.Start.Amount.Amount, out.Low.Amount.Amount, out.Keep.Amount)
+	out.LowerBefore = firstBelow(out.Past, out.Low.Amount.Amount) >= 0
+	out.OnlyLate = onlyLate(out.Moves)
+	out.say()
 	return out, nil
+}
+
+// say picks what somebody has to know first: the day from which on money is missing, or what is left at the end.
+func (c *CashLine) say() {
+	switch {
+	case c.Tight == dues.RunsOut:
+		c.Says, c.About = CashRunsOut, c.Days[firstBelow(c.Days, 0)]
+	case c.Tight == dues.BelowKeep:
+		c.Says, c.About = CashBelowKeep, c.Days[firstBelow(c.Days, c.Keep.Amount)]
+	case len(c.Moves) == 0:
+		c.Says, c.About = CashNothingDue, c.Days[len(c.Days)-1]
+	default:
+		c.Says, c.About = CashLasts, c.Days[len(c.Days)-1]
+	}
+}
+
+// firstBelow returns where the first day is that ends with less than an amount, or -1.
+func firstBelow(days []CashDay, least int64) int {
+	return slices.IndexFunc(days, func(day CashDay) bool { return day.Amount.Amount < least })
+}
+
+// onlyLate returns the late payment when there is exactly one. Somebody can go straight to paying it.
+func onlyLate(moves []CashMove) *CashMove {
+	late := func(m CashMove) bool { return m.Late }
+	first := slices.IndexFunc(moves, late)
+	if first < 0 || slices.ContainsFunc(moves[first+1:], late) {
+		return nil
+	}
+	return &moves[first]
 }
 
 // cashAccounts returns every counting cash account in view, including overdrawn ones,
@@ -77,76 +103,39 @@ func (f *facts) cashAccounts() []domain.Account {
 	return out
 }
 
+// inView says which accounts a forecast is about: nil, for all of the household's, unless the page is about
+// some of them.
+func (f *facts) inView() func(id string) bool {
+	if !f.limited {
+		return nil
+	}
+	allowed := make(map[string]bool, len(f.accounts))
+	for _, a := range f.accounts {
+		allowed[a.ID] = true
+	}
+	return func(id string) bool { return allowed[id] }
+}
+
 // cashBefore is what the counting cash accounts in view (including overdrawn ones) held on the
-// days of this month before today, so the line never jumps when an account crosses zero.
+// days of this month before today, so the line never jumps when an account crosses zero. An account
+// without an exchange rate is left out, as it is in CashLine.Start.
 func (f *facts) cashBefore() ([]CashDay, error) {
 	accounts := f.cashAccounts()
 	if len(accounts) == 0 {
 		return nil, nil
 	}
-	from := balancesheet.Opens(ledger.Begins(accounts, f.all, f.now), f.today, 1)
-	days := balancesheet.Moments(from, f.today, 0)
-	if len(days) == 0 {
-		return nil, nil
+	days := balancesheet.Moments(balancesheet.Opens(ledger.Begins(accounts, f.all, f.now), f.today, 1), f.today, 0)
+	ends := make([]time.Time, len(days))
+	for i, day := range days {
+		ends[i] = day.AddDate(0, 0, 1)
 	}
-	want := make(map[string]int, len(accounts))
-	for i, a := range accounts {
-		want[a.ID] = i
+	sheets, err := balancesheet.Series(ledger.Convertible(accounts, f.rates), f.all, ends, f.rates)
+	if err != nil {
+		return nil, err
 	}
-	counts := make([]int, len(accounts))
-	for i := range f.all {
-		if idx, ok := want[f.all[i].AccountID]; ok {
-			counts[idx]++
-		}
-	}
-	type dayDelta struct {
-		day    time.Time
-		amount money.Money
-	}
-	byAcct := make([][]dayDelta, len(accounts))
-	for i, n := range counts {
-		if n > 0 {
-			byAcct[i] = make([]dayDelta, 0, n)
-		}
-	}
-	for i := range f.all {
-		t := &f.all[i]
-		if idx, ok := want[t.AccountID]; ok {
-			byAcct[idx] = append(byAcct[idx], dayDelta{day: dateutil.CalendarDayUTC(t.Date), amount: t.Amount})
-		}
-	}
-	running := make([]money.Money, len(accounts))
-	conventions := make([]reconcile.Convention, len(accounts))
-	pos := make([]int, len(accounts))
-	var err error
-	for i, account := range accounts {
-		slices.SortStableFunc(byAcct[i], func(a, b dayDelta) int {
-			return a.day.Compare(b.day)
-		})
-		conventions[i] = reconcile.ConventionFor(account)
-		if running[i], err = ledger.BalanceThrough(account, nil, days[0]); err != nil {
-			return nil, err
-		}
-	}
-	stated := make([]money.Money, len(accounts))
-	out := make([]CashDay, 0, len(days))
-	for _, day := range days {
-		cutoff := dateutil.CalendarDayUTC(day)
-		for i := range accounts {
-			rows := byAcct[i]
-			for pos[i] < len(rows) && !rows[pos[i]].day.After(cutoff) {
-				if running[i], err = running[i].Add(rows[pos[i]].amount); err != nil {
-					return nil, err
-				}
-				pos[i]++
-			}
-			stated[i] = money.New(reconcile.Stated(running[i].Amount, conventions[i]), running[i].Currency)
-		}
-		held, err := f.sum(stated)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, CashDay{Day: day, Amount: held.Amount})
+	var out []CashDay
+	for i, sheet := range sheets {
+		out = append(out, CashDay{Day: days[i], Amount: money.New(sheet.NetMinor, f.rates.Base)})
 	}
 	return out, nil
 }
@@ -157,7 +146,8 @@ func (c *CashLine) pay(f *facts, balance money.Money, bill bills.Bill) (money.Mo
 	if err != nil {
 		return balance, err
 	}
-	move := CashMove{RecordID: bill.AccountID, Name: bill.Name, Day: bill.DueDate, Amount: amount, Late: bill.DaysUntil < 0 && !bill.Waiting}
+	move := CashMove{RecordID: bill.AccountID, Name: bill.Name, Day: bill.DueDate, Due: bill.DueDate, Amount: amount, Late: bill.DaysUntil < 0 && !bill.Waiting,
+		ToDebt: bills.OfDebt(bill.AccountID)}
 	if bill.DaysUntil < 0 {
 		move.Day = f.today
 	}
@@ -168,26 +158,4 @@ func (c *CashLine) pay(f *facts, balance money.Money, bill bills.Bill) (money.Mo
 	}
 	c.Missing = union(c.Missing, value.Missing)
 	return balance.Sub(value.Amount)
-}
-
-// overdrawnCash sums the negative balances of cash accounts in view (as positive amounts),
-// matching dues.Book.start so Home's cash line includes overdrafts instead of contradicting Bills.
-func (f *facts) overdrawnCash() (kernel.Total, error) {
-	balances, err := f.balances(false)
-	if err != nil {
-		return kernel.Total{}, err
-	}
-	var amounts []money.Money
-	for _, account := range f.cashAccounts() {
-		balance := balances[account.ID]
-		balance.Amount = reconcile.Stated(balance.Amount, reconcile.ConventionFor(account))
-		if !accountkind.Spendable(account, balance.Amount, f.today) {
-			neg, err := balance.NegChecked()
-			if err != nil {
-				return kernel.Total{}, err
-			}
-			amounts = append(amounts, neg)
-		}
-	}
-	return f.sum(amounts)
 }

@@ -3,16 +3,16 @@
 #
 # Usage:
 #   powershell -File tools/wasm-test.ps1
-#   powershell -File tools/wasm-test.ps1 -Packages ./internal/app/ -Shards 6 -v
-#   powershell -File tools/wasm-test.ps1 -Packages ./internal/app/ -Run '^TestSave' -count=1
-#   powershell -File tools/wasm-test.ps1 -Packages ./internal/app/ -Rerun
+#   powershell -File tools/wasm-test.ps1 -Packages ./internal/webui/ -Shards 6 -v
+#   powershell -File tools/wasm-test.ps1 -Packages ./internal/browserstore/ -Run '^TestSave' -count=1
+#   powershell -File tools/wasm-test.ps1 -Packages ./internal/webui/ -Rerun
 #
 # Sharded runs compile each package once, divide its top-level tests as evenly
 # as possible, and run the shards concurrently. Every run is recorded under
 # the system temporary directory; -Rerun uses the latest run's binary and
 # failed.txt for each package.
 param(
-  [string[]] $Packages = @("./internal/screens/", "./internal/ui/", "./internal/browserstore/"),
+  [string[]] $Packages = @("./internal/webui/", "./internal/browserstore/"),
   [ValidateRange(1, 256)]
   [int] $Shards = 1,
   [switch] $Rerun,

@@ -26,25 +26,27 @@ func wholeOf(t *testing.T, api budgets.API) budgets.Whole {
 	return w
 }
 
-// The rent is no pace: paid on the first, it does not come again, and what is over is gone for the rest.
+// The rent is no pace: paid on the first, it does not come again, and what is over is gone for the rest. Neither
+// are the $100 for food and the $120 for fun, each spent once.
 func TestAllBudgetsAsOne(t *testing.T) {
 	f, api := small(t, limit("rent", 100000), limit("food", 50000), limit("fun", 10000), saving("trip", 20000))
 	kerneltest.Seed(t, f, kernel.Recurring, due("rent", date(3, 1), 100000), due("food", date(3, 25), 5000))
 	kerneltest.Seed(t, f, kernel.Transactions, spend("1", "rent", date(3, 1), 100000), spend("2", "food", date(3, 5), 10000), spend("3", "fun", date(3, 6), 12000),
 		spend("4", "food", date(3, 28), 7777)) // entered for a later day
+	billsPaid(t, f)
 	w := wholeOf(t, api)
 	if w.Limit.Amount != usd(160000) || w.Spent.Amount != usd(122000) || w.Bills.Amount != usd(5000) || w.PerDay != usd(33000/14) {
 		t.Errorf("%+v", w)
 	}
-	// $220 in 17 to 18 days comes to $379 to $402 in all.
-	if ends := w.EndsWith.Amount; !w.Lasts || !w.RunsOut.IsZero() || ends < 14000 || ends > 18000 {
+	if !w.Lasts || !w.RunsOut.IsZero() || w.EndsWith != usd(33000) {
 		t.Errorf("%+v", w)
 	}
 
 	kerneltest.Seed(t, f, kernel.Transactions, spend("5", "food", date(3, 18), 28000))
 	w = wholeOf(t, api)
-	// $500 so far is about $28 a day, so that $100 is used up on the fourth day from now.
-	if w.Lasts || w.Left.Amount != usd(10000) || w.PerDay != usd(5000/14) || !w.RunsOut.Equal(date(3, 22)) {
+	// $380 for food on two days is about $21 a day, so that $100 is used up on the fifth day from now. The fun
+	// has still been paid once.
+	if w.Lasts || w.Left.Amount != usd(10000) || w.PerDay != usd(5000/14) || !w.RunsOut.Equal(date(3, 23)) {
 		t.Errorf("%+v", w)
 	}
 	kerneltest.Seed(t, f, kernel.Transactions, spend("6", "food", date(3, 18), 10001))
@@ -74,6 +76,7 @@ func TestABillThatUsesItUp(t *testing.T) {
 	weekly.Cadence = domain.CadenceWeekly
 	kerneltest.Seed(t, f, kernel.Recurring, weekly)
 	kerneltest.Seed(t, f, kernel.Transactions, spend("2", "home", date(3, 6), 3000), spend("3", "home", date(3, 13), 3000))
+	billsPaid(t, f)
 	if w := wholeOf(t, api); w.Bills.Amount != usd(6000) || !w.RunsOut.Equal(date(3, 27)) {
 		t.Errorf("%+v", w)
 	}
@@ -104,5 +107,40 @@ func TestWhatTheWholeCounts(t *testing.T) {
 	_, api = small(t, saving("trip", 100))
 	if p := page(t, api, monthView(time.March, "")); p.Whole != nil {
 		t.Errorf("only saving: %+v", p.Whole)
+	}
+}
+
+// TestWholeLimitAcrossMultipleWeeklyPeriods verifies that wholeLimit adds carry-in only on the
+// first period overlapping the viewed month, and that it and what was added to a week count as the limit of a week does.
+func TestWholeLimitAcrossMultipleWeeklyPeriods(t *testing.T) {
+	// March 2026 starts on Sunday (Mar 1) with default Sunday week start:
+	// Weeks overlapping March: Mar 1..8 (7/7), Mar 8..15 (7/7), Mar 15..22 (7/7), Mar 22..29 (7/7), Mar 29..Apr 5 (3/7).
+	// Prior week is Feb 22..Mar 1 (limit $70, spend $50 -> carry-in $20 on Mar 1..8).
+	// Boosts: Mar 1..8 = +$10, Mar 15..22 = +$14, Mar 29..Apr 5 = +$7.
+	// A week of 7 days has 52/12 x 7/31 of its limit in a month of 31 days, so $10 count $9.78, $14 count $13.70 and the $20 that
+	// were carried in $19.57. The 3 days
+	// of the last week have 52/12 x 3/31, so $7 count $2.94.
+	// Later weeks also carry forward unspent funds, which wholeLimit must NOT double-count.
+	w := limit("groceries", 7000)
+	w.Period = domain.PeriodWeekly
+	w.Rollover = true
+	w.RolloverStart = date(time.February, 22)
+	w.PeriodBoosts = map[string]int64{
+		"2026-03-01": 1000,
+		"2026-03-15": 1400,
+		"2026-03-29": 700,
+	}
+	f, api := small(t, w)
+	kerneltest.Seed(t, f, kernel.Transactions, spend("feb-wk", "groceries", date(time.February, 24), 5000))
+	p := page(t, api, monthView(time.March, ""))
+	if p.Whole == nil {
+		t.Fatal("expected non-nil Whole")
+	}
+	wantLimit := p.Planned.Amount.Amount + 1957 + 978 + 1370 + 294
+	if p.Whole.Limit.Amount.Amount != wantLimit {
+		t.Fatalf("Whole.Limit = %d, want %d (planned=%d)", p.Whole.Limit.Amount.Amount, wantLimit, p.Planned.Amount.Amount)
+	}
+	if p.Whole.PerDay.Amount*int64(p.Whole.DaysLeft+1) > p.Whole.Left.Amount.Amount {
+		t.Fatalf("PerDay overpromises: %d * %d > %d", p.Whole.PerDay.Amount, p.Whole.DaysLeft+1, p.Whole.Left.Amount.Amount)
 	}
 }

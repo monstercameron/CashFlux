@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,6 +27,18 @@ func Decimal(value int64, places int) string {
 		return "\u2212" + positive
 	}
 	return text
+}
+
+// CountText writes how many there are of something: 2000 is "2,000".
+func CountText(n int) string { return Decimal(int64(n), 0) }
+
+// Count is a message's value for how many there are of something. Use it in place of i18n.Int, which
+// writes 2000 without a separator. That one is for years, and for numbers that name something.
+func Count(name string, n int) i18n.Arg { return i18n.Str(name, CountText(n)) }
+
+// Plural is a message in the words for how many there are, with that number as {count}.
+func Plural(ctx context.Context, key string, n int, args ...i18n.Arg) string {
+	return i18n.Plural(ctx, key, float64(n), append(args, Count("count", n))...)
 }
 
 // PercentMark is the percent suffix for the active language: "%" in English, " %" in Spanish.
@@ -176,13 +189,18 @@ func ValueText(ctx context.Context, value any) string {
 		if len(v.Missing) == 0 {
 			return FullAmount(v.Amount)
 		}
-		return FullAmount(v.Amount) + " " + i18n.T(ctx, "web.total.missing", i18n.Str("currencies", strings.Join(v.Missing, ", ")))
+		return FullAmount(v.Amount) + " " + i18n.T(ctx, "web.total.missing", i18n.Str("currencies", Listed(ctx, v.Missing)))
 	case money.Rate:
 		return RateText(v)
 	case time.Time:
-		return DateText(v, DayFull)
+		return wholeDate(DateText(v, DayFull))
 	case []string:
 		return ValueText(ctx, strings.Join(v, ", "))
 	}
 	return fmt.Sprint(value)
+}
+
+// Together are the currencies of several lists, each once and in order, such as those without an exchange rate.
+func Together(lists ...[]string) []string {
+	return slices.Compact(slices.Sorted(slices.Values(slices.Concat(lists...))))
 }

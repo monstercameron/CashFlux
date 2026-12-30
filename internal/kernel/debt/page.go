@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/payoff"
 	"github.com/monstercameron/CashFlux/internal/repay"
+	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
 const (
@@ -66,15 +67,12 @@ func (b *books) show(extra int64, by payoff.Strategy) (shown, error) {
 	}
 	parts := out.plan.Debts
 	if !out.ends {
-		if parts, err = payoff.Months(b.debts(), extra, by, 2); err != nil {
+		if parts, err = payoff.Months(b.debts(), extra, by, waits(b.debts())+2); err != nil {
 			return shown{}, err
 		}
 	}
-	for i, part := range parts {
-		out.base[part.ID] = part.Rows
-		if out.rows[part.ID], err = b.own(b.planned[i], part.Rows); err != nil {
-			return shown{}, err
-		}
+	for _, part := range parts {
+		out.base[part.ID], out.rows[part.ID] = part.Rows, part.Own()
 	}
 	return out, nil
 }
@@ -90,39 +88,55 @@ func (b *books) view(view View) (extra int64, by payoff.Strategy) {
 	return extra, strategy(view.By, b.saved.Strategy)
 }
 
-func (b *books) page(view View) (Page, error) {
-	out := Page{Today: b.Today, CanEdit: b.canEdit}
+func (b *books) canPay() bool {
+	return b.canMove() && slices.ContainsFunc(b.InUse, func(a domain.Account) bool {
+		return !a.IsLiability() && transfer.CanReceive(a)
+	})
+}
+
+func (b *books) canMove() bool {
+	if !b.canEdit {
+		return false
+	}
+	count := 0
+	for _, a := range b.InUse {
+		if transfer.CanReceive(a) {
+			count++
+			if count >= 2 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (b *books) pageWithBase(view View, base pageBaseCache) (Page, error) {
+	out := Page{Today: b.Today, CanEdit: b.canEdit, CanPay: b.canPay(), CanMove: b.canMove(), Answer: base.answer, Concerns: base.concerns}
+	b.alone = base.alone
+	for _, late := range b.late {
+		if slices.ContainsFunc(b.all, func(d kernelread.PlannedDebt) bool { return d.Account.ID == late.DebtID }) {
+			out.Late = append(out.Late, late)
+		}
+	}
 	extra, by := b.view(view)
 	out.Trying = extra != b.saved.Extra || by != b.saved.Strategy
-	saved, err := b.show(b.saved.Extra, b.saved.Strategy)
-	if err != nil {
-		return Page{}, err
-	}
-	now := saved
+	now := base.saved
+	var err error
 	if out.Trying {
 		if now, err = b.show(extra, by); err != nil {
 			return Page{}, err
 		}
 	}
 	if len(b.planned) > 0 {
-		if b.alone, err = b.byThemselves(); err != nil {
-			return Page{}, err
-		}
-	}
-	if out.Answer, err = b.answer(saved); err != nil {
-		return Page{}, err
-	}
-	concerns, err := b.concerns(b.all)
-	if err != nil {
-		return Page{}, err
-	}
-	out.Concerns = concerns[:min(len(concerns), mostConcerns)]
-	if len(b.planned) > 0 {
-		if out.Plan, err = b.plan(now); err != nil {
-			return Page{}, err
-		}
-		if out.Trend, err = b.trend(now); err != nil {
-			return Page{}, err
+		if !out.Trying && base.plan != nil {
+			out.Plan, out.Trend = base.plan, base.trend
+		} else {
+			if out.Plan, err = b.plan(now); err != nil {
+				return Page{}, err
+			}
+			if out.Trend, err = b.trend(now); err != nil {
+				return Page{}, err
+			}
 		}
 	}
 	if out.Planned, err = b.group(b.ordered(by), now); err != nil {
@@ -188,17 +202,30 @@ func (b *books) total(debts []kernelread.PlannedDebt) (kernel.Total, error) {
 }
 
 func (b *books) row(d kernelread.PlannedDebt, now shown) (Row, error) {
-	out := Row{AccountID: d.Account.ID, Name: d.Account.Name, Reason: Reason(d.Outside)}
+	out := Row{AccountID: d.Account.ID, Name: d.Account.Name, Reason: Reason(d.Outside), Late: kernelread.LateOn(b.late, d.Account.ID)}
 	if d.Known {
 		owed := money.New(d.Terms.Owed, d.Account.Currency)
 		out.Owed = &owed
 	}
-	if apr, known := d.Account.RateAPR(); known {
+	if missing, err := b.Unbooked(d.Account); err != nil {
+		return Row{}, err
+	} else if missing > 0 {
+		wrong := money.New(missing, d.Account.Currency)
+		out.WrongBalance = &wrong
+	}
+	if apr, known := d.Account.RateAPROn(b.Today); known {
 		rate, err := money.Percent(apr)
 		if err != nil {
 			return Row{}, err
 		}
 		out.Rate = &rate
+	}
+	if next, found := d.Account.NextRateAfter(b.Today); found {
+		rate, err := money.Percent(next.APR)
+		if err != nil {
+			return Row{}, err
+		}
+		out.NextRate, out.RateFrom = &rate, next.From
 	}
 	if d.Outside == kernelread.NoExchange {
 		out.Currency = d.Account.Currency
@@ -214,15 +241,37 @@ func (b *books) row(d kernelread.PlannedDebt, now shown) (Row, error) {
 	return out, nil
 }
 
-// next is the next payment of a debt in the plan, and its month in the plan from 1 on. A month whose
-// payment was made already is passed over.
+// adds is what the first payment adds to a debt, when it does not cover the taxes and insurance in it.
+func adds(d kernelread.PlannedDebt) int64 { return d.Terms.Ahead - d.Ahead }
+
+// opened splits the first month of a plan over the due dates that are open in it.
+func opened(d kernelread.PlannedDebt, row payoff.DebtMonth) []repay.DuePart {
+	return d.Terms.Opened(row.Paid-adds(d), row.Interest, row.Left)
+}
+
+// next is the next payment of a debt in the plan, and its month in the plan from 1 on. A month in which nothing is
+// left to pay is passed over.
 func (b *books) next(d kernelread.PlannedDebt, now shown) (Next, int) {
-	out := Next{AccountID: d.Account.ID, Name: d.Account.Name, Amount: money.Zero(d.Account.Currency)}
+	out := Next{AccountID: d.Account.ID, Name: d.Account.Name, Amount: money.Zero(d.Account.Currency), Includes: money.Zero(d.Account.Currency)}
 	for i, row := range now.rows[d.Account.ID] {
-		if row.Paid > 0 {
-			out.Amount.Amount = row.Paid
+		includes := kernelread.Includes(d.Account)
+		if i == 0 {
+			includes = d.Terms.Includes - adds(d)
+		}
+		if row.Paid > 0 || includes > 0 {
+			out.Amount.Amount, out.Includes.Amount = row.Paid, includes
 			if d.Account.DueDayOfMonth > 0 {
 				out.Day = clockOf(d).at(i + 1)
+			}
+			if i == 0 {
+				first, whole := opened(d, row)[0], d.Terms.Includes
+				if len(d.Terms.Lines) > 0 {
+					out.Day, whole = first.Day, d.Terms.Lines[0].Includes
+				}
+				out.Amount.Amount, out.Includes.Amount = max(0, first.Paid), whole-max(0, -first.Paid) // what the payment is enough for
+			}
+			if d.Account.Type.IsRevolving() && row.Paid <= row.Least { // the interest that is still to come is no part of what is due now
+				out.Amount.Amount = min(out.Amount.Amount, d.Terms.Owed)
 			}
 			return out, i + 1
 		}
@@ -305,18 +354,19 @@ func (b *books) first(saved shown) (Case, Next, error) {
 	}
 	for month := range 2 {
 		for _, d := range b.ordered(b.saved.Strategy) {
-			rows := saved.base[d.Account.ID]
+			rows := saved.rows[d.Account.ID]
 			if month >= len(rows) || rows[month].Paid == 0 {
 				continue
 			}
-			paid := rows[month].Paid
+			paid, least := rows[month].Paid, rows[month].Least
 			if month == 0 {
 				var err error
-				if paid, err = money.Add(paid, d.InBase.Ahead); err != nil {
+				if paid, err = money.Add(paid, d.Ahead); err != nil {
 					return "", Next{}, err
 				}
+				least = d.Terms.Payment
 			}
-			if paid <= d.InBase.MinPayment {
+			if paid <= least {
 				continue
 			}
 			next, k := b.next(d, saved)
@@ -382,20 +432,19 @@ func (b *books) plan(now shown) (*Plan, error) {
 	}
 	out := &Plan{Minimums: b.amount(least), Monthly: b.amount(monthly),
 		Edit: PlanEdit{Extra: b.amount(now.extra), By: orderOf(now.by), Stamp: b.stamp}}
-	interest := int64(0)
-	for _, rows := range now.base {
-		if interest, err = money.Add(interest, rows[0].Interest); err != nil {
-			return nil, err
-		}
+	if out.Interest, err = b.planInterest(now); err != nil {
+		return nil, err
 	}
-	out.Interest = b.amount(interest)
 	handed := now.ending
 	if now.extra != 0 {
-		if handed, err = b.run(0, now.by); err != nil {
+		if handed, err = b.runSummary(b.debts(), 0, now.by); err != nil {
 			return nil, err
 		}
 	}
 	for _, extra := range repay.Stops(least/2, b.Rates.TwoDecimals.Decimals(b.base), b.saved.Extra) {
+		if err := b.yield(); err != nil {
+			return nil, err
+		}
 		if extra <= now.extra {
 			out.At = len(out.Stops)
 		}
@@ -420,7 +469,7 @@ func (b *books) plan(now shown) (*Plan, error) {
 	for _, by := range []payoff.Strategy{payoff.Avalanche, payoff.Snowball} {
 		result := now.ending
 		if by != now.by {
-			if result, err = b.run(now.extra, by); err != nil {
+			if result, err = b.runSummary(b.sameMoney(now.by), now.extra, by); err != nil {
 				return nil, err
 			}
 		}
@@ -428,6 +477,40 @@ func (b *books) plan(now shown) (*Plan, error) {
 			Interest: b.amount(result.Interest), Chosen: by == now.by})
 	}
 	return out, nil
+}
+
+// planInterest sums how much of each planned debt's first open payment is interest, matching
+// Detail.NextInterest (and using one month's interest for paid-ahead debts).
+func (b *books) planInterest(now shown) (money.Money, error) {
+	interest := int64(0)
+	for _, d := range b.planned {
+		own := now.rows[d.Account.ID]
+		if len(own) == 0 {
+			continue
+		}
+		first := opened(d, own[0])[0]
+		paid := max(0, first.Paid)
+		if d.Account.Type.IsRevolving() && own[0].Paid <= own[0].Least {
+			paid = min(paid, d.Terms.Owed)
+		}
+		part := first.Interest
+		overdue := len(d.Terms.Lines) > 0 && d.Terms.Lines[0].Day.Before(b.Today)
+		if d.Terms.MoreMonths > 0 && !overdue {
+			one, err := repay.Interest(d.Terms.Owed, d.Terms.APR, 1)
+			if err != nil {
+				return money.Money{}, err
+			}
+			part = one
+		}
+		converted, err := b.Rates.Convert(money.New(max(0, min(part, paid)), d.Account.Currency), b.base)
+		if err != nil {
+			return money.Money{}, err
+		}
+		if interest, err = money.Add(interest, converted.Amount); err != nil {
+			return money.Money{}, err
+		}
+	}
+	return b.amount(interest), nil
 }
 
 // stop is what an extra does. handed is the same plan without it.

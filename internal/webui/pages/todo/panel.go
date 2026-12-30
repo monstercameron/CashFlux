@@ -67,6 +67,9 @@ type record struct {
 	// reading is what the add field understood, for a new to-do that began there.
 	reading tasks.Reading
 	lists   []tasks.Checklist
+	// edits says that this person may change the to-dos, and members are those a to-do can be for.
+	edits   bool
+	members []tasks.Target
 	// err says why there is nothing to show.
 	err error
 }
@@ -91,7 +94,9 @@ func (p *todo) open(at panel, more ...string) {
 	p.rc.Navigate(p.addressWith(at, more...), router.WithScroll(false))
 }
 
-func (p *todo) close() { p.open(panel{}) }
+func (p *todo) close() {
+	design.CloseDrawer(p.rc, openVerb, editVerb, stepVerb, lineKey, titleKey, noteKey)
+}
 
 // addressWith is the address of the page with another drawer, or with none. more are words for
 // that drawer, each followed by its value.
@@ -125,23 +130,39 @@ func (p *todo) drawer(ctx context.Context) h.Node {
 		Ready: p.data.Ready,
 		Close: p.close,
 		Title: func(string) kit.Text { return p.drawerTitle(ctx) },
-		Body: func(ctx context.Context, _ string, _ func()) h.Node {
-			loaded := p.opened.Peek()
-			switch {
-			case errors.Is(loaded.err, kernel.ErrNotFound):
-				return design.Gone(ctx, p.close)
-			case loaded.err != nil:
-				return p.failed(ctx, loaded.err)
-			case !p.data.Peek().CanEdit && (loaded.panel.adds() || loaded.panel.verb == editVerb || loaded.panel == panel{openVerb, openChecklists}):
-				return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneInfo, Text: kit.Msg("web.todo.viewer")})
-			case loaded.panel == panel{openVerb, openChecklists}:
-				return p.checklists(ctx, loaded.lists)
-			case loaded.panel.verb == openVerb && !loaded.panel.adds():
-				return p.following(ctx, loaded)
+		Body: func(ctx context.Context, key string, _ func()) h.Node {
+			opened := p.opened.Follow(ctx, func(r record) bool { return r.panel.String() == key })
+			now := func(t *rx.Track) record {
+				out := opened(t)
+				page, _ := p.data.Get(t)
+				out.edits, out.members = page.CanEdit, page.Members
+				return out
 			}
-			return p.form(ctx, loaded)
+			return design.Anew(ctx, now, alike, p.opens)
 		},
 	})
+}
+
+// alike reports two answers for which a drawer that is open is not drawn again: what is read keeps up by itself.
+func alike(a, b record) bool {
+	reads := a.panel.verb == openVerb && a.panel.id != design.OpenNew && a.panel.id != openChecklists
+	return design.StillThere(a.err, b.err) && a.edits == b.edits && (reads || design.Same(a, b))
+}
+
+func (p *todo) opens(ctx context.Context, loaded record) h.Node {
+	switch {
+	case errors.Is(loaded.err, kernel.ErrNotFound):
+		return design.Gone(ctx, p.close)
+	case loaded.err != nil:
+		return design.LoadFailed(ctx, loaded.err, p.opened.Reload)
+	case !loaded.edits && (loaded.panel.adds() || loaded.panel.verb == editVerb || loaded.panel == panel{openVerb, openChecklists}):
+		return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneInfo, Text: kit.Msg("web.todo.viewer")})
+	case loaded.panel == panel{openVerb, openChecklists}:
+		return p.checklists(ctx, loaded.lists)
+	case loaded.panel.verb == openVerb && !loaded.panel.adds():
+		return p.read(ctx, p.opened.Follow(ctx, func(r record) bool { return r.panel == loaded.panel && r.err == nil }))
+	}
+	return p.form(ctx, loaded)
 }
 
 func (p *todo) drawerTitle(ctx context.Context) kit.Text {
@@ -159,30 +180,5 @@ func (p *todo) drawerTitle(ctx context.Context) kit.Text {
 			return titleOf(ctx, loaded.Row.Wording)
 		}
 		return i18n.T(ctx, key)
-	})
-}
-
-// following shows the open to-do and keeps up with its changes, until somebody deletes it. While
-// the drawer closes it still shows the to-do.
-func (p *todo) following(ctx context.Context, first record) h.Node {
-	now, gone := rx.NewEqual(first, func(_, _ record) bool { return false }), rx.New(false)
-	rx.WatchSync(ctx, func(t *rx.Track) {
-		loaded, _ := p.opened.Get(t)
-		switch {
-		case loaded.panel != first.panel:
-		case loaded.err == nil:
-			now.Set(loaded)
-			gone.Set(false)
-		default:
-			gone.Set(errors.Is(loaded.err, kernel.ErrNotFound))
-		}
-	})
-	return h.IfElse(gone.Get, func(ctx context.Context) h.Node { return design.Gone(ctx, p.close) }, func(ctx context.Context) h.Node { return p.read(ctx, now.Get) })
-}
-
-func (p *todo) failed(ctx context.Context, err error) h.Node {
-	return design.Notice(ctx, widgets.AlertOpts{
-		Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.load.failed"), Text: kit.Lit(design.Use(ctx).Problem(err)),
-		Actions: []widgets.Action{{ID: "retry", Label: kit.Msg("web.load.retry"), Variant: kit.Secondary, OnClick: p.opened.Reload}},
 	})
 }

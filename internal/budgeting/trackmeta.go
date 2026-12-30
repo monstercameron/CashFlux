@@ -29,6 +29,7 @@ type TrackingMetadata struct {
 // half-open period [start, end). Split expenses count once per category line;
 // tags count the full transaction once per tag, matching the picker display.
 // Failed amounts are omitted and Error marks the result as incomplete.
+// It counts all the days it is given: the caller passes CountedUntil as the end.
 func ComputeTrackingMetadata(txns NettedLedger, start, end time.Time, base string, rates currency.Rates) TrackingMetadata {
 	result := TrackingMetadata{
 		CategoryCount: make(map[string]int),

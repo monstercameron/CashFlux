@@ -23,6 +23,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/billmatches"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -85,9 +86,10 @@ type API interface {
 	// Match looks for transactions that pay a due date, as it happens after every command that
 	// changes transactions.
 	Match(ctx context.Context) (kernel.Receipt, error)
-	// Unmatch says that a transaction is not the payment of the bill it was matched to. The due
-	// date is open again and the two are not matched a second time.
-	Unmatch(ctx context.Context, transactionID string) (kernel.Receipt, error)
+	// Unmatch says that a transaction is not the payment of the bill it was matched to: of one due date when
+	// Match has a day, else of all that it was matched to, and the receipt says how many. They are open again
+	// and not matched a second time.
+	Unmatch(ctx context.Context, match Match) (kernel.Receipt, error)
 
 	// AcceptPrice makes a new price the expected amount, and optionally raises a budget by the
 	// difference.
@@ -112,6 +114,11 @@ type API interface {
 	Ignore(ctx context.Context, name string) (kernel.Receipt, error)
 	// Unignore takes that back.
 	Unignore(ctx context.Context, name string) (kernel.Receipt, error)
+
+	// UseCard sets the account of a bill without one to the card that made its payments.
+	UseCard(ctx context.Context, itemID, cardID string) (kernel.Receipt, error)
+	// DismissCardOffer stops offering a card for a bill without an account.
+	DismissCardOffer(ctx context.Context, itemID string) (kernel.Receipt, error)
 }
 
 // Draft is an item as filled in on a form.
@@ -123,9 +130,17 @@ type Draft struct {
 	Amount  money.Money
 	Cadence domain.RecurringCadence
 	// NextDue is zero for today.
-	NextDue    time.Time
+	NextDue time.Time
+	// MonthDays are the two days of an item that comes twice a month. Form fills them in. Empty stands for
+	// the day of NextDue and the one half a month away: the 1st and the 15th, or the 10th and the 25th.
+	MonthDays  domain.MonthDays
 	AccountID  string
 	CategoryID string
+	// PaysAccountID is the loan or card that a bill pays, whatever its amount, and PaysNoDebt says that it
+	// pays none. Form fills in the debt that the bill is taken to pay when nobody has said, and saving
+	// keeps it. Income has neither.
+	PaysAccountID string
+	PaysNoDebt    bool
 	// PostsItself books the item on its due date. It needs an account.
 	PostsItself bool
 	// PaidByBiller means that the biller collects the money, so nobody has to pay by hand.
@@ -135,6 +150,9 @@ type Draft struct {
 	// Service lists the item on the accounts page as a service of Provider.
 	Service  bool
 	Provider string
+	// PaidWith is the transaction that a new bill was made from, if any. It belongs to the bill from
+	// the start, whatever the bill is called.
+	PaidWith string
 }
 
 // Form is a saved item with the stamp that Edit checks.
@@ -158,6 +176,8 @@ type Payment struct {
 	// Note goes on the transaction when it is booked on another day than it is due, to say which due
 	// date it is for.
 	Note string
+	// UseAmount makes Amount the expected amount of the item from now on.
+	UseAmount bool
 }
 
 // Bill is one due date of a bill, as in Due.
@@ -179,6 +199,9 @@ type Posted struct {
 	// Count is the number of due dates that were booked.
 	Count int
 }
+
+// Match is what Unmatch takes apart.
+type Match = billmatches.Match
 
 // PriceChange is a new price to accept.
 type PriceChange struct {
@@ -204,9 +227,13 @@ type Charge struct {
 	ID   string
 	Name string
 	// Amount is negative for a bill. It is converted when the account has another currency.
-	Amount    money.Money
-	Cadence   domain.RecurringCadence
-	LastSeen  time.Time
+	Amount   money.Money
+	Cadence  domain.RecurringCadence
+	LastSeen time.Time
+	// Day is the day of the month it usually falls on, when it comes monthly or more rarely, and MonthDays
+	// are its two days when it comes twice a month.
+	Day       int
+	MonthDays domain.MonthDays
 	AccountID string
 	// TransactionIDs are the charges it was detected from.
 	TransactionIDs []string
@@ -220,8 +247,12 @@ const (
 	ProblemCurrency     = "recurring.problem.currency"     // args: account name, its currency
 	ProblemItemCurrency = "recurring.problem.itemCurrency" // args: the currency of the item
 	ProblemCadence      = "recurring.problem.cadence"
+	ProblemMonthDays    = "recurring.problem.monthDays"  // two days that are not two dates in every month
+	ProblemNotThatDay   = "recurring.problem.notThatDay" // the next date is on neither of the two days
 	ProblemAccount      = "recurring.problem.account"
 	ProblemCategory     = "recurring.problem.category"
+	ProblemDirection    = "recurring.problem.direction" // a bill is not filed in a category for income
+	ProblemDebt         = "recurring.problem.debt"      // what a bill pays has to be a loan or card in use, and not where it is paid from
 	ProblemNeedsAccount = "recurring.problem.needsAccount"
 	ProblemPaused       = "recurring.problem.paused"     // args: name
 	ProblemNoDate       = "recurring.problem.noDate"     // args: name
@@ -230,7 +261,7 @@ const (
 	ProblemMoveDay      = "recurring.problem.moveDay"    // args: name, the first and the last allowed day
 	ProblemCannotMove   = "recurring.problem.cannotMove" // args: name; the payment after it is due today or was before
 	ProblemRate         = "recurring.problem.rate"       // args: currency
-	ProblemMatched      = "recurring.problem.matched"    // the transaction is not matched to a bill
+	ProblemMatched      = billmatches.ProblemNone        // the transaction is not matched to a bill
 	ProblemBudget       = "recurring.problem.budget"
 	ProblemRange        = "recurring.problem.range"
 )
@@ -241,4 +272,6 @@ const (
 	NoticeNotPosted = "recurring.notice.notPosted"
 	// NoticeQuestionDone: a price reminder is done because its item was deleted. Args: the name.
 	NoticeQuestionDone = "recurring.notice.questionDone"
+	// NoticeUnmatched: a payment was taken off more than one due date. Args: how many.
+	NoticeUnmatched = billmatches.NoticeSeveral
 )

@@ -53,7 +53,7 @@ func TestReadReleasesPayloadOnDispose(t *testing.T) {
 	show := rx.New(true)
 	var data *design.Data[*readPayload]
 	var wp weak.Pointer[readPayload]
-	var ready bool
+	var ready atomic.Bool
 	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
 		return h.If(show.Get, func(ctx context.Context) h.Node {
 			data = design.Read(ctx, func(context.Context) (*readPayload, error) {
@@ -63,14 +63,14 @@ func TestReadReleasesPayloadOnDispose(t *testing.T) {
 			})
 			return h.P(h.Text(func(t *rx.Track) string {
 				if _, ok := data.Get(t); ok {
-					ready = true
+					ready.Store(true)
 					return "loaded"
 				}
 				return "loading"
 			}))
 		})
 	})
-	s.WaitFor("loaded", func() bool { return ready })
+	s.WaitFor("loaded", ready.Load)
 	if data.Peek() == nil {
 		t.Fatal("expected loaded payload before dispose")
 	}
@@ -133,7 +133,7 @@ func TestReadOpenedTwiceInARow(t *testing.T) {
 	show := rx.New(false)
 	version := rx.New("first")
 	var first, second *design.Data[string]
-	var loaded string
+	var loaded atomic.Value // the page writes it on a thread of its own
 	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
 		return h.If(show.Get, func(ctx context.Context) h.Node {
 			want := version.Peek()
@@ -145,7 +145,7 @@ func TestReadOpenedTwiceInARow(t *testing.T) {
 			}
 			return h.P(h.Text(func(t *rx.Track) string {
 				if v, ok := d.Get(t); ok {
-					loaded = v
+					loaded.Store(v)
 					return v
 				}
 				return ""
@@ -153,13 +153,13 @@ func TestReadOpenedTwiceInARow(t *testing.T) {
 		})
 	})
 	show.Set(true)
-	s.WaitFor("first loaded", func() bool { return loaded == "first" })
+	s.WaitFor("first loaded", func() bool { return loaded.Load() == "first" })
 	show.Set(false)
 	s.WaitFor("first left", func() bool { return first != nil && !first.Ready(rx.Untracked()) })
 
 	version.Set("second")
 	show.Set(true)
-	s.WaitFor("second loaded", func() bool { return loaded == "second" })
+	s.WaitFor("second loaded", func() bool { return loaded.Load() == "second" })
 	if second == nil || second.Peek() != "second" {
 		t.Fatalf("second open got %v, want second", second)
 	}

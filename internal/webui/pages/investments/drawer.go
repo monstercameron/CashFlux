@@ -99,7 +99,7 @@ func (p *page) open(at panel) { p.leave(at) }
 func (p *page) close() {
 	at := panelAt(p.rc)(rx.Untracked())
 	if at.verb == design.OpenKey || at.verb == currencyKey || at.verb == "" {
-		p.leave(panel{})
+		design.CloseDrawer(p.rc, verbs...)
 		return
 	}
 	p.leave(panel{verb: design.OpenKey, id: at.id})
@@ -158,14 +158,8 @@ func (p *page) find(ctx context.Context, out *record) {
 // follow returns what the drawer shows, as it changes. The drawer slides out after its panel has left
 // the address, and keeps what it showed until then.
 func (p *page) follow(ctx context.Context) rx.Getter[record] {
-	last := rx.NewEqual(p.opened.Peek(), nil)
-	at := last.Peek().panel
-	rx.WatchSync(ctx, func(t *rx.Track) {
-		if now, _ := p.opened.Get(t); now.panel == at && now.err == nil {
-			last.Set(now)
-		}
-	})
-	return last.Get
+	at := p.opened.Peek().panel
+	return p.opened.Follow(ctx, func(r record) bool { return r.panel == at && r.err == nil })
 }
 
 // drawer shows a record or a form. When one follows another, the first stays until the second has
@@ -176,8 +170,44 @@ func (p *page) drawer(ctx context.Context) h.Node {
 		Ready: p.data.Ready,
 		Close: p.close,
 		Title: func(key string) kit.Text { return p.drawerTitle(ctx, key) },
-		Body:  func(ctx context.Context, _ string, _ func()) h.Node { return p.panel(ctx, p.opened.Peek()) },
+		Body: func(ctx context.Context, key string, _ func()) h.Node {
+			opened := p.opened.Follow(ctx, func(r record) bool { return r.panel.key() == key })
+			now := func(t *rx.Track) shown {
+				page, _ := p.data.Get(t)
+				out := shown{record: opened(t), edits: page.CanEdit}
+				switch at := out.panel; {
+				case at.verb == currencyKey:
+					out.unclear, out.asks = unclearIn(page.Page, at.id)
+				case at.verb == design.OpenKey && at.id == indexWord:
+					out.index = page.IndexName
+				case at.verb == design.OpenKey && at.id == targetsWord:
+					out.mix = page.Mix
+				}
+				return out
+			}
+			return design.Anew(ctx, now, alike, p.panel)
+		},
 	})
+}
+
+// shown is what the open drawer is about, with what it takes from the page behind it.
+type shown struct {
+	record
+	edits   bool
+	asks    bool
+	unclear investments.Unclear
+	index   string
+	mix     investments.Mix
+}
+
+// alike reports two answers for which a drawer that is open is not drawn again: what is read keeps up by itself,
+// and so do the lines of prices and the steps of an import.
+func alike(a, b shown) bool {
+	if !design.StillThere(a.err, b.err) || a.edits != b.edits || !design.Same(a.sale, b.sale) {
+		return false
+	}
+	steps := a.panel.verb == priceKey || a.panel.verb == design.OpenKey && (a.panel.id == pricesWord || a.panel.id == importWord)
+	return steps || a.panel.verb == design.OpenKey && !isMutation(a.panel) || design.Same(a, b)
 }
 
 func isMutation(at panel) bool {
@@ -187,8 +217,8 @@ func isMutation(at panel) bool {
 	return at.id == pricesWord || at.id == importWord || at.id == indexWord || at.id == targetsWord || at.id == design.OpenNew
 }
 
-func (p *page) panel(ctx context.Context, r record) h.Node {
-	if isMutation(r.panel) && !p.data.Peek().CanEdit {
+func (p *page) panel(ctx context.Context, r shown) h.Node {
+	if isMutation(r.panel) && !r.edits {
 		return design.EmptyState(ctx, widgets.EmptyOpts{
 			Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx),
 			Actions: []widgets.Action{{ID: "close", Label: kit.Msg("web.gone.close"), Variant: kit.Secondary, OnClick: func() { p.leave(panel{}) }}},
@@ -198,14 +228,11 @@ func (p *page) panel(ctx context.Context, r record) h.Node {
 	case errors.Is(r.err, kernel.ErrNotFound):
 		return design.Gone(ctx, func() { p.leave(panel{}) })
 	case r.err != nil:
-		return design.Notice(ctx, widgets.AlertOpts{
-			Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.load.failed"), Text: p.problem(ctx, r.err),
-			Actions: []widgets.Action{{ID: "retry", Label: kit.Msg("web.load.retry"), Variant: kit.Secondary, OnClick: p.opened.Reload}},
-		})
+		return design.LoadFailed(ctx, r.err, p.opened.Reload)
 	}
 	switch r.panel.verb {
 	case priceKey:
-		return p.prices(ctx, *r.prices, r.panel.id)
+		return p.prices(ctx, r.panel.id)
 	case buyKey, purchaseKey:
 		return p.buy(ctx, *r.holding, r.purchase)
 	case sellKey:
@@ -215,16 +242,16 @@ func (p *page) panel(ctx context.Context, r record) h.Node {
 	case editKey:
 		return p.edit(ctx, *r.form)
 	case currencyKey:
-		if u, ok := unclearIn(p.data.Peek().Page, r.panel.id); ok {
-			return p.currency(ctx, u)
+		if r.asks {
+			return p.currency(ctx, r.unclear)
 		}
 		return design.Gone(ctx, func() { p.leave(panel{}) })
 	}
 	switch r.panel.id {
 	case pricesWord:
-		return p.prices(ctx, *r.prices, "")
+		return p.prices(ctx, "")
 	case importWord:
-		return p.importHoldings(ctx, *r.form)
+		return p.importHoldings(ctx)
 	case indexWord:
 		return p.index(ctx)
 	case targetsWord:

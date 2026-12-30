@@ -39,7 +39,7 @@ func TestWhoGetsAPairingCode(t *testing.T) {
 					w := adminReq(t, h, method, path, cfg.Token, body)
 					return w.Code, w.Body.Bytes()
 				}
-				w := operatorRequest(t, cfg, h, "local:"+test.caller, method, path, body)
+				w := operatorRequest(t, cfg, store, h, "local:"+test.caller, method, path, body)
 				return w.Code, w.Body.Bytes()
 			}
 			now, account := time.Now().UTC(), "local:"+test.account

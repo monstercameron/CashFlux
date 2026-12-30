@@ -9,7 +9,6 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
-	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -24,11 +23,21 @@ import (
 // reasons and the kinds of accounts; anything else is the id of an account.
 const openCounts = "counts"
 
-// links of a reason to the page that knows more about it.
+// links of a reason to the page that knows more about it. Investments counts only what is a member's own, so its
+// link says nothing about whose.
 var elsewhere = map[networth.StepKind]widgets.Action{
 	networth.Market:   {ID: "investments", Label: kit.Msg("web.networth.investments"), Href: "/investments"},
-	networth.Paid:     {ID: "debts", Label: kit.Msg("web.networth.debts"), Href: "/debt"},
-	networth.Borrowed: {ID: "debts", Label: kit.Msg("web.networth.debts"), Href: "/debt"},
+	networth.Paid:     {ID: "debts", Label: kit.Msg("web.networth.debts"), Href: debtPage},
+	networth.Borrowed: {ID: "debts", Label: kit.Msg("web.networth.debts"), Href: debtPage},
+}
+
+// debts leads to the plan for the debts, which is that of the whole household and says so in the view of a member.
+func (w *worth) debts() widgets.Action {
+	label := "web.networth.debts"
+	if w.member(rx.Untracked()) != "" {
+		label += ".household"
+	}
+	return widgets.Action{ID: "debts", Label: kit.Msg(label), Href: debtPage}
 }
 
 func isReason(word string) bool {
@@ -48,7 +57,7 @@ func (w *worth) drawer(ctx context.Context) h.Node {
 	return design.Drawer(ctx, design.DrawerOpts{
 		Key:   rx.At(w.rc.Query, design.OpenKey),
 		Ready: func(t *rx.Track) bool { return w.data.Ready(t) && w.part.Ready(t) },
-		Close: func() { w.rc.SetQuery(design.OpenKey, "", router.WithScroll(false)) },
+		Close: func() { design.CloseDrawer(w.rc) },
 		Title: func(word string) kit.Text {
 			return kit.Fn(func(t *rx.Track) string { p, _ := w.data.Get(t); return drawerTitle(ctx, p, w.change(t), word) })
 		},
@@ -56,9 +65,11 @@ func (w *worth) drawer(ctx context.Context) h.Node {
 			page := design.Field(w.data, func(p networth.Page) networth.Page { return p })
 			switch {
 			case word == openCounts:
-				return counts(ctx, page, close)
+				return w.counts(ctx, page, close)
 			case isReason(word):
-				return w.reason(ctx, page, networth.StepKind(word), close)
+				return h.Key(w.keptIn, func(ctx context.Context, kept string) h.Node {
+					return w.reason(ctx, page, networth.StepKind(word), kept)
+				})
 			case isKind(word):
 				return kind(ctx, page, word, close)
 			}
@@ -93,13 +104,19 @@ func stepOf(c shownChange, kind networth.StepKind) networth.Step {
 	return networth.Step{Kind: kind}
 }
 
+// keptIn is the address of the payments behind the money that was kept.
+func (w *worth) keptIn(t *rx.Track) string { return transactions(w.change(t), w.shownIDs(t)...) }
+
 // reason explains one step of the change and names the accounts behind it.
-func (w *worth) reason(ctx context.Context, page rx.Getter[networth.Page], kind networth.StepKind, close func()) h.Node {
+func (w *worth) reason(ctx context.Context, page rx.Getter[networth.Page], kind networth.StepKind, kept string) h.Node {
 	step := func(t *rx.Track) networth.Step { return stepOf(w.change(t), kind) }
 	var actions []widgets.Action
 	if kind == networth.Kept {
-		actions = append(actions, widgets.Action{ID: "transactions", Label: kit.Msg("web.networth.transactions"), Href: transactions(w.change(rx.Untracked()), "")})
+		actions = append(actions, widgets.Action{ID: "transactions", Label: kit.Msg("web.networth.transactions"), Href: kept})
 	} else if link, ok := elsewhere[kind]; ok {
+		if link.Href == debtPage {
+			link = w.debts()
+		}
 		actions = append(actions, link)
 	}
 	return design.Record(ctx, design.RecordOpts{

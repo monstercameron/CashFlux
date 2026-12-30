@@ -75,17 +75,28 @@ func (s Span) comparison(against Against) Against {
 	return YearBefore
 }
 
-// before returns the time that s is compared with. A month that is over is compared with all of
-// another one, and one that still runs with the days up to the same day.
-func (s Span) before(against Against) Span {
-	p, whole := s.period(), s.Time.calendar() && !s.Running
-	switch {
-	case against == YearBefore || s.Time.Kind == Year:
-		p = p.MonthsBack(yearMonths, whole)
-	case s.Time.calendar():
-		p = p.MonthsBack(1, whole)
-	default:
-		p = p.DaysBefore()
+// months returns the whole months that s is about, also when it stops at today.
+func (s Span) months() lookback.Period {
+	p := s.period()
+	switch s.Time.Kind {
+	case Year:
+		return lookback.Year(p.From.Year())
+	case Month, Months:
+		p.To = lookback.Month(p.To).To
+	}
+	return p
+}
+
+// RightBefore reports whether Before ends on the day before Span begins. The same days of the month before do not.
+func (p Page) RightBefore() bool {
+	return p.Before != nil && p.Before.To.AddDate(0, 0, 1).Equal(p.Span.From)
+}
+
+// before returns the time that s is compared with, seen from today.
+func (s Span) before(against Against, today time.Time) Span {
+	p := s.months().Before(today)
+	if against == YearBefore {
+		p = s.period().MonthsBack(yearMonths, s.Time.calendar() && !s.Running)
 	}
 	out := Span{Time: Time{Kind: Days, From: p.From, To: p.To}, From: p.From, To: p.To, Running: s.Running, Days: p.Days()}
 	switch {

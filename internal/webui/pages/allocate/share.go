@@ -4,7 +4,6 @@ package allocate
 
 import (
 	"context"
-	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -20,32 +19,63 @@ import (
 )
 
 // share is where the button stands that shares out the amount as the picture shows it, with what it
-// does. Undo is in its message.
+// does. Undo is in its message. When every place that gets money stays where it is, no button is
+// shown; instead the page explains why nothing moves and offers to add a savings goal.
 func (p *page) share(_ context.Context, now rx.Getter[sheet], dock design.DockOpts) h.Node {
 	return h.If(func(t *rx.Track) bool { return shareable(now(t)) }, func(ctx context.Context) h.Node {
-		return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
-			func(context.Context) h.Node {
-				return h.If(p.changed.Get, func(ctx context.Context) h.Node {
-					return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneWarning, Text: kit.Msg("web.allocate.share.changed"), Live: true})
-				})
-			},
-			func(context.Context) h.Node {
-				return h.If(func(t *rx.Track) bool { return misfit(now(t)) }, func(ctx context.Context) h.Node {
-					return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneWarning, Text: kit.Msg("web.allocate.share.misfit"),
-						Actions: []widgets.Action{{ID: "again", Label: kit.Msg("web.allocate.part.back"), Variant: kit.Outline, OnClick: p.startAgain}}})
-				})
-			},
-			func(ctx context.Context) h.Node { return design.DockPart(ctx, dock) },
-			func(context.Context) h.Node {
-				return h.P(ds.Muted, h.Text(func(t *rx.Track) string {
-					if key := follows(now(t).Plan); key != "" {
-						return i18n.T(ctx, key)
-					}
-					return ""
-				}))
-			},
-		}})
+		return h.IfElse(func(t *rx.Track) bool { return onlyStays(now(t).Plan) }, func(ctx context.Context) h.Node {
+			return p.stayNotice(ctx, now)
+		}, func(ctx context.Context) h.Node {
+			return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
+				func(context.Context) h.Node {
+					return h.If(p.changed.Get, func(ctx context.Context) h.Node {
+						return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneWarning, Text: kit.Msg("web.allocate.share.changed"), Live: true})
+					})
+				},
+				func(context.Context) h.Node {
+					return h.If(func(t *rx.Track) bool { return now(t).Misfit() }, func(ctx context.Context) h.Node {
+						return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneWarning, Text: kit.Msg("web.allocate.share.misfit"),
+							Actions: []widgets.Action{{ID: "again", Label: kit.Msg("web.allocate.part.back"), Variant: kit.Outline, OnClick: p.startAgain}}})
+					})
+				},
+				func(ctx context.Context) h.Node { return design.DockPart(ctx, dock) },
+				func(context.Context) h.Node {
+					return h.P(ds.Muted, h.Text(func(t *rx.Track) string {
+						if key := follows(now(t).Plan); key != "" {
+							return i18n.T(ctx, key)
+						}
+						return ""
+					}))
+				},
+			}})
+		})
 	})
+}
+
+func (p *page) stayNotice(ctx context.Context, now rx.Getter[sheet]) h.Node {
+	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
+		func(ctx context.Context) h.Node {
+			return h.P(ds.Muted, h.Text(func(t *rx.Track) string {
+				if s := now(t).Step; s != nil && s.Kind == "deductibles" {
+					return i18n.T(ctx, "web.allocate.share.stay.deductibles")
+				}
+				return i18n.T(ctx, "web.allocate.share.stay")
+			}))
+		},
+		func(ctx context.Context) h.Node {
+			return h.Div(design.Button(ctx, kit.ButtonOpts{
+				Common:  kit.Common{ID: "stay-goal"},
+				Label:   kit.Msg("web.allocate.share.stay.goal"),
+				Variant: kit.Outline,
+				Href:    "/goals?open=new",
+			}))
+		},
+	}})
+}
+
+// onlyStays reports whether every place that gets money keeps it in the source account.
+func onlyStays(plan allocation.Plan) bool {
+	return len(plan.Takers()) > 0 && !plan.Has(allocation.Transfer) && !plan.Has(allocation.SetAside)
 }
 
 // shareable says that there is an amount to share out, and that this person may.
@@ -57,7 +87,7 @@ func (p *page) dock(ctx context.Context) design.DockOpts {
 	id := kernel.NewID() // pressing twice shares out once
 	return design.DockOpts{
 		Inside: true,
-		When:   func(t *rx.Track) bool { return shareable(now(t)) },
+		When:   func(t *rx.Track) bool { return shareable(now(t)) && !onlyStays(now(t).Plan) },
 		// Said even when nothing is left, so that the dock keeps its height under a moving finger.
 		Words: func(t *rx.Track) []design.Sentence {
 			return []design.Sentence{design.Say("web.allocate.answer.rest", bold("rest", p.shown(t).Rest))}
@@ -94,21 +124,9 @@ func (p *page) dock(ctx context.Context) design.DockOpts {
 	}
 }
 
-// misfit says that the amounts somebody chose do not fit into the whole, or into their places.
-func misfit(s sheet) bool {
-	return s.Over != nil || slices.ContainsFunc(s.Places, func(p allocation.Place) bool {
-		return p.Fixed && p.Gets != nil && p.Most != nil && p.Gets.Amount > p.Most.Amount
-	})
-}
-
 // follows names what a person has to do after sharing out: CashFlux moves no money by itself.
 func follows(plan allocation.Plan) string {
-	moves, sets := false, false
-	for _, place := range takers(plan) {
-		moves = moves || place.Does == allocation.Transfer
-		sets = sets || place.Does == allocation.SetAside
-	}
-	switch {
+	switch moves, sets := plan.Has(allocation.Transfer), plan.Has(allocation.SetAside); {
 	case moves && sets:
 		return "web.allocate.share.both"
 	case moves:

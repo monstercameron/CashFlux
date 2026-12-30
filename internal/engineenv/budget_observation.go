@@ -20,7 +20,7 @@ type budgetObservation struct {
 
 func observeBudget(b domain.Budget, d Data, major func(int64) float64) budgetObservation {
 	observation := budgetObservation{Limit: major(b.Limit.Amount)}
-	start, end := budgeting.PeriodRange(b.Period, d.Now, d.WeekStart)
+	start, end := budgeting.RangeOn(b, d.Now, d.WeekStart, d.PayCycleAnchor)
 	spent, err := budgeting.Spent(b, d.budgetLedger(), start, end, d.Rates)
 	if err != nil {
 		observation.Err = fmt.Errorf("observe budget %q spending: %w", b.ID, err)

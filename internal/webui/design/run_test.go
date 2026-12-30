@@ -31,7 +31,7 @@ func TestTheMessageSaysHowAChangeCanBeTakenBack(t *testing.T) {
 		undo    bool
 	}{
 		{name: "as always", receipt: kernel.Receipt{Changes: changed}, undo: true},
-		{name: "only from this message", receipt: kernel.Receipt{Changes: changed, OnlyNow: true}, says: "You can only undo it from this message.", undo: true},
+		{name: "only from this message", receipt: kernel.Receipt{Changes: changed, OnlyNow: true}, says: "You can only undo this here.", undo: true},
 		{name: "never, and why", receipt: kernel.Receipt{Changes: changed, OnlyNow: true, Final: "kernel.undo.inUse"}, says: "something else still uses it"},
 		{name: "never, says the page", receipt: kernel.Receipt{Changes: changed, OnlyNow: true}, final: true},
 	} {
@@ -122,4 +122,61 @@ func TestSuccessDismissesLingeringFailedToast(t *testing.T) {
 	s.Press("button", "Restore")
 	s.WaitFor("success toast", func() bool { return strings.Contains(s.Text(), "Your data comes from the backup now") })
 	s.WaitFor("error toast dismissed", func() bool { return !strings.Contains(s.Text(), "The file is damaged") })
+}
+
+// A window that cannot save must not say "Changes saved" beside the warning about it. Often it finds out
+// only by trying to save that very change, and it can work again later.
+func TestNothingIsCalledSavedWhileTheWindowCannotSave(t *testing.T) {
+	stuck := rx.New(false)
+	app := webuitest.New(t)
+	app.CannotSave = stuck.Get
+	changed := kernel.Receipt{Changes: []kernel.Change{{Table: "accounts", ID: "visa"}}, OnlyNow: true}
+	s := draw(t, app, func(ctx context.Context) h.Node {
+		command := design.NewCommand(ctx)
+		return kit.Button(ctx, kit.ButtonOpts{Label: kit.Lit("Save"), OnClick: func() {
+			command.Run(design.RunOpts{Do: func(context.Context) (kernel.Receipt, error) { return changed, nil }, Done: kit.Lit("Changes saved")})
+		}})
+	})
+	says := func(want, not string) {
+		t.Helper()
+		s.WaitFor(want, func() bool { return strings.Contains(s.Text(), want) })
+		if strings.Contains(s.Text(), not) {
+			t.Errorf("it also says %q: %q", not, s.Text())
+		}
+		for _, stays := range []string{"You can only undo this here.", "Undo"} {
+			if !strings.Contains(s.Text(), stays) {
+				t.Errorf("%q is missing in %q", stays, s.Text())
+			}
+		}
+	}
+	s.Press("button", "Save")
+	says("Changes saved", "not saved")
+	stuck.Set(true)
+	says("Changed, but not saved", "Changes saved")
+	s.Press("button", "Save")
+	says("Changed, but not saved", "Changes saved")
+	stuck.Set(false)
+	says("Changes saved", "not saved")
+}
+
+func TestSubmitOutlivesCancelledRenderContext(t *testing.T) {
+	var command *design.Command
+	var baseCtx context.Context
+	draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		baseCtx = ctx
+		command = design.NewCommand(ctx)
+		return h.Div()
+	})
+	renderCtx, cancel := context.WithCancel(baseCtx)
+	var seenErr error
+	err := command.Submit(renderCtx, design.RunOpts{
+		Do: func(doCtx context.Context) (kernel.Receipt, error) {
+			cancel() // simulates drawer or panel closing while the command is in flight
+			seenErr = doCtx.Err()
+			return kernel.Receipt{}, seenErr
+		},
+	})
+	if err != nil || seenErr != nil {
+		t.Fatalf("Submit cancelled in-flight command when render context ended: err=%v doCtx.Err=%v", err, seenErr)
+	}
 }

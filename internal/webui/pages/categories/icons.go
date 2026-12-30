@@ -43,11 +43,8 @@ func (p *page) iconsDrawer(ctx context.Context) h.Node {
 					return p.iconsReview(ctx, proposals, ticked)
 				},
 				func(ctx context.Context) h.Node {
-					return h.Key(func(t *rx.Track) string {
-						o := now(t)
-						return string(o.Blocked) + string(o.Agreed)
-					}, func(ctx context.Context, _ string) h.Node {
-						return p.iconsOffer(ctx, now(rx.Untracked()), offer.Reload, busy, wrong, asked, proposals, ticked)
+					return design.Anew(ctx, now, nil, func(ctx context.Context, o categories.Offer) h.Node {
+						return p.iconsOffer(ctx, o, offer.Reload, busy, wrong, asked, proposals, ticked)
 					})
 				})
 		},
@@ -64,10 +61,6 @@ func (p *page) iconsOffer(ctx context.Context, o categories.Offer, reload func()
 				return design.Button(ctx, kit.ButtonOpts{Label: kit.Msg("web.categories.icons.cancel"), Variant: kit.Ghost, OnClick: p.close})
 			},
 		}})
-	}
-	cost := i18n.T(ctx, "web.categories.icons.costUnknown")
-	if o.Cost != nil {
-		cost = i18n.T(ctx, "web.categories.icons.about", i18n.Str("amount", design.AmountText(*o.Cost)))
 	}
 	send := func() {
 		if busy.Peek() {
@@ -98,24 +91,43 @@ func (p *page) iconsOffer(ctx context.Context, o categories.Offer, reload func()
 		},
 	}
 	if o.Blocked == "" {
-		items = append(items, func(ctx context.Context) h.Node {
-			return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Inline: true, Items: []widgets.Description{
-				{Term: kit.Msg("web.categories.icons.to"), Value: kit.Msg("web.categories.icons.through."+string(o.Through), i18n.Str("service", o.Service))},
-				{Term: kit.Msg("web.categories.icons.what"), Value: kit.Lit(i18n.Plural(ctx, "web.categories.icons.lines", float64(o.Lines), i18n.Int("count", o.Lines)))},
-				{Term: kit.Msg("web.categories.icons.cost"), Value: kit.Lit(cost)},
-			}})
-		}, func(ctx context.Context) h.Node {
-			return h.P(ds.Prose, kit.Msg("web.categories.icons.care").Node(ctx))
-		})
+		items = append(items, iconsSent(o)...)
 	}
-	items = append(items, func(ctx context.Context) h.Node {
-		return h.If(func(t *rx.Track) bool { return wrong.Get(t) != "" }, func(ctx context.Context) h.Node {
-			return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneDanger, Text: kit.Fn(wrong.Get)})
-		})
-	}, func(ctx context.Context) h.Node {
+	items = append(items, func(context.Context) h.Node { return iconsWrong(wrong) }, func(ctx context.Context) h.Node {
 		return p.iconsOfferButtons(ctx, o, busy, send)
 	})
 	return widgets.Stack(ctx, widgets.StackOpts{Items: items})
+}
+
+// iconsSent says who gets what, and what it costs. Nothing is sent before a person has seen it.
+func iconsSent(o categories.Offer) []func(context.Context) h.Node {
+	return []func(context.Context) h.Node{
+		func(ctx context.Context) h.Node {
+			cost := i18n.T(ctx, "web.categories.icons.costUnknown")
+			if o.Cost != nil {
+				cost = i18n.T(ctx, "web.categories.icons.about", i18n.Str("amount", design.AmountText(*o.Cost)))
+			}
+			what := design.Plural(ctx, "web.categories.icons.lines", o.Lines)
+			if len(o.Names) == 1 {
+				what = i18n.T(ctx, "web.categories.icons.name", design.Named("name", o.Names[0]))
+			}
+			return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Inline: true, Items: []widgets.Description{
+				{Term: kit.Msg("web.categories.icons.to"), Value: kit.Msg("web.categories.icons.through."+string(o.Through), i18n.Str("service", o.Service))},
+				{Term: kit.Msg("web.categories.icons.what"), Value: kit.Lit(what)},
+				{Term: kit.Msg("web.categories.icons.cost"), Value: kit.Lit(cost)},
+			}})
+		},
+		func(ctx context.Context) h.Node {
+			return h.P(ds.Prose, kit.Msg("web.categories.icons.care").Node(ctx))
+		},
+	}
+}
+
+// iconsWrong says why the last try failed.
+func iconsWrong(wrong *rx.Signal[string]) h.Node {
+	return h.If(func(t *rx.Track) bool { return wrong.Get(t) != "" }, func(ctx context.Context) h.Node {
+		return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneDanger, Text: kit.Fn(wrong.Get)})
+	})
 }
 
 func (p *page) iconsOfferButtons(ctx context.Context, o categories.Offer, busy *rx.Signal[bool], send func()) h.Node {
@@ -190,7 +202,7 @@ func (p *page) iconsReview(ctx context.Context, proposals *rx.Signal[[]categorie
 	}
 	useLabel := kit.Fn(func(t *rx.Track) string {
 		n := len(ticked.Get(t))
-		return i18n.Plural(ctx, "web.categories.icons.use", float64(n), i18n.Int("count", n))
+		return design.Plural(ctx, "web.categories.icons.use", n)
 	})
 	return widgets.Stack(ctx, widgets.StackOpts{Items: append(append([]func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
@@ -217,7 +229,7 @@ func (p *page) iconsReview(ctx context.Context, proposals *rx.Signal[[]categorie
 
 func (p *page) iconProposalRow(ctx context.Context, item categories.IconProposal, ticked *rx.Signal[[]string], toggle func(string, bool)) func(context.Context) h.Node {
 	label := i18n.T(ctx, "web.categories.icons.proposals.change",
-		i18n.Str("name", item.Name),
+		design.Named("name", item.Name),
 		i18n.Str("old", glyphLabel(ctx, item.OldIcon)),
 		i18n.Str("new", glyphLabel(ctx, item.NewIcon)))
 	return func(ctx context.Context) h.Node {

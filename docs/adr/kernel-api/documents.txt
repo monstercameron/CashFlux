@@ -12,6 +12,7 @@ const BlockedOff
 const BlockedOffline
 const BlockedPrice
 const BlockedRefused
+const CameIn
 const ChangedAsk
 const ChangedKeep
 const ChangedRemove
@@ -25,18 +26,33 @@ const ConcernOver
 const ConcernReceipt
 const ConcernShort
 const Current
+const DoubtCalledOff
 const DoubtDeleted
 const DoubtPayment
 const DoubtReceipt
 const DoubtSame
+const DoubtSettled
 const DoubtTransfer
 const DoubtUnreadable
 const Empty
 const Leave
+const MoveFavor
+const MoveOwed
+const MoveToFavor
+const MoveToOwed
 const No
+const NotDebt
+const NoticeBroughtBack
+const NoticeLeftAbove
+const NoticeLeftPages
+const NoticeLeftSheet
+const NoticeLeftTrades
+const NoticeLeftUndated
 const NoticeNotCompared
 const NoticePassed
 const NoticeTakenBack
+const NoticeTakenOut
+const NoticeUnlinked
 const Orders
 const OwnKey
 const Paid
@@ -81,6 +97,7 @@ const QuestionOrder
 const QuestionReceipt
 const QuestionSign
 const QuestionSums
+const QuestionWord
 const Receipt
 const Receipts
 const Same
@@ -93,17 +110,23 @@ const StateLeft
 const StateNeed
 const StateNew
 const Statement
+const TakeOut
 const Transfer
 const Unknown
 const UnreadableAmount
 const UnreadableCurrency
 const UnreadableDay
+const UnreadableDirection
 const UnreadableShort
 const UnreadableStrange
 const UnreadableText
 const Wait
 const Waiting
+const WentOut
 const Yes
+func (r Review) MoneyBack(e LineEdit) bool
+func (s Sums) DebtMove() DebtMove
+func EarlyReactions() []kernel.Hook
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func NewWithDesk(k *kernel.Kernel, desk *aidesk.Desk) API
@@ -167,7 +190,7 @@ FileRest(ctx context.Context, importID, categoryID string) (kernel.Receipt, erro
 // fails with kernel.ErrConflict and books nothing. While Counts.Need is not 0 or a question is
 // open it is refused with ProblemOpen.
 Add(ctx context.Context, importID string, seen kernel.Stamp) (kernel.Receipt, error)
-// TakeBack removes what an import added and undoes its links and splits. Nothing else changes,
+// TakeBack removes what an import added, undoes its links and splits, and brings back what it took out. Nothing else changes,
 // and the lines stay to be read. What happens to transactions somebody changed since is said by
 // changed. An import from an earlier version that did not mark its transactions is refused with
 // ProblemOld.
@@ -213,6 +236,7 @@ From, Totime.Time
 }
 type ConcernKind string
 type Counts struct{ Lines, New, Here, Left, Need int }
+type DebtMove string
 type Decision struct {
 KindDecisionKind
 TransactionID, AccountIDstring
@@ -225,8 +249,9 @@ AccountIDstring
 // FileID is the copy in Files, if there is one.
 FileIDstring
 Check*Check
-// NotCompared is as in Review.
+// NotCompared and LeftOut are as in Review.
 NotCompared*kernel.Notice
+LeftOut[]kernel.Notice
 LinesLines
 // NoLines: it is from an earlier version, which kept only how many there were.
 NoLinesbool
@@ -259,6 +284,7 @@ Namestring
 // Is is what it is read as, or empty.
 IsColumn
 }
+type Flow struct{ In, Out money.Money }
 type Kind string
 type Limits struct {
 Bytesint64
@@ -271,13 +297,30 @@ IDstring
 Numberint
 // Raw is what the file says.
 Rawstring
-// Day is zero and Amount nil while they cannot be read.
+// Day is zero and Amount nil while they cannot be read. The amount is in the currency of the line, which is not
+// that of the account for UnreadableCurrency.
 Daytime.Time
 Textstring
 Amount*money.Money
 Currencystring// only for UnreadableCurrency
+// Likely is only there for UnreadableDirection: the amount as it would be if the line went the way of the others.
+Likely*money.Money
+// CalledOff is the word of the bank for a payment that did not happen, such as "DECLINED". Such a line starts
+// out as left out. Separate adds it all the same. With DoubtCalledOff it is the word in another file, CalledOffIn.
+CalledOff, CalledOffInstring
+// TookBack is there when the bank called the line off and its payment is in the books, because an earlier file
+// had it. In Details it is there when the payment was taken out.
+TookBack*TookBack
+// Was is the amount that the payment in the books had until this line gave it its own.
+Was*money.Money
+// KeepsAmount is only there for DoubtSettled: the payment would keep its amount, because the file it is from is
+// the newer one.
+KeepsAmountbool
 // CategoryID may be empty: a line without a category holds nothing up.
 CategoryID, Categorystring
+// MoneyBack says that it comes in under a category for spending, so it is booked as money back: it lowers what
+// was spent there and is no income. LineEdit.AsIncome says otherwise.
+MoneyBackbool
 // ProposedCategoryID and ProposedCategory name a category an AI service proposed and nobody has
 // accepted yet. A proposal is never booked until a person accepts or chooses it.
 ProposedCategoryID, ProposedCategorystring
@@ -290,6 +333,8 @@ DoubtDoubt
 ProblemUnreadable
 Deletedtime.Time
 Others[]Other
+// PaidFrom are the accounts that Paid takes, with DoubtPayment. It is empty when none is in the currency of Amount.
+PaidFrom[]Choice
 // TransactionID is what the line became or was found to be. Empty when that is gone.
 TransactionIDstring
 }
@@ -299,6 +344,9 @@ Daytime.Time
 Textstring
 Amount*money.Money
 CategoryID, FromAccountIDstring
+// AsIncome books what comes in under a category for spending as income, and not as money back. It says
+// nothing about any other line.
+AsIncomebool
 }
 type Lines struct{ Need, New, Here, Left []Line }
 type Offer struct {
@@ -343,9 +391,11 @@ Finishedbool
 // NeedsService: the file is kept, and can only be read by a service. ServiceToo: it was read here, and
 // a service that is set up can read it as well.
 NeedsService, ServiceToobool
-// Others is how many more imports the file became, because it has as many more accounts. They are
-// in the list of imports. Those that were taken back do not count.
+// Others is how many more imports the file became, because it has as many more accounts or worksheets.
+// They are in the list of imports. Those that were taken back do not count.
 Othersint
+// Sheets says that they are worksheets, and not accounts that the file names.
+Sheetsbool
 }
 type Page struct {
 // Today is the household's day.
@@ -418,13 +468,28 @@ Questions[]Question
 Columns[]FileColumn
 ColumnsOpenbool
 Accounts, Categories[]Choice
+// OtherAccounts are the Accounts that LineEdit.FromAccountID takes.
+OtherAccounts[]Choice
+// MoneyBackIn has the ids of the Categories in which money that comes in is money back: those for spending. It
+// is empty for a debt that still keeps what is owed above zero.
+MoneyBackIn[]string
 // NoCategory is how many new lines have no category.
 NoCategoryint
+// TookBack is how many lines have a Line.TookBack that nobody has answered. Add does not wait for them.
+TookBackint
+// Unsettled are payments in the books that were pending. This file covers their day and does not have them any
+// more, so the bank may not have booked them.
+Unsettled[]Other
+// Settled counts the lines that give a payment which is there another amount: Line.Was.
+Settledint
 SumsSums
 // Check is nil when no balance is known.
 Check*Check
 // NotCompared is NoticeNotCompared when the statement gives balances and they were not compared.
 NotCompared*kernel.Notice
+// LeftOut says what of the file is in none of its imports, one for each NoticeLeft code. It is on the
+// first import of a file.
+LeftOut[]kernel.Notice
 LinesLines
 // ReadsAgain: the file is still there, and AskRead can be asked for once more.
 ReadsAgainbool
@@ -469,13 +534,30 @@ TakenBackbool
 }
 type State string
 type Sums struct {
-In, Outmoney.Money
-// Before and After are the balance of the account. For a debt they are what is owed, zero or
-// above, and Owed is true. Nil when the account or its balance is not known.
+// Flow is in the currency of the account, or of the file while the account is not known. Then new lines can be
+// in Others as well, which has every other currency by itself, by code: they are never made one sum.
+Flow
+Others[]Flow
+// Before and After are the balance of the account, After also without what is taken out. For a debt they are
+// what is owed, zero or above, and Owed is true. When Debt is true and Owed is false they are stated-signed
+// (positive is in your favor, negative is owed). Nil when the account or its balance is not known.
 Before, After*money.Money
 Owedbool
+Debtbool
 }
 type Through = aidesk.Through
+type TookBack struct {
+// Payment is nil when several can be it. Then none is named, and nothing can be taken out.
+Payment*Other
+// Side is the other side when it is one side of a transfer. It is taken out as well, unless SideStays: a file of
+// its own account has it, and it goes on as a payment of its own.
+Side*Other
+SideStaysbool
+// Matched: a finished match with a statement counts on it, and opens again when it is taken out.
+Matchedbool
+// Answer is what a person said: TakeOut, Leave when it stays in the books, or nothing yet.
+AnswerDecisionKind
+}
 type Unreadable string
 type View struct {
 Search, AccountIDstring

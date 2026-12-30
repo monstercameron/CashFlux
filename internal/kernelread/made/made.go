@@ -134,6 +134,15 @@ func (h *Household) Page(id string) (Page, bool) {
 	return h.Pages[at], true
 }
 
+// ReadAs puts other names in the formulas of the tiles, as people read and type them (figures.Calls). What is saved gets the
+// names that belong to one record again: see KeepNames.
+func (h *Household) ReadAs(shown func(formula string) string) {
+	for i, t := range h.Tiles {
+		h.Tiles[i] = t.EachFormula(shown)
+		h.byID[t.ID] = h.Tiles[i]
+	}
+}
+
 // Read loads what the household has made.
 func Read(r kernel.Reader) (*Household, error) {
 	h := &Household{byID: map[string]tiles.Tile{}, placements: map[string]domain.Placement{}, stored: map[string]bool{}}

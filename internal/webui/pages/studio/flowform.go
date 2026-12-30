@@ -38,28 +38,35 @@ const (
 func (p *page) flowStarts(ctx context.Context) h.Node {
 	data := design.Read(ctx, func(ctx context.Context) (workflows.Form, error) { return p.Workflows.Form(ctx, workflows.Seed{}) })
 	return design.Load(ctx, design.LoadOpts[workflows.Form]{Data: data, Lines: 8, View: func(ctx context.Context, now rx.Getter[workflows.Form]) h.Node {
-		if !now(rx.Untracked()).CanEdit {
-			return p.onlyLooking(ctx)
-		}
-		return design.Record(ctx, design.RecordOpts{Sections: []design.Section{
-			{Title: kit.Msg("web.studio.new.ready"), When: func(t *rx.Track) bool { return len(now(t).Ready) > 0 }, Body: func(ctx context.Context) h.Node {
-				return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.studio.new.ready"), Plain: true, Rows: func(t *rx.Track) []design.Row {
-					ids := now(t).Ready
-					rows := make([]design.Row, len(ids))
-					for i, id := range ids {
-						key := "web.studio.flow.ready." + id
-						rows[i] = design.Row{ID: id, Title: i18n.T(ctx, key), Detail: i18n.T(ctx, key+".text"), Href: newFlow(id).href()}
-					}
-					return rows
-				}})
-			}},
-			{Title: kit.Msg("web.studio.flow.start.own"), Body: func(ctx context.Context) h.Node {
-				return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.studio.flow.start.own"), Plain: true, Rows: rx.Const([]design.Row{
+		return h.IfElse(func(t *rx.Track) bool { return now(t).CanEdit }, func(ctx context.Context) h.Node { return p.flowOffers(ctx, now) }, p.onlyLooking)
+	}})
+}
+
+// flowOffers are the ready workflows, and one of one's own.
+func (p *page) flowOffers(ctx context.Context, now rx.Getter[workflows.Form]) h.Node {
+	tongue := design.Tongue(ctx)
+	return design.Record(ctx, design.RecordOpts{Sections: []design.Section{
+		{Title: kit.Msg("web.studio.new.ready"), When: func(t *rx.Track) bool { return len(now(t).Ready) > 0 }, Body: func(ctx context.Context) h.Node {
+			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.studio.new.ready"), Plain: true, Rows: func(t *rx.Track) []design.Row {
+				tongue(t)
+				ids := now(t).Ready
+				rows := make([]design.Row, len(ids))
+				for i, id := range ids {
+					key := "web.studio.flow.ready." + id
+					rows[i] = design.Row{ID: id, Title: i18n.T(ctx, key), Detail: i18n.T(ctx, key+".text"), Href: newFlow(id).href()}
+				}
+				return rows
+			}})
+		}},
+		{Title: kit.Msg("web.studio.flow.start.own"), Body: func(ctx context.Context) h.Node {
+			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.studio.flow.start.own"), Plain: true, Rows: func(t *rx.Track) []design.Row {
+				tongue(t)
+				return []design.Row{
 					{ID: fromNothing, Title: i18n.T(ctx, "web.studio.flow.empty.start"), Detail: i18n.T(ctx, "web.studio.flow.empty.start.text"), Href: newFlow(fromNothing).href()},
 					{ID: "transfer", Title: i18n.T(ctx, "web.studio.flow.transfer"), Detail: i18n.T(ctx, "web.studio.flow.transfer.text"), Href: "/accounts?open=transfer"},
-				})})
-			}},
-		}})
+				}
+			}})
+		}},
 	}})
 }
 
@@ -71,53 +78,76 @@ func (p *page) flowForm(ctx context.Context, asked address) h.Node {
 	} else if asked.from != fromNothing {
 		seed.ReadyID = asked.from
 	}
-	type opened struct {
-		workflows.Form
-		missing bool
-	}
-	data := design.Read(ctx, func(ctx context.Context) (opened, error) {
+	data := design.Read(ctx, func(ctx context.Context) (flowOpened, error) {
 		form, err := p.Workflows.Form(ctx, seed)
 		if errors.Is(err, kernel.ErrNotFound) {
-			return opened{missing: true}, nil
+			return flowOpened{missing: true}, nil
 		}
-		return opened{Form: form}, err
+		return flowOpened{Form: form}, err
 	})
-	return design.Load(ctx, design.LoadOpts[opened]{Data: data, Lines: 8, View: func(ctx context.Context, now rx.Getter[opened]) h.Node {
-		form := now(rx.Untracked())
-		switch {
-		case form.missing:
-			return design.Gone(ctx, p.close)
-		case !form.CanEdit:
-			return p.onlyLooking(ctx)
-		}
-		draft := form.Draft
-		switch {
-		case seed.ReadyID != "" && draft.ID != workflows.RoundUpID:
-			if draft.Name == "" {
-				draft.Name = i18n.T(ctx, "web.studio.flow.ready."+seed.ReadyID)
+	return design.Load(ctx, design.LoadOpts[flowOpened]{Data: data, Lines: 8, View: func(ctx context.Context, _ rx.Getter[flowOpened]) h.Node {
+		return design.Anew(ctx, follow(ctx, p, data, asked), sameFlow, func(ctx context.Context, form flowOpened) h.Node {
+			switch {
+			case form.missing:
+				return design.Gone(ctx, p.close)
+			case !form.CanEdit:
+				return p.onlyLooking(ctx)
 			}
-			draft.Actions = localizePresetActions(ctx, seed.ReadyID, draft.Actions)
-		case seed == workflows.Seed{} && len(draft.Actions) == 0:
-			draft.Actions = []workflows.Action{{Kind: actionKinds[0]}}
-		case seed.CopyID != "":
-			draft.Name = i18n.T(ctx, "web.studio.copyOf", i18n.Str("name", draft.Name))
-		}
-		editor := design.EditorOpts[workflows.Draft]{
-			Title: kit.Msg("web.studio.flow.new"), Initial: draft, Close: p.close, History: true, Says: p.wouldDo,
-			SaveLabel: kit.Msg("web.studio.flow.save"), Saved: kit.Msg("web.studio.flow.saved"), Save: p.addsFlow(),
-			Fields: func(model flowModel) []flowField { return flowFields(model, form.Form) },
-		}
-		if asked.edit != "" {
-			editor.Title, editor.Save = kit.Msg("web.studio.flow.edit"), p.replacesFlow(form.Stamp)
-			editor.Reload = func(ctx context.Context) (workflows.Draft, func(context.Context, workflows.Draft) (kernel.Receipt, error), error) {
-				newest, err := p.Workflows.Form(ctx, seed)
-				return newest.Draft, p.replacesFlow(newest.Stamp), err
+			if seed.WorkflowID == "" {
+				form.Draft.ID = design.Remembered(ctx, "id", func() string { return form.Draft.ID })
 			}
-			editor.RemoveLabel, editor.Removed = kit.Msg("web.studio.flow.remove"), kit.Msg("web.studio.flow.deleted")
-			editor.Remove = func(ctx context.Context) (kernel.Receipt, error) { return p.Workflows.Remove(ctx, asked.edit) }
-		}
-		return design.Editor(ctx, editor)
+			return p.flowEditor(ctx, seed, form.Form)
+		})
 	}})
+}
+
+// flowOpened is what the form of a workflow is made of. Missing means that the workflow does not exist.
+type flowOpened struct {
+	workflows.Form
+	missing bool
+}
+
+// sameFlow compares them. A workflow that nobody has saved gets another id each time.
+func sameFlow(a, b flowOpened) bool {
+	if a.Stamp == "" {
+		b.Draft.ID = a.Draft.ID
+	}
+	return design.Same(a, b)
+}
+
+// beginsWith is the draft that a form begins with, in the words of the page.
+func beginsWith(ctx context.Context, seed workflows.Seed, draft workflows.Draft) workflows.Draft {
+	switch {
+	case seed.ReadyID != "" && draft.ID != workflows.RoundUpID:
+		if draft.Name == "" {
+			draft.Name = i18n.T(ctx, "web.studio.flow.ready."+seed.ReadyID)
+		}
+		draft.Actions = localizePresetActions(ctx, seed.ReadyID, draft.Actions)
+	case seed == workflows.Seed{} && len(draft.Actions) == 0:
+		draft.Actions = []workflows.Action{{Kind: actionKinds[0]}}
+	case seed.CopyID != "":
+		draft.Name = i18n.T(ctx, "web.studio.copyOf", i18n.Str("name", draft.Name))
+	}
+	return draft
+}
+
+// flowEditor is the form with what the workflow and the household have now.
+func (p *page) flowEditor(ctx context.Context, seed workflows.Seed, form workflows.Form) h.Node {
+	editor := design.EditorOpts[workflows.Draft]{
+		Title: kit.Msg("web.studio.flow.new"), Initial: beginsWith(ctx, seed, form.Draft), Close: p.close, History: true, Says: p.wouldDo,
+		SaveLabel: kit.Msg("web.studio.flow.save"), Saved: kit.Msg("web.studio.flow.saved"), Save: p.addsFlow(),
+		Fields: func(model flowModel) []flowField { return flowFields(model, form) },
+	}
+	if seed.WorkflowID != "" {
+		editor.Title, editor.Save = kit.Msg("web.studio.flow.edit"), p.replacesFlow(form.Stamp)
+		editor.Reload = func(ctx context.Context) (workflows.Draft, func(context.Context, workflows.Draft) (kernel.Receipt, error), error) {
+			newest, err := p.Workflows.Form(ctx, seed)
+			return newest.Draft, p.replacesFlow(newest.Stamp), err
+		}
+		editor.RemoveLabel, editor.Removed = kit.Msg("web.studio.flow.remove"), kit.Msg("web.studio.flow.deleted")
+		editor.Remove = func(ctx context.Context) (kernel.Receipt, error) { return p.Workflows.Remove(ctx, seed.WorkflowID) }
+	}
+	return design.Editor(ctx, editor)
 }
 
 type presetActionKey struct {
@@ -246,8 +276,8 @@ func flowFields(model flowModel, form workflows.Form) []flowField {
 	scheduled := func(t *rx.Track, _ func(string) string) bool {
 		return model.Value(t).Start.Kind != workflows.StartScheduled
 	}
-	every := alwaysChoiceInput(model, widgets.Field{Name: "start.every", Label: kit.Msg("web.studio.flow.often"), Hidden: scheduled},
-		func(d draft) string { return string(d.Start.Every) }, func(d *draft, v string) { d.Start.Every = workflows.Cadence(v) }, options("web.studio.flow.every.", cadences...))
+	every := design.ChosenInput(model, widgets.Field{Name: "start.every", Label: kit.Msg("web.studio.flow.often"), Hidden: scheduled},
+		func(d draft) string { return string(d.Start.Every) }, func(d *draft, v string) { d.Start.Every = workflows.Cadence(v) }, design.WordOptions("web.studio.flow.every.", cadences...))
 	first := design.DayInput(model, widgets.Field{Name: "start.firstDay", Label: kit.Msg("web.studio.flow.first"), Hidden: scheduled},
 		func(d draft) time.Time { return d.Start.FirstDay }, func(d *draft, v time.Time) { d.Start.FirstDay = v })
 	on := design.SwitchInput(model, widgets.Field{Name: "on", Label: kit.Msg("web.studio.flow.turned")},
@@ -267,7 +297,7 @@ func flowFields(model flowModel, form workflows.Form) []flowField {
 
 func startKindField(model flowModel, form workflows.Form) flowField {
 	type draft = workflows.Draft
-	startOpts := options("web.studio.flow.start.", startKinds...)
+	startOpts := design.WordOptions("web.studio.flow.start.", startKinds...)
 	field := widgets.Field{Name: "start.kind", Label: kit.Msg("web.studio.flow.when"), Options: startOpts}
 	field.Render = func(ctx context.Context, b widgets.FieldBinding) h.Node {
 		first := true
@@ -297,7 +327,7 @@ func startKindField(model flowModel, form workflows.Form) flowField {
 			OnChange: b.Set,
 		})
 	}
-	return alwaysChoiceInput(model, field,
+	return design.ChosenInput(model, field,
 		func(d draft) string { return string(d.Start.Kind) },
 		func(d *draft, v string) {
 			d.Start.Kind = workflows.StartKind(v)

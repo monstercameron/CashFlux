@@ -3,22 +3,13 @@
 package categories
 
 import (
-	"maps"
-
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // Copy is the wording of the page.
-var Copy = merged(pageCopy, answerCopy, listCopy, recordCopy, formCopy, taxCopy, iconsCopy)
-
-func merged(parts ...i18n.Catalog) i18n.Catalog {
-	out := i18n.Catalog{Messages: map[string]string{}, Plurals: map[string]i18n.PluralForms{}}
-	for _, part := range parts {
-		maps.Copy(out.Messages, part.Messages)
-		maps.Copy(out.Plurals, part.Plurals)
-	}
-	return out
-}
+var Copy = design.JoinCopy(pageCopy, answerCopy, listCopy, recordCopy, formCopy, taxCopy, iconsCopy)
 
 var pageCopy = i18n.Catalog{Messages: map[string]string{
 	"web.categories.title":          "Categories",
@@ -31,13 +22,13 @@ var pageCopy = i18n.Catalog{Messages: map[string]string{
 	"web.categories.search":         "Search categories",
 	"web.categories.by.amount":      "Largest first",
 	"web.categories.by.name":        "By name",
-	"web.categories.none.title":     "Nothing matches",
+	"web.categories.none.title":     "No category is called “{q}”",
 	"web.categories.none.clear":     "Clear search",
 	"web.categories.empty.title":    "Name what your money is for",
 	"web.categories.empty.text":     "Categories such as Groceries or Rent show where your money goes, and budgets and rules use them.",
 	"web.categories.empty.set":      "Start with a ready set",
+	"web.categories.empty.viewer":   "There are no categories yet.",
 	"web.categories.sep":            ", ",
-	"web.categories.parts.two":      "{first} and {second}",
 	"web.categories.parts.in":       "{name} in {parent}",
 	"web.categories.missing.named":  "{place} ({name})",
 	"web.categories.missing.review": "Still pointing to deleted categories (left unchanged): {places}.",
@@ -50,6 +41,7 @@ var answerCopy = i18n.Catalog{Messages: map[string]string{
 	"web.categories.answer.days":    "This is about the last 12 months.",
 	"web.categories.answer.rate":    "Amounts in {currencies} are left out, because they have no exchange rate.",
 	"web.categories.answer.sort":    "Sort them",
+	"web.categories.answer.see":     "See them",
 	"web.categories.answer.reports": "See spending by category",
 	"web.categories.answer.addRate": "Add rate",
 	"web.categories.twin.top":       "“{name}” is there twice.",
@@ -117,61 +109,87 @@ var listCopy = i18n.Catalog{Messages: map[string]string{
 }}
 
 var recordCopy = i18n.Catalog{Messages: map[string]string{
-	"web.categories.one":            "Category",
-	"web.categories.one.in":         "In it",
-	"web.categories.one.used":       "Used by",
-	"web.categories.one.back":       "{amount} more came back to {name} than was spent in the last 12 months.",
-	"web.categories.one.gave":       "{amount} more was given back from {name} than came in during the last 12 months.",
-	"web.categories.one.last":       "Nothing was filed in {name} in the last 12 months. The last time was in {month}.",
-	"web.categories.one.never":      "Nothing is filed in {name} yet.",
-	"web.categories.one.own":        "{amount} is in {name} itself.",
-	"web.categories.one.taxes":      "Taxes",
-	"web.categories.use.budget":     "Budget",
-	"web.categories.use.goal":       "Goal",
-	"web.categories.use.bill":       "Bill or repeating payment",
-	"web.categories.use.favorite":   "Favorite transaction",
-	"web.categories.use.workflow":   "Workflow",
-	"web.categories.use.filter":     "Saved filter",
-	"web.categories.use.tile":       "Tile",
-	"web.categories.use.income":     "Income for your budgets",
-	"web.categories.use.taxes":      "Income in the tax estimate",
-	"web.categories.use.essentials": "Essential in a usual month",
-	"web.categories.use.ignored":    "Left out when looking for subscriptions",
+	"web.categories.one":             "Category",
+	"web.categories.one.in":          "In it",
+	"web.categories.one.used":        "Used by",
+	"web.categories.one.allBack":     "Everything that went to {name} in the last 12 months came back.",
+	"web.categories.one.allGave":     "Everything that came from {name} in the last 12 months was given back.",
+	"web.categories.one.noneCounted": "Nothing counted for {name} in the last 12 months.",
+	"web.categories.one.back":        "{amount} more came back to {name} than was spent in the last 12 months.",
+	"web.categories.one.gave":        "{amount} more was given back from {name} than came in during the last 12 months.",
+	"web.categories.one.last":        "Nothing was filed in {name} in the last 12 months. The last time was in {month}.",
+	"web.categories.one.never":       "Nothing is filed in {name} yet.",
+	"web.categories.one.own":         "{amount} is in {name} itself.",
+	"web.categories.one.otherIn":     "{amount} came in.",
+	"web.categories.one.otherOut":    "{amount} went out.",
+	"web.categories.one.taxes":       "Taxes",
+	"web.categories.one.spent":       "{amount} went to {name} in the last 12 months.",
+	"web.categories.one.earned":      "{amount} came from {name} in the last 12 months.",
+	"web.categories.use.budget":      "Budget",
+	"web.categories.use.goal":        "Goal",
+	"web.categories.use.bill":        "Bill or repeating payment",
+	"web.categories.use.favorite":    "Favorite transaction",
+	"web.categories.use.workflow":    "Workflow",
+	"web.categories.use.filter":      "Saved filter",
+	"web.categories.use.tile":        "Tile",
+	"web.categories.use.income":      "Income for your budgets",
+	"web.categories.use.taxes":       "Income in the tax estimate",
+	"web.categories.use.essentials":  "Essential in a usual month",
+	"web.categories.use.ignored":     "Left out when looking for subscriptions",
 }, Plurals: map[string]i18n.PluralForms{
-	"web.categories.one.spent": {
-		One:   "{amount} went to {name} in the last 12 months, in {count} transaction.",
-		Other: "{amount} went to {name} in the last 12 months, in {count} transactions.",
-	},
-	"web.categories.one.earned": {
-		One:   "{amount} came from {name} in the last 12 months, in {count} transaction.",
-		Other: "{amount} came from {name} in the last 12 months, in {count} transactions.",
-	},
 	"web.categories.use.rules": {
 		One:   "{count} rule",
 		Other: "{count} rules",
 	},
+	"web.categories.use.transactions": {
+		One:   "{count} transaction",
+		Other: "{count} transactions",
+	},
 }}
 
 var formCopy = i18n.Catalog{Messages: map[string]string{
-	"web.categories.form.add":       "Add category",
-	"web.categories.edit.title":     "Edit {name}",
-	"web.categories.form.save":      "Save changes",
-	"web.categories.form.name":      "Name",
-	"web.categories.form.kind":      "Kind",
-	"web.categories.form.part":      "Part of",
-	"web.categories.form.partHelp":  "Leave empty to keep it on its own.",
-	"web.categories.merge.title":    "Merge {name}",
-	"web.categories.merge.text":     "Everything in {name} moves to the category you choose, and {name} is deleted.",
-	"web.categories.merge.textAny":  "Everything in the first moves to the second, and the first is deleted.",
-	"web.categories.merge.from":     "Merge",
-	"web.categories.merge.taken":    "You already have {name}.",
-	"web.categories.merge.instead":  "Merge into {name}",
-	"web.categories.merge.into":     "Move everything to",
-	"web.categories.merge.intoHelp": "Type a new name to add a category.",
-	"web.categories.merge.save":     "Merge",
-	"web.categories.unused.text":    "No transaction, budget, rule or anything else uses these.",
-	"web.categories.unused.list":    "Categories",
-	"web.categories.unused.save":    "Delete",
+	"web.categories.form.add":              "Add category",
+	"web.categories.edit.title":            "Edit {name}",
+	"web.categories.form.save":             "Save changes",
+	"web.categories.form.name":             "Name",
+	"web.categories.form.need":             "Need or want",
+	"web.categories.form.needAuto":         "Automatic",
+	"web.categories.form.needHelp":         "Needs get half your income in a 50/30/20 plan. Leave on automatic to count bills and fixed costs as needs.",
+	"web.categories.form.needNo":           "Want",
+	"web.categories.form.needYes":          "Need",
+	"web.categories.form.kind":             "Kind",
+	"web.categories.form.part":             "Part of",
+	"web.categories.form.partHelp":         "Leave empty to keep it on its own.",
+	"web.categories.merge.title":           "Merge {name}",
+	"web.categories.merge.text":            "Everything in {name} moves to the category you choose, and {name} is deleted.",
+	"web.categories.merge.textAny":         "Everything in the first moves to the second, and the first is deleted.",
+	"web.categories.merge.from":            "Merge",
+	"web.categories.merge.taken":           "You already have {name}.",
+	"web.categories.merge.instead":         "Merge into {name}",
+	"web.categories.merge.into":            "Move everything to",
+	"web.categories.merge.intoHelp":        "Type a new name to add a category.",
+	"web.categories.merge.save":            "Merge",
+	"web.categories.merge.nothing":         "Nothing uses {name}, so it is only deleted.",
+	"web.categories.merge.double":          "These budgets then count the same spending: {budgets}. Keep only one of them.",
+	"web.categories.earlier.change":        "Past months of {budget} change too. {month}: {before} → {after}.",
+	"web.categories.earlier.changeUnknown": "Past months of {budget} change too. {month} cannot be worked out without an exchange rate for {currencies}.",
+	"web.categories.merge.place":           "{into} takes the place of {name}.",
+	"web.categories.merge.tax":             "This also changes your tax-deductible spending this year. By how much is not known without an exchange rate for {currencies}.",
+	"web.categories.merge.taxLess":         "Your tax-deductible spending this year goes down by {amount}.",
+	"web.categories.merge.taxMore":         "Your tax-deductible spending this year goes up by {amount}.",
+	"web.categories.unused.text":           "No transaction, budget, rule or anything else uses these.",
+	"web.categories.unused.list":           "Categories",
+	"web.categories.unused.pick":           "Pick at least one category.",
+	"web.categories.unused.save":           "Delete",
+}, Plurals: map[string]i18n.PluralForms{
+	"web.categories.form.withIncome":   {One: "{names} becomes income too.", Other: "{names} become income too."},
+	"web.categories.form.withSpending": {One: "{names} becomes spending too.", Other: "{names} become spending too."},
+	"web.categories.merge.moves":       {One: "{count} transaction moves.", Other: "{count} transactions move."},
+	"web.categories.merge.budgets":     {One: "The budget {names} counts {into} instead.", Other: "The budgets {names} count {into} instead."},
+	"web.categories.merge.rules":       {One: "{count} rule files into {into} instead.", Other: "{count} rules file into {into} instead."},
+	"web.categories.merge.children":    {One: "{names} moves into {into}.", Other: "{names} move into {into}."},
+	"web.categories.merge.others":      {One: "This changes too: {names}.", Other: "These change too: {names}."},
+	"web.categories.merge.twins":       {One: "Both have a category called {names}. You can merge those afterwards.", Other: "Both have the categories {names}. You can merge those afterwards."},
 }}
 
 // taxCopy names the lines of Schedule C close to the wording of the form.

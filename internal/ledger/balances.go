@@ -18,8 +18,8 @@ import (
 // Balance once per account — opening balance plus the account's transactions,
 // in the account's native currency — but O(A + T) instead of O(A × T), which
 // matters when a variable surface needs many balances over a large ledger.
-// An account whose balance errors (corrupt opening balance or transaction
-// currency mismatch) is absent from the map; the first such error is returned
+// An account whose balance errors (corrupt opening balance, or a sum that is
+// too large) is absent from the map; the first such error is returned
 // alongside the map, which still holds every account that computed cleanly. A
 // bad account does not remove other accounts from the result.
 func Balances(accounts []domain.Account, all []domain.Transaction) (map[string]money.Money, error) {
@@ -72,6 +72,9 @@ func bulkBalances(accounts []domain.Account, all []domain.Transaction, clearedOn
 		bal, ok := out[t.AccountID]
 		if !ok {
 			continue // unknown account, or one already dropped for an error
+		}
+		if !Countable(domain.Account{Currency: bal.Currency}, t.Amount) {
+			continue
 		}
 		next, err := bal.Add(t.Amount)
 		if err != nil {
@@ -139,7 +142,11 @@ func LiquidFromBalances(accounts []domain.Account, balances map[string]money.Mon
 func Begins(accounts []domain.Account, all []domain.Transaction, now time.Time) time.Time {
 	dated := slices.Clone(accounts)
 	for i := range dated {
-		dated[i].BalanceAsOf = dateutil.RecordedDay(dated[i].BalanceAsOf, now)
+		first := dateutil.RecordedDay(dated[i].BalanceAsOf, now)
+		if since := dateutil.RecordedDay(dated[i].KnownSince, now); !since.IsZero() && (first.IsZero() || since.Before(first)) {
+			first = since
+		}
+		dated[i].BalanceAsOf, dated[i].KnownSince = first, time.Time{}
 	}
 	today := dateutil.CalendarDayUTC(now)
 	if first, ok := FirstDay(dated, all); ok && first.Before(today) {
@@ -148,20 +155,20 @@ func Begins(accounts []domain.Account, all []domain.Transaction, now time.Time) 
 	return today
 }
 
-// FirstDay returns the day of the first record about these accounts: a transaction, or a balance
-// somebody confirmed.
+// FirstDay returns the day of the first record about these accounts: a transaction, or the first balance
+// somebody stated. Confirming a balance later does not move it.
 func FirstDay(accounts []domain.Account, all []domain.Transaction) (time.Time, bool) {
 	var first time.Time
 	earlier := func(day time.Time) {
-		if day = dateutil.CalendarDayUTC(day); !day.IsZero() && (first.IsZero() || day.Before(first)) {
+		if day = dateutil.CalendarDayUTC(day); !day.IsZero() && !dateutil.Mistyped(day) && (first.IsZero() || day.Before(first)) {
 			first = day
 		}
 	}
 	known := make(map[string]bool, len(accounts))
 	for _, account := range accounts {
 		known[account.ID] = true
-		if !account.BalanceAsOf.IsZero() {
-			earlier(account.BalanceAsOf)
+		if since := account.KnownFrom(); !since.IsZero() {
+			earlier(since)
 		}
 	}
 	for i := range all {

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -213,15 +214,34 @@ func TestCash(t *testing.T) {
 	says(t, s, "You would be $2,596 short on Mar 2, 2027.", "Your cash runs out on Mar 2, 2027", "That leaves out amounts in CHF, which have no exchange rate.", "And 2 smaller payments", "−$238.30")
 	goesTo(t, s, map[string]string{"Add rate for CHF": "/settings?view=currencies", "Flights for the family trip": "/transactions?open=trip"})
 	s.Press("button", "30 days")
-	says(t, s, "Before everyday spending, your cash stays above about $3,832 until Jan 21, 2027.", "Overdue since Dec 15")
+	says(t, s, "Before everyday spending, your cash stays above about $3,832 until Jan 21, 2027.", "Was due Dec 15")
 	if strings.Contains(s.Text(), "smaller") {
 		t.Error("the list names all payments and counts others")
 	}
-	s.Press("link", "How this is estimated")
-	says(t, s, "what is overdue counts today")
+	s.Press("link", "How this is worked out")
+	says(t, s, "what is late counts today")
 }
 
 // The periods stand in their order, whichever is the usual one.
+// A payment that may still be booked is not called late, and its day is not said as if it lay ahead.
+func TestADayThatHasPassed(t *testing.T) {
+	b := household(t)
+	b.cash = func(c *planning.Cash) {
+		c.Moves, c.Grouped = slices.Clone(c.Moves), slices.Clone(c.Grouped)
+		for i := range c.Moves {
+			c.Moves[i].Overdue = false
+		}
+		for i := range c.Grouped {
+			c.Grouped[i].Overdue = false
+		}
+	}
+	s := b.open(t, "/planning?days=30")
+	says(t, s, "Due since Dec 15")
+	if text := s.Text(); strings.Contains(text, "Was due") || strings.Contains(text, ", late") {
+		t.Errorf("says that it is late: %s", text)
+	}
+}
+
 func TestPeriods(t *testing.T) {
 	s := household(t).open(t, "/planning")
 	says(t, s, "Property tax")
@@ -242,7 +262,7 @@ func TestPeriods(t *testing.T) {
 // Every view has headings without a gap, and at most one picture.
 func TestHeadings(t *testing.T) {
 	for address, want := range map[string]string{
-		"/planning": "All bills", "/planning?view=purchase&amount=2400": "How it adds up", "/planning?view=year": "Open a café", "/planning?view=retirement": "What it takes",
+		"/planning": "All bills", "/planning?view=purchase&amount=2400": "How this adds up", "/planning?view=year": "Open a café", "/planning?view=retirement": "What it takes",
 	} {
 		t.Run(address, func(t *testing.T) {
 			s := household(t).open(t, address)
@@ -279,7 +299,7 @@ func TestCashAnswers(t *testing.T) {
 		"Set an amount to keep":             func(c *planning.Cash) { c.State, c.Keep = planning.CashLasts, nil },
 		"See how long your cash lasts":      func(c *planning.Cash) { c.State = planning.CashNothingDue },
 		"Try a decision before you make it": func(c *planning.Cash) { c.State, c.Missing = planning.CashNoAccount, nil },
-		"Your accounts are in CHF, which has": func(c *planning.Cash) {
+		"Your accounts are in CHF, and there is no exchange rate": func(c *planning.Cash) {
 			*c = planning.Cash{State: planning.CashNoAccount, CanEdit: true, Missing: []string{"CHF"}}
 		},
 	} {
@@ -299,7 +319,7 @@ func TestPurchase(t *testing.T) {
 	goesTo(t, s, map[string]string{"Save up for it": "/goals?amount=2400.00&by=2027-04&open=new"})
 	s.Fill("Price", "250")
 	says(t, s, "Yes. You would still have $1,034 to spend until Dec 31.")
-	s.Press("link", "How this is estimated")
+	s.Press("link", "How this is worked out")
 	says(t, s, "the average of the last 3 whole months", "Your goals ask for $300 a month")
 }
 
@@ -311,6 +331,12 @@ func TestPurchaseLater(t *testing.T) {
 func TestPurchaseAnswers(t *testing.T) {
 	never := func(why planning.Stuck, kept int64) func(*planning.Purchase) {
 		return func(p *planning.Purchase) { p.State, p.Stuck, p.Pace.Kept = planning.PurchaseNever, why, usd(kept) }
+	}
+	early := func(change func(*planning.Purchase)) func(*planning.Purchase) {
+		return func(p *planning.Purchase) {
+			change(p)
+			p.Month, p.Sooner = day(2027, time.June, 1), &planning.Sooner{Left: usd(100_00)}
+		}
 	}
 	touches := func(state planning.PurchaseState, kind planning.TouchedKind, name string) func(*planning.Purchase) {
 		return func(p *planning.Purchase) {
@@ -338,6 +364,21 @@ func TestPurchaseAnswers(t *testing.T) {
 		"Yes, but on Apr 3, 2027 you would have $120 less than the amount you keep":       touches(planning.PurchaseFits, planning.TouchedKeep, ""),
 		"If you buy it now, on Apr 3, 2027 the money for Car repair would be $120 short.": touches(planning.PurchaseLater, planning.TouchedGoal, "Car repair"),
 		"If you buy it now, on Apr 3, 2027 the money for your goals would be $120 short.": touches(planning.PurchaseLater, planning.TouchedGoal, ""),
+		"It fits now, with $100 left to spend until":                                      early(never(planning.StuckOverspent, -210_00)),
+		"In June 2027 you would be about $":                                               early(never(planning.StuckEven, 0)),
+		"short. About $210 more goes out than":                                            early(never(planning.StuckOverspent, -210_00)),
+		"short. About as much goes out as":                                                early(never(planning.StuckEven, 0)),
+		"short. Your goals ask for a part of the":                                         early(never(planning.StuckGoals, 300_00)),
+		"short. Only about $5 is left each month":                                         early(never(planning.StuckLong, 5_00)),
+		"short. You usually keep about $2,400 a month, and about $2,900 of debt payments go out of that.": early(func(p *planning.Purchase) {
+			never(planning.StuckOverspent, -500_00)(p)
+			p.Pace.Before, p.Pace.Debts = usd(2_400_00), new(usd(2_900_00))
+		}),
+		"It fits in January 2027, with about $100 left to spend. In June 2027 you would be about $": func(p *planning.Purchase) {
+			early(never(planning.StuckEven, 0))(p)
+			p.Sooner.Month = day(2027, time.January, 1)
+		},
+		"short. At your usual pace it fits again in April 2028.": early(func(p *planning.Purchase) { p.State, p.By = planning.PurchaseLater, day(2028, time.April, 1) }),
 		"It never fits at your usual pace: you usually keep about $2,400 a month, and about $2,900 of debt payments go out of that.": func(p *planning.Purchase) {
 			never(planning.StuckOverspent, -500_00)(p)
 			p.Pace.Before, p.Pace.Debts = usd(2_400_00), new(usd(2_900_00))
@@ -375,7 +416,7 @@ func TestYearAnswers(t *testing.T) {
 		"You have one on Feb 1, 2027.": func(y *planning.Year) {
 			*y = planning.Year{Today: y.Today, State: planning.YearNoPace, Now: y.Now, Past: y.Past, Ready: day(2027, time.February, 1)}
 		},
-		"which has no exchange rate. Add one to see what lies ahead.": func(y *planning.Year) {
+		"and there is no exchange rate. Add one to see what lies ahead.": func(y *planning.Year) {
 			*y = planning.Year{State: planning.YearNoAccount, Missing: []string{"CHF"}, Plans: y.Plans}
 		},
 	} {
@@ -448,9 +489,9 @@ func TestRetirement(t *testing.T) {
 	if strings.Contains(before, "Added each year") {
 		t.Error("Retirement asks for more than the year at first")
 	}
-	s.Press("button", "More")
+	s.Press("button", "More choices")
 	says(t, s, "Added each year", "An assumption, not a promise.")
-	s.Press("button", "More")
+	s.Press("button", "More choices")
 	s.WaitFor("the fields to be folded again", func() bool { return s.Text() == before })
 	s.Fill("Stop working in", "2056")
 	says(t, s, "after you stop working in 2056")
@@ -463,6 +504,65 @@ func TestRetirement(t *testing.T) {
 	s.WaitFor("the sheet to hold what is saved", func() bool { return !strings.Contains(s.Text(), "Back to saved") })
 	s.Press("button", "Undo")
 	says(t, s, "after you stop working in 2051")
+}
+
+// Whoever goes back while the kernel still works on what was tried keeps what is saved: the late
+// answer belongs to a sheet that is gone.
+func TestALateAnswerDoesNotBringTheTriedYearBack(t *testing.T) {
+	b := household(t)
+	asked, answer := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	b.retirement = func(v *planning.Retirement) {
+		if v.Used.Year != nil && *v.Used.Year == 2056 {
+			once.Do(func() { close(asked) })
+			<-answer
+		}
+	}
+	s := b.open(t, "/planning?view=retirement")
+	says(t, s, "after you stop working in 2051.")
+	s.Fill("Stop working in", "2056")
+	select {
+	case <-asked:
+	case <-time.After(10 * time.Second):
+		t.Fatal("nobody asked about 2056")
+	}
+	s.Press("button", "Back to saved")
+	s.WaitFor("the saved year in the field", func() bool { return s.Field("Stop working in").Value() == "2051" })
+	close(answer)
+	for end := time.Now().Add(300 * time.Millisecond); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		s.Flush()
+		if strings.Contains(s.Text(), "after you stop working in 2056") {
+			t.Fatal("the year that was given up is back")
+		}
+	}
+	says(t, s, "after you stop working in 2051.")
+}
+
+// The answer about one year comes when the field already says another. The page never shows the first.
+func TestALateAnswerIsNotShownForAnotherYear(t *testing.T) {
+	b := household(t)
+	asked, answer := make(chan struct{}), make(chan struct{})
+	var times atomic.Int32
+	b.retirement = func(v *planning.Retirement) {
+		if v.Used.Year != nil && *v.Used.Year == 2056 && times.Add(1) == 1 {
+			close(asked)
+			<-answer
+		}
+	}
+	s := b.open(t, "/planning?view=retirement")
+	says(t, s, "after you stop working in 2051.")
+	s.Fill("Stop working in", "2056")
+	select {
+	case <-asked:
+	case <-time.After(10 * time.Second):
+		t.Fatal("nobody asked about 2056")
+	}
+	s.Fill("Stop working in", "2057")
+	close(answer)
+	says(t, s, "after you stop working in 2057.")
+	if n := times.Load(); n != 1 {
+		t.Errorf("the page asked %d times about 2056, and only the sheet had to", n)
+	}
 }
 
 func TestAddWhatWasKept(t *testing.T) {
@@ -498,8 +598,8 @@ func TestRetirementAnswers(t *testing.T) {
 		"Say when you want to stop working, and the years appear here.": func(v *planning.Retirement) {
 			v.State, v.Used.Year, v.Years = planning.RetirementNoYear, nil, nil
 		},
-		"See if your savings last":            func(v *planning.Retirement) { *v = planning.Retirement{State: planning.RetirementNoAccount} },
-		"Your accounts are in CHF, which has": func(v *planning.Retirement) { v.State, v.Now.Missing = planning.RetirementNoRate, []string{"CHF"} },
+		"See if your savings last":                                func(v *planning.Retirement) { *v = planning.Retirement{State: planning.RetirementNoAccount} },
+		"Your accounts are in CHF, and there is no exchange rate": func(v *planning.Retirement) { v.State, v.Now.Missing = planning.RetirementNoRate, []string{"CHF"} },
 		"would last about 9 to 14 years after": func(v *planning.Retirement) {
 			v.State, v.LastsYears, v.Lower.LastsYears = planning.RetirementShort, 14, 9
 		},
@@ -517,6 +617,21 @@ func TestRetirementAnswers(t *testing.T) {
 			says(t, b.open(t, "/planning?view=retirement"), want)
 		})
 	}
+	t.Run("basis explains horizon rule when NeededByHorizon", func(t *testing.T) {
+		b := household(t)
+		b.retirement = func(v *planning.Retirement) {
+			r, inf := 200, 500
+			v.Horizon, v.NeededBy, v.Used.Return, v.Used.Inflation = 40, planning.NeededByHorizon, &r, &inf
+		}
+		says(t, b.open(t, "/planning?view=retirement&open=basis"),
+			"What you need is what lasts 40 years of spending when savings grow 2% and prices rise 5% a year. That is more than the usual rule of a year's spending divided by 4%.")
+	})
+	t.Run("basis explains share rule when NeededByShare", func(t *testing.T) {
+		b := household(t)
+		b.retirement = func(v *planning.Retirement) { v.NeededBy = planning.NeededByShare }
+		says(t, b.open(t, "/planning?view=retirement&open=basis"),
+			"What you need is a year's spending divided by 4%.")
+	})
 }
 
 func TestViewersOnlyLook(t *testing.T) {
@@ -535,7 +650,7 @@ func TestViewersOnlyLook(t *testing.T) {
 				switch control.Text() {
 				case "Change what you keep", "Add rate for CHF", "Save up for it", "Save as a plan", "Add plan", "Edit", "Save":
 					t.Errorf("a viewer is offered %q", control.Text())
-				case "More": // in Retirement it unfolds fields, and anybody can try
+				case "More choices": // in Retirement it unfolds fields, and anybody can try
 					if !strings.Contains(address, "retirement") {
 						t.Error("a viewer is offered the menu of a plan")
 					}

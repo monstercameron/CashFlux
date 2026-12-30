@@ -64,6 +64,12 @@ func MoneyField(ctx context.Context, o MoneyFieldOpts) h.Node {
 			ID:        o.ID,
 			AriaLabel: o.Label,
 			Disabled:  o.ReadOnly,
+			Description: kit.Fn(func(t *rx.Track) string {
+				if raw := text.Get(t); editing.Get(t) {
+					return amountNote(raw, o.Currency).Resolve(ctx)
+				}
+				return ""
+			}),
 		},
 		Value:        text,
 		Prefix:       kit.Lit(currency.Symbol(o.Currency)),
@@ -86,16 +92,12 @@ func MoneyField(ctx context.Context, o MoneyFieldOpts) h.Node {
 			wrong.Set("")
 		},
 		OnChange: func(raw string) {
-			if strings.TrimSpace(raw) == "" {
-				msg := o.EmptyError.Resolve(ctx)
-				wrong.Set(msg)
-				if o.OnRefuse != nil {
-					o.OnRefuse(msg)
-				}
-				return
-			}
 			minor, bad := readAmount(raw, o.Currency)
-			if !bad.Zero() {
+			empty := strings.TrimSpace(raw) == ""
+			if empty {
+				bad = o.EmptyError
+			}
+			if empty || !bad.Zero() {
 				msg := bad.Resolve(ctx)
 				wrong.Set(msg)
 				if o.OnRefuse != nil {
@@ -113,6 +115,15 @@ func MoneyField(ctx context.Context, o MoneyFieldOpts) h.Node {
 			}
 		},
 	})
+}
+
+// amountNote is commaNote for an amount.
+func amountNote(text, code string) kit.Text {
+	amount, wrong := readAmount(text, code)
+	if !wrong.Zero() || !strings.Contains(text, ",") {
+		return kit.Text{}
+	}
+	return commaNote(text, writeAmount(amount, code), currency.Decimals(code))
 }
 
 // AmountListStyle returns the shared list style used by AmountRows.

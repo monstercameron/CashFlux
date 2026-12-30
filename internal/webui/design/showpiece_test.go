@@ -6,6 +6,7 @@ package design_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -33,5 +34,19 @@ func TestATitleKeepsTheRoomOfItsLongest(t *testing.T) {
 	room := s.QueryAll("h2 > span > span")[1]
 	if hidden, _ := room.Attr("aria-hidden"); hidden != "true" || room.Text() != "Two debts are gone first" {
 		t.Errorf("the room is kept by %q, hidden from screen readers: %s", room.Text(), hidden)
+	}
+}
+
+// On a phone of 320 px the line below the picture of the accounts ended in the middle of a long name, because the
+// frame cuts off what is wider than it is.
+func TestALongNameBreaksInTheLinesAroundAPicture(t *testing.T) {
+	for _, quiet := range []bool{false, true} {
+		rules := rulesOf(t, func(ctx context.Context) h.Node {
+			return h.Div(design.Button(ctx, kit.ButtonOpts{Label: kit.Lit("Before it")}), design.Showpiece(ctx, design.ShowpieceOpts{ID: "held", Title: kit.Lit("What you have"), Quiet: quiet,
+				Picture: design.BandsPicture(design.BandsOpts{Line: rx.Const([]design.DayAmount(nil)), Bands: rx.Const([]design.TimeBand(nil))})}))
+		})
+		if got := rules(`<section[^>]*data-showpiece[^>]*>`, ""); !strings.Contains(got, "overflow-wrap:anywhere") {
+			t.Errorf("quiet %t: the frame has only these rules: %q", quiet, got)
+		}
 	}
 }

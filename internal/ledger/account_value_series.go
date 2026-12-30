@@ -78,7 +78,7 @@ func accountValueAt(a domain.Account, all []domain.Transaction, rows []int, cuto
 	}
 	for _, i := range rows {
 		txn := &all[i]
-		if !txn.Date.Before(cutoff) {
+		if !txn.Date.Before(cutoff) || !Countable(a, txn.Amount) {
 			continue
 		}
 		bal, err = bal.Add(txn.Amount)

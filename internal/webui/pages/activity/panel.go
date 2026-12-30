@@ -5,8 +5,6 @@ package activity
 import (
 	"context"
 	"errors"
-	"net/url"
-	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -14,7 +12,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
-	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/activity"
@@ -70,7 +67,7 @@ func (p *history) load(ctx context.Context, at panel) (opened, error) {
 func (p *history) close() {
 	if p.rc.PeekQuery(undoKey) != "" {
 		p.changed.Set(false)
-		p.rc.SetQuery(undoKey, "", router.WithScroll(false))
+		design.CloseDrawer(p.rc, undoKey)
 		return
 	}
 	p.leave()
@@ -78,12 +75,8 @@ func (p *history) close() {
 
 // leave closes the drawer for good.
 func (p *history) leave() {
-	at := p.rc.Location(rx.Untracked())
-	query, _ := url.ParseQuery(at.RawQuery)
-	query.Del(undoKey)
-	query.Del(design.OpenKey)
 	p.changed.Set(false)
-	p.rc.Navigate(strings.TrimSuffix(at.Path+"?"+query.Encode(), "?"), router.WithScroll(false))
+	design.CloseDrawer(p.rc, undoKey, design.OpenKey)
 }
 
 // drawer shows one change. When another follows it, the first stays until the second has loaded.
@@ -115,9 +108,9 @@ func title(ctx context.Context, loaded opened) string {
 	case loaded.panel.verb != undoKey:
 		return subject(ctx, loaded.change.Change)
 	case loaded.plan.PutsBack:
-		return i18n.T(ctx, "web.activity.back.title", i18n.Str("name", subject(ctx, loaded.plan.Change)))
+		return i18n.T(ctx, "web.activity.back.title", design.Named("name", subject(ctx, loaded.plan.Change)))
 	}
-	return i18n.T(ctx, "web.activity.undo.title", i18n.Str("name", subject(ctx, loaded.plan.Change)))
+	return i18n.T(ctx, "web.activity.undo.title", design.Named("name", subject(ctx, loaded.plan.Change)))
 }
 
 // follow draws a change and keeps up with it. While the drawer closes, or another change loads, it
@@ -134,7 +127,7 @@ func (p *history) follow(ctx context.Context, first opened) h.Node {
 		case failure == gone:
 			return design.Gone(ctx, p.leave)
 		case failure == broken:
-			return p.failed(ctx, now.Peek().err)
+			return design.LoadFailed(ctx, now.Peek().err, p.opened.Reload)
 		case first.panel.verb == undoKey:
 			return p.undo(ctx, func(t *rx.Track) activity.Plan { return now.Get(t).plan })
 		}
@@ -155,11 +148,4 @@ func kindOfFailure(err error) string {
 		return gone
 	}
 	return broken
-}
-
-func (p *history) failed(ctx context.Context, err error) h.Node {
-	return design.Notice(ctx, widgets.AlertOpts{
-		Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.load.failed"), Text: kit.Lit(design.Use(ctx).Problem(err)),
-		Actions: []widgets.Action{{ID: "retry", Label: kit.Msg("web.load.retry"), Variant: kit.Secondary, OnClick: p.opened.Reload}},
-	})
 }

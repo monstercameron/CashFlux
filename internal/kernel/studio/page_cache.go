@@ -22,6 +22,7 @@ var pageWithShownDeps = []string{
 	kernel.SettingValues.Table(),
 	kernel.Values.Table(),
 	kernel.Accounts.Table(),
+	kernel.BalanceSnapshots.Table(),
 	kernel.Transactions.Table(),
 	kernel.TxnLinks.Table(),
 	kernel.Recurring.Table(),
@@ -32,6 +33,7 @@ var pageWithShownDeps = []string{
 	kernel.Earmarks.Table(),
 	kernel.Tasks.Table(),
 	kernel.Categories.Table(),
+	kernel.PayeeAliases.Table(),
 	kernel.CustomFields.Table(),
 	kernel.Molecules.Table(),
 	kernel.Formulas.Table(),
@@ -42,6 +44,7 @@ var pageWithShownDeps = []string{
 	kernel.CustomPages.Table(),
 	kernel.Artifacts.Table(),
 	kernel.Workflows.Table(),
+	kernel.WorkflowRuns.Table(), // which of their transfers have happened
 	kernel.History.Table(),
 }
 
@@ -49,9 +52,8 @@ var pageWithShownDeps = []string{
 // shared derived cache. On a cache miss it also returns the loaded moment so OpenWall can run
 // m.wall(q) without calling made.Read a second time. CanEdit is always applied by the caller.
 func cachedPageWithShown(r kernel.Reader, now time.Time) (pageWithShownResult, *moment, error) {
-	key := dateutil.CalendarDayUTC(now).Format(time.DateOnly)
 	var built *moment
-	res, err := kernel.Cached(r, "studio.pageWithShown", key, pageWithShownDeps, clonePageWithShown, func() (pageWithShownResult, error) {
+	res, err := kernel.Cached(r, "studio.pageWithShown", dateutil.DayZoneKey(now), pageWithShownDeps, clonePageWithShown, func() (pageWithShownResult, error) {
 		m, err := read(r, now, "")
 		if err != nil {
 			return pageWithShownResult{}, err
@@ -64,6 +66,30 @@ func cachedPageWithShown(r kernel.Reader, now time.Time) (pageWithShownResult, *
 		return pageWithShownResult{page: page, shown: shown}, nil
 	})
 	return res, built, err
+}
+
+// cachedReady returns the ready starter tiles from the kernel's derived cache so opening a Studio
+// wall that already has tiles does not compute them before somebody scrolls to the starter panel.
+func cachedReady(r kernel.Reader, now time.Time) ([]Ready, error) {
+	return kernel.Cached(r, "studio.ready", dateutil.DayZoneKey(now), pageWithShownDeps, cloneReadyList, func() ([]Ready, error) {
+		m, err := read(r, now, "")
+		if err != nil {
+			return nil, err
+		}
+		return m.ready()
+	})
+}
+
+func cloneReadyList(in []Ready) []Ready {
+	if in == nil {
+		return nil
+	}
+	out := make([]Ready, len(in))
+	for i, one := range in {
+		one.Value, one.Missing, one.Shown = clonePtr(one.Value), slices.Clone(one.Missing), cloneShown(one.Shown)
+		out[i] = one
+	}
+	return out
 }
 
 func clonePtr[T any](p *T) *T {
@@ -145,6 +171,7 @@ func cloneRows(in []Row) []Row {
 	for i, r := range in {
 		r.Amount = clonePtr(r.Amount)
 		r.Of = clonePtr(r.Of)
+		r.Whole = clonePtr(r.Whole)
 		r.Value = clonePtr(r.Value)
 		out[i] = r
 	}
@@ -213,7 +240,7 @@ func cloneSteps(in []StepShown) []StepShown {
 func cloneShown(s Shown) Shown {
 	s.Missing = slices.Clone(s.Missing)
 	s.Trouble = cloneTrouble(s.Trouble)
-	s.Doubts = slices.Clone(s.Doubts)
+	s.Doubts, s.Twins = slices.Clone(s.Doubts), slices.Clone(s.Twins)
 	s.Lines = cloneLines(s.Lines)
 	s.Rows = cloneRows(s.Rows)
 	s.Points = clonePoints(s.Points)

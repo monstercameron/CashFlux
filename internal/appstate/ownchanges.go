@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"encoding/json"
 
+	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/store"
@@ -20,7 +21,25 @@ const (
 	valuesTable        = "appkv"
 	settingValuesTable = "settingskv"
 	settingsTable      = "settings"
+	filesTable         = "artifacts"
+	auditLogTable      = "audit_log"
 )
+
+// isHistoryHousekeeping reports whether c is an audit_log deletion or value-pruning update from
+// Kernel.TrimHistory. Clearing old history values is local housekeeping and is never synced.
+func isHistoryHousekeeping(c store.RecordChange) bool {
+	if c.Table != auditLogTable || c.Before == nil {
+		return false
+	}
+	if c.After == nil {
+		return true
+	}
+	var e auditlog.Entry
+	if json.Unmarshal(c.After, &e) != nil {
+		return false
+	}
+	return e.Dropped || e.Whole || e.Command == "history.trim"
+}
 
 // ChangesForOthers returns changes as other devices may have them: without what belongs to this device.
 // A change that was only about that is not in them, and neither is one that cannot be read, because
@@ -30,6 +49,8 @@ func ChangesForOthers(changes []store.RecordChange) []store.RecordChange {
 	for _, c := range changes {
 		var clean func(json.RawMessage) (json.RawMessage, bool)
 		switch {
+		case isHistoryHousekeeping(c):
+			continue
 		case isValue(c) && OfDevice(c.ID):
 			continue
 		case isValue(c) && c.ID == prefs.StorageKey:
@@ -38,6 +59,8 @@ func ChangesForOthers(changes []store.RecordChange) []store.RecordChange {
 			}
 		case c.Table == settingsTable:
 			clean = func(saved json.RawMessage) (json.RawMessage, bool) { return withAIOf(saved, store.Settings{}) }
+		case c.Table == filesTable:
+			clean = withoutContents
 		default:
 			out = append(out, c)
 			continue
@@ -58,7 +81,8 @@ func ChangesForOthers(changes []store.RecordChange) []store.RecordChange {
 }
 
 // ChangesForHere returns the changes of another device as this one may save them: with what belongs to
-// this device as it is now, in place of what they have of it.
+// this device as it is now, in place of what they have of it. Files that are new here are noted in the same
+// step, because their contents are on another device.
 func (a *App) ChangesForHere(changes []store.RecordChange) ([]store.RecordChange, error) {
 	here, err := a.store.Snapshot()
 	if err != nil {
@@ -68,10 +92,13 @@ func (a *App) ChangesForHere(changes []store.RecordChange) ([]store.RecordChange
 		valuesTable:        here.KV[prefs.StorageKey],
 		settingValuesTable: cmp.Or(here.SettingsKV[prefs.StorageKey], here.KV[prefs.StorageKey]),
 	}
+	files := carriedBy(here.Artifacts)
 	out := make([]store.RecordChange, 0, len(changes))
 	for _, c := range changes {
 		ok := true
 		switch {
+		case isHistoryHousekeeping(c):
+			continue
 		case isValue(c) && OfDevice(c.ID):
 			continue
 		case isValue(c) && c.ID == prefs.StorageKey:
@@ -89,12 +116,14 @@ func (a *App) ChangesForHere(changes []store.RecordChange) ([]store.RecordChange
 			}
 		case c.Table == settingsTable:
 			c.After, ok = withAIOf(c.After, here.Settings)
+		case c.Table == filesTable:
+			c.After = withContentsOf(c.After, files[c.ID])
 		}
 		if ok {
 			out = append(out, c)
 		}
 	}
-	return out, nil
+	return append(out, cameWith(out, here)...), nil
 }
 
 // SaveChangesOfOthers saves the changes of another device, without touching what belongs to this one.

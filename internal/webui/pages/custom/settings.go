@@ -8,6 +8,7 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -23,7 +24,23 @@ const openSettings = "settings"
 
 // settings changes the name of the page, the sentence at its top and whether the menu has it.
 func (p *custom) settings(ctx context.Context, close func()) h.Node {
-	now := p.data.Peek()
+	return design.Anew(ctx, p.row, nil, func(ctx context.Context, row pages.Row) h.Node { return p.form(ctx, row, close) })
+}
+
+// row is the page among the others, as it is now, and empty when it is gone.
+func (p *custom) row(t *rx.Track) pages.Row {
+	now, _ := p.data.Get(t)
+	all, _ := p.list.Get(t)
+	if i := slices.IndexFunc(all.Pages, func(row pages.Row) bool { return row.ID == now.ID }); i >= 0 {
+		return all.Pages[i]
+	}
+	return pages.Row{}
+}
+
+func (p *custom) form(ctx context.Context, now pages.Row, close func()) h.Node {
+	if now.ID == "" {
+		return design.Gone(ctx, close)
+	}
 	at := func(list pages.List) int {
 		return slices.IndexFunc(list.Pages, func(row pages.Row) bool { return row.ID == now.ID })
 	}
@@ -32,14 +49,9 @@ func (p *custom) settings(ctx context.Context, close func()) h.Node {
 			return p.area.Edit(ctx, pages.Edit{Draft: draft, Stamp: stamp})
 		}
 	}
-	list := p.list.Peek().List
-	i := at(list)
-	if i < 0 {
-		return design.Gone(ctx, close)
-	}
 	return design.Editor(ctx, design.EditorOpts[pages.Draft]{
-		Initial: list.Pages[i].Draft, Fields: fieldsIn(ctx), Close: close,
-		SaveLabel: kit.Msg("web.custom.form.save"), Saved: kit.Msg("web.custom.saved"), Save: saveOver(list.Pages[i].Stamp),
+		Initial: now.Draft, Fields: fieldsIn(ctx), Close: close,
+		SaveLabel: kit.Msg("web.custom.form.save"), Saved: kit.Msg("web.custom.saved"), Save: saveOver(now.Stamp),
 		Reload: func(ctx context.Context) (pages.Draft, func(context.Context, pages.Draft) (kernel.Receipt, error), error) {
 			newest, err := p.area.List(ctx)
 			if err != nil {

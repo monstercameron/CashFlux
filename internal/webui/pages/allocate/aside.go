@@ -38,7 +38,7 @@ func (p *page) waitingRow(ctx context.Context, s sheet, w allocation.Waiting) de
 	row := design.Row{ID: w.ID, Title: w.Name, Total: &kernel.Total{Amount: w.Amount}, Detail: i18n.T(ctx, "web.allocate.wait.since", since)}
 	form := url.Values{design.OpenKey: {"transfer"}, "to": {w.AccountID}, amountKey: {written(w.Amount)}, "extra": {"1"}}
 	if w.FromAccountID != "" {
-		row.Detail = i18n.T(ctx, "web.allocate.wait.from", i18n.Str("account", w.From), since)
+		row.Detail = i18n.T(ctx, "web.allocate.wait.from", design.Named("account", w.From), since)
 		form.Set(accountKey, w.FromAccountID)
 	}
 	if w.Arrives.Currency != w.Amount.Currency {
@@ -47,7 +47,7 @@ func (p *page) waitingRow(ctx context.Context, s sheet, w allocation.Waiting) de
 	if !s.CanEdit {
 		return row
 	}
-	place := i18n.Str("place", w.Name)
+	place := design.Named("place", w.Name)
 	row.Actions = []widgets.Action{{ID: "enter", Label: kit.Msg("web.allocate.wait.enter"), Variant: kit.Ghost, Href: "/accounts?" + form.Encode()}}
 	row.ActionLabels = []kit.Text{kit.Msg("web.allocate.wait.enter.label", place)}
 	if slices.ContainsFunc(s.listed(), func(p allocation.Place) bool { return p.Name == w.Name }) {
@@ -68,9 +68,9 @@ func (p *page) waitingRow(ctx context.Context, s sheet, w allocation.Waiting) de
 func (p *page) leftOut(_ context.Context, now rx.Getter[sheet]) h.Node {
 	return h.If(func(t *rx.Track) bool { return len(now(t).LeftOut) > 0 }, func(ctx context.Context) h.Node {
 		return kit.Disclosure(ctx, kit.DisclosureOpts{
-			Common: kit.Common{ID: "left-out"}, Quiet: true, Open: now(rx.Untracked()).Opening.Case == allocation.CaseLeftOut,
+			Common: kit.Common{ID: "left-out"}, Quiet: true, Mount: design.MountFolded(ctx), Open: now(rx.Untracked()).Opening.Case == allocation.CaseLeftOut,
 			Summary: kit.Fn(func(t *rx.Track) string {
-				return i18n.T(ctx, "web.allocate.out", i18n.Int("count", len(now(t).LeftOut)))
+				return i18n.T(ctx, "web.allocate.out", design.Count("count", len(now(t).LeftOut)))
 			}),
 			Body: func(ctx context.Context) h.Node {
 				return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.allocate.out.label"), Plain: true, Rows: func(t *rx.Track) []design.Row {
@@ -90,7 +90,7 @@ func (p *page) leftOutRow(ctx context.Context, s sheet, left allocation.LeftOut)
 	row := design.Row{ID: left.ID, Title: left.Name}
 	var action widgets.Action
 	var actionLabel kit.Text
-	place := i18n.Str("place", left.Name)
+	place := design.Named("place", left.Name)
 	switch left.Why {
 	case allocation.Chosen:
 		row.Detail = i18n.T(ctx, "web.allocate.out.chosen")
@@ -111,7 +111,7 @@ func (p *page) leftOutRow(ctx context.Context, s sheet, left allocation.LeftOut)
 	case allocation.InterestFree:
 		row.Detail = i18n.T(ctx, "web.allocate.out.free")
 	case allocation.MaybeDebt:
-		row.Detail = i18n.T(ctx, "web.allocate.out.maybeDebt", i18n.Str("debt", left.Debt))
+		row.Detail = i18n.T(ctx, "web.allocate.out.maybeDebt", design.Named("debt", left.Debt))
 	case allocation.Locked:
 		row.Detail = i18n.T(ctx, "web.allocate.out.locked", day(ctx, "day", s, left.Until))
 	}

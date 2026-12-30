@@ -151,7 +151,7 @@ func TestBucketSeriesRefundsNetOnceAcrossMonths(t *testing.T) {
 		{ID: "buy", Date: start.AddDate(0, 0, 2), Amount: money.New(-12000, "USD"), CategoryID: "clothing"},
 		{ID: "refund", Date: start.AddDate(0, 1, 2), Amount: money.New(4000, "USD"), CategoryID: "clothing"},
 	}
-	netted := budgeting.NewNettedLedger(txns, []domain.TxnLink{{ID: "pair", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"buy", "refund"}, Amount: money.New(4000, "USD")}})
+	netted := budgeting.NewNettedLedgerWithLater(txns, []domain.TxnLink{{ID: "pair", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"buy", "refund"}, Amount: money.New(4000, "USD")}})
 	bounds := []time.Time{start, start.AddDate(0, 1, 0), start.AddDate(0, 2, 0)}
 	flows, err := IncomeExpenseSeries(netted, bounds, usdRates())
 	if err != nil {

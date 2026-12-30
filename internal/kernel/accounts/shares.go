@@ -11,7 +11,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -30,6 +29,17 @@ type Share struct {
 	Old bool
 }
 
+// Shares are the accounts of one side, the largest first and those without an exchange rate last.
+type Shares []Share
+
+// WithRate are the shares whose amounts can be compared.
+func (s Shares) WithRate() Shares {
+	if i := slices.IndexFunc(s, func(share Share) bool { return share.NoRate }); i >= 0 {
+		return s[:i]
+	}
+	return s
+}
+
 // Row.Past has one balance a week for half a year.
 const (
 	pastWeeks = 26
@@ -38,7 +48,7 @@ const (
 
 // shares takes what is owned and what is owed apart into accounts, the largest first and those
 // without a rate last. The others add up to Opening.Owned and Opening.Owed.
-func (b *books) shares(inUse []domain.Account) (own, owe []Share, err error) {
+func (b *books) shares(inUse []domain.Account) (own, owe Shares, err error) {
 	for _, account := range inUse {
 		amount, known := b.stated(account)
 		if !known || amount.IsZero() || !accountkind.Counts(account) {
@@ -61,7 +71,7 @@ func (b *books) shares(inUse []domain.Account) (own, owe []Share, err error) {
 			owe = append(owe, share)
 		}
 	}
-	for _, side := range [][]Share{own, owe} {
+	for _, side := range []Shares{own, owe} {
 		slices.SortStableFunc(side, func(x, y Share) int {
 			if x.NoRate || y.NoRate {
 				return rank(x.NoRate) - rank(y.NoRate)
@@ -96,30 +106,23 @@ func portion(side []Share) error {
 // pasts returns how the balances of accounts moved, as a person reads them. The transactions are
 // put in order once, not for each day.
 func (b *books) pasts(list []domain.Account) map[string][]DayBalance {
-	booked := make(map[string][]domain.Transaction, len(list))
-	for _, account := range list {
-		booked[account.ID] = nil
-	}
-	for _, t := range b.transactions {
-		if _, asked := booked[t.AccountID]; asked {
-			booked[t.AccountID] = append(booked[t.AccountID], t)
-		}
+	if b.cachedPasts != nil {
+		return b.cachedPasts
 	}
 	out := make(map[string][]DayBalance, len(list))
-	for _, account := range list {
-		out[account.ID] = b.past(account, booked[account.ID])
+	for i, history := range accountview.PrepareHistories(list, b.transactions) {
+		out[list[i].ID] = b.past(list[i], history)
 	}
 	return out
 }
 
-// past is nil unless it ends at what the account holds today. Transactions in another currency, for
-// one, are in the balance only at their rate.
-func (b *books) past(account domain.Account, booked []domain.Transaction) []DayBalance {
+// past is nil unless it ends at what the account holds today.
+func (b *books) past(account domain.Account, history *accountview.History) []DayBalance {
 	now, known := b.stated(account)
-	dated := account
-	dated.BalanceAsOf = dateutil.RecordedDay(account.BalanceAsOf, b.now)
-	first, begun := ledger.FirstDay([]domain.Account{dated}, booked)
-	history := accountview.PrepareHistory(account, booked)
+	first, begun := history.FirstDay()
+	if confirmed := dateutil.CalendarDayUTC(b.checked(account)); !confirmed.IsZero() && (!begun || confirmed.Before(first)) {
+		first, begun = confirmed, true
+	}
 	if !known || !begun || history.Overflowed() {
 		return nil
 	}

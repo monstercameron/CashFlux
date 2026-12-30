@@ -4,7 +4,6 @@ package allocation
 
 import (
 	"cmp"
-	"errors"
 	"slices"
 	"time"
 
@@ -12,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/fixstep"
@@ -32,18 +32,61 @@ type book struct {
 	cash, left int64
 	missing    []string
 	stored     stored
+	cached     *allocBase
 }
 
+func (b *book) Account(id string) (domain.Account, bool) {
+	a, ok := b.cached.accountByID[id]
+	return a, ok
+}
+
+func (b *book) Goal(id string) (goalplan.Goal, bool) {
+	g, ok := b.cached.goalByID[id]
+	return g, ok
+}
+
+func (b *book) Holder(id string) (saving.Account, bool) {
+	h, ok := b.cached.holders[id]
+	return h, ok
+}
+
+func (b *book) Owed(a domain.Account) (money.Money, error) {
+	return b.cached.owed[a.ID], b.cached.owedErr[a.ID]
+}
+
+func (b *book) Debt(g domain.Goal) (domain.Account, bool) {
+	d, ok := b.cached.debtOf[g.ID]
+	return d, ok
+}
+
+func (b *book) AsksFor(g domain.Goal) (domain.Account, bool) {
+	d, ok := b.cached.asksFor[g.ID]
+	return d, ok
+}
+
+// read makes a book from what is stored now, for a command. Queries use cachedBook.
 func read(r kernel.Reader, now time.Time) (*book, error) {
+	base, err := buildBase(r, now)
+	if err != nil {
+		return nil, err
+	}
+	b := bookFromBase(r, base)
+	// What is decided now has to know the transfers that were there before it; see plan.
+	b.Transactions, err = kernel.List(r, kernel.Transactions)
+	return b, err
+}
+
+// readRecords reads what buildBase works everything out from.
+func readRecords(r kernel.Reader, now time.Time) (*book, error) {
 	saved, err := saving.Read(r, now)
 	if err != nil {
 		return nil, err
 	}
-	b := &book{Book: saved, r: r}
-	if b.stored, err = readStored(r, b.Rates.Base); err != nil {
+	if err := kernel.Turn(r); err != nil {
 		return nil, err
 	}
-	if b.waiting, err = kernel.List(r, kernel.Earmarks); err != nil {
+	b := &book{Book: saved, r: r, waiting: saved.Waiting}
+	if b.stored, err = readStored(r, b.Rates.Base); err != nil {
 		return nil, err
 	}
 	return b, b.readCash()
@@ -75,7 +118,7 @@ func (b *book) sum(amounts []money.Money) (int64, error) {
 			continue
 		}
 		converted, err := b.Rates.Convert(amount, b.Rates.Base)
-		if noRate(err) {
+		if currency.NoRate(err) {
 			b.addMissing(amount.Currency)
 			continue
 		}
@@ -97,7 +140,7 @@ func (b *book) isCash(id string) bool {
 
 // sees reports whether something is shown to somebody. Without a member everything is.
 func sees(memberID, ownerID string) bool {
-	return memberID == "" || ownerID == memberID || ownerID == "" || ownerID == domain.GroupOwnerID
+	return domain.InViewOf(ownerID, memberID)
 }
 
 // holds reports whether money can be shared out from an account, protected or not.
@@ -111,7 +154,7 @@ func (b *book) sources(memberID string) ([]Source, error) {
 	var out []Source
 	worth := map[string]int64{}
 	for _, a := range b.Accounts {
-		if !b.holds(a) || !sees(memberID, a.OwnerID) || slices.Contains(b.stored.never(), a.ID) || !b.Rates.Has(a.Currency) {
+		if !b.holds(a) || !a.InViewOf(memberID) || slices.Contains(b.stored.never(), a.ID) || !b.Rates.Has(a.Currency) {
 			continue
 		}
 		holder, ok := b.Holder(a.ID)
@@ -131,21 +174,35 @@ func (b *book) sources(memberID string) ([]Source, error) {
 	return out, nil
 }
 
-// next returns the step of Fix my finances that money goes to first.
-func (b *book) next(now time.Time) (*fixstep.Step, error) {
-	plan, err := fixstep.Read(b.r, now)
+// next returns the step of Fix my finances that money goes to first, along with the Kind of any
+// earlier open question that could still come before it (such as deductibles while unanswered).
+func (b *book) next(now time.Time) (*fixstep.Step, string, error) {
+	typical := b.Month
+	plan, err := fixstep.ReadFrom(b.r, now, fixstep.Shared{
+		HasLists:     true,
+		Accounts:     b.Accounts,
+		Transactions: b.Transactions,
+		Goals:        b.All,
+		Typical:      &typical,
+	})
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	step, ok := plan.ToDo()
 	if !ok {
-		return nil, nil
+		return nil, "", nil
 	}
-	return &step, nil
-}
-
-func noRate(err error) bool {
-	return errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
+	var openQ string
+	for _, earlier := range plan.Steps[plan.Now:] {
+		if earlier.Kind == step.Kind {
+			break
+		}
+		if earlier.Kind == fixstep.Deductibles && (earlier.State == fixstep.Ask || earlier.State == fixstep.FindOut) {
+			openQ = string(earlier.Kind)
+			break
+		}
+	}
+	return &step, openQ, nil
 }
 
 // within returns the most in a currency that is worth no more than an amount of the household's.

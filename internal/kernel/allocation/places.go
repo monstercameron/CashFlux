@@ -8,6 +8,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/allocate"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
@@ -24,6 +25,8 @@ type candidate struct {
 	// enough is what it takes to give a debt or a goal all that it lacks, and allocate.NoLimit for other
 	// places. most is the same, or Rules.Most when that is less.
 	enough, most int64
+	// below is Overdrawn in the currency of the plan.
+	below int64
 	// first is what it gets before the others when it serves the step of Fix my finances.
 	first    int64
 	percent  int // of a goal
@@ -40,9 +43,7 @@ func (b *book) places(from *Source, code, memberID string) ([]candidate, []LeftO
 	var in []candidate
 	var out []LeftOut
 	add := func(c candidate, why LeftOut) error {
-		if kept, err := b.stored.leftOut(b.r, c.ID); err != nil {
-			return err
-		} else if kept {
+		if b.cached.leftOut[c.ID] {
 			why = LeftOut{Why: Chosen}
 		}
 		if why.Why != "" && c.idle {
@@ -60,7 +61,7 @@ func (b *book) places(from *Source, code, memberID string) ([]candidate, []LeftO
 		return nil
 	}
 	for _, a := range b.Accounts {
-		if a.Archived || !sees(memberID, a.OwnerID) {
+		if a.Archived || !a.InViewOf(memberID) {
 			continue
 		}
 		c, why, ok, err := b.account(a, code)
@@ -102,11 +103,11 @@ func (b *book) account(a domain.Account, code string) (c candidate, why LeftOut,
 			return c, why, false, err
 		}
 		c.Kind, c.Lacks = Debt, &lacks
-		percent, known := a.RateAPR()
+		percent, known := a.RateAPROn(b.Today)
 		rate, bad := money.Percent(percent)
 		switch {
 		case why.Why != "":
-		case !known || bad != nil || rate.Sign() < 0:
+		case !known || bad != nil || rate.Sign() < 0 || !possible(rate):
 			why.Why = NoInterest
 		case rate.Sign() == 0:
 			why.Why = InterestFree
@@ -127,16 +128,30 @@ func (b *book) account(a domain.Account, code string) (c candidate, why LeftOut,
 	default:
 		return c, why, false, nil
 	}
+	lacks, err := b.owed(a)
+	if err != nil {
+		return c, why, false, err
+	}
+	if lacks.IsPositive() {
+		c.Overdrawn = &lacks
+	}
 	if until := b.lockedUntil(a); !until.IsZero() && why.Why == "" {
 		why = LeftOut{Why: Locked, Until: until}
 	}
 	for _, percent := range []float64{a.APY, a.ExpectedReturnAPR} { // float: rates as the account stores them, read exactly below
-		if rate, err := money.Percent(percent); err == nil && rate.Sign() > 0 {
+		if rate, err := money.Percent(percent); err == nil && rate.Sign() > 0 && possible(rate) {
 			c.Rate = &rate
 			break
 		}
 	}
 	return c, why, true, nil
+}
+
+// possible reports whether money can earn or cost as much in a year: less than a thousand times itself. A damaged file
+// can say more, and nothing could be worked out with that.
+func possible(rate money.Rate) bool {
+	most, err := money.NewRate(1000, 1)
+	return err == nil && rate.Cmp(most) < 0
 }
 
 // goalsOf puts the active goals that pay off a debt with it: the one for which it is needed first says
@@ -149,11 +164,20 @@ func (b *book) goalsOf(debt domain.Account, c *candidate) {
 		if len(c.Goals) == 0 {
 			c.percent = percentOf(g)
 			if !g.TargetDate.IsZero() {
-				c.Day, c.Monthly = dateutil.CalendarDayUTC(g.TargetDate), g.Part
+				c.Day, c.Monthly = dateutil.CalendarDayUTC(g.TargetDate), partOf(g)
 			}
 		}
 		c.Goals = append(c.Goals, Choice{ID: g.ID, Name: g.Name})
 	}
+}
+
+// partOf is a goal's part of a month as a copy: the goal itself is kept for the next answer.
+func partOf(g goalplan.Goal) *money.Money {
+	if g.Part == nil {
+		return nil
+	}
+	part := *g.Part
+	return &part
 }
 
 func (b *book) goal(g goalplan.Goal, code string) (candidate, LeftOut) {
@@ -165,7 +189,7 @@ func (b *book) goal(g goalplan.Goal, code string) (candidate, LeftOut) {
 	lacks := g.ToGo
 	c.Lacks = &lacks
 	if !g.TargetDate.IsZero() {
-		c.Day, c.Monthly = dateutil.CalendarDayUTC(g.TargetDate), g.Part
+		c.Day, c.Monthly = dateutil.CalendarDayUTC(g.TargetDate), partOf(g)
 	}
 	c.percent = percentOf(g)
 	if debt, looks := b.AsksFor(g.Goal); looks {
@@ -192,7 +216,8 @@ func (b *book) rated(place, code string) LeftOut {
 	return LeftOut{}
 }
 
-// owed returns what is still owed on a debt when all waiting transfers to it are made.
+// owed returns what is still owed on a debt, or missing in an overdrawn account, when all waiting transfers to it
+// are made.
 func (b *book) owed(a domain.Account) (money.Money, error) {
 	left, err := b.Owed(a)
 	if err != nil {
@@ -223,9 +248,14 @@ func (b *book) limit(c *candidate, code string) error {
 		}
 		c.most = c.enough
 	}
+	if c.Overdrawn != nil {
+		if c.below, err = b.enough(*c.Overdrawn, code); err != nil {
+			return err
+		}
+	}
 	if rule := b.stored.rules.Most; rule != nil {
 		base, err := b.Rates.Convert(*rule, b.Rates.Base)
-		if noRate(err) {
+		if currency.NoRate(err) {
 			return nil
 		}
 		if err != nil {
@@ -297,11 +327,11 @@ func score(lines []Line) int {
 // serve puts the places first that serve a step of Fix my finances, in the order of that step. When
 // the step is a question that nobody answered, nobody knows which places those are.
 //
-// A debt comes first with all that is owed, and so does an overdrawn account. Savings have no end of
+// A debt comes first with all that is owed, and so does an overdrawn account with what it still lacks. Savings have no end of
 // their own there: what is shared out is counted in them already, and stays in them.
-func (b *book) serve(places []candidate, step fixstep.Step, code string) error {
+func serve(places []candidate, step fixstep.Step) {
 	if step.State != fixstep.ToDo {
-		return nil
+		return
 	}
 	at := map[string]int{}
 	take := func(id string, first int64) {
@@ -326,14 +356,11 @@ func (b *book) serve(places []candidate, step fixstep.Step, code string) error {
 		}
 	default:
 		for _, debt := range step.Debts {
-			first := int64(allocate.NoLimit)
-			if debt.Overdrawn && b.Rates.Has(debt.Owed.Currency) && b.Rates.Has(code) {
-				var err error
-				if first, err = b.enough(debt.Owed, code); err != nil {
-					return err
-				}
+			id, first := "account:"+debt.AccountID, int64(allocate.NoLimit)
+			if i := slices.IndexFunc(places, func(c candidate) bool { return c.ID == id }); i >= 0 && debt.Overdrawn {
+				first = places[i].below
 			}
-			take("account:"+debt.AccountID, first)
+			take(id, first)
 		}
 	}
 	slices.SortStableFunc(places, func(x, y candidate) int {
@@ -347,7 +374,6 @@ func (b *book) serve(places []candidate, step fixstep.Step, code string) error {
 		}
 		return 0
 	})
-	return nil
 }
 
 // byRank gives the first place by the rules all it has room for, then the next.

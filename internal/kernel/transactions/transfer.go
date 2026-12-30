@@ -17,14 +17,23 @@ import (
 	"github.com/monstercameron/CashFlux/internal/transferpair"
 )
 
-// closeRate is how many hundredths two amounts in different currencies may be apart to be offered as
-// one transfer: banks have rates and fees of their own.
-const closeRate = 3
-
 // canPair reports whether a transaction can become a side of a transfer.
-func (b *books) canPair(t domain.Transaction) bool {
-	_, paired := b.transferSides().Of(t.ID)
-	return !paired && !t.IsBalanceCheckpoint() && !t.Amount.IsZero()
+func (b *books) canPair(t domain.Transaction) (bool, error) {
+	_, paired, err := b.otherSideID(t.ID)
+	if err != nil {
+		return false, err
+	}
+	return !paired && !t.IsBalanceCheckpoint() && !t.Amount.IsZero(), nil
+}
+
+// hasOtherTransferAccount reports whether another active account can take the other side of a transfer.
+func (b *books) hasOtherTransferAccount(t domain.Transaction) bool {
+	for _, a := range b.account {
+		if a.ID != t.AccountID && transfer.CanReceive(a) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s service) Counterparts(ctx context.Context, transactionID string) (Counterparts, error) {
@@ -35,7 +44,11 @@ func (s service) Counterparts(ctx context.Context, transactionID string) (Counte
 		}
 		out := Counterparts{CanEdit: s.canEdit(), ComesIn: b.arrives(t),
 			Accounts: b.accountChoices(func(a domain.Account) bool { return a.ID != t.AccountID && transfer.CanReceive(a) })}
-		if out.Row, err = b.rowOf(t); err != nil || !b.canPair(t) {
+		if out.Row, err = b.rowOf(t); err != nil {
+			return out, err
+		}
+		pairable, err := b.canPair(t)
+		if err != nil || !pairable {
 			return out, err
 		}
 		out.Likely, err = b.likely(t)
@@ -51,22 +64,33 @@ func (b *books) likely(t domain.Transaction) ([]Likely, error) {
 		named, same bool
 	}
 	var all []found
-	for _, other := range b.all {
-		if other.AccountID == t.AccountID || !b.canPair(other) || b.arrives(other) == b.arrives(t) {
-			continue
+	if err := b.eachTxn(func(row *domain.Transaction) error {
+		other := *row
+		if other.AccountID == t.AccountID || b.arrives(other) == b.arrives(t) {
+			return nil
+		}
+		pairable, err := b.canPair(other)
+		if err != nil {
+			return err
+		}
+		if !pairable {
+			return nil
 		}
 		if other.IsTransfer() && other.TransferAccountID != t.AccountID {
-			continue // it is the side of a transfer to somewhere else
+			return nil // it is the side of a transfer to somewhere else
 		}
 		apart := daysBetween(t.Date, other.Date)
-		same, near, err := b.near(t.Amount, other.Amount)
+		same, near, err := transferpair.Near(t.Amount, other.Amount, b.rates)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if apart > int(transferpair.Window/(24*time.Hour)) || !near {
-			continue
+			return nil
 		}
 		all = append(all, found{other, apart, b.mentions(t, other) || b.mentions(other, t) || t.TransferAccountID == other.AccountID, same})
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	slices.SortStableFunc(all, func(x, y found) int {
 		if x.named != y.named {
@@ -100,41 +124,17 @@ func daysBetween(x, y time.Time) int {
 	return max(apart, -apart)
 }
 
-// near reports whether two amounts are the same size, or nearly so at the saved rate when they are in
-// two currencies.
-func (b *books) near(x, y money.Money) (same, near bool, err error) {
-	if x, err = x.AbsChecked(); err != nil {
-		return false, false, err
-	}
-	if y, err = y.AbsChecked(); err != nil {
-		return false, false, err
-	}
-	if x.Currency == y.Currency {
-		same = x.Amount == y.Amount
-		return same, same, nil
-	}
-	converted, err := b.rates.Convert(x, y.Currency)
-	if missingRate(err) {
-		return false, false, nil
-	}
-	if err != nil {
-		return false, false, err
-	}
-	off, err := converted.Sub(y)
-	if err != nil {
-		return false, false, err
-	}
-	allowed, err := y.MulDiv(closeRate, 100, money.RoundFloor)
-	return false, err == nil && off.Abs().Amount <= allowed.Amount, err
-}
-
 func (s service) MakeTransfer(ctx context.Context, pairing Pairing) (kernel.Receipt, error) {
 	return s.change(ctx, "makeTransfer", func(tx *kernel.Tx, b *books) error {
 		t, err := kernel.RequireStamp(tx, kernel.Transactions, pairing.Transaction.ID, pairing.Transaction.Stamp)
 		if err != nil {
 			return err
 		}
-		if !b.canPair(t) {
+		pairable, err := b.canPair(t)
+		if err != nil {
+			return err
+		}
+		if !pairable {
 			return problem("transaction", ProblemPairTaken)
 		}
 		var other domain.Transaction
@@ -153,8 +153,7 @@ func (s service) MakeTransfer(ctx context.Context, pairing Pairing) (kernel.Rece
 		}
 		for _, side := range []struct{ t, other domain.Transaction }{{t, other}, {other, t}} {
 			row := lookedAt(side.t)
-			row.TransferAccountID, row.TransferGroupID = side.other.AccountID, group
-			row.CategoryID, row.Splits, row.BillAccountID, row.SubscriptionName = "", nil, "", ""
+			row.JoinTransfer(side.other.AccountID, group)
 			if err := kernel.Put(tx, kernel.Transactions, row); err != nil {
 				return err
 			}
@@ -170,17 +169,21 @@ func (b *books) found(tx *kernel.Tx, t domain.Transaction, ref Ref) (domain.Tran
 	if err != nil {
 		return other, err
 	}
+	pairable, err := b.canPair(other)
+	if err != nil {
+		return other, err
+	}
 	switch {
 	case other.AccountID == t.AccountID:
 		return other, problem("other", ProblemPairSame)
-	case !b.canPair(other):
+	case !pairable:
 		return other, problem("other", ProblemPairTaken)
 	case b.arrives(other) == b.arrives(t):
 		return other, problem("other", ProblemPairWay)
 	case other.Amount.Currency != t.Amount.Currency:
 		return other, nil
 	}
-	same, _, err := b.near(t.Amount, other.Amount)
+	same, _, err := transferpair.Near(t.Amount, other.Amount, b.rates)
 	if err == nil && !same {
 		err = problem("other", ProblemPairAmount)
 	}
@@ -204,6 +207,9 @@ func (b *books) created(t domain.Transaction, pairing Pairing) (domain.Transacti
 		if pairing.Received == nil || !pairing.Received.IsPositive() || pairing.Received.Currency != account.Currency {
 			return domain.Transaction{}, problem("received", ProblemReceived)
 		}
+		if pairing.Received.ExceedsMax() {
+			return domain.Transaction{}, problem("received", ProblemTooLarge)
+		}
 		size = *pairing.Received
 	}
 	booked := transfer.Arriving(account, size.Amount)
@@ -214,7 +220,9 @@ func (b *books) created(t domain.Transaction, pairing Pairing) (domain.Transacti
 		Desc: cmp.Or(t.Desc, transfer.DefaultDescription), Amount: money.New(booked, account.Currency), Note: t.Note,
 		Source: domain.TxnSourceManual, ExcludeFromReports: t.ExcludeFromReports}
 	out.SetOwners(t.Owners())
-	if _, taken := b.txnByID(out.ID); taken || out.ID == "" {
+	if _, taken, err := b.txnByID(out.ID); err != nil {
+		return domain.Transaction{}, err
+	} else if taken || out.ID == "" {
 		return domain.Transaction{}, kernel.ErrExists
 	}
 	return out, nil
@@ -226,7 +234,11 @@ func (s service) EndTransfer(ctx context.Context, transaction Ref) (kernel.Recei
 		if err != nil {
 			return err
 		}
-		for _, t := range b.withSides(rows) {
+		all, err := b.withSides(rows)
+		if err != nil {
+			return err
+		}
+		for _, t := range all {
 			if !t.IsTransfer() {
 				continue // it is a payment already, and keeps its category
 			}

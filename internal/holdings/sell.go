@@ -231,7 +231,7 @@ func (p *Position) putBack(part Purchase) error {
 	if part.Dated() {
 		i := slices.IndexFunc(p.Purchases, func(have Purchase) bool { return have.ID == part.ID })
 		if i < 0 {
-			p.Purchases = append(p.Purchases, Purchase{ID: part.ID, Day: part.Day, Known: true, Note: part.Note})
+			p.Purchases = append(p.Purchases, Purchase{ID: part.ID, Day: part.Day, Known: part.Known, Note: part.Note})
 			i = len(p.Purchases) - 1
 		}
 		to = &p.Purchases[i]
@@ -289,17 +289,15 @@ func termOf(bought, sold time.Time) Term {
 
 // HeldLong reports whether shares bought on one day have been held for more than a year on another,
 // which is after the same day of the next year. IRS Publication 550 counts from the day after the
-// trade, so that day itself is still "a year or less". What was bought on February 29 is held for
-// more than a year from March 1. A zero date is never long-term.
+// trade, so that day itself is still "a year or less". What was bought on the last day of February is
+// held for more than a year from March 1, also when a February 29 lies in between: Revenue Ruling 66-7
+// counts from the last day of a month to the first day of another. A zero date is never long-term.
 func HeldLong(bought, on time.Time) bool {
 	if bought.IsZero() || on.IsZero() {
 		return false
 	}
-	bought = dayOf(bought)
-	if bought.Month() == time.February && bought.Day() == 29 {
-		bought = bought.AddDate(0, 0, -1)
-	}
-	return dayOf(on).After(bought.AddDate(1, 0, 0))
+	next := dayOf(bought).AddDate(0, 0, 1) // the first day that counts
+	return !dayOf(on).Before(next.AddDate(1, 0, 0))
 }
 
 // Lots returns the used parts as a stored sale keeps them.

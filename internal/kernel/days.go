@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: MIT
+
+package kernel
+
+import (
+	"reflect"
+	"slices"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+)
+
+// ProblemDay means that a day is outside the years that a household has to do with. Its values are the first
+// and the last of them.
+const ProblemDay = "kernel.problem.day"
+
+// CheckDay records a problem with a day whose year must be mistyped. A zero day is none and passes.
+func (p *Problems) CheckDay(field string, day time.Time) {
+	if dateutil.Mistyped(day) {
+		p.Add(field, ProblemDay, dateutil.FirstYear, dateutil.LastYear)
+	}
+}
+
+// CheckDay refuses a day as Problems.CheckDay does, for a command that has nothing else to check.
+func CheckDay(field string, day time.Time) error {
+	var problems Problems
+	problems.CheckDay(field, day)
+	return problems.Err()
+}
+
+// checkDays refuses a record with a mistyped day that it did not have before, so that no command can forget
+// to ask. A day that a record already has does not stop any other change of it.
+func checkDays(record any, before func() (any, error)) error {
+	days := mistypedDays(reflect.ValueOf(record), nil)
+	if len(days) == 0 {
+		return nil
+	}
+	had, err := before()
+	if err != nil {
+		return err
+	}
+	known := mistypedDays(reflect.ValueOf(had), nil)
+	for _, day := range days {
+		if !slices.ContainsFunc(known, day.Equal) {
+			return CheckDay("", day)
+		}
+	}
+	return nil
+}
+
+// mistypedDays adds to found every mistyped day in a value and in what it holds.
+func mistypedDays(value reflect.Value, found []time.Time) []time.Time {
+	switch value.Kind() {
+	case reflect.Pointer, reflect.Interface:
+		if !value.IsNil() {
+			return mistypedDays(value.Elem(), found)
+		}
+	case reflect.Slice, reflect.Array:
+		if holdsNoDay(value.Type().Elem().Kind()) {
+			return found
+		}
+		for i := range value.Len() {
+			found = mistypedDays(value.Index(i), found)
+		}
+	case reflect.Map:
+		if holdsNoDay(value.Type().Elem().Kind()) {
+			return found
+		}
+		for _, key := range value.MapKeys() {
+			found = mistypedDays(value.MapIndex(key), found)
+		}
+	case reflect.Struct:
+		if value.Type() == reflect.TypeFor[time.Time]() {
+			if day := value.Interface().(time.Time); dateutil.Mistyped(day) {
+				found = append(found, day)
+			}
+			return found
+		}
+		for _, i := range shapeOf(value.Type()).exported {
+			found = mistypedDays(value.Field(i), found)
+		}
+	}
+	return found
+}
+
+// holdsNoDay reports a kind of text or number, so that a long list of them is not looked through.
+func holdsNoDay(kind reflect.Kind) bool {
+	return kind <= reflect.Complex128 || kind == reflect.String
+}

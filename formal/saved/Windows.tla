@@ -23,10 +23,15 @@
 (* gives them up, follows and does them again if they are still to be      *)
 (* done. OnlyOwn keeps it from giving up anything else. Again remembers    *)
 (* what is to be done again.                                               *)
+(*                                                                         *)
+(* A read to follow another window can also fail transiently (ReadFails).  *)
+(* QuietRead keeps a window with nothing unsaved quiet instead of raising  *)
+(* a false "not saved" alarm. RetryRead schedules another follow read      *)
+(* instead of giving up so the window still converges (Follows).           *)
 (***************************************************************************)
 EXTENDS Integers
 
-CONSTANTS Windows, Changes, Compare, CountCaptured, Recheck, OneTransaction, StayOff, Own, OnlyOwn, Again
+CONSTANTS Windows, Changes, Compare, CountCaptured, Recheck, OneTransaction, StayOff, Own, OnlyOwn, Again, QuietRead, RetryRead
 
 ASSUME Compare \in {"inside", "before", "never"} /\ Own \subseteq Changes
 
@@ -43,9 +48,12 @@ VARIABLES
     did,       \* ghost: window -> the app's own work that it has done
     confirmed, \* ghost: the changes of which a window has said that they are saved
     unseen,    \* ghost: a window has written over a version that it did not know
-    dropped    \* ghost: a window has let go of an unsaved change by itself
+    dropped,   \* ghost: a window has let go of an unsaved change by itself
+    falseAlarm,\* ghost: a window raised a "not saved" alarm with nothing unsaved
+    stuckRead  \* window -> gave up looking after a failed read (only when ~RetryRead)
 
-vars == <<disk, torn, state, memory, counted, known, writing, reading, due, did, confirmed, unseen, dropped>>
+vars == <<disk, torn, state, memory, counted, known, writing, reading, due, did, confirmed, unseen, dropped, falseAlarm, stuckRead>>
+readVars == <<falseAlarm, stuckRead>>
 
 Nothing == [changes |-> {}, version |-> -1]
 
@@ -63,6 +71,8 @@ Init ==
     /\ confirmed = {}
     /\ unseen = FALSE
     /\ dropped = FALSE
+    /\ falseAlarm = FALSE
+    /\ stuckRead = [w \in Windows |-> FALSE]
 
 Unsaved(w) == memory[w] /= counted[w]
 \* Something is unsaved that only a person can give up.
@@ -75,7 +85,7 @@ Open(w) ==
     /\ memory' = [memory EXCEPT ![w] = disk.changes]
     /\ counted' = [counted EXCEPT ![w] = disk.changes]
     /\ known' = [known EXCEPT ![w] = disk.version]
-    /\ UNCHANGED <<due, did, disk, torn, writing, reading, confirmed, unseen, dropped>>
+    /\ UNCHANGED <<due, did, disk, torn, writing, reading, confirmed, unseen, dropped, readVars>>
 
 \* The device does not give the household out, or not all of it. What the window shows is empty.
 OpenFails(w) ==
@@ -84,7 +94,7 @@ OpenFails(w) ==
     /\ memory' = [memory EXCEPT ![w] = {}]
     /\ counted' = [counted EXCEPT ![w] = {}]
     /\ known' = [known EXCEPT ![w] = disk.version]
-    /\ UNCHANGED <<due, did, disk, torn, writing, reading, confirmed, unseen, dropped>>
+    /\ UNCHANGED <<due, did, disk, torn, writing, reading, confirmed, unseen, dropped, readVars>>
 
 \* A window goes on working while it saves, reads, or has stopped saving.
 Change(w, c) ==
@@ -93,7 +103,7 @@ Change(w, c) ==
     /\ \A v \in Windows : c \notin memory[v]
     /\ c \notin disk.changes
     /\ memory' = [memory EXCEPT ![w] = @ \cup {c}]
-    /\ UNCHANGED <<due, did, disk, torn, state, counted, known, writing, reading, confirmed, unseen, dropped>>
+    /\ UNCHANGED <<due, did, disk, torn, state, counted, known, writing, reading, confirmed, unseen, dropped, readVars>>
 
 \* The app does its own work once in each window, unless it finds it done.
 Work(w, c) ==
@@ -104,7 +114,7 @@ Work(w, c) ==
     /\ memory' = [memory EXCEPT ![w] = @ \cup {c}]
     /\ due' = [due EXCEPT ![w] = @ \ {c}]
     /\ did' = [did EXCEPT ![w] = @ \cup {c}]
-    /\ UNCHANGED <<disk, torn, state, counted, known, writing, reading, confirmed, unseen, dropped>>
+    /\ UNCHANGED <<disk, torn, state, counted, known, writing, reading, confirmed, unseen, dropped, readVars>>
 
 StartSave(w) ==
     /\ Works(w)
@@ -112,7 +122,7 @@ StartSave(w) ==
     /\ writing[w] = Nothing
     /\ Compare = "before" => known[w] = disk.version
     /\ writing' = [writing EXCEPT ![w] = [changes |-> memory[w], version |-> known[w] + 1]]
-    /\ UNCHANGED <<due, did, disk, torn, state, memory, counted, known, reading, confirmed, unseen, dropped>>
+    /\ UNCHANGED <<due, did, disk, torn, state, memory, counted, known, reading, confirmed, unseen, dropped, readVars>>
 
 Saved(w) ==
     LET now == IF CountCaptured THEN writing[w].changes ELSE memory[w] IN
@@ -120,7 +130,7 @@ Saved(w) ==
     /\ confirmed' = confirmed \cup now
     /\ known' = [known EXCEPT ![w] = disk'.version]
     /\ writing' = [writing EXCEPT ![w] = Nothing]
-    /\ UNCHANGED <<due, did, state, memory, reading, dropped>>
+    /\ UNCHANGED <<due, did, state, memory, reading, dropped, readVars>>
 
 Write(w) ==
     /\ OneTransaction
@@ -139,7 +149,7 @@ WriteHalf(w) ==
     /\ known[w] = disk.version
     /\ torn' = TRUE
     /\ disk' = [disk EXCEPT !.changes = writing[w].changes]
-    /\ UNCHANGED <<due, did, state, memory, counted, known, writing, reading, confirmed, unseen, dropped>>
+    /\ UNCHANGED <<due, did, state, memory, counted, known, writing, reading, confirmed, unseen, dropped, readVars>>
 
 WriteRest(w) ==
     /\ torn
@@ -153,7 +163,7 @@ WriteRest(w) ==
 WriteFails(w) ==
     /\ writing[w] /= Nothing
     /\ writing' = [writing EXCEPT ![w] = Nothing]
-    /\ UNCHANGED <<due, did, disk, torn, state, memory, counted, known, reading, confirmed, unseen, dropped>>
+    /\ UNCHANGED <<due, did, disk, torn, state, memory, counted, known, reading, confirmed, unseen, dropped, readVars>>
 
 \* The device compares, and refuses what would be written over another window's household.
 WriteRefused(w) ==
@@ -161,7 +171,7 @@ WriteRefused(w) ==
     /\ Compare = "inside"
     /\ known[w] /= disk.version
     /\ writing' = [writing EXCEPT ![w] = Nothing]
-    /\ UNCHANGED <<due, did, disk, torn, state, memory, counted, known, reading, confirmed, unseen, dropped>>
+    /\ UNCHANGED <<due, did, disk, torn, state, memory, counted, known, reading, confirmed, unseen, dropped, readVars>>
 
 \* The other window has written. This one has something unsaved of the person, so it stops.
 Stop(w) ==
@@ -172,15 +182,28 @@ Stop(w) ==
     /\ state' = [state EXCEPT ![w] = "stopped"]
     /\ writing' = [writing EXCEPT ![w] = Nothing]
     /\ reading' = [reading EXCEPT ![w] = Nothing]
-    /\ UNCHANGED <<due, did, disk, torn, memory, counted, known, confirmed, unseen, dropped>>
+    /\ UNCHANGED <<due, did, disk, torn, memory, counted, known, confirmed, unseen, dropped, readVars>>
 
 Read(w) ==
     /\ state[w] = "open"
     /\ ~Theirs(w)
+    /\ ~stuckRead[w]
     /\ reading[w] = Nothing
     /\ known[w] /= disk.version
     /\ reading' = [reading EXCEPT ![w] = disk]
-    /\ UNCHANGED <<due, did, disk, torn, state, memory, counted, known, writing, confirmed, unseen, dropped>>
+    /\ UNCHANGED <<due, did, disk, torn, state, memory, counted, known, writing, confirmed, unseen, dropped, readVars>>
+
+\* A transient read failure while looking for another window's save (internal/keep/keeper.go: follow).
+\* With QuietRead and RetryRead, a window with nothing unsaved stays quiet and retries later.
+ReadFails(w) ==
+    /\ state[w] = "open"
+    /\ ~Theirs(w)
+    /\ ~stuckRead[w]
+    /\ reading[w] = Nothing
+    /\ known[w] /= disk.version
+    /\ falseAlarm' = (falseAlarm \/ (~QuietRead /\ ~Unsaved(w)))
+    /\ stuckRead' = IF ~RetryRead /\ ~Unsaved(w) THEN [stuckRead EXCEPT ![w] = TRUE] ELSE stuckRead
+    /\ UNCHANGED <<due, did, disk, torn, state, memory, counted, known, writing, reading, confirmed, unseen, dropped>>
 
 \* Takes over what it read.
 Take(w, what) ==
@@ -189,7 +212,7 @@ Take(w, what) ==
     /\ known' = [known EXCEPT ![w] = what.version]
     /\ reading' = [reading EXCEPT ![w] = Nothing]
     /\ due' = [due EXCEPT ![w] = IF Again THEN did[w] \ what.changes ELSE {}]
-    /\ UNCHANGED <<did, disk, torn, writing, confirmed, unseen>>
+    /\ UNCHANGED <<did, disk, torn, writing, confirmed, unseen, readVars>>
 
 Follow(w) ==
     /\ state[w] = "open"
@@ -204,7 +227,7 @@ ForgetReading(w) ==
     /\ reading[w] /= Nothing
     /\ Theirs(w)
     /\ reading' = [reading EXCEPT ![w] = Nothing]
-    /\ UNCHANGED <<due, did, disk, torn, state, memory, counted, known, writing, confirmed, unseen, dropped>>
+    /\ UNCHANGED <<due, did, disk, torn, state, memory, counted, known, writing, confirmed, unseen, dropped, readVars>>
 
 \* The person opens what is saved, after a copy of this window or although it was asked again.
 Decide(w) ==
@@ -222,19 +245,20 @@ Close(w) ==
     /\ reading' = [reading EXCEPT ![w] = Nothing]
     /\ due' = [due EXCEPT ![w] = {}]
     /\ did' = [did EXCEPT ![w] = {}]
-    /\ UNCHANGED <<disk, torn, known, confirmed, unseen, dropped>>
+    /\ stuckRead' = [stuckRead EXCEPT ![w] = FALSE]
+    /\ UNCHANGED <<disk, torn, known, confirmed, unseen, dropped, falseAlarm>>
 
 Next == \E w \in Windows :
     \/ Open(w) \/ OpenFails(w) \/ Close(w)
     \/ \E c \in Changes : Change(w, c) \/ Work(w, c)
     \/ StartSave(w) \/ Write(w) \/ WriteHalf(w) \/ WriteRest(w) \/ WriteFails(w) \/ WriteRefused(w)
-    \/ Stop(w) \/ Read(w) \/ Follow(w) \/ ForgetReading(w) \/ Decide(w)
+    \/ Stop(w) \/ Read(w) \/ ReadFails(w) \/ Follow(w) \/ ForgetReading(w) \/ Decide(w)
 
 \* The app goes on by itself: it saves, stops and follows. A device that takes nothing for ever is no
-\* fault of the app, so writing is only asked to succeed sometimes.
+\* fault of the app, so writing and reading are only asked to succeed sometimes.
 Fair == \A w \in Windows :
     /\ WF_vars(StartSave(w)) /\ SF_vars(Write(w)) /\ WF_vars(Stop(w))
-    /\ WF_vars(Read(w)) /\ SF_vars(Follow(w)) /\ WF_vars(ForgetReading(w)) /\ WF_vars(WriteRefused(w))
+    /\ SF_vars(Read(w)) /\ SF_vars(Follow(w)) /\ WF_vars(ForgetReading(w)) /\ WF_vars(WriteRefused(w))
 
 Spec == Init /\ [][Next]_vars /\ Fair
 
@@ -248,6 +272,9 @@ NothingUnseen == ~unseen
 AlwaysWhole == ~torn
 
 NothingDropped == ~dropped
+
+\* A failed follow read with nothing unsaved never raises the "not saved" alarm.
+NoFalseAlarm == ~falseAlarm
 
 \* The app's own work that a window gave up is done, or that window looks at it again.
 NothingForgotten == \A w \in Windows : state[w] = "open" => did[w] \subseteq memory[w] \cup due[w]

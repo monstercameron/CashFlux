@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/artifacts"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/fileuse"
@@ -32,6 +34,63 @@ type book struct {
 	memberID string
 	canEdit  bool
 	uses     map[string][]fileuse.Use
+	places   artifacts.Places // what the device has noted about files that it does not have
+}
+
+func placesOf(r kernel.Reader) (artifacts.Places, error) {
+	saved, _, err := kernel.Value(r, kernel.Values, artifacts.PlacesKey)
+	return artifacts.ReadPlaces(saved), err
+}
+
+// gone says what became of contents that are not on this device.
+func (b *book) gone(fileID string) State {
+	switch b.places.Of(fileID) {
+	case artifacts.WasHere:
+		return Missing
+	case artifacts.CameAlone:
+		return Elsewhere
+	}
+	return NotHere
+}
+
+var fileUsesDeps = []string{
+	kernel.Accounts.Table(),
+	kernel.Transactions.Table(),
+	kernel.Goals.Table(),
+	kernel.Placements.Table(),
+	kernel.CustomPages.Table(),
+	kernel.Categories.Table(),
+	kernel.Artifacts.Table(),
+	kernel.Molecules.Table(),
+	kernel.Values.Table(),
+}
+
+func cloneFileUses(in map[string][]fileuse.Use) map[string][]fileuse.Use {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string][]fileuse.Use, len(in))
+	for k, list := range in {
+		cloned := make([]fileuse.Use, len(list))
+		for i, u := range list {
+			if u.Amount != nil {
+				amt := *u.Amount
+				u.Amount = &amt
+			}
+			cloned[i] = u
+		}
+		out[k] = cloned
+	}
+	return out
+}
+
+func cachedFileUses(r kernel.Reader, now time.Time) (map[string][]fileuse.Use, error) {
+	if _, command := r.(*kernel.Tx); command {
+		return fileuse.Of(r, now)
+	}
+	return kernel.Cached(r, "artifacts.fileUses", dateutil.DayZoneKey(now), fileUsesDeps, cloneFileUses, func() (map[string][]fileuse.Use, error) {
+		return fileuse.Shown(r, now)
+	})
 }
 
 func (s *service) book(r kernel.Reader) (*book, error) {
@@ -39,24 +98,12 @@ func (s *service) book(r kernel.Reader) (*book, error) {
 	if tx, ok := r.(*kernel.Tx); ok {
 		now, today = tx.Now(), tx.Today()
 	}
-	uses, err := fileuse.Of(r, now)
-	return &book{now: now, today: today, memberID: s.k.Actor().MemberID, canEdit: s.k.Allows(kernel.EditRecords), uses: uses}, err
-}
-
-func (s *service) bookFile(r kernel.Reader, fileID string) (*book, error) {
-	now, today := s.k.Now(), s.k.Today()
-	if tx, ok := r.(*kernel.Tx); ok {
-		now, today = tx.Now(), tx.Today()
-	}
-	b := &book{now: now, today: today, memberID: s.k.Actor().MemberID, canEdit: s.k.Allows(kernel.EditRecords)}
-	uses, err := fileuse.OfFile(r, now, fileID)
+	places, err := placesOf(r)
 	if err != nil {
-		return b, err
+		return nil, err
 	}
-	if len(uses) > 0 {
-		b.uses = map[string][]fileuse.Use{fileID: uses}
-	}
-	return b, nil
+	uses, err := cachedFileUses(r, now)
+	return &book{now: now, today: today, memberID: s.k.Actor().MemberID, canEdit: s.k.Allows(kernel.EditRecords), uses: uses, places: places}, err
 }
 
 // seen returns the uses of a file that the member may see, and how many others there are.
@@ -123,7 +170,7 @@ func (s *service) one(ctx context.Context, fileID string) (*book, known, error) 
 		known
 	}
 	out, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (found, error) {
-		b, err := s.bookFile(r, fileID)
+		b, err := s.book(r)
 		if err != nil {
 			return found{}, err
 		}

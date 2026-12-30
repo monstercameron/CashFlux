@@ -4,6 +4,7 @@ package notifications
 
 import (
 	"context"
+	"maps"
 	"reflect"
 	"slices"
 	"strconv"
@@ -23,13 +24,13 @@ const longestSnooze = 366
 
 type service struct {
 	k     *kernel.Kernel
-	cache *parseCache
+	cache *cache
 }
 
 var _ API = service{}
 
 // New returns the notifications area on k.
-func New(k *kernel.Kernel) API { return service{k: k, cache: &parseCache{}} }
+func New(k *kernel.Kernel) API { return service{k: k, cache: &cache{}} }
 
 func (s service) do(ctx context.Context, name string, plan func(*kernel.Tx) error) (kernel.Receipt, error) {
 	return s.k.Do(ctx, kernel.Command{Name: name, Needs: kernel.EditOwn, Plan: plan})
@@ -38,7 +39,7 @@ func (s service) do(ctx context.Context, name string, plan func(*kernel.Tx) erro
 // edit changes the stored alerts in one command.
 func (s service) edit(ctx context.Context, name string, change func(*kernel.Tx, []notifyfeed.Item) ([]notifyfeed.Item, error)) (kernel.Receipt, error) {
 	return s.do(ctx, name, func(tx *kernel.Tx) error {
-		items, err := loadItems(tx)
+		items, err := s.storedItems(tx)
 		if err != nil {
 			return err
 		}
@@ -54,7 +55,7 @@ func (s service) Check(ctx context.Context) (Raised, error) {
 	receipt, err := s.do(ctx, "notifications.check", func(tx *kernel.Tx) error {
 		raised = Raised{}
 		now, version := tx.Now(), tx.Version()
-		if cfg, ok := s.cache.checkHit(version, now); ok {
+		if cfg, ok := s.cache.checked(version, now); ok {
 			raised.Quiet = cfg.InQuietHours(now)
 			return nil
 		}
@@ -62,33 +63,33 @@ func (s service) Check(ctx context.Context) (Raised, error) {
 		if err != nil {
 			return err
 		}
-		items, err := s.loadItemsCached(tx)
+		items, err := s.storedItems(tx)
 		if err != nil {
 			return err
 		}
-		delivered, err := s.loadDeliveredCached(tx)
+		delivered, err := s.delivered(tx)
 		if err != nil {
 			return err
 		}
-		out := notifyfeed.Reconcile(items, delivered, notifyfeed.Find(in), in.Config.IsEnabled, now)
-		itemsChanged := !sameItems(items, out.Items)
-		deliveredChanged := !sameDelivered(delivered, out.Delivered)
-		if itemsChanged {
-			if err := saveJSON(tx, itemsKey, out.Items, len(out.Items) == 0); err != nil {
-				return err
-			}
+		answers, err := loadAnswers(tx)
+		if err != nil {
+			return err
 		}
-		if deliveredChanged {
-			if err := saveJSON(tx, deliveredKey, out.Delivered.Keys(), len(delivered) == 0 && len(out.Delivered) == 0); err != nil {
-				return err
-			}
+		kept := notifyfeed.Kept{Items: items, Delivered: delivered, Answers: answers}
+		out := notifyfeed.Reconcile(kept, notifyfeed.Find(in), in.Config.IsEnabled, now)
+		if err := keepWhose(tx, items, out.Items); err != nil {
+			return err
+		}
+		changed, err := saveKept(tx, kept, out.Kept)
+		if err != nil {
+			return err
 		}
 		if err := archive(tx, out.Raised); err != nil {
 			return err
 		}
-		s.cache.recordCheck(version, now, in, !itemsChanged && !deliveredChanged && len(out.Raised) == 0)
+		s.cache.ran(version, now, in, !changed && len(out.Raised) == 0)
 		raised.Quiet = in.Config.InQuietHours(now)
-		raised.New, err = alertsFrom(tx, now, time.Time{}, out.Raised, in.Transactions)
+		raised.New, err = alerts(tx, now, time.Time{}, out.Raised)
 		for i := range raised.New {
 			raised.New[i].New = true
 		}
@@ -101,16 +102,28 @@ func (s service) Check(ctx context.Context) (Raised, error) {
 	return raised, nil
 }
 
-func sameDelivered(a, b notify.DeliveredLog) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for k := range a {
-		if !b[k] {
-			return false
+// saveKept stores what a check changed, and reports whether it changed anything.
+func saveKept(tx *kernel.Tx, was, next notifyfeed.Kept) (bool, error) {
+	changed := false
+	if !sameItems(was.Items, next.Items) {
+		changed = true
+		if err := saveJSON(tx, itemsKey, next.Items, len(next.Items) == 0); err != nil {
+			return false, err
 		}
 	}
-	return true
+	if !maps.Equal(was.Delivered, next.Delivered) {
+		changed = true
+		if err := saveJSON(tx, deliveredKey, next.Delivered.Keys(), len(was.Delivered) == 0 && len(next.Delivered) == 0); err != nil {
+			return false, err
+		}
+	}
+	if !maps.EqualFunc(was.Answers, next.Answers, notifyfeed.Answer.Same) {
+		changed = true
+		if err := saveAnswers(tx, next.Answers); err != nil {
+			return false, err
+		}
+	}
+	return changed, nil
 }
 
 func sameItems(a, b []notifyfeed.Item) bool {
@@ -185,6 +198,9 @@ func asInt64(v any) (int64, bool) {
 
 func (s service) Post(ctx context.Context, note Note) (kernel.Receipt, error) {
 	return s.do(ctx, "notifications.post", func(tx *kernel.Tx) error {
+		if !slices.Contains([]Severity{Info, Warning, Critical}, note.Severity) {
+			return kernel.ErrInvalid
+		}
 		var problems kernel.Problems
 		if note.ID == "" || strings.Contains(note.ID, "@") || note.Title.Empty() {
 			problems.Add("id", ProblemNote)
@@ -199,7 +215,7 @@ func (s service) Post(ctx context.Context, note Note) (kernel.Receipt, error) {
 		if slices.ContainsFunc(past.Items, func(r notifyhistory.Record) bool { return r.ID == note.ID }) {
 			return nil
 		}
-		items, err := loadItems(tx)
+		items, err := s.storedItems(tx)
 		if err != nil {
 			return err
 		}
@@ -281,7 +297,7 @@ func (s service) dismiss(ctx context.Context, name string, chosen func(notifyfee
 		if err := archive(tx, gone); err != nil {
 			return nil, err
 		}
-		return kept, remember(tx, gone)
+		return kept, s.remember(tx, gone)
 	})
 	if err != nil {
 		return Dismissed{}, err
@@ -297,7 +313,7 @@ func (s service) Restore(ctx context.Context, dismissed Dismissed) (kernel.Recei
 			}
 		}
 		slices.SortStableFunc(items, notifyfeed.NewestFirst)
-		return notifyfeed.Trim(items), nil
+		return items, nil
 	})
 }
 
@@ -307,13 +323,16 @@ func (s service) Visit(ctx context.Context, wins ...string) (kernel.Receipt, err
 		if err != nil {
 			return err
 		}
-		before := len(seen)
+		before := slices.Clone(seen)
+		if seen, err = renewSeen(tx, tx.Now(), seen); err != nil {
+			return err
+		}
 		for _, key := range wins {
 			if key = strings.TrimSpace(key); key != "" && !slices.Contains(seen, key) {
 				seen = append(seen, key)
 			}
 		}
-		if len(seen) != before {
+		if !slices.Equal(seen, before) {
 			if err := kernel.SetValue(tx, kernel.Values, winsKey, strings.Join(seen, "\n")); err != nil {
 				return err
 			}
@@ -328,16 +347,25 @@ func (s service) ClearHistory(ctx context.Context) (kernel.Receipt, error) {
 	})
 }
 
-// remember marks alerts as delivered, so that a Check does not raise them again.
-func remember(tx *kernel.Tx, items []notifyfeed.Item) error {
-	log, err := loadDelivered(tx)
+// remember marks alerts as delivered and dismissed, so that a Check does not raise them again, also when
+// their reason ends and an Undo brings it back.
+func (s service) remember(tx *kernel.Tx, items []notifyfeed.Item) error {
+	log, err := s.delivered(tx)
+	if err != nil {
+		return err
+	}
+	answers, err := loadAnswers(tx)
 	if err != nil {
 		return err
 	}
 	for _, item := range items {
 		if item.Rule() != "" {
 			log.Mark(item.ID)
+			answers.Dismiss(item, tx.Now())
 		}
+	}
+	if err := saveAnswers(tx, answers); err != nil {
+		return err
 	}
 	return saveJSON(tx, deliveredKey, log.Keys(), len(log) == 0)
 }

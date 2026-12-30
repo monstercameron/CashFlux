@@ -38,7 +38,7 @@ func TestGatherCheckedMatchesReportLinesRefundsExclusionsAndGapUnion(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	checked, err := reports.SpendingByCategoryChecked(budgeting.NewNettedLedger(txns, links), start, end, rates)
+	checked, err := reports.SpendingByCategoryChecked(budgeting.NewNettedLedgerWithLater(txns, links), start, end, rates)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,9 @@ func TestGatherCSVExactPreservesCurrencyDecimalsAndUntrustedLabels(t *testing.T)
 	}
 }
 
-func TestValidateRefundsCatchesCrossWindowOverallocationAndSkipsZeroDeductibleRows(t *testing.T) {
+// Two refunds that are more than their purchase, one of them in the year before: what the first one left of the
+// purchase is not income of this year, and the rest is, as on every page.
+func TestRefundsOfSeveralYearsAndZeroDeductibleRows(t *testing.T) {
 	start2025, end2025, _ := YearBounds(2025)
 	dec2024 := time.Date(2024, time.December, 20, 0, 0, 0, 0, time.UTC)
 	txns := []domain.Transaction{
@@ -161,11 +163,11 @@ func TestValidateRefundsCatchesCrossWindowOverallocationAndSkipsZeroDeductibleRo
 	if got, err := NetIncomeWithLinks(NetIncomeInput{
 		Transactions: txns, Categories: cats, Links: links, Year: 2025, From: start2025, To: end2025,
 		Rates: currency.Rates{Base: "USD"},
-	}); err == nil || !reflect.DeepEqual(got, NetIncome{}) {
-		t.Fatalf("cross-window overallocated refund leaked phantom 2025 income: %+v / %v", got, err)
+	}); err != nil || got.IncomeMinor != 2000 || got.DeductibleMinor != 0 {
+		t.Fatalf("the refund of the next year: %+v / %v", got, err)
 	}
-	if got, err := GatherWithLinks(txns, cats, links, 2025, start2025, end2025, currency.Rates{Base: "USD"}); err == nil || !reflect.DeepEqual(got, Summary{}) {
-		t.Fatalf("cross-window overallocated refund was not rejected by GatherWithLinks: %+v / %v", got, err)
+	if got, err := GatherWithLinks(txns, cats, links, 2025, start2025, end2025, currency.Rates{Base: "USD"}); err != nil || got.Deductible.Total != 0 {
+		t.Fatalf("the refund of the next year: %+v / %v", got, err)
 	}
 
 	// A foreign deductible expense that rounds to 0 base minor units must not emit a zero-amount row.

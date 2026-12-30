@@ -43,6 +43,39 @@ func TestPlanEverythingLeadsToZero(t *testing.T) {
 	}
 }
 
+// Income that is late is said however much is missing, with what helps: a cut of the budgets when one is enough,
+// else less saving, and without any saving another plan.
+func TestLateIncomeIsSaidHoweverMuchIsMissing(t *testing.T) {
+	for name, c := range map[string]struct {
+		income, saving int64
+		unpaid         bool
+		button         string
+	}{
+		"a cut is enough":         {income: 500000, saving: 250000, button: "Lower this month"},
+		"too much is to be saved": {income: 900000, saving: 700000, button: "Saving accounts"},
+		"nothing came in":         {income: 900000, unpaid: true, button: "Change the plan"},
+	} {
+		app, api := household(t)
+		app.Clock.Set(date(time.March, 28))
+		if _, err := api.SetIncome(t.Context(), budgets.Income{Kind: budgets.FixedIncome, Fixed: usd(c.income)}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := api.SetMonthlySavings(t.Context(), "savings", usd(c.saving)); err != nil {
+			t.Fatal(err)
+		}
+		if c.unpaid {
+			if _, err := app.Do(t.Context(), kernel.Command{Name: "test.unpaid", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+				_, err := kernel.Delete(tx, kernel.Transactions, "pay2")
+				return err
+			}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		s := open(t, app, api, "/budgets")
+		s.WaitFor(name, has(s, "of the income you count on has not come in yet.", c.button))
+	}
+}
+
 func TestPlanEverythingNeedsAnIncome(t *testing.T) {
 	app, api := household(t)
 	if _, err := api.SetMethod(t.Context(), budgets.ZeroBased); err != nil {
@@ -91,7 +124,7 @@ func TestOneAmountDoesNotMindTheBudgets(t *testing.T) {
 	}
 	s = open(t, app, api, "/budgets")
 	s.WaitFor("the method with one amount", has(s, "Set an amount for everyday spending to see what is left.", "Everyday spending"))
-	for _, other := range []string{"Move money", "Add budget", "Change the amount"} {
+	for _, other := range []string{"Move money", "Add budget", "Change the amount", "Year"} {
 		if strings.Contains(s.Text(), other) {
 			t.Errorf("the page offers %q", other)
 		}
@@ -100,4 +133,16 @@ func TestOneAmountDoesNotMindTheBudgets(t *testing.T) {
 	s.Fill("Amount", "2000")
 	s.Press("button", "Save amount")
 	s.WaitFor("what is left", has(s, "left for everyday spending until", "Change the amount"))
+	s.Press("button", "More")
+	s.WaitFor("the menu", has(s, "How you budget"))
+	for _, other := range []string{"Plan April 2026", "Finish March 2026", "Change all amounts"} {
+		if strings.Contains(s.Text(), other) {
+			t.Errorf("the menu offers %q", other)
+		}
+	}
+	s = open(t, app, api, "/budgets?view=year&year=2026")
+	s.WaitFor("no year of budgets that do not count", has(s, "left for everyday spending until"))
+	if strings.Contains(s.Text(), "Your budgets allow") {
+		t.Error("the year counts budgets that this method leaves out")
+	}
 }

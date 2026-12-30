@@ -51,7 +51,7 @@ func taxPage(ctx context.Context, rc *router.Context, area reports.API) h.Node {
 			Title: kit.Msg("web.reports.tax"),
 			Scope: func(ctx context.Context) h.Node {
 				return h.If(x.data.Ready, func(ctx context.Context) h.Node {
-					return design.Period(ctx, rc, design.PeriodOpts{Years: true, Today: design.Field(x.data, func(tax reports.Tax) time.Time { return tax.Today })})
+					return design.Period(ctx, rc, design.PeriodOpts{Years: true, Today: design.Field(x.data, defaultTaxDay)})
 				})
 			},
 			MoreFn:   x.menu(ctx),
@@ -78,12 +78,35 @@ func (x *taxes) menu(ctx context.Context) rx.Getter[[]widgets.MenuEntry] {
 	}
 }
 
-// yearOf is 0, the current year, for a word that is none.
+// yearOf is 0, the default tax year, for a word that is none.
 func yearOf(word string) int {
 	if day, err := time.Parse(yearLayout, word); err == nil {
 		return day.Year()
 	}
 	return 0
+}
+
+// defaultTaxDay gives design.Period the year Tax(0) opens on, so the year picker matches the page
+// before the last payment day of the prior year has passed.
+func defaultTaxDay(tax reports.Tax) time.Time {
+	if tax.DefaultYear > 0 {
+		return time.Date(tax.DefaultYear, time.January, 1, 0, 0, 0, 0, time.UTC)
+	}
+	if !tax.Span.From.IsZero() {
+		return tax.Span.From
+	}
+	return tax.Today
+}
+
+// shownYear returns the calendar year this Tax answer is about.
+func shownYear(tax reports.Tax) int {
+	if tax.Draft.Year > 0 {
+		return tax.Draft.Year
+	}
+	if !tax.Span.From.IsZero() {
+		return tax.Span.From.Year()
+	}
+	return tax.Today.Year()
 }
 
 func taxOpening(ctx context.Context, tax reports.Tax, loaded bool) *design.Opening {
@@ -102,8 +125,8 @@ func taxOpening(ctx context.Context, tax reports.Tax, loaded bool) *design.Openi
 	if tax.Estimate != nil {
 		estMissing = tax.Estimate.Missing
 	}
-	if codes := mergeMissing(tax.Deductible.Missing, salesMissing, estMissing); len(codes) > 0 {
-		answer = append(answer, design.Say("web.reports.because.missing", design.Word("currencies", currencies(ctx, codes))))
+	if codes := design.Together(tax.Deductible.Missing, salesMissing, estMissing); len(codes) > 0 {
+		answer = append(answer, design.Say("web.reports.because.missing", design.Word("currencies", design.Listed(ctx, codes))))
 	}
 	if e := tax.Estimate; e != nil {
 		if e.Due.IsZero() {
@@ -153,7 +176,7 @@ func taxLine(ctx context.Context, line reports.TaxLine) string {
 	if line.Key == "" {
 		return i18n.T(ctx, "web.reports.tax.noLine")
 	}
-	return i18n.T(ctx, "web.reports.tax.onLine", i18n.Str("code", line.Code), i18n.Str("name", i18n.T(ctx, "web.reports.form."+line.Key)))
+	return i18n.T(ctx, "web.reports.tax.onLine", i18n.Str("code", line.Code), design.Named("name", i18n.T(ctx, "web.reports.form."+line.Key)))
 }
 
 func deductible(ctx context.Context, tax reports.Tax, noLine bool, category reports.Line) design.Row {
@@ -164,7 +187,7 @@ func deductible(ctx context.Context, tax reports.Tax, noLine bool, category repo
 	if noLine && tax.CanEdit {
 		name := lineName(ctx, category, reports.ByCategory)
 		row.Actions = []widgets.Action{{ID: "line", Label: kit.Msg("web.reports.tax.line"), Variant: kit.Ghost, Href: categoriesPage + openAddress(category.ID)}}
-		row.ActionLabels = []kit.Text{kit.Msg("web.reports.tax.lineOf", i18n.Str("name", name))}
+		row.ActionLabels = []kit.Text{kit.Msg("web.reports.tax.lineOf", design.Named("name", name))}
 	}
 	return row
 }
@@ -189,11 +212,13 @@ func sales(ctx context.Context, tax rx.Getter[reports.Tax]) h.Node {
 					}
 					group := design.Group{ID: id, Title: i18n.T(ctx, "web.reports.tax.sales."+id), Total: &kernel.Total{Amount: gain, Missing: now.Missing}}
 					for _, sale := range all {
-						detail := design.DayAlone(ctx, sale.Day, today)
+						day := design.DayAlone(ctx, sale.Day, today)
+						row := design.Row{ID: sale.ID, Title: sale.Name, Href: investmentsPage + openAddress(sale.ID), Total: &kernel.Total{Amount: sale.Gain}, Signed: true}
 						if sale.Undated {
-							detail = i18n.T(ctx, "web.reports.tax.undated", i18n.Str("day", detail))
+							row.Facts = []design.Fact{{Text: day}, {Text: i18n.T(ctx, "web.reports.tax.undated")}}
+						} else {
+							row.Detail = day
 						}
-						row := design.Row{ID: sale.ID, Title: sale.Name, Detail: detail, Href: investmentsPage + openAddress(sale.ID), Total: &kernel.Total{Amount: sale.Gain}, Signed: true}
 						if sale.Gain.IsPositive() {
 							row.Tone = design.Good
 						}
@@ -203,32 +228,68 @@ func sales(ctx context.Context, tax rx.Getter[reports.Tax]) h.Node {
 				}
 				add("long", now.Long, now.LongGain)
 				add("short", now.Short, now.ShortGain)
-				if len(now.LeftOut) > 0 {
-					group := design.Group{ID: "leftOut", Title: i18n.T(ctx, "web.reports.tax.leftOut"), Note: i18n.T(ctx, "web.reports.tax.leftOut.note")}
-					for _, sale := range now.LeftOut {
-						group.Rows = append(group.Rows, design.Row{ID: sale.ID, Title: sale.Name, Detail: design.DayAlone(ctx, sale.Day, today),
-							Href: investmentsPage + openAddress(sale.ID), Reading: i18n.T(ctx, "web.reports.tax.leftOut."+string(sale.Why))})
+				unknown := design.Group{ID: "leftOut", Title: i18n.T(ctx, "web.reports.tax.leftOut"), Note: i18n.T(ctx, "web.reports.tax.leftOut.note")}
+				within := design.Group{ID: "retirement", Title: i18n.T(ctx, "web.reports.tax.retirement"), Note: i18n.T(ctx, "web.reports.tax.retirement.note")}
+				for _, sale := range now.LeftOut {
+					row := design.Row{ID: sale.ID, Title: sale.Name, Detail: design.DayAlone(ctx, sale.Day, today), Href: investmentsPage + openAddress(sale.ID)}
+					if sale.Why == reports.InRetirement {
+						within.Rows = append(within.Rows, row)
+						continue
 					}
-					groups = append(groups, group)
+					row.Reading = i18n.T(ctx, "web.reports.tax.leftOut."+string(sale.Why))
+					unknown.Rows = append(unknown.Rows, row)
+				}
+				for _, group := range []design.Group{lossBefore(ctx, now.Before), unknown, within} {
+					if len(group.Rows) > 0 {
+						groups = append(groups, group)
+					}
 				}
 				return groups
 			}}),
-			says(func(t *rx.Track) []design.Sentence {
-				now := sold(t)
-				var out []design.Sentence
-				if now.LossNow != nil {
-					out = append(out, design.Say("web.reports.tax.loss", design.Figure("amount", whole(*now.LossNow), design.Plain)))
-				}
-				if now.LossLater != nil && !now.LossLater.IsZero() {
-					out = append(out, design.Say("web.reports.tax.later", design.Figure("amount", whole(*now.LossLater), design.Plain)))
-				}
-				if len(now.Missing) > 0 {
-					out = append(out, design.Say("web.reports.because.missing", design.Word("currencies", currencies(ctx, now.Missing))))
-				}
-				return out
-			}),
+			says(func(t *rx.Track) []design.Sentence { return lossSentences(ctx, sold(t)) }),
 		)
 	}})
+}
+
+// lossBefore has what comes over from earlier years, apart as the tax form asks for it. It has no rows without one.
+func lossBefore(ctx context.Context, before *reports.LossBefore) design.Group {
+	group := design.Group{ID: "before", Title: i18n.T(ctx, "web.reports.tax.before")}
+	if before == nil {
+		return group
+	}
+	for _, part := range []struct {
+		id   string
+		loss money.Money
+	}{{"long", before.Long}, {"short", before.Short}} {
+		if !part.loss.IsZero() {
+			group.Rows = append(group.Rows, design.Row{ID: "before-" + part.id, Title: i18n.T(ctx, "web.reports.tax.sales."+part.id), Total: &kernel.Total{Amount: part.loss.Neg()}, Signed: true})
+		}
+	}
+	return group
+}
+
+// lossSentences say what becomes of a loss, and what is not in the sums.
+func lossSentences(ctx context.Context, sold reports.Sales) []design.Sentence {
+	var out []design.Sentence
+	if sold.LossNow != nil {
+		out = append(out, design.Say("web.reports.tax.loss", design.Figure("amount", whole(*sold.LossNow), design.Plain)))
+	}
+	if sold.LossLater != nil && !sold.LossLater.IsZero() {
+		out = append(out, design.Say("web.reports.tax.later", design.Figure("amount", whole(*sold.LossLater), design.Plain)))
+	}
+	if len(sold.Missing) > 0 {
+		out = append(out, design.Say("web.reports.because.missing", design.Word("currencies", design.Listed(ctx, sold.Missing))))
+	}
+	if sold.Before != nil && len(sold.Before.Missing) > 0 {
+		out = append(out, design.Say("web.reports.tax.before.missing", design.Word("currencies", design.Listed(ctx, sold.Before.Missing))))
+	}
+	if sold.Before != nil && sold.Before.Unknown > 0 {
+		out = append(out, design.SayCount("web.reports.tax.before.unknown", sold.Before.Unknown))
+	}
+	if sold.LossesGoOver {
+		out = append(out, design.Say("web.reports.tax.known"))
+	}
+	return out
 }
 
 // estimated is how much tax to send during the year, or the question whether one has to.
@@ -245,13 +306,20 @@ func (x *taxes) estimated(ctx context.Context, tax rx.Getter[reports.Tax]) h.Nod
 		if known {
 			label, content = "web.reports.tax.edit", func(ctx context.Context) h.Node { return estimateFacts(ctx, tax) }
 		}
-		return design.Panel(ctx, widgets.PanelOpts{Common: kit.Common{ID: "estimate"}, Title: kit.Msg("web.reports.tax.estimate"), HeadingLevel: 2, Body: func(ctx context.Context) h.Node {
-			parts := []h.Item{content(ctx), says(func(t *rx.Track) []design.Sentence {
-				if e := tax(t).Estimate; e != nil && len(e.Missing) > 0 {
-					return []design.Sentence{design.Say("web.reports.because.missing", design.Word("currencies", currencies(ctx, e.Missing)))}
-				}
-				return nil
-			})}
+		title := kit.Fn(func(t *rx.Track) string {
+			return i18n.T(ctx, "web.reports.tax.estimate", i18n.Int("year", shownYear(tax(t))))
+		})
+		return design.Panel(ctx, widgets.PanelOpts{Common: kit.Common{ID: "estimate"}, Title: title, HeadingLevel: 2, Body: func(ctx context.Context) h.Node {
+			parts := []h.Item{
+				content(ctx),
+				says(func(t *rx.Track) []design.Sentence { return lastPaymentLine(ctx, tax(t)) }),
+				says(func(t *rx.Track) []design.Sentence {
+					if e := tax(t).Estimate; e != nil && len(e.Missing) > 0 {
+						return []design.Sentence{design.Say("web.reports.because.missing", design.Word("currencies", design.Listed(ctx, e.Missing)))}
+					}
+					return nil
+				}),
+			}
 			if canEdit {
 				parts = append(parts, h.Div(design.Button(ctx, kit.ButtonOpts{
 					Common: kit.Common{ID: "taxes"}, Label: kit.Msg(label), Variant: kit.Outline,
@@ -261,6 +329,21 @@ func (x *taxes) estimated(ctx context.Context, tax rx.Getter[reports.Tax]) h.Nod
 			return h.Fragment(append(parts, h.P(ds.Muted, kit.Msg("web.reports.tax.advice").Node(ctx)))...)
 		}})
 	})
+}
+
+func lastPaymentLine(ctx context.Context, tax reports.Tax) []design.Sentence {
+	if len(tax.DueDays) == 0 {
+		return nil
+	}
+	key := "web.reports.tax.lastDue"
+	if tax.LastDuePassed {
+		key = "web.reports.tax.lastDuePassed"
+	}
+	last := tax.DueDays[len(tax.DueDays)-1]
+	return []design.Sentence{design.Say(key,
+		design.Word("year", strconv.Itoa(shownYear(tax))),
+		design.Word("day", design.Day(ctx, last, tax.Today)),
+	)}
 }
 
 func estimateFacts(ctx context.Context, tax rx.Getter[reports.Tax]) h.Node {
@@ -288,7 +371,7 @@ func estimateItems(ctx context.Context, tax reports.Tax) []widgets.Description {
 	}
 	items := []widgets.Description{
 		line(kit.Msg("web.reports.tax.income"), e.Income), line(kit.Msg("web.reports.tax.minus"), e.Deductions),
-		line(yearTaxLabel(tax.Draft.Rate, e.DaysPassed, e.DaysInYear), e.YearTax),
+		line(yearTaxLabel(tax.Draft.Rate, *e), e.YearTax),
 	}
 	if e.EnoughPercent > 0 {
 		items = append(items, line(kit.Msg("web.reports.tax.enoughTarget", i18n.Str("percent", strconv.Itoa(e.EnoughPercent))), e.Enough))
@@ -297,21 +380,21 @@ func estimateItems(ctx context.Context, tax reports.Tax) []widgets.Description {
 		items = append(items, line(kit.Msg("web.reports.tax.safe", i18n.Str("percent", strconv.Itoa(e.SafePercent))), *e.Safe))
 	}
 	dueDay := design.Day(ctx, e.DueDay, tax.Today)
-	if e.Payment > 0 && e.Payment < 4 {
+	if e.PartDue() {
 		items = append(items, line(kit.Msg("web.reports.tax.dueShare", i18n.Str("day", dueDay), i18n.Int("payment", e.Payment)), e.DueShare))
 	}
 	return append(items, line(kit.Msg("web.reports.tax.sent"), e.Sent), line(kit.Msg("web.reports.tax.due", i18n.Str("day", dueDay)), e.Due))
 }
 
-func yearTaxLabel(rate *int, passed, days int) kit.Text {
-	scaled := days > 0 && passed > 0 && passed < days
+func yearTaxLabel(rate *int, e reports.Estimate) kit.Text {
+	passed, days := i18n.Int("passed", e.DaysPassed), i18n.Int("days", e.DaysInYear)
 	switch {
-	case rate != nil && scaled:
-		return kit.Msg("web.reports.tax.yearAtScaled", i18n.Str("rate", design.Percent(*rate)), i18n.Int("passed", passed), i18n.Int("days", days))
+	case rate != nil && e.Scaled():
+		return kit.Msg("web.reports.tax.yearAtScaled", i18n.Str("rate", design.Percent(*rate)), passed, days)
 	case rate != nil:
 		return kit.Msg("web.reports.tax.yearAt", i18n.Str("rate", design.Percent(*rate)))
-	case scaled:
-		return kit.Msg("web.reports.tax.yearScaled", i18n.Int("passed", passed), i18n.Int("days", days))
+	case e.Scaled():
+		return kit.Msg("web.reports.tax.yearScaled", passed, days)
 	default:
 		return kit.Msg("web.reports.tax.year")
 	}

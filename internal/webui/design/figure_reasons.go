@@ -5,6 +5,7 @@ package design
 import (
 	"context"
 	"math"
+	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -105,11 +106,25 @@ func (o ReasonsOpts) steps(t *rx.Track) []step {
 	return out
 }
 
-const wideReasons = "(min-width: 44rem)"
+// wideReasons is measured in the size of the type of reasonsRoom, which grows with the amounts: they stand side
+// by side only where none of them reaches into the next one.
+const wideReasons = "(min-width: 42em)"
+
+// room is the size of the type that makes wideReasons as wide as the amounts need, in rem.
+func (o ReasonsOpts) room(t *rx.Track) string {
+	parts, longest := o.parts(t), 0
+	for _, part := range parts {
+		longest = max(longest, len([]rune(part.Value)))
+	}
+	const letter, gap = 0.52, 0.5
+	needs := float64(len(parts)) * (letter*float64(longest) + gap)
+	return strconv.FormatFloat(max(1, needs/42), 'f', 3, 64) + "rem"
+}
 
 var (
+	reasonsRoom  = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("container-type: inline-size; font-size: var(--room)")) }}
 	reasonsStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: grid; margin: 0; padding: 0; list-style: none"),
+		return css.Style(css.Decls("display: grid; margin: 0; padding: 0; list-style: none; font-size: var(--fw-text-base)"),
 			css.Container(wideReasons, css.Decls("grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr)")))
 	}}
 	reasonItem = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("display: grid; min-width: 0")) }}
@@ -150,10 +165,10 @@ var (
 )
 
 func (o ReasonsOpts) draw(ctx context.Context, s *stage) h.Node {
-	return opened(ctx, s.name+" ink", h.Ol(reasonsStyle.Sheet(), h.Role("list"), h.ForSlice(o.steps, func(st step) string { return st.part.ID }, func(a, b step) bool { return a == b },
+	return opened(ctx, s.name+" ink", h.Div(reasonsRoom.Sheet(), css.BindProp("--room", o.room), h.Ol(reasonsStyle.Sheet(), h.Role("list"), h.ForSlice(o.steps, func(st step) string { return st.part.ID }, func(a, b step) bool { return a == b },
 		func(ctx context.Context, item rx.Read[step], _ rx.Read[int]) h.Node {
 			return h.Li(reasonItem.Sheet(), o.reason(ctx, s, item))
-		})))
+		}))))
 }
 
 // reason is one column or row. It is a button when it leads somewhere.
@@ -181,5 +196,5 @@ func (o ReasonsOpts) reason(ctx context.Context, s *stage, item rx.Read[step]) h
 	if s.choose == nil || id == fromID || id == toID {
 		return h.Div(items...)
 	}
-	return h.Button(append(items, h.Type("button"), h.OnClick(func(h.Event) { s.choose(id) }))...)
+	return h.Button(append(items, h.Type("button"), keepOnPaper(), h.OnClick(func(h.Event) { s.choose(id) }))...)
 }

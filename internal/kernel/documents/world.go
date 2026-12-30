@@ -16,7 +16,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/payeealias"
 	"github.com/monstercameron/CashFlux/internal/ruleapply"
-	"github.com/monstercameron/CashFlux/internal/staging"
 )
 
 // world is what the lines of an import are compared with, all as it is at one moment.
@@ -33,6 +32,7 @@ type world struct {
 	filer     *ruleapply.Filer
 	habits    *kernelread.Habits
 	base      string // the currency of the household
+	rates     currency.Rates
 	units     currency.Units
 
 	heads   []head
@@ -40,6 +40,9 @@ type world struct {
 	old     []domain.Document // imports from before their lines were kept
 	files   map[string]string // import id -> name of its file
 	memory  memory
+	said    map[string][]saying // transaction -> what files say of it, for the account that was judged last
+	// unsettled are the payments that were pending and that the file judged last does not have any more.
+	unsettled []domain.Transaction
 }
 
 // memory is what earlier imports made of their lines.
@@ -50,7 +53,11 @@ type memory struct {
 	lines   map[string]bool      // transactions that are known from a line of a bank's file
 	known   map[string]bool      // transactions that any line stands for
 	brought map[string]*purchase // import -> its one payment, or nil
-	trails  []staging.Trail      // of imports from before their lines were kept
+	files   []importtrail.File   // finished imports, as another file is compared with them
+	added   map[string]time.Time // import -> when it was added
+	// calledOff is, by the key of a line that a bank called off, when the first file with it was added.
+	calledOff map[string]time.Time
+	denied    []denied // the lines behind it, of the imports that were not taken back
 	// What still waits for its payment, and the keys of it.
 	waiting []waiting
 	waits   map[string]bool
@@ -71,6 +78,11 @@ func readWorldFor(r kernel.Reader, now time.Time, withHabits bool) (*world, erro
 		return nil, err
 	}
 	w.base = household.Currency
+	settings, err := kernel.Settings(r)
+	if err != nil {
+		return nil, err
+	}
+	w.rates = kernelread.Rates(settings)
 	if withHabits {
 		w.filer = ruleapply.New(household)
 	}
@@ -123,6 +135,10 @@ func remember(r kernel.Reader, heads []head, old []domain.Document) (memory, err
 	m := memory{
 		became: map[string][]string{}, left: map[string]bool{}, banks: map[string][]string{}, lines: map[string]bool{},
 		known: map[string]bool{}, waits: map[string]bool{}, brought: map[string]*purchase{},
+		added: map[string]time.Time{}, calledOff: map[string]time.Time{},
+	}
+	for _, d := range old {
+		m.added[d.ID] = d.UploadedAt
 	}
 	for _, h := range heads {
 		if !h.finished() {
@@ -132,7 +148,10 @@ func remember(r kernel.Reader, heads []head, old []domain.Document) (memory, err
 		if err != nil {
 			return m, err
 		}
-		m.brought[h.ID] = in.brought()
+		if h.Kind == Statement && !h.Old {
+			m.files = append(m.files, in.trace())
+		}
+		m.brought[h.ID], m.added[h.ID] = in.brought(), h.Added
 		for _, l := range in.lines {
 			done := l.Done
 			switch {
@@ -140,11 +159,19 @@ func remember(r kernel.Reader, heads []head, old []domain.Document) (memory, err
 			case done.Waits:
 				m.waits[done.Key] = true
 				m.waiting = append(m.waiting, waiting{importID: h.ID, file: h.File, lineID: l.ID, bought: in.bought(l)})
+			case done.State == StateLeft && done.CalledOff != "":
+				if first, known := m.calledOff[done.Key]; !known || h.Added.Before(first) {
+					m.calledOff[done.Key] = h.Added
+				}
+				if h.live() && done.Amount != nil && done.Foreign == "" {
+					said := importtrail.Said{Day: done.Day, Text: done.Text, Amount: *done.Amount}
+					m.denied = append(m.denied, denied{Said: said, account: h.AccountID, key: done.Key, format: in.format(), word: done.CalledOff, file: h.File})
+				}
 			case done.State == StateLeft:
 				if h.live() {
 					m.left[done.Key] = true
 				}
-			case done.TransactionID == "" || !h.live() && done.State == StateNew && !done.Kept:
+			case !done.Stands(h.live(), done.State == StateNew):
 			default:
 				m.became[done.Key] = append(m.became[done.Key], done.TransactionID)
 				m.known[done.TransactionID] = true
@@ -208,7 +235,7 @@ func (w *world) became(key string, taken map[string]bool) (id string, deleted bo
 		return own, false, time.Time{}, nil
 	}
 	for _, was := range w.memory.became[key] {
-		now, when, ok, err := importtrail.Follow(was, exists, gone(w.r))
+		now, when, ok, err := importtrail.Follow(was, exists, kernelread.Gone(w.r))
 		switch {
 		case ok && now == was && taken[now]:
 			continue
@@ -220,18 +247,6 @@ func (w *world) became(key string, taken map[string]bool) (id string, deleted bo
 		}
 	}
 	return "", deleted, at, nil
-}
-
-// gone reads what is left of a transaction that no longer exists.
-func gone(r kernel.Reader) func(id string) (importtrail.Gone, bool, error) {
-	return func(id string) (importtrail.Gone, bool, error) {
-		text, ok, err := kernel.Value(r, kernel.Values, importtrail.Name(id))
-		if err != nil || !ok || text == "" {
-			return importtrail.Gone{}, false, err
-		}
-		g, err := importtrail.Read(text)
-		return g, err == nil, err
-	}
 }
 
 // fromFile reports whether a transaction is known from a line of a file of its own account. The other
@@ -248,9 +263,13 @@ const otherSide = "-other"
 
 // usable are the accounts an import can fill.
 func (w *world) usable() []Choice {
+	return w.accountsThat(func(a domain.Account) bool { return !a.Archived })
+}
+
+func (w *world) accountsThat(fit func(domain.Account) bool) []Choice {
 	var out []Choice
 	for _, a := range w.accounts {
-		if !a.Archived {
+		if fit(a) {
 			out = append(out, Choice{ID: a.ID, Name: a.Name})
 		}
 	}

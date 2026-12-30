@@ -27,6 +27,7 @@ const (
 	ProcClaimPairing    = "cashflux.v2.BlobSync.ClaimPairing"
 	ProcListWorkspaces  = "cashflux.v2.BlobSync.ListWorkspaces"
 	ProcPutWorkspace    = "cashflux.v2.BlobSync.PutWorkspace"
+	ProcResealWorkspace = "cashflux.v2.BlobSync.ResealWorkspace"
 )
 
 // CodeUnsealedData is the canonical RPC error code returned when a write call
@@ -107,6 +108,13 @@ var MaxCreatePairingBodyBytes = Base64EncodedBytes(MaxPairingBlobBytes) + pairin
 // MaxPutWorkspaceBodyBytes is the HTTP body limit for PutWorkspace, derived
 // from the base64-encoded size of MaxWorkspaceLabelBytes plus JSON framing overhead.
 var MaxPutWorkspaceBodyBytes = Base64EncodedBytes(MaxWorkspaceLabelBytes) + workspaceLabelOverheadBytes
+
+// MaxResealChangesBytes is how much the changes of one ResealWorkspace may have together. A device hands in the
+// newest that fit, and the rest is in the snapshot.
+const MaxResealChangesBytes int64 = 8 << 20
+
+// MaxResealBodyBytes is the HTTP body limit for ResealWorkspace: a snapshot, the changes and their framing.
+var MaxResealBodyBytes = Base64EncodedBytes(MaxSnapshotBlobBytes+MaxResealChangesBytes) + appendEnvelopeOverheadBytes
 
 // Registry is the single shared RPC contract registry for blind sync.
 // Servers bind it privately via wire.WithRegistry; clients call the typed
@@ -209,4 +217,11 @@ var PutWorkspace = rpc.Action[backendrpc.PutSealedWorkspaceRequest, backendrpc.P
 	Registry,
 	ProcPutWorkspace,
 	rpc.WithMaxBodyBytes(MaxPutWorkspaceBodyBytes),
+)
+
+// ResealWorkspace replaces everything of a workspace with the same sealed with another passcode.
+var ResealWorkspace = rpc.Action[backendrpc.ResealWorkspaceRequest, backendrpc.ResealWorkspaceResponse](
+	Registry,
+	ProcResealWorkspace,
+	rpc.WithMaxBodyBytes(MaxResealBodyBytes),
 )

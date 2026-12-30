@@ -93,41 +93,6 @@ func TestCheckpointsAreTaggedAndFindable(t *testing.T) {
 	}
 }
 
-// Only one guess per account stands at a time; checking a balance twice must not
-// leave two adjustments both claiming to explain the same gap.
-func TestOpenIsTheNewestAndTheRestAreStale(t *testing.T) {
-	txns := []domain.Transaction{
-		checkpoint("old", "chk", 1000, on(3)),
-		checkpoint("new", "chk", 2000, on(19)),
-		checkpoint("mid", "chk", 1500, on(11)),
-		checkpoint("other", "sav", 9999, on(20)),
-	}
-	got, ok := Open("chk", txns)
-	if !ok || got.ID != "new" {
-		t.Fatalf("Open = %+v ok=%v, want the newest", got.ID, ok)
-	}
-	stale := Stale("chk", txns)
-	if len(stale) != 2 {
-		t.Fatalf("Stale = %d, want the two older ones", len(stale))
-	}
-	if stale[0].ID != "old" || stale[1].ID != "mid" {
-		t.Errorf("stale order = %s,%s, want oldest first", stale[0].ID, stale[1].ID)
-	}
-	// Another account's checkpoint is not this account's business.
-	if o, _ := Open("sav", txns); o.ID != "other" {
-		t.Errorf("accounts are not kept apart")
-	}
-}
-
-func TestNoCheckpointsIsNotAnError(t *testing.T) {
-	if _, ok := Open("chk", nil); ok {
-		t.Errorf("Open reported a checkpoint on an empty ledger")
-	}
-	if got := Stale("chk", []domain.Transaction{checkpoint("a", "chk", 1, on(2))}); got != nil {
-		t.Errorf("Stale = %+v, want none when only one stands", got)
-	}
-}
-
 // The half that was missing entirely: reconciling retires the guess it replaces.
 func TestReconcilingRetiresTheCheckpointsItCovers(t *testing.T) {
 	txns := []domain.Transaction{
@@ -135,7 +100,7 @@ func TestReconcilingRetiresTheCheckpointsItCovers(t *testing.T) {
 		checkpoint("aug", "chk", 2000, on(25)),
 		checkpoint("other", "sav", 3000, on(5)),
 	}
-	got := SupersededBy("chk", txns, on(15))
+	got := SupersededBy(domain.Account{ID: "chk", Currency: "USD"}, txns, on(15))
 	if len(got) != 1 || got[0] != "july" {
 		t.Fatalf("superseded = %v, want only the checkpoint the statement covers", got)
 	}
@@ -147,7 +112,7 @@ func TestReconcilingRetiresTheCheckpointsItCovers(t *testing.T) {
 func TestACheckpointOnTheClosingDateIsCovered(t *testing.T) {
 	afternoon := time.Date(2026, 8, 15, 16, 30, 0, 0, time.UTC)
 	txns := []domain.Transaction{checkpoint("c", "chk", 1000, afternoon)}
-	if got := SupersededBy("chk", txns, on(15)); len(got) != 1 {
+	if got := SupersededBy(domain.Account{ID: "chk", Currency: "USD"}, txns, on(15)); len(got) != 1 {
 		t.Errorf("superseded = %v, want the same-day checkpoint retired", got)
 	}
 }
@@ -155,7 +120,7 @@ func TestACheckpointOnTheClosingDateIsCovered(t *testing.T) {
 // A checkpoint for a period the statement has not reached is still needed.
 func TestALaterCheckpointSurvivesReconciliation(t *testing.T) {
 	txns := []domain.Transaction{checkpoint("future", "chk", 1000, on(28))}
-	if got := SupersededBy("chk", txns, on(15)); len(got) != 0 {
+	if got := SupersededBy(domain.Account{ID: "chk", Currency: "USD"}, txns, on(15)); len(got) != 0 {
 		t.Errorf("superseded = %v, want the later guess kept", got)
 	}
 }

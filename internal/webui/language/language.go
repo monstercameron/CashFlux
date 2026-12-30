@@ -24,7 +24,7 @@ type Texts struct {
 	// Messages and Plurals are by the keys of the pages.
 	Messages map[string]string            `json:"messages"`
 	Plurals  map[string]map[string]string `json:"plurals"`
-	// Kernel is what the kernel says, by the keys of internal/i18n. Its arguments are those of fmt.
+	// Kernel is what the kernel says, by the keys of internal/kerneltext. Its arguments are those of fmt.
 	Kernel map[string]string `json:"kernel"`
 }
 

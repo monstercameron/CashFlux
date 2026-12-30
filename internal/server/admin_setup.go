@@ -86,8 +86,8 @@ func handleAdminSetupCreate(cfg Config, store *Store, setupMu *sync.Mutex) http.
 			writeErrorJSON(w, ErrorReasonInvalidArgument, fmt.Sprintf("username must be at most %d characters", maxUsernameLength))
 			return
 		}
-		if len(req.Password) < minLocalPasswordLength {
-			writeErrorJSON(w, ErrorReasonInvalidArgument, fmt.Sprintf("password must be at least %d characters", minLocalPasswordLength))
+		if refused := checkNewPasswordByOperator(req.Password); refused != nil {
+			refused.writeHTTP(w)
 			return
 		}
 

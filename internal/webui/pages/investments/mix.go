@@ -41,7 +41,7 @@ func (p *page) mix(ctx context.Context, data rx.Getter[sheet], canEdit bool) h.N
 	title := kit.Msg("web.investments.mix")
 	var actions []widgets.Action
 	if canEdit {
-		actions = []widgets.Action{{ID: "aims", Href: openAddress(targetsWord), Variant: kit.Ghost, Label: kit.Fn(func(t *rx.Track) string {
+		actions = []widgets.Action{{ID: "aims", Href: "/investments" + openAddress(targetsWord), Variant: kit.Ghost, Label: kit.Fn(func(t *rx.Track) string {
 			if data(t).Mix.HasTargets {
 				return i18n.T(ctx, "web.investments.targets")
 			}
@@ -78,11 +78,11 @@ func (p *page) mix(ctx context.Context, data rx.Getter[sheet], canEdit bool) h.N
 									lists = append(lists, part.Value.Missing)
 								}
 							}
-							codes := mergeMissing(lists...)
+							codes := design.Together(lists...)
 							if len(codes) == 0 {
 								return ""
 							}
-							return i18n.T(ctx, "web.investments.answer.partial", i18n.Str("currencies", joinCurrencies(ctx, codes)))
+							return i18n.T(ctx, "web.investments.answer.partial", i18n.Str("currencies", design.Listed(ctx, codes)))
 						}))
 					}
 					o.Legend = charts.LegendNone // the rows say it
@@ -201,7 +201,7 @@ func (p *page) sold(ctx context.Context, data rx.Getter[sheet]) h.Node {
 						out[i].Total = &gain
 					}
 					if year.Unknown > 0 {
-						out[i].Note = plural(ctx, "web.investments.sold.unknown", year.Unknown)
+						out[i].Note = design.Plural(ctx, "web.investments.sold.unknown", year.Unknown)
 					}
 				}
 				return out
@@ -216,6 +216,9 @@ func soldRows(ctx context.Context, today time.Time, sales []investments.Sold) []
 		rows[i] = design.Row{
 			ID: sale.ID, Title: sale.Name, Href: openAddress(sale.ID), Signed: true,
 			Facts: []design.Fact{{Text: many(ctx, "web.investments.sale.count", sale.Shares, sale.Unit)}, {Text: design.DayAlone(ctx, sale.Day, today)}},
+		}
+		if sale.Wrong {
+			rows[i].Facts[0].Text, rows[i].Facts[0].Tone = i18n.T(ctx, "web.investments.wrong.row"), design.Bad
 		}
 		if sale.Unclear {
 			rows[i].Note, rows[i].NoteTone = i18n.T(ctx, "web.investments.unclear.row"), design.Watch

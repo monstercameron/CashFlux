@@ -5,6 +5,7 @@ package syncengine
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -185,7 +186,7 @@ func (b *beforeAppend) AppendChanges(ctx context.Context, req backendrpc.AppendC
 func TestSyncInterleavedAppendNeverSkipsOtherDevice(t *testing.T) {
 	srv := newMemBlobSyncServer()
 	scope := conflictcheckpoint.Scope{ServerID: "s", AccountID: "a", WorkspaceID: "w"}
-	now := time.Now().UTC()
+	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
 	a, b := newAppDevice(t, srv, scope, "a", now, true), newAppDevice(t, srv, scope, "b", now, false)
 	a.sync(t, "seed")
 	b.sync(t, "join")
@@ -203,5 +204,73 @@ func TestSyncInterleavedAppendNeverSkipsOtherDevice(t *testing.T) {
 	c.RecordAck("our-write", 102)
 	if c.AppliedSeq != 100 || c.ChangesSinceSnapshot != 0 {
 		t.Fatal("receipt skipped sequence 101")
+	}
+}
+
+// The changes that wait on a device belong to the question about them until it is answered, whatever
+// the server does meanwhile. Combine both could otherwise not tell what is new here and what is gone.
+func TestTheQuestionKeepsWhatWaits(t *testing.T) {
+	scope := conflictcheckpoint.Scope{ServerID: "srv-1", AccountID: "acct-1", WorkspaceID: "ws-default"}
+	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	for name, meanwhile := range map[string]func(t *testing.T, srv *memBlobSyncServer, common int64, pc, phone *appDevice){
+		"the server went back to what both had": func(_ *testing.T, srv *memBlobSyncServer, common int64, _, _ *appDevice) {
+			changes := srv.changes[scope.WorkspaceID]
+			srv.changes[scope.WorkspaceID] = slices.DeleteFunc(changes, func(c backendrpc.BlobChange) bool { return c.Seq > common })
+			srv.head[scope.WorkspaceID] = common
+		},
+		"the server cleared its log": func(t *testing.T, srv *memBlobSyncServer, _ int64, pc, _ *appDevice) {
+			raw, err := pc.local.ExportRedactedJSON()
+			if err != nil {
+				t.Fatal(err)
+			}
+			blob, err := (&fakeCipher{}).Encrypt(t.Context(), raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			head := srv.head[scope.WorkspaceID]
+			srv.snapshots[scope.WorkspaceID] = backendrpc.GetSnapshotResponse{Found: true, CoversSeq: head, Blob: blob}
+			srv.pruneBefore(scope.WorkspaceID, head)
+		},
+		"keeping this device's came too late": func(t *testing.T, _ *memBlobSyncServer, _ int64, pc, phone *appDevice) {
+			pc.addTransaction(t, "pc-goes-on", "tx-pc", "PC goes on", now)
+			pc.sync(t, "pc goes on")
+			if err := phone.engine.ResolveKeepLocal(t.Context()); err != nil {
+				t.Logf("keeping the phone's: %v", err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := newMemBlobSyncServer()
+			pc := newAppDevice(t, srv, scope, "pc", now, true)
+			pc.sync(t, "pc first sync")
+			phone := newAppDevice(t, srv, scope, "phone", now, false)
+			phone.sync(t, "phone bootstrap")
+			common := srv.head[scope.WorkspaceID]
+
+			pc.addTransaction(t, "pc-edit", "tx-1", "PC version", now)
+			phone.addTransaction(t, "phone-edit", "tx-1", "Phone version", now)
+			phone.addTransaction(t, "phone-new", "tx-phone", "New on the phone", now)
+			pc.sync(t, "pc pushes its version")
+			ask := func() *StoredConflict {
+				t.Helper()
+				if err := phone.engine.SyncOnce(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				conflict, err := phone.state.LoadConflict(scope)
+				if err != nil || conflict == nil {
+					t.Fatalf("no question: %v", err)
+				}
+				return conflict
+			}
+			ask()
+			meanwhile(t, srv, common, pc, phone)
+			var waiting []string
+			for _, c := range ask().PendingChanges {
+				waiting = append(waiting, c.ID)
+			}
+			if !slices.Contains(waiting, "tx-1") || !slices.Contains(waiting, "tx-phone") {
+				t.Errorf("only these still wait: %v", waiting)
+			}
+		})
 	}
 }

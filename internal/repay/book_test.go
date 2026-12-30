@@ -3,6 +3,8 @@
 package repay
 
 import (
+	"maps"
+	"strings"
 	"testing"
 	"time"
 
@@ -88,6 +90,17 @@ func TestMissingSinceTheBalanceWasConfirmed(t *testing.T) {
 	if got := missing(t, loan, payment("june", day(2026, 6, 5), 620_00)); got != 0 {
 		t.Errorf("a payment a statement covers: %d", got)
 	}
+	// A second payment later in the same month as an already-confirmed payment must not report a
+	// second month of missing interest (matches loans/booking.go's once-per-month rule).
+	loan = bookLoan(7.4)
+	loan.BalanceAsOf = day(2026, 5, 10)
+	if got := missing(t, loan, payment("may", day(2026, 5, 5), 620_00), payment("may-extra", day(2026, 5, 20), 100_00)); got != 0 {
+		t.Errorf("extra payment in an already-confirmed month: got %d, want 0", got)
+	}
+	loan.BalanceAsOf = day(2026, 5, 5)
+	if got := missing(t, loan, payment("may", day(2026, 5, 5), 620_00), payment("may-extra", day(2026, 5, 20), 100_00)); got != 0 {
+		t.Errorf("extra payment in a month confirmed on the payment day: got %d, want 0", got)
+	}
 }
 
 func TestInterestOfSeveralMonths(t *testing.T) {
@@ -120,20 +133,59 @@ func TestCarLoanAprilMayJuneAndRemovedMay(t *testing.T) {
 	}
 }
 
-func TestIncluded(t *testing.T) {
-	loan := bookLoan(7.4)
-	book := NewBook(loan, nil, day(2026, 6, 20))
-	if got := book.Included(payment("a", day(2026, 6, 5), 620_00)); got != 0 {
-		t.Errorf("without taxes: %d", got)
+// taxesAfter are the entries for taxes and insurance of a loan after rows were saved one after the other, each as
+// its key and its amount.
+func taxesAfter(t *testing.T, loan domain.Account, rows ...domain.Transaction) map[string]int64 {
+	t.Helper()
+	var err error
+	saved := []domain.Transaction{}
+	for _, row := range rows {
+		if saved, err = PreviewAdded(loan, saved, []domain.Transaction{row}, day(2026, 6, 20), nil); err != nil {
+			t.Fatal(err)
+		}
 	}
-	part := money.New(120_00, "USD")
-	loan.PaymentIncludes = &part
-	book = NewBook(loan, nil, day(2026, 6, 20))
-	if got := book.Included(payment("a", day(2026, 6, 5), 620_00)); got != 120_00 {
-		t.Errorf("a regular payment: %d", got)
+	out := map[string]int64{}
+	for _, row := range saved {
+		if key, ok := strings.CutPrefix(row.ID, IncludedPrefix+"car-"); ok {
+			out[key] = -row.Amount.Amount
+		}
 	}
-	if got := book.Included(payment("a", day(2026, 6, 5), 619_99)); got != 0 {
-		t.Errorf("something extra: %d", got)
+	return out
+}
+
+func TestTaxesAreBookedWithThePaymentThatCompletesADueDate(t *testing.T) {
+	part, more := money.New(120_00, "USD"), money.New(150_00, "USD")
+	taxed := func(change func(*domain.Account)) domain.Account {
+		loan := bookLoan(7.4)
+		loan.PaymentIncludes, loan.DueDayOfMonth = &part, 5
+		if change != nil {
+			change(&loan)
+		}
+		return loan
+	}
+	for name, c := range map[string]struct {
+		loan domain.Account
+		rows []domain.Transaction
+		want map[string]int64
+	}{
+		"nothing is included":        {bookLoan(7.4), []domain.Transaction{payment("a", day(2026, 6, 5), 620_00)}, map[string]int64{}},
+		"a regular payment":          {taxed(nil), []domain.Transaction{payment("a", day(2026, 6, 5), 620_00)}, map[string]int64{"2026-06": 120_00}},
+		"something extra":            {taxed(nil), []domain.Transaction{payment("a", day(2026, 6, 5), 619_99)}, map[string]int64{}},
+		"two halves":                 {taxed(nil), []domain.Transaction{payment("a", day(2026, 6, 3), 310_00), payment("b", day(2026, 6, 5), 310_00)}, map[string]int64{"2026-06": 120_00}},
+		"halves in two months":       {taxed(nil), []domain.Transaction{payment("a", day(2026, 5, 28), 310_00), payment("b", day(2026, 6, 5), 310_00)}, map[string]int64{"2026-06": 120_00}},
+		"three parts and some extra": {taxed(nil), []domain.Transaction{payment("a", day(2026, 6, 3), 300_00), payment("b", day(2026, 6, 4), 300_00), payment("c", day(2026, 6, 5), 300_00), payment("d", day(2026, 6, 6), 700_00)}, map[string]int64{"2026-06": 120_00}},
+		"a late one and its own":     {taxed(nil), []domain.Transaction{payment("a", day(2026, 4, 5), 620_00), payment("b", day(2026, 6, 1), 620_00), payment("c", day(2026, 6, 5), 620_00)}, map[string]int64{"2026-04": 120_00, "2026-06": 120_00, "2026-06-next": 120_00}},
+		"one payment for two":        {taxed(nil), []domain.Transaction{payment("a", day(2026, 4, 5), 620_00), payment("b", day(2026, 6, 1), 1240_00)}, map[string]int64{"2026-04": 120_00, "2026-06": 120_00, "2026-06-next": 120_00}},
+		"two halves on top":          {taxed(nil), []domain.Transaction{payment("a", day(2026, 5, 5), 620_00), payment("b", day(2026, 5, 5), 310_00), payment("c", day(2026, 5, 6), 310_00)}, map[string]int64{"2026-05": 120_00}},
+		"no payment day":             {taxed(func(l *domain.Account) { l.DueDayOfMonth = 0 }), []domain.Transaction{payment("a", day(2026, 6, 1), 310_00), payment("b", day(2026, 6, 30), 310_00), payment("c", day(2026, 7, 1), 310_00)}, map[string]int64{"2026-06": 120_00}},
+		"another amount since": {taxed(func(l *domain.Account) {
+			l.PastPayments = []domain.PastPayment{{Until: day(2026, 5, 31), Amount: l.MinPayment, Includes: &part}}
+			l.MinPayment, l.PaymentIncludes = money.New(650_00, "USD"), &more
+		}), []domain.Transaction{payment("a", day(2026, 5, 5), 620_00), payment("b", day(2026, 6, 5), 650_00)}, map[string]int64{"2026-05": 120_00, "2026-06": 150_00}},
+	} {
+		if got := taxesAfter(t, c.loan, c.rows...); !maps.Equal(got, c.want) {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
 	}
 }
 

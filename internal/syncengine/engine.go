@@ -3,11 +3,13 @@
 package syncengine
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -15,11 +17,22 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/backoff"
+	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/cancelwatch"
 	"github.com/monstercameron/CashFlux/internal/conflictcheckpoint"
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/ledger"
+	"github.com/monstercameron/CashFlux/internal/reconcile"
+	"github.com/monstercameron/CashFlux/internal/repay"
 	"github.com/monstercameron/CashFlux/internal/rpcprotocol"
+	"github.com/monstercameron/CashFlux/internal/smoothing"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/syncstate"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
 // Sentinel errors returned by platform adapters so the engine can classify
@@ -38,7 +51,10 @@ var (
 	// ErrChangesOutOfOrder means the server repeated changes, left some out, or went back.
 	ErrChangesOutOfOrder    = errors.New("the server did not send the next changes in order, so nothing was changed on this device; CashFlux tries again later")
 	ErrConflictCopyOutdated = errors.New("client data changed since the conflict was saved; merge is paused to protect your changes")
-	errHistoryMismatch      = errors.New("syncengine: server history changed during read")
+	// ErrCombineUnavailable means colliding commands on both devices no longer have enough history
+	// values to roll back either side cleanly, so the person must choose one whole copy.
+	ErrCombineUnavailable = errors.New("syncengine: history on both devices is no longer complete enough to combine safely")
+	errHistoryMismatch    = errors.New("syncengine: server history changed during read")
 )
 
 // StatusSnapshot is the observable sync status published to the UI after every
@@ -82,6 +98,26 @@ type LocalDataset interface {
 	ApplyRemoteSnapshot(snapshotJSON []byte) error
 }
 
+// ChosenDataset is a LocalDataset that tells a person what a choice on another device took.
+type ChosenDataset interface {
+	// ApplyChosenSnapshot is ApplyRemoteSnapshot for a copy that says what went by the choice.
+	ApplyChosenSnapshot(snapshotJSON []byte, choice Choice) error
+}
+
+// AnsweringDataset is a LocalDataset that saves an answer to a question in one step.
+type AnsweringDataset interface {
+	SaveAnswer(answer Answer) error
+}
+
+// Answer is all that changes on this device when a person answers a question of sync. The question is gone with
+// it. If only a part of it were saved when the app closes, the household would have the answer while the
+// changes from before still wait, and the next answer would send something that nobody chose.
+type Answer struct {
+	Household []byte // nil when it stays as it is
+	Outbox    []OutboxEntry
+	Cursor    WorkspaceCursor
+}
+
 // StateStore persists per-workspace v2 cursors, the durable outbox, and
 // scope-isolated conflict checkpoints.
 type StateStore interface {
@@ -107,6 +143,9 @@ type Config struct {
 	NewID            func() string
 	Logger           *slog.Logger
 	OnStatus         func(StatusSnapshot)
+	// OnPaidTwice hears of bills that one device booked and that somebody paid by hand on another one, when their
+	// changes came together without a question. ResolveMerge returns those that it finds.
+	OnPaidTwice func([]PaidTwice)
 	// PreserveConflict enables client-authoritative resolution only when the
 	// caller has durably preserved both copies and validated the current client
 	// snapshot. An error leaves the conflict and outbox untouched.
@@ -526,6 +565,11 @@ func (e *Engine) syncOnceLocked(ctx context.Context) error {
 		if e.cfg.PreserveConflict != nil && !e.resolvingClient && !existingConflict.RequiresReview && !isOffline && e.cipher.Ready() == nil {
 			return e.resolveClientConflictLocked(ctx, *existingConflict)
 		}
+		if !isOffline && e.cipher.Ready() == nil {
+			if renewed, renewErr := e.renewConflictLocked(ctx, existingConflict, true); renewErr == nil && renewed != nil {
+				existingConflict = renewed
+			}
+		}
 		message := "Your changes conflict with another device. Review copies to choose what to keep."
 		if existingConflict.RequiresReview {
 			message = "Another device keeps changing the server copy. Review the preserved copies and choose which device should win."
@@ -686,7 +730,10 @@ func (e *Engine) resolveClientConflictLocked(ctx context.Context, conflict Store
 	}
 	e.resolvingClient = true
 	defer func() { e.resolvingClient = false }()
-	return e.commitResolvedDatasetLocked(ctx, localJSON, conflict.ServerHeadSeq, conflict.ServerHeadHash, conflict.RequiresReview, true)
+	// Keep conflict.PendingChanges on the outbox snapshot so if another device overtakes this
+	// push and forces review, the next conflict still knows what this device had waiting.
+	return e.commitResolvedDatasetLocked(ctx, localJSON, false, conflict.ServerHeadSeq, conflict.ServerHeadHash, conflict.RequiresReview, true, conflict.PendingChanges,
+		keptWhole(localJSON, conflict.ServerJSON, conflict.CollidingKeys, conflict.PendingChanges))
 }
 
 // Preserve the last known pending count when protected sync state cannot be
@@ -882,6 +929,7 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 		return 0, err
 	}
 	localPending, localHasSnapshot := FlattenedPendingChanges(outbox, e.cfg.Scope)
+	resolvedPending, hasUnexplainedSnapshot := FlattenedPendingWithResolved(outbox, e.cfg.Scope)
 	localDirty := len(localPending) > 0 || localHasSnapshot || len(cursor.Ahead) > 0
 
 	truncated := DetectLogTruncation(cursor.AppliedSeq, firstPage.Head, firstPage.Changes)
@@ -927,9 +975,16 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 				}
 			}
 			if localDirty {
-				return 0, e.enterConflictLocked(*cursor, serverJSON, head, headHash, nil, localPending)
+				// Keep this device's known waiting changes (including ResolvedChanges from an
+				// earlier resolution snapshot) even when the server log was pruned; only initial
+				// joins (AppliedSeq == 0) or unexplained whole-copy snapshots have no ancestor diff.
+				var pending []store.RecordChange
+				if !hasUnexplainedSnapshot && cursor.AppliedSeq > 0 {
+					pending = resolvedPending
+				}
+				return 0, e.enterConflictLocked(*cursor, serverJSON, head, headHash, nil, pending)
 			}
-			if err := e.applyRemoteSnapshotLocked(cursor, serverJSON, head, headHash, snap.CoversSeq); err != nil {
+			if err := e.applyRemoteSnapshotLocked(cursor, serverJSON, nil, head, headHash, snap.CoversSeq); err != nil {
 				return 0, err
 			}
 			return 0, nil
@@ -968,21 +1023,30 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 	}
 	localDirty = len(localPending) > 0 || localHasSnapshot
 	var all, remoteBatches []ChangeBatch
+	var filteredLog []logEntry
 	var sent []store.RecordChange // after a change of others that this device did not know
 	for _, entry := range log {
+		if e.cfg.ForOthers != nil && entry.batch.Kind == BatchKindRecords {
+			entry.batch.Changes = e.cfg.ForOthers(entry.batch.Changes)
+		}
+		filteredLog = append(filteredLog, entry)
 		all = append(all, entry.batch)
 		if entry.own {
 			sent = append(sent, entry.batch.Changes...)
-		} else {
+		} else if entry.batch.Kind == BatchKindSnapshot || len(entry.batch.Changes) > 0 {
 			remoteBatches = append(remoteBatches, entry.batch)
 		}
 	}
 	if len(remoteBatches) == 0 {
-		// All new log entries were our own already-applied changes.
+		// All new log entries were our own already-applied changes (or device-only values from an older version).
 		cursor.reachedWithHash(head, headHash)
 		return 0, e.state.SaveCursor(*cursor)
 	}
-	unseen := flatten(append(sent, localPending...))
+	resolvedPending, hasUnexplainedSnapshot = FlattenedPendingWithResolved(outbox, e.cfg.Scope)
+	var unseen []store.RecordChange
+	if !hasUnexplainedSnapshot {
+		unseen = flatten(append(sent, resolvedPending...))
+	}
 	// An established client is authoritative even when it has no pending
 	// edits. A server-only batch must be preserved before publishing that
 	// client, rather than silently changing the client's records.
@@ -1006,9 +1070,30 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 	}
 
 	rec := ReconcileBatches(localPending, localHasSnapshot, remoteBatches)
-	if keys, both := crossed(log); both {
-		rec.HasConflict = true
-		rec.CollidingKeys = append(rec.CollidingKeys, keys...)
+	if keys, both := crossed(filteredLog); both {
+		keySet := make(map[RecordKey]struct{}, len(keys))
+		for _, k := range keys {
+			keySet[k] = struct{}{}
+		}
+		remoteChanges := allRemoteChanges(remoteBatches)
+		toApply, gaveWay := settleWorkedOut(unseen, remoteChanges, keySet)
+		if !rec.HasConflict && len(rec.ApplySnapshotJSON) == 0 && !logHasSnapshot(filteredLog) && (len(keySet) == 0 || allAutoMergeableKeys(keySet)) {
+			if apply, rewrite, remaining, err := reconcileAutoMergeableChanges(unseen, toApply, keySet); err == nil && len(remaining) == 0 {
+				maps.Copy(rewrite, gaveWay)
+				for _, k := range keys {
+					keySet[k] = struct{}{}
+				}
+				resendCrossedServerValues(rewrite, remoteChanges, allRemoteChanges(all), keySet)
+				rec.ApplyRecords = apply
+				rec.RewritePending = rewrite
+			} else {
+				rec.HasConflict = true
+				rec.CollidingKeys = append(rec.CollidingKeys, keys...)
+			}
+		} else {
+			rec.HasConflict = true
+			rec.CollidingKeys = append(rec.CollidingKeys, keys...)
+		}
 	}
 	if rec.HasConflict {
 		serverJSON, upTo, upToHash, err := e.buildServerPreviewLocked(ctx, head, headHash, all)
@@ -1035,7 +1120,7 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 		if len(rec.ApplyRecords) == 0 {
 			serverJSON = rec.ApplySnapshotJSON
 		}
-		if err := e.applyRemoteSnapshotLocked(cursor, serverJSON, head, headHash, cursor.SnapshotSeq); err != nil {
+		if err := e.applyRemoteSnapshotLocked(cursor, serverJSON, rec.Choice, head, headHash, cursor.SnapshotSeq); err != nil {
 			return 0, err
 		}
 		return len(rec.ApplyRecords), nil
@@ -1055,8 +1140,40 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 			return 0, fmt.Errorf("apply remote v2 changes: %w", err)
 		}
 	}
+	var postRepaired []store.RecordChange
+	if len(rec.ApplyRecords) > 0 && slices.ContainsFunc(rec.ApplyRecords, mayNeedRepair) {
+		var repErr error
+		postRepaired, repErr = e.repairAfterReceiveLocked(rec.ApplyRecords, rec.Units, unseen, allRemoteChanges(remoteBatches), localPending)
+		if repErr != nil {
+			return 0, repErr
+		}
+		postRepaired, rec.RewritePending = intoPending(postRepaired, localPending, rec.RewritePending)
+	}
+	if len(rec.RewritePending) > 0 {
+		outbox = e.applyOutboxRewrites(outbox, rec.RewritePending, head)
+	}
+	if len(postRepaired) > 0 {
+		outbox = EnqueueOutbox(outbox, OutboxEntry{
+			ChangeID:    e.nextID(),
+			ServerID:    e.cfg.Scope.ServerID,
+			AccountID:   e.cfg.Scope.AccountID,
+			WorkspaceID: e.cfg.Scope.WorkspaceID,
+			DeviceID:    e.cfg.DeviceID,
+			BaseSeq:     head,
+			Kind:        BatchKindRecords,
+			Changes:     postRepaired,
+			TwoDecimals: rec.Units,
+			Version:     BatchFormatVersion,
+			QueuedAt:    e.cfg.Now(),
+		})
+	}
+	if len(rec.RewritePending) > 0 || len(postRepaired) > 0 {
+		if err := e.state.SaveOutbox(outbox); err != nil {
+			return 0, err
+		}
+	}
 	cursor.reachedWithHash(head, headHash)
-	if len(localPending) == 0 {
+	if len(localPending) == 0 && len(rec.RewritePending) == 0 && len(postRepaired) == 0 {
 		if exported, err := e.local.ExportRedactedJSON(); err == nil {
 			cursor.LastSyncedHash = HashBytes(exported)
 		}
@@ -1065,6 +1182,437 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 		return 0, err
 	}
 	return len(rec.ApplyRecords), nil
+}
+
+// repairAfterReceiveLocked makes the records fit together again after changes of others were applied. own are the
+// changes of this device that the others did not know, and others theirs.
+func (e *Engine) repairAfterReceiveLocked(applied []store.RecordChange, units currency.Units, own, others, unsent []store.RecordChange) ([]store.RecordChange, error) {
+	raw, err := e.local.ExportRedactedJSON()
+	if err != nil {
+		return nil, fmt.Errorf("export dataset for post-receive repair: %w", err)
+	}
+	ds, err := store.Import(raw)
+	if err != nil {
+		return nil, fmt.Errorf("import dataset for post-receive repair: %w", err)
+	}
+	here, there, err := sidesOf(ds, own, others)
+	if err != nil {
+		return nil, err
+	}
+	repaired, err := repairBudgetStarts(raw, ds, applied, e.cfg.Now())
+	if err != nil {
+		return nil, err
+	}
+	if err := moneyBackAsStored(raw, &ds); err != nil {
+		return nil, err
+	}
+	if err := categoriesAsStored(raw, &ds); err != nil {
+		return nil, err
+	}
+	turnedCh, turned, err := repairForms(&ds, here, there, func() (store.Dataset, store.Dataset, error) { return wholeSides(ds, own, others) })
+	if err != nil {
+		return nil, err
+	}
+	e.tellPaidTwice(turned)
+	groups, err := repairGroups(&ds)
+	if err != nil {
+		return nil, err
+	}
+	repaired = slices.Concat(repaired, turnedCh, groups)
+	goneCh, err := repairGone(&ds, newlyNamed(goneFrom(&ds, applied), applied))
+	if err != nil {
+		return nil, err
+	}
+	repaired = append(repaired, goneCh...)
+	did, _ := parseAddedAudits(lastChanges(own))
+	theyDid, _ := parseAddedAudits(lastChanges(others))
+	stay := func(string) bool { return true }
+	gaveWay, way, err := giveWay(&ds, did, theyDid, stay)
+	if err != nil {
+		return nil, err
+	}
+	repaired = append(repaired, gaveWay...)
+	waits, _ := parseAddedAudits(lastChanges(unsent))
+	runs, twice, err := repairRuns(&ds, did, theyDid, recordAfter(lastChanges(own)), recordAfter(lastChanges(others)), stay, waits)
+	if err != nil {
+		return nil, err
+	}
+	e.tellPaidTwice(append(way.twice, twice...))
+	workedOut, sides, err := workOutAgain(&ds, here, there, did, theyDid, stay, way.gone)
+	if err != nil {
+		return nil, err
+	}
+	loanCh, err := repairLoans(&ds, e.cfg.Now(), sides...)
+	if err != nil {
+		return nil, err
+	}
+	saidCh, err := repairSaid(&ds, here, there)
+	if err != nil {
+		return nil, err
+	}
+	repaired = slices.Concat(repaired, workedOut, loanCh, saidCh)
+	if changesTouchBillDebts(applied) {
+		billCh, err := repairBillDebts(&ds)
+		if err != nil {
+			return nil, err
+		}
+		repaired = append(repaired, billCh...)
+	}
+	moneyBack, err := repairMoneyBack(&ds)
+	if err != nil {
+		return nil, err
+	}
+	badRefunds, err := repairRefundLinks(&ds)
+	if err != nil {
+		return nil, err
+	}
+	repaired = slices.Concat(repaired, moneyBack, badRefunds)
+	if changesTouchGoals(applied) || len(repaired) > 0 {
+		goalCh, err := repairGoals(&ds, goalSides(sides, did, theyDid)...)
+		if err != nil {
+			return nil, err
+		}
+		repaired = append(repaired, goalCh...)
+	}
+	if changesTouchSetAside(applied) || len(repaired) > 0 {
+		setAsideCh, err := repairSetAsideGoals(&ds, e.cfg.Now())
+		if err != nil {
+			return nil, err
+		}
+		repaired = append(repaired, setAsideCh...)
+	}
+	forgotten, err := forgetGivenWay(&ds, did, theyDid, waits, theirPaidList(ds, own, others))
+	if err != nil {
+		return nil, err
+	}
+	repaired = slices.Concat(repaired, runs, forgotten)
+	if changesTouchStatements(applied) || changesTouchStatements(repaired) {
+		opened, told, err := repairStatements(&ds, here, there)
+		if err != nil {
+			return nil, err
+		}
+		e.tellPaidTwice(told)
+		repaired = append(repaired, opened...)
+	}
+	if len(repaired) == 0 {
+		return nil, nil
+	}
+	if err := e.local.ApplyRemoteChanges(repaired, units); err != nil {
+		return nil, fmt.Errorf("apply post-receive repairs: %w", err)
+	}
+	return repaired, nil
+}
+
+func changesTouchSetAside(changes []store.RecordChange) bool {
+	return slices.ContainsFunc(changes, func(c store.RecordChange) bool {
+		switch c.Table {
+		case transactionTable, accountTable, recurringTable, linkTable, goalTable, kernel.Values.Table(), kernel.Cancellations.Table():
+			return true
+		}
+		return false
+	})
+}
+
+// repairSetAsideGoals keeps debt-following set-aside goals in step with the merged debt balance,
+// archive state, and settled due dates after concurrent changes arrive from another device.
+func repairSetAsideGoals(ds *store.Dataset, now time.Time) ([]store.RecordChange, error) {
+	if !slices.ContainsFunc(ds.Goals, smoothing.IsSmoothingGoal) {
+		return nil, nil
+	}
+	marked := cancelwatch.Mark(ds.Recurring, ds.SubscriptionCancellations)
+	hasDebtBill := slices.ContainsFunc(ds.Goals, func(g domain.Goal) bool {
+		id := smoothing.SmoothingRecurringID(g)
+		if id == "" {
+			return false
+		}
+		j := slices.IndexFunc(marked, func(item domain.Recurring) bool { return item.ID == id })
+		return j >= 0 && marked[j].RemovedOn.IsZero() && marked[j].Smooths() && marked[j].PaysAccountID != ""
+	})
+	if !hasDebtBill {
+		return nil, nil
+	}
+	asOf := now
+	if maxAt := maxAuditEntryTime(ds.AuditEntries); maxAt.After(asOf) {
+		asOf = maxAt
+	}
+	home, err := setAsideHousehold(ds, marked, asOf)
+	if err != nil {
+		return nil, err
+	}
+	pausedForever := time.Date(dateutil.LastYear, 12, 31, 0, 0, 0, 0, time.UTC)
+	var out []store.RecordChange
+	for i, goal := range ds.Goals {
+		if !smoothing.IsSmoothingGoal(goal) {
+			continue
+		}
+		id := smoothing.SmoothingRecurringID(goal)
+		j := slices.IndexFunc(marked, func(item domain.Recurring) bool { return item.ID == id })
+		if j < 0 {
+			continue
+		}
+		item := marked[j]
+		if !item.RemovedOn.IsZero() || !item.Smooths() || item.PaysAccountID == "" {
+			continue
+		}
+		updated, paidOff, err := syncSetAsideGoalState(ds, home, item, goal)
+		if err != nil {
+			return nil, err
+		}
+		if item.Paused || !item.CancelledOn.IsZero() || paidOff {
+			updated.PausedUntil = pausedForever
+		} else if updated.PausedUntil.Equal(pausedForever) {
+			updated.PausedUntil = time.Time{}
+		}
+		change, err := changeOf(goalTable, goal.ID, goal, updated)
+		if err != nil {
+			return nil, err
+		}
+		if string(change.Before) == string(change.After) {
+			continue
+		}
+		ds.Goals[i] = updated
+		out = append(out, change)
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	touched := recordTimes(ds.AuditEntries)
+	return addRepairEntries(ds, sortedChanges(out), func(k RecordKey) time.Time { return touched[k] })
+}
+
+func setAsideHousehold(ds *store.Dataset, marked []domain.Recurring, now time.Time) (repay.Household, error) {
+	today := dateutil.CalendarDayUTC(now)
+	items := slices.DeleteFunc(slices.Clone(marked), func(item domain.Recurring) bool { return !item.RemovedOn.IsZero() })
+	active := slices.DeleteFunc(slices.Clone(ds.Accounts), func(a domain.Account) bool { return a.Archived })
+	byID := make(map[string]domain.Transaction, len(ds.Transactions))
+	rows := map[string][]domain.Transaction{}
+	for _, row := range ds.Transactions {
+		byID[row.ID] = row
+		rows[row.AccountID] = append(rows[row.AccountID], row)
+	}
+	dates, err := kernelread.DueDatesOf(ds.KV[bills.PaidKey], ds.TxnLinks, func(key string) (bool, error) {
+		_, booked := ds.KV[key]
+		return booked, nil
+	}, func(id string) (domain.Transaction, bool, error) {
+		row, there := byID[id]
+		return row, there, nil
+	})
+	if err != nil {
+		return repay.Household{}, err
+	}
+	balances, err := ledger.BalancesThrough(ds.Accounts, ds.Transactions, today)
+	if err != nil {
+		return repay.Household{}, err
+	}
+	rates := kernelread.Rates(ds.Settings)
+	accounts, lent := repay.WithBills(active, items, rates)
+	return repay.Household{
+		Accounts: accounts,
+		Lent:     lent,
+		Items:    items,
+		Rates:    rates,
+		Refunds:  repay.Refunds(ds.TxnLinks),
+		Rows:     func(accountID string) []domain.Transaction { return rows[accountID] },
+		Stated: func(account domain.Account) (int64, bool) {
+			bal, ok := balances[account.ID]
+			if !ok {
+				return 0, false
+			}
+			return reconcile.Stated(bal.Amount, reconcile.ConventionFor(account)), true
+		},
+		Today:   today,
+		Now:     now,
+		Dealt:   dates.Settled,
+		DealtOn: func(billID string, due time.Time) (time.Time, error) { return dates.SettledOn(billID, due, now) },
+	}, nil
+}
+
+func syncSetAsideGoalState(ds *store.Dataset, home repay.Household, item domain.Recurring, goal domain.Goal) (domain.Goal, bool, error) {
+	next := kernelread.ByDay(item)
+	paidOff := false
+	if !next.NextDue.IsZero() {
+		if txnclassify.PaysArchived(item, ds.Accounts) {
+			paidOff = true
+		} else {
+			settled := func(billID string, due time.Time) (bool, error) {
+				over, err := home.NothingLeft(billID, due)
+				if err != nil || over {
+					paidOff = over
+					return false, err
+				}
+				return home.Settled(billID, due)
+			}
+			advanced, err := kernelread.Next(next, settled)
+			if err != nil {
+				return goal, false, err
+			}
+			if !advanced.NextDue.IsZero() {
+				next = advanced
+			}
+		}
+	}
+	goal.TargetDate = next.DayOf(next.NextDue)
+	return goal, paidOff, nil
+}
+
+func (e *Engine) tellPaidTwice(found []PaidTwice) {
+	if e.cfg.OnPaidTwice != nil && len(found) > 0 {
+		e.cfg.OnPaidTwice(found)
+	}
+}
+
+// theirPaidList returns the list of what is paid as the others have it. ds is after both.
+func theirPaidList(ds store.Dataset, own, others []store.RecordChange) string {
+	k := RecordKey{Table: valueTable, ID: bills.PaidKey}
+	raw, changed := json.RawMessage(nil), false
+	if c, wrote := lastChanges(others)[k]; wrote {
+		raw, changed = c.After, true
+	} else if at := slices.IndexFunc(own, func(c store.RecordChange) bool { return c.Table == k.Table && c.ID == k.ID }); at >= 0 {
+		raw, changed = own[at].Before, true
+	}
+	if !changed {
+		return ds.KV[k.ID]
+	}
+	list, _ := rawToString(raw)
+	return list
+}
+
+// intoPending takes the changes out of repaired that only correct an entry of the history that this device has not
+// sent. It is sent as it is now, or not at all, and nobody else ever sees the first one.
+func intoPending(repaired, pending []store.RecordChange, rewrite map[RecordKey]*store.RecordChange) ([]store.RecordChange, map[RecordKey]*store.RecordChange) {
+	waits := lastChanges(pending)
+	rest := repaired[:0:0]
+	for _, c := range repaired {
+		k := RecordKey{Table: c.Table, ID: c.ID}
+		first, unsent := waits[k]
+		if next := rewrite[k]; next != nil { // an entry of this very meeting
+			first, unsent = *next, true
+		}
+		if k.Table != auditLogTable || !unsent || first.Before != nil {
+			rest = append(rest, c)
+			continue
+		}
+		if rewrite == nil {
+			rewrite = map[RecordKey]*store.RecordChange{}
+		}
+		rewrite[k] = nil
+		if c.After != nil {
+			rewrite[k] = &store.RecordChange{Table: k.Table, ID: k.ID, After: c.After}
+		}
+	}
+	return rest, rewrite
+}
+
+func logHasSnapshot(log []logEntry) bool {
+	for _, entry := range log {
+		if entry.batch.Kind == BatchKindSnapshot {
+			return true
+		}
+	}
+	return false
+}
+
+func allRemoteChanges(batches []ChangeBatch) []store.RecordChange {
+	var out []store.RecordChange
+	for _, b := range batches {
+		out = append(out, store.CoalesceChanges(b.Changes)...)
+	}
+	return out
+}
+
+// resendCrossedServerValues ensures that every crossed auto-merged key whose joined value differs
+// from the last value in the server log (because this device's own batch landed after the remote
+// batch) is re-sent so the server and all other devices converge to the joined value.
+func resendCrossedServerValues(rewrite map[RecordKey]*store.RecordChange, remoteChanges, allLogChanges []store.RecordChange, crossedKeys map[RecordKey]struct{}) {
+	lastOnServer := lastChanges(allLogChanges)
+	for _, rc := range flatten(remoteChanges) {
+		rk := RecordKey{Table: rc.Table, ID: rc.ID}
+		if _, isCrossed := crossedKeys[rk]; !isCrossed {
+			continue
+		}
+		repl, exists := rewrite[rk]
+		if !exists {
+			continue
+		}
+		last, hasLast := lastOnServer[rk]
+		if repl == nil {
+			if !hasLast || !bytes.Equal(rc.After, last.After) {
+				resend := store.RecordChange{Table: rc.Table, ID: rc.ID, Before: last.After, After: rc.After}
+				rewrite[rk] = &resend
+			}
+			continue
+		}
+		if hasLast {
+			if bytes.Equal(repl.After, last.After) {
+				rewrite[rk] = nil
+			} else {
+				updated := *repl
+				updated.Before = last.After
+				rewrite[rk] = &updated
+			}
+		}
+	}
+}
+
+func (e *Engine) applyOutboxRewrites(outbox []OutboxEntry, rewrite map[RecordKey]*store.RecordChange, baseSeq int64) []OutboxEntry {
+	written := make(map[RecordKey]bool, len(rewrite))
+	out := make([]OutboxEntry, 0, len(outbox)+1)
+	for _, entry := range outbox {
+		if entry.ServerID != e.cfg.Scope.ServerID || entry.AccountID != e.cfg.Scope.AccountID || entry.WorkspaceID != e.cfg.Scope.WorkspaceID || entry.Kind != BatchKindRecords {
+			out = append(out, entry)
+			continue
+		}
+		kept := make([]store.RecordChange, 0, len(entry.Changes))
+		for _, c := range entry.Changes {
+			rk := RecordKey{Table: c.Table, ID: c.ID}
+			repl, match := rewrite[rk]
+			if !match {
+				kept = append(kept, c)
+				continue
+			}
+			if repl != nil && !written[rk] {
+				kept = append(kept, *repl)
+				written[rk] = true
+			}
+		}
+		if len(kept) == 0 {
+			continue
+		}
+		entry.Changes = kept
+		out = append(out, entry)
+	}
+	var extra []store.RecordChange
+	extraKeys := make([]RecordKey, 0, len(rewrite))
+	for rk, repl := range rewrite {
+		if repl != nil && !written[rk] {
+			extraKeys = append(extraKeys, rk)
+		}
+	}
+	slices.SortFunc(extraKeys, func(a, b RecordKey) int {
+		if a.Table != b.Table {
+			return strings.Compare(a.Table, b.Table)
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	for _, rk := range extraKeys {
+		extra = append(extra, *rewrite[rk])
+		written[rk] = true
+	}
+	if len(extra) > 0 {
+		out = EnqueueOutbox(out, OutboxEntry{
+			ChangeID:    e.nextID(),
+			ServerID:    e.cfg.Scope.ServerID,
+			AccountID:   e.cfg.Scope.AccountID,
+			WorkspaceID: e.cfg.Scope.WorkspaceID,
+			DeviceID:    e.cfg.DeviceID,
+			BaseSeq:     baseSeq,
+			Kind:        BatchKindRecords,
+			Changes:     extra,
+			Version:     BatchFormatVersion,
+			QueuedAt:    e.cfg.Now(),
+		})
+	}
+	return out
 }
 
 func (e *Engine) snapshotsEquivalent(ctx context.Context, local, remote []byte) (bool, error) {
@@ -1099,7 +1647,7 @@ func (e *Engine) compareCurrentClient(ctx context.Context, server []byte) ([]byt
 	return local, matches, nil
 }
 
-func (e *Engine) applyRemoteSnapshotLocked(cursor *WorkspaceCursor, serverJSON []byte, head int64, headHash string, snapshotSeq int64) error {
+func (e *Engine) applyRemoteSnapshotLocked(cursor *WorkspaceCursor, serverJSON []byte, choice *Choice, head int64, headHash string, snapshotSeq int64) error {
 	if store.Newer(serverJSON) {
 		return ErrNewerApp
 	}
@@ -1109,10 +1657,17 @@ func (e *Engine) applyRemoteSnapshotLocked(cursor *WorkspaceCursor, serverJSON [
 	}
 	if cursor.AppliedSeq > 0 {
 		if err := CheckDestructiveGuard(prevJSON, serverJSON, false); err != nil {
-			return fmt.Errorf("destructive remote snapshot blocked: %w", err)
+			// Turn a large remote drop into a normal conflict with copies and the usual question
+			// instead of failing forever in PhaseError. Any device previously stuck on this error
+			// also enters conflict cleanly on its next sync.
+			return e.enterConflictLocked(*cursor, serverJSON, head, headHash, nil, nil)
 		}
 	}
-	if err := e.local.ApplyRemoteSnapshot(serverJSON); err != nil {
+	apply := e.local.ApplyRemoteSnapshot
+	if local, tells := e.local.(ChosenDataset); tells && choice != nil {
+		apply = func(snapshotJSON []byte) error { return local.ApplyChosenSnapshot(snapshotJSON, *choice) }
+	}
+	if err := apply(serverJSON); err != nil {
 		if errors.Is(err, store.ErrNewer) {
 			return ErrNewerApp
 		}
@@ -1341,6 +1896,8 @@ func (e *Engine) reconcileServerRollbackLocked(ctx context.Context, cursor *Work
 		}
 		headHash = ""
 	}
+	// Server history rolled back or diverged, so cursor.AppliedSeq is no longer an ancestor of
+	// the server copy; nil pending forces whole-copy comparison with review required.
 	return e.enterConflictWithReviewLocked(*cursor, serverJSON, head, headHash, nil, nil, true)
 }
 
@@ -1389,6 +1946,9 @@ func (e *Engine) enterConflictWithReviewLocked(cursor WorkspaceCursor, serverJSO
 	if err := e.state.SaveConflict(stored); err != nil {
 		return fmt.Errorf("save conflict checkpoint: %w", err)
 	}
+	e.runMu.Lock()
+	e.consecutiveFailures = 0
+	e.runMu.Unlock()
 	pending := e.pendingCountLogged()
 	e.setStatus(StatusSnapshot{
 		Phase:      syncstate.PhaseConflict,
@@ -1684,7 +2244,24 @@ func (e *Engine) ResolveKeepLocal(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("export current local dataset: %w", err)
 	}
-	return e.commitResolvedDatasetLocked(ctx, localJSON, conflict.ServerHeadSeq, conflict.ServerHeadHash, conflict.RequiresReview, false)
+	cursor, err := e.state.LoadCursor(e.cfg.Scope)
+	if err != nil {
+		return err
+	}
+	outbox, err := e.state.LoadOutbox()
+	if err != nil {
+		return err
+	}
+	resolvedPending, hasUnexplained := FlattenedPendingWithResolved(outbox, e.cfg.Scope)
+	// Keep this device's waiting changes on the replacement snapshot so that if the server moves
+	// on and refuses "Keep this device's", a subsequent conflict or "Combine both" still knows
+	// every change this device had waiting.
+	var keepPending []store.RecordChange
+	if !hasUnexplained && !conflict.RequiresReview && cursor.AppliedSeq > 0 {
+		keepPending = mergePendingChanges(conflict.PendingChanges, resolvedPending)
+	}
+	return e.commitResolvedDatasetLocked(ctx, localJSON, false, conflict.ServerHeadSeq, conflict.ServerHeadHash, conflict.RequiresReview, false, keepPending,
+		keptWhole(localJSON, conflict.ServerJSON, conflict.CollidingKeys, keepPending))
 }
 
 // ResolveUseServer resolves an active conflict by live-applying the server copy
@@ -1704,14 +2281,8 @@ func (e *Engine) ResolveUseServer(ctx context.Context) error {
 		cursor, _ := e.state.LoadCursor(e.cfg.Scope)
 		return e.recordNewerAppLocked(cursor)
 	}
-	if err := e.local.ApplyRemoteSnapshot(conflict.ServerJSON); err != nil {
-		return fmt.Errorf("apply server conflict copy: %w", err)
-	}
 	outbox, err := e.state.LoadOutbox()
 	if err != nil {
-		return err
-	}
-	if err := e.state.SaveOutbox(ClearOutboxForScope(outbox, e.cfg.Scope)); err != nil {
 		return err
 	}
 	cursor, err := e.state.LoadCursor(e.cfg.Scope)
@@ -1727,11 +2298,8 @@ func (e *Engine) ResolveUseServer(ctx context.Context) error {
 		cursor.reachedWithHash(conflict.ServerHeadSeq, conflict.ServerHeadHash)
 	}
 	cursor.LastSyncedHash = HashBytes(conflict.ServerJSON)
-	if err := e.state.SaveCursor(cursor); err != nil {
-		return err
-	}
-	if err := e.state.ClearConflict(e.cfg.Scope); err != nil {
-		return err
+	if err := e.saveAnswerLocked(Answer{Household: conflict.ServerJSON, Outbox: ClearOutboxForScope(outbox, e.cfg.Scope), Cursor: cursor}); err != nil {
+		return fmt.Errorf("apply server conflict copy: %w", err)
 	}
 	e.setStatus(StatusSnapshot{
 		Phase:        syncstate.PhaseSynced,
@@ -1740,6 +2308,267 @@ func (e *Engine) ResolveUseServer(ctx context.Context) error {
 		LastSyncedAt: e.cfg.Now(),
 	}, true)
 	return nil
+}
+
+// RenewConflict refreshes an active stored conflict from the live local data, current unsent
+// changes, and the newest server copy so "Combine both" can merge current data after later edits on
+// either device instead of refusing forever or merging an outdated snapshot.
+func (e *Engine) RenewConflict(ctx context.Context) (*StoredConflict, error) {
+	e.opMu.Lock()
+	defer e.opMu.Unlock()
+
+	conflict, err := e.state.LoadConflict(e.cfg.Scope)
+	if err != nil {
+		return nil, err
+	}
+	if conflict == nil {
+		return nil, ErrNoActiveConflict
+	}
+	return e.renewConflictLocked(ctx, conflict, true)
+}
+
+func (e *Engine) renewConflictLocked(ctx context.Context, conflict *StoredConflict, rotateID bool) (*StoredConflict, error) {
+	if store.Newer(conflict.ServerJSON) {
+		cursor, _ := e.state.LoadCursor(e.cfg.Scope)
+		return nil, e.recordNewerAppLocked(cursor)
+	}
+	if err := e.cipher.Ready(); err != nil {
+		return nil, err
+	}
+	cursor, err := e.state.LoadCursor(e.cfg.Scope)
+	if err != nil {
+		return nil, err
+	}
+	if cursor.ServerID == "" {
+		cursor.ServerID = e.cfg.Scope.ServerID
+		cursor.AccountID = e.cfg.Scope.AccountID
+		cursor.WorkspaceID = e.cfg.Scope.WorkspaceID
+	}
+	outbox, err := e.state.LoadOutbox()
+	if err != nil {
+		return nil, err
+	}
+	resolvedPending, hasUnexplainedSnapshot := FlattenedPendingWithResolved(outbox, e.cfg.Scope)
+
+	localJSON, err := e.local.ExportRedactedJSON()
+	if err != nil {
+		return nil, fmt.Errorf("export current local dataset for conflict renewal: %w", err)
+	}
+
+	serverJSON := []byte(conflict.ServerJSON)
+	serverHead := conflict.ServerHeadSeq
+	serverHeadHash := conflict.ServerHeadHash
+	colliding := conflict.CollidingKeys
+	pendingChanges := conflict.PendingChanges
+	requiresReview := conflict.RequiresReview
+
+	firstPage, err := e.transport.ListChanges(ctx, backendrpc.ListChangesRequest{
+		Workspace: e.cfg.Scope.WorkspaceID,
+		Since:     cursor.AppliedSeq,
+		Limit:     e.cfg.PageLimit,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list v2 changes for conflict renewal: %w", err)
+	}
+
+	rollback := firstPage.Head < cursor.AppliedSeq ||
+		(cursor.AppliedSeq > 0 && cursor.AppliedHash != "" && firstPage.HeadHash != "" && !firstPage.SinceHashUnknown && firstPage.SinceHash != cursor.AppliedHash)
+	truncated := DetectLogTruncation(cursor.AppliedSeq, firstPage.Head, firstPage.Changes)
+
+	switch {
+	case rollback:
+		snap, sErr := e.transport.GetSnapshot(ctx, backendrpc.GetSnapshotRequest{Workspace: e.cfg.Scope.WorkspaceID})
+		if sErr != nil {
+			return nil, fmt.Errorf("get v2 snapshot for conflict renewal: %w", sErr)
+		}
+		switch {
+		case snap.Found:
+			plainSnap, dErr := e.cipher.Decrypt(ctx, snap.Blob)
+			if dErr != nil {
+				return nil, fmt.Errorf("decrypt v2 snapshot for conflict renewal: %w", dErr)
+			}
+			if store.Newer(plainSnap) {
+				return nil, e.recordNewerAppLocked(cursor)
+			}
+			tailBatches, head, headHash, fErr := e.fetchAndDecryptChangesLocked(ctx, snap.CoversSeq, snap.CoversHash, firstPage.Head, firstPage.HeadHash)
+			if fErr != nil {
+				return nil, fErr
+			}
+			serverJSON, err = materializeSnapshotWithBatches(plainSnap, tailBatches)
+			if err != nil {
+				return nil, err
+			}
+			serverHead, serverHeadHash = head, headHash
+		case firstPage.Head > 0:
+			batches, head, headHash, fErr := e.fetchAndDecryptChangesLocked(ctx, 0, "", firstPage.Head, firstPage.HeadHash)
+			if fErr != nil {
+				return nil, fErr
+			}
+			serverJSON, err = materializeSnapshotWithBatches(nil, batches)
+			if err != nil {
+				return nil, err
+			}
+			serverHead, serverHeadHash = head, headHash
+		default:
+			db, mErr := store.NewMemory()
+			if mErr != nil {
+				return nil, mErr
+			}
+			defer db.Close()
+			serverJSON, err = exportJSONFromStore(db)
+			if err != nil {
+				return nil, err
+			}
+			serverHead, serverHeadHash = 0, ""
+		}
+		// Server rolled back or restored, so cursor.AppliedSeq is no longer on the server's
+		// timeline; whole-copy comparison and explicit review are required.
+		colliding, pendingChanges, requiresReview = nil, nil, true
+
+	case firstPage.Head == cursor.AppliedSeq:
+		// Server did not advance since our common ancestor; preserve known waiting changes unless
+		// this is an initial join (AppliedSeq == 0), a review-only rollback, or an unexplained copy.
+		if hasUnexplainedSnapshot || requiresReview || cursor.AppliedSeq == 0 {
+			pendingChanges = nil
+		} else {
+			pendingChanges = mergePendingChanges(conflict.PendingChanges, resolvedPending)
+		}
+		colliding = nil
+
+	case truncated || cursor.AppliedSeq == 0:
+		snap, sErr := e.transport.GetSnapshot(ctx, backendrpc.GetSnapshotRequest{Workspace: e.cfg.Scope.WorkspaceID})
+		if sErr != nil {
+			return nil, fmt.Errorf("get v2 snapshot for conflict renewal: %w", sErr)
+		}
+		if snap.Found {
+			plainSnap, dErr := e.cipher.Decrypt(ctx, snap.Blob)
+			if dErr != nil {
+				return nil, fmt.Errorf("decrypt v2 snapshot for conflict renewal: %w", dErr)
+			}
+			if store.Newer(plainSnap) {
+				return nil, e.recordNewerAppLocked(cursor)
+			}
+			tailBatches, head, headHash, fErr := e.fetchAndDecryptChangesLocked(ctx, snap.CoversSeq, snap.CoversHash, firstPage.Head, firstPage.HeadHash)
+			if fErr != nil {
+				return nil, fErr
+			}
+			serverJSON, err = materializeSnapshotWithBatches(plainSnap, tailBatches)
+			if err != nil {
+				return nil, err
+			}
+			serverHead, serverHeadHash = head, headHash
+			colliding = nil
+			// Even when the server pruned older log entries (e.g. after 30 days offline), this
+			// device still knows its own waiting changes; drop pending only for initial joins
+			// (AppliedSeq == 0), rollback reviews, or unexplained whole-copy outbox entries.
+			if hasUnexplainedSnapshot || requiresReview || cursor.AppliedSeq == 0 {
+				pendingChanges = nil
+			} else {
+				pendingChanges = mergePendingChanges(conflict.PendingChanges, resolvedPending)
+			}
+		} else if !truncated {
+			batches, head, headHash, fErr := e.fetchAndDecryptChangesLocked(ctx, 0, "", firstPage.Head, firstPage.HeadHash)
+			if fErr != nil {
+				return nil, fErr
+			}
+			serverJSON, err = materializeSnapshotWithBatches(nil, batches)
+			if err != nil {
+				return nil, err
+			}
+			serverHead, serverHeadHash = head, headHash
+			// Only reached when cursor.AppliedSeq == 0 (first sync with no common ancestor yet).
+			colliding, pendingChanges = nil, nil
+		} else {
+			return nil, errors.New("syncengine: remote change log was pruned and no snapshot is available")
+		}
+
+	default:
+		pendingIDs := make(map[string]bool)
+		for _, entry := range OutboxForScope(outbox, e.cfg.Scope) {
+			pendingIDs[entry.ChangeID] = true
+		}
+		log, taken, head, headHash, lErr := e.readLogLocked(ctx, firstPage, cursor, pendingIDs)
+		if lErr != nil {
+			return nil, lErr
+		}
+		if len(taken) > 0 {
+			for id := range taken {
+				cursor.sentAhead(id)
+			}
+			if err := e.state.SaveCursor(cursor); err != nil {
+				return nil, err
+			}
+			outbox = RemoveOutboxByIDs(outbox, taken)
+			if err := e.state.SaveOutbox(outbox); err != nil {
+				return nil, err
+			}
+			resolvedPending, hasUnexplainedSnapshot = FlattenedPendingWithResolved(outbox, e.cfg.Scope)
+		}
+		var all, remoteBatches []ChangeBatch
+		var filteredLog []logEntry
+		var sent []store.RecordChange
+		for _, entry := range log {
+			if e.cfg.ForOthers != nil && entry.batch.Kind == BatchKindRecords {
+				entry.batch.Changes = e.cfg.ForOthers(entry.batch.Changes)
+			}
+			filteredLog = append(filteredLog, entry)
+			all = append(all, entry.batch)
+			if entry.own {
+				sent = append(sent, entry.batch.Changes...)
+			} else if entry.batch.Kind == BatchKindSnapshot || len(entry.batch.Changes) > 0 {
+				remoteBatches = append(remoteBatches, entry.batch)
+			}
+		}
+		rec := ReconcileBatches(resolvedPending, hasUnexplainedSnapshot, remoteBatches)
+		if keys, both := crossed(filteredLog); both {
+			rec.CollidingKeys = append(rec.CollidingKeys, keys...)
+		}
+		var upTo int64
+		var upToHash string
+		serverJSON, upTo, upToHash, err = e.buildServerPreviewLocked(ctx, head, headHash, all)
+		if err != nil {
+			return nil, err
+		}
+		serverHead, serverHeadHash = upTo, upToHash
+		colliding = rec.CollidingKeys
+		if hasUnexplainedSnapshot || requiresReview {
+			// Unexplained whole-copy outbox or rollback review cannot be represented as a clean
+			// ancestor diff, so whole-copy comparison applies.
+			pendingChanges = nil
+		} else {
+			pendingChanges = flatten(append(sent, resolvedPending...))
+		}
+	}
+
+	if store.Newer(serverJSON) {
+		return nil, e.recordNewerAppLocked(cursor)
+	}
+
+	_, counts, _ := DatasetToCheckpointSnapshot(localJSON)
+	if counts == nil {
+		counts = map[string]int{}
+	}
+	updated := *conflict
+	changed := conflict.ServerHeadSeq != serverHead ||
+		conflict.ServerHeadHash != serverHeadHash ||
+		!sameJSONCopy(conflict.LocalJSON, localJSON) ||
+		!sameJSONCopy(conflict.ServerJSON, serverJSON)
+	if changed && rotateID {
+		e.deviceCounter++
+		updated.Checkpoint.ID = e.nextID()
+	}
+	updated.Checkpoint.RecordCounts = counts
+	updated.LocalJSON = append(json.RawMessage(nil), localJSON...)
+	updated.ServerJSON = append(json.RawMessage(nil), serverJSON...)
+	updated.ServerHeadSeq = serverHead
+	updated.ServerHeadHash = serverHeadHash
+	updated.CollidingKeys = colliding
+	updated.PendingChanges = pendingChanges
+	updated.RequiresReview = requiresReview
+	if err := e.state.SaveConflict(updated); err != nil {
+		return nil, fmt.Errorf("save renewed conflict checkpoint: %w", err)
+	}
+	return &updated, nil
 }
 
 // ResolveMerge resolves an active conflict by performing a record-level merge
@@ -1774,17 +2603,15 @@ func (e *Engine) ResolveMerge(ctx context.Context, prefer MergePreference) (Merg
 	if !sameJSONCopy(current, conflict.LocalJSON) {
 		return MergeSummary{}, ErrConflictCopyOutdated
 	}
-	mergedJSON, summary, err := MergeDatasets(conflict.LocalJSON, conflict.ServerJSON, conflict.PendingChanges, conflict.CollidingKeys, prefer)
+	mergedJSON, summary, resolvedChanges, err := mergeDatasetsWithChangesAt(conflict.LocalJSON, conflict.ServerJSON, conflict.PendingChanges, conflict.CollidingKeys, prefer, e.cfg.Now())
 	if err != nil {
 		return MergeSummary{}, err
 	}
 	if e.cfg.LocalRevision != nil && e.cfg.LocalRevision() != revision {
 		return MergeSummary{}, ErrConflictCopyOutdated
 	}
-	if err := e.local.ApplyRemoteSnapshot(mergedJSON); err != nil {
-		return summary, fmt.Errorf("apply merged dataset: %w", err)
-	}
-	if err := e.commitResolvedDatasetLocked(ctx, mergedJSON, conflict.ServerHeadSeq, conflict.ServerHeadHash, conflict.RequiresReview, false); err != nil {
+	choice := combined(mergedJSON, conflict.ServerJSON, conflict.CollidingKeys, conflict.PendingChanges)
+	if err := e.commitResolvedDatasetLocked(ctx, mergedJSON, true, conflict.ServerHeadSeq, conflict.ServerHeadHash, conflict.RequiresReview, false, resolvedChanges, choice); err != nil {
 		return summary, err
 	}
 	return summary, nil
@@ -1798,7 +2625,28 @@ func sameJSONCopy(a, b []byte) bool {
 	return errA == nil && errB == nil && HashBytes(ca) == HashBytes(cb)
 }
 
-func (e *Engine) commitResolvedDatasetLocked(ctx context.Context, resolvedJSON []byte, serverHead int64, serverHeadHash string, requiresReview, automatic bool) error {
+// saveAnswerLocked saves an answer, all of it or nothing where the household is on a disk.
+func (e *Engine) saveAnswerLocked(answer Answer) error {
+	if local, ok := e.local.(AnsweringDataset); ok {
+		return local.SaveAnswer(answer)
+	}
+	if answer.Household != nil {
+		if err := e.local.ApplyRemoteSnapshot(answer.Household); err != nil {
+			return err
+		}
+	}
+	if err := e.state.SaveOutbox(answer.Outbox); err != nil {
+		return err
+	}
+	if err := e.state.SaveCursor(answer.Cursor); err != nil {
+		return err
+	}
+	return e.state.ClearConflict(e.cfg.Scope)
+}
+
+// commitResolvedDatasetLocked saves resolvedJSON as the answer to a question and sends it. replaces says
+// that it is something else than the household that this device has.
+func (e *Engine) commitResolvedDatasetLocked(ctx context.Context, resolvedJSON []byte, replaces bool, serverHead int64, serverHeadHash string, requiresReview, automatic bool, resolvedChanges []store.RecordChange, choice *Choice) error {
 	cursor, err := e.state.LoadCursor(e.cfg.Scope)
 	if err != nil {
 		return err
@@ -1822,25 +2670,25 @@ func (e *Engine) commitResolvedDatasetLocked(ctx context.Context, resolvedJSON [
 	}
 	outbox = ClearOutboxForScope(outbox, e.cfg.Scope)
 	outbox = EnqueueOutbox(outbox, OutboxEntry{
-		ChangeID:     e.nextID(),
-		ServerID:     e.cfg.Scope.ServerID,
-		AccountID:    e.cfg.Scope.AccountID,
-		WorkspaceID:  e.cfg.Scope.WorkspaceID,
-		DeviceID:     e.cfg.DeviceID,
-		BaseSeq:      cursor.AppliedSeq,
-		Kind:         BatchKindSnapshot,
-		SnapshotJSON: append(json.RawMessage(nil), resolvedJSON...),
-		Version:      BatchFormatVersion,
-		QueuedAt:     e.cfg.Now(),
+		ChangeID:        e.nextID(),
+		ServerID:        e.cfg.Scope.ServerID,
+		AccountID:       e.cfg.Scope.AccountID,
+		WorkspaceID:     e.cfg.Scope.WorkspaceID,
+		DeviceID:        e.cfg.DeviceID,
+		BaseSeq:         cursor.AppliedSeq,
+		Kind:            BatchKindSnapshot,
+		SnapshotJSON:    append(json.RawMessage(nil), resolvedJSON...),
+		ResolvedChanges: resolvedChanges,
+		Choice:          choice,
+		Version:         BatchFormatVersion,
+		QueuedAt:        e.cfg.Now(),
 	})
-	if err := e.state.SaveOutbox(outbox); err != nil {
-		return err
+	answer := Answer{Outbox: outbox, Cursor: cursor}
+	if replaces {
+		answer.Household = resolvedJSON
 	}
-	if err := e.state.SaveCursor(cursor); err != nil {
-		return err
-	}
-	if err := e.state.ClearConflict(e.cfg.Scope); err != nil {
-		return err
+	if err := e.saveAnswerLocked(answer); err != nil {
+		return fmt.Errorf("save the answer: %w", err)
 	}
 	return e.syncOnceLocked(ctx)
 }
@@ -1851,6 +2699,22 @@ func (e *Engine) nextID() string {
 	}
 	e.deviceCounter++
 	return fmt.Sprintf("%s-%d-%d", e.cfg.DeviceID, e.cfg.Now().UnixNano(), e.deviceCounter)
+}
+
+// mergePendingChanges combines previously recorded waiting changes with current outbox changes
+// without losing either prior sent-ahead changes or newer local edits.
+func mergePendingChanges(prior, current []store.RecordChange) []store.RecordChange {
+	switch {
+	case len(prior) == 0:
+		return current
+	case len(current) == 0:
+		return prior
+	default:
+		combined := make([]store.RecordChange, 0, len(prior)+len(current))
+		combined = append(combined, prior...)
+		combined = append(combined, current...)
+		return flatten(combined)
+	}
 }
 
 func materializeSnapshotWithBatches(baseSnapshotJSON []byte, batches []ChangeBatch) ([]byte, error) {

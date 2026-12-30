@@ -4,6 +4,7 @@ package loans
 
 import (
 	"context"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -33,7 +34,7 @@ func drawable(p loans.Page) []loans.Row {
 func (v *view) ways(ctx context.Context, page rx.Getter[loans.Page]) h.Node {
 	return design.Showpiece(ctx, design.ShowpieceOpts{
 		ID: "loans", Title: kit.Fn(func(t *rx.Track) string { return first(ctx, drawable(page(t))) }),
-		Picture: design.WaysPicture(design.WaysOpts{Today: page(rx.Untracked()).Today, Ways: func(t *rx.Track) []design.Way {
+		Picture: design.WaysPicture(design.WaysOpts{Today: func(t *rx.Track) time.Time { return page(t).Today }, Ways: func(t *rx.Track) []design.Way {
 			rows := drawable(page(t))
 			rows = rows[:min(mostWays, len(rows))]
 			out := make([]design.Way, len(rows))
@@ -58,14 +59,14 @@ func first(ctx context.Context, rows []loans.Row) string {
 	if len(together) == 0 {
 		return i18n.T(ctx, "web.loans.ways.none")
 	}
-	loan, month := i18n.Str("loan", together[0].Name), i18n.Str("month", design.Month(together[0].Ends))
+	loan, month := design.Named("loan", together[0].Name), i18n.Str("month", design.Month(together[0].Ends))
 	switch {
 	case len(rows) == 1:
 		return i18n.T(ctx, "web.loans.ways.one", loan, month)
 	case len(together) == 1:
 		return i18n.T(ctx, "web.loans.ways.first", loan, month)
 	case len(together) == 2:
-		return i18n.T(ctx, "web.loans.ways.both", loan, i18n.Str("other", together[1].Name), month)
+		return design.Joined(i18n.T(ctx, "web.loans.ways.both", loan, design.Named("other", together[1].Name), month), together[1].Name)
 	}
 	return i18n.T(ctx, "web.loans.ways.together", month)
 }
@@ -80,7 +81,7 @@ func way(ctx context.Context, row loans.Row) design.Way {
 		out.Tone, out.Says = design.Bad, i18n.T(ctx, "web.loans.ways.never")
 		out.EndText, out.Ends = i18n.T(ctx, "web.loans.ways.never.end"), i18n.T(ctx, "web.loans.row.never", i18n.Str("payment", design.AmountText(row.Payment)))
 		return out
-	case row.Interest.IsZero():
+	case !row.Interest.IsPositive():
 		out.Says = i18n.T(ctx, "web.loans.row.free")
 	default:
 		out.Says = i18n.T(ctx, "web.loans.ways.interest", i18n.Str("interest", design.Whole(row.Interest)))

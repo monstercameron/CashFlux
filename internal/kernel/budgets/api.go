@@ -15,9 +15,13 @@ import (
 	"context"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
+
+// EverydayID is the id that every page and every address uses for the everyday amount of the flex method.
+const EverydayID = budgeting.EverydayID
 
 // API is everything a page can do with budgets.
 //
@@ -45,14 +49,20 @@ type API interface {
 	// Edit replaces a budget's details. A changed amount counts from the draft's day on; earlier
 	// periods keep theirs and amounts planned for later periods are replaced.
 	Edit(ctx context.Context, edit Edit) (kernel.Receipt, error)
-	// Remove deletes a budget. Transactions stay.
+	// Remove ends a budget with last month when past months still count it, or deletes it when
+	// no month is over yet. Transactions stay.
 	Remove(ctx context.Context, id string, stamp kernel.Stamp) (kernel.Receipt, error)
+	// RemoveWithHistory deletes a budget together with its past months. Transactions stay.
+	RemoveWithHistory(ctx context.Context, id string, stamp kernel.Stamp) (kernel.Receipt, error)
 
 	// Proposal works out a plan for a month. Its Plan is ready for SavePlan.
 	Proposal(ctx context.Context, ask PlanAsk) (Proposal, error)
 	// SavePlan creates and changes several budgets at once, all or none: a plan for next month,
 	// budgets built from past spending, a starter plan.
 	SavePlan(ctx context.Context, plan Plan) (kernel.Receipt, error)
+	// StartNow moves budgets whose start date lies after Day so they begin in Day's period instead.
+	// It changes nothing when no budget starts later, all in one commit that can be undone.
+	StartNow(ctx context.Context, day time.Time) (kernel.Receipt, error)
 	// AdjustPreview returns what AdjustAll would do.
 	AdjustPreview(ctx context.Context, adjustment Adjustment) (AdjustPreview, error)
 	// AdjustAll changes every budget of a member by a percentage.
@@ -61,8 +71,8 @@ type API interface {
 	Raise(ctx context.Context, raise Raise) (kernel.Receipt, error)
 	// Release lowers a period's amount to what is already spent.
 	Release(ctx context.Context, id string, stamp kernel.Stamp, day time.Time) (kernel.Receipt, error)
-	// CopyRaises repeats this period's raises of some budgets in the next period. One that already
-	// has a raise there keeps it.
+	// CopyRaises repeats the raises of some budgets, those of the last period that ended in the month of a day, in the
+	// period after it. One that already has a raise there keeps it.
 	CopyRaises(ctx context.Context, day time.Time, ids []string) (kernel.Receipt, error)
 
 	// CoverOffer works out where the money for budgets that need some could come from. Its moves are
@@ -222,6 +232,9 @@ type Edit struct {
 type Form struct {
 	Draft
 	Stamp kernel.Stamp
+	// CountsFrom is the day from which another amount would count. It is Day, or later when the week with it
+	// began in the month before, which keeps its figures.
+	CountsFrom time.Time
 	// CarriesFrom is the first day from which the budget takes money over; zero when it does not, or when
 	// nobody said since when.
 	CarriesFrom time.Time
@@ -254,6 +267,15 @@ type Plan struct {
 	// New budgets take their day from the plan. Their formula names need not be unique.
 	New     []Draft
 	Changes []Change
+	// Needs records category need/want marks changed while planning the month.
+	Needs []NeedChange
+}
+
+// NeedChange updates whether a spending category is a need or a want in a 50/30/20 plan.
+type NeedChange struct {
+	CategoryID string
+	Stamp      kernel.Stamp
+	Part       PlanPart
 }
 
 // Change is a new amount for a budget, which may be zero for a period without money.
@@ -261,7 +283,8 @@ type Change struct {
 	ID     string
 	Stamp  kernel.Stamp
 	Amount money.Money
-	// AlsoCountIDs are ids of categories the budget will count as well.
+	// AlsoCountIDs are ids of categories the budget will count as well. With them, and without any amount, the
+	// budget keeps the amounts it has.
 	AlsoCountIDs []string
 }
 
@@ -335,14 +358,27 @@ type CoverOffer struct {
 	Sources      []Source
 	Moves        []Move
 	Total, Short kernel.Total
+	// Lacking is what the budgets miss after the moves: of what was asked for, and never less than what
+	// they stay over or short for their bills.
+	Lacking kernel.Total
+	// NextGives reports whether FromNext can be asked for: not when a budget keeps what it has left or misses, nor
+	// while the income of a month gets what the one before left, because the next period then has it anyway.
+	NextGives bool
 }
 
 // Source is a budget that can give money. Those chosen share the amount by what they have to spare.
 type Source struct {
 	ID, Name string
 	Chosen   bool
-	// Free is what it can give and Kept what it holds back for its bills. After is Free less Gives.
+	// Free is the most it can give, and Kept what it holds back for its bills. After is what it has left once it gave,
+	// with what it keeps for its bills, as Page says it. That is more than Free less Gives when it keeps something for
+	// bills, or the smallest unit without which it would have no limit.
 	Free, Kept, Gives, After money.Money
+}
+
+// KeepsLast reports whether it gives all it can and has the smallest unit left, only because a budget needs a limit.
+func (s Source) KeepsLast() bool {
+	return s.Gives.IsPositive() && s.Gives == s.Free && s.Kept.IsZero() && s.After.Amount == 1
 }
 
 // Spread is an amount in the base currency for several savings accounts.
@@ -373,14 +409,31 @@ type Leftover struct {
 	// Due reports that there is something to move and that it has not been moved or skipped. There is
 	// nothing for a month that the records do not have from its first day on.
 	Due bool
-	// Found is what the budgets have left. Amount is the part that can be set aside; it is less
+	// Found is what the budgets of the rule have left together, but not more than Closing.Goes: what
+	// another budget is over is gone. Amount is the part that can be set aside; it is less
 	// when the goal's account does not hold enough, and zero when the goal can take nothing.
 	Found, Amount money.Money
 	// CarriedAsPool reports that the household already adds leftover to the next month's income.
 	CarriedAsPool bool
-	// Budgets and Goals are the choices for the rule. A budget's Amount is what it adds to Found.
+	// Incomplete reports that the records do not cover Month from its first day on, so what is left
+	// of the month is not known. When RecordsFrom is non-zero, it is the first day recorded.
+	// RecordsInMonth reports that RecordsFrom falls within Month itself.
+	Incomplete     bool
+	RecordsFrom    time.Time
+	RecordsInMonth bool
+	// Moved reports that the leftover of Month was already moved to a goal.
+	Moved *LeftoverMoved
+	// Skipped reports that the user chose to leave the leftover of Month where it is.
+	Skipped bool
+	// Budgets and Goals are the choices for the rule. A budget's Amount is what it has left by itself.
 	Budgets []LeftoverBudget
 	Goals   []Choice
+}
+
+// LeftoverMoved names the goal and amount when a month's leftover was already moved.
+type LeftoverMoved struct {
+	GoalID, GoalName string
+	Amount           money.Money
 }
 
 // LeftoverBudget is a budget that may give its leftover.
@@ -411,36 +464,42 @@ const (
 
 // The problems commands report.
 const (
-	ProblemName         = "budgets.problem.name"
-	ProblemOwner        = "budgets.problem.owner"
-	ProblemCounts       = "budgets.problem.counts"
-	ProblemCategory     = "budgets.problem.category"
-	ProblemDuplicate    = "budgets.problem.duplicate"
-	ProblemFormulaName  = "budgets.problem.formulaName"
-	ProblemPeriod       = "budgets.problem.period"
-	ProblemMethod       = "budgets.problem.method"
-	ProblemClass        = "budgets.problem.class"
-	ProblemAmount       = "budgets.problem.amount"
-	ProblemTooLarge     = "budgets.problem.tooLarge"
-	ProblemCurrency     = "budgets.problem.currency"
-	ProblemCarryPeriods = "budgets.problem.carryPeriods"
-	ProblemTarget       = "budgets.problem.target"
-	ProblemTargetAmount = "budgets.problem.targetAmount"
-	ProblemTargetDate   = "budgets.problem.targetDate"
-	ProblemGoal         = "budgets.problem.goal"
-	ProblemCustom       = "budgets.problem.custom"
-	ProblemPercent      = "budgets.problem.percent"
-	ProblemNothingLeft  = "budgets.problem.nothingLeft"
-	ProblemSource       = "budgets.problem.source"
-	ProblemSourceShort  = "budgets.problem.sourceShort"
-	ProblemNextShort    = "budgets.problem.nextShort"
-	ProblemFromNext     = "budgets.problem.fromNext"
-	ProblemUnavailable  = "budgets.problem.unavailable"
-	ProblemRate         = "budgets.problem.rate"
-	ProblemNoRoom       = "budgets.problem.noRoom"
-	ProblemLeftoverRate = "budgets.problem.leftoverRate"
-	ProblemIncome       = "budgets.problem.income"
-	ProblemMonths       = "budgets.problem.months"
+	ProblemName           = "budgets.problem.name"
+	ProblemOwner          = "budgets.problem.owner"
+	ProblemCounts         = "budgets.problem.counts"
+	ProblemCategory       = "budgets.problem.category"
+	ProblemIncomeCategory = "budgets.problem.incomeCategory"
+	ProblemDuplicate      = "budgets.problem.duplicate"
+	ProblemStartsLater    = "budgets.problem.startsLater"
+	ProblemNotBegun       = "budgets.problem.notBegun"
+	ProblemFormulaName    = "budgets.problem.formulaName"
+	ProblemPeriod         = "budgets.problem.period"
+	ProblemMethod         = "budgets.problem.method"
+	ProblemClass          = "budgets.problem.class"
+	ProblemAmount         = "budgets.problem.amount"
+	ProblemAmountOrZero   = "budgets.problem.amountOrZero"
+	ProblemTooLarge       = "budgets.problem.tooLarge"
+	ProblemTooSmall       = "budgets.problem.tooSmall"
+	ProblemCurrency       = "budgets.problem.currency"
+	ProblemCarryPeriods   = "budgets.problem.carryPeriods"
+	ProblemTarget         = "budgets.problem.target"
+	ProblemTargetAmount   = "budgets.problem.targetAmount"
+	ProblemTargetDate     = "budgets.problem.targetDate"
+	ProblemGoal           = "budgets.problem.goal"
+	ProblemCustom         = "budgets.problem.custom"
+	ProblemPercent        = "budgets.problem.percent"
+	ProblemNothingLeft    = "budgets.problem.nothingLeft"
+	ProblemSource         = "budgets.problem.source"
+	ProblemSourceShort    = "budgets.problem.sourceShort"
+	ProblemNextShort      = "budgets.problem.nextShort"
+	ProblemFromNext       = "budgets.problem.fromNext"
+	ProblemUnavailable    = "budgets.problem.unavailable"
+	ProblemRate           = "budgets.problem.rate"
+	ProblemNoRoom         = "budgets.problem.noRoom"
+	ProblemLeftoverRate   = "budgets.problem.leftoverRate"
+	ProblemIncome         = "budgets.problem.income"
+	ProblemMonths         = "budgets.problem.months"
+	ProblemFutureDay      = "budgets.problem.futureDay"
 )
 
 // The notices commands give.
@@ -449,4 +508,6 @@ const (
 	NoticeStandingCover = "budgets.notice.standingCover"
 	// NoticeLeftOut names an account that got nothing for want of an exchange rate.
 	NoticeLeftOut = "budgets.notice.leftOut"
+	// NoticeTooSmall names an account that got nothing because its share was smaller than its currency's smallest unit.
+	NoticeTooSmall = "budgets.notice.tooSmall"
 )

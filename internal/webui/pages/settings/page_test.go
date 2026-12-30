@@ -23,6 +23,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/settings"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
@@ -30,11 +31,13 @@ import (
 // fake is the made-up household, with answers of the test in place of some of its own.
 type fake struct {
 	settings.API
-	mu     sync.Mutex
-	index  *settings.Page
-	status *settings.SyncStatus
-	lock   *settings.LockStatus
-	forgot bool
+	mu         sync.Mutex
+	index      *settings.Page
+	status     *settings.SyncStatus
+	conflict   *settings.Conflict
+	resolveErr error
+	lock       *settings.LockStatus
+	forgot     bool
 	// calls are the commands that arrived, in order.
 	calls []string
 }
@@ -86,9 +89,22 @@ func (f *fake) setStatus(status *settings.SyncStatus) {
 
 func (f *fake) SyncNow(context.Context) error { f.called("sync"); return nil }
 
+func (f *fake) Conflict(ctx context.Context) (settings.Conflict, error) {
+	f.mu.Lock()
+	c := f.conflict
+	f.mu.Unlock()
+	if c != nil {
+		return *c, nil
+	}
+	return f.API.Conflict(ctx)
+}
+
 func (f *fake) Resolve(_ context.Context, id string, how settings.Resolution) error {
 	f.called("resolve " + id + " " + string(how))
-	return nil
+	f.mu.Lock()
+	err := f.resolveErr
+	f.mu.Unlock()
+	return err
 }
 
 func (f *fake) SetBase(ctx context.Context, draft settings.BaseDraft, stamp kernel.Stamp) (kernel.Receipt, error) {
@@ -180,11 +196,11 @@ func TestAnswers(t *testing.T) {
 	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
 	backup := today.AddDate(0, 0, -7)
 	for want, opening := range map[string]settings.Opening{
-		"Your data is synced. Your last backup is from Dec 14.":                                                      {Synced: true, Backup: backup},
-		"Sync is off; your data stays on this device unless you use an AI feature. Your last backup is from Dec 14.": {Backup: backup},
-		"Your data is synced, but there is no backup yet.":                                                           {Synced: true},
-		"Sync is off; your data stays on this device unless you use an AI feature, and there is no backup yet.":      {},
-		"You are looking at the sample household. Nothing here is yours yet.":                                        {Sample: true, Backup: backup},
+		"Your records are synced with the server. Your last backup is from Dec 14.": {Synced: true, Backup: backup},
+		"Sync is off; only AI features send data. Last backup: Dec 14.":             {Backup: backup},
+		"Your records are synced with the server, but there is no backup yet.":      {Synced: true},
+		"Sync is off; only AI features send data, and there is no backup yet.":      {},
+		"You are looking at the sample household. Nothing here is yours yet.":       {Sample: true, Backup: backup},
 	} {
 		s, _ := open(t, "/settings", func(f *fake) { f.index = &settings.Page{Today: today, CanEdit: true, Opening: opening} })
 		s.WaitFor("the answer", has(s, want))
@@ -195,7 +211,7 @@ func TestIndexAndAttention(t *testing.T) {
 	s := onPhone(t, "/settings")
 	s.WaitFor("the missing rate", has(s, "There is no exchange rate for CHF, so 2 accounts are not counted."))
 	s.WaitFor("the old rate", has(s, "1 exchange rate is older than 30 days."))
-	for _, text := range []string{"How we count", "For you", "Your data", "USD, 3 rates", "10 of 11 are on", "2 workspaces"} {
+	for _, text := range []string{"How we count", "The app", "Your data", "USD, 3 rates", "13 of 14 are on", "2 workspaces"} {
 		if !has(s, text)() {
 			t.Errorf("%q is missing in:\n%s", text, s.Text())
 		}
@@ -285,16 +301,38 @@ func TestLookUpLeavesOutWhatIsFar(t *testing.T) {
 	s.WaitFor("the one that was not, as it was", has(s, "0.0064 USD"))
 }
 
+// noFields is a household that has no fields of its own yet.
+type noFields struct{ settings.API }
+
+func (noFields) Fields(context.Context) (settings.Fields, error) {
+	return settings.Fields{CanEdit: true}, nil
+}
+
+// On a phone the title of the section is the title of the page, and the next heading is the one below it.
+func TestTheFirstFieldIsOfferedRightBelowTheTitle(t *testing.T) {
+	for phone, want := range map[bool]string{true: "h2", false: "h3"} {
+		s, _ := openAt(t, phone, "/settings?view=fields", func(f *fake) { f.API = noFields{f.API} })
+		s.WaitFor("the offer", has(s, "Keep a note of what matters to you"))
+		var found bool
+		for _, heading := range s.QueryAll(want) {
+			found = found || strings.Contains(heading.Text(), "Keep a note")
+		}
+		if !found {
+			t.Errorf("on a phone %t the offer is no %s", phone, want)
+		}
+	}
+}
+
 func TestFields(t *testing.T) {
 	s, _ := open(t, "/settings?view=fields")
 	s.Press("button", "Add field")
-	s.Press("button", "Save field")
+	s.PressInDrawer("Add field")
 	s.WaitFor("the missing name", refused(s))
 	s.Fill("Name", "Warranty until")
-	s.Press("button", "Save field")
+	s.PressInDrawer("Add field")
 	s.WaitFor("the field", has(s, "Warranty until"))
 	s.Press("link", "Card runs out")
-	s.Press("button", "Remove field")
+	s.Press("button", "Delete field")
 	s.WaitFor("the field to go", gone(s, "Card runs out"))
 }
 
@@ -323,7 +361,7 @@ func TestSync(t *testing.T) {
 	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
 	for state, want := range map[settings.SyncState]string{
 		settings.SyncSetup:     "Sync is not set up completely yet.",
-		settings.SyncDone:      "Everything is synced.",
+		settings.SyncDone:      "All records are synced.",
 		settings.SyncRunning:   "Syncing 12 changes.",
 		settings.SyncOffline:   "Waiting for a connection. You can go on working.",
 		settings.SyncConflict:  "This device and the server have different changes.",
@@ -341,12 +379,57 @@ func TestSync(t *testing.T) {
 	}
 }
 
+// Sync is set up on each device, but what it does is not "only on this device".
+func TestSyncIsNotCalledAMatterOfOneDevice(t *testing.T) {
+	s, _ := open(t, "/settings?view=cloud", func(f *fake) {
+		f.status = &settings.SyncStatus{State: settings.SyncDone, On: true, Account: "ana", Server: "sync.example"}
+	})
+	s.WaitFor("the state", has(s, "All records are synced."))
+	if !has(s, "Each device is set up on its own.")() || has(s, "Only on this device.")() {
+		t.Errorf("the line under the title reads like the opposite of the state:\n%s", s.Text())
+	}
+}
+
+// The contents of files are not synced (internal/appstate/ownfiles.go). The section says so before
+// somebody turns sync on and as long as it is on.
+func TestSyncSaysThatFilesAreNotSynced(t *testing.T) {
+	const want = "Files you add are not synced. Each one stays on the device where you added it. The rows of a table file do go along, because tiles show them."
+	for name, status := range map[string]settings.SyncStatus{
+		"off": {State: settings.SyncOff},
+		"on":  {State: settings.SyncDone, On: true, Account: "ana", Server: "sync.example"},
+	} {
+		s, _ := open(t, "/settings?view=cloud", func(f *fake) { f.status = &status })
+		s.WaitFor(name, has(s, want))
+	}
+}
+
 func TestConflict(t *testing.T) {
 	s, api := open(t, "/settings?view=cloud&open=conflict")
 	s.WaitFor("the difference", has(s, "$400 here, $450 on the server"))
 	s.Press("button", "Combine both")
 	s.WaitFor("the command", api.has("resolve example combine"))
 	s.WaitFor("the message", has(s, "Settled. Both copies are under Backup and files."))
+}
+
+func TestConflictEmptyDifferencesShowsFallback(t *testing.T) {
+	s, _ := open(t, "/settings?view=cloud&open=conflict", func(f *fake) {
+		f.conflict = &settings.Conflict{ID: "kv-only"}
+	})
+	s.WaitFor("the fallback row", has(s, "Other saved settings"))
+	s.WaitFor("the detail", has(s, "Changed here and on the server"))
+}
+
+func TestConflictResolveReturningErrConflictDoesNotSaySettled(t *testing.T) {
+	s, api := open(t, "/settings?view=cloud&open=conflict", func(f *fake) {
+		f.resolveErr = kernel.ErrConflict
+	})
+	s.WaitFor("the difference", has(s, "$400 here, $450 on the server"))
+	s.Press("button", "Keep this device's")
+	s.WaitFor("the command", api.has("resolve example here"))
+	s.WaitFor("the conflict stays open", has(s, "Settle the differences"))
+	if has(s, "Settled. Both copies are under Backup and files.")() {
+		t.Fatalf("page falsely said Settled when Resolve returned ErrConflict:\n%s", s.Text())
+	}
 }
 
 // Setting sync up goes through its steps, and says what will be sent before anything is.
@@ -364,7 +447,7 @@ func TestConnect(t *testing.T) {
 	s.Press("button", "Next")
 	s.WaitFor("what will be sent", has(s, "Home with 9 accounts and 4,112 transactions will be sent to sync.example."))
 	s.Press("button", "Start sync")
-	s.WaitFor("sync", has(s, "Everything is synced."))
+	s.WaitFor("sync", has(s, "All records are synced."))
 }
 
 func TestLock(t *testing.T) {
@@ -373,6 +456,29 @@ func TestLock(t *testing.T) {
 	s.Fill("Present passcode", "7294")
 	s.Press("button", "Turn off the lock")
 	s.WaitFor("no lock", has(s, "CashFlux opens without a passcode."))
+}
+
+// The button that opened the drawer goes with the lock, or comes with it. The keyboard goes on at the section.
+func TestTheFocusStaysWithTheLock(t *testing.T) {
+	s, _ := open(t, "/settings?view=vault")
+	led := func() bool {
+		title, _ := s.QueryAll("[data-topic-title]")[0].Attr("id")
+		return title != "" && s.FocusedID() == title
+	}
+	s.WaitFor("the lock", has(s, "CashFlux asks for"))
+	s.Press("button", "Turn off")
+	s.WaitFor("the question", has(s, "2 saved sign-ins are deleted."))
+	s.Fill("Present passcode", "7294")
+	s.Press("button", "Turn off the lock")
+	s.WaitFor("no lock", has(s, "CashFlux opens without a passcode."))
+	s.WaitFor("the focus on the section", led)
+	s.Press("button", "Set a passcode")
+	s.WaitFor("the form", has(s, "Type it again"))
+	s.Fill("New passcode", "secret-pass-42")
+	s.Fill("Type it again", "secret-pass-42")
+	s.Press("button", "Save passcode")
+	s.WaitFor("the lock again", has(s, "CashFlux asks for"))
+	s.WaitFor("the focus on the section again", led)
 }
 
 // Locking sooner is saved at once. Locking later asks for the passcode, and without it nothing changes.
@@ -540,6 +646,18 @@ func TestSettingsSaveAtOnce(t *testing.T) {
 	})
 }
 
+// The style with the name of the month was shown as "Dec 21, 2026" in the Spanish app, which writes "21 dic 2026".
+func TestTheExampleOfADateIsInTheLanguageOfTheApp(t *testing.T) {
+	before := design.Language()
+	design.SetLanguage("es")
+	t.Cleanup(func() { design.SetLanguage(before) })
+	s, _ := open(t, "/settings?view=calendar")
+	s.WaitFor("the date styles", has(s, "21/12/2026"))
+	if !has(s, "21 dic 2026")() || has(s, "Dec 21, 2026")() {
+		t.Errorf("the example is not in Spanish: %s", s.Text())
+	}
+}
+
 func TestDateStyle(t *testing.T) {
 	s, api := open(t, "/settings?view=calendar")
 	s.WaitFor("the date style control", func() bool { return len(s.QueryAll(`[data-setting="dateStyle"] select`)) == 1 })
@@ -656,6 +774,57 @@ func (v viewer) Safety(ctx context.Context) (settings.Safety, error) {
 	return out, err
 }
 
+func (v viewer) Fields(ctx context.Context) (settings.Fields, error) {
+	out, err := v.API.Fields(ctx)
+	out.CanEdit = false
+	return out, err
+}
+
+func (v viewer) Alerts(ctx context.Context) (settings.Alerts, error) {
+	out, err := v.API.Alerts(ctx)
+	out.CanEdit = false
+	return out, err
+}
+
+func (v viewer) Appearance(ctx context.Context) (settings.Appearance, error) {
+	out, err := v.API.Appearance(ctx)
+	out.CanEdit = false
+	return out, err
+}
+
+// yen keeps the books of the example in yen, with a dollar and a dinar that still need a rate.
+type yen struct{ settings.API }
+
+func (y yen) Currencies(ctx context.Context) (settings.Currencies, error) {
+	out, err := y.API.Currencies(ctx)
+	out.Base, out.Rates, out.Choices = "JPY", []settings.Rate{{Code: "KWD"}, {Code: "USD"}}, []string{"KWD", "USD", "EUR"}
+	return out, err
+}
+
+// The form said "In JPY, such as 1.08" for a dollar, which is about 150 yen, so that a rate the wrong way round
+// looked right. The example fits the two currencies, and one that is not known is left out.
+func TestTheExampleOfARateFitsItsCurrencies(t *testing.T) {
+	inYen := func(f *fake) { f.API = yen{f.API} }
+	for _, c := range []struct {
+		open string
+		with []func(*fake)
+		want string
+	}{
+		{"USD", []func(*fake){inYen}, "In JPY, such as 150"},
+		{"KWD", []func(*fake){inYen}, "In JPY"},
+		{"new", []func(*fake){inYen}, "In JPY. For example, 1 USD is worth about 150."},
+		{"EUR", nil, "In USD, such as 1.1"},
+		{"new", nil, "In USD. For example, 1 EUR is worth about 1.1."},
+	} {
+		s, _ := open(t, "/settings?view=currencies&open="+c.open, c.with...)
+		s.WaitFor("the form", has(s, "is worth"))
+		s.WaitFor(c.want, has(s, c.want))
+		if has(s, "such as 1.08")() || c.open == "KWD" && has(s, "In JPY, such as")() {
+			t.Errorf("%s: another example", c.open)
+		}
+	}
+}
+
 // Somebody who may only look sees the rates and can back up, but changes and replaces nothing.
 func TestViewOnly(t *testing.T) {
 	look := func(f *fake) { f.API = viewer{f.API} }
@@ -675,8 +844,29 @@ func TestViewOnly(t *testing.T) {
 	if has(s, "Bring in a file")() || has(s, "Go back")() {
 		t.Error("something can be replaced")
 	}
-	s, _ = open(t, "/settings?view=data&open=restore", look)
-	s.WaitFor("nothing behind the address", has(s, "Close"))
+	if links := s.QueryAll(`a[href="/settings?view=alerts&open=backup"]`); len(links) > 0 {
+		t.Error("the form of the reminder is offered")
+	}
+	for _, addr := range []string{
+		"/settings?view=currencies&open=new",
+		"/settings?view=currencies&open=base",
+		"/settings?view=fields&open=new",
+		"/settings?view=alerts&open=ages",
+		"/settings?view=data&open=restore",
+		"/settings?view=erase&open=sample",
+		"/settings?view=appearance&open=colours",
+	} {
+		t.Run(addr, func(t *testing.T) {
+			s, _ := open(t, addr, look)
+			s.WaitFor("view-only drawer", func() bool {
+				dialogs := s.QueryAll(`[role="dialog"]`)
+				return len(dialogs) == 1 && strings.Contains(dialogs[0].Text(), "You can look at this page, but not change it.")
+			})
+			if strings.Contains(s.Text(), "This no longer exists") {
+				t.Errorf("%s showed 'This no longer exists' to a viewer", addr)
+			}
+		})
+	}
 }
 
 // What this version of the app cannot do says so, and offers nothing to press.
@@ -774,13 +964,92 @@ func TestDeviceOfflineSentenceUpdatesAndBeforeCopyRow(t *testing.T) {
 
 func TestFieldSelectsHaveNoChooseOnePlaceholder(t *testing.T) {
 	s, _ := open(t, "/settings?view=fields&open=new")
-	s.WaitFor("custom field form", has(s, "Save field"))
+	s.WaitFor("custom field form", has(s, "Add field"))
 	if selects := s.QueryAll(`[role="dialog"] select`); len(selects) < 2 {
 		t.Fatalf("got %d selects, want at least 2", len(selects))
 	}
 	for _, opt := range s.QueryAll(`[role="dialog"] select option`) {
 		if strings.TrimSpace(opt.Text()) == "Choose one" {
 			t.Errorf("field select contains redundant Choose one option: %q", opt.Text())
+		}
+	}
+}
+
+type slowPageAPI struct {
+	settings.API
+	gate chan struct{}
+}
+
+func (s slowPageAPI) Page(ctx context.Context) (settings.Page, error) {
+	select {
+	case <-s.gate:
+	case <-ctx.Done():
+		return settings.Page{}, ctx.Err()
+	}
+	return s.API.Page(ctx)
+}
+
+// TestOpeningPendingWhileLoading pins R7-13-2: Settings reserves opening space while its initial
+// reads are in flight so the list of sections does not shift down when the answer arrives.
+func TestOpeningPendingWhileLoading(t *testing.T) {
+	slow := slowPageAPI{API: page.WholeExample(), gate: make(chan struct{})}
+	s := webuitest.New(t).Open(t, "/settings", "/settings", page.Page(slow), page.Copy)
+	if len(s.QueryAll(`[data-pending="true"]`)) == 0 {
+		close(slow.gate)
+		t.Fatal("settings opening did not mark data-pending=true while loading")
+	}
+	close(slow.gate)
+	s.WaitFor("settled opening", func() bool {
+		return len(s.QueryAll(`[data-pending="true"]`)) == 0 && len(s.QueryAll("[data-answer]")) == 1
+	})
+}
+
+type checksAPI struct {
+	settings.API
+	findings []settings.Finding
+}
+
+func (c checksAPI) Checks(context.Context) ([]settings.Finding, error) { return c.findings, nil }
+
+func TestChecksRenderEveryFindingKind(t *testing.T) {
+	all := []settings.Finding{
+		{ID: "noAccount:a", Kind: settings.FindingNoAccount, Name: "Cinema", Count: 1, Href: "/transactions?month=2026-03&open=t3"},
+		{ID: "noCategory:c", Kind: settings.FindingNoCategory, Name: "Corner shop", Count: 3, Href: "/transactions?month=2026-03&open=t1"},
+		{ID: "half:t4", Kind: settings.FindingHalf, Name: "To savings", Count: 1, Href: "/transactions?month=2026-03&open=t4"},
+		{ID: "noFile:f1", Kind: settings.FindingNoFile, Name: "Lease", Count: 1, Href: "/artifacts"},
+		{ID: "files:elsewhere", Kind: settings.FindingElsewhere, Count: 24, Href: "/artifacts?show=elsewhere"},
+		{ID: "files:notHere", Kind: settings.FindingNotHere, Count: 1, Href: "/artifacts?show=elsewhere"},
+		{ID: "noMember:m1", Kind: settings.FindingNoMember, Name: "Bakery", Count: 2, Href: "/transactions?month=2026-03&open=t2"},
+		{ID: "unnamed:g1", Kind: settings.FindingUnnamed, Name: "", Count: 1, Href: "/goals?open=g1"},
+		{ID: "emptyBudget:b1", Kind: settings.FindingEmptyBudget, Name: "Hobbies", Count: 1, Href: "/budgets?open=b1"},
+		{ID: "paidTwice:rent", Kind: settings.FindingPaidTwice, Name: "Rent", Count: 1, Href: "/recurring?open=rent"},
+		{ID: "paidTwice:gym", Kind: settings.FindingPaidTwice, Name: "Gym", Count: 2, Href: "/recurring?open=gym"},
+		{ID: "transferExtras:tr1", Kind: settings.FindingTransferExtras, Name: "Move", Count: 1, Href: "/transactions?month=2026-03&open=tr1"},
+		{ID: "splitCategory:sp1", Kind: settings.FindingSplitCategory, Name: "Market", Count: 1, Href: "/transactions?month=2026-03&open=sp1"},
+		{ID: "categoryDirection:ex1", Kind: settings.FindingCategoryDirection, Name: "Shop", Count: 1, Href: "/transactions?month=2026-03&open=ex1"},
+		{ID: "moneyBackCategory:mb1", Kind: settings.FindingMoneyBackCategory, Name: "Refund", Count: 1, Href: "/transactions?month=2026-03&open=mb1"},
+	}
+	s := webuitest.New(t).Open(t, "/settings", "/settings?view=data&open=check", page.Page(checksAPI{API: page.WholeExample(), findings: all}), page.Copy)
+	s.WaitFor("findings loaded", has(s, "Gym"))
+	text := s.Text()
+	if strings.Contains(text, "web.settings.check.") {
+		t.Fatalf("raw copy key rendered in Check the records drawer:\n%s", text)
+	}
+	for _, want := range []string{
+		"A due date paid more than once", "2 due dates paid more than once",
+		"24 files are on another device", "1 file is not on this device", "Its file is missing from this device",
+		"A transfer with a category, bill or money-back mark",
+		"A split payment with an extra category of its own",
+		"Spending filed in an income category",
+		"Money back in an income category or on outgoing money",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in drawer:\n%s", want, text)
+		}
+	}
+	for _, want := range all {
+		if len(s.QueryAll(`a[href="`+want.Href+`"]`)) == 0 {
+			t.Errorf("missing link to %s for %s", want.Href, want.ID)
 		}
 	}
 }

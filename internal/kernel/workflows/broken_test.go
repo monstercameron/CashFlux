@@ -58,7 +58,7 @@ func TestUnreadableRecordsStopACommand(t *testing.T) {
 		{"goals", "roof", []func(*testing.T, workflows.OldAPI) error{forGoal}},
 		{"recurring", "broken", []func(*testing.T, workflows.OldAPI) error{runDue}},
 		{"settings", "app", []func(*testing.T, workflows.OldAPI) error{page, check, add, save, sweep, runDue, run}},
-		{"settingskv", "cashflux:prefs", []func(*testing.T, workflows.OldAPI) error{page, add, sweep, run}},
+		{"settingskv", "cashflux:prefs", []func(*testing.T, workflows.OldAPI) error{add, sweep, run}},
 	} {
 		t.Run(test.table, func(t *testing.T) {
 			f, api := household(t,
@@ -80,6 +80,27 @@ func TestUnreadableRecordsStopACommand(t *testing.T) {
 				t.Error("something was saved")
 			}
 		})
+	}
+}
+
+// A saved value that nobody can read stops only the workflow that needs it. What somebody enters is saved, and the page
+// says why the workflow does nothing.
+func TestAnUnreadableValueStopsOnlyTheWorkflow(t *testing.T) {
+	f, api := members(t, flow("rich", workflow.TriggerTxnAdded, when("net_worth > -1000000"), todo("Celebrate")), flow("plain", workflow.TriggerTxnAdded, todo("Look at {payee}")))
+	unreadable(f)
+	f.Store.Write(t, "settingskv", "cashflux:prefs", "{")
+	change(t, f, func(tx *kernel.Tx) error {
+		return kernel.Put(tx, kernel.Transactions, purchase("1", "Shop", -500))
+	})
+	if got := kerneltest.All(t, f, kernel.Tasks); len(got) != 1 || got[0].Title == "Celebrate" {
+		t.Errorf("only the plain workflow can work, got %+v", got)
+	}
+	if _, err := api.Page(t.Context()); err != nil {
+		t.Errorf("the page does not open: %v", err)
+	}
+	run, err := api.Try(t.Context(), formOf(t, api, workflows.Seed{WorkflowID: "rich"}).Draft)
+	if err != nil || run.Reason != kernel.ProblemUnreadable || !run.Failed {
+		t.Errorf("a rehearsal says %+v, %v", run, err)
 	}
 }
 
@@ -126,7 +147,7 @@ func TestUnreadableRecordsStopThePages(t *testing.T) {
 		{"accounts", "broken", append([]string{"runs", "round-up", "run"}, everything...)},
 		{"categories", "broken", append([]string{"runs", "round-up", "run"}, everything...)},
 		{"settings", "app", append([]string{"runs", "round-up", "run"}, everything...)},
-		{"settingskv", "cashflux:prefs", append([]string{"runs", "round-up", "forget", "run"}, everything...)},
+		{"settingskv", "cashflux:prefs", []string{"add", "edit", "turn on", "round-up", "forget", "run"}}, // looking goes on, with the usual preferences
 		{"customfielddefs", "broken", everything},
 		{"transactions", "broken", everything},
 		{"goals", "broken", everything},

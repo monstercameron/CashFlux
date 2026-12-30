@@ -60,15 +60,58 @@ func (e *whole) SignIn(_ context.Context, draft settings.SignInDraft) error {
 	if len(draft.Password) < 4 {
 		return refused("password", settings.ProblemSignIn)
 	}
-	return e.change(func() error { e.sync.Account, e.service.ServerReady = draft.Name, true; return nil })
+	return e.change(func() error {
+		e.sync.Account, e.service.ServerReady, e.sync.NewCode = draft.Name, true, draft.New
+		return nil
+	})
+}
+
+// CodeFile is what "Save as a text file" saves.
+func CodeFile(ctx context.Context, code settings.RecoveryCode) settings.File {
+	return codeFile(ctx, code)
+}
+
+func (e *whole) ResetPassword(_ context.Context, draft settings.ResetDraft) error {
+	if draft.Code != "MFRGG2LTEBUW4IDP" {
+		return refused("code", settings.ProblemCodeRefused)
+	}
+	return e.change(func() error {
+		e.sync.Account, e.service.ServerReady, e.sync.NewCode = draft.Name, true, true
+		return nil
+	})
+}
+
+func (e *whole) RecoveryCode(context.Context) (settings.RecoveryCode, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !e.sync.NewCode {
+		return settings.RecoveryCode{}, nil
+	}
+	return settings.RecoveryCode{Server: e.sync.Server, Account: e.sync.Account, Code: "MFRGG2LTEBUW4IDP"}, nil
+}
+
+func (e *whole) RecoverySaved(_ context.Context, seen settings.RecoveryCode, saved bool) error {
+	return e.change(func() error {
+		if seen.Code != "" && !saved {
+			return refused("saved", settings.ProblemCodeNotSaved)
+		}
+		e.sync.NewCode = false
+		return nil
+	})
 }
 
 func (e *whole) StartSync(context.Context, string) error {
 	return e.change(func() error {
-		e.sync.State, e.sync.Last, e.sync.Step, e.safety.Synced = settings.SyncDone, exampleToday, "", true
+		e.sync.State, e.sync.On, e.sync.Last, e.sync.Step, e.safety.Synced = settings.SyncDone, true, exampleToday, "", true
 		e.sync.Devices = []settings.SyncDevice{{ID: "this", Name: "Laptop in the kitchen", This: true, Last: exampleToday}, {ID: "phone", Name: "Ben's phone", Last: exampleToday.AddDate(0, 0, -1)}}
 		return nil
 	})
+}
+
+func (e *whole) JoinSync(ctx context.Context, id, _ string) error { return e.StartSync(ctx, id) }
+
+func (e *whole) Reprotect(context.Context) error {
+	return e.change(func() error { e.sync.Protection = settings.ProtectionFine; return nil })
 }
 
 func (e *whole) Unlock(ctx context.Context, passcode string) error {
@@ -92,13 +135,16 @@ func (e *whole) Resolve(ctx context.Context, _ string, _ settings.Resolution) er
 
 func (e *whole) signedOut() error {
 	return e.change(func() error {
-		e.sync = settings.SyncStatus{Today: exampleToday, Household: e.sync.Household, Here: e.sync.Here}
+		e.sync = settings.SyncStatus{Today: exampleToday, CanEdit: true, Household: e.sync.Household, Here: e.sync.Here}
 		e.service.ServerReady, e.safety.Synced = false, false
 		return nil
 	})
 }
 
-func (e *whole) SignOut(context.Context) error  { return e.signedOut() }
+func (e *whole) SignOut(context.Context) (settings.Exit, error) {
+	return settings.Exit{Deleted: true, Told: true}, e.signedOut()
+}
+
 func (e *whole) StopSync(context.Context) error { return e.signedOut() }
 
 func (e *whole) SignOutDevice(_ context.Context, id string) error {
@@ -112,7 +158,7 @@ func (e *whole) SetPassword(_ context.Context, draft settings.PasswordDraft) err
 	if len(draft.New) < 12 {
 		return refused("new", settings.ProblemPassword)
 	}
-	return nil
+	return e.change(func() error { e.sync.NewCode = true; return nil })
 }
 
 func (e *whole) DeleteServerCopy(_ context.Context, name string) error {
@@ -144,6 +190,8 @@ func (e *whole) SetPasscode(_ context.Context, draft settings.PasscodeDraft) err
 			return refused("old", settings.ProblemPasscode)
 		case len(draft.New) < 4:
 			return refused("new", settings.ProblemWeak)
+		case (draft.ForSync || e.sync.On) && settings.PassphraseProblem(draft.New) != "":
+			return refused("new", settings.PassphraseProblem(draft.New))
 		}
 		if e.lock.Paused && draft.Forgot && e.lock.ClosedSignIns {
 			e.signIns = nil

@@ -19,8 +19,13 @@ func reset() {
 	cache = map[string]string{}
 	pending = map[string]int{}
 	readErrors = map[string]error{}
-	mu.Unlock()
+	if dbOnClose.Truthy() {
+		dbOnClose.Release()
+		dbOnClose = js.Func{}
+	}
 	db = js.Value{}
+	dbClosed = false
+	mu.Unlock()
 	durable, ready, secureLocked = false, false, false
 	secureInitErr = nil
 	secureKeys = nil

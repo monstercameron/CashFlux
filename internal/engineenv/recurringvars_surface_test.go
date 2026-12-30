@@ -9,7 +9,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/recurringview"
 )
 
 func TestAddRecurringVars(t *testing.T) {
@@ -88,15 +87,11 @@ func TestRecurringVarsMatchBillsPageRoundingAndMissingFX533(t *testing.T) {
 		{ID: "paused", Label: "Paused", Amount: money.New(-5000, "USD"), Cadence: domain.CadenceMonthly, NextDue: now, Paused: true},
 	}
 	vars := Vars(Data{Recurring: recs, Rates: rates, Now: now})
-	billsModel := recurringview.Build(recs, now, "USD", rates)
-	if !billsModel.MonthlyAvailable || billsModel.MonthlyOut != 17875 {
-		t.Fatalf("billsModel.MonthlyOut = %d (avail=%v), want 17875", billsModel.MonthlyOut, billsModel.MonthlyAvailable)
+	if got := vars["recurring_monthly_out"]; got != 178.75 {
+		t.Fatalf("recurring_monthly_out = %v, want 178.75", got)
 	}
-	if got := vars["recurring_monthly_out"]; got != float64(billsModel.MonthlyOut)/100 {
-		t.Fatalf("recurring_monthly_out = %v, want %v (match Bills page)", got, float64(billsModel.MonthlyOut)/100)
-	}
-	if got := vars["recurring_monthly_net"]; got != float64(billsModel.MonthlyNet)/100 {
-		t.Fatalf("recurring_monthly_net = %v, want %v", got, float64(billsModel.MonthlyNet)/100)
+	if got := vars["recurring_monthly_net"]; got != -178.75 {
+		t.Fatalf("recurring_monthly_net = %v, want -178.75", got)
 	}
 	if got := vars["recurring_coffee_monthly"]; got != -152.08 {
 		t.Fatalf("recurring_coffee_monthly = %v, want -152.08", got)

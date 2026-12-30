@@ -180,7 +180,17 @@ func (e *example) Form(_ context.Context, id string) (loans.Form, error) {
 	if s == nil {
 		return loans.Form{}, kernel.ErrNotFound
 	}
-	return loans.Form{Edit: loans.Edit{Terms: s.Terms}, Name: s.name, Currency: s.code, Mortgage: s.kind == mortgage, CanEdit: true}, nil
+	return loans.Form{Edit: loans.Edit{Terms: s.Terms}, Name: s.name, Currency: s.code, Today: exampleDay, Mortgage: s.kind == mortgage, CanEdit: true}, nil
+}
+
+func (e *example) PreviewTerms(_ context.Context, terms loans.Terms) (loans.TermsPreview, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	s := e.find(terms.AccountID)
+	if s == nil {
+		return loans.TermsPreview{}, kernel.ErrNotFound
+	}
+	return loans.TermsPreview{OwedChange: money.Zero(s.code)}, nil
 }
 
 func (e *example) SetTerms(_ context.Context, edit loans.Edit) (kernel.Receipt, error) {
@@ -201,5 +211,9 @@ func (e *example) SetTerms(_ context.Context, edit loans.Edit) (kernel.Receipt, 
 		return kernel.Receipt{}, err
 	}
 	s.Terms = edit.Terms
+	return kernel.Receipt{}, nil
+}
+
+func (e *example) UseEstimate(context.Context, string, time.Time) (kernel.Receipt, error) {
 	return kernel.Receipt{}, nil
 }

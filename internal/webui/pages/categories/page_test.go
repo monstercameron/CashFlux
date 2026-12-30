@@ -9,7 +9,9 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
@@ -20,6 +22,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/categories"
+	"github.com/monstercameron/CashFlux/internal/money"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/categories"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
@@ -31,11 +34,16 @@ type fake struct {
 	page   func(*categories.Page)
 	record func(*categories.Details)
 
-	mu      sync.Mutex
-	drafts  []categories.Draft
-	merges  []categories.Merge
-	removed []string
-	refuse  error
+	mu          sync.Mutex
+	drafts      []categories.Draft
+	merges      []categories.Merge
+	removed     []string
+	refuse      error
+	editErr     func(categories.Draft) error
+	formHook    func(*categories.Form)
+	pageHook    func(categories.View)
+	effects     *categories.Effects     // what TryMerge says, instead of the examples
+	editEffects *categories.EditEffects // what TryEdit says, instead of the examples
 	// taken is a category somebody else adds with the name of the first new one.
 	taken *categories.Choice
 }
@@ -43,6 +51,9 @@ type fake struct {
 func examples() *fake { return &fake{API: page.Example()} }
 
 func (f *fake) Page(ctx context.Context, view categories.View) (categories.Page, error) {
+	if f.pageHook != nil {
+		f.pageHook(view)
+	}
 	out, err := f.API.Page(ctx, view)
 	if f.page != nil {
 		f.page(&out)
@@ -72,7 +83,20 @@ func (f *fake) Add(ctx context.Context, d categories.Draft) (kernel.Receipt, err
 	return f.save(ctx, d, f.API.Add)
 }
 
+func (f *fake) Form(ctx context.Context, id, partOfID string) (categories.Form, error) {
+	out, err := f.API.Form(ctx, id, partOfID)
+	if f.formHook != nil {
+		f.formHook(&out)
+	}
+	return out, err
+}
+
 func (f *fake) Edit(ctx context.Context, d categories.Draft) (kernel.Receipt, error) {
+	if f.editErr != nil {
+		if err := f.editErr(d); err != nil {
+			return kernel.Receipt{}, err
+		}
+	}
 	return f.save(ctx, d, f.API.Edit)
 }
 
@@ -84,6 +108,20 @@ func (f *fake) Merge(ctx context.Context, m categories.Merge) (categories.Merged
 		return categories.Merged{}, &categories.NameInUseError{By: *f.taken}
 	}
 	return f.API.Merge(ctx, m)
+}
+
+func (f *fake) TryMerge(ctx context.Context, m categories.Merge) (categories.Effects, error) {
+	if f.effects != nil {
+		return *f.effects, nil
+	}
+	return f.API.TryMerge(ctx, m)
+}
+
+func (f *fake) TryEdit(ctx context.Context, d categories.Draft) (categories.EditEffects, error) {
+	if f.editEffects != nil {
+		return *f.editEffects, nil
+	}
+	return f.API.TryEdit(ctx, d)
 }
 
 func (f *fake) Remove(ctx context.Context, id string, stamp kernel.Stamp) (categories.Removed, error) {
@@ -157,6 +195,20 @@ func TestEmpty(t *testing.T) {
 	s.Find("button", "Start with a ready set")
 }
 
+func TestEmptyPageAsViewerHidesActionButtons(t *testing.T) {
+	f := examples()
+	f.page = func(p *categories.Page) {
+		*p = categories.Page{CanEdit: false, Standing: categories.Standing{Case: categories.NoCategories}}
+	}
+	s := open(t, f, "/categories")
+	s.WaitFor("viewer empty state", has(s, "There are no categories yet."))
+	for _, b := range s.QueryAll("button") {
+		if b.Text() == "Add category" || b.Text() == "Start with a ready set" {
+			t.Errorf("viewer sees action button %q on empty page", b.Text())
+		}
+	}
+}
+
 func TestLists(t *testing.T) {
 	s := open(t, page.Example(), "/categories")
 	s.WaitFor("both lists", has(s, "Spending", "$39,644.05", "Income", "$1,286,192.89",
@@ -165,6 +217,23 @@ func TestLists(t *testing.T) {
 	href, _ := s.Find("link", "Without a category").Attr("href")
 	if href != "/transactions?category=none&from=2026-01-01&to=2026-12-22" {
 		t.Errorf("what has no category is at %q", href)
+	}
+}
+
+func TestElsewhereRowLinksToTransactions(t *testing.T) {
+	s := open(t, page.Example(), "/categories")
+	s.WaitFor("both lists", has(s, "Received in spending categories"))
+	href, _ := s.Find("link", "Received in spending categories").Attr("href")
+	if want := "/transactions?elsewhere=income&from=2026-01-01&to=2026-12-22"; href != want {
+		t.Errorf("received in spending categories is at %q, want %q", href, want)
+	}
+}
+
+func TestMissingRateNotRepeatedInSpendingHeading(t *testing.T) {
+	s := open(t, page.Example(), "/categories")
+	s.WaitFor("both lists", has(s, "Spending", "Without CHF"))
+	if strings.Contains(s.Text(), "Without CHF, which has no exchange rate") {
+		t.Errorf("Spending heading repeats the missing-rate explanation: %q", s.Text())
 	}
 }
 
@@ -196,7 +265,7 @@ func TestShares(t *testing.T) {
 
 func TestSearch(t *testing.T) {
 	s := open(t, page.Example(), "/categories?q=electric")
-	s.WaitFor("that nothing matches", has(s, "Nothing matches"))
+	s.WaitFor("that nothing matches", has(s, "No category is called “electric”"))
 	s.Press("button", "Clear search")
 	s.WaitFor("the list", has(s, "Salary"))
 	s = open(t, page.Example(), "/categories?q=repairs")
@@ -204,6 +273,26 @@ func TestSearch(t *testing.T) {
 	if strings.Contains(s.Text(), "Salary") {
 		t.Error("the search left out nothing")
 	}
+}
+
+func TestSearchDoesNotUnfoldStaleUnfilteredRows(t *testing.T) {
+	release := make(chan struct{})
+	f := examples()
+	f.pageHook = func(v categories.View) {
+		if v.Search == "zzz" {
+			<-release
+		}
+	}
+	s := open(t, f, "/categories")
+	s.WaitFor("folded list", has(s, "Getting around", "Gas, Gas, Repairs"))
+	s.Router().Navigate("/categories?q=zzz")
+	s.Flush()
+	// While the filtered page is still loading, stale unfiltered parent rows must stay folded.
+	if strings.Contains(s.Text(), "$1,480.00") {
+		t.Error("parent unfolded stale unfiltered rows while search was loading")
+	}
+	close(release)
+	s.WaitFor("no match", has(s, "No category is called “zzz”"))
 }
 
 // What is in a category opens below it, and the address remembers it.
@@ -291,7 +380,10 @@ func TestViewer(t *testing.T) {
 		}
 	}
 	s = open(t, f, "/categories?edit=food")
-	s.WaitFor("a refusal", func() bool { return len(s.QueryAll("[role=alert]")) > 0 })
+	s.WaitFor("view-only explanation", has(s, "You can look at this page, but not change it."))
+	if strings.Contains(s.Text(), "This could not be loaded") {
+		t.Error("a viewer sees 'This could not be loaded'")
+	}
 	if len(s.QueryAll("form")) > 0 {
 		t.Error("a viewer gets the form")
 	}
@@ -310,20 +402,47 @@ func TestCategory(t *testing.T) {
 	s.WaitFor("that it is gone", func() bool { return len(s.QueryAll("[role=dialog]")) > 0 && !strings.Contains(s.Text(), "Edit") })
 }
 
+func TestDrawerInItDoesNotDuplicateGrandchildNames(t *testing.T) {
+	f := examples()
+	f.record = func(d *categories.Details) {
+		if d.ID != "food" {
+			return
+		}
+		d.In = []categories.Category{{
+			ID: "eating", Name: "Eating out", Kind: categories.Spending, InNames: []string{"Coffee"},
+			In: []categories.Category{{ID: "coffee", Name: "Coffee", Kind: categories.Spending}},
+		}}
+	}
+	s := open(t, f, "/categories?open=food")
+	s.WaitFor("grandchild row", has(s, "In it", "Eating out", "Coffee"))
+	dialog := s.QueryAll("[role=dialog]")[0].Text()
+	if got := strings.Count(dialog, "Coffee"); got != 1 {
+		t.Errorf("Coffee appears %d times in drawer (want 1): %q", got, dialog)
+	}
+}
+
 // The drawer of a category begins with what it stands for, as the kernel reads its total.
 func TestWhatWentToACategory(t *testing.T) {
 	for name, c := range map[string]struct {
 		id, says string
 		record   func(*categories.Details)
 	}{
-		"with others in it": {"food", "$8,140.00 went to Food in the last 12 months, in 214 transactions. $120.00 is in Food itself.", nil},
-		"income":            {"house", "$1,234,567.89 came from Sale of the house in the last 12 months, in 1 transaction.", nil},
-		"more came back":    {"returns", "$40.00 more came back to Returns and deposits than was spent in the last 12 months.", nil},
-		"more given back": {"salary", "$48,000.00 more was given back from Salary than came in during the last 12 months.", func(d *categories.Details) {
+		"with others in it": {"food", "$8,140 went to Food in the last 12 months. $120 is in Food itself.", nil},
+		"income":            {"house", "$1,234,567.89 came from Sale of the house in the last 12 months.", nil},
+		"more came back":    {"returns", "$40 more came back to Returns and deposits than was spent in the last 12 months.", nil},
+		"more given back": {"salary", "$48,000 more was given back from Salary than came in during the last 12 months.", func(d *categories.Details) {
 			d.Activity = categories.CameBack
 		}},
-		"long ago":                 {"gifts", "Nothing was filed in Gifts in the last 12 months. The last time was in March 2024.", nil},
-		"never":                    {"pets", "Nothing is filed in Pets yet.", nil},
+		"long ago": {"gifts", "Nothing was filed in Gifts in the last 12 months. The last time was in March 2024.", nil},
+		"never":    {"pets", "Nothing is filed in Pets yet.", nil},
+		"other came in": {"food", "$8,140 went to Food in the last 12 months. $120 is in Food itself. $65 came in.", func(d *categories.Details) {
+			other := kernel.Total{Amount: money.New(6500, "USD")}
+			d.Other = &other
+		}},
+		"other went out": {"salary", "$48,000 came from Salary in the last 12 months. $15 went out.", func(d *categories.Details) {
+			other := kernel.Total{Amount: money.New(1500, "USD")}
+			d.Other = &other
+		}},
 		"without an exchange rate": {"swiss", "Amounts in CHF are left out, because they have no exchange rate.", nil},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -380,7 +499,11 @@ func TestAdd(t *testing.T) {
 
 func TestEdit(t *testing.T) {
 	f := examples()
-	s := open(t, f, "/categories?edit=gas")
+	s := open(t, f, "/categories")
+	s.WaitFor("list", has(s, "Food"))
+	s.Router().Navigate("/categories?open=gas")
+	s.WaitFor("the category", has(s, "Gas"))
+	press(s, "Edit")
 	s.WaitFor("its name", has(s, "Edit Gas"))
 	s.Fill("Name", "Fuel")
 	press(s, "Save changes")
@@ -404,6 +527,35 @@ func TestRefusedStaysOpen(t *testing.T) {
 	}
 }
 
+func TestEditConflictOffersUseMineAndUseTheirs(t *testing.T) {
+	f := examples()
+	var changed atomic.Bool
+	f.editErr = func(d categories.Draft) error {
+		if d.Stamp == "old" {
+			return kernel.ErrConflict
+		}
+		return nil
+	}
+	f.formHook = func(form *categories.Form) {
+		if changed.Load() {
+			form.Draft.Name = "Food Market"
+			form.Draft.Stamp = "new"
+			return
+		}
+		form.Draft.Stamp = "old"
+	}
+	s := open(t, f, "/categories?edit=groceries")
+	s.WaitFor("the form", has(s, "Edit Groceries"))
+	s.Fill("Name", "Supermarket")
+	// Simulate another window updating the record before we save.
+	changed.Store(true)
+	if _, err := f.API.Edit(t.Context(), categories.Draft{ID: "groceries", Name: "Food Market", Kind: categories.Spending, PartOfID: "food"}); err != nil {
+		t.Fatal(err)
+	}
+	press(s, "Save changes")
+	s.WaitFor("conflict buttons and updated list", has(s, "Use mine", "Use theirs", "Food Market", "Eating out, Food Market"))
+}
+
 func TestKindClearsPartOf(t *testing.T) {
 	f := examples()
 	s := open(t, f, "/categories?edit=gas")
@@ -413,6 +565,43 @@ func TestKindClearsPartOf(t *testing.T) {
 	s.WaitFor("the change", func() bool { return len(told(f, &f.drafts)) == 1 })
 	if d := told(f, &f.drafts)[0]; d.Kind != categories.Income || d.PartOfID != "" {
 		t.Errorf("saved %+v", d)
+	}
+}
+
+func TestEditCategorySaysAppearsBeforePictures(t *testing.T) {
+	f := examples()
+	f.editEffects = &categories.EditEffects{Double: []string{"Groceries", "Fuel"}}
+	s := open(t, f, "/categories?edit=gas")
+	s.WaitFor("warning sentence", has(s, "These budgets then count the same spending: Groceries, Fuel. Keep only one of them."))
+	text := s.Text()
+	atSays := strings.Index(text, "These budgets then count the same spending")
+	atGlyph := strings.Index(text, "Glyph")
+	if atSays < 0 || atGlyph < 0 || atSays > atGlyph {
+		t.Fatalf("expected Says (%d) before Glyph (%d) in form text:\n%s", atSays, atGlyph, text)
+	}
+}
+
+func TestDeleteUnusedRequiresPickWithCustomMessageAndBinIcon(t *testing.T) {
+	f := examples()
+	s := open(t, f, "/categories?open=unused")
+	s.WaitFor("unused form", has(s, "Delete unused categories"))
+	press(s, "Delete")
+	s.WaitFor("custom error", has(s, "Pick at least one category."))
+	if strings.Contains(s.Text(), "This field is required.") {
+		t.Errorf("still shows generic required message: %s", s.Text())
+	}
+	if len(s.QueryAll(`[role="dialog"] button[type="submit"] svg`)) == 0 {
+		t.Errorf("Delete submit button missing leading bin icon")
+	}
+}
+
+func TestViewerSeesSeeThemInsteadOfSortThem(t *testing.T) {
+	f := examples()
+	f.page = viewer
+	s := open(t, f, "/categories")
+	s.WaitFor("viewer link", has(s, "See them"))
+	if strings.Contains(s.Text(), "Sort them") {
+		t.Errorf("viewer still sees Sort them: %s", s.Text())
 	}
 }
 
@@ -427,6 +616,77 @@ func TestMerge(t *testing.T) {
 		t.Errorf("merged %+v", m)
 	}
 	s.WaitFor("the drawer to close", func() bool { return len(s.QueryAll("form")) == 0 })
+}
+
+// A merge says before it happens what else changes: how much moves, which budgets count the same spending
+// afterwards, and the deductible spending of the year.
+func TestMergeSaysWhatElseChanges(t *testing.T) {
+	drops := &money.Money{Amount: 12345, Currency: "USD"}
+	for name, tt := range map[string]struct {
+		effects *categories.Effects
+		says    []string
+		not     string
+	}{
+		"two budgets": {&categories.Effects{Transactions: 168, Double: []string{"Groceries", "Baby"}},
+			[]string{"168 transactions move.", "These budgets then count the same spending: Groceries, Baby. Keep only one of them."}, "tax-deductible"},
+		"one transaction, less for the taxes": {&categories.Effects{Transactions: 1, Tax: categories.TaxShift{Drops: drops}},
+			[]string{"1 transaction moves.", "Your tax-deductible spending this year goes down by $123.45."}, "These budgets"},
+		"more for the taxes": {&categories.Effects{Tax: categories.TaxShift{Adds: drops}},
+			[]string{"Your tax-deductible spending this year goes up by $123.45."}, "move."},
+		"without a rate": {&categories.Effects{Tax: categories.TaxShift{Missing: []string{"CHF", "SEK"}}},
+			[]string{"This also changes your tax-deductible spending this year. By how much is not known without an exchange rate for CHF and SEK."}, "goes up"},
+		"all effects": {&categories.Effects{
+			From: "Housing", Into: "HOA dues",
+			Transactions: 20, Budgets: []string{"Housing"}, Rules: 2,
+			Children:   []string{"Property tax", "Mortgage"},
+			Others:     []categories.Use{{Kind: categories.UsedByWorkflow, Name: "Categorize coffee runs"}},
+			Twins:      []string{"Repairs"},
+			TakesPlace: true,
+		}, []string{
+			"20 transactions move.",
+			"The budget Housing counts HOA dues instead.",
+			"2 rules file into HOA dues instead.",
+			"Property tax and Mortgage move into HOA dues.",
+			"This changes too: Workflow (Categorize coffee runs).",
+			"Both have a category called Repairs. You can merge those afterwards.",
+			"HOA dues takes the place of Housing.",
+		}, "only deleted"},
+		"nothing uses it": {&categories.Effects{From: "Pets", Into: "Other", Nothing: true},
+			[]string{"Nothing uses Pets, so it is only deleted."}, "move."},
+		"nothing true still shows earlier warning": {&categories.Effects{
+			From: "Insurance", Into: "Car", Nothing: true,
+			Earlier: []categories.EarlierBudget{{
+				Name: "Car", Month: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+				Before: money.New(80_00, "USD"), After: money.New(172_31, "USD"),
+			}},
+		},
+			[]string{"Past months of Car change too. November 2026: $80 → $172.31."}, "only deleted"},
+		"the examples": {nil, []string{"7 transactions move."}, "These budgets"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := examples()
+			f.effects = tt.effects
+			s := open(t, f, "/categories")
+			s.Press("button", "Merge them: Gas")
+			s.WaitFor("what else changes", has(s, tt.says...))
+			if strings.Contains(s.Text(), tt.not) {
+				t.Errorf("it says %q", tt.not)
+			}
+		})
+	}
+}
+
+func TestEditPreviewShowsSubcategoriesChangingKind(t *testing.T) {
+	drops := &money.Money{Amount: 25000, Currency: "USD"}
+	f := examples()
+	f.editEffects = &categories.EditEffects{Along: []string{"Desk", "Lamp"}, Tax: categories.TaxShift{Drops: drops}}
+	s := open(t, f, "/categories?edit=food")
+	s.WaitFor("the form", has(s, "Edit Food"))
+	s.Press("radio", "Income")
+	s.WaitFor("what else changes", has(s,
+		"Desk and Lamp become income too.",
+		"Your tax-deductible spending this year goes down by $250.",
+	))
 }
 
 func TestMergeOffersTheOneThereIs(t *testing.T) {

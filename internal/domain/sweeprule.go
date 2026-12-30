@@ -2,6 +2,8 @@
 
 package domain
 
+import "slices"
+
 // SweepRule is a per-account surplus-sweep rule (AC7): "keep checking at $3,000;
 // move the excess to savings monthly." On its cadence the app PROPOSES — never
 // auto-executes — a transfer of the amount above the keep floor from a source
@@ -65,12 +67,18 @@ func (c SweepCadence) CadenceDays() int {
 	}
 }
 
-// Valid reports whether the cadence is one of the known values.
-func (c SweepCadence) Valid() bool {
-	switch c {
-	case SweepWeekly, SweepBiweekly, SweepMonthly, SweepQuarterly:
-		return true
-	default:
-		return false
+// Known is the cadence that CadenceDays counts with: monthly for an unknown or empty one.
+func (c SweepCadence) Known() SweepCadence {
+	if c.Valid() {
+		return c
 	}
+	return SweepMonthly
 }
+
+// SweepCadences returns every cadence, the most frequent first.
+func SweepCadences() []SweepCadence {
+	return []SweepCadence{SweepWeekly, SweepBiweekly, SweepMonthly, SweepQuarterly}
+}
+
+// Valid reports whether the cadence is one of the known values.
+func (c SweepCadence) Valid() bool { return slices.Contains(SweepCadences(), c) }

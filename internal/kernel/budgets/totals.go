@@ -13,11 +13,13 @@ import (
 	"github.com/monstercameron/CashFlux/internal/budgetplan"
 	"github.com/monstercameron/CashFlux/internal/budgetview"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
+	"github.com/monstercameron/CashFlux/internal/counted"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -25,6 +27,10 @@ import (
 // totals fills in everything about a page that is not one budget.
 func (p picture) totals(r kernel.Reader, page *Page) error {
 	if err := p.spending(page); err != nil {
+		return err
+	}
+	var err error
+	if page.Once, err = p.changedOnce(r, p.inView()); err != nil {
 		return err
 	}
 	if err := p.income(r, page); err != nil {
@@ -47,6 +53,9 @@ func (p picture) spending(page *Page) error {
 	var plans []budgeting.Status
 	var planCodes, spentCodes, unbudgetedCodes []string
 	for _, v := range p.views {
+		if budgeting.Unusable(v.Budget) != nil {
+			continue
+		}
 		if v.Budget.TrackingOnly {
 			v.Budget.Limit, v.Budget.LimitHistory = money.Zero(v.Budget.Limit.Currency), nil // It has no plan.
 		}
@@ -61,15 +70,13 @@ func (p picture) spending(page *Page) error {
 	}
 	page.Planned = kernel.Total{Amount: money.New(planned, p.base), Missing: p.missing(planCodes)}
 
-	until := budgeting.UnbudgetedCutoffEnd(p.from, p.to, p.now)
+	until := budgeting.CountedUntil(p.from, p.to, p.now)
 	unrated := p.unratedTxns
-	inView := make([]domain.Budget, len(p.views))
-	for i, v := range p.views {
-		inView[i] = v.Budget
-	}
-	seen, counted := budgeting.CoverageOf(inView, p.figures.Categories), budgeting.CoverageOf(p.inPlan, p.figures.Categories)
+	usableView, _ := split(withDirectionOn(p.inView(), p.day), func(b domain.Budget) bool { return budgeting.Unusable(b) == nil })
+	usablePlan, _ := split(withDirectionOn(p.inPlan, p.day), func(b domain.Budget) bool { return budgeting.Unusable(b) == nil })
+	seen, counted := budgeting.CoverageOf(usableView, p.figures.Categories), budgeting.CoverageOf(usablePlan, p.figures.Categories)
 	for _, t := range unrated {
-		if !t.IsExpense() || !t.CountsInReports() || !dateutil.InRange(t.Date, p.from, until) {
+		if (!t.IsExpense() && !t.IsMoneyBack()) || !t.CountsInReports() || !dateutil.InRange(t.Date, p.from, until) {
 			continue
 		}
 		parts := []*domain.CategorySplit{nil}
@@ -83,14 +90,14 @@ func (p picture) spending(page *Page) error {
 			if seen.Counts(t, part) {
 				spentCodes = append(spentCodes, t.Amount.Currency)
 			}
-			if !counted.Counts(t, part) {
+			if budgeting.BelongsTo(p.member, t, part) && !counted.Counts(t, part) {
 				unbudgetedCodes = append(unbudgetedCodes, t.Amount.Currency)
 			}
 		}
 	}
 	spent := budgetview.PrepareSummarySpending(budgetview.SummarySpendingInput{
 		Ledger: p.ratedMonth, Categories: p.figures.Categories, Statuses: plans,
-		Start: p.from, End: p.to, Now: dateutil.WallClockUTC(p.now), Rates: p.rates, Base: p.base,
+		Start: p.from, End: p.to, Now: p.now, Rates: p.rates, Base: p.base,
 	})
 	if !spent.Known {
 		return issueErr(spent.Issues, "sum selected-period budget spending")
@@ -99,8 +106,12 @@ func (p picture) spending(page *Page) error {
 		return err
 	}
 	page.Spent = kernel.Total{Amount: spent.Amount, Missing: p.missing(spentCodes)}
-	rest, err := budgeting.ComputeUnbudgeted(p.inPlan, p.figures.Categories, p.ratedMonth, p.from, until, p.rates)
+	rest, err := budgeting.ComputeUnbudgetedOf(p.member, usablePlan, p.figures.Categories, p.ratedMonth, p.from, until, p.rates)
 	if err != nil {
+		return err
+	}
+	openBills := p.openDebtBills(page.Phase)
+	if rest, err = budgeting.WithoutCoveredDebtChargesWithOpen(rest, p.member, usablePlan, p.figures.Categories, p.figures.Recurring, openBills, p.ratedMonth, p.figures.Known(), p.from, until, p.rates); err != nil {
 		return err
 	}
 	page.Unbudgeted = kernel.Total{Amount: money.New(rest.Total.Amount, p.base), Missing: p.missing(unbudgetedCodes)}
@@ -120,9 +131,12 @@ func (p picture) passedOver(categoryID string) []PassedOver {
 		if categoryID == "" || !categorytree.DescendantsOfAll(p.figures.Categories, b.TrackedCategoryIDs())[categoryID] {
 			continue
 		}
+		if !b.EndedOn.IsZero() && !dateutil.DayStart(b.EndedOn).After(p.from) {
+			continue
+		}
 		row := PassedOver{BudgetID: b.ID, Name: b.Name}
 		switch {
-		case b.IsSaving():
+		case budgeting.DirectionOn(b, p.day).IsSaving():
 			row.Why = SavesUp
 		case !p.started(b):
 			row.Why, row.From = StartsLater, dateutil.DayStart(b.EffectiveFrom)
@@ -144,25 +158,50 @@ func (p picture) fromGoals(v budgeting.ViewBudget) (money.Money, error) {
 	if !p.hasGoalPaid || v.Budget.IsSaving() {
 		return money.Zero(v.Status.Spent.Currency), nil
 	}
-	sum, err := budgeting.SpentRollup(v.Budget, p.goalPaid, v.Start, budgeting.UnbudgetedCutoffEnd(v.Start, v.End, p.now), p.rates, v.Covers)
+	activeStart, active := budgeting.ActiveRange(v.Budget, v.Start, v.End)
+	if !active {
+		return money.Zero(v.Status.Spent.Currency), nil
+	}
+	sum, err := budgeting.SpentRollup(v.Budget, p.goalPaid, activeStart, budgeting.CountedUntil(v.Start, v.End, p.now), p.rates, v.Covers)
 	if sum.Amount > v.Status.Spent.Amount {
 		sum = v.Status.Spent // A bill that is spread over months counts with its part of this one.
 	}
 	return sum, err
 }
 
-// income fills in what the plan counts on and what has come in.
-func (p picture) income(r kernel.Reader, page *Page) error {
-	basis := budgeting.ViewIncomeBasis{
+// countsOn is how the income a plan counts on is worked out.
+func (p picture) countsOn() budgeting.ViewIncomeBasis {
+	return budgeting.ViewIncomeBasis{
 		Mode: p.prefs.BudgetIncomeMode, PaycheckMin: p.prefs.BudgetPaycheckMinMinor, Fixed: p.prefs.MonthlyIncomeMinor,
-		CategoryIDs: p.prefs.BudgetIncomeCategoryIDs, AverageMonths: p.prefs.BudgetIncomeAvgMonths,
+		CategoryIDs: p.prefs.BudgetIncomeCategoryIDs, AverageMonths: p.prefs.BudgetIncomeAvgMonths, Began: p.began,
 	}
-	period := p.figures.Period
-	period.Anchor = p.day
-	if page.Phase == Future {
-		// The months before a future one have not happened, so its income is estimated from today.
-		period.Anchor = dateutil.DayStart(p.now)
+}
+
+// incomeDay is the day before whose month the income is looked at. The months before a future one have not
+// happened, so its income is estimated from today.
+func (p picture) incomeDay(phase Phase) time.Time {
+	if phase == Future {
+		return dateutil.DayStart(p.now)
 	}
+	return p.day
+}
+
+// income fills in what the plan counts on and what has come in. The income of the household is shared out by the
+// budgets of everybody, so the page of one member compares nothing with it and only says what came in for them.
+func (p picture) income(r kernel.Reader, page *Page) error {
+	page.Income.Amount = money.Zero(p.base)
+	if p.member == "" {
+		if err := p.expects(page); err != nil {
+			return err
+		}
+	}
+	return p.received(page)
+}
+
+// expects fills in the income that the plan counts on.
+func (p picture) expects(page *Page) error {
+	basis, period := p.countsOn(), p.figures.Period
+	period.Anchor = p.incomeDay(page.Phase)
 	if basis.Mode == budgeting.IncomeModeCategories && len(basis.CategoryIDs) > 0 {
 		page.IncomeCategoriesGone = budgeting.MissingIncomeCategories(p.figures.Categories, basis.CategoryIDs)
 	}
@@ -171,9 +210,8 @@ func (p picture) income(r kernel.Reader, page *Page) error {
 	}
 	ledger := *p.figures.Ledger
 	monthly, err := resolve(ledger)
-	if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
-		until, _ := budgeting.PeriodRange(domain.PeriodMonthly, period.Anchor, p.weekStart)
-		since := dateutil.AddMonths(until, -max(1, basis.AverageMonths))
+	if currency.NoRate(err) {
+		since, until, _ := basis.Months(ledger, period.Anchor)
 		page.Income.Missing = p.unratedIncome(ledger, since, until)
 		monthly, err = resolve(p.ratedTxns)
 	}
@@ -183,11 +221,24 @@ func (p picture) income(r kernel.Reader, page *Page) error {
 	if err != nil {
 		return err
 	}
-	if page.Income.Amount, err = p.scaled(money.New(monthly, p.base)); err != nil {
-		return err
-	}
+	page.Income.Amount, err = p.scaled(money.New(monthly, p.base))
+	return err
+}
+
+// received fills in what came in during the days in view, and which balances were corrected.
+func (p picture) received(page *Page) error {
 	inView := lookback.Period{From: p.from, To: lastDay(p.to)}
-	book, err := lookback.New(p.figures.Transactions, p.links, p.rates, p.now, lookback.Asked{From: inView.From, To: inView.To})
+	asked := lookback.Asked{From: inView.From, To: inView.To}
+	if p.member != "" {
+		accounts := make(map[string]domain.Account, len(p.figures.Accounts))
+		for _, account := range p.figures.Accounts {
+			accounts[account.ID] = account
+		}
+		asked.Line = func(t domain.Transaction, line counted.Line) bool {
+			return t.LineBelongsTo(line.Split, accounts[t.AccountID], p.member)
+		}
+	}
+	book, err := lookback.New(p.figures.Transactions, p.links, p.rates, p.now, asked)
 	if err != nil {
 		return err
 	}
@@ -204,7 +255,7 @@ func (p picture) income(r kernel.Reader, page *Page) error {
 func (p picture) unratedIncome(transactions []domain.Transaction, from, to time.Time) []string {
 	var codes []string
 	for _, t := range transactions {
-		if t.IsIncome() && t.CountsInReports() && dateutil.InRange(t.Date, from, to) {
+		if t.IsIncome() && !t.IsMoneyBack() && t.CountsInReports() && dateutil.InRange(t.Date, from, to) {
 			codes = append(codes, t.Amount.Currency)
 		}
 	}
@@ -218,17 +269,21 @@ func (p picture) scaled(monthly money.Money) (money.Money, error) {
 
 // savings fills in what is saved, and the leftover that is added to the income.
 func (p picture) savings(r kernel.Reader, page *Page) error {
-	accounts, err := kernel.List(r, kernel.Accounts)
+	debts, err := p.bills.Debts()
 	if err != nil {
 		return err
 	}
-	allGoals, err := kernel.List(r, kernel.Goals)
+	book, err := saving.ReadFrom(r, p.moment, debts)
 	if err != nil {
 		return err
 	}
-	var saved, carried []money.Money
+	if page.Short, err = p.cashShort(book); err != nil {
+		return err
+	}
+	var accountSaved []money.Money
+	var savingPlans []budgeting.Status
 	var savedMissing []string
-	for _, a := range budgetview.SavingsAccounts(accounts, allGoals, p.member, p.day, p.base, p.rates) {
+	for _, a := range budgetview.SavingsAccounts(book.Accounts, book.All, p.member, p.day, p.base, p.rates) {
 		row := SavingsAccount{
 			ID: a.AccountID, Name: a.Name, Type: a.Type, Monthly: money.New(a.Monthly, a.Currency),
 			GoalID: a.GoalID, GoalName: a.GoalName, GoalReached: a.GoalComplete,
@@ -238,69 +293,105 @@ func (p picture) savings(r kernel.Reader, page *Page) error {
 			row.Match, row.Matched = &match, a.Synced
 		}
 		page.Savings = append(page.Savings, row)
-		saved = append(saved, row.Monthly)
+		accountSaved = append(accountSaved, row.Monthly)
 	}
 	for _, v := range p.views {
-		carried = append(carried, money.New(v.PooledRollover, p.base))
 		if !v.Budget.IsSaving() {
 			continue
 		}
 		if !v.Valid {
-			savedMissing = append(savedMissing, p.unratedIn(v)...)
+			savedMissing = append(savedMissing, p.figures.Unrated(v)...)
 			continue
 		}
-		if v.Status.Base.Currency != "" {
-			monthly, err := budgeting.PeriodEquivalent(v.Status.Base, v.Budget.Period, domain.PeriodMonthly)
-			if err != nil {
-				return err
-			}
-			saved = append(saved, monthly)
+		if !v.Budget.TrackingOnly && v.Status.Base.Currency != "" {
+			savingPlans = append(savingPlans, budgeting.Status{Budget: v.Budget})
 		}
 	}
-	funds, fundsMissing, err := p.sinkingFundNeeds(allGoals)
+	savingBudgetWindow, _, savingIssues := budgetview.SavingWindowPlan(savingPlans, p.from, p.to, p.rates)
+	if err := nonRateIssueErr(savingIssues); err != nil {
+		return err
+	}
+	savingBudgetsTotal := kernel.Total{Amount: money.New(savingBudgetWindow, p.base), Missing: p.missing(savedMissing)}
+	needs, err := p.goalNeeds(book, page.Savings)
 	if err != nil {
 		return err
 	}
-	if page.Saved, err = p.sum(r, saved); err != nil {
+	accountsTotal, err := p.sum(r, accountSaved)
+	if err != nil {
 		return err
 	}
-	page.Saved.Missing = p.missing(append(page.Saved.Missing, savedMissing...))
-	if page.Funds, err = p.sum(r, funds); err != nil {
+	if accountsTotal.Amount, err = p.scaled(accountsTotal.Amount); err != nil {
 		return err
 	}
-	page.Funds.Missing = p.missing(append(page.Funds.Missing, fundsMissing...))
-	if page.CarriedIn, err = p.sum(r, carried); err != nil {
+	if page.Saved, err = join(accountsTotal, savingBudgetsTotal); err != nil {
 		return err
 	}
-	if page.Saved.Amount, err = p.scaled(page.Saved.Amount); err != nil {
+	if page.Funds, err = p.sum(r, needs.funds); err != nil {
+		return err
+	}
+	page.Funds.Missing = p.missing(append(page.Funds.Missing, needs.fundsMissing...))
+	if page.Goals, err = p.sum(r, needs.goals); err != nil {
+		return err
+	}
+	page.Goals.Missing = p.missing(append(page.Goals.Missing, needs.goalsMissing...))
+	if page.Waiting, err = p.sumOf(r, needs.waiting); err != nil {
+		return err
+	}
+	if page.CarriedIn, err = p.carriedIn(r); err != nil {
+		return err
+	}
+	return p.scaleSavings(page, savingBudgetsTotal)
+}
+
+func (p picture) scaleSavings(page *Page, savingTotal kernel.Total) error {
+	var err error
+	planned := page.Planned
+	if planned.Amount.Currency == "" {
+		planned.Amount = money.Zero(p.base)
+	}
+	if page.Budgeted, err = join(planned, savingTotal); err != nil {
+		return err
+	}
+	if page.Goals.Amount, err = p.scaled(page.Goals.Amount); err != nil {
 		return err
 	}
 	page.Funds.Amount, err = p.scaled(page.Funds.Amount)
 	return err
 }
 
-func (p picture) sinkingFundNeeds(allGoals []domain.Goal) (funds []money.Money, missing []string, err error) {
-	for _, goal := range allGoals {
-		if !goal.IsSinkingFund || goal.Archived {
-			continue
-		}
-		need := goals.EvaluateGoal(goal, goals.TaskSummary{}, p.rates, p.now)
-		if need.Err != nil {
-			if !isRateErr(need.Err) {
-				return nil, nil, need.Err
-			}
-			if len(need.Coverage.UnavailableCurrencies) > 0 {
-				missing = append(missing, need.Coverage.UnavailableCurrencies...)
-			} else if goal.TargetAmount.Currency != "" {
-				missing = append(missing, goal.TargetAmount.Currency)
-			}
-			continue
-		}
-		if need.HasMonthlyNeeded {
-			funds = append(funds, need.MonthlyNeeded)
-		}
+// carriedIn is what the month before handed on to the income of this one, exactly as Closing says it,
+// plus what had stayed in budgets that stopped carrying it or ended by this month. In the view of
+// one member, or when leftovers are not pooled, it is nothing.
+func (p picture) carriedIn(r kernel.Reader) (kernel.Total, error) {
+	if !p.pooled || p.member != "" {
+		return kernel.Total{Amount: money.Zero(p.base)}, nil
 	}
-	return funds, missing, nil
+	month := dateutil.MonthStart(dateutil.DayStart(p.day))
+	end, err := p.monthEnd(r, dateutil.AddMonths(month, -1), month)
+	if err != nil {
+		return kernel.Total{}, err
+	}
+	released, err := p.releasedCarry(month)
+	if err != nil {
+		return kernel.Total{}, err
+	}
+	sum, err := end.goes.Amount.Add(released.Amount)
+	if err != nil {
+		return kernel.Total{}, err
+	}
+	return kernel.Total{Amount: sum, Missing: p.missing(append(end.goes.Missing, released.Missing...))}, nil
+}
+
+// unclaimed is what arrived and is set aside for no goal, and the currencies that keep something out of it.
+type unclaimed struct {
+	amounts []money.Money
+	noRate  []string
+}
+
+func (p picture) sumOf(r kernel.Reader, waiting unclaimed) (kernel.Total, error) {
+	total, err := p.sum(r, waiting.amounts)
+	total.Missing = p.missing(append(total.Missing, waiting.noRate...))
+	return total, err
 }
 
 // sum adds amounts up, naming the currencies it could not convert.
@@ -323,31 +414,35 @@ func (p picture) pool(r kernel.Reader, page *Page) error {
 	if err != nil {
 		return err
 	}
-	flex, err := budgeting.EvaluateFlex(p.figures.Categories, p.ratedMonth, p.figures.Recurring, allowed.Target.Amount, p.rates, p.from, p.to)
+	until := budgeting.CountedUntil(p.from, p.to, p.now) // what is dated after today is not spent yet (#144)
+	flex, err := budgeting.FlexInput{
+		Categories: p.figures.Categories, Ledger: booked(*p.figures.Ledger, p.from, until), Recurring: slices.Concat(p.figures.Recurring, p.unratedBills), Accounts: p.figures.Accounts,
+		Target: allowed.Target.Amount, Rates: p.rates, Start: p.from, End: p.to, StillDue: p.figures.StillDue, Asks: p.figures.Asks,
+		Given: p.figures.Given, Matched: p.figures.Matched, Earlier: p.figures.Known().Earlier,
+	}.Evaluate()
 	if err != nil {
 		return err
 	}
 	pool := allowed
-	pool.Target, pool.Spent, pool.Left = flex.Target, flex.Spent, flex.Remaining
+	pool.Target, pool.Spent, pool.Left, pool.Missing = flex.Target, flex.Spent, flex.Remaining, p.missing(flex.Missing)
 	icon := p.icons()
 	for _, row := range flex.Everyday {
-		pool.Everyday = append(pool.Everyday, Untracked{CategoryID: row.CategoryID, Name: row.CategoryName, Icon: icon(row.CategoryID), Spent: row.Spent})
+		pool.Everyday = append(pool.Everyday, Untracked{CategoryID: row.CategoryID, Name: row.CategoryName, Icon: icon(row.CategoryID), Spent: row.Spent, Missing: p.missing(row.Missing)})
 	}
 	for _, row := range flex.Fixed {
-		pool.Fixed = append(pool.Fixed, FixedCost{CategoryID: row.CategoryID, Name: row.CategoryName, Icon: icon(row.CategoryID), Expected: row.Expected, Paid: row.Actual, Done: row.Paid})
+		pool.Fixed = append(pool.Fixed, FixedCost{CategoryID: row.CategoryID, Name: row.CategoryName, Icon: icon(row.CategoryID), Expected: row.Expected, Paid: row.Actual, Done: row.Paid, Missing: p.missing(row.Missing)})
 	}
 	for _, row := range flex.NonMonthly {
-		pool.SetAside = append(pool.SetAside, Irregular{CategoryID: row.CategoryID, Name: row.CategoryName, Icon: icon(row.CategoryID), Monthly: row.Accrual, Spent: row.Spent})
+		pool.SetAside = append(pool.SetAside, Irregular{CategoryID: row.CategoryID, Name: row.CategoryName, Icon: icon(row.CategoryID), Monthly: row.Accrual, Spent: row.Spent, Missing: p.missing(row.Missing)})
 	}
-	p.standPool(&pool)
 	page.Pool = &pool
-	return nil
+	return p.standPool(&pool)
 }
 
 // everydayAmount reads what the flex method allows in the days in view.
 func (p picture) everydayAmount(r kernel.Reader) (Pool, error) {
 	none := money.Zero(p.base)
-	plan, err := flexPlan(r, p.household)
+	plan, err := kernelread.FlexPlan(r, p.household)
 	if err != nil {
 		return Pool{}, err
 	}
@@ -370,9 +465,9 @@ func (p picture) everydayAmount(r kernel.Reader) (Pool, error) {
 	return pool, err
 }
 
-// unassigned works out how much of the income has no job yet.
+// unassigned works out how much of the income has no job yet. In the view of one member nobody can say.
 func unassigned(page *Page) error {
-	if len(page.IncomeCategoriesGone) > 0 && page.Income.Amount.IsZero() {
+	if page.MemberID != "" || len(page.IncomeCategoriesGone) > 0 && page.Income.Amount.IsZero() {
 		return nil
 	}
 	for _, total := range []kernel.Total{page.Income, page.CarriedIn, page.Planned, page.Saved} {
@@ -393,13 +488,9 @@ func unassigned(page *Page) error {
 	return nil
 }
 
-func isRateErr(err error) bool {
-	return errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
-}
-
 func nonRateIssueErr(issues []budgeting.ViewIssue) error {
 	for _, issue := range issues {
-		if issue.Err != nil && !isRateErr(issue.Err) {
+		if issue.Err != nil && !currency.NoRate(issue.Err) {
 			return issue.Err
 		}
 	}

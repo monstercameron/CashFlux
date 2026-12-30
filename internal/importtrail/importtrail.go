@@ -20,10 +20,14 @@ func Print(t domain.Transaction) string {
 	if !t.Date.IsZero() {
 		day = t.Date.Format(time.DateOnly)
 	}
-	raw, err := json.Marshal([]any{
+	parts := []any{
 		t.AccountID, day, t.Payee, t.Desc, t.CategoryID, t.Amount, t.Splits, t.TransferAccountID, t.Tags, t.Owners(),
 		t.Note, t.Custom, t.GoalID, t.ExcludeFromReports,
-	})
+	}
+	if t.IsMoneyBack() { // only then, so that the prints that were kept before this one was in them stay right
+		parts = append(parts, "money back")
+	}
+	raw, err := json.Marshal(parts)
 	if err != nil {
 		return "" // A value that cannot be written cannot have been read either.
 	}

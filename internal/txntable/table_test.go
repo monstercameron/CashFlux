@@ -160,7 +160,7 @@ func TestIndexAndRegister(t *testing.T) {
 		active bool
 		id     string
 		rows   []domain.Transaction
-	}{{false, "a", rows}, {true, "missing", rows}, {true, "a", []domain.Transaction{{ID: "bad", AccountID: "a", Amount: money.New(1, "EUR")}}}, {true, "a", []domain.Transaction{{ID: "bad", AccountID: "a", Amount: money.New(math.MaxInt64, "USD")}}}} {
+	}{{false, "a", rows}, {true, "missing", rows}, {true, "a", []domain.Transaction{{ID: "bad", AccountID: "a", Amount: money.New(math.MaxInt64, "USD")}}}} {
 		if RegisterBalances(tt.active, tt.id, accounts, tt.rows) != nil {
 			t.Fatal(tt)
 		}

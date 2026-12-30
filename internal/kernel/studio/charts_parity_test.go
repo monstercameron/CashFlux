@@ -58,9 +58,9 @@ func TestLimitedChartBoundedMatchesUnbounded(t *testing.T) {
 		gotDots, gotMiss, gotErr := m.limited(c, months)
 		cats := m.below(c.CategoryID)
 		book, err := lookback.New(txns, links, rates, today, lookback.Asked{
-			Account: m.inView(),
 			Line: func(tx domain.Transaction, line counted.Line) bool {
-				return (cats == nil || cats[line.CategoryID]) && (c.Tag == "" || hasTag(tx, c.Tag)) &&
+				return (m.memberID == "" || tx.LineBelongsTo(line.Split, m.accounts()[tx.AccountID], m.memberID)) &&
+					(cats == nil || cats[line.CategoryID]) && (c.Tag == "" || hasTag(tx, c.Tag)) &&
 					(c.FieldKey == "" || strings.EqualFold(fieldValue(tx, c.FieldKey), c.FieldValue))
 			},
 		})
@@ -82,8 +82,15 @@ func TestLimitedChartBoundedMatchesUnbounded(t *testing.T) {
 			t.Errorf("%+v:\n  got:  %v %v %v\n  want: %v %v", c, gotDots, gotMiss, gotErr, wantDots, wantMiss)
 		}
 	}
-	// Ensure m.allLines was not polluted by a bounded query.
-	if m.allLines != nil {
-		t.Error("bounded query populated m.allLines")
+	// What the moment keeps for the other tiles is all transactions, whatever was asked for first.
+	whole, err := lookback.New(txns, links, rates, today, lookback.Asked{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	always := lookback.Period{From: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), To: time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)}
+	for _, side := range []lookback.Side{lookback.Out, lookback.In} {
+		if m.allLines == nil || !reflect.DeepEqual(m.allLines.Entries(always, side), whole.Entries(always, side)) {
+			t.Error("a limited question changed what is kept of all transactions")
+		}
 	}
 }

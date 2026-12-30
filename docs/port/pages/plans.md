@@ -60,7 +60,7 @@ What Cloud unlocks is decided by the server alone: sync, attached files and AI t
 | Export anytime | Borne out: the backup in Settings, and an export of the server's copy in the account portal. That one leaves out attached files (`docs/SYNC_PRIVACY_REVIEW.md`) |
 | "Multi-device sync (encrypted)" | Borne out: without a passcode nothing is sent (`internal/app/sync_client.go:719`) |
 | "Automatic encrypted backups" | **Half**: the newest copy and older ones are kept on the server, but nobody can get an older one back (#640) |
-| "End-to-end encrypted" | **Only records and files.** The server can read the AI key and AI requests (#640), and names of households, devices, times and sizes (`docs/SYNC_PRIVACY_REVIEW.md`) |
+| "End-to-end encrypted" | **Records and names of households.** Files are not sent. The server can read the AI key and AI requests (#640), and device ids, times and sizes (`docs/SYNC_PRIVACY_REVIEW.md`) |
 | "Bundled AI — no separate key needed" | **Not borne out**: the server uses the person's own key and refuses without one (`internal/server/ai.go:461`, #640) |
 | Cloud, as something to buy | **Not there yet**: "CashFlux Cloud also needs an address until a hosted service is configured" (`internal/i18n/en_cloud1.go:82`). The server's terms call billing "planned" (`internal/server/http.go:378`) and billing is off in the example for production. About says "CashFlux runs no shared sync server" (#640) |
 | "Run your own CashFlux server — same app, your data, no lock-in" | Borne out: `docs/SELF_HOSTING.md`, MIT licence, no billing by default |

@@ -3,26 +3,15 @@
 package studio
 
 import (
-	"maps"
-
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // Copy is the wording of the page and of the tiles it draws.
-var Copy = i18n.Catalog{Messages: messages(), Plurals: allPlurals()}
-
-func allPlurals() map[string]i18n.PluralForms {
-	out := maps.Clone(plurals)
-	maps.Copy(out, flowPlurals)
-	return out
-}
-
-func messages() map[string]string {
-	out := maps.Clone(pageCopy)
-	for _, part := range []map[string]string{tileCopy, makerCopy, stepCopy, doubtCopy, countCopy, figureCopy, pagesCopy, flowCopy} {
-		maps.Copy(out, part)
-	}
-	return out
+var Copy = i18n.Catalog{
+	Messages: design.JoinTexts(pageCopy, tileCopy, makerCopy, stepCopy, doubtCopy, countCopy, figureCopy, pagesCopy, flowCopy),
+	Plurals:  design.JoinTexts(plurals, flowPlurals),
 }
 
 var plurals = map[string]i18n.PluralForms{
@@ -46,7 +35,6 @@ var plurals = map[string]i18n.PluralForms{
 
 var pageCopy = map[string]string{
 	"web.studio.title":        "Studio",
-	"web.studio.sep":          ", ",
 	"web.studio.view":         "What you made",
 	"web.studio.view.tiles":   "Tiles",
 	"web.studio.view.figures": "Figures",
@@ -161,6 +149,7 @@ var tileCopy = map[string]string{
 	"web.studio.tile.toWall":  "Open Studio",
 	"web.studio.tile.empty":   "Nothing to show yet.",
 	"web.studio.tile.of":      "{percent}% of {target}",
+	"web.studio.tile.part":    "Part of {amount}",
 	"web.studio.tile.before":  "{value} the time before",
 	"web.studio.wrong.gone":   "It uses a figure that is gone.",
 	"web.studio.wrong.record": "What it was about has been deleted.",

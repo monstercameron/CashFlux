@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/rounding"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -35,7 +36,8 @@ type API interface {
 	// Try says what a workflow would do at this moment if it were saved as it is in the draft, by the
 	// same calculation as a real run, and changes nothing. One that starts with a new transaction is
 	// tried on the latest transaction it would start for, among the latest 500; without any the
-	// condition does not count as met, and the reason is ProblemNoTransactions. A draft that Add
+	// condition does not count as met, and the reason is ProblemNoTransactions, or ProblemNotCompared
+	// when one of them could not be judged without an exchange rate. A draft that Add
 	// would refuse is a run that failed, with the first problem as its reason.
 	Try(ctx context.Context, draft Draft) (Run, error)
 
@@ -45,7 +47,7 @@ type API interface {
 	// period is not moved again in it.
 	Edit(ctx context.Context, edit Edit) (kernel.Receipt, error)
 	// SetOn turns a workflow on or off. A schedule that is turned on again goes on with its next
-	// day; the days while it was off are left out.
+	// day; the days while it was off are left out, and so are the bills that were due then.
 	SetOn(ctx context.Context, id string, on bool) (kernel.Receipt, error)
 	// Remove deletes a workflow. What it did stays, and so does the list of its runs. SpareMoneyID is
 	// refused with ProblemElsewhere.
@@ -60,12 +62,14 @@ type API interface {
 	// due. The app calls it when it opens, after recurring.API.PostDue, so that a bill that books
 	// itself counts as well. Calling it again does nothing, also in a second window.
 	//
-	// Days that were missed count as one turn. A run that failed is no error: it is among Due.Runs
-	// with its reason, and the workflow waits for its next turn or bill. What somebody undoes is not
-	// done again by itself for that day or that due date; Run still does it. A member who may only
-	// look gets kernel.ErrForbidden.
+	// Days that a schedule missed count as one turn. A workflow that waits for bills runs once for each
+	// due date from the day on which it was made or switched on, however often the app was opened since;
+	// NoticeOften says how often that was. A run that failed is no error: it is among Due.Runs with its
+	// reason, and the workflow waits for its next turn or bill. What somebody undoes is not done again
+	// by itself for that day or that due date; Run still does it. A member who may only look gets
+	// kernel.ErrForbidden.
 	//
-	// It leaves two things to the caller: the work that a run asked other parts of the app for, and
+	// It leaves two things to the caller: the question that a run has for the assistant, and
 	// RoundUpID and SpareMoneyID, which accounts carries out.
 	RunDue(ctx context.Context) (Due, error)
 }
@@ -181,8 +185,9 @@ type Compared struct {
 type ValueKind string
 
 const (
-	// Amount is money: Clause.Amount, always written in the main currency. The amount of a
-	// transaction is compared with it in the currency of that transaction, so 500 is 500 of either.
+	// Amount is money: Clause.Amount, always written in the main currency. The amount of a transaction is
+	// converted into it before they are compared. Without an exchange rate they are not, see
+	// ProblemNotCompared.
 	Amount ValueKind = "amount"
 	// Number is a number or percentage: Clause.Hundredths, so that 1250 is 12.5.
 	Number ValueKind = "number"
@@ -263,12 +268,23 @@ type Details struct {
 	Row
 	Today   time.Time
 	CanEdit bool
-	Draft   Draft
+	// Stamp is the version of the workflow when it was read, empty for the two that exist once.
+	Stamp kernel.Stamp
+	Draft Draft
 	// Names has the names of the accounts and categories in Draft by their ids. One that was deleted
 	// is missing.
 	Names map[string]string
 	// CompareAs says what the figure in Draft.Only is, nil without one.
 	CompareAs *Compared
+	// Currency is the main currency, in which a condition compares amounts.
+	Currency string
+	// OnlyOutgoing is set when this workflow flags new transactions using the unsigned amount
+	// (txn_abs > X), so it also fires on income; it holds the matching spending-only clause
+	// (txn_amount < -X) that a page can offer without changing saved data.
+	OnlyOutgoing *Clause
+	// LeftOut are the months, oldest first, whose change the round-up did not move and never will: it moves
+	// last month's only.
+	LeftOut []time.Time
 	// Now is what it would do at this moment.
 	Now  Run
 	Last []Run
@@ -334,11 +350,12 @@ type Effect struct {
 	Names map[string]string
 	// Arrives is what the other account gets when it has a different currency.
 	Arrives *money.Money
-	// Count is the number of records updated by the action when reported (e.g. ActionApplyRules).
+	// Count is how many payments ActionApplyRules changed or ActionPostRecurring booked, 0 for any other action.
 	Count int
 }
 
-// Ran is the outcome of Run. The receipt can be undone as one change.
+// Ran is the outcome of Run. The receipt can be undone as one change, with the bills that the run booked. A question
+// that it asked the assistant stays asked.
 type Ran struct {
 	kernel.Receipt
 	Run Run
@@ -394,6 +411,8 @@ const (
 	// ProblemRoundUp is a step that is not 1, 5 or 10, or a round-up beside other actions, with a
 	// condition, or on another schedule than the first of a month.
 	ProblemRoundUp = "workflows.problem.roundUp"
+	// ProblemRoundUpTwice is the round-up while Goals rounds up already.
+	ProblemRoundUpTwice = rounding.ProblemInGoals
 	// ProblemOff is a press on a workflow that is off.
 	ProblemOff = "workflows.problem.off"
 	// ProblemDamaged is a workflow whose record cannot be read. Its field is "id".
@@ -415,6 +434,9 @@ const (
 	ProblemTransactionGone = "workflows.problem.transactionGone"
 	// ProblemNoRate is a transfer between currencies without an exchange rate.
 	ProblemNoRate = "workflows.problem.noRate"
+	// ProblemNotCompared is a transaction whose amount was not compared with the limit of a condition,
+	// because there is no exchange rate for its currency, which is the argument.
+	ProblemNotCompared = "workflows.problem.notCompared"
 	// ProblemNoFigure is a figure in a condition or text that has no value right now. Its argument is
 	// the name.
 	ProblemNoFigure = "workflows.problem.noFigure"
@@ -426,6 +448,8 @@ const (
 	ProblemStopped = "workflows.problem.stopped"
 	// ProblemSplit is a category for a transaction that is split.
 	ProblemSplit = "workflows.problem.split"
+	// ProblemMoneyBack is a category for income and a transaction that is money back.
+	ProblemMoneyBack = "workflows.problem.moneyBack"
 	// ProblemAlreadySo, ProblemTaskOpen, ProblemAlreadyMoved, ProblemNoneOver and ProblemNothingToMove
 	// say why there is nothing to do.
 	ProblemAlreadySo     = "workflows.problem.alreadySo"
@@ -452,4 +476,15 @@ const (
 	// NoticeFailed says that a workflow failed and changed nothing. Its argument is the name of the
 	// workflow.
 	NoticeFailed = "workflows.notice.failed"
+	// NoticeSpareMoneyFailed, NoticeRoundUpFailed and NoticeUnnamedFailed say the same of a workflow without a name:
+	// SpareMoneyID never has one, and RoundUpID and those of earlier versions need not.
+	NoticeSpareMoneyFailed = "workflows.notice.spareMoneyFailed"
+	NoticeRoundUpFailed    = "workflows.notice.roundUpFailed"
+	NoticeUnnamedFailed    = "workflows.notice.unnamedFailed"
+	// NoticeNotCompared says that a workflow left out what was added in a currency without an exchange
+	// rate. Its arguments are the name of the workflow and the currency.
+	NoticeNotCompared = "workflows.notice.notCompared"
+	// NoticeOften says that several due dates had come since the app was opened last, so that a workflow that waits for
+	// bills ran more than once. Its arguments are the name of the workflow and how often it ran.
+	NoticeOften = "workflows.notice.often"
 )

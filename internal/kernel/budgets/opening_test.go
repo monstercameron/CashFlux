@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -58,6 +59,7 @@ func due(id string, day time.Time, amount int64) domain.Recurring {
 // putAside moves money to the jar, which is what a budget that saves up counts.
 func putAside(t *testing.T, f *kerneltest.Fixture, category string, day time.Time, amount int64) {
 	t.Helper()
+	f.Broken("saving budget test seeds category on transfer", integrity.CheckTransferExtras)
 	id := fmt.Sprintf("%s-%s", category, day.Format("01-02"))
 	out, in := spend(id+"-out", category, day, amount), spend(id+"-in", category, day, -amount)
 	out.TransferAccountID, out.TransferGroupID = "jar", id
@@ -70,13 +72,14 @@ func total(amount int64) kernel.Total { return kernel.Total{Amount: usd(amount)}
 func TestStandings(t *testing.T) {
 	f, api := small(t, limit("over", 10000), limit("bills", 10000), limit("heading", 10000), limit("near", 10000), limit("fine", 10000), limit("empty", 10000),
 		limit("reserved", 10000), limit("untouched", 10000), saving("saving", 10000), saving("reached", 10000), domain.Budget{ID: "zloty", Limit: money.New(100, "PLN")})
-	kerneltest.Seed(t, f, kernel.Transactions, spend("1", "over", date(3, 2), 13800), spend("2", "bills", date(3, 2), 7000), spend("3", "heading", date(3, 17), 7000),
-		spend("4", "near", date(3, 2), 8000), spend("5", "fine", date(3, 2), 1000), spend("6", "empty", date(3, 2), 10000), spend("7", "reserved", date(3, 2), 4000),
+	kerneltest.Seed(t, f, kernel.Transactions, spend("1", "over", date(3, 2), 13800), spend("2", "bills", date(3, 2), 7000), spend("3", "heading", date(3, 16), 3000), spend("3b", "heading", date(3, 17), 4000),
+		spend("4", "near", date(3, 2), 8000), spend("5", "fine", date(3, 2), 1000), spend("6", "empty", date(3, 2), 10000), spend("7", "reserved", date(3, 2), 1000), spend("7b", "reserved", date(3, 3), 3000),
 		spend("10", "fine", date(2, 3), 4000), spend("11", "over", date(2, 3), 10500))
 	putAside(t, f, "saving", date(3, 2), 2500)
 	putAside(t, f, "reached", date(3, 2), 12000)
 	putAside(t, f, "saving", date(2, 3), 4000)
 	kerneltest.Seed(t, f, kernel.Recurring, due("bills", date(3, 25), 4500), due("reserved", date(3, 28), 6000), due("untouched", date(3, 28), 10000), due("near", date(3, 2), 8000), due("empty", date(3, 2), 10000))
+	billsPaid(t, f)
 	type row struct {
 		id       string
 		standing budgets.Standing
@@ -88,8 +91,8 @@ func TestStandings(t *testing.T) {
 		want  []row
 	}{
 		{time.March, []row{
-			{"over", budgets.OverLimit, 3800, budgets.NeedsLook}, {"bills", budgets.ShortForBills, 1500, budgets.NeedsLook}, {"heading", budgets.HeadingOver, 2098, budgets.NeedsLook},
-			{"reserved", budgets.HeadingOver, 2913, budgets.NeedsLook}, {"near", budgets.NearlyUsed, 0, budgets.NeedsLook}, {"empty", budgets.UsedUp, 0, budgets.InOrder}, {"fine", budgets.Fine, 0, budgets.InOrder},
+			{"over", budgets.OverLimit, 3800, budgets.NeedsLook}, {"bills", budgets.ShortForBills, 1500, budgets.NeedsLook}, {"reserved", budgets.HeadingOver, 2913, budgets.NeedsLook},
+			{"heading", budgets.HeadingOver, 2098, budgets.NeedsLook}, {"near", budgets.NearlyUsed, 0, budgets.NeedsLook}, {"empty", budgets.UsedUp, 0, budgets.InOrder}, {"fine", budgets.Fine, 0, budgets.InOrder},
 			{"untouched", budgets.ForBills, 0, budgets.InOrder}, {"reached", budgets.Reached, 0, budgets.SavingUp}, {"saving", budgets.StillSaving, 7500, budgets.SavingUp}, {"zloty", budgets.Unknown, 0, budgets.NoFigures}}},
 		{time.February, []row{
 			{"over", budgets.OverLimit, 500, budgets.NeedsLook}, {"bills", budgets.Ended, 0, budgets.InOrder}, {"empty", budgets.Ended, 0, budgets.InOrder}, {"fine", budgets.Ended, 0, budgets.InOrder},
@@ -168,7 +171,7 @@ func TestOpenings(t *testing.T) {
 		{name: "flex without an amount", budgets: []domain.Budget{limit("a", 1000)}, spent: map[string]int64{"a": 5300}, edit: func(*settings.Settings) {},
 			want: budgets.Opening{Case: budgets.FlexUnset}},
 		{name: "average of paychecks", budgets: []domain.Budget{limit("a", 1000)}, prefs: `{"budgetIncomeMode":"paychecks","budgetIncomeAvgMonths":3}`,
-			want: budgets.Opening{Case: budgets.AllFine, Left: total(1000), Basis: budgets.Paychecks, Months: 3}},
+			want: budgets.Opening{Case: budgets.AllFine, Left: total(1000), Basis: budgets.Paychecks, Months: 2}}, // the records begin in January
 		{name: "a set amount from before there were kinds", budgets: []domain.Budget{limit("a", 1000)}, prefs: `{"monthlyIncomeMinor":100000}`,
 			want: budgets.Opening{Case: budgets.AllFine, Left: total(1000), Basis: budgets.FixedIncome}},
 	} {
@@ -245,7 +248,9 @@ func TestConcerns(t *testing.T) {
 	})
 	t.Run("pace", func(t *testing.T) {
 		f, api := small(t, limit("fun", 10000))
-		kerneltest.Seed(t, f, kernel.Transactions, spend("2", "fun", date(3, 17), 7000))
+		kerneltest.Seed(t, f, kernel.Transactions, spend("2", "fun", date(3, 17), 3000), spend("2b", "fun", date(3, 17), 4000))
+		expect(t, page(t, api, budgets.View{})) // one day is no pace, however many payments it has
+		kerneltest.Seed(t, f, kernel.Transactions, spend("2b", "fun", date(3, 16), 4000))
 		expect(t, page(t, api, budgets.View{}), "pace fun 2098 0 13 0 03-31 []")
 	})
 	t.Run("future over", func(t *testing.T) {
@@ -265,8 +270,8 @@ func TestConcerns(t *testing.T) {
 	t.Run("income", func(t *testing.T) {
 		f, api := small(t, limit("all", 400000), saving("s", 1000))
 		savePrefs(t, f, `{"budgetIncomeMode":"fixed","monthlyIncomeMinor":500000}`)
-		// 2,990.00 are left for 4,000.00: less by 25.25%.
-		expect(t, page(t, api, budgets.View{}), "income  200000 0 0 -2525 "+none+" []")
+		// 3,000.00 came in for 4,010.00, with what is saved up. AdjustAll lowers both: less by 25.19%.
+		expect(t, page(t, api, budgets.View{}), "income  200000 0 0 -2519 "+none+" []")
 		f.Clock.Set(date(3, 14))
 		expect(t, page(t, api, budgets.View{}))
 		f.Clock.Set(date(3, 18))

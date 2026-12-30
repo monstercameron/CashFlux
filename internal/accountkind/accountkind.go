@@ -11,6 +11,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/liquidity"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // Kind is a rough kind of account.
@@ -27,8 +28,9 @@ const (
 	Loans    Kind = "loans"
 )
 
-// All returns the kinds in the order every page shows them: what people own, then what they owe.
-func All() []Kind { return []Kind{Cash, Locked, Invested, Property, Other, Cards, Loans} }
+// All returns the kinds in the order every page shows them: what people own, then what they owe, and at the end Other,
+// which is what is left over.
+func All() []Kind { return []Kind{Cash, Locked, Invested, Property, Cards, Loans, Other} }
 
 // OfType returns the kind of a type of account. It is never Locked, which depends on the account and
 // the day. A type that is not known is Other.
@@ -68,6 +70,29 @@ func Counts(a domain.Account) bool { return a.CountsInNetWorth() }
 // account counts, is cash, is not locked, and is not overdrawn, for then there is nothing to spend.
 func Spendable(a domain.Account, stated int64, day time.Time) bool {
 	return Counts(a) && Of(a, day) == Cash && stated >= 0
+}
+
+// Overdrawn returns by how much an account is below zero. stated is the amount as a person reads it. Any account of the
+// household's can be, except a debt, which owes, and a house or a car, which only has a value.
+func Overdrawn(a domain.Account, stated money.Money) (by money.Money, below bool) {
+	if a.IsLiability() || OfType(a.Type) == Property || !stated.IsNegative() {
+		return money.Money{}, false
+	}
+	by, err := stated.NegChecked()
+	return by, err == nil
+}
+
+// OverLimit returns by how much a card is over its limit on a day. stated is the amount as a person reads it, so what
+// is owed is negative. A limit in another currency than the account says nothing.
+func OverLimit(a domain.Account, stated money.Money, day time.Time) (by money.Money, over bool) {
+	if Of(a, day) != Cards || !a.CreditLimit.IsPositive() || !stated.IsNegative() {
+		return money.Money{}, false
+	}
+	by, err := money.Zero(stated.Currency).Sub(stated)
+	if err == nil {
+		by, err = by.Sub(a.CreditLimit)
+	}
+	return by, err == nil && by.IsPositive()
 }
 
 // Confirmable reports whether somebody can look up an account's balance and confirm it. A utilities

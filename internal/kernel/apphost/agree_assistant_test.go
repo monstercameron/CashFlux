@@ -88,7 +88,7 @@ func (q questioned) asked(question string) []assistant.Fact {
 }
 
 // belowZero are the sentences that name an amount below zero without its sign.
-var belowZero = []assistant.FactKind{assistant.SayOwed, assistant.SayDebt, assistant.SayBudgetOver, assistant.SayShort}
+var belowZero = []assistant.FactKind{assistant.SayOwed, assistant.SayDebt, assistant.SayOverdrawn, assistant.SayBudgetOver, assistant.SayShort}
 
 // says checks that a question is answered with a total, or that nobody knows it when all of it is without a
 // rate. What is missing has to be named with it.
@@ -125,6 +125,7 @@ func (q questioned) says(what, question string, want kernel.Total) {
 // household is as it was: a question changes nothing, whatever it is, and one in a conversation keeps only
 // the conversation (#394).
 func TestTheAssistantSaysWhatThePagesSay(t *testing.T) {
+	t.Parallel()
 	seen := map[string]int{}
 	for seed := range uint64(40) {
 		a := &anyone{t: t, state: seed + 101, seen: seen, about: fmt.Sprintf("seed %d", seed), Fixture: kerneltest.New(t, func(c *kernel.Config) {
@@ -136,6 +137,7 @@ func TestTheAssistantSaysWhatThePagesSay(t *testing.T) {
 		before := a.Store.Dump()
 		q.worth()
 		q.spent()
+		q.month()
 		q.lists()
 		for _, question := range []string{"can we afford $300", "can we afford a $2,500 sofa by June", "what if we moved to the moon", "is anything unusual",
 			"how is our financial health", "what bills are due", "show me the last few transactions", "what did we spend the most on"} {
@@ -186,6 +188,36 @@ func (q questioned) worth() {
 		q.says("the balance of an account", "what is the balance of "+row.Name, kernel.Total{Amount: row.Balance})
 	}
 	q.same("open to-dos", q.asked("what are my tasks")[0].Count, home.Tiles.Tasks.Open)
+}
+
+// month compares this month with the same days of the last one, as Home, Insights and Reports say it.
+func (q questioned) month() {
+	q.t.Helper()
+	type said struct {
+		Way               string
+		Spent, Difference money.Money
+		Mover, MoverWay   string
+	}
+	page, err := q.api.Insights(q.t.Context())
+	read(q.anyone, page, err)
+	insights := said{string(page.Month.Compared), page.Month.Spent.Amount, page.Month.Difference, page.Month.Mover, string(page.Month.MoverCompared)}
+	home, err := dashboard.New(q.Kernel).Page(q.t.Context(), dashboard.View{Tiles: map[string]widgetcfg.Config{dashboard.TileMonth: nil}})
+	read(q.anyone, home, err)
+	m := home.Tiles.Month
+	onHome := said{string(m.Compared), m.Flow.Spending.Amount, m.Difference, m.Mover, ""}
+	if !m.MoverChange.IsZero() {
+		onHome.MoverWay = map[bool]string{true: string(assistant.More), false: string(assistant.Less)}[m.MoverUp]
+	}
+	q.same("this month and the last", insights, onHome)
+	if m.Compared == dashboard.NotCompared {
+		return
+	}
+	report, err := reports.New(q.Kernel).Page(q.t.Context(), reports.View{Time: reports.Time{Kind: reports.Month, From: q.march(1, 1)}})
+	read(q.anyone, report, err)
+	if a := report.Answer; a.Case == reports.Compared && a.Change.By != m.Difference {
+		q.t.Errorf("%s: Reports says %+v and Home %+v", q.about, a, m)
+	}
+	q.seen["the change on Reports"]++
 }
 
 func (q questioned) spent() {

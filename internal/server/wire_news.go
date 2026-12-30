@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/syncrpc"
@@ -52,9 +53,17 @@ func syncRPCStreamOptions(cfg Config, store *Store, svc *BlobSyncService, stop *
 	}
 }
 
-// watchAccessCheck asks again what admission asked when the stream began.
+// watchAccessCheck asks again what the authenticator and admission asked when the stream began.
 func watchAccessCheck(cfg Config, store *Store) func(context.Context, AuthUser) error {
 	return func(ctx context.Context, u AuthUser) error {
+		token, _ := bearerTokenFromHeader(http.Header{"Authorization": {rpc.RequestHeader(ctx, "Authorization")}})
+		if !cfg.matchesStaticToken(token) {
+			if _, open, err := openSignIn(cfg, store, token, time.Now().UTC()); err != nil {
+				return status.Error(codes.Internal, "sign-in check failed")
+			} else if !open {
+				return status.Error(codes.Unauthenticated, "the sign-in has ended")
+			}
+		}
 		if skipsEntitlementCheck(backendrpc.MethodBlobSyncWatch) {
 			return nil
 		}

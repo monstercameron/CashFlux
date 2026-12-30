@@ -32,7 +32,7 @@ func (p *ledger) empty(ctx context.Context) h.Node {
 				importAction.OnClick = func() { p.open(panel{openVerb, importID}) }
 			}
 			o.Title, o.Text = kit.Msg("web.transactions.empty.title"), kit.Msg("web.transactions.empty.text")
-			o.Actions = []widgets.Action{*p.adding(), *p.smartImport(ctx), importAction}
+			o.Actions = []widgets.Action{*p.adding(), importAction}
 		}
 		return design.EmptyState(ctx, o)
 	})
@@ -110,7 +110,7 @@ func (p *ledger) noMatch(ctx context.Context, s rx.Getter[sheet], all widgets.Ac
 		if now.month != "" {
 			key += ".month"
 		}
-		o := widgets.EmptyOpts{HeadingLevel: 2, Compact: true, Title: kit.Lit(i18n.T(ctx, key, i18n.Str("text", now.search), i18n.Str("month", now.month)))}
+		o := widgets.EmptyOpts{HeadingLevel: 2, Compact: true, Title: kit.Lit(i18n.T(ctx, key, design.Named("text", now.search), i18n.Str("month", now.month)))}
 		switch {
 		case now.elsewhere:
 			counted := all
@@ -120,6 +120,6 @@ func (p *ledger) noMatch(ctx context.Context, s rx.Getter[sheet], all widgets.Ac
 			o.Actions = append(o.Actions, all)
 		}
 		o.Actions = append(o.Actions, widgets.Action{ID: "clear", Label: label, Variant: kit.Secondary, OnClick: func() { p.show(without(filterKeys...)) }})
-		return h.Div(h.Role("status"), h.Aria("live", "polite"), design.EmptyState(ctx, o))
+		return design.NothingFound(ctx, o)
 	})
 }

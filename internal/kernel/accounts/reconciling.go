@@ -4,12 +4,14 @@ package accounts
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/provisional"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
@@ -32,6 +34,9 @@ type Finish struct {
 	// Accepted is the difference the person chose to leave unexplained. Without it the ticked
 	// transactions have to match the statement.
 	Accepted *money.Money
+	// After is the balance of today that the form showed before Finish was pressed. When set and no
+	// longer equal to the resulting balance, FinishReconciliation returns kernel.ErrConflict.
+	After *money.Money
 }
 
 // Finished is the outcome of closing a reconciliation.
@@ -48,16 +53,73 @@ func (s service) KeepStatement(ctx context.Context, accountID string, statement 
 		if err != nil {
 			return err
 		}
+		if account.Archived {
+			return refuse("account", ProblemArchived, account.Name)
+		}
+		if !statement.Day.IsZero() && !dateutil.Mistyped(statement.Day) {
+			statement.Day = dateutil.CalendarDayUTC(statement.Day)
+		}
 		if err := statement.check(account, tx.Now()); err != nil {
 			return err
 		}
-		kept, _, err := unfinished(tx, account)
+		kept, started, err := unfinished(tx, account)
 		if err != nil {
 			return err
 		}
+		same := started && sameStatement(kept.Statement, statement)
 		kept.Statement = statement
-		return keepUnfinished(tx, account, kept)
+		if err := keepUnfinished(tx, account, kept); err != nil {
+			return err
+		}
+		if same || statement.Balance == nil {
+			return nil
+		}
+		offer, err := offeredTicks(tx, account, statement, kept.BookedIDs)
+		if err != nil || len(offer) == 0 {
+			return err
+		}
+		return setCleared(tx, accountID, true, offer)
 	})
+}
+
+func sameStatement(a, b Statement) bool {
+	if !dateutil.CalendarDayUTC(a.Day).Equal(dateutil.CalendarDayUTC(b.Day)) {
+		return false
+	}
+	if a.Balance == nil || b.Balance == nil {
+		return a.Balance == nil && b.Balance == nil
+	}
+	return *a.Balance == *b.Balance
+}
+
+// offeredTicks returns the open entries up to statement.Day that should be offered ticked when the
+// statement agrees with the balance of its day from provisional corrections.
+func offeredTicks(tx *kernel.Tx, account domain.Account, statement Statement, bookedIDs []string) ([]string, error) {
+	statement.Day = dateutil.CalendarDayUTC(statement.Day)
+	own, err := readOwnEntries(tx, account.ID)
+	if err != nil {
+		return nil, err
+	}
+	rows := slices.DeleteFunc(own, func(t domain.Transaction) bool { return !ledger.Countable(account, t.Amount) })
+	var keptBooked []string
+	for _, t := range rows {
+		if slices.Contains(bookedIDs, t.ID) && t.ID == reconcile.AdjustmentID(t.ID) {
+			keptBooked = append(keptBooked, t.ID)
+		}
+	}
+	keeping, _, skipIDs, err := statementChecks(account, rows, statement, keptBooked)
+	if err != nil || !keeping {
+		return nil, err
+	}
+	plain := slices.DeleteFunc(slices.Clone(rows), domain.Transaction.IsBalanceCheckpoint)
+	open, _ := reconcile.UnclearedThrough(account.ID, plain, statement.Day)
+	var ids []string
+	for _, t := range open {
+		if !slices.Contains(skipIDs, t.ID) {
+			ids = append(ids, t.ID)
+		}
+	}
+	return ids, nil
 }
 
 func (s service) SetCleared(ctx context.Context, accountID string, cleared bool, transactionIDs ...string) (kernel.Receipt, error) {
@@ -71,16 +133,17 @@ func setCleared(tx *kernel.Tx, accountID string, cleared bool, transactionIDs []
 	if err != nil {
 		return err
 	}
+	if account.Archived {
+		return refuse("account", ProblemArchived, account.Name)
+	}
 	var changed []string
 	for _, id := range transactionIDs {
 		t, err := kernel.Require(tx, kernel.Transactions, id)
 		if err != nil {
 			return err
 		}
-		if t.AccountID != accountID || t.IsBalanceCheckpoint() {
-			var problems kernel.Problems
-			problems.Add("transaction", ProblemNotOnStatement, t.Desc)
-			return problems.Err()
+		if t.AccountID != accountID || t.IsBalanceCheckpoint() || !ledger.Countable(account, t.Amount) {
+			return refuse("transaction", ProblemNotOnStatement, t.Desc)
 		}
 		if t.Cleared == cleared {
 			continue
@@ -190,32 +253,48 @@ func (s service) FinishReconciliation(ctx context.Context, accountID string, fin
 			DifferenceMinor: now.Difference.Amount, Forced: !now.Matches,
 		}
 		if finish.Accepted == nil && !now.Matches {
-			var problems kernel.Problems
-			problems.Add("balance", ProblemDifference, now.Difference)
-			return problems.Err()
+			return refuse("balance", ProblemDifference, now.Difference)
 		}
 		if finish.Accepted != nil && *finish.Accepted != now.Difference {
 			return kernel.ErrConflict
 		}
-		if err := kernel.ClearValue(tx, kernel.Values, reconcile.DraftKey(account.ID)); err != nil {
+		if finish.After != nil && *finish.After != now.After {
+			return kernel.ErrConflict
+		}
+		_, started, err := unfinished(tx, account)
+		if err != nil {
 			return err
+		}
+		if started {
+			if err := nextForm(tx, &account); err != nil {
+				return err
+			}
 		}
 		transactions, err := kernel.List(tx, kernel.Transactions)
 		if err != nil {
 			return err
 		}
-		for _, id := range provisional.SupersededBy(account.ID, transactions, now.Statement.Day) {
-			if _, err := kernel.Delete(tx, kernel.Transactions, id); err != nil {
+		if now.KeepingCorrections {
+			if err := keepCheckpoints(tx, account, transactions, now.Statement.Day); err != nil {
 				return err
 			}
-			out.Replaced++
+		} else {
+			for _, id := range provisional.SupersededBy(account, transactions, now.Statement.Day) {
+				if _, err := kernel.Delete(tx, kernel.Transactions, id); err != nil {
+					return err
+				}
+				out.Replaced++
+			}
 		}
+		account.SaidBalances = provisional.After(account.SaidBalances, now.Statement.Day)
 		if !recorded(account.Reconciliations, event) {
 			account.Reconciliations = reconcile.Record(account.Reconciliations, event)
-		} else if out.Replaced == 0 {
+		} else if out.Replaced == 0 && !now.KeepingCorrections && !started {
 			return nil
 		}
-		account.BalanceAsOf = tx.Now()
+		if err := confirm(tx, &account, event); err != nil {
+			return err
+		}
 		return kernel.Put(tx, kernel.Accounts, account)
 	})
 	if err != nil {
@@ -223,6 +302,68 @@ func (s service) FinishReconciliation(ctx context.Context, accountID string, fin
 	}
 	out.Receipt = receipt
 	return out, nil
+}
+
+// keepCheckpoints turns the provisional balance corrections up to day into cleared statement
+// adjustments so they stay on the account and belong to the statement like one from
+// AdjustToStatement.
+func keepCheckpoints(tx *kernel.Tx, account domain.Account, transactions []domain.Transaction, day time.Time) error {
+	prevThrough, hasPrev := reconcile.ThroughOnOrBefore(account.Reconciliations, day.AddDate(0, 0, -1))
+	for _, cp := range provisional.Through(account, transactions, day) {
+		if _, err := kernel.Delete(tx, kernel.Transactions, cp.ID); err != nil {
+			return err
+		}
+		entryID, err := uniqueAdjustmentID(tx, cp.ID)
+		if err != nil {
+			return err
+		}
+		adj := cp
+		adj.ID = entryID
+		if hasPrev && !dateutil.CalendarDayUTC(adj.Date).After(dateutil.CalendarDayUTC(prevThrough)) {
+			adj.Date = day
+		}
+		adj.BalanceCheckpointAt = time.Time{}
+		adj.ExcludeFromReports = false
+		adj.CategoryID, adj.Splits, adj.MoneyBack = "", nil, false
+		adj.Reviewed = true
+		adj.Tags = slices.DeleteFunc(slices.Clone(cp.Tags), func(tag string) bool { return tag == provisional.Tag })
+		if len(adj.Tags) == 0 {
+			adj.Tags = nil
+		}
+		if adj.Desc == "" {
+			adj.Desc = provisional.FallbackDesc
+		}
+		if err := kernel.Create(tx, kernel.Transactions, adj.MarkCleared(true, tx.Now())); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func uniqueAdjustmentID(tx *kernel.Tx, baseID string) (string, error) {
+	base := reconcile.AdjustmentID(baseID)
+	for n := 1; ; n++ {
+		id := base
+		if n > 1 {
+			id = fmt.Sprintf("%s-%d", base, n)
+		}
+		_, exists, err := kernel.Get(tx, kernel.Transactions, id)
+		if err != nil {
+			return "", err
+		}
+		if !exists {
+			return id, nil
+		}
+	}
+}
+
+// confirm says that the balance was right on the last day of a statement it matches. What was confirmed for a
+// later day stays, and a difference that nobody could explain confirms nothing.
+func confirm(tx *kernel.Tx, account *domain.Account, event domain.Reconciliation) (err error) {
+	if !event.Forced {
+		*account, err = confirmedOn(tx, *account, event.StatementDate, tx.Now())
+	}
+	return err
 }
 
 // recorded reports whether the history already ends its day with the same result, which is what a
@@ -243,6 +384,9 @@ func (s service) ReopenReconciliation(ctx context.Context, accountID string, day
 		if err != nil {
 			return err
 		}
+		if account.Archived {
+			return refuse("account", ProblemArchived, account.Name)
+		}
 		history, last, ok := reconcile.Undo(account.Reconciliations)
 		if !ok || !last.Through().Equal(dateutil.CalendarDayUTC(day)) {
 			return kernel.ErrConflict
@@ -250,6 +394,9 @@ func (s service) ReopenReconciliation(ctx context.Context, accountID string, day
 		account.Reconciliations = history
 		if len(history) == 0 {
 			account.Reconciliations = nil
+		}
+		if err := nextForm(tx, &account); err != nil {
+			return err
 		}
 		if err := keepUnfinished(tx, account, match{Statement: Statement{Balance: &last.StatementBalance, Day: last.Through()}}); err != nil {
 			return err
@@ -274,6 +421,6 @@ func usable(tx *kernel.Tx, accountID string, statement Statement) (domain.Accoun
 	if err := problems.Err(); err != nil {
 		return domain.Account{}, Reconciliation{}, err
 	}
-	now, err := compare(tx, accountID, &statement, tx.Today())
+	now, err := compare(tx, accountID, &statement, tx.Now(), tx.Today())
 	return account, now, err
 }

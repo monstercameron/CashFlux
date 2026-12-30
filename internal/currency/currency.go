@@ -8,6 +8,7 @@
 package currency
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -23,6 +24,10 @@ var ErrUnknownRate = errors.New("currency: no exchange rate for currency")
 
 // ErrInvalidRate is returned when a required rate is not finite and positive.
 var ErrInvalidRate = errors.New("currency: exchange rate must be finite and positive")
+
+// NoRate reports whether an error says that a currency has no exchange rate that can be used. Whoever adds up
+// amounts names that currency then, and goes on with the others.
+func NoRate(err error) bool { return errors.Is(err, ErrUnknownRate) || errors.Is(err, ErrInvalidRate) }
 
 // Currency describes a currency for display and minor-unit math.
 type Currency struct {
@@ -154,7 +159,14 @@ func Symbol(code string) string {
 	return normalize(code)
 }
 
-func normalize(code string) string { return strings.ToUpper(strings.TrimSpace(code)) }
+func normalize(code string) string {
+	if len(code) == 3 && code[0] >= 'A' && code[0] <= 'Z' && code[1] >= 'A' && code[1] <= 'Z' && code[2] >= 'A' && code[2] <= 'Z' {
+		return code
+	}
+	return strings.ToUpper(strings.TrimSpace(code))
+}
+
+var unitRate, _ = money.NewRate(1, 1)
 
 // Rates is a manually maintained exchange-rate table. Each entry is the value of
 // one major unit of that currency expressed in major units of Base (e.g. with
@@ -165,13 +177,15 @@ type Rates struct {
 	Rates map[string]money.Rate
 	// TwoDecimals are the units of the household whose amounts are converted.
 	TwoDecimals Units
+	// Past are the tables that held before, by the day until which they did.
+	Past []Past
 }
 
 // rateToBase returns how many base units one unit of code is worth.
 func (r Rates) rateToBase(code string) (money.Rate, error) {
 	code = normalize(code)
 	if code == normalize(r.Base) {
-		return money.NewRate(1, 1)
+		return unitRate, nil
 	}
 	rate, ok := r.Rates[code]
 	if !ok {
@@ -194,6 +208,75 @@ func (r Rates) ToBase(m money.Money) (money.Money, error) {
 	return r.Convert(m, r.Base)
 }
 
+// LargerFirst orders amounts by what they are worth in the base currency, whatever their sign, the largest first.
+// Amounts that cannot be converted come last, because nobody can say how large they are.
+func (r Rates) LargerFirst(a, b money.Money) int { return cmp.Compare(r.size(b), r.size(a)) }
+
+// HighestFirst orders balances of accounts by what they are worth in the base currency: what is owned most comes first,
+// then what is owed least, and at the end what cannot be converted. Nothing is worth nothing in any currency.
+func (r Rates) HighestFirst(a, b money.Money) int {
+	worth := func(m money.Money) (minor int64, known bool) {
+		if m.IsZero() {
+			return 0, true
+		}
+		converted, err := r.ToBase(m)
+		return converted.Amount, err == nil
+	}
+	worthA, knownA := worth(a)
+	worthB, knownB := worth(b)
+	switch {
+	case knownA && knownB:
+		return cmp.Compare(worthB, worthA)
+	case knownA:
+		return -1
+	case knownB:
+		return 1
+	}
+	return 0
+}
+
+// size is what an amount is worth in the base currency without its sign, and -1 when that is not known.
+func (r Rates) size(m money.Money) int64 {
+	worth, err := r.ToBase(m)
+	if err == nil {
+		worth, err = worth.AbsChecked()
+	}
+	if err != nil {
+		return -1
+	}
+	return worth.Amount
+}
+
+// Worth returns what one minor unit of a currency is worth in minor units of another one, exactly. Whoever adds up
+// amounts of several currencies month by month keeps each in its own and multiplies by it.
+func (r Rates) Worth(from, to string) (money.Rate, error) {
+	from, to = normalize(from), normalize(to)
+	if from == to {
+		return money.NewRate(1, 1)
+	}
+	rate, err := r.rateToBase(from)
+	if err != nil {
+		return money.Rate{}, err
+	}
+	if to != normalize(r.Base) {
+		toRate, err := r.rateToBase(to)
+		if err != nil {
+			return money.Rate{}, err
+		}
+		if rate, err = rate.Div(toRate); err != nil {
+			return money.Rate{}, err
+		}
+	}
+	if toWhole, fromWhole := r.TwoDecimals.Whole(to), r.TwoDecimals.Whole(from); toWhole != fromWhole {
+		units, err := money.NewRate(toWhole, fromWhole)
+		if err != nil {
+			return money.Rate{}, err
+		}
+		rate = rate.Mul(units)
+	}
+	return rate, nil
+}
+
 // Convert converts a Money value into the target currency by routing through the
 // base currency. The arithmetic is exact, reading each rate as the decimal number that was
 // entered, and rounds once at the end to the target currency's minor units (half away from
@@ -204,22 +287,11 @@ func (r Rates) Convert(m money.Money, toCurrency string) (money.Money, error) {
 	if m.Currency == to {
 		return m, nil
 	}
-	rate, err := r.rateToBase(m.Currency)
+	rate, err := r.Worth(m.Currency, to)
 	if err != nil {
 		return money.Money{}, err
 	}
-	toRate, err := r.rateToBase(to)
-	if err != nil {
-		return money.Money{}, err
-	}
-	if rate, err = rate.Div(toRate); err != nil {
-		return money.Money{}, err
-	}
-	units, err := money.NewRate(r.TwoDecimals.Whole(to), r.TwoDecimals.Whole(m.Currency))
-	if err != nil {
-		return money.Money{}, err
-	}
-	amount, err := rate.Mul(units).Of(m.Amount, money.RoundHalfAwayFromZero)
+	amount, err := rate.Of(m.Amount, money.RoundHalfAwayFromZero)
 	if err != nil {
 		return money.Money{}, fmt.Errorf("currency: convert %s to %s: %w", m, to, err)
 	}

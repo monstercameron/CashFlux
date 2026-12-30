@@ -50,6 +50,16 @@ func TestReadingATable(t *testing.T) {
 		"yen": {"Date,Description,Amount\n2026-06-15,Ramen,\"-1,200\"\n", 0, []said{{"2026-06-15", "Ramen", -1200, ""}}, Doubts{}},
 		"three decimals": {"Date,Description,Amount\n2026-06-15,Cafe,-1.250\n2026-06-16,Cafe,-0.750\n", 3,
 			[]said{{"2026-06-15", "Cafe", -1250, ""}, {"2026-06-16", "Cafe", -750, ""}}, Doubts{Decimal: Doubt{Example: "-1.250", Settled: true}}},
+		"three decimals with space thousands and comma decimal": {"Date;Description;Amount\n2026-06-15;Rent;-1 234,500\n2026-06-16;Cafe;-50,250\n", 3,
+			[]said{{"2026-06-15", "Rent", -1234500, ""}, {"2026-06-16", "Cafe", -50250, ""}}, Doubts{Decimal: Doubt{Example: "-50,250", Settled: true}}},
+		"three decimals with apostrophe thousands and comma decimal": {"Date;Description;Amount\n2026-06-15;Rent;-1'234,500\n2026-06-16;Cafe;-50,250\n", 3,
+			[]said{{"2026-06-15", "Rent", -1234500, ""}, {"2026-06-16", "Cafe", -50250, ""}}, Doubts{Decimal: Doubt{Example: "-50,250", Settled: true}}},
+		"three decimals with apostrophe thousands and dot decimal": {"Date;Description;Amount\n2026-06-15;Rent;-1'234.500\n2026-06-16;Cafe;-50.250\n", 3,
+			[]said{{"2026-06-15", "Rent", -1234500, ""}, {"2026-06-16", "Cafe", -50250, ""}}, Doubts{Decimal: Doubt{Example: "-50.250", Settled: true}}},
+		"three decimals with unicode minus joiner": {"Date;Description;Amount\n2026-06-15;Rent;\u2212\u20601,250\n2026-06-16;Cafe;\u2212\u20600,750\n", 3,
+			[]said{{"2026-06-15", "Rent", -1250, ""}, {"2026-06-16", "Cafe", -750, ""}}, Doubts{Decimal: Doubt{Example: "\u2212\u20601,250", Settled: true}}},
+		"French NBSP euro and lowercase dr": {"Date;Description;Amount\n2026-06-15;Rent;1.250 dr\n2026-06-16;Cafe;1\u202f234,56\u00a0€ dr\n", 2,
+			[]said{{"2026-06-15", "Rent", -125000, ""}, {"2026-06-16", "Cafe", -123456, ""}}, Doubts{Decimal: Doubt{Example: "1.250 dr", Settled: true}}},
 		"no line is left out": {"Date,Description,Amount\n2026-06-15,Market,-45.10\nsoon,Rent,-900.00\n2026-06-17,Taxi,about 9\n2026-06-18,,-3.00\nTotal\n", 2,
 			[]said{{"2026-06-15", "Market", -4510, ""}, {"", "Rent", -90000, BadDay}, {"2026-06-17", "Taxi", 0, BadAmount}, {"2026-06-18", "", -300, NoText}, {"", "", 0, TooShort}}, Doubts{}},
 		"a day that can be two": {"Date,Description,Amount\n03/04/2026,Market,-45.10\n", 2, []said{{"2026-03-04", "Market", -4510, ""}}, Doubts{Order: Doubt{Example: "03/04/2026"}}},
@@ -83,7 +93,7 @@ func TestReadingATable(t *testing.T) {
 					*d = Doubt{} // There is nothing to settle.
 				}
 			}
-			if doubts != tc.open {
+			if doubts.Order != tc.open.Order || doubts.Decimal != tc.open.Decimal || doubts.Sign != tc.open.Sign {
 				t.Errorf("doubts %+v, want %+v", doubts, tc.open)
 			}
 		})
@@ -122,16 +132,18 @@ func TestWhyAFileCannotBeOpened(t *testing.T) {
 		data string
 		want error
 	}{
-		"nothing":     {" \n\n", ErrEmpty},
-		"only names":  {"Date,Description,Amount\n", ErrEmpty},
-		"a photo":     {"\xff\xd8\xff\xe0 more", ErrPicture},
-		"old Excel":   {"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1", ErrLocked},
-		"a backup":    {`{"accounts":[],"transactions":[]}`, ErrBackup},
-		"other JSON":  {`{"a":1}`, ErrKind},
-		"a letter":    {"Dear all,\nsee you soon.\n", ErrKind},
-		"binary":      {"abc\x00\x01\x02def", ErrKind},
-		"damaged PDF": {"%PDF-1.7 broken", ErrDamaged},
-		"holdings":    {"Symbol,Shares,Price\nABC,10,3.50\n", ErrHoldings},
+		"nothing":              {" \n\n", ErrEmpty},
+		"only names":           {"Date,Description,Amount\n", ErrEmpty},
+		"a photo":              {"\xff\xd8\xff\xe0 more", ErrPicture},
+		"old Excel":            {"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1", ErrLocked},
+		"a backup":             {`{"accounts":[],"transactions":[]}`, ErrBackup},
+		"other JSON":           {`{"a":1}`, ErrKind},
+		"a letter":             {"Dear all,\nsee you soon.\n", ErrKind},
+		"binary":               {"abc\x00\x01\x02def", ErrKind},
+		"one text without end": {"Date,Description,Amount\n2026-12-01," + strings.Repeat("x", 100_001) + ",-5\n", ErrDamaged},
+		"a name without end":   {"OFXHEADER:100\n<OFX><STMTTRN><DTPOSTED>20261201<TRNAMT>-5<NAME>" + strings.Repeat("x", 100_001) + "</STMTTRN></OFX>", ErrDamaged},
+		"damaged PDF":          {"%PDF-1.7 broken", ErrDamaged},
+		"holdings":             {"Symbol,Shares,Price\nABC,10,3.50\n", ErrHoldings},
 	} {
 		if _, err := Open([]byte(tc.data)); !errors.Is(err, tc.want) {
 			t.Errorf("%s: got %v, want %v", name, err, tc.want)

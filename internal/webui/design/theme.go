@@ -45,22 +45,29 @@ func Theme() ds.Config {
 			{Name: "--fw-bar-accent", Light: "var(--fw-blue)", Dark: "var(--fw-blue)", Contrast: "var(--fw-blue)"},
 			// The inks of charts. Each keeps 3 to 1 against a tint of 30% of any other, so that the edge of a
 			// band can be told from its neighbour by those who see few colours.
-			{Name: "--fw-chart-1", Light: "#126840", Dark: "#7EDBA6"},
+			{Name: "--fw-chart-1", Light: "#126840", Dark: "#7EDBA6", Contrast: "var(--fw-emerald)"},
 			{Name: "--fw-chart-2", Light: "#5A45B8", Dark: "#C6B9FF"},
-			{Name: "--fw-chart-3", Light: "#965200", Dark: "#FFBE6B"},
+			{Name: "--fw-chart-3", Light: "#965200", Dark: "#FFBE6B", Contrast: "var(--fw-amber)"},
 			{Name: "--fw-chart-4", Light: "#8E2F6B", Dark: "#F6A3CC"},
 			{Name: "--fw-chart-5", Light: "#1D5C8F", Dark: "#92CAF7"},
 			{Name: "--fw-chart-6", Light: "#0B6665", Dark: "#6BD8D1"},
 			{Name: "--fw-chart-7", Light: "#5A650E", Dark: "#D0DA6C"},
 			{Name: "--fw-chart-8", Light: "#4F5E63", Dark: "#BDCBCF"},
 		},
+		Extra: []ds.Token{
+			// Unfilled bar tracks stay distinct from white --fw-fg marks in High Contrast, where --fw-border is #FFFFFF.
+			{Name: "--cf-track", Light: "var(--fw-border)", Dark: "var(--fw-border)", Contrast: "#333333"},
+		},
 	}
 }
 
-// Latin letters, and the rest of the Latin alphabet, which most pages never load.
+// Latin letters, the rest of the Latin alphabet, and currency/arrow symbols the bundled fonts lack,
+// which most pages never load.
 const (
-	latin    = "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"
-	latinExt = "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF"
+	latin           = "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2212, U+2215, U+FEFF, U+FFFD"
+	latinExt        = "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF"
+	besleySymbols   = "U+0E3F, U+20A6, U+20A9-20AB, U+20B1, U+20B4, U+20B9-20BA, U+2190-2193"
+	franklinSymbols = "U+0E3F, U+20AA, U+2190-2193"
 )
 
 // GlobalCSS returns the document's styles: the fonts, the reset and the tokens.
@@ -75,17 +82,15 @@ func GlobalCSS(theme ds.Config) []css.GlobalRule {
 	return append(append(append([]css.GlobalRule{
 		face("Besley", "besley-latin", "400 900", latin),
 		face("Besley", "besley-latin-ext", "400 900", latinExt),
+		face("Besley", "besley-symbols", "400 900", besleySymbols),
 		face("Libre Franklin", "libre-franklin-latin", "100 900", latin),
 		face("Libre Franklin", "libre-franklin-latin-ext", "100 900", latinExt),
+		face("Libre Franklin", "libre-franklin-symbols", "100 900", franklinSymbols),
 		css.Global(css.LayerBase, "body", css.Decls("margin: 0; background: var(--fw-bg); color-scheme: var(--fw-color-scheme)")),
-		// The button of a message stands beside its words where it fits, so that the message covers less of
-		// the page. The widget always puts it below them: monstercameron/GoWebFrameWidgets#284.
-		// The icon, first line of words, action button and close button share one vertical centre line;
-		// the widget aligns them at the top edge, so a shorter icon and single line sit above the close button.
+		// The mark, the first line of words, the action and the close button of a message share one centre
+		// line. The widget aligns them at the top edge, up to 6 px apart: monstercameron/GoWebFrameWidgets#365.
 		// In a narrow stack at large text sizes, put the words on the first row and keep the mark, action
 		// and close button on a single row below so no empty strip sits above the words.
-		// Temporary until CashFlux upgrades to GoWebFrameWidgets v0.22.0 (with GoWebFrameWerks v1.24.0),
-		// which fixes monstercameron/GoWebFrameWidgets#319 and #322; remove these rules together then.
 		css.Global(css.LayerWhen, "[data-toast-width] [data-tone]", css.Decls("--toast-row: var(--fw-control-icon-sm)"),
 			css.Container(toastNarrow, css.Decls("flex-wrap: wrap; align-items: center; gap: var(--fw-space-2xs); padding: var(--fw-space-xs)"))),
 		css.GlobalMedia(css.LayerWhen, ds.Coarse, "[data-toast-width] [data-tone]", css.Decls("--toast-row: var(--fw-touch-target)")),
@@ -125,9 +130,9 @@ func GlobalCSS(theme ds.Config) []css.GlobalRule {
 		css.GlobalMedia(css.LayerWhen, ds.Coarse, `button[id$="-remove"]`, css.Decls("min-inline-size: var(--fw-touch-target); min-block-size: var(--fw-touch-target)")),
 		css.GlobalMedia(css.LayerWhen, ds.Coarse, "input ~ button[aria-controls]::after", css.Decls(`content: ""; position: absolute; inset-block: -0.375rem; inset-inline: -0.75rem -0.375rem`)),
 		css.GlobalMedia(css.LayerWhen, ds.Coarse, `[role="tab"]`, css.Decls("min-block-size: var(--fw-touch-target); min-inline-size: var(--fw-touch-target)")),
-		// Four tabs fit beside each other on a phone. Where they do not, the open one is in sight from the start.
+		// Four tabs fit on a phone; scrollable horizontal tablists scroll the selected tab into view without moving the page.
 		css.GlobalMedia(css.LayerWhen, ds.BelowMD, `[role="tablist"][data-variant="line"] > [role="tab"]`, css.Decls("padding-inline: min(var(--fw-space-sm), 2vw)")),
-		css.Global(css.LayerWhen, `[role="tab"][aria-selected="true"]`, css.RawDecl("scroll-initial-target", "nearest")),
+		css.Global(css.LayerWhen, `[role="tablist"]:not([data-overflow="wrap"], [aria-orientation="vertical"]) > [role="tab"][aria-selected="true"]`, css.RawDecl("scroll-initial-target", "nearest")),
 		// An empty field keeps no room for the button that clears it, and shortens a hint that does not fit
 		// instead of cutting a letter in half.
 		css.Global(css.LayerWhen, `input[data-trail="clear"]:placeholder-shown`, css.Decls("padding-inline-end: var(--fw-space-sm)")),
@@ -138,7 +143,11 @@ func GlobalCSS(theme ds.Config) []css.GlobalRule {
 		css.Global(css.LayerWhen, `dl > [data-inline="true"]`, css.Decls("flex-wrap: wrap; row-gap: 0")),
 		// With large text on a phone the title of a drawer breaks between words, not inside them.
 		css.Global(css.LayerWhen, `:is([role="dialog"], [role="alertdialog"]) h2:first-child`, css.Decls("font-size: min(var(--fw-text-xl), 7.5vw)")),
+		// The longest name that somebody can give would fill the drawer. The heading keeps all of it for a screen
+		// reader, and a record or its form says it again below. A question is shown whole.
+		// Lower lines would cut off the tails of letters such as "g", and room below them would show a fourth line.
+		css.Global(css.LayerWhen, `[role="dialog"] h2:first-child`, css.Decls("display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; line-height: 1.3")),
 		// A title has a line of its own, and without one there is nothing to keep the first setting apart from.
 		css.Global(css.LayerWhen, "[data-setting]:first-child", css.Decls("border-block-start: 0; padding-block-start: 0")),
-	}, slices.Concat(oneLook(), contrast(), areaRules(), signRules(), choiceRules(), menuSignRules(), chartRoomRules(), turnRules(), formSigns(), buttonRowRules(), recordTableRules(), calendarDayRules(), galleryRules(), menuRules(), dockRules(), messageRules(), safeAreaRules(), fillRules(), matrixRules(), chartTileRules())...), theme.Globals()...), paperCSS(theme)...)
+	}, slices.Concat(oneLook(), contrast(), areaRules(), signRules(), choiceRules(), menuSignRules(), chartRoomRules(), turnRules(), formSigns(), tickRules(), buttonRowRules(), recordTableRules(), calendarDayRules(), galleryRules(), menuRules(), fingerRules(), dockRules(), messageRules(), safeAreaRules(), fillRules(), matrixRules(), chartTileRules())...), theme.Globals()...), paperCSS(theme)...)
 }

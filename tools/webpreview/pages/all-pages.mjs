@@ -55,10 +55,16 @@ const inPage = () => {
   const begin = () => { Object.assign(w, { start: performance.now(), last: 0, long: [], taps: [] }); };
   w.open = (address) => { begin(); history.pushState({}, "", address); dispatchEvent(new PopStateEvent("popstate", { state: history.state })); };
   // calm answers once nothing has moved for half a second and nothing says that it is busy.
+  // A section further down than NearMargin (internal/stopgap/near.go) loads once somebody scrolls to
+  // it, so the page is ready although that section still says it is busy.
+  w.busy = () => [...document.querySelectorAll('main [aria-busy="true"]')].some((e) => {
+    const r = e.getBoundingClientRect();
+    return r.bottom > -300 && r.top < innerHeight + 300;
+  });
   w.calm = () => {
     w.long.push(...long.takeRecords());
     const mine = w.long.filter((l) => l.startTime + l.duration > w.start), end = Math.max(w.last, ...mine.map((l) => l.startTime + l.duration));
-    if (!w.last || performance.now() - end < 500 || document.querySelector('main [aria-busy="true"]')) return null;
+    if (!w.last || performance.now() - end < 500 || w.busy()) return null;
     return { time: end - w.start, pause: Math.max(0, ...mine.map((l) => l.duration)), title: document.querySelector("h1")?.textContent ?? "" };
   };
   // choose finds the control that a person would press first to open something. A plain button is left alone: one

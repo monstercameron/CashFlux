@@ -50,7 +50,7 @@ func Data(statuses []budgeting.Status, in budgeting.ViewInput, period budgeting.
 		if b.IsSaving() {
 			continue
 		}
-		start, end := budgeting.PeriodRangeAnchored(b.Period, period.Anchor, period.WeekStart, period.PayCycleAnchor)
+		start, end := budgeting.RangeOn(b, period.Anchor, period.WeekStart, period.PayCycleAnchor)
 		switch {
 		case st.State == budgeting.StateOver:
 			// Use checked negation so an unrepresentable overage is unavailable.
@@ -59,7 +59,7 @@ func Data(statuses []budgeting.Status, in budgeting.ViewInput, period budgeting.
 			if st.Remaining.IsNegative() {
 				shortfall, err = st.Remaining.NegChecked()
 			}
-			_, nextEnd := budgeting.PeriodRangeAnchored(b.Period, end, period.WeekStart, period.PayCycleAnchor)
+			_, nextEnd := budgeting.RangeOn(b, end, period.WeekStart, period.PayCycleAnchor)
 			overs = append(overs, Over{ID: b.ID, Name: b.Name, Period: b.Period, Rollover: b.Rollover, Currency: b.Limit.Currency,
 				Limit: b.Limit, Shortfall: shortfall, Error: err, ThisStart: start, ThisEnd: end, NextStart: end, NextEnd: nextEnd})
 		case st.State == budgeting.StateOK && st.Remaining.Amount > 0:

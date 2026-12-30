@@ -3,7 +3,6 @@
 package assistant
 
 import (
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,6 +25,7 @@ const (
 	onTasks         topic = "tasks"
 	onSubscriptions topic = "subscriptions"
 	onAfford        topic = "afford"
+	onAffordAsk     topic = "affordAsk"
 	onSpendable     topic = "spendable"
 	onBills         topic = "bills"
 	onBudgets       topic = "budgets"
@@ -46,11 +46,12 @@ const (
 type asks struct {
 	topic topic
 	// words are the ones that must name a category, a budget, a goal or an account.
-	words []string
-	days  lookback.Period
-	timed bool // the question says when
-	price money.Money
-	month time.Time // zero for now
+	words    []string
+	days     lookback.Period
+	timed    bool // the question says when
+	price    money.Money
+	askPrice money.Money
+	month    time.Time // zero for now
 }
 
 // known says what the reader of a question has to know about the household.
@@ -59,6 +60,8 @@ type known struct {
 	weekStart time.Weekday
 	base      string
 	units     currency.Units
+	// called says what in the household has these words as its name. Nil knows no names.
+	called func(words []string) things
 }
 
 // words that say nothing about what is asked (English and Spanish).
@@ -106,7 +109,7 @@ var topics = []struct {
 	{onHealth, []string{"health score", "financial health", "healthy finances", "doing financially", "salud financiera", "finanzas saludables", "salud"}, wordSet("financial finances puntuacion financiera va esta")},
 	{onFindings, []string{"unusual", "strange", "odd", "weird", "suspicious", "inusual", "inusuales", "raro", "raros", "extrano", "sospechoso", "sospechosos"}, wordSet("seem seems payments things something algo parece parecen cosas")},
 	{onSubscriptions, []string{"subscriptions", "subscription", "subscribed", "suscripciones", "suscripcion"}, wordSet("cost costs pay paying month monthly per each every cuestan cuesta mes mensual pagar")},
-	{onBills, []string{"bills", "bill", "due", "facturas", "factura", "vencen", "vence", "recibos", "recibo"}, wordSet("next coming upcoming pay payment payments still due soon vencen vence proximas pendientes pagar pago pagos pronto todavia atrasadas atrasada vencidas vencida")},
+	{onBills, []string{"bills", "bill", "due", "late payments", "late payment", "overdue payments", "pagos atrasados", "pago atrasado", "facturas", "factura", "vencen", "vence", "recibos", "recibo"}, wordSet("next coming upcoming late overdue pay payment payments still due soon vencen vence proximas pendientes pagar pago pagos pronto todavia atrasadas atrasada vencidas vencida")},
 	{onTasks, []string{"todo", "todos", "tasks", "task", "pendientes", "pendiente", "tareas", "tarea"}, wordSet("open list still lista abiertos abiertas pendientes pendiente tareas tarea")},
 	{onWorth, []string{"net worth", "networth", "assets", "financial position", "patrimonio neto", "patrimonio", "activos"}, wordSet("household overall hogar total neto")},
 	{onBudgets, []string{"budget", "budgets", "presupuesto", "presupuestos"}, wordSet("going still go status update van va estado quedan queda")},
@@ -117,12 +120,21 @@ var topics = []struct {
 	{onAccounts, []string{"balance", "balances", "cash", "have", "account", "saldo", "saldos", "efectivo", "cuentas", "cuenta", "tengo", "tenemos"}, wordSet("bank household banco hogar total cuentas cuenta")},
 }
 
-// understand reads a question. Without a topic the device cannot answer it.
+// understand reads a question. Without a topic the device cannot answer it. A name of the household
+// goes before a word that says nothing and before one that is also a topic.
 func understand(text string, k known) asks {
 	words := split(text)
 	if slices.Contains(words, "afford") || slices.Contains(words, "permitirme") || slices.Contains(words, "permitirnos") || spendsPrice(words, k) {
 		return afford(words, k)
 	}
+	if out, found := readName(words, k); found {
+		return out
+	}
+	return read(words, k)
+}
+
+// read reads the words of a question that is about no price.
+func read(words []string, k known) asks {
 	out := asks{}
 	days, words, timed, ok := takeDays(words, k)
 	if !ok {
@@ -135,6 +147,9 @@ func understand(text string, k known) asks {
 			continue
 		}
 		if t.topic == onMost && isSpanishMost(words) && !hasSpanishMostTarget(words) {
+			return asks{}
+		}
+		if t.topic == onDebt && isOwedToMe(words) {
 			return asks{}
 		}
 		out.topic = t.topic
@@ -161,6 +176,25 @@ func isSpanishMost(words []string) bool {
 		f := foldWord(w)
 		return f == "gastamos" || f == "gaste" || f == "gastado" || f == "gasto"
 	})
+}
+
+// isOwedToMe reports whether an "owe" question asks what someone else owes the speaker
+// ("you owe", "owe me", "owe us"), rather than what the household owes.
+func isOwedToMe(words []string) bool {
+	for i, w := range words {
+		if w != "owe" {
+			continue
+		}
+		if i > 0 && words[i-1] == "you" {
+			return true
+		}
+		for _, after := range words[i+1:] {
+			if after == "me" || after == "us" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func hasSpanishMostTarget(words []string) bool {
@@ -387,45 +421,6 @@ func nearDays(way, count, unit string, week lookback.Period, today time.Time) (l
 	return lookback.Period{}, 0
 }
 
-// Words after a price that make it another question: a price every month, a loan, two things.
-var otherPrice = wordSet(`month months monthly week weekly biweekly quarterly year years yearly annual annually day daily per each every and or more if unless
-	loan loans instalments installments payment payments rent lease subscription membership mortgage without after before instead extra another by next last
-	two three four five dos tres cuatro cinco
-	mes meses mensual mensuales semana semanas semanal semanales quincena ano anos anual anuales dia dias cada alquiler renta prestamo cuota cuotas plazos hipoteca mas sin despues antes`)
-
-// afford reads "can we afford a $300 bike by December". What is bought may be named with up to three
-// words that say nothing about the price.
-func afford(words []string, k known) asks {
-	out := asks{topic: onAfford}
-	things := 0
-	for i := 0; i < len(words); i++ {
-		word := words[i]
-		f := foldWord(word)
-		if month, taken := payMonth(words[i:], k.today); taken > 0 {
-			if out.timed {
-				return asks{}
-			}
-			out.month, out.timed, i = month, true, i+taken-1
-			continue
-		}
-		if word == "afford" || word == "buy" || word == "spend" || word == "permitirme" || word == "permitirnos" ||
-			word == "comprar" || word == "pagar" || word == "gastar" || fillers[f] && !telling[onAfford][f] {
-			continue
-		}
-		if price, taken, is := k.priceAt(words[i:]); is && out.price.Currency == "" {
-			out.price, i = price, i+taken-1
-			continue
-		}
-		if things++; things > 3 || otherPrice[f] || strings.ContainsFunc(word, func(r rune) bool { return !unicode.IsLetter(r) }) {
-			return asks{}
-		}
-	}
-	if !out.price.IsPositive() {
-		return asks{}
-	}
-	return out
-}
-
 // payMonth reads in which month somebody wants to pay, and says how many words that took. The month is
 // zero for this one.
 func payMonth(words []string, today time.Time) (time.Time, int) {
@@ -467,30 +462,30 @@ func payMonth(words []string, today time.Time) (time.Time, int) {
 	return first, taken
 }
 
-var thousands = regexp.MustCompile(`^[0-9]{1,3}(,[0-9]{3})+(\.[0-9]+)?$`)
-
 // priceAt reads an amount in the household's currency: "$1,200", "1200" or "1200 dollars". Another
 // currency is not one, and neither is "1.5k".
 func (k known) priceAt(words []string) (money.Money, int, bool) {
-	base := k.base
-	word, taken := words[0], 1
-	symbol := strings.ToLower(currency.Symbol(base))
-	switch {
-	case strings.HasPrefix(word, symbol):
-		word = strings.TrimPrefix(word, symbol)
-	case strings.HasSuffix(word, symbol):
-		word = strings.TrimSuffix(word, symbol)
-	case len(words) > 1 && (words[1] == symbol || words[1] == strings.ToLower(base) || base == "USD" && (words[1] == "dollars" || words[1] == "bucks" || foldWord(words[1]) == "dolares") || base == "EUR" && words[1] == "euros"):
-		taken = 2
+	return k.parsePriceAt(words, false)
+}
+
+func (k known) parsePriceAt(words []string, requireMark bool) (money.Money, int, bool) {
+	_, mark := currency.SplitMark(words[0])
+	taken := 1
+	if mark == "" && len(words) > 1 && currency.Fits(words[1], k.base) {
+		taken, mark = 2, words[1]
 	}
-	if thousands.MatchString(word) {
-		word = strings.ReplaceAll(word, ",", "")
+	if requireMark && mark == "" {
+		return money.Money{}, 0, false
 	}
-	minor, err := money.ParseMinor(word, k.units.Decimals(base))
+	number, err := money.PointDecimals(words[0], 2)
 	if err != nil {
 		return money.Money{}, 0, false
 	}
-	return money.New(minor, base), taken, true
+	minor, err := k.units.ReadTyped(number, k.base)
+	if err != nil {
+		return money.Money{}, 0, false
+	}
+	return money.New(minor, k.base), taken, true
 }
 
 // means reads a suggestion that nobody changed.
@@ -514,22 +509,21 @@ func means(f Fact, k known) asks {
 	return asks{}
 }
 
-// named are the words of a name as understand leaves them.
+// named are the words of a name as understand leaves them. A name of nothing but common words, such as
+// "Van", keeps them.
 func named(name string) []string {
-	var out []string
-	for _, word := range split(name) {
-		if !fillers[word] {
-			out = append(out, word)
-		}
+	words := split(name)
+	if out := slices.DeleteFunc(slices.Clone(words), func(word string) bool { return fillers[foldWord(word)] }); len(out) > 0 {
+		return out
 	}
-	return out
+	return whole(words)
 }
 
-// sameWords compares a name with the words of a question, without regard to fillers and to one and
+// sameWords compares a name with the words of a question, without regard to accents and to one and
 // many. "Coffee & Snacks" is also asked for as "coffee and snacks".
 func sameWords(a, b []string) bool {
 	b = slices.DeleteFunc(slices.Clone(b), func(word string) bool { return word == "and" })
-	return slices.EqualFunc(a, b, func(x, y string) bool { return stem(x) == stem(y) })
+	return slices.EqualFunc(a, b, func(x, y string) bool { return stem(foldWord(x)) == stem(foldWord(y)) })
 }
 
 func stem(word string) string {

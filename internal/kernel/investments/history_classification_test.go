@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/investments"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -66,6 +67,24 @@ func TestInvestmentReturnCategoryClassificationAndBalance(t *testing.T) {
 			gainName:     "Rendimientos XYZ",
 			lossName:     "Caídas XYZ",
 			interestName: "Cupón XYZ",
+		},
+		{
+			name:         "spanish plusvalias without flag",
+			gainID:       "cat-user-plusvalias",
+			lossID:       "cat-user-minusvalias",
+			interestID:   "cat-user-rendimientos",
+			gainName:     "Plusvalías",
+			lossName:     "Minusvalías",
+			interestName: "Rendimientos",
+		},
+		{
+			name:         "spanish singular plusvalia and rendimiento without flag",
+			gainID:       "cat-user-plusvalia",
+			lossID:       "cat-user-minusvalia",
+			interestID:   "cat-user-rendimiento",
+			gainName:     "Plusvalía",
+			lossName:     "Minusvalía",
+			interestName: "Rendimiento",
 		},
 	}
 
@@ -163,6 +182,7 @@ func TestMarketReturnCategoryMatchesWholeWordsOnly(t *testing.T) {
 
 func TestInvestmentReturnLossNotMisclassifiedAsFee(t *testing.T) {
 	f, api := empty(t)
+	f.Broken("seeds a negative adjustment in an income interest category to verify investment classification", integrity.CheckCategoryDirection)
 	kerneltest.Seed(t, f, kernel.Accounts,
 		account("k401", domain.TypeRetirement, usd(1000000), on(2025, 1, 1)),
 	)

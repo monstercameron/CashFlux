@@ -28,14 +28,14 @@ type Reader interface {
 type tableData struct {
 	ids []string
 
-	mu      sync.Mutex
-	raw     []Record
-	decoded any                 // []T, in the order of ids
-	checked bool                // raw records passed JSON decode check for HasAny
-	index   map[string]struct{} // built on first lookup when ids is non-empty
-	verify  bool                // keep check up to date
-	check   func() error        // reports a decoded record that was changed in place
-	patch   func(index map[string]struct{}, changes []Change) (*tableData, bool)
+	mu       sync.Mutex
+	raw      []Record
+	decoded  any                 // []T, in the order of ids
+	decoding chan struct{}       // closes when the reader that decodes now is done
+	index    map[string]struct{} // built on first lookup when ids is non-empty
+	verify   bool                // keep check up to date
+	check    func() error        // reports a decoded record that was changed in place
+	patch    func(index map[string]struct{}, changes []Change) (*tableData, bool)
 }
 
 func (d *tableData) patchable() bool {
@@ -93,63 +93,91 @@ func List[T any](r Reader, c Collection[T]) ([]T, error) {
 	if len(changes) == 0 {
 		return slices.Clone(values), nil
 	}
-	overlay := make(map[string]T, len(changes))
-	gone := make(map[string]bool)
-	for _, s := range changes {
+	out := make([]T, 0, len(values)+len(changes))
+	err = eachWithStaged(c, data.ids, values, changes, func(value *T) error {
+		out = append(out, *value)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// eachWithStaged visits the records as they are with what a command has staged. Both are in the order of
+// their ids, so they are walked side by side: a command that stages one payment does not copy or sort all
+// others for it.
+func eachWithStaged[T any](c Collection[T], ids []string, values []T, changes []*staged, fn func(*T) error) error {
+	byID(changes)
+	latest := make([]*T, len(changes)) // nil when the record is gone
+	for i, s := range changes {
 		if s.after == nil {
-			gone[s.id] = true
 			continue
 		}
 		value, err := decodeWith(c, s.id, s.after)
 		if err != nil {
-			return nil, err
-		}
-		overlay[s.id] = value
-	}
-	out := make([]T, 0, len(values)+len(overlay))
-	for i, id := range data.ids {
-		if gone[id] {
-			continue
-		}
-		if value, ok := overlay[id]; ok {
-			out = append(out, value)
-			delete(overlay, id)
-			continue
-		}
-		out = append(out, values[i])
-	}
-	if len(overlay) == 0 {
-		return out, nil
-	}
-	for _, id := range slices.Sorted(maps.Keys(overlay)) {
-		out = append(out, overlay[id])
-	}
-	slices.SortStableFunc(out, func(a, b T) int { return strings.Compare(c.id(a), c.id(b)) })
-	return out, nil
-}
-
-// Each visits every record of a collection in id order without cloning the cached
-// slice when there are no staged changes. Callers must not mutate reference fields
-// inside the visited values.
-func Each[T any](r Reader, c Collection[T], fn func(T) error) error {
-	if len(r.stagedIn(c.table)) == 0 {
-		_, values, err := decodedTable(r, c)
-		if err != nil {
 			return err
 		}
-		for i := range values {
-			if err := fn(values[i]); err != nil {
+		latest[i] = &value
+	}
+	at := 0
+	staged := func() error {
+		value := latest[at]
+		at++
+		if value == nil {
+			return nil
+		}
+		return fn(value)
+	}
+	for i, id := range ids {
+		for at < len(changes) && changes[at].id < id {
+			if err := staged(); err != nil {
 				return err
 			}
 		}
-		return nil
+		var err error
+		if at < len(changes) && changes[at].id == id {
+			err = staged()
+		} else {
+			err = fn(&values[i])
+		}
+		if err != nil {
+			return err
+		}
 	}
-	values, err := List(r, c)
+	for at < len(changes) {
+		if err := staged(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// byID sorts changes by their ids. It is no part of eachWithStaged, which the compiler writes out once for
+// every kind of record: sorting is much code, and this way it is there once.
+func byID(changes []*staged) {
+	slices.SortFunc(changes, func(a, b *staged) int { return strings.Compare(a.id, b.id) })
+}
+
+// Each visits every record of a collection in id order without cloning the cached
+// slice. In a command it sees what was staged before it began. Callers must not mutate
+// reference fields inside the visited values.
+func Each[T any](r Reader, c Collection[T], fn func(T) error) error {
+	return EachRef(r, c, func(value *T) error { return fn(*value) })
+}
+
+// EachRef is Each without a copy of every record, for a walk over a long table that looks at most of them
+// only briefly. A record may be shared with other readers: do not change it, nor keep it beyond the query.
+func EachRef[T any](r Reader, c Collection[T], fn func(*T) error) error {
+	data, values, err := decodedTable(r, c)
 	if err != nil {
 		return err
 	}
+	if changes := r.stagedIn(c.table); len(changes) > 0 {
+		return eachWithStaged(c, data.ids, values, changes, fn)
+	}
 	for i := range values {
-		if err := fn(values[i]); err != nil {
+		if err := fn(&values[i]); err != nil {
 			return err
 		}
 	}
@@ -157,37 +185,16 @@ func Each[T any](r Reader, c Collection[T], fn func(T) error) error {
 }
 
 // HasAny reports whether a collection holds at least one record and still reports
-// any unreadable record in the collection. When the table is already decoded it
-// avoids cloning the slice; when it is still raw it validates each record into a
-// single reusable value without retaining a decoded slice.
+// any unreadable record in the collection. The records are kept decoded for the readers that come
+// after it, and the slice is not cloned.
 func HasAny[T any](r Reader, c Collection[T]) (bool, error) {
-	data, err := r.table(c.table)
+	data, values, err := decodedTable(r, c)
 	if err != nil {
 		return false, err
 	}
 	changes := r.stagedIn(c.table)
-	data.mu.Lock()
-	values, isDecoded := data.decoded.([]T)
-	checked := data.checked
-	raw := data.raw
-	data.mu.Unlock()
-	if !isDecoded && !checked {
-		var zero, scratch T
-		for _, record := range raw {
-			scratch = zero
-			if err := unmarshalWith(c, record.Data, &scratch); err != nil {
-				return false, fmt.Errorf("kernel: read %s %q: %w", c.table, record.ID, err)
-			}
-		}
-		data.mu.Lock()
-		data.checked = true
-		data.mu.Unlock()
-	}
 	if len(changes) == 0 {
-		if isDecoded {
-			return len(values) > 0, nil
-		}
-		return len(data.ids) > 0, nil
+		return len(values) > 0, nil
 	}
 	present := make(map[string]bool, len(data.ids))
 	for _, id := range data.ids {
@@ -242,8 +249,19 @@ func ByID[T any](r Reader, c Collection[T]) (map[string]T, error) {
 	return out, nil
 }
 
-// Value returns a named text value and whether it is set.
+// Value returns a named text value and whether it is set. What it names is there: a record that is gone is
+// left out, or whoever took its place is in it, see named.go. A command that changes a part of a value and
+// writes the rest back as it was starts from Stored.
 func Value(r Reader, space Keyspace, name string) (string, bool, error) {
+	raw, ok, err := Stored(r, space, name)
+	if err != nil || !ok {
+		return raw, ok, err
+	}
+	return present(r, space, name, raw)
+}
+
+// Stored returns the text of a named value as it is stored. It can name records that are gone.
+func Stored(r Reader, space Keyspace, name string) (string, bool, error) {
 	raw, err := r.record(space.table, name)
 	if err != nil || raw == nil {
 		return "", false, err
@@ -324,49 +342,92 @@ func RequireStamp[T any](r Reader, c Collection[T], id string, stamp Stamp) (T, 
 	return value, err
 }
 
+// decodedTable returns the records of a table, decoded once for all readers of the same version. A long
+// table is decoded in pieces, and readers who come meanwhile wait for it. A command never waits.
 func decodedTable[T any](r Reader, c Collection[T]) (*tableData, []T, error) {
+	if v := viewOf(r); v != nil {
+		if data, values, handled, err := loadDecoded(v, c); handled {
+			return data, values, err
+		}
+	}
 	data, err := r.table(c.table)
 	if err != nil {
 		return nil, nil, err
 	}
+	view, _ := r.(*View)
+	if view != nil && view.noChunk {
+		view = nil
+	}
 	data.mu.Lock()
-	if values, ok := data.decoded.([]T); ok {
+	for {
+		if values, ok := data.decoded.([]T); ok {
+			data.mu.Unlock()
+			return data, values, nil
+		}
+		if data.decoding == nil || view == nil {
+			break
+		}
+		others := data.decoding
 		data.mu.Unlock()
-		return data, values, nil
+		if err := wait(view.ctx, others); err != nil {
+			return nil, nil, err
+		}
+		data.mu.Lock()
+	}
+	if data.decoding == nil {
+		mine := make(chan struct{})
+		data.decoding = mine
+		defer func() {
+			data.mu.Lock()
+			data.decoding = nil
+			data.mu.Unlock()
+			close(mine)
+		}()
 	}
 	raw := data.raw
-	verify := data.verify
 	data.mu.Unlock()
 
 	values := make([]T, len(raw))
+	var dec domain.TransactionDecoder
+	isTxn := c.table == Transactions.table
 	for i, record := range raw {
-		if chunkReadsEnabled && c.table == Transactions.table && i > 0 && i%listChunkSize == 0 {
-			if view, ok := r.(*View); ok && !view.noChunk {
-				if err = yieldChunk(view.ctx); err != nil {
-					return nil, nil, err
-				}
+		if chunkReadsEnabled && view != nil && isTxn && i > 0 && i%listChunkSize == 0 {
+			if err := view.yield(view.ctx); err != nil {
+				return nil, nil, err
 			}
 		}
-		if err = unmarshalWith(c, record.Data, &values[i]); err != nil {
+		var err error
+		if isTxn {
+			err = dec.DecodeWithID(record.ID, record.Data, any(&values[i]).(*domain.Transaction))
+		} else {
+			err = unmarshalWith(c, record.Data, &values[i])
+		}
+		if err != nil {
 			return nil, nil, fmt.Errorf("kernel: read %s %q: %w", c.table, record.ID, err)
 		}
 	}
+	return keepDecoded(c, data, values)
+}
 
+// keepDecoded keeps the decoded records of a table in place of its raw ones, unless another reader was
+// faster, and returns what is kept.
+func keepDecoded[T any](c Collection[T], data *tableData, values []T) (*tableData, []T, error) {
 	data.mu.Lock()
 	defer data.mu.Unlock()
 	if existing, ok := data.decoded.([]T); ok {
 		return data, existing, nil
 	}
 	data.decoded, data.raw = values, nil
-	if verify {
+	if data.verify {
+		var err error
 		data.check, err = unchangedCheck(c.table, data.ids, values)
-	} else {
-		ids := data.ids
-		data.patch = func(oldIndex map[string]struct{}, changes []Change) (*tableData, bool) {
-			return patchTable(c, ids, values, oldIndex, changes)
-		}
+		return data, values, err
 	}
-	return data, values, err
+	ids := data.ids
+	data.patch = func(oldIndex map[string]struct{}, changes []Change) (*tableData, bool) {
+		return patchTable(c, ids, values, oldIndex, changes)
+	}
+	return data, values, nil
 }
 
 func patchTable[T any](c Collection[T], oldIDs []string, oldValues []T, oldIndex map[string]struct{}, changes []Change) (*tableData, bool) {

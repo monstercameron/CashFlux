@@ -9,12 +9,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/copytext"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/milestones"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/notificationview"
@@ -74,7 +75,9 @@ func (s service) Page(ctx context.Context, lens Lens) (Page, error) {
 		}
 		shown := choose(notificationview.Filter{View: view, MemberID: lens.MemberID, Severity: string(lens.Severity)})
 		page.Shown = len(shown)
-		notificationview.SortForAttention(shown)
+		if err := sortForAttention(r, shown); err != nil {
+			return page, err
+		}
 		for _, group := range notificationview.GroupItems(shown, groupFrom) {
 			entry := Entry{RuleID: group.Kind}
 			if entry.Alerts, err = alerts(r, now, since, group.Items); err != nil {
@@ -100,13 +103,17 @@ func (s service) Bell(ctx context.Context) (Bell, error) {
 		}
 		// Those raised at one time stand in the order the page has them in.
 		latest := slices.Clone(notificationview.Visible(items, now.Unix()))
-		notificationview.SortForAttention(latest)
+		if err := sortForAttention(r, latest); err != nil {
+			return bell, err
+		}
 		slices.SortStableFunc(latest, func(a, b notifyfeed.Item) int { return cmp.Compare(b.At, a.At) })
 		if bell.Latest, err = alerts(r, now, seen, latest[:min(len(latest), latestAlerts)]); err != nil {
 			return bell, err
 		}
 		items = notificationview.Select(items, now.Unix(), notificationview.Filter{View: notificationview.ViewNeeds})
-		notificationview.SortForAttention(items)
+		if err := sortForAttention(r, items); err != nil {
+			return bell, err
+		}
 		count := notificationview.Count(items, seen.Unix())
 		bell.New, bell.Critical = count.New, count.Critical
 		if seen.IsZero() {
@@ -115,6 +122,16 @@ func (s service) Bell(ctx context.Context) (Bell, error) {
 		bell.NeedsYou, err = alerts(r, now, seen, items)
 		return bell, err
 	})
+}
+
+// sortForAttention puts alerts in the order the page has them in.
+func sortForAttention(r kernel.Reader, items []notifyfeed.Item) error {
+	household, err := kernel.Settings(r)
+	if err != nil {
+		return err
+	}
+	notificationview.SortForAttention(items, kernelread.Rates(household))
+	return nil
 }
 
 func (s service) History(ctx context.Context, search Search) (History, error) {
@@ -144,12 +161,19 @@ func (s service) History(ctx context.Context, search Search) (History, error) {
 			if title.Empty() {
 				title = copytext.Plain(record.Message)
 			}
-			if found.Found++; search.Limit > 0 && found.Found > search.Limit {
-				continue
-			}
 			found.Alerts = append(found.Alerts, Past{
 				ID: record.ID, Kind: kindOf(record.ID, severity), About: aboutOf(record.ID), Severity: severity, Title: title, Link: record.Route, RaisedAt: moment(record.At, s.k.Now()), Read: record.Read,
 			})
+		}
+		slices.SortStableFunc(found.Alerts, func(a, b Past) int {
+			return cmp.Or(
+				b.RaisedAt.Compare(a.RaisedAt),
+				cmp.Compare(notifyfeed.Rank(string(b.Severity)), notifyfeed.Rank(string(a.Severity))),
+			)
+		})
+		found.Found = len(found.Alerts)
+		if search.Limit > 0 && len(found.Alerts) > search.Limit {
+			found.Alerts = found.Alerts[:search.Limit]
 		}
 		return found, nil
 	})
@@ -182,9 +206,11 @@ func (s service) Wins(ctx context.Context) ([]Win, error) {
 		if err != nil {
 			return nil, err
 		}
+		reached := notificationview.PrepareWins(in)
+		seen = milestones.Renew(seen, reached, goalNames(in.Goals))
 		var wins []Win
-		for _, m := range milestones.Detect(notificationview.PrepareWins(in)) {
-			win := Win{Key: m.Key, Kind: m.Kind, GoalID: m.ID, Name: m.Name, New: !slices.Contains(seen, strings.TrimSpace(m.Key))}
+		for _, m := range milestones.Detect(reached) {
+			win := Win{Key: m.Key, Kind: m.Kind, GoalID: m.ID, Name: m.Name, New: milestones.IsNew(m, seen, in.Rates)}
 			if m.Kind == NetWorthReached {
 				win.Amount = money.New(m.Value, in.Rates.Base)
 			} else {
@@ -201,6 +227,27 @@ func (s service) Wins(ctx context.Context) ([]Win, error) {
 	})
 }
 
+func goalNames(goals []domain.Goal) []milestones.Goal {
+	out := make([]milestones.Goal, len(goals))
+	for i, goal := range goals {
+		out[i] = milestones.Goal{ID: goal.ID, Name: goal.Name}
+	}
+	return out
+}
+
+// renewSeen returns what somebody has seen with the keys of today. The household is only read when an earlier version
+// left some.
+func renewSeen(r kernel.Reader, now time.Time, seen []string) ([]string, error) {
+	if !milestones.HasOld(seen) {
+		return seen, nil
+	}
+	in, err := winsInput(r, now)
+	if err != nil {
+		return nil, err
+	}
+	return milestones.Renew(seen, notificationview.PrepareWins(in), goalNames(in.Goals)), nil
+}
+
 func winsInput(r kernel.Reader, now time.Time) (notificationview.WinsInput, error) {
 	in := notificationview.WinsInput{Now: now, NoSpendLimit: streakDays}
 	view, err := kernelread.Budgets(r, now)
@@ -208,19 +255,26 @@ func winsInput(r kernel.Reader, now time.Time) (notificationview.WinsInput, erro
 		return in, err
 	}
 	in.Transactions, in.BudgetLedger, in.Rates, in.WeekStart = view.Transactions, *view.Ledger, view.Rates, view.Period.WeekStart
-	if in.Accounts, err = kernel.List(r, kernel.Accounts); err != nil {
-		return in, err
-	}
+	in.Accounts, in.Categories, in.Recurring, in.PayCycleAnchor = view.Accounts, view.Categories, view.Recurring, view.Period.PayCycleAnchor
+	in.PoolRollover, in.HouseholdMethod, in.Everyday, in.Given, in.Matched = view.PoolRollover, view.HouseholdMethod, view.Everyday, view.Given, view.Matched
 	if in.Tasks, err = kernel.List(r, kernel.Tasks); err != nil {
 		return in, err
 	}
-	if in.Goals, err = kernel.List(r, kernel.Goals); err != nil {
+	book, err := saving.ReadShared(r, now, in.Accounts, in.Transactions, in.Recurring)
+	if err != nil {
 		return in, err
 	}
-	if in.Goals, err = goalplan.WithDebts(in.Goals, in.Accounts, nil, in.Transactions, in.Rates, now); err != nil {
+	statuses, err := book.GoalStatuses(in.Tasks)
+	if err != nil {
 		return in, err
 	}
-	in.Budgets, err = kernel.List(r, kernel.Budgets)
+	in.Goals, in.ReachedGoalsSet = book.All, true
+	for _, st := range statuses {
+		if st.Reached {
+			in.ReachedGoals = append(in.ReachedGoals, milestones.Goal{ID: st.Goal.ID, Name: st.Goal.Name})
+		}
+	}
+	in.Budgets, err = kernelread.LiveBudgets(r)
 	return in, err
 }
 
@@ -238,10 +292,6 @@ func members(r kernel.Reader) ([]Member, error) {
 
 // alerts returns stored alerts as they stand on the day of now. Those raised after since are new.
 func alerts(r kernel.Reader, now, since time.Time, items []notifyfeed.Item) ([]Alert, error) {
-	return alertsFrom(r, now, since, items, nil)
-}
-
-func alertsFrom(r kernel.Reader, now, since time.Time, items []notifyfeed.Item, txns []domain.Transaction) ([]Alert, error) {
 	if len(items) == 0 {
 		return nil, nil
 	}
@@ -249,16 +299,9 @@ func alertsFrom(r kernel.Reader, now, since time.Time, items []notifyfeed.Item, 
 	if err != nil {
 		return nil, err
 	}
-	var byTxn map[string]int
-	if len(txns) > 0 {
-		byTxn = make(map[string]int, len(txns))
-		for i := range txns {
-			byTxn[txns[i].ID] = i
-		}
-	}
 	out := make([]Alert, 0, len(items))
 	for _, item := range items {
-		alert, err := alertOf(r, now, item, txns, byTxn)
+		alert, err := alertOf(r, now, item)
 		if err != nil {
 			return nil, err
 		}
@@ -269,7 +312,7 @@ func alertsFrom(r kernel.Reader, now, since time.Time, items []notifyfeed.Item, 
 	return out, nil
 }
 
-func alertOf(r kernel.Reader, now time.Time, item notifyfeed.Item, txns []domain.Transaction, byTxn map[string]int) (Alert, error) {
+func alertOf(r kernel.Reader, now time.Time, item notifyfeed.Item) (Alert, error) {
 	severity := severityOf(item.Severity)
 	alert := Alert{
 		ID: item.ID, Kind: kindOf(item.ID, severity), RuleID: item.Rule(), Severity: severity, RaisedAt: moment(item.At, now),
@@ -287,22 +330,16 @@ func alertOf(r kernel.Reader, now time.Time, item notifyfeed.Item, txns []domain
 		alert.DaysLeft = dateutil.DaysBetween(dateutil.DayStart(now), alert.Due)
 		alert.Late, alert.About.Day = alert.DaysLeft < 0, alert.Due
 		alert.Body = notifyfeed.DueText(alert.DaysLeft)
+		if alert.Kind == RunsShort {
+			alert.Body = notifyfeed.ShortText(alert.DaysLeft)
+		}
 	}
 	if alert.About.Kind == AboutTransaction {
-		var txn domain.Transaction
-		var found bool
-		if byTxn != nil {
-			if idx, ok := byTxn[alert.About.ID]; ok {
-				txn, found = txns[idx], true
-			}
-		} else {
-			var err error
-			txn, found, err = kernel.Get(r, kernel.Transactions, alert.About.ID)
-			if err != nil {
-				return Alert{}, err
-			}
+		txn, found, err := kernel.Get(r, kernel.Transactions, alert.About.ID)
+		if err != nil {
+			return Alert{}, err
 		}
-		if found {
+		if found && alert.Amount == nil {
 			amount, err := txn.Amount.AbsChecked()
 			if err != nil {
 				return Alert{}, err
@@ -313,6 +350,7 @@ func alertOf(r kernel.Reader, now time.Time, item notifyfeed.Item, txns []domain
 	}
 	if settle := notify.ResolutionFor(item.ID); settle.Resolvable() {
 		alert.Action = Action{Kind: settle.Kind, ID: settle.EntityID, Day: settle.Occurrence}
+		alert.Action.ToDebt = alert.Kind == BillDue && bills.OfDebt(settle.EntityID)
 	}
 	return alert, nil
 }

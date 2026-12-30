@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -39,7 +40,7 @@ const (
 // Unknown is the standing of a budget without figures.
 const Unknown Standing = "unknown"
 
-// nearPercent is from when on everyday spending is NearlyUsed, as for budgets.
+// nearPercent is from when on all budgets together are NearlyUsed, as each of them is.
 const nearPercent = int(budgeting.DefaultNearThreshold * 100)
 
 // Group is the part of the list a budget belongs to.
@@ -69,71 +70,151 @@ func (l Line) Group() Group {
 // needLook are the standings that need a look, the worst first.
 var needLook = []Standing{OverLimit, ShortForBills, HeadingOver, NearlyUsed}
 
+// LeftAfterTransfer returns what remains of the budget after direct spending, bills already paid by outgoing
+// transfer, and what a period that is over put aside for later bills. Saving budgets are unchanged.
+func (l Line) LeftAfterTransfer() money.Money {
+	if l.Saving {
+		return l.Left
+	}
+	left, err := budgeting.StatusLeft(budgeting.Status{Remaining: l.Left, Committed: budgeting.CommittedResult{PaidByTransfer: l.PaidByTransfer, SetAside: l.SetAside}})
+	if err != nil {
+		return l.Left
+	}
+	return left
+}
+
+// Gone is what is gone of the budget: Spent, bills paid by outgoing transfer, and what a period that is over put
+// aside for later bills. State and Percent judge it, so a bar and the words beside it show it too.
+func (l Line) Gone() money.Money {
+	if l.Saving || l.TrackingOnly {
+		return l.Spent
+	}
+	return gone(l.Spent, l.PaidByTransfer, l.SetAside)
+}
+
+// Gone is what is gone of all budgets together, like Line.Gone.
+func (w Whole) Gone() money.Money { return gone(w.Spent.Amount, w.PaidByTransfer) }
+
+// LeftAfterTransfer is Left without the bills that were paid by outgoing transfer.
+func (w Whole) LeftAfterTransfer() money.Money {
+	if left, err := budgeting.PeriodLeft(w.Left.Amount, w.PaidByTransfer); err == nil {
+		return left
+	}
+	return w.Left.Amount
+}
+
+// Over is by how much all budgets together are over, and zero while they are not. More can be gone than was allowed
+// although no transaction says so yet: Standing knows the bills that were paid by transfer.
+func (w Whole) Over() money.Money {
+	left := w.LeftAfterTransfer()
+	switch {
+	case !left.IsNegative() && w.Standing != OverLimit:
+		return money.Zero(left.Currency)
+	case w.By.IsPositive():
+		return w.By
+	}
+	return left.Abs()
+}
+
+// Spare reports that some of the income has no job yet and can still get one.
+func (p Page) Spare() bool {
+	return p.Pool == nil && p.Phase != Past && p.Unassigned != nil && p.Unassigned.IsPositive()
+}
+
+// EarnsNothing reports that a plan for all the income has no income to go by.
+func (p Page) EarnsNothing() bool {
+	return p.MemberID == "" && len(p.IncomeCategoriesGone) == 0 && p.Method == ZeroBased && p.Phase != Past &&
+		p.Income.Complete() && !p.Income.Amount.IsPositive()
+}
+
+// PlanLeft is what the plan still allows, or nil when that is not what the answer is about or nothing is left.
+func (p Page) PlanLeft() *money.Money {
+	switch {
+	case p.Whole != nil:
+		if left := p.Whole.LeftAfterTransfer(); left.IsPositive() && p.Whole.Standing != OverLimit {
+			return &left
+		}
+	case p.Opening.Case == AllFine:
+		return &p.Opening.Left.Amount
+	case p.Opening.Case == FlexLeft:
+		return &p.Opening.Amount.Amount
+	}
+	return nil
+}
+
+// gone adds to what was spent what else is gone. A sum that cannot be held leaves that out, as
+// budgeting.Status.Stands does.
+func gone(spent money.Money, also ...money.Money) money.Money {
+	sum := spent
+	for _, amount := range also {
+		if !amount.IsPositive() {
+			continue
+		}
+		var err error
+		if sum, err = sum.Add(amount); err != nil {
+			return spent
+		}
+	}
+	return sum
+}
+
 // stand works out the standing of a budget and where today is in its period.
 func (p picture) stand(line *Line) {
-	today := dateutil.DayStart(p.now)
-	line.Days = dateutil.DaysBetween(line.From, line.To) + 1
-	begun, ended := !today.Before(line.From), today.After(line.To)
-	if begun && !ended {
-		line.Day = dateutil.DaysBetween(line.From, today) + 1
-		line.DaysLeft, line.Elapsed = line.Days-line.Day, line.Day*100/line.Days
+	state := budgeting.StateOK
+	switch line.State {
+	case Near:
+		state = budgeting.StateNear
+	case Over:
+		state = budgeting.StateOver
 	}
-	if line.State == Unavailable {
-		line.Standing = Unknown
-		return
-	}
-	line.By = money.Zero(line.Left.Currency)
-	open := line.Left.IsPositive()
-	switch {
-	case line.Saving && !open && line.Spent.IsPositive():
-		line.Standing = Reached
-	case line.Saving && ended:
-		line.Standing, line.By = FellShort, line.Left
-	case line.Saving && begun:
-		line.Standing, line.By = StillSaving, line.Left
-	case line.Left.IsNegative() && !line.Saving:
-		line.Standing, line.By = OverLimit, line.Left.Abs()
-	case !begun:
-		line.Standing = Planned
-	case ended:
-		line.Standing = Ended
-	case line.Free.IsNegative():
-		line.Standing, line.By = ShortForBills, line.Free.Abs()
-	case line.ProjectedOver.IsPositive():
-		line.Standing, line.By = HeadingOver, line.ProjectedOver
-	case !open && line.Spent.IsPositive():
-		line.Standing = UsedUp
-	case open && line.Free.IsZero():
-		line.Standing = ForBills
-	case line.State == Near:
-		line.Standing = NearlyUsed
-	default:
-		line.Standing = Fine
+	standing, by, days := budgeting.StandingOf(budgeting.StandingInput{
+		From:           line.From,
+		To:             line.To,
+		Today:          dateutil.DayStart(p.now),
+		Saving:         line.Saving,
+		TrackingOnly:   line.TrackingOnly,
+		Unknown:        line.State == Unavailable,
+		State:          state,
+		Left:           line.Left,
+		PaidByTransfer: line.PaidByTransfer,
+		SetAside:       line.SetAside,
+		Spent:          line.Spent,
+		Free:           line.Free,
+		BillsDue:       line.BillsDue.Amount,
+		ProjectedOver:  line.ProjectedOver,
+	})
+	line.Day, line.Days, line.DaysLeft, line.Elapsed = days.Day, days.Days, days.DaysLeft, days.Elapsed
+	line.Standing = Standing(standing)
+	if line.Standing != Unknown {
+		line.By = by
 	}
 }
 
 // standPool judges the amount for everyday spending like a budget for the days in view.
-func (p picture) standPool(pool *Pool) {
+func (p picture) standPool(pool *Pool) error {
 	line := Line{From: p.from, To: lastDay(p.to), Limit: pool.Target, Spent: pool.Spent, Left: pool.Left, Free: pool.Left, State: Unavailable}
 	if pool.Target.IsPositive() {
-		line.State, line.Percent = OnTrack, budgeting.PercentSpent(pool.Spent, pool.Target)
-		if line.Percent >= nearPercent {
-			line.State = Near
+		status, err := budgeting.EverydayStatus(pool.Spent, pool.Target)
+		if err != nil {
+			return err
 		}
+		line.State, line.Percent = states[status.State], status.Percent
 	}
 	p.stand(&line)
 	pool.Standing, pool.By, pool.Percent = line.Standing, line.By, line.Percent
 	pool.Day, pool.Days, pool.DaysLeft, pool.Elapsed = line.Day, line.Days, line.DaysLeft, line.Elapsed
+	return nil
 }
 
-// sortLines puts the groups in their order, what needs a look by how bad it is and the rest by name.
-func sortLines(lines []Line) {
+// sortLines puts the groups in their order, what needs a look by how bad it is and the rest by name. How bad it is
+// says the amount that is missing, and for a budget that is only nearly used up the part that is used.
+func sortLines(lines []Line, rates currency.Rates) {
 	groups := []Group{NeedsLook, InOrder, SavingUp, NoFigures}
 	slices.SortStableFunc(lines, func(a, b Line) int {
 		group := a.Group()
 		order := cmp.Compare(slices.Index(groups, group), slices.Index(groups, b.Group()))
 		if order == 0 && group == NeedsLook {
-			order = cmp.Or(cmp.Compare(slices.Index(needLook, a.Standing), slices.Index(needLook, b.Standing)), cmp.Compare(b.Percent, a.Percent))
+			order = cmp.Or(cmp.Compare(slices.Index(needLook, a.Standing), slices.Index(needLook, b.Standing)), rates.LargerFirst(a.By, b.By), cmp.Compare(b.Percent, a.Percent))
 		}
 		return cmp.Or(order, cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID))
 	})

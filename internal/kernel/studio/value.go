@@ -39,6 +39,13 @@ func (m *moment) value(v figures.Value, shown ValueKind) (*Value, error) {
 		if shown.counts() {
 			out.Kind = shown
 		}
+		if out.Kind == InMonths {
+			// Months have different lengths, so more than a tenth would promise too much.
+			if out.Hundredths, err = v.Minor(1); err == nil {
+				out.Hundredths, err = money.Mul(out.Hundredths, 10)
+			}
+			break
+		}
 		out.Hundredths, err = v.Hundredths()
 	}
 	if err != nil {
@@ -77,7 +84,7 @@ func problemOf(err error) (*kernel.Problem, int, int) {
 	}
 	out := &kernel.Problem{Field: "formula", Code: codes[p.Reason]}
 	if p.Reason == figures.Unknown {
-		out.Args = []any{p.Name}
+		out.Args = []any{figures.Plain(p.Name)}
 	}
 	return out, p.Start, p.End
 }
@@ -136,7 +143,7 @@ func (m *moment) label(source string) Label {
 	}
 	about, ok := m.builtIn[name]
 	if !ok {
-		return Label{Text: name}
+		return Label{Text: figures.Rename(name, figures.Plain)}
 	}
 	return builtInLabel(about, "")
 }
@@ -162,6 +169,8 @@ func (m *moment) parts(source string, book figures.Book) []FigurePart {
 		if v, err := book.Value(name); err == nil {
 			part.Value, _ = m.value(v, m.shownAs(name))
 			part.Missing = v.Missing
+		} else if with, ok := book.(*figures.Household); ok {
+			part.Missing = with.Lacks(name)
 		}
 		out = append(out, part)
 	}

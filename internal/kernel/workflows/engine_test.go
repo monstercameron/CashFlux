@@ -10,10 +10,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/workflows"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
@@ -46,7 +48,7 @@ func TestAPurchaseAndWhatItStartsAreSavedTogether(t *testing.T) {
 		notify("{{txn_payee}} cost {{txn_abs}}"), todo("Ask about {{txn_payee}}"))
 	f, api := household(t, sort, flow("sleeping", workflow.TriggerTxnAdded, off, notify("no")), flow("broken", workflow.TriggerTxnAdded, when("gone > 1"), notify("no")))
 	receipt := put(t, f, kernel.Transactions, purchase("1", "Cinema", -2500), purchase("2", "Shop", -100))
-	same(t, "notices", notices(receipt), []string{workflows.NoticeMessage + " Cinema cost 25"})
+	same(t, "notices", notices(receipt), []string{workflows.NoticeMessage + " Cinema cost $25"})
 	if got := find(t, f, kernel.Transactions, "1"); got.CategoryID != "fun" || !slices.Equal(got.Tags, []string{"evening", workflow.ReviewTag}) {
 		t.Errorf("got %+v", got)
 	}
@@ -72,11 +74,13 @@ func TestAPurchaseAndWhatItStartsAreSavedTogether(t *testing.T) {
 }
 
 func TestTakingAPurchaseBackTakesBackWhatItStarted(t *testing.T) {
-	f, api := household(t, flow("sort", workflow.TriggerTxnAdded, todo("Look"), does(workflow.Action{Kind: workflow.ActionPostRecurring})))
+	f, api := working(t, func(tx *kernel.Tx) (int, error) {
+		return 1, kernel.Put(tx, kernel.Transactions, purchase("rent", "Rent", -900))
+	}, flow("sort", workflow.TriggerTxnAdded, todo("Look"), does(workflow.Action{Kind: workflow.ActionPostRecurring})))
 	receipt := put(t, f, kernel.Transactions, purchase("1", "Shop", -100))
-	errands := must[[]workflows.Errand](t)(api.Errands(t.Context()))
-	must[kernel.Receipt](t)(api.Begin(t.Context(), errands[0]))
-	must[kernel.Receipt](t)(api.Finish(t.Context(), errands[0], ""))
+	if len(kerneltest.All(t, f, kernel.Transactions)) != 2 || len(must[[]workflows.Errand](t)(api.Errands(t.Context()))) != 0 {
+		t.Error("what is due was not booked in the same step")
+	}
 	if _, err := f.Kernel.Undo(t.Context(), receipt); err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +92,7 @@ func TestTakingAPurchaseBackTakesBackWhatItStarted(t *testing.T) {
 func TestWhatDoesNotStartAnAddition(t *testing.T) {
 	f, api := household(t, flow("any", workflow.TriggerTxnAdded, todo("Look at {{txn_payee}}")))
 	leg, other := purchase("leg", "Move", -100), purchase("other", "Move", 100)
-	leg.TransferAccountID, other.AccountID, other.TransferAccountID = "savings", "savings", "checking"
+	leg.TransferAccountID, leg.CategoryID, other.AccountID, other.TransferAccountID, other.CategoryID = "savings", "", "savings", "checking", ""
 	correction := purchase("correction", "Balance", -100)
 	correction.BalanceCheckpointAt = day(time.March, 18)
 	put(t, f, kernel.Transactions, leg, other, correction)
@@ -273,8 +277,8 @@ func TestAPreviewChangesNothing(t *testing.T) {
 		t.Errorf("without a transaction: %v", err)
 	}
 	older, leg, other := purchase("1", "Older", -5), purchase("3", "Leg", -5), purchase("4", "Leg", 5)
-	older.Date, leg.Date, leg.TransferAccountID = day(time.March, 1), day(time.March, 19), "savings"
-	other.Date, other.AccountID, other.TransferAccountID = leg.Date, "savings", "checking"
+	older.Date, leg.Date, leg.TransferAccountID, leg.CategoryID = day(time.March, 1), day(time.March, 19), "savings", ""
+	other.Date, other.AccountID, other.TransferAccountID, other.CategoryID = leg.Date, "savings", "checking", ""
 	kerneltest.Seed(t, f, kernel.Transactions, older, purchase("2", "Latest", -5), leg, other)
 	before := f.Store.Dump()
 	run := must[workflows.OldRun](t)(api.Preview(t.Context(), "added"))
@@ -325,4 +329,180 @@ func TestAnEmptyTextIsAFailure(t *testing.T) {
 	receipt := put(t, f, kernel.Transactions, purchase("1", "", -100))
 	same(t, "notices", notices(receipt), []string{workflows.NoticeFailed + " Name of empty"})
 	same(t, "effects", states(page(t, api).Runs[0]), []string{"createTask failed taskTitle", "notify failed message", "createTask skipped stopped"})
+}
+
+// A car loan paid by transfer is in no category, but its money is gone: the budget it belongs to is over.
+func TestABudgetOverThroughATransferIsFlagged(t *testing.T) {
+	f, api := household(t, flow("flag", workflow.TriggerManual, does(workflow.Action{Kind: workflow.ActionFlagBudgetOver})))
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "loan", Name: "Loan", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD"})
+	kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{ID: "loan", Label: "Car loan", Amount: usd(-9000), Cadence: domain.CadenceMonthly, NextDue: day(time.March, 15), AccountID: "checking", CategoryID: "food"})
+	out, in := purchase("out", "Car loan", -9000), purchase("in", "Car loan", 9000)
+	out.CategoryID, out.TransferAccountID, out.Date = "", "loan", day(time.March, 15)
+	in.CategoryID, in.AccountID, in.TransferAccountID, in.Date = "", "loan", "checking", day(time.March, 15)
+	kerneltest.Seed(t, f, kernel.Transactions, purchase("1", "Shop", -2000), out, in)
+	must[workflows.OldRan](t)(api.Run(t.Context(), "r1", "flag"))
+	if tasks := kerneltest.All(t, f, kernel.Tasks); len(tasks) != 1 || tasks[0].RelatedID != "food" || !strings.Contains(tasks[0].Notes, "110%") {
+		t.Errorf("to-dos: %+v", tasks)
+	}
+}
+
+// The automation that waits for a budget to go over its limit starts when a transfer that pays a bill does it:
+// once for each time, not for what is spent after that, and again when it happens again.
+func TestATransferThatPushesABudgetOverCountsOnce(t *testing.T) {
+	f, api := household(t, flow("over", workflow.TriggerBudgetExceeded, does(workflow.Action{Kind: workflow.ActionFlagBudgetOver})))
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "loan", Name: "Loan", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD"})
+	kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{ID: "loan", Label: "Car loan", Amount: usd(-9000), Cadence: domain.CadenceMonthly, NextDue: day(time.March, 15), AccountID: "checking", CategoryID: "food"})
+	out, in := purchase("out", "Car loan", -9000), purchase("in", "Car loan", 9000)
+	out.CategoryID, out.TransferAccountID, out.Date = "", "loan", day(time.March, 15)
+	in.CategoryID, in.AccountID, in.TransferAccountID, in.Date = "", "loan", "checking", day(time.March, 15)
+	runs := func() int { return len(page(t, api).Runs) }
+	pay := func() kernel.Receipt {
+		t.Helper()
+		return must[kernel.Receipt](t)(f.Do(t.Context(), kernel.Command{Name: "test.pay", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+			if err := kernel.Put(tx, kernel.Transactions, out); err != nil {
+				return err
+			}
+			return kernel.Put(tx, kernel.Transactions, in)
+		}}))
+	}
+
+	put(t, f, kernel.Transactions, purchase("1", "Shop", -1000))
+	paid := pay() // $10 and $90 of $100
+	if runs() != 0 {
+		t.Fatal("it started at the limit and not over it")
+	}
+	must[kernel.Receipt](t)(f.Undo(t.Context(), paid))
+	put(t, f, kernel.Transactions, purchase("2", "Shop", -1500))
+	if runs() != 0 {
+		t.Fatal("it started before the bill was paid")
+	}
+	paid = pay()
+	tasks := kerneltest.All(t, f, kernel.Tasks)
+	if runs() != 1 || len(tasks) != 1 || tasks[0].RelatedID != "food" {
+		t.Fatalf("the bill was paid: %d runs and %+v", runs(), tasks)
+	}
+	later := put(t, f, kernel.Transactions, purchase("3", "Shop", -500))
+	if runs() != 1 {
+		t.Error("what was spent after that started it again")
+	}
+	must[kernel.Receipt](t)(f.Undo(t.Context(), later))
+	must[kernel.Receipt](t)(f.Undo(t.Context(), paid))
+	if runs() != 0 || len(kerneltest.All(t, f, kernel.Tasks)) != 0 {
+		t.Error("Undo left the run or its to-do")
+	}
+	if pay(); runs() != 1 {
+		t.Errorf("paid again: %d runs, want 1", runs())
+	}
+}
+
+func TestWorkflowNeverSetsIncomeCategoryOnExpense(t *testing.T) {
+	f, api := household(t, flow("bad", workflow.TriggerTxnAdded,
+		does(workflow.Action{Kind: workflow.ActionSetCategory, CategoryID: "salary"})))
+	kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "salary", Name: "Salary", Kind: domain.KindIncome})
+	put(t, f, kernel.Transactions, purchase("exp", "Shop", -1500))
+	if got := find(t, f, kernel.Transactions, "exp"); got.CategoryID == "salary" {
+		t.Fatalf("workflow set income category on expense: %+v", got)
+	}
+	runs := page(t, api).Runs
+	if len(runs) != 1 || runs[0].Effects[0].State != workflow.EffectSkipped {
+		t.Fatalf("expected skipped setCategory effect, got %+v", runs)
+	}
+}
+
+// In the flex method the everyday amount is the budget: going over it starts the workflow and leaves one to-do,
+// and the budget for food, which is over long before, does neither.
+func TestTheEverydayAmountGoingOverCountsOnce(t *testing.T) {
+	f, api := household(t, flow("over", workflow.TriggerBudgetExceeded, does(workflow.Action{Kind: workflow.ActionFlagBudgetOver})))
+	if _, err := f.Do(t.Context(), kernel.Command{Name: "flex", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		household, err := kernel.Settings(tx)
+		if err != nil {
+			return err
+		}
+		household.BudgetMethodology, household.FlexBudget = string(budgeting.MethodFlex), 200_00
+		return kernel.PutSettings(tx, household)
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	put(t, f, kernel.Transactions, purchase("1", "Shop", -150_00)) // over the 100 dollars for food
+	if n := len(page(t, api).Runs); n != 0 {
+		t.Fatalf("the budget for food started %d workflows", n)
+	}
+	put(t, f, kernel.Transactions, purchase("2", "Shop", -60_00))
+	put(t, f, kernel.Transactions, purchase("3", "Shop", -60_00))
+	tasks := kerneltest.All(t, f, kernel.Tasks)
+	if n := len(page(t, api).Runs); n != 1 || len(tasks) != 1 {
+		t.Fatalf("%d runs and %+v", n, tasks)
+	}
+	if got := kerneltext.Say(tasks[0].Custom["titleKey"].(string)); got != tasks[0].Title || tasks[0].RelatedID != "" {
+		t.Errorf("the to-do %+v", tasks[0])
+	}
+	if _, err := api.Run(t.Context(), "press", "over"); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(kerneltest.All(t, f, kernel.Tasks)); n != 1 {
+		t.Errorf("%d to-dos after the second run", n)
+	}
+}
+
+// TestARunThatBreaksInTheMiddleLeavesNothing fails when a run keeps what it did before it broke off, or its record.
+func TestARunThatBreaksInTheMiddleLeavesNothing(t *testing.T) {
+	odd := errors.New("odd")
+	f, api := working(t, func(tx *kernel.Tx) (int, error) {
+		return 0, errors.Join(kernel.Put(tx, kernel.Transactions, purchase("rent", "Rent", -900)), odd)
+	}, flow("w", workflow.TriggerManual, todo("Look"), does(workflow.Action{Kind: workflow.ActionPostRecurring})))
+	if _, err := api.Run(t.Context(), "press", "w"); !errors.Is(err, odd) {
+		t.Errorf("it says %v", err)
+	}
+	if len(kerneltest.All(t, f, kernel.Tasks)) != 0 || len(kerneltest.All(t, f, kernel.Transactions)) != 0 || len(page(t, api).Runs) != 0 {
+		t.Error("something stayed behind")
+	}
+}
+
+// Limits are in the main currency. What has no exchange rate is not compared: it is neither flagged by its
+// bare number nor passed over in silence, and it says so once however many came.
+func TestALimitIsInTheMainCurrency(t *testing.T) {
+	large := flow("large", workflow.TriggerTxnAdded, when("txn_abs >= 100"), does(workflow.Action{Kind: workflow.ActionFlagReview}))
+	f, api := household(t, large)
+	in := func(id, account string, amount money.Money) domain.Transaction {
+		txn := purchase(id, "Shop "+id, 0)
+		txn.AccountID, txn.Amount = account, amount
+		return txn
+	}
+	receipt := put(t, f, kernel.Transactions, in("euro-small", "euro", money.New(-7900, "EUR")), in("euro-large", "euro", money.New(-8000, "EUR")),
+		in("yen1", "yen", money.New(-9000, "JPY")), in("yen2", "yen", money.New(-50, "JPY")))
+	same(t, "notices", notices(receipt), []string{workflows.NoticeNotCompared + " Name of large"})
+	if args := receipt.Notices[0].Args; !slices.Equal(args, []any{"Name of large", "JPY"}) {
+		t.Errorf("the notice says %v", args)
+	}
+	for id, flagged := range map[string]bool{"euro-small": false, "euro-large": true, "yen1": false, "yen2": false} {
+		if got := slices.Contains(find(t, f, kernel.Transactions, id).Tags, workflow.ReviewTag); got != flagged {
+			t.Errorf("%s is flagged: %v", id, got)
+		}
+	}
+	var seen []string
+	for _, run := range kerneltest.All(t, f, kernel.WorkflowRuns) {
+		seen = append(seen, strings.Join(run.CauseIDs, " ")+" "+run.Problem)
+	}
+	slices.Sort(seen)
+	same(t, "runs", seen, []string{"euro-large ", "yen1 " + workflows.ProblemNotCompared, "yen2 " + workflows.ProblemNotCompared})
+	// Nothing is wrong with the workflow itself, and a try passes over what it cannot compare.
+	same(t, "problems", fields(rowOf(t, api, "large").Problems), nil)
+	if run := must[workflows.OldRun](t)(api.Preview(t.Context(), "large")); !run.Matched || run.Transaction.ID != "euro-large" {
+		t.Errorf("tried with %+v", run.Transaction)
+	}
+	if _, err := f.Undo(t.Context(), receipt); err != nil || len(page(t, api).Runs) != 0 {
+		t.Errorf("undo: %v", err)
+	}
+}
+
+// A workflow that filed a refund under a category for spending left it as income.
+func TestAWorkflowMarksMoneyBack(t *testing.T) {
+	f, _ := household(t, flow("sort", workflow.TriggerTxnAdded, does(workflow.Action{Kind: workflow.ActionSetCategory, CategoryID: "fun"})))
+	put(t, f, kernel.Transactions, purchase("back", "Shop", 1500))
+	put(t, f, kernel.Transactions, purchase("bought", "Shop", -1500))
+	for id, want := range map[string]bool{"back": true, "bought": false} {
+		if got := find(t, f, kernel.Transactions, id); got.CategoryID != "fun" || got.MoneyBack != want {
+			t.Errorf("%s: %+v, want money back %v", id, got, want)
+		}
+	}
 }

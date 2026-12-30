@@ -19,11 +19,12 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/testkit"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
-	copytext "github.com/monstercameron/CashFlux/internal/i18n"
+	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/kernelcopy"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/recurring"
@@ -77,8 +78,12 @@ func open(t *testing.T, app *webuitest.App, address string) *webuitest.Screen {
 	return app.Open(t, "/recurring", address, page.Page(recurring.New(app.Kernel)), page.Copy)
 }
 
-func has(s *webuitest.Screen, text string) func() bool {
-	return func() bool { return strings.Contains(s.Text(), text) }
+// has reports whether the page shows all of these texts.
+func has(s *webuitest.Screen, texts ...string) func() bool {
+	return func() bool {
+		shown := s.Text()
+		return !slices.ContainsFunc(texts, func(text string) bool { return !strings.Contains(shown, text) })
+	}
 }
 
 func lacks(s *webuitest.Screen, text string) func() bool {
@@ -165,6 +170,44 @@ func TestTwoBillsOnOneDay(t *testing.T) {
 	}
 }
 
+// R7-squad-1-4: a day with 3 bills where 1 is left out says "left after these 2", not "these 3".
+func TestLeftAfterDayExcludesSkippedAndCardBills(t *testing.T) {
+	jan5 := time.Date(2027, time.January, 5, 0, 0, 0, 0, time.UTC)
+	app := household(t, 45_200_20,
+		item("shop", "Shop software", -49_00, jan5),
+		item("water", "Water", -120_00, jan5),
+		item("power", "Power", -80_00, jan5),
+	)
+	app.Clock.Set(time.Date(2026, time.December, 27, 12, 0, 0, 0, time.UTC))
+	if _, err := recurring.New(app.Kernel).Skip(t.Context(), "shop", jan5); err != nil {
+		t.Fatal(err)
+	}
+	s := open(t, app, "/recurring?view=calendar&month=2027-01&day=2027-01-05")
+	s.WaitFor("count excludes skipped bill", has(s, "$44,965.20 left after these 3"))
+	// Wait: Sapphire Card minimum ($35) is also due on Jan 5, so 2 cash bills + card min = 3 taken off,
+	// whereas Shop software was left out (4 rows total, 3 taken off -> "these 3", not "these 4").
+	if strings.Contains(s.Text(), "left after these 4") {
+		t.Fatalf("counted skipped bill in day summary: %s", s.Text())
+	}
+
+	// Without the card minimum on that day (3 bills on Jan 6, 1 left out): says "these 2".
+	jan6 := time.Date(2027, time.January, 6, 0, 0, 0, 0, time.UTC)
+	app2 := household(t, 45_200_20,
+		item("shop", "Shop software", -49_00, jan6),
+		item("water", "Water", -120_00, jan6),
+		item("power", "Power", -80_00, jan6),
+	)
+	app2.Clock.Set(time.Date(2026, time.December, 27, 12, 0, 0, 0, time.UTC))
+	if _, err := recurring.New(app2.Kernel).Skip(t.Context(), "shop", jan6); err != nil {
+		t.Fatal(err)
+	}
+	s2 := open(t, app2, "/recurring?view=calendar&month=2027-01&day=2027-01-06")
+	s2.WaitFor("3 bills with 1 skipped says these 2", has(s2, "$44,965.20 left after these 2"))
+	if strings.Contains(s2.Text(), "left after these 3") {
+		t.Fatalf("counted skipped bill on Jan 6: %s", s2.Text())
+	}
+}
+
 // The picture has a day for each day up to the last one, and says the bill after which least is left.
 func TestTheLineOfCash(t *testing.T) {
 	s := open(t, household(t, 2_380_00, bills()[1:]...), "/recurring")
@@ -191,7 +234,7 @@ func TestADayBooksItsBills(t *testing.T) {
 		t.Fatal("no button to pay it")
 	}
 	s.User.Click(pay)
-	s.WaitFor("the message", has(s, "City Power marked as paid, $96 booked from Everyday Checking"))
+	s.WaitFor("the message", has(s, "City Power marked as paid, $96 recorded from Everyday Checking"))
 	s.WaitFor("nothing left on that day", has(s, "Nothing is due that day"))
 }
 
@@ -273,10 +316,10 @@ func TestMarkAsPaidAndUndo(t *testing.T) {
 	app := household(t, 2_380_00, bills()...)
 	s := open(t, app, "/recurring")
 	s.Press("button", "Mark as paid: City Power")
-	s.WaitFor("the message", has(s, "City Power marked as paid, $96 booked from Everyday Checking"))
+	s.WaitFor("the message", has(s, "City Power marked as paid, $96 recorded from Everyday Checking"))
 	s.WaitFor("the late group to go", lacks(s, "Was due"))
 	booked := kerneltest.All(t, app.Fixture, kernel.Transactions)
-	if len(booked) != 1 || booked[0].Amount != usd(-96_00) || booked[0].Note != "Due Mar 14" {
+	if len(booked) != 1 || booked[0].Amount != usd(-96_00) || booked[0].Note != "Due Mar 14, 2026" {
 		t.Errorf("booked %+v", booked)
 	}
 	s.Press("button", "Undo")
@@ -302,18 +345,18 @@ func TestEmptyThenAdd(t *testing.T) {
 	s := open(t, app, "/recurring")
 	s.WaitFor("the empty page", has(s, "See what is due before it leaves your account"))
 	s.Press("button", "Add bill")
-	s.Press("button", "Save")
+	s.PressInDrawer("Add bill")
 	s.WaitFor("the missing name and amount", func() bool { return len(s.QueryAll(`[aria-invalid="true"]`)) == 2 })
 	s.Fill("Name", "Rent")
 	s.Fill("Amount", "1400")
 	s.Fill("Next on", "2026-04-01")
-	s.Press("button", "Save")
+	s.PressInDrawer("Add bill")
 	s.WaitFor("the new bill", has(s, "Rent"))
 	all := kerneltest.All(t, app.Fixture, kernel.Recurring)
 	if len(all) != 1 || all[0].Amount != usd(-1_400_00) || !all[0].NextDue.Equal(day(4, 1)) || all[0].Cadence != domain.CadenceMonthly {
 		t.Errorf("saved %+v", all)
 	}
-	s.WaitFor("the message", has(s, "Added"))
+	s.WaitFor("the message", has(s, "Bill added"))
 	s.Press("button", "Undo")
 	s.WaitFor("the empty page again", has(s, "See what is due before it leaves your account"))
 }
@@ -322,7 +365,7 @@ func TestEditAndDelete(t *testing.T) {
 	app := household(t, 2_380_00, bills()...)
 	s := open(t, app, "/recurring?edit=rent")
 	s.Fill("Amount", "1450.50")
-	s.Press("button", "Save")
+	s.Press("button", "Save changes")
 	s.WaitFor("the message", has(s, "Changes saved"))
 	if got := saved(t, app, "rent"); got.Amount != usd(-1_450_50) || got.AccountID != "checking" {
 		t.Errorf("saved %+v", got)
@@ -348,7 +391,7 @@ func TestSomebodyElseChangedIt(t *testing.T) {
 	if _, err := api.Edit(t.Context(), form); err != nil {
 		t.Fatal(err)
 	}
-	s.Press("button", "Save")
+	s.Press("button", "Save changes")
 	s.WaitFor("the question", func() bool { return s.User != nil && strings.Contains(s.Text(), "Use mine") })
 	if got := saved(t, app, "rent").Label; got != "House" {
 		t.Errorf("the other change was overwritten: %q", got)
@@ -436,8 +479,8 @@ func TestPauseFromTheDrawer(t *testing.T) {
 
 func TestMinimumPayment(t *testing.T) {
 	s := open(t, household(t, 2_380_00, bills()...), "/recurring?open=card")
-	s.WaitFor("the answer", has(s, "At least $35 is due on Sapphire Card by Apr 5."))
-	if href, _ := s.Find("link", "Pay").Attr("href"); href != "/accounts?amount=35.00&open=transfer&to=card" {
+	s.WaitFor("the answer", has(s, "At least $35 on Sapphire Card is due Apr 5."))
+	if href, _ := s.Find("link", "Pay").Attr("href"); href != "/accounts?open=transfer&to=card&amount=35.00" {
 		t.Errorf("Pay leads to %q", href)
 	}
 }
@@ -547,6 +590,35 @@ func TestNotThisPayment(t *testing.T) {
 	}
 }
 
+// "Not this payment" on one due date leaves the payment on the others that it was matched to.
+func TestNotThisPaymentIsAboutOneDay(t *testing.T) {
+	app := household(t, 2_380_00, bills()...)
+	app.Broken("the payment is matched to two due dates", integrity.CheckPaysTwoDates)
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions, domain.Transaction{
+		ID: "bank", AccountID: "checking", Date: day(3, 14), Payee: "City Power", Desc: "City Power", Amount: usd(-96_00),
+	})
+	kerneltest.Seed(t, app.Fixture, kernel.TxnLinks, domain.BillLink("power", day(2, 14), "bank", kerneltest.Now), domain.BillLink("power", day(3, 14), "bank", kerneltest.Now),
+		domain.BillLink("water", day(3, 14), "bank", kerneltest.Now))
+	s := open(t, app, "/recurring?open=power")
+	// One payment is shown for one due date only, the first here. The other one says that it is paid.
+	s.WaitFor("both due dates", has(s, "Paid Mar 14", "Paid (due Mar 14)"))
+	menus := s.QueryAll(`[role="dialog"] li button[aria-haspopup="menu"]`)
+	if len(menus) != 1 {
+		t.Fatalf("%d payments have a menu", len(menus))
+	}
+	s.User.Click(menus[0])
+	s.Press("menuitem", "Not this payment")
+	s.WaitFor("the message", has(s, "has no payment for that day any more"))
+	var left []string
+	for _, link := range kerneltest.All(t, app.Fixture, kernel.TxnLinks) {
+		left = append(left, link.ID)
+	}
+	slices.Sort(left)
+	if want := []string{"billmatch-power|2026-03-14", "billmatch-water|2026-03-14"}; !slices.Equal(left, want) {
+		t.Errorf("left are %v, want %v", left, want)
+	}
+}
+
 func TestRecordWithoutBooking(t *testing.T) {
 	app := household(t, 2_380_00, bills()...)
 	s := open(t, app, "/recurring?pay=power")
@@ -629,8 +701,7 @@ func TestRecurringSkipReviewAndOpenLeave(t *testing.T) {
 		})
 		mux.Handle("/recurring", page.Page(area))
 	})
-	words := copytext.DefaultBundle()
-	translate := func(key string, args ...any) string { return words.T(copytext.English, key, args...) }
+	translate := kerneltext.Say
 	ui := app.New(mux,
 		app.WithI18n(i18n.Config{DefaultLocale: "en", Supported: []string{"en"}, Bundle: design.Bundle(page.Copy)}),
 		app.WithSetup(func(ctx context.Context) context.Context {
@@ -739,5 +810,44 @@ func TestBillCategoryLinkAndNewBillPrefill(t *testing.T) {
 	}
 	if got := s.Field("Amount").Value(); got != "45.00" {
 		t.Errorf("amount = %q, want 45.00", got)
+	}
+}
+
+// The form of a bill says which loan or card it pays, lets a person choose or clear it, and keeps it when
+// the amount changes. A household without a debt is not asked.
+func TestWhichDebtABillPays(t *testing.T) {
+	app := household(t, 2_380_00, item("card-bill", "Card", -60_00, day(3, 28), func(r *domain.Recurring) { r.PaysAccountID = "card" }), bills()[0])
+	s := open(t, app, "/recurring?edit=card-bill")
+	s.WaitFor("what it means", has(s, "Pays off", "Each payment lowers what you owe on Sapphire Card, whatever the amount."))
+	s.Fill("Amount", "75")
+	s.Press("button", "Save changes")
+	s.WaitFor("the new amount", func() bool { return saved(t, app, "card-bill").Amount == usd(-75_00) })
+	if got := saved(t, app, "card-bill"); got.PaysAccountID != "card" {
+		t.Errorf("it pays %q now", got.PaysAccountID)
+	}
+
+	s = open(t, app, "/recurring?edit=card-bill")
+	s.WaitFor("the choice", has(s, "Pays off"))
+	s.Field("Pays off").Change("none")
+	s.WaitFor("that it lowers nothing", lacks(s, "whatever the amount"))
+	s.Press("button", "Save changes")
+	s.WaitFor("the choice is saved", func() bool { return saved(t, app, "card-bill").PaysNoDebt })
+	if got := saved(t, app, "card-bill"); got.PaysAccountID != "" {
+		t.Errorf("it still pays %q", got.PaysAccountID)
+	}
+
+	s = open(t, app, "/recurring?edit=power")
+	s.WaitFor("the question", has(s, "Not chosen", "Choose the loan or card if this bill pays one."))
+	s.Field("Pays off").Change("card")
+	s.WaitFor("what it means", has(s, "what you owe on Sapphire Card"))
+	s.Press("button", "Save changes")
+	s.WaitFor("the link", func() bool { return saved(t, app, "power").PaysAccountID == "card" })
+
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts, domain.Account{ID: "card", Name: "Sapphire Card", Type: domain.TypeCreditCard, Class: domain.ClassLiability,
+		OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Currency: "USD", OpeningBalance: usd(0), Archived: true})
+	s = open(t, app, "/recurring?edit=power")
+	s.WaitFor("the form", has(s, "How is it paid?"))
+	if strings.Contains(s.Text(), "Pays off") {
+		t.Error("there is no debt, and the form asks for one")
 	}
 }

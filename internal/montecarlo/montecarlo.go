@@ -215,14 +215,14 @@ func run(startMinor, annualSpendMinor int64, years int, cfg Config, wantBands bo
 				balance = 0
 			}
 			if wantBands {
-				byYear[y-1][i] = int64(math.Round(balance))
+				byYear[y-1][i] = clampMinor(math.Round(balance))
 			}
 			spend *= 1 + infl
 		}
 		if survived {
 			successes++
 		}
-		endings = append(endings, int64(math.Round(balance)))
+		endings = append(endings, clampMinor(math.Round(balance)))
 	}
 
 	var yearlyP10, yearlyP90 []int64
@@ -255,6 +255,20 @@ func run(startMinor, annualSpendMinor int64, years int, cfg Config, wantBands bo
 		YearlyP10Minor: yearlyP10,
 		YearlyP90Minor: yearlyP90,
 	}, true
+}
+
+// maxInt64Float is the largest float64 strictly below 2^63, so converting it to int64 never
+// overflows or produces architecture-dependent MinInt64 wraparound on amd64.
+var maxInt64Float = math.Nextafter(math.Exp2(63), 0)
+
+func clampMinor(v float64) int64 {
+	if math.IsNaN(v) || v <= 0 {
+		return 0
+	}
+	if v >= maxInt64Float {
+		return math.MaxInt64
+	}
+	return int64(v)
 }
 
 // percentile reads a value out of a sorted slice by nearest rank.

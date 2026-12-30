@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import erase from "../../web/device-erase.js";
 
 function fixture({ blocked = false } = {}) {
@@ -92,4 +93,31 @@ test("erase removes new-app localStorage keys and caches without touching other 
     Array.from(values.keys()).sort(),
     [erase.erasedFlag, erase.marker, "gwfw.mode", "unrelated:key"].sort(),
   );
+});
+
+test("every sentence of the page has a Spanish one", () => {
+  const read = (name) => readFileSync(new URL(`../../web/${name}`, import.meta.url), "utf8");
+  const page = read("erase-device.html"), code = read("device-erase.js");
+  const sentences = [
+    ...page.matchAll(/<(?:title|h1|p|button|a)\b[^>]*>([^<]+)</g), // as the page arrives
+    ...page.matchAll(/"([A-Z][^"]* [^"]+)"/g),
+    ...code.slice(0, code.indexOf("const spanish = {")).matchAll(/"([A-Z][^"]* [^"]+)"/g),
+  ].map((found) => found[1]).filter((text) => !text.startsWith("Deleting ") || text.endsWith("."));
+  assert.ok(sentences.length > 25, `only ${sentences.length} sentences were found`);
+  const say = erase.speaker("es");
+  for (const text of [...sentences, "Deleting cashflux failed: browser error", "Deleting offline cache cashflux-1 failed. Retry erasure."]) {
+    assert.notEqual(say(text), text, `"${text}" has no Spanish words`);
+  }
+  assert.equal(say("Deleting cashflux failed: full"), "No se pudo borrar cashflux: full");
+  assert.equal(erase.speaker("en")("Retry erasure"), "Retry erasure");
+  assert.doesNotMatch(page, /textContent = "/, "a sentence that is never translated");
+});
+
+test("the page speaks the language of the app, and that of the browser once the choice is gone", () => {
+  const env = (saved, ...languages) => ({ localStorage: { getItem: (key) => (key === "cashflux.lang" ? saved : null) }, navigator: { languages } });
+  assert.equal(erase.language(env("es", "en-US")), "es");
+  assert.equal(erase.language(env("en", "es-MX")), "en");
+  assert.equal(erase.language(env(null, "fr-FR", "es-MX", "en")), "es");
+  assert.equal(erase.language(env(null, "de")), "en");
+  assert.equal(erase.language({ localStorage: { getItem() { throw new Error("blocked"); } }, navigator: { language: "es" } }), "es");
 });

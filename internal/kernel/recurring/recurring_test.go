@@ -238,7 +238,7 @@ func TestMatchingFollowsTheBank(t *testing.T) {
 		t.Fatalf("links = %v", got)
 	}
 	// It is not that bill after all. It used to be matched again by the next transaction.
-	if _, err := api.Unmatch(t.Context(), "march"); err != nil {
+	if _, err := api.Unmatch(t.Context(), Match{TransactionID: "march"}); err != nil {
 		t.Fatal(err)
 	}
 	arrive(t, f, "more", day(3, 17), "Bakery", -900)
@@ -249,7 +249,7 @@ func TestMatchingFollowsTheBank(t *testing.T) {
 	if got := links(t, f); got["gym|2026-03-15"] != "real" {
 		t.Errorf("the real payment: %v", got)
 	}
-	_, err := api.Unmatch(t.Context(), "more")
+	_, err := api.Unmatch(t.Context(), Match{TransactionID: "more"})
 	refused(t, err, ProblemMatched)
 
 	// What the app booked is not looked for at the bank.
@@ -265,7 +265,7 @@ func TestMatchingFollowsTheBank(t *testing.T) {
 	if receipt, err := api.Match(t.Context()); err != nil || receipt.Changed() {
 		t.Errorf("match: %+v, %v", receipt, err)
 	}
-	f.Store.Write(t, "appkv", refusedKey, "{")
+	f.Store.Write(t, "appkv", billmatch.RefusedKey, "{")
 	if _, err := api.Match(t.Context()); err == nil {
 		t.Error("matched without knowing what was taken apart")
 	}
@@ -315,15 +315,22 @@ func TestADeletedPaymentReopensTheDueDate(t *testing.T) {
 
 func TestOneMatchPerDueDateAndPayment(t *testing.T) {
 	f, _ := setup(t, bill("gym", day(3, 15)))
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "a", AccountID: "chk", Payee: "Fitness", Date: day(3, 14), Amount: usd(-3000)})
 	kerneltest.Seed(t, f, kernel.TxnLinks, matched("gym", day(3, 15), "a", kerneltest.Now))
-	for name, link := range map[string]domain.TxnLink{
-		"the same payment":  matched("gym", day(2, 15), "a", kerneltest.Now),
-		"the same due date": {ID: "other", Kind: domain.TxnLinkBillMatch, TxnIDs: []string{"b"}, RecurringID: "gym", OccurrenceDate: day(3, 15)},
+	for name, c := range map[string]struct {
+		link domain.TxnLink
+		want kernel.Problem
+	}{
+		"the same payment": {matched("gym", day(2, 15), "a", kerneltest.Now),
+			kernel.Problem{Field: "transaction", Code: RulePaysTwo, Args: []any{"Fitness", day(3, 14)}}},
+		"the same due date": {domain.TxnLink{ID: "other", Kind: domain.TxnLinkBillMatch, TxnIDs: []string{"b"}, RecurringID: "gym", OccurrenceDate: day(3, 15)},
+			kernel.Problem{Field: "transaction", Code: RuleMatch, Args: []any{"Gym", day(3, 15)}}},
 	} {
 		_, err := f.Do(t.Context(), kernel.Command{Name: "test.link", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
-			return kernel.Put(tx, kernel.TxnLinks, link)
+			return kernel.Put(tx, kernel.TxnLinks, c.link)
 		}})
-		if !errors.Is(err, kernel.ErrConflict) {
+		var invalid *kernel.InvalidError
+		if !errors.As(err, &invalid) || !reflect.DeepEqual(invalid.Problems[0], c.want) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -499,13 +506,35 @@ func TestUnreadableRecordsStopACommand(t *testing.T) {
 			_, err := api.AcceptPrice(t.Context(), PriceChange{ID: "gym", Price: usd(4000), BudgetID: "tv"})
 			return err
 		},
+		"plain price": func(t *testing.T, api API) error {
+			_, err := api.AcceptPrice(t.Context(), PriceChange{ID: "gym", Price: usd(4000)})
+			return err
+		},
+		"amount": func(t *testing.T, api API) error {
+			form, err := api.Form(t.Context(), "gym")
+			if err != nil {
+				return err
+			}
+			form.Amount = usd(-4000)
+			_, err = api.Edit(t.Context(), form)
+			return err
+		},
+		"next date": func(t *testing.T, api API) error {
+			form, err := api.Form(t.Context(), "gym")
+			if err != nil {
+				return err
+			}
+			form.NextDue = day(4, 15)
+			_, err = api.Edit(t.Context(), form)
+			return err
+		},
 	}
 	for table, stops := range map[string][]string{
 		"recurring":        {"post", "match"},
 		"accounts":         {"pay", "price"},
 		"categories":       {"price"},
 		"budgets":          {"price"},
-		"txnlinks":         {"pay", "post", "match", "remove", "track"},
+		"txnlinks":         {"pay", "post", "match", "remove", "track", "next date"},
 		"payeealiases":     {"match"},
 		"transactions":     {"match"},
 		"goals":            {"pay", "remove", "pause", "track"},

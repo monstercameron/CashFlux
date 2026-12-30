@@ -92,13 +92,13 @@ func TestFind(t *testing.T) {
 		{"another payee, account, amount or currency", []domain.Transaction{entry("a", "Shop", 2, manual, ""), entry("b", "Cafe", 2, imported, "june"),
 			other(entry("c", "Shop", 2, imported, "june"), func(t *domain.Transaction) { t.AccountID = "sav" }),
 			other(entry("d", "Shop", 2, imported, "june"), func(t *domain.Transaction) { t.Amount.Amount = 12_00 }),
-			other(entry("e", "Shop", 2, imported, "june"), func(t *domain.Transaction) { t.Amount.Currency = "EUR" })}, []string{}},
+			other(entry("e", "Shop", 2, imported, "june"), func(t *domain.Transaction) { t.Amount.Currency = "EUR" })}, []string{"otherName a b"}},
 
 		{"booked five days later", []domain.Transaction{entry("a", "Shop", 2, manual, ""), entry("b", "Shop", 7, imported, "june")}, []string{"days a b"}},
 		{"booked six days later", []domain.Transaction{entry("a", "Shop", 2, manual, ""), entry("b", "Shop", 8, imported, "june")}, []string{}},
 		{"booked the day before", []domain.Transaction{entry("a", "Shop", 2, manual, ""), entry("b", "Shop", 1, imported, "june")}, []string{"days b a"}},
 		{"a coffee every morning", []domain.Transaction{entry("a", "Cafe", 1, imported, "june"), entry("b", "Cafe", 2, imported, "june"), entry("c", "Cafe", 3, imported, "july"),
-			entry("d", "Tea", 1, manual, ""), entry("e", "Tea", 2, manual, "")}, []string{}},
+			entry("d", "Tea", 1, manual, ""), entry("e", "Tea", 2, manual, "")}, []string{"otherName e b", "otherName d a"}},
 		{"each with the nearest one", []domain.Transaction{entry("t1", "Cafe", 1, manual, ""), entry("t4", "Cafe", 4, manual, ""), entry("f2", "Cafe", 2, imported, "june"), entry("f5", "Cafe", 5, imported, "june"), entry("f9", "Cafe", 9, imported, "june")},
 			[]string{"days t4 f5", "days t1 f2"}},
 		{"the same day comes before the next", []domain.Transaction{entry("t", "Cafe", 2, manual, ""), entry("f2", "Cafe", 2, imported, "june"), entry("f3", "Cafe", 3, imported, "june")}, []string{"likely typedAndFile t f2"}},
@@ -108,7 +108,11 @@ func TestFind(t *testing.T) {
 		{"a bill with another name", []domain.Transaction{entry("b", "Rent", 1, recurring, ""), entry("f", "ACME PROPERTY", 1, imported, "june")}, []string{"billDays b f"}},
 		{"a bill with another name, later", []domain.Transaction{entry("b", "Rent", 1, recurring, ""), entry("f", "ACME PROPERTY", 4, imported, "june")}, []string{"billDays b f"}},
 		{"a bill with its name, later", []domain.Transaction{entry("b", "Rent", 1, recurring, ""), entry("f", "RENT", 4, imported, "june"), entry("g", "ACME", 1, imported, "june")}, []string{"billDays b f"}},
-		{"typed in with another name", []domain.Transaction{entry("b", "Rent", 1, manual, ""), entry("f", "ACME PROPERTY", 1, imported, "june")}, []string{}},
+		{"typed in with another name", []domain.Transaction{entry("b", "Rent", 1, manual, ""), entry("f", "ACME PROPERTY", 1, imported, "june")}, []string{"otherName b f"}},
+		{"typed in with another name, six days later", []domain.Transaction{entry("b", "Rent", 1, manual, ""), entry("f", "ACME PROPERTY", 7, imported, "june")}, []string{}},
+		{"a bill and typed in with another name", []domain.Transaction{entry("b", "Rent", 1, recurring, ""), entry("t", "Landlord", 3, manual, "")}, []string{"billTyped b t"}},
+		{"a bill and typed in with its name, later", []domain.Transaction{entry("b", "Rent", 1, recurring, ""), entry("t", "Rent", 3, manual, "")}, []string{"billTyped b t"}},
+		{"a bill, typed in, and a file", []domain.Transaction{entry("b", "Rent", 1, recurring, ""), entry("t", "Landlord", 1, manual, ""), entry("f", "ACME PROPERTY", 1, imported, "june")}, []string{"billDays b f"}},
 
 		{"one transfer", transfer("a", 1, manual, ""), []string{}},
 		{"two transfers on one day", slices.Concat(transfer("a", 1, manual, ""), transfer("b", 1, manual, "")), []string{"transfers a-out b-out"}},
@@ -191,7 +195,7 @@ func TestFindTwoNamesThatWereKeptApart(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 	// The names say nothing about entries that came in another way, or are called the same.
-	for source, want := range map[domain.TxnSource]string{manual: "", recurring: "billDays b f"} {
+	for source, want := range map[domain.TxnSource]string{manual: "otherName b f", recurring: "billDays b f"} {
 		pair := []domain.Transaction{named(entry("b", "", 1, source, ""), "Shell"), named(entry("f", "", 2, imported, "june"), "SHELL Inc")}
 		got := find(t, Books{Transactions: pair, Name: books.Name, ApartNames: func(string, string) (bool, error) { return true, nil }})
 		if strings.Join(told(got), "") != want || len(got) == 1 && got[0].Names != nil {
@@ -411,6 +415,133 @@ func BenchmarkFind(b *testing.B) {
 	for b.Loop() {
 		if _, err := Find(books); err != nil {
 			b.Fatal(err)
+		}
+	}
+}
+
+// Two files booked one line of the bank, and one of the two has been moved and renamed since.
+func TestFindWhatTwoFilesBooked(t *testing.T) {
+	typed := entry("typed", "Landlord", 1, manual, "")
+	file := entry("file", "RENT MARKET ST", 28, imported, "ofx")
+	from, to := transfer("move", 3, imported, "csv")[0], transfer("move", 3, imported, "csv")[1]
+	other := entry("other", "TO SAVINGS", 20, imported, "ofx")
+	more := transfer("again", 22, imported, "ofx")
+	dearer := entry("dearer", "RENT", 28, imported, "ofx")
+	dearer.Amount = money.New(-13_00, "USD")
+	for name, c := range map[string]struct {
+		rows  []domain.Transaction
+		twice [2]string
+		want  []string
+	}{
+		"typed in and confirmed": {[]domain.Transaction{typed, file}, [2]string{"file", "typed"}, []string{"likely typedAndFile typed file"}},
+		"both from files":        {[]domain.Transaction{entry("csv", "Rent", 1, imported, "csv"), file}, [2]string{"csv", "file"}, []string{"likely twoFiles csv file"}},
+		"nobody noted how":       {[]domain.Transaction{entry("csv", "Rent", 1, "", ""), file}, [2]string{"csv", "file"}, []string{"likely twoFiles csv file"}},
+		"one is a transfer":      {[]domain.Transaction{from, to, other}, [2]string{"move-out", "other"}, []string{"transferAndFile move-out other"}},
+		"both are":               {append([]domain.Transaction{from, to}, more...), [2]string{"again-in", "move-in"}, []string{"transfers move-out again-out"}},
+		"the same transfer":      {[]domain.Transaction{from, to}, [2]string{"move-in", "move-out"}, []string{}},
+		"another amount":         {[]domain.Transaction{typed, dearer}, [2]string{"dearer", "typed"}, []string{}},
+		"gone":                   {[]domain.Transaction{typed}, [2]string{"file", "typed"}, []string{}},
+	} {
+		got, err := Find(Books{Transactions: c.rows, Accounts: []domain.Account{{ID: "chk", Currency: "USD"}, {ID: "sav", Currency: "USD"}}, Twice: [][2]string{c.twice}})
+		if err != nil || !slices.Equal(told(got), c.want) {
+			t.Errorf("%s: got %q, %v, want %q", name, told(got), err, c.want)
+		}
+	}
+}
+
+// Each bank gives a transfer its own day. A file books both sides on the day of its own bank, so the side on the
+// other account says nothing about what the bank of that account listed.
+func TestFindATransferThatEachBankHas(t *testing.T) {
+	fromChecking, fromSavings := transfer("a", 8, imported, "csv"), transfer("b", 6, imported, "ofx")
+	line := entry("line", "FROM CHECKING", 6, imported, "ofx")
+	line.AccountID, line.Amount = fromChecking[1].AccountID, fromChecking[1].Amount
+	of := map[string]string{"csv": "chk", "ofx": "sav"}
+	elsewhere := func(x domain.Transaction) (bool, error) { return of[x.SourceDocID] != x.AccountID, nil }
+	never := func(domain.Transaction) (bool, error) { return false, nil }
+	for name, c := range map[string]struct {
+		rows      []domain.Transaction
+		elsewhere func(domain.Transaction) (bool, error)
+		want      []string
+	}{
+		"both files made a transfer":      {append(slices.Clone(fromChecking), fromSavings...), elsewhere, []string{"transfers b-out a-out"}},
+		"one made a transfer":             {append(slices.Clone(fromChecking), line), elsewhere, []string{"transferAndFile line a-out"}},
+		"each account listed both":        {append(slices.Clone(fromChecking), fromSavings...), never, []string{}},
+		"its account listed both":         {append(slices.Clone(fromChecking), line), never, []string{}},
+		"nobody knows where files are of": {append(slices.Clone(fromChecking), line), nil, []string{}},
+	} {
+		got, err := Find(Books{Transactions: c.rows, Accounts: []domain.Account{{ID: "chk", Currency: "USD"}, {ID: "sav", Currency: "USD"}}, Elsewhere: c.elsewhere})
+		if err != nil || !slices.Equal(told(got), c.want) {
+			t.Errorf("%s: got %q, %v, want %q", name, told(got), err, c.want)
+		}
+	}
+	failed := errors.New("not readable")
+	for _, rows := range [][]domain.Transaction{append(slices.Clone(fromChecking), fromSavings...), append(slices.Clone(fromChecking), line)} {
+		if _, err := Find(Books{Transactions: rows, Elsewhere: func(domain.Transaction) (bool, error) { return false, failed }}); !errors.Is(err, failed) {
+			t.Errorf("got %v", err)
+		}
+	}
+}
+
+// Two equal payments on one day, in two files. The first two were joined, and the one that is left of each file
+// belongs together.
+func TestSuggestedKnowsTheLinesOfTheBank(t *testing.T) {
+	joined, two, other := entry("a", "Tea", 1, imported, "ofx"), entry("b", "Tea", 1, imported, "ofx"), entry("c", "Tea", 1, imported, "csv")
+	typed := entry("typed", "Tea", 1, manual, "")
+	for _, c := range []struct {
+		rows []domain.Transaction
+		want string
+	}{
+		{[]domain.Transaction{joined, two, other}, "b c"},
+		{[]domain.Transaction{typed, two, other}, "typed b c"},
+	} {
+		got, err := Find(Books{Transactions: c.rows, Twice: [][2]string{{"b", "gone"}, {"b", "c"}}})
+		if err != nil || len(got) != 1 {
+			t.Fatalf("got %+v, %v", got, err)
+		}
+		var ids []string
+		for _, e := range got[0].Suggested() {
+			ids = append(ids, e.ID())
+		}
+		if strings.Join(ids, " ") != c.want {
+			t.Errorf("suggested %v, want %s", ids, c.want)
+		}
+	}
+}
+
+func TestReadKey(t *testing.T) {
+	want := entry("a", "RENT | Market  St", 15, imported, "csv")
+	account, on, amount, text, ok := ReadKey(Key(want))
+	if !ok || account != "chk" || !on.Equal(want.Date) || amount != -12_00 || text != "rent | market st" {
+		t.Errorf("got %q %v %d %q %v", account, on, amount, text, ok)
+	}
+	for _, bad := range []string{"", "chk|2026-06-15|-1200|USD", "chk|June|-1200|USD|rent", "chk|2026-06-15|twelve|USD|rent"} {
+		if _, _, _, _, ok := ReadKey(bad); ok {
+			t.Errorf("%q was read", bad)
+		}
+	}
+}
+
+func TestSuggestedTakesOneOfEachOrigin(t *testing.T) {
+	typed, one, two, other := entry("typed", "Shop", 1, manual, ""), entry("one", "Shop", 1, imported, "a"), entry("two", "Shop", 1, imported, "a"), entry("other", "Shop", 1, imported, "b")
+	for _, tc := range []struct {
+		of   []domain.Transaction
+		want string
+	}{
+		{[]domain.Transaction{one, two}, "one two"}, // a person has to look at two in any case
+		{[]domain.Transaction{typed, one, two}, "typed one"},
+		{[]domain.Transaction{typed, one, two, other}, "typed one other"},
+		{[]domain.Transaction{one, two, two}, "one two two"},
+	} {
+		var group Copies
+		for _, row := range tc.of {
+			group.Entries = append(group.Entries, Entry{From: row})
+		}
+		var got []string
+		for _, e := range group.Suggested() {
+			got = append(got, e.ID())
+		}
+		if strings.Join(got, " ") != tc.want {
+			t.Errorf("suggested %v, want %s", got, tc.want)
 		}
 	}
 }

@@ -159,4 +159,61 @@ theorem run_ties_out (avalanche : Bool) (q budget : Nat) (n : Nat) :
       simp only
       omega
 
+/-! ### Rates that change on the way
+
+A debt can get a new rate with a month. A payment that is worked out again from a term is not part of this
+model; `Amortize.payLater` has it, and Go checks that a plan with one debt is that schedule. -/
+
+/-- The debts with the rates of a month. -/
+def retune (changes : Nat → Nat → Option Nat) (m : Nat) (debts : List Debt) : List Debt :=
+  debts.map fun d => { d with rate := (changes m d.id).getD d.rate }
+
+theorem retune_owed (changes : Nat → Nat → Option Nat) (m : Nat) (debts : List Debt) :
+    owed (retune changes m debts) = owed debts := by
+  unfold owed retune
+  rw [List.map_map]
+  rfl
+
+/-- `run`, from month `m` on, with the rates of each month. -/
+def runLater (changes : Nat → Nat → Option Nat) (avalanche : Bool) (q budget : Nat) : Nat → Nat → List Debt → End
+  | 0, _, debts => ⟨0, 0, 0, debts⟩
+  | n + 1, m, debts =>
+    if owed debts = 0 then ⟨0, 0, 0, debts⟩
+    else
+      let now := retune changes m debts
+      let next := month avalanche q budget now
+      let rest := runLater changes avalanche q budget n (m + 1) next.1
+      ⟨rest.months + 1, rest.interest + interest q now, rest.paid + (budget - next.2), rest.debts⟩
+
+/-- **Everything paid is what was owed plus the interest**, whatever the rates do. -/
+theorem runLater_ties_out (changes : Nat → Nat → Option Nat) (avalanche : Bool) (q budget : Nat) (n : Nat) :
+    ∀ m debts, (runLater changes avalanche q budget n m debts).paid +
+        owed (runLater changes avalanche q budget n m debts).debts =
+      owed debts + (runLater changes avalanche q budget n m debts).interest := by
+  induction n with
+  | zero => intro m d; simp [runLater]
+  | succ n ih =>
+    intro m d
+    unfold runLater
+    split
+    · simp
+    · have h0 := retune_owed changes m d
+      have h1 := month_ties_out avalanche q budget (retune changes m d)
+      have h2 := (month_uses_budget avalanche q budget (retune changes m d)).1
+      have := ih (m + 1) (month avalanche q budget (retune changes m d)).1
+      simp only
+      omega
+
+/-- **Without a new rate it is the plan from above.** -/
+theorem runLater_constant (avalanche : Bool) (q budget : Nat) (n : Nat) :
+    ∀ m debts, runLater (fun _ _ => none) avalanche q budget n m debts = run avalanche q budget n debts := by
+  have same : ∀ m debts, retune (fun _ _ => none) m debts = debts := by
+    intro m debts; simp [retune]
+  induction n with
+  | zero => intro m d; rfl
+  | succ n ih =>
+    intro m d
+    unfold runLater run
+    simp only [same, ih]
+
 end CashFlux.PayoffPlan

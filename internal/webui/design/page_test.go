@@ -21,7 +21,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
-	copytext "github.com/monstercameron/CashFlux/internal/i18n"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
@@ -122,7 +122,7 @@ func TestViewOnlySaysWhy(t *testing.T) {
 		app.Identity.Become(domain.RoleViewer)
 		if unread {
 			app.Identity.BecomeUnread()
-			want = copytext.DefaultBundle().T(copytext.English, "kernel.unread")
+			want = kerneltext.Say("kernel.unread")
 		}
 		s := draw(t, app, func(ctx context.Context) h.Node {
 			return design.Page(ctx, design.PageOpts{Title: kit.Msg("t.title"), ViewOnly: rx.Const(true)})
@@ -390,6 +390,10 @@ func TestUnifiedDesktopOpeningHeader(t *testing.T) {
 	if len(s.QueryAll("header [data-lead] [data-answer]")) != 1 {
 		t.Error("opening answer not inside desktop header lead")
 	}
+	// It keeps its room for the switch below it, see TestTheAnswerKeepsItsRoomForTheSwitchBelowIt.
+	if held, _ := s.QueryAll("header [data-lead]")[0].CSSVar("--held"); held != "0.0px" {
+		t.Errorf("the answer above the scope keeps %q, want a room that can grow", held)
+	}
 	if len(s.QueryAll("header [data-lead] a")) != 0 {
 		t.Error("opening links must sit in the sub-row, not inside lead")
 	}
@@ -492,5 +496,60 @@ func TestNarrowOpeningHeaderAndTabbedExclusion(t *testing.T) {
 	}
 	if len(tabbed.QueryAll(`[role="tabpanel"][data-active="true"] [data-answer]`)) != 1 {
 		t.Error("tabbed page opening must remain in active tabpanel")
+	}
+}
+
+// TabsWhen toggles between Tabs (with the opening inside the open panel) and Body.
+func TestTabsWhenSwitchesBetweenTabsAndBody(t *testing.T) {
+	showTabs, tabAt := rx.New(true), rx.New("a")
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Page(ctx, design.PageOpts{
+			Title:    kit.Msg("t.title"),
+			Opening:  rx.Const(&design.Opening{Answer: []design.Sentence{overspent("Food")}}),
+			TabsWhen: showTabs.Get,
+			Tabs: &widgets.TabsOpts{Value: tabAt, Tabs: []widgets.Tab{
+				{ID: "a", Label: kit.Lit("A"), Body: func(context.Context) h.Node { return h.P(h.T("tab body")) }},
+			}},
+			Body: func(context.Context) h.Node { return h.P(h.T("fallback body")) },
+		})
+	})
+	if len(s.QueryAll(`[role="tablist"]`)) != 1 || len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-answer]`)) != 1 {
+		t.Fatalf("expected tabs with opening inside panel, got tabs=%d answers=%d", len(s.QueryAll(`[role="tablist"]`)), len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-answer]`)))
+	}
+	showTabs.Set(false)
+	s.Flush()
+	if len(s.QueryAll(`[role="tablist"]`)) != 0 || !strings.Contains(s.Text(), "fallback body") {
+		t.Fatalf("expected fallback body without tabs, got tabs=%d text=%q", len(s.QueryAll(`[role="tablist"]`)), s.Text())
+	}
+}
+
+// TestPageHeaderKeepsTouchHeightAndAlignedActions verifies F-8: coarse-pointer page headers
+// reserve the 44 px touch target height so mounting/unmounting a header button never shifts tabs
+// by 5 px, and desktop unified headers top-align actions with leadControlOffset so actions never
+// jump +4 px when the opening answer arrives.
+func TestPageHeaderKeepsTouchHeightAndAlignedActions(t *testing.T) {
+	window := observers.NewMocks()
+	window.SetMediaQuery("(min-width: "+ds.Value("--fw-bp-split")+")", true)
+	rules := rulesOf(t, func(ctx context.Context) h.Node {
+		ctx = design.Provide(ctx, &design.Runtime{Commits: design.NewCommits().Version()})
+		return design.Page(observers.WithMocks(ctx, window), design.PageOpts{
+			Title:   kit.Msg("t.title"),
+			Main:    &widgets.Action{ID: "add", Label: kit.Lit("Add"), Href: "?open=new"},
+			Opening: rx.Const(&design.Opening{Answer: []design.Sentence{overspent("Food")}}),
+		})
+	})
+	if got := rules(`<header[^>]*>`, "@media (pointer: coarse)"); !strings.Contains(got, "min-block-size:max(var(--fw-control-icon),var(--fw-touch-target))") {
+		t.Fatalf("touch header missing min-block-size touch target rule: %q", got)
+	}
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Page(observers.WithMocks(ctx, window), design.PageOpts{
+			Title:   kit.Msg("t.title"),
+			Main:    &widgets.Action{ID: "add", Label: kit.Lit("Add"), Href: "?open=new"},
+			Opening: rx.Const(&design.Opening{Answer: []design.Sentence{overspent("Food")}}),
+		})
+	})
+	actions := s.QueryAll(`header [data-actions][data-unified="true"]`)
+	if len(actions) != 1 {
+		t.Fatalf("expected data-unified=true on desktop unified actions container, got %d", len(actions))
 	}
 }

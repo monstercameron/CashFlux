@@ -51,7 +51,7 @@ func TestReportsVarsUnknownFXByWindowIsUnavailableAndReserved(t *testing.T) {
 				when = when.AddDate(0, -2, 0)
 				omitted = []string{"report_burn", "report_runway_months"}
 			}
-			d.Transactions = []domain.Transaction{reportCheckedTxn("unknown", -100, "EUR", when)}
+			d.Transactions = []domain.Transaction{reportCheckedTxn("first", -100, "USD", d.PeriodStart.AddDate(0, -3, 0)), reportCheckedTxn("unknown", -100, "EUR", when)}
 			for _, name := range omitted {
 				d.Molecules = append(d.Molecules, domain.Molecule{Name: name, Formula: "999"})
 			}

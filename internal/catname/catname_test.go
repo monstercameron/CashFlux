@@ -15,10 +15,11 @@ func TestNormalize(t *testing.T) {
 		{"   ", ""},
 		{"Groceries", "Groceries"},
 		{"  Groceries  ", "Groceries"},
-		{"Eating  Out", "Eating Out"},   // the double-space typo is the same name
-		{"Eating\tOut", "Eating Out"},   // so is a tab
-		{"Eating\n Out ", "Eating Out"}, // and a newline from a paste
-		{"CASE", "CASE"},                // Normalize does not fold case
+		{"Eating  Out", "Eating Out"},        // the double-space typo is the same name
+		{"Eating\tOut", "Eating Out"},        // so is a tab
+		{"Eating\n Out ", "Eating Out"},      // and a newline from a paste
+		{"Eat\x00ing Out\x07", "Eating Out"}, // and what a program left in it
+		{"CASE", "CASE"},                     // Normalize does not fold case
 		{"a  b   c", "a b c"},
 		{" Gas ", "Gas"}, // non-breaking space is whitespace too
 	}

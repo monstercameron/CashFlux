@@ -47,9 +47,21 @@ func Mix(values, targets []int64) ([]Part, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
+	targetSum, err := money.SumMinor(targets...)
+	if err != nil {
+		return nil, false, err
+	}
 	for i := range parts {
 		parts[i].Move = values[i] - wanted[i]
-		if parts[i].Off, err = money.MulDiv(100*percents[i]-targets[i], 1, 100, money.RoundHalfAwayFromZero); err != nil {
+		have, err := money.NewRate(values[i], whole)
+		if err != nil {
+			return nil, false, err
+		}
+		want, err := money.NewRate(-targets[i], targetSum)
+		if err != nil {
+			return nil, false, err
+		}
+		if parts[i].Off, err = have.Add(want).Of(100, money.RoundHalfAwayFromZero); err != nil {
 			return nil, false, err
 		}
 	}

@@ -15,7 +15,7 @@ var Copy = i18n.Catalog{
 		"web.duplicates.link.imports":      "Back to Imports",
 		"web.duplicates.link.all":          "Show all duplicates",
 
-		"web.duplicates.answer.noRate":  "How much that changes your balances is not known, because {currencies} has no exchange rate.",
+		"web.duplicates.answer.noRate":  "How much that changes your balances is not known, because there is no exchange rate for {currencies}.",
 		"web.duplicates.answer.settled": "Nothing looks entered twice.",
 		"web.duplicates.answer.file":    "This is about {file} only.",
 
@@ -112,6 +112,8 @@ var Copy = i18n.Catalog{
 		"web.duplicates.why.transferAndFile": "One is a transfer, the other came from {file}.",
 		"web.duplicates.why.days":            "One of them came from {file}. Banks often book a payment a few days after it was made.",
 		"web.duplicates.why.billDays":        "One was added by a bill, the other came from {file}. Banks can book a bill a few days later or under another name.",
+		"web.duplicates.why.otherName":       "One was typed in, the other came from {file}. Banks often have another name for a shop.",
+		"web.duplicates.why.billTyped":       "One was added by a bill, the other was typed in. A bill can be paid twice when somebody enters it by hand as well.",
 		"web.duplicates.why.sameFile":        "They come from the same file, {file}. A bank lists each payment once.",
 		"web.duplicates.why.typed":           "They were typed in by hand.",
 		"web.duplicates.why.mixed":           "They came in different ways. Look at each one.",

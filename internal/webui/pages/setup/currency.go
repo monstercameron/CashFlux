@@ -3,6 +3,7 @@
 package setup
 
 import (
+	"context"
 	"errors"
 	"slices"
 
@@ -25,20 +26,10 @@ const mainCurrency = "/settings?view=currencies&open=base&back=setup"
 // currencyField asks which currency the household counts in, as a part of what is entered first. The one
 // of the region is chosen already and is called a guess. The first day of the week comes with it: the
 // field says which one it is, and the settings change it.
-// alwaysChoiceInput renders radios for up to four options and a dropdown with no empty placeholder
-// for five or more.
-func alwaysChoiceInput[T any](m *validate.TypedForm[T], field widgets.Field, get func(T) string, set func(*T, string), opts []kit.Option) widgets.FormField[T] {
-	if len(opts) <= 4 {
-		return design.ChoiceInput(m, field, get, set, opts)
-	}
-	field.Kind, field.Options = widgets.FieldSelect, opts
-	return design.TextInput(m, field, get, set)
-}
-
-func currencyField[T any](m *validate.TypedForm[T], page setup.Page, of func(*T) *string) widgets.FormField[T] {
+func currencyField[T any](ctx context.Context, m *validate.TypedForm[T], page setup.Page, of func(*T) *string) widgets.FormField[T] {
 	options := make([]kit.Option, len(page.Currencies))
 	for i, code := range page.Currencies {
-		options[i] = kit.Option{Value: code, Label: kit.Msg("web.setup.currency.option", i18n.Str("name", currencyName(code)), i18n.Str("code", code))}
+		options[i] = kit.Option{Value: code, Label: kit.Msg("web.setup.currency.option", design.Named("name", currencyName(ctx, code)), i18n.Str("code", code))}
 	}
 	help := "web.setup.currency."
 	if page.Currency != "" && !confirmed(page) {
@@ -48,7 +39,7 @@ func currencyField[T any](m *validate.TypedForm[T], page setup.Page, of func(*T)
 		Name: "currency", Label: kit.Msg("web.setup.currency"), Help: kit.Msg(help + string(page.WeekStart)), Required: true,
 	}
 	if page.Currency != "" {
-		return alwaysChoiceInput(m, field, func(d T) string { return *of(&d) }, func(d *T, v string) { *of(d) = v }, options)
+		return design.ChosenInput(m, field, func(d T) string { return *of(&d) }, func(d *T, v string) { *of(d) = v }, options)
 	}
 	return design.ChoiceInput(m, field, func(d T) string { return *of(&d) }, func(d *T, v string) { *of(d) = v }, options)
 }
@@ -70,7 +61,11 @@ func confirmed(page setup.Page) bool {
 	return true
 }
 
-func currencyName(code string) string {
+func currencyName(ctx context.Context, code string) string {
+	key := "web.settings.currency." + code
+	if text := i18n.T(ctx, key); text != key {
+		return text
+	}
 	if known, ok := currency.Lookup(code); ok {
 		return known.Name
 	}

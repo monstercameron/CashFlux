@@ -11,67 +11,28 @@ import (
 )
 
 func (s service) Missing(ctx context.Context) ([]MissingRef, error) {
-	return kernel.Query(ctx, s.k, func(r kernel.Reader) ([]MissingRef, error) {
-		b := &books{r: r, today: s.k.Today(), rows: map[string]int{}}
-		all, err := kernel.List(r, kernel.Categories)
-		if err != nil {
-			return nil, err
-		}
-		b.nest(all)
-		uses, err := b.uses()
-		if err != nil {
-			return nil, err
-		}
-		needRows := false
-		for id, list := range uses {
-			if b.exists(id) {
-				continue
-			}
-			for _, use := range list {
-				if safePlace(use.Kind) != nil {
-					needRows = true
-					break
-				}
-			}
-			if needRows {
-				break
-			}
-		}
-		if needRows {
-			if b.transactions, err = kernel.List(r, kernel.Transactions); err != nil {
-				return nil, err
-			}
-			for _, t := range b.transactions {
-				for _, id := range named(t) {
-					b.rows[id]++
-				}
-			}
-		}
-		return b.missing()
-	})
+	return query(ctx, s, (*books).missing)
 }
 
 func (s service) RepairMissing(ctx context.Context) (Repaired, error) {
 	var out Repaired
 	receipt, err := s.change(ctx, "repairMissing", func(tx *kernel.Tx, b *books) error {
+		out = Repaired{} // the plan starts over when the data moved under it
 		found, err := b.missing()
 		if err != nil {
 			return err
 		}
 		for _, ref := range found {
-			p := safePlace(ref.Kind)
-			if !ref.Repairable || p == nil {
+			if !ref.Repairable {
 				out.Remaining = append(out.Remaining, ref)
 				continue
 			}
-			writes, err := p.moves(b, ref.CategoryID, "")
+			writes, err := b.repair(ref)
 			if err != nil {
 				return err
 			}
-			for _, w := range writes {
-				if err := w(tx); err != nil {
-					return err
-				}
+			if err := save(tx, writes); err != nil {
+				return err
 			}
 			if len(writes) > 0 {
 				out.Removed++
@@ -86,7 +47,20 @@ func (s service) RepairMissing(ctx context.Context) (Repaired, error) {
 	return out, nil
 }
 
-// missing returns every saved reference to a category id that no longer exists.
+// repair returns what frees a place from a category that is gone. Transactions go to the one that took it over.
+func (b *books) repair(ref MissingRef) ([]write, error) {
+	if ref.Kind != UsedByTransactions {
+		return safePlace(ref.Kind).moves(b, ref.CategoryID, "")
+	}
+	to, err := kernel.Successor(b.r, kernel.Categories.Table(), ref.CategoryID)
+	if err != nil {
+		return nil, err
+	}
+	return b.moveRows(ref.CategoryID, to), nil
+}
+
+// missing returns every saved reference to a category id that no longer exists, including
+// transactions and split lines pointing to a deleted or merged category.
 func (b *books) missing() ([]MissingRef, error) {
 	uses, err := b.uses()
 	if err != nil {
@@ -98,12 +72,12 @@ func (b *books) missing() ([]MissingRef, error) {
 			continue
 		}
 		for _, use := range list {
-			repairable := safePlace(use.Kind) != nil && b.rows[id] == 0
-			out = append(out, MissingRef{
-				CategoryID: id,
-				Use:        use,
-				Repairable: repairable,
-			})
+			out = append(out, MissingRef{CategoryID: id, Use: use, Repairable: safePlace(use.Kind) != nil && b.rows[id] == 0})
+		}
+	}
+	for id, count := range b.rows {
+		if !b.exists(id) {
+			out = append(out, MissingRef{CategoryID: id, Use: Use{Kind: UsedByTransactions, Count: count}, Repairable: true})
 		}
 	}
 	slices.SortFunc(out, func(x, y MissingRef) int {
@@ -122,10 +96,5 @@ func safePlace(kind UseKind) place {
 	if kind != UsedByEssentials && kind != UsedByIgnored {
 		return nil
 	}
-	for _, p := range places {
-		if v, ok := p.(value); ok && v.kind == kind {
-			return v
-		}
-	}
-	return nil
+	return places[slices.IndexFunc(places, func(p place) bool { v, ok := p.(value); return ok && v.kind == kind })]
 }

@@ -45,7 +45,7 @@ type sheet struct {
 // Page returns the page on the rules area.
 func Page(area rules.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		p := &page{area: area, rc: rc, look: lookAt(rc), do: design.NewCommand(ctx), limit: rx.New(someTransactions), pointed: rx.New("")}
+		p := &page{area: area, rc: rc, look: rx.NewMemo(ctx, lookAt(rc)).Get, do: design.NewCommand(ctx), limit: rx.New(someTransactions), pointed: rx.New("")}
 		p.load(ctx)
 		return h.Fragment(
 			design.Page(ctx, design.PageOpts{
@@ -60,7 +60,7 @@ func Page(area rules.API) router.PageFunc {
 				MoreFn:   p.more,
 				ViewOnly: func(t *rx.Track) bool { s, ok := p.data.Get(t); return ok && !s.CanEdit },
 				Opening:  func(t *rx.Track) *design.Opening { return p.opening(ctx, t) },
-				Body:     p.views,
+				Tabs:     p.views(ctx),
 			}),
 			p.drawer(ctx),
 		)
@@ -90,7 +90,13 @@ func (p *page) load(ctx context.Context) {
 		return p.area.Names(ctx, asked.Search)
 	})
 	at := panelAt(p.rc)
-	p.opened = design.ReadBy(ctx, func(t *rx.Track) asked { return asked{at(t), p.limit.Get(t)} }, p.record)
+	p.opened = design.ReadBy(ctx, func(t *rx.Track) asked {
+		cur := at(t)
+		if cur.id == pastID && !cur.names {
+			return asked{}
+		}
+		return asked{cur, p.limit.Get(t)}
+	}, p.record)
 }
 
 // canAdd reports that the head has a button to add a rule. An empty page has it in its middle, and
@@ -123,9 +129,13 @@ func (p *page) more(t *rx.Track) []widgets.MenuEntry {
 }
 
 // views are the rules and the names of merchants.
-func (p *page) views(ctx context.Context) h.Node {
+func (p *page) views(ctx context.Context) *widgets.TabsOpts {
 	const rulesView = "rules"
-	chosen := rx.New(rulesView)
+	initial := rulesView
+	if p.look(rx.Untracked()).names {
+		initial = namesView
+	}
+	chosen := rx.New(initial)
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		if p.look(t).names {
 			chosen.Set(namesView)
@@ -133,7 +143,7 @@ func (p *page) views(ctx context.Context) h.Node {
 		}
 		chosen.Set(rulesView)
 	})
-	return design.Tabs(ctx, widgets.TabsOpts{
+	return &widgets.TabsOpts{
 		Common: kit.Common{ID: "view"}, Label: kit.Msg("web.rules.view"), Value: chosen, PanelInset: widgets.TabPanelInsetNone, Overflow: widgets.TabOverflowWrap,
 		OnChange: func(view string) { p.show(view == namesView) },
 		Tabs: []widgets.Tab{
@@ -144,5 +154,5 @@ func (p *page) views(ctx context.Context) h.Node {
 				return design.Load(ctx, design.LoadOpts[rules.Names]{Data: p.names, Lines: 8, View: p.merchants})
 			}},
 		},
-	})
+	}
 }

@@ -40,14 +40,16 @@ type sequence struct {
 	command  *design.Command
 	area     goals.API
 	leave    func()
-	startsAs string
+	startsAs *rx.Signal[string]
 }
 
 // ordering changes who gets money first. Each step shows at once what it means for every goal, and
 // nothing is saved before the button is pressed.
 func (p *page) ordering(ctx context.Context, first []goals.Ordered) h.Node {
-	s := &sequence{first: first, startsAs: orderOf(first), saved: rx.New(false), command: design.NewCommand(ctx), area: p.area, leave: p.close}
-	s.ids = rx.New(s.startsAs)
+	open := p.follow(ctx)
+	s := &sequence{first: first, startsAs: rx.New(orderOf(first)), saved: rx.New(false), command: design.NewCommand(ctx), area: p.area, leave: p.close}
+	s.ids = rx.New(s.startsAs.Peek())
+	rx.WatchSync(ctx, func(t *rx.Track) { s.keepUp(orderOf(open(t).order)) })
 	s.tried = design.ReadBy(ctx, s.ids.Get, func(ctx context.Context, ids string) ([]goals.Ordered, error) {
 		return p.area.Order(ctx, strings.Split(ids, between))
 	})
@@ -57,7 +59,27 @@ func (p *page) ordering(ctx context.Context, first []goals.Ordered) h.Node {
 	}, s.buttons)
 }
 
-func (s *sequence) changed(t *rx.Track) bool { return s.ids.Get(t) != s.startsAs }
+func (s *sequence) changed(t *rx.Track) bool { return s.ids.Get(t) != s.startsAs.Get(t) }
+
+// keepUp takes over another order, unless somebody has begun one of their own: then goals that came since
+// stand at its end, and those that are gone leave it.
+func (s *sequence) keepUp(newest string) {
+	if newest == s.startsAs.Peek() {
+		return
+	}
+	ids := strings.Split(newest, between)
+	if s.changed(rx.Untracked()) {
+		mine := slices.DeleteFunc(strings.Split(s.ids.Peek(), between), func(id string) bool { return !slices.Contains(ids, id) })
+		for _, id := range ids {
+			if !slices.Contains(mine, id) {
+				mine = append(mine, id)
+			}
+		}
+		ids = mine
+	}
+	s.startsAs.Set(newest)
+	s.ids.Set(strings.Join(ids, between))
+}
 
 func (s *sequence) rows(ctx context.Context, t *rx.Track) []design.Row {
 	now, ok := s.tried.Get(t)
@@ -89,7 +111,7 @@ func (s *sequence) move(ctx context.Context, row goals.Ordered, by int) {
 	}
 	ids[from], ids[to] = ids[to], ids[from]
 	s.ids.Set(strings.Join(ids, between))
-	a11y.Announce(ctx, i18n.T(ctx, "web.goals.order.place", with("goal", row.Goal), i18n.Int("place", to+1), i18n.Int("count", len(ids))), a11y.Polite)
+	a11y.Announce(ctx, i18n.T(ctx, "web.goals.order.place", with("goal", row.Goal), i18n.Int("place", to+1), design.Count("count", len(ids))), a11y.Polite)
 }
 
 func (s *sequence) save() {
@@ -103,7 +125,7 @@ func (s *sequence) save() {
 
 func (s *sequence) buttons(ctx context.Context) h.Node {
 	same := func(t *rx.Track) bool { return !s.changed(t) }
-	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Items: []func(context.Context) h.Node{
+	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
 			return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "save-order", Disabled: same}, Label: kit.Msg("web.goals.order.save"), Busy: s.command.IsBusy, OnClick: s.save})
 		},

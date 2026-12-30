@@ -21,7 +21,7 @@ type Translate func(key string, args ...any) string
 // counted are the facts whose words depend on a number. Findings without a name are counted too.
 var counted = []assistant.FactKind{
 	assistant.FoundDuplicate, assistant.FoundUnsorted, assistant.SayBills, assistant.SayLate, assistant.SaySubscriptions, assistant.SayFindings,
-	assistant.SayTasks, assistant.ChangeMerge, assistant.FigureBills, assistant.FigureLate, assistant.FigureSubscriptions,
+	assistant.SayTasks, assistant.ChangeMerge, assistant.FigureBills, assistant.FigureLate, assistant.FigureOverdrawn, assistant.FigureSubscriptions,
 }
 
 // bands are the names of a health score that have a sentence of their own.
@@ -35,7 +35,7 @@ func Key(f assistant.Fact) string {
 		if f.Name == "" {
 			key += ".all"
 		}
-	case assistant.StartAfford, assistant.SayAfford, assistant.SayNotAfford:
+	case assistant.StartAfford, assistant.SayAfford, assistant.SayNotAfford, assistant.SayAffordSooner:
 		if f.Day.IsZero() {
 			key += ".now"
 		}

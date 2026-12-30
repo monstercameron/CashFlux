@@ -58,12 +58,12 @@ func (i *storeHistoryIndex) startBackfill() {
 	}()
 }
 
-func (i *storeHistoryIndex) Page(ctx context.Context, before *activity.Cursor, limit int) ([]auditlog.Entry, *activity.Cursor, bool, error) {
+func (i *storeHistoryIndex) Page(ctx context.Context, loc *time.Location, before *activity.Cursor, limit int) ([]auditlog.Entry, *activity.Cursor, bool, error) {
 	var cur *store.AuditCursor
 	if before != nil {
 		cur = &store.AuditCursor{AtSec: before.AtSec, AtNsec: before.AtNsec, ID: before.ID}
 	}
-	entries, next, hasMore, err := i.s.AuditIndexPage(ctx, cur, limit)
+	entries, next, hasMore, err := i.s.AuditIndexPageInZone(ctx, loc, cur, limit)
 	var outNext *activity.Cursor
 	if next != nil {
 		outNext = &activity.Cursor{AtSec: next.AtSec, AtNsec: next.AtNsec, ID: next.ID}
@@ -71,10 +71,14 @@ func (i *storeHistoryIndex) Page(ctx context.Context, before *activity.Cursor, l
 	return entries, outNext, hasMore, err
 }
 
+func (i *storeHistoryIndex) Trail(ctx context.Context, entries []auditlog.Entry) ([]auditlog.Entry, error) {
+	return i.s.AuditIndexTrail(ctx, entries)
+}
+
 func (i *storeHistoryIndex) Counts(ctx context.Context, days []activity.DayRange) (activity.IndexCounts, error) {
 	ranges := make([]store.AuditDayRange, len(days))
 	for idx, d := range days {
-		ranges[idx] = store.AuditDayRange{StartSec: d.StartSec, EndSec: d.EndSec}
+		ranges[idx] = store.AuditDayRange{StartSec: d.StartSec, EndSec: d.EndSec, DateSec: d.DateSec, HasDate: d.HasDate}
 	}
 	got, err := i.s.AuditIndexCounts(ctx, ranges)
 	if err != nil {
@@ -85,9 +89,9 @@ func (i *storeHistoryIndex) Counts(ctx context.Context, days []activity.DayRange
 		rows := make([]activity.IndexRow, len(d.Rows))
 		for j, r := range d.Rows {
 			rows[j] = activity.IndexRow{
-				ID: r.ID, AtSec: r.AtSec, AtNsec: r.AtNsec, MemberID: r.MemberID,
-				Actor: r.Actor, Command: r.Command, Action: r.Action, HasUndoes: r.HasUndoes,
-				EntityType: r.EntityType, EntityID: r.EntityID, Count: r.Count,
+				ID: r.ID, AtSec: r.AtSec, AtNsec: r.AtNsec, MemberID: r.MemberID, MemberName: r.MemberName,
+				Actor: r.Actor, Command: r.Command, Action: r.Action, Cause: r.Cause, Needs: r.Needs,
+				HasUndoes: r.HasUndoes, EntityType: r.EntityType, EntityID: r.EntityID, Count: r.Count,
 			}
 		}
 		out.Days[idx] = activity.IndexDay{Rows: rows}

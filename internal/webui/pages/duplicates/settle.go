@@ -78,16 +78,22 @@ func (d *deck) pair(ctx context.Context, common kit.Common) h.Node {
 		}
 	})
 	now := func(t *rx.Track) duplicates.Comparison { return *shown.Get(t) }
-	swipes := design.SwipeOpts{Busy: d.busy, Body: func(ctx context.Context) h.Node { return d.panel(ctx, common, now, c) }}
-	if first.CanEdit && !first.Kept {
-		swipes.Right = &design.SwipeSide{Word: kit.Msg("web.duplicates.do.merge"), Do: func() { d.merge(now(rx.Untracked()), c) }, Off: func(t *rx.Track) bool { return len(now(t).Ticked) < 2 }}
-		swipes.Left = &design.SwipeSide{Word: keepLabel(first.Group), Do: func() { d.keep(now(rx.Untracked()).Group, c) }}
-		swipes.Hint = kit.Msg("web.duplicates.swipe")
-		if len(first.Entries) > 2 {
-			swipes.Hint = kit.Msg("web.duplicates.swipe.some")
-		}
+	type ways struct {
+		open    bool
+		entries int
 	}
-	return design.Swipe(ctx, swipes)
+	return h.Key(func(t *rx.Track) ways { g := now(t); return ways{g.CanEdit && !g.Kept, len(g.Entries)} }, func(ctx context.Context, to ways) h.Node {
+		swipes := design.SwipeOpts{Busy: d.busy, Body: func(ctx context.Context) h.Node { return d.panel(ctx, common, now, c) }}
+		if to.open {
+			swipes.Right = &design.SwipeSide{Word: kit.Msg("web.duplicates.do.merge"), Do: func() { d.merge(now(rx.Untracked()), c) }, Off: func(t *rx.Track) bool { return len(now(t).Ticked) < 2 }}
+			swipes.Left = &design.SwipeSide{Word: keepLabel(now(rx.Untracked()).Group), Do: func() { d.keep(now(rx.Untracked()).Group, c) }}
+			swipes.Hint = kit.Msg("web.duplicates.swipe")
+			if to.entries > 2 {
+				swipes.Hint = kit.Msg("web.duplicates.swipe.some")
+			}
+		}
+		return design.Swipe(ctx, swipes)
+	})
 }
 
 func (d *deck) panel(ctx context.Context, common kit.Common, now rx.Getter[duplicates.Comparison], c *choice) h.Node {
@@ -98,7 +104,7 @@ func (d *deck) panel(ctx context.Context, common kit.Common, now rx.Getter[dupli
 	place := d.place(ctx, group.ID)
 	return design.Panel(ctx, widgets.PanelOpts{
 		Common: common, Variant: widgets.PanelRaised, Padding: padding, HeadingLevel: 2,
-		Title: kit.Lit(cardTitle(ctx, group)),
+		Title: kit.Fn(func(t *rx.Track) string { return cardTitle(ctx, now(t).Group) }),
 		// On a phone the count stands below the title so long merchant names stay whole at 200 % text.
 		Badge: kit.Fn(func(t *rx.Track) string {
 			if d.phone(t) {
@@ -114,25 +120,25 @@ func (d *deck) panel(ctx context.Context, common kit.Common, now rx.Getter[dupli
 					})
 				},
 				func(ctx context.Context) h.Node {
-					return sentences(func(t *rx.Track) []design.Sentence { return reasons(ctx, now(t)) }, false)
+					return sentences(ctx, func(t *rx.Track) []design.Sentence { return reasons(ctx, now(t)) }, false)
 				},
 				func(context.Context) h.Node { return changedNote(c.changed) },
-				func(ctx context.Context) h.Node { return d.tickList(ctx, now) },
-				func(context.Context) h.Node { return d.sideBySide(now, c) },
-				func(ctx context.Context) h.Node { return d.outcome(ctx, now) },
 				func(context.Context) h.Node { return d.buttons(now, c) },
+				func(ctx context.Context) h.Node { return d.outcome(ctx, now) },
+				func(ctx context.Context) h.Node { return d.tickList(ctx, now) },
+				func(ctx context.Context) h.Node { return d.sideBySide(ctx, now, c) },
 			}})
 		},
 	})
 }
 
 // sentences renders prose paragraphs; live marks the single dynamic region read out on change.
-func sentences(get rx.Getter[[]design.Sentence], live bool) h.Node {
+func sentences(ctx context.Context, get rx.Getter[[]design.Sentence], live bool) h.Node {
 	attrs := []h.Item{ds.Prose}
 	if live {
 		attrs = append(attrs, h.Aria("live", "polite"), h.Aria("atomic", "true"))
 	}
-	attrs = append(attrs, h.Key(func(t *rx.Track) string { return fmt.Sprint(get(t)) }, func(ctx context.Context, _ string) h.Node {
+	attrs = append(attrs, design.Rewritten(ctx, func(t *rx.Track) string { return fmt.Sprint(get(t)) }, func(ctx context.Context) h.Node {
 		var parts []h.Item
 		for i, sentence := range get(rx.Untracked()) {
 			if i > 0 {
@@ -176,7 +182,7 @@ func (d *deck) warnings(ctx context.Context, now rx.Getter[duplicates.Comparison
 		var items []func(context.Context) h.Node
 		for _, w := range warningsOf(ctx, now(rx.Untracked())) {
 			actionID := w.key + "-" + w.accountID
-			text := kit.Msg("web.duplicates."+w.key, i18n.Str("account", w.account), i18n.Str("day", w.day))
+			text := kit.Msg("web.duplicates."+w.key, design.Named("account", w.account), i18n.Str("day", w.day))
 			label := kit.Msg("web.duplicates." + w.key + ".do")
 			if phone {
 				// On a phone, putting the link below keeps it from being squeezed beside the notice padding and icon at 200 % text.
@@ -216,7 +222,7 @@ func (d *deck) outcome(_ context.Context, now rx.Getter[duplicates.Comparison]) 
 				return design.SectionTitle(ctx, kit.Msg("web.duplicates.outcome"))
 			},
 			func(ctx context.Context) h.Node {
-				return sentences(func(t *rx.Track) []design.Sentence { return outcomes(ctx, now(t)) }, true)
+				return sentences(ctx, func(t *rx.Track) []design.Sentence { return outcomes(ctx, now(t)) }, true)
 			},
 			func(ctx context.Context) h.Node { return d.warnings(ctx, now) },
 		}})
@@ -254,7 +260,7 @@ func (d *deck) buttons(now rx.Getter[duplicates.Comparison], c *choice) h.Node {
 		}
 		if len(g.Entries) > 2 {
 			merge.Label = kit.Fn(func(t *rx.Track) string {
-				return i18n.T(ctx, "web.duplicates.do.mergeSome", i18n.Int("count", len(now(t).Ticked)))
+				return i18n.T(ctx, "web.duplicates.do.mergeSome", design.Count("count", len(now(t).Ticked)))
 			})
 		}
 		other := kit.ButtonOpts{
@@ -302,12 +308,12 @@ func keepLabel(g duplicates.Group) kit.Text {
 	if len(g.Entries) == 2 {
 		return kit.Msg("web.duplicates.do.keep")
 	}
-	return kit.Msg("web.duplicates.do.keepAll", i18n.Int("count", len(g.Entries)))
+	return kit.Msg("web.duplicates.do.keepAll", design.Count("count", len(g.Entries)))
 }
 
 // remember is a message with the two names that are not asked about again.
 func remember(key string, g duplicates.Group) kit.Text {
-	return kit.Msg(key, i18n.Str("name", g.Name), i18n.Str("other", g.OtherName))
+	return kit.Msg(key, design.Named("name", g.Name), design.Named("other", g.OtherName))
 }
 
 // keep says that the entries of a group are different payments.

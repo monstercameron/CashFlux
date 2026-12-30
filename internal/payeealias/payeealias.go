@@ -20,6 +20,7 @@ package payeealias
 
 import (
 	"strings"
+	"unicode"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
@@ -201,7 +202,24 @@ func tidy(s string) string {
 		stripped = s
 	}
 	stripped = collapseASCIISpace(stripped)
-	return titleCase(stripped)
+	if needsTitleCase(stripped) {
+		return titleCase(stripped)
+	}
+	return stripped
+}
+
+// needsTitleCase reports whether s is all lowercase or predominantly uppercase
+// (same 2:1 measure as payeeclean.isMostlyUpper), so mixed-case bank names keep their spelling.
+func needsTitleCase(s string) bool {
+	var upper, lower int
+	for _, r := range s {
+		if unicode.IsUpper(r) {
+			upper++
+		} else if unicode.IsLower(r) {
+			lower++
+		}
+	}
+	return lower > 0 && upper == 0 || upper > 0 && upper >= lower*2
 }
 
 // knownAcronyms are business-suffix/acronym words preserved uppercase by

@@ -16,10 +16,24 @@ var ErrDay = errors.New("statement: not a day")
 type dayOptions struct {
 	// serial allows the number of a day, as spreadsheets store it.
 	serial bool
-	// last is the latest day in the file that is written with its year. A day without a year is the
-	// last one before it. Zero refuses days without a year.
-	last time.Time
+	// from1904: such numbers count from January 1, 1904.
+	from1904 bool
+	// last is the latest day in the file that is written with its year, and lastDayFirst that day when the
+	// file is read with the day first, or zero where it is the same. A day without a year is the last one
+	// before it. Without either, days without a year are refused.
+	last, lastDayFirst time.Time
 }
+
+// end is the latest day of the file in an order.
+func (o dayOptions) end(order DateOrder) time.Time {
+	if order == DayMonth && !o.lastDayFirst.IsZero() {
+		return o.lastDayFirst
+	}
+	return o.last
+}
+
+// days1904 is how many days lie between the two days that a spreadsheet can count from.
+const days1904 = 1462
 
 var writtenDays = []string{
 	"2 Jan 2006", "2-Jan-2006", "2-Jan-06", "2 Jan 06", "Jan 2, 2006", "Jan 2 2006", "January 2, 2006", "2 January 2006", "2/Jan/2006",
@@ -33,10 +47,18 @@ func readDay(s string, order DateOrder, o dayOptions) (time.Time, error) {
 	if parts, separator := numbers(s); parts != nil {
 		return numericDay(parts, separator, order, o)
 	}
-	if n, err := strconv.Atoi(s); err == nil {
-		switch {
-		case len(s) == 8:
+	whole := s
+	if o.serial {
+		whole, _, _ = strings.Cut(s, ".") // The rest is the time of the day.
+	}
+	if n, err := strconv.Atoi(whole); err == nil {
+		if len(whole) == 8 {
 			return valid(n/10000, n/100%100, n%100)
+		}
+		if o.from1904 {
+			n += days1904
+		}
+		switch {
 		case o.serial && n > 20000 && n < 80000: // 1954 to 2119
 			return time.Date(1899, 12, 30+n, 0, 0, 0, 0, time.UTC), nil
 		}
@@ -45,12 +67,12 @@ func readDay(s string, order DateOrder, o dayOptions) (time.Time, error) {
 	s = strings.ReplaceAll(s, ".", "")
 	for _, layout := range writtenDays {
 		if day, err := time.Parse(layout, s); err == nil {
-			return day, nil
+			return valid(day.Year(), int(day.Month()), day.Day())
 		}
 	}
 	for _, layout := range []string{"Jan 2", "2 Jan", "January 2", "2 January"} {
 		if day, err := time.Parse(layout, s); err == nil {
-			return latest(int(day.Month()), day.Day(), o.last)
+			return latest(int(day.Month()), day.Day(), o.end(order))
 		}
 	}
 	return time.Time{}, ErrDay
@@ -98,7 +120,7 @@ func numericDay(parts []string, separator byte, order DateOrder, o dayOptions) (
 		month, day = day, month
 	}
 	if len(parts) == 2 {
-		return latest(month, day, o.last)
+		return latest(month, day, o.end(order))
 	}
 	year := n[2]
 	if len(parts[2]) != 4 {

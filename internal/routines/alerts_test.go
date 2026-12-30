@@ -32,3 +32,36 @@ func TestAlertSelfCommandsDoNotRetriggerCheck(t *testing.T) {
 		t.Errorf("transactions.add did not schedule alerts check: %+v", r.wanted)
 	}
 }
+
+// What is left after an Undo and a Redo is a look for alerts. It books nothing.
+func TestUndoRedoAndWholeKernelCommitsCancelPendingRoutines(t *testing.T) {
+	change := []kernel.Change{{Table: kernel.Transactions.Table(), ID: "t1"}}
+	for name, tc := range map[string]struct {
+		receipt kernel.Receipt
+		left    wanted
+	}{
+		"undo":              {kernel.Receipt{Command: "transactions.add.undo", Reverses: true, Changes: change}, wanted{alerts: true}},
+		"undo of an answer": {kernel.Receipt{Command: "notifications.dismiss.undo", Reverses: true, Changes: change}, wanted{}},
+		"undo whole":        {kernel.Receipt{Command: "setup.startOwn.undo", Reverses: true, Whole: true, Changes: change}, wanted{}},
+		"whole":             {kernel.Receipt{Command: "setup.startOwn", Whole: true, Changes: change}, wanted{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := New(Options{})
+			r.Look()
+			if !r.wanted.all || !r.wanted.alerts {
+				t.Fatal("expected a look to want everything")
+			}
+			genBefore := r.planGen
+			r.Committed(t.Context(), tc.receipt)
+			if r.wanted != tc.left || r.planned || r.planGen == genBefore {
+				t.Errorf("%s left pending work: wanted=%+v planned=%v gen=%d->%d", name, r.wanted, r.planned, genBefore, r.planGen)
+			}
+		})
+	}
+	// Device lifecycle whole events (restore/follow) still trigger routines.
+	r := New(Options{})
+	r.Committed(t.Context(), kernel.Receipt{Command: "device.follow", Whole: true, Changes: []kernel.Change{{Table: kernel.Accounts.Table(), ID: "a1"}}})
+	if !r.wanted.all || !r.wanted.alerts {
+		t.Errorf("device.follow did not schedule routines: %+v", r.wanted)
+	}
+}

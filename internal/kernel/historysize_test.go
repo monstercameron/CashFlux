@@ -73,7 +73,7 @@ func TestTrimHistoryLimitsAllValuesTogether(t *testing.T) {
 // What was too large to keep in the first place takes no room from the others.
 func TestValuesThatWereNeverKeptTakeNoRoom(t *testing.T) {
 	f := kerneltest.New(t)
-	do(t, f, put("test.add", category("a", strings.Repeat("x", 3*megabyte))))
+	kerneltest.Seed(t, f, kernel.Categories, category("a", strings.Repeat("x", 3*megabyte))) // from an earlier version
 	receipt := do(t, f, remove("test.remove", "a"))
 	if got := entries(t, f)[0]; got.ID != receipt.EntryID || !got.Dropped || got.ValuesSize() != 0 {
 		t.Errorf("got dropped %v, size %d", got.Dropped, got.ValuesSize())

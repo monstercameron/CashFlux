@@ -4,11 +4,14 @@ package websync
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/auditlog"
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/conflictcheckpoint"
 	"github.com/monstercameron/CashFlux/internal/device"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -135,5 +138,43 @@ func TestLocalAdapterApplyRemoteSnapshotTracksReplaced(t *testing.T) {
 	safety, err := dev.Safety(ctx)
 	if err != nil || len(safety.Copies) != 1 || safety.Copies[0].Why != settings.CopyReplaced || safety.Copies[0].Count != 3 {
 		t.Fatalf("copies after older snapshot = (%+v, %v), want 1 CopyReplaced(Count=3)", safety.Copies, err)
+	}
+}
+
+func TestDroppedBySnapshotIgnoresTimestampOnlyPaidListDiff(t *testing.T) {
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	mkDS := func(entryID, paidJSON string, at time.Time) store.Dataset {
+		t.Helper()
+		rawVal, _ := json.Marshal(paidJSON)
+		return store.Dataset{
+			KV: map[string]string{
+				bills.PaidKey: paidJSON,
+			},
+			AuditEntries: []auditlog.Entry{
+				{
+					ID:      entryID,
+					At:      at,
+					Command: "recurring.pay",
+					Action:  "added",
+					Changes: auditlog.Changes{
+						{Table: "transactions", ID: "tx-r0", After: "h-tx"},
+						{
+							Table:  "appkv",
+							ID:     bills.PaidKey,
+							Before: "h-empty",
+							After:  "h-" + entryID,
+							Fields: []auditlog.FieldValues{{Key: "", Before: json.RawMessage(`"{}"`), After: rawVal}},
+						},
+					},
+				},
+			},
+		}
+	}
+	before := mkDS("pay-local", `{"recurring:r0|2026-12-28":1798374237}`, now)
+	after := mkDS("pay-server", `{"recurring:r0|2026-12-28":1798374238}`, now.Add(time.Second))
+
+	dropped, _ := droppedBySnapshot(before, after, nil, now.Add(2*time.Second))
+	if len(dropped) != 0 {
+		t.Fatalf("timestamp-only paid-list difference falsely reported as dropped: %+v", dropped)
 	}
 }

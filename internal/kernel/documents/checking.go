@@ -7,11 +7,13 @@ import (
 	"slices"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/ofx"
+	"github.com/monstercameron/CashFlux/internal/provisional"
 	"github.com/monstercameron/CashFlux/internal/statement"
 )
 
@@ -49,11 +51,11 @@ func firstBreak(steps []step) (number, breaks int) {
 // running finds the balances a file writes beside its lines. A file may begin with its newest line,
 // and one of a debt may write what is owed without a minus, so of the ways to read it the one that
 // adds up best is taken.
-func running(verdicts []verdict, debt bool) (steps []step, line int) {
+func (c compared) running() (steps []step, line int) {
 	var plain []step
-	for _, v := range verdicts {
-		if v.line.Number > 0 && v.said.HasAmount && v.said.HasBalance {
-			plain = append(plain, step{v.line.Number, statement.Step{Amount: v.said.Amount, Balance: v.said.Balance}})
+	for _, v := range c.verdicts {
+		if amount, ok := c.effect(v); ok && v.line.Number > 0 && v.said.HasBalance {
+			plain = append(plain, step{v.line.Number, statement.Step{Amount: amount, Balance: v.said.Balance}})
 		}
 	}
 	if len(plain) == 0 {
@@ -62,7 +64,7 @@ func running(verdicts []verdict, debt bool) (steps []step, line int) {
 	reversed := slices.Clone(plain)
 	slices.Reverse(reversed)
 	ways := [][]step{plain, reversed}
-	if debt {
+	if c.account.IsLiability() {
 		if neg, ok := owed(plain); ok {
 			ways = append(ways, neg)
 		}
@@ -97,8 +99,14 @@ func (c compared) balances(in *imported) *balances {
 	if in.Kind != Statement {
 		return nil
 	}
-	out := balances{Start: in.stated(cmp.Or(in.Start, c.written(in, in.StartRaw)), c.account), End: in.stated(cmp.Or(in.End, c.written(in, in.EndRaw)), c.account)}
-	steps, line := running(c.verdicts, c.account.IsLiability())
+	read := func(raw string) *int64 {
+		if !c.known {
+			return nil
+		}
+		return in.written(raw, c.account, c.said.reading.Decimal, c.world.units.Decimals(c.account.Currency))
+	}
+	out := balances{Start: in.stated(cmp.Or(in.Start, read(in.StartRaw)), c.account), End: in.stated(cmp.Or(in.End, read(in.EndRaw)), c.account)}
+	steps, line := c.running()
 	out.Line = line
 	if len(steps) > 0 {
 		if start, err := money.Sub(steps[0].Balance, steps[0].Amount); err == nil && out.Start == nil {
@@ -115,8 +123,8 @@ func (c compared) balances(in *imported) *balances {
 	if out.Start != nil && out.End != nil {
 		var amounts []int64
 		for _, v := range c.verdicts {
-			if v.state == StateNew || v.state == StateHere {
-				amounts = append(amounts, v.said.Amount)
+			if amount, ok := c.effect(v); ok && (v.state == StateNew || v.state == StateHere) {
+				amounts = append(amounts, amount)
 			}
 		}
 		if miss, err := statement.Off(*out.Start, *out.End, amounts); err == nil {
@@ -126,26 +134,45 @@ func (c compared) balances(in *imported) *balances {
 	return &out
 }
 
-// foreign reports whether a statement is in another currency than its account. It says nothing about the
-// balance of the account then.
-func (h head) foreign(account domain.Account) bool {
-	return account.ID != "" && h.Currency != "" && h.Currency != account.Currency
+// statedIn returns the currency of the balances that a statement gives, when it is another one than that of its
+// account. They say nothing about the balance of the account then.
+func (h head) statedIn(account domain.Account) string {
+	if account.ID == "" {
+		return ""
+	}
+	if h.Currency != "" && h.Currency != account.Currency {
+		return h.Currency
+	}
+	for _, mark := range currency.Marks(h.StartRaw + "\n" + h.EndRaw) {
+		if !currency.Fits(mark, account.Currency) {
+			return cmp.Or(currency.Named(mark), mark)
+		}
+	}
+	return ""
 }
 
 // unchecked says that the balances of a statement were not compared, when it gives some and that is why.
 func (h head) unchecked(account domain.Account) *kernel.Notice {
-	if h.Kind != Statement || h.StartRaw == "" && h.EndRaw == "" || !h.foreign(account) {
+	stated := h.statedIn(account)
+	if h.Kind != Statement || h.StartRaw == "" && h.EndRaw == "" || stated == "" {
 		return nil
 	}
-	return &kernel.Notice{Code: NoticeNotCompared, Args: []any{h.Currency, account.Currency}}
+	return &kernel.Notice{Code: NoticeNotCompared, Args: []any{stated, account.Currency}}
 }
 
-// written reads a balance as the file writes it. How many decimals it has is known once there is an account.
-func (c compared) written(in *imported, raw string) *int64 {
-	if raw == "" || !c.known || in.foreign(c.account) {
+// written reads a balance as the file writes it. How many decimals it has is known once there is an account. A
+// printed statement writes it like its amounts, and any other file in one way only.
+func (in *imported) written(raw string, account domain.Account, mark rune, decimals int) *int64 {
+	if raw == "" || in.statedIn(account) != "" {
 		return nil
 	}
-	minor, err := ofx.ParseAmount(raw, c.world.units.Decimals(c.account.Currency))
+	if !in.Bank && in.ReadBy == "" {
+		if minor, ok := (statement.Source{}).Amount(raw, mark, decimals); ok {
+			return &minor
+		}
+		return nil
+	}
+	minor, err := ofx.ParseAmount(raw, decimals)
 	if err != nil {
 		return nil
 	}
@@ -162,6 +189,13 @@ func (in *imported) stated(minor *int64, account domain.Account) *int64 {
 		return nil
 	}
 	return &owed
+}
+
+// check is balances for a page, also while the account is not known.
+func (c compared) check(in *imported) *Check {
+	account := c.account
+	account.Currency = c.said.code
+	return c.balances(in).check(account)
 }
 
 // check returns the check for a page. For a debt the balances are what is owed.
@@ -212,29 +246,40 @@ func (c compared) period(in *imported) (from, to time.Time) {
 // sums says what adding would do to the account.
 func (c compared) sums() Sums {
 	code := cmp.Or(c.account.Currency, c.said.code, c.world.base)
-	out := Sums{In: money.Zero(code), Out: money.Zero(code)}
+	out := Sums{Flow: Flow{In: money.Zero(code), Out: money.Zero(code)}}
 	rows := slices.Clone(c.world.all)
-	var amounts []int64
 	for _, v := range c.verdicts {
 		if v.state == StateNew {
-			amounts = append(amounts, v.said.Amount)
 			rows = append(rows, v.plan)
 		}
+		if v.amends != nil {
+			at := slices.IndexFunc(rows, func(t domain.Transaction) bool { return t.ID == v.amends.ID })
+			rows[at].Amount.Amount = v.booked
+		}
+		if v.back != nil && v.back.answer == TakeOut {
+			rows = slices.DeleteFunc(rows, func(t domain.Transaction) bool { return t.ID == v.back.payment.ID })
+		}
 	}
-	in, spent, err := statement.Flows(amounts)
+	own, others, err := c.flows(code)
 	if err != nil {
 		return out
 	}
-	out.In, out.Out = money.New(in, code), money.New(spent, code)
+	out.Flow, out.Others = own, others
 	if !c.known {
 		return out
 	}
+	followed, err := provisional.Follow(c.account, c.world.all, rows)
+	if err != nil {
+		return out
+	}
+	rows = provisional.Kept(rows, followed)
 	before, errBefore := ledger.BalanceThrough(c.account, c.world.all, c.world.today)
 	after, errAfter := ledger.BalanceThrough(c.account, rows, c.world.today)
 	if errBefore != nil || errAfter != nil {
 		return out
 	}
 	if sign := c.account.InflowSign(); c.account.IsLiability() {
+		out.Debt = true
 		owedBefore, errBefore := before.Mul(-sign)
 		owedAfter, errAfter := after.Mul(-sign)
 		if out.Owed = errBefore == nil && errAfter == nil && !owedBefore.IsNegative() && !owedAfter.IsNegative(); out.Owed {
@@ -251,4 +296,41 @@ func (c compared) sums() Sums {
 	}
 	out.Before, out.After = &before, &after
 	return out
+}
+
+// DebtMove describes how a debt's balance changes across Before and After.
+type DebtMove string
+
+const (
+	// NotDebt means the account is not a debt or its balances are unknown.
+	NotDebt DebtMove = ""
+	// MoveOwed stays owed (or zero to owed, owed to zero).
+	MoveOwed DebtMove = "owe"
+	// MoveFavor stays in favor (or zero to favor, favor to zero).
+	MoveFavor DebtMove = "favor"
+	// MoveToFavor crosses from owed to in favor.
+	MoveToFavor DebtMove = "toFavor"
+	// MoveToOwed crosses from in favor to owed.
+	MoveToOwed DebtMove = "toOwed"
+)
+
+// DebtMove says how a debt moves between Before and After.
+func (s Sums) DebtMove() DebtMove {
+	if s.Before == nil || s.After == nil {
+		return NotDebt
+	}
+	if s.Owed {
+		return MoveOwed
+	}
+	if !s.Debt {
+		return NotDebt
+	}
+	switch {
+	case s.Before.IsNegative() && s.After.IsPositive():
+		return MoveToFavor
+	case s.Before.IsPositive() && s.After.IsNegative():
+		return MoveToOwed
+	default:
+		return MoveFavor
+	}
 }

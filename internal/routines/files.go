@@ -11,6 +11,41 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread/fileuse"
 )
 
+// tendFiles moves contents out of the records after a restore, or when a household is opened that was
+// restored earlier, and notes which files are here. It comes last, because nothing else waits for it. What
+// cannot be moved stays where it is and is tried again the next time the app looks for everything that is
+// due.
+func (r *Routines) tendFiles(ctx context.Context) {
+	if r.o.TendFiles == nil {
+		return
+	}
+	changed, err := r.o.TendFiles(ctx)
+	if err != nil {
+		r.o.Log.WarnContext(ctx, "some files stay in their records", "err", err)
+	}
+	if !changed {
+		return
+	}
+	if err := r.o.Saving.Save(ctx); err != nil { // the Keeper tries again by itself
+		r.o.Log.WarnContext(ctx, "what became of the files is not saved yet", "err", err)
+	}
+}
+
+// sealOlder stores one file of an early version anew. When there are more, the next one follows after a
+// pause, in which everything else goes on. Nobody's right is needed, because the household stays as it is.
+func (r *Routines) sealOlder(ctx context.Context) {
+	if r.o.SealOlder == nil {
+		return
+	}
+	more, err := r.o.SealOlder(ctx)
+	if err != nil {
+		r.o.Log.WarnContext(ctx, "a file of an early version stays as it is", "err", err)
+	}
+	if more {
+		r.want(wanted{older: true})
+	}
+}
+
 // tidyFiles deletes stored file contents that this version kept and that no record, no undo and
 // nothing else on the device names any more (#601). Contents from earlier versions stay until a
 // person deletes them from Files.

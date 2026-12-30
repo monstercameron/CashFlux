@@ -27,7 +27,7 @@ func msg(ctx context.Context, key string, args ...i18n.Arg) string {
 }
 
 func plural(ctx context.Context, key string, count int, args ...i18n.Arg) string {
-	return i18n.Plural(ctx, "web.planning."+key, float64(count), append(args, i18n.Int("count", count))...)
+	return design.Plural(ctx, "web.planning."+key, count, args...)
 }
 
 func say(key string, parts ...design.Part) design.Sentence {
@@ -55,19 +55,8 @@ func amount(name string, m money.Money) design.Part { return design.Word(name, w
 
 func month(name string, day time.Time) design.Part { return design.Word(name, design.Month(day)) }
 
-// on writes a day after a verb: "on Jan 2", but "tomorrow".
-func on(ctx context.Context, day, today time.Time) string {
-	text := design.Day(ctx, day, today)
-	for _, near := range []string{"web.day.yesterday", "web.day.today", "web.day.tomorrow"} {
-		if text == i18n.T(ctx, near) {
-			return text
-		}
-	}
-	return msg(ctx, "on", i18n.Str("day", text))
-}
-
 func currencies(ctx context.Context, codes []string) design.Part {
-	return design.Word("currencies", strings.Join(codes, msg(ctx, "sep")))
+	return design.Word("currencies", design.Listed(ctx, codes))
 }
 
 // partial adds that a figure is not complete. Such a figure must not look as if it were.
@@ -88,7 +77,7 @@ func links(ctx context.Context, canEdit bool, missing []string, more ...widgets.
 }
 
 func addRate(ctx context.Context, missing []string) widgets.Action {
-	return widgets.Action{ID: "rate", Label: kit.Lit(msg(ctx, "rate", i18n.Str("currencies", strings.Join(missing, msg(ctx, "sep"))))), Href: currencyRates}
+	return widgets.Action{ID: "rate", Label: kit.Lit(msg(ctx, "rate", i18n.Str("currencies", design.Listed(ctx, missing)))), Href: currencyRates}
 }
 
 // withoutRate is the answer when nothing can be worked out until there is a rate.
@@ -166,19 +155,11 @@ func note(text rx.Getter[string]) h.Node {
 
 func paragraph(ctx context.Context, text string) h.Node { return h.P(ds.Prose, h.T(text)) }
 
-func days(points []planning.DayAmount) []design.DayAmount {
-	out := make([]design.DayAmount, len(points))
-	for i, point := range points {
-		out[i] = design.DayAmount{Day: point.Day, Amount: point.Amount}
-	}
-	return out
-}
-
 // firstDay is what is known about a line ahead, and laterDays what is expected.
 func firstDay(points []planning.DayAmount) []design.DayAmount {
-	return days(points[:min(1, len(points))])
+	return design.DayAmounts(points[:min(1, len(points))])
 }
 
 func laterDays(points []planning.DayAmount) []design.DayAmount {
-	return days(points[min(1, len(points)):])
+	return design.DayAmounts(points[min(1, len(points)):])
 }

@@ -1,9 +1,26 @@
 // SPDX-License-Identifier: MIT
 
-// Package csvsafe contains helpers for safely exporting untrusted text to CSV.
+// Package csvsafe writes CSV files that a spreadsheet shows as they are meant, also with untrusted text in them.
 package csvsafe
 
-import "strings"
+import (
+	"bytes"
+	"encoding/csv"
+	"strings"
+)
+
+// Mark is the byte order mark. Excel takes the letters of a file without it for those of an old alphabet,
+// and shows "Categoría" as "CategorÃ­a".
+const Mark = "\ufeff"
+
+// File writes a table as a file for a spreadsheet. Whoever fills the rows guards the text in them.
+func File(rows [][]string) ([]byte, error) {
+	out := bytes.NewBufferString(Mark)
+	if err := csv.NewWriter(out).WriteAll(rows); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
 
 // NeedsGuard reports whether a CSV text cell begins with a character that
 // spreadsheet applications may interpret as a formula.

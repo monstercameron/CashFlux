@@ -5,6 +5,7 @@ package activity
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -54,7 +55,7 @@ var details = map[string][]detail{
 	},
 	kernel.Recurring.Table(): {
 		{"amount", FieldAmount, amount}, {"label", FieldName, text}, {"cadence", FieldRepeats, text}, {"nextDue", FieldDue, day},
-		{"accountId", FieldAccount, named(kernel.Accounts.Table())}, {"categoryId", FieldCategory, named(kernel.Categories.Table())},
+		{"accountId", FieldAccount, named(kernel.Accounts.Table())}, {"paysAccountId", FieldToAccount, named(kernel.Accounts.Table())}, {"categoryId", FieldCategory, named(kernel.Categories.Table())},
 	},
 	kernel.Budgets.Table(): {
 		{"limit", FieldAmount, amount}, {"name", FieldName, text}, {"period", FieldPeriod, text},
@@ -90,9 +91,11 @@ var details = map[string][]detail{
 }
 
 // silent are parts that only follow another one, so that they are no detail of their own.
-var silent = map[string]string{
-	kernel.Transactions.Table(): "clearedAt", kernel.Accounts.Table(): "balanceAsOf", kernel.Budgets.Table(): "limitHistory",
-	kernel.Tasks.Table(): "doneAt", settingsTable: "fxUpdatedAt",
+var silent = map[string][]string{
+	kernel.Transactions.Table(): {"clearedAt"}, kernel.Accounts.Table(): {"balanceAsOf", "knownSince", "pastPayments", "statementSince", "saidBalances"},
+	kernel.Budgets.Table(): {"limitHistory", "periodHistory", "gridHistory", "directionHistory"}, kernel.Tasks.Table(): {"doneAt"},
+	kernel.Recurring.Table(): {"pastAmounts", "history", "firstDue"},
+	settingsTable:            {"fxUpdatedAt", "pastRates"},
 }
 
 func read[T any](part json.RawMessage) (T, bool) {
@@ -336,14 +339,21 @@ func (h *household) sides(e entry, change auditlog.RecordChange) (before, after 
 // fields returns the named details a change made in one record, and how many others there were.
 func (h *household) fields(e entry, change auditlog.RecordChange) (named []Field, others int, err error) {
 	before, after, err := h.sides(e, change)
+	went, came := hides(change)
 	switch {
 	case err != nil:
 		return nil, 0, err
-	case change.Added():
-		return h.whole(change.Table, after, func(value any) Field { return Field{Now: value} }), 0, nil
+	case change.Added(), came && after != nil:
+		named = h.whole(change.Table, after, func(value any) Field { return Field{Now: value} })
+		if change.Table == settingsTable {
+			if rate, ok := exchange(after, nil); ok {
+				named = append([]Field{rate.Field}, named...)
+			}
+		}
+		return named, 0, nil
 	case before == nil:
 		return nil, 0, nil
-	case change.Removed():
+	case change.Removed(), went:
 		return h.whole(change.Table, before, func(value any) Field { return Field{Before: value} }), 0, nil
 	}
 	parts := make([]string, len(change.Fields))
@@ -378,7 +388,7 @@ func (h *household) whole(table string, of contents, field func(value any) Field
 func (h *household) differing(table string, parts []string, now, before contents) (named []Field, others int) {
 	left := make(map[string]bool, len(parts))
 	for _, part := range parts {
-		left[part] = part != silent[table]
+		left[part] = !slices.Contains(silent[table], part)
 	}
 	for _, d := range details[table] {
 		if !left[d.part] {
@@ -395,6 +405,12 @@ func (h *household) differing(table string, parts []string, now, before contents
 		}
 		named = append(named, f)
 		left[d.part] = false
+	}
+	if left["allocations"] && table == kernel.Goals.Table() {
+		if aside, ok := setAside(now, before); ok {
+			named = append([]Field{aside}, named...)
+			left["allocations"] = false
+		}
 	}
 	if left["fxRates"] && table == settingsTable {
 		if rate, ok := exchange(now, before); ok {
@@ -418,6 +434,44 @@ func same(a, b any) bool {
 	return a == b
 }
 
+// setAside returns what is set aside for a goal in accounts, when that changed in only one currency: a field has one
+// amount, and without an exchange rate of that day two can't be added.
+func setAside(now, before contents) (Field, bool) {
+	is, known := asideIn(now)
+	was, knew := asideIn(before)
+	if !known || !knew {
+		return Field{}, false
+	}
+	codes := maps.Clone(is)
+	maps.Copy(codes, was)
+	out := Field{Key: FieldAside}
+	for code := range codes {
+		if is[code] == was[code] {
+			continue
+		}
+		if out.Now != nil {
+			return Field{}, false
+		}
+		out.Now, out.Before = money.New(is[code], code), money.New(was[code], code)
+	}
+	return out, out.Now != nil
+}
+
+// asideIn adds up what is set aside, by currency. It is false when nobody can say.
+func asideIn(of contents) (map[string]int64, bool) {
+	out := map[string]int64{}
+	part, known := of("allocations")
+	allocations, _ := read[[]domain.GoalAllocation](part) // a part that is not there holds nothing
+	for _, a := range allocations {
+		sum, err := money.Add(out[a.Amount.Currency], a.Amount.Amount)
+		if err != nil {
+			return nil, false
+		}
+		out[a.Amount.Currency] = sum
+	}
+	return out, known
+}
+
 // exchangeRate is the rate of one currency that changed.
 type exchangeRate struct {
 	Field
@@ -435,9 +489,15 @@ func rates(part json.RawMessage) (map[string]money.Rate, map[string]json.RawMess
 
 // exchange returns the exchange rate that differs, when it is only one: a field does not say of which
 // currency it is, the name of the change does.
+// before is nil when the settings are new, as with the first change of a household.
 func exchange(now, before contents) (exchangeRate, bool) {
-	partNow, _ := now("fxRates")
-	partBefore, _ := before("fxRates")
+	var partNow, partBefore json.RawMessage
+	if now != nil {
+		partNow, _ = now("fxRates")
+	}
+	if before != nil {
+		partBefore, _ = before("fxRates")
+	}
 	ratesNow, unreadNow := rates(partNow)
 	ratesBefore, unreadBefore := rates(partBefore)
 	all := make(map[string]bool)

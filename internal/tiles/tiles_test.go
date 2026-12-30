@@ -65,6 +65,19 @@ func TestFormulas(t *testing.T) {
 	}
 }
 
+// Every other text stays as it was typed, also the spaces between the braces.
+func TestRenameIn(t *testing.T) {
+	var record any
+	if err := json.Unmarshal([]byte(`{"name":"old","expr":"old + 1","n":3,"texts":["{{ old }} old","{{old"],"deep":{"Target":"old","notes":"{{old/2}}"}}`), &record); err != nil {
+		t.Fatal(err)
+	}
+	RenameIn(record, func(name string) string { return strings.Replace(name, "old", "new", 1) })
+	got, err := json.Marshal(record)
+	if want := `{"deep":{"Target":"new","notes":"{{new/2}}"},"expr":"new + 1","n":3,"name":"old","texts":["{{ new }} old","{{old"]}`; err != nil || string(got) != want {
+		t.Errorf("got %s, %v", got, err)
+	}
+}
+
 func spec(kind domain.WidgetKind, change func(*domain.WidgetSpec)) domain.WidgetSpec {
 	s := domain.WidgetSpec{ID: "us:x", Kind: kind, Title: "T"}
 	change(&s)

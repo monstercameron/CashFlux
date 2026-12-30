@@ -14,7 +14,7 @@ async function openBudgetIncome(app) {
   await expect(details).toHaveAttribute("open", "");
 }
 
-test.describe("settings: preferences survive passcode unlock and immediate edit (#710)", { tag: "@prod" }, () => {
+test.describe("settings: preferences survive passcode unlock and immediate edit (#710)", () => {
   test("set passcode → save basis + light theme → reload → unlock → change theme right away → reload → both intact", async ({ app }) => {
     const PIN = "cashflux77";
     await nav(app, "/settings");

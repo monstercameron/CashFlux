@@ -4,7 +4,6 @@ package transactions
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -74,10 +73,7 @@ func (p *ledger) categorizing(ctx context.Context, open transactions.Filing) h.N
 	fields := categorizeFields(ctx, open)
 	editor := design.Editor(ctx, design.EditorOpts[filing]{
 		Actions: others, Links: links,
-		Fields: func(m *validate.TypedForm[filing]) []widgets.FormField[filing] {
-			formModel = m
-			return fields(m)
-		}, Initial: start, Close: next, Equal: func(a, b filing) bool { return a == b },
+		Fields: fields, Shown: func(m *validate.TypedForm[filing], _ []widgets.FormField[filing]) { formModel = m }, Initial: start, Close: next, Equal: func(a, b filing) bool { return a == b },
 		SaveLabel: kit.Msg("web.transactions.file.save"), Saved: kit.Msg("web.transactions.did.filed"),
 		Save: func(ctx context.Context, f filing) (kernel.Receipt, error) {
 			cur := openNow(rx.Untracked())
@@ -109,20 +105,39 @@ func startSet() widgets.Action {
 
 // filingSays is what helps to recognize a payment.
 func (p *ledger) filingSays(ctx context.Context, open transactions.Filing) []design.Sentence {
-	key := "web.transactions.file.out"
-	switch open.Flow {
-	case transactions.In:
-		key = "web.transactions.file.in"
-	case transactions.Moved:
-		key = "web.transactions.is.unmatched"
+	amount := design.Figure("amount", design.AmountText(open.Amount.Abs()), design.Plain)
+	day := design.Word("day", design.OnDay(ctx, open.Day, p.today(rx.Untracked())))
+	var out []design.Sentence
+	switch {
+	case open.Flow == transactions.Moved && open.Other != "":
+		from, to := open.Account, open.Other
+		if open.Arrives {
+			from, to = open.Other, open.Account
+		}
+		out = []design.Sentence{design.Say("web.transactions.is.moved", amount, design.Word("account", from), design.Word("other", to), day)}
+	case open.Flow == transactions.Moved:
+		out = []design.Sentence{design.Say("web.transactions.is.unmatched", amount, day, design.Word("account", open.Account))}
+	case open.Flow == transactions.In:
+		out = []design.Sentence{design.Say("web.transactions.file.in", amount, day, design.Word("account", open.Account))}
+	default:
+		out = []design.Sentence{design.Say("web.transactions.file.out", amount, day, design.Word("account", open.Account))}
 	}
-	out := []design.Sentence{design.Say(key, design.Figure("amount", design.AmountText(open.Amount.Abs()), design.Plain),
-		design.Word("day", onDay(ctx, open.Day, p.today(rx.Untracked()))), design.Word("account", open.Account))}
 	if open.BankText != "" {
 		out = append(out, design.Say("web.transactions.file.bank", design.Word("text", open.BankText)))
 	}
 	if open.Place > 0 {
-		out = append(out, design.Say("web.transactions.file.place", design.Word("number", strconv.Itoa(open.Place)), design.Word("count", strconv.Itoa(open.Of))))
+		if open.Category != "" && open.Flow != transactions.Moved {
+			cat := design.Word("category", open.Category)
+			switch {
+			case open.Times >= 2:
+				out = append(out, design.Say("web.transactions.file.filed.high", cat, design.Word("count", design.CountText(open.Times))))
+			case open.ByItself:
+				out = append(out, design.Say("web.transactions.file.filed.itself", cat))
+			default:
+				out = append(out, design.Say("web.transactions.file.filed.flagged", cat))
+			}
+		}
+		out = append(out, design.Say("web.transactions.file.place", design.Word("number", design.CountText(open.Place)), design.Word("count", design.CountText(open.Of))))
 	}
 	if open.Parts > 0 {
 		out = append(out, design.Say("web.transactions.file.splitWarning"))
@@ -131,7 +146,7 @@ func (p *ledger) filingSays(ctx context.Context, open transactions.Filing) []des
 }
 
 func categorizeFields(ctx context.Context, open transactions.Filing) func(*validate.TypedForm[filing]) []widgets.FormField[filing] {
-	payee := i18n.Str("payee", titleOf(ctx, open.Row))
+	payee := design.Named("payee", titleOf(ctx, open.Row))
 	return func(m *validate.TypedForm[filing]) []widgets.FormField[filing] {
 		category := widgets.Field{Name: "category", Label: kit.Msg("web.transactions.form.category"), Required: true}
 		if use := open.Suggested; use != nil {
@@ -146,7 +161,7 @@ func categorizeFields(ctx context.Context, open transactions.Filing) func(*valid
 			func(f filing) string { return f.categoryID }, func(f *filing, v string) { f.categoryID = v },
 			func(context.Context, filing) ([]kit.Option, error) { return optionsOf(open.Categories), nil })}
 		if len(open.Same) > 0 {
-			out = append(out, design.SwitchInput(m, widgets.Field{Name: "same", Label: kit.Lit(plural(ctx, "web.transactions.file.same", len(open.Same), payee))},
+			out = append(out, design.SwitchInput(m, widgets.Field{Name: "same", Label: kit.Lit(design.Plural(ctx, "web.transactions.file.same", len(open.Same), payee))},
 				func(f filing) bool { return f.same }, func(f *filing, v bool) { f.same = v }))
 		}
 		if open.CanRule {
@@ -175,9 +190,9 @@ func (p *ledger) watchAutoAdvance(ctx context.Context, id string, saved, moved *
 
 // because says where a suggestion comes from.
 func because(ctx context.Context, prefix string, use transactions.Suggestion) string {
-	category, text := i18n.Str("category", use.Category), i18n.Str("text", use.Text)
+	category, text := design.Named("category", use.Category), design.Named("text", use.Text)
 	if use.Why == transactions.WhyBefore {
-		return plural(ctx, prefix+string(use.Why), use.Count, category)
+		return design.Plural(ctx, prefix+string(use.Why), use.Count, category)
 	}
 	return i18n.T(ctx, prefix+string(use.Why), category, text)
 }

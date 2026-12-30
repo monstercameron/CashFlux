@@ -365,7 +365,7 @@ func TestWhatAFormOffers(t *testing.T) {
 	if got := ids(page.PaidInto); !slices.Equal(got, []string{"wallet", "a1", "a2", "euro"}) {
 		t.Errorf("paid into %q", got)
 	}
-	if got := ids(page.PaidFrom); !slices.Equal(got, []string{"wallet", "card", "a1", "a2", "euro"}) {
+	if got := ids(page.PaidFrom); !slices.Equal(got, []string{"wallet", "a1", "a2", "euro", "card"}) {
 		t.Errorf("paid from %q", got)
 	}
 	if got := page.PaidInto[3]; got.Currency != "EUR" || got.Name != "Zürich" {
@@ -501,6 +501,7 @@ func TestStartOwn(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.Store.Write(t, "settingskv", "cashflux:theme", "dark")
+	f.Store.Write(t, "settingskv", "cashflux:look", `{"accent":"#123456","scale":125}`)
 	f.Store.Write(t, "settingskv", "cashflux:taxes", "{}")
 	f.Store.Write(t, "settingskv", "cashflux:not-known-here", "1")
 	f.Store.Write(t, "appkv", "cashflux:layout", "[]")
@@ -533,7 +534,7 @@ func TestStartOwn(t *testing.T) {
 		t.Fatal(err)
 	}
 	after := f.Store.Dump()
-	if len(after) != 2 || len(after["settings"]) != 1 || len(after["settingskv"]) != 2 {
+	if len(after) != 2 || len(after["settings"]) != 1 || len(after["settingskv"]) != 3 || after["settingskv"]["cashflux:look"] != before["settingskv"]["cashflux:look"] {
 		t.Errorf("left %v", after)
 	}
 	var kept string
@@ -552,6 +553,28 @@ func TestStartOwn(t *testing.T) {
 	f.Identity.Become(domain.RoleViewer)
 	if _, err := area.StartOwn(t.Context(), told.Mark); !errors.Is(err, kernel.ErrForbidden) {
 		t.Errorf("a viewer: %v", err)
+	}
+}
+
+// What the app writes beside a purchase is not another thing that somebody added, and a link that somebody makes is one.
+func TestWhatTheAppAddsIsNotCountedAsTheirs(t *testing.T) {
+	f, area := open(t)
+	if _, err := area.LoadSample(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	link := func(tx *kernel.Tx, id string) error {
+		return kernel.Put(tx, kernel.TxnLinks, domain.EventLink(id, "own-lunch", tx.Now()))
+	}
+	add(t, f, kernel.EditRecords, func(tx *kernel.Tx) error {
+		return errors.Join(kernel.Put(tx, kernel.Transactions, purchase("own-lunch", "sample-checking", tx.Today())), link(tx, "bill"),
+			kernel.Put(tx, kernel.BalanceSnapshots, domain.BalanceSnapshot{ID: "today", AccountID: "sample-checking", BalanceMinor: 100, Currency: "USD", AsOf: tx.Now()}))
+	})
+	if own := read(t, area).Own; own.Added != 1 || own.Changed != 0 {
+		t.Errorf("of one purchase it counts %+v", own)
+	}
+	add(t, f, kernel.EditRecords, func(tx *kernel.Tx) error { return link(tx, "trip") })
+	if own := read(t, area).Own; own.Added != 2 || own.Changed != 0 {
+		t.Errorf("with a link that somebody made it counts %+v", own)
 	}
 }
 
@@ -621,5 +644,53 @@ func TestEveryPreferenceIsSorted(t *testing.T) {
 		if _, ok := left[name]; !ok {
 			t.Errorf("%q was lost", name)
 		}
+	}
+}
+
+func TestStartOwnClearsSampleActivityHistoryAndUndoRestoresIt(t *testing.T) {
+	f, area := open(t)
+	if _, err := area.LoadSample(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate sample activity history entries from Marcus/Priya.
+	add(t, f, kernel.EditRecords, func(tx *kernel.Tx) error {
+		return kernel.Put(tx, kernel.Transactions, purchase("marcus-edit", "sample-checking", tx.Today()))
+	})
+	historyCount := func() int {
+		entries, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) ([]string, error) {
+			all, err := kernel.List(r, kernel.History)
+			var cmds []string
+			for _, e := range all {
+				cmds = append(cmds, e.Command)
+			}
+			return cmds, err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		count := 0
+		for _, cmd := range entries {
+			if cmd == "test.add" {
+				count++
+			}
+		}
+		return count
+	}
+	if got := historyCount(); got != 1 {
+		t.Fatalf("sample activity entries before StartOwn = %d, want 1", got)
+	}
+	told := read(t, area).Own
+	receipt, err := area.StartOwn(t.Context(), told.Mark)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := historyCount(); got != 0 {
+		t.Fatalf("sample activity entries after StartOwn = %d, want 0", got)
+	}
+	if _, err := f.Undo(t.Context(), receipt); err != nil {
+		t.Fatal(err)
+	}
+	if got := historyCount(); got != 1 {
+		t.Fatalf("sample activity entries after Undo(StartOwn) = %d, want 1", got)
 	}
 }

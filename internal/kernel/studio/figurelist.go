@@ -11,10 +11,10 @@ import (
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/figures"
-	"github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/made"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 	"github.com/monstercameron/CashFlux/internal/tiles"
 )
 
@@ -31,7 +31,7 @@ func (l Label) text() string {
 	if l.Code == "" {
 		return l.Text
 	}
-	return i18n.Source(l.Code, l.Args...)
+	return kerneltext.Say(l.Code, l.Args...)
 }
 
 // about returns the sentence that explains a figure, which may be empty.
@@ -48,9 +48,15 @@ func (m *moment) aboutFigure(name string) Label {
 	return label
 }
 
-// byTitle returns the names of all figures by their titles.
+// byTitle returns the names of all figures by their titles, without the built-in ones that have no meaning with
+// the present method of budgeting.
 func (m *moment) byTitle() []string {
-	names := slices.AppendSeq(slices.Collect(maps.Keys(m.own)), maps.Keys(m.builtIn))
+	names := slices.Collect(maps.Keys(m.own))
+	for name, about := range m.builtIn {
+		if !about.Idle {
+			names = append(names, name)
+		}
+	}
 	titles := make(map[string]string, len(names))
 	for _, name := range names {
 		titles[name] = strings.ToLower(m.label(name).text())
@@ -133,18 +139,38 @@ func (m *moment) valueOf(name string) (*Value, []string, error) {
 	return value, v.Missing, err
 }
 
-// ownRows returns the household's own figures by title.
-func (m *moment) ownRows() ([]FigureRow, error) {
-	var out []FigureRow
-	for _, name := range m.byTitle() {
-		if _, own := m.own[name]; !own {
+// ownTroubles returns troubles on the household's own figures in title order without sorting all
+// built-in figures or scanning workflows and tiles for Uses counts.
+func (m *moment) ownTroubles() ([]Trouble, error) {
+	if len(m.own) == 0 {
+		return nil, nil
+	}
+	names := slices.Collect(maps.Keys(m.own))
+	titles := make(map[string]string, len(names))
+	for _, name := range names {
+		titles[name] = strings.ToLower(m.label(name).text())
+	}
+	slices.SortFunc(names, func(a, b string) int { return cmp.Or(strings.Compare(titles[a], titles[b]), strings.Compare(a, b)) })
+	var out []Trouble
+	for _, name := range names {
+		_, missing, err := m.valueOf(name)
+		var prob *kernel.Problem
+		if err != nil {
+			if prob, _, _ = problemOf(err); prob == nil {
+				prob = &kernel.Problem{Code: ProblemFailed}
+			}
+		}
+		var trouble *Trouble
+		switch {
+		case prob != nil:
+			trouble = troubleFrom(prob)
+		case len(missing) > 0:
+			trouble = &Trouble{Kind: NoRate, Currencies: missing}
+		default:
 			continue
 		}
-		row, err := m.row(name)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, row)
+		trouble.ID, trouble.Title, trouble.Figure = name, m.label(name).Text, true
+		out = append(out, *trouble)
 	}
 	return out, nil
 }

@@ -69,8 +69,27 @@ func TestEvaluateAmount(t *testing.T) {
 	if got, ok := read("12+8.50"); got != 2050 || !ok {
 		t.Errorf("got %d, %v", got, ok)
 	}
-	if _, ok := read("1.234,50"); ok {
+	if _, ok := read("12.34,50"); ok {
 		t.Error("an amount that could mean two things was read")
+	}
+}
+
+func TestPlainAmount(t *testing.T) {
+	for text, want := range map[string]int64{" 75 ": 7500, "1,234.50": 123450, "0.125": 0, "-3": -300} {
+		got, ok := design.PlainAmount(text, "USD")
+		if ok != (want != 0) || ok && got.Amount != want {
+			t.Errorf("%q is %v, %v; want %d", text, got, ok, want)
+		}
+	}
+	for text, want := range map[string]int64{"0,125": 125, "0,500": 500, "51,67": 51670, "1.234,50": 1234500} {
+		if got, ok := design.PlainAmount(text, "KWD"); !ok || got.Amount != want {
+			t.Errorf("%q is %v, %v; want %d", text, got, ok, want)
+		}
+	}
+	for _, text := range []string{"0,12,5", "12.34,50", "12+8", ""} {
+		if got, ok := design.PlainAmount(text, "KWD"); ok {
+			t.Errorf("%q was read as %v", text, got)
+		}
 	}
 }
 

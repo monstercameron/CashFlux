@@ -4,7 +4,6 @@ package recurring
 
 import (
 	"context"
-	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -26,11 +25,7 @@ func (p *page) sum(ctx context.Context) h.Node {
 		func(ctx context.Context) h.Node {
 			return figures(ctx, func(t *rx.Track) []figure {
 				f := p.now(t).Forecast
-				endMissing := append([]string(nil), f.Start.Missing...)
-				endMissing = append(endMissing, f.Overdrawn.Missing...)
-				endMissing = append(endMissing, f.In.Missing...)
-				endMissing = append(endMissing, f.Out.Missing...)
-				endMissing = uniqueSorted(endMissing)
+				endMissing := design.Together(f.Start.Missing, f.Overdrawn.Missing, f.In.Missing, f.Out.Missing)
 				out := []figure{{"web.recurring.sum.start", f.Start}}
 				if !f.Overdrawn.Amount.IsZero() || len(f.Overdrawn.Missing) > 0 {
 					out = append(out, figure{"web.recurring.sum.overdrawn", f.Overdrawn})
@@ -55,10 +50,22 @@ func (p *page) sum(ctx context.Context) h.Node {
 	}
 	if p.data.Peek().CanEdit {
 		items = append(items, func(ctx context.Context) h.Node {
-			return kit.Link(ctx, kit.LinkOpts{Label: kit.Msg("web.recurring.link.keep"), Href: panel{openVerb, keepID}.href()})
+			return kit.Link(ctx, kit.LinkOpts{Label: kit.Msg("web.recurring.link.keep"), Href: p.href(panel{openVerb, keepID})})
 		})
 	}
-	return widgets.Stack(ctx, widgets.StackOpts{Items: items})
+	return h.IfElse(func(t *rx.Track) bool { return p.now(t).Opening.Case == recurring.CaseNoCash },
+		func(ctx context.Context) h.Node {
+			return says(ctx, func(t *rx.Track) []design.Sentence {
+				if missing := p.now(t).Opening.Missing; len(missing) > 0 {
+					return []design.Sentence{design.Say("web.recurring.answer.noRate", design.Word("currencies", design.Listed(ctx, missing)))}
+				}
+				return []design.Sentence{design.Say("web.recurring.answer.noCash")}
+			})
+		},
+		func(ctx context.Context) h.Node {
+			return widgets.Stack(ctx, widgets.StackOpts{Items: items})
+		},
+	)
 }
 
 // reserve is what the household wants to have at all times.
@@ -72,7 +79,7 @@ func (p *page) keep(ctx context.Context) h.Node {
 		start.amount = &now
 	}
 	return design.Editor(ctx, design.EditorOpts[reserve]{
-		Initial: start, Close: p.close, SaveLabel: kit.Msg("web.recurring.keep.save"), Saved: kit.Msg("web.recurring.keep.saved"),
+		Initial: start, Stored: true, Close: p.back, SaveLabel: kit.Msg("web.recurring.keep.save"), Saved: kit.Msg("web.recurring.keep.saved"),
 		Fields: func(m *validate.TypedForm[reserve]) []widgets.FormField[reserve] {
 			return []widgets.FormField[reserve]{design.AmountInput(m, widgets.Field{Name: "amount", Label: kit.Msg("web.recurring.keep.amount"), Help: kit.Msg("web.recurring.keep.help")},
 				func(r reserve) *money.Money { return r.amount }, func(r *reserve, v *money.Money) { r.amount = v }, func(reserve) string { return s.Base })}
@@ -87,28 +94,20 @@ func (p *page) keep(ctx context.Context) h.Node {
 	})
 }
 
-func uniqueSorted(codes []string) []string {
-	if len(codes) == 0 {
-		return nil
-	}
-	slices.Sort(codes)
-	return slices.Compact(codes)
-}
-
 // help lists what could make the lowest point higher.
 func (p *page) help(ctx context.Context, later []recurring.LaterDay) h.Node {
 	s := p.data.Peek()
 	rows := make([]design.Row, 0, len(later))
 	for _, l := range later {
 		row := design.Row{
-			ID: l.ItemID, Href: panel{openVerb, l.ItemID}.href(),
-			Title: i18n.T(ctx, "web.recurring.help.ask", i18n.Str("name", l.Name), i18n.Str("new", design.Day(ctx, l.New, s.Today)), i18n.Str("day", design.Day(ctx, l.Day, s.Today))),
+			ID: l.ItemID, Href: p.href(panel{openVerb, l.ItemID}),
+			Title: i18n.T(ctx, "web.recurring.help.ask", design.Named("name", l.Name), i18n.Str("new", design.Day(ctx, l.New, s.Today)), i18n.Str("day", design.Day(ctx, l.Day, s.Today))),
 			Note:  i18n.T(ctx, "web.recurring.help.gain", i18n.Str("amount", design.AmountText(l.Gain))),
 		}
 		if s.CanEdit {
 			row.Actions = []widgets.Action{{ID: "todo-" + l.ItemID, Label: kit.Msg("web.recurring.check.todo"), Variant: kit.Outline,
-				Href: todoFor(i18n.T(ctx, "web.recurring.todo.day", i18n.Str("name", l.Name), i18n.Str("day", design.Day(ctx, l.New, s.Today))))}}
-			row.ActionLabels = []kit.Text{kit.Msg("web.recurring.check.todo.for", i18n.Str("name", l.Name))}
+				Href: todoFor(i18n.T(ctx, "web.recurring.todo.day", design.Named("name", l.Name), i18n.Str("day", design.DayStored(l.New))))}}
+			row.ActionLabels = []kit.Text{kit.Msg("web.recurring.check.todo.for", design.Named("name", l.Name))}
 		}
 		rows = append(rows, row)
 	}
@@ -130,7 +129,7 @@ func (p *page) help(ctx context.Context, later []recurring.LaterDay) h.Node {
 			link(label, "/recurring?view=all&kind=subscription")
 		}
 	}
-	if s.CanEdit {
+	if s.CanEdit && s.CanTransfer {
 		link(kit.Msg("web.recurring.act.move"), "/accounts?open=transfer")
 	}
 	link(kit.Msg("web.recurring.help.plan"), "/plan")

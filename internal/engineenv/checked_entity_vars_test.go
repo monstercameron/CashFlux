@@ -125,26 +125,23 @@ func TestAccountDifferenceFieldsOmitOnOverflow(t *testing.T) {
 	}
 }
 
-func TestGoalVariablesKeepProgressWhenBaseFXIsUnavailableAndReserveMoneyFields(t *testing.T) {
+// Goals says that nobody knows how far a goal in a currency without a rate is, and so does a formula.
+func TestGoalVariablesWithoutARateAreUnknownAndReserved(t *testing.T) {
 	now := time.Date(2026, 7, 15, 12, 0, 0, 0, time.UTC)
 	goal := domain.Goal{ID: "g", Name: "Foreign", Kind: domain.GoalKindFinancial,
 		TargetAmount: money.New(10000, "EUR"), CurrentAmount: money.New(5000, "EUR")}
 	vars := Vars(Data{
 		Goals: []domain.Goal{goal}, Rates: currency.Rates{Base: "USD"}, Now: now,
 		Molecules: []domain.Molecule{
+			{Name: "goal_foreign_progress", Formula: "999"},
+			{Name: "goal_foreign_done", Formula: "999"},
 			{Name: "goal_foreign_target", Formula: "999"},
 			{Name: "goal_foreign_saved", Formula: "999"},
 			{Name: "goal_foreign_earmarked", Formula: "999"},
 			{Name: "goal_foreign_coverage", Formula: "999"},
 		},
 	})
-	if got, ok := vars["goal_foreign_progress"]; !ok || got != 50 {
-		t.Errorf("progress = %v, present %v; want known native-currency 50%%", got, ok)
-	}
-	if got, ok := vars["goal_foreign_done"]; !ok || got != 0 {
-		t.Errorf("done = %v, present %v; want known false", got, ok)
-	}
-	for _, name := range []string{"goal_foreign_target", "goal_foreign_saved", "goal_foreign_remaining", "goal_foreign_earmarked", "goal_foreign_coverage", "goal_foreign_covered_pct"} {
+	for _, name := range []string{"goal_foreign_progress", "goal_foreign_done", "goal_foreign_target", "goal_foreign_saved", "goal_foreign_remaining", "goal_foreign_earmarked", "goal_foreign_coverage", "goal_foreign_covered_pct"} {
 		if _, ok := vars[name]; ok {
 			t.Errorf("unavailable %s should be omitted and reserved from molecule replacement", name)
 		}
@@ -287,5 +284,33 @@ func TestInvalidPlanVariablesAreOmittedAndReserved(t *testing.T) {
 		if _, ok := vars[name]; ok {
 			t.Errorf("invalid plan field %s should be omitted and reserved", name)
 		}
+	}
+}
+
+// What is owed on a card is no money that was set aside, however much it is.
+func TestNothingIsSetAsideTooMuchForWhatIsOwed(t *testing.T) {
+	for _, c := range []struct{ balance, aside, want int64 }{{-41_807, 0, 0}, {-41_807, 5_000, 5_000}, {3_000, 5_000, 2_000}, {9_000, 5_000, 0}} {
+		vars := map[string]float64{}
+		addAccountVars(vars, Data{
+			Accounts: []domain.Account{{ID: "card", Name: "Card", Currency: "USD"}},
+			Goals:    []domain.Goal{{Allocations: []domain.GoalAllocation{{AccountID: "card", Amount: money.New(c.aside, "USD")}}}},
+		}, func(v int64) float64 { return float64(v) }, currency.Rates{Base: "USD"}, map[string]money.Money{"card": money.New(c.balance, "USD")}, nil)
+		if got, ok := vars["account_card_overearmarked"]; !ok || got != float64(c.want) {
+			t.Errorf("%d set aside of %d: %v too much (known %v), want %d", c.aside, c.balance, got, ok, c.want)
+		}
+	}
+}
+
+// Money back is no payment. The figure counts as Transactions does.
+func TestMoneyBackIsNotCountedAsAnExpense(t *testing.T) {
+	now := time.Date(2026, 7, 15, 12, 0, 0, 0, time.UTC)
+	entry := func(id string, minor int64, back bool) domain.Transaction {
+		return domain.Transaction{ID: id, AccountID: "a", Date: now.AddDate(0, 0, -2), Amount: money.New(minor, "USD"), MoneyBack: back}
+	}
+	vars := Vars(Data{Accounts: []domain.Account{{ID: "a", Name: "A", Currency: "USD"}}, Rates: currency.Rates{Base: "USD"}, Now: now,
+		PeriodStart: now.AddDate(0, 0, -14), PeriodEnd: now.AddDate(0, 0, 16),
+		Transactions: []domain.Transaction{entry("pay", 9000, false), entry("buy", -5000, false), entry("back", 1200, true)}})
+	if vars["income_count"] != 1 || vars["expense_count"] != 1 || vars["expense"] != 38 {
+		t.Errorf("%v came in, %v payments over %v", vars["income_count"], vars["expense_count"], vars["expense"])
 	}
 }

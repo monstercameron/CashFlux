@@ -20,7 +20,7 @@ func TestRefundNettingPeriodTrue(t *testing.T) {
 	paid := []domain.Transaction{buy, refund}
 	links := []domain.TxnLink{{ID: "p", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"buy", "ref"}, Amount: money.New(4000, "USD")}}
 
-	txns := budgeting.NewNettedLedger(paid, links)
+	txns := budgeting.NewNettedLedgerWithLater(paid, links)
 
 	marchStart, marchEnd := dt(2026, time.March, 1), dt(2026, time.April, 1)
 	aprStart, aprEnd := dt(2026, time.April, 1), dt(2026, time.May, 1)

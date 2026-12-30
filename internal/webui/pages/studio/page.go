@@ -13,6 +13,7 @@ package studio
 
 import (
 	"context"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
@@ -26,6 +27,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/pages"
 	"github.com/monstercameron/CashFlux/internal/kernel/studio"
 	"github.com/monstercameron/CashFlux/internal/kernel/workflows"
+	"github.com/monstercameron/CashFlux/internal/stopgap"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -45,27 +47,41 @@ type Picture func(ctx context.Context, fileID string) (design.PickedFile, error)
 type pageSource struct {
 	get   func(*rx.Track) (studio.Page, bool)
 	ready func(*rx.Track) bool
+	err   func(*rx.Track) error
 }
 
 func (s pageSource) Get(t *rx.Track) (studio.Page, bool) { return s.get(t) }
 func (s pageSource) Ready(t *rx.Track) bool              { return s.ready(t) }
+func (s pageSource) Err(t *rx.Track) error               { return s.err(t) }
 
-// wallOpener is implemented by studio.service so /studio opening reads Page, Tiles, and Shown once.
-type wallOpener interface {
-	OpenWall(ctx context.Context, q studio.TilesQuery) (studio.WallOpen, error)
+type fullWallResult struct {
+	open   studio.WallOpen
+	loaded bool
+}
+
+type pagesResult struct {
+	list   pages.List
+	loaded bool
+}
+
+type flowsResult struct {
+	page   workflows.Page
+	loaded bool
 }
 
 // page is the page while it is open.
 type page struct {
 	Areas
-	rc     *router.Context
-	at     rx.Getter[address]
-	tiles  pageSource
-	opened *design.Data[studio.WallOpen]
+	rc       *router.Context
+	at       rx.Getter[address]
+	tiles    pageSource
+	started  *design.Data[studio.WallStart]
+	needFull *rx.Signal[bool]
+	opened   *design.Data[fullWallResult]
 	// own are the pages of the household, or nil without that view.
-	own *design.Data[pages.List]
+	own *design.Data[pagesResult]
 	// flows are the workflows, or nil without that view.
-	flows *design.Data[workflows.Page]
+	flows *design.Data[flowsResult]
 	do    *design.Command
 	// phone reports that the settings of a tile and the tile itself do not fit on the screen together.
 	phone rx.Getter[bool]
@@ -75,49 +91,89 @@ type page struct {
 	worked *rx.Signal[[]studio.StepShown]
 }
 
+func (p *page) requestFull() {
+	if p.needFull != nil && !p.needFull.Peek() {
+		p.needFull.Set(true)
+	}
+}
+
+func (p *page) wireWallLoads(ctx context.Context) {
+	opener, ok := p.Made.(studio.Opener)
+	if !ok {
+		data := design.Read(ctx, p.Made.Page)
+		p.tiles = pageSource{get: data.Get, ready: data.Ready, err: data.Err}
+		return
+	}
+	p.started = design.Read(ctx, func(ctx context.Context) (studio.WallStart, error) {
+		return opener.OpenWallStart(ctx, studio.TilesQuery{})
+	})
+	p.needFull = rx.New(false)
+	p.opened = design.ReadBy(ctx, p.needFull.Get, func(ctx context.Context, need bool) (fullWallResult, error) {
+		if !need {
+			return fullWallResult{}, nil
+		}
+		got, err := opener.OpenWall(ctx, studio.TilesQuery{})
+		return fullWallResult{open: got, loaded: err == nil}, err
+	})
+	p.watchFullNeeded(ctx)
+	p.tiles = pageSource{
+		get: func(t *rx.Track) (studio.Page, bool) {
+			if p.needFull.Get(t) {
+				if full, ok := p.opened.Get(t); ok && full.loaded {
+					return full.open.Page, true
+				}
+			}
+			st, ok := p.started.Get(t)
+			return st.Page, ok
+		},
+		ready: p.started.Ready,
+		err:   p.started.Err,
+	}
+}
+
+func (p *page) watchFullNeeded(ctx context.Context) {
+	var idleTimer *time.Timer
+	context.AfterFunc(ctx, func() {
+		if idleTimer != nil {
+			idleTimer.Stop()
+		}
+	})
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		now := p.at(t)
+		if now.view != tilesView || now.making() || now.drawer() != "" {
+			p.requestFull()
+			return
+		}
+		if st, ok := p.started.Get(t); ok && !st.Complete && !p.needFull.Peek() {
+			if wallFullIdleDelay <= 0 {
+				rx.AfterCommit(ctx, p.requestFull)
+				return
+			}
+			if idleTimer == nil {
+				stopgap.AfterFirstPaint(ctx, func() {
+					if ctx.Err() != nil || p.needFull.Peek() || idleTimer != nil {
+						return
+					}
+					idleTimer = time.AfterFunc(wallFullIdleDelay, func() {
+						if ctx.Err() == nil {
+							p.requestFull()
+						}
+					})
+				})
+			}
+		}
+	})
+}
+
 // Page returns the page on the areas.
 func Page(areas Areas) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
 		p := &page{Areas: areas, rc: rc, at: at(rc), do: design.NewCommand(ctx), phone: observers.MatchMedia(ctx, ds.BelowMD), looked: rx.New(address{view: tilesView}), worked: rx.NewEqual([]studio.StepShown(nil), nil)}
-		if opener, ok := areas.Made.(wallOpener); ok {
-			p.opened = design.Read(ctx, func(ctx context.Context) (studio.WallOpen, error) {
-				return opener.OpenWall(ctx, studio.TilesQuery{})
-			})
-			p.tiles = pageSource{
-				get: func(t *rx.Track) (studio.Page, bool) {
-					all, ok := p.opened.Get(t)
-					return all.Page, ok
-				},
-				ready: p.opened.Ready,
-			}
-		} else {
-			data := design.Read(ctx, areas.Made.Page)
-			p.tiles = pageSource{get: data.Get, ready: data.Ready}
-		}
-		if areas.Pages != nil {
-			needOwn := func(t *rx.Track) bool {
-				now := p.at(t)
-				return now.view == pagesView || (now.view == figuresView && now.open != "")
-			}
-			p.own = design.ReadBy(ctx, needOwn, func(ctx context.Context, need bool) (pages.List, error) {
-				if !need {
-					return pages.List{}, nil
-				}
-				return areas.Pages.List(ctx)
-			})
-		}
-		if areas.Workflows != nil {
-			needFlows := func(t *rx.Track) bool { return p.at(t).view == workflowsView }
-			p.flows = design.ReadBy(ctx, needFlows, func(ctx context.Context, need bool) (workflows.Page, error) {
-				if !need {
-					return workflows.Page{}, nil
-				}
-				return areas.Workflows.Page(ctx)
-			})
-		}
+		p.wireWallLoads(ctx)
+		p.wireSecondaryLoads(ctx, areas)
 		making := func(t *rx.Track) bool { return p.at(t).making() }
 		add := widgets.Action{ID: "add", OnClick: p.add, Label: kit.Fn(func(t *rx.Track) string {
-			return kit.Msg("web.studio.add." + p.at(t).view).Resolve(ctx)
+			return kit.Msg("web.studio.add." + p.at(t).view).Getter(ctx)(t)
 		})}
 		return h.Fragment(
 			design.Page(ctx, design.PageOpts{
@@ -144,10 +200,50 @@ func Page(areas Areas) router.PageFunc {
 					}
 					return p.opening(ctx, t)
 				},
-				Body: func(ctx context.Context) h.Node { return h.IfElse(making, p.maker, p.views) },
+				Tabs:     p.views(ctx),
+				TabsWhen: func(t *rx.Track) bool { return !making(t) },
+				Body:     p.maker,
 			}),
 			p.drawer(ctx),
 		)
+	}
+}
+
+func (p *page) wireSecondaryLoads(ctx context.Context, areas Areas) {
+	if areas.Pages != nil {
+		wantsOwn := func(t *rx.Track) bool {
+			now := p.at(t)
+			return now.view == pagesView || (now.view == figuresView && now.open != "")
+		}
+		seenOwn := rx.New(wantsOwn(rx.Untracked()))
+		rx.WatchSync(ctx, func(t *rx.Track) {
+			if wantsOwn(t) && !seenOwn.Peek() {
+				seenOwn.Set(true)
+			}
+		})
+		p.own = design.ReadBy(ctx, seenOwn.Get, func(ctx context.Context, need bool) (pagesResult, error) {
+			if !need {
+				return pagesResult{}, nil
+			}
+			list, err := areas.Pages.List(ctx)
+			return pagesResult{list: list, loaded: err == nil}, err
+		})
+	}
+	if areas.Workflows != nil {
+		wantsFlows := func(t *rx.Track) bool { return p.at(t).view == workflowsView }
+		seenFlows := rx.New(wantsFlows(rx.Untracked()))
+		rx.WatchSync(ctx, func(t *rx.Track) {
+			if wantsFlows(t) && !seenFlows.Peek() {
+				seenFlows.Set(true)
+			}
+		})
+		p.flows = design.ReadBy(ctx, seenFlows.Get, func(ctx context.Context, need bool) (flowsResult, error) {
+			if !need {
+				return flowsResult{}, nil
+			}
+			got, err := areas.Workflows.Page(ctx)
+			return flowsResult{page: got, loaded: err == nil}, err
+		})
 	}
 }
 
@@ -165,8 +261,8 @@ func (p *page) more() []widgets.MenuEntry {
 }
 
 // views are the kinds of things that are made here.
-func (p *page) views(ctx context.Context) h.Node {
-	chosen := rx.New(tilesView)
+func (p *page) views(ctx context.Context) *widgets.TabsOpts {
+	chosen := rx.New(p.at(rx.Untracked()).view)
 	rx.WatchSync(ctx, func(t *rx.Track) { chosen.Set(p.at(t).view) })
 	tab := func(id string, body func(context.Context) h.Node) widgets.Tab {
 		return widgets.Tab{ID: id, Label: kit.Msg("web.studio.view." + id), Body: body}
@@ -178,12 +274,12 @@ func (p *page) views(ctx context.Context) h.Node {
 	if p.own != nil {
 		tabs = append(tabs, tab(pagesView, p.pageList))
 	}
-	return design.Tabs(ctx, widgets.TabsOpts{
-		Common: kit.Common{ID: "view"}, Label: kit.Msg("web.studio.view"), Value: chosen, Tabs: tabs,
+	return &widgets.TabsOpts{
+		Common: kit.Common{ID: "view"}, Label: kit.Msg("web.studio.view"), Value: chosen, PanelInset: widgets.TabPanelInsetNone, Tabs: tabs,
 		OnChange: func(view string) {
 			p.rc.Navigate(address{view: view}.href(), router.WithReplace(), router.WithScroll(false))
 		},
-	})
+	}
 }
 
 // drawer shows what stands beside the page: what a tile can start with, a figure or a form.
@@ -214,31 +310,33 @@ func (p *page) drawer(ctx context.Context) h.Node {
 		Body: func(ctx context.Context, key string, _ func()) h.Node {
 			switch asked := addressOf(key); {
 			case asked.view == pagesView && p.own != nil && asked.open == design.OpenNew:
-				if !p.canEdit(rx.Untracked()) {
-					return p.onlyLooking(ctx)
-				}
-				return p.pageForm(ctx)
+				return p.whoEdits(ctx, p.pageForm)
 			case asked.view == workflowsView && p.flows != nil && asked.open == design.OpenNew && asked.from == "":
 				return p.flowStarts(ctx)
 			case asked.view == workflowsView && p.flows != nil && (asked.open == design.OpenNew || asked.edit != ""):
 				return p.flowForm(ctx, asked)
 			case asked.view == workflowsView && p.flows != nil:
-				return p.flow(ctx, asked.open)
+				return p.flow(ctx, asked)
 			case asked.view == pagesView, asked.view == workflowsView:
 				return design.Gone(ctx, p.close)
 			case asked.view != figuresView:
-				if !p.canEdit(rx.Untracked()) {
-					return p.onlyLooking(ctx)
-				}
-				return p.starts(ctx, asked)
+				return p.whoEdits(ctx, func(ctx context.Context) h.Node { return p.starts(ctx, asked) })
 			case asked.open == design.OpenNew || asked.edit != "":
-				if !p.canEdit(rx.Untracked()) {
-					return p.onlyLooking(ctx)
-				}
-				return p.figureForm(ctx, asked)
+				return p.whoEdits(ctx, func(ctx context.Context) h.Node { return p.figureForm(ctx, asked) })
 			default:
-				return p.figure(ctx, asked.open)
+				return p.figure(ctx, asked)
 			}
 		},
 	})
+}
+
+// whoEdits draws a form for those who may change something, and says why there is none to the others.
+func (p *page) whoEdits(ctx context.Context, form func(context.Context) h.Node) h.Node {
+	return h.IfElse(p.canEdit, form, p.onlyLooking)
+}
+
+// follow is what a drawer shows while the address names it. It slides out as it was.
+func follow[T any](ctx context.Context, p *page, data *design.Data[T], asked address) rx.Getter[T] {
+	key := asked.drawer()
+	return data.Follow(ctx, func(T) bool { return p.at(rx.Untracked()).drawer() == key })
 }

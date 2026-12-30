@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
@@ -15,8 +16,11 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/provisional"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
+	"github.com/monstercameron/CashFlux/internal/repay"
 	"github.com/monstercameron/CashFlux/internal/transfer"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
 // Transfer moves money from one account to another.
@@ -36,13 +40,18 @@ type Transfer struct {
 	// Day is zero for today.
 	Day         time.Time
 	Description string
-	Source      domain.TxnSource
-	// Bill is a bill this transfer pays. It is marked as paid in the same step.
+	// Source is ByHand for what a person moved.
+	Source domain.TxnSource
+	// Bill is a bill this transfer pays. It is marked as paid in the same step, unless less arrives than
+	// is still to be paid of it: then it stays open with the rest.
 	Bill *BillDue
 	// Shown is the preview the person agreed to. The command is refused when it would do something
 	// else now. Nil skips the check.
 	Shown *TransferPreview
 }
+
+// ByHand is the source of a transfer that somebody entered.
+const ByHand = domain.TxnSourceManual
 
 // BillDue is one due date of a bill.
 type BillDue struct {
@@ -52,11 +61,16 @@ type BillDue struct {
 
 // TransferPreview is what a transfer does.
 type TransferPreview struct {
-	Day  time.Time
-	From TransferSide
-	To   TransferSide
+	Day time.Time
+	// Later is set when Day is still to come: until then both accounts hold what they hold today.
+	Later bool
+	From  TransferSide
+	To    TransferSide
 	// Fee is part of what leaves From.
 	Fee money.Money
+	// Arrives is the payment amount that arrives in To's currency, before any loan interest or
+	// escrow entries booked on To in the same commit.
+	Arrives money.Money
 	// Converted is set when the amount that arrives was worked out with the saved exchange rate.
 	Converted bool
 }
@@ -72,6 +86,12 @@ type TransferSide struct {
 	Before money.Money
 	Change money.Money
 	After  money.Money
+	// Owing is set for a debt that nobody has paid too much on, before or after: both amounts are what is owed.
+	Owing bool
+	// Interest and Included are any loan interest and taxes-and-insurance charges that saving this
+	// transfer books on the account (positive amounts in the account's currency).
+	Interest money.Money
+	Included money.Money
 }
 
 // Transferred is the outcome of a transfer: the ids of the two transactions.
@@ -83,7 +103,7 @@ type Transferred struct {
 
 func (s service) PreviewTransfer(ctx context.Context, t Transfer) (TransferPreview, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (TransferPreview, error) {
-		plan, err := planTransfer(r, t, s.k.Today())
+		plan, err := planTransfer(r, t, s.k.Now(), s.k.Today())
 		return plan.TransferPreview, err
 	})
 }
@@ -92,11 +112,9 @@ func (s service) Transfer(ctx context.Context, t Transfer) (Transferred, error) 
 	out := Transferred{OutID: transfer.RowID(t.ID, "out"), InID: transfer.RowID(t.ID, "in")}
 	receipt, err := s.do(ctx, "accounts.transfer", func(tx *kernel.Tx) error {
 		if t.ID == "" {
-			var problems kernel.Problems
-			problems.Add("id", ProblemMissing)
-			return problems.Err()
+			return refuse("id", ProblemMissing)
 		}
-		plan, err := planTransfer(tx, t, tx.Today())
+		plan, err := planTransfer(tx, t, tx.Now(), tx.Today())
 		if err != nil {
 			return err
 		}
@@ -114,10 +132,17 @@ func (s service) Transfer(ctx context.Context, t Transfer) (Transferred, error) 
 		if t.Shown != nil && *t.Shown != plan.TransferPreview {
 			return kernel.ErrConflict
 		}
-		if err := createRows(tx, plan.rows); err != nil {
+		if err := t.Bill.check(tx, t.ToAccountID); err != nil {
 			return err
 		}
-		return payBill(tx, t.Bill)
+		part, err := t.paysPart(tx, plan.Arrives)
+		if err != nil {
+			return err
+		}
+		if err := createRows(tx, plan.rows); err != nil || part {
+			return err
+		}
+		return payBill(tx, t.Bill, t.ToAccountID, plan.Day)
 	})
 	if err != nil {
 		return Transferred{}, err
@@ -128,7 +153,7 @@ func (s service) Transfer(ctx context.Context, t Transfer) (Transferred, error) 
 
 // book makes a transfer that another command decided on.
 func book(tx *kernel.Tx, t Transfer, today time.Time) error {
-	plan, err := planTransfer(tx, t, today)
+	plan, err := planTransfer(tx, t, tx.Now(), today)
 	if err != nil {
 		return err
 	}
@@ -144,12 +169,57 @@ func createRows(tx *kernel.Tx, rows transfer.Rows) error {
 	return nil
 }
 
-// payBill records that a due date of a bill has been paid.
-func payBill(tx *kernel.Tx, bill *BillDue) error {
+// check refuses a bill that is gone or belongs to another debt, as when it was changed while the form was open.
+func (due *BillDue) check(tx *kernel.Tx, toID string) error {
+	if due == nil {
+		return nil
+	}
+	pays := due.ID
+	if itemID, repeats := bills.RecurringIDFromAccount(due.ID); repeats {
+		item, there, err := kernel.Get(tx, kernel.Recurring, itemID)
+		if err != nil {
+			return err
+		}
+		if !item.RemovedOn.IsZero() {
+			return kernel.ErrConflict
+		}
+		if pays = item.PaysAccountID; there && pays == "" {
+			pays = toID // Nobody has said yet which debt it pays: see linkBill.
+		}
+	}
+	if pays != toID || due.Day.IsZero() || dateutil.Mistyped(due.Day) {
+		return kernel.ErrConflict
+	}
+	return nil
+}
+
+// paysPart reports whether less arrives than is still to be paid of the bill. It has to be asked before the
+// money is moved.
+func (t Transfer) paysPart(tx *kernel.Tx, arrives money.Money) (bool, error) {
+	if t.Bill == nil {
+		return false, nil
+	}
+	b, err := readBooks(tx, tx.Now(), tx.Today())
+	if err != nil {
+		return false, err
+	}
+	open, err := b.openBills(b.accounts[t.ToAccountID])
+	at := slices.IndexFunc(open, func(bill TransferBill) bool { return bill.BillDue == *t.Bill })
+	if err != nil || at < 0 {
+		return false, err
+	}
+	return !open[at].LeftAfter(t.Amount, arrives).IsZero(), nil
+}
+
+// payBill records that a due date of a bill is paid on a day.
+func payBill(tx *kernel.Tx, bill *BillDue, toID string, day time.Time) error {
 	if bill == nil {
 		return nil
 	}
-	raw, _, err := kernel.Value(tx, kernel.Values, bills.PaidKey)
+	if err := linkBill(tx, bill.ID, toID); err != nil {
+		return err
+	}
+	raw, err := kernelread.MarkedPaid(tx)
 	if err != nil {
 		return err
 	}
@@ -157,10 +227,28 @@ func payBill(tx *kernel.Tx, bill *BillDue) error {
 	if err != nil {
 		return err
 	}
-	if raw, err = bills.MarkPaid(raw, bill.ID, due, tx.Now()); err != nil {
+	if raw, err = bills.MarkPaid(raw, bill.ID, due, bills.PaidAt(tx.Now(), day)); err != nil {
 		return err
 	}
 	return kernel.SetValue(tx, kernel.Values, bills.PaidKey, raw)
+}
+
+// linkBill saves which debt a bill pays, now that a payment of it went there and nobody had said.
+func linkBill(tx *kernel.Tx, billID, toID string) error {
+	itemID, repeats := bills.RecurringIDFromAccount(billID)
+	if !repeats {
+		return nil
+	}
+	item, there, err := kernel.Get(tx, kernel.Recurring, itemID)
+	if err != nil || !there || !item.RemovedOn.IsZero() || item.PaysAccountID != "" || item.PaysNoDebt {
+		return err
+	}
+	debt, err := kernel.Require(tx, kernel.Accounts, toID)
+	if err != nil || !txnclassify.CanBePaidBy(debt, item.AccountID) {
+		return err
+	}
+	item.PaysAccountID = debt.ID
+	return kernel.Put(tx, kernel.Recurring, item)
 }
 
 type transferPlan struct {
@@ -169,7 +257,7 @@ type transferPlan struct {
 }
 
 // planTransfer checks a transfer and works out what it does.
-func planTransfer(r kernel.Reader, t Transfer, today time.Time) (transferPlan, error) {
+func planTransfer(r kernel.Reader, t Transfer, now, today time.Time) (transferPlan, error) {
 	from, err := kernel.Require(r, kernel.Accounts, t.FromAccountID)
 	if err != nil {
 		return transferPlan{}, err
@@ -197,67 +285,137 @@ func planTransfer(r kernel.Reader, t Transfer, today time.Time) (transferPlan, e
 	}
 	rows, err := transfer.Build(from, to, details, settings.RatesIn(settings.BaseCurrency))
 	if errors.Is(err, transfer.ErrNoRate) {
-		var problems kernel.Problems
-		problems.Add("received", ProblemNoRate, from.Currency, to.Currency)
-		return transferPlan{}, problems.Err()
+		return transferPlan{}, refuse("received", ProblemNoRate, from.Currency, to.Currency)
+	}
+	if errors.Is(err, money.ErrOverflow) {
+		return transferPlan{}, amountProblem(err)
+	}
+	if errors.Is(err, transfer.ErrAmount) { // the saved rate makes nothing of it, so only the person knows what arrived
+		return transferPlan{}, refuse("received", ProblemNotPositive)
 	}
 	if err != nil {
 		return transferPlan{}, err
 	}
 	if rows.Out.Amount.ExceedsMax() || rows.In.Amount.ExceedsMax() || rows.Fee != nil && rows.Fee.Amount.ExceedsMax() {
-		return transferPlan{}, unusableAmount()
+		return transferPlan{}, amountProblem(money.ErrOverflow)
 	}
 
+	arrives := money.New(reconcile.Stated(rows.In.Amount.Amount, reconcile.ConventionFor(to)), to.Currency)
 	plan := transferPlan{rows: rows, TransferPreview: TransferPreview{Day: rows.Out.Date, Fee: money.New(details.Fee, from.Currency),
-		Converted: from.Currency != to.Currency && details.Received == 0}}
-	transactions, err := kernel.List(r, kernel.Transactions)
-	if err != nil {
-		return transferPlan{}, err
-	}
+		Arrives: arrives, Converted: from.Currency != to.Currency && details.Received == 0}}
 	through := dateutil.CalendarDayUTC(today)
-	if plan.Day.After(through) {
+	if plan.Later = plan.Day.After(through); plan.Later {
 		through = plan.Day
 	}
 	leaving := []domain.Transaction{rows.Out}
 	if rows.Fee != nil {
 		leaving = append(leaving, *rows.Fee)
 	}
-	if plan.From, err = transferSide(from, transactions, leaving, through); err != nil {
+	if plan.From, err = transferSide(r, from, leaving, now, through); err != nil {
 		return transferPlan{}, err
 	}
-	plan.To, err = transferSide(to, transactions, []domain.Transaction{rows.In}, through)
+	plan.To, err = transferSide(r, to, []domain.Transaction{rows.In}, now, through)
 	return plan, err
 }
 
-// transferSide compares the balance of an account with and without the new rows.
-func transferSide(account domain.Account, transactions, added []domain.Transaction, through time.Time) (TransferSide, error) {
+// transferSide compares the balance of an account with and without the new rows, including any
+// loan interest or escrow entries that saving books or works out anew next to them.
+func transferSide(r kernel.Reader, account domain.Account, added []domain.Transaction, now, through time.Time) (TransferSide, error) {
 	convention := reconcile.ConventionFor(account)
 	side := TransferSide{AccountID: account.ID, Account: account.Name, Debt: account.IsLiability()}
-	kept := make([]domain.Transaction, 0, len(transactions)+len(added))
-	for _, t := range transactions {
-		if t.AccountID == account.ID && !slices.ContainsFunc(added, func(a domain.Transaction) bool { return a.ID == t.ID }) {
-			kept = append(kept, t)
-		}
+	own, err := readOwnEntries(r, account.ID)
+	if err != nil {
+		return TransferSide{}, err
+	}
+	kept := slices.DeleteFunc(own, func(t domain.Transaction) bool {
+		return slices.ContainsFunc(added, func(a domain.Transaction) bool { return a.ID == t.ID })
+	})
+	if err := checkOpening(account, "amount"); err != nil {
+		return TransferSide{}, err
 	}
 	before, err := ledger.BalanceThrough(account, kept, through)
 	if err != nil {
 		return TransferSide{}, err
 	}
-	after, err := ledger.BalanceThrough(account, append(kept, added...), through)
+	home, err := kernelread.PayableFor(r, account, now)
 	if err != nil {
-		return TransferSide{}, unusableAmount()
+		return TransferSide{}, err
+	}
+	afterRows, err := repay.PreviewAdded(account, kept, added, now, home)
+	if err != nil {
+		return TransferSide{}, amountProblem(err)
+	}
+	followed, err := provisional.Follow(account, kept, afterRows)
+	if err != nil {
+		return TransferSide{}, amountProblem(err)
+	}
+	after, err := ledger.BalanceThrough(account, provisional.Kept(afterRows, followed), through)
+	if err != nil {
+		return TransferSide{}, amountProblem(err)
 	}
 	side.Before = money.New(reconcile.Stated(before.Amount, convention), account.Currency)
 	side.After = money.New(reconcile.Stated(after.Amount, convention), account.Currency)
+	side.Owing = side.Debt && !side.Before.IsPositive() && !side.After.IsPositive()
 	if side.Change, err = side.After.Sub(side.Before); err != nil {
-		return TransferSide{}, unusableAmount()
+		return TransferSide{}, amountProblem(err)
+	}
+	if side.Interest, side.Included, err = loanChargesAdded(account, kept, afterRows, through, convention); err != nil {
+		return TransferSide{}, amountProblem(err)
 	}
 	return side, nil
 }
 
-func unusableAmount() error {
+// loanChargesAdded returns the positive interest and taxes-and-insurance charges that previewing
+// a transfer added on or before through.
+func loanChargesAdded(account domain.Account, before, after []domain.Transaction, through time.Time, convention reconcile.Convention) (interest, included money.Money, err error) {
+	if !account.IsInstallment() {
+		return money.Money{}, money.Money{}, nil
+	}
+	intPrefix := repay.InterestPrefix + account.ID + "-"
+	incPrefix := repay.IncludedPrefix + account.ID + "-"
+	sum := func(rows []domain.Transaction, prefix string) (int64, error) {
+		var total int64
+		for _, row := range rows {
+			if !strings.HasPrefix(row.ID, prefix) || dateutil.CalendarDayUTC(row.Date).After(through) {
+				continue
+			}
+			stated := reconcile.Stated(row.Amount.Amount, convention)
+			if total, err = money.Add(total, stated); err != nil {
+				return 0, err
+			}
+		}
+		return total, nil
+	}
+	added := func(prefix string) (money.Money, error) {
+		was, err := sum(before, prefix)
+		if err != nil {
+			return money.Money{}, err
+		}
+		now, err := sum(after, prefix)
+		if err != nil {
+			return money.Money{}, err
+		}
+		// Charges lower a debt's stated balance (making it more negative), so added charge = was - now.
+		diff, err := money.Sub(was, now)
+		if err != nil || diff <= 0 {
+			return money.Money{}, err
+		}
+		return money.New(diff, account.Currency), nil
+	}
+	if interest, err = added(intPrefix); err != nil {
+		return money.Money{}, money.Money{}, err
+	}
+	included, err = added(incPrefix)
+	return interest, included, err
+}
+
+func amountProblem(err error) error {
 	var problems kernel.Problems
-	problems.Add("amount", ProblemUnusable)
+	if errors.Is(err, money.ErrOverflow) {
+		problems.Add("amount", ProblemTooLarge)
+	} else {
+		problems.Add("amount", ProblemUnusable)
+	}
 	return problems.Err()
 }
 
@@ -286,7 +444,7 @@ func (t Transfer) check(from, to domain.Account) error {
 		case m.Amount < least:
 			problems.Add(field, ProblemNotPositive)
 		case m.ExceedsMax() && !oversized:
-			problems.Add(field, ProblemUnusable)
+			problems.Add(field, ProblemTooLarge)
 			oversized = true
 		}
 	}
@@ -297,5 +455,6 @@ func (t Transfer) check(from, to domain.Account) error {
 	if t.Fee != nil {
 		amount("fee", *t.Fee, from.Currency, 0)
 	}
+	problems.CheckDay("day", t.Day)
 	return problems.Err()
 }

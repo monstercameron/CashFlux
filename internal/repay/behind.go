@@ -17,23 +17,42 @@ const yearOfPayments = 12
 
 // Behind returns the last payment of each debt that was due before today and is open, with what is left of
 // it (#765). It is a bills.Behind. Only the last one is asked for, until the next payment day comes: what
-// was not paid is part of the next bill. A debt with an item that stands for its payment is left out,
+// was not paid is part of the next bill. A debt with items that stand for its payment is left out,
 // because bills.Outstanding knows when an item is behind.
 func (h Household) Behind(accounts []domain.Account) ([]bills.Bill, error) {
+	list, err := h.behind(accounts)
+	if err != nil {
+		return nil, err
+	}
+	var out []bills.Bill
+	for _, bill := range list {
+		account, _ := domain.AccountByID(accounts, bill.AccountID)
+		if bill.Amount, err = h.atMost(account, bill, bill.Amount); err != nil {
+			return nil, err
+		}
+		if bill.Amount.Amount > 0 {
+			out = append(out, bill)
+		}
+	}
+	return out, nil
+}
+
+// behind is Behind without what is owed on the debt.
+func (h Household) behind(accounts []domain.Account) ([]bills.Bill, error) {
 	today := dateutil.CalendarDayUTC(h.Today)
 	var out []bills.Bill
 	for _, account := range accounts {
 		if !hasBill(account) || bills.NextDue(account.DueDayOfMonth, today).Equal(today) {
 			continue
 		}
-		if _, ok := h.Item(account); ok {
+		due := previous(account.DueDayOfMonth, today)
+		if _, ok := h.ItemIn(account, due); ok || h.payers().In(due).Covered(account.ID) {
 			continue
 		}
 		payments, err := h.Payments(account)
 		if err != nil {
 			return nil, err
 		}
-		due := previous(account.DueDayOfMonth, today)
 		rest, part, waiting, err := payments.open(due)
 		if err != nil {
 			return nil, err
@@ -48,15 +67,24 @@ func (h Household) Behind(accounts []domain.Account) ([]bills.Bill, error) {
 
 // open returns what is left to pay for a due date that has passed, whether a part of it came in, and
 // whether it is not late. It is nothing when the records do not say that a payment is missing: money came in that may be it, they begin
-// too late, nothing was owed or is owed now, or no payment of this debt was ever entered, so that its
+// too late, what is owed was confirmed since, nothing was owed or is owed now, or no payment of this debt was ever entered, so that its
 // payments are likely made without telling the app. Not late is one that may still be booked, and one of
 // which a part came in.
 func (p *Payments) open(due time.Time) (rest int64, part, waiting bool, err error) {
 	if p.known && p.owed <= 0 {
 		return 0, false, false, nil
 	}
-	if done, err := p.Done(due); err != nil || done {
+	m, err := p.month(due)
+	if err != nil {
 		return 0, false, false, err
+	}
+	paid, err := p.given(due)
+	if err != nil {
+		return 0, false, false, err
+	}
+	k := max(0, m.find(p.account.ID, p.account.ID, due))
+	if m.asks[k].marked || m.asks[k].over || p.pays(due, paid.part(k), m.asks[k].amount) {
+		return 0, false, false, nil
 	}
 	found, err := p.On(due)
 	if err != nil || found.Verdict == Unjudged || found.Verdict == Unsure {
@@ -65,22 +93,12 @@ func (p *Payments) open(due time.Time) (rest int64, part, waiting bool, err erro
 	if slices.ContainsFunc(p.moves, func(m move) bool { return m.unsure != nil && m.day.After(found.To) }) {
 		return 0, false, false, nil
 	}
-	paid, err := p.paidFor(due)
-	if err != nil {
-		return 0, false, false, err
-	}
 	if ever, err := p.ever(due); err != nil || !ever {
 		return 0, false, false, err
 	}
-	rest = least(p.account) - paid
-	if p.known {
-		all, err := ending(p.account, p.owed)
-		if err != nil {
-			return 0, false, false, err
-		}
-		rest = min(rest, all)
-	}
-	return rest, paid > 0, paid > 0 || found.Verdict == Waiting, nil
+	part = paid.part(k).own > 0
+	rest = m.asks[k].amount.Amount - paid.part(k).in(m.asks[k].amount.Currency)
+	return rest, part, part || !found.To.Before(p.today), nil
 }
 
 // ever reports whether the app has heard of any payment of the debt: one was entered, or somebody marked a
@@ -92,11 +110,8 @@ func (p *Payments) ever(due time.Time) (bool, error) {
 		}
 	}
 	for range yearOfPayments {
-		if p.settled == nil {
-			break
-		}
-		if marked, err := p.settled(due); err != nil || marked {
-			return marked, err
+		if m, err := p.month(due); err != nil || slices.ContainsFunc(m.asks, func(a ask) bool { return a.marked }) {
+			return err == nil, err
 		}
 		due = previous(p.account.DueDayOfMonth, due)
 	}

@@ -26,7 +26,7 @@ type Copies interface {
 
 // debts gives the debts that stored what is owed as a positive number the sign that every other account has
 // (#530). It keeps a copy first, and without one it corrects nothing. Debts that need an answer wait for a
-// person. What is booked on a debt that waits can be corrected as well, so the rest of the work goes on.
+// person, and so do those whose correction somebody has undone. What is booked on a debt that waits can be corrected as well, so the rest of the work goes on.
 func (r *Routines) debts(ctx context.Context) ([]kernel.Notice, error) {
 	unsynced, wait := r.unsynced, r.wait
 	found, err := r.host.Accounts.DebtRepairs(ctx, accounts.DebtQuery{Scope: accounts.OpenDebts, Unsynced: unsynced})
@@ -70,7 +70,7 @@ func (r *Routines) debts(ctx context.Context) ([]kernel.Notice, error) {
 	corrected := 0
 	for _, row := range ready {
 		// Each is a change of its own, so that a crash leaves every debt either corrected or as it was.
-		receipt, err := r.host.Accounts.RepairDebt(ctx, row.AccountID, accounts.DebtRepair{Copy: kept.ID, Expected: &row.After, Unsynced: unsynced})
+		receipt, err := r.host.Accounts.RepairDebt(ctx, row.AccountID, accounts.DebtRepair{Copy: kept.ID, Expected: &row.Full.After, Unsynced: unsynced})
 		switch {
 		case errors.Is(err, kernel.ErrConflict):
 			r.Look() // it changed just now
@@ -81,6 +81,9 @@ func (r *Routines) debts(ctx context.Context) ([]kernel.Notice, error) {
 		case receipt.Changed():
 			corrected++
 			r.tellCorrected(ctx, row, kept.ID)
+			for _, notice := range receipt.Notices { // such as entries that need another category
+				r.post(ctx, notifications.Info, id("debt-said", row.AccountID, kept.ID, notice.Code), kernel.Notice{Code: "routines.debt.done", Args: []any{row.Account}}, notice)
+			}
 		}
 	}
 	if corrected == 0 {

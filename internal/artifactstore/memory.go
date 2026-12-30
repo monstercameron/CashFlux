@@ -36,7 +36,7 @@ func (m *memory) Read(id string) (*Object, error) {
 	if !ok {
 		return nil, nil
 	}
-	object.Data = bytes.Clone(object.Data)
+	object.Data, object.Sealed = bytes.Clone(object.Data), bytes.Clone(object.Sealed)
 	return &object, nil
 }
 
@@ -52,7 +52,7 @@ func (m *memory) Swap(id string, old, next *Object) (bool, error) {
 		return true, nil
 	}
 	kept := *next
-	kept.Data = bytes.Clone(kept.Data)
+	kept.Data, kept.Sealed = bytes.Clone(kept.Data), bytes.Clone(kept.Sealed)
 	m.objects[id] = kept
 	return true, nil
 }
@@ -62,7 +62,7 @@ func (m *memory) List() (map[string]Object, error) {
 	defer m.mu.Unlock()
 	out := maps.Clone(m.objects)
 	for id, object := range out {
-		object.Data = nil
+		object.Data, object.Sealed = nil, nil
 		out[id] = object
 	}
 	return out, nil

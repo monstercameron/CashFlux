@@ -56,6 +56,56 @@ func TestWhatTheFileLeavesOpenIsAskedOnce(t *testing.T) {
 	}
 }
 
+// The headings of a printed statement are not kept, so what they say about its days has to be.
+func TestAPrintedStatementWithTheDayFirst(t *testing.T) {
+	h := newHome(t)
+	const file = "Statement period 01/05/2026 - 31/05/2026\n05/05 GROCER -45.00\n06/05 RENT -900.00\n"
+	if r := h.receipt("may", file, File{Name: "may.txt", AccountID: "checking"}); r.Counts.New != 2 || slices.ContainsFunc(r.Questions, func(q Question) bool { return q.Open }) {
+		t.Fatalf("got %+v", r)
+	}
+	h.add("may")
+	h.want("checking 05-05 GROCER -45.00", "checking 05-06 RENT -900.00")
+	if x := kerneltest.All(t, h.Fixture, kernel.Transactions)[0]; x.Date.Year() != 2026 {
+		t.Errorf("booked on %v", x.Date)
+	}
+}
+
+// The balances say which way each line went, but not of the oldest one. A person is asked about that line alone.
+func TestTheOldestLineWithoutASignIsAsked(t *testing.T) {
+	const paid = "Date,Description,Amount,Balance\n2026-06-04,BUS,20.00,1135.00\n2026-06-03,RENT,900.00,1155.00\n2026-06-02,GROCER,45.00,2055.00\n2026-06-01,ACME,2000.00,2100.00\n"
+	h := newHome(t)
+	r := h.receipt("june", paid, File{Name: "june.csv", AccountID: "checking"})
+	if len(r.Lines.Need) != 1 || len(r.Lines.New) != 3 || slices.ContainsFunc(r.Questions, func(q Question) bool { return q.Open }) {
+		t.Fatalf("got %+v", r)
+	}
+	line := r.Lines.Need[0]
+	if line.Text != "ACME" || line.Problem != UnreadableDirection || line.Amount != nil || line.Likely == nil || line.Likely.Amount != -2000_00 {
+		t.Errorf("got %+v", line)
+	}
+	_, err := h.s.Add(t.Context(), "june", r.Stamp)
+	refused(t, err, ProblemOpen)
+	_, err = h.s.Decide(t.Context(), "june", Decision{Kind: CameIn}, r.Lines.New[0].ID)
+	refused(t, err, ProblemDecision)
+
+	h.ok(h.s.Decide(t.Context(), "june", Decision{Kind: WentOut}, line.ID))
+	h.ok(h.s.Decide(t.Context(), "june", Decision{Kind: Again}, line.ID))
+	if r = h.review("june"); len(r.Lines.Need) != 1 {
+		t.Fatalf("the answer was not taken back: %+v", r.Lines)
+	}
+	h.ok(h.s.Decide(t.Context(), "june", Decision{Kind: CameIn}, line.ID))
+	if r = h.review("june"); len(r.Lines.Need) != 0 || r.Sums.In.Amount != 2000_00 || r.Sums.Out.Amount != 965_00 {
+		t.Fatalf("got %+v", r.Sums)
+	}
+	h.add("june")
+	h.want("checking 06-01 ACME 2000.00", "checking 06-02 GROCER -45.00", "checking 06-03 RENT -900.00", "checking 06-04 BUS -20.00")
+
+	// The next file overlaps. Whoever says the same about the line again finds the payment that is there.
+	r = h.receipt("again", paid+"2026-05-31,SHOP,5.00,100.00\n", File{Name: "again.csv", AccountID: "checking"})
+	if len(r.Lines.Here) != 4 || len(r.Lines.Need) != 1 || r.Lines.Need[0].Text != "SHOP" {
+		t.Errorf("got %+v", r.Lines)
+	}
+}
+
 func TestPurchasesWithAPlus(t *testing.T) {
 	h := newHome(t)
 	r := h.read("card", "card", "06/13/2026,SHOP,45.99\n06/14/2026,CAFE,3.00\n06/20/2026,PAYMENT THANK YOU,-20.00\n")
@@ -132,7 +182,7 @@ func TestACardWithDebtAboveZero(t *testing.T) {
 	visa.LiabilitySign = domain.LiabilityPositiveOwed
 	kerneltest.Seed(t, h.Fixture, kernel.Accounts, visa)
 	r := h.read("visa", "visa", "06/13/2026,SHOP,-45.99\n06/20/2026,PAYMENT THANK YOU,20.00\n")
-	if r.Lines.New[0].Amount.Amount != -45_99 || !r.Sums.Owed || r.Sums.After.Amount != 25_99 {
+	if r.Lines.New[0].Amount.Amount != -45_99 || !r.Sums.Owed || !r.Sums.Debt || r.Sums.After.Amount != 25_99 {
 		t.Errorf("got %+v", r.Sums)
 	}
 	h.add("visa")
@@ -147,6 +197,39 @@ func TestACardWithDebtAboveZero(t *testing.T) {
 	h.ok(h.s.Categorize(t.Context(), "till", "food", "1.1"))
 	h.decide("till", Decision{Kind: Same}, "1")
 	h.add("till")
+}
+
+func TestDebtSumsCrossingZero(t *testing.T) {
+	t.Run("negative owed crosses to favor", func(t *testing.T) {
+		h := newHome(t)
+		visa := account("visa", "Visa", domain.TypeCreditCard, -200_00)
+		visa.LiabilitySign = domain.LiabilityNegativeOwed
+		kerneltest.Seed(t, h.Fixture, kernel.Accounts, visa)
+		r := h.read("pay", "visa", "06/20/2026,PAYMENT THANK YOU,500.00\n")
+		if !r.Sums.Debt || r.Sums.Owed || r.Sums.DebtMove() != MoveToFavor || r.Sums.Before.Amount != -200_00 || r.Sums.After.Amount != 300_00 {
+			t.Errorf("got %+v move=%q", r.Sums, r.Sums.DebtMove())
+		}
+	})
+	t.Run("positive owed crosses to favor", func(t *testing.T) {
+		h := newHome(t)
+		visa := account("visa", "Visa", domain.TypeCreditCard, 200_00)
+		visa.LiabilitySign = domain.LiabilityPositiveOwed
+		kerneltest.Seed(t, h.Fixture, kernel.Accounts, visa)
+		r := h.read("pay", "visa", "06/20/2026,PAYMENT THANK YOU,500.00\n")
+		if !r.Sums.Debt || r.Sums.Owed || r.Sums.DebtMove() != MoveToFavor || r.Sums.Before.Amount != -200_00 || r.Sums.After.Amount != 300_00 {
+			t.Errorf("got %+v move=%q", r.Sums, r.Sums.DebtMove())
+		}
+	})
+	t.Run("favor crosses to owed", func(t *testing.T) {
+		h := newHome(t)
+		visa := account("visa", "Visa", domain.TypeCreditCard, 300_00)
+		visa.LiabilitySign = domain.LiabilityNegativeOwed
+		kerneltest.Seed(t, h.Fixture, kernel.Accounts, visa)
+		r := h.read("buy", "visa", "06/20/2026,SHOP,-500.00\n")
+		if !r.Sums.Debt || r.Sums.Owed || r.Sums.DebtMove() != MoveToOwed || r.Sums.Before.Amount != 300_00 || r.Sums.After.Amount != -200_00 {
+			t.Errorf("got %+v move=%q", r.Sums, r.Sums.DebtMove())
+		}
+	})
 }
 
 func TestColumnsThatAreNotRecognized(t *testing.T) {

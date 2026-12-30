@@ -3,6 +3,7 @@
 package investments
 
 import (
+	"cmp"
 	"errors"
 	"slices"
 	"strings"
@@ -229,16 +230,24 @@ func sentTwice(order Order, have domain.RealizedSale) error {
 }
 
 // takenBack returns the holding as it is without a sale. It is ProblemKeeps when that cannot be said.
+// A sale of a holding that has since moved can still be taken back, also when the old account is
+// archived: the shares come back to the holding where it is now.
 func (b *books) takenBack(sale domain.RealizedSale) (domain.Holding, error) {
 	keeps := problem("sale", ProblemKeeps)
-	if _, ok := b.account(sale.AccountID); !ok || len(sale.Used) == 0 {
+	if len(sale.Used) == 0 || sale.Split {
 		return domain.Holding{}, keeps
 	}
 	h, err := b.clear(sale.HoldingID)
 	switch {
 	case errors.Is(err, kernel.ErrNotFound) && sale.Closed != nil:
-		return *sale.Closed, nil
+		if _, ok := b.account(sale.Closed.AccountID); !ok {
+			return domain.Holding{}, keeps
+		}
+		return b.closedBy(sale), nil
 	case err != nil || sale.Closed != nil:
+		return domain.Holding{}, keeps
+	}
+	if code, known := b.currencyOf(sale); !known || code != h.Position.Currency {
 		return domain.Holding{}, keeps
 	}
 	used := holdings.UsedIn(sale)
@@ -249,6 +258,18 @@ func (b *books) takenBack(sale domain.RealizedSale) (domain.Holding, error) {
 		return domain.Holding{}, tooLarge(err)
 	}
 	return h.written()
+}
+
+// closedBy returns the holding that a sale closed, as it was. One that does not name its currency is in that of
+// the sale, also when the household has begun to count in another one since.
+func (b *books) closedBy(sale domain.RealizedSale) domain.Holding {
+	closed := *sale.Closed
+	first := b.rates.First()
+	read, certain := holdings.Currency(closed.Currency, closed.Entered, cmp.Or(b.currencies[closed.AccountID], first), first)
+	if code, known := b.currencyOf(sale); known && (!certain || read != code) {
+		closed.Currency, closed.Entered = code, ""
+	}
+	return closed
 }
 
 func (p plan) takeBack(id string) error {

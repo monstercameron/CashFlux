@@ -23,14 +23,14 @@ func (p *page) drawer(ctx context.Context) h.Node {
 	return design.Drawer(ctx, design.DrawerOpts{
 		Key:   func(t *rx.Track) string { return p.rc.Query(t, design.OpenKey) },
 		Ready: p.data.Ready,
-		Close: func() { p.rc.SetQuery(design.OpenKey, "") },
+		Close: func() { design.CloseDrawer(p.rc) },
 		Title: func(id string) kit.Text {
 			return kit.Fn(func(t *rx.Track) string {
 				switch e := p.entry(t, id); len(e.alerts) {
 				case 0:
 					return kit.Msg("web.notifications.gone.title").Getter(ctx)(t)
 				case 1:
-					return say(ctx, e.alerts[0].Title)
+					return design.Kept(ctx, e.alerts[0].Title)
 				default:
 					return several(ctx, e)
 				}
@@ -43,12 +43,29 @@ func (p *page) drawer(ctx context.Context) h.Node {
 				case 0:
 					return gone(ctx)
 				case 1:
-					return p.alert(ctx, p.entry(rx.Untracked(), id).alerts[0], close)
+					return p.followed(ctx, id, close)
 				}
 				return p.severalOf(ctx, id)
 			})
 		},
 	})
+}
+
+// followed draws an alert, and draws it again when it says something else. That it counts as read, now that
+// it is open, changes nothing.
+func (p *page) followed(ctx context.Context, id string, close func()) h.Node {
+	last := p.entry(rx.Untracked(), id).alerts[0]
+	now := func(t *rx.Track) notifications.Alert {
+		if alerts := p.entry(t, id).alerts; len(alerts) == 1 {
+			last = alerts[0]
+		}
+		return last
+	}
+	same := func(a, b notifications.Alert) bool {
+		a.Read, a.New, b.Read, b.New = false, false, false, false
+		return design.Same(a, b)
+	}
+	return design.Anew(ctx, now, same, func(ctx context.Context, a notifications.Alert) h.Node { return p.alert(ctx, a, close) })
 }
 
 // entry is what is open now. It has no alerts when they are gone.
@@ -81,20 +98,20 @@ func (p *page) severalOf(ctx context.Context, id string) h.Node {
 func (p *page) alert(ctx context.Context, a notifications.Alert, close func()) h.Node {
 	var parts []func(context.Context) h.Node
 	if !a.Body.Empty() {
-		parts = append(parts, func(ctx context.Context) h.Node { return h.P(h.T(say(ctx, a.Body))) })
+		parts = append(parts, func(ctx context.Context) h.Node { return h.P(h.T(design.Kept(ctx, a.Body))) })
 	}
-	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: append(parts,
+	return h.Div(h.Data("record", ""), widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: append(parts,
 		func(ctx context.Context) h.Node { return because(ctx, a) },
 		func(ctx context.Context) h.Node { return p.buttons(ctx, a, close) },
-	)})
+	)}))
 }
 
 // because gives the evidence, in the figures of the moment the alert was raised, without what the
 // alert already says.
 func because(ctx context.Context, a notifications.Alert) h.Node {
-	why, body := []string(nil), say(ctx, a.Body)
+	why, body := []string(nil), design.Kept(ctx, a.Body)
 	for _, text := range []notifications.Text{a.Why.Trigger, a.Why.Threshold, a.Why.Observed} {
-		if said := say(ctx, text); said != "" && said != body {
+		if said := design.Kept(ctx, text); said != "" && said != body {
 			why = append(why, said)
 		}
 	}

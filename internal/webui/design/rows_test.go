@@ -82,7 +82,7 @@ func TestRowTexts(t *testing.T) {
 		Facts: []design.Fact{{Text: "Over its limit", Tone: design.Bad}, {Text: "For Maria"}},
 		Total: &kernel.Total{Amount: money.New(120050, "USD"), Missing: []string{"CHF", "JPY"}}}
 	s, rows, _ := drawRows(t, "/t", row)
-	for _, want := range []string{"Swiss fund", "Two holdings", "Last confirmed Nov 2", "Over its limit", "For Maria", "$1,200.50", "Without CHF, JPY, which have no exchange rate"} {
+	for _, want := range []string{"Swiss fund", "Two holdings", "Last confirmed Nov 2", "Over its limit", "For Maria", "$1,200.50", "Without CHF and JPY, which have no exchange rate"} {
 		if !strings.Contains(s.Text(), want) {
 			t.Errorf("%q is missing from %q", want, s.Text())
 		}
@@ -249,5 +249,44 @@ func TestARowReadsItsPicture(t *testing.T) {
 	}
 	if len(s.QueryAll("[data-picture] svg")) != 1 {
 		t.Error("nothing stands in for what is not a picture")
+	}
+}
+
+// On paper, a short row keeps its facts and notes while hiding its action buttons.
+func TestRowShortLineKeepsFactsInPrint(t *testing.T) {
+	s, _, _ := drawRows(t, "/t", design.Row{
+		ID: "loan", Title: "Car Loan",
+		Facts:   []design.Fact{{Text: "7.4% a year"}},
+		Actions: []widgets.Action{action("pay", "Pay", nil)},
+	})
+	wrappers := s.QueryAll("[data-row] [data-abreast]")
+	if len(wrappers) != 1 {
+		t.Fatalf("expected 1 short-line wrapper, got %d", len(wrappers))
+	}
+	wrapper := wrappers[0]
+	if _, hidden := wrapper.Attr("data-screen"); hidden {
+		t.Errorf("short-line wrapper around facts must not have data-screen")
+	}
+	if !strings.Contains(wrapper.Text(), "7.4% a year") {
+		t.Errorf("short-line wrapper should still contain facts, got %q", wrapper.Text())
+	}
+	groups := s.QueryAll("[data-row] [data-abreast] > [role=group]")
+	if len(groups) != 1 {
+		t.Fatalf("expected 1 short-row action group, got %d", len(groups))
+	}
+	if _, hidden := groups[0].Attr("data-screen"); !hidden {
+		t.Errorf("action group must have data-screen so print hides buttons")
+	}
+}
+
+func TestGhostRowActionMarksDataGhost(t *testing.T) {
+	ghost := widgets.Action{ID: "bal", Label: kit.Lit("Update balance"), Variant: kit.Ghost}
+	outline := widgets.Action{ID: "pay", Label: kit.Lit("Pay"), Variant: kit.Outline}
+	s, _, _ := drawRows(t, "/t", design.Row{ID: "a", Title: "Car", Actions: []widgets.Action{ghost, outline}})
+	if _, ok := s.Find("button", "Update balance").Attr("data-ghost"); !ok {
+		t.Errorf("ghost row action must carry data-ghost for High Contrast border")
+	}
+	if _, ok := s.Find("button", "Pay").Attr("data-ghost"); ok {
+		t.Errorf("outline row action must not carry data-ghost")
 	}
 }

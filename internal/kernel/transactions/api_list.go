@@ -24,7 +24,10 @@ type Page struct {
 	Empty    bool
 	Answer   Answer
 	Concerns []Concern
-	// About is the one account, budget or event the view is about, or nil.
+	// Sorted is how many payments have the state Sorted, for all days and the same account and member. It is 0 during a
+	// search and in a view of just these.
+	Sorted int
+	// About is the one account, budget, bill or event the view is about, or nil.
 	About  *About
 	Groups []Group
 	// IDs are all matches in the order of the list, also those that were not returned.
@@ -35,9 +38,11 @@ type Page struct {
 	// Elsewhere is how many match a search on other days than those of the view; 0 without a search.
 	Elsewhere int
 	// Balances says that each row has the balance after it: one account, no other filter, by day.
-	Balances bool
-	Choices  Choices
-	Views    []SavedView
+	// DebtBalances says that those balances belong to a liability account (owed when zero or below).
+	Balances     bool
+	DebtBalances bool
+	Choices      Choices
+	Views        []SavedView
 	// ActiveViewID is the saved view with exactly these filters, order and time, or empty.
 	ActiveViewID string
 }
@@ -49,6 +54,7 @@ type AboutKind string
 const (
 	AboutAccount AboutKind = "account"
 	AboutBudget  AboutKind = "budget"
+	AboutBill    AboutKind = "bill"
 	AboutEvent   AboutKind = "event"
 )
 
@@ -70,8 +76,12 @@ const (
 	SpentAndIn Case = "both"
 	OnlySpent  Case = "out"
 	OnlyIn     Case = "in"
+	// OnlyInKnown means money came in and spending is unknown for want of an exchange rate.
+	OnlyInKnown Case = "in-only"
 	// CameBack means that more came back for purchases than was spent, and nothing else came in.
 	CameBack Case = "back"
+	// CameBackKnown means that money came back and spending is unknown for want of an exchange rate.
+	CameBackKnown Case = "back-only"
 	// OnlyMoved means that there were transfers and nothing else that counts.
 	OnlyMoved Case = "moved"
 	// Uncounted means that transactions are listed but none counts.
@@ -82,11 +92,12 @@ const (
 	OneBudget Case = "budget"
 	OneEvent  Case = "event"
 	// Found is any other filter or a search. Found.. says what came of it.
-	Found      Case = "found"
-	FoundBoth  Case = "found-both"
-	FoundSpent Case = "found-out"
-	FoundIn    Case = "found-in"
-	FoundBack  Case = "found-back"
+	Found          Case = "found"
+	FoundBoth      Case = "found-both"
+	FoundSpent     Case = "found-out"
+	FoundIn        Case = "found-in"
+	FoundBack      Case = "found-back"
+	FoundBackKnown Case = "found-back-only"
 )
 
 // Span says how to name the days of an answer.
@@ -110,21 +121,38 @@ type Answer struct {
 	Count    int
 	// Spent is what was spent less the money that came back for it, In what came in, Moved what was
 	// moved between own accounts, each transfer once, and Back by how much more came back than was
-	// spent. None is negative. Transfers count in Moved alone.
+	// spent. None is negative, but for a budget. Transfers count in Moved alone.
 	//
 	// For OneAccount, In and Out are everything that entered and left the account, transfers and
 	// what is left out of reports included and balance corrections not, in the account's currency.
 	//
-	// For OneBudget and OneEvent, Spent is the figure that budgets and events give for the same days.
+	// For OneBudget, Spent is the sum of matching payments and Aside is the part paid from what had
+	// been set aside for smoothed bills (Budgets shows Spent minus Aside). For OneEvent, Spent is the
+	// figure that Events gives for the same days. Spent is negative for a budget when more came back
+	// than was spent.
 	Spent, In, Out, Moved, Back kernel.Total
+	// Aside is the part of a budget's Spent that was paid from money set aside for bills spread over
+	// months; nil when none applies.
+	Aside *money.Money
 	// Balance is what the account holds today, for OneAccount, or nil when it cannot be worked out.
-	// It is above zero for a debt too; Owed then says that it is owed.
-	Balance *money.Money
-	Owed    bool
+	// It is never negative: Owed says it is owed on a debt (including zero), Favor says more was paid
+	// than owed, Overdrawn says a non-debt account is below zero, and Worth says a property is valued.
+	Balance   *money.Money
+	Owed      bool
+	Favor     bool
+	Overdrawn bool
+	Worth     bool
 	// Also is the one more thing worth saying, the first that applies in the order of its kinds.
 	// AlsoCount goes with AlsoLeftOut and AlsoLater, Missing with AlsoNoRate.
 	Also      Also
 	AlsoCount int
+	// Uncounted is how many entries did not count as spending, income, or moved (left out of
+	// reports, balance corrections, or dated after today). LeftOut and Later break out the
+	// left-out and future-dated entries (an entry that is both counts in Later; LeftOut is 0 for
+	// OneAccount, where left-out entries are in In and Out).
+	Uncounted int
+	LeftOut   int
+	Later     int
 	Missing   []string
 }
 
@@ -158,6 +186,9 @@ const (
 	ConcernTwice ConcernKind = "twice"
 	// ConcernNoRate counts the listed transactions that have no exchange rate.
 	ConcernNoRate ConcernKind = "rate"
+	// ConcernUncompared counts transactions hidden by a Min or Max amount filter because they have
+	// no exchange rate to compare against the household's currency.
+	ConcernUncompared ConcernKind = "uncompared"
 )
 
 // Concern is one such thing. There are none during a search.
@@ -182,7 +213,8 @@ type Group struct {
 	Name string
 	Day  time.Time
 	// Count is how many transactions the group has, Left how many of them were not returned.
-	Count, Left int
+	// OpenCount is how many transactions opening the group's filter matches when Left > 0.
+	Count, Left, OpenCount int
 	// Total is what the group comes to, negative when more was spent. Transfers and everything else
 	// that does not count are not in it.
 	Total kernel.Total
@@ -210,7 +242,8 @@ const (
 	MarkPart  Mark = "part"
 	// MarkUneven is a split whose parts do not add up to it, by Row.Loose or Row.Excess.
 	MarkUneven Mark = "uneven"
-	// MarkBack means that Row.Back came back for this purchase, or that this is money back for one.
+	// MarkBack means that Row.Back came back for this purchase, that this is money back for one,
+	// or that this incoming entry is marked as money back without a linked purchase.
 	MarkBack Mark = "back"
 	// MarkTwice was probably entered more than once, and nobody said that it was not.
 	MarkTwice    Mark = "twice"
@@ -238,7 +271,10 @@ type Row struct {
 	// Back is how much came back for this purchase, or how much of this money back belongs to a
 	// purchase. It counts there and not here. Above zero.
 	Back *money.Money
-	Flow Flow
+	// MoneyBack says that this incoming entry is marked as money back without a linked purchase,
+	// so it lowers spending on its own day instead of counting as income.
+	MoneyBack bool
+	Flow      Flow
 	// CategoryID and Category are empty without one and for a split; Parts then counts its lines.
 	CategoryID, Category string
 	// CategoryIcon is the name of the glyph for Category.
@@ -254,14 +290,16 @@ type Row struct {
 	Arrives bool
 	// Members are the names of the people it is for; empty is everyone. ForOthers says that they are
 	// named and are not simply the ones the account belongs to, so that a list has to say it.
-	// Money that only moves is for nobody.
-	Members   []string
-	ForOthers bool
-	Mark      Mark
-	Times     int
-	Matched   string
-	Cleared   bool
-	LeftOut   bool
+	// ForHousehold says that the household itself (domain.GroupOwnerID) shares ownership, for example
+	// after a co-owner left. Money that only moves is for nobody.
+	Members      []string
+	ForOthers    bool
+	ForHousehold bool
+	Mark         Mark
+	Times        int
+	Matched      string
+	Cleared      bool
+	LeftOut      bool
 	// NoCategory says that it is a payment that should have a category and has none, or that a part of a
 	// split one has none.
 	NoCategory bool
@@ -315,7 +353,7 @@ type Suggestion struct {
 // Choices are what the filters offer: only what transactions of the household use, by name.
 // Categories are in the order of their tree.
 type Choices struct {
-	Accounts, Banks, Categories, Members, Budgets, Events []Choice
+	Accounts, Banks, Categories, Members, Budgets, Bills, Events []Choice
 
 	Kinds   []AccountKind
 	Tags    []string
@@ -407,6 +445,7 @@ type TierKind string
 const (
 	TierSure     TierKind = "sure"
 	TierUnsure   TierKind = "unsure"
+	TierCheck    TierKind = "check"
 	TierOpen     TierKind = "open"
 	TierTransfer TierKind = "transfer"
 	TierBroken   TierKind = "broken"
@@ -437,6 +476,13 @@ type Merchant struct {
 	// Total is what they come to, negative for money out.
 	Total     kernel.Total
 	Suggested *Suggestion
+	// Category is the current category when waiting rows are already filed, ByItself reports that
+	// CashFlux chose it without anyone checking yet, Times is 2 or more when the payment is
+	// unusually high for its payee, and CanAccept reports that Accept accepts these waiting rows.
+	Category  string
+	ByItself  bool
+	Times     int
+	CanAccept bool
 	// Account is where the money of TierTransfer may have gone. The next three say what is
 	// wrong in TierBroken: the other side, the sum of the parts, or the category of a part is missing.
 	Account    string
@@ -448,16 +494,19 @@ type Merchant struct {
 	// Accounts are the distinct account names of Transactions, sorted by name.
 	Accounts []string
 	// Members are the distinct member names when ForOthers is true, sorted by name.
-	Members   []string
-	ForOthers bool
+	// ForHousehold says that the household itself (domain.GroupOwnerID) shares ownership.
+	Members      []string
+	ForOthers    bool
+	ForHousehold bool
 }
 
 // Calendar is a month by days.
 type Calendar struct {
-	// Month is its first day. Days and Weeks are those of the month with transactions; a week starts
-	// on the household's first day of the week and has only days of the month in it.
+	// Month is its first day. WeekStart is the household's first day of the week. Days and Weeks
+	// cover the six drawn weeks starting on the week of Month; days outside the month carry their
+	// own payments and each week total adds up all seven of its days.
 	Month       time.Time
-	Monday      bool
+	WeekStart   time.Weekday
 	Days, Weeks []DaySum
 	// Chosen are the transactions of View.Days, newest day first.
 	Chosen []Row
@@ -471,11 +520,11 @@ type Calendar struct {
 type DaySum struct {
 	Day   time.Time
 	Count int
-	// Total is In less Spent.
+	// Total is In less Spent plus Back.
 	Total kernel.Total
-	// Spent is what was spent less what came back of it, and never below zero. In is income, and when
-	// more came back than was spent, also the difference.
-	Spent, In kernel.Total
+	// Spent is what was spent less what came back of it, and never below zero. In is income.
+	// Back is by how much money back exceeded spending on that day or week.
+	Spent, In, Back kernel.Total
 }
 
 // File is a file to download.

@@ -132,7 +132,7 @@ func TestStylesHoldWhatIsDifferent(t *testing.T) {
 		"device": {func(l *settings.Look) { l.Typeface = settings.TypefaceDevice }, []string{"--fw-font-body:", "--fw-font-display:"}, []string{"--fw-radius-lg:"}},
 		"serif":  {func(l *settings.Look) { l.Typeface = settings.TypefaceSerif }, []string{`--fw-font-body:"Besley"`}, []string{"--fw-font-display:"}},
 		"tight":  {func(l *settings.Look) { l.Compact = true }, []string{"--fw-space-md:0.7rem", "--fw-control-py-md:0.35rem"}, []string{"--fw-bg:"}},
-		"large":  {func(l *settings.Look) { l.Scale = 125 }, []string{"font-size:125%"}, nil},
+		"large":  {func(l *settings.Look) { l.Scale = 125 }, []string{"font-size:125%", "(max-width:17.5rem){:root{--fw-gutter-site"}, nil},
 		"still":  {func(l *settings.Look) { l.Still = true }, []string{"transition-duration:0.01ms !important"}, nil},
 		// The light mode is a dark one here, so what nobody can choose comes from the dark mode. The
 		// dark mode is that of CashFlux and stays as it is.
@@ -176,6 +176,30 @@ func TestTheHouseholdCanSwitchMovementOff(t *testing.T) {
 		wish.Set(want)
 		if got := still(rx.Untracked()); got != want {
 			t.Errorf("asked for %v, got %v", want, got)
+		}
+	}
+}
+
+// The bar of a phone takes the colour that the shell names, so it has to be the one the page is drawn with.
+func TestThePaperIsThatOfTheChosenTheme(t *testing.T) {
+	a := appearance(t, settings.NewWithHost(kerneltest.New(t).Kernel, device{}))
+	ours := design.Theme()
+	for _, mode := range []string{"light", "dark", "contrast"} {
+		want := ours.ValueIn("--fw-bg", mode)
+		if got := (chosen{}).paper(mode); got != want {
+			t.Errorf("not known yet, %s: %s, the page is %s", mode, got, want)
+		}
+		if got := (chosen{Appearance: a}).paper(mode); got != want {
+			t.Errorf("standard, %s: %s, the page is %s", mode, got, want)
+		}
+	}
+	for _, each := range a.Themes {
+		c := chosen{Appearance: a}
+		c.Standard, c.Look.Theme, c.Colours, c.Accent = false, each.ID, each.Colours, each.Accent
+		for mode, p := range map[string]settings.Palette{"light": each.Colours.Light, "dark": each.Colours.Dark} {
+			if got := c.paper(mode); !strings.EqualFold(got, p.Page) {
+				t.Errorf("%s, %s: %s, the page is %s", each.ID, mode, got, p.Page)
+			}
 		}
 	}
 }

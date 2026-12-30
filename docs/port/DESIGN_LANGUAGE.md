@@ -33,7 +33,7 @@ Under the answer stands the second thing to remember: **the page's showpiece**, 
 3. **Colour never speaks alone.** A sign, a word or an icon says the same thing.
 4. Use tokens (`--fw-*`) and tones (`widgets.ToneSuccess` and so on). Never write a colour, a font, a radius or a pixel size in a page.
 5. Chart series use `--fw-chart-1` to `-8` in order. A category keeps its colour across all charts on a page. Income and spending use green and ink.
-6. **Each group of the menu has an ink**, taken from the chart inks that judge nothing: Every day `--fw-chart-6`, Plan `--fw-chart-5`, Understand `--fw-chart-4`, Your pages `--fw-chart-7`, Set up `--fw-chart-8`. It says where one is, and only on what nobody presses: the sign of a page, the lines under its head, the line under the open tab, and a bar without a tone. `design/areas.go` has all of them; a page never names an ink for this.
+6. **Each group of the menu has an ink**, taken from the chart inks that judge nothing: Every day `--fw-chart-6`, Plan `--fw-chart-5`, Understand `--fw-chart-4`, Your pages `--fw-chart-7`, Organize `--fw-chart-8`. Settings & help is about the app and not about the money, so it has the ink of quiet words, `--fw-muted`. It says where one is, and only on what nobody presses: the sign of a page, the lines under its head, the line under the open tab, and a bar without a tone. `design/areas.go` has all of them; a page never names an ink for this.
 7. A page works in light, dark and high contrast, and with any accent the person picks in Appearance.
 
 ## Type
@@ -45,7 +45,7 @@ Under the answer stands the second thing to remember: **the page's showpiece**, 
 
 Headings come in three steps, and a page skips none: the title of the page (`--fw-text-xl`), the title of a panel, a list, a tile or a topic (`--fw-text-lg`), and a part inside one (`--fw-text-base`, `design.SectionTitle` in a drawer). The answer is larger than all of them.
 
-Figures in columns use tabular numerals and line up at the decimal point; `design.Amount` does it. Sentence case everywhere. No all-caps labels, no small label above a heading, no monospace for figures. Prose is at most 70 characters wide.
+Figures in columns use tabular numerals and line up at the decimal point; `design.Amount` does it. While somebody types an amount with a comma, the field says how it reads it ("Read as 12.50"), and it holds that number when it is left. Sentence case everywhere. No all-caps labels, no small label above a heading, no monospace for figures. Prose is at most 70 characters wide.
 
 ## The page
 
@@ -100,11 +100,11 @@ Design the phone layout first, at 360 px wide. Then say what a wide screen adds.
 - **Drawers open from the bottom** and fill the height a form needs. Dialogs are for confirming only.
 - **48 to 56.25 rem**: the rail is behind "All pages" in the top bar. **From 56.25 rem** it is always there, and evidence may take two columns. Each entry of the rail is a sign and a word. The sign has the ink of its group.
 
-  **The menu** (`design.PageMenu`) starts with a search for pages; the key `g` leads to it, and Enter opens the first page it finds. Each group folds and has a sign of its own. A closed group still shows the current page, and its sign takes the ink of the group while it stands for its pages. The button beside the search narrows the menu to its signs, which say their names when one points at them. The browser remembers both. Light, dark and high contrast are chosen in Settings under Look, not in the frame of the app.
+  **The menu** (`design.PageMenu`) starts with a search for pages; the key `g` leads to it, and Enter opens the first page it finds. Each group folds and has a sign of its own. A closed group still shows the current page. Its name is in full ink, and its sign has the ink of the group. The pages hang on a thin line in the same ink that comes from the middle of that sign, so one sees what belongs together. The button beside the search narrows the menu to its signs, which say their names when one points at them. The browser remembers both. Light, dark and high contrast are chosen in Settings under Look, not in the frame of the app.
 
   **The search over everything** opens with Ctrl+K, or Command+K on a Mac, and with the button in the top bar. It has the pages, the settings, what one can add and every record by name. The arrow keys, Enter and Esc work in it, and so does the mouse. Before somebody types it lists only the pages and what one can add. Hidden pages and their records are not in it, and whoever may only look is not offered to add anything. Its last entry looks for the same words in all transactions.
 
-  **One grid**: every line of the menu is 2 rem high. The mark of the app, the lens in the search, the signs of the groups and the signs of the pages stand on one vertical line, the words on a second, and what is at the end of a line on a third.
+  **One grid**: every line of the menu is 2 rem high. The mark of the app, the lens in the search, and the signs of the groups stand on one vertical line, the signs of the pages on a second beside the line of their group, and what is at the end of a line on a third. A narrow menu has one column of signs.
 - Targets are at least 44 px under a coarse pointer (`ds.Touch()`). Nothing depends on hover. A swipe always has a visible button that does the same.
 - Filters fold into one "Filters" button that shows how many are on.
 - Respect safe areas and the on-screen keyboard: the field being typed in and the Save button stay visible.
@@ -164,7 +164,7 @@ Nothing else moves. Durations and curves are motion tokens and Widgets presets, 
 
 Every text stands in the `copy.go` of its page, in English. The other languages are in `internal/webui/language/texts`, by the same keys, and a test there names each text that is missing or that puts in other values. Write no word in code outside `copy.go`, and do not put a sentence together from parts: another language has another order.
 
-A day in a sentence is `design.Day`, and a day alone in a column or a fact is `design.DayAlone`: Spanish says "vence el 3 abr", and "3 abr" in a column. For another layout use `design.DaySaid` and `design.DateText` in the same way, never `time.Format`. Leave a third more room than the English words need.
+A day in a sentence is `design.Day`, and a day alone in a column or a fact is `design.DayAlone`: Spanish says "vence el 3 abr", and "3 abr" in a column. For another layout use `design.DaySaid` and `design.DateText` in the same way, never `time.Format`. They also write it in the style of days that the person chose, such as 2026-04-03; only the days along a chart stay in words (`design.DateWords`). A part that keeps a text it has written follows `design.Tongue`, or is drawn with `design.Rewritten`; a label that code writes, such as the name of a month over a column, is `design.LiveText`. Leave a third more room than the English words need.
 
 ## Which component
 
@@ -246,7 +246,7 @@ Opening adds to the history, so Back closes. One drawer is open at a time.
 - Short, plain, second person. No jargon: "money left", not "remaining allocation". No exclamation marks, no praise, no blame.
 - Money: `$1,204.50`; whole units in sentences and charts when cents do not matter. A minus sign for money out in registers; none where the column already says so. In code: `AmountText` in sentences, `FullAmount` with its cents in lists, columns and cards. A currency code stands with a no-break space, so that no line ends between the two.
 - Dates: "today", "Friday" within a week, "3 Apr" this year, "3 Apr 2027" otherwise, in the person's own format.
-- Every string is a message in the page's own `copy.go`, a Werks `i18n.Catalog` named `Copy`, key `web.<page>.<what>`. Problem codes of the kernel keep their wording in `internal/i18n`. Never join sentences from parts; use one message with arguments, and plural forms.
+- Every string is a message in the page's own `copy.go`, a Werks `i18n.Catalog` named `Copy`, key `web.<page>.<what>`. Problem codes of the kernel keep their wording in `internal/kerneltext`. Never join sentences from parts; use one message with arguments, and plural forms.
 - No middle dots or dashes between facts on a line. Put them in columns or on separate lines.
 
 ## Charts

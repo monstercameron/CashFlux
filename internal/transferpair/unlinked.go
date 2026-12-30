@@ -20,7 +20,8 @@ type Unlinked struct {
 // every transfer is linked, and then nothing is compared.
 func Orphans(all []domain.Transaction, sides Sides, accounts []domain.Account) map[string]bool {
 	sizes := map[money.Money]bool{}
-	for _, t := range all {
+	for i := range all {
+		t := &all[i]
 		if !t.IsTransfer() {
 			continue
 		}
@@ -31,13 +32,19 @@ func Orphans(all []domain.Transaction, sides Sides, accounts []domain.Account) m
 	if len(sizes) == 0 {
 		return nil
 	}
+	return UnlinkedOf(sizes, all, sides, accounts).Orphans
+}
+
+// UnlinkedOf returns what FindUnlinked finds among the transactions of some amounts, given without
+// their signs. The other amounts cannot change it, because only equal ones belong together.
+func UnlinkedOf(sizes map[money.Money]bool, all []domain.Transaction, sides Sides, accounts []domain.Account) Unlinked {
 	var some []domain.Transaction
-	for _, t := range all {
-		if sizes[t.Amount.Abs()] {
-			some = append(some, t)
+	for i := range all {
+		if sizes[all[i].Amount.Abs()] {
+			some = append(some, all[i])
 		}
 	}
-	return FindUnlinked(some, sides, accounts).Orphans
+	return FindUnlinked(some, sides, accounts)
 }
 
 // FindUnlinked compares all transactions of the household that have no linked other side. Only equal
@@ -65,7 +72,7 @@ func FindUnlinked(all []domain.Transaction, sides Sides, accounts []domain.Accou
 		// Quick reject buckets that cannot form any pair: all rows on one account,
 		// or no flagged transfer and all rows moving the same direction.
 		firstAcc := all[idxs[0]].AccountID
-		firstIn := isIncoming(all[idxs[0]], accounts)
+		firstIn := isIncoming(&all[idxs[0]], accounts)
 		hasTransfer, multiAcc, bothDirs := all[idxs[0]].IsTransfer(), false, false
 		for _, idx := range idxs[1:] {
 			t := &all[idx]
@@ -75,7 +82,7 @@ func FindUnlinked(all []domain.Transaction, sides Sides, accounts []domain.Accou
 			if t.AccountID != firstAcc {
 				multiAcc = true
 			}
-			if isIncoming(*t, accounts) != firstIn {
+			if isIncoming(t, accounts) != firstIn {
 				bothDirs = true
 			}
 			if multiAcc && (hasTransfer || bothDirs) {

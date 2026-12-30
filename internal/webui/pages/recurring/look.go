@@ -11,9 +11,23 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
+
+// maxCalendarAheadDays matches recurring.longestAgenda so the Calendar view never requests a range
+// the kernel rejects.
+const maxCalendarAheadDays = 800
+
+func latestCalendarMonth(today time.Time) time.Time {
+	latest := today.AddDate(0, 0, maxCalendarAheadDays)
+	first := time.Date(latest.Year(), latest.Month(), 1, 0, 0, 0, 0, time.UTC)
+	if first.AddDate(0, 1, -1).After(latest) {
+		first = first.AddDate(0, -1, 0)
+	}
+	return first
+}
 
 // The words of the address besides the shared ones.
 const (
@@ -36,6 +50,8 @@ const (
 	startTitleKey    = "startTitle"
 	startAmountKey   = "startAmount"
 	startWayKey      = "startWay"
+	// startPaidWithKey is the transaction that the bill is made from.
+	startPaidWithKey = "startPaidWith"
 )
 
 // The three views. The first one is not in the address.
@@ -64,13 +80,23 @@ type look struct {
 	account, budget, search string
 }
 
-func lookAt(rc *router.Context, today func() time.Time) rx.Getter[look] {
-	month := design.PeriodDays(rc, periodOf(today))
+func lookAt(rc *router.Context, today rx.Getter[time.Time]) rx.Getter[look] {
+	month := design.PeriodDays(rc, design.PeriodOpts{Today: today})
 	return func(t *rx.Track) look {
 		out := look{layout: aheadView, account: rc.Query(t, accountKey), budget: rc.Query(t, budgetKey), search: rc.Query(t, design.SearchKey)}
 		switch rc.Query(t, viewKey) {
 		case calendarView:
 			out.layout, out.days = calendarView, month(t)
+			if rc.Query(t, monthKey) == "" {
+				if day, err := time.Parse(time.DateOnly, rc.Query(t, dayKey)); err == nil && kernel.CheckDay("", day) == nil {
+					first := time.Date(day.Year(), day.Month(), 1, 0, 0, 0, 0, time.UTC)
+					out.days = design.Days{From: first, To: first.AddDate(0, 1, -1)}
+				}
+			}
+			if now := today(t); !now.IsZero() && out.days.To.After(now.AddDate(0, 0, maxCalendarAheadDays)) {
+				first := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+				out.days = design.Days{From: first, To: first.AddDate(0, 1, -1)}
+			}
 		case allView:
 			out.layout = allView
 		}
@@ -81,10 +107,6 @@ func lookAt(rc *router.Context, today func() time.Time) rx.Getter[look] {
 		}
 		return out
 	}
-}
-
-func periodOf(today func() time.Time) design.PeriodOpts {
-	return design.PeriodOpts{Today: func(*rx.Track) time.Time { return today() }}
 }
 
 // view asks the kernel for it.
@@ -148,7 +170,7 @@ const (
 
 var drawerKeys = append(slices.Clone(verbs),
 	dueKey, wayKey, titleKey, amountKey,
-	startAccountKey, startCategoryKey, startDayKey, startCurrencyKey, startTitleKey, startAmountKey, startWayKey,
+	startAccountKey, startCategoryKey, startDayKey, startCurrencyKey, startTitleKey, startAmountKey, startWayKey, startPaidWithKey,
 )
 
 // The payment that is tried on another day: its bill, the day it is due and the day it is tried on.
@@ -174,14 +196,34 @@ func (p panel) adds() bool { return p == panel{openVerb, design.OpenNew} }
 // href is the address of the drawer on this page. It keeps the rest of the address.
 func (p panel) href() string { return "?" + url.Values{p.verb: {p.id}}.Encode() }
 
+// href is the address of a drawer on this page, keeping view and filters while clearing stale drawer words.
+func (p *page) href(at panel) string {
+	return p.address(map[string]string{at.verb: at.id}, drawerKeys...)
+}
+
+func panelIn(get func(string) string) panel {
+	for _, verb := range verbs {
+		if id := get(verb); id != "" && id != "filters" {
+			return panel{verb, id}
+		}
+	}
+	return panel{}
+}
+
 func panelAt(rc *router.Context) rx.Getter[panel] {
 	return func(t *rx.Track) panel {
-		for _, verb := range verbs {
-			if id := rc.Query(t, verb); id != "" && id != "filters" {
-				return panel{verb, id}
-			}
-		}
-		return panel{}
+		return panelIn(func(verb string) string { return rc.Query(t, verb) })
+	}
+}
+
+func drawerKind(words url.Values) design.DrawerKind {
+	switch at := panelIn(words.Get); {
+	case at == (panel{}):
+		return design.NoDrawer
+	case at.verb == editVerb, at.verb == payVerb, at.verb == moveVerb, at.adds(), at == panel{openVerb, keepID}:
+		return design.FormDrawer
+	default:
+		return design.ReadingDrawer
 	}
 }
 
@@ -198,4 +240,11 @@ func (p *page) open(at panel, more ...string) {
 	p.rc.Navigate(p.address(words, drawerKeys...), router.WithScroll(false))
 }
 
-func (p *page) close() { p.open(panel{}) }
+// back leaves a form for the drawer it was opened from, or for the page.
+func (p *page) back() {
+	if !p.wayBack.Go() {
+		p.close()
+	}
+}
+
+func (p *page) close() { design.CloseDrawer(p.rc, drawerKeys...) }

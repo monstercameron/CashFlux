@@ -11,7 +11,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
-	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -82,8 +81,12 @@ func (in look) with(goal domain.Goal) (look, error) {
 		all = append(all, goal)
 	}
 	var err error
+	before, _ := in.Goal(goal.ID)
 	if in.Book, err = in.Book.With(all); err != nil {
 		return in, err
+	}
+	if i := slices.IndexFunc(in.Goals, func(g goalplan.Goal) bool { return g.ID == goal.ID }); i >= 0 {
+		in.Goals[i] = in.Goals[i].Try(before) // With made this list
 	}
 	return in.shared()
 }
@@ -96,16 +99,12 @@ func measureOf(goal domain.Goal) Measure { return measures[goal.EffectiveKind()]
 // billOf returns the recurring payment that made a goal.
 func billOf(goal domain.Goal) string { return smoothing.SmoothingRecurringID(goal) }
 
-func shared(goal domain.Goal) bool {
-	return goal.OwnerID == "" || goal.OwnerID == domain.GroupOwnerID
-}
+// shared reports whether a goal is the household's.
+func shared(goal domain.Goal) bool { return domain.InViewOf(goal.OwnerID, Household) }
 
 // shows reports whether a goal is in a view, finished or not.
 func (v View) shows(goal domain.Goal) bool {
-	switch {
-	case v.MemberID == Household && !shared(goal):
-		return false
-	case v.MemberID != "" && v.MemberID != Household && goal.OwnerID != v.MemberID:
+	if !domain.InViewOf(goal.OwnerID, v.MemberID) {
 		return false
 	}
 	return v.AccountID == "" || slices.ContainsFunc(goal.Allocations, func(a domain.GoalAllocation) bool {
@@ -113,69 +112,19 @@ func (v View) shows(goal domain.Goal) bool {
 	})
 }
 
-// late reports whether the day of a goal was before today.
-func (in look) late(goal domain.Goal) bool {
-	return !goal.TargetDate.IsZero() && dateutil.CalendarDayUTC(goal.TargetDate).Before(in.Today)
+// money is whose money the view is about: that of its member and of the household, as on Home. The shared goals
+// alone have no money of their own, so everybody's counts for them.
+func (in look) money(memberID string) saving.View {
+	if memberID == Household {
+		memberID = ""
+	}
+	return in.ViewOf(memberID)
 }
 
-// standing is the one definition of where a goal stands.
+// standing is the one definition of where a goal stands, shared via saving.Book.StandingOf.
 func (in look) standing(goal domain.Goal) (Standing, error) {
-	if goal.Archived {
-		return Finished, nil
-	}
-	if !goal.IsFinancial() {
-		switch progress := goals.EvaluateProgress(goal, in.tasks, in.Today); {
-		case progress.Complete:
-			return Reached, nil
-		case !goal.PausedUntil.IsZero() && dateutil.CalendarDayUTC(goal.PausedUntil).After(in.Today):
-			return Paused, nil
-		case in.late(goal):
-			return Late, nil
-		}
-		return onDay(goal), nil
-	}
-	g, _ := in.Goal(goal.ID)
-	switch {
-	case !g.Known():
-		return Unknown, nil
-	case g.Reached():
-		return Reached, nil
-	case g.Paused:
-		return Paused, nil
-	case in.late(goal):
-		return Late, nil
-	}
-	behind, err := in.behind(g)
-	if err != nil {
-		return "", err
-	}
-	if behind {
-		return Behind, nil
-	}
-	return onDay(goal), nil
-}
-
-func onDay(goal domain.Goal) Standing {
-	if goal.TargetDate.IsZero() {
-		return NoDay
-	}
-	return OnTrack
-}
-
-// behind reports whether what is left in a month does not reach the part of an active goal, now or in
-// the months after this one, or whether the part a person set does not reach the target by its day.
-func (in look) behind(g goalplan.Goal) (bool, error) {
-	if g.Part == nil {
-		return false, nil
-	}
-	if in.short(g.ID) || in.shortLater(g) || in.spentLast(g) {
-		return true, nil
-	}
-	if g.ByDay == nil || g.Asks().Amount >= g.Own(*g.ByDay).Amount {
-		return false, nil
-	}
-	path, err := in.pathOf(g, g.Part.Amount)
-	return path.reached && int64(len(path.balances)) > goalplan.MonthsLeft(in.Today, g.TargetDate) || !path.reached, err
+	s, err := in.Book.StandingOf(goal, in.tasks, in.gets, in.next, in.judged)
+	return Standing(s), err
 }
 
 // shortLater reports whether what is left in the months after this one does not reach what an active goal

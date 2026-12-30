@@ -21,6 +21,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/reviewqueue"
 	"github.com/monstercameron/CashFlux/internal/rules"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/transactions"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
@@ -183,6 +184,69 @@ func TestReviewWideViewerHasNoControls(t *testing.T) {
 	}
 }
 
+func TestViewerReviewTableHasNoBlankCategoryColumn(t *testing.T) {
+	f := examples()
+	f.review = func(r *transactions.Review) {
+		r.CanEdit = false
+		r.Rows = append(r.Rows, transactions.ReviewRow{
+			Tier: transactions.TierOpen,
+			Merchant: transactions.Merchant{
+				ID: "pwp", Payee: "City Parking", Category: "Dining", ByItself: true,
+				Transactions: []transactions.Ref{{ID: "p1"}},
+			},
+		}, transactions.ReviewRow{
+			Tier: transactions.TierOpen,
+			Merchant: transactions.Merchant{
+				ID: "bbc", Payee: "Blue Bottle", Category: "Dining", Times: 9,
+				Transactions: []transactions.Ref{{ID: "b1"}},
+			},
+		}, transactions.ReviewRow{
+			Tier: transactions.TierOpen,
+			Merchant: transactions.Merchant{
+				ID: "flg", Payee: "Flagged Shop", Category: "Dining",
+				Transactions: []transactions.Ref{{ID: "f1"}},
+			},
+		})
+	}
+	f.page = func(p *transactions.Page) { p.CanEdit = false }
+	s := wide(t, f, "/transactions?review=waiting")
+	s.WaitFor("table", has(s, "Corner Market", "City Parking", "Blue Bottle", "Flagged Shop"))
+	// Viewer has no checkbox column: Day=0, Payee=1, Category=2.
+	cats := column(s, 2)
+	if len(cats) < 4 || !strings.Contains(cats[0], "Groceries") {
+		t.Errorf("viewer Category column = %q, want Groceries in first row", cats)
+	}
+	payees := column(s, 1)
+	for _, row := range []struct {
+		payee string
+		want  string
+	}{
+		{"City Parking", "Chosen by CashFlux, not checked yet"},
+		{"Blue Bottle", "9 times what you usually pay here"},
+		{"Flagged Shop", "Needs a look"},
+	} {
+		idx := -1
+		for i, p := range payees {
+			if strings.Contains(p, row.payee) {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			t.Fatalf("missing payee %q in %q", row.payee, payees)
+		}
+		if !strings.Contains(cats[idx], "Dining") {
+			t.Errorf("%s Category cell = %q, want Dining", row.payee, cats[idx])
+		}
+		if strings.Contains(payees[idx], "Dining,") || !strings.Contains(payees[idx], row.want) {
+			t.Errorf("%s Payee cell = %q, want %q without repeating Dining,", row.payee, payees[idx], row.want)
+		}
+	}
+	if !strings.Contains(cats[1], "None yet") {
+		t.Errorf("row without suggestion or category = %q, want 'None yet'", cats[1])
+	}
+}
+
 func TestReviewPhoneLayoutKeepsGroupsAndOneButton(t *testing.T) {
 	s := phoneOpen(t, page.Example(), "/transactions?review=waiting")
 	s.WaitFor("groups", has(s, "Suggestions we are sure of", "No suggestion", "Corner Market"))
@@ -257,4 +321,246 @@ func TestReviewKeyboardCGuardsNonCategorizable(t *testing.T) {
 
 	s.User.Press(transferLink, "c")
 	s.WaitFor("transfer drawer", has(s, "Where did it go?"))
+}
+
+func TestReviewShowsCategorizedWaitingRows(t *testing.T) {
+	app := webuitest.New(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts,
+		domain.Account{ID: "checking", Name: "Everyday Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(1_000_00)})
+	kerneltest.Seed(t, app.Fixture, kernel.Categories,
+		domain.Category{ID: "dining", Name: "Dining", Kind: domain.KindExpense})
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "c1", AccountID: "checking", CategoryID: "dining", Date: march(1), Payee: "Blue Bottle", Desc: "Blue Bottle", Amount: usd(-6_00), Reviewed: true},
+		domain.Transaction{ID: "c2", AccountID: "checking", CategoryID: "dining", Date: march(2), Payee: "Blue Bottle", Desc: "Blue Bottle", Amount: usd(-6_00), Reviewed: true},
+		domain.Transaction{ID: "c3", AccountID: "checking", CategoryID: "dining", Date: march(3), Payee: "Blue Bottle", Desc: "Blue Bottle", Amount: usd(-6_00), Reviewed: true},
+		domain.Transaction{ID: "high", AccountID: "checking", CategoryID: "dining", Date: march(10), Payee: "Blue Bottle", Desc: "Blue Bottle", Amount: usd(-54_00), Tags: []string{reviewqueue.ReviewTag}},
+		domain.Transaction{ID: "flagged", AccountID: "checking", CategoryID: "dining", Date: march(11), Payee: "City Parking", Desc: "City Parking", Amount: usd(-14_00), Tags: []string{reviewqueue.ReviewTag}},
+		domain.Transaction{ID: "self", AccountID: "checking", CategoryID: "dining", Date: march(12), Payee: "Corner Cafe", Desc: "Corner Cafe", Amount: usd(-8_00), Filing: domain.FiledByApp, Tags: []string{reviewqueue.ReviewTag}})
+
+	s := wideReal(t, app, "/transactions?review=waiting")
+	s.WaitFor("categorized waiting rows", has(s, "Blue Bottle", "City Parking", "Corner Cafe"))
+	text := s.Text()
+	if strings.Contains(text, "Choose category") {
+		t.Fatalf("categorized waiting rows should not ask Choose category: %s", text)
+	}
+	for _, want := range []string{
+		"Dining, 9 times what you usually pay here",
+		"Dining, needs a look",
+		"Dining, chosen by CashFlux, not checked yet",
+		"Looks right",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in review table: %s", want, text)
+		}
+	}
+	s.Press("button", "More for City Parking")
+	s.WaitFor("Change category menu item", has(s, "Change category"))
+	s.Press("menuitem", "Change category")
+	s.WaitFor("filing drawer explains waiting", has(s, "It is filed under Dining, and was marked for a look."))
+}
+
+func TestReviewAndMainTableIncludePaperCategoryText(t *testing.T) {
+	app := webuitest.New(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts,
+		domain.Account{ID: "checking", Name: "Everyday Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(1_000_00)})
+	kerneltest.Seed(t, app.Fixture, kernel.Categories,
+		domain.Category{ID: "food", Name: "Groceries", Kind: domain.KindExpense},
+		domain.Category{ID: "dining", Name: "Dining", Kind: domain.KindExpense})
+	kerneltest.Seed(t, app.Fixture, kernel.Rules,
+		rules.Rule{ID: "r1", Match: "Corner Market", SetCategoryID: "food"})
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "s1", AccountID: "checking", Date: march(10), Payee: "Corner Market", Desc: "Corner Market", Amount: usd(-20_00)},
+		domain.Transaction{ID: "f1", AccountID: "checking", CategoryID: "dining", Date: march(11), Payee: "City Parking", Desc: "City Parking", Amount: usd(-14_00), Tags: []string{reviewqueue.ReviewTag}})
+
+	s := wideReal(t, app, "/transactions?review=waiting")
+	s.WaitFor("review rows", has(s, "Corner Market", "City Parking"))
+	var reviewPaper []string
+	for _, el := range s.QueryAll("tbody td [data-print-only]") {
+		reviewPaper = append(reviewPaper, strings.TrimSpace(el.Text()))
+	}
+	wantReview := []string{"Groceries, suggested", "Dining"}
+	for _, want := range wantReview {
+		found := false
+		for _, got := range reviewPaper {
+			if got == want {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("review table missing [data-print-only]=%q, got %q", want, reviewPaper)
+		}
+	}
+
+	sMain := wideReal(t, app, "/transactions")
+	sMain.WaitFor("main rows", has(sMain, "Corner Market"))
+	var mainPaper []string
+	for _, el := range sMain.QueryAll("tbody td [data-print-only]") {
+		mainPaper = append(mainPaper, strings.TrimSpace(el.Text()))
+	}
+	found := false
+	for _, got := range mainPaper {
+		if got == "Groceries, suggested" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("main table missing [data-print-only]=%q, got %q", "Groceries, suggested", mainPaper)
+	}
+}
+
+func TestPhoneReviewCategorizedWaitingRowsNotUnderNoSuggestion(t *testing.T) {
+	app := webuitest.New(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts,
+		domain.Account{ID: "checking", Name: "Everyday Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(1_000_00)})
+	kerneltest.Seed(t, app.Fixture, kernel.Categories,
+		domain.Category{ID: "dining", Name: "Dining", Kind: domain.KindExpense})
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "c1", AccountID: "checking", CategoryID: "dining", Date: march(1), Payee: "Blue Bottle", Desc: "Blue Bottle", Amount: usd(-6_00), Reviewed: true},
+		domain.Transaction{ID: "c2", AccountID: "checking", CategoryID: "dining", Date: march(2), Payee: "Blue Bottle", Desc: "Blue Bottle", Amount: usd(-6_00), Reviewed: true},
+		domain.Transaction{ID: "c3", AccountID: "checking", CategoryID: "dining", Date: march(3), Payee: "Blue Bottle", Desc: "Blue Bottle", Amount: usd(-6_00), Reviewed: true},
+		domain.Transaction{ID: "high", AccountID: "checking", CategoryID: "dining", Date: march(10), Payee: "Blue Bottle", Desc: "Blue Bottle", Amount: usd(-54_00), Tags: []string{reviewqueue.ReviewTag}},
+		domain.Transaction{ID: "open", AccountID: "checking", Date: march(11), Payee: "Zzz Unknown Shop", Desc: "Zzz Unknown Shop", Amount: usd(-14_00)})
+
+	window := observers.NewMocks()
+	window.SetMediaQuery(ds.BelowMD, true)
+	build := page.Page(transactions.New(app.Kernel))
+	s := app.Open(t, "/transactions", "/transactions?review=waiting", func(ctx context.Context, rc *router.Context) h.Node {
+		return build(observers.WithMocks(ctx, window), rc)
+	}, page.Copy)
+	s.WaitFor("phone review groups", has(s, "Blue Bottle", "Zzz Unknown Shop", "No suggestion"))
+	text := s.Text()
+	checkAt := strings.Index(text, "To check")
+	openAt := strings.Index(text, "No suggestion")
+	blueAt := strings.Index(text, "Blue Bottle")
+	unknownAt := strings.Index(text, "Zzz Unknown Shop")
+	if checkAt < 0 {
+		t.Fatalf("missing 'To check' heading in phone review: %s", text)
+	}
+	if !(checkAt < blueAt && blueAt < openAt && openAt < unknownAt) {
+		t.Errorf("wrong order in phone review (want To check -> Blue Bottle -> No suggestion -> Zzz Unknown Shop): %s", text)
+	}
+
+	// Attention banner on /transactions uses the first non-empty tier's wording.
+	sHome := app.Open(t, "/transactions", "/transactions", func(ctx context.Context, rc *router.Context) h.Node {
+		return build(observers.WithMocks(ctx, window), rc)
+	}, page.Copy)
+	sHome.WaitFor("attention banner", has(sHome, "Review"))
+	if !strings.Contains(sHome.Text(), "1 transaction needs a check.") {
+		t.Errorf("attention banner missing check tier wording: %s", sHome.Text())
+	}
+}
+
+func TestOneAtATimeSkipsUnpairedTransfers(t *testing.T) {
+	app := household(t)
+	lone := func(id string, d int) domain.Transaction {
+		return domain.Transaction{ID: id, AccountID: "checking", TransferAccountID: "savings", Date: march(d), Payee: "Lone " + id, Desc: "Lone " + id, Amount: usd(-9_00)}
+	}
+	split := domain.Transaction{ID: "zparts", AccountID: "checking", Date: march(3), Payee: "Zoo", Desc: "Zoo", Amount: usd(-10_00),
+		Splits: []domain.CategorySplit{{CategoryID: "food", Amount: usd(-5_00)}, {CategoryID: "home", Amount: usd(-4_00)}}}
+	app.Broken("a transfer without its other side waits in Review", integrity.CheckSplitSum, integrity.CheckTransferOrphan)
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions, lone("a", 4), lone("b", 5), split)
+	s := real(t, app, "/transactions?review=waiting")
+	s.WaitFor("review", has(s, "One at a time"))
+	s.Press("button", "One at a time")
+	s.WaitFor("a drawer", func() bool { return len(s.QueryAll("[role=dialog]")) > 0 })
+	s.Rest()
+	sawZoo := false
+	for range 5 {
+		var dialog strings.Builder
+		for _, el := range s.QueryAll("[role=dialog]") {
+			dialog.WriteString(el.Text())
+		}
+		text := dialog.String()
+		if !strings.Contains(text, "Not now") {
+			break
+		}
+		sawZoo = sawZoo || strings.Contains(text, "Zoo")
+		s.PressInDrawer("Not now")
+		s.Rest()
+	}
+	if !sawZoo {
+		t.Error("the split whose parts do not add up was never reached")
+	}
+}
+
+func TestReviewNoneYetOnlyWhenCategoryMissing(t *testing.T) {
+	rows := []transactions.ReviewRow{
+		{
+			Tier: transactions.TierBroken,
+			Merchant: transactions.Merchant{
+				ID: "unpaired", Payee: "Lone Transfer", Account: "Rainy Day", Unpaired: true,
+				Transactions: []transactions.Ref{{ID: "t1"}},
+			},
+		},
+		{
+			Tier: transactions.TierBroken,
+			Merchant: transactions.Merchant{
+				ID: "filed-split", Payee: "Filed Split", Unbalanced: true, Unfiled: false, Loose: new(usd(-10_00)),
+				Transactions: []transactions.Ref{{ID: "s1"}},
+			},
+		},
+		{
+			Tier: transactions.TierBroken,
+			Merchant: transactions.Merchant{
+				ID: "unfiled-split", Payee: "Unfiled Split", Unbalanced: true, Unfiled: true, Loose: new(usd(-10_00)),
+				Transactions: []transactions.Ref{{ID: "s2"}},
+			},
+		},
+		{
+			Tier: transactions.TierOpen,
+			Merchant: transactions.Merchant{
+				ID: "open", Payee: "Mystery Shop",
+				Transactions: []transactions.Ref{{ID: "o1"}},
+			},
+		},
+	}
+
+	t.Run("viewer", func(t *testing.T) {
+		f := examples()
+		f.review = func(r *transactions.Review) { r.CanEdit = false; r.Rows = rows }
+		f.page = func(p *transactions.Page) { p.CanEdit = false }
+		s := wide(t, f, "/transactions?review=waiting")
+		s.WaitFor("rows", has(s, "Lone Transfer", "Filed Split", "Unfiled Split", "Mystery Shop"))
+		payees, cats := column(s, 1), column(s, 2)
+		want := map[string]bool{
+			"Lone Transfer": false,
+			"Filed Split":   false,
+			"Unfiled Split": true,
+			"Mystery Shop":  true,
+		}
+		for i, p := range payees {
+			for name, wantNone := range want {
+				if strings.Contains(p, name) {
+					if got := strings.Contains(cats[i], "None yet"); got != wantNone {
+						t.Errorf("viewer %s Category=%q (has None yet=%v), want %v", name, cats[i], got, wantNone)
+					}
+				}
+			}
+		}
+	})
+
+	t.Run("editor_print", func(t *testing.T) {
+		f := examples()
+		f.review = func(r *transactions.Review) { r.CanEdit = true; r.Rows = rows }
+		f.page = func(p *transactions.Page) { p.CanEdit = true }
+		s := wide(t, f, "/transactions?review=waiting")
+		s.WaitFor("rows", has(s, "Lone Transfer", "Filed Split", "Unfiled Split", "Mystery Shop"))
+		trs := s.QueryAll("tbody tr")
+		want := map[string]bool{
+			"Lone Transfer": false,
+			"Filed Split":   false,
+			"Unfiled Split": true,
+			"Mystery Shop":  true,
+		}
+		for _, tr := range trs {
+			text := tr.Text()
+			for name, wantNone := range want {
+				if strings.Contains(text, name) {
+					if got := strings.Contains(text, "None yet"); got != wantNone {
+						t.Errorf("editor %s row=%q (has None yet=%v), want %v", name, text, got, wantNone)
+					}
+				}
+			}
+		}
+	})
 }

@@ -4,11 +4,9 @@ package planning
 
 import (
 	"context"
-	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/afford"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
-	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -34,9 +32,9 @@ func purchase(b saving.Book, try PurchaseTry, canEdit bool) (Purchase, error) {
 	if err != nil {
 		return out, err
 	}
-	out.Missing = free.Cash.Missing
-	if !slices.ContainsFunc(b.CashAccounts(), func(a domain.Account) bool { return b.Rates.Has(a.Currency) }) {
-		return out, nil
+	out.Missing = together(free.Cash.Missing, free.Overdrawn.Missing)
+	if known, err := b.CashKnown(nil); err != nil || !known {
+		return out, err
 	}
 	out.Until, out.Free, out.Missing = free.Until, free.Left, free.Left.Missing
 	if free.Left.Amount.IsNegative() {
@@ -86,7 +84,7 @@ func (p *Purchase) answer(b saving.Book, lacking int64, months int) error {
 		question.Usual = p.Pace.Kept.Amount
 		var missing []string
 		var err error
-		if question.Goals, missing, err = goalsAsk(b); err != nil {
+		if question.Goals, missing, err = goalsAsk(b, afford.MaxMonths); err != nil {
 			return err
 		}
 		p.Missing = together(p.Missing, missing)
@@ -106,6 +104,11 @@ func (p *Purchase) answer(b saving.Book, lacking int64, months int) error {
 	if p.Short, err = base(answer.Left).NegChecked(); err != nil {
 		return err
 	}
+	if answer.First != afford.Never && answer.First < months {
+		if err := p.sooner(question, answer.First); err != nil {
+			return err
+		}
+	}
 	switch {
 	case p.Pace == nil:
 		p.State = PurchaseNotNow
@@ -116,6 +119,20 @@ func (p *Purchase) answer(b saving.Book, lacking int64, months int) error {
 		p.Stuck, err = stuck(question)
 	}
 	return err
+}
+
+// sooner says that the price fits after fewer months than somebody asked for.
+func (p *Purchase) sooner(question afford.Question, months int) error {
+	question.Months = months
+	answer, err := afford.Ask(question)
+	if err != nil {
+		return err
+	}
+	p.Sooner = &Sooner{Left: money.New(answer.Left, p.Price.Currency)}
+	if months > 0 {
+		p.Sooner.Month = dateutil.AddMonths(dateutil.MonthStart(p.Today), months)
+	}
+	return nil
 }
 
 // stuck says why the usual pace leads nowhere.

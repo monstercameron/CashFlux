@@ -4,14 +4,11 @@ package todo
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
-	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
-	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
@@ -22,7 +19,7 @@ import (
 // board shows the open to-dos by priority: side by side where there is room, and otherwise one
 // priority at a time.
 func (p *todo) board(ctx context.Context, s rx.Getter[sheet]) h.Node {
-	return h.IfElse(observers.MatchMedia(ctx, "(min-width: "+ds.Value("--fw-bp-split")+")"),
+	return h.IfElse(p.wide,
 		func(ctx context.Context) h.Node { return p.lanes(ctx, s) },
 		func(ctx context.Context) h.Node { return p.oneLane(ctx, s) })
 }
@@ -60,7 +57,7 @@ func (p *todo) oneLane(ctx context.Context, s rx.Getter[sheet]) h.Node {
 				opts[i] = kit.Option{Value: key, Label: kit.Fn(func(t *rx.Track) string {
 					return i18n.T(ctx, "web.todo.board.count",
 						i18n.Str("priority", i18n.T(ctx, "web.todo.priority."+key)),
-						i18n.Str("count", strconv.Itoa(s(t).section(key).Count)))
+						i18n.Str("count", design.CountText(s(t).section(key).Count)))
 				})}
 			}
 			return design.Segmented(ctx, kit.SegmentedOpts{

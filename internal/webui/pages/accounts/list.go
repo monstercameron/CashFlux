@@ -24,7 +24,9 @@ type found int
 const (
 	something found = iota
 	nothingYet
+	allArchived
 	nothingOfMember
+	onlyArchived // what the search found was put away
 	noMatch
 )
 
@@ -32,40 +34,54 @@ func (s sheet) found() found {
 	switch {
 	case s.Accounts == 0 && s.look.member != "":
 		return nothingOfMember
+	case s.Accounts == 0 && s.PutAway > 0:
+		return allArchived
 	case s.Accounts == 0:
 		return nothingYet
+	case len(s.Sides) == 0 && len(s.Archived) > 0:
+		return onlyArchived
 	case len(s.Sides) == 0:
 		return noMatch
 	}
 	return something
 }
 
-// evidence is the picture, the tools, the accounts below them, and at the end those that were put away.
+// evidence is the picture, the tools, the accounts below them, and at the end those that were put away. The
+// browser gets a turn before each list, so that a tap does not wait until all of them are drawn.
 func (p *page) evidence(ctx context.Context, s rx.Getter[sheet]) h.Node {
+	stage := design.NewStage(ctx, design.StageOptions{Initial: 1})
 	list := []func(context.Context) h.Node{
 		func(context.Context) h.Node {
-			return h.If(func(t *rx.Track) bool { return s(t).Accounts > 0 && (s(t).CanSearch || !p.phone(t)) }, func(ctx context.Context) h.Node { return p.tools(ctx, s) })
+			return h.If(func(t *rx.Track) bool { return s(t).CanSearch || s(t).canGroup() && !p.phone(t) }, func(ctx context.Context) h.Node { return p.tools(ctx, s) })
 		},
-		func(context.Context) h.Node { return p.inUse(s) },
+		func(context.Context) h.Node { return p.inUse(s, stage) },
 	}
-	return design.Stacked(ctx,
+	return h.Fragment(stage.Listeners(), design.Stacked(ctx,
 		func(context.Context) h.Node { return p.held(s) },
 		func(ctx context.Context) h.Node {
 			return widgets.Stack(ctx, widgets.StackOpts{Common: kit.Common{Attrs: []h.Item{h.Ref(p.around)}}, Items: list})
 		},
-		func(context.Context) h.Node {
-			return h.If(func(t *rx.Track) bool { return len(s(t).Archived) > 0 }, func(ctx context.Context) h.Node {
-				return design.Rows(ctx, design.RowsOpts{Title: kit.Msg("web.accounts.archived"), Rows: func(t *rx.Track) []design.Row {
-					now := s(t)
-					out := make([]design.Row, len(now.Archived))
-					for i, row := range now.Archived {
-						out[i] = p.row(ctx, now, row)
-					}
-					return out
-				}})
-			})
+		func(ctx context.Context) h.Node {
+			return stage.Wrap(ctx, putAwayStep, 0, func(context.Context) h.Node { return p.putAway(s) })
 		},
-	)
+	))
+}
+
+// putAwayStep is the step of the archived accounts. What a person has and what they owe are the two before it.
+const putAwayStep = 3
+
+// putAway are the archived accounts.
+func (p *page) putAway(s rx.Getter[sheet]) h.Node {
+	return h.If(func(t *rx.Track) bool { return len(s(t).Archived) > 0 }, func(ctx context.Context) h.Node {
+		return design.Rows(ctx, design.RowsOpts{Title: kit.Msg("web.accounts.archived"), Rows: func(t *rx.Track) []design.Row {
+			now := s(t)
+			out := make([]design.Row, len(now.Archived))
+			for i, row := range now.Archived {
+				out[i] = p.row(ctx, now, row)
+			}
+			return out
+		}})
+	})
 }
 
 // tools choose how the accounts are put together, and find one of many. On a phone the first is in
@@ -73,7 +89,7 @@ func (p *page) evidence(ctx context.Context, s rx.Getter[sheet]) h.Node {
 func (p *page) tools(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Between: true, Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 		func(context.Context) h.Node {
-			return h.If(func(t *rx.Track) bool { return !p.phone(t) }, func(ctx context.Context) h.Node { return p.groupings(ctx, s) })
+			return h.If(func(t *rx.Track) bool { return s(t).canGroup() && !p.phone(t) }, func(ctx context.Context) h.Node { return p.groupings(ctx, s) })
 		},
 		func(context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return s(t).CanSearch }, func(ctx context.Context) h.Node {
@@ -86,27 +102,28 @@ func (p *page) tools(ctx context.Context, s rx.Getter[sheet]) h.Node {
 func (p *page) groupings(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	chosen := rx.New("")
 	rx.WatchSync(ctx, func(t *rx.Track) { chosen.Set(string(s(t).By)) })
-	shape := func(t *rx.Track) string { return strings.Join(s(t).groupings(), ",") }
+	shape := func(t *rx.Track) string {
+		var keys []string
+		for _, by := range s(t).Ways {
+			keys = append(keys, string(by))
+		}
+		return strings.Join(keys, ",")
+	}
 	return h.WithContext(ctx, h.Key(shape, func(ctx context.Context, keys string) h.Node {
 		return design.Segmented(ctx, kit.SegmentedOpts{
 			Common: kit.Common{ID: "view"}, Label: kit.Msg("web.accounts.view"), Value: chosen,
-			Options:  options("web.accounts.view.", strings.Split(keys, ",")...),
+			Options:  design.WordOptions("web.accounts.view.", strings.Split(keys, ",")...),
 			OnChange: p.groupBy,
 		})
 	}))
 }
 
-// groupings are the ways this household can put its accounts together.
-func (s sheet) groupings() []string {
-	out := []string{string(accounts.ByKind), string(accounts.ByBank)}
-	if s.HasGroups || s.By == accounts.ByGroup {
-		out = append(out, string(accounts.ByGroup))
-	}
-	return out
-}
+// canGroup reports whether there is a choice of how to put the accounts together. With one way only there is nothing to
+// choose.
+func (s sheet) canGroup() bool { return s.Accounts > 0 && len(s.Ways) > 1 }
 
 func (p *page) groupBy(by string) {
-	p.put(viewKey, by)
+	design.SetWord(p.rc, viewKey, by)
 	p.folds.Queue(design.RunOpts{Do: func(ctx context.Context) (kernel.Receipt, error) {
 		return p.area.SetGrouping(ctx, accounts.Grouping(by))
 	}})
@@ -115,20 +132,11 @@ func (p *page) groupBy(by string) {
 // groupingEntries are the same choice in the menu of the page.
 func (p *page) groupingEntries(s sheet) []widgets.MenuEntry {
 	out := []widgets.MenuEntry{{Heading: true, Label: kit.Msg("web.accounts.view")}}
-	for _, by := range s.groupings() {
+	for _, by := range s.Ways {
 		out = append(out, widgets.MenuEntry{
-			ID: "by-" + by, Label: kit.Msg("web.accounts.view." + by), Radio: true, Checked: rx.Const(string(s.By) == by),
-			OnSelect: func() { p.groupBy(by) },
+			ID: "by-" + string(by), Label: kit.Msg("web.accounts.view." + string(by)), Radio: true, Checked: rx.Const(s.By == by),
+			OnSelect: func() { p.groupBy(string(by)) },
 		})
-	}
-	return out
-}
-
-// options are choices whose value is the last word of their copy key.
-func options(prefix string, values ...string) []kit.Option {
-	out := make([]kit.Option, len(values))
-	for i, value := range values {
-		out[i] = kit.Option{Value: value, Label: kit.Msg(prefix + value)}
 	}
 	return out
 }
@@ -137,6 +145,7 @@ func options(prefix string, values ...string) []kit.Option {
 type shape struct {
 	found          found
 	member, search string
+	archived       bool
 	sides          int
 	first          accounts.SideKind
 }
@@ -146,6 +155,8 @@ func (s sheet) shape() shape {
 	switch out.found {
 	case nothingOfMember:
 		out.member = s.member()
+	case allArchived:
+		out.archived = s.look.archived
 	case noMatch:
 		out.search = s.look.search
 	case something:
@@ -156,20 +167,25 @@ func (s sheet) shape() shape {
 
 // inUse lists the accounts, or says why there is nothing to list. What is owned and what is owed
 // stand next to each other where there is room, as in a ledger.
-func (p *page) inUse(s rx.Getter[sheet]) h.Node {
+func (p *page) inUse(s rx.Getter[sheet], stage *design.Stage) h.Node {
 	return h.Key(func(t *rx.Track) shape { return s(t).shape() }, func(ctx context.Context, now shape) h.Node {
-		if now.found != something {
+		switch now.found {
+		case something:
+		case onlyArchived:
+			return h.Fragment() // the list of those follows
+		default:
 			return p.nothing(ctx, now)
 		}
 		items := make([]widgets.GridItem, now.sides)
 		for i := range items {
+			side := func(t *rx.Track) accounts.Side {
+				if sides := s(t).Sides; i < len(sides) {
+					return sides[i]
+				}
+				return accounts.Side{}
+			}
 			items[i] = widgets.GridItem{Body: func(ctx context.Context) h.Node {
-				return p.side(ctx, s, func(t *rx.Track) accounts.Side {
-					if sides := s(t).Sides; i < len(sides) {
-						return sides[i]
-					}
-					return accounts.Side{}
-				})
+				return stage.Wrap(ctx, i+1, 0, func(ctx context.Context) h.Node { return p.side(ctx, s, side) })
 			}}
 		}
 		return widgets.Grid(ctx, widgets.GridOpts{Columns: now.sides, Gap: widgets.GapLG, Items: items})
@@ -181,42 +197,47 @@ func (p *page) nothing(ctx context.Context, now shape) h.Node {
 	switch now.found {
 	case noMatch:
 		o.Title = kit.Msg("web.accounts.find.none", i18n.Str("text", now.search))
-		o.Actions = []widgets.Action{{ID: "clear", Label: kit.Msg("web.accounts.find.clear"), Variant: kit.Secondary, OnClick: func() { p.put(design.SearchKey, "") }}}
-		return h.Div(h.Role("status"), h.Aria("live", "polite"), design.EmptyState(ctx, o))
+		o.Actions = []widgets.Action{{ID: "clear", Label: kit.Msg("web.accounts.find.clear"), Variant: kit.Secondary, OnClick: func() { design.SetWord(p.rc, design.SearchKey, "") }}}
+		return design.NothingFound(ctx, o)
 	case nothingOfMember:
-		o.Title = kit.Msg("web.accounts.member.none", i18n.Str("member", now.member))
-		o.Actions = []widgets.Action{{ID: "everyone", Label: kit.Msg("web.accounts.member.all"), Variant: kit.Secondary, OnClick: func() { p.put(design.MemberKey, "") }}}
+		o.Title = kit.Msg("web.accounts.member.none", design.Named("member", now.member))
+		o.Actions = []widgets.Action{{ID: "everyone", Label: kit.Msg("web.accounts.member.all"), Variant: kit.Secondary, OnClick: func() { design.SetWord(p.rc, design.MemberKey, "") }}}
+	case allArchived:
+		o = p.emptyAccounts(true, true, now.archived)
 	default:
-		o.Title = kit.Msg("web.accounts.empty.look")
-		if p.data.Peek().CanEdit {
-			o.Title, o.Text = kit.Msg("web.accounts.empty.title"), kit.Msg("web.accounts.empty.text")
-			o.Actions = []widgets.Action{{ID: "add", Label: kit.Msg("web.accounts.add"), OnClick: func() { p.open(panel{verb: openVerb, id: design.OpenNew}) }}}
-		}
+		o = p.emptyAccounts(p.data.Peek().CanEdit, false, false)
 	}
 	return design.EmptyState(ctx, o)
+}
+
+func (p *page) emptyAccounts(canEdit, putAway, showArchived bool) widgets.EmptyOpts {
+	o := widgets.EmptyOpts{HeadingLevel: 2}
+	if putAway {
+		o.Title = kit.Msg("web.accounts.archived.all")
+		if !showArchived {
+			o.Actions = []widgets.Action{{ID: "archived", Label: kit.Msg("web.accounts.archived.show"), Variant: kit.Secondary, OnClick: func() { design.SetWord(p.rc, archivedKey, "1") }}}
+		}
+		return o
+	}
+	o.Title = kit.Msg("web.accounts.empty.look")
+	if canEdit {
+		o.Title, o.Text = kit.Msg("web.accounts.empty.title"), kit.Msg("web.accounts.empty.text")
+		o.Actions = []widgets.Action{{ID: "add", Label: kit.Msg("web.accounts.add"), OnClick: func() { p.open(panel{verb: openVerb, id: design.OpenNew}) }}}
+	}
+	return o
 }
 
 func (p *page) side(ctx context.Context, s rx.Getter[sheet], side rx.Getter[accounts.Side]) h.Node {
 	o := design.RowsOpts{
 		Label: kit.Msg("web.accounts.title"), OnFold: p.fold, Pointed: p.pointed,
-		Groups: func(t *rx.Track) []design.Group { return p.groups(ctx, s(t), side(t)) },
+		Groups:      func(t *rx.Track) []design.Group { return p.groups(ctx, s(t), side(t)) },
+		MissingSaid: func(t *rx.Track) bool { return s(t).saysRates(ctx) },
 	}
 	if kind := side(rx.Untracked()).Kind; kind != accounts.Everything {
-		o.Title = kit.Msg("web.accounts." + string(kind))
-		o.Total = func(t *rx.Track) *kernel.Total { return sumOf(side(t)) }
+		o.Title = kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, "web.accounts."+string(kind)+whose(s(t))) })
+		o.Total = func(t *rx.Track) *kernel.Total { return side(t).Total }
 	}
 	return design.Rows(ctx, o)
-}
-
-// sumOf is the total of a side, or nil when none of its amounts could be counted: $0.00 would say
-// that there is nothing.
-func sumOf(side accounts.Side) *kernel.Total {
-	for _, group := range side.Groups {
-		if group.Total != nil {
-			return &side.Total
-		}
-	}
-	return nil
 }
 
 func (p *page) fold(id string, folded bool) {
@@ -234,7 +255,7 @@ func (p *page) groups(ctx context.Context, s sheet, side accounts.Side) []design
 		if group.OwnGroupID != "" && s.CanEdit {
 			at := panel{verb: openVerb, id: groupsID, sub: group.OwnGroupID}
 			item.Action = &widgets.Action{ID: "edit-" + group.ID, Label: kit.Msg("web.accounts.entry.edit"), Variant: kit.Ghost, Href: at.href()}
-			item.ActionLabel = kit.Msg("web.accounts.entry.editOf", i18n.Str("name", item.Title))
+			item.ActionLabel = kit.Msg("web.accounts.entry.editOf", design.Named("name", item.Title))
 		}
 		out[i] = item
 	}
@@ -265,9 +286,9 @@ func subtotal(ctx context.Context, group accounts.Group) (*kernel.Total, string)
 	case len(group.Parts) == 0:
 		return nil, ""
 	case group.Total == nil:
-		return nil, i18n.T(ctx, "web.accounts.parts.noRate", i18n.Str("amounts", listed(ctx, held)))
+		return nil, i18n.T(ctx, "web.accounts.parts.noRate", i18n.Str("amounts", design.Listed(ctx, held)))
 	case len(group.Parts) > 1:
-		return group.Total, listed(ctx, held)
+		return group.Total, design.Listed(ctx, held)
 	case group.Parts[0].Currency != group.Total.Amount.Currency:
 		return &kernel.Total{Amount: group.Parts[0]}, about(ctx, group.Total.Amount)
 	}

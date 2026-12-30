@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/importtrail"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/settings"
@@ -269,6 +270,28 @@ func TestATypedPaymentWithAnotherNameOrDayIsAskedAbout(t *testing.T) {
 	// The answer is remembered.
 	if r = h.read("again", "checking", "06/15/2026,SQ *BLUE BTL,-5.50\n"); r.Counts != (Counts{Lines: 1, Here: 1}) {
 		t.Errorf("got %+v", r.Counts)
+	}
+}
+
+// Duplicates lists the same pair when nobody was asked: another device imported the file. Here somebody answered.
+func TestWhatIsAnotherPaymentIsNoQuestionOnDuplicates(t *testing.T) {
+	for _, asked := range []bool{true, false} {
+		h := newHome(t)
+		if asked {
+			h.typed("hand", on(time.June, 13), "Blue Bottle", -5_50)
+		}
+		r := h.read("june", "checking", "06/15/2026,SQ *BLUE BTL,-5.50\n")
+		if asked {
+			h.decide("june", Decision{Kind: Separate}, r.Lines.Need[0].ID)
+		}
+		h.add("june")
+		if !asked {
+			h.typed("hand", on(time.June, 13), "Blue Bottle", -5_50)
+		}
+		all, err := kernel.Query(t.Context(), h.Kernel, kernelread.KeptCopies)
+		if err != nil || len(all) != 1 || all[0].Apart != asked {
+			t.Errorf("asked %v: got %+v, %v", asked, all, err)
+		}
 	}
 }
 
@@ -801,6 +824,49 @@ func TestTakeBackAfterSixImportsReloadAndDuplicateCategoryNames(t *testing.T) {
 		txns := kerneltest.All(t, h.Fixture, kernel.Transactions)
 		if len(txns) != 1 || txns[0].CategoryID != "food-dup" {
 			t.Errorf("booked category %q, want food-dup", txns[0].CategoryID)
+		}
+	})
+
+	t.Run("joining a transfer clears category, splits, money back, bill and subscription", func(t *testing.T) {
+		h := newHome(t)
+		kerneltest.Seed(t, h.Fixture, kernel.Transactions, domain.Transaction{
+			ID: "sav-in", AccountID: "savings", Date: on(time.June, 15), Desc: "Transfer",
+			Amount: money.New(250_00, "USD"), CategoryID: "food", MoneyBack: true,
+			BillAccountID: "card", SubscriptionName: "Gym",
+		})
+		r := h.read("join", "checking", "06/15/2026,TO SAVINGS,-250.00\n")
+		line := slices.Concat(r.Lines.Need, r.Lines.New, r.Lines.Here, r.Lines.Left)[0]
+		h.decide("join", Decision{Kind: Transfer, TransactionID: "sav-in"}, line.ID)
+		h.add("join")
+
+		got := h.transaction("sav-in")
+		if got.HasTransferExtras() {
+			t.Fatalf("transfer leg still carries payment extras: %+v", got)
+		}
+		if got.CategoryID != "" || len(got.Splits) != 0 || got.MoneyBack || got.BillAccountID != "" || got.SubscriptionName != "" {
+			t.Fatalf("expected all payment extras cleared, got %+v", got)
+		}
+		h.ok(h.s.TakeBack(t.Context(), "join", ChangedAsk))
+		restored := h.transaction("sav-in")
+		if restored.IsTransfer() || restored.CategoryID != "food" || !restored.MoneyBack || restored.BillAccountID != "card" || restored.SubscriptionName != "Gym" {
+			t.Fatalf("TakeBack did not restore joined transaction: %+v", restored)
+		}
+	})
+
+	t.Run("income category is refused on outgoing statement line and receipt part", func(t *testing.T) {
+		h := newHome(t)
+		r := h.read("dir", "checking", "06/15/2026,SHOP,-18.00\n")
+		if _, err := h.s.Categorize(t.Context(), "dir", "pay", r.Lines.New[0].ID); !errors.Is(err, kernel.ErrInvalid) {
+			t.Fatalf("Categorize accepted income category on outgoing statement line: %v", err)
+		}
+		if _, err := h.s.EditLine(t.Context(), "dir", LineEdit{
+			ID: r.Lines.New[0].ID, Day: on(time.June, 15), Text: "SHOP", Amount: usd(-18_00), CategoryID: "pay",
+		}); !errors.Is(err, kernel.ErrInvalid) {
+			t.Fatalf("EditLine accepted income category on outgoing statement line: %v", err)
+		}
+		rec := h.receipt("rec-dir", "SHOP\n06/15/2026\nItem 18.00\nTOTAL 18.00\n", File{})
+		if _, err := h.s.Categorize(t.Context(), "rec-dir", "pay", rec.Receipt.Lines[0].ID); !errors.Is(err, kernel.ErrInvalid) {
+			t.Fatalf("Categorize accepted income category on receipt part: %v", err)
 		}
 	})
 }

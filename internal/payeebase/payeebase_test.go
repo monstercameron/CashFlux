@@ -94,3 +94,18 @@ func TestTypicalIgnoresOtherMerchantsAndIncome(t *testing.T) {
 		t.Errorf("Typical = %d,%v want 1599,true — Hulu and the refund must not count", got, ok)
 	}
 }
+
+// 5,000 yen are not 100 times the 50 dollars that the same shop usually takes.
+func TestTypicalComparesOneCurrency(t *testing.T) {
+	var txns []domain.Transaction
+	for _, id := range []string{"1", "2", "3", "4"} {
+		txns = append(txns, exp(id, "Shop", 5000))
+	}
+	abroad := domain.Transaction{ID: "yen", Payee: "Shop", Amount: money.New(-5000, "JPY")}
+	if got, ok := Typical(append(txns, abroad), abroad); ok {
+		t.Errorf("yen are measured by dollars: %d", got)
+	}
+	if got, ok := Typical(append(txns, abroad), txns[0]); !ok || got != 5000 {
+		t.Errorf("dollars: %d %v", got, ok)
+	}
+}

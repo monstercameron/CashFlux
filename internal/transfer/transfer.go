@@ -113,7 +113,7 @@ func Amounts(from, to domain.Account, amount, received int64, rates currency.Rat
 		arriving.Amount = received
 		if received == 0 {
 			if arriving, err = rates.Convert(src, dstCode); err != nil {
-				if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+				if currency.NoRate(err) {
 					return money.Money{}, money.Money{}, fmt.Errorf("%w: %s to %s: %w", ErrNoRate, src.Currency, dstCode, err)
 				}
 				return money.Money{}, money.Money{}, fmt.Errorf("%w: %s to %s: %w", ErrAmount, src.Currency, dstCode, err)
@@ -146,10 +146,21 @@ func CanReceive(account domain.Account) bool {
 	return !account.Archived && account.Type != domain.TypeProperty && account.Type != domain.TypeVehicle
 }
 
+// MonthlySweep and MonthlyRoundUp, a "|" and a month as in "2026-04" are the Details.ID of the transfers that a household makes
+// once a month, so that a month is moved once however many devices start. They are the same in every household, so whoever
+// joins two of them has to tell theirs apart (package datasetmerge).
+const (
+	MonthlySweep   = "monthly-sweep"
+	MonthlyRoundUp = "monthly-round-up"
+)
+
+// RowPrefix starts the id of every row that is made here.
+const RowPrefix = "transfer-"
+
 // RowID is the id of one of the transactions of a transfer: "out", "in" or "fee".
 func RowID(id, side string) string {
 	sum := sha256.Sum256([]byte(id))
-	return "transfer-" + hex.EncodeToString(sum[:16]) + "-" + side
+	return RowPrefix + hex.EncodeToString(sum[:16]) + "-" + side
 }
 
 // groupID also depends on what is moved, so that an id used for two different transfers is noticed.

@@ -53,7 +53,7 @@ func setupAIWireEnv(t *testing.T, cfg Config, upstream http.HandlerFunc) (*Frame
 	}); err != nil {
 		t.Fatal(err)
 	}
-	tok := mintTestSession(t, Config{SessionKey: "0123456789abcdef0123456789abcdef"}, "ai-paid", 5*time.Minute)
+	tok := signedInAs(t, Config{SessionKey: "0123456789abcdef0123456789abcdef"}, st, "ai-paid", 5*time.Minute)
 	return frame, srv, st, tok
 }
 
@@ -65,7 +65,7 @@ func TestAIWireAuthAndEntitlementGuards(t *testing.T) {
 	if err := st.UpsertUser(User{ID: "ai-unpaid", Provider: "local", Subject: "unpaid", CreatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
-	unpaidTok := mintTestSession(t, Config{SessionKey: "0123456789abcdef0123456789abcdef"}, "ai-unpaid", 5*time.Minute)
+	unpaidTok := signedInAs(t, Config{SessionKey: "0123456789abcdef0123456789abcdef"}, st, "ai-unpaid", 5*time.Minute)
 	ctx := context.Background()
 	anon := accountrpc.NewClient(srv.URL, nil)
 	unpaid := accountrpc.NewClient(srv.URL, func() string { return unpaidTok })
@@ -312,7 +312,7 @@ func TestAIWireSharedLimitsStreamStopExpiryAndCORS(t *testing.T) {
 
 func TestAIWireStreamStopsOnStopSignalAndExpiry(t *testing.T) {
 	started := make(chan struct{}, 2)
-	frame, srv, _, tok := setupAIWireEnv(t, Config{}, func(w http.ResponseWriter, r *http.Request) {
+	frame, srv, st, tok := setupAIWireEnv(t, Config{}, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/responses" {
 			started <- struct{}{}
 			w.Header().Set("Content-Type", "text/event-stream")
@@ -334,7 +334,7 @@ func TestAIWireStreamStopsOnStopSignalAndExpiry(t *testing.T) {
 	}
 	// 1. Wire ends an active stream when the session of the caller is over.
 	// Use >1s TTL because JWT exp is whole epoch seconds.
-	shortTok := mintTestSession(t, Config{SessionKey: "0123456789abcdef0123456789abcdef"}, "ai-paid", 2*time.Second)
+	shortTok := signedInAs(t, Config{SessionKey: "0123456789abcdef0123456789abcdef"}, st, "ai-paid", 2*time.Second)
 	expClient := accountrpc.NewClient(srv.URL, func() string { return shortTok })
 	expDone := make(chan error, 1)
 	go func() {

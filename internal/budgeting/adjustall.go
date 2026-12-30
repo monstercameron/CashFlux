@@ -6,9 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"time"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -29,25 +27,6 @@ type AdjustLine struct {
 	Budget domain.Budget
 	Before int64 // minor units, the budget's own currency
 	After  int64
-}
-
-// AdjustBasesAt snapshots each budget's recorded base in the edited period.
-// A permanent percentage edit must scale that period's plan, even when a later
-// standing limit differs. The application still owns and preserves the history.
-func AdjustBasesAt(budgets []domain.Budget, periodStart func(domain.Budget) time.Time) ([]domain.Budget, error) {
-	if periodStart == nil {
-		return nil, fmt.Errorf("adjustment period is required")
-	}
-	out := make([]domain.Budget, len(budgets))
-	for i, b := range budgets {
-		base, err := BudgetBaseAt(b, periodStart(b))
-		if err != nil {
-			return nil, fmt.Errorf("adjustment base: %w", err)
-		}
-		b.Limit = base
-		out[i] = b
-	}
-	return out, nil
 }
 
 // Delta is the change to this budget's limit; negative means a reduction.
@@ -93,13 +72,13 @@ func AdjustOverlaysAt(budgets []domain.Budget, in ViewInput) AdjustOverlays {
 	for _, b := range budgets {
 		in.Period = view.Own(b)
 		if v := EvaluateViewBudget(b, in); v.Valid {
-			if overlay, err := money.Sub(v.Status.Limit.Amount, b.Limit.Amount); err == nil {
+			if overlay, err := money.Sub(v.Status.Limit.Amount, v.Status.Base.Amount); err == nil {
 				out[b.ID] = overlay
 			}
 			continue
 		}
-		if !in.Carries(b) && !in.PoolRollover {
-			start, _ := PeriodRangeAnchored(b.Period, in.Period.Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
+		if !in.CarriesOn(b, in.Period.Anchor) && !in.PoolRollover {
+			start, _ := RangeOn(b, in.Period.Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
 			out[b.ID] = b.PeriodBoost(start)
 		}
 	}
@@ -158,77 +137,8 @@ type AdjustNormalizedLine struct {
 	After    money.Money
 }
 
-// AdjustAllPreviewNormalized builds an adjustment preview whose totals compare
-// budgets at the same period cadence and in rates.Base. Each budget's actual
-// write remains in its own cadence; only the displayed comparison is normalized.
-func AdjustAllPreviewNormalized(budgets []domain.Budget, pct float64, scope AdjustScope, overlays AdjustOverlays, viewedPeriod domain.Period, rates currency.Rates) (AdjustPreview, error) {
-	p := AdjustAllPreviewFor(budgets, pct, scope, overlays)
-	if p.Error != nil {
-		return p, p.Error
-	}
-	p.NormalizedPeriod = viewedPeriod
-	p.NormalizedBefore = money.Zero(rates.Base)
-	p.NormalizedAfter = money.Zero(rates.Base)
-	p.NormalizedLines = make([]AdjustNormalizedLine, 0, len(p.Lines))
-	for _, line := range p.Lines {
-		before := money.New(line.Before, line.Budget.Limit.Currency)
-		after := money.New(line.After, line.Budget.Limit.Currency)
-		if before.Currency == "" {
-			before.Currency = rates.Base
-			after.Currency = rates.Base
-		}
-		before, err := PeriodEquivalent(before, line.Budget.Period, viewedPeriod)
-		if err != nil {
-			return AdjustPreview{}, fmt.Errorf("budget %q before amount: %w", line.Budget.ID, err)
-		}
-		after, err = PeriodEquivalent(after, line.Budget.Period, viewedPeriod)
-		if err != nil {
-			return AdjustPreview{}, fmt.Errorf("budget %q after amount: %w", line.Budget.ID, err)
-		}
-		before, err = rates.Convert(before, rates.Base)
-		if err != nil {
-			return AdjustPreview{}, fmt.Errorf("budget %q before currency conversion: %w", line.Budget.ID, err)
-		}
-		after, err = rates.Convert(after, rates.Base)
-		if err != nil {
-			return AdjustPreview{}, fmt.Errorf("budget %q after currency conversion: %w", line.Budget.ID, err)
-		}
-		p.NormalizedBefore, err = p.NormalizedBefore.Add(before)
-		if err != nil {
-			return AdjustPreview{}, fmt.Errorf("sum normalized before amounts: %w", err)
-		}
-		p.NormalizedAfter, err = p.NormalizedAfter.Add(after)
-		if err != nil {
-			return AdjustPreview{}, fmt.Errorf("sum normalized after amounts: %w", err)
-		}
-		p.NormalizedLines = append(p.NormalizedLines, AdjustNormalizedLine{BudgetID: line.Budget.ID, Name: line.Budget.Name, Before: before, After: after})
-	}
-	return p, nil
-}
-
-// SkippedFor returns the budgets left out for one reason.
-func (p AdjustPreview) SkippedFor(reason SkipReason) []AdjustSkip {
-	var out []AdjustSkip
-	for _, s := range p.Skipped {
-		if s.Reason == reason {
-			out = append(out, s)
-		}
-	}
-	return out
-}
-
 // Count is how many budgets the adjustment touches.
 func (p AdjustPreview) Count() int { return len(p.Lines) }
-
-// TotalDelta is the change to the household's total budgeted amount.
-func (p AdjustPreview) TotalDelta() int64 { return p.TotalAfter - p.TotalBefore }
-
-// ValidAdjustPct reports whether pct is an adjustment the form may apply: a real
-// change, within bounds. Zero is rejected as a no-op rather than silently
-// rewriting every budget to itself.
-func ValidAdjustPct(pct float64) bool {
-	return pct != 0 && pct >= AdjustMinPct && pct <= AdjustMaxPct && !math.IsNaN(pct)
-}
 
 // IsLargeAdjust reports whether an adjustment is consequential enough to ask
 // about explicitly: any reduction (money coming out of every plan at once) or a
@@ -260,17 +170,6 @@ func (s AdjustScope) Valid() bool { return s == AdjustThisPeriod || s == AdjustE
 
 // IsPermanent reports whether the scope outlives the period being viewed.
 func (s AdjustScope) IsPermanent() bool { return s == AdjustEveryPeriod }
-
-// AdjustNeedsAck reports whether an adjustment must be acknowledged before it is
-// applied, rather than merely previewed.
-//
-// A change to every future period always needs one, whatever its size (C671):
-// what makes that write consequential is its reach, not its magnitude, and
-// magnitude was the only thing the old rule could see. A this-period change is
-// still gated on size, because it reverts on its own.
-func AdjustNeedsAck(pct float64, scope AdjustScope) bool {
-	return scope.IsPermanent() || IsLargeAdjust(pct)
-}
 
 // AdjustAllPreviewFor computes the before/after for an adjustment under a given
 // scope, on the figure that scope will actually write.
@@ -325,6 +224,10 @@ func AdjustAllPreviewFor(budgets []domain.Budget, pct float64, scope AdjustScope
 func AdjustAllPreviewBPS(budgets []domain.Budget, basisPoints int64, scope AdjustScope, overlays AdjustOverlays) AdjustPreview {
 	var p AdjustPreview
 	for _, b := range budgets {
+		if b.TrackingOnly {
+			p.Skipped = append(p.Skipped, AdjustSkip{Budget: b, Reason: SkipNothingToScale})
+			continue
+		}
 		reject := func(err error) {
 			p.Error = errors.Join(p.Error, fmt.Errorf("adjust budget %q: %w", b.ID, err))
 			p.Skipped = append(p.Skipped, AdjustSkip{Budget: b, Reason: SkipInvalidArithmetic})
@@ -387,25 +290,6 @@ func AdjustAllPreviewBPS(budgets []domain.Budget, basisPoints int64, scope Adjus
 		p.Currency = ""
 	}
 	return p
-}
-
-// AdjustedLimit is the compatibility form of AdjustedLimitBPS. It leaves the
-// limit unchanged on invalid arithmetic. Write previews use the checked form and
-// expose Error, so a rejected adjustment cannot be acknowledged as successful.
-func AdjustedLimit(limit int64, pct float64) int64 {
-	result, err := adjustedLimitChecked(limit, pct)
-	if err != nil {
-		return limit
-	}
-	return result
-}
-
-func adjustedLimitChecked(limit int64, pct float64) (int64, error) {
-	basisPoints, err := PercentHundredths(pct)
-	if err != nil {
-		return 0, err
-	}
-	return AdjustedLimitBPS(limit, basisPoints)
 }
 
 // PercentHundredths returns a typed percentage in hundredths of a percent, reading it as the decimal

@@ -279,9 +279,9 @@ type Kept struct {
 	// In and Out follow the rules of Month. Left is their difference and never negative: Case says
 	// which of them is larger.
 	In, Out, Left money.Money
-	// Loans is what went to loans in an average month and is not in Out, because it was booked as
-	// transfers. Out and Loans together are Reserve.Month. Nil when nothing did.
-	Loans *money.Money
+	// Debts is what an average month paid to loans, and to cards beyond what was bought with them. It is not
+	// in Out, because it was booked as transfers. Out and Debts together are Reserve.Month. Nil when nothing did.
+	Debts *money.Money
 	// Percent is Left as a part of In, in hundredths of a percent, for Keeps.
 	Percent int
 	// Short is how much more would have to be kept a month to be good, nil when it is good.
@@ -304,10 +304,10 @@ type Habit struct {
 // Reserve is how long cash and savings would last with nothing coming in.
 type Reserve struct {
 	// Cash is what can be spent now: checking, debit, savings and cash accounts in use, unless they are
-	// left out by choice. It is negative when they are overdrawn.
+	// left out by choice, locked or overdrawn. It is never negative.
 	Cash money.Money
-	// Month is what has to be paid in an average month: spending as in Month, and loan payments, also
-	// when they are booked as transfers.
+	// Month is what an average month takes out of the accounts: spending as in Month, loan payments, also
+	// when they are booked as transfers, and what is paid to cards beyond what was bought with them.
 	Month money.Money
 	// Tenths is how long Cash lasts, in tenths of a month, and 0 without cash.
 	Tenths int64
@@ -332,7 +332,8 @@ const (
 // Payments is what debts take of the income of an average month.
 type Payments struct {
 	Case PaymentsCase
-	// Month is the sum of the smallest payments that debts ask for, and Income is Kept.In.
+	// Month is the sum of the smallest payments that debts ask for, and of the bills of debts for which nobody
+	// saved one. Income is Kept.In.
 	Month, Income money.Money
 	// Percent is Month as a part of Income, in hundredths of a percent, for Pays.
 	Percent int

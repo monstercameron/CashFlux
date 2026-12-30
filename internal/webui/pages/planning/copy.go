@@ -3,14 +3,14 @@
 package planning
 
 import (
-	"maps"
-
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // Copy is the wording of the page.
 var Copy = i18n.Catalog{
-	Messages: together(nowCopy, laterCopy),
+	Messages: design.JoinTexts(nowCopy, laterCopy),
 	Plurals: map[string]i18n.PluralForms{
 		"web.planning.cash.others.out": {One: "And {count} smaller payment", Other: "And {count} smaller payments"},
 		"web.planning.cash.others.in":  {One: "And {count} smaller amount that comes in", Other: "And {count} smaller amounts that come in"},
@@ -28,15 +28,6 @@ var Copy = i18n.Catalog{
 	},
 }
 
-// together makes one list of the wording in several files.
-func together(parts ...map[string]string) map[string]string {
-	out := map[string]string{}
-	for _, part := range parts {
-		maps.Copy(out, part)
-	}
-	return out
-}
-
 // nowCopy is the wording of the page, of Cash and of Purchase.
 var nowCopy = map[string]string{
 	"web.planning.title":           "Planning",
@@ -46,12 +37,10 @@ var nowCopy = map[string]string{
 	"web.planning.view.purchase":   "Purchase",
 	"web.planning.view.year":       "Year ahead",
 	"web.planning.view.retirement": "Retirement",
-	"web.planning.on":              "on {day}",
 	"web.planning.about":           "About {amount}",
 	"web.planning.partial":         "That leaves out amounts in {currencies}, which have no exchange rate.",
-	"web.planning.noRate":          "Your accounts are in {currencies}, which has no exchange rate. Add one to see what lies ahead.",
+	"web.planning.noRate":          "Your accounts are in {currencies}, and there is no exchange rate. Add one to see what lies ahead.",
 	"web.planning.rate":            "Add rate for {currencies}",
-	"web.planning.sep":             ", ",
 	"web.planning.noPace":          "A whole month of records is needed to look ahead. You have one {day}.",
 	"web.planning.noPace.now":      "Until then, choose \"Now\".",
 	"web.planning.empty.title":     "Try a decision before you make it",
@@ -82,14 +71,15 @@ var nowCopy = map[string]string{
 	"web.planning.cash.mark.low":       "Lowest: {amount} {day}",
 	"web.planning.cash.mark.short":     "{amount} short {day}",
 	"web.planning.cash.tonight":        "At the end of today",
-	"web.planning.cash.late":           "{name}, overdue",
+	"web.planning.cash.late":           "{name}, late",
 	"web.planning.cash.open":           "See the day in Bills",
 	"web.planning.cash.kept":           "You want to keep at least {amount}.",
 	"web.planning.cash.change":         "Change what you keep",
 	"web.planning.cash.set":            "Set an amount to keep",
 	"web.planning.cash.moves":          "What moves it most",
 	"web.planning.cash.bills":          "All bills",
-	"web.planning.cash.overdue":        "Overdue since {day}",
+	"web.planning.cash.overdue":        "Was due {day}",
+	"web.planning.cash.since":          "Due since {day}",
 	"web.planning.cash.start":          "In your accounts now",
 	"web.planning.cash.start.tonight":  "{amount} tonight, after what is due today",
 	"web.planning.cash.in":             "Comes in",
@@ -102,7 +92,7 @@ var nowCopy = map[string]string{
 	"web.planning.buy.pace":              "You usually keep about {amount} a month.",
 	"web.planning.buy.pace.debts":        "You usually keep about {amount} a month, and about {debts} of debt payments go out of that.",
 	"web.planning.buy.never.debts":       "It never fits at your usual pace: you usually keep about {amount} a month, and about {debts} of debt payments go out of that.",
-	"web.planning.sum.interest":          "Interest you owe and do not pay",
+	"web.planning.sum.interest":          "Interest that counts as spending already",
 	"web.planning.sum.debts":             "Debt payments until then",
 	"web.planning.buy.now":               "Yes. You would still have {amount} to spend until {day}.",
 	"web.planning.buy.but.bill":          "Yes, but {day} you would be {amount} short for {name}.",
@@ -131,6 +121,13 @@ var nowCopy = map[string]string{
 	"web.planning.buy.short":             "Not now. You are {amount} short.",
 	"web.planning.buy.shortThen":         "Not in {month}. You would be about {amount} short.",
 	"web.planning.buy.by":                "At your usual pace it fits in {month}.",
+	"web.planning.buy.sooner.now":        "It fits now, with {left} left to spend until {day}. In {month} you would be about {amount} short.",
+	"web.planning.buy.sooner":            "It fits in {first}, with about {left} left to spend. In {month} you would be about {amount} short.",
+	"web.planning.buy.again":             "At your usual pace it fits again in {month}.",
+	"web.planning.buy.less.overspent":    "About {amount} more goes out than comes in each month.",
+	"web.planning.buy.less.even":         "About as much goes out as comes in each month.",
+	"web.planning.buy.less.goals":        "Your goals ask for a part of the {amount} that is left each month.",
+	"web.planning.buy.less.long":         "Only about {amount} is left each month.",
 	"web.planning.buy.never.overspent":   "It never fits at your usual pace: about {amount} more goes out than comes in each month.",
 	"web.planning.buy.never.even":        "It never fits at your usual pace: about as much goes out as comes in each month.",
 	"web.planning.buy.never.goals":       "It never fits at your usual pace: your goals ask for a part of the {amount} that is left each month.",
@@ -140,7 +137,7 @@ var nowCopy = map[string]string{
 	"web.planning.buy.when":              "When",
 	"web.planning.buy.whenNow":           "Now",
 	"web.planning.buy.goal":              "Save up for it",
-	"web.planning.sum":                   "How it adds up",
+	"web.planning.sum":                   "How this adds up",
 	"web.planning.sum.free":              "To spend now",
 	"web.planning.sum.goals":             "Set aside for goals until then",
 	"web.planning.sum.keep":              "For the amount you keep",

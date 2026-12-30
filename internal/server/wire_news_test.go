@@ -185,7 +185,7 @@ func TestWatchEndsOnLifecycleEventsAndReleasesSlots(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		return mintTestSession(t, cfg, id, 2*time.Minute)
+		return signedInAs(t, cfg, st, id, 2*time.Minute)
 	}
 
 	t.Run("slot limit and client leaving", func(t *testing.T) {
@@ -217,9 +217,9 @@ func TestWatchEndsOnLifecycleEventsAndReleasesSlots(t *testing.T) {
 
 	t.Run("session token expiry", func(t *testing.T) {
 		seedActiveUser("u-exp")
-		// Session token exp is integer Unix seconds, so use >1s to open first
-		// and then expire mid-stream.
-		shortTok := mintTestSession(t, cfg, "u-exp", 1500*time.Millisecond)
+		// A session ends on a whole second, up to one second early. What is left has to be enough to open the
+		// stream on a busy computer, so that it expires in the middle.
+		shortTok := signedInAs(t, cfg, st, "u-exp", 2500*time.Millisecond)
 		c := syncrpc.NewClient(baseURL, func() string { return shortTok })
 		done := make(chan error, 1)
 		start := time.Now()
@@ -227,15 +227,17 @@ func TestWatchEndsOnLifecycleEventsAndReleasesSlots(t *testing.T) {
 		waitForWatcherCount(t, blobSvc, "u-exp", 1)
 		select {
 		case err := <-done:
-			// Wire ends the request at ExpiresAt, and Werks then closes the
-			// connection without an end event.
-			if !errors.Is(err, syncrpc.ErrStreamLost) {
-				t.Fatalf("expired Watch err = %v, want ErrStreamLost", err)
+			// Either Wire cancels the request at ExpiresAt (closing the stream without an end
+			// event -> ErrStreamLost), or watchLoop's periodic watchAccessCheck sees the expired
+			// token first (-> ErrUnauthenticated). Both end the stream cleanly and cause websync
+			// to renew and reconnect; see also wire_ai_test.go.
+			if !errors.Is(err, syncrpc.ErrStreamLost) && !errors.Is(err, syncrpc.ErrUnauthenticated) {
+				t.Fatalf("expired Watch err = %v, want ErrStreamLost or ErrUnauthenticated", err)
 			}
-		case <-time.After(4 * time.Second):
+		case <-time.After(5 * time.Second):
 			t.Fatal("expired Watch did not end")
 		}
-		if elapsed := time.Since(start); elapsed > 3500*time.Millisecond {
+		if elapsed := time.Since(start); elapsed > 4500*time.Millisecond {
 			t.Fatalf("expired Watch took %v", elapsed)
 		}
 		waitForWatcherCount(t, blobSvc, "u-exp", 0)

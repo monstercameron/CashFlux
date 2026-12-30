@@ -85,7 +85,7 @@ func (b Base) Changes(records []store.RecordChange, generation string, pause fun
 		if err != nil {
 			return Save{}, fmt.Errorf("write a changed record: %w", err)
 		}
-		values[key] = string(encoded)
+		values[key] = withSum(encoded)
 		node.Keys = append(node.Keys, key)
 		if len(node.Keys)%32 == 0 {
 			pause()
@@ -96,7 +96,7 @@ func (b Base) Changes(records []store.RecordChange, generation string, pause fun
 	if err != nil {
 		return Save{}, fmt.Errorf("write the list of changed records: %w", err)
 	}
-	values[tail] = string(encoded)
+	values[tail] = withSum(encoded)
 	next := b
 	next.head = Head{Version: 1, Workspace: b.Workspace, BaseHash: b.hash, Generation: generation, Tail: tail, Cursor: node.Through}
 	if encoded, err = json.Marshal(next.head); err != nil {

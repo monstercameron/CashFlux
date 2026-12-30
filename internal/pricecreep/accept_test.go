@@ -7,40 +7,9 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/i18n"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
-
-func TestBudgetFor(t *testing.T) {
-	categories := []domain.Category{{ID: "parent"}, {ID: "child", ParentID: "parent"}, {ID: "other"}}
-	account := func(id string) domain.Account {
-		return domain.Account{ID: id, OwnerID: id, Scope: domain.ScopeIndividual}
-	}
-	budget := func(id, owner, category string) domain.Budget {
-		return domain.Budget{ID: id, OwnerID: owner, Scope: domain.ScopeIndividual, CategoryID: category}
-	}
-	saving := budget("a-saving", "alice", "child")
-	saving.Direction = domain.DirectionSave
-	budgets := []domain.Budget{saving, budget("a-bob", "bob", "child"), budget("b-parent", "alice", "parent"), budget("c-child", "alice", "child")}
-	for name, tc := range map[string]struct{ account, category, want string }{
-		"the exact category first": {"alice", "child", "c-child"},
-		"the category above":       {"alice", "parent", "b-parent"},
-		"another owner":            {"bob", "child", "a-bob"},
-		"nobody tracks it":         {"alice", "other", ""},
-		"no category":              {"alice", "", ""},
-		"no account":               {"", "child", ""},
-	} {
-		got, ok := BudgetFor(domain.Recurring{AccountID: tc.account, CategoryID: tc.category},
-			[]domain.Account{account("alice"), account("bob")}, categories, budgets)
-		if got.ID != tc.want || ok != (tc.want != "") {
-			t.Errorf("%s: %q, %v", name, got.ID, ok)
-		}
-	}
-	got, _ := BudgetFor(domain.Recurring{AccountID: "alice", CategoryID: "child"}, []domain.Account{account("alice")}, categories, budgets[:3])
-	if got.ID != "b-parent" {
-		t.Errorf("without a budget of its own: %q", got.ID)
-	}
-}
 
 func TestRaise(t *testing.T) {
 	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
@@ -82,13 +51,12 @@ func TestTask(t *testing.T) {
 	if task.Notes == "" || task.Notes == "pricecreep.taskNotes" {
 		t.Errorf("notes = %q", task.Notes)
 	}
-	copy := i18n.DefaultBundle()
 	titleKey, _ := task.Custom["titleKey"].(string)
-	if got := copy.T(i18n.English, titleKey, "Internet"); got != "Review the price of Internet" {
+	if got := kerneltext.Say(titleKey, "Internet"); got != "Review the price of Internet" {
 		t.Errorf("titleKey = %q", got)
 	}
 	notesKey, _ := task.Custom["notesKey"].(string)
-	if got := copy.T(i18n.English, notesKey, "Internet"); got == notesKey {
+	if got := kerneltext.Say(notesKey, "Internet"); got == notesKey {
 		t.Error("the note key has no wording")
 	}
 	if cheap := Task("t", domain.Recurring{}, money.New(10, "USD")); cheap.Resolve.MatchToleranceMinor != 1 {

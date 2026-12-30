@@ -134,6 +134,8 @@ type Options struct {
 	// Save writes the dataset to the disk and returns when it is there. Without it a commit counts as
 	// saved.
 	Save func(ctx context.Context) error
+	// GiveTurn returns after the browser had time to draw and to answer a tap; see kernel.Config.
+	GiveTurn func(ctx context.Context) error
 }
 
 // New returns a Host over app.
@@ -150,12 +152,13 @@ func New(app *appstate.App, options Options) (*Host, error) {
 		Storage:    storage{app.Store()},
 		Files:      options.Files,
 		Save:       options.Save,
+		GiveTurn:   options.GiveTurn,
 		Clock:      clock{app},
 		Identity:   identity{app: app, device: device},
 		Log:        app.Log(),
 		Reactions:  reactions(),
 		Invariants: invariants(),
-		Observers:  append([]kernel.Observer{follower{app}, courier{app, host}}, options.Observers...),
+		Observers:  append([]kernel.Observer{follower{app}, kernel.AfterEdit(courier{app, host})}, options.Observers...),
 	})
 	if err != nil {
 		return nil, err
@@ -207,8 +210,8 @@ func New(app *appstate.App, options Options) (*Host, error) {
 		Studio:        studio.New(k, studioDeeds(k)),
 		Tasks:         tasks.New(k),
 		Transactions:  transactions.NewWithDesk(k, desk),
-		Workflows:     workflows.New(k),
-		OldWorkflows:  workflows.NewOld(k),
+		Workflows:     workflows.New(k, recurring.BookDue),
+		OldWorkflows:  workflows.NewOld(k, recurring.BookDue),
 
 		OldDebt: debt.NewOld(k),
 
@@ -296,7 +299,7 @@ type follower struct{ app *appstate.App }
 
 func (f follower) Committed(ctx context.Context, receipt kernel.Receipt) {
 	follow := func() error { return f.app.AfterKernelCommit(recordChanges(receipt.Changes)) }
-	if receipt.Reverses || receipt.Whole { // nothing of what is in another household has just happened
+	if !receipt.MayFollowUp() { // nothing of what is in another household has just happened
 		follow = f.app.AfterReversal
 	}
 	if err := follow(); err != nil {
@@ -340,6 +343,39 @@ func (s storage) ListPage(ctx context.Context, at kernel.Version, table, afterID
 		records[i] = kernel.Record{ID: row.ID, Data: row.Data}
 	}
 	return records, more, nil
+}
+
+func (s storage) Count(ctx context.Context, at kernel.Version, table string) (int, error) {
+	n, cursor, err := s.db.CountRecords(ctx, table)
+	if err != nil {
+		return 0, err
+	}
+	if kernel.Version(cursor) != at {
+		return 0, kernel.ErrStale
+	}
+	return n, nil
+}
+
+func (s storage) Scan(ctx context.Context, at kernel.Version, table string, visit func(id string, data []byte) error) error {
+	cursor, err := s.db.ScanRecords(ctx, table, visit)
+	if err != nil {
+		return err
+	}
+	if kernel.Version(cursor) != at {
+		return kernel.ErrStale
+	}
+	return nil
+}
+
+func (s storage) ScanPage(ctx context.Context, at kernel.Version, table, afterID string, limit int, visit func(id string, data []byte) error) (string, bool, error) {
+	lastID, cursor, more, err := s.db.ScanRecordsPage(ctx, table, afterID, limit, visit)
+	if err != nil {
+		return "", false, err
+	}
+	if kernel.Version(cursor) != at {
+		return "", false, kernel.ErrStale
+	}
+	return lastID, more, nil
 }
 
 func (s storage) Get(ctx context.Context, at kernel.Version, table, id string) (json.RawMessage, error) {

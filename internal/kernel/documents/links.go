@@ -81,7 +81,13 @@ func sumUp(tx *kernel.Tx) error {
 			return err
 		}
 		added := d.Before == nil || d.Before.Status != domain.DocImported
-		if in.live() && in.sumUp(now, func(id string) bool { return added || booked[id] }) {
+		linked := false
+		if added && in.live() {
+			if linked, err = in.noteLinks(tx); err != nil {
+				return err
+			}
+		}
+		if in.live() && in.sumUp(now, func(id string) bool { return added || booked[id] }) || linked {
 			if err := writeJSON(tx, linesName(in.ID), in.lines); err != nil {
 				return err
 			}

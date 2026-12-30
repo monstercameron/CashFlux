@@ -189,6 +189,16 @@ func (r Rate) Of(amount int64, mode RoundingMode) (int64, error) {
 			return result, nil
 		}
 	}
+	if nHi, nLo, nOK := bigToU128(r.num); nOK {
+		if dHi, dLo, dOK := bigToU128(r.den); dOK {
+			neg := (amount < 0) != (r.num.Sign() < 0) != (r.den.Sign() < 0)
+			result, err := mulDiv128(absU64(amount), nHi, nLo, dHi, dLo, neg, mode)
+			if err != nil {
+				return 0, fmt.Errorf("money: apply a rate to %d: %w", amount, err)
+			}
+			return result, nil
+		}
+	}
 	num := new(big.Int).Mul(big.NewInt(amount), r.num)
 	result, err := roundQuotient(num, r.den, mode)
 	if err != nil {

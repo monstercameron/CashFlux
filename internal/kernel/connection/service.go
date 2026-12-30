@@ -18,10 +18,20 @@ import (
 const (
 	// early is how long before its end a short credential is renewed.
 	early = 3 * time.Minute
+	// renewFor is how long a renewal can go on. It is much longer than anybody waits, because the server may have
+	// replaced the credential already, and short enough that a lost question is soon asked again.
+	renewFor = time.Minute
+	// restFor is how long a renewal waits for the subscription, which can also be missing.
+	restFor = 10 * time.Second
 	// tellFor is how long signing out waits for the server.
 	tellFor = 15 * time.Second
-	// leastPassword is the least number of characters of a password.
+	// lookFor is how long an address has to say what server is there.
+	lookFor = 15 * time.Second
+	// leastPassword is the least number of characters of a new password.
 	leastPassword = 12
+	// longestPassword is the most bytes of a password that a server looks at. It takes no longer one, because whatever
+	// follows would count for nothing.
+	longestPassword = 72
 	// longestName is the most bytes of a name that a server takes.
 	longestName = 128
 )
@@ -43,6 +53,7 @@ type renewal struct {
 	who  Who
 	used Secret
 	done chan struct{}
+	stop context.CancelFunc
 	err  error
 }
 
@@ -55,6 +66,10 @@ type service struct {
 	short    Secret
 	ends     time.Time
 	inflight *renewal
+	// recovery is a new code that the person has not saved yet.
+	recovery Recovery
+	// waiting is the last sign-in or new password that a person asked for.
+	waiting *attempt
 	// over is closed when the sign-in of this tab ends.
 	over context.Context
 	end  context.CancelFunc
@@ -171,6 +186,7 @@ func (s *service) change(f func()) {
 	s.mu.Lock()
 	before := s.state.copy()
 	f()
+	s.state.Recovery = s.recovery != Recovery{}
 	after := s.state.copy()
 	s.mu.Unlock()
 	if !equal(before, after) {
@@ -180,7 +196,7 @@ func (s *service) change(f func()) {
 
 func equal(a, b State) bool {
 	ways := slices.Equal(a.Server.Ways, b.Server.Ways)
-	return ways && a.Kind == b.Kind && a.Account == b.Account && a.Subscription == b.Subscription && a.Typed == b.Typed &&
+	return ways && a.Kind == b.Kind && a.Account == b.Account && a.Subscription == b.Subscription && a.Typed == b.Typed && a.Recovery == b.Recovery &&
 		a.Checked.Equal(b.Checked) && a.Server.ID == b.Server.ID && a.Server.Address == b.Server.Address && a.Server.Own == b.Server.Own && a.Server.Plain == b.Server.Plain
 }
 
@@ -214,8 +230,9 @@ func refuse(field, code string) error {
 	return p.Err()
 }
 
-// Find looks for a server.
+// Find looks for a server. A sign-in that still waits for one is given up.
 func (s *service) Find(ctx context.Context, address string, plain bool) (Server, error) {
+	s.giveUp()
 	address, isPlain, ok := cleanAddress(address)
 	switch {
 	case !s.has():
@@ -234,7 +251,9 @@ func (s *service) Find(ctx context.Context, address string, plain bool) (Server,
 }
 
 func (s *service) look(ctx context.Context, address string) (Server, error) {
-	server, err := s.ports.Backend.Look(ctx, address)
+	waits, stop := context.WithTimeout(ctx, lookFor)
+	defer stop()
+	server, err := s.ports.Backend.Look(waits, address)
 	switch {
 	case ctx.Err() != nil:
 		return Server{}, ctx.Err()

@@ -58,11 +58,15 @@ func everywhere(t *testing.T) (*kerneltest.Fixture, categories.API) {
 	return f, api
 }
 
-// naming returns the records that have a word in them as a text, or in a text that is JSON itself.
+// naming returns the records that have a word in them as a text, or in a text that is JSON itself. What the
+// history leaves out keeps the id on purpose, and whoever reads it gets the other category.
 func naming(f *kerneltest.Fixture, word string) []string {
 	var out []string
 	for table, records := range f.Store.Dump() {
 		for id, raw := range records {
+			if table == "appkv" && id == "cashflux:category-merges" || !kernel.InHistory(table, id) {
+				continue
+			}
 			if strings.Contains(strings.ReplaceAll(raw, `\`, ""), `"`+word+`"`) || strings.Contains(raw, "cat:"+word) {
 				out = append(out, table+"/"+id)
 			}
@@ -119,6 +123,10 @@ func TestMergeLeavesNoTrace(t *testing.T) {
 			return u.Kind == categories.UsedByBudget || u.Kind == categories.UsedByRules
 		}),
 		Double: []string{"At home", "Restaurants"},
+		Earlier: []categories.EarlierBudget{
+			{Name: "At home", Month: day(2026, 2, 1), Before: money.New(0, "USD"), After: money.New(5000, "USD")},
+			{Name: "Restaurants", Month: day(2026, 1, 1), Before: money.New(300, "USD"), After: money.New(900, "USD")},
+		},
 	}
 	if got := try(t, api, ask); !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
@@ -154,7 +162,7 @@ func TestMergeIntoANewOne(t *testing.T) {
 	kerneltest.Seed(t, f, kernel.Categories, meals, spending("snacks", "Snacks", "meals"))
 	ask := merge(t, api, "meals", categories.MergeTarget{NewName: "  Client meals "})
 	effects := try(t, api, ask)
-	if effects.Into != "Client meals" || effects.Transactions != 2 || effects.Tax != (categories.TaxShift{}) || !slices.Equal(effects.Children, []string{"Snacks"}) {
+	if effects.Into != "Client meals" || effects.Transactions != 2 || !reflect.DeepEqual(effects.Tax, categories.TaxShift{}) || !slices.Equal(effects.Children, []string{"Snacks"}) {
 		t.Errorf("got %+v", effects)
 	}
 	if merged := do(t, api, ask); merged.ID != "fresh" {
@@ -192,7 +200,7 @@ func TestMergeIntoOneInIt(t *testing.T) {
 	_, api := household(t)
 	ask := merge(t, api, "food", categories.MergeTarget{ID: "meals"})
 	effects := try(t, api, ask)
-	if !effects.TakesPlace || !slices.Equal(effects.Children, []string{"Eating out", "Groceries"}) || effects.Tax.Adds.Amount.Amount != 40 || effects.Tax.Drops != nil {
+	if !effects.TakesPlace || !slices.Equal(effects.Children, []string{"Eating out", "Groceries"}) || effects.Tax.Adds.Amount != 40 || effects.Tax.Drops != nil {
 		t.Errorf("got %+v", effects)
 	}
 	do(t, api, ask)
@@ -212,10 +220,10 @@ func TestMergeSaysWhatItDoesToTaxes(t *testing.T) {
 		shift := try(t, api, ask).Tax
 		var adds, drops int64
 		if shift.Adds != nil {
-			adds = shift.Adds.Amount.Amount
+			adds = shift.Adds.Amount
 		}
 		if shift.Drops != nil {
-			drops = shift.Drops.Amount.Amount
+			drops = shift.Drops.Amount
 		}
 		if adds != tt.adds || drops != tt.drops {
 			t.Errorf("%s into %s: %d more and %d less", tt.from, tt.into, adds, drops)
@@ -236,6 +244,19 @@ func TestMergeOfAnUnusedOne(t *testing.T) {
 	kerneltest.Seed(t, f, kernel.Categories, spending("a", "A", ""), spending("b", "B", ""))
 	if got := try(t, api, merge(t, api, "a", categories.MergeTarget{ID: "b"})); !got.Nothing || got.From != "A" || got.Into != "B" {
 		t.Errorf("got %+v", got)
+	}
+}
+
+func TestMergeRefusesLongNewName(t *testing.T) {
+	f, api := empty(t)
+	kerneltest.Seed(t, f, kernel.Categories, spending("a", "A", ""))
+	_, err := api.Merge(t.Context(), merge(t, api, "a", categories.MergeTarget{NewName: strings.Repeat("x", 121)}))
+	var invalid *kernel.InvalidError
+	if !errors.As(err, &invalid) || len(invalid.Problems) != 1 || invalid.Problems[0].Code != "categories.problem.nameTooLong" || invalid.Problems[0].Field != "into" {
+		t.Fatalf("got %v, want categories.problem.nameTooLong on field into", err)
+	}
+	if _, err := api.Merge(t.Context(), merge(t, api, "a", categories.MergeTarget{NewName: strings.Repeat("x", 120)})); err != nil {
+		t.Fatalf("120-char name refused: %v", err)
 	}
 }
 
@@ -303,4 +324,24 @@ func TestMergeRefusals(t *testing.T) {
 		t.Error("a refusal changed something")
 	}
 	do(t, api, merge(t, api, "shop", categories.MergeTarget{NewName: "groceries"})) // its own name is free
+}
+
+func TestMergeNamesLatestChangedMonth(t *testing.T) {
+	f, api := empty(t)
+	kerneltest.Seed(t, f, kernel.Categories, spending("shop", "Groceries", ""), spending("rent", "Rent", ""))
+	kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{
+		ID: "b-rent", Name: "Rent budget", CategoryID: "rent",
+		Period: domain.PeriodMonthly, Limit: money.New(100000, "USD"),
+	})
+	kerneltest.Seed(t, f, kernel.Transactions,
+		row("t-oct", day(2025, 10, 5), "shop", -5000),
+		row("t-nov", day(2025, 11, 5), "shop", -8000),
+	)
+	got := try(t, api, merge(t, api, "shop", categories.MergeTarget{ID: "rent"}))
+	want := []categories.EarlierBudget{
+		{Name: "Rent budget", Month: day(2025, 11, 1), Before: money.New(0, "USD"), After: money.New(8000, "USD")},
+	}
+	if !reflect.DeepEqual(got.Earlier, want) {
+		t.Fatalf("Earlier = %+v, want %+v", got.Earlier, want)
+	}
 }

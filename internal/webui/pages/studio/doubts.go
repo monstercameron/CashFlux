@@ -5,6 +5,7 @@ package studio
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -33,6 +34,14 @@ func doubtText(ctx context.Context, doubt studio.Doubt) string {
 	return i18n.T(ctx, key+".was", i18n.Str("was", doubt.Was))
 }
 
+// twinText says which of two records with one name a tile is about.
+func twinText(ctx context.Context, twin studio.Twin, today time.Time) string {
+	if twin.Made.IsZero() {
+		return i18n.T(ctx, "web.studio.twin", design.Named("name", twin.Name))
+	}
+	return i18n.T(ctx, "web.studio.twin.day", design.Named("name", twin.Name), i18n.Str("day", design.OnDay(ctx, twin.Made, today)))
+}
+
 // doubtLine stands in a tile that is not certain. On a board it leads to the form, where the reasons
 // are; on the wall the whole tile does.
 func (s source) doubtLine(ctx context.Context, shown studio.Shown) h.Node {
@@ -54,9 +63,12 @@ func (p *page) doubts(ctx context.Context, id string) h.Node {
 		}
 		return nil
 	}
-	return h.If(func(t *rx.Track) bool { return len(open(t)) > 0 }, func(ctx context.Context) h.Node {
+	return design.Anew(ctx, open, nil, func(ctx context.Context, doubts []studio.Doubt) h.Node {
+		if len(doubts) == 0 {
+			return h.Fragment()
+		}
 		var said []func(context.Context) h.Node
-		for _, doubt := range open(rx.Untracked()) {
+		for _, doubt := range doubts {
 			said = append(said, func(ctx context.Context) h.Node {
 				return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneWarning, Text: kit.Lit(doubtText(ctx, doubt))})
 			})

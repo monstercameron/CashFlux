@@ -3,11 +3,13 @@
 package device_test
 
 import (
+	"bytes"
 	"context"
-	"encoding/json"
+	"encoding/csv"
 	"errors"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +18,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/device"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -234,7 +237,6 @@ func TestNoFileHoldsASecret(t *testing.T) {
 			}
 		}
 	}
-	refused(t, failed(f.Export(ctx, settings.ExportTexts)), ": "+settings.ProblemNotHere)
 	refused(t, failed(f.Export(ctx, "other")), "kind: "+settings.ProblemUnknown)
 }
 
@@ -352,6 +354,8 @@ func TestWhatAFileIs(t *testing.T) {
 	newer := slices.Clone(sqlite)
 	copy(newer[60:], []byte{0, 0, 0, 99})
 	const unknown, damaged, tooNew = ": " + settings.ProblemUnknown, ": " + settings.ProblemDamaged, ": " + settings.ProblemNewer
+	// Somebody changed the currency of an account in the file, and forgot what the account began with.
+	const torn = `{"schemaVersion":3,"accounts":[{"id":"a","name":"A","currency":"EUR","openingBalance":{"Amount":500,"Currency":"USD"}}],"transactions":[]}`
 	for name, test := range map[string]struct {
 		data string
 		kind settings.IncomingKind
@@ -362,9 +366,12 @@ func TestWhatAFileIs(t *testing.T) {
 		"a letter":                     {"Dear bank\nplease help", "", unknown},
 		"a CSV":                        {"date,amount\n2026-01-02,3", settings.IncomingTransactions, ""},
 		"a long CSV":                   {"date,ä\n" + strings.Repeat("ä", 5000), settings.IncomingTransactions, ""},
+		"a CSV with a stray NUL":       {"date,text,amount\n2026-01-02,Ba\x00ker,3\n", settings.IncomingTransactions, ""},
 		"a bank's file":                {"OFXHEADER:100\n", settings.IncomingTransactions, ""},
 		"a QIF":                        {"!Type:Bank\nD1/2", settings.IncomingTransactions, ""},
 		"half a JSON":                  {`{"accounts":[`, "", damaged},
+		"nothing but brackets":         {`{"accounts":` + strings.Repeat("[", 20_000), "", damaged},
+		"a backup of brackets":         {`{"datasets":["{\"accounts\":` + strings.Repeat("[", 20_000) + `"]}`, "", damaged},
 		"another JSON":                 {`{"hello":1}`, "", unknown},
 		"an empty JSON":                {`{}`, "", unknown},
 		"a newer household":            {`{"schemaVersion":99,"accounts":[],"transactions":[]}`, "", tooNew},
@@ -377,14 +384,18 @@ func TestWhatAFileIs(t *testing.T) {
 		"an empty backup":              {`{"datasets":[]}`, "", damaged},
 		"a backup of something newer":  {`{"datasets":["{\"schemaVersion\":99}"]}`, "", tooNew},
 		"a backup without a workspace": {`{"datasets":["{\"schemaVersion\":1}"]}`, settings.IncomingHousehold, ""},
+		"a contradiction":              {torn, "", damaged},
+		"a backup of a contradiction":  {`{"datasets":[` + strconv.Quote(torn) + `]}`, "", damaged},
+		"one of two contradicts":       {`{"datasets":["{\"schemaVersion\":1}",` + strconv.Quote(torn) + `],"workspaceRegistry":"{\"workspaces\":[{\"id\":\"a\",\"name\":\"A\"},{\"id\":\"b\",\"name\":\"B\"}],\"activeId\":\"a\"}"}`, "", damaged},
+		"a contradicting workspace":    {`{"version":1,"bundle":{"cashflux:dataset":` + strconv.Quote(torn) + `}}`, "", damaged},
+		"an account without a start":   {`{"schemaVersion":1,"accounts":[{"id":"a","name":"A","currency":"EUR"}],"transactions":[]}`, settings.IncomingHousehold, ""},
 		"a newer workspace":            {`{"version":9,"bundle":{}}`, "", tooNew},
 		"an empty workspace":           {`{"version":1,"bundle":{}}`, "", damaged},
 		"a broken workspace":           {`{"version":"a","bundle":{}}`, "", damaged},
 		"a look":                       {`{"cashfluxLook":1,"look":{"corners":"round"}}`, settings.IncomingLook, ""},
 		"a newer look":                 {`{"cashfluxLook":2}`, "", tooNew},
 		"a broken look":                {`{"cashfluxLook":"x"}`, "", damaged},
-		"texts":                        {`{"de":{"web.save":"Sichern"},"pt-BR":{"web.save":"Salvar"}}`, settings.IncomingTexts, ""},
-		"no texts":                     {`{"German":{"web.save":"Sichern"}}`, "", unknown},
+		"texts":                        {`{"de":{"web.save":"Sichern"},"pt-BR":{"web.save":"Salvar"}}`, "", unknown}, // no page shows them
 		"half an envelope":             {"\x00cf1\x00{", "", damaged},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -400,26 +411,138 @@ func TestWhatAFileIs(t *testing.T) {
 	refused(t, failed(f.Read(t.Context(), "", make([]byte, 105_000_001), "")), ": "+settings.ProblemTooLarge)
 }
 
-func TestLookAndTexts(t *testing.T) {
+func TestALookComesBack(t *testing.T) {
 	f := home(t)
 	file := must(t, with(f.Export, settings.ExportLook))
 	ok(t, f.app.DeleteSettingKV("cashflux:theme"))
 	ok(t, f.app.SetSettingKV("cashflux:look", `{"corners":"round"}`))
 	must(t, with(f.Accept, f.read(t, file.Data, "").ID))
 	theme, _ := f.app.GetSettingKV("cashflux:theme")
-	if look, there := f.app.GetSettingKV("cashflux:look"); there || !strings.Contains(theme, "#101010") {
+	if look, _ := f.app.GetSettingKV("cashflux:look"); strings.Contains(look, "round") || !strings.Contains(look, "#101010") || !strings.Contains(theme, "#101010") {
 		t.Errorf("look %q, theme %q", look, theme)
 	}
-	for _, texts := range []string{`{"de":{"a":"1","b":"2"}}`, `{"de":{"b":"3"},"fr":{"a":"4"}}`} {
-		must(t, with(f.Accept, f.read(t, []byte(texts), "").ID))
-	}
-	all, _ := f.app.GetSettingKV("cashflux:languages")
-	var got map[string]map[string]string
-	ok(t, json.Unmarshal([]byte(all), &got))
-	if got["de"]["a"] != "1" || got["de"]["b"] != "3" || got["fr"]["a"] != "4" {
-		t.Errorf("texts %v", got)
-	}
 	refused(t, failed(f.Accept(t.Context(), f.read(t, []byte("a,b\n1,2"), "").ID)), ": "+settings.ProblemUnknown)
+}
+
+// A file with the look has all of it, also the size of text and the movement, and brings all of it back.
+func TestALookFileHasTheWholeLook(t *testing.T) {
+	f := home(t)
+	api, err := apphost.New(f.app, apphost.Options{Settings: f.Device})
+	ok(t, err)
+	look := func() settings.Look { return must(t, api.Settings.Appearance).Look }
+	want := settings.Look{Accent: "#3f7fc4", Scale: 125, Compact: true, Still: true, Corners: settings.CornersRound}
+	must(t, with(api.Settings.SetLook, want))
+	file := must(t, with(f.Export, settings.ExportLook))
+	must(t, with(api.Settings.SetLook, settings.Look{Scale: 100}))
+	must(t, with(f.Accept, f.read(t, file.Data, "").ID))
+	if got := look(); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	// One of an earlier version does not say the last three.
+	must(t, with(f.Accept, f.read(t, []byte(`{"cashfluxLook":1,"look":{"accent":"#8b6cc9","corners":"square"}}`), "").ID))
+	want.Accent, want.Corners = "#8b6cc9", settings.CornersSquare
+	if got := look(); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestLookFileImportChecksThemeValues(t *testing.T) {
+	f := home(t)
+	hostile := `{"cashfluxLook":1,"theme":{"bgBase":"#101010","accent":"url(https://evil.example/a)"}}`
+	must(t, with(f.Accept, f.read(t, []byte(hostile), "").ID))
+	got, ok := f.app.GetSettingKV("cashflux:theme")
+	if !ok {
+		t.Fatal("cashflux:theme was not stored")
+	}
+	if strings.Contains(got, "evil.example") || strings.Contains(got, "url(") {
+		t.Fatalf("unsafe theme color entered settingskv on look import: %s", got)
+	}
+	if !strings.Contains(got, "#101010") {
+		t.Fatalf("valid bgBase color was not preserved: %s", got)
+	}
+}
+
+func TestHostileLookFileRejectedAndDamagedLookClamped(t *testing.T) {
+	f := home(t)
+	ctx := t.Context()
+	damaged := ": " + settings.ProblemDamaged
+	for name, raw := range map[string]string{
+		"version zero":     `{"cashfluxLook":0,"look":{"scale":100}}`,
+		"negative version": `{"cashfluxLook":-1,"look":{"scale":100}}`,
+		"huge scale":       `{"cashfluxLook":1,"look":{"scale":999999}}`,
+		"tiny scale":       `{"cashfluxLook":1,"look":{"scale":1}}`,
+		"black on black":   `{"cashfluxLook":1,"look":{"scale":100,"own":{"light":{"page":"#000000","panel":"#000000","text":"#000000","quiet":"#000000","moneyIn":"#000000","wrong":"#000000"},"dark":{"page":"#000000","panel":"#000000","text":"#000000","quiet":"#000000","moneyIn":"#000000","wrong":"#000000"}}}}`,
+		"faint accent":     `{"cashfluxLook":1,"look":{"scale":100,"accent":"#ffff00"}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := f.Read(ctx, "look.json", []byte(raw), "")
+			refused(t, err, damaged)
+		})
+	}
+	if _, there := f.app.GetSettingKV("cashflux:look"); there {
+		t.Fatal("hostile look was stored")
+	}
+}
+
+func TestReadBackupMadeUsesHouseholdLocalDay(t *testing.T) {
+	f := home(t)
+	ctx := t.Context()
+	est := time.FixedZone("EST", -5*3600)
+	localNow := time.Date(2026, time.December, 28, 23, 37, 0, 0, est)
+	f.app.SetClock(func() time.Time { return localNow })
+
+	// Seed a backup with an audit entry recorded in UTC at 2026-12-29T04:37:00Z (= 2026-12-28 23:37 EST).
+	dsJSON := `{"schemaVersion":3,"accounts":[],"transactions":[],"auditEntries":[{"id":"a1","at":"2026-12-29T04:37:00Z","command":"test"}]}`
+	env := `{"schemaVersion":1,"datasets":[` + strconv.Quote(dsJSON) + `],"workspaceRegistry":"{\"workspaces\":[{\"id\":\"default\",\"name\":\"Household\"}],\"activeId\":\"default\"}"}`
+	in := f.read(t, []byte(env), "")
+	if got := in.Made.Format(time.DateOnly); got != "2026-12-28" {
+		t.Errorf("Incoming.Made = %v (%s), want 2026-12-28", in.Made, got)
+	}
+	// Accept and verify Restored.Made preserves the exact UTC instant so converting In(EST) stays 2026-12-28 (not Dec 27!).
+	must(t, with(f.Accept, in.ID))
+	raw, _ := f.app.GetSettingKV("cashflux:restored")
+	note := settings.RestoredSince(nil, map[string]string{"cashflux:restored": raw})
+	if note.Made.IsZero() {
+		t.Fatalf("Restored.Made is zero (raw=%q)", raw)
+	}
+	if got := note.Made.In(est).Format(time.DateOnly); got != "2026-12-28" {
+		t.Errorf("Restored.Made.In(EST) = %v (%s), want 2026-12-28", note.Made, got)
+	}
+	if !note.Made.Equal(time.Date(2026, time.December, 29, 4, 37, 0, 0, time.UTC)) {
+		t.Errorf("Restored.Made = %v, want exact instant 2026-12-29T04:37:00Z", note.Made)
+	}
+
+	// CopyFile filename also uses the household's local timezone for UTC copy timestamps.
+	f.drawer.values["cashflux:checkpoints"] = `[{"id":"cp-utc","at":"2026-12-29T04:37:00Z","label":"Import","size":2}]`
+	f.drawer.values["cashflux:checkpoint-data:cp-utc"] = dsJSON
+	cf, err := f.CopyFile(ctx, "cp-utc")
+	ok(t, err)
+	if cf.Name != "cashflux-copy-2026-12-28.json" {
+		t.Errorf("CopyFile name = %q, want cashflux-copy-2026-12-28.json", cf.Name)
+	}
+}
+
+// The list for a spreadsheet names accounts and categories. Their ids alone say nothing to a person.
+func TestTheListForASpreadsheetHasNames(t *testing.T) {
+	f := home(t)
+	named := account("a-1")
+	named.Name = "Everyday money"
+	ok(t, f.app.PutAccount(named))
+	ok(t, f.app.PutCategory(domain.Category{ID: "c-1", Name: "Food", Kind: domain.KindExpense}))
+	ok(t, f.app.PutCategory(domain.Category{ID: "c-2", Name: "Bakery", ParentID: "c-1", Kind: domain.KindExpense}))
+	ok(t, f.app.PutTransaction(domain.Transaction{ID: "t-1", AccountID: "a-1", CategoryID: "c-2", Desc: "Rolls",
+		Date: time.Date(2026, 3, 13, 0, 0, 0, 0, time.UTC), Amount: money.New(-450, "USD")}))
+	rows, err := csv.NewReader(bytes.NewReader(must(t, with(f.Export, settings.ExportTransactions)).Data)).ReadAll()
+	ok(t, err)
+	at := slices.IndexFunc(rows, func(row []string) bool { return row[0] == "t-1" })
+	if at < 0 {
+		t.Fatalf("the payment is not in %q", rows)
+	}
+	for column, want := range map[string]string{"amount": "-4.50", "account_name": "Everyday money", "category_name": "Bakery", "category_path": "Food / Bakery"} {
+		if i := slices.Index(rows[0], column); i < 0 || rows[at][i] != want {
+			t.Errorf("column %s is not %q in %q", column, want, rows[at])
+		}
+	}
 }
 
 func TestExportEmergencyOwnerName(t *testing.T) {

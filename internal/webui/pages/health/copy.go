@@ -9,7 +9,6 @@ import "github.com/monstercameron/GoWebFrameWerks/i18n"
 var Copy = i18n.Catalog{
 	Messages: map[string]string{
 		"web.health.title":       "Health",
-		"web.health.sep":         ", ",
 		"web.health.empty.title": "See how your money is doing",
 		"web.health.empty.text":  "Add your accounts. After a whole month of records you get a score out of 100, with what it is made of.",
 		"web.health.empty.add":   "Add account",
@@ -169,14 +168,14 @@ var Copy = i18n.Catalog{
 
 		"web.health.part.points":  "Points",
 		"web.health.part.have":    "You have",
-		"web.health.part.how":     "How it is worked out",
+		"web.health.part.how":     "How this is worked out",
 		"web.health.part.rule":    "How points are given",
 		"web.health.part.one":     "From {month}, the only whole month there is.",
 		"web.health.part.missing": "Amounts in {currencies} are left out: they have no exchange rate.",
 		"web.health.accounts":     "Accounts",
 
 		"web.health.kept.says.keeps":       "You kept {amount} a month, {percent} of what came in, {period}.",
-		"web.health.kept.says.keeps.loans": "You kept {amount} a month, {percent} of what came in, {period}. That is before {loans} of loan payments.",
+		"web.health.kept.says.keeps.loans": "You kept {amount} a month, {percent} of what came in, {period}. That is before {loans} that paid off debts.",
 		"web.health.kept.says.overspends":  "{amount} a month more goes out than comes in.",
 		"web.health.kept.says.nothingIn":   "Nothing came in, and {out} a month went out.",
 		"web.health.kept.in":               "Came in",
@@ -188,8 +187,8 @@ var Copy = i18n.Catalog{
 		"web.health.kept.month":            "{in} in, {out} out",
 		"web.health.kept.higher":           "Higher than usual",
 		"web.health.kept.habit":            "{amount} a month lately, usually {usual}",
-		"web.health.kept.loans":            "Loan payments, not in this",
-		"web.health.kept.transfers":        "A loan payment made as a transfer does not count as going out. It counts under Debt payments.",
+		"web.health.kept.loans":            "Paid to debts, not in this",
+		"web.health.kept.transfers":        "What a transfer pays off a loan or a card does not count as going out. It counts under Debt payments.",
 		"web.health.kept.bills":            "Bills and subscriptions take {amount} of it a month.",
 		"web.health.kept.rule":             "None at 0%, all of them from 20%, and evenly in between. Spending more than comes in takes off up to 15 more.",
 
@@ -198,7 +197,7 @@ var Copy = i18n.Catalog{
 		"web.health.reserve.cash":       "Cash and savings",
 		"web.health.reserve.month":      "A month costs",
 		"web.health.reserve.lasts":      "Lasts",
-		"web.health.reserve.loans":      "Loan payments are included.",
+		"web.health.reserve.loans":      "Loan payments are included, and what you pay to a card beyond what you bought with it.",
 		"web.health.reserve.short":      "To reach 3 months",
 		"web.health.reserve.rule":       "A quarter of the points at 1 month, 60% at 3 and all of them from 6.",
 

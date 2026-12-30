@@ -99,7 +99,7 @@ func TestAddAsksForALongEvent(t *testing.T) {
 	s := open(t, app, api, "/events?open=new")
 	s.Fill("Name", "New kitchen")
 	s.Fill("First day", app.Today().AddDate(0, 0, -20).Format(time.DateOnly))
-	s.Press("button", "Save event")
+	s.PressInDrawer("Add event")
 	s.WaitFor("the question", has(s, "No payment belongs to New kitchen yet."))
 	s.WaitFor("the message", has(s, "Now choose which payments belong to it."))
 }
@@ -111,7 +111,7 @@ func TestShortEventTakesItsDays(t *testing.T) {
 	s.Fill("Name", "Seaside")
 	s.Fill("First day", app.Today().AddDate(0, 0, -5).Format(time.DateOnly))
 	s.Fill("Last day", app.Today().AddDate(0, 0, -3).Format(time.DateOnly))
-	s.Press("button", "Save event")
+	s.PressInDrawer("Add event")
 	s.WaitFor("the message", has(s, "Event added with 2 payments"))
 	s.WaitFor("the drawer to close", noDrawer(s))
 }
@@ -139,7 +139,7 @@ func TestSomebodyChangedAPayment(t *testing.T) {
 	}}
 	s := open(t, app, m, "/events?choose=room")
 	s.Press("checkbox", "Greengrocer belongs to Nursery")
-	s.Press("checkbox", "Gas Station belongs to Nursery")
+	s.Press("checkbox", "Gas station belongs to Nursery")
 	s.Press("button", "Save with 3 payments")
 	s.WaitFor("the payment that was not taken", has(s, "Not saved for Greengrocer"))
 	stand(t, api, events.Taken, events.Proposed, events.Taken)
@@ -149,11 +149,18 @@ func TestSomebodyChangedAPayment(t *testing.T) {
 	stand(t, api, events.Taken, events.Taken, events.Taken)
 }
 
+// Reports and Transactions lead to the event itself.
 func TestViewersSeeThePayments(t *testing.T) {
+	for _, address := range []string{"/events?choose=room", "/events?open=room"} {
+		t.Run(address, func(t *testing.T) { viewersSeeThePayments(t, address) })
+	}
+}
+
+func viewersSeeThePayments(t *testing.T, address string) {
 	app, api := nursery(t)
 	app.Identity.Become(domain.RoleViewer)
-	s := open(t, app, api, "/events?choose=room")
-	s.WaitFor("the payment", has(s, "Hardware Store"))
+	s := open(t, app, api, address)
+	s.WaitFor("the payment", has(s, "Hardware store"))
 	if strings.Contains(s.Text(), "Greengrocer") {
 		t.Error("a viewer sees what others could choose")
 	}
@@ -171,4 +178,16 @@ func TestChooseForAnEventThatIsGone(t *testing.T) {
 	app, api := nursery(t)
 	s := open(t, app, api, "/events?choose=nothing")
 	s.WaitFor("the explanation", has(s, "This no longer exists"))
+}
+
+func TestAlreadyPartOfItAppearsBeforeSuggestions(t *testing.T) {
+	app, api := nursery(t)
+	s := open(t, app, api, "/events?choose=room")
+	s.WaitFor("groups shown", has(s, "Already part of it", "Also paid on its days"))
+	text := s.QueryAll(`[role="dialog"]`)[0].Text()
+	takenPos := strings.Index(text, "Already part of it")
+	daysPos := strings.Index(text, "Also paid on its days")
+	if takenPos < 0 || daysPos < 0 || takenPos > daysPos {
+		t.Fatalf("Already part of it (pos %d) should appear before On its days suggestions (pos %d)", takenPos, daysPos)
+	}
 }

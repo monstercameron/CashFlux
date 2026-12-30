@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/monstercameron/CashFlux/internal/cryptobox"
 )
 
 const blobWorkspaceHeader = "X-CashFlux-Workspace-ID"
@@ -60,8 +62,8 @@ func handlePutBlob(cfg Config, store *Store) http.HandlerFunc {
 			writeErrorJSON(w, ErrorReasonInvalidArgument, "blob hash mismatch")
 			return
 		}
-		mime, ok := safeBlobMIME(w, r.Header.Get("Content-Type"), data)
-		if !ok {
+		if !cryptobox.IsSealed(data) {
+			writeErrorJSON(w, ErrorReasonInvalidArgument, "payload must be a sealed cryptobox envelope")
 			return
 		}
 		if !withinStorageQuota(w, store, user.ID, hash, int64(len(data)), cfg) {
@@ -69,7 +71,7 @@ func handlePutBlob(cfg Config, store *Store) http.HandlerFunc {
 		}
 		ctx, cancel := blobIOContext(r.Context(), cfg)
 		defer cancel()
-		blob, err := store.PutLinkedBlobContext(ctx, blobRoot(cfg), data, mime, "", cfg.BlobMaxBytes, user.ID, workspaceID)
+		blob, err := store.PutLinkedBlobContext(ctx, blobRoot(cfg), data, "application/octet-stream", "", cfg.BlobMaxBytes, user.ID, workspaceID)
 		if err != nil {
 			writeErrorJSON(w, ErrorReasonInternal, "blob write failed")
 			return
@@ -279,26 +281,6 @@ func writeBlobHeaders(w http.ResponseWriter, blob Blob) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("Content-Disposition", "attachment")
 	w.Header().Set("ETag", `"`+blob.Hash+`"`)
-}
-
-func safeBlobMIME(w http.ResponseWriter, declared string, data []byte) (string, bool) {
-	declared = strings.ToLower(strings.TrimSpace(strings.Split(declared, ";")[0]))
-	if declared != "" && forbiddenBlobMIME(declared) {
-		writeErrorJSON(w, ErrorReasonUnsupportedMedia, "blob content type is not allowed")
-		return "", false
-	}
-	sniffed := strings.ToLower(strings.TrimSpace(strings.Split(http.DetectContentType(data), ";")[0]))
-	if forbiddenBlobMIME(sniffed) {
-		writeErrorJSON(w, ErrorReasonUnsupportedMedia, "blob content type is not allowed")
-		return "", false
-	}
-	if declared != "" && declared != "application/octet-stream" {
-		return declared, true
-	}
-	if sniffed == "" {
-		return "application/octet-stream", true
-	}
-	return sniffed, true
 }
 
 func forbiddenBlobMIME(mime string) bool {

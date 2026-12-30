@@ -203,6 +203,7 @@ var wireUnaryMethods = map[string]unaryHandler{
 	backendrpc.MethodBlobSyncClaimPair:      syncUnary((*syncrpc.Client).ClaimPairing),
 	backendrpc.MethodBlobSyncListWorkspaces: syncUnary((*syncrpc.Client).ListWorkspaces),
 	backendrpc.MethodBlobSyncPutWorkspace:   syncUnary((*syncrpc.Client).PutWorkspace),
+	backendrpc.MethodBlobSyncReseal:         syncUnary((*syncrpc.Client).ResealWorkspace),
 
 	backendrpc.MethodAuthEnroll:               authUnary((*authrpc.Client).Enroll),
 	backendrpc.MethodAuthRedeemPairingCode:    authUnary((*authrpc.Client).RedeemPairingCode),
@@ -500,6 +501,8 @@ func statusToRPCError(se *rpc.StatusError) *rpcprotocol.Error {
 		return &rpcprotocol.Error{Code: "PermissionDenied", Message: "access denied"}
 	case "invalid_argument":
 		return &rpcprotocol.Error{Code: "InvalidArgument", Message: "invalid request"}
+	case authrpc.CodePasswordTooLong:
+		return &rpcprotocol.Error{Code: "InvalidArgument", Message: "the password is too long", Reason: reasonPasswordTooLong}
 	case syncrpc.CodeUnsealedData:
 		return &rpcprotocol.Error{Code: "InvalidArgument", Message: "payload must be sealed", Reason: syncrpc.CodeUnsealedData}
 	case "resource_exhausted":

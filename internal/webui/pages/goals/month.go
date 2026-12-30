@@ -104,8 +104,10 @@ func (p *page) month(ctx context.Context, first goals.Proposal) h.Node {
 				return receipt, err
 			},
 			Fields: func(m *validate.TypedForm[monthDraft]) []widgets.FormField[monthDraft] {
-				rx.WatchSync(ctx, func(t *rx.Track) { draft.Set(m.Value(t)) })
 				return monthFields(ctx, m, first)
+			},
+			Shown: func(m *validate.TypedForm[monthDraft], _ []widgets.FormField[monthDraft]) {
+				rx.WatchSync(ctx, func(t *rx.Track) { draft.Set(m.Value(t)) })
 			},
 			Says: because(why),
 		})
@@ -117,6 +119,9 @@ func monthKey(p goals.Proposal) string {
 	key := "web.goals.month." + string(p.Case)
 	if p.Case == goals.ProposalNothing && !p.Debts.Amount.IsZero() {
 		key += ".debts"
+	}
+	if p.Case == goals.ProposalLacking && p.Lacking.Amount.IsZero() { // there is enough, but not where it is needed
+		return "web.goals.month.elsewhere"
 	}
 	return key
 }
@@ -138,7 +143,7 @@ func monthFields(ctx context.Context, m *validate.TypedForm[monthDraft], first g
 		label := kit.Msg("web.goals.month.roundups", with("amount", design.AmountText(up.Amount)), with("goal", up.Goal))
 		var help kit.Text
 		if len(up.Missing) > 0 {
-			help = kit.Msg("web.goals.answer.partial", with("currencies", strings.Join(up.Missing, i18n.T(ctx, "web.goals.sep"))))
+			help = kit.Msg("web.goals.answer.partial", with("currencies", design.Listed(ctx, up.Missing)))
 		}
 		out = append(out, design.SwitchInput(m, widgets.Field{Name: "roundups", Label: label, Help: help},
 			func(d monthDraft) bool { return d.RoundUps }, func(d *monthDraft, v bool) { d.RoundUps = v }))

@@ -63,7 +63,7 @@ func EntriesInput[T, E any](model *validate.TypedForm[T], field widgets.Field, g
 		if isReading(ctx) {
 			return list.read(ctx)
 		}
-		return list.draw(ctx, b)
+		return list.draw(ctx, b, Remembered(ctx, "words "+field.Name, func() *entryWords { return &entryWords{} }))
 	}
 	return widgets.FormField[T]{Field: field, Binding: widgets.BindTypedField(typed.StringAdapter(readEntries[E], writeEntries[E]))}
 }
@@ -178,13 +178,57 @@ var (
 	}}
 )
 
-func (l *entryList[E]) draw(ctx context.Context, b widgets.FieldBinding) h.Node {
+// entryWords are the texts in the lines that their records could not take, by line and field: a number that
+// cannot be read, or words that fit no choice. The form around them only has the records.
+type entryWords struct {
+	now func() []map[string]string
+	had []map[string]string
+}
+
+func (w *entryWords) keep() { w.had = w.now() }
+
+// words returns those texts.
+func (l *entryList[E]) words() []map[string]string {
+	var out []map[string]string
+	for _, row := range l.rows.PeekAll() {
+		taken, words := l.row(row.form.Peek()).fields, map[string]string{}
+		for i, field := range row.fields {
+			if field.Binding.Value == nil {
+				continue
+			}
+			if text := field.Binding.Value.Peek(); text != taken[i].Binding.Value.Peek() {
+				words[field.Name] = text
+			}
+		}
+		out = append(out, words)
+	}
+	return out
+}
+
+// write puts such texts back into the lines, unless there are others by now.
+func (l *entryList[E]) write(words []map[string]string) {
+	rows := l.rows.PeekAll()
+	if len(words) != len(rows) {
+		return
+	}
+	for i, row := range rows {
+		for _, field := range row.fields {
+			if text, ok := words[i][field.Name]; ok {
+				field.Binding.Set(text)
+			}
+		}
+	}
+}
+
+func (l *entryList[E]) draw(ctx context.Context, b widgets.FieldBinding, words *entryWords) h.Node {
 	// The record can change without the lines: a reset, or another field that works them out.
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		if values := l.value(t); !sameEntries(values, l.typed()) {
 			l.rows.SetAll(l.rowsOf(values))
 		}
 	})
+	l.write(words.had)
+	words.had, words.now = nil, l.words
 	full := func(t *rx.Track) bool { return l.Max > 0 && l.rows.Len(t) >= l.Max }
 	items := []h.Item{entriesStyle.Sheet(), h.Ref(&l.area), h.ID(b.ID), h.Role("group"), b.Label.Attr(ctx, "aria-label"),
 		h.Span(sectionTitleStyle.Sheet(), h.Aria("hidden", "true"), b.Label.Node(ctx))}
@@ -255,7 +299,8 @@ func (l *entryList[E]) line(ctx context.Context, b widgets.FieldBinding, row *en
 	}), h.Div(controls...)}
 	removeLabel := kit.Msg("web.entries.remove")
 	if l.RemoveLabel != nil {
-		removeLabel = kit.Fn(func(t *rx.Track) string { return l.RemoveLabel(ctx, at.Get(t)+1) })
+		language := Tongue(ctx)
+		removeLabel = kit.Fn(func(t *rx.Track) string { language(t); return l.RemoveLabel(ctx, at.Get(t)+1) })
 	}
 	remove := Button(ctx, kit.ButtonOpts{
 		Common: kit.Common{Disabled: eitherOf(b.Disabled, func(t *rx.Track) bool { return l.rows.Len(t) <= l.Min })},
@@ -288,10 +333,11 @@ func (l *entryList[E]) arrows(ctx context.Context, b widgets.FieldBinding, key i
 		}
 		rx.AfterCommit(ctx, button.Focus)
 	})
+	language := Tongue(ctx)
 	arrow := func(el *h.ElRef, id, name string, icon Icon, by int, last func(*rx.Track) int) h.Node {
 		return Button(ctx, kit.ButtonOpts{
 			Common:   kit.Common{ID: b.ID + "-" + strconv.Itoa(key) + "-" + id, Attrs: []h.Item{h.Ref(el)}, Disabled: eitherOf(b.Disabled, func(t *rx.Track) bool { return at.Get(t) == last(t) })},
-			Label:    kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, name, i18n.Int("place", at.Get(t)+1)) }),
+			Label:    kit.Fn(func(t *rx.Track) string { language(t); return i18n.T(ctx, name, i18n.Int("place", at.Get(t)+1)) }),
 			IconOnly: true, Leading: icon.Draw, Variant: kit.Ghost,
 			OnClick: func() {
 				pressed, l.moved = el, key

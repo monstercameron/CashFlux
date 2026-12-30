@@ -107,6 +107,8 @@ func itemRow(ctx context.Context, s sheet, item recurring.Item) design.Row {
 	}
 	day := i18n.Str("day", design.Day(ctx, item.NextDue, s.Today))
 	switch {
+	case item.InUse() && item.Waits != "":
+		add(i18n.T(ctx, "web.recurring.fact.waits."+string(item.Waits), design.Named("debt", item.Debt)), design.Plain)
 	case item.Paused || item.NextDue.IsZero():
 	case item.NextDue.Before(s.Today):
 		add(i18n.T(ctx, "web.recurring.fact.late", day), design.Bad)

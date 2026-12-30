@@ -6,6 +6,7 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -87,7 +88,7 @@ func TestReconcilingFromTickToFinish(t *testing.T) {
 		t.Fatalf("finished = %+v", done)
 	}
 	account := record(t, f, kernel.Accounts, "checking")
-	if len(account.Reconciliations) != 1 || account.Reconciliations[0].Forced || !account.BalanceAsOf.Equal(f.Clock.Now()) {
+	if len(account.Reconciliations) != 1 || account.Reconciliations[0].Forced || !account.BalanceAsOf.Equal(day(4)) {
 		t.Fatalf("history = %+v", account.Reconciliations)
 	}
 	if again, err := api.FinishReconciliation(ctx, "checking", accounts.Finish{Statement: s}); err != nil || again.Changed() {
@@ -168,6 +169,41 @@ func TestFinishWithADifferenceNeedsTheOneThatWasShown(t *testing.T) {
 	}
 }
 
+// A statement confirms the balance as of its last day, never takes a later confirmation back, and confirms
+// nothing while a difference is left.
+func TestAStatementConfirmsItsLastDay(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		confirmed int
+		forced    bool
+		want      int
+	}{{"an older confirmation", 2, false, 4}, {"never confirmed", 0, false, 4}, {"confirmed since", 9, false, 9}, {"with a difference", 2, true, 2}, {"never, with a difference", 0, true, 0}} {
+		f, api := household(t)
+		account := record(t, f, kernel.Accounts, "checking")
+		account.BalanceAsOf = time.Time{}
+		if c.confirmed > 0 {
+			account.BalanceAsOf = day(c.confirmed)
+		}
+		kerneltest.Seed(t, f, kernel.Accounts, account)
+		seen := against(t, api, "checking", accounts.Statement{Day: day(4)})
+		finish := accounts.Finish{Statement: accounts.Statement{Balance: &seen.Cleared, Day: day(4)}}
+		if c.forced {
+			shown := usd(-1_00)
+			finish = accounts.Finish{Statement: statement(seen.Cleared.Amount-1_00, 4), Accepted: &shown}
+		}
+		if _, err := api.FinishReconciliation(t.Context(), "checking", finish); err != nil {
+			t.Fatal(err)
+		}
+		want := time.Time{}
+		if c.want > 0 {
+			want = day(c.want)
+		}
+		if got := record(t, f, kernel.Accounts, "checking").BalanceAsOf; !got.Equal(want) {
+			t.Errorf("%s: confirmed as of %v, want %v", c.name, got, want)
+		}
+	}
+}
+
 // Somebody matches, then sets the balance by hand, and then believes the statement after all.
 func TestTheSameStatementReplacesACorrectionMadeSince(t *testing.T) {
 	f, api := household(t)
@@ -212,6 +248,15 @@ func TestAStatementCanBeKeptAndReopened(t *testing.T) {
 	if got := resume(); got.Resumed {
 		t.Fatal("a finished reconciliation is still kept as unfinished")
 	}
+	if again, err := api.FinishReconciliation(ctx, "checking", accounts.Finish{Statement: s}); err != nil || again.Receipt.Changed() {
+		t.Fatalf("finishing the same again changed %v, %v", again.Receipt.Changed(), err)
+	}
+	if _, err := api.KeepStatement(ctx, "checking", s); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.FinishReconciliation(ctx, "checking", accounts.Finish{Statement: s}); err != nil || resume().Resumed || len(resume().History) != 1 {
+		t.Fatalf("the same statement, begun and finished again, stays in work: %+v, %v", resume(), err)
+	}
 	if _, err := api.ReopenReconciliation(ctx, "checking", day(2)); err != nil {
 		t.Fatal(err)
 	}
@@ -222,6 +267,7 @@ func TestAStatementCanBeKeptAndReopened(t *testing.T) {
 		t.Fatalf("reopening twice: %v", err)
 	}
 	// Older versions kept whatever was typed.
+	f, api = household(t)
 	f.Store.Write(t, "appkv", reconcile.DraftKey("checking"), "12,,x|soon")
 	if got := resume(); !got.Resumed || got.Statement.Balance != nil {
 		t.Fatalf("an unreadable statement = %+v", got)

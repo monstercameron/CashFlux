@@ -5,9 +5,11 @@ package design
 import (
 	"context"
 	"slices"
+	"sync"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 )
 
 // Marks on a list's elements. A row has data-row and a group data-group, both with their id. A
@@ -19,6 +21,25 @@ const (
 	// headControl is the control of a group's heading.
 	headControl = "heading"
 )
+
+// rowOf is the id of the row around a control, or empty. The Stack of Widgets has data-row as well, for its direction,
+// and a button in one is only in a row when the list around both says so.
+func rowOf(el *h.ElRef) string {
+	row := el.Closest("[data-row]")
+	if isStack(row) {
+		row = el.Closest("li[data-row]")
+	}
+	return row.Data("row")
+}
+
+// rowsIn are the rows inside of an element, without the Stacks.
+func rowsIn(el *h.ElRef) []*h.ElRef { return slices.DeleteFunc(el.FindAll("[data-row]"), isStack) }
+
+// isStack knows a Stack by data-wrap, which every one has and no row.
+func isStack(el *h.ElRef) bool { return el.Data("wrap") != "" }
+
+// windowSize is a variable for the tests.
+var windowSize = observers.ViewportSize
 
 // place is where a control is. The heading of a group has no row.
 type place struct{ group, row, control string }
@@ -38,6 +59,9 @@ type focusKeeper struct {
 	keys      map[string]func(id string)
 	// onMore expands progressively mounted rows; it returns true if any were still pending.
 	onMore func() bool
+	// window is asked for when it is needed. The browser lays out the page to answer, and while a page is built
+	// it would do so again for every list.
+	window func() rx.Getter[observers.SizeEntry]
 }
 
 // holding is the control that has the focus.
@@ -49,7 +73,7 @@ type holding struct {
 // newFocusKeeper returns what keeps the focus in one list. It comes before the rows, which tell it of their
 // menus; keep then ties it to the element of the list.
 func newFocusKeeper(ctx context.Context, selection *Selection, keys map[string]func(id string)) *focusKeeper {
-	k := &focusKeeper{ctx: ctx, list: &h.ElRef{}, selection: selection, keys: keys}
+	k := &focusKeeper{ctx: ctx, list: &h.ElRef{}, selection: selection, keys: keys, window: sync.OnceValue(func() rx.Getter[observers.SizeEntry] { return windowSize(ctx) })}
 	if selection != nil {
 		selection.list.set(k.list)
 	}
@@ -91,7 +115,7 @@ func (k *focusKeeper) keep(ctx context.Context, rows rx.Getter[[]place]) h.Item 
 func (k *focusKeeper) hold(at place, el *h.ElRef) { k.held.set(&holding{at, el}) }
 
 func placeOf(el *h.ElRef) place {
-	return place{el.Closest("[data-group]").Data("group"), el.Closest("[data-row]").Data("row"), el.Data(controlKey)}
+	return place{el.Closest("[data-group]").Data("group"), rowOf(el), el.Data(controlKey)}
 }
 
 func indexOf(rows []place, p place) int {
@@ -124,11 +148,26 @@ func (k *focusKeeper) restore(from *h.ElRef, candidates []place, moved bool) {
 	if from.IsConnected() && !moved {
 		return
 	}
+	if moved && len(candidates) > 1 && k.outOfSight(candidates[0]) {
+		candidates = append(slices.Clone(candidates[1:]), candidates[0])
+	}
 	for _, p := range candidates {
 		if k.focus(p) {
 			return
 		}
 	}
+}
+
+// outOfSight reports that a row went to a place outside of the window. The focus would scroll the page there: a
+// payment that gets its category leaves the ones that need one, and whoever goes on with the next is a thousand
+// pixels further down.
+func (k *focusKeeper) outOfSight(p place) bool {
+	el, window := k.find(p), k.window()(rx.Untracked()).Height
+	if el == nil || window <= 0 {
+		return false
+	}
+	at := el.BoundingRect()
+	return at.Top+at.Height <= 0 || at.Top >= window
 }
 
 // focus moves the focus to a place, and reports whether that is there.
@@ -192,8 +231,12 @@ func (k *focusKeeper) watchRowShape(ctx context.Context, id string, shape rx.Get
 
 func (k *focusKeeper) restoreAfterKey(from *h.ElRef, at place, before []place) {
 	body := k.list.Closest("body")
-	if from.IsConnected() && (body == nil || !body.IsConnected() || !focusLost(body)) {
+	known := body != nil && body.IsConnected()
+	if from.IsConnected() && !known || known && !focusLost(body) {
 		return
+	}
+	if k.outOfSight(at) {
+		return // it moved, and keep passes the focus on
 	}
 	candidates := successors(before, k.lastRows.get(), at)
 	k.restore(from, candidates, false)

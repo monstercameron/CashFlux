@@ -19,7 +19,8 @@ import (
 )
 
 // open opens a line, its parts and all of theirs. It checks for each that it is the one that was
-// pressed, and that its parts, its steps and its payments add up to it. It returns how many it opened.
+// pressed, and that its parts, its steps and its payments add up to it. What has no exchange rate is in
+// no sum: its payments come to the parts of kind NoRate. It returns how many it opened.
 func open(t *testing.T, api reports.API, view reports.View, pressed reports.Line, deep int) int {
 	t.Helper()
 	d := must[reports.Detail](t)(api.Line(t.Context(), view, pressed.ID, 1000))
@@ -30,12 +31,22 @@ func open(t *testing.T, api reports.API, view reports.View, pressed reports.Line
 	for _, point := range d.Points {
 		steps += point.Amount.Amount
 	}
+	unrated, unratedParts, codes := map[string]int64{}, map[string]int64{}, map[string]bool{}
 	for _, payment := range d.Payments {
+		if payment.NoRate {
+			unrated[payment.Counted.Currency] += payment.Counted.Amount
+			codes[payment.Counted.Currency] = true
+			continue
+		}
 		payments += payment.Counted.Amount
+	}
+	if missing := slices.Sorted(maps.Keys(codes)); !slices.Equal(missing, d.Missing) {
+		t.Errorf("%q misses %q, and its payments are in %q", pressed.ID, d.Missing, missing)
 	}
 	opened := 1
 	for _, part := range d.Parts {
 		if part.Kind == reports.NoRate {
+			unratedParts[part.Amount.Currency] += part.Amount.Amount
 			continue
 		}
 		parts += part.Amount.Amount
@@ -43,6 +54,9 @@ func open(t *testing.T, api reports.API, view reports.View, pressed reports.Line
 			t.Fatalf("%q has no end", part.ID)
 		}
 		opened += open(t, api, view, part, deep+1)
+	}
+	if d.PartsBy != "" && !maps.Equal(unrated, unratedParts) {
+		t.Errorf("%q has payments without an exchange rate of %v, and parts of %v", pressed.ID, unrated, unratedParts)
 	}
 	if want := d.Line.Amount.Amount; steps != want || payments != want || d.PartsBy != "" && parts != want || d.Count != len(d.Payments) {
 		t.Errorf("%q comes to %d, its parts to %d, its steps to %d and its %d payments to %d", pressed.ID, want, parts, steps, d.Count, payments)
@@ -193,6 +207,22 @@ func TestFlowOfOneSide(t *testing.T) {
 	}
 }
 
+// A category with more money back than spending stands before one that came to nothing in this period.
+func TestFlowTakesMoneyBackInBesideAnEmptyCategory(t *testing.T) {
+	f, api := empty(t, "USD")
+	kerneltest.Seed(t, f, kernel.Accounts, account("checking", "USD", "", domain.TypeChecking))
+	kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense},
+		domain.Category{ID: "deposit", Name: "Deposit", Kind: domain.KindExpense}, domain.Category{ID: "past", Name: "Past", Kind: domain.KindExpense})
+	groceries := paid("groceries", on(3, 2), -900, "", "ann")
+	groceries.Splits = []domain.CategorySplit{{CategoryID: "food", Amount: usd(-1000)}, {CategoryID: "deposit", Amount: usd(100)}}
+	kerneltest.Seed(t, f, kernel.Transactions, paid("early", on(1, 1), -100, "food"), paid("before", on(2, 2), -300, "past"), groceries)
+	p := page(t, api, march)
+	flows(t, p)
+	if got := text(p.Flow.To); got != "<others> 9.00 100% more 6.00\n" {
+		t.Error(got)
+	}
+}
+
 // Four quarters come to their year, in every category too, whatever was moved, divided or returned in
 // between. What was returned in another quarter counts in both where the purchase does.
 func TestQuartersAddUpToTheYear(t *testing.T) {
@@ -212,6 +242,7 @@ func TestQuartersAddUpToTheYear(t *testing.T) {
 				txn.Amount, txn.CategoryID = usd(1+random(90000)), some("salary", "gigs", "")
 			case 1:
 				part := random(100)
+				txn.CategoryID = ""
 				txn.Splits = []domain.CategorySplit{{CategoryID: "office", Amount: usd(-part)}, {CategoryID: "food", Amount: usd(txn.Amount.Amount + part)}}
 			case 2:
 				kerneltest.Seed(t, f, kernel.Transactions, paid(id+"-back", date.AddDate(0, 0, int(random(100))), 1+random(100), ""))
@@ -268,6 +299,7 @@ func FuzzEveryPart(f *testing.F) {
 				txn.AccountID, txn.Amount = "yen", money.New(-1-random(900), "JPY")
 			} else if random(3) == 0 {
 				part := random(20001) - 10000
+				txn.CategoryID = ""
 				txn.Splits = []domain.CategorySplit{{CategoryID: pick(categories...), Amount: usd(part)}, {CategoryID: pick(categories...), Amount: usd(txn.Amount.Amount - part)}}
 			}
 			kerneltest.Seed(t, fixture, kernel.Transactions, txn)

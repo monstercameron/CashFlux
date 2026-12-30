@@ -26,6 +26,8 @@ type Details struct {
 	Tags     []string
 	// MemberIDs holds the ids of Row.Members in the same order.
 	MemberIDs []string
+	// AccountOwnerID is the sole owner of the account, or empty for a shared or joint account.
+	AccountOwnerID string
 	// Source is empty when nobody noted it, which is not the same as SourceManual. AgreedBy is the
 	// member who agreed to what the assistant added, or empty when the history does not say.
 	Source   Source
@@ -49,8 +51,12 @@ type Details struct {
 	Usual     *Usual
 	Similar   *Similar
 	// CanSplit is not set for transfers and corrections. CanTransfer is set for what Counterparts
-	// can be asked about. CanCategorize is on the embedded Row.
-	CanSplit, CanTransfer bool
+	// can be asked about. CanCategorize is on the embedded Row. HasBill says that an existing bill
+	// is linked to, booked, or matches this payment.
+	CanSplit, CanTransfer, HasBill bool
+	// NextBillDay is the suggested first due date strictly after Today when turning this payment
+	// into a recurring bill, advancing by whole months with month-end clamping.
+	NextBillDay time.Time
 }
 
 // FileForm is a kind of file that transactions come from.
@@ -108,6 +114,8 @@ const (
 	LinkGoal    LinkKind = "goal"
 	LinkEvent   LinkKind = "event"
 	LinkHolding LinkKind = "holding"
+	// LinkShared is a household shared cost split from this payment.
+	LinkShared LinkKind = "shared"
 )
 
 // Belongs is one thing a transaction belongs to.
@@ -120,6 +128,11 @@ type Belongs struct {
 	Due       time.Time
 	Amount    *money.Money
 	CanUnlink bool
+	// OtherCurrency is set on LinkRefund when the purchase and refund are in different currencies,
+	// so the refund is not taken off the purchase inside the link. RefundMarked says whether the
+	// refund is marked as money back so that it counts on its own.
+	OtherCurrency bool
+	RefundMarked  bool
 }
 
 // Receipt is a file with a transaction.
@@ -129,13 +142,16 @@ type Receipt struct {
 	MIME   string
 }
 
-// Usual is what a payee costs, from what was spent there in the twelve months up to today, in the
-// currency of the transaction. It is nil with fewer than three payments.
+// Usual is what a payee costs, from what was spent there in the last twelve calendar months up to
+// today, in the currency of the transaction. It is nil with fewer than three payments.
 type Usual struct {
 	// Low and High hold the middle half of the payments. Both are above zero.
 	Low, High money.Money
 	Count     int
 	Total     money.Money
+	// Listed is how many transactions opening the shop for the same twelve calendar months shows,
+	// or 0 when the shop has transactions in more than one currency.
+	Listed int
 }
 
 // Seed is what a link fills into the form for a new transaction. What does not exist is ignored.
@@ -161,6 +177,9 @@ type Draft struct {
 	// an empty field.
 	Amount  *money.Money
 	ComesIn bool
+	// MoneyBack marks an incoming payment as money back without a linked purchase so it takes a
+	// spending category and lowers spending on its own day instead of counting as income.
+	MoneyBack bool
 	// Received is what arrives on the other side of a transfer between two currencies.
 	Received   *money.Money
 	Payee      string
@@ -182,10 +201,12 @@ type Draft struct {
 	Custom map[string]any
 }
 
-// Edit is a changed transaction. Stamp is the one the form was opened with.
+// Edit is a changed transaction. Stamp is the one the form was opened with. FormStamp, when set,
+// also covers the other side of a transfer and the entry's event, refund and purchase-group links.
 type Edit struct {
 	Draft
-	Stamp kernel.Stamp
+	Stamp     kernel.Stamp
+	FormStamp kernel.Stamp
 }
 
 // Form is what the form for a transaction shows.
@@ -201,8 +222,11 @@ type Form struct {
 	// Split says that the category is chosen by its parts and cannot be set here.
 	Split bool
 	// IsRefund says that this transaction is money back linked to its purchase, so spending
-	// categories stay valid when ComesIn is true.
-	IsRefund bool
+	// categories stay valid when ComesIn is true. OtherCurrencyRefund says that every refund link
+	// on it is in another currency, so the link does not take it off the purchase and the Money
+	// back switch stays offered.
+	IsRefund            bool
+	OtherCurrencyRefund bool
 	// MatchedOn is the day of the statement it was matched with, or zero.
 	MatchedOn time.Time
 	// Payees are the last 50, the latest first.
@@ -241,6 +265,8 @@ type Reading struct {
 	Day      time.Time
 	Category string
 	Account  string
+	// Problem is what has to be asked, and nil exactly when there is an Amount.
+	Problem *kernel.Problem
 }
 
 // Filing is what the drawer to choose a category shows.
@@ -298,8 +324,10 @@ type SplitForm struct {
 	Amount money.Money
 	Payee  string
 	// AsBefore says that the lines are suggested from the last split with this payee.
-	AsBefore   bool
-	IsSplit    bool
+	AsBefore bool
+	IsSplit  bool
+	// CanSplit reports that Split accepts this transaction (neither a transfer nor a correction).
+	CanSplit   bool
 	Categories []Choice
 	Members    []Choice
 }
@@ -384,6 +412,7 @@ type Change struct {
 	AddTags   []string
 	Cleared   *bool
 	LeftOut   *bool
+	MoneyBack *bool
 }
 
 // ChangePreview is what a change would do. Of is how many transactions were chosen and Changed how

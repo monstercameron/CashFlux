@@ -46,8 +46,19 @@ type deck struct {
 	back *rx.Signal[bool]
 	// finished counts how often the last group was decided.
 	finished *rx.Signal[int]
-	// drawn is set with the first card. That one stands still, the ones after it slide in.
-	drawn bool
+	// first is the card the page began with, and moved is set with the next one.
+	first string
+	moved bool
+}
+
+// another reports whether a card follows a different one. Only then it slides in and takes the focus: the first
+// one stands still, however often the page draws it.
+func (d *deck) another(id string) bool {
+	if d.first == "" {
+		d.first = id
+	}
+	d.moved = d.moved || id != "" && id != d.first
+	return d.moved
 }
 
 // ticks are the entries of one group that are the same payment, their ids joined by line breaks.
@@ -162,7 +173,7 @@ func (d *deck) after(t *rx.Track, id string) []string {
 func (d *deck) step(t *rx.Track) string { return strconv.Itoa(d.finished.Get(t)) }
 
 func (d *deck) show(id string) {
-	d.rc.SetQuery(design.OpenKey, id, router.WithReplace(), router.WithScroll(false))
+	design.SetWord(d.rc, design.OpenKey, id)
 }
 
 // skip leaves a group for later.
@@ -171,6 +182,12 @@ func (d *deck) skip(id string) {
 		d.back.Set(false)
 		d.show(next[0])
 	}
+}
+
+// ready reports that the first card has loaded (or failed) so the list below it on narrow screens
+// mounts once the card already holds its final height.
+func (d *deck) ready(t *rx.Track) bool {
+	return d.shown.Get(t).id != "" || d.data.Err(t) != nil
 }
 
 // busy holds the card still while a decision is on its way, and until the next group is there, so
@@ -247,7 +264,7 @@ func (d *deck) card(ctx context.Context) h.Node {
 	return design.Load(ctx, design.LoadOpts[found]{Data: d.data, Lines: 8, View: func(context.Context, rx.Getter[found]) h.Node {
 		return h.Key(d.onCard, func(ctx context.Context, id string) h.Node {
 			common := kit.Common{ID: "pair", Attrs: []h.Item{h.TabIndex(-1)}}
-			if d.drawn {
+			if d.another(id) {
 				common.Motion.Preset = kit.MotionLeft
 				if d.back.Peek() {
 					common.Motion.Preset = kit.MotionRight
@@ -260,7 +277,6 @@ func (d *deck) card(ctx context.Context) h.Node {
 					})
 				}))
 			}
-			d.drawn = d.drawn || id != ""
 			switch now := d.shown.Peek(); {
 			case id == "":
 				return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: 8})
@@ -300,6 +316,6 @@ func (d *deck) place(ctx context.Context, id string) rx.Getter[string] {
 		if at < 0 {
 			return ""
 		}
-		return i18n.T(ctx, "web.duplicates.place", i18n.Int("number", at+1), i18n.Int("count", len(all)))
+		return i18n.T(ctx, "web.duplicates.place", i18n.Int("number", at+1), design.Count("count", len(all)))
 	}
 }

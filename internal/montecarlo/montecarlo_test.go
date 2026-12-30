@@ -282,3 +282,36 @@ func TestYearlyLikelyRangeMatchesEndingAndSeed(t *testing.T) {
 		}
 	}
 }
+
+func TestClampMinorAndExtremeBalancesNeverWrapNegative(t *testing.T) {
+	if got := clampMinor(math.Inf(1)); got != math.MaxInt64 {
+		t.Errorf("clampMinor(+Inf) = %d, want MaxInt64", got)
+	}
+	if got := clampMinor(math.Exp2(63)); got != math.MaxInt64 {
+		t.Errorf("clampMinor(2^63) = %d, want MaxInt64", got)
+	}
+	if got := clampMinor(math.NaN()); got != 0 {
+		t.Errorf("clampMinor(NaN) = %d, want 0", got)
+	}
+	if got := clampMinor(-5); got != 0 {
+		t.Errorf("clampMinor(-5) = %d, want 0", got)
+	}
+	cfg := Config{MeanReturnPct: 12, StdDevPct: 20, InflationPct: 3, Seed: 7, Iterations: 400}
+	b, ok := RunWithBands(500_000_000_000_000_000, 1_000_000_000_000_000, 40, cfg)
+	if !ok {
+		t.Fatal("expected a result")
+	}
+	if b.Result.P10EndingMinor < 0 || b.Result.MedianEndingMinor < 0 || b.Result.P90EndingMinor < 0 {
+		t.Fatalf("ending percentiles wrapped negative: p10=%d med=%d p90=%d",
+			b.Result.P10EndingMinor, b.Result.MedianEndingMinor, b.Result.P90EndingMinor)
+	}
+	if b.Result.P10EndingMinor > b.Result.MedianEndingMinor || b.Result.MedianEndingMinor > b.Result.P90EndingMinor {
+		t.Fatalf("ending percentiles out of order: p10=%d med=%d p90=%d",
+			b.Result.P10EndingMinor, b.Result.MedianEndingMinor, b.Result.P90EndingMinor)
+	}
+	for y := range 40 {
+		if b.YearlyP10Minor[y] < 0 || b.YearlyP90Minor[y] < 0 || b.YearlyP10Minor[y] > b.YearlyP90Minor[y] {
+			t.Fatalf("year %d invalid bands [%d, %d]", y+1, b.YearlyP10Minor[y], b.YearlyP90Minor[y])
+		}
+	}
+}

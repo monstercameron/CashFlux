@@ -59,7 +59,8 @@ func Replacing(stored []domain.Molecule) map[string]string {
 }
 
 // OwnFigures returns the figures a household made, by name: those with a formula of their own, its
-// versions of built-in figures under names of their own, and the formulas it saved.
+// versions of built-in figures under names of their own, and the formulas it saved. Their formulas are as they are stored:
+// see figures.Calls.
 func OwnFigures(r kernel.Reader, builtIn map[string]figures.About) ([]OwnFigure, error) {
 	stored, err := kernel.List(r, kernel.Molecules)
 	if err != nil {

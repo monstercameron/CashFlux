@@ -85,67 +85,150 @@ func (p *plan) chore(ctx context.Context, out *record) (err error) {
 // follow returns what the drawer shows, as it changes. The drawer slides out after its panel has
 // left the address, and keeps what it showed until then.
 func (p *plan) follow(ctx context.Context) rx.Getter[record] {
-	last := rx.NewEqual(p.opened.Peek(), nil)
-	at := last.Peek().panel
-	rx.WatchSync(ctx, func(t *rx.Track) {
-		if now, _ := p.opened.Get(t); now.panel == at && now.err == nil {
-			last.Set(now)
-		}
-	})
-	return last.Get
+	at := p.opened.Peek().panel
+	return p.opened.Follow(ctx, func(r record) bool { return r.panel == at && r.err == nil })
 }
 
 // drawer shows what the address opens. When one drawer follows another, the first stays until the
 // second has loaded.
 func (p *plan) drawer(ctx context.Context) h.Node {
+	rt := design.Use(ctx)
+	keptForm, warned := rx.New(""), rx.New("")
+	drawerState := func(t *rx.Track) (panel, string, bool) { return p.drawerState(t) }
+	p.watchViewerForm(ctx, rt, drawerState, keptForm, warned)
 	return design.Drawer(ctx, design.DrawerOpts{
-		Key: func(t *rx.Track) string {
-			now := p.asked(t).panel
-			if now.changes() && !p.canEdit() {
-				return ""
-			}
-			if !now.open() || now.plain() {
-				return now.key()
-			}
-			loaded, _ := p.opened.Get(t)
-			return loaded.panel.key()
-		},
+		Key:   func(t *rx.Track) string { return pureDrawerKey(drawerState, keptForm.Get)(t) },
 		Ready: p.data.Ready,
 		Close: p.close,
 		Title: func(key string) kit.Text { return p.drawerTitle(ctx, panelOf(key)) },
 		Body: func(ctx context.Context, key string, _ func()) h.Node {
-			at, loaded := panelOf(key), p.opened.Peek()
-			switch {
-			case at.id == savingID:
-				return p.savings(ctx)
-			case at.id == everydayID:
-				return p.everyday(ctx)
-			case at.id == adjustID:
-				return p.adjusting(ctx, p.asked(rx.Untracked()))
-			case errors.Is(loaded.err, kernel.ErrNotFound):
-				return design.Gone(ctx, p.close)
-			case loaded.err != nil:
-				return p.failed(ctx, loaded.err)
+			at := panelOf(key)
+			viewOnly := func(t *rx.Track) bool {
+				page, ok := p.data.Get(t)
+				return at.changes() && ok && !page.CanEdit
 			}
-			switch {
-			case at.id == planID:
-				return p.planning(ctx, loaded)
-			case at.id == closeID:
-				return p.closing(ctx)
-			case at.id == rulesID:
-				return p.rules(ctx)
-			case at.id == classesID:
-				return p.classes(ctx)
-			case at.adds():
-				return p.adding(ctx, loaded)
-			case at.verb == editVerb:
-				return p.editing(ctx, loaded)
-			case at.verb == coverVerb:
-				return p.moving(ctx, loaded)
+			notice := h.If(viewOnly, func(ctx context.Context) h.Node {
+				return h.P(h.Role("status"), h.Text(func(t *rx.Track) string {
+					design.Tongue(ctx)(t)
+					return rt.Problem(kernel.ErrForbidden)
+				}))
+			})
+			var body h.Node
+			switch at.id {
+			case savingID:
+				body = p.savings(ctx)
+			case everydayID:
+				body = p.everyday(ctx)
+			case adjustID:
+				body = p.adjusting(ctx, p.asked(rx.Untracked()))
+			default:
+				now := p.opened.Follow(ctx, func(r record) bool { return r.panel.key() == key })
+				body = design.Anew(ctx, now, alike, p.opens)
 			}
-			return p.budget(ctx)
+			return h.Fragment(notice, body)
 		},
 	})
+}
+
+func (p *plan) drawerState(t *rx.Track) (panel, string, bool) {
+	now := p.asked(t).panel
+	page, ok := p.data.Get(t)
+	canEdit := p.canEdit()
+	if ok {
+		canEdit = page.CanEdit
+	}
+	key := now.key()
+	if now.open() && !now.plain() {
+		loaded, _ := p.opened.Get(t)
+		key = loaded.panel.key()
+	}
+	return now, key, canEdit
+}
+
+func (p *plan) watchViewerForm(ctx context.Context, rt *design.Runtime, state func(*rx.Track) (panel, string, bool), keptForm, warned *rx.Signal[string]) {
+	closeClean := func(now panel) {
+		rx.After(ctx, 0, func() {
+			if cur := p.asked(rx.Untracked()).panel; cur == now && !p.canEdit() && !rt.Unsaved() {
+				if warned.Peek() != now.key() {
+					warned.Set(now.key())
+					rt.Toasts.Show(widgets.Toast{ID: "view-only", Text: kit.Fn(func(t *rx.Track) string {
+						design.Tongue(ctx)(t)
+						return rt.Problem(kernel.ErrForbidden)
+					})})
+				}
+				p.close()
+			}
+		})
+	}
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		now, key, canEdit := state(t)
+		if now.open() && now.changes() && !canEdit {
+			if rt.Unsaved() {
+				if keptForm.Peek() != key {
+					keptForm.Set(key)
+				}
+				return
+			}
+			if keptForm.Peek() == key && key != "" {
+				return
+			}
+			if keptForm.Peek() != "" {
+				keptForm.Set("")
+			}
+			closeClean(now)
+			return
+		}
+		if keptForm.Peek() != "" {
+			keptForm.Set("")
+		}
+	})
+}
+
+// pureDrawerKey reads the current drawer state and any dirty form kept open across a viewer switch
+// without mutating page state, so clicks and watchers may call it concurrently.
+func pureDrawerKey(state func(*rx.Track) (panel, string, bool), kept func(*rx.Track) string) rx.Getter[string] {
+	return func(t *rx.Track) string {
+		now, key, canEdit := state(t)
+		if now.open() && now.changes() && !canEdit {
+			if held := kept(t); held == key && key != "" {
+				return key
+			}
+			return ""
+		}
+		return key
+	}
+}
+
+// alike reports two answers for which a drawer that is open is not drawn again: what is read keeps up by itself.
+func alike(a, b record) bool {
+	forms := a.panel.adds() || a.panel.verb == editVerb || a.panel.verb == coverVerb
+	empty := len(a.proposal.Rows) == 0 && len(b.proposal.Rows) == 0
+	return design.StillThere(a.err, b.err) && empty == (len(a.proposal.Rows) == 0 || len(b.proposal.Rows) == 0) && (!forms || design.Same(a, b))
+}
+
+// opens is what the drawer shows of an answer.
+func (p *plan) opens(ctx context.Context, loaded record) h.Node {
+	switch at := loaded.panel; {
+	case errors.Is(loaded.err, kernel.ErrNotFound):
+		return design.Gone(ctx, p.close)
+	case loaded.err != nil:
+		return design.LoadFailed(ctx, loaded.err, p.opened.Reload)
+	case at.id == planID:
+		return p.planning(ctx, loaded)
+	case at.id == closeID:
+		return p.closing(ctx)
+	case at.id == rulesID:
+		return p.rules(ctx)
+	case at.id == classesID:
+		return p.classes(ctx)
+	case at.adds():
+		return p.adding(ctx, loaded)
+	case at.verb == editVerb:
+		return p.editing(ctx, loaded)
+	case at.verb == coverVerb:
+		return p.moving(ctx, loaded)
+	}
+	return p.budget(ctx)
 }
 
 func (p *plan) drawerTitle(ctx context.Context, at panel) kit.Text {
@@ -174,7 +257,7 @@ func (p *plan) drawerTitle(ctx context.Context, at panel) kit.Text {
 	case at.verb == coverVerb:
 		return kit.Fn(func(t *rx.Track) string {
 			if loaded, _ := p.opened.Get(t); loaded.panel == at && loaded.why.Line.Name != "" {
-				return i18n.T(ctx, "web.budgets.move.title", i18n.Str("budget", loaded.why.Line.Name))
+				return i18n.T(ctx, "web.budgets.move.title", design.Named("budget", loaded.why.Line.Name))
 			}
 			return kit.Msg("web.budgets.row.move").Getter(ctx)(t)
 		})
@@ -184,12 +267,5 @@ func (p *plan) drawerTitle(ctx context.Context, at panel) kit.Text {
 			return loaded.why.Line.Name
 		}
 		return kit.Msg("web.budgets.budget").Getter(ctx)(t)
-	})
-}
-
-func (p *plan) failed(ctx context.Context, err error) h.Node {
-	return design.Notice(ctx, widgets.AlertOpts{
-		Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.load.failed"), Text: kit.Lit(design.Use(ctx).Problem(err)),
-		Actions: []widgets.Action{{ID: "retry", Label: kit.Msg("web.load.retry"), Variant: kit.Secondary, OnClick: p.opened.Reload}},
 	})
 }

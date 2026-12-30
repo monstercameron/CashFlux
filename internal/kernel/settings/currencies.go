@@ -19,6 +19,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aibudget"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
+	"github.com/monstercameron/CashFlux/internal/kernelread/neededrates"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
@@ -132,6 +134,30 @@ func storedRate(rate money.Rate) (money.Rate, error) {
 	return money.ParseRate(rate.Decimal(storedDigits))
 }
 
+var neededRatesDeps = []string{
+	kernel.SettingsTable,
+	kernel.Values.Table(),
+	kernel.SettingValues.Table(),
+	kernel.Accounts.Table(),
+	kernel.BalanceSnapshots.Table(),
+	kernel.Transactions.Table(),
+	kernel.TxnLinks.Table(),
+	kernel.Categories.Table(),
+	kernel.Budgets.Table(),
+	kernel.Goals.Table(),
+	kernel.Recurring.Table(),
+	kernel.Cancellations.Table(),
+	kernel.Earmarks.Table(),
+	kernel.Workflows.Table(),
+	kernel.History.Table(),
+}
+
+func neededRates(r kernel.Reader, now time.Time) ([]string, error) {
+	return kernel.Cached(r, "settings.neededRates", dateutil.DayZoneKey(now), neededRatesDeps, slices.Clone[[]string], func() ([]string, error) {
+		return neededrates.Of(r, now)
+	})
+}
+
 func (s service) Currencies(ctx context.Context) (Currencies, error) {
 	now := s.k.Now()
 	out, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (Currencies, error) {
@@ -143,7 +169,11 @@ func (s service) Currencies(ctx context.Context) (Currencies, error) {
 		if err != nil {
 			return Currencies{}, err
 		}
-		return b.page(inUse), nil
+		needed, err := neededRates(r, now)
+		if err != nil {
+			return Currencies{}, err
+		}
+		return b.page(inUse, needed), nil
 	})
 	if err != nil {
 		return Currencies{}, err
@@ -160,7 +190,8 @@ func (s service) Currencies(ctx context.Context) (Currencies, error) {
 	return out, nil
 }
 
-func (b book) page(inUse map[string][]domain.Account) Currencies {
+// page lists the currencies of accounts, those with a rate, and those that anything else needs a rate for.
+func (b book) page(inUse map[string][]domain.Account, needed []string) Currencies {
 	today := dateutil.DayStart(b.now)
 	out := Currencies{Today: today, Base: b.base}
 	listed := make(map[string]bool)
@@ -168,6 +199,9 @@ func (b book) page(inUse map[string][]domain.Account) Currencies {
 		listed[code] = true
 	}
 	for code := range b.rates {
+		listed[code] = true
+	}
+	for _, code := range needed {
 		listed[code] = true
 	}
 	for _, code := range b.unread() {
@@ -202,6 +236,16 @@ func rank(r Rate) int {
 	return 1
 }
 
+// quote reads a rate as it was typed, also with a comma before its decimals. "1,234" is refused: it could be
+// either.
+func quote(text string) (money.Rate, error) {
+	pointed, err := money.PointDecimals(text, storedDigits)
+	if err != nil {
+		return money.Rate{}, err
+	}
+	return currency.ParseQuote(pointed)
+}
+
 // check reads a typed rate.
 func (b book) check(draft RateDraft, inUse map[string][]domain.Account) (string, money.Rate, error) {
 	var problems kernel.Problems
@@ -209,12 +253,14 @@ func (b book) check(draft RateDraft, inUse map[string][]domain.Account) (string,
 	if !b.known(code, inUse) || code == b.base {
 		problems.Add("code", ProblemCurrency)
 	}
-	worth, err := currency.ParseQuote(draft.Worth)
+	worth, err := quote(draft.Worth)
 	if err != nil {
 		problems.Add("worth", ProblemRate)
 	}
 	if draft.Day.IsZero() || dateutil.DayStart(draft.Day).After(dateutil.DayStart(b.now)) {
 		problems.Add("day", ProblemDay)
+	} else {
+		problems.CheckDay("day", draft.Day)
 	}
 	return code, worth, problems.Err()
 }
@@ -257,11 +303,18 @@ func (s service) PreviewRate(ctx context.Context, draft RateDraft) (RateEffect, 
 
 // held adds up the balances of accounts in one currency, with debts below zero.
 func held(r kernel.Reader, code string, accounts []domain.Account, today time.Time) (money.Money, error) {
-	transactions, err := kernel.List(r, kernel.Transactions)
-	if err != nil {
-		return money.Money{}, err
-	}
-	balances, err := ledger.BalancesThrough(accounts, transactions, today)
+	deps := []string{kernel.Accounts.Table(), kernel.Transactions.Table()}
+	balances, err := kernel.Cached(r, "settings.balances", today.Format(time.DateOnly), deps, maps.Clone, func() (map[string]money.Money, error) {
+		allAccounts, err := kernel.List(r, kernel.Accounts)
+		if err != nil {
+			return nil, err
+		}
+		transactions, err := kernel.List(r, kernel.Transactions)
+		if err != nil {
+			return nil, err
+		}
+		return ledger.BalancesThrough(allAccounts, transactions, today)
+	})
 	if err != nil {
 		return money.Money{}, err
 	}
@@ -285,6 +338,15 @@ func convert(amount money.Money, to string, rate money.Rate, in currency.Units) 
 	return money.New(converted, to), err
 }
 
+// store saves the exchange rates. What has fallen due for goals happened at the rates of before, so that
+// is settled first.
+func (b *book) store(tx *kernel.Tx) error {
+	if err := goalbook.Settle(tx); err != nil {
+		return err
+	}
+	return kernel.PutSettings(tx, b.settings)
+}
+
 func (s service) SetRate(ctx context.Context, edit RateEdit) (kernel.Receipt, error) {
 	return s.change(ctx, "setRate", func(tx *kernel.Tx) error {
 		b, err := openBook(tx, tx.Now())
@@ -299,12 +361,17 @@ func (s service) SetRate(ctx context.Context, edit RateEdit) (kernel.Receipt, er
 		if err != nil {
 			return err
 		}
-		return b.save(tx, code, worth, dateutil.DayStart(edit.Day), edit.Stamp)
+		before := b.settings.RatesIn(b.base)
+		if err := b.save(code, worth, dateutil.DayStart(edit.Day), edit.Stamp); err != nil {
+			return err
+		}
+		b.keepRates(before)
+		return b.store(tx)
 	})
 }
 
-// save stores a rate that the person saw with this stamp. The same one again changes nothing.
-func (b *book) save(tx *kernel.Tx, code string, worth money.Rate, day time.Time, stamp kernel.Stamp) error {
+// save changes a rate that the person saw with this stamp. The same one again changes nothing.
+func (b *book) save(code string, worth money.Rate, day time.Time, stamp kernel.Stamp) error {
 	now := b.rate(code)
 	if now != nil && now.Cmp(worth) == 0 && b.day(code).Equal(day) {
 		return nil
@@ -312,10 +379,12 @@ func (b *book) save(tx *kernel.Tx, code string, worth money.Rate, day time.Time,
 	if stamp != b.stamp(code) && (stamp != "" || now != nil) {
 		return conflict("rate", code)
 	}
-	if err := b.set(code, worth, day); err != nil {
-		return err
-	}
-	return kernel.PutSettings(tx, b.settings)
+	return b.set(code, worth, day)
+}
+
+// keepRates remembers the exchange rates that held before a change.
+func (b *book) keepRates(before currency.Rates) {
+	b.settings.PastRates = currency.Changed(b.settings.PastRates, before, b.settings.RatesIn(b.settings.BaseCurrency), b.now)
 }
 
 func (s service) RemoveRate(ctx context.Context, code string, stamp kernel.Stamp) (kernel.Receipt, error) {
@@ -331,11 +400,13 @@ func (s service) RemoveRate(ctx context.Context, code string, stamp kernel.Stamp
 		if stamp != b.stamp(code) {
 			return conflict("rate", code)
 		}
+		before := b.settings.RatesIn(b.base)
 		b.own()
 		delete(b.settings.UnreadRates, code)
 		delete(b.settings.FXRates, code)
 		delete(b.settings.FXUpdatedAt, code)
-		return kernel.PutSettings(tx, b.settings)
+		b.keepRates(before)
+		return b.store(tx)
 	})
 }
 
@@ -492,29 +563,32 @@ func (s service) SaveProposals(ctx context.Context, proposals []Proposal) (kerne
 		if err != nil {
 			return err
 		}
-		today := tx.Today()
+		today, before := tx.Today(), b.settings.RatesIn(b.base)
 		for _, p := range proposals {
 			code := normalCode(p.Code)
 			if normalCode(p.Base) != b.base {
 				return conflict("main currency", p.Base)
 			}
 			var problems kernel.Problems
-			if code == b.base || code == "" {
+			if _, known := b.settings.FXRates[code]; code == b.base || !known && !currency.Valid(code) {
 				problems.Add("code", ProblemCurrency)
 			}
-			if p.Worth.Sign() <= 0 {
+			if p.Worth.Sign() <= 0 || !currency.Likely(p.Worth) {
 				problems.Add("worth", ProblemRate)
 			}
 			if p.Day.IsZero() || dateutil.DayStart(p.Day).After(today) {
 				problems.Add("day", ProblemDay)
+			} else {
+				problems.CheckDay("day", p.Day)
 			}
 			if err := problems.Err(); err != nil {
 				return err
 			}
-			if err := b.save(tx, code, p.Worth, dateutil.DayStart(p.Day), p.Stamp); err != nil {
+			if err := b.save(code, p.Worth, dateutil.DayStart(p.Day), p.Stamp); err != nil {
 				return err
 			}
 		}
-		return nil
+		b.keepRates(before)
+		return b.store(tx)
 	})
 }

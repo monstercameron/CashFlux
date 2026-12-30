@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/docfile"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 )
 
 // MaxPhotoBytes is the size of the largest photo of a goal. It is drawn small, often, and on phones.
@@ -44,7 +45,7 @@ func (s service) AddPhoto(ctx context.Context, goalID string, photo Photo) (kern
 	}
 	// Both are looked at before the contents are kept under that id.
 	if _, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (bool, error) {
-		if _, err := kernel.Require(r, kernel.Goals, goalID); err != nil {
+		if _, err := goalbook.Require(r, goalID, s.k.Today()); err != nil {
 			return false, err
 		}
 		return same(r)
@@ -53,7 +54,7 @@ func (s service) AddPhoto(ctx context.Context, goalID string, photo Photo) (kern
 	}
 	receipt, err := s.k.DoWithFiles(ctx, []kernel.FileContents{{ID: file.ID, MIME: file.MIME, Data: photo.Data}},
 		kernel.Command{Name: "goals.add-photo", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
-			goal, err := kernel.Require(tx, kernel.Goals, goalID)
+			goal, err := goalbook.Require(tx, goalID, tx.Today())
 			if err != nil {
 				return err
 			}
@@ -68,7 +69,7 @@ func (s service) AddPhoto(ctx context.Context, goalID string, photo Photo) (kern
 				}
 			}
 			goal.GoalImageArtifactID, goal.GoalImageText = file.ID, strings.TrimSpace(photo.Text)
-			return kernel.Put(tx, kernel.Goals, goal)
+			return goalbook.Put(tx, goal)
 		}})
 	if errors.Is(err, kernel.ErrNoRoom) {
 		err = problem("photo", ProblemPhotoNoRoom)

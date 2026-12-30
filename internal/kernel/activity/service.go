@@ -58,7 +58,7 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 			}
 			day, last := h.day(e), len(out.Days)-1
 			if ago := int(h.today.Sub(day) / (24 * time.Hour)); ago >= 0 && ago < latelyDays {
-				lately[latelyDays-1-ago].add(h, e)
+				lately[latelyDays-1-ago].add(h, e, 1)
 			}
 			if !find.inTime(day) {
 				continue
@@ -79,7 +79,7 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 			}
 			out.Days[last].Changes = append(out.Days[last].Changes, change)
 		}
-		out.Opening = opening.opening(view, find.name)
+		out.Opening = opening.opening(view, find.name, len(h.entries))
 		out.Lately = make([]DayCount, latelyDays)
 		for i, t := range lately {
 			out.Lately[i] = DayCount{Day: h.today.AddDate(0, 0, i+1-latelyDays), Count: t.count, Mine: t.sureMine()}
@@ -95,14 +95,15 @@ type tally struct {
 	makers      map[Person]bool
 }
 
-func (t *tally) add(h *household, e entry) {
-	t.count++
+// add counts n changes like e.
+func (t *tally) add(h *household, e entry, n int) {
+	t.count += n
 	by := h.by(e)
 	if by.You {
-		t.mine++
+		t.mine += n
 	}
 	if byPerson(source(e)) && (by == Person{} || h.who.MemberID == "") {
-		t.unsigned++
+		t.unsigned += n
 	}
 	if t.makers == nil {
 		t.makers = make(map[Person]bool)
@@ -132,15 +133,17 @@ func (c *counter) add(e entry) {
 		c.lastDay = day
 	}
 	if day.Equal(c.h.today) {
-		c.today.add(c.h, e)
+		c.today.add(c.h, e, 1)
 	}
 }
 
-func (c *counter) opening(view View, record string) Opening {
+// opening puts the counts into words. record is the name of the record of the view, and kept how many
+// changes there are whatever the view is.
+func (c *counter) opening(view View, record string, kept int) Opening {
 	today := c.today
 	out := Opening{Count: today.count, Mine: today.mine, LastDay: c.lastDay, Record: record, Person: c.h.person(view.MemberID, "")}
 	switch {
-	case len(c.h.entries) == 0:
+	case kept == 0:
 		return Opening{}
 	case c.all == 0:
 		out.Case = Never
@@ -193,9 +196,11 @@ func (s service) Undo(ctx context.Context, changeID string, stamp kernel.Stamp) 
 		return kernel.Receipt{}, fmt.Errorf("%w (%s)", s.k.Actor().Refusal(), plan.Change.Command)
 	case plan.Stamp != stamp:
 		return kernel.Receipt{}, changed(changeID)
+	case plan.Blocked == BreaksRule:
+		return kernel.Receipt{}, &kernel.InvalidError{Problems: []kernel.Problem{plan.Broken}}
 	case plan.Blocked != NotBlocked:
 		var problems kernel.Problems
-		problems.Add("", ProblemBlocked, plan.BlockedBy)
+		problems.Add("", ProblemBlocked)
 		return kernel.Receipt{}, problems.Err()
 	}
 	receipt, err := s.k.Reverse(ctx, changeID, func(tx *kernel.Tx, reversal kernel.Reversal) error {

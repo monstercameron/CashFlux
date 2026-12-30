@@ -36,7 +36,7 @@ func (p *home) setup(ctx context.Context) h.Node {
 					taken++
 				}
 			}
-			return i18n.T(ctx, "web.dashboard.setup.taken", i18n.Int("taken", taken), i18n.Int("all", len(all)))
+			return i18n.T(ctx, "web.dashboard.setup.taken", design.Count("taken", taken), design.Count("all", len(all)))
 		}),
 		HeaderActions: []widgets.Action{{ID: "hide", Label: kit.Msg("web.dashboard.setup.hide"), Variant: kit.Ghost, OnClick: func() {
 			p.change("web.dashboard.done.setup", p.area.DismissSetup)
@@ -81,6 +81,7 @@ func stepRows(ctx context.Context, s sheet) []design.Row {
 		case step.waits:
 			row.Href, row.Reading = "", i18n.T(ctx, "web.dashboard.setup.waits")
 		}
+		row.BriefReading = !step.waits || step.done
 		out = append(out, row)
 	}
 	return out

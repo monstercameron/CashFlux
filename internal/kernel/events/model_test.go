@@ -6,334 +6,298 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/events"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/leanvectors"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/settings"
 )
 
-// modelEntry mirrors CashFlux.Events.Entry in formal/lean/CashFlux/Events.lean.
+// modelEntry mirrors CashFlux.Events.Entry in formal/lean/CashFlux/EventsRefunds.lean. The rate is what a minor unit
+// is worth in cents, and den is 0 without one. offset is the day, counted from today.
 type modelEntry struct {
-	amount    int64
-	taken     bool
-	transfer  bool
-	knownRate bool
+	own                                           int64
+	currency                                      string
+	num, den                                      int64
+	offset                                        int
+	taken, other, transfer, leftOut, onlyCorrects bool
+}
+
+// modelLink says which entry is money back for which, and the amount that a person typed or 0.
+type modelLink struct {
+	purchase, refund int
+	amount           int64
 }
 
 // modelVector holds one row from formal/lean/vectors/events.tsv.
 type modelVector struct {
-	planned     int64
-	entries     []modelEntry
-	net         int64
-	cost        int64
-	spent       int64
-	gained      int64
-	incomplete  bool
-	focusGained bool
-	focusAmount int64
-	left        int64
-	remaining   int64
-	over        int64
-	usedPct     int
+	planned                                                      int64
+	entries                                                      []modelEntry
+	links                                                        []modelLink
+	net, cost, spent, gained, focusAmount, left, remaining, over int64
+	otherNet                                                     int64
+	incomplete, focusGained, otherIncomplete                     bool
+	usedPct, transactions, counted, leftOut, later               int
 }
 
-// leanEdgeVectors matches edgeCases in formal/lean/generate/Events.lean and lines 1-15 of
-// formal/lean/vectors/events.tsv (inlined here because internal/kernel forbids importing os).
-var leanEdgeVectors = []string{
-	"0\t\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0",
-	"5000\t\t0\t0\t0\t0\t0\t0\t0\t5000\t5000\t0\t0",
-	"5000\t-1000:1:0:1,-2000:1:0:1\t-3000\t3000\t3000\t0\t0\t0\t3000\t2000\t2000\t0\t60",
-	"3001\t-1000:1:0:1,-2000:1:0:1\t-3000\t3000\t3000\t0\t0\t0\t3000\t1\t1\t0\t99",
-	"3000\t-1000:1:0:1,-2000:1:0:1\t-3000\t3000\t3000\t0\t0\t0\t3000\t0\t0\t0\t100",
-	"2000\t-1000:1:0:1,-2000:1:0:1\t-3000\t3000\t3000\t0\t0\t0\t3000\t-1000\t0\t1000\t150",
-	"0\t-3000:1:0:1\t-3000\t3000\t3000\t0\t0\t0\t3000\t-3000\t0\t3000\t100",
-	"0\t3000:1:0:1\t3000\t-3000\t0\t3000\t0\t1\t3000\t3000\t3000\t0\t0",
-	"1000\t-1000:1:0:1,-2000:1:0:1,9000:1:0:1\t6000\t-6000\t0\t6000\t0\t1\t6000\t7000\t7000\t0\t0",
-	"5000\t-1000:1:0:1,1000:1:0:1\t0\t0\t0\t0\t0\t0\t0\t5000\t5000\t0\t0",
-	"5000\t-1000:1:0:1,-500:1:1:1,-700:0:0:1\t-1000\t1000\t1000\t0\t0\t0\t1000\t4000\t4000\t0\t20",
-	"5000\t-1000:1:0:1,-5000:1:0:0\t-1000\t1000\t1000\t0\t1\t0\t1000\t4000\t4000\t0\t20",
-	"5000\t-1000:1:0:1,0:1:0:0\t-1000\t1000\t1000\t0\t0\t0\t1000\t4000\t4000\t0\t20",
-	"5000\t-1000:1:0:1,-5000:1:1:0,-5000:0:0:0\t-1000\t1000\t1000\t0\t0\t0\t1000\t4000\t4000\t0\t20",
-	"1\t-30000000:1:0:1\t-30000000\t30000000\t30000000\t0\t0\t0\t30000000\t-29999999\t0\t29999999\t2147483647",
+// fieldReader takes the fields of a row one after the other.
+type fieldReader struct {
+	t      *testing.T
+	fields []string
 }
 
-func parseVector(t *testing.T, line string) modelVector {
-	t.Helper()
-	fields := strings.Split(line, "\t")
-	if len(fields) != 13 {
-		t.Fatalf("vector %q: got %d fields, want 13", line, len(fields))
+func (r *fieldReader) text() string {
+	r.t.Helper()
+	if len(r.fields) == 0 {
+		r.t.Fatal("a row of events.tsv has too few fields")
 	}
-	mustInt := func(s string) int64 {
-		v, err := strconv.ParseInt(s, 10, 64)
-		if err != nil {
-			t.Fatalf("parse int %q: %v", s, err)
-		}
-		return v
-	}
-	mustBool := func(s string) bool {
-		switch s {
-		case "0":
-			return false
-		case "1":
-			return true
-		default:
-			t.Fatalf("parse bool %q", s)
-			return false
-		}
-	}
-	var entries []modelEntry
-	if fields[1] != "" {
-		for _, tok := range strings.Split(fields[1], ",") {
-			parts := strings.Split(tok, ":")
-			if len(parts) != 4 {
-				t.Fatalf("parse entry %q", tok)
-			}
-			entries = append(entries, modelEntry{
-				amount:    mustInt(parts[0]),
-				taken:     mustBool(parts[1]),
-				transfer:  mustBool(parts[2]),
-				knownRate: mustBool(parts[3]),
-			})
-		}
-	}
-	return modelVector{
-		planned:     mustInt(fields[0]),
-		entries:     entries,
-		net:         mustInt(fields[2]),
-		cost:        mustInt(fields[3]),
-		spent:       mustInt(fields[4]),
-		gained:      mustInt(fields[5]),
-		incomplete:  mustBool(fields[6]),
-		focusGained: mustBool(fields[7]),
-		focusAmount: mustInt(fields[8]),
-		left:        mustInt(fields[9]),
-		remaining:   mustInt(fields[10]),
-		over:        mustInt(fields[11]),
-		usedPct:     int(mustInt(fields[12])),
-	}
+	next := r.fields[0]
+	r.fields = r.fields[1:]
+	return next
 }
 
-// evalModel computes the exact CashFlux.Events.lean formulas in Go for cross-checking generated cases.
-func evalModel(planned int64, entries []modelEntry) modelVector {
-	var net int64
-	incomplete := false
-	for _, e := range entries {
-		if e.taken && !e.transfer && e.knownRate {
-			net += e.amount
-		}
-		if e.taken && !e.transfer && !e.knownRate && e.amount != 0 {
-			incomplete = true
-		}
+func (r *fieldReader) number() int64 {
+	r.t.Helper()
+	text := r.text()
+	v, err := strconv.ParseInt(text, 10, 64)
+	if err != nil {
+		r.t.Fatalf("parse int %q: %v", text, err)
 	}
-	cost := -net
-	fg := net > 0
-	fa := cost
-	if fg {
-		fa = net
-	}
-	used := 0
-	if planned <= 0 {
-		if cost > planned {
-			used = 100
-		}
-	} else if cost > 0 {
-		u := (uint64(cost) * 100) / uint64(planned)
-		if u > math.MaxInt32 {
-			u = math.MaxInt32
-		}
-		used = int(u)
-	}
-	return modelVector{
-		planned:     planned,
-		entries:     entries,
-		net:         net,
-		cost:        cost,
-		spent:       max(cost, 0),
-		gained:      max(net, 0),
-		incomplete:  incomplete,
-		focusGained: fg,
-		focusAmount: fa,
-		left:        planned - cost,
-		remaining:   max(planned-cost, 0),
-		over:        max(cost-planned, 0),
-		usedPct:     used,
-	}
+	return v
 }
 
-// verifyAgainstKernel seeds a real household with v's planned budget and entries, then verifies
-// Page, Choosing, Course, and Cost against the Lean model outputs and conservation invariants.
-func verifyAgainstKernel(t *testing.T, v modelVector) {
-	t.Helper()
-	f := kerneltest.New(t)
-	kerneltest.Seed(t, f, kernel.Accounts,
-		domain.Account{ID: "USD", Name: "USD", Currency: "USD"},
-		domain.Account{ID: "USD-save", Name: "USD Savings", Currency: "USD"},
-		domain.Account{ID: "JPY", Name: "JPY", Currency: "JPY"},
-		domain.Account{ID: "JPY-save", Name: "JPY Savings", Currency: "JPY"},
-	)
-	plan := money.New(v.planned, "USD")
-	kerneltest.Seed(t, f, kernel.Events, domain.Event{
-		ID: "ev", Name: "Model Event", Start: day(1), End: day(10), Planned: &plan,
-	})
-	var takenIDs []string
-	for i, e := range v.entries {
-		id := fmt.Sprintf("t%02d", i)
-		cur, peer := "USD", "USD-save"
-		if !e.knownRate {
-			cur, peer = "JPY", "JPY-save"
-		}
-		tx := domain.Transaction{
-			ID:        id,
-			AccountID: cur,
-			Date:      day(1 + i%10),
-			Amount:    money.New(e.amount, cur),
-		}
-		if e.transfer {
-			gid := fmt.Sprintf("tg%02d", i)
-			tx.TransferAccountID = peer
-			tx.TransferGroupID = gid
-			other := domain.Transaction{
-				ID:                id + "-peer",
-				AccountID:         peer,
-				Date:              tx.Date,
-				Amount:            money.New(-e.amount, cur),
-				TransferAccountID: cur,
-				TransferGroupID:   gid,
-			}
-			kerneltest.Seed(t, f, kernel.Transactions, other)
-		}
-		kerneltest.Seed(t, f, kernel.Transactions, tx)
-		if e.taken {
-			takenIDs = append(takenIDs, id)
-			kerneltest.Seed(t, f, kernel.TxnLinks, domain.EventLink("ev", id, kerneltest.Now))
-		} else {
-			kerneltest.Seed(t, f, kernel.TxnLinks, domain.NotInEventLink("ev", id, kerneltest.Now))
-		}
+func (r *fieldReader) yes() bool {
+	r.t.Helper()
+	v := r.number()
+	if v != 0 && v != 1 {
+		r.t.Fatalf("parse bool %d", v)
 	}
-	api := events.New(f.Kernel)
-	ctx := t.Context()
-
-	p := page(t, api)
-	row := p.Events[0]
-	if row.Net.Amount != money.New(v.net, "USD") || row.Net.Complete() != !v.incomplete {
-		t.Fatalf("Page Net = %+v, want amount=%d complete=%v", row.Net, v.net, !v.incomplete)
-	}
-	if row.Left == nil || row.Left.Amount != money.New(v.left, "USD") || row.Left.Complete() != !v.incomplete {
-		t.Fatalf("Page Left = %+v, want amount=%d complete=%v", row.Left, v.left, !v.incomplete)
-	}
-	if row.Used != v.usedPct {
-		t.Fatalf("Page Used = %d, want %d", row.Used, v.usedPct)
-	}
-	if p.Focus == nil || p.Focus.Gained != v.focusGained || p.Focus.Amount.Amount != money.New(v.focusAmount, "USD") || p.Focus.Amount.Complete() != !v.incomplete {
-		t.Fatalf("Page Focus = %+v, want gained=%v amount=%d complete=%v", p.Focus, v.focusGained, v.focusAmount, !v.incomplete)
-	}
-	// Conservation checks on Page results.
-	if -row.Net.Amount.Amount+row.Left.Amount.Amount != v.planned {
-		t.Fatalf("conservation broken: cost(%d) + left(%d) != planned(%d)", -row.Net.Amount.Amount, row.Left.Amount.Amount, v.planned)
-	}
-	if max(row.Left.Amount.Amount, 0)-max(-row.Left.Amount.Amount, 0) != v.planned-v.cost {
-		t.Fatalf("remaining - over != planned - cost")
-	}
-
-	// Choosing must agree with Page.
-	ch := choosing(t, api, "ev")
-	if ch.Event.Net.Amount != row.Net.Amount || ch.Event.Net.Complete() != row.Net.Complete() ||
-		ch.Event.Left == nil || ch.Event.Left.Amount != row.Left.Amount || ch.Event.Used != row.Used {
-		t.Fatalf("Choosing.Event = %+v, want parity with Page %+v", ch.Event, row)
-	}
-
-	// Course must sum to cost and end at cost with matching completeness.
-	c := course(t, api, "ev")
-	if c.Planned == nil || *c.Planned != plan {
-		t.Fatalf("Course.Planned = %v, want %v", c.Planned, plan)
-	}
-	var sumDayCost int64
-	for _, d := range c.Days {
-		sumDayCost += d.Cost.Amount.Amount
-	}
-	last := c.Days[len(c.Days)-1]
-	if sumDayCost != v.cost || last.Total.Amount != money.New(v.cost, "USD") || last.Total.Complete() != !v.incomplete {
-		t.Fatalf("Course sum=%d last=%+v, want cost=%d complete=%v", sumDayCost, last.Total, v.cost, !v.incomplete)
-	}
-
-	// Cost query must agree with Page.Net.
-	costTotal, err := api.Cost(ctx, takenIDs)
-	if err != nil || costTotal.Amount != row.Net.Amount || costTotal.Complete() != row.Net.Complete() {
-		t.Fatalf("Cost = %+v (%v), want %+v", costTotal, err, row.Net)
-	}
+	return v == 1
 }
 
-func leanNext(seed uint64) uint64 { return seed*6364136223846793005 + 1442695040888963407 }
-
-func leanDraw(seed, bits uint64) uint64 {
-	shift := (seed >> 56) % (bits + 1)
-	if shift == 0 {
-		return 0
+// parts reads a list, one reader for each of its items.
+func (r *fieldReader) parts() []*fieldReader {
+	text := r.text()
+	if text == "" {
+		return nil
 	}
-	return (seed >> 8) & ((uint64(1) << shift) - 1)
-}
-
-func leanRandoms(seed uint64, count int) []uint64 {
-	s := seed
-	out := make([]uint64, 0, count)
-	for range count {
-		s = leanNext(s)
-		out = append(out, s)
+	var out []*fieldReader
+	for item := range strings.SplitSeq(text, ",") {
+		out = append(out, &fieldReader{r.t, strings.Split(item, ":")})
 	}
 	return out
 }
 
-// TestLeanEventsParity checks all committed edge vectors and deterministic Lean random vectors
+func (r *fieldReader) end() {
+	r.t.Helper()
+	if len(r.fields) != 0 {
+		r.t.Fatalf("a row of events.tsv has fields that nobody reads: %q", r.fields)
+	}
+}
+
+func parseVector(t *testing.T, line string) modelVector {
+	t.Helper()
+	r := &fieldReader{t, strings.Split(line, "\t")}
+	v := modelVector{planned: r.number()}
+	for _, e := range r.parts() {
+		v.entries = append(v.entries, modelEntry{own: e.number(), currency: e.text(), num: e.number(), den: e.number(), offset: int(e.number()),
+			taken: e.yes(), other: e.yes(), transfer: e.yes(), leftOut: e.yes(), onlyCorrects: e.yes()})
+		e.end()
+	}
+	for _, l := range r.parts() {
+		v.links = append(v.links, modelLink{purchase: int(l.number()), refund: int(l.number()), amount: l.number()})
+		l.end()
+	}
+	v.net, v.cost, v.spent, v.gained = r.number(), r.number(), r.number(), r.number()
+	v.incomplete, v.focusGained, v.focusAmount = r.yes(), r.yes(), r.number()
+	v.left, v.remaining, v.over, v.usedPct = r.number(), r.number(), r.number(), int(r.number())
+	v.transactions, v.counted, v.leftOut, v.later = int(r.number()), int(r.number()), int(r.number()), int(r.number())
+	v.otherNet, v.otherIncomplete = r.number(), r.yes()
+	r.end()
+	return v
+}
+
+// modelBooks is a household with the entries of a row and two events that have some of them.
+type modelBooks struct {
+	f            *kerneltest.Fixture
+	api          events.API
+	ids          []string
+	taken, other []string
+}
+
+// seedRates gives the household the exchange rates of a row.
+func (b *modelBooks) seedRates(t *testing.T, v modelVector) {
+	t.Helper()
+	known := settings.Settings{BaseCurrency: "USD", FXRates: map[string]money.Rate{}}
+	var units currency.Units
+	for _, e := range v.entries {
+		if e.currency == "USD" || e.den == 0 {
+			continue
+		}
+		rate, err := money.NewRate(e.num*units.Whole(e.currency), e.den*units.Whole("USD"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		known.FXRates[e.currency] = rate
+	}
+	if _, err := b.f.Do(t.Context(), kernel.Command{Name: "test.rates", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		return kernel.PutSettings(tx, known)
+	}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// seedEntry books entry i of a row. Every third purchase is split, another one in the next row: that changes no figure.
+// Corrections are of both kinds.
+func (b *modelBooks) seedEntry(t *testing.T, row, i int, e modelEntry) {
+	t.Helper()
+	id := fmt.Sprintf("t%02d", i)
+	if e.onlyCorrects && !e.leftOut && !e.transfer && i%2 == 1 {
+		id = domain.AdjustmentPrefix + id
+	}
+	tx := domain.Transaction{ID: id, AccountID: e.currency, Date: day(18 + e.offset), Amount: money.New(e.own, e.currency), ExcludeFromReports: e.leftOut}
+	if e.onlyCorrects && !tx.CorrectsBalance() {
+		tx.BalanceCheckpointAt = tx.Date
+	}
+	if e.transfer {
+		peer := tx
+		tx.TransferAccountID, tx.TransferGroupID = e.currency+"-save", id
+		peer.ID, peer.AccountID, peer.TransferAccountID, peer.TransferGroupID = id+"-peer", tx.TransferAccountID, tx.AccountID, id
+		peer.Amount = money.New(-e.own, e.currency)
+		kerneltest.Seed(t, b.f, kernel.Transactions, peer)
+	} else if (row+i)%3 == 0 && e.own <= -3 && !e.onlyCorrects {
+		tx.Splits = []domain.CategorySplit{
+			{CategoryID: "food", Amount: money.New(e.own/3, e.currency)},
+			{CategoryID: "fun", Amount: money.New(e.own-e.own/3, e.currency)},
+		}
+	}
+	kerneltest.Seed(t, b.f, kernel.Transactions, tx)
+	b.ids = append(b.ids, id)
+	if e.taken {
+		b.taken = append(b.taken, id)
+		kerneltest.Seed(t, b.f, kernel.TxnLinks, domain.EventLink("ev", id, kerneltest.Now))
+	} else {
+		kerneltest.Seed(t, b.f, kernel.TxnLinks, domain.NotInEventLink("ev", id, kerneltest.Now))
+	}
+	if e.other {
+		b.other = append(b.other, id)
+		kerneltest.Seed(t, b.f, kernel.TxnLinks, domain.EventLink("other", id, kerneltest.Now))
+	}
+}
+
+func seedModel(t *testing.T, at int, v modelVector) *modelBooks {
+	t.Helper()
+	b := &modelBooks{f: kerneltest.New(t)}
+	for _, code := range []string{"USD", "EUR", "JPY", "KWD", "CHF"} {
+		kerneltest.Seed(t, b.f, kernel.Accounts, domain.Account{ID: code, Name: code, Currency: code},
+			domain.Account{ID: code + "-save", Name: code + " savings", Currency: code})
+	}
+	kerneltest.Seed(t, b.f, kernel.Categories, domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense},
+		domain.Category{ID: "fun", Name: "Fun", Kind: domain.KindExpense})
+	b.seedRates(t, v)
+	plan := money.New(v.planned, "USD")
+	// The first event is the one at the top of the page: it goes on today.
+	kerneltest.Seed(t, b.f, kernel.Events,
+		domain.Event{ID: "ev", Name: "Model Event", Start: day(1), End: day(20), Planned: &plan},
+		domain.Event{ID: "other", Name: "Other Event", Start: day(1), End: day(2)})
+	for i, e := range v.entries {
+		b.seedEntry(t, at, i, e)
+	}
+	for i, l := range v.links {
+		link := domain.RefundLink(b.ids[l.purchase], b.ids[l.refund], kerneltest.Now.Add(time.Duration(i)*time.Minute))
+		if l.amount != 0 {
+			link.Amount = money.New(l.amount, v.entries[l.purchase].currency)
+		}
+		kerneltest.Seed(t, b.f, kernel.TxnLinks, link)
+	}
+	b.api = events.New(b.f.Kernel)
+	return b
+}
+
+func is(total kernel.Total, amount int64, incomplete bool) bool {
+	return total.Amount == money.New(amount, "USD") && total.Complete() != incomplete
+}
+
+// verifyAgainstKernel puts the entries of row n into a real household and compares Page, Choosing, Course and Cost with
+// what the proved model says.
+func verifyAgainstKernel(t *testing.T, n int, v modelVector) {
+	t.Helper()
+	b := seedModel(t, n, v)
+	p := page(t, b.api)
+	at := slices.IndexFunc(p.Events, func(r events.Row) bool { return r.ID == "ev" })
+	row, other := p.Events[at], p.Events[1-at]
+	if !is(row.Net, v.net, v.incomplete) || row.Left == nil || !is(*row.Left, v.left, v.incomplete) || row.Used != v.usedPct {
+		t.Errorf("Page: net %+v, left %+v, used %d; want %+v", row.Net, row.Left, row.Used, v)
+	}
+	if row.Transactions != v.transactions || row.LeftOut != v.leftOut || row.Later != v.later {
+		t.Errorf("Page: %d transactions, %d left out, %d later; want %d, %d, %d", row.Transactions, row.LeftOut, row.Later, v.transactions, v.leftOut, v.later)
+	}
+	if !is(other.Net, v.otherNet, v.otherIncomplete) {
+		t.Errorf("Page: net of the other event %+v, want %d, incomplete %v", other.Net, v.otherNet, v.otherIncomplete)
+	}
+	if p.Focus == nil || p.Focus.ID != "ev" || p.Focus.Gained != v.focusGained || !is(p.Focus.Amount, v.focusAmount, v.incomplete) {
+		t.Errorf("Page: focus %+v, want gained=%v amount=%d", p.Focus, v.focusGained, v.focusAmount)
+	}
+	if ch := choosing(t, b.api, "ev"); !reflect.DeepEqual(ch.Event, withoutProposed(row, ch.Event)) {
+		t.Errorf("Choosing: %+v, want the row of Page %+v", ch.Event, row)
+	}
+	verifyCourse(t, course(t, b.api, "ev"), v)
+	for _, ask := range []struct {
+		ids        []string
+		net        int64
+		incomplete bool
+	}{{b.taken, v.net, v.incomplete}, {b.other, v.otherNet, v.otherIncomplete}} {
+		if got, err := b.api.Cost(t.Context(), ask.ids); err != nil || !is(got, ask.net, ask.incomplete) {
+			t.Errorf("Cost of %v: %+v, %v; want %d, incomplete %v", ask.ids, got, err, ask.net, ask.incomplete)
+		}
+	}
+}
+
+// withoutProposed is row with the proposals of the same event elsewhere: those are not in the model.
+func withoutProposed(row, elsewhere events.Row) events.Row {
+	row.Proposed = elsewhere.Proposed
+	return row
+}
+
+// verifyCourse checks that the days add up to the cost and that what counts, and nothing else, is on them.
+func verifyCourse(t *testing.T, c events.Course, v modelVector) {
+	t.Helper()
+	var sum int64
+	payments := 0
+	for _, d := range c.Days {
+		sum += d.Cost.Amount.Amount
+		payments += d.Payments
+	}
+	last := c.Days[len(c.Days)-1]
+	if sum != v.cost || !is(last.Total, v.cost, v.incomplete) || payments != v.counted {
+		t.Errorf("Course: the days cost %d, the last total is %+v, with %d payments; want %d, incomplete %v, %d", sum, last.Total, payments, v.cost, v.incomplete, v.counted)
+	}
+}
+
+// TestLeanEventsParity checks every committed row of formal/lean/vectors/events.tsv
 // against internal/kernel/events (Page, Choosing, Course, Cost).
 func TestLeanEventsParity(t *testing.T) {
-	for i, line := range leanEdgeVectors {
-		v := parseVector(t, line)
-		want := evalModel(v.planned, v.entries)
-		if v.net != want.net || v.cost != want.cost || v.spent != want.spent || v.gained != want.gained ||
-			v.incomplete != want.incomplete || v.focusGained != want.focusGained || v.focusAmount != want.focusAmount ||
-			v.left != want.left || v.remaining != want.remaining || v.over != want.over || v.usedPct != want.usedPct {
-			t.Fatalf("edge vector %d drifted from model: got %+v, want %+v", i, v, want)
-		}
-		verifyAgainstKernel(t, v)
+	lines := leanvectors.Lines(t, "events.tsv")
+	if len(lines) < 400 {
+		t.Fatalf("events.tsv has only %d lines, want >= 400", len(lines))
 	}
-
-	// Run the exact CashFlux.Testing LCG stream from generate/Events.lean (seed 73, 400 cases):
-	// verify the first 60 against the full kernel fixture and all 400 against conservation & monotonicity.
-	for i, seed := range leanRandoms(73, 400) {
-		bits := uint64(30)
-		if seed%3 == 0 {
-			bits = 10
-		}
-		var planned int64
-		if seed%7 != 0 {
-			planned = int64(leanDraw(leanNext(seed), bits))
-		}
-		count := int((seed/16)%8 + 1)
-		var entries []modelEntry
-		for _, s := range leanRandoms(leanNext(leanNext(seed)), count) {
-			mag := int64(leanDraw(leanNext(s), bits))
-			amt := -mag
-			if s%4 == 0 {
-				amt = mag
-			}
-			entries = append(entries, modelEntry{
-				amount:    amt,
-				taken:     (s/4)%5 != 0,
-				transfer:  (s/32)%6 == 0,
-				knownRate: (s/256)%5 != 0,
-			})
-		}
-		v := evalModel(planned, entries)
+	for i, line := range lines {
+		v := parseVector(t, line)
 		if v.cost+v.left != v.planned || v.remaining-v.over != v.left || v.spent-v.gained != v.cost || v.focusAmount < 0 {
-			t.Fatalf("random case %d violated model invariants: %+v", i, v)
+			t.Fatalf("events.tsv line %d violated model invariants: %+v", i+1, v)
 		}
-		if i < 60 {
-			verifyAgainstKernel(t, v)
+		if verifyAgainstKernel(t, i, v); t.Failed() {
+			t.Fatalf("events.tsv line %d: %s", i+1, line)
 		}
 	}
 }
@@ -388,8 +352,8 @@ func TestMonotonicityExpensesAndRefunds(t *testing.T) {
 func TestRestSubOverflowReturnsError(t *testing.T) {
 	f, api := household(t)
 	kerneltest.Seed(t, f, kernel.Transactions,
-		domain.Transaction{ID: "huge-refund", AccountID: "USD", Date: day(20), Amount: money.New(math.MaxInt64, "USD")})
-	draft := events.Draft{ID: "huge-gain", Name: "Huge Gain", FirstDay: day(20), LastDay: day(20), Planned: planned(1000, "USD")}
+		domain.Transaction{ID: "huge-refund", AccountID: "USD", Date: day(18), Amount: money.New(math.MaxInt64, "USD")})
+	draft := events.Draft{ID: "huge-gain", Name: "Huge Gain", FirstDay: day(18), LastDay: day(18), Planned: planned(1000, "USD")}
 	if _, err := api.Add(t.Context(), draft); err != nil {
 		t.Fatal(err)
 	}

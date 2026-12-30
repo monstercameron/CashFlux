@@ -204,7 +204,7 @@ func (e *example) Undo(_ context.Context, id string, stamp kernel.Stamp) (kernel
 	case err != nil:
 		return kernel.Receipt{}, err
 	case plan.Blocked != activity.NotBlocked:
-		return kernel.Receipt{}, &kernel.InvalidError{Problems: []kernel.Problem{{Code: activity.ProblemBlocked, Args: []any{plan.BlockedBy}}}}
+		return kernel.Receipt{}, &kernel.InvalidError{Problems: []kernel.Problem{{Code: activity.ProblemBlocked}}}
 	case plan.Stamp != stamp:
 		return kernel.Receipt{}, kernel.ErrConflict
 	}

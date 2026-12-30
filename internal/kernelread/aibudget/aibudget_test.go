@@ -342,7 +342,7 @@ func TestMonthRolloverAndPriceUnknown(t *testing.T) {
 	}
 }
 
-func TestReadCorruptOpenValueFails(t *testing.T) {
+func TestAnOpenRequestThatCannotBeReadClosesNoPage(t *testing.T) {
 	f := kerneltest.New(t)
 	if err := doTx(t, f, func(tx *kernel.Tx) error {
 		return kernel.SetValue(tx, kernel.Values, keyOpen+"bad", "{not-json")
@@ -351,8 +351,8 @@ func TestReadCorruptOpenValueFails(t *testing.T) {
 	}
 	if _, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (Spending, error) {
 		return Read(r, f.Now())
-	}); err == nil {
-		t.Fatal("Read succeeded with corrupt open value")
+	}); err != nil {
+		t.Fatalf("one request that nobody can read: %v", err)
 	}
 }
 
@@ -462,5 +462,14 @@ func TestErrorsAndStorageFailures(t *testing.T) {
 				t.Fatalf("%s at read %d: got %v, want errBoom", tc.name, n, err)
 			}
 		}
+	}
+}
+
+// Settings takes a limit up to the largest amount, which is more billionths than can be counted.
+func TestALimitTooHighToCountStopsNothing(t *testing.T) {
+	f := kerneltest.New(t)
+	setCap(t, f, 1e12)
+	if got := readSpending(t, f); got.Allows(1_000_000_000, true) != Fits || got.Reached() {
+		t.Errorf("a limit of a trillion dollars: %+v", got)
 	}
 }

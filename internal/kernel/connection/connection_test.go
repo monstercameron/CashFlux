@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -413,6 +414,9 @@ func TestTabsInAnyOrder(t *testing.T) {
 			rnd := &dice{uint64(seed)}
 			w := newWorld(t, 3)
 			w.locks = seed%2 == 0
+			if seed%16 == 0 {
+				w.late = 100 * time.Microsecond
+			}
 			lossy := seed%4 > 1
 			w.serve("https://one.example", "srv-1", []Credential{Saved, Cookie}[seed/4%2])
 			w.serve("https://two.example", "srv-2", Cookie)
@@ -445,6 +449,7 @@ func TestTabsInAnyOrder(t *testing.T) {
 				busy[i] = true
 				defer func() { busy[i] = false }()
 				s := w.tabs[i]
+				defer rested(s)
 				var err error
 				what := ""
 				sides := 9
@@ -676,4 +681,15 @@ func TestConcurrentRenewSerializesWithinTab(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Something that takes a question and says nothing is no server, and nobody waits for it for ever.
+func TestAnAddressThatNeverAnswers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(t, 1)
+		w.between = func(string) error { time.Sleep(time.Hour); return nil }
+		if _, err := w.tabs[0].Find(t.Context(), "one.example", false); !problem(err, "address", ProblemUnreachable) {
+			t.Errorf("it says %v", err)
+		}
+	})
 }

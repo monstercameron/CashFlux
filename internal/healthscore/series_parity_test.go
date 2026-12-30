@@ -139,7 +139,7 @@ func TestMeasureSeriesMatchesMeasureOnRandomHouseholds(t *testing.T) {
 				ID: "bad-curr", AccountID: "chk", CategoryID: "food", Date: today.AddDate(0, -1, 0), Amount: money.New(-100, "GBP"),
 			})
 		}
-		netted := budgeting.NewNettedLedger(txns, links)
+		netted := budgeting.NewNettedLedgerWithLater(txns, links)
 		rec := healthscore.Records{
 			Accounts: accts,
 			Budgets:  budgets,
@@ -173,7 +173,7 @@ func TestMeasureSeriesMatchesMeasureOnRandomHouseholds(t *testing.T) {
 		// Also verify cashflow.MonthSummary + AverageMonths matches cashflow.Typical directly.
 		end := dateutil.MonthStart(today)
 		start := dateutil.AddMonths(end, -3)
-		wantTyp, wantErr := cashflow.Typical(netted, accts, rates, today, 3)
+		wantTyp, wantErr := cashflow.Typical(netted, accts, rates, today, 3, cashflow.Cards{})
 		if wantErr == nil {
 			first, ok := cashflow.FirstWholeMonth(netted)
 			if ok && first.After(start) {
@@ -191,9 +191,102 @@ func TestMeasureSeriesMatchesMeasureOnRandomHouseholds(t *testing.T) {
 					miss = append(miss, ms...)
 				}
 			}
-			gotTyp, err := cashflow.AverageMonths(flows, miss, rates.Base)
+			off, err := cashflow.PaidOffCards(netted, accts, rates, start, end, cashflow.Cards{})
+			if err != nil {
+				t.Fatalf("seed %d PaidOffCards: %v", seed, err)
+			}
+			if len(flows) == 0 {
+				off = cashflow.PaidOff{}
+			}
+			gotTyp, err := cashflow.AverageMonths(flows, miss, off, rates.Base)
 			if err != nil || !reflect.DeepEqual(gotTyp, wantTyp) {
 				t.Errorf("seed %d Typical mismatch: got %+v (%v) want %+v", seed, gotTyp, err, wantTyp)
+			}
+		}
+	}
+}
+
+func TestMeasureSeriesBudgetsEdgeCasesParity(t *testing.T) {
+	today := time.Date(2026, 7, 15, 0, 0, 0, 0, time.UTC)
+	month := dateutil.MonthStart(today)
+	points := make([]healthscore.DayPoint, 0, 12)
+	for back := 10; back >= 0; back-- {
+		points = append(points, healthscore.DayPoint{Day: dateutil.AddMonths(month, -back).AddDate(0, 0, -1), Closed: true})
+	}
+	points = append(points, healthscore.DayPoint{Day: today})
+
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.1})}
+	accts := []domain.Account{
+		{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: money.New(500_000, "USD")},
+		{ID: "eur", Name: "Euro", Class: domain.ClassAsset, Type: domain.TypeSavings, Currency: "EUR", OpeningBalance: money.New(100_000, "EUR")},
+		{ID: "chf", Name: "Unrated", Class: domain.ClassAsset, Type: domain.TypeCash, Currency: "CHF", OpeningBalance: money.New(20_000, "CHF")},
+		{ID: "arch", Name: "Old", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: money.New(10_000, "USD"), Archived: true},
+	}
+	cats := []domain.Category{
+		{ID: "food", Name: "Food", Kind: domain.KindExpense},
+		{ID: "groceries", Name: "Groceries", ParentID: "food", Kind: domain.KindExpense},
+		{ID: "organic", Name: "Organic", ParentID: "groceries", Kind: domain.KindExpense},
+		{ID: "dining", Name: "Dining", ParentID: "food", Kind: domain.KindExpense},
+		{ID: "car", Name: "Car", Kind: domain.KindExpense},
+	}
+	budgets := []domain.Budget{
+		// Parent category with grandchild (organic -> groceries -> food).
+		{ID: "b-food", Name: "Food", CategoryID: "food", Period: domain.PeriodMonthly, Limit: money.New(60_000, "USD")},
+		// Rollover with zero RolloverStart (legacy).
+		{ID: "b-roll-zero", Name: "Dining roll", CategoryID: "dining", Period: domain.PeriodMonthly, Limit: money.New(25_000, "USD"), Rollover: true},
+		// Rollover starting before PrepareIndex window.
+		{ID: "b-roll-old", Name: "Old roll", CategoryID: "groceries", Period: domain.PeriodMonthly, Limit: money.New(30_000, "USD"), Rollover: true, RolloverStart: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)},
+		// Rollover starting within PrepareIndex window.
+		{ID: "b-roll-new", Name: "New roll", CategoryID: "car", Period: domain.PeriodMonthly, Limit: money.New(40_000, "USD"), Rollover: true, RolloverStart: time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)},
+		// Combined category + tag yearly budget.
+		{ID: "b-combo", Name: "Combo", CategoryID: "car", TrackedTags: []string{"splurge"}, Period: domain.PeriodYearly, Limit: money.New(200_000, "USD")},
+	}
+	var txns []domain.Transaction
+	var links []domain.TxnLink
+	for m := -28; m <= 0; m++ {
+		d := dateutil.AddMonths(month, m)
+		txns = append(txns,
+			domain.Transaction{ID: fmt.Sprintf("inc-%d", m+30), AccountID: "chk", Date: d, Amount: money.New(400_000, "USD")},
+			domain.Transaction{ID: fmt.Sprintf("org-%d", m+30), AccountID: "chk", CategoryID: "organic", Date: d.AddDate(0, 0, 2), Amount: money.New(-15_000, "USD")},
+			domain.Transaction{ID: fmt.Sprintf("din-%d", m+30), AccountID: "eur", CategoryID: "dining", Date: d.AddDate(0, 0, 5), Amount: money.New(-18_000, "EUR")},
+			domain.Transaction{ID: fmt.Sprintf("spl-%d", m+30), AccountID: "chk", Date: d.AddDate(0, 0, 7), Amount: money.New(-20_000, "USD"), Splits: []domain.CategorySplit{
+				{CategoryID: "groceries", Amount: money.New(-12_000, "USD")},
+				{CategoryID: "car", Amount: money.New(-8_000, "USD")},
+			}},
+			domain.Transaction{ID: fmt.Sprintf("tag-%d", m+30), AccountID: "chk", CategoryID: "dining", Date: d.AddDate(0, 0, 9), Amount: money.New(-9_000, "USD"), Tags: []string{"SPLURGE"}},
+		)
+		if m%4 == 0 {
+			buy := domain.Transaction{ID: fmt.Sprintf("ref-b-%d", m+30), AccountID: "chk", CategoryID: "dining", Date: d.AddDate(0, 0, 10), Amount: money.New(-10_000, "USD")}
+			back := domain.Transaction{ID: fmt.Sprintf("ref-r-%d", m+30), AccountID: "chk", CategoryID: "dining", Date: d.AddDate(0, 0, 11), Amount: money.New(4_000, "USD")}
+			txns = append(txns, buy, back)
+			links = append(links, domain.TxnLink{ID: fmt.Sprintf("lnk-%d", m+30), Kind: domain.TxnLinkRefundPair, TxnIDs: []string{buy.ID, back.ID}})
+		}
+	}
+	netted := budgeting.NewNettedLedgerWithLater(txns, links)
+
+	for _, withSmoothing := range []bool{false, true} {
+		var recurring []domain.Recurring
+		if withSmoothing {
+			recurring = []domain.Recurring{{
+				ID: "r-car", Label: "Insurance", AccountID: "chk", CategoryID: "car",
+				Amount: money.New(-60_000, "USD"), Cadence: domain.CadenceYearly,
+				NextDue: time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), SmoothIntoBudgets: true,
+			}}
+		}
+		rec := healthscore.Records{
+			Accounts: accts,
+			Budgets:  budgets,
+			View: budgeting.ViewInput{
+				Base: "USD", Rates: rates, Transactions: txns, Ledger: &netted,
+				Categories: cats, Recurring: recurring, PoolRollover: true,
+			},
+		}
+		rec.PrepareIndex(dateutil.AddMonths(month, -18))
+		got := healthscore.MeasureSeries(rec, points)
+		for i, pt := range points {
+			want := healthscore.MeasureOn(rec, pt.Day, pt.Closed)
+			if !reflect.DeepEqual(got[i], want) {
+				t.Fatalf("smoothing=%v point %d (%s): mismatch\ngot =%+v\nwant=%+v", withSmoothing, i, pt.Day.Format(time.DateOnly), got[i], want)
 			}
 		}
 	}

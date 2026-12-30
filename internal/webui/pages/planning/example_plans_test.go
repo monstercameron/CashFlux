@@ -154,7 +154,7 @@ func (e *example) Retirement(ctx context.Context, try *planning.Assumptions) (pl
 	if used.Spent == nil {
 		return v, nil
 	}
-	v.Needed, v.Reach, v.Futures, v.State = usd(used.Spent.Amount*25), planning.ReachNever, pointer(41), planning.RetirementShort
+	v.Needed, v.NeededBy, v.Reach, v.Futures, v.State = usd(used.Spent.Amount*25), planning.NeededByShare, planning.ReachNever, pointer(41), planning.RetirementShort
 	for _, year := range slices.Backward(v.Years) {
 		if year.Amount.Amount >= v.Needed.Amount {
 			v.Reach, v.ReachYear = planning.ReachLater, year.Day.Year()

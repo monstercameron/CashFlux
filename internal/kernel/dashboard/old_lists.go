@@ -7,9 +7,9 @@ import (
 	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/attention"
+	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
-	"github.com/monstercameron/CashFlux/internal/dashboardview"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/freshness"
@@ -27,7 +27,7 @@ func (f *facts) unpaidBills() ([]bills.Bill, error) {
 	if err != nil {
 		return nil, err
 	}
-	coming := bills.UpcomingAll(f.household, f.recurring, f.today)
+	coming := bills.UpcomingAll(f.household, f.recurring, f.today, f.rates)
 	unpaid := bills.FilterPaid(coming, func(bill bills.Bill) bool {
 		return slices.ContainsFunc(bill.Identities(), func(id string) bool {
 			done, readErr := payable.Settled(id, bill.Named())
@@ -69,14 +69,6 @@ func (f *facts) oldBudgets(atRisk bool, limit int) *Budgets {
 		out.Rows = append(out.Rows, BudgetRow{ID: status.Budget.ID, Name: status.Budget.Name, Percent: status.Percent, State: status.State})
 	}
 	out.Rows = firstOf(out.Rows, limit)
-	return out
-}
-
-func (f *facts) oldGoals(nearest bool) *OldGoals {
-	out := &OldGoals{GoalFacts: dashboardview.DeriveGoals(f.goals, f.tasks, f.rates, f.today)}
-	if featured, ok := out.GoalFacts.Featured(nearest); ok {
-		out.Featured = &featured
-	}
 	return out
 }
 
@@ -168,7 +160,11 @@ func (f *facts) oldRecap() (*OldRecap, error) {
 	next := dateutil.AddMonths(month, 1)
 	typical, _ := f.between(f.ledger, dateutil.AddMonths(month, -recap.TypicalLookbackMonths), next)
 	_, noRate := f.between(f.ledger, dateutil.AddMonths(month, -1), next)
-	accounts, noBalance := ledger.Convertible(f.accounts, f.rates)
+	accounts := ledger.Convertible(f.accounts, f.rates)
+	noBalance, err := balancesheet.MissingThrough(f.accounts, f.all, day, f.rates)
+	if err != nil {
+		return nil, err
+	}
 	facts, err := recap.Compute(day, typical, f.transactions, accounts, f.rates)
 	if err != nil {
 		return nil, err
@@ -176,7 +172,7 @@ func (f *facts) oldRecap() (*OldRecap, error) {
 	return &OldRecap{
 		MonthRecap: facts, Day: day,
 		TopCategory: f.categoryName(facts.TopCategoryID), Mover: f.categoryName(facts.MoverID),
-		Missing: union(noRate, noBalance),
+		Missing: union(noRate, noBalance.Net),
 	}, nil
 }
 

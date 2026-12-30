@@ -33,7 +33,7 @@ func TestAddReportsVars(t *testing.T) {
 			{ID: "t5", AccountID: "a1", Date: day(time.June, 10), Amount: money.New(-20000, "USD"), Desc: "Grocer"},
 			// Earlier months of spending so the burn average is non-zero.
 			{ID: "t6", AccountID: "a1", Date: day(time.May, 10), Amount: money.New(-40000, "USD"), Desc: "Rent"},
-			{ID: "t7", AccountID: "a1", Date: day(time.April, 10), Amount: money.New(-40000, "USD"), Desc: "Rent"},
+			{ID: "t7", AccountID: "a1", Date: day(time.April, 1), Amount: money.New(-40000, "USD"), Desc: "Rent"},
 		},
 		Rates: currency.Rates{Base: "USD"}, Now: now, PeriodStart: ps, PeriodEnd: pe,
 	}
@@ -56,12 +56,12 @@ func TestAddReportsVars(t *testing.T) {
 	if v["report_spend_delta_pct"] != 100 {
 		t.Errorf("report_spend_delta_pct = %v, want 100", v["report_spend_delta_pct"])
 	}
-	// Spending stats over July: two expenses $100 + $300 → avg $200, median $200.
+	// Spending stats over July: two expenses $100 + $300 → avg $200, lower-middle $100 (matching lookback.Book.Habits).
 	if v["report_avg_expense"] != 200 {
 		t.Errorf("report_avg_expense = %v, want 200", v["report_avg_expense"])
 	}
-	if v["report_median_expense"] != 200 {
-		t.Errorf("report_median_expense = %v, want 200", v["report_median_expense"])
+	if v["report_median_expense"] != 100 {
+		t.Errorf("report_median_expense = %v, want 100", v["report_median_expense"])
 	}
 	// 14 elapsed days (Jul 1–14 complete before "now" Jul 15 midday) minus 2 spend days ≥ 10.
 	if v["report_no_spend_days"] < 10 {
@@ -74,8 +74,7 @@ func TestAddReportsVars(t *testing.T) {
 	if v["report_top_payee_pct"] != 75 {
 		t.Errorf("report_top_payee_pct = %v, want 75", v["report_top_payee_pct"])
 	}
-	// Burn: only the ACTIVE full months count (AverageMonthlyExpense skips
-	// inactive buckets) — Apr $400 + May $400 + Jun $200 = $1,000 / 3 ≈ $333.33.
+	// Burn: the full months since the records began count — Apr $400 + May $400 + Jun $200 = $1,000 / 3 ≈ $333.33.
 	if v["report_burn"] < 330 || v["report_burn"] > 336 {
 		t.Errorf("report_burn = %v, want ~333.33", v["report_burn"])
 	}

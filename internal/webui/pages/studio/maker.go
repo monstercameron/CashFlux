@@ -33,10 +33,11 @@ type sheet struct {
 func (p *page) maker(ctx context.Context) h.Node {
 	// The settings own the draft and the canvas follows it. Nothing is drawn while there is none.
 	draft := rx.NewEqual(studio.Draft{}, func(a, b studio.Draft) bool { return reflect.DeepEqual(a, b) })
+	empty := rx.New(false)
 	return design.Workbench(ctx, design.WorkbenchOpts{
 		List:        p.tileNames,
-		Canvas:      func(ctx context.Context) h.Node { return p.canvas(ctx, draft) },
-		Inspector:   func(ctx context.Context) h.Node { return p.inspector(ctx, draft) },
+		Canvas:      func(ctx context.Context) h.Node { return p.canvas(ctx, draft, empty) },
+		Inspector:   func(ctx context.Context) h.Node { return p.inspector(ctx, draft, empty) },
 		CanvasLabel: kit.Msg("web.studio.preview"), InspectorLabel: kit.Msg("web.studio.settings"),
 		Open: rx.Const(true), Back: kit.Msg("web.studio.back"), Close: p.close,
 	})
@@ -66,45 +67,79 @@ func (p *page) tileNames(ctx context.Context) h.Node {
 	}})
 }
 
+type canvasKey struct {
+	id    string
+	empty bool
+}
+
 // canvas is the tile as it would look now, and what it counts.
-func (p *page) canvas(ctx context.Context, draft *rx.Signal[studio.Draft]) h.Node {
-	return h.Key(func(t *rx.Track) string { return draft.Get(t).ID }, func(ctx context.Context, id string) h.Node {
-		if id == "" {
+func (p *page) canvas(ctx context.Context, draft *rx.Signal[studio.Draft], empty *rx.Signal[bool]) h.Node {
+	return h.Key(func(t *rx.Track) canvasKey { return canvasKey{id: draft.Get(t).ID, empty: empty.Get(t)} }, func(ctx context.Context, k canvasKey) h.Node {
+		if k.empty {
+			return h.Fragment()
+		}
+		if k.id == "" {
 			return design.Panel(ctx, widgets.PanelOpts{Body: func(ctx context.Context) h.Node { return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: 6}) }})
 		}
 		rested := rx.NewEqual(draft.Peek(), func(a, b studio.Draft) bool { return reflect.DeepEqual(a, b) })
 		rest := rx.Debounce(ctx, restBeforeTrying, func() { rested.Set(draft.Peek()) })
 		rx.WatchSync(ctx, func(t *rx.Track) { draft.Get(t); rest() })
 		shown := design.ReadBy(ctx, func(t *rx.Track) string { return shape(rested.Get(t)) }, func(ctx context.Context, _ string) (studio.Shown, error) {
-			return p.tried(ctx, rested.Peek())
+			return p.Made.Preview(ctx, rested.Peek(), studio.View{})
+		})
+		// The steps say what came out of them by the tile that is shown, never by an answer that another one overtook.
+		rx.WatchSync(ctx, func(t *rx.Track) {
+			if now, ok := shown.Get(t); ok {
+				p.worked.Set(now.Steps)
+			}
 		})
 		return stacked(ctx,
 			func(ctx context.Context) h.Node { return p.source().drawn(ctx, shown, false).panel(ctx, 2) },
+			// What it counts comes with the tile above it, which is much higher than the lines that stand in for it.
 			func(ctx context.Context) h.Node {
-				return p.counts(ctx, func(t *rx.Track) string { return countedKey(rested.Get(t)) }, func(ctx context.Context) ([]counted, error) {
-					return p.countedIn(ctx, rested.Peek())
+				return h.If(func(t *rx.Track) bool { _, ok := shown.Get(t); return ok || shown.Err(t) != nil }, func(ctx context.Context) h.Node {
+					return p.counts(ctx, func(t *rx.Track) string { return countedKey(rested.Get(t)) }, func(ctx context.Context) ([]counted, error) {
+						return p.countedIn(ctx, rested.Peek())
+					})
 				})
 			})
 	})
 }
 
 // inspector reads the tile that the address asks for and shows its settings.
-func (p *page) inspector(ctx context.Context, draft *rx.Signal[studio.Draft]) h.Node {
+func (p *page) inspector(ctx context.Context, draft *rx.Signal[studio.Draft], empty *rx.Signal[bool]) h.Node {
 	return h.Key(p.at, func(ctx context.Context, asked address) h.Node {
 		draft.Set(studio.Draft{})
 		data := design.Read(ctx, func(ctx context.Context) (sheet, error) { return p.sheet(ctx, asked) })
+		// It follows what is shown, and not each reading: one that a newer one overtook ends with an error.
+		rx.WatchSync(ctx, func(t *rx.Track) {
+			now, ok := data.Get(t)
+			empty.Set(now.missing || !ok && data.Err(t) != nil)
+		})
 		return design.Load(ctx, design.LoadOpts[sheet]{Data: data, Lines: 8, View: func(ctx context.Context, now rx.Getter[sheet]) h.Node {
-			form := now(rx.Untracked())
-			if form.missing {
-				return design.Gone(ctx, p.close)
-			}
-			draft.Set(form.Draft)
-			if !form.CanEdit {
-				return h.P(ds.Muted, kit.Msg("web.studio.canLook").Node(ctx))
-			}
-			return p.settings(ctx, asked, form, draft)
+			return design.Anew(ctx, now, sameSheet, func(ctx context.Context, form sheet) h.Node {
+				switch {
+				case form.missing:
+					return design.Gone(ctx, p.close)
+				case !form.CanEdit:
+					draft.Set(form.Draft)
+					return h.P(ds.Muted, kit.Msg("web.studio.canLook").Node(ctx))
+				}
+				if asked.edit == design.OpenNew {
+					form.Draft.ID = design.Remembered(ctx, "id", func() string { return form.Draft.ID })
+				}
+				return p.settings(ctx, asked, form, draft)
+			})
 		}})
 	})
+}
+
+// sameSheet compares what the form is made of. A tile that nobody has saved gets another id each time.
+func sameSheet(a, b sheet) bool {
+	if a.Stamp == "" {
+		b.Draft.ID = a.Draft.ID
+	}
+	return design.Same(a, b)
 }
 
 // sheet reads the tile that the address asks for, with the words a new one starts with.
@@ -156,16 +191,14 @@ func (p *page) form(ctx context.Context, seed studio.Seed, asked address) (studi
 
 // settings is the form of a tile. The fields are those of its kind.
 func (p *page) settings(ctx context.Context, asked address, form sheet, draft *rx.Signal[studio.Draft]) h.Node {
-	followed := false
 	editor := design.EditorOpts[studio.Draft]{
 		Title: kit.Msg("web.studio.new"), Initial: form.Draft, Close: p.close, SaveLabel: kit.Msg("web.studio.save"), Saved: kit.Msg("web.studio.saved"),
 		Save: p.Made.AddTile, History: true, Says: p.inWords,
 		Fields: func(model *validate.TypedForm[studio.Draft]) []widgets.FormField[studio.Draft] {
-			if !followed { // the first form is the one on the page
-				followed = true
-				rx.WatchSync(ctx, func(t *rx.Track) { draft.Set(model.Value(t)) })
-			}
 			return p.tileFields(ctx, model, form.Form)
+		},
+		Shown: func(model *validate.TypedForm[studio.Draft], _ []widgets.FormField[studio.Draft]) {
+			rx.WatchSync(ctx, func(t *rx.Track) { draft.Set(model.Value(t)) })
 		},
 	}
 	if canBeSteps(form.Draft.Kind) {
@@ -203,7 +236,10 @@ func (p *page) inWords(ctx context.Context, draft studio.Draft) ([]design.Senten
 	if !p.phone(rx.Untracked()) {
 		return nil, nil
 	}
-	shown, err := p.tried(ctx, draft)
+	shown, err := p.Made.Preview(ctx, draft, studio.View{})
+	if err == nil {
+		design.WhenHeard(ctx, func() { p.worked.Set(shown.Steps) })
+	}
 	if err != nil || shown.Waiting || shown.Empty || shown.Trouble != nil {
 		return nil, err
 	}

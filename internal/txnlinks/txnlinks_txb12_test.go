@@ -4,6 +4,7 @@ package txnlinks
 
 import (
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -44,7 +45,7 @@ func TestNetAdjustmentsIgnoreLegacyCrossCurrencyPair(t *testing.T) {
 	original := domain.Transaction{ID: "purchase", Payee: "Jacket Co", Amount: money.New(-12000, "USD"), Date: day(2026, 3, 10)}
 	refund := domain.Transaction{ID: "refund", Payee: "Jacket Co", Amount: money.New(12000, "EUR"), Date: day(2026, 4, 5)}
 	link := domain.TxnLink{Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"purchase", "refund"}, Amount: money.New(12000, "EUR")}
-	if got := NetAdjustments([]domain.Transaction{original, refund}, []domain.TxnLink{link}); len(got) != 0 {
+	if got := NetAdjustmentsAsOf([]domain.Transaction{original, refund}, []domain.TxnLink{link}, time.Time{}); len(got) != 0 {
 		t.Fatalf("cross-currency pair produced net adjustments: %+v", got)
 	}
 }

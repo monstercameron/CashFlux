@@ -12,8 +12,10 @@ import (
 	"fmt"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
+	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/jsondepth"
 	"github.com/monstercameron/CashFlux/internal/rules"
 	"github.com/monstercameron/CashFlux/internal/settings"
 	"github.com/monstercameron/CashFlux/internal/workflow"
@@ -113,6 +115,9 @@ func Export(ds Dataset) ([]byte, error) {
 // Import parses a dataset from JSON and migrates it to the current schema.
 func Import(data []byte) (Dataset, error) {
 	var ds Dataset
+	if jsondepth.Exceeds(data) {
+		return Dataset{}, errors.New("store: import: nested too deep")
+	}
 	if err := json.Unmarshal(data, &ds); err != nil {
 		if Newer(data) {
 			err = errors.Join(ErrNewer, err)
@@ -175,6 +180,9 @@ func (p *PreparedDataset) Counts() (accounts, transactions int) {
 // data (version 0) is treated as the initial release. Newer-than-supported data
 // is rejected rather than silently mishandled.
 func migrate(ds Dataset) (Dataset, error) {
+	if ds.SchemaVersion < 0 {
+		return Dataset{}, fmt.Errorf("store: invalid schema version %d", ds.SchemaVersion)
+	}
 	if ds.SchemaVersion == 0 {
 		ds.SchemaVersion = 1
 	}
@@ -190,6 +198,7 @@ func migrate(ds Dataset) (Dataset, error) {
 	if err != nil {
 		return Dataset{}, err
 	}
-	ds = backfillLegacyTransferGroups(ds)
-	return nameRecurring(mendBudgetStarts(backfillBudgetCurrencies(ds))), nil
+	ds, _ = MendMoneyBack(backfillLegacyTransferGroups(ds))
+	ds.Categories, _ = categorytree.BreakCycles(ds.Categories)
+	return nameRecurring(mendBudgetStarts(nameCurrencies(ds))), nil
 }

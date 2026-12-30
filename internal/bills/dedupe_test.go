@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -186,7 +187,7 @@ func TestOccurrencesWithinDedupesByDefault(t *testing.T) {
 	now := onDay(2026, time.July, 1)
 	until := onDay(2026, time.September, 30)
 
-	got := OccurrencesWithin(accounts, recurring, now, until)
+	got := OccurrencesWithin(accounts, recurring, now, until, currency.Rates{})
 
 	byDate := map[string]int{}
 	var total int64
@@ -230,7 +231,7 @@ func TestUpcomingAllUsesTheSameMergeRule(t *testing.T) {
 	accounts, recurring := sampleObligation()
 	now := onDay(2026, time.July, 1)
 
-	got := UpcomingAll(accounts, recurring, now)
+	got := UpcomingAll(accounts, recurring, now, currency.Rates{})
 	if len(got) != 1 {
 		t.Fatalf("got %d bills, want 1", len(got))
 	}
@@ -244,7 +245,7 @@ func TestUpcomingAllUsesTheSameMergeRule(t *testing.T) {
 	}
 
 	// And the same merge the agenda sees.
-	merged := OccurrencesWithin(accounts, recurring, now, onDay(2026, time.July, 31))
+	merged := OccurrencesWithin(accounts, recurring, now, onDay(2026, time.July, 31), currency.Rates{})
 	if len(merged) != 1 || merged[0].AccountID != b.AccountID {
 		t.Errorf("UpcomingAll and OccurrencesWithin disagree about the surviving identity")
 	}
@@ -257,7 +258,7 @@ func TestUpcomingAllUsesTheSameMergeRule(t *testing.T) {
 // had ticked off silently reappearing as unpaid.
 func TestIdentitiesCoverBothSidesOfAMerge(t *testing.T) {
 	accounts, recurring := sampleObligation()
-	got := UpcomingAll(accounts, recurring, onDay(2026, time.July, 1))
+	got := UpcomingAll(accounts, recurring, onDay(2026, time.July, 1), currency.Rates{})
 	ids := got[0].Identities()
 	if len(ids) != 2 {
 		t.Fatalf("Identities() = %v, want both the flow and the liability it absorbed", ids)
@@ -296,7 +297,7 @@ func TestUnrelatedBillsOnTheSameDayStaySeparate(t *testing.T) {
 		{ID: "rec-weekly", Label: "Weekly something", Amount: usd(-22_000),
 			Cadence: domain.CadenceWeekly, NextDue: onDay(2026, time.July, 5)},
 	}
-	got := UpcomingAll(accounts, recurring, onDay(2026, time.July, 1))
+	got := UpcomingAll(accounts, recurring, onDay(2026, time.July, 1), currency.Rates{})
 	if len(got) != 3 {
 		t.Fatalf("got %d bills, want 3 — merging unrelated bills that share a date is a "+
 			"worse failure than listing two", len(got))

@@ -210,10 +210,14 @@ func FuzzOlderVersions(f *testing.F) {
 
 func TestCurrency(t *testing.T) {
 	for _, c := range []struct {
-		stored, account, want string
-		known                 bool
-	}{{"", "USD", "USD", true}, {"", "EUR", "EUR", false}, {"USD", "EUR", "USD", true}, {"EUR", "EUR", "EUR", true}} {
-		if got, known := Currency(c.stored, c.account, "USD"); got != c.want || known != c.known {
+		stored, entered, account, want string
+		known                          bool
+	}{
+		{"", "", "USD", "USD", true}, {"", "", "EUR", "EUR", false}, {"USD", "", "EUR", "USD", true}, {"EUR", "", "EUR", "EUR", true},
+		// The household counted in euros or yen when these were entered, whatever it counts in now.
+		{"", "EUR", "USD", "USD", false}, {"", "JPY", "EUR", "EUR", false}, {"USD", "EUR", "USD", "USD", true},
+	} {
+		if got, known := Currency(c.stored, c.entered, c.account, "USD"); got != c.want || known != c.known {
 			t.Errorf("%+v: %s, %v", c, got, known)
 		}
 	}

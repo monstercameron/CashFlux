@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/studio"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // A budget is in the list from the month it begins, as on the Budgets page, and measured from its first day.
@@ -79,8 +80,8 @@ func TestWhatTilesShow(t *testing.T) {
 		{list(studio.List{Of: studio.Transactions, Only: studio.Spent}), "Zug -10.00; Cafe -25.00; Market -100.00; Landlord -1000.00"},
 		{list(studio.List{Of: studio.Transactions, Only: studio.Earned}), "Work 3000.00"},
 		{list(studio.List{Of: studio.Goals, Only: studio.Earned}), text(h.show(t, list(studio.List{Of: studio.Goals})))},
-		{list(studio.List{Of: studio.Transactions, CategoryID: "food"}), "Zug -10.00; Cafe -25.00; Market -100.00"},
-		{list(studio.List{Of: studio.Transactions, MemberID: "ben"}), "Zug -10.00; Cafe -25.00; Market -100.00"},
+		{list(studio.List{Of: studio.Transactions, CategoryID: "food"}), "Zug -10.00; Cafe -25.00; Market -40.00"},
+		{list(studio.List{Of: studio.Transactions, MemberID: "ben"}), "Zug -10.00; Cafe -25.00; Market -60.00"},
 		{list(studio.List{Of: studio.Transactions, Tag: "trip"}), "Market -100.00"},
 		{list(studio.List{Of: studio.Transactions, AccountID: "card"}), "Cafe -25.00"},
 		{list(studio.List{Of: studio.Accounts}), "Abroad 40.00; Bank 3700.00; Card -25.00"},
@@ -182,15 +183,19 @@ func TestWhoIsLooking(t *testing.T) {
 	reports.Reports, records.Of = true, studio.Transactions
 	months := reports
 	months.From, months.To = day(time.February, 1), day(time.March, 18)
+	// Reports cannot be about one category, so a chart of one leads to its transactions.
+	food := months
+	food.Reports, food.Of, food.CategoryID = false, studio.Transactions, "food"
 	for _, c := range []struct {
 		draft studio.Draft
 		want  string
 		link  studio.Link
 	}{
-		{figure("expense"), "25.00", reports},
-		{list(studio.List{Of: studio.Transactions}), "Cafe -25.00", records},
-		{chart(studio.ChartOf{Over: studio.Shares}), "Food 25.00 10000; leads Food100.00%", reports},
-		{chart(studio.ChartOf{Over: studio.Flow, Months: 2}), "02-28 0.00/0.00; 03-18 0.00/25.00; overspent 25.00; without CHF", months},
+		{figure("expense"), "85.00", reports},
+		{list(studio.List{Of: studio.Transactions}), "Cafe -25.00; Market -60.00", records},
+		{chart(studio.ChartOf{Over: studio.Shares}), "House 60.00 7059; Food 25.00 2941; leads House70.59%", reports},
+		{chart(studio.ChartOf{Over: studio.Flow, Months: 2}), "02-28 0.00/0.00; 03-18 0.00/85.00; overspent 85.00; without CHF", months},
+		{chart(studio.ChartOf{Over: studio.Spending, CategoryID: "food", Months: 2}), "02-28 0.00; 03-18 25.00; highest 25.00; without CHF", food},
 		{chart(studio.ChartOf{Over: studio.NetWorth, Months: 2}), "03-18 -25.00; without CHF", studio.Link{Worth: true, MemberID: "ben"}},
 	} {
 		shown, err := h.Preview(t.Context(), c.draft, view)
@@ -203,6 +208,24 @@ func TestWhoIsLooking(t *testing.T) {
 	}
 	if _, err := h.Preview(t.Context(), figure("income"), studio.View{MemberID: "gone"}); !errors.Is(err, kernel.ErrNotFound) {
 		t.Errorf("a member who does not exist: %v", err)
+	}
+}
+
+// Reports says what came in and went out. A figure about what is there leads to a page that says so.
+func TestAFigureLeadsToThePageThatHasIt(t *testing.T) {
+	h := household(t)
+	for figureName, want := range map[string]studio.Link{
+		"networth_cash": {Worth: true}, "networth_liquid_pct": {Worth: true}, "assets": {Worth: true},
+		"liquid_cash": {Of: studio.Accounts}, "safe_to_spend": {Of: studio.Accounts}, "idle_cash": {Of: studio.Accounts},
+		"expense": {Reports: true, From: day(time.March, 1), To: day(time.March, 18)},
+	} {
+		shown, err := h.Preview(t.Context(), figure(figureName), studio.View{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if shown.Link != want {
+			t.Errorf("%s leads to %+v, want %+v", figureName, shown.Link, want)
+		}
 	}
 }
 
@@ -263,5 +286,57 @@ func TestGoalsListWorksOutDebtGoalFromLoan(t *testing.T) {
 	got := text(h.show(t, list(studio.List{Of: studio.Goals})))
 	if !strings.Contains(got, "Pay off car 250.00 of 1000.00 25%") {
 		t.Errorf("goals list = %q, want Pay off car 250.00 of 1000.00 25%%", got)
+	}
+}
+
+// The list of budgets and their figures count a car loan that was paid by transfer, as the Budgets page does.
+func TestBudgetsCountBillsPaidByTransfer(t *testing.T) {
+	h := household(t)
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, domain.Account{ID: "loan", Name: "Loan", OwnerID: "ann", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD", LiabilitySign: domain.LiabilityNegativeOwed, OpeningBalance: usd(-900_000)})
+	kerneltest.Seed(t, h.Fixture, kernel.Recurring, domain.Recurring{ID: "loan", Label: "Car loan", Amount: usd(-110_000), Cadence: domain.CadenceMonthly, NextDue: day(time.March, 15), AccountID: "bank", CategoryID: "house"})
+	kerneltest.Seed(t, h.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "out", AccountID: "bank", TransferAccountID: "loan", Desc: "Car loan", Date: day(time.March, 15), Amount: usd(-110_000)},
+		domain.Transaction{ID: "in", AccountID: "loan", TransferAccountID: "bank", Desc: "Car loan", Date: day(time.March, 15), Amount: usd(110_000)})
+	for _, c := range []struct {
+		draft studio.Draft
+		want  string
+	}{
+		{list(studio.List{Of: studio.Budgets, CategoryID: "house"}), "House 2160.00 of 2000.00 108%"},
+		{figure("budget_house_over"), "160.00"},
+	} {
+		if got := text(h.show(t, c.draft)); got != c.want {
+			t.Errorf("%+v\n shows %s\nwant %s", c.draft, got, c.want)
+		}
+	}
+}
+
+// A list about somebody or something sorts by the part of a payment that fits, shows it, and says what
+// the whole payment was.
+func TestAListSortsByThePartThatFits(t *testing.T) {
+	h := household(t)
+	kerneltest.Seed(t, h.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "club", AccountID: "bank", Payee: "Club", Date: day(time.March, 15), Amount: usd(-28_891),
+			Splits: []domain.CategorySplit{{CategoryID: "out", Amount: usd(-28_391), MemberID: "ann"}, {CategoryID: "food", Amount: usd(-500), MemberID: "ben"}}},
+		domain.Transaction{ID: "abroad-split", AccountID: "abroad", Payee: "Markt", Date: day(time.March, 16), Amount: money.New(-900, "CHF"),
+			Splits: []domain.CategorySplit{{CategoryID: "house", Amount: money.New(-600, "CHF")}, {CategoryID: "food", Amount: money.New(-300, "CHF")}}})
+	largest := func(l studio.List) studio.Draft {
+		l.Of, l.Order, l.Only, l.Rows = studio.Transactions, studio.Largest, studio.Spent, 10
+		return list(l)
+	}
+	for _, c := range []struct {
+		draft studio.Draft
+		want  string
+	}{
+		{largest(studio.List{MemberID: "ben"}), "Market -60.00; Cafe -25.00; Club -5.00; Markt -9.00; Zug -10.00; without CHF"},
+		{largest(studio.List{CategoryID: "food"}), "Club -288.91; Market -40.00; Cafe -25.00; Markt -3.00; Zug -10.00; without CHF"},
+		{largest(studio.List{CategoryID: "house"}), "Landlord -1000.00; Market -60.00; Markt -6.00; without CHF"},
+	} {
+		if got := text(h.show(t, c.draft)); got != c.want {
+			t.Errorf("%+v\n shows %s\nwant %s", c.draft.List, got, c.want)
+		}
+	}
+	rows := h.show(t, largest(studio.List{CategoryID: "house"})).Rows
+	if rows[0].Whole != nil || rows[1].Whole == nil || *rows[1].Whole != usd(-10_000) || rows[1].About != "House" || *rows[2].Whole != money.New(-900, "CHF") {
+		t.Errorf("whole payments: %+v", rows)
 	}
 }

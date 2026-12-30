@@ -5,25 +5,30 @@ package notifyfeed
 import (
 	"strings"
 
+	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/copytext"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/notify"
+	"github.com/monstercameron/CashFlux/internal/payeebase"
 	"github.com/monstercameron/CashFlux/internal/period"
 	"github.com/monstercameron/CashFlux/internal/reports"
 	"github.com/monstercameron/CashFlux/internal/unusual"
 )
 
 // recent reports whether a transaction happened today or in the days before.
-func (f *finder) recent(txn domain.Transaction, days int) bool {
-	age := dateutil.DaysBetween(dateutil.DayStart(txn.Date), f.today)
+func (f *finder) recent(txn *domain.Transaction, days int) bool {
+	age := f.daysAgo(txn)
 	return age >= 0 && age <= days
 }
 
 // base converts an amount and reports whether there is a rate for it.
 func (f *finder) base(m money.Money) (money.Money, bool) {
+	if m.IsZero() {
+		return money.Zero(f.Rates.Base), true
+	}
 	converted, err := f.Rates.Convert(m, f.Rates.Base)
 	return converted, err == nil
 }
@@ -31,8 +36,10 @@ func (f *finder) base(m money.Money) (money.Money, bool) {
 func (f *finder) largeCharges() {
 	limit := f.threshold(notify.RuleLarge)
 	body := say("notify.paymentBody", f.amount(money.New(limit, f.Rates.Base)))
-	for _, txn := range f.Transactions {
-		if limit <= 0 || !txn.IsExpense() || !f.recent(txn, recentDays) {
+	txns := f.activity()
+	for i := range txns {
+		txn := &txns[i]
+		if limit <= 0 || !txn.CountsInReports() || txn.IsBalanceCheckpoint() || !txn.IsExpense() || !f.recent(txn, recentDays) {
 			continue
 		}
 		charge, ok := f.base(txn.Amount.Abs())
@@ -52,17 +59,36 @@ func (f *finder) largeCharges() {
 
 // unusualCharges reports charges far above what the same merchant normally bills.
 func (f *finder) unusualCharges() {
-	known := make([]domain.Transaction, 0, len(f.Transactions))
-	for _, txn := range f.Transactions {
-		if _, ok := f.base(txn.Amount); ok && !dateutil.DayStart(txn.Date).After(f.today) {
-			known = append(known, txn)
+	floor := f.threshold(notify.RuleUnusual)
+	unrated := make(map[string]bool) // merchants with a payment that has no rate, so nobody knows what is usual
+	known := func(txn *domain.Transaction) bool {
+		if !txn.CountsInReports() || txn.IsBalanceCheckpoint() || f.daysAgo(txn) < 0 {
+			return false
 		}
+		_, ok := f.base(txn.Amount)
+		if !ok && txn.IsExpense() {
+			unrated[merchant(txn)] = true
+		}
+		return ok
 	}
-	job := unusual.NewMerchantJob(known, f.threshold(notify.RuleUnusual), f.today.AddDate(0, 0, -recentDays), f.Rates)
-	for !job.Step(len(known) + 1) {
+	txns := f.activity()
+	// The job compares moments and the alerts go by days, so it starts a day early.
+	job := unusual.NewMerchantJob(txns, known, floor, f.today.AddDate(0, 0, -recentDays-1), f.Rates)
+	for !job.Step(len(txns) + 1) {
+	}
+	if len(unrated) > 0 {
+		for i := range txns {
+			txn := &txns[i]
+			if charge, ok := f.base(txn.Amount.Abs()); ok && charge.Amount >= floor && f.recent(txn, recentDays) && unrated[merchant(txn)] {
+				f.found.unjudged[about(notify.RuleUnusual, txn.ID)] = true
+			}
+		}
 	}
 	for _, finding := range job.Findings() {
 		txn := finding.Transaction
+		if !f.recent(&txn, recentDays) {
+			continue
+		}
 		charge := f.amount(money.New(finding.AmountMinor, f.Rates.Base))
 		typical := f.amount(money.New(finding.TypicalMinor, f.Rates.Base))
 		label, paid := described(txn.Payee, txn.Desc), txn.Amount.Abs()
@@ -77,10 +103,17 @@ func (f *finder) unusualCharges() {
 	}
 }
 
+// merchant returns the name by which the payments to somebody are put together.
+func merchant(txn *domain.Transaction) string {
+	return payeebase.Key(domain.Transaction{Payee: described(txn.Payee, txn.Desc)})
+}
+
 func (f *finder) paychecks() {
 	least := f.threshold(notify.RulePaycheck)
-	for _, txn := range f.Transactions {
-		if least <= 0 || !txn.IsIncome() || !f.recent(txn, paycheckDays) {
+	txns := f.activity()
+	for i := range txns {
+		txn := &txns[i]
+		if least <= 0 || !txn.CountsInReports() || txn.IsBalanceCheckpoint() || !txn.IsIncome() || txn.IsMoneyBack() || f.refunds[txn.ID] || !f.recent(txn, paycheckDays) {
 			continue
 		}
 		pay, ok := f.base(txn.Amount)
@@ -88,49 +121,58 @@ func (f *finder) paychecks() {
 			continue
 		}
 		var from copytext.Text
+		amount := txn.Amount
 		if name := described(txn.Payee, txn.Desc); name != "" {
 			from = say("notify.arrivedFrom", name)
 		}
 		f.add(notify.Candidate{
 			RuleID: notify.RulePaycheck, Severity: notify.SeverityInfo, Occurrence: "paycheck:" + txn.ID, At: txn.Date,
-			Title: say("notify.arrivedTitle"), Body: from, Amount: &txn.Amount,
+			Title: say("notify.arrivedTitle"), Body: from, Amount: &amount,
 		})
 	}
 }
 
-// lowBalances compares what each account holds today with the floor, which is an amount in the
-// base currency. An account below zero is overdrawn, which needs no exchange rate to say and is
-// more urgent.
+// lowBalances compares what each account with cash that counts holds today with the floor, which is an amount
+// in the base currency. An account below zero is overdrawn, which needs no exchange rate to say and is
+// more urgent. Of one that runs short only that is said, unless nobody wants to hear it.
 func (f *finder) lowBalances() {
 	floor := f.threshold(notify.RuleLowBalance)
 	if floor <= 0 {
 		return
 	}
-	byAccount := make(map[string][]domain.Transaction)
-	for _, txn := range f.Transactions {
-		byAccount[txn.AccountID] = append(byAccount[txn.AccountID], txn)
+	short := make(map[string]bool, len(f.Short))
+	for _, lack := range f.Short {
+		short[lack.ID] = f.Config.IsEnabled(notify.RuleRunsShort)
 	}
+	// An account whose amounts cannot be added up is not in balances. The Accounts page reports it.
+	balances, _ := ledger.BalancesThrough(f.Accounts, f.Transactions, f.Now)
 	for _, a := range f.Accounts {
 		if a.Archived || a.IsLiability() {
 			continue
 		}
-		balance, err := ledger.BalanceThrough(a, byAccount[a.ID], f.Now)
-		if err != nil {
-			continue // the account itself holds two currencies, which the Accounts page reports
+		balance, ok := balances[a.ID]
+		if !ok {
+			continue
 		}
+		// Only cash that counts can run low. Any account can be overdrawn, as Home says it.
+		floored := accountkind.Counts(a) && accountkind.Of(a, f.Now) == accountkind.Cash
 		inBase, ok := f.base(balance)
-		if !balance.IsNegative() && (!ok || inBase.Amount >= floor) {
+		if floored && !ok {
+			f.found.unjudged[about(notify.RuleLowBalance, a.ID)] = true
+		}
+		by, below := accountkind.Overdrawn(a, balance)
+		if !below && (!floored || !ok || inBase.Amount >= floor || short[a.ID]) {
 			continue
 		}
 		limit := f.amount(money.New(floor, f.Rates.Base))
-		severity, title, body := notify.SeverityWarning, "notify.lowTitle", say("notify.lowBody", limit)
-		if balance.IsNegative() {
-			severity, title, body = notify.SeverityCritical, "notify.overdrawnTitle", say("notify.overdrawnBody")
+		severity, title, body := notify.SeverityWarning, say("notify.lowTitle", a.Name), say("notify.lowBody", limit)
+		if below {
+			severity, title, body = notify.SeverityCritical, say("notify.overdrawnBy", a.Name, f.amount(by)), say("notify.overdrawnBody")
 		}
 		f.add(notify.Candidate{
-			RuleID: notify.RuleLowBalance, Severity: severity, MemberID: owner(a.OwnerID), Amount: &balance,
+			RuleID: notify.RuleLowBalance, Severity: severity, MemberID: a.SoloOwner(), Amount: &balance,
 			Occurrence: "lowbal:" + a.ID + "@" + notify.WeekKey(f.Now), Subject: a.ID,
-			Title: say(title, a.Name), Body: body,
+			Title: title, Body: body,
 			Reason: notify.Reason{
 				Trigger:     say("why.lowBalance"),
 				Threshold:   say("why.lowFloorAmount", limit),
@@ -138,6 +180,40 @@ func (f *finder) lowBalances() {
 				EntityLabel: copytext.Plain(a.Name), EntityHref: "/accounts",
 			},
 		})
+	}
+}
+
+// short reports the accounts that cannot pay what is known to leave them in the days before a bill is told about. The
+// household can have enough and the money lie in another account. The money is missing until somebody moves some, so an
+// alert that was dismissed comes back in the next week.
+func (f *finder) short() {
+	for _, a := range f.Short {
+		days := dateutil.DaysBetween(f.today, a.Day)
+		c := f.lack(a, notify.RuleRunsShort, ShortText(days))
+		c.Due, c.Title = a.Day, say("notify.shortTitle", a.Name, f.amount(a.Amount))
+		c.Reason.Trigger, c.Reason.Threshold = say("why.short"), leadText("why.billLead", BillLead(f.Config))
+		if a.Cause != "" {
+			c.Reason.Observed = say("why.shortCause", a.Cause)
+		}
+		f.add(c)
+	}
+}
+
+// overLimit reports the cards that owe more than their limit, week by week.
+func (f *finder) overLimit() {
+	for _, a := range f.OverLimit {
+		c := f.lack(a, notify.RuleOverLimit, say("notify.overLimitBody", f.amount(a.Limit)))
+		c.Title, c.Reason.Trigger = say("notify.overLimitTitle", a.Name, f.amount(a.Amount)), say("why.overLimit")
+		f.add(c)
+	}
+}
+
+// lack is what every alert about an account that lacks money has in common.
+func (f *finder) lack(a Lack, rule string, body copytext.Text) notify.Candidate {
+	return notify.Candidate{
+		RuleID: rule, Severity: notify.SeverityCritical, MemberID: a.MemberID, Amount: &a.Amount,
+		Occurrence: a.ID + "@" + notify.WeekKey(f.Now), Subject: a.ID, Body: body,
+		Reason: notify.Reason{EntityLabel: copytext.Plain(a.Name), EntityHref: "/accounts"},
 	}
 }
 
@@ -154,6 +230,9 @@ func (f *finder) digest() {
 	start, _ := current.Range()
 	from, to := current.Shift(-1).Range()
 	flow, err := reports.IncomeVsExpense(f.Activity, from, to, f.Rates)
+	if err != nil {
+		f.found.unjudged[about(notify.RuleDigest, "")] = true
+	}
 	if err != nil || (flow.Income == 0 && flow.Expense == 0) {
 		return
 	}

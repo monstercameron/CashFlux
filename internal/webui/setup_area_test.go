@@ -104,6 +104,14 @@ func TestTheFirstAccountAnswers(t *testing.T) {
 	if _, err := area.AddFirstAccount(ctx, "monday", withCurrency(draft, "nonsense")); !errors.As(err, new(*kernel.InvalidError)) {
 		t.Errorf("no such currency: %v", err)
 	}
+	nameless := draft
+	nameless.Name = ""
+	if _, err := area.AddFirstAccount(ctx, "monday", nameless); !errors.As(err, new(*kernel.InvalidError)) {
+		t.Errorf("no name: %v", err)
+	}
+	if page, err := area.Page(ctx, setup.View{}); err != nil || page.Currency == "CHF" || page.WeekStart == "monday" {
+		t.Errorf("an account that was refused chose %s and %s, %v", page.Currency, page.WeekStart, err)
+	}
 	do(t)(area.AddFirstAccount(ctx, "monday", draft))
 	page, err := area.Page(ctx, setup.View{})
 	if err != nil || page.Currency != "CHF" || !page.CurrencyFixed || page.WeekStart != "monday" || page.Next != setup.Bills {

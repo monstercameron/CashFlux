@@ -10,13 +10,13 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/conflictcheckpoint"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -51,6 +51,17 @@ func newUnitServer() *unitServer {
 		changes:    map[string][]backendrpc.BlobChange{},
 		snapshots:  map[string]backendrpc.GetSnapshotResponse{},
 	}
+}
+
+// calls returns what was asked of the server, which the app also does in the background, and forgets it when asked to.
+func (s *unitServer) calls(forget bool) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := slices.Clone(s.rpcLog)
+	if forget {
+		s.rpcLog = nil
+	}
+	return out
 }
 
 func (s *unitServer) handleRPC(method string, rawBody []byte) (int, []byte, error) {
@@ -195,6 +206,7 @@ type unitTab struct {
 	who          connection.Who
 	devices      []connection.Device
 	devicesCalls atomic.Int32
+	recovery     connection.Recovery
 }
 
 func newUnitTab(srv *unitServer) *unitTab {
@@ -212,7 +224,21 @@ func (f *unitTab) Heard(context.Context) error { return nil }
 func (f *unitTab) Now() connection.State {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.state
+	now := f.state
+	now.Recovery = f.recovery != connection.Recovery{}
+	return now
+}
+func (f *unitTab) Recovery() connection.Recovery {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.recovery
+}
+func (f *unitTab) RecoverySaved(saved connection.Recovery) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.recovery == saved {
+		f.recovery = connection.Recovery{}
+	}
 }
 func (f *unitTab) Who() connection.Who {
 	f.mu.Lock()
@@ -226,7 +252,7 @@ func (f *unitTab) Find(_ context.Context, address string, _ bool) (connection.Se
 	f.mu.Unlock()
 	return srv, nil
 }
-func (f *unitTab) SignIn(_ context.Context, srv connection.Server, way connection.Way) (connection.Entry, error) {
+func (f *unitTab) SignIn(_ context.Context, srv connection.Server, way connection.Way) (connection.State, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.state = connection.State{
@@ -236,7 +262,7 @@ func (f *unitTab) SignIn(_ context.Context, srv connection.Server, way connectio
 	}
 	f.who = connection.Who{Server: srv.ID, Account: "acct-" + way.Name, SignIn: "sign-1"}
 	f.devices = []connection.Device{{ID: "d-this", Name: "This browser", This: true}}
-	return connection.Entry{State: f.state}, nil
+	return f.state, nil
 }
 func (f *unitTab) SignOut(context.Context) (connection.Exit, error) {
 	f.mu.Lock()
@@ -270,13 +296,13 @@ func (f *unitTab) SignOutDevice(_ context.Context, id string) error {
 	}
 	return nil
 }
-func (f *unitTab) SetPassword(_ context.Context, draft connection.PasswordDraft) (connection.Entry, error) {
+func (f *unitTab) SetPassword(_ context.Context, draft connection.PasswordDraft) (connection.State, error) {
 	if draft.Old != "old-secret-password" {
 		var p kernel.Problems
 		p.Add("old", connection.ProblemRefused)
-		return connection.Entry{}, p.Err()
+		return connection.State{}, p.Err()
 	}
-	return connection.Entry{State: f.Now()}, nil
+	return f.Now(), nil
 }
 func packUnitFile(about, file []byte) []byte {
 	out := make([]byte, 4, 4+len(about)+len(file))
@@ -528,7 +554,7 @@ func TestPoint7DeleteServerCopySafety(t *testing.T) {
 	tab := newUnitTab(srv)
 	lck := &unitLock{on: true, passcode: "secret-pass"}
 	drawer := newUnitDrawer("My Family")
-	app, err := appstate.New(nil, false)
+	app, err := newTestApp(nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -563,11 +589,11 @@ func TestPoint7DeleteServerCopySafety(t *testing.T) {
 
 	// 7b: If saving local state fails, server delete is NOT called.
 	drawer.setFailSet(errors.New("disk full"))
-	srv.rpcLog = nil
+	srv.calls(true)
 	if err := s.DeleteServerCopy(ctx, "My Family"); err == nil {
 		t.Fatal("DeleteServerCopy succeeded when drawer.Set failed")
 	}
-	for _, m := range srv.rpcLog {
+	for _, m := range srv.calls(false) {
 		if m == backendrpc.MethodBlobSyncDelete {
 			t.Fatalf("server delete %s called despite local state save failure", m)
 		}
@@ -585,11 +611,11 @@ func TestPoint7DeleteServerCopySafety(t *testing.T) {
 	srv.failV2Delete = nil
 
 	// 7d: DeleteServerCopy calls only MethodBlobSyncDelete and turns sync off locally.
-	srv.rpcLog = nil
+	srv.calls(true)
 	if err := s.DeleteServerCopy(ctx, "My Family"); err != nil {
 		t.Fatalf("DeleteServerCopy: %v", err)
 	}
-	for _, m := range srv.rpcLog {
+	for _, m := range srv.calls(false) {
 		if m == backendrpc.MethodSyncDeleteWorkspace {
 			t.Fatalf("DeleteServerCopy called deprecated %s", m)
 		}
@@ -609,7 +635,7 @@ func TestPoint9AutomaticTriggersAndRetry(t *testing.T) {
 	lck := &unitLock{on: true, passcode: "secret-pass"}
 	drawer := newUnitDrawer("Family")
 	sched := &fakeScheduler{}
-	app, err := appstate.New(nil, false)
+	app, err := newTestApp(nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -701,7 +727,7 @@ func TestPoint10ViewerRights(t *testing.T) {
 	edTab := newUnitTab(srv)
 	edLock := &unitLock{on: true, passcode: "secret-pass"}
 	edDrawer := newUnitDrawer("Family")
-	edApp, _ := appstate.New(nil, false)
+	edApp, _ := newTestApp(nil, false)
 	_ = edApp.PutAccount(makeAccount("acc-1", "Initial", 10000, "USD"))
 	ed := websync.New(websync.Options{
 		App: edApp, Tab: edTab, Drawer: edDrawer, Lock: edLock, Cipher: unitCipher{},
@@ -725,7 +751,7 @@ func TestPoint10ViewerRights(t *testing.T) {
 	vTab := newUnitTab(srv)
 	vLock := &unitLock{on: true, passcode: "secret-pass"}
 	vDrawer := newUnitDrawer("Family")
-	vApp, _ := appstate.New(nil, false)
+	vApp, _ := newTestApp(nil, false)
 	viewer := websync.New(websync.Options{
 		App: vApp, Tab: vTab, Drawer: vDrawer, Lock: vLock, Cipher: unitCipher{},
 		Copies: &unitCopies{}, CanEdit: func() bool { return canEdit },
@@ -788,7 +814,7 @@ func TestPoint10ViewerRights(t *testing.T) {
 	}
 
 	// Viewer CAN SignOut.
-	if err := viewer.SignOut(ctx); err != nil {
+	if _, err := viewer.SignOut(ctx); err != nil {
 		t.Fatalf("viewer SignOut failed: %v", err)
 	}
 }
@@ -803,7 +829,7 @@ func TestPoint11StartSyncValidationRetryAndDeviceID(t *testing.T) {
 	tab := newUnitTab(srv)
 	lck := &unitLock{on: true, passcode: "secret-pass"}
 	drawer := newUnitDrawer("Family")
-	app, _ := appstate.New(nil, false)
+	app, _ := newTestApp(nil, false)
 	_ = app.PutAccount(makeAccount("acc-1", "Checking", 10000, "USD"))
 
 	var idSeq atomic.Int32
@@ -859,8 +885,8 @@ func TestPoint12BuildConflictAccuracy(t *testing.T) {
 	lck := &unitLock{on: true, passcode: "secret-pass"}
 	drawer := newUnitDrawer("Family")
 
-	appLocal, _ := appstate.New(nil, false)
-	appServer, _ := appstate.New(nil, false)
+	appLocal, _ := newTestApp(nil, false)
+	appServer, _ := newTestApp(nil, false)
 
 	// EUR checking account (base currency is USD).
 	eurAcc := makeAccount("acc-eur", "Euro Bank", 10000, "EUR")
@@ -1069,7 +1095,7 @@ func TestC1VisibilityAndPollingFetchesRemoteChanges(t *testing.T) {
 
 	// Device A creates workspace.
 	tabA := newUnitTab(srv)
-	appA, _ := appstate.New(nil, false)
+	appA, _ := newTestApp(nil, false)
 	_ = appA.PutAccount(makeAccount("acc-1", "Base", 10000, "USD"))
 	devA := websync.New(websync.Options{
 		App: appA, Tab: tabA, Drawer: newUnitDrawer("Family"),
@@ -1091,7 +1117,7 @@ func TestC1VisibilityAndPollingFetchesRemoteChanges(t *testing.T) {
 
 	// Device B uses a fake scheduler to verify NotifyVisible schedules a run.
 	schedB := &fakeScheduler{}
-	appB, _ := appstate.New(nil, false)
+	appB, _ := newTestApp(nil, false)
 	devB := websync.New(websync.Options{
 		App: appB, Tab: newUnitTab(srv), Drawer: newUnitDrawer("Family"),
 		Lock: &unitLock{on: true, passcode: "secret-pass"}, Cipher: unitCipher{},
@@ -1128,7 +1154,7 @@ func TestC1VisibilityAndPollingFetchesRemoteChanges(t *testing.T) {
 	}
 
 	// Device C uses a real short PollInterval to verify periodic background polling.
-	appC, _ := appstate.New(nil, false)
+	appC, _ := newTestApp(nil, false)
 	devC := websync.New(websync.Options{
 		App: appC, Tab: newUnitTab(srv), Drawer: newUnitDrawer("Family"),
 		Lock: &unitLock{on: true, passcode: "secret-pass"}, Cipher: unitCipher{},
@@ -1167,7 +1193,7 @@ func TestC2SoonerScheduleSupersedesLaterBackoff(t *testing.T) {
 	srv := newUnitServer()
 	sched := &fakeScheduler{}
 	now := time.Date(2026, 12, 23, 15, 0, 0, 0, time.UTC)
-	app, _ := appstate.New(nil, false)
+	app, _ := newTestApp(nil, false)
 	_ = app.PutAccount(makeAccount("acc-1", "Base", 10000, "USD"))
 	s := websync.New(websync.Options{
 		App: app, Tab: newUnitTab(srv), Drawer: newUnitDrawer("Family"),
@@ -1224,7 +1250,7 @@ func TestC3VerifiedPasscodeKeptOnNetworkError(t *testing.T) {
 	ctx := t.Context()
 	srv := newUnitServer()
 	lck := &unitLock{on: true, passcode: "secret-pass"}
-	app, _ := appstate.New(nil, false)
+	app, _ := newTestApp(nil, false)
 	_ = app.PutAccount(makeAccount("acc-1", "Base", 10000, "USD"))
 	s := websync.New(websync.Options{
 		App: app, Tab: newUnitTab(srv), Drawer: newUnitDrawer("Family"),
@@ -1284,7 +1310,7 @@ func TestC5SyncStatusCachesServerListsFor30Seconds(t *testing.T) {
 		}
 	})
 
-	app, _ := appstate.New(nil, false)
+	app, _ := newTestApp(nil, false)
 	s := websync.New(websync.Options{
 		App: app, Tab: tab, Drawer: newUnitDrawer("Family"),
 		Lock: &unitLock{on: true, passcode: "secret-pass"}, Cipher: unitCipher{},

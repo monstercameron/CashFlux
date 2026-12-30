@@ -20,7 +20,7 @@ func TestNeededReturnsOverflowInsteadOfLooping(t *testing.T) {
 		base: "USD",
 		planned: []kernelread.PlannedDebt{{
 			Account: domain.Account{ID: "huge", Name: "Huge", Currency: "USD"},
-			InBase:  payoff.Debt{ID: "huge", Name: "Huge", Balance: math.MaxInt64 / 2, MinPayment: 1, AprPercent: 1000},
+			Own:     payoff.Debt{ID: "huge", Name: "Huge", Balance: math.MaxInt64 / 2, MinPayment: 1, AprPercent: 1000},
 		}},
 	}
 	if _, err := b.needed(0, payoff.Avalanche); !errors.Is(err, money.ErrOverflow) {
@@ -54,12 +54,12 @@ func TestCombineWithAheadDoesNotPanic(t *testing.T) {
 			{
 				Account: domain.Account{ID: "a", Name: "Card A", Currency: "USD"},
 				Terms:   repay.Terms{First: first, Day: 5},
-				InBase:  payoff.Debt{ID: "a", Name: "Card A", Balance: 1_000_00, MinPayment: 50_00, AprPercent: 20, Ahead: 25_00},
+				Own:     payoff.Debt{ID: "a", Name: "Card A", Balance: 1_000_00, MinPayment: 50_00, AprPercent: 20, Ahead: 25_00},
 			},
 			{
 				Account: domain.Account{ID: "b", Name: "Card B", Currency: "USD"},
 				Terms:   repay.Terms{First: first, Day: 5},
-				InBase:  payoff.Debt{ID: "b", Name: "Card B", Balance: 2_000_00, MinPayment: 80_00, AprPercent: 18, Ahead: 40_00},
+				Own:     payoff.Debt{ID: "b", Name: "Card B", Balance: 2_000_00, MinPayment: 80_00, AprPercent: 18, Ahead: 40_00},
 			},
 		},
 	}

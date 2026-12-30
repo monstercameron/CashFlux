@@ -13,9 +13,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/figures"
 	"github.com/monstercameron/CashFlux/internal/formula"
-	"github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/txncontext"
 )
@@ -29,13 +29,16 @@ var aboutTransaction = map[string]ValueKind{
 // vocabulary is what one comparison can be about, by name.
 type vocabulary struct {
 	figures map[string]Compared
+	// idle are the figures that have no meaning with the present method of budgeting. A condition from before
+	// may name one, and nobody is offered it.
+	idle map[string]bool
 	// decimals is how many decimals the main currency has.
 	decimals int
 	base     string
 }
 
 func readVocabulary(r kernel.Reader, now time.Time) (vocabulary, error) {
-	out := vocabulary{figures: map[string]Compared{}}
+	out := vocabulary{figures: map[string]Compared{}, idle: map[string]bool{}}
 	settings, err := kernel.Settings(r)
 	if err != nil {
 		return out, err
@@ -70,6 +73,7 @@ func readVocabulary(r kernel.Reader, now time.Time) (vocabulary, error) {
 			one.Args = []any{about.Of}
 		}
 		add(one, about.Unit)
+		out.idle[name] = about.Idle
 	}
 	for _, figure := range own {
 		if unit, err := worked.Unit(figure.Name); err == nil {
@@ -77,7 +81,11 @@ func readVocabulary(r kernel.Reader, now time.Time) (vocabulary, error) {
 		}
 	}
 	for name, kind := range aboutTransaction {
-		out.figures[name] = Compared{Name: name, Code: "workflows.figure." + name, Kind: kind, OfTransaction: true}
+		one := Compared{Name: name, Code: "workflows.figure." + name, Kind: kind, OfTransaction: true}
+		if kind == Amount {
+			one.Args = []any{out.base}
+		}
+		out.figures[name] = one
 	}
 	for _, field := range txncontext.TransactionFields(fields) {
 		one := Compared{Name: txncontext.CustomPrefix + field.Key, Title: field.Label, Kind: Words, OfTransaction: true}
@@ -92,13 +100,16 @@ func readVocabulary(r kernel.Reader, now time.Time) (vocabulary, error) {
 	return out, nil
 }
 
-// list returns the figures by title.
-func (v vocabulary) list() []Compared {
+// list returns the figures by title. One without a meaning is there only when it is named.
+func (v vocabulary) list(named string) []Compared {
 	out := make([]Compared, 0, len(v.figures))
 	titles := make(map[string]string, len(v.figures))
 	for name, one := range v.figures {
+		if v.idle[name] && name != named {
+			continue
+		}
 		out = append(out, one)
-		titles[name] = strings.ToLower(cmp.Or(one.Title, i18n.Source(one.Code, one.Args...)))
+		titles[name] = strings.ToLower(cmp.Or(one.Title, kerneltext.Say(one.Code, one.Args...)))
 	}
 	slices.SortFunc(out, func(a, b Compared) int {
 		return cmp.Or(strings.Compare(titles[a.Name], titles[b.Name]), strings.Compare(a.Name, b.Name))

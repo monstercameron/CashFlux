@@ -17,8 +17,11 @@ import (
 func (s service) Page(ctx context.Context, view View) (Page, error) {
 	now, today, canEdit := s.k.Now(), s.k.Today(), s.k.Allows(kernel.EditRecords)
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Page, error) {
-		h, err := load(r, now, today)
+		h, err := loadFrom(r, now, today, yearAgo(today))
 		if err != nil {
+			return Page{}, err
+		}
+		if err := kernel.Turn(r); err != nil {
 			return Page{}, err
 		}
 		page := Page{Today: h.today, Since: h.since, CanEdit: canEdit, Count: len(h.Rules)}
@@ -27,19 +30,30 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 				return Page{}, err
 			}
 		}
+		if err := kernel.Turn(r); err != nil {
+			return Page{}, err
+		}
 		standing, decided := h.tally()
 		standing.Ready = len(page.Suggestions)
 		page.Standing = standing
+		if err := kernel.Turn(r); err != nil {
+			return Page{}, err
+		}
 		in := categorytree.Descendants(h.Categories, view.CategoryID)
 		allLimits := make([]rules.Limits, len(h.Rules))
 		for i, r := range h.filer.Rules() {
 			allLimits[i] = r.Limits(h.Currency)
 		}
+		ids := make([]string, len(h.Rules))
+		for i := range h.Rules {
+			ids[i] = h.Rules[i].ID
+		}
+		stamps, err := kernel.StampsOf(r, kernel.Rules, ids)
+		if err != nil {
+			return Page{}, err
+		}
 		for i, rule := range h.Rules {
-			row, err := h.rowWithLimits(r, i, decided[rule.ID], allLimits)
-			if err != nil {
-				return Page{}, err
-			}
+			row := h.rowWithLimits(stamps[rule.ID], i, decided[rule.ID], allLimits)
 			if row.Trouble != nil {
 				page.Troubles = append(page.Troubles, *row.Trouble)
 			}
@@ -162,15 +176,15 @@ func (h *household) row(r kernel.Reader, at, decided int) (Row, error) {
 	for i, rule := range h.filer.Rules() {
 		allLimits[i] = rule.Limits(h.Currency)
 	}
-	return h.rowWithLimits(r, at, decided, allLimits)
-}
-
-func (h *household) rowWithLimits(r kernel.Reader, at, decided int, allLimits []rules.Limits) (Row, error) {
-	rule := h.Rules[at]
-	stamp, err := kernel.StampOf(r, kernel.Rules, rule.ID)
+	stamp, err := kernel.StampOf(r, kernel.Rules, h.Rules[at].ID)
 	if err != nil {
 		return Row{}, err
 	}
+	return h.rowWithLimits(stamp, at, decided, allLimits), nil
+}
+
+func (h *household) rowWithLimits(stamp kernel.Stamp, at, decided int, allLimits []rules.Limits) Row {
+	rule := h.Rules[at]
 	limits := allLimits[at]
 	row := Row{
 		ID: rule.ID, Stamp: stamp, Text: limits.Text, Limits: h.limits(limits), Decided: decided, Trouble: h.trouble(at, allLimits),
@@ -192,7 +206,7 @@ func (h *household) rowWithLimits(r kernel.Reader, at, decided int, allLimits []
 	default:
 		row.Down = &h.Rules[at+2].ID
 	}
-	return row, nil
+	return row
 }
 
 func (h *household) limits(l rules.Limits) Limits {

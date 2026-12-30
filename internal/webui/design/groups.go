@@ -6,6 +6,7 @@ import (
 	"context"
 	"reflect"
 	"strconv"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/a11y"
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -43,25 +44,39 @@ type Group struct {
 
 func groupItems(limit *rowLimit) h.Node {
 	o := limit.RowsOpts
-	return h.ForSlice(limit.mount.groups, func(g Group) string { return g.ID }, func(a, b Group) bool { return reflect.DeepEqual(a, b) },
+	return h.ForSlice(limit.mount.reachedGroups, func(g Group) string { return g.ID }, func(a, b Group) bool { return reflect.DeepEqual(a, b) },
 		func(ctx context.Context, group rx.Read[Group], index rx.Read[int]) h.Node {
 			id := a11y.UseID(ctx, "group")
 			groupID := group.Peek().ID
 			open := func(t *rx.Track) bool { return !folded(o, group.Get(t)) }
 			first := func(t *rx.Track) string { return strconv.FormatBool(index.Get(t) == 0) }
-			return h.Section(groupStyle.Sheet(), h.Data("group", groupID), h.BindAttr("data-first", first), h.Aria("labelledby", id),
+			buildRows := func(ctx context.Context) h.Node {
+				rows := func(t *rx.Track) []Row { return group.Get(t).Rows }
+				entries := memoEntries(ctx, func(t *rx.Track) []rowEntry { return limit.mount.groupEntries(t, groupID) }).Get
+				full := func(t *rx.Track) int { return limit.mount.groupFull(t, groupID) }
+				var moreBtn h.Node
+				if o.Limit > 0 {
+					moreBtn = limit.button(groupID, rows)
+				} else {
+					moreBtn = h.Fragment()
+				}
+				return h.Fragment(
+					h.If(func(t *rx.Track) bool { return len(entries(t)) > 0 }, func(ctx context.Context) h.Node {
+						return h.Ul(rowsStyle.Sheet(), h.Data("row-list", ""), Glide(ctx, entryIDs(entries)), h.Aria("labelledby", id), rowItems(ctx, o, entries, full))
+					}),
+					limit.mount.groupPendingSpacer(o, groupID),
+					moreBtn,
+					optionalAction(func(t *rx.Track) *widgets.Action { return group.Get(t).More }, nil, groupMoreStyle.Sheet()))
+			}
+			var body h.Node
+			if o.OnFold == nil {
+				body = buildRows(ctx)
+			} else {
+				body = h.If(open, buildRows)
+			}
+			return h.Section(groupStyle.Sheet(), h.Data("group", groupID), h.BindAttr("data-first", first), h.Aria("labelledby", strings.TrimSpace(o.titleID+" "+id)),
 				groupHead(ctx, o, group, id),
-				h.Div(h.ID(id+"-rows"), groupRowsStyle.Sheet(), h.If(open, func(ctx context.Context) h.Node {
-					rows := func(t *rx.Track) []Row { return group.Get(t).Rows }
-					entries := func(t *rx.Track) []rowEntry { return limit.mount.groupEntries(t, groupID) }
-					ids := func(t *rx.Track) []string { return limit.mount.groupIDs(t, groupID) }
-					full := func(t *rx.Track) int { return limit.mount.groupFull(t, groupID) }
-					return h.Fragment(
-						h.Ul(rowsStyle.Sheet(), Glide(ctx, ids), h.Aria("labelledby", id), rowItems(o, entries, full)),
-						limit.mount.pendingSpacer(o, func(t *rx.Track) int { return limit.mount.groupPending(t, groupID) }),
-						limit.button(groupID, rows),
-						optionalAction(func(t *rx.Track) *widgets.Action { return group.Get(t).More }, nil, groupMoreStyle.Sheet()))
-				})))
+				h.Div(h.ID(id+"-rows"), groupRowsStyle.Sheet(), body))
 		})
 }
 
@@ -71,7 +86,7 @@ func folded(o RowsOpts, g Group) bool { return g.Folded && !g.Fixed && o.OnFold 
 func groupHead(ctx context.Context, o RowsOpts, group rx.Read[Group], id string) h.Node {
 	name := h.Text(func(t *rx.Track) string { return group.Get(t).Title })
 	count := h.If(func(t *rx.Track) bool { return group.Get(t).Count != 0 }, func(context.Context) h.Node {
-		return h.Fragment(h.T(" "), h.Span(groupCountStyle.Sheet(), h.Text(func(t *rx.Track) string { return strconv.Itoa(group.Get(t).Count) })))
+		return h.Fragment(h.T(" "), h.Span(groupCountStyle.Sheet(), h.Text(func(t *rx.Track) string { return CountText(group.Get(t).Count) })))
 	})
 	control := []h.Item{h.Data(controlKey, headControl), h.Data(walkKey, id)}
 	heading := []h.Item{groupTitle.Sheet()}
@@ -80,7 +95,7 @@ func groupHead(ctx context.Context, o RowsOpts, group rx.Read[Group], id string)
 		heading = append(heading, h.ID(id), h.TabIndex(-1), h.Data(controlKey, headControl), name, count)
 	} else {
 		heading = append(heading, foldButton(o, group, id, append(control, h.Span(foldLabel.Sheet(),
-			h.Span(chevronStyle.Sheet(), h.Aria("hidden", "true"), IconChevron.Draw(ctx)), h.Span(h.ID(id), name, count)))))
+			h.Span(chevronStyle.Sheet(), h.Aria("hidden", "true"), IconChevron.Draw(ctx)), h.Span(foldWords.Sheet(), h.ID(id), name, count)))))
 	}
 	alone := func(t *rx.Track) string {
 		return strconv.FormatBool(folded(o, group.Get(t)) || len(group.Get(t).Rows) == 0)
@@ -95,7 +110,7 @@ func groupHead(ctx context.Context, o RowsOpts, group rx.Read[Group], id string)
 	return h.Div(groupHeadStyle.Sheet(), h.BindAttr("data-alone", alone), box,
 		h.Div(groupTopStyle.Sheet(), beside, groupLevel(o)(heading...),
 			optionalAction(func(t *rx.Track) *widgets.Action { return group.Get(t).Action }, func(t *rx.Track) kit.Text { return group.Get(t).ActionLabel }, h.Group(groupActionStyle.Sheet(), beside))),
-		headTotal(func(t *rx.Track) *kernel.Total { return group.Get(t).Total }, func(t *rx.Track) string { return group.Get(t).Note }))
+		headTotal(o, func(t *rx.Track) *kernel.Total { return group.Get(t).Total }, func(t *rx.Track) string { return group.Get(t).Note }))
 }
 
 // groupLevel keeps the headings of a page without gaps.

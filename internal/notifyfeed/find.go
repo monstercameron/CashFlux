@@ -3,8 +3,6 @@
 package notifyfeed
 
 import (
-	"maps"
-	"slices"
 	"strings"
 	"time"
 
@@ -15,7 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/freshness"
-	"github.com/monstercameron/CashFlux/internal/i18n"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/notify"
 	"github.com/monstercameron/CashFlux/internal/taskrecur"
@@ -38,18 +36,29 @@ type Input struct {
 	Accounts     []domain.Account
 	Transactions []domain.Transaction
 	// Activity is Transactions with each refund counted where its purchase was made. The summary
-	// of a week or a month adds it up.
+	// of a week or a month, large/unusual charges, and paychecks read from it.
 	Activity budgeting.NettedLedger
-	Tasks    []domain.Task
-	Budgets  []budgeting.ViewBudget
+	// Links holds transaction links so linked refunds are never treated as paychecks.
+	Links   []domain.TxnLink
+	Tasks   []domain.Task
+	Budgets []budgeting.ViewBudget
 	// Bills is what has to be paid, by day: each bill that is behind once, by its first open due date,
 	// and what is due up to BillLead days from today.
-	Bills      []Bill
+	Bills []Bill
+	// Absent is the income that was due and has not come in, the earliest first, as on Bills and Home.
+	Absent []Income
+	// Short is the accounts that cannot pay what leaves them up to BillLead days from today, the soonest first, and
+	// OverLimit the cards that owe more than their limit, as on Home and Bills.
+	Short, OverLimit []Lack
+	// Missing holds the currencies without an exchange rate that the household is asked for, as on Home.
+	Missing    []string
 	Windows    freshness.Windows
 	Rates      currency.Rates
 	WeekStart  time.Weekday
 	Backup     backup.Cadence
 	LastBackup time.Time
+	// Refused is what somebody did with the reminder of a backup that they dismissed last: see Answers.LastRefused.
+	Refused Answer
 }
 
 // Bill is one due date that is not dealt with.
@@ -59,8 +68,37 @@ type Bill struct {
 	Day time.Time
 	// Amount is what has to be paid, above zero.
 	Amount money.Money
+	// MemberID is whose bill it is. Empty means everyone's.
+	MemberID string
 	// Collected means that the biller takes the money, so nobody has to pay it.
 	Collected bool
+}
+
+// Lack is an account that lacks money.
+type Lack struct {
+	ID, Name string
+	// Amount is what is missing, above zero and in the currency of the account.
+	Amount money.Money
+	// Day is the plain day on which it will be missing, and Cause the largest payment of that day.
+	Day   time.Time
+	Cause string
+	// Limit is that of a card.
+	Limit money.Money
+	// MemberID is whose account it is. Empty means everyone's.
+	MemberID string
+}
+
+// Income is one due date of an income.
+type Income struct {
+	Name string
+	// Day is a plain day.
+	Day time.Time
+	// Amount is above zero, in the currency of the income. Value is the same in the household's, nil without an
+	// exchange rate.
+	Amount money.Money
+	Value  *money.Money
+	// MemberID is whose income it is. Empty means everyone's.
+	MemberID string
 }
 
 // BillLead returns how many days before the due day the household wants to hear about a bill.
@@ -73,49 +111,75 @@ func BillLead(c notify.RuleConfig) int {
 type Found struct {
 	// Candidates is in a fixed order: by rule, then the newest first.
 	Candidates []notify.Candidate
-	// Missing holds the currencies without an exchange rate. Findings that need one are left out.
-	Missing []string
-
-	transactions map[string]bool
+	// ages holds how many days ago each payment happened that counts for something, by its id. A payment
+	// of a later day has an age below zero.
+	ages map[string]int
+	// unjudged holds the alerts about which nobody can say whether they are still so, by rule and by what
+	// they are about: a budget that could not be worked out, and whatever lacks an
+	// exchange rate.
+	unjudged map[string]bool
 }
 
-// needsRates reports whether a rule may have missed something because a rate is missing.
-func needsRates(ruleID string) bool {
-	switch ruleID {
-	case notify.RuleBudget, notify.RuleLowBalance, notify.RuleLarge, notify.RuleUnusual, notify.RulePaycheck, notify.RuleDigest:
-		return true
+func about(ruleID, subject string) string { return ruleID + "@" + subject }
+
+// window is how many days an alert about a payment follows what holds now.
+func window(ruleID string) int {
+	if ruleID == notify.RulePaycheck {
+		return paycheckDays
 	}
-	return false
+	return recentDays
 }
 
-// holds reports whether what an alert says is still so, or cannot be said not to be.
+// holds reports whether what an alert says is still so, or cannot be said not to be. An alert about a
+// payment says what holds now for as long as the payment is recent: a refund or a correction changes it or
+// ends it. After that it stays as it is, because it was right, until the payment is deleted or left out.
 func (f Found) holds(id string, current map[string]notify.Candidate) bool {
 	if _, ok := current[id]; ok {
 		return true
 	}
 	rule, _, _ := strings.Cut(id, "@")
-	if len(f.Missing) > 0 && needsRates(rule) {
-		return true
-	}
-	if !notify.Lasting(rule) {
-		return false
+	switch {
+	case rule == notify.RuleBudget:
+		return f.unjudged[about(rule, aboutBudget(id))]
+	case rule == notify.RuleDigest:
+		return f.unjudged[about(rule, "")]
+	case !notify.Lasting(rule):
+		return f.unjudged[about(rule, notify.ParseTarget(id).ID)]
 	}
 	target := notify.ParseTarget(id)
-	return target.Kind != notify.TargetTxn || f.transactions[target.ID]
+	if target.Kind != notify.TargetTxn {
+		return true
+	}
+	age, counts := f.ages[target.ID]
+	return counts && (age > window(rule) || age >= 0 && f.unjudged[about(rule, target.ID)])
+}
+
+// stands is holds for an alert that is on the page. That an account is overdrawn is found without an exchange
+// rate, so such an alert never waits for one.
+func (f Found) stands(item Item, current map[string]notify.Candidate) bool {
+	if _, ok := current[item.ID]; !ok && item.Rule() == notify.RuleLowBalance && item.Severity == notify.SeverityCritical.String() {
+		return false
+	}
+	return f.holds(item.ID, current)
 }
 
 // Find runs every rule over the data. Rules that are switched off are run too, because an alert
 // they raised earlier still has to be followed.
 func Find(in Input) Found {
 	f := finder{Input: in, today: dateutil.DayStart(in.Now)}
-	f.found.transactions = make(map[string]bool, len(in.Transactions))
-	for _, txn := range in.Transactions {
-		f.found.transactions[txn.ID] = true
+	for _, link := range in.Links {
+		if link.Kind == domain.TxnLinkRefundPair && len(link.TxnIDs) == 2 {
+			if f.refunds == nil {
+				f.refunds = make(map[string]bool)
+			}
+			f.refunds[link.TxnIDs[1]] = true
+		}
 	}
-	f.found.Missing = f.missing()
+	f.found.unjudged = make(map[string]bool)
+	f.age()
 	for _, rule := range []func(){
 		f.missingRates, f.staleBalances, f.billsDue, f.budgets, f.taskReminders, f.digest,
-		f.largeCharges, f.unusualCharges, f.backupDue, f.lowBalances, f.paychecks,
+		f.largeCharges, f.unusualCharges, f.backupDue, f.lowBalances, f.short, f.overLimit, f.paychecks, f.payAbsent,
 	} {
 		rule()
 	}
@@ -124,8 +188,43 @@ func Find(in Input) Found {
 
 type finder struct {
 	Input
-	today time.Time
-	found Found
+	today   time.Time
+	refunds map[string]bool
+	found   Found
+}
+
+// age notes how long ago every payment happened that an alert can be about. What is left out of reports, moves
+// money between accounts or only corrects a balance is none, and money back is no pay.
+func (f *finder) age() {
+	f.found.ages = make(map[string]int, len(f.Transactions))
+	for i := range f.Transactions {
+		txn := &f.Transactions[i]
+		if !txn.CountsInReports() || txn.IsBalanceCheckpoint() || txn.IsTransfer() || txn.Amount.IsZero() ||
+			txn.IsIncome() && (txn.IsMoneyBack() || f.refunds[txn.ID]) {
+			continue
+		}
+		f.found.ages[txn.ID] = f.daysAgo(txn)
+	}
+	// What is left of a payment after its refund is what needs a rate.
+	txns := f.activity()
+	for i := range txns {
+		if _, rated := f.base(txns[i].Amount); !rated {
+			for _, rule := range []string{notify.RuleLarge, notify.RuleUnusual, notify.RulePaycheck} {
+				f.found.unjudged[about(rule, txns[i].ID)] = true
+			}
+		}
+	}
+}
+
+func (f *finder) daysAgo(txn *domain.Transaction) int {
+	return dateutil.DaysBetween(dateutil.DayStart(txn.Date), f.today)
+}
+
+func (f *finder) activity() []domain.Transaction {
+	if f.Activity != nil {
+		return f.Activity
+	}
+	return f.Transactions
 }
 
 func (f *finder) add(c notify.Candidate) {
@@ -138,43 +237,8 @@ func (f *finder) add(c notify.Candidate) {
 	f.found.Candidates = append(f.found.Candidates, c)
 }
 
-// missing returns the currencies in use that cannot be converted.
-func (f *finder) missing() []string {
-	budgets := make([]domain.Budget, len(f.Budgets))
-	for i, b := range f.Budgets {
-		budgets[i] = b.Budget
-	}
-	return Missing(f.Now, f.Rates, f.Accounts, f.Transactions, budgets)
-}
-
-// Missing returns the currencies without an exchange rate that alerts need, by code. now is in the
-// household's time zone.
-func Missing(now time.Time, rates currency.Rates, accounts []domain.Account, transactions []domain.Transaction, budgets []domain.Budget) []string {
-	used := make(map[string]bool)
-	for _, a := range accounts {
-		if !a.Archived {
-			used[a.Currency] = true
-		}
-	}
-	since := dateutil.DayStart(now).AddDate(0, 0, -recentDays)
-	for _, txn := range transactions {
-		if !dateutil.DayStart(txn.Date).Before(since) {
-			used[txn.Amount.Currency] = true
-		}
-	}
-	for _, b := range budgets {
-		used[b.Limit.Currency] = true
-	}
-	delete(used, "")
-	maps.DeleteFunc(used, func(code string, _ bool) bool {
-		_, err := rates.Convert(money.New(0, code), rates.Base)
-		return err == nil
-	})
-	return slices.Sorted(maps.Keys(used))
-}
-
 func (f *finder) missingRates() {
-	for _, code := range f.found.Missing {
+	for _, code := range f.Missing {
 		f.add(notify.Candidate{
 			RuleID: notify.RuleMissingRate, Occurrence: code, Severity: notify.SeverityWarning,
 			Title: say("notify.missingRateTitle", code), Body: say("notify.missingRateBody", code),
@@ -193,7 +257,7 @@ func (f *finder) staleBalances() {
 		}
 		f.add(notify.Candidate{
 			RuleID: notify.RuleStale, Severity: notify.SeverityWarning,
-			Occurrence: a.ID + "@" + notify.WeekKey(f.Now), Subject: a.ID, MemberID: owner(a.OwnerID),
+			Occurrence: a.ID + "@" + notify.WeekKey(f.Now), Subject: a.ID, MemberID: a.SoloOwner(),
 			Title: say("notify.oldBalanceTitle", a.Name), Body: body,
 			Reason: notify.Reason{
 				Trigger: say("why.stale"), Observed: observed,
@@ -203,7 +267,7 @@ func (f *finder) staleBalances() {
 	}
 }
 
-// owner returns the member an account or a budget belongs to, or "" for one that is everyone's.
+// owner returns the member a budget belongs to, or "" for one that is everyone's.
 func owner(id string) string {
 	if id == domain.GroupOwnerID {
 		return ""
@@ -230,7 +294,7 @@ func (f *finder) billsDue() {
 			title = "notify.collectedTitle"
 		}
 		f.add(notify.Candidate{
-			RuleID: notify.RuleBillDue, Severity: severity, Due: b.Day, Amount: &b.Amount,
+			RuleID: notify.RuleBillDue, Severity: severity, Due: b.Day, Amount: &b.Amount, MemberID: b.MemberID,
 			Occurrence: b.ID + "@" + b.Day.Format(time.DateOnly),
 			Title:      say(title, b.Name), Body: DueText(days),
 			Reason: notify.Reason{
@@ -241,23 +305,79 @@ func (f *finder) billsDue() {
 	}
 }
 
-// budgets reports budgets the way the Budgets page shows them. Reaching a savings budget is good
-// news, so those are left out.
+// payAbsent reports the income that has not come in as one alert, however much of it there is. A dismissed one stays
+// away until the pay of another day is missing.
+func (f *finder) payAbsent() {
+	if len(f.Absent) == 0 {
+		return
+	}
+	first, last, count := f.Absent[0], f.Absent[len(f.Absent)-1], len(f.Absent)
+	c := notify.Candidate{
+		RuleID: notify.RulePayAbsent, Severity: notify.SeverityWarning, MemberID: first.MemberID,
+		Occurrence: "pay@" + last.Day.Format(time.DateOnly), Subject: "pay",
+		Title:  say("notify.payAbsentTitle", first.Name),
+		Body:   say("notify.payAbsentBody", f.amount(first.Amount), dateutil.DaysBetween(first.Day, f.today)),
+		Reason: notify.Reason{Trigger: say("why.payAbsent"), EntityHref: "/recurring?open=check"},
+	}
+	if count == 1 {
+		c.Amount = &first.Amount
+		c.Reason.EntityLabel = copytext.Plain(first.Name)
+		f.add(c)
+		return
+	}
+	c.Title, c.Body = say("notify.payAbsentSeveralTitle", count), say("notify.payAbsentAsk")
+	sum := money.Zero(f.Rates.Base)
+	for _, d := range f.Absent {
+		if d.MemberID != c.MemberID {
+			c.MemberID = "" // It is about several people.
+		}
+		var err error
+		if d.Value == nil {
+			err = currency.ErrUnknownRate
+		} else {
+			sum, err = sum.Add(*d.Value)
+		}
+		if err != nil {
+			f.add(c) // It says how many without a sum.
+			return
+		}
+	}
+	c.Amount, c.Body = &sum, say("notify.payAbsentSeveralBody", f.amount(sum))
+	f.add(c)
+}
+
+// budgets reports budgets the way the Budgets page shows them: a bill of the budget that was paid by
+// transfer is spent too. Reaching a savings budget is good news, so those are left out.
 func (f *finder) budgets() {
 	for _, b := range f.Budgets {
-		status := b.Status
+		if !b.Valid {
+			f.found.unjudged[about(notify.RuleBudget, b.Budget.ID)] = true
+		}
+		status := b.Status.Stands()
 		over := status.State == budgeting.StateOver
-		if !b.Valid || b.Budget.IsSaving() || (!over && status.State != budgeting.StateNear) {
+		near := status.State == budgeting.StateNear
+		if !f.Now.IsZero() && !b.End.IsZero() {
+			standing, _ := budgeting.ViewStanding(b, f.Now)
+			over = over || standing == budgeting.OverLimit
+			near = budgeting.NeedsLook(standing) && !over
+		}
+		if !b.Valid || b.Budget.IsSaving() || (!over && !near) {
 			continue
 		}
+		state := status.State
+		if over {
+			state = budgeting.StateOver
+		} else if near {
+			state = budgeting.StateNear
+		}
 		period := notify.DayKey(b.Start)
-		if b.Budget.Period == domain.PeriodMonthly || b.Budget.Period == "" {
+		if every := budgeting.RhythmOn(b.Budget, b.Start); every == domain.PeriodMonthly || every == "" {
 			period = notify.MonthKey(b.Start)
 		}
 		left := status.Remaining.Abs()
 		c := notify.Candidate{
 			RuleID: notify.RuleBudget, Severity: notify.SeverityWarning, MemberID: owner(b.Budget.OwnerID), Amount: &left,
-			Occurrence: b.Budget.ID + ":" + string(status.State) + "@" + period, Subject: b.Budget.ID,
+			Occurrence: budgetAlert(b.Budget.ID, state, period), Subject: b.Budget.ID,
 			Title: say("notify.budgetNearTitle", b.Budget.Name), Body: say("notify.spentOf", f.amount(status.Spent), f.amount(status.Limit)),
 			Reason: notify.Reason{
 				Trigger: say("why.budget"), Threshold: say("why.budgetLimit", f.amount(status.Limit)),
@@ -268,8 +388,25 @@ func (f *finder) budgets() {
 		if over {
 			c.Severity, c.Title = notify.SeverityCritical, say("notify.budgetOverTitle", b.Budget.Name)
 		}
+		if b.Budget.ID == budgeting.EverydayID {
+			c.Title, c.Reason.EntityLabel = say("notify.everydayNearTitle"), say("notify.everyday")
+			if over {
+				c.Title = say("notify.everydayOverTitle")
+			}
+		}
 		f.add(c)
 	}
+}
+
+// budgetAlert is the occurrence of an alert about a budget, and aboutBudget reads the budget from the id of the
+// alert.
+func budgetAlert(budgetID string, state budgeting.State, period string) string {
+	return budgetID + ":" + string(state) + "@" + period
+}
+
+func aboutBudget(alertID string) string {
+	_, occurrence, _ := strings.Cut(alertID, "@")
+	return occurrence[:max(strings.LastIndex(occurrence, ":"), 0)]
 }
 
 func (f *finder) taskReminders() {
@@ -294,20 +431,36 @@ func (f *finder) taskReminders() {
 	}
 }
 
+// BackupReminder returns when the next reminder of a backup is due, which can be in the past, and whether there is one.
+// It is a whole period after the last backup or after the last dismissal, whichever came later. since is that day.
+func (in Input) BackupReminder() (due, since time.Time, scheduled bool) {
+	since = in.LastBackup
+	if refused := in.Refused.refused(); refused.After(since) {
+		since = refused
+	}
+	due, scheduled = backup.NextDue(in.Backup, since.In(in.Now.Location())) // moment: a backup and a dismissal have a time of day
+	return due, since, scheduled
+}
+
 func (f *finder) backupDue() {
 	if len(f.Transactions) == 0 || !backup.Due(f.Backup, f.LastBackup, f.Now) {
 		return
 	}
-	period := notify.MonthKey(f.Now)
-	if f.Backup == backup.Weekly {
-		period = notify.WeekKey(f.Now)
+	// The reminder is named after the day from which its period counts, which is the same on every device. A dismissed
+	// one keeps its name until the next is due, so that it stays away and an Undo can bring it back.
+	occurrence := "backup@first"
+	switch due, since, _ := f.BackupReminder(); {
+	case f.Now.Before(due):
+		_, occurrence, _ = strings.Cut(f.Refused.ID, "@")
+	case !since.IsZero():
+		occurrence = "backup@" + since.UTC().Format(time.DateOnly)
 	}
 	body := say("notify.backupBodyNever")
 	if !f.LastBackup.IsZero() {
 		body = say("notify.backupBody", backup.DaysSince(f.LastBackup, f.Now))
 	}
 	f.add(notify.Candidate{
-		RuleID: notify.RuleBackup, Severity: notify.SeverityInfo, Occurrence: "backup@" + period, Subject: "backup",
+		RuleID: notify.RuleBackup, Severity: notify.SeverityInfo, Occurrence: occurrence, Subject: "backup",
 		Title: say("notify.backupTitle"), Body: body,
 	})
 }
@@ -341,6 +494,17 @@ func DueText(days int) copytext.Text {
 	}
 }
 
+// ShortText says how far away the day is on which an account runs short.
+func ShortText(days int) copytext.Text {
+	switch {
+	case days <= 0:
+		return say("notify.shortToday")
+	case days == 1:
+		return say("notify.shortTomorrow")
+	}
+	return say("notify.shortBody", days)
+}
+
 // leadText says how many days ahead an alert comes. key has a wording of its own for no day and for one.
 func leadText(key string, days int) copytext.Text {
 	switch {
@@ -354,7 +518,7 @@ func leadText(key string, days int) copytext.Text {
 
 // say returns a text with its key, its arguments and the English source text.
 func say(key string, args ...any) copytext.Text {
-	return copytext.OfKey(key, i18n.Source(key, args...), args...)
+	return copytext.OfKey(key, kerneltext.Say(key, args...), args...)
 }
 
 // amount writes an amount for a sentence, with a minus when it is below zero.

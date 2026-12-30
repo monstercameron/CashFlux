@@ -4,7 +4,6 @@ package transactions
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -26,7 +25,7 @@ const (
 )
 
 // change is what to set on the selected transactions, as chosen in the form.
-type change struct{ category, member, tags, cleared, reports string }
+type change struct{ category, member, tags, cleared, reports, moneyBack string }
 
 func (c change) of(refs []transactions.Ref) transactions.Change {
 	out := transactions.Change{Transactions: refs, AddTags: tagsIn(c.tags)}
@@ -48,12 +47,16 @@ func (c change) of(refs []transactions.Ref) transactions.Change {
 		leftOut := c.reports == no
 		out.LeftOut = &leftOut
 	}
+	if c.moneyBack != keep {
+		moneyBack := c.moneyBack == yes
+		out.MoneyBack = &moneyBack
+	}
 	return out
 }
 
 // changing sets the same details on several transactions, and says beforehand how many change.
 func (p *ledger) changing(ctx context.Context, refs []transactions.Ref) h.Node {
-	start := change{category: keep, member: keep, cleared: keep, reports: keep}
+	start := change{category: keep, member: keep, cleared: keep, reports: keep, moneyBack: keep}
 	preview := func(ctx context.Context, c change) (transactions.ChangePreview, error) {
 		return p.area.PreviewChange(ctx, c.of(refs))
 	}
@@ -66,42 +69,44 @@ func (p *ledger) changing(ctx context.Context, refs []transactions.Ref) h.Node {
 		}
 		p.close()
 	}
-	return design.Load(ctx, design.LoadOpts[transactions.ChangePreview]{Data: offers, Lines: 5, View: func(ctx context.Context, offered rx.Getter[transactions.ChangePreview]) h.Node {
-		return design.Editor(ctx, design.EditorOpts[change]{
-			Initial: start, Close: leave, SaveLabel: kit.Msg("web.transactions.form.save"),
-			Saved: kit.Fn(func(*rx.Track) string { return plural(ctx, "web.transactions.did.change", changed.Peek()) }),
-			Fields: func(m *validate.TypedForm[change]) []widgets.FormField[change] {
-				return changeFields(m, offered(rx.Untracked()))
-			},
-			Says: func(ctx context.Context, c change) ([]design.Sentence, error) {
-				now, err := preview(ctx, c)
-				return changeSays(now), err
-			},
-			SaysFirst: true,
-			Save: func(ctx context.Context, c change) (kernel.Receipt, error) {
-				selected := make(map[string]bool, len(refs))
-				for _, ref := range refs {
-					selected[ref.ID] = true
-				}
-				receipt, err := p.area.Change(ctx, c.of(refs))
-				if err == nil {
-					n := 0
-					for _, ch := range receipt.Changes {
-						if ch.Table == kernel.Transactions.Table() && selected[ch.ID] {
-							n++
-						}
+	return design.Load(ctx, design.LoadOpts[transactions.ChangePreview]{Data: offers, Lines: 5, View: func(ctx context.Context, now rx.Getter[transactions.ChangePreview]) h.Node {
+		return design.Anew(ctx, now, nil, func(ctx context.Context, offered transactions.ChangePreview) h.Node {
+			return design.Editor(ctx, design.EditorOpts[change]{
+				Initial: start, Close: leave, SaveLabel: kit.Msg("web.transactions.form.save"),
+				Saved: kit.Fn(func(*rx.Track) string { return design.Plural(ctx, "web.transactions.did.change", changed.Peek()) }),
+				Fields: func(m *validate.TypedForm[change]) []widgets.FormField[change] {
+					return changeFields(m, offered)
+				},
+				Says: func(ctx context.Context, c change) ([]design.Sentence, error) {
+					now, err := preview(ctx, c)
+					return changeSays(now), err
+				},
+				SaysFirst: true,
+				Save: func(ctx context.Context, c change) (kernel.Receipt, error) {
+					selected := make(map[string]bool, len(refs))
+					for _, ref := range refs {
+						selected[ref.ID] = true
 					}
-					changed.Set(n)
-				}
-				return receipt, err
-			},
+					receipt, err := p.area.Change(ctx, c.of(refs))
+					if err == nil {
+						n := 0
+						for _, ch := range receipt.Changes {
+							if ch.Table == kernel.Transactions.Table() && selected[ch.ID] {
+								n++
+							}
+						}
+						changed.Set(n)
+					}
+					return receipt, err
+				},
+			})
 		})
 	}})
 }
 
 func changeSays(preview transactions.ChangePreview) []design.Sentence {
 	out := []design.Sentence{design.SayCount("web.transactions.change.preview", preview.Changed,
-		design.Figure("changed", strconv.Itoa(preview.Changed), design.Plain), design.Word("total", strconv.Itoa(preview.Of)))}
+		design.Figure("changed", design.CountText(preview.Changed), design.Plain), design.Word("total", design.CountText(preview.Of)))}
 	for _, part := range []struct {
 		key   string
 		count int
@@ -131,5 +136,6 @@ func changeFields(m *validate.TypedForm[change], offered transactions.ChangePrev
 		design.TextInput(m, widgets.Field{Name: "addTags", Label: kit.Msg("web.transactions.change.tags"), Help: kit.Msg("web.transactions.form.tags.help")},
 			func(c change) string { return c.tags }, func(c *change, v string) { c.tags = v }),
 		choice("cleared", "form.cleared", func(c *change) *string { return &c.cleared }, yesOrNo),
-		choice("leftOut", "change.reports", func(c *change) *string { return &c.reports }, yesOrNo))
+		choice("leftOut", "change.reports", func(c *change) *string { return &c.reports }, yesOrNo),
+		choice("moneyBack", "change.moneyBack", func(c *change) *string { return &c.moneyBack }, yesOrNo))
 }

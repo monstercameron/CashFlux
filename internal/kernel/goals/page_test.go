@@ -235,7 +235,7 @@ func TestPlacesAndViews(t *testing.T) {
 		{Amount: kernel.Total{Amount: usd(700)}, Goals: []Share{{"ours", "ours", usd(700)}}},
 	})
 	for view, want := range map[View][]string{
-		{MemberID: "ann"}: {"ann's"}, {MemberID: Household}: {"ours"}, {AccountID: "checking"}: {"ours"}, {MemberID: "ben"}: {"loan", "cash"},
+		{MemberID: "ann"}: {"ann's", "ours"}, {MemberID: Household}: {"ours"}, {AccountID: "checking"}: {"ours"}, {MemberID: "ben"}: {"loan", "cash", "ours"},
 	} {
 		page, err := area.Page(t.Context(), view)
 		ok(t, err)
@@ -260,6 +260,31 @@ func TestPlacesAndViews(t *testing.T) {
 	page, err = area.Page(t.Context(), View{MemberID: "ann"})
 	ok(t, err)
 	same(t, "named", page.Opening.Member, "Ann")
+}
+
+// Of two accounts that hold less than what is set aside there, the one that lacks the most is said first, whatever the
+// accounts are called.
+func TestTheAccountThatLacksTheMostIsFirst(t *testing.T) {
+	f, area := household(t, wish("trip", on(2026, 12, 1), at("checking", 50000), at("savings", 50000)))
+	f.Broken("more is set aside than there is", integrity.CheckReserved)
+	page, err := area.Page(t.Context(), View{})
+	ok(t, err)
+	for _, place := range page.Places {
+		left := int64(45000)
+		if place.AccountID == "savings" {
+			left = 30000
+		}
+		put(t, f, domain.Transaction{ID: "out-" + place.AccountID, AccountID: place.AccountID, CategoryID: "home", Date: f.Today(), Amount: usd(left - 50000 - place.Free.Amount)})
+	}
+	page, err = area.Page(t.Context(), View{})
+	ok(t, err)
+	var over []string
+	for _, c := range page.Concerns {
+		if c.Kind == ConcernOverbooked {
+			over = append(over, c.AccountID+" "+c.Free.String())
+		}
+	}
+	same(t, "the accounts", over, []string{"savings " + usd(30000).String(), "checking " + usd(45000).String()})
 }
 
 func TestOneGoal(t *testing.T) {
@@ -333,6 +358,29 @@ func TestAGoalThatIsBehind(t *testing.T) {
 	same(t, "with what it needs", got.Needed[len(got.Needed)-1], DayAmount{june, usd(120000)})
 	if got, err = area.Goal(t.Context(), "first"); err != nil || got.Standing != OnTrack || got.Needed != nil {
 		t.Errorf("got %+v, %v", got, err)
+	}
+	page, err := area.Page(t.Context(), View{})
+	ok(t, err)
+	if page.Opening == nil || page.Opening.Behind != 1 {
+		t.Errorf("Opening.Behind = %+v, want 1", page.Opening)
+	}
+}
+
+func TestOpeningCountsBehindGoalsWhenDone(t *testing.T) {
+	june := on(2026, 6, 30)
+	funded := func(g domain.Goal, amount int64) domain.Goal {
+		g.Contributions = append(g.Contributions, domain.GoalContribution{ID: "e-" + g.ID, AccountID: "savings", Amount: usd(amount), At: on(2026, 3, 2)})
+		return g
+	}
+	first := funded(wish("first", june, at("savings", 80000)), 80000)
+	first.TargetAmount, first.FundingOrder = usd(320000), 1 // $800 a month, funded this month
+	second := funded(wish("second", june, at("savings", 30000)), 30000)
+	second.FundingOrder = 2 // $300 a month, funded this month, yet only $200 left in a usual month
+	_, area := household(t, first, second)
+	page, err := area.Page(t.Context(), View{})
+	ok(t, err)
+	if page.Opening == nil || page.Opening.Case != Done || page.Opening.Behind != 1 || !page.Opening.Spendable.IsPositive() {
+		t.Fatalf("got Opening %+v, want Case=Done Behind=1 Spendable>0", page.Opening)
 	}
 }
 

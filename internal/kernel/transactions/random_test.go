@@ -31,7 +31,11 @@ func randomRows(r *rand.Rand) []domain.Transaction {
 			minor = -minor
 		}
 		shop := oneOf(r, "Whole Foods", "Cafe Paris", "Shoe Shop", "Employer 12", "")
-		row := spent(fmt.Sprintf("r%02d", i), shop, oneOf(r, "", "groceries", "food", "fun", "pay", "gone"), on(time.February, 1+r.IntN(58)), minor)
+		cat := oneOf(r, "", "groceries", "food", "fun", "pay", "gone")
+		if minor > 0 && cat == "pay" {
+			cat = "food"
+		}
+		row := spent(fmt.Sprintf("r%02d", i), shop, cat, on(time.February, 1+r.IntN(58)), minor)
 		row.Cleared, row.ExcludeFromReports, row.Source = sometimes(r, 2), sometimes(r, 6), oneOf(r, domain.TxnSourceManual, domain.TxnSourceImported, "")
 		if sometimes(r, 3) {
 			row.Tags = []string{oneOf(r, "Gifts", "trip")}
@@ -224,13 +228,20 @@ func TestEveryPartOfThePageSaysTheSame(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				for name, sums := range map[string][]transactions.DaySum{"days": c.Days, "weeks": c.Weeks} {
-					count, total := 0, int64(0)
-					for _, sum := range sums {
-						count, total = count+sum.Count, total+sum.Total.Amount.Amount
+				monthCount, monthTotal := 0, int64(0)
+				gridDaysCount, gridDaysTotal := 0, int64(0)
+				for _, sum := range c.Days {
+					gridDaysCount, gridDaysTotal = gridDaysCount+sum.Count, gridDaysTotal+sum.Total.Amount.Amount
+					if sum.Day.Year() == c.Month.Year() && sum.Day.Month() == c.Month.Month() {
+						monthCount, monthTotal = monthCount+sum.Count, monthTotal+sum.Total.Amount.Amount
 					}
-					say("the "+name, []any{count, total}, []any{whole.Count, net})
 				}
+				say("the month days", []any{monthCount, monthTotal}, []any{whole.Count, net})
+				weeksCount, weeksTotal := 0, int64(0)
+				for _, sum := range c.Weeks {
+					weeksCount, weeksTotal = weeksCount+sum.Count, weeksTotal+sum.Total.Amount.Amount
+				}
+				say("the 6-week grid", []any{weeksCount, weeksTotal}, []any{gridDaysCount, gridDaysTotal})
 			}
 
 			picked, want := []string{}, int64(0)

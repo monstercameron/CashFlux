@@ -96,7 +96,7 @@ func (f *facts) byTag() splitter {
 }
 
 func (f *facts) byMember() splitter {
-	person := lookback.ByPerson(nil)
+	person := lookback.ByPerson(f.account, nil)
 	return splitter{
 		by: func(t domain.Transaction, line counted.Line) []lookback.Part {
 			parts := person(t, line)
@@ -258,6 +258,9 @@ func (r *report) compare(now, before []lookback.Row, line func(string) Line, com
 	})
 	if mostChanged {
 		lookback.SortByChange(changes)
+	} else {
+		// What fell to nothing follows what is there now, and what has no exchange rate comes after both.
+		slices.SortStableFunc(changes, func(a, b lookback.Change) int { return cmp.Compare(a.NoRate, b.NoRate) })
 	}
 	out := List{Total: kernel.Total{Amount: r.zero(), Missing: lookback.Currencies(now)}}
 	rows := make([]lookback.Row, len(changes))
@@ -360,7 +363,7 @@ func (r *report) ways() []Way {
 	tagged, classed, filled := false, false, map[string]bool{}
 	_ = r.book.Visit(r.span.period(), lookback.Out, func(entry lookback.Entry) error {
 		t := entry.Transaction
-		tagged = tagged || slices.ContainsFunc(t.Tags, func(tag string) bool { return strings.TrimSpace(tag) != "" })
+		tagged = tagged || slices.ContainsFunc(domain.PersonTags(t.Tags), func(tag string) bool { return strings.TrimSpace(tag) != "" })
 		for _, line := range entry.Lines {
 			category, known := r.category[line.CategoryID]
 			classed = classed || known && category.ClassOf() != domain.ClassFlex

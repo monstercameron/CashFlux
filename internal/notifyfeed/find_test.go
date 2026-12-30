@@ -70,6 +70,10 @@ func TestRules(t *testing.T) {
 		}
 		return out
 	}
+	pay := func(due time.Time) Income {
+		amount := usd(215000)
+		return Income{Name: "Paycheck", Day: due, Amount: amount, Value: &amount}
+	}
 	budget := func(id string, period domain.Period, state budgeting.State, change ...func(*budgeting.ViewBudget)) budgeting.ViewBudget {
 		b := budgeting.ViewBudget{Valid: true, Budget: domain.Budget{ID: id, Name: id, Period: period, Limit: usd(1000)}, Start: day(time.March, 15),
 			Status: budgeting.Status{State: state, Limit: usd(1000), Spent: usd(950), Remaining: usd(50), Percent: 95}}
@@ -108,12 +112,27 @@ func TestRules(t *testing.T) {
 		{"a bill that is late and its next two due dates", notify.RuleBillDue, func(in *Input) {
 			in.Bills = rent(day(time.March, 17), day(time.March, 24), day(time.March, 31))
 		}, []string{
-			"recurring:rent@2026-03-17: critical: Pay Rent / Overdue by 1 day.",
+			"recurring:rent@2026-03-17: critical: Pay Rent / 1 day late.",
 			"recurring:rent@2026-03-24: warning: Pay Rent / Due in 6 days.",
 		}},
 		{"a bill that the biller collects", notify.RuleBillDue, func(in *Input) {
 			in.Bills = []Bill{{ID: "recurring:tv", Name: "TV", Amount: usd(900), Day: day(time.March, 19), Collected: true}}
 		}, []string{"recurring:tv@2026-03-19: critical: TV will be collected / Due tomorrow."}},
+		{"pay that has not come in", notify.RulePayAbsent, func(in *Input) { in.Absent = []Income{pay(day(time.March, 6))} },
+			[]string{"pay@2026-03-06: warning: Paycheck has not come in yet / You expected $2,150.00 12 days ago."}},
+		{"the pay of two days", notify.RulePayAbsent, func(in *Input) { in.Absent = []Income{pay(day(time.February, 20)), pay(day(time.March, 6))} },
+			[]string{"pay@2026-03-06: warning: 2 payments to you have not come in yet / $4,300.00 together."}},
+		{"pay without an exchange rate", notify.RulePayAbsent, func(in *Input) {
+			in.Absent = []Income{pay(day(time.February, 20)), {Name: "Side job", Day: day(time.March, 6), Amount: money.New(100, "CHF")}}
+		}, []string{"pay@2026-03-06: warning: 2 payments to you have not come in yet / Say in Bills whether they came."}},
+		{"accounts that run short", notify.RuleRunsShort, func(in *Input) {
+			in.Short = []Lack{{ID: "a", Name: "Joint", Amount: usd(1500), Day: day(time.March, 18)}, {ID: "b", Name: "Mine", Amount: money.New(2000, "EUR"), Day: day(time.March, 19)}, {ID: "c", Name: "Yours", Amount: usd(1), Day: day(time.March, 25)}}
+		}, []string{"a@2026-W12: critical: Joint may be short by $15.00 / Not enough for what has to be paid today",
+			"b@2026-W12: critical: Mine may be short by €20.00 / Not enough for what has to be paid tomorrow",
+			"c@2026-W12: critical: Yours may be short by $0.01 / Not enough for what has to be paid in 7 days"}},
+		{"a card over its limit", notify.RuleOverLimit, func(in *Input) {
+			in.OverLimit = []Lack{{ID: "visa", Name: "Visa", Amount: usd(2500), Limit: usd(100000)}}
+		}, []string{"visa@2026-W12: critical: Visa is $25.00 over its limit / The limit is $1,000.00"}},
 		{"budgets near and over", notify.RuleBudget, func(in *Input) {
 			in.Budgets = []budgeting.ViewBudget{
 				budget("food", domain.PeriodMonthly, budgeting.StateNear), budget("fuel", domain.PeriodWeekly, budgeting.StateOver),
@@ -128,7 +147,7 @@ func TestRules(t *testing.T) {
 		{"a reminder in time", notify.RuleTaskReminder, func(in *Input) { in.Tasks = []domain.Task{task(day(time.March, 20))} },
 			[]string{"call@2026-03-20: warning: To-do: Call the bank / Due in 2 days."}},
 		{"a reminder for yesterday", notify.RuleTaskReminder, func(in *Input) { in.Tasks = []domain.Task{task(day(time.March, 17))} },
-			[]string{"call@2026-03-17: critical: To-do: Call the bank / Overdue by 1 day."}},
+			[]string{"call@2026-03-17: critical: To-do: Call the bank / 1 day late."}},
 		{"a reminder nobody acted on", notify.RuleTaskReminder, func(in *Input) { in.Tasks = []domain.Task{task(day(time.February, 1))} }, nil},
 		{"a large charge", notify.RuleLarge, func(in *Input) {
 			in.Transactions = []domain.Transaction{
@@ -164,7 +183,7 @@ func TestRules(t *testing.T) {
 			}
 		}, []string{
 			"lowbal:checking@2026-W12: warning: Checking is running low / Below the $100.00 you set",
-			"lowbal:swiss@2026-W12: critical: Checking is overdrawn / Its balance is below zero",
+			"lowbal:swiss@2026-W12: critical: Checking is overdrawn by CHF230.50 / Its balance is below zero",
 		}},
 		{"the week that ended on Saturday", notify.RuleDigest, func(in *Input) {
 			in.Transactions = []domain.Transaction{
@@ -178,11 +197,11 @@ func TestRules(t *testing.T) {
 		}, []string{"digest@2026-03: info: Your month in review / $0.00 came in, $3.00 went out"}},
 		{"a backup that never happened", notify.RuleBackup, func(in *Input) {
 			in.LastBackup, in.Transactions = time.Time{}, []domain.Transaction{spent("t", "Shop", day(time.January, 1), usd(-1))}
-		}, []string{"backup@2026-03: info: Back up your data / You haven't exported a backup yet. A quick export keeps your data safe."}},
+		}, []string{"backup@first: info: Back up your data / You haven't exported a backup yet. A quick export keeps your data safe."}},
 		{"a weekly backup", notify.RuleBackup, func(in *Input) {
 			in.Backup, in.LastBackup = backup.Weekly, now.AddDate(0, 0, -9)
 			in.Transactions = []domain.Transaction{spent("t", "Shop", day(time.January, 1), usd(-1))}
-		}, []string{"backup@2026-W12: info: Back up your data / It's been 9 days since your last export. A quick backup keeps your data safe."}},
+		}, []string{"backup@2026-03-10: info: Back up your data / It's been 9 days since your last export. A quick backup keeps your data safe."}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			found := Find(input(tc.change))
@@ -199,16 +218,14 @@ func TestRules(t *testing.T) {
 // One amount without an exchange rate costs that amount's own alert and nothing else.
 func TestMissingRate(t *testing.T) {
 	found := Find(input(func(in *Input) {
+		in.Missing = []string{"CHF"}
 		in.Accounts = []domain.Account{checking(usd(100)), checking(money.New(100, "CHF"), func(a *domain.Account) { a.ID = "swiss" })}
 		in.Transactions = []domain.Transaction{
 			spent("sofa", "Sofas", day(time.March, 1), usd(-60000)), spent("watch", "Watches", day(time.March, 1), money.New(-900000, "CHF")),
 			spent("old", "Watches", day(time.January, 1), money.New(-900000, "SEK")),
 		}
 	}))
-	if want := []string{"CHF"}; !slices.Equal(found.Missing, want) {
-		t.Errorf("missing %v, want %v", found.Missing, want)
-	}
-	want := []string{"CHF: warning: Add an exchange rate for CHF / Without a rate for CHF, some alerts about balances and spending can't be worked out."}
+	want := []string{"CHF: warning: Add an exchange rate for CHF / Without a rate for CHF, some totals and alerts can't be worked out."}
 	if got := told(found, notify.RuleMissingRate); !slices.Equal(got, want) {
 		t.Errorf("got %q", got)
 	}
@@ -219,19 +236,19 @@ func TestMissingRate(t *testing.T) {
 		t.Errorf("low balances: %q", got)
 	}
 	// An alert that cannot be worked out now is kept until it can.
-	kept := Reconcile([]Item{{ID: "default-low-balance@lowbal:swiss@2026-W12", At: 1}, {ID: "default-stale@swiss@2026-W12", At: 1}},
-		notify.NewDeliveredLog(), found, everyRule, now)
+	kept := Reconcile(Kept{Items: []Item{{ID: "default-low-balance@lowbal:swiss@2026-W12", At: 1}, {ID: "default-stale@swiss@2026-W12", At: 1}}}, found, everyRule, now)
 	if !has(kept.Items, "default-low-balance@lowbal:swiss@2026-W12") || has(kept.Items, "default-stale@swiss@2026-W12") {
 		t.Errorf("kept %+v", kept.Items)
 	}
 }
 
+// The entry in another currency is in no balance, and hides none.
 func TestAnAccountWithTwoCurrencies(t *testing.T) {
 	found := Find(input(func(in *Input) {
 		in.Accounts = []domain.Account{checking(usd(100)), checking(usd(100), func(a *domain.Account) { a.ID = "good" })}
 		in.Transactions = []domain.Transaction{{ID: "x", AccountID: "checking", Date: day(time.March, 1), Amount: money.New(5, "EUR")}}
 	}))
-	if got := told(found, notify.RuleLowBalance); len(got) != 1 || !strings.HasPrefix(got[0], "lowbal:good") {
+	if got := told(found, notify.RuleLowBalance); len(got) != 2 || !strings.HasPrefix(got[0], "lowbal:checking") || !strings.HasPrefix(got[1], "lowbal:good") {
 		t.Errorf("got %q", got)
 	}
 }
@@ -296,7 +313,7 @@ func TestDigestCountsARefundWithItsPurchase(t *testing.T) {
 			spent("pay", "Work", day(time.March, 10), usd(500)),
 			spent("back", "Shop", day(time.March, 11), usd(12000)),
 		}
-		in.Activity = budgeting.NewNettedLedger(in.Transactions, []domain.TxnLink{{ID: "r", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"jacket", "back"}, Amount: usd(12000)}})
+		in.Activity = budgeting.NewNettedLedgerWithLater(in.Transactions, []domain.TxnLink{{ID: "r", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"jacket", "back"}, Amount: usd(12000)}})
 	}))
 	want := []string{"digest@2026-W12: info: Your week in review / $5.00 came in, $0.00 went out"}
 	if got := told(found, notify.RuleDigest); !slices.Equal(got, want) {
@@ -376,5 +393,79 @@ func TestAlertThresholdsAcrossDecimals(t *testing.T) {
 				t.Errorf("got  %q\nwant %q", got, want)
 			}
 		})
+	}
+}
+
+// A bill of the budget that was paid by transfer is in no category, but its money is gone: the alert counts it.
+func TestABillPaidByTransferCountsForItsBudget(t *testing.T) {
+	alert := func(paid int64) []string {
+		return told(Find(input(func(in *Input) {
+			in.Budgets = []budgeting.ViewBudget{{Valid: true, Budget: domain.Budget{ID: "car", Name: "Car", Period: domain.PeriodMonthly, Limit: usd(1000)}, Start: day(time.March, 1),
+				Status: budgeting.Status{State: budgeting.StateOK, Limit: usd(1000), Spent: usd(200), Remaining: usd(800), Percent: 20,
+					Committed: budgeting.CommittedResult{PaidByTransfer: usd(paid)}}}}
+		})), notify.RuleBudget)
+	}
+	for paid, want := range map[int64][]string{
+		0:   nil,
+		700: {"car:near@2026-03: warning: Car is near its limit / $9.00 of $10.00 spent"},
+		900: {"car:over@2026-03: critical: Car is over budget / $11.00 of $10.00 spent"},
+	} {
+		if got := alert(paid); !slices.Equal(got, want) {
+			t.Errorf("with %d paid by transfer: %q, want %q", paid, got, want)
+		}
+	}
+}
+
+func TestAnAlertAboutASharedAccountIsForEveryone(t *testing.T) {
+	for name, c := range map[string]struct {
+		change func(*domain.Account)
+		want   string
+	}{
+		"of one member": {func(a *domain.Account) { a.OwnerID = "ana" }, "ana"},
+		"in parts":      {func(a *domain.Account) { a.OwnerID, a.OwnershipShares = "ana", map[string]int{"ana": 60, "ben": 40} }, ""},
+		"shared":        {func(a *domain.Account) { a.OwnerID, a.Scope = "ana", domain.ScopeShared }, ""},
+	} {
+		found := Find(input(func(in *Input) {
+			low := checking(usd(-5000), c.change)
+			low.BalanceAsOf = day(time.January, 1)
+			in.Accounts = []domain.Account{low}
+		}))
+		seen := map[string]bool{}
+		for _, one := range found.Candidates {
+			seen[one.RuleID] = true
+			if one.MemberID != c.want {
+				t.Errorf("%s: %s is for %q, want %q", name, one.RuleID, one.MemberID, c.want)
+			}
+		}
+		if !seen[notify.RuleLowBalance] || !seen[notify.RuleStale] {
+			t.Errorf("%s: want a low and an old balance, got %v", name, seen)
+		}
+	}
+}
+
+// An alert about a budget goes when the budget is in order again, also while a currency without a rate leaves
+// something else open. That of a budget which cannot be worked out stays until it can. The everyday
+// amount is judged without what has no rate, as the page of budgets does.
+func TestABudgetAlertGoesWhileARateIsMissing(t *testing.T) {
+	budget := func(id string, valid bool, noRate ...string) budgeting.ViewBudget {
+		return budgeting.ViewBudget{Valid: valid, NoRate: noRate, Budget: domain.Budget{ID: id, Name: id, Period: domain.PeriodMonthly, Limit: usd(1000)}, Start: day(time.March, 1),
+			Status: budgeting.Status{State: budgeting.StateOK, Limit: usd(1000), Spent: usd(200), Remaining: usd(800), Percent: 20}}
+	}
+	found := Find(input(func(in *Input) {
+		in.Accounts = []domain.Account{checking(money.New(100, "CHF"))}
+		in.Budgets = []budgeting.ViewBudget{budget("settled", true), budget("francs", false), budget("partly", true, "CHF")}
+	}))
+	var items []Item
+	for _, id := range []string{"settled", "francs", "partly", "removed"} {
+		items = append(items, Item{ID: notify.DedupeKey(notify.RuleBudget, budgetAlert(id, budgeting.StateOver, "2026-03")), At: 1, Subject: id})
+	}
+	var kept []string
+	for _, item := range Reconcile(Kept{Items: items}, found, everyRule, now).Items {
+		if item.Rule() == notify.RuleBudget {
+			kept = append(kept, item.Subject)
+		}
+	}
+	if !slices.Equal(kept, []string{"francs"}) {
+		t.Errorf("kept the alerts of %v", kept)
 	}
 }

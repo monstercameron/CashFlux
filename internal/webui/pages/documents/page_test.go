@@ -241,6 +241,48 @@ func TestAFinishedImportSaysWhatItDidAndIsTakenBack(t *testing.T) {
 	hides(s, "3 transactions from May.pdf were changed since.")
 }
 
+// Transactions leads to this drawer for every import.
+func TestTakingBackSaysWhatThereIsToTakeBack(t *testing.T) {
+	s := open(t, &fake{}, "/documents?takeback=waits")
+	shows(s, "Take back this import", "added")
+	hides(s, "were changed since.")
+	s.Press("button", "Take it back")
+	s.WaitFor("the drawer to close", func() bool { return len(s.QueryAll(`[role="dialog"]`)) == 0 })
+}
+
+func TestAnImportThatCannotBeTakenBackSaysWhy(t *testing.T) {
+	// Its lines were not kept yet.
+	old := &changedImport{page.Example(), func(d *documents.Details) {
+		d.CanEdit, d.CanTakeBack, d.NoLines, d.Changed, d.Ticked = true, false, true, 0, 0
+	}}
+	s := webuitest.New(t).Open(t, "/documents", "/documents?takeback=may", page.Page(old), page.Copy)
+	shows(s, "5 transactions were added May 6.", "This import is from an earlier version and cannot be taken back.")
+	hides(s, "were changed since.")
+}
+
+func TestNobodyWhoMayOnlyLookIsAskedToMatch(t *testing.T) {
+	for _, canEdit := range []bool{true, false} {
+		api := &changedImport{page.Example(), func(d *documents.Details) { d.CanEdit = canEdit }}
+		s := webuitest.New(t).Open(t, "/documents", "/documents?open=may", page.Page(api), page.Copy)
+		shows(s, "5 transactions were added May 6.")
+		if got := strings.Contains(s.Text(), "Match with a statement"); got != canEdit {
+			t.Errorf("may change %v, offered %v", canEdit, got)
+		}
+	}
+}
+
+// changedImport is an area whose imports differ from the example.
+type changedImport struct {
+	documents.API
+	change func(*documents.Details)
+}
+
+func (c *changedImport) Details(ctx context.Context, id string) (documents.Details, error) {
+	d, err := c.API.Details(ctx, id)
+	c.change(&d)
+	return d, err
+}
+
 func TestNothingIsSentBeforeAPersonSaysSo(t *testing.T) {
 	api := &fake{}
 	s := open(t, api, "/documents?send=photo")
@@ -289,6 +331,18 @@ func TestWithoutAKeyNothingCanBeSent(t *testing.T) {
 	hides(s, "Read with Smart+")
 }
 
+// Without a service there is nobody it goes to, and the drawer does not begin to name one.
+func TestWithoutAServiceNobodyIsNamed(t *testing.T) {
+	none := func(o documents.Offer) documents.Offer {
+		o.Service, o.Through, o.Blocked = "", documents.OwnKey, documents.BlockedOff
+		return o
+	}
+	s := open(t, &fake{offer: none}, "/documents?send=photo")
+	shows(s, "AI is switched off in Settings.")
+	hides(s, "with your key")
+	shows(open(t, &fake{}, "/documents?send=photo"), "Goes to")
+}
+
 // Each reason says what is in the way. Only a lost connection has no way to the settings.
 func TestWhatIsInTheWay(t *testing.T) {
 	for blocked, says := range map[documents.Blocked]string{
@@ -305,6 +359,9 @@ func TestWhatIsInTheWay(t *testing.T) {
 		hides(s, "Add a key")
 		if got := strings.Contains(s.Text(), "Look at the settings"); got != (blocked != documents.BlockedOffline) {
 			t.Errorf("%s: a way to the settings: %v", blocked, got)
+		}
+		if blocked != documents.BlockedOffline && len(s.QueryAll("#setup svg")) == 0 {
+			t.Errorf("%s: Look at the settings button is missing its leading sign", blocked)
 		}
 	}
 }

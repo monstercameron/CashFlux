@@ -37,6 +37,33 @@ type world struct {
 	address string
 	trusts  http.RoundTripper
 	calls   *caller
+	line    *line
+}
+
+// line carries the calls. When loses is set, the answer to the next call whose path has it is lost on the way: the
+// server has done what it was asked.
+type line struct {
+	http.RoundTripper
+	mu    sync.Mutex
+	loses string
+}
+
+func (l *line) lose(path string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.loses = path
+}
+
+func (l *line) RoundTrip(r *http.Request) (*http.Response, error) {
+	response, err := l.RoundTripper.RoundTrip(r)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if err != nil || l.loses == "" || !strings.Contains(strings.ToLower(r.URL.Path), l.loses) {
+		return response, err
+	}
+	l.loses = ""
+	_ = response.Body.Close()
+	return nil, io.ErrUnexpectedEOF
 }
 
 func newWorld(t *testing.T) *world {
@@ -69,15 +96,16 @@ func newWorldWith(t *testing.T, config func(address string) server.Config) *worl
 	secure.Config.Handler = handler
 	secure.StartTLS()
 	t.Cleanup(secure.Close)
+	line := &line{RoundTripper: secure.Client().Transport}
 	calls := &caller{
 		t:        t,
 		endpoint: secure.URL,
 		wire: Wire(
-			WithTransport(secure.Client().Transport),
+			WithTransport(line),
 			WithDeviceID(func() string { return "a-device" }),
 		),
 	}
-	return &world{t: t, address: secure.URL, trusts: secure.Client().Transport, calls: calls}
+	return &world{t: t, address: secure.URL, trusts: secure.Client().Transport, calls: calls, line: line}
 }
 
 // caller wraps Wire with test fault injection (stale credential simulation).
@@ -181,7 +209,7 @@ func (d *device) Replace(_ context.Context, n uint64, next connection.Record) (c
 	return next, nil
 }
 
-func (d *device) signIn(address string, way connection.Way) (connection.Entry, error) {
+func (d *device) signIn(address string, way connection.Way) (connection.State, error) {
 	d.t.Helper()
 	found, err := d.Find(d.t.Context(), address, false)
 	if err != nil {

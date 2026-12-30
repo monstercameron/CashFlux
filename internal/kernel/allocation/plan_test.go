@@ -399,7 +399,7 @@ func TestEnoughReachesWhatIsLacking(t *testing.T) {
 	do(t, h.Fixture, func(tx *kernel.Tx) error {
 		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 1.087, "JPY": 0.0067, "KWD": 3.25})})
 	})
-	_, err := query(t.Context(), h.service, func(b *book, _ time.Time) (int, error) {
+	_, err := query(t.Context(), h.service, func(b *book) (int, error) {
 		for _, from := range []string{"USD", "EUR", "JPY", "KWD"} {
 			for _, to := range []string{"USD", "EUR", "JPY", "KWD"} {
 				for _, lacks := range []int64{1, 2, 7, 99, 100, 101, 12345, 9999999} {
@@ -427,7 +427,7 @@ func TestTheStepOfFixMyFinancesComesFirst(t *testing.T) {
 	small, large := owes("small", usd(-1000), 8), owes("large", usd(-5000), 24)
 	h := household(t, []domain.Account{holds("checking", domain.TypeChecking, usd(500000)), holds("saver", domain.TypeSavings, usd(0), earns(30)), small, large}, wish("trip", usd(5000)))
 	p := h.plan(t, Ask{Amount: some(7000)})
-	same(t, "step", p.Step, &Step{Kind: "debt"})
+	same(t, "step", p.Step, &Step{Kind: "debt", OpenQuestion: "deductibles"})
 	same(t, "rules", p.Rules.MixID, MixPlan)
 	same(t, "the dearest debt first, then the other", order(p)[:2], []string{"account:large", "account:small"})
 	got := parts(p)
@@ -451,6 +451,32 @@ func TestAnOverdrawnAccountGetsWhatItLacksFirst(t *testing.T) {
 	p := h.plan(t, Ask{Amount: some(2000)})
 	if low := find(t, p, "account:low"); low.Gets.Amount != 700 || !low.InPlan || low.Most != nil || find(t, p, "account:visa").Gets.Amount != 1300 {
 		t.Errorf("got %v", parts(p))
+	}
+}
+
+// What a decision already sends to an overdrawn account is not shared out a second time, and what only brings the
+// account back to zero earns nothing there.
+func TestAnOverdraftIsCoveredOnce(t *testing.T) {
+	h := household(t, []domain.Account{holds("saver", domain.TypeSavings, usd(500000)), holds("low", domain.TypeChecking, usd(-70000), earns(10)), owes("visa", usd(-500000), 24)})
+	ask := Ask{Amount: some(200000)}
+	p := h.plan(t, ask)
+	low := find(t, p, "account:low")
+	same(t, "the parts", parts(p), map[string]int64{"account:low": 70000, "account:visa": 130000})
+	same(t, "what the account lacks", low.Overdrawn, some(70000))
+	same(t, "what covering it earns", low.Yearly, (*money.Money)(nil))
+	for _, line := range p.Compare {
+		if line.PlaceID == low.ID && *line.Amount != usd(13000) {
+			t.Errorf("all of $2,000 there earns %v a year, want 10%% of the $1,300 above zero", line.Amount)
+		}
+	}
+	same(t, "a year of $1,000 there", find(t, h.plan(t, Ask{Amount: some(200000), Fixed: map[string]money.Money{low.ID: usd(100000)}}), low.ID).Yearly, some(3000))
+
+	_, err := h.Share(t.Context(), Share{ID: "one", Ask: ask, Stamp: p.Stamp})
+	ok(t, err)
+	p = h.plan(t, ask)
+	same(t, "the parts while the transfer waits", parts(p), map[string]int64{"account:low": 0, "account:visa": 200000})
+	if low := find(t, p, "account:low"); low.Overdrawn != nil || low.InPlan {
+		t.Errorf("the account still lacks %v, in plan %v", low.Overdrawn, low.InPlan)
 	}
 }
 

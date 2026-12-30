@@ -21,12 +21,6 @@ func TestBulkBalancesDropAccountAfterFirstTransactionError(t *testing.T) {
 		later   domain.Transaction
 	}{
 		{
-			name:    "currency mismatch",
-			account: domain.Account{ID: "bad", Currency: "USD", OpeningBalance: money.New(100, "USD")},
-			bad:     domain.Transaction{AccountID: "bad", Amount: money.New(1, "EUR"), Cleared: true},
-			later:   domain.Transaction{AccountID: "bad", Amount: money.New(-1, "USD"), Cleared: true},
-		},
-		{
 			name:    "overflow",
 			account: domain.Account{ID: "bad", Currency: "USD", OpeningBalance: money.New(math.MaxInt64, "USD")},
 			bad:     domain.Transaction{AccountID: "bad", Amount: money.New(1, "USD"), Cleared: true},

@@ -13,14 +13,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/subscriptions"
 )
 
-func init() {
-	register("SMART-A1", a1BalanceAnomaly)
-	register("SMART-A2", a2DormantAccount)
-	register("SMART-A4", a4CashPositioning)
-	register("SMART-A7", a7RecurringCharges)
-	register("SMART-A8", a8OverdraftForecast)
-}
-
 // Tunables for the account engines. Kept as named constants so the thresholds
 // are visible and a test can reason about them. Money figures are base-currency
 // minor units.
@@ -66,8 +58,9 @@ func a2DormantAccount(in Input) []smart.Insight {
 		}
 		last, found := lastActivity(in.Transactions, a.ID)
 		// An account whose last activity is recent (or whose opening date is
-		// recent, when it has no transactions) is not dormant.
-		ref := a.BalanceAsOf
+		// recent, when it has no transactions) is not dormant. Confirming its
+		// balance is no activity.
+		ref := a.KnownFrom()
 		if found {
 			ref = last
 		}

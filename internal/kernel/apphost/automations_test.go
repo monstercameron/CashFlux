@@ -177,7 +177,7 @@ func TestOnlyWhoMayChangeRecordsDoesErrands(t *testing.T) {
 	if err := Automations(app, host).DoErrands(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := outcome(t, host), []string{"applyRules  ", "dance failed " + workflows.ProblemUnknownAction}; !slices.Equal(got, want) {
+	if got, want := outcome(t, host), []string{"applyRules skipped " + workflows.ProblemAlreadySo, "dance failed " + workflows.ProblemUnknownAction}; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
@@ -310,7 +310,7 @@ type taken struct {
 func (s taken) Errands(context.Context) ([]workflows.Errand, error) {
 	var out []workflows.Errand
 	for _, id := range slices.Sorted(maps.Keys(s.begin)) {
-		out = append(out, workflows.Errand{RunID: id, Kind: workflow.ActionPostRecurring})
+		out = append(out, workflows.Errand{RunID: id, Kind: workflow.ActionAgentRun})
 	}
 	return out, s.broken
 }
@@ -324,21 +324,25 @@ func (s taken) Finish(_ context.Context, errand workflows.Errand, problem string
 	return kernel.Receipt{}, nil
 }
 
-type noBooking struct{ recurring.API }
+type mute struct{ assistant.API }
 
-var errNoBooking = errors.New("nothing can be booked")
+var errMute = errors.New("nothing can be asked")
 
-func (noBooking) PostDue(context.Context) (recurring.Posted, error) {
-	return recurring.Posted{}, errNoBooking
-}
+func (mute) AskWorkflow(context.Context, string, string) (bool, error) { return false, errMute }
 
 // TestAnErrandThatFailsLeavesTheOthersAlone fails when an errand somebody else took on is done twice,
 // or when one that cannot be done stops the rest or passes for done.
 func TestAnErrandThatFailsLeavesTheOthersAlone(t *testing.T) {
 	odd := errors.New("odd")
 	flows := taken{finished: map[string]string{}, begin: map[string]error{"a": kernel.ErrConflict, "b": kernel.ErrNotFound, "c": odd, "d": nil, "e": nil}}
-	c := courier{upkeepApp(t), &Host{OldWorkflows: flows, Recurring: noBooking{}}}
-	if err := c.DoErrands(t.Context()); !errors.Is(err, odd) || !errors.Is(err, errNoBooking) {
+	app := upkeepApp(t)
+	for _, id := range []string{"d", "e"} {
+		if err := app.Store().PutWorkflowRun(workflow.Run{ID: id, WorkflowID: "w"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := courier{app, &Host{OldWorkflows: flows, Assistant: mute{}, Kernel: automationHost(t, app).Kernel}}
+	if err := c.DoErrands(t.Context()); !errors.Is(err, odd) || !errors.Is(err, errMute) {
 		t.Errorf("it says %v", err)
 	}
 	if want := map[string]string{"d": workflows.ProblemErrandFailed, "e": workflows.ProblemErrandFailed}; !maps.Equal(flows.finished, want) {
@@ -349,9 +353,9 @@ func TestAnErrandThatFailsLeavesTheOthersAlone(t *testing.T) {
 // TestACommandStaysDoneWhenItsErrandsFail checks that the command that asked for errands is not
 // reported as failed, because it is saved.
 func TestACommandStaysDoneWhenItsErrandsFail(t *testing.T) {
-	c := courier{upkeepApp(t), &Host{OldWorkflows: taken{broken: errNoBooking}}}
+	c := courier{upkeepApp(t), &Host{OldWorkflows: taken{broken: errMute}}}
 	c.Committed(t.Context(), kernel.Receipt{Changes: []kernel.Change{{Table: kernel.WorkflowRuns.Table(), ID: "run", After: []byte("{}")}}})
-	if err := c.DoErrands(t.Context()); !errors.Is(err, errNoBooking) {
+	if err := c.DoErrands(t.Context()); !errors.Is(err, errMute) {
 		t.Errorf("it says %v", err)
 	}
 }

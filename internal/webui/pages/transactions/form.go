@@ -10,6 +10,7 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
 
@@ -28,6 +29,9 @@ type entry struct {
 	tags string
 	// eventName is that of the event to create, while EventID is newEvent.
 	eventName string
+	// switched says that a person used the switch for money back. Whoever only chose a category for it is
+	// asked for the purchase afterwards.
+	switched bool
 }
 
 // newEvent stands for an event that does not exist yet.
@@ -40,7 +44,9 @@ func entryOf(draft transactions.Draft) entry {
 // draft is what to save. eventID is the id for an event that is new.
 func (e entry) draft(eventID string) transactions.Draft {
 	out := e.Draft
-	out.Tags = tagsIn(e.tags)
+	if e.tags != strings.Join(out.Tags, ", ") { // else nobody touched them, and one can have a comma
+		out.Tags = tagsIn(e.tags)
+	}
 	if e.EventID == newEvent {
 		out.EventID, out.NewEvent = "", &transactions.Choice{ID: eventID, Name: e.eventName}
 	}
@@ -94,15 +100,21 @@ func (p *ledger) form(ctx context.Context, open transactions.Form, existing bool
 	}
 	eventID := kernel.NewID()
 	savedRefund := rx.New(false)
+	removed := rx.New(false)
 	closeForm := func() {
 		if savedRefund.Peek() {
 			p.open(panel{linkVerb, open.ID})
+			return
+		}
+		if existing && !removed.Peek() {
+			p.back()
 			return
 		}
 		p.close()
 	}
 	o := design.EditorOpts[entry]{
 		Initial: entryOf(open.Draft), Fields: p.fields(ctx, open, existing), Close: closeForm,
+		Brought:   !existing && p.rc.PeekQuery(lineKey) != "",
 		SaveLabel: kit.Msg("web.transactions.add"),
 		Saved: kit.Fn(func(t *rx.Track) string {
 			if savedRefund.Get(t) {
@@ -112,29 +124,37 @@ func (p *ledger) form(ctx context.Context, open transactions.Form, existing bool
 		}),
 		Save: func(ctx context.Context, e entry) (kernel.Receipt, error) {
 			rec, err := p.area.Add(ctx, e.draft(eventID))
-			if err == nil && e.ComesIn && isSpendingCategory(open, e.CategoryID) {
+			if err == nil && e.MoneyBack && !e.switched {
 				savedRefund.Set(true)
 			}
 			return rec, err
 		},
 	}
 	if existing {
-		save := func(stamp kernel.Stamp) func(context.Context, entry) (kernel.Receipt, error) {
+		save := func(stamp, formStamp kernel.Stamp) func(context.Context, entry) (kernel.Receipt, error) {
 			return func(ctx context.Context, e entry) (kernel.Receipt, error) {
-				return p.area.Edit(ctx, transactions.Edit{Draft: e.draft(eventID), Stamp: stamp})
+				return p.area.Edit(ctx, transactions.Edit{Draft: e.draft(eventID), Stamp: stamp, FormStamp: formStamp})
 			}
 		}
 		ref := transactions.Ref{ID: open.ID, Stamp: open.Stamp}
-		o.SaveLabel, o.Saved, o.Save = kit.Msg("web.transactions.form.save"), kit.Msg("web.transactions.did.edit"), save(open.Stamp)
+		o.SaveLabel, o.Saved, o.Save = kit.Msg("web.transactions.form.save"), kit.Msg("web.transactions.did.edit"), save(open.Stamp, open.FormStamp)
 		o.Reload = func(ctx context.Context) (entry, func(context.Context, entry) (kernel.Receipt, error), error) {
 			newest, err := p.area.Form(ctx, open.ID, transactions.Seed{})
-			return entryOf(newest.Draft), save(newest.Stamp), err
+			return entryOf(newest.Draft), save(newest.Stamp, newest.FormStamp), err
 		}
-		o.RemoveLabel, o.Removed = kit.Msg("web.transactions.do.delete"), kit.Lit(plural(ctx, "web.transactions.did.delete", 1))
-		o.Remove = func(ctx context.Context) (kernel.Receipt, error) { return p.area.Remove(ctx, []transactions.Ref{ref}) }
+		o.RemoveLabel, o.Removed = kit.Msg("web.transactions.do.delete"), kit.Lit(design.Plural(ctx, "web.transactions.did.delete", 1))
+		o.Remove = func(ctx context.Context) (kernel.Receipt, error) {
+			rec, err := p.area.Remove(ctx, []transactions.Ref{ref})
+			if err == nil {
+				removed.Set(true)
+			}
+			return rec, err
+		}
 	} else {
 		if len(open.Accounts) > 1 {
-			o.Links = append(o.Links, widgets.Action{ID: "moved", Label: kit.Msg("web.transactions.form.moved"), Href: "/accounts?open=transfer"})
+			o.Links = append(o.Links, widgets.Action{ID: "moved", Label: kit.Msg("web.transactions.form.moved"), OnClick: func() {
+				p.rc.Navigate("/accounts?open=transfer", router.WithReplace())
+			}})
 		}
 		switch { // a payment needs a category
 		case len(open.Spending) == 0 && len(open.Income) == 0:
@@ -155,10 +175,10 @@ func (p *ledger) fields(ctx context.Context, open transactions.Form, existing bo
 		here := func(e entry) string { return currencyOf(open.Accounts, e.AccountID) }
 		amount := widgets.Field{Name: "amount", Label: kit.Msg("web.transactions.form.amount"), Required: true}
 		if !open.MatchedOn.IsZero() {
-			amount.Help = kit.Msg("web.transactions.form.matched", i18n.Str("day", design.Day(ctx, open.MatchedOn, p.today(rx.Untracked()))))
+			amount.Help = kit.Msg("web.transactions.form.matched", i18n.Str("day", design.DaySaid(open.MatchedOn, design.DayFull)))
 		}
 		out := []widgets.FormField[entry]{
-			design.AmountInput(m, amount, func(e entry) *money.Money { return e.Amount }, func(e *entry, v *money.Money) { e.Amount = v }, here),
+			design.AccountAmountInput(m, amount, func(e entry) *money.Money { return e.Amount }, func(e *entry, v *money.Money) { e.Amount = v }, here),
 		}
 		day := design.DayInput(m, widgets.Field{Name: "day", Label: kit.Msg("web.transactions.form.day"), Required: true},
 			func(e entry) time.Time { return e.Day }, func(e *entry, v time.Time) { e.Day = v })
@@ -208,6 +228,17 @@ func (p *ledger) filingFields(ctx context.Context, m *validate.TypedForm[entry],
 			return out
 		}, func(e *entry, v string) { open.SetDirection(&e.Draft, v == in) },
 			[]kit.Option{{Value: out, Label: kit.Msg("web.transactions.form.out")}, {Value: in, Label: kit.Msg("web.transactions.form.in")}}),
+		design.SwitchInput(m, widgets.Field{
+			Name:  "moneyBack",
+			Label: kit.Msg("web.transactions.form.moneyBack"),
+			Help:  kit.Msg("web.transactions.form.moneyBack.help"),
+			Hidden: func(t *rx.Track, _ func(string) string) bool {
+				return !m.Value(t).ComesIn || (open.IsRefund && !open.OtherCurrencyRefund)
+			},
+		}, func(e entry) bool { return e.MoneyBack }, func(e *entry, v bool) {
+			e.switched = true
+			open.SetMoneyBack(&e.Draft, v)
+		}),
 		design.PickInput(m, widgets.Field{Name: "payee", Label: whoLabel(ctx, m)}, func(e entry) string { return e.Payee }, choose,
 			func(context.Context, entry) ([]kit.Option, error) {
 				names := make([]kit.Option, len(open.Payees))
@@ -219,9 +250,9 @@ func (p *ledger) filingFields(ctx context.Context, m *validate.TypedForm[entry],
 	}
 	if !open.Split {
 		fields = append(fields, design.PickInput(m, widgets.Field{Name: "category", Label: kit.Msg("web.transactions.form.category"), Required: true, Help: categoryHelp(ctx, m, open, existing)},
-			func(e entry) string { return e.CategoryID }, func(e *entry, v string) { e.CategoryID = v },
+			func(e entry) string { return e.CategoryID }, func(e *entry, v string) { open.SetCategory(&e.Draft, v) },
 			func(ctx context.Context, e entry) ([]kit.Option, error) {
-				if !e.ComesIn {
+				if !e.ComesIn || (e.MoneyBack && e.switched) {
 					return optionsOf(open.Spending), nil
 				}
 				return incomingCategoryOptions(ctx, open), nil
@@ -241,16 +272,21 @@ func isSpendingCategory(open transactions.Form, id string) bool {
 	return id != "" && slices.ContainsFunc(open.Spending, func(c transactions.Choice) bool { return c.ID == id })
 }
 
-// categoryHelp explains refund linking when incoming money uses a spending category, or notes
+// categoryHelp says how money that comes in under a category for spending counts, or notes
 // that the category was filled in from the last time this payee was paid.
 func categoryHelp(ctx context.Context, m *validate.TypedForm[entry], open transactions.Form, existing bool) kit.Text {
+	language := design.Tongue(ctx)
 	return kit.Fn(func(t *rx.Track) string {
+		language(t)
 		now := m.Value(t)
-		if now.ComesIn && isSpendingCategory(open, now.CategoryID) {
+		if now.ComesIn && now.MoneyBack {
+			return i18n.T(ctx, "web.transactions.form.moneyBackHelp")
+		}
+		if now.ComesIn && (!open.IsRefund || open.OtherCurrencyRefund) && isSpendingCategory(open, now.CategoryID) {
 			return i18n.T(ctx, "web.transactions.form.refundHelp")
 		}
 		if known, ok := open.MatchPayee(now.Payee); !existing && ok && known.CategoryID != "" && known.CategoryID == now.CategoryID && known.ComesIn == now.ComesIn {
-			return i18n.T(ctx, "web.transactions.form.filled", i18n.Str("payee", now.Payee))
+			return i18n.T(ctx, "web.transactions.form.filled", design.Named("payee", now.Payee))
 		}
 		return ""
 	})
@@ -258,7 +294,9 @@ func categoryHelp(ctx context.Context, m *validate.TypedForm[entry], open transa
 
 // whoLabel asks who paid when the money comes in, and where it was spent when it goes out.
 func whoLabel(ctx context.Context, m *validate.TypedForm[entry]) kit.Text {
+	language := design.Tongue(ctx)
 	return kit.Fn(func(t *rx.Track) string {
+		language(t)
 		if m.Value(t).ComesIn {
 			return i18n.T(ctx, "web.transactions.form.whom")
 		}
@@ -272,9 +310,14 @@ func (p *ledger) rareFields(m *validate.TypedForm[entry], open transactions.Form
 		design.TextInput(m, widgets.Field{Name: "tags", Label: kit.Msg("web.transactions.form.tags"), Help: kit.Msg("web.transactions.form.tags.help")},
 			func(e entry) string { return e.tags }, func(e *entry, v string) { e.tags = v }),
 	}
-	if len(open.Members) > 1 {
+	hasGroup := slices.Contains(open.Draft.MemberIDs, householdMember)
+	if len(open.Members) > 1 || hasGroup {
+		options := optionsOf(open.Members)
+		if hasGroup {
+			options = append(options, kit.Option{Value: householdMember, Label: kit.Msg("web.transactions.member.household")})
+		}
 		out = append(out, design.ListInput(m, widgets.Field{Name: "memberIds", Label: kit.Msg("web.transactions.form.for"), Help: kit.Msg("web.transactions.form.for.help")},
-			func(e entry) []string { return e.MemberIDs }, func(e *entry, v []string) { e.MemberIDs = v }, optionsOf(open.Members)))
+			func(e entry) []string { return e.MemberIDs }, func(e *entry, v []string) { e.MemberIDs = v }, options))
 	}
 	events := append([]kit.Option{{Label: kit.Msg("web.transactions.form.event.none")}}, optionsOf(open.Events)...)
 	out = append(out, design.ChoiceInput(m, widgets.Field{Name: "event", Label: kit.Msg("web.transactions.form.event")},
@@ -308,7 +351,7 @@ func incomingCategoryOptions(ctx context.Context, open transactions.Form) []kit.
 		out = append(out, kit.Option{Value: choice.ID, Label: kit.Lit(choice.Name), Group: incomeGroup})
 	}
 	for _, choice := range open.Spending {
-		label := i18n.T(ctx, "web.transactions.form.refundOption", i18n.Str("name", choice.Name))
+		label := i18n.T(ctx, "web.transactions.form.refundOption", design.Named("name", choice.Name))
 		out = append(out, kit.Option{Value: choice.ID, Label: kit.Lit(label), Group: refundGroup})
 	}
 	return out

@@ -5,7 +5,28 @@ package store
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
+	"strings"
+
+	"github.com/monstercameron/CashFlux/internal/artifacts"
+	"github.com/monstercameron/CashFlux/internal/atrest"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/prefs"
 )
+
+// deviceOwnNames and deviceOwnGroups mirror internal/appstate's device-only keys so
+// ReplacedRecordCount ignores values that belong solely to this device without creating an
+// import cycle on appstate.
+var (
+	deviceOwnNames  = []string{"cashflux:credvault", "cashflux:member-pins", "cashflux:applock", "cashflux:notify:lastSeen"}
+	deviceOwnGroups = []string{"cashflux:cred:", "cashflux:webauthn-", "cashflux:visit:"}
+)
+
+func isDeviceOwnKV(name string) bool {
+	return slices.Contains(deviceOwnNames, name) ||
+		slices.ContainsFunc(deviceOwnGroups, func(group string) bool { return strings.HasPrefix(name, group) }) ||
+		atrest.Classify(name) == atrest.ShouldNotPersist
+}
 
 // SameRecords reports whether two exported households have the same records and settings, whatever
 // their history says and however their pages are arranged. A file that cannot be read is the same as
@@ -27,15 +48,25 @@ func SameRecords(a, b []byte) bool {
 	return first != nil && bytes.Equal(first, records(b))
 }
 
-// ReplacedRecordCount returns how many records or settings in before would be removed or changed
-// if after replaced it. History and device-local UI state are ignored (matching SameRecords).
-// Records that only appear in after are not counted.
+// lightArtifacts returns files without the contents that they carry, which are of this device.
+func lightArtifacts(files []domain.Artifact) []domain.Artifact {
+	files = slices.Clone(files)
+	for i, file := range files {
+		files[i] = artifacts.Light(file)
+	}
+	return files
+}
+
+// ReplacedRecordCount returns how many records, settings, or household saved values in before
+// would be removed or changed if after replaced it. History and device-local values (visits,
+// credentials, locks, and server/AI connection choices) are ignored. Records and list items that
+// only appear in after are not counted.
 func ReplacedRecordCount(before, after []byte) (int, error) {
-	beforeObj, err := canonicalDatasetObject(before)
+	beforeDS, beforeObj, err := canonicalDatasetObject(before)
 	if err != nil {
 		return 0, err
 	}
-	afterObj, err := canonicalDatasetObject(after)
+	afterDS, afterObj, err := canonicalDatasetObject(after)
 	if err != nil {
 		return 0, err
 	}
@@ -54,25 +85,122 @@ func ReplacedRecordCount(before, after []byte) (int, error) {
 			count++
 		}
 	}
+	count += replacedKVCount(beforeDS.KV, afterDS.KV)
+	count += replacedKVCount(beforeDS.SettingsKV, afterDS.SettingsKV)
 	return count, nil
 }
 
-func canonicalDatasetObject(data []byte) (map[string]json.RawMessage, error) {
+func canonicalDatasetObject(data []byte) (Dataset, map[string]json.RawMessage, error) {
 	ds, err := Import(data)
 	if err != nil {
-		return nil, err
+		return Dataset{}, nil, err
 	}
-	ds.AuditEntries, ds.KV, ds.SettingsKV, ds.TransferOperations = nil, nil, nil, nil
-	ds.Settings.OpenAIKey, ds.Settings.OpenAIBaseURL = "", ""
-	raw, err := Export(ds)
+	stripped := ds
+	stripped.AuditEntries, stripped.KV, stripped.SettingsKV, stripped.TransferOperations = nil, nil, nil, nil
+	stripped.Settings.OpenAIKey, stripped.Settings.OpenAIBaseURL = "", ""
+	stripped.Artifacts = lightArtifacts(ds.Artifacts)
+	raw, err := Export(stripped)
 	if err != nil {
-		return nil, err
+		return Dataset{}, nil, err
 	}
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &obj); err != nil {
-		return nil, err
+		return Dataset{}, nil, err
 	}
-	return obj, nil
+	return ds, obj, nil
+}
+
+func replacedKVCount(beforeMap, afterMap map[string]string) int {
+	if len(beforeMap) == 0 {
+		return 0
+	}
+	count := 0
+	for key, bVal := range beforeMap {
+		if isDeviceOwnKV(key) {
+			continue
+		}
+		aVal := afterMap[key]
+		if key == prefs.StorageKey {
+			bVal = normalizeHouseholdPrefs(bVal)
+			aVal = normalizeHouseholdPrefs(aVal)
+		}
+		if replacedSavedValue(bVal, aVal) {
+			count++
+		}
+	}
+	return count
+}
+
+func normalizeHouseholdPrefs(raw string) string {
+	if strings.TrimSpace(raw) == "" {
+		return ""
+	}
+	clean := strings.TrimSpace(prefs.WithConnectionOf(raw, "{}"))
+	if clean == "" || clean == "{}" {
+		return ""
+	}
+	return clean
+}
+
+// replacedSavedValue reports whether any household data present in beforeVal would be removed or
+// overwritten by afterVal. Strictly additive JSON arrays and objects return false so merging
+// another device's additions into a list or preference map does not trigger a false warning.
+func replacedSavedValue(beforeVal, afterVal string) bool {
+	bTrim := bytes.TrimSpace([]byte(beforeVal))
+	if len(bTrim) == 0 || bytes.Equal(bTrim, []byte("null")) {
+		return false
+	}
+	aTrim := bytes.TrimSpace([]byte(afterVal))
+	if bytes.Equal(compactJSON(bTrim), compactJSON(aTrim)) {
+		return false
+	}
+	if n, isSlice := replacedSliceCount(bTrim, aTrim); isSlice {
+		return n > 0
+	}
+	if bTrim[0] == '{' {
+		var bObj map[string]json.RawMessage
+		if json.Unmarshal(bTrim, &bObj) == nil {
+			if len(bObj) == 0 {
+				return false
+			}
+			var aObj map[string]json.RawMessage
+			if len(aTrim) == 0 || json.Unmarshal(aTrim, &aObj) != nil {
+				return true
+			}
+			return replacedObjectHasLoss(bObj, aObj)
+		}
+	}
+	return true
+}
+
+func replacedObjectHasLoss(bObj, aObj map[string]json.RawMessage) bool {
+	for k, bv := range bObj {
+		av, ok := aObj[k]
+		if !ok {
+			if isEmptyJSONValue(bv) {
+				continue
+			}
+			return true
+		}
+		if bytes.Equal(compactJSON(bv), compactJSON(av)) {
+			continue
+		}
+		if k == "items" {
+			if n, isSlice := replacedSliceCount(bv, av); isSlice {
+				if n > 0 {
+					return true
+				}
+				continue
+			}
+		}
+		return true
+	}
+	return false
+}
+
+func isEmptyJSONValue(raw json.RawMessage) bool {
+	c := compactJSON(raw)
+	return len(c) == 0 || bytes.Equal(c, []byte("null")) || bytes.Equal(c, []byte("[]")) || bytes.Equal(c, []byte("{}"))
 }
 
 func replacedSliceCount(bRaw, aRaw json.RawMessage) (int, bool) {

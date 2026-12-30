@@ -217,7 +217,7 @@ func (s *sharing) buttons(ctx context.Context) h.Node {
 			case v.helper.Often == assistant.Never:
 				return i18n.T(ctx, "web.assistant.sends.allow")
 			case v.helper.Moved:
-				return i18n.T(ctx, "web.assistant.sends.again", i18n.Str("service", v.Service.Name))
+				return i18n.T(ctx, "web.assistant.sends.again", design.Named("service", v.Service.Name))
 			}
 			return i18n.T(ctx, "web.assistant.send.save")
 		})
@@ -259,16 +259,13 @@ func (s *sharing) allow(share assistant.Share) {
 	s.agree("web.assistant.send.saved", func(ctx context.Context) (kernel.Receipt, error) { return s.area.Allow(ctx, s.id, share) })
 }
 
-// switchOn lets a helper see share and then switches it on. It says so only when both are done.
+// switchOn lets a helper see share and switches it on, which is one change.
 func (s *sharing) switchOn(helper assistant.Helper, share assistant.Share) {
 	often := assistant.Monthly
 	if helper.Kind == assistant.HelperWorkflow {
 		often = assistant.WithWorkflow
 	}
 	s.agree("web.assistant.sends.on", func(ctx context.Context) (kernel.Receipt, error) {
-		if receipt, err := s.area.Allow(ctx, helper.ID, share); err != nil {
-			return receipt, err
-		}
-		return s.area.SetHelper(ctx, helper.ID, often)
+		return s.area.SwitchOn(ctx, helper.ID, share, often)
 	})
 }

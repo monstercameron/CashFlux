@@ -4,6 +4,7 @@ package transactions
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/a11y"
@@ -35,7 +36,8 @@ func (p *ledger) scope(ctx context.Context) h.Node {
 	return h.Key(kind, func(ctx context.Context, kind transactions.TimeKind) h.Node {
 		switch kind {
 		case transactions.Month, transactions.Year:
-			return design.Period(ctx, p.rc, design.PeriodOpts{Today: p.today, Years: kind == transactions.Year})
+			years := kind == transactions.Year // without a word this page shows a month
+			return design.Period(ctx, p.rc, design.PeriodOpts{Today: p.today, Years: years, AlwaysWritten: years})
 		case transactions.Days:
 			return h.Key(func(t *rx.Track) string { return p.days(ctx, t) }, func(ctx context.Context, days string) h.Node {
 				return kit.Chip(ctx, kit.ChipOpts{Label: kit.Lit(days), Removable: true, OnRemove: func() { p.show(without(fromKey, toKey)) }})
@@ -53,7 +55,7 @@ func (p *ledger) days(ctx context.Context, t *rx.Track) string {
 	}
 	switch {
 	case asked.From.Equal(asked.To):
-		return capital(design.DayAlone(ctx, asked.From, today))
+		return design.DayStarts(ctx, asked.From, today)
 	case asked.To.IsZero():
 		return i18n.T(ctx, "web.transactions.days.since", args(design.Day)...)
 	case asked.From.IsZero():
@@ -67,8 +69,8 @@ func (p *ledger) tools(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, AlignItems: widgets.AlignItemsStart, Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
 			return design.Filters(ctx, p.rc, design.FiltersOpts{
-				Search: kit.Msg("web.transactions.search"), KeepSearch: true, Filters: p.filters(), Views: p.saved(ctx),
-				Matches: design.Field(p.data, func(s sheet) string { return plural(ctx, "web.transactions.matches", s.Count) }),
+				Search: kit.Msg("web.transactions.search"), KeepSearch: true, Filters: p.filters(ctx), Ready: p.choicesReady, Views: p.saved(ctx),
+				Matches: design.Field(p.data, func(s sheet) string { return design.Plural(ctx, "web.transactions.matches", s.Count) }),
 			})
 		},
 		p.order,
@@ -111,15 +113,15 @@ func (p *ledger) order(ctx context.Context) h.Node {
 		if now.table() {
 			return "web.transactions.by.table"
 		} else if now.flat() {
-			return "web.transactions.sorted." + sortWord(now.view().Sort, now.view().Down)
+			return "web.transactions.sorted." + sortWord(now.sort, now.down)
 		}
-		return "web.transactions.by." + orderWord(now.view().By)
+		return "web.transactions.by." + orderWord(now.by)
 	}
 	return h.If(func(t *rx.Track) bool { return p.look(t).layout != reviewing && !p.phone(t) }, func(ctx context.Context) h.Node {
 		return h.Key(p.wide, func(ctx context.Context, wide bool) h.Node {
 			return design.Menu(ctx, widgets.MenuOpts{
 				Common: kit.Common{ID: "order"}, Variant: kit.Outline, Items: p.arrangements(wide), Placement: a11y.BottomEnd,
-				Label: kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, name(p.look(t))) }),
+				Label: kit.Fn(func(t *rx.Track) string { design.Tongue(ctx)(t); return i18n.T(ctx, name(p.look(t))) }),
 			})
 		})
 	})
@@ -140,7 +142,7 @@ func (p *ledger) arrangements(wide bool) []widgets.MenuEntry {
 			ID: word, Label: kit.Msg("web.transactions.by." + word), Radio: true,
 			Checked: func(t *rx.Track) bool {
 				now := p.look(t)
-				return now.layout == listing && (now.view().By == by && !now.flat() || table && now.table())
+				return now.layout == listing && (now.by == by && !now.flat() || table && now.table())
 			},
 			OnSelect: func() {
 				p.show(map[string]string{byKey: string(by), sortKey: "", viewKey: "", dayKey: "", pageKey: "", reviewKey: ""})
@@ -167,7 +169,7 @@ func (p *ledger) sortings() []widgets.MenuEntry {
 			ID: "sort" + word, Label: kit.Msg("web.transactions.sorted." + word), Radio: true,
 			Checked: func(t *rx.Track) bool {
 				now := p.look(t)
-				return now.flat() && sortWord(now.view().Sort, now.view().Down) == word
+				return now.flat() && sortWord(now.sort, now.down) == word
 			},
 			OnSelect: func() {
 				p.show(map[string]string{sortKey: word, byKey: "", viewKey: "", dayKey: "", pageKey: "", reviewKey: ""})
@@ -213,7 +215,15 @@ func (p *ledger) saved(ctx context.Context) *design.ViewsOpts {
 		Choose: func(name string) { p.show(words(named(name).View)) },
 		Save: func(name string) {
 			view, id := p.view(), kernel.NewID()
-			p.run(ctx, "web.filter.saved", func(ctx context.Context) (kernel.Receipt, error) { return p.area.SaveView(ctx, id, name, view) })
+			trimmed := strings.TrimSpace(name)
+			done := kit.Lit(i18n.T(ctx, "web.filter.saved"))
+			for _, other := range p.data.Peek().Views {
+				if strings.EqualFold(strings.TrimSpace(other.Name), trimmed) {
+					done = kit.Lit(i18n.T(ctx, "web.filter.replaced", design.Named("name", trimmed)))
+					break
+				}
+			}
+			p.do.Run(design.RunOpts{Done: done, Do: func(ctx context.Context) (kernel.Receipt, error) { return p.area.SaveView(ctx, id, name, view) }})
 		},
 		Forget: func(name string) {
 			id := named(name).ID

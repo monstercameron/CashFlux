@@ -169,27 +169,75 @@ theorem convertedArriving_pos_iff (num : Int) (den : Nat) (hden : 0 < den)
         omega
       · omega
 
-/-- What has to stay in an account: the amount to keep and what is reserved. -/
-def floor (keep reserved : Int) : Int := keep + max 0 reserved
+/-- The lowest of `balance` and what an account is expected to hold on each day ahead. -/
+def lowest (balance : Int) : List Int → Int
+  | [] => balance
+  | day :: days => lowest (min balance day) days
+
+/-- What stays for what is still to come. `leaves` goes out until the end of the month and `decided` is the
+part of it that has no day yet; `low` is the lowest day ahead. Go: sweep.Coming. -/
+def coming (balance leaves decided low : Int) : Int :=
+  max (max 0 leaves) (max 0 (balance - low) + decided)
+
+/-- What has to stay in an account: the amount to keep, what is reserved and what is still to come. -/
+def floor (keep reserved coming : Int) : Int := keep + max 0 reserved + max 0 coming
 
 /-- What can leave an account. -/
-def excess (balance keep reserved : Int) : Int :=
-  if balance ≤ floor keep reserved then 0 else balance - floor keep reserved
+def excess (balance keep reserved coming : Int) : Int :=
+  if balance ≤ floor keep reserved coming then 0 else balance - floor keep reserved coming
 
-theorem excess_nonneg (balance keep reserved : Int) : 0 ≤ excess balance keep reserved := by
+theorem excess_nonneg (balance keep reserved coming : Int) : 0 ≤ excess balance keep reserved coming := by
   unfold excess; split <;> omega
 
-/-- **A sweep never touches the amount to keep or the reserved money.** -/
-theorem excess_leaves_floor (balance keep reserved amount : Int)
-    (some : 0 < amount) (within : amount ≤ excess balance keep reserved) :
-    floor keep reserved ≤ balance - amount := by
+/-- **A sweep never touches the amount to keep, the reserved money or what is still to come.** -/
+theorem excess_leaves_floor (balance keep reserved coming amount : Int)
+    (some : 0 < amount) (within : amount ≤ excess balance keep reserved coming) :
+    floor keep reserved coming ≤ balance - amount := by
   unfold excess at within; split at within <;> omega
 
 /-- It moves everything else, so a second sweep right after it finds nothing. -/
-theorem excess_once (balance keep reserved : Int) :
-    excess (balance - excess balance keep reserved) keep reserved = 0 := by
+theorem excess_once (balance keep reserved coming : Int) :
+    excess (balance - excess balance keep reserved coming) keep reserved coming = 0 := by
   unfold excess; repeat' split
   all_goals omega
+
+theorem lowest_le_balance (balance : Int) (days : List Int) : lowest balance days ≤ balance := by
+  induction days generalizing balance with
+  | nil => exact Int.le_refl _
+  | cons day days ih => unfold lowest; have := ih (min balance day); omega
+
+theorem lowest_le (balance : Int) (days : List Int) : ∀ day ∈ days, lowest balance days ≤ day := by
+  induction days generalizing balance with
+  | nil => simp
+  | cons first days ih =>
+    intro day h
+    unfold lowest
+    rcases List.mem_cons.mp h with rfl | h
+    · have := lowest_le_balance (min balance day) days; omega
+    · exact ih _ _ h
+
+/-- **After a sweep the account still holds the amount to keep and the reserved money on every day ahead**, so
+it runs short on none of them, also when the decided transfers are made meanwhile. -/
+theorem sweep_never_runs_short (balance keep reserved leaves decided amount : Int) (days : List Int)
+    (some : 0 < amount)
+    (within : amount ≤ excess balance keep reserved (coming balance leaves decided (lowest balance days))) :
+    ∀ day ∈ days, keep + max 0 reserved ≤ day - decided - amount := by
+  intro day h
+  have low := lowest_le balance days day h
+  unfold excess at within
+  split at within
+  · omega
+  · unfold floor coming at within; omega
+
+/-- **It never moves more than Goals calls free**, which is the balance less what is reserved and less what
+leaves until the end of the month. -/
+theorem sweep_within_free (balance keep reserved leaves decided low amount : Int) (some : 0 < amount)
+    (within : amount ≤ excess balance keep reserved (coming balance leaves decided low)) :
+    keep + amount ≤ balance - max 0 reserved - leaves := by
+  unfold excess at within
+  split at within
+  · omega
+  · unfold floor coming at within; omega
 
 /-- What rounding an amount up to a multiple of `step` adds. -/
 def roundUp (spent step : Nat) : Nat := if spent % step = 0 then 0 else step - spent % step

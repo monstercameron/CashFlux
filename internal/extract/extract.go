@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/id"
+	"github.com/monstercameron/CashFlux/internal/jsondepth"
 )
 
 // Row is one extracted transaction candidate, before it is mapped to a real
@@ -60,6 +61,9 @@ func (r Row) Line() Line {
 // are skipped. An unreadable reply is an error.
 func ParseRows(reply string) ([]Row, error) {
 	s := stripFence(strings.TrimSpace(reply))
+	if jsondepth.Exceeds(s) {
+		return nil, errors.New("extract: the response is nested too deep")
+	}
 
 	var list []map[string]any
 	if err := decodeNumbers([]byte(s), &list); err != nil {

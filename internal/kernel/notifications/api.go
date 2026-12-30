@@ -87,9 +87,12 @@ const (
 	BalanceOld    Kind = "balanceOld"
 	BalanceLow    Kind = "balanceLow"
 	Overdrawn     Kind = "overdrawn"
+	RunsShort     Kind = "runsShort"
+	OverLimit     Kind = "overLimit"
 	LargeCharge   Kind = "largeCharge"
 	UnusualCharge Kind = "unusualCharge"
 	Paycheck      Kind = "paycheck"
+	PayAbsent     Kind = "payAbsent"
 	TaskDue       Kind = "taskDue"
 	Summary       Kind = "summary"
 	BackupDue     Kind = "backupDue"
@@ -210,7 +213,8 @@ type Alert struct {
 	DaysLeft int
 	// Late means that Due has passed.
 	Late bool
-	// Amount is the bill, the charge or the pay, above zero, or the balance, in its own currency. For a
+	// Amount is the bill, the charge, the pay or what an account will be short by or is over its limit by, above zero, or
+	// the balance, in its own currency. For a
 	// budget it is what it is over by or has left. It is nil for the other kinds.
 	Amount *money.Money
 	Read   bool
@@ -255,6 +259,8 @@ type Action struct {
 	ID   string
 	// Day is the due day of the payment.
 	Day time.Time
+	// ToDebt means that ID is a debt, and a transfer to it pays the bill.
+	ToDebt bool
 }
 
 // What an alert can be settled by.

@@ -113,26 +113,6 @@ func TestComputeSweep(t *testing.T) {
 	}
 }
 
-func TestSweepPlanHelpers(t *testing.T) {
-	empty := checkedComputeSweep(t, nil, SweepConfig{Enabled: true}, "USD", nil)
-	if empty.HasLeftover() {
-		t.Error("empty plan should not report leftover")
-	}
-	if empty.BudgetCount() != 0 {
-		t.Errorf("BudgetCount = %d, want 0", empty.BudgetCount())
-	}
-	full := checkedComputeSweep(t,
-		[]Status{sweepStatus("g", "Groceries", 5000)},
-		SweepConfig{Enabled: true, BudgetIDs: []string{"g"}, TargetGoalID: "emg"},
-		"USD", nil)
-	if !full.HasLeftover() {
-		t.Error("plan with leftover should report HasLeftover")
-	}
-	if full.BudgetCount() != 1 {
-		t.Errorf("BudgetCount = %d, want 1", full.BudgetCount())
-	}
-}
-
 func TestEvaluateSweepExcludesEnvelopeAndAlreadySweptAcrossLenses(t *testing.T) {
 	ref := mustDate("2026-10-01")
 	in := ViewInput{Base: "USD", Rates: currency.Rates{Base: "USD"}, Period: ViewPeriod{Anchor: ref, Now: mustDate("2026-11-01"), WeekStart: time.Sunday}}

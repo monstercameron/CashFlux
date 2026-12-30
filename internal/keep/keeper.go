@@ -34,8 +34,10 @@ type Household interface {
 var ErrUnsaved = errors.New("keep: there are changes that no copy has")
 
 // Waits. A save starts when nothing has changed for a moment, and in any case after longest.
+// pause clears the closing drawer transition (--fw-duration-slow, 240 ms) and post-commit query
+// repaint before single-threaded WASM storage encryption runs.
 const (
-	pause    = 300 * time.Millisecond
+	pause    = 600 * time.Millisecond
 	longest  = 2 * time.Second
 	firstTry = 2 * time.Second
 	lastTry  = time.Minute
@@ -112,9 +114,17 @@ func New(place *Place, o Options) *Keeper {
 // none: then the window keeps what it shows and saves that. When the household cannot be
 // opened, saving stays off, nothing can be written, and Status says why. Changes of this window that no
 // copy has are not given up for it: then Open returns ErrUnsaved.
+//
+// When saved changes are missing in it, it is not shown either, and Open returns ErrMissing. The person then
+// decides, see OpenRest.
 func (k *Keeper) Open(ctx context.Context, home Household) (bool, error) {
 	k.turn.Lock()
 	defer k.turn.Unlock()
+	return k.open(ctx, home, false)
+}
+
+// open is Open with turn held. rest says that the person knows what is missing.
+func (k *Keeper) open(ctx context.Context, home Household, rest bool) (bool, error) {
 	if k.isErased() {
 		return false, ErrErased
 	}
@@ -129,6 +139,11 @@ func (k *Keeper) Open(ctx context.Context, home Household) (bool, error) {
 	}
 	if err == nil && seen.Dataset != nil && k.holds() {
 		return false, fmt.Errorf("keep: open the household: %w", ErrUnsaved)
+	}
+	if err == nil && seen.unread && !rest {
+		k.o.Log.WarnContext(ctx, "a part of the saved household cannot be read", "saves", seen.missing)
+		k.set(func() { k.status = k.asks(seen) })
+		return false, ErrMissing
 	}
 	through := k.count()
 	if err == nil && seen.Dataset != nil {
@@ -303,11 +318,13 @@ func (k *Keeper) plan(wait time.Duration) {
 }
 
 // Save saves now what is not saved. While another save runs it waits, and then saves what came after.
-// The app also calls it from time to time, for changes that no command has made.
+// The app also calls it from time to time, for changes that no command has made. Once it has begun it goes
+// on to the end: a person who leaves the page that asked for it wants to keep what they did.
 func (k *Keeper) Save(ctx context.Context) error {
 	if err := k.await(ctx); err != nil {
 		return err
 	}
+	ctx = context.WithoutCancel(ctx)
 	k.turn.Lock()
 	defer k.turn.Unlock()
 	return k.save(ctx)
@@ -320,6 +337,7 @@ func (k *Keeper) Alone(ctx context.Context, do func() error) error {
 	if err := k.await(ctx); err != nil {
 		return err
 	}
+	ctx = context.WithoutCancel(ctx)
 	k.turn.Lock()
 	defer k.turn.Unlock()
 	if err := k.save(ctx); err != nil {
@@ -411,6 +429,21 @@ func (k *Keeper) failed(why settings.Trouble) {
 	k.plan(wait)
 }
 
+// lookLater is used in set: this window could not look at what is saved, and has nothing unsaved. Then nobody
+// has to hear of it, but the window must not go on showing what is old. A change that comes meanwhile is
+// saved instead, and that looks as well. While CashFlux is locked it does not look: unlocking does.
+func (k *Keeper) lookLater(err error) {
+	if k.erased || errors.Is(err, ErrLocked) || errors.Is(err, ErrClosed) {
+		return
+	}
+	if k.stop != nil {
+		k.stop()
+	}
+	wait := min(lastTry, firstTry<<min(k.tries, 5))
+	k.tries++
+	k.stop = k.o.After(wait, func() { _ = k.Elsewhere(context.Background()) })
+}
+
 func trouble(err error) settings.Trouble {
 	switch problem(err) {
 	case settings.ProblemNoRoom:
@@ -472,8 +505,13 @@ func (k *Keeper) Rescue(ctx context.Context) (settings.File, error) {
 
 // Elsewhere looks whether another window has saved something. The app calls it when the storage says so
 // and when the window comes back into view. Without changes of its own the window follows. Otherwise it
-// stops saving, and the person decides.
+// stops saving, and the person decides. Like Save it does not stop halfway when a page is left, which says
+// nothing about the storage.
 func (k *Keeper) Elsewhere(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	ctx = context.WithoutCancel(ctx)
 	k.turn.Lock()
 	defer k.turn.Unlock()
 	if k.isErased() {
@@ -499,7 +537,13 @@ func (k *Keeper) follow(ctx context.Context) (bool, error) {
 		return true, ErrGone
 	}
 	if err == nil && !other {
+		k.set(func() { k.tries = 0 })
 		return false, nil
+	}
+	if err == nil && seen.unread {
+		// This window can have more than what is left there, so it keeps what it shows until the person decides.
+		k.set(func() { k.halt("") })
+		return true, ErrUnsaved
 	}
 	again, through := false, k.count()
 	if err == nil {
@@ -516,7 +560,13 @@ func (k *Keeper) follow(ctx context.Context) (bool, error) {
 		return true, err
 	case err != nil:
 		k.o.Log.ErrorContext(ctx, "what the other window saved was not read", "err", err)
-		k.set(func() { k.failed(settings.TroubleUnread) })
+		k.set(func() {
+			if k.changes == k.saved {
+				k.lookLater(err)
+				return
+			}
+			k.failed(settings.TroubleUnread)
+		})
 		return other, err
 	}
 	k.place.Take(seen)
@@ -569,6 +619,10 @@ func (k *Keeper) OpenSaved(ctx context.Context, sure bool) error {
 	seen, err := k.place.Read(ctx)
 	if err != nil {
 		return err
+	}
+	if seen.unread {
+		k.set(func() { k.status = k.asks(seen) })
+		return nil
 	}
 	through := k.count()
 	if err := k.home.Enter(ctx, seen.Dataset); err != nil {

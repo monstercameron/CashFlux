@@ -28,7 +28,9 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -105,9 +107,9 @@ type Point struct {
 }
 
 // Series returns the composed balance sheet at each cutoff, in the order given.
-// Every point's NetMinor agrees with ledger.NetWorthSeries for the same cutoff. An amount in another
-// currency than its account fails with money.ErrCurrencyMismatch: added up as it stands it would be a
-// wrong total that looks right.
+// Every point's NetMinor agrees with ledger.NetWorthSeries for the same cutoff. A transaction that is not
+// ledger.Countable is left out, as in every balance, and an opening balance in another currency than its account
+// fails with money.ErrCurrencyMismatch.
 func Series(accounts []domain.Account, txns []domain.Transaction, cutoffs []time.Time, rates currency.Rates) ([]Point, error) {
 	out := make([]Point, len(cutoffs))
 	order := make([]int, len(cutoffs))
@@ -116,10 +118,7 @@ func Series(accounts []domain.Account, txns []domain.Transaction, cutoffs []time
 		order[i] = i
 	}
 	slices.SortStableFunc(order, func(a, b int) int { return cutoffs[a].Compare(cutoffs[b]) })
-	rows := map[string][]int{}
-	for i := range txns {
-		rows[txns[i].AccountID] = append(rows[txns[i].AccountID], i)
-	}
+	moves := movesBetween(accounts, txns, cutoffs, order)
 	for _, account := range accounts {
 		if !account.CountsInNetWorth() {
 			continue
@@ -127,22 +126,20 @@ func Series(accounts []domain.Account, txns []domain.Transaction, cutoffs []time
 		if err := inCurrencyOf(account, account.OpeningBalance); err != nil {
 			return nil, err
 		}
-		acctRows := rows[account.ID]
-		slices.SortStableFunc(acctRows, func(a, b int) int { return txns[a].Date.Compare(txns[b].Date) })
+		moved := moves[account.ID]
 		balance := account.OpeningBalance.Amount
-		pos := 0
-		for _, i := range order {
-			cutoff := out[i].At
-			for pos < len(acctRows) && txns[acctRows[pos]].Date.Before(cutoff) {
-				row := txns[acctRows[pos]]
-				if err := inCurrencyOf(account, row.Amount); err != nil {
-					return nil, err
-				}
-				var err error
-				if balance, err = money.Add(balance, row.Amount.Amount); err != nil {
-					return nil, fmt.Errorf("balancesheet: account %s: %w", account.ID, err)
-				}
-				pos++
+		next := func(at int) (err error) {
+			if moved != nil {
+				balance, err = money.Add(balance, moved.sums[at])
+			}
+			return err
+		}
+		if !moved.addsUp(account) {
+			next = oneByOne(account, txns, cutoffs, order, &balance)
+		}
+		for at, i := range order {
+			if err := next(at); err != nil {
+				return nil, err
 			}
 			converted, err := rates.Convert(money.New(balance, account.Currency), rates.Base)
 			if err != nil {
@@ -154,6 +151,101 @@ func Series(accounts []domain.Account, txns []domain.Transaction, cutoffs []time
 		}
 	}
 	return out, nil
+}
+
+// movements are what the transactions of one account come to between the cutoffs.
+type movements struct {
+	// sums has, for each cutoff from the earliest on, what was booked before it and not before the
+	// one that comes earlier.
+	sums []int64
+	// size is what all of them come to without their signs, or -1 when that is too large. While it is
+	// small, no order of adding them up can get too large.
+	size int64
+}
+
+// movesBetween adds up the transactions of all accounts in one pass.
+func movesBetween(accounts []domain.Account, txns []domain.Transaction, cutoffs []time.Time, order []int) map[string]*movements {
+	out, counted := make(map[string]*movements, len(accounts)), make(map[string]*domain.Account, len(accounts))
+	for i := range accounts {
+		if accounts[i].CountsInNetWorth() {
+			counted[accounts[i].ID] = &accounts[i]
+		}
+	}
+	for i := range txns {
+		t := &txns[i]
+		account := counted[t.AccountID]
+		if account == nil || !ledger.Countable(*account, t.Amount) {
+			continue
+		}
+		moved := out[t.AccountID]
+		at, _ := slices.BinarySearchFunc(order, t.Date, func(i int, day time.Time) int {
+			if day.Before(cutoffs[i]) {
+				return 1
+			}
+			return -1
+		})
+		if at == len(order) {
+			continue // after the last cutoff
+		}
+		if moved == nil {
+			moved = &movements{sums: make([]int64, len(order))}
+			out[t.AccountID] = moved
+		}
+		moved.add(at, t.Amount)
+	}
+	return out
+}
+
+func (m *movements) add(at int, amount money.Money) {
+	if m.size < 0 {
+		return
+	}
+	abs, err := amount.AbsChecked()
+	if err == nil {
+		m.size, err = money.Add(m.size, abs.Amount)
+	}
+	if err != nil {
+		m.size = -1
+		return
+	}
+	m.sums[at] += amount.Amount // no larger than size
+}
+
+// addsUp reports whether the sums can be added to the opening balance of an account in one go. When
+// they cannot, oneByOne finds the transaction at which it goes wrong.
+func (m *movements) addsUp(account domain.Account) bool {
+	if m == nil {
+		return true
+	}
+	if m.size < 0 {
+		return false
+	}
+	opening, err := account.OpeningBalance.AbsChecked()
+	if err == nil {
+		_, err = money.Add(m.size, opening.Amount)
+	}
+	return err == nil
+}
+
+// oneByOne returns a function that adds what an account has before each cutoff to its balance, the
+// oldest first. It fails at the first transaction that makes the balance too large to work with.
+func oneByOne(account domain.Account, txns []domain.Transaction, cutoffs []time.Time, order []int, balance *int64) func(at int) error {
+	var rows []int
+	for i := range txns {
+		if txns[i].AccountID == account.ID && ledger.Countable(account, txns[i].Amount) {
+			rows = append(rows, i)
+		}
+	}
+	slices.SortStableFunc(rows, func(a, b int) int { return txns[a].Date.Compare(txns[b].Date) })
+	return func(at int) error {
+		for ; len(rows) > 0 && txns[rows[0]].Date.Before(cutoffs[order[at]]); rows = rows[1:] {
+			var err error
+			if *balance, err = money.Add(*balance, txns[rows[0]].Amount.Amount); err != nil {
+				return fmt.Errorf("balancesheet: account %s: %w", account.ID, err)
+			}
+		}
+		return nil
+	}
 }
 
 // inCurrencyOf checks that an amount can be added to the balance of an account. Nothing is nothing in
@@ -840,6 +932,19 @@ const paceRecentMonths = 12
 // household, so it declines to answer instead.
 const paceMaxProjection = 60
 
+// Twelve months are 365 days. A history shorter than the shortest month has no
+// whole month on record, and says nothing about what a month brings.
+const (
+	daysInYear    = 365
+	shortestMonth = 28
+)
+
+// spanMonths is how many months some days are, to the nearest one, and no more
+// than the pace looks back.
+func spanMonths(days int) int {
+	return min(paceRecentMonths, (2*12*days+daysInYear)/(2*daysInYear))
+}
+
 // BuildPace reads the series as progress. pts must be in cutoff order.
 func BuildPace(pts []Point) Pace {
 	var p Pace
@@ -864,7 +969,7 @@ func BuildPace(pts []Point) Pace {
 		}
 		r := PaceRung{ValueMinor: m.ValueMinor, AtIndex: m.AtIndex}
 		if prev != nil {
-			r.Months = monthsBetween(pts[prev.AtIndex].At, pts[m.AtIndex].At)
+			r.Months = dateutil.MonthsBetween(pts[prev.AtIndex].At, pts[m.AtIndex].At)
 		}
 		p.Rungs = append(p.Rungs, r)
 		prev = &p.Rungs[len(p.Rungs)-1]
@@ -883,27 +988,29 @@ func projectNext(pts []Point) PaceNext {
 	// Recent pace: the change over the last year of the series, per month.
 	from := 0
 	for i := last; i >= 0; i-- {
-		if monthsBetween(pts[i].At, pts[last].At) <= paceRecentMonths {
+		if dateutil.MonthsBetween(pts[i].At, pts[last].At) <= paceRecentMonths {
 			from = i
 			continue
 		}
 		break
 	}
-	months := monthsBetween(pts[from].At, pts[last].At)
-	if months <= 0 {
+	// The first and the last month are seldom whole, so the days are counted and
+	// not the names of months: from October 31 to December 2 is one month, not two.
+	days := dateutil.DaysBetween(pts[from].At, pts[last].At)
+	if days < shortestMonth {
 		return PaceNext{}
 	}
 	gained, err := money.Sub(now, pts[from].NetMinor)
 	if err != nil {
 		return PaceNext{}
 	}
-	perMonth, err := money.MulDiv(gained, 1, int64(months), money.RoundHalfAwayFromZero)
+	perMonth, err := money.MulDiv(gained, daysInYear, int64(12*days), money.RoundHalfAwayFromZero)
 	if err != nil {
 		return PaceNext{}
 	}
 	// The method travels with every outcome, including the ones that decline to
 	// project — a reader is owed the working whether or not there is an answer.
-	method := PaceNext{PerMonthMinor: perMonth, LookbackMonths: months}
+	method := PaceNext{PerMonthMinor: perMonth, LookbackMonths: spanMonths(days)}
 	if perMonth <= 0 {
 		method.Stalled = true
 		return method
@@ -947,13 +1054,4 @@ func nextRoundAbove(now int64) int64 {
 		return 0
 	}
 	return next
-}
-
-// monthsBetween counts whole calendar months from a to b, never negative.
-func monthsBetween(a, b time.Time) int {
-	m := (b.Year()-a.Year())*12 + int(b.Month()) - int(a.Month())
-	if m < 0 {
-		return 0
-	}
-	return m
 }

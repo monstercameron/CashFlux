@@ -84,7 +84,7 @@ func Build(txns []domain.Transaction, accounts []domain.Account) Report {
 		if claimed[t.ID] {
 			continue
 		}
-		m := For(t, ordered, accounts)
+		m := For(t, near(ordered, &t), accounts)
 
 		if t.IsTransfer() {
 			switch m.Confidence {
@@ -110,7 +110,7 @@ func Build(txns []domain.Transaction, accounts []domain.Account) Report {
 			continue
 		}
 		// Report from the outgoing leg so one movement produces one entry.
-		if isIncoming(t, accounts) {
+		if isIncoming(&t, accounts) {
 			continue
 		}
 		if m.Confidence == Verified {
@@ -131,6 +131,18 @@ func Build(txns []domain.Transaction, accounts []domain.Account) Report {
 		return r.Items[i].Leg.ID < r.Items[j].Leg.ID
 	})
 	return r
+}
+
+// near returns the rows that can be the other side of t: those within Window of its day, and all of them
+// for a row that names its group, which goes by the group alone. rows are in the order of their days.
+func near(rows []domain.Transaction, t *domain.Transaction) []domain.Transaction {
+	if t.TransferGroupID != "" {
+		return rows
+	}
+	first, last := t.Date.Add(-Window), t.Date.Add(Window)
+	from := sort.Search(len(rows), func(i int) bool { return !rows[i].Date.Before(first) })
+	to := from + sort.Search(len(rows)-from, func(i int) bool { return rows[from+i].Date.After(last) })
+	return rows[from:to]
 }
 
 // Orphans returns just the rows whose far side is missing — the figure a health

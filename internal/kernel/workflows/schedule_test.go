@@ -179,22 +179,19 @@ func TestErrandsAreDoneOnce(t *testing.T) {
 			does(workflow.Action{Kind: workflow.ActionPostRecurring}, ask, workflow.Action{Kind: workflow.ActionApplyRules})),
 		flow("x", workflow.TriggerScheduled, every(domain.CadenceYearly, day(time.March, 18)), does(workflow.Action{Kind: workflow.ActionPostRecurring})))
 	runs := due(t, api)
-	same(t, "waiting", states(runs[0]), []string{"postRecurring waiting", "agentRun waiting", "applyRules skipped alreadySo"})
+	same(t, "waiting", states(runs[0]), []string{"postRecurring", "agentRun waiting", "applyRules skipped alreadySo"})
 	same(t, "the second of its kind", states(runs[1]), []string{"postRecurring skipped oncePerChange"})
 	errands := must[[]workflows.Errand](t)(api.Errands(t.Context()))
-	if len(errands) != 2 || errands[1].Question != "How was 2?" {
+	if len(errands) != 1 || errands[0].Place != 1 || errands[0].Question != "How was 2?" { // Booking is part of the run.
 		t.Fatalf("got %+v", errands)
 	}
 	latest := func() []string { return states(*rowOf(t, api, "w").Last) }
-	for _, errand := range errands {
-		must[kernel.Receipt](t)(api.Begin(t.Context(), errand))
-		if _, err := api.Begin(t.Context(), errand); err == nil {
-			t.Error("an errand was begun twice")
-		}
+	must[kernel.Receipt](t)(api.Begin(t.Context(), errands[0]))
+	if _, err := api.Begin(t.Context(), errands[0]); err == nil {
+		t.Error("an errand was begun twice")
 	}
-	same(t, "begun", latest(), []string{"postRecurring started", "agentRun started", "applyRules skipped alreadySo"})
-	must[kernel.Receipt](t)(api.Finish(t.Context(), errands[0], ""))
-	must[kernel.Receipt](t)(api.Finish(t.Context(), errands[1], workflows.ProblemNoAssistant))
+	same(t, "begun", latest(), []string{"postRecurring", "agentRun started", "applyRules skipped alreadySo"})
+	must[kernel.Receipt](t)(api.Finish(t.Context(), errands[0], workflows.ProblemNoAssistant))
 	if _, err := api.Finish(t.Context(), errands[0], ""); err == nil {
 		t.Error("an errand was finished twice")
 	}

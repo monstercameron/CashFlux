@@ -8,6 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 )
 
@@ -175,4 +178,68 @@ func TestPages(t *testing.T) {
 	}
 	none := page(t, api, transactions.View{Search: "nothing is called this", Table: true, Skip: 50})
 	same(t, "nothing found", []int{none.Skipped, none.Left, none.Count}, []int{0, 0, 0})
+}
+
+func TestTableSortMemberHouseholdFirst(t *testing.T) {
+	f, api := household(t)
+	// Use a name before "g" (Alex) and one after "g" (Sam) so sorting cannot rely on "group".
+	kerneltest.Seed(t, f, kernel.Members,
+		domain.Member{ID: "alex", Name: "Alex"},
+		domain.Member{ID: "sam", Name: "Sam"},
+	)
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{
+		ID: "own", Name: "Alex Checking", OwnerID: "alex", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD",
+	})
+	add := func(id, payee, acct string, who []string) {
+		tx := spent(id, payee, "", day(12), 10_00)
+		tx.AccountID, tx.MemberIDs = acct, who
+		kerneltest.Seed(t, f, kernel.Transactions, tx)
+	}
+	// Put member-assigned rows on the shared checking account so Alex-only counts as "For Alex",
+	// and household-only on Alex's own account so it counts as "For the household" (not default).
+	add("for-alex", "Alex Shop", "checking", []string{"alex"})
+	add("for-alex-both", "Alex Both", "checking", []string{"alex", domain.GroupOwnerID})
+	add("for-sam", "Sam Shop", "checking", []string{"sam"})
+	add("for-sam-both", "Sam Both", "checking", []string{"sam", domain.GroupOwnerID})
+	add("for-house", "House Shop", "own", []string{domain.GroupOwnerID})
+	add("for-owner", "Owner Shop", "own", nil)
+
+	wantAsc := []string{"House Shop", "Alex Shop", "Alex Both", "Sam Shop", "Sam Both"}
+	wantDesc := slices.Clone(wantAsc)
+	slices.Reverse(wantDesc)
+
+	for _, tc := range []struct {
+		down bool
+		want []string
+	}{
+		{false, wantAsc},
+		{true, wantDesc},
+	} {
+		p := page(t, api, transactions.View{Time: allDays, Table: true, Sort: transactions.SortMember, Down: tc.down, Limit: 100})
+		var gotPage []string
+		for _, r := range p.Groups[0].Rows {
+			gotPage = append(gotPage, r.Payee)
+		}
+		if len(gotPage) < len(tc.want)+1 || !slices.Equal(gotPage[:len(tc.want)], tc.want) {
+			t.Errorf("Page SortMember down=%v order = %q, want prefix %q", tc.down, gotPage, tc.want)
+		}
+		if idx := slices.Index(gotPage, "Owner Shop"); idx < len(tc.want) {
+			t.Errorf("Page SortMember down=%v placed Owner Shop at %d, want >= %d (%q)", tc.down, idx, len(tc.want), gotPage)
+		}
+
+		rev, err := api.Review(t.Context(), transactions.View{Time: allDays, Table: true, Sort: transactions.SortMember, Down: tc.down, Limit: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var gotRev []string
+		for _, r := range rev.Rows {
+			gotRev = append(gotRev, r.Payee)
+		}
+		if len(gotRev) < len(tc.want)+1 || !slices.Equal(gotRev[:len(tc.want)], tc.want) {
+			t.Errorf("Review SortMember down=%v order = %q, want prefix %q", tc.down, gotRev, tc.want)
+		}
+		if idx := slices.Index(gotRev, "Owner Shop"); idx < len(tc.want) {
+			t.Errorf("Review SortMember down=%v placed Owner Shop at %d, want >= %d (%q)", tc.down, idx, len(tc.want), gotRev)
+		}
+	}
 }

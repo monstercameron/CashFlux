@@ -23,12 +23,12 @@ import (
 const closeUnits = 10
 
 func (s service) Sources(ctx context.Context, memberID string) ([]Source, error) {
-	return query(ctx, s, func(b *book, _ time.Time) ([]Source, error) { return b.sources(memberID) })
+	return query(ctx, s, func(b *book) ([]Source, error) { return b.sources(memberID) })
 }
 
 func (s service) Plan(ctx context.Context, ask Ask) (Plan, error) {
-	return query(ctx, s, func(b *book, now time.Time) (Plan, error) {
-		d, err := b.draft(now, ask)
+	return query(ctx, s, func(b *book) (Plan, error) {
+		d, err := b.draft(ask)
 		if err != nil {
 			return Plan{}, err
 		}
@@ -43,15 +43,17 @@ func (s service) seen(d *draft) Plan {
 	return d.plan
 }
 
-func query[T any](ctx context.Context, s service, answer func(*book, time.Time) (T, error)) (T, error) {
+func query[T any](ctx context.Context, s service, answer func(*book) (T, error)) (T, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (T, error) {
-		now := s.k.Now()
-		b, err := read(r, now)
+		b, err := cachedBook(r, s.k.Now())
+		if err == nil {
+			err = kernel.Turn(r)
+		}
 		if err != nil {
 			var none T
 			return none, err
 		}
-		return answer(b, now)
+		return answer(b)
 	})
 }
 
@@ -60,6 +62,8 @@ type draft struct {
 	plan   Plan
 	places []candidate
 	gets   []int64
+	// fixed is what a person chose for some places, by id.
+	fixed map[string]int64
 	// wrong says that somebody chose an amount that a place cannot take.
 	wrong bool
 }
@@ -76,26 +80,39 @@ func (d *draft) refusal() error {
 		problems.Add("fixed", ProblemFixed)
 	case p.Amount.Amount > p.Source.Free.Amount:
 		problems.Add("amount", ProblemFree, p.Source.Name, p.Source.Free)
-	case !slices.ContainsFunc(d.gets, func(amount int64) bool { return amount > 0 }):
+	case !d.movesSomething():
 		problems.Add("amount", ProblemNothing)
 	}
 	return problems.Err()
 }
 
-func (b *book) draft(now time.Time, ask Ask) (*draft, error) {
-	d, err := b.ready(now, ask)
+// movesSomething reports whether at least one place gets money that actually moves or is set aside.
+func (d *draft) movesSomething() bool {
+	for i, c := range d.places {
+		if d.gets[i] > 0 && c.Does != Stay {
+			return true
+		}
+	}
+	return false
+}
+
+func (b *book) draft(ask Ask) (*draft, error) {
+	d, err := b.ready(ask)
 	if err != nil {
+		return nil, err
+	}
+	if err := kernel.Turn(b.r); err != nil {
 		return nil, err
 	}
 	if ask.UseAvailable && (ask.Amount == nil || !ask.Amount.IsPositive()) && d.plan.Available.IsPositive() {
 		available := d.plan.Available
 		ask.Amount = &available
 	}
-	return b.fill(*d, ask)
+	return b.fill(*d, ask, nil)
 }
 
 // ready is a plan before the amount is split. It is the same whatever Ask.Amount and Ask.Fixed are.
-func (b *book) ready(now time.Time, ask Ask) (*draft, error) {
+func (b *book) ready(ask Ask) (*draft, error) {
 	base := b.Rates.Base
 	d := &draft{plan: Plan{Today: b.Today, Available: money.Zero(base), Spendable: money.New(max(b.spend.Left.Amount.Amount, 0), base), Short: b.short(),
 		Rest: money.Zero(base), Rules: b.stored.rulesOf(b)}}
@@ -111,14 +128,7 @@ func (b *book) ready(now time.Time, ask Ask) (*draft, error) {
 	if i := slices.IndexFunc(b.stored.own, func(m domain.AllocationProfile) bool { return m.ID == b.stored.rules.Mix }); i >= 0 {
 		p.MixName = b.stored.own[i].Name
 	}
-	members, err := kernel.List(b.r, kernel.Members)
-	if err != nil {
-		return nil, err
-	}
-	for _, m := range members {
-		p.Members = append(p.Members, Choice{ID: m.ID, Name: m.Name})
-	}
-	slices.SortFunc(p.Members, byName)
+	p.Members = slices.Clone(b.cached.members)
 	sources, err := b.sources(ask.MemberID)
 	if err != nil {
 		return nil, err
@@ -138,15 +148,12 @@ func (b *book) ready(now time.Time, ask Ask) (*draft, error) {
 	// Asked before a step moves its places to the front: the rules share what the step leaves.
 	leads := len(d.places) > 0 && d.places[0].Does == Stay
 	if b.stored.rules.Mix == MixPlan {
-		step, err := b.next(now)
-		if err != nil {
-			return nil, err
+		if b.cached.stepErr != nil {
+			return nil, b.cached.stepErr
 		}
-		if step != nil {
-			p.Step = &Step{Kind: string(step.Kind), Ask: step.State != fixstep.ToDo}
-			if err := b.serve(d.places, *step, code); err != nil {
-				return nil, err
-			}
+		if step := b.cached.step; step != nil {
+			p.Step = &Step{Kind: string(step.Kind), Ask: step.State != fixstep.ToDo, OpenQuestion: b.cached.openQuestion}
+			serve(d.places, *step)
 		}
 	}
 	d.places = slices.DeleteFunc(d.places, func(c candidate) bool { return c.Does == Stay && !c.InPlan && (c.idle || !leads) })
@@ -164,17 +171,14 @@ type fillShared struct {
 	close   *money.Money
 }
 
-// fill splits the amount of a plan that is ready. What it was given stays as it was.
-func (b *book) fill(d draft, ask Ask) (*draft, error) {
-	return b.fillWith(d, ask, nil)
-}
-
-func (b *book) fillWith(d draft, ask Ask, shared *fillShared) (*draft, error) {
+// fill splits the amount of a plan that is ready. What it was given stays as it was. shared is nil for a
+// plan of its own.
+func (b *book) fill(d draft, ask Ask, shared *fillShared) (*draft, error) {
 	p, code := &d.plan, d.plan.Rest.Currency
 	d.places, d.gets = slices.Clone(d.places), make([]int64, len(d.places))
 	if p.Source != nil && ask.Amount != nil && ask.Amount.IsPositive() && ask.Amount.Currency == code {
 		amount := *ask.Amount
-		p.Amount = &amount
+		p.Amount, p.Whole = &amount, b.Rates.TwoDecimals.Whole(code)
 		if err := b.split(&d, ask.Fixed, code, shared); err != nil {
 			return nil, err
 		}
@@ -216,7 +220,7 @@ var shortOf = map[safespend.Verdict]ShortKind{
 // short says what Home says is missing; nil when nothing is, and without an account that holds cash.
 func (b *book) short() *Short {
 	kind, missing := shortOf[b.spend.Verdict]
-	if !missing || len(b.spend.Accounts) == 0 {
+	if !missing || len(b.spend.Accounts) == 0 && len(b.spend.OverdrawnAccounts) == 0 {
 		return nil
 	}
 	return &Short{Kind: kind, Amount: b.spend.Lacking}
@@ -242,7 +246,7 @@ func (b *book) split(d *draft, chosen map[string]money.Money, code string, share
 	if err != nil {
 		return err
 	}
-	d.gets, p.Rest = gets, money.New(rest, code)
+	d.gets, d.fixed, p.Rest = gets, fixed, money.New(rest, code)
 	if over > 0 {
 		much := money.New(over, code)
 		p.Over = &much
@@ -292,17 +296,18 @@ func (b *book) give(c *candidate, amount int64, code string) error {
 	if c.Rate == nil {
 		return nil
 	}
-	yearly, err := whole(interest(*c.Rate, amount), code, b.Rates.TwoDecimals)
+	yearly, err := whole(c.interestOn(amount), code, b.Rates.TwoDecimals)
 	if err == nil && yearly.IsPositive() {
 		c.Yearly = &yearly
 	}
 	return err
 }
 
-// interest is what an amount earns or saves in a year, not rounded, in minor units.
-func interest(rate money.Rate, amount int64) money.Rate {
-	times, _ := money.NewRate(amount, 1) // fails only for a division by zero
-	return rate.Mul(times)
+// interestOn is what an amount earns or saves here in a year, not rounded, in minor units. What only brings an
+// account back to zero earns nothing.
+func (c candidate) interestOn(amount int64) money.Rate {
+	times, _ := money.NewRate(max(amount-c.below, 0), 1) // fails only for a division by zero
+	return c.interest.Mul(times)
 }
 
 // whole rounds an amount in minor units to whole units of its currency.
@@ -321,7 +326,7 @@ func whole(minor money.Rate, code string, in currency.Units) (money.Money, error
 
 // compare works out what the whole amount would do at each place.
 func (d *draft) compare(rates currency.Rates, code string) error {
-	yearly := func(c candidate) money.Rate { return interest(c.interest, min(d.plan.Amount.Amount, c.most)) }
+	yearly := func(c candidate) money.Rate { return c.interestOn(min(d.plan.Amount.Amount, c.most)) }
 	order := slices.Clone(d.places)
 	slices.SortStableFunc(order, func(x, y candidate) int {
 		if known := func(c candidate) int {
@@ -464,10 +469,7 @@ func (b *book) list(memberID string) ([]Waiting, error) {
 				w.Arrives = comes
 			}
 		}
-		var err error
-		if w.Stamp, err = kernel.StampOf(b.r, kernel.Earmarks, e.ID); err != nil {
-			return nil, err
-		}
+		w.Stamp = b.cached.waitingStamps[e.ID]
 		out = append(out, w)
 	}
 	created := map[string]time.Time{}

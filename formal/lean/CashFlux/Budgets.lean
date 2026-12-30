@@ -329,20 +329,88 @@ theorem deliver_within (needs : List Nat) : ∀ gives,
 
 /-! ### Carrying what is left into the next period -/
 
-/-- What may be carried into a period: with a limit on it, at most `n` times the plan. An overspent
-period is carried in full. -/
-def carriedIn (n base carry : Int) : Int := if 0 < n ∧ 0 < carry then min carry (base * n) else carry
+/-- What may be carried into a period: with a limit on it, at most `n` times the ordinary plan of a whole
+period (never moved by a one-period boost). An overspent period is carried in full. -/
+def carriedIn (n whole carry : Int) : Int := if 0 < n ∧ 0 < carry then min carry (whole * n) else carry
+
+/-- Effective cap of a period with ordinary plan `base`, one-period adjustment `boost`, and
+carried-in amount `carry` (which was capped against `whole` alone). `base` is less than the plan `whole`
+of a whole period when another rhythm cut the period short. -/
+def effectiveBoosted (n whole base boost carry : Int) : Int := base + boost + carriedIn n whole carry
 
 /-- What is left at the end of a period with a plan, a spending and what came in. -/
 def left (base spent carry : Int) : Int := base + carry - spent
+
+/-- What is left at the end of a period with ordinary plan `base`, one-period `boost`, spending,
+and carried-in amount `carry`. -/
+def leftBoosted (base boost spent carry : Int) : Int := base + boost + carry - spent
 
 /-- The end of the last period, going through them one by one. -/
 def roll (n : Int) (start : Int) (periods : List (Int × Int)) : Int :=
   periods.foldl (fun carry p => left p.1 p.2 (carriedIn n p.1 carry)) start
 
+/-- One link of a boosted rollover chain: `(carryIn, effectiveCap, carryOut)` for each
+`(whole, base, boost, spent)` period. Period 0 starts with carry-in `0`; subsequent periods clamp
+positive carry against `n * whole`, never `n * base` or `n * (base + boost)`. -/
+def rollBoostedStates (n : Int) : Int → Bool → List (Int × Int × Int × Int) → List (Int × Int × Int)
+  | _, _, [] => []
+  | carry, isFirst, (whole, base, boost, spent) :: rest =>
+    let cin := if isFirst then 0 else carriedIn n whole carry
+    let eff := base + boost + cin
+    let cout := leftBoosted base boost spent cin
+    (cin, eff, cout) :: rollBoostedStates n cout false rest
+
+/-- The end of the last period with one-period boosts. -/
+def rollBoosted (n : Int) (start : Int) (periods : List (Int × Int × Int × Int)) : Int :=
+  periods.foldl (fun carry p => leftBoosted p.2.1 p.2.2.1 p.2.2.2 (carriedIn n p.1 carry)) start
+
+/-- **A one-period boost changes effective cap by exact `delta` and never moves the carry-in cap.** -/
+theorem effectiveBoosted_add_delta (n whole base boost delta carry : Int) :
+    effectiveBoosted n whole base (boost + delta) carry = effectiveBoosted n whole base boost carry + delta := by
+  unfold effectiveBoosted; omega
+
+/-- **A period that is cut short loses nothing that was carried into it**: only its own plan is less. -/
+theorem effectiveBoosted_cut (n whole base cut boost carry : Int) :
+    effectiveBoosted n whole cut boost carry = effectiveBoosted n whole base boost carry - (base - cut) := by
+  unfold effectiveBoosted; omega
+
+/-- **Adjusting this period on a capped rollover budget saves the exact previewed cap, and Undo
+restores the exact prior cap.** -/
+theorem adjustThisPeriod_capped_exact (n whole base boost carry h : Int) :
+    let before := effectiveBoosted n whole base boost carry
+    let after := adjusted before h
+    let delta := after - before
+    effectiveBoosted n whole base (boost + delta) carry = after ∧
+    effectiveBoosted n whole base ((boost + delta) - delta) carry = before := by
+  unfold effectiveBoosted
+  dsimp only
+  omega
+
 /-- **Rolling in two steps is the same as rolling in one.** -/
 theorem roll_append (n start : Int) (a b : List (Int × Int)) :
     roll n start (a ++ b) = roll n (roll n start a) b := by simp [roll, List.foldl_append]
+
+/-- **Rolling with boosts in two steps is the same as rolling in one.** -/
+theorem rollBoosted_append (n start : Int) (a b : List (Int × Int × Int × Int)) :
+    rollBoosted n start (a ++ b) = rollBoosted n (rollBoosted n start a) b := by
+  simp [rollBoosted, List.foldl_append]
+
+/-- Rolling with a limit of its own in each period `(n, base, spent)`: the household can change it. -/
+def rollEach (start : Int) (periods : List (Int × Int × Int)) : Int :=
+  periods.foldl (fun carry p => left p.2.1 p.2.2 (carriedIn p.1 p.2.1 carry)) start
+
+/-- **With the same limit in each period it is the rolling with that limit.** -/
+theorem rollEach_same (n start : Int) (periods : List (Int × Int)) :
+    rollEach start (periods.map fun p => (n, p.1, p.2)) = roll n start periods := by
+  simp [rollEach, roll, List.foldl_map]
+
+/-- **Another limit from a period on leaves the periods before as they were**: what comes after begins with what they left
+under the old one, `m`. -/
+theorem rollEach_change (m n start : Int) (before after : List (Int × Int)) :
+    rollEach start ((before.map fun p => (m, p.1, p.2)) ++ after.map fun p => (n, p.1, p.2)) =
+      roll n (roll m start before) after := by
+  rw [← rollEach_same, ← rollEach_same]
+  simp [rollEach, List.foldl_append]
 
 /-- **Period by period is the same as the whole range at once**: all plans less all spending. -/
 theorem roll_total (start : Int) (periods : List (Int × Int)) :
@@ -353,6 +421,20 @@ theorem roll_total (start : Int) (periods : List (Int × Int)) :
     have : roll 0 start (p :: rest) = roll 0 (left p.1 p.2 start) rest := by simp [roll, carriedIn]
     rw [this, ih]
     simp only [left, List.map_cons, List.sum_cons]
+    omega
+
+/-- **Period by period with boosts (uncapped) equals start + all plans + all boosts - all spending.** -/
+theorem rollBoosted_total (start : Int) (periods : List (Int × Int × Int × Int)) :
+    rollBoosted 0 start periods =
+      start + (periods.map fun p => p.2.1).sum + (periods.map fun p => p.2.2.1).sum -
+        (periods.map fun p => p.2.2.2).sum := by
+  induction periods generalizing start with
+  | nil => simp [rollBoosted]
+  | cons p rest ih =>
+    have : rollBoosted 0 start (p :: rest) = rollBoosted 0 (leftBoosted p.2.1 p.2.2.1 p.2.2.2 start) rest := by
+      simp [rollBoosted, carriedIn]
+    rw [this, ih]
+    simp only [leftBoosted, List.map_cons, List.sum_cons]
     omega
 
 /-- **Overspending is never forgiven**, and a limit on carrying never adds money. -/
@@ -732,5 +814,31 @@ theorem coverFunds_transfer_never_increases_free (limit remaining : Int) (requir
     rw [hm1, hm2]
     unfold afterTransfer
     omega
+
+/-- What a period truly left: its remaining amount less bills of that period paid by transfer.
+Mirrors `budgeting.PeriodLeft`. -/
+def periodLeft (remaining : Int) (paidByTransfer : Nat) : Int :=
+  afterTransfer remaining paidByTransfer
+
+/-- Positive leftover from a period: never negative and never more than what was truly left. -/
+def periodLeftover (remaining : Int) (paidByTransfer : Nat) : Int :=
+  max 0 (periodLeft remaining paidByTransfer)
+
+/-- **Leftover is never more than what was really left** (and never more than plain remaining). -/
+theorem periodLeftover_bounds (remaining : Int) (paidByTransfer : Nat) :
+    0 ≤ periodLeftover remaining paidByTransfer
+      ∧ periodLeftover remaining paidByTransfer ≤ max 0 (periodLeft remaining paidByTransfer)
+      ∧ periodLeftover remaining paidByTransfer ≤ max 0 remaining
+      ∧ (remaining ≤ (paidByTransfer : Int) → periodLeftover remaining paidByTransfer = 0) := by
+  unfold periodLeftover periodLeft afterTransfer
+  omega
+
+/-- **Period leftover treats a bill paid by transfer identically to an expense**, including
+when carried into the next period. -/
+theorem periodLeft_transfer_matches_expense (limit spent : Int) (bill : Nat) :
+    periodLeft (limit - spent) bill = periodLeft (limit - (spent + (bill : Int))) 0
+      ∧ periodLeft (left limit spent 0) bill = left limit (spent + (bill : Int)) 0 := by
+  unfold periodLeft afterTransfer left
+  omega
 
 end CashFlux.Budgets

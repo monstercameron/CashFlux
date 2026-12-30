@@ -32,7 +32,7 @@ const maxFile = 4_000_000
 // change. Nothing is saved before the person has seen that.
 type importing struct {
 	page *page
-	form investments.Form
+	form rx.Getter[investments.Form]
 	step *rx.Signal[int]
 	// file is the file with what the person decided about it. asked counts its changes, for the
 	// kernel to be asked again.
@@ -43,12 +43,15 @@ type importing struct {
 	do    *design.Command
 }
 
-func (p *page) importHoldings(ctx context.Context, form investments.Form) h.Node {
+func (p *page) importHoldings(ctx context.Context) h.Node {
+	open := p.follow(ctx)
+	forms := func(t *rx.Track) investments.Form { return *open(t).form }
+	form := forms(rx.Untracked())
 	first := investments.Import{ID: kernel.NewID(), Day: form.Today}
 	if len(form.Accounts) > 0 {
 		first.AccountID = form.Accounts[0].ID
 	}
-	a := &importing{page: p, form: form, step: rx.New(0), file: rx.NewEqual(first, nil), asked: rx.New(0), saved: rx.New(false), do: design.NewCommand(ctx)}
+	a := &importing{page: p, form: forms, step: rx.New(0), file: rx.NewEqual(first, nil), asked: rx.New(0), saved: rx.New(false), do: design.NewCommand(ctx)}
 	a.seen = design.ReadBy(ctx, a.asked.Get, func(ctx context.Context, asked int) (investments.ImportPreview, error) {
 		if asked == 0 {
 			return investments.ImportPreview{}, nil
@@ -81,6 +84,13 @@ type source struct {
 }
 
 func (a *importing) choose(ctx context.Context) h.Node {
+	return design.Anew(ctx, a.form, nil, a.chooseFrom)
+}
+
+func (a *importing) chooseFrom(ctx context.Context, form investments.Form) h.Node {
+	if len(form.Accounts) == 0 {
+		return needsAccount(ctx)
+	}
 	file := a.file.Peek()
 	with := func(s source) investments.Import {
 		out := file
@@ -93,7 +103,7 @@ func (a *importing) choose(ctx context.Context) h.Node {
 	var next investments.Import
 	return design.Editor(ctx, design.EditorOpts[source]{
 		Initial:   source{file.AccountID, file.Day, file.Table},
-		SaveLabel: kit.Msg("web.investments.import.next"),
+		SaveLabel: kit.Msg("web.investments.import.next"), Slow: kit.Msg("web.editor.slow.read"),
 		// Nothing is saved here. The kernel only reads the file, and refuses one that is no table.
 		Save: func(ctx context.Context, s source) (kernel.Receipt, error) {
 			next = with(s)
@@ -103,14 +113,14 @@ func (a *importing) choose(ctx context.Context) h.Node {
 		Close:  func() { a.change(func(file *investments.Import) { *file = next }); a.step.Set(1) },
 		GiveUp: a.page.close,
 		Fields: func(m *validate.TypedForm[source]) []widgets.FormField[source] {
-			accounts := make([]kit.Option, len(a.form.Accounts))
-			for i, account := range a.form.Accounts {
+			accounts := make([]kit.Option, len(form.Accounts))
+			for i, account := range form.Accounts {
 				accounts[i] = kit.Option{Value: account.ID, Label: kit.Lit(account.Name)}
 			}
 			table := widgets.Field{Name: "table", Label: kit.Msg("web.investments.import.table"), Required: true}
 			table.Render = func(ctx context.Context, b widgets.FieldBinding) h.Node { return tableField(ctx, b) }
 			return []widgets.FormField[source]{
-				alwaysChoiceInput(m, widgets.Field{Name: "account", Label: kit.Msg("web.investments.form.account"), Required: true},
+				design.ChosenInput(m, widgets.Field{Name: "account", Label: kit.Msg("web.investments.form.account"), Required: true},
 					func(s source) string { return s.Account }, func(s *source, v string) { s.Account = v }, accounts),
 				design.DayInput(m, widgets.Field{Name: "day", Label: kit.Msg("web.investments.prices.day"), Required: true},
 					func(s source) time.Time { return s.Day }, func(s *source, v time.Time) { s.Day = v }),
@@ -190,7 +200,7 @@ func (a *importing) buttons(ctx context.Context, seen rx.Getter[investments.Impo
 	return sideBySide(ctx, func(ctx context.Context) h.Node {
 		return design.Button(ctx, kit.ButtonOpts{
 			Common: kit.Common{ID: "import-save", Disabled: func(t *rx.Track) bool { p := seen(t); return p.Unsure || p.Count == 0 }}, Busy: a.do.IsBusy,
-			Label:   kit.Fn(func(t *rx.Track) string { return plural(ctx, "web.investments.import.save", seen(t).Count) }),
+			Label:   kit.Fn(func(t *rx.Track) string { return design.Plural(ctx, "web.investments.import.save", seen(t).Count) }),
 			OnClick: func() { a.save(ctx, seen(rx.Untracked())) },
 		})
 	}, func(ctx context.Context) h.Node {
@@ -206,7 +216,7 @@ func (a *importing) save(ctx context.Context, seen investments.ImportPreview) {
 	file.Stamp = seen.Stamp
 	a.do.Run(design.RunOpts{
 		Do:   func(ctx context.Context) (kernel.Receipt, error) { return a.page.area.Import(ctx, file) },
-		Done: kit.Lit(plural(ctx, "web.investments.import.saved", seen.Count)),
+		Done: kit.Lit(design.Plural(ctx, "web.investments.import.saved", seen.Count)),
 		Then: func(kernel.Receipt) { a.saved.Set(true); a.page.close() },
 	})
 }

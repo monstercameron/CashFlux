@@ -6,6 +6,8 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -36,6 +38,9 @@ func currencyOf(d draft) string { return d.Amount.Currency }
 func (f budgetForm) fields(m *validate.TypedForm[draft], adds bool) []widgets.FormField[draft] {
 	category, amount := field("categories", "category"), field("amount", "amount")
 	category.Help, amount.Required = kit.Msg("web.budgets.form.categoryHelp"), true
+	if f.goneCategory {
+		category.Help = kit.Msg("web.budgets.form.categoryGone")
+	}
 	main := func(d draft) string { return d.Main }
 	setMain := func(d *draft, v string) { d.Main = v }
 	pick := design.PickInput(m, category, main, setMain, f.offered, design.Free)
@@ -71,16 +76,14 @@ func (f budgetForm) usualHintField(m *validate.TypedForm[draft]) widgets.FormFie
 					also: fmt.Sprint(d.Also), tags: fmt.Sprint(d.Tags), saving: d.Saving,
 				}
 			}
-			res := rx.NewResourceSource(ctx, nowKey, func(ctx context.Context, _ key) (*money.Money, error) {
-				return f.usualAmount(ctx, m.Peek())
-			}, rx.WithKeepPrevious[*money.Money]())
+			res := design.ReadBy(ctx, nowKey, func(ctx context.Context, _ key) (*money.Money, error) { return f.usualAmount(ctx, m.Peek()) })
 			hasUsual := func(t *rx.Track) bool {
-				u, ok := res.Data(t)
+				u, ok := res.Get(t)
 				return ok && u != nil && u.IsPositive()
 			}
 			return h.If(hasUsual, func(ctx context.Context) h.Node {
 				useAmount := func() {
-					u, ok := res.Data(rx.Untracked())
+					u, ok := res.Get(rx.Untracked())
 					if !ok || u == nil {
 						return
 					}
@@ -91,7 +94,7 @@ func (f budgetForm) usualHintField(m *validate.TypedForm[draft]) widgets.FormFie
 				}
 				return design.FieldHintRow(ctx,
 					h.Span(h.Text(func(t *rx.Track) string {
-						u, ok := res.Data(t)
+						u, ok := res.Get(t)
 						if !ok || u == nil {
 							return ""
 						}
@@ -101,7 +104,7 @@ func (f budgetForm) usualHintField(m *validate.TypedForm[draft]) widgets.FormFie
 						Common:  kit.Common{ID: "use-usual", Size: kit.SizeSm, Attrs: []h.Item{design.FlushStart()}},
 						Variant: kit.Ghost,
 						Label: kit.Fn(func(t *rx.Track) string {
-							u, ok := res.Data(t)
+							u, ok := res.Get(t)
 							if !ok || u == nil {
 								return ""
 							}
@@ -249,6 +252,16 @@ func words(all []string) []kit.Option {
 func (f budgetForm) carrying(m *validate.TypedForm[draft]) []widgets.FormField[draft] {
 	most := field("carryPeriods", "carryMax")
 	most.Help = kit.Msg("web.budgets.form.carryMaxHelp")
+	most.Validate = func(text string, _ func(string) string) kit.Text {
+		trimmed := strings.TrimSpace(text)
+		if trimmed == "" {
+			return kit.Text{}
+		}
+		if n, err := strconv.Atoi(trimmed); err != nil || n < 1 {
+			return kit.Msg("web.budgets.form.carryMaxMin")
+		}
+		return kit.Text{}
+	}
 	envelope := func(d draft) bool { return cmp.Or(d.Method, f.method) == budgets.Envelope }
 	most.Hidden = only(m, func(d draft) bool { return d.CarryOver || envelope(d) })
 	carry := field("carry", "carry")

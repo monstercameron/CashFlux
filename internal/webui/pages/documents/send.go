@@ -95,15 +95,18 @@ func (s *sending) ask(ctx context.Context, o documents.Offer, again func()) h.No
 	if o.Cost != nil {
 		cost = i18n.T(ctx, "web.documents.send.about", i18n.Str("amount", design.AmountText(*o.Cost)))
 	}
+	facts := []design.FactItem{
+		{Term: kit.Msg("web.documents.send.what"), Value: i18n.T(ctx, "web.documents.send.what."+what, i18n.Str("size", design.Bytes(ctx, o.Size)))},
+		{Term: kit.Msg("web.documents.send.cost"), Value: cost},
+	}
+	// Nobody is chosen yet while AI is off or has no key.
+	if o.Service != "" {
+		to := i18n.T(ctx, "web.documents.send.through."+string(o.Through), i18n.Str("service", o.Service))
+		facts = append([]design.FactItem{{Term: kit.Msg("web.documents.send.to"), Value: to}}, facts...)
+	}
 	return stack(ctx, "",
 		func(ctx context.Context) h.Node { return h.P(reason.Nodes(ctx)) },
-		func(ctx context.Context) h.Node {
-			return design.Facts(ctx, []design.FactItem{
-				{Term: kit.Msg("web.documents.send.to"), Value: i18n.T(ctx, "web.documents.send.through."+string(o.Through), i18n.Str("service", o.Service))},
-				{Term: kit.Msg("web.documents.send.what"), Value: i18n.T(ctx, "web.documents.send.what."+what, i18n.Str("size", design.Bytes(ctx, o.Size)))},
-				{Term: kit.Msg("web.documents.send.cost"), Value: cost},
-			})
-		},
+		func(ctx context.Context) h.Node { return design.Facts(ctx, facts) },
 		func(ctx context.Context) h.Node { return h.P(kit.Msg("web.documents.send.care." + what).Node(ctx)) },
 		s.refusal,
 		func(context.Context) h.Node {
@@ -137,7 +140,7 @@ func (s *sending) buttons(ctx context.Context, o documents.Offer, again func()) 
 		items = append(items, blocked(o))
 	default: // what is in the way is in the settings
 		items = append(items, blocked(o), func(ctx context.Context) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "setup"}, Label: kit.Msg("web.documents.send.settings"), Href: aiSettings})
+			return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "setup"}, Label: kit.Msg("web.documents.send.settings"), Href: aiSettings})
 		})
 	}
 	switch {
@@ -224,7 +227,7 @@ func (s *sending) send(o documents.Offer, again func()) {
 			s.close()
 			return
 		}
-		sayOthers(ctx, outcome.Others)
+		sayOthers(ctx, outcome)
 		if s.onRead != nil {
 			s.onRead(outcome)
 			return

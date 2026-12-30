@@ -229,7 +229,7 @@ func (e *example) Category(_ context.Context, id string) (categories.Details, er
 
 func (e *example) Form(_ context.Context, id, partOfID string) (categories.Form, error) {
 	defer e.lock()()
-	out := categories.Form{CanEdit: true, CanAsk: true, Glyphs: slices.Clone(exampleGlyphs), TaxLines: exampleLines, Draft: categories.Draft{Kind: categories.Spending}}
+	out := categories.Form{CanEdit: true, Glyphs: slices.Clone(exampleGlyphs), TaxLines: exampleLines, Draft: categories.Draft{Kind: categories.Spending}}
 	if part := e.find(partOfID); id == "" && part >= 0 {
 		out.Draft.PartOfID, out.Draft.Kind = partOfID, e.items[part].side()
 	}
@@ -242,6 +242,7 @@ func (e *example) Form(_ context.Context, id, partOfID string) (categories.Form,
 	}
 	i := e.items[at]
 	out.Draft = categories.Draft{ID: id, Stamp: i.stamp, Name: i.name, Kind: i.side(), PartOfID: i.in, Deductible: i.deductible, TaxLine: i.line, Icon: i.icon}
+	out.CanAsk = i.icon == ""
 	return out, nil
 }
 
@@ -278,6 +279,10 @@ func (e *example) Edit(_ context.Context, d categories.Draft) (kernel.Receipt, e
 		return kernel.Receipt{}, kernel.ErrNotFound
 	}
 	return kernel.Receipt{}, e.put(e.items[at], d)
+}
+
+func (*example) TryEdit(context.Context, categories.Draft) (categories.EditEffects, error) {
+	return categories.EditEffects{}, nil
 }
 
 // put saves a draft over a record.
@@ -392,6 +397,24 @@ func (e *example) Merge(_ context.Context, m categories.Merge) (categories.Merge
 	}
 	out := categories.Merged{ID: into.id, Name: into.name}
 	e.drop(gone.id, into.id)
+	return out, nil
+}
+
+// TryMerge says how much moves, and which budgets then count the same spending.
+func (e *example) TryMerge(_ context.Context, m categories.Merge) (categories.Effects, error) {
+	defer e.lock()()
+	from, into := e.find(m.FromID), e.find(m.Into.ID)
+	if from < 0 || into < 0 || from == into {
+		return categories.Effects{}, nil
+	}
+	gone, stays := e.items[from], e.items[into]
+	out := categories.Effects{From: gone.name, Into: stays.name, Transactions: gone.count}
+	budget := func(i item) int {
+		return slices.IndexFunc(i.uses, func(u categories.Use) bool { return u.Kind == categories.UsedByBudget })
+	}
+	if one, other := budget(gone), budget(stays); one >= 0 && other >= 0 {
+		out.Double = []string{gone.uses[one].Name, stays.uses[other].Name}
+	}
 	return out, nil
 }
 

@@ -36,20 +36,27 @@ func (p *page) alerts(ctx context.Context) h.Node {
 	top := section{viewOnly: func(t *rx.Track) bool { now, ok := data.Get(t); return ok && !now.CanEdit }}
 	return h.Fragment(
 		top.draw(ctx, design.Load(ctx, design.LoadOpts[settings.Alerts]{Data: data, Lines: 8, View: p.rules})),
-		p.drawer(ctx, data.Ready, func(id string) kit.Text {
+		drawerOf(ctx, p, data, func(id string) kit.Text {
 			switch id {
 			case agesDrawer:
 				return kit.Msg("web.settings.ages")
 			case quietDrawer:
 				return kit.Msg("web.settings.quiet")
 			}
-			return kit.Msg(alertKey(kindOf(id)))
-		}, func(ctx context.Context, id string, close func()) h.Node {
-			now := data.Peek()
+			return kit.Fn(func(t *rx.Track) string {
+				now, _ := data.Get(t)
+				if !slices.ContainsFunc(now.Rules, func(r settings.AlertRule) bool { return r.Kind == kindOf(id) }) {
+					return title(alerts).Getter(ctx)(t) // the address names no alert that there is
+				}
+				return i18n.T(ctx, alertKey(kindOf(id)))
+			})
+		}, func(id string, a, b settings.Alerts) bool {
+			return a.CanEdit == b.CanEdit && (id == agesDrawer && sameAgeKinds(a.Ages, b.Ages) || design.Same(a, b))
+		}, func(ctx context.Context, now settings.Alerts, id string, close func()) h.Node {
 			i := slices.IndexFunc(now.Rules, func(r settings.AlertRule) bool { return r.Kind == kindOf(id) })
 			switch {
 			case !now.CanEdit:
-				return design.Gone(ctx, close)
+				return viewOnlyDrawer(ctx, close)
 			case id == agesDrawer:
 				return p.ages(ctx, design.Field(data, func(a settings.Alerts) []settings.Age { return a.Ages }), close)
 			case id == quietDrawer:
@@ -115,12 +122,12 @@ func (p *page) ruleRow(ctx context.Context, rule settings.AlertRule, canEdit boo
 	case settings.AsksAmount:
 		row.Detail = i18n.T(ctx, alertKey(rule.Kind)+".limit", i18n.Str("amount", design.AmountText(*rule.Limit)))
 	case settings.AsksDays:
-		row.Detail = i18n.Plural(ctx, "web.settings.alert.before", float64(rule.Days), i18n.Int("count", rule.Days))
+		row.Detail = design.Plural(ctx, "web.settings.alert.before", rule.Days)
 	case settings.AsksRhythm:
 		row.Detail = i18n.T(ctx, "web.settings.rhythm."+string(rule.Rhythm))
 	}
 	if rule.Member != "" {
-		row.Note = i18n.T(ctx, "web.settings.alert.for", i18n.Str("name", rule.Member))
+		row.Note = i18n.T(ctx, "web.settings.alert.for", design.Named("name", rule.Member))
 	}
 	if rule.Doubt != nil {
 		row.Note, row.NoteTone = i18n.T(ctx, "web.settings.alert.doubt", i18n.Str("amount", design.AmountText(*rule.Doubt))), design.Watch
@@ -152,7 +159,7 @@ func (p *page) alertForm(ctx context.Context, all settings.Alerts, rule settings
 		Kind: rule.Kind, On: rule.On, Limit: rule.Limit, Days: rule.Days, Rhythm: rule.Rhythm, MemberID: rule.MemberID, Stamp: rule.Stamp,
 	}
 	return design.Editor(ctx, design.EditorOpts[settings.AlertEdit]{
-		Initial: initial, Close: close, SaveLabel: kit.Msg("web.settings.alert.save"), Saved: kit.Msg("web.settings.alert.saved"),
+		Initial: initial, Stored: true, Close: close, SaveLabel: kit.Msg("web.settings.alert.save"), Saved: kit.Msg("web.settings.alert.saved"),
 		Save: func(ctx context.Context, edit settings.AlertEdit) (kernel.Receipt, error) {
 			return p.then(p.area.SetAlert(ctx, edit))
 		},
@@ -205,7 +212,7 @@ func (p *page) quiet(ctx context.Context, now settings.Quiet, close func()) h.No
 		}
 	}
 	return design.Editor(ctx, design.EditorOpts[settings.Quiet]{
-		Initial: now, Close: close, SaveLabel: kit.Msg("web.settings.quiet.save"), Saved: kit.Msg("web.settings.quiet.saved"),
+		Initial: now, Stored: true, Close: close, SaveLabel: kit.Msg("web.settings.quiet.save"), Saved: kit.Msg("web.settings.quiet.saved"),
 		Save: func(ctx context.Context, quiet settings.Quiet) (kernel.Receipt, error) {
 			return p.then(p.area.SetQuiet(ctx, quiet))
 		},
@@ -229,23 +236,43 @@ func minutesOf(text string) int {
 	return hours*60 + minutes
 }
 
+func sameAgeKinds(a, b []settings.Age) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].AccountType != b[i].AccountType {
+			return false
+		}
+	}
+	return true
+}
+
 // ages sets for each kind of account when its balance is old.
 func (p *page) ages(ctx context.Context, now rx.Getter[[]settings.Age], close func()) h.Node {
 	return design.Record(ctx, design.RecordOpts{
 		Answer: rx.Const([]design.Sentence{design.Say("web.settings.ages.text")}),
 		Sections: []design.Section{{Title: kit.Msg("web.settings.ages.kinds"), Body: func(ctx context.Context) h.Node {
 			var parts []func(context.Context) h.Node
-			for i, age := range now(rx.Untracked()) {
+			for _, age := range now(rx.Untracked()) {
+				kind := age.AccountType
+				fallback := strconv.Itoa(age.Days)
 				parts = append(parts, func(ctx context.Context) h.Node {
-					value, change := saved(ctx, p, func(t *rx.Track) string { return strconv.Itoa(now(t)[i].Days) }, func(ctx context.Context, want string) (kernel.Receipt, error) {
+					value, change := saved(ctx, p, func(t *rx.Track) string {
+						all := now(t)
+						if j := slices.IndexFunc(all, func(a settings.Age) bool { return a.AccountType == kind }); j >= 0 {
+							return strconv.Itoa(all[j].Days)
+						}
+						return fallback
+					}, func(ctx context.Context, want string) (kernel.Receipt, error) {
 						days, err := strconv.Atoi(want)
 						if err != nil {
 							return kernel.Receipt{}, err
 						}
-						return p.area.SetAge(ctx, age.AccountType, days)
+						return p.area.SetAge(ctx, kind, days)
 					})
 					return kit.Select(ctx, kit.SelectOpts{
-						Common: kit.Common{ID: "age-" + age.AccountType}, Label: kit.Msg("web.settings.kind." + age.AccountType),
+						Common: kit.Common{ID: "age-" + kind}, Label: kit.Msg("web.settings.kind." + kind),
 						Value: value, OnChange: change, Options: ageOptions(ctx, age.Days),
 					})
 				})
@@ -263,7 +290,7 @@ func ageOptions(ctx context.Context, now int) []kit.Option {
 	}
 	out := []kit.Option{{Value: strconv.Itoa(settings.AgeNever), Label: kit.Msg("web.settings.ages.never")}}
 	for _, n := range days {
-		out = append(out, kit.Option{Value: strconv.Itoa(n), Label: kit.Lit(i18n.Plural(ctx, "web.settings.ages.days", float64(n), i18n.Int("count", n)))})
+		out = append(out, kit.Option{Value: strconv.Itoa(n), Label: kit.Lit(design.Plural(ctx, "web.settings.ages.days", n))})
 	}
 	return out
 }

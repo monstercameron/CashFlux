@@ -5,12 +5,15 @@ package design
 import (
 	"context"
 	"sync/atomic"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/stopgap"
 )
 
 // Data is something a page reads from the kernel. It loads again after every commit and keeps
@@ -44,19 +47,53 @@ type rawData struct {
 	// fails: monstercameron/GoWebFrameWerks#212.
 	last   *rx.Signal[*rawBox]
 	closed atomic.Bool
+	// asked is the key of the last question, nil before the first.
+	asked atomic.Pointer[any]
 }
 
+// painted waits until the browser has painted. It is a variable for the tests.
+var painted = stopgap.Painted
+
+// another notes what is asked, and reports whether that changed while an answer shows, which is what a tap
+// or a typed letter does. The answer to a tap is what it changes on the page at once. Without a pause the
+// question would be worked out before the browser can show that, as part of the tap.
+func (r *rawData) another(key any) bool {
+	before := r.asked.Swap(&key)
+	return before != nil && *before != key && r.last.Peek() != nil
+}
+
+// After a read that took longRead the browser gets a turn before the answer is drawn, so that working it
+// out and drawing it are two short pauses and not a long one. A quicker answer is drawn at once: the
+// placeholder of a page must not flash up for what is already there.
+const longRead = 30 * time.Millisecond
+
 func newRawData(ctx context.Context, by func(*rx.Track) any, query func(context.Context, any) (any, error)) *rawData {
-	commits := Use(ctx).refresh.version
+	rt := Use(ctx)
+	commits := rt.refresh.version
 	source := func(t *rx.Track) rawKey { return rawKey{commits.Get(t), by(t)} }
 	r := &rawData{last: rx.New[*rawBox](nil)}
 	r.resource = rx.NewResourceSource(ctx, source, func(ctx context.Context, k rawKey) (*rawBox, error) {
+		if r.another(k.key) {
+			if err := painted(ctx); err != nil {
+				return nil, err
+			}
+		}
+		long := time.NewTimer(longRead)
+		defer long.Stop()
 		value, err := query(ctx, k.key)
 		if err != nil {
 			return nil, err
 		}
+		select {
+		case <-long.C:
+			if err := giveTurn(ctx); err != nil {
+				return nil, err
+			}
+		default:
+		}
 		return &rawBox{value: value}, nil
 	})
+	Loading(ctx, r.resource.IsLoading)
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		if r.closed.Load() {
 			return
@@ -74,9 +111,38 @@ func newRawData(ctx context.Context, by func(*rx.Track) any, query func(context.
 	return r
 }
 
+// Loading makes ReadsPending know of something that loads without Read or ReadBy, until the part of ctx is gone.
+func Loading(ctx context.Context, now rx.Getter[bool]) {
+	reads := &Use(ctx).reads
+	// An answer is there a moment before the page is drawn with it. What the page last saw changes with the drawing.
+	var seen atomic.Bool
+	rx.WatchSync(ctx, func(t *rx.Track) { seen.Store(now(t)) })
+	reads.Store(&seen, func() bool { return seen.Load() || now(rx.Untracked()) })
+	rx.OnCleanup(ctx, func() { reads.Delete(&seen) })
+}
+
+// ReadsPending reports whether anything on the page is loading, the first time or again, or is there and not drawn
+// yet, or a command still holds back what will be read after it.
+func (r *Runtime) ReadsPending() bool {
+	pending := r.refresh.holds.Peek() > 0
+	r.reads.Range(func(_, loading any) bool {
+		now, _ := loading.(func() bool)
+		pending = pending || now()
+		return !pending
+	})
+	return pending
+}
+
 func (r *rawData) ready(t *rx.Track) bool { return r.last.Get(t) != nil }
 func (r *rawData) reload()                { r.resource.Refetch() }
 func (r *rawData) err(t *rx.Track) error  { return r.resource.Err(t) }
+
+// reoffered loads what a control offers, and loads it again after every commit.
+func reoffered[T any](ctx context.Context, query func(context.Context) (T, error)) *rx.Resource[T] {
+	found := rx.NewResourceSource(ctx, Use(ctx).refresh.version.Get, func(ctx context.Context, _ uint64) (T, error) { return query(ctx) }, rx.WithKeepPrevious[T]())
+	Loading(ctx, found.IsLoading)
+	return found
+}
 
 // Read loads data with a query that takes no arguments.
 func Read[T any](ctx context.Context, query func(context.Context) (T, error)) *Data[T] {
@@ -101,6 +167,21 @@ func ReadNow[T any](ctx context.Context, query func(context.Context) (T, error))
 func ReadBy[K comparable, T any](ctx context.Context, by rx.Getter[K], query func(context.Context, K) (T, error)) *Data[T] {
 	return &Data[T]{raw: newRawData(ctx, func(t *rx.Track) any { return by(t) }, func(ctx context.Context, k any) (any, error) {
 		return query(ctx, k.(K))
+	})}
+}
+
+// alertsKey is the value a query of ReadAlertsBy depends on, with the state of the alerts.
+type alertsKey struct {
+	alerts uint64
+	by     any
+}
+
+// ReadAlertsBy is ReadBy for what shows alerts. Other data is not read again for a commit that changed
+// only alerts.
+func ReadAlertsBy[K comparable, T any](ctx context.Context, by rx.Getter[K], query func(context.Context, K) (T, error)) *Data[T] {
+	alerts := Use(ctx).refresh.alerts
+	return &Data[T]{raw: newRawData(ctx, func(t *rx.Track) any { return alertsKey{alerts.Get(t), by(t)} }, func(ctx context.Context, k any) (any, error) {
+		return query(ctx, k.(alertsKey).by.(K))
 	})}
 }
 
@@ -210,7 +291,8 @@ func (l loadView) state(t *rx.Track) loadState {
 }
 
 func (l loadView) draw(ctx context.Context) h.Node {
-	problem := func(ctx context.Context) h.Node { return loadFailed(ctx, l.err(rx.Untracked()), l.again) }
+	hold, _ := ctx.Value(drawerHoldKey{}).(*drawerHold)
+	problem := func(ctx context.Context) h.Node { return LoadFailed(ctx, l.err(rx.Untracked()), l.again) }
 	return h.Key(l.state, func(ctx context.Context, s loadState) h.Node {
 		switch s {
 		case failed:
@@ -218,19 +300,18 @@ func (l loadView) draw(ctx context.Context) h.Node {
 		case empty:
 			return EmptyState(ctx, *l.none)
 		case ready:
+			if hold != nil {
+				rx.AfterCommit(ctx, hold.notifyLoaded)
+			}
 			return h.Fragment(h.If(func(t *rx.Track) bool { return l.err(t) != nil }, problem), l.view(ctx))
 		}
 		return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: max(l.lines, 1)})
 	})
 }
 
-// LoadFailed renders the app's standard inline error notice with a retry action for a read that
-// failed outside Load (such as a deferred opening summary or side-column suggestions).
+// LoadFailed says that something could not be read, and offers to try again. Load shows it by itself; it is for
+// what is read outside of Load, such as the record of a drawer.
 func LoadFailed(ctx context.Context, err error, retry func()) h.Node {
-	return loadFailed(ctx, err, retry)
-}
-
-func loadFailed(ctx context.Context, err error, retry func()) h.Node {
 	return Notice(ctx, widgets.AlertOpts{
 		Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.load.failed"), Text: kit.Lit(Use(ctx).Problem(err)),
 		Actions: []widgets.Action{{ID: "retry", Label: kit.Msg("web.load.retry"), Variant: kit.Secondary, OnClick: retry}},

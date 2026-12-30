@@ -7,12 +7,11 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/coverformula"
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -35,8 +34,10 @@ func (s service) Cover(ctx context.Context, cover Cover) (kernel.Receipt, error)
 		planned := maps.Clone(stored)
 		touched := make(map[string]bool)
 		for _, move := range cover.Moves {
-			if _, err := kernel.RequireStamp(tx, kernel.Budgets, move.ToID, move.Stamp); err != nil {
+			if b, err := kernel.RequireStamp(tx, kernel.Budgets, move.ToID, move.Stamp); err != nil {
 				return err
+			} else if !b.EndedOn.IsZero() {
+				return kernel.ErrNotFound
 			}
 			if err := applyMove(planned, touched, move, cover.ForGood, figures); err != nil {
 				return err
@@ -45,18 +46,9 @@ func (s service) Cover(ctx context.Context, cover Cover) (kernel.Receipt, error)
 		for _, id := range slices.Sorted(maps.Keys(touched)) {
 			b, before := planned[id], stored[id].WithBaseCurrency(in.base)
 			if cover.ForGood {
-				own := in.of(before)
-				base, err := budgeting.BudgetBaseAt(before, own.start(before.Period))
-				if err != nil {
-					return err
-				}
 				covered := b.CoveredAt
-				if b.Limit != base {
-					if b, err = budgeting.LimitFrom(before, b.Limit.Amount, own.day, in.weekStart, in.payday); err != nil {
-						return err
-					}
-				} else {
-					b = before
+				if b, err = in.movedForGood(before, b.Limit); err != nil {
+					return err
 				}
 				b.CoveredAt = covered
 			}
@@ -66,6 +58,28 @@ func (s service) Cover(ctx context.Context, cover Cover) (kernel.Receipt, error)
 		}
 		return nil
 	})
+}
+
+// movedForGood changes a budget for good by what the moves changed the amount of its period on the day by. limit
+// is that amount after them.
+func (c calendar) movedForGood(b domain.Budget, limit money.Money) (domain.Budget, error) {
+	start, end := c.of(b).rangeOf(b)
+	base, err := budgeting.BaseInPeriod(b, start, end)
+	if err != nil {
+		return b, err
+	}
+	more, err := limit.Sub(base)
+	if err != nil || more.IsZero() {
+		return b, err
+	}
+	amount, err := c.standing(b)
+	if err == nil {
+		amount, err = amount.Add(more)
+	}
+	if err != nil {
+		return b, err
+	}
+	return c.newAmount(b, amount.Amount)
 }
 
 // applyMove changes the budgets a move touches in planned. Each move sees the ones before it, so
@@ -90,12 +104,13 @@ func applyMove(planned map[string]domain.Budget, touched map[string]bool, move M
 
 func checkMove(planned map[string]domain.Budget, to domain.Budget, move Move, forGood bool, in budgeting.ViewInput) error {
 	var problems kernel.Problems
-	if to.IsSaving() || (len(move.From) == 0) == move.FromNext.IsZero() {
+	if to.IsSaving() || to.TrackingOnly || (len(move.From) == 0) == move.FromNext.IsZero() {
 		problems.Add("", ProblemSource)
 	}
+	notBegun(&problems, to, in.Period)
 	if !move.FromNext.IsZero() {
 		switch {
-		case in.Carries(to) || in.PoolRollover || forGood:
+		case in.CarriesOn(to, in.Period.Own(to).Anchor) || in.PoolRollover || forGood:
 			problems.Add("", ProblemFromNext, to.Name)
 		case move.FromNext.Currency != to.Limit.Currency:
 			problems.Add("", ProblemCurrency, to.Limit.Currency)
@@ -108,7 +123,7 @@ func checkMove(planned map[string]domain.Budget, to domain.Budget, move Move, fo
 		from, exists := planned[id]
 		from = from.WithBaseCurrency(in.Base)
 		switch {
-		case !exists || id == move.ToID || from.IsSaving():
+		case !exists || id == move.ToID || from.IsSaving() || from.TrackingOnly:
 			problems.Add("", ProblemSource)
 			continue
 		case amount.Currency != to.Limit.Currency || from.Limit.Currency != to.Limit.Currency:
@@ -125,9 +140,11 @@ func checkMove(planned map[string]domain.Budget, to domain.Budget, move Move, fo
 		}
 		free := funds.Free
 		if forGood {
-			fromStart, _ := budgeting.PeriodRangeAnchored(from.Period, in.Period.Own(from).Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
-			if base, err := budgeting.BudgetBaseAt(from, fromStart); err == nil && base.Amount-1 < free.Amount {
-				free = money.New(max(base.Amount-1, 0), free.Currency)
+			fromStart, fromEnd := budgeting.RangeOn(from, in.Period.Own(from).Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
+			base, err := budgeting.BaseInPeriod(from, fromStart, fromEnd)
+			standing, standingErr := budgeting.StandingAmount(from, in.Period.Own(from).Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
+			if err == nil && standingErr == nil {
+				free.Amount = min(free.Amount, max(min(base.Amount, standing.Amount)-1, 0)) // Something has to stay in every later period.
 			}
 		}
 		if amount.Amount > free.Amount {
@@ -151,40 +168,31 @@ func coverProblem(err error, name string) error {
 	return problems.Err()
 }
 
-// formulas gives cover formulas the household's figures for the month of the day.
-func (c calendar) formulas(r kernel.Reader) (coverformula.Context, error) {
+// formulas gives the formulas of a cover the figures of the month of the day, by the names and with the values
+// that Studio and automations have.
+func (c calendar) formulas(r kernel.Reader, cover domain.RecurringCover) (coverformula.Context, error) {
 	figures, err := c.figures(r)
 	if err != nil {
 		return coverformula.Context{}, err
 	}
-	data := engineenv.Data{
-		Ledger: *figures.Ledger, Transactions: figures.Transactions, Recurring: figures.Recurring, Categories: figures.Categories,
-		Rates: c.rates, Now: c.now, WeekStart: c.weekStart,
+	out := coverformula.Context{
+		Txns: *figures.Ledger, Accounts: figures.Accounts, Rates: c.rates, Now: c.now, WeekStart: c.weekStart, PayCycleAnchor: c.payday,
+		Categories: figures.Categories, Recurring: figures.Recurring, PoolRollover: c.pooled, HouseholdMethod: c.method,
+		StillDue: figures.StillDue, Given: figures.Given, Matched: figures.Matched,
 	}
-	data.PeriodStart, data.PeriodEnd = dateutil.MonthRange(c.day)
-	for _, load := range []func() error{
-		func() (err error) { data.Accounts, err = kernel.List(r, kernel.Accounts); return },
-		func() (err error) { data.Members, err = kernel.List(r, kernel.Members); return },
-		func() (err error) { data.Budgets, err = kernel.List(r, kernel.Budgets); return },
-		func() (err error) { data.Goals, err = kernel.List(r, kernel.Goals); return },
-		func() (err error) { data.Earmarks, err = kernel.List(r, kernel.Earmarks); return },
-		func() (err error) { data.Tasks, err = kernel.List(r, kernel.Tasks); return },
-		func() (err error) { data.CustomDefs, err = kernel.List(r, kernel.CustomFields); return },
-		func() (err error) { data.Molecules, err = kernel.List(r, kernel.Molecules); return },
-		func() error {
-			payable, err := kernelread.Payable(r, c.now)
-			data.Settled, data.Rest, data.Behind = payable.Settled, payable.Rest, payable.Behind
-			data.Dealt, data.Refunds = payable.Dealt, payable.Refunds
-			return err
-		},
-		func() (err error) { data.Keep, err = kernelread.AmountToKeep(r, c.rates); return },
-	} {
-		if err := load(); err != nil {
-			return coverformula.Context{}, err
-		}
+	written := strings.TrimSpace(cover.AmountFormula) != "" ||
+		slices.ContainsFunc(cover.Sources, func(s domain.CoverShare) bool { return strings.TrimSpace(s.WeightFormula) != "" })
+	if !written {
+		return out, nil
 	}
-	return coverformula.Context{
-		Base: engineenv.Vars(data), Txns: *figures.Ledger, Rates: c.rates, Now: c.now, WeekStart: c.weekStart,
-		PayCycleAnchor: c.payday, Defs: data.CustomDefs, Categories: data.Categories, Recurring: data.Recurring, PoolRollover: c.pooled, HouseholdMethod: c.method,
-	}, nil
+	if out.Defs, err = kernel.List(r, kernel.CustomFields); err != nil {
+		return coverformula.Context{}, err
+	}
+	names, err := kernelread.Conditions(r, c.moment)
+	if err != nil {
+		return coverformula.Context{}, err
+	}
+	out.Base = names.Vars
+	out.Calls, err = kernelread.Calls(r)
+	return out, err
 }

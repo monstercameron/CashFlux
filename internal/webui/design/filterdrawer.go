@@ -4,9 +4,11 @@ package design
 
 import (
 	"context"
+	"net/url"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -25,8 +27,21 @@ func (f *filters) drawer(ctx context.Context, _ string, close func()) h.Node {
 	if f.Views != nil {
 		items = append(items, f.views(ctx))
 	}
+	fallback := i18n.BindT(ctx, "web.picture.stop.done")
+	badAmount := func(t *rx.Track) bool { return f.badAmounts != nil && f.badAmounts.Get(t) }
+	doneLabel := func(t *rx.Track) string {
+		if badAmount(t) {
+			return fallback(t)
+		}
+		if f.Matches != nil {
+			if text := f.Matches(t); text != "" {
+				return text
+			}
+		}
+		return fallback(t)
+	}
 	return h.Div(append(items, Button(ctx, kit.ButtonOpts{
-		Common: kit.Common{ID: "filters-done"}, Label: kit.Fn(f.Matches), Block: true, OnClick: close,
+		Common: kit.Common{ID: "filters-done", Disabled: badAmount}, Label: kit.Fn(doneLabel), Block: true, OnClick: close,
 	}))...)
 }
 
@@ -59,7 +74,12 @@ func (f *filters) choice(ctx context.Context, filter Filter) h.Node {
 	chosen := rx.New("")
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		value := f.rc.Query(t, filter.ID)
-		if value == "" {
+		if filter.HideChip != nil && filter.HideChip(t) {
+			// When another word in the address overrides this filter, the filter appends an entry for it.
+			if options := filter.Options(t); len(options) > 0 {
+				value = options[len(options)-1].Value
+			}
+		} else if value == "" {
 			value = usual(t)
 		}
 		chosen.Set(value)
@@ -67,10 +87,28 @@ func (f *filters) choice(ctx context.Context, filter Filter) h.Node {
 	return kit.Select(ctx, kit.SelectOpts{
 		Common: kit.Common{ID: "filter-" + filter.ID}, Label: filter.Label, Value: chosen, OptionsFn: filter.Options,
 		OnChange: func(value string) {
+			if filter.HideChip != nil && filter.HideChip(rx.Untracked()) {
+				if options := filter.Options(rx.Untracked()); len(options) > 0 && value == options[len(options)-1].Value {
+					return
+				}
+			}
 			if value == usual(rx.Untracked()) {
 				value = ""
 			}
-			setWord(f.rc, filter.ID, value)
+			if len(filter.Clears) == 0 {
+				SetWord(f.rc, filter.ID, value)
+				return
+			}
+			rewrite(f.rc, func(words url.Values) {
+				if value == "" {
+					words.Del(filter.ID)
+				} else {
+					words.Set(filter.ID, value)
+				}
+				for _, key := range filter.Clears {
+					words.Del(key)
+				}
+			})
 		},
 	})
 }

@@ -8,11 +8,9 @@ import (
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
-	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -39,11 +37,11 @@ func (l *list) drawerKey(t *rx.Track) string {
 func (l *list) isSmart(t *rx.Track) bool { return l.rc.Query(t, smartKey) == smartValue }
 
 func (l *list) close() {
-	words := []string{design.OpenKey, "", smartKey, "", fileKey, "", sendKey, "", takeBackKey, "", paymentKey, ""}
+	keys := []string{design.OpenKey, smartKey, fileKey, sendKey, takeBackKey, paymentKey}
 	if l.rc.PeekQuery(design.OpenKey) == design.OpenNew {
-		words = append(words, accountKey, "")
+		keys = append(keys, accountKey)
 	}
-	l.open(words...)
+	design.CloseDrawer(l.rc, keys...)
 }
 
 func (l *list) drawer(ctx context.Context) h.Node {
@@ -56,10 +54,9 @@ func (l *list) drawer(ctx context.Context) h.Node {
 			case strings.HasPrefix(key, keyFile):
 				return l.adding(ctx, strings.TrimPrefix(key, keyFile))
 			case strings.HasPrefix(key, keySend):
-				if !l.data.Peek().CanEdit {
-					return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
-				}
-				return (&sending{imports: l.imports, id: strings.TrimPrefix(key, keySend), close: close}).draw(ctx)
+				return h.IfElse(func(t *rx.Track) bool { return l.canAdd(t) != onlyLooks }, func(ctx context.Context) h.Node {
+					return (&sending{imports: l.imports, id: strings.TrimPrefix(key, keySend), close: close}).draw(ctx)
+				}, func(ctx context.Context) h.Node { return cannotAdd(ctx, onlyLooks, "") })
 			case strings.HasPrefix(key, keyTakeBack):
 				return l.asking(ctx, strings.TrimPrefix(key, keyTakeBack), close)
 			}
@@ -73,9 +70,9 @@ func (l *list) drawerTitle(key string) kit.Text {
 	case key == design.OpenNew, strings.HasPrefix(key, keyFile):
 		return kit.Fn(func(t *rx.Track) string {
 			if l.isSmart(t) {
-				return i18n.T(l.ctx, "web.documents.smart.title")
+				return kit.Msg("web.documents.smart.title").Getter(l.ctx)(t)
 			}
-			return i18n.T(l.ctx, "web.documents.new")
+			return kit.Msg("web.documents.new").Getter(l.ctx)(t)
 		})
 	case strings.HasPrefix(key, keySend):
 		return kit.Msg("web.documents.send")

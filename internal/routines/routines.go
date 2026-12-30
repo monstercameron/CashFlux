@@ -11,6 +11,8 @@ package routines
 import (
 	"context"
 	"log/slog"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -55,10 +57,21 @@ type Options struct {
 	Alone func(ctx context.Context, name string, do func()) error
 	// Copies keeps the household as it was before debts are corrected. Without it none are.
 	Copies Copies
+	// TendFiles moves the contents of files that a restore left in the records to where files are kept, and
+	// notes which files are on this device. It says whether the household has to be saved. Nil means that
+	// neither is done.
+	TendFiles func(ctx context.Context) (bool, error)
+	// SealOlder stores one file of an early version anew, and says whether there are more. It changes
+	// nothing in the household, so nothing has to be saved. Nil means that there are none.
+	SealOlder func(ctx context.Context) (more bool, err error)
 	// Unsynced says whether other devices can have sent something that is not here yet, and how long to wait
 	// for it. Whoever sets it calls Look when everything has come in, also when that changed nothing. Nil means
 	// that there is no sync.
 	Unsynced func() (yes bool, wait time.Duration)
+	// NewDay is called when a new day has begun, once the app's own work of that day is done or has to wait, so
+	// that the pages are worked out again once and not after every step. It is also called when the app starts
+	// and when Wake finds the same day; whoever listens compares. It may be nil.
+	NewDay func()
 	// Raised hears of new alerts once they are saved. It may be nil.
 	Raised func(ctx context.Context, raised notifications.Raised)
 	// After runs f later, and never inside the call. Nil means time.AfterFunc.
@@ -81,10 +94,15 @@ type Routines struct {
 	host        *apphost.Host
 	wanted      wanted
 	planned     bool
-	waiting     bool   // there is a timer for the debts that wait for sync
-	day         string // on which it last looked for everything
-	cleared     string // the day on which the history was last cleared up
-	filesTidied string // the day on which unused stored files were last tidied up
+	planGen     uint64
+	waiting     bool      // there is a timer for what waits for sync
+	waitsUntil  time.Time // when the app's own work no longer waits for sync, zero while it does not wait
+	day         string    // on which it last looked for everything
+	told        string    // the day that NewDay was last called for
+	turning     string    // the day that NewDay is to be called for once the work is done
+	turned      time.Time // when that was noticed
+	cleared     string    // the day on which the history was last cleared up
+	filesTidied string    // the day on which unused stored files were last tidied up
 	asking      bool
 	asked       time.Time // when the helpers were last let do what is due
 }
@@ -92,7 +110,13 @@ type Routines struct {
 // wanted is what has to be looked at.
 type wanted struct {
 	alerts bool
+	files  bool // where the contents of files are
+	older  bool // whether there are more files of an early version
 	all    bool // everything else as well
+}
+
+func (w wanted) and(more wanted) wanted {
+	return wanted{alerts: w.alerts || more.alerts, files: w.files || more.files, older: w.older || more.older, all: w.all || more.all}
 }
 
 var _ kernel.Observer = (*Routines)(nil)
@@ -111,6 +135,9 @@ func New(o Options) *Routines {
 	if o.Unsynced == nil {
 		o.Unsynced = func() (bool, time.Duration) { return false, 0 }
 	}
+	if o.NewDay == nil {
+		o.NewDay = func() {}
+	}
 	if o.After == nil {
 		o.After = func(wait time.Duration, f func()) { time.AfterFunc(wait, f) }
 	}
@@ -124,7 +151,9 @@ func New(o Options) *Routines {
 func (r *Routines) Start(host *apphost.Host) {
 	r.mu.Lock()
 	r.host = host
+	r.told = r.today()
 	r.mu.Unlock()
+	r.o.NewDay() // the pages may have been opened before midnight
 	r.Look()
 	r.lookAtHelpers()
 	r.watch()
@@ -183,55 +212,127 @@ func (r *Routines) Look() { r.want(wanted{alerts: true, all: true}) }
 
 // Committed implements kernel.Observer. Records that came from elsewhere, another household and another
 // person can all mean that something is due. Viewing or settling alerts never changes alert inputs.
+// Undo, Redo, and whole-household kernel commands cancel pending follow-up work. An Undo and a Redo only have the
+// alerts looked for: a bill whose payment is taken back is late again, and alerts are no part of the books.
 func (r *Routines) Committed(_ context.Context, receipt kernel.Receipt) {
+	if !receipt.MayFollowUp() {
+		if receipt.Reverses || !strings.HasPrefix(receipt.Command, "device.") {
+			r.clearPending()
+			if !receipt.Whole && !strings.HasPrefix(receipt.Command, "notifications.") {
+				r.want(wanted{alerts: true})
+			}
+			return
+		}
+	}
 	switch receipt.Command {
 	case commandCheck,
 		"notifications.visit", "notifications.set-read", "notifications.snooze", "notifications.wake",
 		"notifications.dismiss", "notifications.dismiss-all", "notifications.restore", "notifications.clear-history":
 		return
 	}
-	r.want(wanted{alerts: true, all: receipt.Whole || !receipt.Changed()})
+	files := slices.ContainsFunc(receipt.Changes, func(c kernel.Change) bool { return c.Table == kernel.Artifacts.Table() })
+	r.want(wanted{alerts: true, files: files, all: receipt.Whole || !receipt.Changed()})
 }
 
 func (r *Routines) want(w wanted) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.wanted.alerts, r.wanted.all = r.wanted.alerts || w.alerts, r.wanted.all || w.all
+	r.wanted = r.wanted.and(w)
 	if r.host == nil || r.planned {
 		return
 	}
 	r.planned = true
-	r.o.After(settle, r.run)
+	gen := r.planGen
+	r.o.After(settle, func() { r.runPlanned(gen) })
+}
+
+func (r *Routines) clearPending() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.wanted = wanted{}
+	r.planned = false
+	r.planGen++
+}
+
+func (r *Routines) runPlanned(gen uint64) {
+	r.mu.Lock()
+	if r.planGen != gen {
+		r.mu.Unlock()
+		return
+	}
+	r.planned = false
+	r.mu.Unlock()
+	r.run()
 }
 
 // watch notices a new day and tries again what could not run.
 func (r *Routines) watch() {
 	r.o.After(between, func() {
-		r.mu.Lock()
-		host := r.host
-		today := r.today()
-		filesPending := host != nil && r.filesTidied != today
-		waits := r.wanted != wanted{} || r.cleared != today
-		fresh := r.day != today
-		r.mu.Unlock()
-		if !waits && filesPending && host.Kernel.Files() != nil && host.Kernel.Allows(kernel.Automatic) {
-			waits = true
-		}
-		switch {
-		case fresh:
-			r.Look()
-		case waits:
-			r.run()
-		}
-		r.lookAtHelpers()
+		r.notice()
 		r.watch()
 	})
+}
+
+// Wake looks at the clock at once, for when somebody comes back to the window or the computer slept: the next
+// look of watch can be a minute away then.
+func (r *Routines) Wake() {
+	r.mu.Lock()
+	begun := r.host != nil && r.told != r.today() && r.turning != r.today()
+	r.mu.Unlock()
+	if begun {
+		r.notice()
+	}
+}
+
+// notice does what is waiting, and everything when a new day has begun.
+func (r *Routines) notice() {
+	r.mu.Lock()
+	host := r.host
+	today := r.today()
+	filesPending := host != nil && r.filesTidied != today
+	waits := r.wanted != wanted{} || r.cleared != today
+	fresh := r.day != today
+	// The pages hear of the day when its work has ended, but no later than a look afterwards, whatever that
+	// work waits for.
+	now := r.host.Kernel.Now()
+	if r.told != today && r.turning != today {
+		r.turning, r.turned = today, now
+	}
+	tell := r.turning == today && (!fresh || now.Sub(r.turned) >= between)
+	r.mu.Unlock()
+	if tell {
+		r.tellDay()
+	}
+	if !waits && filesPending && host.Kernel.Files() != nil && host.Kernel.Allows(kernel.Automatic) {
+		waits = true
+	}
+	switch {
+	case fresh:
+		r.Look()
+	case waits:
+		r.run()
+	}
+	r.lookAtHelpers()
+}
+
+// tellDay tells whoever shows something that a new day has begun, once for each.
+func (r *Routines) tellDay() {
+	r.mu.Lock()
+	turning := r.turning != ""
+	if turning {
+		r.told, r.turning = r.turning, ""
+	}
+	r.mu.Unlock()
+	if turning {
+		r.o.NewDay()
+	}
 }
 
 func (r *Routines) today() string { return r.host.Kernel.Now().Format(time.DateOnly) }
 
 // run does what is wanted, if this window may. Otherwise it stays wanted.
 func (r *Routines) run() {
+	defer r.tellDay()
 	r.turn.Lock()
 	defer r.turn.Unlock()
 	r.mu.Lock()
@@ -259,10 +360,24 @@ func (r *Routines) work(ctx context.Context) {
 	now, tidy, tidyFiles, today := r.take()
 	may := r.host.Kernel.Allows(kernel.Automatic)
 	if now.all && may {
+		if left := r.waits(); left > 0 {
+			r.putBack(now)
+			r.lookAfter(left)
+			return
+		}
 		r.everything(ctx)
 	}
 	if tidy && may {
-		if _, err := r.host.Kernel.TrimHistory(ctx); err != nil {
+		if unsynced, wait := r.o.Unsynced(); unsynced {
+			// Do not prune history while unsent changes, an open conflict, or an unfinished
+			// opening sync exist; retry once sync catches up.
+			r.mu.Lock()
+			r.cleared = ""
+			r.mu.Unlock()
+			if wait > 0 {
+				r.lookAfter(wait)
+			}
+		} else if _, err := r.host.Kernel.TrimHistory(ctx); err != nil {
 			r.o.Log.WarnContext(ctx, "the history was not cleared up", "err", err)
 		}
 	}
@@ -278,10 +393,24 @@ func (r *Routines) work(ctx context.Context) {
 	if saved && len(raised.New) > 0 && r.o.Raised != nil {
 		r.o.Raised(ctx, raised)
 	}
+	if saved && (now.all || now.files) && may && r.free() {
+		r.tendFiles(ctx)
+	}
 	// Delete unused file contents only after every change (including TrimHistory) is saved to disk.
 	if saved && tidyFiles && may && r.free() {
 		r.tidyFiles(ctx, today)
 	}
+	if saved && (now.all || now.older) && r.free() {
+		r.sealOlder(ctx)
+	}
+}
+
+// putBack leaves everything wanted that take has returned, because it has to wait. The alerts wait as well: they would
+// warn of a bill that is booked a moment later. So do the helpers of the assistant, see idle.
+func (r *Routines) putBack(w wanted) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.wanted, r.day = r.wanted.and(w), ""
 }
 
 // take returns what is wanted and whether the history and unused stored files are to be cleared up.
@@ -294,7 +423,7 @@ func (r *Routines) take() (now wanted, tidy, tidyFiles bool, today string) {
 	hasFiles := r.host != nil && r.host.Kernel.Files() != nil
 	if now.all {
 		r.day = today
-	} else if r.day == today {
+	} else if r.day == today && now != (wanted{older: true}) {
 		if r.cleared != today {
 			r.cleared, tidy = today, true
 		}

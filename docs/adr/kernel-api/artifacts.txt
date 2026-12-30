@@ -4,6 +4,7 @@ const AlertDamaged
 const AlertFull
 const AlertMissing
 const Damaged
+const Elsewhere
 const FinalRestore
 const ForAccount
 const ForGoal
@@ -15,6 +16,7 @@ const Here
 const MaxAgain
 const MaxBytes
 const Missing
+const NotHere
 const NoticeDiffers
 const Other
 const PDF
@@ -39,6 +41,7 @@ const Sheet
 const ShowAccounts
 const ShowAll
 const ShowBroken
+const ShowElsewhere
 const ShowGoals
 const ShowImports
 const ShowPages
@@ -48,6 +51,7 @@ const SortName
 const SortNewest
 const SortSize
 const Unknown
+func Forget(tx *kernel.Tx, fileID string) error
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func Reactions() []kernel.Hook
@@ -189,6 +193,10 @@ type Opening struct {
 Filesint
 // Broken is how many of them are missing or damaged. It is zero when Closed.
 Brokenint
+// Elsewhere is how many are on another device only, and NotHere how many are on another device or
+// lost, when nobody can tell which. Nothing is wrong with them as far as the app knows, so there is no
+// Alert about them. Both are zero when Closed.
+Elsewhere, NotHereint
 // Bytes is the size of the files alone, not of the rest of CashFlux.
 Bytesint64
 // Unused is how many files nothing uses, the same ones as ShowUnused, and UnusedBytes their size.

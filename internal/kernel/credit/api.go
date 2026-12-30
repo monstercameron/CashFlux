@@ -9,9 +9,11 @@ package credit
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -25,8 +27,8 @@ type API interface {
 
 // View says whose cards to look at.
 type View struct {
-	// MemberID is a member, whose own cards count together with the shared ones. Empty is the whole
-	// household.
+	// MemberID is a member, whose own cards count together with the shared ones, or "none" for
+	// shared cards only. Empty is the whole household.
 	MemberID string
 }
 
@@ -41,9 +43,13 @@ type Page struct {
 	CanEdit, CanPay bool
 	// Member is the name of the member of the View, or "" for everybody.
 	Member string
-	Answer Answer
-	// Concerns are worst first: cards above their limit, the furthest above first, then payments that
-	// were not found, the latest due date first.
+	// SharedOnly is true when View.MemberID is "none" (shared cards only).
+	SharedOnly bool
+	Answer     Answer
+	// Late are the payments on the cards of the page that are late, by the rule of Bills, the one that waits longest
+	// first.
+	Late []Late
+	// Concerns are the cards above their limit, the furthest above first.
 	Concerns []Concern
 	// Cards are the counted ones first, most used first, then those that are not counted, by name.
 	Cards    []Card
@@ -82,7 +88,7 @@ type Answer struct {
 	Owed kernel.Total
 	// Pay is what brings every counted card down to the target, in the base currency. Only in High.
 	Pay kernel.Total
-	// PayExact is the same in the currency of the card when High is 1, else zero.
+	// PayExact is the same in the currency of the card when Above is 1, else zero.
 	PayExact money.Money
 	// Above is how many counted cards are above the target, and AboveCard the name of the only one.
 	Above     int
@@ -101,20 +107,19 @@ type ConcernKind string
 
 // The kinds of concerns.
 const (
-	// OverLimit is a card that owes more than its limit. Amount is how much more, Limit the limit and
-	// Pay what brings it down to the target.
+	// OverLimit is a card that owes more than its limit. Amount is how much more, which is what solves it, and
+	// Limit is the limit.
 	OverLimit ConcernKind = "overLimit"
-	// Unpaid is a card whose latest judged due date, Day, has no payment, and which still owes
-	// something, which is Amount. The payment may still be booked when Day is five days ago or less.
-	Unpaid ConcernKind = "unpaid"
 )
+
+// Late is a payment that is late.
+type Late = kernelread.Late
 
 // Concern is one thing that needs a decision. Its amounts are in the currency of the card.
 type Concern struct {
-	Kind               ConcernKind
-	AccountID, Name    string
-	Amount, Limit, Pay money.Money
-	Day                time.Time
+	Kind            ConcernKind
+	AccountID, Name string
+	Amount, Limit   money.Money
 }
 
 // State says how a card stands.
@@ -157,10 +162,15 @@ type Card struct {
 	Pay money.Money
 	// Closes is the next statement day, today included. Zero when it is not known.
 	Closes time.Time
-	// Due is the next payment day, today included. It is zero when nobody said on which day the card is
+	// Late are its payments that are late.
+	Late []Late
+	// Due is the next payment day, today included, or a day that has passed while its payment is open
+	// (matching Debt Plan and Bills). It is zero when nobody said on which day the card is
 	// paid, and when nothing is owed, unless the app books a payment for that day by itself all the
-	// same. DuePaid says that it is done, as Bills and Home say it: somebody marked it as paid, or at
-	// least the saved minimum came in for it. PaidOn is the day by which that had come in, and zero when
+	// same. It is the day of the bill that stands for the payment, when there is one.
+	//
+	// DuePaid says that it is done, as Bills and Home say it: somebody marked it as paid, or what the bill
+	// or else the card asks for came in for it. PaidOn is the day by which that had come in, and zero when
 	// somebody only marked it.
 	Due     time.Time
 	DuePaid bool
@@ -168,9 +178,11 @@ type Card struct {
 	// DueUnsure is money that came in for Due and that nothing explains: it may be the payment, and
 	// it may be a refund. Empty when DuePaid.
 	DueUnsure []Credit
-	// DueLeast is the smallest payment that is saved for the card, less what came in for Due while that is
-	// not enough, or Owed when that is less. It is nil without a Due or when nobody said.
+	// DueLeast is what Bills asks for on Due: what is left of the bill, or else of the smallest payment
+	// that is saved for the card, and never more than Owed. It is nil without a Due or when nobody said.
 	DueLeast *money.Money
+	// MissingMinimum is true when the card owes money and has a payment day but no saved minimum payment.
+	MissingMinimum bool
 	// Missing are the currencies without an exchange rate, for NoRate.
 	Missing []string
 }
@@ -232,6 +244,17 @@ type Credit struct {
 	Day                 time.Time
 	Amount              money.Money
 }
+
+// Credits is money of that kind, from one due date or several. Its methods need at least one.
+type Credits []Credit
+
+// Last returns the latest one.
+func (c Credits) Last() Credit { return slices.MaxFunc(c, byDay) }
+
+// Days returns the first and the last day on which any of it came in.
+func (c Credits) Days() (first, last time.Time) { return slices.MinFunc(c, byDay).Day, c.Last().Day }
+
+func byDay(x, y Credit) int { return x.Day.Compare(y.Day) }
 
 // Missed is a due date for which no payment was found. From and To are the days in which one was
 // looked for, both included.

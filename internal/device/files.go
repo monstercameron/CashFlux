@@ -8,10 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"strings"
 	"time"
-	"unicode/utf8"
 
+	"github.com/monstercameron/CashFlux/internal/artifacts"
 	"github.com/monstercameron/CashFlux/internal/backup"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/emergencypack"
@@ -23,11 +24,10 @@ import (
 )
 
 const (
-	leastPassphrase = 12
-	lastBackupKey   = "cashflux:lastBackupAt" // in the dataset, where the kernel reads it
-	themeKey        = "cashflux:theme"
-	lookKey         = "cashflux:look"
-	jsonType        = "application/json"
+	lastBackupKey = "cashflux:lastBackupAt" // in the dataset, where the kernel reads it
+	themeKey      = "cashflux:theme"
+	lookKey       = "cashflux:look"
+	jsonType      = "application/json"
 )
 
 // lookFile is the look as a file.
@@ -130,10 +130,10 @@ func (d *Device) openSize() contents {
 }
 
 // Backup is that of settings.Files.
-func (d *Device) Backup(_ context.Context, passphrase string) (settings.File, error) {
+func (d *Device) Backup(ctx context.Context, passphrase string) (settings.File, error) {
 	passphrase = strings.TrimSpace(passphrase)
-	if passphrase != "" && utf8.RuneCountInString(passphrase) < leastPassphrase {
-		return settings.File{}, invalid("passphrase", settings.ProblemPassphrase, leastPassphrase)
+	if problem := settings.PassphraseProblem(passphrase); passphrase != "" && problem != "" {
+		return settings.File{}, invalid("passphrase", problem, settings.LeastPassphrase)
 	}
 	return ask(d, func() (settings.File, error) {
 		books, err := d.books()
@@ -143,7 +143,7 @@ func (d *Device) Backup(_ context.Context, passphrase string) (settings.File, er
 		out := settings.File{ID: newID(), Type: jsonType, Name: "cashflux-backup-" + d.today() + ".json"}
 		envelope := backup.Envelope{WorkspaceRegistry: encode(books)}
 		for _, book := range books.Workspaces {
-			ds, left, err := d.complete(book.ID, book.ID == books.ActiveID)
+			ds, left, err := d.complete(ctx, book.ID, book.ID == books.ActiveID)
 			if err != nil {
 				return settings.File{}, fmt.Errorf("back up: %w", err)
 			}
@@ -176,6 +176,16 @@ func (d *Device) today() string { return d.app.ClockNow().Format(time.DateOnly) 
 
 // Handed is that of settings.Files.
 func (d *Device) Handed(ctx context.Context, fileID string) error {
+	return d.handedFile(ctx, fileID, true)
+}
+
+// HandedLocal records that the browser took a backup in device-local state only, without writing to
+// the household dataset.
+func (d *Device) HandedLocal(ctx context.Context, fileID string) error {
+	return d.handedFile(ctx, fileID, false)
+}
+
+func (d *Device) handedFile(ctx context.Context, fileID string, recordHousehold bool) error {
 	return d.do(ctx, "handed", func() error {
 		encrypted, ok := d.handed[fileID]
 		if !ok {
@@ -185,8 +195,10 @@ func (d *Device) Handed(ctx context.Context, fileID string) error {
 		if err := d.setState(func(s *state) { s.BackedUp, s.Encrypted = now, encrypted }); err != nil {
 			return err
 		}
-		if err := d.app.SetSettingKV(lastBackupKey, now.Format(time.RFC3339)); err != nil {
-			return fmt.Errorf("remember the backup: %w", err)
+		if recordHousehold {
+			if err := d.app.SetSettingKV(lastBackupKey, now.Format(time.RFC3339)); err != nil {
+				return fmt.Errorf("remember the backup: %w", err)
+			}
 		}
 		delete(d.handed, fileID)
 		return nil
@@ -213,23 +225,17 @@ func (d *Device) Export(ctx context.Context, kind settings.ExportKind) (settings
 		case settings.ExportLook:
 			data, err := d.lookFile()
 			return file("look.json", jsonType, data, err)
-		case settings.ExportTexts:
-			if d.options.Texts == nil {
-				return settings.File{}, invalid("", settings.ProblemNotHere)
-			}
-			data, err := d.options.Texts()
-			return file("texts.json", jsonType, data, err)
 		case settings.ExportLog:
 			return file("log.md", "text/markdown", []byte(d.log()), nil)
 		case settings.ExportJSON, settings.ExportSQLite:
-			return d.exportAll(kind, file)
+			return d.exportAll(ctx, kind, file)
 		}
 		return settings.File{}, invalid("kind", settings.ProblemUnknown)
 	})
 }
 
-func (d *Device) exportAll(kind settings.ExportKind, file func(name, kind string, data []byte, err error) (settings.File, error)) (settings.File, error) {
-	ds, left, err := d.complete("", true)
+func (d *Device) exportAll(ctx context.Context, kind settings.ExportKind, file func(name, kind string, data []byte, err error) (settings.File, error)) (settings.File, error) {
+	ds, left, err := d.complete(ctx, "", true)
 	if err != nil {
 		return settings.File{}, err
 	}
@@ -283,13 +289,21 @@ func emergencyOwner(members []domain.Member) string {
 }
 
 func (d *Device) lookFile() ([]byte, error) {
-	out := lookFile{CashFluxLook: 1}
-	for name, part := range map[string]*json.RawMessage{lookKey: &out.Look, themeKey: &out.Theme} {
-		if raw, ok := d.app.GetSettingKV(name); ok && json.Valid([]byte(raw)) {
-			*part = json.RawMessage(raw)
-		}
+	look, err := settings.LookForFile(d.setting)
+	if err != nil {
+		return nil, err
+	}
+	out := lookFile{CashFluxLook: 1, Look: look}
+	if raw := d.setting(themeKey); json.Valid([]byte(raw)) {
+		out.Theme = json.RawMessage(raw)
 	}
 	return json.MarshalIndent(out, "", "  ")
+}
+
+// setting returns a stored setting of the open household, or nothing.
+func (d *Device) setting(name string) string {
+	raw, _ := d.app.GetSettingKV(name)
+	return raw
 }
 
 // log is what somebody needs who looks for a fault. It counts records and names none.
@@ -310,14 +324,49 @@ func (d *Device) log() string {
 }
 
 // Checks is that of settings.Files. The kernel adds the records.
-func (d *Device) Checks(context.Context) ([]settings.Finding, error) {
+func (d *Device) Checks(ctx context.Context) ([]settings.Finding, error) {
 	return ask(d, func() ([]settings.Finding, error) {
 		var out []settings.Finding
-		for _, file := range d.app.UnavailableArtifacts() {
-			out = append(out, settings.Finding{ID: "file:" + file.ID, Kind: settings.FindingNoFile, Name: file.Name, Count: 1, Href: "/artifacts"})
+		saved, _ := d.app.GetKV(artifacts.PlacesKey)
+		places, away := artifacts.ReadPlaces(saved), map[settings.FindingKind]int{}
+		for _, file := range d.app.Artifacts() {
+			if !outside(file) {
+				continue
+			}
+			if _, ok := d.contents(ctx, file); ok {
+				continue
+			}
+			if kind := d.awayAs(ctx, file.ID, places); kind != "" {
+				away[kind]++
+				continue
+			}
+			out = append(out, settings.Finding{ID: "file:" + file.ID, Kind: settings.FindingNoFile, Name: file.Name, Count: 1, Href: "/artifacts?open=" + url.QueryEscape(file.ID)})
+		}
+		for _, kind := range []settings.FindingKind{settings.FindingElsewhere, settings.FindingNotHere} {
+			if count := away[kind]; count > 0 {
+				out = append(out, settings.Finding{ID: "files:" + string(kind), Kind: kind, Count: count, Href: "/artifacts?show=elsewhere"})
+			}
 		}
 		return out, nil
 	})
+}
+
+// awayAs returns the calm finding for a file that is not here and was not lost here, as far as the device
+// knows. It returns "" for one that is lost or damaged here.
+func (d *Device) awayAs(ctx context.Context, fileID string, places artifacts.Places) settings.FindingKind {
+	if d.options.Files == nil {
+		return ""
+	}
+	if _, err := d.options.Files.Get(ctx, fileID); !errors.Is(err, kernel.ErrNotFound) {
+		return ""
+	}
+	switch places.Of(fileID) {
+	case artifacts.CameAlone:
+		return settings.FindingElsewhere
+	case artifacts.WasHere:
+		return ""
+	}
+	return settings.FindingNotHere
 }
 
 // LookForUpdate is that of settings.Files.

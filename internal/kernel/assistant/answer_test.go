@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/integrity"
@@ -78,7 +79,7 @@ func TestAnswersThatAreBelowZero(t *testing.T) {
 	kerneltest.Seed(t, h.Fixture, kernel.Transactions, pay("car", day(3, 16), "Dealer", "fun", -2000000), pay("more", day(3, 17), "Corner shop", "food", -15000))
 	for text, want := range map[string][]Fact{
 		"what is our net worth":           {{Kind: SayOwed, Amount: usd(645000)}, {Kind: SayMadeOf, Amount: usd(200000), Than: usd(845000)}},
-		"what is the balance of everyday": {{Kind: SayDebt, Name: "Everyday", Amount: usd(815000)}},
+		"what is the balance of everyday": {{Kind: SayOverdrawn, Name: "Everyday", Amount: usd(815000)}},
 		"how is the food budget":          {{Kind: SayBudgetOver, Name: "Food", Amount: usd(5000), Until: day(3, 31)}},
 	} {
 		if got, _ := h.put(t, "c-"+text, "q-"+text, text); !sameFacts(got.Says, want) {
@@ -113,6 +114,44 @@ func TestWhatCanBeSpentAddsUp(t *testing.T) {
 		if got.Says[0].Kind != SaySpendable || got.Says[0].Amount.Amount != sum || kept != (stored != "") || (len(got.Says) == 2 && got.Says[1].Kind == SayKeepShort) != short {
 			t.Errorf("%s: %+v, and the figures come to %d", stored, got.Says, sum)
 		}
+	}
+}
+
+func TestWhatCanBeSpentAddsUpWithOverdrawnAccount(t *testing.T) {
+	h := household(t)
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, domain.Account{
+		ID: "over", Name: "Side checking", Class: domain.ClassAsset, Type: domain.TypeChecking,
+		Currency: "USD", OpeningBalance: usd(-15000),
+	})
+	got, _ := h.put(t, "c-over", "q-over", "what can we spend")
+	// Cash is $14,000, overdrawn is $150, Power bill is $80 -> $13,770 left to spend.
+	if got.Says[0].Kind != SaySpendable || got.Says[0].Amount != usd(1377000) {
+		t.Fatalf("got %+v, want SaySpendable $13,770", got.Says)
+	}
+	figures := must(h.Explain(t.Context(), "q-over-a"))(t).Figures
+	var sum int64
+	overdrawnFound := false
+	for _, f := range figures {
+		if f.Says.Kind == FigureCash {
+			sum += f.Total.Amount.Amount
+		} else {
+			sum -= f.Total.Amount.Amount
+		}
+		if f.Says.Kind == FigureOverdrawn {
+			overdrawnFound = true
+			if f.Total.Amount != usd(15000) || f.Says.Count != 1 {
+				t.Errorf("FigureOverdrawn = %+v, want $150 count 1", f)
+			}
+		}
+	}
+	if !overdrawnFound || sum != got.Says[0].Amount.Amount {
+		t.Fatalf("overdrawnFound=%v breakdown sums to %d, want %d (figures=%+v)", overdrawnFound, sum, got.Says[0].Amount.Amount, figures)
+	}
+	// The Totals payload sent to a service also names overdrawn accounts so its totals add up.
+	h.put(t, "c-send", "q-send", unknownQuestion)
+	h.send(t, "q-send-a", Totals)
+	if payload := sentText(h.service.asked[0]); !strings.Contains(payload, "overdrawn accounts") {
+		t.Fatalf("Totals payload omitted overdrawn accounts:\n%s", payload)
 	}
 }
 
@@ -227,6 +266,7 @@ func TestBudgetsOfAMonth(t *testing.T) {
 	kerneltest.Seed(t, h.Fixture, kernel.Transactions, pay("fair", day(2, 24), "Fair", "fun", -7000), pay("late", day(3, 1), "Fair", "fun", -900))
 	// A budget for saving counts what is moved to another account, and not what is spent.
 	save := func(id string, on time.Time, minor int64) {
+		h.Broken("saving budget test seeds category on transfer", integrity.CheckTransferExtras)
 		out, in := pay(id, on, "Nest", "nest", -minor), pay(id+"-in", on, "Nest", "nest", minor)
 		out.TransferAccountID, in.AccountID, in.TransferAccountID = "sav", "sav", "chk"
 		kerneltest.Seed(t, h.Fixture, kernel.Transactions, out, in)
@@ -302,7 +342,7 @@ func TestLateBillsAreNotTheNextOnes(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h := household(t)
 			kerneltest.Seed(t, h.Fixture, kernel.Recurring, c.seed...)
-			questions := map[string][]Fact{"which bills are due": c.month}
+			questions := map[string][]Fact{"which bills are due": c.month, "Which bills are late?": c.month, "which payments are overdue": c.month, "¿Qué pagos están atrasados?": c.month}
 			if c.today != nil {
 				questions["what bills are due today"] = c.today
 			}
@@ -419,4 +459,71 @@ func TestSubscriptionsAnswer(t *testing.T) {
 			"what are my subscriptions": {{Kind: SaySubscriptions, Count: 4, Amount: usd(250)}, {Kind: SayMissing, Currencies: []string{"JPY"}}},
 		})
 	})
+}
+
+// A household whose every account is overdrawn asks about its cash. It has none, and that is an answer.
+func TestCashWhenEveryAccountIsOverdrawn(t *testing.T) {
+	h := household(t)
+	for _, a := range kerneltest.All(t, h.Fixture, kernel.Accounts) {
+		if a.Class == domain.ClassAsset {
+			a.OpeningBalance = usd(-1_000_000_00)
+			kerneltest.Seed(t, h.Fixture, kernel.Accounts, a)
+		}
+	}
+	got, _ := h.put(t, "c-none", "q-none", "how much cash do we have")
+	if len(got.Says) == 0 || got.Says[0].Kind != SayCash || !got.Says[0].Amount.IsZero() {
+		t.Fatalf("got %+v, want no cash", got.Says)
+	}
+	figures := must(h.Explain(t.Context(), "q-none-a"))(t).Figures
+	if len(figures) != 2 || figures[1].Says.Kind != FigureOverdrawn || figures[1].Says.Count == 0 || !figures[1].Total.Amount.IsPositive() {
+		t.Errorf("the overdrawn accounts are not named: %+v", figures)
+	}
+}
+
+// A recurring bill settled by an outgoing loan transfer reduces what is left of its budget in the
+// assistant's answers and sheet, matching the Budgets page.
+func TestBudgetsDeductPaidByTransferLikeThePage(t *testing.T) {
+	h := household(t)
+	kerneltest.Seed(t, h.Fixture, kernel.Categories,
+		domain.Category{ID: "transport", Name: "Transportation", Kind: domain.KindExpense},
+	)
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts,
+		domain.Account{ID: "car-loan", Name: "Car Loan", Class: domain.ClassLiability, Type: domain.TypeLoan, LiabilitySign: domain.LiabilityNegativeOwed, Currency: "USD", OwnerID: domain.GroupOwnerID},
+	)
+	kerneltest.Seed(t, h.Fixture, kernel.Budgets,
+		domain.Budget{ID: "b-transport", Name: "Transportation", CategoryID: "transport", Period: domain.PeriodMonthly, Limit: usd(130000), Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID},
+	)
+	kerneltest.Seed(t, h.Fixture, kernel.Recurring,
+		domain.Recurring{ID: "rec-car", Label: "Car payment", Amount: usd(-110000), Cadence: domain.CadenceMonthly, NextDue: day(3, 15), AccountID: "chk", CategoryID: "transport", Autopost: true},
+	)
+	kerneltest.Seed(t, h.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "tx-car-out", AccountID: "chk", TransferAccountID: "car-loan", Date: day(3, 15), Desc: "Car payment", Amount: usd(-110000), Source: domain.TxnSourceRecurring},
+		domain.Transaction{ID: "tx-car-in", AccountID: "car-loan", TransferAccountID: "chk", Date: day(3, 15), Desc: "Car payment", Amount: usd(110000), Source: domain.TxnSourceRecurring},
+	)
+	h.answers(t, map[string][]Fact{
+		"how is the transportation budget": {{Kind: SayBudget, Name: "Transportation", Amount: usd(20000), Until: day(3, 31)}},
+	})
+	// When transfer-paid bills plus expenses exceed the limit, the assistant reports it over.
+	kerneltest.Seed(t, h.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "tx-gas", AccountID: "chk", CategoryID: "transport", Date: day(3, 16), Desc: "Fuel", Amount: usd(-30000)},
+	)
+	h.answers(t, map[string][]Fact{
+		"how is the transportation budget": {{Kind: SayBudgetOver, Name: "Transportation", Amount: usd(10000), Until: day(3, 31)}},
+	})
+	// What the assistant works with says so too: the budget is over, all that is gone is spent, and spent
+	// and left add up to the limit.
+	at, err := kernel.Query(t.Context(), h.Fixture.Kernel, func(r kernel.Reader) (budgeting.Status, error) {
+		b, err := readBooks(r, h.Fixture.Now())
+		if err != nil {
+			return budgeting.Status{}, err
+		}
+		now, err := b.budgetsNow()
+		if err != nil {
+			return budgeting.Status{}, err
+		}
+		return now.statuses[slices.IndexFunc(now.statuses, func(s budgeting.Status) bool { return s.Budget.ID == "b-transport" })], nil
+	})
+	if err != nil || at.State != budgeting.StateOver || at.Percent != 107 || at.Spent != usd(140000) || at.Remaining != usd(-10000) {
+		t.Errorf("the budget is %s at %d%%, %v spent and %v left, %v", at.State, at.Percent, at.Spent, at.Remaining, err)
+	}
 }

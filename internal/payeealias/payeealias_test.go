@@ -139,7 +139,10 @@ func TestTidyParityWithRegex(t *testing.T) {
 			stripped = s
 		}
 		stripped = refSpace.ReplaceAllString(stripped, " ")
-		return refTitle(stripped)
+		if needsTitleCase(stripped) {
+			return refTitle(stripped)
+		}
+		return stripped
 	}
 	samples := []string{
 		"", "   ", "998812", "STORE 1234", "STORE *#1234", "STORE 855-431-0459",
@@ -152,5 +155,34 @@ func TestTidyParityWithRegex(t *testing.T) {
 		if got, want := tidy(s), refTidy(s); got != want {
 			t.Errorf("tidy(%q) = %q, want %q", s, got, want)
 		}
+	}
+}
+
+func TestNormalizeKeepsMixedSpelling(t *testing.T) {
+	cases := []struct {
+		raw  string
+		want string
+	}{
+		{"McDonald's", "McDonald's"},
+		{"eBay", "eBay"},
+		{"CVS Pharmacy", "CVS Pharmacy"},
+		{"Bank of America", "Bank of America"},
+		{"Threads and Co", "Threads and Co"},
+		{"JOES PIZZA", "Joes Pizza"},
+		{"joes pizza", "Joes Pizza"},
+		{"DD *DOORDASH CHIPOTLE", "DoorDash"},
+		{"SQ *McDonald's 0042", "McDonald's"},
+		{"McCafé", "McCafé"},
+		{"café", "Café"},
+		{"CAFÉ", "Café"},
+	}
+	for _, tc := range cases {
+		if got := Normalize(tc.raw); got != tc.want {
+			t.Errorf("Normalize(%q) = %q, want %q", tc.raw, got, tc.want)
+		}
+	}
+	if !strings.EqualFold(Normalize("McDonald's"), Normalize("MCDONALD'S")) {
+		t.Errorf("McDonald's (%q) and MCDONALD'S (%q) split into different case-insensitive names",
+			Normalize("McDonald's"), Normalize("MCDONALD'S"))
 	}
 }

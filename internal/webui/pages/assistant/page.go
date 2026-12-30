@@ -11,6 +11,7 @@ package assistant
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"sync"
 
@@ -23,7 +24,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
-	"github.com/monstercameron/CashFlux/internal/stopgap"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -37,6 +37,7 @@ type page struct {
 
 	start         *design.Data[assistant.Page]
 	found         *design.Data[assistant.Page]
+	starter       *design.Data[*assistant.Fact]
 	deferFindings bool
 	talk          *design.Data[talk]
 	insights      *design.Data[assistant.Insights]
@@ -78,9 +79,10 @@ func Page(area assistant.API) router.PageFunc {
 		}
 		p.comingID = rx.NewMemo(ctx, func(t *rx.Track) string { return p.coming.Get(t).id })
 		p.load(ctx)
+		p.watchReturn(ctx)
 		rx.OnCleanup(ctx, p.halt) // leaving the page stops the answer
 		return h.Fragment(
-			design.Page(ctx, design.PageOpts{
+			h.Div(h.Ref(p.around), design.Page(ctx, design.PageOpts{
 				Keys: map[string]func(){
 					design.KeyAdd:    func() { p.around.Find("textarea").Focus() },
 					design.KeySearch: func() { p.around.Find("input[type=search], input[role=searchbox]").Focus() },
@@ -91,8 +93,10 @@ func Page(area assistant.API) router.PageFunc {
 				MoreFn:   func(t *rx.Track) []widgets.MenuEntry { return p.more(ctx, t) },
 				ViewOnly: func(t *rx.Track) bool { s, ok := p.start.Get(t); return ok && !s.CanEdit },
 				Opening:  func(t *rx.Track) *design.Opening { return p.opening(ctx, t) },
-				Body:     func(ctx context.Context) h.Node { return h.Div(h.Ref(p.around), p.body(ctx)) },
-			}),
+				Tabs:     p.tabs(ctx),
+				TabsWhen: func(t *rx.Track) bool { return !p.isOpen(t) },
+				Body:     p.conversationView,
+			})),
 			p.drawer(ctx),
 		)
 	}
@@ -101,10 +105,7 @@ func Page(area assistant.API) router.PageFunc {
 // load reads what the page shows. The other two views wait until somebody looks at them. When the
 // area supports splitting off findings, they follow after the first paint so opening stays fast.
 func (p *page) load(ctx context.Context) {
-	split, canSplit := p.area.(interface {
-		PageWithoutFindings(context.Context, assistant.View) (assistant.Page, error)
-		FindingsSummary(context.Context) (assistant.Page, error)
-	})
+	split, canSplit := p.area.(assistant.Opener)
 	p.deferFindings = canSplit
 	p.start = design.ReadBy(ctx, rx.At(p.rc.Query, wordsKey), func(ctx context.Context, words string) (assistant.Page, error) {
 		if canSplit {
@@ -114,7 +115,7 @@ func (p *page) load(ctx context.Context) {
 	})
 	if canSplit {
 		asked := rx.New(false)
-		stopgap.AfterFirstPaint(ctx, func() {
+		rx.AfterCommit(ctx, func() {
 			if ctx.Err() == nil {
 				asked.Set(true)
 			}
@@ -127,13 +128,24 @@ func (p *page) load(ctx context.Context) {
 		})
 	}
 	p.talk = design.ReadBy(ctx, rx.At(p.rc.Query, design.OpenKey), p.conversation)
-	p.insights = design.ReadBy(ctx, p.shows(insightsView), func(ctx context.Context, shown bool) (out assistant.Insights, err error) {
+	// Latch each secondary tab once opened so switching away and back never wipes loaded data
+	// back to a zero value and flashes empty panels on revisit.
+	seenInsights, seenRuns := rx.New(p.shows(insightsView)(rx.Untracked())), rx.New(p.shows(automationsView)(rx.Untracked()))
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		if p.shows(insightsView)(t) && !seenInsights.Peek() {
+			seenInsights.Set(true)
+		}
+		if p.shows(automationsView)(t) && !seenRuns.Peek() {
+			seenRuns.Set(true)
+		}
+	})
+	p.insights = design.ReadBy(ctx, seenInsights.Get, func(ctx context.Context, shown bool) (out assistant.Insights, err error) {
 		if shown {
 			out, err = p.area.Insights(ctx)
 		}
 		return out, err
 	})
-	p.runs = design.ReadBy(ctx, p.shows(automationsView), func(ctx context.Context, shown bool) (out assistant.Automations, err error) {
+	p.runs = design.ReadBy(ctx, seenRuns.Get, func(ctx context.Context, shown bool) (out assistant.Automations, err error) {
 		if shown {
 			out, err = p.area.Automations(ctx)
 		}
@@ -148,6 +160,9 @@ func (p *page) reload() {
 	p.start.Reload()
 	if p.found != nil {
 		p.found.Reload()
+	}
+	if p.starter != nil {
+		p.starter.Reload()
 	}
 	p.talk.Reload()
 	p.insights.Reload()
@@ -171,33 +186,44 @@ func (p *page) title(ctx context.Context, t *rx.Track) string {
 	return kit.Msg("web.assistant.title").Getter(ctx)(t)
 }
 
-// body is a conversation, or the three views while none is open.
-func (p *page) body(ctx context.Context) h.Node {
+// tabs are the three views while no conversation is open.
+func (p *page) tabs(ctx context.Context) *widgets.TabsOpts {
 	findingsError := func(t *rx.Track) bool {
 		return p.deferFindings && p.found != nil && !p.isOpen(t) && p.view(t) == askView && p.found.Err(t) != nil
 	}
-	return h.IfElse(p.isOpen, p.conversationView, func(ctx context.Context) h.Node {
-		view := rx.New(p.view(rx.Untracked()))
-		rx.WatchSync(ctx, func(t *rx.Track) { view.Set(p.view(t)) })
-		return h.Fragment(
-			h.If(findingsError, func(ctx context.Context) h.Node {
-				return design.LoadFailed(ctx, p.found.Err(rx.Untracked()), p.found.Reload)
-			}),
-			design.Tabs(ctx, widgets.TabsOpts{
-				Label: kit.Msg("web.assistant.view"), Value: view,
-				Tabs: []widgets.Tab{
-					{ID: askView, Label: kit.Msg("web.assistant.view.ask"), Body: p.startView},
-					{ID: insightsView, Label: kit.Msg("web.assistant.view.insights"), Body: func(ctx context.Context) h.Node { return h.If(p.shows(insightsView), p.noticed) }},
-					{ID: automationsView, Label: kit.Msg("web.assistant.view.automations"), Body: func(ctx context.Context) h.Node { return h.If(p.shows(automationsView), p.byItself) }},
-				},
-				OnChange: func(id string) {
-					if id == askView {
-						id = ""
-					}
-					p.rc.SetQuery(viewKey, id)
-				},
-			}))
-	})
+	starterError := func(t *rx.Track) bool {
+		return p.starter != nil && !p.isOpen(t) && p.view(t) == askView && p.starter.Err(t) != nil
+	}
+	view := rx.New(p.view(rx.Untracked()))
+	rx.WatchSync(ctx, func(t *rx.Track) { view.Set(p.view(t)) })
+	return &widgets.TabsOpts{
+		Label: kit.Msg("web.assistant.view"), Value: view, PanelInset: widgets.TabPanelInsetNone,
+		Tabs: []widgets.Tab{
+			{ID: askView, Label: kit.Msg("web.assistant.view.ask"), Body: func(ctx context.Context) h.Node {
+				return h.Fragment(
+					h.If(starterError, func(ctx context.Context) h.Node {
+						err := p.starter.Err(rx.Untracked())
+						if errors.Is(err, kernel.ErrNotFound) || errors.Is(err, kernel.ErrInvalid) { // trying again changes nothing
+							return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneInfo, Text: kit.Msg("web.assistant.about.gone")})
+						}
+						return design.LoadFailed(ctx, err, p.starter.Reload)
+					}),
+					h.If(findingsError, func(ctx context.Context) h.Node {
+						return design.LoadFailed(ctx, p.found.Err(rx.Untracked()), p.found.Reload)
+					}),
+					p.startView(ctx),
+				)
+			}},
+			{ID: insightsView, Label: kit.Msg("web.assistant.view.insights"), Body: func(ctx context.Context) h.Node { return h.If(p.shows(insightsView), p.noticed) }},
+			{ID: automationsView, Label: kit.Msg("web.assistant.view.automations"), Body: func(ctx context.Context) h.Node { return h.If(p.shows(automationsView), p.byItself) }},
+		},
+		OnChange: func(id string) {
+			if id == askView {
+				id = ""
+			}
+			p.rc.SetQuery(viewKey, id)
+		},
+	}
 }
 
 // folded reports whether a group or a row hides what is in it. first is how it begins.
@@ -212,4 +238,41 @@ func (p *page) fold(id string, folded bool) {
 	next := maps.Clone(p.folds.Peek())
 	next[id] = folded
 	p.folds.Set(next)
+}
+
+// watchReturn returns focus to the conversation's row (or the page heading) when leaving an open
+// conversation swaps the Workbench back to the start tabs.
+func (p *page) watchReturn(ctx context.Context) {
+	wasOpen := p.isOpen(rx.Untracked())
+	lastID := p.rc.Query(rx.Untracked(), design.OpenKey)
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		id := p.rc.Query(t, design.OpenKey)
+		if id != "" {
+			lastID = id
+		}
+		now := id != ""
+		if now == wasOpen {
+			return
+		}
+		wasOpen = now
+		if now {
+			return
+		}
+		target := lastID
+		rx.AfterCommit(ctx, func() {
+			if target != "" {
+				for _, row := range p.around.FindAll("[data-row]") {
+					if row.Data("row") == target {
+						if link := row.Find(`[data-control="title"]`); link != nil && link.IsConnected() {
+							link.Focus()
+							return
+						}
+					}
+				}
+			}
+			if h1 := p.around.Find("h1"); h1 != nil && h1.IsConnected() {
+				h1.Focus()
+			}
+		})
+	})
 }

@@ -58,7 +58,7 @@ func (p *walk) parts(t *rx.Track) []PicturePart {
 		if stop.State == StopDone {
 			tone = Good
 		}
-		out[i] = PicturePart{ID: stop.ID, Name: i18n.T(p.words, "web.picture.stop", i18n.Str("n", strconv.Itoa(i+1)), i18n.Str("all", strconv.Itoa(len(stops)))),
+		out[i] = PicturePart{ID: stop.ID, Name: i18n.T(p.words, "web.picture.stop", i18n.Str("n", strconv.Itoa(i+1)), i18n.Str("all", CountText(len(stops)))),
 			Value: stop.Name, Tone: tone, Note: p.said(stop), at: p.place(i, len(stops))}
 	}
 	return out
@@ -109,9 +109,10 @@ var (
 	pathTick = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("width: 60%; height: 60%; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round"))
 	}}
-	// On a phone only the marks fit. The line that reads out says their names.
+	// Below 60rem the nine stops do not leave enough width for whole words without breaking them.
+	// The line that reads out already says their names.
 	pathName = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: none; overflow-wrap: anywhere; hyphens: auto"), css.Container("(min-width: 44rem)", css.Decls("display: block")))
+		return css.Style(css.Decls("display: none; word-break: normal; overflow-wrap: break-word"), css.Container("(min-width: 60rem)", css.Decls("display: block")))
 	}}
 	// The present stop has a halo, which goes along to the next one.
 	pathHalo = ds.Lazy{Build: func() css.Sheet {
@@ -131,7 +132,7 @@ func (p *walk) draw(ctx context.Context, s *stage) h.Node {
 	return h.Div(pathStyle.Sheet(), h.Data("path", ""), css.BindProp("--stops", func(t *rx.Track) string { return strconv.Itoa(max(1, len(p.stops(t)))) }),
 		h.Div(h.Aria("hidden", "true"), h.Div(pathRoad.Sheet()), road,
 			h.If(func(t *rx.Track) bool { return p.at(t) > 0 }, func(context.Context) h.Node {
-				return h.Div(layerStyle.Sheet(), placedStyle.Sheet(), placed(p.at, rx.Const(0.0)), h.Div(pathHalo.Sheet()))
+				return h.Div(layerPlace.Sheet(), placed(p.at, rx.Const(0.0)), h.Div(pathHalo.Sheet()))
 			}),
 			h.Ol(pathStops.Sheet(), h.ForSlice(p.stops, func(stop PathStop) string { return stop.ID }, func(a, b PathStop) bool { return a == b }, func(_ context.Context, item rx.Read[PathStop], _ rx.Read[int]) h.Node {
 				return p.stop(item)
@@ -150,5 +151,5 @@ func (p *walk) stop(item rx.Read[PathStop]) h.Node {
 			}
 			return h.Fragment()
 		})),
-		h.Span(pathName.Sheet(), h.Text(func(t *rx.Track) string { return item.Get(t).Name })))
+		h.Span(pathName.Sheet(), h.Data("path-name", ""), h.Text(func(t *rx.Track) string { return item.Get(t).Name })))
 }

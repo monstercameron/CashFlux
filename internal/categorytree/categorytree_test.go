@@ -3,6 +3,7 @@
 package categorytree
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -43,11 +44,14 @@ func TestBuildOrphanIsRoot(t *testing.T) {
 }
 
 func TestBuildCycleSafe(t *testing.T) {
-	// a -> b -> a : neither is a root, so both are dropped (no infinite loop).
-	cats := []domain.Category{cat("a", "A", "b"), cat("b", "B", "a")}
-	roots := Build(cats) // must terminate
-	if len(roots) != 0 {
-		t.Errorf("cyclic categories should produce no roots, got %d", len(roots))
+	// b -> a -> b, with c below b: a is the root, and nothing is missing.
+	flat := Flatten([]domain.Category{cat("c", "C", "b"), cat("b", "B", "a"), cat("a", "A", "b")})
+	var got string
+	for _, f := range flat {
+		got += f.Category.ID + strconv.Itoa(f.Depth) + " "
+	}
+	if got != "a0 b1 c2 " {
+		t.Errorf("a circle of categories is shown as %q", got)
 	}
 	// Self-reference is treated as a root.
 	self := Build([]domain.Category{cat("s", "S", "s")})

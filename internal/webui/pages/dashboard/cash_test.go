@@ -6,7 +6,9 @@ package dashboard_test
 
 import (
 	"context"
+	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -32,6 +34,24 @@ func TestHowItAddsUp(t *testing.T) {
 	}
 }
 
+// R7-14-1: an overdrawn account appears as its own line ("Overdrawn accounts") in "How this adds up"
+// and is taken off "You can spend", so chart and headline agree.
+func TestOverdrawnAccountInSumAndAnswer(t *testing.T) {
+	h := household(t)
+	over := checking(-50000)
+	over.ID, over.Name = "over", "Old checking"
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, over)
+	s := h.open(t, "/")
+	for _, line := range []string{"You can spend $1,866 until Mar 31.", "In your accounts", "$2,562.00", "Overdrawn accounts", "−$500.00", "$1,866.00", "With every bill until Mar 31 paid, $1,966 is left."} {
+		s.WaitFor(line, has(s, line))
+	}
+	// When an overdraft makes the household short, the headline names the overdraft so the figures add up.
+	over.OpeningBalance = usd(-300000)
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, over)
+	s = h.open(t, "/")
+	s.WaitFor("short with overdraft", has(s, "You are $534 short until Mar 31. Overdrawn accounts are $3,000, bills come to $96 and you have $2,562."))
+}
+
 // Money that is set aside for goals, and what was shared out and is not transferred yet, have rows of
 // their own, so that the sum adds up (#584).
 func TestWhatIsSetAsideInTheSum(t *testing.T) {
@@ -49,7 +69,7 @@ func TestWhatIsSetAsideInTheSum(t *testing.T) {
 	kerneltest.Seed(t, h.Fixture, kernel.Earmarks, domain.Earmark{ID: "later", FromID: "checking", DestinationID: "fund", DestinationKind: domain.EarmarkKindAccount, Amount: usd(4000), Currency: "USD"})
 	s := h.open(t, "/")
 	for _, line := range []string{"You can spend $1,826 until Mar 31.", "Set aside for goals", "−$500.00", "−$100.00", "Still to transfer", "−$40.00", "$1,826.00",
-		"$300 for goals has no account yet, so it isn’t taken off. Choose its account on Goals.",
+		"$300 for goals has no account yet, so it isn't taken off. Choose its account on Goals.",
 		"The amount at the top also takes off $640 for goals and planned transfers."} {
 		s.WaitFor(line, has(s, line))
 	}
@@ -227,7 +247,7 @@ func TestLatePayments(t *testing.T) {
 	if strings.Contains(s.Text(), "Water of $40") {
 		t.Error("a late payment is on the page twice")
 	}
-	if links := s.QueryAll(`a[href="/recurring?pay=recurring%3Arent"]`); len(links) != 1 {
+	if links := s.QueryAll(`a[href="/recurring?pay=recurring%3Arent&due=2026-03-10"]`); len(links) != 1 {
 		t.Errorf("%d links record the rent", len(links))
 	}
 
@@ -239,7 +259,7 @@ func TestLatePayments(t *testing.T) {
 	s = h.open(t, "/")
 	s.WaitFor("how many there are", has(s, "5 payments are late"))
 	s.WaitFor("what they come to", has(s, "$1,270.50"))
-	s.Press("button", "2 more late payments")
+	s.Press("button", "Show 2 more late payments")
 	s.WaitFor("all of them", has(s, "school"))
 }
 
@@ -258,9 +278,59 @@ func TestSumDeepLinks(t *testing.T) {
 	})
 	s := h.open(t, "/")
 	s.WaitFor("sum", has(s, "How this adds up"))
-	leads(t, s, "1 late bill", "/recurring?pay=recurring%3Arent")
+	leads(t, s, "1 late bill", "/recurring?pay=recurring%3Arent&due=2026-03-10")
 	leads(t, s, "Still to set aside this month", "/goals?open=aside")
 	if links := s.QueryAll(`a[href="/debt?view=credit"]`); len(links) != 1 {
 		t.Errorf("expected 1 credit card debt link, got %d", len(links))
+	}
+
+	h.Identity.Become(domain.RoleViewer)
+	s = h.open(t, "/")
+	s.WaitFor("sum", has(s, "How this adds up"))
+	leads(t, s, "Still to set aside this month", "/goals")
+}
+
+// The needs can be told to leave bills out. The link of the sum still has to name the day that is paid, or
+// going back after paying offers the payment of the next month.
+func TestLateBillLinkNamesItsDayWithoutBillNeeds(t *testing.T) {
+	h := household(t)
+	rent := bill(120050)
+	rent.ID, rent.Label, rent.NextDue = "rent", "Rent", on(3, 10)
+	kerneltest.Seed(t, h.Fixture, kernel.Recurring, rent)
+	options := dashboard.NeedOptions{Budgets: true, Balances: true, Tasks: true, Unfinished: true, BillDays: 7}
+	if _, err := h.api.Configure(t.Context(), dashboard.TileAttention, options.Settings()); err != nil {
+		t.Fatal(err)
+	}
+	s := h.open(t, "/")
+	s.WaitFor("sum", has(s, "How this adds up"))
+	leads(t, s, "1 late bill", "/recurring?pay=recurring%3Arent&due=2026-03-10")
+}
+
+// A part of the spending opens all of it: the categories below it, and what has no category.
+func TestAPartOfTheSpendingOpensItsTransactions(t *testing.T) {
+	h := household(t)
+	if _, err := h.api.SetHidden(t.Context(), []string{dashboard.TileBreakdown}, false); err != nil {
+		t.Fatal(err)
+	}
+	kerneltest.Seed(t, h.Fixture, kernel.Categories, domain.Category{ID: "bread", Name: "Bread", ParentID: "food", Kind: domain.KindExpense})
+	kerneltest.Seed(t, h.Fixture, kernel.Transactions, domain.Transaction{ID: "cash", AccountID: "checking", Date: on(3, 10), Payee: "Market", Amount: usd(-2000)})
+	for part, want := range map[string][]string{"Groceries": {"bread,food"}, "Without a category": {"none"}} {
+		var at *router.Context
+		s := h.Open(t, "/", "/", func(ctx context.Context, rc *router.Context) node.Node {
+			at = rc
+			return page.Page(h.api)(ctx, rc)
+		}, page.Copy)
+		s.WaitFor("the parts", has(s, part))
+		for _, button := range s.QueryAll("button") {
+			if strings.HasPrefix(strings.TrimSpace(button.Text()), part) {
+				s.User.Click(button)
+				break
+			}
+		}
+		s.WaitFor("the transactions", func() bool { return at.Location(rx.Untracked()).Path == "/transactions" })
+		words, err := url.ParseQuery(at.Location(rx.Untracked()).RawQuery)
+		if err != nil || !slices.Equal(words["category"], want) {
+			t.Errorf("%s opens the categories %q, want %q", part, words["category"], want)
+		}
 	}
 }

@@ -185,6 +185,24 @@ func Convert(in Records, reading Reading) Result {
 	return out
 }
 
+// Through returns the balance of a debt before and after a conversion at the end of a day, as a person reads
+// it. in are the records that next was made from. Result has the balances of all entries, also of those that
+// are dated ahead, which the account does not count yet. ok is false when a balance is out of range.
+func (next Result) Through(in Records, day time.Time) (before, after money.Money, ok bool) {
+	until := func(rows []domain.Transaction) []domain.Transaction {
+		return slices.DeleteFunc(slices.Clone(rows), func(t domain.Transaction) bool {
+			return dateutil.CalendarDayUTC(t.Date).After(dateutil.CalendarDayUTC(day))
+		})
+	}
+	in.Rows = until(in.Rows)
+	was, ok := shown(in)
+	is := was
+	if ok && next.Changed {
+		is, ok = total(next.Account.OpeningBalance.Amount, until(next.Rows))
+	}
+	return money.New(was, in.Account.Currency), money.New(is, in.Account.Currency), ok
+}
+
 // shown is the balance an account reads now. An account that was converted has it as it is stored.
 func shown(in Records) (int64, bool) {
 	if !Waiting(in.Account) {

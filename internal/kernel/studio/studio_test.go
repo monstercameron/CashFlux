@@ -13,10 +13,10 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/studio"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -35,7 +35,10 @@ type home struct {
 
 func household(t *testing.T) *home {
 	h := &home{}
-	h.Fixture = kerneltest.New(t, func(c *kernel.Config) { c.Reactions = append(c.Reactions, studio.Reactions()...) })
+	h.Fixture = kerneltest.New(t, func(c *kernel.Config) {
+		c.Reactions = append(c.Reactions, studio.Reactions()...)
+		c.Invariants = append(c.Invariants, studio.Invariants()...)
+	})
 	press := func(what string) (kernel.Receipt, error) {
 		h.pressed = append(h.pressed, what)
 		return kernel.Receipt{Command: what}, nil
@@ -89,6 +92,16 @@ func (h *home) show(t *testing.T, d studio.Draft) studio.Shown {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var said kernel.InvalidError // everything that is wrong has to be said in words
+	if shown.Trouble != nil && shown.Trouble.Problem != nil {
+		said.Problems = append(said.Problems, *shown.Trouble.Problem)
+	}
+	for _, step := range shown.Steps {
+		if step.Problem != nil {
+			said.Problems = append(said.Problems, *step.Problem)
+		}
+	}
+	kerneltest.Sentences(t, &said)
 	return shown
 }
 
@@ -320,7 +333,7 @@ func TestEverythingHasWording(t *testing.T) {
 		t.Fatalf("only %d figures", len(form.Figures))
 	}
 	for _, choice := range form.Figures {
-		if choice.Label.Code != "" && i18n.Source(choice.Label.Code) == choice.Label.Code {
+		if choice.Label.Code != "" && kerneltext.Say(choice.Label.Code) == choice.Label.Code {
 			t.Errorf("%s has no title", choice.ID)
 		}
 	}
@@ -341,7 +354,7 @@ func TestEverythingHasWording(t *testing.T) {
 			t.Fatalf("%s has no steps: %s", of, text(shown))
 		}
 		for _, column := range slices.Concat(shown.Steps[0].Columns, shown.Steps[2].Columns) {
-			if i18n.Source(column.Label.Code) == column.Label.Code {
+			if kerneltext.Say(column.Label.Code) == column.Label.Code {
 				t.Errorf("the column %s has no name", column.Name)
 			}
 		}

@@ -24,16 +24,24 @@ type todo struct {
 	area   tasks.API
 	rc     *router.Context
 	look   rx.Getter[look]
+	wide   rx.Getter[bool]
 	data   *design.Data[sheet]
 	opened *design.Data[record]
 	do     *design.Command
 	// folded holds the groups a person closed. They are open again on the next visit.
-	folded    *rx.Signal[[]string]
-	suggested *design.Data[[]tasks.Suggestion]
+	folded      *rx.Signal[[]string]
+	nearSuggest *rx.Signal[bool]
+	suggested   *design.Data[suggestResult]
 	// fewer is whether a person folded the suggestions, once they did either.
 	fewer *rx.Signal[*bool]
 	// chosen are the rows a person selected. Each time the list opens it begins with none.
 	chosen *design.Selection
+}
+
+// suggestResult distinguishes suggestions not yet loaded from an empty answer.
+type suggestResult struct {
+	loaded bool
+	items  []tasks.Suggestion
 }
 
 // sheet is what the kernel returned, with what it was asked for. While another view loads, the
@@ -46,23 +54,42 @@ type sheet struct {
 // Page returns the page on the tasks area.
 func Page(area tasks.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		p := &todo{area: area, rc: rc, look: lookAt(rc), do: design.NewCommand(ctx), folded: rx.NewEqual(nil, sameIDs), fewer: rx.New[*bool](nil)}
+		p := &todo{
+			area: area, rc: rc, look: lookAt(rc), wide: design.WideSplit(ctx),
+			do: design.NewCommand(ctx), folded: rx.NewEqual(nil, sameIDs),
+			nearSuggest: rx.New(false), fewer: rx.New[*bool](nil),
+		}
 		p.data = design.ReadBy(ctx, p.look, func(ctx context.Context, asked look) (sheet, error) {
 			page, err := area.Page(ctx, asked.view())
 			return sheet{asked, page}, err
 		})
-		// Defer suggestions until after the first paint so scanning transactions never delays opening.
-		suggestAsked := rx.New(false)
+		// Defer suggestions until after the first paint, and only when the user can edit on the
+		// list view and the suggestions slot is beside the list or near the viewport.
+		afterPaint := rx.New(false)
 		stopgap.AfterFirstPaint(ctx, func() {
 			if ctx.Err() == nil {
-				suggestAsked.Set(true)
+				afterPaint.Set(true)
 			}
 		})
-		p.suggested = design.ReadBy(ctx, suggestAsked.Get, func(ctx context.Context, asked bool) ([]tasks.Suggestion, error) {
-			if !asked {
-				return nil, nil
+		suggestAsked := func(t *rx.Track) bool {
+			if !afterPaint.Get(t) {
+				return false
 			}
-			return area.Suggestions(ctx)
+			s, ok := p.data.Get(t)
+			if !ok || !s.CanEdit || s.look.layout != tasks.List {
+				return false
+			}
+			return p.wide(t) || p.nearSuggest.Get(t)
+		}
+		p.suggested = design.ReadBy(ctx, suggestAsked, func(ctx context.Context, asked bool) (suggestResult, error) {
+			if !asked {
+				return suggestResult{}, nil
+			}
+			items, err := area.Suggestions(ctx)
+			if err != nil {
+				return suggestResult{}, err
+			}
+			return suggestResult{loaded: true, items: items}, nil
 		})
 		p.opened = design.ReadBy(ctx, panelAt(rc), p.record)
 		return h.Fragment(

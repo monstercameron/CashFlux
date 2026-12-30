@@ -12,21 +12,27 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/conflictcheckpoint"
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/device"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/connection"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/prefs"
+	"github.com/monstercameron/CashFlux/internal/savedtxnview"
 	"github.com/monstercameron/CashFlux/internal/serverlink"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/syncengine"
 	"github.com/monstercameron/CashFlux/internal/syncstate"
+	"github.com/monstercameron/CashFlux/internal/txntemplate"
 )
 
 const maxConflictDifferences = 6
@@ -44,7 +50,7 @@ func (s *Sync) Conflict(ctx context.Context) (settings.Conflict, error) {
 	if err != nil || stored == nil {
 		return settings.Conflict{}, err
 	}
-	return buildConflict(*stored)
+	return buildConflict(*stored, s.o.Now())
 }
 
 func (s *Sync) Resolve(ctx context.Context, conflictID string, how settings.Resolution) error {
@@ -78,6 +84,12 @@ func (s *Sync) Resolve(ctx context.Context, conflictID string, how settings.Reso
 		return kernel.ErrConflict
 	}
 
+	switch how {
+	case settings.ResolveCombine, settings.ResolveServer, settings.ResolveHere:
+	default:
+		return invalid("how", settings.ProblemUnknown)
+	}
+
 	eng, _, err := s.ensureEngine()
 	if err != nil {
 		return err
@@ -90,8 +102,8 @@ func (s *Sync) Resolve(ctx context.Context, conflictID string, how settings.Reso
 	if err != nil {
 		return fmt.Errorf("export local conflict copy: %w", err)
 	}
-	// Always keep both sides BEFORE applying any resolution. If Copies is nil or saving fails,
-	// refuse without changing local or server data.
+	// Always keep both sides BEFORE applying any resolution or touching the server. If Copies is
+	// nil or saving fails, refuse without changing local or server data.
 	if err := s.preserveBothSides(ctx, *stored, localJSON); err != nil {
 		return err
 	}
@@ -99,21 +111,81 @@ func (s *Sync) Resolve(ctx context.Context, conflictID string, how settings.Reso
 		return err
 	}
 
+	serverJSONForSummary := stored.ServerJSON
+	localJSONForSummary := localJSON
+	s.mu.Lock()
+	s.resolving = true
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.resolving = false
+		s.mu.Unlock()
+	}()
+	var settled *settings.SyncSettled
 	switch how {
 	case settings.ResolveCombine:
-		_, err = eng.ResolveMerge(ctx, syncengine.PreferLocal)
+		now := s.o.Now()
+		shown, shownErr := combinePreviewOfStored(*stored, now)
+		renewed, renewErr := eng.RenewConflict(ctx)
+		if renewErr != nil {
+			return s.classifySyncError(renewErr)
+		}
+		current, curErr := combinePreviewOfStored(*renewed, now)
+		if shownErr != nil || curErr != nil || !sameCombinePreviewState(shown, current) {
+			// What Combine both would drop changed since the drawer was shown (including
+			// "keeps everything" changing to dropping something): keep the renewed conflict
+			// open without modifying data and tell the caller something changed.
+			s.afterSyncRun(eng)
+			s.notify(ctx, "sync.conflict")
+			return kernel.ErrConflict
+		}
+		localJSONForSummary = renewed.LocalJSON
+		serverJSONForSummary = renewed.ServerJSON
+		if !bytes.Equal(renewed.LocalJSON, localJSON) || !bytes.Equal(renewed.ServerJSON, stored.ServerJSON) {
+			if err := s.preserveBothSides(ctx, *renewed, renewed.LocalJSON); err != nil {
+				return err
+			}
+		}
+		var summary syncengine.MergeSummary
+		summary, err = eng.ResolveMerge(ctx, syncengine.PreferLocal)
+		if err == nil || (!errors.Is(err, syncengine.ErrCombineUnavailable) && !errors.Is(err, syncengine.ErrConflictCopyOutdated)) {
+			settled = settledSummaryCombine(summary, *renewed, localJSONForSummary, serverJSONForSummary)
+			s.notePaidTwice(summary.PaidTwice)
+		}
 	case settings.ResolveServer:
 		err = eng.ResolveUseServer(ctx)
+		if err == nil {
+			settled = settledSummaryWholeSide(how, serverJSONForSummary, localJSONForSummary, *stored, s.o.Now())
+		}
 	case settings.ResolveHere:
 		err = eng.ResolveKeepLocal(ctx)
-	default:
-		return invalid("how", settings.ProblemUnknown)
+		settled = settledSummaryWholeSide(how, localJSONForSummary, serverJSONForSummary, *stored, s.o.Now())
 	}
 	if err != nil {
+		if remaining, loadErr := (drawerStore{drawer: s.o.Drawer}).LoadConflict(scope); loadErr == nil && remaining == nil && settled != nil {
+			// The choice applied locally and queued its snapshot, while pushing failed (e.g. offline);
+			// persist the summary so it appears as soon as sync completes.
+			s.savePendingSettled(scope, settled)
+		}
 		return s.classifySyncError(err)
+	}
+	remaining, loadErr := (drawerStore{drawer: s.o.Drawer}).LoadConflict(scope)
+	if loadErr != nil {
+		return loadErr
+	}
+	if remaining == nil && settled != nil {
+		s.clearPendingSettled(scope)
+		s.mu.Lock()
+		s.lastSettled = settled
+		s.lastReplaced = 0
+		s.lastReplacedNames = nil
+		s.mu.Unlock()
 	}
 	s.afterSyncRun(eng)
 	s.notify(ctx, "sync.resolve")
+	if remaining != nil {
+		return kernel.ErrConflict
+	}
 	return nil
 }
 
@@ -127,6 +199,12 @@ func (s *Sync) preserveBothSides(ctx context.Context, stored syncengine.StoredCo
 		if err != nil {
 			return fmt.Errorf("export local conflict copy: %w", err)
 		}
+	}
+	if scoped, ok := s.o.Copies.(ConflictSyncCopies); ok && stored.Checkpoint.ID != "" {
+		if err := scoped.KeepSyncConflictCopies(ctx, stored.Checkpoint.ID, localJSON, stored.ServerJSON); err != nil {
+			return fmt.Errorf("keep conflict copies: %w", err)
+		}
+		return nil
 	}
 	if err := s.o.Copies.KeepSyncCopies(ctx, localJSON, stored.ServerJSON); err != nil {
 		return fmt.Errorf("keep conflict copies: %w", err)
@@ -158,6 +236,7 @@ func (s *Sync) ensureEngine() (*syncengine.Engine, conflictcheckpoint.Scope, err
 		Logger:             s.o.Log,
 		ForOthers:          appstate.ChangesForOthers,
 		HouseholdForOthers: appstate.DatasetForFile,
+		OnPaidTwice:        s.notePaidTwice,
 		OnStatus: func(snap syncengine.StatusSnapshot) {
 			s.mu.Lock()
 			if !s.isWorkspaceDeletedLocked() || snap.Phase == syncstate.PhaseWorkspaceDeleted || s.engineScope != scope {
@@ -228,6 +307,12 @@ func (s *Sync) exportForScope(scope conflictcheckpoint.Scope) ([]byte, error) {
 // before sync runs; viewers cannot make new edits and PutSnapshot remains editor-only.
 type rpcTransport struct{ s *Sync }
 
+// calls makes calls that can carry the household, and end after carryFor.
+func (t rpcTransport) calls(ctx context.Context) (context.Context, context.CancelFunc, serverlink.Calls) {
+	ctx, enough := t.s.limited(ctx, carryFor)
+	return ctx, enough, serverlink.Calls{Door: t.s.o.Tab}
+}
+
 func (t rpcTransport) who(ctx context.Context) (connection.Who, error) {
 	who := t.s.o.Tab.Who()
 	if who == (connection.Who{}) {
@@ -242,7 +327,9 @@ func (t rpcTransport) AppendChanges(ctx context.Context, req backendrpc.AppendCh
 		return backendrpc.AppendChangesResponse{}, err
 	}
 	var resp backendrpc.AppendChangesResponse
-	err = (serverlink.Calls{Door: t.s.o.Tab}).Invoke(ctx, who, backendrpc.MethodBlobSyncAppendChanges, req, &resp)
+	ctx, enough, calls := t.calls(ctx)
+	defer enough()
+	err = calls.Invoke(ctx, who, backendrpc.MethodBlobSyncAppendChanges, req, &resp)
 	return resp, err
 }
 
@@ -252,7 +339,9 @@ func (t rpcTransport) ListChanges(ctx context.Context, req backendrpc.ListChange
 		return backendrpc.ListChangesResponse{}, err
 	}
 	var resp backendrpc.ListChangesResponse
-	err = (serverlink.Calls{Door: t.s.o.Tab}).Invoke(ctx, who, backendrpc.MethodBlobSyncListChanges, req, &resp)
+	ctx, enough, calls := t.calls(ctx)
+	defer enough()
+	err = calls.Invoke(ctx, who, backendrpc.MethodBlobSyncListChanges, req, &resp)
 	return resp, err
 }
 
@@ -272,7 +361,21 @@ func (t rpcTransport) PutSnapshot(ctx context.Context, req backendrpc.PutSnapsho
 		CoversSeq: req.CoversSeq,
 	}
 	var resp backendrpc.PutSnapshotResponse
-	err = (serverlink.Calls{Door: t.s.o.Tab}).SendFile(ctx, who, backendrpc.MethodBlobSyncPutSnapshot, meta, req.Blob, &resp)
+	ctx, enough, calls := t.calls(ctx)
+	defer enough()
+	err = calls.SendFile(ctx, who, backendrpc.MethodBlobSyncPutSnapshot, meta, req.Blob, &resp)
+	return resp, err
+}
+
+func (t rpcTransport) ResealWorkspace(ctx context.Context, req backendrpc.ResealWorkspaceRequest) (backendrpc.ResealWorkspaceResponse, error) {
+	who, err := t.who(ctx)
+	if err != nil {
+		return backendrpc.ResealWorkspaceResponse{}, err
+	}
+	var resp backendrpc.ResealWorkspaceResponse
+	ctx, enough, calls := t.calls(ctx)
+	defer enough()
+	err = calls.Invoke(ctx, who, backendrpc.MethodBlobSyncReseal, req, &resp)
 	return resp, err
 }
 
@@ -282,7 +385,9 @@ func (t rpcTransport) GetSnapshot(ctx context.Context, req backendrpc.GetSnapsho
 		return backendrpc.GetSnapshotResponse{}, err
 	}
 	var resp backendrpc.GetSnapshotResponse
-	blob, err := (serverlink.Calls{Door: t.s.o.Tab}).GetFile(ctx, who, backendrpc.MethodBlobSyncGetSnapshot, req, &resp)
+	ctx, enough, calls := t.calls(ctx)
+	defer enough()
+	blob, err := calls.GetFile(ctx, who, backendrpc.MethodBlobSyncGetSnapshot, req, &resp)
 	if err != nil {
 		return backendrpc.GetSnapshotResponse{}, err
 	}
@@ -292,7 +397,7 @@ func (t rpcTransport) GetSnapshot(ctx context.Context, req backendrpc.GetSnapsho
 
 // passcodeCipher implements syncengine.Cipher. When the device lock itself holds the unlocked
 // passcode (LockCloser), sync uses Lock.Close and Lock.Open directly without asking again (A3).
-// When the server copy uses a different passcode, s.passcode overrides it.
+// When the server copy uses a different passcode, serverCode overrides it.
 type passcodeCipher struct{ s *Sync }
 
 func (c passcodeCipher) Ready() error {
@@ -302,9 +407,7 @@ func (c passcodeCipher) Ready() error {
 	if c.s.lockLocked() {
 		return syncengine.ErrDatasetLocked
 	}
-	c.s.mu.Lock()
-	code := c.s.passcode
-	c.s.mu.Unlock()
+	code := c.s.serverCode()
 	if code != "" {
 		if c.s.o.Cipher == nil {
 			return syncengine.ErrDataProtectionRequired
@@ -321,9 +424,7 @@ func (c passcodeCipher) Encrypt(_ context.Context, plain []byte) ([]byte, error)
 	if err := c.Ready(); err != nil {
 		return nil, err
 	}
-	c.s.mu.Lock()
-	code := c.s.passcode
-	c.s.mu.Unlock()
+	code := c.s.serverCode()
 	if code != "" {
 		return c.s.o.Cipher.Close(plain, code)
 	}
@@ -340,9 +441,7 @@ func (c passcodeCipher) Decrypt(_ context.Context, ciphertext []byte) ([]byte, e
 	if c.s.lockLocked() {
 		return nil, syncengine.ErrDatasetLocked
 	}
-	c.s.mu.Lock()
-	code := c.s.passcode
-	c.s.mu.Unlock()
+	code := c.s.serverCode()
 	if code != "" {
 		if c.s.o.Cipher == nil {
 			return nil, syncengine.ErrDataProtectionRequired
@@ -463,9 +562,28 @@ func (l localAdapter) ApplyRemoteChanges(changes []store.RecordChange, units cur
 			}
 		}
 	}
-	return l.apply(func(base uint64) (uint64, error) {
+	var replaced []syncengine.PaidTwice
+	if syncengine.HasRuns(changes) {
+		before, err := l.s.o.App.Store().Snapshot()
+		if err != nil {
+			return fmt.Errorf("read the household before a sync: %w", err)
+		}
+		replaced = syncengine.RunsReplacedIn(changes, &before)
+	}
+	if err := l.apply(func(base uint64) (uint64, error) {
 		return l.s.o.App.SaveChangesOfOthersAt(changes, units, base)
-	})
+	}); err != nil {
+		return err
+	}
+	l.s.notePaidTwice(replaced)
+	if repairs := syncengine.RepairsIn(changes); len(repairs) > 0 {
+		ds, err := l.s.o.App.Store().Snapshot()
+		if err != nil {
+			return fmt.Errorf("read the household after a sync: %w", err)
+		}
+		l.s.notePaidTwice(syncengine.ToldIn(repairs, &ds))
+	}
+	return nil
 }
 
 // Units returns what the household of this adapter counts its amounts in. The answer goes with changes
@@ -501,7 +619,7 @@ func (l localAdapter) stillOpen() error {
 // ReplacedSyncCopyApplier applies an incoming whole copy in one transaction together with a
 // safety copy when the copy would remove or turn back records this device has (*device.Device).
 type ReplacedSyncCopyApplier interface {
-	ApplySyncSnapshotAt(ctx context.Context, expectedBookID string, checkWaiting func() bool, snapshotJSON []byte, apply func(base uint64) (uint64, error)) (replaced int, err error)
+	ApplySyncSnapshotAt(ctx context.Context, expectedBookID string, checkWaiting func() bool, snapshotJSON []byte, with map[string]string, apply func(base uint64) (uint64, error)) (replaced int, err error)
 }
 
 // ReplacedSyncCopies saves a safety copy before an incoming whole copy removes or turns back
@@ -511,6 +629,34 @@ type ReplacedSyncCopies interface {
 }
 
 func (l localAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
+	return l.applySnapshot(snapshotJSON, nil, nil)
+}
+
+// ApplyChosenSnapshot implements syncengine.ChosenDataset.
+func (l localAdapter) ApplyChosenSnapshot(snapshotJSON []byte, choice syncengine.Choice) error {
+	return l.applySnapshot(snapshotJSON, &choice, nil)
+}
+
+// SaveAnswer implements syncengine.AnsweringDataset.
+func (l localAdapter) SaveAnswer(answer syncengine.Answer) error {
+	outbox, err := outboxText(answer.Outbox)
+	if err != nil {
+		return err
+	}
+	cursor, err := json.Marshal(answer.Cursor)
+	if err != nil {
+		return err
+	}
+	scope := scopeHash(l.scope)
+	values := map[string]string{outboxKey: outbox, cursorPrefix + scope: string(cursor), conflictPrefix + scope: ""}
+	if answer.Household == nil {
+		return l.s.o.Drawer.Set(values)
+	}
+	return l.applySnapshot(answer.Household, nil, values)
+}
+
+// applySnapshot makes the household what snapshotJSON is, and saves with in the same step.
+func (l localAdapter) applySnapshot(snapshotJSON []byte, choice *syncengine.Choice, with map[string]string) error {
 	applyFn := func(base uint64) (uint64, error) {
 		return l.s.o.App.ImportJSONWithBlobsAt(snapshotJSON, base)
 	}
@@ -518,12 +664,24 @@ func (l localAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
 		if l.s.o.App == nil {
 			return errors.New("websync: app state unavailable")
 		}
+		l.s.mu.Lock()
+		resolving := l.s.resolving
+		joiningSample := l.s.joiningSample
+		l.s.mu.Unlock()
+		var beforeRaw []byte
+		if !resolving && !joiningSample {
+			beforeRaw, _ = l.ExportRedactedJSON()
+		}
+		compareJSON := snapshotJSON
+		if joiningSample {
+			compareJSON = nil
+		}
 		ctx := context.Background()
 		waiting := func() bool { return l.s.unsent.Waits(l.scope) }
 		var replaced int
 		run := func() error {
 			var err error
-			replaced, err = applier.ApplySyncSnapshotAt(ctx, l.bookID, waiting, snapshotJSON, applyFn)
+			replaced, err = applier.ApplySyncSnapshotAt(ctx, l.bookID, waiting, compareJSON, with, applyFn)
 			if errors.Is(err, device.ErrUnsaved) {
 				return syncengine.ErrLocalWaiting
 			}
@@ -541,16 +699,28 @@ func (l localAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
 		if err != nil {
 			return err
 		}
-		if replaced > 0 {
-			l.s.mu.Lock()
-			l.s.lastReplaced = replaced
-			l.s.mu.Unlock()
+		if !resolving && !joiningSample && len(beforeRaw) > 0 {
+			names, explained := l.s.arrived(beforeRaw, snapshotJSON, choice)
+			if len(names) > 0 || (replaced > 0 && !explained) {
+				l.s.mu.Lock()
+				l.s.lastReplaced = max(replaced, len(names))
+				l.s.lastReplacedNames = names
+				l.s.lastSettled = nil
+				l.s.mu.Unlock()
+			}
 		}
 		return nil
 	}
-	localJSON, err := l.ExportRedactedJSON()
-	if err != nil {
-		return err
+	l.s.mu.Lock()
+	joiningSample := l.s.joiningSample
+	l.s.mu.Unlock()
+	var localJSON []byte
+	var err error
+	if !joiningSample {
+		localJSON, err = l.ExportRedactedJSON()
+		if err != nil {
+			return err
+		}
 	}
 	replaced := 0
 	if len(localJSON) > 0 {
@@ -569,10 +739,20 @@ func (l localAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
 	if err := l.apply(applyFn); err != nil {
 		return err
 	}
-	if replaced > 0 {
-		l.s.mu.Lock()
-		l.s.lastReplaced = replaced
-		l.s.mu.Unlock()
+	if len(with) > 0 {
+		if err := l.s.o.Drawer.Set(with); err != nil {
+			return err
+		}
+	}
+	if len(localJSON) > 0 {
+		names, explained := l.s.arrived(localJSON, snapshotJSON, choice)
+		if len(names) > 0 || (replaced > 0 && !explained) {
+			l.s.mu.Lock()
+			l.s.lastReplaced = max(replaced, len(names))
+			l.s.lastReplacedNames = names
+			l.s.lastSettled = nil
+			l.s.mu.Unlock()
+		}
 	}
 	return nil
 }
@@ -626,14 +806,19 @@ func (d drawerStore) LoadOutbox() ([]syncengine.OutboxEntry, error) {
 }
 
 func (d drawerStore) SaveOutbox(entries []syncengine.OutboxEntry) error {
-	if len(entries) == 0 {
-		return d.drawer.Set(map[string]string{outboxKey: ""})
-	}
-	raw, err := json.Marshal(entries)
+	raw, err := outboxText(entries)
 	if err != nil {
 		return err
 	}
-	return d.drawer.Set(map[string]string{outboxKey: string(raw)})
+	return d.drawer.Set(map[string]string{outboxKey: raw})
+}
+
+func outboxText(entries []syncengine.OutboxEntry) (string, error) {
+	if len(entries) == 0 {
+		return "", nil
+	}
+	raw, err := json.Marshal(entries)
+	return string(raw), err
 }
 
 // storedConflictDisk wraps syncengine.StoredConflict so LocalJSON and ServerJSON preserve their
@@ -685,7 +870,7 @@ type keyedDiff struct {
 	d  settings.Difference
 }
 
-func buildConflict(stored syncengine.StoredConflict) (settings.Conflict, error) {
+func buildConflict(stored syncengine.StoredConflict, now time.Time) (settings.Conflict, error) {
 	out := settings.Conflict{ID: stored.Checkpoint.ID}
 	localDS, err := store.Import(stored.LocalJSON)
 	if err != nil {
@@ -694,6 +879,14 @@ func buildConflict(stored syncengine.StoredConflict) (settings.Conflict, error) 
 	serverDS, err := store.Import(stored.ServerJSON)
 	if err != nil {
 		return settings.Conflict{}, fmt.Errorf("websync: read server conflict copy: %w", err)
+	}
+
+	out.Restored = settings.RestoredSince(localDS.SettingsKV, serverDS.SettingsKV)
+	if !out.Restored.At.IsZero() {
+		out.Restored.At = dateutil.DayStart(out.Restored.At.In(now.Location()))
+	}
+	if !out.Restored.Made.IsZero() {
+		out.Restored.Made = dateutil.DayStart(out.Restored.Made.In(now.Location()))
 	}
 
 	var diffs []keyedDiff
@@ -725,8 +918,9 @@ func buildConflict(stored syncengine.StoredConflict) (settings.Conflict, error) 
 	sameDecimals := func(code string) bool {
 		return localDS.Settings.TwoDecimals.Decimals(code) == serverDS.Settings.TwoDecimals.Decimals(code)
 	}
+	origin := newConflictOrigin(stored.PendingChanges, localDS.AuditEntries, serverDS.AuditEntries)
 
-	diffs = append(diffs, diffTyped("account", localDS.Accounts, serverDS.Accounts,
+	diffs = append(diffs, diffTyped("account", "accounts", origin, localDS.Accounts, serverDS.Accounts,
 		func(a domain.Account) string { return a.ID },
 		func(a domain.Account) string { return cmp.Or(a.Name, a.ID) },
 		func(l, r domain.Account) (*money.Money, *money.Money) {
@@ -742,7 +936,7 @@ func buildConflict(stored syncengine.StoredConflict) (settings.Conflict, error) 
 		},
 	)...)
 
-	diffs = append(diffs, diffTyped("transaction", localDS.Transactions, serverDS.Transactions,
+	diffs = append(diffs, diffTyped("transaction", "transactions", origin, localDS.Transactions, serverDS.Transactions,
 		func(tx domain.Transaction) string { return tx.ID },
 		func(tx domain.Transaction) string { return cmp.Or(tx.Payee, tx.Desc, tx.ID) },
 		func(l, r domain.Transaction) (*money.Money, *money.Money) {
@@ -760,7 +954,7 @@ func buildConflict(stored syncengine.StoredConflict) (settings.Conflict, error) 
 		},
 	)...)
 
-	diffs = append(diffs, diffTyped("budget", localDS.Budgets, serverDS.Budgets,
+	diffs = append(diffs, diffTyped("budget", "budgets", origin, localDS.Budgets, serverDS.Budgets,
 		func(b domain.Budget) string { return b.ID },
 		func(b domain.Budget) string { return cmp.Or(b.Name, catName[b.CategoryID], b.ID) },
 		func(l, r domain.Budget) (*money.Money, *money.Money) {
@@ -776,7 +970,7 @@ func buildConflict(stored syncengine.StoredConflict) (settings.Conflict, error) 
 		},
 	)...)
 
-	diffs = append(diffs, diffTyped("goal", localDS.Goals, serverDS.Goals,
+	diffs = append(diffs, diffTyped("goal", "goals", origin, localDS.Goals, serverDS.Goals,
 		func(g domain.Goal) string { return g.ID },
 		func(g domain.Goal) string { return cmp.Or(g.Name, g.ID) },
 		func(l, r domain.Goal) (*money.Money, *money.Money) {
@@ -800,42 +994,60 @@ func buildConflict(stored syncengine.StoredConflict) (settings.Conflict, error) 
 		},
 	)...)
 
-	diffs = append(diffs, diffTyped("category", localDS.Categories, serverDS.Categories,
+	diffs = append(diffs, diffTyped("category", "categories", origin, localDS.Categories, serverDS.Categories,
 		func(c domain.Category) string { return c.ID },
 		func(c domain.Category) string { return cmp.Or(c.Name, c.ID) },
 		nil,
 	)...)
-	diffs = append(diffs, diffTyped("member", localDS.Members, serverDS.Members,
+	diffs = append(diffs, diffTyped("member", "members", origin, localDS.Members, serverDS.Members,
 		func(m domain.Member) string { return m.ID },
 		func(m domain.Member) string { return cmp.Or(m.Name, m.ID) },
 		nil,
 	)...)
 
-	diffs = append(diffs, diffGeneric("recurring", localDS.Recurring, serverDS.Recurring)...)
-	diffs = append(diffs, diffGeneric("rule", localDS.Rules, serverDS.Rules)...)
-	diffs = append(diffs, diffGeneric("workflow", localDS.Workflows, serverDS.Workflows)...)
-	diffs = append(diffs, diffGeneric("task", localDS.Tasks, serverDS.Tasks)...)
-	diffs = append(diffs, diffGeneric("document", localDS.Documents, serverDS.Documents)...)
-	diffs = append(diffs, diffGeneric("file", localDS.Artifacts, serverDS.Artifacts)...)
-	diffs = append(diffs, diffGeneric("holding", localDS.Holdings, serverDS.Holdings)...)
-	diffs = append(diffs, diffGeneric("plan", localDS.Plans, serverDS.Plans)...)
-	diffs = append(diffs, diffGeneric("field", localDS.CustomFields, serverDS.CustomFields)...)
-	diffs = append(diffs, diffGeneric("formula", localDS.Formulas, serverDS.Formulas)...)
-	diffs = append(diffs, diffGeneric("shared", localDS.SharedExpenses, serverDS.SharedExpenses)...)
-	diffs = append(diffs, diffGeneric("settlement", localDS.Settlements, serverDS.Settlements)...)
-	diffs = append(diffs, diffGeneric("earmark", localDS.Earmarks, serverDS.Earmarks)...)
-	diffs = append(diffs, diffGeneric("event", localDS.Events, serverDS.Events)...)
-	diffs = append(diffs, diffGeneric("group", localDS.AccountGroups, serverDS.AccountGroups)...)
-	diffs = append(diffs, diffGeneric("sweep", localDS.SweepRules, serverDS.SweepRules)...)
-	diffs = append(diffs, diffGeneric("institution", localDS.Institutions, serverDS.Institutions)...)
-	diffs = append(diffs, diffGeneric("payee", localDS.PayeeAliases, serverDS.PayeeAliases)...)
-	diffs = append(diffs, diffGeneric("page", localDS.CustomPages, serverDS.CustomPages)...)
+	diffs = append(diffs, diffGeneric("recurring", kernel.Recurring, origin, localDS.Recurring, serverDS.Recurring, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("rule", kernel.Rules, origin, localDS.Rules, serverDS.Rules, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("workflow", kernel.Workflows, origin, localDS.Workflows, serverDS.Workflows, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("task", kernel.Tasks, origin, localDS.Tasks, serverDS.Tasks, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("document", kernel.Documents, origin, localDS.Documents, serverDS.Documents, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("file", kernel.Artifacts, origin, localDS.Artifacts, serverDS.Artifacts, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("holding", kernel.Holdings, origin, localDS.Holdings, serverDS.Holdings, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("plan", kernel.Plans, origin, localDS.Plans, serverDS.Plans, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("field", kernel.CustomFields, origin, localDS.CustomFields, serverDS.CustomFields, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("formula", kernel.Formulas, origin, localDS.Formulas, serverDS.Formulas, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("shared", kernel.SharedExpenses, origin, localDS.SharedExpenses, serverDS.SharedExpenses, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("settlement", kernel.Settlements, origin, localDS.Settlements, serverDS.Settlements, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("earmark", kernel.Earmarks, origin, localDS.Earmarks, serverDS.Earmarks, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("event", kernel.Events, origin, localDS.Events, serverDS.Events, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("group", kernel.AccountGroups, origin, localDS.AccountGroups, serverDS.AccountGroups, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("sweep", kernel.SweepRules, origin, localDS.SweepRules, serverDS.SweepRules, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("institution", kernel.Institutions, origin, localDS.Institutions, serverDS.Institutions, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("payee", kernel.PayeeAliases, origin, localDS.PayeeAliases, serverDS.PayeeAliases, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("page", kernel.CustomPages, origin, localDS.CustomPages, serverDS.CustomPages, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("debt-rule", kernel.DebtPayeeRules, origin, localDS.DebtPayeeRules, serverDS.DebtPayeeRules, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("subscription", kernel.Cancellations, origin, localDS.SubscriptionCancellations, serverDS.SubscriptionCancellations, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("subscription", kernel.Ignores, origin, localDS.SubscriptionIgnores, serverDS.SubscriptionIgnores, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("profile", kernel.AllocProfiles, origin, localDS.AllocProfiles, serverDS.AllocProfiles, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("sale", kernel.RealizedSales, origin, localDS.RealizedSales, serverDS.RealizedSales, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("insight", kernel.SavedInsights, origin, localDS.SavedInsights, serverDS.SavedInsights, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("molecule", kernel.Molecules, origin, localDS.Molecules, serverDS.Molecules, localDS, serverDS)...)
+	diffs = append(diffs, diffLinks(localDS, serverDS)...)
 
 	ls, rs := localDS.Settings, serverDS.Settings
 	ls.OpenAIKey, ls.OpenAIBaseURL = "", ""
 	rs.OpenAIKey, rs.OpenAIBaseURL = "", ""
 	if !sameMarshaled(ls, rs) {
 		diffs = append(diffs, keyedDiff{id: "settings", d: settings.Difference{Record: "setting", Name: "Household settings"}})
+	}
+
+	viewDiffs, viewsParsed := diffSavedViews(localDS.SettingsKV["cashflux:saved-txn-views"], serverDS.SettingsKV["cashflux:saved-txn-views"])
+	diffs = append(diffs, viewDiffs...)
+	tmplDiffs, tmplsParsed := diffTxnTemplates(localDS.KV[txntemplate.Key], serverDS.KV[txntemplate.Key])
+	diffs = append(diffs, tmplDiffs...)
+
+	diffs = append(diffs, diffSavedValueKinds(localDS, serverDS, viewsParsed, tmplsParsed)...)
+	if len(diffs) == 0 {
+		diffs = fallbackDifferences(stored.CollidingKeys)
 	}
 
 	slices.SortFunc(diffs, func(a, b keyedDiff) int {
@@ -845,6 +1057,7 @@ func buildConflict(stored syncengine.StoredConflict) (settings.Conflict, error) 
 			cmp.Compare(a.id, b.id),
 		)
 	})
+	diffs = slices.CompactFunc(diffs, func(a, b keyedDiff) bool { return a.d.Record == "other" && a.d == b.d })
 	if len(diffs) > maxConflictDifferences {
 		out.More = len(diffs) - maxConflictDifferences
 		diffs = diffs[:maxConflictDifferences]
@@ -853,6 +1066,7 @@ func buildConflict(stored syncengine.StoredConflict) (settings.Conflict, error) 
 	for i, k := range diffs {
 		out.Differences[i] = k.d
 	}
+	out.CombineDrops, out.CombineBlocked = combineDropsPreview(stored, localDS, serverDS, now)
 	return out, nil
 }
 
@@ -870,7 +1084,8 @@ func sameMarshaled(a, b any) bool {
 }
 
 func diffTyped[T any](
-	record string,
+	record, table string,
+	origin conflictOrigin,
 	localItems, serverItems []T,
 	getID func(T) string,
 	getName func(T) string,
@@ -888,7 +1103,13 @@ func diffTyped[T any](
 	for id, li := range lMap {
 		ri, ok := rMap[id]
 		if !ok {
-			out = append(out, keyedDiff{id: id, d: settings.Difference{Record: record, Name: getName(li), GoneThere: true}})
+			d := settings.Difference{Record: record, Name: getName(li)}
+			if origin.addedHere(table, id) {
+				d.NewHere = true
+			} else {
+				d.GoneThere = true
+			}
+			out = append(out, keyedDiff{id: id, d: d})
 			continue
 		}
 		if !sameMarshaled(li, ri) {
@@ -901,69 +1122,319 @@ func diffTyped[T any](
 	}
 	for id, ri := range rMap {
 		if _, ok := lMap[id]; !ok {
-			out = append(out, keyedDiff{id: id, d: settings.Difference{Record: record, Name: getName(ri), GoneHere: true}})
+			d := settings.Difference{Record: record, Name: getName(ri)}
+			if origin.deletedHere(table, id) {
+				d.GoneHere = true
+			} else {
+				d.NewThere = true
+			}
+			out = append(out, keyedDiff{id: id, d: d})
 		}
 	}
 	return out
 }
 
-func diffGeneric[T any](record string, localItems, serverItems []T) []keyedDiff {
-	if len(localItems) == 0 && len(serverItems) == 0 {
-		return nil
+// nameParts are the parts that hold what a person calls a record, the best one first.
+var nameParts = []string{"name", "title", "payee", "desc", "description", "filename", "label", "display", "subName", "RenameDesc", "Match", "ticker", "text", "note", "key"}
+
+// diffGeneric compares the records of one kind. One without a name of its own is told as a difference in
+// what it belongs to, and as another saved setting when nobody can say what that is.
+func diffGeneric[T any](record string, of kernel.Collection[T], origin conflictOrigin, localItems, serverItems []T, datasets ...store.Dataset) []keyedDiff {
+	type side struct {
+		name, owner string
+		raw         []byte
 	}
-	toMap := func(items []T) map[string]struct {
-		name string
-		raw  []byte
-	} {
-		m := make(map[string]struct {
-			name string
-			raw  []byte
-		}, len(items))
+	read := func(items []T) map[string]side {
+		out := make(map[string]side, len(items))
 		for _, item := range items {
 			raw, err := json.Marshal(item)
-			if err != nil {
+			if err != nil || of.ID(item) == "" {
 				continue
 			}
-			var fields map[string]any
-			if json.Unmarshal(raw, &fields) != nil {
-				continue
-			}
-			id, _ := fields["id"].(string)
-			if id == "" {
-				continue
-			}
-			name := id
-			for _, key := range []string{"name", "title", "payee", "desc", "description", "filename", "label", "key"} {
-				if v, ok := fields[key].(string); ok && v != "" {
-					name = v
+			parts, x := partsOf(raw), side{raw: raw}
+			for _, key := range nameParts {
+				if _ = json.Unmarshal(parts[key], &x.name); x.name != "" {
 					break
 				}
 			}
-			m[id] = struct {
-				name string
-				raw  []byte
-			}{name: name, raw: raw}
+			if x.name == "" {
+				x.owner = partsOwner(parts, datasets...)
+			}
+			out[of.ID(item)] = x
 		}
-		return m
+		return out
 	}
-
-	lMap := toMap(localItems)
-	rMap := toMap(serverItems)
+	local, server := read(localItems), read(serverItems)
 	var out []keyedDiff
-	for id, li := range lMap {
-		ri, ok := rMap[id]
-		if !ok {
-			out = append(out, keyedDiff{id: id, d: settings.Difference{Record: record, Name: li.name, GoneThere: true}})
+	for id := range allKeys(local, server) {
+		l, here := local[id]
+		r, there := server[id]
+		if here && there && bytes.Equal(l.raw, r.raw) {
 			continue
 		}
-		if !bytes.Equal(li.raw, ri.raw) {
-			out = append(out, keyedDiff{id: id, d: settings.Difference{Record: record, Name: cmp.Or(li.name, ri.name, id)}})
+		d := settings.Difference{Record: record, Name: cmp.Or(l.name, r.name)}
+		switch {
+		case d.Name != "":
+			d.NewHere = here && !there && origin.addedHere(of.Table(), id)
+			d.GoneThere = here && !there && !d.NewHere
+			d.GoneHere = there && !here && origin.deletedHere(of.Table(), id)
+			d.NewThere = there && !here && !d.GoneHere
+		case l.owner != "" || r.owner != "":
+			d.Name = cmp.Or(l.owner, r.owner)
+		default:
+			id, d.Record, d.Name = "kind:other", "other", "Other saved settings"
+		}
+		out = append(out, keyedDiff{id: id, d: d})
+	}
+	return out
+}
+
+func allKeys[V any](a, b map[string]V) map[string]bool {
+	out := make(map[string]bool, len(a)+len(b))
+	for id := range a {
+		out[id] = true
+	}
+	for id := range b {
+		out[id] = true
+	}
+	return out
+}
+
+type valueKind struct {
+	record string
+	label  string
+}
+
+// diffLinks tells a link between payments, or to an event or a bill, as a difference in its payment. A
+// payment that is told already is not told again.
+func diffLinks(local, server store.Dataset) []keyedDiff {
+	theirs := make(map[string]domain.Transaction, len(server.Transactions))
+	for _, tx := range server.Transactions {
+		theirs[tx.ID] = tx
+	}
+	same := make(map[string]string, len(local.Transactions)) // payments that both have alike, by name
+	for _, tx := range local.Transactions {
+		if other, ok := theirs[tx.ID]; ok && sameMarshaled(tx, other) {
+			same[tx.ID] = cmp.Or(tx.Payee, tx.Desc)
 		}
 	}
-	for id, ri := range rMap {
-		if _, ok := lMap[id]; !ok {
-			out = append(out, keyedDiff{id: id, d: settings.Difference{Record: record, Name: ri.name, GoneHere: true}})
+	byID := func(all []domain.TxnLink) map[string]domain.TxnLink {
+		out := make(map[string]domain.TxnLink, len(all))
+		for _, link := range all {
+			out[link.ID] = link
 		}
+		return out
+	}
+	here, there := byID(local.TxnLinks), byID(server.TxnLinks)
+	told := map[string]bool{}
+	var out []keyedDiff
+	for id := range allKeys(here, there) {
+		l, inHere := here[id]
+		r, inThere := there[id]
+		payment := cmp.Or(l.Primary(), r.Primary())
+		name := same[payment]
+		if inHere && inThere && sameMarshaled(l, r) || name == "" || told[payment] {
+			continue
+		}
+		told[payment] = true
+		out = append(out, keyedDiff{id: "link:" + payment, d: settings.Difference{Record: "transaction", Name: name}})
+	}
+	return out
+}
+
+func classifySavedKey(key string) valueKind {
+	switch {
+	case key == "cashflux:saved-txn-views":
+		return valueKind{record: "saved-views", label: "Saved transaction views"}
+	case key == "cashflux:txntemplates":
+		return valueKind{record: "templates", label: "Transaction templates"}
+	case key == "cashflux:tasksuggest:dismissed" || key == "cashflux:rulesuggest:dismissed":
+		return valueKind{record: "suggestions", label: "Dismissed suggestions"}
+	case key == prefs.StorageKey:
+		return valueKind{record: "prefs", label: "Preferences"}
+	case key == "cashflux:look" || key == "cashflux:theme" || key == "cashflux:hidden-modules" ||
+		key == "cashflux:active-lang" || key == "cashflux:languages" || strings.HasPrefix(key, "cashflux:nav-menu:"):
+		return valueKind{record: "appearance", label: "Appearance and menu"}
+	case key == "cashflux:layout" || key == "cashflux:board" || key == "cashflux:dash-preset" ||
+		key == "cashflux:hidden-widgets" || key == "cashflux:widget-config" || key == "cashflux:accounts-grouping" ||
+		key == "cashflux:reports" || key == "cashflux:report-range" || key == "cashflux:saved-reports" ||
+		key == "cashflux:todo-views" || strings.HasPrefix(key, "cashflux:networth"):
+		return valueKind{record: "layout", label: "Page layout and display"}
+	case strings.HasPrefix(key, "cashflux:notify:") || key == "cashflux:notifhistory" || key == "cashflux:wins-seen":
+		return valueKind{record: "alerts", label: "Alerts and reminders"}
+	case key == "cashflux:occurrences:paid" || key == "cashflux:billmatch:refused" ||
+		strings.HasPrefix(key, "cashflux:bills:") || strings.HasPrefix(key, "cashflux:subs:") ||
+		key == "cashflux:subs-detect-prefs" || strings.HasPrefix(key, "recurring-occurrence:"):
+		return valueKind{record: "bills", label: "Bills and subscriptions"}
+	case strings.HasPrefix(key, "cashflux:budgets:") || strings.HasPrefix(key, "cashflux:allocate:") ||
+		strings.HasPrefix(key, "cashflux:planning:") || key == "cashflux:retirement-plan" ||
+		key == "cashflux:taxes" || key == "cashflux:tax-plan" || strings.HasPrefix(key, "cashflux:debt:") ||
+		strings.HasPrefix(key, "cashflux:goals:") || strings.HasPrefix(key, "cashflux:invest:") ||
+		key == "cashflux:keep" || key == "cashflux:standing-instructions" || strings.HasPrefix(key, "plan."):
+		return valueKind{record: "planning", label: "Budgets and planning settings"}
+	case strings.HasPrefix(key, "cashflux:import") || strings.HasPrefix(key, "cashflux:apart") ||
+		strings.HasPrefix(key, "cashflux:gone:") || key == "cashflux:flag-verdicts" ||
+		key == "cashflux:review-resolutions":
+		return valueKind{record: "imports", label: "Import and review history"}
+	default:
+		return valueKind{record: "other", label: "Other saved settings"}
+	}
+}
+
+func diffSavedViews(localRaw, serverRaw string) ([]keyedDiff, bool) {
+	if localRaw == serverRaw {
+		return nil, true
+	}
+	parse := func(raw string) (map[string]savedtxnview.SavedTxnView, bool) {
+		out := map[string]savedtxnview.SavedTxnView{}
+		if strings.TrimSpace(raw) == "" || strings.TrimSpace(raw) == "null" {
+			return out, true
+		}
+		var m map[string]string
+		if json.Unmarshal([]byte(raw), &m) != nil {
+			return nil, false
+		}
+		for id, enc := range m {
+			var v savedtxnview.SavedTxnView
+			if json.Unmarshal([]byte(enc), &v) != nil {
+				return nil, false
+			}
+			if v.ID == "" {
+				v.ID = id
+			}
+			out[id] = v
+		}
+		return out, true
+	}
+	lm, okL := parse(localRaw)
+	rm, okR := parse(serverRaw)
+	if !okL || !okR {
+		return nil, false
+	}
+	var out []keyedDiff
+	for id, lv := range lm {
+		rv, ok := rm[id]
+		if !ok {
+			out = append(out, keyedDiff{id: id, d: settings.Difference{Record: "view", Name: cmp.Or(lv.Name, id), GoneThere: true}})
+			continue
+		}
+		if !sameMarshaled(lv, rv) {
+			out = append(out, keyedDiff{id: id, d: settings.Difference{Record: "view", Name: cmp.Or(lv.Name, rv.Name, id)}})
+		}
+	}
+	for id, rv := range rm {
+		if _, ok := lm[id]; !ok {
+			out = append(out, keyedDiff{id: id, d: settings.Difference{Record: "view", Name: cmp.Or(rv.Name, id), GoneHere: true}})
+		}
+	}
+	return out, true
+}
+
+func diffTxnTemplates(localRaw, serverRaw string) ([]keyedDiff, bool) {
+	if localRaw == serverRaw {
+		return nil, true
+	}
+	parse := func(raw string) ([]domain.TxnTemplate, bool) {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" || trimmed == "null" {
+			return nil, true
+		}
+		var s txntemplate.Store
+		if json.Unmarshal([]byte(trimmed), &s) != nil {
+			return nil, false
+		}
+		return s.Items, true
+	}
+	li, okL := parse(localRaw)
+	ri, okR := parse(serverRaw)
+	if !okL || !okR {
+		return nil, false
+	}
+	return diffTyped("template", "", conflictOrigin{}, li, ri,
+		func(t domain.TxnTemplate) string { return t.ID },
+		func(t domain.TxnTemplate) string { return cmp.Or(t.Name, t.ID) },
+		nil,
+	), true
+}
+
+func diffSavedValueKinds(localDS, serverDS store.Dataset, skipViews, skipTemplates bool) []keyedDiff {
+	seen := make(map[string]valueKind)
+	addKind := func(k valueKind) {
+		seen[k.record] = k
+	}
+	if !sameMarshaled(localDS.Placements, serverDS.Placements) {
+		addKind(valueKind{record: "layout", label: "Page layout and display"})
+	}
+	compareMap := func(lm, rm map[string]string, isSettings bool) {
+		keys := make(map[string]struct{}, len(lm)+len(rm))
+		for k := range lm {
+			keys[k] = struct{}{}
+		}
+		for k := range rm {
+			keys[k] = struct{}{}
+		}
+		for k := range keys {
+			if appstate.OfDevice(k) || settings.IsRestored(k) || k == "cashflux:category-merges" {
+				continue
+			}
+			if isSettings && skipViews && k == "cashflux:saved-txn-views" {
+				continue
+			}
+			if !isSettings && skipTemplates && k == txntemplate.Key {
+				continue
+			}
+			lv, rv := lm[k], rm[k]
+			if k == prefs.StorageKey {
+				lv = prefs.WithoutConnection(lv)
+				rv = prefs.WithoutConnection(rv)
+			}
+			table := "appkv"
+			if isSettings {
+				table = "settingskv"
+			}
+			if syncengine.SameSavedListValue(table, k, lv, rv) {
+				continue
+			}
+			if lv != rv {
+				addKind(classifySavedKey(k))
+			}
+		}
+	}
+	compareMap(localDS.KV, serverDS.KV, false)
+	compareMap(localDS.SettingsKV, serverDS.SettingsKV, true)
+
+	out := make([]keyedDiff, 0, len(seen))
+	for _, k := range seen {
+		out = append(out, keyedDiff{id: "kind:" + k.record, d: settings.Difference{Record: k.record, Name: k.label}})
+	}
+	return out
+}
+
+func fallbackDifferences(colliding []syncengine.RecordKey) []keyedDiff {
+	seen := make(map[string]valueKind)
+	for _, k := range colliding {
+		switch k.Table {
+		case "appkv", "settingskv":
+			if !appstate.OfDevice(k.ID) {
+				vk := classifySavedKey(k.ID)
+				seen[vk.record] = vk
+			}
+		case "placements":
+			seen["layout"] = valueKind{record: "layout", label: "Page layout and display"}
+		case "settings":
+			seen["setting"] = valueKind{record: "setting", label: "Household settings"}
+		case "audit_log":
+			seen["history"] = valueKind{record: "history", label: "Activity history"}
+		default:
+			seen["other"] = valueKind{record: "other", label: "Other saved settings"}
+		}
+	}
+	if len(seen) == 0 {
+		seen["other"] = valueKind{record: "other", label: "Other saved settings"}
+	}
+	out := make([]keyedDiff, 0, len(seen))
+	for _, k := range seen {
+		out = append(out, keyedDiff{id: "kind:" + k.record, d: settings.Difference{Record: k.record, Name: k.label}})
 	}
 	return out
 }

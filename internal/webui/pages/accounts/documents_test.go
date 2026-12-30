@@ -44,6 +44,12 @@ func TestAttachDocument(t *testing.T) {
 	pick("notes.html", "text/html", "<html>")
 	inDrawer(s, "Attach document")
 	s.WaitFor("the kind of file", has(s, "Use a PDF or an image."))
+	pick("prog.pdf", "application/pdf", "MZ\x90\x00\x03\x00")
+	inDrawer(s, "Attach document")
+	s.WaitFor("a program called .pdf is refused", has(s, "Use a PDF or an image."))
+	if len(stored(t, app, "checking").DocRefs) != 0 {
+		t.Fatal("a program named .pdf was attached")
+	}
 	pick("scan.pdf", "application/pdf", "%PDF-1.4")
 	enter(s, "What is it?", "Car policy")
 	enter(s, "Runs out on", "2026-03-30")
@@ -64,8 +70,8 @@ func TestRemoveDocument(t *testing.T) {
 	if !has(s, "Ran out Mar 1")() {
 		t.Error("a policy that is over is not said to be")
 	}
-	inDrawer(s, "Remove")
-	s.WaitFor("the message", has(s, "Document removed"))
+	inDrawer(s, "Delete")
+	s.WaitFor("the message", has(s, "Document deleted"))
 	s.WaitFor("the list without it", lacks(s, "Car policy"))
 	if refs := stored(t, app, "checking").DocRefs; len(refs) != 0 {
 		t.Errorf("still filed: %+v", refs)

@@ -9,8 +9,8 @@ package aibudget
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -94,6 +94,9 @@ type open struct {
 	Priced  bool      `json:"priced,omitempty"`
 }
 
+// MostLimit is the largest limit in cents: the billionths of a higher one cannot be counted.
+const MostLimit int64 = math.MaxInt64 / aicost.PerCent
+
 // Billionths reads an amount of the record. Prices have fewer than nine places, so the nearest billionth is
 // what was booked.
 func Billionths(dollars float64) (int64, error) { // float: the record keeps dollars as a number
@@ -123,6 +126,9 @@ func Read(r kernel.Reader, now time.Time) (Spending, error) {
 	}
 	if settings.AISpendCapUSD > 0 { // float: read exactly below
 		limit, err := Billionths(settings.AISpendCapUSD)
+		if errors.Is(err, money.ErrOverflow) { // set before there was a highest one; Settings shows the same
+			limit, err = MostLimit*aicost.PerCent, nil
+		}
 		if err != nil {
 			return out, err
 		}
@@ -190,15 +196,7 @@ func others(r kernel.Reader) (map[string]open, error) {
 }
 
 func read(r kernel.Reader, key string) (open, bool, error) {
-	var out open
-	raw, found, err := kernel.Value(r, kernel.Values, key)
-	if err != nil || !found {
-		return out, false, err
-	}
-	if err := json.Unmarshal([]byte(raw), &out); err != nil {
-		return out, false, fmt.Errorf("aibudget: read %q: %w", key, err)
-	}
-	return out, true, nil
+	return kernel.Saved[open](r, kernel.Values, key)
 }
 
 // Allows says whether a request that costs at most so much can be made. Without a limit every one can, and

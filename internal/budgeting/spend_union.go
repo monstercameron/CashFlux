@@ -64,49 +64,16 @@ func PrepareSpendUnionWithCovers(budgets []domain.Budget, covers map[string]map[
 // It expects an already refund-netted transaction; dates and FX belong to the
 // caller. Diagnostic order follows the input budget and split-line order.
 func (u SpendUnion) Contribution(txn domain.Transaction) (money.Money, bool, []ViewIssue) {
-	var issues []ViewIssue
-	contribute := func(scope spendUnionScope, row domain.Transaction) (money.Money, bool) {
-		amount, ok, err := ContributionChecked(scope.budget, row, func(id string) bool { return scope.covers[id] })
-		if err != nil {
-			issues = append(issues, ViewIssue{Operation: "evaluate selected-period budget spending", BudgetID: scope.budget.ID, Err: err})
-			return money.Money{}, false
-		}
-		return amount, ok
+	total, matched := money.Zero(txn.Amount.Currency), false
+	issues, ok := u.shares(txn, func(_ string, amount money.Money) (err error) {
+		total, err = total.Add(amount)
+		matched = true
+		return err
+	})
+	if !ok || !matched {
+		return money.Money{}, false, issues
 	}
-	for _, scope := range u.scopes {
-		if scope.budget.TracksAnyTag(txn.Tags) {
-			if amount, ok := contribute(scope, txn); ok {
-				return amount, true, DeduplicateViewIssues(issues)
-			}
-		}
-	}
-	if !txn.HasSplits() {
-		for _, scope := range u.scopes {
-			if amount, ok := contribute(scope, txn); ok {
-				return amount, true, DeduplicateViewIssues(issues)
-			}
-		}
-		return money.Money{}, false, DeduplicateViewIssues(issues)
-	}
-	total := money.Zero(txn.Amount.Currency)
-	matched := false
-	for _, split := range txn.Splits {
-		line := txn
-		line.Splits = []domain.CategorySplit{split}
-		for _, scope := range u.scopes {
-			if amount, ok := contribute(scope, line); ok {
-				var err error
-				total, err = total.Add(amount)
-				if err != nil {
-					issues = append(issues, ViewIssue{Operation: "sum selected-period split spending", Err: err})
-					return money.Money{}, false, DeduplicateViewIssues(issues)
-				}
-				matched = true
-				break
-			}
-		}
-	}
-	return total, matched, DeduplicateViewIssues(issues)
+	return total, true, issues
 }
 
 // AttributedContribution returns the same single-counted spending as
@@ -114,51 +81,74 @@ func (u SpendUnion) Contribution(txn domain.Transaction) (money.Money, bool, []V
 // split line (#167, #168). The sum of values across budget IDs equals
 // Contribution(txn) exactly.
 func (u SpendUnion) AttributedContribution(txn domain.Transaction) (map[string]money.Money, bool, []ViewIssue) {
-	var issues []ViewIssue
-	contribute := func(scope spendUnionScope, row domain.Transaction) (money.Money, bool) {
-		amount, ok, err := ContributionChecked(scope.budget, row, func(id string) bool { return scope.covers[id] })
-		if err != nil {
-			issues = append(issues, ViewIssue{Operation: "evaluate selected-period budget spending", BudgetID: scope.budget.ID, Err: err})
-			return money.Money{}, false
-		}
-		return amount, ok
-	}
-	for _, scope := range u.scopes {
-		if scope.budget.TracksAnyTag(txn.Tags) {
-			if amount, ok := contribute(scope, txn); ok {
-				return map[string]money.Money{scope.budget.ID: amount}, true, DeduplicateViewIssues(issues)
+	var byBudget map[string]money.Money
+	issues, ok := u.shares(txn, func(budgetID string, amount money.Money) (err error) {
+		if before, exists := byBudget[budgetID]; exists {
+			if amount, err = before.Add(amount); err != nil {
+				return err
 			}
+		}
+		if byBudget == nil {
+			byBudget = map[string]money.Money{}
+		}
+		byBudget[budgetID] = amount
+		return nil
+	})
+	if !ok {
+		return nil, false, issues
+	}
+	return byBudget, len(byBudget) > 0, issues
+}
+
+// shares gives take what a transaction counts for, once: all of it with the budget that counts it by a tag, or else each line
+// with the first budget that has it, by a tag before a category. It is false when take fails.
+func (u SpendUnion) shares(txn domain.Transaction, take func(budgetID string, amount money.Money) error) (issues []ViewIssue, ok bool) {
+	tagged := func(b *domain.Budget) bool { return len(b.TrackedTags) > 0 && b.TracksAnyTag(txn.Tags) }
+	whole := func(b *domain.Budget) bool { return tagged(b) && wholeByTag(*b, txn) }
+	first := func(row domain.Transaction, has func(*domain.Budget) bool) (taken, ok bool) {
+		for i := range u.scopes {
+			scope := &u.scopes[i]
+			if has != nil && !has(&scope.budget) || !ActiveOn(scope.budget, row.Date) {
+				continue
+			}
+			amount, counts, err := ContributionChecked(scope.budget, row, func(id string) bool { return scope.covers[id] })
+			if err != nil {
+				issues = append(issues, ViewIssue{Operation: "evaluate selected-period budget spending", BudgetID: scope.budget.ID, Err: err})
+				continue
+			}
+			if !counts {
+				continue
+			}
+			if err := take(scope.budget.ID, amount); err != nil {
+				issues = append(issues, ViewIssue{Operation: "sum selected-period split spending", BudgetID: scope.budget.ID, Err: err})
+				return false, false
+			}
+			return true, true
+		}
+		return false, true
+	}
+	if len(txn.Tags) > 0 {
+		if taken, ok := first(txn, whole); taken || !ok {
+			return DeduplicateViewIssues(issues), ok
 		}
 	}
 	if !txn.HasSplits() {
-		for _, scope := range u.scopes {
-			if amount, ok := contribute(scope, txn); ok {
-				return map[string]money.Money{scope.budget.ID: amount}, true, DeduplicateViewIssues(issues)
-			}
-		}
-		return nil, false, DeduplicateViewIssues(issues)
+		_, ok = first(txn, nil)
+		return DeduplicateViewIssues(issues), ok
 	}
-	byBudget := make(map[string]money.Money)
-	matched := false
 	for _, split := range txn.Splits {
 		line := txn
 		line.Splits = []domain.CategorySplit{split}
-		for _, scope := range u.scopes {
-			if amount, ok := contribute(scope, line); ok {
-				if prev, exists := byBudget[scope.budget.ID]; exists {
-					sum, err := prev.Add(amount)
-					if err != nil {
-						issues = append(issues, ViewIssue{Operation: "sum selected-period split spending", BudgetID: scope.budget.ID, Err: err})
-						return nil, false, DeduplicateViewIssues(issues)
-					}
-					byBudget[scope.budget.ID] = sum
-				} else {
-					byBudget[scope.budget.ID] = amount
-				}
-				matched = true
-				break
-			}
+		taken, ok := false, true
+		if len(txn.Tags) > 0 {
+			taken, ok = first(line, tagged)
+		}
+		if ok && !taken {
+			_, ok = first(line, nil)
+		}
+		if !ok {
+			return DeduplicateViewIssues(issues), false
 		}
 	}
-	return byBudget, matched, DeduplicateViewIssues(issues)
+	return DeduplicateViewIssues(issues), true
 }

@@ -45,6 +45,15 @@ func ChoiceInput[T any](model *validate.TypedForm[T], field widgets.Field, get f
 	return TextInput(model, choiceField(field, options), get, set)
 }
 
+// ChosenInput is ChoiceInput for a choice that always has a value. Its list does not offer "Choose one".
+func ChosenInput[T any](model *validate.TypedForm[T], field widgets.Field, get func(T) string, set func(*T, string), options []kit.Option) widgets.FormField[T] {
+	if len(options) <= fewOptions {
+		return ChoiceInput(model, field, get, set, options)
+	}
+	field.Kind, field.Options = widgets.FieldSelect, options
+	return TextInput(model, field, get, set)
+}
+
 func choiceField(field widgets.Field, options []kit.Option) widgets.Field {
 	field.Kind, field.Options = widgets.FieldRadio, options
 	grouped := slices.ContainsFunc(options, func(o kit.Option) bool { return !o.Group.Zero() })
@@ -58,6 +67,15 @@ func choiceField(field widgets.Field, options []kit.Option) widgets.Field {
 		field.Placeholder = kit.Msg("web.form.choose")
 	}
 	return field
+}
+
+// WordOptions are choices whose words are in the copy: the key of each is the prefix and its value.
+func WordOptions[V ~string](prefix string, values ...V) []kit.Option {
+	out := make([]kit.Option, len(values))
+	for i, value := range values {
+		out[i] = kit.Option{Value: string(value), Label: kit.Msg(prefix + string(value))}
+	}
+	return out
 }
 
 // ListInput returns a form field for several of the options.
@@ -99,7 +117,8 @@ func ListInput[T any](model *validate.TypedForm[T], field widgets.Field, get fun
 // and tap without covering Save. Works around kit.MultiSelect lacking a click-to-open trigger.
 func multiChoice(ctx context.Context, b widgets.FieldBinding, field widgets.Field, chosen *rx.Signal[[]string],
 	options []kit.Option, placeholder kit.Text, invalid rx.Getter[bool], why kit.Text, choose func([]string)) h.Node {
-	picked := rx.New("")
+	picked, typed := rx.New(""), rx.New("")
+	searching(ctx, typed)
 	available := func(t *rx.Track) []kit.Option {
 		selected := chosen.Get(t)
 		var out []kit.Option
@@ -134,7 +153,7 @@ func multiChoice(ctx context.Context, b widgets.FieldBinding, field widgets.Fiel
 	}
 	hasAny := func(t *rx.Track) bool { return len(chosen.Get(t)) > 0 }
 	chips := h.If(hasAny, func(ctx context.Context) h.Node {
-		return h.Div(filterRowStyle.Sheet(), h.ForSlice(chosen.Get, func(v string) string { return v }, func(a, b string) bool { return a == b },
+		return chosenRow(h.ForSlice(chosen.Get, func(v string) string { return v }, func(a, b string) bool { return a == b },
 			func(ctx context.Context, item rx.Read[string], _ rx.Read[int]) h.Node {
 				v := item.Peek()
 				return kit.Chip(ctx, kit.ChipOpts{
@@ -151,11 +170,13 @@ func multiChoice(ctx context.Context, b widgets.FieldBinding, field widgets.Fiel
 		ref = &h.ElRef{}
 		common.Attrs = append(common.Attrs, h.Ref(ref))
 	}
-	common.Attrs = append(common.Attrs, h.Click(func() { stopgap.OpenCombobox(ref) }))
+	common.Attrs = append(common.Attrs, h.Click(func() { stopgap.OpenCombobox(ref) }), h.OnBlur(func(h.Event) { typed.Set("") }))
 	box := kit.Combobox(ctx, kit.ComboboxOpts{
 		Common: common, Label: b.Label, Value: picked, OptionsFn: available, Placeholder: placeholder,
 		Required: field.Required, Invalid: invalid, Error: why,
+		OnInput: typed.Set,
 		OnChange: func(value string) {
+			typed.Set("")
 			if value != "" {
 				toggle(value, true)
 				picked.Set("")

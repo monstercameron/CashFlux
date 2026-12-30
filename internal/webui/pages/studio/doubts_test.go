@@ -8,6 +8,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/studio"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/studio"
@@ -84,5 +85,54 @@ func TestSavingSettlesDoubts(t *testing.T) {
 	s.WaitFor("the form", func() bool { return hasButton(s, "Save tile") })
 	if has(s, "cannot be read")() {
 		t.Error("a tile that is certain has a note")
+	}
+}
+
+// lookedAt is Studio for somebody who may only look.
+type lookedAt struct{ studio.API }
+
+func (l lookedAt) Page(ctx context.Context) (studio.Page, error) {
+	out, err := l.API.Page(ctx)
+	out.CanEdit = false
+	return out, err
+}
+
+func (l lookedAt) ShowTiles(ctx context.Context, ids []string, view studio.View) (map[string]studio.Shown, error) {
+	return showTilesVia(ctx, l, ids, view)
+}
+
+// Only somebody who may change the settings can add the rate that a tile waits for.
+func TestAViewerIsNotSentToAddARate(t *testing.T) {
+	for name, on := range map[string]struct {
+		area    studio.API
+		offered bool
+	}{"owner": {page.Example(), true}, "viewer": {lookedAt{page.Example()}, false}} {
+		s := open(t, on.area, "/studio")
+		s.WaitFor("what is missing", has(s, "needs an exchange rate"))
+		if got := len(s.QueryAll(`a[href="/settings?view=currencies"]`)) > 0; got != on.offered {
+			t.Errorf("%s: a link to the rates: %t, want %t", name, got, on.offered)
+		}
+	}
+}
+
+// twinned shows a tile about one of two goals with one name, and about one of two budgets of which nobody knows when it was
+// added.
+type twinned struct{ studio.API }
+
+func (u twinned) Preview(ctx context.Context, draft studio.Draft, view studio.View) (studio.Shown, error) {
+	out, err := u.API.Preview(ctx, draft, view)
+	out.Twins = []studio.Twin{{Name: "Trip", Made: time.Date(2020, 3, 4, 0, 0, 0, 0, time.UTC)}, {Name: "Food"}}
+	return out, err
+}
+
+// A tile about one of two records with one name says which one.
+func TestATileSaysWhichOfTwoItIsAbout(t *testing.T) {
+	const said = "There is more than one “Trip”. This tile is about the one that was added "
+	s := open(t, twinned{page.Example()}, "/studio?edit=large")
+	s.WaitFor("the note in the form", has(s, said))
+	text := s.Text()
+	_, after, _ := strings.Cut(text, said)
+	if !strings.Contains(after[:min(len(after), 40)], "2020") || !strings.Contains(text, "There is more than one “Food”. This tile is about only one of them.") {
+		t.Errorf("the page says %q", text)
 	}
 }

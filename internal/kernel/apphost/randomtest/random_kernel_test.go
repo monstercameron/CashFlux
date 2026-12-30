@@ -19,6 +19,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/categories"
 	"github.com/monstercameron/CashFlux/internal/kernel/events"
@@ -28,6 +29,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/kernel/tasks"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -117,7 +119,7 @@ func envInt(key string, fallback int) int {
 }
 
 type failureReport struct {
-	category string // "refused", "viewer", "undo", "balances", "conservation", "pages", "save-load", "setup"
+	category string // "refused", "viewer", "undo", "balances", "conservation", "money-back", "pages", "save-load", "setup"
 	step     int
 	op       randomOp
 	detail   string
@@ -132,6 +134,36 @@ var viewerAllowedOps = map[opKind]bool{
 	opClockChange:     true,
 	opReportsSaveView: true,
 	opDashboardVisit:  true,
+	opAssistantAsk:    true,
+	opAssistantSend:   true,
+}
+
+// randomAIService is a deterministic in-memory aidesk.Service that proposes the tool calls configured
+// on each opAssistantSend step so assistant writes are exercised and replayable.
+type randomAIService struct {
+	calls []aidesk.Call
+}
+
+func (*randomAIService) Connection(context.Context) (aidesk.Connection, error) {
+	return aidesk.Connection{
+		State:   assistant.Ready,
+		Name:    "TestAI",
+		Address: "https://ai.example",
+		Model:   "small",
+		Price:   &aidesk.Price{In: 1, Out: 1},
+	}, nil
+}
+
+func (s *randomAIService) Ask(context.Context, aidesk.Talk, func(string)) (aidesk.Answer, error) {
+	return aidesk.Answer{Text: "Proposed.", Calls: s.calls, Counted: true, In: 10, Out: 10}, nil
+}
+
+func (*randomAIService) Terms(context.Context, aidesk.Job) (aidesk.Terms, error) {
+	return aidesk.Terms{Blocked: aidesk.BlockedOff}, nil
+}
+
+func (*randomAIService) Send(context.Context, aidesk.Job) (aidesk.Reply, error) {
+	return aidesk.Reply{}, aidesk.ErrNotSent
 }
 
 // testSettingsHost provides an in-memory settings.Host so apphost wires host.Settings for real.
@@ -171,9 +203,11 @@ func buildStartState(ctx context.Context, mode startMode, seed uint64) (*execSta
 		return nil, fmt.Errorf("new appstate: %w", err)
 	}
 	dev := new(household.Memory)
+	ai := &randomAIService{}
 	st := &execState{
 		app:    app,
 		device: dev,
+		ai:     ai,
 		now:    time.Date(2026, time.March, 28, 12, 0, 0, 0, time.UTC),
 	}
 	app.SetClock(st.clockNow)
@@ -183,7 +217,7 @@ func buildStartState(ctx context.Context, mode startMode, seed uint64) (*execSta
 		}
 		return domain.RoleOwner
 	})
-	host, err := apphost.New(app, apphost.Options{Device: dev, Settings: &testSettingsHost{}})
+	host, err := apphost.New(app, apphost.Options{Device: dev, Settings: &testSettingsHost{}, AI: ai})
 	if err != nil {
 		return nil, fmt.Errorf("new apphost: %w", err)
 	}
@@ -435,8 +469,8 @@ func execAndVerifyStep(
 	}
 
 	// 1. Viewer permission check: a viewer must never mutate records on edit-protected commands.
-	// Undoing an EditOwn command (reports.saveView, dashboard.visit) inherits EditOwn per kernel/undo.go.
-	viewerUndoAllowed := out.wasUndo && (out.undoneCommand == "reports.saveView" || out.undoneCommand == "dashboard.visit")
+	// Undoing an EditOwn command (reports.saveView, dashboard.visit, assistant.ask) inherits EditOwn per kernel/undo.go.
+	viewerUndoAllowed := out.wasUndo && (out.undoneCommand == "reports.saveView" || out.undoneCommand == "dashboard.visit" || out.undoneCommand == "assistant.ask")
 	if op.asViewer && out.err == nil && out.receipt.Changed() && !viewerAllowedOps[op.kind] && !viewerUndoAllowed {
 		return &failureReport{
 			category: "viewer",
@@ -522,6 +556,11 @@ func execAndVerifyStep(
 	}
 	if err := checkMoneyConservation(balBefore, balAfter, out.expect, out.receipt, out.fromAcct, out.toAcct, out.explicitFee); err != nil {
 		return &failureReport{category: "conservation", step: stepIdx, op: op, detail: err.Error()}
+	}
+
+	// No payment is money back under a category for income (every step).
+	if err := checkMoneyBack(ctx, st.host.Kernel); err != nil {
+		return &failureReport{category: "money-back", step: stepIdx, op: op, detail: err.Error()}
 	}
 
 	// 6. Cross-page agreement check.

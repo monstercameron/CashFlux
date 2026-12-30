@@ -42,7 +42,7 @@ func (r *report) folding(ctx context.Context, page rx.Getter[reports.Page], pane
 
 // went lists where the money went, by what the person asks for.
 func (r *report) went(ctx context.Context, page rx.Getter[reports.Page]) h.Node {
-	by := func(t *rx.Track) reports.By { return reports.By(r.rc.Query(t, byKey)) }
+	by := func(t *rx.Track) reports.By { return byIn(t, r, page(t).Ways) }
 	return r.folding(ctx, page, widgets.PanelOpts{
 		Common: kit.Common{ID: "went"}, Title: kit.Msg("web.reports.went"), HeadingLevel: 2,
 		Subtitle: kit.Fn(func(t *rx.Track) string { return inAll(ctx, page(t).Went.Total) }),
@@ -54,7 +54,7 @@ func (r *report) went(ctx context.Context, page rx.Getter[reports.Page]) h.Node 
 				}}),
 				// Another way to list starts a list of its own, so that it is short again.
 				h.IfElse(r.reasonsReady, func(ctx context.Context) h.Node {
-					return h.Key(by, func(ctx context.Context, by reports.By) h.Node {
+					return h.Key(func(t *rx.Track) reports.By { return r.listedBy(t, page(t).Ways) }, func(ctx context.Context, by reports.By) h.Node {
 						return shortList(ctx, kit.Msg("web.reports.went"), fewLines, func(t *rx.Track) []design.Row { return lineRows(ctx, page(t), page(t).Went, by) })
 					})
 				}, func(ctx context.Context) h.Node {
@@ -66,10 +66,10 @@ func (r *report) went(ctx context.Context, page rx.Getter[reports.Page]) h.Node 
 
 func (r *report) chooseWay(ctx context.Context, page rx.Getter[reports.Page]) h.Node {
 	chosen := rx.New("")
-	rx.WatchSync(ctx, func(t *rx.Track) { chosen.Set(r.rc.Query(t, byKey)) })
+	rx.WatchSync(ctx, func(t *rx.Track) { chosen.Set(string(byIn(t, r, page(t).Ways))) })
 	return kit.Select(ctx, kit.SelectOpts{
 		Common: kit.Common{ID: byKey, Size: kit.SizeSm, AriaLabel: kit.Msg("web.reports.by")}, Value: chosen,
-		OnChange: func(by string) { r.set(byKey, by) },
+		OnChange: func(by string) { design.SetWord(r.rc, byKey, by) },
 		OptionsFn: func(t *rx.Track) []kit.Option {
 			var options []kit.Option
 			for _, way := range page(t).Ways {
@@ -93,7 +93,7 @@ func (r *report) chooseOrder(ctx context.Context, page rx.Getter[reports.Page], 
 			}
 			return bySize
 		}
-		return switcher(ctx, sortKey, kit.Msg("web.reports.sort"), shown, r.set, []kit.Option{
+		return switcher(ctx, sortKey, kit.Msg("web.reports.sort"), shown, r.rc, []kit.Option{
 			{Value: bySize, Label: kit.Msg("web.reports.sort.size")}, {Value: mostChanged, Label: kit.Msg("web.reports.sort.change")},
 		})
 	})
@@ -180,11 +180,11 @@ func findingRow(ctx context.Context, p reports.Page, f reports.Finding) design.R
 	key := "web.reports.know." + string(f.Kind)
 	row := design.Row{ID: string(f.Kind) + f.EventID}
 	if f.Amount != nil {
-		row.Total = &kernel.Total{Amount: *f.Amount}
+		row.Total = &kernel.Total{Amount: *f.Amount, Missing: f.Missing}
 	}
 	switch f.Kind {
 	case reports.FreeDays:
-		row.Title, row.Href = plural(ctx, key, f.Count), openAddress(openDays)
+		row.Title, row.Href = design.Plural(ctx, key, f.Count), openAddress(openDays)
 	case reports.BillShare:
 		row.Title, row.Href = i18n.T(ctx, key, i18n.Int("percent", f.Percent)), "?"+byKey+"="+string(reports.ByClass)
 	case reports.Dearest:
@@ -199,6 +199,9 @@ func findingRow(ctx context.Context, p reports.Page, f reports.Finding) design.R
 		row.Title, row.Href = i18n.T(ctx, key), openAddress(reports.FeesID)
 	case reports.Deductible:
 		row.Title, row.Href = i18n.T(ctx, key, i18n.Int("year", f.Year)), taxAddress+"&"+yearKey+"="+strconv.Itoa(f.Year)
+		if f.Household {
+			row.Detail = i18n.T(ctx, "web.reports.tax.whole")
+		}
 	}
 	return row
 }

@@ -19,13 +19,19 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// flowView is a ready workflow with what it would do now, then the household's own, then what they
-// did.
+// flowView shows the household's own workflows first, then ready-made workflow presets, then what
+// they did. What stands below the household's own comes with them or after them, so that they do not push it down.
 func (p *page) flowView(ctx context.Context) h.Node {
+	listed := func(t *rx.Track) bool {
+		res, _ := p.flows.Get(t)
+		return res.loaded || p.flows.Err(t) != nil
+	}
 	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: []func(context.Context) h.Node{
-		func(context.Context) h.Node { return h.If(p.canEdit, p.readyFlows) },
 		p.flowList,
-		p.whatTheyDid,
+		func(context.Context) h.Node {
+			return h.If(func(t *rx.Track) bool { return listed(t) && p.canEdit(t) }, p.readyFlows)
+		},
+		func(context.Context) h.Node { return h.If(listed, p.whatTheyDid) },
 	}})
 }
 
@@ -33,6 +39,8 @@ func (p *page) flowView(ctx context.Context) h.Node {
 type tried struct {
 	workflows.Form
 	run workflows.Run
+	// readyID is the ready workflow it is.
+	readyID string
 }
 
 // tryReady works out a ready workflow, or an empty one, on the household's own records. It comes without
@@ -45,7 +53,7 @@ func (p *page) tryReady(ctx context.Context, id, name string) (tried, error) {
 	form.Draft.Name = name
 	form.Draft.Actions = localizePresetActions(ctx, id, form.Draft.Actions)
 	run, err := p.Workflows.Try(ctx, form.Draft)
-	return tried{form, run}, err
+	return tried{form, run, id}, err
 }
 
 // mostReady is how many ready workflows stand on the page. The others are behind "Add workflow".
@@ -58,12 +66,16 @@ func (p *page) readyFlows(ctx context.Context) h.Node {
 		Body: func(ctx context.Context) h.Node {
 			return design.Load(ctx, design.LoadOpts[tried]{Data: first, Lines: 6, View: func(ctx context.Context, now rx.Getter[tried]) h.Node {
 				// Rounding up is only finished once somebody says between which accounts.
-				ids := slices.DeleteFunc(slices.Clone(now(rx.Untracked()).Ready), func(id string) bool { return id == workflows.RoundUpID })
-				ids = ids[:min(len(ids), mostReady)]
-				if len(ids) == 0 {
-					return h.P(ds.Prose, kit.Msg("web.studio.flow.samples.text").Node(ctx))
+				ready := func(t *rx.Track) []string {
+					ids := slices.DeleteFunc(slices.Clone(now(t).Ready), func(id string) bool { return id == workflows.RoundUpID })
+					return ids[:min(len(ids), mostReady)]
 				}
-				return p.flowSampler(ctx, ids)
+				return design.Anew(ctx, ready, nil, func(ctx context.Context, ids []string) h.Node {
+					if len(ids) == 0 {
+						return h.P(ds.Prose, kit.Msg("web.studio.flow.samples.text").Node(ctx))
+					}
+					return p.flowSampler(ctx, ids)
+				})
 			}})
 		},
 	})
@@ -86,15 +98,17 @@ func (p *page) flowSampler(ctx context.Context, ids []string) h.Node {
 				})
 		}},
 		{Body: func(ctx context.Context) h.Node {
-			return h.Div(h.Aria("live", "polite"), h.Key(chosen.Get, func(ctx context.Context, id string) h.Node {
-				name := i18n.T(ctx, "web.studio.flow.ready."+id)
-				data := design.Read(ctx, func(ctx context.Context) (tried, error) { return p.tryReady(ctx, id, name) })
-				return design.Load(ctx, design.LoadOpts[tried]{Data: data, Lines: 6, View: func(ctx context.Context, now rx.Getter[tried]) h.Node {
-					return h.Key(func(t *rx.Track) string { return shape(now(t).run) }, func(ctx context.Context, _ string) h.Node {
-						return p.readyFlow(ctx, id, now(rx.Untracked()))
-					})
-				}})
-			}))
+			// The one before stays until the next is worked out: with lines of waiting in between everything below went up
+			// and down again.
+			data := design.ReadBy(ctx, chosen.Get, func(ctx context.Context, id string) (tried, error) {
+				return p.tryReady(ctx, id, i18n.T(ctx, "web.studio.flow.ready."+id))
+			})
+			return h.Div(h.Aria("live", "polite"), design.Load(ctx, design.LoadOpts[tried]{Data: data, Lines: 6, View: func(ctx context.Context, now rx.Getter[tried]) h.Node {
+				alike := func(a, b tried) bool {
+					return a.readyID == b.readyID && sameFlow(flowOpened{Form: a.Form}, flowOpened{Form: b.Form}) && design.Same(a.run, b.run)
+				}
+				return design.Anew(ctx, now, alike, func(ctx context.Context, now tried) h.Node { return p.readyFlow(ctx, now.readyID, now) })
+			}}))
 		}},
 	}})
 }
@@ -102,7 +116,7 @@ func (p *page) flowSampler(ctx context.Context, ids []string) h.Node {
 func (p *page) readyFlow(ctx context.Context, id string, now tried) h.Node {
 	return stacked(ctx,
 		func(ctx context.Context) h.Node {
-			return flowSteps(ctx, now.Draft, namesOf(now.Form), comparedIn(now.Form, now.Draft))
+			return flowSteps(ctx, now.Draft, namesOf(now.Form), comparedIn(now.Form, now.Draft), now.Form.Currency)
 		},
 		func(ctx context.Context) h.Node {
 			return stacked(ctx,
@@ -112,42 +126,48 @@ func (p *page) readyFlow(ctx context.Context, id string, now tried) h.Node {
 		func(ctx context.Context) h.Node {
 			return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 				func(ctx context.Context) h.Node {
-					return kit.Button(ctx, kit.ButtonOpts{
-						Common: kit.Common{ID: "keep", AriaLabel: kit.Msg("web.studio.samples.use.of", i18n.Str("name", i18n.T(ctx, "web.studio.flow.ready."+id)))},
+					return design.Button(ctx, kit.ButtonOpts{
+						Common: kit.Common{ID: "keep", AriaLabel: kit.Msg("web.studio.samples.use.of", design.Named("name", i18n.T(ctx, "web.studio.flow.ready."+id)))},
 						Label:  kit.Msg("web.studio.samples.use"), Href: newFlow(id).href(), Variant: kit.Secondary,
 					})
 				},
 				func(ctx context.Context) h.Node {
-					return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "more"}, Label: kit.Msg("web.studio.samples.more"), Variant: kit.Ghost, OnClick: p.add})
+					return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "more"}, Label: kit.Msg("web.studio.samples.more"), Variant: kit.Ghost, OnClick: p.add})
 				},
 			}})
 		})
 }
 
 func (p *page) flowList(ctx context.Context) h.Node {
-	return design.Load(ctx, design.LoadOpts[workflows.Page]{
+	return design.Load(ctx, design.LoadOpts[flowsResult]{
 		Data: p.flows, Lines: 4,
-		Empty:     func(made workflows.Page) bool { return len(made.On)+len(made.Off)+len(made.Damaged) == 0 },
+		Empty: func(res flowsResult) bool {
+			return res.loaded && len(res.page.On)+len(res.page.Off)+len(res.page.Damaged) == 0
+		},
 		EmptyView: &widgets.EmptyOpts{Title: kit.Msg("web.studio.flow.empty"), Text: kit.Msg("web.studio.flow.empty.text"), HeadingLevel: 2, Compact: true},
-		View: func(ctx context.Context, made rx.Getter[workflows.Page]) h.Node {
-			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.studio.view.workflows"), Groups: func(t *rx.Track) []design.Group {
-				now := made(t)
-				var groups []design.Group
-				for _, part := range []struct {
-					id   string
-					rows []workflows.Row
-				}{{"on", now.On}, {"off", now.Off}, {"damaged", now.Damaged}} {
-					if len(part.rows) == 0 {
-						continue
+		View: func(ctx context.Context, res rx.Getter[flowsResult]) h.Node {
+			return h.IfElse(func(t *rx.Track) bool { return res(t).loaded }, func(ctx context.Context) h.Node {
+				return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.studio.view.workflows"), Groups: func(t *rx.Track) []design.Group {
+					now := res(t).page
+					var groups []design.Group
+					for _, part := range []struct {
+						id   string
+						rows []workflows.Row
+					}{{"on", now.On}, {"off", now.Off}, {"damaged", now.Damaged}} {
+						if len(part.rows) == 0 {
+							continue
+						}
+						group := design.Group{ID: part.id, Title: i18n.T(ctx, "web.studio.flow."+part.id), Count: len(part.rows)}
+						for _, row := range part.rows {
+							group.Rows = append(group.Rows, p.flowRow(ctx, now, row))
+						}
+						groups = append(groups, group)
 					}
-					group := design.Group{ID: part.id, Title: i18n.T(ctx, "web.studio.flow."+part.id), Count: len(part.rows)}
-					for _, row := range part.rows {
-						group.Rows = append(group.Rows, p.flowRow(ctx, now, row))
-					}
-					groups = append(groups, group)
-				}
-				return groups
-			}})
+					return groups
+				}})
+			}, func(ctx context.Context) h.Node {
+				return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: 4})
+			})
 		},
 	})
 }
@@ -159,7 +179,7 @@ func (p *page) flowRow(ctx context.Context, now workflows.Page, flow workflows.R
 		if now.CanEdit {
 			row.Actions = []widgets.Action{{
 				ID: "delete", Variant: kit.Secondary, Label: kit.Msg("web.studio.flow.delete"), OnClick: func() { p.removeFlow(flow.ID) },
-				Attrs: []h.Item{h.Aria("label", i18n.T(ctx, "web.studio.flow.delete.of", i18n.Str("name", name)))},
+				Attrs: []h.Item{h.Aria("label", i18n.T(ctx, "web.studio.flow.delete.of", design.Named("name", name)))},
 			}}
 		}
 		return row
@@ -176,11 +196,11 @@ func (p *page) flowRow(ctx context.Context, now workflows.Page, flow workflows.R
 	switch {
 	case !now.CanEdit:
 	case flow.On:
-		row.Switch = &design.Switch{On: true, Label: i18n.T(ctx, "web.studio.flow.isOn", i18n.Str("name", name)), Set: func(on bool) { p.turn(flow.ID, on) }}
+		row.Switch = &design.Switch{On: true, Label: i18n.T(ctx, "web.studio.flow.isOn", design.Named("name", name)), Set: func(on bool) { p.turn(flow.ID, on) }}
 	default: // turning it on is in its record, below what it will do then
 		row.Actions = []widgets.Action{{
 			ID: "turnOn", Variant: kit.Secondary, Label: kit.Msg("web.studio.flow.turnOn.look"), Href: showFlow(flow.ID).href(),
-			Attrs: []h.Item{h.Aria("label", i18n.T(ctx, "web.studio.flow.turnOn.of", i18n.Str("name", name)))},
+			Attrs: []h.Item{h.Aria("label", i18n.T(ctx, "web.studio.flow.turnOn.of", design.Named("name", name)))},
 		}}
 	}
 	return row
@@ -200,11 +220,18 @@ func (p *page) turn(id string, on bool) {
 // flowOpening says what a workflow is for, then how many are on and which runs next. One that did
 // not work comes first.
 func (p *page) flowOpening(ctx context.Context, t *rx.Track) *design.Opening {
-	out := &design.Opening{Answer: []design.Sentence{design.Say("web.studio.answer.can." + workflowsView)}}
+	out := &design.Opening{Answer: []design.Sentence{design.Say("web.studio.answer.can." + workflowsView)}, Notes: 1}
 	if p.flows == nil {
 		return out
 	}
-	now, _ := p.flows.Get(t)
+	res, ok := p.flows.Get(t)
+	if !ok || !res.loaded {
+		if p.flows.Err(t) == nil {
+			out.Pending = true
+		}
+		return out
+	}
+	now := res.page
 	if wrong := len(now.Failed); wrong > 0 {
 		out.Answer = []design.Sentence{design.SayCount("web.studio.answer.wrong", wrong)}
 	}

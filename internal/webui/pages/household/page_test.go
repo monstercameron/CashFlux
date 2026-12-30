@@ -6,6 +6,7 @@ package household_test
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -86,6 +87,30 @@ func TestSettleUpFromTheAnswer(t *testing.T) {
 	s.Press("link", "Settle up")
 	s.WaitFor("the payments", has(s, "To settle", "Mark as paid"))
 	s.WaitFor("no way to where one is", hasNot(s, "Settle up"))
+}
+
+// TestTabsKeepOpeningInsideActivePanel verifies Household uses PageOpts.Tabs so the People/Shared
+// costs tab strip stays fixed above the opening answer and Settle up link when switching tabs.
+func TestTabsKeepOpeningInsideActivePanel(t *testing.T) {
+	s := open(t, page.Example(), "/household")
+	s.WaitFor("the answer", has(s, "Settle up"))
+	if len(s.QueryAll("header[data-opening-head]")) != 0 {
+		t.Fatal("tabbed Household page must not lift opening into header")
+	}
+	if len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-answer]`)) != 1 || len(s.QueryAll("[data-answer]")) != 1 {
+		t.Fatal("opening answer must stand inside the active People tabpanel")
+	}
+	if len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-links] a`)) != 1 {
+		t.Fatal("Settle up link must stand inside the active People tabpanel")
+	}
+	s.Press("tab", "Shared costs")
+	s.WaitFor("shared costs", has(s, "To settle"))
+	if len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-answer]`)) != 1 || len(s.QueryAll("[data-answer]")) != 1 {
+		t.Fatal("opening answer must stand inside the active Shared costs tabpanel")
+	}
+	if len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-links] a`)) != 0 {
+		t.Fatal("Shared costs tabpanel must not show Settle up link")
+	}
 }
 
 // While everybody may do everything, nothing is said about it.
@@ -282,7 +307,7 @@ func TestViewersOnlyLook(t *testing.T) {
 		s := open(t, area, address)
 		s.WaitFor("the note", has(s, "You can look at this page, but not change it."))
 		for _, button := range s.QueryAll("button") {
-			if slices.Contains([]string{"Split a cost", "Add person", "Mark as paid", "Other amount", "Edit", "Remove"}, button.Text()) {
+			if slices.Contains([]string{"Split a cost", "Add person", "Mark as paid", "Other amount", "Edit", "Delete"}, button.Text()) {
 				t.Errorf("%s: a viewer is offered %q", address, button.Text())
 			}
 		}
@@ -331,6 +356,44 @@ func TestNewCostPrefillsPayer(t *testing.T) {
 	if !found {
 		t.Error("expected payer radio for theo to be checked")
 	}
+}
+
+func TestNewCostFromJointTransactionLeavesPayerEmpty(t *testing.T) {
+	s := open(t, page.Example(), "/household?view=split&open=new&transaction=tx-barbers&title=Main+Street+Barbers&amount=44.71&currency=USD&day=2026-03-18")
+	s.WaitFor("cost form", has(s, "Paid by"))
+	for _, r := range s.QueryAll(`[role="dialog"] input[type="radio"]`) {
+		name, _ := r.Attr("name")
+		if name != "payerId" {
+			continue
+		}
+		if _, checked := r.Attr("checked"); checked {
+			v, _ := r.Attr("value")
+			t.Errorf("joint account split must leave payer empty, but %q is checked", v)
+		}
+	}
+}
+
+func TestCostDetailsLinksToPayment(t *testing.T) {
+	api := withLinkedCost{API: page.Example(), costID: "lake", txnID: "tx-barbers"}
+	s := open(t, api, "/household?open=lake")
+	s.WaitFor("cost details", has(s, "Open payment"))
+	links := s.QueryAll(`[role="dialog"] a[href="/transactions?open=tx-barbers"]`)
+	if len(links) == 0 {
+		t.Fatal("expected link to /transactions?open=tx-barbers in linked cost drawer")
+	}
+}
+
+type withLinkedCost struct {
+	household.API
+	costID, txnID string
+}
+
+func (w withLinkedCost) Open(ctx context.Context, id string) (household.Details, error) {
+	d, err := w.API.Open(ctx, id)
+	if err == nil && d.Cost != nil && id == w.costID {
+		d.Cost.TransactionID = w.txnID
+	}
+	return d, err
 }
 
 func TestViewerBlockedFromFormDrawers(t *testing.T) {
@@ -393,4 +456,34 @@ func (p *pinStub) ClearPIN(_ context.Context, _, present string) error {
 		return problems.Err()
 	}
 	return nil
+}
+
+func TestPersonMoneyTotalsUseStyledClientSideLinks(t *testing.T) {
+	s := open(t, page.Example(), "/household?open=priya")
+	s.WaitFor("person drawer", has(s, "Spent last month"))
+	links := s.QueryAll(`[role="dialog"] a[href^="/transactions?member=priya&flow="]`)
+	if len(links) == 0 {
+		t.Fatal("expected spent/income links in person drawer")
+	}
+	for _, a := range links {
+		if cls, ok := a.Attr("class"); !ok || strings.TrimSpace(cls) == "" {
+			t.Errorf("money total link %q is missing design link styling class", a.Text())
+		}
+	}
+}
+
+// broken cannot be read.
+type broken struct{ household.API }
+
+func (broken) Page(context.Context, household.View) (household.Page, error) {
+	return household.Page{}, errors.New("disk")
+}
+
+// The room for an answer goes when none will come, or the reason would stand below a hole.
+func TestAFailedLoadKeepsNoRoomForAnAnswer(t *testing.T) {
+	s := open(t, broken{page.Example()}, "/household")
+	s.WaitFor("the reason", has(s, "Try again"))
+	if got := len(s.QueryAll(`[data-pending="true"]`)); got != 0 {
+		t.Errorf("%d answers still keep their room", got)
+	}
 }

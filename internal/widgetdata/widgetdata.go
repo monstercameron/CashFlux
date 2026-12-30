@@ -127,7 +127,7 @@ func ListRows(source string, d Data, n int) (rows []Row, ok bool) {
 		if now.IsZero() {
 			now = time.Now()
 		}
-		upcoming := bills.UpcomingAll(d.Accounts, d.Recurring, now)
+		upcoming := bills.UpcomingAll(d.Accounts, d.Recurring, now, d.Rates)
 		for i, b := range upcoming {
 			if i >= n {
 				break

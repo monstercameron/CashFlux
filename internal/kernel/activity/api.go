@@ -37,7 +37,7 @@ type API interface {
 	Undo(ctx context.Context, changeID string, stamp kernel.Stamp) (kernel.Receipt, error)
 }
 
-// ProblemBlocked says that a change cannot be undone or put back. Its argument is Plan.BlockedBy.
+// ProblemBlocked says that a change cannot be undone or put back. Plan says why.
 const ProblemBlocked = "activity.problem.blocked"
 
 // View chooses changes. All parts of it have to match. The zero value chooses all of them.
@@ -63,8 +63,6 @@ type View struct {
 	Limit int
 	// Before is an optional cursor for stable time-ordered paging across concurrent writes.
 	Before *Cursor
-	// ExactCounts forces the full-scan count path while the derived index is still being built.
-	ExactCounts bool
 }
 
 // Page is a part of the history.
@@ -338,6 +336,7 @@ const (
 	FieldDue         FieldKey = "due"
 	FieldTargetDay   FieldKey = "targetDay"
 	FieldTarget      FieldKey = "target"
+	FieldAside       FieldKey = "aside" // what is set aside for a goal in accounts
 	FieldCategory    FieldKey = "category"
 	FieldSplit       FieldKey = "split" // the number of parts
 	FieldAccount     FieldKey = "account"
@@ -423,6 +422,8 @@ type Plan struct {
 	// change in the way, or empty when there is none to name.
 	Blocked   Reason
 	BlockedBy string
+	// Broken says what would be wrong after it when Blocked is BreaksRule.
+	Broken kernel.Problem
 }
 
 // Reason is why a plan cannot be carried out.
@@ -439,20 +440,60 @@ const (
 	// ChangedSince means that a record changed in a way that is not in the history, or by a change
 	// that can no longer be undone.
 	ChangedSince Reason = "changedSince"
-	// Books means that an account, a transfer or a split would no longer add up.
-	Books Reason = "books"
+	// BreaksRule means that records would no longer go together in a way that a form would refuse as well, or that
+	// an account, a transfer or a split would no longer add up.
+	BreaksRule Reason = "rule"
+)
+
+// DebtSide says on which side of zero a debt balance stands.
+type DebtSide string
+
+const (
+	// NotDebt means the account is not a debt.
+	NotDebt DebtSide = ""
+	// SideOwed means money is owed.
+	SideOwed DebtSide = "owed"
+	// SideFavor means more was paid than owed.
+	SideFavor DebtSide = "favor"
+	// SideZero means nothing is owed and nothing is in your favor.
+	SideZero DebtSide = "zero"
 )
 
 // Balance is an account's balance of today, now and after Undo, as the Accounts page shows it.
 type Balance struct {
 	AccountID, Account string
 	// Now and After are in the currency of the account. When Owed is true they are what is owed,
-	// and not negative.
+	// and not negative. When Debt is true and Owed is false they are stated-signed (positive is in
+	// your favor, negative is owed).
 	Now, After money.Money
 	Owed       bool
+	Debt       bool
 	// TypedIn is the day the balance was last typed in by hand, when that was after the change.
 	// Undoing makes such a balance differ from what was typed.
 	TypedIn time.Time
+}
+
+// NowSide says which side of zero Now stands on.
+func (b Balance) NowSide() DebtSide { return balanceSide(b.Debt, b.Owed, b.Now) }
+
+// AfterSide says which side of zero After stands on.
+func (b Balance) AfterSide() DebtSide { return balanceSide(b.Debt, b.Owed, b.After) }
+
+func balanceSide(debt, owed bool, amount money.Money) DebtSide {
+	if owed {
+		return SideOwed
+	}
+	if !debt {
+		return NotDebt
+	}
+	switch {
+	case amount.IsNegative():
+		return SideOwed
+	case amount.IsPositive():
+		return SideFavor
+	default:
+		return SideZero
+	}
 }
 
 // Statement is a match with a bank statement.

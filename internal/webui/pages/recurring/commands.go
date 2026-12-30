@@ -15,12 +15,73 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
+	"github.com/monstercameron/CashFlux/internal/stopgap"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
+// queue runs a command unless the same action on the same subject is already in flight. On success,
+// key stays held until the post-command refresh settles and paints so rapid double-clicks on a
+// stale button cannot run the same action twice.
+func (p *page) queue(key string, o design.RunOpts) {
+	if !p.claim(key) {
+		return
+	}
+	do := o.Do
+	o.Do = func(ctx context.Context) (kernel.Receipt, error) {
+		receipt, err := do(ctx)
+		if err != nil {
+			p.release(key)
+			return receipt, err
+		}
+		p.releaseAfterRefresh(ctx, key)
+		return receipt, nil
+	}
+	p.do.Queue(o)
+}
+
+func (p *page) releaseAfterRefresh(ctx context.Context, key string) {
+	rt := design.Use(ctx)
+	app.Go(ctx, func(ctx context.Context) {
+		defer p.release(key)
+		deadline := time.NewTimer(2 * time.Second)
+		defer deadline.Stop()
+		tick := time.NewTicker(10 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-deadline.C:
+				return
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				if !rt.ReadsPending() {
+					_ = stopgap.Painted(ctx)
+					return
+				}
+			}
+		}
+	})
+}
+
+func (p *page) claim(key string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if _, busy := p.inFlight[key]; busy {
+		return false
+	}
+	p.inFlight[key] = struct{}{}
+	return true
+}
+
+func (p *page) release(key string) {
+	p.mu.Lock()
+	delete(p.inFlight, key)
+	p.mu.Unlock()
+}
+
 // run starts a change and says its message, with the name of what it was about.
-func (p *page) run(ctx context.Context, done, name string, do func(context.Context) (kernel.Receipt, error)) {
-	p.do.Queue(design.RunOpts{Do: do, Done: kit.Lit(i18n.T(ctx, done, i18n.Str("name", name)))})
+func (p *page) run(ctx context.Context, key, done, name string, do func(context.Context) (kernel.Receipt, error)) {
+	p.queue(key, design.RunOpts{Do: do, Done: kit.Lit(i18n.T(ctx, done, design.Named("name", name)))})
 }
 
 // dueActions are the button of a due date and what else can be done with it. It has a button when
@@ -66,7 +127,7 @@ func (p *page) payActionLabel(due recurring.Due) kit.Text {
 	case isIncome(due):
 		key = "web.recurring.do.arrived.for"
 	}
-	return kit.Msg(key, i18n.Str("name", due.Name))
+	return kit.Msg(key, design.Named("name", due.Name))
 }
 
 // follow does what a button would do.
@@ -84,7 +145,7 @@ func (p *page) payAction(ctx context.Context, due recurring.Due) widgets.Action 
 	out := widgets.Action{ID: "pay-" + keyOf(due)}
 	switch {
 	case due.Way == recurring.PayTransfer:
-		out.Label, out.Href = kit.Msg("web.recurring.do.pay"), transferTo(due.DebtID, due.Amount)
+		out.Label, out.Href = kit.Msg("web.recurring.do.pay"), design.MoveTo(due.DebtID, due.Amount)
 	case due.Way == recurring.PayAsk:
 		out.Label, out.OnClick = kit.Msg("web.recurring.do.record"), func() { p.askPayment(due) }
 	case isIncome(due):
@@ -103,10 +164,10 @@ func (p *page) askPayment(due recurring.Due) {
 // book books one payment. Somebody else may have done it meanwhile: then nothing is booked, and a
 // message says so.
 func (p *page) book(ctx context.Context, name string, payment recurring.Payment) (kernel.Receipt, error) {
-	payment.Note = i18n.T(ctx, "web.recurring.note", i18n.Str("day", design.Day(ctx, payment.Due, p.data.Peek().Today)))
+	payment.Note = i18n.T(ctx, "web.recurring.note", i18n.Str("day", design.DayStored(payment.Due)))
 	paid, err := p.area.Pay(ctx, payment)
 	if err == nil && paid.Already {
-		design.Use(ctx).Toasts.Show(widgets.Toast{ID: "already", Tone: widgets.ToneInfo, Text: kit.Lit(i18n.T(ctx, "web.recurring.did.already", i18n.Str("name", name)))})
+		design.Use(ctx).Toasts.Show(widgets.Toast{ID: "already", Tone: widgets.ToneInfo, Text: kit.Lit(i18n.T(ctx, "web.recurring.did.already", design.Named("name", name)))})
 	}
 	return paid.Receipt, err
 }
@@ -116,11 +177,11 @@ func (p *page) pay(ctx context.Context, due recurring.Due) {
 	if isIncome(due) {
 		done = "web.recurring.did.arrived"
 	}
-	p.do.Queue(design.RunOpts{
+	p.queue("pay:"+keyOf(due), design.RunOpts{
 		Do: func(ctx context.Context) (kernel.Receipt, error) {
 			return p.book(ctx, due.Name, recurring.Payment{ID: due.ItemID, Due: due.Day})
 		},
-		Done: kit.Lit(i18n.T(ctx, done, i18n.Str("name", due.Name), i18n.Str("amount", size(due.Amount)), i18n.Str("account", due.Account))),
+		Done: kit.Lit(i18n.T(ctx, done, design.Named("name", due.Name), i18n.Str("amount", size(due.Amount)), design.Named("account", due.Account))),
 	})
 }
 
@@ -135,10 +196,10 @@ func (p *page) payAll(ctx context.Context, s sheet, dues []recurring.Due) *widge
 	if !s.CanEdit || len(bills) < 2 {
 		return nil
 	}
-	return &widgets.Action{ID: "all-paid", Label: kit.Lit(plural(ctx, "web.recurring.do.all", len(bills))), Variant: kit.Ghost, OnClick: func() {
-		p.do.Queue(design.RunOpts{
+	return &widgets.Action{ID: "all-paid", Label: kit.Lit(design.Plural(ctx, "web.recurring.do.all", len(bills))), Variant: kit.Ghost, OnClick: func() {
+		p.queue("payAll", design.RunOpts{
 			Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.MarkAllPaid(ctx, bills...) },
-			Done: kit.Lit(plural(ctx, "web.recurring.did.all", len(bills))),
+			Done: kit.Lit(design.Plural(ctx, "web.recurring.did.all", len(bills))),
 		})
 	}}
 }
@@ -161,7 +222,7 @@ func (p *page) download(ctx context.Context) func() {
 
 // markPaid says that a bill is paid without booking anything.
 func (p *page) markPaid(ctx context.Context, due recurring.Due) {
-	p.run(ctx, "web.recurring.did.marked", due.Name, func(ctx context.Context) (kernel.Receipt, error) {
+	p.run(ctx, "markPaid:"+keyOf(due), "web.recurring.did.marked", due.Name, func(ctx context.Context) (kernel.Receipt, error) {
 		return p.area.MarkPaid(ctx, due.BillID, due.Day)
 	})
 }
@@ -175,7 +236,7 @@ func (p *page) post(ctx context.Context) {
 			count.Set(posted.Count)
 			return posted.Receipt, err
 		},
-		Done: kit.Fn(func(t *rx.Track) string { return plural(ctx, "web.recurring.did.posted", count.Get(t)) }),
+		Done: kit.Fn(func(t *rx.Track) string { return design.Plural(ctx, "web.recurring.did.posted", count.Get(t)) }),
 	})
 }
 
@@ -184,28 +245,43 @@ func (p *page) pause(ctx context.Context, id, name string, paused bool) {
 	if paused {
 		done = "web.recurring.did.paused"
 	}
-	p.run(ctx, done, name, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Pause(ctx, id, paused) })
+	p.run(ctx, "pause:"+id, done, name, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Pause(ctx, id, paused) })
 }
 
 func (p *page) cancel(ctx context.Context, name string) {
-	p.run(ctx, "web.recurring.did.cancelled", name, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Cancel(ctx, name) })
+	p.run(ctx, "cancel:"+name, "web.recurring.did.cancelled", name, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Cancel(ctx, name) })
 }
 
 func (p *page) uncancel(ctx context.Context, name string) {
-	p.run(ctx, "web.recurring.did.uncancelled", name, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Uncancel(ctx, name) })
+	p.run(ctx, "uncancel:"+name, "web.recurring.did.uncancelled", name, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Uncancel(ctx, name) })
 }
 
-func (p *page) track(ctx context.Context, found recurring.Found, then func(kernel.Receipt)) {
+func (p *page) track(ctx context.Context, key string, found recurring.Found, then func(kernel.Receipt)) {
 	id := kernel.NewID()
-	p.do.Queue(design.RunOpts{
+	p.queue("track:"+key, design.RunOpts{
 		Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.Track(ctx, found.Charge(id)) },
-		Done: kit.Lit(i18n.T(ctx, "web.recurring.check.added", i18n.Str("name", found.Name))), Then: then,
+		Done: kit.Lit(i18n.T(ctx, "web.recurring.check.added", design.Named("name", found.Name))), Then: then,
 	})
 }
 
 func (p *page) dismiss(ctx context.Context, signature, name string, then func(kernel.Receipt)) {
-	p.do.Queue(design.RunOpts{
+	p.queue("dismiss:"+signature, design.RunOpts{
 		Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.Dismiss(ctx, signature, name) },
-		Done: kit.Lit(i18n.T(ctx, "web.recurring.check.dismissed", i18n.Str("name", name))), Then: then,
+		Done: kit.Lit(i18n.T(ctx, "web.recurring.check.dismissed", design.Named("name", name))), Then: then,
+	})
+}
+
+func (p *page) useCard(ctx context.Context, offer recurring.CardOffer) {
+	p.queue("useCard:"+offer.ItemID, design.RunOpts{
+		Do: func(ctx context.Context) (kernel.Receipt, error) {
+			return p.area.UseCard(ctx, offer.ItemID, offer.CardID)
+		},
+		Done: kit.Lit(i18n.T(ctx, "web.recurring.check.cardUsed", design.Named("name", offer.Name), design.Named("card", offer.Card))),
+	})
+}
+
+func (p *page) dismissCard(ctx context.Context, offer recurring.CardOffer) {
+	p.run(ctx, "dismissCard:"+offer.ItemID, "web.recurring.check.cardKept", offer.Name, func(ctx context.Context) (kernel.Receipt, error) {
+		return p.area.DismissCardOffer(ctx, offer.ItemID)
 	})
 }

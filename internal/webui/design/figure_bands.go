@@ -56,8 +56,8 @@ type BandsOpts struct {
 	// the last day has its word first, and then the others in this order. Pointing at the day says it
 	// in any case.
 	Marks rx.Getter[[]LineMark]
-	// Today is the day read out while nobody points. Zero: the last one.
-	Today time.Time
+	// Today is the day read out while nobody points. Nil: the last one.
+	Today rx.Getter[time.Time]
 	// Stretch lets people choose a stretch of time. Nil: they cannot.
 	Stretch *Stretch
 }
@@ -80,7 +80,7 @@ type SidesOpts struct {
 	Points                     rx.Getter[[]SidesPoint]
 	UpName, DownName, LineName kit.Text
 	Marks                      rx.Getter[[]LineMark]
-	Today                      time.Time
+	Today                      rx.Getter[time.Time]
 	Stretch                    *Stretch
 }
 
@@ -143,10 +143,11 @@ func (b *bandsPicture) resting(t *rx.Track) string {
 	if len(line) == 0 {
 		return ""
 	}
-	if b.Today.IsZero() {
+	today := todayOf(b.Today, t)
+	if today.IsZero() {
 		return dayID(line[len(line)-1].Day)
 	}
-	i := slices.IndexFunc(line, func(p DayAmount) bool { return p.Day.After(b.Today) })
+	i := slices.IndexFunc(line, func(p DayAmount) bool { return p.Day.After(today) })
 	switch {
 	case i < 0:
 		i = len(line)
@@ -237,7 +238,7 @@ func (b *bandsPicture) parts(t *rx.Track) []PicturePart {
 		}
 		for _, band := range bands {
 			if i < len(band.Amounts) && !band.Amounts[i].IsZero() {
-				note = append(note, band.Name+" "+FullAmount(band.Amounts[i]))
+				note = append(note, Isolated(band.Name)+" "+FullAmount(band.Amounts[i]))
 			}
 		}
 		out[i] = PicturePart{ID: dayID(p.Day), Name: b.line.dayName(line, p.Day), Value: FullAmount(p.Amount), Note: strings.Join(note, ", "), at: place(p.Day, i)}
@@ -304,12 +305,18 @@ type tag struct {
 	id, text string
 	ink      Ink
 	x, y     float64
-	// room is false when the band is too thin for a name. It is then named under the drawing.
+	// room is false when the band is too thin for a name, or the name too long for the drawing. It is then named under the drawing.
 	room bool
 }
 
 // roomy is how thick a band has to be for its name, as a share of the drawing.
 const roomy = 0.1
+
+// briefName reports whether a name takes no more than half of the narrowest drawing with names on its bands.
+// A longer one would hide the bands and the amounts of the axis, or be cut off at both edges.
+func briefName(name string) bool {
+	return midPrint.letter*float64(len([]rune(name))+1) <= midPrint.width/2
+}
 
 // tags puts the name of each band where the band is thickest, away from the two edges.
 func (b *bandsPicture) tags(t *rx.Track) []tag {
@@ -325,7 +332,7 @@ func (b *bandsPicture) tags(t *rx.Track) []tag {
 				most, best.x, best.y = thick, x, s.down((l.uppr[i]+l.lower[i])/2)
 			}
 		}
-		best.room = most >= roomy
+		best.room = most >= roomy && briefName(best.text)
 		out = append(out, best)
 	}
 	return out
@@ -339,12 +346,12 @@ func (b *bandsPicture) dayLabels(t *rx.Track) []dayLabel {
 	return thinned(calendar(line[0].Day, line[len(line)-1].Day, func(day time.Time) float64 { return place(day, 0) }))
 }
 
-// flag is a mark with its place, and where its words stand in a wide and in a narrow window.
+// flag is a mark with its place, and where its words stand in wide, mid and narrow windows.
 type flag struct {
-	mark        LineMark
-	x, y        float64
-	wide, small berth
-	last        bool // the only one with words in a slim picture
+	mark             LineMark
+	x, y             float64
+	wide, mid, small berth
+	last             bool // the only one with words in a slim picture
 }
 
 // berth is where the words of a mark stand: on which line above their point, and whether there is
@@ -358,18 +365,27 @@ type berth struct {
 // first line above its point.
 type print struct{ width, height, letter, line, first float64 }
 
-// A drawing is small below midWidth and wide from 40rem. One beside other panels is mid, and grows as
-// high as they are, see tall.
+// A drawing is small below 30rem, mid from 30rem to 50rem (768 and 1024 px tablets/split panes),
+// and wide from 50rem. One beside other panels is mid, and grows as high as they are, see tall.
 var (
-	widePrint  = print{width: 900, height: 300, letter: 7, line: 26, first: 34}
-	midPrint   = print{width: 512, height: 190, letter: 7, line: 26, first: 34}
-	smallPrint = print{width: 296, height: 190, letter: 7, line: 26, first: 34}
+	widePrint    = print{width: 900, height: 300, letter: 7, line: 26, first: 34}
+	midBandPrint = print{width: 660, height: 210, letter: 7, line: 26, first: 34}
+	midPrint     = print{width: 512, height: 190, letter: 7, line: 26, first: 34}
+	smallPrint   = print{width: 296, height: 190, letter: 7, line: 26, first: 34}
 )
 
 // tall is the same drawing where the panels beside it stretch it. On a phone nothing does.
 func (p print) tall() print {
 	if p.width > smallPrint.width {
 		p.height = 380
+	}
+	return p
+}
+
+// slim is the same drawing in the drawer of the narrowest phone, as high as it really is there.
+func (p print) slim() print {
+	if p.width == smallPrint.width {
+		p.width, p.height = 270, 192
 	}
 	return p
 }
@@ -462,10 +478,16 @@ func (b *bandsPicture) flags(t *rx.Track) []flag {
 		}
 	}
 	lines, names, s := b.strokes(t), b.tags(t), b.scaleOf(t)
-	settled := func(p print) []berth { return p.settle(out, append(p.tagged(names), p.ruled(s)...), lines) }
-	wide, small := settled(widePrint), settled(smallPrint)
+	settled := func(p print, withTags bool) []berth {
+		ground := p.ruled(s)
+		if withTags {
+			ground = append(p.tagged(names), ground...)
+		}
+		return p.settle(out, ground, lines)
+	}
+	wide, mid, small := settled(widePrint, true), settled(midBandPrint, true), settled(smallPrint, false)
 	for i := range out {
-		out[i].wide, out[i].small = wide[i], small[i]
+		out[i].wide, out[i].mid, out[i].small = wide[i], mid[i], small[i]
 	}
 	out = uncovered(out)
 	if len(out) > 0 {
@@ -483,7 +505,7 @@ func (b *bandsPicture) flags(t *rx.Track) []flag {
 // uncovered leaves out the points without words that lie on another one: two points on each other look
 // like a mistake, and the one with words says more.
 func uncovered(flags []flag) []flag {
-	quiet := func(f flag) bool { return !f.wide.there && !f.small.there }
+	quiet := func(f flag) bool { return !f.wide.there && !f.mid.there && !f.small.there }
 	var out []flag
 	for i, f := range flags {
 		covers := func(o flag) bool { return math.Hypot((f.x-o.x)*widePrint.width, (f.y-o.y)*widePrint.height) < 14 }
@@ -516,6 +538,7 @@ func (p print) taken(flags []flag, pick func(flag) berth) []box {
 }
 
 func wideBerth(f flag) berth  { return f.wide }
+func midBerth(f flag) berth   { return f.mid }
 func smallBerth(f flag) berth { return f.small }
 
 // money writes an amount of the axis.

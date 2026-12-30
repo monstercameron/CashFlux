@@ -73,7 +73,7 @@ func (c *court) settle(v *verdict) {
 	case d.Kind == Wait:
 		v.state, v.waits = StateLeft, true
 	case d.Kind == Paid:
-		if a, ok := c.world.account[d.AccountID]; ok && !a.Archived && a.Currency == v.bought.Currency {
+		if a, ok := c.world.account[d.AccountID]; ok && v.canPay(a) {
 			v.state, v.payer = StateNew, &a
 		}
 	case d.Kind == Same:
@@ -82,6 +82,11 @@ func (c *court) settle(v *verdict) {
 	if v.state == "" {
 		v.answer = nil
 	}
+}
+
+// canPay reports whether a purchase can be booked as paid from an account.
+func (v *verdict) canPay(a domain.Account) bool {
+	return !a.Archived && a.Currency == v.bought.Currency
 }
 
 // pay takes transactions as the payment of a purchase if they are: spent in its currency, nobody
@@ -177,7 +182,7 @@ func (c compared) decidePurchase(in *imported, v *verdict, d Decision) error {
 	case Paid:
 		a, found := c.world.account[d.AccountID]
 		answer.AccountID = d.AccountID
-		ok = usable && found && !a.Archived && a.Currency == v.bought.Currency
+		ok = usable && found && v.canPay(a)
 	case Same:
 		answer.IDs = v.named(in.Kind, d.TransactionID)
 		try := *v

@@ -755,3 +755,164 @@ func TestSettingsThatAreLost(t *testing.T) {
 	}
 	refused(t, w.SetDeviceUnlock(t.Context(), true), "", settings.ProblemDeviceUnlock)
 }
+
+func TestLockoutSurvivesClockRollbackAndUnwritableTries(t *testing.T) {
+	ctx := t.Context()
+
+	t.Run("clock rollback while waiting", func(t *testing.T) {
+		s := empty()
+		w := start(t, s)
+		ok(t, w.set("", first))
+		ok(t, w.LockNow(ctx))
+
+		for range 4 {
+			refused(t, w.Unlock(ctx, "wrong-guess"), "passcode", settings.ProblemPasscode)
+		}
+		refused(t, w.Unlock(ctx, "wrong-guess"), "passcode", settings.ProblemWait, 1)
+		refused(t, w.Unlock(ctx, first), "passcode", settings.ProblemWait, 1)
+
+		// Moving the clock backward by 1 second must not drop the wait.
+		w.now = w.now.Add(-time.Second)
+		refused(t, w.Unlock(ctx, first), "passcode", settings.ProblemWait, 1)
+		if !w.Locked() {
+			t.Fatal("clock rollback bypassed passcode lockout")
+		}
+
+		// The wait is re-anchored to the rolled-back clock and expires after 1 minute.
+		w.now = w.now.Add(59 * time.Second)
+		refused(t, w.Unlock(ctx, first), "passcode", settings.ProblemWait, 1)
+		w.now = w.now.Add(time.Second)
+		ok(t, w.Unlock(ctx, first))
+		if w.Locked() {
+			t.Fatal("valid passcode should unlock once re-anchored wait expires")
+		}
+	})
+
+	t.Run("unwritable tries store", func(t *testing.T) {
+		s := empty()
+		w := start(t, s)
+		ok(t, w.set("", first))
+		ok(t, w.LockNow(ctx))
+
+		s.fails = errors.New("quota exceeded")
+		for range 4 {
+			s.tries = ""
+			refused(t, w.Unlock(ctx, "wrong-guess"), "passcode", settings.ProblemPasscode)
+		}
+		s.tries = ""
+		refused(t, w.Unlock(ctx, "wrong-guess"), "passcode", settings.ProblemWait, 1)
+
+		s.tries = ""
+		refused(t, w.Unlock(ctx, first), "passcode", settings.ProblemWait, 1)
+		if !w.Locked() {
+			t.Fatal("unwritable tries store bypassed passcode lockout")
+		}
+
+		// Even a clock rollback while the store is unwritable keeps the wait active.
+		w.now = w.now.Add(-time.Second)
+		s.tries = ""
+		refused(t, w.Unlock(ctx, first), "passcode", settings.ProblemWait, 1)
+
+		w.now = w.now.Add(time.Minute)
+		s.tries = ""
+		ok(t, w.Unlock(ctx, first))
+	})
+}
+
+func TestAutoLockDoesNotStretchOnClockRollback(t *testing.T) {
+	ctx := t.Context()
+
+	t.Run("look clamps seen on rollback", func(t *testing.T) {
+		s := empty()
+		w := start(t, s)
+		ok(t, w.set("", first))
+		ok(t, w.SetLockMinutes(ctx, 5, ""))
+
+		// Roll clock backward 2 hours (e.g. NTP or DST fall-back).
+		w.now = w.now.Add(-2 * time.Hour)
+		ok(t, w.Look(ctx))
+		left, okLeft := w.Left()
+		if !okLeft || left != 5*time.Minute {
+			t.Fatalf("after 2h rollback: left=%v ok=%v, want 5m true", left, okLeft)
+		}
+
+		// Advancing 5 minutes with no activity locks immediately.
+		w.now = w.now.Add(5 * time.Minute)
+		ok(t, w.Look(ctx))
+		if !w.Locked() {
+			t.Fatal("expected auto-lock after 5m idle following clock rollback")
+		}
+	})
+
+	t.Run("left clamps seen on rollback", func(t *testing.T) {
+		s := empty()
+		w := start(t, s)
+		ok(t, w.set("", first))
+		ok(t, w.SetLockMinutes(ctx, 5, ""))
+
+		w.now = w.now.Add(-2 * time.Hour)
+		left, okLeft := w.Left()
+		if !okLeft || left != 5*time.Minute {
+			t.Fatalf("after 2h rollback: left=%v ok=%v, want 5m true", left, okLeft)
+		}
+
+		w.now = w.now.Add(10 * time.Minute)
+		ok(t, w.Look(ctx))
+		if !w.Locked() {
+			t.Fatal("expected auto-lock after 10m idle following Left rollback")
+		}
+	})
+}
+
+func TestSetPasscodeRejectsWhitespaceAndInvisibleOnly(t *testing.T) {
+	ctx := t.Context()
+	for _, tc := range []struct {
+		name string
+		code string
+	}{
+		{"spaces and tabs", " \t \t"},
+		{"invisible Cf", "\u200b\u200c\u200b\u200c"},
+		{"hangul and braille fillers", "\u115f\u1160\u3164\u2800"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := start(t, empty())
+			refused(t, w.SetPasscode(ctx, settings.PasscodeDraft{New: tc.code}), "new", settings.ProblemWeak)
+		})
+	}
+}
+
+func TestSaveSignInDoesNotPanicOnNullJSON(t *testing.T) {
+	ctx, s := t.Context(), empty()
+	w := start(t, s)
+	ok(t, w.set("", first))
+
+	closed, err := (plainly{}).Close([]byte("null"), first)
+	ok(t, err)
+	s.values[saved.SignInsKey] = base64.StdEncoding.EncodeToString(closed)
+
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("SaveSignIn panicked on null JSON: %v", r)
+		}
+	}()
+	refused(t, w.SaveSignIn(ctx, settings.SignInOfDraft{AccountID: "a", User: "me", Password: "pw"}), "", settings.ProblemSignIns)
+	if got := w.status(); !got.SignInsUnread {
+		t.Fatalf("expected SignInsUnread=true for null JSON sign-ins, got %+v", got)
+	}
+}
+
+func TestRemoveLockFailureKeepsSyncIntact(t *testing.T) {
+	ctx, s := t.Context(), empty()
+	w := start(t, s)
+	ok(t, w.set("", first))
+	w.syncing = true
+	s.fails = keep.ErrFull
+
+	refused(t, w.RemoveLock(ctx, first), "", settings.ProblemNoRoom)
+	if !w.status().On {
+		t.Fatal("lock turned off despite ChangeLock failure")
+	}
+	if !w.syncing {
+		t.Fatal("StopSync ran even though ChangeLock failed")
+	}
+}
