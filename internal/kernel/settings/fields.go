@@ -19,6 +19,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
+	"github.com/monstercameron/CashFlux/internal/plainname"
 )
 
 // fieldRecords are the kinds of record that can have fields, in the order of the section.
@@ -193,9 +194,9 @@ func (d FieldDraft) check(was customfields.Def, others []customfields.Def) (cust
 	if d.Kind == FieldChoice {
 		seen := make(map[string]bool, len(d.Choices))
 		for _, choice := range d.Choices {
-			choice = strings.TrimSpace(choice)
+			choice = strings.TrimSpace(plainname.Clean(choice))
 			key := strings.ToLower(choice)
-			if choice != "" && !seen[key] {
+			if kernel.Seen(choice) && !seen[key] {
 				seen[key] = true
 				out.Options = append(out.Options, choice)
 			}
@@ -230,6 +231,9 @@ func othersOf(r kernel.Reader, record, id string) ([]customfields.Def, error) {
 
 func (s service) AddField(ctx context.Context, draft FieldDraft) (kernel.Receipt, error) {
 	return s.change(ctx, "addField", func(tx *kernel.Tx) error {
+		if !kernel.Seen(strings.TrimSpace(draft.ID)) {
+			return invalid("id", ProblemName)
+		}
 		others, err := othersOf(tx, draft.For, draft.ID)
 		if err != nil {
 			return err
