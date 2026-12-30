@@ -62,7 +62,9 @@ func TopicLead(ctx context.Context, get rx.Getter[*Opening], main *widgets.Actio
 	}
 	items := []h.Item{topicLeadStyle.Sheet(), h.Data("actions", ""), h.BindAttr("data-alone", func(t *rx.Track) string { return strconv.FormatBool(get == nil || get(t) == nil) })}
 	if get != nil {
-		items = append(items, h.Div(topicOpeningStyle.Sheet(), opening(ctx, get)))
+		items = append(items, h.If(func(t *rx.Track) bool { return get(t) != nil }, func(ctx context.Context) h.Node {
+			return h.Div(topicOpeningStyle.Sheet(), opening(ctx, get))
+		}))
 	}
 	if main != nil {
 		button := func(ctx context.Context) h.Node { return mainButton(ctx, *main) }

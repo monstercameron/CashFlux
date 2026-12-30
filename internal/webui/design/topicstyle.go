@@ -12,12 +12,14 @@ import (
 var (
 	topicsStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--fw-space-lg)"),
-			css.Media(ds.AtMD, css.Decls("grid-template-columns: minmax(0, 1fr) minmax(0, 3fr)")))
+			css.Media(ds.AtMD, css.Decls("grid-template-columns: minmax(0, 1fr) minmax(0, 3fr)")),
+			css.Media("print", css.Decls("grid-template-columns: minmax(0, 1fr)")))
 	}}
 	aboveStyle = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("grid-column: 1 / -1")) }}
 	topicStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-lg); min-width: 0"),
-			css.Media(ds.AtMD, css.Decls("max-width: 48rem")))
+			css.Media(ds.AtMD, css.Decls("max-width: 48rem")),
+			css.Media("print", css.Decls("max-width: none")))
 	}}
 	topicHeadStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; gap: var(--fw-space-2xs)"))

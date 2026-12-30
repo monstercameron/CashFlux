@@ -172,3 +172,22 @@ func TestANoticeAtTheStartOfATopicHasRoom(t *testing.T) {
 		t.Error("the notice has no room")
 	}
 }
+
+func TestTopicLeadOmitsEmptyOpeningSpacerWhenNil(t *testing.T) {
+	open := rx.New[*design.Opening](nil)
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		action := widgets.Action{ID: "add-rate", Label: kit.Lit("Add rate"), Variant: kit.Primary}
+		return design.TopicLead(ctx, open.Get, &action, nil)
+	})
+	lead := s.QueryAll("[data-actions]")
+	if len(lead) != 1 {
+		t.Fatalf("expected 1 [data-actions], got %d", len(lead))
+	}
+	if kids := s.QueryAll("[data-actions] div"); len(kids) != 0 {
+		t.Fatalf("expected no empty opening spacer div when Opening is nil, got %d divs", len(kids))
+	}
+	open.Set(&design.Opening{Answer: []design.Sentence{overspent("Food")}})
+	s.WaitFor("opening div appears when non-nil", func() bool {
+		return len(s.QueryAll("[data-actions] [data-answer]")) == 1
+	})
+}

@@ -9,9 +9,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monstercameron/GoWebFrameWerks/app"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
 	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -140,4 +142,24 @@ func TestTopicSurvivesAnotherWidth(t *testing.T) {
 	expect(t, focused(p.Screen), "")
 	p.keyboard.Set(true)
 	p.WaitFor("the entry that is listed now", func() bool { return strings.Contains(p.Text(), "Keyboard") })
+}
+
+func TestTopicsPrintUsesFullWidth(t *testing.T) {
+	mux := router.New()
+	mux.Handle("/t", func(ctx context.Context, _ *router.Context) h.Node {
+		return design.Page(ctx, design.PageOpts{
+			Title: kit.Lit("Settings"),
+			Topics: &design.TopicsOpts{
+				Label: kit.Lit("Settings"),
+				Groups: []design.TopicGroup{{Topics: []design.Topic{
+					{ID: "start", Title: kit.Lit("Start"), Body: func(context.Context) h.Node { return h.P(h.T("Begin.")) }},
+				}}},
+			},
+		})
+	})
+	page := testkit.RenderSSR(t, app.New(mux, app.WithGlobalCSS(design.GlobalCSS(design.Theme())...)), "/t")
+	css := strings.ReplaceAll(page.CSS, " ", "")
+	if !strings.Contains(css, "@mediaprint{") || !strings.Contains(css, "grid-template-columns:minmax(0,1fr)") || !strings.Contains(css, "max-width:none") {
+		t.Fatalf("print CSS missing full-width topic overrides:\n%s", page.CSS)
+	}
 }
