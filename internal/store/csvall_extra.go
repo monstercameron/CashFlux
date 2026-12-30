@@ -73,12 +73,15 @@ func placementsCSVRows(items []domain.Placement) [][]string {
 }
 
 type studioTileGraph struct {
-	Kind  string `json:"kind"`
-	Width int    `json:"width"`
-	Note  string `json:"note"`
+	Kind  string `json:"Kind"`
+	Width int    `json:"Width"`
+	Text  string `json:"Text"`
 	Lines []struct {
-		Formula string `json:"formula"`
-	} `json:"lines"`
+		Formula string `json:"Formula"`
+	} `json:"Lines"`
+	Chart struct {
+		Formula string `json:"Formula"`
+	} `json:"Chart"`
 }
 
 func studioTilesCSVRows(items []domain.Placement) [][]string {
@@ -99,12 +102,12 @@ func studioTilesCSVRows(items []domain.Placement) [][]string {
 		if width == 0 {
 			width = p.Layout.ColSpan
 		}
-		formula := ""
+		formula := g.Chart.Formula
 		if len(g.Lines) > 0 {
 			formula = g.Lines[0].Formula
 		}
 		rows = append(rows, guardCells(
-			p.ID, p.Spec.Title, g.Kind, strconv.Itoa(width), formula, g.Note, string(p.Spec.Graph),
+			p.ID, p.Spec.Title, g.Kind, strconv.Itoa(width), formula, g.Text, string(p.Spec.Graph),
 		))
 	}
 	return rows

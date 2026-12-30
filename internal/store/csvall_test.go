@@ -19,6 +19,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/rules"
+	"github.com/monstercameron/CashFlux/internal/tiles"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
@@ -271,7 +272,7 @@ func mustRate(t *testing.T, s string) money.Rate {
 }
 
 func TestExportAllCSVExactInventoryAndStudioTables(t *testing.T) {
-	ds := syntheticFullCSVDataset(time.Date(2026, time.November, 5, 0, 0, 0, 0, time.UTC))
+	ds := syntheticFullCSVDataset(t, time.Date(2026, time.November, 5, 0, 0, 0, 0, time.UTC))
 	raw1, err := ExportAllCSV(ds)
 	if err != nil {
 		t.Fatalf("ExportAllCSV: %v", err)
@@ -294,7 +295,17 @@ func TestExportAllCSVExactInventoryAndStudioTables(t *testing.T) {
 	assertExtraCSVTables(t, files)
 }
 
-func syntheticFullCSVDataset(day time.Time) Dataset {
+func mustTileRecord(t *testing.T, tile tiles.Tile) domain.Placement {
+	t.Helper()
+	rec, err := tile.Record()
+	if err != nil {
+		t.Fatalf("tiles.Tile(%q).Record(): %v", tile.ID, err)
+	}
+	return rec
+}
+
+func syntheticFullCSVDataset(t *testing.T, day time.Time) Dataset {
+	t.Helper()
 	return Dataset{
 		SchemaVersion: SchemaVersion,
 		Settings:      Settings{BaseCurrency: "USD"},
@@ -305,8 +316,20 @@ func syntheticFullCSVDataset(day time.Time) Dataset {
 		Placements: []domain.Placement{
 			{SchemaVersion: 1, ID: "pl-2", Surface: "dashboard", Spec: domain.WidgetSpec{ID: "w-2", Kind: domain.KindText, Title: "Note"}, Layout: dashlayout.Item{ColSpan: 1, RowSpan: 1}},
 			{SchemaVersion: 1, ID: "pl-1", Surface: "page:overview", Spec: domain.WidgetSpec{ID: "w-1", Kind: domain.KindKPI, Title: "+Title"}, Layout: dashlayout.Item{ColSpan: 2, RowSpan: 1, Importance: 3}, Hidden: true, SourceLibKey: "lib-kpi", LibLink: "link-1"},
-			{SchemaVersion: 1, ID: "st-2", Surface: "studio", Spec: domain.WidgetSpec{ID: "st-2", Kind: domain.KindBuilder, Title: "Daily Room", Graph: []byte(`{"kind":"figure","width":2,"lines":[{"formula":"safe_to_spend / days_left"}]}`)}, Layout: dashlayout.Item{ColSpan: 2, RowSpan: 1}},
-			{SchemaVersion: 1, ID: "st-1", Surface: "studio", Spec: domain.WidgetSpec{ID: "st-1", Kind: domain.KindBuilder, Title: "=Cash Tile", Graph: []byte(`{"kind":"note","width":1,"note":"=Check cash"}`)}, Layout: dashlayout.Item{ColSpan: 1, RowSpan: 1}},
+			mustTileRecord(t, tiles.Tile{
+				ID:    "st-2",
+				Title: "Daily Room",
+				Kind:  tiles.Figure,
+				Width: tiles.Half,
+				Lines: []tiles.Line{{Formula: "safe_to_spend / days_left"}},
+			}),
+			mustTileRecord(t, tiles.Tile{
+				ID:    "st-1",
+				Title: "=Cash Tile",
+				Kind:  tiles.Note,
+				Width: tiles.Small,
+				Text:  "=Check cash",
+			}),
 		},
 		Molecules: []domain.Molecule{
 			{Name: "savings_rate", Title: "Savings Rate", Formula: "saved / income", Shown: "percent", Doc: "Monthly ratio"},
@@ -435,6 +458,11 @@ func assertExtraCSVTables(t *testing.T, files map[string][]byte) {
 		if !slices.Equal(got, tc.want) {
 			t.Errorf("%s first row = %v, want %v", tc.file, got, tc.want)
 		}
+	}
+	tileRows := readCSVFile(t, files["tiles.csv"])
+	wantSecondTile := []string{"st-2", "Daily Room", "figure", "2", "safe_to_spend / days_left", ""}
+	if got := tileRows[2][:len(wantSecondTile)]; !slices.Equal(got, wantSecondTile) {
+		t.Errorf("tiles.csv second row = %v, want %v", got, wantSecondTile)
 	}
 	if strings.Contains(string(files["artifacts.csv"]), "SECRET_BINARY_DATA") ||
 		strings.Contains(string(files["artifacts.csv"]), "U0VDUkVUX0JJTkFSWV9EQVRB") {
