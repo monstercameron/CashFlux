@@ -120,6 +120,7 @@ func (w *keyWriter) writeDetailsMeta(d transactions.Details) {
 	w.flag(d.CanSplit)
 	w.flag(d.CanTransfer)
 	w.flag(d.HasBill)
+	w.flag(d.CanToggleAdjustment)
 	w.num(d.NextBillDay.UnixNano())
 }
 

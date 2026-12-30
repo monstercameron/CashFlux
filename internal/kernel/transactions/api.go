@@ -135,6 +135,10 @@ type API interface {
 	// MakeTransfer joins a transaction with its other side, which it creates when there is none.
 	// Categories, parts and links to a purchase or bill are taken off both.
 	MakeTransfer(ctx context.Context, pairing Pairing) (kernel.Receipt, error)
+	// MakeTransfers turns several transactions into transfers in one commit. When Other is nil on
+	// an item, a unique exact same-currency opposite-sign match on AccountID within the transfer
+	// window is paired; otherwise NewID is created as the other side.
+	MakeTransfers(ctx context.Context, pairings []Pairing) (kernel.Receipt, error)
 	// EndTransfer turns both sides of a transfer into payments of their own. They have no category and
 	// wait for one in the review. No balance changes, and neither does a payment that is no transfer.
 	EndTransfer(ctx context.Context, transaction Ref) (kernel.Receipt, error)
@@ -164,6 +168,10 @@ type API interface {
 	// Outgoing payments, transfers and balance corrections are refused with ProblemLinkWay. Turning
 	// it on clears an income category so a spending category can be chosen.
 	SetMoneyBack(ctx context.Context, transaction Ref, moneyBack bool) (kernel.Receipt, error)
+	// SetAdjustment marks a transaction as a balance or market adjustment (so it adjusts the account
+	// balance without counting as money in or spent), or turns it back into a regular transaction.
+	// Transfers, splits, zero-amount rows and statement reconciliation adjustments are refused.
+	SetAdjustment(ctx context.Context, transaction Ref, adjustment bool) (kernel.Receipt, error)
 
 	// AttachReceipt adds a file that is kept already to a transaction. Twice the same is no error.
 	AttachReceipt(ctx context.Context, transactionID string, receipt Receipt) (kernel.Receipt, error)

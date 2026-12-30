@@ -80,6 +80,7 @@ func (b *books) details(id string, canEdit bool) (Details, error) {
 	}
 	out.CanSplit = !t.IsTransfer() && !t.IsBalanceCheckpoint()
 	out.CanTransfer = canPair && b.hasOtherTransferAccount(t)
+	out.CanToggleAdjustment = canToggleAdjustment(t)
 	if out.Row, err = b.rowOf(t); err != nil {
 		return Details{}, err
 	}

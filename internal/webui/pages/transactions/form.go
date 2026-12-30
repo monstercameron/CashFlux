@@ -150,6 +150,11 @@ func (p *ledger) form(ctx context.Context, open transactions.Form, existing bool
 			}
 			return rec, err
 		}
+		if open.CanTransfer {
+			o.Links = append(o.Links, widgets.Action{ID: "make-transfer", Label: kit.Msg("web.transactions.do.transfer"), OnClick: func() {
+				p.open(panel{transferVerb, open.ID})
+			}})
+		}
 	} else {
 		if len(open.Accounts) > 1 {
 			o.Links = append(o.Links, widgets.Action{ID: "moved", Label: kit.Msg("web.transactions.form.moved"), OnClick: func() {

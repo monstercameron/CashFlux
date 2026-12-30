@@ -8938,6 +8938,8 @@
 		"web.transactions.bulk.change": "Cambiar",
 		"web.transactions.bulk.group": "Contar como una compra",
 		"web.transactions.bulk.right": "Marcar como visto",
+		"web.transactions.bulk.transfer": "Convertir en transferencias",
+		"web.transactions.bulkTransfer.help": "Empareja con un movimiento opuesto en esa cuenta si ya existe; si no, crea el otro lado.",
 		"web.transactions.by.account": "Por cuenta",
 		"web.transactions.by.amount": "Los más grandes primero",
 		"web.transactions.by.category": "Por categoría",
@@ -8956,6 +8958,7 @@
 		"web.transactions.cal.week": "Total de la semana {amount}",
 		"web.transactions.category": "Categoría",
 		"web.transactions.category.none": "Sin categoría",
+		"web.transactions.change.adjustment": "Ajuste de saldo o mercado",
 		"web.transactions.change.keep": "Dejar como está",
 		"web.transactions.change.moneyBack": "Dinero devuelto",
 		"web.transactions.change.reports": "En los informes",
@@ -9001,6 +9004,8 @@
 		"web.transactions.did.leave": "Fuera de los informes",
 		"web.transactions.did.limit": "Límite quitado",
 		"web.transactions.did.link": "Vinculado",
+		"web.transactions.did.adjustment": "Marcado como ajuste de saldo",
+		"web.transactions.did.notAdjustment": "Vuelve a contar como movimiento normal",
 		"web.transactions.did.moneyBack": "Marcado como dinero devuelto",
 		"web.transactions.did.notMoneyBack": "Vuelve a contar como ingreso",
 		"web.transactions.did.off": "Separado",
@@ -9014,6 +9019,7 @@
 		"web.transactions.did.unfile": "Categoría quitada",
 		"web.transactions.did.unlink": "Desvinculado",
 		"web.transactions.did.unsplit": "Ya no está dividido",
+		"web.transactions.do.adjustment": "Ajuste de saldo o mercado",
 		"web.transactions.do.category": "Cambiar categoría",
 		"web.transactions.do.choose": "Elegir categoría",
 		"web.transactions.do.delete": "Eliminar",
@@ -9048,6 +9054,7 @@
 		"web.transactions.done.do": "Mostrar todos los movimientos",
 		"web.transactions.done.title": "Todo está clasificado",
 		"web.transactions.download": "Descargar",
+		"web.transactions.exportAll": "Exportar todos los datos (JSON / CSV)",
 		"web.transactions.duplicates": "Duplicados",
 		"web.transactions.empty.import": "Importar de tu banco",
 		"web.transactions.empty.look": "Todavía no hay movimientos",
@@ -12273,6 +12280,10 @@
 			"one": "{changed} de {total} cambia.",
 			"other": "{changed} de {total} cambian."
 		},
+		"web.transactions.bulkTransfer.title": {
+			"one": "Convertir {count} movimiento en transferencia",
+			"other": "Convertir {count} movimientos en transferencias"
+		},
 		"web.transactions.change.title": {
 			"one": "Cambiar {count} movimiento",
 			"other": "Cambiar {count} movimientos"
@@ -12288,6 +12299,10 @@
 		"web.transactions.did.change": {
 			"one": "{count} movimiento cambiado",
 			"other": "{count} movimientos cambiados"
+		},
+		"web.transactions.did.transfers": {
+			"one": "{count} movimiento convertido en transferencia",
+			"other": "{count} movimientos convertidos en transferencias"
 		},
 		"web.transactions.did.delete": {
 			"one": "{count} movimiento eliminado",

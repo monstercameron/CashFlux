@@ -180,6 +180,12 @@ func (p *ledger) rarely(ctx context.Context, d transactions.Details, includeSpli
 			OnSelect: func() { p.setMoneyBack(ctx, d.Ref, !d.MoneyBack) },
 		})
 	}
+	if d.CanToggleAdjustment {
+		shape = append(shape, widgets.MenuEntry{
+			ID: "adjustment", Label: kit.Msg("web.transactions.do.adjustment"), Checked: rx.Const(d.Flow == transactions.Correction),
+			OnSelect: func() { p.setAdjustment(ctx, d.Ref, d.Flow != transactions.Correction) },
+		})
+	}
 	if d.Flow != transactions.Correction {
 		shape = append(shape, widgets.MenuEntry{ID: "leave", Label: kit.Msg("web.transactions.do.leave"), Checked: rx.Const(d.LeftOut), OnSelect: func() { p.leaveOut(ctx, d.Ref, !d.LeftOut) }})
 		if payment(d.Row) && !hasBillLink(d) {

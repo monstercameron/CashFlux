@@ -52,8 +52,9 @@ type Details struct {
 	Similar   *Similar
 	// CanSplit is not set for transfers and corrections. CanTransfer is set for what Counterparts
 	// can be asked about. CanCategorize is on the embedded Row. HasBill says that an existing bill
-	// is linked to, booked, or matches this payment.
-	CanSplit, CanTransfer, HasBill bool
+	// is linked to, booked, or matches this payment. CanToggleAdjustment reports whether this row
+	// can be marked or unmarked as a balance/market adjustment.
+	CanSplit, CanTransfer, HasBill, CanToggleAdjustment bool
 	// NextBillDay is the suggested first due date strictly after Today when turning this payment
 	// into a recurring bill, advancing by whole months with month-end clamping.
 	NextBillDay time.Time
@@ -215,8 +216,9 @@ type Form struct {
 	// seed, else the member's default, else the household's, else the first one in use.
 	Edit
 	// Transfer says that it is one, between AccountID and OtherAccount. Between two currencies
-	// Received is asked for.
+	// Received is asked for. CanTransfer says that an existing non-transfer can be turned into one.
 	Transfer     bool
+	CanTransfer  bool
 	OtherAccount string
 	TwoCurrency  bool
 	// Split says that the category is chosen by its parts and cannot be set here.
@@ -410,9 +412,10 @@ type Change struct {
 	// MemberIDs that are empty and not nil stand for everyone.
 	MemberIDs []string
 	AddTags   []string
-	Cleared   *bool
-	LeftOut   *bool
-	MoneyBack *bool
+	Cleared    *bool
+	LeftOut    *bool
+	MoneyBack  *bool
+	Adjustment *bool
 }
 
 // ChangePreview is what a change would do. Of is how many transactions were chosen and Changed how
@@ -422,8 +425,10 @@ type ChangePreview struct {
 	// Transfers and Direction would not get the category, because they are transfers or go the other
 	// way. Splits would lose their parts, and Matched would open a match with a statement again.
 	Transfers, Direction, Splits, Matched int
-	// Categories and Members are what the form offers.
+	// Categories and Members are what the form offers. Accounts are active accounts that can
+	// receive a transfer when turning selected rows into transfers.
 	Categories, Members []Choice
+	Accounts            []AccountChoice
 }
 
 // Template is a transaction to start from. Amount is above zero, or nil when it has none.

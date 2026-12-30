@@ -33,11 +33,12 @@ const (
 
 // The words of ?open= that are not the id of a transaction.
 const (
-	lineID        = "line"
-	changeID      = "change"
-	templatesID   = "templates"
-	importID      = "import"
-	importSmartID = "import-smart"
+	lineID         = "line"
+	changeID       = "change"
+	bulkTransferID = "transfers"
+	templatesID    = "templates"
+	importID       = "import"
+	importSmartID  = "import-smart"
 )
 
 // Words that fill in a new transaction, besides those of the filters.
@@ -65,7 +66,7 @@ func (p panel) String() string {
 // reads reports that the drawer shows a transaction and changes nothing by itself.
 func (p panel) reads() bool {
 	switch p.id {
-	case "", design.OpenNew, lineID, changeID, templatesID, importID, importSmartID:
+	case "", design.OpenNew, lineID, changeID, bulkTransferID, templatesID, importID, importSmartID:
 		return false
 	}
 	return p.verb == openVerb
@@ -172,7 +173,7 @@ func (p *ledger) record(ctx context.Context, at panel) (record, error) {
 	case at.id == "":
 	case at == panel{openVerb, lineID}:
 		out.form, out.err = p.area.Form(ctx, "", transactions.Seed{})
-	case at == panel{openVerb, changeID}:
+	case at == panel{openVerb, changeID}, at == panel{openVerb, bulkTransferID}:
 		out.refs, out.err = p.selectedRefs(ctx)
 	case at == panel{openVerb, design.OpenNew}:
 		if !p.data.Peek().CanEdit {
@@ -349,6 +350,8 @@ func (p *ledger) panel(ctx context.Context, loaded record) h.Node {
 		return p.lines(ctx)
 	case loaded.panel.id == changeID:
 		return p.changing(ctx, loaded.refs)
+	case loaded.panel.id == bulkTransferID:
+		return p.bulkTransfer(ctx, loaded.refs)
 	case loaded.panel.id == templatesID:
 		return p.templates(ctx)
 	case loaded.panel.id == importID, loaded.panel.id == importSmartID:
@@ -387,6 +390,8 @@ func (p *ledger) drawerTitle(ctx context.Context) kit.Text {
 			return i18n.T(ctx, "web.transactions.importFile")
 		case at.id == changeID:
 			return design.Plural(ctx, "web.transactions.change.title", len(loaded.refs))
+		case at.id == bulkTransferID:
+			return design.Plural(ctx, "web.transactions.bulkTransfer.title", len(loaded.refs))
 		case loaded.ID != "" && at.verb != linkVerb:
 			return titleOf(ctx, loaded.Row)
 		case at.verb == fileVerb && loaded.filing.ID != "":

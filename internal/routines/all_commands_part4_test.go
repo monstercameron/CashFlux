@@ -703,6 +703,17 @@ func commandCasesPart4() map[string]cmdCase {
 				})
 			},
 		},
+		"Transactions.MakeTransfers": {
+			run: func(t *testing.T, env *cmdEnv) (kernel.Receipt, error) {
+				st1 := stampOf(t, env.host.Kernel, kernel.Transactions, "t-pair-out")
+				st2 := stampOf(t, env.host.Kernel, kernel.Transactions, "t-pair-in")
+				other := transactions.Ref{ID: "t-pair-in", Stamp: st2}
+				return env.host.Transactions.MakeTransfers(t.Context(), []transactions.Pairing{{
+					Transaction: transactions.Ref{ID: "t-pair-out", Stamp: st1},
+					Other:       &other,
+				}})
+			},
+		},
 		"Transactions.EndTransfer": {
 			run: func(t *testing.T, env *cmdEnv) (kernel.Receipt, error) {
 				var xfID string
@@ -777,6 +788,12 @@ func commandCasesPart4() map[string]cmdCase {
 			run: func(t *testing.T, env *cmdEnv) (kernel.Receipt, error) {
 				st := stampOf(t, env.host.Kernel, kernel.Transactions, "t-refund")
 				return env.host.Transactions.SetMoneyBack(t.Context(), transactions.Ref{ID: "t-refund", Stamp: st}, true)
+			},
+		},
+		"Transactions.SetAdjustment": {
+			run: func(t *testing.T, env *cmdEnv) (kernel.Receipt, error) {
+				st := stampOf(t, env.host.Kernel, kernel.Transactions, "t-coffee")
+				return env.host.Transactions.SetAdjustment(t.Context(), transactions.Ref{ID: "t-coffee", Stamp: st}, true)
 			},
 		},
 		"Transactions.AttachReceipt": {

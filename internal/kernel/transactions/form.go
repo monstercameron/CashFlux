@@ -153,6 +153,11 @@ func (b *books) formOf(id string) (Form, error) {
 	if t.IsTransfer() {
 		out.Transfer, out.OtherAccount = true, b.account[t.TransferAccountID].Name
 	}
+	if canPair, err := b.canPair(t); err != nil {
+		return Form{}, err
+	} else {
+		out.CanTransfer = canPair && b.hasOtherTransferAccount(t)
+	}
 	if paired && other.Amount.Currency != t.Amount.Currency {
 		out.TwoCurrency = true
 		arrived, err := other.Amount.AbsChecked()

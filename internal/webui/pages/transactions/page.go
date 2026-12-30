@@ -392,5 +392,6 @@ func (p *ledger) more(ctx context.Context, s sheet, includeSmart bool) []widgets
 		out = append(p.imports(s, includeSmart), open(lineID), leave("lately", "/activity"), leave("move", "/accounts?open=transfer"), open(templatesID), leave("duplicates", "/duplicates"))
 	}
 	return append(out, leave("rules", "/rules"), leave("bills", "/recurring"),
-		widgets.MenuEntry{ID: "download", Label: kit.Msg("web.transactions.download"), OnSelect: p.download(ctx)})
+		widgets.MenuEntry{ID: "download", Label: kit.Msg("web.transactions.download"), OnSelect: p.download(ctx)},
+		leave("exportAll", "/settings?view=data"))
 }

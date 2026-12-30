@@ -14,9 +14,11 @@ var doneCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.did.unfile":       "Category taken off",
 	"web.transactions.did.leave":        "Left out of reports",
 	"web.transactions.did.count":        "Counts in reports again",
-	"web.transactions.did.moneyBack":    "Marked as money back",
-	"web.transactions.did.notMoneyBack": "Counted as income again",
-	"web.transactions.did.transfer":     "Made a transfer",
+	"web.transactions.did.moneyBack":     "Marked as money back",
+	"web.transactions.did.notMoneyBack":  "Counted as income again",
+	"web.transactions.did.adjustment":    "Marked as a balance adjustment",
+	"web.transactions.did.notAdjustment": "Counted as a regular transaction again",
+	"web.transactions.did.transfer":      "Made a transfer",
 	"web.transactions.did.payment":      "No longer a transfer",
 	"web.transactions.did.home":         "Shows on Home",
 	"web.transactions.did.homeOff":      "Taken off Home",
@@ -35,7 +37,8 @@ var doneCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.did.rights":   {One: "{count} transaction marked as looked at", Other: "{count} transactions marked as looked at"},
 	"web.transactions.did.filedAll": {One: "{count} transaction filed", Other: "{count} transactions filed"},
 	"web.transactions.did.group":    {One: "Counted as one purchase", Other: "{count} transactions counted as one purchase"},
-	"web.transactions.did.change":   {One: "{count} transaction changed", Other: "{count} transactions changed"},
+	"web.transactions.did.change":    {One: "{count} transaction changed", Other: "{count} transactions changed"},
+	"web.transactions.did.transfers": {One: "{count} transaction made a transfer", Other: "{count} transactions made transfers"},
 }}
 
 var formCopy = i18n.Catalog{Messages: map[string]string{
@@ -111,13 +114,16 @@ var formCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.tpl.help": "Open a transaction you often repeat and choose Save as template.",
 	"web.transactions.tpl.use":  "Use",
 
-	"web.transactions.change.keep":      "Leave as it is",
-	"web.transactions.change.tags":      "Add tags",
-	"web.transactions.change.reports":   "In reports",
-	"web.transactions.change.moneyBack": "Money back",
+	"web.transactions.change.keep":       "Leave as it is",
+	"web.transactions.change.tags":       "Add tags",
+	"web.transactions.change.reports":    "In reports",
+	"web.transactions.change.moneyBack":  "Money back",
+	"web.transactions.change.adjustment": "Balance or market adjustment",
+	"web.transactions.bulkTransfer.help": "Matches an opposite entry on that account if one already exists; otherwise adds the other side.",
 }, Plurals: map[string]i18n.PluralForms{
 	"web.transactions.change.preview":   {One: "{changed} of {total} changes.", Other: "{changed} of {total} change."},
 	"web.transactions.change.title":     {One: "Change {count} transaction", Other: "Change {count} transactions"},
+	"web.transactions.bulkTransfer.title": {One: "Make {count} transaction a transfer", Other: "Make {count} transactions transfers"},
 	"web.transactions.change.transfers": {One: "{count} transfer has no category.", Other: "{count} transfers have no category."},
 	"web.transactions.change.direction": {
 		One:   "{count} has the other direction and keeps its category.",

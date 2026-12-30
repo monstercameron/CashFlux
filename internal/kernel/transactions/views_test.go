@@ -293,6 +293,9 @@ func TestEveryCommand(t *testing.T) {
 		{"make a transfer", func(a transactions.API, at func(...string) []transactions.Ref) (kernel.Receipt, error) {
 			return a.MakeTransfer(t.Context(), transactions.Pairing{Transaction: at("mystery")[0], NewID: "new", AccountID: "savings"})
 		}},
+		{"make transfers", func(a transactions.API, at func(...string) []transactions.Ref) (kernel.Receipt, error) {
+			return a.MakeTransfers(t.Context(), []transactions.Pairing{{Transaction: at("mystery")[0], NewID: "new", AccountID: "savings"}})
+		}},
 		{"end a transfer", func(a transactions.API, at func(...string) []transactions.Ref) (kernel.Receipt, error) {
 			return a.EndTransfer(t.Context(), at("in")[0])
 		}},
@@ -313,6 +316,9 @@ func TestEveryCommand(t *testing.T) {
 		}},
 		{"money back", func(a transactions.API, at func(...string) []transactions.Ref) (kernel.Receipt, error) {
 			return a.SetMoneyBack(t.Context(), at("pay")[0], true)
+		}},
+		{"balance adjustment", func(a transactions.API, at func(...string) []transactions.Ref) (kernel.Receipt, error) {
+			return a.SetAdjustment(t.Context(), at("mystery")[0], true)
 		}},
 		{"template", func(a transactions.API, _ func(...string) []transactions.Ref) (kernel.Receipt, error) {
 			return a.SaveTemplate(t.Context(), "t", "mystery")

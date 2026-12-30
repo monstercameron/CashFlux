@@ -99,6 +99,52 @@ func landingFields(m *validate.TypedForm[landing], open transactions.Counterpart
 	}
 }
 
+// bulkTransfer turns several selected transactions into transfers with one chosen account.
+func (p *ledger) bulkTransfer(ctx context.Context, refs []transactions.Ref) h.Node {
+	offers := design.Read(ctx, func(ctx context.Context) (transactions.ChangePreview, error) {
+		return p.area.PreviewChange(ctx, transactions.Change{Transactions: refs})
+	})
+	done := rx.New(false)
+	leave := func() {
+		if sel := p.activeSelection(); done.Peek() && sel != nil {
+			sel.End()
+		}
+		p.close()
+	}
+	return design.Load(ctx, design.LoadOpts[transactions.ChangePreview]{Data: offers, Lines: 4, View: func(ctx context.Context, now rx.Getter[transactions.ChangePreview]) h.Node {
+		return design.Anew(ctx, now, nil, func(ctx context.Context, offered transactions.ChangePreview) h.Node {
+			if len(offered.Accounts) == 0 {
+				return design.EmptyState(ctx, widgets.EmptyOpts{
+					Compact: true, HeadingLevel: 3,
+					Title: kit.Msg("web.transactions.other.noAccounts"),
+					Text:  kit.Msg("web.transactions.other.noAccountsText"),
+				})
+			}
+			return design.Editor(ctx, design.EditorOpts[landing]{
+				Close: leave, SaveLabel: kit.Msg("web.transactions.bulk.transfer"),
+				Saved: kit.Lit(design.Plural(ctx, "web.transactions.did.transfers", len(refs))),
+				Fields: func(m *validate.TypedForm[landing]) []widgets.FormField[landing] {
+					return []widgets.FormField[landing]{
+						design.ChoiceInput(m, widgets.Field{Name: "account", Label: kit.Msg("web.transactions.form.account"), Help: kit.Msg("web.transactions.bulkTransfer.help")},
+							func(to landing) string { return to.accountID }, func(to *landing, v string) { to.accountID = v }, accountOptions(offered.Accounts)),
+					}
+				},
+				Save: func(ctx context.Context, to landing) (kernel.Receipt, error) {
+					pairs := make([]transactions.Pairing, len(refs))
+					for i, ref := range refs {
+						pairs[i] = transactions.Pairing{Transaction: ref, NewID: kernel.NewID(), AccountID: to.accountID}
+					}
+					rec, err := p.area.MakeTransfers(ctx, pairs)
+					if err == nil {
+						done.Set(true)
+					}
+					return rec, err
+				},
+			})
+		})
+	}})
+}
+
 // linking asks what a transaction belongs to. Without a search only what is likely comes.
 func (p *ledger) linking(ctx context.Context, open transactions.Details) h.Node {
 	nothing := func() *rx.Signal[string] { return rx.New("") }

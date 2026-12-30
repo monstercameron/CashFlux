@@ -8,9 +8,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
+	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
 // changed is a chosen transaction as a change leaves it. Skipped says why it did not get the
@@ -52,6 +54,9 @@ func (b *books) apply(c Change, rows []domain.Transaction, now time.Time) []chan
 		}
 		if c.LeftOut != nil && !t.IsBalanceCheckpoint() {
 			t.ExcludeFromReports = *c.LeftOut
+		}
+		if c.Adjustment != nil && canToggleAdjustment(t) {
+			t = applyAdjustment(t, *c.Adjustment, now)
 		}
 		one.after = t
 		out = append(out, one)
@@ -113,12 +118,17 @@ func (b *books) saveBoth(tx *kernel.Tx, rows []domain.Transaction, all []changed
 func (c changed) differs() bool {
 	x, y := c.before, c.after
 	return x.CategoryID != y.CategoryID || c.lostParts || x.Cleared != y.Cleared || x.ExcludeFromReports != y.ExcludeFromReports ||
-		x.MoneyBack != y.MoneyBack || x.Reviewed != y.Reviewed || !slices.Equal(x.Owners(), y.Owners()) || !slices.Equal(x.Tags, y.Tags)
+		x.MoneyBack != y.MoneyBack || x.Reviewed != y.Reviewed || !x.BalanceCheckpointAt.Equal(y.BalanceCheckpointAt) ||
+		!slices.Equal(x.Owners(), y.Owners()) || !slices.Equal(x.Tags, y.Tags)
 }
 
 func (s service) PreviewChange(ctx context.Context, change Change) (ChangePreview, error) {
 	return query(ctx, s, func(b *books) (ChangePreview, error) {
-		out := ChangePreview{Categories: b.tree(), Members: b.memberChoices()}
+		out := ChangePreview{
+			Categories: b.tree(),
+			Members:    b.memberChoices(),
+			Accounts:   b.accountChoices(transfer.CanReceive),
+		}
 		var rows []domain.Transaction
 		for _, ref := range change.Transactions {
 			t, ok, err := b.txnByID(ref.ID)
@@ -186,6 +196,9 @@ func (s service) Change(ctx context.Context, change Change) (kernel.Receipt, err
 		if err := b.saveBoth(tx, rows, all); err != nil {
 			return err
 		}
+		if err := b.clearLinksForAdjustments(tx, all); err != nil {
+			return err
+		}
 		if skipped > 0 {
 			tx.Notify(NoticeSkipped, skipped)
 		}
@@ -236,4 +249,87 @@ func (s service) SetMoneyBack(ctx context.Context, transaction Ref, moneyBack bo
 		}
 		return kernel.Put(tx, kernel.Transactions, next)
 	})
+}
+
+func (s service) SetAdjustment(ctx context.Context, transaction Ref, adjustment bool) (kernel.Receipt, error) {
+	return s.change(ctx, "setAdjustment", func(tx *kernel.Tx, b *books) error {
+		prior, err := kernel.RequireStamp(tx, kernel.Transactions, transaction.ID, transaction.Stamp)
+		if err != nil {
+			return err
+		}
+		if prior.Amount.IsZero() {
+			return problem("adjustment", ProblemAmount)
+		}
+		if !canToggleAdjustment(prior) {
+			return problem("adjustment", ProblemLinkWay)
+		}
+		next := applyAdjustment(prior, adjustment, tx.Now())
+		if err := kernel.Put(tx, kernel.Transactions, next); err != nil {
+			return err
+		}
+		return b.clearLinksForAdjustments(tx, []changed{{before: prior, after: next}})
+	})
+}
+
+func canToggleAdjustment(t domain.Transaction) bool {
+	return !t.IsTransfer() && !t.HasSplits() && !t.Amount.IsZero() && !strings.HasPrefix(t.ID, domain.AdjustmentPrefix)
+}
+
+func applyAdjustment(t domain.Transaction, adjustment bool, now time.Time) domain.Transaction {
+	if adjustment {
+		if t.IsBalanceCheckpoint() {
+			return t
+		}
+		at := dateutil.CalendarDayUTC(t.Date)
+		if at.IsZero() {
+			at = dateutil.CalendarDayUTC(now)
+		}
+		t.BalanceCheckpointAt = at
+		t.ExcludeFromReports = true
+		t.CategoryID = ""
+		t.MoneyBack = false
+		t.Reviewed = true
+		if !slices.Contains(t.Tags, domain.BalanceCheckpointTag) {
+			t.Tags = append(slices.Clone(t.Tags), domain.BalanceCheckpointTag)
+		}
+		return t
+	}
+	if !t.OnlyCorrects() {
+		return t
+	}
+	t.BalanceCheckpointAt = time.Time{}
+	t.ExcludeFromReports = false
+	t.Tags = domain.StripAdjustmentTags(t.Tags)
+	return t
+}
+
+func (b *books) clearLinksForAdjustments(tx *kernel.Tx, all []changed) error {
+	turnedOn := map[string]bool{}
+	for _, one := range all {
+		if !one.before.IsBalanceCheckpoint() && one.after.IsBalanceCheckpoint() {
+			turnedOn[one.after.ID] = true
+		}
+	}
+	if len(turnedOn) == 0 {
+		return nil
+	}
+	asides, err := readAsides(tx)
+	if err != nil {
+		return err
+	}
+	links, err := kernel.List(tx, kernel.TxnLinks)
+	if err != nil {
+		return err
+	}
+	for _, link := range links {
+		if slices.ContainsFunc(link.TxnIDs, func(id string) bool { return turnedOn[id] }) {
+			if _, err := kernel.Delete(tx, kernel.TxnLinks, link.ID); err != nil {
+				return err
+			}
+		}
+	}
+	for id := range turnedOn {
+		asides.Reopen(id)
+	}
+	return saveAsides(tx, asides)
 }

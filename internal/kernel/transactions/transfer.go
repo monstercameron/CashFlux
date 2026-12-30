@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/reviewqueue"
 	"github.com/monstercameron/CashFlux/internal/transfer"
 	"github.com/monstercameron/CashFlux/internal/transferpair"
 )
@@ -161,6 +162,119 @@ func (s service) MakeTransfer(ctx context.Context, pairing Pairing) (kernel.Rece
 		}
 		return saveAsides(tx, asides)
 	})
+}
+
+func (s service) MakeTransfers(ctx context.Context, pairings []Pairing) (kernel.Receipt, error) {
+	return s.change(ctx, "makeTransfers", func(tx *kernel.Tx, b *books) error {
+		if len(pairings) == 0 {
+			return problem("transactions", ProblemNothingChosen)
+		}
+		asides, err := readAsides(tx)
+		if err != nil {
+			return err
+		}
+		used := map[string]bool{}
+		for _, pairing := range pairings {
+			if err := b.joinOneTransfer(tx, asides, pairing, used); err != nil {
+				return err
+			}
+		}
+		return saveAsides(tx, asides)
+	})
+}
+
+func (b *books) joinOneTransfer(tx *kernel.Tx, asides reviewqueue.Resolutions, pairing Pairing, used map[string]bool) error {
+	if used[pairing.Transaction.ID] {
+		return problem("transaction", ProblemPairTaken)
+	}
+	t, err := kernel.RequireStamp(tx, kernel.Transactions, pairing.Transaction.ID, pairing.Transaction.Stamp)
+	if err != nil {
+		return err
+	}
+	pairable, err := b.canPair(t)
+	if err != nil {
+		return err
+	}
+	if !pairable {
+		return problem("transaction", ProblemPairTaken)
+	}
+	other, err := b.resolveBatchOther(tx, t, pairing, used)
+	if err != nil {
+		return err
+	}
+	used[t.ID], used[other.ID] = true, true
+	group := "transfer-group-" + t.ID + "-" + other.ID
+	for _, side := range []struct{ t, other domain.Transaction }{{t, other}, {other, t}} {
+		row := lookedAt(side.t)
+		row.JoinTransfer(side.other.AccountID, group)
+		if err := kernel.Put(tx, kernel.Transactions, row); err != nil {
+			return err
+		}
+		asides.Reopen(row.ID)
+	}
+	return nil
+}
+
+func (b *books) resolveBatchOther(tx *kernel.Tx, t domain.Transaction, pairing Pairing, used map[string]bool) (domain.Transaction, error) {
+	if pairing.Other != nil {
+		if used[pairing.Other.ID] {
+			return domain.Transaction{}, problem("other", ProblemPairTaken)
+		}
+		return b.found(tx, t, *pairing.Other)
+	}
+	if match, ok, err := b.uniqueMatchOn(t, pairing.AccountID, used); err != nil {
+		return domain.Transaction{}, err
+	} else if ok {
+		return match, nil
+	}
+	other, err := b.created(t, pairing)
+	if err != nil {
+		return domain.Transaction{}, err
+	}
+	if used[other.ID] {
+		return domain.Transaction{}, kernel.ErrExists
+	}
+	return other, nil
+}
+
+// uniqueMatchOn returns the sole exact same-currency opposite-sign unpaired candidate on accountID
+// within the transfer window when there is exactly one.
+func (b *books) uniqueMatchOn(t domain.Transaction, accountID string, used map[string]bool) (domain.Transaction, bool, error) {
+	if accountID == "" || accountID == t.AccountID {
+		return domain.Transaction{}, false, nil
+	}
+	var found domain.Transaction
+	count := 0
+	err := b.eachTxn(func(row *domain.Transaction) error {
+		other := *row
+		if other.AccountID != accountID || other.ID == t.ID || used[other.ID] || b.arrives(other) == b.arrives(t) {
+			return nil
+		}
+		if other.Amount.Currency != t.Amount.Currency {
+			return nil
+		}
+		pairable, err := b.canPair(other)
+		if err != nil || !pairable {
+			return err
+		}
+		if other.IsTransfer() && other.TransferAccountID != t.AccountID {
+			return nil
+		}
+		if daysBetween(t.Date, other.Date) > int(transferpair.Window/(24*time.Hour)) {
+			return nil
+		}
+		same, _, err := transferpair.Near(t.Amount, other.Amount, b.rates)
+		if err != nil || !same {
+			return err
+		}
+		found = other
+		count++
+		return nil
+	})
+	if err != nil || count != 1 {
+		return domain.Transaction{}, false, err
+	}
+	return found, true, nil
 }
 
 // found is the other side of a transfer that is booked already.

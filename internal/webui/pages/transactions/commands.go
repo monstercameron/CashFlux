@@ -136,6 +136,14 @@ func (p *ledger) setMoneyBack(ctx context.Context, ref transactions.Ref, moneyBa
 	p.run(ctx, done, func(ctx context.Context) (kernel.Receipt, error) { return p.area.SetMoneyBack(ctx, ref, moneyBack) })
 }
 
+func (p *ledger) setAdjustment(ctx context.Context, ref transactions.Ref, adjustment bool) {
+	done := "web.transactions.did.notAdjustment"
+	if adjustment {
+		done = "web.transactions.did.adjustment"
+	}
+	p.run(ctx, done, func(ctx context.Context) (kernel.Receipt, error) { return p.area.SetAdjustment(ctx, ref, adjustment) })
+}
+
 // refs are the transactions with these ids: as they are on screen, so that a change somebody else
 // made meanwhile is noticed, and as they are now when the list has not shown them yet.
 func (p *ledger) refs(ctx context.Context, ids []string) ([]transactions.Ref, error) {
@@ -256,6 +264,7 @@ func (p *ledger) bulk(ctx context.Context) []design.BulkAction {
 	}
 	return []design.BulkAction{
 		{ID: "change", Label: kit.Msg("web.transactions.bulk.change"), Open: func([]string) { p.open(panel{openVerb, changeID}) }},
+		{ID: "transfer", Label: kit.Msg("web.transactions.bulk.transfer"), Open: func([]string) { p.open(panel{openVerb, bulkTransferID}) }},
 		{ID: "right", Label: kit.Msg("web.transactions.bulk.right"), Run: run("web.transactions.did.rights", p.area.Accept)},
 		{ID: "group", Label: kit.Msg("web.transactions.bulk.group"), Run: run("web.transactions.did.group", func(ctx context.Context, refs []transactions.Ref) (kernel.Receipt, error) {
 			return p.area.Group(ctx, kernel.NewID(), refs)
