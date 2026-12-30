@@ -281,4 +281,22 @@ func TestSetAdjustmentClearsLinksAndIdempotentToggles(t *testing.T) {
 	if d, err := api.Transaction(ctx, "fx-out"); err != nil || d.OtherSide == nil || d.OtherSide.Amount.Amount != 92_00 {
 		t.Fatalf("cross-currency MakeTransfers = %+v err=%v, want 9200 EUR", d.OtherSide, err)
 	}
+	// Turning a bill-linked transaction into an adjustment clears its bill link too, and Counterparts skips non-matching accounts/dates.
+	done(t)(api.SetAdjustment(ctx, refs(t, api, "gym-pay")[0], true))
+	if exists(t, f, kernel.TxnLinks, domain.BillLink("bill-gym", day(15), "gym-pay", day(15)).ID) {
+		t.Fatal("expected SetAdjustment(true) to delete bill link")
+	}
+	if _, err := api.Counterparts(ctx, "no-such-txn"); err == nil {
+		t.Fatal("expected missing id in Counterparts to fail")
+	}
+	if cps, err := api.Counterparts(ctx, "mystery"); err != nil {
+		t.Fatalf("Counterparts(mystery): %v", err)
+	} else if len(cps.Accounts) == 0 {
+		t.Fatal("expected Counterparts(mystery) to offer other accounts")
+	}
+	// EndTransfer on an existing transfer unlinks both legs cleanly.
+	done(t)(api.EndTransfer(ctx, refs(t, api, "fx-out")[0]))
+	if d, err := api.Transaction(ctx, "fx-out"); err != nil || d.OtherSide != nil {
+		t.Fatalf("EndTransfer(fx-out) left OtherSide=%+v err=%v", d.OtherSide, err)
+	}
 }

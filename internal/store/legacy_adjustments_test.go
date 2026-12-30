@@ -81,3 +81,20 @@ func TestImportMigratesLegacyBalanceAdjustments(t *testing.T) {
 		}
 	}
 }
+
+func TestImportAcceptsUTF8BOM(t *testing.T) {
+	raw, err := Export(Dataset{
+		Accounts: []domain.Account{{ID: "chk", Name: "Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	withBOM := append([]byte{0xef, 0xbb, 0xbf}, raw...)
+	got, err := Import(withBOM)
+	if err != nil {
+		t.Fatalf("Import with UTF-8 BOM failed: %v", err)
+	}
+	if len(got.Accounts) != 1 || got.Accounts[0].ID != "chk" {
+		t.Fatalf("got accounts %+v, want [chk]", got.Accounts)
+	}
+}

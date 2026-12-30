@@ -7,6 +7,7 @@
 package store
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -114,6 +115,7 @@ func Export(ds Dataset) ([]byte, error) {
 
 // Import parses a dataset from JSON and migrates it to the current schema.
 func Import(data []byte) (Dataset, error) {
+	data = bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf})
 	var ds Dataset
 	if jsondepth.Exceeds(data) {
 		return Dataset{}, errors.New("store: import: nested too deep")

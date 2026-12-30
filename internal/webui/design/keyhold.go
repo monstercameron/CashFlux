@@ -351,6 +351,7 @@ var formDrawerWords = map[string]bool{
 	"templates":    true,
 	"tiles":        true,
 	"transfer":     true,
+	"transfers":    true,
 	"unused":       true,
 }
 
