@@ -131,6 +131,9 @@ type Answer struct {
 	// figure that Events gives for the same days. Spent is negative for a budget when more came back
 	// than was spent.
 	Spent, In, Out, Moved, Back kernel.Total
+	// Net is In minus Spent when both are non-zero and neither has missing exchange rates; nil
+	// otherwise. Positive means more came in than went out; negative means more went out.
+	Net *money.Money
 	// Aside is the part of a budget's Spent that was paid from money set aside for bills spread over
 	// months; nil when none applies.
 	Aside *money.Money

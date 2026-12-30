@@ -48,7 +48,7 @@ func column(s *webuitest.Screen, at int) []string {
 
 func TestTable(t *testing.T) {
 	s := wide(t, page.Example(), "/transactions")
-	s.WaitFor("the table", has(s, "Paid to or from", "Category", "Account", "Amount", "Greenleaf Foods", "To Rainy Day Savings"))
+	s.WaitFor("the table", has(s, "Paid to or from", "Category", "Account", "Amount", "Greenleaf Foods", "Everyday Checking → Rainy Day Savings"))
 	names := column(s, 2)
 	if len(names) < 10 || !strings.Contains(names[0], "Corner Market") || !strings.Contains(names[0], "Needs a category") {
 		t.Errorf("the payment without a category is not first: %q", names)

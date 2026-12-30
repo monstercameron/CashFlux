@@ -31,13 +31,15 @@ func (f *filter) findTwo(first, second func(time.Time) bool) ([]hit, []hit, erro
 
 // bucket is what one window of days finds.
 type bucket struct {
-	within  func(time.Time) bool
-	found   hitList
-	hits    []hit // found, once finishHits has put it in order
-	count   int
-	arrives map[string]bool // the sides of transfers in it, and whether the money came in there
-	unrated map[string]string
-	unArr   map[string]bool
+	within   func(time.Time) bool
+	found    hitList
+	hits     []hit // found, once finishHits has put it in order
+	count    int
+	arrives  map[string]bool   // the sides of transfers in it, and whether the money came in there
+	sideAcct map[string]string // account id of each transfer side in arrives
+	unrated  map[string]string
+	unArr    map[string]bool
+	unAcct   map[string]string
 }
 
 // hitList collects matches in pieces, because a hit is large and one growing list would copy all of them
@@ -59,11 +61,13 @@ func (l *hitList) add(h hit) {
 
 func (b *bucket) has(t time.Time) bool { return b.within != nil && b.within(t) }
 
-func (b *bucket) side(id string, arrives bool) {
+func (b *bucket) side(id, accountID string, arrives bool) {
 	if b.arrives == nil {
 		b.arrives = make(map[string]bool)
+		b.sideAcct = make(map[string]string)
 	}
 	b.arrives[id] = arrives
+	b.sideAcct[id] = accountID
 }
 
 func (b *bucket) missRate(t domain.Transaction, arrives bool) {
@@ -74,8 +78,10 @@ func (b *bucket) missRate(t domain.Transaction, arrives bool) {
 	if t.IsTransfer() {
 		if b.unArr == nil {
 			b.unArr = make(map[string]bool)
+			b.unAcct = make(map[string]string)
 		}
 		b.unArr[t.ID] = arrives
+		b.unAcct[t.ID] = t.AccountID
 	}
 }
 
@@ -116,13 +122,13 @@ func (f *filter) findBuckets(first, second, countOnly func(time.Time) bool) ([]h
 		if t.IsTransfer() {
 			arrives := f.b.arrives(*t)
 			if in1 {
-				one.side(t.ID, arrives)
+				one.side(t.ID, t.AccountID, arrives)
 			}
 			if in2 {
-				two.side(t.ID, arrives)
+				two.side(t.ID, t.AccountID, arrives)
 			}
 			if in3 {
-				rest.side(t.ID, arrives)
+				rest.side(t.ID, t.AccountID, arrives)
 			}
 		}
 		return nil
@@ -130,7 +136,7 @@ func (f *filter) findBuckets(first, second, countOnly func(time.Time) bool) ([]h
 		return nil, nil, 0, err
 	}
 	for id := range rest.arrives {
-		twice, err := f.shownAsOther(id, rest.arrives)
+		twice, err := f.shownAsOther(id, rest.arrives, rest.sideAcct)
 		if err != nil {
 			return nil, nil, 0, err
 		}
@@ -160,8 +166,8 @@ func (f *filter) finishUncompared(one *bucket) error {
 	}
 	missing := map[string]bool{}
 	for id, code := range one.unrated {
-		if one.unArr[id] {
-			if twice, err := f.shownAsOther(id, one.unArr); err != nil {
+		if _, isXfer := one.unArr[id]; isXfer {
+			if twice, err := f.shownAsOther(id, one.unArr, one.unAcct); err != nil {
 				return err
 			} else if twice {
 				continue
@@ -199,17 +205,28 @@ func (f *filter) hitOf(t domain.Transaction, show bool) (hit, bool, bool, error)
 	return h, ok, unrated, err
 }
 
-// shownAsOther reports whether a transfer is among the matches as the side the money left, too.
-func (f *filter) shownAsOther(id string, arrives map[string]bool) (bool, error) {
-	if !arrives[id] {
-		return false, nil
-	}
+// shownAsOther reports whether a transfer is already represented among the matches by its other
+// side. Normally the outgoing side represents the pair and the arriving side is dropped. When both
+// sides share the same arrives flag (for instance an unconverted positive_owed debt whose
+// flow-signed payment looks outgoing), keep the non-liability side (or lower ID on a tie) so the
+// transfer is still listed and counted once.
+func (f *filter) shownAsOther(id string, arrives map[string]bool, accts map[string]string) (bool, error) {
 	other, ok, err := f.b.otherSideID(id)
 	if err != nil || !ok {
 		return false, err
 	}
 	otherArrives, found := arrives[other]
-	return found && !otherArrives, nil
+	if !found {
+		return false, nil
+	}
+	if arrives[id] != otherArrives {
+		return arrives[id], nil
+	}
+	mine, theirs := f.b.account[accts[id]], f.b.account[accts[other]]
+	if mine.IsLiability() != theirs.IsLiability() {
+		return mine.IsLiability(), nil
+	}
+	return id > other, nil
 }
 
 // finishHits leaves out the second sides of transfers and sorts the rest, the newest first.
@@ -223,7 +240,7 @@ func (f *filter) finishHits(b *bucket) error {
 		for i := range piece {
 			h := &piece[i]
 			if h.IsTransfer() {
-				if twice, err := f.shownAsOther(h.ID, b.arrives); err != nil {
+				if twice, err := f.shownAsOther(h.ID, b.arrives, b.sideAcct); err != nil {
 					return err
 				} else if twice {
 					continue

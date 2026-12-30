@@ -113,6 +113,8 @@ var filterCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.elsewhere.income":    "Received in spending categories",
 
 	"web.transactions.flow":             "Kind",
+	"web.transactions.flow.bar":         "Filter by kind",
+	"web.transactions.flow.all":         "All",
 	"web.transactions.flow.in":          "Money in",
 	"web.transactions.flow.out":         "Money out",
 	"web.transactions.flow.moved":       "Transfers",
@@ -163,6 +165,7 @@ var rowCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.to":             "To {account}",
 	"web.transactions.from":           "From {account}",
 	"web.transactions.between":        "{from} to {to}",
+	"web.transactions.between.table":  "{from} → {to}",
 	"web.transactions.moved":          "Moved {amount}",
 	"web.transactions.transfer":       "Transfer",
 	"web.transactions.correction":     "Balance correction",

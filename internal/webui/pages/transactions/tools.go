@@ -103,6 +103,58 @@ func (p *ledger) tools(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	}})
 }
 
+// flowBar puts the main transaction kinds (all, money out, money in, transfers) one press away so
+// people can separate spending, income and transfers at a glance without opening the filter drawer.
+func (p *ledger) flowBar(ctx context.Context) h.Node {
+	type choice struct {
+		flow  transactions.Flow
+		label string
+	}
+	choices := []choice{
+		{"", "web.transactions.flow.all"},
+		{transactions.Out, "web.transactions.flow.out"},
+		{transactions.In, "web.transactions.flow.in"},
+		{transactions.Moved, "web.transactions.flow.moved"},
+	}
+	return h.If(func(t *rx.Track) bool { return p.look(t).layout != reviewing }, func(ctx context.Context) h.Node {
+		return h.Key(func(t *rx.Track) transactions.Flow { return p.look(t).view().Flow }, func(ctx context.Context, current transactions.Flow) h.Node {
+			items := make([]func(context.Context) h.Node, 0, len(choices))
+			for _, c := range choices {
+				flow, label := c.flow, c.label
+				active := current == flow
+				variant := kit.Outline
+				if active {
+					variant = kit.Secondary
+				}
+				id := "flow-all"
+				if flow != "" {
+					id = "flow-" + string(flow)
+				}
+				pressed := "false"
+				if active {
+					pressed = "true"
+				}
+				items = append(items, func(ctx context.Context) h.Node {
+					return design.Button(ctx, kit.ButtonOpts{
+						Common:  kit.Common{ID: id, Size: kit.SizeSm, Attrs: []h.Item{h.Aria("pressed", pressed)}},
+						Label:   kit.Msg(label),
+						Variant: variant,
+						OnClick: func() {
+							next := string(flow)
+							if active && flow != "" {
+								next = ""
+							}
+							p.show(map[string]string{flowKey: next, pageKey: ""})
+						},
+					})
+				})
+			}
+			return h.Div(h.Role("group"), kit.Msg("web.transactions.flow.bar").Attr(ctx, "aria-label"),
+				widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapXS, Items: items}))
+		})
+	})
+}
+
 // order is the menu of the ways to arrange the page. Its name is the one in use. On a phone its
 // entries are in the menu of the page, so that the tools take one line.
 func (p *ledger) order(ctx context.Context) h.Node {

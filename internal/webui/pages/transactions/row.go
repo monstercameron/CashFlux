@@ -72,21 +72,27 @@ func (p *ledger) row(ctx context.Context, s sheet, row transactions.Row, links r
 		Facts: p.facts(ctx, s, row, links, days), Note: note(ctx, s, row), Total: &kernel.Total{Amount: row.Amount},
 	}
 	out.Signed = row.Flow != transactions.Moved || s.aboutAccount()
-	switch row.Flow {
-	case transactions.In:
-		out.Tone = design.Good
-	case transactions.Out:
-		out.Tone = design.Bad
+	if !row.LeftOut {
+		switch row.Flow {
+		case transactions.In:
+			out.Tone = design.Good
+		case transactions.Out:
+			out.Tone = design.Bad
+		}
 	}
-	if between(s, row) && !s.look.table() {
-		// Money that only changed its place is not spent: it says from where to where, and no sign.
-		// A table has a column for each of the two.
+	if between(s, row) {
 		from, to := row.Account, row.Other
 		if row.Arrives {
 			from, to = row.Other, row.Account
 		}
-		out.Title = i18n.T(ctx, "web.transactions.between", design.Named("from", from), design.Named("to", to))
-		out.Total, out.Reading = nil, i18n.T(ctx, "web.transactions.moved", i18n.Str("amount", design.FullAmount(row.Amount.Abs())))
+		if s.look.table() {
+			out.Title = i18n.T(ctx, "web.transactions.between.table", design.Named("from", from), design.Named("to", to))
+		} else {
+			// Money that only changed its place is not spent: it says from where to where, and no sign.
+			// A table has a column for each of the two.
+			out.Title = i18n.T(ctx, "web.transactions.between", design.Named("from", from), design.Named("to", to))
+			out.Total, out.Reading = nil, i18n.T(ctx, "web.transactions.moved", i18n.Str("amount", design.FullAmount(row.Amount.Abs())))
+		}
 	}
 	switch row.Mark {
 	case transactions.MarkTwice, transactions.MarkUnpaired, transactions.MarkHigh, transactions.MarkUneven:

@@ -148,7 +148,17 @@ func (f *filter) sum(out *Answer, hits []hit) error {
 	if err != nil {
 		return err
 	}
-	return out.spend(kernel.Total{Amount: sum, Missing: slices.Sorted(maps.Keys(outMiss))})
+	if err := out.spend(kernel.Total{Amount: sum, Missing: slices.Sorted(maps.Keys(outMiss))}); err != nil {
+		return err
+	}
+	if !out.Spent.Amount.IsZero() && !out.In.Amount.IsZero() && len(out.Spent.Missing) == 0 && len(out.In.Missing) == 0 {
+		net, err := out.In.Amount.Sub(out.Spent.Amount)
+		if err != nil {
+			return err
+		}
+		out.Net = &net
+	}
+	return nil
 }
 
 // spend fills in what was spent, or came back, from a sum that is negative for spending.

@@ -118,7 +118,8 @@ func (f *filter) openCountsByAccount() (map[string]int, error) {
 	if err != nil {
 		return nil, err
 	}
-	sides := map[string]map[string]bool{} // of each account, as bucket.arrives
+	sides := map[string]map[string]bool{}       // of each account, as bucket.arrives
+	sideAccts := map[string]map[string]string{} // account id of each transfer side in sides
 	if err := f.b.eachTxn(func(t *domain.Transaction) error {
 		if !f.days.has(t.Date) {
 			return nil
@@ -143,8 +144,10 @@ func (f *filter) openCountsByAccount() (map[string]int, error) {
 			if t.IsTransfer() {
 				if sides[id] == nil {
 					sides[id] = map[string]bool{}
+					sideAccts[id] = map[string]string{}
 				}
 				sides[id][t.ID] = f.b.arrives(*t)
+				sideAccts[id][t.ID] = t.AccountID
 			}
 		}
 		return nil
@@ -153,7 +156,7 @@ func (f *filter) openCountsByAccount() (map[string]int, error) {
 	}
 	for account, arrives := range sides {
 		for id := range arrives {
-			if twice, err := f.shownAsOther(id, arrives); err != nil {
+			if twice, err := f.shownAsOther(id, arrives, sideAccts[account]); err != nil {
 				return nil, err
 			} else if twice {
 				out[account]--
