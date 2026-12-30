@@ -755,3 +755,66 @@ func TestSettingsThatAreLost(t *testing.T) {
 	}
 	refused(t, w.SetDeviceUnlock(t.Context(), true), "", settings.ProblemDeviceUnlock)
 }
+
+func TestLockoutSurvivesClockRollbackAndUnwritableTries(t *testing.T) {
+	ctx := t.Context()
+
+	t.Run("clock rollback while waiting", func(t *testing.T) {
+		s := empty()
+		w := start(t, s)
+		ok(t, w.set("", first))
+		ok(t, w.LockNow(ctx))
+
+		for range 4 {
+			refused(t, w.Unlock(ctx, "wrong-guess"), "passcode", settings.ProblemPasscode)
+		}
+		refused(t, w.Unlock(ctx, "wrong-guess"), "passcode", settings.ProblemWait, 1)
+		refused(t, w.Unlock(ctx, first), "passcode", settings.ProblemWait, 1)
+
+		// Moving the clock backward by 1 second must not drop the wait.
+		w.now = w.now.Add(-time.Second)
+		refused(t, w.Unlock(ctx, first), "passcode", settings.ProblemWait, 1)
+		if !w.Locked() {
+			t.Fatal("clock rollback bypassed passcode lockout")
+		}
+
+		// The wait is re-anchored to the rolled-back clock and expires after 1 minute.
+		w.now = w.now.Add(59 * time.Second)
+		refused(t, w.Unlock(ctx, first), "passcode", settings.ProblemWait, 1)
+		w.now = w.now.Add(time.Second)
+		ok(t, w.Unlock(ctx, first))
+		if w.Locked() {
+			t.Fatal("valid passcode should unlock once re-anchored wait expires")
+		}
+	})
+
+	t.Run("unwritable tries store", func(t *testing.T) {
+		s := empty()
+		w := start(t, s)
+		ok(t, w.set("", first))
+		ok(t, w.LockNow(ctx))
+
+		s.fails = errors.New("quota exceeded")
+		for range 4 {
+			s.tries = ""
+			refused(t, w.Unlock(ctx, "wrong-guess"), "passcode", settings.ProblemPasscode)
+		}
+		s.tries = ""
+		refused(t, w.Unlock(ctx, "wrong-guess"), "passcode", settings.ProblemWait, 1)
+
+		s.tries = ""
+		refused(t, w.Unlock(ctx, first), "passcode", settings.ProblemWait, 1)
+		if !w.Locked() {
+			t.Fatal("unwritable tries store bypassed passcode lockout")
+		}
+
+		// Even a clock rollback while the store is unwritable keeps the wait active.
+		w.now = w.now.Add(-time.Second)
+		s.tries = ""
+		refused(t, w.Unlock(ctx, first), "passcode", settings.ProblemWait, 1)
+
+		w.now = w.now.Add(time.Minute)
+		s.tries = ""
+		ok(t, w.Unlock(ctx, first))
+	})
+}

@@ -23,11 +23,18 @@ type Tries interface {
 
 // attempt runs check for a passcode that somebody typed at field. The try is kept as wrong before
 // check runs, so that closing the window in between does not make it free. right counts from zero again.
+// If the clock moves backward while waiting, the wait starts from now so a rollback neither ends the
+// wait early nor locks a person out until a future time.
 func (l *Lock) attempt(field, passcode string, check func() (right bool, err error)) error {
 	if passcode == "" {
 		return invalid(field, settings.ProblemPasscode) // the form was sent before anything was typed
 	}
-	before, now := applock.ReadTries(l.o.Tries.Tries()), l.o.Now()
+	before, now := l.loadTries(), l.o.Now()
+	if before.Wait(before.Last) > 0 && now.Before(before.Last) {
+		before.Last = now
+		l.keep(before)
+		return waits(field, before.Wait(now))
+	}
 	if wait := before.Wait(now); wait > 0 {
 		return waits(field, wait)
 	}
@@ -52,8 +59,41 @@ func waits(field string, wait time.Duration) error {
 	return invalid(field, settings.ProblemWait, int((wait+time.Minute-1)/time.Minute))
 }
 
-// keep keeps the tries. When the device refuses, a person can still get in.
-func (l *Lock) keep(t applock.Tries) { _ = l.o.Tries.KeepTries(t.String()) }
+func (l *Lock) loadTries() applock.Tries {
+	var stored applock.Tries
+	if l.o.Tries != nil {
+		stored = applock.ReadTries(l.o.Tries.Tries())
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.triesUnwritten || stored.Wrong > l.keptTries.Wrong {
+		return stored
+	}
+	return l.keptTries
+}
+
+// keep keeps the tries in the device store when writable, and in memory whenever a write fails so an
+// unwritable store cannot bypass the wait.
+func (l *Lock) keep(t applock.Tries) {
+	if t.Wrong <= 0 {
+		l.mu.Lock()
+		l.keptTries, l.triesUnwritten = applock.Tries{}, false
+		l.mu.Unlock()
+		if l.o.Tries != nil {
+			_ = l.o.Tries.KeepTries("")
+		}
+		return
+	}
+	if l.o.Tries != nil && l.o.Tries.KeepTries(t.String()) == nil {
+		l.mu.Lock()
+		l.keptTries, l.triesUnwritten = applock.Tries{}, false
+		l.mu.Unlock()
+		return
+	}
+	l.mu.Lock()
+	l.keptTries, l.triesUnwritten = t, true
+	l.mu.Unlock()
+}
 
 // verify checks a passcode while CashFlux is open.
 func (l *Lock) verify(_ context.Context, c applock.Config, passcode, field string) error {

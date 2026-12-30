@@ -128,12 +128,14 @@ type Lock struct {
 	// passcode is the one that opened CashFlux, while it is open.
 	passcode string
 	// early is a household that an early version closed with the passcode, until it was opened.
-	early     string
-	locked    bool
-	unsaved   bool
-	reloaded  bool
-	prompting bool
-	seen      time.Time // when somebody last did something
+	early          string
+	locked         bool
+	unsaved        bool
+	reloaded       bool
+	prompting      bool
+	seen           time.Time // when somebody last did something
+	keptTries      applock.Tries
+	triesUnwritten bool
 }
 
 var (
