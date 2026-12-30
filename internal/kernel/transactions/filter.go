@@ -240,7 +240,7 @@ func (f *filter) forMember(t domain.Transaction, split domain.CategorySplit) boo
 func (f *filter) fits(t domain.Transaction) (bool, error) {
 	v, account := f.view, f.b.account[t.AccountID]
 	switch {
-	case f.accounts != nil && !f.accounts[t.AccountID] && (!f.debts[t.ID] || t.IsTransfer()) && (t.BillAccountID == "" || !f.accounts[t.BillAccountID]),
+	case f.accounts != nil && !f.accounts[t.AccountID] && (!f.debts[t.ID] || t.IsTransfer()) && (t.BillAccountID == "" || t.IsTransfer() || !f.accounts[t.BillAccountID]),
 		v.BankID != "" && bankChoice(f.banks, account).ID != v.BankID,
 		v.Kind != "" && account.Type != v.Kind,
 		v.ImportID != "" && t.SourceDocID != v.ImportID,

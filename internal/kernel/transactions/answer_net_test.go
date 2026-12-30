@@ -103,3 +103,40 @@ func TestPairedTransferWithUnconvertedPositiveOwedDebtDeduplicates(t *testing.T)
 		t.Errorf("kept row = %+v, want Checking -> Card", row)
 	}
 }
+
+func TestOneAccountCreditCardTransferWithBillAccountIDShowsCardLeg(t *testing.T) {
+	f := kerneltest.New(t)
+	f.Broken("legacy v1 transfer leg carries BillAccountID before normalization", integrity.CheckTransferExtras)
+	kerneltest.Seed(t, f, kernel.Accounts,
+		domain.Account{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: usd(5_000_00)},
+		domain.Account{ID: "cc", Name: "Card", Class: domain.ClassLiability, Type: domain.TypeCreditCard, LiabilitySign: domain.LiabilityNegativeOwed, Currency: "USD", OpeningBalance: usd(-2_000_00)},
+	)
+	kerneltest.Seed(t, f, kernel.Categories,
+		domain.Category{ID: "shop", Name: "Shopping", Kind: domain.KindExpense},
+	)
+	// Sending checking leg carries BillAccountID pointing at the credit card.
+	// Viewing the credit card alone must still return the card's own incoming leg with balance and In sum.
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "buy", AccountID: "cc", CategoryID: "shop", Date: day(5), Payee: "Store", Amount: usd(-400_00), Reviewed: true},
+		domain.Transaction{ID: "chk-pay", AccountID: "chk", TransferAccountID: "cc", TransferGroupID: "tg-pay", BillAccountID: "cc", Date: day(10), Amount: usd(-1_500_00), Reviewed: true},
+		domain.Transaction{ID: "cc-pay", AccountID: "cc", TransferAccountID: "chk", TransferGroupID: "tg-pay", Date: day(10), Amount: usd(1_500_00), Reviewed: true},
+	)
+	api := transactions.New(f.Kernel)
+	p := page(t, api, transactions.View{AccountIDs: []string{"cc"}, Time: allDays, Table: true})
+	if p.Answer.In.Amount.Amount != 1_500_00 || p.Answer.Out.Amount.Amount != 400_00 {
+		t.Fatalf("OneAccount(cc) In=%v Out=%v, want $1,500 in / $400 out", p.Answer.In.Amount, p.Answer.Out.Amount)
+	}
+	var foundPay *transactions.Row
+	for i := range p.Groups[0].Rows {
+		r := &p.Groups[0].Rows[i]
+		if r.Flow == transactions.Moved {
+			foundPay = r
+		}
+	}
+	if foundPay == nil {
+		t.Fatal("missing transfer payment row on OneAccount(cc)")
+	}
+	if foundPay.AccountID != "cc" || foundPay.Other != "Checking" || !foundPay.Arrives || foundPay.Amount.Amount != 1_500_00 || foundPay.Balance == nil || foundPay.Balance.Amount != -900_00 {
+		t.Errorf("card payment row = %+v, want cc leg From Checking +$1,500 with balance -$900", *foundPay)
+	}
+}

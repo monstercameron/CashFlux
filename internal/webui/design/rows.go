@@ -273,13 +273,13 @@ func listHead(ctx context.Context, o RowsOpts, id string, plain h.Item) h.Node {
 	if o.Total == nil {
 		return title
 	}
-	return h.Fragment(title, headTotal(o, o.Total, rx.Const("")))
+	return h.Fragment(title, headTotal(o, o.Total, rx.Const(""), rx.Const(Plain), rx.Const(false)))
 }
 
 // headTotal is the amount of a heading, and under the heading its note and which currencies the
 // amount leaves out.
-func headTotal(o RowsOpts, total rx.Getter[*kernel.Total], note rx.Getter[string]) h.Node {
-	return h.Key(func(t *rx.Track) string { return totalKey(total(t)) }, func(ctx context.Context, _ string) h.Node {
+func headTotal(o RowsOpts, total rx.Getter[*kernel.Total], note rx.Getter[string], tone rx.Getter[Tone], signed rx.Getter[bool]) h.Node {
+	return h.Key(func(t *rx.Track) string { return totalKey(total(t), tone(t), signed(t)) }, func(ctx context.Context, _ string) h.Node {
 		lines := []h.Item{headLines.Sheet(), h.Data("lines", ""), h.If(func(t *rx.Track) bool { return note(t) != "" }, func(context.Context) h.Node {
 			return h.Span(factStyle.Sheet(), h.Text(note))
 		})}
@@ -297,16 +297,16 @@ func headTotal(o RowsOpts, total rx.Getter[*kernel.Total], note rx.Getter[string
 				return missingText(ctx, now)
 			})))
 		}
-		return h.Fragment(h.Div(rowEndStyle.Sheet(), Amount(ctx, AmountOpts{Value: now.Amount})), h.Div(lines...))
+		return h.Fragment(h.Div(rowEndStyle.Sheet(), Amount(ctx, AmountOpts{Value: now.Amount, Tone: tone(rx.Untracked()), Signed: signed(rx.Untracked())})), h.Div(lines...))
 	})
 }
 
 // totalKey tells totals apart that look different.
-func totalKey(total *kernel.Total) string {
+func totalKey(total *kernel.Total, tone Tone, signed bool) string {
 	if total == nil {
 		return ""
 	}
-	return FullAmount(total.Amount) + " " + strings.Join(total.Missing, " ")
+	return FullAmount(total.Amount) + " " + string(tone) + " " + strconv.FormatBool(signed) + " " + strings.Join(total.Missing, " ")
 }
 
 // rowItems draws rows. entries is read by several of its parts, so it has to be a memo or as cheap.

@@ -102,13 +102,13 @@ func (p *ledger) row(ctx context.Context, s sheet, row transactions.Row, links r
 		out.Note, out.NoteTone = i18n.T(ctx, "web.transactions.note.category"), design.Watch
 	}
 	if s.CanEdit {
-		ref := row.Ref
+		ref, leftOut := row.Ref, row.LeftOut
 		out.Actions = p.filingActions(ctx, row)
 		if len(out.Actions) > 0 {
 			out.ActionLabels = p.filingActionLabels(ctx, out.Actions, out.Title)
 		}
 		out.Menu = txnRowMenu(row)
-		out.OnMenu = func(id string) { p.chooseRowMenu(ctx, ref, id) }
+		out.OnMenu = func(id string) { p.chooseRowMenu(ctx, ref, leftOut, id) }
 	}
 	return out
 }
@@ -334,34 +334,56 @@ func (p *ledger) using(ctx context.Context, use transactions.Suggestion, refs ..
 }
 
 type txnMenuKey struct {
-	catWord   string
-	canSplit  bool
-	canAccept bool
+	catWord     string
+	canSplit    bool
+	canTransfer bool
+	canLeave    bool
+	leftOut     bool
+	canAccept   bool
 }
 
 var txnMenuTable = buildTxnMenuTable()
 
 func buildTxnMenuTable() map[txnMenuKey][]widgets.MenuEntry {
-	out := make(map[txnMenuKey][]widgets.MenuEntry, 16)
+	out := make(map[txnMenuKey][]widgets.MenuEntry, 128)
 	entry := func(id string) widgets.MenuEntry {
 		return widgets.MenuEntry{ID: id, Label: kit.Msg("web.transactions.do." + id)}
 	}
 	for _, word := range []string{"", "category", "choose", "other"} {
 		for _, canSplit := range []bool{false, true} {
-			for _, canAccept := range []bool{false, true} {
-				var entries []widgets.MenuEntry
-				if word != "" {
-					entries = append(entries, entry(word))
+			for _, canTransfer := range []bool{false, true} {
+				for _, canLeave := range []bool{false, true} {
+					for _, leftOut := range []bool{false, true} {
+						if !canLeave && leftOut {
+							continue
+						}
+						for _, canAccept := range []bool{false, true} {
+							var entries []widgets.MenuEntry
+							if word != "" {
+								entries = append(entries, entry(word))
+							}
+							entries = append(entries, entry("edit"))
+							if canSplit {
+								entries = append(entries, entry("split"))
+							}
+							if canTransfer {
+								entries = append(entries, entry("transfer"))
+							}
+							if canLeave {
+								entries = append(entries, widgets.MenuEntry{
+									ID:      "leave",
+									Label:   kit.Msg("web.transactions.do.leave"),
+									Checked: rx.Const(leftOut),
+								})
+							}
+							if canAccept {
+								entries = append(entries, entry("right"))
+							}
+							entries = append(entries, widgets.MenuEntry{Separator: true}, entry("delete"))
+							out[txnMenuKey{word, canSplit, canTransfer, canLeave, leftOut, canAccept}] = entries
+						}
+					}
 				}
-				entries = append(entries, entry("edit"))
-				if canSplit {
-					entries = append(entries, entry("split"))
-				}
-				if canAccept {
-					entries = append(entries, entry("right"))
-				}
-				entries = append(entries, widgets.MenuEntry{Separator: true}, entry("delete"))
-				out[txnMenuKey{word, canSplit, canAccept}] = entries
 			}
 		}
 	}
@@ -379,10 +401,14 @@ func txnRowMenu(row transactions.Row) []widgets.MenuEntry {
 			}
 		}
 	}
-	return txnMenuTable[txnMenuKey{word, row.Flow != transactions.Moved && row.CanCategorize, row.CanAccept}]
+	normal := row.Flow != transactions.Moved && row.Flow != transactions.Correction
+	canSplit := normal && row.CanCategorize
+	canTransfer := normal && row.CanCategorize
+	canLeave := normal
+	return txnMenuTable[txnMenuKey{word, canSplit, canTransfer, canLeave, canLeave && row.LeftOut, row.CanAccept}]
 }
 
-func (p *ledger) chooseRowMenu(ctx context.Context, ref transactions.Ref, id string) {
+func (p *ledger) chooseRowMenu(ctx context.Context, ref transactions.Ref, leftOut bool, id string) {
 	switch id {
 	case "category", "choose", "other":
 		p.open(panel{fileVerb, ref.ID})
@@ -390,6 +416,10 @@ func (p *ledger) chooseRowMenu(ctx context.Context, ref transactions.Ref, id str
 		p.open(panel{editVerb, ref.ID})
 	case "split":
 		p.open(panel{splitVerb, ref.ID})
+	case "transfer":
+		p.open(panel{transferVerb, ref.ID})
+	case "leave":
+		p.leaveOut(ctx, ref, !leftOut)
 	case "right":
 		p.accept(ctx, ref)
 	case "delete":

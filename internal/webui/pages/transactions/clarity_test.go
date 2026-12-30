@@ -64,4 +64,22 @@ func TestTransactionsClaritySummaryFlowBarAndNeutralExcluded(t *testing.T) {
 
 	s.Press("button", "All")
 	s.WaitFor("all rows back", has(s, "Fresh Mart", "Employer", "Checking → Savings"))
+
+	// Row menu exposes quick Make it a transfer and Leave out of reports actions directly from the table.
+	expMenus := s.QueryAll(`[data-row="exp"] button[aria-haspopup="menu"]`)
+	if len(expMenus) == 0 {
+		t.Fatal("missing row menu button on expense row")
+	}
+	s.User.Click(expMenus[0])
+	s.WaitFor("row menu quick actions", has(s, "Make it a transfer", "Leave out of reports"))
+	s.Press("menuitemcheckbox", "Leave out of reports")
+	s.WaitFor("excluded directly from row menu", has(s, "Left out of reports"))
+
+	// Grouped view (By category) shows signed color-coded group totals (green income, red spending).
+	g := wide(t, api, "/transactions?by=category")
+	g.WaitFor("grouped category totals", has(g, "Salary", "+$2,000.00", "Groceries"))
+	salTones := g.QueryAll(`[data-group="pay"] [data-tone="good"]`)
+	if len(salTones) == 0 {
+		t.Errorf("Salary group total missing good (green) tone")
+	}
 }

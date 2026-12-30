@@ -154,6 +154,13 @@ func (p *ledger) baseGroups(ctx context.Context, s sheet) []design.Group {
 			shown.Count = group.Count
 			if apart[group.ID] == "" { // transfers and corrections count as nothing
 				shown.Total = &s.Groups[i].Total
+				shown.Signed = true
+				switch {
+				case group.Total.Amount.IsPositive():
+					shown.Tone = design.Good
+				case group.Total.Amount.IsNegative():
+					shown.Tone = design.Bad
+				}
 			}
 			// The largest stands open until a person chooses.
 			shown.Folded = i > 0
