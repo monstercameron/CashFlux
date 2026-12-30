@@ -225,6 +225,25 @@ func TestSetAdjustmentClearsLinksAndIdempotentToggles(t *testing.T) {
 	if exists(t, f, kernel.TxnLinks, "refund-linked-adj-linked-back") {
 		t.Fatal("expected SetAdjustment(true) to delete refund link")
 	}
+	// Turning one member of a 3-item order group into an adjustment preserves the other two members' group.
+	g1 := spent("grp-a", "Store", "fun", day(7), 10_00)
+	g2 := spent("grp-b", "Store", "fun", day(7), 20_00)
+	g3 := spent("grp-c", "Store", "fun", day(7), 30_00)
+	kerneltest.Seed(t, f, kernel.Transactions, g1, g2, g3)
+	kerneltest.Seed(t, f, kernel.TxnLinks, domain.TxnLink{
+		ID: "order-abc", Kind: domain.TxnLinkOrderGroup, TxnIDs: []string{"grp-a", "grp-b", "grp-c"},
+	})
+	done(t)(api.SetAdjustment(ctx, refs(t, api, "grp-a")[0], true))
+	keptLink, err := kernel.Query(ctx, f.Kernel, func(r kernel.Reader) (domain.TxnLink, error) {
+		got, _, err := kernel.Get(r, kernel.TxnLinks, "order-abc")
+		return got, err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(keptLink.TxnIDs) != 2 || keptLink.TxnIDs[0] != "grp-b" || keptLink.TxnIDs[1] != "grp-c" {
+		t.Fatalf("order group after removing grp-a = %v, want [grp-b grp-c]", keptLink.TxnIDs)
+	}
 	// Setting adjustment=true again on an already-adjusted row is idempotent.
 	done(t)(api.SetAdjustment(ctx, refs(t, api, "linked-adj")[0], true))
 	// Undated row falls back to tx.Now() for BalanceCheckpointAt.

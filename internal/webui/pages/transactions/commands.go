@@ -230,11 +230,19 @@ func (p *ledger) export(ctx context.Context, ids []string) error {
 	return nil
 }
 
-// download exports all that match, for the menu. What goes wrong is said in a message.
+// download exports all that match, for the menu. In Review it exports only the waiting Review
+// transactions instead of falling back to the entire ledger. What goes wrong is said in a message.
 func (p *ledger) download(ctx context.Context) func() {
 	return func() {
 		app.Go(ctx, func(ctx context.Context) {
-			if err := p.export(ctx, nil); err != nil {
+			var ids []string
+			if s := p.data.Peek(); s.look.layout == reviewing {
+				ids = allReviewTxnIDs(s.review)
+				if len(ids) == 0 {
+					return
+				}
+			}
+			if err := p.export(ctx, ids); err != nil {
 				design.Use(ctx).Toasts.Show(widgets.Toast{ID: "failed", Tone: widgets.ToneDanger, Text: kit.Lit(err.Error()), Duration: -1})
 			}
 		})

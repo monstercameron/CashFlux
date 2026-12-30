@@ -5,6 +5,7 @@ package accounts_test
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -322,5 +323,54 @@ func TestReconcilingRefusals(t *testing.T) {
 	}
 	if !reflect.DeepEqual(f.Store.Dump(), before) {
 		t.Fatal("a refused command changed something")
+	}
+}
+
+func TestDiscardStatementClearsWarningKeepsLedgerAndUndoes(t *testing.T) {
+	f, api := household(t)
+	ctx := t.Context()
+
+	if _, err := api.KeepStatement(ctx, "checking", statement(90_00, 5)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.SetCleared(ctx, "checking", true, "coffee"); err != nil {
+		t.Fatal(err)
+	}
+	before := page(t, api, accounts.View{})
+	if !slices.ContainsFunc(before.Concerns, func(c accounts.Concern) bool { return c.Kind == accounts.Unfinished }) {
+		t.Fatalf("expected Unfinished concern before discard, got %+v", before.Concerns)
+	}
+
+	rec, err := api.DiscardStatement(ctx, "checking")
+	if err != nil || !rec.Changed() {
+		t.Fatalf("DiscardStatement = changed:%v err:%v", rec.Changed(), err)
+	}
+	after := page(t, api, accounts.View{})
+	if slices.ContainsFunc(after.Concerns, func(c accounts.Concern) bool { return c.Kind == accounts.Unfinished }) {
+		t.Fatalf("Unfinished concern still present after DiscardStatement: %+v", after.Concerns)
+	}
+	// Existing cleared row remains untouched in the ledger.
+	coffee, err := kernel.Query(ctx, f.Kernel, func(r kernel.Reader) (domain.Transaction, error) {
+		got, _, err := kernel.Get(r, kernel.Transactions, "coffee")
+		return got, err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !coffee.Cleared {
+		t.Fatal("DiscardStatement should keep existing cleared ledger rows intact")
+	}
+	// Calling DiscardStatement again when no draft exists is an idempotent no-op.
+	noop, err := api.DiscardStatement(ctx, "checking")
+	if err != nil || noop.Changed() {
+		t.Fatalf("second DiscardStatement = changed:%v err:%v, want false/nil", noop.Changed(), err)
+	}
+	// Undo brings back the unfinished statement warning.
+	if _, err := f.Undo(ctx, rec); err != nil {
+		t.Fatalf("Undo(DiscardStatement): %v", err)
+	}
+	undone := page(t, api, accounts.View{})
+	if !slices.ContainsFunc(undone.Concerns, func(c accounts.Concern) bool { return c.Kind == accounts.Unfinished }) {
+		t.Fatalf("expected Unfinished concern restored after Undo, got %+v", undone.Concerns)
 	}
 }

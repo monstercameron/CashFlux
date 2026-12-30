@@ -121,6 +121,8 @@ var matchCopy = i18n.Catalog{
 
 		"web.accounts.match.restart":                  "Start over",
 		"web.accounts.match.restarted":                "Ticks and corrections taken back",
+		"web.accounts.match.discard":                  "Discard unfinished statement",
+		"web.accounts.match.discarded":                "Unfinished statement discarded",
 		"web.accounts.match.gap":                      "It does not add up",
 		"web.accounts.match.finish":                   "Finish",
 		"web.accounts.match.done":                     "{account} matched through {day}",

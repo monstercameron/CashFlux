@@ -111,8 +111,22 @@ func TestMarketValuationHistoryPreviewAndRemoveWithUndo(t *testing.T) {
 		t.Fatalf("brok market gain = TotalGain:%v Valuations[0]:%+v, want +260000", brokDet.TotalGain, brokDet.Valuations[0])
 	}
 
-	// RemoveValuation removes the Sep 20 home valuation, drops balance back to $225,000, and Undo restores $260,000.
-	rec, err := api.RemoveValuation(ctx, "home", sep20)
+	// Stale stamp cannot delete a valuation after another edit updated the account.
+	staleStamp := det.Valuations[0].Stamp
+	if _, err := api.SetBalance(ctx, "home", accounts.BalanceUpdate{
+		EntryID: "v3", Target: usd(270_000_00), Day: sep20, Description: "Updated estimate",
+	}); err != nil {
+		t.Fatalf("SetBalance updated sep20: %v", err)
+	}
+	if _, err := api.RemoveValuation(ctx, "home", sep20, staleStamp); !errors.Is(err, kernel.ErrConflict) {
+		t.Fatalf("RemoveValuation with stale stamp = %v, want ErrConflict", err)
+	}
+	// Fresh stamp removes the Sep 20 home valuation, drops balance back to $225,000, and Undo restores $270,000.
+	freshHome, err := api.Details(ctx, "home", 0)
+	if err != nil {
+		t.Fatalf("Details(home) fresh: %v", err)
+	}
+	rec, err := api.RemoveValuation(ctx, "home", sep20, freshHome.Valuations[0].Stamp)
 	if err != nil {
 		t.Fatalf("RemoveValuation(home, sep20): %v", err)
 	}
@@ -130,24 +144,33 @@ func TestMarketValuationHistoryPreviewAndRemoveWithUndo(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Details(home) after undo: %v", err)
 	}
-	if len(afterUndo.Valuations) != 3 || afterUndo.Row.Amount == nil || afterUndo.Row.Amount.Amount != 260_000_00 {
-		t.Fatalf("after Undo(RemoveValuation): len=%d amount=%v, want 3 / 26000000", len(afterUndo.Valuations), afterUndo.Row.Amount)
+	if len(afterUndo.Valuations) != 3 || afterUndo.Row.Amount == nil || afterUndo.Row.Amount.Amount != 270_000_00 {
+		t.Fatalf("after Undo(RemoveValuation): len=%d amount=%v, want 3 / 27000000", len(afterUndo.Valuations), afterUndo.Row.Amount)
 	}
 
 	// Error cases: missing day, non-valued checking account, zero day, archived account.
-	if _, err := api.RemoveValuation(ctx, "home", dec15); !errors.Is(err, kernel.ErrNotFound) {
+	curStamp := afterUndo.Valuations[0].Stamp
+	if _, err := api.RemoveValuation(ctx, "home", dec15, curStamp); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("RemoveValuation missing day = %v, want ErrNotFound", err)
 	}
-	if _, err := api.RemoveValuation(ctx, "chk", sep20); !errors.Is(err, kernel.ErrInvalid) {
+	chkForm, err := api.Form(ctx, "chk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.RemoveValuation(ctx, "chk", sep20, chkForm.Stamp); !errors.Is(err, kernel.ErrInvalid) {
 		t.Fatalf("RemoveValuation on checking = %v, want ErrInvalid", err)
 	}
-	if _, err := api.RemoveValuation(ctx, "home", time.Time{}); !errors.Is(err, kernel.ErrInvalid) {
+	if _, err := api.RemoveValuation(ctx, "home", time.Time{}, curStamp); !errors.Is(err, kernel.ErrInvalid) {
 		t.Fatalf("RemoveValuation zero day = %v, want ErrInvalid", err)
 	}
 	if _, err := api.SetArchived(ctx, "car", true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := api.RemoveValuation(ctx, "car", sep20); !errors.Is(err, kernel.ErrInvalid) {
+	carForm, err := api.Form(ctx, "car")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.RemoveValuation(ctx, "car", sep20, carForm.Stamp); !errors.Is(err, kernel.ErrInvalid) {
 		t.Fatalf("RemoveValuation archived = %v, want ErrInvalid", err)
 	}
 	// Checking account has Valued=false and no Valuations.

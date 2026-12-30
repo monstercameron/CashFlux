@@ -261,6 +261,16 @@ func commandCasesPart1() map[string]cmdCase {
 				})
 			},
 		},
+		"Accounts.DiscardStatement": {
+			prepare: func(t *testing.T, env *cmdEnv) {
+				b := usd(1_000_00)
+				_, err := env.host.Accounts.KeepStatement(t.Context(), "a-chk", accounts.Statement{Balance: &b, Day: today})
+				ok(t, err)
+			},
+			run: func(t *testing.T, env *cmdEnv) (kernel.Receipt, error) {
+				return env.host.Accounts.DiscardStatement(t.Context(), "a-chk")
+			},
+		},
 		"Accounts.RemoveValuation": {
 			prepare: func(t *testing.T, env *cmdEnv) {
 				ok(t, env.app.Store().PutAccount(domain.Account{
@@ -275,7 +285,9 @@ func commandCasesPart1() map[string]cmdCase {
 				ok(t, err)
 			},
 			run: func(t *testing.T, env *cmdEnv) (kernel.Receipt, error) {
-				return env.host.Accounts.RemoveValuation(t.Context(), "a-home", today.AddDate(0, 0, -2))
+				det, err := env.host.Accounts.Details(t.Context(), "a-home", 0)
+				ok(t, err)
+				return env.host.Accounts.RemoveValuation(t.Context(), "a-home", today.AddDate(0, 0, -2), det.Valuations[0].Stamp)
 			},
 		},
 		"Accounts.RepairDebt": {

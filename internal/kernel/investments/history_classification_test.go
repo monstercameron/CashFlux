@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/investments"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 func TestInvestmentReturnCategoryClassificationAndBalance(t *testing.T) {
@@ -249,5 +250,23 @@ func TestInvestmentReturnLossNotMisclassifiedAsFee(t *testing.T) {
 	got := r.Start.Amount + r.In.Amount - r.Out.Amount + r.Income.Amount + r.Prices.Amount - r.Fees.Amount
 	if got != r.Now.Amount {
 		t.Errorf("accounting identity failed: %d != %d (result=%+v)", got, r.Now.Amount, *r)
+	}
+}
+
+func TestInvestmentHistoryIgnoresStrayForeignCurrencyRows(t *testing.T) {
+	f, api := empty(t)
+	f.Broken("seeds a stray JPY row on a USD brokerage account to verify history ignores non-account currencies", integrity.CheckCurrencyMismatch)
+	kerneltest.Seed(t, f, kernel.Accounts,
+		account("brok", domain.TypeInvestment, usd(10_000_00), on(2025, 1, 1)),
+	)
+	stray := entry("t-stray-jpy", "brok", on(2026, time.February, 10), money.New(10_000, "JPY"))
+	kerneltest.Seed(t, f, kernel.Transactions, stray)
+
+	r := page(t, api, investments.View{Months: 12}).Result
+	if r == nil {
+		t.Fatal("expected result")
+	}
+	if r.Now != usd(10_000_00) || r.In != usd(0) || r.Earned != usd(0) {
+		t.Fatalf("stray JPY row leaked into USD history: Now=%v In=%v Earned=%v", r.Now, r.In, r.Earned)
 	}
 }

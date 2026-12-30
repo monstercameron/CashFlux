@@ -321,9 +321,10 @@ func (b *books) clearLinksForAdjustments(tx *kernel.Tx, all []changed) error {
 	if err != nil {
 		return err
 	}
+	out := func(id string) bool { return turnedOn[id] }
 	for _, link := range links {
-		if slices.ContainsFunc(link.TxnIDs, func(id string) bool { return turnedOn[id] }) {
-			if _, err := kernel.Delete(tx, kernel.TxnLinks, link.ID); err != nil {
+		if slices.ContainsFunc(link.TxnIDs, out) {
+			if err := leave(tx, link, out); err != nil {
 				return err
 			}
 		}

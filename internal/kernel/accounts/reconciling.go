@@ -165,6 +165,26 @@ func setCleared(tx *kernel.Tx, accountID string, cleared bool, transactionIDs []
 	})
 }
 
+func (s service) DiscardStatement(ctx context.Context, accountID string) (kernel.Receipt, error) {
+	return s.do(ctx, "accounts.discard-statement", func(tx *kernel.Tx) error {
+		account, err := kernel.Require(tx, kernel.Accounts, accountID)
+		if err != nil {
+			return err
+		}
+		if account.Archived {
+			return refuse("account", ProblemArchived, account.Name)
+		}
+		_, started, err := unfinished(tx, account)
+		if err != nil || !started {
+			return err
+		}
+		if err := nextForm(tx, &account); err != nil {
+			return err
+		}
+		return kernel.Put(tx, kernel.Accounts, account)
+	})
+}
+
 func (s service) CancelReconciliation(ctx context.Context, accountID string, tickedIDs, bookedIDs []string) (kernel.Receipt, error) {
 	bookedIDs = slices.Clone(bookedIDs)
 	for i, id := range bookedIDs {

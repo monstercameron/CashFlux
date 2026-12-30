@@ -49,7 +49,7 @@ type API interface {
 	SetBalance(ctx context.Context, accountID string, update BalanceUpdate) (kernel.Receipt, error)
 	// RemoveValuation deletes a dated market valuation from a property, vehicle, or investment
 	// account while keeping any other dated valuations intact.
-	RemoveValuation(ctx context.Context, accountID string, day time.Time) (kernel.Receipt, error)
+	RemoveValuation(ctx context.Context, accountID string, day time.Time, stamp kernel.Stamp) (kernel.Receipt, error)
 
 	// SetArchived puts an account away or brings it back. Its history and any default that names
 	// it stay, so restoring it restores those choices.
@@ -81,6 +81,8 @@ type API interface {
 	FinishReconciliation(ctx context.Context, accountID string, finish Finish) (Finished, error)
 	// KeepStatement stores a half done reconciliation for later.
 	KeepStatement(ctx context.Context, accountID string, statement Statement) (kernel.Receipt, error)
+	// DiscardStatement clears an unfinished statement draft while leaving all ledger entries intact.
+	DiscardStatement(ctx context.Context, accountID string) (kernel.Receipt, error)
 	// CancelReconciliation takes back the rows that were ticked and the adjustments that were
 	// booked since the form opened.
 	CancelReconciliation(ctx context.Context, accountID string, tickedIDs, bookedIDs []string) (kernel.Receipt, error)

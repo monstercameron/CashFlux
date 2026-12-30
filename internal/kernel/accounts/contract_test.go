@@ -75,7 +75,7 @@ func TestEmptyHouseholdMissingCommands(t *testing.T) {
 	for name, err := range map[string]error{
 		"edit":              dropRec(api.Edit(ctx, accounts.Edit{Draft: accounts.Draft{ID: "missing"}})),
 		"setBalance":        dropRec(api.SetBalance(ctx, "missing", accounts.BalanceUpdate{EntryID: "b1", Target: usd(0)})),
-		"removeValuation":   dropRec(api.RemoveValuation(ctx, "missing", day(1))),
+		"removeValuation":   dropRec(api.RemoveValuation(ctx, "missing", day(1), "")),
 		"setArchived":       dropRec(api.SetArchived(ctx, "missing", true)),
 		"remove":            dropRec(api.Remove(ctx, "missing")),
 		"setMemberDefault":  dropRec(api.SetMemberDefault(ctx, "missing")),
@@ -86,6 +86,7 @@ func TestEmptyHouseholdMissingCommands(t *testing.T) {
 			return err
 		}(),
 		"keepStatement":        dropRec(api.KeepStatement(ctx, "missing", s)),
+		"discardStatement":     dropRec(api.DiscardStatement(ctx, "missing")),
 		"cancelReconciliation": dropRec(api.CancelReconciliation(ctx, "missing", nil, nil)),
 		"reopenReconciliation": dropRec(api.ReopenReconciliation(ctx, "missing", day(1))),
 		"transfer": func() error {
@@ -204,8 +205,11 @@ func TestViewerQueriesAndMonthlySweep(t *testing.T) {
 	if _, err := api.RunMonthlySweep(ctx, ""); !errors.Is(err, kernel.ErrForbidden) {
 		t.Errorf("viewer RunMonthlySweep: %v", err)
 	}
-	if _, err := api.RemoveValuation(ctx, "checking", day(1)); !errors.Is(err, kernel.ErrForbidden) {
+	if _, err := api.RemoveValuation(ctx, "checking", day(1), ""); !errors.Is(err, kernel.ErrForbidden) {
 		t.Errorf("viewer RemoveValuation: %v", err)
+	}
+	if _, err := api.DiscardStatement(ctx, "checking"); !errors.Is(err, kernel.ErrForbidden) {
+		t.Errorf("viewer DiscardStatement: %v", err)
 	}
 }
 
@@ -250,6 +254,13 @@ func TestMissingCommandUndos(t *testing.T) {
 		"keepStatement": func(t *testing.T) (*kerneltest.Fixture, func() (kernel.Receipt, error)) {
 			f, api := household(t)
 			return f, func() (kernel.Receipt, error) { return api.KeepStatement(ctx, "checking", statement(90_00, 5)) }
+		},
+		"discardStatement": func(t *testing.T) (*kerneltest.Fixture, func() (kernel.Receipt, error)) {
+			f, api := household(t)
+			if _, err := api.KeepStatement(ctx, "checking", statement(90_00, 5)); err != nil {
+				t.Fatal(err)
+			}
+			return f, func() (kernel.Receipt, error) { return api.DiscardStatement(ctx, "checking") }
 		},
 		"cancelReconciliation": func(t *testing.T) (*kerneltest.Fixture, func() (kernel.Receipt, error)) {
 			f, api := household(t)

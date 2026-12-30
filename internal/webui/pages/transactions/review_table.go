@@ -157,6 +157,24 @@ func (p *ledger) useAllButton(ctx context.Context, s rx.Getter[sheet]) h.Node {
 }
 
 // reviewShopIDs returns every waiting shop id across all tiers, or nil for a viewer.
+// allReviewTxnIDs returns every unique waiting transaction id across all review tiers (for both
+// editors and viewers).
+func allReviewTxnIDs(review transactions.Review) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, tier := range review.Tiers {
+		for _, m := range tier.Merchants {
+			for _, ref := range m.Transactions {
+				if !seen[ref.ID] {
+					seen[ref.ID] = true
+					out = append(out, ref.ID)
+				}
+			}
+		}
+	}
+	return out
+}
+
 func reviewShopIDs(s sheet) []string {
 	if !s.CanEdit {
 		return nil
@@ -268,7 +286,11 @@ func (p *ledger) reviewBulk(ctx context.Context) []design.BulkAction {
 		{ID: "change", Label: kit.Msg("web.transactions.bulk.change"), Open: func([]string) { p.open(panel{openVerb, changeID}) }},
 		{ID: "right", Label: kit.Msg("web.transactions.bulk.right"), Run: run("web.transactions.did.rights", p.area.Accept)},
 		{ID: "download", Label: kit.Msg("web.transactions.download"), Run: func(shopIDs []string) error {
-			return p.export(ctx, reviewTxnIDsFor(p.data.Peek(), shopIDs))
+			ids := reviewTxnIDsFor(p.data.Peek(), shopIDs)
+			if len(ids) == 0 {
+				return nil
+			}
+			return p.export(ctx, ids)
 		}},
 		{ID: "delete", Label: kit.Msg("web.transactions.do.delete"), Run: run("web.transactions.did.delete", p.area.Remove)},
 	}

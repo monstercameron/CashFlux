@@ -367,6 +367,8 @@
 		"web.accounts.match.reopened": "Extracto reabierto",
 		"web.accounts.match.restart": "Empezar de nuevo",
 		"web.accounts.match.restarted": "Marcas y correcciones deshechas",
+		"web.accounts.match.discard": "Descartar extracto sin terminar",
+		"web.accounts.match.discarded": "Extracto sin terminar descartado",
 		"web.accounts.match.sums": "Cómo se compone el saldo",
 		"web.accounts.match.three": "Resultado",
 		"web.accounts.match.through": "Conciliada hasta {day}.",

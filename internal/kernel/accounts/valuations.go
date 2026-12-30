@@ -33,6 +33,8 @@ type Valuation struct {
 	Source string
 	// Starting is true for the account's initial opening value (edited via the account itself).
 	Starting bool
+	// Stamp is the account's concurrency stamp when this valuation was read, required by RemoveValuation.
+	Stamp kernel.Stamp
 }
 
 // isMarketValued reports whether an account is tracked by market value (property, vehicle, or
@@ -116,6 +118,10 @@ func (b *books) valuations(account domain.Account, own []domain.Transaction, out
 		return nil
 	}
 	out.Valued = true
+	accountStamp, err := kernel.StampOf(b.r, kernel.Accounts, account.ID)
+	if err != nil {
+		return err
+	}
 	said, err := provisional.Days(account, own)
 	if err != nil {
 		return err
@@ -160,6 +166,7 @@ func (b *books) valuations(account domain.Account, own []domain.Transaction, out
 			Change:    money.New(mktDelta, cur),
 			ChangeBPS: valuationBPS(mktDelta, prevVal),
 			Source:    cleanValuationSource(s.Text),
+			Stamp:     accountStamp,
 		})
 		prevVal, prevDay = val, d
 	}
@@ -175,9 +182,9 @@ func (b *books) valuations(account domain.Account, own []domain.Transaction, out
 
 // RemoveValuation deletes one dated market valuation from a property, vehicle, or investment
 // account and recalculates any remaining checkpoints so every other dated valuation holds.
-func (s service) RemoveValuation(ctx context.Context, accountID string, day time.Time) (kernel.Receipt, error) {
+func (s service) RemoveValuation(ctx context.Context, accountID string, day time.Time, stamp kernel.Stamp) (kernel.Receipt, error) {
 	return s.do(ctx, "accounts.remove-valuation", func(tx *kernel.Tx) error {
-		account, err := kernel.Require(tx, kernel.Accounts, accountID)
+		account, err := kernel.RequireStamp(tx, kernel.Accounts, accountID, stamp)
 		if err != nil {
 			return err
 		}

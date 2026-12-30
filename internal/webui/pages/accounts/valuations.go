@@ -68,10 +68,10 @@ func (p *page) valuationRow(ctx context.Context, can buttons, v accounts.Valuati
 	row.Title = design.Day(ctx, v.Day, today)
 	row.Facts = valuationFacts(ctx, v)
 	if can.edit && !can.archived {
-		day := v.Day
+		day, stamp := v.Day, v.Stamp
 		row.Menu = []widgets.MenuEntry{{
 			ID: "remove", Label: kit.Msg("web.accounts.valuation.remove"), Tone: widgets.ToneDanger,
-			OnSelect: func() { p.removeValuation(can.id, day) },
+			OnSelect: func() { p.removeValuation(can.id, day, stamp) },
 		}}
 	}
 	return row
@@ -108,9 +108,11 @@ func valuationShiftText(ctx context.Context, dir string, v accounts.Valuation) s
 	return i18n.T(ctx, "web.accounts.valuation."+dir, amount)
 }
 
-func (p *page) removeValuation(accountID string, day time.Time) {
+func (p *page) removeValuation(accountID string, day time.Time, stamp kernel.Stamp) {
 	p.do.Run(design.RunOpts{
-		Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.RemoveValuation(ctx, accountID, day) },
+		Do: func(ctx context.Context) (kernel.Receipt, error) {
+			return p.area.RemoveValuation(ctx, accountID, day, stamp)
+		},
 		Done: kit.Msg("web.accounts.valuation.removed"),
 	})
 }

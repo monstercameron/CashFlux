@@ -53,9 +53,20 @@ func (m *match) ticking(ctx context.Context) h.Node {
 		},
 		m.sums,
 		func(ctx context.Context) h.Node {
-			return h.Div(design.Button(ctx, kit.ButtonOpts{
-				Common: kit.Common{ID: "restart", Disabled: m.do.IsBusy}, Label: kit.Msg("web.accounts.match.restart"), Variant: kit.Ghost, OnClick: m.restart,
-			}))
+			return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
+				func(ctx context.Context) h.Node {
+					return design.Button(ctx, kit.ButtonOpts{
+						Common: kit.Common{ID: "restart", Disabled: m.do.IsBusy}, Label: kit.Msg("web.accounts.match.restart"), Variant: kit.Ghost, OnClick: m.restart,
+					})
+				},
+				func(ctx context.Context) h.Node {
+					return h.If(func(t *rx.Track) bool { return m.now(t).Resumed }, func(ctx context.Context) h.Node {
+						return design.Button(ctx, kit.ButtonOpts{
+							Common: kit.Common{ID: "discard", Disabled: m.do.IsBusy}, Label: kit.Msg("web.accounts.match.discard"), Variant: kit.Ghost, OnClick: m.discard,
+						})
+					})
+				},
+			}})
 		},
 		func(ctx context.Context) h.Node {
 			return m.buttons(ctx, func(context.Context) h.Node {
@@ -294,5 +305,12 @@ func (m *match) restart() {
 			return m.page.area.CancelReconciliation(ctx, m.id, idsOf(now.Ticked), now.BookedIDs)
 		},
 		Done: kit.Msg("web.accounts.match.restarted"), Then: func(kernel.Receipt) { m.step.Set(stepStatement) },
+	})
+}
+
+func (m *match) discard() {
+	m.do.Run(design.RunOpts{
+		Do:   func(ctx context.Context) (kernel.Receipt, error) { return m.page.area.DiscardStatement(ctx, m.id) },
+		Done: kit.Msg("web.accounts.match.discarded"), Then: func(kernel.Receipt) { m.page.back() },
 	})
 }
