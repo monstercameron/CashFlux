@@ -36,3 +36,36 @@ func TestPassphraseProblem(t *testing.T) {
 		}
 	}
 }
+
+func TestPassphraseAndPasscodeProblemRejectInvisibleAndWeak(t *testing.T) {
+	invisible := "\u200b\u200c\u200d\u200e\u200f\ufeff\u2060\u2061\u2062\u2063\u2064\u00ad"
+	if got := PassphraseProblem(invisible); got != ProblemPassphrase {
+		t.Errorf("PassphraseProblem(invisible) = %q, want %q", got, ProblemPassphrase)
+	}
+	if got := PassphraseProblem("a\u200bb\u200bc\u200bd\u200be\u200bf\u200b"); got != ProblemPassphrase {
+		t.Errorf("PassphraseProblem(padded invisible) = %q, want %q", got, ProblemPassphrase)
+	}
+
+	for _, tc := range []struct {
+		code    string
+		forSync bool
+		want    string
+	}{
+		{" \t \t", false, ProblemWeak},
+		{"\u200b\u200c\u200b\u200c", false, ProblemWeak},
+		{"éé", false, ProblemWeak},
+		{"1234", false, ProblemWeak},
+		{"0000", false, ProblemWeak},
+		{"blue7", false, ""},
+		{"blue7", true, ProblemPassphrase},
+		{"correct horse battery", true, ""},
+	} {
+		got, args := PasscodeProblem(tc.code, tc.forSync)
+		if got != tc.want {
+			t.Errorf("PasscodeProblem(%q, %v) = (%q, %v), want %q", tc.code, tc.forSync, got, args, tc.want)
+		}
+		if tc.forSync && tc.want == ProblemPassphrase && (len(args) != 1 || args[0] != LeastPassphrase) {
+			t.Errorf("PasscodeProblem(%q, true) args = %v, want [%d]", tc.code, args, LeastPassphrase)
+		}
+	}
+}

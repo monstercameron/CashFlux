@@ -259,6 +259,7 @@ func NewWithHost(k *kernel.Kernel, host Host) API
 func NewWithHostAndDesk(k *kernel.Kernel, host Host, desk *aidesk.Desk) API
 func NotHere(err error) bool
 func NoteRestored(values map[string]string, r Restored)
+func PasscodeProblem(code string, forSync bool) (string, []any)
 func PassphraseProblem(text string) string
 func Reactions() []kernel.Hook
 func RestoredSince(here, there map[string]string) Restored

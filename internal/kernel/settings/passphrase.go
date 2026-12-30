@@ -7,6 +7,9 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/monstercameron/CashFlux/internal/applock"
+	"github.com/monstercameron/CashFlux/internal/kernel"
 )
 
 // LeastPassphrase is how many characters a passphrase has at least, without spaces around it. leastPieces is
@@ -22,14 +25,39 @@ const (
 // backup or the household on a server: ProblemPassphrase when it is too short, ProblemPassphraseEasy when
 // somebody would soon guess it, or nothing. Whoever only locks the device may use a shorter passcode.
 func PassphraseProblem(text string) string {
-	text = strings.ToLower(strings.TrimSpace(text))
+	text = strings.ToLower(strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return -1
+		}
+		return r
+	}, text)))
+	visibleRunes := 0
+	for _, r := range text {
+		if !unicode.IsSpace(r) {
+			visibleRunes++
+		}
+	}
 	switch {
-	case utf8.RuneCountInString(text) < LeastPassphrase:
+	case visibleRunes == 0 || utf8.RuneCountInString(text) < LeastPassphrase:
 		return ProblemPassphrase
 	case different(text) < leastDifferent, repeats(text), pieces(text) < leastPieces:
 		return ProblemPassphraseEasy
 	}
 	return ""
+}
+
+// PasscodeProblem reports what is wrong with a passcode: ProblemWeak when it is too short,
+// trivial, or contains no visible characters, and PassphraseProblem when forSync is true.
+func PasscodeProblem(code string, forSync bool) (string, []any) {
+	if applock.PasscodeStrength(code) == applock.StrengthTooShort || applock.IsTrivial(code) || !kernel.Seen(code) {
+		return ProblemWeak, nil
+	}
+	if forSync {
+		if problem := PassphraseProblem(code); problem != "" {
+			return problem, []any{LeastPassphrase}
+		}
+	}
+	return "", nil
 }
 
 func different(text string) int {
