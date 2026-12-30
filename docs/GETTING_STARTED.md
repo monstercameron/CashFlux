@@ -152,5 +152,6 @@ go run ./tools/kernelgate -quick
 GOOS=js GOARCH=wasm go build -o ./bin/app.wasm ./cmd/cashflux-web
 ```
 
-See [`TESTING.md`](../TESTING.md) for `js/wasm`-tagged tests (`tools/wasm-test.ps1` /
-`tools/wasm-test.sh`) and screenshot/accessibility checks (`go run ./tools/webpreview -shots`).
+See [`TESTING.md`](../TESTING.md) and [`docs/TESTING.md`](./TESTING.md) for `js/wasm`-tagged tests
+(`tools/wasm-test.ps1` / `tools/wasm-test.sh`), formal proofs (`formal/`), and screenshot/accessibility
+checks (`go run ./tools/webpreview -shots`).

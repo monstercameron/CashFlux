@@ -45,13 +45,14 @@ stores sync snapshots, blobs, encrypted BYO OpenAI keys, and auth state.
 Open `https://<domain>/` for CashFlux. The hosted client probes `/v1/version`, recognizes that its
 own origin is the full server, and derives `wss://<domain>/grpc` without a manually entered backend
 URL. Set `CASHFLUX_SERVER_APP_DIR` only when the browser bundle lives somewhere other than the
-container default `/app/web` (source-tree runs default to `web`).
+container default `/app/web` (source-tree runs default to `web`; build a v2 production bundle with
+`go run ./tools/webrelease -build -wasm ./bin/app.wasm -loader <wasm_exec.js> -id <id> -out <dir>`).
 
 ## Connect CashFlux Settings
 
 This manual connection path is for a separately hosted or offline CashFlux client:
 
-1. Open **Settings → Cloud**. Set the server URL to `https://<domain>`.
+1. Open **Settings → Sync** (`/settings?view=cloud`). Set the server URL to `https://<domain>`.
 2. Paste the printed `CASHFLUX_SERVER_TOKEN`.
 3. Use Test connection before saving.
 
@@ -64,7 +65,7 @@ login instead and must not receive the static server token.
 ## Account Approval And Recovery
 
 New-account self-registration is closed by default. A new CashFlux client shows **Request access**;
-opening the Cloud settings page alone does not submit a request. The account becomes usable only
+opening the Sync settings page alone does not submit a request. The account becomes usable only
 after this sequence completes:
 
 1. The client selects **Request access** and waits.
@@ -130,7 +131,7 @@ validated a rotating account session.
 
 Do not paste `CASHFLUX_SERVER_TOKEN` into the hosted client. Keep it private for first-owner
 bootstrap and break-glass console access only. A separately hosted/offline CashFlux build can still
-connect through **Settings → Cloud** when that deployment model is intentional.
+connect through **Settings → Sync** when that deployment model is intentional.
 
 ## Deploy Link Disclosure
 

@@ -79,11 +79,26 @@ go run ./tools/webpreview
 Use `-addr localhost:<port>` to choose another port, or `-shots <dir> /events` to capture desktop
 and mobile screenshots with overflow, axe accessibility, and console-error checks.
 
+## CI & formal verification
+
+Additional gates run in GitHub Actions:
+
+- **Formal proofs** (`.github/workflows/proofs.yml`): checks the 219 Lean 4 files and 72 TLA+ specs
+  under `formal/` nightly and on demand (run locally with `go run ./tools/kernelgate -proofs` when
+  TLC and Lean are installed).
+- **Page speed & races** (`.github/workflows/page-speed.yml`, `.github/workflows/page-races.yml`):
+  tracks page open/interaction latency, held memory, and race-detector checks.
+- **Offline PWA** (`.github/workflows/offline.yml`): verifies offline boot from a `webrelease`
+  bundle.
+
+See [`docs/TESTING.md`](./docs/TESTING.md) for the full guide.
+
 ## Summary
 
 | Goal | Command |
 |------|---------|
 | Kernel quality gates | `go run ./tools/kernelgate -quick` |
+| Formal proofs (TLC & Lean) | `go run ./tools/kernelgate -proofs` |
 | Area + page tests (native) | `go test -p 2 ./internal/kernel/events ./internal/webui/pages/events` |
 | Language catalog completeness | `go test -p 2 -run TestLanguagesSayEverything ./internal/webui` |
 | WebAssembly build check | `GOOS=js GOARCH=wasm go build -o ./bin/app.wasm ./cmd/cashflux-web` |

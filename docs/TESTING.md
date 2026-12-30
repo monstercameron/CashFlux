@@ -1,80 +1,127 @@
-# Testing guide
+# Testing Guide
 
-CashFlux has two distinct test layers: **native Go unit tests** (pure logic, runs anywhere) and
-**browser/e2e gates** (require the running wasm app on `:8099`).
+This guide describes how CashFlux v2 (`cmd/cashflux-web`) is tested locally and in CI. For a quick command cheat sheet, see the root [`TESTING.md`](../TESTING.md).
+
+Almost all of CashFlux — pure domain packages, `internal/kernel/<area>`, `internal/store`, and `internal/webui/pages/<area>` — compiles and runs natively on host Go without a browser or WebAssembly build.
 
 ---
 
-## 1. Native logic tests (`go test ./...`)
+## 1. Kernel quality gates (`tools/kernelgate`)
 
-All `internal/` packages that contain only pure Go (no `syscall/js`) are unit-tested with the
-standard Go toolchain and run without a browser or wasm build.
+Run the fast gate suite from the repository root before pushing:
 
-```powershell
-go test ./...
+```sh
+go run ./tools/kernelgate -quick
 ```
 
-This covers every logic package: `money`, `currency`, `ledger`, `budgeting`, `goals`, `freshness`,
-`validate`, `dateutil`, `id`, `formula`, `rules`, `allocate`, `forecast`, `icon`, `store`, and
-many others. All of these currently pass on native Go.
+`kernelgate -quick` checks formatting, import rules, test dependency cycles, source rules, kernel API listings (`docs/adr/kernel-api/*.txt`), screens budget, `go vet`, and kernel/UI tests with coverage (90% bar for kernel areas), including model-walking and proof-vector tests.
 
-**Excluded packages** — packages that import `syscall/js` (or transitively depend on it) cannot
-be built on native Go. They carry a `//go:build js && wasm` build constraint and are silently
-skipped by `go test ./...` on a non-wasm host. This is expected and correct. The wasm/browser
-lane (see §2) covers those.
+Useful flags:
 
-Run `go vet ./internal/...` for additional static checks on the pure packages.
-
----
-
-## 2. E2E browser gates (`e2e/*_check.mjs`)
-
-These scripts drive the live running app via Playwright and check real DOM behaviour, visual
-layout, and interactive flows. They require:
-
-1. **The app running locally on port 8099.** Start it with:
-   ```powershell
-   .\.tools\gwc.exe dev -app .\main.go -root .
-   ```
-   The server listens at `http://localhost:8099` by default.
-
-2. **Node.js + Playwright** installed and reachable on `PATH`.
-
-3. Run a single gate:
-   ```bash
-   node e2e/<name>_check.mjs
-   ```
-   For example:
-   ```bash
-   node e2e/a11y_check.mjs
-   node e2e/accounts_labels_check.mjs
-   ```
-
-Gate scripts live in `e2e/`. Files prefixed `_debug_` are scratch scripts, not gates.
-Screenshot artifacts land in `e2e/` and `e2e/.artifacts/`.
-
----
-
-## 3. Pre-existing vs. real failures
-
-| Failure type | Meaning |
+| Flag | What it does |
 |---|---|
-| A native `go test` package fails | A real regression — fix before committing. |
-| A `_check.mjs` gate fails on a screen or feature listed in `TODOS.md` as not-yet-built | Pre-existing / known gap; log it in `DEVLOG.md` but do not block the commit. |
-| A `_check.mjs` gate fails on a feature that WAS working | Real regression — investigate before merging. |
+| `-quick` | Everything except TLA+ and Lean (matches PR/commit CI). |
+| `-listing` | Rewrite API listings (`docs/adr/kernel-api/*.txt`) and screens budget without running tests. |
+| `-area accounts,rules` | Check only the core and named kernel areas. |
+| `-web -part 1/4` | Vet and test only one shard of the web UI tests. |
+| `-logic` | Run all non-UI gates and tests. |
+| `-proofs` | Run only the TLA+ (TLC) and Lean 4 formal verification gates (requires Java/`tla2tools.jar` and `lake`). |
+| `-since main` | Run tests only for packages changed since `main`. |
 
-The CI workflow (`.github/workflows/`) runs the wasm build; the native `go test ./...` lane is a
-fast local sanity check that every contributor can run without a browser.
+See [`docs/adr/0001-kernel.md`](./adr/0001-kernel.md) for the full gate contract.
 
 ---
 
-## 4. Quick reference
+## 2. Native Go tests (logic, kernel, and pages)
+
+Test only the packages you changed (use `-p 2` when sharing a machine):
+
+```sh
+go test -p 2 ./internal/kernel/events ./internal/webui/pages/events
+```
+
+- **Pure domain packages** (`internal/money`, `internal/currency`, `internal/budgeting`, `internal/ledger`, `internal/goals`, `internal/payoff`, `internal/allocate`, `internal/forecast`, `internal/formula`, `internal/rules`, etc.): unit, table-driven, and property tests with no `syscall/js`.
+- **Kernel areas** (`internal/kernel/<area>`): command, query, invariant, stamp/conflict, permission, Undo, and randomized cross-page consistency tests via `internal/kernel/kerneltest`.
+- **Web UI pages** (`internal/webui/pages/<area>`, `internal/webui/design`, `internal/webui/shell`): in-process DOM tests driven through `internal/webui/webuitest` — no browser needed.
+- **Language catalogs** (English and Spanish key parity):
+
+```sh
+go test -p 2 -run TestLanguagesSayEverything ./internal/webui
+```
+
+---
+
+## 3. WebAssembly build & WASM-tagged tests
+
+Check that `cmd/cashflux-web` compiles cleanly for `js/wasm`:
+
+```sh
+GOOS=js GOARCH=wasm go build -o ./bin/app.wasm ./cmd/cashflux-web
+```
+
+Build and verify the production release bundle (checks no dev-only code remains and generates hashed assets, service worker manifest, and `build.json`):
+
+```sh
+go run ./tools/webrelease -build -wasm ./bin/app.wasm
+```
+
+Run `//go:build js && wasm` tests in Node:
+
+```powershell
+# Windows (defaults to ./internal/webui/ and ./internal/browserstore/):
+powershell -File tools/wasm-test.ps1
+powershell -File tools/wasm-test.ps1 -Packages ./internal/webui/
+```
+
+```sh
+# Linux / macOS (defaults to ./internal/webui/):
+bash tools/wasm-test.sh
+```
+
+---
+
+## 4. Local preview & headless browser checks (`tools/webpreview`)
+
+Build `cmd/cashflux-web` and serve the sample household at `http://localhost:8090` (append `?start=empty` to open an empty household):
+
+```sh
+go run ./tools/webpreview
+```
+
+Use `-addr localhost:<port>` to bind a different port, or `-shots <dir> /events` to capture desktop and mobile screenshots (light and dark) with horizontal overflow, axe accessibility, broken-word, unseen-text, and console-error checks:
+
+```sh
+go run ./tools/webpreview -shots ./tmp/shots / /accounts /budgets
+```
+
+`tools/webpreview/shots.mjs` uses Playwright and `axe-core` from `e2e/` (override with `CASHFLUX_E2E`).
+
+---
+
+## 5. CI verification workflows
+
+| Workflow | Purpose |
+|---|---|
+| [`.github/workflows/kernel-gates.yml`](../.github/workflows/kernel-gates.yml) | Sharded `kernelgate` checks across kernel areas, logic, and UI pages. |
+| [`.github/workflows/proofs.yml`](../.github/workflows/proofs.yml) | Runs the 219 Lean 4 files and 72 TLA+ specs under `formal/` nightly and on demand. |
+| [`.github/workflows/page-speed.yml`](../.github/workflows/page-speed.yml) | Measures page open, interaction, and memory budgets via `tools/webpreview/check-speed.mjs`. |
+| [`.github/workflows/page-races.yml`](../.github/workflows/page-races.yml) | Runs race-detector checks on web UI and kernel workflows. |
+| [`.github/workflows/offline.yml`](../.github/workflows/offline.yml) | Verifies offline PWA boot and service worker caching from a `webrelease` bundle. |
+| [`.github/workflows/deploy-pages.yml`](../.github/workflows/deploy-pages.yml) | Builds `cmd/cashflux-web` with `tools/webrelease` and deploys the live demo to GitHub Pages. |
+
+---
+
+## 6. Quick reference
 
 | Task | Command |
 |---|---|
-| All native logic tests | `go test ./...` |
-| Single package | `go test ./internal/icon/...` |
-| Static checks (pure packages) | `go vet ./internal/...` |
-| Format check | `gofmt -l ./internal/` |
-| Start dev server (wasm, port 8099) | `.\.tools\gwc.exe dev -app .\main.go -root .` |
-| Run one e2e gate | `node e2e/<name>_check.mjs` |
+| Fast kernel quality gates | `go run ./tools/kernelgate -quick` |
+| Update API listings & screens budget | `go run ./tools/kernelgate -listing` |
+| Single kernel area + page | `go test -p 2 ./internal/kernel/events ./internal/webui/pages/events` |
+| English / Spanish catalog parity | `go test -p 2 -run TestLanguagesSayEverything ./internal/webui` |
+| Formal proofs (requires TLC & Lean) | `go run ./tools/kernelgate -proofs` |
+| WASM compile check | `GOOS=js GOARCH=wasm go build -o ./bin/app.wasm ./cmd/cashflux-web` |
+| Production WASM bundle check | `go run ./tools/webrelease -build -wasm ./bin/app.wasm` |
+| WASM tests (Windows / POSIX) | `powershell -File tools/wasm-test.ps1` / `bash tools/wasm-test.sh` |
+| Local preview server | `go run ./tools/webpreview` |
+| Screenshot + axe check | `go run ./tools/webpreview -shots ./tmp/shots /` |

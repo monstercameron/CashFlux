@@ -1,8 +1,9 @@
 # CashFlux — Project Instructions
 
 CashFlux is a **local-first, household-aware budgeting suite** written in **Go compiled to
-WebAssembly** on the **GoWebComponents** framework. It is an owned platform held to a high quality
-bar. The full product spec is in [`SPEC.md`](./SPEC.md) — read it before implementing features.
+WebAssembly** on **GoWebFrameWerks** and **GoWebFrameWidgets** (`cmd/cashflux-web`). It is an owned
+platform held to a high quality bar. The full product spec is in [`SPEC.md`](./SPEC.md) — read it
+before implementing features.
 
 > **Process rule:** Agree the spec before writing feature code. Do not infer requirements; confirm
 > scope, then build. Scaffolding/tooling setup may proceed without asking.
@@ -10,41 +11,28 @@ bar. The full product spec is in [`SPEC.md`](./SPEC.md) — read it before imple
 ## Quick reference (read first — for new/other sessions)
 
 - **What:** local-first, household-aware budgeting *suite* (budgeting + planning + to-do + AI),
-  Go → WebAssembly on GoWebComponents. AI = OpenAI, client-side, bring-your-own-key.
+  pure Go → WebAssembly on GoWebFrameWerks & GoWebFrameWidgets. AI = client-side, bring-your-own-key.
 - **Read these:** [`SPEC.md`](./SPEC.md) (product), [`TODOS.md`](./TODOS.md) (priority-ordered
-  backlog — what to build next), this file (rules),
-  [`docs/GOWEBCOMPONENTS.md`](./docs/GOWEBCOMPONENTS.md) (framework API/patterns/gotchas),
+  backlog), this file (rules), [`docs/adr/0001-kernel.md`](./docs/adr/0001-kernel.md) (kernel
+  contract), [`docs/adr/0002-money.md`](./docs/adr/0002-money.md) (money standard),
+  [`docs/port/DESIGN_LANGUAGE.md`](./docs/port/DESIGN_LANGUAGE.md) (UI design language),
+  [`docs/FEATURE_MAP.md`](./docs/FEATURE_MAP.md) (all 36 page packages),
   [`DEVLOG.md`](./DEVLOG.md) + [`CHANGELOG.md`](./CHANGELOG.md) (history/decisions).
-- **Toolchain (already installed):** Go 1.27.3 (selected by `go.mod`), Git, GitHub CLI under
-  `%LOCALAPPDATA%\Programs`, on user PATH. (Run via PowerShell on Windows.)
-- **Framework:** versioned Go module via `go get` — **no local `replace`**. Tidy/build with
-  `GOOS=js GOARCH=wasm`.
-- **Dev tools:** `.tools\gwc.exe` (the `gwc` runner) and the **`gwc` MCP server** (`.mcp.json`) —
-  use `gwc_*` MCP tools for build/test/run and browser-driving.
-- **Entry point:** `main.go` (currently a Phase 0 smoke shell). App is mounted via the `router`.
-- **Top gotcha:** never call `On*` prop options inside a variable-length loop — wrap per-row
-  interactive elements in their own component (see framework notes §"CRITICAL gotchas").
-- **Status:** Phases 1–2 essentially complete; Phase 3 = PWA done, multi-device sync is the only
-  major item left (needs a hosted backend — out of scope for the local build). Pure tested logic
-  packages: `money`/`currency`/`ledger`(+cleared balance)/`budgeting`(+weekly/quarterly
-  `PeriodRange`)/`goals`(+`MonthlyNeeded`)/`freshness`/`validate`/`dateutil`/`id`/`payoff`/`allocate`
-  (+`Constraints`/`RankWith`/`Distribute`)/`forecast`/`formula`/`rules`/`ai`(chat+vision codec)/
-  `customfields`/`prefs`/`modules`/`categorytree`/`extract`. SQLite store + JSON/CSV import-export,
-  `appstate` seam, candidate-C bento UI (reconfigurable + `localStorage`). **Every entity supports
-  add / inline-edit / delete**; categories & members have reassign-on-delete. Highlights: transactions
-  (transfers, filters incl. cleared + persisted, sort, tags, repeat, duplicate, bulk
-  delete/recategorize/clear, CSV export, inline edit); accounts (liability + allocation sub-forms,
-  archive, stale + Mark-all-updated, update-balance reconcile, lock-until, → ledger drill-down);
-  budgets (periods + owner edit); goals (pace + linked account + owner); sub-categories (tree +
-  rollup); custom fields (defs + per-entity forms); preferences (week-start/date-format/theme(light
-  +dark)/accent/density, reload-persistent); module-visibility toggles; Planning, Allocate (rank +
-  exclude + amount split + AI), Customize (formula), Documents (CSV + **vision image import** w/
-  review+dedupe), Insights (explain + Q&A + save-as-task), freshness nudge → task. **Phase 3 (PWA)**:
-  manifest + offline SW + install prompt; GitHub Actions CI. See `TODOS.md` for the live checklist.
+- **Toolchain:** Go `1.28rc1+` (selected by `go.mod`), Git, GitHub CLI. (Run via PowerShell on Windows.)
+- **Frameworks:** versioned Go modules (`GoWebFrameWerks`, `GoWebFrameWidgets`, `GoWebFrameWire`) —
+  no local `replace`.
+- **Entry points:** `cmd/cashflux-web` (browser WASM app, 36 page packages / 33 routed pages in
+  `internal/webui/pages/`), `cmd/cashflux-server` (optional self-hosted sync & AI proxy server).
+- **Dev tools:** `go run ./tools/webpreview` (local preview on `:8090`, `-shots` for Playwright + axe),
+  `go run ./tools/kernelgate -quick` (quality gates), `go run ./tools/webrelease -build` (production
+  WASM bundle), `tools/wasm-test.sh` / `tools/wasm-test.ps1` (`js/wasm`-tagged tests).
+- **Status:** CashFlux v2 is live on `main` (v1 removed): 39 subdirectories under `internal/kernel/`
+  (37 kernel area packages + `apphost` + `kerneltest`), pure-Go in-tab SQLite (`ncruces/go-sqlite3`),
+  blind E2E-encrypted optional sync, encrypted `.cfbak` backups, device app lock, English & Spanish
+  language catalogs, offline installable PWA, and 219 Lean 4 files + 72 TLA+ specs under `formal/`.
 - **Hard rules:** build **bottom-up** (data model → services/logic with tests → persistence → state
-  → UI last; never UI-first); one feature per commit; update CHANGELOG + DEVLOG each commit; pure
-  idiomatic Go; logic packages have no `syscall/js` and are unit-tested; `log/slog` only;
-  plain-English UI.
+  → UI last; never UI-first); pure idiomatic Go; logic packages have no `syscall/js` and are
+  unit-tested; `log/slog` only; plain-English UI.
 
 ## The kernel and the port (read this before touching logic or pages)
 
