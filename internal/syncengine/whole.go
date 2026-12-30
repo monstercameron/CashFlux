@@ -105,7 +105,8 @@ func PreviewCombineDatasetsAt(localDS, serverDS store.Dataset, localPending []st
 		prefer = PreferLocal
 	}
 	plan := buildWholePlan(localDS, serverDS, localPending, colliding, prefer, refTime)
-	return CombinePreview{Kept: plan.kept, Dropped: plan.dropped, Blocked: plan.blocked}
+	blocked := plan.blocked || baseCurrencyConversionBlocked(localDS, serverDS, localPending, colliding, prefer)
+	return CombinePreview{Kept: plan.kept, Dropped: plan.dropped, Blocked: blocked}
 }
 
 func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.RecordChange, colliding []RecordKey, prefer MergePreference, refTime time.Time) wholePlan {

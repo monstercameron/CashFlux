@@ -5,8 +5,10 @@ package syncengine
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -111,43 +113,7 @@ func repairBaseCurrency(mergedDS *store.Dataset, localDS, serverDS store.Dataset
 		return nil, nil
 	}
 	fromBase := normCurrencyCode(losing.Settings.BaseCurrency)
-	winRates := winning.Settings.RatesIn(toBase)
-	winRates.TwoDecimals = mergedDS.Settings.TwoDecimals
-	loseRates := losing.Settings.RatesIn(fromBase)
-	loseRates.TwoDecimals = mergedDS.Settings.TwoDecimals
-
-	change := func(m money.Money) (money.Money, error) {
-		src := normCurrencyCode(m.Currency)
-		if src == "" {
-			src = fromBase
-			m.Currency = src
-		}
-		if src == toBase {
-			return m, nil
-		}
-		var (
-			after money.Money
-			err   error
-		)
-		switch {
-		case winRates.Has(src):
-			after, err = winRates.Convert(m, toBase)
-		case loseRates.Has(toBase) && loseRates.Has(src):
-			after, err = loseRates.Convert(m, toBase)
-		default:
-			return money.Money{}, fmt.Errorf("syncengine: convert %s to %s: %w", src, toBase, currency.ErrUnknownRate)
-		}
-		if err != nil {
-			return money.Money{}, err
-		}
-		// Keep non-zero amounts non-zero so a small threshold never becomes "unset".
-		if m.IsNegative() {
-			after.Amount = min(after.Amount, -1)
-		} else if m.IsPositive() {
-			after.Amount = max(after.Amount, 1)
-		}
-		return after, nil
-	}
+	change := baseCurrencyConverter(toBase, fromBase, winning, losing, mergedDS.Settings.TwoDecimals)
 
 	// Convert preferences and alert thresholds stored in SettingsKV (and legacy KV if present).
 	for _, maps := range []struct{ merged, win, lose map[string]string }{
@@ -263,6 +229,154 @@ func repairBaseCurrency(mergedDS *store.Dataset, localDS, serverDS store.Dataset
 		repairs = append(repairs, store.RecordChange{Table: "goals", ID: g.ID, Before: beforeRaw, After: afterRaw})
 	}
 	return repairs, nil
+}
+
+func baseCurrencyConverter(toBase, fromBase string, winning, losing store.Dataset, twoDecimals currency.Units) func(money.Money) (money.Money, error) {
+	winRates := winning.Settings.RatesIn(toBase)
+	winRates.TwoDecimals = twoDecimals
+	loseRates := losing.Settings.RatesIn(fromBase)
+	loseRates.TwoDecimals = twoDecimals
+
+	return func(m money.Money) (money.Money, error) {
+		src := normCurrencyCode(m.Currency)
+		if src == "" {
+			src = fromBase
+			m.Currency = src
+		}
+		if src == toBase {
+			return m, nil
+		}
+		var (
+			after money.Money
+			err   error
+		)
+		switch {
+		case winRates.Has(src):
+			after, err = winRates.Convert(m, toBase)
+		case loseRates.Has(toBase) && loseRates.Has(src):
+			after, err = loseRates.Convert(m, toBase)
+		default:
+			return money.Money{}, fmt.Errorf("%w: convert %s to %s: %w", ErrCombineUnavailable, src, toBase, currency.ErrUnknownRate)
+		}
+		if err != nil {
+			return money.Money{}, err
+		}
+		// Keep non-zero amounts non-zero so a small threshold never becomes "unset".
+		if m.IsNegative() {
+			after.Amount = min(after.Amount, -1)
+		} else if m.IsPositive() {
+			after.Amount = max(after.Amount, 1)
+		}
+		return after, nil
+	}
+}
+
+// baseCurrencyConversionBlocked reports whether combining localDS and serverDS would need to convert
+// losing-side main-currency values without an exchange rate between the two base currencies.
+func baseCurrencyConversionBlocked(localDS, serverDS store.Dataset, localPending []store.RecordChange, colliding []RecordKey, prefer MergePreference) bool {
+	if len(localPending) == 0 {
+		return false
+	}
+	localBase := normCurrencyCode(localDS.Settings.BaseCurrency)
+	serverBase := normCurrencyCode(serverDS.Settings.BaseCurrency)
+	if localBase == "" || serverBase == "" || localBase == serverBase {
+		return false
+	}
+	localTouchedSettings := slices.ContainsFunc(localPending, func(c store.RecordChange) bool {
+		return c.Table == "settings" && c.ID == "app"
+	})
+	settingsCollides := slices.Contains(colliding, RecordKey{Table: "settings", ID: "app"})
+	localWins := localTouchedSettings && (prefer == PreferLocal || !settingsCollides)
+	winning, losing := serverDS, localDS
+	if localWins {
+		winning, losing = localDS, serverDS
+	}
+	toBase := normCurrencyCode(winning.Settings.BaseCurrency)
+	fromBase := normCurrencyCode(losing.Settings.BaseCurrency)
+	units, err := store.JoinUnits(serverDS, localDS)
+	if err != nil {
+		return true
+	}
+	change := baseCurrencyConverter(toBase, fromBase, winning, losing, units)
+	collidingSet := make(map[RecordKey]struct{}, len(colliding))
+	for _, k := range colliding {
+		collidingSet[k] = struct{}{}
+	}
+	skipped := func(table, id string) bool {
+		if localWins || prefer != PreferServer {
+			return false
+		}
+		_, hit := collidingSet[RecordKey{Table: table, ID: id}]
+		return hit
+	}
+	missing := func(err error) bool {
+		return errors.Is(err, currency.ErrUnknownRate)
+	}
+	checkKV := func(table string, win, lose map[string]string) bool {
+		if raw, ok := lose[prefs.StorageKey]; ok && !skipped(table, prefs.StorageKey) && raw != win[prefs.StorageKey] {
+			if _, err := convertPrefMoney(raw, fromBase, change); missing(err) {
+				return true
+			}
+		}
+		if raw, ok := lose[notify.RuleConfigKey()]; ok && !skipped(table, notify.RuleConfigKey()) && raw != win[notify.RuleConfigKey()] {
+			if _, err := convertRuleConfigMoney(raw, fromBase, toBase, change); missing(err) {
+				return true
+			}
+		}
+		return false
+	}
+	if checkKV(settingValueTable, winning.SettingsKV, losing.SettingsKV) || checkKV(valueTable, winning.KV, losing.KV) {
+		return true
+	}
+	for _, place := range mainmoney.Places() {
+		table, winMap, loseMap := valueTable, winning.KV, losing.KV
+		if place.Preserved {
+			table, winMap, loseMap = settingValueTable, winning.SettingsKV, losing.SettingsKV
+		}
+		raw, ok := loseMap[place.Key]
+		if !ok || skipped(table, place.Key) || raw == winMap[place.Key] {
+			continue
+		}
+		if _, err := place.Convert(raw, fromBase, toBase, units, change); missing(err) {
+			return true
+		}
+	}
+	if !localWins && losing.Settings.FlexBudget != 0 && losing.Settings.FlexBudget != winning.Settings.FlexBudget && !skipped("settings", "app") {
+		if _, err := change(money.New(losing.Settings.FlexBudget, fromBase)); missing(err) {
+			return true
+		}
+	}
+	winPlans := make(map[string]domain.Plan, len(winning.Plans))
+	for _, p := range winning.Plans {
+		winPlans[p.ID] = p
+	}
+	for _, p := range losing.Plans {
+		if skipped("plans", p.ID) {
+			continue
+		}
+		if wp, ok := winPlans[p.ID]; ok && !fromLosingRecord(p, wp, p, true, true) {
+			continue
+		}
+		if _, _, err := mainmoney.Plan(p, fromBase, change); missing(err) {
+			return true
+		}
+	}
+	winGoals := make(map[string]domain.Goal, len(winning.Goals))
+	for _, g := range winning.Goals {
+		winGoals[g.ID] = g
+	}
+	for _, g := range losing.Goals {
+		if skipped("goals", g.ID) {
+			continue
+		}
+		if wg, ok := winGoals[g.ID]; ok && !fromLosingRecord(g, wg, g, true, true) {
+			continue
+		}
+		if _, _, err := mainmoney.Goal(g, fromBase, change); missing(err) {
+			return true
+		}
+	}
+	return false
 }
 
 func fromLosingValue(merged, win, lose map[string]string, key string) bool {

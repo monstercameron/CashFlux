@@ -4,9 +4,11 @@ package syncengine_test
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/notify"
@@ -305,4 +307,116 @@ func hasKey(keys []syncengine.RecordKey, want syncengine.RecordKey) bool {
 		}
 	}
 	return false
+}
+
+func TestNoFXRateBetweenBaseCurrenciesBlocksCombine(t *testing.T) {
+	dbBase, err := store.NewMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dbBase.Close()
+	if err := dbBase.PutSettings(store.Settings{BaseCurrency: "USD"}); err != nil {
+		t.Fatal(err)
+	}
+	base, err := dbBase.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Device A switches USD -> EUR with no USD rate.
+	dbA, err := store.NewMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dbA.Close()
+	if err := dbA.Load(base); err != nil {
+		t.Fatal(err)
+	}
+	curA, err := dbA.ChangeCursor()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := dbA.PutSettings(store.Settings{BaseCurrency: "EUR"}); err != nil {
+		t.Fatal(err)
+	}
+	_, changesA, err := dbA.ChangesSince(curA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dsA, err := dbA.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	jsonA, err := store.Export(dsA)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Device B edits MonthlyIncomeMinor in USD with no EUR rate.
+	dbB, err := store.NewMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dbB.Close()
+	if err := dbB.Load(base); err != nil {
+		t.Fatal(err)
+	}
+	curB, err := dbB.ChangeCursor()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := prefs.Default()
+	p.MonthlyIncomeMinor = 400000
+	pRaw, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := dbB.SetSettingKV(prefs.StorageKey, string(pRaw)); err != nil {
+		t.Fatal(err)
+	}
+	_, changesB, err := dbB.ChangesSince(curB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dsB, err := dbB.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	jsonB, err := store.Export(dsB)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	res := syncengine.ReconcileBatches(changesB, false, []syncengine.ChangeBatch{{Kind: syncengine.BatchKindRecords, Changes: changesA}})
+	if !res.HasConflict {
+		t.Fatal("expected conflict")
+	}
+	refTime := time.Date(2026, 12, 29, 0, 0, 0, 0, time.UTC)
+	for _, pref := range []syncengine.MergePreference{syncengine.PreferLocal, syncengine.PreferServer} {
+		preview := syncengine.PreviewCombineDatasetsAt(dsB, dsA, changesB, res.CollidingKeys, pref, refTime)
+		if !preview.Blocked {
+			t.Errorf("pref=%s: PreviewCombineDatasetsAt.Blocked = false, want true", pref)
+		}
+		_, _, err := syncengine.MergeDatasets(jsonB, jsonA, changesB, res.CollidingKeys, pref)
+		if !errors.Is(err, syncengine.ErrCombineUnavailable) {
+			t.Errorf("pref=%s: MergeDatasets err = %v, want ErrCombineUnavailable", pref, err)
+		}
+		if !errors.Is(err, currency.ErrUnknownRate) {
+			t.Errorf("pref=%s: MergeDatasets err = %v, want currency.ErrUnknownRate", pref, err)
+		}
+	}
+
+	// Symmetric direction: local switched USD->EUR, server edited mainmoney, PreferLocal.
+	resRev := syncengine.ReconcileBatches(changesA, false, []syncengine.ChangeBatch{{Kind: syncengine.BatchKindRecords, Changes: changesB}})
+	if !resRev.HasConflict {
+		t.Fatal("expected reverse conflict")
+	}
+	previewRev := syncengine.PreviewCombineDatasetsAt(dsA, dsB, changesA, resRev.CollidingKeys, syncengine.PreferLocal, refTime)
+	if !previewRev.Blocked {
+		t.Errorf("reverse PreferLocal: PreviewCombineDatasetsAt.Blocked = false, want true")
+	}
+	_, _, err = syncengine.MergeDatasets(jsonA, jsonB, changesA, resRev.CollidingKeys, syncengine.PreferLocal)
+	if !errors.Is(err, syncengine.ErrCombineUnavailable) {
+		t.Errorf("reverse PreferLocal: MergeDatasets err = %v, want ErrCombineUnavailable", err)
+	}
 }
