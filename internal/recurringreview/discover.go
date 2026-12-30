@@ -83,6 +83,7 @@ func Transactions(h Household) ([]recurdiscover.Txn, []string, error) {
 	for i := range h.Transactions {
 		t := &h.Transactions[i]
 		if t.TransferAccountID != "" || t.Amount.IsZero() || t.OnlyCorrects() || t.IsBalanceCheckpoint() || t.MoneyBack ||
+			domain.IsRefund(h.Links, t.ID) ||
 			!h.Now.IsZero() && dateutil.CalendarDayUTC(t.Date).After(today) {
 			continue
 		}

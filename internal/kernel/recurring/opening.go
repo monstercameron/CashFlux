@@ -3,6 +3,7 @@
 package recurring
 
 import (
+	"cmp"
 	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/cancelwatch"
@@ -49,6 +50,18 @@ func (b records) opening(f dues.Forecast) (Opening, error) {
 		out.StopsOn, out.StopsBill, out.StopsCurrency = stop.Day, stop.Name, stop.Amount.Currency
 		if out.Case != CaseNoCash && !(out.Case == CaseRunsOut && out.Short.Day.Before(stop.Day)) {
 			out.Until = stop.Day
+			if out.Case == CaseRunsOut {
+				out.Case, out.Short, out.ShortAfter = CaseEnough, Balance{}, ""
+				if low, ok := lowestBefore(f.Days, stop.Day); ok {
+					out.Low, out.LowAfter = low, f.Largest(low.Day)
+					switch dues.TightnessOf(f.Start.Amount.Amount-f.Overdrawn.Amount.Amount, low.Amount.Amount, b.Keep.Amount) {
+					case BelowKeep:
+						out.Case = CaseUnderKeep
+					case Tight:
+						out.Case = CaseTight
+					}
+				}
+			}
 		}
 	}
 	return out, nil
@@ -81,7 +94,7 @@ func (b records) needs(r kernel.Reader) ([]Need, error) {
 		return nil, err
 	}
 	for _, c := range charging {
-		out = append(out, Need{Kind: ChargingAgain, ID: b.idOf(c.Name), Name: c.Name, Amount: c.Total, Day: c.CancelledOn})
+		out = append(out, Need{Kind: ChargingAgain, ID: cmp.Or(c.ItemID, b.idOf(c.Name)), Name: c.Name, Amount: c.Total, Day: c.CancelledOn})
 	}
 	return out, nil
 }

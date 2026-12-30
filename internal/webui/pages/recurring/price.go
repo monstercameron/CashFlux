@@ -4,6 +4,7 @@ package recurring
 
 import (
 	"context"
+	"net/url"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -25,20 +26,30 @@ func (p *page) price(ctx context.Context, itemID string) h.Node {
 	if rise == nil {
 		return design.Gone(ctx, p.close)
 	}
+	reviewHref := transactionsOf(recurring.Detail{ID: rise.ItemID})
+	if len(rise.Charges) > 0 && !rise.Linked {
+		reviewHref = "/transactions?search=" + url.QueryEscape(rise.Name) + "&months=all"
+	}
 	raise := design.Remembered(ctx, "raise", func() *rx.Signal[bool] { return rx.New(false) })
 	o := design.RecordOpts{
 		Answer: rx.Const([]design.Sentence{design.SayCount("web.recurring.price.says", rise.Times,
 			design.Word("name", rise.Name), design.Figure("new", design.AmountText(rise.New), design.Plain), design.Word("old", design.AmountText(rise.Old)))}),
-		Actions: []widgets.Action{{ID: "review-payments", Label: kit.Msg("web.recurring.price.review"), Href: transactionsOf(recurring.Detail{ID: rise.ItemID})}},
+		Actions: []widgets.Action{{ID: "review-payments", Label: kit.Msg("web.recurring.price.review"), Href: reviewHref}},
+	}
+	if len(rise.Charges) > 0 {
+		o.Sections = append(o.Sections, design.Section{Title: kit.Msg("web.recurring.seen.payments"), Body: func(ctx context.Context) h.Node {
+			return design.Rows(ctx, design.RowsOpts{Plain: true, Label: kit.Msg("web.recurring.seen.payments"),
+				Rows: rx.Const(payments(ctx, s, recurring.Found{Charges: rise.Charges}))})
+		}})
 	}
 	if !s.CanEdit {
 		return design.Record(ctx, o)
 	}
 	if rise.BudgetID != "" {
-		o.Sections = []design.Section{{Title: kit.Msg("web.recurring.item.budget"), Body: func(ctx context.Context) h.Node {
+		o.Sections = append(o.Sections, design.Section{Title: kit.Msg("web.recurring.item.budget"), Body: func(ctx context.Context) h.Node {
 			return kit.Switch(ctx, kit.SwitchOpts{Common: kit.Common{ID: "raise"}, On: raise, Label: kit.Msg("web.recurring.price.budget",
 				design.Named("budget", rise.Budget), i18n.Str("now", design.AmountText(rise.Now)), i18n.Str("after", design.AmountText(rise.After)))})
-		}}}
+		}})
 	}
 	taskID := kernel.NewID()
 	done := func(kernel.Receipt) { p.close() }

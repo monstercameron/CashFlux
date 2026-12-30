@@ -40,7 +40,7 @@ func (p *page) opening(ctx context.Context, s sheet, rev recurring.Review) *desi
 		out.Links = append(out.Links, widgets.Action{ID: "pay", Label: kit.Msg("web.recurring.link.pay"),
 			Href: "?" + url.Values{openVerb: {design.OpenNew}, wayKey: {comesIn}}.Encode()})
 	}
-	if !s.Opening.StopsOn.IsZero() && s.Opening.Case != recurring.CaseNoCash && s.Opening.Case != recurring.CaseRunsOut {
+	if !s.Opening.StopsOn.IsZero() && s.Opening.Case != recurring.CaseNoCash && !provenShort(s.Opening) {
 		out.Links = append(out.Links, widgets.Action{ID: "rates", Label: kit.Msg("web.recurring.answer.addRate"),
 			Href: "/settings?view=currencies"})
 	}
@@ -159,22 +159,19 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 		out = append(out, design.Say("web.recurring.answer.noCash"))
 	case o.Case == recurring.CaseNothingDue:
 		out = append(out, design.Say("web.recurring.answer.none", until))
-	case o.Case == recurring.CaseRunsOut:
+	case provenShort(o):
 		out = append(out, after("web.recurring.answer.short", o.ShortAfter, amount(design.AmountText(o.Short.Amount), design.Bad), on(o.Short.Day)))
-		if o.Low.Day.After(o.Short.Day) {
+		if o.Low.Day.After(o.Short.Day) && (o.StopsOn.IsZero() || o.Low.Day.Before(o.StopsOn)) {
 			out = append(out, design.Say("web.recurring.answer.worse", amount(size(o.Low.Amount), design.Bad), on(o.Low.Day)))
 		}
+	case !o.StopsOn.IsZero():
+		out = append(out, stopsSentence(ctx, o, s.Today))
 	case o.ShortAccount != "":
 		out = append(out, design.Say("web.recurring.answer.accountShort",
 			design.Word("account", o.ShortAccount),
 			amount(design.AmountText(o.ShortAccountAmount), design.Bad),
 			on(o.ShortAccountDay),
 			design.Word("low", design.AmountText(o.Low.Amount))))
-		if !o.StopsOn.IsZero() {
-			out = append(out, stopsSentence(ctx, o, s.Today))
-		}
-	case !o.StopsOn.IsZero():
-		out = append(out, stopsSentence(ctx, o, s.Today))
 	case o.Case == recurring.CaseUnderKeep:
 		out = append(out, design.Say("web.recurring.answer.tight", until, amount(design.AmountText(o.Low.Amount), design.Watch), on(o.Low.Day)),
 			design.Say("web.recurring.answer.keep", design.Word("keep", design.AmountText(o.Keep))))
@@ -191,6 +188,10 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 		out = append(out, design.Say("web.recurring.answer.missing", design.Word("currencies", design.Listed(ctx, o.Missing))))
 	}
 	return out
+}
+
+func provenShort(o recurring.Opening) bool {
+	return o.Case == recurring.CaseRunsOut && (o.StopsOn.IsZero() || o.Short.Day.Before(o.StopsOn))
 }
 
 func stopsSentence(ctx context.Context, o recurring.Opening, today time.Time) design.Sentence {

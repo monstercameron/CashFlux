@@ -3,6 +3,7 @@
 package recurring
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -117,7 +118,7 @@ func (p *page) noticed(ctx context.Context, s sheet, rev recurring.Review, close
 		if s.CanEdit {
 			row.Actions = []widgets.Action{
 				{ID: "pause-" + gone.ItemID, Label: kit.Msg("web.recurring.do.pause"), Variant: kit.Outline, OnClick: func() { p.pause(ctx, gone.ItemID, gone.Name, true) }},
-				{ID: "cancel-" + gone.ItemID, Label: kit.Msg("web.recurring.do.cancel"), Variant: kit.Ghost, OnClick: func() { p.cancel(ctx, gone.Name) }},
+				{ID: "cancel-" + gone.ItemID, Label: kit.Msg("web.recurring.do.cancel"), Variant: kit.Ghost, OnClick: func() { p.cancelItem(ctx, gone.ItemID, gone.Name) }},
 			}
 			row.ActionLabels = []kit.Text{
 				kit.Msg("web.recurring.do.pause.for", design.Named("name", gone.Name)),
@@ -230,11 +231,12 @@ func (p *page) still(ctx context.Context, s sheet, c recurring.StillCharging) de
 	} else {
 		detail = design.Plural(ctx, "web.recurring.check.charged", c.Count, i18n.Str("amount", design.AmountText(c.Total.Amount)), dayArg)
 	}
-	out := design.Row{ID: "charging-" + c.Name, Title: c.Name, Detail: detail}
+	key := cmp.Or(c.ItemID, c.Name)
+	out := design.Row{ID: "charging-" + key, Title: c.Name, Detail: detail}
 	if s.CanEdit {
 		out.Actions = []widgets.Action{
-			{ID: "todo-" + c.Name, Label: kit.Msg("web.recurring.check.todo"), Variant: kit.Outline, Href: todo(ctx, "web.recurring.todo.charging", c.Name)},
-			{ID: "keep-" + c.Name, Label: kit.Msg("web.recurring.do.uncancel"), Variant: kit.Ghost, OnClick: func() { p.uncancel(ctx, c.Name, c.Name) }},
+			{ID: "todo-" + key, Label: kit.Msg("web.recurring.check.todo"), Variant: kit.Outline, Href: todo(ctx, "web.recurring.todo.charging", c.Name)},
+			{ID: "keep-" + key, Label: kit.Msg("web.recurring.do.uncancel"), Variant: kit.Ghost, OnClick: func() { p.uncancel(ctx, key, c.Name) }},
 		}
 		out.ActionLabels = []kit.Text{
 			kit.Msg("web.recurring.check.todo.for", design.Named("name", c.Name)),

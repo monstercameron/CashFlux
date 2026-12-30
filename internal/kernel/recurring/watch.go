@@ -158,27 +158,54 @@ func (s service) Uncancel(ctx context.Context, nameOrID string) (kernel.Receipt,
 		if err != nil {
 			return err
 		}
-		deleted := false
 		for _, c := range records {
 			if c.ItemID != "" && c.ItemID == trimmed {
-				if _, err := kernel.Delete(tx, kernel.Cancellations, c.ID); err != nil {
-					return err
-				}
-				deleted = true
+				_, err := kernel.Delete(tx, kernel.Cancellations, c.ID)
+				return err
 			}
 		}
-		if deleted {
-			return nil
+		if item, ok, err := kernel.Get(tx, kernel.Recurring, trimmed); err != nil {
+			return err
+		} else if ok {
+			_, err := deleteLegacyCancellations(tx, records, item.Label)
+			return err
 		}
-		for _, c := range records {
-			if cancelwatch.SameName(c.SubName, nameOrID) {
-				if _, err := kernel.Delete(tx, kernel.Cancellations, c.ID); err != nil {
-					return err
-				}
-			}
+		deleted, err := deleteLegacyCancellations(tx, records, nameOrID)
+		if err != nil || deleted {
+			return err
 		}
-		return nil
+		return deleteSingleNamedCancellation(tx, records, nameOrID)
 	})
+}
+
+func deleteLegacyCancellations(tx *kernel.Tx, records []domain.SubscriptionCancellation, name string) (bool, error) {
+	deleted := false
+	for _, c := range records {
+		if c.ItemID == "" && cancelwatch.SameName(c.SubName, name) {
+			if _, err := kernel.Delete(tx, kernel.Cancellations, c.ID); err != nil {
+				return false, err
+			}
+			deleted = true
+		}
+	}
+	return deleted, nil
+}
+
+func deleteSingleNamedCancellation(tx *kernel.Tx, records []domain.SubscriptionCancellation, name string) error {
+	var single *domain.SubscriptionCancellation
+	for i := range records {
+		if cancelwatch.SameName(records[i].SubName, name) {
+			if single != nil {
+				return nil
+			}
+			single = &records[i]
+		}
+	}
+	if single == nil {
+		return nil
+	}
+	_, err := kernel.Delete(tx, kernel.Cancellations, single.ID)
+	return err
 }
 
 func (s service) Ignore(ctx context.Context, name string) (kernel.Receipt, error) {

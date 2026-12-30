@@ -83,7 +83,7 @@ func (s service) ItemOn(ctx context.Context, id string, day time.Time) (Detail, 
 			}
 		}
 		for i, c := range review.Charging {
-			if cancelwatch.SameName(c.Name, item.Name) {
+			if c.ItemID == id || c.ItemID == "" && cancelwatch.SameName(c.Name, item.Name) {
 				out.Charging = &review.Charging[i]
 			}
 		}
