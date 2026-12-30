@@ -75,7 +75,12 @@ func (ds Dataset) Sound() error {
 		var cfg struct {
 			Extra int64 `json:"defaultExtraMinor"`
 		}
-		if err := json.Unmarshal([]byte(raw), &cfg); err == nil && (cfg.Extra < 0 || cfg.Extra > maxDebtExtra) {
+		if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
+			var typeErr *json.UnmarshalTypeError
+			if errors.As(err, &typeErr) && typeErr.Field == "defaultExtraMinor" {
+				return fmt.Errorf("%w: cashflux:debt:config has invalid defaultExtraMinor %q", ErrContradiction, typeErr.Value)
+			}
+		} else if cfg.Extra < 0 || cfg.Extra > maxDebtExtra {
 			return fmt.Errorf("%w: cashflux:debt:config has defaultExtraMinor %d", ErrContradiction, cfg.Extra)
 		}
 	}

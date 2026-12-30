@@ -47,6 +47,15 @@ func TestADatasetThatContradictsItself(t *testing.T) {
 		"a debt plan extra beyond range": func(ds *Dataset) {
 			ds.KV = map[string]string{"cashflux:debt:config": `{"defaultExtraMinor":9223372036854775807}`}
 		},
+		"a debt plan extra above int64": func(ds *Dataset) {
+			ds.KV = map[string]string{"cashflux:debt:config": `{"defaultExtraMinor":99999999999999999999}`}
+		},
+		"a debt plan extra in scientific notation": func(ds *Dataset) {
+			ds.KV = map[string]string{"cashflux:debt:config": `{"defaultExtraMinor":1e20}`}
+		},
+		"a fractional debt plan extra": func(ds *Dataset) {
+			ds.KV = map[string]string{"cashflux:debt:config": `{"defaultExtraMinor":1.5}`}
+		},
 		"a negative debt plan extra":    func(ds *Dataset) { ds.KV = map[string]string{"cashflux:debt:config": `{"defaultExtraMinor":-1}`} },
 		"a NaN APR":                     func(ds *Dataset) { ds.Accounts[0] = ds.Accounts[0].WithRateAPR(math.NaN()) },
 		"an Inf APR":                    func(ds *Dataset) { ds.Accounts[0] = ds.Accounts[0].WithRateAPR(math.Inf(1)) },
