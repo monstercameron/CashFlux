@@ -82,6 +82,10 @@ func (in ViewInput) UnratedBetween(v ViewBudget, from, until time.Time) []string
 		all = *in.Ledger
 	}
 	_, periodActive := ActiveRange(b, v.Start, v.End)
+	if v.Start.IsZero() || v.End.IsZero() {
+		// Callers such as the year grid pass an explicit [from, until) window without period bounds.
+		_, periodActive = ActiveRange(b, from, until)
+	}
 	startDay := dateutil.CalendarDayUTC(v.Start)
 	var effDay time.Time
 	if !b.EffectiveFrom.IsZero() {

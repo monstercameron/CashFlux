@@ -176,3 +176,31 @@ func TestRatedRecurringChecksHistoricalVersionCurrencies(t *testing.T) {
 		t.Fatalf("Unrated = %v, want [CHF]", got)
 	}
 }
+
+func TestUnratedBetweenWithZeroPeriodBounds(t *testing.T) {
+	day := func(y int, m time.Month, d int) time.Time { return time.Date(y, m, d, 0, 0, 0, 0, time.UTC) }
+	budget := domain.Budget{
+		ID: "b-trips", CategoryID: "trips", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
+		Period: domain.PeriodMonthly, Limit: money.New(500_00, "USD"),
+		EffectiveFrom: day(2026, 3, 1),
+	}
+	in := ViewInput{
+		Transactions: []domain.Transaction{
+			{ID: "early", AccountID: "joint", CategoryID: "trips", Date: day(2026, 2, 10), Amount: money.New(-50_00, "JPY")},
+			{ID: "active", AccountID: "joint", CategoryID: "trips", Date: day(2026, 10, 5), Amount: money.New(-90_00, "CHF")},
+		},
+		Base:       "USD",
+		Rates:      currency.Rates{Base: "USD"},
+		Accounts:   []domain.Account{{ID: "joint", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared}},
+		Categories: []domain.Category{{ID: "trips"}},
+	}
+	covers := ViewBudget{Budget: budget, Covers: map[string]bool{"trips": true}}
+	if got := in.UnratedBetween(covers, day(2026, 1, 1), day(2027, 1, 1)); !slices.Equal(got, []string{"CHF"}) {
+		t.Errorf("UnratedBetween with zero period bounds = %v, want [CHF]", got)
+	}
+	ended := budget
+	ended.EndedOn = day(2026, 1, 1)
+	if got := in.UnratedBetween(ViewBudget{Budget: ended, Covers: covers.Covers}, day(2026, 1, 1), day(2027, 1, 1)); len(got) != 0 {
+		t.Errorf("UnratedBetween for budget ended before window = %v, want empty", got)
+	}
+}
