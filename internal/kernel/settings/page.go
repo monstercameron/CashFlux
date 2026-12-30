@@ -152,15 +152,10 @@ func (s service) Page(ctx context.Context) (Page, error) {
 		}
 	}
 	if !here.sample {
-		out.Opening = Opening{Synced: works(sync.State), Backup: taken}
+		out.Opening = Opening{Synced: sync.State != SyncOff && sync.State != SyncSetup && sync.State != SyncSample, Backup: taken}
 		out.Alerts = here.alerts(sync.State, now)
 	}
 	return out, nil
-}
-
-// works reports whether sync is on and nothing is wrong with it. Without a network the changes wait.
-func works(state SyncState) bool {
-	return slices.Contains([]SyncState{SyncDone, SyncRunning, SyncOffline}, state)
 }
 
 // alerts returns what needs attention, worst first.

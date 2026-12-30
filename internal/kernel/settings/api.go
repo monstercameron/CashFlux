@@ -160,7 +160,7 @@ type Page struct {
 type Opening struct {
 	// Sample: the household is the sample one, and nothing else is said.
 	Sample bool
-	// Synced: sync is on and nothing is wrong with it. Changes may still be on their way.
+	// Synced: sync is on for this household (including while waiting for attention).
 	Synced bool
 	// Backup is the day of the last backup that the browser took, or zero for none.
 	Backup time.Time

@@ -41,7 +41,7 @@ func TestPage(t *testing.T) {
 	if want := []settings.Alert{{Kind: settings.AboutSync, Sync: settings.SyncSignedOut}, {Kind: settings.AboutMissingRate, Currency: "JPY", Count: 1}, {Kind: settings.AboutBackup, Count: 37}}; !reflect.DeepEqual(page.Alerts, want) {
 		t.Errorf("got %+v", page.Alerts)
 	}
-	if page.Opening != (settings.Opening{Backup: day(time.February, 9)}) {
+	if page.Opening != (settings.Opening{Synced: true, Backup: day(time.February, 9)}) {
 		t.Errorf("got %+v", page.Opening)
 	}
 
@@ -88,6 +88,25 @@ func TestSyncStatusCanEdit(t *testing.T) {
 	f.Identity.Become(domain.RoleViewer)
 	if st := must(t, api.SyncStatus); st.CanEdit {
 		t.Errorf("viewer SyncStatus.CanEdit = true, want false")
+	}
+}
+
+func TestPageOpeningDoesNotClaimSyncIsOffWhenSyncWaits(t *testing.T) {
+	_, api, h := household(t)
+	for _, state := range []settings.SyncState{
+		settings.SyncConflict, settings.SyncLocked, settings.SyncOtherCode,
+		settings.SyncOther, settings.SyncSignedOut, settings.SyncFailed,
+	} {
+		h.sync = state
+		if page := must(t, api.Page); !page.Opening.Synced {
+			t.Errorf("state %q: Opening.Synced = false, want true", state)
+		}
+	}
+	for _, state := range []settings.SyncState{settings.SyncOff, settings.SyncSetup, settings.SyncSample} {
+		h.sync = state
+		if page := must(t, api.Page); page.Opening.Synced {
+			t.Errorf("state %q: Opening.Synced = true, want false", state)
+		}
 	}
 }
 
