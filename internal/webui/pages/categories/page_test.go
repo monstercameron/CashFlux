@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -528,7 +529,7 @@ func TestRefusedStaysOpen(t *testing.T) {
 
 func TestEditConflictOffersUseMineAndUseTheirs(t *testing.T) {
 	f := examples()
-	var changed bool
+	var changed atomic.Bool
 	f.editErr = func(d categories.Draft) error {
 		if d.Stamp == "old" {
 			return kernel.ErrConflict
@@ -536,7 +537,7 @@ func TestEditConflictOffersUseMineAndUseTheirs(t *testing.T) {
 		return nil
 	}
 	f.formHook = func(form *categories.Form) {
-		if changed {
+		if changed.Load() {
 			form.Draft.Name = "Food Market"
 			form.Draft.Stamp = "new"
 			return
@@ -547,7 +548,7 @@ func TestEditConflictOffersUseMineAndUseTheirs(t *testing.T) {
 	s.WaitFor("the form", has(s, "Edit Groceries"))
 	s.Fill("Name", "Supermarket")
 	// Simulate another window updating the record before we save.
-	changed = true
+	changed.Store(true)
 	if _, err := f.API.Edit(t.Context(), categories.Draft{ID: "groceries", Name: "Food Market", Kind: categories.Spending, PartOfID: "food"}); err != nil {
 		t.Fatal(err)
 	}

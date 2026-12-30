@@ -334,10 +334,10 @@ func TestOpenDrawerRefreshesWhenSimilarPaymentChanges(t *testing.T) {
 	if _, err := app.Kernel.Undo(t.Context(), receipt); err != nil {
 		t.Fatal(err)
 	}
-	s.WaitFor("refreshes to $50.00", has(s, "−$50.00"))
-	if strings.Contains(s.Text(), "77.77") {
-		t.Errorf("open drawer kept stale similar payment amount $77.77:\n%s", s.Text())
-	}
+	s.WaitFor("refreshes to $50.00 without stale $77.77", func() bool {
+		text := s.Text()
+		return strings.Contains(text, "−$50.00") && !strings.Contains(text, "77.77")
+	})
 }
 
 func TestBalanceCorrectionSourceText(t *testing.T) {
