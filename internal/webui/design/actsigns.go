@@ -65,7 +65,7 @@ var actSigns = []labelSign{
 		"es": {"seleccionar", "pagos"},
 	}},
 	{sign{glyph: glyph.Close}, map[string][]string{
-		"en": {"clear", "cancel", "close", "stop", "dismiss", "no", "not", "leave", "skip", "forget", "unlink", "untick", "give them up", "ignore", "give up", "it does not", "does not", "disconnect", "turn off", "sign out", "take the category off", "take off", "take it off", "take out of", "this was not a transfer"},
+		"en": {"clear", "cancel", "close", "stop", "dismiss", "no", "not", "leave", "skip", "forget", "unlink", "untick", "give them up", "ignore", "give up", "it does not", "it did not", "does not", "disconnect", "turn off", "sign out", "take the category off", "take off", "take it off", "take it out", "take out", "take out of", "this was not a transfer"},
 		"es": {"vaciar", "cancelar", "cerrar", "detener", "parar", "descartar", "no", "omitir", "olvidar", "desenlazar", "quitar el enlace", "desmarcar", "renunciar", "ignorar", "desconectar", "desactivar", "cerrar sesión", "limpiar", "borrar la búsqueda", "este pago no", "excluir", "quitar filtros", "quitar los filtros", "desvincular", "quitar la categoría", "quitar de aquí", "quitar de inicio", "quitar de la lista", "sacar del", "separar", "salir", "sin día", "esta vez no"},
 	}},
 	{sign{glyph: glyph.Clock}, map[string][]string{
@@ -77,8 +77,8 @@ var actSigns = []labelSign{
 		"es": {"intentar", "intentarlo", "reintentar", "probar", "volver a intentar", "volver a cargar", "actualizar", "preguntar otra vez", "volver a preguntar", "comprobar otra vez", "comprobar de nuevo", "volver a comprobar", "buscar cambios", "mirar otra vez", "sincronizar", "recargar", "cargar de nuevo", "cargar otra vez", "automatizaciones"},
 	}},
 	{sign{picture: picUndo}, map[string][]string{
-		"en": {"undo", "restore", "bring", "put back", "reopen", "reset", "take back", "take it back", "take an import", "take this import", "start over", "start again", "back to the standard", "restore points"},
-		"es": {"deshacer", "restaurar", "recuperar", "traer", "devolver", "reabrir", "restablecer", "retirar", "volver a empezar", "empezar de nuevo", "volver al estándar", "volver a lo estándar", "volver a abrir", "volver a poner", "volver a mostrar", "anular", "puntos de restauración"},
+		"en": {"undo", "restore", "bring", "put back", "reopen", "reset", "take back", "take it back", "take an import", "take this import", "start over", "start again", "back to the standard", "restore points", "money back"},
+		"es": {"deshacer", "restaurar", "recuperar", "traer", "devolver", "reabrir", "restablecer", "retirar", "volver a empezar", "empezar de nuevo", "volver al estándar", "volver a lo estándar", "volver a abrir", "volver a poner", "volver a mostrar", "anular", "puntos de restauración", "dinero devuelto"},
 	}},
 	{sign{picture: picBack}, map[string][]string{
 		"en": {"back"},
@@ -98,7 +98,7 @@ var actSigns = []labelSign{
 	}},
 	{sign{glyph: glyph.Download}, map[string][]string{
 		"en": {"download", "export", "save a backup", "back up"},
-		"es": {"descargar", "exportar", "guardar una copia de seguridad", "hacer una copia de seguridad", "hacer copia de seguridad", "guardar antes una copia", "hacer una copia ahora", "hacer una copia de seguridad ahora"},
+		"es": {"descargar", "exportar", "guardar una copia de seguridad", "hacer una copia de seguridad", "hacer copia de seguridad", "guardar antes una copia", "hacer copia ahora", "hacer una copia ahora", "hacer una copia de seguridad ahora"},
 	}},
 	{sign{glyph: glyph.Upload}, map[string][]string{
 		"en": {"import", "upload", "attach", "choose a file", "choose file", "choose another file"},
@@ -129,8 +129,8 @@ var actSigns = []labelSign{
 		"es": {"enlazar", "conectar", "conciliar", "asociar", "vincular"},
 	}},
 	{sign{glyph: glyph.Chat}, map[string][]string{
-		"en": {"ask", "which", "new conversation"},
-		"es": {"preguntar", "cuál", "cuáles", "qué plan", "qué puedo", "nueva conversación", "pedir", "pedírselo", "conversación nueva"},
+		"en": {"ask", "which", "new conversation", "suggest"},
+		"es": {"preguntar", "cuál", "cuáles", "qué plan", "qué puedo", "nueva conversación", "pedir", "pedírselo", "conversación nueva", "sugerir"},
 	}},
 	{sign{glyph: glyph.Send}, map[string][]string{
 		"en": {"send", "report a problem"},
@@ -201,8 +201,8 @@ var actSigns = []labelSign{
 	{sign{picture: picBank}, map[string][]string{"en": {"banks", "saving accounts"}, "es": {"bancos", "cuentas de ahorro"}}},
 	{sign{picture: picAccounts}, map[string][]string{"en": {"money by account"}, "es": {"dinero por cuenta"}}},
 	{sign{picture: picGoals}, map[string][]string{"en": {"targets", "goals"}, "es": {"objetivos", "metas"}}},
-	{sign{picture: picInvestments}, map[string][]string{"en": {"holdings"}, "es": {"inversiones que contiene"}}},
-	{sign{glyph: glyph.Chart}, map[string][]string{"en": {"compare", "reports"}, "es": {"comparar", "informes"}}},
+	{sign{picture: picInvestments}, map[string][]string{"en": {"holdings", "investments"}, "es": {"inversiones que contiene", "inversiones"}}},
+	{sign{glyph: glyph.Chart}, map[string][]string{"en": {"compare", "reports", "balance or market adjustment"}, "es": {"comparar", "informes", "ajuste de saldo"}}},
 	{moreSign, map[string][]string{"en": {"more"}, "es": {"más", "cosas más"}}},
 }
 
