@@ -205,7 +205,7 @@ func (p *page) still(ctx context.Context, s sheet, c recurring.StillCharging) de
 	var detail string
 	dayArg := i18n.Str("day", design.Day(ctx, c.CancelledOn, s.Today))
 	if len(c.Total.Missing) > 0 {
-		curArg := i18n.Str("currencies", missingList(ctx, c.Total.Missing))
+		curArg := i18n.Str("currencies", design.Listed(ctx, design.Together(c.Total.Missing)))
 		if c.Total.Amount.IsZero() {
 			detail = design.Plural(ctx, "web.recurring.check.charged.missing", c.Count, dayArg, curArg)
 		} else {

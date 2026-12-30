@@ -206,7 +206,7 @@ func missingList(ctx context.Context, lists ...[]string) string {
 func chargingSentence(ctx context.Context, name string, total kernel.Total, day, today time.Time) design.Sentence {
 	when := design.Word("day", design.OnDay(ctx, day, today))
 	if len(total.Missing) > 0 {
-		currencies := design.Word("currencies", missingList(ctx, total.Missing))
+		currencies := design.Word("currencies", design.Listed(ctx, design.Together(total.Missing)))
 		if total.Amount.IsZero() {
 			return design.Say("web.recurring.need.charging.missing", design.Word("name", name), when, currencies)
 		}
