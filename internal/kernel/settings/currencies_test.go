@@ -125,6 +125,22 @@ func TestRateProblems(t *testing.T) {
 	}
 }
 
+func TestPreviewAndSetRateRejectMistypedYearOnDayField(t *testing.T) {
+	_, api, _ := household(t)
+	for _, badDay := range []time.Time{
+		time.Date(1, 1, 2, 0, 0, 0, 0, time.UTC),
+		time.Date(1899, 12, 31, 0, 0, 0, 0, time.UTC),
+	} {
+		draft := settings.RateDraft{Code: "EUR", Worth: "1.10", Day: badDay}
+		_, err := api.PreviewRate(t.Context(), draft)
+		expect(t, "PreviewRate "+badDay.Format(time.DateOnly), err, "day: "+kernel.ProblemDay)
+		_, err = api.SetRate(t.Context(), settings.RateEdit{RateDraft: draft})
+		expect(t, "SetRate "+badDay.Format(time.DateOnly), err, "day: "+kernel.ProblemDay)
+		_, err = api.SaveProposals(t.Context(), []settings.Proposal{{Code: "EUR", Worth: parse(t, "1.10"), Base: "USD", Day: badDay}})
+		expect(t, "SaveProposals "+badDay.Format(time.DateOnly), err, "day: "+kernel.ProblemDay)
+	}
+}
+
 func TestACurrencyWithoutRateNeedsNoStamp(t *testing.T) {
 	_, api, _ := household(t)
 	_, err := api.SetRate(t.Context(), settings.RateEdit{RateDraft: settings.RateDraft{Code: "CHF", Worth: "1.13", Day: today}})

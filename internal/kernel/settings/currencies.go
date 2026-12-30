@@ -235,6 +235,8 @@ func (b book) check(draft RateDraft, inUse map[string][]domain.Account) (string,
 	}
 	if draft.Day.IsZero() || dateutil.DayStart(draft.Day).After(dateutil.DayStart(b.now)) {
 		problems.Add("day", ProblemDay)
+	} else {
+		problems.CheckDay("day", draft.Day)
 	}
 	return code, worth, problems.Err()
 }
@@ -545,6 +547,8 @@ func (s service) SaveProposals(ctx context.Context, proposals []Proposal) (kerne
 			}
 			if p.Day.IsZero() || dateutil.DayStart(p.Day).After(today) {
 				problems.Add("day", ProblemDay)
+			} else {
+				problems.CheckDay("day", p.Day)
 			}
 			if err := problems.Err(); err != nil {
 				return err
