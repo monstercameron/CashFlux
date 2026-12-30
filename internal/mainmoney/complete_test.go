@@ -147,6 +147,7 @@ var left = map[string]string{
 	"smart.Helper.since":                                 moment,
 	"smart.Settings.lastRun":                             moment,
 	"smart.Settings.snoozedUntil":                        moment,
+	"store.Sound.defaultExtraMinor":                      tried,
 	"syncengine.ChangeBatch.baseSeq":                     counter,
 	"syncengine.OutboxEntry.baseSeq":                     counter,
 	"syncengine.StatusSnapshot.appliedSeq":               counter,
