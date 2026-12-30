@@ -134,6 +134,30 @@ func storedRate(rate money.Rate) (money.Rate, error) {
 	return money.ParseRate(rate.Decimal(storedDigits))
 }
 
+var neededRatesDeps = []string{
+	kernel.SettingsTable,
+	kernel.Values.Table(),
+	kernel.SettingValues.Table(),
+	kernel.Accounts.Table(),
+	kernel.BalanceSnapshots.Table(),
+	kernel.Transactions.Table(),
+	kernel.TxnLinks.Table(),
+	kernel.Categories.Table(),
+	kernel.Budgets.Table(),
+	kernel.Goals.Table(),
+	kernel.Recurring.Table(),
+	kernel.Cancellations.Table(),
+	kernel.Earmarks.Table(),
+	kernel.Workflows.Table(),
+	kernel.History.Table(),
+}
+
+func neededRates(r kernel.Reader, now time.Time) ([]string, error) {
+	return kernel.Cached(r, "settings.neededRates", dateutil.DayZoneKey(now), neededRatesDeps, slices.Clone[[]string], func() ([]string, error) {
+		return neededrates.Of(r, now)
+	})
+}
+
 func (s service) Currencies(ctx context.Context) (Currencies, error) {
 	now := s.k.Now()
 	out, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (Currencies, error) {
@@ -145,7 +169,7 @@ func (s service) Currencies(ctx context.Context) (Currencies, error) {
 		if err != nil {
 			return Currencies{}, err
 		}
-		needed, err := neededrates.Of(r, now)
+		needed, err := neededRates(r, now)
 		if err != nil {
 			return Currencies{}, err
 		}

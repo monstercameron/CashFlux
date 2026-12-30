@@ -11,7 +11,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
-	"github.com/monstercameron/CashFlux/internal/kernelread/neededrates"
 )
 
 const sampleKey = "cashflux:sampleActive"
@@ -48,7 +47,7 @@ func openKnown(r kernel.Reader, now time.Time) (known, error) {
 	if err != nil {
 		return out, err
 	}
-	if out.needed, err = neededrates.Of(r, now); err != nil {
+	if out.needed, err = neededRates(r, now); err != nil {
 		return out, err
 	}
 	out.currencies = b.page(inUse, out.needed)

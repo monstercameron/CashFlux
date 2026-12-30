@@ -80,3 +80,52 @@ func TestFieldsCountsAllFieldsPerRecordType(t *testing.T) {
 		}
 	}
 }
+
+func TestNeededRatesCachedDepsAndSharedBetweenPageAndCurrencies(t *testing.T) {
+	f := kerneltest.New(t)
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{
+		ID: "eur-1", Name: "Euro", Class: domain.ClassAsset, Type: domain.TypeChecking,
+		Currency: "EUR", OpeningBalance: money.New(5000, "EUR"),
+	})
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{
+		ID: "t-1", AccountID: "eur-1", Date: f.Now(), Amount: money.New(1000, "EUR"),
+	})
+
+	first, calls, err := kernel.CheckCachedDeps(t.Context(), f.Kernel, func(r kernel.Reader) ([]string, error) {
+		return neededRates(r, f.Now())
+	})
+	if err != nil {
+		t.Fatalf("CheckCachedDeps miss: %v", err)
+	}
+	if len(first) != 1 || first[0] != "EUR" {
+		t.Fatalf("neededRates = %v, want [EUR]", first)
+	}
+	foundMiss := false
+	for _, c := range calls {
+		if c.Name == "settings.neededRates" && !c.Hit {
+			foundMiss = true
+		}
+	}
+	if !foundMiss {
+		t.Fatalf("expected cache miss on settings.neededRates, got %+v", calls)
+	}
+
+	second, calls, err := kernel.CheckCachedDeps(t.Context(), f.Kernel, func(r kernel.Reader) ([]string, error) {
+		return neededRates(r, f.Now())
+	})
+	if err != nil {
+		t.Fatalf("CheckCachedDeps hit: %v", err)
+	}
+	if len(second) != 1 || second[0] != "EUR" {
+		t.Fatalf("cached neededRates = %v, want [EUR]", second)
+	}
+	foundHit := false
+	for _, c := range calls {
+		if c.Name == "settings.neededRates" && c.Hit {
+			foundHit = true
+		}
+	}
+	if !foundHit {
+		t.Fatalf("expected cache hit on settings.neededRates, got %+v", calls)
+	}
+}
