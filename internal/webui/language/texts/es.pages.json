@@ -5222,6 +5222,8 @@
 		"web.loans.answer.all": "Tu último préstamo queda pagado en {month}.",
 		"web.loans.answer.all.free": "No cuestan intereses.",
 		"web.loans.answer.allDone": "Tus préstamos: {done}.",
+		"web.loans.answer.allNotStarted": "Tu próximo préstamo empieza en {month}.",
+		"web.loans.answer.allNotStarted.soon": "Tus préstamos todavía no han empezado.",
 		"web.loans.answer.costs": "Hasta entonces cuesta {interest} de intereses.",
 		"web.loans.answer.done": "{loan}: {done}.",
 		"web.loans.answer.done.word": "todo pagado",

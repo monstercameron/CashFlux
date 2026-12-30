@@ -788,4 +788,32 @@ func TestFutureStartingLoanNotPaidOff(t *testing.T) {
 	if got := i18n.T(esCtx, "web.loans.row.notStarted"); got != "Todavía no ha empezado" {
 		t.Errorf("es web.loans.row.notStarted = %q", got)
 	}
+
+	multi := changing(func(p *loans.Page) error {
+		*p = loans.Page{
+			Today:  time.Date(2026, time.December, 29, 0, 0, 0, 0, time.UTC),
+			Loans:  []loans.Row{row, {AccountID: "future2", Name: "Later loan", State: loans.NotStarted, Owed: &zero}},
+			Answer: loans.Answer{Case: loans.NotStarted, Last: start},
+		}
+		return nil
+	})
+	sm := open(t, multi, "")
+	says(t, sm, "Your next loan starts in March 2027.")
+	if got := i18n.T(esCtx, "web.loans.answer.allNotStarted", i18n.Str("month", "marzo de 2027")); got != "Tu próximo préstamo empieza en marzo de 2027." {
+		t.Errorf("es web.loans.answer.allNotStarted = %q", got)
+	}
+	if got := i18n.T(esCtx, "web.loans.answer.allNotStarted.soon"); got != "Tus préstamos todavía no han empezado." {
+		t.Errorf("es web.loans.answer.allNotStarted.soon = %q", got)
+	}
+
+	noDate := changing(func(p *loans.Page) error {
+		*p = loans.Page{
+			Today:  time.Date(2026, time.December, 29, 0, 0, 0, 0, time.UTC),
+			Loans:  []loans.Row{row, {AccountID: "future2", Name: "Later loan", State: loans.NotStarted, Owed: &zero}},
+			Answer: loans.Answer{Case: loans.NotStarted},
+		}
+		return nil
+	})
+	sn := open(t, noDate, "")
+	says(t, sn, "Your loans have not started yet.")
 }

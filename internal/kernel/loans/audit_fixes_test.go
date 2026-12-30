@@ -47,6 +47,40 @@ func TestFutureStartingLoanIsNotPaidOff(t *testing.T) {
 	if got.Loan == nil || got.Loan.State != loans.NotStarted {
 		t.Errorf("Loan = %+v, want State=notStarted", got.Loan)
 	}
+
+	second := with(carLoan(), func(a *domain.Account) {
+		a.ID = "future2"
+		a.Name = "Later Car Loan"
+		a.OpeningBalance = usd(0)
+		a.OriginationDate = time.Date(2027, 4, 1, 0, 0, 0, 0, time.UTC)
+		a.TermMonths = 60
+		a.DueDayOfMonth = 1
+	})
+	f2, api2 := service(t, future, second)
+	f2.Clock.Set(time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC))
+	multi, err := api2.Page(t.Context(), loans.View{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantStart := time.Date(2027, 2, 1, 0, 0, 0, 0, time.UTC)
+	if multi.Answer.Case != loans.NotStarted || multi.Answer.Loan != "" || !multi.Answer.Last.Equal(wantStart) {
+		t.Errorf("multi NotStarted Answer = %+v, want Case=notStarted Loan=\"\" Last=%s", multi.Answer, wantStart.Format(time.DateOnly))
+	}
+
+	paidOff := with(carLoan(), func(a *domain.Account) {
+		a.ID = "done"
+		a.Name = "Old Loan"
+		a.OpeningBalance = usd(0)
+	})
+	f3, api3 := service(t, future, paidOff)
+	f3.Clock.Set(time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC))
+	mixed, err := api3.Page(t.Context(), loans.View{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mixed.Answer.Case != loans.NotStarted || mixed.Answer.Loan != "" || !mixed.Answer.Last.Equal(wantStart) {
+		t.Errorf("NotStarted+PaidOff Answer = %+v, want Case=notStarted Loan=\"\" Last=%s", mixed.Answer, wantStart.Format(time.DateOnly))
+	}
 }
 
 func TestLoanBalancesAreStrictlyIncreasingWhenLate(t *testing.T) {

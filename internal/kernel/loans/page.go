@@ -217,6 +217,7 @@ func (b *books) owed(loans []loan) (kernel.Total, error) {
 // answer is what to say about several loans.
 func (b *books) answer(loans []loan) (Answer, error) {
 	counted, notStarted := 0, 0
+	var earliest time.Time
 	out := Answer{Interest: kernel.Total{Amount: money.Zero(b.Rates.Base)}}
 	for _, l := range loans {
 		if l.LeftOut {
@@ -225,6 +226,9 @@ func (b *books) answer(loans []loan) (Answer, error) {
 		counted++
 		if l.State == NotStarted {
 			notStarted++
+			if start := dateutil.CalendarDayUTC(l.account.OriginationDate); !start.IsZero() && (earliest.IsZero() || start.Before(earliest)) {
+				earliest = start
+			}
 			continue
 		}
 		if !l.owes() {
@@ -247,7 +251,7 @@ func (b *books) answer(loans []loan) (Answer, error) {
 		return Answer{}, nil
 	case out.Count == 0:
 		if notStarted > 0 {
-			return Answer{}, nil
+			return Answer{Case: NotStarted, Last: earliest}, nil
 		}
 		return Answer{Case: AllPaidOff}, nil
 	case out.Known == 0:
