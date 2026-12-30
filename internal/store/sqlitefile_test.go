@@ -453,3 +453,48 @@ func TestLoadClearsRowsWrittenOutsideTheStoreMethods(t *testing.T) {
 		}
 	}
 }
+
+func TestImportSQLiteFileRejectsCorruptBTreePages(t *testing.T) {
+	s := loadedStore(t, seedDataset())
+	data, err := s.SerializeSQLite()
+	if err != nil {
+		t.Fatalf("SerializeSQLite: %v", err)
+	}
+	const pageSize = 4096
+	pages := len(data) / pageSize
+	if pages < 2 {
+		t.Fatalf("expected at least 2 SQLite pages, got %d", pages)
+	}
+
+	// Corrupt byte 0 (B-tree page type) on every page after page 1 and ensure
+	// every page rejected by PRAGMA quick_check is also rejected by ImportSQLiteFile.
+	corruptChecked := 0
+	for p := 1; p < pages; p++ {
+		corrupt := append([]byte(nil), data...)
+		corrupt[p*pageSize] = 0x99
+
+		db, err := sql.Open("sqlite3", ":memory:")
+		if err != nil {
+			t.Fatalf("open scratch: %v", err)
+		}
+		db.SetMaxOpenConns(1)
+		err = deserializeInto(db, "main", corrupt)
+		if err != nil {
+			_ = db.Close()
+			continue
+		}
+		var check string
+		scanErr := db.QueryRow("PRAGMA quick_check(1)").Scan(&check)
+		_ = db.Close()
+		if scanErr == nil && check == "ok" {
+			continue
+		}
+		corruptChecked++
+		if _, impErr := ImportSQLiteFile(corrupt); !errors.Is(impErr, ErrNotSQLiteFile) {
+			t.Fatalf("page %d: ImportSQLiteFile returned %v, want ErrNotSQLiteFile (quick_check=%q err=%v)", p, impErr, check, scanErr)
+		}
+	}
+	if corruptChecked == 0 {
+		t.Fatal("expected at least one corrupt page flagged by PRAGMA quick_check")
+	}
+}
