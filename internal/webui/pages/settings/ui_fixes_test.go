@@ -6,12 +6,17 @@ package settings_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
@@ -328,4 +333,103 @@ func TestWorkspacesActionFollowsTopicHeaderDirectly(t *testing.T) {
 	if actionIdx < 0 || proseIdx < 0 || actionIdx > proseIdx {
 		t.Errorf("expected Add workspace (%d) before intro prose (%d):\n%s", actionIdx, proseIdx, text)
 	}
+}
+
+type slowConflictAPI struct {
+	settings.API
+	resolved atomic.Bool
+	onStart  func()
+	release  chan struct{}
+	err      error
+}
+
+func (c *slowConflictAPI) Conflict(context.Context) (settings.Conflict, error) {
+	if c.resolved.Load() {
+		return settings.Conflict{}, nil
+	}
+	return settings.Conflict{
+		ID:          "c-slow",
+		Differences: []settings.Difference{{Record: "budget", Name: "Groceries"}},
+	}, nil
+}
+
+func (c *slowConflictAPI) Resolve(context.Context, string, settings.Resolution) error {
+	c.resolved.Store(true)
+	if c.onStart != nil {
+		c.onStart()
+	}
+	<-c.release
+	return c.err
+}
+
+func TestConflictResolveSlowServerDoesNotFlashEmptyState(t *testing.T) {
+	today := time.Date(2026, time.December, 29, 0, 0, 0, 0, time.UTC)
+	st := settings.SyncStatus{Today: today, CanEdit: true, State: settings.SyncConflict, On: true, Account: "ana", Server: "sync.example"}
+
+	t.Run("success keeps showing conflict past longestHold", func(t *testing.T) {
+		var commits *rx.Signal[uint64]
+		started := make(chan struct{})
+		release := make(chan struct{})
+		base := &fake{API: page.WholeExample()}
+		base.setStatus(&st)
+		api := &slowConflictAPI{
+			API:     base,
+			release: release,
+			onStart: func() {
+				commits.Update(func(n uint64) uint64 { return n + 1 })
+				close(started)
+			},
+		}
+		draw := page.Page(api)
+		s := webuitest.New(t).Open(t, "/settings", "/settings?view=cloud&open=conflict", func(ctx context.Context, rc *router.Context) h.Node {
+			commits = design.Use(ctx).Commits
+			return draw(ctx, rc)
+		}, page.Copy)
+		s.WaitFor("combine button", has(s, "Combine both"))
+		s.Press("button", "Combine both")
+		<-started
+
+		// Wait past design/refresh's longestHold (1 s) while Resolve is still in flight.
+		deadline := time.Now().Add(1250 * time.Millisecond)
+		for time.Now().Before(deadline) {
+			s.Flush()
+			if has(s, "Nothing to settle any more")() {
+				close(release)
+				t.Fatalf("empty conflict state flashed mid-resolve:\n%s", s.Text())
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
+		close(release)
+		s.WaitFor("resolved toast", has(s, "Settled. Both copies are under Backup and files."))
+		if has(s, "Nothing to settle any more")() {
+			t.Fatalf("empty conflict state flashed during close:\n%s", s.Text())
+		}
+	})
+
+	t.Run("error reloads empty state once idle", func(t *testing.T) {
+		var commits *rx.Signal[uint64]
+		started := make(chan struct{})
+		release := make(chan struct{})
+		base := &fake{API: page.WholeExample()}
+		base.setStatus(&st)
+		api := &slowConflictAPI{
+			API:     base,
+			release: release,
+			err:     errors.New("server failed"),
+			onStart: func() {
+				commits.Update(func(n uint64) uint64 { return n + 1 })
+				close(started)
+			},
+		}
+		draw := page.Page(api)
+		s := webuitest.New(t).Open(t, "/settings", "/settings?view=cloud&open=conflict", func(ctx context.Context, rc *router.Context) h.Node {
+			commits = design.Use(ctx).Commits
+			return draw(ctx, rc)
+		}, page.Copy)
+		s.WaitFor("combine button", has(s, "Combine both"))
+		s.Press("button", "Combine both")
+		<-started
+		close(release)
+		s.WaitFor("empty conflict state after error", has(s, "Nothing to settle any more"))
+	})
 }

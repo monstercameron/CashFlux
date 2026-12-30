@@ -5,6 +5,7 @@ package settings
 import (
 	"context"
 	"slices"
+	"sync/atomic"
 
 	"github.com/monstercameron/GoWebFrameWerks/a11y"
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -357,9 +358,31 @@ func (p *page) passwordForm(ctx context.Context, close func()) h.Node {
 	})
 }
 
+// readConflict loads the active conflict while keeping the last non-empty one visible through a
+// slow resolve or drawer close so mid-flight reloads never flash the empty state.
+func (p *page) readConflict(last *atomic.Pointer[settings.Conflict], resolving, closing *atomic.Bool) func(context.Context) (settings.Conflict, error) {
+	return func(ctx context.Context) (settings.Conflict, error) {
+		c, err := p.area.Conflict(ctx)
+		if err != nil {
+			return settings.Conflict{}, err
+		}
+		if c.ID != "" {
+			cp := c
+			last.Store(&cp)
+			return c, nil
+		}
+		if prev := last.Load(); prev != nil && (resolving.Load() || closing.Load()) {
+			return *prev, nil
+		}
+		return c, nil
+	}
+}
+
 // conflict shows what differs, what Combine both will drop, and three ways out.
 func (p *page) conflict(ctx context.Context, close func()) h.Node {
-	data := design.Read(ctx, p.area.Conflict)
+	var last atomic.Pointer[settings.Conflict]
+	var resolving, closing atomic.Bool
+	data := design.Read(ctx, p.readConflict(&last, &resolving, &closing))
 	expanded := rx.New(false)
 	return design.Load(ctx, design.LoadOpts[settings.Conflict]{
 		Data: data, Lines: 4, Empty: func(c settings.Conflict) bool { return c.ID == "" },
@@ -369,12 +392,16 @@ func (p *page) conflict(ctx context.Context, close func()) h.Node {
 				return widgets.Action{ID: string(how), Label: kit.Msg("web.settings.sync.resolve." + string(how)), Variant: variant, Busy: p.run.IsBusy, OnClick: func() {
 					id := now(rx.Untracked()).ID
 					p.act(kit.Msg("web.settings.sync.resolved"), func(ctx context.Context) error {
+						resolving.Store(true)
 						err := p.area.Resolve(ctx, id, how)
 						if err != nil {
+							resolving.Store(false)
 							data.Reload()
 							p.refresh()
+							return err
 						}
-						return err
+						closing.Store(true)
+						return nil
 					}, close)
 				}}
 			}
