@@ -46,3 +46,33 @@ func TestArrivedFindsPay(t *testing.T) {
 		})
 	}
 }
+
+func TestTwoPaychecksSameCategoryMatchesByPayeeFirst(t *testing.T) {
+	alex := Occurrence{RecurringID: "inc-a", DueDate: d(2026, time.March, 12), Payee: "Alex Paycheck", CategoryID: "pay", AmountMinor: 3000_00, Currency: "USD"}
+	sam := Occurrence{RecurringID: "inc-b", DueDate: d(2026, time.March, 12), Payee: "Sam Paycheck", CategoryID: "pay", AmountMinor: 2000_00, Currency: "USD"}
+	samDep := Txn{ID: "sam-dep", Date: d(2026, time.March, 12), Payee: "Sam Paycheck", CategoryID: "pay", AmountMinor: 2000_00, Currency: "USD"}
+	otherDep := Txn{ID: "other-dep", Date: d(2026, time.March, 12), Payee: "Payroll", CategoryID: "pay", AmountMinor: 2000_00, Currency: "USD"}
+
+	for name, c := range map[string]struct {
+		incomes []Occurrence
+		txns    []Txn
+		want    map[string]string
+	}{
+		"second earner paycheck stays with second earner": {
+			incomes: []Occurrence{alex, sam},
+			txns:    []Txn{samDep},
+			want:    map[string]string{"inc-b|2026-03-12": "sam-dep"},
+		},
+		"unrelated same-category deposit does not displace payee match": {
+			incomes: []Occurrence{alex, sam},
+			txns:    []Txn{samDep, otherDep},
+			want:    map[string]string{"inc-a|2026-03-12": "other-dep", "inc-b|2026-03-12": "sam-dep"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := Arrived(c.incomes, c.txns); !maps.Equal(got, c.want) {
+				t.Errorf("got %v, want %v", got, c.want)
+			}
+		})
+	}
+}

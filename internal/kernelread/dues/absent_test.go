@@ -284,3 +284,59 @@ func TestFuturePaycheckBiweeklyAndFarFuture(t *testing.T) {
 		}
 	})
 }
+
+func TestTwoPaychecksSameCategoryMatchesByPayeeFirst(t *testing.T) {
+	for name, c := range map[string]struct {
+		alexDue, samDue, samPaid time.Time
+		wantEnd                  int64
+	}{
+		"two_far": {
+			alexDue: day(time.March, 20), samDue: day(time.March, 20), samPaid: day(time.March, 20),
+			wantEnd: 7500_00,
+		},
+		"near_and_far": {
+			alexDue: day(time.March, 14), samDue: day(time.March, 16), samPaid: day(time.March, 16),
+			wantEnd: 7500_00,
+		},
+		"both_near": {
+			alexDue: day(time.March, 12), samDue: day(time.March, 12), samPaid: day(time.March, 12),
+			wantEnd: 7500_00,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := home(t)
+			f.Clock.Set(day(time.March, 10))
+			kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "pay", Name: "Salary", Kind: domain.KindIncome})
+			alex := item("inc-a", usd(3000_00), domain.CadenceMonthly, c.alexDue, "chk")
+			alex.Label, alex.CategoryID = "Alex Paycheck", "pay"
+			sam := item("inc-b", usd(2000_00), domain.CadenceMonthly, c.samDue, "chk")
+			sam.Label, sam.CategoryID = "Sam Paycheck", "pay"
+			dep := spend("sam-dep", "chk", c.samPaid, usd(2000_00))
+			dep.Payee, dep.CategoryID = "Sam Paycheck", "pay"
+			kerneltest.Seed(t, f, kernel.Recurring, alex, sam)
+			kerneltest.Seed(t, f, kernel.Transactions, dep)
+
+			// home() has $2,500 + Alex open $3,000 + Sam entered $2,000 = In $5,000, End $7,500.
+			fc := forecast(t, f, day(time.March, 31))
+			if fc.In.Amount != usd(5000_00) || fc.End != usd(c.wantEnd) {
+				t.Errorf("Forecast: In=%s End=%s (want $5,000.00/%s): %+v", fc.In.Amount, fc.End, usd(c.wantEnd), fc.Events)
+			}
+			cal := with(t, f, func(b dues.Book) ([]dues.Due, error) { return b.Between(day(time.March, 1), day(time.March, 31)) })
+			if len(cal) != 2 {
+				t.Fatalf("expected 2 calendar rows, got %+v", cal)
+			}
+			for _, d := range cal {
+				switch d.ItemID {
+				case "inc-a":
+					if d.State != dues.Open || d.TransactionID != "" {
+						t.Errorf("Alex (inc-a) = state %s txn %q, want open with no txn", d.State, d.TransactionID)
+					}
+				case "inc-b":
+					if d.State != dues.Settled || d.TransactionID != "sam-dep" {
+						t.Errorf("Sam (inc-b) = state %s txn %q, want settled with sam-dep", d.State, d.TransactionID)
+					}
+				}
+			}
+		})
+	}
+}

@@ -127,7 +127,7 @@ func (b Book) arrivals() (map[string]string, error) {
 	names, from := payeealias.NewResolver(aliases), b.Today.AddDate(0, 0, -arrivedDays)
 	near := b.Today.AddDate(0, 0, billmatch.DateWindowDays)
 	until := b.arrivalsUntil()
-	var nearOpen []billmatch.Occurrence
+	var nearOpen, allOpen []billmatch.Occurrence
 	var farOpen map[string][]billmatch.Occurrence
 	for _, item := range b.items {
 		if item.Paused || !item.Amount.IsPositive() {
@@ -144,6 +144,7 @@ func (b Book) arrivals() (map[string]string, error) {
 			amount := item.AmountOn(p.Scheduled)
 			occ := billmatch.Occurrence{RecurringID: item.ID, DueDate: p.Scheduled, Day: p.Day, Payee: names.Resolve(item.Label),
 				CategoryID: item.CategoryID, AmountMinor: amount.Amount, Currency: amount.Currency}
+			allOpen = append(allOpen, occ)
 			if !p.Day.After(near) {
 				nearOpen = append(nearOpen, occ)
 				continue
@@ -155,46 +156,67 @@ func (b Book) arrivals() (map[string]string, error) {
 		}
 	}
 	b.came.of, b.came.known = nil, true
-	if len(nearOpen) == 0 && len(farOpen) == 0 {
+	if len(allOpen) == 0 {
 		return nil, nil
 	}
 	// Include entered deposits up to DateWindowDays past the last checked payday so
 	// future-dated paychecks settle their scheduled occurrence instead of double-counting.
+	// Match by payee name across both near and far paydays first so a same-category deposit
+	// never steals another income's named paycheck.
 	txns := b.cameIn(from, until.AddDate(0, 0, billmatch.DateWindowDays), names)
-	if len(nearOpen) > 0 {
-		b.came.of = billmatch.Arrived(nearOpen, txns)
-	}
-	if len(farOpen) > 0 {
-		b.came.of = b.farArrivals(farOpen, txns, b.came.of, names)
-	}
-	return b.came.of, nil
-}
-
-// farArrivals matches paydays beyond DateWindowDays only against unused deposits whose payee or
-// category identifies the same income.
-func (b Book) farArrivals(farOpen map[string][]billmatch.Occurrence, txns []billmatch.Txn, out map[string]string, names *payeealias.Resolver) map[string]string {
+	out := billmatch.ArrivedByPayee(allOpen, txns)
 	used := make(map[string]bool, len(out))
 	for _, txnID := range out {
 		used[txnID] = true
 	}
+	if len(nearOpen) > 0 {
+		out = matchRemaining(out, used, nearOpen, txns, nil)
+	}
+	if len(farOpen) > 0 {
+		out = b.farArrivals(farOpen, txns, out, used, names)
+	}
+	b.came.of = out
+	return b.came.of, nil
+}
+
+// farArrivals matches remaining paydays beyond DateWindowDays only against unused deposits whose
+// payee or category identifies the same income.
+func (b Book) farArrivals(farOpen map[string][]billmatch.Occurrence, txns []billmatch.Txn, out map[string]string, used map[string]bool, names *payeealias.Resolver) map[string]string {
 	for _, id := range slices.Sorted(maps.Keys(farOpen)) {
 		item := b.items[id]
-		var pool []billmatch.Txn
-		for _, t := range txns {
-			if !used[t.ID] && sameIncome(item, t, names) {
-				pool = append(pool, t)
-			}
+		out = matchRemaining(out, used, farOpen[id], txns, func(t billmatch.Txn) bool {
+			return sameIncome(item, t, names)
+		})
+	}
+	return out
+}
+
+func matchRemaining(out map[string]string, used map[string]bool, open []billmatch.Occurrence, txns []billmatch.Txn, keep func(billmatch.Txn) bool) map[string]string {
+	var left []billmatch.Occurrence
+	for _, occ := range open {
+		if _, ok := out[billmatch.Key(occ.RecurringID, occ.DueDate)]; !ok {
+			left = append(left, occ)
 		}
-		if len(pool) == 0 {
+	}
+	if len(left) == 0 {
+		return out
+	}
+	var pool []billmatch.Txn
+	for _, t := range txns {
+		if used[t.ID] || (keep != nil && !keep(t)) {
 			continue
 		}
-		for key, txnID := range billmatch.Arrived(farOpen[id], pool) {
-			if out == nil {
-				out = map[string]string{}
-			}
-			out[key] = txnID
-			used[txnID] = true
+		pool = append(pool, t)
+	}
+	if len(pool) == 0 {
+		return out
+	}
+	for key, txnID := range billmatch.Arrived(left, pool) {
+		if out == nil {
+			out = map[string]string{}
 		}
+		out[key] = txnID
+		used[txnID] = true
 	}
 	return out
 }
