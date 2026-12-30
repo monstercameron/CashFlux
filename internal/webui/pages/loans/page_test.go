@@ -448,6 +448,39 @@ func TestInterestByYearNegativePrincipalAndBiweeklyRowIDs(t *testing.T) {
 	if got := i18n.T(esCtx, "web.loans.month.none"); got != "Nada menos del préstamo" {
 		t.Errorf("es web.loans.month.none = %q", got)
 	}
+
+	apr15 := time.Date(2026, time.April, 15, 0, 0, 0, 0, time.UTC)
+	sameDay := changing(func(p *loans.Page) error {
+		row := loans.Row{AccountID: "sameday", Name: "Same Day Loan", State: loans.Ends, Owed: &owed, Ends: apr15}
+		*p = loans.Page{
+			Today:  time.Date(2026, time.April, 1, 0, 0, 0, 0, time.UTC),
+			Loans:  []loans.Row{row},
+			Answer: loans.Answer{Case: loans.Ends, Loan: "Same Day Loan", Last: apr15, Interest: kernel.Total{Amount: usd(50_00)}},
+			Loan: &loans.Loan{
+				Row:   row,
+				Stops: []loans.Stop{{Extra: usd(0), Pays: usd(500_00), Effect: loans.EndsNow, Ends: apr15, Interest: usd(50_00)}},
+				Years: []loans.Year{{
+					Year: 2026, Interest: usd(50_00), Left: usd(9550_00),
+					Months: []loans.Month{
+						{Day: apr15, Payment: usd(250_00), Interest: usd(50_00), Principal: usd(200_00), Left: usd(9800_00)},
+						{Day: apr15, Payment: usd(250_00), Interest: usd(0), Principal: usd(250_00), Left: usd(9550_00)},
+					},
+				}},
+			},
+		}
+		return nil
+	})
+	ss := open(t, sameDay, "&account=sameday")
+	says(t, ss, "Apr 15")
+	sameRows := ss.QueryAll("li[data-row]")
+	if len(sameRows) != 2 {
+		t.Fatalf("expected 2 same-day rows in loans, got %d", len(sameRows))
+	}
+	sid0, _ := sameRows[0].Attr("data-row")
+	sid1, _ := sameRows[1].Attr("data-row")
+	if sid0 != "2026-04-15" || sid1 != "2026-04-15#2" {
+		t.Errorf("loans same-day row IDs = (%q, %q), want (2026-04-15, 2026-04-15#2)", sid0, sid1)
+	}
 }
 
 func TestLoanThatIsGone(t *testing.T) {

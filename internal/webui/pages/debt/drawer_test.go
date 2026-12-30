@@ -335,4 +335,34 @@ func TestDebtDrawerBiweeklyRowIDsAreUnique(t *testing.T) {
 	if id0 == id1 || id0 != "2026-04-03" || id1 != "2026-04-17" {
 		t.Errorf("drawer biweekly row IDs = (%q, %q), want (2026-04-03, 2026-04-17)", id0, id1)
 	}
+
+	apr15 := time.Date(2026, time.April, 15, 0, 0, 0, 0, time.UTC)
+	sameAPI := detailOverride{books: b, edit: func(d *debt.Detail) {
+		*d = debt.Detail{
+			Row:     debt.Row{AccountID: "sameday", Name: "Same Day Loan"},
+			Today:   time.Date(2026, time.April, 1, 0, 0, 0, 0, time.UTC),
+			State:   debt.InPlan,
+			CanEdit: true,
+			IsLoan:  true,
+			Years: []debt.Year{{
+				Year: 2026, Paid: usd(500_00), Interest: usd(50_00), Left: usd(9550_00),
+				Months: []debt.Month{
+					{Day: apr15, Paid: usd(250_00), Interest: usd(50_00), Left: usd(9800_00)},
+					{Day: apr15, Paid: usd(250_00), Interest: usd(0), Left: usd(9550_00)},
+				},
+			}},
+		}
+	}}
+	ss := b.app.Open(t, "/debt", "/debt?open=sameday", page.Page(sameAPI), page.Copy)
+	ss.Press("button", "2026")
+	says(t, ss, "Apr 15")
+	sameRows := ss.QueryAll(`[role="dialog"] li[data-row]`)
+	if len(sameRows) != 2 {
+		t.Fatalf("expected 2 same-day rows in drawer, got %d", len(sameRows))
+	}
+	sid0, _ := sameRows[0].Attr("data-row")
+	sid1, _ := sameRows[1].Attr("data-row")
+	if sid0 != "2026-04-15" || sid1 != "2026-04-15#2" {
+		t.Errorf("drawer same-day row IDs = (%q, %q), want (2026-04-15, 2026-04-15#2)", sid0, sid1)
+	}
 }
