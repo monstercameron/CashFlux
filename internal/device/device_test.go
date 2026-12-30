@@ -484,6 +484,44 @@ func TestHostileLookFileRejectedAndDamagedLookClamped(t *testing.T) {
 	}
 }
 
+func TestReadBackupMadeUsesHouseholdLocalDay(t *testing.T) {
+	f := home(t)
+	ctx := t.Context()
+	est := time.FixedZone("EST", -5*3600)
+	localNow := time.Date(2026, time.December, 28, 23, 37, 0, 0, est)
+	f.app.SetClock(func() time.Time { return localNow })
+
+	// Seed a backup with an audit entry recorded in UTC at 2026-12-29T04:37:00Z (= 2026-12-28 23:37 EST).
+	dsJSON := `{"schemaVersion":3,"accounts":[],"transactions":[],"auditEntries":[{"id":"a1","at":"2026-12-29T04:37:00Z","command":"test"}]}`
+	env := `{"schemaVersion":1,"datasets":[` + strconv.Quote(dsJSON) + `],"workspaceRegistry":"{\"workspaces\":[{\"id\":\"default\",\"name\":\"Household\"}],\"activeId\":\"default\"}"}`
+	in := f.read(t, []byte(env), "")
+	if got := in.Made.Format(time.DateOnly); got != "2026-12-28" {
+		t.Errorf("Incoming.Made = %v (%s), want 2026-12-28", in.Made, got)
+	}
+	// Accept and verify Restored.Made preserves the exact UTC instant so converting In(EST) stays 2026-12-28 (not Dec 27!).
+	must(t, with(f.Accept, in.ID))
+	raw, _ := f.app.GetSettingKV("cashflux:restored")
+	note := settings.RestoredSince(nil, map[string]string{"cashflux:restored": raw})
+	if note.Made.IsZero() {
+		t.Fatalf("Restored.Made is zero (raw=%q)", raw)
+	}
+	if got := note.Made.In(est).Format(time.DateOnly); got != "2026-12-28" {
+		t.Errorf("Restored.Made.In(EST) = %v (%s), want 2026-12-28", note.Made, got)
+	}
+	if !note.Made.Equal(time.Date(2026, time.December, 29, 4, 37, 0, 0, time.UTC)) {
+		t.Errorf("Restored.Made = %v, want exact instant 2026-12-29T04:37:00Z", note.Made)
+	}
+
+	// CopyFile filename also uses the household's local timezone for UTC copy timestamps.
+	f.drawer.values["cashflux:checkpoints"] = `[{"id":"cp-utc","at":"2026-12-29T04:37:00Z","label":"Import","size":2}]`
+	f.drawer.values["cashflux:checkpoint-data:cp-utc"] = dsJSON
+	cf, err := f.CopyFile(ctx, "cp-utc")
+	ok(t, err)
+	if cf.Name != "cashflux-copy-2026-12-28.json" {
+		t.Errorf("CopyFile name = %q, want cashflux-copy-2026-12-28.json", cf.Name)
+	}
+}
+
 // The list for a spreadsheet names accounts and categories. Their ids alone say nothing to a person.
 func TestTheListForASpreadsheetHasNames(t *testing.T) {
 	f := home(t)

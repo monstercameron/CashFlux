@@ -16,6 +16,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/backup"
 	"github.com/monstercameron/CashFlux/internal/cryptobox"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/docfile"
 	"github.com/monstercameron/CashFlux/internal/jsondepth"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -37,6 +38,7 @@ const (
 // incoming is a file that was read. Its datasets hold nothing that belongs to a device.
 type incoming struct {
 	settings.Incoming
+	madeAt time.Time // exact UTC instant for Restored.Made so TZ conversion never shifts a plain day
 	books  []incomingBook
 	openID string // the workspace that was open when the backup was made
 	look   lookFile
@@ -56,6 +58,8 @@ func (d *Device) Read(_ context.Context, _ string, data []byte, passphrase strin
 			return settings.Incoming{}, err
 		}
 		in.ID = newID()
+		in.madeAt = in.Made
+		in.Made = dateutil.RecordedDay(in.Made, d.app.ClockNow())
 		books, err := d.books()
 		if err != nil {
 			return settings.Incoming{}, err
@@ -422,7 +426,7 @@ func (d *Device) take(in *incoming) (*settings.Copy, error) {
 			}
 			continue
 		}
-		book.ds = d.restored(book.ds, in.Made)
+		book.ds = d.restored(book.ds, in.madeAt)
 		if err := d.replace(&keep, books, book, values); err != nil {
 			return nil, err
 		}
@@ -446,7 +450,7 @@ func (d *Device) take(in *incoming) (*settings.Copy, error) {
 		if leaving {
 			replaced = "" // it is new, or replace has noted it
 		}
-		err = d.enter(replaced, d.restored(adopt(next.ds, here), in.Made), values)
+		err = d.enter(replaced, d.restored(adopt(next.ds, here), in.madeAt), values)
 	} else if err = d.save(values); err == nil {
 		clear(d.sizes)
 	}

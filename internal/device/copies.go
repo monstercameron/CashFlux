@@ -413,7 +413,7 @@ func (d *Device) CopyFile(ctx context.Context, copyID string) (settings.File, er
 		}
 		left := d.fill(ctx, ds.Artifacts)
 		data, err := store.Export(portable(ds))
-		return settings.File{ID: newID(), Name: "cashflux-copy-" + from.At.Format(time.DateOnly) + ".json", Type: jsonType, Data: data, Left: left}, err
+		return settings.File{ID: newID(), Name: "cashflux-copy-" + from.At.In(d.app.ClockNow().Location()).Format(time.DateOnly) + ".json", Type: jsonType, Data: data, Left: left}, err
 	})
 }
 
