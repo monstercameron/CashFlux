@@ -99,6 +99,9 @@ func by[T any](parse func(raw string) (T, error)) func(raw string) error {
 
 // preferences also refuses a payday that is no day: weeks would be counted from another one than the saved.
 func preferences(raw string) error {
+	if !strings.HasPrefix(strings.TrimSpace(raw), "{") {
+		return kernel.ErrNotFound
+	}
 	var p prefs.Prefs
 	if err := json.Unmarshal([]byte(raw), &p); err != nil {
 		return err

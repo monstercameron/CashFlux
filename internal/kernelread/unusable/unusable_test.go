@@ -28,6 +28,7 @@ func TestSavedValuesThatNobodyCanRead(t *testing.T) {
 		word              unusable.Word // empty for one that is fine
 	}{
 		{"settingskv", "cashflux:prefs", `{"weekStart":"monday"`, unusable.Preferences},
+		{"settingskv", "cashflux:prefs", `null`, unusable.Preferences},
 		{"settingskv", "cashflux:prefs", `{"weekStart":"monday"}`, ""},
 		{"settingskv", "cashflux:prefs", `{"payCycleAnchor":"soon"}`, unusable.Preferences},
 		{"appkv", "cashflux:occurrences:paid", `[1]`, unusable.PaidBills},

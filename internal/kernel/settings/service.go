@@ -117,6 +117,9 @@ func setPreferences(tx *kernel.Tx, values map[string]any) error {
 		if err := json.Unmarshal([]byte(raw), &stored); err != nil {
 			return fmt.Errorf("read preferences: %w", err)
 		}
+		if stored == nil {
+			stored = make(map[string]json.RawMessage)
+		}
 	}
 	for name, value := range values {
 		if value == nil {

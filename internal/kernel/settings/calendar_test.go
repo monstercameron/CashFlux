@@ -111,3 +111,23 @@ func TestDatesAreThoseOfThePerson(t *testing.T) {
 	f.Identity.Become(domain.RoleViewer)
 	shows("somebody else uses the app", "eu", "eu")
 }
+
+func TestSetPreferencesHandlesJSONNullWithoutPanic(t *testing.T) {
+	f, api, _ := household(t)
+	f.Unreadable("damaged preferences JSON null")
+	f.Store.Write(t, "settingskv", "cashflux:prefs", "null")
+
+	wrong, err := api.Unusable(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(wrong) != 1 || wrong[0].ID != "cashflux:prefs" {
+		t.Errorf("Unusable() = %+v, want cashflux:prefs reported", wrong)
+	}
+	if _, err := api.SetWeekStart(t.Context(), settings.WeekMonday); err != nil {
+		t.Fatalf("SetWeekStart on null prefs failed: %v", err)
+	}
+	if got := must(t, api.Calendar).WeekStart; got != settings.WeekMonday {
+		t.Errorf("WeekStart = %q, want %q", got, settings.WeekMonday)
+	}
+}
