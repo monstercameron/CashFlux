@@ -75,6 +75,7 @@ func TestEmptyHouseholdMissingCommands(t *testing.T) {
 	for name, err := range map[string]error{
 		"edit":              dropRec(api.Edit(ctx, accounts.Edit{Draft: accounts.Draft{ID: "missing"}})),
 		"setBalance":        dropRec(api.SetBalance(ctx, "missing", accounts.BalanceUpdate{EntryID: "b1", Target: usd(0)})),
+		"removeValuation":   dropRec(api.RemoveValuation(ctx, "missing", day(1))),
 		"setArchived":       dropRec(api.SetArchived(ctx, "missing", true)),
 		"remove":            dropRec(api.Remove(ctx, "missing")),
 		"setMemberDefault":  dropRec(api.SetMemberDefault(ctx, "missing")),
@@ -202,6 +203,9 @@ func TestViewerQueriesAndMonthlySweep(t *testing.T) {
 	}
 	if _, err := api.RunMonthlySweep(ctx, ""); !errors.Is(err, kernel.ErrForbidden) {
 		t.Errorf("viewer RunMonthlySweep: %v", err)
+	}
+	if _, err := api.RemoveValuation(ctx, "checking", day(1)); !errors.Is(err, kernel.ErrForbidden) {
+		t.Errorf("viewer RemoveValuation: %v", err)
 	}
 }
 

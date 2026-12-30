@@ -47,6 +47,9 @@ type API interface {
 	// for those. What is typed for the day itself after its balance was read comes on top. Only the balance of
 	// today marks the account as checked today.
 	SetBalance(ctx context.Context, accountID string, update BalanceUpdate) (kernel.Receipt, error)
+	// RemoveValuation deletes a dated market valuation from a property, vehicle, or investment
+	// account while keeping any other dated valuations intact.
+	RemoveValuation(ctx context.Context, accountID string, day time.Time) (kernel.Receipt, error)
 
 	// SetArchived puts an account away or brings it back. Its history and any default that names
 	// it stay, so restoring it restores those choices.

@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/plainname"
 	"github.com/monstercameron/CashFlux/internal/provisional"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/repay"
@@ -26,14 +27,18 @@ type Balance struct {
 	Account   string
 	// Debt is set for an account meant for money owed, whichever way it stands now.
 	Debt bool
+	// Valued is set for a property, vehicle, or investment account tracked by market value.
+	Valued bool
 	// Day is the day the amounts are for. Transactions after it do not count. Earlier is set when it is before today.
 	Day     time.Time
 	Earlier bool
 	Now     money.Money
 	// Target and Difference are what a correction leads to and by how much it moves the balance.
-	// They repeat Now and zero when nothing is asked for.
+	// They repeat Now and zero when nothing is asked for. ChangeBPS is the percentage move in
+	// basis points (100 = 1.0%) when Now is positive.
 	Target     money.Money
 	Difference money.Money
+	ChangeBPS  *int64
 	// Corrections is how many corrections the day has, which a new one replaces, and Entry is the new one. It
 	// differs from Difference when it stands in for another, and is zero when the
 	// transactions and the corrections of earlier days give the balance.
@@ -159,7 +164,10 @@ func checkUnsigned(field, currency string, amount money.Money) error {
 // from storage, so PreviewEdit can simulate the exact effect of correct before saving.
 func planCorrection(account domain.Account, transactions []domain.Transaction, update *BalanceUpdate, today time.Time) (correction, error) {
 	convention := reconcile.ConventionFor(account)
-	out := correction{Balance: Balance{AccountID: account.ID, Account: account.Name, Debt: account.IsLiability(), Day: dateutil.DayStart(today)}}
+	out := correction{Balance: Balance{
+		AccountID: account.ID, Account: account.Name, Debt: account.IsLiability(),
+		Valued: isMarketValued(account), Day: dateutil.DayStart(today),
+	}}
 	if update != nil {
 		signed := *update
 		if update = &signed; update.Owed {
@@ -202,6 +210,9 @@ func planCorrection(account domain.Account, transactions []domain.Transaction, u
 	}
 	out.Target = money.New(update.Target.Amount, account.Currency)
 	if out.Difference, err = out.Target.Sub(out.Now); err == nil {
+		if out.Valued {
+			out.ChangeBPS = valuationBPS(out.Difference.Amount, out.Now.Amount)
+		}
 		err = out.plan(account, transactions, *update, out.Day.Equal(dateutil.DayStart(today)))
 	}
 	if err != nil {
@@ -227,7 +238,11 @@ func (c *correction) plan(account domain.Account, transactions []domain.Transact
 	if err != nil {
 		return err
 	}
-	now.Minor, now.Text = c.Target.Amount, update.Description
+	desc := plainname.Clean(update.Description)
+	if len(desc) > domain.LongestText {
+		desc = desc[:domain.LongestText]
+	}
+	now.Minor, now.Text = c.Target.Amount, desc
 	c.said = provisional.With(said, now)
 	if next := slices.IndexFunc(c.said, func(s domain.SaidBalance) bool { return s.Day.After(now.Day) }); next >= 0 {
 		c.Until = c.said[next].Day

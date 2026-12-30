@@ -221,6 +221,9 @@ PreviewBalance(ctx context.Context, accountID string, update BalanceUpdate) (Bal
 // for those. What is typed for the day itself after its balance was read comes on top. Only the balance of
 // today marks the account as checked today.
 SetBalance(ctx context.Context, accountID string, update BalanceUpdate) (kernel.Receipt, error)
+// RemoveValuation deletes a dated market valuation from a property, vehicle, or investment
+// account while keeping any other dated valuations intact.
+RemoveValuation(ctx context.Context, accountID string, day time.Time) (kernel.Receipt, error)
 
 // SetArchived puts an account away or brings it back. Its history and any default that names
 // it stay, so restoring it restores those choices.
@@ -365,14 +368,18 @@ AccountIDstring
 Accountstring
 // Debt is set for an account meant for money owed, whichever way it stands now.
 Debtbool
+// Valued is set for a property, vehicle, or investment account tracked by market value.
+Valuedbool
 // Day is the day the amounts are for. Transactions after it do not count. Earlier is set when it is before today.
 Daytime.Time
 Earlierbool
 Nowmoney.Money
 // Target and Difference are what a correction leads to and by how much it moves the balance.
-// They repeat Now and zero when nothing is asked for.
+// They repeat Now and zero when nothing is asked for. ChangeBPS is the percentage move in
+// basis points (100 = 1.0%) when Now is positive.
 Targetmoney.Money
 Differencemoney.Money
+ChangeBPS*int64
 // Corrections is how many corrections the day has, which a new one replaces, and Entry is the new one. It
 // differs from Difference when it stands in for another, and is zero when the
 // transactions and the corrections of earlier days give the balance.
@@ -545,8 +552,16 @@ type Details struct {
 Row
 // Debt is set when the account is money owed.
 Debtbool
+// Valued is set for market-valued accounts (property, vehicle, or investment).
+Valuedbool
 // Standing says in what sense the account holds its amount, or nil when that is not known.
 Standing*Standing
+// Valuations is the newest-first market valuation history for Valued accounts.
+Valuations[]Valuation
+// TotalGain and TotalGainBPS report overall unrealized market change from opening value to
+// the latest valuation, excluding cash transfers on investment accounts.
+TotalGain*money.Money
+TotalGainBPS*int64
 FormForm
 // Concerns are what needs attention in this account, worst first.
 Concerns[]Concern
@@ -1164,6 +1179,20 @@ Spent, Valuedbool
 // Limited is set for what can have a credit limit. Lockable is set for accounts that can be
 // locked until a day; saving ignores a lock day on all others.
 Limited, Lockablebool
+}
+type Valuation struct {
+Daytime.Time
+Valuemoney.Money
+// Change is how much the market value moved since the previous valuation point, excluding
+// cash transfers or payments booked in between. Zero on the starting value row.
+Changemoney.Money
+// ChangeBPS is the market change in basis points (100 = 1.0%) relative to the prior value,
+// or nil when the prior value is not positive or this is the starting value.
+ChangeBPS*int64
+// Source is where the estimate came from (e.g. "Zillow", "KBB", "Appraisal", "Statement").
+Sourcestring
+// Starting is true for the account's initial opening value (edited via the account itself).
+Startingbool
 }
 type View struct {
 // By is how the accounts are grouped. Empty is the way chosen last, or else the household's

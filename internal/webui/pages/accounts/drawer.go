@@ -193,7 +193,12 @@ var titles = map[string]string{
 func (p *page) drawerTitle(ctx context.Context, at panel) kit.Text {
 	switch {
 	case at.verb == confirmVerb:
-		return kit.Msg("web.accounts.update")
+		return kit.Fn(func(t *rx.Track) string {
+			if check, ok := p.check(t, at.id); ok && check.Valued {
+				return kit.Msg("web.accounts.value.update").Getter(ctx)(t)
+			}
+			return kit.Msg("web.accounts.update").Getter(ctx)(t)
+		})
 	case at.verb == editVerb:
 		return kit.Fn(func(t *rx.Track) string {
 			loaded, _ := p.opened.Get(t)

@@ -32,9 +32,17 @@ type Details struct {
 	Row
 	// Debt is set when the account is money owed.
 	Debt bool
+	// Valued is set for market-valued accounts (property, vehicle, or investment).
+	Valued bool
 	// Standing says in what sense the account holds its amount, or nil when that is not known.
 	Standing *Standing
-	Form     Form
+	// Valuations is the newest-first market valuation history for Valued accounts.
+	Valuations []Valuation
+	// TotalGain and TotalGainBPS report overall unrealized market change from opening value to
+	// the latest valuation, excluding cash transfers on investment accounts.
+	TotalGain    *money.Money
+	TotalGainBPS *int64
+	Form         Form
 	// Concerns are what needs attention in this account, worst first.
 	Concerns []Concern
 
@@ -277,6 +285,9 @@ func (b *books) details(account domain.Account, own []domain.Transaction, months
 		}
 	}
 	if err := b.month(account, own, &out); err != nil {
+		return Details{}, err
+	}
+	if err := b.valuations(account, own, &out); err != nil {
 		return Details{}, err
 	}
 	out.Aside = slices.Clone(b.asideIn(account))

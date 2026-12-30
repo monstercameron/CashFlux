@@ -261,6 +261,23 @@ func commandCasesPart1() map[string]cmdCase {
 				})
 			},
 		},
+		"Accounts.RemoveValuation": {
+			prepare: func(t *testing.T, env *cmdEnv) {
+				ok(t, env.app.Store().PutAccount(domain.Account{
+					ID: "a-home", Name: "Residence", Class: domain.ClassAsset, Type: domain.TypeProperty,
+					Currency: "USD", OpeningBalance: usd(200_000_00), BalanceAsOf: today.AddDate(0, -1, 0),
+					OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
+				}))
+				ok(t, env.app.AfterReversal())
+				_, err := env.host.Accounts.SetBalance(t.Context(), "a-home", accounts.BalanceUpdate{
+					EntryID: "val-1", Target: usd(210_000_00), Day: today.AddDate(0, 0, -2), Description: "Appraisal",
+				})
+				ok(t, err)
+			},
+			run: func(t *testing.T, env *cmdEnv) (kernel.Receipt, error) {
+				return env.host.Accounts.RemoveValuation(t.Context(), "a-home", today.AddDate(0, 0, -2))
+			},
+		},
 		"Accounts.RepairDebt": {
 			prepare: func(t *testing.T, env *cmdEnv) {
 				ok(t, env.app.Store().PutAccount(domain.Account{

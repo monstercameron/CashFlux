@@ -83,10 +83,17 @@ func (p *page) message(ctx context.Context, d accounts.Details) string {
 // leave out is named, so that nobody reads that nothing came in when a transfer did.
 func flow(ctx context.Context, d accounts.Details) string {
 	if d.Change == nil {
+		if overall := overallValuationSays(ctx, d); overall != "" {
+			return overall
+		}
 		return strings.Join(flowSays(ctx, d), " ")
 	}
 	gain := d.Gain()
-	return i18n.T(ctx, "web.accounts.change."+string(gain.Kind), i18n.Str("amount", design.AmountText(gain.Amount)))
+	monthSays := i18n.T(ctx, "web.accounts.change."+string(gain.Kind), i18n.Str("amount", design.AmountText(gain.Amount)))
+	if overall := overallValuationSays(ctx, d); overall != "" {
+		return monthSays + " " + overall
+	}
+	return monthSays
 }
 
 func flowSays(ctx context.Context, d accounts.Details) []string {
