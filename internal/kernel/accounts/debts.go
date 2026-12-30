@@ -243,8 +243,10 @@ func readDebts(r kernel.Reader, unsynced bool) ([]debtsign.Records, error) {
 	}
 	home.Rates = settings.RatesIn(settings.BaseCurrency)
 	payments := home.Payments()
+	flowScanned := home.FlowScanned()
 	for i := range out {
 		out[i].Payments = payments
+		out[i].FlowScanned = flowScanned[out[i].Account.ID]
 	}
 	for i := range home.Rows {
 		size[home.Rows[i].AccountID]++

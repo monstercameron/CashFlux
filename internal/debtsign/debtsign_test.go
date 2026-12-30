@@ -374,3 +374,57 @@ func TestCrossCurrencyPaymentToleranceBoundary(t *testing.T) {
 		t.Errorf("cross-currency difference >5%% falsely detected as payment: %v", got)
 	}
 }
+
+func TestFlowBookedScannedCardKeepsPurchaseAndPaymentSigns(t *testing.T) {
+	shopCat := domain.Category{ID: "shop", Name: "Shopping", Kind: domain.KindExpense}
+	withCat := func(t *domain.Transaction) { t.CategoryID = "shop" }
+	payDesc := func(t *domain.Transaction) { t.Desc = "Credit card payment"; t.ExcludeFromReports = true }
+	// Positive-owed card whose scanned statement rows already used flow signs (negative charges,
+	// positive payments) followed by a balance checkpoint bringing the balance to $350.00 owed.
+	rows := []domain.Transaction{
+		row("buy1", 5, -500_00, statement, withCat),
+		row("buy2", 8, -150_00, statement, withCat),
+		row("pay1", 10, 400_00, statement, payDesc),
+		row("chk", 20, -400_00, correction),
+	}
+	acct := card() // openingBalance = +1000_00; sum = 1000 - 500 - 150 + 400 - 400 = +350_00 owed
+	h := debtsign.Household{
+		Accounts:   []domain.Account{acct},
+		Rows:       rows,
+		Categories: []domain.Category{shopCat},
+	}
+	flow := h.FlowScanned()
+	if !flow[acct.ID] {
+		t.Fatalf("FlowScanned() = %v, want card marked true", flow)
+	}
+	out := converted(t, debtsign.Records{
+		Account:     acct,
+		Rows:        rows,
+		Payments:    h.Payments(),
+		FlowScanned: flow[acct.ID],
+	}, debtsign.Undecided)
+	// Purchases stay negative, payment stays positive, checkpoint absorbs the sign shift,
+	// and the ending balance stays -$350.00 ($350.00 owed).
+	if got := amounts(out.Rows[:3]); !slices.Equal(got, []int64{-500_00, -150_00, 400_00}) {
+		t.Fatalf("scanned amounts flipped: got %v, want [-50000 -15000 40000]", got)
+	}
+	if out.After != usd(-350_00) || out.Before != usd(-350_00) {
+		t.Fatalf("balance before=%v after=%v, want -35000 USD", out.Before, out.After)
+	}
+	// Idempotency: FlowScanned still detects the converted account identically on a second pass.
+	h2 := debtsign.Household{Accounts: []domain.Account{out.Account}, Rows: out.Rows, Categories: []domain.Category{shopCat}}
+	if !h2.FlowScanned()[acct.ID] {
+		t.Fatal("FlowScanned() should remain true after conversion")
+	}
+
+	// Contrast: a traditional positive-owed scanned card (positive charges, negative refund) stays false.
+	oldStyle := []domain.Transaction{
+		row("c1", 5, 200_00, statement, withCat),
+		row("c2", 6, 100_00, statement, withCat),
+		row("ref", 7, -30_00, statement, withCat),
+	}
+	hOld := debtsign.Household{Accounts: []domain.Account{acct}, Rows: oldStyle, Categories: []domain.Category{shopCat}}
+	if hOld.FlowScanned()[acct.ID] {
+		t.Fatal("positive-charge scanned card must not be flagged as FlowScanned")
+	}
+}

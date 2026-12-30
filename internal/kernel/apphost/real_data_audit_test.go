@@ -64,6 +64,24 @@ func TestExternalDatasetBenchmark(t *testing.T) {
 		t.Logf("AREA %-28s OK (%s)", name, time.Since(start).Round(time.Microsecond))
 	}
 
+	// Run the same startup debt-sign conversion that internal/routines/debts.go runs on browser boot.
+	measure("Accounts.DebtRepairs+Repair", func() error {
+		rep, err := host.Accounts.DebtRepairs(ctx, accounts.DebtQuery{Scope: accounts.OpenDebts})
+		if err != nil {
+			return err
+		}
+		for _, row := range rep.Rows {
+			t.Logf("  debt-repair[%s] state=%v before=%v after=%v", row.Account, row.State, row.Before, row.After)
+			if row.State == accounts.DebtReady {
+				exp := row.Full.After
+				if _, err := host.Accounts.RepairDebt(ctx, row.AccountID, accounts.DebtRepair{Copy: "bench-copy", Expected: &exp}); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+
 	measure("Accounts.Page", func() error {
 		p, err := host.Accounts.Page(ctx, accounts.View{})
 		if err == nil {

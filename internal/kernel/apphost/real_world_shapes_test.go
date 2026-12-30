@@ -69,10 +69,12 @@ func TestRealWorldTransactionShapesAcrossAllAreas(t *testing.T) {
 			{ID: "g-emg", Name: "Emergency Fund", TargetAmount: usd(15_000_00), CurrentAmount: usd(4_000_00), OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared},
 		},
 		Transactions: []domain.Transaction{
-			// Regular income and spending.
+			// Regular income and spending (including flow-booked scanned credit card purchases/payments + checkpoint).
 			{ID: "t-pay-aug", AccountID: "chk", Date: on(time.August, 14), Desc: "Employer Payroll", CategoryID: "cat-pay", Amount: usd(4_000_00)},
-			{ID: "t-food-aug", AccountID: "card", Date: on(time.August, 15), Desc: "Corner Market", CategoryID: "cat-food", Amount: usd(-240_00)},
-			{ID: "t-ref-aug", AccountID: "card", Date: on(time.August, 16), Desc: "Corner Market Credit", CategoryID: "cat-food", Amount: usd(40_00)},
+			{ID: "t-food-aug", AccountID: "card", Date: on(time.August, 15), Desc: "Corner Market", CategoryID: "cat-food", Amount: usd(-240_00), Source: domain.TxnSourceScanned},
+			{ID: "t-ref-aug", AccountID: "card", Date: on(time.August, 16), Desc: "PayPal - Corner Market", CategoryID: "cat-food", Amount: usd(40_00), Source: domain.TxnSourceScanned, MoneyBack: true},
+			{ID: "t-card-pay", AccountID: "card", Date: on(time.August, 17), Desc: "Credit card payment", Amount: usd(300_00), Source: domain.TxnSourceScanned, ExcludeFromReports: true},
+			{ID: "t-card-chk", AccountID: "card", Date: on(time.August, 18), Desc: "Balance checkpoint", Amount: usd(-200_00), Source: domain.TxnSourceManual, ExcludeFromReports: true, BalanceCheckpointAt: on(time.August, 18)},
 			// Legacy v1 market & balance adjustments saved WITHOUT BalanceCheckpointAt.
 			{ID: "adj-prop", AccountID: "prop", Date: on(time.August, 17), Desc: "Balance adjustment", Amount: usd(25_000_00), ExcludeFromReports: true, Tags: []string{"account-adjustment", "offset"}},
 			{ID: "adj-veh", AccountID: "veh", Date: on(time.August, 17), Desc: "Balance adjustment", Amount: usd(-1_500_00), ExcludeFromReports: true, Tags: []string{"account-adjustment", "offset"}},
@@ -104,6 +106,35 @@ func TestRealWorldTransactionShapesAcrossAllAreas(t *testing.T) {
 		t.Fatalf("apphost.New: %v", err)
 	}
 	ctx := t.Context()
+
+	// 0. Run startup debt-sign conversion (just as browser routines do) and verify flow-booked
+	// scanned credit card purchases stay negative expenses (never flipped to positive income).
+	rep, err := host.Accounts.DebtRepairs(ctx, accounts.DebtQuery{Scope: accounts.OpenDebts})
+	if err != nil {
+		t.Fatalf("DebtRepairs: %v", err)
+	}
+	for _, row := range rep.Rows {
+		if row.State == accounts.DebtReady {
+			exp := row.Full.After
+			if _, err := host.Accounts.RepairDebt(ctx, row.AccountID, accounts.DebtRepair{Copy: "test-copy", Expected: &exp}); err != nil {
+				t.Fatalf("RepairDebt(%s): %v", row.AccountID, err)
+			}
+		}
+	}
+	foodDet, err := host.Transactions.Transaction(ctx, "t-food-aug")
+	if err != nil {
+		t.Fatalf("Transaction(t-food-aug): %v", err)
+	}
+	if foodDet.Flow != transactions.Out || foodDet.Amount.Amount != -240_00 {
+		t.Fatalf("scanned credit card purchase flipped after debt repair: Flow=%v Amount=%v, want Out -24000", foodDet.Flow, foodDet.Amount)
+	}
+	refDet, err := host.Transactions.Transaction(ctx, "t-ref-aug")
+	if err != nil {
+		t.Fatalf("Transaction(t-ref-aug): %v", err)
+	}
+	if refDet.Payee != "Corner Market" {
+		t.Fatalf("PayPal - Corner Market normalized to %q, want %q", refDet.Payee, "Corner Market")
+	}
 
 	// 1. Legacy v1 market/balance adjustments must NOT show up as money in or spent on single-account views.
 	for _, acctID := range []string{"prop", "veh", "mort"} {
