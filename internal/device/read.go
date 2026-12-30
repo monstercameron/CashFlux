@@ -232,11 +232,14 @@ func readJSON(text []byte) (incoming, error) {
 		return readBook(text)
 	case has("cashfluxLook"):
 		var look lookFile
-		if json.Unmarshal(text, &look) != nil {
+		if json.Unmarshal(text, &look) != nil || look.CashFluxLook < 1 {
 			return incoming{}, invalid("", settings.ProblemDamaged)
 		}
 		if look.CashFluxLook > 1 {
 			return incoming{}, invalid("", settings.ProblemNewer)
+		}
+		if _, _, err := parseLookFile(look, func(string) string { return "" }); err != nil {
+			return incoming{}, err
 		}
 		return incoming{Incoming: settings.Incoming{Kind: settings.IncomingLook}, look: look}, nil
 	case has("accounts") && has("transactions"), has("schemaVersion"):
@@ -363,20 +366,25 @@ func (d *Device) Accept(ctx context.Context, incomingID string) (*settings.Copy,
 	return kept, err
 }
 
-func (d *Device) takeLook(file lookFile) error {
+func parseLookFile(file lookFile, value func(string) string) (string, json.RawMessage, error) {
 	values := map[string]string{theme.ThemeKey: string(file.Theme)}
 	if values[theme.ThemeKey] == "null" {
 		values[theme.ThemeKey] = ""
 	}
 	theme.CheckSaved(values)
-	look, err := settings.LookFromFile(string(file.Look), values[theme.ThemeKey], d.setting)
+	look, err := settings.LookFromFile(string(file.Look), values[theme.ThemeKey], value)
+	return values[theme.ThemeKey], look, err
+}
+
+func (d *Device) takeLook(file lookFile) error {
+	themeRaw, look, err := parseLookFile(file, d.setting)
 	if err != nil {
 		return err
 	}
-	if values[theme.ThemeKey] == "" {
+	if themeRaw == "" {
 		err = d.app.DeleteSettingKV(themeKey)
 	} else {
-		err = d.app.SetSettingKV(themeKey, values[theme.ThemeKey])
+		err = d.app.SetSettingKV(themeKey, themeRaw)
 	}
 	if err != nil {
 		return err

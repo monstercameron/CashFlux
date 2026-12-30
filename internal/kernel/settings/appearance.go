@@ -125,7 +125,13 @@ func LookForFile(value func(name string) string) (json.RawMessage, error) {
 // earlier version does not say how large the text is and whether there is movement: those stay as value has them.
 func LookFromFile(look, theme string, value func(name string) string) (json.RawMessage, error) {
 	var saved savedLook
-	if json.Unmarshal([]byte(look), &saved) != nil {
+	savedScale := 0
+	hasLook := strings.TrimSpace(look) != "" && strings.TrimSpace(look) != "null"
+	if hasLook {
+		if err := json.Unmarshal([]byte(look), &saved); err != nil {
+			return nil, invalid("", ProblemDamaged)
+		}
+	} else {
 		saved = earlierLook(theme)
 	}
 	if saved.Scale == 0 {
@@ -134,6 +140,21 @@ func LookFromFile(look, theme string, value func(name string) string) (json.RawM
 			return nil, err
 		}
 		saved.Scale, saved.Compact, saved.Still = now.Scale, now.Compact, now.Still
+		savedScale = now.Scale
+	}
+	if hasLook {
+		checked, err := (Look{
+			Theme: saved.Theme, Accent: saved.Accent, Corners: saved.Corners,
+			Typeface: saved.Typeface, Own: saved.Own, Scale: saved.Scale,
+			Compact: saved.Compact, Still: saved.Still,
+		}).clean(savedScale)
+		if err != nil {
+			return nil, invalid("", ProblemDamaged)
+		}
+		if err := refuseFaint(Look{}, checked); err != nil {
+			return nil, invalid("", ProblemDamaged)
+		}
+		return json.Marshal(checked.saved())
 	}
 	return json.Marshal(saved.read().saved())
 }
@@ -151,7 +172,11 @@ func (l savedLook) with(p prefs.Prefs) savedLook {
 
 // read returns what can be used of a whole look.
 func (l savedLook) read() Look {
-	look := Look{Scale: l.Scale, Compact: l.Compact, Still: l.Still}
+	scale := l.Scale
+	if scale < prefs.ScaleMin || scale > prefs.ScaleMax {
+		scale = prefs.ScaleDefault
+	}
+	look := Look{Scale: scale, Compact: l.Compact, Still: l.Still}
 	if accent, ok := colour(l.Accent); ok {
 		look.Accent = accent
 	}
@@ -166,10 +191,23 @@ func (l savedLook) read() Look {
 	}
 	if l.Own != nil {
 		if own, bad := l.Own.clean(); len(bad) == 0 {
-			look.Own = &own
+			candidate := look
+			candidate.Own = &own
+			if ownReadable(candidate) {
+				look.Own = &own
+			}
 		}
 	}
 	return look
+}
+
+func ownReadable(look Look) bool {
+	for _, c := range look.contrasts() {
+		if c.Field != "accent" && !c.Enough {
+			return false
+		}
+	}
+	return true
 }
 
 func (c Corners) valid() bool { return c == CornersSoft || c == CornersSquare || c == CornersRound }

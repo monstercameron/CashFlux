@@ -462,6 +462,28 @@ func TestLookFileImportChecksThemeValues(t *testing.T) {
 	}
 }
 
+func TestHostileLookFileRejectedAndDamagedLookClamped(t *testing.T) {
+	f := home(t)
+	ctx := t.Context()
+	damaged := ": " + settings.ProblemDamaged
+	for name, raw := range map[string]string{
+		"version zero":      `{"cashfluxLook":0,"look":{"scale":100}}`,
+		"negative version":  `{"cashfluxLook":-1,"look":{"scale":100}}`,
+		"huge scale":        `{"cashfluxLook":1,"look":{"scale":999999}}`,
+		"tiny scale":        `{"cashfluxLook":1,"look":{"scale":1}}`,
+		"black on black":    `{"cashfluxLook":1,"look":{"scale":100,"own":{"light":{"page":"#000000","panel":"#000000","text":"#000000","quiet":"#000000","moneyIn":"#000000","wrong":"#000000"},"dark":{"page":"#000000","panel":"#000000","text":"#000000","quiet":"#000000","moneyIn":"#000000","wrong":"#000000"}}}}`,
+		"faint accent":      `{"cashfluxLook":1,"look":{"scale":100,"accent":"#ffff00"}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := f.Read(ctx, "look.json", []byte(raw), "")
+			refused(t, err, damaged)
+		})
+	}
+	if _, there := f.app.GetSettingKV("cashflux:look"); there {
+		t.Fatal("hostile look was stored")
+	}
+}
+
 // The list for a spreadsheet names accounts and categories. Their ids alone say nothing to a person.
 func TestTheListForASpreadsheetHasNames(t *testing.T) {
 	f := home(t)
