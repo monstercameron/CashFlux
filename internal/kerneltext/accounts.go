@@ -6,7 +6,6 @@ package kerneltext
 var accounts = texts{
 	"accounts.archive":                  "Archive",
 	"accounts.restore":                  "Restore",
-	"accounts.move-to-bills":            "Move to Bills & recurring",
 	"accounts.problem.notBill":          "Only legacy bill accounts can be moved to Bills & recurring.",
 	"accounts.problem.billName":         "Give the bill a name.",
 	"accounts.problem.billAmount":       "Enter a bill amount greater than zero in this account's currency.",

@@ -121,6 +121,7 @@ func (e *madeUp) Compare(_ context.Context, id string, ticked []string) (duplica
 		ticked = s.first
 	}
 	out := s.Comparison
+	out.Copies = slices.Clone(out.Copies)
 	out.Today, out.CanEdit, out.Ticked, out.Lines = today, true, nil, s.lines()
 	for _, entry := range out.Entries {
 		if ticked == nil || slices.Contains(ticked, entry.TransactionID) {

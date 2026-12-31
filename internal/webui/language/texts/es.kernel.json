@@ -1,7 +1,6 @@
 {
 	"kernel": {
 		"accounts.archive": "Archivar",
-		"accounts.move-to-bills": "Mover a Facturas y pagos periódicos",
 		"accounts.debtCredit": "%s a tu favor",
 		"accounts.debtOwed": "%s debidos",
 		"accounts.notice.asideGone": "Los %s apartados en ella ya no cuentan para la meta «%s».",

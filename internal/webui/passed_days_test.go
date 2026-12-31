@@ -23,6 +23,7 @@ var neverPassed = map[string]string{
 	"web.artifacts.is.until":          "the page has artifacts.is.over",
 	"web.artifacts.until":             "the page has artifacts.until.over",
 	"web.budgets.alert.bills":         "the last day of the period",
+	"web.dashboard.cash.none":         "the last day that Home looks ahead to",
 	"web.dashboard.need.taskDue":      "Home has need.taskLate",
 	"web.due.debt":                    "design.LateSentence is for the others",
 	"web.due.payment":                 "design.LateSentence is for the others",

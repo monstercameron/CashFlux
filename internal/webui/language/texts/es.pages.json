@@ -5936,7 +5936,7 @@
 		"web.planning.cash.outgo": "Sale",
 		"web.planning.cash.overdue": "Vencía {day}",
 		"web.planning.cash.runsOut": "Tu efectivo se acaba {day}",
-		"web.planning.cash.scheduled": "antes del gasto diario",
+		"web.planning.cash.scheduled": "antes del gasto cotidiano",
 		"web.planning.cash.set": "Fijar un importe que conservar",
 		"web.planning.cash.since": "Pendiente desde {day}",
 		"web.planning.cash.start": "En tus cuentas ahora",
