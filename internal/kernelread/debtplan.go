@@ -54,6 +54,9 @@ type PlannedDebt struct {
 func (d *Debts) PlannedDebts() ([]PlannedDebt, error) {
 	var out []PlannedDebt
 	for _, account := range d.InUse {
+		if account.Type == domain.TypeUtilities {
+			continue
+		}
 		stated, known := d.Stated(account)
 		if known && stated >= 0 || !known && !account.IsLiability() {
 			continue

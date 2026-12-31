@@ -43,9 +43,12 @@ const (
 	Unfinished ConcernKind = "unfinished"
 	// Spare: the rules together suggest to move Amount out of the account.
 	Spare ConcernKind = "spare"
+	// LegacyBill: Count active legacy utilities accounts should be moved to Bills & recurring.
+	// AccountID and Account name the first such account in name order.
+	LegacyBill ConcernKind = "legacyBill"
 )
 
-var concernOrder = []ConcernKind{Overdrawn, OverLimit, WillRunShort, OtherCurrency, NoRate, Overbooked, Unfinished, Spare}
+var concernOrder = []ConcernKind{Overdrawn, OverLimit, WillRunShort, OtherCurrency, NoRate, Overbooked, Unfinished, Spare, LegacyBill}
 
 // NeedsMoney reports that money moved to the account settles the concern. It puts the balance in question, so the row
 // of the account mentions it.
@@ -57,7 +60,7 @@ func (k ConcernKind) NeedsMoney() bool {
 // an exchange rate, to put entries into another account. Whoever may not edit is not told. Opening says which
 // currencies have no rate, and the frame of the app names every entry that a balance leaves out.
 func (k ConcernKind) isWork() bool {
-	return k == OtherCurrency || k == NoRate || k == Unfinished || k == Spare
+	return k == OtherCurrency || k == NoRate || k == Unfinished || k == Spare || k == LegacyBill
 }
 
 // toldTo leaves out what is only work for others.
@@ -94,6 +97,9 @@ func (b *books) concerns(list []domain.Account) ([]Concern, error) {
 		out = append(out, found...)
 	}
 	if c := b.withoutRate(list); c.Count > 0 {
+		out = append(out, c)
+	}
+	if c := b.legacyBills(list); c.Count > 0 {
 		out = append(out, c)
 	}
 	size := func(c Concern) int64 {
@@ -223,6 +229,25 @@ func (b *books) withoutRate(list []domain.Account) Concern {
 	slices.Sort(out.Missing)
 	out.Missing = slices.Compact(out.Missing)
 	return out
+}
+
+// legacyBills counts active utilities accounts that belong in Bills & recurring.
+func (b *books) legacyBills(list []domain.Account) Concern {
+	var first domain.Account
+	count := 0
+	for _, account := range list {
+		if account.Archived || account.Type != domain.TypeUtilities {
+			continue
+		}
+		if count == 0 || cmp.Or(compareNames(account.Name, first.Name), cmp.Compare(account.ID, first.ID)) < 0 {
+			first = account
+		}
+		count++
+	}
+	if count == 0 {
+		return Concern{}
+	}
+	return Concern{Kind: LegacyBill, AccountID: first.ID, Account: first.Name, Count: count}
 }
 
 // runsShort says when an account is expected to go below zero for the first time.

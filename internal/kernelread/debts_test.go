@@ -95,6 +95,30 @@ func TestPlannedDebts(t *testing.T) {
 	}
 }
 
+func TestPlannedDebtsOmitsUtilities(t *testing.T) {
+	yes := true
+	apr := 18.0
+	power := domain.Account{
+		ID: "power", Name: "City Power", Class: domain.ClassLiability, Type: domain.TypeUtilities, Currency: "USD",
+		OpeningBalance: money.New(-150_00, "USD"), InterestRateAPR: &apr, MinPayment: money.New(150_00, "USD"),
+		DueDayOfMonth: 15, IncludeInPayoff: &yes,
+	}
+	water := domain.Account{
+		ID: "water", Name: "Metro Water", Class: domain.ClassLiability, Type: domain.TypeUtilities, Currency: "USD",
+		OpeningBalance: money.New(-65_00, "USD"), DueDayOfMonth: 20,
+	}
+	visa := card("visa", 500_00)
+	visa.Name = "Visa"
+	debts := readDebts(t, debtHousehold(t, power, water, visa))
+	got, err := debts.PlannedDebts()
+	if err != nil {
+		t.Fatalf("PlannedDebts: %v", err)
+	}
+	if len(got) != 1 || got[0].Account.ID != "visa" {
+		t.Fatalf("PlannedDebts = %+v, want only visa", got)
+	}
+}
+
 func TestPaymentsOfADebt(t *testing.T) {
 	plain, linked := card("plain", 500_00), card("linked", 500_00)
 	quarterly := card("quarterly", 500_00)

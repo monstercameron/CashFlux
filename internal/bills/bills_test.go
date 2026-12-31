@@ -91,6 +91,26 @@ func TestUpcoming(t *testing.T) {
 	}
 }
 
+func TestUpcomingSkipsUtilities(t *testing.T) {
+	now := d(2026, time.June, 10)
+	power := domain.Account{
+		ID: "power", Name: "City Power", Class: domain.ClassLiability, Type: domain.TypeUtilities,
+		Currency: "USD", DueDayOfMonth: 15, MinPayment: money.New(12000, "USD"),
+	}
+	card := domain.Account{
+		ID: "card", Name: "Visa", Class: domain.ClassLiability, Type: domain.TypeCreditCard,
+		Currency: "USD", DueDayOfMonth: 20, MinPayment: money.New(5000, "USD"),
+	}
+	got := Upcoming([]domain.Account{power, card}, now)
+	if len(got) != 1 || got[0].AccountID != "card" {
+		t.Fatalf("Upcoming = %+v, want only Visa", got)
+	}
+	all := UpcomingAll([]domain.Account{power, card}, nil, now, currency.Rates{})
+	if len(all) != 1 || all[0].AccountID != "card" {
+		t.Fatalf("UpcomingAll = %+v, want only Visa", all)
+	}
+}
+
 func TestUpcomingAllIncludesRecurringOutflows(t *testing.T) {
 	now := d(2026, time.June, 10)
 	accounts := []domain.Account{

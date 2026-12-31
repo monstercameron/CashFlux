@@ -46,6 +46,7 @@
 		"web.accounts.act.continue": "Continuar",
 		"web.accounts.act.goals": "Revisar las metas",
 		"web.accounts.act.look": "Ver",
+		"web.accounts.act.moveBill": "Mover a Facturas y pagos periódicos",
 		"web.accounts.act.rate": "Añadir tipo de cambio",
 		"web.accounts.act.review": "Revisar",
 		"web.accounts.act.separate": "Separar por moneda",
@@ -415,6 +416,28 @@
 		"web.accounts.move.received": "Llega como",
 		"web.accounts.move.to": "A",
 		"web.accounts.move.unrated": "No hay tipo de cambio entre las dos cuentas, así que escribe lo que llega.",
+		"web.accounts.moveBill.amount": "Importe habitual",
+		"web.accounts.moveBill.cadence": "Se repite",
+		"web.accounts.moveBill.category": "Categoría",
+		"web.accounts.moveBill.chooseLater": "Elegir más tarde",
+		"web.accounts.moveBill.done": "Se movió {name} a Facturas y pagos periódicos",
+		"web.accounts.moveBill.every.biweekly": "Cada dos semanas",
+		"web.accounts.moveBill.every.daily": "Todos los días",
+		"web.accounts.moveBill.every.every-4-weeks": "Cada 4 semanas",
+		"web.accounts.moveBill.every.monthly": "Todos los meses",
+		"web.accounts.moveBill.every.quarterly": "Cada trimestre",
+		"web.accounts.moveBill.every.semimonthly": "Dos veces al mes",
+		"web.accounts.moveBill.every.twice-a-year": "Dos veces al año",
+		"web.accounts.moveBill.every.weekly": "Todas las semanas",
+		"web.accounts.moveBill.every.yearly": "Todos los años",
+		"web.accounts.moveBill.intro.none": "Crea una factura periódica y archiva {account} para que salga de Debes.",
+		"web.accounts.moveBill.label": "Nombre de la factura",
+		"web.accounts.moveBill.nextDue": "Próximo vencimiento",
+		"web.accounts.moveBill.noCategory": "Ninguna",
+		"web.accounts.moveBill.openAccount": "Abrir cuenta",
+		"web.accounts.moveBill.paidFrom": "Se paga desde",
+		"web.accounts.moveBill.provider": "Empresa",
+		"web.accounts.moveBill.title": "Mover a Facturas y pagos periódicos",
 		"web.accounts.need.goals": "Las metas tienen {amount} apartados en {account}, donde hay {balance}.",
 		"web.accounts.need.goals.overdrawn": "Las metas tienen {amount} apartados en {account}, que está en descubierto.",
 		"web.accounts.need.match": "Falta terminar de conciliar {account} con el extracto que cierra {day}.",
@@ -9565,9 +9588,17 @@
 			"one": "Queda {count} movimiento sin marcar hasta este día. Si está en el extracto, márcalo antes de terminar.",
 			"other": "Quedan {count} movimientos sin marcar hasta este día. Si están en el extracto, márcalos antes de terminar."
 		},
+		"web.accounts.moveBill.intro.history": {
+			"one": "Crea una factura periódica y archiva {account}. Su movimiento anterior ({count}) sigue en Movimientos e Informes.",
+			"other": "Crea una factura periódica y archiva {account}. Sus {count} movimientos anteriores siguen en Movimientos e Informes."
+		},
 		"web.accounts.need.currency": {
 			"one": "{account} tiene {count} movimiento en {currencies}, que su saldo no cuenta. Al separarlo, pasa a una cuenta propia por el mismo importe.",
 			"other": "{account} tiene {count} movimientos en {currencies}, que su saldo no cuenta. Al separarlos, pasan a una cuenta propia por los mismos importes."
+		},
+		"web.accounts.need.legacyBill": {
+			"one": "{account} es una cuenta de factura antigua. Ahora las facturas se llevan en Facturas y pagos periódicos.",
+			"other": "Hay {count} cuentas de factura antiguas en Debes. Ahora las facturas se llevan en Facturas y pagos periódicos."
 		},
 		"web.accounts.need.rate": {
 			"one": "No hay tipo de cambio para {currencies}, así que {count} cuenta queda fuera de los totales.",

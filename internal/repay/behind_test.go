@@ -100,3 +100,28 @@ func TestAMissedPaymentStaysOpen(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestUtilityAccountProducesNoBehindBill(t *testing.T) {
+	on := func(month time.Month, d int) time.Time { return time.Date(2026, month, d, 0, 0, 0, 0, time.UTC) }
+	power := domain.Account{
+		ID: "power", Name: "City Power", Currency: "USD",
+		Class: domain.ClassLiability, Type: domain.TypeUtilities,
+		DueDayOfMonth: 15, MinPayment: money.New(150_00, "USD"),
+		OpeningBalance: money.New(-150_00, "USD"),
+	}
+	prior := domain.Transaction{
+		ID: "prior", AccountID: "power", TransferAccountID: "checking",
+		Date: on(11, 15), Amount: money.New(150_00, "USD"),
+	}
+	if hasBill(power) {
+		t.Errorf("hasBill(TypeUtilities) = true, want false")
+	}
+	h := household(on(12, 22), -150_00, nil, []domain.Transaction{prior}, nil, power)
+	got, err := h.Behind(h.Accounts)
+	if err != nil {
+		t.Fatalf("Behind() error = %v", err)
+	}
+	if len(got) != 0 {
+		t.Errorf("Behind() = %+v, want none", got)
+	}
+}

@@ -9,7 +9,7 @@ import (
 )
 
 // Copy is the wording of the page.
-var Copy = design.JoinCopy(pageCopy, answerCopy, heldCopy, listCopy, accountCopy, updateCopy, matchCopy, transferCopy, formCopy, smallCopy, settleCopy)
+var Copy = design.JoinCopy(pageCopy, answerCopy, heldCopy, listCopy, accountCopy, updateCopy, matchCopy, transferCopy, formCopy, smallCopy, settleCopy, billMoveCopy)
 
 var pageCopy = i18n.Catalog{Messages: map[string]string{
 	"web.accounts.title":         "Accounts",
@@ -79,6 +79,7 @@ var answerCopy = i18n.Catalog{
 		"web.accounts.act.continue":         "Continue",
 		"web.accounts.act.review":           "Review",
 		"web.accounts.act.separate":         "Separate by currency",
+		"web.accounts.act.moveBill":         "Move to Bills & recurring",
 		"web.accounts.separate.done":        "Each currency has its own account now",
 	},
 	Plurals: map[string]i18n.PluralForms{
@@ -95,6 +96,10 @@ var answerCopy = i18n.Catalog{
 		"web.accounts.need.rate": {
 			One:   "There is no exchange rate for {currencies}, so {count} account is not counted.",
 			Other: "There is no exchange rate for {currencies}, so {count} accounts are not counted.",
+		},
+		"web.accounts.need.legacyBill": {
+			One:   "{account} is a legacy bill account. Bills are tracked on Bills & recurring now.",
+			Other: "{count} legacy bill accounts are listed under You owe. Bills are tracked on Bills & recurring now.",
 		},
 	},
 }

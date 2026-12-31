@@ -230,6 +230,10 @@ func need(ctx context.Context, c accounts.Concern, today time.Time, lead leads) 
 	case accounts.Spare:
 		out.Action = lead(panel{verb: openVerb, id: spareID}, act("act.review"))
 		say("spare")
+	case accounts.LegacyBill:
+		out.Action = lead(panel{verb: moveBillVerb, id: c.AccountID}, act("act.moveBill"))
+		out.Text = design.SayCount("web.accounts.need.legacyBill", c.Count, account,
+			design.Word("count", design.CountText(c.Count)))
 	}
 	return out
 }

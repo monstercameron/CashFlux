@@ -58,7 +58,8 @@ func TestEmptyHouseholdQueries(t *testing.T) {
 			_, err := api.PreviewTransfer(ctx, accounts.Transfer{FromAccountID: "a", ToAccountID: "b", Amount: usd(1)})
 			return err
 		}(),
-		"documents": func() error { _, err := api.Documents(ctx, "missing"); return err }(),
+		"documents":    func() error { _, err := api.Documents(ctx, "missing"); return err }(),
+		"billMoveForm": func() error { _, err := api.BillMoveForm(ctx, "missing"); return err }(),
 	} {
 		if !errors.Is(err, kernel.ErrNotFound) {
 			t.Errorf("%s on empty: got %v, want ErrNotFound", name, err)
@@ -101,6 +102,10 @@ func TestEmptyHouseholdMissingCommands(t *testing.T) {
 		"removeGroup":       dropRec(api.RemoveGroup(ctx, "missing")),
 		"editInstitution":   dropRec(api.EditInstitution(ctx, accounts.InstitutionEdit{InstitutionDraft: accounts.InstitutionDraft{ID: "missing"}})),
 		"removeInstitution": dropRec(api.RemoveInstitution(ctx, "missing")),
+		"moveToBills": func() error {
+			_, err := api.MoveToBills(ctx, accounts.BillMove{AccountID: "missing", RecurringID: "r1"})
+			return err
+		}(),
 	} {
 		if !errors.Is(err, kernel.ErrNotFound) {
 			t.Errorf("%s on empty: got %v, want ErrNotFound", name, err)
@@ -210,6 +215,9 @@ func TestViewerQueriesAndMonthlySweep(t *testing.T) {
 	}
 	if _, err := api.DiscardStatement(ctx, "checking"); !errors.Is(err, kernel.ErrForbidden) {
 		t.Errorf("viewer DiscardStatement: %v", err)
+	}
+	if _, err := api.MoveToBills(ctx, accounts.BillMove{AccountID: "checking", RecurringID: "r1"}); !errors.Is(err, kernel.ErrForbidden) {
+		t.Errorf("viewer MoveToBills: %v", err)
 	}
 }
 

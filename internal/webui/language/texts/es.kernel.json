@@ -1,6 +1,7 @@
 {
 	"kernel": {
 		"accounts.archive": "Archivar",
+		"accounts.move-to-bills": "Mover a Facturas y pagos periódicos",
 		"accounts.debtCredit": "%s a tu favor",
 		"accounts.debtOwed": "%s debidos",
 		"accounts.notice.asideGone": "Los %s apartados en ella ya no cuentan para la meta «%s».",
@@ -22,6 +23,13 @@
 		"accounts.problem.automaticAccount": "La transferencia mensual no se hizo, porque una de sus cuentas no se puede usar. Elige otra en Automatizaciones.",
 		"accounts.problem.automaticRate": "La transferencia mensual no se hizo, porque no hay tipo de cambio de %s a %s.",
 		"accounts.problem.balanceUnknown": "El saldo de %s no se puede calcular, así que no se propone nada. Abre la cuenta y revisa sus movimientos.",
+		"accounts.problem.billAccount": "Elige una cuenta corriente, de ahorros, de efectivo o de tarjeta activa en la misma moneda.",
+		"accounts.problem.billAmount": "Escribe un importe de factura mayor que cero en la moneda de esta cuenta.",
+		"accounts.problem.billCadence": "Elige con qué frecuencia se repite esta factura.",
+		"accounts.problem.billCategory": "Elige una categoría de gastos, o déjala en blanco.",
+		"accounts.problem.billDue": "Elige la próxima fecha de vencimiento.",
+		"accounts.problem.billName": "Pon un nombre a la factura.",
+		"accounts.problem.notBill": "Solo las cuentas de factura antiguas se pueden mover a Facturas y pagos periódicos.",
 		"accounts.problem.currencyFixed": "La moneda no puede cambiar, porque algo cuenta en ella, como un movimiento, una factura, una regla o una automatización. Quítalo primero.",
 		"accounts.problem.custom": "Revisa el valor de %s.",
 		"accounts.problem.rateKind": "Elige si el tipo anterior era erróneo o si el tipo cambió.",

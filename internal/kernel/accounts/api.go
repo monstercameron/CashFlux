@@ -159,6 +159,12 @@ type API interface {
 	EditInstitution(ctx context.Context, edit InstitutionEdit) (kernel.Receipt, error)
 	// RemoveInstitution deletes an institution. Its accounts keep the name as text.
 	RemoveInstitution(ctx context.Context, institutionID string) (kernel.Receipt, error)
+
+	// BillMoveForm returns pre-filled defaults for moving a legacy bill (utilities) account to Bills & recurring.
+	BillMoveForm(ctx context.Context, accountID string) (BillMoveForm, error)
+	// MoveToBills creates a recurring bill from a legacy utilities account and archives the old account
+	// in one undoable step, keeping all historical transactions in Transactions and Reports.
+	MoveToBills(ctx context.Context, move BillMove) (MovedToBill, error)
 }
 
 // GroupDraft is a new group as filled in on a form.
@@ -349,4 +355,13 @@ const (
 	ProblemFileUnnamed  = "accounts.problem.fileUnnamed"
 	ProblemFileType     = "accounts.problem.fileType"
 	ProblemFileNoRoom   = "accounts.problem.fileNoRoom"
+
+	// Problems when moving a legacy utilities account to Bills & recurring.
+	ProblemNotBill      = "accounts.problem.notBill"
+	ProblemBillName     = "accounts.problem.billName"
+	ProblemBillAmount   = "accounts.problem.billAmount"
+	ProblemBillCadence  = "accounts.problem.billCadence"
+	ProblemBillDue      = "accounts.problem.billDue"
+	ProblemBillAccount  = "accounts.problem.billAccount"
+	ProblemBillCategory = "accounts.problem.billCategory"
 )

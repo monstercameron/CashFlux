@@ -33,6 +33,7 @@ type record struct {
 	rule            accounts.SweepForm
 	papers          accounts.Documents
 	question        debtQuestion
+	billMove        accounts.BillMoveForm
 	// err says why there is nothing to show.
 	err error
 }
@@ -52,6 +53,8 @@ func (p *page) record(ctx context.Context, want asked) (record, error) {
 		out.papers, out.err = p.area.Documents(ctx, at.id)
 	case at.verb == settleVerb:
 		out.question, out.err = p.question(ctx, at.id)
+	case at.verb == moveBillVerb:
+		out.billMove, out.err = p.area.BillMoveForm(ctx, at.id)
 	case at.id == transferID:
 		out.transfer, out.err = p.area.TransferForm(ctx, at.from, at.to)
 		if out.err == nil && at.from == "" && at.to != "" {
@@ -125,7 +128,7 @@ func (p *page) drawer(ctx context.Context) h.Node {
 
 // edits reports that this person may change what the drawer is about.
 func (r record) edits() bool {
-	return r.form.CanEdit || r.match.CanEdit || r.papers.CanEdit || r.question.edit || r.transfer.CanEdit ||
+	return r.form.CanEdit || r.match.CanEdit || r.papers.CanEdit || r.question.edit || r.billMove.CanMove || r.transfer.CanEdit ||
 		r.group.CanEdit || r.groups.CanEdit || r.banks.CanEdit || r.spare.CanEdit || r.rule.CanEdit
 }
 
@@ -133,7 +136,7 @@ func (r record) edits() bool {
 // itself, and so do the steps of matching and of settling.
 func alike(a, b record) bool {
 	at := a.panel
-	forms := at.adds() || at.verb == editVerb || at.id == transferID || at.sub != ""
+	forms := at.adds() || at.verb == editVerb || at.verb == moveBillVerb || at.id == transferID || at.sub != ""
 	return design.StillThere(a.err, b.err) && a.edits() == b.edits() && (!forms || design.Same(a, b))
 }
 
@@ -144,6 +147,8 @@ func (p *page) shown(ctx context.Context, open record) h.Node {
 		return p.settled(ctx)
 	case errors.Is(open.err, kernel.ErrNotFound):
 		return design.Gone(ctx, p.close)
+	case errors.Is(open.err, kernel.ErrInvalid) && at.verb == moveBillVerb:
+		return p.cannotMoveBill(ctx, at.id, open.err)
 	case open.err != nil:
 		return design.LoadFailed(ctx, open.err, p.opened.Reload)
 	case at.adds():
@@ -156,6 +161,8 @@ func (p *page) shown(ctx context.Context, open record) h.Node {
 		return p.ifCanEdit(ctx, open.papers.CanEdit, func() h.Node { return p.attaching(ctx, at.id) })
 	case at.verb == settleVerb:
 		return p.settling(ctx)
+	case at.verb == moveBillVerb:
+		return p.ifCanEdit(ctx, open.billMove.CanMove, func() h.Node { return p.movingBill(ctx, open.billMove) })
 	case at.id == transferID:
 		return p.ifCanEdit(ctx, open.transfer.CanEdit, func() h.Node { return p.transferring(ctx, open) })
 	case at.id == groupsID && at.sub != "":
@@ -182,6 +189,16 @@ func (p *page) ifCanEdit(ctx context.Context, canEdit bool, draw func() h.Node) 
 		})
 	}
 	return draw()
+}
+
+func (p *page) cannotMoveBill(ctx context.Context, accountID string, err error) h.Node {
+	return design.EmptyState(ctx, widgets.EmptyOpts{
+		Compact: true, HeadingLevel: 3, Title: kit.Lit(design.Use(ctx).Problem(err)),
+		Actions: []widgets.Action{
+			{ID: "open-account", Label: kit.Msg("web.accounts.moveBill.openAccount"), Variant: kit.Primary, OnClick: func() { p.open(panel{verb: openVerb, id: accountID}) }},
+			{ID: "close", Label: kit.Msg("web.gone.close"), Variant: kit.Secondary, OnClick: p.close},
+		},
+	})
 }
 
 // titles are the headings of the drawers that are not about one account.
@@ -213,6 +230,8 @@ func (p *page) drawerTitle(ctx context.Context, at panel) kit.Text {
 		return kit.Msg("web.accounts.attach")
 	case at.verb == settleVerb:
 		return kit.Msg("web.accounts.settle")
+	case at.verb == moveBillVerb:
+		return kit.Msg("web.accounts.moveBill.title")
 	case at.sub != "":
 		word := map[string]string{groupsID: "group", banksID: "bank", spareID: "rule"}[at.id]
 		if at.sub == design.OpenNew {

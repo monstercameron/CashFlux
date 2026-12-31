@@ -46,16 +46,17 @@ func (l look) view() accounts.View {
 
 // The verbs of the address that open a drawer. One is open at a time.
 const (
-	openVerb    = design.OpenKey
-	confirmVerb = "confirm"
-	matchVerb   = "match"
-	editVerb    = "edit"
-	attachVerb  = "attach"
-	settleVerb  = "settle"
+	openVerb     = design.OpenKey
+	confirmVerb  = "confirm"
+	matchVerb    = "match"
+	editVerb     = "edit"
+	attachVerb   = "attach"
+	settleVerb   = "settle"
+	moveBillVerb = "move-bill"
 )
 
 // verbs are in the order in which they win when an address has several.
-var verbs = []string{confirmVerb, matchVerb, editVerb, attachVerb, settleVerb, openVerb}
+var verbs = []string{confirmVerb, matchVerb, editVerb, attachVerb, settleVerb, moveBillVerb, openVerb}
 
 // The words of ?open= that are not the id of an account.
 const (
