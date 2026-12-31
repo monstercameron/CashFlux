@@ -291,7 +291,9 @@ func (s service) Remove(ctx context.Context, id string, stamp kernel.Stamp) (ker
 		if !b.EndedOn.IsZero() {
 			return kernel.ErrNotFound
 		}
-		if !hasEndedMonth(b, tx.Today()) {
+		if ended, err := hasEndedPeriod(tx, b, tx.Today()); err != nil {
+			return err
+		} else if !ended {
 			if err := Forget(tx, id); err != nil {
 				return err
 			}
@@ -302,7 +304,7 @@ func (s service) Remove(ctx context.Context, id string, stamp kernel.Stamp) (ker
 		if err != nil {
 			return err
 		}
-		if b, err = reverseOwnCovers(tx, b, tx.Today()); err != nil {
+		if b, err = reverseOwnCoversAndPool(tx, b, in); err != nil {
 			return err
 		}
 		month := dateutil.MonthStart(dateutil.DayStart(tx.Today()))
@@ -313,10 +315,7 @@ func (s service) Remove(ctx context.Context, id string, stamp kernel.Stamp) (ker
 		if err := kernel.Put(tx, kernel.Budgets, b); err != nil { // first, because Activity names what is written first
 			return err
 		}
-		if err := Forget(tx, id); err != nil {
-			return err
-		}
-		if err := reverseCovers(tx, id, tx.Today()); err != nil {
+		if err := errors.Join(Forget(tx, id), reverseCovers(tx, id, tx.Today())); err != nil {
 			return err
 		}
 		return kernel.LetGo(tx, kernel.Budgets.Table(), id, "")
@@ -325,17 +324,17 @@ func (s service) Remove(ctx context.Context, id string, stamp kernel.Stamp) (ker
 
 func (s service) RemoveWithHistory(ctx context.Context, id string, stamp kernel.Stamp) (kernel.Receipt, error) {
 	return s.do(ctx, "budgets.removeWithHistory", func(tx *kernel.Tx) error {
-		if _, err := kernel.RequireStamp(tx, kernel.Budgets, id, stamp); err != nil {
+		b, err := kernel.RequireStamp(tx, kernel.Budgets, id, stamp)
+		if err != nil {
 			return err
 		}
-		if err := Forget(tx, id); err != nil {
+		if err := errors.Join(Forget(tx, id), reverseCovers(tx, id, tx.Today()), removeBudgetPoolDraws(tx, id)); err != nil {
 			return err
 		}
-		if err := reverseCovers(tx, id, tx.Today()); err != nil {
+		if _, err := kernel.Delete(tx, kernel.Budgets, id); err != nil {
 			return err
 		}
-		_, err := kernel.Delete(tx, kernel.Budgets, id)
-		return err
+		return s.checkPoolAfterRemoval(tx, b)
 	})
 }
 

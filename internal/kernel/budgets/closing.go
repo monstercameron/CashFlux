@@ -33,10 +33,11 @@ type Closing struct {
 	// can be done with it.
 	Left kernel.Total
 	// Stays is the part of Left in budgets that carry over, which keep it for their next period. It is
-	// negative when they are over together: they start that much lower. Goes is the part for the income of
-	// the next month or for a goal, and Added what is left only because the budgets were raised with
-	// money from nowhere: nobody has it, so it goes nowhere. Goes and Added are never negative.
-	Stays, Goes, Added kernel.Total
+	// negative when they are over together: they start that much lower. Pooled enters the household's
+	// shared overflow pool. Goes is the part for the income of the next month or for a goal, and Added
+	// what is left only because the budgets were raised with money from nowhere: nobody has it, so it
+	// goes nowhere. Pooled, Goes and Added are never negative.
+	Stays, Pooled, Goes, Added kernel.Total
 	// Raises are the raises CopyRaises would repeat, by name: those of the last period of a budget that ended in the
 	// month. A budget that has one in the period after it already is not among them.
 	Raises []BudgetAmount
@@ -127,7 +128,7 @@ func (c *Closing) fill(p picture, r kernel.Reader, end monthEnd) error {
 		return err
 	}
 	c.OverTotal.Missing = p.missing(append(c.OverTotal.Missing, end.left.Missing...))
-	c.Left, c.Stays, c.Goes, c.Added = end.left, end.stays, end.goes, end.added
+	c.Left, c.Stays, c.Pooled, c.Goes, c.Added = end.left, end.stays, end.pooled, end.goes, end.added
 	c.Left.Amount = notBelowZero(c.Left.Amount)
 	return nil
 }

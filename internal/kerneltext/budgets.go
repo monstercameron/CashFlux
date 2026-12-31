@@ -26,10 +26,17 @@ var budgets = texts{
 	// %s = currency code.
 	"budgets.problem.currency":     "Enter the amount in %s.",
 	"budgets.problem.carryPeriods": "Enter 1 or more, or leave it empty for no limit.",
-	"budgets.problem.target":       "Choose a kind of target from the list.",
-	"budgets.problem.targetAmount": "Enter a target amount above zero.",
-	"budgets.problem.targetDate":   "Choose the date by which the target should be reached.",
-	"budgets.problem.goal":         "Choose a savings goal that is still open.",
+	"budgets.problem.rolloverMode": "Choose a rollover mode from the list.",
+	// %s = available pool amount.
+	"budgets.problem.poolShort":     "The shared overflow pool only has %s available.",
+	"budgets.problem.poolPermanent": "Money from the shared overflow pool can only cover this period, not change a budget permanently.",
+	// %s = currency code.
+	"budgets.problem.poolIncomplete": "The %s shared overflow pool cannot be used until all exchange rates are set.",
+	"budgets.problem.poolUsed":       "This budget already contributed money that was drawn from the shared overflow pool, so its history cannot be removed.",
+	"budgets.problem.target":         "Choose a kind of target from the list.",
+	"budgets.problem.targetAmount":   "Enter a target amount above zero.",
+	"budgets.problem.targetDate":     "Choose the date by which the target should be reached.",
+	"budgets.problem.goal":           "Choose a savings goal that is still open.",
 	// %s = what the household's own fields need, already in words.
 	"budgets.problem.custom":      "%s",
 	"budgets.problem.percent":     "Enter a percentage other than zero, between -90 and 500.",
@@ -54,6 +61,7 @@ var budgets = texts{
 	"budgets.notice.leftoverCarryOver": "This budget already carries what is left into the next month.",
 	"budgets.notice.leftoverPeriod":    "Only monthly budgets can give their leftover.",
 	"budgets.notice.leftoverEnvelope":  "Envelope budgets already keep what is left.",
+	"budgets.notice.leftoverPool":      "This budget sends what is left to the shared overflow pool.",
 	// %s = budget name.
 	"budgets.notice.standingCover": "The repeating cover for “%s” could not be done. It will be tried again.",
 	// %s = account name, %s = currency code.

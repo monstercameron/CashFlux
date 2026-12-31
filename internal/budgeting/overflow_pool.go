@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: MIT
+
+package budgeting
+
+import (
+	"fmt"
+	"sort"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+// PoolEvent is a settled contribution credited to a currency's shared overflow pool on Day.
+type PoolEvent struct {
+	Day         time.Time
+	AmountMinor int64
+}
+
+// PoolPosition is the exact signed accounting state of one currency's shared overflow pool as of a day.
+type PoolPosition struct {
+	Currency    string
+	Contributed int64
+	Drawn       int64
+	Balance     int64 // signed: Contributed - Drawn (negative when a late edit created a shortfall)
+	Available   int64 // max(0, min(Balance(asOf), min_{t >= asOf} Balance(t)))
+	Shortfall   int64 // max(0, -Balance)
+}
+
+// EvaluatePoolPosition computes the signed pool position for currency as of the
+// calendar day of asOf. Future checkpoints >= asOf constrain Available so a
+// backdated draw cannot spend money that later draws already consumed.
+func EvaluatePoolPosition(currency string, contribs []PoolEvent, draws []domain.OverflowDraw, asOf time.Time) (PoolPosition, error) {
+	asOf = dateutil.DayStart(asOf)
+	pos := PoolPosition{Currency: currency}
+	futureContribs := make(map[time.Time]int64)
+	futureDraws := make(map[time.Time]int64)
+	futureDays := make(map[time.Time]struct{})
+
+	for _, c := range contribs {
+		if c.AmountMinor < 0 {
+			return PoolPosition{}, fmt.Errorf("overflow pool contribution %d cannot be negative", c.AmountMinor)
+		}
+		if c.AmountMinor == 0 {
+			continue
+		}
+		day := dateutil.DayStart(c.Day)
+		if !day.After(asOf) {
+			sum, err := money.Add(pos.Contributed, c.AmountMinor)
+			if err != nil {
+				return PoolPosition{}, fmt.Errorf("overflow pool contributions: %w", err)
+			}
+			pos.Contributed = sum
+			continue
+		}
+		sum, err := money.Add(futureContribs[day], c.AmountMinor)
+		if err != nil {
+			return PoolPosition{}, fmt.Errorf("overflow pool future contributions: %w", err)
+		}
+		futureContribs[day] = sum
+		futureDays[day] = struct{}{}
+	}
+
+	for _, d := range draws {
+		if d.AmountMinor < 0 {
+			return PoolPosition{}, fmt.Errorf("overflow pool draw %d cannot be negative", d.AmountMinor)
+		}
+		if d.AmountMinor == 0 {
+			continue
+		}
+		day := dateutil.DayStart(d.At)
+		if !day.After(asOf) {
+			sum, err := money.Add(pos.Drawn, d.AmountMinor)
+			if err != nil {
+				return PoolPosition{}, fmt.Errorf("overflow pool draws: %w", err)
+			}
+			pos.Drawn = sum
+			continue
+		}
+		sum, err := money.Add(futureDraws[day], d.AmountMinor)
+		if err != nil {
+			return PoolPosition{}, fmt.Errorf("overflow pool future draws: %w", err)
+		}
+		futureDraws[day] = sum
+		futureDays[day] = struct{}{}
+	}
+
+	bal, err := money.Sub(pos.Contributed, pos.Drawn)
+	if err != nil {
+		return PoolPosition{}, fmt.Errorf("overflow pool balance: %w", err)
+	}
+	pos.Balance = bal
+	minBal, err := minPoolBalanceAfter(pos.Contributed, pos.Drawn, pos.Balance, futureContribs, futureDraws, futureDays)
+	if err != nil {
+		return PoolPosition{}, err
+	}
+	pos.Available = max64(0, minBal)
+	if pos.Balance < 0 {
+		shortfall, err := money.Neg(pos.Balance)
+		if err != nil {
+			return PoolPosition{}, fmt.Errorf("overflow pool shortfall: %w", err)
+		}
+		pos.Shortfall = shortfall
+	}
+	return pos, nil
+}
+
+func minPoolBalanceAfter(contributed, drawn, startBal int64, futureContribs, futureDraws map[time.Time]int64, futureDays map[time.Time]struct{}) (int64, error) {
+	if len(futureDays) == 0 {
+		return startBal, nil
+	}
+	days := make([]time.Time, 0, len(futureDays))
+	for day := range futureDays {
+		days = append(days, day)
+	}
+	sort.Slice(days, func(i, j int) bool { return days[i].Before(days[j]) })
+
+	minBal := startBal
+	for _, day := range days {
+		var err error
+		if contributed, err = money.Add(contributed, futureContribs[day]); err != nil {
+			return 0, fmt.Errorf("overflow pool future contributions: %w", err)
+		}
+		if drawn, err = money.Add(drawn, futureDraws[day]); err != nil {
+			return 0, fmt.Errorf("overflow pool future draws: %w", err)
+		}
+		bal, err := money.Sub(contributed, drawn)
+		if err != nil {
+			return 0, fmt.Errorf("overflow pool future balance: %w", err)
+		}
+		if bal < minBal {
+			minBal = bal
+		}
+	}
+	return minBal, nil
+}
+
+// CoverWithPool allocates need from poolAvail first, then splits any remainder
+// across donors using CoverSplit. short reports what remains unfunded.
+func CoverWithPool(need, poolAvail int64, donors []CoverSplitInput) (poolDraw int64, donorShares map[string]int64, short int64, err error) {
+	if need <= 0 {
+		return 0, nil, 0, nil
+	}
+	poolDraw = min64(need, max64(poolAvail, 0))
+	rem := need - poolDraw
+	if rem > 0 && len(donors) > 0 {
+		donorShares, _ = CoverSplit(rem, donors)
+		var donorSum int64
+		for _, share := range donorShares {
+			donorSum, err = money.Add(donorSum, share)
+			if err != nil {
+				return 0, nil, 0, fmt.Errorf("sum donor shares: %w", err)
+			}
+		}
+		short, err = money.Sub(rem, donorSum)
+		if err != nil {
+			return 0, nil, 0, fmt.Errorf("overflow pool cover shortfall: %w", err)
+		}
+		return poolDraw, donorShares, short, nil
+	}
+	return poolDraw, nil, rem, nil
+}

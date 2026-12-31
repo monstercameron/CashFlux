@@ -44,7 +44,7 @@ func (p *plan) closing(ctx context.Context) h.Node {
 		return note
 	}
 	leftSection := section("left", func(c budgets.Closing) bool {
-		return c.Left.Amount.IsPositive() || c.Goes.Amount.IsPositive() || !c.Left.Complete() || c.Moved != nil
+		return c.Left.Amount.IsPositive() || c.Goes.Amount.IsPositive() || c.Pooled.Amount.IsPositive() || !c.Left.Complete() || c.Moved != nil
 	}, p.closeLeft)
 	if p.canEdit() {
 		return h.Key(func(t *rx.Track) bool { return len(open(t).closing.Over) > 1 }, func(ctx context.Context, many bool) h.Node {
@@ -226,9 +226,12 @@ func whereItGoes(ctx context.Context, c budgets.Closing, l budgets.Leftover, tod
 	if sameMonth && l.Moved != nil {
 		return ""
 	}
-	stays, goes := c.Stays.Amount, c.Goes.Amount.IsPositive()
-	if stays.IsPositive() && !goes && stays == c.Left.Amount {
+	stays, pooled, goes := c.Stays.Amount, c.Pooled.Amount, c.Goes.Amount.IsPositive()
+	if stays.IsPositive() && !pooled.IsPositive() && !goes && stays == c.Left.Amount {
 		return i18n.T(ctx, "web.budgets.close.stays")
+	}
+	if stays.IsZero() && !goes && pooled.IsPositive() && pooled == c.Left.Amount {
+		return i18n.T(ctx, "web.budgets.close.pooledAll")
 	}
 	var out []string
 	if !stays.IsZero() {
@@ -238,8 +241,11 @@ func whereItGoes(ctx context.Context, c budgets.Closing, l budgets.Leftover, tod
 		}
 		out = append(out, i18n.T(ctx, key, i18n.Str("amount", design.AmountText(stays.Abs()))))
 	}
+	if pooled.IsPositive() {
+		out = append(out, i18n.T(ctx, "web.budgets.close.pooledPart", i18n.Str("amount", design.AmountText(pooled))))
+	}
 	rest := ""
-	if !stays.IsZero() || c.Added.Amount.IsPositive() {
+	if !stays.IsZero() || pooled.IsPositive() || c.Added.Amount.IsPositive() {
 		rest = "Rest"
 	}
 	switch {

@@ -43,7 +43,7 @@ func (p *plan) buttons(why budgets.Why, edit bool) buttons {
 		id: line.ID, stamp: line.Stamp, from: line.From, to: line.To, edit: edit, saves: line.Saving, release: why.CanRelease,
 		move:   edit && (line.Standing == budgets.OverLimit || line.Standing == budgets.ShortForBills),
 		target: why.Form.Target.Kind != budgets.NoTarget, paused: !why.Form.PausedUntil.IsZero(), repeats: why.Form.StandingCover,
-		on: on && !why.Ended, carried: why.Form.CarryOver && !line.CarriedIn.IsZero(),
+		on: on && !why.Ended, carried: line.RolloverMode == budgets.RolloverCategory && !line.CarriedIn.IsZero(),
 		noRate:       line.Standing == budgets.Unknown && !line.Unusable && len(line.Missing) > 0,
 		hasPastMonth: why.HasPastMonth, ended: why.Ended,
 		hasOnlyTxns: len(why.Shops) == 0 && why.HasTransactions,
@@ -383,7 +383,12 @@ func amounts(ctx context.Context, why budgets.Why) []design.FactItem {
 			out = append(out, fact(key, design.FullAmount(amount)))
 		}
 	}
-	add("open.raised", line.Raised)
+	otherRaised := line.Raised
+	if line.PoolCovered.IsPositive() && line.Raised.Currency == line.PoolCovered.Currency {
+		otherRaised = money.New(line.Raised.Amount-line.PoolCovered.Amount, line.Raised.Currency)
+	}
+	add("open.fromPool", line.PoolCovered)
+	add("open.raised", otherRaised)
 	add("open.fromGoals", line.FromGoals)
 	add("open.paidByTransfer", line.PaidByTransfer)
 	add("open.forLater", line.SetAside)

@@ -273,6 +273,8 @@ func priorCarryBudget(b domain.Budget, until time.Time, was domain.CarriedOver) 
 	key := until.Format(time.DateOnly)
 	prev := b
 	prev.Rollover = true
+	prev.RolloverMode = domain.RolloverCategory
+	prev.RolloverModeHistory = nil
 	prev.RolloverStart = was.Since
 	prev.RolloverCapPeriods = was.CapPeriods
 	prev.CarriedUntil = make(map[string]domain.CarriedOver, len(b.CarriedUntil))

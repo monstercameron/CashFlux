@@ -76,12 +76,13 @@ func form(r kernel.Reader, b domain.Budget, in calendar) (Form, error) {
 		period = budgeting.RhythmOn(b, in.of(b).day)
 		saving = budgeting.DirectionOn(b, in.of(b).day).IsSaving()
 	}
+	mode := RolloverMode(budgeting.EffectiveRolloverMode(b, in.method))
 	out := Form{
 		Draft: Draft{
 			ID: b.ID, Name: b.Name, FormulaName: b.VarName, OwnerID: b.OwnerID,
 			CategoryIDs: slices.Clone(b.TrackedCategoryIDs()), Tags: slices.Clone(b.TrackedTags),
 			Period: Period(period), Amount: amount, Day: in.day, Saving: saving, Method: Method(b.Methodology),
-			CarryOver: b.Rollover, CarryPeriods: b.RolloverCapPeriods, Note: b.Notes, Custom: cloneMap(b.Custom),
+			RolloverMode: mode, CarryOver: mode == RolloverCategory, CarryPeriods: b.RolloverCapPeriods, Note: b.Notes, Custom: cloneMap(b.Custom),
 			Target: Target{Kind: TargetKind(b.TargetKind), Amount: b.TargetAmount, Date: b.TargetDate, GoalID: b.LinkedGoalID},
 		},
 		Stamp: stamp, CountsFrom: budgeting.AmountCounts(b, in.of(b).day, in.now, in.weekStart, in.payday), StandingCover: b.RecurringCover != nil,
@@ -166,7 +167,20 @@ func (in saved) record(tx *kernel.Tx, d Draft, before domain.Budget) (domain.Bud
 		problems.Add("method", ProblemMethod)
 	}
 	b.Methodology = string(d.Method)
-	b.Rollover, b.RolloverCapPeriods = d.CarryOver, d.CarryPeriods
+	if d.RolloverMode != "" && !domain.RolloverMode(d.RolloverMode).Valid() {
+		problems.Add("rolloverMode", ProblemRolloverMode)
+	}
+	nextMode := resolveRolloverMode(d, before, in.method)
+	if d.Saving && nextMode == domain.RolloverPool {
+		problems.Add("rolloverMode", ProblemRolloverMode)
+	}
+	b.RolloverCapPeriods = d.CarryPeriods
+	if before.ID == "" {
+		b.RolloverMode = nextMode
+		b.Rollover = nextMode == domain.RolloverCategory
+	} else {
+		b = budgeting.ChangeRolloverMode(b, nextMode, in.day, in.method, in.weekStart, in.payday)
+	}
 	if d.CarryPeriods < 0 {
 		problems.Add("carryPeriods", ProblemCarryPeriods)
 	}
@@ -339,6 +353,39 @@ func (in saved) setTarget(tx *kernel.Tx, problems *kernel.Problems, b *domain.Bu
 		problems.CheckDay("targetDate", b.TargetDate)
 	}
 	return nil
+}
+
+func resolveRolloverMode(d Draft, before domain.Budget, method budgeting.Methodology) domain.RolloverMode {
+	if before.ID == "" {
+		switch {
+		case d.RolloverMode != "":
+			return domain.RolloverMode(d.RolloverMode)
+		case d.CarryOver:
+			return domain.RolloverCategory
+		default:
+			return domain.RolloverInherit
+		}
+	}
+	wasEffective := budgeting.EffectiveRolloverMode(before, method)
+	wasCarry := wasEffective == domain.RolloverCategory
+	switch {
+	case d.RolloverMode != "" && domain.RolloverMode(d.RolloverMode) != wasEffective:
+		return domain.RolloverMode(d.RolloverMode)
+	case d.CarryOver != wasCarry:
+		if d.CarryOver {
+			return domain.RolloverCategory
+		}
+		return domain.RolloverReset
+	case d.RolloverMode == "":
+		if before.RolloverMode == domain.RolloverCategory || before.RolloverMode == domain.RolloverPool || before.Rollover {
+			return domain.RolloverReset
+		}
+		return domain.RolloverInherit
+	default:
+		// RolloverMode matches what Form reported; preserve inherit/explicit state
+		// so editing Method or unrelated fields never stamps an unwanted override.
+		return before.RolloverMode
+	}
 }
 
 func cloneMap(values map[string]any) map[string]any {

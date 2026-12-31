@@ -113,6 +113,30 @@ type Page struct {
 	// Pool is the flex method's picture; nil under other methods. Spending without an exchange
 	// rate is not in it; Spent and Unbudgeted name the currencies.
 	Pool *Pool
+	// OverflowPool holds the household's synchronized shared overflow pool across currencies;
+	// nil when no pool budgets or draws exist.
+	OverflowPool *OverflowPool
+}
+
+// OverflowPool is the household's synchronized shared overflow pool across currencies.
+type OverflowPool struct {
+	Currencies   []OverflowPoolCurrency
+	Contributors []Choice
+	RecentDraws  []OverflowPoolDraw
+}
+
+// OverflowPoolCurrency is the exact signed pool state for one currency.
+type OverflowPoolCurrency struct {
+	Currency                                          string
+	Contributed, Drawn, Balance, Available, Shortfall money.Money
+	Missing                                           []string
+}
+
+// OverflowPoolDraw is one draw taken from the shared overflow pool into a budget period.
+type OverflowPoolDraw struct {
+	ID, BudgetID, BudgetName string
+	PeriodStart, At          time.Time
+	Amount                   money.Money
 }
 
 // Whole is all spending budgets as one, for the days in view. Limit - Spent = Left, which budgets
@@ -168,6 +192,7 @@ type Line struct {
 	// TrackingOnly reports that the budget tracks spending without a limit.
 	TrackingOnly bool
 	Method       Method
+	RolloverMode RolloverMode
 	// From and To are the first and the last day of the budget's own period, which may be shorter
 	// or longer than the view.
 	Period   Period
@@ -181,7 +206,7 @@ type Line struct {
 	Standing Standing
 	By       money.Money
 
-	Base, CarriedIn, Raised, Limit, Spent, Left money.Money
+	Base, CarriedIn, Raised, PoolCovered, Limit, Spent, Left money.Money
 	// FromGoals is the part of Spent that goals paid for.
 	FromGoals money.Money
 	State     State
@@ -470,8 +495,8 @@ type YearLine struct {
 // Month is one budget, or all, in one month. Expected is what bills and goals will ask for in a
 // month that has not begun.
 type Month struct {
-	Planned, Spent, Expected money.Money
-	Over                     bool
+	Planned, Spent, Expected, PoolCovered money.Money
+	Over                                  bool
 	// By is how much more was spent than planned; zero when it is not over.
 	By money.Money
 }

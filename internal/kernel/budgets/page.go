@@ -93,6 +93,15 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		if page.Whole, err = p.whole(r, page); err != nil {
 			return Page{}, err
 		}
+		poolAsOf := page.Today
+		if page.Phase != Future && page.To.Before(poolAsOf) {
+			poolAsOf = page.To
+		}
+		poolSnap, err := p.overflowPool(r, poolAsOf)
+		if err != nil {
+			return Page{}, err
+		}
+		page.OverflowPool = poolSnap.pool
 		if err := p.opening(r, &page); err != nil {
 			return Page{}, err
 		}
@@ -370,8 +379,10 @@ func (p picture) figuresOf(v budgeting.ViewBudget) Line {
 	line := Line{
 		ID: b.ID, Name: b.Name, OwnerID: b.OwnerID, CategoryIDs: slices.Clone(b.TrackedCategoryIDs()), Tags: slices.Clone(b.TrackedTags),
 		Period: Period(budgeting.RhythmOn(b, v.Start)), From: v.Start, To: lastDay(v.End), Saving: b.IsSaving(), TrackingOnly: b.TrackingOnly, Method: Method(p.methodOf(b)),
-		OnlyOwner: b.Scope == domain.ScopeIndividual,
-		State:     Unavailable, JustStarted: v.Early, Covered: v.Covered, CarryStartAssumed: v.Rollover.StartAssumed, Ended: !b.EndedOn.IsZero(),
+		RolloverMode: RolloverMode(budgeting.RolloverModeOn(b, v.Start, p.calendar.method)),
+		PoolCovered:  money.New(b.PoolCoverIn(v.Start), b.WithBaseCurrency(p.base).Limit.Currency),
+		OnlyOwner:    b.Scope == domain.ScopeIndividual,
+		State:        Unavailable, JustStarted: v.Early, Covered: v.Covered, CarryStartAssumed: v.Rollover.StartAssumed, Ended: !b.EndedOn.IsZero(),
 	}
 	if v.Rollover.StartAssumed && len(v.Rollover.Prior) > 0 {
 		line.CarryAssumedFrom = v.Rollover.Prior[0].Start

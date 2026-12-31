@@ -31,6 +31,10 @@ type PaceBar struct {
 	Says         string
 	Tone         Tone
 	Spent, Limit money.Money
+	// Base is the regular limit before carried-over money or shared-pool coverage. When positive
+	// and below Limit in the same currency, the track marks Base and shades the extra cushion
+	// between Base and Limit so rollover and pool coverage are visible on the bar itself.
+	Base money.Money
 	// Elapsed is how much of the time is over, in percent. 0 draws no mark.
 	Elapsed int
 	// Note holds quiet lines shown under "$242.50 of $205.20", separated by newlines.
@@ -51,6 +55,15 @@ func (b PaceBar) share() float64 {
 		return 0
 	}
 	return max(PlotValue(b.Spent)/PlotValue(b.Limit), 0)
+}
+
+// baseShare is where the regular limit ends as a share of Limit, strictly in (0, 1), or 0 when
+// there is no rollover or shared-pool cushion to mark.
+func (b PaceBar) baseShare() float64 {
+	if !b.Base.IsPositive() || !b.Limit.IsPositive() || b.Base.Currency != b.Limit.Currency || b.Base.Amount >= b.Limit.Amount {
+		return 0
+	}
+	return PlotValue(b.Base) / PlotValue(b.Limit)
 }
 
 // PacePicture draws all bars on one scale, their limit at the same place, with a mark for today
@@ -183,6 +196,15 @@ var (
 		return css.Style(css.Decls("position: absolute; inset-block: 0.25rem; inset-inline-start: 0; width: var(--limit); background: "+emptyTrack+"; overflow: visible"),
 			css.Container(wideBars, css.Decls("inset-block: var(--pace-gap, 0.875rem)")))
 	}}
+	paceCushion = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("position: absolute; inset-block: 0.25rem; inset-inline-start: var(--base); width: calc(var(--limit) - var(--base)); pointer-events: none; background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--fw-chart-2) 22%, transparent) 0 4px, transparent 4px 8px)"),
+			css.Container(wideBars, css.Decls("inset-block: var(--pace-gap, 0.875rem)")),
+			css.Media(forced, css.Decls("border-inline-start: var(--fw-border-width) dashed CanvasText")))
+	}}
+	paceBase = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("position: absolute; inset-block: 0.125rem; inset-inline-start: var(--base); width: 0; border-inline-start: var(--fw-border-width) dotted var(--fw-muted); pointer-events: none"),
+			css.Container(wideBars, css.Decls("inset-block: calc(var(--pace-gap, 0.875rem) - 0.125rem)")))
+	}}
 	paceFill = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: absolute; inset-block: 0.25rem; inset-inline: 0; transform-origin: 0 50%; scale: var(--share) 1; background: var(--fw-chart-1)"),
 			css.AttrSel(`[data-tone="watch"]`, css.Decls("background: var(--fw-chart-3)")), css.AttrSel(`[data-over="true"]`, css.Decls("background: var(--fw-signal); scale: var(--all) 1")),
@@ -289,14 +311,20 @@ func (p *pace) bar(ctx context.Context, s *stage, item rx.Read[PaceBar]) h.Node 
 		func(_ context.Context, line rx.Read[string], _ rx.Read[int]) h.Node {
 			return h.Span(paceNote.Sheet(), h.Span(ds.SrOnly, h.T(", ")), h.Text(line.Get))
 		})
+	hasCushion := func(t *rx.Track) bool { return item.Get(t).baseShare() > 0 }
 	items := []h.Item{paceRow.Sheet(),
 		h.Span(paceName.Sheet(), h.Span(paceNamed.Sheet(), sign, title), h.T(" "),
 			h.Span(paceNote.Sheet(), h.Text(func(t *rx.Track) string { return p.of(item.Get(t)) })), notes), h.T(" "),
 		h.Span(paceSays.Sheet(), tone, h.Text(func(t *rx.Track) string { return item.Get(t).Says })), h.T(" "),
 		h.Span(paceLane.Sheet(), h.Aria("hidden", "true"), h.Data("lane", ""),
 			css.BindProp("--limit", place(func(PaceBar) float64 { return 1 })), css.BindProp("--share", place(within)), css.BindProp("--all", place(PaceBar.share)),
+			css.BindProp("--base", place(PaceBar.baseShare)),
 			css.BindProp("--today", place(func(b PaceBar) float64 { return float64(b.Elapsed) / 100 })),
-			h.Span(paceTrack.Sheet()), fills(PaceBar.share, over, torn), fills(within, tone), h.Span(paceLimit.Sheet()),
+			h.Span(paceTrack.Sheet()),
+			h.If(hasCushion, func(context.Context) h.Node { return h.Span(paceCushion.Sheet(), h.Data("cushion", "true")) }),
+			fills(PaceBar.share, over, torn), fills(within, tone),
+			h.If(hasCushion, func(context.Context) h.Node { return h.Span(paceBase.Sheet(), h.Data("base-mark", "true")) }),
+			h.Span(paceLimit.Sheet()),
 			h.If(func(t *rx.Track) bool { e := item.Get(t).Elapsed; return e > 0 && e < 100 }, func(context.Context) h.Node { return h.Span(paceToday.Sheet()) })),
 		h.BindAttr("data-whole", func(t *rx.Track) string { return boolText(item.Get(t).Whole) })}
 	if !clickable {

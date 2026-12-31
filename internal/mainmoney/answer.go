@@ -122,7 +122,7 @@ func (a Answer) Budget(b domain.Budget, units currency.Units) (domain.Budget, er
 	if err := a.money(units, assumed, &b.TargetAmount); err != nil {
 		return b, err
 	}
-	for _, amounts := range []*map[string]int64{&b.LimitHistory, &b.PeriodBoosts, &b.PeriodTopups, &b.ReleasedCarry} {
+	for _, amounts := range []*map[string]int64{&b.LimitHistory, &b.PeriodBoosts, &b.PeriodTopups, &b.PeriodPoolCovers, &b.ReleasedCarry} {
 		var err error
 		if *amounts, err = a.byKey(units, *amounts); err != nil {
 			return b, err

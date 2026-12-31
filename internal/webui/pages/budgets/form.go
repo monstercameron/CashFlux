@@ -134,7 +134,9 @@ func (p *plan) adding(ctx context.Context, open record) h.Node {
 	})
 	return design.Editor(ctx, design.EditorOpts[draft]{
 		Initial: start, Close: p.back, SaveLabel: saveLabel, Saved: kit.Fn(saved.Get),
-		Fields: func(m *validate.TypedForm[draft]) []widgets.FormField[draft] { return f.hosted(m, f.fields(m, true)) },
+		Fields: func(m *validate.TypedForm[draft]) []widgets.FormField[draft] {
+			return f.hosted(m, f.fields(ctx, m, true))
+		},
 		Shown: func(m *validate.TypedForm[draft], _ []widgets.FormField[draft]) {
 			rx.WatchSync(ctx, func(t *rx.Track) {
 				if line, chosen := f.host(m.Value(t)); chosen {
@@ -174,13 +176,19 @@ func (p *plan) editing(ctx context.Context, open record) h.Node {
 		}
 	}
 	form := open.why.Form
+	start := draftOf(form.Draft)
+	start.RolloverMode = effectiveRolloverMode(start, f.method)
+	start.CarryOver = start.RolloverMode == budgets.RolloverCategory
 	return design.Editor(ctx, design.EditorOpts[draft]{
-		Initial: draftOf(form.Draft), StartField: "amount", Save: save(form.Stamp),
-		Fields: func(m *validate.TypedForm[draft]) []widgets.FormField[draft] { return f.fields(m, false) },
+		Initial: start, StartField: "amount", Save: save(form.Stamp),
+		Fields: func(m *validate.TypedForm[draft]) []widgets.FormField[draft] { return f.fields(ctx, m, false) },
 		Close:  design.LeaveForm(ctx, p.backTo(form.ID)),
 		Reload: func(ctx context.Context) (draft, func(context.Context, draft) (kernel.Receipt, error), error) {
 			newest, err := p.area.Form(ctx, form.ID, open.day)
-			return draftOf(newest.Draft), save(newest.Stamp), err
+			next := draftOf(newest.Draft)
+			next.RolloverMode = effectiveRolloverMode(next, f.method)
+			next.CarryOver = next.RolloverMode == budgets.RolloverCategory
+			return next, save(newest.Stamp), err
 		},
 	})
 }

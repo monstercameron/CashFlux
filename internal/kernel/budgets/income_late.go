@@ -70,6 +70,10 @@ func (p picture) changedOnce(r kernel.Reader, budgets []domain.Budget) (kernel.T
 			if err != nil {
 				continue // Nothing reads a change without a day.
 			}
+			by -= b.PoolCoverIn(day)
+			if by == 0 {
+				continue
+			}
 			part, err := p.partInView(b, day, by)
 			if err != nil {
 				return kernel.Total{}, err

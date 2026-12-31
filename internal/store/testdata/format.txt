@@ -183,6 +183,7 @@
 3 budgets[].periodCovers{}{} int64
 3 budgets[].periodHistory{} string
 2 budgets[].periodNotes{} string
+3 budgets[].periodPoolCovers{} int64
 2 budgets[].periodTopups{} int64
 2 budgets[].recurringCover.amountFormula string
 2 budgets[].recurringCover.amountMinor int64
@@ -194,6 +195,8 @@
 3 budgets[].releasedCarry{} int64
 2 budgets[].rollover bool
 2 budgets[].rolloverCapPeriods int
+3 budgets[].rolloverMode string
+3 budgets[].rolloverModeHistory{} string
 2 budgets[].rolloverStart time.Time
 2 budgets[].scope string
 2 budgets[].targetAmount.Amount int64

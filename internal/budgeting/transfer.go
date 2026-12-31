@@ -12,12 +12,13 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// CoverRequest moves explicit shares into a destination for the viewed period.
-// BorrowNext instead moves money from that budget's following period. These
-// alternatives cannot be combined in a single request.
+// CoverRequest moves explicit shares and/or a shared overflow-pool draw into a
+// destination for the viewed period. BorrowNext instead moves money from that
+// budget's following period and cannot be combined with shares or a pool draw.
 type CoverRequest struct {
 	DestinationID string
 	Shares        map[string]money.Money
+	FromPool      money.Money
 	BorrowNext    money.Money
 	// Permanent applies the balanced change to standing limits from the viewed
 	// period onward, through the application's history-aware write boundary.
@@ -63,98 +64,8 @@ func PlanCover(budgets []domain.Budget, requests []CoverRequest, in ViewInput) (
 	}
 	changed := map[string]bool{}
 	for _, request := range requests {
-		to, ok := current[request.DestinationID]
-		if !ok || to.IsSaving() || to.TrackingOnly {
-			return nil, fmt.Errorf("spending cover destination %q not found", request.DestinationID)
-		}
-		own := in
-		own.Period = in.Period.Own(to)
-		start, end := RangeOn(to, own.Period.Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
-		total := money.Zero(to.Limit.Currency)
-		ids := make([]string, 0, len(request.Shares))
-		for id := range request.Shares {
-			ids = append(ids, id)
-		}
-		sort.Strings(ids)
-		for _, id := range ids {
-			amount := request.Shares[id]
-			if id == to.ID {
-				return nil, ErrTransferSameBudget
-			}
-			if !amount.IsPositive() {
-				return nil, ErrTransferNonPositive
-			}
-			from, ok := current[id]
-			if !ok {
-				return nil, fmt.Errorf("cover source %q not found", id)
-			}
-			if amount.Currency != to.Limit.Currency || from.Limit.Currency != to.Limit.Currency {
-				return nil, ErrTransferCurrency
-			}
-			funds, err := CoverSourceFunds(from, in)
-			if err != nil {
-				return nil, err
-			}
-			if amount.Amount > funds.Free.Amount {
-				return nil, fmt.Errorf("%w: %s", ErrInsufficientSource, from.Name)
-			}
-			fromStart, fromEnd := RangeOn(from, in.Period.Own(from).Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
-			from, err = coverAdjustment(from, fromStart, fromEnd, -amount.Amount, request.Permanent)
-			if err != nil {
-				return nil, err
-			}
-			if !request.Permanent {
-				if from, err = from.WithPeriodCover(fromStart, to.ID, -amount.Amount); err != nil {
-					return nil, err
-				}
-			}
-			current[id], changed[id] = from, true
-			total, err = total.Add(amount)
-			if err != nil {
-				return nil, fmt.Errorf("cover total: %w", err)
-			}
-		}
-		if request.BorrowNext.Amount != 0 {
-			amount := request.BorrowNext
-			if len(ids) != 0 || !amount.IsPositive() || in.CarriesOn(to, in.Period.Own(to).Anchor) || in.PoolRollover || request.Permanent {
-				return nil, fmt.Errorf("invalid next-period cover")
-			}
-			if amount.Currency != to.Limit.Currency {
-				return nil, ErrTransferCurrency
-			}
-			next := in
-			next.Period.Anchor = end
-			funds, err := CoverSourceFunds(to, next)
-			if err != nil {
-				return nil, err
-			}
-			if amount.Amount > funds.Free.Amount {
-				return nil, ErrInsufficientSource
-			}
-			to, err = to.WithPeriodMoveChecked(end, -amount.Amount)
-			if err != nil {
-				return nil, err
-			}
-			total = amount
-		}
-		if total.IsPositive() {
-			var err error
-			to, err = coverAdjustment(to, start, end, total.Amount, request.Permanent)
-			if err != nil {
-				return nil, err
-			}
-			if !request.Permanent {
-				for _, id := range ids {
-					if to, err = to.WithPeriodCover(start, id, request.Shares[id].Amount); err != nil {
-						return nil, err
-					}
-				}
-			}
-			if evaluated := EvaluateViewBudget(to, own); !evaluated.Valid {
-				return nil, fmt.Errorf("evaluate covered destination %q: %w", to.ID, evaluated.Error)
-			}
-			to.CoveredAt = own.Period.Anchor
-			current[to.ID], changed[to.ID] = to, true
+		if err := applyCoverRequest(current, changed, request, in); err != nil {
+			return nil, err
 		}
 	}
 	ids := make([]string, 0, len(changed))
@@ -167,6 +78,140 @@ func PlanCover(budgets []domain.Budget, requests []CoverRequest, in ViewInput) (
 		writes = append(writes, current[id])
 	}
 	return writes, nil
+}
+
+func applyCoverRequest(current map[string]domain.Budget, changed map[string]bool, request CoverRequest, in ViewInput) error {
+	to, ok := current[request.DestinationID]
+	if !ok || to.IsSaving() || to.TrackingOnly {
+		return fmt.Errorf("spending cover destination %q not found", request.DestinationID)
+	}
+	own := in
+	own.Period = in.Period.Own(to)
+	start, end := RangeOn(to, own.Period.Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
+	ids, total, err := applyCoverShares(current, changed, to, request, in)
+	if err != nil {
+		return err
+	}
+	if request.FromPool.Amount != 0 {
+		if !request.FromPool.IsPositive() {
+			return ErrTransferNonPositive
+		}
+		if request.FromPool.Currency != to.Limit.Currency {
+			return ErrTransferCurrency
+		}
+		if request.Permanent {
+			return ErrPoolPermanent
+		}
+		if request.BorrowNext.Amount != 0 {
+			return fmt.Errorf("invalid next-period cover")
+		}
+		if total, err = total.Add(request.FromPool); err != nil {
+			return fmt.Errorf("cover total: %w", err)
+		}
+	}
+	if request.BorrowNext.Amount != 0 {
+		to, total, err = applyBorrowNext(to, end, len(ids), request, in)
+		if err != nil {
+			return err
+		}
+	}
+	if !total.IsPositive() {
+		return nil
+	}
+	if to, err = coverAdjustment(to, start, end, total.Amount, request.Permanent); err != nil {
+		return err
+	}
+	if !request.Permanent {
+		for _, id := range ids {
+			if to, err = to.WithPeriodCover(start, id, request.Shares[id].Amount); err != nil {
+				return err
+			}
+		}
+		if request.FromPool.IsPositive() {
+			if to, err = to.WithPeriodPoolCover(start, request.FromPool.Amount); err != nil {
+				return err
+			}
+		}
+	}
+	if evaluated := EvaluateViewBudget(to, own); !evaluated.Valid {
+		return fmt.Errorf("evaluate covered destination %q: %w", to.ID, evaluated.Error)
+	}
+	to.CoveredAt = own.Period.Anchor
+	current[to.ID], changed[to.ID] = to, true
+	return nil
+}
+
+func applyCoverShares(current map[string]domain.Budget, changed map[string]bool, to domain.Budget, request CoverRequest, in ViewInput) ([]string, money.Money, error) {
+	total := money.Zero(to.Limit.Currency)
+	ids := make([]string, 0, len(request.Shares))
+	for id := range request.Shares {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		amount := request.Shares[id]
+		if id == to.ID {
+			return nil, money.Money{}, ErrTransferSameBudget
+		}
+		if !amount.IsPositive() {
+			return nil, money.Money{}, ErrTransferNonPositive
+		}
+		from, ok := current[id]
+		if !ok {
+			return nil, money.Money{}, fmt.Errorf("cover source %q not found", id)
+		}
+		if amount.Currency != to.Limit.Currency || from.Limit.Currency != to.Limit.Currency {
+			return nil, money.Money{}, ErrTransferCurrency
+		}
+		funds, err := CoverSourceFunds(from, in)
+		if err != nil {
+			return nil, money.Money{}, err
+		}
+		if amount.Amount > funds.Free.Amount {
+			return nil, money.Money{}, fmt.Errorf("%w: %s", ErrInsufficientSource, from.Name)
+		}
+		fromStart, fromEnd := RangeOn(from, in.Period.Own(from).Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
+		from, err = coverAdjustment(from, fromStart, fromEnd, -amount.Amount, request.Permanent)
+		if err != nil {
+			return nil, money.Money{}, err
+		}
+		if !request.Permanent {
+			if from, err = from.WithPeriodCover(fromStart, to.ID, -amount.Amount); err != nil {
+				return nil, money.Money{}, err
+			}
+		}
+		current[id], changed[id] = from, true
+		total, err = total.Add(amount)
+		if err != nil {
+			return nil, money.Money{}, fmt.Errorf("cover total: %w", err)
+		}
+	}
+	return ids, total, nil
+}
+
+func applyBorrowNext(to domain.Budget, end time.Time, shareCount int, request CoverRequest, in ViewInput) (domain.Budget, money.Money, error) {
+	amount := request.BorrowNext
+	ownAnchor := in.Period.Own(to).Anchor
+	if shareCount != 0 || !amount.IsPositive() || in.CarriesOn(to, ownAnchor) || in.PoolsOn(to, ownAnchor) || in.PoolRollover || request.Permanent {
+		return domain.Budget{}, money.Money{}, fmt.Errorf("invalid next-period cover")
+	}
+	if amount.Currency != to.Limit.Currency {
+		return domain.Budget{}, money.Money{}, ErrTransferCurrency
+	}
+	next := in
+	next.Period.Anchor = end
+	funds, err := CoverSourceFunds(to, next)
+	if err != nil {
+		return domain.Budget{}, money.Money{}, err
+	}
+	if amount.Amount > funds.Free.Amount {
+		return domain.Budget{}, money.Money{}, ErrInsufficientSource
+	}
+	to, err = to.WithPeriodMoveChecked(end, -amount.Amount)
+	if err != nil {
+		return domain.Budget{}, money.Money{}, err
+	}
+	return to, amount, nil
 }
 
 // coverAdjustment uses the same checked boost core for every move. Permanent
@@ -215,6 +260,9 @@ var (
 	// ErrInsufficientSource is returned when the move would drive the source limit
 	// negative and that is not allowed.
 	ErrInsufficientSource = errors.New("budgeting: source budget has insufficient room")
+	// ErrPoolPermanent is returned when a shared overflow-pool draw attempts to
+	// fund a permanent limit change.
+	ErrPoolPermanent = errors.New("budgeting: shared overflow pool cannot fund permanent limit changes")
 )
 
 // TransferResult is the explainable outcome of moving budgeted money from one

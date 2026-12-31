@@ -156,6 +156,17 @@ const (
 	Flex      Method = "flex"
 )
 
+// RolloverMode controls what a budget does with unused money at the end of a period.
+type RolloverMode string
+
+// The rollover modes a budget can have. RolloverInherit keeps legacy or Envelope behavior.
+const (
+	RolloverInherit  RolloverMode = ""
+	RolloverReset    RolloverMode = "reset"
+	RolloverCategory RolloverMode = "category"
+	RolloverPool     RolloverMode = "pool"
+)
+
 // Class says how the flex method treats a category.
 type Class string
 
@@ -203,6 +214,9 @@ type Draft struct {
 	// Saving makes the amount something to reach instead of a limit.
 	Saving bool
 	Method Method
+	// RolloverMode chooses what happens to unused money at period end. Empty inherits legacy
+	// CarryOver or the Envelope method.
+	RolloverMode RolloverMode
 	// CarryOver takes what is left, or overspent, into the next period. CarryPeriods limits what
 	// is left over to that many periods' amounts; zero means no limit.
 	CarryOver    bool
@@ -324,6 +338,8 @@ type Cover struct {
 	Moves []Move
 	// ForGood changes the amounts of every period from this one on.
 	ForGood bool
+	// PoolStamps guards shared overflow-pool draws by currency ledger stamp.
+	PoolStamps map[string]kernel.Stamp
 }
 
 // Move brings money into a budget.
@@ -332,6 +348,8 @@ type Move struct {
 	Stamp kernel.Stamp
 	// From is what each budget gives, by id. Bills it still has to pay are kept back.
 	From map[string]money.Money
+	// FromPool takes the money from the shared overflow pool in the budget's currency.
+	FromPool money.Money
 	// FromNext takes the money from the budget's own next period instead.
 	FromNext money.Money
 }
@@ -349,6 +367,10 @@ type CoverAsk struct {
 	FromIDs []string
 	// FromNext takes the money from each budget's own next period instead.
 	FromNext bool
+	// UsePool draws from the shared overflow pool first before taking from other budgets.
+	UsePool bool
+	// PoolOnly draws only from the shared overflow pool without proposing donor moves.
+	PoolOnly bool
 }
 
 // CoverOffer is a proposal for a cover. Total is what the moves bring and Short what is still
@@ -361,6 +383,11 @@ type CoverOffer struct {
 	// Lacking is what the budgets miss after the moves: of what was asked for, and never less than what
 	// they stay over or short for their bills.
 	Lacking kernel.Total
+	// Pool lists the household's shared overflow pool state per currency, PoolStamps holds each
+	// currency ledger stamp, and PoolUsed totals what the proposed moves draw from the pool.
+	Pool       []OverflowPoolCurrency
+	PoolStamps map[string]kernel.Stamp
+	PoolUsed   kernel.Total
 	// NextGives reports whether FromNext can be asked for: not when a budget keeps what it has left or misses, nor
 	// while the income of a month gets what the one before left, because the next period then has it anyway.
 	NextGives bool
@@ -460,6 +487,7 @@ const (
 	ExcludedCarryOver = "budgets.notice.leftoverCarryOver"
 	ExcludedPeriod    = "budgets.notice.leftoverPeriod"
 	ExcludedEnvelope  = "budgets.notice.leftoverEnvelope"
+	ExcludedPool      = "budgets.notice.leftoverPool"
 )
 
 // The problems commands report.
@@ -482,6 +510,11 @@ const (
 	ProblemTooSmall       = "budgets.problem.tooSmall"
 	ProblemCurrency       = "budgets.problem.currency"
 	ProblemCarryPeriods   = "budgets.problem.carryPeriods"
+	ProblemRolloverMode   = "budgets.problem.rolloverMode"
+	ProblemPoolShort      = "budgets.problem.poolShort"
+	ProblemPoolPermanent  = "budgets.problem.poolPermanent"
+	ProblemPoolIncomplete = "budgets.problem.poolIncomplete"
+	ProblemPoolUsed       = "budgets.problem.poolUsed"
 	ProblemTarget         = "budgets.problem.target"
 	ProblemTargetAmount   = "budgets.problem.targetAmount"
 	ProblemTargetDate     = "budgets.problem.targetDate"

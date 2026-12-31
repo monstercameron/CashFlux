@@ -199,7 +199,7 @@ func TestLeftoverRule(t *testing.T) {
 			t.Errorf("%s: the rule keeps %v", name, got)
 		}
 		b := stored(t, f, "fun-budget")
-		b.Direction, b.DirectionHistory, b.Rollover, b.Period, b.Methodology = "", nil, false, domain.PeriodMonthly, ""
+		b.Direction, b.DirectionHistory, b.Rollover, b.RolloverMode, b.RolloverModeHistory, b.Period, b.Methodology = "", nil, false, domain.RolloverInherit, nil, domain.PeriodMonthly, ""
 		kerneltest.Seed(t, f, kernel.Budgets, b)
 	}
 	for _, goal := range []string{"", "old", "gone"} {

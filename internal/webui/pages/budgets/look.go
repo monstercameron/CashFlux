@@ -48,10 +48,15 @@ const (
 	categoryKey = "category"
 	startKey    = "start"
 	byKey       = "by"
+	fromKey     = "from"
 )
 
+func drawerQueryKeys() []string {
+	return append([]string{categoryKey, startKey, byKey, fromKey}, verbs...)
+}
+
 // panel says which drawer is open and for what.
-type panel struct{ verb, id, category string }
+type panel struct{ verb, id, category, from string }
 
 func (p panel) open() bool { return p != panel{} }
 
@@ -75,6 +80,9 @@ func (p panel) words() url.Values {
 	if p.category != "" {
 		out.Set(categoryKey, p.category)
 	}
+	if p.from != "" {
+		out.Set(fromKey, p.from)
+	}
 	return out
 }
 
@@ -95,6 +103,9 @@ func panelIn(word func(string) string) panel {
 			out := panel{verb: verb, id: id}
 			if out.adds() {
 				out.category = word(categoryKey)
+			}
+			if out.verb == coverVerb {
+				out.from = word(fromKey)
 			}
 			return out
 		}
@@ -188,21 +199,21 @@ func (p *plan) close() {
 			return
 		} else if err == nil {
 			q := u.Query()
-			for _, key := range append([]string{categoryKey, startKey, byKey}, verbs...) {
+			for _, key := range drawerQueryKeys() {
 				q.Del(key)
 			}
 			p.rc.Navigate(strings.TrimSuffix(u.Path+"?"+q.Encode(), "?"), router.WithReplace(), router.WithScroll(false))
 			return
 		}
 	}
-	design.CloseDrawer(p.rc, append([]string{categoryKey, startKey, byKey}, verbs...)...)
+	design.CloseDrawer(p.rc, drawerQueryKeys()...)
 }
 
 // leave takes the words of the present drawer out of the address and puts others in.
 func (p *plan) leave(words url.Values, how ...router.NavOption) {
 	at := p.rc.Location(rx.Untracked())
 	query, _ := url.ParseQuery(at.RawQuery)
-	for _, key := range append([]string{categoryKey, startKey, byKey}, verbs...) {
+	for _, key := range drawerQueryKeys() {
 		query.Del(key)
 	}
 	for key, values := range words {

@@ -144,7 +144,19 @@ func (in ViewInput) periodTxns(start, end time.Time) []domain.Transaction {
 // Carries reports whether what is left in a budget, or missing from it, stays in it for the next period, as it is set today:
 // either the budget is set to, or it is an envelope.
 func (in ViewInput) Carries(b domain.Budget) bool {
-	return b.Rollover || in.HouseholdMethod.Of(b) == MethodEnvelope
+	return EffectiveRolloverMode(b, in.HouseholdMethod) == domain.RolloverCategory
+}
+
+// Pools reports whether positive unused money in b flows into the shared overflow pool
+// under its current rollover mode.
+func (in ViewInput) Pools(b domain.Budget) bool {
+	return EffectiveRolloverMode(b, in.HouseholdMethod) == domain.RolloverPool
+}
+
+// PoolsOn reports whether the period of b containing day uses the shared overflow pool.
+func (in ViewInput) PoolsOn(b domain.Budget, day time.Time) bool {
+	start, _ := RangeOn(b, day, in.Period.WeekStart, in.Period.PayCycleAnchor)
+	return RolloverModeOn(b, start, in.HouseholdMethod) == domain.RolloverPool
 }
 
 // ViewIssue identifies a failed or informational step without hiding successfully evaluated figures.

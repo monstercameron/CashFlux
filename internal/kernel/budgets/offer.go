@@ -12,6 +12,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
@@ -49,10 +50,27 @@ func (s service) CoverOffer(ctx context.Context, ask CoverAsk) (CoverOffer, erro
 		if err != nil {
 			return CoverOffer{}, err
 		}
-		out := CoverOffer{NextGives: len(needs) > 0 && !slices.ContainsFunc(needs, func(n need) bool { return p.keepsLeft(n.budget) })}
-		if ask.FromNext {
+		poolAsOf := dateutil.DayStart(in.day)
+		if today := dateutil.DayStart(in.now); poolAsOf.After(today) {
+			poolAsOf = today
+		}
+		snap, err := s.loadPool(r, in, poolAsOf)
+		if err != nil {
+			return CoverOffer{}, err
+		}
+		out := CoverOffer{
+			NextGives:  len(needs) > 0 && !slices.ContainsFunc(needs, func(n need) bool { return p.keepsLeft(n.budget) }),
+			PoolStamps: snap.stamps,
+		}
+		if snap.pool != nil {
+			out.Pool = snap.pool.Currencies
+		}
+		switch {
+		case ask.FromNext:
 			err = p.fromNext(needs, &out)
-		} else {
+		case ask.UsePool || ask.PoolOnly:
+			err = p.fromPoolAndOthers(r, all, needs, ask, snap, &out)
+		default:
 			err = p.fromOthers(all, needs, ask.FromIDs, &out)
 		}
 		if err != nil {
@@ -85,7 +103,7 @@ func (p picture) needs(r kernel.Reader, all []domain.Budget, ask CoverAsk) ([]ne
 	}
 	for _, b := range all {
 		asked, named := ask.To[b.ID]
-		if ask.To != nil && !named || ask.To == nil && b.IsSaving() {
+		if ask.To != nil && !named || ask.To == nil && (b.IsSaving() || b.TrackingOnly) {
 			continue
 		}
 		b = b.WithBaseCurrency(p.base)
@@ -125,7 +143,66 @@ func (p picture) needs(r kernel.Reader, all []domain.Budget, ask CoverAsk) ([]ne
 // keepsLeft reports whether what the budget leaves or misses counts in its next period, so that borrowing from there
 // would count it twice.
 func (p picture) keepsLeft(b domain.Budget) bool {
-	return p.figures.CarriesOn(b, p.of(b).day) || p.pooled
+	return p.figures.CarriesOn(b, p.of(b).day) || p.figures.PoolsOn(b, p.of(b).day) || p.pooled
+}
+
+// fromPoolAndOthers allocates from the shared overflow pool first per currency, then optionally
+// splits any remaining need across donor budgets, merging each destination into a single Move.
+func (p picture) fromPoolAndOthers(r kernel.Reader, all []domain.Budget, needs []need, ask CoverAsk, snap poolSnapshot, out *CoverOffer) error {
+	avail := make(map[string]int64, len(snap.positions))
+	for cur, pos := range snap.positions {
+		if len(snap.missing[cur]) == 0 && pos.Available > 0 {
+			avail[cur] = pos.Available
+		}
+	}
+	poolDraws := make(map[string]money.Money)
+	var poolAmounts []money.Money
+	var remNeeds []need
+	for _, n := range needs {
+		cur := n.amount.Currency
+		draw := min(n.amount.Amount, avail[cur])
+		if draw > 0 {
+			avail[cur] -= draw
+			m := money.New(draw, cur)
+			poolDraws[n.budget.ID] = m
+			poolAmounts = append(poolAmounts, m)
+		}
+		rem := n.amount.Amount - draw
+		if rem > 0 {
+			rn := n
+			rn.amount = money.New(rem, cur)
+			remNeeds = append(remNeeds, rn)
+		}
+	}
+	var err error
+	if out.PoolUsed, err = p.sumOwn(r, poolAmounts); err != nil {
+		return err
+	}
+	if !ask.PoolOnly && len(remNeeds) > 0 {
+		if err := p.fromOthers(all, remNeeds, ask.FromIDs, out); err != nil {
+			return err
+		}
+	} else {
+		// Still report available donor budgets so the UI knows whether other budgets can supplement or replace the pool.
+		sources, _, err := p.collectSources(all, needs, []string{})
+		if err != nil {
+			return err
+		}
+		out.Sources = sources
+	}
+	for _, n := range needs {
+		draw, ok := poolDraws[n.budget.ID]
+		if !ok {
+			continue
+		}
+		i := slices.IndexFunc(out.Moves, func(m Move) bool { return m.ToID == n.budget.ID })
+		if i >= 0 {
+			out.Moves[i].FromPool = draw
+			continue
+		}
+		out.Moves = append(out.Moves, Move{ToID: n.budget.ID, Stamp: n.stamp, FromPool: draw})
+	}
+	return nil
 }
 
 // fromNext takes what each budget needs from its own next period, as far as that has it.
@@ -151,10 +228,26 @@ func (p picture) fromNext(needs []need, out *CoverOffer) error {
 
 // fromOthers takes the money from other budgets, which can only give in their own currency.
 func (p picture) fromOthers(all []domain.Budget, needs []need, fromIDs []string, out *CoverOffer) error {
+	sources, byCode, err := p.collectSources(all, needs, fromIDs)
+	if err != nil {
+		return err
+	}
+	out.Sources = sources
+	for _, code := range slices.Sorted(maps.Keys(byCode)) {
+		if err := share(out, byCode[code], code, fromIDs == nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// collectSources lists eligible donor budgets in the currencies of needs, sorted by available room.
+func (p picture) collectSources(all []domain.Budget, needs []need, fromIDs []string) ([]Source, map[string][]need, error) {
 	byCode := make(map[string][]need)
 	for _, n := range needs {
 		byCode[n.amount.Currency] = append(byCode[n.amount.Currency], n)
 	}
+	var sources []Source
 	for _, b := range all {
 		b = b.WithBaseCurrency(p.base)
 		if b.IsSaving() || b.TrackingOnly || byCode[b.Limit.Currency] == nil || slices.ContainsFunc(needs, func(n need) bool { return n.budget.ID == b.ID }) {
@@ -166,28 +259,23 @@ func (p picture) fromOthers(all []domain.Budget, needs []need, fromIDs []string,
 			continue // It is on the page as a budget without figures.
 		}
 		if err != nil {
-			return err
+			return nil, nil, err
 		}
 		if !funds.CanGive() {
 			continue
 		}
 		line := p.figuresOf(v)
 		p.stand(&line)
-		out.Sources = append(out.Sources, Source{
+		sources = append(sources, Source{
 			ID: b.ID, Name: b.Name, Free: funds.Free, Kept: funds.Committed, After: funds.Remaining,
 			// Until the choice below, Chosen says that the kernel may take from it.
 			Chosen: slices.Contains(fromIDs, b.ID) || fromIDs == nil && !slices.Contains(needLook, line.Standing),
 		})
 	}
-	slices.SortFunc(out.Sources, func(a, b Source) int {
+	slices.SortFunc(sources, func(a, b Source) int {
 		return cmp.Or(cmp.Compare(a.Free.Currency, b.Free.Currency), cmp.Compare(b.Free.Amount, a.Free.Amount), cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID))
 	})
-	for _, code := range slices.Sorted(maps.Keys(byCode)) {
-		if err := share(out, byCode[code], code, fromIDs == nil); err != nil {
-			return err
-		}
-	}
-	return nil
+	return sources, byCode, nil
 }
 
 // share splits what the budgets of one currency need among the sources and writes the moves.
@@ -253,12 +341,25 @@ func (p picture) addUp(r kernel.Reader, needs []need, out *CoverOffer) error {
 	brings := make(map[string]money.Money)
 	for _, move := range out.Moves {
 		sum := move.FromNext
+		if move.FromPool.IsPositive() {
+			var err error
+			if sum.Amount, err = money.Add(sum.Amount, move.FromPool.Amount); err != nil {
+				return err
+			}
+			sum.Currency = move.FromPool.Currency
+		}
 		for _, amount := range move.From {
 			var err error
 			if sum.Amount, err = money.Add(sum.Amount, amount.Amount); err != nil {
 				return err
 			}
 			sum.Currency = amount.Currency
+		}
+		if prev, ok := brings[move.ToID]; ok && prev.Currency != "" {
+			var err error
+			if sum, err = prev.Add(sum); err != nil {
+				return err
+			}
 		}
 		brings[move.ToID] = sum
 	}
