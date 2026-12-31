@@ -350,6 +350,30 @@ func TestPoolExpiredUnratedBillVersionDoesNotBlockLaterSettlement(t *testing.T) 
 	}
 }
 
+// TestPoolNonSpreadBillDueOnUntilBoundaryDoesNotBlockPriorMonth verifies a non-spread EUR
+// bill due exactly on March 1 (the exclusive `until` boundary of February) does not block
+// February's USD pool settlement (P1 #5 boundary).
+func TestPoolNonSpreadBillDueOnUntilBoundaryDoesNotBlockPriorMonth(t *testing.T) {
+	f, api := seedPoolBase(t, date(time.February, 1))
+	if _, err := api.Add(t.Context(), poolDraft("contrib", "groceries", 10000, budgets.RolloverPool)); err != nil {
+		t.Fatal(err)
+	}
+	// Non-spread yearly EUR bill first due on March 1 (exact `until` boundary of February).
+	kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{
+		ID: "r-mar1-eur", Label: "March 1 EUR Bill", Amount: money.New(-5000, "EUR"),
+		Cadence: domain.CadenceYearly, NextDue: date(time.March, 1), FirstDue: date(time.March, 1),
+		CategoryID: "groceries", AccountID: "euros", CreatedAt: date(time.January, 1),
+	})
+	f.Clock.Set(date(time.March, 15))
+	page, err := api.Page(t.Context(), budgets.View{From: date(time.March, 1), To: date(time.March, 31)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pc := poolCurrency(t, page.OverflowPool, "USD"); len(pc.Missing) > 0 || pc.Available != usd(10000) {
+		t.Fatalf("expected March 1 EUR bill not to block February USD settlement, got %+v", pc)
+	}
+}
+
 // TestPoolFlexUnratedSuspendedWeekDoesNotDropLaterValidWeek verifies an unrated foreign spend
 // during a Flex-suspended week does not drop subsequent post-Flex weeks (P1 #10).
 func TestPoolFlexUnratedSuspendedWeekDoesNotDropLaterValidWeek(t *testing.T) {

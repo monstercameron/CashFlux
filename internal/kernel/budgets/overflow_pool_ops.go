@@ -172,28 +172,32 @@ func billVersionInWindow(bill domain.Recurring, vers domain.BillVersions, idx in
 	if ver.Stopped {
 		return false
 	}
-	last := until.AddDate(0, 0, -1)
+	winStart := after
 	if idx > 0 && !vers[idx-1].Until.IsZero() {
-		if begin := dateutil.DayStart(vers[idx-1].Until).AddDate(0, 0, 1); begin.After(last) {
-			return false
+		if begin := dateutil.DayStart(vers[idx-1].Until).AddDate(0, 0, 1); begin.After(winStart) {
+			winStart = begin
 		}
 	}
+	winEnd := until
 	if !ver.Until.IsZero() {
-		end := dateutil.DayStart(ver.Until)
+		endExcl := dateutil.DayStart(ver.Until).AddDate(0, 0, 1)
 		if ver.Spread && !ver.Through.IsZero() {
-			if through := dateutil.DayStart(ver.Through); through.After(end) {
-				end = through
+			if throughExcl := dateutil.DayStart(ver.Through).AddDate(0, 0, 1); throughExcl.After(endExcl) {
+				endExcl = throughExcl
 			}
 		}
-		if end.Before(after) {
-			return false
+		if endExcl.Before(winEnd) {
+			winEnd = endExcl
 		}
 	}
-	if ver.Spread || bill.PaysAccountID != "" {
+	if !winStart.Before(winEnd) {
+		return false
+	}
+	if ver.Spread {
 		return true
 	}
-	due := smoothing.NextFrom(bill.As(ver), after)
-	return !due.IsZero() && !due.After(until)
+	due := smoothing.NextFrom(bill.As(ver), winStart)
+	return !due.IsZero() && due.Before(winEnd)
 }
 
 func billVersionMatchesViews(views []budgeting.ViewBudget, verBill domain.Recurring, accounts []domain.Account) bool {
