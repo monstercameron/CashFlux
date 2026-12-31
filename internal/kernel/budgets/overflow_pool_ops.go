@@ -143,11 +143,12 @@ func unratedBillMissing(views []budgeting.ViewBudget, unratedBills []domain.Recu
 		if (!bill.Active() && !bill.EverSpread()) || txnclassify.PaysArchived(bill, accounts) {
 			continue
 		}
-		for _, ver := range bill.Versions() {
+		vers := bill.Versions()
+		for i, ver := range vers {
 			if _, err := rates.Convert(money.New(1, ver.Amount.Currency), base); !currency.NoRate(err) {
 				continue
 			}
-			if !billVersionInWindow(bill, ver, after, until) {
+			if !billVersionInWindow(bill, vers, i, after, until) {
 				continue
 			}
 			verBill := bill.As(ver)
@@ -166,11 +167,32 @@ func unratedBillMissing(views []budgeting.ViewBudget, unratedBills []domain.Recu
 	return out
 }
 
-func billVersionInWindow(bill domain.Recurring, ver domain.BillVersion, after, until time.Time) bool {
-	if ver.Spread || bill.SmoothIntoBudgets || bill.PaysAccountID != "" {
+func billVersionInWindow(bill domain.Recurring, vers domain.BillVersions, idx int, after, until time.Time) bool {
+	ver := vers[idx]
+	if ver.Stopped {
+		return false
+	}
+	last := until.AddDate(0, 0, -1)
+	if idx > 0 && !vers[idx-1].Until.IsZero() {
+		if begin := dateutil.DayStart(vers[idx-1].Until).AddDate(0, 0, 1); begin.After(last) {
+			return false
+		}
+	}
+	if !ver.Until.IsZero() {
+		end := dateutil.DayStart(ver.Until)
+		if ver.Spread && !ver.Through.IsZero() {
+			if through := dateutil.DayStart(ver.Through); through.After(end) {
+				end = through
+			}
+		}
+		if end.Before(after) {
+			return false
+		}
+	}
+	if ver.Spread || bill.PaysAccountID != "" {
 		return true
 	}
-	due := smoothing.NextFrom(bill, after)
+	due := smoothing.NextFrom(bill.As(ver), after)
 	return !due.IsZero() && !due.After(until)
 }
 

@@ -125,10 +125,17 @@ func PoolAllCheckpointsNonNegative(currency string, contribs []PoolEvent, draws 
 // or before that checkpoint. Contribution events may carry signed incremental
 // deltas; draws must be non-negative.
 func PoolCheckpointDeficits(currency string, contribs []PoolEvent, draws []domain.OverflowDraw, today time.Time) (map[time.Time]int64, error) {
+	return poolDeficitsOnDays(currency, contribs, draws, nil, today)
+}
+
+func poolDeficitsOnDays(currency string, contribs []PoolEvent, draws []domain.OverflowDraw, extraDays map[time.Time]struct{}, today time.Time) (map[time.Time]int64, error) {
 	_ = currency
 	contribByDay := make(map[time.Time]int64, len(contribs))
 	drawByDay := make(map[time.Time]int64, len(draws))
-	daySet := make(map[time.Time]struct{}, len(contribs)+len(draws)+1)
+	daySet := make(map[time.Time]struct{}, len(contribs)+len(draws)+len(extraDays)+1)
+	for day := range extraDays {
+		daySet[day] = struct{}{}
+	}
 
 	hasDraw, err := accumulatePoolByDay(contribs, draws, contribByDay, drawByDay, daySet)
 	if err != nil {
@@ -178,7 +185,8 @@ func PoolCheckpointDeficits(currency string, contribs []PoolEvent, draws []domai
 
 // PoolNoNewCheckpointDeficit reports whether transitioning from the before pool
 // state to the after pool state introduces no new deficit and worsens no
-// existing deficit at any settlement date, non-zero draw date, or today.
+// existing deficit at any date in the union of before and after settlement
+// dates, non-zero draw dates, and today.
 func PoolNoNewCheckpointDeficit(
 	currency string,
 	beforeContribs []PoolEvent,
@@ -187,11 +195,16 @@ func PoolNoNewCheckpointDeficit(
 	afterDraws []domain.OverflowDraw,
 	today time.Time,
 ) (bool, error) {
-	beforeDef, err := PoolCheckpointDeficits(currency, beforeContribs, beforeDraws, today)
+	sharedDays := make(map[time.Time]struct{}, len(beforeContribs)+len(beforeDraws)+len(afterContribs)+len(afterDraws)+1)
+	collectPoolDays(beforeContribs, beforeDraws, sharedDays)
+	collectPoolDays(afterContribs, afterDraws, sharedDays)
+	sharedDays[dateutil.DayStart(today)] = struct{}{}
+
+	beforeDef, err := poolDeficitsOnDays(currency, beforeContribs, beforeDraws, sharedDays, today)
 	if err != nil {
 		return false, err
 	}
-	afterDef, err := PoolCheckpointDeficits(currency, afterContribs, afterDraws, today)
+	afterDef, err := poolDeficitsOnDays(currency, afterContribs, afterDraws, sharedDays, today)
 	if err != nil {
 		return false, err
 	}
@@ -201,6 +214,19 @@ func PoolNoNewCheckpointDeficit(
 		}
 	}
 	return true, nil
+}
+
+func collectPoolDays(contribs []PoolEvent, draws []domain.OverflowDraw, out map[time.Time]struct{}) {
+	for _, c := range contribs {
+		if c.AmountMinor != 0 {
+			out[dateutil.DayStart(c.Day)] = struct{}{}
+		}
+	}
+	for _, d := range draws {
+		if d.AmountMinor != 0 {
+			out[dateutil.DayStart(d.At)] = struct{}{}
+		}
+	}
 }
 
 func accumulatePoolByDay(contribs []PoolEvent, draws []domain.OverflowDraw, contribByDay, drawByDay map[time.Time]int64, daySet map[time.Time]struct{}) (bool, error) {

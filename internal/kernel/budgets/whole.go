@@ -114,20 +114,29 @@ func (p picture) wholeCushionBase(plans []budgeting.Status, limit money.Money) (
 
 func (p picture) periodCushion(v budgeting.ViewBudget, first bool) (money.Money, error) {
 	cur := v.Status.Limit.Currency
-	var raw int64
-	if first && v.HasCarry && v.Carry.IsPositive() && v.Carry.Currency == cur {
-		raw = v.Carry.Amount
+	inView := func(by money.Money) (money.Money, error) {
+		return budgeting.RaiseInWindow(v.Budget, by, v.Start, v.End, p.from, p.to, p.rates)
 	}
-	if pool := v.Budget.PoolCoverIn(v.Start); pool > 0 {
-		var err error
-		if raw, err = money.Add(raw, pool); err != nil {
+	total := money.Zero(p.base)
+	if first && v.HasCarry && v.Carry.IsPositive() && v.Carry.Currency == cur {
+		carried, err := inView(v.Carry)
+		if err != nil {
+			return money.Money{}, err
+		}
+		if total, err = total.Add(carried); err != nil {
 			return money.Money{}, err
 		}
 	}
-	if raw == 0 {
-		return money.Zero(p.base), nil
+	if pool := v.Budget.PoolCoverIn(v.Start); pool > 0 {
+		pooled, err := inView(money.New(pool, cur))
+		if err != nil {
+			return money.Money{}, err
+		}
+		if total, err = total.Add(pooled); err != nil {
+			return money.Money{}, err
+		}
 	}
-	return budgeting.RaiseInWindow(v.Budget, money.New(raw, cur), v.Start, v.End, p.from, p.to, p.rates)
+	return total, nil
 }
 
 // wholeEndsAndFree computes EndsWith, free money after bills and transfer-paid bills, and Lasts.

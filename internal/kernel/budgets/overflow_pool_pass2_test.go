@@ -321,3 +321,100 @@ func TestPoolCanCoverOverExcludesEndedBudgets(t *testing.T) {
 		t.Fatalf("expected CanCoverOver false when only ended overspent budget exists")
 	}
 }
+
+// TestPoolExpiredUnratedBillVersionDoesNotBlockLaterSettlement verifies an expired EUR bill
+// version replaced by USD does not block later USD-only pool settlement (P1 #5).
+func TestPoolExpiredUnratedBillVersionDoesNotBlockLaterSettlement(t *testing.T) {
+	f, api := seedPoolBase(t, date(time.February, 1))
+	if _, err := api.Add(t.Context(), poolDraft("contrib", "groceries", 10000, budgets.RolloverPool)); err != nil {
+		t.Fatal(err)
+	}
+	kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{
+		ID: "r-old-eur", Label: "Annual", Amount: usd(-12000), Cadence: domain.CadenceYearly,
+		NextDue: date(time.December, 1), FirstDue: date(time.February, 1),
+		CategoryID: "groceries", AccountID: "checking", SmoothIntoBudgets: true,
+		CreatedAt: date(time.January, 1),
+		History: []domain.BillVersion{{
+			Until: date(time.January, 31), Through: date(time.January, 31),
+			Amount: money.New(-12000, "EUR"), Cadence: domain.CadenceYearly,
+			CategoryID: "groceries", AccountID: "euros", Spread: true,
+		}},
+	})
+	f.Clock.Set(date(time.March, 15))
+	page, err := api.Page(t.Context(), budgets.View{From: date(time.March, 1), To: date(time.March, 31)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pc := poolCurrency(t, page.OverflowPool, "USD"); len(pc.Missing) > 0 || !pc.Available.IsPositive() {
+		t.Fatalf("expected expired January EUR bill version not to block February USD settlement, got %+v", pc)
+	}
+}
+
+// TestPoolFlexUnratedSuspendedWeekDoesNotDropLaterValidWeek verifies an unrated foreign spend
+// during a Flex-suspended week does not drop subsequent post-Flex weeks (P1 #10).
+func TestPoolFlexUnratedSuspendedWeekDoesNotDropLaterValidWeek(t *testing.T) {
+	f, api := seedPoolBase(t, date(time.March, 1))
+	if _, err := api.Add(t.Context(), budgets.Draft{
+		ID: "wk-pool", Name: "wk-pool", OwnerID: budgets.Shared, CategoryIDs: []string{"groceries"},
+		Period: budgets.Weekly, Amount: usd(10000), RolloverMode: budgets.RolloverPool, Day: date(time.March, 1),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Week 1 (Mar 1-7) ends Mar 8 cleanly. Switch to Flex on Mar 10.
+	f.Clock.Set(date(time.March, 10))
+	if _, err := api.SetMethod(t.Context(), budgets.Flex); err != nil {
+		t.Fatal(err)
+	}
+	// Unrated EUR spend in suspended Week 2 (Mar 8-14, ends Mar 15 during Flex).
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{
+		ID: "unrated-wk2", Date: date(time.March, 12), CategoryID: "groceries", AccountID: "euros", Amount: money.New(-1000, "EUR"),
+	})
+	// Leave Flex on Mar 16 so Week 3 (Mar 15-21, ends Mar 22) settles cleanly.
+	f.Clock.Set(date(time.March, 16))
+	if _, err := api.SetMethod(t.Context(), budgets.Simple); err != nil {
+		t.Fatal(err)
+	}
+	f.Clock.Set(date(time.March, 25))
+	page, err := api.Page(t.Context(), budgets.View{From: date(time.March, 1), To: date(time.March, 31)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pc := poolCurrency(t, page.OverflowPool, "USD"); pc.Contributed != usd(20000) || len(pc.Missing) > 0 {
+		t.Fatalf("expected Week 1 + Week 3 ($200) settled cleanly ignoring unrated Flex Week 2, got %+v", pc)
+	}
+}
+
+// TestWholeCushionBaseProratesCarryAndPoolSeparately checks separate rounding matches wholeLimit (P1 #17).
+func TestWholeCushionBaseProratesCarryAndPoolSeparately(t *testing.T) {
+	f, api := seedPoolBase(t, time.Date(2025, time.January, 1, 0, 0, 0, 0, time.UTC))
+	// Yearly budget starting Jan 1, 2025 ($120.00/yr) leaves 6 cents in 2025 (carried into 2026)
+	// and gets a 6-cent pool draw in 2026: RaiseInWindow prorates monthly by 1/12, so separate
+	// proration gives round(6/12)=1c + round(6/12)=1c = 2c (Limit=1002c, CushionBase=1000c),
+	// matching periodExtra (whereas combined 12c would prorate to 1c -> CushionBase=1001c).
+	kerneltest.Seed(t, f, kernel.Budgets,
+		domain.Budget{
+			ID: "yr-both", Name: "yr-both", OwnerID: budgets.Shared, Scope: domain.ScopeShared,
+			CategoryID: "dining", Period: domain.PeriodYearly, Limit: usd(12000),
+			EffectiveFrom: time.Date(2025, time.January, 1, 0, 0, 0, 0, time.UTC),
+			Rollover:      true, RolloverMode: domain.RolloverCategory,
+			RolloverStart:    time.Date(2025, time.January, 1, 0, 0, 0, 0, time.UTC),
+			PeriodBoosts:     map[string]int64{"2026-01-01": 6},
+			PeriodPoolCovers: map[string]int64{"2026-01-01": 6},
+		},
+	)
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "spend-2025", Date: time.Date(2025, time.June, 1, 0, 0, 0, 0, time.UTC), CategoryID: "dining", AccountID: "checking", Amount: usd(-11994)},
+	)
+	f.Clock.Set(date(time.April, 15))
+	page, err := api.Page(t.Context(), budgets.View{From: date(time.April, 1), To: date(time.April, 30)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Whole == nil {
+		t.Fatalf("expected Whole summary")
+	}
+	if page.Whole.Limit.Amount != usd(1002) || page.Whole.CushionBase != usd(1000) {
+		t.Fatalf("expected Limit=1002c and CushionBase=1000c (2c cushion matching separate periodExtra rounding), got Limit=%v CushionBase=%v",
+			page.Whole.Limit.Amount, page.Whole.CushionBase)
+	}
+}

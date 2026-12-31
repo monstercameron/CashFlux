@@ -574,3 +574,26 @@ func TestPlanCoverFromPool(t *testing.T) {
 		}
 	})
 }
+
+func TestPoolNoNewCheckpointDeficitCatchesRemovedRecoverySettlement(t *testing.T) {
+	// Before: Feb 1 +$20, Feb 15 draw $60 (-$40 shortfall), Mar 1 +$40 (resolves shortfall), Apr 1 +$40.
+	// After: removing the Mar 1 +$40 settlement extends the -$40 shortfall to Mar 1 even though Mar 1
+	// disappears from afterContribs and Apr 1 still ends at $0!
+	before := []PoolEvent{
+		{Day: day(2026, 2, 1), AmountMinor: 2000},
+		{Day: day(2026, 3, 1), AmountMinor: 4000},
+		{Day: day(2026, 4, 1), AmountMinor: 4000},
+	}
+	after := []PoolEvent{
+		{Day: day(2026, 2, 1), AmountMinor: 2000},
+		{Day: day(2026, 4, 1), AmountMinor: 4000},
+	}
+	draws := []domain.OverflowDraw{{ID: "d1", At: day(2026, 2, 15), AmountMinor: 6000}}
+	ok, err := PoolNoNewCheckpointDeficit("USD", before, draws, after, draws, day(2026, 4, 5))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok {
+		t.Fatalf("expected PoolNoNewCheckpointDeficit=false when removing Mar 1 settlement extends shortfall to Mar 1")
+	}
+}

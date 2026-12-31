@@ -211,9 +211,6 @@ func (p picture) endedPartsForWindow(views []budgeting.ViewBudget, after, until 
 			return nil, nil, nil, nil, err
 		}
 		for _, o := range parts {
-			if len(p.flexSpans) > 0 && !o.end.IsZero() && inFlexSpan(o.end, p.flexSpans) {
-				continue
-			}
 			switch {
 			case len(o.noRate) == 0:
 				ended = append(ended, o)
@@ -329,6 +326,9 @@ func (p picture) endedParts(v budgeting.ViewBudget, after, until time.Time) (out
 	for _, span := range budgeting.EndedIn(v.Budget, after, until, p.weekStart, p.payday) {
 		if _, active := budgeting.ActiveRange(v.Budget, span.Start, span.End); !active {
 			continue // The budget had not begun.
+		}
+		if len(p.flexSpans) > 0 && inFlexSpan(span.End, p.flexSpans) {
+			continue
 		}
 		cur := v
 		if !cur.Start.Equal(span.Start) {
