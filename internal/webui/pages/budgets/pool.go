@@ -4,6 +4,7 @@ package budgets
 
 import (
 	"context"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -59,7 +60,7 @@ func (p *plan) poolRows(ctx context.Context, page budgets.Page) []design.Row {
 		var href string
 		if !d.BudgetRemoved {
 			if !d.PeriodStart.IsZero() {
-				href = p.elsewhere("month", d.PeriodStart.Format(monthLayout), openVerb, d.BudgetID)
+				href = p.elsewhere("month", d.PeriodStart.Format(monthLayout), openVerb, d.BudgetID, dayKey, d.PeriodStart.Format(time.DateOnly))
 			} else {
 				href = panel{verb: openVerb, id: d.BudgetID}.href()
 			}

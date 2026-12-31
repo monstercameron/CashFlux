@@ -48,7 +48,7 @@ func readPoolLedgerRaw(r kernel.Reader, cur string) (domain.OverflowPoolLedger, 
 	if ledger.Currency == "" {
 		ledger.Currency = cur
 	}
-	return ledger, raw, poolStamp(raw, cur, budgeting.PoolPosition{}, nil), nil
+	return ledger, raw, poolStamp(raw, cur, budgeting.PoolPosition{}, nil, nil), nil
 }
 
 func writePoolLedger(tx *kernel.Tx, ledger domain.OverflowPoolLedger) error {
@@ -183,7 +183,7 @@ func (p picture) overflowPoolWithCurrencies(r kernel.Reader, asOf time.Time, cur
 			snap.missing[cur] = missing
 		}
 		snap.positions[cur] = pos
-		snap.stamps[cur] = poolStamp(raw, cur, pos, missing)
+		snap.stamps[cur] = poolStamp(raw, cur, pos, allContribs[cur], missing)
 		pool.Currencies = append(pool.Currencies, OverflowPoolCurrency{
 			Currency:    cur,
 			Contributed: money.New(pos.Contributed, cur),
@@ -251,6 +251,7 @@ func (p picture) allPoolEvents(currencies []string, asOfDay time.Time, flexSpans
 	}
 	lastMonth := dateutil.MonthStart(scanUntil)
 	hPic := p.nativePicture(p.base, p.all)
+	hPic.flexSpans = flexSpans
 	natives := make(map[string]picture, len(currencies))
 	for _, cur := range currencies {
 		var curBudgets []domain.Budget
@@ -261,7 +262,9 @@ func (p picture) allPoolEvents(currencies []string, asOfDay time.Time, flexSpans
 			}
 		}
 		if len(curBudgets) > 0 {
-			natives[cur] = p.nativePicture(cur, curBudgets)
+			np := p.nativePicture(cur, curBudgets)
+			np.flexSpans = flexSpans
+			natives[cur] = np
 		}
 	}
 	for m := firstMonth; !m.After(lastMonth); m = dateutil.AddMonths(m, 1) {
@@ -300,11 +303,7 @@ func (p picture) settlePoolMonth(m, winEnd time.Time, currencies []string, hPic 
 				missing[cur] = append(missing[cur], end.left.Missing...)
 			}
 		}
-		fundedResidual, err := money.Add(end.pooled.Amount.Amount, end.goes.Amount.Amount)
-		if err != nil {
-			return err
-		}
-		cum, cpMiss, err := p.allocateCheckpoint(m, cp, currencies, natives, fundedResidual)
+		cum, cpMiss, err := p.allocateCheckpoint(m, cp, currencies, natives, end.pooled.Amount.Amount)
 		if err != nil {
 			return err
 		}
@@ -325,7 +324,7 @@ func (p picture) settlePoolMonth(m, winEnd time.Time, currencies []string, hPic 
 	return nil
 }
 
-func (p picture) allocateCheckpoint(m, cp time.Time, currencies []string, natives map[string]picture, fundedResidual int64) (map[string]int64, map[string][]string, error) {
+func (p picture) allocateCheckpoint(m, cp time.Time, currencies []string, natives map[string]picture, pooledCap int64) (map[string]int64, map[string][]string, error) {
 	cum := make(map[string]int64, len(currencies))
 	cpMiss := make(map[string][]string)
 	nativePool := make(map[string]int64, len(currencies))
@@ -366,7 +365,7 @@ func (p picture) allocateCheckpoint(m, cp time.Time, currencies []string, native
 		}
 		posCurs = append(posCurs, cur)
 	}
-	if sumBase <= fundedResidual {
+	if sumBase <= pooledCap {
 		for cur, amt := range nativePool {
 			if !slices.Contains(cpMiss[cur], cur) {
 				cum[cur] = amt
@@ -376,7 +375,7 @@ func (p picture) allocateCheckpoint(m, cp time.Time, currencies []string, native
 	}
 	if len(posCurs) == 1 {
 		cur := posCurs[0]
-		share, err := convertPoolShare(p.rates, p.base, cur, min(basePool[cur], fundedResidual))
+		share, err := convertPoolShare(p.rates, p.base, cur, min(basePool[cur], pooledCap))
 		if err != nil {
 			return nil, nil, err
 		}
@@ -389,7 +388,7 @@ func (p picture) allocateCheckpoint(m, cp time.Time, currencies []string, native
 		for i, cur := range posCurs {
 			weights[i] = basePool[cur]
 		}
-		shares, err := money.Allocate(fundedResidual, weights)
+		shares, err := money.Allocate(pooledCap, weights)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -421,7 +420,7 @@ func convertPoolShare(rates currency.Rates, base, cur string, amount int64) (int
 func monthCheckpoints(all []domain.Budget, after, until time.Time, weekStart time.Weekday, payday time.Time) []time.Time {
 	var out []time.Time
 	for _, b := range all {
-		if b.IsSaving() || b.TrackingOnly {
+		if b.TrackingOnly {
 			continue
 		}
 		if !b.EndedOn.IsZero() && !dateutil.DayStart(b.EndedOn).After(after) {
@@ -449,6 +448,7 @@ func (p picture) nativePicture(cur string, budgets []domain.Budget) picture {
 		figures:      p.figures,
 		unratedBills: p.unratedBills,
 		all:          budgets,
+		flexSpans:    p.flexSpans,
 	}
 	native.base = cur
 	native.figures.Base = cur

@@ -3,6 +3,7 @@
 package budgets
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -101,11 +102,13 @@ func inFlexSpan(day time.Time, spans []flexSpan) bool {
 	return false
 }
 
-// poolStamp hashes the raw ledger payload together with the evaluated position and
-// missing currencies so any change to historical contributions invalidates earlier offers.
-func poolStamp(ledgerRaw, cur string, pos budgeting.PoolPosition, missing []string) kernel.Stamp {
+// poolStamp hashes the raw ledger payload together with the evaluated position, ordered
+// contribution events, and missing currencies so any change to historical contributions
+// invalidates earlier offers even when totals offset.
+func poolStamp(ledgerRaw, cur string, pos budgeting.PoolPosition, contribs []budgeting.PoolEvent, missing []string) kernel.Stamp {
 	h := sha256.New()
-	parts := []string{
+	parts := make([]string, 0, 8+len(contribs)*2)
+	parts = append(parts,
 		ledgerRaw,
 		cur,
 		strconv.FormatInt(pos.Contributed, 10),
@@ -114,6 +117,13 @@ func poolStamp(ledgerRaw, cur string, pos budgeting.PoolPosition, missing []stri
 		strconv.FormatInt(pos.Available, 10),
 		strconv.FormatInt(pos.Shortfall, 10),
 		strings.Join(missing, ","),
+	)
+	ordered := slices.Clone(contribs)
+	slices.SortStableFunc(ordered, func(a, b budgeting.PoolEvent) int {
+		return cmp.Or(a.Day.Compare(b.Day), cmp.Compare(a.AmountMinor, b.AmountMinor))
+	})
+	for _, ev := range ordered {
+		parts = append(parts, ev.Day.Format(time.DateOnly), strconv.FormatInt(ev.AmountMinor, 10))
 	}
 	for i, part := range parts {
 		if i > 0 {
@@ -124,7 +134,7 @@ func poolStamp(ledgerRaw, cur string, pos budgeting.PoolPosition, missing []stri
 	return kernel.Stamp(hex.EncodeToString(h.Sum(nil)[:16]))
 }
 
-func unratedBillMissing(views []budgeting.ViewBudget, unratedBills []domain.Recurring, accounts []domain.Account, after, until time.Time) []string {
+func unratedBillMissing(views []budgeting.ViewBudget, unratedBills []domain.Recurring, accounts []domain.Account, rates currency.Rates, base string, after, until time.Time) []string {
 	if len(unratedBills) == 0 || len(views) == 0 {
 		return nil
 	}
@@ -133,54 +143,47 @@ func unratedBillMissing(views []budgeting.ViewBudget, unratedBills []domain.Recu
 		if (!bill.Active() && !bill.EverSpread()) || txnclassify.PaysArchived(bill, accounts) {
 			continue
 		}
-		inWindow := bill.SmoothIntoBudgets || bill.PaysAccountID != ""
-		if !inWindow {
-			due := smoothing.NextFrom(bill, after)
-			inWindow = !due.IsZero() && !due.After(until)
-		}
-		if !inWindow {
-			continue
-		}
-		for _, v := range views {
-			if v.Budget.IsSaving() || v.Budget.TrackingOnly {
+		for _, ver := range bill.Versions() {
+			if _, err := rates.Convert(money.New(1, ver.Amount.Currency), base); !currency.NoRate(err) {
 				continue
 			}
-			if v.Covers[bill.CategoryID] || budgeting.CountsBill(v.Budget, bill, accounts, v.Covers) {
-				out = append(out, bill.Amount.Currency)
-				break
+			if !billVersionInWindow(bill, ver, after, until) {
+				continue
+			}
+			verBill := bill.As(ver)
+			if verBill.CategoryID == "" {
+				verBill.CategoryID = bill.CategoryID
+			}
+			if verBill.AccountID == "" {
+				verBill.AccountID = bill.AccountID
+			}
+			verBill.Amount = ver.Amount
+			if billVersionMatchesViews(views, verBill, accounts) {
+				out = append(out, ver.Amount.Currency)
 			}
 		}
 	}
 	return out
 }
 
-func (s service) checkPoolCheckpoints(tx *kernel.Tx, in calendar, currencies []string) error {
-	if len(currencies) == 0 {
-		return nil
+func billVersionInWindow(bill domain.Recurring, ver domain.BillVersion, after, until time.Time) bool {
+	if ver.Spread || bill.SmoothIntoBudgets || bill.PaysAccountID != "" {
+		return true
 	}
-	snap, err := s.loadPool(tx, in, tx.Today())
-	if err != nil {
-		return err
-	}
-	for _, cur := range currencies {
-		ledger, _, _, err := readPoolLedgerRaw(tx, cur)
-		if err != nil {
-			return err
-		}
-		if len(ledger.Draws) == 0 {
+	due := smoothing.NextFrom(bill, after)
+	return !due.IsZero() && !due.After(until)
+}
+
+func billVersionMatchesViews(views []budgeting.ViewBudget, verBill domain.Recurring, accounts []domain.Account) bool {
+	for _, v := range views {
+		if v.Budget.IsSaving() || v.Budget.TrackingOnly {
 			continue
 		}
-		ok, err := budgeting.PoolAllCheckpointsNonNegative(cur, snap.contribs[cur], ledger.Draws, tx.Today())
-		if err != nil {
-			return err
-		}
-		if !ok {
-			var problems kernel.Problems
-			problems.Add("", ProblemPoolShort, money.New(snap.positions[cur].Available, cur))
-			return problems.Err()
+		if budgeting.CountsBill(v.Budget, verBill, accounts, v.Covers) {
+			return true
 		}
 	}
-	return nil
+	return false
 }
 
 func rekeyPoolLedgerDraws(tx *kernel.Tx, before, after domain.Budget, in calendar) error {
@@ -368,39 +371,6 @@ func removeBudgetPoolDraws(tx *kernel.Tx, budgetID string) error {
 			if err := writePoolLedger(tx, ledger); err != nil {
 				return err
 			}
-		}
-	}
-	return nil
-}
-
-func (s service) checkPoolAfterRemoval(tx *kernel.Tx, removed domain.Budget) error {
-	if !budgetEverPooled(removed) {
-		return nil
-	}
-	in, err := s.view(tx, tx.Today())
-	if err != nil {
-		return err
-	}
-	snap, err := s.loadPool(tx, in, tx.Today())
-	if err != nil {
-		return err
-	}
-	for _, cur := range slices.Sorted(maps.Keys(snap.positions)) {
-		ledger, _, _, err := readPoolLedgerRaw(tx, cur)
-		if err != nil {
-			return err
-		}
-		if len(ledger.Draws) == 0 {
-			continue
-		}
-		ok, err := budgeting.PoolAllCheckpointsNonNegative(cur, snap.contribs[cur], ledger.Draws, tx.Today())
-		if err != nil {
-			return err
-		}
-		if !ok {
-			var problems kernel.Problems
-			problems.Add("", ProblemPoolUsed)
-			return problems.Err()
 		}
 	}
 	return nil

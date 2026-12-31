@@ -370,6 +370,20 @@ func TestPoolLateEditShortfallAndSubsequentOffset(t *testing.T) {
 	if pc.Balance != usd(3000) || pc.Shortfall != usd(0) || pc.Available != usd(3000) {
 		t.Fatalf("expected $30 available after April offset, got %+v", pc)
 	}
+	// Pre-existing March shortfall must not block drawing $20 from April's $30 net balance.
+	if _, err := api.Cover(t.Context(), budgets.Cover{
+		Day: date(time.April, 5), PoolStamps: poolStampsFor(t, api, date(time.April, 5)),
+		Moves: []budgets.Move{{ToID: "dining", Stamp: stamps(t, api)["dining"], FromPool: usd(2000)}},
+	}); err != nil {
+		t.Fatalf("expected $20 draw on Apr 5 to succeed despite prior March shortfall: %v", err)
+	}
+	// Drawing $15 more exceeds remaining $10 and must be refused with ProblemPoolShort.
+	if _, err := api.Cover(t.Context(), budgets.Cover{
+		Day: date(time.April, 5), PoolStamps: poolStampsFor(t, api, date(time.April, 5)),
+		Moves: []budgets.Move{{ToID: "dining", Stamp: stamps(t, api)["dining"], FromPool: usd(1500)}},
+	}); !slices.Contains(codes(err), budgets.ProblemPoolShort) {
+		t.Fatalf("expected ProblemPoolShort drawing $15 more with $10 left, got %v", err)
+	}
 }
 
 func TestPoolChronologicalSafety(t *testing.T) {

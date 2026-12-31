@@ -211,6 +211,9 @@ func (p picture) endedPartsForWindow(views []budgeting.ViewBudget, after, until 
 			return nil, nil, nil, nil, err
 		}
 		for _, o := range parts {
+			if len(p.flexSpans) > 0 && !o.end.IsZero() && inFlexSpan(o.end, p.flexSpans) {
+				continue
+			}
 			switch {
 			case len(o.noRate) == 0:
 				ended = append(ended, o)
@@ -281,7 +284,7 @@ func (p picture) monthEndWith(after, until time.Time, sum func([]money.Money) (k
 	if err != nil {
 		return out, err
 	}
-	billMiss := unratedBillMissing(views, p.unratedBills, p.figures.Accounts, after, until)
+	billMiss := unratedBillMissing(views, p.unratedBills, p.figures.Accounts, p.rates, p.base, after, until)
 	out.poolEligible = poolEligible
 	out.pooled.Amount = money.New(pooledAmt, p.base)
 	out.goes.Amount = money.New(fundedResidual-pooledAmt, p.base)
@@ -345,7 +348,7 @@ func (p picture) endedParts(v budgeting.ViewBudget, after, until time.Time) (out
 			out = slices.DeleteFunc(out, func(o endedPart) bool { return o.carries && !o.start.Before(since) })
 		}
 		if !cur.Valid {
-			return append(out, endedPart{carries: carries, mode: mode, noRate: p.figures.Unrated(cur)}), nil
+			return append(out, endedPart{part: part{end: span.End}, carries: carries, mode: mode, noRate: p.figures.Unrated(cur)}), nil
 		}
 		o := endedPart{part: part{budget: v.Budget, covers: cur.Covers, start: span.Start, end: span.End}, carries: carries, mode: mode, base: cur.Status.Base}
 		if o.left, err = budgeting.StatusLeft(cur.Status); err != nil {

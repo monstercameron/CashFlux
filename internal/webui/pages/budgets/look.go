@@ -49,10 +49,11 @@ const (
 	startKey    = "start"
 	byKey       = "by"
 	fromKey     = "from"
+	dayKey      = "day"
 )
 
 func drawerQueryKeys() []string {
-	return append([]string{categoryKey, startKey, byKey, fromKey}, verbs...)
+	return append([]string{categoryKey, startKey, byKey, fromKey, dayKey}, verbs...)
 }
 
 // panel says which drawer is open and for what.
@@ -150,6 +151,12 @@ func (p *plan) asked(t *rx.Track) asked {
 		// With one amount for everything there is no budget to add. Whoever asks for one, such as the first steps,
 		// gets to the amount.
 		out.panel = panel{verb: openVerb, id: everydayID}
+	}
+	if raw := p.rc.Query(t, dayKey); raw != "" {
+		if exact, err := time.Parse(time.DateOnly, raw); err == nil {
+			out.day = exact
+			return out
+		}
 	}
 	for _, line := range page.Budgets {
 		if line.ID == out.panel.id && (out.day.Before(line.From) || out.day.After(line.To)) {

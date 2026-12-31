@@ -33,6 +33,10 @@ func (s service) Cover(ctx context.Context, cover Cover) (kernel.Receipt, error)
 		if err != nil {
 			return err
 		}
+		beforePool, err := s.capturePoolCheckState(tx, in)
+		if err != nil {
+			return err
+		}
 		planned := maps.Clone(stored)
 		touched := make(map[string]bool)
 		poolLedgers, err := s.preparePoolDraws(tx, in, cover, planned)
@@ -62,20 +66,19 @@ func (s service) Cover(ctx context.Context, cover Cover) (kernel.Receipt, error)
 				return err
 			}
 		}
-		affected := make(map[string]bool, len(poolLedgers))
 		for _, cur := range slices.Sorted(maps.Keys(poolLedgers)) {
 			if err := writePoolLedger(tx, poolLedgers[cur]); err != nil {
 				return err
 			}
-			affected[cur] = true
 		}
-		for _, id := range slices.Sorted(maps.Keys(touched)) {
-			if budgetEverPooled(stored[id]) || budgetEverPooled(planned[id]) {
-				affected[stored[id].WithBaseCurrency(in.base).Limit.Currency] = true
-				affected[planned[id].WithBaseCurrency(in.base).Limit.Currency] = true
-			}
+		if short, err := s.checkPoolNoNewDeficit(tx, in, beforePool); err != nil {
+			return err
+		} else if short != nil {
+			var problems kernel.Problems
+			problems.Add("", ProblemPoolShort, *short)
+			return problems.Err()
 		}
-		return s.checkPoolCheckpoints(tx, in, slices.Sorted(maps.Keys(affected)))
+		return nil
 	})
 }
 

@@ -18,9 +18,10 @@
 (*   - A late historical month-0 spending edit (LateSpendEdit) that raises *)
 (*     month-0 spending by 3, flooring month-0 contribution from 2 to 0    *)
 (*     (so a prior draw of 2 drops PoolBalance to -2, a genuine shortfall).*)
-(*   - A composite pool stamp PoolStamp(d) == <<poolRev[d], lateSpent>>,   *)
-(*     so both ledger writes and late historical edits invalidate stale    *)
-(*     offers without LateSpendEdit mutating poolRev directly.             *)
+(*   - A composite pool stamp                                              *)
+(*     PoolStamp(d) == <<poolRev[d], lateSpent, day>>,                     *)
+(*     so ledger writes, late historical edits, and day advances           *)
+(*     invalidate stale offers without LateSpendEdit mutating poolRev.     *)
 (*   - A shared synchronized pool record (poolDraws, poolRev,              *)
 (*     srvPoolDraws, srvPoolRev, basePoolRev) where every draw carries a   *)
 (*     unique draw ID from ops so equal-sized concurrent draws on Device 1 *)
@@ -95,7 +96,7 @@ VARIABLES
     shownDstRev,       \* device -> dest -> revision stamp last seen on screen
     poolDraws,         \* device -> set of draw records [id, dst, amt]
     poolRev,           \* device -> revision stamp of shared pool record
-    shownPoolStamp,    \* device -> composite pool stamp <<poolRev, lateSpent>> last seen on screen
+    shownPoolStamp,    \* device -> composite pool stamp <<poolRev, lateSpent, day>> last seen on screen
     receipt,           \* device -> last pool draw receipt for Undo
     pending,           \* device -> subset of Keys modified locally since last sync
     conflict,          \* device -> whether paused in a sync conflict awaiting Resolve
@@ -121,8 +122,8 @@ vars == <<destMove, rev, shownDstRev, poolDraws, poolRev, shownPoolStamp, receip
           missedPoolConflict, ignoredOverspend, ignoredSetAside, usedFutureContrib,
           drewInShortfall, stalePoolDraw, clobberedPoolUndo>>
 
-\* Composite pool stamp derived from both ledger revision and underlying contribution edits.
-PoolStamp(d) == <<poolRev[d], lateSpent>>
+\* Composite pool stamp derived from ledger revision, contribution edits, and current settlement day.
+PoolStamp(d) == <<poolRev[d], lateSpent, day>>
 
 \* True settled contributions as of the current day (FutureContrib settles on day 2).
 TotalContrib(d) == TruePoolContrib(lateSpent) + (IF day = 2 THEN FutureContrib ELSE 0)
@@ -154,7 +155,7 @@ Init ==
     /\ shownDstRev = [d \in Devices |-> ZeroDests]
     /\ poolDraws = [d \in Devices |-> {}]
     /\ poolRev = [d \in Devices |-> 0]
-    /\ shownPoolStamp = [d \in Devices |-> <<0, 0>>]
+    /\ shownPoolStamp = [d \in Devices |-> <<0, 0, 1>>]
     /\ receipt = [d \in Devices |-> NoReceipt]
     /\ pending = [d \in Devices |-> {}]
     /\ conflict = [d \in Devices |-> FALSE]
@@ -233,7 +234,7 @@ DrawFromPool(d, dst, amt) ==
 
 \* A late historical month-0 transaction arrives (synced across devices), increasing month-0
 \* spending by LateEditAmt and flooring month-0 contribution at 0. It does not mutate poolRev
-\* directly; PoolStamp(d) = <<poolRev[d], lateSpent>> invalidates stale offers automatically.
+\* directly; PoolStamp(d) = <<poolRev[d], lateSpent, day>> invalidates stale offers automatically.
 LateSpendEdit ==
     /\ ops < MaxOps
     /\ lateSpent = 0

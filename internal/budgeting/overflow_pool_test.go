@@ -235,6 +235,52 @@ func TestPoolAllCheckpointsNonNegative(t *testing.T) {
 	}
 }
 
+func TestPoolCheckpointDeficitsAndNoNewDeficit(t *testing.T) {
+	t.Run("catches intermediate negative settlement adjustment date", func(t *testing.T) {
+		contribs := []PoolEvent{
+			{Day: mustDate("2026-03-01"), AmountMinor: 10000},
+			{Day: mustDate("2026-03-10"), AmountMinor: -5000},
+			{Day: mustDate("2026-03-20"), AmountMinor: 5000},
+		}
+		draws := []domain.OverflowDraw{{ID: "d1", At: mustDate("2026-03-05"), AmountMinor: 8000}}
+		today := mustDate("2026-03-25")
+		deficits, err := PoolCheckpointDeficits("USD", contribs, draws, today)
+		if err != nil {
+			t.Fatalf("PoolCheckpointDeficits: %v", err)
+		}
+		if len(deficits) != 1 || deficits[mustDate("2026-03-10")] != 3000 {
+			t.Fatalf("deficits = %v, want {2026-03-10: 3000}", deficits)
+		}
+		if ok, err := PoolAllCheckpointsNonNegative("USD", contribs, draws, today); err != nil || ok {
+			t.Fatalf("PoolAllCheckpointsNonNegative = (%v, %v), want (false, nil)", ok, err)
+		}
+	})
+
+	t.Run("allows draws after recovered historical shortfall without creating a new deficit", func(t *testing.T) {
+		contribs := []PoolEvent{
+			{Day: mustDate("2026-03-01"), AmountMinor: 6000},
+			{Day: mustDate("2026-03-31"), AmountMinor: 7000},
+		}
+		beforeDraws := []domain.OverflowDraw{{ID: "hist", At: mustDate("2026-03-15"), AmountMinor: 10000}}
+		today := mustDate("2026-04-10")
+		beforeDef, err := PoolCheckpointDeficits("USD", contribs, beforeDraws, today)
+		if err != nil {
+			t.Fatalf("PoolCheckpointDeficits: %v", err)
+		}
+		if beforeDef[mustDate("2026-03-15")] != 4000 || beforeDef[mustDate("2026-04-05")] != 0 {
+			t.Fatalf("beforeDef = %v, want Mar 15=4000 and Apr 5=0", beforeDef)
+		}
+		afterOK := []domain.OverflowDraw{beforeDraws[0], {ID: "apr-ok", At: mustDate("2026-04-05"), AmountMinor: 2000}}
+		if ok, err := PoolNoNewCheckpointDeficit("USD", contribs, beforeDraws, contribs, afterOK, today); err != nil || !ok {
+			t.Fatalf("$20 draw after recovery = (%v, %v), want (true, nil)", ok, err)
+		}
+		afterBad := []domain.OverflowDraw{beforeDraws[0], {ID: "apr-bad", At: mustDate("2026-04-05"), AmountMinor: 4000}}
+		if ok, err := PoolNoNewCheckpointDeficit("USD", contribs, beforeDraws, contribs, afterBad, today); err != nil || ok {
+			t.Fatalf("$40 draw creating Apr 5 deficit = (%v, %v), want (false, nil)", ok, err)
+		}
+	})
+}
+
 func TestRekeyPeriodPoolCoversOnCadenceChange(t *testing.T) {
 	day := mustDate("2026-04-10")
 	before := domain.Budget{

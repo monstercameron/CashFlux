@@ -465,13 +465,59 @@ func TestPoolRecentDrawLinksToCoveredPeriodAndSkipsRemoved(t *testing.T) {
 
 	s := open(t, app, api, "/budgets?month=2026-03")
 	s.WaitFor("recent pool draws for dining and gone", has(s, "Shared overflow pool", "Dining", "Gone"))
-	if n := len(s.QueryAll(`a[href="/budgets?month=2026-02&open=dining"]`)); n != 1 {
-		t.Errorf("expected 1 link to /budgets?month=2026-02&open=dining, got %d", n)
+	if n := len(s.QueryAll(`a[href="/budgets?day=2026-02-01&month=2026-02&open=dining"]`)); n != 1 {
+		t.Errorf("expected 1 link to /budgets?day=2026-02-01&month=2026-02&open=dining, got %d", n)
 	}
 	for _, a := range s.QueryAll("a") {
 		href, _ := a.Attr("href")
 		if strings.Contains(href, "open=gone") || strings.Contains(a.Text(), "Gone") {
 			t.Errorf("removed budget draw must not render a link, got text=%q href=%q", a.Text(), href)
 		}
+	}
+}
+
+func TestPoolWeeklyDrawLinkOpensExactWeek(t *testing.T) {
+	app, api := poolHousehold(t)
+	app.Clock.Set(date(time.March, 20))
+	kerneltest.Seed(t, app.Fixture, kernel.Budgets,
+		domain.Budget{
+			ID: "hobby", Name: "Hobby", CategoryID: "hobby", OwnerID: budgets.Shared,
+			Period: domain.PeriodMonthly, Limit: usd(20000),
+			RolloverMode: domain.RolloverPool, EffectiveFrom: date(time.February, 1), RolloverStart: date(time.February, 1),
+		},
+		domain.Budget{
+			ID: "dining", Name: "Dining", CategoryID: "dining", OwnerID: budgets.Shared,
+			Period: domain.PeriodWeekly, Limit: usd(10000),
+			RolloverMode: domain.RolloverReset, EffectiveFrom: date(time.February, 1),
+		},
+	)
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "hobby-feb", Date: date(time.February, 10), CategoryID: "hobby", AccountID: "checking", Amount: usd(-10000)},
+		domain.Transaction{ID: "dining-wk2", Date: date(time.March, 10), CategoryID: "dining", AccountID: "checking", Amount: usd(-14000)},
+	)
+	offer, err := api.CoverOffer(t.Context(), budgets.CoverAsk{
+		Day: date(time.March, 10), To: map[string]money.Money{"dining": usd(4000)}, PoolOnly: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.Cover(t.Context(), budgets.Cover{
+		Day: date(time.March, 10), Moves: offer.Moves, PoolStamps: offer.PoolStamps,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	s := open(t, app, api, "/budgets?month=2026-03")
+	s.WaitFor("recent weekly pool draw", has(s, "Shared overflow pool", "Dining"))
+	const wantHref = "/budgets?day=2026-03-08&month=2026-03&open=dining"
+	if n := len(s.QueryAll(`a[href="` + wantHref + `"]`)); n != 1 {
+		t.Errorf("expected 1 link to %s, got %d", wantHref, n)
+	}
+	wk2 := open(t, app, api, wantHref)
+	wk2.WaitFor("Week 2 pool covered line in drawer", has(wk2, "From shared overflow pool", "$40.00"))
+	wk3 := open(t, app, api, "/budgets?month=2026-03&open=dining")
+	wk3.WaitFor("Week 3 drawer without pool draw", has(wk3, "Dining", "$100.00"))
+	if strings.Contains(wk3.Text(), "From shared overflow pool") {
+		t.Errorf("Week 3 drawer should not show Week 2 pool draw:\n%s", wk3.Text())
 	}
 }

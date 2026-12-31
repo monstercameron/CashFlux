@@ -52,6 +52,8 @@ type picture struct {
 	views []budgeting.ViewBudget
 	// inPlan are the budgets of everyone that were part of the plan, all of them also the others.
 	inPlan, all []domain.Budget
+	// flexSpans excludes periods ending during Flex suspension from cumulative overflow-pool settlement.
+	flexSpans []flexSpan
 }
 
 func (s service) Page(ctx context.Context, view View) (Page, error) {
@@ -106,7 +108,7 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 			for i := range page.OverflowPool.Currencies {
 				cur := page.OverflowPool.Currencies[i].Currency
 				page.OverflowPool.Currencies[i].CanCoverOver = slices.ContainsFunc(page.Budgets, func(l Line) bool {
-					return !l.Saving && !l.TrackingOnly && l.Limit.Currency == cur && l.Standing == OverLimit && l.By.IsPositive()
+					return !l.Ended && !l.Saving && !l.TrackingOnly && l.Limit.Currency == cur && l.Standing == OverLimit && l.By.IsPositive()
 				})
 			}
 		}

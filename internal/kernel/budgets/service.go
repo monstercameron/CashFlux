@@ -289,6 +289,14 @@ func (s service) Remove(ctx context.Context, id string, stamp kernel.Stamp) (ker
 		if !b.EndedOn.IsZero() {
 			return kernel.ErrNotFound
 		}
+		in, err := s.view(tx, tx.Today())
+		if err != nil {
+			return err
+		}
+		beforePool, err := s.capturePoolCheckState(tx, in)
+		if err != nil {
+			return err
+		}
 		if ended, err := hasEndedPeriod(tx, b, tx.Today()); err != nil {
 			return err
 		} else if !ended {
@@ -298,11 +306,7 @@ func (s service) Remove(ctx context.Context, id string, stamp kernel.Stamp) (ker
 			if _, err := kernel.Delete(tx, kernel.Budgets, id); err != nil {
 				return err
 			}
-			return s.checkPoolAfterRemoval(tx, b)
-		}
-		in, err := s.view(tx, tx.Today())
-		if err != nil {
-			return err
+			return s.checkPoolAfterRemove(tx, in, beforePool)
 		}
 		endedOn := removalEndDay(tx, b, in)
 		if b, err = reverseOwnCoversAndPool(tx, b, in, endedOn); err != nil {
@@ -318,7 +322,7 @@ func (s service) Remove(ctx context.Context, id string, stamp kernel.Stamp) (ker
 		if err := errors.Join(Forget(tx, id), reverseCoversAt(tx, id, endedOn)); err != nil {
 			return err
 		}
-		if err := s.checkPoolAfterRemoval(tx, b); err != nil {
+		if err := s.checkPoolAfterRemove(tx, in, beforePool); err != nil {
 			return err
 		}
 		return kernel.LetGo(tx, kernel.Budgets.Table(), id, "")
@@ -327,7 +331,14 @@ func (s service) Remove(ctx context.Context, id string, stamp kernel.Stamp) (ker
 
 func (s service) RemoveWithHistory(ctx context.Context, id string, stamp kernel.Stamp) (kernel.Receipt, error) {
 	return s.do(ctx, "budgets.removeWithHistory", func(tx *kernel.Tx) error {
-		b, err := kernel.RequireStamp(tx, kernel.Budgets, id, stamp)
+		if _, err := kernel.RequireStamp(tx, kernel.Budgets, id, stamp); err != nil {
+			return err
+		}
+		in, err := s.view(tx, tx.Today())
+		if err != nil {
+			return err
+		}
+		beforePool, err := s.capturePoolCheckState(tx, in)
 		if err != nil {
 			return err
 		}
@@ -338,7 +349,7 @@ func (s service) RemoveWithHistory(ctx context.Context, id string, stamp kernel.
 		if _, err := kernel.Delete(tx, kernel.Budgets, id); err != nil {
 			return err
 		}
-		return s.checkPoolAfterRemoval(tx, b)
+		return s.checkPoolAfterRemove(tx, in, beforePool)
 	})
 }
 

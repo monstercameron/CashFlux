@@ -377,9 +377,12 @@ Endedbool
 // money for them.
 Over[]BudgetAmount
 OverTotalkernel.Total
+// NetLeft is the exact signed net leftover of all budgets together, satisfying
+// Stays + Pooled + Goes + Added - Uncovered == NetLeft.
+NetLeftkernel.Total
 // Left is what all budgets together have left, as Page says it: what one spent too much is taken off,
-// and a purchase counts once, however many of them track it. It is never negative. Leftover says what
-// can be done with it.
+// and a purchase counts once, however many of them track it. It is max(0, NetLeft) for display.
+// Leftover says what can be done with it.
 Leftkernel.Total
 // Stays is the part of Left in budgets that carry over, which keep it for their next period. It is
 // negative when they are over together: they start that much lower. Pooled enters the household's

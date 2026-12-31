@@ -175,7 +175,11 @@ func (in saved) record(tx *kernel.Tx, d Draft, before domain.Budget) (domain.Bud
 		modeDay = in.of(before).day
 	}
 	nextMode, modeChanged := resolveRolloverMode(d, before, modeDay, in.method)
-	if d.Saving && nextMode == domain.RolloverPool {
+	effectiveMode := nextMode
+	if before.ID != "" && !modeChanged {
+		effectiveMode = budgeting.RolloverModeOn(before, modeDay, in.method)
+	}
+	if d.Saving && effectiveMode == domain.RolloverPool {
 		problems.Add("rolloverMode", ProblemRolloverMode)
 	}
 	b.RolloverCapPeriods = d.CarryPeriods

@@ -108,28 +108,36 @@ func EvaluatePoolPosition(currency string, contribs []PoolEvent, draws []domain.
 }
 
 // PoolAllCheckpointsNonNegative reports whether the running pool balance is
-// non-negative at every distinct draw date and at today when any non-zero draw
-// exists. Contribution events may carry signed incremental deltas; draws must
-// be non-negative.
+// non-negative at every distinct settlement date, non-zero draw date, and at
+// today when any non-zero draw exists. Contribution events may carry signed
+// incremental deltas; draws must be non-negative.
 func PoolAllCheckpointsNonNegative(currency string, contribs []PoolEvent, draws []domain.OverflowDraw, today time.Time) (bool, error) {
-	if len(draws) == 0 {
-		return true, nil
+	deficits, err := PoolCheckpointDeficits(currency, contribs, draws, today)
+	if err != nil {
+		return false, err
 	}
+	return len(deficits) == 0, nil
+}
+
+// PoolCheckpointDeficits computes the negative running pool balance (as a
+// positive magnitude) at every distinct settlement date, every distinct
+// non-zero draw date, and today once at least one non-zero draw has occurred on
+// or before that checkpoint. Contribution events may carry signed incremental
+// deltas; draws must be non-negative.
+func PoolCheckpointDeficits(currency string, contribs []PoolEvent, draws []domain.OverflowDraw, today time.Time) (map[time.Time]int64, error) {
 	_ = currency
 	contribByDay := make(map[time.Time]int64, len(contribs))
 	drawByDay := make(map[time.Time]int64, len(draws))
 	daySet := make(map[time.Time]struct{}, len(contribs)+len(draws)+1)
-	checkSet := make(map[time.Time]struct{}, len(draws)+1)
 
-	if err := accumulatePoolByDay(contribs, draws, contribByDay, drawByDay, daySet, checkSet); err != nil {
-		return false, err
+	hasDraw, err := accumulatePoolByDay(contribs, draws, contribByDay, drawByDay, daySet)
+	if err != nil {
+		return nil, err
 	}
-	if len(checkSet) == 0 {
-		return true, nil
+	if !hasDraw {
+		return nil, nil
 	}
-	todayDay := dateutil.DayStart(today)
-	daySet[todayDay] = struct{}{}
-	checkSet[todayDay] = struct{}{}
+	daySet[dateutil.DayStart(today)] = struct{}{}
 
 	days := make([]time.Time, 0, len(daySet))
 	for day := range daySet {
@@ -138,26 +146,64 @@ func PoolAllCheckpointsNonNegative(currency string, contribs []PoolEvent, draws 
 	sort.Slice(days, func(i, j int) bool { return days[i].Before(days[j]) })
 
 	var contributed, drawn int64
+	var seenDraw bool
+	var deficits map[time.Time]int64
 	for _, day := range days {
-		var err error
 		if contributed, err = money.Add(contributed, contribByDay[day]); err != nil {
-			return false, fmt.Errorf("overflow pool contributions: %w", err)
+			return nil, fmt.Errorf("overflow pool contributions: %w", err)
 		}
-		if drawn, err = money.Add(drawn, drawByDay[day]); err != nil {
-			return false, fmt.Errorf("overflow pool draws: %w", err)
+		if dayDraw := drawByDay[day]; dayDraw > 0 {
+			if drawn, err = money.Add(drawn, dayDraw); err != nil {
+				return nil, fmt.Errorf("overflow pool draws: %w", err)
+			}
+			seenDraw = true
 		}
 		bal, err := money.Sub(contributed, drawn)
 		if err != nil {
-			return false, fmt.Errorf("overflow pool balance: %w", err)
+			return nil, fmt.Errorf("overflow pool balance: %w", err)
 		}
-		if _, check := checkSet[day]; check && bal < 0 {
+		if seenDraw && bal < 0 {
+			deficit, err := money.Neg(bal)
+			if err != nil {
+				return nil, fmt.Errorf("overflow pool deficit: %w", err)
+			}
+			if deficits == nil {
+				deficits = make(map[time.Time]int64)
+			}
+			deficits[day] = deficit
+		}
+	}
+	return deficits, nil
+}
+
+// PoolNoNewCheckpointDeficit reports whether transitioning from the before pool
+// state to the after pool state introduces no new deficit and worsens no
+// existing deficit at any settlement date, non-zero draw date, or today.
+func PoolNoNewCheckpointDeficit(
+	currency string,
+	beforeContribs []PoolEvent,
+	beforeDraws []domain.OverflowDraw,
+	afterContribs []PoolEvent,
+	afterDraws []domain.OverflowDraw,
+	today time.Time,
+) (bool, error) {
+	beforeDef, err := PoolCheckpointDeficits(currency, beforeContribs, beforeDraws, today)
+	if err != nil {
+		return false, err
+	}
+	afterDef, err := PoolCheckpointDeficits(currency, afterContribs, afterDraws, today)
+	if err != nil {
+		return false, err
+	}
+	for cp, after := range afterDef {
+		if after > beforeDef[cp] {
 			return false, nil
 		}
 	}
 	return true, nil
 }
 
-func accumulatePoolByDay(contribs []PoolEvent, draws []domain.OverflowDraw, contribByDay, drawByDay map[time.Time]int64, daySet, checkSet map[time.Time]struct{}) error {
+func accumulatePoolByDay(contribs []PoolEvent, draws []domain.OverflowDraw, contribByDay, drawByDay map[time.Time]int64, daySet map[time.Time]struct{}) (bool, error) {
 	for _, c := range contribs {
 		if c.AmountMinor == 0 {
 			continue
@@ -165,14 +211,15 @@ func accumulatePoolByDay(contribs []PoolEvent, draws []domain.OverflowDraw, cont
 		day := dateutil.DayStart(c.Day)
 		sum, err := money.Add(contribByDay[day], c.AmountMinor)
 		if err != nil {
-			return fmt.Errorf("overflow pool contributions: %w", err)
+			return false, fmt.Errorf("overflow pool contributions: %w", err)
 		}
 		contribByDay[day] = sum
 		daySet[day] = struct{}{}
 	}
+	var hasDraw bool
 	for _, d := range draws {
 		if d.AmountMinor < 0 {
-			return fmt.Errorf("overflow pool draw %d cannot be negative", d.AmountMinor)
+			return false, fmt.Errorf("overflow pool draw %d cannot be negative", d.AmountMinor)
 		}
 		if d.AmountMinor == 0 {
 			continue
@@ -180,13 +227,13 @@ func accumulatePoolByDay(contribs []PoolEvent, draws []domain.OverflowDraw, cont
 		day := dateutil.DayStart(d.At)
 		sum, err := money.Add(drawByDay[day], d.AmountMinor)
 		if err != nil {
-			return fmt.Errorf("overflow pool draws: %w", err)
+			return false, fmt.Errorf("overflow pool draws: %w", err)
 		}
 		drawByDay[day] = sum
 		daySet[day] = struct{}{}
-		checkSet[day] = struct{}{}
+		hasDraw = true
 	}
-	return nil
+	return hasDraw, nil
 }
 
 func minPoolBalanceAfter(contributed, drawn, startBal int64, futureContribs, futureDraws map[time.Time]int64, futureDays map[time.Time]struct{}) (int64, error) {

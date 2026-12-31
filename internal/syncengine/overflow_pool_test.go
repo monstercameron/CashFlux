@@ -192,13 +192,27 @@ func TestOverflowPoolTwoDeviceKernelCoverConflictResolveAndUndo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, mergedLocal := newPoolDevice(t, mergedLocalRaw)
+	mergedLocalApp, mergedLocal := newPoolDevice(t, mergedLocalRaw)
 	pc, covered := poolBudgetPage(t, mergedLocal)
 	if pc.Drawn != usd(6000) || pc.Available != usd(4000) {
 		t.Fatalf("expected resolved pool Drawn=$60 Available=$40, got %+v", pc)
 	}
 	if covered["dining"] != usd(6000) || !covered["travel"].IsZero() {
 		t.Fatalf("expected dining=$60 travel=$0 after PreferLocal, got %+v", covered)
+	}
+
+	// Post-merge Undo on the resolved/rehydrated device conserves both ledger and destination budget.
+	recPost, _ := draw(t, mergedLocalApp, mergedLocal, "travel", 2000)
+	pcPost, covPost := poolBudgetPage(t, mergedLocal)
+	if pcPost.Drawn != usd(8000) || pcPost.Available != usd(2000) || covPost["travel"] != usd(2000) {
+		t.Fatalf("expected post-merge draw Drawn=$80 Available=$20 travel=$20, got pool=%+v covered=%+v", pcPost, covPost)
+	}
+	if _, err := mergedLocal.Kernel.Undo(t.Context(), recPost); err != nil {
+		t.Fatalf("post-merge undo on resolved device: %v", err)
+	}
+	pcPostUndo, covPostUndo := poolBudgetPage(t, mergedLocal)
+	if pcPostUndo.Drawn != usd(6000) || pcPostUndo.Available != usd(4000) || covPostUndo["dining"] != usd(6000) || !covPostUndo["travel"].IsZero() {
+		t.Fatalf("expected post-merge undo to restore Drawn=$60 Available=$40 dining=$60 travel=$0, got pool=%+v covered=%+v", pcPostUndo, covPostUndo)
 	}
 
 	// Resolve with PreferServer: B's $70 draw wins cleanly without mixing with A's $60 draw.

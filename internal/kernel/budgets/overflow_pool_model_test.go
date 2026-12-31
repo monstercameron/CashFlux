@@ -176,20 +176,21 @@ func checkOverflowPartitionVector(t *testing.T, row int, v []int64) {
 	if err != nil {
 		t.Fatalf("row %d: Closing err: %v", row, err)
 	}
-	if got.Left.Amount.Amount != wantPublicLeft ||
+	if got.NetLeft.Amount.Amount != wantAll ||
+		got.Left.Amount.Amount != wantPublicLeft ||
 		got.Stays.Amount.Amount != wantStays ||
 		got.Pooled.Amount.Amount != wantPooled ||
 		got.Goes.Amount.Amount != wantGoes ||
 		got.Added.Amount.Amount != wantAdded ||
 		got.Uncovered.Amount.Amount != wantUncovered {
-		t.Fatalf("row %d (%s): got Left=%d Stays=%d Pooled=%d Goes=%d Added=%d Uncovered=%d, want %d/%d/%d/%d/%d/%d",
+		t.Fatalf("row %d (%s): got NetLeft=%d Left=%d Stays=%d Pooled=%d Goes=%d Added=%d Uncovered=%d, want %d/%d/%d/%d/%d/%d/%d",
 			row, baseCur,
-			got.Left.Amount.Amount, got.Stays.Amount.Amount, got.Pooled.Amount.Amount, got.Goes.Amount.Amount, got.Added.Amount.Amount, got.Uncovered.Amount.Amount,
-			wantPublicLeft, wantStays, wantPooled, wantGoes, wantAdded, wantUncovered)
+			got.NetLeft.Amount.Amount, got.Left.Amount.Amount, got.Stays.Amount.Amount, got.Pooled.Amount.Amount, got.Goes.Amount.Amount, got.Added.Amount.Amount, got.Uncovered.Amount.Amount,
+			wantAll, wantPublicLeft, wantStays, wantPooled, wantGoes, wantAdded, wantUncovered)
 	}
 	signedSum := got.Stays.Amount.Amount + got.Pooled.Amount.Amount + got.Goes.Amount.Amount + got.Added.Amount.Amount - got.Uncovered.Amount.Amount
-	if signedSum != wantAll || max(signedSum, 0) != got.Left.Amount.Amount {
-		t.Fatalf("row %d: unconditional conservation broken: sum=%d wantAll=%d publicLeft=%d", row, signedSum, wantAll, got.Left.Amount.Amount)
+	if signedSum != got.NetLeft.Amount.Amount || max(got.NetLeft.Amount.Amount, 0) != got.Left.Amount.Amount {
+		t.Fatalf("row %d: unconditional conservation broken: sum=%d netLeft=%d publicLeft=%d", row, signedSum, got.NetLeft.Amount.Amount, got.Left.Amount.Amount)
 	}
 }
 
