@@ -147,46 +147,20 @@ func bars(ctx context.Context, page budgets.Page) []design.PaceBar {
 			out = append(out, design.PaceBar{
 				ID: line.ID, Name: line.Name, Sign: signOf(line), Says: says, Tone: tone,
 				Note: note(ctx, line, page.Today), Spent: line.Gone(), Limit: line.Limit,
-				Base: barBase(line), Elapsed: line.Elapsed,
+				Base: line.CushionBase, Elapsed: line.Elapsed,
 			})
 		}
 	}
 	if whole := page.Whole; whole != nil && len(out) > 1 {
-		out = slices.Insert(out, 0, wholeBar(ctx, *whole, page))
+		out = slices.Insert(out, 0, wholeBar(ctx, *whole))
 	}
 	return out
-}
-
-func barBase(line budgets.Line) money.Money {
-	if (line.CarriedIn.IsPositive() || line.PoolCovered.IsPositive()) &&
-		line.Base.IsPositive() &&
-		line.Limit.Amount > line.Base.Amount &&
-		line.Base.Currency == line.Limit.Currency {
-		return line.Base
-	}
-	return money.Money{}
-}
-
-func wholeBase(whole budgets.Whole, page budgets.Page) money.Money {
-	if !page.Planned.Complete() || !page.Planned.Amount.IsPositive() ||
-		whole.Limit.Amount.Amount <= page.Planned.Amount.Amount ||
-		page.Planned.Amount.Currency != whole.Limit.Amount.Currency {
-		return money.Money{}
-	}
-	for _, line := range page.Budgets {
-		if g := line.Group(); g == budgets.NeedsLook || g == budgets.InOrder {
-			if line.CarriedIn.IsPositive() || line.PoolCovered.IsPositive() {
-				return page.Planned.Amount
-			}
-		}
-	}
-	return money.Money{}
 }
 
 // wholeID is the bar of all budgets together, which opens nothing.
 const wholeID = "all-budgets"
 
-func wholeBar(ctx context.Context, whole budgets.Whole, page budgets.Page) design.PaceBar {
+func wholeBar(ctx context.Context, whole budgets.Whole) design.PaceBar {
 	line := budgets.Line{Standing: whole.Standing, By: whole.By, Left: whole.Left.Amount, Limit: whole.Limit.Amount, PaidByTransfer: whole.PaidByTransfer}
 	says, tone := rowReading(ctx, line)
 	var notes []string
@@ -198,7 +172,7 @@ func wholeBar(ctx context.Context, whole budgets.Whole, page budgets.Page) desig
 	}
 	return design.PaceBar{ID: wholeID, Whole: true, Name: i18n.T(ctx, "web.budgets.whole.name"), Says: says, Tone: tone,
 		Note: strings.Join(notes, "\n"), Spent: whole.Gone(), Limit: whole.Limit.Amount,
-		Base: wholeBase(whole, page), Elapsed: whole.Elapsed}
+		Base: whole.CushionBase, Elapsed: whole.Elapsed}
 }
 
 // standingNote explains an amber warning bar in words so colour never speaks alone.
@@ -292,11 +266,7 @@ func allows(ctx context.Context, line budgets.Line, today time.Time) string {
 	if line.PoolCovered.IsPositive() {
 		changes = append(changes, i18n.T(ctx, "web.budgets.limit.poolMore", i18n.Str("amount", design.FullAmount(line.PoolCovered))))
 	}
-	otherRaised := line.Raised
-	if line.PoolCovered.IsPositive() && line.Raised.Currency == line.PoolCovered.Currency {
-		otherRaised = money.New(line.Raised.Amount-line.PoolCovered.Amount, line.Raised.Currency)
-	}
-	add("raised", otherRaised)
+	add("raised", line.OtherRaised)
 	base := i18n.Str("base", design.FullAmount(line.Base))
 	switch len(changes) {
 	case 0:

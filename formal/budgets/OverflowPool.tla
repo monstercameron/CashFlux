@@ -11,11 +11,16 @@
 (*   - One reset-mode budget O in ended month 0 that overspent:            *)
 (*       OtherLimit0 = 1, OtherSpent0 = 2 -> net = -1                      *)
 (*     Combined funded month-0 contribution settling on day 1 = 2.         *)
-(*   - A future contribution of +2 settling on day 2 that MUST NOT fund    *)
-(*     a day-1 draw, and DOES offset any day-1 shortfall on day 2.         *)
+(*     Each month's pool contribution is floored at 0 (matching Go).       *)
+(*   - An explicit day \in {1, 2} advanced by AdvanceDay: on day 2,        *)
+(*     FutureContrib (+2) settles, offsetting any day-1 shortfall from     *)
+(*     late historical edits. On day 1 it MUST NOT fund draws.             *)
 (*   - A late historical month-0 spending edit (LateSpendEdit) that raises *)
-(*     month-0 spending by 3, turning day-1 contribution from 2 to -1      *)
-(*     (a signed pool shortfall).                                          *)
+(*     month-0 spending by 3, flooring month-0 contribution from 2 to 0    *)
+(*     (so a prior draw of 2 drops PoolBalance to -2, a genuine shortfall).*)
+(*   - A composite pool stamp PoolStamp(d) == <<poolRev[d], lateSpent>>,   *)
+(*     so both ledger writes and late historical edits invalidate stale    *)
+(*     offers without LateSpendEdit mutating poolRev directly.             *)
 (*   - A shared synchronized pool record (poolDraws, poolRev,              *)
 (*     srvPoolDraws, srvPoolRev, basePoolRev) where every draw carries a   *)
 (*     unique draw ID from ops so equal-sized concurrent draws on Device 1 *)
@@ -72,16 +77,17 @@ DrawSum(S) ==
     ELSE LET x == CHOOSE y \in S : TRUE
          IN x.amt + DrawSum(S \ {x})
 
-\* Month-0 contribution with exact guards enabled (true day-1 settled balance before draws).
+\* Month-0 contribution with exact guards enabled, floored at 0 (matching Go).
 TruePoolContrib(late) ==
-    (PoolLimit0 - PoolSpent0 - PoolPaidByTransfer0 - PoolSetAside0 - late) + OtherNet0
+    Max(0, (PoolLimit0 - PoolSpent0 - PoolPaidByTransfer0 - PoolSetAside0 - late) + OtherNet0)
 
-\* Month-0 contribution as computed under the active guard flags.
+\* Month-0 contribution as computed under the active guard flags (floored at 0 before any
+\* leaked future contribution).
 ModelDay1Contrib(late) ==
     LET setAside == IF CheckBillSetAside THEN PoolSetAside0 ELSE 0
         otherNet == IF CheckOverspendNetting THEN OtherNet0 ELSE 0
         future   == IF CheckFutureGuard THEN 0 ELSE FutureContrib
-    IN (PoolLimit0 - PoolSpent0 - PoolPaidByTransfer0 - setAside - late) + otherNet + future
+    IN Max(0, (PoolLimit0 - PoolSpent0 - PoolPaidByTransfer0 - setAside - late) + otherNet) + future
 
 VARIABLES
     destMove,          \* device -> dest -> net credit added from pool draws
@@ -89,7 +95,7 @@ VARIABLES
     shownDstRev,       \* device -> dest -> revision stamp last seen on screen
     poolDraws,         \* device -> set of draw records [id, dst, amt]
     poolRev,           \* device -> revision stamp of shared pool record
-    shownPoolRev,      \* device -> pool revision stamp last seen on screen
+    shownPoolStamp,    \* device -> composite pool stamp <<poolRev, lateSpent>> last seen on screen
     receipt,           \* device -> last pool draw receipt for Undo
     pending,           \* device -> subset of Keys modified locally since last sync
     conflict,          \* device -> whether paused in a sync conflict awaiting Resolve
@@ -100,25 +106,36 @@ VARIABLES
     baseRev,           \* device -> server's srvRev as of device's last sync
     basePoolRev,       \* device -> server's srvPoolRev as of device's last sync
     lateSpent,         \* synced late historical month-0 spending edit (0 or LateEditAmt)
+    day,               \* explicit settlement day in {1, 2}; FutureContrib settles on day 2
     ops,               \* global monotonic write counter (bounds state space and gives unique draw IDs)
     missedPoolConflict,\* ghost: SyncClean merged destinations despite concurrent pool draw edits
     ignoredOverspend,  \* ghost: draw exceeded true balance because reset-mode overspend was ignored
     ignoredSetAside,   \* ghost: draw exceeded true balance because bill set-aside was ignored
     usedFutureContrib, \* ghost: draw exceeded day-1 balance using future day-2 contribution
     drewInShortfall,   \* ghost: draw executed while signed pool balance was already negative
-    stalePoolDraw,     \* ghost: draw executed against a stale pool revision stamp
+    stalePoolDraw,     \* ghost: draw executed against a stale composite pool stamp
     clobberedPoolUndo  \* ghost: undo executed after destination or pool revision changed
 
-vars == <<destMove, rev, shownDstRev, poolDraws, poolRev, shownPoolRev, receipt, pending, conflict,
-          srvMove, srvRev, srvPoolDraws, srvPoolRev, baseRev, basePoolRev, lateSpent, ops,
+vars == <<destMove, rev, shownDstRev, poolDraws, poolRev, shownPoolStamp, receipt, pending, conflict,
+          srvMove, srvRev, srvPoolDraws, srvPoolRev, baseRev, basePoolRev, lateSpent, day, ops,
           missedPoolConflict, ignoredOverspend, ignoredSetAside, usedFutureContrib,
           drewInShortfall, stalePoolDraw, clobberedPoolUndo>>
 
-PoolBalance(d) == TruePoolContrib(lateSpent) - DrawSum(poolDraws[d])
-Day2Balance(d) == PoolBalance(d) + FutureContrib
+\* Composite pool stamp derived from both ledger revision and underlying contribution edits.
+PoolStamp(d) == <<poolRev[d], lateSpent>>
 
-\* Chronologically safe draw headroom available to device d on day 1 under active guards.
-ModelAvail(d) == Max(0, ModelDay1Contrib(lateSpent) - DrawSum(poolDraws[d]))
+\* True settled contributions as of the current day (FutureContrib settles on day 2).
+TotalContrib(d) == TruePoolContrib(lateSpent) + (IF day = 2 THEN FutureContrib ELSE 0)
+
+PoolBalance(d) == TotalContrib(d) - DrawSum(poolDraws[d])
+
+\* Settled contributions as computed under the active guard flags (without double-counting
+\* FutureContrib on day 2 when CheckFutureGuard = FALSE).
+ModelTotalContrib(late) ==
+    ModelDay1Contrib(late) + (IF day = 2 /\ CheckFutureGuard THEN FutureContrib ELSE 0)
+
+\* Chronologically safe draw headroom available to device d under active guards.
+ModelAvail(d) == Max(0, ModelTotalContrib(lateSpent) - DrawSum(poolDraws[d]))
 
 \* Possible draw amounts on device d. When CheckShortfallBlock is FALSE and the pool is in
 \* shortfall, a single unit draw of 1 is allowed to exercise the missing guard.
@@ -137,7 +154,7 @@ Init ==
     /\ shownDstRev = [d \in Devices |-> ZeroDests]
     /\ poolDraws = [d \in Devices |-> {}]
     /\ poolRev = [d \in Devices |-> 0]
-    /\ shownPoolRev = [d \in Devices |-> 0]
+    /\ shownPoolStamp = [d \in Devices |-> <<0, 0>>]
     /\ receipt = [d \in Devices |-> NoReceipt]
     /\ pending = [d \in Devices |-> {}]
     /\ conflict = [d \in Devices |-> FALSE]
@@ -148,6 +165,7 @@ Init ==
     /\ baseRev = [d \in Devices |-> ZeroDests]
     /\ basePoolRev = [d \in Devices |-> 0]
     /\ lateSpent = 0
+    /\ day = 1
     /\ ops = 0
     /\ missedPoolConflict = FALSE
     /\ ignoredOverspend = FALSE
@@ -157,14 +175,24 @@ Init ==
     /\ stalePoolDraw = FALSE
     /\ clobberedPoolUndo = FALSE
 
-\* Device d refreshes both its shown budget stamps and its shown pool revision stamp.
+\* Device d refreshes both its shown budget stamps and its shown composite pool stamp.
 Look(d) ==
     /\ ~conflict[d]
-    /\ (shownDstRev[d] # rev[d] \/ shownPoolRev[d] # poolRev[d])
+    /\ (shownDstRev[d] # rev[d] \/ shownPoolStamp[d] # PoolStamp(d))
     /\ shownDstRev' = [shownDstRev EXCEPT ![d] = rev[d]]
-    /\ shownPoolRev' = [shownPoolRev EXCEPT ![d] = poolRev[d]]
+    /\ shownPoolStamp' = [shownPoolStamp EXCEPT ![d] = PoolStamp(d)]
     /\ UNCHANGED <<destMove, rev, poolDraws, poolRev, receipt, pending, conflict,
-                   srvMove, srvRev, srvPoolDraws, srvPoolRev, baseRev, basePoolRev, lateSpent, ops,
+                   srvMove, srvRev, srvPoolDraws, srvPoolRev, baseRev, basePoolRev, lateSpent, day, ops,
+                   missedPoolConflict, ignoredOverspend, ignoredSetAside, usedFutureContrib,
+                   drewInShortfall, stalePoolDraw, clobberedPoolUndo>>
+
+\* Day 2 arrives: FutureContrib settles, offsetting any day-1 shortfall from late edits.
+AdvanceDay ==
+    /\ day = 1
+    /\ day' = 2
+    /\ UNCHANGED <<destMove, rev, shownDstRev, poolDraws, poolRev, shownPoolStamp, receipt,
+                   pending, conflict, srvMove, srvRev, srvPoolDraws, srvPoolRev,
+                   baseRev, basePoolRev, lateSpent, ops,
                    missedPoolConflict, ignoredOverspend, ignoredSetAside, usedFutureContrib,
                    drewInShortfall, stalePoolDraw, clobberedPoolUndo>>
 
@@ -173,17 +201,17 @@ DrawFromPool(d, dst, amt) ==
     /\ ~conflict[d]
     /\ ops < MaxOps
     /\ amt \in DrawAmounts(d)
-    /\ LET stale == shownPoolRev[d] # poolRev[d]
+    /\ LET stale == shownPoolStamp[d] # PoolStamp(d)
            inShortfall == PoolBalance(d) < 0
            nextOp == ops + 1
            rec == [id |-> nextOp, dst |-> dst, amt |-> amt]
            nextDraws == IF CheckBalancedPoolDraw THEN poolDraws[d] \cup {rec} ELSE poolDraws[d]
            nextPoolRev == IF CheckBalancedPoolDraw THEN nextOp ELSE poolRev[d]
            touched == IF CheckSharedPoolRecord THEN {dst, POOL} ELSE {dst}
-           trueRem == TruePoolContrib(lateSpent) - DrawSum(poolDraws[d])
+           trueRem == TotalContrib(d) - DrawSum(poolDraws[d])
            badOverspend == ~inShortfall /\ ~CheckOverspendNetting /\ amt > trueRem
            badSetAside  == ~inShortfall /\ ~CheckBillSetAside /\ amt > trueRem
-           badFuture    == ~inShortfall /\ ~CheckFutureGuard /\ amt > trueRem
+           badFuture    == ~inShortfall /\ ~CheckFutureGuard /\ day = 1 /\ amt > trueRem
        IN /\ CheckPoolStamp => ~stale
           /\ ops' = nextOp
           /\ destMove' = [destMove EXCEPT ![d][dst] = @ + amt]
@@ -199,24 +227,22 @@ DrawFromPool(d, dst, amt) ==
           /\ usedFutureContrib' = (usedFutureContrib \/ badFuture)
           /\ drewInShortfall' = (drewInShortfall \/ inShortfall)
           /\ stalePoolDraw' = (stalePoolDraw \/ stale)
-          /\ UNCHANGED <<shownDstRev, shownPoolRev, conflict, srvMove, srvRev, srvPoolDraws,
-                         srvPoolRev, baseRev, basePoolRev, lateSpent,
+          /\ UNCHANGED <<shownDstRev, shownPoolStamp, conflict, srvMove, srvRev, srvPoolDraws,
+                         srvPoolRev, baseRev, basePoolRev, lateSpent, day,
                          missedPoolConflict, clobberedPoolUndo>>
 
 \* A late historical month-0 transaction arrives (synced across devices), increasing month-0
-\* spending by LateEditAmt and advancing the pool revision stamp. Devices already behind the
-\* server keep their old basePoolRev so pending pool conflicts are never masked.
+\* spending by LateEditAmt and flooring month-0 contribution at 0. It does not mutate poolRev
+\* directly; PoolStamp(d) = <<poolRev[d], lateSpent>> invalidates stale offers automatically.
 LateSpendEdit ==
     /\ ops < MaxOps
     /\ lateSpent = 0
     /\ LET nextOp == ops + 1
        IN /\ ops' = nextOp
           /\ lateSpent' = LateEditAmt
-          /\ poolRev' = [d \in Devices |-> nextOp]
-          /\ srvPoolRev' = nextOp
-          /\ basePoolRev' = [d \in Devices |-> IF basePoolRev[d] = srvPoolRev THEN nextOp ELSE basePoolRev[d]]
-          /\ UNCHANGED <<destMove, rev, shownDstRev, poolDraws, shownPoolRev, receipt, pending, conflict,
-                         srvMove, srvRev, srvPoolDraws, baseRev,
+          /\ UNCHANGED <<destMove, rev, shownDstRev, poolDraws, poolRev, shownPoolStamp, receipt,
+                         pending, conflict, srvMove, srvRev, srvPoolDraws, srvPoolRev,
+                         baseRev, basePoolRev, day,
                          missedPoolConflict, ignoredOverspend, ignoredSetAside, usedFutureContrib,
                          drewInShortfall, stalePoolDraw, clobberedPoolUndo>>
 
@@ -240,8 +266,8 @@ UndoDraw(d) ==
           /\ pending' = [pending EXCEPT ![d] = @ \cup (IF CheckSharedPoolRecord THEN {r.dst, POOL} ELSE {r.dst})]
           /\ receipt' = [receipt EXCEPT ![d] = NoReceipt]
           /\ clobberedPoolUndo' = (clobberedPoolUndo \/ changed)
-          /\ UNCHANGED <<shownDstRev, shownPoolRev, conflict, srvMove, srvRev, srvPoolDraws,
-                         srvPoolRev, baseRev, basePoolRev, lateSpent,
+          /\ UNCHANGED <<shownDstRev, shownPoolStamp, conflict, srvMove, srvRev, srvPoolDraws,
+                         srvPoolRev, baseRev, basePoolRev, lateSpent, day,
                          missedPoolConflict, ignoredOverspend, ignoredSetAside, usedFutureContrib,
                          drewInShortfall, stalePoolDraw>>
 
@@ -279,7 +305,7 @@ SyncClean(d) ==
           /\ baseRev' = [baseRev EXCEPT ![d] = mergedRev]
           /\ basePoolRev' = [basePoolRev EXCEPT ![d] = mergedPoolRev]
           /\ missedPoolConflict' = (missedPoolConflict \/ (~CheckSharedPoolRecord /\ poolOverlap))
-          /\ UNCHANGED <<shownDstRev, shownPoolRev, receipt, conflict, lateSpent, ops,
+          /\ UNCHANGED <<shownDstRev, shownPoolStamp, receipt, conflict, lateSpent, day, ops,
                          ignoredOverspend, ignoredSetAside, usedFutureContrib,
                          drewInShortfall, stalePoolDraw, clobberedPoolUndo>>
 
@@ -289,8 +315,8 @@ SyncConflict(d) ==
     /\ ~conflict[d]
     /\ pending[d] \cap SrvChanged(d) # {}
     /\ conflict' = [conflict EXCEPT ![d] = TRUE]
-    /\ UNCHANGED <<destMove, rev, shownDstRev, poolDraws, poolRev, shownPoolRev, receipt, pending,
-                   srvMove, srvRev, srvPoolDraws, srvPoolRev, baseRev, basePoolRev, lateSpent, ops,
+    /\ UNCHANGED <<destMove, rev, shownDstRev, poolDraws, poolRev, shownPoolStamp, receipt, pending,
+                   srvMove, srvRev, srvPoolDraws, srvPoolRev, baseRev, basePoolRev, lateSpent, day, ops,
                    missedPoolConflict, ignoredOverspend, ignoredSetAside, usedFutureContrib,
                    drewInShortfall, stalePoolDraw, clobberedPoolUndo>>
 
@@ -319,12 +345,13 @@ Resolve(d, choice) ==
           /\ srvPoolRev' = IF publishes THEN mergedPoolRev ELSE srvPoolRev
           /\ baseRev' = [baseRev EXCEPT ![d] = mergedRev]
           /\ basePoolRev' = [basePoolRev EXCEPT ![d] = mergedPoolRev]
-          /\ UNCHANGED <<shownDstRev, shownPoolRev, receipt, lateSpent, ops,
+          /\ UNCHANGED <<shownDstRev, shownPoolStamp, receipt, lateSpent, day, ops,
                          missedPoolConflict, ignoredOverspend, ignoredSetAside, usedFutureContrib,
                          drewInShortfall, stalePoolDraw, clobberedPoolUndo>>
 
 Next ==
     \/ LateSpendEdit
+    \/ AdvanceDay
     \/ \E d \in Devices :
         \/ Look(d)
         \/ UndoDraw(d)
@@ -351,7 +378,7 @@ FutureContribIsolated == ~usedFutureContrib
 \* A negative signed pool balance blocks further draws.
 ShortfallBlocksDraw == ~drewInShortfall
 
-\* Draws never execute against a stale pool revision stamp.
+\* Draws never execute against a stale composite pool stamp.
 PoolStampFresh == ~stalePoolDraw
 
 \* Undoing a draw never clobbers a newer destination or pool revision.
@@ -376,7 +403,10 @@ NoOverdrawWithoutLateEdit ==
 NonNegDestMoves ==
     \A d \in Devices : \A dst \in Dests : destMove[d][dst] >= 0
 
-\* A future contribution offsets the signed balance (including any shortfall) instead of discarding it.
+\* After AdvanceDay transitions day from 1 to 2, FutureContrib settles and offsets any
+\* day-1 shortfall caused by LateSpendEdit whenever draws stayed within TruePoolContrib(0).
 PoolShortfallOffset ==
-    \A d \in Devices : Day2Balance(d) = PoolBalance(d) + FutureContrib
+    \A d \in Devices :
+        (day = 2 /\ lateSpent = LateEditAmt /\ DrawSum(poolDraws[d]) <= TruePoolContrib(0))
+        => PoolBalance(d) >= 0
 ====

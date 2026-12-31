@@ -4,8 +4,6 @@ package budgets
 
 import (
 	"cmp"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"maps"
 	"slices"
@@ -31,26 +29,26 @@ type poolSnapshot struct {
 	pool      *OverflowPool
 	stamps    map[string]kernel.Stamp
 	positions map[string]budgeting.PoolPosition
+	contribs  map[string][]budgeting.PoolEvent
 	missing   map[string][]string
 }
 
-func readPoolLedger(r kernel.Reader, cur string) (domain.OverflowPoolLedger, kernel.Stamp, error) {
+func readPoolLedgerRaw(r kernel.Reader, cur string) (domain.OverflowPoolLedger, string, kernel.Stamp, error) {
 	raw, _, err := kernel.Value(r, kernel.Values, overflowPoolKeyPrefix+cur)
 	if err != nil {
-		return domain.OverflowPoolLedger{}, "", err
+		return domain.OverflowPoolLedger{}, "", "", err
 	}
 	if raw == "" {
-		return domain.OverflowPoolLedger{Currency: cur}, "", nil
+		return domain.OverflowPoolLedger{Currency: cur}, "", "", nil
 	}
 	var ledger domain.OverflowPoolLedger
 	if err := json.Unmarshal([]byte(raw), &ledger); err != nil {
-		return domain.OverflowPoolLedger{}, "", err
+		return domain.OverflowPoolLedger{}, "", "", err
 	}
 	if ledger.Currency == "" {
 		ledger.Currency = cur
 	}
-	sum := sha256.Sum256([]byte(raw))
-	return ledger, kernel.Stamp(hex.EncodeToString(sum[:16])), nil
+	return ledger, raw, poolStamp(raw, cur, budgeting.PoolPosition{}, nil), nil
 }
 
 func writePoolLedger(tx *kernel.Tx, ledger domain.OverflowPoolLedger) error {
@@ -85,6 +83,7 @@ func (s service) loadPool(r kernel.Reader, in calendar, asOf time.Time) (poolSna
 		return poolSnapshot{}, err
 	}
 	p.figures.Recurring, p.unratedBills = budgeting.RatedRecurring(p.figures.Recurring, p.rates)
+	p.partitionLedger()
 	p.began, _ = cashflow.FirstDay(p.figures.Transactions)
 	return p.overflowPoolWithCurrencies(r, asOf, currencies)
 }
@@ -146,27 +145,36 @@ func budgetEverPooled(b domain.Budget) bool {
 
 func (p picture) overflowPoolWithCurrencies(r kernel.Reader, asOf time.Time, currencies []string) (poolSnapshot, error) {
 	asOfDay := dateutil.DayStart(asOf)
+	flexSpans, err := readFlexSpans(r)
+	if err != nil {
+		return poolSnapshot{}, err
+	}
+	allContribs, allMissing, err := p.allPoolEvents(currencies, asOfDay, flexSpans)
+	if err != nil {
+		return poolSnapshot{}, err
+	}
 	snap := poolSnapshot{
 		stamps:    make(map[string]kernel.Stamp, len(currencies)),
 		positions: make(map[string]budgeting.PoolPosition, len(currencies)),
+		contribs:  allContribs,
 		missing:   make(map[string][]string, len(currencies)),
 	}
 	pool := &OverflowPool{
 		Currencies:   make([]OverflowPoolCurrency, 0, len(currencies)),
 		Contributors: p.poolContributors(),
 	}
+	knownBudgets := make(map[string]bool, len(p.all))
+	for _, b := range p.all {
+		knownBudgets[b.ID] = true
+	}
 	var allDraws []OverflowPoolDraw
 	for _, cur := range currencies {
-		ledger, stamp, err := readPoolLedger(r, cur)
+		ledger, raw, _, err := readPoolLedgerRaw(r, cur)
 		if err != nil {
 			return poolSnapshot{}, err
 		}
-		snap.stamps[cur] = stamp
-		contribs, missing, err := p.currencyPoolEvents(cur, asOfDay)
-		if err != nil {
-			return poolSnapshot{}, err
-		}
-		pos, err := budgeting.EvaluatePoolPosition(cur, contribs, ledger.Draws, asOfDay)
+		missing := allMissing[cur]
+		pos, err := budgeting.EvaluatePoolPosition(cur, allContribs[cur], ledger.Draws, asOfDay)
 		if err != nil {
 			return poolSnapshot{}, err
 		}
@@ -175,6 +183,7 @@ func (p picture) overflowPoolWithCurrencies(r kernel.Reader, asOf time.Time, cur
 			snap.missing[cur] = missing
 		}
 		snap.positions[cur] = pos
+		snap.stamps[cur] = poolStamp(raw, cur, pos, missing)
 		pool.Currencies = append(pool.Currencies, OverflowPoolCurrency{
 			Currency:    cur,
 			Contributed: money.New(pos.Contributed, cur),
@@ -189,6 +198,7 @@ func (p picture) overflowPoolWithCurrencies(r kernel.Reader, asOf time.Time, cur
 			allDraws = append(allDraws, OverflowPoolDraw{
 				ID: d.ID, BudgetID: d.BudgetID, BudgetName: d.BudgetName,
 				PeriodStart: ps, At: d.At, Amount: money.New(d.AmountMinor, cur),
+				BudgetRemoved: !knownBudgets[d.BudgetID],
 			})
 		}
 	}
@@ -222,29 +232,38 @@ func (p picture) poolContributors() []Choice {
 	return out
 }
 
-func (p picture) currencyPoolEvents(cur string, asOfDay time.Time) ([]budgeting.PoolEvent, []string, error) {
-	var curBudgets []domain.Budget
-	for _, b := range p.all {
-		norm := b.WithBaseCurrency(p.base)
-		if norm.Limit.Currency == cur {
-			curBudgets = append(curBudgets, norm)
-		}
-	}
-	if len(curBudgets) == 0 {
-		return nil, nil, nil
-	}
-	firstMonth := earliestPoolMonth(curBudgets, p.began, asOfDay)
-	if firstMonth.IsZero() {
-		return nil, nil, nil
-	}
-	native := p.nativePicture(cur, curBudgets)
+func (p picture) allPoolEvents(currencies []string, asOfDay time.Time, flexSpans []flexSpan) (map[string][]budgeting.PoolEvent, map[string][]string, error) {
+	contribs := make(map[string][]budgeting.PoolEvent, len(currencies))
+	missing := make(map[string][]string, len(currencies))
 	scanUntil := dateutil.DayStart(p.now)
 	if asOfDay.After(scanUntil) {
 		scanUntil = asOfDay
 	}
+	var poolBudgets []domain.Budget
+	for _, b := range p.all {
+		if budgetEverPooled(b) {
+			poolBudgets = append(poolBudgets, b)
+		}
+	}
+	firstMonth := earliestPoolMonth(poolBudgets, p.began, scanUntil)
+	if firstMonth.IsZero() {
+		return contribs, missing, nil
+	}
 	lastMonth := dateutil.MonthStart(scanUntil)
-	var contribs []budgeting.PoolEvent
-	var missing []string
+	hPic := p.nativePicture(p.base, p.all)
+	natives := make(map[string]picture, len(currencies))
+	for _, cur := range currencies {
+		var curBudgets []domain.Budget
+		for _, b := range p.all {
+			norm := b.WithBaseCurrency(p.base)
+			if norm.Limit.Currency == cur {
+				curBudgets = append(curBudgets, norm)
+			}
+		}
+		if len(curBudgets) > 0 {
+			natives[cur] = p.nativePicture(cur, curBudgets)
+		}
+	}
 	for m := firstMonth; !m.After(lastMonth); m = dateutil.AddMonths(m, 1) {
 		winEnd := dateutil.AddMonths(m, 1)
 		if scanUntil.Before(winEnd) {
@@ -253,20 +272,173 @@ func (p picture) currencyPoolEvents(cur string, asOfDay time.Time) ([]budgeting.
 		if !winEnd.After(m) {
 			continue
 		}
-		native.preparePoolWindow(m, winEnd)
-		end, err := native.monthEndWith(m, winEnd, native.sumNative)
+		if err := p.settlePoolMonth(m, winEnd, currencies, hPic, natives, flexSpans, contribs, missing); err != nil {
+			return nil, nil, err
+		}
+	}
+	for cur, list := range missing {
+		slices.Sort(list)
+		missing[cur] = slices.Compact(list)
+	}
+	return contribs, missing, nil
+}
+
+func (p picture) settlePoolMonth(m, winEnd time.Time, currencies []string, hPic picture, natives map[string]picture, flexSpans []flexSpan, contribs map[string][]budgeting.PoolEvent, missing map[string][]string) error {
+	checkpoints := monthCheckpoints(p.all, m, winEnd, p.weekStart, p.payday)
+	prevCum := make(map[string]int64, len(currencies))
+	for _, cp := range checkpoints {
+		if inFlexSpan(cp, flexSpans) {
+			continue
+		}
+		hPic.preparePoolWindow(m, cp)
+		end, err := hPic.monthEndWith(m, cp, hPic.sumNative)
+		if err != nil {
+			return err
+		}
+		if len(end.left.Missing) > 0 {
+			for _, cur := range currencies {
+				missing[cur] = append(missing[cur], end.left.Missing...)
+			}
+		}
+		fundedResidual, err := money.Add(end.pooled.Amount.Amount, end.goes.Amount.Amount)
+		if err != nil {
+			return err
+		}
+		cum, cpMiss, err := p.allocateCheckpoint(m, cp, currencies, natives, fundedResidual)
+		if err != nil {
+			return err
+		}
+		for cur, codes := range cpMiss {
+			missing[cur] = append(missing[cur], codes...)
+		}
+		for _, cur := range currencies {
+			delta, err := money.Sub(cum[cur], prevCum[cur])
+			if err != nil {
+				return err
+			}
+			if delta != 0 {
+				contribs[cur] = append(contribs[cur], budgeting.PoolEvent{Day: cp, AmountMinor: delta})
+				prevCum[cur] = cum[cur]
+			}
+		}
+	}
+	return nil
+}
+
+func (p picture) allocateCheckpoint(m, cp time.Time, currencies []string, natives map[string]picture, fundedResidual int64) (map[string]int64, map[string][]string, error) {
+	cum := make(map[string]int64, len(currencies))
+	cpMiss := make(map[string][]string)
+	nativePool := make(map[string]int64, len(currencies))
+	basePool := make(map[string]int64, len(currencies))
+	var sumBase int64
+	var posCurs []string
+	for _, cur := range currencies {
+		np, ok := natives[cur]
+		if !ok {
+			continue
+		}
+		np.preparePoolWindow(m, cp)
+		nEnd, err := np.monthEndWith(m, cp, np.sumNative)
 		if err != nil {
 			return nil, nil, err
 		}
-		missing = append(missing, end.left.Missing...)
-		if end.pooled.Amount.IsPositive() {
-			day := poolSettlementDay(end.ended, scanUntil)
-			contribs = append(contribs, budgeting.PoolEvent{Day: day, AmountMinor: end.pooled.Amount.Amount})
+		if len(nEnd.left.Missing) > 0 {
+			cpMiss[cur] = append(cpMiss[cur], nEnd.left.Missing...)
+		}
+		if nEnd.poolEligible <= 0 {
+			continue
+		}
+		nativePool[cur] = nEnd.poolEligible
+		converted, err := p.rates.Convert(money.New(nEnd.poolEligible, cur), p.base)
+		if currency.NoRate(err) {
+			cpMiss[cur] = append(cpMiss[cur], cur)
+			continue
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		if converted.Amount <= 0 {
+			continue
+		}
+		basePool[cur] = converted.Amount
+		if sumBase, err = money.Add(sumBase, converted.Amount); err != nil {
+			return nil, nil, err
+		}
+		posCurs = append(posCurs, cur)
+	}
+	if sumBase <= fundedResidual {
+		for cur, amt := range nativePool {
+			if !slices.Contains(cpMiss[cur], cur) {
+				cum[cur] = amt
+			}
+		}
+		return cum, cpMiss, nil
+	}
+	if len(posCurs) == 1 {
+		cur := posCurs[0]
+		share, err := convertPoolShare(p.rates, p.base, cur, min(basePool[cur], fundedResidual))
+		if err != nil {
+			return nil, nil, err
+		}
+		cum[cur] = min(share, nativePool[cur])
+		return cum, cpMiss, nil
+	}
+	if len(posCurs) > 1 {
+		slices.Sort(posCurs)
+		weights := make([]int64, len(posCurs))
+		for i, cur := range posCurs {
+			weights[i] = basePool[cur]
+		}
+		shares, err := money.Allocate(fundedResidual, weights)
+		if err != nil {
+			return nil, nil, err
+		}
+		for i, cur := range posCurs {
+			share, err := convertPoolShare(p.rates, p.base, cur, shares[i])
+			if err != nil {
+				return nil, nil, err
+			}
+			cum[cur] = min(share, nativePool[cur])
 		}
 	}
-	slices.Sort(missing)
-	missing = slices.Compact(missing)
-	return contribs, missing, nil
+	return cum, cpMiss, nil
+}
+
+func convertPoolShare(rates currency.Rates, base, cur string, amount int64) (int64, error) {
+	if amount <= 0 {
+		return 0, nil
+	}
+	if cur == base {
+		return amount, nil
+	}
+	converted, err := convertFloor(rates, money.New(amount, base), cur)
+	if err != nil {
+		return 0, err
+	}
+	return max(converted.Amount, 0), nil
+}
+
+func monthCheckpoints(all []domain.Budget, after, until time.Time, weekStart time.Weekday, payday time.Time) []time.Time {
+	var out []time.Time
+	for _, b := range all {
+		if b.IsSaving() || b.TrackingOnly {
+			continue
+		}
+		if !b.EndedOn.IsZero() && !dateutil.DayStart(b.EndedOn).After(after) {
+			continue
+		}
+		for _, span := range budgeting.EndedIn(b, after, until, weekStart, payday) {
+			if _, active := budgeting.ActiveRange(b, span.Start, span.End); !active {
+				continue
+			}
+			end := dateutil.DayStart(span.End)
+			if end.After(after) && !end.After(until) {
+				out = append(out, end)
+			}
+		}
+	}
+	slices.SortFunc(out, time.Time.Compare)
+	return slices.CompactFunc(out, time.Time.Equal)
 }
 
 func (p picture) nativePicture(cur string, budgets []domain.Budget) picture {
@@ -361,183 +533,4 @@ func earliestPoolMonth(budgets []domain.Budget, began, asOfDay time.Time) time.T
 		return time.Time{}
 	}
 	return firstMonth
-}
-
-func poolSettlementDay(ended []endedPart, asOfDay time.Time) time.Time {
-	var latest time.Time
-	for _, o := range ended {
-		if o.mode == domain.RolloverPool && o.end.After(latest) {
-			latest = o.end
-		}
-	}
-	if latest.IsZero() || latest.After(asOfDay) {
-		return asOfDay
-	}
-	return dateutil.DayStart(latest)
-}
-
-func (c calendar) fillYearPoolCovered(out *Year, budgets []domain.Budget) error {
-	byID := make(map[string]domain.Budget, len(budgets))
-	for _, b := range budgets {
-		byID[b.ID] = b
-	}
-	for i := range out.Budgets {
-		b, ok := byID[out.Budgets[i].ID]
-		if !ok {
-			continue
-		}
-		for m := 0; m < 12; m++ {
-			out.Budgets[i].Months[m].PoolCovered = c.monthPoolCovered(b, out.Year, m)
-		}
-	}
-	for m := 0; m < 12; m++ {
-		total := money.Zero(c.base)
-		for _, line := range out.Budgets {
-			if line.Saving || line.Months[m].PoolCovered.IsZero() {
-				continue
-			}
-			var err error
-			if total, err = total.Add(line.Months[m].PoolCovered); err != nil {
-				return err
-			}
-		}
-		out.Months[m].PoolCovered = total
-	}
-	return nil
-}
-
-func (c calendar) monthPoolCovered(b domain.Budget, year, m int) money.Money {
-	start := time.Date(year, time.Month(m+1), 1, 0, 0, 0, 0, time.UTC)
-	if budgeting.RhythmOn(b, start) != domain.PeriodMonthly {
-		return money.Zero(c.base)
-	}
-	raw := b.PoolCoverIn(start)
-	if raw <= 0 {
-		return money.Zero(c.base)
-	}
-	converted, err := c.rates.Convert(money.New(raw, b.WithBaseCurrency(c.base).Limit.Currency), c.base)
-	if err != nil {
-		return money.Zero(c.base)
-	}
-	return converted
-}
-
-func hasEndedPeriod(tx *kernel.Tx, b domain.Budget, today time.Time) (bool, error) {
-	if hasEndedMonth(b, today) || len(b.PeriodPoolCovers) > 0 {
-		return true, nil
-	}
-	prefs, err := kernelread.Preferences(tx)
-	if err != nil {
-		return false, err
-	}
-	month := dateutil.MonthStart(dateutil.DayStart(today))
-	until := dateutil.DayStart(today).AddDate(0, 0, 1)
-	return len(budgeting.EndedIn(b, month, until, prefs.WeekStartWeekday(), prefs.PayAnchor())) > 0, nil
-}
-
-func reverseOwnCoversAndPool(tx *kernel.Tx, b domain.Budget, in calendar) (domain.Budget, error) {
-	var err error
-	if b, err = reverseOwnCovers(tx, b, tx.Today()); err != nil {
-		return b, err
-	}
-	return reverseOwnPoolDraws(tx, b, in)
-}
-
-func reverseOwnPoolDraws(tx *kernel.Tx, b domain.Budget, in calendar) (domain.Budget, error) {
-	if len(b.PeriodPoolCovers) == 0 {
-		return b, nil
-	}
-	month := dateutil.MonthStart(dateutil.DayStart(tx.Today()))
-	cur := b.WithBaseCurrency(in.base).Limit.Currency
-	var dropKeys map[string]bool
-	for _, key := range slices.Sorted(maps.Keys(b.PeriodPoolCovers)) {
-		amt := b.PeriodPoolCovers[key]
-		if amt == 0 {
-			continue
-		}
-		start, err := time.Parse(time.DateOnly, key)
-		if err != nil {
-			continue
-		}
-		_, end := budgeting.RangeOn(b, start, in.weekStart, in.payday)
-		if !end.After(month) {
-			continue
-		}
-		if b, err = b.WithPeriodPoolCover(start, -amt); err != nil {
-			return b, err
-		}
-		if b.PeriodBoosts[key] != 0 {
-			if b, err = b.WithPeriodMoveChecked(start, -amt); err != nil {
-				return b, err
-			}
-		}
-		if dropKeys == nil {
-			dropKeys = make(map[string]bool)
-		}
-		dropKeys[key] = true
-	}
-	if len(dropKeys) == 0 {
-		return b, nil
-	}
-	ledger, _, err := readPoolLedger(tx, cur)
-	if err != nil {
-		return b, err
-	}
-	ledger.Draws = slices.DeleteFunc(ledger.Draws, func(d domain.OverflowDraw) bool {
-		return d.BudgetID == b.ID && dropKeys[d.PeriodStart]
-	})
-	return b, writePoolLedger(tx, ledger)
-}
-
-func removeBudgetPoolDraws(tx *kernel.Tx, budgetID string) error {
-	names, err := kernel.Names(tx, kernel.Values)
-	if err != nil {
-		return err
-	}
-	for _, name := range names {
-		cur, ok := strings.CutPrefix(name, overflowPoolKeyPrefix)
-		if !ok || cur == "" {
-			continue
-		}
-		ledger, _, err := readPoolLedger(tx, cur)
-		if err != nil {
-			return err
-		}
-		before := len(ledger.Draws)
-		ledger.Draws = slices.DeleteFunc(ledger.Draws, func(d domain.OverflowDraw) bool {
-			return d.BudgetID == budgetID
-		})
-		if len(ledger.Draws) != before {
-			if err := writePoolLedger(tx, ledger); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-func (s service) checkPoolAfterRemoval(tx *kernel.Tx, removed domain.Budget) error {
-	if !budgetEverPooled(removed) {
-		return nil
-	}
-	in, err := s.view(tx, tx.Today())
-	if err != nil {
-		return err
-	}
-	snap, err := s.loadPool(tx, in, tx.Today())
-	if err != nil {
-		return err
-	}
-	for _, cur := range slices.Sorted(maps.Keys(snap.positions)) {
-		ledger, _, err := readPoolLedger(tx, cur)
-		if err != nil {
-			return err
-		}
-		if len(ledger.Draws) > 0 && snap.positions[cur].Balance < 0 {
-			var problems kernel.Problems
-			problems.Add("", ProblemPoolUsed)
-			return problems.Err()
-		}
-	}
-	return nil
 }

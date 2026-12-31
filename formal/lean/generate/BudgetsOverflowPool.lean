@@ -3,12 +3,74 @@ SPDX-License-Identifier: MIT
 
 Writes deterministic edge and randomized test vectors for budget rollover modes and the shared
 overflow pool (`CashFlux.BudgetsOverflowPool`):
-- Kind 0: 4-way month-end partition (`stays`, `pooled`, `goes`, `added`) across mixed modes,
-  overspending, overlapping purchases, top-ups, transfer-paid bills, set-asides, and isolated
-  saving/tracking-only budgets.
-- Kind 1: Signed pool balance, chronological `availableAt`, `shortfallAt`, and future-contribution
-  isolation.
-- Kind 2: Pool-first + donor cover split (`poolDraw`, `donorSum`, `short`).
+- Kind 0 (28 tab-separated columns): 3-budget + 2-purchase month-end 5-part partition
+  (`leftStays + leftPooled + leftGoes + leftAdded - leftUncovered = leftAll`, `publicLeft = max 0 leftAll`)
+  across mixed modes, overspending, deficit cases, overlapping purchases, top-ups, transfer-paid
+  bills, set-asides, and isolated saving/tracking-only budgets.
+  Columns:
+    0: kind (0)
+    1: m1 (0=reset, 1=category, 2=pool)
+    2: lim1
+    3: top1
+    4: sav1 (0/1)
+    5: trk1 (0/1)
+    6: m2
+    7: lim2
+    8: top2
+    9: m3
+   10: lim3
+   11: top3
+   12: amt1
+   13: c1 (0/1)
+   14: p1 (0/1)
+   15: r1 (0/1)
+   16: amt2
+   17: c2 (0/1)
+   18: p2 (0/1)
+   19: r2 (0/1)
+   20: wantAll (`leftAll`)
+   21: wantStays (`leftStays`)
+   22: wantPooled (`leftPooled`)
+   23: wantGoes (`leftGoes`)
+   24: wantAdded (`leftAdded`)
+   25: wantUncovered (`leftUncovered`)
+   26: wantPublicLeft (`publicLeft`)
+   27: cur (0=USD, 1=JPY, 2=KWD)
+- Kind 1 (15 tab-separated columns): Signed pool balance, chronological `availableAt`,
+  `shortfallAt`, and future-contribution isolation at `day` with checkpoints `[1, 2, 3, 4]`.
+  Columns:
+    0: kind (1)
+    1: opening
+    2: c1Day
+    3: c1Amt
+    4: c2Day
+    5: c2Amt
+    6: d1Day
+    7: d1Amt
+    8: d2Day
+    9: d2Amt
+   10: day
+   11: wantBal (`signedBalance`)
+   12: wantAvail (`availableAt`)
+   13: wantShortfall (`shortfallAt`)
+   14: cur (0=USD, 1=JPY, 2=KWD)
+- Kind 2 (13 tab-separated columns): Pool-first + weighted donor cover split matching
+  `budgeting.CoverSplit` (`poolFirstWeightedCover`, donors sorted descending by cap,
+  initial `given = 0`, `weight = cap` when `cap > 0` else `1`).
+  Columns:
+    0: kind (2)
+    1: need
+    2: poolAvail
+    3: d0 (largest donor cap)
+    4: d1 (middle donor cap)
+    5: d2 (smallest donor cap)
+    6: wantPoolDraw
+    7: wantG0 (donor 0 given)
+    8: wantG1 (donor 1 given)
+    9: wantG2 (donor 2 given)
+   10: wantDonorTotal (g0 + g1 + g2)
+   11: wantShort
+   12: cur (0=USD, 1=JPY, 2=KWD)
 -/
 import CashFlux.BudgetsOverflowPool
 import CashFlux.Testing
@@ -29,15 +91,15 @@ def modeCode (m : RolloverMode) : Nat :=
   | .category => 1
   | .pool => 2
 
-/-- Kind 0: 3-budget + 2-purchase month-end 4-way partition.
-Format:
+/-- Kind 0: 3-budget + 2-purchase month-end 5-part partition.
+Format (28 columns):
 0, m1, lim1, top1, sav1, trk1, m2, lim2, top2, m3, lim3, top3,
    amt1, c1, p1, r1, amt2, c2, p2, r2,
-   wantAll, wantStays, wantPooled, wantGoes, wantAdded, cur -/
+   wantAll, wantStays, wantPooled, wantGoes, wantAdded, wantUncovered, wantPublicLeft, cur -/
 def partitionRow (cur : Nat) (b1 b2 b3 : EndedBudget) (p1 p2 : EndedPurchase) : String :=
   let bs := [b1, b2, b3]
   let ps := [p1, p2]
-  s!"0\t{modeCode b1.mode}\t{b1.limit}\t{b1.topup}\t{bool01 b1.saving}\t{bool01 b1.trackingOnly}\t{modeCode b2.mode}\t{b2.limit}\t{b2.topup}\t{modeCode b3.mode}\t{b3.limit}\t{b3.topup}\t{p1.amount}\t{bool01 p1.inCat}\t{bool01 p1.inPool}\t{bool01 p1.inReset}\t{p2.amount}\t{bool01 p2.inCat}\t{bool01 p2.inPool}\t{bool01 p2.inReset}\t{leftAll bs ps}\t{leftStays bs ps}\t{leftPooled bs ps}\t{leftGoes bs ps}\t{leftAdded bs ps}\t{cur}"
+  s!"0\t{modeCode b1.mode}\t{b1.limit}\t{b1.topup}\t{bool01 b1.saving}\t{bool01 b1.trackingOnly}\t{modeCode b2.mode}\t{b2.limit}\t{b2.topup}\t{modeCode b3.mode}\t{b3.limit}\t{b3.topup}\t{p1.amount}\t{bool01 p1.inCat}\t{bool01 p1.inPool}\t{bool01 p1.inReset}\t{p2.amount}\t{bool01 p2.inCat}\t{bool01 p2.inPool}\t{bool01 p2.inReset}\t{leftAll bs ps}\t{leftStays bs ps}\t{leftPooled bs ps}\t{leftGoes bs ps}\t{leftAdded bs ps}\t{leftUncovered bs ps}\t{publicLeft bs ps}\t{cur}"
 
 def partitionEdges : List String :=
   [ -- Overspend in reset caps pool: Groceries (pool) $100 left, Fuel (reset) $80 over -> pool = $20, goes = $0
@@ -69,7 +131,10 @@ def partitionEdges : List String :=
       ⟨12000, true, false, false⟩ ⟨8000, false, true, true⟩,
     -- KWD (3 decimals) with all-mode overlap
     partitionRow 2 ⟨.category, 40000, 0, false, false⟩ ⟨.pool, 30000, 0, false, false⟩ ⟨.reset, 20000, 0, false, false⟩
-      ⟨10000, true, true, true⟩ ⟨5000, false, true, false⟩ ]
+      ⟨10000, true, true, true⟩ ⟨5000, false, true, false⟩,
+    -- Deficit case: leftStays = 98, leftAll = 74 -> leftUncovered = 24, pooled = goes = added = 0
+    partitionRow 0 ⟨.category, 98, 0, false, false⟩ ⟨.pool, 10, 0, false, false⟩ ⟨.reset, 10, 0, false, false⟩
+      ⟨44, false, true, false⟩ ⟨0, false, false, false⟩ ]
 
 def partitionRandoms : List String :=
   (randoms 881 50).map fun s =>
@@ -149,30 +214,48 @@ def poolTimeRandoms : List String :=
     let day := 1 + ((s / 11) % 4)
     poolTimeRow cur opening c1Day c1Amt c2Day c2Amt d1Day d1Amt d2Day d2Amt day
 
-/-- Kind 2: Pool-first + donor cover split with 3 donors.
-Format:
-2, need, poolAvail, donor1, donor2, donor3,
-   wantPoolDraw, wantG1, wantG2, wantG3, wantDonorSum, wantShort, cur -/
-def coverRow (cur : Nat) (need poolAvail d1 d2 d3 : Nat) : String :=
-  let (pd, gives, short) := coverWithPool need poolAvail [d1, d2, d3]
-  let g1 := gives[0]?.getD 0
-  let g2 := gives[1]?.getD 0
-  let g3 := gives[2]?.getD 0
-  s!"2\t{need}\t{poolAvail}\t{d1}\t{d2}\t{d3}\t{pd}\t{g1}\t{g2}\t{g3}\t{gives.sum}\t{short}\t{cur}"
+/-- Sort three donor caps descending so source order matches `budgeting.CoverSplit`'s
+`(Weight DESC, ID ASC)` ordering for IDs `"d0"`, `"d1"`, `"d2"`. -/
+def sortDesc3 (a b c : Nat) : Nat × Nat × Nat :=
+  let (x1, y1) := if a ≥ b then (a, b) else (b, a)
+  let (y2, z) := if y1 ≥ c then (y1, c) else (c, y1)
+  let (x, y) := if x1 ≥ y2 then (x1, y2) else (y2, x1)
+  (x, y, z)
+
+/-- Build a weighted donor source matching production `coverWeight(s.Free.Amount, maxFree)`
+with initial `given = 0`. -/
+def weightedSource (cap : Nat) : Budgets.Source :=
+  { weight := if cap > 0 then cap else 1, cap := cap, given := 0 }
+
+/-- Kind 2: Pool-first + weighted donor cover split with 3 donors (descending cap order).
+Format (13 columns):
+2, need, poolAvail, d0, d1, d2,
+   wantPoolDraw, wantG0, wantG1, wantG2, wantDonorTotal, wantShort, cur -/
+def coverRow (cur : Nat) (need poolAvail rawD0 rawD1 rawD2 : Nat) : String :=
+  let (d0, d1, d2) := sortDesc3 rawD0 rawD1 rawD2
+  let sources := [weightedSource d0, weightedSource d1, weightedSource d2]
+  let (pd, after, short) := poolFirstWeightedCover need poolAvail sources
+  let g0 := (after[0]?.map Budgets.Source.given).getD 0
+  let g1 := (after[1]?.map Budgets.Source.given).getD 0
+  let g2 := (after[2]?.map Budgets.Source.given).getD 0
+  let donorTotal := Budgets.given after
+  s!"2\t{need}\t{poolAvail}\t{d0}\t{d1}\t{d2}\t{pd}\t{g0}\t{g1}\t{g2}\t{donorTotal}\t{short}\t{cur}"
 
 def coverEdges : List String :=
   [ -- Pool covers everything
     coverRow 0 5000 8000 1000 1000 1000,
-    -- Pool covers part, donors cover rest
+    -- Pool covers part, weighted donors split rest (3000/1800/1200, not ordered 5000/1000/0)
     coverRow 0 10000 4000 3000 5000 2000,
-    -- Pool empty, donors cover all
+    -- Pool empty, weighted donors split all (2666/2000/1334)
     coverRow 0 6000 0 2000 3000 4000,
     -- Pool + donors still short
     coverRow 1 15000 3000 2000 4000 1000,
     -- Zero need
     coverRow 2 0 5000 1000 2000 3000,
     -- Exact match with zero shortfall
-    coverRow 0 9000 2000 1000 2000 4000 ]
+    coverRow 0 9000 2000 1000 2000 4000,
+    -- Zero-cap donor gets weight 1 and gives 0
+    coverRow 0 5000 1000 6000 2000 0 ]
 
 def coverRandoms : List String :=
   (randoms 883 30).map fun s =>

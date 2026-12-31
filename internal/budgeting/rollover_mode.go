@@ -54,31 +54,30 @@ func RolloverModeOn(b domain.Budget, day time.Time, householdMethod Methodology)
 
 // ChangeRolloverMode updates b.RolloverMode from the start of the period
 // containing day so earlier periods retain their previous mode. The legacy
-// Rollover flag is kept in sync for explicit modes.
+// Rollover flag is kept in sync for explicit modes. When the effective mode at
+// the period start is already unchanged, b is returned untouched so later
+// history entries are never truncated.
 func ChangeRolloverMode(b domain.Budget, next domain.RolloverMode, day time.Time, householdMethod Methodology, weekStart time.Weekday, payAnchor time.Time) domain.Budget {
 	start, _ := RangeOn(b, day, weekStart, payAnchor)
 	was := RolloverModeOn(b, start, householdMethod)
-	b.RolloverMode = next
-	switch next {
-	case domain.RolloverCategory:
-		b.Rollover = true
-	case domain.RolloverReset, domain.RolloverPool:
-		b.Rollover = false
-	}
-	resolvedNext := EffectiveRolloverMode(b, householdMethod)
-	startKey := start.Format(time.DateOnly)
-	if was == resolvedNext {
-		if len(b.RolloverModeHistory) > 0 {
-			history := maps.Clone(b.RolloverModeHistory)
-			maps.DeleteFunc(history, func(from string, _ domain.RolloverMode) bool { return from > startKey })
-			if len(history) == 0 || allRolloverModesMatch(history, resolvedNext) {
-				b.RolloverModeHistory = nil
-			} else {
-				b.RolloverModeHistory = history
-			}
-		}
+	if next == domain.RolloverInherit && b.RolloverMode == domain.RolloverInherit && len(b.RolloverModeHistory) == 0 {
 		return b
 	}
+	probe := b
+	probe.RolloverMode = next
+	switch next {
+	case domain.RolloverCategory:
+		probe.Rollover = true
+	case domain.RolloverReset, domain.RolloverPool:
+		probe.Rollover = false
+	}
+	resolvedNext := EffectiveRolloverMode(probe, householdMethod)
+	if was == next || was == resolvedNext {
+		return b
+	}
+	b.RolloverMode = next
+	b.Rollover = probe.Rollover
+	startKey := start.Format(time.DateOnly)
 	if !b.EffectiveFrom.IsZero() && !dateutil.DayStart(b.EffectiveFrom).Before(start) {
 		b.RolloverModeHistory = nil
 		return b

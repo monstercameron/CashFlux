@@ -62,12 +62,20 @@ func (s service) Cover(ctx context.Context, cover Cover) (kernel.Receipt, error)
 				return err
 			}
 		}
+		affected := make(map[string]bool, len(poolLedgers))
 		for _, cur := range slices.Sorted(maps.Keys(poolLedgers)) {
 			if err := writePoolLedger(tx, poolLedgers[cur]); err != nil {
 				return err
 			}
+			affected[cur] = true
 		}
-		return nil
+		for _, id := range slices.Sorted(maps.Keys(touched)) {
+			if budgetEverPooled(stored[id]) || budgetEverPooled(planned[id]) {
+				affected[stored[id].WithBaseCurrency(in.base).Limit.Currency] = true
+				affected[planned[id].WithBaseCurrency(in.base).Limit.Currency] = true
+			}
+		}
+		return s.checkPoolCheckpoints(tx, in, slices.Sorted(maps.Keys(affected)))
 	})
 }
 
@@ -106,7 +114,7 @@ func (s service) preparePoolDraws(tx *kernel.Tx, in calendar, cover Cover, plann
 		if cur != to.Limit.Currency {
 			continue // checkMove reports ProblemCurrency.
 		}
-		if cover.PoolStamps != nil && cover.PoolStamps[cur] != snap.stamps[cur] {
+		if stamp, ok := cover.PoolStamps[cur]; !ok || stamp != snap.stamps[cur] {
 			return nil, kernel.ErrConflict
 		}
 		if len(snap.missing[cur]) > 0 {
@@ -122,7 +130,7 @@ func (s service) preparePoolDraws(tx *kernel.Tx, in calendar, cover Cover, plann
 		avail[cur] -= move.FromPool.Amount
 		ledger, loaded := ledgers[cur]
 		if !loaded {
-			ledger, _, err = readPoolLedger(tx, cur)
+			ledger, _, _, err = readPoolLedgerRaw(tx, cur)
 			if err != nil {
 				return nil, err
 			}

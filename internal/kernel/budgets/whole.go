@@ -7,6 +7,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/budgetview"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -40,6 +41,9 @@ func (p picture) whole(r kernel.Reader, page Page) (*Whole, error) {
 		return nil, err
 	}
 	out.Limit.Missing = p.missing(append(unknown, out.Limit.Missing...))
+	if out.CushionBase, err = p.wholeCushionBase(page, out.Limit.Amount); err != nil {
+		return nil, err
+	}
 	all, posted, month := p.asOne(plans, out.Limit.Amount)
 	pace, open, err := p.spendWhole(out, plans, all, posted, month)
 	if err != nil {
@@ -77,6 +81,40 @@ func (p picture) whole(r kernel.Reader, page Page) (*Whole, error) {
 		out.RunsOut, err = p.runsOutAfter(*out, pace, open.Items, open.PaidByTransfer)
 	}
 	return out, err
+}
+
+// wholeCushionBase returns limit without carried-in and pool-covered money across included lines.
+func (p picture) wholeCushionBase(page Page, limit money.Money) (money.Money, error) {
+	var totalCushion int64
+	for _, l := range page.Budgets {
+		if l.Saving || l.TrackingOnly || l.State == Unavailable {
+			continue
+		}
+		cushion := max(l.CarriedIn.Amount, 0)
+		if l.PoolCovered.IsPositive() && l.PoolCovered.Currency == l.Limit.Currency {
+			var err error
+			if cushion, err = money.Add(cushion, l.PoolCovered.Amount); err != nil {
+				return money.Money{}, err
+			}
+		}
+		if cushion == 0 {
+			continue
+		}
+		converted, err := p.rates.Convert(money.New(cushion, l.Limit.Currency), p.base)
+		if currency.NoRate(err) {
+			return money.Money{}, nil
+		}
+		if err != nil {
+			return money.Money{}, err
+		}
+		if totalCushion, err = money.Add(totalCushion, converted.Amount); err != nil {
+			return money.Money{}, err
+		}
+	}
+	if totalCushion <= 0 || limit.Amount <= totalCushion {
+		return money.Money{}, nil
+	}
+	return money.New(limit.Amount-totalCushion, p.base), nil
 }
 
 // wholeEndsAndFree computes EndsWith, free money after bills and transfer-paid bills, and Lasts.

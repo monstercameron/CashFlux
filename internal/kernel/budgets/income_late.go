@@ -65,12 +65,25 @@ func (p picture) changedOnce(r kernel.Reader, budgets []domain.Budget) (kernel.T
 		if b.TrackingOnly {
 			continue
 		}
-		for key, by := range b.PeriodBoosts {
+		keys := make([]string, 0, len(b.PeriodBoosts)+len(b.PeriodPoolCovers))
+		for k := range b.PeriodBoosts {
+			keys = append(keys, k)
+		}
+		for k := range b.PeriodPoolCovers {
+			if _, ok := b.PeriodBoosts[k]; !ok {
+				keys = append(keys, k)
+			}
+		}
+		slices.Sort(keys)
+		for _, key := range keys {
 			day, err := time.Parse(time.DateOnly, key)
 			if err != nil {
 				continue // Nothing reads a change without a day.
 			}
-			by -= b.PoolCoverIn(day)
+			by, err := money.Sub(b.PeriodBoosts[key], b.PeriodPoolCovers[key])
+			if err != nil {
+				return kernel.Total{}, err
+			}
 			if by == 0 {
 				continue
 			}

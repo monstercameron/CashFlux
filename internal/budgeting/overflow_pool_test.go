@@ -75,7 +75,45 @@ func TestEvaluatePoolPosition(t *testing.T) {
 		}
 	})
 
-	t.Run("rejects overflow and negative events", func(t *testing.T) {
+	t.Run("weekly incremental settlement keeps earlier draw valid", func(t *testing.T) {
+		contribs := []PoolEvent{
+			{Day: mustDate("2026-03-08"), AmountMinor: 10000},
+			{Day: mustDate("2026-03-15"), AmountMinor: 5000},
+		}
+		draws := []domain.OverflowDraw{
+			{ID: "d1", At: mustDate("2026-03-09"), AmountMinor: 10000},
+		}
+		onDraw, err := EvaluatePoolPosition("USD", contribs, draws, mustDate("2026-03-09"))
+		if err != nil {
+			t.Fatalf("unexpected error on draw day: %v", err)
+		}
+		if onDraw.Contributed != 10000 || onDraw.Drawn != 10000 || onDraw.Balance != 0 || onDraw.Available != 0 || onDraw.Shortfall != 0 {
+			t.Fatalf("on Mar 9 got %+v, want contributed=10000 drawn=10000 balance=0 available=0 shortfall=0", onDraw)
+		}
+		afterWeek2, err := EvaluatePoolPosition("USD", contribs, draws, mustDate("2026-03-15"))
+		if err != nil {
+			t.Fatalf("unexpected error after week 2: %v", err)
+		}
+		if afterWeek2.Contributed != 15000 || afterWeek2.Drawn != 10000 || afterWeek2.Balance != 5000 || afterWeek2.Available != 5000 || afterWeek2.Shortfall != 0 {
+			t.Fatalf("on Mar 15 got %+v, want contributed=15000 drawn=10000 balance=5000 available=5000 shortfall=0", afterWeek2)
+		}
+	})
+
+	t.Run("future negative incremental delta caps earlier available balance", func(t *testing.T) {
+		contribs := []PoolEvent{
+			{Day: mustDate("2026-03-08"), AmountMinor: 10000},
+			{Day: mustDate("2026-04-01"), AmountMinor: -8000},
+		}
+		pos, err := EvaluatePoolPosition("USD", contribs, nil, mustDate("2026-03-15"))
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if pos.Contributed != 10000 || pos.Balance != 10000 || pos.Available != 2000 || pos.Shortfall != 0 {
+			t.Fatalf("got %+v, want contributed=10000 balance=10000 available=2000 shortfall=0", pos)
+		}
+	})
+
+	t.Run("rejects overflow and negative draws", func(t *testing.T) {
 		_, err := EvaluatePoolPosition("USD", []PoolEvent{
 			{Day: mustDate("2026-01-01"), AmountMinor: math.MaxInt64},
 			{Day: mustDate("2026-01-02"), AmountMinor: 1},
@@ -83,14 +121,209 @@ func TestEvaluatePoolPosition(t *testing.T) {
 		if !errors.Is(err, money.ErrOverflow) {
 			t.Fatalf("expected ErrOverflow, got %v", err)
 		}
-
-		if _, err := EvaluatePoolPosition("USD", []PoolEvent{{Day: mustDate("2026-01-01"), AmountMinor: -1}}, nil, mustDate("2026-01-02")); err == nil {
-			t.Fatal("expected error for negative contribution")
-		}
 		if _, err := EvaluatePoolPosition("USD", nil, []domain.OverflowDraw{{At: mustDate("2026-01-01"), AmountMinor: -1}}, mustDate("2026-01-02")); err == nil {
 			t.Fatal("expected error for negative draw")
 		}
 	})
+}
+
+func TestPoolAllCheckpointsNonNegative(t *testing.T) {
+	tests := []struct {
+		name     string
+		contribs []PoolEvent
+		draws    []domain.OverflowDraw
+		today    time.Time
+		wantOK   bool
+		wantErr  error
+	}{
+		{
+			name:   "no draws is always valid",
+			today:  mustDate("2026-03-15"),
+			wantOK: true,
+		},
+		{
+			name: "weekly incremental settlement valid at every checkpoint",
+			contribs: []PoolEvent{
+				{Day: mustDate("2026-03-08"), AmountMinor: 10000},
+				{Day: mustDate("2026-03-15"), AmountMinor: 5000},
+			},
+			draws: []domain.OverflowDraw{
+				{ID: "d1", At: mustDate("2026-03-09"), AmountMinor: 10000},
+			},
+			today:  mustDate("2026-03-15"),
+			wantOK: true,
+		},
+		{
+			name: "backdated cover catches later Apr 10 shortfall",
+			contribs: []PoolEvent{
+				{Day: mustDate("2026-02-28"), AmountMinor: 10000},
+				{Day: mustDate("2026-03-31"), AmountMinor: 5000},
+			},
+			draws: []domain.OverflowDraw{
+				{ID: "backdated", At: mustDate("2026-03-15"), AmountMinor: 10000},
+				{ID: "apr", At: mustDate("2026-04-10"), AmountMinor: 10000},
+			},
+			today:  mustDate("2026-04-20"),
+			wantOK: false,
+		},
+		{
+			name: "earlier draw shortfall hidden by later month surplus still fails",
+			contribs: []PoolEvent{
+				{Day: mustDate("2026-02-28"), AmountMinor: 10000},
+			},
+			draws: []domain.OverflowDraw{
+				{ID: "jan", At: mustDate("2026-01-15"), AmountMinor: 5000},
+			},
+			today:  mustDate("2026-03-01"),
+			wantOK: false,
+		},
+		{
+			name: "negative incremental adjustment creating shortfall by today fails",
+			contribs: []PoolEvent{
+				{Day: mustDate("2026-03-08"), AmountMinor: 10000},
+				{Day: mustDate("2026-03-15"), AmountMinor: -8000},
+			},
+			draws: []domain.OverflowDraw{
+				{ID: "d1", At: mustDate("2026-03-09"), AmountMinor: 5000},
+			},
+			today:  mustDate("2026-03-20"),
+			wantOK: false,
+		},
+		{
+			name: "rejects negative draw",
+			draws: []domain.OverflowDraw{
+				{ID: "bad", At: mustDate("2026-03-09"), AmountMinor: -1},
+			},
+			today: mustDate("2026-03-15"),
+		},
+		{
+			name: "rejects overflow",
+			contribs: []PoolEvent{
+				{Day: mustDate("2026-03-01"), AmountMinor: math.MaxInt64},
+				{Day: mustDate("2026-03-02"), AmountMinor: 1},
+			},
+			draws: []domain.OverflowDraw{
+				{ID: "d1", At: mustDate("2026-03-09"), AmountMinor: 1},
+			},
+			today:   mustDate("2026-03-15"),
+			wantErr: money.ErrOverflow,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ok, err := PoolAllCheckpointsNonNegative("USD", tc.contribs, tc.draws, tc.today)
+			if tc.name == "rejects negative draw" {
+				if err == nil {
+					t.Fatal("expected error for negative draw")
+				}
+				return
+			}
+			if tc.wantErr != nil {
+				if !errors.Is(err, tc.wantErr) {
+					t.Fatalf("err = %v, want %v", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if ok != tc.wantOK {
+				t.Errorf("PoolAllCheckpointsNonNegative() = %v, want %v", ok, tc.wantOK)
+			}
+		})
+	}
+}
+
+func TestRekeyPeriodPoolCoversOnCadenceChange(t *testing.T) {
+	day := mustDate("2026-04-10")
+	before := domain.Budget{
+		ID:            "groceries",
+		Name:          "Groceries",
+		Period:        domain.PeriodMonthly,
+		EffectiveFrom: mustDate("2026-01-01"),
+		Limit:         usd(40000),
+		LimitHistory:  map[string]int64{"2026-01-01": 40000},
+		RolloverMode:  domain.RolloverPool,
+		PeriodBoosts: map[string]int64{
+			"2026-03-01": 2000,
+			"2026-04-01": 4500,
+		},
+		PeriodPoolCovers: map[string]int64{
+			"2026-03-01": 2000,
+			"2026-04-01": 4500,
+		},
+	}
+
+	after, err := ChangePeriod(before, domain.PeriodWeekly, 10000, day, day, time.Sunday, time.Time{})
+	if err != nil {
+		t.Fatalf("ChangePeriod error: %v", err)
+	}
+	if after.PeriodBoosts["2026-03-01"] != 2000 || after.PeriodBoosts["2026-04-05"] != 4500 {
+		t.Fatalf("PeriodBoosts = %v, want 2026-03-01=2000 and 2026-04-05=4500", after.PeriodBoosts)
+	}
+	if after.PeriodPoolCovers["2026-03-01"] != 2000 || after.PeriodPoolCovers["2026-04-05"] != 4500 {
+		t.Fatalf("PeriodPoolCovers = %v, want 2026-03-01=2000 and 2026-04-05=4500", after.PeriodPoolCovers)
+	}
+	if _, stale := after.PeriodPoolCovers["2026-04-01"]; stale {
+		t.Errorf("stale monthly key 2026-04-01 remained in PeriodPoolCovers: %v", after.PeriodPoolCovers)
+	}
+
+	mapped, err := MapPeriodKeys(before, after, []string{"2026-03-01", "2026-04-01"}, day, time.Sunday, time.Time{})
+	if err != nil {
+		t.Fatalf("MapPeriodKeys error: %v", err)
+	}
+	if mapped["2026-03-01"] != "2026-03-01" || mapped["2026-04-01"] != "2026-04-05" {
+		t.Errorf("MapPeriodKeys = %v, want {2026-03-01:2026-03-01 2026-04-01:2026-04-05}", mapped)
+	}
+
+	// Colliding weekly keys merge into one monthly key by exact addition.
+	weekly := domain.Budget{
+		ID:            "dining",
+		Name:          "Dining",
+		Period:        domain.PeriodWeekly,
+		EffectiveFrom: mustDate("2026-01-01"),
+		Limit:         usd(10000),
+		LimitHistory:  map[string]int64{"2026-01-01": 10000},
+		PeriodBoosts: map[string]int64{
+			"2026-04-05": 1500,
+			"2026-04-12": 2200,
+		},
+		PeriodPoolCovers: map[string]int64{
+			"2026-04-05": 1500,
+			"2026-04-12": 2200,
+		},
+	}
+	monthly, err := ChangePeriod(weekly, domain.PeriodMonthly, 40000, day, day, time.Sunday, time.Time{})
+	if err != nil {
+		t.Fatalf("ChangePeriod weekly->monthly error: %v", err)
+	}
+	if monthly.PeriodBoosts["2026-04-01"] != 3700 {
+		t.Errorf("merged PeriodBoosts = %v, want 2026-04-01=3700", monthly.PeriodBoosts)
+	}
+	if monthly.PeriodPoolCovers["2026-04-01"] != 3700 {
+		t.Errorf("merged PeriodPoolCovers = %v, want 2026-04-01=3700", monthly.PeriodPoolCovers)
+	}
+	weeklyMap, err := MapPeriodKeys(weekly, monthly, []string{"2026-04-05", "2026-04-12"}, day, time.Sunday, time.Time{})
+	if err != nil {
+		t.Fatalf("MapPeriodKeys weekly->monthly error: %v", err)
+	}
+	if weeklyMap["2026-04-05"] != "2026-04-01" || weeklyMap["2026-04-12"] != "2026-04-01" {
+		t.Errorf("weeklyMap = %v, want both mapped to 2026-04-01", weeklyMap)
+	}
+	// PrepareBudgetWrite must preserve rekeyed PeriodPoolCovers when period changes.
+	written, err := PrepareBudgetWrite(domain.Budget{
+		ID:     before.ID,
+		Name:   before.Name,
+		Period: domain.PeriodWeekly,
+		Limit:  usd(10000),
+	}, &before, day, time.Sunday, time.Time{})
+	if err != nil {
+		t.Fatalf("PrepareBudgetWrite error: %v", err)
+	}
+	if written.PeriodPoolCovers["2026-04-05"] != 4500 || written.PeriodPoolCovers["2026-03-01"] != 2000 {
+		t.Errorf("PrepareBudgetWrite PeriodPoolCovers = %v, want 2026-03-01=2000 and 2026-04-05=4500", written.PeriodPoolCovers)
+	}
 }
 
 func TestCoverWithPool(t *testing.T) {

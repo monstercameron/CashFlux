@@ -156,6 +156,7 @@ func (p picture) fromPoolAndOthers(r kernel.Reader, all []domain.Budget, needs [
 		}
 	}
 	poolDraws := make(map[string]money.Money)
+	drawnByCur := make(map[string]int64)
 	var poolAmounts []money.Money
 	var remNeeds []need
 	for _, n := range needs {
@@ -163,6 +164,11 @@ func (p picture) fromPoolAndOthers(r kernel.Reader, all []domain.Budget, needs [
 		draw := min(n.amount.Amount, avail[cur])
 		if draw > 0 {
 			avail[cur] -= draw
+			sum, err := money.Add(drawnByCur[cur], draw)
+			if err != nil {
+				return err
+			}
+			drawnByCur[cur] = sum
 			m := money.New(draw, cur)
 			poolDraws[n.budget.ID] = m
 			poolAmounts = append(poolAmounts, m)
@@ -173,6 +179,22 @@ func (p picture) fromPoolAndOthers(r kernel.Reader, all []domain.Budget, needs [
 			rn.amount = money.New(rem, cur)
 			remNeeds = append(remNeeds, rn)
 		}
+	}
+	for _, cur := range slices.Sorted(maps.Keys(drawnByCur)) {
+		availAmt := snap.positions[cur].Available
+		if len(snap.missing[cur]) > 0 {
+			availAmt = 0
+		}
+		remAmt, err := money.Sub(availAmt, drawnByCur[cur])
+		if err != nil {
+			return err
+		}
+		out.PoolDraws = append(out.PoolDraws, OverflowPoolDrawSummary{
+			Currency:  cur,
+			Drawn:     money.New(drawnByCur[cur], cur),
+			Available: money.New(availAmt, cur),
+			Remaining: money.New(max(remAmt, 0), cur),
+		})
 	}
 	var err error
 	if out.PoolUsed, err = p.sumOwn(r, poolAmounts); err != nil {

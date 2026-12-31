@@ -106,37 +106,29 @@ func checkPoolTimeVector(t *testing.T, row int, v []int64) {
 func checkCoverWithPoolVector(t *testing.T, row int, v []int64) {
 	t.Helper()
 	need, poolAvail := v[1], v[2]
-	d1, d2, d3 := v[3], v[4], v[5]
-	wantPoolDraw, wantDonorSum, wantShort := v[6], v[10], v[11]
+	d0, d1, d2 := v[3], v[4], v[5]
+	wantPoolDraw, wantG0, wantG1, wantG2, wantDonorSum, wantShort := v[6], v[7], v[8], v[9], v[10], v[11]
 
+	weight := func(capAmt int64) int {
+		if capAmt <= 0 {
+			return 1
+		}
+		return int(capAmt)
+	}
 	donors := []budgeting.CoverSplitInput{
-		{ID: "d1", Cap: d1, Weight: 1},
-		{ID: "d2", Cap: d2, Weight: 1},
-		{ID: "d3", Cap: d3, Weight: 1},
+		{ID: "d0", Cap: d0, Weight: weight(d0)},
+		{ID: "d1", Cap: d1, Weight: weight(d1)},
+		{ID: "d2", Cap: d2, Weight: weight(d2)},
 	}
 	gotPool, shares, gotShort, err := budgeting.CoverWithPool(need, poolAvail, donors)
 	if err != nil {
 		t.Fatalf("row %d: CoverWithPool err: %v", row, err)
 	}
-	var gotDonorSum int64
-	for id, amt := range shares {
-		var capAmt int64
-		switch id {
-		case "d1":
-			capAmt = d1
-		case "d2":
-			capAmt = d2
-		case "d3":
-			capAmt = d3
-		}
-		if amt < 0 || amt > capAmt {
-			t.Fatalf("row %d: donor %s gave %d outside [0, %d]", row, id, amt, capAmt)
-		}
-		gotDonorSum += amt
-	}
-	if gotPool != wantPoolDraw || gotDonorSum != wantDonorSum || gotShort != wantShort {
-		t.Fatalf("row %d: got pool=%d donors=%d short=%d, want %d/%d/%d",
-			row, gotPool, gotDonorSum, gotShort, wantPoolDraw, wantDonorSum, wantShort)
+	g0, g1, g2 := shares["d0"], shares["d1"], shares["d2"]
+	gotDonorSum := g0 + g1 + g2
+	if gotPool != wantPoolDraw || g0 != wantG0 || g1 != wantG1 || g2 != wantG2 || gotDonorSum != wantDonorSum || gotShort != wantShort {
+		t.Fatalf("row %d: got pool=%d shares=(%d,%d,%d) sum=%d short=%d, want pool=%d shares=(%d,%d,%d) sum=%d short=%d",
+			row, gotPool, g0, g1, g2, gotDonorSum, gotShort, wantPoolDraw, wantG0, wantG1, wantG2, wantDonorSum, wantShort)
 	}
 	if gotPool+gotDonorSum+gotShort != need {
 		t.Fatalf("row %d: conservation broken: %d + %d + %d != %d", row, gotPool, gotDonorSum, gotShort, need)

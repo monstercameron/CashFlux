@@ -5,6 +5,8 @@
 package budgets_test
 
 import (
+	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -281,4 +283,195 @@ func TestMoveMoneyPoolPlusSupplementFromOthers(t *testing.T) {
 	))
 	inDrawer(s, "Move $60")
 	s.WaitFor("move completes", has(s, "Money moved"))
+}
+
+func barBaseRatio(t *testing.T, s *webuitest.Screen, barID string) float64 {
+	t.Helper()
+	parsePct := func(val string) float64 {
+		num, err := strconv.ParseFloat(strings.TrimSuffix(val, "%"), 64)
+		if err != nil || !strings.HasSuffix(val, "%") {
+			t.Fatalf("expected percentage CSS var for %s, got %q (err=%v)", barID, val, err)
+		}
+		return num
+	}
+	lanes := s.QueryAll(`[data-bar="` + barID + `"] [data-lane]`)
+	if len(lanes) != 1 {
+		t.Fatalf("expected 1 lane for %s, got %d", barID, len(lanes))
+	}
+	baseVar, ok := lanes[0].CSSVar("--base")
+	if !ok {
+		t.Fatalf("missing --base CSS custom property on %s lane", barID)
+	}
+	limitVar, ok := lanes[0].CSSVar("--limit")
+	if !ok {
+		t.Fatalf("missing --limit CSS custom property on %s lane", barID)
+	}
+	return parsePct(baseVar) / parsePct(limitVar)
+}
+
+func TestPaceBarShadesOnlyPoolCushionNotUnfundedRaise(t *testing.T) {
+	app, api := poolHousehold(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Budgets,
+		domain.Budget{
+			ID: "hobby", Name: "Hobby", CategoryID: "hobby", OwnerID: budgets.Shared,
+			Period: domain.PeriodMonthly, Limit: usd(20000),
+			RolloverMode: domain.RolloverPool, EffectiveFrom: date(time.February, 1), RolloverStart: date(time.February, 1),
+		},
+		domain.Budget{
+			ID: "dining", Name: "Dining", CategoryID: "dining", OwnerID: budgets.Shared,
+			Period: domain.PeriodMonthly, Limit: usd(10000),
+			RolloverMode: domain.RolloverReset, EffectiveFrom: date(time.February, 1),
+		},
+	)
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "hobby-feb", Date: date(time.February, 10), CategoryID: "hobby", AccountID: "checking", Amount: usd(-10000)},
+		domain.Transaction{ID: "dining-feb", Date: date(time.February, 10), CategoryID: "dining", AccountID: "checking", Amount: usd(-10000)},
+	)
+	offer, err := api.CoverOffer(t.Context(), budgets.CoverAsk{
+		Day: date(time.March, 15), To: map[string]money.Money{"dining": usd(1000)}, PoolOnly: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := api.Page(t.Context(), budgets.View{From: date(time.March, 1), To: date(time.March, 31)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var diningStamp kernel.Stamp
+	for _, l := range page.Budgets {
+		if l.ID == "dining" {
+			diningStamp = l.Stamp
+		}
+	}
+	if _, err := api.Cover(t.Context(), budgets.Cover{
+		Day: date(time.March, 15), PoolStamps: offer.PoolStamps,
+		Moves: []budgets.Move{{ToID: "dining", Stamp: diningStamp, FromPool: usd(1000)}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	page, err = api.Page(t.Context(), budgets.View{From: date(time.March, 1), To: date(time.March, 31)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range page.Budgets {
+		if l.ID == "dining" {
+			diningStamp = l.Stamp
+		}
+	}
+	if _, err := api.Raise(t.Context(), budgets.Raise{
+		ID: "dining", Stamp: diningStamp, Day: date(time.March, 15), Amount: usd(9000),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	s := open(t, app, api, "/budgets?month=2026-03")
+	s.WaitFor("dining cushion note", has(s, "The shaded part before the limit is carried over or covered from the shared overflow pool."))
+	if ratio := barBaseRatio(t, s, "dining"); ratio < 0.949 || ratio > 0.951 {
+		t.Errorf("dining --base/--limit = %.4f, want 0.9500 ($190/$200, not $100/$200)", ratio)
+	}
+	detail := open(t, app, api, "/budgets?month=2026-03&open=dining")
+	detail.WaitFor("pool draw and unfunded raise lines", has(detail,
+		"From shared overflow pool", "$10.00",
+		"Added this period", "$90.00",
+	))
+}
+
+func TestPoolCardHidesCoverOverForShortForBillsOnly(t *testing.T) {
+	app, api := poolHousehold(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Budgets,
+		domain.Budget{
+			ID: "hobby", Name: "Hobby", CategoryID: "hobby", OwnerID: budgets.Shared,
+			Period: domain.PeriodMonthly, Limit: usd(20000),
+			RolloverMode: domain.RolloverPool, EffectiveFrom: date(time.February, 1), RolloverStart: date(time.February, 1),
+		},
+		domain.Budget{
+			ID: "dining", Name: "Dining", CategoryID: "dining", OwnerID: budgets.Shared,
+			Period: domain.PeriodMonthly, Limit: usd(10000),
+			RolloverMode: domain.RolloverReset, EffectiveFrom: date(time.February, 1),
+		},
+	)
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "hobby-feb", Date: date(time.February, 10), CategoryID: "hobby", AccountID: "checking", Amount: usd(-10000)},
+		domain.Transaction{ID: "dining-feb", Date: date(time.February, 10), CategoryID: "dining", AccountID: "checking", Amount: usd(-10000)},
+	)
+	kerneltest.Seed(t, app.Fixture, kernel.Recurring, domain.Recurring{
+		ID: "bill", Label: "Dinner Bill", Amount: usd(-12000), Cadence: domain.CadenceMonthly,
+		NextDue: date(time.March, 25), CategoryID: "dining", AccountID: "checking", CreatedAt: date(time.January, 1),
+	})
+
+	s := open(t, app, api, "/budgets?month=2026-03")
+	s.WaitFor("pool balance without cover overspent button", has(s, "Shared overflow pool", "$100.00"))
+	if strings.Contains(s.Text(), "Cover overspent") || len(s.QueryAll("#cover-over-USD")) != 0 {
+		t.Errorf("expected no Cover overspent button when only ShortForBills exists:\n%s", s.Text())
+	}
+}
+
+func TestPoolRecentDrawLinksToCoveredPeriodAndSkipsRemoved(t *testing.T) {
+	app, api := poolHousehold(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Budgets,
+		domain.Budget{
+			ID: "hobby", Name: "Hobby", CategoryID: "hobby", OwnerID: budgets.Shared,
+			Period: domain.PeriodMonthly, Limit: usd(20000),
+			RolloverMode: domain.RolloverPool, EffectiveFrom: date(time.January, 1), RolloverStart: date(time.January, 1),
+		},
+		domain.Budget{
+			ID: "dining", Name: "Dining", CategoryID: "dining", OwnerID: budgets.Shared,
+			Period: domain.PeriodMonthly, Limit: usd(10000),
+			RolloverMode: domain.RolloverReset, EffectiveFrom: date(time.January, 1),
+		},
+	)
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "pay-jan", Date: date(time.January, 2), CategoryID: "salary", AccountID: "checking", Amount: usd(400000)},
+		domain.Transaction{ID: "hobby-jan", Date: date(time.January, 10), CategoryID: "hobby", AccountID: "checking", Amount: usd(-10000)},
+		domain.Transaction{ID: "dining-jan", Date: date(time.January, 10), CategoryID: "dining", AccountID: "checking", Amount: usd(-10000)},
+		domain.Transaction{ID: "dining-feb", Date: date(time.February, 10), CategoryID: "dining", AccountID: "checking", Amount: usd(-12000)},
+	)
+	offer, err := api.CoverOffer(t.Context(), budgets.CoverAsk{
+		Day: date(time.February, 15), To: map[string]money.Money{"dining": usd(2000)}, PoolOnly: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.Cover(t.Context(), budgets.Cover{
+		Day: date(time.February, 15), Moves: offer.Moves, PoolStamps: offer.PoolStamps,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Append an orphaned draw for a permanently removed budget alongside the live February draw.
+	if _, err := app.Kernel.Do(t.Context(), kernel.Command{
+		Name: "test.orphanDraw", Needs: kernel.EditRecords,
+		Plan: func(tx *kernel.Tx) error {
+			raw, _, err := kernel.Value(tx, kernel.Values, "cashflux:budgets:overflow-pool:USD")
+			if err != nil {
+				return err
+			}
+			var ledger domain.OverflowPoolLedger
+			if err := json.Unmarshal([]byte(raw), &ledger); err != nil {
+				return err
+			}
+			ledger.Draws = append(ledger.Draws, domain.OverflowDraw{
+				ID: "orphan", BudgetID: "gone", BudgetName: "Gone",
+				PeriodStart: "2026-03-01", At: date(time.March, 15), AmountMinor: 100,
+			})
+			out, err := json.Marshal(ledger)
+			if err != nil {
+				return err
+			}
+			return kernel.SetValue(tx, kernel.Values, "cashflux:budgets:overflow-pool:USD", string(out))
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	s := open(t, app, api, "/budgets?month=2026-03")
+	s.WaitFor("recent pool draws for dining and gone", has(s, "Shared overflow pool", "Dining", "Gone"))
+	if n := len(s.QueryAll(`a[href="/budgets?month=2026-02&open=dining"]`)); n != 1 {
+		t.Errorf("expected 1 link to /budgets?month=2026-02&open=dining, got %d", n)
+	}
+	for _, a := range s.QueryAll("a") {
+		href, _ := a.Attr("href")
+		if strings.Contains(href, "open=gone") || strings.Contains(a.Text(), "Gone") {
+			t.Errorf("removed budget draw must not render a link, got text=%q href=%q", a.Text(), href)
+		}
+	}
 }

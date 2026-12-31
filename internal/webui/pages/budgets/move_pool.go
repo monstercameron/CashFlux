@@ -157,25 +157,19 @@ func (v *mover) hasOtherPoolCandidates() bool {
 
 func (v *mover) poolSentences(offer budgets.CoverOffer, d move) []design.Sentence {
 	var out []design.Sentence
-	if offer.PoolUsed.Amount.IsPositive() {
-		drawnByCur := poolDrawsByCurrency(offer.Moves)
-		if len(drawnByCur) == 1 {
-			for cur, drawn := range drawnByCur {
-				avail := poolAvailableFor(offer.Pool, cur)
-				left := money.New(max(avail.Amount-drawn.Amount, 0), cur)
-				if left.IsPositive() {
-					out = append(out, design.Say("web.budgets.move.poolUsesLeft",
-						design.Word("amount", design.AmountText(drawn)),
-						design.Word("left", design.AmountText(left))))
-				} else {
-					out = append(out, design.Say("web.budgets.move.poolUsesAll",
-						design.Word("amount", design.AmountText(drawn))))
-				}
-			}
+	if len(offer.PoolDraws) == 1 {
+		d0 := offer.PoolDraws[0]
+		if d0.Remaining.IsPositive() {
+			out = append(out, design.Say("web.budgets.move.poolUsesLeft",
+				design.Word("amount", design.AmountText(d0.Drawn)),
+				design.Word("left", design.AmountText(d0.Remaining))))
 		} else {
-			out = append(out, design.Say("web.budgets.move.poolUses",
-				design.Word("amount", design.AmountText(offer.PoolUsed.Amount))))
+			out = append(out, design.Say("web.budgets.move.poolUsesAll",
+				design.Word("amount", design.AmountText(d0.Drawn))))
 		}
+	} else if offer.PoolUsed.Amount.IsPositive() {
+		out = append(out, design.Say("web.budgets.move.poolUses",
+			design.Word("amount", design.AmountText(offer.PoolUsed.Amount))))
 	}
 	if offer.Lacking.Amount.IsPositive() {
 		if offer.Total.Amount.IsPositive() {
@@ -200,23 +194,6 @@ func (v *mover) poolSentences(offer budgets.CoverOffer, d move) []design.Sentenc
 	return out
 }
 
-func poolDrawsByCurrency(moves []budgets.Move) map[string]money.Money {
-	out := make(map[string]money.Money)
-	for _, m := range moves {
-		if !m.FromPool.IsPositive() {
-			continue
-		}
-		cur := m.FromPool.Currency
-		prev, ok := out[cur]
-		if !ok {
-			out[cur] = m.FromPool
-			continue
-		}
-		out[cur] = money.New(prev.Amount+m.FromPool.Amount, cur)
-	}
-	return out
-}
-
 func clearedSources(sources []budgets.Source) []budgets.Source {
 	if len(sources) == 0 {
 		return nil
@@ -229,15 +206,6 @@ func clearedSources(sources []budgets.Source) []budgets.Source {
 		out[i] = s
 	}
 	return out
-}
-
-func poolAvailableFor(pool []budgets.OverflowPoolCurrency, cur string) money.Money {
-	for _, c := range pool {
-		if c.Currency == cur {
-			return c.Available
-		}
-	}
-	return money.Zero(cur)
 }
 
 func (v *mover) sourceField(_ context.Context, m *validate.TypedForm[move]) widgets.FormField[move] {

@@ -76,7 +76,7 @@ func form(r kernel.Reader, b domain.Budget, in calendar) (Form, error) {
 		period = budgeting.RhythmOn(b, in.of(b).day)
 		saving = budgeting.DirectionOn(b, in.of(b).day).IsSaving()
 	}
-	mode := RolloverMode(budgeting.EffectiveRolloverMode(b, in.method))
+	mode := RolloverMode(budgeting.RolloverModeOn(b, in.of(b).day, in.method))
 	out := Form{
 		Draft: Draft{
 			ID: b.ID, Name: b.Name, FormulaName: b.VarName, OwnerID: b.OwnerID,
@@ -170,7 +170,11 @@ func (in saved) record(tx *kernel.Tx, d Draft, before domain.Budget) (domain.Bud
 	if d.RolloverMode != "" && !domain.RolloverMode(d.RolloverMode).Valid() {
 		problems.Add("rolloverMode", ProblemRolloverMode)
 	}
-	nextMode := resolveRolloverMode(d, before, in.method)
+	modeDay := in.day
+	if before.ID != "" {
+		modeDay = in.of(before).day
+	}
+	nextMode, modeChanged := resolveRolloverMode(d, before, modeDay, in.method)
 	if d.Saving && nextMode == domain.RolloverPool {
 		problems.Add("rolloverMode", ProblemRolloverMode)
 	}
@@ -178,8 +182,8 @@ func (in saved) record(tx *kernel.Tx, d Draft, before domain.Budget) (domain.Bud
 	if before.ID == "" {
 		b.RolloverMode = nextMode
 		b.Rollover = nextMode == domain.RolloverCategory
-	} else {
-		b = budgeting.ChangeRolloverMode(b, nextMode, in.day, in.method, in.weekStart, in.payday)
+	} else if modeChanged {
+		b = budgeting.ChangeRolloverMode(b, nextMode, modeDay, in.method, in.weekStart, in.payday)
 	}
 	if d.CarryPeriods < 0 {
 		problems.Add("carryPeriods", ProblemCarryPeriods)
@@ -355,36 +359,36 @@ func (in saved) setTarget(tx *kernel.Tx, problems *kernel.Problems, b *domain.Bu
 	return nil
 }
 
-func resolveRolloverMode(d Draft, before domain.Budget, method budgeting.Methodology) domain.RolloverMode {
+func resolveRolloverMode(d Draft, before domain.Budget, day time.Time, method budgeting.Methodology) (domain.RolloverMode, bool) {
 	if before.ID == "" {
 		switch {
 		case d.RolloverMode != "":
-			return domain.RolloverMode(d.RolloverMode)
+			return domain.RolloverMode(d.RolloverMode), true
 		case d.CarryOver:
-			return domain.RolloverCategory
+			return domain.RolloverCategory, true
 		default:
-			return domain.RolloverInherit
+			return domain.RolloverInherit, false
 		}
 	}
-	wasEffective := budgeting.EffectiveRolloverMode(before, method)
+	wasEffective := budgeting.RolloverModeOn(before, day, method)
 	wasCarry := wasEffective == domain.RolloverCategory
 	switch {
 	case d.RolloverMode != "" && domain.RolloverMode(d.RolloverMode) != wasEffective:
-		return domain.RolloverMode(d.RolloverMode)
+		return domain.RolloverMode(d.RolloverMode), true
 	case d.CarryOver != wasCarry:
 		if d.CarryOver {
-			return domain.RolloverCategory
+			return domain.RolloverCategory, true
 		}
-		return domain.RolloverReset
+		return domain.RolloverReset, true
 	case d.RolloverMode == "":
-		if before.RolloverMode == domain.RolloverCategory || before.RolloverMode == domain.RolloverPool || before.Rollover {
-			return domain.RolloverReset
+		if wasEffective == domain.RolloverCategory || wasEffective == domain.RolloverPool {
+			return domain.RolloverReset, true
 		}
-		return domain.RolloverInherit
+		return before.RolloverMode, false
 	default:
-		// RolloverMode matches what Form reported; preserve inherit/explicit state
-		// so editing Method or unrelated fields never stamps an unwanted override.
-		return before.RolloverMode
+		// RolloverMode matches what Form reported for this period; preserve
+		// inherit/explicit state and history untouched.
+		return before.RolloverMode, false
 	}
 }
 

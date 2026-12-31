@@ -161,7 +161,7 @@ func TestChangeRolloverModeTransitionsAndRoundTrip(t *testing.T) {
 		t.Errorf("after round-trip: mode=%q rollover=%v, want category/true", single.RolloverMode, single.Rollover)
 	}
 
-	// Changing to the same resolved mode still trims strictly future entries.
+	// Changing to the same resolved mode leaves history untouched, including future transitions.
 	withFuture := domain.Budget{
 		ID:           "b3",
 		Period:       domain.PeriodMonthly,
@@ -173,8 +173,8 @@ func TestChangeRolloverModeTransitionsAndRoundTrip(t *testing.T) {
 		},
 	}
 	withFuture = ChangeRolloverMode(withFuture, domain.RolloverPool, mustDate("2026-02-10"), MethodSimple, time.Sunday, time.Time{})
-	if _, ok := withFuture.RolloverModeHistory["2026-04-01"]; ok {
-		t.Errorf("expected future history entry 2026-04-01 to be trimmed, got %v", withFuture.RolloverModeHistory)
+	if got := withFuture.RolloverModeHistory["2026-04-01"]; got != domain.RolloverCategory {
+		t.Errorf("expected future history entry 2026-04-01 preserved, got %q (%v)", got, withFuture.RolloverModeHistory)
 	}
 	if got := withFuture.RolloverModeHistory["2026-01-01"]; got != domain.RolloverReset {
 		t.Errorf("expected earlier history entry 2026-01-01 preserved, got %q", got)
@@ -191,6 +191,41 @@ func TestChangeRolloverModeTransitionsAndRoundTrip(t *testing.T) {
 	fresh = ChangeRolloverMode(fresh, domain.RolloverPool, mustDate("2026-03-10"), MethodSimple, time.Sunday, time.Time{})
 	if fresh.RolloverModeHistory != nil {
 		t.Errorf("expected nil history when EffectiveFrom >= period start, got %v", fresh.RolloverModeHistory)
+	}
+}
+
+func TestRolloverModePreservesHistoryWhenUnchanged(t *testing.T) {
+	b := domain.Budget{
+		ID:           "b-feb-mar",
+		Period:       domain.PeriodMonthly,
+		RolloverMode: domain.RolloverReset,
+		RolloverModeHistory: map[string]domain.RolloverMode{
+			"2026-02-01": domain.RolloverPool,
+			"2026-03-01": domain.RolloverReset,
+		},
+	}
+	got := ChangeRolloverMode(b, domain.RolloverPool, mustDate("2026-02-10"), MethodSimple, time.Sunday, time.Time{})
+	if got.RolloverMode != domain.RolloverReset {
+		t.Fatalf("RolloverMode mutated to %q, want %q", got.RolloverMode, domain.RolloverReset)
+	}
+	if got := RolloverModeOn(got, mustDate("2026-02-10"), MethodSimple); got != domain.RolloverPool {
+		t.Errorf("Feb mode = %q, want %q", got, domain.RolloverPool)
+	}
+	if got := RolloverModeOn(got, mustDate("2026-03-10"), MethodSimple); got != domain.RolloverReset {
+		t.Errorf("Mar mode = %q, want %q", got, domain.RolloverReset)
+	}
+	if len(got.RolloverModeHistory) != 2 {
+		t.Errorf("RolloverModeHistory = %v, want both Feb and Mar entries preserved", got.RolloverModeHistory)
+	}
+
+	inherited := domain.Budget{
+		ID:           "b-inherit",
+		Period:       domain.PeriodMonthly,
+		RolloverMode: domain.RolloverInherit,
+	}
+	same := ChangeRolloverMode(inherited, domain.RolloverInherit, mustDate("2026-02-10"), MethodEnvelope, time.Sunday, time.Time{})
+	if same.RolloverMode != domain.RolloverInherit || same.Rollover || len(same.RolloverModeHistory) != 0 {
+		t.Errorf("inherited budget mutated unexpectedly: %+v", same)
 	}
 }
 

@@ -2,16 +2,18 @@
 SPDX-License-Identifier: MIT
 
 Budget rollover modes and shared overflow pool arithmetic:
-- 3-way rollover mode (`reset`, `category`, `pool`) and disjoint 4-way month-end conservation
-  (`leftStays + leftPooled + leftGoes + leftAdded = leftAll`), overspend netting that caps the
-  pool, single-counting of overlapping purchases/bills across modes, and set-aside deduction;
+- 3-way rollover mode (`reset`, `category`, `pool`), unconditional 5-part month-end conservation
+  (`leftStays + leftPooled + leftGoes + leftAdded - leftUncovered = leftAll`) and non-negative
+  `publicLeft`, overspend netting that caps the pool, single-counting of overlapping
+  purchases/bills across modes, and set-aside deduction;
 - Signed pool balance, shortfall tracking, chronological safety across future checkpoints,
   blocking draws during shortfall, future-contribution isolation, and subsequent-contribution
   shortfall offset;
-- Pool-first + donor cover planning (reusing `CashFlux.Budgets.pinned`) and atomic draw/undo
-  conservation.
+- Pool-first + weighted donor cover planning (reusing `CashFlux.Budgets.rounds`, matching
+  production `budgeting.CoverSplit`) and legacy ordered helper (`CashFlux.Budgets.pinned`), plus
+  atomic draw/undo conservation.
 
-Reuses `CashFlux.Budgets` (`pinned`).
+Reuses `CashFlux.Budgets` (`rounds`, `given`, `caps`, `Within`, `pinned`).
 Go: internal/kernel/budgets (Wave 1-H3 overflow pool & rollover modes).
 -/
 import CashFlux.Budgets
@@ -113,6 +115,14 @@ def leftPooled (bs : List EndedBudget) (ps : List EndedPurchase) : Int :=
 /-- Funded surplus that rolls into next month's income (`reset` remainder after the pool share). -/
 def leftGoes (bs : List EndedBudget) (ps : List EndedPurchase) : Int :=
   fundedResidual bs ps - leftPooled bs ps
+
+/-- Deficit when `category`-mode carry exceeds collective month-end leftover; zero otherwise. -/
+def leftUncovered (bs : List EndedBudget) (ps : List EndedPurchase) : Int :=
+  max 0 (leftStays bs ps - leftAll bs ps)
+
+/-- Collective non-negative month-end leftover reported publicly by `budgets.API.Closing`. -/
+def publicLeft (bs : List EndedBudget) (ps : List EndedPurchase) : Int :=
+  max 0 (leftAll bs ps)
 
 private theorem nonCatTopups_nonneg (bs : List EndedBudget) : 0 ≤ nonCatTopups bs := by
   unfold nonCatTopups
@@ -220,10 +230,27 @@ theorem saving_and_tracking_isolated (b : EndedBudget) (bs : List EndedBudget) (
     unfold leftGoes; rw [hfr, hpl]
   exact ⟨ha, hk, hkp, hpl, hgo, hadd⟩
 
+/-- **Unconditional month-end conservation including deficit cases.**
+With zero preconditions, `leftStays + leftPooled + leftGoes + leftAdded - leftUncovered = leftAll`. -/
+theorem overflow_conservation_unconditional (bs : List EndedBudget) (ps : List EndedPurchase) :
+    leftStays bs ps + leftPooled bs ps + leftGoes bs ps + leftAdded bs ps - leftUncovered bs ps =
+      leftAll bs ps := by
+  have hnt := nonCatTopups_nonneg bs
+  have hpt := poolTopups_nonneg bs
+  unfold leftUncovered leftGoes leftPooled fundedResidual leftAdded residual
+  omega
+
+/-- **Public non-negative leftover equals the non-negative part of the 5-part partition.** -/
+theorem publicLeft_eq (bs : List EndedBudget) (ps : List EndedPurchase) :
+    publicLeft bs ps =
+      max 0 (leftStays bs ps + leftPooled bs ps + leftGoes bs ps + leftAdded bs ps - leftUncovered bs ps) := by
+  unfold publicLeft
+  rw [overflow_conservation_unconditional]
+
 /-- **Disjoint 4-way month-end conservation.**
 1. Pooled, goes, and added parts are all non-negative.
 2. `leftPooled ≤ fundedResidual`.
-3. When `leftStays ≤ leftAll`, the four parts add up exactly to `leftAll`.
+3. When `leftStays ≤ leftAll` (`leftUncovered = 0`), the four parts add up exactly to `leftAll`.
 4. When `leftAll ≤ leftStays`, pooled, goes, and added are all zero. -/
 theorem overflow_conservation (bs : List EndedBudget) (ps : List EndedPurchase) :
     (0 ≤ leftPooled bs ps ∧ 0 ≤ leftGoes bs ps ∧ 0 ≤ leftAdded bs ps) ∧
@@ -234,8 +261,33 @@ theorem overflow_conservation (bs : List EndedBudget) (ps : List EndedPurchase) 
       leftPooled bs ps = 0 ∧ leftGoes bs ps = 0 ∧ leftAdded bs ps = 0) := by
   have hnt := nonCatTopups_nonneg bs
   have hpt := poolTopups_nonneg bs
-  unfold leftGoes leftPooled fundedResidual leftAdded residual
-  omega
+  have hunc := overflow_conservation_unconditional bs ps
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · unfold leftGoes leftPooled fundedResidual leftAdded residual; omega
+  · unfold leftPooled fundedResidual leftAdded residual; omega
+  · intro hle
+    have hz : leftUncovered bs ps = 0 := by unfold leftUncovered; omega
+    omega
+  · intro hge
+    unfold leftGoes leftPooled fundedResidual leftAdded residual; omega
+
+/-- **Concrete deficit case: category carry exceeds collective leftover.**
+With `leftStays = 98` and `leftAll = 74`, `leftUncovered = 24`, while `leftPooled = leftGoes =
+leftAdded = 0` and `98 + 0 + 0 + 0 - 24 = 74`. -/
+theorem overflow_deficit_concrete :
+    let bs : List EndedBudget :=
+      [⟨.category, 98, 0, false, false⟩, ⟨.pool, 10, 0, false, false⟩, ⟨.reset, 10, 0, false, false⟩]
+    let ps : List EndedPurchase := [⟨44, false, true, false⟩]
+    leftStays bs ps = 98 ∧
+    leftAll bs ps = 74 ∧
+    leftUncovered bs ps = 24 ∧
+    leftPooled bs ps = 0 ∧
+    leftGoes bs ps = 0 ∧
+    leftAdded bs ps = 0 ∧
+    publicLeft bs ps = 74 ∧
+    leftStays bs ps + leftPooled bs ps + leftGoes bs ps + leftAdded bs ps - leftUncovered bs ps =
+      leftAll bs ps := by
+  decide
 
 /-- **Overspending caps the overflow pool (concrete + general).**
 If Groceries (`pool`) has $100 left and Fuel (`reset`) is $80 over, then only $20 enters the
@@ -450,7 +502,72 @@ theorem subsequent_contrib_offsets_shortfall :
   · rw [signedBalance_cons_contrib]
     simp
 
-/-! ### 3. Pool-first + donor cover planning & atomic undo -/
+/-! ### 3. Pool-first + weighted donor cover planning & atomic undo -/
+
+/-- Cover `need` by drawing from the shared overflow pool first (`min need poolAvail`), then
+splitting any remainder across weighted donor sources using `CashFlux.Budgets.rounds` (matching
+production `budgeting.CoverSplit`), and reporting any remaining shortfall `short`. -/
+def poolFirstWeightedCover (need poolAvail : Nat) (sources : List Budgets.Source) :
+    Nat × List Budgets.Source × Nat :=
+  let poolDraw := min need poolAvail
+  let rem := need - poolDraw
+  let after := Budgets.rounds (sources.length + 1) rem sources
+  let short := rem - (Budgets.given after - Budgets.given sources)
+  (poolDraw, after, short)
+
+private theorem openCount_le_length (l : List Budgets.Source) : Budgets.openCount l ≤ l.length := by
+  unfold Budgets.openCount
+  exact List.countP_le_length
+
+private theorem given_eq_zero_of_all_zero :
+    ∀ (l : List Budgets.Source), (∀ s ∈ l, s.given = 0) → Budgets.given l = 0
+  | [], _ => rfl
+  | s :: rest, h => by
+    rw [Budgets.given_cons, h s List.mem_cons_self,
+      given_eq_zero_of_all_zero rest (fun x hx => h x (List.mem_cons_of_mem _ hx))]
+
+/-- **Weighted pool-first cover respects pool bounds and every donor cap** when donors start at
+`given = 0`. -/
+theorem poolFirstWeightedCover_within (need poolAvail : Nat) (sources : List Budgets.Source)
+    (hzero : ∀ s ∈ sources, s.given = 0) :
+    let (poolDraw, after, _) := poolFirstWeightedCover need poolAvail sources
+    poolDraw ≤ poolAvail ∧ poolDraw ≤ need ∧ Budgets.Within after := by
+  unfold poolFirstWeightedCover
+  dsimp only
+  have hw : Budgets.Within sources := by
+    intro s hs
+    have := hzero s hs
+    omega
+  exact ⟨Nat.min_le_right .., Nat.min_le_left ..,
+    Budgets.rounds_within (sources.length + 1) (need - min need poolAvail) sources hw⟩
+
+/-- **Weighted pool-first cover conserves `need`, maximizes funded coverage, and respects pool bounds.**
+When every donor starts at `given = 0`:
+1. `poolDraw ≤ poolAvail` and `poolDraw ≤ need`.
+2. `poolDraw + Budgets.given after + short = need`.
+3. `poolDraw + Budgets.given after = min need (poolAvail + Budgets.caps sources)`.
+4. `short = 0 ↔ need ≤ poolAvail + Budgets.caps sources`. -/
+theorem poolFirstWeightedCover_exact (need poolAvail : Nat) (sources : List Budgets.Source)
+    (hzero : ∀ s ∈ sources, s.given = 0) :
+    let (poolDraw, after, short) := poolFirstWeightedCover need poolAvail sources
+    poolDraw ≤ poolAvail ∧
+    poolDraw ≤ need ∧
+    poolDraw + Budgets.given after + short = need ∧
+    poolDraw + Budgets.given after = min need (poolAvail + Budgets.caps sources) ∧
+    (short = 0 ↔ need ≤ poolAvail + Budgets.caps sources) := by
+  unfold poolFirstWeightedCover
+  dsimp only
+  have hw : Budgets.Within sources := by
+    intro s hs
+    have := hzero s hs
+    omega
+  have hg0 : Budgets.given sources = 0 := given_eq_zero_of_all_zero sources hzero
+  have hopen : Budgets.openCount sources < sources.length + 1 :=
+    Nat.lt_succ_of_le (openCount_le_length sources)
+  have hrounds := Budgets.rounds_given (sources.length + 1) (need - min need poolAvail) sources hw hopen
+  rw [hg0, Nat.zero_add] at hrounds
+  rw [hg0, Nat.sub_zero]
+  refine ⟨Nat.min_le_right .., Nat.min_le_left .., ?_, ?_, ?_⟩ <;> omega
 
 /-- Cover `need` by drawing from the shared overflow pool first (`min need poolAvail`), then
 splitting any remainder across `donors` in order (reusing `Budgets.pinned`), and reporting any

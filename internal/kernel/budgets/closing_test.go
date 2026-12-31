@@ -43,7 +43,7 @@ func TestClosing(t *testing.T) {
 		Over:      []budgets.BudgetAmount{{ID: "fun", Name: "fun", Amount: usd(700)}, {ID: "paris", Name: "paris", Amount: money.New(200, "EUR")}, {ID: "food", Name: "food", Amount: usd(200)}},
 		OverTotal: kernel.Total{Amount: usd(1300), Missing: []string{"PLN"}}, // $7 + $2 + EUR 2 (at 2:1 rate = $4)
 		Left:      kernel.Total{Amount: usd(3700), Missing: []string{"PLN"}}, Raises: []budgets.BudgetAmount{{ID: "food", Name: "food", Amount: usd(100)}},
-		Stays: total(0), Pooled: total(0), Goes: kernel.Total{Amount: usd(3600), Missing: []string{"PLN"}}, Added: total(100), // $50 of rent less the $13; the $1 for food came from nowhere.
+		Stays: total(0), Pooled: total(0), Goes: kernel.Total{Amount: usd(3600), Missing: []string{"PLN"}}, Added: total(100), Uncovered: kernel.Total{Amount: usd(0), Missing: []string{"PLN"}}, // $50 of rent less the $13; the $1 for food came from nowhere.
 		Received: total(0), Income: total(0), // Nothing came in for Ben, and the plan for the income is everybody's.
 	}
 	if got := closing(date(2, 14), "ben"); !reflect.DeepEqual(got, want) {

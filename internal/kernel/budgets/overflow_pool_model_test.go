@@ -29,11 +29,11 @@ func modeFromVector(code int64) domain.RolloverMode {
 
 // TestOverflowPoolPartitionMatchesProvedModel verifies every Kind-0 row in
 // formal/lean/vectors/budgets-overflow-pool.tsv end-to-end through budgets.API.Closing
-// (stays, pooled, goes, added, and non-negative left across mixed modes, overlapping
-// categories, unfunded top-ups, and isolated saving/tracking-only budgets).
+// (including Uncovered deficit rows) and every Kind-2 row end-to-end through
+// budgets.API.CoverOffer (asserting every individual donor's weighted share).
 func TestOverflowPoolPartitionMatchesProvedModel(t *testing.T) {
 	lines := leanvectors.Lines(t, "budgets-overflow-pool.tsv")
-	checked := 0
+	checkedPart, checkedCover := 0, 0
 	for idx, line := range lines {
 		fields := strings.Split(strings.TrimRight(line, "\r"), "\t")
 		v := make([]int64, len(fields))
@@ -43,14 +43,17 @@ func TestOverflowPoolPartitionMatchesProvedModel(t *testing.T) {
 				t.Fatalf("line %d field %d: %v", idx+1, j, err)
 			}
 		}
-		if v[0] != 0 {
-			continue
+		switch v[0] {
+		case 0:
+			checkedPart++
+			checkOverflowPartitionVector(t, idx+1, v)
+		case 2:
+			checkedCover++
+			checkOverflowCoverOfferVector(t, idx+1, v)
 		}
-		checked++
-		checkOverflowPartitionVector(t, idx+1, v)
 	}
-	if checked < 60 {
-		t.Fatalf("checked %d kind-0 partition vectors, want >= 60", checked)
+	if checkedPart < 60 || checkedCover < 30 {
+		t.Fatalf("checked part=%d cover=%d, want >= 60 and >= 30", checkedPart, checkedCover)
 	}
 }
 
@@ -62,7 +65,8 @@ func checkOverflowPartitionVector(t *testing.T, row int, v []int64) {
 	amt1, c1, p1, r1 := v[12], v[13] == 1, v[14] == 1, v[15] == 1
 	amt2, c2, p2, r2 := v[16], v[17] == 1, v[18] == 1, v[19] == 1
 	wantAll, wantStays, wantPooled, wantGoes, wantAdded := v[20], v[21], v[22], v[23], v[24]
-	baseCur := budgetVectorCurrency(t, v[25])
+	wantUncovered, wantPublicLeft := v[25], v[26]
+	baseCur := budgetVectorCurrency(t, v[27])
 
 	f := kerneltest.New(t)
 	setBaseCurrency(t, f, baseCur)
@@ -172,15 +176,106 @@ func checkOverflowPartitionVector(t *testing.T, row int, v []int64) {
 	if err != nil {
 		t.Fatalf("row %d: Closing err: %v", row, err)
 	}
-	wantLeft := max(wantAll, 0)
-	if got.Left.Amount.Amount != wantLeft ||
+	if got.Left.Amount.Amount != wantPublicLeft ||
 		got.Stays.Amount.Amount != wantStays ||
 		got.Pooled.Amount.Amount != wantPooled ||
 		got.Goes.Amount.Amount != wantGoes ||
-		got.Added.Amount.Amount != wantAdded {
-		t.Fatalf("row %d (%s): got Left=%d Stays=%d Pooled=%d Goes=%d Added=%d, want %d/%d/%d/%d/%d",
+		got.Added.Amount.Amount != wantAdded ||
+		got.Uncovered.Amount.Amount != wantUncovered {
+		t.Fatalf("row %d (%s): got Left=%d Stays=%d Pooled=%d Goes=%d Added=%d Uncovered=%d, want %d/%d/%d/%d/%d/%d",
 			row, baseCur,
-			got.Left.Amount.Amount, got.Stays.Amount.Amount, got.Pooled.Amount.Amount, got.Goes.Amount.Amount, got.Added.Amount.Amount,
-			wantLeft, wantStays, wantPooled, wantGoes, wantAdded)
+			got.Left.Amount.Amount, got.Stays.Amount.Amount, got.Pooled.Amount.Amount, got.Goes.Amount.Amount, got.Added.Amount.Amount, got.Uncovered.Amount.Amount,
+			wantPublicLeft, wantStays, wantPooled, wantGoes, wantAdded, wantUncovered)
+	}
+	signedSum := got.Stays.Amount.Amount + got.Pooled.Amount.Amount + got.Goes.Amount.Amount + got.Added.Amount.Amount - got.Uncovered.Amount.Amount
+	if signedSum != wantAll || max(signedSum, 0) != got.Left.Amount.Amount {
+		t.Fatalf("row %d: unconditional conservation broken: sum=%d wantAll=%d publicLeft=%d", row, signedSum, wantAll, got.Left.Amount.Amount)
+	}
+}
+
+func checkOverflowCoverOfferVector(t *testing.T, row int, v []int64) {
+	t.Helper()
+	need, poolAvail := v[1], v[2]
+	d0, d1, d2 := v[3], v[4], v[5]
+	wantPoolDraw, wantG0, wantG1, wantG2, wantDonorSum, wantShort := v[6], v[7], v[8], v[9], v[10], v[11]
+	baseCur := budgetVectorCurrency(t, v[12])
+
+	f := kerneltest.New(t)
+	setBaseCurrency(t, f, baseCur)
+	f.Clock.Set(date(time.March, 15))
+	api := budgets.New(f.Kernel)
+	kerneltest.Seed(t, f, kernel.Categories,
+		domain.Category{ID: "poolcat", Name: "PoolCat", Kind: domain.KindExpense},
+		domain.Category{ID: "target", Name: "Target", Kind: domain.KindExpense},
+		domain.Category{ID: "c0", Name: "C0", Kind: domain.KindExpense},
+		domain.Category{ID: "c1", Name: "C1", Kind: domain.KindExpense},
+		domain.Category{ID: "c2", Name: "C2", Kind: domain.KindExpense},
+	)
+	kerneltest.Seed(t, f, kernel.Accounts,
+		domain.Account{ID: "checking", Name: "Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: baseCur, OwnerID: budgets.Shared},
+	)
+	feb := date(time.February, 1)
+	mar := date(time.March, 1)
+	var allBudgets []domain.Budget
+	if poolAvail > 0 {
+		// Contributor lived in February and ended March 1 so it contributes poolAvail without acting as a March donor.
+		allBudgets = append(allBudgets, domain.Budget{
+			ID: "pool-contrib", Name: "PoolContrib", OwnerID: budgets.Shared, Scope: domain.ScopeShared,
+			CategoryID: "poolcat", Period: domain.PeriodMonthly, Limit: money.New(poolAvail, baseCur),
+			EffectiveFrom: feb, EndedOn: mar, RolloverMode: domain.RolloverPool, RolloverStart: feb,
+		})
+	}
+	allBudgets = append(allBudgets, domain.Budget{
+		ID: "target", Name: "Target", OwnerID: budgets.Shared, Scope: domain.ScopeShared,
+		CategoryID: "target", Period: domain.PeriodMonthly, Limit: money.New(1, baseCur),
+		EffectiveFrom: mar, RolloverMode: domain.RolloverReset,
+	})
+	donorSpecs := []struct {
+		id, cat string
+		capAmt  int64
+	}{
+		{"d0", "c0", d0},
+		{"d1", "c1", d1},
+		{"d2", "c2", d2},
+	}
+	var fromIDs []string
+	for _, ds := range donorSpecs {
+		if ds.capAmt <= 0 {
+			continue
+		}
+		// CoverSourceFunds keeps 1 minor unit so the budget remains active, so Limit = capAmt + 1 yields Free = capAmt.
+		allBudgets = append(allBudgets, domain.Budget{
+			ID: ds.id, Name: ds.id, OwnerID: budgets.Shared, Scope: domain.ScopeShared,
+			CategoryID: ds.cat, Period: domain.PeriodMonthly, Limit: money.New(ds.capAmt+1, baseCur),
+			EffectiveFrom: mar, RolloverMode: domain.RolloverReset,
+		})
+		fromIDs = append(fromIDs, ds.id)
+	}
+	kerneltest.Seed(t, f, kernel.Budgets, allBudgets...)
+
+	offer, err := api.CoverOffer(t.Context(), budgets.CoverAsk{
+		Day:     date(time.March, 15),
+		UsePool: true,
+		FromIDs: fromIDs,
+		To:      map[string]money.Money{"target": money.New(need, baseCur)},
+	})
+	if err != nil {
+		t.Fatalf("row %d: CoverOffer err: %v", row, err)
+	}
+	var gotPool, g0, g1, g2 int64
+	for _, mv := range offer.Moves {
+		if mv.ToID != "target" {
+			continue
+		}
+		gotPool += mv.FromPool.Amount
+		g0 += mv.From["d0"].Amount
+		g1 += mv.From["d1"].Amount
+		g2 += mv.From["d2"].Amount
+	}
+	gotDonorSum := g0 + g1 + g2
+	if gotPool != wantPoolDraw || g0 != wantG0 || g1 != wantG1 || g2 != wantG2 || gotDonorSum != wantDonorSum || offer.Short.Amount.Amount != wantShort {
+		t.Fatalf("row %d (%s): CoverOffer got pool=%d shares=(%d,%d,%d) sum=%d short=%d, want pool=%d shares=(%d,%d,%d) sum=%d short=%d",
+			row, baseCur, gotPool, g0, g1, g2, gotDonorSum, offer.Short.Amount.Amount,
+			wantPoolDraw, wantG0, wantG1, wantG2, wantDonorSum, wantShort)
 	}
 }

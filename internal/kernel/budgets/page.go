@@ -102,6 +102,14 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 			return Page{}, err
 		}
 		page.OverflowPool = poolSnap.pool
+		if page.OverflowPool != nil {
+			for i := range page.OverflowPool.Currencies {
+				cur := page.OverflowPool.Currencies[i].Currency
+				page.OverflowPool.Currencies[i].CanCoverOver = slices.ContainsFunc(page.Budgets, func(l Line) bool {
+					return !l.Saving && !l.TrackingOnly && l.Limit.Currency == cur && l.Standing == OverLimit && l.By.IsPositive()
+				})
+			}
+		}
 		if err := p.opening(r, &page); err != nil {
 			return Page{}, err
 		}
@@ -366,6 +374,9 @@ func (p picture) line(r kernel.Reader, v budgeting.ViewBudget) (Line, error) {
 	p.stand(&line)
 	var err error
 	if v.Valid {
+		if err := fillLineCushion(&line); err != nil {
+			return Line{}, err
+		}
 		if line.FromGoals, err = p.fromGoals(v); err != nil {
 			return Line{}, err
 		}

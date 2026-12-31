@@ -373,6 +373,12 @@ type CoverAsk struct {
 	PoolOnly bool
 }
 
+// OverflowPoolDrawSummary summarizes proposed draws from one currency's overflow pool.
+type OverflowPoolDrawSummary struct {
+	Currency                    string
+	Drawn, Available, Remaining money.Money
+}
+
 // CoverOffer is a proposal for a cover. Total is what the moves bring and Short what is still
 // missing, both in the currency of the budgets when they share one, otherwise in the household's.
 type CoverOffer struct {
@@ -384,10 +390,12 @@ type CoverOffer struct {
 	// they stay over or short for their bills.
 	Lacking kernel.Total
 	// Pool lists the household's shared overflow pool state per currency, PoolStamps holds each
-	// currency ledger stamp, and PoolUsed totals what the proposed moves draw from the pool.
+	// currency ledger stamp, PoolUsed totals what the proposed moves draw from the pool, and
+	// PoolDraws gives the exact per-currency drawn, available, and remaining breakdown.
 	Pool       []OverflowPoolCurrency
 	PoolStamps map[string]kernel.Stamp
 	PoolUsed   kernel.Total
+	PoolDraws  []OverflowPoolDrawSummary
 	// NextGives reports whether FromNext can be asked for: not when a budget keeps what it has left or misses, nor
 	// while the income of a month gets what the one before left, because the next period then has it anyway.
 	NextGives bool

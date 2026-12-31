@@ -383,12 +383,8 @@ func amounts(ctx context.Context, why budgets.Why) []design.FactItem {
 			out = append(out, fact(key, design.FullAmount(amount)))
 		}
 	}
-	otherRaised := line.Raised
-	if line.PoolCovered.IsPositive() && line.Raised.Currency == line.PoolCovered.Currency {
-		otherRaised = money.New(line.Raised.Amount-line.PoolCovered.Amount, line.Raised.Currency)
-	}
 	add("open.fromPool", line.PoolCovered)
-	add("open.raised", otherRaised)
+	add("open.raised", line.OtherRaised)
 	add("open.fromGoals", line.FromGoals)
 	add("open.paidByTransfer", line.PaidByTransfer)
 	add("open.forLater", line.SetAside)

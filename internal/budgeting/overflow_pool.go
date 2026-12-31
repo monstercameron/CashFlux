@@ -12,7 +12,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// PoolEvent is a settled contribution credited to a currency's shared overflow pool on Day.
+// PoolEvent is a signed incremental contribution delta settled to a currency's
+// shared overflow pool on Day. Positive events credit newly settled surplus;
+// negative events adjust an earlier partial credit downward when a later period
+// in the same month overspends.
 type PoolEvent struct {
 	Day         time.Time
 	AmountMinor int64
@@ -29,8 +32,9 @@ type PoolPosition struct {
 }
 
 // EvaluatePoolPosition computes the signed pool position for currency as of the
-// calendar day of asOf. Future checkpoints >= asOf constrain Available so a
-// backdated draw cannot spend money that later draws already consumed.
+// calendar day of asOf. Contribution events may carry signed incremental deltas;
+// future checkpoints >= asOf constrain Available so a backdated draw cannot
+// spend money that later draws or negative adjustments already consume.
 func EvaluatePoolPosition(currency string, contribs []PoolEvent, draws []domain.OverflowDraw, asOf time.Time) (PoolPosition, error) {
 	asOf = dateutil.DayStart(asOf)
 	pos := PoolPosition{Currency: currency}
@@ -39,9 +43,6 @@ func EvaluatePoolPosition(currency string, contribs []PoolEvent, draws []domain.
 	futureDays := make(map[time.Time]struct{})
 
 	for _, c := range contribs {
-		if c.AmountMinor < 0 {
-			return PoolPosition{}, fmt.Errorf("overflow pool contribution %d cannot be negative", c.AmountMinor)
-		}
 		if c.AmountMinor == 0 {
 			continue
 		}
@@ -104,6 +105,88 @@ func EvaluatePoolPosition(currency string, contribs []PoolEvent, draws []domain.
 		pos.Shortfall = shortfall
 	}
 	return pos, nil
+}
+
+// PoolAllCheckpointsNonNegative reports whether the running pool balance is
+// non-negative at every distinct draw date and at today when any non-zero draw
+// exists. Contribution events may carry signed incremental deltas; draws must
+// be non-negative.
+func PoolAllCheckpointsNonNegative(currency string, contribs []PoolEvent, draws []domain.OverflowDraw, today time.Time) (bool, error) {
+	if len(draws) == 0 {
+		return true, nil
+	}
+	_ = currency
+	contribByDay := make(map[time.Time]int64, len(contribs))
+	drawByDay := make(map[time.Time]int64, len(draws))
+	daySet := make(map[time.Time]struct{}, len(contribs)+len(draws)+1)
+	checkSet := make(map[time.Time]struct{}, len(draws)+1)
+
+	if err := accumulatePoolByDay(contribs, draws, contribByDay, drawByDay, daySet, checkSet); err != nil {
+		return false, err
+	}
+	if len(checkSet) == 0 {
+		return true, nil
+	}
+	todayDay := dateutil.DayStart(today)
+	daySet[todayDay] = struct{}{}
+	checkSet[todayDay] = struct{}{}
+
+	days := make([]time.Time, 0, len(daySet))
+	for day := range daySet {
+		days = append(days, day)
+	}
+	sort.Slice(days, func(i, j int) bool { return days[i].Before(days[j]) })
+
+	var contributed, drawn int64
+	for _, day := range days {
+		var err error
+		if contributed, err = money.Add(contributed, contribByDay[day]); err != nil {
+			return false, fmt.Errorf("overflow pool contributions: %w", err)
+		}
+		if drawn, err = money.Add(drawn, drawByDay[day]); err != nil {
+			return false, fmt.Errorf("overflow pool draws: %w", err)
+		}
+		bal, err := money.Sub(contributed, drawn)
+		if err != nil {
+			return false, fmt.Errorf("overflow pool balance: %w", err)
+		}
+		if _, check := checkSet[day]; check && bal < 0 {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+func accumulatePoolByDay(contribs []PoolEvent, draws []domain.OverflowDraw, contribByDay, drawByDay map[time.Time]int64, daySet, checkSet map[time.Time]struct{}) error {
+	for _, c := range contribs {
+		if c.AmountMinor == 0 {
+			continue
+		}
+		day := dateutil.DayStart(c.Day)
+		sum, err := money.Add(contribByDay[day], c.AmountMinor)
+		if err != nil {
+			return fmt.Errorf("overflow pool contributions: %w", err)
+		}
+		contribByDay[day] = sum
+		daySet[day] = struct{}{}
+	}
+	for _, d := range draws {
+		if d.AmountMinor < 0 {
+			return fmt.Errorf("overflow pool draw %d cannot be negative", d.AmountMinor)
+		}
+		if d.AmountMinor == 0 {
+			continue
+		}
+		day := dateutil.DayStart(d.At)
+		sum, err := money.Add(drawByDay[day], d.AmountMinor)
+		if err != nil {
+			return fmt.Errorf("overflow pool draws: %w", err)
+		}
+		drawByDay[day] = sum
+		daySet[day] = struct{}{}
+		checkSet[day] = struct{}{}
+	}
+	return nil
 }
 
 func minPoolBalanceAfter(contributed, drawn, startBal int64, futureContribs, futureDraws map[time.Time]int64, futureDays map[time.Time]struct{}) (int64, error) {

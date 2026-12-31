@@ -43,6 +43,15 @@ func seedPoolBase(t *testing.T, now time.Time) (*kerneltest.Fixture, budgets.API
 	return f, budgets.New(f.Kernel)
 }
 
+func poolStampsFor(t *testing.T, api budgets.API, day time.Time) map[string]kernel.Stamp {
+	t.Helper()
+	offer, err := api.CoverOffer(t.Context(), budgets.CoverAsk{Day: day, PoolOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return offer.PoolStamps
+}
+
 func poolCurrency(t *testing.T, pool *budgets.OverflowPool, cur string) budgets.OverflowPoolCurrency {
 	t.Helper()
 	if pool == nil {
@@ -277,7 +286,7 @@ func TestPoolFirstCoverOfferExecutionLineYearAndUndoRedo(t *testing.T) {
 	// Second draw modifies cashflux:budgets:overflow-pool:USD.
 	diningStamp = stamps(t, api)["dining"]
 	r2, err := api.Cover(t.Context(), budgets.Cover{
-		Day:   date(time.March, 15),
+		Day: date(time.March, 15), PoolStamps: poolStampsFor(t, api, date(time.March, 15)),
 		Moves: []budgets.Move{{ToID: "dining", Stamp: diningStamp, FromPool: usd(2000)}},
 	})
 	if err != nil {
@@ -326,7 +335,8 @@ func TestPoolLateEditShortfallAndSubsequentOffset(t *testing.T) {
 	f.Clock.Set(date(time.March, 15))
 	// Draw all $60 in March.
 	if _, err := api.Cover(t.Context(), budgets.Cover{
-		Day: date(time.March, 15), Moves: []budgets.Move{{ToID: "dining", Stamp: stamps(t, api)["dining"], FromPool: usd(6000)}},
+		Day: date(time.March, 15), PoolStamps: poolStampsFor(t, api, date(time.March, 15)),
+		Moves: []budgets.Move{{ToID: "dining", Stamp: stamps(t, api)["dining"], FromPool: usd(6000)}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -341,7 +351,8 @@ func TestPoolLateEditShortfallAndSubsequentOffset(t *testing.T) {
 		t.Fatalf("expected -$40 balance / $40 shortfall / $0 available, got %+v", pc)
 	}
 	if _, err := api.Cover(t.Context(), budgets.Cover{
-		Day: date(time.March, 15), Moves: []budgets.Move{{ToID: "dining", Stamp: stamps(t, api)["dining"], FromPool: usd(100)}},
+		Day: date(time.March, 15), PoolStamps: poolStampsFor(t, api, date(time.March, 15)),
+		Moves: []budgets.Move{{ToID: "dining", Stamp: stamps(t, api)["dining"], FromPool: usd(100)}},
 	}); !slices.Contains(codes(err), budgets.ProblemPoolShort) {
 		t.Fatalf("expected ProblemPoolShort while in shortfall, got %v", err)
 	}
@@ -389,7 +400,8 @@ func TestPoolChronologicalSafety(t *testing.T) {
 	f.Clock.Set(date(time.April, 10))
 	// Draw $40 on April 5.
 	if _, err := api.Cover(t.Context(), budgets.Cover{
-		Day: date(time.April, 5), Moves: []budgets.Move{{ToID: "dining", Stamp: stamps(t, api)["dining"], FromPool: usd(4000)}},
+		Day: date(time.April, 5), PoolStamps: poolStampsFor(t, api, date(time.April, 5)),
+		Moves: []budgets.Move{{ToID: "dining", Stamp: stamps(t, api)["dining"], FromPool: usd(4000)}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -447,7 +459,8 @@ func TestPoolRefusalsAndMissingFX(t *testing.T) {
 		domain.Transaction{ID: "unrated-eur", Date: date(time.February, 10), CategoryID: "groceries", AccountID: "euros", Amount: money.New(-1000, "EUR")},
 	)
 	if _, err := api.Cover(t.Context(), budgets.Cover{
-		Day: date(time.March, 15), Moves: []budgets.Move{{ToID: "dining", Stamp: st["dining"], FromPool: usd(1000)}},
+		Day: date(time.March, 15), PoolStamps: poolStampsFor(t, api, date(time.March, 15)),
+		Moves: []budgets.Move{{ToID: "dining", Stamp: st["dining"], FromPool: usd(1000)}},
 	}); !slices.Contains(codes(err), budgets.ProblemPoolIncomplete) {
 		t.Fatalf("expected ProblemPoolIncomplete when FX rate missing, got %v", err)
 	}
@@ -539,7 +552,8 @@ func TestPoolModeTransitionsEnvelopeAndRemovals(t *testing.T) {
 	}
 	f2.Clock.Set(date(time.March, 15))
 	if _, err := api2.Cover(t.Context(), budgets.Cover{
-		Day: date(time.March, 15), Moves: []budgets.Move{{ToID: "drawer", Stamp: stamps(t, api2)["drawer"], FromPool: usd(3000)}},
+		Day: date(time.March, 15), PoolStamps: poolStampsFor(t, api2, date(time.March, 15)),
+		Moves: []budgets.Move{{ToID: "drawer", Stamp: stamps(t, api2)["drawer"], FromPool: usd(3000)}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -555,7 +569,8 @@ func TestPoolModeTransitionsEnvelopeAndRemovals(t *testing.T) {
 	}
 	// Draw into drawer2, then RemoveWithHistory on contrib must fail with ProblemPoolUsed.
 	if _, err := api2.Cover(t.Context(), budgets.Cover{
-		Day: date(time.March, 15), Moves: []budgets.Move{{ToID: "drawer2", Stamp: stamps(t, api2)["drawer2"], FromPool: usd(3000)}},
+		Day: date(time.March, 15), PoolStamps: poolStampsFor(t, api2, date(time.March, 15)),
+		Moves: []budgets.Move{{ToID: "drawer2", Stamp: stamps(t, api2)["drawer2"], FromPool: usd(3000)}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -600,7 +615,8 @@ func TestPoolLeftoverExclusionAndIncomeConcern(t *testing.T) {
 		domain.Transaction{ID: "pay", Date: date(time.March, 1), CategoryID: "salary", AccountID: "checking", Amount: usd(30000)},
 	)
 	if _, err := api.Cover(t.Context(), budgets.Cover{
-		Day: date(time.March, 20), Moves: []budgets.Move{{ToID: "dining", Stamp: stamps(t, api)["dining"], FromPool: usd(15000)}},
+		Day: date(time.March, 20), PoolStamps: poolStampsFor(t, api, date(time.March, 20)),
+		Moves: []budgets.Move{{ToID: "dining", Stamp: stamps(t, api)["dining"], FromPool: usd(15000)}},
 	}); err != nil {
 		t.Fatal(err)
 	}

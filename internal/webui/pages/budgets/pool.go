@@ -56,12 +56,20 @@ func (p *plan) poolRows(ctx context.Context, page budgets.Page) []design.Row {
 		if i >= maxRecentPoolDraws {
 			break
 		}
+		var href string
+		if !d.BudgetRemoved {
+			if !d.PeriodStart.IsZero() {
+				href = p.elsewhere("month", d.PeriodStart.Format(monthLayout), openVerb, d.BudgetID)
+			} else {
+				href = panel{verb: openVerb, id: d.BudgetID}.href()
+			}
+		}
 		rows = append(rows, design.Row{
 			ID:     "pool-draw-" + d.ID,
 			Title:  i18n.T(ctx, "web.budgets.pool.drawTitle", design.Named("budget", d.BudgetName)),
 			Detail: design.Day(ctx, d.At, page.Today),
 			Total:  &kernel.Total{Amount: d.Amount},
-			Href:   panel{verb: openVerb, id: d.BudgetID}.href(),
+			Href:   href,
 		})
 	}
 	return rows
@@ -101,7 +109,7 @@ func poolCurrencyRow(ctx context.Context, page budgets.Page, c budgets.OverflowP
 		} else {
 			row.Detail = i18n.T(ctx, "web.budgets.pool.emptyDetail")
 		}
-		if page.CanEdit && c.Available.IsPositive() && hasOverInCurrency(page, c.Currency) {
+		if page.CanEdit && c.Available.IsPositive() && c.CanCoverOver {
 			row.Actions = []widgets.Action{{
 				ID:      "cover-over-" + c.Currency,
 				Label:   kit.Msg("web.budgets.pool.coverOver"),
@@ -111,15 +119,4 @@ func poolCurrencyRow(ctx context.Context, page budgets.Page, c budgets.OverflowP
 		}
 	}
 	return row
-}
-
-func hasOverInCurrency(page budgets.Page, cur string) bool {
-	for _, line := range page.Budgets {
-		if !line.Saving && !line.TrackingOnly &&
-			(line.Standing == budgets.OverLimit || line.Standing == budgets.ShortForBills) &&
-			line.Limit.Currency == cur {
-			return true
-		}
-	}
-	return false
 }

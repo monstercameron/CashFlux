@@ -142,9 +142,11 @@ func (p picture) alsoGone(parts []part, start, end time.Time) (money.Money, erro
 type monthEnd struct {
 	ended []endedPart
 	// left is what all of them have left together, negative when they are over. stays is the part of the budgets
-	// that carry over, pooled enters the shared overflow pool, and the rest is goes and added, see Closing. The
+	// that carry over, pooled enters the shared overflow pool, and the rest is goes and added, see Closing.
+	// uncovered is how much of stays is not backed by left because reset or pool budgets overspent. The
 	// currencies without a rate are of the budgets that are left out.
-	left, stays, pooled, goes, added kernel.Total
+	left, stays, pooled, goes, added, uncovered kernel.Total
+	poolEligible                                int64
 }
 
 // endedPart is a period of a budget that is over, with what it alone truly left.
@@ -199,21 +201,19 @@ func (p picture) monthEnd(r kernel.Reader, after, until time.Time) (monthEnd, er
 	})
 }
 
-func (p picture) monthEndWith(after, until time.Time, sum func([]money.Money) (kernel.Total, error)) (monthEnd, error) {
-	var out monthEnd
-	var stay, poolMiss, goesOn []string
-	for _, v := range p.monthEndViews(after, until) {
+func (p picture) endedPartsForWindow(views []budgeting.ViewBudget, after, until time.Time) (ended []endedPart, stay, poolMiss, goesOn []string, err error) {
+	for _, v := range views {
 		if v.Budget.IsSaving() || v.Budget.TrackingOnly {
 			continue
 		}
 		parts, err := p.endedParts(v, after, until)
 		if err != nil {
-			return out, err
+			return nil, nil, nil, nil, err
 		}
 		for _, o := range parts {
 			switch {
 			case len(o.noRate) == 0:
-				out.ended = append(out.ended, o)
+				ended = append(ended, o)
 			case o.mode == domain.RolloverCategory:
 				stay = append(stay, o.noRate...)
 			case o.mode == domain.RolloverPool:
@@ -223,7 +223,17 @@ func (p picture) monthEndWith(after, until time.Time, sum func([]money.Money) (k
 			}
 		}
 	}
-	var err error
+	return ended, stay, poolMiss, goesOn, nil
+}
+
+func (p picture) monthEndWith(after, until time.Time, sum func([]money.Money) (kernel.Total, error)) (monthEnd, error) {
+	var out monthEnd
+	views := p.monthEndViews(after, until)
+	ended, stay, poolMiss, goesOn, err := p.endedPartsForWindow(views, after, until)
+	if err != nil {
+		return out, err
+	}
+	out.ended = ended
 	if out.left, err = p.leftTogetherWith(out.ended, sum); err != nil {
 		return out, err
 	}
@@ -267,12 +277,20 @@ func (p picture) monthEndWith(after, until time.Time, sum func([]money.Money) (k
 	}
 	poolEligible := max(0, poolNet.Amount)
 	pooledAmt := min(poolEligible, fundedResidual)
+	uncoveredDiff, err := out.stays.Amount.Sub(out.left.Amount)
+	if err != nil {
+		return out, err
+	}
+	billMiss := unratedBillMissing(views, p.unratedBills, p.figures.Accounts, after, until)
+	out.poolEligible = poolEligible
 	out.pooled.Amount = money.New(pooledAmt, p.base)
 	out.goes.Amount = money.New(fundedResidual-pooledAmt, p.base)
+	out.uncovered.Amount = money.New(max(0, uncoveredDiff.Amount), p.base)
 	out.stays.Missing = p.missing(stay)
-	out.pooled.Missing = p.missing(poolMiss)
+	out.pooled.Missing = p.missing(slices.Concat(poolMiss, billMiss))
 	out.goes.Missing = p.missing(goesOn)
-	out.left.Missing = p.missing(slices.Concat(stay, poolMiss, goesOn))
+	out.left.Missing = p.missing(slices.Concat(stay, poolMiss, goesOn, billMiss))
+	out.uncovered.Missing = out.left.Missing
 	return out, nil
 }
 
