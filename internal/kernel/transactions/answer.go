@@ -66,22 +66,27 @@ func (f *filter) answer(hits []hit) (Answer, error) {
 
 // pick chooses the case for what was spent and what came in.
 func pick(a Answer, nothing, both, spent, in, back, moved Case) Case {
-	hasSpent, hasIn, known := !a.Spent.Amount.IsZero(), !a.In.Amount.IsZero(), len(a.Spent.Missing) == 0
+	hasSpent, hasIn, hasBack, known := !a.Spent.Amount.IsZero(), !a.In.Amount.IsZero(), !a.Back.Amount.IsZero(), len(a.Spent.Missing) == 0
 	switch {
 	case hasSpent && hasIn:
 		return both
 	case hasSpent:
 		return spent
+	case hasIn && hasBack:
+		if in == OnlyIn {
+			return InAndBack
+		}
+		return FoundInBack
 	case hasIn:
 		if in == OnlyIn && !known {
 			return OnlyInKnown
 		}
 		return in
-	case !a.Back.Amount.IsZero() && known:
+	case hasBack && known:
 		return back
-	case !a.Back.Amount.IsZero() && back == CameBack:
+	case hasBack && back == CameBack:
 		return CameBackKnown
-	case !a.Back.Amount.IsZero():
+	case hasBack:
 		return FoundBackKnown
 	case !a.Moved.Amount.IsZero() && len(a.Spent.Missing) == 0 && len(a.In.Missing) == 0:
 		return moved
@@ -148,7 +153,33 @@ func (f *filter) sum(out *Answer, hits []hit) error {
 	if err != nil {
 		return err
 	}
-	return out.spend(kernel.Total{Amount: sum, Missing: slices.Sorted(maps.Keys(outMiss))})
+	if err := out.spend(kernel.Total{Amount: sum, Missing: slices.Sorted(maps.Keys(outMiss))}); err != nil {
+		return err
+	}
+	return setNet(out)
+}
+
+func setNet(out *Answer) error {
+	if out.In.Amount.IsZero() || len(out.Spent.Missing) > 0 || len(out.In.Missing) > 0 {
+		return nil
+	}
+	var (
+		net money.Money
+		err error
+	)
+	switch {
+	case !out.Spent.Amount.IsZero():
+		net, err = out.In.Amount.Sub(out.Spent.Amount)
+	case !out.Back.Amount.IsZero():
+		net, err = out.In.Amount.Add(out.Back.Amount)
+	default:
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	out.Net = &net
+	return nil
 }
 
 // spend fills in what was spent, or came back, from a sum that is negative for spending.
@@ -200,7 +231,7 @@ func (f *filter) only() AboutKind {
 func (f *filter) filtered() bool {
 	v := f.view
 	return v.Search != "" || v.Shop != "" || v.BankID != "" || v.Kind != "" || v.BudgetID != "" || v.EventID != "" || v.BillID != "" ||
-		v.ImportID != "" || v.Elsewhere != "" || v.Flow != "" || v.State != "" || v.Source != "" || v.Min != nil || v.Max != nil ||
+		v.ImportID != "" || v.Elsewhere != "" || v.Side != "" || v.Flow != "" || v.State != "" || v.Source != "" || v.Min != nil || v.Max != nil ||
 		len(v.AccountIDs)+len(v.CategoryIDs)+len(v.MemberIDs)+len(v.Tags) > 0
 }
 

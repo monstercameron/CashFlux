@@ -93,6 +93,13 @@ func (m *match) statement(ctx context.Context) h.Node {
 			})
 		},
 		m.statementForm,
+		func(ctx context.Context) h.Node {
+			return h.If(func(t *rx.Track) bool { return m.now(t).Resumed }, func(ctx context.Context) h.Node {
+				return h.Div(design.Button(ctx, kit.ButtonOpts{
+					Common: kit.Common{ID: "discard-draft", Disabled: m.do.IsBusy}, Label: kit.Msg("web.accounts.match.discard"), Variant: kit.Ghost, OnClick: m.discard,
+				}))
+			})
+		},
 		func(context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return len(m.now(t).History) > 0 }, m.past)
 		},
@@ -111,7 +118,7 @@ func (m *match) reading(ctx context.Context, now accounts.Reconciliation) h.Node
 	if m.debt {
 		way = debtWay(now.Today)
 	}
-	start := reading{accounts.Reading{Amount: now.Statement.Balance, Day: now.Statement.Day}, way}
+	start := reading{Reading: accounts.Reading{Amount: now.Statement.Balance, Day: now.Statement.Day}, Way: way}
 	if typed, err := now.Statement.AsTyped(); m.debt && err == nil && typed.Balance != nil {
 		start.Amount = typed.Balance
 		start.Way = debtWay(*now.Statement.Balance)

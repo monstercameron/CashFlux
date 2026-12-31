@@ -62,10 +62,12 @@ func referenceSignatures(h Household) map[string][]string {
 		found[itemID][recurdiscover.Signature(h.Payee(payee))] = true
 	}
 	payees := map[string]string{}
-	for _, t := range h.Transactions {
-		payees[t.ID] = t.Payee
+	for i := range h.Transactions {
+		t := &h.Transactions[i]
+		payee := statementPayee(t)
+		payees[t.ID] = payee
 		if itemID, ok := bills.RecurringIDFromAccount(t.BillAccountID); ok {
-			add(itemID, t.Payee)
+			add(itemID, payee)
 		}
 	}
 	for _, link := range h.Links {

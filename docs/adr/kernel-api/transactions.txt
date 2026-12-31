@@ -41,12 +41,14 @@ const FoundBack
 const FoundBackKnown
 const FoundBoth
 const FoundIn
+const FoundInBack
 const FoundSpent
 const GroupAll
 const GroupCorrections
 const GroupLater
 const GroupTransfers
 const In
+const InAndBack
 const LeftOut
 const LinkBill
 const LinkDebt
@@ -110,6 +112,7 @@ const ProblemMoves
 const ProblemNoAccountIn
 const ProblemNoAmount
 const ProblemNothingChosen
+const ProblemPairAmbiguous
 const ProblemPairAmount
 const ProblemPairSame
 const ProblemPairTaken
@@ -132,6 +135,8 @@ const ProblemViewName
 const ProblemWhole
 const RuleGroup
 const RuleMoneyBack
+const SideIncome
+const SideSpending
 const SoFar
 const SortAccount
 const SortAmount
@@ -278,6 +283,11 @@ Counterparts(ctx context.Context, transactionID string) (Counterparts, error)
 // MakeTransfer joins a transaction with its other side, which it creates when there is none.
 // Categories, parts and links to a purchase or bill are taken off both.
 MakeTransfer(ctx context.Context, pairing Pairing) (kernel.Receipt, error)
+// MakeTransfers turns several transactions into transfers in one commit. When Other is nil on
+// an item, a unique exact same-currency opposite-sign match on AccountID within the transfer
+// window is paired; multiple matches are refused with ProblemPairAmbiguous, and when none match
+// NewID is created as the other side.
+MakeTransfers(ctx context.Context, pairings []Pairing) (kernel.Receipt, error)
 // EndTransfer turns both sides of a transfer into payments of their own. They have no category and
 // wait for one in the review. No balance changes, and neither does a payment that is no transfer.
 EndTransfer(ctx context.Context, transaction Ref) (kernel.Receipt, error)
@@ -307,6 +317,10 @@ SetLeftOut(ctx context.Context, transaction Ref, leftOut bool) (kernel.Receipt, 
 // Outgoing payments, transfers and balance corrections are refused with ProblemLinkWay. Turning
 // it on clears an income category so a spending category can be chosen.
 SetMoneyBack(ctx context.Context, transaction Ref, moneyBack bool) (kernel.Receipt, error)
+// SetAdjustment marks a transaction as a balance or market adjustment (so it adjusts the account
+// balance without counting as money in or spent), or turns it back into a regular transaction.
+// Transfers, splits, zero-amount rows and statement reconciliation adjustments are refused.
+SetAdjustment(ctx context.Context, transaction Ref, adjustment bool) (kernel.Receipt, error)
 
 // AttachReceipt adds a file that is kept already to a transaction. Twice the same is no error.
 AttachReceipt(ctx context.Context, transactionID string, receipt Receipt) (kernel.Receipt, error)
@@ -362,6 +376,10 @@ Countint
 // figure that Events gives for the same days. Spent is negative for a budget when more came back
 // than was spent.
 Spent, In, Out, Moved, Backkernel.Total
+// Net is In minus Spent (or In plus Back when refunds exceeded spending) when In and either
+// Spent or Back are non-zero and neither has missing exchange rates; nil otherwise. Positive
+// means more came in than went out; negative means more went out.
+Net*money.Money
 // Aside is the part of a budget's Spent that was paid from money set aside for bills spread over
 // months; nil when none applies.
 Aside*money.Money
@@ -434,14 +452,17 @@ AddTags[]string
 Cleared*bool
 LeftOut*bool
 MoneyBack*bool
+Adjustment*bool
 }
 type ChangePreview struct {
 Of, Changedint
 // Transfers and Direction would not get the category, because they are transfers or go the other
 // way. Splits would lose their parts, and Matched would open a match with a statement again.
 Transfers, Direction, Splits, Matchedint
-// Categories and Members are what the form offers.
+// Categories and Members are what the form offers. Accounts are active accounts that can
+// receive a transfer when turning selected rows into transfers.
 Categories, Members[]Choice
+Accounts[]AccountChoice
 }
 type Choice struct{ ID, Name string }
 type Choices struct {
@@ -524,8 +545,9 @@ Usual*Usual
 Similar*Similar
 // CanSplit is not set for transfers and corrections. CanTransfer is set for what Counterparts
 // can be asked about. CanCategorize is on the embedded Row. HasBill says that an existing bill
-// is linked to, booked, or matches this payment.
-CanSplit, CanTransfer, HasBillbool
+// is linked to, booked, or matches this payment. CanToggleAdjustment reports whether this row
+// can be marked or unmarked as a balance/market adjustment.
+CanSplit, CanTransfer, HasBill, CanToggleAdjustmentbool
 // NextBillDay is the suggested first due date strictly after Today when turning this payment
 // into a recurring bill, advancing by whole months with month-end clamping.
 NextBillDaytime.Time
@@ -595,11 +617,18 @@ type Form struct {
 // Edit is filled in: for a new transaction the day is today, and the account the one of the
 // seed, else the member's default, else the household's, else the first one in use.
 Edit
-// Transfer says that it is one, between AccountID and OtherAccount. Between two currencies
-// Received is asked for.
+// Transfer says that it is one, between AccountID and OtherAccount. Paired says that both
+// sides of the transfer exist. Between two currencies Received is asked for. CanTransfer says
+// that an existing non-transfer can be turned into one.
 Transferbool
+Pairedbool
+CanTransferbool
 OtherAccountstring
 TwoCurrencybool
+// SeededAccount and SeededCategory report that the form's AccountID or CategoryID came from
+// the Seed passed to Form, so payee autofill must not overwrite them.
+SeededAccountbool
+SeededCategorybool
 // Split says that the category is chosen by its parts and cannot be set here.
 Splitbool
 // IsRefund says that this transaction is money back linked to its purchase, so spending
@@ -866,6 +895,8 @@ CanAcceptbool
 CanUnfilebool
 // CanEndTransfer reports that EndTransfer turns this row back into a payment.
 CanEndTransferbool
+// CanTransfer reports that MakeTransfer and Counterparts accept this row.
+CanTransferbool
 // CanMakeTemplate reports that SaveTemplate accepts this row.
 CanMakeTemplatebool
 // Balance is what the account held after it, with Page.Balances; nil when it is not known.
@@ -895,6 +926,7 @@ AmountTextstring
 Amount*money.Money
 Daytime.Time
 }
+type Side string
 type Similar struct {
 // ByShop says that they were at the same payee. The others have the same category and differ by a quarter
 // of the amount at most.
@@ -999,6 +1031,8 @@ KindAccountKind
 CategoryIDs[]string
 // Elsewhere matches spending in income categories or income in spending categories, by line.
 ElsewhereElsewhere
+// Side selects spending or income by accounting classification, by line.
+SideSide
 MemberIDs[]string
 Tags[]string
 // BudgetID matches what counts toward the budget: its categories and tags, for its owner.

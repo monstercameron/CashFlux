@@ -66,7 +66,7 @@ func single(id string, records map[string]string) parts {
 func words(text string) string { return strings.ToLower(strings.Join(strings.Fields(text), " ")) }
 
 // fields returns what entries can disagree about, in the order of the Field constants.
-func (b *books) fields(n namesOf) []field {
+func (b *books) fields(n namesOf, hasTransfer bool) []field {
 	out := []field{
 		{name: FieldDay,
 			says: func(c version) parts { return parts{"day": c.row.Date.Format(time.DateOnly)} },
@@ -109,6 +109,7 @@ func (b *books) fields(n namesOf) []field {
 					to.row.ExcludeFromReports = from.row.ExcludeFromReports
 				}
 			}},
+		moneyBackField(hasTransfer),
 	}
 	for _, def := range n.own {
 		out = append(out, ownField(def))
@@ -278,6 +279,31 @@ func ownField(def customfields.Def) field {
 // ownersOf returns the members a transaction is for. The household as a whole is nobody.
 func ownersOf(t domain.Transaction, n namesOf) []string {
 	return slices.DeleteFunc(t.Owners(), func(id string) bool { _, there := n.members[id]; return !there })
+}
+
+func moneyBackEligible(t domain.Transaction) bool {
+	return !t.IsTransfer() && !t.IsBalanceCheckpoint() && t.Amount.IsPositive()
+}
+
+func moneyBackField(hasTransfer bool) field {
+	return field{
+		name: FieldMoneyBack,
+		says: func(c version) parts {
+			if hasTransfer || !moneyBackEligible(c.row) {
+				return nil
+			}
+			return parts{"back": strconv.FormatBool(c.row.MoneyBack)}
+		},
+		show: func(c version) Value {
+			on := c.row.MoneyBack
+			return Value{On: &on}
+		},
+		set: func(to *version, from version, fill bool) {
+			if !fill && moneyBackEligible(to.row) {
+				to.row.MoneyBack = from.row.MoneyBack
+			}
+		},
+	}
 }
 
 func lookUp(names map[string]string, ids []string) []string {

@@ -5,6 +5,7 @@ package transactions
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -35,7 +36,7 @@ func (p *ledger) splitting(ctx context.Context, open transactions.SplitForm) h.N
 		Save:  p.area.Split, SaysFirst: true,
 		Says: func(ctx context.Context, split transactions.Split) ([]design.Sentence, error) {
 			check, err := p.area.CheckSplit(ctx, split)
-			return splitSays(check), err
+			return splitSays(ctx, split, check), err
 		},
 	}
 	if open.IsSplit {
@@ -57,17 +58,32 @@ func (p *ledger) splitting(ctx context.Context, open transactions.SplitForm) h.N
 	}})
 }
 
-// splitSays is what is left for the part without an amount, or what does not add up.
-func splitSays(check transactions.SplitCheck) []design.Sentence {
+// splitSays is what is left for the part without an amount, or what does not add up. In percentage
+// mode it also previews the exact minor-unit amount of each part so rounding is visible before saving.
+func splitSays(ctx context.Context, split transactions.Split, check transactions.SplitCheck) []design.Sentence {
+	var out []design.Sentence
 	switch {
 	case check.Over.IsPositive():
-		return []design.Sentence{design.Say("web.transactions.split.over", design.Figure("amount", design.AmountText(check.Over), design.Watch))}
+		out = append(out, design.Say("web.transactions.split.over", design.Figure("amount", design.AmountText(check.Over), design.Watch)))
 	case check.Rest.IsPositive():
-		return []design.Sentence{design.Say("web.transactions.split.rest", design.Figure("amount", design.AmountText(check.Rest), design.Plain))}
+		out = append(out, design.Say("web.transactions.split.rest", design.Figure("amount", design.AmountText(check.Rest), design.Plain)))
 	case check.Balanced:
-		return []design.Sentence{design.Say("web.transactions.split.even")}
+		out = append(out, design.Say("web.transactions.split.even"))
 	}
-	return nil
+	if split.ByShare && len(check.Amounts) > 0 {
+		parts := make([]string, 0, len(check.Amounts))
+		anyPositive := false
+		for _, a := range check.Amounts {
+			if a.IsPositive() {
+				anyPositive = true
+			}
+			parts = append(parts, design.FullAmount(a))
+		}
+		if anyPositive {
+			out = append(out, design.Say("web.transactions.split.amounts", design.Word("amounts", strings.Join(parts, i18n.T(ctx, "web.transactions.sep")))))
+		}
+	}
+	return out
 }
 
 func splitFields(ctx context.Context, open transactions.SplitForm) func(*validate.TypedForm[transactions.Split]) []widgets.FormField[transactions.Split] {

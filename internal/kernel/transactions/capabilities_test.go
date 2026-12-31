@@ -28,6 +28,14 @@ func TestRowCapabilities(t *testing.T) {
 			rows[r.ID] = r
 		}
 	}
+	if _, shown := rows["fix"]; shown {
+		t.Fatal("balance correction should be hidden from the default transactions view")
+	}
+	for _, g := range page(t, api, transactions.View{Flow: transactions.Correction}).Groups {
+		for _, r := range g.Rows {
+			rows[r.ID] = r
+		}
+	}
 	check := func(id string, want []bool) {
 		t.Helper()
 		r, ok := rows[id]

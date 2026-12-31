@@ -79,7 +79,11 @@ func (p *page) hrefOf(due recurring.Due) string {
 	if due.ItemID+due.BillID == "" {
 		return transaction(due.TransactionID)
 	}
-	return p.href(panel{openVerb, subjectOf(due)})
+	words := map[string]string{openVerb: subjectOf(due)}
+	if !due.Day.IsZero() {
+		words[dueKey] = due.Day.Format(time.DateOnly)
+	}
+	return p.address(words, drawerKeys...)
 }
 
 func transaction(id string) string {

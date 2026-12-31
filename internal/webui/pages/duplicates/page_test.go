@@ -170,7 +170,7 @@ func decide(s *webuitest.Screen, id string) {
 func TestMergeTwo(t *testing.T) {
 	a := example()
 	s := open(t, a, "/duplicates?open=wings-2") // any entry of a group opens it
-	card(s, "DoorDash Wingstop, $38.49")
+	card(s, "DoorDash Wingstop, \u2212\u2060$38.49")
 	for _, text := range []string{
 		"4 of 9", "Same account, amount and name, on the same day. One was typed in, the other came from June.csv.",
 		"You owe $1,848.20 on Rewards Card now, and $1,809.71 after merging.",
@@ -222,7 +222,7 @@ func TestEffects(t *testing.T) {
 			"Rainy Day Savings holds $9,120 now, and $8,870 after merging."},
 		"parking-1": {"The match of Rewards Card with your Jun 30 statement counts these entries. Merging opens that match again.", "On the statement of"},
 		"pasta-1":   {"on Jun 30 and on Jul 3.", "Where they differ, the marked value stays."},
-		"coffee-1":  {"Both entries say the same, so nothing is lost."},
+		"coffee-1":  {"Both entries have the same details. Check whether you paid more than once."},
 	} {
 		t.Run(id, func(t *testing.T) {
 			s := open(t, example(), "/duplicates?open="+id)
@@ -255,7 +255,7 @@ func TestTwoNames(t *testing.T) {
 	}
 	s := open(t, a, "/duplicates?open=pasta-1")
 	for _, want := range []string{"Same account and amount, on Jun 30 and on Jul 3. Their descriptions differ, so look at them closely.",
-		"Fiberline and Shell may be the same payment.", "Fiberline and Shell, $64.20", "If you keep both, we won't ask again about Fiberline and Shell."} {
+		"Fiberline and Shell may be the same payment.", "Fiberline and Shell, \u2212$64.20", "If you keep both, we won't ask again about Fiberline and Shell."} {
 		s.WaitFor(want, has(s, want))
 	}
 	decide(s, "keep")
@@ -505,7 +505,7 @@ func TestEveryKindHasWords(t *testing.T) {
 		"effect": {string(duplicates.Unworkable), string(duplicates.Unworkable) + "Low", string(duplicates.Planned), string(duplicates.Planned) + "Low",
 			string(duplicates.Holds), string(duplicates.Owes), string(duplicates.Turns)},
 		"field": {string(duplicates.FieldDay), string(duplicates.FieldDescription), string(duplicates.FieldCategory), string(duplicates.FieldMembers),
-			string(duplicates.FieldGoal), string(duplicates.FieldHolding), string(duplicates.FieldBill), string(duplicates.FieldReports), string(duplicates.FieldNote), string(duplicates.FieldTags), string(duplicates.FieldReceipts)},
+			string(duplicates.FieldGoal), string(duplicates.FieldHolding), string(duplicates.FieldBill), string(duplicates.FieldReports), string(duplicates.FieldMoneyBack), string(duplicates.FieldNote), string(duplicates.FieldTags), string(duplicates.FieldReceipts)},
 		"kept": {string(duplicates.CarriedValue), string(duplicates.CarriedNote), string(duplicates.CarriedTag), string(duplicates.CarriedReceipts), string(duplicates.CarriedCleared),
 			string(duplicates.CarriedEvent), string(duplicates.CarriedBill), string(duplicates.CarriedDebt), string(duplicates.CarriedRefund), string(duplicates.CarriedOrder),
 			string(duplicates.CarriedStatement)},

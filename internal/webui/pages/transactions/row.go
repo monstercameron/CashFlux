@@ -72,18 +72,27 @@ func (p *ledger) row(ctx context.Context, s sheet, row transactions.Row, links r
 		Facts: p.facts(ctx, s, row, links, days), Note: note(ctx, s, row), Total: &kernel.Total{Amount: row.Amount},
 	}
 	out.Signed = row.Flow != transactions.Moved || s.aboutAccount()
-	if row.Flow == transactions.In {
-		out.Tone = design.Good
+	if !row.LeftOut {
+		switch row.Flow {
+		case transactions.In:
+			out.Tone = design.Good
+		case transactions.Out:
+			out.Tone = design.Bad
+		}
 	}
-	if between(s, row) && !s.look.table() {
-		// Money that only changed its place is not spent: it says from where to where, and no sign.
-		// A table has a column for each of the two.
+	if between(s, row) {
 		from, to := row.Account, row.Other
 		if row.Arrives {
 			from, to = row.Other, row.Account
 		}
-		out.Title = i18n.T(ctx, "web.transactions.between", design.Named("from", from), design.Named("to", to))
-		out.Total, out.Reading = nil, i18n.T(ctx, "web.transactions.moved", i18n.Str("amount", design.FullAmount(row.Amount.Abs())))
+		if s.look.table() {
+			out.Title = i18n.T(ctx, "web.transactions.between.table", design.Named("from", from), design.Named("to", to))
+		} else {
+			// Money that only changed its place is not spent: it says from where to where, and no sign.
+			// A table has a column for each of the two.
+			out.Title = i18n.T(ctx, "web.transactions.between", design.Named("from", from), design.Named("to", to))
+			out.Total, out.Reading = nil, i18n.T(ctx, "web.transactions.moved", i18n.Str("amount", design.FullAmount(row.Amount.Abs())))
+		}
 	}
 	switch row.Mark {
 	case transactions.MarkTwice, transactions.MarkUnpaired, transactions.MarkHigh, transactions.MarkUneven:
@@ -93,13 +102,13 @@ func (p *ledger) row(ctx context.Context, s sheet, row transactions.Row, links r
 		out.Note, out.NoteTone = i18n.T(ctx, "web.transactions.note.category"), design.Watch
 	}
 	if s.CanEdit {
-		ref := row.Ref
+		ref, leftOut := row.Ref, row.LeftOut
 		out.Actions = p.filingActions(ctx, row)
 		if len(out.Actions) > 0 {
 			out.ActionLabels = p.filingActionLabels(ctx, out.Actions, out.Title)
 		}
 		out.Menu = txnRowMenu(row)
-		out.OnMenu = func(id string) { p.chooseRowMenu(ctx, ref, id) }
+		out.OnMenu = func(id string) { p.chooseRowMenu(ctx, ref, leftOut, id) }
 	}
 	return out
 }
@@ -207,6 +216,8 @@ func categoryOf(ctx context.Context, row transactions.Row) string {
 		return design.Plural(ctx, "web.transactions.parts", row.Parts)
 	case row.Flow == transactions.Moved && row.Other != "":
 		return i18n.T(ctx, "web.transactions.transfer")
+	case row.Flow == transactions.Correction:
+		return i18n.T(ctx, "web.transactions.correction")
 	}
 	return row.Category
 }
@@ -323,34 +334,66 @@ func (p *ledger) using(ctx context.Context, use transactions.Suggestion, refs ..
 }
 
 type txnMenuKey struct {
-	catWord   string
-	canSplit  bool
-	canAccept bool
+	catWord        string
+	canSplit       bool
+	canTransfer    bool
+	canLeave       bool
+	leftOut        bool
+	canAccept      bool
+	pairedTransfer bool
 }
 
 var txnMenuTable = buildTxnMenuTable()
 
 func buildTxnMenuTable() map[txnMenuKey][]widgets.MenuEntry {
-	out := make(map[txnMenuKey][]widgets.MenuEntry, 16)
+	out := make(map[txnMenuKey][]widgets.MenuEntry, 256)
 	entry := func(id string) widgets.MenuEntry {
 		return widgets.MenuEntry{ID: id, Label: kit.Msg("web.transactions.do." + id)}
 	}
 	for _, word := range []string{"", "category", "choose", "other"} {
 		for _, canSplit := range []bool{false, true} {
-			for _, canAccept := range []bool{false, true} {
-				var entries []widgets.MenuEntry
-				if word != "" {
-					entries = append(entries, entry(word))
+			for _, canTransfer := range []bool{false, true} {
+				for _, canLeave := range []bool{false, true} {
+					for _, leftOut := range []bool{false, true} {
+						if !canLeave && leftOut {
+							continue
+						}
+						for _, canAccept := range []bool{false, true} {
+							for _, pairedTransfer := range []bool{false, true} {
+								if pairedTransfer && (canSplit || canTransfer || canLeave) {
+									continue
+								}
+								var entries []widgets.MenuEntry
+								if word != "" {
+									entries = append(entries, entry(word))
+								}
+								entries = append(entries, entry("edit"))
+								if canSplit {
+									entries = append(entries, entry("split"))
+								}
+								if canTransfer {
+									entries = append(entries, entry("transfer"))
+								}
+								if canLeave {
+									entries = append(entries, widgets.MenuEntry{
+										ID:      "leave",
+										Label:   kit.Msg("web.transactions.do.leave"),
+										Checked: rx.Const(leftOut),
+									})
+								}
+								if canAccept {
+									entries = append(entries, entry("right"))
+								}
+								del := entry("delete")
+								if pairedTransfer {
+									del = widgets.MenuEntry{ID: "deleteTransfer", Label: kit.Msg("web.transactions.do.deleteTransfer")}
+								}
+								entries = append(entries, widgets.MenuEntry{Separator: true}, del)
+								out[txnMenuKey{word, canSplit, canTransfer, canLeave, leftOut, canAccept, pairedTransfer}] = entries
+							}
+						}
+					}
 				}
-				entries = append(entries, entry("edit"))
-				if canSplit {
-					entries = append(entries, entry("split"))
-				}
-				if canAccept {
-					entries = append(entries, entry("right"))
-				}
-				entries = append(entries, widgets.MenuEntry{Separator: true}, entry("delete"))
-				out[txnMenuKey{word, canSplit, canAccept}] = entries
 			}
 		}
 	}
@@ -368,10 +411,15 @@ func txnRowMenu(row transactions.Row) []widgets.MenuEntry {
 			}
 		}
 	}
-	return txnMenuTable[txnMenuKey{word, row.Flow != transactions.Moved && row.CanCategorize, row.CanAccept}]
+	normal := row.Flow != transactions.Moved && row.Flow != transactions.Correction
+	canSplit := normal && row.CanCategorize
+	canTransfer := normal && row.CanTransfer
+	canLeave := normal
+	pairedTransfer := row.Flow == transactions.Moved && row.Mark != transactions.MarkUnpaired
+	return txnMenuTable[txnMenuKey{word, canSplit, canTransfer, canLeave, canLeave && row.LeftOut, row.CanAccept, pairedTransfer}]
 }
 
-func (p *ledger) chooseRowMenu(ctx context.Context, ref transactions.Ref, id string) {
+func (p *ledger) chooseRowMenu(ctx context.Context, ref transactions.Ref, leftOut bool, id string) {
 	switch id {
 	case "category", "choose", "other":
 		p.open(panel{fileVerb, ref.ID})
@@ -379,9 +427,15 @@ func (p *ledger) chooseRowMenu(ctx context.Context, ref transactions.Ref, id str
 		p.open(panel{editVerb, ref.ID})
 	case "split":
 		p.open(panel{splitVerb, ref.ID})
+	case "transfer":
+		p.open(panel{transferVerb, ref.ID})
+	case "leave":
+		p.leaveOut(ctx, ref, !leftOut)
 	case "right":
 		p.accept(ctx, ref)
 	case "delete":
 		p.remove(ctx, ref)
+	case "deleteTransfer":
+		p.removeTransfer(ctx, ref)
 	}
 }

@@ -40,7 +40,17 @@ func (p *ledger) scope(ctx context.Context) h.Node {
 			return design.Period(ctx, p.rc, design.PeriodOpts{Today: p.today, Years: years, AlwaysWritten: years})
 		case transactions.Days:
 			return h.Key(func(t *rx.Track) string { return p.days(ctx, t) }, func(ctx context.Context, days string) h.Node {
-				return kit.Chip(ctx, kit.ChipOpts{Label: kit.Lit(days), Removable: true, OnRemove: func() { p.show(without(fromKey, toKey)) }})
+				return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapXS, AlignItems: widgets.AlignItemsCenter, Items: []func(context.Context) h.Node{
+					func(ctx context.Context) h.Node {
+						return kit.Chip(ctx, kit.ChipOpts{Label: kit.Lit(days), Removable: true, OnRemove: func() { p.show(without(fromKey, toKey)) }})
+					},
+					func(ctx context.Context) h.Node {
+						return design.Button(ctx, kit.ButtonOpts{
+							Common: kit.Common{ID: "scope-dates-edit", Size: kit.SizeSm}, Label: kit.Msg("web.transactions.time.edit"), Variant: kit.Ghost,
+							OnClick: func() { p.open(panel{openVerb, datesID}) },
+						})
+					},
+				}})
 			})
 		}
 		return h.Fragment()
@@ -73,6 +83,7 @@ func (p *ledger) tools(ctx context.Context, s rx.Getter[sheet]) h.Node {
 				Matches: design.Field(p.data, func(s sheet) string { return design.Plural(ctx, "web.transactions.matches", s.Count) }),
 			})
 		},
+		p.flowBar,
 		p.order,
 		func(ctx context.Context) h.Node { return p.useAllButton(ctx, s) },
 		func(context.Context) h.Node {
@@ -101,6 +112,39 @@ func (p *ledger) tools(ctx context.Context, s rx.Getter[sheet]) h.Node {
 			})
 		},
 	}})
+}
+
+// allFlows is the segmented value for showing every kind of transaction (unfiltered flow).
+const allFlows = "all"
+
+// flowBar puts the main transaction kinds (all, money out, money in, transfers) one press away so
+// people can separate spending, income and transfers at a glance without opening the filter drawer.
+func (p *ledger) flowBar(ctx context.Context) h.Node {
+	chosen := rx.New(allFlows)
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		switch flow := p.look(t).view().Flow; flow {
+		case "":
+			chosen.Set(allFlows)
+		case transactions.Out, transactions.In, transactions.Moved:
+			chosen.Set(string(flow))
+		default:
+			chosen.Set("") // e.g. balance corrections: leave none of the four quick tabs active
+		}
+	})
+	return h.If(func(t *rx.Track) bool { return p.look(t).layout != reviewing }, func(ctx context.Context) h.Node {
+		return design.Segmented(ctx, kit.SegmentedOpts{
+			Common:  kit.Common{ID: "flow-bar"},
+			Label:   kit.Msg("web.transactions.flow.bar"),
+			Value:   chosen,
+			Options: design.WordOptions("web.transactions.flow.", allFlows, string(transactions.Out), string(transactions.In), string(transactions.Moved)),
+			OnChange: func(v string) {
+				if v == allFlows {
+					v = ""
+				}
+				p.show(map[string]string{flowKey: v, pageKey: ""})
+			},
+		})
+	})
 }
 
 // order is the menu of the ways to arrange the page. Its name is the one in use. On a phone its

@@ -7,10 +7,14 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/validate"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -105,7 +109,7 @@ func (p *ledger) filters(ctx context.Context) []design.Filter {
 		choices(true, accountKey, "", func(c transactions.Choices) []transactions.Choice { return c.Accounts }),
 		choices(true, design.MemberKey, "web.transactions.member.none", func(c transactions.Choices) []transactions.Choice { return c.Members }),
 		{ID: "amounts", Label: kit.Msg("web.transactions.amount"), Range: p.amounts()},
-		words(flowKey, "web.transactions.flow.", func(transactions.Choices) []string { return textsOf(flows) }),
+		p.flowFilter(words),
 		words(stateKey, "web.transactions.state.", func(c transactions.Choices) []string {
 			chosen := p.rc.PeekQuery(stateKey)
 			return slices.DeleteFunc(textsOf(states), func(state string) bool {
@@ -136,6 +140,11 @@ func (p *ledger) filters(ctx context.Context) []design.Filter {
 		words(kindKey, "web.kind.", func(c transactions.Choices) []string { return textsOf(c.Kinds) }),
 		words(sourceKey, "web.transactions.source.", func(c transactions.Choices) []string { return textsOf(c.Sources) }),
 	}
+	return slices.Clip(append(out, p.linkFilters()...))
+}
+
+func (p *ledger) linkFilters() []design.Filter {
+	var out []design.Filter
 	for _, key := range []string{shopKey, documentKey} {
 		if value := p.rc.PeekQuery(key); value != "" {
 			label := kit.Lit(value)
@@ -151,7 +160,13 @@ func (p *ledger) filters(ctx context.Context) []design.Filter {
 			{Value: string(value), Label: kit.Msg("web.transactions.elsewhere." + string(value))},
 		})})
 	}
-	return slices.Clip(out)
+	if value := known(sides, p.rc.PeekQuery(sideKey)); value != "" {
+		out = append(out, design.Filter{ID: sideKey, Label: kit.Msg("web.transactions.side"), Options: rx.Const([]kit.Option{
+			{Label: kit.Msg("web.transactions.any")},
+			{Value: string(value), Label: kit.Msg("web.transactions.side." + string(value))},
+		})})
+	}
+	return out
 }
 
 // explicitDate is the select value representing a month, year, day, or range given directly in the address.
@@ -167,7 +182,7 @@ func (p *ledger) timeFilter(ctx context.Context) design.Filter {
 		ID:       monthsKey,
 		Label:    kit.Msg("web.transactions.time"),
 		Clears:   []string{monthKey, yearKey, fromKey, toKey},
-		HideChip: overridden,
+		HideChip: func(t *rx.Track) bool { return overridden(t) || p.look(t).values().Get(monthsKey) == customMonths },
 		Options: func(t *rx.Track) []kit.Option {
 			var out []kit.Option
 			if defaultsToAll(p.look(t).values()) {
@@ -176,6 +191,7 @@ func (p *ledger) timeFilter(ctx context.Context) design.Filter {
 					{Value: thisMonth, Label: kit.Msg("web.transactions.time.month")},
 					{Value: "3", Label: kit.Msg("web.transactions.time.several", design.Count("count", 3))},
 					{Value: "12", Label: kit.Msg("web.transactions.time.several", design.Count("count", 12))},
+					{Value: customMonths, Label: kit.Msg("web.transactions.time.custom")},
 				}
 			} else {
 				out = []kit.Option{
@@ -183,8 +199,10 @@ func (p *ledger) timeFilter(ctx context.Context) design.Filter {
 					{Value: "3", Label: kit.Msg("web.transactions.time.several", design.Count("count", 3))},
 					{Value: "12", Label: kit.Msg("web.transactions.time.several", design.Count("count", 12))},
 					{Value: allMonths, Label: kit.Msg("web.transactions.time.all")},
+					{Value: customMonths, Label: kit.Msg("web.transactions.time.custom")},
 				}
 			}
+			// Keep explicitDate last because design/filterdrawer selects the final option when HideChip is true.
 			if overridden(t) {
 				design.Tongue(ctx)(t)
 				if label := p.explicitTimeLabel(ctx, t); label != "" {
@@ -194,6 +212,84 @@ func (p *ledger) timeFilter(ctx context.Context) design.Filter {
 			return out
 		},
 	}
+}
+
+// watchCustomDates replaces months=custom with the custom date range drawer while keeping other
+// active filters (account, member, search, etc.) and seeding the previous range.
+func (p *ledger) watchCustomDates(ctx context.Context) {
+	var lastFrom, lastTo time.Time
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		words := p.look(t).values()
+		if words.Get(monthsKey) == customMonths {
+			rx.AfterCommit(ctx, func() {
+				if p.look(rx.Untracked()).values().Get(monthsKey) != customMonths {
+					return
+				}
+				p.draftFrom, p.draftTo = lastFrom, lastTo
+				p.show(map[string]string{monthsKey: "", openVerb: datesID})
+			})
+			return
+		}
+		if s, ok := p.data.Get(t); ok && !s.From.IsZero() {
+			lastFrom, lastTo = s.From, s.To
+		} else if tv := timeIn(words); tv.Kind == transactions.Days {
+			lastFrom, lastTo = tv.From, tv.To
+		}
+	})
+}
+
+type dateRangeDraft struct {
+	from, to time.Time
+}
+
+func (p *ledger) dateRangeForm(ctx context.Context) h.Node {
+	start := dateRangeDraft{from: p.draftFrom, to: p.draftTo}
+	p.draftFrom, p.draftTo = time.Time{}, time.Time{}
+	if tv := p.look(rx.Untracked()).view().Time; tv.Kind == transactions.Days {
+		start.from, start.to = tv.From, tv.To
+	} else if start.from.IsZero() && start.to.IsZero() {
+		if cur := p.data.Peek(); !cur.From.IsZero() {
+			start.from, start.to = cur.From, cur.To
+		}
+	}
+	model := validate.NewTypedFormEqual(ctx, start, func(a, b dateRangeDraft) bool {
+		return a.from.Equal(b.from) && a.to.Equal(b.to)
+	})
+	fields := []widgets.FormField[dateRangeDraft]{
+		design.DayInput(model, widgets.Field{Name: "from", Label: kit.Msg("web.time.from")},
+			func(d dateRangeDraft) time.Time { return d.from }, func(d *dateRangeDraft, v time.Time) { d.from = v }),
+		design.DayInput(model, widgets.Field{Name: "to", Label: kit.Msg("web.time.to"), Validate: func(text string, values func(string) string) kit.Text {
+			fromText := values("from")
+			if fromText != "" && text != "" {
+				fromDay, errF := time.Parse(time.DateOnly, fromText)
+				toDay, errT := time.Parse(time.DateOnly, text)
+				if errF == nil && errT == nil && toDay.Before(fromDay) {
+					return kit.Msg("web.time.order")
+				}
+			}
+			return kit.Text{}
+		}},
+			func(d dateRangeDraft) time.Time { return d.to }, func(d *dateRangeDraft, v time.Time) { d.to = v }),
+	}
+	return widgets.Form(ctx, widgets.FormOpts[dateRangeDraft]{
+		Model:       model,
+		Fields:      fields,
+		SubmitLabel: kit.Msg("web.time.show"),
+		CancelLabel: kit.Msg("web.cancel"),
+		OnCancel:    p.close,
+		OnSubmit: func(_ context.Context, d dateRangeDraft) error {
+			words := without(append(timeKeys, dayKey, pageKey)...)
+			words[openVerb] = ""
+			if !d.from.IsZero() {
+				words[fromKey] = d.from.Format(time.DateOnly)
+			}
+			if !d.to.IsZero() {
+				words[toKey] = d.to.Format(time.DateOnly)
+			}
+			p.show(words)
+			return nil
+		},
+	})
 }
 
 func (p *ledger) explicitTimeLabel(ctx context.Context, t *rx.Track) string {
@@ -226,6 +322,24 @@ func (p *ledger) billFilter() design.Filter {
 		}
 		return out
 	}}
+}
+
+func (p *ledger) flowFilter(words func(id, prefix string, values func(transactions.Choices) []string) design.Filter) design.Filter {
+	f := words(flowKey, "web.transactions.flow.", func(transactions.Choices) []string { return textsOf(flows) })
+	// The inline flow bar already shows Money out, Money in, and Transfers; keep the chip only for
+	// Balance corrections or while in Review (where the inline flow bar is hidden).
+	f.HideChip = func(t *rx.Track) bool {
+		now := p.look(t)
+		if now.layout == reviewing {
+			return false
+		}
+		switch now.view().Flow {
+		case transactions.Out, transactions.In, transactions.Moved:
+			return true
+		}
+		return false
+	}
+	return f
 }
 
 func textsOf[T ~string](values []T) []string {

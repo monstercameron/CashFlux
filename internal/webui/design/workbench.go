@@ -4,6 +4,7 @@ package design
 
 import (
 	"context"
+	"strconv"
 	"sync/atomic"
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
@@ -23,6 +24,8 @@ type WorkbenchOpts struct {
 	CanvasLabel, InspectorLabel kit.Text // name the two parts, and the switch between them on a phone
 	// Open reports that one is open. In narrow windows it then takes the place of the list.
 	Open rx.Getter[bool]
+	// ShowList controls whether the left list column is shown on wide screens (defaults to true when nil).
+	ShowList rx.Getter[bool]
 	// Back leads from there to the list: "All tiles". Close runs when it is pressed. It may ask first
 	// and leave the work open.
 	Back  kit.Text
@@ -33,7 +36,9 @@ var (
 	benchStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--fw-space-lg)"),
 			css.Media(besideRail,
-				css.AttrSel(`[data-parts="2"]`, css.Decls("grid-template-columns: minmax(0, min(20rem, 33%)) minmax(0, 1fr)")),
+				css.AttrSel(`[data-parts="2"]`,
+					css.Decls("grid-template-columns: minmax(0, min(20rem, 33%)) minmax(0, 1fr)"),
+					css.AttrSel(`[data-list="hidden"]`, css.Decls("grid-template-columns: minmax(0, 1fr) minmax(0, 1fr)"))),
 				css.AttrSel(`[data-parts="3"]`, css.Decls("grid-template-columns: minmax(0, 3fr) minmax(0, 5fr) minmax(0, 5fr)"))))
 	}}
 	benchHeadStyle = ds.Lazy{Build: func() css.Sheet {
@@ -68,15 +73,32 @@ func Workbench(ctx context.Context, o WorkbenchOpts) h.Node {
 		})
 	}
 
-	parts := "2"
-	if o.Inspector != nil {
-		parts = "3"
+	showList := o.ShowList
+	if showList == nil {
+		showList = rx.Const(true)
 	}
+	parts := func(t *rx.Track) string {
+		n := 1
+		if showList(t) {
+			n++
+		}
+		if o.Inspector != nil {
+			n++
+		}
+		return strconv.Itoa(n)
+	}
+	listState := func(t *rx.Track) string {
+		if !showList(t) {
+			return "hidden"
+		}
+		return ""
+	}
+	hideList := func(t *rx.Track) bool { return alone(t) || !showList(t) }
 	bench, list, canvas, inspector := &h.ElRef{}, &h.ElRef{}, &h.ElRef{}, &h.ElRef{}
 	focusOpen := func() {
 		focusWorkbenchOpen(o.Inspector != nil, switched, side, canvas, inspector)
 	}
-	items := []h.Item{benchStyle.Sheet(), h.Ref(bench), h.Data("parts", parts),
+	items := []h.Item{benchStyle.Sheet(), h.Ref(bench), h.Data("workbench", ""), h.BindAttr("data-parts", parts), h.BindAttr("data-list", listState),
 		returnToList(ctx, o.Open, list, func() {
 			side.Set(benchSettings)
 			rx.AfterCommit(ctx, focusOpen)
@@ -101,7 +123,7 @@ func Workbench(ctx context.Context, o WorkbenchOpts) h.Node {
 				}})
 			}))...)
 		}),
-		h.Div(benchPartStyle.Sheet(), h.Ref(list), h.Data("bench-list", ""), h.TabIndex(-1), h.HiddenIf(alone), o.List(ctx)),
+		h.Div(benchPartStyle.Sheet(), h.Ref(list), h.Data("bench-list", ""), h.TabIndex(-1), h.HiddenIf(hideList), o.List(ctx)),
 		h.Div(benchPartStyle.Sheet(), h.Ref(canvas), h.Role("region"), o.CanvasLabel.Attr(ctx, "aria-label"), h.TabIndex(-1), hidden(benchPreview), o.Canvas(ctx)),
 	}
 	if o.Inspector != nil {

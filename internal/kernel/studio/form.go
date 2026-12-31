@@ -30,7 +30,7 @@ func (s service) Form(ctx context.Context, seed Seed) (Form, error) {
 			}
 			out.Draft = fromTile(tile)
 			out.Draft.Places = m.made.Boards(tile.ID)
-			if out.Stamp, err = stampOf(tile); err != nil {
+			if out.Stamp, err = editStampOf(tile, out.Draft.Places); err != nil {
 				return out, err
 			}
 		} else if out.Draft, err = m.start(seed); err != nil {
@@ -42,12 +42,23 @@ func (s service) Form(ctx context.Context, seed Seed) (Form, error) {
 	return form, err
 }
 
-// stampOf covers what a tile shows and its title, and not where it stands.
+// stampOf covers what a tile shows and its title.
 func stampOf(t tiles.Tile) (kernel.Stamp, error) {
 	return made.StampOf(struct {
 		Title string
 		Tile  tiles.Tile
 	}{t.Title, t})
+}
+
+// editStampOf covers what a tile shows, its title, and the sorted set of boards it stands on (not
+// its order or width on those boards).
+func editStampOf(t tiles.Tile, places []string) (kernel.Stamp, error) {
+	boards := slices.Compact(slices.Sorted(slices.Values(places)))
+	return made.StampOf(struct {
+		Title  string
+		Tile   tiles.Tile
+		Places []string
+	}{t.Title, t, boards})
 }
 
 // start returns a new tile.

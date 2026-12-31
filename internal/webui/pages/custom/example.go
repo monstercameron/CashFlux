@@ -140,3 +140,11 @@ func (e *example) ResizeTile(_ context.Context, pageID, tileID string, width pag
 		p.widths[tileID] = width
 	})
 }
+
+func (e *example) PreviewOpening(_ context.Context, text string) (pages.Opening, error) {
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" {
+		return pages.Opening{State: pages.NoOpening}, nil
+	}
+	return pages.Opening{State: pages.Ready, Words: []pages.Words{{Text: trimmed}}}, nil
+}

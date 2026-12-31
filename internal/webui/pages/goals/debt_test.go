@@ -174,7 +174,7 @@ func TestWhatBillsBringToADebt(t *testing.T) {
 func TestAGoalThatOnlyBillsPay(t *testing.T) {
 	const (
 		noPlan = "Say what it gets each month to see when it is reached."
-		never  = "No end in sight"
+		never  = "No monthly amount set"
 		bills  = "Bills pay $480 a month towards Car Loan, so it is reached in September 2027."
 	)
 	first := day(2027, 1, 1)

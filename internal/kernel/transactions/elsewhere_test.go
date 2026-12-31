@@ -116,3 +116,60 @@ func TestElsewhereFilterExcludesFullyLinkedRefundsAndZero(t *testing.T) {
 		t.Fatalf("elsewhere spending = %d (%s), want 1 ($10.00)", gotOut.Count, gotOut.Answer.Spent.Amount)
 	}
 }
+
+func TestSideFilterUncategorizedMoneyBackAndIncome(t *testing.T) {
+	ctx := t.Context()
+	now := time.Date(2026, time.April, 20, 12, 0, 0, 0, time.UTC)
+	fx := kerneltest.New(t)
+	fx.Clock.Set(now)
+	txns := transactions.New(fx.Kernel)
+
+	kerneltest.Seed(t, fx, kernel.Accounts,
+		domain.Account{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"},
+	)
+	day := func(d int) time.Time { return time.Date(2026, time.April, d, 0, 0, 0, 0, time.UTC) }
+	kerneltest.Seed(t, fx, kernel.Transactions,
+		domain.Transaction{ID: "buy", AccountID: "chk", Payee: "Store", Date: day(1), Amount: money.New(-100_00, "USD")},
+		domain.Transaction{ID: "mb", AccountID: "chk", Payee: "Store Refund", Date: day(2), Amount: money.New(20_00, "USD"), MoneyBack: true},
+		domain.Transaction{ID: "inc", AccountID: "chk", Payee: "Employer", Date: day(3), Amount: money.New(900_00, "USD")},
+	)
+
+	allDays := transactions.Time{Kind: transactions.AllDays}
+	spendView := transactions.View{CategoryIDs: []string{transactions.None}, Side: transactions.SideSpending, Time: allDays}
+	gotSpend, err := txns.Page(ctx, spendView)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotSpend.Count != 2 || gotSpend.Answer.Spent.Amount.Amount != 80_00 {
+		t.Fatalf("side spending = %d (%s), want 2 ($80.00)", gotSpend.Count, gotSpend.Answer.Spent.Amount)
+	}
+
+	gotIn, err := txns.Page(ctx, transactions.View{CategoryIDs: []string{transactions.None}, Side: transactions.SideIncome, Time: allDays})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotIn.Count != 1 || gotIn.Answer.In.Amount.Amount != 900_00 {
+		t.Fatalf("side income = %d (%s), want 1 ($900.00)", gotIn.Count, gotIn.Answer.In.Amount)
+	}
+
+	// Single account + Side disqualifies OneAccount answer case.
+	acctSpend, err := txns.Page(ctx, transactions.View{AccountIDs: []string{"chk"}, Side: transactions.SideSpending, Time: allDays})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if acctSpend.Answer.Case != transactions.FoundSpent {
+		t.Fatalf("account+side Answer.Case = %q, want %q", acctSpend.Answer.Case, transactions.FoundSpent)
+	}
+
+	// SaveView round-trips Side.
+	if _, err := txns.SaveView(ctx, "sv-side", "Uncategorized spending", spendView); err != nil {
+		t.Fatal(err)
+	}
+	pg, err := txns.Page(ctx, transactions.View{Time: allDays})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pg.Views) != 1 || pg.Views[0].View.Side != transactions.SideSpending {
+		t.Fatalf("saved views = %+v, want Side=%q", pg.Views, transactions.SideSpending)
+	}
+}

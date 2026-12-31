@@ -174,6 +174,84 @@ func TestExport(t *testing.T) {
 	}
 }
 
+func TestExportReviewScope(t *testing.T) {
+	_, api := household(t)
+	ctx := t.Context()
+	allReview := transactions.View{Review: transactions.AllWaiting, Time: transactions.Time{Kind: transactions.AllDays}}
+	transfersReview := transactions.View{Review: transactions.TransfersOnly, Time: transactions.Time{Kind: transactions.AllDays}}
+
+	// 1. Export(AllWaiting, nil) exports ONLY currently waiting Review transactions.
+	file, err := api.Export(ctx, allReview, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotIDs := csvTxnIDs(string(file.Data))
+	if slices.Contains(gotIDs, "pay") || slices.Contains(gotIDs, "whole-2") {
+		t.Errorf("AllWaiting export included settled rows: %v", gotIDs)
+	}
+	if !slices.Contains(gotIDs, "mystery") || !slices.Contains(gotIDs, "card-out") {
+		t.Errorf("AllWaiting export missing expected waiting rows: %v", gotIDs)
+	}
+
+	// 2. Export(AllWaiting, [waitingID, settledID]) exports ONLY waitingID.
+	file, err = api.Export(ctx, allReview, []string{"mystery", "pay"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, "intersect waiting and settled", csvTxnIDs(string(file.Data)), []string{"mystery"})
+
+	// 3. Export(TransfersOnly, [unfiledNonTransferID]) exports header only (0 data rows).
+	file, err = api.Export(ctx, transfersReview, []string{"mystery"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := csvTxnIDs(string(file.Data)); len(got) != 0 {
+		t.Errorf("TransfersOnly export for non-transfer id returned rows %v, want empty", got)
+	}
+	if strings.TrimSpace(string(file.Data)) == "" {
+		t.Errorf("expected CSV header row, got empty output")
+	}
+}
+
+func csvTxnIDs(csvText string) []string {
+	lines := strings.Split(strings.TrimSpace(csvText), "\n")
+	if len(lines) <= 1 {
+		return nil
+	}
+	ids := make([]string, 0, len(lines)-1)
+	for _, line := range lines[1:] {
+		id, _, _ := strings.Cut(line, ",")
+		ids = append(ids, strings.TrimSpace(id))
+	}
+	return ids
+}
+
+func TestExportFullCategoryPath(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Categories,
+		domain.Category{ID: "living", Name: "Living", Kind: domain.KindExpense},
+		domain.Category{ID: "dining", Name: "Dining", Kind: domain.KindExpense, ParentID: "living"},
+		domain.Category{ID: "coffee", Name: "Coffee", Kind: domain.KindExpense, ParentID: "dining"},
+		domain.Category{ID: "cyc-a", Name: "CycleA", Kind: domain.KindExpense, ParentID: "cyc-b"},
+		domain.Category{ID: "cyc-b", Name: "CycleB", Kind: domain.KindExpense, ParentID: "cyc-a"},
+	)
+	kerneltest.Seed(t, f, kernel.Transactions,
+		spent("espresso", "Roaster", "coffee", day(18), 5_00),
+		spent("cyclic", "Loop", "cyc-a", day(18), 1_00),
+	)
+	file, err := api.Export(t.Context(), transactions.View{}, []string{"espresso", "cyclic"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(file.Data)
+	if !strings.Contains(text, "Living / Dining / Coffee") {
+		t.Errorf("expected full 3-level category path in CSV, got:\n%s", text)
+	}
+	if !strings.Contains(text, "CycleB / CycleA") {
+		t.Errorf("expected cycle-safe category path in CSV, got:\n%s", text)
+	}
+}
+
 func TestTemplates(t *testing.T) {
 	f, api := household(t)
 	f.Store.Write(t, "appkv", "cashflux:txntemplates", `{"items":[{"id":"old","name":"Coffee","note":"Corner Cafe","categoryId":"gone","amountMinor":450,"direction":"expense"}]}`)
@@ -293,6 +371,9 @@ func TestEveryCommand(t *testing.T) {
 		{"make a transfer", func(a transactions.API, at func(...string) []transactions.Ref) (kernel.Receipt, error) {
 			return a.MakeTransfer(t.Context(), transactions.Pairing{Transaction: at("mystery")[0], NewID: "new", AccountID: "savings"})
 		}},
+		{"make transfers", func(a transactions.API, at func(...string) []transactions.Ref) (kernel.Receipt, error) {
+			return a.MakeTransfers(t.Context(), []transactions.Pairing{{Transaction: at("mystery")[0], NewID: "new", AccountID: "savings"}})
+		}},
 		{"end a transfer", func(a transactions.API, at func(...string) []transactions.Ref) (kernel.Receipt, error) {
 			return a.EndTransfer(t.Context(), at("in")[0])
 		}},
@@ -313,6 +394,9 @@ func TestEveryCommand(t *testing.T) {
 		}},
 		{"money back", func(a transactions.API, at func(...string) []transactions.Ref) (kernel.Receipt, error) {
 			return a.SetMoneyBack(t.Context(), at("pay")[0], true)
+		}},
+		{"balance adjustment", func(a transactions.API, at func(...string) []transactions.Ref) (kernel.Receipt, error) {
+			return a.SetAdjustment(t.Context(), at("mystery")[0], true)
 		}},
 		{"template", func(a transactions.API, _ func(...string) []transactions.Ref) (kernel.Receipt, error) {
 			return a.SaveTemplate(t.Context(), "t", "mystery")

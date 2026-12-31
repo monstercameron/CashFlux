@@ -26,7 +26,8 @@ import (
 // reading is what a bank showed on a day, in a form. Way says on which side of zero a debt was.
 type reading struct {
 	accounts.Reading
-	Way string
+	Way    string
+	Source string
 }
 
 // question is a reading in a form that can be compared, to ask the kernel what it would change.
@@ -94,9 +95,16 @@ func (p *page) confirming(ctx context.Context, accountID string, checks rx.Gette
 // updateOne asks for the balance of one account: an amount and Go. The day is there for whoever reads
 // a statement.
 func (p *page) updateOne(ctx context.Context, check accounts.Check, seen *rx.Signal[money.Money]) h.Node {
-	debt := check.Debt
-	update := func(q question) accounts.BalanceUpdate {
-		return accounts.BalanceUpdate{Target: q.amount, Owed: debt && q.way == owedWay, Day: q.day, Description: i18n.T(ctx, "web.accounts.check.entry")}
+	debt, valued := check.Debt, check.Valued
+	update := func(q question, source string) accounts.BalanceUpdate {
+		desc := i18n.T(ctx, "web.accounts.check.entry")
+		if valued {
+			desc = strings.TrimSpace(source)
+			if desc == "" {
+				desc = i18n.T(ctx, "web.accounts.value.entry")
+			}
+		}
+		return accounts.BalanceUpdate{Target: q.amount, Owed: debt && q.way == owedWay, Day: q.day, Description: desc}
 	}
 	entry := kernel.NewID()
 	// unread is set while a field holds something that is no amount or no day, or no day at all.
@@ -105,7 +113,7 @@ func (p *page) updateOne(ctx context.Context, check accounts.Check, seen *rx.Sig
 		if asked == (question{}) || debt && asked.amount.IsNegative() {
 			return reply{}, nil
 		}
-		change, err := p.area.PreviewBalance(ctx, check.AccountID, update(asked))
+		change, err := p.area.PreviewBalance(ctx, check.AccountID, update(asked, ""))
 		var invalid *kernel.InvalidError
 		if errors.As(err, &invalid) {
 			return reply{asked: asked}, nil // the form says what is wrong when it is saved
@@ -124,7 +132,7 @@ func (p *page) updateOne(ctx context.Context, check accounts.Check, seen *rx.Sig
 		return nil
 	}
 	today := design.Today(ctx)
-	start := reading{accounts.Reading{Day: today}, debtWay(check.Shown)}
+	start := reading{Reading: accounts.Reading{Day: today}, Way: debtWay(check.Shown)}
 	unchanged, earlier := rx.New(true), rx.New(seenOn{})
 	stillRight := func(t *rx.Track) bool { return unchanged.Get(t) && !unread.Get(t) }
 	return design.Editor(ctx, design.EditorOpts[reading]{
@@ -137,7 +145,7 @@ func (p *page) updateOne(ctx context.Context, check accounts.Check, seen *rx.Sig
 		}),
 		Saved: kit.Msg("web.accounts.check.saved", design.Named("account", accountName(ctx, check.Name))),
 		Save: func(ctx context.Context, r reading) (kernel.Receipt, error) {
-			return p.saveOne(ctx, check.AccountID, debt, entry, today, r, update(r.question()), seen, earlier, answer)
+			return p.saveOne(ctx, check.AccountID, debt, entry, today, r, update(r.question(), r.Source), seen, earlier, answer)
 		},
 		Fields: func(m *validate.TypedForm[reading]) []widgets.FormField[reading] {
 			return p.readingFields(ctx, m, check, answer)
@@ -237,9 +245,18 @@ func (p *page) readingFields(ctx context.Context, m *validate.TypedForm[reading]
 		out = append(out, design.ChoiceInput(m, widgets.Field{Name: "way", Label: kit.Msg("web.accounts.check.way")},
 			func(r reading) string { return r.Way }, func(r *reading, v string) { r.Way = v }, ways()))
 	}
+	dayLabel := kit.Msg("web.accounts.check.day")
+	if check.Valued {
+		dayLabel = kit.Msg("web.accounts.value.day")
+	}
+	out = append(out, design.DayInput(m, widgets.Field{Name: "day", Label: dayLabel, Validate: someDay},
+		func(r reading) time.Time { return r.Day }, func(r *reading, v time.Time) { r.Day = v }))
+	if check.Valued {
+		out = append(out, design.TextInput(m, widgets.Field{
+			Name: "source", Label: kit.Msg("web.accounts.value.source"), Help: kit.Msg("web.accounts.value.source.help"),
+		}, func(r reading) string { return r.Source }, func(r *reading, v string) { r.Source = v }))
+	}
 	return append(out,
-		design.DayInput(m, widgets.Field{Name: "day", Label: kit.Msg("web.accounts.check.day"), Validate: someDay},
-			func(r reading) time.Time { return r.Day }, func(r *reading, v time.Time) { r.Day = v }),
 		preview[reading]("correction", func(t *rx.Track) string {
 			if change := answer(t); change != nil {
 				return p.corrects(ctx, *change)
@@ -259,6 +276,9 @@ func someDay(text string, _ func(string) string) kit.Text {
 // corrects says what a reading changes. The balance on the screen is the one of today, so for an earlier day it also
 // says what CashFlux had then, and what becomes of the balances after it.
 func (p *page) corrects(ctx context.Context, change accounts.Balance) string {
+	if change.Valued {
+		return p.correctsValue(ctx, change)
+	}
 	var out []string
 	say := func(key string, args ...i18n.Arg) { out = append(out, i18n.T(ctx, "web.accounts.check."+key, args...)) }
 	if change.Earlier {
@@ -281,6 +301,40 @@ func (p *page) corrects(ctx context.Context, change accounts.Balance) string {
 		out = append(out, debtInterest(ctx, change.InterestMonths, accounts.DebtSideOf(change.TodayAfter) == accounts.PaidTooMuch, change.TodayAfter))
 	case change.Earlier:
 		say("after")
+	}
+	return strings.Join(out, " ")
+}
+
+// correctsValue describes a market valuation update in plain words without reconciliation jargon.
+func (p *page) correctsValue(ctx context.Context, change accounts.Balance) string {
+	var out []string
+	if change.Earlier {
+		out = append(out, i18n.T(ctx, "web.accounts.check.then",
+			i18n.Str("when", design.OnDay(ctx, change.Day, p.today())),
+			i18n.Str("amount", design.AmountText(change.Now))))
+	}
+	by := change.Shift()
+	switch by.Kind {
+	case accounts.NoShift:
+		out = append(out, i18n.T(ctx, "web.accounts.value.preview.same", i18n.Str("now", design.AmountText(change.Now))))
+	default:
+		dir := "up"
+		if by.Kind == accounts.Less {
+			dir = "down"
+		}
+		key := "web.accounts.value.preview." + dir
+		args := []i18n.Arg{
+			i18n.Str("amount", design.AmountText(by.Amount)),
+			i18n.Str("now", design.AmountText(change.Now)),
+		}
+		if change.ChangeBPS != nil {
+			key += ".pct"
+			args = append(args, i18n.Str("pct", formatBPS(*change.ChangeBPS)))
+		}
+		out = append(out, i18n.T(ctx, key, args...))
+	}
+	if by.Kind != accounts.NoShift && !change.Until.IsZero() {
+		out = append(out, i18n.T(ctx, "web.accounts.check.until", i18n.Str("day", design.Day(ctx, change.Until, p.today()))))
 	}
 	return strings.Join(out, " ")
 }

@@ -124,7 +124,7 @@ var copyForms = i18n.Catalog{
 		"web.filter.negative": "Enter zero or more.",
 		"web.filter.order":    "From must not be more than To.",
 
-		"web.formula.add":    "Add a figure",
+		"web.formula.add":    "Insert a figure",
 		"web.formula.search": "Search by name",
 
 		"web.form.undo": "Undo",

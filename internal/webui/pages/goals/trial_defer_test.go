@@ -81,7 +81,7 @@ func TestQuickDragBeforeTrialArrivesKeepsExactAmount(t *testing.T) {
 		wantAfter   string
 		wantWayBoat string
 	}{
-		{"zero", 0, "$0", 0, false, "With $0 a month, Boat is never reached.", "No end in sight"},
+		{"zero", 0, "$0", 0, false, "With $0 a month, Boat has no finish date yet.", "No monthly amount set"},
 		{"odd amount", 2, "$146", 146_00, true, "With $146 a month, Boat is reached in June 2027, 2 months sooner.", "Jun 2027"},
 		{"maximum", 4, "$300", 300_00, true, "With $300 a month, Boat is reached in March 2027, 5 months sooner.", "Mar 2027"},
 	}

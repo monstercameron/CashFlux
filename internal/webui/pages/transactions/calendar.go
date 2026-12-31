@@ -5,6 +5,7 @@ package transactions
 import (
 	"context"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/a11y"
@@ -119,7 +120,7 @@ func (p *ledger) month(ctx context.Context, s rx.Getter[sheet], sel *daySelectio
 			)
 		},
 		WeekContent: func(ctx context.Context, first a11y.CalendarDate) h.Node {
-			return h.Text(func(t *rx.Track) string { return weekText(ctx, sumOn(s(t).calendar.Weeks, first.ISO()), p.phone(t)) })
+			return p.weekCell(ctx, s, first.ISO())
 		},
 	}
 	cal := design.ByDay(func(t *rx.Track) time.Time { return s(t).Today }, func(ctx context.Context, today time.Time) h.Node {
@@ -145,12 +146,53 @@ func (p *ledger) month(ctx context.Context, s rx.Getter[sheet], sel *daySelectio
 	)
 }
 
+// weekCell renders a week's net total with income/spending tone and explicit +/− sign so positive
+// and negative weeks stand apart at a glance.
+func (p *ledger) weekCell(ctx context.Context, s rx.Getter[sheet], iso string) h.Node {
+	type weekView struct {
+		sum   transactions.DaySum
+		phone bool
+	}
+	state := func(t *rx.Track) weekView {
+		return weekView{sum: sumOn(s(t).calendar.Weeks, iso), phone: p.phone(t)}
+	}
+	return h.Key(func(t *rx.Track) string {
+		v := state(t)
+		return weekText(ctx, v.sum, v.phone)
+	}, func(ctx context.Context, text string) h.Node {
+		v := state(rx.Untracked())
+		if v.sum.Count == 0 {
+			return h.T(text)
+		}
+		tone := design.Plain
+		switch {
+		case v.sum.Total.Amount.IsPositive():
+			tone = design.Good
+		case v.sum.Total.Amount.IsNegative():
+			tone = design.Bad
+		}
+		fig := design.Amount(ctx, design.AmountOpts{Value: v.sum.Total.Amount, Signed: true, Whole: true, Tone: tone})
+		if before, after, ok := strings.Cut(text, weekAmountText(v.sum)); ok {
+			return h.Span(h.T(before), fig, h.T(after))
+		}
+		return fig
+	})
+}
+
+func weekAmountText(week transactions.DaySum) string {
+	amount := design.Whole(week.Total.Amount)
+	if week.Total.Amount.IsPositive() {
+		amount = "+" + amount
+	}
+	return amount
+}
+
 // weekText says what a week came to. Its column is called Week, so only a phone names it again.
 func weekText(ctx context.Context, week transactions.DaySum, phone bool) string {
 	if week.Count == 0 {
 		return i18n.T(ctx, "web.transactions.cal.quiet")
 	}
-	amount := design.Whole(week.Total.Amount)
+	amount := weekAmountText(week)
 	if len(week.Total.Missing) > 0 {
 		amount += " " + i18n.T(ctx, "web.transactions.strip.without", i18n.Str("currencies", design.Listed(ctx, week.Total.Missing)))
 	}

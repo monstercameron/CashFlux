@@ -45,12 +45,13 @@ func (h Household) Payments() map[string]bool {
 			debts[account.ID] = account
 		}
 	}
+	flow := h.FlowScanned()
 	var asked []domain.Transaction
 	for _, row := range h.Rows {
 		if _, ok := debts[row.AccountID]; !ok || row.DebtMark.Of(row.ID) && !doubtful(row) || !row.Amount.IsNegative() {
 			continue
 		}
-		if booked, _ := bookingOf(row, false); booked == asFlow {
+		if booked, _ := bookingOf(row, false, flow[row.AccountID]); booked == asFlow {
 			asked = append(asked, row)
 		}
 	}
@@ -72,6 +73,74 @@ func (h Household) Payments() map[string]bool {
 	for _, row := range asked {
 		if linked[row.ID] || h.ruled(row) || readsLikePayment(row, categories) || left.fits(row, h.Rates) {
 			out[row.ID] = true
+		}
+	}
+	return out
+}
+
+// FlowScanned reports the waiting or repaired debts whose scanned entries were booked as money in
+// or out (negative charges, positive payments) rather than as positive-owed amounts. Earlier
+// statement scanners wrote credit card and utility charges as negative expenses even on accounts
+// whose opening balance was stored as positive; flipping them would turn purchases into income.
+func (h Household) FlowScanned() map[string]bool {
+	debts := map[string]bool{}
+	for _, account := range h.Accounts {
+		if account.IsLiability() && (Waiting(account) || account.DebtRepair != nil) {
+			debts[account.ID] = true
+		}
+	}
+	if len(debts) == 0 {
+		return nil
+	}
+	catName := make(map[string]string, len(h.Categories))
+	catKind := make(map[string]domain.CategoryKind, len(h.Categories))
+	for _, c := range h.Categories {
+		catName[c.ID] = c.Name
+		catKind[c.ID] = c.Kind
+	}
+	type tally struct{ negExpense, posExpense, posPayment int }
+	counts := map[string]*tally{}
+	for _, row := range h.Rows {
+		if !debts[row.AccountID] || row.Source != domain.TxnSourceScanned || len(row.Splits) > 0 || len(row.Attachments) > 0 {
+			continue
+		}
+		if row.IsBalanceCheckpoint() || row.IsTransfer() || row.IsMoneyBack() {
+			continue
+		}
+		was := row.Amount.Amount
+		if row.DebtMark.Of(row.ID) {
+			if row.DebtMark.Read == domain.DebtNew {
+				continue
+			}
+			was = row.DebtMark.Was
+		}
+		if was == 0 {
+			continue
+		}
+		t := counts[row.AccountID]
+		if t == nil {
+			t = &tally{}
+			counts[row.AccountID] = t
+		}
+		isPayment := readsLikePayment(row, catName)
+		switch {
+		case was > 0 && isPayment:
+			t.posPayment++
+		case catKind[row.CategoryID] == domain.KindExpense && !isPayment:
+			if was < 0 {
+				t.negExpense++
+			} else {
+				t.posExpense++
+			}
+		}
+	}
+	var out map[string]bool
+	for id, t := range counts {
+		if t.negExpense > t.posExpense || (t.posPayment > 0 && t.posExpense == 0) {
+			if out == nil {
+				out = map[string]bool{}
+			}
+			out[id] = true
 		}
 	}
 	return out

@@ -21,10 +21,10 @@ import (
 )
 
 // strip is what to ask for to draw the days of the month above the list. It keeps the whole month
-// while one of its days is chosen. Other spans and a search have no strip.
+// while one of its days is chosen. Other spans, searches, and non-spending flows have no strip.
 func (l look) strip() (view transactions.View, chosen time.Time, there bool) {
 	view = l.view()
-	if l.layout != listing || view.Search != "" {
+	if l.layout != listing || view.Search != "" || view.Flow == transactions.Moved || view.Flow == transactions.In {
 		return view, time.Time{}, false
 	}
 	switch at := view.Time; at.Kind {
@@ -65,7 +65,7 @@ func (p *ledger) stripInPage(asked look) bool {
 		return false
 	}
 	view := asked.view()
-	if view.Search != "" {
+	if view.Search != "" || view.Flow == transactions.Moved || view.Flow == transactions.In {
 		return false
 	}
 	return view.Time.Kind == transactions.ThisMonth || view.Time.Kind == transactions.Month
@@ -158,31 +158,42 @@ func (p *ledger) stripOf(ctx context.Context, s rx.Getter[sheet]) h.Node {
 			return inked(ctx, monthDays(c))
 		}).Get
 		ws := p.stripWeekStart(s)
-		return design.Showpiece(ctx, design.ShowpieceOpts{
-			ID: "days", Title: kit.Msg("web.transactions.strip"), Pointed: p.pointed, Slim: true,
-			Picture: design.StripPicture(design.StripOpts{
-				Month: func(t *rx.Track) time.Time { c, _ := p.stripCalendar(t, s); return c.Month }, WeekStart: &ws,
-				Days: days, Today: p.today, Chosen: chosen,
-			}),
-			Choose: func(id string) {
-				day := design.DayOfPart(id)
-				if day.Equal(chosen(rx.Untracked())) {
-					p.turnTo(day.Format(monthLayout))
-					return
-				}
-				words := without(append([]string{pageKey}, timeKeys...)...)
-				words[fromKey], words[toKey] = day.Format(time.DateOnly), day.Format(time.DateOnly)
-				p.show(words)
-			},
-			ChooseLabel: kit.Fn(func(t *rx.Track) string {
-				if again(t) {
-					return i18n.T(ctx, "web.transactions.strip.all")
-				}
-				if day := stripTargetDay(p.pointed.Get(t), days(t)); !day.IsZero() {
-					return i18n.T(ctx, "web.transactions.strip.day.one", i18n.Str("day", design.DayAlone(ctx, day, p.today(t))))
-				}
-				return i18n.T(ctx, "web.transactions.strip.day")
-			}),
+		showpiece := func(ctx context.Context) h.Node {
+			return design.Showpiece(ctx, design.ShowpieceOpts{
+				ID: "days", Title: kit.Msg("web.transactions.strip"), Pointed: p.pointed, Slim: true,
+				Picture: design.StripPicture(design.StripOpts{
+					Month: func(t *rx.Track) time.Time { c, _ := p.stripCalendar(t, s); return c.Month }, WeekStart: &ws,
+					Days: days, Today: p.today, Chosen: chosen,
+				}),
+				Choose: func(id string) {
+					day := design.DayOfPart(id)
+					if day.Equal(chosen(rx.Untracked())) {
+						p.turnTo(day.Format(monthLayout))
+						return
+					}
+					words := without(append([]string{pageKey}, timeKeys...)...)
+					words[fromKey], words[toKey] = day.Format(time.DateOnly), day.Format(time.DateOnly)
+					p.show(words)
+				},
+				ChooseLabel: kit.Fn(func(t *rx.Track) string {
+					if again(t) {
+						return i18n.T(ctx, "web.transactions.strip.all")
+					}
+					if day := stripTargetDay(p.pointed.Get(t), days(t)); !day.IsZero() {
+						return i18n.T(ctx, "web.transactions.strip.day.one", i18n.Str("day", design.DayAlone(ctx, day, p.today(t))))
+					}
+					return i18n.T(ctx, "web.transactions.strip.day")
+				}),
+			})
+		}
+		return h.IfElse(func(t *rx.Track) bool { return !p.phone(t) }, showpiece, func(ctx context.Context) h.Node {
+			return kit.Disclosure(ctx, kit.DisclosureOpts{
+				Common:  kit.Common{ID: "days-disclosure"},
+				Summary: kit.Msg("web.transactions.strip.toggle"),
+				Quiet:   true,
+				Mount:   design.MountFolded(ctx),
+				Body:    showpiece,
+			})
 		})
 	})
 }

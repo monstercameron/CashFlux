@@ -4,6 +4,7 @@ package studio
 
 import (
 	"context"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -104,20 +105,18 @@ func (p *page) hidePage(one pages.Row, hidden bool) {
 	})
 }
 
-// pageForm adds a page and opens it, because the next thing it needs is tiles.
+// pageForm adds a page and opens it with the tile arranger ready.
 func (p *page) pageForm(ctx context.Context) h.Node {
 	leads := ""
 	return design.Editor(ctx, design.EditorOpts[pages.Draft]{
 		Title: kit.Msg("web.studio.page.new"), Initial: pages.Draft{ID: kernel.NewID()},
 		SaveLabel: kit.Msg("web.studio.page.save"), Saved: kit.Msg("web.studio.page.saved"),
+		Says:      p.previewOpening,
+		SaysAfter: "opening",
 		Save: func(ctx context.Context, draft pages.Draft) (kernel.Receipt, error) {
-			slug, err := p.Pages.Address(ctx, draft.Name, draft.ID)
-			if err != nil {
-				return kernel.Receipt{}, err
-			}
 			receipt, err := p.Pages.Add(ctx, draft)
 			if err == nil {
-				leads = pageHref(slug)
+				leads = p.pageSlugHref(ctx, draft.ID, "?open=tiles")
 			}
 			return receipt, err
 		},
@@ -137,4 +136,52 @@ func (p *page) pageForm(ctx context.Context) h.Node {
 			}
 		},
 	})
+}
+
+func (p *page) previewOpening(ctx context.Context, draft pages.Draft) ([]design.Sentence, error) {
+	if p.Pages == nil || strings.TrimSpace(draft.Opening) == "" {
+		return nil, nil
+	}
+	opening, err := p.Pages.PreviewOpening(ctx, draft.Opening)
+	if err != nil {
+		return nil, err
+	}
+	switch opening.State {
+	case pages.Ready:
+		out := []design.Sentence{writtenOpening(opening.Words)}
+		if len(opening.Missing) > 0 {
+			out = append(out, design.Say("web.studio.figure.without", design.Word("text", withoutText(ctx, opening.Missing))))
+		}
+		return out, nil
+	case pages.Gone:
+		return []design.Sentence{design.Say("web.studio.page.opening.gone")}, nil
+	case pages.Failed:
+		return []design.Sentence{design.Say("web.studio.page.opening.failed")}, nil
+	}
+	return nil, nil
+}
+
+func writtenOpening(words []pages.Words) design.Sentence {
+	parts := make([]design.Part, len(words))
+	for i, piece := range words {
+		switch {
+		case piece.Value == nil:
+			parts[i] = design.Word("", piece.Text)
+		case piece.Value.Kind == pages.Month:
+			parts[i] = design.Word("", design.DateText(piece.Value.Day, design.MonthName))
+		default:
+			parts[i] = design.Figure("", openingValueText(*piece.Value), design.Plain)
+		}
+	}
+	return design.Written(parts...)
+}
+
+func openingValueText(value pages.Value) string {
+	switch value.Kind {
+	case pages.Amount:
+		return design.AmountText(value.Money)
+	case pages.Percent:
+		return design.Percent(int(value.Hundredths))
+	}
+	return design.Decimal(value.Hundredths, 2)
 }

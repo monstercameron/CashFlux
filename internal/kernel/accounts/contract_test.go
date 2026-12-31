@@ -58,7 +58,8 @@ func TestEmptyHouseholdQueries(t *testing.T) {
 			_, err := api.PreviewTransfer(ctx, accounts.Transfer{FromAccountID: "a", ToAccountID: "b", Amount: usd(1)})
 			return err
 		}(),
-		"documents": func() error { _, err := api.Documents(ctx, "missing"); return err }(),
+		"documents":    func() error { _, err := api.Documents(ctx, "missing"); return err }(),
+		"billMoveForm": func() error { _, err := api.BillMoveForm(ctx, "missing"); return err }(),
 	} {
 		if !errors.Is(err, kernel.ErrNotFound) {
 			t.Errorf("%s on empty: got %v, want ErrNotFound", name, err)
@@ -75,6 +76,7 @@ func TestEmptyHouseholdMissingCommands(t *testing.T) {
 	for name, err := range map[string]error{
 		"edit":              dropRec(api.Edit(ctx, accounts.Edit{Draft: accounts.Draft{ID: "missing"}})),
 		"setBalance":        dropRec(api.SetBalance(ctx, "missing", accounts.BalanceUpdate{EntryID: "b1", Target: usd(0)})),
+		"removeValuation":   dropRec(api.RemoveValuation(ctx, "missing", day(1), "")),
 		"setArchived":       dropRec(api.SetArchived(ctx, "missing", true)),
 		"remove":            dropRec(api.Remove(ctx, "missing")),
 		"setMemberDefault":  dropRec(api.SetMemberDefault(ctx, "missing")),
@@ -85,6 +87,7 @@ func TestEmptyHouseholdMissingCommands(t *testing.T) {
 			return err
 		}(),
 		"keepStatement":        dropRec(api.KeepStatement(ctx, "missing", s)),
+		"discardStatement":     dropRec(api.DiscardStatement(ctx, "missing")),
 		"cancelReconciliation": dropRec(api.CancelReconciliation(ctx, "missing", nil, nil)),
 		"reopenReconciliation": dropRec(api.ReopenReconciliation(ctx, "missing", day(1))),
 		"transfer": func() error {
@@ -99,6 +102,10 @@ func TestEmptyHouseholdMissingCommands(t *testing.T) {
 		"removeGroup":       dropRec(api.RemoveGroup(ctx, "missing")),
 		"editInstitution":   dropRec(api.EditInstitution(ctx, accounts.InstitutionEdit{InstitutionDraft: accounts.InstitutionDraft{ID: "missing"}})),
 		"removeInstitution": dropRec(api.RemoveInstitution(ctx, "missing")),
+		"moveToBills": func() error {
+			_, err := api.MoveToBills(ctx, accounts.BillMove{AccountID: "missing", RecurringID: "r1"})
+			return err
+		}(),
 	} {
 		if !errors.Is(err, kernel.ErrNotFound) {
 			t.Errorf("%s on empty: got %v, want ErrNotFound", name, err)
@@ -203,6 +210,15 @@ func TestViewerQueriesAndMonthlySweep(t *testing.T) {
 	if _, err := api.RunMonthlySweep(ctx, ""); !errors.Is(err, kernel.ErrForbidden) {
 		t.Errorf("viewer RunMonthlySweep: %v", err)
 	}
+	if _, err := api.RemoveValuation(ctx, "checking", day(1), ""); !errors.Is(err, kernel.ErrForbidden) {
+		t.Errorf("viewer RemoveValuation: %v", err)
+	}
+	if _, err := api.DiscardStatement(ctx, "checking"); !errors.Is(err, kernel.ErrForbidden) {
+		t.Errorf("viewer DiscardStatement: %v", err)
+	}
+	if _, err := api.MoveToBills(ctx, accounts.BillMove{AccountID: "checking", RecurringID: "r1"}); !errors.Is(err, kernel.ErrForbidden) {
+		t.Errorf("viewer MoveToBills: %v", err)
+	}
 }
 
 func checkUndoAndCommitError(t *testing.T, f *kerneltest.Fixture, run func() (kernel.Receipt, error)) {
@@ -246,6 +262,13 @@ func TestMissingCommandUndos(t *testing.T) {
 		"keepStatement": func(t *testing.T) (*kerneltest.Fixture, func() (kernel.Receipt, error)) {
 			f, api := household(t)
 			return f, func() (kernel.Receipt, error) { return api.KeepStatement(ctx, "checking", statement(90_00, 5)) }
+		},
+		"discardStatement": func(t *testing.T) (*kerneltest.Fixture, func() (kernel.Receipt, error)) {
+			f, api := household(t)
+			if _, err := api.KeepStatement(ctx, "checking", statement(90_00, 5)); err != nil {
+				t.Fatal(err)
+			}
+			return f, func() (kernel.Receipt, error) { return api.DiscardStatement(ctx, "checking") }
 		},
 		"cancelReconciliation": func(t *testing.T) (*kerneltest.Fixture, func() (kernel.Receipt, error)) {
 			f, api := household(t)

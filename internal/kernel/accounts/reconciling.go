@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -165,23 +166,50 @@ func setCleared(tx *kernel.Tx, accountID string, cleared bool, transactionIDs []
 	})
 }
 
+func (s service) DiscardStatement(ctx context.Context, accountID string) (kernel.Receipt, error) {
+	return s.do(ctx, "accounts.discard-statement", func(tx *kernel.Tx) error {
+		account, err := kernel.Require(tx, kernel.Accounts, accountID)
+		if err != nil {
+			return err
+		}
+		if account.Archived {
+			return refuse("account", ProblemArchived, account.Name)
+		}
+		_, started, err := unfinished(tx, account)
+		if err != nil || !started {
+			return err
+		}
+		if err := nextForm(tx, &account); err != nil {
+			return err
+		}
+		return kernel.Put(tx, kernel.Accounts, account)
+	})
+}
+
 func (s service) CancelReconciliation(ctx context.Context, accountID string, tickedIDs, bookedIDs []string) (kernel.Receipt, error) {
 	bookedIDs = slices.Clone(bookedIDs)
 	for i, id := range bookedIDs {
 		bookedIDs[i] = reconcile.AdjustmentID(id)
 	}
 	return s.do(ctx, "accounts.cancel-reconciliation", func(tx *kernel.Tx) error {
+		account, err := kernel.Require(tx, kernel.Accounts, accountID)
+		if err != nil {
+			return err
+		}
+		if account.Archived {
+			return refuse("account", ProblemArchived, account.Name)
+		}
+		m, started, err := unfinished(tx, account)
+		if err != nil {
+			return err
+		}
+		if err := checkCancelTargets(tx, account, m, started, tickedIDs, bookedIDs); err != nil {
+			return err
+		}
 		if err := setCleared(tx, accountID, false, tickedIDs); err != nil {
 			return err
 		}
 		for _, id := range bookedIDs {
-			entry, err := kernel.Require(tx, kernel.Transactions, id)
-			if err != nil {
-				return err
-			}
-			if entry.AccountID != accountID {
-				return kernel.ErrNotFound
-			}
 			if _, err := kernel.Delete(tx, kernel.Transactions, id); err != nil {
 				return err
 			}
@@ -189,14 +217,78 @@ func (s service) CancelReconciliation(ctx context.Context, accountID string, tic
 		if len(bookedIDs) == 0 {
 			return nil
 		}
-		account, err := kernel.Require(tx, kernel.Accounts, accountID)
-		if err != nil {
-			return err
-		}
 		return noteMatch(tx, account, func(m *match) {
 			m.BookedIDs = slices.DeleteFunc(m.BookedIDs, func(id string) bool { return slices.Contains(bookedIDs, id) })
 		})
 	})
+}
+
+func coveredByReconciliation(history []domain.Reconciliation, entry domain.Transaction) bool {
+	return slices.ContainsFunc(history, func(rec domain.Reconciliation) bool {
+		return reconcile.Covers(rec, entry) && !entry.ClearedAt.After(rec.At)
+	})
+}
+
+// inActiveForm reports whether id belongs to the active statement form. While a draft is open it
+// checks the draft's tracked list; after a form closes or is discarded (StatementSince set), only
+// marks made strictly after StatementSince belong to the new empty form. Legacy draftless callers
+// with no StatementSince remain allowed.
+func inActiveForm(account domain.Account, tracked []string, started bool, id string, at time.Time) bool {
+	if started {
+		return slices.Contains(tracked, id)
+	}
+	if !account.StatementSince.IsZero() {
+		return at.After(account.StatementSince)
+	}
+	return true
+}
+
+// bookedInActiveForm reports whether an adjustment belongs to the active statement form for
+// deletion. While a draft is open it requires tracked booking ownership; after any form transition
+// (DiscardStatement or FinishReconciliation, StatementSince set), an adjustment cannot be deleted
+// without a draft even if it was later unchecked and rechecked. Legacy draftless callers with no
+// StatementSince remain allowed.
+func bookedInActiveForm(account domain.Account, booked []string, started bool, id string) bool {
+	if started {
+		return slices.Contains(booked, id)
+	}
+	return account.StatementSince.IsZero()
+}
+
+// checkCancelTargets refuses to undo ticks or adjustments that belong to a finished statement
+// reconciliation or were already present before the active draft began.
+func checkCancelTargets(tx *kernel.Tx, account domain.Account, m match, started bool, tickedIDs, bookedIDs []string) error {
+	for _, id := range tickedIDs {
+		t, err := kernel.Require(tx, kernel.Transactions, id)
+		if err != nil {
+			return err
+		}
+		if t.AccountID != account.ID || t.IsBalanceCheckpoint() || !ledger.Countable(account, t.Amount) {
+			return refuse("transaction", ProblemNotOnStatement, t.Desc)
+		}
+		if !t.Cleared {
+			continue
+		}
+		if coveredByReconciliation(account.Reconciliations, t) || !inActiveForm(account, m.TickedIDs, started, id, t.ClearedAt) {
+			return kernel.ErrConflict
+		}
+	}
+	for _, id := range bookedIDs {
+		entry, err := kernel.Require(tx, kernel.Transactions, id)
+		if err != nil {
+			return err
+		}
+		if entry.AccountID != account.ID {
+			return kernel.ErrNotFound
+		}
+		if entry.IsBalanceCheckpoint() || (!entry.OnlyCorrects() && !strings.HasPrefix(entry.ID, domain.AdjustmentPrefix)) {
+			return kernel.ErrInvalid
+		}
+		if coveredByReconciliation(account.Reconciliations, entry) || !bookedInActiveForm(account, m.BookedIDs, started, id) {
+			return kernel.ErrConflict
+		}
+	}
+	return nil
 }
 
 func (s service) AdjustToStatement(ctx context.Context, accountID string, adjustment Adjustment) (kernel.Receipt, error) {

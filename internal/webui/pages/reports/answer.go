@@ -4,6 +4,7 @@ package reports
 
 import (
 	"context"
+	"maps"
 	"net/url"
 	"strconv"
 
@@ -25,11 +26,11 @@ const (
 )
 
 // opening is nil until the page has loaded, and when there is no transaction to say anything about.
-func opening(ctx context.Context, p reports.Page, loaded bool) *design.Opening {
+func opening(ctx context.Context, p reports.Page, loaded bool, scope url.Values) *design.Opening {
 	if !loaded || p.Empty {
 		return nil
 	}
-	return &design.Opening{Answer: answer(ctx, p), Links: links(ctx, p), Attention: attention(ctx, p)}
+	return &design.Opening{Answer: answer(ctx, p), Links: links(ctx, p), Attention: attention(ctx, p, scope)}
 }
 
 // answer is what was spent and how that compares, and then the first thing to know about it. What is
@@ -87,7 +88,7 @@ func addRate(ctx context.Context, codes []string) widgets.Action {
 }
 
 // attention is what puts the answer in doubt, for those who can do something about it.
-func attention(ctx context.Context, p reports.Page) []design.Attention {
+func attention(ctx context.Context, p reports.Page, scope url.Values) []design.Attention {
 	if !p.CanEdit {
 		return nil
 	}
@@ -99,12 +100,21 @@ func attention(ctx context.Context, p reports.Page) []design.Attention {
 		switch check.Kind {
 		case reports.Transfers:
 			a.Text = design.SayCount("web.reports.check.transfers", check.Count, amount)
-			a.Action.Href = transactionsPage + "?review=transfers"
+			a.Action.Href = transactionsIn(p.Span, withFilters(scope, "review", "transfers"))
 		case reports.Uncategorized:
 			a.Text = design.Say("web.reports.check.uncategorized", amount, share)
-			a.Action.Href = transactionsIn(p.Span, url.Values{"category": {reports.None}})
+			a.Action.Href = transactionsIn(p.Span, withFilters(scope, "category", reports.None, "side", "spending"))
 		}
 		out = append(out, a)
+	}
+	return out
+}
+
+func withFilters(base url.Values, pairs ...string) url.Values {
+	out := make(url.Values, len(base)+len(pairs)/2)
+	maps.Copy(out, base)
+	for i := 0; i+1 < len(pairs); i += 2 {
+		out.Set(pairs[i], pairs[i+1])
 	}
 	return out
 }

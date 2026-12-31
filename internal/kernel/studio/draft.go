@@ -31,8 +31,8 @@ type Draft struct {
 	Steps []Step
 }
 
-// Edit is a changed tile. Stamp is the one the form was opened with. It covers what the tile shows
-// and not where it stands.
+// Edit is a changed tile. Stamp is the one the form was opened with. It covers what the tile shows,
+// its title, and which boards it stands on (not its width or order on those boards).
 type Edit struct {
 	Draft
 	Stamp kernel.Stamp

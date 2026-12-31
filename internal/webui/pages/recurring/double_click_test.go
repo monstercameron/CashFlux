@@ -96,7 +96,7 @@ func TestDoubleClickActionsRunOnce(t *testing.T) {
 		api := &heldAPI{API: recurring.New(app.Kernel), gate: gate}
 		s := app.Open(t, "/recurring", "/recurring", page.Page(api), page.Copy)
 		s.WaitFor("power row", has(s, "City Power"))
-		btn := s.Find("button", "Mark as paid: City Power")
+		btn := s.Find("button", "Record $96: City Power")
 		s.User.Click(btn)
 		s.User.Click(btn)
 		close(gate)
@@ -244,7 +244,7 @@ func TestDoubleClickBeforeDelayedReloadRunsOnce(t *testing.T) {
 		api := &heldAPI{API: recurring.New(app.Kernel), reloadWait: 120 * time.Millisecond}
 		s := app.Open(t, "/recurring", "/recurring", page.Page(api), page.Copy)
 		s.WaitFor("power row", has(s, "City Power"))
-		btn := s.Find("button", "Mark as paid: City Power")
+		btn := s.Find("button", "Record $96: City Power")
 		s.User.Click(btn)
 		time.Sleep(50 * time.Millisecond)
 		s.User.Click(btn)

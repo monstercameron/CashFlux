@@ -134,6 +134,9 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 	if after := money.After; after != nil {
 		out = append(out, afterPeriod(ctx, *after, s.Today))
 	}
+	if money.State != dashboard.Unknown && money.CardsOwed.Amount.IsPositive() {
+		out = append(out, design.Say("web.dashboard.answer.cards"))
+	}
 	switch len(money.Old) {
 	case 0:
 	case 1:

@@ -117,6 +117,12 @@ type Opening struct {
 	Keep money.Money
 	// Missing are the currencies of amounts that are left out for want of an exchange rate.
 	Missing []string
+	// StopsOn, StopsBill and StopsCurrency name the first bill without an exchange rate.
+	StopsOn, ShortAccountDay time.Time
+	StopsBill, StopsCurrency string
+	// ShortAccount, ShortAccountAmount and ShortAccountDay name the first short paying account.
+	ShortAccount       string
+	ShortAccountAmount money.Money
 }
 
 // Case picks the sentence of an Opening.
@@ -206,14 +212,11 @@ type Item struct {
 	// NextDue is the first due date that is not dealt with. It is in the past only when somebody has to
 	// act on it, and zero when the item was cancelled before or has nothing more to pay (Waits).
 	NextDue time.Time
-	// Month and Year are what the item comes to in the household's currency, with the sign of
-	// Amount. Year is rounded once and Month is a twelfth of it. Both are nil without an exchange
-	// rate.
+	// Month and Year are in base currency with Amount's sign (Year rounded once, Month 1/12); nil without a rate.
 	Month, Year *money.Money
 	// Percent is the item's share of In or Out.
 	Percent int
-	// Risen is by how many percent the last price change raised it. It is 0 when it did not, and from
-	// twelve months after the first charge at that price on.
+	// Risen is the percent of the last price rise; 0 when none, or 12 months after the first charge at it.
 	Risen int
 
 	AccountID, Account   string
@@ -287,8 +290,7 @@ type Due struct {
 	Account string
 	// Way is how somebody can say that it is paid; empty when there is nothing to say.
 	Way PayWay
-	// TakenBack is set when the item books itself and somebody took the booking of this due date back.
-	// The app leaves it to them now.
+	// TakenBack is set when an auto-posting item's booking was undone, leaving it to the user.
 	TakenBack bool
 	// Ask is set when somebody should act now: it is late, or due within a week and paid by hand.
 	Ask bool
@@ -300,8 +302,7 @@ type Due struct {
 	Left *money.Money
 	// Over is by how much the payment was more than expected.
 	Over *money.Money
-	// Matched is set when the payment is a transaction that was matched to the due date, which Unmatch
-	// takes apart. One that Pay booked is not: deleting the transaction makes the date due again.
+	// Matched is true when matched via Unmatch; Pay bookings are undone by deleting the transaction.
 	Matched bool
 	// Movable is set when this due date is the item's next open payment and can be moved or skipped.
 	Movable bool
@@ -374,6 +375,8 @@ type Agenda struct {
 	// ToPay is what still leaves the household's cash among them, above zero, and ToCome what still
 	// comes in. What is charged to a card or another account is in neither.
 	ToPay, ToCome kernel.Total
+	// OutsideCashCount counts open, overdue, or entered bills in Dues that do not move cash (e.g. cards).
+	OutsideCashCount int
 	// Days are the balances of the days from today on. Overdue bills count today, also when From
 	// is later.
 	Days []Balance
@@ -415,13 +418,18 @@ type Detail struct {
 	GoalID, Goal string
 }
 
-// Coming are the due dates in the order in which they need somebody: the one that has passed and is still open, and
-// then the next ones.
+// Coming are open due dates in action order, excluding settled or skipped occurrences.
 func (d Detail) Coming() []Due {
-	if d.Bill == nil || d.Bill.State == Open {
-		return d.Ahead
+	out := make([]Due, 0, len(d.Ahead)+1)
+	if d.Bill != nil && d.Bill.State != Open && d.Bill.State != Settled && d.Bill.State != Skipped {
+		out = append(out, *d.Bill)
 	}
-	return append([]Due{*d.Bill}, d.Ahead...)
+	for _, due := range d.Ahead {
+		if due.State != Settled && due.State != Skipped {
+			out = append(out, due)
+		}
+	}
+	return out
 }
 
 // Movable are the days on which the payment that is due on Due can be put instead, both included.
@@ -441,7 +449,11 @@ type Choices struct {
 }
 
 // Choice is something to pick. Currency is empty for a category.
-type Choice struct{ ID, Name, Currency string }
+type Choice struct {
+	ID, Name, Currency string
+	// Income is set for income categories.
+	Income bool
+}
 
 // LaterDay is a bill that would leave more in the account if it were due later.
 type LaterDay struct {
@@ -552,23 +564,22 @@ func (f Found) Charge(id string) Charge {
 // PriceRise is an item that cost more than expected several times in a row. Prices are above zero
 // and in the item's currency, as AcceptPrice and QuestionPrice take them.
 type PriceRise struct {
-	ItemID, Name string
-	Old, New     money.Money
-	// Times is how many payments in a row were higher.
-	Times int
-	// BudgetID is the budget the item counts towards; empty when there is none that could be
-	// raised. Accepting the price can raise it from Now to After.
+	ItemID, Name     string
+	Old, New         money.Money
+	Times            int
 	BudgetID, Budget string
 	Now, After       money.Money
+	// Charges are the detected payments behind this price rise, oldest first; Linked reports bill matches.
+	Charges []Seen
+	Linked  bool
 }
 
 // StillCharging is a subscription that charges although it was cancelled.
 type StillCharging struct {
-	Name        string
-	CancelledOn time.Time
-	Count       int
-	Total       kernel.Total
-	Last        time.Time
+	ItemID, Name      string
+	CancelledOn, Last time.Time
+	Count             int
+	Total             kernel.Total
 }
 
 // Stopped is an item without a payment for some time.

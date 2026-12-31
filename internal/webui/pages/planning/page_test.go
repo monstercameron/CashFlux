@@ -201,8 +201,10 @@ func day(year int, month time.Month, day int) time.Time {
 
 func TestCash(t *testing.T) {
 	s := household(t).open(t, "/planning")
-	says(t, s, "You would be down to $754 on Feb 3, 2027, less than you want to keep.",
-		"That counts bills and income you entered, not everyday spending.", "With your usual $1,380 a month, about $394 would be left on Feb 20, 2027.",
+	says(t, s, "At your usual spending, cash may run short on Feb 3, 2027.",
+		"You would be down to $754 on Feb 3, 2027, less than you want to keep.",
+		"That counts bills and income you entered, not everyday spending.",
+		"With your usual $1,380 a month, cash would dip to about $1,270 short on Feb 4, 2027, and about $394 would be left on Feb 20, 2027.",
 		"Nothing extra is left to spend before your next income, Jan 5, 2027.",
 		"About $3,154 is left on Feb 20, 2027, before everyday spending", "You want to keep at least $1,000.", "Property tax", "And 1 smaller payment",
 		"In your accounts now", "$5,778.15 tonight, after what is due today", "Left on Feb 20, 2027, before everyday spending")

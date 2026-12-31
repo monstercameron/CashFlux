@@ -18,7 +18,7 @@ out, year  2738724 USD [JPY]
 2 debt: 51500 USD a month, 618000 USD a year
 3 subscription: 4099 USD a month, 49188 USD a year
 5 commitment: 172628 USD a month, 2071536 USD a year
-tight until 2026-04-18: 1 late, lowest 128308 USD on 2026-04-05 after "Visa", keep 0 USD, without [JPY]
+tight until 2026-03-22: 1 late, lowest 128308 USD on 2026-04-05 after "Visa", keep 0 USD, without [JPY]
 late 2026-03-18 to 2026-03-18 "": 1 come to 3000 USD []
   2026-03-10 Gym membership  way "now" ask true dearer false left -
 until-income 2026-03-18 to 2026-03-27 "Paycheck": 4 come to 53799 USD [JPY]

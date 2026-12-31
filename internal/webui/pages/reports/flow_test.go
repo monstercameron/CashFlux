@@ -94,9 +94,9 @@ func TestFlowOfHardTimes(t *testing.T) {
 	p.Flow = &reports.Flow{Through: usd(214000), From: []reports.Line{line("in:salary", "Salary", reports.Named, 150000), line("", "", reports.FromSavings, 64000)},
 		To: []reports.Line{line("food", strings.Repeat("Groceries ", 12), reports.Named, 214000)}}
 	s := open(t, fixed{page: p}, "/reports")
-	sees(t, s, "You took $640 from savings", "From your savings")
+	sees(t, s, "Spending exceeded income by $640", "Spending above income")
 	p.In, p.Flow.From = total(0), []reports.Line{line("", "", reports.FromSavings, 214000)}
-	sees(t, open(t, fixed{page: p}, "/reports"), "Nothing came in, so all of it came from savings")
+	sees(t, open(t, fixed{page: p}, "/reports"), "No income was recorded in this period")
 	p.Flow, p.Out.Amount = nil, money.New(0, "USD")
 	s = open(t, fixed{page: p}, "/reports")
 	sees(t, s, "Where it went")

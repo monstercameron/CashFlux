@@ -63,6 +63,19 @@ func TestEveryGlyphHasEnglishAndSpanishText(t *testing.T) {
 	}
 }
 
+func TestNoGlyphJargonInEnglishCopy(t *testing.T) {
+	for key, val := range page.Copy.Messages {
+		if strings.Contains(strings.ToLower(val), "glyph") {
+			t.Errorf("%s contains glyph jargon: %q", key, val)
+		}
+	}
+	for key, form := range page.Copy.Plurals {
+		if strings.Contains(strings.ToLower(form.One), "glyph") || strings.Contains(strings.ToLower(form.Other), "glyph") {
+			t.Errorf("%s contains glyph jargon: %+v", key, form)
+		}
+	}
+}
+
 func TestRowsShowGlyphsBeforeNames(t *testing.T) {
 	s := open(t, page.Example(), "/categories")
 	s.WaitFor("the lists", has(s, "Food", "Getting around", "Salary"))
@@ -80,7 +93,7 @@ func TestRowsShowGlyphsBeforeNames(t *testing.T) {
 func TestChooseGlyphByHandAndBackToAutomatic(t *testing.T) {
 	f := examples()
 	s := open(t, f, "/categories?edit=food")
-	s.WaitFor("the glyph picker", has(s, "Glyph", "Pick a picture to show beside this category.", "Choose automatically"))
+	s.WaitFor("the icon picker", has(s, "Icon", "Pick an icon to show beside this category.", "Choose automatically"))
 	s.Press("button", "Coffee")
 	press(s, "Save changes")
 	s.WaitFor("the edit", func() bool { return len(told(f, &f.drafts)) == 1 })
@@ -89,7 +102,7 @@ func TestChooseGlyphByHandAndBackToAutomatic(t *testing.T) {
 	}
 
 	s = open(t, f, "/categories?edit=food")
-	s.WaitFor("the glyph picker", has(s, "Glyph", "Choose automatically"))
+	s.WaitFor("the icon picker", has(s, "Icon", "Choose automatically"))
 	s.Press("button", "Choose automatically")
 	press(s, "Save changes")
 	s.WaitFor("clearing back to automatic", func() bool { return len(told(f, &f.drafts)) == 2 })
@@ -112,13 +125,13 @@ func TestSmartProposalsAcceptedInPart(t *testing.T) {
 	s := open(t, f, "/categories?open=icons")
 	s.WaitFor("what is sent", has(s, "OpenAI with your own key", "2 category names", "No amounts or dates are shared."))
 	press(s, "Send category names")
-	s.WaitFor("proposals", has(s, "Use 2 glyphs", "Pets", "Gifts"))
+	s.WaitFor("proposals", has(s, "Nothing is saved yet. Tick the icons you want to use, then save.", "Use 2 icons", "Pets", "Gifts"))
 	if badges := s.QueryAll(`[data-smart="true"]`); len(badges) != 2 {
 		t.Errorf("got %d Smart+ badges, want 2", len(badges))
 	}
 	s.Press("checkbox", "Use Gifts instead of Other for Gifts")
-	s.WaitFor("updated count", has(s, "Use 1 glyph"))
-	press(s, "Use 1 glyph")
+	s.WaitFor("updated count", has(s, "Use 1 icon"))
+	press(s, "Use 1 icon")
 	s.WaitFor("batch save", func() bool {
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -137,8 +150,8 @@ func TestNoServiceHidesSmartButtonsAndExplainsInDrawer(t *testing.T) {
 	s := open(t, f, "/categories")
 	s.WaitFor("the lists", has(s, "Spending"))
 	s.User.Click(s.QueryAll("header button[aria-haspopup=menu]")[0])
-	if strings.Contains(s.Text(), "Suggest glyphs with Smart+") {
-		t.Error("menu offers Smart+ glyphs without a configured service")
+	if strings.Contains(s.Text(), "Suggest icons with Smart+") {
+		t.Error("menu offers Smart+ icons without a configured service")
 	}
 
 	noService := &iconFake{

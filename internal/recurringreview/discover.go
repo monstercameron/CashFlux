@@ -60,6 +60,11 @@ func Discover(h Household) (Found, error) {
 	return out, nil
 }
 
+// statementPayee returns the payee text printed on a statement, falling back to Desc when Payee is blank.
+func statementPayee(t *domain.Transaction) string {
+	return cmp.Or(strings.TrimSpace(t.Payee), strings.TrimSpace(t.Desc))
+}
+
 // Transactions returns the household's transactions in the shape the search reads, and the
 // currencies of those it had to leave out. Transfers between own accounts are not repeating charges,
 // and what was entered for a later day has not been charged yet.
@@ -77,7 +82,9 @@ func Transactions(h Household) ([]recurdiscover.Txn, []string, error) {
 	}
 	for i := range h.Transactions {
 		t := &h.Transactions[i]
-		if t.TransferAccountID != "" || t.Amount.IsZero() || !h.Now.IsZero() && dateutil.CalendarDayUTC(t.Date).After(today) {
+		if t.TransferAccountID != "" || t.Amount.IsZero() || t.OnlyCorrects() || t.IsBalanceCheckpoint() || t.MoneyBack ||
+			domain.IsRefund(h.Links, t.ID) ||
+			!h.Now.IsZero() && dateutil.CalendarDayUTC(t.Date).After(today) {
 			continue
 		}
 		amount, rated, err := size(t.Amount, h.Rates)
@@ -88,11 +95,15 @@ func Transactions(h Household) ([]recurdiscover.Txn, []string, error) {
 			missing[t.Amount.Currency] = true
 			continue
 		}
+		payee := resolve(statementPayee(t))
+		if strings.TrimSpace(payee) == "" {
+			continue
+		}
 		direction := recurdiscover.In
 		if t.Amount.IsNegative() {
 			direction = recurdiscover.Out
 		}
-		out = append(out, recurdiscover.Txn{ID: t.ID, Date: t.Date, Payee: resolve(t.Payee),
+		out = append(out, recurdiscover.Txn{ID: t.ID, Date: t.Date, Payee: payee,
 			AmountMinor: amount.Amount, AccountID: t.AccountID, Direction: direction, Currency: h.Rates.Base})
 	}
 	return out, slices.Sorted(maps.Keys(missing)), nil
@@ -144,11 +155,12 @@ func Commitments(h Household) ([]recurdiscover.Commitment, error) {
 	}
 	for i := range h.Transactions {
 		t := &h.Transactions[i]
+		payee := statementPayee(t)
 		if itemID, ok := bills.RecurringIDFromAccount(t.BillAccountID); ok {
-			add(itemID, t.Payee)
+			add(itemID, payee)
 		}
 		for _, itemID := range linked[t.ID] {
-			add(itemID, t.Payee)
+			add(itemID, payee)
 		}
 	}
 	out := make([]recurdiscover.Commitment, 0, len(h.Recurring))

@@ -152,6 +152,9 @@ func layout() []css.GlobalRule {
 		css.GlobalMedia(css.LayerWhen, "(max-width: 20rem)", narrowButtons, css.Decls(narrowButtonLook)),
 		// On a phone the choices fill their lines, so that both edges of the page stay straight.
 		css.GlobalMedia(css.LayerWhen, ds.BelowMD, scope+" > *, "+scope+` > [data-row="true"] > *`, css.Decls("flex: 1 1 auto")),
+		// Keep removable chips compact pills on phones instead of stretching across the row.
+		css.GlobalMedia(css.LayerWhen, ds.BelowMD, scope+` > [data-row="true"] > :has(> button[id$="-remove"])`, css.Decls("flex: 0 1 auto; inline-size: fit-content; max-inline-size: 100%")),
+		css.GlobalMedia(css.LayerWhen, ds.BelowMD, scope+` :has(> button[id$="-remove"]) > button[id$="-remove"]`, css.Decls("flex: 0 0 auto")),
 		css.GlobalMedia(css.LayerWhen, ds.BelowMD, scope+" > div > button:only-of-type, "+scope+" > div > div > button:only-of-type", css.Decls("inline-size: 100%")),
 		css.GlobalMedia(css.LayerWhen, ds.BelowMD, scope+" select", css.Decls("inline-size: 100%")),
 	}

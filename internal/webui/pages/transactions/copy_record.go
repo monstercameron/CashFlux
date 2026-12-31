@@ -40,7 +40,7 @@ var recordCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.d.rule":          "Rule",
 	"web.transactions.d.rule.show":     "A rule chose it",
 	"web.transactions.d.itself":        "Chosen by",
-	"web.transactions.d.itself.show":   "CashFlux, and nobody has checked it yet",
+	"web.transactions.d.itself.show":   "Auto-categorized by CashFlux (unconfirmed)",
 	"web.transactions.d.bank":          "What the bank wrote",
 	"web.transactions.d.text":          "Description",
 	"web.transactions.d.file":          "File",
@@ -118,17 +118,17 @@ var reviewCopy = i18n.Catalog{Messages: map[string]string{
 }, Plurals: map[string]i18n.PluralForms{
 	"web.transactions.review.title": {One: "{count} transaction needs a look.", Other: "{count} transactions need a look."},
 	"web.transactions.review.all.title": {
-		One:   "{count} transaction of any date needs a look.",
-		Other: "{count} transactions of any date need a look.",
+		One:   "{count} transaction across all dates needs review.",
+		Other: "{count} transactions across all dates need review.",
 	},
 	"web.transactions.review.ready":        {One: "{count} of them has a suggestion.", Other: "{count} of them have a suggestion."},
 	"web.transactions.review.all":          {One: "Use {count}", Other: "Use all {count}"},
 	"web.transactions.review.allSure":      {One: "Use {count} sure suggestion", Other: "Use all {count} sure suggestions"},
 	"web.transactions.review.accounts":     {One: "{count} account", Other: "{count} accounts"},
 	"web.transactions.review.count":        {One: "{count} payment", Other: "{count} payments"},
-	"web.transactions.review.short.before": {One: "You filed it there {count} time", Other: "You filed it there {count} times"},
+	"web.transactions.review.short.before": {One: "Used here {count} time before", Other: "Used here {count} times before"},
 	"web.transactions.review.before": {
-		One:   "{category}, because you filed it there {count} time",
-		Other: "{category}, because you filed it there {count} times",
+		One:   "{category}, used here {count} time before",
+		Other: "{category}, used here {count} times before",
 	},
 }}

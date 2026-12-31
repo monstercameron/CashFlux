@@ -86,10 +86,10 @@ func TestPhoneAndDesktopKeepSameCashOrder(t *testing.T) {
 			s := hld.Open(t, "/", "/", func(ctx context.Context, rc *router.Context) h.Node {
 				return build(observers.WithMocks(ctx, window), rc)
 			}, page.Copy)
-			s.WaitFor("need, chart and sum", has(s, "Groceries is $38 over", "With every bill until Mar 31 paid", "How this adds up"))
+			s.WaitFor("need, chart and sum", has(s, "Groceries is $38 over", "Cash after bills: $2,466 left until Mar 31.", "How this adds up"))
 			text := s.Text()
 			needPos := strings.Index(text, "Groceries is $38 over")
-			chartPos := strings.Index(text, "With every bill until Mar 31 paid")
+			chartPos := strings.Index(text, "Cash after bills: $2,466 left until Mar 31.")
 			sumPos := strings.Index(text, "How this adds up")
 			if !(needPos >= 0 && needPos < chartPos && chartPos < sumPos) {
 				t.Fatalf("%s: expected urgent need < cash chart < How this adds up, got need=%d chart=%d sum=%d", name, needPos, chartPos, sumPos)
@@ -135,7 +135,7 @@ func TestWideWindowShowsUrgentBeforeChartAndDoesNotSayCoveredWhenLate(t *testing
 	overPos := strings.Index(text, "Joint Checking is overdrawn by $1,820.")
 	latePos := strings.Index(text, "3 payments are late, $2,010.")
 	budgetPos := strings.Index(text, "Subscriptions is $49.97 over")
-	chartPos := strings.Index(text, "With every bill until Mar 31 paid")
+	chartPos := strings.Index(text, "Cash after bills:")
 	if !(overPos >= 0 && overPos < latePos && latePos < budgetPos && budgetPos < chartPos) {
 		t.Fatalf("wrong order on wide window: overdraft=%d late=%d budget=%d chart=%d", overPos, latePos, budgetPos, chartPos)
 	}

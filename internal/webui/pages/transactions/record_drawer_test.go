@@ -375,9 +375,9 @@ func TestCompleteTransferNotFiledSplitOrPaired(t *testing.T) {
 
 	t.Run("keyboard c ignores paired transfer", func(t *testing.T) {
 		s := wideReal(t, app, "/transactions")
-		s.WaitFor("transfer row", has(s, "To Rainy Day"))
+		s.WaitFor("transfer row", has(s, "Everyday Checking → Rainy Day"))
 		for _, link := range s.QueryAll("tbody th a") {
-			if strings.Contains(link.Text(), "To Rainy Day") {
+			if strings.Contains(link.Text(), "Everyday Checking → Rainy Day") {
 				s.User.Press(link, "c")
 				break
 			}

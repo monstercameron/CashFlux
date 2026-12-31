@@ -64,6 +64,27 @@ func commandCasesPart1() map[string]cmdCase {
 				return env.host.Accounts.SetArchived(t.Context(), "a-sav", true)
 			},
 		},
+		"Accounts.MoveToBills": {
+			prepare: func(t *testing.T, env *cmdEnv) {
+				ok(t, env.app.Store().PutAccount(domain.Account{
+					ID: "a-util", Name: "City Power", Type: domain.TypeUtilities, Class: domain.ClassLiability,
+					LiabilitySign: domain.LiabilityNegativeOwed, OwnerID: domain.GroupOwnerID,
+					Currency: "USD", OpeningBalance: usd(0),
+				}))
+				ok(t, env.app.AfterReversal())
+			},
+			run: func(t *testing.T, env *cmdEnv) (kernel.Receipt, error) {
+				form, err := env.host.Accounts.BillMoveForm(t.Context(), "a-util")
+				ok(t, err)
+				move := form.Draft
+				move.RecurringID = "rec-moved-util"
+				move.Amount = usd(95_00)
+				move.NextDue = today.AddDate(0, 0, 10)
+				move.PaidFromID = "a-chk"
+				res, err := env.host.Accounts.MoveToBills(t.Context(), move)
+				return res.Receipt, err
+			},
+		},
 		"Accounts.Remove": {
 			run: func(t *testing.T, env *cmdEnv) (kernel.Receipt, error) {
 				return env.host.Accounts.Remove(t.Context(), "a-empty")
@@ -259,6 +280,35 @@ func commandCasesPart1() map[string]cmdCase {
 				return env.host.Accounts.RemindOfRenewals(t.Context(), accounts.RenewalTask{
 					Title: func(d string) string { return "Renew " + d }, Notes: "Check",
 				})
+			},
+		},
+		"Accounts.DiscardStatement": {
+			prepare: func(t *testing.T, env *cmdEnv) {
+				b := usd(1_000_00)
+				_, err := env.host.Accounts.KeepStatement(t.Context(), "a-chk", accounts.Statement{Balance: &b, Day: today})
+				ok(t, err)
+			},
+			run: func(t *testing.T, env *cmdEnv) (kernel.Receipt, error) {
+				return env.host.Accounts.DiscardStatement(t.Context(), "a-chk")
+			},
+		},
+		"Accounts.RemoveValuation": {
+			prepare: func(t *testing.T, env *cmdEnv) {
+				ok(t, env.app.Store().PutAccount(domain.Account{
+					ID: "a-home", Name: "Residence", Class: domain.ClassAsset, Type: domain.TypeProperty,
+					Currency: "USD", OpeningBalance: usd(200_000_00), BalanceAsOf: today.AddDate(0, -1, 0),
+					OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
+				}))
+				ok(t, env.app.AfterReversal())
+				_, err := env.host.Accounts.SetBalance(t.Context(), "a-home", accounts.BalanceUpdate{
+					EntryID: "val-1", Target: usd(210_000_00), Day: today.AddDate(0, 0, -2), Description: "Appraisal",
+				})
+				ok(t, err)
+			},
+			run: func(t *testing.T, env *cmdEnv) (kernel.Receipt, error) {
+				det, err := env.host.Accounts.Details(t.Context(), "a-home", 0)
+				ok(t, err)
+				return env.host.Accounts.RemoveValuation(t.Context(), "a-home", today.AddDate(0, 0, -2), det.Valuations[0].Stamp)
 			},
 		},
 		"Accounts.RepairDebt": {

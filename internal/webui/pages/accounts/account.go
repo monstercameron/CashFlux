@@ -23,7 +23,7 @@ type buttons struct {
 	id                                         string
 	edit, archived, match, transfer            bool
 	mine, everyones                            bool
-	checks, debt, invested                     bool
+	checks, debt, invested, valued             bool
 	alertPay, alertTransfer, alertTransactions bool
 }
 
@@ -31,7 +31,8 @@ func (p *page) buttons(t *rx.Track, d accounts.Details) buttons {
 	_, checks := p.check(t, d.AccountID)
 	out := buttons{
 		id: d.AccountID, edit: d.Form.CanEdit, archived: d.Archived, match: d.CanMatch, transfer: d.CanTransfer,
-		mine: d.CanBeMine(), everyones: d.CanBeEveryones(), checks: checks && !d.Archived, debt: d.Debt, invested: d.Invested() && !d.Archived,
+		mine: d.CanBeMine(), everyones: d.CanBeEveryones(), checks: checks && !d.Archived, debt: d.Debt,
+		invested: d.Invested() && !d.Archived, valued: d.Valued,
 	}
 	for _, c := range d.Concerns {
 		switch {
@@ -59,7 +60,8 @@ func (p *page) account(ctx context.Context) h.Node {
 			},
 			Sections: []design.Section{
 				section("soon", func(t *rx.Track) bool { return len(now(t).Soon) > 0 }, func(ctx context.Context) h.Node { return p.soon(ctx, now) }),
-				section("course", nil, func(ctx context.Context) h.Node { return p.course(ctx, can.debt, now) }),
+				section(courseSectionKey(can.valued), nil, func(ctx context.Context) h.Node { return p.course(ctx, can.debt, now) }),
+				section("valuations", func(t *rx.Track) bool { return len(now(t).Valuations) > 0 }, func(ctx context.Context) h.Node { return p.valuations(ctx, can, now) }),
 				section("aside", func(t *rx.Track) bool { return len(now(t).Aside) > 0 }, func(ctx context.Context) h.Node { return p.aside(ctx, now) }),
 				section("details", nil, func(ctx context.Context) h.Node { return p.particulars(ctx, now) }),
 				section("files", func(t *rx.Track) bool { return len(now(t).Documents) > 0 }, func(ctx context.Context) h.Node { return p.documents(ctx, can, now) }),
@@ -76,6 +78,13 @@ func (p *page) account(ctx context.Context) h.Node {
 // section is a part of the drawer under a heading of its own.
 func section(name string, when rx.Getter[bool], body func(context.Context) h.Node) design.Section {
 	return design.Section{Title: kit.Msg("web.accounts." + name), When: when, Body: body}
+}
+
+func courseSectionKey(valued bool) string {
+	if valued {
+		return "course.value"
+	}
+	return "course"
 }
 
 // accountAlerts is what needs attention in the account. The page behind the drawer can say the same, so the ids differ.
@@ -130,9 +139,16 @@ func (p *page) standingOf(ctx context.Context, t *rx.Track, d accounts.Details) 
 		return out
 	}
 	if d.Checked.IsZero() {
+		if d.Valued {
+			return append(out, design.Say("web.accounts.last.value.never"))
+		}
 		return append(out, design.Say("web.accounts.last.never"))
 	}
-	return append(out, design.Say("web.accounts.last", design.Word("day", design.Day(ctx, d.Checked, p.day(t)))))
+	lastKey := "web.accounts.last"
+	if d.Valued {
+		lastKey = "web.accounts.last.value"
+	}
+	return append(out, design.Say(lastKey, design.Word("day", design.Day(ctx, d.Checked, p.day(t)))))
 }
 
 // accountActions are the buttons of an account: the main one, which is what is done most often, and those beside it.
@@ -170,7 +186,11 @@ func (p *page) keepsUp(can buttons) *widgets.Action {
 	if can.archived {
 		return &widgets.Action{ID: "restore-account", Label: kit.Msg("web.accounts.restore"), OnClick: func() { p.setArchived(can.id, false) }}
 	}
-	update := p.inPlace(panel{verb: confirmVerb, id: can.id}, widgets.Action{ID: "update-account", Label: kit.Msg("web.accounts.update")})
+	label := "web.accounts.update"
+	if can.valued {
+		label = "web.accounts.value.update"
+	}
+	update := p.inPlace(panel{verb: confirmVerb, id: can.id}, widgets.Action{ID: "update-account", Label: kit.Msg(label)})
 	return &update
 }
 

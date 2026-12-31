@@ -87,6 +87,9 @@ type Records struct {
 	Snapshots []domain.BalanceSnapshot
 	// Payments has the ids of expenses that may have been payments, see Household.Payments.
 	Payments map[string]bool
+	// FlowScanned is set when scanned entries on this debt were already stored as money in or out
+	// (charges negative, payments positive) rather than following the positive-owed convention.
+	FlowScanned bool
 	// Unsynced is set while records of other devices may not have come in yet.
 	Unsynced bool
 }

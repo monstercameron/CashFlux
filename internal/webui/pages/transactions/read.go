@@ -93,6 +93,7 @@ func (p *ledger) standing(ctx context.Context, d transactions.Details) []design.
 		amount.Tone = design.Good
 		out = append(out, design.Say("web.transactions.is.in"+when, amount, payee, day))
 	default:
+		amount.Tone = design.Bad
 		out = append(out, design.Say("web.transactions.is.out"+when, amount, payee, day))
 	}
 	if d.Back != nil {
@@ -180,6 +181,12 @@ func (p *ledger) rarely(ctx context.Context, d transactions.Details, includeSpli
 			OnSelect: func() { p.setMoneyBack(ctx, d.Ref, !d.MoneyBack) },
 		})
 	}
+	if d.CanToggleAdjustment {
+		shape = append(shape, widgets.MenuEntry{
+			ID: "adjustment", Label: kit.Msg("web.transactions.do.adjustment"), Checked: rx.Const(d.Flow == transactions.Correction),
+			OnSelect: func() { p.setAdjustment(ctx, d.Ref, d.Flow != transactions.Correction) },
+		})
+	}
 	if d.Flow != transactions.Correction {
 		shape = append(shape, widgets.MenuEntry{ID: "leave", Label: kit.Msg("web.transactions.do.leave"), Checked: rx.Const(d.LeftOut), OnSelect: func() { p.leaveOut(ctx, d.Ref, !d.LeftOut) }})
 		if payment(d.Row) && !hasBillLink(d) {
@@ -196,9 +203,17 @@ func (p *ledger) rarely(ctx context.Context, d transactions.Details, includeSpli
 		reuse = append(reuse, entry("rename", func() { p.rc.Navigate("/rules?view=names&open=new&text=" + url.QueryEscape(d.BankText)) }))
 	}
 	reuse = append(reuse, leave("todo", "/todo?open=new&transaction="+at))
-	record := []widgets.MenuEntry{leave("history", "/activity?transaction="+at), entry("delete", func() { p.removeOpen(ctx, d.Ref) })}
+	delEntry := entry("delete", func() { p.removeOpen(ctx, d.Ref, false) })
+	if d.OtherSide != nil {
+		delEntry = widgets.MenuEntry{ID: "delete", Label: kit.Msg("web.transactions.do.deleteTransfer"), OnSelect: func() { p.removeOpen(ctx, d.Ref, true) }}
+	}
+	record := []widgets.MenuEntry{leave("history", "/activity?transaction="+at), delEntry}
+	return joinMenuGroups(filing, shape, reuse, record)
+}
+
+func joinMenuGroups(groups ...[]widgets.MenuEntry) []widgets.MenuEntry {
 	var out []widgets.MenuEntry
-	for _, group := range [][]widgets.MenuEntry{filing, shape, reuse, record} {
+	for _, group := range groups {
 		if len(group) == 0 {
 			continue
 		}

@@ -4,6 +4,7 @@ package custom
 
 import (
 	"context"
+	"errors"
 	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -64,16 +65,46 @@ func (p *custom) form(ctx context.Context, now pages.Row, close func()) h.Node {
 			return newest.Pages[i].Draft, saveOver(newest.Pages[i].Stamp), nil
 		},
 		Says: func(ctx context.Context, draft pages.Draft) ([]design.Sentence, error) {
-			slug, err := p.area.Address(ctx, draft.Name, draft.ID)
-			if err != nil || slug == "" || slug == now.Slug {
-				return nil, err
+			var out []design.Sentence
+			slug, slugErr := p.area.Address(ctx, draft.Name, draft.ID)
+			if slugErr == nil && slug != "" && slug != now.Slug {
+				out = append(out, design.Say("web.custom.form.address", design.Word("address", "/p/"+slug)))
 			}
-			return []design.Sentence{design.Say("web.custom.form.address", design.Word("address", "/p/"+slug))}, nil
+			opening, prevErr := p.area.PreviewOpening(ctx, draft.Opening)
+			if prevErr == nil {
+				out = append(out, previewSentences(ctx, opening)...)
+			}
+			if len(out) > 0 {
+				return out, nil
+			}
+			return nil, errors.Join(slugErr, prevErr)
 		},
 		Links:       []widgets.Action{{ID: "figures", Label: kit.Msg("web.custom.form.figures"), Href: "/studio?view=figures"}},
 		RemoveLabel: kit.Msg("web.custom.form.remove"), Removed: kit.Msg("web.custom.removed"),
 		Remove: func(ctx context.Context) (kernel.Receipt, error) { return p.area.Remove(ctx, now.ID) },
 	})
+}
+
+func previewSentences(ctx context.Context, opening pages.Opening) []design.Sentence {
+	switch opening.State {
+	case pages.Ready:
+		if len(opening.Words) == 0 {
+			return nil
+		}
+		parts := make([]design.Part, 0, len(opening.Words)+1)
+		parts = append(parts, design.Word("", i18n.T(ctx, "web.custom.form.preview")+" "))
+		parts = append(parts, written(opening.Words).Parts...)
+		out := []design.Sentence{design.Written(parts...)}
+		if missing := opening.Missing; len(missing) > 0 {
+			out = append(out, design.Say("web.custom.answer.missing", design.Word("currencies", design.Listed(ctx, missing))))
+		}
+		return out
+	case pages.Gone:
+		return []design.Sentence{design.Say("web.custom.answer.gone")}
+	case pages.Failed:
+		return []design.Sentence{design.Say("web.custom.answer.failed")}
+	}
+	return nil
 }
 
 func fieldsIn(ctx context.Context) func(*validate.TypedForm[pages.Draft]) []widgets.FormField[pages.Draft] {

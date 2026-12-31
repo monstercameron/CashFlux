@@ -25,7 +25,7 @@ func (b *books) frame(members []domain.Member) Frame {
 	out := Frame{CanEdit: b.canEdit, Currency: b.base}
 	for _, account := range b.InUse {
 		stated, known := b.Stated(account)
-		out.HasDebts = out.HasDebts || isDebt(account) || known && stated < 0
+		out.HasDebts = out.HasDebts || account.Type != domain.TypeUtilities && (isDebt(account) || known && stated < 0)
 		out.HasLoans = out.HasLoans || account.IsInstallment()
 		out.HasCards = out.HasCards || account.Type == domain.TypeCreditCard
 	}

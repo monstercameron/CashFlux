@@ -5,6 +5,7 @@ package settings
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -64,37 +65,69 @@ func secretInput[T any](model *validate.TypedForm[T], name, label, help, autocom
 	return design.TextInput(model, field, get, set)
 }
 
-// deliver gives a file to the browser. A person may still say no there, and then a backup does not
-// count.
+// deliver gives a file to the browser. Exports download straight away so async generation never
+// loses the browser's save-picker activation. Backups keep the picker when available so saying no
+// skips marking the backup as handed over, and fall back to a download when the picker is
+// unavailable or its user activation expired (ErrPermissionDenied).
 func (p *page) deliver(ctx context.Context, file settings.File, backup bool) (taken bool, err error) {
+	if !backup {
+		return downloadFile(ctx, file)
+	}
 	err = device.SaveFile(ctx, file.Data, device.SaveFileOptions{SuggestedName: file.Name, MIMEType: file.Type})
 	switch {
 	case errors.Is(err, device.ErrPickerCancelled):
 		return false, nil
+	case errors.Is(err, device.ErrUnavailable), errors.Is(err, device.ErrPermissionDenied):
+		if err = design.DownloadFile(ctx, design.PickedFile{Name: file.Name, MIME: file.Type, Data: file.Data}); err != nil {
+			return false, err
+		}
 	case err != nil:
 		return false, err
-	case backup:
-		return true, p.area.Handed(ctx, file.ID)
+	}
+	return true, p.area.Handed(ctx, file.ID)
+}
+
+func downloadFile(ctx context.Context, file settings.File) (bool, error) {
+	if err := design.DownloadFile(ctx, design.PickedFile{Name: file.Name, MIME: file.Type, Data: file.Data}); err != nil {
+		return false, err
 	}
 	return true, nil
 }
 
-// saveFile makes a file and hands it over. It says so, or that nothing was saved.
+// saveFile makes a file and hands it over. It says so, warns if attachments were left out, or says
+// that nothing was saved.
 func (p *page) saveFile(make func(context.Context) (settings.File, error)) func() {
 	return func() {
-		taken := false
+		var (
+			taken bool
+			left  []string
+			done  kit.Text
+		)
 		p.act(kit.Text{}, func(ctx context.Context) error {
 			file, err := make(ctx)
-			if err == nil {
-				taken, err = p.deliver(ctx, file, false)
+			if err != nil {
+				return err
 			}
-			return err
+			left = file.Left
+			taken, err = p.deliver(ctx, file, false)
+			if err != nil {
+				return err
+			}
+			done = fileOutcome(taken, "web.settings.file.saved")
+			if taken && len(left) > 0 {
+				names := strings.Join(left, i18n.T(ctx, "web.settings.sep"))
+				done = kit.Lit(message(ctx, "export.missing", len(left), design.Named("names", names)))
+			}
+			return nil
 		}, func() {
 			tone := widgets.ToneSuccess
-			if !taken {
+			switch {
+			case !taken:
 				tone = widgets.ToneInfo
+			case len(left) > 0:
+				tone = widgets.ToneWarning
 			}
-			p.tell(tone, fileOutcome(taken, "web.settings.file.saved"), kit.Text{}, nil)
+			p.tell(tone, done, kit.Text{}, nil)
 		})
 	}
 }

@@ -57,14 +57,18 @@ func (r *report) readLine(ctx context.Context, a askedLine) (opened, error) {
 }
 
 // sameFilters are the filters of this page that Transactions has as well.
-func (r *report) sameFilters() url.Values {
-	filters, a := url.Values{}, r.asked(rx.Untracked())
+func (a asked) sameFilters() url.Values {
+	filters := url.Values{}
 	for key, value := range map[string]string{design.MemberKey: a.member, bankKey: a.bank, kindKey: a.kind, accountKey: a.account} {
 		if value != "" {
 			filters.Set(key, value)
 		}
 	}
 	return filters
+}
+
+func (r *report) sameFilters() url.Values {
+	return r.asked(rx.Untracked()).sameFilters()
 }
 
 func (r *report) lineDrawer(ctx context.Context, page rx.Getter[reports.Page], close func()) h.Node {
@@ -87,6 +91,13 @@ func (r *report) lineRecord(ctx context.Context, page rx.Getter[reports.Page], d
 			filters.Set(key, value)
 			hasLineFilter = true
 		}
+	}
+	if now.CategoryID == reports.None {
+		side := "spending"
+		if now.Income {
+			side = "income"
+		}
+		filters.Set("side", side)
 	}
 	if hasLineFilter {
 		actions = append(actions, widgets.Action{ID: "transactions", Label: kit.Msg("web.reports.transactions"), Href: transactionsIn(page(rx.Untracked()).Span, filters)})

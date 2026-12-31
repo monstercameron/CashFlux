@@ -899,6 +899,10 @@ type Shop struct {
 Namestring
 Amountmoney.Money
 Lasttime.Time
+// IsTransfer reports that every contributing transaction behind this entry is a transfer.
+IsTransferbool
+// TransactionID is set when this entry is backed by a single contributing transaction.
+TransactionIDstring
 }
 type Source struct {
 ID, Namestring
@@ -1001,6 +1005,9 @@ TransferBills[]Bill
 Freed[]Bill
 // TransactionIDs are the ids of what the budget counted, the newest first.
 TransactionIDs[]string
+// HasTransactions reports whether any transaction or transfer contributed to the budget in
+// this period, including when offsetting purchase and refund pairs net to zero.
+HasTransactionsbool
 
 // Form is the budget as its form shows it, with the amount of this period.
 FormForm

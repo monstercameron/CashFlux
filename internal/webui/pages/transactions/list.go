@@ -153,6 +153,13 @@ func (p *ledger) baseGroups(ctx context.Context, s sheet) []design.Group {
 			shown.Count = group.Count
 			if apart[group.ID] == "" { // transfers and corrections count as nothing
 				shown.Total = &s.Groups[i].Total
+				shown.Signed = true
+				switch {
+				case group.Total.Amount.IsPositive():
+					shown.Tone = design.Good
+				case group.Total.Amount.IsNegative():
+					shown.Tone = design.Bad
+				}
 			}
 			// The largest stands open until a person chooses.
 			shown.Folded = i > 0
@@ -300,6 +307,12 @@ func (p *ledger) allDates() {
 
 // review shows what needs a look, for the same account and person.
 func (p *ledger) review() {
+	at := p.rc.Location(rx.Untracked())
+	query, _ := url.ParseQuery(at.RawQuery)
+	for _, key := range slices.Concat(verbs, seedKeys, []string{reviewKey}) {
+		query.Del(key)
+	}
+	p.returnTo = query.Encode()
 	words := without(append(timeKeys, viewKey, byKey, dayKey, pageKey)...)
 	words[reviewKey] = string(transactions.AllWaiting)
 	p.show(words)

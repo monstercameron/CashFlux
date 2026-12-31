@@ -90,7 +90,7 @@ func TestPlanEverythingNeedsAnIncome(t *testing.T) {
 		}
 	}
 	s := open(t, app, api, "/budgets")
-	s.WaitFor("what is missing", has(s, "Say what you earn, to see what is left to plan."))
+	s.WaitFor("what is missing", has(s, "Set your expected income to see what is left to plan."))
 	s.Press("link", "Set your income")
 	s.WaitFor("the income", has(s, "How you budget", "Income you count on"))
 }

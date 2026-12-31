@@ -110,7 +110,11 @@ func (s service) Move(ctx context.Context, id, neighbourID string) (kernel.Recei
 		if stored[to].ID == id {
 			return nil
 		}
-		for _, page := range pages.Reorder(stored, id, to) {
+		reordered := pages.Reorder(stored, id, to)
+		for i, page := range reordered {
+			if page.ID == stored[i].ID && page.Order == stored[i].Order {
+				continue
+			}
 			if err := kernel.Put(tx, kernel.CustomPages, page); err != nil {
 				return err
 			}
@@ -231,6 +235,9 @@ func address(name string, before domain.CustomPage, stored []domain.CustomPage) 
 // what somebody leaves as it was is not refused.
 func check(tx *kernel.Tx, page, before domain.CustomPage, stored []domain.CustomPage) error {
 	var problems kernel.Problems
+	if before.ID == "" && strings.EqualFold(strings.TrimSpace(page.ID), made.HomeID) {
+		problems.Add("id", ProblemNameTaken)
+	}
 	switch {
 	case page.Name == "":
 		problems.Add("name", ProblemName)

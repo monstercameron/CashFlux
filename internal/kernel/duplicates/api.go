@@ -233,8 +233,9 @@ type Comparison struct {
 	// Copies are the entries, in the order of Entries.
 	Copies []Copy
 	// Lines are the details of all copies side by side, whichever are ticked, in the order of the
-	// Field constants. A field in which none of them says anything has no line, and FieldReports has
-	// one only when a copy is left out of reports.
+	// Field constants. A field in which none of them says anything has no line, FieldReports has
+	// one only when a copy is left out of reports, and FieldMoneyBack has one only when a copy is
+	// marked as money back.
 	Lines []Line
 	// Ticked are the entries everything below is about, in the order of Entries.
 	Ticked []string
@@ -348,6 +349,7 @@ const (
 	FieldHolding     Field = "holding"
 	FieldBill        Field = "bill"
 	FieldReports     Field = "reports"
+	FieldMoneyBack   Field = "moneyBack"
 )
 
 // The fields that are only in Lines, because merging keeps them all.

@@ -31,7 +31,7 @@ type buttons struct {
 	edit, move, release                bool
 	target, paused, repeats, saves, on bool
 	carried, noRate                    bool
-	hasPastMonth, ended                bool
+	hasPastMonth, ended, hasOnlyTxns   bool
 	usual                              string
 	usualAmount                        money.Money
 }
@@ -46,6 +46,7 @@ func (p *plan) buttons(why budgets.Why, edit bool) buttons {
 		on: on && !why.Ended, carried: why.Form.CarryOver && !line.CarriedIn.IsZero(),
 		noRate:       line.Standing == budgets.Unknown && !line.Unusable && len(line.Missing) > 0,
 		hasPastMonth: why.HasPastMonth, ended: why.Ended,
+		hasOnlyTxns: len(why.Shops) == 0 && why.HasTransactions,
 	}
 	out.edit = edit && !why.Ended
 	out.move = out.edit && (line.Standing == budgets.OverLimit || line.Standing == budgets.ShortForBills)
@@ -88,10 +89,15 @@ func (p *plan) budget(ctx context.Context) h.Node {
 		}
 		return p.buttons(now(t), edit)
 	}, func(ctx context.Context, can buttons) h.Node {
+		nowSection := section("now", known, func(ctx context.Context, now rx.Getter[budgets.Why]) h.Node { return p.thisPeriod(ctx, now, can.edit) })
+		if can.hasOnlyTxns {
+			nowSection.Action = p.shopsAction(ctx, can, now)
+		}
+		main, actions := p.budgetActions(ctx, can, now)
 		opts := design.RecordOpts{
 			Answer: func(t *rx.Track) []design.Sentence { return p.story(ctx, now(t)) },
 			Sections: []design.Section{
-				section("now", known, func(ctx context.Context, now rx.Getter[budgets.Why]) h.Node { return p.thisPeriod(ctx, now, can.edit) }),
+				nowSection,
 				{
 					Title:  kit.Msg("web.budgets.open.shops"),
 					Action: p.shopsAction(ctx, can, now),
@@ -122,32 +128,42 @@ func (p *plan) budget(ctx context.Context) h.Node {
 				},
 				section("about", func(budgets.Why) bool { return true }, p.about),
 			},
-			More: p.rarer(ctx, can),
-		}
-		edit := widgets.Action{ID: "edit", Label: kit.Msg("web.budgets.open.edit"), OnClick: func() { p.open(panel{verb: editVerb, id: can.id}) }}
-		move := widgets.Action{ID: "move", Label: kit.Msg("web.budgets.row.move"), OnClick: func() { p.open(panel{verb: coverVerb, id: can.id}) }}
-		addRate := widgets.Action{ID: "add-rate", Label: kit.Msg("web.budgets.alert.rate.add"), Href: "/settings?view=currencies"}
-		switch {
-		case can.edit && can.noRate:
-			opts.Main, opts.Actions = &addRate, []widgets.Action{edit}
-		case can.move:
-			opts.Main, opts.Actions = &move, []widgets.Action{edit}
-		case can.edit:
-			if opts.Main = &edit; can.on {
-				opts.Actions = []widgets.Action{move}
-			}
-		}
-		if can.usual != "" {
-			opts.Actions = append(opts.Actions, widgets.Action{
-				ID:    "set-usual",
-				Label: kit.Lit(i18n.T(ctx, "web.budgets.open.setUsual", i18n.Str("amount", can.usual))),
-				OnClick: func() {
-					p.setToUsual(ctx, now(rx.Untracked()), can.usualAmount)
-				},
-			})
+			Main:    main,
+			Actions: actions,
+			More:    p.rarer(ctx, can),
 		}
 		return design.Record(ctx, opts)
 	})
+}
+
+func (p *plan) budgetActions(ctx context.Context, can buttons, now rx.Getter[budgets.Why]) (*widgets.Action, []widgets.Action) {
+	var main *widgets.Action
+	var actions []widgets.Action
+	edit := widgets.Action{ID: "edit", Label: kit.Msg("web.budgets.open.edit"), OnClick: func() { p.open(panel{verb: editVerb, id: can.id}) }}
+	move := widgets.Action{ID: "move", Label: kit.Msg("web.budgets.open.moveHere"), OnClick: func() { p.open(panel{verb: coverVerb, id: can.id}) }}
+	addRate := widgets.Action{ID: "add-rate", Label: kit.Msg("web.budgets.alert.rate.add"), Href: "/settings?view=currencies"}
+	switch {
+	case can.edit && can.noRate:
+		main, actions = &addRate, []widgets.Action{edit}
+	case can.move:
+		main, actions = &move, []widgets.Action{edit}
+	case can.edit:
+		if main = &edit; can.on {
+			actions = []widgets.Action{move}
+		}
+	}
+	if can.usual != "" {
+		actions = append(actions, widgets.Action{
+			ID: "set-usual",
+			Label: kit.Lit(i18n.T(ctx, "web.budgets.open.setUsual",
+				i18n.Str("amount", can.usual),
+				i18n.Str("month", design.Month(can.from)))),
+			OnClick: func() {
+				p.setToUsual(ctx, now(rx.Untracked()), can.usualAmount)
+			},
+		})
+	}
+	return main, actions
 }
 
 // story is how the budget stands and what brought it there.
@@ -423,7 +439,14 @@ func (p *plan) shops(ctx context.Context, now rx.Getter[budgets.Why], phone rx.G
 				}
 				row := design.Row{ID: strconv.Itoa(i), Title: name, Total: &kernel.Total{Amount: shop.Amount},
 					Facts: []design.Fact{{Text: factText}}}
-				if shop.Name != "" {
+				if shop.IsTransfer {
+					if shop.TransactionID != "" {
+						row.Href = pageOf("/transactions", "open", shop.TransactionID)
+					} else {
+						row.Href = pageOf("/transactions", "budget", why.Line.ID,
+							"from", why.Line.From.Format(time.DateOnly), "to", why.Line.To.Format(time.DateOnly))
+					}
+				} else if shop.Name != "" {
 					row.Href = pageOf("/transactions", "budget", why.Line.ID, "shop", shop.Name,
 						"from", why.Line.From.Format(time.DateOnly), "to", why.Line.To.Format(time.DateOnly))
 				}

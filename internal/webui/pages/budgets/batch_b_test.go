@@ -32,7 +32,7 @@ func TestAddBudgetFormSingleWhoseAndNoChooseOne(t *testing.T) {
 	}
 
 	s := open(t, app, api, "/budgets?open=new")
-	s.WaitFor("add form", has(s, "More choices", "Starts again"))
+	s.WaitFor("add form", has(s, "More choices", "Repeats"))
 	inDrawer(s, "More choices")
 	s.WaitFor("expanded options", has(s, "Everyone's", "Currency"))
 

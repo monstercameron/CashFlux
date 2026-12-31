@@ -41,7 +41,7 @@ func TestThePlanMayNotSayThatAllIsWellWhenTheAccountsAreShort(t *testing.T) {
 
 	spend(t, app.Fixture, "feast", "food", "", 50000)
 	s = open(t, app, api, "/budgets")
-	s.WaitFor("two things to say", has(s, "All in all you are $72 over your budgets for March 2026. Your accounts are $"))
+	s.WaitFor("two things to say", has(s, "Across all budgets, you are $72 over for March 2026. Your accounts are $"))
 	s = open(t, app, api, "/budgets?month=2026-02")
 	s.WaitFor("a month that is over", has(s, "February"))
 	if strings.Contains(s.Text(), "short until") {
@@ -73,7 +73,7 @@ func TestThePlanMayNotPromiseWhatGoalsNeed(t *testing.T) {
 
 	spend(t, app.Fixture, "feast", "food", "", 50000)
 	s = open(t, app, api, "/budgets")
-	s.WaitFor("a plan that promises nothing", has(s, "All in all you are $72 over your budgets for March 2026."))
+	s.WaitFor("a plan that promises nothing", has(s, "Across all budgets, you are $72 over for March 2026."))
 	if strings.Contains(s.Text(), "is missing until") {
 		t.Errorf("says more than it has to: %s", s.Text())
 	}

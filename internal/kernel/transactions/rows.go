@@ -68,6 +68,11 @@ func (b *books) row(h hit, f *filter) (Row, error) {
 	out.CanCategorize = !h.IsTransfer() && !h.IsBalanceCheckpoint()
 	out.CanUnfile = out.ByItself
 	out.CanEndTransfer = h.IsTransfer()
+	canPair, err := b.canPair(h.Transaction)
+	if err != nil {
+		return Row{}, err
+	}
+	out.CanTransfer = canPair && b.hasOtherTransferAccount(h.Transaction)
 	out.CanMakeTemplate = out.CanCategorize
 	out.CanAccept = out.ByItself || out.Waiting && (!b.lacksCategory(h.Transaction) || tier == TierTransfer)
 	if out.Waiting {

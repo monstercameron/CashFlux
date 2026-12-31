@@ -27,6 +27,8 @@ type source struct {
 	picture Picture
 	// short leaves out the way to the page behind the tile.
 	short bool
+	// saved is true only for saved tiles drawn on a board, never previews or starter samples.
+	saved bool
 }
 
 func (p *page) source() source { return source{area: p.Made, picture: p.Picture} }
@@ -44,7 +46,7 @@ type look struct {
 func Tile(area studio.API, picture Picture) func(ctx context.Context, id string) design.Tile {
 	return func(ctx context.Context, id string) design.Tile {
 		data := design.Read(ctx, func(ctx context.Context) (studio.Shown, error) { return area.Tile(ctx, id, studio.View{}) })
-		look := source{area: area, picture: picture}.drawn(ctx, data, true)
+		look := source{area: area, picture: picture, saved: true}.drawn(ctx, data, true)
 		return design.Tile{Title: look.title, Says: look.says, Empty: look.empty, Body: look.body}
 	}
 }
@@ -63,7 +65,7 @@ func Tiles(area studio.API, picture Picture) func(ctx context.Context, ids rx.Ge
 			}
 			return area.ShowTiles(ctx, strings.Split(key, "\x00"), studio.View{})
 		})
-		s := source{area: area, picture: picture}
+		s := source{area: area, picture: picture, saved: true}
 		return func(ctx context.Context, id string) design.Tile {
 			shown := func(t *rx.Track) (studio.Shown, bool) {
 				all, ok := batch.Get(t)
@@ -115,6 +117,7 @@ func shownTitle(ctx context.Context, title string) string {
 
 // drawn is a tile on what the kernel says it shows. Only a saved tile has a way back to its form.
 func (s source) drawn(ctx context.Context, data *design.Data[studio.Shown], saved bool) look {
+	s.saved = saved
 	language := design.Tongue(ctx)
 	return look{
 		title: kit.Fn(func(t *rx.Track) string { language(t); shown, _ := data.Get(t); return shownTitle(ctx, shown.Title) }),
@@ -139,6 +142,7 @@ func (s source) drawn(ctx context.Context, data *design.Data[studio.Shown], save
 // still is a picture of a tile.
 func (s source) still(ctx context.Context, shown studio.Shown) look {
 	s.area = nil
+	s.saved = false
 	return look{
 		title: kit.Lit(shownTitle(ctx, shown.Title)), says: rx.Const(says(ctx, shown)), empty: rx.Const(emptyText(ctx, shown, false)),
 		body: func(ctx context.Context) h.Node { return s.evidence(ctx, shown) },
@@ -179,7 +183,7 @@ func emptyShape(ctx context.Context, nothing *widgets.EmptyOpts) string {
 	if nothing == nil {
 		return ""
 	}
-	return nothing.Title.Resolve(ctx)
+	return nothing.Title.Resolve(ctx) + "\x00" + nothing.Text.Resolve(ctx)
 }
 
 // shape changes with anything in a tile or a draft, so that it is drawn or asked for again only then.
@@ -204,7 +208,11 @@ func emptyText(ctx context.Context, shown studio.Shown, saved bool) *widgets.Emp
 		}
 		return out
 	case shown.Empty:
-		return &widgets.EmptyOpts{Title: kit.Msg("web.studio.tile.empty")}
+		out := &widgets.EmptyOpts{Title: kit.Msg("web.studio.tile.empty")}
+		if len(shown.Missing) > 0 {
+			out.Text = kit.Lit(withoutText(ctx, shown.Missing))
+		}
+		return out
 	}
 	return nil
 }

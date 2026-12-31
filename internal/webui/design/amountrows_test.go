@@ -90,7 +90,7 @@ func TestFormulaInput(t *testing.T) {
 	s.WaitFor("the result", func() bool { return strings.Contains(s.Text(), "That is income") })
 	s.Fill("Formula", "income *")
 	s.WaitFor("the problem", func() bool { marks := s.QueryAll("mark"); return len(marks) == 1 && marks[0].Text() == "*" })
-	s.User.Press(s.Field("Add a figure"), "ArrowDown")
+	s.User.Press(s.Field("Insert a figure"), "ArrowDown")
 	s.WaitFor("the figures", func() bool { return len(s.QueryAll(`[role="option"]`)) == 1 })
 	s.User.Click(s.QueryAll(`[role="option"]`)[0])
 	s.WaitFor("the figure in the formula", func() bool { return strings.Contains(s.Text(), "spent_on_food") && len(s.QueryAll("mark")) == 0 })

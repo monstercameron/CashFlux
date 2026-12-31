@@ -206,3 +206,54 @@ func TestDecisions(t *testing.T) {
 		t.Error("read half a list")
 	}
 }
+
+func TestTransactionsFallbackToDescAndSkipNoiseRows(t *testing.T) {
+	h := Household{
+		Now:   day(5, 1),
+		Payee: func(s string) string { return strings.TrimSpace(s) },
+		Rates: currency.Rates{Base: "USD"},
+		Transactions: []domain.Transaction{
+			{ID: "desc-only", Payee: "  ", Desc: "Spotify Monthly", Date: day(4, 5), Amount: money.New(-999, "USD"), AccountID: "chk"},
+			{ID: "empty-both", Payee: " ", Desc: " ", Date: day(4, 5), Amount: money.New(-500, "USD"), AccountID: "chk"},
+			{ID: "empty-resolved", Payee: "IgnoredAlias", Date: day(4, 5), Amount: money.New(-500, "USD"), AccountID: "chk"},
+			{ID: "checkpoint", Payee: "Balance Checkpoint", Date: day(4, 5), Amount: money.New(-1000, "USD"), AccountID: "chk", BalanceCheckpointAt: day(4, 5)},
+			{ID: domain.AdjustmentPrefix + "1", Payee: "Balance Adjustment", Date: day(4, 5), Amount: money.New(-1000, "USD"), AccountID: "chk"},
+			{ID: "moneyback", Payee: "Store Refund", Date: day(4, 5), Amount: money.New(1000, "USD"), AccountID: "chk", MoneyBack: true},
+		},
+	}
+	h.Payee = func(s string) string {
+		if s == "IgnoredAlias" {
+			return "   "
+		}
+		return strings.TrimSpace(s)
+	}
+	got, _, err := Transactions(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].ID != "desc-only" || got[0].Payee != "Spotify Monthly" {
+		t.Fatalf("got %+v, want only desc-only with payee 'Spotify Monthly'", got)
+	}
+}
+
+func TestCommitmentsUsesDescWhenPayeeEmpty(t *testing.T) {
+	h := Household{
+		Now:   day(5, 1),
+		Payee: strings.ToUpper,
+		Rates: currency.Rates{Base: "USD"},
+		Transactions: []domain.Transaction{
+			{ID: "t1", Payee: "", Desc: "Acme Utility Co", Date: day(4, 5), Amount: money.New(-5000, "USD"), AccountID: "chk", BillAccountID: "recurring:util"},
+		},
+		Recurring: []domain.Recurring{
+			{ID: "util", Label: "Electric", Amount: money.New(-5000, "USD"), Cadence: domain.CadenceMonthly, AccountID: "chk"},
+		},
+	}
+	got, err := Commitments(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSig := recurdiscover.Signature("ACME UTILITY CO")
+	if len(got) != 1 || !slices.Equal(got[0].Signatures, []string{wantSig}) {
+		t.Fatalf("got %+v, want signature %q", got, wantSig)
+	}
+}

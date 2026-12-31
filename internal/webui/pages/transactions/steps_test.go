@@ -18,8 +18,14 @@ func TestTheListComesAfterTheTools(t *testing.T) {
 	whole := household(t)
 	s := whole.Open(t, "/transactions", "/transactions", page.Page(transactions.New(whole.Kernel)), page.Copy)
 	s.WaitFor("the list", has(s, "Corner Market", "Paint Barn"))
+	s.Rest()
 	want := s.Text()
-
+	// On phones the closed daily-spending disclosure mounts eagerly without steps and lazily
+	// under MountFolded in stepped mode; replace the full disclosure text with its summary alone.
+	if disc, sum := s.QueryAll("details#days-disclosure"), s.QueryAll("details#days-disclosure > summary"); len(disc) == 1 && len(sum) == 1 {
+		full := strings.ReplaceAll(disc[0].Text(), "\u00a0", " ")
+		want = strings.Replace(want, full, sum[0].Text(), 1)
+	}
 	app := household(t)
 	app.InSteps = true
 	s = app.Open(t, "/transactions", "/transactions", page.Page(transactions.New(app.Kernel)), page.Copy)
@@ -28,5 +34,8 @@ func TestTheListComesAfterTheTools(t *testing.T) {
 		t.Fatalf("the list was drawn with the tools:\n%s", s.Text())
 	}
 	s.Rest()
-	s.WaitFor("the same page as without steps", func() bool { return s.Text() == want })
+	s.WaitFor("the list", has(s, "Corner Market", "Paint Barn"))
+	if got := s.Text(); got != want {
+		t.Fatalf("stepped page differs:\ngot:  %q\nwant: %q", got, want)
+	}
 }

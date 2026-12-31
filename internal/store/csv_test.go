@@ -145,6 +145,63 @@ func TestTransactionsCSVFormulaNeutralizationRoundTrip(t *testing.T) {
 	}
 }
 
+func TestTransactionsCSVStrengthenedFormulaGuardRoundTrip(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{name: "leading_space", in: " =1+1", want: "' =1+1"},
+		{name: "bom_equals", in: "\ufeff=1+1", want: "'\ufeff=1+1"},
+		{name: "multiline_lf", in: "note\n=1+1", want: "'note\n=1+1"},
+		{name: "multiline_cr", in: "note\r=1+1", want: "'note\r=1+1"},
+		{name: "existing_quote_leading_space", in: "' =1+1", want: "'' =1+1"},
+		{name: "plain_multiline", in: "plain\ntext", want: "plain\ntext"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tx := domain.Transaction{
+				ID: "guard-rt", Payee: tc.in, Desc: tc.in, Note: tc.in,
+				Amount: money.New(-4525, "USD"),
+			}
+			data, err := TransactionsToCSV([]domain.Transaction{tx}, nil)
+			if err != nil {
+				t.Fatalf("export: %v", err)
+			}
+			records, err := csvReader(data).ReadAll()
+			if err != nil {
+				t.Fatalf("read exported CSV: %v", err)
+			}
+			cols := make(map[string]int, len(records[0]))
+			for i, h := range records[0] {
+				cols[h] = i
+			}
+			for _, col := range []string{"payee", "desc", "note"} {
+				if got := records[1][cols[col]]; got != tc.want {
+					t.Errorf("exported %s = %q, want %q", col, got, tc.want)
+				}
+			}
+			if got := records[1][cols["amount"]]; got != "-45.25" {
+				t.Errorf("amount = %q, want -45.25", got)
+			}
+			got, err := TransactionsFromCSV(data, "", nil)
+			if err != nil || len(got) != 1 {
+				t.Fatalf("import = %+v, err=%v; want 1 transaction", got, err)
+			}
+			if got[0].Payee != tc.in || got[0].Desc != tc.in || got[0].Note != tc.in {
+				t.Errorf("round trip = payee:%q desc:%q note:%q, want %q", got[0].Payee, got[0].Desc, got[0].Note, tc.in)
+			}
+			resilient, skipped, err := TransactionsFromCSVResilient(data, "", nil)
+			if err != nil || len(skipped) != 0 || len(resilient) != 1 {
+				t.Fatalf("resilient = %+v, skipped=%+v, err=%v", resilient, skipped, err)
+			}
+			if resilient[0].Payee != tc.in || resilient[0].Desc != tc.in || resilient[0].Note != tc.in {
+				t.Errorf("resilient round trip = payee:%q desc:%q note:%q, want %q", resilient[0].Payee, resilient[0].Desc, resilient[0].Note, tc.in)
+			}
+		})
+	}
+}
+
 func TestTransactionsCSVV2RoundTripsEveryField(t *testing.T) {
 	day, err := dateutil.ParseDate("2026-10-18")
 	if err != nil {

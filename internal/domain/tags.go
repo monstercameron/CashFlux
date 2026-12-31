@@ -16,9 +16,39 @@ const (
 	BalanceCheckpointTag = "reconciliation-checkpoint"
 	// CardPaymentTag marks an imported payment on a card whose other side is not known yet.
 	CardPaymentTag = "card-payment"
+	// LegacyAccountAdjustmentTag marks a v1 market/balance adjustment row written before BalanceCheckpointAt.
+	LegacyAccountAdjustmentTag = "account-adjustment"
+	// LegacyUtilityZeroTag marks a v1 zero-balance utility offset row.
+	LegacyUtilityZeroTag = "utility-zero-balance"
+	// LegacyOffsetTag marks a v1 offset row paired with an adjustment tag.
+	LegacyOffsetTag = "offset"
 )
 
 var systemTags = []string{ReviewTag, BalanceCheckpointTag, CardPaymentTag}
+var legacyAdjustmentTags = []string{BalanceCheckpointTag, LegacyAccountAdjustmentTag, LegacyUtilityZeroTag}
+var stripAdjustmentTags = []string{BalanceCheckpointTag, LegacyAccountAdjustmentTag, LegacyUtilityZeroTag, LegacyOffsetTag}
+
+// HasLegacyAdjustmentTag reports whether tags carry a v1 balance or market adjustment marker.
+func HasLegacyAdjustmentTag(tags []string) bool {
+	for _, tag := range tags {
+		if slices.Contains(legacyAdjustmentTags, strings.ToLower(strings.TrimSpace(tag))) {
+			return true
+		}
+	}
+	return false
+}
+
+// StripAdjustmentTags removes balance-adjustment tags while preserving all other tags.
+// Returns nil when none remain.
+func StripAdjustmentTags(tags []string) []string {
+	var out []string
+	for _, tag := range tags {
+		if !slices.Contains(stripAdjustmentTags, strings.ToLower(strings.TrimSpace(tag))) {
+			out = append(out, tag)
+		}
+	}
+	return out
+}
 
 // SystemTags returns a copy of all tags that CashFlux sets for itself.
 func SystemTags() []string { return slices.Clone(systemTags) }

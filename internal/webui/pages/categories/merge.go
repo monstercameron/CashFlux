@@ -38,6 +38,7 @@ func (p *page) merging(ctx context.Context, open record) h.Node {
 		return i18n.T(ctx, "web.categories.did.merge", design.Named("into", into.Get(t)))
 	})
 	initial := merge{FromID: from.ID, Stamp: from.Stamp, Into: categories.MergeTarget{ID: open.panel.into}, NewID: kernel.NewID()}
+	live := rx.NewEqual(initial, func(a, b merge) bool { return a == b })
 	var refused merge
 	var mergedID, mergedFrom string
 	save := func(ctx context.Context, m merge) (kernel.Receipt, error) {
@@ -72,22 +73,38 @@ func (p *page) merging(ctx context.Context, open record) h.Node {
 				}
 				return fields
 			},
-			Says: p.saysMerge, Close: done, Save: save, SaveLabel: kit.Msg("web.categories.merge.save"), Saved: saved,
+			Shown: func(m *validate.TypedForm[merge], _ []widgets.FormField[merge]) {
+				rx.WatchSync(ctx, func(t *rx.Track) { live.Set(m.Value(t)) })
+			},
+			Says: func(ctx context.Context, m merge) ([]design.Sentence, error) {
+				return p.saysMerge(ctx, m, open.choices)
+			},
+			Close:     done,
+			Save:      save,
+			SaveLabel: kit.Fn(func(t *rx.Track) string { return mergeSaveLabel(ctx, live.Get(t), open.choices) }),
+			Saved:     saved,
 		})
 	}
-	instead := func(ctx context.Context) h.Node {
+	instead := p.mergeInstead(taken, func() merge { return refused }, func() []*validate.TypedForm[merge] { return drafts }, initial, save, saved, done)
+	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+		func(ctx context.Context) h.Node { return explained(ctx, text, form) }, instead,
+	}})
+}
+
+func (p *page) mergeInstead(taken *rx.Signal[*categories.Choice], refused func() merge, drafts func() []*validate.TypedForm[merge], initial merge, save func(context.Context, merge) (kernel.Receipt, error), saved kit.Text, done func()) func(context.Context) h.Node {
+	return func(ctx context.Context) h.Node {
 		return h.Key(taken.Get, func(ctx context.Context, by *categories.Choice) h.Node {
 			if by == nil {
 				return h.Fragment()
 			}
 			return p.offer(ctx, *by, func() {
-				m := refused
+				m := refused()
 				m.Into = categories.MergeTarget{ID: by.ID}
 				p.do.Run(design.RunOpts{
 					Do:   func(ctx context.Context) (kernel.Receipt, error) { return save(ctx, m) },
 					Done: saved,
 					Then: func(kernel.Receipt) {
-						for _, draft := range drafts {
+						for _, draft := range drafts() {
 							// Or the page asks whether to give the form up. Reset would never return.
 							draft.Store().Set(initial)
 						}
@@ -97,9 +114,26 @@ func (p *page) merging(ctx context.Context, open record) h.Node {
 			})
 		})
 	}
-	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
-		func(ctx context.Context) h.Node { return explained(ctx, text, form) }, instead,
-	}})
+}
+
+func mergeSaveLabel(ctx context.Context, m merge, all []categories.Choice) string {
+	if target, ok := find(all, m.Into.ID); ok {
+		return i18n.T(ctx, "web.categories.merge.saveInto", design.Named("target", target.Name))
+	}
+	if name := strings.TrimSpace(m.Into.NewName); name != "" {
+		return i18n.T(ctx, "web.categories.merge.saveNew", design.Named("name", name))
+	}
+	return i18n.T(ctx, "web.categories.merge.save")
+}
+
+func fromNameOf(m merge, found categories.Effects, all []categories.Choice) string {
+	if found.From != "" {
+		return found.From
+	}
+	if choice, ok := find(all, m.FromID); ok {
+		return choice.Name
+	}
+	return ""
 }
 
 func (p *page) finishMerge(target, gone string) {
@@ -114,18 +148,23 @@ func (p *page) finishMerge(target, gone string) {
 }
 
 // saysMerge is what a merge changes besides the two categories, in the order listed in the design.
-func (p *page) saysMerge(ctx context.Context, m merge) ([]design.Sentence, error) {
+func (p *page) saysMerge(ctx context.Context, m merge, all []categories.Choice) ([]design.Sentence, error) {
 	found, err := p.area.TryMerge(ctx, m)
 	if err != nil {
 		return nil, err
 	}
+	var out []design.Sentence
+	if strings.TrimSpace(m.Into.NewName) != "" {
+		if fromName := fromNameOf(m, found, all); fromName != "" {
+			out = append(out, design.Say("web.categories.merge.newHint", design.Word("name", fromName)))
+		}
+	}
 	hasWarnings := len(found.Double) > 0 || len(found.Earlier) > 0 ||
 		len(found.Tax.Missing) > 0 || found.Tax.Adds != nil || found.Tax.Drops != nil
 	if found.Nothing && !hasWarnings {
-		return []design.Sentence{design.Say("web.categories.merge.nothing", design.Word("name", found.From))}, nil
+		return append(out, design.Say("web.categories.merge.nothing", design.Word("name", found.From))), nil
 	}
 	into := design.Word("into", found.Into)
-	var out []design.Sentence
 	if found.Transactions > 0 {
 		out = append(out, design.SayCount("web.categories.merge.moves", found.Transactions))
 	}

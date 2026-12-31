@@ -47,6 +47,9 @@ type API interface {
 	// for those. What is typed for the day itself after its balance was read comes on top. Only the balance of
 	// today marks the account as checked today.
 	SetBalance(ctx context.Context, accountID string, update BalanceUpdate) (kernel.Receipt, error)
+	// RemoveValuation deletes a dated market valuation from a property, vehicle, or investment
+	// account while keeping any other dated valuations intact.
+	RemoveValuation(ctx context.Context, accountID string, day time.Time, stamp kernel.Stamp) (kernel.Receipt, error)
 
 	// SetArchived puts an account away or brings it back. Its history and any default that names
 	// it stay, so restoring it restores those choices.
@@ -78,6 +81,8 @@ type API interface {
 	FinishReconciliation(ctx context.Context, accountID string, finish Finish) (Finished, error)
 	// KeepStatement stores a half done reconciliation for later.
 	KeepStatement(ctx context.Context, accountID string, statement Statement) (kernel.Receipt, error)
+	// DiscardStatement clears an unfinished statement draft while leaving all ledger entries intact.
+	DiscardStatement(ctx context.Context, accountID string) (kernel.Receipt, error)
 	// CancelReconciliation takes back the rows that were ticked and the adjustments that were
 	// booked since the form opened.
 	CancelReconciliation(ctx context.Context, accountID string, tickedIDs, bookedIDs []string) (kernel.Receipt, error)
@@ -154,6 +159,12 @@ type API interface {
 	EditInstitution(ctx context.Context, edit InstitutionEdit) (kernel.Receipt, error)
 	// RemoveInstitution deletes an institution. Its accounts keep the name as text.
 	RemoveInstitution(ctx context.Context, institutionID string) (kernel.Receipt, error)
+
+	// BillMoveForm returns pre-filled defaults for moving a legacy bill (utilities) account to Bills & recurring.
+	BillMoveForm(ctx context.Context, accountID string) (BillMoveForm, error)
+	// MoveToBills creates a recurring bill from a legacy utilities account and archives the old account
+	// in one undoable step, keeping all historical transactions in Transactions and Reports.
+	MoveToBills(ctx context.Context, move BillMove) (MovedToBill, error)
 }
 
 // GroupDraft is a new group as filled in on a form.
@@ -344,4 +355,13 @@ const (
 	ProblemFileUnnamed  = "accounts.problem.fileUnnamed"
 	ProblemFileType     = "accounts.problem.fileType"
 	ProblemFileNoRoom   = "accounts.problem.fileNoRoom"
+
+	// Problems when moving a legacy utilities account to Bills & recurring.
+	ProblemNotBill      = "accounts.problem.notBill"
+	ProblemBillName     = "accounts.problem.billName"
+	ProblemBillAmount   = "accounts.problem.billAmount"
+	ProblemBillCadence  = "accounts.problem.billCadence"
+	ProblemBillDue      = "accounts.problem.billDue"
+	ProblemBillAccount  = "accounts.problem.billAccount"
+	ProblemBillCategory = "accounts.problem.billCategory"
 )

@@ -100,12 +100,13 @@ func fileName(ctx context.Context, name string) string {
 }
 
 // cardTitle names a group with its amount, which is the same for all its entries.
+// Non-transfers keep their sign to match the queue list.
 func cardTitle(ctx context.Context, g duplicates.Group) string {
-	amount, err := g.Amount.AbsChecked()
-	if err != nil {
-		amount = g.Amount
+	text := design.AmountText(g.Amount)
+	if g.To == "" && g.Amount.IsPositive() {
+		text = "+" + text
 	}
-	return i18n.T(ctx, "web.duplicates.card", design.Named("name", nameOf(ctx, g)), i18n.Str("amount", design.AmountText(amount)))
+	return i18n.T(ctx, "web.duplicates.card", design.Named("name", nameOf(ctx, g)), i18n.Str("amount", text))
 }
 
 func accountOf(ctx context.Context, g duplicates.Group) string {
@@ -134,8 +135,27 @@ func reasons(ctx context.Context, g duplicates.Comparison) []design.Sentence {
 	}) && strings.HasPrefix(shared, "amount") {
 		out = append(out, design.Say("web.duplicates.names"))
 	}
-	return append(out, design.Say("web.duplicates.why."+string(g.Why), design.Word("file", fileName(ctx, g.File)),
-		design.Word("other", fileName(ctx, g.OtherFile)), design.Word("day", design.Day(ctx, g.Statement, g.Today))))
+	return append(out, whySentence(ctx, g))
+}
+
+func allScanned(copies []duplicates.Copy) bool {
+	return len(copies) > 0 && !slices.ContainsFunc(copies, func(c duplicates.Copy) bool {
+		return string(c.Source) != "scanned"
+	})
+}
+
+func whySentence(ctx context.Context, g duplicates.Comparison) design.Sentence {
+	key := "web.duplicates.why." + string(g.Why)
+	switch {
+	case g.Why == duplicates.WhyUnknown && allScanned(g.Copies):
+		key = "web.duplicates.why.scanned"
+	case g.Why == duplicates.WhySameFile && g.File == "":
+		key = "web.duplicates.why.sameFile.unnamed"
+	case g.Why == duplicates.WhyTwoFiles && g.File == "" && g.OtherFile == "":
+		key = "web.duplicates.why.twoFiles.unnamed"
+	}
+	return design.Say(key, design.Word("file", fileName(ctx, g.File)),
+		design.Word("other", fileName(ctx, g.OtherFile)), design.Word("day", design.Day(ctx, g.Statement, g.Today)))
 }
 
 // outcomes say what merging does to the balances and the goals, and what the entry that stays has.
@@ -209,9 +229,14 @@ func fieldName(ctx context.Context, field duplicates.Field, label string) string
 	return i18n.T(ctx, "web.duplicates.field."+string(field))
 }
 
-func valueText(ctx context.Context, v duplicates.Value, today time.Time) string {
+func valueText(ctx context.Context, field duplicates.Field, v duplicates.Value, today time.Time) string {
 	names := strings.Join(v.Names, i18n.T(ctx, "web.duplicates.sep"))
 	switch {
+	case v.On != nil && field == duplicates.FieldMoneyBack:
+		if *v.On {
+			return i18n.T(ctx, "web.duplicates.value.moneyBack")
+		}
+		return i18n.T(ctx, "web.duplicates.value.income")
 	case v.On != nil:
 		return yesNo(ctx, *v.On)
 	case !v.Day.IsZero():
@@ -247,12 +272,12 @@ func carriedText(ctx context.Context, c duplicates.Carried, today time.Time) str
 	case duplicates.CarriedCleared, duplicates.CarriedOrder:
 		return i18n.T(ctx, "web.duplicates.value.yes")
 	}
-	return valueText(ctx, c.Value, today)
+	return valueText(ctx, c.Field, c.Value, today)
 }
 
 // keptText is the same thing within the sentence that says what is kept.
 func keptText(ctx context.Context, c duplicates.Carried, today time.Time) string {
-	value := i18n.Str("value", valueText(ctx, c.Value, today))
+	value := i18n.Str("value", valueText(ctx, c.Field, c.Value, today))
 	switch c.Kind {
 	case duplicates.CarriedReceipts:
 		return carriedText(ctx, c, today)

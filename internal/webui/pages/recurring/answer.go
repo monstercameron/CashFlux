@@ -40,6 +40,10 @@ func (p *page) opening(ctx context.Context, s sheet, rev recurring.Review) *desi
 		out.Links = append(out.Links, widgets.Action{ID: "pay", Label: kit.Msg("web.recurring.link.pay"),
 			Href: "?" + url.Values{openVerb: {design.OpenNew}, wayKey: {comesIn}}.Encode()})
 	}
+	if !s.Opening.StopsOn.IsZero() && s.Opening.Case != recurring.CaseNoCash && !provenShort(s.Opening) {
+		out.Links = append(out.Links, widgets.Action{ID: "rates", Label: kit.Msg("web.recurring.answer.addRate"),
+			Href: "/settings?view=currencies"})
+	}
 	for _, need := range s.Needs {
 		if need.Kind == recurring.AccountOverdrawn || need.Kind == recurring.AccountShort {
 			out.Attention = append(out.Attention, attention(ctx, s, need))
@@ -147,23 +151,31 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 	if o.Late > 0 {
 		out = append(out, late(s))
 	}
-	switch o.Case {
-	case recurring.CaseNoCash:
+	switch {
+	case o.Case == recurring.CaseNoCash:
 		if len(o.Missing) > 0 {
 			return append(out, design.Say("web.recurring.answer.noRate", design.Word("currencies", design.Listed(ctx, o.Missing))))
 		}
 		out = append(out, design.Say("web.recurring.answer.noCash"))
-	case recurring.CaseNothingDue:
+	case o.Case == recurring.CaseNothingDue:
 		out = append(out, design.Say("web.recurring.answer.none", until))
-	case recurring.CaseRunsOut:
+	case provenShort(o):
 		out = append(out, after("web.recurring.answer.short", o.ShortAfter, amount(design.AmountText(o.Short.Amount), design.Bad), on(o.Short.Day)))
-		if o.Low.Day.After(o.Short.Day) {
+		if o.Low.Day.After(o.Short.Day) && (o.StopsOn.IsZero() || o.Low.Day.Before(o.StopsOn)) {
 			out = append(out, design.Say("web.recurring.answer.worse", amount(size(o.Low.Amount), design.Bad), on(o.Low.Day)))
 		}
-	case recurring.CaseUnderKeep:
+	case !o.StopsOn.IsZero():
+		out = append(out, stopsSentence(ctx, o, s.Today))
+	case o.ShortAccount != "":
+		out = append(out, design.Say("web.recurring.answer.accountShort",
+			design.Word("account", o.ShortAccount),
+			amount(design.AmountText(o.ShortAccountAmount), design.Bad),
+			on(o.ShortAccountDay),
+			design.Word("low", design.AmountText(o.Low.Amount))))
+	case o.Case == recurring.CaseUnderKeep:
 		out = append(out, design.Say("web.recurring.answer.tight", until, amount(design.AmountText(o.Low.Amount), design.Watch), on(o.Low.Day)),
 			design.Say("web.recurring.answer.keep", design.Word("keep", design.AmountText(o.Keep))))
-	case recurring.CaseTight:
+	case o.Case == recurring.CaseTight:
 		out = append(out, design.Say("web.recurring.answer.tight", until, amount(design.AmountText(o.Low.Amount), design.Watch), on(o.Low.Day)))
 	default:
 		if o.Late > 0 {
@@ -176,6 +188,17 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 		out = append(out, design.Say("web.recurring.answer.missing", design.Word("currencies", design.Listed(ctx, o.Missing))))
 	}
 	return out
+}
+
+func provenShort(o recurring.Opening) bool {
+	return o.Case == recurring.CaseRunsOut && (o.StopsOn.IsZero() || o.Short.Day.Before(o.StopsOn))
+}
+
+func stopsSentence(ctx context.Context, o recurring.Opening, today time.Time) design.Sentence {
+	return design.Say("web.recurring.answer.untilUnknown",
+		design.Word("day", design.Day(ctx, o.StopsOn, today)),
+		design.Word("bill", o.StopsBill),
+		design.Word("currency", o.StopsCurrency))
 }
 
 // late says how many bills are late and what they come to. While a filter hides some of them the sum

@@ -737,6 +737,11 @@ func commandCasesPart3() map[string]cmdCase {
 				return env.host.Recurring.Cancel(t.Context(), "StreamFlix")
 			},
 		},
+		"Recurring.CancelItem": {
+			run: func(t *testing.T, env *cmdEnv) (kernel.Receipt, error) {
+				return env.host.Recurring.CancelItem(t.Context(), "rec-manual")
+			},
+		},
 		"Recurring.Uncancel": {
 			prepare: func(t *testing.T, env *cmdEnv) {
 				_, err := env.host.Recurring.Cancel(t.Context(), "StreamFlix")

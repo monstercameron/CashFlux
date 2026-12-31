@@ -88,6 +88,13 @@ func (p *page) fileLists(ctx context.Context, now rx.Getter[settings.Safety]) h.
 	}
 	return h.Fragment(
 		list("backup", func(t *rx.Track) []design.Row { return p.backupRows(ctx, now(t), t) }),
+		list("other", func(*rx.Track) []design.Row {
+			var rows []design.Row
+			for _, kind := range []settings.ExportKind{settings.ExportJSON, settings.ExportAllCSV, settings.ExportTransactions, settings.ExportSQLite, settings.ExportEmergency} {
+				rows = append(rows, p.exportRow(ctx, kind))
+			}
+			return rows
+		}),
 		h.If(func(t *rx.Track) bool { return len(now(t).Copies) > 0 || p.hasBefore(t) }, func(ctx context.Context) h.Node {
 			return list("copies", func(t *rx.Track) []design.Row {
 				all := now(t)
@@ -107,13 +114,6 @@ func (p *page) fileLists(ctx context.Context, now rx.Getter[settings.Safety]) h.
 				}
 				return rows
 			})
-		}),
-		list("other", func(*rx.Track) []design.Row {
-			var rows []design.Row
-			for _, kind := range []settings.ExportKind{settings.ExportTransactions, settings.ExportSQLite, settings.ExportJSON, settings.ExportEmergency} {
-				rows = append(rows, p.exportRow(ctx, kind))
-			}
-			return rows
 		}),
 		list("app", func(t *rx.Track) []design.Row {
 			checks := design.Row{ID: checkDrawer, Title: i18n.T(ctx, "web.settings.check"), Detail: i18n.T(ctx, "web.settings.check.text"),

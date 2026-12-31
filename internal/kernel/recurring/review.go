@@ -85,6 +85,9 @@ func cloneReview(in Review) Review {
 	out.Missing = slices.Clone(in.Missing)
 	out.Dismissed = slices.Clone(in.Dismissed)
 	out.Prices = slices.Clone(in.Prices)
+	for i := range out.Prices {
+		out.Prices[i].Charges = slices.Clone(out.Prices[i].Charges)
+	}
 	out.Charging = slices.Clone(in.Charging)
 	for i := range out.Charging {
 		out.Charging[i].Total.Missing = slices.Clone(out.Charging[i].Total.Missing)
@@ -115,6 +118,9 @@ func (b records) reviewUncached(r kernel.Reader) (Review, error) {
 		finding, err := b.found(c)
 		if err != nil {
 			return out, err
+		}
+		if strings.TrimSpace(finding.Name) == "" || strings.TrimSpace(finding.Signature) == "" {
+			continue
 		}
 		if finding.Certainty == Unlikely {
 			out.Weak = append(out.Weak, finding)
@@ -197,7 +203,12 @@ func (b records) found(c recurdiscover.Candidate) (Found, error) {
 	out.Charges = slices.Grow(out.Charges, len(e.TxnIDs))
 	for _, id := range e.TxnIDs {
 		if t, ok := b.Payment(id); ok {
-			out.Charges = append(out.Charges, Seen{TransactionID: id, Payee: strings.TrimSpace(t.Payee), Day: t.Date, Amount: t.Amount})
+			out.Charges = append(out.Charges, Seen{
+				TransactionID: id,
+				Payee:         statementPayee(&t),
+				Day:           t.Date,
+				Amount:        t.Amount,
+			})
 		}
 	}
 	return b.asCharged(out)
@@ -244,9 +255,24 @@ func (b records) asCharged(f Found) (Found, error) {
 }
 
 // charging lists what still charges after it was cancelled. One last charge soon after is expected.
+// An item-scoped cancellation is skipped when an active sibling schedule shares the same name.
 func (b records) charging(cancelled []domain.SubscriptionCancellation) ([]StillCharging, error) {
+	marked := cancelwatch.Mark(b.Items, cancelled)
+	var watch []domain.SubscriptionCancellation
+	itemByCancel := make(map[string]string, len(cancelled))
+	for _, c := range cancelled {
+		if c.ItemID != "" && slices.ContainsFunc(marked, func(other domain.Recurring) bool {
+			return other.ID != c.ItemID && other.Active() && cancelwatch.SameName(other.Label, c.SubName)
+		}) {
+			continue
+		}
+		watch = append(watch, c)
+		if c.ID != "" {
+			itemByCancel[c.ID] = c.ItemID
+		}
+	}
 	var out []StillCharging
-	for _, c := range cancelwatch.StillCharging(cancelwatch.Check(cancelled, b.expensesAfter(cancelled), dateutil.WallClockUTC(b.now))) {
+	for _, c := range cancelwatch.StillCharging(cancelwatch.Check(watch, b.expensesAfter(watch), dateutil.WallClockUTC(b.now))) {
 		sum := total{sum: money.Zero(b.base())}
 		for _, charge := range c.Charges {
 			value, err := b.Value(charge)
@@ -257,7 +283,7 @@ func (b records) charging(cancelled []domain.SubscriptionCancellation) ([]StillC
 				return nil, err
 			}
 		}
-		out = append(out, StillCharging{Name: c.Name, CancelledOn: c.CancelledOn, Count: c.ChargesSince, Total: sum.total(), Last: c.LastChargeOn})
+		out = append(out, StillCharging{ItemID: itemByCancel[c.CancellationID], Name: c.Name, CancelledOn: c.CancelledOn, Count: c.ChargesSince, Total: sum.total(), Last: c.LastChargeOn})
 	}
 	return out, nil
 }
@@ -345,6 +371,9 @@ func (b records) prices(r kernel.Reader, categories []domain.Category) ([]PriceR
 	for _, c := range smartengine.CreepInOwnCurrency(smartengine.Input{Now: dateutil.WallClockUTC(b.now), Rates: b.Rates, Transactions: b.Transactions, Recurring: active}) {
 		item, _ := b.Item(c.RecurringID)
 		rise := PriceRise{ItemID: item.ID, Name: item.Label, Old: money.New(c.ExpectedMinor, c.Currency), New: money.New(c.NewMinor, c.Currency), Times: c.Cycles}
+		if rise.Charges, rise.Linked, err = b.priceEvidence(r, item.ID, c.TxnIDs); err != nil {
+			return nil, err
+		}
 		if counting := budgeting.BudgetsOfBill(item, b.Accounts, categories, budgets); len(counting) > 0 {
 			budget := counting[0]
 			start := budgeting.AmountStart(budget, b.Today, preferences.WeekStartWeekday(), preferences.PayAnchor())
@@ -356,6 +385,31 @@ func (b records) prices(r kernel.Reader, categories []domain.Category) ([]PriceR
 	}
 	slices.SortStableFunc(out, func(a, b PriceRise) int { return cmp.Compare(a.Name, b.Name) })
 	return out, nil
+}
+
+func statementPayee(t *domain.Transaction) string {
+	return cmp.Or(strings.TrimSpace(t.Payee), strings.TrimSpace(t.Desc))
+}
+
+func (b records) priceEvidence(r kernel.Reader, itemID string, txnIDs []string) ([]Seen, bool, error) {
+	charges := make([]Seen, 0, len(txnIDs))
+	for _, id := range txnIDs {
+		if t, ok := b.Payment(id); ok {
+			charges = append(charges, Seen{TransactionID: t.ID, Payee: statementPayee(&t), Day: t.Date, Amount: t.Amount})
+		}
+	}
+	paid, err := register{Book: b.Book, now: b.now}.billPayments(r, itemID)
+	if err != nil {
+		return nil, false, err
+	}
+	linked := len(charges) > 0
+	for _, ch := range charges {
+		if !paid.IDs[ch.TransactionID] {
+			linked = false
+			break
+		}
+	}
+	return charges, linked, nil
 }
 
 func decisions(r kernel.Reader) (recurringreview.Decisions, error) {

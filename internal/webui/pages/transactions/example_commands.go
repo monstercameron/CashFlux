@@ -98,13 +98,26 @@ func (e *example) MakeTransfer(_ context.Context, pair transactions.Pairing) (ke
 	})
 }
 
+func (e *example) MakeTransfers(_ context.Context, pairs []transactions.Pairing) (kernel.Receipt, error) {
+	refs := make([]transactions.Ref, 0, len(pairs))
+	for _, pair := range pairs {
+		refs = append(refs, pair.Transaction)
+	}
+	return e.change(refs, func(r *transactions.Row) {
+		r.Flow, r.Other, r.Mark, r.Waiting, r.CategoryID, r.Category = transactions.Moved, "Rainy Day Savings", transactions.NoMark, false, "", ""
+	})
+}
+
 func (e *example) EndTransfer(_ context.Context, ref transactions.Ref) (kernel.Receipt, error) {
 	return e.change([]transactions.Ref{ref}, func(r *transactions.Row) { r.Flow, r.Payee, r.Other, r.Waiting = transactions.Out, r.Other, "", true })
 }
 
 func (e *example) PreviewChange(_ context.Context, change transactions.Change) (transactions.ChangePreview, error) {
-	out := transactions.ChangePreview{Of: len(change.Transactions), Categories: choicesOf(exampleCategories), Members: choicesOf(exampleMembers)}
-	if change.CategoryID != nil || change.Cleared != nil || change.LeftOut != nil || change.MoneyBack != nil || change.MemberIDs != nil || len(change.AddTags) > 0 {
+	out := transactions.ChangePreview{
+		Of: len(change.Transactions), Categories: choicesOf(exampleCategories), Members: choicesOf(exampleMembers),
+		Accounts: []transactions.AccountChoice{{ID: "checking", Name: "Everyday Checking", Currency: "USD"}, {ID: "savings", Name: "Rainy Day Savings", Currency: "USD"}},
+	}
+	if change.CategoryID != nil || change.Cleared != nil || change.LeftOut != nil || change.MoneyBack != nil || change.Adjustment != nil || change.MemberIDs != nil || len(change.AddTags) > 0 {
 		out.Changed = out.Of
 	}
 	for _, ref := range change.Transactions {
@@ -135,6 +148,19 @@ func (e *example) SetLeftOut(_ context.Context, ref transactions.Ref, leftOut bo
 
 func (e *example) SetMoneyBack(_ context.Context, ref transactions.Ref, moneyBack bool) (kernel.Receipt, error) {
 	return e.change([]transactions.Ref{ref}, func(r *transactions.Row) { r.MoneyBack = moneyBack })
+}
+
+func (e *example) SetAdjustment(_ context.Context, ref transactions.Ref, adjustment bool) (kernel.Receipt, error) {
+	return e.change([]transactions.Ref{ref}, func(r *transactions.Row) {
+		if adjustment {
+			r.Flow, r.LeftOut, r.CategoryID, r.Category = transactions.Correction, false, "", ""
+		} else if r.Flow == transactions.Correction {
+			r.Flow = transactions.Out
+			if r.Amount.IsPositive() {
+				r.Flow = transactions.In
+			}
+		}
+	})
 }
 
 func (e *example) Templates(context.Context) ([]transactions.Template, error) {

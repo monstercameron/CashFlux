@@ -33,6 +33,13 @@ func (p *ledger) pairing(ctx context.Context, open transactions.Counterparts) h.
 		rows[i] = p.likely(ctx, open.Ref, likely)
 	}
 	if len(rows) == 0 && len(open.Accounts) == 0 {
+		if transferIneligible(open.Row, len(p.data.Peek().Choices.Accounts)) {
+			return design.EmptyState(ctx, widgets.EmptyOpts{
+				Compact: true, HeadingLevel: 3,
+				Title: kit.Msg("web.transactions.other.ineligible"),
+				Text:  kit.Msg("web.transactions.other.ineligibleText"),
+			})
+		}
 		o := widgets.EmptyOpts{
 			Compact: true, HeadingLevel: 3,
 			Title: kit.Msg("web.transactions.other.noAccounts"),
@@ -60,6 +67,18 @@ func (p *ledger) pairing(ctx context.Context, open transactions.Counterparts) h.
 			{Title: kit.Msg("web.transactions.other.make"), When: rx.Const(len(open.Accounts) > 0), Body: editor},
 		},
 	})
+}
+
+// transferIneligible reports that an empty Counterparts response is due to the row itself being
+// ineligible to pair rather than the household lacking a second active account.
+func transferIneligible(row transactions.Row, accountCount int) bool {
+	if row.CanTransfer {
+		return false
+	}
+	if row.Flow == transactions.Correction || row.Parts > 0 || row.MoneyBack || row.Back != nil || row.Amount.IsZero() {
+		return true
+	}
+	return accountCount > 1
 }
 
 // likely is an entry of another account that may be the other side, and says why.
@@ -97,6 +116,134 @@ func landingFields(m *validate.TypedForm[landing], open transactions.Counterpart
 		design.AccountAmountInput(m, widgets.Field{Name: "received", Label: kit.Msg("web.transactions.form.received"), Hidden: oneCurrency},
 			func(to landing) *money.Money { return to.received }, func(to *landing, v *money.Money) { to.received = v }, there),
 	}
+}
+
+type bulkTransferOffer struct {
+	preview         transactions.ChangePreview
+	accounts        []transactions.AccountChoice
+	mixedCurrencies bool
+}
+
+func (p *ledger) loadBulkTransfer(ctx context.Context, refs []transactions.Ref) (bulkTransferOffer, error) {
+	preview, err := p.area.PreviewChange(ctx, transactions.Change{Transactions: refs})
+	if err != nil {
+		return bulkTransferOffer{}, err
+	}
+	visible := map[string]transactions.Row{}
+	for _, group := range p.data.Peek().Groups {
+		for _, row := range group.Rows {
+			visible[row.ID] = row
+		}
+	}
+	rows := make([]transactions.Row, 0, len(refs))
+	for _, ref := range refs {
+		if row, ok := visible[ref.ID]; ok {
+			rows = append(rows, row)
+			continue
+		}
+		det, err := p.area.Transaction(ctx, ref.ID)
+		if err != nil {
+			return bulkTransferOffer{}, err
+		}
+		rows = append(rows, det.Row)
+	}
+	accounts, mixed := filterBulkAccounts(preview.Accounts, rows)
+	return bulkTransferOffer{preview: preview, accounts: accounts, mixedCurrencies: mixed}, nil
+}
+
+// filterBulkAccounts excludes accounts that already hold any selected row and accounts in an
+// incompatible currency when bulk transfer has no FX Received field.
+func filterBulkAccounts(accounts []transactions.AccountChoice, rows []transactions.Row) ([]transactions.AccountChoice, bool) {
+	if len(rows) == 0 {
+		return accounts, false
+	}
+	srcAccounts := map[string]bool{}
+	srcCurrencies := map[string]bool{}
+	var soleCurrency string
+	for _, row := range rows {
+		if row.AccountID != "" {
+			srcAccounts[row.AccountID] = true
+		}
+		if row.Amount.Currency != "" {
+			srcCurrencies[row.Amount.Currency] = true
+			soleCurrency = row.Amount.Currency
+		}
+	}
+	if len(srcCurrencies) > 1 {
+		return nil, true
+	}
+	var out []transactions.AccountChoice
+	for _, acct := range accounts {
+		if srcAccounts[acct.ID] {
+			continue
+		}
+		if soleCurrency != "" && acct.Currency != soleCurrency {
+			continue
+		}
+		out = append(out, acct)
+	}
+	return out, false
+}
+
+// bulkTransfer turns several selected transactions into transfers with one chosen account.
+func (p *ledger) bulkTransfer(ctx context.Context, refs []transactions.Ref) h.Node {
+	offers := design.Read(ctx, func(ctx context.Context) (bulkTransferOffer, error) {
+		return p.loadBulkTransfer(ctx, refs)
+	})
+	done := rx.New(false)
+	leave := func() {
+		if sel := p.activeSelection(); done.Peek() && sel != nil {
+			sel.End()
+		}
+		p.close()
+	}
+	return design.Load(ctx, design.LoadOpts[bulkTransferOffer]{Data: offers, Lines: 4, View: func(ctx context.Context, now rx.Getter[bulkTransferOffer]) h.Node {
+		return design.Anew(ctx, now, nil, func(ctx context.Context, offer bulkTransferOffer) h.Node {
+			if len(offer.accounts) == 0 {
+				return p.bulkTransferEmpty(ctx, offer)
+			}
+			return design.Editor(ctx, design.EditorOpts[landing]{
+				Close: leave, SaveLabel: kit.Msg("web.transactions.bulk.transfer"),
+				Saved: kit.Lit(design.Plural(ctx, "web.transactions.did.transfers", len(refs))),
+				Fields: func(m *validate.TypedForm[landing]) []widgets.FormField[landing] {
+					return []widgets.FormField[landing]{
+						design.ChoiceInput(m, widgets.Field{Name: "account", Label: kit.Msg("web.transactions.form.account"), Help: kit.Msg("web.transactions.bulkTransfer.help")},
+							func(to landing) string { return to.accountID }, func(to *landing, v string) { to.accountID = v }, accountOptions(offer.accounts)),
+					}
+				},
+				Save: func(ctx context.Context, to landing) (kernel.Receipt, error) {
+					pairs := make([]transactions.Pairing, len(refs))
+					for i, ref := range refs {
+						pairs[i] = transactions.Pairing{Transaction: ref, NewID: kernel.NewID(), AccountID: to.accountID}
+					}
+					rec, err := p.area.MakeTransfers(ctx, pairs)
+					if err == nil {
+						done.Set(true)
+					}
+					return rec, err
+				},
+			})
+		})
+	}})
+}
+
+func (p *ledger) bulkTransferEmpty(ctx context.Context, offer bulkTransferOffer) h.Node {
+	o := widgets.EmptyOpts{Compact: true, HeadingLevel: 3}
+	switch {
+	case offer.mixedCurrencies:
+		o.Title = kit.Msg("web.transactions.bulkTransfer.mixedTitle")
+		o.Text = kit.Msg("web.transactions.bulkTransfer.mixedText")
+	case len(offer.preview.Accounts) == 0:
+		o.Title = kit.Msg("web.transactions.other.noAccounts")
+		o.Text = kit.Msg("web.transactions.other.noAccountsText")
+	default:
+		o.Title = kit.Msg("web.transactions.bulkTransfer.noMatchTitle")
+		o.Text = kit.Msg("web.transactions.bulkTransfer.noMatchText")
+	}
+	if !offer.mixedCurrencies && p.data.Peek().CanEdit {
+		o.Actions = []widgets.Action{{ID: "add-account", Label: kit.Msg("web.transactions.other.addAccount"), Variant: kit.Primary, Href: "/accounts?open=new"}}
+	}
+	return design.EmptyState(ctx, o)
 }
 
 // linking asks what a transaction belongs to. Without a search only what is likely comes.

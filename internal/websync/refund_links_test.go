@@ -43,6 +43,14 @@ func TestInvalidRefundLinksAreRemovedOnSync(t *testing.T) {
 	}
 	turnQ := homeEdit("q", func(d *transactions.Draft) { d.ComesIn, d.MoneyBack = false, false })
 	turnP := homeEdit("p", func(d *transactions.Draft) { d.ComesIn, d.MoneyBack = true, true })
+	clearAndPair := func(id, newID string) homeDo {
+		return func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) {
+			if _, err := homeEdit(id, func(d *transactions.Draft) { d.MoneyBack = false })(ctx, h); err != nil {
+				return kernel.Receipt{}, err
+			}
+			return pair(id, newID)(ctx, h)
+		}
+	}
 
 	cases := []struct {
 		name      string
@@ -54,7 +62,7 @@ func TestInvalidRefundLinksAreRemovedOnSync(t *testing.T) {
 	}{
 		{"link and turn q", true, turnQ, false, false, false},
 		{"link and turn p", true, turnP, false, false, false},
-		{"link and q becomes transfer", true, pair("q", "qq"), false, false, false},
+		{"link and q becomes transfer", true, clearAndPair("q", "qq"), false, false, false},
 		{"link and p becomes transfer", true, pair("p", "pp"), false, false, false},
 		{"valid refund stays", true, homeEdit("p", func(d *transactions.Draft) { d.Note = "kept" }), false, true, false},
 		{"event link on transfer stays", false, pair("p", "pp"), true, false, true},

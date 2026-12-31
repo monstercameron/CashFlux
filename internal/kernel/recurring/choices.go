@@ -52,9 +52,7 @@ func (s service) Choices(ctx context.Context) (Choices, error) {
 		if err != nil {
 			return out, err
 		}
-		for _, c := range categories {
-			out.Categories = append(out.Categories, Choice{ID: c.ID, Name: c.Name})
-		}
+		out.Categories = categoryChoices(categories)
 		budgets, err := kernelread.LiveBudgets(r)
 		if err != nil {
 			return out, err
@@ -81,6 +79,26 @@ func (s service) Choices(ctx context.Context) (Choices, error) {
 		}
 		return out, nil
 	})
+}
+
+func categoryChoices(categories []domain.Category) []Choice {
+	byID := make(map[string]domain.Category, len(categories))
+	counts := make(map[string]int, len(categories))
+	for _, c := range categories {
+		byID[c.ID] = c
+		counts[strings.ToLower(strings.TrimSpace(c.Name))]++
+	}
+	out := make([]Choice, 0, len(categories))
+	for _, c := range categories {
+		name := c.Name
+		if counts[strings.ToLower(strings.TrimSpace(c.Name))] > 1 && c.ParentID != "" {
+			if parent, ok := byID[c.ParentID]; ok && strings.TrimSpace(parent.Name) != "" {
+				name = parent.Name + " › " + c.Name
+			}
+		}
+		out = append(out, Choice{ID: c.ID, Name: name, Income: c.Kind == domain.KindIncome})
+	}
+	return out
 }
 
 func (s service) Export(ctx context.Context, view View) ([]byte, error) {

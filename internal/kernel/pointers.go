@@ -51,10 +51,11 @@ var pointers = map[string]string{
 	"transactions": "accountId:accounts transferAccountId:accounts billAccountId:accounts categoryId:categories splits.categoryId:categories " +
 		"splits.memberId:members memberId:members memberIds:members goalId:goals holdingId:holdings attachments.artifactId:artifacts " +
 		"sourceDocId:documents transferGroupId:" + TransferGroups + " debtMark.coveredBy:transactions debtMark.covers{}:transactions",
-	"txnlinks":  "txnIds:transactions recurringId:recurring eventId:events",
-	"rules":     "SetCategoryID:categories SetBillAccountID:accounts SetMemberID:members",
-	"documents": "accountId:accounts memberId:members",
-	"recurring": "accountId:accounts paysAccountId:accounts categoryId:categories history.categoryId:categories history.accountId:accounts",
+	"txnlinks":         "txnIds:transactions recurringId:recurring eventId:events",
+	"rules":            "SetCategoryID:categories SetBillAccountID:accounts SetMemberID:members",
+	"documents":        "accountId:accounts memberId:members",
+	"recurring":        "accountId:accounts paysAccountId:accounts categoryId:categories history.categoryId:categories history.accountId:accounts",
+	"subcancellations": "itemId:recurring",
 	"budgets": "categoryId:categories categoryIds:categories ownerId:members linkedGoalId:goals " +
 		"recurringCover.sources.budgetId:budgets",
 	"goals": "accountId:accounts accountIds:accounts allocations.accountId:accounts contributions.accountId:accounts spent.accountId:accounts " +

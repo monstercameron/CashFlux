@@ -75,14 +75,18 @@ func MarkSnapshot(snapshot domain.BalanceSnapshot, account domain.Account) domai
 }
 
 // bookingOf reads off a row how it was booked, and whether it is a correction. maybePayment says that
-// something speaks for the row being a payment.
-func bookingOf(row domain.Transaction, maybePayment bool) (booking, domain.DebtChecks) {
+// something speaks for the row being a payment. flowScanned says that scanned rows on this account
+// were already booked as money in or out (negative charges, positive payments).
+func bookingOf(row domain.Transaction, maybePayment, flowScanned bool) (booking, domain.DebtChecks) {
 	switch {
 	case row.IsBalanceCheckpoint():
 		return asStored, domain.DebtChecksBalance
 	case strings.HasPrefix(row.ID, reconcile.AdjustmentPrefix):
 		return asStored, domain.DebtChecksStatement
 	case row.TransferGroupID != "", strings.HasPrefix(row.ID, "transfer-") && !strings.HasSuffix(row.ID, "-transaction"):
+		if flowScanned && row.Amount.IsPositive() {
+			return asFlow, ""
+		}
 		return asStored, "" // the id of a bill that booked itself has the same form, but ends in -transaction
 	case strings.HasPrefix(row.ID, repay.InterestPrefix), strings.HasPrefix(row.ID, repay.IncludedPrefix):
 		return asStored, ""
@@ -98,6 +102,12 @@ func bookingOf(row domain.Transaction, maybePayment bool) (booking, domain.DebtC
 		}
 		return asFlow, ""
 	case row.Source == domain.TxnSourceScanned && len(row.Splits) == 0 && len(row.Attachments) == 0:
+		if flowScanned {
+			if row.Amount.IsNegative() && maybePayment {
+				return unknown, ""
+			}
+			return asFlow, ""
+		}
 		return asStored, ""
 	default:
 		// A receipt, a file or the assistant may have used either way, and older entries do not say
@@ -111,7 +121,7 @@ func read(in Records, reading Reading) []entry {
 	matches := matchesOf(in.Account)
 	var balances, statements []string
 	for _, row := range in.Rows {
-		_, checks := bookingOf(row, false)
+		_, checks := bookingOf(row, false, in.FlowScanned)
 		if row.DebtMark.Of(row.ID) {
 			checks = row.DebtMark.Checks
 		}
@@ -140,7 +150,7 @@ func read(in Records, reading Reading) []entry {
 }
 
 func decide(row domain.Transaction, in Records, matches []match, balances, statements []string, reading Reading) entry {
-	booked, checks := bookingOf(row, in.Payments[row.ID])
+	booked, checks := bookingOf(row, in.Payments[row.ID], in.FlowScanned)
 	if booked == asStored {
 		return entry{read: domain.DebtTurned, checks: checks}
 	}
@@ -210,7 +220,7 @@ func turnAll(in Records) []entry {
 	entries := make([]entry, len(in.Rows))
 	for i, row := range in.Rows {
 		if !row.DebtMark.Of(row.ID) {
-			booked, checks := bookingOf(row, false)
+			booked, checks := bookingOf(row, false, in.FlowScanned)
 			entries[i] = entry{read: domain.DebtTurned, checks: checks, chosen: booked != asStored}
 		}
 	}

@@ -235,6 +235,9 @@ func (r *run) work(i int) (result, error) {
 		if s.Press == "" {
 			return result{}, errWaiting
 		}
+		if !knownDeed(s.Press) {
+			return result{}, badStep("press", ProblemChoose)
+		}
 		return result{drawn: &Shown{Kind: Steps, Button: &ButtonShown{StepID: s.ID, Press: s.Press, Title: strings.TrimSpace(s.Value)}}}, nil
 	case Former:
 		return r.earlier(i)
@@ -468,9 +471,18 @@ func (r *run) says() ([]StepShown, error) {
 		res, err := r.at(i)
 		if err == nil && res.value != nil && res.value.Unit != figures.Words {
 			one.Value, err = r.m.value(*res.value, cmp.Or(s.Line.Shown, r.m.shownAs(s.Formula)))
+			if err == nil {
+				one.Missing = union(one.Missing, res.value.Missing)
+			}
 		}
-		if err == nil && res.table {
-			one.Rows, one.Grouped, one.Columns = len(res.rows), res.grouped, res.columns
+		if err == nil {
+			if res.table {
+				one.Rows, one.Grouped, one.Columns = len(res.rows), res.grouped, res.columns
+			}
+			one.Missing = union(one.Missing, res.missing)
+			if res.drawn != nil {
+				one.Missing = union(one.Missing, res.drawn.Missing)
+			}
 		}
 		if errors.Is(err, errWaiting) {
 			one.Waits = r.waits(i)

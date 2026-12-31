@@ -28,7 +28,7 @@ func oldNormalize(raw string) string {
 			return r.Canonical
 		}
 		rest := strings.TrimSpace(s[len(r.Prefix):])
-		rest = strings.TrimLeft(rest, "*# ")
+		rest = strings.TrimLeft(rest, "*#-:—– ")
 		if cleaned := oldTidy(rest); cleaned != "" {
 			return cleaned
 		}

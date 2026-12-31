@@ -31,6 +31,7 @@ func (b *books) piles(view View) (map[TierKind][]*pile, error) {
 	if err != nil {
 		return nil, err
 	}
+	f.showCorrections = true
 	hits, err := f.find(f.days.has)
 	if err != nil {
 		return nil, err
@@ -59,6 +60,24 @@ func (b *books) piles(view View) (map[TierKind][]*pile, error) {
 		slices.SortStableFunc(list, func(x, y *pile) int {
 			return cmp.Or(cmp.Compare(len(y.hits), len(x.hits)), strings.Compare(strings.ToLower(x.payee), strings.ToLower(y.payee)), strings.Compare(x.id, y.id))
 		})
+	}
+	return out, nil
+}
+
+// waitingIDs returns the ids of every transaction currently waiting in the review queue of view,
+// in tier and pile order.
+func (b *books) waitingIDs(view View) ([]string, error) {
+	piles, err := b.piles(view)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, kind := range tiers {
+		for _, p := range piles[kind] {
+			for _, h := range p.hits {
+				out = append(out, h.ID)
+			}
+		}
 	}
 	return out, nil
 }

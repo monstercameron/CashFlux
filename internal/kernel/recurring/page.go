@@ -125,7 +125,20 @@ func (b register) coming(r kernel.Reader, page *Page) error {
 		return err
 	}
 	page.Needs, err = b.needs(r)
-	return err
+	if err != nil {
+		return err
+	}
+	if page.Opening.Case != CaseRunsOut && page.Opening.Case != CaseNoCash {
+		for _, n := range page.Needs {
+			if n.Kind == AccountShort || n.Kind == AccountOverdrawn {
+				page.Opening.ShortAccount = n.Name
+				page.Opening.ShortAccountAmount = n.Amount.Amount
+				page.Opening.ShortAccountDay = n.Day
+				break
+			}
+		}
+	}
+	return nil
 }
 
 // absent fills in the income that has not come in. Like Needs it is about the whole household, whatever the filters.

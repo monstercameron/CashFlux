@@ -99,6 +99,9 @@ Review(ctx context.Context) (Review, error)
 // Item returns everything about one item. The id is that of the item, of its bill, or of a debt
 // with a minimum payment.
 Item(ctx context.Context, id string) (Detail, error)
+// ItemOn returns everything about one item, selecting the exact scheduled occurrence on day on
+// Detail.Bill when day is non-zero and found. When day is zero it behaves like Item.
+ItemOn(ctx context.Context, id string, day time.Time) (Detail, error)
 // Choices returns what the form and the filters offer.
 Choices(ctx context.Context) (Choices, error)
 // Later suggests bills to ask another day for, the one that helps most first.
@@ -169,8 +172,11 @@ Restore(ctx context.Context, signature string) (kernel.Receipt, error)
 Confirm(ctx context.Context, name string) (kernel.Receipt, error)
 // Cancel records that subscriptions were cancelled today. Known ones get the new date.
 Cancel(ctx context.Context, names ...string) (kernel.Receipt, error)
-// Uncancel takes that back.
-Uncancel(ctx context.Context, name string) (kernel.Receipt, error)
+// CancelItem records an item-scoped cancellation for one recurring schedule without affecting
+// other schedules that share the same name.
+CancelItem(ctx context.Context, id string) (kernel.Receipt, error)
+// Uncancel takes that back by item ID when one matches, or otherwise by name.
+Uncancel(ctx context.Context, nameOrID string) (kernel.Receipt, error)
 // Ignore stops showing a detected charge as a subscription.
 Ignore(ctx context.Context, name string) (kernel.Receipt, error)
 // Unignore takes that back.
@@ -188,6 +194,8 @@ Dues[]Due
 // ToPay is what still leaves the household's cash among them, above zero, and ToCome what still
 // comes in. What is charged to a card or another account is in neither.
 ToPay, ToComekernel.Total
+// OutsideCashCount counts open, overdue, or entered bills in Dues that do not move cash (e.g. cards).
+OutsideCashCountint
 // Days are the balances of the days from today on. Overdue bills count today, also when From
 // is later.
 Days[]Balance
@@ -228,7 +236,11 @@ AccountIDstring
 // TransactionIDs are the charges it was detected from.
 TransactionIDs[]string
 }
-type Choice struct{ ID, Name, Currency string }
+type Choice struct {
+ID, Name, Currencystring
+// Income is set for income categories.
+Incomebool
+}
 type Choices struct {
 // Accounts are those that one can pay from.
 Accounts, Categories, Budgets[]Choice
@@ -302,8 +314,7 @@ dues.Due
 Accountstring
 // Way is how somebody can say that it is paid; empty when there is nothing to say.
 WayPayWay
-// TakenBack is set when the item books itself and somebody took the booking of this due date back.
-// The app leaves it to them now.
+// TakenBack is set when an auto-posting item's booking was undone, leaving it to the user.
 TakenBackbool
 // Ask is set when somebody should act now: it is late, or due within a week and paid by hand.
 Askbool
@@ -315,8 +326,7 @@ Dearerbool
 Left*money.Money
 // Over is by how much the payment was more than expected.
 Over*money.Money
-// Matched is set when the payment is a transaction that was matched to the due date, which Unmatch
-// takes apart. One that Pay booked is not: deleting the transaction makes the date due again.
+// Matched is true when matched via Unmatch; Pay bookings are undone by deleting the transaction.
 Matchedbool
 // Movable is set when this due date is the item's next open payment and can be moved or skipped.
 Movablebool
@@ -380,14 +390,11 @@ Cadencedomain.RecurringCadence
 // NextDue is the first due date that is not dealt with. It is in the past only when somebody has to
 // act on it, and zero when the item was cancelled before or has nothing more to pay (Waits).
 NextDuetime.Time
-// Month and Year are what the item comes to in the household's currency, with the sign of
-// Amount. Year is rounded once and Month is a twelfth of it. Both are nil without an exchange
-// rate.
+// Month and Year are in base currency with Amount's sign (Year rounded once, Month 1/12); nil without a rate.
 Month, Year*money.Money
 // Percent is the item's share of In or Out.
 Percentint
-// Risen is by how many percent the last price change raised it. It is 0 when it did not, and from
-// twelve months after the first charge at that price on.
+// Risen is the percent of the last price rise; 0 when none, or 12 months after the first charge at it.
 Risenint
 
 AccountID, Accountstring
@@ -466,6 +473,12 @@ LowAfter, ShortAfterstring
 Keepmoney.Money
 // Missing are the currencies of amounts that are left out for want of an exchange rate.
 Missing[]string
+// StopsOn, StopsBill and StopsCurrency name the first bill without an exchange rate.
+StopsOn, ShortAccountDaytime.Time
+StopsBill, StopsCurrencystring
+// ShortAccount, ShortAccountAmount and ShortAccountDay name the first short paying account.
+ShortAccountstring
+ShortAccountAmountmoney.Money
 }
 type Page struct {
 Todaytime.Time
@@ -548,12 +561,12 @@ OldPricemoney.Money
 type PriceRise struct {
 ItemID, Namestring
 Old, Newmoney.Money
-// Times is how many payments in a row were higher.
 Timesint
-// BudgetID is the budget the item counts towards; empty when there is none that could be
-// raised. Accepting the price can raise it from Now to After.
 BudgetID, Budgetstring
 Now, Aftermoney.Money
+// Charges are the detected payments behind this price rise, oldest first; Linked reports bill matches.
+Charges[]Seen
+Linkedbool
 }
 type Regular = dues.Regular
 type Review struct {
@@ -582,11 +595,10 @@ Daytime.Time
 Amountmoney.Money
 }
 type StillCharging struct {
-Namestring
-CancelledOntime.Time
+ItemID, Namestring
+CancelledOn, Lasttime.Time
 Countint
 Totalkernel.Total
-Lasttime.Time
 }
 type Stopped struct {
 ItemID, Namestring

@@ -77,6 +77,9 @@ func cash(b saving.Book, days int, canEdit bool) (Cash, error) {
 	if err := out.trouble(b.Trouble(f)); err != nil {
 		return out, err
 	}
+	if err := out.everydayTrouble(); err != nil {
+		return out, err
+	}
 	return out, out.payday(b, f)
 }
 
@@ -92,6 +95,35 @@ func (c *Cash) trouble(at int) (err error) {
 		c.Trouble.Amount, err = c.Trouble.Amount.NegChecked()
 	}
 	return err
+}
+
+// everydayTrouble finds the lowest day with everyday spending and, when scheduled items alone stay
+// at or above zero, the first day everyday spending pushes cash below zero.
+func (c *Cash) everydayTrouble() error {
+	if len(c.DaysWithEveryday) == 0 {
+		return nil
+	}
+	low := c.DaysWithEveryday[0]
+	for _, day := range c.DaysWithEveryday[1:] {
+		if day.Amount.Amount < low.Amount.Amount {
+			low = day
+		}
+	}
+	c.LowWithEveryday = &low
+	if c.State == CashRunsOut {
+		return nil
+	}
+	for _, day := range c.DaysWithEveryday {
+		if day.Amount.IsNegative() {
+			missing, err := day.Amount.NegChecked()
+			if err != nil {
+				return err
+			}
+			c.EverydayRunsOut = &DayAmount{Day: day.Day, Amount: missing}
+			return nil
+		}
+	}
+	return nil
 }
 
 // withEveryday takes the usual month's everyday spending off the days after the first of them. Each day is

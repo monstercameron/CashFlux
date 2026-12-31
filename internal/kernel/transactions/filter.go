@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/counted"
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -92,6 +91,7 @@ type filter struct {
 	banks             kernelread.BankBook
 	uncompared        int
 	uncomparedMissing []string
+	showCorrections   bool
 }
 
 // hit is a transaction that matches. entry holds what counts of it, and part is set when that is not
@@ -191,7 +191,7 @@ func (b *books) arrives(t domain.Transaction) bool {
 
 // byLine reports whether the view asks for something that the lines of a split can differ in.
 func (f *filter) byLine() bool {
-	return f.categories != nil || f.view.Elsewhere != "" || f.members != nil || f.budget != nil
+	return f.categories != nil || f.view.Elsewhere != "" || f.view.Side != "" || f.members != nil || f.budget != nil
 }
 
 func (f *filter) line(t domain.Transaction, kind counted.Kind, l counted.Line) bool {
@@ -203,10 +203,27 @@ func (f *filter) line(t domain.Transaction, kind counted.Kind, l counted.Line) b
 	if f.view.Elsewhere != "" && !f.elsewhere(kind, l) {
 		return false
 	}
+	if f.view.Side != "" && !f.side(kind, l) {
+		return false
+	}
 	if f.members != nil && !f.forMember(t, l.Split) {
 		return false
 	}
 	return f.budget == nil || f.budget.line(t, l)
+}
+
+func (f *filter) side(kind counted.Kind, l counted.Line) bool {
+	if l.Own.IsZero() && l.Value.IsZero() {
+		return false
+	}
+	switch f.view.Side {
+	case SideSpending:
+		return kind == counted.Spent
+	case SideIncome:
+		return kind == counted.Income
+	default:
+		return false
+	}
 }
 
 func (f *filter) elsewhere(kind counted.Kind, l counted.Line) bool {
@@ -239,16 +256,17 @@ func (f *filter) forMember(t domain.Transaction, split domain.CategorySplit) boo
 func (f *filter) fits(t domain.Transaction) (bool, error) {
 	v, account := f.view, f.b.account[t.AccountID]
 	switch {
-	case f.accounts != nil && !f.accounts[t.AccountID] && (!f.debts[t.ID] || t.IsTransfer()) && (t.BillAccountID == "" || !f.accounts[t.BillAccountID]),
+	case f.accounts != nil && !f.accounts[t.AccountID] && (!f.debts[t.ID] || t.IsTransfer()) && (t.BillAccountID == "" || t.IsTransfer() || !f.accounts[t.BillAccountID]),
 		v.BankID != "" && bankChoice(f.banks, account).ID != v.BankID,
 		v.Kind != "" && account.Type != v.Kind,
 		v.ImportID != "" && t.SourceDocID != v.ImportID,
 		v.Source != "" && t.Source != v.Source,
 		v.Flow != "" && flowOf(t) != v.Flow,
+		v.Flow == "" && !f.showCorrections && t.OnlyCorrects(),
 		f.event != nil && !f.event[t.ID],
 		f.bill != nil && !f.bill[t.ID],
 		f.budget != nil && !f.budget.rows[t.ID],
-		(f.categories != nil || f.view.Elsewhere != "") && (t.IsTransfer() || t.OnlyCorrects()),
+		(f.categories != nil || f.view.Elsewhere != "" || f.view.Side != "") && (t.IsTransfer() || t.OnlyCorrects()),
 		v.Shop != "" && (t.IsTransfer() || !strings.EqualFold(f.b.payee(t), strings.TrimSpace(v.Shop))):
 		return false, nil
 	}
@@ -493,47 +511,4 @@ func listed(h hit) (money.Money, error) {
 		}
 	}
 	return total, nil
-}
-
-// budgetScope is what counts toward a budget.
-type budgetScope struct {
-	domain.Budget
-	accounts map[string]domain.Account
-	covers   map[string]bool
-	ledger   budgeting.NettedLedger
-	rows     map[string]bool
-}
-
-// budgetScope returns an empty scope when the budget is gone, so that nothing matches.
-func (b *books) budgetScope(id string, within days) (*budgetScope, error) {
-	budget, ok, err := kernel.Get(b.r, kernel.Budgets, id)
-	if err != nil {
-		return nil, err
-	}
-	scope := &budgetScope{Budget: budget, accounts: b.account, rows: map[string]bool{}}
-	if !ok {
-		return scope, nil
-	}
-	scope.covers = categorytree.DescendantsOfAll(b.categories, budget.TrackedCategoryIDs())
-	all, err := b.txns()
-	if err != nil {
-		return nil, err
-	}
-	scope.ledger = budgeting.WithAccountOwners(budgeting.NewNettedLedgerAsOf(all, b.today, b.links), b.accounts)
-	start, end := within.from, within.to
-	if end.IsZero() {
-		end = time.Date(9999, time.December, 31, 0, 0, 0, 0, time.UTC)
-	}
-	for _, t := range budgeting.Contributing(budget, scope.ledger, start, end.AddDate(0, 0, 1), scope.tracks) {
-		scope.rows[t.ID] = true
-	}
-	return scope, nil
-}
-
-func (s *budgetScope) tracks(categoryID string) bool {
-	return s.TracksCategory(categoryID) || s.covers[categoryID]
-}
-
-func (s *budgetScope) line(t domain.Transaction, l counted.Line) bool {
-	return budgeting.CountsLine(s.Budget, t, domain.CategorySplit{CategoryID: l.CategoryID, MemberID: l.Split.MemberID}, s.accounts[t.AccountID], s.covers)
 }

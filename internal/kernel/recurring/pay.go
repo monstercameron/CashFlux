@@ -257,7 +257,7 @@ func checkMarkTarget(tx *kernel.Tx, bill Bill) error {
 	if err != nil {
 		return err
 	}
-	if acc.Archived || acc.Class != domain.ClassLiability || acc.DueDayOfMonth <= 0 || acc.MinPayment.IsZero() {
+	if acc.Archived || acc.Class != domain.ClassLiability || acc.Type == domain.TypeUtilities || acc.DueDayOfMonth <= 0 || acc.MinPayment.IsZero() {
 		return problem("account", ProblemAccount)
 	}
 	return nil

@@ -15,6 +15,7 @@ func needing(r transactions.Row) transactions.Row {
 	isPay := payment(r)
 	r.NoCategory = r.CategoryID == "" && r.Parts == 0 && isPay
 	r.CanCategorize = isPay
+	r.CanTransfer = isPay && r.Parts == 0 && !r.MoneyBack && r.Back == nil && !r.Amount.IsZero()
 	r.CanMakeTemplate = isPay
 	r.CanEndTransfer = r.Flow == transactions.Moved
 	r.CanUnfile = r.ByItself

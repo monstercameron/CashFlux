@@ -44,12 +44,12 @@ func (b *books) color(id string) string {
 // share says how much of its side a category is, and how that is spread over what is in it.
 func (v *viewed) share(out *Category) error {
 	whole := v.sides[out.Kind]
-	if out.Activity == Active && whole.amount > 0 && len(whole.missing) == 0 {
+	if out.Activity == Active && whole.amount > 0 && len(whole.missing) == 0 && out.Total.Amount.Amount <= whole.amount {
 		percent, err := money.MulDiv(out.Total.Amount.Amount, hundred, whole.amount, money.RoundHalfAwayFromZero)
 		if err != nil {
 			return err
 		}
-		out.Percent = int(min(percent, hundred)) // more than all of it when others went against it
+		out.Percent = int(percent)
 	}
 	if v.below[out.ID] == 0 {
 		return nil

@@ -49,7 +49,11 @@ func (p *page) side(ctx context.Context, now rx.Getter[categories.Page], kind ca
 		Groups: func(t *rx.Track) []design.Group {
 			page, side := now(t), of(t)
 			shows := showing{canEdit: page.CanEdit, all: p.loadedSearch.Get(t) != "", unfolded: p.unfolded(t)}
-			group := design.Group{ID: string(kind), Fixed: true, Title: title.Getter(ctx)(t), Note: i18n.T(ctx, "web.categories.since"), Total: &side.Total}
+			note := i18n.T(ctx, "web.categories.since")
+			if shows.all {
+				note = i18n.T(ctx, "web.categories.since.filtered."+string(kind))
+			}
+			group := design.Group{ID: string(kind), Fixed: true, Title: title.Getter(ctx)(t), Note: note, Total: &side.Total}
 			for _, category := range side.Categories {
 				group.Rows = append(group.Rows, p.row(ctx, shows, category))
 			}
@@ -58,7 +62,11 @@ func (p *page) side(ctx context.Context, now rx.Getter[categories.Page], kind ca
 					group.Rows = append(group.Rows, design.Row{ID: id, Href: href, Title: i18n.T(ctx, "web.categories.row."+id), Total: &of.Total})
 				}
 			}
-			rest("none", pageOf("/transactions", "category", "none", "from", page.Since.Format(dayWord), "to", page.Today.Format(dayWord)), side.Without)
+			sideName := "spending"
+			if kind == categories.Income {
+				sideName = "income"
+			}
+			rest("none", pageOf("/transactions", "category", "none", "side", sideName, "from", page.Since.Format(dayWord), "to", page.Today.Format(dayWord)), side.Without)
 			rest("elsewhere."+string(kind), pageOf("/transactions", "elsewhere", string(kind), "from", page.Since.Format(dayWord), "to", page.Today.Format(dayWord)), side.Elsewhere)
 			return []design.Group{group}
 		},
@@ -152,11 +160,15 @@ func (p *page) menu(ctx context.Context, now func() categories.Category) []widge
 	entry := func(id string, do func()) widgets.MenuEntry {
 		return widgets.MenuEntry{ID: id, Label: kit.Msg("web.categories.do." + id), OnSelect: do}
 	}
+	deleteKey := "delete"
+	if now().Used {
+		deleteKey = "mergeRemove"
+	}
 	return []widgets.MenuEntry{
 		entry("edit", func() { p.open(panel{verb: editVerb, id: now().ID}) }),
 		entry("merge", func() { p.open(panel{verb: mergeVerb, id: now().ID}) }),
 		entry("addIn", func() { p.open(panel{verb: openVerb, id: design.OpenNew, partOf: now().ID}) }),
-		entry("delete", func() { p.remove(ctx, now()) }),
+		{ID: "delete", Label: kit.Msg("web.categories.do." + deleteKey), OnSelect: func() { p.remove(ctx, now()) }},
 	}
 }
 

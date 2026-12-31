@@ -26,19 +26,29 @@ import (
 	"github.com/monstercameron/CashFlux/internal/textutil"
 )
 
-// Mark returns the items with CancelledOn filled in for those that somebody cancelled. Subscriptions
-// are detected, so a cancellation knows the name and not the item.
+// Mark returns the items with CancelledOn filled in for those that somebody cancelled.
+// Item-scoped cancellations (ItemID != "") mark only the matching item; legacy
+// cancellations without ItemID match by name.
 func Mark(items []domain.Recurring, cancelled []domain.SubscriptionCancellation) []domain.Recurring {
 	if len(cancelled) == 0 {
 		return items
 	}
-	days := make(map[string]time.Time, len(cancelled))
+	byID := make(map[string]time.Time)
+	byName := make(map[string]time.Time)
 	for _, c := range cancelled {
-		days[nameKey(c.SubName)] = c.CancelledOn
+		if c.ItemID != "" {
+			byID[c.ItemID] = c.CancelledOn
+		} else {
+			byName[nameKey(c.SubName)] = c.CancelledOn
+		}
 	}
 	out := make([]domain.Recurring, len(items))
 	for i, item := range items {
-		item.CancelledOn = days[nameKey(item.Label)]
+		if on, ok := byID[item.ID]; ok {
+			item.CancelledOn = on
+		} else {
+			item.CancelledOn = byName[nameKey(item.Label)]
+		}
 		out[i] = item
 	}
 	return out

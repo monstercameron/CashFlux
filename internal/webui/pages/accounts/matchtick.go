@@ -9,6 +9,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -17,15 +18,24 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
+const (
+	matchFilterAll    = "all"
+	matchFilterOpen   = "open"
+	matchFilterTicked = "ticked"
+)
+
 // ticking is the list of transactions to find on the statement.
 func (m *match) ticking(ctx context.Context) h.Node {
 	matches := func(t *rx.Track) bool { return m.now(t).Matches }
+	query := rx.New("")
+	status := rx.New(matchFilterAll)
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
 			return m.status(ctx, func(ctx context.Context, now accounts.Reconciliation) string {
@@ -40,9 +50,11 @@ func (m *match) ticking(ctx context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return notice(t) != "" }, func(context.Context) h.Node { return quiet(notice) })
 		},
 		func(context.Context) h.Node {
-			return h.If(func(t *rx.Track) bool { return m.now(t).AllFit }, m.tickAll)
+			return h.If(func(t *rx.Track) bool {
+				return m.now(t).AllFit && strings.TrimSpace(query.Get(t)) == "" && status.Get(t) != matchFilterTicked
+			}, m.tickAll)
 		},
-		m.list,
+		func(ctx context.Context) h.Node { return m.list(ctx, query, status) },
 		func(context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return m.now(t).Later > 0 }, func(ctx context.Context) h.Node {
 				return quiet(func(t *rx.Track) string {
@@ -53,9 +65,20 @@ func (m *match) ticking(ctx context.Context) h.Node {
 		},
 		m.sums,
 		func(ctx context.Context) h.Node {
-			return h.Div(design.Button(ctx, kit.ButtonOpts{
-				Common: kit.Common{ID: "restart", Disabled: m.do.IsBusy}, Label: kit.Msg("web.accounts.match.restart"), Variant: kit.Ghost, OnClick: m.restart,
-			}))
+			return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
+				func(ctx context.Context) h.Node {
+					return design.Button(ctx, kit.ButtonOpts{
+						Common: kit.Common{ID: "restart", Disabled: m.do.IsBusy}, Label: kit.Msg("web.accounts.match.restart"), Variant: kit.Ghost, OnClick: m.restart,
+					})
+				},
+				func(ctx context.Context) h.Node {
+					return h.If(func(t *rx.Track) bool { return m.now(t).Resumed }, func(ctx context.Context) h.Node {
+						return design.Button(ctx, kit.ButtonOpts{
+							Common: kit.Common{ID: "discard", Disabled: m.do.IsBusy}, Label: kit.Msg("web.accounts.match.discard"), Variant: kit.Ghost, OnClick: m.discard,
+						})
+					})
+				},
+			}})
 		},
 		func(ctx context.Context) h.Node {
 			return m.buttons(ctx, func(context.Context) h.Node {
@@ -107,7 +130,8 @@ const ticksAtOnce = 100
 
 // list keeps the order it opened with, so that a line does not move away when it is ticked. What was
 // ticked before comes first, then what is left. A transaction that is no longer up to the last day leaves.
-func (m *match) list(ctx context.Context) h.Node {
+// Search and status filtering run over every row before the display cap applies.
+func (m *match) list(ctx context.Context, query, status *rx.Signal[string]) h.Node {
 	// wanted are the ticks somebody pressed that the kernel has not saved yet. Pressing quickly must
 	// not make earlier ones flicker.
 	wanted := rx.NewEqual(map[string]bool{}, maps.Equal[map[string]bool, map[string]bool])
@@ -116,19 +140,37 @@ func (m *match) list(ctx context.Context) h.Node {
 	limit, hidden := rx.New(ticksAtOnce), rx.New(0)
 	var order []string
 	var list h.ElRef
+	hasAny := func(t *rx.Track) bool { return len(m.now(t).Open)+len(m.now(t).Ticked) > 0 }
+	isFiltered := func(t *rx.Track) bool { return normalizeSearch(query.Get(t)) != "" || status.Get(t) != matchFilterAll }
+	setQuery := func(text string) {
+		if query.Peek() != text {
+			limit.Set(ticksAtOnce)
+			query.Set(text)
+		}
+	}
+	setStatus := func(next string) {
+		if status.Peek() != next {
+			limit.Set(ticksAtOnce)
+			status.Set(next)
+		}
+	}
 	showMore := func() {
 		next := len(rows.Peek())
 		limit.Update(func(n int) int { return n + ticksAtOnce })
 		rx.AfterCommit(ctx, func() { list.Find(fmt.Sprintf(`[data-line="%d"]`, next)).Closest(`[role="option"]`).Focus() })
 	}
+	ticked := func(t *rx.Track) map[string]bool { return setOf(idsOf(m.now(t).Ticked)) }
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		var all []accounts.StatementRow
-		order, all = inOrder(order, m.now(t))
-		shown := min(limit.Get(t), len(all))
-		hidden.Set(len(all) - shown)
-		rows.Set(all[:shown])
+		now := m.now(t)
+		order, all = inOrder(order, now)
+		saved := setOf(idsOf(now.Ticked))
+		q, mode := normalizeSearch(query.Get(t)), status.Get(t)
+		matched := filterRows(ctx, all, saved, q, mode)
+		shown := min(limit.Get(t), len(matched))
+		hidden.Set(len(matched) - shown)
+		rows.Set(matched[:shown])
 	})
-	ticked := func(t *rx.Track) map[string]bool { return setOf(idsOf(m.now(t).Ticked)) }
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		saved, waiting := ticked(t), maps.Clone(wanted.Get(t))
 		maps.DeleteFunc(waiting, func(id string, on bool) bool { return saved[id] == on })
@@ -142,37 +184,19 @@ func (m *match) list(ctx context.Context) h.Node {
 		selected.Set(ids)
 		wanted.Set(waiting)
 	})
-	press := func(ids []string) {
-		saved, chosen := ticked(rx.Untracked()), setOf(ids)
-		change := map[bool][]string{}
-		for _, row := range rows.Peek() {
-			on, before := chosen[row.ID], saved[row.ID]
-			if pressed, waits := wanted.Peek()[row.ID]; waits {
-				before = pressed
-			}
-			if on != before {
-				change[on] = append(change[on], row.ID)
-			}
-		}
-		for on, changed := range change {
-			m.want(wanted, changed, on)
-			m.clear(on, changed, func() { m.forget(wanted, changed) })
-		}
-	}
+	press := func(ids []string) { m.pressTicks(rows.Peek(), ticked(rx.Untracked()), wanted, ids) }
 	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
+		func(context.Context) h.Node {
+			return h.If(hasAny, func(ctx context.Context) h.Node {
+				return m.filterBar(ctx, query, status, setQuery, setStatus)
+			})
+		},
 		func(context.Context) h.Node {
 			return m.whatToTick(func(t *rx.Track) bool { return len(rows.Get(t)) > 0 })
 		},
 		func(ctx context.Context) h.Node {
 			return h.Div(h.Ref(&list), design.Ticks(), design.Anew(ctx, rows.Get, slices.Equal[[]accounts.StatementRow], func(ctx context.Context, rows []accounts.StatementRow) h.Node {
-				// A list box to choose from must have a choice, or a screen reader has nothing to say about it.
-				if len(rows) == 0 {
-					return quiet(kit.Msg("web.accounts.match.nothing").Getter(ctx))
-				}
-				return widgets.List(ctx, widgets.ListOpts{
-					Common: kit.Common{ID: "ticks", Disabled: func(t *rx.Track) bool { return !m.now(t).CanEdit }}, Label: kit.Msg("web.accounts.match.list"), Divided: true,
-					Selection: widgets.SelectMultiple, Selected: selected, OnSelect: press, Items: m.items(ctx, rows),
-				})
+				return m.rowsView(ctx, rows, selected, press, isFiltered)
 			}))
 		},
 		func(context.Context) h.Node {
@@ -186,6 +210,111 @@ func (m *match) list(ctx context.Context) h.Node {
 			})
 		},
 	}})
+}
+
+func (m *match) pressTicks(rows []accounts.StatementRow, saved map[string]bool, wanted *rx.Signal[map[string]bool], ids []string) {
+	chosen := setOf(ids)
+	change := map[bool][]string{}
+	for _, row := range rows {
+		on, before := chosen[row.ID], saved[row.ID]
+		if pressed, waits := wanted.Peek()[row.ID]; waits {
+			before = pressed
+		}
+		if on != before {
+			change[on] = append(change[on], row.ID)
+		}
+	}
+	for on, changed := range change {
+		m.want(wanted, changed, on)
+		m.clear(on, changed, func() { m.forget(wanted, changed) })
+	}
+}
+
+func (m *match) filterBar(ctx context.Context, query, status *rx.Signal[string], setQuery, setStatus func(string)) h.Node {
+	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Between: true, Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
+		func(ctx context.Context) h.Node {
+			return kit.SearchField(ctx, kit.SearchFieldOpts{
+				Common:      kit.Common{ID: "ticks-search", AriaLabel: kit.Msg("web.accounts.match.find")},
+				Placeholder: kit.Msg("web.accounts.match.find"), Value: query, Clearable: true,
+				OnInput: setQuery, OnSearch: setQuery,
+			})
+		},
+		func(ctx context.Context) h.Node {
+			return design.Segmented(ctx, kit.SegmentedOpts{
+				Common: kit.Common{ID: "ticks-filter"}, Label: kit.Msg("web.accounts.match.filter"), Value: status,
+				Options:  design.WordOptions("web.accounts.match.filter.", matchFilterAll, matchFilterOpen, matchFilterTicked),
+				OnChange: setStatus,
+			})
+		},
+	}})
+}
+
+func (m *match) rowsView(ctx context.Context, rows []accounts.StatementRow, selected *rx.Signal[[]string], press func([]string), isFiltered rx.Getter[bool]) h.Node {
+	// A list box to choose from must have a choice, or a screen reader has nothing to say about it.
+	if len(rows) == 0 {
+		key := "web.accounts.match.nothing"
+		if isFiltered(rx.Untracked()) {
+			key = "web.accounts.match.filter.none"
+		}
+		return quiet(kit.Msg(key).Getter(ctx))
+	}
+	return widgets.List(ctx, widgets.ListOpts{
+		Common: kit.Common{ID: "ticks", Disabled: func(t *rx.Track) bool { return !m.now(t).CanEdit }}, Label: kit.Msg("web.accounts.match.list"), Divided: true,
+		Selection: widgets.SelectMultiple, Selected: selected, OnSelect: press, Items: m.items(ctx, rows),
+	})
+}
+
+func filterRows(ctx context.Context, all []accounts.StatementRow, saved map[string]bool, q, mode string) []accounts.StatementRow {
+	if q == "" && mode == matchFilterAll {
+		return all
+	}
+	out := make([]accounts.StatementRow, 0, len(all))
+	for _, row := range all {
+		isTicked := saved[row.ID]
+		if mode == matchFilterOpen && isTicked || mode == matchFilterTicked && !isTicked {
+			continue
+		}
+		if !rowMatchesQuery(ctx, row, q) {
+			continue
+		}
+		out = append(out, row)
+	}
+	return out
+}
+
+// normalizeSearch folds case and typographic minus/word-joiner characters so pasted and typed queries match.
+func normalizeSearch(text string) string {
+	text = strings.TrimSpace(strings.ToLower(text))
+	text = strings.ReplaceAll(text, "\u2212", "-")
+	return strings.ReplaceAll(text, "\u2060", "")
+}
+
+func rowMatchesQuery(ctx context.Context, row accounts.StatementRow, q string) bool {
+	if q == "" {
+		return true
+	}
+	if strings.Contains(strings.ToLower(row.Payee), q) ||
+		strings.Contains(strings.ToLower(row.Description), q) ||
+		strings.Contains(strings.ToLower(nameOf(ctx, row)), q) {
+		return true
+	}
+	numQ := q
+	if after, signed := strings.CutPrefix(q, "+"); signed {
+		if !row.Amount.IsPositive() {
+			return false
+		}
+		numQ = after
+	}
+	if numQ == "" {
+		return false
+	}
+	full := normalizeSearch(design.FullAmount(row.Amount))
+	short := normalizeSearch(design.AmountText(row.Amount))
+	raw := row.Amount.Format(currency.Decimals(row.Amount.Currency))
+	plainQ := strings.ReplaceAll(numQ, ",", "")
+	return strings.Contains(full, numQ) ||
+		strings.Contains(short, numQ) ||
+		strings.Contains(raw, plainQ)
 }
 
 func (m *match) whatToTick(some rx.Getter[bool]) h.Node {
@@ -294,5 +423,12 @@ func (m *match) restart() {
 			return m.page.area.CancelReconciliation(ctx, m.id, idsOf(now.Ticked), now.BookedIDs)
 		},
 		Done: kit.Msg("web.accounts.match.restarted"), Then: func(kernel.Receipt) { m.step.Set(stepStatement) },
+	})
+}
+
+func (m *match) discard() {
+	m.do.Run(design.RunOpts{
+		Do:   func(ctx context.Context) (kernel.Receipt, error) { return m.page.area.DiscardStatement(ctx, m.id) },
+		Done: kit.Msg("web.accounts.match.discarded"), Then: func(kernel.Receipt) { m.page.back() },
 	})
 }

@@ -34,10 +34,16 @@ func (t Transaction) NeedsCategory(exists func(categoryID string) bool) bool {
 // that entry apart from one somebody typed.
 const AdjustmentPrefix = "reconcile-adjust-"
 
+// IsLegacyAdjustment reports whether t is a v1 balance or market adjustment saved with
+// adjustment tags and ExcludeFromReports before BalanceCheckpointAt existed.
+func (t Transaction) IsLegacyAdjustment() bool {
+	return t.ExcludeFromReports && t.CategoryID == "" && !t.HasSplits() && !t.IsTransfer() && !t.MoneyBack && HasLegacyAdjustmentTag(t.Tags)
+}
+
 // CorrectsBalance reports whether a transaction only makes a balance right: somebody said what it is, or
 // the account was made to match its statement. Nobody is asked for its category.
 func (t Transaction) CorrectsBalance() bool {
-	return t.IsBalanceCheckpoint() || strings.HasPrefix(t.ID, AdjustmentPrefix)
+	return t.IsBalanceCheckpoint() || strings.HasPrefix(t.ID, AdjustmentPrefix) || t.IsLegacyAdjustment()
 }
 
 // OnlyCorrects reports whether a transaction corrects a balance and is no spending and no income. The entry that makes

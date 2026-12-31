@@ -226,7 +226,7 @@ func TestChangeSeveralOnRealRecords(t *testing.T) {
 	s := real(t, app, "/transactions")
 	s.WaitFor("the list", has(s, "Corner Market"))
 	s.Press("button", "Select")
-	s.Press("button", "Select all")
+	s.Press("button", "Select all 3")
 	s.Press("button", "Change")
 	s.WaitFor("the form", has(s, "Change 3 transactions"))
 	s.Press("radio", "Yes")

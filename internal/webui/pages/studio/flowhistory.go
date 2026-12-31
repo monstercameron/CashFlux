@@ -6,6 +6,7 @@ import (
 	"context"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -40,7 +41,11 @@ func (p *page) history(ctx context.Context, now rx.Getter[workflows.Runs], older
 				for i, run := range did.Runs {
 					rows[i] = runRow(ctx, run, did.Today)
 					rows[i].Facts = append([]design.Fact{{Text: rows[i].Title}}, rows[i].Facts...)
-					rows[i].Title, rows[i].Href = flowName(ctx, run.WorkflowID, run.Name), showFlow(run.WorkflowID).href()
+					if run.Deleted {
+						rows[i].Title = i18n.T(ctx, "web.studio.flow.deletedName")
+					} else {
+						rows[i].Title, rows[i].Href = flowName(ctx, run.WorkflowID, run.Name), showFlow(run.WorkflowID).href()
+					}
 				}
 				return rows
 			}})

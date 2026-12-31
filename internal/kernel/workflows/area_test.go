@@ -613,3 +613,85 @@ func TestWorkflowMessagesFormatAmountsWithCurrencyInBothLanguages(t *testing.T) 
 		}
 	})
 }
+
+func TestCopyWorkflowStartsOff(t *testing.T) {
+	on := flow("on-flow", workflow.TriggerManual, todo("Save more"))
+	on.Name = "Enabled flow"
+	off := flow("off-flow", workflow.TriggerManual, todo("Review bills"))
+	off.Name, off.Enabled = "Disabled flow", false
+	_, api := members(t, on, off)
+
+	for _, tc := range []struct {
+		id, name string
+	}{
+		{"on-flow", "Enabled flow"},
+		{"off-flow", "Disabled flow"},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			twin := formOf(t, api, workflows.Seed{CopyID: tc.id})
+			if twin.Draft.ID == "" || twin.Draft.ID == tc.id {
+				t.Errorf("copy kept or cleared id: %q", twin.Draft.ID)
+			}
+			if twin.Draft.Name != tc.name {
+				t.Errorf("got name %q, want %q", twin.Draft.Name, tc.name)
+			}
+			if twin.Stamp != "" {
+				t.Errorf("expected empty stamp, got %q", twin.Stamp)
+			}
+			if twin.Draft.On {
+				t.Errorf("copied workflow started on: %+v", twin.Draft)
+			}
+		})
+	}
+}
+
+func TestRunMarksDeletedWorkflow(t *testing.T) {
+	temp := flow("temp", workflow.TriggerManual, todo("Check fees"))
+	temp.Name = "Temp flow"
+	live := flow("live", workflow.TriggerManual, todo("Check rent"))
+	live.Name = "Live flow"
+	f, api := members(t, temp, live)
+
+	must[workflows.Ran](t)(api.Run(t.Context(), "temp", "run-temp"))
+	must[workflows.Ran](t)(api.Run(t.Context(), "live", "run-live"))
+
+	byWorkflow := func(t *testing.T) map[string]workflows.Run {
+		t.Helper()
+		history := must[workflows.Runs](t)(api.Runs(t.Context(), 10))
+		out := make(map[string]workflows.Run, len(history.Runs))
+		for _, r := range history.Runs {
+			out[r.WorkflowID] = r
+		}
+		return out
+	}
+
+	runs := byWorkflow(t)
+	if runs["temp"].Deleted || runs["temp"].Name != "Temp flow" || runs["live"].Deleted || runs["live"].Name != "Live flow" {
+		t.Fatalf("before delete: got temp=%+v live=%+v", runs["temp"], runs["live"])
+	}
+
+	receipt := must[kernel.Receipt](t)(api.Remove(t.Context(), "temp"))
+	runs = byWorkflow(t)
+	if !runs["temp"].Deleted || runs["temp"].Name != "" {
+		t.Errorf("after delete: temp run should be marked deleted with empty name, got %+v", runs["temp"])
+	}
+	if runs["live"].Deleted || runs["live"].Name != "Live flow" {
+		t.Errorf("after delete: live run changed unexpectedly: %+v", runs["live"])
+	}
+
+	if _, err := f.Kernel.Undo(t.Context(), receipt); err != nil {
+		t.Fatalf("undo remove: %v", err)
+	}
+	runs = byWorkflow(t)
+	if runs["temp"].Deleted || runs["temp"].Name != "Temp flow" {
+		t.Errorf("after undo: temp run should be restored, got %+v", runs["temp"])
+	}
+
+	draft := formOf(t, api, workflows.Seed{}).Draft
+	draft.Name = "Draft only"
+	draft.Actions = []workflows.Action{{Kind: workflows.ActionCreateTask, Title: "Preview task"}}
+	tried := must[workflows.Run](t)(api.Try(t.Context(), draft))
+	if tried.Deleted {
+		t.Errorf("try on unsaved draft should not be marked deleted: %+v", tried)
+	}
+}

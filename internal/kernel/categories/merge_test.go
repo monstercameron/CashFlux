@@ -345,3 +345,66 @@ func TestMergeNamesLatestChangedMonth(t *testing.T) {
 		t.Fatalf("Earlier = %+v, want %+v", got.Earlier, want)
 	}
 }
+
+func TestMergeHandlesNullAndMalformedMergeMap(t *testing.T) {
+	readMerges := func(t *testing.T, f *kerneltest.Fixture) string {
+		t.Helper()
+		return must[string](t)(kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (string, error) {
+			v, _, err := kernel.Stored(r, kernel.Values, kernel.MergesKey)
+			return v, err
+		}))
+	}
+
+	t.Run("literal null does not panic and preserves undo redo", func(t *testing.T) {
+		f, api := empty(t)
+		kerneltest.Seed(t, f, kernel.Categories, spending("from", "From", ""), spending("into", "Into", ""))
+		f.Store.Write(t, "appkv", kernel.MergesKey, "null")
+		before := f.Store.Dump()
+
+		merged := do(t, api, merge(t, api, "from", categories.MergeTarget{ID: "into"}))
+		afterMerge := f.Store.Dump()
+		if got := readMerges(t, f); got != `{"from":"into"}` {
+			t.Fatalf("merges map = %q, want %q", got, `{"from":"into"}`)
+		}
+
+		undo := must[kernel.Receipt](t)(f.Undo(t.Context(), merged.Receipt))
+		if !reflect.DeepEqual(f.Store.Dump(), before) {
+			t.Fatal("undo did not restore store after merge over literal null")
+		}
+		must[kernel.Receipt](t)(f.Undo(t.Context(), undo))
+		if !reflect.DeepEqual(f.Store.Dump(), afterMerge) {
+			t.Fatal("redo did not restore merged store")
+		}
+	})
+
+	t.Run("whitespace merge map initializes cleanly", func(t *testing.T) {
+		f, api := empty(t)
+		kerneltest.Seed(t, f, kernel.Categories, spending("from", "From", ""), spending("into", "Into", ""))
+		f.Store.Write(t, "appkv", kernel.MergesKey, "   ")
+
+		do(t, api, merge(t, api, "from", categories.MergeTarget{ID: "into"}))
+		if got := readMerges(t, f); got != `{"from":"into"}` {
+			t.Fatalf("merges map = %q, want %q", got, `{"from":"into"}`)
+		}
+	})
+
+	for _, raw := range []string{"{broken", `["a","b"]`, "42"} {
+		t.Run("malformed "+raw, func(t *testing.T) {
+			f, api := empty(t)
+			kerneltest.Seed(t, f, kernel.Categories, spending("from", "From", ""), spending("into", "Into", ""))
+			f.Store.Write(t, "appkv", kernel.MergesKey, raw)
+			before := f.Store.Dump()
+
+			_, err := api.Merge(t.Context(), merge(t, api, "from", categories.MergeTarget{ID: "into"}))
+			if err == nil {
+				t.Fatalf("expected error for malformed merge map %q", raw)
+			}
+			if !strings.Contains(err.Error(), "categories: read category merges:") {
+				t.Fatalf("unexpected error for malformed merge map %q: %v", raw, err)
+			}
+			if !reflect.DeepEqual(f.Store.Dump(), before) {
+				t.Fatalf("malformed merge map %q left store modified", raw)
+			}
+		})
+	}
+}

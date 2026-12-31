@@ -18,7 +18,7 @@ var Copy = i18n.Catalog{Messages: design.JoinTexts(pageWords, drawerWords), Plur
 	"web.recurring.group.own":         {One: "{count} payment, {own} of them you make yourself", Other: "{count} payments, {own} of them you make yourself"},
 	"web.recurring.group.none":        {One: "{count} payment, made without you", Other: "{count} payments, all made without you"},
 	"web.recurring.group.more":        {One: "Show {count} more", Other: "Show {count} more"},
-	"web.recurring.do.all":            {One: "All {count} are paid", Other: "All {count} are paid"},
+	"web.recurring.do.all":            {One: "Mark {count} paid (no transaction)", Other: "Mark all {count} paid (no transactions)"},
 	"web.recurring.did.all":           {One: "{count} bill marked as paid", Other: "{count} bills marked as paid"},
 	"web.recurring.group.moreLate":    {One: "Show {count} more late payment", Other: "Show {count} more late payments"},
 	"web.recurring.dearer.more":       {One: "{count} more costs more", Other: "{count} more cost more"},
@@ -67,6 +67,8 @@ var Copy = i18n.Catalog{Messages: design.JoinTexts(pageWords, drawerWords), Plur
 		One: "Came in {count} time, {often}. The amount has changed and is {amount} now. Last {last}.", Other: "Came in {count} times, {often}. The amount has changed and is {amount} now. Last {last}."},
 	"web.recurring.seen.changed": {
 		One: "{count} payment, {often}. The price has changed and is {amount} now. Last {last}.", Other: "{count} payments, {often}. The price has changed and is {amount} now. Last {last}."},
+	"web.recurring.calendar.cardsOnly": {
+		One: "{count} card charge scheduled in {month} ($0 from cash accounts).", Other: "{count} card charges scheduled in {month} ($0 from cash accounts)."},
 }}
 
 var pageWords = map[string]string{
@@ -95,16 +97,19 @@ var pageWords = map[string]string{
 	"web.recurring.need.short":            "{name} may be short by {amount} {day}.",
 	"web.recurring.need.short.after":      "{name} may be short by {amount} {day}, after {bill}.",
 
-	"web.recurring.answer.enough":      "Everything due until {day} is covered, with at least {amount} left.",
-	"web.recurring.answer.tight":       "Everything due until {day} is covered, but only {amount} is left {on}.",
-	"web.recurring.answer.keep":        "You want to keep {keep}.",
-	"web.recurring.answer.short":       "You will be {amount} short {on}.",
-	"web.recurring.answer.short.after": "You will be {amount} short {on}, after {bill}.",
-	"web.recurring.answer.worse":       "It gets down to {amount} below zero {on}.",
-	"web.recurring.answer.noRate":      "Your cash is in {currencies}, and there is no exchange rate. Add one to see whether there is enough.",
-	"web.recurring.answer.noCash":      "Add a checking, savings or cash account to see whether there is enough.",
-	"web.recurring.answer.none":        "Nothing is due until {day}.",
-	"web.recurring.answer.missing":     "That leaves out amounts in {currencies}, which have no exchange rate.",
+	"web.recurring.answer.enough":       "Everything due until {day} is covered, with at least {amount} left.",
+	"web.recurring.answer.tight":        "Everything due until {day} is covered, but only {amount} is left {on}.",
+	"web.recurring.answer.keep":         "You want to keep {keep}.",
+	"web.recurring.answer.short":        "You will be {amount} short {on}.",
+	"web.recurring.answer.short.after":  "You will be {amount} short {on}, after {bill}.",
+	"web.recurring.answer.worse":        "It gets down to {amount} below zero {on}.",
+	"web.recurring.answer.noRate":       "Your cash is in {currencies}, and there is no exchange rate. Add one to see whether there is enough.",
+	"web.recurring.answer.noCash":       "Add a checking, savings or cash account to see whether there is enough.",
+	"web.recurring.answer.none":         "Nothing is due until {day}.",
+	"web.recurring.answer.accountShort": "{account} will be {amount} short {on} (combined household cash stays at least {low}).",
+	"web.recurring.answer.untilUnknown": "Covered until {day}, when {bill} ({currency}) has no exchange rate.",
+	"web.recurring.answer.addRate":      "Add exchange rate",
+	"web.recurring.answer.missing":      "That leaves out amounts in {currencies}, which have no exchange rate.",
 
 	"web.recurring.group.late":         "Late",
 	"web.recurring.group.until-income": "Until {income}, {to}",
@@ -137,7 +142,7 @@ var pageWords = map[string]string{
 	"web.recurring.fact.skipped":    "Left out {day}",
 	"web.recurring.fact.left":       "{amount} left",
 	"web.recurring.fact.failed":     "CashFlux has not recorded this yet. Open it to see whether its account is still right.",
-	"web.recurring.fact.next":       "Next {day}",
+	"web.recurring.fact.next":       "Next: {day}",
 	"web.recurring.fact.nothing":    "Nothing left to pay {day}",
 
 	"web.recurring.fact.waits.paidOff":  "{debt} is paid off",
@@ -205,6 +210,7 @@ var pageWords = map[string]string{
 	"web.recurring.day.due":              "Due that day",
 	"web.recurring.dearer.title":         "Costs more than last time",
 	"web.recurring.month.title":          "Each month",
+	"web.recurring.month.titleAll":       "Each month (whole household)",
 	"web.recurring.month.in":             "Comes in",
 	"web.recurring.month.out":            "Goes out",
 	"web.recurring.month.says":           "{out} goes out and {in} comes in, in an average month.",

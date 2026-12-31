@@ -32,9 +32,17 @@ type Details struct {
 	Row
 	// Debt is set when the account is money owed.
 	Debt bool
+	// Valued is set for market-valued accounts (property, vehicle, or investment).
+	Valued bool
 	// Standing says in what sense the account holds its amount, or nil when that is not known.
 	Standing *Standing
-	Form     Form
+	// Valuations is the newest-first market valuation history for Valued accounts.
+	Valuations []Valuation
+	// TotalGain and TotalGainBPS report overall unrealized market change from opening value to
+	// the latest valuation, excluding cash transfers on investment accounts.
+	TotalGain    *money.Money
+	TotalGainBPS *int64
+	Form         Form
 	// Concerns are what needs attention in this account, worst first.
 	Concerns []Concern
 
@@ -109,6 +117,9 @@ func (d Details) Flow() Ways { return waysOf(d.In, d.Out) }
 
 // Transfers says whether transfers brought or took money this month.
 func (d Details) Transfers() Ways { return waysOf(d.Brought, d.Took) }
+
+// CanPayOff reports whether the account belongs on Debt payoff. Legacy utilities accounts are bills, not debts.
+func (d Details) CanPayOff() bool { return d.Debt && !d.Archived && d.Type != domain.TypeUtilities }
 
 // Standing is what an account comes to in the words of a person. Kind says which side of zero is meant, so
 // Amount is never below it.
@@ -277,6 +288,9 @@ func (b *books) details(account domain.Account, own []domain.Transaction, months
 		}
 	}
 	if err := b.month(account, own, &out); err != nil {
+		return Details{}, err
+	}
+	if err := b.valuations(account, own, &out); err != nil {
 		return Details{}, err
 	}
 	out.Aside = slices.Clone(b.asideIn(account))

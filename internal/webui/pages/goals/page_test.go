@@ -96,7 +96,7 @@ func TestConcerns(t *testing.T) {
 		"late":          {late, "New laptop was meant for Dec 15 and is $320 short.", "Move to Jan 31, 2027"},
 		"late, no plan": {noPlan, "New laptop was meant for Dec 15 and is $320 short.", "Choose a new day"},
 		"late bill":     {bill, "New laptop was meant for Dec 15 and is $320 short.", "See the bill"},
-		"overbooked":    {goals.Concern{Kind: goals.ConcernOverbooked, AccountID: "club", Account: "Holiday Club", Amount: usd(600_00), Free: usd(520_00)}, "Your goals have set aside $600 in Holiday Club, which holds $520.", "Put it right"},
+		"overbooked":    {goals.Concern{Kind: goals.ConcernOverbooked, AccountID: "club", Account: "Holiday Club", Amount: usd(600_00), Free: usd(520_00)}, "Your goals have set aside $600 in Holiday Club, which holds $520.", "Review goals in this account"},
 		"shared":        {goals.Concern{Kind: goals.ConcernShared, Count: 2, Amount: usd(900_00), Free: usd(410_00)}, "2 goals need more than the $410 left in a typical future month after bills, spending, and debt payments.", "Change the order"},
 		"unrated":       {goals.Concern{Kind: goals.ConcernUnrated, Currencies: []string{"CHF"}, Count: 2}, "There is no exchange rate for CHF, so 2 goals are not counted.", "Add rate"},
 	} {

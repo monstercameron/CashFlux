@@ -84,8 +84,8 @@ func meter(m rx.Getter[Meter], id, labelledBy string) h.Node {
 		h.BindAttr("aria-description", func(t *rx.Track) string { return m(t).MarkerText }),
 		h.BindAttr("title", func(t *rx.Track) string { return m(t).MarkerText }),
 		h.Div(meterWindow.Sheet(), fills(id), h.Div(meterFill.Sheet(), h.BindAttr("data-tone", func(t *rx.Track) string {
-			// Up to the limit it is ink like the others.
-			if now := m(t); !now.Limit || now.Tone != Bad {
+			// Up to the limit it is ink like the others, unless already over at <= 100% (e.g. negative limit).
+			if now := m(t); !now.Limit || now.Tone != Bad || now.Percent <= 100 {
 				return string(now.Tone)
 			}
 			return ""
@@ -93,6 +93,9 @@ func meter(m rx.Getter[Meter], id, labelledBy string) h.Node {
 			css.BindPercent("--c-value", percent(func(m Meter) int { return m.Percent })))),
 		h.If(limit, func(context.Context) h.Node {
 			return h.Fragment(h.Div(meterOver.Sheet(), h.Data("over", ""), css.BindPercent("--c-over", func(t *rx.Track) float64 {
+				if now := m(t); now.Tone == Bad && now.Percent <= 100 {
+					return 100 - 100*limitAt
+				}
 				return meterOverWidth(m(t).Percent)
 			})), h.Div(meterLimit.Sheet()))
 		}),

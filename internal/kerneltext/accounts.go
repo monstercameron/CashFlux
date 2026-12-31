@@ -6,6 +6,13 @@ package kerneltext
 var accounts = texts{
 	"accounts.archive":                  "Archive",
 	"accounts.restore":                  "Restore",
+	"accounts.problem.notBill":          "Only legacy bill accounts can be moved to Bills & recurring.",
+	"accounts.problem.billName":         "Give the bill a name.",
+	"accounts.problem.billAmount":       "Enter a bill amount greater than zero in this account's currency.",
+	"accounts.problem.billCadence":      "Choose how often this bill repeats.",
+	"accounts.problem.billDue":          "Pick the next due date.",
+	"accounts.problem.billAccount":      "Choose an active checking, savings, cash, or card account in the same currency.",
+	"accounts.problem.billCategory":     "Choose an expense category, or leave it blank.",
 	"accounts.problem.hasTransactions":  "This account still has transactions. An archived account keeps them. To delete it, move or delete those transactions first.",
 	"accounts.problem.hasSales":         "Investments were sold in this account, and your taxes need those sales. An archived account keeps them. To delete it, take the sales back first.",
 	"accounts.problem.defaultArchived":  "An archived account cannot be a default account. Choose another one.",

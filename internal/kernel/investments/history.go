@@ -51,15 +51,21 @@ type window struct {
 // is converted once, so that no cent is lost however many payments there were.
 func (b *books) history(w window, days []time.Time) (history, error) {
 	set := make(map[string]bool, len(w.accounts))
+	acctByID := make(map[string]domain.Account, len(w.accounts))
 	for _, account := range w.accounts {
 		set[account.ID] = true
+		acctByID[account.ID] = account
 	}
 	entries := make(map[string][]entry, len(w.accounts))
 	stated := ledger.StatedBalances(w.adjustment)
 	days = append(slices.Clone(days), w.from, b.today)
 	for i := range b.transactions {
 		txn := &b.transactions[i]
-		if day := dayOf(txn.Date); set[txn.AccountID] && !day.After(b.today) {
+		acct, ok := acctByID[txn.AccountID]
+		if !ok || !ledger.Countable(acct, txn.Amount) {
+			continue
+		}
+		if day := dayOf(txn.Date); !day.After(b.today) {
 			e := entry{day: day, amount: txn.Amount.Amount, kind: b.kindOf(txn, stated(*txn), set)}
 			entries[txn.AccountID] = append(entries[txn.AccountID], e)
 			if e.kind == paid && day.After(w.from) {

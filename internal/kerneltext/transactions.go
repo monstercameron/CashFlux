@@ -35,6 +35,7 @@ var transactions = texts{
 	"transactions.problem.splitZero":        "Every part needs an amount of more than zero.",
 	"transactions.problem.splitBalance":     "A transfer or a balance correction cannot be split.",
 	"transactions.problem.pairSame":         "Both sides are in the same account. Choose another account.",
+	"transactions.problem.pairAmbiguous":    "More than one entry on that account matches this amount. Pair this transaction on its own.",
 	"transactions.problem.pairTaken":        "One of these already belongs to another transfer. Choose another one.",
 	"transactions.problem.pairWay":          "Both of these go the same way. A transfer leaves one account and arrives in another.",
 	"transactions.problem.pairAmount":       "The two amounts are different, so this is not one transfer.",

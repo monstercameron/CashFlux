@@ -8,6 +8,7 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/app"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
@@ -112,11 +113,21 @@ func (p *ledger) remove(ctx context.Context, refs ...transactions.Ref) {
 	p.queueRefs("remove", design.Plural(ctx, "web.transactions.did.delete", len(refs)), refs, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Remove(ctx, refs) })
 }
 
+func (p *ledger) removeTransfer(ctx context.Context, ref transactions.Ref) {
+	p.queueRefs("remove", i18n.T(ctx, "web.transactions.did.deleteTransfer"), []transactions.Ref{ref}, func(ctx context.Context) (kernel.Receipt, error) {
+		return p.area.Remove(ctx, []transactions.Ref{ref})
+	})
+}
+
 // removeOpen deletes the transaction in the drawer and closes that.
-func (p *ledger) removeOpen(ctx context.Context, ref transactions.Ref) {
+func (p *ledger) removeOpen(ctx context.Context, ref transactions.Ref, pairedTransfer bool) {
+	done := kit.Lit(design.Plural(ctx, "web.transactions.did.delete", 1))
+	if pairedTransfer {
+		done = kit.Msg("web.transactions.did.deleteTransfer")
+	}
 	p.do.Run(design.RunOpts{
 		Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.Remove(ctx, []transactions.Ref{ref}) },
-		Done: kit.Lit(design.Plural(ctx, "web.transactions.did.delete", 1)), Then: func(kernel.Receipt) { p.close() },
+		Done: done, Then: func(kernel.Receipt) { p.close() },
 	})
 }
 
@@ -134,6 +145,14 @@ func (p *ledger) setMoneyBack(ctx context.Context, ref transactions.Ref, moneyBa
 		done = "web.transactions.did.moneyBack"
 	}
 	p.run(ctx, done, func(ctx context.Context) (kernel.Receipt, error) { return p.area.SetMoneyBack(ctx, ref, moneyBack) })
+}
+
+func (p *ledger) setAdjustment(ctx context.Context, ref transactions.Ref, adjustment bool) {
+	done := "web.transactions.did.notAdjustment"
+	if adjustment {
+		done = "web.transactions.did.adjustment"
+	}
+	p.run(ctx, done, func(ctx context.Context) (kernel.Receipt, error) { return p.area.SetAdjustment(ctx, ref, adjustment) })
 }
 
 // refs are the transactions with these ids: as they are on screen, so that a change somebody else
@@ -222,11 +241,25 @@ func (p *ledger) export(ctx context.Context, ids []string) error {
 	return nil
 }
 
-// download exports all that match, for the menu. What goes wrong is said in a message.
+// download exports all that match, for the menu. In Review it exports only the waiting Review
+// transactions instead of falling back to the entire ledger, and does nothing while the address and
+// loaded sheet disagree or no waiting rows are loaded. What goes wrong is said in a message.
 func (p *ledger) download(ctx context.Context) func() {
 	return func() {
 		app.Go(ctx, func(ctx context.Context) {
-			if err := p.export(ctx, nil); err != nil {
+			now := p.look(rx.Untracked())
+			s := p.data.Peek()
+			var ids []string
+			if now.layout == reviewing || s.look.layout == reviewing {
+				if now.layout != reviewing || s.look.layout != reviewing || s.look.words != now.words {
+					return
+				}
+				ids = allReviewTxnIDs(s.review)
+				if len(ids) == 0 {
+					return
+				}
+			}
+			if err := p.export(ctx, ids); err != nil {
 				design.Use(ctx).Toasts.Show(widgets.Toast{ID: "failed", Tone: widgets.ToneDanger, Text: kit.Lit(err.Error()), Duration: -1})
 			}
 		})
@@ -256,6 +289,7 @@ func (p *ledger) bulk(ctx context.Context) []design.BulkAction {
 	}
 	return []design.BulkAction{
 		{ID: "change", Label: kit.Msg("web.transactions.bulk.change"), Open: func([]string) { p.open(panel{openVerb, changeID}) }},
+		{ID: "transfer", Label: kit.Msg("web.transactions.bulk.transfer"), Open: func([]string) { p.open(panel{openVerb, bulkTransferID}) }},
 		{ID: "right", Label: kit.Msg("web.transactions.bulk.right"), Run: run("web.transactions.did.rights", p.area.Accept)},
 		{ID: "group", Label: kit.Msg("web.transactions.bulk.group"), Run: run("web.transactions.did.group", func(ctx context.Context, refs []transactions.Ref) (kernel.Receipt, error) {
 			return p.area.Group(ctx, kernel.NewID(), refs)

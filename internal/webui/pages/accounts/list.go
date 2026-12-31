@@ -46,20 +46,19 @@ func (s sheet) found() found {
 	return something
 }
 
-// evidence is the picture, the tools, the accounts below them, and at the end those that were put away. The
-// browser gets a turn before each list, so that a tap does not wait until all of them are drawn.
+// evidence is the tools, the picture (hidden while searching), the accounts below them, and at the end those that were
+// put away. The browser gets a turn before each list, so that a tap does not wait until all of them are drawn.
 func (p *page) evidence(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	stage := design.NewStage(ctx, design.StageOptions{Initial: 1})
-	list := []func(context.Context) h.Node{
+	return h.Fragment(stage.Listeners(), design.Stacked(ctx,
 		func(context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return s(t).CanSearch || s(t).canGroup() && !p.phone(t) }, func(ctx context.Context) h.Node { return p.tools(ctx, s) })
 		},
-		func(context.Context) h.Node { return p.inUse(s, stage) },
-	}
-	return h.Fragment(stage.Listeners(), design.Stacked(ctx,
-		func(context.Context) h.Node { return p.held(s) },
+		func(context.Context) h.Node {
+			return h.If(func(t *rx.Track) bool { return strings.TrimSpace(s(t).look.search) == "" }, func(ctx context.Context) h.Node { return p.held(s) })
+		},
 		func(ctx context.Context) h.Node {
-			return widgets.Stack(ctx, widgets.StackOpts{Common: kit.Common{Attrs: []h.Item{h.Ref(p.around)}}, Items: list})
+			return h.Div(h.Ref(p.around), p.inUse(s, stage))
 		},
 		func(ctx context.Context) h.Node {
 			return stage.Wrap(ctx, putAwayStep, 0, func(context.Context) h.Node { return p.putAway(s) })

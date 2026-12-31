@@ -186,6 +186,9 @@ func changes(t *testing.T) []change {
 		{"MakeTransfer", func(api transactions.API, ref transactions.Ref) (kernel.Receipt, error) {
 			return api.MakeTransfer(ctx, transactions.Pairing{Transaction: ref, NewID: "new", AccountID: "savings"})
 		}},
+		{"MakeTransfers", func(api transactions.API, ref transactions.Ref) (kernel.Receipt, error) {
+			return api.MakeTransfers(ctx, []transactions.Pairing{{Transaction: ref, NewID: "new", AccountID: "savings"}})
+		}},
 		{"EndTransfer", func(api transactions.API, ref transactions.Ref) (kernel.Receipt, error) {
 			return api.EndTransfer(ctx, ref)
 		}},
@@ -206,6 +209,9 @@ func changes(t *testing.T) []change {
 		}},
 		{"SetMoneyBack", func(api transactions.API, ref transactions.Ref) (kernel.Receipt, error) {
 			return api.SetMoneyBack(ctx, ref, true)
+		}},
+		{"SetAdjustment", func(api transactions.API, ref transactions.Ref) (kernel.Receipt, error) {
+			return api.SetAdjustment(ctx, ref, true)
 		}},
 	}
 }

@@ -59,7 +59,7 @@ func (p *ledger) opening(ctx context.Context, s sheet) *design.Opening {
 
 func answer(ctx context.Context, s sheet) []design.Sentence {
 	a := s.Answer
-	spent, in, out := figure("spent", a.Spent, design.Plain), figure("in", a.In, design.Good), figure("out", a.Out, design.Plain)
+	spent, in, out := figure("spent", a.Spent, design.Bad), figure("in", a.In, design.Good), figure("out", a.Out, design.Bad)
 	back, moved := figure("back", a.Back, design.Good), figure("moved", a.Moved, design.Plain)
 	count := design.Figure("count", design.CountText(a.Count), design.Plain)
 	name := design.Word("name", "")
@@ -75,7 +75,7 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 			return nil
 		}
 		said, alsoSuffix = append(said, found), ".of"
-	case transactions.SpentAndIn, transactions.OnlySpent, transactions.OnlyIn, transactions.OnlyInKnown, transactions.CameBack, transactions.CameBackKnown, transactions.OnlyMoved:
+	case transactions.SpentAndIn, transactions.OnlySpent, transactions.OnlyIn, transactions.OnlyInKnown, transactions.InAndBack, transactions.CameBack, transactions.CameBackKnown, transactions.OnlyMoved:
 		key, days := span(ctx, a, s.Today)
 		said = append(said, design.Say("web.transactions.answer."+string(a.Case)+key, append(days, spent, in, back, moved)...))
 	case transactions.OneAccount:
@@ -104,6 +104,21 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 	default:
 		// Only what was spent on them has a plural, "on it" and "on them".
 		said, alsoSuffix = append(said, found, design.SayCount("web.transactions."+string(a.Case), a.Count, spent, in, back)), ".of"
+	}
+	if a.Case != transactions.OneAccount && a.Case != transactions.OneBudget && a.Case != transactions.OneEvent {
+		if a.Net != nil {
+			switch {
+			case a.Net.IsPositive():
+				said = append(said, design.Say("web.transactions.answer.net.ahead", design.Figure("net", design.AmountText(*a.Net), design.Good)))
+			case a.Net.IsNegative():
+				said = append(said, design.Say("web.transactions.answer.net.behind", design.Figure("net", design.AmountText(a.Net.Abs()), design.Bad)))
+			default:
+				said = append(said, design.Say("web.transactions.answer.net.even"))
+			}
+		}
+		if a.Case != transactions.OnlyMoved && !a.Moved.Amount.IsZero() {
+			said = append(said, design.Say("web.transactions.answer.alsoMoved", moved))
+		}
 	}
 	return append(said, alsoSaid(ctx, s, alsoSuffix)...)
 }

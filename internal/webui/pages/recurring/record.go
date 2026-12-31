@@ -116,7 +116,7 @@ func standing(ctx context.Context, s sheet, d recurring.Detail) []design.Sentenc
 		out = append(out, design.Say("web.recurring.item.paused"))
 	case d.Waits != "":
 		out = append(out, design.Say("web.recurring.item.waits."+string(d.Waits), design.Word("debt", d.Debt)))
-	case d.Bill == nil:
+	case d.Bill == nil, d.Bill.State == recurring.Settled, d.Bill.State == recurring.Skipped:
 	case d.Bill.State == recurring.Overdue || d.Bill.Day.Before(s.Today):
 		out = append(out, design.Say("web.recurring.item.late", day(d.Bill.Day)))
 	case d.Kind == recurring.Income:
@@ -251,9 +251,9 @@ func (p *page) itemMenu(ctx context.Context, item recurring.Detail) []widgets.Me
 	}
 	switch {
 	case !item.CancelledOn.IsZero():
-		add("uncancel", func() { p.uncancel(ctx, item.Name) })
+		add("uncancel", func() { p.uncancel(ctx, item.ID, item.Name) })
 	case item.Kind == recurring.Subscription:
-		add("cancel", func() { p.cancel(ctx, item.Name) })
+		add("cancel", func() { p.cancelItem(ctx, item.ID, item.Name) })
 	case item.Kind == recurring.Commitment:
 		add("subscription", func() {
 			p.run(ctx, "confirm:"+item.Name, "web.recurring.did.subscription", item.Name, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Confirm(ctx, item.Name) })

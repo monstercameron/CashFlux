@@ -4,9 +4,12 @@ package transactions
 
 import (
 	"context"
+	"net/url"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -45,18 +48,53 @@ func (p *ledger) reviewOpening(s sheet) *design.Opening {
 	case review.FirstID != "":
 		out.Links = append(out.Links, widgets.Action{ID: "start", Label: kit.Msg("web.transactions.review.start"), OnClick: func() { p.open(panel{fileVerb, review.FirstID}) }})
 	}
-	out.Links = append(out.Links, widgets.Action{ID: "leave", Label: kit.Msg("web.transactions.done.do"), OnClick: p.leaveReview})
+	out.Links = append(out.Links, widgets.Action{ID: "leave", Label: p.leaveLabel(s.Today), OnClick: p.leaveReview})
 	return out
 }
 
-func (p *ledger) leaveReview() { p.show(without(reviewKey, monthsKey)) }
+func (p *ledger) leaveLabel(today time.Time) kit.Text {
+	if p.returnTo == "" {
+		return kit.Msg("web.transactions.done.do")
+	}
+	q, _ := url.ParseQuery(p.returnTo)
+	if m, err := time.Parse(monthLayout, q.Get(monthKey)); err == nil {
+		return kit.Msg("web.transactions.done.back", i18n.Str("where", monthName(m, today)))
+	}
+	if y := q.Get(yearKey); y != "" {
+		if _, err := time.Parse("2006", y); err == nil {
+			return kit.Msg("web.transactions.done.back", i18n.Str("where", y))
+		}
+	}
+	return kit.Msg("web.transactions.done.backList")
+}
+
+func (p *ledger) watchLeaveReview(ctx context.Context) {
+	prev := p.look(rx.Untracked()).layout
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		cur := p.look(t).layout
+		if prev == reviewing && cur != reviewing {
+			p.returnTo = ""
+		}
+		prev = cur
+	})
+}
+
+func (p *ledger) leaveReview() {
+	if target := p.returnTo; target != "" {
+		p.returnTo = ""
+		at := p.rc.Location(rx.Untracked())
+		p.rc.Navigate(at.Path+"?"+target, router.WithReplace(), router.WithScroll(false))
+		return
+	}
+	p.show(without(reviewKey, monthsKey))
+}
 
 // waiting is the review: one sortable table in a wide window, and tier groups below ds.AtLG.
 func (p *ledger) waiting(ctx context.Context, now shape, s rx.Getter[sheet]) h.Node {
 	done := func(ctx context.Context) h.Node {
 		return design.EmptyState(ctx, widgets.EmptyOpts{
 			Title: kit.Msg("web.transactions.done.title"), Compact: true, HeadingLevel: 2,
-			Actions: []widgets.Action{{ID: "all", Label: kit.Msg("web.transactions.done.do"), Variant: kit.Secondary, OnClick: p.leaveReview}},
+			Actions: []widgets.Action{{ID: "all", Label: p.leaveLabel(p.today(rx.Untracked())), Variant: kit.Secondary, OnClick: p.leaveReview}},
 		})
 	}
 	return h.IfElse(func(t *rx.Track) bool { return s(t).review.Count == 0 }, done, func(ctx context.Context) h.Node {
@@ -106,6 +144,14 @@ func (p *ledger) useAll(ctx context.Context, review transactions.Review, id, lab
 func (p *ledger) merchant(ctx context.Context, s sheet, tier transactions.TierKind, m transactions.Merchant, table bool, openLink verbLinker) design.Row {
 	first := m.Transactions[0].ID
 	out := design.Row{ID: m.ID, Title: m.Payee, Href: openLink.of(first), Total: &m.Total, Signed: true, Note: why(ctx, m)}
+	if !m.Unpaired {
+		switch {
+		case m.Total.Amount.IsPositive():
+			out.Tone = design.Good
+		case m.Total.Amount.IsNegative():
+			out.Tone = design.Bad
+		}
+	}
 	if m.Payee == "" {
 		out.Title = i18n.T(ctx, "web.transactions.unnamed")
 	}
@@ -174,7 +220,7 @@ func why(ctx context.Context, m transactions.Merchant) string {
 	return ""
 }
 
-// settle returns the one button and the optional menu entry for a waiting shop.
+// settle returns the one button and the optional menu entries for a waiting shop.
 func (p *ledger) settle(ctx context.Context, tier transactions.TierKind, m transactions.Merchant, first string) ([]widgets.Action, []widgets.MenuEntry) {
 	action := func(id, label string, variant kit.Variant, do func(), args ...i18n.Arg) widgets.Action {
 		return widgets.Action{ID: id, Label: kit.Msg("web.transactions."+label, args...), Variant: variant, OnClick: do}
@@ -184,24 +230,37 @@ func (p *ledger) settle(ctx context.Context, tier transactions.TierKind, m trans
 	}
 	choose := func() { p.open(panel{fileVerb, first}) }
 	pair := func() { p.open(panel{transferVerb, first}) }
+	single := len(m.Transactions) == 1
+	extras := func(includeTransfer bool) []widgets.MenuEntry {
+		if !single {
+			return nil
+		}
+		var out []widgets.MenuEntry
+		if includeTransfer {
+			out = append(out, entry("transfer", "do.transfer", pair))
+		}
+		out = append(out, entry("edit", "do.edit", func() { p.open(panel{editVerb, first}) }))
+		return out
+	}
 	switch {
 	case m.Suggested != nil:
-		return []widgets.Action{p.using(ctx, *m.Suggested, m.Transactions...)}, []widgets.MenuEntry{entry("other", "do.other", choose)}
+		return []widgets.Action{p.using(ctx, *m.Suggested, m.Transactions...)},
+			append([]widgets.MenuEntry{entry("other", "do.other", choose)}, extras(true)...)
 	case tier == transactions.TierTransfer:
 		return []widgets.Action{action("transfer", "do.transfer", kit.Outline, pair)},
-			[]widgets.MenuEntry{entry("payment", "review.pay", func() { p.accept(ctx, m.Transactions...) })}
+			append([]widgets.MenuEntry{entry("payment", "review.pay", func() { p.accept(ctx, m.Transactions...) })}, extras(false)...)
 	case m.CanAccept && m.Category != "":
 		return []widgets.Action{action("right", "do.right", kit.Outline, func() { p.accept(ctx, m.Transactions...) })},
-			[]widgets.MenuEntry{entry("category", "do.category", choose)}
+			append([]widgets.MenuEntry{entry("category", "do.category", choose)}, extras(true)...)
 	case m.Unpaired:
-		return []widgets.Action{action("find", "is.unpaired.do", kit.Outline, pair)}, nil
+		return []widgets.Action{action("find", "is.unpaired.do", kit.Outline, pair)}, extras(false)
 	case m.Unbalanced:
 		if even, needed := p.evening(first, m.Loose, m.Excess); needed {
-			return []widgets.Action{even}, nil
+			return []widgets.Action{even}, extras(false)
 		}
-		return nil, nil
+		return nil, extras(false)
 	case m.Unfiled:
-		return []widgets.Action{action("choose", "do.choose", kit.Outline, func() { p.open(panel{splitVerb, first}) })}, nil
+		return []widgets.Action{action("choose", "do.choose", kit.Outline, func() { p.open(panel{splitVerb, first}) })}, extras(false)
 	}
-	return []widgets.Action{action("choose", "do.choose", kit.Outline, choose)}, nil
+	return []widgets.Action{action("choose", "do.choose", kit.Outline, choose)}, extras(true)
 }

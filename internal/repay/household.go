@@ -675,5 +675,5 @@ func sizeOf(payment money.Money) int64 {
 }
 
 func hasBill(account domain.Account) bool {
-	return !account.Archived && account.Class == domain.ClassLiability && account.DueDayOfMonth > 0 && !account.MinPayment.IsZero()
+	return !account.Archived && account.Class == domain.ClassLiability && account.Type != domain.TypeUtilities && account.DueDayOfMonth > 0 && !account.MinPayment.IsZero()
 }

@@ -23,7 +23,7 @@ func TestAnAccountWithoutARateLeavesNothingOut(t *testing.T) {
 	)
 
 	s := real(t, app, "/transactions?account=swiss")
-	s.WaitFor("the answer", has(s, "Alps holds CHF 430. In this time CHF 0 went in and CHF 70 went out."))
+	s.WaitFor("the answer", has(s, "Alps holds CHF 430 today. In this time CHF 0 went in and CHF 70 went out."))
 	s.Rest()
 	if strings.Contains(s.Text(), "That leaves out amounts in CHF") {
 		t.Error("all of it is in CHF and counted, and the page says that amounts in CHF are left out")
@@ -36,7 +36,7 @@ func TestAnAccountWithoutARateLeavesNothingOut(t *testing.T) {
 		domain.Transaction{ID: "later", AccountID: "swiss", Date: march(28), Payee: "Later", Desc: "Later", Amount: money.New(-20_00, "CHF"), CategoryID: "food"},
 	)
 	s2 := real(t, app, "/transactions?account=swiss")
-	s2.WaitFor("the answer with later", has(s2, "Alps holds CHF 420. In this time CHF 0 went in and CHF 80 went out.", "1 more is dated later and not counted yet."))
+	s2.WaitFor("the answer with later", has(s2, "Alps holds CHF 420 today. In this time CHF 0 went in and CHF 80 went out.", "1 more is dated later and not counted yet."))
 	s2.Rest()
 	if strings.Contains(s2.Text(), "That leaves out amounts in CHF") || strings.Contains(s2.Text(), "left out of your reports") {
 		t.Errorf("account answer should not mention missing CHF rate or left-out: %s", s2.Text())

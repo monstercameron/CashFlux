@@ -50,7 +50,16 @@ func TestFullMatrixRules(t *testing.T) {
 		t.Errorf("missing current period attribute")
 	}
 	cssText := strings.ReplaceAll(page.CSS, " ", "")
-	for _, want := range []string{`[data-matrix="full"]`, "max-height:none", "--fw-size-col-cell:6.5rem", "var(--fw-signal)", "white-space:nowrap"} {
+	for _, want := range []string{
+		`[data-matrix="full"]`,
+		"max-height:none",
+		"--fw-size-col-cell:6.5rem",
+		"var(--fw-signal)",
+		"white-space:nowrap",
+		"scroll-snap-type:xproximity",
+		`[role="columnheader"]:not([data-rowhead="true"]){scroll-snap-align:start`,
+		"box-shadow:var(--fw-space-2xs)0var(--fw-space-xs)calc(-1*var(--fw-space-2xs))color-mix(insrgb,var(--fw-scrim)20%,transparent)",
+	} {
 		if !strings.Contains(cssText, want) {
 			t.Errorf("rendered CSS missing %q", want)
 		}

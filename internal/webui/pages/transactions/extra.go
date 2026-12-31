@@ -127,6 +127,8 @@ func (p *ledger) template(ctx context.Context, template transactions.Template) d
 		out.Total = &kernel.Total{Amount: *template.Amount}
 		if template.ComesIn {
 			out.Tone, out.Signed = design.Good, true
+		} else {
+			out.Tone = design.Bad
 		}
 	}
 	return out

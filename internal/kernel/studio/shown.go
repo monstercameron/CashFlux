@@ -113,7 +113,7 @@ type LineShown struct {
 	Missing []string
 	Below   []Words
 	// Target is what it is measured against, and Used how much of that the value is in whole
-	// percent, rounded down and never below 0. Target is nil without one or when it is zero.
+	// percent, rounded down and never below 0. Target is nil without one or when it is zero or negative.
 	Target *Value
 	Used   int
 	// Before is the same figure over the time before, and Change what came to it since. A share of
@@ -250,6 +250,8 @@ type StepShown struct {
 	Rows    int
 	Grouped bool
 	Value   *Value
+	// Missing lists the currencies without an exchange rate that Value or the rows leave out.
+	Missing []string
 	// Columns are what a step after it can keep, add up and sort.
 	Columns []Column
 	Problem *kernel.Problem

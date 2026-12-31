@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -63,6 +64,12 @@ type mover struct {
 
 func (v *mover) every() bool { return v.asked.panel.id == everyID }
 
+// proactive reports that the user opened Move money on a budget that is not overspent or short for bills,
+// so no arbitrary donor budget is auto-selected against their explicit choice.
+func (v *mover) proactive() bool {
+	return !v.every() && v.line.Standing != budgets.OverLimit && v.line.Standing != budgets.ShortForBills
+}
+
 // moving is the form that brings money into a budget, or into all that are over.
 func (p *plan) moving(ctx context.Context, open record) h.Node {
 	v := &mover{
@@ -74,9 +81,13 @@ func (p *plan) moving(ctx context.Context, open record) h.Node {
 	if line := v.line; !v.every() && line.By.IsPositive() && (line.Standing == budgets.OverLimit || line.Standing == budgets.ShortForBills) {
 		start.Amount = &line.By
 	}
-	for _, source := range open.offer.Sources {
-		if source.Chosen {
-			start.From = append(start.From, source.ID)
+	if v.proactive() {
+		start.From = []string{}
+	} else {
+		for _, source := range open.offer.Sources {
+			if source.Chosen {
+				start.From = append(start.From, source.ID)
+			}
 		}
 	}
 	if !v.every() && (len(open.offer.Sources) == 0 || !hasFreeSource(open.offer.Sources)) {
@@ -122,6 +133,63 @@ func hasFreeSource(sources []budgets.Source) bool {
 		}
 	}
 	return false
+}
+
+// periodDay returns the first day of the period affected by the move, or the zero time if unknown.
+func (v *mover) periodDay() time.Time {
+	if !v.every() && !v.line.From.IsZero() {
+		return v.line.From
+	}
+	if v.every() && v.plan != nil && v.plan.data != nil {
+		if start := v.plan.data.Peek().From; !start.IsZero() {
+			return start
+		}
+	}
+	return v.asked.day
+}
+
+func (v *mover) monthName() string {
+	if day := v.periodDay(); !day.IsZero() {
+		return design.Month(day)
+	}
+	return ""
+}
+
+func (v *mover) appliesSentence(d move) (design.Sentence, bool) {
+	month := v.monthName()
+	if month == "" {
+		return design.Sentence{}, false
+	}
+	key := "web.budgets.move.appliesMonth"
+	if d.For == always && d.Source != fromNext {
+		key = "web.budgets.move.appliesAlways"
+	}
+	return design.Say(key, design.Word("month", month)), true
+}
+
+func (v *mover) sourceOptions(where []string, offer budgets.CoverOffer) []kit.Option {
+	noSpare := !hasFreeSource(offer.Sources)
+	out := make([]kit.Option, len(where))
+	for i, value := range where {
+		opt := kit.Option{Value: value, Label: kit.Msg("web.budgets.move." + value)}
+		switch value {
+		case fromOthers:
+			if noSpare {
+				if month := v.monthName(); month != "" {
+					opt.Description = kit.Msg("web.budgets.move.othersNoneMonth", i18n.Str("month", month))
+				} else {
+					opt.Description = kit.Msg("web.budgets.move.othersNone")
+				}
+				if !v.every() {
+					opt.Disabled = true
+				}
+			}
+		case fromNobody:
+			opt.Description = kit.Msg("web.budgets.move.newHelp")
+		}
+		out[i] = opt
+	}
+	return out
 }
 
 // opening says at the top of the drawer what is missing.
@@ -213,20 +281,12 @@ func (v *mover) fields(ctx context.Context, m *validate.TypedForm[move], offer b
 	if !offer.NextGives {
 		where = slices.DeleteFunc(where, func(from string) bool { return from == fromNext })
 	}
-	out = append(out, design.ChoiceInput(m, label("source"), func(d move) string { return d.Source }, func(d *move, s string) { d.Source = s }, options("move.", where...)))
+	out = append(out, design.ChoiceInput(m, label("source"), func(d move) string { return d.Source }, func(d *move, s string) { d.Source = s }, v.sourceOptions(where, offer)))
 	if len(offer.Sources) > 0 {
 		out = append(out, v.sourceField(ctx, m, offer.Sources))
 	}
 	how := options("move.", once, always)
-	fromDay := v.asked.day
-	if !v.every() && !v.line.From.IsZero() {
-		fromDay = v.line.From
-	} else if v.every() {
-		if start := v.plan.data.Peek().From; !start.IsZero() {
-			fromDay = start
-		}
-	}
-	how[0].Label = kit.Msg("web.budgets.move.once", i18n.Str("from", design.Day(ctx, fromDay, v.plan.today(rx.Untracked()))))
+	how[0].Label = kit.Msg("web.budgets.move.once", i18n.Str("from", design.Day(ctx, v.periodDay(), v.plan.today(rx.Untracked()))))
 	howLong := label("for")
 	howLong.Hidden = func(t *rx.Track, _ func(string) string) bool { return m.Value(t).Source == fromNext } // Only once can the next period give.
 	return append(out, design.ChoiceInput(m, howLong, func(d move) string { return d.For }, func(d *move, s string) { d.For = s }, how))
@@ -338,7 +398,11 @@ func (v *mover) sourceRow(ctx context.Context, m *validate.TypedForm[move], firs
 
 // offer asks the kernel where the money would come from.
 func (v *mover) offer(ctx context.Context, d move) (budgets.CoverOffer, error) {
-	ask := budgets.CoverAsk{Day: v.asked.day, MemberID: v.asked.member, FromIDs: d.From, FromNext: d.Source == fromNext}
+	fromIDs := d.From
+	if v.proactive() && fromIDs == nil {
+		fromIDs = []string{}
+	}
+	ask := budgets.CoverAsk{Day: v.asked.day, MemberID: v.asked.member, FromIDs: fromIDs, FromNext: d.Source == fromNext}
 	if !v.every() {
 		ask.To = map[string]money.Money{v.asked.panel.id: *d.Amount}
 	}
@@ -368,7 +432,11 @@ func (v *mover) says(ctx context.Context, d move) ([]design.Sentence, error) {
 	if !v.ready(d) {
 		design.WhenHeard(ctx, func() { v.show(d, budgets.CoverOffer{}) })
 		if d.Source == fromNobody && d.Amount != nil && d.Amount.IsPositive() {
-			return []design.Sentence{design.Say("web.budgets.move.raises", design.Word("budget", v.line.Name), design.Word("amount", design.AmountText(*d.Amount)))}, nil
+			out := []design.Sentence{design.Say("web.budgets.move.raises", design.Word("budget", v.line.Name), design.Word("amount", design.AmountText(*d.Amount)))}
+			if s, ok := v.appliesSentence(d); ok {
+				out = append(out, s)
+			}
+			return out, nil
 		}
 		return nil, nil
 	}
@@ -403,6 +471,21 @@ func (v *mover) says(ctx context.Context, d move) ([]design.Sentence, error) {
 		out = append(out, design.Say("web.budgets.move.short", design.Figure("amount", design.AmountText(offer.Short.Amount), design.Watch)))
 	case offer.Total.Amount.IsPositive() && len(missing) == 0:
 		out = append(out, design.Say("web.budgets.move.covered", design.Word("amount", design.AmountText(offer.Total.Amount))))
+	}
+	if d.Source == fromOthers {
+		for _, s := range offer.Sources {
+			if s.Gives.IsPositive() {
+				out = append(out, design.Say("web.budgets.move.gives",
+					design.Word("budget", s.Name),
+					design.Word("amount", design.AmountText(s.Gives)),
+					design.Word("left", design.AmountText(s.After))))
+			}
+		}
+	}
+	if len(out) > 0 {
+		if s, ok := v.appliesSentence(d); ok {
+			out = append(out, s)
+		}
 	}
 	if len(missing) > 0 {
 		out = append(out, design.Say("web.budgets.answer.partial", design.Word("currencies", design.Listed(ctx, missing))))

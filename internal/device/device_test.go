@@ -223,7 +223,7 @@ func TestNoFileHoldsASecret(t *testing.T) {
 		"backup": must(t, with(f.Backup, "")), "workspace": must(t, with(f.BookFile, "boat")), "copy": must(t, with(f.CopyFile, copied.ID)),
 	}
 	for _, kind := range []settings.ExportKind{
-		settings.ExportTransactions, settings.ExportSQLite, settings.ExportJSON, settings.ExportEmergency, settings.ExportLook, settings.ExportLog,
+		settings.ExportTransactions, settings.ExportAllCSV, settings.ExportSQLite, settings.ExportJSON, settings.ExportEmergency, settings.ExportLook, settings.ExportLog,
 	} {
 		files[string(kind)] = must(t, with(f.Export, kind))
 	}

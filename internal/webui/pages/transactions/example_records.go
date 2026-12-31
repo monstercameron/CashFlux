@@ -277,6 +277,7 @@ func (e *example) Filing(_ context.Context, id string, view transactions.View) (
 
 func (e *example) Counterparts(_ context.Context, id string) (transactions.Counterparts, error) {
 	r, err := e.find(id)
+	r = needing(r)
 	near := transactions.Row{Ref: transactions.Ref{ID: "near"}, Payee: "Transfer out", Day: r.Day.AddDate(0, 0, 1), Account: "Rainy Day Savings", Amount: r.Amount.Neg(), Flow: transactions.In}
 	return transactions.Counterparts{
 		Row: r, CanEdit: true, ComesIn: r.Amount.IsPositive(), Likely: []transactions.Likely{{Row: near, Days: 1, SameAmount: true}},

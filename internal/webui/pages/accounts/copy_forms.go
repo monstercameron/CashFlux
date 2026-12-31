@@ -129,3 +129,36 @@ var smallCopy = i18n.Catalog{
 		"web.accounts.entry.archived": {One: "{count} archived", Other: "{count} archived"},
 	},
 }
+
+var billMoveCopy = i18n.Catalog{
+	Messages: map[string]string{
+		"web.accounts.moveBill.title":               "Move to Bills & recurring",
+		"web.accounts.moveBill.intro.none":          "Creates a recurring bill and archives {account} so it leaves You owe.",
+		"web.accounts.moveBill.label":               "Bill name",
+		"web.accounts.moveBill.amount":              "Typical amount",
+		"web.accounts.moveBill.cadence":             "Repeats",
+		"web.accounts.moveBill.nextDue":             "Next due",
+		"web.accounts.moveBill.paidFrom":            "Paid from",
+		"web.accounts.moveBill.chooseLater":         "Choose later",
+		"web.accounts.moveBill.category":            "Category",
+		"web.accounts.moveBill.noCategory":          "None",
+		"web.accounts.moveBill.provider":            "Company",
+		"web.accounts.moveBill.done":                "Moved {name} to Bills & recurring",
+		"web.accounts.moveBill.openAccount":         "Open account",
+		"web.accounts.moveBill.every.monthly":       "Every month",
+		"web.accounts.moveBill.every.weekly":        "Every week",
+		"web.accounts.moveBill.every.biweekly":      "Every two weeks",
+		"web.accounts.moveBill.every.semimonthly":   "Twice a month",
+		"web.accounts.moveBill.every.every-4-weeks": "Every 4 weeks",
+		"web.accounts.moveBill.every.quarterly":     "Every quarter",
+		"web.accounts.moveBill.every.twice-a-year":  "Twice a year",
+		"web.accounts.moveBill.every.yearly":        "Every year",
+		"web.accounts.moveBill.every.daily":         "Every day",
+	},
+	Plurals: map[string]i18n.PluralForms{
+		"web.accounts.moveBill.intro.history": {
+			One:   "Creates a recurring bill and archives {account}. Its {count} past transaction stays in Transactions and Reports.",
+			Other: "Creates a recurring bill and archives {account}. Its {count} past transactions stay in Transactions and Reports.",
+		},
+	},
+}

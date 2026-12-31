@@ -108,7 +108,7 @@ func TestFailureKeepsTheSelection(t *testing.T) {
 	s := drawSelecting(t)
 	s.fail = errors.New("The books are closed.")
 	s.Press("button", "Select")
-	s.Press("button", "Select all")
+	s.Press("button", "Select all 4")
 	for _, name := range []string{"Move to", "Today"} {
 		s.pressStarting(t, name)
 	}
@@ -244,4 +244,23 @@ func TestSelectingFromAMenu(t *testing.T) {
 	s.Press("checkbox", "Select Letter")
 	selection.End()
 	s.WaitFor("the focus on the first record", func() bool { return focused(s) == "Rent" })
+}
+
+func TestSelectAllLabelShowsCountAndFallsBack(t *testing.T) {
+	all := rx.NewEqual([]string{"Rent", "Insurance", "Filters"}, slices.Equal[[]string])
+	var selection *design.Selection
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		selection = design.NewSelection(ctx, all.Get)
+		return h.Div(design.SelectionBar(ctx, selection, nil))
+	})
+	selection.Start()
+	s.Flush()
+	if got := s.Find("button", "Select all 3"); got == nil || !got.Exists() {
+		t.Fatalf("expected button %q, screen text: %q", "Select all 3", s.Text())
+	}
+	all.Set(nil)
+	s.Flush()
+	if got := s.Find("button", "Select all"); got == nil || !got.Exists() {
+		t.Fatalf("expected fallback button %q when 0 selectable, screen text: %q", "Select all", s.Text())
+	}
 }

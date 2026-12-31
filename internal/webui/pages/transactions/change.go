@@ -6,6 +6,7 @@ import (
 	"context"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
 
@@ -25,13 +26,10 @@ const (
 )
 
 // change is what to set on the selected transactions, as chosen in the form.
-type change struct{ category, member, tags, cleared, reports, moneyBack string }
+type change struct{ category, member, tags, cleared, reports, moneyBack, adjustment string }
 
 func (c change) of(refs []transactions.Ref) transactions.Change {
 	out := transactions.Change{Transactions: refs, AddTags: tagsIn(c.tags)}
-	if c.category != keep {
-		out.CategoryID = &c.category
-	}
 	switch c.member {
 	case keep:
 	case transactions.None:
@@ -43,20 +41,29 @@ func (c change) of(refs []transactions.Ref) transactions.Change {
 		cleared := c.cleared == yes
 		out.Cleared = &cleared
 	}
-	if c.reports != keep {
-		leftOut := c.reports == no
-		out.LeftOut = &leftOut
+	if c.adjustment != yes {
+		if c.category != keep {
+			out.CategoryID = &c.category
+		}
+		if c.reports != keep {
+			leftOut := c.reports == no
+			out.LeftOut = &leftOut
+		}
+		if c.moneyBack != keep {
+			moneyBack := c.moneyBack == yes
+			out.MoneyBack = &moneyBack
+		}
 	}
-	if c.moneyBack != keep {
-		moneyBack := c.moneyBack == yes
-		out.MoneyBack = &moneyBack
+	if c.adjustment != keep {
+		adjustment := c.adjustment == yes
+		out.Adjustment = &adjustment
 	}
 	return out
 }
 
 // changing sets the same details on several transactions, and says beforehand how many change.
 func (p *ledger) changing(ctx context.Context, refs []transactions.Ref) h.Node {
-	start := change{category: keep, member: keep, cleared: keep, reports: keep, moneyBack: keep}
+	start := change{category: keep, member: keep, cleared: keep, reports: keep, moneyBack: keep, adjustment: keep}
 	preview := func(ctx context.Context, c change) (transactions.ChangePreview, error) {
 		return p.area.PreviewChange(ctx, c.of(refs))
 	}
@@ -75,7 +82,7 @@ func (p *ledger) changing(ctx context.Context, refs []transactions.Ref) h.Node {
 				Initial: start, Close: leave, SaveLabel: kit.Msg("web.transactions.form.save"),
 				Saved: kit.Fn(func(*rx.Track) string { return design.Plural(ctx, "web.transactions.did.change", changed.Peek()) }),
 				Fields: func(m *validate.TypedForm[change]) []widgets.FormField[change] {
-					return changeFields(m, offered)
+					return changeFields(ctx, m, offered)
 				},
 				Says: func(ctx context.Context, c change) ([]design.Sentence, error) {
 					now, err := preview(ctx, c)
@@ -118,15 +125,27 @@ func changeSays(preview transactions.ChangePreview) []design.Sentence {
 	return out
 }
 
-func changeFields(m *validate.TypedForm[change], offered transactions.ChangePreview) []widgets.FormField[change] {
+func changeFields(ctx context.Context, m *validate.TypedForm[change], offered transactions.ChangePreview) []widgets.FormField[change] {
 	kept := kit.Option{Value: keep, Label: kit.Msg("web.transactions.change.keep")}
 	yesOrNo := []kit.Option{kept, {Value: yes, Label: kit.Msg("web.transactions.yes")}, {Value: no, Label: kit.Msg("web.transactions.no")}}
+	isAdjustment := func(t *rx.Track, _ func(string) string) bool {
+		return m.Value(t).adjustment == yes
+	}
+	language := design.Tongue(ctx)
+	adjustmentHelp := kit.Fn(func(t *rx.Track) string {
+		language(t)
+		if m.Value(t).adjustment == yes {
+			return i18n.T(ctx, "web.transactions.change.adjustment.help")
+		}
+		return ""
+	})
 	choice := func(name, label string, get func(*change) *string, options []kit.Option) widgets.FormField[change] {
 		return design.ChoiceInput(m, widgets.Field{Name: name, Label: kit.Msg("web.transactions." + label)},
 			func(c change) string { return *get(&c) }, func(c *change, v string) { *get(c) = v }, options)
 	}
 	out := []widgets.FormField[change]{
-		choice("category", "form.category", func(c *change) *string { return &c.category }, append([]kit.Option{kept}, optionsOf(offered.Categories)...)),
+		design.ChoiceInput(m, widgets.Field{Name: "category", Label: kit.Msg("web.transactions.form.category"), Hidden: isAdjustment},
+			func(c change) string { return c.category }, func(c *change, v string) { c.category = v }, append([]kit.Option{kept}, optionsOf(offered.Categories)...)),
 	}
 	if len(offered.Members) > 1 {
 		nobody := kit.Option{Value: transactions.None, Label: kit.Msg("web.transactions.member.none")}
@@ -136,6 +155,10 @@ func changeFields(m *validate.TypedForm[change], offered transactions.ChangePrev
 		design.TextInput(m, widgets.Field{Name: "addTags", Label: kit.Msg("web.transactions.change.tags"), Help: kit.Msg("web.transactions.form.tags.help")},
 			func(c change) string { return c.tags }, func(c *change, v string) { c.tags = v }),
 		choice("cleared", "form.cleared", func(c *change) *string { return &c.cleared }, yesOrNo),
-		choice("leftOut", "change.reports", func(c *change) *string { return &c.reports }, yesOrNo),
-		choice("moneyBack", "change.moneyBack", func(c *change) *string { return &c.moneyBack }, yesOrNo))
+		design.ChoiceInput(m, widgets.Field{Name: "leftOut", Label: kit.Msg("web.transactions.change.reports"), Hidden: isAdjustment},
+			func(c change) string { return c.reports }, func(c *change, v string) { c.reports = v }, yesOrNo),
+		design.ChoiceInput(m, widgets.Field{Name: "moneyBack", Label: kit.Msg("web.transactions.change.moneyBack"), Hidden: isAdjustment},
+			func(c change) string { return c.moneyBack }, func(c *change, v string) { c.moneyBack = v }, yesOrNo),
+		design.ChoiceInput(m, widgets.Field{Name: "adjustment", Label: kit.Msg("web.transactions.change.adjustment"), Help: adjustmentHelp},
+			func(c change) string { return c.adjustment }, func(c *change, v string) { c.adjustment = v }, yesOrNo))
 }

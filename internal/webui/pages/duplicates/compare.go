@@ -129,7 +129,7 @@ func detail(ctx context.Context, g duplicates.Comparison, l duplicates.Line) lin
 		taken := slices.ContainsFunc(g.Carried, func(k duplicates.Carried) bool {
 			return fieldOf(k) == l.Field && slices.Contains(k.TransactionIDs, c.TransactionID)
 		})
-		says := cell{text: valueText(ctx, l.Values[i], g.Today)}
+		says := cell{text: valueText(ctx, l.Field, l.Values[i], g.Today)}
 		says.lit = says.text != "" && l.Match != duplicates.MatchSame && (out.question != nil || taken)
 		out.cells = append(out.cells, says)
 	}

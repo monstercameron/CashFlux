@@ -53,9 +53,10 @@ func detectCreepOld(in Input) []Creep {
 		}
 		consecutive := 0
 		var newest int64
+		var txnIDs []string
 		for k := 1; k < len(bounds); k++ {
 			from, to := bounds[k], bounds[k-1]
-			best, bestDist, bestByLabel := int64(0), int64(-1), false
+			best, bestDist, bestByLabel, bestID := int64(0), int64(-1), false, ""
 			for _, t := range in.Transactions {
 				if t.IsTransfer() || !t.Amount.IsNegative() || t.Date.Before(from) || !t.Date.Before(to) {
 					continue
@@ -74,7 +75,7 @@ func detectCreepOld(in Input) []Creep {
 						dist = -dist
 					}
 					if bestDist < 0 || (byLabel && !bestByLabel) || (byLabel == bestByLabel && dist < bestDist) {
-						best, bestDist, bestByLabel = base, dist, byLabel
+						best, bestDist, bestByLabel, bestID = base, dist, byLabel, t.ID
 					}
 				}
 			}
@@ -84,12 +85,14 @@ func detectCreepOld(in Input) []Creep {
 			if consecutive == 0 {
 				newest = best
 			}
+			txnIDs = append(txnIDs, bestID)
 			consecutive++
 		}
 		if consecutive >= priceCreepCycles {
+			slices.Reverse(txnIDs)
 			out = append(out, Creep{
 				Currency: in.Base, RecurringID: r.ID, Label: r.Label, ExpectedMinor: expected,
-				NewMinor: newest, Cycles: consecutive, CategoryID: r.CategoryID,
+				NewMinor: newest, Cycles: consecutive, CategoryID: r.CategoryID, TxnIDs: txnIDs,
 			})
 		}
 	}

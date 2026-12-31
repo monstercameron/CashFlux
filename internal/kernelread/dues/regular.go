@@ -141,7 +141,7 @@ const paidAhead = 600
 
 // minimum returns the first open payment of a debt by itself, and false when it has none.
 func (b Book) minimum(account domain.Account) (bills.Bill, bool, error) {
-	if account.Archived || !account.IsLiability() || account.DueDayOfMonth <= 0 || account.MinPayment.IsZero() || b.payable.PaidByItem(account) {
+	if account.Archived || !account.IsLiability() || account.Type == domain.TypeUtilities || account.DueDayOfMonth <= 0 || account.MinPayment.IsZero() || b.payable.PaidByItem(account) {
 		return bills.Bill{}, false, nil
 	}
 	if behind, ok := b.behind[account.ID]; ok {

@@ -9,8 +9,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monstercameron/GoWebFrameWerks/app"
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
 	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -68,6 +71,70 @@ func TestWorkbenchByWidth(t *testing.T) {
 	s.WaitFor("all three", func() bool { return benchShows(s) == "list Preview Settings" })
 	open.Set(false)
 	s.WaitFor("all three without a tile", func() bool { return benchShows(s) == "list Preview Settings" })
+}
+
+func TestWorkbenchHideList(t *testing.T) {
+	window := observers.NewMocks()
+	window.SetMediaQuery(splitWindow, true)
+	showList := rx.New(false)
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Workbench(observers.WithMocks(ctx, window), design.WorkbenchOpts{
+			Open: rx.Const(true), ShowList: showList.Get, Close: func() {},
+			Back: kit.Lit("All tiles"), CanvasLabel: kit.Lit("Preview"), InspectorLabel: kit.Lit("Settings"),
+			List:      func(context.Context) h.Node { return h.P(h.T("Tiles")) },
+			Canvas:    func(context.Context) h.Node { return h.P(h.T("a chart")) },
+			Inspector: func(context.Context) h.Node { return h.P(h.T("fields")) },
+		})
+	})
+
+	benches := s.QueryAll("[data-workbench]")
+	if len(benches) != 1 {
+		t.Fatalf("expected 1 [data-workbench] root, got %d", len(benches))
+	}
+	parts, _ := benches[0].Attr("data-parts")
+	expect(t, parts, "2")
+	listState, _ := benches[0].Attr("data-list")
+	expect(t, listState, "hidden")
+	expect(t, benchShows(s), "Preview Settings")
+
+	showList.Set(true)
+	s.Flush()
+	parts, _ = benches[0].Attr("data-parts")
+	expect(t, parts, "3")
+	_, hasListState := benches[0].Attr("data-list")
+	if hasListState {
+		t.Error("expected data-list attribute to be removed when list is shown")
+	}
+	expect(t, benchShows(s), "list Preview Settings")
+}
+
+func TestWorkbenchInlineFooterCSS(t *testing.T) {
+	mux := router.New()
+	mux.Handle("/t", func(ctx context.Context, _ *router.Context) h.Node {
+		return design.Workbench(ctx, design.WorkbenchOpts{
+			Open: rx.Const(true), ShowList: rx.Const(false), Close: func() {},
+			Back: kit.Lit("All tiles"), CanvasLabel: kit.Lit("Preview"), InspectorLabel: kit.Lit("Settings"),
+			List:   func(context.Context) h.Node { return h.P(h.T("Tiles")) },
+			Canvas: func(context.Context) h.Node { return h.P(h.T("a chart")) },
+			Inspector: func(ctx context.Context) h.Node {
+				return design.StickyFooter(ctx, nil, kit.Button(ctx, kit.ButtonOpts{Label: kit.Lit("Save")}))
+			},
+		})
+	})
+	page := testkit.RenderSSR(t, app.New(mux, app.WithGlobalCSS(design.GlobalCSS(design.Theme())...)), "/t")
+	if !strings.Contains(page.HTML, `data-workbench=""`) && !strings.Contains(page.HTML, "data-workbench") {
+		t.Errorf("Workbench root missing data-workbench in HTML")
+	}
+	if !strings.Contains(page.HTML, `data-parts="2"`) {
+		t.Errorf("Workbench with ShowList=false missing data-parts=\"2\"")
+	}
+	got := strings.ReplaceAll(page.CSS, " ", "")
+	if !strings.Contains(got, `[data-parts="2"][data-list="hidden"]`) {
+		t.Errorf("benchStyle missing hidden-list 2-column grid rule in:\n%s", got)
+	}
+	if !strings.Contains(got, `[data-workbench][data-sticky-footer]:not([role="dialog"]*)`) {
+		t.Errorf("GlobalCSS missing workbench StickyFooter rule")
+	}
 }
 
 func TestWorkbenchOnAPhone(t *testing.T) {

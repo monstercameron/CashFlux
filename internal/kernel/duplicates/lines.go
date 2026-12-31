@@ -21,7 +21,9 @@ func (p *plan) lines() []Line {
 	}
 	var out []Line
 	for _, c := range append(rows, p.choices[at:]...) {
-		if len(c.options) == 0 || c.name == FieldReports && !slices.ContainsFunc(p.versions, func(v version) bool { return v.row.ExcludeFromReports }) {
+		if len(c.options) == 0 ||
+			c.name == FieldReports && !slices.ContainsFunc(p.versions, func(v version) bool { return v.row.ExcludeFromReports }) ||
+			c.name == FieldMoneyBack && !slices.ContainsFunc(p.versions, func(v version) bool { return moneyBackEligible(v.row) && v.row.MoneyBack }) {
 			continue
 		}
 		line := Line{Field: c.name, Label: c.label, Match: p.match(c)}

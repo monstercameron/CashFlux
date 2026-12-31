@@ -297,7 +297,13 @@ func (p *page) small(ctx context.Context, now rx.Getter[studio.Shown], key rx.Ge
 		shown := now(rx.Untracked())
 		// What fails says why in its own place.
 		if nothing := emptyText(ctx, shown, false); nothing != nil {
-			return h.P(nothing.Title.Node(ctx))
+			if nothing.Text.Zero() {
+				return h.P(nothing.Title.Node(ctx))
+			}
+			return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
+				func(ctx context.Context) h.Node { return h.P(nothing.Title.Node(ctx)) },
+				func(ctx context.Context) h.Node { return h.P(ds.Muted, nothing.Text.Node(ctx)) },
+			}})
 		}
 		look := source{picture: p.Picture, short: true}.still(ctx, brief(shown))
 		return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{look.sentence, look.body}})

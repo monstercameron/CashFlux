@@ -143,3 +143,14 @@ func (s service) Address(ctx context.Context, name, id string) (string, error) {
 		return address(name, before, stored), nil
 	})
 }
+
+func (s service) PreviewOpening(ctx context.Context, text string) (Opening, error) {
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" {
+		return Opening{State: NoOpening}, nil
+	}
+	now, today := s.k.Now(), s.k.Today()
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Opening, error) {
+		return opening(r, now, today, trimmed)
+	})
+}

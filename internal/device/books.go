@@ -273,7 +273,11 @@ func (d *Device) BookFile(ctx context.Context, bookID string) (settings.File, er
 			return settings.File{}, err
 		}
 		file := bookFile{Version: bookFileVersion, Name: book.Name, Color: book.Color, Bundle: map[string]string{datasetKey: string(raw)}}
-		return settings.File{ID: newID(), Name: "cashflux-workspace-" + d.today() + ".json", Type: jsonType, Data: []byte(encode(file)), Left: left}, nil
+		data := []byte(encode(file))
+		if err := checkExportSize(data); err != nil {
+			return settings.File{}, err
+		}
+		return settings.File{ID: newID(), Name: "cashflux-workspace-" + d.today() + ".json", Type: jsonType, Data: data, Left: left}, nil
 	})
 }
 

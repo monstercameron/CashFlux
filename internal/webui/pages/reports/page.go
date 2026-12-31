@@ -140,7 +140,10 @@ func reportPage(ctx context.Context, rc *router.Context, area reports.API, phone
 	r := newReport(ctx, rc, area, phone)
 	// The answer, its links and what needs attention each ask for the opening, also when only the address
 	// changes. It is put into words once for every report.
-	first := rx.NewMemo(ctx, func(t *rx.Track) *design.Opening { p, ok := r.data.Get(t); return opening(ctx, p, ok) })
+	first := rx.NewMemo(ctx, func(t *rx.Track) *design.Opening {
+		p, ok := r.data.Get(t)
+		return opening(ctx, p, ok, r.asked(t).sameFilters())
+	})
 	return h.Fragment(
 		design.Page(ctx, design.PageOpts{
 			Title:    kit.Msg("web.reports.title"),

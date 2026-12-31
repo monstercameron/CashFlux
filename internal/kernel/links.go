@@ -92,6 +92,7 @@ var links = []link{
 	linked(Documents, Members, func(v domain.Document) []string { return owner(v.MemberID) }),
 	linked(Recurring, Accounts, func(v domain.Recurring) []string { return []string{v.AccountID, v.PaysAccountID} }),
 	staying(linked(Recurring, Categories, func(v domain.Recurring) []string { return []string{v.CategoryID} })),                      // removed bills keep a deleted category
+	staying(linked(Cancellations, Recurring, func(v domain.SubscriptionCancellation) []string { return []string{v.ItemID} })),        // cancellations may outlive a removed schedule
 	staying(linked(Budgets, Categories, func(v domain.Budget) []string { return append([]string{v.CategoryID}, v.CategoryIDs...) })), // ended budgets keep a deleted category
 	linked(Budgets, Members, func(v domain.Budget) []string { return owner(v.OwnerID) }),
 	linked(Budgets, Goals, func(v domain.Budget) []string { return []string{v.LinkedGoalID} }),

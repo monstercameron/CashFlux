@@ -52,19 +52,19 @@ func TestSplitAfterMemberLeft(t *testing.T) {
 func TestReceivedAmountTooLarge(t *testing.T) {
 	f, api := household(t)
 	big := money.New(money.MaxKept+1, "EUR")
-	refused(t, transactions.ProblemTooLarge)(api.MakeTransfer(t.Context(), transactions.Pairing{Transaction: refs(t, api, "shoes")[0], NewID: "n", AccountID: "euro", Received: &big}))
+	refused(t, transactions.ProblemTooLarge)(api.MakeTransfer(t.Context(), transactions.Pairing{Transaction: refs(t, api, "whole-2")[0], NewID: "n", AccountID: "euro", Received: &big}))
 	if exists(t, f, kernel.Transactions, "n") {
 		t.Error("oversized transfer leg was saved")
 	}
-	done(t)(api.MakeTransfer(t.Context(), transactions.Pairing{Transaction: refs(t, api, "shoes")[0], NewID: "ok", AccountID: "euro", Received: eur(10_00)}))
-	edit := form(t, api, "shoes")
+	done(t)(api.MakeTransfer(t.Context(), transactions.Pairing{Transaction: refs(t, api, "whole-2")[0], NewID: "ok", AccountID: "euro", Received: eur(10_00)}))
+	edit := form(t, api, "whole-2")
 	edit.Received = &big
 	refused(t, transactions.ProblemTooLarge)(api.Edit(t.Context(), edit.Edit))
 	if got := record(t, f, kernel.Transactions, "ok").Amount; got != *eur(10_00) {
 		t.Errorf("oversized edit changed received side to %v", got)
 	}
 	maxOK := money.New(money.MaxMinor, "EUR")
-	edit = form(t, api, "shoes")
+	edit = form(t, api, "whole-2")
 	edit.Received = &maxOK
 	done(t)(api.Edit(t.Context(), edit.Edit))
 	if got := record(t, f, kernel.Transactions, "ok").Amount; got != maxOK {

@@ -5,6 +5,7 @@ package accounts_test
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -151,6 +152,111 @@ func TestCancelPutsTheLedgerBack(t *testing.T) {
 	}
 	if !reflect.DeepEqual(f.Store.Dump(), before) {
 		t.Fatal("something is left of the cancelled reconciliation")
+	}
+}
+
+func TestStaleCancelAfterFinishRefused(t *testing.T) {
+	f, api := household(t)
+	ctx := t.Context()
+	// Checking opens at 100.00; coffee is -4.00 (day 3), out is -10.00 (day 4).
+	s := statement(80_00, 4)
+	if _, err := api.KeepStatement(ctx, "checking", s); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.SetCleared(ctx, "checking", true, "coffee", "out"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.AdjustToStatement(ctx, "checking", accounts.Adjustment{
+		EntryID: "rest", Statement: s, Difference: usd(-6_00), Description: "Adjustment",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.FinishReconciliation(ctx, "checking", accounts.Finish{Statement: s}); err != nil {
+		t.Fatal(err)
+	}
+	afterFinish := f.Store.Dump()
+
+	for _, tc := range []struct {
+		name   string
+		ticked []string
+		booked []string
+	}{
+		{"ticks and adjustment", []string{"coffee", "out"}, []string{"rest"}},
+		{"ticks only", []string{"coffee"}, nil},
+		{"adjustment only", nil, []string{"rest"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := api.CancelReconciliation(ctx, "checking", tc.ticked, tc.booked); !errors.Is(err, kernel.ErrConflict) {
+				t.Fatalf("stale CancelReconciliation: got %v, want ErrConflict", err)
+			}
+			if !reflect.DeepEqual(f.Store.Dump(), afterFinish) {
+				t.Fatal("stale CancelReconciliation mutated finished reconciliation")
+			}
+		})
+	}
+
+	// A transaction ticked strictly after the finished statement can still be un-cleared outside a draft.
+	late := domain.Transaction{ID: "late-check", AccountID: "checking", Date: day(4), Amount: usd(-5_00), Desc: "Late check"}
+	kerneltest.Seed(t, f, kernel.Transactions, late)
+	f.Clock.Set(f.Clock.Now().Add(time.Hour))
+	if _, err := api.SetCleared(ctx, "checking", true, "late-check"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.CancelReconciliation(ctx, "checking", []string{"late-check"}, nil); err != nil {
+		t.Fatalf("cancelling post-finish tick failed: %v", err)
+	}
+	if got := record(t, f, kernel.Transactions, "late-check"); got.Cleared {
+		t.Fatal("expected post-finish tick to be un-cleared")
+	}
+}
+
+func TestCancelGuardsPreExistingRowsAndNonAdjustments(t *testing.T) {
+	f, api := household(t)
+	ctx := t.Context()
+
+	// Pre-existing cleared row and adjustment created before the draft started.
+	if _, err := api.SetCleared(ctx, "checking", true, "coffee"); err != nil {
+		t.Fatal(err)
+	}
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: reconcile.AdjustmentID("older"), AccountID: "checking", Date: day(2), Amount: usd(-1_00), Desc: "Older adj", Cleared: true},
+		domain.Transaction{ID: reconcile.AdjustmentID("checkpoint"), AccountID: "checking", Date: day(2), Amount: usd(-2_00), Desc: "Checkpoint", BalanceCheckpointAt: day(2)},
+	)
+	if _, err := api.KeepStatement(ctx, "checking", statement(90_00, 5)); err != nil {
+		t.Fatal(err)
+	}
+	before := f.Store.Dump()
+
+	// Draft has no ticks/booked yet: pre-existing cleared row and adjustment cannot be rolled back.
+	if _, err := api.CancelReconciliation(ctx, "checking", []string{"coffee"}, nil); !errors.Is(err, kernel.ErrConflict) {
+		t.Fatalf("cancel pre-existing cleared row with empty draft: got %v, want ErrConflict", err)
+	}
+	if _, err := api.CancelReconciliation(ctx, "checking", nil, []string{"older"}); !errors.Is(err, kernel.ErrConflict) {
+		t.Fatalf("cancel pre-existing adjustment with empty draft: got %v, want ErrConflict", err)
+	}
+	if _, err := api.CancelReconciliation(ctx, "checking", nil, []string{"checkpoint"}); !errors.Is(err, kernel.ErrInvalid) {
+		t.Fatalf("cancel balance checkpoint as adjustment: got %v, want ErrInvalid", err)
+	}
+	if !reflect.DeepEqual(f.Store.Dump(), before) {
+		t.Fatal("refused CancelReconciliation mutated store")
+	}
+
+	// Track a new tick in this draft: cancelling the new tick works while the pre-existing row stays protected.
+	if _, err := api.SetCleared(ctx, "checking", true, "out"); err != nil {
+		t.Fatal(err)
+	}
+	withOut := f.Store.Dump()
+	if _, err := api.CancelReconciliation(ctx, "checking", []string{"coffee"}, nil); !errors.Is(err, kernel.ErrConflict) {
+		t.Fatalf("cancel pre-existing cleared row with tracked draft: got %v, want ErrConflict", err)
+	}
+	if !reflect.DeepEqual(f.Store.Dump(), withOut) {
+		t.Fatal("refused CancelReconciliation mutated store")
+	}
+	if _, err := api.CancelReconciliation(ctx, "checking", []string{"out"}, nil); err != nil {
+		t.Fatalf("cancel draft-tracked tick failed: %v", err)
+	}
+	if !record(t, f, kernel.Transactions, "coffee").Cleared || record(t, f, kernel.Transactions, "out").Cleared {
+		t.Fatal("expected coffee to stay cleared and out to be un-cleared")
 	}
 }
 
@@ -322,5 +428,159 @@ func TestReconcilingRefusals(t *testing.T) {
 	}
 	if !reflect.DeepEqual(f.Store.Dump(), before) {
 		t.Fatal("a refused command changed something")
+	}
+}
+
+func TestDiscardStatementClearsWarningKeepsLedgerAndUndoes(t *testing.T) {
+	f, api := household(t)
+	ctx := t.Context()
+
+	if _, err := api.KeepStatement(ctx, "checking", statement(90_00, 5)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.SetCleared(ctx, "checking", true, "coffee"); err != nil {
+		t.Fatal(err)
+	}
+	before := page(t, api, accounts.View{})
+	if !slices.ContainsFunc(before.Concerns, func(c accounts.Concern) bool { return c.Kind == accounts.Unfinished }) {
+		t.Fatalf("expected Unfinished concern before discard, got %+v", before.Concerns)
+	}
+
+	rec, err := api.DiscardStatement(ctx, "checking")
+	if err != nil || !rec.Changed() {
+		t.Fatalf("DiscardStatement = changed:%v err:%v", rec.Changed(), err)
+	}
+	after := page(t, api, accounts.View{})
+	if slices.ContainsFunc(after.Concerns, func(c accounts.Concern) bool { return c.Kind == accounts.Unfinished }) {
+		t.Fatalf("Unfinished concern still present after DiscardStatement: %+v", after.Concerns)
+	}
+	// Existing cleared row remains untouched in the ledger.
+	coffee, err := kernel.Query(ctx, f.Kernel, func(r kernel.Reader) (domain.Transaction, error) {
+		got, _, err := kernel.Get(r, kernel.Transactions, "coffee")
+		return got, err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !coffee.Cleared {
+		t.Fatal("DiscardStatement should keep existing cleared ledger rows intact")
+	}
+	// Calling DiscardStatement again when no draft exists is an idempotent no-op.
+	noop, err := api.DiscardStatement(ctx, "checking")
+	if err != nil || noop.Changed() {
+		t.Fatalf("second DiscardStatement = changed:%v err:%v, want false/nil", noop.Changed(), err)
+	}
+	// Undo brings back the unfinished statement warning.
+	if _, err := f.Undo(ctx, rec); err != nil {
+		t.Fatalf("Undo(DiscardStatement): %v", err)
+	}
+	undone := page(t, api, accounts.View{})
+	if !slices.ContainsFunc(undone.Concerns, func(c accounts.Concern) bool { return c.Kind == accounts.Unfinished }) {
+		t.Fatalf("expected Unfinished concern restored after Undo, got %+v", undone.Concerns)
+	}
+}
+
+func TestStaleCancelAfterDiscardRefused(t *testing.T) {
+	f, api := household(t)
+	ctx := t.Context()
+	// Checking opens at 100.00; coffee is -4.00 (day 3).
+	s := statement(90_00, 5)
+	if _, err := api.KeepStatement(ctx, "checking", s); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.SetCleared(ctx, "checking", true, "coffee"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.AdjustToStatement(ctx, "checking", accounts.Adjustment{
+		EntryID: "rest", Statement: s, Difference: usd(-6_00), Description: "Adjustment",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := api.DiscardStatement(ctx, "checking")
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterDiscard := f.Store.Dump()
+
+	for _, tc := range []struct {
+		name   string
+		ticked []string
+		booked []string
+	}{
+		{"ticks and adjustment", []string{"coffee"}, []string{"rest"}},
+		{"ticks only", []string{"coffee"}, nil},
+		{"adjustment only", nil, []string{"rest"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := api.CancelReconciliation(ctx, "checking", tc.ticked, tc.booked); !errors.Is(err, kernel.ErrConflict) {
+				t.Fatalf("stale CancelReconciliation after DiscardStatement: got %v, want ErrConflict", err)
+			}
+			if !reflect.DeepEqual(f.Store.Dump(), afterDiscard) {
+				t.Fatal("stale CancelReconciliation after DiscardStatement mutated store")
+			}
+			if !record(t, f, kernel.Transactions, "coffee").Cleared {
+				t.Fatal("coffee should remain cleared after refused CancelReconciliation")
+			}
+			if !exists(t, f, kernel.Transactions, reconcile.AdjustmentID("rest")) {
+				t.Fatal("adjustment rest should remain present after refused CancelReconciliation")
+			}
+		})
+	}
+
+	// Undo of DiscardStatement restores the active draft cleanly.
+	if _, err := f.Undo(ctx, rec); err != nil {
+		t.Fatalf("Undo(DiscardStatement): %v", err)
+	}
+	resumed, err := api.Reconciliation(ctx, "checking", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !resumed.Resumed {
+		t.Fatal("expected active draft resumed after Undo(DiscardStatement)")
+	}
+	if len(resumed.Ticked) != 1 || resumed.Ticked[0].ID != "coffee" {
+		t.Fatalf("resumed.Ticked = %+v, want [coffee]", resumed.Ticked)
+	}
+	if len(resumed.BookedIDs) != 1 || resumed.BookedIDs[0] != reconcile.AdjustmentID("rest") {
+		t.Fatalf("resumed.BookedIDs = %+v, want [%s]", resumed.BookedIDs, reconcile.AdjustmentID("rest"))
+	}
+}
+
+func TestStaleCancelCannotDeleteRetainedAdjustmentAfterRecheck(t *testing.T) {
+	f, api := household(t)
+	ctx := t.Context()
+	// Checking opens at 100.00; coffee is -4.00 (day 3).
+	s := statement(90_00, 5)
+	if _, err := api.KeepStatement(ctx, "checking", s); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.AdjustToStatement(ctx, "checking", accounts.Adjustment{
+		EntryID: "rest", Statement: s, Difference: usd(-10_00), Description: "Adjustment",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.DiscardStatement(ctx, "checking"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Uncheck and recheck the retained adjustment strictly after StatementSince so its ClearedAt moves forward.
+	adjID := reconcile.AdjustmentID("rest")
+	f.Clock.Set(f.Clock.Now().Add(time.Hour))
+	if _, err := api.SetCleared(ctx, "checking", false, adjID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.SetCleared(ctx, "checking", true, adjID); err != nil {
+		t.Fatal(err)
+	}
+	beforeCancel := f.Store.Dump()
+
+	if _, err := api.CancelReconciliation(ctx, "checking", nil, []string{"rest"}); !errors.Is(err, kernel.ErrConflict) {
+		t.Fatalf("stale CancelReconciliation after recheck: got %v, want ErrConflict", err)
+	}
+	if !reflect.DeepEqual(f.Store.Dump(), beforeCancel) {
+		t.Fatal("stale CancelReconciliation after recheck mutated store")
+	}
+	if !exists(t, f, kernel.Transactions, adjID) {
+		t.Fatalf("retained adjustment %s should remain in store after refused CancelReconciliation", adjID)
 	}
 }

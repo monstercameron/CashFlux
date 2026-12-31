@@ -151,8 +151,18 @@ func TestDoubts(t *testing.T) {
 	p.Checks = []reports.Check{{Kind: reports.Transfers, Count: 3, Amount: usd(240000)}, {Kind: reports.Uncategorized, Amount: usd(20600), Percent: 9}}
 	s := open(t, fixed{page: p}, "/reports")
 	sees(t, s, "3 payments look like transfers between your own accounts. They add $2,400 to what you spent.", "$206 has no category. That is 9% of what you spent.")
-	linksTo(t, s, "Check them", "/transactions?review=transfers")
-	linksTo(t, s, "Choose categories", "/transactions?category=none&from=2026-12-01&to=2026-12-22")
+	linksTo(t, s, "Check them", "/transactions?from=2026-12-01&review=transfers&to=2026-12-22")
+	linksTo(t, s, "Choose categories", "/transactions?category=none&from=2026-12-01&side=spending&to=2026-12-22")
+	if href, _ := s.Find("link", "Choose categories").Attr("href"); strings.Contains(href, "flow=out") {
+		t.Errorf("Choose categories href still uses flow=out: %q", href)
+	}
+	s = open(t, fixed{page: p}, "/reports?account=checking&member=alex&bank=bank-a&kind=credit")
+	sees(t, s, "Check them", "Choose categories")
+	linksTo(t, s, "Check them", "/transactions?account=checking&bank=bank-a&from=2026-12-01&kind=credit&member=alex&review=transfers&to=2026-12-22")
+	linksTo(t, s, "Choose categories", "/transactions?account=checking&bank=bank-a&category=none&from=2026-12-01&kind=credit&member=alex&side=spending&to=2026-12-22")
+	if href, _ := s.Find("link", "Choose categories").Attr("href"); strings.Contains(href, "flow=out") {
+		t.Errorf("Choose categories scoped href still uses flow=out: %q", href)
+	}
 	p.CanEdit, p.Out.Missing = false, []string{"CHF"}
 	s = open(t, fixed{page: p}, "/reports")
 	sees(t, s, "Where it went")
@@ -369,4 +379,27 @@ func TestReportsFeesLineNoUnfilteredLinkAndUnknownMemberNoEmptyChip(t *testing.T
 	if strings.Contains(s.Text(), "web.reports.") {
 		t.Errorf("raw i18n key rendered on page: %s", s.Text())
 	}
+}
+
+func TestLineDrawerUncategorizedPreservesSide(t *testing.T) {
+	app := household(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		paid("unsorted-in", on(11, 2), "Found Check", "", "checking", 250_00),
+	)
+
+	s := at(t, app, "/reports?open=none")
+	sees(t, s, "Without a category", "Kiosk")
+	linksTo(t, s, "Transactions", "/transactions?category=none&from=2026-01-01&side=spending&to=2026-12-22")
+
+	s = at(t, app, "/reports?open=in:none")
+	sees(t, s, "Without a category", "Found Check")
+	linksTo(t, s, "Transactions", "/transactions?category=none&from=2026-01-01&side=income&to=2026-12-22")
+
+	s = at(t, app, "/reports?open=dining")
+	sees(t, s, "Dining out")
+	href, _ := s.Find("link", "Transactions").Attr("href")
+	if strings.Contains(href, "side=") {
+		t.Errorf("named category drawer unexpectedly added side= to Transactions href: %q", href)
+	}
+	linksTo(t, s, "Transactions", "/transactions?category=dining&from=2026-01-01&to=2026-12-22")
 }

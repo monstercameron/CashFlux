@@ -46,6 +46,9 @@ func stillAhead(ctx context.Context, s sheet) []design.Sentence {
 		if a.To.Before(s.Today) || len(a.Dues) == 0 {
 			return nil
 		}
+		if a.OutsideCashCount > 0 {
+			return []design.Sentence{design.SayCount("web.recurring.calendar.cardsOnly", a.OutsideCashCount, design.Word("month", design.Month(a.From)))}
+		}
 		return []design.Sentence{design.Say("web.recurring.calendar.paid", design.Word("month", design.Month(a.From)))}
 	}
 	key := "web.recurring.calendar.says"

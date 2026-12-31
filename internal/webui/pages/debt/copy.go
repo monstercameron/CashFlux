@@ -101,6 +101,7 @@ var pageCopy = i18n.Catalog{
 		"web.debt.back":          "Back to your plan",
 
 		"web.debt.list":           "Pay in this order",
+		"web.debt.list.setup":     "Finish setting up your plan",
 		"web.debt.list.try":       "In this order, with {extra} extra",
 		"web.debt.in":             "In your plan",
 		"web.debt.out":            "Not in the plan",

@@ -111,7 +111,7 @@ func ofDebt(debt domain.Account, due, now time.Time) Bill {
 
 // billed reports whether an account is a debt in use that has a payment of its own to list.
 func billed(account domain.Account) bool {
-	return !account.Archived && account.Class == domain.ClassLiability && asks(account)
+	return !account.Archived && account.Class == domain.ClassLiability && account.Type != domain.TypeUtilities && asks(account)
 }
 
 // obligationKey is what an account bill and a recurring item share when they are the same bill.

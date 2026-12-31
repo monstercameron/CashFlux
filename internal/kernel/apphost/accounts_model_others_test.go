@@ -196,16 +196,26 @@ func (h *amHome) places(b *amBooks) {
 }
 
 // ledger holds the list of one account against the books, with the balance after each entry.
+// Balance corrections are hidden from the default ledger view unless Flow == Correction.
 func (h *amHome) ledger(b *amBooks, a domain.Account) {
 	h.Helper()
 	page, err := h.host.Transactions.Page(h.ctx, transactions.View{Time: transactions.Time{Kind: transactions.AllDays}, AccountIDs: []string{a.ID}, Limit: 500})
 	h.must(err)
+	visible, corrections, corrDays := 0, 0, map[time.Time]bool{}
+	for _, t := range b.entries[a.ID] {
+		if t.OnlyCorrects() {
+			corrections++
+			corrDays[mcDay(t.Date.Year(), t.Date.Month(), t.Date.Day())] = true
+		} else {
+			visible++
+		}
+	}
 	held, where := b.now(a), "Transactions of "+a.Name+", "
 	if page.Answer.Balance != nil {
 		debt, says := amOwing[a.Type] != "", page.Answer
 		h.is(where+"holds, owed, overdrawn", fmt.Sprint(says.Balance.Amount, says.Owed, says.Overdrawn),
 			fmt.Sprint(max(held, -held), debt && held <= 0, !debt && held < 0))
-	} else if len(b.entries[a.ID]) > 0 {
+	} else if visible > 0 {
 		h.Errorf("seed %d, %sno balance", h.seed, where)
 	}
 	count, last := 0, map[time.Time]bool{}
@@ -213,13 +223,24 @@ func (h *amHome) ledger(b *amBooks, a domain.Account) {
 		for _, row := range group.Rows {
 			count++
 			day := mcDay(row.Day.Year(), row.Day.Month(), row.Day.Day())
-			if row.Balance != nil && !last[day] { // the first of a day in the list is the last that happened
+			if row.Balance != nil && !last[day] && !corrDays[day] { // first visible row of a day without hidden corrections matches end-of-day balance
 				h.is(where+"after "+day.Format(time.DateOnly), max(row.Balance.Amount, -row.Balance.Amount), max(b.held(a, day), -b.held(a, day)))
 			}
 			last[day] = true
 		}
 	}
-	h.is(where+"how many", count, len(b.entries[a.ID]))
+	h.is(where+"how many", count, visible)
+	if corrections > 0 {
+		corrPage, err := h.host.Transactions.Page(h.ctx, transactions.View{
+			Time: transactions.Time{Kind: transactions.AllDays}, AccountIDs: []string{a.ID}, Flow: transactions.Correction, Limit: 500,
+		})
+		h.must(err)
+		corrCount := 0
+		for _, group := range corrPage.Groups {
+			corrCount += len(group.Rows)
+		}
+		h.is(where+"corrections", corrCount, corrections)
+	}
 }
 
 // amSaid is a balance as that page says it: what is owed on a debt has no sign, and an overdrawn account is below zero.

@@ -193,9 +193,9 @@ func TestAnswer(t *testing.T) {
 		"back":      {transactions.Answer{Case: transactions.CameBack, Back: total(700)}, nil, []string{"more came back than you spent, $7 in all."}},
 		"moved":     {transactions.Answer{Case: transactions.OnlyMoved, Moved: total(700)}, nil, []string{"you only moved money between your own accounts, $7 in all."}},
 		"all dates": {transactions.Answer{Case: transactions.OnlySpent, Span: transactions.Always, Spent: total(5000)}, nil, []string{"In all, you spent $50."}},
-		"account":   {transactions.Answer{Case: transactions.OneAccount, Balance: &balance, In: total(700), Out: total(300)}, about(transactions.AboutAccount), []string{"Lisbon holds $1,200. In this time $7 went in and $3 went out.", "About this account"}},
-		"debt":      {transactions.Answer{Case: transactions.OneAccount, Balance: &balance, Owed: true, In: total(700), Out: total(300)}, about(transactions.AboutAccount), []string{"You owe $1,200 on Lisbon."}},
-		"favor":     {transactions.Answer{Case: transactions.OneAccount, Balance: &balance, Favor: true, In: total(700), Out: total(300)}, about(transactions.AboutAccount), []string{"You have $1,200 in your favor on Lisbon. In this time $7 went in and $3 went out."}},
+		"account":   {transactions.Answer{Case: transactions.OneAccount, Balance: &balance, In: total(700), Out: total(300)}, about(transactions.AboutAccount), []string{"Lisbon holds $1,200 today. In this time $7 went in and $3 went out.", "About this account"}},
+		"debt":      {transactions.Answer{Case: transactions.OneAccount, Balance: &balance, Owed: true, In: total(700), Out: total(300)}, about(transactions.AboutAccount), []string{"You owe $1,200 on Lisbon today."}},
+		"favor":     {transactions.Answer{Case: transactions.OneAccount, Balance: &balance, Favor: true, In: total(700), Out: total(300)}, about(transactions.AboutAccount), []string{"You have $1,200 in your favor on Lisbon today. In this time $7 went in and $3 went out."}},
 		"budget":    {transactions.Answer{Case: transactions.OneBudget, Count: 1, Spent: total(300)}, about(transactions.AboutBudget), []string{"1 transaction counts toward Lisbon, $3 in all.", "About this budget"}},
 		"event":     {transactions.Answer{Case: transactions.OneEvent, Count: 2, Spent: total(300)}, about(transactions.AboutEvent), []string{"2 transactions belong to Lisbon, $3 in all."}},
 		"found one": {transactions.Answer{Case: transactions.FoundSpent, Count: 1, Spent: total(300)}, nil, []string{"1 transaction matches.", "You spent $3 on it."}},
@@ -255,7 +255,7 @@ func TestAddresses(t *testing.T) {
 		"/transactions?by=amount":                                    {"Most spent first", "Sunday"},
 		"/transactions?view=calendar":                                {"Choose a day to see what is on it"},
 		"/transactions?view=calendar&day=2026-12-22":                 {"Corner Market"},
-		"/transactions?review=waiting":                               {"3 transactions of any date need a look.", "Suggestions we are sure of", "Groceries, because you filed it there 6 times", "One at a time"},
+		"/transactions?review=waiting":                               {"3 transactions across all dates need review.", "Suggestions we are sure of", "Groceries, used here 6 times before", "One at a time"},
 		"/transactions?open=foods":                                   {"You spent $42.10 at Greenleaf Foods today.", "For the party on Saturday", "You usually pay $38 to $55 here."},
 		"/transactions?open=rainy":                                   {"You moved $500 from Everyday Checking to Rainy Day Savings yesterday."},
 		"/transactions?open=nothing-like-it":                         {"This no longer exists"},
@@ -372,7 +372,7 @@ func TestFiledByItself(t *testing.T) {
 		d.CanAccept, d.CanUnfile = d.ByItself, d.ByItself
 	}
 	s := open(t, f, "/transactions?open=foods")
-	s.WaitFor("the record", has(s, "Chosen by", "CashFlux, and nobody has checked it yet"))
+	s.WaitFor("the record", has(s, "Chosen by", "Auto-categorized by CashFlux (unconfirmed)"))
 	// The menu of the record is the last to say More; those of the rows have names of their own.
 	more := slices.DeleteFunc(s.QueryAll("button"), func(el *testkit.TestEl) bool {
 		_, named := el.Attr("aria-label")

@@ -51,6 +51,7 @@ var flowCopy = map[string]string{
 	"web.studio.flow.spare":                                "Move spare money",
 	"web.studio.flow.spare.open":                           "Open on Accounts",
 	"web.studio.flow.noName":                               "Workflow without a name",
+	"web.studio.flow.deletedName":                          "Deleted workflow",
 
 	"web.studio.flow.empty":      "Your workflows will stand here",
 	"web.studio.flow.empty.text": "Keep one, and it runs by itself. You can turn it off at any time.",

@@ -133,3 +133,29 @@ func TestArrangerMenu(t *testing.T) {
 		t.Errorf("asked for %v, want %v", a.asked, want)
 	}
 }
+
+func TestArrangerExtra(t *testing.T) {
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Arranger(ctx, design.ArrangerOpts{
+			On:  rx.Const([]design.BoardChoice{choice("Bills")}),
+			Off: rx.Const([]design.BoardChoice{choice("Debt")}),
+			Add: func(string) {},
+			Extra: func(ctx context.Context) h.Node {
+				return h.Div(h.Data("starter-section", ""), h.T("Quick starter tiles"))
+			},
+		})
+	})
+	if extras := s.QueryAll("[data-starter-section]"); len(extras) != 1 {
+		t.Fatalf("expected 1 [data-starter-section], got %d", len(extras))
+	}
+	text := s.Text()
+	offIdx := strings.Index(text, "Not on this page")
+	extraIdx := strings.Index(text, "Quick starter tiles")
+	buildIdx := strings.Index(text, "Build a tile")
+	if offIdx < 0 || extraIdx < 0 || buildIdx < 0 {
+		t.Fatalf("missing expected section in arranger text: %q", text)
+	}
+	if !(offIdx < extraIdx && extraIdx < buildIdx) {
+		t.Errorf("expected Extra between available list and footer button, got order off=%d extra=%d build=%d in %q", offIdx, extraIdx, buildIdx, text)
+	}
+}

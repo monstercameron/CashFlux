@@ -817,6 +817,7 @@
 3 sharedExpenses[].transactionId string
 2 subscriptionCancellations[].cancelledOn time.Time
 2 subscriptionCancellations[].id string
+3 subscriptionCancellations[].itemId string
 2 subscriptionCancellations[].subName string
 2 subscriptionIgnores[].id string
 2 subscriptionIgnores[].ignoredOn time.Time

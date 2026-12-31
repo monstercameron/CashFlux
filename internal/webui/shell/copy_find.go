@@ -60,7 +60,7 @@ var findCopy = map[string]string{
 	"web.find.words.appearance": "theme colors colours dark light mode language size font",
 	"web.find.words.alerts":     "warnings reminders notifications",
 	"web.find.words.ai":         "openai key model assistant",
-	"web.find.words.data":       "export import restore save download backup",
+	"web.find.words.data":       "export import restore save download backup json csv zip sqlite",
 	"web.find.words.cloud":      "devices server account",
 	"web.find.words.vault":      "passcode password security encryption",
 	"web.find.words.workspaces": "households books switch",

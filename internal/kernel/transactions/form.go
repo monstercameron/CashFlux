@@ -63,9 +63,11 @@ func (b *books) newForm(seed Seed, memberID string) (Form, error) {
 	}
 	if a, ok := b.account[seed.AccountID]; ok && !a.Archived {
 		draft.AccountID = a.ID
+		out.SeededAccount = true
 	}
 	if c, ok := b.category[seed.CategoryID]; ok {
 		draft.CategoryID, draft.ComesIn = c.ID, c.Kind == domain.KindIncome
+		out.SeededCategory = true
 	}
 	if seed.EventID != "" && slices.ContainsFunc(out.Events, func(c Choice) bool { return c.ID == seed.EventID }) {
 		draft.EventID = seed.EventID
@@ -151,7 +153,12 @@ func (b *books) formOf(id string) (Form, error) {
 		return Form{}, err
 	}
 	if t.IsTransfer() {
-		out.Transfer, out.OtherAccount = true, b.account[t.TransferAccountID].Name
+		out.Transfer, out.Paired, out.OtherAccount = true, paired, b.account[t.TransferAccountID].Name
+	}
+	if canPair, err := b.canPair(t); err != nil {
+		return Form{}, err
+	} else {
+		out.CanTransfer = canPair && b.hasOtherTransferAccount(t)
 	}
 	if paired && other.Amount.Currency != t.Amount.Currency {
 		out.TwoCurrency = true
@@ -243,18 +250,43 @@ func (b *books) newest() iter.Seq[domain.Transaction] {
 }
 
 // payees returns whom the household paid or was paid by last, with how that was filed.
+// Non-refund transactions are preferred over refunds so a recent refund never teaches incoming
+// direction as a shop's default; a shop with only refunds never defaults to incoming.
 func (b *books) payees() []Payee {
 	var out []Payee
-	seen := map[string]bool{}
+	index := map[string]int{}
+	settled := map[string]bool{}
 	for t := range b.newest() {
 		shop := b.shop(t)
-		if t.IsTransfer() || t.IsBalanceCheckpoint() || shop == "" || seen[shop] {
+		if t.IsTransfer() || t.IsBalanceCheckpoint() || shop == "" || settled[shop] {
 			continue
 		}
-		seen[shop] = true
-		out = append(out, b.payeeAsIn(t))
+		isRefund := t.IsMoneyBack() || domain.IsRefund(b.links, t.ID)
+		if idx, seen := index[shop]; seen {
+			if isRefund {
+				continue
+			}
+			out[idx] = b.payeeAsIn(t)
+			settled[shop] = true
+			if len(settled) == payeeLimit {
+				break
+			}
+			continue
+		}
 		if len(out) == payeeLimit {
-			break
+			continue
+		}
+		p := b.payeeAsIn(t)
+		if isRefund {
+			p.ComesIn = false
+		}
+		index[shop] = len(out)
+		out = append(out, p)
+		if !isRefund {
+			settled[shop] = true
+			if len(settled) == payeeLimit {
+				break
+			}
 		}
 	}
 	return out
@@ -353,25 +385,23 @@ func (f Form) MatchPayee(name string) (Payee, bool) {
 	return Payee{}, false
 }
 
-// ApplyPayee fills direction, category and account from a known payee for fields the person has
-// not changed from filled, and returns the updated baseline.
+// ApplyPayee fills category and account from a known payee for fields the person has not changed
+// from filled or seeded, without flipping the draft's direction, and returns the updated baseline.
 func (f Form) ApplyPayee(d *Draft, filled Payee, name string) Payee {
 	d.Payee = name
 	known, ok := f.MatchPayee(name)
 	if !ok {
 		return filled
 	}
-	if d.ComesIn == filled.ComesIn {
-		f.SetDirection(d, known.ComesIn)
-	}
-	if d.CategoryID == filled.CategoryID || d.CategoryID == "" {
-		if known.CategoryID != "" && f.fitsDirection(known.CategoryID, d.ComesIn) {
+	if !f.SeededCategory && (d.CategoryID == filled.CategoryID || d.CategoryID == "") {
+		match := known.ComesIn == d.ComesIn || (d.ComesIn && known.CategoryID != "" && f.spends(known.CategoryID))
+		if match && known.CategoryID != "" && f.fitsDirection(known.CategoryID, d.ComesIn) {
 			f.SetCategory(d, known.CategoryID)
 		} else if d.CategoryID == filled.CategoryID {
 			d.CategoryID = ""
 		}
 	}
-	if d.AccountID == filled.AccountID && known.AccountID != "" {
+	if !f.SeededAccount && d.AccountID == filled.AccountID && known.AccountID != "" {
 		d.AccountID = known.AccountID
 	}
 	return Payee{CategoryID: d.CategoryID, AccountID: d.AccountID, ComesIn: d.ComesIn}

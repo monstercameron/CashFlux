@@ -118,16 +118,15 @@ func (p *page) dueActions(ctx context.Context, due recurring.Due) ([]widgets.Act
 
 // payActionLabel returns the record-specific accessible name matching payAction's visible label.
 func (p *page) payActionLabel(due recurring.Due) kit.Text {
-	key := "web.recurring.do.paid.for"
 	switch {
 	case due.Way == recurring.PayTransfer:
-		key = "web.recurring.do.pay.for"
+		return kit.Msg("web.recurring.do.pay.for", design.Named("name", due.Name))
 	case due.Way == recurring.PayAsk:
-		key = "web.recurring.do.record.for"
+		return kit.Msg("web.recurring.do.record.for", design.Named("name", due.Name))
 	case isIncome(due):
-		key = "web.recurring.do.arrived.for"
+		return kit.Msg("web.recurring.do.arrived.for", design.Named("name", due.Name))
 	}
-	return kit.Msg(key, design.Named("name", due.Name))
+	return kit.Msg("web.recurring.do.paid.for", i18n.Str("amount", size(due.Amount)), design.Named("name", due.Name))
 }
 
 // follow does what a button would do.
@@ -151,7 +150,7 @@ func (p *page) payAction(ctx context.Context, due recurring.Due) widgets.Action 
 	case isIncome(due):
 		out.Label, out.OnClick = kit.Msg("web.recurring.do.arrived"), func() { p.pay(ctx, due) }
 	default:
-		out.Label, out.OnClick = kit.Msg("web.recurring.do.paid"), func() { p.pay(ctx, due) }
+		out.Label, out.OnClick = kit.Msg("web.recurring.do.paid", i18n.Str("amount", size(due.Amount))), func() { p.pay(ctx, due) }
 	}
 	return out
 }
@@ -252,8 +251,12 @@ func (p *page) cancel(ctx context.Context, name string) {
 	p.run(ctx, "cancel:"+name, "web.recurring.did.cancelled", name, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Cancel(ctx, name) })
 }
 
-func (p *page) uncancel(ctx context.Context, name string) {
-	p.run(ctx, "uncancel:"+name, "web.recurring.did.uncancelled", name, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Uncancel(ctx, name) })
+func (p *page) cancelItem(ctx context.Context, id, name string) {
+	p.run(ctx, "cancel:"+id, "web.recurring.did.cancelled", name, func(ctx context.Context) (kernel.Receipt, error) { return p.area.CancelItem(ctx, id) })
+}
+
+func (p *page) uncancel(ctx context.Context, idOrName, name string) {
+	p.run(ctx, "uncancel:"+idOrName, "web.recurring.did.uncancelled", name, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Uncancel(ctx, idOrName) })
 }
 
 func (p *page) track(ctx context.Context, key string, found recurring.Found, then func(kernel.Receipt)) {

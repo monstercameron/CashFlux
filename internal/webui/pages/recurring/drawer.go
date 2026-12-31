@@ -5,9 +5,11 @@ package recurring
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -17,9 +19,32 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
+// loadReq identifies what a drawer reads: the panel and, for occurrence-scoped views, the due date.
+type loadReq struct {
+	panel panel
+	due   string
+}
+
+func loadReqAt(rc *router.Context) rx.Getter[loadReq] {
+	asked := panelAt(rc)
+	return func(t *rx.Track) loadReq {
+		at := asked(t)
+		req := loadReq{panel: at}
+		if at.verb == payVerb || (at.verb == openVerb && isItemOpen(at)) {
+			req.due = rc.Query(t, dueKey)
+		}
+		return req
+	}
+}
+
+func isItemOpen(at panel) bool {
+	return at.id != "" && !at.adds() && at.id != checkID && at.id != sumID && at.id != keepID && at.id != helpID && at.id != dayID
+}
+
 // record is what a drawer needs beyond the page, with the drawer it was loaded for.
 type record struct {
 	panel   panel
+	due     string
 	detail  recurring.Detail
 	form    recurring.Form
 	choices recurring.Choices
@@ -28,8 +53,9 @@ type record struct {
 	err error
 }
 
-func (p *page) record(ctx context.Context, at panel) (record, error) {
-	out := record{panel: at}
+func (p *page) record(ctx context.Context, req loadReq) (record, error) {
+	at := req.panel
+	out := record{panel: at, due: req.due}
 	switch {
 	case at.id == "" || at == panel{openVerb, checkID} || at == panel{openVerb, sumID} || at == panel{openVerb, keepID} || at == panel{openVerb, dayID}, at.verb == priceVerb, at.verb == foundVerb:
 		return out, nil // the page has it already
@@ -39,7 +65,11 @@ func (p *page) record(ctx context.Context, at panel) (record, error) {
 	case at.verb == editVerb:
 		out.form, out.err = p.area.Form(ctx, at.id)
 	case !at.adds():
-		out.detail, out.err = p.area.Item(ctx, at.id)
+		if dueDay, err := time.Parse(time.DateOnly, req.due); err == nil {
+			out.detail, out.err = p.area.ItemOn(ctx, at.id, dueDay)
+		} else {
+			out.detail, out.err = p.area.Item(ctx, at.id)
+		}
 	}
 	if out.err == nil && at.verb != openVerb && at.verb != moveVerb || at.adds() {
 		out.choices, out.err = p.area.Choices(ctx)

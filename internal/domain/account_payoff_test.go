@@ -17,6 +17,8 @@ func TestIncludedInPayoff(t *testing.T) {
 		{"loan included by default", Account{Type: TypeLoan}, true},
 		{"user opts the mortgage in", Account{Type: TypeMortgage, IncludeInPayoff: boolp(true)}, true},
 		{"user opts a card out", Account{Type: TypeCreditCard, IncludeInPayoff: boolp(false)}, false},
+		{"utility bill excluded by default", Account{Type: TypeUtilities}, false},
+		{"utility bill excluded even when opted in", Account{Type: TypeUtilities, IncludeInPayoff: boolp(true)}, false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

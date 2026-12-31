@@ -76,7 +76,7 @@ func TestBudgetDrawerOrderTablesGlyphsAndAction(t *testing.T) {
 	for _, b := range s.QueryAll("[role=dialog] [data-button-row] button") {
 		rowBtns = append(rowBtns, strings.TrimSuffix(strings.TrimSpace(b.Text()), "▾"))
 	}
-	if got, want := strings.Join(rowBtns, "|"), "Move money|Edit|More"; got != want {
+	if got, want := strings.Join(rowBtns, "|"), "Move money here|Edit|More"; got != want {
 		t.Errorf("button row = %q, want %q", got, want)
 	}
 	closeCount := 0
@@ -138,7 +138,7 @@ func TestClosingManyOverspentShowsTotalAndMoveAll(t *testing.T) {
 		t.Errorf("overspent heading should show only the amount: %s", s.Text())
 	}
 	inDrawer(s, "Move all")
-	s.WaitFor("move all drawer", has(s, "Move money to overspent budgets", "2 budgets are $43 over together."))
+	s.WaitFor("move all drawer", has(s, "Move money to overspent budgets", "2 over-limit budgets are $43 over in total."))
 }
 
 func TestSortCategoriesTreeNoCardAndGlyphs(t *testing.T) {

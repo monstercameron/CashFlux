@@ -215,8 +215,40 @@ func TestLists(t *testing.T) {
 		"Eating out, Groceries", "$120 in Food itself", "Last used", "Nothing in it", "$40 came back", "No exchange rate for CHF", "Without CHF", "“Gas” is in it more than once",
 		"Without a category", "Received in spending categories"))
 	href, _ := s.Find("link", "Without a category").Attr("href")
-	if href != "/transactions?category=none&from=2026-01-01&to=2026-12-22" {
+	if href != "/transactions?category=none&from=2026-01-01&side=spending&to=2026-12-22" {
 		t.Errorf("what has no category is at %q", href)
+	}
+	if strings.Contains(href, "flow=out") || strings.Contains(href, "flow=in") {
+		t.Errorf("Without a category href still uses flow filter: %q", href)
+	}
+}
+
+func TestWithoutCategoryLinksKeepSideFlow(t *testing.T) {
+	f := examples()
+	f.page = func(p *categories.Page) {
+		p.Spending.Without = &categories.Rest{Count: 1, Total: kernel.Total{Amount: money.New(4000, "USD")}}
+		p.Income.Without = &categories.Rest{Count: 1, Total: kernel.Total{Amount: money.New(90000, "USD")}}
+	}
+	s := open(t, f, "/categories")
+	s.WaitFor("both uncategorized rows", has(s, "$40.00", "$900.00"))
+	var hrefs []string
+	for _, link := range s.QueryAll("a") {
+		if strings.TrimSpace(link.Text()) == "Without a category" {
+			href, _ := link.Attr("href")
+			hrefs = append(hrefs, href)
+		}
+	}
+	want := []string{
+		"/transactions?category=none&from=2026-01-01&side=spending&to=2026-12-22",
+		"/transactions?category=none&from=2026-01-01&side=income&to=2026-12-22",
+	}
+	if !slices.Equal(hrefs, want) {
+		t.Errorf("Without a category hrefs = %q, want %q", hrefs, want)
+	}
+	for _, href := range hrefs {
+		if strings.Contains(href, "flow=out") || strings.Contains(href, "flow=in") {
+			t.Errorf("Without a category href still uses flow filter: %q", href)
+		}
 	}
 }
 
@@ -575,9 +607,9 @@ func TestEditCategorySaysAppearsBeforePictures(t *testing.T) {
 	s.WaitFor("warning sentence", has(s, "These budgets then count the same spending: Groceries, Fuel. Keep only one of them."))
 	text := s.Text()
 	atSays := strings.Index(text, "These budgets then count the same spending")
-	atGlyph := strings.Index(text, "Glyph")
-	if atSays < 0 || atGlyph < 0 || atSays > atGlyph {
-		t.Fatalf("expected Says (%d) before Glyph (%d) in form text:\n%s", atSays, atGlyph, text)
+	atIcon := strings.Index(text, "Icon")
+	if atSays < 0 || atIcon < 0 || atSays > atIcon {
+		t.Fatalf("expected Says (%d) before Icon (%d) in form text:\n%s", atSays, atIcon, text)
 	}
 }
 
@@ -703,7 +735,11 @@ func TestMergeOffersTheOneThereIs(t *testing.T) {
 	for _, letter := range "Snacks" {
 		s.User.Type(s.Field("Move everything to"), string(letter)) // the field is drawn anew as fewer match
 	}
-	press(s, "Merge")
+	s.WaitFor("new category hint and button", has(s,
+		"Create “Snacks” and merge",
+		"This creates a new category and deletes Eating out. To just rename it, use Edit instead.",
+	))
+	press(s, "Create “Snacks” and merge")
 	s.WaitFor("the offer", has(s, "You already have Snacks."))
 	if m := told(f, &f.merges)[0]; m.Into != (categories.MergeTarget{NewName: "Snacks"}) {
 		t.Errorf("asked for %+v", m.Into)
@@ -725,6 +761,86 @@ func TestUnused(t *testing.T) {
 	s.WaitFor("the deletion", func() bool { return slices.Equal(told(f, &f.removed), []string{"pets"}) })
 }
 
+func TestUsedCategoryShowsMergeToRemoveAndOpensMerge(t *testing.T) {
+	f := examples()
+	s := open(t, f, "/categories")
+	s.WaitFor("list", has(s, "Food"))
+	s.Press("button", "More for Food")
+	s.WaitFor("row menu", has(s, "Merge to remove…"))
+	for _, entry := range s.QueryAll("[role=menuitem]") {
+		if strings.TrimSpace(entry.Text()) == "Delete" {
+			t.Errorf("used category row menu still shows Delete")
+		}
+	}
+	s.Press("menuitem", "Merge to remove…")
+	s.WaitFor("merge drawer", has(s, "Everything in Food moves to the category you choose"))
+
+	s = open(t, f, "/categories?open=food")
+	s.WaitFor("drawer", has(s, "Used by"))
+	s.User.Click(s.QueryAll("[role=dialog] button[aria-haspopup=menu]")[0])
+	s.WaitFor("drawer menu", has(s, "Merge to remove…"))
+	for _, entry := range s.QueryAll("[role=menuitem]") {
+		if strings.TrimSpace(entry.Text()) == "Delete" {
+			t.Errorf("used category drawer menu still shows Delete")
+		}
+	}
+}
+
+func TestSearchExplainsSectionTotals(t *testing.T) {
+	s := open(t, page.Example(), "/categories")
+	s.WaitFor("unfiltered note", has(s, "Last 12 months"))
+	if strings.Contains(s.Text(), "showing matches") {
+		t.Errorf("unfiltered list should not say showing matches")
+	}
+
+	s = open(t, page.Example(), "/categories?q=repairs")
+	s.WaitFor("filtered spending note", has(s, "All spending · last 12 months (showing matches)"))
+
+	s = open(t, page.Example(), "/categories?q=interest")
+	s.WaitFor("filtered income note", has(s, "All income · last 12 months (showing matches)"))
+}
+
+func TestMergeButtonLabelAndNewNameHint(t *testing.T) {
+	f := examples()
+	s := open(t, f, "/categories?open=merge")
+	s.WaitFor("empty destination button", has(s, "Everything in the first moves"))
+	if got := submitText(s); got != "Merge" {
+		t.Errorf("empty merge submit label = %q, want Merge", got)
+	}
+
+	s = open(t, f, "/categories?merge=gas2&into=gas")
+	s.WaitFor("existing destination button", has(s, "Merge into Gas"))
+	if got := submitText(s); got != "Merge into Gas" {
+		t.Errorf("existing target submit label = %q, want Merge into Gas", got)
+	}
+	if strings.Contains(s.Text(), "To just rename it, use Edit instead.") {
+		t.Errorf("existing target should not show new-name rename hint")
+	}
+
+	s = open(t, f, "/categories?merge=eating")
+	s.WaitFor("merge form", has(s, "Everything in Eating out moves"))
+	s.WaitFor("the choices", func() bool {
+		if len(s.QueryAll("[role=option]")) == 0 {
+			s.User.Press(s.Field("Move everything to"), "ArrowDown")
+		}
+		return len(s.QueryAll("[role=option]")) > 0
+	})
+	for _, letter := range "Cafes" {
+		s.User.Type(s.Field("Move everything to"), string(letter))
+	}
+	s.WaitFor("new name button and hint", has(s,
+		"Create “Cafes” and merge",
+		"This creates a new category and deletes Eating out. To just rename it, use Edit instead.",
+	))
+}
+
+func submitText(s *webuitest.Screen) string {
+	for _, button := range s.QueryAll(`[role=dialog] button[type="submit"]`) {
+		return strings.TrimSpace(button.Text())
+	}
+	return ""
+}
+
 func TestDelete(t *testing.T) {
 	f := examples()
 	s := open(t, f, "/categories")
@@ -734,7 +850,7 @@ func TestDelete(t *testing.T) {
 
 	s = open(t, f, "/categories?open=food")
 	s.Press("button", "More for Eating out")
-	s.Press("menuitem", "Delete")
+	s.Press("menuitem", "Merge to remove…")
 	s.WaitFor("the question where it goes", has(s, "Everything in Eating out moves to the category you choose"))
 	if got := told(f, &f.removed); len(got) != 1 {
 		t.Errorf("deleted %v", got)

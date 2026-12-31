@@ -362,7 +362,9 @@ func (b *books) needed(extra int64, by payoff.Strategy) (int64, error) {
 }
 
 // isDebt reports whether an account is a card or a loan, whatever is owed on it.
-func isDebt(account domain.Account) bool { return account.IsLiability() }
+func isDebt(account domain.Account) bool {
+	return account.IsLiability() && account.Type != domain.TypeUtilities
+}
 
 // isCard reports whether an account is a credit card, matching HasCards, Detail.IsCard, and Credit.Page.
 func isCard(account domain.Account) bool { return account.Type == domain.TypeCreditCard }

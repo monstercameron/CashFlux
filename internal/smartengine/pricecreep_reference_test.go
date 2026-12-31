@@ -22,11 +22,11 @@ import (
 // from a payee in known, because somebody else in the same category says nothing about
 // its price. Among candidates, the amount CLOSEST to the expected amount
 // wins — the bill's own charge, not a bigger neighbor in the same category.
-func matchedInWindow(in Input, r domain.Recurring, known map[string]bool, from, to time.Time) (int64, bool) {
+func matchedInWindow(in Input, r domain.Recurring, known map[string]bool, from, to time.Time) (int64, string, bool) {
 	expected, _ := in.inBase(abs64(r.Amount.Amount), r.Amount.Currency) // DetectCreep asked for the rate
 	best, bestDist := int64(0), int64(-1)
-	bestByLabel := false
-	consider := func(mag int64, byLabel bool) {
+	bestByLabel, bestID := false, ""
+	consider := func(mag int64, byLabel bool, id string) {
 		dist := mag - expected
 		if dist < 0 {
 			dist = -dist
@@ -37,7 +37,7 @@ func matchedInWindow(in Input, r domain.Recurring, known map[string]bool, from, 
 		case bestDist < 0,
 			byLabel && !bestByLabel,
 			byLabel == bestByLabel && dist < bestDist:
-			best, bestDist, bestByLabel = mag, dist, byLabel
+			best, bestDist, bestByLabel, bestID = mag, dist, byLabel, id
 		}
 	}
 	for _, t := range in.Transactions {
@@ -56,10 +56,10 @@ func matchedInWindow(in Input, r domain.Recurring, known map[string]bool, from, 
 			continue
 		}
 		if base, ok := in.inBase(abs64(t.Amount.Amount), t.Amount.Currency); ok {
-			consider(base, byLabel)
+			consider(base, byLabel, t.ID)
 		}
 	}
-	return best, bestDist >= 0
+	return best, bestID, bestDist >= 0
 }
 
 // oldPricePayees returns who in the recurring's category has charged its expected amount before. Such a

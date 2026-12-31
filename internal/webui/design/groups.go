@@ -29,7 +29,10 @@ type Group struct {
 	Count int
 	// Total is the sum of the group. Nil shows none, for example when an exchange rate is missing.
 	Total *kernel.Total
-	Rows  []Row
+	// Tone and Signed format Total with the same visual contract as Row (Good/Bad/Plain, +/- sign).
+	Tone   Tone
+	Signed bool
+	Rows   []Row
 	// Folded hides the rows, when RowsOpts.OnFold lets people fold.
 	Folded bool
 	// Fixed is for a group that always shows its rows in a list whose rows fold. Its heading has no arrow.
@@ -110,7 +113,10 @@ func groupHead(ctx context.Context, o RowsOpts, group rx.Read[Group], id string)
 	return h.Div(groupHeadStyle.Sheet(), h.BindAttr("data-alone", alone), box,
 		h.Div(groupTopStyle.Sheet(), beside, groupLevel(o)(heading...),
 			optionalAction(func(t *rx.Track) *widgets.Action { return group.Get(t).Action }, func(t *rx.Track) kit.Text { return group.Get(t).ActionLabel }, h.Group(groupActionStyle.Sheet(), beside))),
-		headTotal(o, func(t *rx.Track) *kernel.Total { return group.Get(t).Total }, func(t *rx.Track) string { return group.Get(t).Note }))
+		headTotal(o, func(t *rx.Track) *kernel.Total { return group.Get(t).Total },
+			func(t *rx.Track) string { return group.Get(t).Note },
+			func(t *rx.Track) Tone { return group.Get(t).Tone },
+			func(t *rx.Track) bool { return group.Get(t).Signed }))
 }
 
 // groupLevel keeps the headings of a page without gaps.

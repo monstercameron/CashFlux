@@ -28,8 +28,8 @@ func comesTo(a transactions.Answer) *design.Sentence {
 		return design.Figure(name, design.AmountText(total.Amount), tone)
 	}
 	parts := []design.Part{
-		design.Word("number", design.CountText(a.Count)), amount("spent", a.Spent, design.Plain), amount("in", a.In, design.Good),
-		amount("out", a.Out, design.Plain), amount("back", a.Back, design.Good), amount("moved", a.Moved, design.Plain),
+		design.Word("number", design.CountText(a.Count)), amount("spent", a.Spent, design.Bad), amount("in", a.In, design.Good),
+		amount("out", a.Out, design.Bad), amount("back", a.Back, design.Good), amount("moved", a.Moved, design.Plain),
 	}
 	key := sayings[a.Case]
 	if a.Case == transactions.OneBudget || a.Case == transactions.OneEvent {
