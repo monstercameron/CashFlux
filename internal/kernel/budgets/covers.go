@@ -8,9 +8,11 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/coverformula"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
@@ -31,8 +33,16 @@ func (s service) Cover(ctx context.Context, cover Cover) (kernel.Receipt, error)
 		if err != nil {
 			return err
 		}
+		beforePool, err := s.capturePoolCheckState(tx, in)
+		if err != nil {
+			return err
+		}
 		planned := maps.Clone(stored)
 		touched := make(map[string]bool)
+		poolLedgers, err := s.preparePoolDraws(tx, in, cover, planned)
+		if err != nil {
+			return err
+		}
 		for _, move := range cover.Moves {
 			if b, err := kernel.RequireStamp(tx, kernel.Budgets, move.ToID, move.Stamp); err != nil {
 				return err
@@ -56,8 +66,87 @@ func (s service) Cover(ctx context.Context, cover Cover) (kernel.Receipt, error)
 				return err
 			}
 		}
+		for _, cur := range slices.Sorted(maps.Keys(poolLedgers)) {
+			if err := writePoolLedger(tx, poolLedgers[cur]); err != nil {
+				return err
+			}
+		}
+		if short, err := s.checkPoolNoNewDeficit(tx, in, beforePool); err != nil {
+			return err
+		} else if short != nil {
+			var problems kernel.Problems
+			problems.Add("", ProblemPoolShort, *short)
+			return problems.Err()
+		}
 		return nil
 	})
+}
+
+func (s service) preparePoolDraws(tx *kernel.Tx, in calendar, cover Cover, planned map[string]domain.Budget) (map[string]domain.OverflowPoolLedger, error) {
+	if !slices.ContainsFunc(cover.Moves, func(m Move) bool { return m.FromPool.IsPositive() }) {
+		return nil, nil
+	}
+	if cover.ForGood {
+		var problems kernel.Problems
+		problems.Add("", ProblemPoolPermanent)
+		return nil, problems.Err()
+	}
+	drawDay := dateutil.DayStart(in.day)
+	if today := dateutil.DayStart(in.now); drawDay.After(today) {
+		drawDay = today
+	}
+	snap, err := s.loadPool(tx, in, drawDay)
+	if err != nil {
+		return nil, err
+	}
+	avail := make(map[string]int64, len(snap.positions))
+	for cur, pos := range snap.positions {
+		avail[cur] = pos.Available
+	}
+	ledgers := make(map[string]domain.OverflowPoolLedger)
+	for _, move := range cover.Moves {
+		if !move.FromPool.IsPositive() {
+			continue
+		}
+		to, exists := planned[move.ToID]
+		if !exists || !to.EndedOn.IsZero() || to.IsSaving() || to.TrackingOnly {
+			continue
+		}
+		to = to.WithBaseCurrency(in.base)
+		cur := move.FromPool.Currency
+		if cur != to.Limit.Currency {
+			continue // checkMove reports ProblemCurrency.
+		}
+		if stamp, ok := cover.PoolStamps[cur]; !ok || stamp != snap.stamps[cur] {
+			return nil, kernel.ErrConflict
+		}
+		if len(snap.missing[cur]) > 0 {
+			var problems kernel.Problems
+			problems.Add("", ProblemPoolIncomplete, cur)
+			return nil, problems.Err()
+		}
+		if move.FromPool.Amount > avail[cur] {
+			var problems kernel.Problems
+			problems.Add("", ProblemPoolShort, money.New(avail[cur], cur))
+			return nil, problems.Err()
+		}
+		avail[cur] -= move.FromPool.Amount
+		ledger, loaded := ledgers[cur]
+		if !loaded {
+			ledger, _, _, err = readPoolLedgerRaw(tx, cur)
+			if err != nil {
+				return nil, err
+			}
+			ledger.Currency = cur
+		}
+		start, _ := budgeting.RangeOn(to, in.of(to).day, in.weekStart, in.payday)
+		ledger.Draws = append(ledger.Draws, domain.OverflowDraw{
+			ID: kernel.NewID(), BudgetID: to.ID, BudgetName: to.Name,
+			PeriodStart: start.Format(time.DateOnly), At: drawDay, AmountMinor: move.FromPool.Amount,
+		})
+		ledgers[cur] = ledger
+	}
+	return ledgers, nil
 }
 
 // movedForGood changes a budget for good by what the moves changed the amount of its period on the day by. limit
@@ -90,7 +179,7 @@ func applyMove(planned map[string]domain.Budget, touched map[string]bool, move M
 		return err
 	}
 	list := slices.Collect(maps.Values(planned))
-	request := budgeting.CoverRequest{DestinationID: move.ToID, Shares: move.From, BorrowNext: move.FromNext, Permanent: forGood}
+	request := budgeting.CoverRequest{DestinationID: move.ToID, Shares: move.From, FromPool: move.FromPool, BorrowNext: move.FromNext, Permanent: forGood}
 	writes, err := budgeting.PlanCover(list, []budgeting.CoverRequest{request}, in)
 	if err != nil {
 		return coverProblem(err, to.Name)
@@ -104,13 +193,24 @@ func applyMove(planned map[string]domain.Budget, touched map[string]bool, move M
 
 func checkMove(planned map[string]domain.Budget, to domain.Budget, move Move, forGood bool, in budgeting.ViewInput) error {
 	var problems kernel.Problems
-	if to.IsSaving() || to.TrackingOnly || (len(move.From) == 0) == move.FromNext.IsZero() {
+	hasSource := len(move.From) > 0 || !move.FromPool.IsZero()
+	if to.IsSaving() || to.TrackingOnly || (!hasSource && move.FromNext.IsZero()) || (hasSource && !move.FromNext.IsZero()) {
 		problems.Add("", ProblemSource)
 	}
 	notBegun(&problems, to, in.Period)
+	if move.FromPool.Amount != 0 {
+		switch {
+		case forGood:
+			problems.Add("", ProblemPoolPermanent)
+		case move.FromPool.IsNegative():
+			problems.Add("", ProblemAmount)
+		case move.FromPool.Currency != to.Limit.Currency:
+			problems.Add("", ProblemCurrency, to.Limit.Currency)
+		}
+	}
 	if !move.FromNext.IsZero() {
 		switch {
-		case in.CarriesOn(to, in.Period.Own(to).Anchor) || in.PoolRollover || forGood:
+		case in.CarriesOn(to, in.Period.Own(to).Anchor) || in.PoolsOn(to, in.Period.Own(to).Anchor) || in.PoolRollover || forGood:
 			problems.Add("", ProblemFromNext, to.Name)
 		case move.FromNext.Currency != to.Limit.Currency:
 			problems.Add("", ProblemCurrency, to.Limit.Currency)

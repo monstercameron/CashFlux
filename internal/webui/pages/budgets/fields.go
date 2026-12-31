@@ -35,7 +35,7 @@ func only(m *validate.TypedForm[draft], when func(draft) bool) func(*rx.Track, f
 func currencyOf(d draft) string { return d.Amount.Currency }
 
 // fields are the three things a budget needs, and behind a heading what few people ask for.
-func (f budgetForm) fields(m *validate.TypedForm[draft], adds bool) []widgets.FormField[draft] {
+func (f budgetForm) fields(ctx context.Context, m *validate.TypedForm[draft], adds bool) []widgets.FormField[draft] {
 	category, amount := field("categories", "category"), field("amount", "amount")
 	category.Help, amount.Required = kit.Msg("web.budgets.form.categoryHelp"), true
 	if f.goneCategory {
@@ -56,7 +56,7 @@ func (f budgetForm) fields(m *validate.TypedForm[draft], adds bool) []widgets.Fo
 		selectInput(m, field("period", "period"), func(d draft) string { return string(d.Period) }, func(d *draft, v string) { d.Period = budgets.Period(v) },
 			options("period.", string(budgets.Weekly), string(budgets.EveryTwoWeeks), string(budgets.TwiceAMonth), string(budgets.Monthly), string(budgets.Quarterly), string(budgets.Yearly))),
 	}
-	return append(out, design.Fold(kit.Msg("web.budgets.form.more"), f.rare(m, adds)...)...)
+	return append(out, design.Fold(kit.Msg("web.budgets.form.more"), f.rare(ctx, m, adds)...)...)
 }
 
 // usualHintField shows the usual spending directly under Amount, with a button to apply it.
@@ -159,7 +159,7 @@ func (f budgetForm) offered(_ context.Context, d draft) ([]kit.Option, error) {
 	return out, nil
 }
 
-func (f budgetForm) rare(m *validate.TypedForm[draft], adds bool) []widgets.FormField[draft] {
+func (f budgetForm) rare(ctx context.Context, m *validate.TypedForm[draft], adds bool) []widgets.FormField[draft] {
 	name, also := field("name", "name"), field("also", "also")
 	name.Help = kit.Msg("web.budgets.form.nameHelp")
 	also.Placeholder = kit.Msg("web.budgets.form.pickCategories")
@@ -173,10 +173,15 @@ func (f budgetForm) rare(m *validate.TypedForm[draft], adds bool) []widgets.Form
 		tags.Placeholder = kit.Msg("web.budgets.form.pickTags")
 		out = append(out, design.ListInput(m, tags, func(d draft) []string { return d.Tags }, func(d *draft, v []string) { d.Tags = v }, words(f.Tags)))
 	}
-	out = append(out, design.SwitchInput(m, field("saving", "saving"), func(d draft) bool { return d.Saving }, func(d *draft, v bool) { d.Saving = v }))
+	out = append(out, design.SwitchInput(m, field("saving", "saving"), func(d draft) bool { return d.Saving }, func(d *draft, v bool) {
+		d.Saving = v
+		if v && d.RolloverMode == budgets.RolloverPool {
+			d.RolloverMode = budgets.RolloverInherit
+		}
+	}))
 	out = append(out, f.whose(m, adds)...)
 	out = append(out, groupHeading("carry", "carry", false))
-	out = append(out, f.carrying(m)...)
+	out = append(out, f.carrying(ctx, m)...)
 	out = append(out, widgets.FormField[draft]{Field: widgets.Field{
 		Name: "divider.target", Label: kit.Msg("web.budgets.form.target"), Span: -1,
 		Render: func(ctx context.Context, _ widgets.FieldBinding) h.Node {
@@ -249,7 +254,17 @@ func words(all []string) []kit.Option {
 	return out
 }
 
-func (f budgetForm) carrying(m *validate.TypedForm[draft]) []widgets.FormField[draft] {
+func effectiveRolloverMode(d draft, household budgets.Method) budgets.RolloverMode {
+	if d.RolloverMode != budgets.RolloverInherit {
+		return d.RolloverMode
+	}
+	if d.CarryOver || cmp.Or(d.Method, household) == budgets.Envelope {
+		return budgets.RolloverCategory
+	}
+	return budgets.RolloverReset
+}
+
+func (f budgetForm) carrying(ctx context.Context, m *validate.TypedForm[draft]) []widgets.FormField[draft] {
 	most := field("carryPeriods", "carryMax")
 	most.Help = kit.Msg("web.budgets.form.carryMaxHelp")
 	most.Validate = func(text string, _ func(string) string) kit.Text {
@@ -262,12 +277,28 @@ func (f budgetForm) carrying(m *validate.TypedForm[draft]) []widgets.FormField[d
 		}
 		return kit.Text{}
 	}
-	envelope := func(d draft) bool { return cmp.Or(d.Method, f.method) == budgets.Envelope }
-	most.Hidden = only(m, func(d draft) bool { return d.CarryOver || envelope(d) })
-	carry := field("carry", "carry")
-	carry.Hidden = only(m, func(d draft) bool { return !envelope(d) }) // What is left stays in an envelope anyway.
+	most.Hidden = only(m, func(d draft) bool { return effectiveRolloverMode(d, f.method) == budgets.RolloverCategory })
+	poolDesc := kit.Fn(func(t *rx.Track) string {
+		if m.Value(t).OwnerID != budgets.Shared {
+			return i18n.T(ctx, "web.budgets.form.rollover.poolOwnerHelp")
+		}
+		return i18n.T(ctx, "web.budgets.form.rollover.poolHelp")
+	})
+	rolloverOpts := []kit.Option{
+		{Value: string(budgets.RolloverReset), Label: kit.Msg("web.budgets.form.rollover.reset"), Description: kit.Msg("web.budgets.form.rollover.resetHelp")},
+		{Value: string(budgets.RolloverCategory), Label: kit.Msg("web.budgets.form.rollover.category"), Description: kit.Msg("web.budgets.form.rollover.categoryHelp")},
+		{Value: string(budgets.RolloverPool), Label: kit.Msg("web.budgets.form.rollover.pool"), Description: poolDesc},
+	}
 	return []widgets.FormField[draft]{
-		design.SwitchInput(m, carry, func(d draft) bool { return d.CarryOver }, func(d *draft, v bool) { d.CarryOver = v }),
+		design.ChoiceInput(m, field("rolloverMode", "rollover"), func(d draft) string {
+			return string(effectiveRolloverMode(d, f.method))
+		}, func(d *draft, v string) {
+			d.RolloverMode = budgets.RolloverMode(v)
+			d.CarryOver = d.RolloverMode == budgets.RolloverCategory
+			if d.RolloverMode != budgets.RolloverCategory {
+				d.CarryPeriods = 0
+			}
+		}, rolloverOpts),
 		design.NumberInput(m, most, func(d draft) *int {
 			if d.CarryPeriods == 0 {
 				return nil // no limit

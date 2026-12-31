@@ -81,12 +81,15 @@ type SweepPlan struct {
 	Blocked bool
 }
 
-// eligibleForSweep excludes budgets whose leftovers already carry forward,
-// belong to a savings goal, have another period than the month of the day, or use envelope methodology.
+// eligibleForSweep excludes budgets whose leftovers already carry forward, flow to the
+// shared overflow pool, belong to a savings goal, have another period than the month of
+// the day, or use envelope methodology.
 func (c SweepConfig) eligibleForSweep(b domain.Budget, day time.Time, householdMethod Methodology) bool {
-	household := ViewInput{HouseholdMethod: ParseMethodology(string(householdMethod))}
+	method := ParseMethodology(string(householdMethod))
+	household := ViewInput{HouseholdMethod: method}
 	carries := household.Carries(b) || household.CarriesOn(b, day)
-	return c.Participates(b.ID) && !c.alreadySwept(b.ID) && !DirectionOn(b, day).IsSaving() && !b.TrackingOnly && !carries && MonthlyIn(b, day)
+	pools := RolloverModeOn(b, day, method) == domain.RolloverPool
+	return c.Participates(b.ID) && !c.alreadySwept(b.ID) && !DirectionOn(b, day).IsSaving() && !b.TrackingOnly && !carries && !pools && MonthlyIn(b, day)
 }
 
 // ComputeSweepWithRates computes checked leftovers from evaluated card statuses.

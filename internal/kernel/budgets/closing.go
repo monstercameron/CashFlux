@@ -28,15 +28,20 @@ type Closing struct {
 	// money for them.
 	Over      []BudgetAmount
 	OverTotal kernel.Total
+	// NetLeft is the exact signed net leftover of all budgets together, satisfying
+	// Stays + Pooled + Goes + Added - Uncovered == NetLeft.
+	NetLeft kernel.Total
 	// Left is what all budgets together have left, as Page says it: what one spent too much is taken off,
-	// and a purchase counts once, however many of them track it. It is never negative. Leftover says what
-	// can be done with it.
+	// and a purchase counts once, however many of them track it. It is max(0, NetLeft) for display.
+	// Leftover says what can be done with it.
 	Left kernel.Total
 	// Stays is the part of Left in budgets that carry over, which keep it for their next period. It is
-	// negative when they are over together: they start that much lower. Goes is the part for the income of
-	// the next month or for a goal, and Added what is left only because the budgets were raised with
-	// money from nowhere: nobody has it, so it goes nowhere. Goes and Added are never negative.
-	Stays, Goes, Added kernel.Total
+	// negative when they are over together: they start that much lower. Pooled enters the household's
+	// shared overflow pool. Goes is the part for the income of the next month or for a goal, and Added
+	// what is left only because the budgets were raised with money from nowhere: nobody has it, so it
+	// goes nowhere. Uncovered is how much of Stays is not backed by Left because reset or pool budgets
+	// overspent more than their peers left. Pooled, Goes, Added and Uncovered are never negative.
+	Stays, Pooled, Goes, Added, Uncovered kernel.Total
 	// Raises are the raises CopyRaises would repeat, by name: those of the last period of a budget that ended in the
 	// month. A budget that has one in the period after it already is not among them.
 	Raises []BudgetAmount
@@ -127,7 +132,7 @@ func (c *Closing) fill(p picture, r kernel.Reader, end monthEnd) error {
 		return err
 	}
 	c.OverTotal.Missing = p.missing(append(c.OverTotal.Missing, end.left.Missing...))
-	c.Left, c.Stays, c.Goes, c.Added = end.left, end.stays, end.goes, end.added
+	c.NetLeft, c.Left, c.Stays, c.Pooled, c.Goes, c.Added, c.Uncovered = end.left, end.left, end.stays, end.pooled, end.goes, end.added, end.uncovered
 	c.Left.Amount = notBelowZero(c.Left.Amount)
 	return nil
 }

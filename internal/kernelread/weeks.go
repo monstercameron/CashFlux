@@ -3,12 +3,19 @@
 package kernelread
 
 import (
+	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 )
+
+const overflowPoolKeyPrefix = "cashflux:budgets:overflow-pool:"
 
 // Payday returns the saved day on which pay came in, or zero for none and for one nobody can read.
 func Payday(p prefs.Prefs) time.Time {
@@ -69,6 +76,75 @@ func moveBudgets(tx *kernel.Tx, from, to budgeting.Grid, moves func(id string) b
 		if err := kernel.Put(tx, kernel.Budgets, moved); err != nil {
 			return err
 		}
+		if len(budget.PeriodPoolCovers) == 0 {
+			continue
+		}
+		if err := rekeyBudgetPoolDraws(tx, budget, from, to); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+func rekeyBudgetPoolDraws(tx *kernel.Tx, budget domain.Budget, from, to budgeting.Grid) error {
+	keys := slices.Sorted(maps.Keys(budget.PeriodPoolCovers))
+	mapping, err := budgeting.MapGridKeys(budget, from, to, tx.Today(), keys)
+	if err != nil {
+		return err
+	}
+	changed := false
+	for orig, next := range mapping {
+		if orig != next {
+			changed = true
+			break
+		}
+	}
+	if !changed {
+		return nil
+	}
+	cur := budget.Limit.Currency
+	if cur == "" {
+		settings, err := kernel.Settings(tx)
+		if err != nil {
+			return err
+		}
+		cur = settings.BaseCurrency
+	}
+	return rekeyPoolLedger(tx, cur, budget.ID, mapping)
+}
+
+func rekeyPoolLedger(tx *kernel.Tx, cur, budgetID string, mapping map[string]string) error {
+	if cur == "" {
+		return nil
+	}
+	key := overflowPoolKeyPrefix + cur
+	raw, _, err := kernel.Value(tx, kernel.Values, key)
+	if err != nil || raw == "" {
+		return err
+	}
+	var ledger domain.OverflowPoolLedger
+	if err := json.Unmarshal([]byte(raw), &ledger); err != nil {
+		return fmt.Errorf("rekey overflow pool %s: %w", cur, err)
+	}
+	updated := false
+	for i := range ledger.Draws {
+		if ledger.Draws[i].BudgetID != budgetID {
+			continue
+		}
+		if next, ok := mapping[ledger.Draws[i].PeriodStart]; ok && next != ledger.Draws[i].PeriodStart {
+			ledger.Draws[i].PeriodStart = next
+			updated = true
+		}
+	}
+	if !updated {
+		return nil
+	}
+	if ledger.Currency == "" {
+		ledger.Currency = cur
+	}
+	data, err := json.Marshal(ledger)
+	if err != nil {
+		return fmt.Errorf("encode overflow pool %s: %w", cur, err)
+	}
+	return kernel.SetValue(tx, kernel.Values, key, string(data))
 }

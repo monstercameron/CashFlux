@@ -52,6 +52,8 @@ type picture struct {
 	views []budgeting.ViewBudget
 	// inPlan are the budgets of everyone that were part of the plan, all of them also the others.
 	inPlan, all []domain.Budget
+	// flexSpans excludes periods ending during Flex suspension from cumulative overflow-pool settlement.
+	flexSpans []flexSpan
 }
 
 func (s service) Page(ctx context.Context, view View) (Page, error) {
@@ -92,6 +94,23 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		}
 		if page.Whole, err = p.whole(r, page); err != nil {
 			return Page{}, err
+		}
+		poolAsOf := page.Today
+		if page.Phase != Future && page.To.Before(poolAsOf) {
+			poolAsOf = page.To
+		}
+		poolSnap, err := p.overflowPool(r, poolAsOf)
+		if err != nil {
+			return Page{}, err
+		}
+		page.OverflowPool = poolSnap.pool
+		if page.OverflowPool != nil {
+			for i := range page.OverflowPool.Currencies {
+				cur := page.OverflowPool.Currencies[i].Currency
+				page.OverflowPool.Currencies[i].CanCoverOver = slices.ContainsFunc(page.Budgets, func(l Line) bool {
+					return !l.Ended && !l.Saving && !l.TrackingOnly && l.Limit.Currency == cur && l.Standing == OverLimit && l.By.IsPositive()
+				})
+			}
 		}
 		if err := p.opening(r, &page); err != nil {
 			return Page{}, err
@@ -357,6 +376,9 @@ func (p picture) line(r kernel.Reader, v budgeting.ViewBudget) (Line, error) {
 	p.stand(&line)
 	var err error
 	if v.Valid {
+		if err := fillLineCushion(&line); err != nil {
+			return Line{}, err
+		}
 		if line.FromGoals, err = p.fromGoals(v); err != nil {
 			return Line{}, err
 		}
@@ -370,8 +392,10 @@ func (p picture) figuresOf(v budgeting.ViewBudget) Line {
 	line := Line{
 		ID: b.ID, Name: b.Name, OwnerID: b.OwnerID, CategoryIDs: slices.Clone(b.TrackedCategoryIDs()), Tags: slices.Clone(b.TrackedTags),
 		Period: Period(budgeting.RhythmOn(b, v.Start)), From: v.Start, To: lastDay(v.End), Saving: b.IsSaving(), TrackingOnly: b.TrackingOnly, Method: Method(p.methodOf(b)),
-		OnlyOwner: b.Scope == domain.ScopeIndividual,
-		State:     Unavailable, JustStarted: v.Early, Covered: v.Covered, CarryStartAssumed: v.Rollover.StartAssumed, Ended: !b.EndedOn.IsZero(),
+		RolloverMode: RolloverMode(budgeting.RolloverModeOn(b, v.Start, p.calendar.method)),
+		PoolCovered:  money.New(b.PoolCoverIn(v.Start), b.WithBaseCurrency(p.base).Limit.Currency),
+		OnlyOwner:    b.Scope == domain.ScopeIndividual,
+		State:        Unavailable, JustStarted: v.Early, Covered: v.Covered, CarryStartAssumed: v.Rollover.StartAssumed, Ended: !b.EndedOn.IsZero(),
 	}
 	if v.Rollover.StartAssumed && len(v.Rollover.Prior) > 0 {
 		line.CarryAssumedFrom = v.Rollover.Prior[0].Start

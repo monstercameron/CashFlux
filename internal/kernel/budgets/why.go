@@ -473,6 +473,9 @@ func (c calendar) year(year int, budgets []domain.Budget, figures budgeting.View
 			return Year{}, err
 		}
 	}
+	if err := c.fillYearPoolCovered(&out, budgets); err != nil {
+		return Year{}, err
+	}
 	return out, nil
 }
 

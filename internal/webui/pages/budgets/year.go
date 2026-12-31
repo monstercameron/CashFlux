@@ -236,6 +236,8 @@ func yearCell(ctx context.Context, month budgets.Month, ahead bool) widgets.Matr
 	cell := widgets.MatrixCell{Text: design.Whole(month.Spent), Sort: month.Spent.Amount}
 	if month.Over {
 		cell.Tone, cell.Detail = widgets.ToneDanger, i18n.T(ctx, "web.budgets.row.over", i18n.Str("amount", design.Whole(month.By)))
+	} else if month.PoolCovered.IsPositive() {
+		cell.Detail = i18n.T(ctx, "web.budgets.year.poolCovered", i18n.Str("amount", design.Whole(month.PoolCovered)))
 	}
 	return cell
 }

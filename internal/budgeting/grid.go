@@ -241,6 +241,40 @@ func RunsSince(b domain.Budget, day time.Time, weekStart time.Weekday, payAnchor
 // before, which is over and stays as it is; and a new amount since then, which holds from the day of the cut on and not
 // for what was before.
 func ChangeGrid(b domain.Budget, was, next Grid, day time.Time) (domain.Budget, error) {
+	return changeGrid(b, was, next, day, nil)
+}
+
+// MapGridKeys maps each period-start key from b to its corresponding key when
+// ChangeGrid moves b from grid from to grid to on today, using the exact same
+// mapping closure(s) passed to moveRecords inside ChangeGrid.
+func MapGridKeys(b domain.Budget, from, to Grid, today time.Time, keys []string) (map[string]string, error) {
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	out := make(map[string]string, len(keys))
+	for _, key := range keys {
+		out[key] = key
+	}
+	if !needsGrid(b) {
+		return out, nil
+	}
+	_, err := changeGrid(b, from, to, today, func(moved func(string) (string, error)) error {
+		for orig, cur := range out {
+			next, err := moved(cur)
+			if err != nil {
+				return err
+			}
+			out[orig] = next
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func changeGrid(b domain.Budget, was, next Grid, day time.Time, onMove func(func(string) (string, error)) error) (domain.Budget, error) {
 	if !needsGrid(b) {
 		return b, nil
 	}
@@ -265,17 +299,31 @@ func ChangeGrid(b domain.Budget, was, next Grid, day time.Time) (domain.Budget, 
 			b = partedAt(b, running, was) // A new amount holds from that day on, and what was before has the old one.
 			break
 		}
+		var moved func(string) (string, error)
 		var err error
-		if b, err = (gridMove{was: b, next: before, household: was, day: day, begun: true, starts: true}).records(); err != nil {
+		if b, moved, err = (gridMove{was: b, next: before, household: was, day: day, begun: true, starts: true}).records(); err != nil {
 			return domain.Budget{}, err
+		}
+		if onMove != nil {
+			if err := onMove(moved); err != nil {
+				return domain.Budget{}, err
+			}
 		}
 	}
 	own, _ := lastGrid(b, was)
 	if !begun {
 		b.GridHistory = nil
-		after, err := gridMove{was: b, next: WithGrid(b, next), household: own, day: day}.records()
+		after, moved, err := gridMove{was: b, next: WithGrid(b, next), household: own, day: day}.records()
+		if err != nil {
+			return domain.Budget{}, err
+		}
+		if onMove != nil {
+			if err := onMove(moved); err != nil {
+				return domain.Budget{}, err
+			}
+		}
 		after.GridHistory = nil
-		return WithGrid(after, next), err
+		return WithGrid(after, next), nil
 	}
 	running, _ := RangeOn(b, day, was.WeekStart, was.Payday)
 	start, _ := PeriodRangeAnchored(RhythmOn(b, day), day, next.WeekStart, next.Payday)
@@ -284,7 +332,16 @@ func ChangeGrid(b domain.Budget, was, next Grid, day time.Time) (domain.Budget, 
 		start = latest(latest(start, running), month)
 	}
 	before, _ := RangeOn(b, start.Add(-time.Nanosecond), was.WeekStart, was.Payday)
-	return gridMove{was: b, next: gridFrom(b, start, before, own, next), household: was, day: day, begun: true, starts: first}.records()
+	after, moved, err := gridMove{was: b, next: gridFrom(b, start, before, own, next), household: was, day: day, begun: true, starts: first}.records()
+	if err != nil {
+		return domain.Budget{}, err
+	}
+	if onMove != nil {
+		if err := onMove(moved); err != nil {
+			return domain.Budget{}, err
+		}
+	}
+	return after, nil
 }
 
 // gridMove moves what a budget has recorded to the periods of another grid. next is the budget was with the new
@@ -308,12 +365,22 @@ func (m gridMove) rangeOn(b domain.Budget, day time.Time) (start, end time.Time)
 	return RangeOn(b, day, m.household.WeekStart, m.household.Payday)
 }
 
-func (m gridMove) records() (domain.Budget, error) {
+func (m gridMove) keyMapper(begins map[time.Time]time.Time) func(string) (string, error) {
+	return func(key string) (string, error) {
+		date, err := time.Parse(time.DateOnly, key)
+		if err != nil {
+			return "", fmt.Errorf("budget %q period: %w", m.was.ID, err)
+		}
+		return m.single(date, begins).Format(time.DateOnly), nil
+	}
+}
+
+func (m gridMove) records() (domain.Budget, func(string) (string, error), error) {
 	out := m.next
 	var err error
 	begins := map[time.Time]time.Time{} // Where later rhythms and the budget itself began, and where they begin now.
 	if out.PeriodHistory, err = m.rhythms(begins); err != nil {
-		return domain.Budget{}, err
+		return domain.Budget{}, nil, err
 	}
 	m.next = out
 	holds := func(key string) (string, error) {
@@ -327,7 +394,7 @@ func (m gridMove) records() (domain.Budget, error) {
 		return m.holdsFrom(date).Format(time.DateOnly), nil
 	}
 	if out.LimitHistory, err = rekey(m.was.LimitHistory, holds, func(_, later int64) int64 { return later }); err != nil {
-		return domain.Budget{}, err
+		return domain.Budget{}, nil, err
 	}
 	for _, first := range []*time.Time{&out.RolloverStart, &out.EffectiveFrom} {
 		if first.IsZero() {
@@ -342,13 +409,12 @@ func (m gridMove) records() (domain.Budget, error) {
 	if !m.begun {
 		begins[dateutil.DayStart(m.was.EffectiveFrom)] = out.EffectiveFrom
 	}
-	return moveRecords(out, func(key string) (string, error) {
-		date, err := time.Parse(time.DateOnly, key)
-		if err != nil {
-			return "", fmt.Errorf("budget %q period: %w", m.was.ID, err)
-		}
-		return m.single(date, begins).Format(time.DateOnly), nil
-	})
+	moved := m.keyMapper(begins)
+	out, err = moveRecords(out, moved)
+	if err != nil {
+		return domain.Budget{}, nil, err
+	}
+	return out, moved, nil
 }
 
 // rhythms moves the days of the rhythms that a budget will get later, and notes them in begins. They stay in order.

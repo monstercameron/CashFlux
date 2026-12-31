@@ -6,6 +6,7 @@ package design_test
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -102,5 +103,86 @@ func TestPaceBarStacksAndAvoidsAnywhereWrapInNarrowList(t *testing.T) {
 	nameBase := rules(`<span[^>]*><span[^>]*>(?:<!--[^>]*-->)*<span[^>]*data-pace-title`, "@layer fw-base")
 	if strings.Contains(nameBase, "overflow-wrap:anywhere") {
 		t.Errorf("paceName must not use overflow-wrap: anywhere, got %q", nameBase)
+	}
+}
+
+func TestPaceBarCushionShowsForRolloverAndPool(t *testing.T) {
+	parsePct := func(t *testing.T, val string) float64 {
+		t.Helper()
+		num, err := strconv.ParseFloat(strings.TrimSuffix(val, "%"), 64)
+		if err != nil || !strings.HasSuffix(val, "%") {
+			t.Fatalf("expected percentage CSS var, got %q (err=%v)", val, err)
+		}
+		return num
+	}
+
+	bars := []design.PaceBar{
+		{ID: "all", Whole: true, Name: "All budgets", Says: "$150.00 left", Spent: money.New(55000, "USD"), Limit: money.New(70000, "USD"), Base: money.New(60000, "USD"), Elapsed: 50},
+		{ID: "groceries", Name: "Groceries", Says: "$50.00 over", Tone: design.Bad, Spent: money.New(55000, "USD"), Limit: money.New(50000, "USD"), Base: money.New(40000, "USD"), Elapsed: 50},
+	}
+	s := showpiece(t, design.ShowpieceOpts{ID: "budgets", Picture: design.PacePicture(rx.Const(bars))})
+
+	if got := len(s.QueryAll(`[data-cushion="true"]`)); got != 2 {
+		t.Errorf("got %d cushion elements, want 2", got)
+	}
+	if got := len(s.QueryAll(`[data-base-mark="true"]`)); got != 2 {
+		t.Errorf("got %d base-mark elements, want 2", got)
+	}
+
+	lanes := s.QueryAll(`[data-bar="groceries"] [data-lane]`)
+	if len(lanes) != 1 {
+		t.Fatalf("got %d lanes for groceries, want 1", len(lanes))
+	}
+	baseVar, ok := lanes[0].CSSVar("--base")
+	if !ok {
+		t.Fatalf("missing --base CSS custom property on groceries lane")
+	}
+	limitVar, ok := lanes[0].CSSVar("--limit")
+	if !ok {
+		t.Fatalf("missing --limit CSS custom property on groceries lane")
+	}
+	basePct, limitPct := parsePct(t, baseVar), parsePct(t, limitVar)
+	if basePct <= 0 || basePct >= limitPct {
+		t.Errorf("--base = %q (%v), --limit = %q (%v); want 0 < base < limit", baseVar, basePct, limitVar, limitPct)
+	}
+	if ratio := basePct / limitPct; ratio < 0.799 || ratio > 0.801 {
+		t.Errorf("--base/--limit = %.4f (%q / %q), want ~0.8000", ratio, baseVar, limitVar)
+	}
+
+	// Whole, Elapsed, and Over still render with unchanged accessible table text.
+	if got := s.Text(); !strings.Contains(got, "All budgets") || !strings.Contains(got, "$550.00 of $700.00") || !strings.Contains(got, "$550.00 of $500.00") {
+		t.Errorf("unexpected pace text: %q", got)
+	}
+	if got := len(s.QueryAll(`[data-over="true"]`)); got != 2 {
+		t.Errorf("got %d over fills, want 2 (one per bar)", got)
+	}
+
+	// Verify forced-colors fallback exists on paceCushion.
+	rules := rulesOf(t, func(ctx context.Context) h.Node {
+		return design.Showpiece(ctx, design.ShowpieceOpts{ID: "budgets", Picture: design.PacePicture(rx.Const(bars))})
+	})
+	forced := rules(`<span[^>]*data-cushion="true"[^>]*>`, "@media (forced-colors: active)")
+	if !strings.Contains(forced, "border-inline-start:var(--fw-border-width)dashedCanvasText") {
+		t.Errorf("paceCushion forced-colors rule = %q, want dashed CanvasText border-inline-start", forced)
+	}
+}
+
+func TestPaceBarOmitsCushionWhenNoExtraRoom(t *testing.T) {
+	cases := map[string]design.PaceBar{
+		"zero base":        {ID: "z", Name: "Zero", Says: "$100.00 left", Spent: money.New(10000, "USD"), Limit: money.New(50000, "USD")},
+		"base equals lim":  {ID: "eq", Name: "Equal", Says: "$100.00 left", Spent: money.New(10000, "USD"), Limit: money.New(50000, "USD"), Base: money.New(50000, "USD")},
+		"base above limit": {ID: "gt", Name: "Deficit", Says: "$100.00 left", Spent: money.New(10000, "USD"), Limit: money.New(50000, "USD"), Base: money.New(60000, "USD")},
+		"currency diff":    {ID: "fx", Name: "Mixed", Says: "$100.00 left", Spent: money.New(10000, "USD"), Limit: money.New(50000, "USD"), Base: money.New(40000, "EUR")},
+	}
+	for name, b := range cases {
+		t.Run(name, func(t *testing.T) {
+			s := showpiece(t, design.ShowpieceOpts{ID: "budgets", Picture: design.PacePicture(rx.Const([]design.PaceBar{b}))})
+			if got := len(s.QueryAll(`[data-cushion]`)); got != 0 {
+				t.Errorf("got %d cushion elements, want 0", got)
+			}
+			if got := len(s.QueryAll(`[data-base-mark]`)); got != 0 {
+				t.Errorf("got %d base-mark elements, want 0", got)
+			}
+		})
 	}
 }

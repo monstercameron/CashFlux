@@ -50,7 +50,7 @@ func (p *plan) record(ctx context.Context, want asked) (record, error) {
 	case at.verb == openVerb && slices.Contains(chores, at.id):
 		out.err = p.chore(ctx, &out)
 	case at.verb == coverVerb && at.id == everyID:
-		out.offer, out.err = p.area.CoverOffer(ctx, budgets.CoverAsk{Day: want.day, MemberID: want.member})
+		out.offer, out.err = p.area.CoverOffer(ctx, budgets.CoverAsk{Day: want.day, MemberID: want.member, PoolOnly: at.from == fromPool})
 	default:
 		if out.why, out.err = p.area.Why(ctx, at.id, want.day); out.err != nil {
 			return out, nil
@@ -59,7 +59,7 @@ func (p *plan) record(ctx context.Context, want asked) (record, error) {
 		case at.verb == editVerb:
 			out.choices, out.err = p.area.Choices(ctx)
 		case at.verb == coverVerb && !out.why.Line.Saving:
-			out.offer, out.err = p.area.CoverOffer(ctx, budgets.CoverAsk{Day: want.day, MemberID: want.member, To: map[string]money.Money{at.id: {}}})
+			out.offer, out.err = p.area.CoverOffer(ctx, budgets.CoverAsk{Day: want.day, MemberID: want.member, To: map[string]money.Money{at.id: {}}, PoolOnly: at.from == fromPool})
 		}
 	}
 	return out, nil

@@ -204,11 +204,13 @@ func (p *plan) month(ctx context.Context) h.Node {
 			func(ctx context.Context) h.Node {
 				return stack(ctx,
 					func(ctx context.Context) h.Node { return p.flex(ctx, page) },
+					func(ctx context.Context) h.Node { return p.overflowPool(ctx, page) },
 					func(context.Context) h.Node { return notCounted(page) })
 			},
 			func(ctx context.Context) h.Node {
 				return stack(ctx,
 					func(ctx context.Context) h.Node { return p.evidence(ctx, page) },
+					func(ctx context.Context) h.Node { return p.overflowPool(ctx, page) },
 					func(ctx context.Context) h.Node {
 						return stage.Wrap(ctx, 1, 0, func(ctx context.Context) h.Node { return p.around(ctx, page) })
 					},

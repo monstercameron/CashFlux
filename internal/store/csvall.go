@@ -216,12 +216,13 @@ func categoriesCSVRows(items []domain.Category) [][]string {
 }
 
 func budgetsCSVRows(items []domain.Budget, units currency.Units) [][]string {
-	rows := [][]string{{"id", "name", "period", "limit", "currency", "category_id", "category_ids", "owner_id", "scope", "rollover", "rollover_start", "tracking_only", "ended_on"}}
+	rows := [][]string{{"id", "name", "period", "limit", "currency", "category_id", "category_ids", "owner_id", "scope", "rollover", "rollover_start", "tracking_only", "ended_on", "rollover_mode"}}
 	for _, b := range items {
 		rows = append(rows, guardCells(
 			b.ID, b.Name, string(b.Period), csvMoney(b.Limit, units), b.Limit.Currency,
 			b.CategoryID, strings.Join(b.CategoryIDs, ";"), b.OwnerID, string(b.Scope),
 			strconv.FormatBool(b.Rollover), csvDay(b.RolloverStart), strconv.FormatBool(b.TrackingOnly), csvDay(b.EndedOn),
+			string(b.RolloverMode),
 		))
 	}
 	return rows

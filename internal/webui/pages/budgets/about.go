@@ -56,12 +56,15 @@ func (p *plan) particulars(ctx context.Context, why budgets.Why) []design.FactIt
 	if why.Line.OnlyOwner {
 		add("open.spending", i18n.T(ctx, "web.budgets.open.onlyOwner", design.Named("name", owner)))
 	}
-	if form.CarryOver || why.Line.Method == budgets.Envelope {
-		since := i18n.T(ctx, "web.form.yes")
+	switch why.Line.RolloverMode {
+	case budgets.RolloverPool:
+		add("open.rollover", i18n.T(ctx, "web.budgets.open.rollover.pool"))
+	case budgets.RolloverCategory:
+		value := i18n.T(ctx, "web.budgets.open.rollover.category")
 		if !form.CarriesFrom.IsZero() {
-			since = i18n.T(ctx, "web.budgets.open.since", i18n.Str("day", design.Day(ctx, form.CarriesFrom, today)))
+			value = i18n.T(ctx, "web.budgets.open.rollover.categorySince", i18n.Str("day", design.Day(ctx, form.CarriesFrom, today)))
 		}
-		add("form.carry", since)
+		add("open.rollover", value)
 	}
 	if form.StandingCover {
 		add("open.topUp", i18n.T(ctx, "web.budgets.open.standing"))

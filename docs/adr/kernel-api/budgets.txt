@@ -20,6 +20,7 @@ const EverydayID
 const ExcludedCarryOver
 const ExcludedEnvelope
 const ExcludedPeriod
+const ExcludedPool
 const ExcludedSaving
 const FellShort
 const Fine
@@ -100,7 +101,12 @@ const ProblemNothingLeft
 const ProblemOwner
 const ProblemPercent
 const ProblemPeriod
+const ProblemPoolIncomplete
+const ProblemPoolPermanent
+const ProblemPoolShort
+const ProblemPoolUsed
 const ProblemRate
+const ProblemRolloverMode
 const ProblemSource
 const ProblemSourceShort
 const ProblemStartsLater
@@ -114,6 +120,10 @@ const Quarterly
 const RateMissing
 const Reached
 const RefillTo
+const RolloverCategory
+const RolloverInherit
+const RolloverPool
+const RolloverReset
 const RuleDuplicate
 const RuleFormulaName
 const SavesUp
@@ -367,15 +377,20 @@ Endedbool
 // money for them.
 Over[]BudgetAmount
 OverTotalkernel.Total
+// NetLeft is the exact signed net leftover of all budgets together, satisfying
+// Stays + Pooled + Goes + Added - Uncovered == NetLeft.
+NetLeftkernel.Total
 // Left is what all budgets together have left, as Page says it: what one spent too much is taken off,
-// and a purchase counts once, however many of them track it. It is never negative. Leftover says what
-// can be done with it.
+// and a purchase counts once, however many of them track it. It is max(0, NetLeft) for display.
+// Leftover says what can be done with it.
 Leftkernel.Total
 // Stays is the part of Left in budgets that carry over, which keep it for their next period. It is
-// negative when they are over together: they start that much lower. Goes is the part for the income of
-// the next month or for a goal, and Added what is left only because the budgets were raised with
-// money from nowhere: nobody has it, so it goes nowhere. Goes and Added are never negative.
-Stays, Goes, Addedkernel.Total
+// negative when they are over together: they start that much lower. Pooled enters the household's
+// shared overflow pool. Goes is the part for the income of the next month or for a goal, and Added
+// what is left only because the budgets were raised with money from nowhere: nobody has it, so it
+// goes nowhere. Uncovered is how much of Stays is not backed by Left because reset or pool budgets
+// overspent more than their peers left. Pooled, Goes, Added and Uncovered are never negative.
+Stays, Pooled, Goes, Added, Uncoveredkernel.Total
 // Raises are the raises CopyRaises would repeat, by name: those of the last period of a budget that ended in the
 // month. A budget that has one in the period after it already is not among them.
 Raises[]BudgetAmount
@@ -399,6 +414,8 @@ Daytime.Time
 Moves[]Move
 // ForGood changes the amounts of every period from this one on.
 ForGoodbool
+// PoolStamps guards shared overflow-pool draws by currency ledger stamp.
+PoolStampsmap[string]kernel.Stamp
 }
 type CoverAsk struct {
 Daytime.Time
@@ -412,6 +429,10 @@ Tomap[string]money.Money
 FromIDs[]string
 // FromNext takes the money from each budget's own next period instead.
 FromNextbool
+// UsePool draws from the shared overflow pool first before taking from other budgets.
+UsePoolbool
+// PoolOnly draws only from the shared overflow pool without proposing donor moves.
+PoolOnlybool
 }
 type CoverOffer struct {
 // Sources are the budgets that have something, those with the most to spare first.
@@ -421,6 +442,13 @@ Total, Shortkernel.Total
 // Lacking is what the budgets miss after the moves: of what was asked for, and never less than what
 // they stay over or short for their bills.
 Lackingkernel.Total
+// Pool lists the household's shared overflow pool state per currency, PoolStamps holds each
+// currency ledger stamp, PoolUsed totals what the proposed moves draw from the pool, and
+// PoolDraws gives the exact per-currency drawn, available, and remaining breakdown.
+Pool[]OverflowPoolCurrency
+PoolStampsmap[string]kernel.Stamp
+PoolUsedkernel.Total
+PoolDraws[]OverflowPoolDrawSummary
 // NextGives reports whether FromNext can be asked for: not when a budget keeps what it has left or misses, nor
 // while the income of a month gets what the one before left, because the next period then has it anyway.
 NextGivesbool
@@ -447,6 +475,9 @@ Daytime.Time
 // Saving makes the amount something to reach instead of a limit.
 Savingbool
 MethodMethod
+// RolloverMode chooses what happens to unused money at period end. Empty inherits legacy
+// CarryOver or the Envelope method.
+RolloverModeRolloverMode
 // CarryOver takes what is left, or overspent, into the next period. CarryPeriods limits what
 // is left over to that many periods' amounts; zero means no limit.
 CarryOverbool
@@ -582,6 +613,7 @@ Savingbool
 // TrackingOnly reports that the budget tracks spending without a limit.
 TrackingOnlybool
 MethodMethod
+RolloverModeRolloverMode
 // From and To are the first and the last day of the budget's own period, which may be shorter
 // or longer than the view.
 PeriodPeriod
@@ -595,7 +627,10 @@ Day, Days, DaysLeft, Elapsedint
 StandingStanding
 Bymoney.Money
 
-Base, CarriedIn, Raised, Limit, Spent, Leftmoney.Money
+Base, CarriedIn, Raised, PoolCovered, Limit, Spent, Leftmoney.Money
+// CushionBase is Limit without carried-in and pool-covered money (zero when neither applies).
+// OtherRaised is Raised without PoolCovered.
+CushionBase, OtherRaisedmoney.Money
 // FromGoals is the part of Spent that goals paid for.
 FromGoalsmoney.Money
 StateState
@@ -634,7 +669,7 @@ CarryAssumedFrom, CarryAssumedTotime.Time
 }
 type Method string
 type Month struct {
-Planned, Spent, Expectedmoney.Money
+Planned, Spent, Expected, PoolCoveredmoney.Money
 Overbool
 // By is how much more was spent than planned; zero when it is not over.
 Bymoney.Money
@@ -648,6 +683,8 @@ ToIDstring
 Stampkernel.Stamp
 // From is what each budget gives, by id. Bills it still has to pay are kept back.
 Frommap[string]money.Money
+// FromPool takes the money from the shared overflow pool in the budget's currency.
+FromPoolmoney.Money
 // FromNext takes the money from the budget's own next period instead.
 FromNextmoney.Money
 }
@@ -679,6 +716,29 @@ Monthsint
 // of those that begin in view. A period that runs past the view counts with its share of the
 // days.
 Amount, Left, Ofkernel.Total
+}
+type OverflowPool struct {
+Currencies[]OverflowPoolCurrency
+Contributors[]Choice
+RecentDraws[]OverflowPoolDraw
+}
+type OverflowPoolCurrency struct {
+Currencystring
+Contributed, Drawn, Balance, Available, Shortfallmoney.Money
+Missing[]string
+// CanCoverOver reports whether at least one spending budget in Currency is currently over its limit.
+CanCoverOverbool
+}
+type OverflowPoolDraw struct {
+ID, BudgetID, BudgetNamestring
+PeriodStart, Attime.Time
+Amountmoney.Money
+// BudgetRemoved reports that the draw's destination budget was permanently deleted.
+BudgetRemovedbool
+}
+type OverflowPoolDrawSummary struct {
+Currencystring
+Drawn, Available, Remainingmoney.Money
 }
 type Page struct {
 From, Totime.Time
@@ -752,6 +812,9 @@ Unassigned*money.Money
 // Pool is the flex method's picture; nil under other methods. Spending without an exchange
 // rate is not in it; Spent and Unbudgeted name the currencies.
 Pool*Pool
+// OverflowPool holds the household's synchronized shared overflow pool across currencies;
+// nil when no pool budgets or draws exist.
+OverflowPool*OverflowPool
 }
 type PassedOver struct {
 BudgetID, Namestring
@@ -873,6 +936,7 @@ Amountmoney.Money
 ForGoodbool
 }
 type Reason string
+type RolloverMode string
 type Rules struct {
 MethodMethod
 IncomeIncome
@@ -958,8 +1022,10 @@ MemberIDstring
 }
 type Whole struct {
 // Limit is Planned with what was raised and what the first period in view carried in. A period
-// that is not whole in view counts with its share of the days.
+// that is not whole in view counts with its share of the days. CushionBase is Limit without
+// carried-in and pool-covered money (zero when neither is present or any included currency lacks a rate).
 Limitkernel.Total
+CushionBasemoney.Money
 // Spent counts every transaction of the days in view once, however many budgets track it, and of a
 // bill that is spread over months only the part of these days, as Line does.
 Spentkernel.Total

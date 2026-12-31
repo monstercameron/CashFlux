@@ -40,6 +40,9 @@ func (p picture) whole(r kernel.Reader, page Page) (*Whole, error) {
 		return nil, err
 	}
 	out.Limit.Missing = p.missing(append(unknown, out.Limit.Missing...))
+	if out.CushionBase, err = p.wholeCushionBase(plans, out.Limit.Amount); err != nil {
+		return nil, err
+	}
 	all, posted, month := p.asOne(plans, out.Limit.Amount)
 	pace, open, err := p.spendWhole(out, plans, all, posted, month)
 	if err != nil {
@@ -79,6 +82,63 @@ func (p picture) whole(r kernel.Reader, page Page) (*Whole, error) {
 	return out, err
 }
 
+// wholeCushionBase returns limit without carried-in and pool-covered money prorated over [p.from, p.to)
+// identically to wholeLimit.
+func (p picture) wholeCushionBase(plans []budgeting.Status, limit money.Money) (money.Money, error) {
+	var totalCushion int64
+	if err := p.forEachWindowPeriod(plans, func(v budgeting.ViewBudget, first bool) error {
+		c, err := p.periodCushion(v, first)
+		if err != nil {
+			return err
+		}
+		if c.IsZero() {
+			return nil
+		}
+		if c.Currency != p.base {
+			totalCushion = -1
+			return nil
+		}
+		if totalCushion < 0 {
+			return nil
+		}
+		totalCushion, err = money.Add(totalCushion, c.Amount)
+		return err
+	}); err != nil {
+		return money.Money{}, err
+	}
+	if totalCushion <= 0 || limit.Amount <= totalCushion {
+		return money.Money{}, nil
+	}
+	return money.New(limit.Amount-totalCushion, p.base), nil
+}
+
+func (p picture) periodCushion(v budgeting.ViewBudget, first bool) (money.Money, error) {
+	cur := v.Status.Limit.Currency
+	inView := func(by money.Money) (money.Money, error) {
+		return budgeting.RaiseInWindow(v.Budget, by, v.Start, v.End, p.from, p.to, p.rates)
+	}
+	total := money.Zero(p.base)
+	if first && v.HasCarry && v.Carry.IsPositive() && v.Carry.Currency == cur {
+		carried, err := inView(v.Carry)
+		if err != nil {
+			return money.Money{}, err
+		}
+		if total, err = total.Add(carried); err != nil {
+			return money.Money{}, err
+		}
+	}
+	if pool := v.Budget.PoolCoverIn(v.Start); pool > 0 {
+		pooled, err := inView(money.New(pool, cur))
+		if err != nil {
+			return money.Money{}, err
+		}
+		if total, err = total.Add(pooled); err != nil {
+			return money.Money{}, err
+		}
+	}
+	return total, nil
+}
+
 // wholeEndsAndFree computes EndsWith, free money after bills and transfer-paid bills, and Lasts.
 func wholeEndsAndFree(limit, left, bills, paidByTransfer, projected money.Money) (endsWith, free money.Money, lasts bool, err error) {
 	if endsWith, err = limit.Sub(projected); err != nil {
@@ -113,6 +173,20 @@ func (p picture) wholeLimit(r kernel.Reader, plans []budgeting.Status) (kernel.T
 		return kernel.Total{}, err
 	}
 	amounts := []money.Money{money.New(planned, p.base)}
+	if err := p.forEachWindowPeriod(plans, func(v budgeting.ViewBudget, first bool) error {
+		more, err := p.periodExtra(v, first)
+		if err != nil {
+			return err
+		}
+		amounts = append(amounts, more)
+		return nil
+	}); err != nil {
+		return kernel.Total{}, err
+	}
+	return p.sum(r, amounts)
+}
+
+func (p picture) forEachWindowPeriod(plans []budgeting.Status, fn func(v budgeting.ViewBudget, first bool) error) error {
 	in := p.figures
 	in.ShowPrior, in.Period.Anchor = false, p.from
 	byID := make(map[string]budgeting.ViewBudget, len(p.views))
@@ -132,18 +206,16 @@ func (p picture) wholeLimit(r kernel.Reader, plans []budgeting.Status) (kernel.T
 				v = p.after(v)
 				continue // Its limit has a rate, or the budget would have no figures at all.
 			}
-			more, err := p.periodExtra(v, first)
-			if err != nil {
-				return kernel.Total{}, err
+			if err := fn(v, first); err != nil {
+				return err
 			}
-			amounts = append(amounts, more)
 			if !v.End.Before(p.to) {
 				break
 			}
 			v = p.after(v)
 		}
 	}
-	return p.sum(r, amounts)
+	return nil
 }
 
 // periodExtra returns what the days in view have of what was added to a period, and of what was carried into it when it

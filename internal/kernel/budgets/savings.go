@@ -40,7 +40,10 @@ func (s service) SetMethod(ctx context.Context, method Method) (kernel.Receipt, 
 		if err := kernel.PutSettings(tx, household); err != nil {
 			return err
 		}
-		return s.changeEnvelopes(tx, before, budgeting.Methodology(method))
+		if err := s.changeEnvelopes(tx, before, budgeting.Methodology(method)); err != nil {
+			return err
+		}
+		return recordFlexSpan(tx, before.method, budgeting.Methodology(method))
 	})
 }
 

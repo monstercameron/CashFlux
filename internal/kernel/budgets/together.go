@@ -142,15 +142,18 @@ func (p picture) alsoGone(parts []part, start, end time.Time) (money.Money, erro
 type monthEnd struct {
 	ended []endedPart
 	// left is what all of them have left together, negative when they are over. stays is the part of the budgets
-	// that carry over, and the rest is goes and added, see Closing. The currencies without a rate are of the budgets
-	// that are left out.
-	left, stays, goes, added kernel.Total
+	// that carry over, pooled enters the shared overflow pool, and the rest is goes and added, see Closing.
+	// uncovered is how much of stays is not backed by left because reset or pool budgets overspent. The
+	// currencies without a rate are of the budgets that are left out.
+	left, stays, pooled, goes, added, uncovered kernel.Total
+	poolEligible                                int64
 }
 
 // endedPart is a period of a budget that is over, with what it alone truly left.
 type endedPart struct {
 	part
 	carries bool
+	mode    domain.RolloverMode
 	left    money.Money
 	// base and extra are what it allowed: the plan, and what was carried in or raised. topup is the part of extra
 	// that came from no other budget.
@@ -193,64 +196,118 @@ func (p picture) monthEndViews(after, until time.Time) []budgeting.ViewBudget {
 
 // monthEnd looks at the periods that ended after one day and by another, see budgeting.EndedIn.
 func (p picture) monthEnd(r kernel.Reader, after, until time.Time) (monthEnd, error) {
-	var out monthEnd
-	var stay, goesOn []string
-	for _, v := range p.monthEndViews(after, until) {
+	return p.monthEndWith(after, until, func(amounts []money.Money) (kernel.Total, error) {
+		return p.sum(r, amounts)
+	})
+}
+
+func (p picture) endedPartsForWindow(views []budgeting.ViewBudget, after, until time.Time) (ended []endedPart, stay, poolMiss, goesOn []string, err error) {
+	for _, v := range views {
 		if v.Budget.IsSaving() || v.Budget.TrackingOnly {
 			continue
 		}
 		parts, err := p.endedParts(v, after, until)
 		if err != nil {
-			return out, err
+			return nil, nil, nil, nil, err
 		}
 		for _, o := range parts {
 			switch {
 			case len(o.noRate) == 0:
-				out.ended = append(out.ended, o)
-			case o.carries:
+				ended = append(ended, o)
+			case o.mode == domain.RolloverCategory:
 				stay = append(stay, o.noRate...)
+			case o.mode == domain.RolloverPool:
+				poolMiss = append(poolMiss, o.noRate...)
 			default:
 				goesOn = append(goesOn, o.noRate...)
 			}
 		}
 	}
-	var err error
-	if out.left, err = p.leftTogether(r, out.ended); err != nil {
-		return out, err
-	}
-	keep, give := split(out.ended, func(o endedPart) bool { return o.carries })
-	if out.stays, err = p.leftTogether(r, keep); err != nil {
-		return out, err
-	}
-	var topups []money.Money
-	for _, o := range give {
-		topups = append(topups, o.topup)
-	}
-	if out.added, err = p.sum(r, topups); err != nil {
-		return out, err
-	}
-	rest, err := out.left.Amount.Sub(out.stays.Amount)
+	return ended, stay, poolMiss, goesOn, nil
+}
+
+func (p picture) monthEndWith(after, until time.Time, sum func([]money.Money) (kernel.Total, error)) (monthEnd, error) {
+	var out monthEnd
+	views := p.monthEndViews(after, until)
+	ended, stay, poolMiss, goesOn, err := p.endedPartsForWindow(views, after, until)
 	if err != nil {
 		return out, err
 	}
-	out.added.Amount.Amount = min(out.added.Amount.Amount, max(rest.Amount, 0))
-	if out.goes.Amount, err = rest.Sub(out.added.Amount); err != nil {
+	out.ended = ended
+	if out.left, err = p.leftTogetherWith(out.ended, sum); err != nil {
 		return out, err
 	}
-	out.goes.Amount = notBelowZero(out.goes.Amount)
-	out.stays.Missing, out.goes.Missing = p.missing(stay), p.missing(goesOn)
-	out.left.Missing = p.missing(append(stay, goesOn...))
+	keep, nonCat := split(out.ended, func(o endedPart) bool { return o.mode == domain.RolloverCategory })
+	pool, _ := split(nonCat, func(o endedPart) bool { return o.mode == domain.RolloverPool })
+	if out.stays, err = p.leftTogetherWith(keep, sum); err != nil {
+		return out, err
+	}
+	var nonCatTopups, poolTopups []money.Money
+	for _, o := range nonCat {
+		nonCatTopups = append(nonCatTopups, o.topup)
+		if o.mode == domain.RolloverPool {
+			poolTopups = append(poolTopups, o.topup)
+		}
+	}
+	if out.added, err = sum(nonCatTopups); err != nil {
+		return out, err
+	}
+	residual, err := out.left.Amount.Sub(out.stays.Amount)
+	if err != nil {
+		return out, err
+	}
+	residualAmt := max(residual.Amount, 0)
+	out.added.Amount.Amount = min(out.added.Amount.Amount, residualAmt)
+	fundedResidual := residualAmt - out.added.Amount.Amount
+	keepAndPoolLeft, err := p.leftTogetherWith(slices.Concat(keep, pool), sum)
+	if err != nil {
+		return out, err
+	}
+	poolAfterCat, err := keepAndPoolLeft.Amount.Sub(out.stays.Amount)
+	if err != nil {
+		return out, err
+	}
+	poolTopupTotal, err := sum(poolTopups)
+	if err != nil {
+		return out, err
+	}
+	poolNet, err := poolAfterCat.Sub(poolTopupTotal.Amount)
+	if err != nil {
+		return out, err
+	}
+	poolEligible := max(0, poolNet.Amount)
+	pooledAmt := min(poolEligible, fundedResidual)
+	uncoveredDiff, err := out.stays.Amount.Sub(out.left.Amount)
+	if err != nil {
+		return out, err
+	}
+	billMiss := unratedBillMissing(views, p.unratedBills, p.figures.Accounts, p.rates, p.base, after, until)
+	out.poolEligible = poolEligible
+	out.pooled.Amount = money.New(pooledAmt, p.base)
+	out.goes.Amount = money.New(fundedResidual-pooledAmt, p.base)
+	out.uncovered.Amount = money.New(max(0, uncoveredDiff.Amount), p.base)
+	out.stays.Missing = p.missing(stay)
+	out.pooled.Missing = p.missing(slices.Concat(poolMiss, billMiss))
+	out.goes.Missing = p.missing(goesOn)
+	out.left.Missing = p.missing(slices.Concat(stay, poolMiss, goesOn, billMiss))
+	out.uncovered.Missing = out.left.Missing
 	return out, nil
 }
 
 // leftTogether is what the parts allowed less what is gone of them as one.
 func (p picture) leftTogether(r kernel.Reader, ended []endedPart) (kernel.Total, error) {
+	return p.leftTogetherWith(ended, func(amounts []money.Money) (kernel.Total, error) {
+		return p.sum(r, amounts)
+	})
+}
+
+func (p picture) leftTogetherWith(ended []endedPart, sum func([]money.Money) (kernel.Total, error)) (kernel.Total, error) {
 	var allowed []money.Money
 	parts := make([]part, len(ended))
 	for i, o := range ended {
 		parts[i], allowed = o.part, append(allowed, o.base, o.extra)
 	}
-	total, err := p.sum(r, allowed)
+	total, err := sum(allowed)
 	if err != nil {
 		return total, err
 	}
@@ -270,19 +327,30 @@ func (p picture) endedParts(v budgeting.ViewBudget, after, until time.Time) (out
 		if _, active := budgeting.ActiveRange(v.Budget, span.Start, span.End); !active {
 			continue // The budget had not begun.
 		}
+		if len(p.flexSpans) > 0 && inFlexSpan(span.End, p.flexSpans) {
+			continue
+		}
 		cur := v
 		if !cur.Start.Equal(span.Start) {
 			cur = p.at(v.Budget, span.Start)
 		}
+		mode := budgeting.RolloverModeOn(v.Budget, span.Start, p.calendar.method)
 		carries := p.figures.CarriesOn(v.Budget, span.Start)
+		switch {
+		case carries:
+			mode = domain.RolloverCategory
+		case mode == domain.RolloverCategory:
+			// RolloverStart or CarriedUntil says this period did not carry over.
+			mode = domain.RolloverReset
+		}
 		if carries {
 			since, _ := budgeting.CarriedSince(v.Budget, span.Start, p.figures.Period)
 			out = slices.DeleteFunc(out, func(o endedPart) bool { return o.carries && !o.start.Before(since) })
 		}
 		if !cur.Valid {
-			return append(out, endedPart{carries: carries, noRate: p.figures.Unrated(cur)}), nil
+			return append(out, endedPart{part: part{end: span.End}, carries: carries, mode: mode, noRate: p.figures.Unrated(cur)}), nil
 		}
-		o := endedPart{part: part{budget: v.Budget, covers: cur.Covers, start: span.Start, end: span.End}, carries: carries, base: cur.Status.Base}
+		o := endedPart{part: part{budget: v.Budget, covers: cur.Covers, start: span.Start, end: span.End}, carries: carries, mode: mode, base: cur.Status.Base}
 		if o.left, err = budgeting.StatusLeft(cur.Status); err != nil {
 			return nil, err
 		}

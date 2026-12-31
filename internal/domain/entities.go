@@ -1108,6 +1108,11 @@ type Budget struct {
 	// allocation or showing misleading spent/limit percentages (#94).
 	TrackingOnly bool `json:"trackingOnly,omitempty"`
 	Rollover     bool `json:"rollover,omitempty"`
+	// RolloverMode selects how unused period money is handled. Empty (RolloverInherit)
+	// preserves legacy Rollover and Envelope-method inheritance.
+	RolloverMode RolloverMode `json:"rolloverMode,omitempty"`
+	// RolloverModeHistory records the RolloverMode effective from each ISO calendar date.
+	RolloverModeHistory map[string]RolloverMode `json:"rolloverModeHistory,omitempty"`
 	// RolloverStart is the first period that participates in the carry chain.
 	// Earlier imported ledger history does not create retroactive carry.
 	RolloverStart time.Time `json:"rolloverStart,omitempty"`
@@ -1191,6 +1196,9 @@ type Budget struct {
 	// ("2006-01-02") and counterparty budget ID, holding the signed minor-unit
 	// delta applied to this budget. Additive; existing budgets load with nil.
 	PeriodCovers map[string]map[string]int64 `json:"periodCovers,omitempty"`
+	// PeriodPoolCovers records amounts drawn from the shared overflow pool into this budget,
+	// keyed by period start date ("2006-01-02"), in the budget's currency.
+	PeriodPoolCovers map[string]int64 `json:"periodPoolCovers,omitempty"`
 	// PeriodNotes is a per-period journal keyed by the period's start date ("2006-01-02"):
 	// one short note explaining that period ("December was high because we hosted"). Distinct
 	// from Notes, which is the budget's standing note; these are anchored to a single period

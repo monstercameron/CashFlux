@@ -6,7 +6,6 @@ import (
 	"context"
 	"reflect"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -26,6 +25,7 @@ import (
 
 // Where the money for a budget comes from.
 const (
+	fromPool   = "pool"
 	fromOthers = "others"
 	fromNext   = "next"
 	fromNobody = "new"
@@ -41,6 +41,8 @@ const (
 type move struct {
 	Amount *money.Money
 	Source string
+	// AlsoFromOthers lets a pool cover draw from other budgets for any remaining amount.
+	AlsoFromOthers bool
 	// From are the ids of the budgets that give.
 	From []string
 	For  string
@@ -54,8 +56,9 @@ type mover struct {
 
 	mu sync.Mutex
 	// shown is the last offer the person has read, and for which form. It is what gets saved.
-	shown budgets.CoverOffer
-	of    move
+	shown        budgets.CoverOffer
+	of           move
+	knownSources []budgets.Source
 	// live reflects the latest offer to the source rows and the submit button.
 	live      *rx.Signal[budgets.CoverOffer]
 	liveDraft *rx.Signal[move]
@@ -74,26 +77,35 @@ func (v *mover) proactive() bool {
 func (p *plan) moving(ctx context.Context, open record) h.Node {
 	v := &mover{
 		plan: p, asked: open.asked, line: open.why.Line,
-		shown: open.offer, live: rx.NewEqual(open.offer, func(a, b budgets.CoverOffer) bool { return reflect.DeepEqual(a, b) }),
+		shown: open.offer, knownSources: slices.Clone(open.offer.Sources),
+		live:      rx.NewEqual(open.offer, func(a, b budgets.CoverOffer) bool { return reflect.DeepEqual(a, b) }),
 		badAmount: rx.New(false),
 	}
 	start := move{Source: fromOthers, For: once}
 	if line := v.line; !v.every() && line.By.IsPositive() && (line.Standing == budgets.OverLimit || line.Standing == budgets.ShortForBills) {
 		start.Amount = &line.By
 	}
-	if v.proactive() {
-		start.From = []string{}
-	} else {
+	pool := v.poolState(open.offer)
+	switch {
+	case pool.available && (open.asked.panel.from == fromPool || !v.proactive()):
+		start.Source = fromPool
+	case open.asked.panel.from == fromPool || v.every():
+	case !v.every() && (len(open.offer.Sources) == 0 || !hasFreeSource(open.offer.Sources)):
+		start.Source = fromNobody
+	}
+	if start.Source != fromPool && !v.proactive() {
 		for _, source := range open.offer.Sources {
 			if source.Chosen {
 				start.From = append(start.From, source.ID)
 			}
 		}
-	}
-	if !v.every() && (len(open.offer.Sources) == 0 || !hasFreeSource(open.offer.Sources)) {
-		start.Source = fromNobody
+	} else if v.proactive() {
+		start.From = []string{}
 	}
 	v.of = start
+	if start.Source == fromPool && open.asked.panel.from != fromPool {
+		v.of = move{}
+	}
 	v.liveDraft = rx.NewEqual(start, func(a, b move) bool { return reflect.DeepEqual(a, b) })
 	back := design.LeaveForm(ctx, p.backTo(open.panel.id))
 	if v.every() {
@@ -111,19 +123,32 @@ func (p *plan) moving(ctx context.Context, open record) h.Node {
 		},
 		Says: v.says, SaysFirst: true, Save: v.save,
 		Reload: func(ctx context.Context) (move, func(context.Context, move) (kernel.Receipt, error), error) {
-			if v.every() {
-				v.mu.Lock()
-				v.of = move{}
-				v.mu.Unlock()
-				return start, v.save, nil
-			}
-			why, err := p.area.Why(ctx, open.panel.id, open.day)
-			v.mu.Lock()
-			defer v.mu.Unlock()
-			v.line, v.of = why.Line, move{}
-			return start, v.save, err
+			return v.reload(ctx, open, start)
 		},
 	})
+}
+
+func (v *mover) reload(ctx context.Context, open record, start move) (move, func(context.Context, move) (kernel.Receipt, error), error) {
+	if !v.every() {
+		why, err := v.plan.area.Why(ctx, open.panel.id, open.day)
+		if err != nil {
+			return start, v.save, err
+		}
+		v.mu.Lock()
+		v.line = why.Line
+		v.mu.Unlock()
+	}
+	var offer budgets.CoverOffer
+	if v.ready(start) {
+		var err error
+		if offer, err = v.offer(ctx, start); err != nil {
+			v.offered(budgets.CoverOffer{}, move{})
+			return start, v.save, err
+		}
+	}
+	v.offered(offer, move{})
+	v.live.Set(offer)
+	return start, v.save, nil
 }
 
 func hasFreeSource(sources []budgets.Source) bool {
@@ -161,16 +186,24 @@ func (v *mover) appliesSentence(d move) (design.Sentence, bool) {
 		return design.Sentence{}, false
 	}
 	key := "web.budgets.move.appliesMonth"
-	if d.For == always && d.Source != fromNext {
+	if d.For == always && d.Source != fromNext && d.Source != fromPool {
 		key = "web.budgets.move.appliesAlways"
 	}
 	return design.Say(key, design.Word("month", month)), true
 }
 
-func (v *mover) sourceOptions(where []string, offer budgets.CoverOffer) []kit.Option {
-	noSpare := !hasFreeSource(offer.Sources)
+func (v *mover) sourceOptions(ctx context.Context, where []string, offer budgets.CoverOffer) []kit.Option {
+	noSpare := len(offer.Sources) > 0 && !hasFreeSource(offer.Sources)
+	if len(offer.Sources) == 0 && !v.hasOtherPoolCandidates() {
+		noSpare = true
+	}
+	pool := v.poolState(offer)
 	out := make([]kit.Option, len(where))
 	for i, value := range where {
+		if value == fromPool {
+			out[i] = v.poolOption(ctx, pool)
+			continue
+		}
 		opt := kit.Option{Value: value, Label: kit.Msg("web.budgets.move." + value)}
 		switch value {
 		case fromOthers:
@@ -281,128 +314,40 @@ func (v *mover) fields(ctx context.Context, m *validate.TypedForm[move], offer b
 	if !offer.NextGives {
 		where = slices.DeleteFunc(where, func(from string) bool { return from == fromNext })
 	}
-	out = append(out, design.ChoiceInput(m, label("source"), func(d move) string { return d.Source }, func(d *move, s string) { d.Source = s }, v.sourceOptions(where, offer)))
-	if len(offer.Sources) > 0 {
-		out = append(out, v.sourceField(ctx, m, offer.Sources))
+	if v.poolState(offer).present {
+		where = slices.Insert(where, 0, fromPool)
 	}
+	out = append(out, design.ChoiceInput(m, label("source"), func(d move) string { return d.Source }, func(d *move, s string) { d.Source = s }, v.sourceOptions(ctx, where, offer)))
+	if v.poolState(offer).present {
+		out = append(out, v.alsoField(m, offer))
+	}
+	out = append(out, v.sourceField(ctx, m))
 	how := options("move.", once, always)
 	how[0].Label = kit.Msg("web.budgets.move.once", i18n.Str("from", design.Day(ctx, v.periodDay(), v.plan.today(rx.Untracked()))))
 	howLong := label("for")
-	howLong.Hidden = func(t *rx.Track, _ func(string) string) bool { return m.Value(t).Source == fromNext } // Only once can the next period give.
+	howLong.Hidden = func(t *rx.Track, _ func(string) string) bool {
+		src := m.Value(t).Source
+		return src == fromNext || src == fromPool
+	}
 	return append(out, design.ChoiceInput(m, howLong, func(d move) string { return d.For }, func(d *move, s string) { d.For = s }, how))
 }
 
-func (v *mover) sourceField(_ context.Context, m *validate.TypedForm[move], sources []budgets.Source) widgets.FormField[move] {
-	typed := validate.RegisterFieldEqual(m, "from", rx.NewLens(
-		func(d move) []string { return d.From },
-		func(d *move, ids []string) { d.From = ids },
-	), slices.Equal[[]string])
-	field := widgets.Field{
-		Name: "from", Label: kit.Msg("web.budgets.move.from"), Span: -1,
-		Hidden: func(t *rx.Track, _ func(string) string) bool {
-			return m.Value(t).Source != fromOthers
-		},
-		Render: func(ctx context.Context, b widgets.FieldBinding) h.Node {
-			return v.sourceList(ctx, b, m, sources)
-		},
-	}
-	return widgets.FormField[move]{Field: field, Binding: widgets.BindTypedField(typed.StringAdapter(func(text string) ([]string, error) {
-		if text == "" {
-			return nil, nil
-		}
-		return strings.Split(text, ","), nil
-	}, func(ids []string) string { return strings.Join(ids, ",") }))}
-}
-
-func (v *mover) sourceList(ctx context.Context, b widgets.FieldBinding, m *validate.TypedForm[move], sources []budgets.Source) h.Node {
-	var items []h.Item
-	for _, s := range sources {
-		items = append(items, v.sourceRow(ctx, m, s))
-	}
-	hitsMin := func(t *rx.Track) bool {
-		return slices.ContainsFunc(v.live.Get(t).Sources, budgets.Source.KeepsLast)
-	}
-	items = append(items, h.If(hitsMin, func(ctx context.Context) h.Node {
-		return design.QuietNote(ctx, kit.Msg("web.budgets.move.minNote"))
-	}))
-	return design.CheckList(ctx, b.Label, items...)
-}
-
-// givers are the budgets that the money comes from: those that somebody ticked, or else those that the offer chose.
-func givers(d move, offer budgets.CoverOffer) []string {
-	if d.From != nil {
-		return d.From
-	}
-	var out []string
-	for _, s := range offer.Sources {
-		if s.Chosen {
-			out = append(out, s.ID)
-		}
-	}
-	return out
-}
-
-func (v *mover) sourceRow(ctx context.Context, m *validate.TypedForm[move], first budgets.Source) h.Node {
-	checked := rx.New(slices.Contains(m.Peek().From, first.ID))
-	rx.WatchSync(ctx, func(t *rx.Track) { checked.Set(slices.Contains(givers(m.Value(t), v.live.Get(t)), first.ID)) })
-	canGive := first.Free.IsPositive()
-	info := func(t *rx.Track) budgets.Source {
-		for _, s := range v.live.Get(t).Sources {
-			if s.ID == first.ID {
-				return s
-			}
-		}
-		out := first
-		out.Gives, out.After = money.Zero(first.Free.Currency), first.Free
-		return out
-	}
-	text := func(t *rx.Track) string {
-		s := info(t)
-		d := v.liveDraft.Get(t)
-		entering := v.every() || d.Amount != nil && d.Amount.IsPositive()
-		switch {
-		case !canGive && s.Kept.IsPositive():
-			return i18n.T(ctx, "web.budgets.move.keptBills", i18n.Str("amount", design.AmountText(s.Kept)))
-		case !canGive:
-			return i18n.T(ctx, "web.budgets.move.nothingFree")
-		case entering && checked.Get(t) && s.Gives.IsPositive():
-			return i18n.T(ctx, "web.budgets.move.rowGives",
-				i18n.Str("gives", design.AmountText(s.Gives)),
-				i18n.Str("left", design.AmountText(s.After)))
-		}
-		return i18n.T(ctx, "web.budgets.move.rowFree", i18n.Str("amount", design.AmountText(s.Free)))
-	}
-	active := func(t *rx.Track) bool {
-		d := v.liveDraft.Get(t)
-		return (v.every() || d.Amount != nil && d.Amount.IsPositive()) && checked.Get(t) && info(t).Gives.IsPositive()
-	}
-	box := kit.Checkbox(ctx, kit.CheckboxOpts{
-		Common:  kit.Common{ID: "from-" + first.ID, Size: kit.SizeSm, Disabled: func(*rx.Track) bool { return !canGive }},
-		Label:   kit.Lit(first.Name),
-		Checked: checked,
-		OnChange: func(on bool) {
-			if !canGive {
-				return
-			}
-			cur := m.Peek()
-			next := slices.DeleteFunc(slices.Clone(givers(cur, v.live.Peek())), func(id string) bool { return id == first.ID })
-			if on {
-				next = append(next, first.ID)
-			}
-			cur.From = next
-			m.Store().Set(cur)
-		},
-	})
-	return design.CheckRow(ctx, box, text, active)
-}
-
-// offer asks the kernel where the money would come from.
 func (v *mover) offer(ctx context.Context, d move) (budgets.CoverOffer, error) {
-	fromIDs := d.From
-	if v.proactive() && fromIDs == nil {
-		fromIDs = []string{}
+	ask := budgets.CoverAsk{Day: v.asked.day, MemberID: v.asked.member, FromNext: d.Source == fromNext}
+	switch d.Source {
+	case fromPool:
+		ask.UsePool = true
+		ask.PoolOnly = !d.AlsoFromOthers
+		if d.AlsoFromOthers {
+			ask.FromIDs = d.From
+		}
+	case fromOthers:
+		fromIDs := d.From
+		if v.proactive() && fromIDs == nil {
+			fromIDs = []string{}
+		}
+		ask.FromIDs = fromIDs
 	}
-	ask := budgets.CoverAsk{Day: v.asked.day, MemberID: v.asked.member, FromIDs: fromIDs, FromNext: d.Source == fromNext}
 	if !v.every() {
 		ask.To = map[string]money.Money{v.asked.panel.id: *d.Amount}
 	}
@@ -430,7 +375,10 @@ func (v *mover) show(d move, offer budgets.CoverOffer) {
 // says summarizes whether the move covers what is needed or how much is still missing.
 func (v *mover) says(ctx context.Context, d move) ([]design.Sentence, error) {
 	if !v.ready(d) {
-		design.WhenHeard(ctx, func() { v.show(d, budgets.CoverOffer{}) })
+		v.mu.Lock()
+		cleared := budgets.CoverOffer{Sources: clearedSources(v.knownSources), Pool: v.shown.Pool, PoolStamps: v.shown.PoolStamps}
+		v.mu.Unlock()
+		design.WhenHeard(ctx, func() { v.show(d, cleared) })
 		if d.Source == fromNobody && d.Amount != nil && d.Amount.IsPositive() {
 			out := []design.Sentence{design.Say("web.budgets.move.raises", design.Word("budget", v.line.Name), design.Word("amount", design.AmountText(*d.Amount)))}
 			if s, ok := v.appliesSentence(d); ok {
@@ -450,11 +398,34 @@ func (v *mover) says(ctx context.Context, d move) ([]design.Sentence, error) {
 	}
 	design.WhenHeard(ctx, func() {
 		v.offered(offer, d)
+		if len(offer.Sources) > 0 {
+			v.mu.Lock()
+			v.knownSources = slices.Clone(offer.Sources)
+			v.mu.Unlock()
+		}
 		v.show(d, offer)
 	})
 	missing := slices.Concat(offer.Total.Missing, offer.Short.Missing, offer.Lacking.Missing)
 	slices.Sort(missing)
 	missing = slices.Compact(missing)
+	var out []design.Sentence
+	if d.Source == fromPool {
+		out = v.poolSentences(offer, d)
+	} else {
+		out = v.otherSentences(offer, d, missing)
+	}
+	if len(out) > 0 {
+		if s, ok := v.appliesSentence(d); ok {
+			out = append(out, s)
+		}
+	}
+	if len(missing) > 0 {
+		out = append(out, design.Say("web.budgets.answer.partial", design.Word("currencies", design.Listed(ctx, missing))))
+	}
+	return out, nil
+}
+
+func (v *mover) otherSentences(offer budgets.CoverOffer, d move, missing []string) []design.Sentence {
 	var out []design.Sentence
 	switch {
 	case d.Source == fromNext && offer.Total.Amount.IsPositive() && offer.Lacking.Amount.IsPositive():
@@ -482,15 +453,7 @@ func (v *mover) says(ctx context.Context, d move) ([]design.Sentence, error) {
 			}
 		}
 	}
-	if len(out) > 0 {
-		if s, ok := v.appliesSentence(d); ok {
-			out = append(out, s)
-		}
-	}
-	if len(missing) > 0 {
-		out = append(out, design.Say("web.budgets.answer.partial", design.Word("currencies", design.Listed(ctx, missing))))
-	}
-	return out, nil
+	return out
 }
 
 // save moves what the button says. Without any available money nothing moves.
@@ -517,12 +480,17 @@ func (v *mover) save(ctx context.Context, d move) (kernel.Receipt, error) {
 	if len(offer.Moves) == 0 {
 		return kernel.Receipt{}, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "from", Code: budgets.ProblemSource}}}
 	}
-	receipt, err := v.plan.area.Cover(ctx, budgets.Cover{Day: v.asked.day, Moves: offer.Moves, ForGood: d.For == always && d.Source != fromNext})
+	receipt, err := v.plan.area.Cover(ctx, budgets.Cover{
+		Day:        v.asked.day,
+		Moves:      offer.Moves,
+		ForGood:    d.For == always && d.Source != fromNext && d.Source != fromPool,
+		PoolStamps: offer.PoolStamps,
+	})
 	return receipt, sourceFieldError(err)
 }
 
-// sourceFieldError attaches ProblemFromNext to the "source" control so widgets.Form clears it as
-// soon as the user switches Source away from Next month.
+// sourceFieldError attaches source-specific problems to the "source" control so widgets.Form clears
+// them as soon as the user switches Source.
 func sourceFieldError(err error) error {
 	invalid, ok := err.(*kernel.InvalidError)
 	if !ok {
@@ -531,7 +499,11 @@ func sourceFieldError(err error) error {
 	changed := false
 	problems := slices.Clone(invalid.Problems)
 	for i := range problems {
-		if problems[i].Code == budgets.ProblemFromNext && problems[i].Field == "" {
+		if problems[i].Field != "" {
+			continue
+		}
+		switch problems[i].Code {
+		case budgets.ProblemFromNext, budgets.ProblemPoolShort, budgets.ProblemPoolIncomplete, budgets.ProblemPoolPermanent:
 			problems[i].Field = "source"
 			changed = true
 		}
