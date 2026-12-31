@@ -154,6 +154,7 @@ func (c Concern) BelowZero() bool
 func (d DebtRepairs) Waiting() []DebtRepairRow
 func (d Details) CanBeEveryones() bool
 func (d Details) CanBeMine() bool
+func (d Details) CanPayOff() bool
 func (d Details) Correction() Shift
 func (d Details) Flow() Ways
 func (d Details) Gain() Shift

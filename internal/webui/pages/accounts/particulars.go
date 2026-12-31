@@ -50,7 +50,7 @@ func (p *page) particulars(ctx context.Context, now rx.Getter[accounts.Details])
 			return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Items: items, Inline: true})
 		}
 		d := now(rx.Untracked())
-		if !d.Debt || d.Archived {
+		if !d.CanPayOff() {
 			return list(ctx)
 		}
 		return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{list, func(ctx context.Context) h.Node {

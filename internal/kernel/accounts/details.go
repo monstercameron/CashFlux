@@ -118,6 +118,9 @@ func (d Details) Flow() Ways { return waysOf(d.In, d.Out) }
 // Transfers says whether transfers brought or took money this month.
 func (d Details) Transfers() Ways { return waysOf(d.Brought, d.Took) }
 
+// CanPayOff reports whether the account belongs on Debt payoff. Legacy utilities accounts are bills, not debts.
+func (d Details) CanPayOff() bool { return d.Debt && !d.Archived && d.Type != domain.TypeUtilities }
+
 // Standing is what an account comes to in the words of a person. Kind says which side of zero is meant, so
 // Amount is never below it.
 type Standing struct {

@@ -70,6 +70,9 @@ func TestLegacyBillDrawerShowsNoticeWithoutDuplicateAction(t *testing.T) {
 	if count != 1 {
 		t.Errorf("expected 1 'Move to Bills & recurring' action in drawer, got %d: %q", count, offered)
 	}
+	if strings.Contains(inTheDrawer(s), "See how to pay it off") {
+		t.Error("legacy bill account drawer should not link to Debt payoff")
+	}
 }
 
 func TestMoveBillFormSubmitAndUndo(t *testing.T) {
